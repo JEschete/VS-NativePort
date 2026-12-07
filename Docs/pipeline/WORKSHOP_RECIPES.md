@@ -110,6 +110,13 @@ deterministic root/file order. CSV timestamps are never an authority. Unchanged 
 snapshots it into the owned immutable catalog; releasing its file handle permits atomic replacement on Windows while
 a previous store remains alive. Conflict provenance is preserved.
 
+Converter preflight uses `CatalogDatabase::Preview` to replace declared base tables
+with pending CSV text and their canonical schemas in memory. Unchanged tables,
+external identities, aliases and ordered layers use the same compiler as runtime
+loads. A preview neither requires the previous replaced files nor reads or publishes
+the cache. Typed consumers must still validate the resulting graph before the
+converter publishes its files; the preview is not a gameplay fallback.
+
 Compilation reads an immutable snapshot of the same input bytes that were fingerprinted, then checks the current
 fingerprint again. Only successfully typed consumer records may publish the serialized SQLite file. Failed
 validation or changed inputs leave the old cache intact; missing/corrupt/stale caches rebuild. An unavailable cache

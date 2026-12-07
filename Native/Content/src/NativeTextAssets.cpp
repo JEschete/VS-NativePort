@@ -77,16 +77,9 @@ std::expected<void, std::string> RegisteredCatalog(const DataStore& store) {
   }
   return Registered(store, kSaveFontId, kSaveFontPath, "TITLE/TITLE.PRG");
 }
-}  // namespace
-
-std::expected<NativeTextAssets, std::string> LoadSaveTextAssets(
-    const DataStore& store) {
-  if (auto registered = RegisteredCatalog(store); !registered) {
-    return std::unexpected(registered.error());
-  }
-  auto text = Read(store.Root(), kSaveTextPath);
-  if (!text) return std::unexpected(text.error());
-  auto catalog = ParseNativeStrings(*text);
+std::expected<NativeTextAssets, std::string> LoadAssets(
+    const DataStore& store, std::span<const std::byte> json) {
+  auto catalog = ParseNativeStrings(json);
   if (!catalog) return std::unexpected(catalog.error());
   auto layers = LoadCatalogLayerRoots(store.Root());
   if (!layers) return std::unexpected(layers.error());
@@ -131,5 +124,26 @@ std::expected<NativeTextAssets, std::string> LoadSaveTextAssets(
   }
   return NativeTextAssets{std::move(*catalog), std::move(*font),
                           std::move(*image)};
+}
+}  // namespace
+
+std::expected<NativeTextAssets, std::string> LoadSaveTextAssets(
+    const DataStore& store) {
+  if (auto registered = RegisteredCatalog(store); !registered) {
+    return std::unexpected(registered.error());
+  }
+  auto text = Read(store.Root(), kSaveTextPath);
+  if (!text) return std::unexpected(text.error());
+  return LoadAssets(store, *text);
+}
+
+std::expected<NativeTextAssets, std::string> PreviewNativeTextAssets(
+    const DataStore& store, std::span<const std::byte> json) {
+  if (auto registered =
+          Registered(store, kSaveFontId, kSaveFontPath, "TITLE/TITLE.PRG");
+      !registered) {
+    return std::unexpected(registered.error());
+  }
+  return LoadAssets(store, json);
 }
 }  // namespace VS::Content

@@ -21,6 +21,8 @@
 #include <catch2/generators/catch_generators.hpp>
 
 #include "Content/ActorArchetype.hpp"
+#include "Content/CatalogDatabase.hpp"
+#include "Content/ConvertedModels.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/EnemyCatalogLoading.hpp"
 #include "Content/GameTextCodec.hpp"
@@ -416,14 +418,15 @@ TEST_CASE("Native save text sessions are isolated per picker",
 }
 
 namespace {
-void Contribute(const ImportedTextFixture& fixture,
-                const VS::Extract::TextContribution& contribution,
-                bool force = false) {
+void ContributeBatch(
+    const ImportedTextFixture& fixture,
+    std::span<const VS::Extract::TextContribution> contributions,
+    bool force = false) {
   auto start = VS::Extract::StartRun(fixture.root);
   REQUIRE(start);
   if (!start) throw std::runtime_error(start.error());
-  auto prepared = VS::Extract::PrepareTextContribution(
-      fixture.root, start->previous, contribution, force);
+  auto prepared = VS::Extract::PrepareTextContributions(
+      fixture.root, start->previous, contributions, force);
   REQUIRE(prepared);
   if (!prepared) throw std::runtime_error(prepared.error());
   std::vector<VS::Extract::OutputBytes> files;
@@ -434,7 +437,192 @@ void Contribute(const ImportedTextFixture& fixture,
   REQUIRE(VS::Extract::PublishBatches(fixture.root, start->previous,
                                       std::span(&prepared->batch, 1)));
 }
+
+void Contribute(const ImportedTextFixture& fixture,
+                const VS::Extract::TextContribution& contribution,
+                bool force = false) {
+  ContributeBatch(fixture, std::span(&contribution, 1), force);
+}
+
+std::array<VS::Extract::TextContribution, 2> EnemyTextContributions() {
+  return {VS::Extract::TextContribution{
+              "enemies.forest",
+              "text.enemies.forest.",
+              {"ZONE/FOREST.ZND", std::string(64, 'a')},
+              {{"text.enemies.forest.weapon", "Forest blade"}}},
+          VS::Extract::TextContribution{
+              "enemies.keep",
+              "text.enemies.keep.",
+              {"ZONE/KEEP.ZND", std::string(64, 'b')},
+              {{"text.enemies.keep.weapon", "Keep blade"}}}};
+}
 }  // namespace
+
+TEST_CASE(
+    "Batched text contributions preserve per-source edits and repeat bytes",
+    "[native-text][text-preflight]") {
+  ImportedTextFixture fixture;
+  auto contributions = EnemyTextContributions();
+  ContributeBatch(fixture, contributions);
+  auto strings = text::JsonDocument::parse(fixture.Read(text::kSaveTextPath));
+  strings["strings"]["text.enemies.keep.weapon"] = "Authored keep blade";
+  fixture.Write(text::kSaveTextPath, Bytes(text::FormatJsonText(strings)));
+  contributions[0].source.source_sha256 = std::string(64, 'c');
+  contributions[0].strings["text.enemies.forest.weapon"] = "New forest blade";
+  ContributeBatch(fixture, contributions);
+  const auto before = fixture.Read(text::kSaveTextPath);
+  const auto manifest = fixture.Read("manifest.json");
+  const auto stamp =
+      std::filesystem::last_write_time(fixture.root / text::kSaveTextPath);
+  ContributeBatch(fixture, contributions);
+  CHECK(fixture.Read(text::kSaveTextPath) == before);
+  CHECK(fixture.Read("manifest.json") == manifest);
+  CHECK(std::filesystem::last_write_time(fixture.root / text::kSaveTextPath) ==
+        stamp);
+  const auto retained = text::JsonDocument::parse(before);
+  CHECK(retained["strings"]["text.enemies.keep.weapon"] ==
+        "Authored keep blade");
+  CHECK(retained["strings"]["text.enemies.forest.weapon"] ==
+        "New forest blade");
+  CHECK(retained["strings"].contains("text.save.select"));
+}
+
+TEST_CASE("Batched text shares one source dependency without duplicate claims",
+          "[native-text][text-preflight]") {
+  ImportedTextFixture fixture;
+  auto contributions = EnemyTextContributions();
+  contributions[1].source = contributions[0].source;
+  const auto start =
+      VS::test_support::Required(VS::Extract::StartRun(fixture.root));
+  const auto prepared =
+      VS::test_support::Required(VS::Extract::PrepareTextContributions(
+          fixture.root, start.previous, contributions, false));
+  REQUIRE(prepared.batch.outputs.size() == 1);
+  CHECK(prepared.batch.outputs.front().source == "MENU/MCMAN.BIN");
+  REQUIRE(prepared.batch.outputs.front().dependencies.size() == 1);
+  CHECK(prepared.batch.outputs.front().dependencies.front().source ==
+        "ZONE/FOREST.ZND");
+  const auto catalog = VS::test_support::Required(
+      text::ParseNativeStrings(Bytes(prepared.catalog_json)));
+  CHECK(catalog.strings.contains("text.enemies.forest.weapon"));
+  CHECK(catalog.strings.contains("text.enemies.keep.weapon"));
+}
+
+TEST_CASE("Batched text refuses invalid late contributions without publication",
+          "[native-text][text-preflight]") {
+  const auto [failure, expected] = GENERATE(table<std::string, std::string>({
+      {"empty", "missing source owners"},
+      {"owner", "duplicate text contributor"},
+      {"id", "ID collision"},
+      {"source", "inconsistent text source hashes"},
+      {"hash", "invalid contributor source/hash"},
+      {"control", "unsupported"},
+  }));
+  ImportedTextFixture fixture;
+  auto contributions = EnemyTextContributions();
+  std::span<const VS::Extract::TextContribution> batch = contributions;
+  const auto before = fixture.Read(text::kSaveTextPath);
+  const auto ownership = fixture.Read(VS::Extract::kTextOwnershipPath);
+  const auto manifest = fixture.Read("manifest.json");
+  const auto start =
+      VS::test_support::Required(VS::Extract::StartRun(fixture.root));
+  if (failure == "empty") {
+    batch = {};
+  } else if (failure == "owner") {
+    contributions[1].owner = contributions[0].owner;
+  } else if (failure == "id") {
+    contributions[1].prefix = contributions[0].prefix;
+    contributions[1].strings = contributions[0].strings;
+  } else if (failure == "source") {
+    contributions[1].source.source = contributions[0].source.source;
+  } else if (failure == "hash") {
+    contributions[1].source.source_sha256 = "invalid";
+  } else if (failure == "control") {
+    contributions[1].strings["text.enemies.keep.weapon"] = "{wait:30}";
+  }
+  const auto refused = VS::Extract::PrepareTextContributions(
+      fixture.root, start.previous, batch, false);
+  if (refused) FAIL("Invalid text batch accepted");
+  CHECK(refused.error().contains(expected));
+  CHECK(fixture.Read(text::kSaveTextPath) == before);
+  CHECK(fixture.Read(VS::Extract::kTextOwnershipPath) == ownership);
+  CHECK(fixture.Read("manifest.json") == manifest);
+}
+
+TEST_CASE("Text preflight returns retained edits when no output file changes",
+          "[native-text][text-preflight]") {
+  ImportedTextFixture fixture;
+  const auto contributions = EnemyTextContributions();
+  ContributeBatch(fixture, contributions);
+  auto strings = text::JsonDocument::parse(fixture.Read(text::kSaveTextPath));
+  strings["strings"]["text.enemies.keep.weapon"] = "Authored keep blade";
+  fixture.Write(text::kSaveTextPath, Bytes(text::FormatJsonText(strings)));
+  const auto start =
+      VS::test_support::Required(VS::Extract::StartRun(fixture.root));
+  const auto prepared =
+      VS::test_support::Required(VS::Extract::PrepareTextContributions(
+          fixture.root, start.previous, contributions, false));
+  CHECK(prepared.files.empty());
+  CHECK(text::JsonDocument::parse(
+            prepared.catalog_json)["strings"]["text.enemies.keep.weapon"] ==
+        "Authored keep blade");
+}
+
+TEST_CASE(
+    "Pending native text uses current layers and registered font validation",
+    "[native-text][text-preflight]") {
+  ImportedTextFixture fixture;
+  const auto start =
+      VS::test_support::Required(VS::Extract::StartRun(fixture.root));
+  const auto prepared =
+      VS::test_support::Required(VS::Extract::PrepareTextContributions(
+          fixture.root, start.previous, EnemyTextContributions(), false));
+  fixture.Write(
+      "mod/text/strings.en.json",
+      Bytes(
+          R"({"schema":"vs.strings","schema_version":1,"font":"font.ui.save","scale":1.25,"strings":{"text.enemies.keep.weapon":"Modded blade"}})"));
+  fixture.Write(
+      "catalog-layers.json",
+      Bytes(
+          R"({"schema":"vs.catalog-layers","schema_version":1,"layers":["mod"]})"));
+  fixture.Write(text::kSaveTextPath, Bytes("invalid previous text"));
+  const auto resources =
+      VS::test_support::Required(text::DataStore::LoadResources(fixture.root));
+  const auto preview = VS::test_support::Required(
+      text::PreviewNativeTextAssets(*resources, Bytes(prepared.catalog_json)));
+  CHECK(preview.catalog.scale == 1.25);
+  CHECK(preview.catalog.strings.at("text.enemies.keep.weapon") ==
+        VS::test_support::Required(
+            text::ParseNativeText("Modded blade", "text.test")));
+  CHECK(preview.catalog.strings.contains("text.enemies.forest.weapon"));
+  CHECK(fixture.Read(text::kSaveTextPath) == "invalid previous text");
+  CHECK_FALSE(text::LoadSaveTextAssets(*resources));
+}
+
+TEST_CASE("Pending native text rejects missing glyphs and incompatible fonts",
+          "[native-text][text-preflight]") {
+  ImportedTextFixture fixture;
+  const auto resources =
+      VS::test_support::Required(text::DataStore::LoadResources(fixture.root));
+  auto pending = text::JsonDocument::parse(fixture.Read(text::kSaveTextPath));
+  std::string_view expected;
+  SECTION("Missing glyph") {
+    pending["strings"]["text.test"] = "\xF0\x9F\x90\xBA";
+    expected = "missing font glyph";
+  }
+  SECTION("Missing font identity") {
+    pending["font"] = "font.missing";
+    expected = "unresolved font/image reference";
+  }
+  SECTION("Malformed font") {
+    fixture.Write(text::kSaveFontPath, Bytes("invalid font"));
+    expected = "JSON";
+  }
+  const auto refused = text::PreviewNativeTextAssets(
+      *resources, Bytes(text::FormatJsonText(pending)));
+  if (refused) FAIL("Invalid pending text resources accepted");
+  CHECK(refused.error().contains(expected));
+}
 
 TEST_CASE(
     "Shared text contributions preserve foreign owners edits and stable repeat "
@@ -808,4 +996,123 @@ TEST_CASE(
   CHECK_FALSE(refused.error().empty());
   CHECK(text::DataStore::Get() == original);
   CHECK(fixture.Read(".cache/catalog.sqlite") == cache);
+}
+
+TEST_CASE(
+    "Resource snapshots resolve models without a valid previous enemy graph",
+    "[native-text][enemy-store][resource-snapshot]") {
+  ImportedTextFixture fixture;
+  static_cast<void>(PublishEnemyStore(fixture));
+  const auto* active = &OpenEnemyStore(fixture);
+  const auto cache = fixture.Read(".cache/catalog.sqlite");
+  const auto table = text::EnemyCatalogSources().front().file.generic_string();
+  fixture.Write(table, Bytes("invalid enemy table\n"));
+  CHECK_FALSE(text::DataStore::Open(fixture.root));
+  auto snapshot =
+      VS::test_support::Required(text::DataStore::LoadResources(fixture.root));
+  CHECK(text::DataStore::Get() == active);
+  CHECK(snapshot->CatalogTables() == nullptr);
+  CHECK(snapshot->Enemies() == nullptr);
+  CHECK(snapshot->SaveText() == nullptr);
+  const auto archetype = VS::test_support::Required(
+      text::LoadActorArchetypeDefinition(*snapshot, "archetype.map.z001u00"));
+  CHECK(archetype->body != nullptr);
+  snapshot.reset();
+  CHECK(text::DataStore::Get() == active);
+  CHECK(fixture.Read(".cache/catalog.sqlite") == cache);
+}
+
+TEST_CASE(
+    "Resource snapshots refuse malformed metadata without replacing the store",
+    "[native-text][enemy-store][resource-snapshot]") {
+  ImportedTextFixture fixture;
+  REQUIRE(text::DataStore::Open(fixture.root));
+  const auto* active = text::DataStore::Get();
+  const auto path =
+      GENERATE("files.tsv", "manifest.json", "catalogs/assets.json");
+  fixture.Write(path, Bytes("invalid\nnot-a-row\n"));
+  const auto snapshot = text::DataStore::LoadResources(fixture.root);
+  if (snapshot) FAIL("Invalid resource metadata accepted");
+  CHECK(snapshot.error().contains(
+      std::filesystem::path(path).filename().string()));
+  CHECK(text::DataStore::Get() == active);
+}
+
+namespace {
+std::vector<text::PendingCatalogTable> ReplaceEnemyStoreTables(
+    const ImportedTextFixture& fixture) {
+  std::vector<text::PendingCatalogTable> pending;
+  for (const auto& source : text::EnemyCatalogGraphSources()) {
+    pending.push_back(
+        {source.file, fixture.Read(source.file.generic_string())});
+    fixture.Write(source.file.generic_string(), Bytes("invalid old table"));
+  }
+  const auto species =
+      std::ranges::find(pending, text::SpeciesCatalogSource().file,
+                        &text::PendingCatalogTable::file);
+  if (species == pending.end()) FAIL("Missing pending species");
+  species->csv =
+      "id,name,class,body_plan,archetype,legacy_kind\n"
+      "species.fixture,text.enemies.forest.weapon,beast,body.fixture,"
+      "archetype.map.z001u00,\n";
+  return pending;
+}
+
+std::expected<text::EnemyCatalog, std::string> PreviewStoreEnemies(
+    const ImportedTextFixture& fixture,
+    std::span<const text::PendingCatalogTable> pending,
+    const text::NativeTextCatalog& names) {
+  const auto resources =
+      VS::test_support::Required(text::DataStore::LoadResources(fixture.root));
+  auto sources = text::EnemyCatalogGraphSources();
+  sources.push_back(text::ItemCatalogSource());
+  sources.push_back(text::MaterialCatalogSource());
+  const auto categories = text::ActionCategoryCatalogSources();
+  sources.insert(sources.end(), categories.begin(), categories.end());
+  const auto actions = text::ActionCatalogSources();
+  sources.insert(sources.end(), actions.begin(), actions.end());
+  const auto identities = VS::test_support::Required(
+      text::EnemyCatalogResourceIdentities(*resources));
+  const auto database =
+      VS::test_support::Required(text::CatalogDatabase::Preview(
+          fixture.root, sources, pending, identities));
+  return text::LoadEnemyCatalogGraph(
+      database, *resources, names,
+      VS::test_support::Required(text::LoadItems(database)),
+      VS::test_support::Required(text::LoadMaterials(database)),
+      VS::test_support::Required(text::LoadActionCatalog(database)));
+}
+}  // namespace
+
+TEST_CASE(
+    "Pending enemy graphs validate new text and native resources together",
+    "[native-text][enemy-store][catalog-preview][text-preflight]") {
+  ImportedTextFixture fixture;
+  static_cast<void>(PublishEnemyStore(fixture));
+  const auto* active = &OpenEnemyStore(fixture);
+  const auto cache = fixture.Read(".cache/catalog.sqlite");
+  const auto manifest = fixture.Read("manifest.json");
+  const auto pending = ReplaceEnemyStoreTables(fixture);
+  const auto start =
+      VS::test_support::Required(VS::Extract::StartRun(fixture.root));
+  const auto prepared =
+      VS::test_support::Required(VS::Extract::PrepareTextContributions(
+          fixture.root, start.previous, EnemyTextContributions(), false));
+  fixture.Write(text::kSaveTextPath, Bytes("invalid old text"));
+  const auto resources =
+      VS::test_support::Required(text::DataStore::LoadResources(fixture.root));
+  auto names = VS::test_support::Required(
+      text::PreviewNativeTextAssets(*resources, Bytes(prepared.catalog_json)));
+  const auto enemies = VS::test_support::Required(
+      PreviewStoreEnemies(fixture, pending, names.catalog));
+  REQUIRE(enemies.Definitions().size() == 1);
+  CHECK(enemies.Definitions().front().name == "text.enemies.forest.weapon");
+  names.catalog.strings.erase("text.enemies.forest.weapon");
+  const auto refused = PreviewStoreEnemies(fixture, pending, names.catalog);
+  if (refused) FAIL("Missing pending name was accepted");
+  CHECK(refused.error().contains("text.enemies.forest.weapon"));
+  CHECK(text::DataStore::Get() == active);
+  CHECK(fixture.Read(".cache/catalog.sqlite") == cache);
+  CHECK(fixture.Read("manifest.json") == manifest);
+  CHECK(fixture.Read(text::kSaveTextPath) == "invalid old text");
 }

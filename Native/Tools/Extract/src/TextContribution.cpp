@@ -1,6 +1,7 @@
 #include "Extract/TextContribution.hpp"
 
 #include <algorithm>
+#include <map>
 #include <set>
 #include <span>
 #include <string>
@@ -145,7 +146,8 @@ std::expected<void, std::string> Merge(ContributionState& state,
   return {};
 }
 
-Content::ConversionOutput Registration(const JsonDocument& owners) {
+std::expected<Content::ConversionOutput, std::string> Registration(
+    const JsonDocument& owners) {
   Content::ConversionOutput output{
       .id = std::string(kTextCatalogId),
       .source = {},
@@ -158,9 +160,17 @@ Content::ConversionOutput Registration(const JsonDocument& owners) {
           "Shared native text; per-ID contributor ownership is recorded in "
           "strings.import.json. Authored values live only in strings.en.json.",
       .alias_of = {}};
+  std::map<std::string, std::string> sources;
   for (const auto& item : owners.items()) {
     const auto source = item.value().at("source").get<std::string>();
     const auto hash = item.value().at("source_sha256").get<std::string>();
+    const auto [found, added] = sources.emplace(source, hash);
+    if (!added) {
+      if (found->second != hash) {
+        return std::unexpected(source + ": inconsistent text source hashes");
+      }
+      continue;
+    }
     if (output.source.empty()) {
       output.source = source;
       output.source_sha256 = hash;
@@ -186,14 +196,39 @@ std::expected<PreparedTextContribution, std::string> PrepareTextContribution(
     const std::filesystem::path& root,
     const Content::ConversionManifest& previous,
     const TextContribution& contribution, bool force) {
+  return PrepareTextContributions(root, previous, std::span(&contribution, 1),
+                                  force);
+}
+
+std::expected<PreparedTextContribution, std::string> PrepareTextContributions(
+    const std::filesystem::path& root,
+    const Content::ConversionManifest& previous,
+    std::span<const TextContribution> contributions, bool force) {
+  if (contributions.empty()) {
+    return std::unexpected("text contributions: missing source owners");
+  }
   auto state = LoadState(root, previous);
   if (!state) return std::unexpected(state.error());
-  if (auto merged = Merge(*state, contribution, force); !merged) {
-    return std::unexpected(merged.error());
+  std::set<std::string> owners;
+  for (const auto& contribution : contributions) {
+    if (!owners.insert(contribution.owner).second) {
+      return std::unexpected(contribution.owner +
+                             ": duplicate text contributor");
+    }
+    if (auto merged = Merge(*state, contribution, force); !merged) {
+      return std::unexpected(merged.error());
+    }
   }
+  if (auto valid = ValidateOwners(state->owners); !valid) {
+    return std::unexpected(valid.error());
+  }
+  auto registration = Registration(state->owners);
+  if (!registration) return std::unexpected(registration.error());
   PreparedTextContribution prepared{
-      StartBatch(previous, kTextCatalogConverter, 1, force), {}};
-  prepared.batch.outputs.push_back(Registration(state->owners));
+      StartBatch(previous, kTextCatalogConverter, 1, force),
+      {},
+      Content::FormatJsonText(state->catalog) + "\n"};
+  prepared.batch.outputs.push_back(std::move(*registration));
   AddChangedFile(prepared, root, Content::kSaveTextPath, state->catalog);
   AddChangedFile(prepared, root, kTextOwnershipPath,
                  {{"schema", "vs.text-contributions"},

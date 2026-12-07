@@ -2,6 +2,7 @@
 
 #include <expected>
 #include <filesystem>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -27,6 +28,7 @@ struct TextContribution {
 struct PreparedTextContribution {
   ConverterBatch batch;
   std::vector<Content::ImageFile> files;
+  std::string catalog_json;  // Complete base text, including retained edits.
 };
 // The sole writer of strings.en.json. Ownership is per ID; unchanged source
 // contributions retain authored strings, and force replaces only that owner.
@@ -34,4 +36,11 @@ struct PreparedTextContribution {
 PrepareTextContribution(const std::filesystem::path& root,
                         const Content::ConversionManifest& previous,
                         const TextContribution& contribution, bool force);
+// Merge all source owners before preparing one shared output. Duplicate owners,
+// ID collisions and inconsistent hashes for one source are refused atomically.
+[[nodiscard]] std::expected<PreparedTextContribution, std::string>
+PrepareTextContributions(const std::filesystem::path& root,
+                         const Content::ConversionManifest& previous,
+                         std::span<const TextContribution> contributions,
+                         bool force);
 }  // namespace VS::Extract

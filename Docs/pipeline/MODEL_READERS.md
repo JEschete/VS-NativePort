@@ -125,6 +125,15 @@ duplicated as a SQL identity table.
 
 ### Store registration
 
+Converters use `DataStore::LoadResources` for an owned file/manifest/asset snapshot
+without opening the previous gameplay graph or publishing a process store/cache.
+Typed readers still validate resource versions, hashes and payloads. Pending
+tables compile through `CatalogDatabase::Preview`, and prepared shared text
+through `PreviewNativeTextAssets`; `LoadEnemyCatalogGraph` then validates the
+combined immutable graph. None of these steps publishes files, cache or a
+process store. The converter must publish the validated outputs transactionally;
+this is not a runtime fallback for an invalid enemy family.
+
 The optional `enemy-csv` version 4 family has one `catalog.enemies` output, anchored
 to `BATTLE/BATTLE.PRG`; every other consumed source belongs in its hashed composite
 dependencies. The global family owns all enemy graph CSV/schema files, rather than

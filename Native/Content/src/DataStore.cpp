@@ -886,7 +886,8 @@ DataStore::LoadManifest(const fs::path& root) {
   return entries;
 }
 
-std::expected<void, std::string> DataStore::Open(const fs::path& root) {
+std::expected<std::unique_ptr<DataStore>, std::string> DataStore::LoadResources(
+    const fs::path& root) {
   auto entries = LoadManifest(root);
   if (!entries) return std::unexpected(entries.error());
   auto store = std::make_unique<DataStore>();
@@ -898,6 +899,13 @@ std::expected<void, std::string> DataStore::Open(const fs::path& root) {
   auto catalog = LoadWrittenAssetCatalog(root);
   if (!catalog) return std::unexpected(catalog.error());
   store->m_catalog_ = std::move(*catalog);
+  return store;
+}
+
+std::expected<void, std::string> DataStore::Open(const fs::path& root) {
+  auto resources = LoadResources(root);
+  if (!resources) return std::unexpected(resources.error());
+  auto store = std::move(*resources);
   if (store->m_conversion_manifest_ &&
       store->m_conversion_manifest_->Find(kSaveTextId) != nullptr) {
     auto text = LoadSaveTextAssets(*store);

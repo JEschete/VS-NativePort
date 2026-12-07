@@ -555,10 +555,12 @@ std::expected<std::vector<fs::path>, std::string> LayerFiles(
   return files;
 }
 
-std::expected<void, std::string> HashInputFile(Core::Sha256& hash,
-                                               const fs::path& path,
-                                               InputFiles* snapshot = nullptr) {
-  auto text = ReadText(path);
+std::expected<void, std::string> HashInputFile(
+    Core::Sha256& hash, const fs::path& path, InputFiles* snapshot = nullptr,
+    const InputFiles* pending = nullptr) {
+  const bool replaced =
+      pending != nullptr && pending->contains(path.lexically_normal());
+  auto text = ReadText(path, replaced ? pending : nullptr);
   if (!text) return std::unexpected(text.error());
   HashPart(hash, Platform::PathText(path));
   HashPart(hash, *text);
@@ -574,7 +576,8 @@ std::expected<void, std::string> HashInputFile(Core::Sha256& hash,
 }
 
 std::expected<std::string, std::string> InputFingerprint(
-    const CatalogInputs& inputs, InputFiles* snapshot = nullptr) {
+    const CatalogInputs& inputs, InputFiles* snapshot = nullptr,
+    const InputFiles* pending = nullptr) {
   auto layers = LayerRoots(inputs.root);
   if (!layers) return std::unexpected(layers.error());
   Core::Sha256 hash;
@@ -593,10 +596,12 @@ std::expected<std::string, std::string> InputFingerprint(
   for (const auto& table : inputs.tables) {
     auto schema = table;
     schema.replace_extension(Platform::Utf8Path(kTableSchemaSuffix));
-    if (auto read = HashInputFile(hash, inputs.root / table, snapshot); !read) {
+    if (auto read = HashInputFile(hash, inputs.root / table, snapshot, pending);
+        !read) {
       return std::unexpected(read.error());
     }
-    if (auto read = HashInputFile(hash, inputs.root / schema); !read) {
+    if (auto read = HashInputFile(hash, inputs.root / schema, nullptr, pending);
+        !read) {
       return std::unexpected(read.error());
     }
   }
@@ -643,6 +648,32 @@ std::expected<CatalogInputs, std::string> DescribeInputs(
     }
   }
   return inputs;
+}
+
+std::expected<InputFiles, std::string> PendingInputs(
+    const fs::path& root, std::span<const CatalogTableSource> sources,
+    std::span<const PendingCatalogTable> pending) {
+  InputFiles files;
+  for (const auto& table : pending) {
+    const auto source =
+        std::ranges::find(sources, table.file, &CatalogTableSource::file);
+    if (source == sources.end()) {
+      return std::unexpected("undeclared pending catalog table " +
+                             Platform::PathText(table.file));
+    }
+    const auto path = (root / table.file).lexically_normal();
+    if (!files.emplace(path, table.csv).second) {
+      return std::unexpected("duplicate pending catalog table " +
+                             Platform::PathText(table.file));
+    }
+    auto schema = path;
+    schema.replace_extension(Platform::Utf8Path(kTableSchemaSuffix));
+    if (!files.emplace(schema, FormatTableSchema(source->spec)).second) {
+      return std::unexpected("duplicate pending catalog schema " +
+                             Platform::PathText(schema));
+    }
+  }
+  return files;
 }
 
 std::expected<std::vector<SourceTable>, std::string> ReadLayers(
@@ -1028,6 +1059,7 @@ struct CatalogDatabase::State {
   std::string fingerprint;
   bool cache_hit = false;
   bool published = false;
+  bool preview = false;
 };
 
 CatalogDatabase::CatalogDatabase(std::unique_ptr<State> state)
@@ -1041,17 +1073,35 @@ CatalogDatabase& CatalogDatabase::operator=(CatalogDatabase&&) noexcept =
 std::expected<CatalogDatabase, std::string> CatalogDatabase::Load(
     const fs::path& root, std::span<const CatalogTableSource> sources,
     bool use_cache, std::span<const CatalogIdentitySource> identities) {
+  return Compile(root, sources, identities,
+                 use_cache ? Mode::kCached : Mode::kUncached, {});
+}
+
+std::expected<CatalogDatabase, std::string> CatalogDatabase::Preview(
+    const fs::path& root, std::span<const CatalogTableSource> sources,
+    std::span<const PendingCatalogTable> pending,
+    std::span<const CatalogIdentitySource> identities) {
+  return Compile(root, sources, identities, Mode::kPreview, pending);
+}
+
+std::expected<CatalogDatabase, std::string> CatalogDatabase::Compile(
+    const fs::path& root, std::span<const CatalogTableSource> sources,
+    std::span<const CatalogIdentitySource> identities, Mode mode,
+    std::span<const PendingCatalogTable> pending) {
   auto state = std::make_unique<State>();
+  state->preview = mode == Mode::kPreview;
   auto identity_snapshot = SnapshotIdentities(sources, identities);
   if (!identity_snapshot) return std::unexpected(identity_snapshot.error());
   auto inputs = DescribeInputs(root, sources, *identity_snapshot);
   if (!inputs) return std::unexpected(inputs.error());
   state->inputs = std::move(*inputs);
+  auto replacements = PendingInputs(state->inputs.root, sources, pending);
+  if (!replacements) return std::unexpected(replacements.error());
   InputFiles snapshot;
-  auto fingerprint = InputFingerprint(state->inputs, &snapshot);
+  auto fingerprint = InputFingerprint(state->inputs, &snapshot, &*replacements);
   if (!fingerprint) return std::unexpected(fingerprint.error());
   state->fingerprint = std::move(*fingerprint);
-  if (use_cache) {
+  if (mode == Mode::kCached) {
     auto cached = ReadCachedCatalog(root / ".cache" / "catalog.sqlite",
                                     state->fingerprint);
     if (!cached) {
@@ -1093,7 +1143,7 @@ std::expected<CatalogDatabase, std::string> CatalogDatabase::Load(
       !metadata) {
     return std::unexpected(metadata.error());
   }
-  auto current = InputFingerprint(state->inputs);
+  auto current = InputFingerprint(state->inputs, nullptr, &*replacements);
   if (!current) return std::unexpected(current.error());
   if (*current != state->fingerprint) {
     return std::unexpected("catalog inputs changed during compilation; retry");
@@ -1108,6 +1158,9 @@ bool CatalogDatabase::CacheHit() const { return state_ && state_->cache_hit; }
 
 std::expected<void, std::string> CatalogDatabase::PublishCache() const {
   if (!state_) return std::unexpected("catalog database has been moved");
+  if (state_->preview) {
+    return std::unexpected("pending catalog previews cannot publish a cache");
+  }
   if (state_->cache_hit || state_->published) return {};
   auto current = InputFingerprint(state_->inputs);
   if (!current) return std::unexpected(current.error());

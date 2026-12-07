@@ -1289,6 +1289,117 @@ const content::EnemyImportProvenance& EnemyImport(
 }
 }  // namespace
 
+namespace {
+void CheckPreviewPreservation(const WorkshopRecipeRoot& root,
+                              const std::string& cache) {
+  CHECK(Read(root.Root() / "enemy-variants.csv") == kInheritedRows);
+  CHECK(Read(root.Root() / ".cache" / "catalog.sqlite") == cache);
+}
+}  // namespace
+
+TEST_CASE("Pending catalogs combine new base rows with current layers",
+          "[catalog-preview][catalog-layers]") {
+  const WorkshopRecipeRoot root;
+  WriteInherited(root);
+  WriteOverrides(root);
+  Layers(root);
+  Write(root.Root() / "patch" / "enemy-variants.csv", "id,hp\nenemy.base,31\n");
+  Write(root.Root() / "mod" / "enemy-variants.csv", "id,hp\nenemy.base,32\n");
+  const std::array sources{
+      content::CatalogTableSource{kInheritedSpec, "enemy-variants.csv"},
+      content::CatalogTableSource{kOverrideSpec, "enemy-overrides.csv"}};
+  const auto original = VS::test_support::Required(
+      content::CatalogDatabase::Load(root.Root(), sources));
+  Publish(original);
+  const auto cache = Read(root.Root() / ".cache" / "catalog.sqlite");
+  const std::array pending{
+      content::PendingCatalogTable{"enemy-variants.csv",
+                                   "id,hp,mode,flags,extends\n"
+                                   "enemy.child,,,,enemy.base\n"
+                                   "enemy.zero,0,none,none,enemy.child\n"
+                                   "enemy.base,25,none,none,\n"}};
+  const auto preview = VS::test_support::Required(
+      content::CatalogDatabase::Preview(root.Root(), sources, pending));
+  CHECK_FALSE(preview.CacheHit());
+  CHECK(ExpandedRows(preview)[0].values[1] == 32);
+  CHECK(ExpandedRows(preview)[0].cells[2] == "none");
+  CHECK(ExpandedRows(original)[0].cells[2] == "enabled");
+  CHECK(OverrideRows(preview)[0].values[1] == 17);
+  REQUIRE(preview.Conflicts().size() == 1);
+  CHECK(preview.Conflicts().front().winning_source.contains("mod"));
+  CheckPreviewPreservation(root, cache);
+}
+
+TEST_CASE("Pending catalogs need no prior base files and cannot publish caches",
+          "[catalog-preview][catalog-cache]") {
+  const WorkshopRecipeRoot root;
+  const auto previous = GENERATE("absent", "invalid", "cached");
+  if (std::string_view(previous) == "invalid") {
+    Write(root.Root() / "enemy-variants.csv", "invalid prior CSV");
+    Write(root.Root() / "enemy-variants.schema.json", "invalid prior schema");
+  } else if (std::string_view(previous) == "cached") {
+    WriteInherited(root);
+    Publish(LoadInherited(root));
+  }
+  const auto cache_path = root.Root() / ".cache" / "catalog.sqlite";
+  const auto cache = fs::exists(cache_path) ? Read(cache_path) : std::string{};
+  const std::array sources{
+      content::CatalogTableSource{kInheritedSpec, "enemy-variants.csv"}};
+  const std::array pending{content::PendingCatalogTable{
+      "enemy-variants.csv", std::string(kInheritedRows)}};
+  auto preview = VS::test_support::Required(
+      content::CatalogDatabase::Preview(root.Root(), sources, pending));
+  CHECK_FALSE(preview.CacheHit());
+  CHECK(ExpandedRows(preview)[0].values[1] == 17);
+  auto retained = std::move(preview);
+  const auto refused = retained.PublishCache();
+  if (refused) FAIL("Preview published a cache");
+  CHECK(refused.error().contains("previews cannot publish"));
+  if (std::string_view(previous) == "cached") {
+    CHECK(Read(cache_path) == cache);
+  } else {
+    CHECK_FALSE(fs::exists(cache_path));
+  }
+  CHECK(fs::exists(root.Root() / "enemy-variants.csv") ==
+        (std::string_view(previous) != "absent"));
+}
+
+TEST_CASE("Pending catalogs reject invalid ownership rows and references",
+          "[catalog-preview]") {
+  const WorkshopRecipeRoot root;
+  const std::array sources{
+      content::CatalogTableSource{kInheritedSpec, "enemy-variants.csv"}};
+  std::vector pending{content::PendingCatalogTable{
+      "enemy-variants.csv", std::string(kInheritedRows)}};
+  std::string_view expected;
+  SECTION("Unknown table cannot replace arbitrary files") {
+    pending.front().file = "catalog-layers.json";
+    expected = "undeclared pending catalog table";
+  }
+  SECTION("A base table has only one pending producer") {
+    pending.push_back(pending.front());
+    expected = "duplicate pending catalog table";
+  }
+  SECTION("CSV values still pass the declared schema") {
+    pending.front().csv = "id,hp,mode,flags,extends\nenemy.bad,-1,none,none,\n";
+    expected = "hp";
+  }
+  SECTION("References resolve against pending identities") {
+    pending.front().csv =
+        "id,hp,mode,flags,extends\nenemy.child,,,,enemy.missing\n";
+    expected = "names no row";
+  }
+  SECTION("Unprovided tables must still exist") {
+    pending.clear();
+    expected = "cannot open";
+  }
+  const auto preview =
+      content::CatalogDatabase::Preview(root.Root(), sources, pending);
+  if (preview) FAIL("Invalid pending catalog was accepted");
+  CHECK(preview.error().contains(expected));
+  CHECK_FALSE(fs::exists(root.Root() / ".cache" / "catalog.sqlite"));
+}
+
 TEST_CASE("Enemy actor bindings inherit independently of import provenance",
           "[enemy-actor-bindings][enemy-catalog]") {
   auto texts = EnemyFixture(EnemyRows());

@@ -19,6 +19,11 @@ struct CatalogTableSource {
   std::filesystem::path file;  // Relative to each data/layer root.
 };
 
+struct PendingCatalogTable {
+  std::filesystem::path file;  // Must name one declared base table.
+  std::string csv;
+};
+
 // Identities from a separately validated producer (for example archetype
 // JSON), not a second authored CSV table. Load snapshots these sets into
 // read-only SQL identity tables and includes them in the cache contract.
@@ -50,6 +55,14 @@ class CatalogDatabase {
       const std::filesystem::path& root,
       std::span<const CatalogTableSource> sources, bool use_cache = true,
       std::span<const CatalogIdentitySource> identities = {});
+  // Compile pending base CSVs with their declared schemas, unchanged base
+  // tables and current layers. Never reads/writes the cache or replaces files;
+  // typed consumers must validate this snapshot before converter publication.
+  [[nodiscard]] static std::expected<CatalogDatabase, std::string> Preview(
+      const std::filesystem::path& root,
+      std::span<const CatalogTableSource> sources,
+      std::span<const PendingCatalogTable> pending,
+      std::span<const CatalogIdentitySource> identities = {});
   [[nodiscard]] std::expected<std::vector<TableRow>, std::string> Read(
       const TableSpec& spec) const;
   [[nodiscard]] std::span<const CatalogConflict> Conflicts() const;
@@ -59,6 +72,12 @@ class CatalogDatabase {
   [[nodiscard]] std::expected<void, std::string> PublishCache() const;
 
  private:
+  enum class Mode { kCached, kUncached, kPreview };
+  [[nodiscard]] static std::expected<CatalogDatabase, std::string> Compile(
+      const std::filesystem::path& root,
+      std::span<const CatalogTableSource> sources,
+      std::span<const CatalogIdentitySource> identities, Mode mode,
+      std::span<const PendingCatalogTable> pending);
   struct State;
   explicit CatalogDatabase(std::unique_ptr<State> state);
   std::unique_ptr<State> state_;

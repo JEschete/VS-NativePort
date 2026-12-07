@@ -85,6 +85,12 @@ class DataStore {
   // Reads root's files.tsv alone (the asset importer's input), sorted by lba.
   static std::expected<std::vector<Entry>, std::string> LoadManifest(
       const std::filesystem::path& root);
+  // Owned resource metadata for converter preflight: file/conversion manifests
+  // and the asset catalog only. Does not load gameplay/text catalogs, publish
+  // caches or replace Get(). Resource readers still validate their payloads.
+  // Shares Open's nonconcurrent asset-generation contract.
+  static std::expected<std::unique_ptr<DataStore>, std::string> LoadResources(
+      const std::filesystem::path& root);
   // Opens the process-wide store (used by the C API in Content/DataAccess.h):
   // the manifest and, when root\catalogs\ holds assets.json or audio.json,
   // the asset catalog, which must then load. Each open catalog gets a fresh

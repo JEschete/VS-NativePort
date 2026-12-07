@@ -109,6 +109,15 @@ imports preserve one another, including when one family is force-reimported. Unc
 the authored file's bytes and timestamp, including formatting; ID collisions and unsupported controls fail before
 publication.
 
+`PrepareTextContributions` merges multiple source owners before preparing one
+shared output. Each owner retains its own edit/force policy; duplicate owners,
+ID collisions and conflicting hashes fail without writing files. Repeated
+source dependencies are registered once. The prepared result exposes the complete
+base catalog, including retained authored text even when no file changes.
+`PreviewNativeTextAssets` validates that pending catalog against the registered
+font/image and current text layers without loading or publishing the old text
+catalog. The converter must publish text and its dependent tables transactionally.
+
 The encyclopedia contributes the 78 names, 78 descriptions and two native-owned locked-entry labels. Its names'
 proven leading `{spacing:14}` is view indentation (the original detail view skips those two bytes). Only observed
 inter-word `{spacing:6}` becomes a space, whose default native advance is six units; other spacing fails instead of

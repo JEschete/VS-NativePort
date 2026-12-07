@@ -81,4 +81,9 @@ struct NativeTextAssets {
 // Loaded transactionally with DataStore; overlays reuse catalog-layers.json.
 [[nodiscard]] std::expected<NativeTextAssets, std::string> LoadSaveTextAssets(
     const DataStore& store);
+// Validate pending base text with the registered font and current text layers,
+// without requiring the old text output or publishing files/store state.
+[[nodiscard]] std::expected<NativeTextAssets, std::string>
+PreviewNativeTextAssets(const DataStore& store,
+                        std::span<const std::byte> json);
 }  // namespace VS::Content
