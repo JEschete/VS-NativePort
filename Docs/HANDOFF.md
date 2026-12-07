@@ -2,7 +2,7 @@
 
 ## Current state
 
-Implementation worktree based on `e1f2830481a9607b676932557ab4390c4fcf580f`.
+Implementation worktree based on `fdf81bba6c3b19b813dc9052e2bcbbf80cf8d834`.
 The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including blockers.
 It remains open. Fixing revisions and verification evidence belong on
@@ -10,9 +10,6 @@ It remains open. Fixing revisions and verification evidence belong on
 An unresolved naming decision does not block explicit-identity publication or
 independent native adoption work.
 
-- Maintained-code prerequisites #559/#531/#572, dependency tracking #567,
-  zone/model freshness #568/#571, optional-reference preservation #569 and
-  importer repairs #574/#575 are closed.
 - #198 is closed: production room loading owns a typed `RoomInstance`;
   EC-04-T-MPD is retired.
 - Inherited enemy catalogs own body/species, component/armor/assembly/loadout,
@@ -61,21 +58,31 @@ independent native adoption work.
   existing packet writer with checked legacy input adapters. Adaptive splitting
   no longer packs source triangles or narrows native vertex indices. Live actor
   resources, pose/workspace ownership and animation vertex edits are not adopted.
-- Shared text has per-ID ownership and complete per-owner hashes.
-  `PrepareTextContributions` is its sole writer; shared-source changes require
-  coordinated owner updates. The graph entry point refuses inconsistent claims.
-- #576/#577 are closed: bounded file rollback and prepared graph/text/manifest
-  publication, not crash recovery or concurrent-reader atomicity.
-  Post-commit stale-cleanup failures explicitly distinguish committed outputs.
-  Older callback-based converters retain their separate publication path.
-- #578/#579/#580/#581 are closed: dependency ordering, declared bank/model
-  identities across aliases, and complete primary/dependency ownership claims.
+- Shared text has per-ID ownership and complete owner hashes; only
+  `PrepareTextContributions` writes it. Prepared graph/text/manifest publication
+  has bounded rollback, not crash recovery or concurrent-reader atomicity.
+  Stale-cleanup failures distinguish committed outputs (#576/#577).
+  Resource aliases retain declared identities and complete ownership claims
+  (#578/#579/#580/#581).
+- #582 is closed: typed mesh compilation belongs to Engine.Render. Its
+  [verification checkpoint](https://github.com/JEschete/VS-NativePort/issues/582#issuecomment-7499501004)
+  does not establish production actor adoption.
+- Enemy graph validation now retains immutable resource resolutions only within
+  one graph read. Each independent load starts fresh, failed reads remain
+  retryable, and material selections and distinct animation/body pairs validate
+  independently. The unchanged full Debug regression is still the acceptance
+  gate for the corpus timeout repair [#583](https://github.com/JEschete/VS-NativePort/issues/583).
 
 ## Work in progress and next actions
 
 Continue #199 using its bounded #200/#58/#47 handoffs and
 [data contracts](plan/DATA_CONTRACTS.md). Whole neighboring-issue closure is not
 required where a verified shared contract suffices.
+
+First finish the in-flight full Debug regression and exact-revision CI for
+[#583](https://github.com/JEschete/VS-NativePort/issues/583). Do not raise the
+timeout, skip corpus cases or alter the baseline. This blocks the typed
+renderer's overall regression checkpoint, not independent adoption analysis.
 
 Explicit-identity publication now includes isolated full-corpus publication,
 reload and stable repeats. Do not equate its test identities with production
@@ -166,7 +173,8 @@ adoption and verification. #142 verified movement, not offensive combat.
   real-consumer edits beyond old limits are also required.
 - Event bytecode (#202) and PS1 save/story/NG+ migration (EC-09) are separate.
   Other follow-ups: #556, #557, #558, #552, #554, #562, #566.
-- #570 tracks existing render-test size findings; do not weaken baselines.
+- #570 tracks existing render-test size findings; #583 tracks the current corpus
+  timeout. Do not weaken baselines or claim the interrupted regression passed.
 - Retain referenced logs, run one heavy job at a time and use focused Debug /
   disc-backed Release selections. Comparable replays use
   `--fixed-frame-ticks 7`. Do not revive retired promotion tooling.

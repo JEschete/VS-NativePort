@@ -3640,6 +3640,58 @@ TEST_CASE("Enemy graph identities reject absent registration and stale sources",
                                            : "missing conversion manifest"));
 }
 
+TEST_CASE("Enemy catalog resource snapshots expire between graph reads",
+          "[content-models][enemy-catalog-graph][enemy-resource-scope]") {
+  const ModelRoot root(ArchetypeSpeciesSources());
+  REQUIRE(root.Convert().archetypes.converted == 1);
+  content::DataStore::ScopedOverride restore;
+  REQUIRE(content::DataStore::Open(root.Root()).has_value());
+  const auto& store = *content::DataStore::Get();
+  content::EnemyCatalogResourceScope original(store);
+  constexpr auto kArchetype = "archetype.map.z001u00";
+  constexpr auto kAnimation = "animation.obj.4f_bt1";
+  REQUIRE(original.ValidateAnimation(kArchetype, kAnimation).has_value());
+  EditArchetype(root, [](content::JsonDocument& json) {
+    json["body"] = {{"model", "model.obj.51"}};
+    json["common_animation"] = nullptr;
+    json["battle_animation"] = nullptr;
+  });
+  content::EnemyCatalogResourceScope changed(store);
+  CHECK(original.ValidateAnimation(kArchetype, kAnimation).has_value());
+  CHECK_FALSE(changed.ValidateAnimation(kArchetype, kAnimation).has_value());
+  CHECK(VS::test_support::Required(original.BodyBoneCount(kArchetype)) == 2);
+  CHECK(VS::test_support::Required(changed.BodyBoneCount(kArchetype)) == 1);
+}
+
+TEST_CASE("Enemy catalog scopes retry failures without aliasing identities",
+          "[content-models][enemy-catalog-graph][enemy-resource-scope]") {
+  const ModelRoot root(ArchetypeSpeciesSources());
+  REQUIRE(root.Convert().archetypes.converted == 1);
+  content::DataStore::ScopedOverride restore;
+  REQUIRE(content::DataStore::Open(root.Root()).has_value());
+  content::EnemyCatalogResourceScope scope(*content::DataStore::Get());
+  content::JsonDocument original_body;
+  EditArchetype(root, [&original_body](content::JsonDocument& json) {
+    original_body = json["body"];
+    json["body"] = {{"model", "model.missing"}};
+  });
+  CHECK_FALSE(scope.BodyBoneCount("archetype.map.z001u00").has_value());
+  EditArchetype(root, [&original_body](content::JsonDocument& json) {
+    json["body"] = original_body;
+  });
+  CHECK(VS::test_support::Required(
+            scope.BodyBoneCount("archetype.map.z001u00")) == 2);
+  REQUIRE(
+      scope.ValidateAnimation("archetype.map.z001u00", "animation.obj.4f_bt1")
+          .has_value());
+  CHECK_FALSE(
+      scope.ValidateAnimation("archetype.map.z001u00", "animation.missing")
+          .has_value());
+  CHECK_FALSE(
+      scope.ValidateAnimation("archetype.missing", "animation.obj.4f_bt1")
+          .has_value());
+}
+
 // Why the archetype converter refuses `sources`, run after the models when
 // `models` is set.
 std::string ZudRefusal(const std::vector<extract::SourceFile>& sources,

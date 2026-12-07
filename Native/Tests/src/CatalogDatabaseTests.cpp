@@ -4819,7 +4819,8 @@ void CheckDefinition(
 }
 
 void CheckOriginalDefinition(
-    const content::DataStore& store, const content::ZoneEnemyFields& fields,
+    content::EnemyCatalogResourceScope& scope,
+    const content::ZoneEnemyFields& fields,
     const VS::Extract::EnemyDefinitionBinding& binding,
     const VS::Extract::ImportedEnemyEquipment& imported_equipment,
     const content::EquipmentTemplateCatalog& equipment,
@@ -4834,25 +4835,11 @@ void CheckOriginalDefinition(
           imported_equipment, equipment,
           static_cast<content::EnemyClass>(source.enemy_class), resources,
           plan),
-      [&store](std::string_view id) -> std::expected<std::size_t, std::string> {
-        auto archetype = content::LoadActorArchetypeDefinition(store, id);
-        if (!archetype) return std::unexpected(archetype.error());
-        return (*archetype)->body->shp.bones.size();
+      [&scope](std::string_view id) { return scope.BodyBoneCount(id); },
+      [&scope](std::string_view body, std::string_view animation) {
+        return scope.ValidateAnimation(body, animation);
       },
-      [&store](std::string_view body,
-               std::string_view animation) -> std::expected<void, std::string> {
-        auto archetype = content::LoadActorArchetypeDefinition(store, body);
-        if (!archetype) return std::unexpected(archetype.error());
-        auto bank = content::LoadCharacterAnimationDefinition(store, animation);
-        if (!bank) return std::unexpected(bank.error());
-        return content::ValidateActorAnimationBinding(**archetype,
-                                                      (*bank)->animation.file);
-      },
-      [&store](std::string_view id) -> std::expected<void, std::string> {
-        auto body = content::LoadCharacterModelDefinition(store, id);
-        if (!body) return std::unexpected(body.error());
-        return {};
-      });
+      [&scope](std::string_view id) { return scope.ValidateCharacter(id); });
   const auto& definition = Enemy(catalog, binding.enemy);
   CheckDefinition(definition, source, resources, plan);
   CHECK(definition.imports ==
@@ -4903,6 +4890,7 @@ content::BodyPlanDefinition OriginalBodyPlan(
 }
 
 std::size_t CheckZoneEquipmentImport(const content::DataStore& store,
+                                     content::EnemyCatalogResourceScope& scope,
                                      const content::ZoneRecord& zone,
                                      const content::ZoneTableReader& read,
                                      const VS::Extract::SourceFile& battle,
@@ -4929,13 +4917,9 @@ std::size_t CheckZoneEquipmentImport(const content::DataStore& store,
     FAIL("Missing shared item catalogs");
   }
   const content::EquipmentAppearanceResolver appearance =
-      [&store](std::string_view model,
+      [&scope](std::string_view model,
                std::string_view material) -> std::expected<void, std::string> {
-    auto document = content::LoadWeaponModelDefinition(store, model);
-    if (!document) return std::unexpected(document.error());
-    auto palette = content::ResolveWeaponMaterialPalette(**document, material);
-    if (!palette) return std::unexpected(palette.error());
-    return {};
+    return scope.ValidateAppearance(model, material);
   };
   for (std::size_t at = 0; at < records.size(); ++at) {
     const auto& record = zone.enemies.at(at);
@@ -4943,8 +4927,8 @@ std::size_t CheckZoneEquipmentImport(const content::DataStore& store,
     CAPTURE(record.id);
     CHECK(record.data == original.enemies.at(at).data);
     CheckSourceRecord(imported_source, znd, original, at, zone_index, hash);
-    const auto archetype = VS::test_support::Required(
-        content::LoadActorArchetypeDefinition(store, record.archetype));
+    const auto archetype =
+        VS::test_support::Required(scope.Archetype(record.archetype));
     const auto body = OriginalBodyPlan(*archetype, limb_names);
     const VS::Extract::EnemyEquipmentBinding binding{
         .enemy = "enemy.fixture",
@@ -4966,7 +4950,7 @@ std::size_t CheckZoneEquipmentImport(const content::DataStore& store,
         .loot = imported.loot,
         .import = imported_source.import};
     CheckOriginalDefinition(
-        store, imported_source.fields, definition, imported, equipment, source,
+        scope, imported_source.fields, definition, imported, equipment, source,
         {battle, executable, store.Entries(), *archetype, *actions}, body);
   }
   return records.size();
@@ -5812,9 +5796,10 @@ TEST_CASE(
   const auto limb_names =
       VS::test_support::Required(VS::Extract::ReadLimbDisplayNames(battle));
   std::size_t enemies = 0;
+  content::EnemyCatalogResourceScope scope(*store);
   for (std::size_t at = 0; at < zones->size(); ++at) {
     enemies += CheckZoneEquipmentImport(
-        *store, zones->at(at), read, battle, executable,
+        *store, scope, zones->at(at), read, battle, executable,
         static_cast<std::uint32_t>(at), limb_names);
   }
   CHECK(zones->size() == 256);

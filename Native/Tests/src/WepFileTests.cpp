@@ -784,6 +784,21 @@ TEST_CASE("Cached shield templates revalidate their actual weapon appearance",
   CHECK(refused.error().contains("palette_words"));
 }
 
+TEST_CASE("Enemy catalog scopes validate each material on a retained model",
+          "[content-models][wep][enemy-catalog-graph][enemy-resource-scope]") {
+  const ModelRoot root({{.path = "OBJ/01.WEP", .bytes = Encoded(SampleWep())}});
+  REQUIRE(root.Convert().weapons.converted == 1);
+  content::DataStore::ScopedOverride restore;
+  REQUIRE(content::DataStore::Open(root.Root()).has_value());
+  content::EnemyCatalogResourceScope scope(*content::DataStore::Get());
+  CHECK(scope.ValidateAppearance("model.obj.01.wep", "material.iron")
+            .has_value());
+  CHECK_FALSE(scope.ValidateAppearance("model.obj.01.wep", "material.missing")
+                  .has_value());
+  CHECK(scope.ValidateAppearance("model.obj.01.wep", "material.bronze")
+            .has_value());
+}
+
 using Tallies = std::map<std::string, std::size_t, std::less<>>;
 
 TEST_CASE("Extracted WEP files decode and rebuild their exact bytes",

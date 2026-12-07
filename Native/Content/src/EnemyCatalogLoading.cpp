@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <expected>
+#include <memory>
 #include <span>
 #include <string>
 #include <string_view>
@@ -23,18 +24,24 @@ void Append(std::vector<CatalogTableSource>& destination,
   destination.insert(destination.end(), sources.begin(), sources.end());
 }
 
+auto LoadResource(auto& definitions, const DataStore& store,
+                  std::string_view id, auto load) -> decltype(load(store, id)) {
+  const auto found = definitions.find(id);
+  if (found != definitions.end()) return found->second;
+  auto definition = load(store, id);
+  if (definition) definitions.emplace(id, *definition);
+  return definition;
+}
+
 std::expected<EquipmentTemplateCatalog, std::string> LoadEquipment(
-    const CatalogDatabase& database, const DataStore& store,
+    const CatalogDatabase& database, EnemyCatalogResourceScope& resources,
     const NativeTextCatalog& names, const ItemCatalog& items,
     const MaterialCatalog& materials) {
   const EquipmentAppearanceResolver appearance =
-      [&store](std::string_view model,
-               std::string_view material) -> std::expected<void, std::string> {
-    auto document = LoadWeaponModelDefinition(store, model);
-    if (!document) return std::unexpected(document.error());
-    auto palette = ResolveWeaponMaterialPalette(**document, material);
-    if (!palette) return std::unexpected(palette.error());
-    return {};
+      [&resources](
+          std::string_view model,
+          std::string_view material) -> std::expected<void, std::string> {
+    return resources.ValidateAppearance(model, material);
   };
   auto components =
       WeaponComponentCatalog::Load(database, items, materials, appearance);
@@ -46,17 +53,51 @@ std::expected<EquipmentTemplateCatalog, std::string> LoadEquipment(
                                         std::move(*armor), names);
 }
 
-std::expected<void, std::string> ValidateAnimation(const DataStore& store,
-                                                   std::string_view archetype,
-                                                   std::string_view animation) {
-  auto body = LoadActorArchetypeDefinition(store, archetype);
-  if (!body) return std::unexpected(body.error());
-  auto bank = LoadCharacterAnimationDefinition(store, animation);
-  if (!bank) return std::unexpected(bank.error());
-  return ValidateActorAnimationBinding(**body, (*bank)->animation.file);
+}  // namespace
+
+std::expected<std::shared_ptr<const ActorArchetypeDefinition>, std::string>
+EnemyCatalogResourceScope::Archetype(std::string_view id) {
+  return LoadResource(archetypes_, store_, id, LoadActorArchetypeDefinition);
 }
 
-}  // namespace
+std::expected<std::size_t, std::string>
+EnemyCatalogResourceScope::BodyBoneCount(std::string_view id) {
+  auto body = Archetype(id);
+  if (!body) return std::unexpected(body.error());
+  return (*body)->body->shp.bones.size();
+}
+
+std::expected<void, std::string> EnemyCatalogResourceScope::ValidateAnimation(
+    std::string_view archetype, std::string_view animation) {
+  auto binding = std::pair{std::string(archetype), std::string(animation)};
+  if (animation_bindings_.contains(binding)) return {};
+  auto body = Archetype(archetype);
+  if (!body) return std::unexpected(body.error());
+  auto bank = LoadResource(animations_, store_, animation,
+                           LoadCharacterAnimationDefinition);
+  if (!bank) return std::unexpected(bank.error());
+  auto valid = ValidateActorAnimationBinding(**body, (*bank)->animation.file);
+  if (valid) animation_bindings_.insert(std::move(binding));
+  return valid;
+}
+
+std::expected<void, std::string> EnemyCatalogResourceScope::ValidateCharacter(
+    std::string_view id) {
+  auto model =
+      LoadResource(characters_, store_, id, LoadCharacterModelDefinition);
+  if (!model) return std::unexpected(model.error());
+  return {};
+}
+
+std::expected<void, std::string> EnemyCatalogResourceScope::ValidateAppearance(
+    std::string_view model, std::string_view material) {
+  auto document =
+      LoadResource(weapons_, store_, model, LoadWeaponModelDefinition);
+  if (!document) return std::unexpected(document.error());
+  auto palette = ResolveWeaponMaterialPalette(**document, material);
+  if (!palette) return std::unexpected(palette.error());
+  return {};
+}
 
 std::vector<CatalogTableSource> EnemyCatalogGraphSources() {
   std::vector<CatalogTableSource> sources;
@@ -106,17 +147,15 @@ std::expected<EnemyCatalog, std::string> LoadEnemyCatalogGraph(
     const CatalogDatabase& database, const DataStore& store,
     const NativeTextCatalog& names, const ItemCatalog& items,
     const MaterialCatalog& materials, const ActionCatalog& actions) {
-  const SpeciesBodyResolver body =
-      [&store](std::string_view id) -> std::expected<std::size_t, std::string> {
-    auto definition = LoadActorArchetypeDefinition(store, id);
-    if (!definition) return std::unexpected(definition.error());
-    return (*definition)->body->shp.bones.size();
+  EnemyCatalogResourceScope resources(store);
+  const SpeciesBodyResolver body = [&resources](std::string_view id) {
+    return resources.BodyBoneCount(id);
   };
   auto plans = LoadBodyPlans(database);
   if (!plans) return std::unexpected(plans.error());
   auto species = SpeciesCatalog::Load(database, std::move(*plans), body, names);
   if (!species) return std::unexpected(species.error());
-  auto equipment = LoadEquipment(database, store, names, items, materials);
+  auto equipment = LoadEquipment(database, resources, names, items, materials);
   if (!equipment) return std::unexpected(equipment.error());
   const auto& templates = *equipment;
   auto loadouts = LoadoutCatalog::Load(
@@ -136,13 +175,11 @@ std::expected<EnemyCatalog, std::string> LoadEnemyCatalogGraph(
        .loot = std::move(*loot),
        .actions = actions},
       names, body,
-      [&store](std::string_view archetype, std::string_view animation) {
-        return ValidateAnimation(store, archetype, animation);
+      [&resources](std::string_view archetype, std::string_view animation) {
+        return resources.ValidateAnimation(archetype, animation);
       },
-      [&store](std::string_view model) -> std::expected<void, std::string> {
-        auto definition = LoadCharacterModelDefinition(store, model);
-        if (!definition) return std::unexpected(definition.error());
-        return {};
+      [&resources](std::string_view model) {
+        return resources.ValidateCharacter(model);
       });
 }
 
