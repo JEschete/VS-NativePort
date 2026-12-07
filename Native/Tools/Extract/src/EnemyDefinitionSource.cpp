@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <cstddef>
 #include <cstdint>
 #include <format>
@@ -11,9 +12,11 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
+#include "Content/ConvertedModels.hpp"
 #include "Content/NativeText.hpp"
 #include "Content/ShpModelFiles.hpp"
 #include "Content/WepModelFiles.hpp"
@@ -43,6 +46,56 @@ bool SameArchetypeResources(const Content::ActorArchetypeDefinition& left,
          SameResource(left.shield, right.shield) &&
          SameResource(left.common_animation, right.common_animation) &&
          SameResource(left.battle_animation, right.battle_animation);
+}
+
+std::expected<std::uint32_t, std::string> SourceZoneIndex(
+    std::string_view path) {
+  constexpr std::string_view kPrefix = "MAP/ZONE";
+  if (!path.starts_with(kPrefix) || !path.ends_with(Content::kZndExtension)) {
+    return std::unexpected(std::string(path) + ": invalid original zone path");
+  }
+  const auto digits =
+      path.substr(kPrefix.size(),
+                  path.size() - kPrefix.size() - Content::kZndExtension.size());
+  std::uint32_t index = 0;
+  const auto [end, error] =
+      std::from_chars(digits.data(), digits.data() + digits.size(), index);
+  if (error != std::errc() || end != digits.data() + digits.size()) {
+    return std::unexpected(std::string(path) +
+                           ": invalid original zone number");
+  }
+  return index;
+}
+
+std::expected<void, std::string> AppendSourceZone(
+    EnemySourceCollection& collection, const Content::DataStore& store,
+    const Content::DataStore::Entry& entry,
+    const Content::ZoneTableReader& read) {
+  auto index = SourceZoneIndex(entry.path);
+  if (!index) return std::unexpected(index.error());
+  auto source = ReadSource(store.Root(), entry.path);
+  if (!source) return std::unexpected(source.error());
+  if (source->bytes.size() != entry.size) {
+    return std::unexpected(entry.path + ": source size differs from files.tsv");
+  }
+  auto records = ReadEnemySourceRecords(*source, *index, store.Entries(), read);
+  if (!records) return std::unexpected(records.error());
+  collection.zones.push_back({source->path, HashOf(*source)});
+  for (auto& record : *records) {
+    auto fields = enemy_source::ReadSourceFields(record.fields);
+    if (!fields) return std::unexpected(fields.error());
+    const auto& id = fields->enemy.at("archetype").text;
+    if (!collection.archetypes.contains(id)) {
+      auto archetype = Content::LoadActorArchetypeDefinition(store, id);
+      if (!archetype) {
+        return std::unexpected(
+            std::format("{}: {}: {}", entry.path, id, archetype.error()));
+      }
+      collection.archetypes.emplace(id, std::move(*archetype));
+    }
+    collection.records.push_back(std::move(record));
+  }
+  return {};
 }
 
 std::string PartKey(std::string_view name, std::set<std::string>& used) {
@@ -434,6 +487,37 @@ ReadEnemySourceRecords(const SourceFile& source, std::uint32_t zone_index,
                        .original = original->enemies.at(at).data});
   }
   return records;
+}
+
+std::expected<EnemySourceCollection, std::string> ReadEnemySources(
+    const Content::DataStore& store, const Content::ZoneTableReader& read) {
+  std::vector<const Content::DataStore::Entry*> zones;
+  for (const auto& entry : store.Entries()) {
+    if (!entry.path.ends_with(Content::kZndExtension)) continue;
+    if (entry.form != "raw") {
+      return std::unexpected(entry.path + ": expected a raw ZND source");
+    }
+    zones.push_back(&entry);
+  }
+  if (zones.empty()) {
+    return std::unexpected("enemy import has no original zones");
+  }
+  std::ranges::sort(zones, {}, [](const auto* entry) { return entry->path; });
+  EnemySourceCollection collection;
+  for (const auto* zone : zones) {
+    if (auto added = AppendSourceZone(collection, store, *zone, read); !added) {
+      return std::unexpected(added.error());
+    }
+  }
+  std::vector<std::shared_ptr<const Content::ActorArchetypeDefinition>>
+      archetypes;
+  for (const auto& [id, archetype] : collection.archetypes) {
+    archetypes.push_back(archetype);
+  }
+  auto aliases = CanonicalEnemyArchetypes(archetypes);
+  if (!aliases) return std::unexpected(aliases.error());
+  collection.canonical_archetypes = std::move(*aliases);
+  return collection;
 }
 
 std::expected<Content::BodyPlanDefinition, std::string> ImportEnemyBodyPlan(

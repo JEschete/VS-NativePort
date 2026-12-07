@@ -204,11 +204,9 @@ source decoder, not complete graph emission or a publishing converter.
 
 ## Definition row emission
 
-`Extract::ImportEnemyDefinition` combines checked `ZoneEnemyFields`, a supplied
-semantic enemy/species/loadout/loot binding and original provenance, a body plan
-and the existing AI/actor/animation source importers. It emits all enemy-family
-base tables, native-text contributions and sorted unique dependency paths;
-it creates no files, caches or runtime instances.
+`Extract::ImportEnemyDefinition` emits enemy-family tables, text and sorted
+unique dependency paths from checked source rows, explicit semantic bindings,
+provenance, a body plan and the AI/actor/animation importers. It publishes nothing.
 
 The six source limbs map through validated body-plan **order**, not incoming
 vector or lexical order. Every part, directed damage share (including zero),
@@ -230,13 +228,22 @@ room membership nor converts textures. Empty zones remain valid; malformed
 containers, inconsistent selectors and unresolved ZUD/actions fail. A row emitter
 alone still does not authenticate caller-supplied provenance.
 
+`ReadEnemySources` collects every raw ZND in the resource store's manifest,
+sorted by source path and original slot. Empty zones retain their source hashes.
+Noncanonical/invalid filenames, non-raw entries, missing files and manifest-size
+mismatches fail. Each distinct original archetype loads through its real typed
+producer before recipe sharing; producer errors retain zone/archetype context.
+The owned collection retains every original and typed resource.
+It accepts `DataStore::LoadResources`, needs no valid old
+zone/enemy CSVs, and publishes no active store, SQL cache or files. Its zone
+dependency list is not the complete final graph dependency set.
+
 Returned dependencies include BATTLE, SLUS, ZND, the archetype/body and selected
 secondary SHP/special SEQ sources. Before publication, the aggregate converter
 must hash them and include the transitive resource/equipment/text dependencies,
 validate the complete pending graph against real producers, and publish it
-transactionally through existing ownership rules. Aggregate semantic identities,
-species/table emission and this transaction remain separate work; per-record
-row emission does not establish runtime adoption.
+transactionally through existing ownership rules. Semantic graph emission and
+publication remain open.
 
 ## Source body plans
 
@@ -255,10 +262,8 @@ out-of-range selected name tags and a nonempty source name zero fail.
 
 Part keys derive from labels, expanding `R.ARM`, `L.ARM`, `R.LEG` and `L.LEG` to
 `right-arm`, `left-arm`, `right-leg` and `left-leg`. Empty labels use `unlabeled`;
-collisions take the next free `-2`, `-3` suffix in source order. This identifies
-distinct parts without inventing anatomy, removing zero/unnamed parts or using
-their displayed names as deduplication keys. Display text remains the original
-label. The caller supplies a semantic body-plan ID and owns BATTLE/body
+collisions take the next free `-2`, `-3` suffix in source order. Display text
+retains the original label. The caller supplies a semantic body-plan ID and owns BATTLE/body
 dependencies; a skeleton anchor is not a glTF scene-node index.
 
 ## Source archetype sharing
@@ -273,9 +278,9 @@ looks identical.
 
 The lexically first existing archetype ID owns an equivalent group, independent
 of input order. Repeated identical snapshots are accepted; missing bodies,
-invalid IDs and conflicting snapshots of one ID fail. This import-only map
-neither changes asset ownership nor creates manifest aliases or native enemy
-identities. The aggregate importer must retain **every** original root and its
+invalid IDs and conflicting snapshots of one ID fail. No assets, manifest aliases
+or enemy identities are published. The aggregate importer must retain **every**
+original root and its
 transitive resources as dependencies and every original enemy as provenance.
 Equipment, actor policy, stats, AI, actions and drops still need comparison before
 enemy definitions can share; archetype equivalence alone is insufficient.

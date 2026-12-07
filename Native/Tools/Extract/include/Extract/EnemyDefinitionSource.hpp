@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "Content/BodyPlanCatalog.hpp"
+#include "Content/ConversionManifest.hpp"
 #include "Extract/EnemySource.hpp"
 
 namespace VS::Extract {
@@ -36,6 +37,24 @@ struct EnemySourceRecord {
 ReadEnemySourceRecords(const SourceFile& source, std::uint32_t zone_index,
                        std::span<const Content::DataStore::Entry> files,
                        const Content::ZoneTableReader& read);
+
+// NOLINTNEXTLINE(bugprone-exception-escape): std::map's noexcept move.
+struct EnemySourceCollection {
+  std::vector<Content::SourceDependency> zones;
+  std::vector<EnemySourceRecord> records;
+  std::map<std::string,
+           std::shared_ptr<const Content::ActorArchetypeDefinition>>
+      archetypes;
+  std::map<std::string, std::string> canonical_archetypes;
+};
+
+// All raw ZND inputs in source/slot order, including hashes for empty zones.
+// Resolves every original archetype through its typed producer; accepts a
+// resource-only store and reads only the supplied action table. Publishes
+// nothing. The final graph must add all transitive/non-zone dependencies.
+[[nodiscard]] std::expected<EnemySourceCollection, std::string>
+ReadEnemySources(const Content::DataStore& store,
+                 const Content::ZoneTableReader& read);
 
 // First low-limb bone match and native bone/name-zero fallback, in source
 // limb order. Keys derive from actual labels; unlabeled parts remain present.

@@ -5308,7 +5308,120 @@ void CheckSharedArchetypeRebuilds(
           owners.at(aliases.at(archetype->id)));
   }
 }
+
+VS::Extract::EnemySourceCollection OriginalEnemySources(const fs::path& root) {
+  const auto resources =
+      VS::test_support::Required(content::DataStore::LoadResources(root));
+  CHECK(resources->CatalogTables() == nullptr);
+  return VS::test_support::Required(VS::Extract::ReadEnemySources(
+      *resources,
+      [&root](
+          std::string_view path) -> std::expected<std::string, std::string> {
+        if (path != content::kActionsPath) {
+          return std::unexpected("unexpected source table " +
+                                 std::string(path));
+        }
+        return Read(root / VS::Platform::Utf8Path(path));
+      }));
+}
 }  // namespace
+
+TEST_CASE(
+    "Enemy source collection retains sorted empty inputs without catalogs",
+    "[enemy-source-collection]") {
+  const auto bytes = VS::test_support::Required(content::EncodeZndFile({}));
+  const std::vector<VS::Extract::SourceFile> sources{
+      {"MAP/ZONE002.ZND", bytes}, {"MAP/ZONE001.ZND", bytes}};
+  const VS::test_support::ModelRoot root(sources);
+  Write(root.Root() / "catalogs" / "world" / "zones.csv", "invalid old zones");
+  Write(root.Root() / "catalogs" / "enemies" / "enemies.csv",
+        "invalid old graph");
+  Write(root.Root() / ".cache" / "catalog.sqlite", "unchanged cache");
+  const auto* active = content::DataStore::Get();
+  const auto resources = VS::test_support::Required(
+      content::DataStore::LoadResources(root.Root()));
+  const auto collected =
+      VS::test_support::Required(VS::Extract::ReadEnemySources(*resources, {}));
+  CHECK(collected.zones ==
+        std::vector<content::SourceDependency>{
+            {sources.at(1).path, VS::Extract::HashOf(sources.at(1))},
+            {sources.at(0).path, VS::Extract::HashOf(sources.at(0))}});
+  CHECK(collected.records.empty());
+  CHECK(collected.archetypes.empty());
+  CHECK(collected.canonical_archetypes.empty());
+  CHECK(content::DataStore::Get() == active);
+  CHECK(Read(root.Root() / ".cache" / "catalog.sqlite") == "unchanged cache");
+}
+
+TEST_CASE("Enemy source collection refuses malformed or missing source inputs",
+          "[enemy-source-collection]") {
+  VS::Extract::SourceFile source{
+      "MAP/ZONE001.ZND",
+      VS::test_support::Required(content::EncodeZndFile({}))};
+  const std::string failure =
+      GENERATE("path", "number", "overflow", "noncanonical", "truncated",
+               "missing", "size", "form", "no-zones");
+  CAPTURE(failure);
+  if (failure == "path") source.path = "OTHER/ZONE001.ZND";
+  if (failure == "number") source.path = "MAP/ZONEbad.ZND";
+  if (failure == "overflow") source.path = "MAP/ZONE4294967296.ZND";
+  if (failure == "noncanonical") source.path = "MAP/ZONE0001.ZND";
+  if (failure == "truncated") source.bytes.pop_back();
+  if (failure == "no-zones") source.path = "unrelated.bin";
+  const VS::test_support::ModelRoot root({source});
+  const auto file = root.Root() / "disc" / VS::Platform::Utf8Path(source.path);
+  if (failure == "missing") fs::remove(file);
+  if (failure == "size") Write(file, "wrong size");
+  if (failure == "form") {
+    Write(root.Root() / "files.tsv",
+          std::format("lba\tsize\tform\tpath\n100\t{}\txa\t{}\n",
+                      source.bytes.size(), source.path));
+  }
+  const auto resources = VS::test_support::Required(
+      content::DataStore::LoadResources(root.Root()));
+  CHECK_FALSE(VS::Extract::ReadEnemySources(*resources, {}));
+}
+
+TEST_CASE("Enemy source collection requires a real typed archetype producer",
+          "[enemy-source-collection]") {
+  const DefinitionResourcesFixture fixture;
+  const VS::test_support::ModelRoot root(
+      {{"MAP/Z001U00.ZUD", std::vector<std::byte>(1200)},
+       {"MAP/ZONE001.ZND", VS::test_support::Required(content::EncodeZndFile(
+                               DefinitionSourceZone()))}});
+  const auto* active = content::DataStore::Get();
+  const auto resources = VS::test_support::Required(
+      content::DataStore::LoadResources(root.Root()));
+  const auto collected = VS::Extract::ReadEnemySources(
+      *resources,
+      [&fixture](std::string_view path) { return fixture.Read(path); });
+  INFO(VS::test_support::ErrorOf(collected));
+  if (collected) FAIL("Unregistered archetype accepted");
+  CHECK(collected.error().contains("archetype.map.z001u00"));
+  CHECK(content::DataStore::Get() == active);
+  CHECK_FALSE(fs::exists(root.Root() / ".cache" / "catalog.sqlite"));
+}
+
+TEST_CASE(
+    "Enemy source collection reconciles original zones without legacy tables",
+    "[enemy-source-collection][extract]") {
+  const auto models = VS::test_support::ExtractedModels();
+  if (!models) SKIP("Extracted Native/data is unavailable");
+  const auto* active = content::DataStore::Get();
+  const auto collected =
+      OriginalEnemySources(models->parent_path().parent_path());
+  CHECK(collected.zones.size() == 256);
+  CHECK(collected.records.size() == 455);
+  CHECK(collected.archetypes.size() == 455);
+  CHECK(std::ranges::count_if(collected.canonical_archetypes,
+                              [](const auto& entry) {
+                                return entry.first == entry.second;
+                              }) == 335);
+  CHECK(std::ranges::is_sorted(collected.records, {}, [](const auto& record) {
+    return std::pair(record.import.source, record.import.template_index);
+  }));
+  CHECK(content::DataStore::Get() == active);
+}
 
 TEST_CASE("Enemy archetype sharing ignores only root provenance and ordering",
           "[enemy-archetype-sharing]") {

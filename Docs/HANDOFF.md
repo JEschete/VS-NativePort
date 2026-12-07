@@ -2,12 +2,12 @@
 
 ## Current state
 
-Starting revision: `main` at `90f493ca7b2d5fe1d96e467dfd783b560b1ea8a7`.
+Starting revision: `main` at `df2147fdcf66fb8240facbaea1dd35cb7fd60e3b`.
 The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including blockers.
 It remains open. Publication, exact-revision CI and verification evidence belong
 on [the issue](https://github.com/JEschete/VS-NativePort/issues/199).
-The [authenticated-source checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7483237136)
+The [resource-sharing checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7483900893)
 is published.
 
 - Maintained-code prerequisites #559/#531/#572, dependency tracking #567,
@@ -53,6 +53,11 @@ is published.
   It ignores only root provenance; complete header/model/animation values and
   resource identities must match. It does not rewrite assets or merge enemy
   definitions. Preserve all root/resource dependencies when using its map.
+- `ReadEnemySources` collects all original ZND records and typed archetypes
+  from a resource-only store. It retains sorted hashes for empty zones, validates
+  file sizes and canonical selectors, and keeps every root beside its sharing
+  map. It reads no old zone/enemy catalogs and publishes no store, cache or files.
+  Modules and transitive resource/text dependencies still need final ownership.
 - `ImportEnemyAnimationBinding` resolves the copied low nibble through actual
   body-bank identities or the template-model-2 weapon-category table.
   Unused nonempty-action selectors remain provenance; valid empty-action bank
@@ -75,7 +80,7 @@ Emit the complete source enemy/body-plan graph through the existing
 conversion/manifest pipeline. Reuse checked field projection and the
 AI/actor/equipment/animation importers; do not duplicate source offsets. Finish
 semantic identities and species/body plans, then compose the definition and
-equipment emitters with `ReadEnemySourceRecords`. Preserve distinct
+equipment emitters with `ReadEnemySources`. Preserve distinct
 variants, authored edits, complete
 dependency hashes and stable repeat conversion. Validate prepared tables, text
 and real resources together before transactional publication. Preflight must
