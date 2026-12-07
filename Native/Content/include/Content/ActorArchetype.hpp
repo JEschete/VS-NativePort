@@ -5,6 +5,7 @@
 #include <expected>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <variant>
@@ -129,6 +130,12 @@ struct ActorArchetypeDefinition {
   std::shared_ptr<const SeqFile> common_animation;
   std::shared_ptr<const SeqFile> battle_animation;
 };
+
+// Special-action replacement banks use the body's index-based track layout.
+// This is separate from retaining an imported, inactive battle bank.
+[[nodiscard]] std::expected<void, std::string> ValidateActorAnimationBinding(
+    const ActorArchetypeDefinition& archetype, const SeqFile& animation,
+    std::span<const std::uint8_t> event_lengths);
 
 [[nodiscard]] JsonDocument ActorArchetypeJson(
     const ActorArchetypeDocument& document);

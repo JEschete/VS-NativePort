@@ -29,6 +29,7 @@
 #include "Content/ConversionManifest.hpp"
 #include "Content/ConvertedModels.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/EnemyCatalog.hpp"
 #include "Content/EsqFile.hpp"
 #include "Content/EtmFile.hpp"
 #include "Content/ImageFiles.hpp"
@@ -2628,6 +2629,10 @@ TEST_CASE("Typed archetypes retain declared banks without binding them",
   }
   CHECK(definition->body->shp.bones.size() == 2);
   CHECK(definition->battle_animation->bones == 1);
+  const auto refused = content::ValidateActorAnimationBinding(
+      *definition, *definition->battle_animation, {});
+  REQUIRE_FALSE(refused.has_value());
+  CHECK(refused.error().contains("animation has 1 bones; the body has 2"));
 }
 
 TEST_CASE("Typed archetypes retain their components after store teardown",
@@ -2712,22 +2717,31 @@ std::vector<content::CatalogTableSource> WriteArchetypeSpecies(
   return {plans[0], plans[1], species};
 }
 
-std::expected<content::SpeciesCatalog, std::string> LoadArchetypeSpecies(
-    const content::CatalogDatabase& database, const content::DataStore& store) {
-  auto plans = content::LoadBodyPlans(database);
-  if (!plans) return std::unexpected(plans.error());
+content::NativeTextCatalog ArchetypeSpeciesNames() {
   content::NativeTextCatalog names;
   names.strings.emplace("text.species.fixture",
                         VS::test_support::Required(content::ParseNativeText(
                             "Fixture", "text.species.fixture")));
-  return content::SpeciesCatalog::Load(
-      database, std::move(*plans),
+  return names;
+}
+
+content::SpeciesBodyResolver ArchetypeBodyResolver(
+    const content::DataStore& store) {
+  return
       [&store](std::string_view id) -> std::expected<std::size_t, std::string> {
         auto definition = content::LoadActorArchetypeDefinition(store, id, {});
         if (!definition) return std::unexpected(definition.error());
         return (*definition)->body->shp.bones.size();
-      },
-      names);
+      };
+}
+
+std::expected<content::SpeciesCatalog, std::string> LoadArchetypeSpecies(
+    const content::CatalogDatabase& database, const content::DataStore& store) {
+  auto plans = content::LoadBodyPlans(database);
+  if (!plans) return std::unexpected(plans.error());
+  return content::SpeciesCatalog::Load(database, std::move(*plans),
+                                       ArchetypeBodyResolver(store),
+                                       ArchetypeSpeciesNames());
 }
 
 std::vector<extract::SourceFile> ArchetypeSpeciesSources() {
@@ -2768,6 +2782,137 @@ TEST_CASE(
   REQUIRE_FALSE(changed.has_value());
   CHECK(changed.error().contains("column 'body_plan'"));
   CHECK(changed.error().contains("bone 1"));
+}
+
+std::string EnemyBindingTable(
+    const content::TableSpec& spec,
+    const std::map<std::string_view, std::string_view>& values) {
+  std::vector<std::string> row;
+  for (const auto& column : spec.columns) {
+    const auto found = values.find(column.name);
+    row.emplace_back(found == values.end() ? "0" : found->second);
+  }
+  const std::array rows{row};
+  return content::FormatTable(spec, rows);
+}
+
+std::vector<content::CatalogTableSource> WriteArchetypeEnemies(
+    const ModelRoot& root) {
+  auto tables = WriteArchetypeSpecies(root);
+  WriteSpeciesTable(root, tables[1],
+                    "id,body_plan,part,order,bone,name\n"
+                    "part.fixture.target,body.fixture,target,0,0,Target\n");
+  const auto enemies = content::EnemyCatalogSources();
+  const std::array texts{
+      EnemyBindingTable(enemies[0].spec, {{"id", "enemy.fixture"},
+                                          {"extends", ""},
+                                          {"species", "species.fixture"},
+                                          {"name", ""},
+                                          {"archetype", ""},
+                                          {"loadout", "loadout.empty"},
+                                          {"loot", "loot.empty"},
+                                          {"movement_class", "walk"},
+                                          {"gait_class", "none"},
+                                          {"status_immunities", "none"},
+                                          {"mobility", "none"},
+                                          {"default_target_part", "target"},
+                                          {"tile_step_limit", "1"},
+                                          {"relation_category", "passive"},
+                                          {"flee_rule", "below-quarter-hp"},
+                                          {"avoided_trap_marks", "none"}}),
+      EnemyBindingTable(enemies[1].spec, {{"id", "part.enemy.fixture"},
+                                          {"enemy", "enemy.fixture"},
+                                          {"part", "target"},
+                                          {"actions", "actions.fixture"}}),
+      content::FormatTable(enemies[2].spec, {}),
+      content::FormatTable(enemies[3].spec, {}),
+      content::FormatTable(enemies[4].spec, {}),
+      std::string("id\nactions.fixture\n"),
+      std::string(
+          "id,set,order,action,animation\n"
+          "binding.fixture,actions.fixture,0,none,animation.obj.4f_bt1\n")};
+  for (std::size_t index = 0; index < enemies.size(); ++index) {
+    WriteSpeciesTable(root, enemies[index], texts[index]);
+    tables.push_back(enemies[index]);
+  }
+  return tables;
+}
+
+std::expected<content::EnemyCatalog, std::string> LoadArchetypeEnemies(
+    const content::CatalogDatabase& database, const content::DataStore& store) {
+  auto species = LoadArchetypeSpecies(database, store);
+  if (!species) return std::unexpected(species.error());
+  content::EquipmentTemplateCatalog equipment;
+  auto loadouts = VS::test_support::Required(content::LoadoutCatalog::Parse(
+      "id,extends,weapon,shield,accessory\nloadout.empty,,,,\n",
+      "id,loadout,part,armor\n",
+      [&equipment](content::LoadoutEquipmentKind kind, std::string_view id) {
+        return equipment.Validate(kind, id);
+      }));
+  auto loot = VS::test_support::Required(
+      content::EnemyLootCatalog::Create({{.id = "loot.empty", .rolls = {}}}));
+  return content::EnemyCatalog::Load(
+      database,
+      {.species = std::move(*species),
+       .equipment = std::move(equipment),
+       .loadouts = std::move(loadouts),
+       .loot = std::move(loot),
+       .actions = {}},
+      ArchetypeSpeciesNames(), ArchetypeBodyResolver(store),
+      [&store](std::string_view archetype,
+               std::string_view animation) -> std::expected<void, std::string> {
+        auto body = content::LoadActorArchetypeDefinition(store, archetype, {});
+        if (!body) return std::unexpected(body.error());
+        auto bank =
+            content::LoadCharacterAnimationDefinition(store, animation, {});
+        if (!bank) return std::unexpected(bank.error());
+        return content::ValidateActorAnimationBinding(
+            **body, (*bank)->animation.file, {});
+      });
+}
+
+content::CatalogDatabase ArchetypeEnemyDatabase(
+    const ModelRoot& root,
+    std::span<const content::CatalogTableSource> tables) {
+  const std::array identities{
+      content::CatalogIdentitySource{.table = "archetypes",
+                                     .ids = {"archetype.map.z001u00"}},
+      content::CatalogIdentitySource{.table = "animations",
+                                     .ids = {"animation.obj.4f_bt1"}},
+      content::CatalogIdentitySource{.table = "actions", .ids = {}},
+      content::CatalogIdentitySource{.table = "loadouts",
+                                     .ids = {"loadout.empty"}},
+      content::CatalogIdentitySource{.table = "loot", .ids = {"loot.empty"}}};
+  return VS::test_support::Required(
+      content::CatalogDatabase::Load(root.Root(), tables, true, identities));
+}
+
+TEST_CASE(
+    "Cached enemies revalidate actual special animation compatibility",
+    "[content-models][enemy-catalog][actor-animation-binding][catalog-cache]") {
+  const ModelRoot root(ArchetypeSpeciesSources());
+  REQUIRE(root.Convert().archetypes.converted == 1);
+  const auto tables = WriteArchetypeEnemies(root);
+  content::DataStore::ScopedOverride restore;
+  REQUIRE(content::DataStore::Open(root.Root()).has_value());
+  const auto& store = *content::DataStore::Get();
+  const auto database = ArchetypeEnemyDatabase(root, tables);
+  const auto original = LoadArchetypeEnemies(database, store);
+  if (!original) FAIL(original.error());
+  REQUIRE(database.PublishCache().has_value());
+  const auto cached = ArchetypeEnemyDatabase(root, tables);
+  REQUIRE(cached.CacheHit());
+  EditArchetype(root, [](content::JsonDocument& json) {
+    json["body"] = {{"model", "model.obj.51"}};
+    json["common_animation"] = nullptr;
+    json["battle_animation"] = nullptr;
+  });
+  const auto changed = LoadArchetypeEnemies(cached, store);
+  REQUIRE_FALSE(changed.has_value());
+  CHECK(changed.error().contains("animation has 2 bones; the body has 1"));
+  CHECK(
+      original->Definitions().front().parts.front().actions.front().animation ==
+      "animation.obj.4f_bt1");
 }
 
 // Why the archetype converter refuses `sources`, run after the models when

@@ -42,8 +42,12 @@ existing `ParseBattleSequence` deliberately leaves the actor unchanged for a
 nonzero mismatched count. Do not reject the whole archetype, discard that bank's
 provenance, or treat it as a compatible special-action replacement.
 Species validation uses the resolved body's actual bone count, including when
-the species SQL rows come from cache. Enemy action-bank binding still needs its
-separate compatibility check and real producer integration.
+the species SQL rows come from cache. `ValidateActorAnimationBinding` separately
+requires a body, matching bank/body bone counts and valid native tracks/events
+for a special-action replacement. This is the current index-based layout rule,
+not skeleton retargeting. The enemy SQL-cache integration exercises this check
+with freshly resolved archetype and bank producers, even on an empty action slot
+that retains an animation binding.
 
 `ValidateSeqBank` checks typed clip/track references, base clips, key domains,
 nonzero command durations, playback reach and event scripts without encoding.
@@ -58,7 +62,7 @@ Archetype assembly uses this validator for inline and referenced banks.
 These readers do not reconstruct a container and parse it again. The shared
 SHP/SEQ and WEP decoders still use legacy encoders for internal validation and
 embedded-bank storage, however. Removing those constraints, DataStore catalog
-registration, enemy resolver integration and production playback adoption remain open.
+registration and production playback adoption remain open.
 The native inline-bank capacity fixture is not production beyond-limit evidence.
 The new APIs do not retire the SHP, SEQ or ZUD compatibility bridges or complete
 [#200](https://github.com/JEschete/VS-NativePort/issues/200),

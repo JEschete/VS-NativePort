@@ -21,6 +21,7 @@
 #include "Content/GameplayDomains.hpp"
 #include "Content/JsonText.hpp"
 #include "Content/SeqFile.hpp"
+#include "Content/ShpModelFiles.hpp"
 #include "Content/ZudFile.hpp"
 
 namespace VS::Content {
@@ -335,6 +336,25 @@ std::expected<ActorArchetypeDocument, std::string> ActorArchetypeOf(
   if (!battle) return std::unexpected(battle.error());
   document.battle_animation = std::move(*battle);
   return document;
+}
+
+std::expected<void, std::string> ValidateActorAnimationBinding(
+    const ActorArchetypeDefinition& archetype, const SeqFile& animation,
+    std::span<const std::uint8_t> event_lengths) {
+  if (!archetype.body) {
+    return std::unexpected(std::format("{}: missing body", archetype.id));
+  }
+  const auto bones = archetype.body->shp.bones.size();
+  if (animation.bones != bones) {
+    return std::unexpected(
+        std::format("{}: animation has {} bones; the body has {}", archetype.id,
+                    animation.bones, bones));
+  }
+  if (auto valid = ValidateSeqBank(animation.bank, bones, event_lengths);
+      !valid) {
+    return std::unexpected(std::format("{}: {}", archetype.id, valid.error()));
+  }
+  return {};
 }
 
 }  // namespace VS::Content

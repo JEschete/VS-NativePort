@@ -60,6 +60,15 @@ Checks are shared only for identical archetype/bank pairs within one load and ru
 cache hits. A missing resolver or producer refusal aborts the complete enemy load. Bindings retain
 animation references even on empty action slots and validate them rather than discarding data.
 
+The concrete producer path resolves `LoadActorArchetypeDefinition` and
+`LoadCharacterAnimationDefinition`, then calls `ValidateActorAnimationBinding`.
+It requires matching actual body/bank bone counts and validates the bank's typed
+references, tracks and events. This is not general skeleton retargeting. Retaining
+a mismatched imported battle bank in an archetype is a separate operation from
+accepting it as a special-action replacement; see [typed resource readers](MODEL_READERS.md).
+This path is covered through the enemy catalog's SQLite cache but is not yet
+registered in production `DataStore`.
+
 Model glTF already owns named banks in `ShpModelDocument::sequences`, with original special slots
 mapped through `sequence_bank_ids.special`. Source conversion must resolve special selections
 through those producers (including the native material/model exception), not author new slot IDs.

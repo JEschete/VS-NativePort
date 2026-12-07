@@ -2,7 +2,7 @@
 
 ## Current state
 
-Verified base revision: `main` at `6f8c79e761017dd3286295eb4b97fdf8b60db7ca`.
+Verified base revision: `main` at `546e8c5e7e851c4195b9ea4151e3b7d2b7dcc043`.
 The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including its blockers.
 It remains open: catalog prerequisites do not establish production enemy or typed zone adoption.
@@ -34,16 +34,23 @@ Continue #199 using its bounded #200/#58/#47 handoffs and the
 [data contracts](plan/DATA_CONTRACTS.md). Do not substitute full neighboring-issue closure
 for a verified shared contract or weaken #199's own gates.
 
-Confirm the archetype checkpoint's exact-revision CI, then integrate the real enemy animation
-resolver and DataStore catalog registration. The species cache test now resolves an actual
-archetype and rejects a changed body whose skeleton no longer fits its body plan. Follow with
-import provenance and Spawn loading, source conversion, all-zone reconciliation and production
-adoption.
+The archetype checkpoint's exact-revision CI passed. Current work verifies the concrete enemy
+animation resolver: actual archetype and bank producers feed the typed compatibility check even
+when SQL rows come from cache;
+[binding checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7472106836).
+Confirm its exact-revision CI, then implement complete resource/catalog
+registration, import provenance and Spawn loading, source conversion, all-zone reconciliation and
+production adoption.
 
 Archetype assembly preserves declared banks separately from playback binding. Native
 `ParseBattleSequence` deliberately ignores a nonzero bone-count mismatch; do not reject a whole
 imported archetype or accept such a bank as a compatible special-action replacement. See
 [typed model readers](pipeline/MODEL_READERS.md).
+
+The current model readers take event strides explicitly. `DataStore::Open` also runs without live
+game-module initialization; registration must not depend on an initialized BATTLE event-stride
+global. Preserve the Content/Game boundary and validate the full dependency snapshot
+before publishing a compiled catalog or native resource.
 
 The shared SHP/SEQ and WEP decoders still use encoders for internal validation and embedded-bank storage.
 The typed readers avoid reconstructing a container and parsing it again, but do not retire those
