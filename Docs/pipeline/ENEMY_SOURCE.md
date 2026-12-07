@@ -130,6 +130,10 @@ This metadata step does not establish source freshness or validate table/resourc
 contents. Compile pending tables with current layers, preview pending text, and
 load the typed graph against real resources before `PublishPreparedBatches`.
 Runtime loading retains its separate source/dependency and resource checks.
+Text owners can supply complete composite hashes through the existing
+`TextContribution::dependencies` contract ([shared text ownership](TEXT.md#52-shared-catalog-ownership-and-encyclopedia-text)).
+The aggregate enemy converter must still collect those hashes and coordinate
+all affected source owners; this API does not implement graph publication.
 
 ## Complete enemy grouping
 

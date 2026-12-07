@@ -1,11 +1,12 @@
 #include "Extract/TextContribution.hpp"
 
-#include <algorithm>
+#include <cstdint>
 #include <map>
 #include <set>
 #include <span>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "Content/NativeText.hpp"
 #include "Platform/Paths.hpp"
@@ -13,7 +14,6 @@
 namespace VS::Extract {
 namespace {
 using Content::JsonDocument;
-constexpr std::size_t kSourceHashCharacters = 64;
 struct ContributionState {
   JsonDocument catalog;
   JsonDocument owners;
@@ -27,7 +27,52 @@ std::expected<JsonDocument, std::string> ReadJson(
   return Content::ParseJsonText(*bytes, path);
 }
 
-std::expected<void, std::string> ValidateOwners(const JsonDocument& owners) {
+std::expected<Content::SourceDependency, std::string> ReadSourceStamp(
+    const Content::JsonMembers& members) {
+  auto source = members.String("source");
+  auto hash = members.String("source_sha256");
+  if (!source || !hash || source->empty() ||
+      !Content::IsLowercaseSha256(*hash)) {
+    return std::unexpected(members.Where("source") +
+                           ": invalid contributor source/hash");
+  }
+  return Content::SourceDependency{std::move(*source), std::move(*hash)};
+}
+
+std::expected<std::vector<Content::SourceDependency>, std::string> OwnerSources(
+    const Content::JsonMembers& owner) {
+  auto primary = ReadSourceStamp(owner);
+  if (!primary) return std::unexpected(primary.error());
+  std::vector<Content::SourceDependency> sources{std::move(*primary)};
+  const auto* dependencies = owner.Find("dependencies");
+  if (dependencies == nullptr) return sources;
+  const auto where = owner.Where("dependencies");
+  if (!dependencies->is_array()) {
+    return std::unexpected(where + ": expected an array");
+  }
+  for (std::size_t index = 0; index < dependencies->size(); ++index) {
+    const Content::JsonMembers item(dependencies->at(index),
+                                    where + "[" + std::to_string(index) + "]");
+    if (auto known = item.Only({"source", "source_sha256"}); !known) {
+      return std::unexpected(known.error());
+    }
+    auto dependency = ReadSourceStamp(item);
+    if (!dependency) return std::unexpected(dependency.error());
+    if (dependency->source == sources.front().source ||
+        (sources.size() > 1 && sources.back().source >= dependency->source)) {
+      return std::unexpected(
+          where +
+          ": dependencies must be sorted without repeats or primary "
+          "source ('" +
+          dependency->source + "')");
+    }
+    sources.push_back(std::move(*dependency));
+  }
+  return sources;
+}
+
+std::expected<void, std::string> ValidateOwners(const JsonDocument& owners,
+                                                std::int64_t version) {
   if (!owners.is_object()) {
     return std::unexpected(
         "text/strings.import.json: owners must be an object");
@@ -35,17 +80,16 @@ std::expected<void, std::string> ValidateOwners(const JsonDocument& owners) {
   std::set<std::string> ids;
   for (const auto& item : owners.items()) {
     const Content::JsonMembers owner(item.value(), item.key());
-    auto source = owner.String("source");
-    auto hash = owner.String("source_sha256");
     auto keys = owner.Get("ids");
-    if (!source || !hash || !keys || !(*keys)->is_array()) {
+    if (!keys || !(*keys)->is_array()) {
       return std::unexpected(item.key() + ": invalid text ownership record");
     }
-    if (source->empty() || hash->size() != kSourceHashCharacters ||
-        !std::ranges::all_of(*hash, [](char c) {
-          return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
-        })) {
-      return std::unexpected(item.key() + ": invalid contributor source/hash");
+    if (version == 1 && owner.Find("dependencies") != nullptr) {
+      return std::unexpected(owner.Where("dependencies") +
+                             ": not supported by ownership version 1");
+    }
+    if (auto sources = OwnerSources(owner); !sources) {
+      return std::unexpected(sources.error());
     }
     for (const auto& id : **keys) {
       if (!id.is_string() || !ids.insert(id.get<std::string>()).second) {
@@ -87,12 +131,12 @@ std::expected<ContributionState, std::string> LoadState(
     const Content::JsonMembers members(*ownership,
                                        std::string(kTextOwnershipPath));
     auto schema = members.String("schema");
-    auto version = members.Integer("schema_version", 1, 1);
+    auto version = members.Integer("schema_version", 1, 2);
     auto owners = members.Get("owners");
     if (!schema || *schema != "vs.text-contributions" || !version || !owners) {
       return std::unexpected("text/strings.import.json: invalid ownership");
     }
-    if (auto valid = ValidateOwners(**owners); !valid) {
+    if (auto valid = ValidateOwners(**owners, *version); !valid) {
       return std::unexpected(valid.error());
     }
     state.owners = **owners;
@@ -104,11 +148,20 @@ std::expected<void, std::string> Merge(ContributionState& state,
                                        const TextContribution& contribution,
                                        bool force) {
   std::set<std::string> owned;
+  auto dependencies = JsonDocument::array();
+  for (const auto& source : contribution.dependencies) {
+    dependencies.push_back(
+        {{"source", source.source}, {"source_sha256", source.source_sha256}});
+  }
   bool unchanged = false;
   if (state.owners.contains(contribution.owner)) {
     const auto& owner = state.owners.at(contribution.owner);
     for (const auto& id : owner["ids"]) owned.insert(id.get<std::string>());
-    unchanged = owner["source"] == contribution.source.source &&
+    const bool same_dependencies = owner.contains("dependencies")
+                                       ? owner["dependencies"] == dependencies
+                                       : contribution.dependencies.empty();
+    unchanged = same_dependencies &&
+                owner["source"] == contribution.source.source &&
                 owner["source_sha256"] == contribution.source.source_sha256;
   }
   auto& strings = state.catalog["strings"];
@@ -138,6 +191,7 @@ std::expected<void, std::string> Merge(ContributionState& state,
   state.owners[contribution.owner] = {
       {"source", contribution.source.source},
       {"source_sha256", contribution.source.source_sha256},
+      {"dependencies", std::move(dependencies)},
       {"ids", ids}};
   const auto serialized = Content::FormatJsonText(state.catalog);
   auto valid =
@@ -162,18 +216,19 @@ std::expected<Content::ConversionOutput, std::string> Registration(
       .alias_of = {}};
   std::map<std::string, std::string> sources;
   for (const auto& item : owners.items()) {
-    const auto source = item.value().at("source").get<std::string>();
-    const auto hash = item.value().at("source_sha256").get<std::string>();
-    const auto [found, added] = sources.emplace(source, hash);
-    if (!added) {
-      if (found->second != hash) {
-        return std::unexpected(source + ": inconsistent text source hashes");
+    auto stamps = OwnerSources(Content::JsonMembers(item.value(), item.key()));
+    if (!stamps) return std::unexpected(stamps.error());
+    for (const auto& stamp : *stamps) {
+      const auto [found, added] =
+          sources.emplace(stamp.source, stamp.source_sha256);
+      if (!added && found->second != stamp.source_sha256) {
+        return std::unexpected(stamp.source +
+                               ": inconsistent text source hashes");
       }
-      continue;
-    }
-    if (output.source.empty()) {
-      output.source = source;
-      output.source_sha256 = hash;
+      if (output.source.empty()) {
+        output.source = stamp.source;
+        output.source_sha256 = stamp.source_sha256;
+      }
     }
   }
   for (const auto& [source, hash] : sources) {
@@ -220,7 +275,7 @@ std::expected<PreparedTextContribution, std::string> PrepareTextContributions(
       return std::unexpected(merged.error());
     }
   }
-  if (auto valid = ValidateOwners(state->owners); !valid) {
+  if (auto valid = ValidateOwners(state->owners, 2); !valid) {
     return std::unexpected(valid.error());
   }
   auto registration = Registration(state->owners);
@@ -233,7 +288,7 @@ std::expected<PreparedTextContribution, std::string> PrepareTextContributions(
   AddChangedFile(prepared, root, Content::kSaveTextPath, state->catalog);
   AddChangedFile(prepared, root, kTextOwnershipPath,
                  {{"schema", "vs.text-contributions"},
-                  {"schema_version", 1},
+                  {"schema_version", 2},
                   {"owners", state->owners}});
   return prepared;
 }

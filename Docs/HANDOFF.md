@@ -2,7 +2,7 @@
 
 ## Current state
 
-Starting revision: `main` at `ea9a8f400f90fd8c4e67ed97e45ecb47e12595d8`.
+Starting revision: `main` at `7773a3c399a129c4c729e75bd9d041700c6051da`.
 The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including blockers.
 It remains open. Publication, exact-revision CI and verification evidence belong
@@ -73,9 +73,11 @@ is published.
 - `PrepareTextContributions` prepares multiple source owners through the
   sole shared text writer, preserving per-source authored edits and complete
   pending base text. Duplicate owners/IDs and inconsistent source hashes fail.
-  [#578](https://github.com/JEschete/VS-NativePort/issues/578) makes dependency
-  ordering independent of contributor insertion. Composite per-owner sources
-  remain the next text-ownership requirement for #199.
+  Composite per-owner source hashes now participate in edit preservation and
+  complete registration; import-only ownership v2 reads v1 without losing edits.
+  Shared-source changes require all affected owners in the prepared batch.
+  [#578](https://github.com/JEschete/VS-NativePort/issues/578#issuecomment-7489566501)
+  is closed: dependency ordering is independent of contributor insertion.
 - [#576](https://github.com/JEschete/VS-NativePort/issues/576#issuecomment-7488107369) is closed: bounded
   `WriteOutputFiles` rollback, preserving previous files and refusing Windows
   path/staging collisions. It does not make separate graph/text/manifest calls

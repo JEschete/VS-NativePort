@@ -24,6 +24,7 @@ struct TextContribution {
   std::string prefix;
   Content::SourceDependency source;
   Content::JsonDocument strings;
+  std::vector<Content::SourceDependency> dependencies{};  // sorted, no primary
 };
 struct PreparedTextContribution {
   ConverterBatch batch;
@@ -31,7 +32,8 @@ struct PreparedTextContribution {
   std::string catalog_json;  // Complete base text, including retained edits.
 };
 // The sole writer of strings.en.json. Ownership is per ID; unchanged source
-// contributions retain authored strings, and force replaces only that owner.
+// and dependency hashes retain authored strings; force replaces only that
+// owner.
 [[nodiscard]] std::expected<PreparedTextContribution, std::string>
 PrepareTextContribution(const std::filesystem::path& root,
                         const Content::ConversionManifest& previous,

@@ -115,8 +115,25 @@ ID collisions and conflicting hashes fail without writing files. Repeated
 source dependencies are registered once and sorted independently of contributor
 insertion order, retaining the existing primary source
 ([#578](https://github.com/JEschete/VS-NativePort/issues/578)).
-The prepared result exposes the complete
-base catalog, including retained authored text even when no file changes.
+An owner supplies a primary source and a sorted `TextContribution::dependencies`
+list covering its other consumed sources. Ownership metadata
+`vs.text-contributions` version 2 stores their paths/hashes alongside its IDs;
+an omitted dependency list means empty. The reader accepts version-1 primary-only
+owners and upgrades metadata without replacing unchanged authored strings.
+Native `vs.strings` and `text-catalog-json` registration remain version 1: neither
+the runtime string format nor the manifest dependency format changed.
+
+Changed, added or removed dependencies refresh that owner's generated strings
+under the existing changed-source policy. Unchanged complete source sets retain
+authored bytes/timestamps. Empty paths, malformed hashes, repeated/unsorted
+dependencies and a repeated primary source fail; a source shared by owners is
+registered once and must have the same hash everywhere. Updating a shared source
+requires preparing all affected owners together, not silently changing a retained
+owner's claim. Registration includes dependencies of retained owners. The runtime
+source-verification gate rejects changed or missing physical dependencies.
+
+The prepared result exposes the complete base catalog, including retained
+authored text even when no file changes.
 `PreviewNativeTextAssets` validates that pending catalog against the registered
 font/image and current text layers without loading or publishing the old text
 catalog. The converter must publish text and its dependent tables transactionally.

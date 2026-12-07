@@ -460,6 +460,21 @@ std::array<VS::Extract::TextContribution, 2> EnemyTextContributions() {
               {"ZONE/KEEP.ZND", std::string(64, 'b')},
               {{"text.enemies.keep.weapon", "Keep blade"}}}};
 }
+
+text::ConversionOutput SharedTextOutput(const ImportedTextFixture& fixture) {
+  const auto start =
+      VS::test_support::Required(VS::Extract::StartRun(fixture.root));
+  const auto* output = start.previous.Find(VS::Extract::kTextCatalogId);
+  if (output == nullptr) FAIL("Missing shared text registration");
+  return *output;
+}
+
+void AuthorText(const ImportedTextFixture& fixture, std::string_view id,
+                std::string_view value) {
+  auto strings = text::JsonDocument::parse(fixture.Read(text::kSaveTextPath));
+  strings["strings"][id] = value;
+  fixture.Write(text::kSaveTextPath, Bytes(text::FormatJsonText(strings)));
+}
 }  // namespace
 
 TEST_CASE(
@@ -550,6 +565,247 @@ TEST_CASE("Shared text dependency order does not follow contributor insertion",
   const auto manifest = fixture.Read("manifest.json");
   ContributeBatch(fixture, contributions);
   CHECK(fixture.Read("manifest.json") == manifest);
+}
+
+TEST_CASE("Composite text sources are shared retained and removed by owner",
+          "[native-text][text-dependencies]") {
+  ImportedTextFixture fixture;
+  auto contributions = EnemyTextContributions();
+  const text::SourceDependency shared{"BATTLE/BATTLE.PRG",
+                                      std::string(64, 'c')};
+  contributions[0].dependencies = {shared};
+  contributions[1].dependencies = {shared, contributions[0].source};
+  ContributeBatch(fixture, contributions);
+  const std::vector expected{shared, contributions[0].source,
+                             contributions[1].source};
+  CHECK(SharedTextOutput(fixture).dependencies == expected);
+  REQUIRE(VS::Extract::ConvertSaveText(fixture.root, true));
+  CHECK(SharedTextOutput(fixture).dependencies == expected);
+  contributions[0].dependencies.clear();
+  Contribute(fixture, contributions[0]);
+  CHECK(SharedTextOutput(fixture).dependencies == expected);
+  contributions[1].dependencies.clear();
+  Contribute(fixture, contributions[1]);
+  const std::vector remaining{contributions[0].source, contributions[1].source};
+  CHECK(SharedTextOutput(fixture).dependencies == remaining);
+}
+
+TEST_CASE("Composite text dependency changes refresh only their owner",
+          "[native-text][text-dependencies]") {
+  const auto change = GENERATE("hash", "added", "removed");
+  ImportedTextFixture fixture;
+  auto contributions = EnemyTextContributions();
+  contributions[0].dependencies = {{"BATTLE/BATTLE.PRG", std::string(64, 'c')}};
+  contributions[1].dependencies = {{"SLUS_010.40", std::string(64, 'd')}};
+  ContributeBatch(fixture, contributions);
+  AuthorText(fixture, "text.enemies.forest.weapon", "Authored forest blade");
+  AuthorText(fixture, "text.enemies.keep.weapon", "Authored keep blade");
+  if (change == std::string_view("hash")) {
+    contributions[0].dependencies.front().source_sha256 = std::string(64, 'e');
+  } else if (change == std::string_view("added")) {
+    contributions[0].dependencies.push_back(contributions[1].source);
+  } else {
+    contributions[0].dependencies.clear();
+  }
+  contributions[0].strings["text.enemies.forest.weapon"] = "New forest blade";
+  ContributeBatch(fixture, contributions);
+  const auto strings =
+      text::JsonDocument::parse(fixture.Read(text::kSaveTextPath));
+  CHECK(strings["strings"]["text.enemies.forest.weapon"] == "New forest blade");
+  CHECK(strings["strings"]["text.enemies.keep.weapon"] ==
+        "Authored keep blade");
+}
+
+TEST_CASE("Unchanged composite text retains authored bytes and timestamps",
+          "[native-text][text-dependencies]") {
+  ImportedTextFixture fixture;
+  auto contributions = EnemyTextContributions();
+  contributions[0].dependencies = {{"BATTLE/BATTLE.PRG", std::string(64, 'c')}};
+  ContributeBatch(fixture, contributions);
+  AuthorText(fixture, "text.enemies.forest.weapon", "Authored forest blade");
+  const auto strings = fixture.Read(text::kSaveTextPath);
+  const auto manifest = fixture.Read("manifest.json");
+  const auto ownership = fixture.Read(VS::Extract::kTextOwnershipPath);
+  const auto stamp =
+      std::filesystem::last_write_time(fixture.root / text::kSaveTextPath);
+  const auto start =
+      VS::test_support::Required(VS::Extract::StartRun(fixture.root));
+  const auto prepared =
+      VS::test_support::Required(VS::Extract::PrepareTextContributions(
+          fixture.root, start.previous, contributions, false));
+  CHECK(prepared.files.empty());
+  ContributeBatch(fixture, contributions);
+  CHECK(fixture.Read(text::kSaveTextPath) == strings);
+  CHECK(fixture.Read("manifest.json") == manifest);
+  CHECK(fixture.Read(VS::Extract::kTextOwnershipPath) == ownership);
+  CHECK(std::filesystem::last_write_time(fixture.root / text::kSaveTextPath) ==
+        stamp);
+}
+
+TEST_CASE("Malformed composite text sources refuse the whole prepared batch",
+          "[native-text][text-dependencies]") {
+  const auto [failure, expected] = GENERATE(table<std::string, std::string>({
+      {"hash", "invalid contributor source/hash"},
+      {"empty", "invalid contributor source/hash"},
+      {"duplicate", "sorted without repeats"},
+      {"order", "sorted without repeats"},
+      {"primary", "primary source"},
+      {"conflict", "inconsistent text source hashes"},
+      {"primary-conflict", "inconsistent text source hashes"},
+  }));
+  ImportedTextFixture fixture;
+  auto contributions = EnemyTextContributions();
+  const text::SourceDependency shared{"BATTLE/BATTLE.PRG",
+                                      std::string(64, 'c')};
+  contributions[0].dependencies = {shared};
+  auto& dependencies = contributions[1].dependencies;
+  dependencies = {shared};
+  if (failure == "hash") dependencies.front().source_sha256 = "invalid";
+  if (failure == "empty") dependencies.front().source.clear();
+  if (failure == "duplicate") dependencies.push_back(shared);
+  if (failure == "order") {
+    dependencies.insert(dependencies.begin(),
+                        {"SLUS_010.40", shared.source_sha256});
+  }
+  if (failure == "primary") dependencies = {contributions[1].source};
+  if (failure == "conflict") {
+    dependencies.front().source_sha256 = std::string(64, 'd');
+  }
+  if (failure == "primary-conflict") {
+    dependencies.front().source = contributions[0].source.source;
+  }
+  const auto strings = fixture.Read(text::kSaveTextPath);
+  const auto ownership = fixture.Read(VS::Extract::kTextOwnershipPath);
+  const auto manifest = fixture.Read("manifest.json");
+  const auto start =
+      VS::test_support::Required(VS::Extract::StartRun(fixture.root));
+  const auto refused = VS::Extract::PrepareTextContributions(
+      fixture.root, start.previous, contributions, false);
+  if (refused) FAIL("Malformed composite source accepted");
+  CHECK(refused.error().contains(expected));
+  CHECK(fixture.Read(text::kSaveTextPath) == strings);
+  CHECK(fixture.Read(VS::Extract::kTextOwnershipPath) == ownership);
+  CHECK(fixture.Read("manifest.json") == manifest);
+}
+
+TEST_CASE("Text ownership refuses malformed persisted dependency metadata",
+          "[native-text][text-dependencies]") {
+  const auto [failure, expected] = GENERATE(table<std::string, std::string>({
+      {"array", "dependencies: expected an array"},
+      {"member", "unknown member"},
+      {"missing", "invalid contributor source/hash"},
+      {"legacy", "not supported by ownership version 1"},
+      {"future", "invalid ownership"},
+  }));
+  ImportedTextFixture fixture;
+  auto ownership =
+      text::JsonDocument::parse(fixture.Read(VS::Extract::kTextOwnershipPath));
+  auto& dependencies = ownership["owners"]["save"]["dependencies"];
+  dependencies =
+      text::JsonDocument::array({{{"source", "BATTLE/BATTLE.PRG"},
+                                  {"source_sha256", std::string(64, 'c')}}});
+  if (failure == "array") dependencies = text::JsonDocument::object();
+  if (failure == "member") dependencies.front()["typo"] = 1;
+  if (failure == "missing") dependencies.front().erase("source_sha256");
+  if (failure == "legacy") ownership["schema_version"] = 1;
+  if (failure == "future") ownership["schema_version"] = 3;
+  fixture.Write(VS::Extract::kTextOwnershipPath,
+                Bytes(text::FormatJsonText(ownership)));
+  const auto before = fixture.Read(VS::Extract::kTextOwnershipPath);
+  const auto strings = fixture.Read(text::kSaveTextPath);
+  const auto manifest = fixture.Read("manifest.json");
+  const auto refused = VS::Extract::ConvertSaveText(fixture.root, false);
+  if (refused) FAIL("Malformed persisted dependency metadata accepted");
+  CHECK(refused.error().contains(expected));
+  CHECK(fixture.Read(text::kSaveTextPath) == strings);
+  CHECK(fixture.Read(VS::Extract::kTextOwnershipPath) == before);
+  CHECK(fixture.Read("manifest.json") == manifest);
+}
+
+TEST_CASE("Shared composite source changes require all affected owners",
+          "[native-text][text-dependencies]") {
+  ImportedTextFixture fixture;
+  auto contributions = EnemyTextContributions();
+  const text::SourceDependency shared{"BATTLE/BATTLE.PRG",
+                                      std::string(64, 'c')};
+  for (auto& contribution : contributions) contribution.dependencies = {shared};
+  ContributeBatch(fixture, contributions);
+  contributions[1].dependencies.front().source_sha256 = std::string(64, 'd');
+  const auto start =
+      VS::test_support::Required(VS::Extract::StartRun(fixture.root));
+  const auto manifest = fixture.Read("manifest.json");
+  const auto ownership = fixture.Read(VS::Extract::kTextOwnershipPath);
+  const auto refused = VS::Extract::PrepareTextContribution(
+      fixture.root, start.previous, contributions[1], false);
+  if (refused) FAIL("Conflicting retained source owner accepted");
+  CHECK(refused.error().contains("inconsistent text source hashes"));
+  CHECK(fixture.Read("manifest.json") == manifest);
+  CHECK(fixture.Read(VS::Extract::kTextOwnershipPath) == ownership);
+  contributions[0].dependencies = contributions[1].dependencies;
+  ContributeBatch(fixture, contributions);
+  const std::vector expected{contributions[0].dependencies.front(),
+                             contributions[0].source, contributions[1].source};
+  CHECK(SharedTextOutput(fixture).dependencies == expected);
+}
+
+TEST_CASE("Version one text owners migrate without replacing authored values",
+          "[native-text][text-dependencies]") {
+  ImportedTextFixture fixture;
+  const auto contributions = EnemyTextContributions();
+  ContributeBatch(fixture, contributions);
+  AuthorText(fixture, "text.save.select", "Authored save selection");
+  AuthorText(fixture, "text.enemies.forest.weapon", "Authored forest blade");
+  auto ownership =
+      text::JsonDocument::parse(fixture.Read(VS::Extract::kTextOwnershipPath));
+  ownership["schema_version"] = 1;
+  for (auto& owner : ownership["owners"]) owner.erase("dependencies");
+  fixture.Write(VS::Extract::kTextOwnershipPath,
+                Bytes(text::FormatJsonText(ownership)));
+  const auto before = fixture.Read(text::kSaveTextPath);
+  const auto stamp =
+      std::filesystem::last_write_time(fixture.root / text::kSaveTextPath);
+  REQUIRE(VS::Extract::ConvertSaveText(fixture.root, false));
+  CHECK(text::JsonDocument::parse(fixture.Read(
+            VS::Extract::kTextOwnershipPath))["schema_version"] == 2);
+  ContributeBatch(fixture, contributions);
+  CHECK(fixture.Read(text::kSaveTextPath) == before);
+  CHECK(std::filesystem::last_write_time(fixture.root / text::kSaveTextPath) ==
+        stamp);
+}
+
+TEST_CASE("Published composite text refuses changed or deleted source files",
+          "[native-text][text-dependencies]") {
+  ImportedTextFixture fixture;
+  const auto primary = VS::test_support::Required(
+      VS::Extract::ReadSource(fixture.root, "MENU/MCMAN.BIN"));
+  const auto dependency = VS::test_support::Required(
+      VS::Extract::ReadSource(fixture.root, "TITLE/TITLE.PRG"));
+  const VS::Extract::TextContribution contribution{
+      "enemies",
+      "text.enemies.",
+      {primary.path, VS::Extract::HashOf(primary)},
+      {{"text.enemies.weapon", "Enemy blade"}},
+      {{dependency.path, VS::Extract::HashOf(dependency)}}};
+  Contribute(fixture, contribution);
+  const auto store =
+      VS::test_support::Required(text::DataStore::LoadResources(fixture.root));
+  const text::ConverterVersion converter{VS::Extract::kTextCatalogConverter, 1};
+  REQUIRE(store->RequireConversion(VS::Extract::kTextCatalogId, converter));
+  const auto path = "disc/" + dependency.path;
+  SECTION("Changed dependency") {
+    auto changed = dependency.bytes;
+    changed.front() = std::byte{1};
+    fixture.Write(path, changed);
+  }
+  SECTION("Deleted dependency") {
+    REQUIRE(std::filesystem::remove(fixture.root / path));
+  }
+  const auto refused =
+      store->RequireConversion(VS::Extract::kTextCatalogId, converter);
+  if (refused) FAIL("Stale composite text accepted");
+  CHECK(refused.error().contains("TITLE"));
+  fixture.Write(path, dependency.bytes);
+  CHECK(store->RequireConversion(VS::Extract::kTextCatalogId, converter));
 }
 
 TEST_CASE("Prepared publication refuses incomplete registration before writing",
