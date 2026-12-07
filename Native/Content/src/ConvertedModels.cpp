@@ -143,9 +143,9 @@ std::expected<std::vector<ImageFile>, std::string> CaptureModelFiles(
     if (!bytes) {
       return std::unexpected(std::format("cannot read model input {}", file));
     }
-    const auto name = (store.Root() / Platform::Utf8Path(file))
-                          .lexically_relative(location.directory)
-                          .generic_u8string();
+    const fs::path path = store.Root() / Platform::Utf8Path(file);
+    const auto name =
+        path.lexically_relative(location.directory).generic_u8string();
     inputs.push_back(
         {.name = {name.begin(), name.end()}, .bytes = std::move(*bytes)});
   }
