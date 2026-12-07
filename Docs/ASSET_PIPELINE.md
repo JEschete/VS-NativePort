@@ -88,7 +88,7 @@ must still be usable; gameplay policy and file-format limits are different.
 | 6.6.1 | [ENDING_MUSIC](pipeline/ENDING_MUSIC.md#661-ending-music-by-semantic-id-62) | Ending music by semantic id (#62) |
 | 6.7 | [AUDIO_VIDEO](pipeline/AUDIO_VIDEO.md#67-movies-str--av1-matroska-owner-choice-av1) | Movies (STR → AV1 Matroska) (owner choice: **AV1**) |
 | 6.8 | [WORKSHOP_RECIPES](pipeline/WORKSHOP_RECIPES.md#68-workshop-recipes-syd--csv-tables-499) | Workshop recipes (SYD → CSV tables, #499) |
-| 6.9 | [ZONES](pipeline/ZONES.md#69-zones-znd--csv-tables-199-517) | Zones (ZND → CSV tables, #199, #517) |
+| 6.9 | [ZONES](pipeline/ZONES.md#69-zones-znd--csv-tables-199-517), [ENEMY_CATALOGS](pipeline/ENEMY_CATALOGS.md), [EQUIPMENT_TEMPLATES](pipeline/EQUIPMENT_TEMPLATES.md) | Zones and relational enemy/equipment catalogs (#199, #517) |
 | 7 | [VALIDATION](pipeline/VALIDATION.md#7-round-trip-and-validation-per-converter) | Round-trip and validation (per converter) |
 | 7.1 | [VALIDATION](pipeline/VALIDATION.md#71-separate-preservation-preview-and-playback-acceptance) | Separate preservation, preview and playback acceptance |
 | 7.2 | [VALIDATION](pipeline/VALIDATION.md#72-authoring-readability-gate-d26-owner-chose-4) | Authoring readability gate (D26, owner chose §4) |

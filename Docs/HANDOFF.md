@@ -2,7 +2,7 @@
 
 ## Current state
 
-Verified code revision: `main` at `933fb1f95cb093456c40ead0bc4cf58a494129a7`.
+Verified code revision: `main` at `fb112687a17bee3382d17e3dd76d3b1bd308c1cb`.
 The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including its blockers.
 It remains open: catalog prerequisites do not establish production enemy or typed zone adoption.
@@ -62,12 +62,15 @@ No production equipment-template producer or runtime adoption is claimed.
 The [armor checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7467894446)
 provides complete initial armor/accessory/shield-base values through `ArmorTemplateCatalog`,
 semantic item/material/model references, inherited overrides, item-kind-derived categories and
-appearance validation. Current work adds complete blade/grip/gem values through
-`WeaponComponentCatalog`, sharing numeric/material validation with armor and retaining distinct
-component shapes, named domains and field units.
-Next finish assembled weapon/shield payloads, their source producers, and EnemyDef/Spawn models.
-Final supplied part
-stats must not receive material bonuses again. Mutable instances still belong to the existing
+appearance validation. The [component checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7468142683)
+adds complete blade/grip/gem values through `WeaponComponentCatalog`, sharing numeric/material
+validation with armor and retaining distinct component shapes, named domains and field units.
+Current work is `EquipmentTemplateCatalog`: owned weapon/shield assemblies, replaceable ordered
+socket arrays, native-text names and the real equipment-kind resolver for loadouts. Blade/grip
+compatibility shares the menu's table. Blade-only assemblies retain no grip/sockets; their nonzero
+drop chances must be rejected at enemy/loot graph binding.
+Next complete EnemyDef/Spawn models and integrated graph validation, source producers and adoption.
+Final supplied part stats must not receive material bonuses again. Mutable instances belong to the existing
 player equipment system.
 
 The remaining core work is complete EnemyDef / Loadout / Spawn catalogs and integrated typed loading,
@@ -87,8 +90,8 @@ CombatLab's encounter catalog also still reads raw zone templates and must adopt
   untagged limbs' bone-zero/name-zero fallback and all stats/actions where the native rule applies.
 - Room references and saves still retain positional zone/template/spawn identity. Migrate persisted
   identities with the new definitions, without introducing a parallel identity framework.
-- Joined armor maps are handled by the current loadout composition slice. Full equipment-template
-  payloads, action-list replacement and final enemy graph completeness remain outstanding.
+- Joined armor maps and equipment payloads have typed catalogs; source producers and mutable instance
+  construction are absent. Action-list replacement and final enemy graph completeness remain outstanding.
 - #200's archetype handoff still rebuilds ZUD archives; #58's semantic inventory persistence does not
   retire live equipment consumers (#542).
 - Exact equipment values, rational drop probabilities and RNG order, similarly named variants,

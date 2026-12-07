@@ -4,6 +4,7 @@
 #include <array>
 #include <cstdint>
 
+#include "Content/EquipmentAssembly.hpp"
 #include "Items/ItemRecords.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Setup/SetupScreen.hpp"
@@ -13,9 +14,7 @@
 // inventory, the blade, grip and gem lists and the attachment screens.
 namespace VS::Menu::Setup {
 // _isValidGrip: per grip category, the blade categories it holds.
-inline constexpr std::array<std::uint16_t, 5> kGripBladeCategories{
-    0, 0xE, 0xF0, 0x100, 0x200,
-};
+using Content::kGripBladeCategories;
 // _assembleMenu's cursor positions: the weapon row, the blade, the grip and
 // the gem rows.
 inline constexpr std::array<std::uint32_t, 7> kAssemblyCursorPositions{

@@ -22,6 +22,7 @@
 #include "Content/CatalogDatabase.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/EnemyLootCatalog.hpp"
+#include "Content/EquipmentTemplateCatalog.hpp"
 #include "Content/JsonText.hpp"
 #include "Content/LoadoutCatalog.hpp"
 #include "Content/NativeText.hpp"
@@ -926,7 +927,288 @@ content::WeaponComponentCatalog ComponentsFromDatabase(
   if (!catalog) FAIL(catalog.error());
   return std::move(*catalog);
 }
+
+using AssemblyTexts =
+    // NOLINTNEXTLINE(whitespace/indent_namespace): wrapped array alias.
+    std::array<std::string, content::kEquipmentTemplateTableCount>;
+
+AssemblyTexts AssemblyFixture() {
+  return {
+      "id,extends,blade,grip,name,gems\n"
+      "weapon.training,,blade.training,grip.training,text.weapon.training,gems."
+      "training\n",
+      "id,extends,base,gems\nshield.training,,shield.base,gems.training\n",
+      "id\ngems.training\ngems.replacement\ngems.empty\n",
+      "id,set,socket,gem\n"
+      "socket.last,gems.training,2,gem.training\n"
+      "socket.first,gems.training,0,gem.training\n"
+      "socket.empty,gems.training,1,none\n"
+      "socket.replacement,gems.replacement,0,gem.training\n",
+  };
+}
+
+std::array<ArmorCells, 3> AssemblyArmorRows() {
+  auto shield = ShieldTemplateCells();
+  SetArmorCell(shield, "id", "shield.base");
+  SetArmorCell(shield, "gem_capacity", "5");
+  auto accessory = ArmorTemplateCells("accessory.training");
+  SetArmorCell(accessory, "item", "accessory.charm");
+  return {ArmorTemplateCells(), std::move(shield), std::move(accessory)};
+}
+
+content::NativeTextCatalog AssemblyNames() {
+  content::NativeTextCatalog names;
+  auto name =
+      content::ParseNativeText("Training weapon", "text.weapon.training");
+  if (!name) FAIL(name.error());
+  names.strings.emplace("text.weapon.training", std::move(*name));
+  return names;
+}
+
+std::expected<content::EquipmentTemplateCatalog, std::string> ParseAssemblies(
+    const AssemblyTexts& texts, const ComponentFixture& components = {}) {
+  return content::EquipmentTemplateCatalog::Parse(
+      {texts[0], texts[1], texts[2], texts[3]}, Components(components),
+      ArmorTemplates(AssemblyArmorRows()), AssemblyNames());
+}
+
+content::EquipmentTemplateCatalog Assemblies(
+    const AssemblyTexts& texts = AssemblyFixture()) {
+  auto catalog = ParseAssemblies(texts);
+  if (!catalog) FAIL(catalog.error());
+  return std::move(*catalog);
+}
+
+content::EquipmentTemplateRef AssemblyRef(
+    const content::EquipmentTemplateCatalog& catalog,
+    content::LoadoutEquipmentKind kind, std::string_view id) {
+  const auto ref = catalog.Find(kind, id);
+  if (!ref) FAIL("Missing equipment assembly reference");
+  return *ref;
+}
+
+const content::WeaponTemplateDefinition& AssembledWeapon(
+    const content::EquipmentTemplateCatalog& catalog,
+    std::string_view id = "weapon.training") {
+  const auto* weapon = catalog.Weapon(
+      AssemblyRef(catalog, content::LoadoutEquipmentKind::kWeapon, id));
+  if (weapon == nullptr) FAIL("Invalid weapon assembly reference");
+  return *weapon;
+}
+
+void WriteAssemblies(const WorkshopRecipeRoot& root,
+                     const AssemblyTexts& texts) {
+  WriteComponents(root, ComponentFixture{});
+  WriteArmorTemplates(root, AssemblyArmorRows());
+  const auto sources = content::EquipmentTemplateCatalogSources();
+  for (std::size_t table = 0; table < sources.size(); ++table) {
+    auto path = root.Root() / sources[table].file;
+    Write(path, texts[table]);
+    path.replace_extension(".schema.json");
+    Write(path, content::FormatTableSchema(sources[table].spec));
+  }
+}
+
+content::CatalogDatabase AssemblyDatabase(const WorkshopRecipeRoot& root) {
+  const auto assembly_sources = content::EquipmentTemplateCatalogSources();
+  std::vector<content::CatalogTableSource> sources(assembly_sources.begin(),
+                                                   assembly_sources.end());
+  const auto component_sources = content::WeaponComponentCatalogSources();
+  sources.insert(sources.end(), component_sources.begin(),
+                 component_sources.end());
+  sources.push_back(content::ArmorTemplateCatalogSource());
+  std::vector<std::string> materials;
+  for (const auto id : content::kMaterialIds) materials.emplace_back(id);
+  const std::array identities{
+      content::CatalogIdentitySource{
+          .table = "items",
+          .ids = {"blade.training", "grip.training", "gem.training",
+                  "armor.helm", "shield.round", "accessory.charm"}},
+      content::CatalogIdentitySource{.table = "materials",
+                                     .ids = std::move(materials)},
+      content::CatalogIdentitySource{
+          .table = "weapon-models",
+          .ids = {"model.training-blade", "model.training-shield"}},
+      content::CatalogIdentitySource{.table = "native-text",
+                                     .ids = {"text.weapon.training"}}};
+  auto database =
+      content::CatalogDatabase::Load(root.Root(), sources, true, identities);
+  if (!database) FAIL(database.error());
+  return std::move(*database);
+}
+
+content::EquipmentTemplateCatalog AssembliesFromDatabase(
+    const content::CatalogDatabase& database) {
+  auto catalog = content::EquipmentTemplateCatalog::Load(
+      database, ComponentsFromDatabase(database),
+      ArmorTemplatesFromDatabase(database), AssemblyNames());
+  if (!catalog) FAIL(catalog.error());
+  return std::move(*catalog);
+}
 }  // namespace
+
+TEST_CASE(
+    "Weapon and shield assemblies own resolved components and ordered sockets",
+    "[equipment-template-catalog]") {
+  const auto catalog = Assemblies();
+  const auto& weapon = AssembledWeapon(catalog);
+  CHECK(catalog.Components().Blade(weapon.blade) != nullptr);
+  CHECK(weapon.name == "text.weapon.training");
+  if (!weapon.grip || weapon.gems.size() != 3) {
+    FAIL("Incomplete weapon assembly");
+  }
+  CHECK(catalog.Components().Grip(*weapon.grip) != nullptr);
+  CHECK_FALSE(weapon.gems[1]);
+  CHECK(weapon.gems[0] == weapon.gems[2]);
+  const auto* shield = catalog.Shield(AssemblyRef(
+      catalog, content::LoadoutEquipmentKind::kShield, "shield.training"));
+  if (shield == nullptr) FAIL("Invalid shield reference");
+  CHECK(catalog.ArmorTemplates().Get(shield->base) != nullptr);
+  CHECK(shield->gems == weapon.gems);
+}
+
+TEST_CASE(
+    "Assembly inheritance replaces whole socket arrays and clears optional "
+    "references",
+    "[equipment-template-catalog][catalog-inheritance]") {
+  auto texts = AssemblyFixture();
+  texts[0] +=
+      "weapon.child,weapon.training,,,,gems.replacement\n"
+      "weapon.empty,weapon.training,,,,gems.empty\n"
+      "weapon.cinematic,weapon.child,,none,none,none\n";
+  texts[1] += "shield.child,shield.training,,none\n";
+  const auto catalog = Assemblies(texts);
+  CHECK(AssembledWeapon(catalog).gems.size() == 3);
+  CHECK(AssembledWeapon(catalog, "weapon.child").gems.size() == 1);
+  CHECK(AssembledWeapon(catalog, "weapon.empty").gems.empty());
+  const auto& cinematic = AssembledWeapon(catalog, "weapon.cinematic");
+  CHECK_FALSE(cinematic.grip);
+  CHECK_FALSE(cinematic.name);
+  CHECK(cinematic.gems.empty());
+  const auto* shield = catalog.Shield(AssemblyRef(
+      catalog, content::LoadoutEquipmentKind::kShield, "shield.child"));
+  if (shield == nullptr) FAIL("Missing inherited shield");
+  CHECK(shield->gems.empty());
+}
+
+TEST_CASE("Assembly validation rejects incompatible grips and excess sockets",
+          "[equipment-template-catalog]") {
+  ComponentFixture components;
+  components.Set(1, "category", "crossbow-grip");
+  const auto incompatible = ParseAssemblies(AssemblyFixture(), components);
+  if (incompatible) FAIL("Incompatible grip was accepted");
+  CHECK(incompatible.error().contains("incompatible blade and grip"));
+  components.Set(1, "category", "short-grip");
+  components.Set(1, "gem_capacity", "2");
+  const auto excess = ParseAssemblies(AssemblyFixture(), components);
+  if (excess) FAIL("Excess sockets were accepted");
+  CHECK(excess.error().contains("socket array exceeds"));
+}
+
+TEST_CASE(
+    "Socket arrays reject missing owners gems duplicates and gaps without "
+    "allocating gaps",
+    "[equipment-template-catalog]") {
+  const auto [rows, column] = GENERATE(table<std::string, std::string>({
+      {"socket.a,missing,0,gem.training\n", "set"},
+      {"socket.a,gems.training,0,gem.missing\n", "gem"},
+      {"socket.a,gems.training,0,\n", "gem"},
+      {"socket.a,gems.training,4294967295,gem.training\n", "socket"},
+      {"socket.a,gems.training,0,none\nsocket.b,gems.training,0,none\n",
+       "socket"},
+  }));
+  auto texts = AssemblyFixture();
+  texts[3] = "id,set,socket,gem\n" + rows;
+  const auto parsed = ParseAssemblies(texts);
+  if (parsed) FAIL("Malformed socket array was accepted");
+  CHECK(parsed.error().contains(column));
+}
+
+TEST_CASE(
+    "Assemblies require complete typed dependencies and valid inheritance",
+    "[equipment-template-catalog]") {
+  const auto [table_index, rows,
+              column] = GENERATE(table<std::size_t, std::string, std::string>({
+      {0, "weapon.training,,,grip.training,,none\n", "blade"},
+      {0, "weapon.training,,blade.training,grip.deleted,,none\n", "grip"},
+      {0, "weapon.training,,blade.training,grip.training,text.deleted,none\n",
+       "name"},
+      {0, "weapon.training,,blade.training,grip.training,,gems.deleted\n",
+       "gems"},
+      {0,
+       "weapon.training,weapon.training,blade.training,grip.training,,none\n",
+       "cycle"},
+      {1, "shield.training,,armor.training,none\n", "base"},
+      {1, "shield.training,shield.missing,,none\n", "extends"},
+  }));
+  auto texts = AssemblyFixture();
+  const auto header_end = texts[table_index].find('\n') + 1;
+  texts[table_index] = texts[table_index].substr(0, header_end) + rows;
+  const auto parsed = ParseAssemblies(texts);
+  if (parsed) FAIL("Invalid assembly was accepted");
+  CHECK(parsed.error().contains(column));
+}
+
+TEST_CASE(
+    "Equipment resolver connects real assembly and armor catalogs to loadouts",
+    "[equipment-template-catalog][loadout-catalog]") {
+  const auto equipment = Assemblies();
+  const auto resolver = [&](content::LoadoutEquipmentKind kind,
+                            std::string_view id) {
+    return equipment.Validate(kind, id);
+  };
+  const auto loadouts = content::LoadoutCatalog::Parse(
+      "id,extends,weapon,shield,accessory\n"
+      "loadout.training,,weapon.training,shield.training,accessory.training\n",
+      "id,loadout,part,armor\nbinding.head,loadout.training,head,armor."
+      "training\n",
+      resolver);
+  if (!loadouts) FAIL(loadouts.error());
+  CHECK(loadouts->Find("loadout.training").has_value());
+  CHECK_FALSE(equipment.Validate(content::LoadoutEquipmentKind::kArmor,
+                                 "accessory.training"));
+  CHECK_FALSE(equipment.Validate(content::LoadoutEquipmentKind::kAccessory,
+                                 "armor.training"));
+  CHECK_FALSE(equipment.Validate(content::LoadoutEquipmentKind::kShield,
+                                 "shield.base"));
+}
+
+TEST_CASE("Assembly handles and component ownership survive catalog copies",
+          "[equipment-template-catalog]") {
+  const auto catalog = Assemblies();
+  const auto copy = catalog;
+  const auto other = Assemblies();
+  const auto ref = AssemblyRef(catalog, content::LoadoutEquipmentKind::kWeapon,
+                               "weapon.training");
+  CHECK(other.Weapon(ref) == nullptr);
+  CHECK(copy.Weapon(ref) != nullptr);
+  CHECK(copy.Shield(ref) == nullptr);
+  CHECK(copy.Armor(ref) == nullptr);
+  CHECK(copy.Components().Blade(AssembledWeapon(copy).blade) != nullptr);
+}
+
+TEST_CASE(
+    "Layered equipment graphs retain snapshots and revalidate cached text",
+    "[equipment-template-catalog][catalog-cache][catalog-layers]") {
+  WorkshopRecipeRoot root;
+  WriteAssemblies(root, AssemblyFixture());
+  const auto database = AssemblyDatabase(root);
+  const auto original = AssembliesFromDatabase(database);
+  Publish(database);
+  const auto cached = AssemblyDatabase(root);
+  CHECK(cached.CacheHit());
+  const auto refused = content::EquipmentTemplateCatalog::Load(
+      cached, ComponentsFromDatabase(cached),
+      ArmorTemplatesFromDatabase(cached), {});
+  if (refused) FAIL("Deleted name was accepted");
+  CHECK(refused.error().contains("text.weapon.training"));
+  Layers(root);
+  Write(root.Root() / "mod" / "catalogs" / "items" / "weapon-loadouts.csv",
+        "id,gems\nweapon.training,none\n");
+  const auto patched = AssembliesFromDatabase(AssemblyDatabase(root));
+  CHECK(AssembledWeapon(patched).gems.empty());
+  CHECK(AssembledWeapon(original).gems.size() == 3);
+}
 
 TEST_CASE("Blade templates separate appearance and retain wide field units",
           "[weapon-component-catalog]") {

@@ -73,8 +73,8 @@ Validate the typed catalog and its graph before calling `PublishCache`.
 ## Loadout composition
 
 `Content::LoadoutCatalog` owns fully expanded equipment references and named-part armor maps.
-This is the composition layer, not the complete equipment-template payloads, source converter or
-production instance builder. Those remain #199 work; mutable equipment must still use the player's
+This is the composition layer; [equipment-template payloads](EQUIPMENT_TEMPLATES.md) are separate. Source conversion
+and production instance construction remain #199 work; mutable equipment must still use the player's
 equipment system rather than a separate enemy-only model.
 
 | Table | Columns | Contract |
@@ -94,9 +94,8 @@ Source row order need not be topological. Resolved maps sort by semantic part ke
 or loot-roll order; the body plan and loot definition own those orders. There is no six-part map cap.
 
 `weapon`, `shield`, and armor/accessory references target `weapon-loadouts`, `shield-loadouts`, and
-`armor-loadouts`, respectively. Armor payload loading is described below; weapon/shield assembly
-payloads and source producers are not yet implemented. Blade, grip and gem component payloads
-are described below.
+`armor-loadouts`, respectively. The typed [payload catalogs](EQUIPMENT_TEMPLATES.md) provide the equipment-kind
+resolver; source producers and production adoption remain open.
 `LoadoutEquipmentResolver` is required and must validate the template payload, dependencies and
 requested equipment kind, including armor versus accessory. Validation runs on every catalog load,
 including SQL cache hits, with reuse only for identical kind/ID pairs within that load. SQL identity
@@ -108,101 +107,6 @@ by different species. Missing owners, duplicate IDs, cycles, wrong equipment kin
 references fail without publishing a partial catalog. Dense references are catalog-scoped, and
 reloading layers does not mutate earlier catalog snapshots. Complete typed/graph validation must
 succeed before `PublishCache`.
-
-## Armor equipment templates
-
-`Content::ArmorTemplateCatalog` loads immutable initial values for limb armor, accessories and
-shield bases. These are definitions, not another mutable equipment system. Source conversion,
-shield assembly/gems, and construction of the existing player/actor equipment instances remain
-#199 work; this catalog is not yet registered in production `DataStore`.
-
-`catalogs/items/armor-loadouts.csv` has schema `armor-loadouts`:
-
-| Fields | Meaning |
-|---|---|
-| `id,extends` | Stable template identity and optional parent. Layers merge before inheritance. |
-| `item` | Semantic item reference. Only shields, helms, breast armor, leggings, gloves and accessories are accepted. |
-| `material` | Validated material reference, including `material.none`. |
-| `model` | Explicit `weapon-models` appearance reference for a shield base; absent for other armor. Blank inherits; `none` clears. |
-| `current_dp,max_dp` | Initial and maximum DP, in hundredths of a displayed point. |
-| `current_pp,max_pp` | Initial and maximum PP, in whole points. |
-| `gem_capacity` | Shield socket count; zero for limb armor and accessories. Socket contents belong to the assembled shield. |
-| `strength,intelligence,agility` | Final initial part contributions, not bonuses to be added to an item definition. |
-| `type_none,type_blunt,type_edged,type_piercing` | Signed damage-type ratings. |
-| `class_human,class_beast,class_undead,class_phantom,class_dragon,class_evil` | Signed opponent-class ratings for physical hits. |
-| `affinity_physical,affinity_air,affinity_fire,affinity_earth,affinity_water,affinity_light,affinity_dark` | Signed affinity ratings. |
-
-Each rating point adds one percent of equipment defense; an accessory also contributes one attack
-percent per four rating points. These are the existing `Items::BuildShieldStatsFromParts`,
-`BuildArmorStatsFromPart` and `BuildAccessoryStatsFromPart` inputs, not precomputed aggregate
-actor totals. DP/PP units follow `Menu::Framework::SetDpPp`.
-
-The item's declared kind determines the equipment category; it is not another editable field.
-Import must verify that the original category agrees. Legacy item/sub-ID mappings remain in the
-item catalog/import path, not as duplicate authored template identities. Appearance stays independent
-of the item's ID. Material assignment does not recalculate the supplied attributes or ratings:
-the native equipment builders copy these final values and assign material separately.
-
-Every item, material and numeric field must resolve after inheritance; missing root values are not
-silently zero-filled. Explicit zero overrides are valid. Initial DP/PP cannot exceed their maxima.
-`ArmorTemplateCatalog` owns the item catalog backing its item references, and its own dense handles
-refuse foreign/default references.
-
-Shield appearances require an `EquipmentAppearanceResolver` that validates the model, selected
-material/palette and dependencies. Results are shared by model/material pair only within one load;
-payloads are revalidated on SQL cache hits. Non-shield templates need no appearance resolver.
-Material identities retain the existing compatibility policy; additional kinds remain #542 work.
-
-Stored quantities use unsigned 32-bit values and contributions/ratings signed 32-bit values,
-without inherited byte/16-bit storage truncation. This does not authorize extra live sockets or
-wider gameplay arithmetic: the existing player equipment policy and #542 migration still apply.
-Synthetic wide-value tests are not production beyond-limit evidence. All source preservation,
-runtime construction, durability/drop and lifecycle gates remain open.
-
-## Blade, grip and gem templates
-
-`Content::WeaponComponentCatalog` owns three distinct immutable component families, with
-catalog-owned item references and kind-checked component handles:
-
-| Table | Family-specific fields |
-|---|---|
-| `catalogs/items/blade-loadouts.csv` | `material,model,category,current_dp,max_dp,current_pp,max_pp,damage_type,cost_type,cost,recovery_delay,range_x,range_y,range_z,attack_shape,attack_pitch`, class and affinity ratings |
-| `catalogs/items/grip-loadouts.csv` | `category,gem_capacity`, damage-type ratings |
-| `catalogs/items/gem-loadouts.csv` | `effect`, class and affinity ratings |
-
-All three have `id,extends,item,strength,intelligence,agility`. Ratings use the named column
-families above, not ordinal suffixes. Item references must resolve to the matching blade/grip/gem
-kind. Layers merge before inheritance; every field except `extends` must resolve afterward.
-Zero and named `none` values override rather than inherit. `extends=none` detaches a parent, so
-the remaining row must be complete. Source template fields that do not belong to that component's
-consumed payload remain import provenance, not editable union-like placeholders.
-
-The schema uses existing named domains for blade category, grip family, damage type, attack
-resource, volume shape and gem effect. Gem effects are a sparse domain, not arbitrary integers
-or a bit set; unknown values are refused. Effects only activate in the equipment kind whose
-native consumer reads them. A `none` attack resource requires zero cost.
-
-Blade appearance is an explicit model reference, independent of item identity, validated with
-the selected material/palette on every load. Identical pairs share validation only within one
-load. DP is in hundredths of a displayed point and PP in whole points; current values cannot
-exceed maxima. Material assignment does not reapply stat bonuses.
-
-Range extents are in 32-world-unit steps before actor reach. Pitch is in 1/32-turn steps within
-one turn. The stored blade shape is retained, but effective targeting uses the action's shape.
-Recovery delay follows the existing `(blade delay + actor bonus) * 256 / 35` battle-update
-formula. These meanings come from the native equipment, range and recovery consumers documented
-by `ZoneTables.cpp`, not from inferred file offsets.
-
-Attributes and ratings use signed 32-bit values; quantities use unsigned 32-bit values. Grip
-ratings contribute attack for the blade's damage type. Weapon class/affinity totals add the
-blade and socketed gems, not the grip; attributes add all present parts. This is the existing
-`Items::BuildWeaponStatsFromParts` contract. Shield gems use the same gem definitions.
-
-`WeaponComponentCatalogSources` registers the three tables with the existing CSV/SQLite
-compiler. Validate the typed payloads and external dependencies before publishing a cache.
-This is not yet production `DataStore` registration, source conversion, assembled weapon/shield
-validation or mutable instance construction. Socket policy, blade/grip compatibility,
-blade-only nondropping cinematics, runtime arithmetic and all #199 adoption gates remain open.
 
 ## Equipment loot
 
