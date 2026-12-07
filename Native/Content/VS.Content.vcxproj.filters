@@ -36,6 +36,9 @@
     <ClCompile Include="src\AnimationSet.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\ArmorTemplateCatalog.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\AssetCatalog.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -348,6 +351,9 @@
     <ClInclude Include="include\Content\AnimationSet.hpp">
       <Filter>include\Content</Filter>
     </ClInclude>
+    <ClInclude Include="include\Content\ArmorTemplateCatalog.hpp">
+      <Filter>include\Content</Filter>
+    </ClInclude>
     <ClInclude Include="include\Content\AssetCatalog.hpp">
       <Filter>include\Content</Filter>
     </ClInclude>
@@ -448,6 +454,9 @@
       <Filter>include\Content</Filter>
     </ClInclude>
     <ClInclude Include="include\Content\EnemyPreviews.hpp">
+      <Filter>include\Content</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Content\EquipmentTemplate.hpp">
       <Filter>include\Content</Filter>
     </ClInclude>
     <ClInclude Include="include\Content\EsqFile.hpp">

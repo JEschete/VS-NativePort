@@ -1,5 +1,6 @@
 #include <sqlite3.h>
 
+#include <algorithm>
 #include <array>
 #include <expected>
 #include <filesystem>
@@ -15,6 +16,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include "Content/ArmorTemplateCatalog.hpp"
 #include "Content/BestiaryCatalog.hpp"
 #include "Content/BodyPlanCatalog.hpp"
 #include "Content/CatalogDatabase.hpp"
@@ -654,7 +656,292 @@ content::LoadoutCatalog LoadoutsFromDatabase(
   if (!catalog) FAIL(catalog.error());
   return std::move(*catalog);
 }
+
+using ArmorCells = std::vector<std::string>;
+
+void SetArmorCell(ArmorCells& cells, std::string_view name,
+                  std::string_view value) {
+  const auto columns = content::ArmorTemplateTableSpec().columns;
+  const auto found =
+      std::ranges::find(columns, name, &content::ColumnSpec::name);
+  if (found == columns.end()) FAIL("Unknown armor fixture column");
+  cells.at(static_cast<std::size_t>(found - columns.begin())) = value;
+}
+
+ArmorCells ArmorTemplateCells(std::string_view id = "armor.training") {
+  ArmorCells cells(content::ArmorTemplateTableSpec().columns.size(), "0");
+  SetArmorCell(cells, "id", id);
+  SetArmorCell(cells, "extends", "");
+  SetArmorCell(cells, "item", "armor.helm");
+  SetArmorCell(cells, "material", "material.iron");
+  SetArmorCell(cells, "model", "none");
+  SetArmorCell(cells, "current_dp", "70000");
+  SetArmorCell(cells, "max_dp", "90000");
+  SetArmorCell(cells, "current_pp", "7");
+  SetArmorCell(cells, "max_pp", "12");
+  SetArmorCell(cells, "strength", "400");
+  SetArmorCell(cells, "intelligence", "-350");
+  SetArmorCell(cells, "agility", "125");
+  SetArmorCell(cells, "type_edged", "-1000");
+  SetArmorCell(cells, "class_dragon", "800");
+  SetArmorCell(cells, "affinity_dark", "-900");
+  return cells;
+}
+
+ArmorCells ShieldTemplateCells() {
+  auto row = ArmorTemplateCells();
+  SetArmorCell(row, "item", "shield.round");
+  SetArmorCell(row, "model", "model.training-shield");
+  return row;
+}
+
+content::ItemCatalog ArmorItems() {
+  auto items = content::ItemCatalog::Create({
+      {"armor.helm", 143, content::ItemKind::kHelm},
+      {"shield.round", 127, content::ItemKind::kShield},
+      {"accessory.charm", 207, content::ItemKind::kAccessory},
+      {"blade.training", 1, content::ItemKind::kBlade},
+  });
+  if (!items) FAIL(items.error());
+  return std::move(*items);
+}
+
+content::MaterialCatalog ArmorMaterials() {
+  content::MaterialCatalog materials{};
+  for (std::size_t index = 0; index < materials.size(); ++index) {
+    materials[index].id = content::kMaterialIds[index];
+    materials[index].legacy_id = static_cast<std::uint32_t>(index);
+  }
+  return materials;
+}
+
+std::expected<void, std::string> ArmorAppearance(
+    std::string_view model, std::string_view /*material*/) {
+  if (model == "model.training-shield") return {};
+  return std::unexpected("missing shield model");
+}
+
+std::string ArmorTemplateText(std::span<const ArmorCells> rows) {
+  return content::FormatTable(content::ArmorTemplateTableSpec(), rows);
+}
+
+content::ArmorTemplateCatalog ArmorTemplates(std::span<const ArmorCells> rows) {
+  auto catalog = content::ArmorTemplateCatalog::Parse(
+      ArmorTemplateText(rows), ArmorItems(), ArmorMaterials(), ArmorAppearance);
+  if (!catalog) FAIL(catalog.error());
+  return std::move(*catalog);
+}
+
+const content::ArmorTemplateDefinition& ArmorTemplate(
+    const content::ArmorTemplateCatalog& catalog, std::string_view id) {
+  const auto ref = catalog.Find(id);
+  if (!ref) FAIL("Missing armor template");
+  const auto* definition = catalog.Get(*ref);
+  if (definition == nullptr) FAIL("Invalid armor template reference");
+  return *definition;
+}
+
+void WriteArmorTemplates(const WorkshopRecipeRoot& root,
+                         std::span<const ArmorCells> rows) {
+  auto path =
+      root.Root() / VS::Platform::Utf8Path(content::kArmorTemplatesPath);
+  Write(path, ArmorTemplateText(rows));
+  path.replace_extension(".schema.json");
+  Write(path, content::FormatTableSchema(content::ArmorTemplateTableSpec()));
+}
+
+content::CatalogDatabase ArmorDatabase(const WorkshopRecipeRoot& root) {
+  std::vector<std::string> materials;
+  for (const auto id : content::kMaterialIds) materials.emplace_back(id);
+  const std::array identities{
+      content::CatalogIdentitySource{
+          .table = "items",
+          .ids = {"armor.helm", "shield.round", "accessory.charm",
+                  "blade.training"}},
+      content::CatalogIdentitySource{.table = "materials",
+                                     .ids = std::move(materials)},
+      content::CatalogIdentitySource{.table = "weapon-models",
+                                     .ids = {"model.training-shield"}}};
+  const std::array sources{content::ArmorTemplateCatalogSource()};
+  auto database =
+      content::CatalogDatabase::Load(root.Root(), sources, true, identities);
+  if (!database) FAIL(database.error());
+  return std::move(*database);
+}
+
+content::ArmorTemplateCatalog ArmorTemplatesFromDatabase(
+    const content::CatalogDatabase& database) {
+  auto catalog = content::ArmorTemplateCatalog::Load(
+      database, ArmorItems(), ArmorMaterials(), ArmorAppearance);
+  if (!catalog) FAIL(catalog.error());
+  return std::move(*catalog);
+}
 }  // namespace
+
+TEST_CASE(
+    "Armor templates retain wide initial values and semantic item identity",
+    "[armor-template-catalog]") {
+  const std::array rows{ArmorTemplateCells()};
+  const auto catalog = ArmorTemplates(rows);
+  const auto& definition = ArmorTemplate(catalog, "armor.training");
+  const auto* item = catalog.Items().Get(definition.item);
+  if (item == nullptr) FAIL("Unowned item reference");
+  CHECK(item->id == "armor.helm");
+  CHECK(definition.category == 2);
+  CHECK(definition.durability.dp == 70000);
+  CHECK(definition.durability.max_dp == 90000);
+  CHECK(definition.durability.pp == 7);
+  CHECK(definition.durability.max_pp == 12);
+}
+
+TEST_CASE("Armor templates preserve signed attributes and rating widths",
+          "[armor-template-catalog]") {
+  const std::array rows{ArmorTemplateCells()};
+  const auto catalog = ArmorTemplates(rows);
+  const auto& definition = ArmorTemplate(catalog, "armor.training");
+  CHECK(definition.attributes == content::EquipmentAttributes{400, -350, 125});
+  CHECK(definition.types.at(2) == -1000);
+  CHECK(definition.classes.at(4) == 800);
+  CHECK(definition.affinities.at(6) == -900);
+}
+
+TEST_CASE("Armor templates inherit complete values and retain explicit zero",
+          "[armor-template-catalog][catalog-inheritance]") {
+  auto child = ArmorCells(content::ArmorTemplateTableSpec().columns.size());
+  SetArmorCell(child, "id", "armor.child");
+  SetArmorCell(child, "extends", "armor.training");
+  SetArmorCell(child, "strength", "0");
+  SetArmorCell(child, "material", "material.wood");
+  SetArmorCell(child, "item", "accessory.charm");
+  const std::array rows{child, ArmorTemplateCells()};
+  const auto catalog = ArmorTemplates(rows);
+  const auto& definition = ArmorTemplate(catalog, "armor.child");
+  CHECK(definition.attributes.strength == 0);
+  CHECK(definition.durability.dp == 70000);
+  CHECK(definition.material == "material.wood");
+  CHECK(definition.category == 7);
+  CHECK_FALSE(definition.model);
+  CHECK(ArmorTemplate(catalog, "armor.training").attributes.strength == 400);
+}
+
+TEST_CASE("Armor templates reject incomplete or incompatible payloads",
+          "[armor-template-catalog]") {
+  auto row = ArmorTemplateCells();
+  SECTION("Required final field") { SetArmorCell(row, "strength", ""); }
+  SECTION("Negative durability") { SetArmorCell(row, "current_dp", "-1"); }
+  SECTION("DP above maximum") { SetArmorCell(row, "current_dp", "90001"); }
+  SECTION("PP above maximum") { SetArmorCell(row, "current_pp", "13"); }
+  SECTION("Wrong item kind") { SetArmorCell(row, "item", "blade.training"); }
+  SECTION("Missing item") { SetArmorCell(row, "item", "armor.missing"); }
+  SECTION("Missing material") {
+    SetArmorCell(row, "material", "material.missing");
+  }
+  SECTION("Non-shield model") {
+    SetArmorCell(row, "model", "model.training-shield");
+  }
+  SECTION("Non-shield sockets") { SetArmorCell(row, "gem_capacity", "1"); }
+  const std::array rows{row};
+  const auto refused = content::ArmorTemplateCatalog::Parse(
+      ArmorTemplateText(rows), ArmorItems(), ArmorMaterials(), ArmorAppearance);
+  if (refused) FAIL("Invalid armor payload was accepted");
+  CHECK(refused.error().contains("armor-loadouts.csv:"));
+}
+
+TEST_CASE(
+    "Shield bases require independently validated model and material bindings",
+    "[armor-template-catalog]") {
+  auto row = ShieldTemplateCells();
+  SetArmorCell(row, "gem_capacity", "5");
+  std::array rows{row, row, row};
+  SetArmorCell(rows[1], "id", "armor.copy");
+  SetArmorCell(rows[2], "id", "armor.silver");
+  SetArmorCell(rows[2], "material", "material.silver");
+  int resolutions = 0;
+  const auto catalog = content::ArmorTemplateCatalog::Parse(
+      ArmorTemplateText(rows), ArmorItems(), ArmorMaterials(),
+      [&](std::string_view model, std::string_view material) {
+        ++resolutions;
+        return ArmorAppearance(model, material);
+      });
+  if (!catalog) FAIL(catalog.error());
+  CHECK(resolutions == 2);
+  const auto& definition = ArmorTemplate(*catalog, "armor.training");
+  CHECK(definition.model == "model.training-shield");
+  CHECK(definition.category == 1);
+  CHECK(definition.gem_capacity == 5);
+  CHECK(definition.attributes.strength == 400);
+}
+
+TEST_CASE("Shield bases refuse absent and broken appearance producers",
+          "[armor-template-catalog]") {
+  auto row = ArmorTemplateCells();
+  SetArmorCell(row, "item", "shield.round");
+  content::EquipmentAppearanceResolver resolve = ArmorAppearance;
+  SECTION("Absent model") {}
+  SECTION("Missing model") { SetArmorCell(row, "model", "model.missing"); }
+  SECTION("Missing resolver") {
+    SetArmorCell(row, "model", "model.training-shield");
+    resolve = {};
+  }
+  const std::array rows{row};
+  const auto refused = content::ArmorTemplateCatalog::Parse(
+      ArmorTemplateText(rows), ArmorItems(), ArmorMaterials(), resolve);
+  if (refused) FAIL("Invalid shield appearance was accepted");
+  CHECK(refused.error().contains("column 'model'"));
+}
+
+TEST_CASE("Armor templates use catalog-owned item and template references",
+          "[armor-template-catalog]") {
+  const std::array rows{ArmorTemplateCells()};
+  const auto catalog = ArmorTemplates(rows);
+  const auto ref = catalog.Find("armor.training");
+  if (!ref) FAIL("Missing armor template");
+  CHECK(catalog.Get(*ref) != nullptr);
+  CHECK(ArmorTemplates(rows).Get(*ref) == nullptr);
+  CHECK(catalog.Get({}) == nullptr);
+  CHECK_FALSE(catalog.Find("armor.missing"));
+  CHECK(ArmorItems().Get(ArmorTemplate(catalog, "armor.training").item) ==
+        nullptr);
+}
+
+TEST_CASE("Armor payloads revalidate cache-hit appearance dependencies",
+          "[armor-template-catalog][catalog-cache]") {
+  WorkshopRecipeRoot root;
+  const std::array rows{ShieldTemplateCells()};
+  WriteArmorTemplates(root, rows);
+  const auto database = ArmorDatabase(root);
+  ArmorTemplatesFromDatabase(database);
+  Publish(database);
+  const auto cached = ArmorDatabase(root);
+  CHECK(cached.CacheHit());
+  const auto refused = content::ArmorTemplateCatalog::Load(
+      cached, ArmorItems(), ArmorMaterials(),
+      [](std::string_view,
+         std::string_view) -> std::expected<void, std::string> {
+        return std::unexpected("palette dependency was deleted");
+      });
+  if (refused) FAIL("Stale appearance was accepted");
+  CHECK(refused.error().contains("palette dependency was deleted"));
+}
+
+TEST_CASE("Armor payload layers retain independent typed snapshots",
+          "[armor-template-catalog][catalog-layers][catalog-cache]") {
+  WorkshopRecipeRoot root;
+  const std::array rows{ShieldTemplateCells()};
+  WriteArmorTemplates(root, rows);
+  const auto database = ArmorDatabase(root);
+  const auto original = ArmorTemplatesFromDatabase(database);
+  Publish(database);
+  Layers(root);
+  Write(root.Root() / "mod" /
+            VS::Platform::Utf8Path(content::kArmorTemplatesPath),
+        "id,strength\narmor.training,0\n");
+  const auto changed = ArmorDatabase(root);
+  CHECK_FALSE(changed.CacheHit());
+  const auto patched = ArmorTemplatesFromDatabase(changed);
+  CHECK(ArmorTemplate(patched, "armor.training").attributes.strength == 0);
+  CHECK(ArmorTemplate(original, "armor.training").attributes.strength == 400);
+}
 
 TEST_CASE("Loadouts inherit scalars and merge named armor maps",
           "[loadout-catalog][catalog-inheritance]") {

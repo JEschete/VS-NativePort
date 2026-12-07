@@ -2,7 +2,7 @@
 
 ## Current state
 
-Verified code revision: `main` at `101377cbd9a66cd33e5b646f08713a87629c5422`.
+Verified code revision: `main` at `1b9e39f92a877d2c154a97265ea61bf6f6582f8a`.
 The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including its blockers.
 It remains open: catalog prerequisites do not establish production enemy or typed zone adoption.
@@ -53,11 +53,18 @@ The [loadout observations](https://github.com/JEschete/VS-NativePort/issues/199#
 also require preserving appearance separately from item identity and supporting nondropping,
 blade-only cinematic equipment without inventing grips.
 
-The current package is `LoadoutCatalog`: inherited weapon/shield/accessory references and named-part armor
+The [loadout checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7467450160)
+adds `LoadoutCatalog`: inherited weapon/shield/accessory references and named-part armor
 maps, sharing the scalar inheritance validator's graph. It requires equipment-kind validation on
-every load and body-plan compatibility at enemy binding. Next: implement the complete
-equipment-template payloads/producers and EnemyDef/Spawn models.
+every load and body-plan compatibility at enemy binding.
 No production equipment-template producer or runtime adoption is claimed.
+
+`ArmorTemplateCatalog` provides complete initial armor/accessory/shield-base values,
+semantic item/material/model references, inherited overrides, item-kind-derived categories and
+appearance validation. Next finish weapon/grip/gem and assembled-shield payloads, their source
+producers, and EnemyDef/Spawn models. Final supplied part
+stats must not receive material bonuses again. Mutable instances still belong to the existing
+player equipment system.
 
 The remaining core work is complete EnemyDef / Loadout / Spawn catalogs and integrated typed loading,
 including semantic definition and persisted spawn identities, complete source-variant reconciliation,

@@ -94,7 +94,8 @@ Source row order need not be topological. Resolved maps sort by semantic part ke
 or loot-roll order; the body plan and loot definition own those orders. There is no six-part map cap.
 
 `weapon`, `shield`, and armor/accessory references target `weapon-loadouts`, `shield-loadouts`, and
-`armor-loadouts`, respectively. Their complete template producers are not yet implemented.
+`armor-loadouts`, respectively. Armor payload loading is described below; weapon/shield assembly
+payloads and source producers are not yet implemented.
 `LoadoutEquipmentResolver` is required and must validate the template payload, dependencies and
 requested equipment kind, including armor versus accessory. Validation runs on every catalog load,
 including SQL cache hits, with reuse only for identical kind/ID pairs within that load. SQL identity
@@ -106,6 +107,56 @@ by different species. Missing owners, duplicate IDs, cycles, wrong equipment kin
 references fail without publishing a partial catalog. Dense references are catalog-scoped, and
 reloading layers does not mutate earlier catalog snapshots. Complete typed/graph validation must
 succeed before `PublishCache`.
+
+## Armor equipment templates
+
+`Content::ArmorTemplateCatalog` loads immutable initial values for limb armor, accessories and
+shield bases. These are definitions, not another mutable equipment system. Source conversion,
+shield assembly/gems, and construction of the existing player/actor equipment instances remain
+#199 work; this catalog is not yet registered in production `DataStore`.
+
+`catalogs/items/armor-loadouts.csv` has schema `armor-loadouts`:
+
+| Fields | Meaning |
+|---|---|
+| `id,extends` | Stable template identity and optional parent. Layers merge before inheritance. |
+| `item` | Semantic item reference. Only shields, helms, breast armor, leggings, gloves and accessories are accepted. |
+| `material` | Validated material reference, including `material.none`. |
+| `model` | Explicit `weapon-models` appearance reference for a shield base; absent for other armor. Blank inherits; `none` clears. |
+| `current_dp,max_dp` | Initial and maximum DP, in hundredths of a displayed point. |
+| `current_pp,max_pp` | Initial and maximum PP, in whole points. |
+| `gem_capacity` | Shield socket count; zero for limb armor and accessories. Socket contents belong to the assembled shield. |
+| `strength,intelligence,agility` | Final initial part contributions, not bonuses to be added to an item definition. |
+| `type_none,type_blunt,type_edged,type_piercing` | Signed damage-type ratings. |
+| `class_human,class_beast,class_undead,class_phantom,class_dragon,class_evil` | Signed opponent-class ratings for physical hits. |
+| `affinity_physical,affinity_air,affinity_fire,affinity_earth,affinity_water,affinity_light,affinity_dark` | Signed affinity ratings. |
+
+Each rating point adds one percent of equipment defense; an accessory also contributes one attack
+percent per four rating points. These are the existing `Items::BuildShieldStatsFromParts`,
+`BuildArmorStatsFromPart` and `BuildAccessoryStatsFromPart` inputs, not precomputed aggregate
+actor totals. DP/PP units follow `Menu::Framework::SetDpPp`.
+
+The item's declared kind determines the equipment category; it is not another editable field.
+Import must verify that the original category agrees. Legacy item/sub-ID mappings remain in the
+item catalog/import path, not as duplicate authored template identities. Appearance stays independent
+of the item's ID. Material assignment does not recalculate the supplied attributes or ratings:
+the native equipment builders copy these final values and assign material separately.
+
+Every item, material and numeric field must resolve after inheritance; missing root values are not
+silently zero-filled. Explicit zero overrides are valid. Initial DP/PP cannot exceed their maxima.
+`ArmorTemplateCatalog` owns the item catalog backing its item references, and its own dense handles
+refuse foreign/default references.
+
+Shield appearances require an `EquipmentAppearanceResolver` that validates the model, selected
+material/palette and dependencies. Results are shared by model/material pair only within one load;
+payloads are revalidated on SQL cache hits. Non-shield templates need no appearance resolver.
+Material identities retain the existing compatibility policy; additional kinds remain #542 work.
+
+Stored quantities use unsigned 32-bit values and contributions/ratings signed 32-bit values,
+without inherited byte/16-bit storage truncation. This does not authorize extra live sockets or
+wider gameplay arithmetic: the existing player equipment policy and #542 migration still apply.
+Synthetic wide-value tests are not production beyond-limit evidence. All source preservation,
+runtime construction, durability/drop and lifecycle gates remain open.
 
 ## Equipment loot
 

@@ -48,6 +48,7 @@
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <ClCompile Include="src\AnimationSet.cpp" />
+    <ClCompile Include="src\ArmorTemplateCatalog.cpp" />
     <ClCompile Include="src\AssetCatalog.cpp" />
     <ClCompile Include="src\AssetCatalogImport.cpp" />
     <ClCompile Include="src\AudioBank.cpp" />
@@ -167,6 +168,7 @@
     <ClInclude Include="include\Content\ActorAssets.hpp" />
     <ClInclude Include="include\Content\ActorAssetsLive.hpp" />
     <ClInclude Include="include\Content\AnimationSet.hpp" />
+    <ClInclude Include="include\Content\ArmorTemplateCatalog.hpp" />
     <ClInclude Include="include\Content\AssetCatalog.hpp" />
     <ClInclude Include="include\Content\AssetCatalogImport.hpp" />
     <ClInclude Include="include\Content\AssetHandle.hpp" />
@@ -201,6 +203,7 @@
     <ClInclude Include="include\Content\EndingResultsCatalog.hpp" />
     <ClInclude Include="include\Content\EnemyLootCatalog.hpp" />
     <ClInclude Include="include\Content\EnemyPreviews.hpp" />
+    <ClInclude Include="include\Content\EquipmentTemplate.hpp" />
     <ClInclude Include="include\Content\EsqFile.hpp" />
     <ClInclude Include="include\Content\EtmFile.hpp" />
     <ClInclude Include="include\Content\FieldLocationCatalog.hpp" />
