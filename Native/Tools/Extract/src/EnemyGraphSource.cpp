@@ -1,6 +1,7 @@
 #include "Extract/EnemyGraphSource.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <format>
@@ -15,6 +16,7 @@
 #include <vector>
 
 #include "Content/EnemyCatalogLoading.hpp"
+#include "Content/EnemyLootCatalog.hpp"
 #include "Content/ShpModelFiles.hpp"
 #include "Content/SpeciesCatalog.hpp"
 #include "Content/WepModelFiles.hpp"
@@ -27,6 +29,9 @@ using SourceKey = std::pair<std::string, std::uint32_t>;
 using Rows = std::vector<enemy_source::Cells>;
 using Tables = std::map<std::string, Rows>;
 using Strings = std::map<std::string, std::string, std::less<>>;
+using IndexedRows = std::map<std::string, enemy_source::Cells>;
+using GraphRows = std::map<std::string, IndexedRows>;
+using Aliases = std::map<std::string, std::string>;
 constexpr std::size_t kSpeciesArchetypeColumn = 4;
 
 // NOLINTNEXTLINE(bugprone-exception-escape): std::map's noexcept move.
@@ -78,6 +83,223 @@ std::expected<EnemyRows, std::string> DefinitionRows(
   return result;
 }
 
+std::map<std::string_view, std::size_t> Columns(
+    const Content::TableSpec& spec) {
+  std::map<std::string_view, std::size_t> columns;
+  for (std::size_t at = 0; at < spec.columns.size(); ++at) {
+    columns.emplace(spec.columns[at].name, at);
+  }
+  return columns;
+}
+
+class GraphReduction {
+ public:
+  GraphReduction(GraphRows& tables, const Strings& strings)
+      : tables_(tables), strings_(strings) {}
+
+  std::expected<void, std::string> Run() {
+    const auto actions = ShareSets(Content::EnemyActionSetTableSpec(),
+                                   Content::EnemyActionTableSpec(), "set");
+    if (auto done =
+            References(Content::EnemyPartTableSpec(), "actions", actions);
+        !done) {
+      return done;
+    }
+    const auto mobility =
+        ShareSets(Content::EnemyMobilitySetTableSpec(),
+                  Content::EnemyMobilityPartTableSpec(), "set");
+    if (auto done = References(Content::EnemyTableSpec(), "mobility", mobility);
+        !done) {
+      return done;
+    }
+    const auto loot = ShareSets(Content::EnemyLootTableSpec(),
+                                Content::EnemyLootRollTableSpec(), "loot");
+    if (auto done = References(Content::EnemyTableSpec(), "loot", loot);
+        !done) {
+      return done;
+    }
+    SelectParents();
+    Scalars();
+    constexpr std::array<std::string_view, 1> kParts{"part"};
+    constexpr std::array<std::string_view, 2> kShares{"source_part",
+                                                      "target_part"};
+    Joined(Content::EnemyPartTableSpec(), kParts);
+    Joined(Content::EnemyDamageShareTableSpec(), kShares);
+    Actors();
+    return {};
+  }
+
+ private:
+  IndexedRows& Of(const Content::TableSpec& spec) {
+    return tables_[std::string(spec.name)];
+  }
+
+  Aliases ShareSets(const Content::TableSpec& sets,
+                    const Content::TableSpec& members, std::string_view owner) {
+    const auto columns = Columns(members);
+    const auto owner_at = columns.at(owner);
+    std::map<std::string, Rows> payloads;
+    for (const auto& [id, row] : Of(members)) {
+      enemy_source::Cells payload;
+      for (std::size_t at = 0; at < row.size(); ++at) {
+        if (at != columns.at("id") && at != owner_at) {
+          payload.push_back(row[at]);
+        }
+      }
+      payloads[row.at(owner_at)].push_back(std::move(payload));
+    }
+    std::map<Rows, std::string> owners;
+    Aliases aliases;
+    for (const auto& [id, row] : Of(sets)) {
+      auto& payload = payloads[id];
+      std::ranges::sort(payload);
+      const auto [found, added] = owners.emplace(payload, id);
+      aliases.emplace(id, found->second);
+    }
+    std::erase_if(Of(sets), [&aliases](const auto& entry) {
+      return aliases.at(entry.first) != entry.first;
+    });
+    std::erase_if(Of(members), [&aliases, owner_at](const auto& entry) {
+      const auto& id = entry.second.at(owner_at);
+      return aliases.at(id) != id;
+    });
+    return aliases;
+  }
+
+  std::expected<void, std::string> References(const Content::TableSpec& spec,
+                                              std::string_view column,
+                                              const Aliases& aliases) {
+    const auto at = Columns(spec).at(column);
+    for (auto& [id, row] : Of(spec)) {
+      auto& value = row.at(at);
+      const auto found = aliases.find(value);
+      if (found == aliases.end()) {
+        return std::unexpected(std::format("{} {}: missing imported {} {}",
+                                           spec.name, id, column, value));
+      }
+      value = found->second;
+    }
+    return {};
+  }
+
+  void SelectParents() {
+    const auto columns = Columns(Content::EnemyTableSpec());
+    const auto import_columns = Columns(Content::EnemyImportTableSpec());
+    std::map<std::string, std::size_t> counts;
+    for (const auto& [id, row] : Of(Content::EnemyImportTableSpec())) {
+      ++counts[row.at(import_columns.at("enemy"))];
+    }
+    std::map<std::string, std::string> bases;
+    const auto& enemies = Of(Content::EnemyTableSpec());
+    for (const auto& [id, row] : enemies) {
+      const auto& species = row.at(columns.at("species"));
+      const auto [base, added] = bases.emplace(species, id);
+      if (!added && counts.at(id) > counts.at(base->second)) {
+        base->second = id;
+      }
+    }
+    for (const auto& [id, row] : enemies) {
+      const auto& base = bases.at(row.at(columns.at("species")));
+      if (base != id) parents_.emplace(id, base);
+    }
+  }
+
+  bool SameName(std::string_view left, std::string_view right) const {
+    const auto first = strings_.find(left);
+    const auto second = strings_.find(right);
+    return first != strings_.end() && second != strings_.end() &&
+           first->second == second->second;
+  }
+
+  void Scalars() {
+    const auto& spec = Content::EnemyTableSpec();
+    const auto columns = Columns(spec);
+    auto& enemies = Of(spec);
+    for (const auto& [child, base] : parents_) {
+      auto& row = enemies.at(child);
+      const auto& parent = enemies.at(base);
+      for (std::size_t at = 0; at < spec.columns.size(); ++at) {
+        const auto& column = spec.columns[at];
+        if (!column.optional || column.name == "extends") continue;
+        if (row[at] == parent[at] ||
+            (column.name == "name" && SameName(row[at], parent[at]))) {
+          row[at].clear();
+        }
+      }
+      row.at(columns.at("extends")) = base;
+    }
+  }
+
+  static bool ReduceJoinedRow(const Content::TableSpec& spec,
+                              std::span<const std::string_view> keys,
+                              const enemy_source::Cells& parent,
+                              enemy_source::Cells& row) {
+    bool changed = false;
+    for (std::size_t at = 0; at < spec.columns.size(); ++at) {
+      const auto& column = spec.columns[at];
+      if (column.name == "id" || column.name == "enemy" ||
+          std::ranges::find(keys, column.name) != keys.end()) {
+        continue;
+      }
+      if (row[at] != parent[at]) {
+        changed = true;
+      } else if (column.optional) {
+        row[at].clear();
+      }
+    }
+    return changed;
+  }
+
+  void Joined(const Content::TableSpec& spec,
+              std::span<const std::string_view> keys) {
+    const auto columns = Columns(spec);
+    const auto original = Of(spec);
+    std::map<enemy_source::Cells, const enemy_source::Cells*> index;
+    for (const auto& [id, row] : original) {
+      enemy_source::Cells key{row.at(columns.at("enemy"))};
+      for (const auto column : keys) key.push_back(row.at(columns.at(column)));
+      index.emplace(std::move(key), &row);
+    }
+    auto& rows = Of(spec);
+    for (auto row = rows.begin(); row != rows.end();) {
+      bool keep = true;
+      const auto parent = parents_.find(row->second.at(columns.at("enemy")));
+      if (parent != parents_.end()) {
+        enemy_source::Cells key{parent->second};
+        for (const auto column : keys) {
+          key.push_back(row->second.at(columns.at(column)));
+        }
+        const auto base = index.find(key);
+        if (base != index.end()) {
+          keep = ReduceJoinedRow(spec, keys, *base->second, row->second);
+        }
+      }
+      if (keep) {
+        ++row;
+      } else {
+        row = rows.erase(row);
+      }
+    }
+  }
+
+  void Actors() {
+    auto& rows = Of(Content::EnemyActorBindingTableSpec());
+    for (const auto& [child, base] : parents_) {
+      const auto row = rows.find(child);
+      const auto parent = rows.find(base);
+      if (row != rows.end() && parent != rows.end() &&
+          std::ranges::equal(std::span(row->second).subspan(1),
+                             std::span(parent->second).subspan(1))) {
+        rows.erase(row);
+      }
+    }
+  }
+
+  GraphRows& tables_;
+  const Strings& strings_;
+  Aliases parents_;
+};
+
 class GraphImporter {
  public:
   GraphImporter(const EnemySourceCollection& sources,
@@ -94,6 +316,9 @@ class GraphImporter {
         return std::unexpected(std::format("{} record {}: {}", key.first,
                                            key.second, added.error()));
       }
+    }
+    if (auto reduced = GraphReduction(rows_, strings_).Run(); !reduced) {
+      return std::unexpected(reduced.error());
     }
     ImportedEnemyGraph result;
     for (const auto& source : Content::EnemyCatalogGraphSources()) {
@@ -304,7 +529,7 @@ class GraphImporter {
   const EnemyGraphResources& resources_;
   std::map<SourceKey, const EnemyGraphIdentity*> identities_;
   std::map<SourceKey, const EnemySourceRecord*> records_;
-  std::map<std::string, std::map<std::string, enemy_source::Cells>> rows_;
+  GraphRows rows_;
   std::map<std::string, EnemyRows> enemies_;
   std::map<std::string, Content::BodyPlanDefinition> bodies_;
   Strings strings_;

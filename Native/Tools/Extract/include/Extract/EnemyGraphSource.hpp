@@ -40,6 +40,8 @@ struct ImportedEnemyGraph {
 // Composes every source record using explicit semantic identities. Repeated
 // enemy IDs require identical complete emitted definitions and equipment;
 // each original remains a separate provenance row. Publishes nothing.
+// Variants extend their species' most frequent original definition; equal
+// ordered action, mobility and loot tables share an immutable owner.
 // The caller authenticates transitive dependencies and validates the complete
 // pending graph/text/resources before transactional publication.
 [[nodiscard]] std::expected<ImportedEnemyGraph, std::string> ImportEnemyGraph(

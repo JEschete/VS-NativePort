@@ -14,6 +14,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -5838,6 +5839,37 @@ std::vector<std::string> GraphTables(
   }
   return tables;
 }
+
+std::string GraphCell(const VS::Extract::ImportedEnemyGraph& graph,
+                      const content::TableSpec& spec, std::string_view id,
+                      std::string_view column) {
+  const auto rows = GraphRows(graph, spec);
+  const auto row = std::ranges::find_if(
+      rows, [id](const auto& entry) { return entry.cells.front() == id; });
+  const auto field =
+      std::ranges::find(spec.columns, column, &content::ColumnSpec::name);
+  if (row == rows.end() || field == spec.columns.end()) {
+    FAIL("Missing graph row or column");
+  }
+  return row->cells.at(static_cast<std::size_t>(field - spec.columns.begin()));
+}
+
+void AddGraphVariant(SourceGraphFixture& fixture,
+                     const VS::Actors::CharacterInit& source,
+                     std::string_view enemy) {
+  auto original = DefinitionBinding(source).import;
+  original.zone_index =
+      static_cast<std::uint32_t>(fixture.sources.zones.size() + 1);
+  original.source = std::format("MAP/ZONE{:03}.ZND", original.zone_index);
+  fixture.sources.records.push_back(
+      {fixture.resources.Fields(source), original,
+       std::bit_cast<content::ZndTemplate>(source)});
+  fixture.sources.zones.push_back({original.source, original.source_sha256});
+  auto identity = fixture.identities.front();
+  identity.source = original.source;
+  identity.enemy = enemy;
+  fixture.identities.push_back(std::move(identity));
+}
 }  // namespace
 
 TEST_CASE("Source graphs share complete definitions without losing originals",
@@ -5876,6 +5908,8 @@ TEST_CASE("Source graphs preserve separately named variants and reject aliases",
   const auto graph = VS::test_support::Required(fixture.Import());
   CHECK(GraphRows(graph, content::EnemyTableSpec()).size() == 2);
   CHECK(GraphRows(graph, content::EnemyImportTableSpec()).size() == 2);
+  CHECK(GraphRows(graph, content::EnemyActorBindingTableSpec()).size() ==
+        (difference == "identity" ? 2 : 1));
 }
 
 TEST_CASE("Source graphs refuse incomplete identity and resource assignments",
@@ -5932,15 +5966,88 @@ TEST_CASE("Source graph body sharing compares complete ordered part sets",
   CHECK(refused.error().contains("conflicting complete body plans"));
 }
 
+TEST_CASE("Source graph variants inherit the most frequent original definition",
+          "[enemy-graph-import]") {
+  SourceGraphFixture fixture;
+  for (auto& identity : fixture.identities) identity.enemy = "enemy.z-base";
+  auto changed = DefinitionImportFixture();
+  ++changed.hp;
+  changed.limbs[2].hp = 0;
+  changed.limbs[2].dp_splash[2] = 0;
+  AddGraphVariant(fixture, changed, "enemy.a-child");
+  const auto graph = VS::test_support::Required(fixture.Import());
+  CHECK(GraphCell(graph, content::EnemyTableSpec(), "enemy.a-child",
+                  "extends") == "enemy.z-base");
+  CHECK(GraphCell(graph, content::EnemyTableSpec(), "enemy.a-child", "mp")
+            .empty());
+  CHECK(GraphCell(graph, content::EnemyTableSpec(), "enemy.a-child", "name")
+            .empty());
+  CHECK(GraphCell(graph, content::EnemyPartTableSpec(),
+                  "part-stats.enemy.a-child.unlabeled-3", "hp") == "0");
+  CHECK(GraphCell(graph, content::EnemyDamageShareTableSpec(),
+                  "damage-share.enemy.a-child.unlabeled-3.unlabeled-3",
+                  "percent") == "0");
+  CHECK(GraphRows(graph, content::EnemyPartTableSpec()).size() == 7);
+  CHECK(GraphRows(graph, content::EnemyActorBindingTableSpec()).size() == 1);
+  CHECK(GraphRows(graph, content::EnemyImportTableSpec()).size() == 3);
+}
+
+TEST_CASE("Source graph shared arrays retain exact order and probabilities",
+          "[enemy-graph-import]") {
+  SourceGraphFixture fixture;
+  auto changed = DefinitionImportFixture();
+  ++changed.hp;
+  AddGraphVariant(fixture, changed, "enemy.variant");
+  const auto graph = VS::test_support::Required(fixture.Import());
+  CHECK(GraphRows(graph, content::EnemyMobilitySetTableSpec()).size() == 1);
+  CHECK(GraphRows(graph, content::EnemyActionSetTableSpec()).size() == 2);
+  CHECK(GraphRows(graph, content::EnemyLootTableSpec()).size() == 1);
+  CHECK(GraphRows(graph, content::EnemyLootRollTableSpec()).size() == 9);
+  changed.weapon.drop_rate = 0;
+  AddGraphVariant(fixture, changed, "enemy.without-weapon-drop");
+  const auto different = VS::test_support::Required(fixture.Import());
+  CHECK(GraphRows(different, content::EnemyLootTableSpec()).size() == 2);
+  CHECK(GraphRows(different, content::EnemyLootRollTableSpec()).size() == 18);
+}
+
+TEST_CASE("Source graph base ties use stable enemy identity order",
+          "[enemy-graph-import]") {
+  SourceGraphFixture fixture;
+  fixture.identities.front().enemy = "enemy.zebra";
+  fixture.identities.back().enemy = "enemy.alpha";
+  const auto graph = VS::test_support::Required(fixture.Import());
+  CHECK(GraphCell(graph, content::EnemyTableSpec(), "enemy.zebra", "extends") ==
+        "enemy.alpha");
+  CHECK(GraphCell(graph, content::EnemyTableSpec(), "enemy.alpha", "extends")
+            .empty());
+  std::ranges::reverse(fixture.sources.records);
+  std::ranges::reverse(fixture.identities);
+  CHECK(GraphTables(graph) ==
+        GraphTables(VS::test_support::Required(fixture.Import())));
+}
+
 namespace {
 std::vector<VS::Extract::EnemyGraphIdentity> CorpusGraphIdentities(
     const VS::Extract::EnemySourceCollection& sources) {
   std::vector<VS::Extract::EnemyGraphIdentity> identities;
+  using Family = std::tuple<std::uint32_t, std::uint32_t, std::uint32_t,
+                            std::string, std::string>;
+  std::map<Family, std::string> families;
   for (const auto& record : sources.records) {
+    const auto fields = VS::test_support::Required(
+        VS::Extract::enemy_source::ReadSourceFields(record.fields));
+    const auto& archetype =
+        sources.archetypes.at(fields.enemy.at("archetype").text);
+    if (!archetype->body) FAIL("Missing original body");
+    const Family family{record.import.sub_type, record.import.model_id,
+                        archetype->header.model_id, archetype->body->id,
+                        fields.enemy.at("enemy_class").text};
+    const auto [species, added] =
+        families.emplace(family, std::format(".fixture-{}", families.size()));
     const auto suffix = std::format(".fixture-{}", identities.size());
     identities.push_back({record.import.source, record.import.template_index,
-                          "enemy" + suffix, "species" + suffix,
-                          "bodyplan" + suffix});
+                          "enemy" + suffix, "species" + species->second,
+                          "bodyplan" + species->second});
   }
   return identities;
 }
@@ -6041,6 +6148,7 @@ TEST_CASE("Complete original source graphs reload through native producers",
   const auto graph = ReloadSourceGraph(*store, imported);
   CHECK(graph.Definitions().size() == 455);
   CHECK(sources.zones.size() == 256);
+  CHECK(graph.Dependencies().species.Definitions().size() < 455);
   for (std::size_t at = 0; at < sources.records.size(); ++at) {
     const auto& record = sources.records.at(at);
     const auto fields = VS::test_support::Required(

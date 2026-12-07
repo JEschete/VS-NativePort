@@ -2,12 +2,12 @@
 
 ## Current state
 
-Starting revision: `main` at `5d758e615b50e736ac950a78368bec96a158064c`.
+Starting revision: `main` at `a41552e7a062fc7d7e82e4b8c742dc288e8330e3`.
 The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including blockers.
 It remains open. Publication, exact-revision CI and verification evidence belong
 on [the issue](https://github.com/JEschete/VS-NativePort/issues/199).
-The [source-collection checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7484398383)
+The [graph-composition checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7485209554)
 is published.
 
 - Maintained-code prerequisites #559/#531/#572, dependency tracking #567,
@@ -62,8 +62,11 @@ is published.
 - `ImportEnemyGraph` composes all body/species/enemy/equipment tables from those
   sources and explicit semantic identities. It rejects conflicting complete
   body plans or repeated enemy IDs, normalizes only verified recipe aliases,
-  and retains every original import row and root dependency. It emits flat rows;
-  it does not assign identities, select inherited bases or publish resources.
+  and retains every original import row and root dependency. It shares equal
+  ordered action/mobility/loot arrays and derives direct inherited variants from
+  each species' most frequent original definition, with lexical ties. Part/share
+  overrides and whole actor replacements preserve explicit zeros and original
+  provenance. It does not assign identities, share equipment/loadouts or publish.
   Shared species require matching class/body/kind; their first sorted original
   supplies default name/appearance, while enemies retain explicit overrides.
 - `ImportEnemyAnimationBinding` resolves the copied low nibble through actual
@@ -96,8 +99,9 @@ The archived extraction scheme shares byte-identical originals, then derives
 variants from each species' most common base. Multi-origin provenance now permits
 that sharing without dropping source records. Use `CanonicalEnemyArchetypes`
 for resource-aware comparison. Composition now checks complete emitted
-enemy/equipment/drop equality for a supplied shared ID; automatic grouping,
-most-common-base selection and inheritance minimization remain open. Names or
+enemy/equipment/drop equality for a supplied shared ID, then selects weighted
+species bases and minimizes scalar/part/share/actor overrides. Automatic
+definition grouping and equipment/loadout sharing remain open. Names or
 appearance alone must never merge distinct enemies.
 
 [#573](https://github.com/JEschete/VS-NativePort/issues/573) tracks the original

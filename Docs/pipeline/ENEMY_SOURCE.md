@@ -4,7 +4,7 @@
 
 Source graph composition is a partial
 [#199](https://github.com/JEschete/VS-NativePort/issues/199) contract.
-Identity assignment, inherited-base selection, publication and production
+Identity assignment, equipment/loadout sharing, publication and production
 adoption remain open.
 
 ## Definition row emission
@@ -100,8 +100,8 @@ It derives the body plans and emits every table in `EnemyCatalogGraphSources`,
 including empty tables. Sharing a body-plan ID requires identical complete,
 ordered parts, not a union of independently named rows. Species sharing requires
 the same class, body-plan ID and original kind. The first original in source/slot
-order supplies the default name/archetype; each enemy retains its own explicit
-name and appearance override.
+order supplies the default name/archetype; expanded enemies retain their
+original names and appearances.
 
 The supplied recipe-sharing map is revalidated against complete typed resources.
 Enemy appearance references use the canonical recipe only after original
@@ -115,6 +115,29 @@ Tables, rows, text and dependency paths are deterministic regardless of input
 order. Dependencies retain all original roots and zones, including empty zones.
 Composition produces no files, cache or active store. The pending output still
 requires whole-graph validation against native resource producers and complete
-transitive hash ownership before publication. This flat composition does not
-select semantic identities, minimize inheritance or deduplicate loadout/loot
-tables across distinct enemy definitions.
+transitive hash ownership before publication. Composition does not select
+semantic identities or deduplicate equipment/loadouts across distinct enemies.
+
+## Inherited variants and ordered sharing
+
+After checking complete per-record definitions, the composer shares equal
+action, mobility and loot arrays. Equality excludes only each set/member's
+generated identity and owner reference; it includes every ordered payload cell,
+including empty action slots, animation refusal, status-check participation,
+body-part keys and unreduced rational drop probabilities. The lexically first
+existing set ID owns an equal array. Other members and all referencing cells
+are updated together; member order values are preserved.
+
+Within each explicitly bound species, the enemy with the most original import
+rows is the base. Equal counts choose the lexically first enemy ID, independent
+of input order. Every other enemy extends that base directly: no generated
+chains or cross-species inheritance. Equal optional scalars become blank
+inherited cells. Equal displayed names may inherit even when their text IDs
+differ. Distinct values, including zero and explicit `none`, remain overrides.
+
+Joined part statistics inherit by semantic part key, with unchanged fields
+blank and wholly unchanged rows omitted. Directed damage shares inherit by both
+endpoints; changed zero values explicitly clear a parent's contribution.
+Identical whole actor bindings are omitted in children; any difference retains
+the full replacing binding. Original-record rows never inherit or disappear.
+Equipment/loadout references remain explicit until their separate sharing pass.
