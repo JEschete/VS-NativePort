@@ -394,16 +394,15 @@ build\Debug\VS.Extract.exe bestiary Native\data
   exact offline reconstruction. The shared text producer preserves the save
   contributor; forcing bestiary does not replace save prompts. See
   [ASSET_PIPELINE.md §4.3](pipeline/GAMEPLAY_CATALOGS.md#43-native-encyclopedia-definitions-499500).
-- The same `authoring` command upgrades `znd-tables` versions 1-10 to 11:
-  named enums, type/class/affinity/DP splash columns, split `shape_bits`
-  and `ai_settings`, named `status_immunities` and limb actions, signed
-  limb agility bonuses, no reserved byte columns (ASSET_PIPELINE §6.9).
-  Old headers remain readable through schema aliases. It checks every
-  decoded record is unchanged, then publishes files and, last, the version.
-  Normal `tables` conversion upgrades first; do not use `--force`
-  to rename columns: it reconverts source data and replaces native edits.
-  The enemy's former `material` field is `movement_class`, not a wood/metal
-  material; its remaining semantics are documented there.
+- `enemies <datadir> <bindings.csv> [--force]` publishes the relational enemy
+  graph from explicit mappings and a schema sidecar. Reruns retain edits;
+  force cannot regroup identities. Not yet automatic or used by live spawning.
+  See
+  [source binding intake](pipeline/ENEMY_SOURCE.md#source-binding-intake).
+- `authoring` upgrades supported ZND table versions without changing decoded
+  records; `tables` upgrades first. Do not use `--force` just to rename columns:
+  it replaces native edits. [Zones](pipeline/ZONES.md) defines supported versions,
+  aliases, named domains, reserved bytes and exact-preservation gates.
 - Writes `Native\data\disc\<disc path>` for every file and `Native\data\files.tsv` (sector, size, form, path).
   Files not converted yet are copied as they are (form `raw`); the intro movie becomes `MOV\TITLE.STR.mkv` (AV1 +
   FLAC, form `mkv`). Effect and ending audio are imported separately under `audio\streams`;

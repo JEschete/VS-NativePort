@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "table": "enemy-source-bindings",
+  "description": "Explicit import mappings from original records to native enemy identities.",
+  "key": ["source", "template_index"],
+  "columns": [
+    {
+      "name": "source",
+      "type": "text",
+      "description": "Original canonical ZND path; import mapping only."
+    },
+    {
+      "name": "display_name",
+      "type": "text",
+      "optional": true,
+      "description": "Informational plain-text label; not a key or gameplay value."
+    },
+    {
+      "name": "template_index",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295,
+      "description": "Zero-based original template slot; not a native identity."
+    },
+    {
+      "name": "enemy",
+      "type": "reference",
+      "references": "enemies",
+      "description": "Explicit semantic enemy definition ID."
+    },
+    {
+      "name": "species",
+      "type": "reference",
+      "references": "species",
+      "description": "Explicit semantic species ID; never inferred from a name."
+    },
+    {
+      "name": "body_plan",
+      "type": "reference",
+      "references": "body-plans",
+      "description": "Explicit semantic body-plan ID."
+    }
+  ]
+}

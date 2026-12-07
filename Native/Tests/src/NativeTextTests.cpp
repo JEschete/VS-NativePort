@@ -1546,8 +1546,15 @@ struct EnemyPublicationFixture {
     auto manifest =
         VS::test_support::Required(VS::Extract::StartRun(data.root)).previous;
     AddEnemySharedCatalogs(data, manifest);
-    const VS::Extract::SourceFile battle{"BATTLE/BATTLE.PRG",
-                                         std::vector<std::byte>(0x88FDC)};
+    VS::Extract::SourceFile battle{"BATTLE/BATTLE.PRG",
+                                   std::vector<std::byte>(0x88FDC)};
+    for (std::size_t name = 0; name < 20; ++name) {
+      constexpr std::uint32_t kEmptyName = 0x80068900;
+      for (std::size_t byte = 0; byte < sizeof(kEmptyName); ++byte) {
+        battle.bytes.at(0x81E20 + name * sizeof(kEmptyName) + byte) =
+            static_cast<std::byte>(kEmptyName >> (8 * byte));
+      }
+    }
     Raw(battle, 1000);
     Raw({"SLUS_010.40", std::vector<std::byte>(0x40788)}, 3000);
     Raw({"MENU/ITEMNAME.BIN", {std::byte{1}}}, 4000);
@@ -1615,6 +1622,19 @@ struct EnemyPublicationFixture {
         **store, *sources, identities,
         {*battle, *executable, (*store)->Entries(), *items, actions, names},
         force);
+  }
+
+  std::filesystem::path Bindings() const {
+    std::vector<std::vector<std::string>> rows;
+    for (const auto& identity : identities) {
+      rows.push_back({identity.source, std::to_string(identity.template_index),
+                      identity.enemy, identity.species, identity.body_plan});
+    }
+    const auto& spec = VS::Extract::EnemyGraphIdentityTableSpec();
+    data.Write("source-bindings.csv", Bytes(text::FormatTable(spec, rows)));
+    data.Write("source-bindings.schema.json",
+               Bytes(text::FormatTableSchema(spec)));
+    return data.root / "source-bindings.csv";
   }
 
   auto Snapshot() const {
@@ -1835,4 +1855,99 @@ TEST_CASE("Enemy publication validates patches to other registered families",
   if (refused) FAIL("Ignored invalid registered-family patch");
   CHECK(refused.error().contains("unknown_property"));
   CHECK(fixture.Snapshot() == before);
+}
+
+TEST_CASE("Explicit source binding files drive complete enemy publication",
+          "[enemy-identity-intake]") {
+  EnemyPublicationFixture fixture;
+  const auto bindings = fixture.Bindings();
+  CHECK(VS::test_support::Required(
+            VS::Extract::ConvertDiscEnemies(fixture.data.root, bindings, false))
+            .converted == 1);
+  CHECK(PublishedEnemyHp(fixture) == 123);
+  EditPublishedEnemyHp(fixture, "70000");
+  const auto before = fixture.Snapshot();
+  CHECK(VS::test_support::Required(
+            VS::Extract::ConvertDiscEnemies(fixture.data.root, bindings, false))
+            .unchanged == 1);
+  CHECK(fixture.Snapshot() == before);
+  CHECK(PublishedEnemyHp(fixture) == 70000);
+}
+
+TEST_CASE(
+    "Explicit binding intake requires the declared schema and all origins",
+    "[enemy-identity-intake]") {
+  EnemyPublicationFixture fixture;
+  const auto bindings = fixture.Bindings();
+  SECTION("missing declaration") {
+    REQUIRE(std::filesystem::remove(fixture.data.root /
+                                    "source-bindings.schema.json"));
+  }
+  SECTION("unsupported declaration") {
+    fixture.data.Write("source-bindings.schema.json",
+                       Bytes(R"({"schema_version":2})"));
+  }
+  SECTION("missing source binding") {
+    fixture.identities.clear();
+    static_cast<void>(fixture.Bindings());
+  }
+  SECTION("unknown source binding") {
+    fixture.identities.front().source = "MAP/ZONE002.ZND";
+    static_cast<void>(fixture.Bindings());
+  }
+  const auto before = fixture.Snapshot();
+  CHECK_FALSE(
+      VS::Extract::ConvertDiscEnemies(fixture.data.root, bindings, false));
+  CHECK(fixture.Snapshot() == before);
+}
+
+TEST_CASE("Enemy source identity keys permit intentional native sharing",
+          "[enemy-identity-intake]") {
+  constexpr std::string_view kCsv =
+      "source,template_index,enemy,species,body_plan\n"
+      "MAP/ZONE001.ZND,0,enemy.guard,species.guard,bodyplan.guard\n"
+      "MAP/ZONE002.ZND,2,enemy.guard,species.guard,bodyplan.guard\n";
+  const auto identities = VS::test_support::Required(
+      VS::Extract::ParseEnemyGraphIdentities(kCsv, "bindings.csv"));
+  REQUIRE(identities.size() == 2);
+  CHECK(identities.front().enemy == identities.back().enemy);
+  CHECK(identities.back().source == "MAP/ZONE002.ZND");
+  CHECK(identities.back().template_index == 2);
+}
+
+TEST_CASE("Enemy source identity intake refuses malformed keys and native IDs",
+          "[enemy-identity-intake]") {
+  const auto row = GENERATE(
+      "../ZONE001.ZND,0,enemy.guard,species.guard,bodyplan.guard",
+      "MAP/ZONE001.ZND,-1,enemy.guard,species.guard,bodyplan.guard",
+      "MAP/ZONE001.ZND,1.5,enemy.guard,species.guard,bodyplan.guard",
+      "MAP/ZONE001.ZND,4294967296,enemy.guard,species.guard,bodyplan.guard",
+      "MAP/ZONE001.ZND,0,invalid name,species.guard,bodyplan.guard",
+      "MAP/ZONE001.ZND,0,enemy.guard,,bodyplan.guard",
+      "MAP/ZONE001.ZND,0,enemy.guard,species.guard,bodyplan.guard,extra",
+      "MAP/ZONE001.ZND,0,enemy.guard,species.guard,bodyplan.guard\n"
+      "MAP/ZONE001.ZND,0,enemy.other,species.guard,bodyplan.guard");
+  const auto csv =
+      std::string("source,template_index,enemy,species,body_plan\n") + row +
+      "\n";
+  const auto refused =
+      VS::Extract::ParseEnemyGraphIdentities(csv, "bindings.csv");
+  if (refused) FAIL("Accepted malformed source identities");
+  CHECK(refused.error().contains("bindings.csv"));
+}
+
+TEST_CASE("The shipped source identity schema matches the compiled contract",
+          "[enemy-identity-intake]") {
+  const auto file = std::filesystem::current_path() / "Native" / "Content" /
+                    "schemas" / "catalogs" / "enemies" /
+                    "enemy-source-bindings.schema.json";
+  const auto bytes =
+      VS::test_support::Required(VS::Extract::ReadFileBytes(file));
+  const auto actual =
+      VS::test_support::Required(text::ParseJsonText(bytes, "identity schema"));
+  const auto formatted =
+      text::FormatTableSchema(VS::Extract::EnemyGraphIdentityTableSpec());
+  const auto expected = VS::test_support::Required(
+      text::ParseJsonText(Bytes(formatted), "compiled identity schema"));
+  CHECK(actual == expected);
 }

@@ -6456,6 +6456,24 @@ TEST_CASE("Complete original source graphs reload through native producers",
   }
 }
 
+namespace {
+fs::path WriteSourceBindings(
+    const VS::test_support::ScratchDataRoot& scratch,
+    std::span<const VS::Extract::EnemyGraphIdentity> identities) {
+  std::vector<std::vector<std::string>> bindings;
+  for (const auto& identity : identities) {
+    bindings.push_back({identity.source,
+                        std::to_string(identity.template_index), identity.enemy,
+                        identity.species, identity.body_plan});
+  }
+  const auto& spec = VS::Extract::EnemyGraphIdentityTableSpec();
+  scratch.Write("source-bindings.csv", content::FormatTable(spec, bindings));
+  scratch.Write("source-bindings.schema.json",
+                content::FormatTableSchema(spec));
+  return scratch.Root() / "source-bindings.csv";
+}
+}  // namespace
+
 TEST_CASE("Complete source graphs publish and repeat through the native store",
           "[enemy-graph-publication][extract]") {
   const auto models = VS::test_support::ExtractedModels();
@@ -6484,9 +6502,9 @@ TEST_CASE("Complete source graphs publish and repeat through the native store",
   const auto identities =
       VS::test_support::Required(VS::Extract::CanonicalEnemyGraphIdentities(
           sources, CorpusGraphIdentities(sources), resources));
+  const auto bindings = WriteSourceBindings(scratch, identities);
   CHECK(VS::test_support::Required(
-            VS::Extract::ConvertEnemyGraph(*store, sources, identities,
-                                           resources, false))
+            VS::Extract::ConvertDiscEnemies(scratch.Root(), bindings, false))
             .converted == 1);
   scratch.Open();
   const auto* active = content::DataStore::Get();

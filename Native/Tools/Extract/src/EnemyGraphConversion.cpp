@@ -4,6 +4,7 @@
 #include <array>
 #include <filesystem>
 #include <functional>
+#include <limits>
 #include <map>
 #include <optional>
 #include <span>
@@ -17,6 +18,7 @@
 #include "Content/JsonText.hpp"
 #include "Content/NativeText.hpp"
 #include "Core/Sha256.hpp"
+#include "Extract/AssetLabels.hpp"
 #include "Extract/ConversionManifestWriter.hpp"
 #include "Extract/TextContribution.hpp"
 #include "Platform/Paths.hpp"
@@ -26,9 +28,107 @@ namespace {
 using Texts = std::map<std::string, std::string, std::less<>>;
 using Content::JsonDocument;
 constexpr std::string_view kImportSchema = "vs.enemy-graph-import";
+constexpr std::array kIdentityColumns{
+    Content::ColumnSpec{
+        .name = "source",
+        .type = Content::ColumnType::kText,
+        .references = {},
+        .description = "Original canonical ZND path; import mapping only."},
+    Content::ColumnSpec{
+        .name = "template_index",
+        .type = Content::ColumnType::kInteger,
+        .minimum = 0,
+        .maximum = std::numeric_limits<std::uint32_t>::max(),
+        .references = {},
+        .description =
+            "Zero-based original template slot; not a native identity."},
+    Content::ColumnSpec{
+        .name = "enemy",
+        .type = Content::ColumnType::kReference,
+        .references = "enemies",
+        .description = "Explicit semantic enemy definition ID."},
+    Content::ColumnSpec{
+        .name = "species",
+        .type = Content::ColumnType::kReference,
+        .references = "species",
+        .description =
+            "Explicit semantic species ID; never inferred from a name."},
+    Content::ColumnSpec{.name = "body_plan",
+                        .type = Content::ColumnType::kReference,
+                        .references = "body-plans",
+                        .description = "Explicit semantic body-plan ID."},
+};
+constexpr std::array<std::string_view, 2> kIdentityKey{
+    "source",
+    "template_index",
+};
+constexpr Content::TableSpec kIdentitySpec{
+    .name = "enemy-source-bindings",
+    .description =
+        "Explicit import mappings from original records to native enemy "
+        "identities.",
+    .columns = kIdentityColumns,
+    .key = kIdentityKey,
+};
 
 std::span<const std::byte> Bytes(std::string_view text) {
   return std::as_bytes(std::span(text));
+}
+
+std::expected<std::string, std::string> ReadText(
+    const std::filesystem::path& path) {
+  auto bytes = ReadFileBytes(path);
+  if (!bytes) return std::unexpected(bytes.error());
+  return std::string(reinterpret_cast<const char*>(bytes->data()),
+                     bytes->size());
+}
+
+std::expected<void, std::string> CheckIdentitySchema(
+    const std::filesystem::path& bindings) {
+  auto path = bindings;
+  path.replace_extension(".schema.json");
+  auto bytes = ReadFileBytes(path);
+  if (!bytes) return std::unexpected(bytes.error());
+  auto schema = Content::ParseJsonText(*bytes, Platform::PathText(path));
+  if (!schema) return std::unexpected(schema.error());
+  const auto expected = Content::FormatTableSchema(kIdentitySpec);
+  auto compiled = Content::ParseJsonText(Bytes(expected), kIdentitySpec.name);
+  if (!compiled) return std::unexpected(compiled.error());
+  if (nlohmann::json(*schema) != nlohmann::json(*compiled)) {
+    return std::unexpected(Platform::PathText(path) +
+                           ": unsupported enemy-source-bindings schema; use "
+                           "the supplied version-1 declaration");
+  }
+  return {};
+}
+
+std::expected<TableConversionReport, std::string> ConvertSources(
+    const Content::DataStore& store,
+    std::span<const EnemyGraphIdentity> identities, bool force) {
+  const auto read = [&store](std::string_view path) {
+    return ReadText(store.Root() / Platform::Utf8Path(path));
+  };
+  auto sources = ReadEnemySources(store, read);
+  if (!sources) return std::unexpected(sources.error());
+  auto battle = ReadSource(store.Root(), Content::kEnemyCatalogSource);
+  auto executable = ReadSource(store.Root(), "SLUS_010.40");
+  if (!battle) return std::unexpected(battle.error());
+  if (!executable) return std::unexpected(executable.error());
+  auto names = ReadLimbDisplayNames(*battle);
+  if (!names) return std::unexpected(names.error());
+  auto item_csv = read(Content::kItemTablePath);
+  auto action_csv = read(Content::kActionsPath);
+  auto hits_csv = read(Content::kActionHitsPath);
+  if (!item_csv) return std::unexpected(item_csv.error());
+  if (!action_csv) return std::unexpected(action_csv.error());
+  if (!hits_csv) return std::unexpected(hits_csv.error());
+  auto items = Content::ParseItems(*item_csv);
+  auto actions = Content::ParseActionCatalog(*action_csv, *hits_csv);
+  if (!items) return std::unexpected(items.error());
+  if (!actions) return std::unexpected(actions.error());
+  return ConvertEnemyGraph(
+      store, *sources, identities,
+      {*battle, *executable, store.Entries(), *items, *actions, *names}, force);
 }
 
 std::expected<std::optional<std::string>, std::string> ExistingText(
@@ -288,6 +388,48 @@ std::expected<TableConversionReport, std::string> Publish(
   return TableConversionReport{.converted = 1, .removed = *published};
 }
 }  // namespace
+
+const Content::TableSpec& EnemyGraphIdentityTableSpec() {
+  return kIdentitySpec;
+}
+
+std::expected<std::vector<EnemyGraphIdentity>, std::string>
+ParseEnemyGraphIdentities(std::string_view csv, std::string_view file) {
+  constexpr std::size_t kSourceColumn = 0, kSlotColumn = 1, kEnemyColumn = 2,
+                        kSpeciesColumn = 3, kBodyColumn = 4;
+  auto rows = Content::ReadTable(kIdentitySpec, csv, file);
+  if (!rows) return std::unexpected(rows.error());
+  std::vector<EnemyGraphIdentity> identities;
+  for (const auto& row : *rows) {
+    if (!Content::IsDataRelativePath(row.cells.at(kSourceColumn))) {
+      return std::unexpected(
+          Content::CellError(file, row.line, "source",
+                             "expected a data-relative original ZND path"));
+    }
+    identities.push_back(
+        {row.cells.at(kSourceColumn),
+         static_cast<std::uint32_t>(row.values.at(kSlotColumn)),
+         row.cells.at(kEnemyColumn), row.cells.at(kSpeciesColumn),
+         row.cells.at(kBodyColumn)});
+  }
+  return identities;
+}
+
+std::expected<TableConversionReport, std::string> ConvertDiscEnemies(
+    const std::filesystem::path& root, const std::filesystem::path& bindings,
+    bool force) {
+  if (auto schema = CheckIdentitySchema(bindings); !schema) {
+    return std::unexpected(schema.error());
+  }
+  auto csv = ReadText(bindings);
+  if (!csv) return std::unexpected(csv.error());
+  auto identities =
+      ParseEnemyGraphIdentities(*csv, Platform::PathText(bindings));
+  if (!identities) return std::unexpected(identities.error());
+  auto store = Content::DataStore::LoadResources(root);
+  if (!store) return std::unexpected(store.error());
+  return ConvertSources(**store, *identities, force);
+}
 
 std::expected<TableConversionReport, std::string> ConvertEnemyGraph(
     const Content::DataStore& store, const EnemySourceCollection& sources,

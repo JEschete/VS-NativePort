@@ -4,8 +4,8 @@
 
 Source graph composition is a partial
 [#199](https://github.com/JEschete/VS-NativePort/issues/199) contract.
-Explicit-identity publication is implemented. Semantic identity assignment,
-command-line orchestration and production adoption remain open.
+Explicit-identity publication and command-line intake are implemented. Production
+semantic identity assignment and runtime adoption remain open.
 
 ## Definition row emission
 
@@ -174,6 +174,37 @@ Force does not grant ownership of foreign files. This guard compares claims;
 source authentication and authored-identity migration remain separate steps.
 
 ## Explicit-identity publication
+
+### Source binding intake
+
+`VS.Extract enemies <datadir> <bindings.csv> [--force]` reads an explicit import
+mapping, not a naming heuristic. It is intentionally separate from `tables` and
+`extract` until production identities and consumers are migrated.
+
+The CSV columns are `source,template_index,enemy,species,body_plan`. Each original
+`(source,template_index)` must occur exactly once; `source` is its canonical ZND
+path and `template_index` its zero-based original slot. The remaining columns
+are caller-assigned semantic IDs. Different original keys may deliberately name
+the same enemy, subject to complete-definition equality during composition.
+Missing, extra, duplicate or unsafe keys and invalid native IDs fail explicitly.
+No distinct supplied enemy IDs are automatically merged.
+
+Place the supplied [enemy-source-bindings.schema.json](../../Native/Content/schemas/catalogs/enemies/enemy-source-bindings.schema.json)
+beside the CSV, named `<bindings-stem>.schema.json`. The declaration must match
+the compiled version-1 contract; unknown versions/fields are refused. Column
+order in the CSV is independent of declaration order, and optional `display_name`
+is informational. Keep this input outside runtime catalog-layer directories:
+it maps originals for import, not spawn lookup or native gameplay identity.
+
+`ConvertDiscEnemies` reads this checked mapping, acquires a fresh resource store,
+collects original sources, reads base item/action catalogs and BATTLE limb labels,
+then calls `ConvertEnemyGraph`. Current layers are applied during final preflight,
+not silently baked into source import. The publisher's fingerprints cover the
+mapping's generated identities/references; renaming or regrouping still requires
+explicit authored/persisted-identity migration. The input file is caller-owned,
+not rewritten or treated as a raw-disc dependency.
+
+### Publication and repeat ownership
 
 `ConvertEnemyGraph` composes caller-supplied identities and authenticates the
 complete generated dependency closure before preparing any writes. It requires a

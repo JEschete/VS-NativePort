@@ -2,7 +2,7 @@
 
 ## Current state
 
-Implementation worktree based on `3e0254b7ccdda73de34f863a63359c9761e0e766`.
+Implementation worktree based on `88ffb29f6807b9009f8beaa64c8d4a8712808a20`.
 The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including blockers.
 It remains open. Fixing revisions and verification evidence belong on
@@ -40,7 +40,8 @@ independent native adoption work.
   Its import-only fingerprints refuse generated identity/reference regrouping
   even under force. Changed source claims/generated values require force.
   Existing graphs without the import snapshot require explicit migration.
-  Command-line orchestration and production identity assignment remain open.
+  `VS.Extract enemies` now accepts explicit source-binding CSV/schema inputs;
+  it does not invent semantic identities or join automatic extraction yet.
 - Shared text has per-ID ownership and complete per-owner hashes.
   `PrepareTextContributions` is its sole writer; shared-source changes require
   coordinated owner updates. The graph entry point refuses inconsistent claims.
@@ -60,7 +61,7 @@ required where a verified shared contract suffices.
 Explicit-identity publication now includes isolated full-corpus publication,
 reload and stable repeats. Do not equate its test identities with production
 naming or treat publication as issue completion.
-Next provide source identity-map intake and integrate native Zone membership,
+Source identity-map intake is verified. Next integrate native Zone membership,
 environment and room-owned Spawn bindings. Replace live ZND/template rebuilding
 with immutable definitions and independent mutable instances, keeping original
 reconstruction offline. Migrate persisted semantic identities with consumers.
