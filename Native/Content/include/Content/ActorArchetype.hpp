@@ -129,6 +129,9 @@ struct ActorArchetypeDefinition {
   std::shared_ptr<const WepModelDocument> shield;
   std::shared_ptr<const SeqFile> common_animation;
   std::shared_ptr<const SeqFile> battle_animation;
+  // Empty for absent/inline banks; named bindings retain their resource IDs.
+  std::optional<std::string> common_animation_id;
+  std::optional<std::string> battle_animation_id;
 };
 
 // Special-action replacement banks use the body's index-based track layout.

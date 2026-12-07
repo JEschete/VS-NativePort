@@ -44,6 +44,8 @@ bool SameArchetypeResources(const Content::ActorArchetypeDefinition& left,
   return left.header == right.header && SameResource(left.body, right.body) &&
          SameResource(left.weapon, right.weapon) &&
          SameResource(left.shield, right.shield) &&
+         left.common_animation_id == right.common_animation_id &&
+         left.battle_animation_id == right.battle_animation_id &&
          SameResource(left.common_animation, right.common_animation) &&
          SameResource(left.battle_animation, right.battle_animation);
 }

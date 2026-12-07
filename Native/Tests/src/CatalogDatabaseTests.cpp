@@ -5250,6 +5250,8 @@ std::shared_ptr<Archetype> SharingArchetype(std::string id) {
   animation->bones = 1;
   archetype->common_animation = animation;
   archetype->battle_animation = animation;
+  archetype->common_animation_id = "animation.fixture-common";
+  archetype->battle_animation_id = "animation.fixture-battle";
   return archetype;
 }
 
@@ -5280,10 +5282,22 @@ void ChangeSharingResource(Archetype& archetype, std::string_view change) {
   ++animation->bones;
   if (change == "common-animation") archetype.common_animation = animation;
   if (change == "battle-animation") archetype.battle_animation = animation;
+  if (change == "common-reference") {
+    archetype.common_animation_id = "animation.other";
+  }
+  if (change == "battle-reference") {
+    archetype.battle_animation_id = "animation.other";
+  }
   if (change == "weapon-presence") archetype.weapon.reset();
   if (change == "shield-presence") archetype.shield.reset();
-  if (change == "common-presence") archetype.common_animation.reset();
-  if (change == "battle-presence") archetype.battle_animation.reset();
+  if (change == "common-presence") {
+    archetype.common_animation.reset();
+    archetype.common_animation_id.reset();
+  }
+  if (change == "battle-presence") {
+    archetype.battle_animation.reset();
+    archetype.battle_animation_id.reset();
+  }
 }
 
 Archetypes OriginalArchetypes(const content::DataStore& store) {
@@ -5471,7 +5485,8 @@ TEST_CASE("Enemy archetype sharing preserves every distinct resource binding",
       "body-reference", "body-payload", "special-bank", "weapon-reference",
       "weapon-payload", "shield-reference", "shield-payload", "header",
       "material", "common-animation", "battle-animation", "weapon-presence",
-      "shield-presence", "common-presence", "battle-presence");
+      "shield-presence", "common-presence", "battle-presence",
+      "common-reference", "battle-reference");
   CAPTURE(change);
   ChangeSharingResource(*second, change);
   const Archetypes inputs{first, second};

@@ -2,7 +2,7 @@
 
 ## Current state
 
-Starting revision: `main` at `7773a3c399a129c4c729e75bd9d041700c6051da`.
+Starting revision: `main` at `ca39e4280dc0226b9e2f75e1cd948070f05e7af7`.
 The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including blockers.
 It remains open. Publication, exact-revision CI and verification evidence belong
@@ -70,22 +70,24 @@ is published.
   selection and enemy registration/ownership checks for pending manifests,
   including other registered families patched by current layers.
   Runtime loading retains source freshness and typed graph validation.
-- `PrepareTextContributions` prepares multiple source owners through the
-  sole shared text writer, preserving per-source authored edits and complete
-  pending base text. Duplicate owners/IDs and inconsistent source hashes fail.
+- `PrepareTextContributions` is the sole shared text writer; duplicate
+  owners/IDs and inconsistent source hashes fail before publication.
   Composite per-owner source hashes now participate in edit preservation and
   complete registration; import-only ownership v2 reads v1 without losing edits.
   Shared-source changes require all affected owners in the prepared batch.
+  [Composite text evidence](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7489960433).
   [#578](https://github.com/JEschete/VS-NativePort/issues/578#issuecomment-7489566501)
   is closed: dependency ordering is independent of contributor insertion.
-- [#576](https://github.com/JEschete/VS-NativePort/issues/576#issuecomment-7488107369) is closed: bounded
-  `WriteOutputFiles` rollback, preserving previous files and refusing Windows
-  path/staging collisions. It does not make separate graph/text/manifest calls
-  transactional or provide crash recovery.
+- [#576](https://github.com/JEschete/VS-NativePort/issues/576#issuecomment-7488107369) is closed:
+  bounded file rollback and Windows path/staging collision refusals, not crash
+  recovery or a transaction spanning separate writer calls.
 - [#577](https://github.com/JEschete/VS-NativePort/issues/577#issuecomment-7488648276) is closed:
   `PublishPreparedBatches`: pending files and manifest share one rollback batch,
-  with metadata/declaration checks and post-commit stale removal. Save-text and
-  bestiary use it; older callback-based converters are unchanged.
+  with metadata checks and post-commit stale removal. Save-text and bestiary use
+  it; older callback-based converters are unchanged.
+- [#579](https://github.com/JEschete/VS-NativePort/issues/579) preserves
+  common/battle bank reference identities in typed archetypes and recipe sharing.
+  Full transitive graph source collection remains next.
 
 ## Work in progress and next step
 

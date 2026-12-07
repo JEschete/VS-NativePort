@@ -43,6 +43,7 @@
 #include "Content/SpeciesCatalog.hpp"
 #include "Content/ZudFile.hpp"
 #include "Extract/ConversionManifestWriter.hpp"
+#include "Extract/EnemyDefinitionSource.hpp"
 #include "Extract/EsqConversion.hpp"
 #include "Extract/EtmConversion.hpp"
 #include "Extract/ImageFilesWriter.hpp"
@@ -2555,6 +2556,49 @@ TEST_CASE("Typed archetypes assemble named and owned component definitions",
   } else {
     CheckTypedArchetypeBanks(*definition);
   }
+}
+
+TEST_CASE("Archetype sharing distinguishes owned banks from equal named banks",
+          "[archetype-definitions][enemy-archetype-sharing]") {
+  const std::string member = GENERATE("common_animation", "battle_animation");
+  const auto bytes = EncodedZud(SampleZud());
+  const ModelRoot root(
+      ZudSources({{.path = std::string(kZudPath), .bytes = bytes},
+                  {.path = std::string(kBorrowingZudPath), .bytes = bytes}}));
+  REQUIRE(root.Convert().archetypes.converted == 2);
+  for (const auto file : {"Z001U00.json", "Z001U01.json"}) {
+    const auto path = root.Root() / content::kArchetypeDirectory / file;
+    auto json = VS::test_support::Required(
+        content::ParseJsonText(ReadModel(path), file));
+    json["common_animation"] = json["battle_animation"];
+    if (file == std::string_view("Z001U00.json")) {
+      auto document =
+          VS::test_support::Required(content::ActorArchetypeOf(json, file));
+      auto& bank = member == "common_animation" ? document.common_animation
+                                                : document.battle_animation;
+      bank =
+          VS::test_support::Required(content::DecodeSeqFile(SampleSeq(), {}));
+      json = content::ActorArchetypeJson(document);
+    }
+    const auto text = content::FormatJsonText(json);
+    WriteFile(path, std::as_bytes(std::span(text)));
+  }
+  const auto store = VS::test_support::Required(
+      content::DataStore::LoadResources(root.Root()));
+  const auto first = VS::test_support::Required(
+      content::LoadActorArchetypeDefinition(*store, "archetype.map.z001u00"));
+  const auto second = VS::test_support::Required(
+      content::LoadActorArchetypeDefinition(*store, "archetype.map.z001u01"));
+  if (!first->common_animation || !second->common_animation ||
+      !first->battle_animation || !second->battle_animation) {
+    FAIL("Missing animation binding fixtures");
+  }
+  CHECK(*first->common_animation == *second->common_animation);
+  CHECK(*first->battle_animation == *second->battle_animation);
+  const std::array inputs{first, second};
+  const auto aliases =
+      VS::test_support::Required(extract::CanonicalEnemyArchetypes(inputs));
+  CHECK(aliases.at(first->id) != aliases.at(second->id));
 }
 
 TEST_CASE("Typed archetype failures leave earlier snapshots intact",

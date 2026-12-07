@@ -75,7 +75,11 @@ BATTLE/body dependencies; a skeleton anchor is not a glTF scene-node index.
 import. Only each root's ID, original path and hash are excluded from equality.
 Every header field and the complete body, weapon, shield, common bank and battle
 bank must match, including optional presence, model identities, model-owned
-special-bank references and payloads. Similar names or appearance are not proof
+special-bank references and payloads. Common/battle banks also retain their
+named resource IDs: equal payloads do not make different names, or named and
+inline-owned bindings, interchangeable
+([#579](https://github.com/JEschete/VS-NativePort/issues/579)).
+Similar names or appearance are not proof
 of equivalence. Distinct model identities stay distinct even when their geometry
 looks identical.
 

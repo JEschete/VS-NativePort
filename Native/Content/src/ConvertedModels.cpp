@@ -448,15 +448,18 @@ std::expected<void, std::string> ResolveArchetypeComponents(
     if (!weapon) return std::unexpected(weapon.error());
     *destination = std::move(*weapon);
   }
-  for (const auto& [animation, destination, name] :
+  for (const auto& [animation, destination, identity, name] :
        {std::tuple{&document.common_animation, &definition.common_animation,
-                   "common_animation"},
+                   &definition.common_animation_id, "common_animation"},
         std::tuple{&document.battle_animation, &definition.battle_animation,
-                   "battle_animation"}}) {
+                   &definition.battle_animation_id, "battle_animation"}}) {
     auto bank = LoadArchetypeAnimation(
         store, *animation, std::format("{}.{}", definition.id, name));
     if (!bank) return std::unexpected(bank.error());
     *destination = std::move(*bank);
+    const auto* reference = std::get_if<ArchetypeReference>(animation);
+    *identity =
+        reference != nullptr ? std::optional(reference->id) : std::nullopt;
   }
   return {};
 }
