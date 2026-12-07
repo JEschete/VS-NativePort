@@ -117,6 +117,20 @@ requires whole-graph validation against native resource producers and complete
 transitive hash ownership before publication. Composition does not select
 semantic identities.
 
+## Pending graph declarations
+
+`DataStore::CatalogSources` selects every registered table family from the
+pending conversion manifest using the runtime's own family rules. It validates
+registration versions/dependencies and enemy CSV/schema ownership without
+reading files or publishing caches. Use these declarations for
+`CatalogDatabase::Preview`, rather than an enemy-only list that cannot recognize
+patches to other registered families.
+
+This metadata step does not establish source freshness or validate table/resource
+contents. Compile pending tables with current layers, preview pending text, and
+load the typed graph against real resources before `PublishPreparedBatches`.
+Runtime loading retains its separate source/dependency and resource checks.
+
 ## Complete enemy grouping
 
 `CanonicalEnemyGraphIdentities` is an opt-in pass before composition. It checks

@@ -2,7 +2,7 @@
 
 ## Current state
 
-Starting revision: `main` at `f8ed429523dfdb20848063bda24c0967c94c1f74`.
+Starting revision: `main` at `4021b71fe2590a586f0a4835bba95120bcf6ff50`.
 The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including blockers.
 It remains open. Publication, exact-revision CI and verification evidence belong
@@ -40,28 +40,19 @@ is published.
 - `ImportEnemyBodyPlan` uses typed SHP bone tags and the shared BATTLE limb-name
   reader, preserving first-match anchors, duplicate labels and untagged fallback.
   The body-plan identity is still supplied by its caller.
-- `CanonicalEnemyArchetypes` supplies deterministic import-only recipe sharing.
-  It ignores only root provenance; complete header/model/animation values and
-  resource identities must match. It does not rewrite assets or merge enemy
-  definitions. Preserve all root/resource dependencies when using its map.
+- `CanonicalEnemyArchetypes` shares complete equal recipes, not enemy definitions.
+  Preserve all original roots and transitive dependencies when using its map.
 - `ReadEnemySources` collects all original ZND records and typed archetypes
   from a resource-only store. It retains sorted hashes for empty zones, validates
   file sizes and canonical selectors, and keeps every root beside its sharing
   map. It reads no old zone/enemy catalogs and publishes no store, cache or files.
   Modules and transitive resource/text dependencies still need final ownership.
-- `ImportEnemyGraph` composes all body/species/enemy/equipment tables from those
-  sources and explicit semantic identities. It rejects conflicting complete
-  body plans or repeated enemy IDs, normalizes only verified recipe aliases,
-  and retains every original import row and root dependency. It shares equal
-  ordered action/mobility/loot arrays and derives direct inherited variants from
-  each species' most frequent original definition, with lexical ties. Part/share
-  overrides and whole actor replacements preserve explicit zeros and original
-  provenance. It also shares complete components, gem-socket arrays, assemblies
-  and loadouts, including text values, model identities and named-part armor maps.
-  Schema-declared references are rewritten together before enemy inheritance.
+- `ImportEnemyGraph` composes all body/species/enemy/equipment tables from
+  explicit semantic identities. It retains every original, rejects conflicting
+  shared definitions and shares complete immutable equipment and ordered arrays
+  before deriving weighted species-base inheritance. Explicit zeros, none
+  references, actor replacements, names and resource identities remain intact.
   It does not assign identities, publish or construct mutable instances.
-  Shared species require matching class/body/kind; their first sorted original
-  supplies default name/appearance, while enemies retain explicit overrides.
 - `CanonicalEnemyGraphIdentities` compares complete unreduced enemy/equipment
   graphs and text, normalizing only generated local identities/references.
   Equal definitions within a supplied species select the lexical first supplied
@@ -75,7 +66,10 @@ is published.
 - Pending graph preflight reuses `DataStore::LoadResources`,
   `CatalogDatabase::Preview`, `PreviewNativeTextAssets` and
   `LoadEnemyCatalogGraph`. It needs no valid old enemy CSV/text and publishes
-  no store, cache or files. Runtime loading still refuses invalid graphs.
+  no store, cache or files. `DataStore::CatalogSources` shares runtime family
+  selection and enemy registration/ownership checks for pending manifests,
+  including other registered families patched by current layers.
+  Runtime loading retains source freshness and typed graph validation.
 - `PrepareTextContributions` prepares multiple source owners through the
   sole shared text writer, preserving per-source authored edits and complete
   pending base text. Duplicate owners/IDs and inconsistent source hashes fail.
@@ -83,7 +77,7 @@ is published.
   `WriteOutputFiles` rollback, preserving previous files and refusing Windows
   path/staging collisions. It does not make separate graph/text/manifest calls
   transactional or provide crash recovery.
-- [#577](https://github.com/JEschete/VS-NativePort/issues/577) adds
+- [#577](https://github.com/JEschete/VS-NativePort/issues/577#issuecomment-7488648276) is closed:
   `PublishPreparedBatches`: pending files and manifest share one rollback batch,
   with metadata/declaration checks and post-commit stale removal. Save-text and
   bestiary use it; older callback-based converters are unchanged.

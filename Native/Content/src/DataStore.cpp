@@ -659,18 +659,11 @@ std::expected<CatalogFamilies, std::string> ReadCatalogFamilies(
   return families;
 }
 
-std::expected<void, std::string> AppendEnemySources(
-    const DataStore& store, std::vector<CatalogTableSource>& sources) {
-  const auto* manifest = store.Conversions();
-  const auto* output =
-      manifest == nullptr ? nullptr : manifest->Find(kEnemyCatalogOutputId);
+std::expected<void, std::string> CheckEnemyCatalogFiles(
+    const ConversionManifest& manifest) {
+  const auto* output = manifest.Find(kEnemyCatalogOutputId);
   if (output == nullptr) {
     return std::unexpected("missing enemy catalog conversion registration");
-  }
-  if (auto valid = store.RequireConversion(kEnemyCatalogOutputId,
-                                           kEnemyCatalogConverter);
-      !valid) {
-    return valid;
   }
   auto tables = EnemyCatalogGraphSources();
   for (const auto& table : tables) {
@@ -682,7 +675,7 @@ std::expected<void, std::string> AppendEnemySources(
         return std::unexpected(
             std::format("enemy catalogs: unregistered table file {}", file));
       }
-      for (const auto& owner : manifest->outputs) {
+      for (const auto& owner : manifest.outputs) {
         if (owner.id != output->id &&
             std::ranges::find(owner.files, file) != owner.files.end()) {
           return std::unexpected(std::format(
@@ -691,21 +684,11 @@ std::expected<void, std::string> AppendEnemySources(
       }
     }
   }
-  AppendSources(sources, std::move(tables));
   return {};
 }
 
-// Select only published families: the extractor can open raw/synthetic stores
-// before generating their tables. All selected consumers share one cache.
-std::expected<std::optional<LoadedCatalogs>, std::string> LoadListedCatalogs(
-    const DataStore& store) {
-  const auto& root = store.Root();
-  const auto* manifest = store.Conversions();
-  if (manifest == nullptr) return std::nullopt;
-  const auto listed = ReadCatalogFamilies(*manifest);
-  if (!listed) return std::unexpected(listed.error());
-  const CatalogFamilies& families = *listed;
-  if (!families.Any()) return std::nullopt;
+std::vector<CatalogTableSource> CatalogSourcesOf(
+    const CatalogFamilies& families) {
   auto sources = families.recipes ? WorkshopCatalogSources()
                                   : std::vector<CatalogTableSource>{};
   if (families.materials) sources.push_back(MaterialCatalogSource());
@@ -726,10 +709,31 @@ std::expected<std::optional<LoadedCatalogs>, std::string> LoadListedCatalogs(
     AppendSources(sources, ActionCategoryCatalogSources());
   }
   if (families.actions) AppendSources(sources, ActionCatalogSources());
+  if (families.enemies) AppendSources(sources, EnemyCatalogGraphSources());
+  return sources;
+}
+
+// Select only published families: the extractor can open raw/synthetic stores
+// before generating their tables. All selected consumers share one cache.
+std::expected<std::optional<LoadedCatalogs>, std::string> LoadListedCatalogs(
+    const DataStore& store) {
+  const auto& root = store.Root();
+  const auto* manifest = store.Conversions();
+  if (manifest == nullptr) return std::nullopt;
+  const auto listed = ReadCatalogFamilies(*manifest);
+  if (!listed) return std::unexpected(listed.error());
+  const CatalogFamilies& families = *listed;
+  if (!families.Any()) return std::nullopt;
+  const auto sources = CatalogSourcesOf(families);
   std::vector<CatalogIdentitySource> identities;
   if (families.enemies) {
-    if (auto appended = AppendEnemySources(store, sources); !appended) {
-      return std::unexpected(appended.error());
+    if (auto valid = store.RequireConversion(kEnemyCatalogOutputId,
+                                             kEnemyCatalogConverter);
+        !valid) {
+      return std::unexpected(valid.error());
+    }
+    if (auto valid = CheckEnemyCatalogFiles(*manifest); !valid) {
+      return std::unexpected(valid.error());
     }
     auto resources = EnemyCatalogResourceIdentities(store);
     if (!resources) return std::unexpected(resources.error());
@@ -884,6 +888,21 @@ DataStore::LoadManifest(const fs::path& root) {
   }
   std::ranges::sort(entries, {}, &Entry::lba);
   return entries;
+}
+
+std::expected<std::vector<CatalogTableSource>, std::string>
+DataStore::CatalogSources(const ConversionManifest& manifest) {
+  if (auto valid = ValidateConversionManifest(manifest); !valid) {
+    return std::unexpected(valid.error());
+  }
+  const auto families = ReadCatalogFamilies(manifest);
+  if (!families) return std::unexpected(families.error());
+  if (families->enemies) {
+    if (auto valid = CheckEnemyCatalogFiles(manifest); !valid) {
+      return std::unexpected(valid.error());
+    }
+  }
+  return CatalogSourcesOf(*families);
 }
 
 std::expected<std::unique_ptr<DataStore>, std::string> DataStore::LoadResources(

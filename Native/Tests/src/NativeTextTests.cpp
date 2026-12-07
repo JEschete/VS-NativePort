@@ -23,6 +23,7 @@
 #include <catch2/generators/catch_generators.hpp>
 
 #include "Content/ActorArchetype.hpp"
+#include "Content/BestiaryCatalog.hpp"
 #include "Content/CatalogDatabase.hpp"
 #include "Content/ConvertedModels.hpp"
 #include "Content/DataStore.hpp"
@@ -1067,6 +1068,21 @@ TEST_CASE(
   CHECK(fixture.Read(".cache/catalog.sqlite") == cache);
 }
 
+TEST_CASE("Pending family declarations reject incomplete enemy registrations",
+          "[native-text][enemy-store][text-preflight]") {
+  ImportedTextFixture fixture;
+  auto manifest = PublishEnemyStore(fixture);
+  const auto before = fixture.Read("manifest.json");
+  const auto failure = GENERATE("converter", "old-converter", "converter-name",
+                                "schema", "owner", "dependency");
+  CAPTURE(failure);
+  BreakEnemyStore(fixture, manifest, failure);
+  const auto refused = text::DataStore::CatalogSources(manifest);
+  if (refused) FAIL("Invalid pending registration was accepted");
+  CHECK_FALSE(refused.error().empty());
+  CHECK(fixture.Read("manifest.json") == before);
+}
+
 TEST_CASE(
     "Resource snapshots resolve models without a valid previous enemy graph",
     "[native-text][enemy-store][resource-snapshot]") {
@@ -1133,25 +1149,80 @@ std::expected<text::EnemyCatalog, std::string> PreviewStoreEnemies(
     const text::NativeTextCatalog& names) {
   const auto resources =
       VS::test_support::Required(text::DataStore::LoadResources(fixture.root));
-  auto sources = text::EnemyCatalogGraphSources();
-  sources.push_back(text::ItemCatalogSource());
-  sources.push_back(text::MaterialCatalogSource());
-  const auto categories = text::ActionCategoryCatalogSources();
-  sources.insert(sources.end(), categories.begin(), categories.end());
-  const auto actions = text::ActionCatalogSources();
-  sources.insert(sources.end(), actions.begin(), actions.end());
+  const auto* manifest = resources->Conversions();
+  if (manifest == nullptr) FAIL("Missing preview manifest");
+  const auto sources =
+      VS::test_support::Required(text::DataStore::CatalogSources(*manifest));
   const auto identities = VS::test_support::Required(
       text::EnemyCatalogResourceIdentities(*resources));
-  const auto database =
-      VS::test_support::Required(text::CatalogDatabase::Preview(
-          fixture.root, sources, pending, identities));
+  const auto database = text::CatalogDatabase::Preview(fixture.root, sources,
+                                                       pending, identities);
+  if (!database) return std::unexpected(database.error());
   return text::LoadEnemyCatalogGraph(
-      database, *resources, names,
-      VS::test_support::Required(text::LoadItems(database)),
-      VS::test_support::Required(text::LoadMaterials(database)),
-      VS::test_support::Required(text::LoadActionCatalog(database)));
+      *database, *resources, names,
+      VS::test_support::Required(text::LoadItems(*database)),
+      VS::test_support::Required(text::LoadMaterials(*database)),
+      VS::test_support::Required(text::LoadActionCatalog(*database)));
+}
+
+void AddBestiaryPreviewLayer(const ImportedTextFixture& fixture) {
+  auto start = VS::test_support::Required(VS::Extract::StartRun(fixture.root));
+  auto& manifest = start.previous;
+  manifest.converters.emplace(text::kBestiaryConverter,
+                              text::kBestiaryConverterVersion);
+  manifest.outputs.push_back({
+      .id = std::string(text::kBestiaryId),
+      .source = std::string(text::kBestiarySource),
+      .source_sha256 = std::string(64, 'c'),
+      .converter = std::string(text::kBestiaryConverter),
+      .files = {std::string(text::kBestiaryPath),
+                std::string(text::kBestiarySchemaPath)},
+      .dependencies = {},
+      .note = {},
+      .alias_of = {},
+  });
+  WriteEnemyStoreTable(fixture, text::BestiaryCatalogSource(),
+                       text::FormatBestiary({}));
+  REQUIRE(VS::Extract::WriteConversionManifest(fixture.root, manifest));
+  fixture.Write("catalog-layers.json",
+                Bytes(R"({"schema":"vs.catalog-layers","schema_version":1,)"
+                      R"("layers":["mod"]})"));
+  fixture.Write("mod/" + std::string(text::kBestiaryPath),
+                Bytes("id,display_order\n"));
 }
 }  // namespace
+
+TEST_CASE("Enemy preflight includes other registered families and their layers",
+          "[native-text][enemy-store][catalog-preview][text-preflight]") {
+  ImportedTextFixture fixture;
+  static_cast<void>(PublishEnemyStore(fixture));
+  const auto* active = &OpenEnemyStore(fixture);
+  const auto cache = fixture.Read(".cache/catalog.sqlite");
+  AddBestiaryPreviewLayer(fixture);
+  const auto pending = ReplaceEnemyStoreTables(fixture);
+  const auto manifest = fixture.Read("manifest.json");
+  const auto resources =
+      VS::test_support::Required(text::DataStore::LoadResources(fixture.root));
+  const auto start =
+      VS::test_support::Required(VS::Extract::StartRun(fixture.root));
+  const auto prepared =
+      VS::test_support::Required(VS::Extract::PrepareTextContributions(
+          fixture.root, start.previous, EnemyTextContributions(), false));
+  const auto names = VS::test_support::Required(
+      text::PreviewNativeTextAssets(*resources, Bytes(prepared.catalog_json)));
+  const auto enemies = VS::test_support::Required(
+      PreviewStoreEnemies(fixture, pending, names.catalog));
+  CHECK(enemies.Definitions().size() == 1);
+  fixture.Write("mod/" + std::string(text::kBestiaryPath),
+                Bytes("id,unknown_property\n"));
+  const auto refused = PreviewStoreEnemies(fixture, pending, names.catalog);
+  if (refused) FAIL("Invalid registered-family patch was ignored");
+  CHECK(refused.error().contains("bestiary.csv"));
+  CHECK(refused.error().contains("unknown_property"));
+  CHECK(text::DataStore::Get() == active);
+  CHECK(fixture.Read(".cache/catalog.sqlite") == cache);
+  CHECK(fixture.Read("manifest.json") == manifest);
+}
 
 TEST_CASE(
     "Pending enemy graphs validate new text and native resources together",

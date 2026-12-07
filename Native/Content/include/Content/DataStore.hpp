@@ -14,6 +14,7 @@
 #include "Content/ActionCategoryCatalog.hpp"
 #include "Content/AssetCatalog.hpp"
 #include "Content/AssetHandle.hpp"
+#include "Content/CatalogDatabase.hpp"
 #include "Content/ConversionManifest.hpp"
 #include "Content/CreditsFontCatalog.hpp"
 #include "Content/CreditsTimeline.hpp"
@@ -91,6 +92,11 @@ class DataStore {
   // Shares Open's nonconcurrent asset-generation contract.
   static std::expected<std::unique_ptr<DataStore>, std::string> LoadResources(
       const std::filesystem::path& root);
+  // Schema/file declarations for all registered table families, including a
+  // pending manifest. Validates registration and enemy file ownership, not
+  // source freshness, table contents or resources; performs no file/cache I/O.
+  static std::expected<std::vector<CatalogTableSource>, std::string>
+  CatalogSources(const ConversionManifest& manifest);
   // Opens the process-wide store (used by the C API in Content/DataAccess.h):
   // the manifest and, when root\catalogs\ holds assets.json or audio.json,
   // the asset catalog, which must then load. Each open catalog gets a fresh
