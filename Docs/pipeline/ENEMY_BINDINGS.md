@@ -128,7 +128,9 @@ Model glTF owns named banks in `ShpModelDocument::sequences`, with original spec
 mapped through `sequence_bank_ids.special`. `ImportEnemyAnimationBinding` resolves
 the copied low nibble through these producers, not new slot identities. Template
 model 2 instead uses the equipped **weapon category**, not weapon material, in
-the BATTLE special-bank table; an empty entry uses category 2, slot 0. The actual
+the BATTLE special-bank table. A zero weapon model uses bare-hands category 10,
+not category zero ([#575](https://github.com/JEschete/VS-NativePort/issues/575));
+an empty entry uses category 2, slot 0. The actual
 SEQ file extent must match the extracted manifest. Template identity remains
 independent of the visual archetype header.
 

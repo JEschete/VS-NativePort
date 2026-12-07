@@ -18,6 +18,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include "Actors/ActorSpawning.hpp"
 #include "Actors/CharacterInit.hpp"
 #include "Content/ActorArchetype.hpp"
 #include "Content/ArmorTemplateCatalog.hpp"
@@ -4670,8 +4671,9 @@ void CheckDefinitionActions(
     const VS::Actors::LimbInit& source, const VS::Actors::CharacterInit& actor,
     const VS::Extract::EnemyDefinitionResources& resources) {
   REQUIRE(part.actions.size() == source.actions.size());
-  const auto category =
-      actor.weapon.blade.weapon_model_id == 0 ? 0 : actor.weapon.blade.category;
+  const auto category = actor.weapon.blade.weapon_model_id == 0
+                            ? VS::Actors::kUnarmedWeaponCategory
+                            : actor.weapon.blade.category;
   for (std::size_t at = 0; at < source.actions.size(); ++at) {
     const auto& action = source.actions.at(at);
     const auto& binding = part.actions.at(at);
@@ -5132,6 +5134,50 @@ TEST_CASE(
         content::EnemyActionBinding{"action.fixture-1", {}, false});
   CHECK(std::ranges::count(imported.dependencies, "OBJ/09_SP2.SEQ") == 1);
   CHECK(std::ranges::count(imported.dependencies, "SLUS_010.40") == 1);
+}
+
+TEST_CASE("Unarmed enemy definitions select bare-hands special animation banks",
+          "[enemy-definition-import][enemy-definition-unarmed]") {
+  DefinitionResourcesFixture fixture;
+  VS::Actors::CharacterInit source{};
+  source.model_id = 2;
+  source.limbs[0].actions[0].action_id = 145;
+  source.limbs[0].actions[0].effect_model = 1;
+  const bool fallback = GENERATE(false, true);
+  for (const auto& [category, sector] :
+       {std::pair{0, 7}, std::pair{2, 13}, std::pair{10, 11}}) {
+    fixture.battle.bytes.at(0x806A8 + category * 8) =
+        static_cast<std::byte>(sector);
+    fixture.battle.bytes.at(0x806FC + category * 4) = std::byte{1};
+  }
+  if (fallback) fixture.battle.bytes.at(0x806FC + 10 * 4) = std::byte{};
+  const std::array files{content::DataStore::Entry{.path = "OBJ/A4_SP1.SEQ",
+                                                   .lba = 0x1943E + 11,
+                                                   .size = 2048,
+                                                   .form = "raw"},
+                         content::DataStore::Entry{.path = "OBJ/A4_SP2.SEQ",
+                                                   .lba = 0x1943E + 7,
+                                                   .size = 2048,
+                                                   .form = "raw"},
+                         content::DataStore::Entry{.path = "OBJ/A4_SP3.SEQ",
+                                                   .lba = 0x1943E + 13,
+                                                   .size = 2048,
+                                                   .form = "raw"}};
+  const auto imported =
+      VS::test_support::Required(VS::Extract::ImportEnemyDefinition(
+          fixture.Fields(source), DefinitionBinding(source),
+          EquipmentImportBody(),
+          {fixture.battle, fixture.executable, files, fixture.archetype,
+           fixture.actions}));
+  const auto found =
+      std::ranges::find_if(imported.tables, [](const auto& table) {
+        return table.source.spec.name == "enemy-actions";
+      });
+  if (found == imported.tables.end()) FAIL("Missing action rows");
+  CHECK(found->rows.at(0).at(4) ==
+        (fallback ? "animation.obj.a4_sp3" : "animation.obj.a4_sp1"));
+  CHECK(std::ranges::find(imported.dependencies, "OBJ/A4_SP2.SEQ") ==
+        imported.dependencies.end());
 }
 
 TEST_CASE("Enemy definition emission is stable and clears an unnamed source",

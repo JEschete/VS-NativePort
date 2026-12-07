@@ -229,8 +229,9 @@ class DefinitionImporter {
       return done;
     }
     const auto& blade = source_.parts.at("weapon.blade");
-    const auto category =
-        blade.at("weapon_model_id").value == 0 ? 0 : blade.at("category").value;
+    const auto category = blade.at("weapon_model_id").value == 0
+                              ? Content::kBareHandsWeaponCategory
+                              : blade.at("category").value;
     for (std::size_t at = 0; at < kSourceActions; ++at) {
       const auto key = std::format("action_{}", at + 1);
       const auto& fields = source_.limbs.at(limb);
