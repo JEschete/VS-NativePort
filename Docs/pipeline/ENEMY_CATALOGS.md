@@ -6,9 +6,8 @@
 
 `Content::EnemyCatalog` owns inherited enemy scalars/part maps, AI parameters, mobility/target/action
 bindings, explicit actor policy and their species/body-plan, equipment, loadout, loot and action catalogs.
-This is a partial EnemyDef implementation under
-[#199](https://github.com/JEschete/VS-NativePort/issues/199), including optional original-record provenance.
-Complete source conversion and actor construction remain open.
+This partial [#199](https://github.com/JEschete/VS-NativePort/issues/199)
+implementation includes optional provenance; actor adoption remains open.
 
 The [complete graph loader](MODEL_READERS.md#enemy-catalog-graph) composes these
 catalogs with concrete resource bindings and optional transactional `DataStore`
@@ -70,7 +69,8 @@ unsafe paths and invalid source widths fail.
 
 Provenance is not re-read at runtime. `ReadEnemySourceRecords` authenticates original
 ZND records ([source binding](ENEMY_SOURCE.md#definition-row-emission)).
-Aggregate conversion and complete dependency authentication remain pending.
+[Explicit-identity publication](ENEMY_SOURCE.md#explicit-identity-publication)
+authenticates dependencies; production naming/adoption remain open.
 
 `DecodeZoneEnemyFields` emits checked rows for every limb/equipment slot,
 rejecting unpreserved bytes and unresolved actions. Original kind and unsigned
@@ -122,7 +122,7 @@ AI/status/targeting/action adoption.
 
 `Content::SpeciesCatalog` binds species identities to owned body plans and validated archetypes.
 [Source composition](ENEMY_SOURCE.md#complete-row-composition) emits these rows
-with explicit supplied identities; identity assignment, publication and runtime adoption remain #199 work.
+with explicit supplied identities; identity assignment and runtime adoption remain #199 work.
 
 | Table | Columns | Contract |
 |---|---|---|

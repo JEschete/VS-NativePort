@@ -2,180 +2,136 @@
 
 ## Current state
 
-Implementation revision: `main` at `2df10fa4b747125f7a5b03cfce13ace041b5cb9c`.
+Implementation worktree based on `3e0254b7ccdda73de34f863a63359c9761e0e766`.
 The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including blockers.
-It remains open. Publication, exact-revision CI and verification evidence belong
-on [the issue](https://github.com/JEschete/VS-NativePort/issues/199).
+It remains open. Fixing revisions and verification evidence belong on
+[the issue](https://github.com/JEschete/VS-NativePort/issues/199).
+An unresolved naming decision does not block explicit-identity publication or
+independent native adoption work.
 
 - Maintained-code prerequisites #559/#531/#572, dependency tracking #567,
   zone/model freshness #568/#571, optional-reference preservation #569 and
   importer repairs #574/#575 are closed.
 - #198 is closed: production room loading owns a typed `RoomInstance`;
   EC-04-T-MPD is retired.
-- Inherited catalogs cover body plans, species, components, armor, equipment
-  assemblies, loadouts, loot, enemy scalars/part/AI/action data and actor policy.
-- The graph uses concrete body, animation and equipment producers, with
-  transactional optional `DataStore` registration. Source row composition now
-  accepts explicit identities; automatic identity assignment, publication and
-  production actor construction remain unimplemented.
-- `enemy-csv` v6 supports several original records per enemy definition, with
-  independent import-row IDs and explicit owners. Origins never inherit.
-  The family retains explicit `refuse_animation` policy on action bindings.
-  Enabled requires no named bank and preserves a failed request without replacing
-  the current bank. It is not a successful no-op or missing-asset fallback.
-  Older registrations fail explicitly. The family also requires actor bindings,
-  inherited orbiting policy and unarmed loadout labels.
-- `catalog.enemies` is one output anchored to BATTLE, owning every graph CSV
-  and schema; other consumed sources must be hashed dependencies.
-  Items/materials/actions remain shared.
-- Source importers preserve consumed values and provenance without a CSV round
-  trip or old catalogs; [source composition](pipeline/ENEMY_SOURCE.md) defines
-  their bounds, ownership and resource checks.
-- `ImportEnemyBodyPlan` uses typed SHP bone tags and the shared BATTLE limb-name
-  reader, preserving first-match anchors, duplicate labels and untagged fallback.
-  The body-plan identity is still supplied by its caller.
-- `CanonicalEnemyArchetypes` shares complete equal recipes, not enemy definitions.
-  Preserve all original roots and transitive dependencies when using its map.
-- `ReadEnemySources` retains every original archetype and all zones, including
-  empty ones. `CollectEnemyGraphDependencies` authenticates their complete
-  source/module/resource closure; final publication/text ownership remains open.
-- `ImportEnemyGraph` composes all body/species/enemy/equipment tables from
-  explicit semantic identities. It retains every original, rejects conflicting
-  shared definitions and shares complete immutable equipment and ordered arrays
-  before deriving weighted species-base inheritance. Explicit zeros, none
-  references, actor replacements, names and resource identities remain intact.
-  It does not assign identities, publish or construct mutable instances.
-- `CanonicalEnemyGraphIdentities` compares complete unreduced enemy/equipment
-  graphs and text, normalizing only generated local identities/references.
-  Equal definitions within a supplied species select the lexical first supplied
-  enemy ID; every original binding remains and contributes to base frequency.
-  External resource identities and all payload distinctions remain exact.
-  This is import-time grouping, not a naming or persisted-identity migration policy.
-- `ImportEnemyAnimationBinding` resolves the copied low nibble through actual
-  body-bank identities or the template-model-2 weapon-category table.
-  Unused nonempty-action selectors remain provenance; valid empty-action bank
-  references remain intact. Empty source banks explicitly preserve refusal.
-- Pending graph preflight reuses `DataStore::LoadResources`,
-  `CatalogDatabase::Preview`, `PreviewNativeTextAssets` and
-  `LoadEnemyCatalogGraph`. It needs no valid old enemy CSV/text and publishes
-  no store, cache or files. `DataStore::CatalogSources` shares runtime family
-  selection and enemy registration/ownership checks for pending manifests,
-  including other registered families patched by current layers.
-  Runtime loading retains source freshness and typed graph validation.
-- `PrepareTextContributions` alone writes shared text, preserving authored edits
-  by complete per-owner source claims. Shared-source changes require all affected
-  owners together. See [the text contract](pipeline/TEXT.md); dependency ordering
-  [#578](https://github.com/JEschete/VS-NativePort/issues/578) is closed.
-- [#576](https://github.com/JEschete/VS-NativePort/issues/576#issuecomment-7488107369) is closed:
-  bounded file rollback and Windows path/staging collision refusals, not crash
-  recovery or a transaction spanning separate writer calls.
-- [#577](https://github.com/JEschete/VS-NativePort/issues/577#issuecomment-7488648276) is closed:
-  `PublishPreparedBatches`: pending files and manifest share one rollback batch,
-  with metadata checks and post-commit stale removal. Save-text and bestiary use
-  it; older callback-based converters retain their publication path.
-  [#581](https://github.com/JEschete/VS-NativePort/issues/581#issuecomment-7493178260)
-  is closed: authoring ownership compares primary/dependency paths and hashes.
-- [#579](https://github.com/JEschete/VS-NativePort/issues/579) preserves
-  bank reference identities; [#580](https://github.com/JEschete/VS-NativePort/issues/580)
-  preserves declared model IDs across file aliases. Both blockers are closed.
+- Inherited enemy catalogs own body/species, component/armor/assembly/loadout,
+  exact rational loot, scalar/part/AI/action and actor-policy definitions.
+  Complete typed graph loading and optional transactional `DataStore`
+  registration are implemented; production actor adoption is not.
+- `enemy-csv` v6 retains multiple original records per definition, independent
+  import-row identities and explicit owners. Origins never inherit.
+  It requires actor bindings, inherited orbiting policy and unarmed labels.
+  Explicit `refuse_animation` preserves a failed consumed request without
+  replacing the current bank; it is not an absent binding or successful no-op.
+- `ReadEnemySources` retains all original records, archetypes and zones,
+  including empty ones, without old zone/enemy tables. The dependency collector
+  authenticates module/shared-input/resource closure and original snapshots.
+- `ImportEnemyGraph` composes every graph table from caller-supplied semantic
+  identities. It preserves complete definition distinctions, original records,
+  explicit none/zero values and named resource identities. It shares complete
+  immutable components/arrays before weighted species-base inheritance.
+  `CanonicalEnemyGraphIdentities` is opt-in complete-definition sharing within
+  supplied species, not a naming or persisted-identity migration policy.
+- `ConvertEnemyGraph` connects composition/authentication to pending CSV/text
+  and real-resource preflight, then one prepared publication batch. It uses
+  all registered catalog families and current layers, preserves unchanged
+  authored values, and does not reload the active store or publish a SQL cache.
+  Its import-only fingerprints refuse generated identity/reference regrouping
+  even under force. Changed source claims/generated values require force.
+  Existing graphs without the import snapshot require explicit migration.
+  Command-line orchestration and production identity assignment remain open.
+- Shared text has per-ID ownership and complete per-owner hashes.
+  `PrepareTextContributions` is its sole writer; shared-source changes require
+  coordinated owner updates. The graph entry point refuses inconsistent claims.
+- #576/#577 are closed: bounded file rollback and prepared graph/text/manifest
+  publication, not crash recovery or concurrent-reader atomicity.
+  Post-commit stale-cleanup failures explicitly distinguish committed outputs.
+  Older callback-based converters retain their separate publication path.
+- #578/#579/#580/#581 are closed: dependency ordering, declared bank/model
+  identities across aliases, and complete primary/dependency ownership claims.
 
-## Current blocker and next step
+## Work in progress and next actions
 
-Continue #199 using its bounded #200/#58/#47 handoffs and the
-[data contracts](plan/DATA_CONTRACTS.md). Do not require whole neighboring-issue
-closure where a verified shared contract suffices, or weaken #199's own gates.
+Continue #199 using its bounded #200/#58/#47 handoffs and
+[data contracts](plan/DATA_CONTRACTS.md). Whole neighboring-issue closure is not
+required where a verified shared contract suffices.
 
-Corpus reload uses test identities. The
+Explicit-identity publication now includes isolated full-corpus publication,
+reload and stable repeats. Do not equate its test identities with production
+naming or treat publication as issue completion.
+Next provide source identity-map intake and integrate native Zone membership,
+environment and room-owned Spawn bindings. Replace live ZND/template rebuilding
+with immutable definitions and independent mutable instances, keeping original
+reconstruction offline. Migrate persisted semantic identities with consumers.
+
+Semantic curation remains open. The
 [complete emitted-row comparison](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7493769464)
-still leaves semantic identities unresolved. The owner was unavailable;
-no positional fallback or neutral disambiguation is approved. Continue
-evidence-backed visual/script curation without collapsing kind/model identities.
-Noesis' Open dialog stopped responding to accessibility capture; no model was
-viewed. Manual closure is needed before retrying that UI. Workshop sessions
-are closed, the temporary native probe is removed, and Release is rebuilt.
-The issue records local observations and the retained reproducer.
-
-Then supply semantic species/enemy/body-plan IDs and connect composition to the
-existing conversion/manifest pipeline. `CollectEnemyGraphDependencies` supplies
-authenticated original/resource/shared-input hashes without old graph catalogs.
-Wire these into prepared graph/text ownership; preserve authored edits and stable
-repeat conversion. Preflight complete tables/text/resources with all current
-catalog layers before `PublishPreparedBatches`.
-Grouping retains every original and derives variants from the most common
-species base. Names or appearance alone must never merge distinct enemies.
-Before publication,
-preserve authored changes when source equivalence or canonical owners change:
-retaining an edited but newly unreferenced row is not preservation of its behavior.
+does not authorize positional IDs, invented roles or collapsing kind/model
+identities. The owner was unavailable for naming-policy clarification.
+Names/appearance alone do not establish equivalence.
+The failed Noesis accessibility attempt established no model identity; its Open
+dialog may still need closure through approved UI tools. Workshop sessions are
+closed. Continue other adoption work while obtaining stronger semantic evidence.
 
 [#573](https://github.com/JEschete/VS-NativePort/issues/573) tracks the original
 zone-97 Gremlin's consumed Numbing Hook requests with no source special bank.
-Preserve the native failed-request/unchanged-bank outcome explicitly, rather than
-inventing a replacement or silently dropping the request. The source importer
-and catalog can represent it; production error reporting and actual action
-behavior still need adoption and verification. The earlier #142 movement
-verification did not demonstrate offensive combat.
-
-Compare expanded native reloads against all original records. The composed
-corpus now reloads through the complete graph loader and real resource producers,
-in addition to the isolated per-record checks. Neither establishes production
-semantic identities or runtime adoption.
-Retain consumed unarmed names when constructing native instances.
-
-Then integrate native Zone membership/environment and room-owned Spawn
-bindings. Current zone tables still build `ZndTemplate` bytes,
-`ConvertedZones` rebuilds ZND for `RoomLoadingLive`, and spawning starts from
-`CharacterInit`. CombatLab also reads raw templates. Replace these with
-immutable definitions and independent instances; keep original reconstruction
-offline. Migrate persisted semantic identities alongside definitions.
+Import/loading represent explicit refusal. Production reporting, current-bank
+state before/after repeated requests, and actual action behavior still need
+adoption and verification. #142 verified movement, not offensive combat.
 
 ## Contracts to preserve
 
 - Follow [enemy catalogs](pipeline/ENEMY_CATALOGS.md),
   [behavior bindings](pipeline/ENEMY_BINDINGS.md),
-  [source composition](pipeline/ENEMY_SOURCE.md),
+  [source composition/publication](pipeline/ENEMY_SOURCE.md),
   [equipment templates](pipeline/EQUIPMENT_TEMPLATES.md) and
   [model readers](pipeline/MODEL_READERS.md).
-- Native identity is the enemy ID/catalog handle, not compatibility selectors
-  or provenance. Missing actor rows inherit whole bindings; present rows
-  replace them, including empty optional references.
-- Template identity is independent of the visual archetype model. Actor import
-  requires the original ZUD index to name its own slot. Secondary requests use
-  selector plus one without byte narrowing and native model-zero substitution;
-  bare policy suppresses them. Hash SLUS, BATTLE and the resolved SHP.
-- Special-bank category is the equipped weapon category, not weapon material;
-  no weapon model means bare-hands category 10. Model 2's empty category/slot
-  entry uses category 2, slot 0. An absent binding
-  keeps the current bank; explicit refusal also retains it but reports failure.
-- Preserve unnamed/zero-HP parts and untagged bone-zero/name-zero fallbacks.
-  Mobility zero retains a first-part planning reference with status checks disabled.
-- Preserve directed damage shares, exact equipment stats, rational drop
-  denominators and RNG order. Do not reapply material bonuses to final stats.
-  Mutable equipment uses the player's equipment system.
-- Appearance is separate from item identity. Blade-only cinematic weapons
-  are nondropping. Special-action binding validates actual bank/body compatibility;
-  this differs from retaining mismatched imported battle banks for skipped playback.
-- Apply saved room settings, waypoint gates, collision-radius scaling,
-  near-distance capping and view-cosine calculation at runtime. Wider catalog
-  storage does not establish wider live arithmetic.
+- Native identity is the enemy ID/catalog handle, not provenance or compatibility
+  selectors. Missing actor rows inherit whole bindings; present rows replace
+  them, including empty optional references.
+- Preserve template identity separately from the ZUD visual model. Source actor
+  binding requires the original ZUD index to name its own slot. Secondary-body
+  requests add one without byte narrowing and resolve model-zero substitution
+  before bounds. Bare policy suppresses requests; hash SLUS/BATTLE/resolved SHP.
+- Special animation selects equipped weapon category, not material. Bare hands
+  use category 10; model 2 falls back from an empty entry to category 2/slot 0.
+  Absent bindings keep the bank; explicit refusal also reports failure.
+- Preserve all six imported limbs, including unnamed/zero-HP and untagged
+  bone-zero/name-zero cases. First matching low-nibble bone wins.
+  Mobility zero retains a first-part planning reference with status checks off.
+- Preserve directed damage shares, final equipment stats, rational drop rates
+  and RNG order. Do not reapply material bonuses. Mutable equipment uses the
+  player's system; immutable sharing must not share mutable state.
+- Appearance and item identity are distinct. Blade-only cinematic weapons are
+  nondropping. Action-binding bank/body compatibility differs from retaining
+  mismatched imported battle banks that skipped playback never consumes.
+- Saved room settings, waypoint gates, collision-radius scaling, near-distance
+  capping and view-cosine calculation apply at runtime. Wider catalog storage
+  alone does not establish wider live arithmetic.
+- Authored identity migration must preserve behavior, not merely edited orphan
+  rows. Sharing/regrouping requires authored references and persisted identities
+  to move together.
 
 ## Open limits
 
-- EC-04-T-ZND remains active. Source emission, native Zone/environment and
-  room-owned Spawn contracts are incomplete.
-- Production spawning, mutable equipment, AI/actions, death/drop, bestiary,
-  legacy scripts and CombatLab have not adopted the graph.
-- Production archetypes still rebuild ZUD. SHP/WEP geometry validation uses
-  encoders; typed banks do not establish playback or #200/#203/#205 completion.
+- EC-04-T-ZND remains active. Existing zone tables build `ZndTemplate` bytes;
+  `ConvertedZones` rebuilds ZND for `RoomLoadingLive`; spawning starts from
+  `CharacterInit`, and CombatLab reads raw templates.
+- Native Zone/environment and room-owned Spawn contracts, production spawning,
+  mutable equipment, AI/actions, death/drop, bestiary, script and CombatLab
+  adoption remain incomplete.
+- Production archetypes still rebuild ZUD; SHP/WEP geometry checks use encoders.
+  Typed banks do not establish playback or #200/#203/#205 completion.
 - `CharacterTemplate` owns equipment values but still uses Items layouts and
   builders; #58 does not retire live consumers (#542).
-- Distinct similarly named variants, authored controller combat/equipment/drop
-  behavior and reset/cancel/unload/reentry/save restoration remain required.
-- Complete all-zone reconciliation, seeded cold reads and real production
-  consumption beyond old format limits remain required.
+- Distinct similarly named variants, actual authored controller combat and
+  equipment/drop behavior, reset/cancel/unload/reentry and saved-state restoration
+  remain required. Complete all-zone reconciliation, seeded cold reads and
+  real-consumer edits beyond old limits are also required.
 - Event bytecode (#202) and PS1 save/story/NG+ migration (EC-09) are separate.
   Other follow-ups: #556, #557, #558, #552, #554, #562, #566.
-- #570 tracks existing render-test size findings; no baseline weakening.
-- Retain referenced milestone logs. Run one heavy job at a time with focused
-  Debug and disc-backed Release selections; no retired promotion tooling.
-  Comparable replays use `--fixed-frame-ticks 7`.
+- #570 tracks existing render-test size findings; do not weaken baselines.
+- Retain referenced logs, run one heavy job at a time and use focused Debug /
+  disc-backed Release selections. Comparable replays use
+  `--fixed-frame-ticks 7`. Do not revive retired promotion tooling.

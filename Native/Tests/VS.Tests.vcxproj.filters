@@ -1782,6 +1782,9 @@
     <ClCompile Include="..\Tools\Extract\src\EnemyEquipmentSource.cpp">
       <Filter>..\Tools\Extract\src</Filter>
     </ClCompile>
+    <ClCompile Include="..\Tools\Extract\src\EnemyGraphConversion.cpp">
+      <Filter>..\Tools\Extract\src</Filter>
+    </ClCompile>
     <ClCompile Include="..\Tools\Extract\src\EnemyGraphDependencies.cpp">
       <Filter>..\Tools\Extract\src</Filter>
     </ClCompile>

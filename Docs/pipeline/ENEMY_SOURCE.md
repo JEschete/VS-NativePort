@@ -4,7 +4,8 @@
 
 Source graph composition is a partial
 [#199](https://github.com/JEschete/VS-NativePort/issues/199) contract.
-Identity assignment, publication and production adoption remain open.
+Explicit-identity publication is implemented. Semantic identity assignment,
+command-line orchestration and production adoption remain open.
 
 ## Definition row emission
 
@@ -165,13 +166,51 @@ load the typed graph against real resources before `PublishPreparedBatches`.
 Runtime loading retains its separate source/dependency and resource checks.
 Text owners can supply complete composite hashes through the existing
 `TextContribution::dependencies` contract ([shared text ownership](TEXT.md#52-shared-catalog-ownership-and-encyclopedia-text)).
-The aggregate enemy converter must wire source collection into publication and
-coordinate all affected source owners; these APIs do not publish the graph.
+The aggregate enemy converter must coordinate all affected source owners.
 The shared authoring guard refuses replacement when any recorded primary or
 dependency source path/hash changes, including added or removed dependencies,
 unless explicitly forced ([#581](https://github.com/JEschete/VS-NativePort/issues/581)).
 Force does not grant ownership of foreign files. This guard compares claims;
 source authentication and authored-identity migration remain separate steps.
+
+## Explicit-identity publication
+
+`ConvertEnemyGraph` composes caller-supplied identities and authenticates the
+complete generated dependency closure before preparing any writes. It requires a
+fresh resource-only store. It checks pending registration for **all** current
+families, previews selected CSVs with current patches, previews shared text with
+the real font and text layers, and loads the complete typed enemy graph against
+native resource producers. Preflight failures leave files, the active store and
+the SQL cache unchanged. No old enemy catalog load or legacy reconstruction is
+required.
+
+The `catalog.enemies` output owns every graph CSV/schema and
+`catalogs/enemies/import/graph.json`. This import-only `vs.enemy-graph-import`
+version-1 record stores SHA-256 fingerprints of generated values and of
+generated row identities/reference topology, including original-to-enemy
+bindings and text IDs. It is not a native identity or authoring table.
+Unchanged generation retains authored CSV and string values and preflights those
+retained values. Identical repeats preserve output bytes and timestamps.
+Missing CSVs/schemas can be regenerated only when their original generation is
+known; missing or malformed import metadata is refused.
+
+Changed source claims or generated values require explicit force. A changed
+generated identity/reference topology is refused **even with force**: regrouping,
+renaming or changing canonical ownership needs a separate migration of authored
+references and persisted identities. Existing outputs without this import record
+also require migration. The guard does not forbid ordinary native CSV edits or
+patches, which still pass through typed validation. Generated schemas must match
+the compiled schema unless explicitly regenerated with force.
+
+Shared text uses the `enemy-graph` owner and the complete generated source claims.
+The text owner covers its exact contributed IDs across the `text.*` namespaces,
+not other contributors' strings. Conflicting shared-source claims require a
+coordinated owner update and are refused by this single-owner entry point.
+Prepared graph, text and manifest files publish through one
+`PublishPreparedBatches` rollback batch. This is not crash recovery or
+concurrent-reader atomicity, and does not reload the active store or publish a
+SQL cache. Post-commit stale-cleanup failures explicitly report that the outputs
+were committed. Resource-only snapshots must be reacquired for subsequent conversion.
 
 ## Complete enemy grouping
 

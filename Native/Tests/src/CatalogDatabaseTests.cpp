@@ -11,6 +11,7 @@
 #include <iterator>
 #include <map>
 #include <memory>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -40,17 +41,20 @@
 #include "Content/NativeText.hpp"
 #include "Content/ShpModelFiles.hpp"
 #include "Content/SpeciesCatalog.hpp"
+#include "Content/TextCatalogRegistration.hpp"
 #include "Content/WeaponComponentCatalog.hpp"
 #include "Content/WepModelFiles.hpp"
 #include "Content/WorkshopRecipes.hpp"
 #include "Extract/AssetLabels.hpp"
 #include "Extract/EnemyDefinitionSource.hpp"
 #include "Extract/EnemyEquipmentSource.hpp"
+#include "Extract/EnemyGraphConversion.hpp"
 #include "Extract/EnemyGraphSource.hpp"
 #include "Menu/Setup/Combination.hpp"
 #include "Menu/Setup/SetupLive.hpp"
 #include "Platform/Paths.hpp"
 #include "TestSupport/ModelFixtures.hpp"
+#include "TestSupport/ScratchDataRoot.hpp"
 #include "TestSupport/WorkshopRecipeRoot.hpp"
 #include "TestSupport/ZoneTemplates.hpp"
 
@@ -6342,6 +6346,67 @@ void CheckGraphSourceDependencies(
     CHECK(std::ranges::find(dependencies, zone) != dependencies.end());
   }
 }
+
+void ClonePublicationStore(const content::DataStore& store,
+                           const fs::path& target) {
+  const auto* manifest = store.Conversions();
+  if (manifest == nullptr) FAIL("Missing corpus manifest");
+  std::set<fs::path> files{"files.tsv", "manifest.json", "catalogs/assets.json",
+                           "catalogs/audio.json"};
+  for (const auto& entry : store.Entries()) {
+    if (entry.form == "raw") {
+      files.insert(store.FileOf(entry).lexically_relative(store.Root()));
+    }
+  }
+  for (const auto& output : manifest->outputs) {
+    for (const auto& file : output.files) {
+      files.insert(VS::Platform::Utf8Path(file));
+    }
+  }
+  for (const auto& file : files) {
+    const auto destination = target / file;
+    fs::create_directories(destination.parent_path());
+    // Raw/resource payloads are read-only; publication replaces only owned
+    // graph/text files. Copy authored text and metadata so the corpus is
+    // isolated.
+    if (file.extension() == ".json" || file.extension() == ".csv" ||
+        file.extension() == ".tsv") {
+      fs::copy_file(store.Root() / file, destination);
+    } else {
+      fs::create_hard_link(store.Root() / file, destination);
+    }
+  }
+}
+
+void CheckPublishedGraphRepeat(
+    const fs::path& root, const VS::Extract::EnemySourceCollection& sources,
+    std::span<const VS::Extract::EnemyGraphIdentity> identities,
+    const VS::Extract::EnemyGraphResources& resources) {
+  const auto manifest = Read(root / "manifest.json");
+  const auto store =
+      VS::test_support::Required(content::DataStore::LoadResources(root));
+  const auto* conversions = store->Conversions();
+  if (conversions == nullptr) FAIL("Missing published manifest");
+  std::map<fs::path, std::pair<std::string, fs::file_time_type>> before;
+  for (const auto id :
+       {content::kEnemyCatalogOutputId, content::kNativeTextCatalogId}) {
+    const auto* output = conversions->Find(id);
+    if (output == nullptr) FAIL("Missing published output");
+    for (const auto& file : output->files) {
+      const auto path = root / VS::Platform::Utf8Path(file);
+      before.emplace(path, std::pair{Read(path), fs::last_write_time(path)});
+    }
+  }
+  CHECK(VS::test_support::Required(
+            VS::Extract::ConvertEnemyGraph(*store, sources, identities,
+                                           resources, false))
+            .unchanged == 1);
+  CHECK(Read(root / "manifest.json") == manifest);
+  for (const auto& [path, original] : before) {
+    CHECK(Read(path) == original.first);
+    CHECK(fs::last_write_time(path) == original.second);
+  }
+}
 }  // namespace
 
 TEST_CASE("Complete original source graphs reload through native producers",
@@ -6389,6 +6454,50 @@ TEST_CASE("Complete original source graphs reload through native producers",
     CHECK(Enemy(graph, identities.at(at).enemy).archetype ==
           sources.canonical_archetypes.at(archetype->id));
   }
+}
+
+TEST_CASE("Complete source graphs publish and repeat through the native store",
+          "[enemy-graph-publication][extract]") {
+  const auto models = VS::test_support::ExtractedModels();
+  if (!models) SKIP("Extracted Native/data is unavailable");
+  const auto original = models->parent_path().parent_path();
+  const auto original_store =
+      VS::test_support::Required(content::DataStore::LoadResources(original));
+  VS::test_support::ScratchDataRoot scratch("enemy-graph-publication");
+  ClonePublicationStore(*original_store, scratch.Root());
+  const auto store = VS::test_support::Required(
+      content::DataStore::LoadResources(scratch.Root()));
+  const auto sources = OriginalEnemySources(scratch.Root());
+  const auto battle = VS::test_support::Required(
+      VS::Extract::ReadSource(scratch.Root(), "BATTLE/BATTLE.PRG"));
+  const auto executable = VS::test_support::Required(
+      VS::Extract::ReadSource(scratch.Root(), "SLUS_010.40"));
+  const auto names =
+      VS::test_support::Required(VS::Extract::ReadLimbDisplayNames(battle));
+  const auto items = VS::test_support::Required(
+      content::ParseItems(Read(scratch.Root() / "catalogs/items/items.csv")));
+  const auto actions = VS::test_support::Required(content::ParseActionCatalog(
+      Read(scratch.Root() / VS::Platform::Utf8Path(content::kActionsPath)),
+      Read(scratch.Root() / VS::Platform::Utf8Path(content::kActionHitsPath))));
+  const VS::Extract::EnemyGraphResources resources{
+      battle, executable, store->Entries(), items, actions, names};
+  const auto identities =
+      VS::test_support::Required(VS::Extract::CanonicalEnemyGraphIdentities(
+          sources, CorpusGraphIdentities(sources), resources));
+  CHECK(VS::test_support::Required(
+            VS::Extract::ConvertEnemyGraph(*store, sources, identities,
+                                           resources, false))
+            .converted == 1);
+  scratch.Open();
+  const auto* active = content::DataStore::Get();
+  if (active == nullptr || active->Enemies() == nullptr) {
+    FAIL("Published corpus has no enemy catalog");
+  }
+  CHECK(active->Enemies()->Definitions().size() < sources.records.size());
+  CHECK(sources.records.size() == 455);
+  CHECK(sources.zones.size() == 256);
+  CheckPublishedGraphRepeat(scratch.Root(), sources, identities, resources);
+  CHECK(content::DataStore::Get() == active);
 }
 
 TEST_CASE("Layer headers resolve legacy column aliases without ambiguity",

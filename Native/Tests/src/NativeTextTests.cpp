@@ -31,6 +31,7 @@
 #include "Content/GameTextCodec.hpp"
 #include "Content/JsonText.hpp"
 #include "Content/NativeText.hpp"
+#include "Extract/EnemyGraphConversion.hpp"
 #include "Extract/ImageFilesWriter.hpp"
 #include "Extract/SaveTextConversion.hpp"
 #include "Extract/TextContribution.hpp"
@@ -41,6 +42,7 @@
 #include "TestSupport/ActionRoot.hpp"
 #include "TestSupport/ItemCatalogRoot.hpp"
 #include "TestSupport/ModelFixtures.hpp"
+#include "TestSupport/ZoneTemplates.hpp"
 
 namespace {
 namespace text = VS::Content;
@@ -1531,4 +1533,306 @@ TEST_CASE(
   CHECK(fixture.Read(".cache/catalog.sqlite") == cache);
   CHECK(fixture.Read("manifest.json") == manifest);
   CHECK(fixture.Read(text::kSaveTextPath) == "invalid old text");
+}
+
+namespace {
+struct EnemyPublicationFixture {
+  ImportedTextFixture data;
+  std::vector<VS::Extract::EnemyGraphIdentity> identities{
+      {"MAP/ZONE001.ZND", 0, "enemy.training-guard", "species.training-guard",
+       "bodyplan.training-guard"}};
+
+  EnemyPublicationFixture() {
+    auto manifest =
+        VS::test_support::Required(VS::Extract::StartRun(data.root)).previous;
+    AddEnemySharedCatalogs(data, manifest);
+    const VS::Extract::SourceFile battle{"BATTLE/BATTLE.PRG",
+                                         std::vector<std::byte>(0x88FDC)};
+    Raw(battle, 1000);
+    Raw({"SLUS_010.40", std::vector<std::byte>(0x40788)}, 3000);
+    Raw({"MENU/ITEMNAME.BIN", {std::byte{1}}}, 4000);
+    for (auto& output : manifest.outputs) {
+      const auto source = VS::test_support::Required(
+          VS::Extract::ReadSource(data.root, output.source));
+      output.source_sha256 = VS::Extract::HashOf(source);
+    }
+    static_cast<void>(AddEnemyStoreArchetype(data, manifest, battle));
+    auto zone = Zone(123);
+    Raw({"MAP/ZONE001.ZND",
+         VS::test_support::Required(text::EncodeZndFile(zone))},
+        5000);
+    REQUIRE(VS::Extract::WriteConversionManifest(data.root, manifest));
+  }
+
+  void Raw(const VS::Extract::SourceFile& source, std::uint32_t lba) const {
+    data.Write("disc/" + source.path, source.bytes);
+    data.Write("files.tsv", Bytes(data.Read("files.tsv") + std::to_string(lba) +
+                                  "\t" + std::to_string(source.bytes.size()) +
+                                  "\traw\t" + source.path + "\n"));
+  }
+
+  static text::ZndFile Zone(std::uint16_t hp) {
+    text::ZndTemplate original{};
+    VS::test_support::UseReservedBytes(original);
+    const auto name = VS::test_support::Required(
+        text::EncodeZoneName("Training Guard", "fixture"));
+    std::ranges::copy(name, original.begin() + 4);
+    original.at(0x1C) = static_cast<std::byte>(hp & 0xFF);
+    original.at(0x1D) = static_cast<std::byte>(hp >> 8);
+    const auto size = EnemyStoreArchetype().bytes.size();
+    const auto sectors = (size + text::DataStore::kDataSectorBytes - 1) /
+                         text::DataStore::kDataSectorBytes;
+    text::ZndFile zone;
+    zone.enemies.push_back(
+        {{2000, static_cast<std::int32_t>(sectors *
+                                          text::DataStore::kDataSectorBytes)},
+         original});
+    return zone;
+  }
+
+  std::expected<VS::Extract::TableConversionReport, std::string> Convert(
+      bool force = false) const {
+    auto store = text::DataStore::LoadResources(data.root);
+    if (!store) return std::unexpected(store.error());
+    auto sources = VS::Extract::ReadEnemySources(
+        **store,
+        [this](
+            std::string_view path) -> std::expected<std::string, std::string> {
+          if (path != text::kActionsPath) {
+            return std::unexpected("Unexpected publication source table");
+          }
+          return data.Read(path);
+        });
+    if (!sources) return std::unexpected(sources.error());
+    auto battle = VS::Extract::ReadSource(data.root, "BATTLE/BATTLE.PRG");
+    auto executable = VS::Extract::ReadSource(data.root, "SLUS_010.40");
+    if (!battle) return std::unexpected(battle.error());
+    if (!executable) return std::unexpected(executable.error());
+    const auto items = VS::test_support::AllItemCatalog();
+    const auto actions = VS::test_support::SyntheticActions().definitions;
+    const std::array<std::string, 1> names{""};
+    return VS::Extract::ConvertEnemyGraph(
+        **store, *sources, identities,
+        {*battle, *executable, (*store)->Entries(), *items, actions, names},
+        force);
+  }
+
+  auto Snapshot() const {
+    std::map<std::string,
+             std::pair<std::string, std::filesystem::file_time_type>>
+        result;
+    auto start = VS::test_support::Required(VS::Extract::StartRun(data.root));
+    for (const auto& output : start.previous.outputs) {
+      for (const auto& path : output.files) {
+        result.emplace(
+            path, std::pair{data.Read(path), std::filesystem::last_write_time(
+                                                 data.root / path)});
+      }
+    }
+    for (const auto path : {"manifest.json", ".cache/catalog.sqlite"}) {
+      if (std::filesystem::exists(data.root / path)) {
+        result.emplace(
+            path, std::pair{data.Read(path), std::filesystem::last_write_time(
+                                                 data.root / path)});
+      }
+    }
+    return result;
+  }
+};
+
+void EditPublishedEnemyHp(const EnemyPublicationFixture& fixture,
+                          std::string_view hp) {
+  const auto table = text::EnemyCatalogSources().front();
+  auto parsed = VS::test_support::Required(text::ReadTable(
+      table.spec, fixture.data.Read(table.file.generic_string()), "enemy"));
+  const auto column =
+      std::ranges::find(table.spec.columns, "hp", &text::ColumnSpec::name);
+  if (column == table.spec.columns.end() || parsed.size() != 1) {
+    FAIL("Missing publication fixture enemy HP");
+  }
+  parsed.front().cells.at(
+      static_cast<std::size_t>(column - table.spec.columns.begin())) = hp;
+  const std::array rows{parsed.front().cells};
+  fixture.data.Write(table.file.generic_string(),
+                     Bytes(text::FormatTable(table.spec, rows)));
+}
+
+std::uint32_t PublishedEnemyHp(const EnemyPublicationFixture& fixture) {
+  const auto opened = text::DataStore::Open(fixture.data.root);
+  if (!opened) FAIL(opened.error());
+  const auto* store = text::DataStore::Get();
+  if (store == nullptr || store->Enemies() == nullptr ||
+      store->Enemies()->Definitions().size() != 1) {
+    FAIL("Missing published enemy catalog");
+  }
+  return store->Enemies()->Definitions().front().stats.hp;
+}
+}  // namespace
+
+TEST_CASE("Explicit enemy graphs publish and preserve authored repeat outputs",
+          "[enemy-graph-publication]") {
+  EnemyPublicationFixture fixture;
+  CHECK(VS::test_support::Required(fixture.Convert()).converted == 1);
+  CHECK(PublishedEnemyHp(fixture) == 123);
+  EditPublishedEnemyHp(fixture, "70000");
+  const auto before = fixture.Snapshot();
+  const auto* active = text::DataStore::Get();
+  CHECK(VS::test_support::Required(fixture.Convert()).unchanged == 1);
+  CHECK(fixture.Snapshot() == before);
+  CHECK(text::DataStore::Get() == active);
+  CHECK(PublishedEnemyHp(fixture) == 70000);
+  CHECK(VS::test_support::Required(fixture.Convert(true)).converted == 1);
+  CHECK(PublishedEnemyHp(fixture) == 123);
+}
+
+TEST_CASE("Enemy publication refuses changed identities even when forced",
+          "[enemy-graph-publication]") {
+  EnemyPublicationFixture fixture;
+  REQUIRE(fixture.Convert());
+  const auto before = fixture.Snapshot();
+  fixture.identities.front().enemy = "enemy.renamed-guard";
+  const auto refused = fixture.Convert(true);
+  if (refused) FAIL("Published identities changed without migration");
+  CHECK(refused.error().contains("migration required"));
+  CHECK(fixture.Snapshot() == before);
+}
+
+TEST_CASE("Enemy publication rejects invalid pending layers before any write",
+          "[enemy-graph-publication]") {
+  EnemyPublicationFixture fixture;
+  fixture.data.Write(
+      "catalog-layers.json",
+      Bytes(
+          R"({"schema":"vs.catalog-layers","schema_version":1,"layers":["mod"]})"));
+  fixture.data.Write(
+      "mod/catalogs/enemies/enemies.csv",
+      Bytes("id,loadout\nenemy.training-guard,loadout.missing\n"));
+  const auto before = fixture.Snapshot();
+  const auto refused = fixture.Convert();
+  if (refused) FAIL("Invalid pending enemy reference was published");
+  CHECK(refused.error().contains("loadout.missing"));
+  CHECK(fixture.Snapshot() == before);
+  CHECK_FALSE(std::filesystem::exists(fixture.data.root /
+                                      VS::Extract::kEnemyGraphImportPath));
+}
+
+TEST_CASE("Enemy publication rolls graph and text back with a locked manifest",
+          "[enemy-graph-publication]") {
+  EnemyPublicationFixture fixture;
+  const auto before = fixture.Snapshot();
+  const auto path = fixture.data.root / "manifest.json";
+  const HANDLE lock =
+      CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                  OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+  REQUIRE(lock != INVALID_HANDLE_VALUE);
+  const auto refused = fixture.Convert();
+  CloseHandle(lock);
+  CHECK_FALSE(refused);
+  CHECK(fixture.Snapshot() == before);
+  CHECK_FALSE(std::filesystem::exists(fixture.data.root /
+                                      VS::Extract::kEnemyGraphImportPath));
+  CHECK(VS::test_support::Required(fixture.Convert()).converted == 1);
+}
+
+TEST_CASE("Enemy publication refuses changed sources until explicit reimport",
+          "[enemy-graph-publication]") {
+  EnemyPublicationFixture fixture;
+  REQUIRE(fixture.Convert());
+  const auto before = fixture.Snapshot();
+  const auto zone = VS::test_support::Required(
+      text::EncodeZndFile(EnemyPublicationFixture::Zone(321)));
+  fixture.data.Write("disc/MAP/ZONE001.ZND", zone);
+  CHECK_FALSE(fixture.Convert());
+  CHECK(fixture.Snapshot() == before);
+  CHECK(VS::test_support::Required(fixture.Convert(true)).converted == 1);
+  CHECK(PublishedEnemyHp(fixture) == 321);
+  const auto after = fixture.Snapshot();
+  CHECK(VS::test_support::Required(fixture.Convert()).unchanged == 1);
+  CHECK(fixture.Snapshot() == after);
+}
+
+TEST_CASE("Enemy publication retains authored names on an unchanged generation",
+          "[enemy-graph-publication]") {
+  EnemyPublicationFixture fixture;
+  REQUIRE(fixture.Convert());
+  const auto original = fixture.data.Read(text::kSaveTextPath);
+  auto catalog = VS::test_support::Required(
+      text::ParseJsonText(Bytes(original), "published text"));
+  auto& strings = catalog.at("strings");
+  for (auto& value : strings) {
+    if (value.get_ref<const std::string&>() == "Training Guard") {
+      value = "Edited Guard";
+    }
+  }
+  fixture.data.Write(text::kSaveTextPath, Bytes(text::FormatJsonText(catalog)));
+  const auto before = fixture.Snapshot();
+  CHECK(VS::test_support::Required(fixture.Convert()).unchanged == 1);
+  CHECK(fixture.Snapshot() == before);
+  CHECK(fixture.data.Read(text::kSaveTextPath).contains("Edited Guard"));
+}
+
+TEST_CASE("Enemy publication refuses invalid retained content without mutation",
+          "[enemy-graph-publication]") {
+  EnemyPublicationFixture fixture;
+  REQUIRE(fixture.Convert());
+  SECTION("authored enemy value") { EditPublishedEnemyHp(fixture, "invalid"); }
+  SECTION("authored text") {
+    fixture.data.Write(text::kSaveTextPath, Bytes("invalid text"));
+  }
+  SECTION("generated schema") {
+    fixture.data.Write("catalogs/enemies/enemies.schema.json",
+                       Bytes("invalid schema"));
+  }
+  SECTION("import snapshot") {
+    fixture.data.Write(VS::Extract::kEnemyGraphImportPath,
+                       Bytes("invalid snapshot"));
+  }
+  SECTION("resource producer") {
+    const auto state =
+        VS::test_support::Required(VS::Extract::StartRun(fixture.data.root));
+    const auto* output = state.previous.Find("archetype.map.z001u00");
+    if (output == nullptr || output->files.empty()) {
+      FAIL("Missing fixture archetype registration");
+    }
+    fixture.data.Write(output->files.front(), Bytes("invalid resource"));
+  }
+  const auto before = fixture.Snapshot();
+  const auto refused = fixture.Convert();
+  CHECK_FALSE(refused);
+  CHECK(fixture.Snapshot() == before);
+}
+
+TEST_CASE("Enemy publication refuses missing and stale composite inputs",
+          "[enemy-graph-publication]") {
+  EnemyPublicationFixture fixture;
+  REQUIRE(fixture.Convert());
+  const auto before = fixture.Snapshot();
+  SECTION("missing original zone") {
+    REQUIRE(
+        std::filesystem::remove(fixture.data.root / "disc/MAP/ZONE001.ZND"));
+  }
+  SECTION("changed registered body source") {
+    fixture.data.Write("disc/MAP/Z001U00.ZUD", Bytes("changed original body"));
+  }
+  SECTION("missing shared item input") {
+    REQUIRE(
+        std::filesystem::remove(fixture.data.root / "disc/MENU/ITEMNAME.BIN"));
+  }
+  const auto refused = fixture.Convert(true);
+  CHECK_FALSE(refused);
+  CHECK(fixture.Snapshot() == before);
+}
+
+TEST_CASE("Enemy publication validates patches to other registered families",
+          "[enemy-graph-publication]") {
+  EnemyPublicationFixture fixture;
+  AddBestiaryPreviewLayer(fixture.data);
+  CHECK(VS::test_support::Required(fixture.Convert()).converted == 1);
+  fixture.data.Write("mod/" + std::string(text::kBestiaryPath),
+                     Bytes("id,unknown_property\n"));
+  const auto before = fixture.Snapshot();
+  const auto refused = fixture.Convert();
+  if (refused) FAIL("Ignored invalid registered-family patch");
+  CHECK(refused.error().contains("unknown_property"));
+  CHECK(fixture.Snapshot() == before);
 }

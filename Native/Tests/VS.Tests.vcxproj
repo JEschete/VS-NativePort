@@ -536,6 +536,7 @@
     <ClCompile Include="..\Tools\Extract\src\EndingArtConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\EnemyDefinitionSource.cpp" />
     <ClCompile Include="..\Tools\Extract\src\EnemyEquipmentSource.cpp" />
+    <ClCompile Include="..\Tools\Extract\src\EnemyGraphConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\EnemyGraphDependencies.cpp" />
     <ClCompile Include="..\Tools\Extract\src\EnemyGraphSource.cpp" />
     <ClCompile Include="..\Tools\Extract\src\EnemySource.cpp" />
