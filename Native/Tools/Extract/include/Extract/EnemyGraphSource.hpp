@@ -1,0 +1,50 @@
+#pragma once
+
+#include <cstdint>
+#include <expected>
+#include <functional>
+#include <map>
+#include <span>
+#include <string>
+#include <vector>
+
+#include "Content/ItemCatalog.hpp"
+#include "Extract/EnemyDefinitionSource.hpp"
+
+namespace VS::Extract {
+
+struct EnemyGraphIdentity {
+  std::string source;
+  std::uint32_t template_index = 0;
+  std::string enemy;
+  std::string species;
+  std::string body_plan;
+};
+
+struct EnemyGraphResources {
+  const SourceFile& battle;
+  const SourceFile& executable;
+  std::span<const Content::DataStore::Entry> files;
+  const Content::ItemCatalog& items;
+  const Content::ActionCatalog& actions;
+  std::span<const std::string> limb_names;
+};
+
+// NOLINTNEXTLINE(bugprone-exception-escape): std::map's noexcept move.
+struct ImportedEnemyGraph {
+  std::vector<EnemySourceTable> tables;
+  std::map<std::string, std::string, std::less<>> strings;
+  std::vector<std::string> dependencies;
+};
+
+// Composes every source record using explicit semantic identities. Repeated
+// enemy IDs require identical complete emitted definitions and equipment;
+// each original remains a separate provenance row. Publishes nothing.
+// The caller authenticates transitive dependencies and validates the complete
+// pending graph/text/resources before transactional publication.
+[[nodiscard]] std::expected<ImportedEnemyGraph, std::string> ImportEnemyGraph(
+    const EnemySourceCollection& sources,
+    std::span<const EnemyGraphIdentity> identities,
+    const EnemyGraphResources& resources);
+
+}  // namespace VS::Extract

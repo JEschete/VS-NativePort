@@ -87,6 +87,7 @@ PROJECTS = [
                 r"Tools\Extract\src\EndingArtConversion.cpp",
                 r"Tools\Extract\src\EnemyDefinitionSource.cpp",
                 r"Tools\Extract\src\EnemyEquipmentSource.cpp",
+                r"Tools\Extract\src\EnemyGraphSource.cpp",
                 r"Tools\Extract\src\EnemySource.cpp",
                 r"Tools\Extract\src\EsqConversion.cpp",
                 r"Tools\Extract\src\EtmConversion.cpp",

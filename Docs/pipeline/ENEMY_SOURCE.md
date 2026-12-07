@@ -1,0 +1,120 @@
+# Asset Pipeline: enemy source composition
+
+[Enemy catalogs](ENEMY_CATALOGS.md) | [Behavior bindings](ENEMY_BINDINGS.md)
+
+Source graph composition is a partial
+[#199](https://github.com/JEschete/VS-NativePort/issues/199) contract.
+Identity assignment, inherited-base selection, publication and production
+adoption remain open.
+
+## Definition row emission
+
+`Extract::ImportEnemyDefinition` emits enemy-family tables, text and sorted
+unique dependency paths from checked source rows, explicit semantic bindings,
+provenance, a body plan and the AI/actor/animation importers. It publishes nothing.
+
+The six source limbs map through validated body-plan **order**, not incoming
+vector or lexical order. Every part, directed damage share (including zero),
+four-slot action array, repeated mobility reference and explicit refusal is
+retained. An empty source name emits `none`, rather than inheriting a species
+name. Scalar fields preserve their source values before runtime scaling,
+variance and masking; AI switches/enums/flags use their schema's named domains.
+Action names must identify exactly one nonzero entry in the supplied source
+catalog. Invalid source rows, body order/bones, part indices, provenance
+kind/model/AI/template-index mismatches and inconsistent archetypes fail.
+
+`ReadEnemySourceRecords` authenticates original ZND filename/zone selectors,
+derives SHA-256 and `ZndTemplateOffset` positions from the actual source, and
+retains each original template beside its checked fields and provenance.
+It reuses `DecodeZoneEnemyRecords` for exact ZUD read extents and reserved/slot
+checks, as does the existing zone converter. It reads no authored zone/enemy CSVs,
+requires only the shared action table for field projection, and neither resolves
+room membership nor converts textures. Empty zones remain valid; malformed
+containers, inconsistent selectors and unresolved ZUD/actions fail. A row emitter
+alone still does not authenticate caller-supplied provenance.
+
+`ReadEnemySources` collects every raw ZND in the resource store's manifest,
+sorted by source path and original slot. Empty zones retain their source hashes.
+Noncanonical/invalid filenames, non-raw entries, missing files and manifest-size
+mismatches fail. Each distinct original archetype loads through its real typed
+producer before recipe sharing; producer errors retain zone/archetype context.
+The owned collection retains every original and typed resource.
+It accepts `DataStore::LoadResources`, needs no valid old zone/enemy CSVs, and
+publishes no active store, SQL cache or files. Its zone dependency list is not
+the complete final graph dependency set.
+
+Returned dependencies include BATTLE, SLUS, ZND, the archetype/body and selected
+secondary SHP/special SEQ sources. Before publication, the aggregate converter
+must hash them and include the transitive resource/equipment/text dependencies,
+validate the complete pending graph against real producers, and publish it
+transactionally through existing ownership rules.
+
+## Source body plans
+
+`ReadLimbDisplayNames` shares the bounded BATTLE label reader with asset labeling:
+the original pointer table, plain-text bounds/termination checks and removal of
+the leading UI marker have one implementation. A graph importer requires this
+source; optional informational labeling retains its existing missing-file policy.
+
+`ImportEnemyBodyPlan` projects a typed SHP body and those labels into all six
+source-ordered parts. As in native spawning, the first bone whose **low** limb
+nibble is source index plus one supplies the anchor and name tag. High-nibble
+matches and later duplicates do not replace it. An untagged part retains bone
+zero and empty name, even if bone zero itself has a different tag. A tagged bone
+with name zero retains its actual anchor and empty name. Missing skeletons,
+out-of-range selected name tags and a nonempty source name zero fail.
+
+Part keys derive from labels, expanding `R.ARM`, `L.ARM`, `R.LEG` and `L.LEG` to
+`right-arm`, `left-arm`, `right-leg` and `left-leg`. Empty labels use `unlabeled`;
+collisions take the next free `-2`, `-3` suffix in source order. Display text
+retains the original label. The caller supplies a semantic body-plan ID and owns
+BATTLE/body dependencies; a skeleton anchor is not a glTF scene-node index.
+
+## Source archetype sharing
+
+`CanonicalEnemyArchetypes` groups already validated source recipes for aggregate
+import. Only each root's ID, original path and hash are excluded from equality.
+Every header field and the complete body, weapon, shield, common bank and battle
+bank must match, including optional presence, model identities, model-owned
+special-bank references and payloads. Similar names or appearance are not proof
+of equivalence. Distinct model identities stay distinct even when their geometry
+looks identical.
+
+The lexically first existing archetype ID owns an equivalent group, independent
+of input order. Repeated identical snapshots are accepted; missing bodies,
+invalid IDs and conflicting snapshots of one ID fail. No assets, manifest aliases
+or enemy identities are published. The aggregate importer must retain **every**
+original root and its transitive resources as dependencies and every original
+enemy as provenance. Archetype equivalence alone cannot justify sharing enemies.
+
+## Complete row composition
+
+`ImportEnemyGraph` consumes the authenticated collection, shared item/action
+catalogs, BATTLE/SLUS sources and limb labels. Its caller must supply exactly one
+`EnemyGraphIdentity` for each original `(source,template_index)`, naming the
+semantic enemy, species and body plan. These source keys are explicit import
+mappings, not native identities. Missing, duplicate or extra bindings fail.
+The composer does not invent a naming policy or infer species from display names.
+
+It derives the body plans and emits every table in `EnemyCatalogGraphSources`,
+including empty tables. Sharing a body-plan ID requires identical complete,
+ordered parts, not a union of independently named rows. Species sharing requires
+the same class, body-plan ID and original kind. The first original in source/slot
+order supplies the default name/archetype; each enemy retains its own explicit
+name and appearance override.
+
+The supplied recipe-sharing map is revalidated against complete typed resources.
+Enemy appearance references use the canonical recipe only after original
+per-record import succeeds. Repeated enemy IDs require equality of **all** emitted
+enemy, AI, actor, action, equipment, loadout and ordered rational-drop rows and
+their text; only original-record rows differ. Conflicting shared IDs fail rather
+than retaining the first record or combining partial definitions. Every original
+keeps its own import row, including when definitions share.
+
+Tables, rows, text and dependency paths are deterministic regardless of input
+order. Dependencies retain all original roots and zones, including empty zones.
+Composition produces no files, cache or active store. The pending output still
+requires whole-graph validation against native resource producers and complete
+transitive hash ownership before publication. This flat composition does not
+select semantic identities, minimize inheritance or deduplicate loadout/loot
+tables across distinct enemy definitions.

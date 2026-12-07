@@ -69,7 +69,7 @@ Missing owners, duplicate row IDs or repeated `(enemy,source,template_index)` ke
 unsafe paths and invalid source widths fail.
 
 Provenance is not re-read at runtime. `ReadEnemySourceRecords` authenticates original
-ZND records ([source binding](ENEMY_BINDINGS.md#definition-row-emission)).
+ZND records ([source binding](ENEMY_SOURCE.md#definition-row-emission)).
 Aggregate conversion and complete dependency authentication remain pending.
 
 `DecodeZoneEnemyFields` emits checked rows for every limb/equipment slot,
@@ -121,8 +121,8 @@ AI/status/targeting/action adoption.
 ## Species
 
 `Content::SpeciesCatalog` binds species identities to owned body plans and validated archetypes.
-It is not yet emitted by source conversion; enemy definitions,
-spawn/kill/save identities and bestiary adoption remain #199 work.
+[Source composition](ENEMY_SOURCE.md#complete-row-composition) emits these rows
+with explicit supplied identities; identity assignment, publication and runtime adoption remain #199 work.
 
 | Table | Columns | Contract |
 |---|---|---|
@@ -153,7 +153,7 @@ equipment, mutable-instance and source-provenance contracts.
 
 ## Body plans
 
-`Content::BodyPlanCatalog` owns ordered semantic parts. [Source import](ENEMY_BINDINGS.md#source-body-plans)
+`Content::BodyPlanCatalog` owns ordered semantic parts. [Source import](ENEMY_SOURCE.md#source-body-plans)
 preserves original bindings; aggregate conversion and actor adoption remain open.
 `SpeciesCatalog` validates actual archetype skeletons before publication.
 

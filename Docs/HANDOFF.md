@@ -2,12 +2,12 @@
 
 ## Current state
 
-Starting revision: `main` at `df2147fdcf66fb8240facbaea1dd35cb7fd60e3b`.
+Starting revision: `main` at `5d758e615b50e736ac950a78368bec96a158064c`.
 The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including blockers.
 It remains open. Publication, exact-revision CI and verification evidence belong
 on [the issue](https://github.com/JEschete/VS-NativePort/issues/199).
-The [resource-sharing checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7483900893)
+The [source-collection checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7484398383)
 is published.
 
 - Maintained-code prerequisites #559/#531/#572, dependency tracking #567,
@@ -18,8 +18,9 @@ is published.
 - Inherited catalogs cover body plans, species, components, armor, equipment
   assemblies, loadouts, loot, enemy scalars/part/AI/action data and actor policy.
 - The graph uses concrete body, animation and equipment producers, with
-  transactional optional `DataStore` registration. Complete source graph
-  emission and production actor construction remain unimplemented.
+  transactional optional `DataStore` registration. Source row composition now
+  accepts explicit identities; automatic identity assignment, publication and
+  production actor construction remain unimplemented.
 - `enemy-csv` v6 supports several original records per enemy definition, with
   independent import-row IDs and explicit owners. Origins never inherit.
   The family retains explicit `refuse_animation` policy on action bindings.
@@ -58,6 +59,13 @@ is published.
   file sizes and canonical selectors, and keeps every root beside its sharing
   map. It reads no old zone/enemy catalogs and publishes no store, cache or files.
   Modules and transitive resource/text dependencies still need final ownership.
+- `ImportEnemyGraph` composes all body/species/enemy/equipment tables from those
+  sources and explicit semantic identities. It rejects conflicting complete
+  body plans or repeated enemy IDs, normalizes only verified recipe aliases,
+  and retains every original import row and root dependency. It emits flat rows;
+  it does not assign identities, select inherited bases or publish resources.
+  Shared species require matching class/body/kind; their first sorted original
+  supplies default name/appearance, while enemies retain explicit overrides.
 - `ImportEnemyAnimationBinding` resolves the copied low nibble through actual
   body-bank identities or the template-model-2 weapon-category table.
   Unused nonempty-action selectors remain provenance; valid empty-action bank
@@ -76,24 +84,21 @@ Continue #199 using its bounded #200/#58/#47 handoffs and the
 [data contracts](plan/DATA_CONTRACTS.md). Do not require whole neighboring-issue
 closure where a verified shared contract suffices, or weaken #199's own gates.
 
-Emit the complete source enemy/body-plan graph through the existing
-conversion/manifest pipeline. Reuse checked field projection and the
-AI/actor/equipment/animation importers; do not duplicate source offsets. Finish
-semantic identities and species/body plans, then compose the definition and
-equipment emitters with `ReadEnemySources`. Preserve distinct
-variants, authored edits, complete
-dependency hashes and stable repeat conversion. Validate prepared tables, text
-and real resources together before transactional publication. Preflight must
-declare all relevant shared catalog families when current layers patch them.
-Next, derive aggregate semantic species/enemy/body-plan identities without
-collapsing distinct source variants, then emit species/body tables and compose
-the verified per-record importers.
+The complete corpus reload uses explicit test identities, not a production semantic
+naming policy; do not present those fixture IDs as authoring output.
+Next supply stable semantic species/enemy/body-plan identities and integrate
+`ReadEnemySources`/`ImportEnemyGraph` into the existing conversion/manifest
+pipeline. Preserve authored edits, complete dependency hashes and stable repeat
+conversion. Validate prepared tables, text and real resources together before
+transactional publication. Preflight must declare all relevant shared catalog
+families when current layers patch them.
 The archived extraction scheme shares byte-identical originals, then derives
 variants from each species' most common base. Multi-origin provenance now permits
 that sharing without dropping source records. Use `CanonicalEnemyArchetypes`
-for resource-aware comparison, then compare complete enemy/equipment/drop values;
-aggregate definition deduplication is not yet implemented. Names or appearance
-alone must never merge distinct enemies.
+for resource-aware comparison. Composition now checks complete emitted
+enemy/equipment/drop equality for a supplied shared ID; automatic grouping,
+most-common-base selection and inheritance minimization remain open. Names or
+appearance alone must never merge distinct enemies.
 
 [#573](https://github.com/JEschete/VS-NativePort/issues/573) tracks the original
 zone-97 Gremlin's consumed Numbing Hook requests with no source special bank.
@@ -103,10 +108,10 @@ and catalog can represent it; production error reporting and actual action
 behavior still need adoption and verification. The earlier #142 movement
 verification did not demonstrate offensive combat.
 
-Compare expanded native reloads against all original records. Definition and
-equipment corpus checks use real imported body bindings in isolated per-record
-catalogs, now read directly from originals with authenticated provenance; they
-do not establish aggregate semantic identities or runtime adoption.
+Compare expanded native reloads against all original records. The composed
+corpus now reloads through the complete graph loader and real resource producers,
+in addition to the isolated per-record checks. Neither establishes production
+semantic identities or runtime adoption.
 Retain consumed unarmed names when constructing native instances.
 
 Then integrate native Zone membership/environment and room-owned Spawn
@@ -120,6 +125,7 @@ offline. Migrate persisted semantic identities alongside definitions.
 
 - Follow [enemy catalogs](pipeline/ENEMY_CATALOGS.md),
   [behavior bindings](pipeline/ENEMY_BINDINGS.md),
+  [source composition](pipeline/ENEMY_SOURCE.md),
   [equipment templates](pipeline/EQUIPMENT_TEMPLATES.md) and
   [model readers](pipeline/MODEL_READERS.md).
 - Native identity is the enemy ID/catalog handle, not compatibility selectors

@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <functional>
 #include <iterator>
 #include <map>
 #include <memory>
@@ -30,6 +31,7 @@
 #include "Content/ConvertedZones.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/EnemyCatalog.hpp"
+#include "Content/EnemyCatalogLoading.hpp"
 #include "Content/EnemyLootCatalog.hpp"
 #include "Content/EquipmentTemplateCatalog.hpp"
 #include "Content/JsonText.hpp"
@@ -43,6 +45,7 @@
 #include "Extract/AssetLabels.hpp"
 #include "Extract/EnemyDefinitionSource.hpp"
 #include "Extract/EnemyEquipmentSource.hpp"
+#include "Extract/EnemyGraphSource.hpp"
 #include "Menu/Setup/Combination.hpp"
 #include "Menu/Setup/SetupLive.hpp"
 #include "Platform/Paths.hpp"
@@ -4559,14 +4562,12 @@ void CheckImportedArmor(const content::EquipmentTemplateCatalog& equipment,
   }
 }
 
-void CheckImportedDrops(const VS::Extract::ImportedEnemyEquipment& imported,
-                        const content::EquipmentTemplateCatalog& equipment,
-                        const content::LoadoutDefinition& loadout,
-                        const VS::Actors::CharacterInit& source,
-                        const content::BodyPlanDefinition& body) {
-  const auto loot = VS::test_support::Required(content::ParseEnemyLoot(
-      ImportedTable(imported, "loot"), ImportedTable(imported, "loot-rolls")));
-  const auto& drops = LootDefinition(loot, imported.loot);
+void CheckImportedDropDefinition(
+    const content::EnemyLootDefinition& drops,
+    const content::EquipmentTemplateCatalog& equipment,
+    const content::LoadoutDefinition& loadout,
+    const VS::Actors::CharacterInit& source,
+    const content::BodyPlanDefinition& body) {
   CHECK(equipment.ValidateEnemyBinding(loadout, body, drops));
   const std::array<std::uint8_t, 9> chances{
       source.weapon.drop_rate,         source.shield.drop_rate,
@@ -4588,6 +4589,31 @@ void CheckImportedDrops(const VS::Extract::ImportedEnemyEquipment& imported,
   }
 }
 
+void CheckImportedDrops(const VS::Extract::ImportedEnemyEquipment& imported,
+                        const content::EquipmentTemplateCatalog& equipment,
+                        const content::LoadoutDefinition& loadout,
+                        const VS::Actors::CharacterInit& source,
+                        const content::BodyPlanDefinition& body) {
+  const auto loot = VS::test_support::Required(content::ParseEnemyLoot(
+      ImportedTable(imported, "loot"), ImportedTable(imported, "loot-rolls")));
+  CheckImportedDropDefinition(LootDefinition(loot, imported.loot), equipment,
+                              loadout, source, body);
+}
+
+void CheckImportedWeaponName(
+    const std::map<std::string, std::string, std::less<>>& strings,
+    const content::EquipmentTemplateCatalog& equipment,
+    const content::LoadoutDefinition& loadout,
+    const VS::Actors::CharacterInit& source) {
+  const auto expected_name = VS::test_support::Required(content::ZoneNameText(
+      std::as_bytes(std::span(source.weapon.name)), "weapon name"));
+  const auto name = loadout.weapon
+                        ? AssembledWeapon(equipment, *loadout.weapon).name
+                        : loadout.unarmed_name;
+  CHECK(name.has_value() == !expected_name.empty());
+  if (name) CHECK(strings.at(*name) == expected_name);
+}
+
 void CheckImportedEquipmentGraph(
     const VS::Extract::ImportedEnemyEquipment& imported,
     const content::EquipmentTemplateCatalog& equipment,
@@ -4607,13 +4633,7 @@ void CheckImportedEquipmentGraph(
   CheckImportedShield(equipment, loadout, source.shield);
   CheckImportedArmor(equipment, loadout, source, body);
   CheckImportedDrops(imported, equipment, loadout, source, body);
-  const auto expected_name = VS::test_support::Required(content::ZoneNameText(
-      std::as_bytes(std::span(source.weapon.name)), "weapon name"));
-  const auto name = loadout.weapon
-                        ? AssembledWeapon(equipment, *loadout.weapon).name
-                        : loadout.unarmed_name;
-  CHECK(name.has_value() == !expected_name.empty());
-  if (name) CHECK(imported.strings.at(*name) == expected_name);
+  CheckImportedWeaponName(imported.strings, equipment, loadout, source);
 }
 
 void CheckSourceEquipmentModels(
@@ -5762,6 +5782,278 @@ TEST_CASE(
   }
   CHECK(zones->size() == 256);
   CHECK(enemies == 455);
+}
+
+namespace {
+struct SourceGraphFixture {
+  DefinitionResourcesFixture resources;
+  content::ItemCatalog items = EquipmentImportItems();
+  std::vector<std::string> limb_names{"", "Head"};
+  VS::Extract::EnemySourceCollection sources;
+  std::vector<VS::Extract::EnemyGraphIdentity> identities;
+
+  explicit SourceGraphFixture(
+      const VS::Actors::CharacterInit& second = DefinitionImportFixture()) {
+    resources.archetype = *SharingArchetype("archetype.fixture");
+    const auto archetype = std::make_shared<Archetype>(resources.archetype);
+    sources.archetypes.emplace(archetype->id, archetype);
+    sources.canonical_archetypes.emplace(archetype->id, archetype->id);
+    for (const auto& source : {DefinitionImportFixture(), second}) {
+      auto original = DefinitionBinding(source).import;
+      original.zone_index = static_cast<std::uint32_t>(identities.size() + 1);
+      original.source = std::format("MAP/ZONE{:03}.ZND", original.zone_index);
+      sources.records.push_back({resources.Fields(source), original,
+                                 std::bit_cast<content::ZndTemplate>(source)});
+      sources.zones.push_back({original.source, original.source_sha256});
+      identities.push_back({original.source, 0, "enemy.training-guard",
+                            "species.training-guard",
+                            "bodyplan.training-guard"});
+    }
+    sources.zones.push_back({"MAP/ZONE003.ZND", std::string(64, 'c')});
+  }
+
+  VS::Extract::EnemyGraphResources Resources() const {
+    return {
+        resources.battle, resources.executable, {}, items, resources.actions,
+        limb_names};
+  }
+
+  std::expected<VS::Extract::ImportedEnemyGraph, std::string> Import() const {
+    return VS::Extract::ImportEnemyGraph(sources, identities, Resources());
+  }
+};
+
+std::vector<content::TableRow> GraphRows(
+    const VS::Extract::ImportedEnemyGraph& graph,
+    const content::TableSpec& spec) {
+  return VS::test_support::Required(content::ReadTable(
+      spec, ImportedTable(graph.tables, spec.name), spec.name));
+}
+
+std::vector<std::string> GraphTables(
+    const VS::Extract::ImportedEnemyGraph& graph) {
+  std::vector<std::string> tables;
+  for (const auto& table : graph.tables) {
+    tables.push_back(content::FormatTable(table.source.spec, table.rows));
+  }
+  return tables;
+}
+}  // namespace
+
+TEST_CASE("Source graphs share complete definitions without losing originals",
+          "[enemy-graph-import]") {
+  SourceGraphFixture fixture;
+  const auto graph = VS::test_support::Required(fixture.Import());
+  CHECK(GraphRows(graph, content::EnemyTableSpec()).size() == 1);
+  CHECK(GraphRows(graph, content::EnemyImportTableSpec()).size() == 2);
+  CHECK(GraphRows(graph, content::BodyPartTableSpec()).size() == 6);
+  CHECK(GraphRows(graph, content::SpeciesTableSpec()).size() == 1);
+  CHECK(std::ranges::find(graph.dependencies, "MAP/ZONE003.ZND") !=
+        graph.dependencies.end());
+  std::ranges::reverse(fixture.sources.records);
+  std::ranges::reverse(fixture.identities);
+  const auto repeated = VS::test_support::Required(fixture.Import());
+  CHECK(GraphTables(graph) == GraphTables(repeated));
+  CHECK(graph.strings == repeated.strings);
+  CHECK(graph.dependencies == repeated.dependencies);
+}
+
+TEST_CASE("Source graphs preserve separately named variants and reject aliases",
+          "[enemy-graph-import]") {
+  auto changed = DefinitionImportFixture();
+  const std::string difference =
+      GENERATE("stats", "equipment", "drop", "action", "identity");
+  if (difference == "stats") ++changed.hp;
+  if (difference == "equipment") ++changed.weapon.blade.strength;
+  if (difference == "drop") ++changed.shield.drop_rate;
+  if (difference == "action") changed.limbs[0].actions[0].action_id = 1;
+  if (difference == "identity") ++changed.model_id;
+  SourceGraphFixture fixture(changed);
+  const auto refused = fixture.Import();
+  if (refused) FAIL("Conflicting shared enemy accepted");
+  CHECK(refused.error().contains("conflicting complete enemy definitions"));
+  fixture.identities.back().enemy = "enemy.training-guard.variant";
+  const auto graph = VS::test_support::Required(fixture.Import());
+  CHECK(GraphRows(graph, content::EnemyTableSpec()).size() == 2);
+  CHECK(GraphRows(graph, content::EnemyImportTableSpec()).size() == 2);
+}
+
+TEST_CASE("Source graphs refuse incomplete identity and resource assignments",
+          "[enemy-graph-import]") {
+  SourceGraphFixture fixture;
+  const std::string failure =
+      GENERATE("missing", "extra", "duplicate", "duplicate-record", "sharing",
+               "missing-resource", "invalid-id", "species-class");
+  if (failure == "missing") fixture.identities.pop_back();
+  if (failure == "extra") {
+    fixture.identities.push_back({"MAP/ZONE004.ZND", 0, "enemy.other",
+                                  "species.other", "bodyplan.other"});
+  }
+  if (failure == "duplicate") {
+    fixture.identities.push_back(fixture.identities[0]);
+  }
+  if (failure == "duplicate-record") {
+    fixture.sources.records.push_back(fixture.sources.records[0]);
+  }
+  if (failure == "sharing") fixture.sources.canonical_archetypes.clear();
+  if (failure == "missing-resource") {
+    fixture.sources.archetypes.clear();
+    fixture.sources.canonical_archetypes.clear();
+  }
+  if (failure == "invalid-id") fixture.identities.front().enemy = "invalid id";
+  if (failure == "species-class") {
+    auto source = DefinitionImportFixture();
+    source.enemy_class = 1;
+    fixture.sources.records.back().fields = fixture.resources.Fields(source);
+  }
+  CAPTURE(failure);
+  CHECK_FALSE(fixture.Import());
+}
+
+TEST_CASE("Source graph body sharing compares complete ordered part sets",
+          "[enemy-graph-import]") {
+  SourceGraphFixture fixture;
+  auto archetype = SharingArchetype("archetype.changed");
+  auto body = std::make_shared<content::ShpModelDocument>(*archetype->body);
+  body->shp.bones.at(0).limb_ids = 1;
+  body->shp.bones.at(0).tag = 1;
+  archetype->body = std::move(body);
+  fixture.sources.archetypes.emplace(archetype->id, archetype);
+  fixture.sources.canonical_archetypes.emplace(archetype->id, archetype->id);
+  const auto columns =
+      content::ZoneTableSpec(content::ZoneTable::kEnemies).columns;
+  const auto column =
+      std::ranges::find(columns, "archetype", &content::ColumnSpec::name);
+  if (column == columns.end()) FAIL("Missing source archetype column");
+  fixture.sources.records.back().fields.enemy.cells.at(
+      static_cast<std::size_t>(column - columns.begin())) = archetype->id;
+  const auto refused = fixture.Import();
+  if (refused) FAIL("Conflicting shared body plan accepted");
+  CHECK(refused.error().contains("conflicting complete body plans"));
+}
+
+namespace {
+std::vector<VS::Extract::EnemyGraphIdentity> CorpusGraphIdentities(
+    const VS::Extract::EnemySourceCollection& sources) {
+  std::vector<VS::Extract::EnemyGraphIdentity> identities;
+  for (const auto& record : sources.records) {
+    const auto suffix = std::format(".fixture-{}", identities.size());
+    identities.push_back({record.import.source, record.import.template_index,
+                          "enemy" + suffix, "species" + suffix,
+                          "bodyplan" + suffix});
+  }
+  return identities;
+}
+
+content::EnemyCatalog ReloadSourceGraph(
+    const content::DataStore& store,
+    const VS::Extract::ImportedEnemyGraph& graph) {
+  auto tables = content::EnemyCatalogGraphSources();
+  std::vector<content::PendingCatalogTable> pending;
+  for (const auto& table : graph.tables) {
+    pending.push_back({table.source.file,
+                       content::FormatTable(table.source.spec, table.rows)});
+  }
+  tables.push_back(content::ItemCatalogSource());
+  tables.push_back(content::MaterialCatalogSource());
+  for (const auto& source : content::ActionCategoryCatalogSources()) {
+    tables.push_back(source);
+  }
+  for (const auto& source : content::ActionCatalogSources()) {
+    tables.push_back(source);
+  }
+  const auto resources = VS::test_support::Required(
+      content::EnemyCatalogResourceIdentities(store));
+  const auto database =
+      VS::test_support::Required(content::CatalogDatabase::Preview(
+          store.Root(), tables, pending, resources));
+  content::NativeTextCatalog names;
+  for (const auto& [id, text] : graph.strings) {
+    names.strings.emplace(
+        id, VS::test_support::Required(content::ParseNativeText(text, id)));
+  }
+  return VS::test_support::Required(content::LoadEnemyCatalogGraph(
+      database, store, names,
+      VS::test_support::Required(content::LoadItems(database)),
+      VS::test_support::Required(content::LoadMaterials(database)),
+      VS::test_support::Required(content::LoadActionCatalog(database))));
+}
+
+void CheckSourceGraphRecord(
+    const content::EnemyCatalog& graph,
+    const VS::Extract::EnemySourceRecord& record,
+    const VS::Extract::EnemyGraphIdentity& identity,
+    const VS::Extract::EnemyDefinitionResources& resources,
+    const std::map<std::string, std::string, std::less<>>& strings) {
+  const auto& enemy = Enemy(graph, identity.enemy);
+  const auto& dependencies = graph.Dependencies();
+  const auto* species = dependencies.species.Get(enemy.species);
+  if (species == nullptr) FAIL("Missing species");
+  const auto* body = dependencies.species.BodyPlans().Get(species->body_plan);
+  const auto* loadout = dependencies.loadouts.Get(enemy.loadout);
+  const auto* loot = dependencies.loot.Get(enemy.loot);
+  if (body == nullptr || loadout == nullptr || loot == nullptr) {
+    FAIL("Missing source graph dependency");
+  }
+  const auto source = std::bit_cast<VS::Actors::CharacterInit>(record.original);
+  CheckDefinition(enemy, source, resources, *body);
+  const auto& equipment = dependencies.equipment;
+  CheckImportedWeapon(equipment, *loadout, source.weapon);
+  CheckImportedShield(equipment, *loadout, source.shield);
+  CheckImportedArmor(equipment, *loadout, source, *body);
+  CheckImportedDropDefinition(*loot, equipment, *loadout, source, *body);
+  CheckImportedWeaponName(strings, equipment, *loadout, source);
+  CHECK(enemy.imports ==
+        std::vector<content::EnemyImportProvenance>{record.import});
+  CHECK(species->enemy_class ==
+        static_cast<content::EnemyClass>(source.enemy_class));
+  const auto expected = VS::test_support::Required(content::ZoneNameText(
+      std::as_bytes(std::span(source.name)), identity.enemy));
+  CHECK(enemy.name.has_value() == !expected.empty());
+  if (enemy.name) CHECK(strings.at(*enemy.name) == expected);
+}
+}  // namespace
+
+TEST_CASE("Complete original source graphs reload through native producers",
+          "[enemy-graph-import][extract]") {
+  const auto models = VS::test_support::ExtractedModels();
+  if (!models) SKIP("Extracted Native/data is unavailable");
+  const auto root = models->parent_path().parent_path();
+  const auto store =
+      VS::test_support::Required(content::DataStore::LoadResources(root));
+  const auto sources = OriginalEnemySources(root);
+  const auto identities = CorpusGraphIdentities(sources);
+  const auto battle = VS::test_support::Required(
+      VS::Extract::ReadSource(root, "BATTLE/BATTLE.PRG"));
+  const auto executable =
+      VS::test_support::Required(VS::Extract::ReadSource(root, "SLUS_010.40"));
+  const auto limb_names =
+      VS::test_support::Required(VS::Extract::ReadLimbDisplayNames(battle));
+  const auto items = VS::test_support::Required(
+      content::ParseItems(Read(root / "catalogs" / "items" / "items.csv")));
+  const auto actions = VS::test_support::Required(content::ParseActionCatalog(
+      Read(root / VS::Platform::Utf8Path(content::kActionsPath)),
+      Read(root / VS::Platform::Utf8Path(content::kActionHitsPath))));
+  const auto imported =
+      VS::test_support::Required(VS::Extract::ImportEnemyGraph(
+          sources, identities,
+          {battle, executable, store->Entries(), items, actions, limb_names}));
+  const auto graph = ReloadSourceGraph(*store, imported);
+  CHECK(graph.Definitions().size() == 455);
+  CHECK(sources.zones.size() == 256);
+  for (std::size_t at = 0; at < sources.records.size(); ++at) {
+    const auto& record = sources.records.at(at);
+    const auto fields = VS::test_support::Required(
+        VS::Extract::enemy_source::ReadSourceFields(record.fields));
+    const auto& archetype =
+        sources.archetypes.at(fields.enemy.at("archetype").text);
+    CheckSourceGraphRecord(
+        graph, record, identities.at(at),
+        {battle, executable, store->Entries(), *archetype, actions},
+        imported.strings);
+    CHECK(Enemy(graph, identities.at(at).enemy).archetype ==
+          sources.canonical_archetypes.at(archetype->id));
+  }
 }
 
 TEST_CASE("Layer headers resolve legacy column aliases without ambiguity",

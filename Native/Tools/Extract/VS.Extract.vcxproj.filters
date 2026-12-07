@@ -66,6 +66,9 @@
     <ClCompile Include="src\EnemyEquipmentSource.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\EnemyGraphSource.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\EnemySource.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -199,6 +202,9 @@
       <Filter>include\Extract</Filter>
     </ClInclude>
     <ClInclude Include="include\Extract\EnemyEquipmentSource.hpp">
+      <Filter>include\Extract</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Extract\EnemyGraphSource.hpp">
       <Filter>include\Extract</Filter>
     </ClInclude>
     <ClInclude Include="include\Extract\EnemySource.hpp">
