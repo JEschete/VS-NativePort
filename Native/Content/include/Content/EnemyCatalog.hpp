@@ -24,7 +24,13 @@ inline constexpr std::string_view kEnemyPartsPath{
 inline constexpr std::string_view kEnemyDamageSharesPath{
     "catalogs/enemies/enemy-damage-shares.csv",
 };
-inline constexpr std::size_t kEnemyCatalogTableCount = 3;
+inline constexpr std::string_view kEnemyMobilitySetsPath{
+    "catalogs/enemies/enemy-mobility-sets.csv",
+};
+inline constexpr std::string_view kEnemyMobilityPartsPath{
+    "catalogs/enemies/enemy-mobility-parts.csv",
+};
+inline constexpr std::size_t kEnemyCatalogTableCount = 5;
 using EnemyCatalogTexts =
     // NOLINTNEXTLINE(whitespace/indent_namespace): wrapped array alias.
     std::array<std::string_view, kEnemyCatalogTableCount>;
@@ -66,8 +72,14 @@ struct EnemyPartDefinition {
   bool operator==(const EnemyPartDefinition&) const = default;
 };
 
-// Action bindings, mobility/target part references and AI parameters are not
-// yet implemented here.
+struct EnemyMobilityPart {
+  std::string part;
+  // Planning always reads the part; live cripple checks can exclude it.
+  bool status_check = true;
+  bool operator==(const EnemyMobilityPart&) const = default;
+};
+
+// Action bindings and AI parameters are not yet implemented here.
 struct EnemyDefinition {
   std::string id;
   SpeciesRef species;
@@ -79,6 +91,8 @@ struct EnemyDefinition {
   EnemyMovement movement;
   std::uint32_t status_immunities = 0;
   std::vector<EnemyPartDefinition> parts;
+  std::vector<EnemyMobilityPart> mobility;
+  std::string default_target_part;
 };
 
 struct EnemyRef {
@@ -96,7 +110,8 @@ struct EnemyCatalogDependencies {
 
 class EnemyCatalog {
  public:
-  // Texts follow EnemyCatalogSources: enemies, part stats, damage shares.
+  // Texts follow EnemyCatalogSources: enemies, part stats, damage shares,
+  // mobility sets and their ordered part bindings.
   [[nodiscard]] static std::expected<EnemyCatalog, std::string> Parse(
       const EnemyCatalogTexts& texts, EnemyCatalogDependencies dependencies,
       const NativeTextCatalog& names, const SpeciesBodyResolver& resolve_body);
@@ -127,6 +142,8 @@ class EnemyCatalog {
 [[nodiscard]] const TableSpec& EnemyTableSpec();
 [[nodiscard]] const TableSpec& EnemyPartTableSpec();
 [[nodiscard]] const TableSpec& EnemyDamageShareTableSpec();
+[[nodiscard]] const TableSpec& EnemyMobilitySetTableSpec();
+[[nodiscard]] const TableSpec& EnemyMobilityPartTableSpec();
 [[nodiscard]] std::array<CatalogTableSource, kEnemyCatalogTableCount>
 EnemyCatalogSources();
 

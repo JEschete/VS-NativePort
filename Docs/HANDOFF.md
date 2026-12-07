@@ -2,7 +2,7 @@
 
 ## Current state
 
-Verified code revision: `main` at `a327a95fa07c5d64b8111ad6498796087f30116a`.
+Verified code revision: `main` at `e5228645ec54f99078e0be1b42c299425bce3629`.
 The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including its blockers.
 It remains open: catalog prerequisites do not establish production enemy or typed zone adoption.
@@ -77,11 +77,15 @@ The [enemy scalar checkpoint](https://github.com/JEschete/VS-NativePort/issues/1
 adds `EnemyCatalog`, integrating the validator with owned species/loadout/loot/
 equipment dependencies and inherited initial stats, movement and status scalars, native-text
 name overrides and body-validated archetype overrides.
-Current work adds inherited named-part statistics and directed DP-splash maps, using the same
+The [part-map checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7469378795)
+adds inherited named-part statistics and directed DP-splash maps, using the same
 enemy inheritance graph and requiring complete body-plan coverage. Zero-HP parts remain present;
 damage shares stay sparse, preserve direction and need not sum to 100.
-This is not the complete EnemyDef model: mobility/target references, actions/animations and AI
-parameters remain. Next complete those models and Spawn loading, then source producers and adoption.
+Current work adds replaceable semantic mobility arrays and default-target bindings. Imported
+zero mobility indices must retain a first-part reference for planning with live status checks
+disabled; treating them as absent would change the existing planning behavior.
+This is not the complete EnemyDef model: actions/animations and AI parameters remain. Next
+complete those models and Spawn loading, then source producers and adoption.
 Final supplied part stats must not receive material bonuses again. Mutable instances belong to the existing
 player equipment system.
 

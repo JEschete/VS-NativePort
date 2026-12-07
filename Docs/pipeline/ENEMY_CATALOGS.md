@@ -4,10 +4,10 @@
 
 ## Enemy definitions
 
-`Content::EnemyCatalog` owns inherited enemy scalars/part maps and their species/body-plan,
+`Content::EnemyCatalog` owns inherited enemy scalars/part maps, mobility/target bindings and their species/body-plan,
 equipment, loadout and loot catalogs. This is a partial EnemyDef implementation under
-[#199](https://github.com/JEschete/VS-NativePort/issues/199): mobility/target
-part references, action/animation bindings and AI parameters are still pending.
+[#199](https://github.com/JEschete/VS-NativePort/issues/199): action/animation bindings
+and AI parameters are still pending.
 It is not yet a source converter, production `DataStore` registration or actor builder.
 
 `catalogs/enemies/enemies.csv` has these columns:
@@ -23,6 +23,8 @@ It is not yet a source converter, production `DataStore` registration or actor b
 | `recovery_delay_bonus` | Added to applicable action delays before their 256/35 battle-update scaling. |
 | `movement_class,walk_speed,gait_class,run_speed` | Named walking/alternate capability sets and speeds before the existing 9/10 spawn scaling. Exact flight/drop walking gaits also control initial placement; alternate gaits do not. |
 | `status_immunities` | Shared named status flags; spell-immunity also starts active under the native spawn rule. |
+| `mobility` | Ordered mobility-array identity; blank inherits, `none` clears, a present array replaces rather than merges. Required after inheritance. |
+| `default_target_part` | Semantic body-plan part used for whole-actor targeting; required after inheritance. |
 
 Layers merge before scalar inheritance; blank values inherit, explicit zero/`none` overrides.
 Species name/archetype defaults resolve after inheritance. All numeric/capability/status fields
@@ -38,7 +40,7 @@ and body dependencies revalidate even on a SQL cache hit; body resolution is reu
 one load. Missing references, incomplete rows, cycles, incompatible bodies and equipment/loot
 graphs fail with source-row context before publication.
 
-`EnemyCatalogSources` registers the enemy, part and damage-share schemas with the existing
+`EnemyCatalogSources` registers the enemy, part, damage-share and mobility schemas with the existing
 layer/SQLite compiler. Dense enemy
 handles are catalog-owned; copying a snapshot retains its handles, unrelated catalogs reject
 them, and loading new layers does not mutate an earlier snapshot. The future complete enemy
@@ -69,6 +71,36 @@ part-count-squared matrix. Values may exceed 100 and need not sum to 100. `Distr
 applies the source part's shares to each target's HP and armor DP for the native splash categories;
 the actor's HP loses the original hit once. Other action categories retain their even, selected-part
 or no-distribution rules. These catalogs do not change that runtime code yet.
+
+### Mobility and default target
+
+| Table | Columns | Contract |
+|---|---|---|
+| `catalogs/enemies/enemy-mobility-sets.csv` | `id` | Replaceable ordered array identity; empty arrays are valid. |
+| `catalogs/enemies/enemy-mobility-parts.csv` | `id,set,order,part,status_check` | Stable patch identity, owning array, contiguous order from zero, semantic part and named `enabled`/`disabled` status participation. |
+
+Every referenced part must exist in each consuming enemy's body plan, even when `status_check`
+is disabled. Arrays preserve duplicates and order; there is no two-entry catalog limit.
+Unknown owners, missing sets, duplicate/gapped orders, invalid status names and missing body parts
+are errors. Patches apply before inheritance and typed binding; changes invalidate the compiled
+cache without modifying previously loaded snapshots. A child replaces the entire array by naming
+another set or `none`, not by appending to its parent's bindings.
+
+The split between the part reference and `status_check` preserves a proven native distinction:
+`RestoreMovement` and `RecoveredStatuses` in
+[StatusLifecycle.cpp](../../Native/Game/src/Battle/StatusLifecycle.cpp) ignore source mobility index zero,
+while `AdvanceSimulationStats` reads that same index as limb zero. `DeriveLimbInjuryStatuses`
+also reads both indices before excluding zero from the cripple-status decision.
+Import therefore retains each zero as a reference to the body's first part with `status_check`
+disabled, not as an omitted entry. Nonzero source references enable the check. Planning evaluates
+the ordered part references regardless of this flag; live cripple checks use enabled entries.
+The first source binding's enabled state also gates player-specific limb-status recovery.
+An explicitly empty native array has no bindings; it is not equivalent to two imported zero entries.
+
+`default_target_part` is independently inherited and validated. It does not use the mobility zero
+sentinel: original target index zero denotes the body's first part. The native targeting, action
+preview and presentation paths currently retain their numeric interfaces; these catalog bindings
+do not yet migrate those runtime consumers or widen their part counts.
 
 ## Species
 

@@ -43,6 +43,8 @@ enum Column : std::size_t {
   kGait,
   kRunSpeed,
   kImmunities,
+  kMobility,
+  kTargetPart,
 };
 using BodyCounts = std::map<std::string, std::size_t, std::less<>>;
 constexpr std::size_t kOwner = 1;
@@ -61,6 +63,17 @@ struct JoinedRows {
   ShareRows shares;
 };
 using RowGroups = std::vector<std::vector<const TableRow*>>;
+using MobilitySets = std::map<std::string, std::vector<const TableRow*>>;
+enum MobilityColumn : std::size_t {
+  kMobilitySet = 1,
+  kMobilityOrder,
+  kMobilityPart,
+  kMobilityStatusCheck,
+};
+constexpr std::array<EnumValue, 2> kStatusChecks{{
+    {0, "disabled"},
+    {1, "enabled"},
+}};
 
 constexpr ColumnSpec Ref(std::string_view name, std::string_view target,
                          std::string_view description, bool clearable = false) {
@@ -86,6 +99,75 @@ ColumnSpec Flags(std::string_view name, std::span<const EnumValue> domain,
 std::uint64_t NextToken() {
   static std::atomic<std::uint64_t> next{1};
   return next.fetch_add(1, std::memory_order_relaxed);
+}
+
+std::expected<MobilitySets, std::string> ReadMobilitySets(
+    std::span<const TableRow> sets, std::span<const TableRow> parts) {
+  MobilitySets grouped;
+  for (const auto& row : sets) {
+    grouped.emplace(row.cells[kId], std::vector<const TableRow*>{});
+  }
+  for (const auto& row : parts) {
+    const auto owner = grouped.find(row.cells[kMobilitySet]);
+    if (owner == grouped.end()) {
+      return std::unexpected(
+          CellError(row.source, row.line, "set", "missing mobility set"));
+    }
+    owner->second.push_back(&row);
+  }
+  for (auto& [id, rows] : grouped) {
+    std::ranges::sort(rows, {}, [](const TableRow* row) {
+      return row->values[kMobilityOrder];
+    });
+    for (std::size_t index = 0; index < rows.size(); ++index) {
+      const auto& row = *rows[index];
+      if (row.values[kMobilityOrder] != static_cast<std::int64_t>(index)) {
+        return std::unexpected(
+            CellError(row.source, row.line, "order",
+                      "mobility set '" + id +
+                          "': duplicate or noncontiguous order; expected " +
+                          std::to_string(index)));
+      }
+    }
+  }
+  return grouped;
+}
+
+std::expected<void, std::string> BindPartReferences(
+    const TableRow& enemy, const BodyPlanDefinition& plan,
+    const MobilitySets& sets, EnemyDefinition& definition) {
+  const auto has_part = [&](std::string_view part) {
+    return std::ranges::find(plan.parts, part, &BodyPartDefinition::part) !=
+           plan.parts.end();
+  };
+  const auto& target = enemy.cells[kTargetPart];
+  if (!has_part(target)) {
+    return std::unexpected(
+        CellError(enemy.source, enemy.line, "default_target_part",
+                  "unknown body-plan part '" + target + "'"));
+  }
+  definition.default_target_part = target;
+  if (IsExplicitNoneReference(EnemyTableSpec().columns[kMobility],
+                              enemy.cells[kMobility])) {
+    return {};
+  }
+  const auto found = sets.find(enemy.cells[kMobility]);
+  if (found == sets.end()) {
+    return std::unexpected(CellError(enemy.source, enemy.line, "mobility",
+                                     "missing mobility set"));
+  }
+  for (const auto* row : found->second) {
+    const auto& part = row->cells[kMobilityPart];
+    if (!has_part(part)) {
+      return std::unexpected(CellError(row->source, row->line, "part",
+                                       "enemy '" + enemy.cells[kId] +
+                                           "': unknown body-plan part '" +
+                                           part + "'"));
+    }
+    definition.mobility.push_back(
+        {.part = part, .status_check = row->values[kMobilityStatusCheck] != 0});
+  }
+  return {};
 }
 
 std::expected<RowGroups, std::string> GroupJoinedRows(
@@ -311,7 +393,8 @@ void ReadStats(const TableRow& row, EnemyDefinition& definition) {
 std::expected<EnemyDefinition, std::string> ResolveEnemy(
     const TableRow& row, const EnemyCatalogDependencies& dependencies,
     const NativeTextCatalog& names, const SpeciesBodyResolver& resolve_body,
-    BodyCounts& bodies, const JoinedRows& joined) {
+    BodyCounts& bodies, const JoinedRows& joined,
+    const MobilitySets& mobility) {
   if (auto valid = CheckComplete(row); !valid) {
     return std::unexpected(valid.error());
   }
@@ -356,7 +439,9 @@ std::expected<EnemyDefinition, std::string> ResolveEnemy(
       .loot = *loot_ref,
       .stats = {},
       .movement = {},
-      .parts = {}};
+      .parts = {},
+      .mobility = {},
+      .default_target_part = {}};
   if (IsExplicitNoneReference(EnemyTableSpec().columns[kName],
                               row.cells[kName])) {
     definition.name.reset();
@@ -373,6 +458,10 @@ std::expected<EnemyDefinition, std::string> ResolveEnemy(
   auto parts = ResolveParts(row, *plan, joined);
   if (!parts) return std::unexpected(parts.error());
   definition.parts = std::move(*parts);
+  if (auto valid = BindPartReferences(row, *plan, mobility, definition);
+      !valid) {
+    return std::unexpected(valid.error());
+  }
   return definition;
 }
 
@@ -430,6 +519,15 @@ const TableSpec& EnemyTableSpec() {
       Flags("status_immunities", StatusFlags(),
             "Statuses the enemy cannot receive; spell-immunity also starts "
             "active."),
+      Ref("mobility", "enemy-mobility-sets",
+          "Ordered part bindings; replaces the parent array. None clears.",
+          true),
+      ColumnSpec{.name = "default_target_part",
+                 .type = ColumnType::kText,
+                 .references = {},
+                 .description = "Semantic body-plan part for whole-actor "
+                                "targeting; required after inheritance.",
+                 .optional = true},
   };
   static const TableSpec spec{
       .name = "enemies",
@@ -535,6 +633,53 @@ const TableSpec& EnemyDamageShareTableSpec() {
   return kSpec;
 }
 
+const TableSpec& EnemyMobilitySetTableSpec() {
+  static constexpr std::array kColumns{
+      ColumnSpec{.name = "id",
+                 .type = ColumnType::kId,
+                 .references = {},
+                 .description = "Stable replaceable mobility-array identity."},
+  };
+  static constexpr TableSpec kSpec{
+      .name = "enemy-mobility-sets",
+      .description = "Ordered semantic mobility arrays, including empty sets.",
+      .columns = kColumns,
+      .key = kKey};
+  return kSpec;
+}
+
+const TableSpec& EnemyMobilityPartTableSpec() {
+  static constexpr std::array kColumns{
+      ColumnSpec{.name = "id",
+                 .type = ColumnType::kId,
+                 .references = {},
+                 .description = "Stable mobility binding patch identity."},
+      ColumnSpec{.name = "set",
+                 .type = ColumnType::kReference,
+                 .references = "enemy-mobility-sets",
+                 .description = "Owning mobility array."},
+      ColumnSpec{.name = "order",
+                 .maximum = std::numeric_limits<std::uint32_t>::max(),
+                 .references = {},
+                 .description = "Evaluation order, contiguous from zero. "
+                                "Repeated part references are retained."},
+      ColumnSpec{.name = "part",
+                 .type = ColumnType::kId,
+                 .references = {},
+                 .description = "Semantic part, validated against every "
+                                "enemy body using the array."},
+      EnumColumn("status_check", kStatusChecks,
+                 "Enabled for live cripple checks. Planning always reads "
+                 "the part, including when this check is disabled."),
+  };
+  static constexpr TableSpec kSpec{
+      .name = "enemy-mobility-parts",
+      .description = "Ordered mobility part and status-participation bindings.",
+      .columns = kColumns,
+      .key = kKey};
+  return kSpec;
+}
+
 std::expected<EnemyCatalog, std::string> EnemyCatalog::FromRows(
     const Rows& rows, EnemyCatalogDependencies dependencies,
     const NativeTextCatalog& names, const SpeciesBodyResolver& resolve_body) {
@@ -546,13 +691,15 @@ std::expected<EnemyCatalog, std::string> EnemyCatalog::FromRows(
   if (!expanded) return std::unexpected(expanded.error());
   auto joined = InheritJoinedRows(*expanded, rows[1], rows[2]);
   if (!joined) return std::unexpected(joined.error());
+  const auto mobility = ReadMobilitySets(rows[3], rows[4]);
+  if (!mobility) return std::unexpected(mobility.error());
   EnemyCatalog catalog;
   catalog.m_dependencies_ = std::move(dependencies);
   BodyCounts bodies;
   for (std::size_t index = 0; index < expanded->rows.size(); ++index) {
     auto definition =
         ResolveEnemy(expanded->rows[index], catalog.m_dependencies_, names,
-                     resolve_body, bodies, (*joined)[index]);
+                     resolve_body, bodies, (*joined)[index], *mobility);
     if (!definition) return std::unexpected(definition.error());
     catalog.m_by_id_.push_back(
         static_cast<std::uint32_t>(catalog.m_definitions_.size()));
@@ -616,6 +763,9 @@ std::array<CatalogTableSource, kEnemyCatalogTableCount> EnemyCatalogSources() {
       {EnemyTableSpec(), Platform::Utf8Path(kEnemiesPath)},
       {EnemyPartTableSpec(), Platform::Utf8Path(kEnemyPartsPath)},
       {EnemyDamageShareTableSpec(), Platform::Utf8Path(kEnemyDamageSharesPath)},
+      {EnemyMobilitySetTableSpec(), Platform::Utf8Path(kEnemyMobilitySetsPath)},
+      {EnemyMobilityPartTableSpec(),
+       Platform::Utf8Path(kEnemyMobilityPartsPath)},
   }};
 }
 

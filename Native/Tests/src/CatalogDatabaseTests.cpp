@@ -1093,6 +1093,8 @@ std::vector<ArmorCells> EnemyRows() {
   SetEnemyCell(base, "walk_speed", "300");
   SetEnemyCell(base, "gait_class", "run");
   SetEnemyCell(base, "status_immunities", "poison|spell-immunity");
+  SetEnemyCell(base, "mobility", "mobility.training");
+  SetEnemyCell(base, "default_target_part", "core");
   ArmorCells child(base.size());
   SetEnemyCell(child, "id", "enemy.child");
   SetEnemyCell(child, "extends", "enemy.training");
@@ -1131,11 +1133,15 @@ EnemyTexts EnemyFixture(std::span<const ArmorCells> rows) {
       "id,enemy,source_part,target_part,percent\n"
       "share.head.head,enemy.training,head,head,100\n"
       "share.head.core,enemy.training,head,core,200\n",
+      "id\nmobility.training\nmobility.empty\n",
+      "id,set,order,part,status_check\n"
+      "mobility.training.head,mobility.training,1,head,enabled\n"
+      "mobility.training.core,mobility.training,0,core,disabled\n",
   };
 }
 
 content::EnemyCatalogTexts EnemyViews(const EnemyTexts& texts) {
-  return {texts[0], texts[1], texts[2]};
+  return {texts[0], texts[1], texts[2], texts[3], texts[4]};
 }
 
 content::EnemyCatalog Enemies(const EnemyTexts& texts) {
@@ -1202,6 +1208,113 @@ content::EnemyCatalog EnemiesFromDatabase(
   return std::move(*catalog);
 }
 }  // namespace
+
+TEST_CASE(
+    "Enemy mobility keeps semantic order and separate status participation",
+    "[enemy-part-bindings][enemy-catalog]") {
+  const auto catalog = Enemies(EnemyRows());
+  const std::vector<content::EnemyMobilityPart> expected{{"core", false},
+                                                         {"head", true}};
+  CHECK(Enemy(catalog, "enemy.training").mobility == expected);
+  CHECK(Enemy(catalog, "enemy.child").mobility == expected);
+  CHECK(Enemy(catalog, "enemy.child").default_target_part == "core");
+}
+
+TEST_CASE("Enemy mobility arrays replace inherit and explicitly clear",
+          "[enemy-part-bindings][enemy-catalog]") {
+  const auto replacement =
+      GENERATE("mobility.alternate", "mobility.empty", "none");
+  auto rows = EnemyRows();
+  SetEnemyCell(rows[0], "mobility", replacement);
+  SetEnemyCell(rows[0], "default_target_part", "head");
+  auto texts = EnemyFixture(rows);
+  texts[3] += "mobility.alternate\n";
+  texts[4] += "alternate.head,mobility.alternate,0,head,enabled\n";
+  const auto catalog = Enemies(texts);
+  const std::vector<content::EnemyMobilityPart> expected =
+      std::string_view(replacement) == "mobility.alternate"
+          ? std::vector<content::EnemyMobilityPart>{{"head", true}}
+          : std::vector<content::EnemyMobilityPart>{};
+  CHECK(Enemy(catalog, "enemy.child").mobility == expected);
+  CHECK(Enemy(catalog, "enemy.child").default_target_part == "head");
+  CHECK(Enemy(catalog, "enemy.training").mobility.size() == 2);
+  CHECK(Enemy(catalog, "enemy.training").default_target_part == "core");
+}
+
+TEST_CASE("Mobility arrays retain repeated bindings and more than two entries",
+          "[enemy-part-bindings][enemy-catalog]") {
+  auto texts = EnemyFixture(EnemyRows());
+  texts[4] +=
+      "mobility.repeat,mobility.training,2,core,enabled\n"
+      "mobility.sense,mobility.training,3,sense,enabled\n";
+  const auto catalog = Enemies(texts);
+  const std::vector<content::EnemyMobilityPart> expected{
+      {"core", false}, {"head", true}, {"core", true}, {"sense", true}};
+  CHECK(Enemy(catalog, "enemy.child").mobility == expected);
+}
+
+TEST_CASE("Enemy target and mobility bindings reject missing or unknown values",
+          "[enemy-part-bindings][enemy-catalog]") {
+  const auto [column, value] = GENERATE(table<std::string, std::string>({
+      {"default_target_part", ""},
+      {"default_target_part", "missing"},
+      {"mobility", ""},
+      {"mobility", "mobility.missing"},
+  }));
+  auto rows = EnemyRows();
+  SetEnemyCell(rows[1], column, value);
+  const auto refused = content::EnemyCatalog::Parse(
+      EnemyViews(EnemyFixture(rows)), EnemyDependencies(), SpeciesNames(),
+      SpeciesBody);
+  if (refused) FAIL("Invalid part binding was accepted");
+  CHECK(refused.error().contains(column));
+  CHECK(refused.error().contains("enemies.csv"));
+}
+
+TEST_CASE("Mobility rows reject orphans bad order and invalid status domains",
+          "[enemy-part-bindings][enemy-catalog]") {
+  const auto extra = GENERATE("orphan,mobility.missing,0,head,enabled\n",
+                              "duplicate,mobility.training,1,head,enabled\n",
+                              "gap,mobility.training,3,head,enabled\n",
+                              "negative,mobility.training,-1,head,enabled\n",
+                              "unknown,mobility.training,2,missing,enabled\n",
+                              "disabled,mobility.training,2,missing,disabled\n",
+                              "invalid,mobility.training,2,head,sometimes\n",
+                              "absent,mobility.training,2,head,\n");
+  auto texts = EnemyFixture(EnemyRows());
+  texts[4] += extra;
+  const auto refused = content::EnemyCatalog::Parse(
+      EnemyViews(texts), EnemyDependencies(), SpeciesNames(), SpeciesBody);
+  if (refused) FAIL("Invalid mobility row was accepted");
+  CHECK(refused.error().contains("enemy-mobility-parts.csv"));
+}
+
+TEST_CASE(
+    "Mobility SQL patches invalidate cache before inherited binding",
+    "[enemy-part-bindings][enemy-catalog][catalog-layers][catalog-cache]") {
+  const WorkshopRecipeRoot root;
+  WriteEnemies(root);
+  Layers(root);
+  auto database = EnemyDatabase(root);
+  const auto original = EnemiesFromDatabase(database);
+  Publish(database);
+  CHECK(EnemyDatabase(root).CacheHit());
+  Write(root.Root() / "mod" / content::kEnemyMobilityPartsPath,
+        "id,part,status_check\nmobility.training.core,head,enabled\n");
+  const auto changed_database = EnemyDatabase(root);
+  CHECK_FALSE(changed_database.CacheHit());
+  const auto changed = EnemiesFromDatabase(changed_database);
+  const std::vector<content::EnemyMobilityPart> expected{{"head", true},
+                                                         {"head", true}};
+  CHECK(Enemy(changed, "enemy.child").mobility == expected);
+  CHECK(Enemy(original, "enemy.child").mobility != expected);
+  Write(root.Root() / "mod" / content::kEnemyMobilityPartsPath,
+        "id,part\nmobility.training.core,deleted-part\n");
+  const auto refused = content::EnemyCatalog::Load(
+      EnemyDatabase(root), EnemyDependencies(), SpeciesNames(), SpeciesBody);
+  if (refused) FAIL("Patched unknown body part was accepted");
+  CHECK(refused.error().contains("deleted-part"));
+}
 
 TEST_CASE(
     "Enemy part statistics preserve zero HP signed ratings and body order",
