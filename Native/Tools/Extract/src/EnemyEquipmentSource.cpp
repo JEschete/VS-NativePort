@@ -27,133 +27,16 @@
 namespace VS::Extract {
 namespace {
 
-constexpr std::size_t kSourceLimbs = 6;
-constexpr std::size_t kSourceGems = 3;
-constexpr std::size_t kSourceParts = 16;
+using enemy_source::Cells;
+using enemy_source::Fields;
+using enemy_source::kSourceGems;
+using enemy_source::kSourceLimbs;
+using enemy_source::Overrides;
+using enemy_source::SourceFields;
 constexpr std::uint32_t kSourceGripItemOffset = 95;
 constexpr std::uint32_t kSourceGemItemOffset = 260;
 constexpr std::uint32_t kSourceArmorItemOffset = 126;
 enum EquipmentTable : std::size_t { kWeapons, kShields, kGemSets, kGemSockets };
-using Cells = std::vector<std::string>;
-using Overrides = std::map<std::string_view, std::string>;
-
-struct Field {
-  std::string text;
-  std::int64_t value = 0;
-};
-using Fields = std::map<std::string_view, Field>;
-
-std::expected<Fields, std::string> ReadFields(Content::ZoneTable table,
-                                              const Content::TableRow& row) {
-  const auto& spec = Content::ZoneTableSpec(table);
-  auto checked = Content::ReadTableRow(spec, row.cells, row.source, row.line);
-  if (!checked) return std::unexpected(checked.error());
-  Fields fields;
-  for (std::size_t at = 0; at < spec.columns.size(); ++at) {
-    const auto& column = spec.columns[at];
-    std::string text = checked->cells[at];
-    if (column.type == Content::ColumnType::kEnum) {
-      const auto domain =
-          Content::RowDomain(spec.columns, column, checked->cells);
-      const auto value = std::ranges::find(domain, checked->values[at],
-                                           &Content::EnumValue::code);
-      if (value != domain.end()) text = value->name;
-    } else if (column.type == Content::ColumnType::kFlags) {
-      text = Content::FormatFlags(
-          column.enumeration, static_cast<std::uint32_t>(checked->values[at]));
-    }
-    fields.emplace(column.name, Field{std::move(text), checked->values[at]});
-  }
-  return fields;
-}
-
-// NOLINTNEXTLINE(bugprone-exception-escape): std::map's noexcept move.
-struct SourceFields {
-  Fields enemy;
-  std::array<Fields, kSourceLimbs> limbs;
-  std::map<std::string, Fields, std::less<>> parts;
-};
-
-std::vector<std::string> PartSlots() {
-  std::vector<std::string> slots{"weapon.blade", "weapon.grip", "shield.base",
-                                 "accessory"};
-  for (const auto equipment : {"weapon", "shield"}) {
-    for (std::size_t at = 0; at < kSourceGems; ++at) {
-      slots.push_back(std::format("{}.gem{}", equipment, at + 1));
-    }
-  }
-  for (std::size_t at = 0; at < kSourceLimbs; ++at) {
-    slots.push_back(std::format("limb{}.armor", at));
-  }
-  return slots;
-}
-
-std::expected<SourceFields, std::string> ReadSourceFields(
-    const Content::ZoneEnemyFields& source) {
-  if (source.limbs.size() != kSourceLimbs ||
-      source.parts.size() != kSourceParts) {
-    return std::unexpected("enemy equipment import requires every source slot");
-  }
-  auto enemy = ReadFields(Content::ZoneTable::kEnemies, source.enemy);
-  if (!enemy) return std::unexpected(enemy.error());
-  SourceFields fields{.enemy = std::move(*enemy), .limbs = {}, .parts = {}};
-  const auto& owner = fields.enemy.at("id").text;
-  for (const auto& row : source.limbs) {
-    auto limb = ReadFields(Content::ZoneTable::kLimbs, row);
-    if (!limb) return std::unexpected(limb.error());
-    const auto at = static_cast<std::size_t>(limb->at("limb").value);
-    if (limb->at("enemy").text != owner || !fields.limbs.at(at).empty()) {
-      return std::unexpected(owner + ": foreign or repeated source limb");
-    }
-    fields.limbs.at(at) = std::move(*limb);
-  }
-  for (const auto& row : source.parts) {
-    auto part = ReadFields(Content::ZoneTable::kParts, row);
-    if (!part) return std::unexpected(part.error());
-    const auto slot = part->at("part").text;
-    if (part->at("enemy").text != owner ||
-        !fields.parts.emplace(slot, std::move(*part)).second) {
-      return std::unexpected(owner + ": foreign or repeated equipment part");
-    }
-  }
-  for (const auto& slot : PartSlots()) {
-    if (!fields.parts.contains(slot)) {
-      return std::unexpected(owner + ": missing source part " + slot);
-    }
-  }
-  return fields;
-}
-
-std::string_view SourceColumn(std::string_view column) {
-  constexpr std::array kRenamed{std::pair{"range_x", "range"},
-                                std::pair{"attack_pitch", "attack_angle"},
-                                std::pair{"gem_capacity", "gem_slots"},
-                                std::pair{"effect", "gem_effects"}};
-  for (const auto& [native, source] : kRenamed) {
-    if (column == native) return source;
-  }
-  return column;
-}
-
-std::expected<Cells, std::string> Project(const Content::TableSpec& spec,
-                                          const Fields& fields,
-                                          const Overrides& overrides) {
-  Cells cells;
-  for (const auto& column : spec.columns) {
-    if (const auto found = overrides.find(column.name);
-        found != overrides.end()) {
-      cells.push_back(found->second);
-    } else if (const auto field = fields.find(SourceColumn(column.name));
-               field != fields.end()) {
-      cells.push_back(field->second.text);
-    } else {
-      return std::unexpected(std::format(
-          "{}: no import mapping for column '{}'", spec.name, column.name));
-    }
-  }
-  return cells;
-}
-
 std::uint32_t SubIdOffset(Content::ItemKind kind) {
   switch (kind) {
     case Content::ItemKind::kBlade:
@@ -295,7 +178,7 @@ class EquipmentImporter {
                                            const Fields& fields,
                                            Overrides overrides) {
     overrides.emplace("extends", "");
-    auto cells = Project(spec, fields, overrides);
+    auto cells = enemy_source::Project(spec, fields, overrides);
     if (!cells) return std::unexpected(cells.error());
     return Add(spec, std::move(*cells));
   }
@@ -515,7 +398,7 @@ std::expected<ImportedEnemyEquipment, std::string> ImportEnemyEquipment(
   }
   auto plans = Content::BodyPlanCatalog::Create({body});
   if (!plans) return std::unexpected(plans.error());
-  auto fields = ReadSourceFields(source);
+  auto fields = enemy_source::ReadSourceFields(source);
   if (!fields) return std::unexpected(fields.error());
   auto result =
       EquipmentImporter(*fields, binding, plans->Definitions().front(), items)

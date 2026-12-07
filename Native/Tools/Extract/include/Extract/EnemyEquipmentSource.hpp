@@ -7,16 +7,11 @@
 #include <vector>
 
 #include "Content/BodyPlanCatalog.hpp"
-#include "Content/CatalogDatabase.hpp"
 #include "Content/ItemCatalog.hpp"
 #include "Content/ZoneTables.hpp"
+#include "Extract/EnemySource.hpp"
 
 namespace VS::Extract {
-
-struct EnemySourceTable {
-  Content::CatalogTableSource source;
-  std::vector<std::vector<std::string>> rows;
-};
 
 struct EnemyEquipmentBinding {
   std::string enemy;

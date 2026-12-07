@@ -1,16 +1,57 @@
 #pragma once
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <functional>
+#include <map>
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
+#include <vector>
 
 #include "Content/ActorArchetype.hpp"
+#include "Content/CatalogDatabase.hpp"
 #include "Content/EnemyCatalog.hpp"
+#include "Content/ZoneTables.hpp"
 #include "Extract/ConverterBatch.hpp"
 
 namespace VS::Extract {
+
+struct EnemySourceTable {
+  Content::CatalogTableSource source;
+  std::vector<std::vector<std::string>> rows;
+};
+
+namespace enemy_source {
+inline constexpr std::size_t kSourceLimbs = 6;
+inline constexpr std::size_t kSourceGems = 3;
+inline constexpr std::size_t kSourceParts = 16;
+using Cells = std::vector<std::string>;
+using Overrides = std::map<std::string_view, std::string>;
+
+struct Field {
+  std::string text;
+  std::int64_t value = 0;
+};
+using Fields = std::map<std::string_view, Field>;
+
+// NOLINTNEXTLINE(bugprone-exception-escape): std::map's noexcept move.
+struct SourceFields {
+  Fields enemy;
+  std::array<Fields, kSourceLimbs> limbs;
+  std::map<std::string, Fields, std::less<>> parts;
+};
+
+// Revalidates complete source rows and normalizes named enum/flag cells.
+[[nodiscard]] std::expected<SourceFields, std::string> ReadSourceFields(
+    const Content::ZoneEnemyFields& source);
+[[nodiscard]] std::expected<Cells, std::string> Project(
+    const Content::TableSpec& spec, const Fields& fields,
+    const Overrides& overrides);
+}  // namespace enemy_source
 
 // Import-only decoding. Room overrides, collision radius and waypoint gates
 // remain runtime inputs; original selectors stay in enemy import provenance.

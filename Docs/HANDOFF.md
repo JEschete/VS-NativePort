@@ -2,12 +2,12 @@
 
 ## Current state
 
-Starting revision: `main` at `1369b1acd008323a075f6d11a67dfa7620e42434`.
+Starting revision: `main` at `14d1b9aaa57a40ba9820c93d7c5edfd53c0be3eb`.
 The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including blockers.
 It remains open. Publication, exact-revision CI and verification evidence belong
 on [the issue](https://github.com/JEschete/VS-NativePort/issues/199).
-The [pending-graph preflight checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7479385940)
+The [special-animation checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7479663719)
 is published.
 
 - Maintained-code prerequisites #559/#531/#572, dependency tracking #567,
@@ -29,7 +29,10 @@ is published.
   Items/materials/actions remain shared.
 - `DecodeZoneEnemyFields` reuses original layouts without a CSV round trip.
   It retains every limb/equipment slot with source-domain/action/reserved-byte
-  checks. These are import rows, not native definitions.
+  checks, plus original kind and packed AI metadata for preset/provenance use.
+  Shared `Extract::enemy_source` validation/projection is reused by equipment
+  import and available for definition emission. These are import rows, not
+  native definitions.
 - AI, actor-policy and equipment importers emit explicit native values using
   supplied semantic identities and concrete resource bindings. Equipment retains
   final stats, socket holes, ordered rational drops and consumed unarmed labels.

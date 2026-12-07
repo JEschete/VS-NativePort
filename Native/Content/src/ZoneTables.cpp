@@ -2280,9 +2280,17 @@ std::expected<ZoneEnemyFields, std::string> DecodeEnemyFields(
   if (!limbs) return std::unexpected(limbs.error());
   auto parts = FieldRows(ZoneTable::kParts, part_cells, enemy.id);
   if (!parts) return std::unexpected(parts.error());
-  return ZoneEnemyFields{.enemy = std::move(*scalar),
-                         .limbs = std::move(*limbs),
-                         .parts = std::move(*parts)};
+  const Field& kind = FieldOf(LayoutOf(ZoneTable::kEnemies), kKindColumn);
+  constexpr Field kAiSettings{.column = "ai_settings",
+                              .offset = enemy_layout::kAiTiming,
+                              .size = kWordBytes};
+  return ZoneEnemyFields{
+      .enemy = std::move(*scalar),
+      .limbs = std::move(*limbs),
+      .parts = std::move(*parts),
+      .source_kind = static_cast<std::uint16_t>(ReadField(enemy.data, kind)),
+      .source_ai_settings =
+          static_cast<std::uint32_t>(ReadField(enemy.data, kAiSettings))};
 }
 
 }  // namespace

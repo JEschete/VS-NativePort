@@ -147,6 +147,9 @@ struct ZoneEnemyFields {
   TableRow enemy;
   std::vector<TableRow> limbs;
   std::vector<TableRow> parts;
+  // Import provenance and preset decoding, not authored gameplay selectors.
+  std::uint16_t source_kind = 0;
+  std::uint32_t source_ai_settings = 0;
 };
 
 // Import-only field decoding through the original table layouts, without

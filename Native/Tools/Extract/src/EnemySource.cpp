@@ -7,6 +7,7 @@
 #include <format>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "Content/ShpModelFiles.hpp"
 #include "Extract/RoomNaming.hpp"
@@ -233,5 +234,114 @@ ImportEnemyAnimationBinding(const SourceFile& battle,
   }
   return ImportedEnemyAnimationBinding{id, bank->animation.source};
 }
+
+namespace enemy_source {
+namespace {
+
+std::expected<Fields, std::string> ReadFields(Content::ZoneTable table,
+                                              const Content::TableRow& row) {
+  const auto& spec = Content::ZoneTableSpec(table);
+  auto checked = Content::ReadTableRow(spec, row.cells, row.source, row.line);
+  if (!checked) return std::unexpected(checked.error());
+  Fields fields;
+  for (std::size_t at = 0; at < spec.columns.size(); ++at) {
+    const auto& column = spec.columns[at];
+    std::string text = checked->cells[at];
+    if (column.type == Content::ColumnType::kEnum) {
+      const auto domain =
+          Content::RowDomain(spec.columns, column, checked->cells);
+      const auto value = std::ranges::find(domain, checked->values[at],
+                                           &Content::EnumValue::code);
+      if (value != domain.end()) text = value->name;
+    } else if (column.type == Content::ColumnType::kFlags) {
+      text = Content::FormatFlags(
+          column.enumeration, static_cast<std::uint32_t>(checked->values[at]));
+    }
+    fields.emplace(column.name, Field{std::move(text), checked->values[at]});
+  }
+  return fields;
+}
+
+std::vector<std::string> PartSlots() {
+  std::vector<std::string> slots{"weapon.blade", "weapon.grip", "shield.base",
+                                 "accessory"};
+  for (const auto equipment : {"weapon", "shield"}) {
+    for (std::size_t at = 0; at < kSourceGems; ++at) {
+      slots.push_back(std::format("{}.gem{}", equipment, at + 1));
+    }
+  }
+  for (std::size_t at = 0; at < kSourceLimbs; ++at) {
+    slots.push_back(std::format("limb{}.armor", at));
+  }
+  return slots;
+}
+
+std::string_view SourceColumn(std::string_view column) {
+  constexpr std::array kRenamed{std::pair{"range_x", "range"},
+                                std::pair{"attack_pitch", "attack_angle"},
+                                std::pair{"gem_capacity", "gem_slots"},
+                                std::pair{"effect", "gem_effects"}};
+  for (const auto& [native, source] : kRenamed) {
+    if (column == native) return source;
+  }
+  return column;
+}
+}  // namespace
+
+std::expected<SourceFields, std::string> ReadSourceFields(
+    const Content::ZoneEnemyFields& source) {
+  if (source.limbs.size() != kSourceLimbs ||
+      source.parts.size() != kSourceParts) {
+    return std::unexpected("enemy import requires every source slot");
+  }
+  auto enemy = ReadFields(Content::ZoneTable::kEnemies, source.enemy);
+  if (!enemy) return std::unexpected(enemy.error());
+  SourceFields fields{.enemy = std::move(*enemy), .limbs = {}, .parts = {}};
+  const auto& owner = fields.enemy.at("id").text;
+  for (const auto& row : source.limbs) {
+    auto limb = ReadFields(Content::ZoneTable::kLimbs, row);
+    if (!limb) return std::unexpected(limb.error());
+    const auto at = static_cast<std::size_t>(limb->at("limb").value);
+    if (limb->at("enemy").text != owner || !fields.limbs.at(at).empty()) {
+      return std::unexpected(owner + ": foreign or repeated source limb");
+    }
+    fields.limbs.at(at) = std::move(*limb);
+  }
+  for (const auto& row : source.parts) {
+    auto part = ReadFields(Content::ZoneTable::kParts, row);
+    if (!part) return std::unexpected(part.error());
+    const auto slot = part->at("part").text;
+    if (part->at("enemy").text != owner ||
+        !fields.parts.emplace(slot, std::move(*part)).second) {
+      return std::unexpected(owner + ": foreign or repeated equipment part");
+    }
+  }
+  for (const auto& slot : PartSlots()) {
+    if (!fields.parts.contains(slot)) {
+      return std::unexpected(owner + ": missing source part " + slot);
+    }
+  }
+  return fields;
+}
+
+std::expected<Cells, std::string> Project(const Content::TableSpec& spec,
+                                          const Fields& fields,
+                                          const Overrides& overrides) {
+  Cells cells;
+  for (const auto& column : spec.columns) {
+    if (const auto found = overrides.find(column.name);
+        found != overrides.end()) {
+      cells.push_back(found->second);
+    } else if (const auto field = fields.find(SourceColumn(column.name));
+               field != fields.end()) {
+      cells.push_back(field->second.text);
+    } else {
+      return std::unexpected(std::format(
+          "{}: no import mapping for column '{}'", spec.name, column.name));
+    }
+  }
+  return cells;
+}
+}  // namespace enemy_source
 
 }  // namespace VS::Extract

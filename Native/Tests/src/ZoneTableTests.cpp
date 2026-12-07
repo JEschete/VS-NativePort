@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -16,6 +17,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "Actors/ActorPlacement.hpp"
+#include "Actors/CharacterInit.hpp"
 #include "Battle/Ai/FrameUpdate.hpp"
 #include "Battle/Ai/GroundNavigation.hpp"
 #include "Content/ActionCatalog.hpp"
@@ -336,6 +338,23 @@ TEST_CASE("Direct enemy source fields round-trip every template byte",
   CHECK(CompleteFieldTexts(ReadBack(texts), ActionReader()) == texts);
 }
 
+TEST_CASE("Direct enemy fields retain original kind and unsigned AI provenance",
+          "[enemy-fields-import][znd]") {
+  auto zones = SampleZones();
+  auto& data = zones.front().enemies.front().data;
+  data[0] = std::byte{0xDC};
+  data[1] = std::byte{0xFE};
+  data[0x2C] = std::byte{0xFC};
+  data[0x2D] = std::byte{0xFF};
+  data[0x2E] = std::byte{0xFF};
+  data[0x2F] = std::byte{0xFF};
+  const auto fields =
+      Required(content::DecodeZoneEnemyFields(zones, ActionReader()));
+  REQUIRE(fields.size() == 2);
+  CHECK(fields.front().source_kind == 0xFEDC);
+  CHECK(fields.front().source_ai_settings == 0xFFFFFFFC);
+}
+
 TEST_CASE("Direct enemy source fields refuse unpreserved or unresolved data",
           "[enemy-fields-import][znd]") {
   auto zones = SampleZones();
@@ -362,6 +381,23 @@ TEST_CASE("Direct enemy source fields refuse unpreserved or unresolved data",
   }
 }
 
+namespace {
+void CheckSourceFieldProvenance(
+    const std::vector<content::ZoneRecord>& zones,
+    const std::vector<content::ZoneEnemyFields>& fields) {
+  std::size_t index = 0;
+  for (const auto& zone : zones) {
+    for (const auto& enemy : zone.enemies) {
+      const auto source = std::bit_cast<VS::Actors::CharacterInit>(enemy.data);
+      const auto& field = fields.at(index++);
+      CHECK(field.source_kind == source.sub_type);
+      CHECK(field.source_ai_settings ==
+            std::bit_cast<std::uint32_t>(source.ai_settings));
+    }
+  }
+}
+}  // namespace
+
 TEST_CASE("Direct enemy fields preserve every original source template",
           "[enemy-fields-import][extract]") {
   const auto models = VS::test_support::ExtractedModels();
@@ -381,6 +417,7 @@ TEST_CASE("Direct enemy fields preserve every original source template",
   const auto fields = Required(content::DecodeZoneEnemyFields(zones, read));
   CHECK(zones.size() == 256);
   CHECK(fields.size() == 455);
+  CheckSourceFieldProvenance(zones, fields);
   const auto texts = CompleteFieldTexts(zones, read);
   const content::ZoneTableReader reload =
       [&texts, &read](
