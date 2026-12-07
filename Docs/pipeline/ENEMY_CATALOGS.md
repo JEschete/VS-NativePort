@@ -152,9 +152,9 @@ equipment, mutable-instance and source-provenance contracts.
 
 ## Body plans
 
-`Content::BodyPlanCatalog` owns ordered semantic part definitions for species. This is a native
-catalog contract, not yet a source converter or production actor binding. `SpeciesCatalog` resolves
-its actual archetype bodies and calls `ValidateBodyPlanSkeleton` before publication.
+`Content::BodyPlanCatalog` owns ordered semantic parts. [Source import](ENEMY_BINDINGS.md#source-body-plans)
+preserves original bindings; aggregate conversion and actor adoption remain open.
+`SpeciesCatalog` validates actual archetype skeletons before publication.
 
 | Table | Columns | Contract |
 |---|---|---|

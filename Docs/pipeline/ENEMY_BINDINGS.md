@@ -229,6 +229,29 @@ Returned dependencies include BATTLE, SLUS, ZND, the archetype/body and selected
 secondary SHP/special SEQ sources. Before publication, the aggregate converter
 must hash them and include the transitive resource/equipment/text dependencies,
 validate the complete pending graph against real producers, and publish it
-transactionally through existing ownership rules. Semantic identity generation,
-species/body-plan emission and this aggregate transaction remain separate work;
-per-record row emission does not establish runtime adoption.
+transactionally through existing ownership rules. Aggregate semantic identities,
+species/table emission and this transaction remain separate work; per-record
+row emission does not establish runtime adoption.
+
+## Source body plans
+
+`ReadLimbDisplayNames` shares the bounded BATTLE label reader with asset labeling:
+the original pointer table, plain-text bounds/termination checks and removal of
+the leading UI marker have one implementation. A graph importer requires this
+source; optional informational labeling retains its existing missing-file policy.
+
+`ImportEnemyBodyPlan` projects a typed SHP body and those labels into all six
+source-ordered parts. As in native spawning, the first bone whose **low** limb
+nibble is source index plus one supplies the anchor and name tag. High-nibble
+matches and later duplicates do not replace it. An untagged part retains bone
+zero and empty name, even if bone zero itself has a different tag. A tagged bone
+with name zero retains its actual anchor and empty name. Missing skeletons,
+out-of-range selected name tags and a nonempty source name zero fail.
+
+Part keys derive from labels, expanding `R.ARM`, `L.ARM`, `R.LEG` and `L.LEG` to
+`right-arm`, `left-arm`, `right-leg` and `left-leg`. Empty labels use `unlabeled`;
+collisions take the next free `-2`, `-3` suffix in source order. This identifies
+distinct parts without inventing anatomy, removing zero/unnamed parts or using
+their displayed names as deduplication keys. Display text remains the original
+label. The caller supplies a semantic body-plan ID and owns BATTLE/body
+dependencies; a skeleton anchor is not a glTF scene-node index.

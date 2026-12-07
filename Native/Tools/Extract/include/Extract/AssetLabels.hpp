@@ -9,6 +9,8 @@
 
 namespace VS::Extract {
 
+struct SourceFile;
+
 struct AssetLabelReport {
   std::size_t written = 0;
   std::size_t unchanged = 0;
@@ -22,6 +24,10 @@ struct AssetLabelReport {
 
 [[nodiscard]] std::expected<std::vector<std::string>, std::string>
 ReadItemDisplayNames(const std::filesystem::path& root);
+
+// Bounded original BATTLE limb labels, without the leading UI marker.
+[[nodiscard]] std::expected<std::vector<std::string>, std::string>
+ReadLimbDisplayNames(const SourceFile& battle);
 
 // Adds optional display_name metadata without reconverting assets or changing
 // gameplay fields. Existing labels survive unless refresh is requested.

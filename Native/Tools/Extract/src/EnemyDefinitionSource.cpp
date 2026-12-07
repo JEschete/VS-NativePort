@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <format>
 #include <iterator>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -22,6 +23,23 @@ using enemy_source::kSourceLimbs;
 using enemy_source::Overrides;
 using enemy_source::SourceFields;
 constexpr std::size_t kSourceActions = 4;
+constexpr std::uint8_t kSourceLowLimbMask = 0x0F;
+
+std::string PartKey(std::string_view name, std::set<std::string>& used) {
+  auto base = Content::ActionSlug(name);
+  constexpr std::array kSides{
+      std::pair{"r-arm", "right-arm"}, std::pair{"l-arm", "left-arm"},
+      std::pair{"r-leg", "right-leg"}, std::pair{"l-leg", "left-leg"}};
+  for (const auto& [source, native] : kSides) {
+    if (base == source) base = native;
+  }
+  if (base.empty()) base = "unlabeled";
+  auto key = base;
+  for (std::size_t repeat = 2; !used.insert(key).second; ++repeat) {
+    key = std::format("{}-{}", base, repeat);
+  }
+  return key;
+}
 
 std::expected<Overrides, std::string> AiOverrides(
     const Content::EnemyAiParameters& ai) {
@@ -308,6 +326,47 @@ class DefinitionImporter {
 };
 
 }  // namespace
+
+std::expected<Content::BodyPlanDefinition, std::string> ImportEnemyBodyPlan(
+    std::string_view id, const Content::ShpModelDocument& body,
+    std::span<const std::string> limb_names) {
+  if (limb_names.empty() || !limb_names.front().empty()) {
+    return std::unexpected(
+        "enemy body import requires the empty source name zero");
+  }
+  Content::BodyPlanDefinition plan{.id = std::string(id), .parts = {}};
+  std::set<std::string> used;
+  const auto& bones = body.shp.bones;
+  for (std::size_t at = 0; at < kSourceLimbs; ++at) {
+    const auto bone =
+        std::ranges::find(bones, at + 1, [](const Content::ShpBone& value) {
+          return value.limb_ids & kSourceLowLimbMask;
+        });
+    std::uint32_t anchor = 0;
+    std::string name;
+    if (bone != bones.end()) {
+      if (bone->tag >= limb_names.size()) {
+        return std::unexpected(std::format(
+            "{}: limb {} has unknown source name {}", id, at, bone->tag));
+      }
+      anchor = static_cast<std::uint32_t>(std::distance(bones.begin(), bone));
+      name = limb_names[bone->tag];
+    }
+    auto key = PartKey(name, used);
+    plan.parts.push_back({.id = plan.id + "." + key,
+                          .part = std::move(key),
+                          .order = static_cast<std::uint32_t>(at),
+                          .bone = anchor,
+                          .name = std::move(name)});
+  }
+  if (auto checked = Content::ValidateBodyPlanSkeleton(plan, bones.size());
+      !checked) {
+    return std::unexpected(checked.error());
+  }
+  auto checked = Content::BodyPlanCatalog::Create({std::move(plan)});
+  if (!checked) return std::unexpected(checked.error());
+  return checked->Definitions().front();
+}
 
 std::expected<ImportedEnemyDefinition, std::string> ImportEnemyDefinition(
     const Content::ZoneEnemyFields& source,

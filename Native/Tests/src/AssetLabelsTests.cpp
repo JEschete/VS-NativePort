@@ -15,15 +15,20 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include "Actors/Skeleton.hpp"
 #include "Content/ActorArchetype.hpp"
 #include "Content/CatalogTable.hpp"
 #include "Content/ConversionManifest.hpp"
+#include "Content/ConvertedZones.hpp"
+#include "Content/DataStore.hpp"
 #include "Content/JsonText.hpp"
+#include "Content/ShpModelFiles.hpp"
 #include "Content/WorkshopRecipes.hpp"
 #include "Content/ZoneTables.hpp"
 #include "Extract/AssetLabels.hpp"
 #include "Extract/ConversionManifestWriter.hpp"
 #include "Extract/ConverterBatch.hpp"
+#include "Extract/EnemyDefinitionSource.hpp"
 #include "Extract/WorkshopAuthoring.hpp"
 #include "Extract/WorkshopRecipeConversion.hpp"
 #include "TestSupport/ModelFixtures.hpp"
@@ -525,6 +530,120 @@ TEST_CASE("Limb captions name the body part the target labels show",
       {{.path = "BATTLE/BATTLE.PRG", .bytes = std::vector<std::byte>(16)}});
   WriteZone(truncated.Root(), Zone());
   CHECK_FALSE(extract::LabelNativeAssets(truncated.Root()));
+}
+
+namespace {
+content::ShpModelDocument BodyPlanSourceFixture() {
+  content::ShpModelDocument body;
+  body.id = "model.fixture";
+  body.shp.bones = {
+      {.tag = 3, .limb_ids = 0xF0}, {.tag = 1, .limb_ids = 0xF1},
+      {.tag = 2, .limb_ids = 2},    {.tag = 3, .limb_ids = 2},
+      {.tag = 2, .limb_ids = 3},    {.tag = 0, .limb_ids = 4},
+  };
+  return body;
+}
+
+void CheckSourceBodyPlan(const content::BodyPlanDefinition& plan,
+                         const content::ShpModelDocument& body,
+                         std::span<const std::string> names) {
+  std::vector<VS::Actors::BoneLabels> labels;
+  for (const auto& bone : body.shp.bones) {
+    labels.push_back({bone.tag, bone.limb_ids, bone.auxiliary_tag});
+  }
+  REQUIRE(plan.parts.size() == 6);
+  for (std::size_t at = 0; at < plan.parts.size(); ++at) {
+    const auto bone =
+        VS::Actors::FindBoneTag(labels, static_cast<std::int32_t>(at),
+                                VS::Actors::BoneTagKind::kLowLimb);
+    const auto& part = plan.parts.at(at);
+    CHECK(part.bone == bone.value_or(0));
+    CHECK(part.order == at);
+    CHECK(part.name == (bone ? names[labels.at(*bone).tag] : names.front()));
+  }
+}
+
+void CheckSourceArchetypePlan(const content::DataStore& store,
+                              const content::ZoneEnemyRecord& enemy,
+                              std::span<const std::string> names) {
+  CAPTURE(enemy.id);
+  const auto archetype =
+      Required(content::LoadActorArchetypeDefinition(store, enemy.archetype));
+  if (!archetype->body) FAIL("Missing source body");
+  const auto plan = Required(extract::ImportEnemyBodyPlan(
+      "bodyplan.fixture", *archetype->body, names));
+  CheckSourceBodyPlan(plan, *archetype->body, names);
+}
+}  // namespace
+
+TEST_CASE(
+    "Shared limb name decoding preserves labels and rejects malformed sources",
+    "[asset-labels][enemy-body-import]") {
+  const auto names = Required(extract::ReadLimbDisplayNames(LimbNameProgram()));
+  REQUIRE(names.size() == 20);
+  CHECK(names.front().empty());
+  CHECK(names.at(1) == "PART1");
+  CHECK(names.back() == "PART19");
+  auto malformed = LimbNameProgram();
+  SECTION("truncated table") { malformed.bytes.resize(0x81E20); }
+  SECTION("pointer before image") { malformed.bytes.at(0x81E23) = std::byte{}; }
+  SECTION("non-text label") { malformed.bytes.at(0x110) = std::byte{1}; }
+  CHECK_FALSE(extract::ReadLimbDisplayNames(malformed));
+}
+
+TEST_CASE("Source body plans preserve native anchors and unlabeled parts",
+          "[enemy-body-import]") {
+  const auto body = BodyPlanSourceFixture();
+  const std::array<std::string, 4> names{"", "HEAD", "R.ARM", "TAIL"};
+  const auto plan =
+      Required(extract::ImportEnemyBodyPlan("bodyplan.fixture", body, names));
+  CheckSourceBodyPlan(plan, body, names);
+  CHECK(plan.parts.at(0).part == "head");
+  CHECK(plan.parts.at(1).part == "right-arm");
+  CHECK(plan.parts.at(2).part == "right-arm-2");
+  CHECK(plan.parts.at(3).part == "unlabeled");
+  CHECK(plan.parts.at(3).bone == 5);
+  CHECK(plan.parts.at(4).part == "unlabeled-2");
+  CHECK(plan.parts.at(5).part == "unlabeled-3");
+  CHECK(Required(extract::ImportEnemyBodyPlan("bodyplan.fixture", body,
+                                              names)) == plan);
+}
+
+TEST_CASE("Source body plans reject missing label and skeleton bindings",
+          "[enemy-body-import]") {
+  auto body = BodyPlanSourceFixture();
+  std::vector<std::string> names{"", "HEAD", "R.ARM", "TAIL"};
+  std::string id = "bodyplan.fixture";
+  SECTION("no skeleton") { body.shp.bones.clear(); }
+  SECTION("no labels") { names.clear(); }
+  SECTION("nonempty name zero") { names.at(0) = "Root"; }
+  SECTION("unresolved name") { body.shp.bones.at(1).tag = 4; }
+  SECTION("invalid plan ID") { id = "bad identity"; }
+  CHECK_FALSE(extract::ImportEnemyBodyPlan(id, body, names));
+}
+
+TEST_CASE(
+    "Every original enemy body plan matches native skeleton label selection",
+    "[enemy-body-import][extract]") {
+  const auto models = VS::test_support::ExtractedModels();
+  if (!models) SKIP("Extracted Native/data is unavailable");
+  const auto root = models->parent_path().parent_path();
+  content::DataStore::ScopedOverride restore;
+  REQUIRE(content::DataStore::OpenShared(root));
+  const auto* store = content::DataStore::Get();
+  if (store == nullptr) FAIL("Missing source store");
+  const auto battle = Required(extract::ReadSource(root, "BATTLE/BATTLE.PRG"));
+  const auto names = Required(extract::ReadLimbDisplayNames(battle));
+  const auto zones = Required(content::LoadConvertedZoneTables(*store));
+  std::size_t enemies = 0;
+  for (const auto& zone : *zones) {
+    for (const auto& enemy : zone.enemies) {
+      CheckSourceArchetypePlan(*store, enemy, names);
+      ++enemies;
+    }
+  }
+  CHECK(zones->size() == 256);
+  CHECK(enemies == 455);
 }
 
 TEST_CASE("Shared model labels retain distinct enemy aliases",

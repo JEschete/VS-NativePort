@@ -259,41 +259,9 @@ Check LoadLimbNames(const fs::path& root, const RunStart& run,
   }
   auto source = ReadSource(root, kBattleProgramPath);
   if (!source) return std::unexpected(source.error());
-  const std::span<const std::byte> program = source->bytes;
-  if (program.size() < kLimbNamesAt + (kLimbNameCount * kPointerBytes)) {
-    return std::unexpected(
-        std::format("{}: no limb name table", kBattleProgramPath));
-  }
-  std::vector<std::string> loaded;
-  for (std::size_t index = 0; index < kLimbNameCount; ++index) {
-    const std::uint32_t address =
-        ReadPointer(program, kLimbNamesAt + (index * kPointerBytes));
-    const std::uint64_t at = std::uint64_t{address} - Core::kOverlayBase;
-    if (address < Core::kOverlayBase || at >= program.size()) {
-      return std::unexpected(
-          std::format("{}: limb name {} at {:08X} is outside "
-                      "the module",
-                      kBattleProgramPath, index, address));
-    }
-    const auto text = program.subspan(static_cast<std::size_t>(at));
-    const auto end = std::ranges::find(text, std::byte{});
-    std::string name;
-    for (auto byte = text.begin(); byte != end; ++byte) {
-      const auto code = std::to_integer<unsigned char>(*byte);
-      if (code < ' ' || code > '~') {
-        return std::unexpected(std::format("{}: limb name {} is not plain text",
-                                           kBattleProgramPath, index));
-      }
-      name += static_cast<char>(code);
-    }
-    if (end == text.end()) {
-      return std::unexpected(std::format("{}: limb name {} is unterminated",
-                                         kBattleProgramPath, index));
-    }
-    if (name.starts_with(kLimbNameMarker)) name.erase(0, 1);
-    loaded.push_back(std::move(name));
-  }
-  names.limb_names = std::move(loaded);
+  auto loaded = ReadLimbDisplayNames(*source);
+  if (!loaded) return std::unexpected(loaded.error());
+  names.limb_names = std::move(*loaded);
   return {};
 }
 
@@ -888,6 +856,44 @@ std::expected<std::string, std::string> DecodeAssetName(
   const auto first = text.find_first_not_of(' ');
   if (first == std::string::npos) return std::string{};
   return text.substr(first, text.find_last_not_of(' ') - first + 1);
+}
+
+std::expected<std::vector<std::string>, std::string> ReadLimbDisplayNames(
+    const SourceFile& battle) {
+  const std::span<const std::byte> program = battle.bytes;
+  if (program.size() < kLimbNamesAt + (kLimbNameCount * kPointerBytes)) {
+    return std::unexpected(std::format("{}: no limb name table", battle.path));
+  }
+  std::vector<std::string> loaded;
+  for (std::size_t index = 0; index < kLimbNameCount; ++index) {
+    const std::uint32_t address =
+        ReadPointer(program, kLimbNamesAt + (index * kPointerBytes));
+    const std::uint64_t at = std::uint64_t{address} - Core::kOverlayBase;
+    if (address < Core::kOverlayBase || at >= program.size()) {
+      return std::unexpected(
+          std::format("{}: limb name {} at {:08X} is outside "
+                      "the module",
+                      battle.path, index, address));
+    }
+    const auto text = program.subspan(static_cast<std::size_t>(at));
+    const auto end = std::ranges::find(text, std::byte{});
+    std::string name;
+    for (auto byte = text.begin(); byte != end; ++byte) {
+      const auto code = std::to_integer<unsigned char>(*byte);
+      if (code < ' ' || code > '~') {
+        return std::unexpected(std::format("{}: limb name {} is not plain text",
+                                           battle.path, index));
+      }
+      name += static_cast<char>(code);
+    }
+    if (end == text.end()) {
+      return std::unexpected(
+          std::format("{}: limb name {} is unterminated", battle.path, index));
+    }
+    if (name.starts_with(kLimbNameMarker)) name.erase(0, 1);
+    loaded.push_back(std::move(name));
+  }
+  return loaded;
 }
 
 std::expected<std::vector<std::string>, std::string> ReadItemDisplayNames(

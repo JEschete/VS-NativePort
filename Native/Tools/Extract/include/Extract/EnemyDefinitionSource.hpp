@@ -5,12 +5,20 @@
 #include <map>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "Content/BodyPlanCatalog.hpp"
 #include "Extract/EnemySource.hpp"
 
 namespace VS::Extract {
+
+// First low-limb bone match and native bone/name-zero fallback, in source
+// limb order. Keys derive from actual labels; unlabeled parts remain present.
+// The caller retains the BATTLE label and body sources as dependencies.
+[[nodiscard]] std::expected<Content::BodyPlanDefinition, std::string>
+ImportEnemyBodyPlan(std::string_view id, const Content::ShpModelDocument& body,
+                    std::span<const std::string> limb_names);
 
 struct EnemyDefinitionBinding {
   std::string enemy;

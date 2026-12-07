@@ -39,6 +39,7 @@
 #include "Content/WeaponComponentCatalog.hpp"
 #include "Content/WepModelFiles.hpp"
 #include "Content/WorkshopRecipes.hpp"
+#include "Extract/AssetLabels.hpp"
 #include "Extract/EnemyDefinitionSource.hpp"
 #include "Extract/EnemyEquipmentSource.hpp"
 #include "Menu/Setup/Combination.hpp"
@@ -4459,7 +4460,8 @@ void CheckImportedShield(const content::EquipmentTemplateCatalog& equipment,
 
 void CheckImportedArmor(const content::EquipmentTemplateCatalog& equipment,
                         const content::LoadoutDefinition& loadout,
-                        const VS::Actors::CharacterInit& source) {
+                        const VS::Actors::CharacterInit& source,
+                        const content::BodyPlanDefinition& body) {
   const auto& armor = equipment.ArmorTemplates();
   if (loadout.accessory) {
     CheckImportedWorn(armor, ArmorTemplate(armor, *loadout.accessory),
@@ -4468,7 +4470,6 @@ void CheckImportedArmor(const content::EquipmentTemplateCatalog& equipment,
   } else {
     CHECK(source.accessory.equipment.id == 0);
   }
-  const auto body = EquipmentImportBody();
   for (std::size_t at = 0; at < body.parts.size(); ++at) {
     const auto found = std::ranges::find(loadout.armor, body.parts[at].part,
                                          &content::LoadoutArmorBinding::part);
@@ -4485,11 +4486,12 @@ void CheckImportedArmor(const content::EquipmentTemplateCatalog& equipment,
 void CheckImportedDrops(const VS::Extract::ImportedEnemyEquipment& imported,
                         const content::EquipmentTemplateCatalog& equipment,
                         const content::LoadoutDefinition& loadout,
-                        const VS::Actors::CharacterInit& source) {
+                        const VS::Actors::CharacterInit& source,
+                        const content::BodyPlanDefinition& body) {
   const auto loot = VS::test_support::Required(content::ParseEnemyLoot(
       ImportedTable(imported, "loot"), ImportedTable(imported, "loot-rolls")));
   const auto& drops = LootDefinition(loot, imported.loot);
-  CHECK(equipment.ValidateEnemyBinding(loadout, EquipmentImportBody(), drops));
+  CHECK(equipment.ValidateEnemyBinding(loadout, body, drops));
   const std::array<std::uint8_t, 9> chances{
       source.weapon.drop_rate,         source.shield.drop_rate,
       source.accessory.drop_rate,      source.limbs[0].armor.drop_rate,
@@ -4497,7 +4499,6 @@ void CheckImportedDrops(const VS::Extract::ImportedEnemyEquipment& imported,
       source.limbs[3].armor.drop_rate, source.limbs[4].armor.drop_rate,
       source.limbs[5].armor.drop_rate};
   REQUIRE(drops.rolls.size() == chances.size());
-  const auto body = EquipmentImportBody();
   constexpr std::array kSources{content::EnemyLootSource::kWeapon,
                                 content::EnemyLootSource::kShield,
                                 content::EnemyLootSource::kAccessory};
@@ -4514,7 +4515,8 @@ void CheckImportedDrops(const VS::Extract::ImportedEnemyEquipment& imported,
 void CheckImportedEquipmentGraph(
     const VS::Extract::ImportedEnemyEquipment& imported,
     const content::EquipmentTemplateCatalog& equipment,
-    const VS::Actors::CharacterInit& source) {
+    const VS::Actors::CharacterInit& source,
+    const content::BodyPlanDefinition& body = EquipmentImportBody()) {
   const auto loadouts =
       VS::test_support::Required(content::LoadoutCatalog::Parse(
           ImportedTable(imported, "loadouts"),
@@ -4527,8 +4529,8 @@ void CheckImportedEquipmentGraph(
   const auto& loadout = Loadout(loadouts, imported.loadout);
   CheckImportedWeapon(equipment, loadout, source.weapon);
   CheckImportedShield(equipment, loadout, source.shield);
-  CheckImportedArmor(equipment, loadout, source);
-  CheckImportedDrops(imported, equipment, loadout, source);
+  CheckImportedArmor(equipment, loadout, source, body);
+  CheckImportedDrops(imported, equipment, loadout, source, body);
   const auto expected_name = VS::test_support::Required(content::ZoneNameText(
       std::as_bytes(std::span(source.weapon.name)), "weapon name"));
   const auto name = loadout.weapon
@@ -4590,7 +4592,8 @@ content::EnemyCatalogDependencies DefinitionDependencies(
     const VS::Extract::ImportedEnemyEquipment& imported,
     const content::EquipmentTemplateCatalog& equipment,
     const content::EnemyClass enemy_class,
-    const VS::Extract::EnemyDefinitionResources& resources) {
+    const VS::Extract::EnemyDefinitionResources& resources,
+    const content::BodyPlanDefinition& body = EquipmentImportBody()) {
   const auto names = ImportedNames(imported);
   auto loadouts = VS::test_support::Required(content::LoadoutCatalog::Parse(
       ImportedTable(imported, "loadouts"),
@@ -4601,8 +4604,8 @@ content::EnemyCatalogDependencies DefinitionDependencies(
       names));
   auto loot = VS::test_support::Required(content::ParseEnemyLoot(
       ImportedTable(imported, "loot"), ImportedTable(imported, "loot-rolls")));
-  const auto plans = VS::test_support::Required(
-      content::BodyPlanCatalog::Create({EquipmentImportBody()}));
+  const auto plans =
+      VS::test_support::Required(content::BodyPlanCatalog::Create({body}));
   const std::array rows{
       ArmorCells{"species.fixture", "text.species.fixture",
                  std::string(content::kEnemyClasses
@@ -4626,7 +4629,8 @@ content::EnemyCatalogDependencies DefinitionDependencies(
 }
 
 void CheckDefinitionScalars(const content::EnemyDefinition& definition,
-                            const VS::Actors::CharacterInit& source) {
+                            const VS::Actors::CharacterInit& source,
+                            const content::BodyPlanDefinition& body) {
   CHECK(definition.stats ==
         content::EnemyInitialStats{static_cast<std::uint32_t>(source.hp),
                                    static_cast<std::uint32_t>(source.mp),
@@ -4638,7 +4642,6 @@ void CheckDefinitionScalars(const content::EnemyDefinition& definition,
                                source.gait_class, source.run_speed});
   CHECK(definition.status_immunities ==
         std::bit_cast<std::uint32_t>(source.status_immunities));
-  const auto body = EquipmentImportBody();
   CHECK(definition.default_target_part ==
         body.parts.at(source.default_target_limb).part);
   REQUIRE(definition.mobility.size() == source.mobility_limbs.size());
@@ -4650,14 +4653,14 @@ void CheckDefinitionScalars(const content::EnemyDefinition& definition,
 }
 
 void CheckDefinitionPart(const content::EnemyPartDefinition& part,
-                         const VS::Actors::LimbInit& source) {
+                         const VS::Actors::LimbInit& source,
+                         const content::BodyPlanDefinition& body) {
   CHECK(part.hp == source.hp);
   CHECK(part.agility_defense_bonus ==
         std::bit_cast<std::int8_t>(source.agility_defense_bonus));
   CHECK(part.chain_evasion == source.chain_evasion);
   CheckImportedRatings(part.types, source.types);
   CheckImportedRatings(part.affinities, source.affinities);
-  const auto body = EquipmentImportBody();
   REQUIRE(part.damage_shares.size() == source.dp_splash.size());
   for (std::size_t at = 0; at < source.dp_splash.size(); ++at) {
     CHECK(part.damage_shares.at(at) ==
@@ -4691,10 +4694,12 @@ void CheckDefinitionActions(
   }
 }
 
-void CheckDefinition(const content::EnemyDefinition& definition,
-                     const VS::Actors::CharacterInit& source,
-                     const VS::Extract::EnemyDefinitionResources& resources) {
-  CheckDefinitionScalars(definition, source);
+void CheckDefinition(
+    const content::EnemyDefinition& definition,
+    const VS::Actors::CharacterInit& source,
+    const VS::Extract::EnemyDefinitionResources& resources,
+    const content::BodyPlanDefinition& body = EquipmentImportBody()) {
+  CheckDefinitionScalars(definition, source, body);
   CHECK(definition.ai ==
         VS::test_support::Required(VS::Extract::ImportEnemyAiParameters(
             resources.battle, std::bit_cast<std::uint32_t>(source.ai_settings),
@@ -4706,7 +4711,7 @@ void CheckDefinition(const content::EnemyDefinition& definition,
   CHECK(definition.actor == actor.actor);
   REQUIRE(definition.parts.size() == source.limbs.size());
   for (std::size_t at = 0; at < source.limbs.size(); ++at) {
-    CheckDefinitionPart(definition.parts.at(at), source.limbs.at(at));
+    CheckDefinitionPart(definition.parts.at(at), source.limbs.at(at), body);
     CheckDefinitionActions(definition.parts.at(at), source.limbs.at(at), source,
                            resources);
   }
@@ -4718,15 +4723,16 @@ void CheckOriginalDefinition(
     const VS::Extract::ImportedEnemyEquipment& imported_equipment,
     const content::EquipmentTemplateCatalog& equipment,
     const VS::Actors::CharacterInit& source,
-    const VS::Extract::EnemyDefinitionResources& resources) {
-  const auto imported =
-      VS::test_support::Required(VS::Extract::ImportEnemyDefinition(
-          fields, binding, EquipmentImportBody(), resources));
+    const VS::Extract::EnemyDefinitionResources& resources,
+    const content::BodyPlanDefinition& plan) {
+  const auto imported = VS::test_support::Required(
+      VS::Extract::ImportEnemyDefinition(fields, binding, plan, resources));
   const auto catalog = ReadImportedDefinition(
       imported, imported_equipment,
       DefinitionDependencies(
           imported_equipment, equipment,
-          static_cast<content::EnemyClass>(source.enemy_class), resources),
+          static_cast<content::EnemyClass>(source.enemy_class), resources,
+          plan),
       [&store](std::string_view id) -> std::expected<std::size_t, std::string> {
         auto archetype = content::LoadActorArchetypeDefinition(store, id);
         if (!archetype) return std::unexpected(archetype.error());
@@ -4747,7 +4753,7 @@ void CheckOriginalDefinition(
         return {};
       });
   const auto& definition = Enemy(catalog, binding.enemy);
-  CheckDefinition(definition, source, resources);
+  CheckDefinition(definition, source, resources, plan);
   CHECK(definition.import == binding.import);
   const auto name = VS::test_support::Required(content::ZoneNameText(
       std::as_bytes(std::span(source.name)), binding.enemy));
@@ -4766,12 +4772,21 @@ std::uint32_t CheckedTemplateOffset(const VS::Extract::SourceFile& source,
   return offset;
 }
 
+content::BodyPlanDefinition OriginalBodyPlan(
+    const content::ActorArchetypeDefinition& archetype,
+    std::span<const std::string> names) {
+  if (!archetype.body) FAIL("Missing source body");
+  return VS::test_support::Required(VS::Extract::ImportEnemyBodyPlan(
+      "bodyplan.fixture", *archetype.body, names));
+}
+
 std::size_t CheckZoneEquipmentImport(const content::DataStore& store,
                                      const content::ZoneRecord& zone,
                                      const content::ZoneTableReader& read,
                                      const VS::Extract::SourceFile& battle,
                                      const VS::Extract::SourceFile& executable,
-                                     std::uint32_t zone_index) {
+                                     std::uint32_t zone_index,
+                                     std::span<const std::string> limb_names) {
   const auto path = VS::test_support::Required(content::DiscPathOfFileId(
       content::kZoneIdKind, zone.id, content::kZndExtension));
   const auto* file = store.Find(path);
@@ -4805,18 +4820,19 @@ std::size_t CheckZoneEquipmentImport(const content::DataStore& store,
     CHECK(record.data == original.enemies.at(at).data);
     const auto archetype = VS::test_support::Required(
         content::LoadActorArchetypeDefinition(store, record.archetype));
+    const auto body = OriginalBodyPlan(*archetype, limb_names);
     const VS::Extract::EnemyEquipmentBinding binding{
         .enemy = "enemy.fixture",
         .weapon_model = archetype->weapon ? archetype->weapon->id : "",
         .shield_model = archetype->shield ? archetype->shield->id : ""};
     const auto imported =
         VS::test_support::Required(VS::Extract::ImportEnemyEquipment(
-            fields.at(at), binding, EquipmentImportBody(), *items));
+            fields.at(at), binding, body, *items));
     const auto equipment =
         ReadImportedEquipment(imported, *items, *materials, appearance);
     const auto source =
         std::bit_cast<VS::Actors::CharacterInit>(original.enemies.at(at).data);
-    CheckImportedEquipmentGraph(imported, equipment, source);
+    CheckImportedEquipmentGraph(imported, equipment, source, body);
     CheckSourceEquipmentModels(equipment, source);
     const auto offset = CheckedTemplateOffset(znd, original, at);
     const VS::Extract::EnemyDefinitionBinding definition{
@@ -4835,7 +4851,7 @@ std::size_t CheckZoneEquipmentImport(const content::DataStore& store,
             .ai_settings = std::bit_cast<std::uint32_t>(source.ai_settings)}};
     CheckOriginalDefinition(
         store, fields.at(at), definition, imported, equipment, source,
-        {battle, executable, store.Entries(), *archetype, *actions});
+        {battle, executable, store.Entries(), *archetype, *actions}, body);
   }
   return fields.size();
 }
@@ -5275,11 +5291,13 @@ TEST_CASE(
       VS::Extract::ReadSource(root, "BATTLE/BATTLE.PRG"));
   const auto executable =
       VS::test_support::Required(VS::Extract::ReadSource(root, "SLUS_010.40"));
+  const auto limb_names =
+      VS::test_support::Required(VS::Extract::ReadLimbDisplayNames(battle));
   std::size_t enemies = 0;
   for (std::size_t at = 0; at < zones->size(); ++at) {
-    enemies +=
-        CheckZoneEquipmentImport(*store, zones->at(at), read, battle,
-                                 executable, static_cast<std::uint32_t>(at));
+    enemies += CheckZoneEquipmentImport(
+        *store, zones->at(at), read, battle, executable,
+        static_cast<std::uint32_t>(at), limb_names);
   }
   CHECK(zones->size() == 256);
   CHECK(enemies == 455);

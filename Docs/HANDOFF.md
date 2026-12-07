@@ -2,16 +2,15 @@
 
 ## Current state
 
-Starting revision: `main` at `e2cd8e0f7124caf603b6ed5c4a2fdfef737ab71b`.
+Starting revision: `main` at `5e15fb3693ffbac9a8ff1f39cc4207e2fefea84b`.
 The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including blockers.
 It remains open. Publication, exact-revision CI and verification evidence belong
 on [the issue](https://github.com/JEschete/VS-NativePort/issues/199).
-The [source-projection checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7480723702)
-is published.
 
 - Maintained-code prerequisites #559/#531/#572, dependency tracking #567,
-  zone/model freshness #568/#571 and optional-reference preservation #569 are closed.
+  zone/model freshness #568/#571, optional-reference preservation #569 and
+  importer repairs #574/#575 are closed.
 - #198 is closed: production room loading owns a typed `RoomInstance`;
   EC-04-T-MPD is retired.
 - Inherited catalogs cover body plans, species, components, armor, equipment
@@ -31,7 +30,7 @@ is published.
   It retains every limb/equipment slot with source-domain/action/reserved-byte
   checks, plus original kind and packed AI metadata for preset/provenance use.
   Shared `Extract::enemy_source` validation/projection is reused by equipment
-  import and available for definition emission. These are import rows, not
+  and definition emission. These are import rows, not
   native definitions.
 - AI, actor-policy and equipment importers emit explicit native values using
   supplied semantic identities and concrete resource bindings. Equipment retains
@@ -40,6 +39,9 @@ is published.
   dependency paths, preserving source values and validated body-plan order.
   `ZndTemplateOffset` supplies checked original record positions. The aggregate
   converter must still authenticate provenance and publish the complete graph.
+- `ImportEnemyBodyPlan` uses typed SHP bone tags and the shared BATTLE limb-name
+  reader, preserving first-match anchors, duplicate labels and untagged fallback.
+  The body-plan identity is still supplied by its caller.
 - `ImportEnemyAnimationBinding` resolves the copied low nibble through actual
   body-bank identities or the template-model-2 weapon-category table.
   Unused nonempty-action selectors remain provenance; valid empty-action bank
@@ -67,9 +69,9 @@ variants, authored edits, complete
 dependency hashes and stable repeat conversion. Validate prepared tables, text
 and real resources together before transactional publication. Preflight must
 declare all relevant shared catalog families when current layers patch them.
-Next, reuse the limb-name reader in `AssetLabels.cpp` and typed SHP bone tags
-for real source body plans; preserve the first low-limb match and untagged
-bone/name-zero fallback rather than inferring anatomy from template position.
+Next, derive aggregate semantic species/enemy/body-plan identities without
+collapsing distinct source variants, then emit species/body tables and compose
+the verified per-record importers.
 
 [#573](https://github.com/JEschete/VS-NativePort/issues/573) tracks the original
 zone-97 Gremlin's consumed Numbing Hook requests with no source special bank.
@@ -80,8 +82,8 @@ behavior still need adoption and verification. The earlier #142 movement
 verification did not demonstrate offensive combat.
 
 Compare expanded native reloads against all original records. Definition and
-equipment corpus checks use isolated per-record catalogs and a synthetic ordered
-body plan; they do not establish aggregate semantic identities or runtime adoption.
+equipment corpus checks use real imported body bindings in isolated per-record
+catalogs; they do not establish aggregate semantic identities or runtime adoption.
 Retain consumed unarmed names when constructing native instances.
 
 Then integrate native Zone membership/environment and room-owned Spawn
@@ -104,8 +106,9 @@ offline. Migrate persisted semantic identities alongside definitions.
   requires the original ZUD index to name its own slot. Secondary requests use
   selector plus one without byte narrowing and native model-zero substitution;
   bare policy suppresses them. Hash SLUS, BATTLE and the resolved SHP.
-- Special-bank category is the equipped weapon category, not weapon material.
-  Model 2's empty category/slot entry uses category 2, slot 0. An absent binding
+- Special-bank category is the equipped weapon category, not weapon material;
+  no weapon model means bare-hands category 10. Model 2's empty category/slot
+  entry uses category 2, slot 0. An absent binding
   keeps the current bank; explicit refusal also retains it but reports failure.
 - Preserve unnamed/zero-HP parts and untagged bone-zero/name-zero fallbacks.
   Mobility zero retains a first-part planning reference with status checks disabled.
