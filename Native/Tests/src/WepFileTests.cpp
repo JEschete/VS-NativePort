@@ -30,6 +30,7 @@
 #include "Content/WepFile.hpp"
 #include "Content/WepModelFiles.hpp"
 #include "Extract/ConverterBatch.hpp"
+#include "Extract/ImageFilesWriter.hpp"
 #include "Extract/ShpModelConversion.hpp"
 #include "Extract/WepModelConversion.hpp"
 #include "TestSupport/ModelFixtures.hpp"
@@ -580,6 +581,67 @@ TEST_CASE("Typed weapon definitions retain snapshots across edits and teardown",
   CHECK(content::ResolveWeaponMaterialPalette(*original, "material.none") == 0);
   CHECK(content::ResolveWeaponMaterialPalette(*original, "material.leather") ==
         6);
+}
+
+void WriteWeaponGeometry(const ModelRoot& root,
+                         const content::WepModelDocument& document) {
+  const extract::ModelGltfSpec spec{
+      .stem = "01",
+      .image_uri = "01.png",
+      .generator = "native model fixture",
+      .uv_scale = {.width = document.wep.texture.Width(),
+                   .height = content::kWepTextureRows},
+      .skeleton = content::WepSkeletonGltf(document.wep, 0),
+      .payload =
+          [&document](const extract::ModelViewAdder&) {
+            return content::WepModelPayload(document);
+          },
+      .variants = {}};
+  const auto files =
+      VS::test_support::Required(extract::EncodeModelGltf(document.wep, spec));
+  REQUIRE(
+      extract::WriteImageFiles(root.Root() / content::kWepModelDirectory, files)
+          .has_value());
+}
+
+TEST_CASE("Typed weapon geometry exceeds the legacy buffer and bone limits",
+          "[content-models][weapon-definitions][native-model-geometry]") {
+  const ModelRoot root({{.path = "OBJ/01.WEP", .bytes = Encoded(SampleWep())}});
+  REQUIRE(root.Convert().weapons.converted == 1);
+  const auto store = VS::test_support::Required(
+      content::DataStore::LoadResources(root.Root()));
+  const auto original = VS::test_support::Required(
+      content::LoadWeaponModelDefinition(*store, "model.obj.01.wep"));
+  auto authored = *original;
+  std::string legacy_error;
+  SECTION("geometry buffer") {
+    auto& triangles = authored.wep.parts.front();
+    triangles.resize(128, triangles.front());
+    legacy_error = "weapon geometry buffer";
+  }
+  SECTION("bone count") {
+    authored.wep.bones.resize(5);
+    authored.wep.rotations.resize(5);
+    legacy_error = "5 bones exceed the game's 4";
+  }
+  WriteWeaponGeometry(root, authored);
+  const auto loaded = VS::test_support::Required(
+      content::LoadWeaponModelDefinition(*store, "model.obj.01.wep"));
+  CHECK(*loaded == authored);
+  CHECK(original->wep == SampleWep());
+  CheckEncodeFails(loaded->wep, legacy_error);
+  root.EditGltf(content::kWepModelDirectory, "01",
+                [](content::JsonDocument& gltf) {
+                  gltf["asset"]["extras"]["vs"]["bone_rotations"].erase(0);
+                });
+  const auto refused =
+      content::LoadWeaponModelDefinition(*store, "model.obj.01.wep");
+  REQUIRE_FALSE(refused.has_value());
+  CHECK(refused.error().contains("must hold one rotation per bone"));
+  CHECK(*loaded == authored);
+  WriteWeaponGeometry(root, authored);
+  CHECK(*VS::test_support::Required(content::LoadWeaponModelDefinition(
+            *store, "model.obj.01.wep")) == authored);
 }
 
 TEST_CASE("Typed weapon readers reject stale sources and malformed reloads",

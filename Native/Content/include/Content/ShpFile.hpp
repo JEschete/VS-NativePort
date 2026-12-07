@@ -174,6 +174,12 @@ struct ShpTextureSource {
 [[nodiscard]] std::expected<ShpFile, std::string> DecodeShp(
     std::span<const std::byte> data,
     std::optional<bool> lender_colored = std::nullopt);
+// Typed geometry/texture invariants, without allocating a serialized model or
+// imposing its header counts, scaled vertex offsets or texture-size sentinel.
+// Animation bytes, skeleton hierarchy and glTF bindings are checked separately.
+[[nodiscard]] std::expected<void, std::string> ValidateShp(const ShpFile& shp);
+[[nodiscard]] std::expected<void, std::string> ValidateShpModel(
+    const ShpModel& model);
 // The file `shp` is; DecodeShp reads it back to `shp`. Errors name what the
 // file cannot hold.
 [[nodiscard]] std::expected<std::vector<std::byte>, std::string> EncodeShp(

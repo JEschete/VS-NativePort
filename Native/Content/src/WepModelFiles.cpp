@@ -376,9 +376,9 @@ std::expected<WepModelDocument, std::string> DecodeWepModelFiles(
   if (auto mesh = ReadModelMesh(*file, spec, wep); !mesh) {
     return std::unexpected(mesh.error());
   }
-  if (auto encoded = EncodeWep(wep); !encoded) {
-    return std::unexpected(std::format("{}: the model is not a valid WEP: {}",
-                                       file->name, encoded.error()));
+  if (auto valid = ValidateWep(wep); !valid) {
+    return std::unexpected(
+        std::format("{}: invalid weapon model: {}", file->name, valid.error()));
   }
   return std::move(payload->document);
 }

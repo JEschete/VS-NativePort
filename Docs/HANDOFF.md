@@ -2,7 +2,7 @@
 
 ## Current state
 
-Implementation worktree based on `544ffb244bd1a5d0fe093eccdddf026b64b4b864`.
+Implementation worktree based on `2d1a98ffa66354668a8b2795bbf45f129f29a33b`.
 The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including blockers.
 It remains open. Fixing revisions and verification evidence belong on
@@ -50,6 +50,11 @@ independent native adoption work.
   validates freshness and metadata, and owns declared native SFZ paths.
   It does not derive directories from bank numbers or reconstruct WAVE.
   SFZ/WAV playback and the live audio switch remain separate adoption work.
+- Typed SHP/WEP readers validate geometry without serializing a legacy model.
+  Shared structural validation preserves malformed-data refusals; offline
+  encoders retain their header/offset and weapon buffer limits. Native group
+  counts and weapon geometry/bones can exceed those encoder limits. Current
+  field/reader domains and production asset consumers still need migration.
 - Shared text has per-ID ownership and complete per-owner hashes.
   `PrepareTextContributions` is its sole writer; shared-source changes require
   coordinated owner updates. The graph entry point refuses inconsistent claims.
@@ -74,8 +79,9 @@ Source identity-map intake is verified; its
 are published. Continue from the native Zone definition contract into concrete
 resource/store loading, source publication and room-owned Spawn bindings. The
 [zone contract checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7497051436)
-does not establish production adoption. Music
-and wave-bank assets resolve separately: the original music ID passes through
+does not establish production adoption. The
+[wave-bank resource checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7497509081)
+is also verified. Music and wave-bank assets resolve separately: the original music ID passes through
 the audio wave-bank map, not an identity mapping.
 Replace live ZND/template rebuilding with immutable definitions and independent
 mutable instances, keeping original reconstruction offline. Migrate persisted
@@ -137,7 +143,8 @@ adoption and verification. #142 verified movement, not offensive combat.
 - Concrete native Zone/environment loading and room-owned Spawn contracts, production spawning,
   mutable equipment, AI/actions, death/drop, bestiary, script and CombatLab
   adoption remain incomplete.
-- Production archetypes still rebuild ZUD; SHP/WEP geometry checks use encoders.
+- Production archetypes still rebuild ZUD; typed geometry validation is separate
+  from those reconstruction bridges.
   Typed banks do not establish playback or #200/#203/#205 completion.
 - `CharacterTemplate` owns equipment values but still uses Items layouts and
   builders; #58 does not retire live consumers (#542).

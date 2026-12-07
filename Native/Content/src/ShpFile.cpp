@@ -581,7 +581,7 @@ std::expected<void, std::string> CheckGroups(const ShpModel& shp) {
     }
     previous = group.end;
   }
-  if (previous != shp.vertices.size() || previous > kMaxVertices) {
+  if (previous != shp.vertices.size()) {
     return Refuse(std::format("the groups cover {} of {} vertices", previous,
                               shp.vertices.size()));
   }
@@ -605,16 +605,10 @@ std::expected<void, std::string> CheckTexture(const ShpFile& shp) {
           std::size_t{texture.RowBytes()} * texture.Height()) {
     return Refuse("the texture's palettes or pixels do not match its header");
   }
-  // A size field of 4 would read back as a borrowed texture.
-  if (std::cmp_equal(static_cast<std::int64_t>(TextureBytes(texture)) -
-                         TextureSizeBias(texture.flags),
-                     kShpBorrowedTextureSize)) {
-    return Refuse("the texture's size field would mark it borrowed");
-  }
   return {};
 }
 
-std::expected<void, std::string> CheckModel(const ShpModel& shp) {
+std::expected<void, std::string> CheckModelStorage(const ShpModel& shp) {
   constexpr std::size_t kByteMax = std::numeric_limits<std::uint8_t>::max();
   constexpr std::size_t kHalfMax = std::numeric_limits<std::uint16_t>::max();
   if (shp.bones.size() > kByteMax || shp.groups.size() > kByteMax ||
@@ -622,17 +616,11 @@ std::expected<void, std::string> CheckModel(const ShpModel& shp) {
           shp.parts, [](const auto& part) { return part.size() > kHalfMax; })) {
     return Refuse("a count does not fit the SHP header");
   }
-  if (auto groups = CheckGroups(shp); !groups) {
-    return groups;
-  }
-  for (std::size_t part = 0; part < kShpPartCount; ++part) {
-    for (const ShpPolygon& polygon : shp.parts.at(part)) {
-      if (auto checked = CheckPolygon(polygon, static_cast<ShpPart>(part),
-                                      shp.colored, shp.vertices.size());
-          !checked) {
-        return checked;
-      }
-    }
+  if (shp.vertices.size() > kMaxVertices) {
+    return Refuse(
+        std::format("the model has {} vertices; SHP indices hold at "
+                    "most {}",
+                    shp.vertices.size(), kMaxVertices));
   }
   return {};
 }
@@ -761,10 +749,40 @@ std::expected<ShpFile, std::string> DecodeShp(
   return shp;
 }
 
+std::expected<void, std::string> ValidateShpModel(const ShpModel& model) {
+  if (auto groups = CheckGroups(model); !groups) {
+    return groups;
+  }
+  for (std::size_t part = 0; part < kShpPartCount; ++part) {
+    for (const ShpPolygon& polygon : model.parts.at(part)) {
+      if (auto checked = CheckPolygon(polygon, static_cast<ShpPart>(part),
+                                      model.colored, model.vertices.size());
+          !checked) {
+        return checked;
+      }
+    }
+  }
+  return {};
+}
+
+std::expected<void, std::string> ValidateShp(const ShpFile& shp) {
+  if (auto texture = CheckTexture(shp); !texture) {
+    return texture;
+  }
+  return ValidateShpModel(shp);
+}
+
 std::expected<std::vector<std::byte>, std::string> EncodeShp(
     const ShpFile& shp) {
   if (auto checked = CheckTexture(shp); !checked) {
     return std::unexpected(checked.error());
+  }
+  // A size field of 4 would read back as a borrowed texture.
+  if (shp.texture &&
+      std::cmp_equal(static_cast<std::int64_t>(TextureBytes(*shp.texture)) -
+                         TextureSizeBias(shp.texture->flags),
+                     kShpBorrowedTextureSize)) {
+    return Refuse("the texture's size field would mark it borrowed");
   }
   auto model = EncodeShpModel(shp);
   if (!model) return std::unexpected(model.error());
@@ -804,7 +822,10 @@ std::expected<ShpModel, std::string> DecodeShpModel(
 
 std::expected<ShpModelBytes, std::string> EncodeShpModel(
     const ShpModel& model) {
-  if (auto checked = CheckModel(model); !checked) {
+  if (auto checked = CheckModelStorage(model); !checked) {
+    return std::unexpected(checked.error());
+  }
+  if (auto checked = ValidateShpModel(model); !checked) {
     return std::unexpected(checked.error());
   }
   ShpModelBytes encoded{.counts = {}, .model = EncodeModel(model)};

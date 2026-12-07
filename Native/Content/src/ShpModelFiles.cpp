@@ -2139,9 +2139,9 @@ Result<ShpModelDocument> AssembleModel(const GltfFile& file, Payload& payload) {
   auto sound = ViewBytes(file, payload.sound_view, "sound");
   if (!sound) return std::unexpected(sound.error());
   shp.sound = std::move(*sound);
-  if (auto encoded = EncodeShp(shp); !encoded) {
-    return std::unexpected(std::format("{}: the model is not a valid SHP: {}",
-                                       file.name, encoded.error()));
+  if (auto valid = ValidateShp(shp); !valid) {
+    return std::unexpected(std::format("{}: invalid character model: {}",
+                                       file.name, valid.error()));
   }
   return std::move(payload.document);
 }

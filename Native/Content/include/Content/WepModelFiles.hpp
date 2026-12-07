@@ -31,8 +31,8 @@
 // the game draws the weapon (bone 0's rotation is unused), so the glTF shows
 // the drawn pose. The payload's bone_rotations hold the rotations the file
 // stores, which the reader checks the nodes against. As for a character
-// model, the payload is authoritative with the geometry and the reader
-// rebuilds the WEP from them.
+// model, the payload is authoritative with the geometry. The reader builds a
+// typed document; offline reconstruction separately checks WEP exportability.
 namespace VS::Content {
 
 inline constexpr std::string_view kWepModelConverterName = "wep-gltf";

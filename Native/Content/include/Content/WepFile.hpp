@@ -97,6 +97,9 @@ struct WepFile : ShpModel {
 
 [[nodiscard]] std::expected<WepFile, std::string> DecodeWep(
     std::span<const std::byte> data);
+// Typed geometry, rotation and texture invariants, independent of the legacy
+// weapon bone limit and geometry buffer. Skeleton/glTF bindings are separate.
+[[nodiscard]] std::expected<void, std::string> ValidateWep(const WepFile& wep);
 // The file `wep` is; DecodeWep reads it back to `wep`. Errors name what the
 // file or the game cannot hold.
 [[nodiscard]] std::expected<std::vector<std::byte>, std::string> EncodeWep(

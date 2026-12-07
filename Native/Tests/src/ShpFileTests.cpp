@@ -1275,6 +1275,102 @@ TEST_CASE("Stable-ID model and animation readers share immutable definitions",
   CHECK(animation->animation.file == expected);
 }
 
+void WriteCharacterGeometry(const ModelRoot& root,
+                            const content::ShpModelDocument& document) {
+  const extract::ModelGltfSpec spec{
+      .stem = "4F",
+      .image_uri = "4F.png",
+      .generator = "native model fixture",
+      .uv_scale =
+          content::ShpUvScale(document).value_or(content::ShpTextureSize{}),
+      .skeleton = content::ShpSkeletonGltf(document.shp, 0),
+      .payload =
+          [&document](const extract::ModelViewAdder& add_view) {
+            return content::ShpModelPayload(document,
+                                            add_view(document.shp.sound));
+          },
+      .variants = {}};
+  const auto files =
+      VS::test_support::Required(extract::EncodeModelGltf(document.shp, spec));
+  REQUIRE(
+      extract::WriteImageFiles(root.Root() / content::kShpModelDirectory, files)
+          .has_value());
+}
+
+void ExpandCharacterGroups(content::ShpModel& model) {
+  model.limb_ranges.fill(0);
+  model.groups.clear();
+  model.vertices.clear();
+  for (auto& part : model.parts) part.clear();
+  for (std::uint16_t group = 0; group < 256; ++group) {
+    const auto first = static_cast<std::uint16_t>(group * 3);
+    model.groups.push_back({.bone = static_cast<std::uint16_t>(group % 2),
+                            .end = static_cast<std::uint16_t>(first + 3)});
+    model.vertices.insert(model.vertices.end(), {{.x = 0, .y = 0, .z = 0},
+                                                 {.x = 1, .y = 0, .z = 0},
+                                                 {.x = 0, .y = 1, .z = 0}});
+    model.parts.front().push_back(Polygon(
+        {.corners = 3, .flags = content::kShpPlainPartFlags, .first = first}));
+  }
+}
+
+TEST_CASE("Typed character geometry exceeds the serialized group count",
+          "[content-models][model-definitions][native-model-geometry]") {
+  const ModelRoot root(
+      {{.path = "OBJ/4F.SHP", .bytes = Encoded(SampleShp(false))}});
+  REQUIRE(root.Convert().characters.converted == 1);
+  const auto store = VS::test_support::Required(
+      content::DataStore::LoadResources(root.Root()));
+  const auto original = VS::test_support::Required(
+      content::LoadCharacterModelDefinition(*store, "model.obj.4f"));
+  auto authored = *original;
+  ExpandCharacterGroups(authored.shp);
+  WriteCharacterGeometry(root, authored);
+  const auto loaded = VS::test_support::Required(
+      content::LoadCharacterModelDefinition(*store, "model.obj.4f"));
+  CHECK(loaded->shp.groups.size() == 256);
+  CHECK(*loaded == authored);
+  CHECK(original->shp.groups.size() == 2);
+  CheckEncodeFails(loaded->shp, "a count does not fit the SHP header");
+  root.EditGltf(
+      content::kShpModelDirectory, "4F", [](content::JsonDocument& gltf) {
+        gltf["asset"]["extras"]["vs"]["polygon_counts"]["triangles"] = 257;
+      });
+  const auto refused =
+      content::LoadCharacterModelDefinition(*store, "model.obj.4f");
+  REQUIRE_FALSE(refused.has_value());
+  CHECK(refused.error().contains("polygon 256 is in no primitive"));
+  CHECK(*loaded == authored);
+  WriteCharacterGeometry(root, authored);
+  CHECK(*VS::test_support::Required(content::LoadCharacterModelDefinition(
+            *store, "model.obj.4f")) == authored);
+}
+
+TEST_CASE("Typed geometry validation retains structural refusals",
+          "[content-models][native-model-geometry]") {
+  auto model = SampleShp(false);
+  std::string expected;
+  SECTION("group coverage") {
+    model.groups.back().end = 5;
+    expected = "groups cover 5 of 6";
+  }
+  SECTION("polygon reference") {
+    model.parts.front().front().vertices.front() = 6;
+    expected = "polygon names vertex 6 of 6";
+  }
+  SECTION("part topology") {
+    model.parts.front().front().corners = 4;
+    expected = "4-corner polygon is in the wrong part";
+  }
+  SECTION("texture layout") {
+    model.colored = true;
+    expected = "polygon layout disagrees with the texture flags";
+  }
+  const auto refused = content::ValidateShp(model);
+  REQUIRE_FALSE(refused.has_value());
+  CHECK(refused.error().contains(expected));
+}
+
 TEST_CASE("Typed animation snapshots outlive edited inputs and the store",
           "[content-models][model-definitions]") {
   const auto original = [] {

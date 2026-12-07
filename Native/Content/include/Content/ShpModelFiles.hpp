@@ -35,7 +35,7 @@
 // by its place in the SHP's polygon order and its corners, with a styled
 // polygon's drawing style (ShpPolygonEntryJson). Every value the game reads
 // that glTF cannot express exactly is in the payload, which is authoritative
-// with the geometry: the reader rebuilds the SHP from them, and ignores the
+// with the geometry: the reader builds a typed document, and ignores the
 // materials, textures and images, which only preview the drawing styles. The
 // payload names each part's polygon count and how many of each part's
 // polygons belong to each body part (ShpBodyPartPolygonsJson), and the
@@ -47,8 +47,8 @@
 // "sequences" holds each OBJ\*.SEQ file the model owns as an {id, animation}
 // entry sorted by source. "sequence_bank_ids" maps the battle and special
 // layout slots to those stable IDs or null. Banks with event scripts need the
-// game's event stride table (SeqFile.hpp kSeqEventLengthsAt) to read and
-// rebuild.
+// game's event stride table (SeqFile.hpp kSeqEventLengthsAt) for original
+// import/reconstruction, not typed document validation.
 namespace VS::Content {
 
 inline constexpr std::string_view kShpModelConverterName = "shp-gltf";

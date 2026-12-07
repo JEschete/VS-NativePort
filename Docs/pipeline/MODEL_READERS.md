@@ -16,6 +16,16 @@ rehashes its original source/dependencies (including an alias's physical owner),
 and requires its output files. It neither reads nor publishes the startup stamp
 cache and does not require unrelated conversion families to be complete.
 
+Typed geometry uses `ValidateShp` / `ValidateWep`, sharing group coverage,
+polygon topology/reference and texture consistency checks with offline encoding.
+These checks do not serialize a model. SHP header count limits, scaled vertex
+offset capacity and the borrowed-texture size sentinel belong to the encoder;
+the WEP encoder also retains its four-bone and 2,048-byte geometry-buffer gates.
+Native readers therefore accept more than 255 vertex groups and weapon geometry
+or skeletons exceeding those legacy weapon buffers. Invalid glTF bindings,
+missing polygons, inconsistent textures and incomplete rotations still refuse
+publication. A failed reload never changes an earlier owned snapshot.
+
 The readers then decode current authored inputs and check manifest identity.
 Animation reads also validate the owning model and the bank's registered ID.
 The shared model decoder checks every owned bank against its actual bone count,
@@ -78,13 +88,13 @@ Archetype assembly uses this validator for inline and referenced banks.
 
 ## Open adoption limits
 
-These readers do not reconstruct a container and parse it again. The shared
-SHP and WEP decoders still use legacy encoders for geometry validation,
-however. Named and embedded SEQ banks no longer require that encoding
-when loaded as typed resources; explicit offline byte reconstruction retains
-its format limits. Removing the remaining constraints and production playback
-adoption remain open.
-The native inline/named/embedded-bank capacity fixtures are not production beyond-limit evidence.
+These readers neither reconstruct a container nor use a legacy encoder for
+geometry or animation validation. Explicit offline reconstruction retains its
+format limits. The current model fields/readers still constrain bone counts,
+polygon counts, vertex numbers, UVs and texture dimensions; this change does not
+widen those domains or complete production geometry/playback adoption.
+The native geometry and inline/named/embedded-bank capacity fixtures are producer
+evidence, not production beyond-limit gameplay evidence.
 The new APIs do not retire the SHP, SEQ or ZUD compatibility bridges or complete
 [#200](https://github.com/JEschete/VS-NativePort/issues/200),
 [#203](https://github.com/JEschete/VS-NativePort/issues/203) or
@@ -105,7 +115,6 @@ runtime palette authority. Equipment catalog resolvers can use this producer
 and binding together; cached shield-table validation exercises that path.
 
 These are resource/binding contracts, not mutable equipment or rendering adoption.
-The WEP reader still uses its legacy encoder for geometry validation.
 
 ## Enemy catalog graph
 

@@ -228,10 +228,6 @@ std::expected<void, std::string> CheckWep(const WepFile& wep) {
   if (!wep.sound.empty()) {
     return Refuse("a weapon model has no sound section");
   }
-  if (wep.bones.size() > kWepMaxBones) {
-    return Refuse(std::format("{} bones exceed the game's {}", wep.bones.size(),
-                              kWepMaxBones));
-  }
   if (wep.rotations.size() != wep.bones.size()) {
     return Refuse(std::format("{} bone rotations for {} bones",
                               wep.rotations.size(), wep.bones.size()));
@@ -286,8 +282,19 @@ std::expected<WepFile, std::string> DecodeWep(Bytes data) {
   return wep;
 }
 
+std::expected<void, std::string> ValidateWep(const WepFile& wep) {
+  if (auto checked = CheckWep(wep); !checked) {
+    return checked;
+  }
+  return ValidateShpModel(wep);
+}
+
 std::expected<std::vector<std::byte>, std::string> EncodeWep(
     const WepFile& wep) {
+  if (wep.bones.size() > kWepMaxBones) {
+    return Refuse(std::format("{} bones exceed the game's {}", wep.bones.size(),
+                              kWepMaxBones));
+  }
   if (auto checked = CheckWep(wep); !checked) {
     return std::unexpected(checked.error());
   }
