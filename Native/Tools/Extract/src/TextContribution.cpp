@@ -174,9 +174,10 @@ std::expected<Content::ConversionOutput, std::string> Registration(
     if (output.source.empty()) {
       output.source = source;
       output.source_sha256 = hash;
-    } else {
-      output.dependencies.push_back({source, hash});
     }
+  }
+  for (const auto& [source, hash] : sources) {
+    if (source != output.source) output.dependencies.push_back({source, hash});
   }
   return output;
 }

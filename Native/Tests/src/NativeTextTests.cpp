@@ -436,8 +436,10 @@ void ContributeBatch(
   for (const auto& file : prepared->files) {
     files.push_back({file.name, file.bytes});
   }
-  REQUIRE(VS::Extract::PublishPreparedBatches(
-      fixture.root, start->previous, std::span(&prepared->batch, 1), files));
+  const auto published = VS::Extract::PublishPreparedBatches(
+      fixture.root, start->previous, std::span(&prepared->batch, 1), files);
+  INFO(VS::test_support::ErrorOf(published));
+  REQUIRE(published);
 }
 
 void Contribute(const ImportedTextFixture& fixture,
@@ -530,6 +532,24 @@ TEST_CASE("Batched text shares one source dependency without duplicate claims",
       text::ParseNativeStrings(Bytes(prepared.catalog_json)));
   CHECK(catalog.strings.contains("text.enemies.forest.weapon"));
   CHECK(catalog.strings.contains("text.enemies.keep.weapon"));
+}
+
+TEST_CASE("Shared text dependency order does not follow contributor insertion",
+          "[native-text][text-preflight]") {
+  ImportedTextFixture fixture;
+  const auto contributions = EnemyTextContributions();
+  const std::size_t first = GENERATE(0, 1);
+  Contribute(fixture, contributions[first]);
+  Contribute(fixture, contributions[1 - first]);
+  const auto start =
+      VS::test_support::Required(VS::Extract::StartRun(fixture.root));
+  const auto* output = start.previous.Find(VS::Extract::kTextCatalogId);
+  if (output == nullptr) FAIL("Missing shared text registration");
+  const std::vector expected{contributions[0].source, contributions[1].source};
+  CHECK(output->dependencies == expected);
+  const auto manifest = fixture.Read("manifest.json");
+  ContributeBatch(fixture, contributions);
+  CHECK(fixture.Read("manifest.json") == manifest);
 }
 
 TEST_CASE("Prepared publication refuses incomplete registration before writing",

@@ -112,7 +112,10 @@ publication.
 `PrepareTextContributions` merges multiple source owners before preparing one
 shared output. Each owner retains its own edit/force policy; duplicate owners,
 ID collisions and conflicting hashes fail without writing files. Repeated
-source dependencies are registered once. The prepared result exposes the complete
+source dependencies are registered once and sorted independently of contributor
+insertion order, retaining the existing primary source
+([#578](https://github.com/JEschete/VS-NativePort/issues/578)).
+The prepared result exposes the complete
 base catalog, including retained authored text even when no file changes.
 `PreviewNativeTextAssets` validates that pending catalog against the registered
 font/image and current text layers without loading or publishing the old text
