@@ -6,6 +6,8 @@
 #include <cstdint>
 #include <format>
 #include <iterator>
+#include <map>
+#include <memory>
 #include <set>
 #include <string>
 #include <string_view>
@@ -14,6 +16,7 @@
 
 #include "Content/NativeText.hpp"
 #include "Content/ShpModelFiles.hpp"
+#include "Content/WepModelFiles.hpp"
 #include "Extract/ZndConversion.hpp"
 
 namespace VS::Extract {
@@ -26,6 +29,21 @@ using enemy_source::Overrides;
 using enemy_source::SourceFields;
 constexpr std::size_t kSourceActions = 4;
 constexpr std::uint8_t kSourceLowLimbMask = 0x0F;
+
+template <typename T>
+bool SameResource(const std::shared_ptr<const T>& left,
+                  const std::shared_ptr<const T>& right) {
+  return left == right || (left && right && *left == *right);
+}
+
+bool SameArchetypeResources(const Content::ActorArchetypeDefinition& left,
+                            const Content::ActorArchetypeDefinition& right) {
+  return left.header == right.header && SameResource(left.body, right.body) &&
+         SameResource(left.weapon, right.weapon) &&
+         SameResource(left.shield, right.shield) &&
+         SameResource(left.common_animation, right.common_animation) &&
+         SameResource(left.battle_animation, right.battle_animation);
+}
 
 std::string PartKey(std::string_view name, std::set<std::string>& used) {
   auto base = Content::ActionSlug(name);
@@ -331,6 +349,44 @@ class DefinitionImporter {
 };
 
 }  // namespace
+
+std::expected<std::map<std::string, std::string>, std::string>
+CanonicalEnemyArchetypes(
+    std::span<const std::shared_ptr<const Content::ActorArchetypeDefinition>>
+        archetypes) {
+  std::map<std::string,
+           std::shared_ptr<const Content::ActorArchetypeDefinition>>
+      ordered;
+  for (const auto& archetype : archetypes) {
+    if (!archetype || !Content::IsContentId(archetype->id) ||
+        !archetype->body) {
+      return std::unexpected(
+          "enemy import requires a named archetype and body");
+    }
+    const auto [found, inserted] = ordered.emplace(archetype->id, archetype);
+    if (!inserted &&
+        (found->second->source != archetype->source ||
+         found->second->source_sha256 != archetype->source_sha256 ||
+         !SameArchetypeResources(*found->second, *archetype))) {
+      return std::unexpected(archetype->id +
+                             ": conflicting imported archetype snapshots");
+    }
+  }
+  std::vector<std::shared_ptr<const Content::ActorArchetypeDefinition>> owners;
+  std::map<std::string, std::string> result;
+  for (const auto& [id, archetype] : ordered) {
+    const auto same = std::ranges::find_if(owners, [&](const auto& owner) {
+      return SameArchetypeResources(*archetype, *owner);
+    });
+    if (same == owners.end()) {
+      owners.push_back(archetype);
+      result.emplace(id, id);
+    } else {
+      result.emplace(id, (*same)->id);
+    }
+  }
+  return result;
+}
 
 std::expected<std::vector<EnemySourceRecord>, std::string>
 ReadEnemySourceRecords(const SourceFile& source, std::uint32_t zone_index,

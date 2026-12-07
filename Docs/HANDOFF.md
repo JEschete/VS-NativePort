@@ -2,12 +2,12 @@
 
 ## Current state
 
-Starting revision: `main` at `b92ae4abbea1a2f433c5855fcd419c9f59290a27`.
+Starting revision: `main` at `90f493ca7b2d5fe1d96e467dfd783b560b1ea8a7`.
 The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including blockers.
 It remains open. Publication, exact-revision CI and verification evidence belong
 on [the issue](https://github.com/JEschete/VS-NativePort/issues/199).
-The [multi-origin checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7482565503)
+The [authenticated-source checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7483237136)
 is published.
 
 - Maintained-code prerequisites #559/#531/#572, dependency tracking #567,
@@ -49,6 +49,10 @@ is published.
 - `ImportEnemyBodyPlan` uses typed SHP bone tags and the shared BATTLE limb-name
   reader, preserving first-match anchors, duplicate labels and untagged fallback.
   The body-plan identity is still supplied by its caller.
+- `CanonicalEnemyArchetypes` supplies deterministic import-only recipe sharing.
+  It ignores only root provenance; complete header/model/animation values and
+  resource identities must match. It does not rewrite assets or merge enemy
+  definitions. Preserve all root/resource dependencies when using its map.
 - `ImportEnemyAnimationBinding` resolves the copied low nibble through actual
   body-bank identities or the template-model-2 weapon-category table.
   Unused nonempty-action selectors remain provenance; valid empty-action bank
@@ -81,8 +85,10 @@ collapsing distinct source variants, then emit species/body tables and compose
 the verified per-record importers.
 The archived extraction scheme shares byte-identical originals, then derives
 variants from each species' most common base. Multi-origin provenance now permits
-that sharing without dropping source records; aggregate deduplication is not yet
-implemented. Names or appearance alone must never merge distinct enemies.
+that sharing without dropping source records. Use `CanonicalEnemyArchetypes`
+for resource-aware comparison, then compare complete enemy/equipment/drop values;
+aggregate definition deduplication is not yet implemented. Names or appearance
+alone must never merge distinct enemies.
 
 [#573](https://github.com/JEschete/VS-NativePort/issues/573) tracks the original
 zone-97 Gremlin's consumed Numbing Hook requests with no source special bank.

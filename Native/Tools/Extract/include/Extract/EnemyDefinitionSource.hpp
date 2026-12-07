@@ -4,6 +4,7 @@
 #include <expected>
 #include <functional>
 #include <map>
+#include <memory>
 #include <span>
 #include <string>
 #include <string_view>
@@ -13,6 +14,15 @@
 #include "Extract/EnemySource.hpp"
 
 namespace VS::Extract {
+
+// Import-only sharing of already validated recipes. Ignores only the root
+// archetype's id/source/hash; every header and owned/referenced resource value
+// must match. The lexically first existing id owns each group. No asset is
+// modified, and all original roots must remain source dependencies.
+[[nodiscard]] std::expected<std::map<std::string, std::string>, std::string>
+CanonicalEnemyArchetypes(
+    std::span<const std::shared_ptr<const Content::ActorArchetypeDefinition>>
+        archetypes);
 
 struct EnemySourceRecord {
   Content::ZoneEnemyFields fields;

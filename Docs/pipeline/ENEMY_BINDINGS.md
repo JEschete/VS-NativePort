@@ -260,3 +260,22 @@ distinct parts without inventing anatomy, removing zero/unnamed parts or using
 their displayed names as deduplication keys. Display text remains the original
 label. The caller supplies a semantic body-plan ID and owns BATTLE/body
 dependencies; a skeleton anchor is not a glTF scene-node index.
+
+## Source archetype sharing
+
+`CanonicalEnemyArchetypes` groups already validated source recipes for aggregate
+import. Only each root's ID, original path and hash are excluded from equality.
+Every header field and the complete body, weapon, shield, common bank and battle
+bank must match, including optional presence, model identities, model-owned
+special-bank references and payloads. Similar names or appearance are not proof
+of equivalence. Distinct model identities stay distinct even when their geometry
+looks identical.
+
+The lexically first existing archetype ID owns an equivalent group, independent
+of input order. Repeated identical snapshots are accepted; missing bodies,
+invalid IDs and conflicting snapshots of one ID fail. This import-only map
+neither changes asset ownership nor creates manifest aliases or native enemy
+identities. The aggregate importer must retain **every** original root and its
+transitive resources as dependencies and every original enemy as provenance.
+Equipment, actor policy, stats, AI, actions and drops still need comparison before
+enemy definitions can share; archetype equivalence alone is insufficient.

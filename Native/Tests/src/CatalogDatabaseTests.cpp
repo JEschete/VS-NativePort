@@ -8,6 +8,7 @@
 #include <format>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <memory>
 #include <span>
 #include <string>
@@ -5211,7 +5212,177 @@ content::EnemyCatalog ReadFixtureDefinition(
         return {};
       });
 }
+
+using Archetype = content::ActorArchetypeDefinition;
+using Archetypes = std::vector<std::shared_ptr<const Archetype>>;
+
+std::shared_ptr<Archetype> SharingArchetype(std::string id) {
+  auto archetype =
+      std::make_shared<Archetype>(DefinitionResourcesFixture{}.archetype);
+  archetype->id = std::move(id);
+  archetype->source_sha256 = std::string(64, 'a');
+  auto weapon = std::make_shared<content::WepModelDocument>();
+  weapon->id = "model.fixture-weapon";
+  archetype->weapon = weapon;
+  archetype->shield = weapon;
+  auto animation = std::make_shared<content::SeqFile>();
+  animation->bones = 1;
+  archetype->common_animation = animation;
+  archetype->battle_animation = animation;
+  return archetype;
+}
+
+void ChangeSharingResource(Archetype& archetype, std::string_view change) {
+  if (!archetype.body || !archetype.weapon || !archetype.shield ||
+      !archetype.common_animation) {
+    FAIL("Missing sharing fixture resources");
+  }
+  auto body = std::make_shared<content::ShpModelDocument>(*archetype.body);
+  auto weapon = std::make_shared<content::WepModelDocument>(*archetype.weapon);
+  auto shield = std::make_shared<content::WepModelDocument>(*archetype.shield);
+  auto animation =
+      std::make_shared<content::SeqFile>(*archetype.common_animation);
+  if (change == "body-reference") body->id = "model.other";
+  if (change == "body-payload") body->shp.bones.at(0).tag = 1;
+  if (change == "special-bank") {
+    body->sequence_bank_ids.special.at(1) = "animation.other";
+  }
+  if (change == "weapon-reference") weapon->id = "model.other-weapon";
+  if (change == "weapon-payload") weapon->wep.rotations.resize(1);
+  if (change == "shield-reference") shield->id = "model.other-shield";
+  if (change == "shield-payload") shield->wep.rotations.resize(1);
+  if (change == "header") ++archetype.header.model_id;
+  if (change == "material") ++archetype.header.weapon_material;
+  archetype.body = std::move(body);
+  archetype.weapon = std::move(weapon);
+  archetype.shield = std::move(shield);
+  ++animation->bones;
+  if (change == "common-animation") archetype.common_animation = animation;
+  if (change == "battle-animation") archetype.battle_animation = animation;
+  if (change == "weapon-presence") archetype.weapon.reset();
+  if (change == "shield-presence") archetype.shield.reset();
+  if (change == "common-presence") archetype.common_animation.reset();
+  if (change == "battle-presence") archetype.battle_animation.reset();
+}
+
+Archetypes OriginalArchetypes(const content::DataStore& store) {
+  const auto zones =
+      VS::test_support::Required(content::LoadConvertedZoneTables(store));
+  Archetypes archetypes;
+  for (const auto& zone : *zones) {
+    for (const auto& enemy : zone.enemies) {
+      archetypes.push_back(VS::test_support::Required(
+          content::LoadActorArchetypeDefinition(store, enemy.archetype)));
+    }
+  }
+  return archetypes;
+}
+
+std::vector<std::byte> RebuiltArchetype(
+    const content::DataStore& store, const Archetype& archetype,
+    std::span<const std::uint8_t> event_lengths) {
+  const auto* file = store.Find(archetype.source);
+  if (file == nullptr) FAIL("Missing original archetype source");
+  return VS::test_support::Required(content::LoadConvertedArchetype(
+      store, {.lba = file->lba,
+              .rounded_size = std::uint64_t{file->SectorCount()} *
+                              content::DataStore::kDataSectorBytes,
+              .event_lengths = event_lengths}));
+}
+
+void CheckSharedArchetypeRebuilds(
+    const content::DataStore& store, const Archetypes& archetypes,
+    const std::map<std::string, std::string>& aliases,
+    std::span<const std::uint8_t> event_lengths) {
+  std::map<std::string, std::vector<std::byte>> owners;
+  for (const auto& archetype : archetypes) {
+    if (aliases.at(archetype->id) == archetype->id) {
+      owners.emplace(archetype->id,
+                     RebuiltArchetype(store, *archetype, event_lengths));
+    }
+  }
+  CHECK(owners.size() < archetypes.size());
+  for (const auto& archetype : archetypes) {
+    CAPTURE(archetype->id, aliases.at(archetype->id));
+    CHECK(RebuiltArchetype(store, *archetype, event_lengths) ==
+          owners.at(aliases.at(archetype->id)));
+  }
+}
 }  // namespace
+
+TEST_CASE("Enemy archetype sharing ignores only root provenance and ordering",
+          "[enemy-archetype-sharing]") {
+  const auto first = SharingArchetype("archetype.first");
+  const auto second = SharingArchetype("archetype.second");
+  second->source = "MAP/Z009U01.ZUD";
+  second->source_sha256 = std::string(64, 'b');
+  Archetypes inputs{second, first, second};
+  const auto aliases =
+      VS::test_support::Required(VS::Extract::CanonicalEnemyArchetypes(inputs));
+  CHECK(aliases == std::map<std::string, std::string>{
+                       {"archetype.first", "archetype.first"},
+                       {"archetype.second", "archetype.first"}});
+  std::ranges::reverse(inputs);
+  CHECK(VS::test_support::Required(
+            VS::Extract::CanonicalEnemyArchetypes(inputs)) == aliases);
+  CHECK(second->id == "archetype.second");
+  CHECK(second->source == "MAP/Z009U01.ZUD");
+}
+
+TEST_CASE("Enemy archetype sharing preserves every distinct resource binding",
+          "[enemy-archetype-sharing]") {
+  const auto first = SharingArchetype("archetype.first");
+  const auto second = SharingArchetype("archetype.second");
+  const std::string change = GENERATE(
+      "body-reference", "body-payload", "special-bank", "weapon-reference",
+      "weapon-payload", "shield-reference", "shield-payload", "header",
+      "material", "common-animation", "battle-animation", "weapon-presence",
+      "shield-presence", "common-presence", "battle-presence");
+  CAPTURE(change);
+  ChangeSharingResource(*second, change);
+  const Archetypes inputs{first, second};
+  const auto aliases =
+      VS::test_support::Required(VS::Extract::CanonicalEnemyArchetypes(inputs));
+  CHECK(aliases.at(first->id) != aliases.at(second->id));
+}
+
+TEST_CASE("Enemy archetype sharing refuses incomplete or conflicting snapshots",
+          "[enemy-archetype-sharing]") {
+  const auto first = SharingArchetype("archetype.first");
+  auto second = SharingArchetype("archetype.first");
+  const std::string failure =
+      GENERATE("null", "id", "body", "source", "hash", "resource");
+  CAPTURE(failure);
+  if (failure == "id") second->id = "invalid id";
+  if (failure == "body") second->body.reset();
+  if (failure == "source") second->source = "MAP/Z009U01.ZUD";
+  if (failure == "hash") second->source_sha256 = std::string(64, 'b');
+  if (failure == "resource") ++second->header.model_id;
+  if (failure == "null") second.reset();
+  const Archetypes inputs{first, second};
+  CHECK_FALSE(VS::Extract::CanonicalEnemyArchetypes(inputs));
+}
+
+TEST_CASE(
+    "Original enemy archetype sharing preserves complete rebuilt resources",
+    "[enemy-archetype-sharing][extract]") {
+  const auto models = VS::test_support::ExtractedModels();
+  if (!models) SKIP("Extracted Native/data is unavailable");
+  const auto root = models->parent_path().parent_path();
+  content::DataStore::ScopedOverride restore;
+  const auto opened = content::DataStore::OpenShared(root);
+  if (!opened) FAIL(opened.error());
+  const auto* store = content::DataStore::Get();
+  if (store == nullptr) FAIL("Missing source store");
+  const auto archetypes = OriginalArchetypes(*store);
+  const auto aliases = VS::test_support::Required(
+      VS::Extract::CanonicalEnemyArchetypes(archetypes));
+  REQUIRE(archetypes.size() == 455);
+  REQUIRE(aliases.size() == archetypes.size());
+  CheckSharedArchetypeRebuilds(
+      *store, archetypes, aliases,
+      VS::test_support::ExtractedEventLengths(*models));
+}
 
 TEST_CASE("Enemy source records authenticate original fields and provenance",
           "[enemy-source-records]") {
