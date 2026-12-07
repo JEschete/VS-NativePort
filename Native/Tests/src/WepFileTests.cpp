@@ -20,6 +20,7 @@
 
 #include "Content/ArmorTemplateCatalog.hpp"
 #include "Content/ConvertedModels.hpp"
+#include "Content/EnemyCatalogLoading.hpp"
 #include "Content/ImageFiles.hpp"
 #include "Content/JsonText.hpp"
 #include "Content/MaterialCatalog.hpp"
@@ -658,19 +659,33 @@ void WriteShieldTemplate(const ModelRoot& root) {
               .has_value());
 }
 
-content::CatalogDatabase ShieldDatabase(const ModelRoot& root) {
-  const std::array sources{content::ArmorTemplateCatalogSource()};
-  const std::array identities{
-      content::CatalogIdentitySource{.table = "items", .ids = {"shield.round"}},
-      content::CatalogIdentitySource{.table = "materials",
-                                     .ids = {"material.iron"}},
-      content::CatalogIdentitySource{.table = "weapon-models",
-                                     .ids = {"model.obj.01.wep"}}};
-  return VS::test_support::Required(
-      content::CatalogDatabase::Load(root.Root(), sources, true, identities));
+void WriteEmptyShieldGraph(const ModelRoot& root) {
+  for (const auto& source : content::EnemyCatalogGraphSources()) {
+    if (source.spec.name == "armor-loadouts") continue;
+    auto schema = source.file.filename();
+    schema.replace_extension(".schema.json");
+    const std::array files{
+        std::pair{source.file.filename().string(),
+                  content::FormatTable(source.spec, {})},
+        std::pair{schema.string(), content::FormatTableSchema(source.spec)}};
+    REQUIRE(
+        extract::WriteTextFiles(root.Root() / source.file.parent_path(), files)
+            .has_value());
+  }
 }
 
-std::expected<content::ArmorTemplateCatalog, std::string> LoadShieldTemplate(
+content::CatalogDatabase ShieldDatabase(const ModelRoot& root,
+                                        const content::DataStore& store) {
+  auto identities = VS::test_support::Required(
+      content::EnemyCatalogResourceIdentities(store));
+  identities.push_back({.table = "items", .ids = {"shield.round"}});
+  identities.push_back({.table = "materials", .ids = {"material.iron"}});
+  identities.push_back({.table = "actions", .ids = {}});
+  return VS::test_support::Required(content::CatalogDatabase::Load(
+      root.Root(), content::EnemyCatalogGraphSources(), true, identities));
+}
+
+std::expected<content::EnemyCatalog, std::string> LoadShieldGraph(
     const content::CatalogDatabase& database, const content::DataStore& store) {
   auto items = VS::test_support::Required(content::ItemCatalog::Create(
       {{"shield.round", 127, content::ItemKind::kShield}}));
@@ -679,37 +694,30 @@ std::expected<content::ArmorTemplateCatalog, std::string> LoadShieldTemplate(
     materials[index].id = content::kMaterialIds[index];
     materials[index].legacy_id = static_cast<std::uint32_t>(index);
   }
-  return content::ArmorTemplateCatalog::Load(
-      database, std::move(items), materials,
-      [&store](std::string_view model,
-               std::string_view material) -> std::expected<void, std::string> {
-        auto document = content::LoadWeaponModelDefinition(store, model);
-        if (!document) return std::unexpected(document.error());
-        auto palette =
-            content::ResolveWeaponMaterialPalette(**document, material);
-        if (!palette) return std::unexpected(palette.error());
-        return {};
-      });
+  return content::LoadEnemyCatalogGraph(database, store, {}, items, materials,
+                                        {});
 }
 
 TEST_CASE("Cached shield templates revalidate their actual weapon appearance",
-          "[content-models][wep][weapon-definitions][catalog-cache]") {
+          "[content-models][wep][weapon-definitions][enemy-catalog-graph]["
+          "catalog-cache]") {
   const ModelRoot root({{.path = "OBJ/01.WEP", .bytes = Encoded(SampleWep())}});
   REQUIRE(root.Convert().weapons.converted == 1);
   WriteShieldTemplate(root);
+  WriteEmptyShieldGraph(root);
   content::DataStore::ScopedOverride restore;
   REQUIRE(content::DataStore::Open(root.Root()).has_value());
   const auto& store = *content::DataStore::Get();
-  const auto database = ShieldDatabase(root);
-  REQUIRE(LoadShieldTemplate(database, store).has_value());
+  const auto database = ShieldDatabase(root, store);
+  REQUIRE(LoadShieldGraph(database, store).has_value());
   REQUIRE(database.PublishCache().has_value());
-  const auto cached = ShieldDatabase(root);
+  const auto cached = ShieldDatabase(root, store);
   REQUIRE(cached.CacheHit());
   root.EditGltf(content::kWepModelDirectory, "01",
                 [](content::JsonDocument& gltf) {
                   gltf["asset"]["extras"]["vs"]["texture"]["palette_words"] = 0;
                 });
-  const auto refused = LoadShieldTemplate(cached, store);
+  const auto refused = LoadShieldGraph(cached, store);
   REQUIRE_FALSE(refused.has_value());
   CHECK(refused.error().contains("palette_words"));
 }

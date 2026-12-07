@@ -106,3 +106,19 @@ and binding together; cached shield-table validation exercises that path.
 
 These are resource/binding contracts, not mutable equipment or rendering adoption.
 The WEP reader still uses its legacy encoder for geometry validation.
+
+## Enemy catalog graph
+
+`EnemyCatalogGraphSources` selects the complete enemy-owned SQL graph: body plans,
+species, components, armor, equipment assemblies, loadouts, loot and enemies.
+`LoadEnemyCatalogGraph` composes their typed loaders with the shared item/material/action
+catalogs and native text. Its callbacks resolve actual archetype bodies, special
+animation banks and weapon/material appearances through the typed resource producers.
+It returns an owned immutable graph without publishing the SQL cache.
+
+`EnemyCatalogResourceIdentities` derives the three external resource identity tables
+from conversion registrations, validating source/dependency freshness and file presence.
+The graph loader validates referenced payloads separately, including on SQL-cache hits.
+Native text keeps its existing separate producer and typed reference checks; it is not
+duplicated as a SQL identity table. Complete graph loading still does not register a
+new converter, emit source tables or adopt runtime actors.

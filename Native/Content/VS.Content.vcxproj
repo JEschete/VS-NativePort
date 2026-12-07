@@ -84,6 +84,7 @@
     <ClCompile Include="src\EndingArt.cpp" />
     <ClCompile Include="src\EndingResultsCatalog.cpp" />
     <ClCompile Include="src\EnemyCatalog.cpp" />
+    <ClCompile Include="src\EnemyCatalogLoading.cpp" />
     <ClCompile Include="src\EnemyLootCatalog.cpp" />
     <ClCompile Include="src\EquipmentTemplateCatalog.cpp" />
     <ClCompile Include="src\EsqFile.cpp" />
@@ -205,6 +206,7 @@
     <ClInclude Include="include\Content\EndingArt.hpp" />
     <ClInclude Include="include\Content\EndingResultsCatalog.hpp" />
     <ClInclude Include="include\Content\EnemyCatalog.hpp" />
+    <ClInclude Include="include\Content\EnemyCatalogLoading.hpp" />
     <ClInclude Include="include\Content\EnemyLootCatalog.hpp" />
     <ClInclude Include="include\Content\EnemyPreviews.hpp" />
     <ClInclude Include="include\Content\EquipmentAssembly.hpp" />

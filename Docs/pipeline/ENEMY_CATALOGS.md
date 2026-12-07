@@ -10,6 +10,10 @@ This is a partial EnemyDef implementation under
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including optional original-record provenance.
 It is not yet a source converter, production `DataStore` registration or actor builder.
 
+The [complete graph loader](MODEL_READERS.md#enemy-catalog-graph) composes these
+catalogs with concrete resource bindings. Registration/emission and runtime adoption
+remain separate gates.
+
 `catalogs/enemies/enemies.csv` has these columns:
 
 | Columns | Contract |

@@ -30,6 +30,7 @@
 #include "Content/ConvertedModels.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/EnemyCatalog.hpp"
+#include "Content/EnemyCatalogLoading.hpp"
 #include "Content/EsqFile.hpp"
 #include "Content/EtmFile.hpp"
 #include "Content/ImageFiles.hpp"
@@ -3044,6 +3045,151 @@ TEST_CASE(
   CHECK(
       original->Definitions().front().parts.front().actions.front().animation ==
       "animation.obj.4f_bt1");
+}
+
+void WriteEnemyGraph(const ModelRoot& root) {
+  static_cast<void>(WriteArchetypeEnemies(root));
+  for (const auto& table : content::EnemyCatalogGraphSources()) {
+    if (!fs::exists(root.Root() / table.file)) {
+      WriteSpeciesTable(root, table, content::FormatTable(table.spec, {}));
+    }
+  }
+  const auto loadouts = content::LoadoutCatalogSources();
+  WriteSpeciesTable(root, loadouts[0],
+                    "id,extends,weapon,shield,accessory\nloadout.empty,,,,\n");
+  WriteSpeciesTable(root, loadouts[1],
+                    "id,loadout,part,armor\n"
+                    "armor.fixture,loadout.empty,target,armor.fixture\n");
+  const auto loot = content::EnemyLootCatalogSources();
+  WriteSpeciesTable(root, loot[0], "id\nloot.empty\n");
+  WriteSpeciesTable(root, loot[1],
+                    "id,loot,order,source,limb,chance_num,chance_den\n"
+                    "roll.fixture,loot.empty,0,equipped-armor,target,42,255\n");
+  const auto armor = content::ArmorTemplateCatalogSource();
+  WriteSpeciesTable(
+      root, armor,
+      EnemyBindingTable(armor.spec, {{"id", "armor.fixture"},
+                                     {"extends", ""},
+                                     {"item", "helm.fixture"},
+                                     {"material", "material.iron"},
+                                     {"model", "none"},
+                                     {"current_dp", "500"},
+                                     {"max_dp", "700"}}));
+}
+
+content::MaterialCatalog EnemyGraphMaterials() {
+  content::MaterialCatalog materials{};
+  for (std::size_t index = 0; index < materials.size(); ++index) {
+    materials[index].id = content::kMaterialIds[index];
+    materials[index].legacy_id = static_cast<std::uint32_t>(index);
+  }
+  return materials;
+}
+
+content::ItemCatalog EnemyGraphItems(bool accessory = false) {
+  return VS::test_support::Required(
+      content::ItemCatalog::Create({{"helm.fixture", accessory ? 207U : 143U,
+                                     accessory ? content::ItemKind::kAccessory
+                                               : content::ItemKind::kHelm}}));
+}
+
+content::CatalogDatabase EnemyGraphDatabase(const content::DataStore& store) {
+  const auto resources = VS::test_support::Required(
+      content::EnemyCatalogResourceIdentities(store));
+  std::vector<content::CatalogIdentitySource> identities(resources.begin(),
+                                                         resources.end());
+  identities.push_back({.table = "items", .ids = {"helm.fixture"}});
+  identities.push_back({.table = "materials", .ids = {"material.iron"}});
+  identities.push_back({.table = "actions", .ids = {}});
+  return VS::test_support::Required(content::CatalogDatabase::Load(
+      store.Root(), content::EnemyCatalogGraphSources(), true, identities));
+}
+
+const content::DataStore& OpenEnemyGraph(const ModelRoot& root) {
+  REQUIRE(root.Convert().archetypes.converted == 1);
+  WriteEnemyGraph(root);
+  REQUIRE(content::DataStore::Open(root.Root()).has_value());
+  return *content::DataStore::Get();
+}
+
+content::EnemyCatalog OwnedEnemyGraph() {
+  const ModelRoot root(ArchetypeSpeciesSources());
+  content::DataStore::ScopedOverride restore;
+  const auto& store = OpenEnemyGraph(root);
+  const auto database = EnemyGraphDatabase(store);
+  return VS::test_support::Required(content::LoadEnemyCatalogGraph(
+      database, store, ArchetypeSpeciesNames(), EnemyGraphItems(),
+      EnemyGraphMaterials(), {}));
+}
+
+TEST_CASE("Complete enemy graphs own SQL-resolved equipment and loot",
+          "[content-models][enemy-catalog-graph]") {
+  const auto graph = OwnedEnemyGraph();
+  const auto& dependencies = graph.Dependencies();
+  const auto& definition = graph.Definitions().front();
+  const auto* loadout = dependencies.loadouts.Get(definition.loadout);
+  if (loadout == nullptr) FAIL("missing owned loadout");
+  CHECK(loadout->armor.front().part == "target");
+  const auto& armor =
+      dependencies.equipment.ArmorTemplates().Definitions().front();
+  CHECK(armor.durability.dp == 500);
+  CHECK(dependencies.equipment.ArmorTemplates().Items().Get(armor.item) !=
+        nullptr);
+  const auto* loot = dependencies.loot.Get(definition.loot);
+  if (loot == nullptr) FAIL("missing owned loot");
+  CHECK(loot->rolls.front().chance.numerator == 42);
+  CHECK(loot->rolls.front().chance.denominator == 255);
+}
+
+TEST_CASE("Cached complete enemy graphs revalidate concrete dependencies",
+          "[content-models][enemy-catalog-graph][catalog-cache]") {
+  const ModelRoot root(ArchetypeSpeciesSources());
+  content::DataStore::ScopedOverride restore;
+  const auto& store = OpenEnemyGraph(root);
+  const auto database = EnemyGraphDatabase(store);
+  auto names = ArchetypeSpeciesNames();
+  const auto original = VS::test_support::Required(
+      content::LoadEnemyCatalogGraph(database, store, names, EnemyGraphItems(),
+                                     EnemyGraphMaterials(), {}));
+  REQUIRE(database.PublishCache().has_value());
+  const auto cached = EnemyGraphDatabase(store);
+  REQUIRE(cached.CacheHit());
+  bool accessory = false;
+  SECTION("changed body invalidates the special animation binding") {
+    EditArchetype(root, [](content::JsonDocument& json) {
+      json["body"] = {{"model", "model.obj.51"}};
+      json["common_animation"] = nullptr;
+      json["battle_animation"] = nullptr;
+    });
+  }
+  SECTION("removed native text") { names.strings.clear(); }
+  SECTION("changed item kind") { accessory = true; }
+  const auto refused = content::LoadEnemyCatalogGraph(
+      cached, store, names, EnemyGraphItems(accessory), EnemyGraphMaterials(),
+      {});
+  REQUIRE_FALSE(refused.has_value());
+  CHECK_FALSE(refused.error().empty());
+  CHECK(original.Definitions().front().name == "text.species.fixture");
+}
+
+TEST_CASE("Enemy graph identities reject absent registration and stale sources",
+          "[content-models][enemy-catalog-graph]") {
+  const bool converted = GENERATE(false, true);
+  const ModelRoot root(ArchetypeSpeciesSources());
+  if (converted) REQUIRE(root.Convert().archetypes.converted == 1);
+  content::DataStore::ScopedOverride restore;
+  REQUIRE(content::DataStore::Open(root.Root()).has_value());
+  const auto& store = *content::DataStore::Get();
+  if (converted) {
+    REQUIRE(content::EnemyCatalogResourceIdentities(store).has_value());
+    auto bytes = EncodedZud(SampleZud());
+    bytes.front() ^= std::byte{1};
+    WriteFile(root.Root() / "disc" / kZudPath, bytes);
+  }
+  const auto refused = content::EnemyCatalogResourceIdentities(store);
+  REQUIRE_FALSE(refused.has_value());
+  CHECK(refused.error().contains(converted ? kZudPath
+                                           : "missing conversion manifest"));
 }
 
 // Why the archetype converter refuses `sources`, run after the models when

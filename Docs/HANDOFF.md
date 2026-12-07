@@ -2,7 +2,7 @@
 
 ## Current state
 
-Verified starting revision: `main` at `c3ebe20c3aabc83adb5eded87ee57c3e31d1acbe`.
+Verified starting revision: `main` at `d7e7d730b03a7d26b23e56751d64e4d8d85ddc2d`.
 The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including blockers.
 It remains open: catalog/resource checkpoints are not production adoption.
@@ -14,7 +14,12 @@ Publication and exact-revision CI are recorded on the issue.
   EC-04-T-MPD is retired.
 - Typed inherited catalogs cover body plans, species, weapon components, armor,
   equipment assemblies, loadouts, loot and enemy scalars/part/AI/action data.
-  They use layer/SQLite compilation and immutable owned dependency snapshots.
+  `LoadEnemyCatalogGraph` now composes their SQL loaders with concrete body,
+  animation and equipment-appearance bindings, returning owned definitions without
+  publishing the cache; [graph checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7474203403).
+- External resource identities come from validated manifest registrations.
+  Native text keeps separate typed checks: `text.catalog.en` is reserved by
+  `CatalogDatabase`, not an SQL identity table.
 - Original enemy provenance is optional, non-inherited and never a gameplay fallback;
   [provenance checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7472533779).
 - Stable-ID model/bank readers and archetype assembly own their components.
@@ -26,9 +31,8 @@ Publication and exact-revision CI are recorded on the issue.
   Native readers validate events with named forms, not live Game stride tables;
   [event checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7473505575).
   Explicit legacy reconstruction still validates source strides.
-- The typed weapon producer is public and binds semantic equipment materials to
-  actual palette rows, including explicit `material.none`/iron compatibility.
-  Cached shield validation uses the concrete resource binding;
+- Typed weapon loading binds semantic materials to actual palette rows, including
+  explicit `material.none`/iron compatibility;
   [weapon checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7473806121).
 
 ## Work in progress and next step
@@ -37,12 +41,17 @@ Continue #199 using its bounded #200/#58/#47 handoffs and the
 [data contracts](plan/DATA_CONTRACTS.md). Do not require whole neighboring-issue
 closure where a verified shared contract suffices, or weaken #199's own gates.
 
-Complete native resource/catalog registration and source emission using the
-existing conversion manifest, layer/SQLite compiler and typed producers.
-Validate the entire dependency graph before publishing compiled catalogs or a
-new `DataStore`. Native readers no longer require Game initialization.
+Wire the complete graph loader into transactional `DataStore` registration, then
+source emission using the existing manifest and layer/SQLite compiler.
+Items/materials/actions remain shared dependencies, not duplicate enemy catalogs.
+Native text and resources must be ready before typed graph validation; cache and
+global store publication must remain after it. Native readers do not require Game
+initialization. Keep failed loads from replacing earlier owned snapshots.
+
 No new enemy converter registration or global source-ownership policy has been
-implemented; inspect the existing shared ZND conversion contract before choosing one.
+implemented. Inspect the shared ZND conversion contract before choosing one.
+`EnemyCatalogGraphSources` covers the existing partial definition contracts,
+not all consumed fields or runtime adoption.
 
 Then finish consumed definition fields and actor identity, room-owned Spawn
 loading, all-zone reconciliation and production adoption. Current zone tables
