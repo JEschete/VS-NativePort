@@ -14,6 +14,7 @@
 
 namespace VS::Content {
 
+struct NativeTextCatalog;
 inline constexpr std::string_view kLoadoutsPath{
     "catalogs/enemies/loadouts.csv",
 };
@@ -36,6 +37,7 @@ struct LoadoutDefinition {
   std::optional<std::string> accessory;
   // Sorted by semantic part key, not combat or loot-roll order.
   std::vector<LoadoutArmorBinding> armor;
+  std::optional<std::string> unarmed_name;
   bool operator==(const LoadoutDefinition&) const = default;
 };
 
@@ -55,10 +57,12 @@ class LoadoutCatalog {
  public:
   [[nodiscard]] static std::expected<LoadoutCatalog, std::string> Parse(
       std::string_view loadouts, std::string_view armor,
-      const LoadoutEquipmentResolver& resolve_equipment);
+      const LoadoutEquipmentResolver& resolve_equipment,
+      const NativeTextCatalog& names);
   [[nodiscard]] static std::expected<LoadoutCatalog, std::string> Load(
       const CatalogDatabase& database,
-      const LoadoutEquipmentResolver& resolve_equipment);
+      const LoadoutEquipmentResolver& resolve_equipment,
+      const NativeTextCatalog& names);
   [[nodiscard]] std::span<const LoadoutDefinition> Definitions() const {
     return m_definitions_;
   }
@@ -68,7 +72,8 @@ class LoadoutCatalog {
  private:
   [[nodiscard]] static std::expected<LoadoutCatalog, std::string> FromRows(
       std::span<const TableRow> loadouts, std::span<const TableRow> armor,
-      const LoadoutEquipmentResolver& resolve_equipment);
+      const LoadoutEquipmentResolver& resolve_equipment,
+      const NativeTextCatalog& names);
 
   std::vector<LoadoutDefinition> m_definitions_;
   std::vector<std::uint32_t> m_by_id_;

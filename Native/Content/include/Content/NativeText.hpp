@@ -22,11 +22,12 @@ inline constexpr std::string_view kSaveTextConverter = "save-text-json";
 inline constexpr double kMinimumTextScale = 0.5;
 inline constexpr double kMaximumTextScale = 4;
 
-enum class TextTokenKind { kGlyph, kNewline, kArgument };
+enum class TextTokenKind { kGlyph, kNewline, kArgument, kSpacing };
 struct TextToken {
   TextTokenKind kind = TextTokenKind::kGlyph;
   // A Unicode scalar or a named symbol, not an encoded byte or atlas index.
   std::string identity;
+  std::uint32_t advance = 0;  // Unscaled pixels for kSpacing.
   bool operator==(const TextToken&) const = default;
 };
 using NativeText = std::vector<TextToken>;
@@ -34,7 +35,7 @@ using TextArgument = std::variant<std::string, std::int64_t>;
 using TextArguments = std::map<std::string, TextArgument, std::less<>>;
 
 // This instant-information slice accepts Unicode, escaped braces, newline,
-// named buttons/arrows and {value:role}. Other controls fail explicitly.
+// named buttons/arrows, {spacing:pixels} and {value:role}. Other controls fail.
 [[nodiscard]] std::expected<NativeText, std::string> ParseNativeText(
     std::string_view markup, std::string_view id);
 [[nodiscard]] std::expected<NativeText, std::string> BindNativeText(

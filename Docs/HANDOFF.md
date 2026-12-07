@@ -2,11 +2,11 @@
 
 ## Current state
 
-Starting revision: `main` at `6f22aeca7e3d65636c71edba6501f541aa697f74`.
+Starting revision: `main` at `58b7cdfcb55d8f21b6b631a45cdf9c213aac5c62`.
 The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including blockers.
-It remains open. Publication and exact-revision CI for complete source-field decoding
-are recorded in the [issue evidence](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7477014445).
+It remains open. Publication, exact-revision CI and equipment-import evidence
+belong on [the issue](https://github.com/JEschete/VS-NativePort/issues/199).
 
 - Maintained-code prerequisites #559/#531/#572, dependency tracking #567,
   zone/model freshness #568/#571 and optional-reference preservation #569 are closed.
@@ -17,7 +17,8 @@ are recorded in the [issue evidence](https://github.com/JEschete/VS-NativePort/i
 - The graph uses concrete body, animation and equipment producers, with
   transactional optional `DataStore` registration. Source graph emission and
   production actor construction are not implemented.
-- `enemy-csv` v3 requires explicit actor bindings and inherited orbiting policy.
+- `enemy-csv` v4 requires actor bindings, inherited orbiting policy and the
+  loadout `unarmed_name` column.
   Older registrations are refused rather than supplied inferred defaults.
   `catalog.enemies` is one output anchored to BATTLE, owning every graph CSV
   and schema; other consumed sources must be hashed dependencies.
@@ -33,6 +34,14 @@ are recorded in the [issue evidence](https://github.com/JEschete/VS-NativePort/i
   CSV round trip. It retains every limb/equipment slot, including zeros, with
   source-domain/action/reserved-byte checks. These are import rows, not native
   definitions; source byte reconstruction is not native graph reload evidence.
+- `ImportEnemyEquipment` emits component/armor/assembly/socket/loadout/loot rows
+  and native-text contributions, using caller-supplied semantic enemy/body keys
+  and concrete appearances. It preserves final stats, socket holes and ordered
+  rational drops. It does not publish the complete enemy family.
+- Unarmed source weapon labels are consumed by the status menu. They remain
+  native-text loadout references, not fabricated items; explicit trailing
+  spacing is retained by native parsing/layout. Names inherit or explicitly
+  clear, and cannot coexist with an equipped weapon.
 - Text/resource identities load before graph validation. Cache hits revalidate
   resources; failed loads publish neither cache nor store. Retained snapshots
   survive store replacement. Typed model/bank/archetype readers need no live
@@ -44,13 +53,21 @@ Continue #199 using its bounded #200/#58/#47 handoffs and the
 [data contracts](plan/DATA_CONTRACTS.md). Do not require whole neighboring-issue
 closure where a verified shared contract suffices, or weaken #199's own gates.
 
-Build and emit the complete source enemy/equipment/body-plan graph through the
+Emit the complete source enemy/body-plan graph through the
 existing conversion/manifest pipeline. Reuse the complete field decoder and
 the AI and actor-policy importers; do not duplicate source field offsets.
 Preserve every consumed field, semantic identities, distinct source variants,
 authored edits, complete hashes and stable repeat conversion. Compare expanded
 native reloads against source records before publication. Source codec, AI and
 body-read comparisons are not complete native enemy preservation or gameplay evidence.
+Equipment corpus checks use independent per-record catalogs and a synthetic
+ordered body plan; they do not establish complete semantic identities or runtime
+adoption. Preserve the consumed unarmed name when constructing native instances.
+
+Pending graph validation must not require a previously valid enemy family.
+`DataStore::Open` currently loads that family; resource-only conversion preflight
+has not been implemented. Reuse its resource readers and existing catalog
+compiler/transaction machinery, not a fallback or parallel loading framework.
 
 The actor importer assumes an original template's trailing ZUD index names its
 own slot; validate that source precondition. Do not substitute the ZUD visual

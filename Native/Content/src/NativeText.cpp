@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -33,6 +34,7 @@ constexpr std::uint32_t kLastScalar = 0x10FFFF;
 constexpr std::uint32_t kSurrogateFirst = 0xD800;
 constexpr std::uint32_t kSurrogateLast = 0xDFFF;
 constexpr std::string_view kArgumentPrefix = "value:";
+constexpr std::string_view kSpacingPrefix = "spacing:";
 
 std::expected<JsonDocument, std::string> ParseDocument(
     std::span<const std::byte> bytes, std::string_view name) {
@@ -120,6 +122,18 @@ std::expected<void, std::string> AppendToken(NativeText& result,
       Name(token.substr(kArgumentPrefix.size()))) {
     result.push_back({TextTokenKind::kArgument,
                       std::string(token.substr(kArgumentPrefix.size()))});
+    return {};
+  }
+  if (token.starts_with(kSpacingPrefix)) {
+    const auto value = token.substr(kSpacingPrefix.size());
+    std::uint32_t advance = 0;
+    const auto parsed =
+        std::from_chars(value.data(), value.data() + value.size(), advance);
+    if (parsed.ec != std::errc() || parsed.ptr != value.data() + value.size()) {
+      return std::unexpected(std::format(
+          "{}: text byte {}: spacing requires unsigned pixel units", id, at));
+    }
+    result.push_back({TextTokenKind::kSpacing, {}, advance});
     return {};
   }
   return std::unexpected(

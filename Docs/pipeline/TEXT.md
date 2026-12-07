@@ -64,10 +64,13 @@ Unchanged sources keep authored files; `--force` replaces only this contributor'
 
 Schemas are [strings.schema.json](../../Native/Content/schemas/strings.schema.json) and
 [font.schema.json](../../Native/Content/schemas/font.schema.json). Runtime `NativeText` parses Unicode and typed
-newline, named-button/symbol and `{value:role}` tokens; instant labels do **not** implement progressive dialogue
+newline, named-button/symbol, `{spacing:N}` and `{value:role}` tokens; instant labels do **not** implement progressive dialogue
 controls. Unknown controls, duplicate JSON members/IDs, invalid Unicode, absent references/glyphs and overflow fail
 explicitly. Literal braces are `{{` and `}}`. Typed argument values are strings or signed 64-bit integers, not
 byte-sized import slots. String arguments are never parsed as markup; external CR/LF/tab become spaces.
+Explicit spacing is an unsigned 32-bit advance in unscaled pixels, independent of font space-glyph metrics.
+It contributes to measured width, separates words and scales with the text; layout refuses overflow.
+This preserves trailing spacing in imported unarmed-equipment labels without inventing glyphs or items.
 
 The `catalog-layers.json` ordered roots can supply partial `text\strings.en.json` overlays (same font, explicit
 scale and string map). The data store validates into owned typed content before publication. Each native

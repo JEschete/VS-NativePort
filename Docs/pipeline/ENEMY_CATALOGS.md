@@ -187,13 +187,12 @@ Validate the typed catalog and its graph before calling `PublishCache`.
 ## Loadout composition
 
 `Content::LoadoutCatalog` owns fully expanded equipment references and named-part armor maps.
-This is the composition layer; [equipment-template payloads](EQUIPMENT_TEMPLATES.md) are separate. Source conversion
-and production instance construction remain #199 work; mutable equipment must still use the player's
-equipment system rather than a separate enemy-only model.
+This is the composition layer; [equipment-template payloads and import](EQUIPMENT_TEMPLATES.md) are separate.
+Production instances must use the player's equipment system, not an enemy-only model.
 
 | Table | Columns | Contract |
 |---|---|---|
-| `catalogs/enemies/loadouts.csv` | `id,extends,weapon,shield,accessory` | Stable loadout identity, optional parent, and clearable equipment-template references. |
+| `catalogs/enemies/loadouts.csv` | `id,extends,weapon,shield,accessory,unarmed_name` | Identity, parent, equipment and optional native-text label when no weapon is equipped. |
 | `catalogs/enemies/loadout-armor.csv` | `id,loadout,part,armor` | Stable patch identity, owning loadout, semantic body-part key, and clearable armor-template reference. |
 
 Layers merge before inheritance. Blank equipment cells inherit; `none` explicitly removes a

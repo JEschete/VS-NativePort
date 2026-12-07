@@ -3,8 +3,8 @@
 [Relational enemy catalogs](ENEMY_CATALOGS.md) | [Zone pipeline, section 6.9](ZONES.md)
 
 These immutable definitions support [#199](https://github.com/JEschete/VS-NativePort/issues/199).
-Source conversion, production `DataStore` registration, mutable Items construction and actual
-combat/drop adoption remain open. They are not a competing enemy-only equipment system.
+Complete source-graph publication, mutable Items construction and actual combat/drop adoption remain
+open. They are not a competing enemy-only equipment system.
 
 ## Armor equipment templates
 
@@ -52,6 +52,30 @@ Quantities use unsigned 32-bit values and contributions/ratings signed 32-bit va
 byte/16-bit truncation. This does not authorize extra live sockets or wider gameplay arithmetic.
 Synthetic wide-value tests are not production beyond-limit evidence; #542 and all #199 source,
 runtime, durability/drop and lifecycle gates still apply.
+
+## Source equipment import
+
+`Extract::ImportEnemyEquipment` projects `DecodeZoneEnemyFields` into component, armor, assembly,
+socket, loadout and loot rows. The caller supplies the semantic enemy ID, ordered body plan and explicit
+weapon/shield resources. The source's six limbs map to body-plan order, not vector or lexical order.
+Item/sub-ID/kind/category checks run before projection; nonempty anonymous parts are refused.
+Wrapper material overrides the blade/shield/armor part material without reapplying stat bonuses.
+Sparse sockets retain their positions and declared capacity; blade-only weapons remain nondropping.
+
+Names contribute to the existing native-text catalog. A label with no blade becomes loadout
+`unarmed_name`, not fabricated equipment: the native status view still displays that name.
+The reference inherits, `none` clears it, and a resolved weapon and unarmed label cannot coexist.
+Typed loadout parsing revalidates text even on cache hits. Explicit trailing spacing remains a
+native-text token; it is not discarded as padding.
+
+Loot retains weapon, shield, accessory and six named armor rolls in source order, each with denominator
+255, including zero/guaranteed probabilities. Runtime must still skip absent armor rolls, not the first
+three slots, and keep drawing after the retained armor-drop slots fill. Carried items belong to spawns.
+
+This importer returns in-memory rows and strings, not files or mutable instances. Its caller must
+validate the complete typed graph/resources, retain original provenance and dependencies, and publish
+all outputs/text transactionally through the existing conversion pipeline. Source-only equipment
+slots and byte limits are not native authoring limits.
 
 ## Blade, grip and gem templates
 

@@ -12,6 +12,8 @@
 #include <utility>
 #include <vector>
 
+#include "Content/NativeText.hpp"
+#include "Content/TextCatalogRegistration.hpp"
 #include "Platform/Paths.hpp"
 
 namespace VS::Content {
@@ -48,6 +50,13 @@ constexpr std::array kColumns{
         .description = "Accessory template; blank inherits, none removes.",
         .optional = true,
         .allow_none = true},
+    ColumnSpec{.name = "unarmed_name",
+               .type = ColumnType::kReference,
+               .references = kNativeTextCatalogId,
+               .description = "Native-text label without a weapon; blank "
+                              "inherits, none clears. Requires no weapon.",
+               .optional = true,
+               .allow_none = true},
 };
 constexpr std::array kArmorColumns{
     ColumnSpec{
@@ -86,7 +95,14 @@ constexpr TableSpec kArmorSpec{
     .columns = kArmorColumns,
     .key = kKey,
 };
-enum Column : std::size_t { kId, kParent, kWeapon, kShield, kAccessory };
+enum Column : std::size_t {
+  kId,
+  kParent,
+  kWeapon,
+  kShield,
+  kAccessory,
+  kUnarmedName
+};
 enum ArmorColumn : std::size_t { kArmorId, kLoadout, kPart, kArmor };
 using ArmorMap = std::map<std::string, std::string, std::less<>>;
 using ArmorOverrides = std::vector<std::vector<const TableRow*>>;
@@ -178,7 +194,8 @@ std::expected<void, std::string> MergeArmor(
 
 std::expected<LoadoutDefinition, std::string> ReadLoadout(
     const TableRow& row, const ArmorMap& armor,
-    const LoadoutEquipmentResolver& resolve_equipment, EquipmentSet& resolved) {
+    const LoadoutEquipmentResolver& resolve_equipment, EquipmentSet& resolved,
+    const NativeTextCatalog& names) {
   LoadoutDefinition definition{};
   definition.id = row.cells[kId];
   if (auto valid =
@@ -202,6 +219,18 @@ std::expected<LoadoutDefinition, std::string> ReadLoadout(
   for (const auto& [part, item] : armor) {
     definition.armor.push_back({part, item});
   }
+  const auto& name = row.cells[kUnarmedName];
+  if (!name.empty() && !IsExplicitNoneReference(kColumns[kUnarmedName], name)) {
+    if (definition.weapon) {
+      return std::unexpected(CellError(row.source, row.line, "unarmed_name",
+                                       "requires an absent weapon"));
+    }
+    if (auto valid = names.Find(name); !valid) {
+      return std::unexpected(
+          CellError(row.source, row.line, "unarmed_name", valid.error()));
+    }
+    definition.unarmed_name = name;
+  }
   return definition;
 }
 
@@ -209,7 +238,8 @@ std::expected<LoadoutDefinition, std::string> ReadLoadout(
 
 std::expected<LoadoutCatalog, std::string> LoadoutCatalog::FromRows(
     std::span<const TableRow> loadouts, std::span<const TableRow> armor,
-    const LoadoutEquipmentResolver& resolve_equipment) {
+    const LoadoutEquipmentResolver& resolve_equipment,
+    const NativeTextCatalog& names) {
   if (!resolve_equipment) {
     return std::unexpected("loadouts: missing equipment resolver");
   }
@@ -234,7 +264,7 @@ std::expected<LoadoutCatalog, std::string> LoadoutCatalog::FromRows(
       return std::unexpected(valid.error());
     }
     auto definition = ReadLoadout(inherited->rows[index], maps[index],
-                                  resolve_equipment, resolved);
+                                  resolve_equipment, resolved, names);
     if (!definition) return std::unexpected(definition.error());
     catalog.m_definitions_[index] = std::move(*definition);
     catalog.m_by_id_.push_back(static_cast<std::uint32_t>(index));
@@ -248,22 +278,24 @@ std::expected<LoadoutCatalog, std::string> LoadoutCatalog::FromRows(
 
 std::expected<LoadoutCatalog, std::string> LoadoutCatalog::Parse(
     std::string_view loadouts, std::string_view armor,
-    const LoadoutEquipmentResolver& resolve_equipment) {
+    const LoadoutEquipmentResolver& resolve_equipment,
+    const NativeTextCatalog& names) {
   auto rows = ReadTable(kSpec, loadouts, kLoadoutsPath);
   if (!rows) return std::unexpected(rows.error());
   auto armor_rows = ReadTable(kArmorSpec, armor, kLoadoutArmorPath);
   if (!armor_rows) return std::unexpected(armor_rows.error());
-  return FromRows(*rows, *armor_rows, resolve_equipment);
+  return FromRows(*rows, *armor_rows, resolve_equipment, names);
 }
 
 std::expected<LoadoutCatalog, std::string> LoadoutCatalog::Load(
     const CatalogDatabase& database,
-    const LoadoutEquipmentResolver& resolve_equipment) {
+    const LoadoutEquipmentResolver& resolve_equipment,
+    const NativeTextCatalog& names) {
   auto rows = database.Read(kSpec);
   if (!rows) return std::unexpected(rows.error());
   auto armor = database.Read(kArmorSpec);
   if (!armor) return std::unexpected(armor.error());
-  return FromRows(*rows, *armor, resolve_equipment);
+  return FromRows(*rows, *armor, resolve_equipment, names);
 }
 
 std::optional<LoadoutRef> LoadoutCatalog::Find(std::string_view id) const {

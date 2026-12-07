@@ -15,7 +15,7 @@
       "propertyNames": {"pattern": "^text\\.[a-z0-9_.-]+$"},
       "additionalProperties": {
         "type": "string",
-        "description": "Unicode; literal braces {{ and }}; newline; named btn:triangle/square/circle/cross, arrow:left/right/up/down, music, level, star, block; {value:role}. Other controls are explicitly unsupported in this instant-information slice."
+        "description": "Unicode; literal braces {{ and }}; newline; named btn:triangle/square/circle/cross, arrow:left/right/up/down, music, level, star, block; {value:role}; {spacing:N} in unsigned 32-bit unscaled pixel units. Other controls are explicitly unsupported in this instant-information slice."
       }
     }
   }

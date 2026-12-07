@@ -9,13 +9,17 @@ namespace VS::Render {
 namespace {
 using Content::TextTokenKind;
 constexpr double kMaximumLayoutExtent = 65536;
+bool WordGap(const Content::TextToken& token) {
+  return token.kind == TextTokenKind::kSpacing ||
+         (token.kind == TextTokenKind::kGlyph && token.identity == " ");
+}
 std::expected<double, std::string> WordWidth(
     std::span<const Content::TextToken> text, const Content::NativeFont& font,
     double scale) {
   double width = 0;
   double pen = 0;
   for (const auto& token : text) {
-    if (token.kind == TextTokenKind::kNewline || token.identity == " ") break;
+    if (token.kind == TextTokenKind::kNewline || WordGap(token)) break;
     auto glyph = font.glyphs.find(token.identity);
     if (token.kind != TextTokenKind::kGlyph || glyph == font.glyphs.end()) {
       return std::unexpected("text layout: missing glyph or unbound argument " +
@@ -45,6 +49,24 @@ std::expected<TextLayout, std::string> LayoutNativeText(
   const double line = font.line_height * box.scale;
   for (std::size_t at = 0; at < text.size(); ++at) {
     const auto& token = text[at];
+    if (token.kind == TextTokenKind::kSpacing) {
+      const double advance = token.advance * box.scale;
+      if (advance > box.width) {
+        return std::unexpected("text layout: spacing exceeds its box");
+      }
+      if (x + advance > box.width) {
+        x = 0;
+        y += line;
+      } else {
+        x += advance;
+        result.width = std::max(result.width, x);
+      }
+      if (y + line > box.height) {
+        return std::unexpected("text layout: vertical overflow");
+      }
+      result.height = std::max(result.height, y + line);
+      continue;
+    }
     if (token.kind == TextTokenKind::kNewline) {
       x = 0;
       y += line;
@@ -65,8 +87,7 @@ std::expected<TextLayout, std::string> LayoutNativeText(
     const double advance = metric.advance * box.scale;
     const double width = metric.width * box.scale;
     const double height = metric.height * box.scale;
-    if (x > 0 && token.identity != " " &&
-        (at == 0 || text[at - 1].identity == " ")) {
+    if (x > 0 && token.identity != " " && (at == 0 || WordGap(text[at - 1]))) {
       auto word = WordWidth(text.subspan(at), font, box.scale);
       if (!word) return std::unexpected(word.error());
       if (*word <= box.width && x + *word > box.width) {

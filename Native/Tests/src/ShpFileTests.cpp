@@ -2979,11 +2979,12 @@ std::expected<content::EnemyCatalog, std::string> LoadArchetypeEnemies(
   if (!species) return std::unexpected(species.error());
   content::EquipmentTemplateCatalog equipment;
   auto loadouts = VS::test_support::Required(content::LoadoutCatalog::Parse(
-      "id,extends,weapon,shield,accessory\nloadout.empty,,,,\n",
+      "id,extends,weapon,shield,accessory,unarmed_name\nloadout.empty,,,,,\n",
       "id,loadout,part,armor\n",
       [&equipment](content::LoadoutEquipmentKind kind, std::string_view id) {
         return equipment.Validate(kind, id);
-      }));
+      },
+      {}));
   auto loot = VS::test_support::Required(
       content::EnemyLootCatalog::Create({{.id = "loot.empty", .rolls = {}}}));
   return content::EnemyCatalog::Load(
@@ -3061,8 +3062,9 @@ void WriteEnemyGraph(const ModelRoot& root) {
     }
   }
   const auto loadouts = content::LoadoutCatalogSources();
-  WriteSpeciesTable(root, loadouts[0],
-                    "id,extends,weapon,shield,accessory\nloadout.empty,,,,\n");
+  WriteSpeciesTable(
+      root, loadouts[0],
+      "id,extends,weapon,shield,accessory,unarmed_name\nloadout.empty,,,,,\n");
   WriteSpeciesTable(root, loadouts[1],
                     "id,loadout,part,armor\n"
                     "armor.fixture,loadout.empty,target,armor.fixture\n");

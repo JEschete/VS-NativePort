@@ -120,9 +120,11 @@ std::expected<EnemyCatalog, std::string> LoadEnemyCatalogGraph(
   if (!equipment) return std::unexpected(equipment.error());
   const auto& templates = *equipment;
   auto loadouts = LoadoutCatalog::Load(
-      database, [&templates](LoadoutEquipmentKind kind, std::string_view id) {
+      database,
+      [&templates](LoadoutEquipmentKind kind, std::string_view id) {
         return templates.Validate(kind, id);
-      });
+      },
+      names);
   if (!loadouts) return std::unexpected(loadouts.error());
   auto loot = LoadEnemyLoot(database);
   if (!loot) return std::unexpected(loot.error());

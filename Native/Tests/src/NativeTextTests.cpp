@@ -35,6 +35,7 @@
 #include "Save/NativeFileText.hpp"
 #include "TestSupport/ActionRoot.hpp"
 #include "TestSupport/ItemCatalogRoot.hpp"
+#include "TestSupport/ModelFixtures.hpp"
 
 namespace {
 namespace text = VS::Content;
@@ -79,6 +80,47 @@ TEST_CASE("Native text rejects unsupported meanings and malformed Unicode",
     CHECK(result.error().find("text.invalid: text byte 0") !=
           std::string::npos);
   }
+}
+
+TEST_CASE(
+    "Native spacing preserves pixel units through binding and scaled layout",
+    "[native-text]") {
+  const auto parsed = VS::test_support::Required(text::ParseNativeText(
+      "A{spacing:9}{value:letter}{spacing:14}", "text.spaced"));
+  CHECK(parsed.at(1).advance == 9);
+  const auto bound = VS::test_support::Required(text::BindNativeText(
+      parsed, {{"letter", std::string("B")}}, "text.spaced"));
+  const auto layout = VS::test_support::Required(
+      render::LayoutNativeText(bound, Font(), {100, 30, 1.5}));
+  REQUIRE(layout.glyphs.size() == 2);
+  CHECK(layout.glyphs.at(1).x == 22.5);
+  CHECK(layout.width == 52.5);
+  CHECK(layout.height == 18);
+  const auto wide = VS::test_support::Required(
+      text::ParseNativeText("{spacing:300}A", "text.wide"));
+  const auto wide_layout = VS::test_support::Required(
+      render::LayoutNativeText(wide, Font(), {320, 12, 1}));
+  CHECK(wide_layout.glyphs.at(0).x == 300);
+}
+
+TEST_CASE("Native spacing rejects malformed units and respects word wrapping",
+          "[native-text]") {
+  for (const auto input : {"{spacing:}", "{spacing:-1}", "{spacing:+1}",
+                           "{spacing:1x}", "{spacing:4294967296}"}) {
+    const auto refused = text::ParseNativeText(input, "text.invalid");
+    if (refused) FAIL("Invalid spacing accepted");
+    CHECK(refused.error().contains("text.invalid: text byte 0:"));
+  }
+  const auto value = VS::test_support::Required(
+      text::ParseNativeText("AA{spacing:6}BB", "text.wrap"));
+  const auto layout = VS::test_support::Required(
+      render::LayoutNativeText(value, Font(), {30, 24, 1}));
+  CHECK(layout.glyphs.at(2).x == 0);
+  CHECK(layout.glyphs.at(2).y == 12);
+  const auto gap = VS::test_support::Required(
+      text::ParseNativeText("{spacing:31}", "text.gap"));
+  CHECK_FALSE(render::LayoutNativeText(gap, Font(), {30, 24, 1}));
+  CHECK_FALSE(render::LayoutNativeText(value, Font(), {30, 12, 1}));
 }
 
 namespace {
@@ -439,6 +481,9 @@ TEST_CASE(
   CHECK_FALSE(VS::Extract::PrepareTextContribution(
       fixture.root, start->previous, collision, false));
   collision.strings = {{"text.bestiary.notes", "{spacing:40}Opaque"}};
+  CHECK(VS::Extract::PrepareTextContribution(fixture.root, start->previous,
+                                             collision, false));
+  collision.strings = {{"text.bestiary.notes", "{wait:40}Opaque"}};
   CHECK_FALSE(VS::Extract::PrepareTextContribution(
       fixture.root, start->previous, collision, false));
   CHECK(text::JsonDocument::parse(fixture.Read(text::kSaveTextPath))["strings"]
@@ -606,9 +651,9 @@ void WriteEnemyStoreDefinitions(const ImportedTextFixture& fixture) {
                        "id,name,class,body_plan,archetype,legacy_kind\n"
                        "species.fixture,text.save.select,beast,body.fixture,"
                        "archetype.map.z001u00,\n");
-  WriteEnemyStoreTable(
-      fixture, text::LoadoutCatalogSources().front(),
-      "id,extends,weapon,shield,accessory\nloadout.fixture,,,,\n");
+  WriteEnemyStoreTable(fixture, text::LoadoutCatalogSources().front(),
+                       "id,extends,weapon,shield,accessory,unarmed_"
+                       "name\nloadout.fixture,,,,,\n");
   WriteEnemyStoreTable(fixture, text::EnemyLootCatalogSources().front(),
                        "id\nloot.fixture\n");
   const auto parts = text::EnemyCatalogSources()[1];

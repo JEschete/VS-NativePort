@@ -2,8 +2,10 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <expected>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <iterator>
 #include <memory>
@@ -16,10 +18,14 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include "Actors/CharacterInit.hpp"
+#include "Content/ActorArchetype.hpp"
 #include "Content/ArmorTemplateCatalog.hpp"
 #include "Content/BestiaryCatalog.hpp"
 #include "Content/BodyPlanCatalog.hpp"
 #include "Content/CatalogDatabase.hpp"
+#include "Content/ConvertedModels.hpp"
+#include "Content/ConvertedZones.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/EnemyCatalog.hpp"
 #include "Content/EnemyLootCatalog.hpp"
@@ -29,11 +35,15 @@
 #include "Content/NativeText.hpp"
 #include "Content/SpeciesCatalog.hpp"
 #include "Content/WeaponComponentCatalog.hpp"
+#include "Content/WepModelFiles.hpp"
 #include "Content/WorkshopRecipes.hpp"
+#include "Extract/EnemyEquipmentSource.hpp"
 #include "Menu/Setup/Combination.hpp"
 #include "Menu/Setup/SetupLive.hpp"
 #include "Platform/Paths.hpp"
+#include "TestSupport/ModelFixtures.hpp"
 #include "TestSupport/WorkshopRecipeRoot.hpp"
+#include "TestSupport/ZoneTemplates.hpp"
 
 namespace {
 namespace content = VS::Content;
@@ -568,12 +578,12 @@ std::string ReferencedArchetype(const content::CatalogDatabase& database) {
 }
 
 constexpr std::string_view kLoadoutRows{
-    R"(id,extends,weapon,shield,accessory
-loadout.child,loadout.base,,none,
-loadout.base,,weapon.training,shield.training,armor.charm
-loadout.grandchild,loadout.child,none,,
-loadout.rearmed,loadout.grandchild,weapon.training,shield.training,none
-loadout.bare,none,none,none,none
+    R"(id,extends,weapon,shield,accessory,unarmed_name
+loadout.child,loadout.base,,none,,
+loadout.base,,weapon.training,shield.training,armor.charm,
+loadout.grandchild,loadout.child,none,,,
+loadout.rearmed,loadout.grandchild,weapon.training,shield.training,none,
+loadout.bare,none,none,none,none,
 )",
 };
 constexpr std::string_view kArmorRows = R"(id,loadout,part,armor
@@ -612,9 +622,17 @@ std::expected<void, std::string> LoadoutEquipment(
 
 content::LoadoutCatalog Loadouts() {
   auto catalog = content::LoadoutCatalog::Parse(kLoadoutRows, kArmorRows,
-                                                LoadoutEquipment);
+                                                LoadoutEquipment, {});
   if (!catalog) FAIL(catalog.error());
   return std::move(*catalog);
+}
+
+content::NativeTextCatalog UnarmedNames() {
+  content::NativeTextCatalog names;
+  names.strings.emplace("text.unarmed",
+                        VS::test_support::Required(content::ParseNativeText(
+                            "Unarmed{spacing:6}", "text.unarmed")));
+  return names;
 }
 
 const content::LoadoutDefinition& Loadout(
@@ -655,7 +673,7 @@ content::CatalogDatabase LoadLoadoutDatabase(const WorkshopRecipeRoot& root) {
 
 content::LoadoutCatalog LoadoutsFromDatabase(
     const content::CatalogDatabase& database) {
-  auto catalog = content::LoadoutCatalog::Load(database, LoadoutEquipment);
+  auto catalog = content::LoadoutCatalog::Load(database, LoadoutEquipment, {});
   if (!catalog) FAIL(catalog.error());
   return std::move(*catalog);
 }
@@ -1051,13 +1069,14 @@ content::LoadoutCatalog AssemblyLoadouts(
     const content::EquipmentTemplateCatalog& equipment,
     std::string_view weapon = "weapon.training") {
   auto loadouts = content::LoadoutCatalog::Parse(
-      "id,extends,weapon,shield,accessory\nloadout.training,," +
-          std::string(weapon) + ",shield.training,accessory.training\n",
+      "id,extends,weapon,shield,accessory,unarmed_name\nloadout.training,," +
+          std::string(weapon) + ",shield.training,accessory.training,\n",
       "id,loadout,part,armor\nbinding.head,loadout.training,head,armor."
       "training\n",
       [&](content::LoadoutEquipmentKind kind, std::string_view id) {
         return equipment.Validate(kind, id);
-      });
+      },
+      {});
   if (!loadouts) FAIL(loadouts.error());
   return std::move(*loadouts);
 }
@@ -2191,7 +2210,8 @@ TEST_CASE(
                                          .weapon = {},
                                          .shield = {},
                                          .accessory = {},
-                                         .armor = {}};
+                                         .armor = {},
+                                         .unarmed_name = {}};
   const auto refused = equipment.ValidateEnemyBinding(
       empty, BodyPlan(plans, "bodyplan.training"), loot);
   if (refused) FAIL("Positive absent-equipment drop was accepted");
@@ -2791,11 +2811,13 @@ TEST_CASE("Loadouts can restore equipment after inherited removal",
 TEST_CASE("Loadout references and equipment validation are catalog scoped",
           "[loadout-catalog]") {
   int resolutions = 0;
-  auto catalog = content::LoadoutCatalog::Parse(
-      kLoadoutRows, kArmorRows, [&](auto kind, std::string_view id) {
-        ++resolutions;
-        return LoadoutEquipment(kind, id);
-      });
+  auto catalog =
+      content::LoadoutCatalog::Parse(kLoadoutRows, kArmorRows,
+                                     [&](auto kind, std::string_view id) {
+                                       ++resolutions;
+                                       return LoadoutEquipment(kind, id);
+                                     },
+                                     {});
   if (!catalog) FAIL(catalog.error());
   CHECK(resolutions == 7);
   const auto reference = catalog->Find("loadout.base");
@@ -2804,18 +2826,18 @@ TEST_CASE("Loadout references and equipment validation are catalog scoped",
   CHECK(Loadouts().Get(*reference) == nullptr);
   CHECK(catalog->Get({}) == nullptr);
   CHECK_FALSE(catalog->Find("loadout.missing"));
-  CHECK_FALSE(content::LoadoutCatalog::Parse(kLoadoutRows, kArmorRows, {}));
+  CHECK_FALSE(content::LoadoutCatalog::Parse(kLoadoutRows, kArmorRows, {}, {}));
 }
 
 TEST_CASE("Loadouts reject invalid inheritance and armor ownership",
           "[loadout-catalog]") {
   std::string loadouts(kLoadoutRows);
   std::string armor(kArmorRows);
-  SECTION("Cycle") { loadouts += "loadout.loop,loadout.loop,,,\n"; }
+  SECTION("Cycle") { loadouts += "loadout.loop,loadout.loop,,,,\n"; }
   SECTION("Missing parent") {
-    loadouts += "loadout.orphan,loadout.missing,,,\n";
+    loadouts += "loadout.orphan,loadout.missing,,,,\n";
   }
-  SECTION("Duplicate identity") { loadouts += "loadout.bare,,,,\n"; }
+  SECTION("Duplicate identity") { loadouts += "loadout.bare,,,,,\n"; }
   SECTION("Duplicate semantic part") {
     armor += "binding.duplicate,loadout.child,head,armor.helm\n";
   }
@@ -2823,7 +2845,7 @@ TEST_CASE("Loadouts reject invalid inheritance and armor ownership",
     armor += "binding.orphan,loadout.missing,head,armor.helm\n";
   }
   const auto refused =
-      content::LoadoutCatalog::Parse(loadouts, armor, LoadoutEquipment);
+      content::LoadoutCatalog::Parse(loadouts, armor, LoadoutEquipment, {});
   if (refused) FAIL("Invalid loadout composition was accepted");
   CHECK(refused.error().contains(".csv:"));
 }
@@ -2831,18 +2853,18 @@ TEST_CASE("Loadouts reject invalid inheritance and armor ownership",
 TEST_CASE("Loadouts validate equipment kinds with source diagnostics",
           "[loadout-catalog]") {
   const auto loadouts =
-      GENERATE("loadout.bad,,weapon.missing,,",
-               "loadout.bad,,,weapon.training,", "loadout.bad,,,,armor.helm");
+      GENERATE("loadout.bad,,weapon.missing,,,",
+               "loadout.bad,,,weapon.training,,", "loadout.bad,,,,armor.helm,");
   const auto refused = content::LoadoutCatalog::Parse(
-      std::string(kLoadoutRows) + loadouts + "\n", kArmorRows,
-      LoadoutEquipment);
+      std::string(kLoadoutRows) + loadouts + "\n", kArmorRows, LoadoutEquipment,
+      {});
   if (refused) FAIL("Invalid equipment was accepted");
   CHECK(refused.error().contains("loadouts.csv:"));
   CHECK(refused.error().contains("missing template or wrong equipment kind"));
   const auto armor = content::LoadoutCatalog::Parse(
       kLoadoutRows,
       std::string(kArmorRows) + "binding.wrong,loadout.bare,head,armor.charm\n",
-      LoadoutEquipment);
+      LoadoutEquipment, {});
   CHECK_FALSE(armor);
 }
 
@@ -2862,7 +2884,7 @@ TEST_CASE("Loadout armor binding checks semantic body parts without a slot cap",
              ",armor.helm\n";
   }
   const auto catalog =
-      content::LoadoutCatalog::Parse(kLoadoutRows, armor, LoadoutEquipment);
+      content::LoadoutCatalog::Parse(kLoadoutRows, armor, LoadoutEquipment, {});
   if (!catalog) FAIL(catalog.error());
   const auto& loadout = Loadout(*catalog, "loadout.bare");
   CHECK(loadout.armor.size() == kParts.size());
@@ -2909,12 +2931,68 @@ TEST_CASE("Loadouts revalidate equipment producers even on cache hits",
   const auto cached = LoadLoadoutDatabase(root);
   CHECK(cached.CacheHit());
   const auto refused = content::LoadoutCatalog::Load(
-      cached, [](auto, std::string_view) -> std::expected<void, std::string> {
+      cached,
+      [](auto, std::string_view) -> std::expected<void, std::string> {
         return std::unexpected("equipment dependency was deleted");
-      });
+      },
+      {});
   if (refused) FAIL("Stale equipment producer was accepted");
   CHECK(refused.error().contains("equipment dependency was deleted"));
   CHECK(refused.error().contains(".csv:"));
+}
+
+TEST_CASE("Unarmed labels inherit and clear without creating equipment",
+          "[loadout-catalog]") {
+  const std::string rows =
+      std::string(kLoadoutRows) +
+      "loadout.unarmed,loadout.bare,,,,text.unarmed\n"
+      "loadout.named-child,loadout.unarmed,,,,\n"
+      "loadout.armed-child,loadout.unarmed,weapon.training,,,none\n";
+  const auto catalog = content::LoadoutCatalog::Parse(
+      rows, kArmorRows, LoadoutEquipment, UnarmedNames());
+  if (!catalog) FAIL(catalog.error());
+  const auto& child = Loadout(*catalog, "loadout.named-child");
+  CHECK_FALSE(child.weapon);
+  CHECK(child.unarmed_name == "text.unarmed");
+  const auto& armed = Loadout(*catalog, "loadout.armed-child");
+  CHECK(armed.weapon == "weapon.training");
+  CHECK_FALSE(armed.unarmed_name);
+}
+
+TEST_CASE("Unarmed labels refuse absent text and equipped weapons",
+          "[loadout-catalog]") {
+  const auto parent = GENERATE("loadout.bare", "loadout.base");
+  auto names = UnarmedNames();
+  if (std::string_view(parent) == "loadout.bare") names.strings.clear();
+  const auto catalog = content::LoadoutCatalog::Parse(
+      std::string(kLoadoutRows) + "loadout.invalid," + parent +
+          ",,,,text.unarmed\n",
+      kArmorRows, LoadoutEquipment, names);
+  if (catalog) FAIL("Invalid unarmed label accepted");
+  CHECK(catalog.error().contains("column 'unarmed_name'"));
+}
+
+TEST_CASE("Cached loadouts revalidate unarmed labels",
+          "[loadout-catalog][catalog-cache]") {
+  WorkshopRecipeRoot root;
+  WriteLoadouts(root);
+  Write(root.Root() / VS::Platform::Utf8Path(content::kLoadoutsPath),
+        std::string(kLoadoutRows) +
+            "loadout.unarmed,loadout.bare,,,,text.unarmed\n");
+  const auto database = LoadLoadoutDatabase(root);
+  const auto names = UnarmedNames();
+  REQUIRE(content::LoadoutCatalog::Load(database, LoadoutEquipment, names));
+  Publish(database);
+  const auto cached = LoadLoadoutDatabase(root);
+  CHECK(cached.CacheHit());
+  const auto refused =
+      content::LoadoutCatalog::Load(cached, LoadoutEquipment, {});
+  if (refused) FAIL("Deleted unarmed name accepted");
+  CHECK(refused.error().contains("text.unarmed"));
+  const auto loaded =
+      content::LoadoutCatalog::Load(cached, LoadoutEquipment, names);
+  if (!loaded) FAIL(loaded.error());
+  CHECK(Loadout(*loaded, "loadout.unarmed").unarmed_name == "text.unarmed");
 }
 
 TEST_CASE("Explicit none references replace rather than inherit",
@@ -3910,6 +3988,619 @@ TEST_CASE(
   CHECK(checked.error().find(":2: column 'name'") != std::string::npos);
   CHECK(checked.error().find("mod") != std::string::npos);
   CHECK(Read(path) == csv);
+}
+
+namespace {
+
+VS::Actors::CharacterInit EquipmentImportFixture() {
+  VS::Actors::CharacterInit source;
+  auto& blade = source.weapon.blade;
+  blade.id = 1;
+  blade.sub_id = 1;
+  blade.weapon_model_id = 2;
+  blade.category = 2;
+  blade.strength = -7;
+  blade.intelligence = 9;
+  blade.current_dp = 123;
+  blade.max_dp = 456;
+  blade.max_pp = 12;
+  blade.damage_type = 2;
+  blade.cost_type = 2;
+  blade.cost = 5;
+  blade.recovery_delay = 11;
+  blade.range.range = 3;
+  blade.range.range_y = 4;
+  blade.range.range_z = 5;
+  blade.range.SetAttackShape(1);
+  blade.range.SetAttackShapeAngle(7);
+  blade.classes[5] = -31;
+  blade.affinities[6] = 47;
+  source.weapon.material = 4;
+  source.weapon.drop_rate = 255;
+  source.weapon.grip.id = 96;
+  source.weapon.grip.sub_id = 1;
+  source.weapon.grip.category = 1;
+  source.weapon.grip.gem_slots = 3;
+  source.weapon.grip.types[2] = -13;
+  auto& gem = source.weapon.gems[1];
+  gem.id = 261;
+  gem.sub_id = 1;
+  gem.strength = 4;
+  gem.gem_effects = 18;
+  gem.affinities[4] = -9;
+  auto& shield = source.shield.base;
+  shield.id = 127;
+  shield.sub_id = 1;
+  shield.weapon_model_id = 3;
+  shield.category = 1;
+  shield.gem_slots = 2;
+  source.shield.material = 6;
+  source.shield.gems[0] = gem;
+  source.accessory.equipment.id = 207;
+  source.accessory.equipment.sub_id = 81;
+  source.accessory.equipment.category = 7;
+  source.accessory.equipment.agility = -8;
+  auto& armor = source.limbs[2].armor;
+  armor.equipment.id = 143;
+  armor.equipment.sub_id = 17;
+  armor.equipment.category = 2;
+  armor.equipment.max_dp = 987;
+  armor.equipment.types[1] = -17;
+  armor.material = 3;
+  armor.drop_rate = 128;
+  return source;
+}
+
+content::BodyPlanDefinition EquipmentImportBody() {
+  content::BodyPlanDefinition body{.id = "bodyplan.fixture", .parts = {}};
+  constexpr std::array<std::string_view, 6> kParts{
+      "head", "torso", "left-arm", "right-arm", "left-leg", "right-leg"};
+  for (const auto part : kParts) {
+    body.parts.push_back(
+        {.id = "part.fixture." + std::string(part),
+         .part = std::string(part),
+         .order = static_cast<std::uint32_t>(body.parts.size()),
+         .bone = 0,
+         .name = {}});
+  }
+  return body;
+}
+
+content::ItemCatalog EquipmentImportItems() {
+  const auto armor = ArmorItems();
+  const auto definitions = armor.Definitions();
+  std::vector<content::ItemDefinition> items(definitions.begin(),
+                                             definitions.end());
+  items.push_back({"grip.training", 96, content::ItemKind::kGrip});
+  items.push_back({"gem.training", 261, content::ItemKind::kGem});
+  return VS::test_support::Required(
+      content::ItemCatalog::Create(std::move(items)));
+}
+
+content::ZoneEnemyFields EquipmentSourceFields(
+    const VS::Actors::CharacterInit& source) {
+  auto bytes = std::bit_cast<content::ZndTemplate>(source);
+  VS::test_support::UseReservedBytes(bytes);
+  const std::array zones{
+      content::ZoneRecord{.id = "zone.fixture",
+                          .music_id = 0,
+                          .rooms = {},
+                          .textures = {},
+                          .enemies = {{.id = "source.fixture",
+                                       .archetype = "archetype.fixture",
+                                       .data = bytes}}}};
+  auto fields = content::DecodeZoneEnemyFields(zones, {});
+  if (!fields) FAIL(fields.error());
+  return std::move(fields->at(0));
+}
+
+VS::Extract::EnemyEquipmentBinding EquipmentImportBinding() {
+  return {.enemy = "enemy.training-guard",
+          .weapon_model = "model.training-blade",
+          .shield_model = "model.training-shield"};
+}
+
+VS::Extract::ImportedEnemyEquipment ImportedEquipment(
+    const VS::Actors::CharacterInit& source = EquipmentImportFixture()) {
+  return VS::test_support::Required(VS::Extract::ImportEnemyEquipment(
+      EquipmentSourceFields(source), EquipmentImportBinding(),
+      EquipmentImportBody(), EquipmentImportItems()));
+}
+
+std::string ImportedTable(const VS::Extract::ImportedEnemyEquipment& imported,
+                          std::string_view name) {
+  for (const auto& table : imported.tables) {
+    if (table.source.spec.name == name) {
+      return content::FormatTable(table.source.spec, table.rows);
+    }
+  }
+  FAIL("Missing emitted table");
+  return {};
+}
+
+content::NativeTextCatalog ImportedNames(
+    const VS::Extract::ImportedEnemyEquipment& imported) {
+  content::NativeTextCatalog names;
+  for (const auto& [id, text] : imported.strings) {
+    names.strings.emplace(
+        id, VS::test_support::Required(content::ParseNativeText(text, id)));
+  }
+  return names;
+}
+
+content::EquipmentTemplateCatalog ReadImportedEquipment(
+    const VS::Extract::ImportedEnemyEquipment& imported,
+    const content::ItemCatalog& items,
+    const content::MaterialCatalog& materials,
+    const content::EquipmentAppearanceResolver& appearance) {
+  auto components = content::WeaponComponentCatalog::Parse(
+      ImportedTable(imported, "blade-loadouts"),
+      ImportedTable(imported, "grip-loadouts"),
+      ImportedTable(imported, "gem-loadouts"), items, materials, appearance);
+  if (!components) FAIL(components.error());
+  auto armor = content::ArmorTemplateCatalog::Parse(
+      ImportedTable(imported, "armor-loadouts"), items, materials, appearance);
+  if (!armor) FAIL(armor.error());
+  const auto names = ImportedNames(imported);
+  AssemblyTexts texts;
+  const auto sources = content::EquipmentTemplateCatalogSources();
+  for (std::size_t at = 0; at < texts.size(); ++at) {
+    texts[at] = ImportedTable(imported, sources[at].spec.name);
+  }
+  auto equipment = content::EquipmentTemplateCatalog::Parse(
+      {texts[0], texts[1], texts[2], texts[3]}, std::move(*components),
+      std::move(*armor), names);
+  if (!equipment) FAIL(equipment.error());
+  return std::move(*equipment);
+}
+
+content::EquipmentTemplateCatalog ReadImportedEquipment(
+    const VS::Extract::ImportedEnemyEquipment& imported) {
+  return ReadImportedEquipment(
+      imported, EquipmentImportItems(), ArmorMaterials(),
+      [](std::string_view model,
+         std::string_view material) -> std::expected<void, std::string> {
+        if (model == "model.training-blade") {
+          CHECK(material == "material.iron");
+          return {};
+        }
+        if (model == "model.training-shield") {
+          CHECK(material == "material.silver");
+          return {};
+        }
+        return std::unexpected("unknown fixture appearance");
+      });
+}
+
+void CheckImportedPartValues(const content::EquipmentAttributes& attributes,
+                             const VS::Items::EquipmentPart& source) {
+  CHECK(attributes == content::EquipmentAttributes{source.strength,
+                                                   source.intelligence,
+                                                   source.agility});
+}
+
+void CheckImportedDurability(const content::EquipmentDurability& durability,
+                             const VS::Items::EquipmentPart& source) {
+  CHECK(durability ==
+        content::EquipmentDurability{source.current_dp, source.max_dp,
+                                     source.current_pp, source.max_pp});
+}
+
+void CheckImportedRatings(std::span<const std::int32_t> native,
+                          std::span<const std::int8_t> source) {
+  REQUIRE(native.size() <= source.size());
+  for (std::size_t at = 0; at < native.size(); ++at) {
+    CHECK(native[at] == source[at]);
+  }
+}
+
+void CheckImportedItem(const content::ItemCatalog& items, content::ItemRef ref,
+                       const VS::Items::EquipmentPart& source) {
+  const auto* item = items.Get(ref);
+  if (item == nullptr) FAIL("Missing imported item");
+  CHECK(item->legacy_id == source.id);
+}
+
+void CheckImportedBlade(const content::BladeTemplateDefinition& blade,
+                        const VS::Items::EquipmentPart& source) {
+  CheckImportedPartValues(blade.attributes, source);
+  CheckImportedDurability(blade.durability, source);
+  CheckImportedRatings(blade.classes, source.classes);
+  CheckImportedRatings(blade.affinities, source.affinities);
+  CHECK(blade.category == source.category);
+  CHECK(blade.damage_type == source.damage_type);
+  CHECK(blade.cost_type == source.cost_type);
+  CHECK(blade.cost == source.cost);
+  CHECK(blade.recovery_delay == source.recovery_delay);
+  CHECK(blade.range == content::EquipmentRange{
+                           source.range.range, source.range.range_y,
+                           source.range.range_z, source.range.AttackShape(),
+                           source.range.AttackShapeAngle()});
+}
+
+void CheckImportedGems(const content::WeaponComponentCatalog& components,
+                       const content::TemplateGemSockets& gems,
+                       std::span<const VS::Items::EquipmentPart> source) {
+  REQUIRE(gems.size() <= source.size());
+  for (std::size_t at = 0; at < source.size(); ++at) {
+    if (at >= gems.size() || !gems[at]) {
+      CHECK(source[at].id == 0);
+      continue;
+    }
+    const auto* gem = components.Gem(*gems[at]);
+    if (gem == nullptr) FAIL("Missing imported gem");
+    CheckImportedItem(components.Items(), gem->item, source[at]);
+    CheckImportedPartValues(gem->attributes, source[at]);
+    CheckImportedRatings(gem->classes, source[at].classes);
+    CheckImportedRatings(gem->affinities, source[at].affinities);
+    CHECK(gem->effect == source[at].gem_effects);
+  }
+}
+
+void CheckImportedGrip(const content::WeaponComponentCatalog& components,
+                       const content::WeaponTemplateDefinition& weapon,
+                       const VS::Items::EquipmentPart& source) {
+  if (!weapon.grip) {
+    CHECK(source.id == 0);
+    return;
+  }
+  const auto* grip = components.Grip(*weapon.grip);
+  if (grip == nullptr) FAIL("Missing imported grip");
+  CheckImportedItem(components.Items(), grip->item, source);
+  CheckImportedPartValues(grip->attributes, source);
+  CheckImportedRatings(grip->types, source.types);
+  CHECK(grip->category == source.category);
+  CHECK(grip->gem_capacity == source.gem_slots);
+}
+
+void CheckImportedWeapon(const content::EquipmentTemplateCatalog& equipment,
+                         const content::LoadoutDefinition& loadout,
+                         const VS::Items::WeaponSpawnLoadout& source) {
+  if (!loadout.weapon) {
+    CHECK(source.blade.id == 0);
+    return;
+  }
+  const auto& weapon = AssembledWeapon(equipment, *loadout.weapon);
+  const auto& components = equipment.Components();
+  const auto* blade = components.Blade(weapon.blade);
+  if (blade == nullptr) FAIL("Missing imported blade");
+  CheckImportedItem(components.Items(), blade->item, source.blade);
+  CheckImportedBlade(*blade, source.blade);
+  CHECK(blade->material == content::kMaterialIds.at(source.material));
+  CHECK(weapon.gems.size() == source.grip.gem_slots);
+  CheckImportedGems(components, weapon.gems, source.gems);
+  CheckImportedGrip(components, weapon, source.grip);
+}
+
+void CheckImportedWorn(const content::ArmorTemplateCatalog& catalog,
+                       const content::ArmorTemplateDefinition& armor,
+                       const VS::Items::EquipmentPart& source,
+                       std::uint8_t material) {
+  CheckImportedItem(catalog.Items(), armor.item, source);
+  CheckImportedPartValues(armor.attributes, source);
+  CheckImportedDurability(armor.durability, source);
+  CheckImportedRatings(armor.types, source.types);
+  CheckImportedRatings(armor.classes, source.classes);
+  CheckImportedRatings(armor.affinities, source.affinities);
+  CHECK(armor.material == content::kMaterialIds.at(material));
+  CHECK(armor.category == source.category);
+  CHECK(armor.gem_capacity == source.gem_slots);
+}
+
+void CheckImportedShield(const content::EquipmentTemplateCatalog& equipment,
+                         const content::LoadoutDefinition& loadout,
+                         const VS::Items::ShieldSpawnLoadout& source) {
+  if (!loadout.shield) {
+    CHECK(source.base.id == 0);
+    return;
+  }
+  const auto ref =
+      equipment.Find(content::LoadoutEquipmentKind::kShield, *loadout.shield);
+  if (!ref) FAIL("Missing imported shield");
+  const auto* shield = equipment.Shield(*ref);
+  if (shield == nullptr) FAIL("Invalid imported shield");
+  const auto* base = equipment.ArmorTemplates().Get(shield->base);
+  if (base == nullptr) FAIL("Missing imported shield base");
+  CheckImportedWorn(equipment.ArmorTemplates(), *base, source.base,
+                    source.material);
+  CHECK(shield->gems.size() == source.base.gem_slots);
+  CheckImportedGems(equipment.Components(), shield->gems, source.gems);
+}
+
+void CheckImportedArmor(const content::EquipmentTemplateCatalog& equipment,
+                        const content::LoadoutDefinition& loadout,
+                        const VS::Actors::CharacterInit& source) {
+  const auto& armor = equipment.ArmorTemplates();
+  if (loadout.accessory) {
+    CheckImportedWorn(armor, ArmorTemplate(armor, *loadout.accessory),
+                      source.accessory.equipment,
+                      source.accessory.equipment.material);
+  } else {
+    CHECK(source.accessory.equipment.id == 0);
+  }
+  const auto body = EquipmentImportBody();
+  for (std::size_t at = 0; at < body.parts.size(); ++at) {
+    const auto found = std::ranges::find(loadout.armor, body.parts[at].part,
+                                         &content::LoadoutArmorBinding::part);
+    const auto& expected = source.limbs[at].armor;
+    if (found == loadout.armor.end()) {
+      CHECK(expected.equipment.id == 0);
+      continue;
+    }
+    CheckImportedWorn(armor, ArmorTemplate(armor, found->armor),
+                      expected.equipment, expected.material);
+  }
+}
+
+void CheckImportedDrops(const VS::Extract::ImportedEnemyEquipment& imported,
+                        const content::EquipmentTemplateCatalog& equipment,
+                        const content::LoadoutDefinition& loadout,
+                        const VS::Actors::CharacterInit& source) {
+  const auto loot = VS::test_support::Required(content::ParseEnemyLoot(
+      ImportedTable(imported, "loot"), ImportedTable(imported, "loot-rolls")));
+  const auto& drops = LootDefinition(loot, imported.loot);
+  CHECK(equipment.ValidateEnemyBinding(loadout, EquipmentImportBody(), drops));
+  const std::array<std::uint8_t, 9> chances{
+      source.weapon.drop_rate,         source.shield.drop_rate,
+      source.accessory.drop_rate,      source.limbs[0].armor.drop_rate,
+      source.limbs[1].armor.drop_rate, source.limbs[2].armor.drop_rate,
+      source.limbs[3].armor.drop_rate, source.limbs[4].armor.drop_rate,
+      source.limbs[5].armor.drop_rate};
+  REQUIRE(drops.rolls.size() == chances.size());
+  const auto body = EquipmentImportBody();
+  constexpr std::array kSources{content::EnemyLootSource::kWeapon,
+                                content::EnemyLootSource::kShield,
+                                content::EnemyLootSource::kAccessory};
+  for (std::size_t at = 0; at < chances.size(); ++at) {
+    CHECK(drops.rolls.at(at).source ==
+          (at < kSources.size() ? kSources.at(at)
+                                : content::EnemyLootSource::kArmor));
+    CHECK(drops.rolls.at(at).chance ==
+          content::DropProbability{chances[at], 255});
+    if (at >= 3) CHECK(drops.rolls.at(at).limb == body.parts.at(at - 3).part);
+  }
+}
+
+void CheckImportedEquipmentGraph(
+    const VS::Extract::ImportedEnemyEquipment& imported,
+    const content::EquipmentTemplateCatalog& equipment,
+    const VS::Actors::CharacterInit& source) {
+  const auto loadouts =
+      VS::test_support::Required(content::LoadoutCatalog::Parse(
+          ImportedTable(imported, "loadouts"),
+          ImportedTable(imported, "loadout-armor"),
+          [&equipment](content::LoadoutEquipmentKind kind,
+                       std::string_view id) {
+            return equipment.Validate(kind, id);
+          },
+          ImportedNames(imported)));
+  const auto& loadout = Loadout(loadouts, imported.loadout);
+  CheckImportedWeapon(equipment, loadout, source.weapon);
+  CheckImportedShield(equipment, loadout, source.shield);
+  CheckImportedArmor(equipment, loadout, source);
+  CheckImportedDrops(imported, equipment, loadout, source);
+  const auto expected_name = VS::test_support::Required(content::ZoneNameText(
+      std::as_bytes(std::span(source.weapon.name)), "weapon name"));
+  const auto name = loadout.weapon
+                        ? AssembledWeapon(equipment, *loadout.weapon).name
+                        : loadout.unarmed_name;
+  CHECK(name.has_value() == !expected_name.empty());
+  if (name) CHECK(imported.strings.at(*name) == expected_name);
+}
+
+void CheckSourceEquipmentModels(
+    const content::EquipmentTemplateCatalog& equipment,
+    const VS::Actors::CharacterInit& source) {
+  if (source.weapon.blade.id != 0) {
+    const auto& blade = ComponentBlade(
+        equipment.Components(), "blade-loadouts.enemy.fixture.weapon.blade");
+    CHECK(blade.model == std::format("model.obj.{:02x}.wep",
+                                     static_cast<std::uint8_t>(
+                                         source.weapon.blade.weapon_model_id)));
+  }
+  if (source.shield.base.id != 0) {
+    const auto& shield = ArmorTemplate(equipment.ArmorTemplates(),
+                                       "armor-loadouts.enemy.fixture.shield");
+    CHECK(shield.model == std::format("model.obj.{:02x}.wep",
+                                      static_cast<std::uint8_t>(
+                                          source.shield.base.weapon_model_id)));
+  }
+}
+
+std::size_t CheckZoneEquipmentImport(const content::DataStore& store,
+                                     const content::ZoneRecord& zone,
+                                     const content::ZoneTableReader& read) {
+  const auto path = VS::test_support::Required(content::DiscPathOfFileId(
+      content::kZoneIdKind, zone.id, content::kZndExtension));
+  const auto* file = store.Find(path);
+  if (file == nullptr) FAIL("Missing source ZND");
+  const auto original = VS::test_support::Required(
+      content::DecodeZndFile(VS::test_support::ReadModel(store.FileOf(*file))));
+  REQUIRE(original.enemies.size() == zone.enemies.size());
+  const auto fields = VS::test_support::Required(
+      content::DecodeZoneEnemyFields(std::span(&zone, 1), read));
+  const auto* items = store.Items();
+  const auto* materials = store.Materials();
+  if (items == nullptr || materials == nullptr) {
+    FAIL("Missing shared item catalogs");
+  }
+  const content::EquipmentAppearanceResolver appearance =
+      [&store](std::string_view model,
+               std::string_view material) -> std::expected<void, std::string> {
+    auto document = content::LoadWeaponModelDefinition(store, model);
+    if (!document) return std::unexpected(document.error());
+    auto palette = content::ResolveWeaponMaterialPalette(**document, material);
+    if (!palette) return std::unexpected(palette.error());
+    return {};
+  };
+  for (std::size_t at = 0; at < fields.size(); ++at) {
+    const auto& record = zone.enemies.at(at);
+    CAPTURE(record.id);
+    CHECK(record.data == original.enemies.at(at).data);
+    const auto archetype = VS::test_support::Required(
+        content::LoadActorArchetypeDefinition(store, record.archetype));
+    const VS::Extract::EnemyEquipmentBinding binding{
+        .enemy = "enemy.fixture",
+        .weapon_model = archetype->weapon ? archetype->weapon->id : "",
+        .shield_model = archetype->shield ? archetype->shield->id : ""};
+    const auto imported =
+        VS::test_support::Required(VS::Extract::ImportEnemyEquipment(
+            fields.at(at), binding, EquipmentImportBody(), *items));
+    const auto equipment =
+        ReadImportedEquipment(imported, *items, *materials, appearance);
+    const auto source =
+        std::bit_cast<VS::Actors::CharacterInit>(original.enemies.at(at).data);
+    CheckImportedEquipmentGraph(imported, equipment, source);
+    CheckSourceEquipmentModels(equipment, source);
+  }
+  return fields.size();
+}
+
+}  // namespace
+
+TEST_CASE("Enemy equipment imports complete components and sparse sockets",
+          "[enemy-equipment-import]") {
+  const auto imported = ImportedEquipment();
+  const auto equipment = ReadImportedEquipment(imported);
+  const auto& weapon =
+      AssembledWeapon(equipment, "weapon-loadout.enemy.training-guard.weapon");
+  const auto& blade =
+      ComponentBlade(equipment.Components(),
+                     "blade-loadouts.enemy.training-guard.weapon.blade");
+  CHECK(blade.attributes == content::EquipmentAttributes{-7, 9, 0});
+  CHECK(blade.durability == content::EquipmentDurability{123, 456, 0, 12});
+  CHECK(blade.range == content::EquipmentRange{3, 4, 5, 1, 7});
+  CHECK(blade.classes[5] == -31);
+  CHECK(blade.affinities[6] == 47);
+  REQUIRE(weapon.gems.size() == 3);
+  CHECK_FALSE(weapon.gems.at(0));
+  CHECK(weapon.gems.at(1).has_value());
+  CHECK_FALSE(weapon.gems.at(2));
+}
+
+TEST_CASE("Enemy equipment imports named armor and exact ordered loot",
+          "[enemy-equipment-import]") {
+  const auto imported = ImportedEquipment();
+  const auto equipment = ReadImportedEquipment(imported);
+  const auto& armor =
+      ArmorTemplate(equipment.ArmorTemplates(),
+                    "armor-loadouts.enemy.training-guard.armor.left-arm");
+  CHECK(armor.material == "material.bronze");
+  CHECK(armor.durability.max_dp == 987);
+  CHECK(armor.types[1] == -17);
+  CheckImportedEquipmentGraph(imported, equipment, EquipmentImportFixture());
+}
+
+TEST_CASE("Enemy equipment import refuses incomplete and inconsistent sources",
+          "[enemy-equipment-import]") {
+  auto source = EquipmentImportFixture();
+  auto binding = EquipmentImportBinding();
+  SECTION("missing item") { source.weapon.blade.id = 2; }
+  SECTION("mismatched sub-id") { source.weapon.grip.sub_id = 2; }
+  SECTION("wrong worn category") { source.accessory.equipment.category = 1; }
+  SECTION("unsupported source capacity") { source.weapon.grip.gem_slots = 4; }
+  SECTION("gem beyond capacity") { source.weapon.grip.gem_slots = 1; }
+  SECTION("nonempty part without identity") { source.weapon.blade.id = 0; }
+  SECTION("missing appearance") { binding.weapon_model.clear(); }
+  const auto imported = VS::Extract::ImportEnemyEquipment(
+      EquipmentSourceFields(source), binding, EquipmentImportBody(),
+      EquipmentImportItems());
+  CHECK_FALSE(imported.has_value());
+}
+
+TEST_CASE("Enemy equipment import is stable and does not mutate source rows",
+          "[enemy-equipment-import]") {
+  const auto source = EquipmentSourceFields(EquipmentImportFixture());
+  const auto before = source.parts.at(0).cells;
+  const auto first = ImportedEquipment();
+  const auto second =
+      VS::test_support::Required(VS::Extract::ImportEnemyEquipment(
+          source, EquipmentImportBinding(), EquipmentImportBody(),
+          EquipmentImportItems()));
+  for (const auto& table : first.tables) {
+    CHECK(content::FormatTable(table.source.spec, table.rows) ==
+          ImportedTable(second, table.source.spec.name));
+  }
+  CHECK(source.parts.at(0).cells == before);
+}
+
+TEST_CASE("Enemy equipment imports an unarmed label without an item",
+          "[enemy-equipment-import]") {
+  VS::Actors::CharacterInit source;
+  const auto name = VS::test_support::Required(
+      content::EncodeZoneName("Unarmed{spacing:6}", "text.unarmed"));
+  source.weapon.name = std::bit_cast<decltype(source.weapon.name)>(name);
+  const auto imported =
+      VS::test_support::Required(VS::Extract::ImportEnemyEquipment(
+          EquipmentSourceFields(source),
+          {.enemy = "enemy.unarmed", .weapon_model = {}, .shield_model = {}},
+          EquipmentImportBody(), EquipmentImportItems()));
+  const auto equipment = ReadImportedEquipment(imported);
+  CHECK(equipment.Weapons().empty());
+  CHECK(imported.strings.at("text.enemy.unarmed.weapon-name") ==
+        "Unarmed{spacing:6}");
+  CheckImportedEquipmentGraph(imported, equipment, source);
+}
+
+TEST_CASE("Enemy equipment keeps blade-only assemblies and body-plan order",
+          "[enemy-equipment-import]") {
+  auto source = EquipmentImportFixture();
+  source.weapon.grip = {};
+  source.weapon.gems = {};
+  source.weapon.drop_rate = 0;
+  auto body = EquipmentImportBody();
+  std::ranges::reverse(body.parts);
+  const auto imported =
+      VS::test_support::Required(VS::Extract::ImportEnemyEquipment(
+          EquipmentSourceFields(source), EquipmentImportBinding(), body,
+          EquipmentImportItems()));
+  const auto equipment = ReadImportedEquipment(imported);
+  CheckImportedEquipmentGraph(imported, equipment, source);
+  CHECK_FALSE(
+      AssembledWeapon(equipment, "weapon-loadout.enemy.training-guard.weapon")
+          .grip);
+}
+
+TEST_CASE("Enemy equipment import rejects foreign and repeated source slots",
+          "[enemy-equipment-import]") {
+  auto source = EquipmentSourceFields(EquipmentImportFixture());
+  SECTION("missing limb") { source.limbs.pop_back(); }
+  SECTION("repeated limb") { source.limbs.at(1) = source.limbs.at(0); }
+  SECTION("missing equipment") { source.parts.pop_back(); }
+  SECTION("repeated equipment") { source.parts.at(1) = source.parts.at(0); }
+  SECTION("foreign owner") {
+    SetTemplateCell(content::ZoneTableSpec(content::ZoneTable::kParts),
+                    source.parts.at(0).cells, "enemy", "source.foreign");
+  }
+  const auto imported = VS::Extract::ImportEnemyEquipment(
+      source, EquipmentImportBinding(), EquipmentImportBody(),
+      EquipmentImportItems());
+  CHECK_FALSE(imported);
+}
+
+TEST_CASE("Original enemy equipment reloads through native catalogs",
+          "[enemy-equipment-import][extract]") {
+  const auto models = VS::test_support::ExtractedModels();
+  if (!models) SKIP("Extracted Native/data is unavailable");
+  const auto root = models->parent_path().parent_path();
+  content::DataStore::ScopedOverride restore;
+  const auto opened = content::DataStore::OpenShared(root);
+  if (!opened) FAIL(opened.error());
+  const auto* store = content::DataStore::Get();
+  if (store == nullptr) FAIL("Missing source store");
+  const auto zones =
+      VS::test_support::Required(content::LoadConvertedZoneTables(*store));
+  const content::ZoneTableReader read =
+      [&root](
+          std::string_view path) -> std::expected<std::string, std::string> {
+    return Read(root / VS::Platform::Utf8Path(path));
+  };
+  std::size_t enemies = 0;
+  for (const auto& zone : *zones) {
+    enemies += CheckZoneEquipmentImport(*store, zone, read);
+  }
+  CHECK(zones->size() == 256);
+  CHECK(enemies == 455);
 }
 
 TEST_CASE("Layer headers resolve legacy column aliases without ambiguity",
