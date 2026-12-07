@@ -76,7 +76,7 @@ struct ConverterBatch {
 
 // Refuses to convert `output` over files that another converter lists, files
 // that exist but this converter did not write, and (unless `force`) authored
-// files whose recorded source hash differs from `output`'s.
+// files whose recorded primary/dependency source paths or hashes differ.
 [[nodiscard]] std::expected<void, std::string> CheckAuthoringOwnership(
     const Content::ConversionManifest& previous,
     const std::filesystem::path& root, const Content::ConversionOutput& output,

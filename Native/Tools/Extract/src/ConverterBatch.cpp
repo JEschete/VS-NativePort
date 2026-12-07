@@ -425,9 +425,12 @@ std::expected<void, std::string> CheckAuthoringOwnership(
       return std::unexpected(
           file + ": refusing to overwrite a foreign authoring file");
     }
-    if (!force && recorded->source_sha256 != output.source_sha256) {
+    if (!force && (recorded->source != output.source ||
+                   recorded->source_sha256 != output.source_sha256 ||
+                   recorded->dependencies != output.dependencies)) {
       return std::unexpected(file +
-                             ": source changed; preserve authored edits or "
+                             ": source or dependencies changed; preserve "
+                             "authored edits or "
                              "explicitly use --force");
     }
   }

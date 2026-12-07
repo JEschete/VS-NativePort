@@ -349,6 +349,30 @@ struct PublicationFixture {
   }
 };
 
+void ChangeSourceClaim(content::ConversionOutput& output,
+                       std::string_view kind) {
+  if (kind == "hash") output.dependencies.front().source_sha256.assign(64, 'c');
+  if (kind == "added") {
+    output.dependencies.push_back({"OTHER.BIN", std::string(64, 'c')});
+  }
+  if (kind == "removed") output.dependencies.clear();
+  if (kind == "path") output.dependencies.front().source = "OTHER.BIN";
+  if (kind == "primary") output.source = "OTHER.BIN";
+  if (kind == "primary-hash") output.source_sha256.assign(64, 'c');
+}
+
+std::expected<std::size_t, std::string> PublishAuthoredFile(
+    const PublicationFixture& fixture, extract::ConverterBatch& batch,
+    const content::ConversionOutput& output, bool force, bool& wrote) {
+  return extract::PublishAuthoredBatch(
+      fixture.previous, fixture.root.Root(), batch, output, force,
+      [&]() -> std::expected<void, std::string> {
+        wrote = true;
+        Write(fixture.root.Root(), output.files.front(), "new");
+        return {};
+      });
+}
+
 }  // namespace
 
 TEST_CASE(
@@ -387,6 +411,82 @@ TEST_CASE("Prepared publication reports stale cleanup failure after commit",
   CHECK(Read(fixture.root.Root(), "new.txt") == "new");
   CHECK(Read(fixture.root.Root(), "second.txt") == "new");
   CHECK(Required(fixture.Publish()) == 1);
+}
+
+TEST_CASE("Authored publication refuses changed composite source claims",
+          "[converter-publication][converter-ownership]") {
+  PublicationFixture fixture;
+  auto& recorded = fixture.previous.outputs.front();
+  recorded.dependencies = {{"DEPENDENCY.BIN", std::string(64, 'b')}};
+  REQUIRE(
+      extract::WriteConversionManifest(fixture.root.Root(), fixture.previous));
+  const auto manifest = Read(fixture.root.Root(), "manifest.json");
+  auto output = recorded;
+  output.files = {"old.txt"};
+  const auto change =
+      GENERATE("hash", "added", "removed", "path", "primary", "primary-hash");
+  ChangeSourceClaim(output, change);
+  auto batch = extract::StartBatch(fixture.previous, "fixture-csv", 1, false);
+  bool wrote = false;
+  const auto result = PublishAuthoredFile(fixture, batch, output, false, wrote);
+  CAPTURE(change);
+  CHECK_FALSE(result.has_value());
+  CHECK_FALSE(wrote);
+  CHECK(batch.outputs.empty());
+  CHECK(Read(fixture.root.Root(), "old.txt") == "old");
+  CHECK(Read(fixture.root.Root(), "manifest.json") == manifest);
+  if (!result) CHECK(result.error().contains("preserve authored edits"));
+}
+
+TEST_CASE("Authored publication permits unchanged or explicitly forced claims",
+          "[converter-publication][converter-ownership]") {
+  PublicationFixture fixture;
+  auto output = fixture.previous.outputs.front();
+  output.files = {"old.txt"};
+  const bool force = GENERATE(false, true);
+  if (force) {
+    output.source = "NEW.BIN";
+    output.source_sha256.assign(64, 'c');
+    output.dependencies = {{"DEPENDENCY.BIN", std::string(64, 'b')}};
+  }
+  auto batch = extract::StartBatch(fixture.previous, "fixture-csv", 1, force);
+  bool wrote = false;
+  REQUIRE(PublishAuthoredFile(fixture, batch, output, force, wrote));
+  CHECK(wrote);
+  CHECK(Read(fixture.root.Root(), "old.txt") == "new");
+  const auto manifest =
+      Required(content::LoadConversionManifest(fixture.root.Root()));
+  if (!manifest) FAIL("Missing published manifest");
+  const auto* published = manifest->Find(output.id);
+  if (published == nullptr) FAIL("Missing authored output");
+  CHECK(*published == output);
+  CHECK(Read(fixture.root.Root(), "kept.txt") == "shared");
+}
+
+TEST_CASE("Forced authored publication still refuses foreign files",
+          "[converter-publication][converter-ownership]") {
+  PublicationFixture fixture;
+  auto output = fixture.previous.outputs.front();
+  output.files = {"old.txt"};
+  const auto owner = GENERATE("unowned", "another-output", "another-converter");
+  const std::string_view kind(owner);
+  if (kind == "unowned") {
+    output.files = {"unowned.txt"};
+    Write(fixture.root.Root(), "unowned.txt", "authored");
+  }
+  if (kind == "another-output") output.files = {"kept.txt"};
+  if (kind == "another-converter") output.converter = "other-csv";
+  const auto before = Read(fixture.root.Root(), output.files.front());
+  const auto manifest = Read(fixture.root.Root(), "manifest.json");
+  auto batch = extract::StartBatch(fixture.previous, "fixture-csv", 1, true);
+  bool wrote = false;
+  const auto result = PublishAuthoredFile(fixture, batch, output, true, wrote);
+  CAPTURE(owner);
+  CHECK_FALSE(result.has_value());
+  CHECK_FALSE(wrote);
+  CHECK(batch.outputs.empty());
+  CHECK(Read(fixture.root.Root(), output.files.front()) == before);
+  CHECK(Read(fixture.root.Root(), "manifest.json") == manifest);
 }
 
 TEST_CASE("Failed output replacement preserves the previous complete file set",

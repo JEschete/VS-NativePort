@@ -2,7 +2,7 @@
 
 ## Current state
 
-Starting revision: `main` at `c83282dc830f91a106f358955f832ca9108bb226`.
+Starting revision: `main` at `cb424c836084acca3c8042fc19768853695b6616`.
 The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including blockers.
 It remains open. Publication, exact-revision CI and verification evidence belong
@@ -31,22 +31,17 @@ is published.
 - `catalog.enemies` is one output anchored to BATTLE, owning every graph CSV
   and schema; other consumed sources must be hashed dependencies.
   Items/materials/actions remain shared.
-- Source decoding, validation/projection and AI/actor/equipment/definition
-  importers preserve consumed values and original provenance without a CSV
-  round trip. `ReadEnemySourceRecords` authenticates original ZND selectors,
-  hashes and offsets, sharing exact ZUD checks with the existing converter.
-  It needs no authored legacy catalogs, room resolution or texture conversion.
-  See [source composition](pipeline/ENEMY_SOURCE.md) for the complete contracts.
+- Source importers preserve consumed values and provenance without a CSV round
+  trip or old catalogs; [source composition](pipeline/ENEMY_SOURCE.md) defines
+  their bounds, ownership and resource checks.
 - `ImportEnemyBodyPlan` uses typed SHP bone tags and the shared BATTLE limb-name
   reader, preserving first-match anchors, duplicate labels and untagged fallback.
   The body-plan identity is still supplied by its caller.
 - `CanonicalEnemyArchetypes` shares complete equal recipes, not enemy definitions.
   Preserve all original roots and transitive dependencies when using its map.
-- `ReadEnemySources` collects all original ZND records and typed archetypes
-  from a resource-only store. It retains sorted hashes for empty zones, validates
-  file sizes and canonical selectors, and keeps every root beside its sharing
-  map. It reads no old zone/enemy catalogs and publishes no store, cache or files.
-  Modules and transitive resource/text dependencies still need final ownership.
+- `ReadEnemySources` retains every original archetype and all zones, including
+  empty ones. `CollectEnemyGraphDependencies` authenticates their complete
+  source/module/resource closure; final publication/text ownership remains open.
 - `ImportEnemyGraph` composes all body/species/enemy/equipment tables from
   explicit semantic identities. It retains every original, rejects conflicting
   shared definitions and shares complete immutable equipment and ordered arrays
@@ -84,7 +79,9 @@ is published.
 - [#577](https://github.com/JEschete/VS-NativePort/issues/577#issuecomment-7488648276) is closed:
   `PublishPreparedBatches`: pending files and manifest share one rollback batch,
   with metadata checks and post-commit stale removal. Save-text and bestiary use
-  it; older callback-based converters are unchanged.
+  it; older callback-based converters retain their publication path.
+  [#581](https://github.com/JEschete/VS-NativePort/issues/581) makes the shared
+  authoring guard compare primary/dependency paths and hashes before replacement.
 - [#579](https://github.com/JEschete/VS-NativePort/issues/579) preserves
   bank reference identities; [#580](https://github.com/JEschete/VS-NativePort/issues/580)
   preserves declared model IDs across file aliases. Both blockers are closed.
@@ -95,8 +92,10 @@ Continue #199 using its bounded #200/#58/#47 handoffs and the
 [data contracts](plan/DATA_CONTRACTS.md). Do not require whole neighboring-issue
 closure where a verified shared contract suffices, or weaken #199's own gates.
 
-Corpus reload uses test identities, not production authoring names. Next supply
-semantic species/enemy/body-plan IDs and connect source composition to the
+Corpus reload uses test identities, not production authoring names. The
+[naming investigation](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7492616621)
+has unresolved collisions; no positional fallback is approved.
+Supply semantic species/enemy/body-plan IDs and connect source composition to the
 existing conversion/manifest pipeline. `CollectEnemyGraphDependencies` supplies
 authenticated original/resource/shared-input hashes without old graph catalogs.
 Wire these into prepared graph/text ownership; preserve authored edits and stable

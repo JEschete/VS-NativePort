@@ -167,6 +167,11 @@ Text owners can supply complete composite hashes through the existing
 `TextContribution::dependencies` contract ([shared text ownership](TEXT.md#52-shared-catalog-ownership-and-encyclopedia-text)).
 The aggregate enemy converter must wire source collection into publication and
 coordinate all affected source owners; these APIs do not publish the graph.
+The shared authoring guard refuses replacement when any recorded primary or
+dependency source path/hash changes, including added or removed dependencies,
+unless explicitly forced ([#581](https://github.com/JEschete/VS-NativePort/issues/581)).
+Force does not grant ownership of foreign files. This guard compares claims;
+source authentication and authored-identity migration remain separate steps.
 
 ## Complete enemy grouping
 
