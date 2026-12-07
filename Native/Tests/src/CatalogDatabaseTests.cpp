@@ -1065,10 +1065,13 @@ content::LoadoutCatalog AssemblyLoadouts(
 content::EnemyCatalogDependencies EnemyDependencies() {
   auto equipment = Assemblies();
   auto loadouts = AssemblyLoadouts(equipment);
+  content::ActionCatalog actions;
+  actions.actions[1].id = "action.training";
   return {.species = Species(),
           .equipment = std::move(equipment),
           .loadouts = std::move(loadouts),
-          .loot = LootCatalog()};
+          .loot = LootCatalog(),
+          .actions = std::move(actions)};
 }
 
 void SetEnemyCell(ArmorCells& cells, std::string_view name,
@@ -1121,6 +1124,8 @@ std::vector<ArmorCells> EnemyPartRows() {
     SetTemplateCell(spec, row, "chain_evasion", "128");
     SetTemplateCell(spec, row, "type_edged", "-250");
     SetTemplateCell(spec, row, "affinity_water", "900");
+    SetTemplateCell(spec, row, "actions",
+                    part == "head" ? "actions.training" : "none");
     rows.push_back(std::move(row));
   }
   return rows;
@@ -1137,11 +1142,16 @@ EnemyTexts EnemyFixture(std::span<const ArmorCells> rows) {
       "id,set,order,part,status_check\n"
       "mobility.training.head,mobility.training,1,head,enabled\n"
       "mobility.training.core,mobility.training,0,core,disabled\n",
+      "id\nactions.training\nactions.empty\n",
+      "id,set,order,action,animation\n"
+      "action.last,actions.training,2,action.training,none\n"
+      "action.first,actions.training,0,action.training,none\n"
+      "action.empty,actions.training,1,none,none\n",
   };
 }
 
 content::EnemyCatalogTexts EnemyViews(const EnemyTexts& texts) {
-  return {texts[0], texts[1], texts[2], texts[3], texts[4]};
+  return {texts[0], texts[1], texts[2], texts[3], texts[4], texts[5], texts[6]};
 }
 
 content::EnemyCatalog Enemies(const EnemyTexts& texts) {
@@ -1193,6 +1203,8 @@ content::CatalogDatabase EnemyDatabase(const WorkshopRecipeRoot& root) {
       content::CatalogIdentitySource{
           "archetypes", {"archetype.training", "archetype.altered"}},
       content::CatalogIdentitySource{"native-text", {"text.species.training"}},
+      content::CatalogIdentitySource{"actions", {"action.training"}},
+      content::CatalogIdentitySource{"animations", {"animation.training"}},
   };
   auto database =
       content::CatalogDatabase::Load(root.Root(), sources, true, identities);
@@ -1317,6 +1329,169 @@ TEST_CASE(
 }
 
 TEST_CASE(
+    "Enemy action arrays retain order empty slots and independent animations",
+    "[enemy-actions][enemy-catalog]") {
+  auto texts = EnemyFixture(EnemyRows());
+  texts[6] +=
+      "action.special,actions.training,3,action.training,animation.training\n"
+      "action.no-action,actions.training,4,none,animation.training\n";
+  std::vector<std::pair<std::string, std::string>> calls;
+  const auto catalog = content::EnemyCatalog::Parse(
+      EnemyViews(texts), EnemyDependencies(), SpeciesNames(), SpeciesBody,
+      [&](std::string_view archetype,
+          std::string_view animation) -> std::expected<void, std::string> {
+        calls.emplace_back(archetype, animation);
+        return {};
+      });
+  if (!catalog) FAIL(catalog.error());
+  const std::vector<content::EnemyActionBinding> expected{
+      {"action.training", {}},
+      {{}, {}},
+      {"action.training", {}},
+      {"action.training", "animation.training"},
+      {{}, "animation.training"}};
+  CHECK(EnemyPart(*catalog, "enemy.training", "head").actions == expected);
+  CHECK(EnemyPart(*catalog, "enemy.child", "head").actions == expected);
+  CHECK(EnemyPart(*catalog, "enemy.child", "sense").actions.empty());
+  CHECK(calls == std::vector<std::pair<std::string, std::string>>{
+                     {"archetype.training", "animation.training"}});
+}
+
+TEST_CASE("Enemy part action arrays replace instead of merging inherited slots",
+          "[enemy-actions][enemy-catalog]") {
+  const auto replacement =
+      GENERATE("actions.other", "actions.empty", "none", "");
+  auto parts = EnemyPartRows();
+  const auto& spec = content::EnemyPartTableSpec();
+  ArmorCells child(spec.columns.size());
+  SetTemplateCell(spec, child, "id", "stats.child.head");
+  SetTemplateCell(spec, child, "enemy", "enemy.child");
+  SetTemplateCell(spec, child, "part", "head");
+  SetTemplateCell(spec, child, "actions", replacement);
+  parts.push_back(std::move(child));
+  auto texts = EnemyFixture(EnemyRows());
+  texts[1] = content::FormatTable(spec, parts);
+  texts[5] += "actions.other\n";
+  texts[6] += "action.other,actions.other,0,none,none\n";
+  const auto catalog = Enemies(texts);
+  const std::string_view value = replacement;
+  const std::size_t expected =
+      value.empty() ? 3 : (value == "actions.other" ? 1 : 0);
+  CHECK(EnemyPart(catalog, "enemy.child", "head").actions.size() == expected);
+  CHECK(EnemyPart(catalog, "enemy.training", "head").actions.size() == 3);
+  CHECK(EnemyPart(catalog, "enemy.child", "head").hp == 70000);
+}
+
+TEST_CASE("Enemy action bindings reject incomplete arrays and missing actions",
+          "[enemy-actions][enemy-catalog]") {
+  const auto extra =
+      GENERATE("orphan,actions.missing,0,action.training,none\n",
+               "gap,actions.training,4,action.training,none\n",
+               "duplicate,actions.training,2,action.training,none\n",
+               "missing,actions.training,3,action.deleted,none\n",
+               "blank,actions.training,3,,none\n",
+               "blank-animation,actions.training,3,none,\n");
+  auto texts = EnemyFixture(EnemyRows());
+  texts[6] += extra;
+  const auto refused = content::EnemyCatalog::Parse(
+      EnemyViews(texts), EnemyDependencies(), SpeciesNames(), SpeciesBody);
+  if (refused) FAIL("Invalid action array was accepted");
+  CHECK(refused.error().contains("enemy-actions.csv"));
+}
+
+TEST_CASE("Enemy actions require actual dependencies not just SQL identities",
+          "[enemy-actions][enemy-catalog][catalog-cache]") {
+  const WorkshopRecipeRoot root;
+  WriteEnemies(root);
+  auto database = EnemyDatabase(root);
+  static_cast<void>(EnemiesFromDatabase(database));
+  Publish(database);
+  const auto cached = EnemyDatabase(root);
+  CHECK(cached.CacheHit());
+  auto dependencies = EnemyDependencies();
+  const bool duplicate = GENERATE(false, true);
+  if (duplicate) {
+    dependencies.actions.actions[2] = dependencies.actions.actions[1];
+  } else {
+    dependencies.actions.actions[1].id = "action.other";
+  }
+  const auto refused = content::EnemyCatalog::Load(
+      cached, std::move(dependencies), SpeciesNames(), SpeciesBody);
+  if (refused) FAIL("Invalid action snapshot was accepted");
+  CHECK(refused.error().contains("action"));
+}
+
+TEST_CASE("Enemy animation validation follows each resolved archetype",
+          "[enemy-actions][enemy-catalog]") {
+  auto rows = EnemyRows();
+  SetEnemyCell(rows[0], "archetype", "archetype.altered");
+  std::ranges::reverse(rows);
+  auto texts = EnemyFixture(rows);
+  texts[6] += "animated,actions.training,3,none,animation.training\n";
+  std::vector<std::string> calls;
+  const auto refused = content::EnemyCatalog::Parse(
+      EnemyViews(texts), EnemyDependencies(), SpeciesNames(), SpeciesBody,
+      [&](std::string_view archetype,
+          std::string_view) -> std::expected<void, std::string> {
+        calls.emplace_back(archetype);
+        if (archetype == "archetype.altered") {
+          return std::unexpected("incompatible animation bones");
+        }
+        return {};
+      });
+  if (refused) FAIL("Incompatible animation was accepted");
+  CHECK(refused.error().contains("incompatible animation bones"));
+  CHECK(refused.error().contains("archetype.altered"));
+  CHECK(calls ==
+        std::vector<std::string>{"archetype.training", "archetype.altered"});
+}
+
+TEST_CASE(
+    "Enemy action SQL layers replace arrays without changing old snapshots",
+    "[enemy-actions][enemy-catalog][catalog-layers]") {
+  const WorkshopRecipeRoot root;
+  WriteEnemies(root);
+  Layers(root);
+  const auto original = EnemiesFromDatabase(EnemyDatabase(root));
+  Write(root.Root() / "mod" / content::kEnemyPartsPath,
+        "id,actions\nstats.training.head,none\n");
+  const auto changed = EnemiesFromDatabase(EnemyDatabase(root));
+  CHECK(EnemyPart(changed, "enemy.child", "head").actions.empty());
+  CHECK(EnemyPart(original, "enemy.child", "head").actions.size() == 3);
+}
+
+TEST_CASE("Enemy action SQL cache hits still revalidate animation banks",
+          "[enemy-actions][enemy-catalog][catalog-cache]") {
+  const WorkshopRecipeRoot root;
+  WriteEnemies(root);
+  Layers(root);
+  Write(root.Root() / "mod" / content::kEnemyActionsPath,
+        "id,animation\naction.first,animation.training\n");
+  auto database = EnemyDatabase(root);
+  const content::EnemyAnimationResolver resolve =
+      [](std::string_view,
+         std::string_view) -> std::expected<void, std::string> { return {}; };
+  const auto original = content::EnemyCatalog::Load(
+      database, EnemyDependencies(), SpeciesNames(), SpeciesBody, resolve);
+  if (!original) FAIL(original.error());
+  Publish(database);
+  const auto cached = EnemyDatabase(root);
+  CHECK(cached.CacheHit());
+  const auto no_resolver = content::EnemyCatalog::Load(
+      cached, EnemyDependencies(), SpeciesNames(), SpeciesBody);
+  if (no_resolver) FAIL("Animation without a validator was accepted");
+  CHECK(no_resolver.error().contains("missing animation resolver"));
+  const auto stale = content::EnemyCatalog::Load(
+      cached, EnemyDependencies(), SpeciesNames(), SpeciesBody,
+      [](std::string_view,
+         std::string_view) -> std::expected<void, std::string> {
+        return std::unexpected("animation dependency deleted");
+      });
+  if (stale) FAIL("Cached missing animation was accepted");
+  CHECK(stale.error().contains("animation dependency deleted"));
+}
+
+TEST_CASE(
     "Enemy part statistics preserve zero HP signed ratings and body order",
     "[enemy-parts][enemy-catalog]") {
   const auto catalog = Enemies(EnemyRows());
@@ -1413,7 +1588,7 @@ TEST_CASE(
   CHECK(refused.error().contains(expected));
 }
 
-TEST_CASE("Enemy part fields reject missing values and invalid numeric domains",
+TEST_CASE("Enemy part fields reject incomplete or invalid values",
           "[enemy-parts][enemy-catalog]") {
   const auto [column, value] = GENERATE(table<std::string, std::string>({
       {"hp", ""},
@@ -1422,6 +1597,8 @@ TEST_CASE("Enemy part fields reject missing values and invalid numeric domains",
       {"chain_evasion", "256"},
       {"agility_defense_bonus", "-2147483649"},
       {"type_edged", "2147483648"},
+      {"actions", ""},
+      {"actions", "actions.missing"},
   }));
   auto parts = EnemyPartRows();
   SetTemplateCell(content::EnemyPartTableSpec(), parts[0], column, value);

@@ -54,6 +54,7 @@ constexpr std::size_t kPartAgility = 4;
 constexpr std::size_t kPartChain = 5;
 constexpr std::size_t kPartTypes = 6;
 constexpr std::size_t kPartAffinitiesColumn = 10;
+constexpr std::size_t kPartActions = 17;
 constexpr std::size_t kShareTarget = 3;
 constexpr std::size_t kSharePercent = 4;
 using PartRows = std::map<std::string, TableRow, std::less<>>;
@@ -63,13 +64,16 @@ struct JoinedRows {
   ShareRows shares;
 };
 using RowGroups = std::vector<std::vector<const TableRow*>>;
-using MobilitySets = std::map<std::string, std::vector<const TableRow*>>;
+using OrderedSets = std::map<std::string, std::vector<const TableRow*>>;
+constexpr std::size_t kArraySet = 1;
+constexpr std::size_t kArrayOrder = 2;
 enum MobilityColumn : std::size_t {
-  kMobilitySet = 1,
-  kMobilityOrder,
-  kMobilityPart,
+  kMobilityPart = 3,
   kMobilityStatusCheck,
 };
+constexpr std::size_t kAction = 3;
+constexpr std::size_t kAnimation = 4;
+using AnimationPairs = std::set<std::pair<std::string, std::string>>;
 constexpr std::array<EnumValue, 2> kStatusChecks{{
     {0, "disabled"},
     {1, "enabled"},
@@ -101,30 +105,29 @@ std::uint64_t NextToken() {
   return next.fetch_add(1, std::memory_order_relaxed);
 }
 
-std::expected<MobilitySets, std::string> ReadMobilitySets(
+std::expected<OrderedSets, std::string> ReadOrderedSets(
     std::span<const TableRow> sets, std::span<const TableRow> parts) {
-  MobilitySets grouped;
+  OrderedSets grouped;
   for (const auto& row : sets) {
     grouped.emplace(row.cells[kId], std::vector<const TableRow*>{});
   }
   for (const auto& row : parts) {
-    const auto owner = grouped.find(row.cells[kMobilitySet]);
+    const auto owner = grouped.find(row.cells[kArraySet]);
     if (owner == grouped.end()) {
       return std::unexpected(
-          CellError(row.source, row.line, "set", "missing mobility set"));
+          CellError(row.source, row.line, "set", "missing array set"));
     }
     owner->second.push_back(&row);
   }
   for (auto& [id, rows] : grouped) {
-    std::ranges::sort(rows, {}, [](const TableRow* row) {
-      return row->values[kMobilityOrder];
-    });
+    std::ranges::sort(
+        rows, {}, [](const TableRow* row) { return row->values[kArrayOrder]; });
     for (std::size_t index = 0; index < rows.size(); ++index) {
       const auto& row = *rows[index];
-      if (row.values[kMobilityOrder] != static_cast<std::int64_t>(index)) {
+      if (row.values[kArrayOrder] != static_cast<std::int64_t>(index)) {
         return std::unexpected(
             CellError(row.source, row.line, "order",
-                      "mobility set '" + id +
+                      "array set '" + id +
                           "': duplicate or noncontiguous order; expected " +
                           std::to_string(index)));
       }
@@ -135,7 +138,7 @@ std::expected<MobilitySets, std::string> ReadMobilitySets(
 
 std::expected<void, std::string> BindPartReferences(
     const TableRow& enemy, const BodyPlanDefinition& plan,
-    const MobilitySets& sets, EnemyDefinition& definition) {
+    const OrderedSets& sets, EnemyDefinition& definition) {
   const auto has_part = [&](std::string_view part) {
     return std::ranges::find(plan.parts, part, &BodyPartDefinition::part) !=
            plan.parts.end();
@@ -166,6 +169,91 @@ std::expected<void, std::string> BindPartReferences(
     }
     definition.mobility.push_back(
         {.part = part, .status_check = row->values[kMobilityStatusCheck] != 0});
+  }
+  return {};
+}
+
+bool NoActionField(const TableRow& row, std::size_t column) {
+  return IsExplicitNoneReference(EnemyActionTableSpec().columns[column],
+                                 row.cells[column]);
+}
+
+std::expected<void, std::string> CheckActionReferences(
+    const OrderedSets& sets, const ActionCatalog& catalog) {
+  std::set<std::string_view> ids;
+  for (const auto& rule : catalog.actions) {
+    if (!rule.id.empty() && !ids.insert(rule.id).second) {
+      return std::unexpected("enemies: duplicate action identity '" + rule.id +
+                             "'");
+    }
+  }
+  for (const auto& entry : sets) {
+    for (const auto* row : entry.second) {
+      for (const auto column : {kAction, kAnimation}) {
+        if (row->cells[column].empty()) {
+          return std::unexpected(
+              CellError(row->source, row->line,
+                        EnemyActionTableSpec().columns[column].name,
+                        "use none for an empty binding"));
+        }
+      }
+      if (!NoActionField(*row, kAction) && !ids.contains(row->cells[kAction])) {
+        return std::unexpected(CellError(
+            row->source, row->line, "action",
+            "missing action definition '" + row->cells[kAction] + "'"));
+      }
+    }
+  }
+  return {};
+}
+
+std::expected<void, std::string> CheckAnimation(
+    const TableRow& row, const std::string& archetype,
+    const EnemyAnimationResolver& resolve, AnimationPairs& verified) {
+  const auto key = std::pair{archetype, row.cells[kAnimation]};
+  if (verified.contains(key)) return {};
+  if (!resolve) {
+    return std::unexpected(CellError(row.source, row.line, "animation",
+                                     "missing animation resolver"));
+  }
+  if (auto valid = resolve(key.first, key.second); !valid) {
+    return std::unexpected(CellError(
+        row.source, row.line, "animation",
+        std::format("{} on {}: {}", key.second, key.first, valid.error())));
+  }
+  verified.insert(key);
+  return {};
+}
+
+std::expected<void, std::string> BindPartActions(
+    EnemyDefinition& enemy, const PartRows& parts, const OrderedSets& sets,
+    const EnemyAnimationResolver& resolve, AnimationPairs& verified) {
+  for (auto& part : enemy.parts) {
+    const auto& row = parts.at(part.part);
+    if (IsExplicitNoneReference(EnemyPartTableSpec().columns[kPartActions],
+                                row.cells[kPartActions])) {
+      continue;
+    }
+    const auto found = sets.find(row.cells[kPartActions]);
+    if (found == sets.end()) {
+      return std::unexpected(
+          CellError(row.source, row.line, "actions", "missing action set"));
+    }
+    for (const auto* entry : found->second) {
+      EnemyActionBinding binding;
+      if (!NoActionField(*entry, kAction)) {
+        binding.action = entry->cells[kAction];
+      }
+      if (!NoActionField(*entry, kAnimation)) {
+        if (auto valid =
+                CheckAnimation(*entry, enemy.archetype, resolve, verified);
+            !valid) {
+          return std::unexpected(valid.error());
+        }
+        binding.animation = entry->cells[kAnimation];
+      }
+      part.actions.push_back(std::move(binding));
+    }
   }
   return {};
 }
@@ -263,7 +351,8 @@ std::expected<EnemyPartDefinition, std::string> ReadPart(const TableRow& row) {
       .types = equipment_fields::Ratings<kDamageTypes.size()>(row, kPartTypes),
       .affinities = equipment_fields::Ratings<kPartAffinities.size()>(
           row, kPartAffinitiesColumn),
-      .damage_shares = {}};
+      .damage_shares = {},
+      .actions = {}};
 }
 
 using PartIndices = std::map<std::string, std::size_t, std::less<>>;
@@ -393,8 +482,7 @@ void ReadStats(const TableRow& row, EnemyDefinition& definition) {
 std::expected<EnemyDefinition, std::string> ResolveEnemy(
     const TableRow& row, const EnemyCatalogDependencies& dependencies,
     const NativeTextCatalog& names, const SpeciesBodyResolver& resolve_body,
-    BodyCounts& bodies, const JoinedRows& joined,
-    const MobilitySets& mobility) {
+    BodyCounts& bodies, const JoinedRows& joined, const OrderedSets& mobility) {
   if (auto valid = CheckComplete(row); !valid) {
     return std::unexpected(valid.error());
   }
@@ -586,6 +674,9 @@ const TableSpec& EnemyPartTableSpec() {
              "Light defense contribution in percentage points."),
       Rating("affinity_dark",
              "Dark defense contribution in percentage points."),
+      Ref("actions", "enemy-action-sets",
+          "Ordered action array; blank inherits, none clears, a set replaces.",
+          true),
   };
   static constexpr TableSpec kSpec{.name = "enemy-parts",
                                    .description =
@@ -680,9 +771,54 @@ const TableSpec& EnemyMobilityPartTableSpec() {
   return kSpec;
 }
 
+const TableSpec& EnemyActionSetTableSpec() {
+  static constexpr std::array kColumns{
+      ColumnSpec{.name = "id",
+                 .type = ColumnType::kId,
+                 .references = {},
+                 .description = "Stable replaceable action-array identity."},
+  };
+  static constexpr TableSpec kSpec{
+      .name = "enemy-action-sets",
+      .description = "Ordered per-part action arrays, including empty sets.",
+      .columns = kColumns,
+      .key = kKey};
+  return kSpec;
+}
+
+const TableSpec& EnemyActionTableSpec() {
+  static constexpr std::array kColumns{
+      ColumnSpec{.name = "id",
+                 .type = ColumnType::kId,
+                 .references = {},
+                 .description = "Stable action binding patch identity."},
+      ColumnSpec{.name = "set",
+                 .type = ColumnType::kReference,
+                 .references = "enemy-action-sets",
+                 .description = "Owning action array."},
+      ColumnSpec{.name = "order",
+                 .maximum = std::numeric_limits<std::uint32_t>::max(),
+                 .references = {},
+                 .description = "Evaluation order, contiguous from zero, "
+                                "including empty slots."},
+      Ref("action", "actions",
+          "Semantic action identity, or none for an empty slot.", true),
+      Ref("animation", "animations",
+          "Validated special animation bank, or none to keep the current bank.",
+          true),
+  };
+  static constexpr TableSpec kSpec{
+      .name = "enemy-actions",
+      .description = "Action and optional special animation-bank bindings.",
+      .columns = kColumns,
+      .key = kKey};
+  return kSpec;
+}
+
 std::expected<EnemyCatalog, std::string> EnemyCatalog::FromRows(
     const Rows& rows, EnemyCatalogDependencies dependencies,
-    const NativeTextCatalog& names, const SpeciesBodyResolver& resolve_body) {
+    const NativeTextCatalog& names, const SpeciesBodyResolver& resolve_body,
+    const EnemyAnimationResolver& resolve_animation) {
   if (!resolve_body) return std::unexpected("enemies: missing body resolver");
   if (rows[0].size() > std::numeric_limits<std::uint32_t>::max()) {
     return std::unexpected("enemy catalog exceeds the native handle range");
@@ -691,16 +827,28 @@ std::expected<EnemyCatalog, std::string> EnemyCatalog::FromRows(
   if (!expanded) return std::unexpected(expanded.error());
   auto joined = InheritJoinedRows(*expanded, rows[1], rows[2]);
   if (!joined) return std::unexpected(joined.error());
-  const auto mobility = ReadMobilitySets(rows[3], rows[4]);
+  const auto mobility = ReadOrderedSets(rows[3], rows[4]);
   if (!mobility) return std::unexpected(mobility.error());
+  const auto actions = ReadOrderedSets(rows[5], rows[6]);
+  if (!actions) return std::unexpected(actions.error());
+  if (auto valid = CheckActionReferences(*actions, dependencies.actions);
+      !valid) {
+    return std::unexpected(valid.error());
+  }
   EnemyCatalog catalog;
   catalog.m_dependencies_ = std::move(dependencies);
   BodyCounts bodies;
+  AnimationPairs animations;
   for (std::size_t index = 0; index < expanded->rows.size(); ++index) {
     auto definition =
         ResolveEnemy(expanded->rows[index], catalog.m_dependencies_, names,
                      resolve_body, bodies, (*joined)[index], *mobility);
     if (!definition) return std::unexpected(definition.error());
+    if (auto valid = BindPartActions(*definition, (*joined)[index].parts,
+                                     *actions, resolve_animation, animations);
+        !valid) {
+      return std::unexpected(valid.error());
+    }
     catalog.m_by_id_.push_back(
         static_cast<std::uint32_t>(catalog.m_definitions_.size()));
     catalog.m_definitions_.push_back(std::move(*definition));
@@ -714,7 +862,8 @@ std::expected<EnemyCatalog, std::string> EnemyCatalog::FromRows(
 
 std::expected<EnemyCatalog, std::string> EnemyCatalog::Parse(
     const EnemyCatalogTexts& texts, EnemyCatalogDependencies dependencies,
-    const NativeTextCatalog& names, const SpeciesBodyResolver& resolve_body) {
+    const NativeTextCatalog& names, const SpeciesBodyResolver& resolve_body,
+    const EnemyAnimationResolver& resolve_animation) {
   Rows rows;
   const auto sources = EnemyCatalogSources();
   for (std::size_t table = 0; table < sources.size(); ++table) {
@@ -723,12 +872,14 @@ std::expected<EnemyCatalog, std::string> EnemyCatalog::Parse(
     if (!parsed) return std::unexpected(parsed.error());
     rows[table] = std::move(*parsed);
   }
-  return FromRows(rows, std::move(dependencies), names, resolve_body);
+  return FromRows(rows, std::move(dependencies), names, resolve_body,
+                  resolve_animation);
 }
 
 std::expected<EnemyCatalog, std::string> EnemyCatalog::Load(
     const CatalogDatabase& database, EnemyCatalogDependencies dependencies,
-    const NativeTextCatalog& names, const SpeciesBodyResolver& resolve_body) {
+    const NativeTextCatalog& names, const SpeciesBodyResolver& resolve_body,
+    const EnemyAnimationResolver& resolve_animation) {
   Rows rows;
   const auto sources = EnemyCatalogSources();
   for (std::size_t table = 0; table < sources.size(); ++table) {
@@ -736,7 +887,8 @@ std::expected<EnemyCatalog, std::string> EnemyCatalog::Load(
     if (!parsed) return std::unexpected(parsed.error());
     rows[table] = std::move(*parsed);
   }
-  return FromRows(rows, std::move(dependencies), names, resolve_body);
+  return FromRows(rows, std::move(dependencies), names, resolve_body,
+                  resolve_animation);
 }
 
 std::optional<EnemyRef> EnemyCatalog::Find(std::string_view id) const {
@@ -766,6 +918,8 @@ std::array<CatalogTableSource, kEnemyCatalogTableCount> EnemyCatalogSources() {
       {EnemyMobilitySetTableSpec(), Platform::Utf8Path(kEnemyMobilitySetsPath)},
       {EnemyMobilityPartTableSpec(),
        Platform::Utf8Path(kEnemyMobilityPartsPath)},
+      {EnemyActionSetTableSpec(), Platform::Utf8Path(kEnemyActionSetsPath)},
+      {EnemyActionTableSpec(), Platform::Utf8Path(kEnemyActionsPath)},
   }};
 }
 

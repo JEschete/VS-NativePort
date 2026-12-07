@@ -4,12 +4,14 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <functional>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "Content/ActionCatalog.hpp"
 #include "Content/EnemyLootCatalog.hpp"
 #include "Content/EquipmentTemplateCatalog.hpp"
 #include "Content/GameplayDomains.hpp"
@@ -30,7 +32,13 @@ inline constexpr std::string_view kEnemyMobilitySetsPath{
 inline constexpr std::string_view kEnemyMobilityPartsPath{
     "catalogs/enemies/enemy-mobility-parts.csv",
 };
-inline constexpr std::size_t kEnemyCatalogTableCount = 5;
+inline constexpr std::string_view kEnemyActionSetsPath{
+    "catalogs/enemies/enemy-action-sets.csv",
+};
+inline constexpr std::string_view kEnemyActionsPath{
+    "catalogs/enemies/enemy-actions.csv",
+};
+inline constexpr std::size_t kEnemyCatalogTableCount = 7;
 using EnemyCatalogTexts =
     // NOLINTNEXTLINE(whitespace/indent_namespace): wrapped array alias.
     std::array<std::string_view, kEnemyCatalogTableCount>;
@@ -60,6 +68,13 @@ struct EnemyDamageShare {
   bool operator==(const EnemyDamageShare&) const = default;
 };
 
+struct EnemyActionBinding {
+  std::optional<std::string> action;
+  // No binding means keep the current bank, not stop animation.
+  std::optional<std::string> animation;
+  bool operator==(const EnemyActionBinding&) const = default;
+};
+
 struct EnemyPartDefinition {
   std::string part;
   std::uint32_t hp = 0;
@@ -69,6 +84,7 @@ struct EnemyPartDefinition {
   std::array<std::int32_t, kPartAffinities.size()> affinities{};
   // Sparse, in body-plan target order. An unlisted pair contributes zero.
   std::vector<EnemyDamageShare> damage_shares;
+  std::vector<EnemyActionBinding> actions;
   bool operator==(const EnemyPartDefinition&) const = default;
 };
 
@@ -79,7 +95,7 @@ struct EnemyMobilityPart {
   bool operator==(const EnemyMobilityPart&) const = default;
 };
 
-// Action bindings and AI parameters are not yet implemented here.
+// AI parameters are not yet implemented here.
 struct EnemyDefinition {
   std::string id;
   SpeciesRef species;
@@ -106,18 +122,29 @@ struct EnemyCatalogDependencies {
   EquipmentTemplateCatalog equipment;
   LoadoutCatalog loadouts;
   EnemyLootCatalog loot;
+  ActionCatalog actions;
 };
+
+// Required when a binding names an animation. The existing model/animation
+// producer must validate its payload, dependencies and compatibility with the
+// actual archetype body. No legacy encoder is part of this contract.
+using EnemyAnimationResolver =
+    // NOLINTNEXTLINE(whitespace/indent_namespace): wrapped callback alias.
+    std::function<std::expected<void, std::string>(std::string_view archetype,
+                                                   std::string_view animation)>;
 
 class EnemyCatalog {
  public:
   // Texts follow EnemyCatalogSources: enemies, part stats, damage shares,
-  // mobility sets and their ordered part bindings.
+  // mobility sets/bindings and action sets/bindings.
   [[nodiscard]] static std::expected<EnemyCatalog, std::string> Parse(
       const EnemyCatalogTexts& texts, EnemyCatalogDependencies dependencies,
-      const NativeTextCatalog& names, const SpeciesBodyResolver& resolve_body);
+      const NativeTextCatalog& names, const SpeciesBodyResolver& resolve_body,
+      const EnemyAnimationResolver& resolve_animation = {});
   [[nodiscard]] static std::expected<EnemyCatalog, std::string> Load(
       const CatalogDatabase& database, EnemyCatalogDependencies dependencies,
-      const NativeTextCatalog& names, const SpeciesBodyResolver& resolve_body);
+      const NativeTextCatalog& names, const SpeciesBodyResolver& resolve_body,
+      const EnemyAnimationResolver& resolve_animation = {});
   [[nodiscard]] const EnemyCatalogDependencies& Dependencies() const {
     return m_dependencies_;
   }
@@ -131,7 +158,8 @@ class EnemyCatalog {
   using Rows = std::array<std::vector<TableRow>, kEnemyCatalogTableCount>;
   [[nodiscard]] static std::expected<EnemyCatalog, std::string> FromRows(
       const Rows& rows, EnemyCatalogDependencies dependencies,
-      const NativeTextCatalog& names, const SpeciesBodyResolver& resolve_body);
+      const NativeTextCatalog& names, const SpeciesBodyResolver& resolve_body,
+      const EnemyAnimationResolver& resolve_animation);
 
   EnemyCatalogDependencies m_dependencies_;
   std::vector<EnemyDefinition> m_definitions_;
@@ -144,6 +172,8 @@ class EnemyCatalog {
 [[nodiscard]] const TableSpec& EnemyDamageShareTableSpec();
 [[nodiscard]] const TableSpec& EnemyMobilitySetTableSpec();
 [[nodiscard]] const TableSpec& EnemyMobilityPartTableSpec();
+[[nodiscard]] const TableSpec& EnemyActionSetTableSpec();
+[[nodiscard]] const TableSpec& EnemyActionTableSpec();
 [[nodiscard]] std::array<CatalogTableSource, kEnemyCatalogTableCount>
 EnemyCatalogSources();
 
