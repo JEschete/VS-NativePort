@@ -309,6 +309,9 @@
     <ClCompile Include="src\TitleImages.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\WeaponComponentCatalog.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\WepFile.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -459,6 +462,9 @@
     <ClInclude Include="include\Content\EquipmentTemplate.hpp">
       <Filter>include\Content</Filter>
     </ClInclude>
+    <ClInclude Include="include\Content\EquipmentTemplateFields.hpp">
+      <Filter>include\Content</Filter>
+    </ClInclude>
     <ClInclude Include="include\Content\EsqFile.hpp">
       <Filter>include\Content</Filter>
     </ClInclude>
@@ -595,6 +601,9 @@
       <Filter>include\Content</Filter>
     </ClInclude>
     <ClInclude Include="include\Content\TitleImages.hpp">
+      <Filter>include\Content</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Content\WeaponComponentCatalog.hpp">
       <Filter>include\Content</Filter>
     </ClInclude>
     <ClInclude Include="include\Content\WepFile.hpp">

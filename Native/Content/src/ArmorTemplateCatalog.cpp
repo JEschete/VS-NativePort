@@ -10,30 +10,15 @@
 #include <utility>
 #include <vector>
 
+#include "Content/EquipmentTemplateFields.hpp"
 #include "Platform/Paths.hpp"
 
 namespace VS::Content {
 namespace {
 
-constexpr ColumnSpec Quantity(std::string_view name,
-                              std::string_view description) {
-  return {.name = name,
-          .minimum = 0,
-          .maximum = std::numeric_limits<std::uint32_t>::max(),
-          .references = {},
-          .description = description,
-          .optional = true};
-}
-
-constexpr ColumnSpec Rating(std::string_view name,
-                            std::string_view description) {
-  return {.name = name,
-          .minimum = std::numeric_limits<std::int32_t>::min(),
-          .maximum = std::numeric_limits<std::int32_t>::max(),
-          .references = {},
-          .description = description,
-          .optional = true};
-}
+using equipment_fields::Quantity;
+using equipment_fields::Rating;
+using equipment_fields::Ratings;
 
 constexpr std::string_view kTypeRating{
     "Signed damage-type rating: one defense percent per point; "
@@ -174,18 +159,6 @@ std::expected<std::uint32_t, std::string> CategoryOf(
   return static_cast<std::uint32_t>(found->code);
 }
 
-std::expected<void, std::string> CheckMaterial(
-    const TableRow& row, const MaterialCatalog& materials) {
-  const auto found = std::ranges::find(materials, row.cells[kMaterial],
-                                       &MaterialDefinition::id);
-  if (found == materials.end() || found->legacy_id >= kMaterialIds.size() ||
-      kMaterialIds[found->legacy_id] != found->id) {
-    return std::unexpected(CellError(row.source, row.line, "material",
-                                     "missing or incompatible material"));
-  }
-  return {};
-}
-
 std::expected<std::optional<std::string>, std::string> ResolveAppearance(
     const TableRow& row, ItemKind kind,
     const EquipmentAppearanceResolver& resolve, AppearanceSet& appearances) {
@@ -217,16 +190,6 @@ std::expected<std::optional<std::string>, std::string> ResolveAppearance(
   return model;
 }
 
-template <std::size_t kCount>
-std::array<std::int32_t, kCount> Ratings(const TableRow& row,
-                                         std::size_t start) {
-  std::array<std::int32_t, kCount> values{};
-  for (std::size_t index = 0; index < kCount; ++index) {
-    values[index] = static_cast<std::int32_t>(row.values[start + index]);
-  }
-  return values;
-}
-
 std::expected<ArmorTemplateDefinition, std::string> ReadArmor(
     const TableRow& row, const ItemCatalog& items,
     const MaterialCatalog& materials,
@@ -242,7 +205,8 @@ std::expected<ArmorTemplateDefinition, std::string> ReadArmor(
   }
   const auto category = CategoryOf(row, *item);
   if (!category) return std::unexpected(category.error());
-  if (auto valid = CheckMaterial(row, materials); !valid) {
+  if (auto valid = equipment_fields::CheckMaterial(row, kMaterial, materials);
+      !valid) {
     return std::unexpected(valid.error());
   }
   auto model = ResolveAppearance(row, item->kind, resolve, appearances);

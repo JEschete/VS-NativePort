@@ -2,7 +2,7 @@
 
 ## Current state
 
-Verified code revision: `main` at `1b9e39f92a877d2c154a97265ea61bf6f6582f8a`.
+Verified code revision: `main` at `933fb1f95cb093456c40ead0bc4cf58a494129a7`.
 The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including its blockers.
 It remains open: catalog prerequisites do not establish production enemy or typed zone adoption.
@@ -59,10 +59,14 @@ maps, sharing the scalar inheritance validator's graph. It requires equipment-ki
 every load and body-plan compatibility at enemy binding.
 No production equipment-template producer or runtime adoption is claimed.
 
-`ArmorTemplateCatalog` provides complete initial armor/accessory/shield-base values,
+The [armor checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7467894446)
+provides complete initial armor/accessory/shield-base values through `ArmorTemplateCatalog`,
 semantic item/material/model references, inherited overrides, item-kind-derived categories and
-appearance validation. Next finish weapon/grip/gem and assembled-shield payloads, their source
-producers, and EnemyDef/Spawn models. Final supplied part
+appearance validation. Current work adds complete blade/grip/gem values through
+`WeaponComponentCatalog`, sharing numeric/material validation with armor and retaining distinct
+component shapes, named domains and field units.
+Next finish assembled weapon/shield payloads, their source producers, and EnemyDef/Spawn models.
+Final supplied part
 stats must not receive material bonuses again. Mutable instances still belong to the existing
 player equipment system.
 

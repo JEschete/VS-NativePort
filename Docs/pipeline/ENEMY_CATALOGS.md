@@ -95,7 +95,8 @@ or loot-roll order; the body plan and loot definition own those orders. There is
 
 `weapon`, `shield`, and armor/accessory references target `weapon-loadouts`, `shield-loadouts`, and
 `armor-loadouts`, respectively. Armor payload loading is described below; weapon/shield assembly
-payloads and source producers are not yet implemented.
+payloads and source producers are not yet implemented. Blade, grip and gem component payloads
+are described below.
 `LoadoutEquipmentResolver` is required and must validate the template payload, dependencies and
 requested equipment kind, including armor versus accessory. Validation runs on every catalog load,
 including SQL cache hits, with reuse only for identical kind/ID pairs within that load. SQL identity
@@ -157,6 +158,51 @@ without inherited byte/16-bit storage truncation. This does not authorize extra 
 wider gameplay arithmetic: the existing player equipment policy and #542 migration still apply.
 Synthetic wide-value tests are not production beyond-limit evidence. All source preservation,
 runtime construction, durability/drop and lifecycle gates remain open.
+
+## Blade, grip and gem templates
+
+`Content::WeaponComponentCatalog` owns three distinct immutable component families, with
+catalog-owned item references and kind-checked component handles:
+
+| Table | Family-specific fields |
+|---|---|
+| `catalogs/items/blade-loadouts.csv` | `material,model,category,current_dp,max_dp,current_pp,max_pp,damage_type,cost_type,cost,recovery_delay,range_x,range_y,range_z,attack_shape,attack_pitch`, class and affinity ratings |
+| `catalogs/items/grip-loadouts.csv` | `category,gem_capacity`, damage-type ratings |
+| `catalogs/items/gem-loadouts.csv` | `effect`, class and affinity ratings |
+
+All three have `id,extends,item,strength,intelligence,agility`. Ratings use the named column
+families above, not ordinal suffixes. Item references must resolve to the matching blade/grip/gem
+kind. Layers merge before inheritance; every field except `extends` must resolve afterward.
+Zero and named `none` values override rather than inherit. `extends=none` detaches a parent, so
+the remaining row must be complete. Source template fields that do not belong to that component's
+consumed payload remain import provenance, not editable union-like placeholders.
+
+The schema uses existing named domains for blade category, grip family, damage type, attack
+resource, volume shape and gem effect. Gem effects are a sparse domain, not arbitrary integers
+or a bit set; unknown values are refused. Effects only activate in the equipment kind whose
+native consumer reads them. A `none` attack resource requires zero cost.
+
+Blade appearance is an explicit model reference, independent of item identity, validated with
+the selected material/palette on every load. Identical pairs share validation only within one
+load. DP is in hundredths of a displayed point and PP in whole points; current values cannot
+exceed maxima. Material assignment does not reapply stat bonuses.
+
+Range extents are in 32-world-unit steps before actor reach. Pitch is in 1/32-turn steps within
+one turn. The stored blade shape is retained, but effective targeting uses the action's shape.
+Recovery delay follows the existing `(blade delay + actor bonus) * 256 / 35` battle-update
+formula. These meanings come from the native equipment, range and recovery consumers documented
+by `ZoneTables.cpp`, not from inferred file offsets.
+
+Attributes and ratings use signed 32-bit values; quantities use unsigned 32-bit values. Grip
+ratings contribute attack for the blade's damage type. Weapon class/affinity totals add the
+blade and socketed gems, not the grip; attributes add all present parts. This is the existing
+`Items::BuildWeaponStatsFromParts` contract. Shield gems use the same gem definitions.
+
+`WeaponComponentCatalogSources` registers the three tables with the existing CSV/SQLite
+compiler. Validate the typed payloads and external dependencies before publishing a cache.
+This is not yet production `DataStore` registration, source conversion, assembled weapon/shield
+validation or mutable instance construction. Socket policy, blade/grip compatibility,
+blade-only nondropping cinematics, runtime arithmetic and all #199 adoption gates remain open.
 
 ## Equipment loot
 

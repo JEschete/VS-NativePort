@@ -26,6 +26,7 @@
 #include "Content/LoadoutCatalog.hpp"
 #include "Content/NativeText.hpp"
 #include "Content/SpeciesCatalog.hpp"
+#include "Content/WeaponComponentCatalog.hpp"
 #include "Content/WorkshopRecipes.hpp"
 #include "Menu/Setup/Combination.hpp"
 #include "Menu/Setup/SetupLive.hpp"
@@ -659,13 +660,18 @@ content::LoadoutCatalog LoadoutsFromDatabase(
 
 using ArmorCells = std::vector<std::string>;
 
-void SetArmorCell(ArmorCells& cells, std::string_view name,
-                  std::string_view value) {
-  const auto columns = content::ArmorTemplateTableSpec().columns;
+void SetTemplateCell(const content::TableSpec& spec, ArmorCells& cells,
+                     std::string_view name, std::string_view value) {
+  const auto columns = spec.columns;
   const auto found =
       std::ranges::find(columns, name, &content::ColumnSpec::name);
-  if (found == columns.end()) FAIL("Unknown armor fixture column");
+  if (found == columns.end()) FAIL("Unknown equipment fixture column");
   cells.at(static_cast<std::size_t>(found - columns.begin())) = value;
+}
+
+void SetArmorCell(ArmorCells& cells, std::string_view name,
+                  std::string_view value) {
+  SetTemplateCell(content::ArmorTemplateTableSpec(), cells, name, value);
 }
 
 ArmorCells ArmorTemplateCells(std::string_view id = "armor.training") {
@@ -776,7 +782,330 @@ content::ArmorTemplateCatalog ArmorTemplatesFromDatabase(
   if (!catalog) FAIL(catalog.error());
   return std::move(*catalog);
 }
+
+content::ItemCatalog ComponentItems() {
+  auto items = content::ItemCatalog::Create({
+      {"blade.training", 1, content::ItemKind::kBlade},
+      {"grip.training", 96, content::ItemKind::kGrip},
+      {"gem.training", 261, content::ItemKind::kGem},
+  });
+  if (!items) FAIL(items.error());
+  return std::move(*items);
+}
+
+std::expected<void, std::string> ComponentAppearance(
+    std::string_view model, std::string_view /*material*/) {
+  if (model == "model.training-blade") return {};
+  return std::unexpected("missing blade model");
+}
+
+struct ComponentFixture {
+  std::array<std::vector<ArmorCells>, 3> tables;
+
+  ComponentFixture() {
+    const auto sources = content::WeaponComponentCatalogSources();
+    constexpr std::array<std::string_view, 3> kIds{
+        "blade.training", "grip.training", "gem.training"};
+    for (std::size_t table = 0; table < tables.size(); ++table) {
+      const auto& spec = sources[table].spec;
+      ArmorCells cells(spec.columns.size(), "0");
+      for (std::size_t column = 0; column < cells.size(); ++column) {
+        if (spec.columns[column].type == content::ColumnType::kEnum) {
+          cells[column] = spec.columns[column].enumeration.front().name;
+        }
+      }
+      SetTemplateCell(spec, cells, "id", kIds[table]);
+      SetTemplateCell(spec, cells, "extends", "");
+      SetTemplateCell(spec, cells, "item", kIds[table]);
+      SetTemplateCell(spec, cells, "strength", "450");
+      SetTemplateCell(spec, cells, "intelligence", "-320");
+      SetTemplateCell(spec, cells, "agility", "130");
+      tables[table].push_back(std::move(cells));
+    }
+    Set(0, "material", "material.iron");
+    Set(0, "model", "model.training-blade");
+    Set(0, "category", "sword");
+    Set(0, "damage_type", "edged");
+    Set(0, "cost_type", "risk");
+    Set(0, "cost", "500");
+    Set(0, "current_dp", "70000");
+    Set(0, "max_dp", "90000");
+    Set(0, "current_pp", "5");
+    Set(0, "max_pp", "15");
+    Set(0, "recovery_delay", "600");
+    Set(0, "range_x", "400");
+    Set(0, "range_y", "300");
+    Set(0, "range_z", "200");
+    Set(0, "attack_shape", "ellipsoid");
+    Set(0, "attack_pitch", "31");
+    Set(0, "class_evil", "-800");
+    Set(0, "affinity_dark", "900");
+    Set(1, "category", "short-grip");
+    Set(1, "gem_capacity", "5");
+    Set(1, "type_edged", "-700");
+    Set(2, "effect", "evade-numbness");
+    Set(2, "class_dragon", "800");
+    Set(2, "affinity_light", "-900");
+  }
+
+  void Set(std::size_t table, std::string_view column, std::string_view value) {
+    SetTemplateCell(content::WeaponComponentCatalogSources().at(table).spec,
+                    tables.at(table).at(0), column, value);
+  }
+
+  std::string Text(std::size_t table) const {
+    return content::FormatTable(
+        content::WeaponComponentCatalogSources().at(table).spec,
+        tables.at(table));
+  }
+
+  std::expected<content::WeaponComponentCatalog, std::string> Parse(
+      const content::EquipmentAppearanceResolver& resolver =
+          ComponentAppearance) const {
+    return content::WeaponComponentCatalog::Parse(Text(0), Text(1), Text(2),
+                                                  ComponentItems(),
+                                                  ArmorMaterials(), resolver);
+  }
+};
+
+content::WeaponComponentCatalog Components(const ComponentFixture& fixture) {
+  auto catalog = fixture.Parse();
+  if (!catalog) FAIL(catalog.error());
+  return std::move(*catalog);
+}
+
+content::WeaponComponentRef ComponentRef(
+    const content::WeaponComponentCatalog& catalog,
+    content::WeaponComponentKind kind, std::string_view id) {
+  const auto ref = catalog.Find(kind, id);
+  if (!ref) FAIL("Missing component reference");
+  return *ref;
+}
+
+const content::BladeTemplateDefinition& ComponentBlade(
+    const content::WeaponComponentCatalog& catalog,
+    std::string_view id = "blade.training") {
+  const auto* blade = catalog.Blade(
+      ComponentRef(catalog, content::WeaponComponentKind::kBlade, id));
+  if (blade == nullptr) FAIL("Invalid blade reference");
+  return *blade;
+}
+
+void WriteComponents(const WorkshopRecipeRoot& root,
+                     const ComponentFixture& fixture) {
+  const auto sources = content::WeaponComponentCatalogSources();
+  for (std::size_t table = 0; table < sources.size(); ++table) {
+    auto path = root.Root() / sources[table].file;
+    Write(path, fixture.Text(table));
+    path.replace_extension(".schema.json");
+    Write(path, content::FormatTableSchema(sources[table].spec));
+  }
+}
+
+content::CatalogDatabase ComponentDatabase(const WorkshopRecipeRoot& root) {
+  std::vector<std::string> materials;
+  for (const auto id : content::kMaterialIds) materials.emplace_back(id);
+  const std::array identities{
+      content::CatalogIdentitySource{
+          .table = "items",
+          .ids = {"blade.training", "grip.training", "gem.training"}},
+      content::CatalogIdentitySource{.table = "materials",
+                                     .ids = std::move(materials)},
+      content::CatalogIdentitySource{.table = "weapon-models",
+                                     .ids = {"model.training-blade"}}};
+  auto database = content::CatalogDatabase::Load(
+      root.Root(), content::WeaponComponentCatalogSources(), true, identities);
+  if (!database) FAIL(database.error());
+  return std::move(*database);
+}
+
+content::WeaponComponentCatalog ComponentsFromDatabase(
+    const content::CatalogDatabase& database) {
+  auto catalog = content::WeaponComponentCatalog::Load(
+      database, ComponentItems(), ArmorMaterials(), ComponentAppearance);
+  if (!catalog) FAIL(catalog.error());
+  return std::move(*catalog);
+}
 }  // namespace
+
+TEST_CASE("Blade templates separate appearance and retain wide field units",
+          "[weapon-component-catalog]") {
+  const auto catalog = Components(ComponentFixture{});
+  const auto& blade = ComponentBlade(catalog);
+  const auto* item = catalog.Items().Get(blade.item);
+  if (item == nullptr) FAIL("Unowned blade item reference");
+  CHECK(item->id == "blade.training");
+  CHECK(blade.model == "model.training-blade");
+  CHECK(blade.material == "material.iron");
+  CHECK(blade.durability == content::EquipmentDurability{70000, 90000, 5, 15});
+  CHECK(blade.range == content::EquipmentRange{400, 300, 200, 1, 31});
+  CHECK(blade.recovery_delay == 600);
+}
+
+TEST_CASE("Blade templates preserve named attack fields and signed ratings",
+          "[weapon-component-catalog]") {
+  const auto catalog = Components(ComponentFixture{});
+  const auto& blade = ComponentBlade(catalog);
+  CHECK(blade.attributes == content::EquipmentAttributes{450, -320, 130});
+  CHECK(blade.category == 2);
+  CHECK(blade.damage_type == 2);
+  CHECK(blade.cost_type == 2);
+  CHECK(blade.cost == 500);
+  CHECK(blade.classes[5] == -800);
+  CHECK(blade.affinities[6] == 900);
+}
+
+TEST_CASE("Grip and gem templates preserve their distinct complete payloads",
+          "[weapon-component-catalog]") {
+  const auto catalog = Components(ComponentFixture{});
+  const auto* grip = catalog.Grip(ComponentRef(
+      catalog, content::WeaponComponentKind::kGrip, "grip.training"));
+  const auto* gem = catalog.Gem(ComponentRef(
+      catalog, content::WeaponComponentKind::kGem, "gem.training"));
+  if (grip == nullptr || gem == nullptr) FAIL("Invalid component reference");
+  CHECK(grip->attributes == content::EquipmentAttributes{450, -320, 130});
+  CHECK(grip->category == 1);
+  CHECK(grip->gem_capacity == 5);
+  CHECK(grip->types[2] == -700);
+  CHECK(gem->attributes == content::EquipmentAttributes{450, -320, 130});
+  CHECK(gem->effect == 21);
+  CHECK(gem->classes[4] == 800);
+  CHECK(gem->affinities[5] == -900);
+}
+
+TEST_CASE("Every component family expands inherited zero and named overrides",
+          "[weapon-component-catalog][catalog-inheritance]") {
+  ComponentFixture fixture;
+  for (std::size_t table = 0; table < fixture.tables.size(); ++table) {
+    ArmorCells child(fixture.tables[table][0].size());
+    child[0] = "component.child";
+    child[1] = fixture.tables[table][0][0];
+    fixture.tables[table].insert(fixture.tables[table].begin(),
+                                 std::move(child));
+    fixture.Set(table, "strength", "0");
+  }
+  fixture.Set(0, "material", "material.silver");
+  fixture.Set(2, "effect", "none");
+  const auto catalog = Components(fixture);
+  CHECK(ComponentBlade(catalog, "component.child").attributes.strength == 0);
+  CHECK(ComponentBlade(catalog, "component.child").material ==
+        "material.silver");
+  CHECK(ComponentBlade(catalog).attributes.strength == 450);
+  const auto* gem = catalog.Gem(ComponentRef(
+      catalog, content::WeaponComponentKind::kGem, "component.child"));
+  const auto* grip = catalog.Grip(ComponentRef(
+      catalog, content::WeaponComponentKind::kGrip, "component.child"));
+  if (gem == nullptr || grip == nullptr) FAIL("Missing inherited component");
+  CHECK(gem->effect == 0);
+  CHECK(grip->attributes.strength == 0);
+}
+
+TEST_CASE("Component templates reject incomplete and invalid typed values",
+          "[weapon-component-catalog]") {
+  const auto [table_index, column, value] =
+      GENERATE(table<std::size_t, std::string, std::string>(
+          {{0, "model", ""},
+           {0, "material", "material.missing"},
+           {0, "current_dp", "90001"},
+           {0, "current_pp", "16"},
+           {0, "cost_type", "none"},
+           {0, "attack_pitch", "32"},
+           {0, "strength", "2147483648"},
+           {0, "range_x", "-1"},
+           {1, "category", "sword"},
+           {1, "gem_capacity", ""},
+           {2, "effect", "20"},
+           {2, "affinity_dark", ""}}));
+  ComponentFixture fixture;
+  fixture.Set(table_index, column, value);
+  const auto parsed = fixture.Parse();
+  if (parsed) FAIL("Invalid component was accepted");
+  CHECK(parsed.error().contains(column == "cost_type" ? "cost" : column));
+}
+
+TEST_CASE("Component references resolve against the current matching item kind",
+          "[weapon-component-catalog]") {
+  const auto table = GENERATE(std::size_t{0}, std::size_t{1}, std::size_t{2});
+  ComponentFixture fixture;
+  fixture.Set(table, "item", table == 0 ? "grip.training" : "blade.training");
+  CHECK_FALSE(fixture.Parse());
+  fixture.Set(table, "item", "item.deleted");
+  const auto missing = fixture.Parse();
+  if (missing) FAIL("Deleted item was accepted");
+  CHECK(missing.error().contains("item"));
+}
+
+TEST_CASE("Blade appearance validation is required and reused only per pair",
+          "[weapon-component-catalog]") {
+  ComponentFixture fixture;
+  auto duplicate = fixture.tables[0][0];
+  duplicate[0] = "blade.other";
+  fixture.tables[0].push_back(std::move(duplicate));
+  std::size_t calls = 0;
+  const auto valid =
+      fixture.Parse([&](std::string_view,
+                        std::string_view) -> std::expected<void, std::string> {
+        ++calls;
+        return {};
+      });
+  CHECK(valid.has_value());
+  CHECK(calls == 1);
+  CHECK_FALSE(fixture.Parse({}));
+  fixture.Set(0, "model", "model.deleted");
+  CHECK_FALSE(fixture.Parse());
+  fixture.tables[0].clear();
+  CHECK(fixture.Parse({}).has_value());
+}
+
+TEST_CASE("Component handles reject foreign owners and wrong families",
+          "[weapon-component-catalog]") {
+  const auto catalog = Components(ComponentFixture{});
+  const auto other = Components(ComponentFixture{});
+  const auto ref = ComponentRef(catalog, content::WeaponComponentKind::kBlade,
+                                "blade.training");
+  CHECK(other.Blade(ref) == nullptr);
+  CHECK(catalog.Grip(ref) == nullptr);
+  CHECK(catalog.Gem(ref) == nullptr);
+  CHECK(catalog.Blade({}) == nullptr);
+  CHECK_FALSE(
+      catalog.Find(content::WeaponComponentKind::kGem, "blade.training"));
+}
+
+TEST_CASE("Component cache hits revalidate their appearance dependencies",
+          "[weapon-component-catalog][catalog-cache]") {
+  WorkshopRecipeRoot root;
+  WriteComponents(root, ComponentFixture{});
+  const auto database = ComponentDatabase(root);
+  ComponentsFromDatabase(database);
+  Publish(database);
+  const auto cached = ComponentDatabase(root);
+  CHECK(cached.CacheHit());
+  const auto refused = content::WeaponComponentCatalog::Load(
+      cached, ComponentItems(), ArmorMaterials(),
+      [](std::string_view,
+         std::string_view) -> std::expected<void, std::string> {
+        return std::unexpected("palette dependency was deleted");
+      });
+  if (refused) FAIL("Stale blade appearance was accepted");
+  CHECK(refused.error().contains("palette dependency was deleted"));
+}
+
+TEST_CASE("Component layers preserve earlier typed snapshots",
+          "[weapon-component-catalog][catalog-layers][catalog-cache]") {
+  WorkshopRecipeRoot root;
+  WriteComponents(root, ComponentFixture{});
+  const auto database = ComponentDatabase(root);
+  const auto original = ComponentsFromDatabase(database);
+  Publish(database);
+  Layers(root);
+  Write(root.Root() / "mod" / "catalogs" / "items" / "blade-loadouts.csv",
+        "id,strength\nblade.training,0\n");
+  const auto changed = ComponentDatabase(root);
+  CHECK_FALSE(changed.CacheHit());
+  const auto patched = ComponentsFromDatabase(changed);
+  CHECK(ComponentBlade(patched).attributes.strength == 0);
+  CHECK(ComponentBlade(original).attributes.strength == 450);
+}
 
 TEST_CASE(
     "Armor templates retain wide initial values and semantic item identity",
