@@ -308,9 +308,12 @@ class DefinitionImporter {
 
   std::expected<void, std::string> Provenance() {
     const auto& original = binding_.import;
+    auto source = Content::DiscFileId("enemy-import", original.source);
+    if (!source) return std::unexpected(source.error());
     return Add(
         Content::EnemyImportTableSpec(),
-        {binding_.enemy, original.source, original.source_sha256,
+        {std::format("{}.{}", *source, original.template_index), binding_.enemy,
+         original.source, original.source_sha256,
          std::to_string(original.zone_index),
          std::to_string(original.template_index),
          std::to_string(original.template_offset),

@@ -10,6 +10,7 @@
 #include <map>
 #include <set>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -118,7 +119,8 @@ enum ActorBindingColumn : std::size_t {
   kModelLess,
 };
 enum ImportColumn : std::size_t {
-  kImportSource = 1,
+  kImportEnemy = 1,
+  kImportSource,
   kImportHash,
   kImportZone,
   kImportIndex,
@@ -127,7 +129,8 @@ enum ImportColumn : std::size_t {
   kImportModel,
   kImportAi,
 };
-using Imports = std::map<std::string, EnemyImportProvenance, std::less<>>;
+using Imports =  // NOLINTNEXTLINE(whitespace/indent_namespace)
+    std::map<std::string, std::vector<EnemyImportProvenance>, std::less<>>;
 
 std::expected<EnemyActorBinding, std::string> ReadActorBinding(
     const TableRow& row, const EnemySecondaryBodyResolver& resolve,
@@ -202,11 +205,13 @@ std::expected<Imports, std::string> ReadImports(
   std::set<std::string_view> owners;
   for (const auto& enemy : enemies) owners.insert(enemy.cells[kId]);
   Imports imports;
+  std::set<std::tuple<std::string_view, std::string_view, std::int64_t>>
+      records;
   for (const auto& row : rows) {
-    if (!owners.contains(row.cells[kId])) {
-      return std::unexpected(
-          CellError(row.source, row.line, "id",
-                    "missing enemy '" + row.cells[kId] + "'"));
+    const auto& owner = row.cells[kImportEnemy];
+    if (!owners.contains(owner)) {
+      return std::unexpected(CellError(row.source, row.line, "enemy",
+                                       "missing enemy '" + owner + "'"));
     }
     if (!IsDataRelativePath(row.cells[kImportSource])) {
       return std::unexpected(CellError(row.source, row.line, "source",
@@ -216,19 +221,29 @@ std::expected<Imports, std::string> ReadImports(
       return std::unexpected(CellError(row.source, row.line, "source_sha256",
                                        "expected a lowercase SHA-256 digest"));
     }
-    imports.emplace(
-        row.cells[kId],
-        EnemyImportProvenance{
-            .source = row.cells[kImportSource],
-            .source_sha256 = row.cells[kImportHash],
-            .zone_index = static_cast<std::uint32_t>(row.values[kImportZone]),
-            .template_index =
-                static_cast<std::uint32_t>(row.values[kImportIndex]),
-            .template_offset =
-                static_cast<std::uint32_t>(row.values[kImportOffset]),
-            .sub_type = static_cast<std::uint16_t>(row.values[kImportSubType]),
-            .model_id = static_cast<std::uint8_t>(row.values[kImportModel]),
-            .ai_settings = static_cast<std::uint32_t>(row.values[kImportAi])});
+    if (!records
+             .emplace(owner, row.cells[kImportSource], row.values[kImportIndex])
+             .second) {
+      return std::unexpected(CellError(
+          row.source, row.line, "source",
+          "duplicate source/template provenance for enemy '" + owner + "'"));
+    }
+    imports[owner].push_back(EnemyImportProvenance{
+        .source = row.cells[kImportSource],
+        .source_sha256 = row.cells[kImportHash],
+        .zone_index = static_cast<std::uint32_t>(row.values[kImportZone]),
+        .template_index = static_cast<std::uint32_t>(row.values[kImportIndex]),
+        .template_offset =
+            static_cast<std::uint32_t>(row.values[kImportOffset]),
+        .sub_type = static_cast<std::uint16_t>(row.values[kImportSubType]),
+        .model_id = static_cast<std::uint8_t>(row.values[kImportModel]),
+        .ai_settings = static_cast<std::uint32_t>(row.values[kImportAi])});
+  }
+  for (auto& [owner, origins] : imports) {
+    std::ranges::sort(origins, [](const auto& left, const auto& right) {
+      return std::tie(left.source, left.template_index) <
+             std::tie(right.source, right.template_index);
+    });
   }
   return imports;
 }
@@ -734,7 +749,7 @@ std::expected<EnemyDefinition, std::string> ResolveEnemy(
       .parts = {},
       .mobility = {},
       .default_target_part = {},
-      .import = {}};
+      .imports = {}};
   if (IsExplicitNoneReference(EnemyTableSpec().columns[kName],
                               row.cells[kName])) {
     definition.name.reset();
@@ -1124,6 +1139,10 @@ const TableSpec& EnemyActionTableSpec() {
 const TableSpec& EnemyImportTableSpec() {
   static constexpr std::array kColumns{
       ColumnSpec{.name = "id",
+                 .type = ColumnType::kId,
+                 .references = {},
+                 .description = "Stable patch identity for one source record."},
+      ColumnSpec{.name = "enemy",
                  .type = ColumnType::kReference,
                  .references = "enemies",
                  .description = "Enemy owning this non-inherited provenance."},
@@ -1248,7 +1267,7 @@ std::expected<EnemyCatalog, std::string> EnemyCatalog::FromRows(
     definition->actor = std::move((*bindings)[index]);
     if (const auto source = imports->find(definition->id);
         source != imports->end()) {
-      definition->import = std::move(source->second);
+      definition->imports = std::move(source->second);
     }
     if (auto valid = BindPartActions(*definition, (*joined)[index].parts,
                                      *actions, resolve_animation, animations);

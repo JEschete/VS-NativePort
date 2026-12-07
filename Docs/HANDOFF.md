@@ -2,11 +2,13 @@
 
 ## Current state
 
-Starting revision: `main` at `5e15fb3693ffbac9a8ff1f39cc4207e2fefea84b`.
+Starting revision: `main` at `b6057b207fcd34bd9936719716a9adc98cccff4e`.
 The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including blockers.
 It remains open. Publication, exact-revision CI and verification evidence belong
 on [the issue](https://github.com/JEschete/VS-NativePort/issues/199).
+The [definition/body-plan checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7481949712)
+is published.
 
 - Maintained-code prerequisites #559/#531/#572, dependency tracking #567,
   zone/model freshness #568/#571, optional-reference preservation #569 and
@@ -18,7 +20,9 @@ on [the issue](https://github.com/JEschete/VS-NativePort/issues/199).
 - The graph uses concrete body, animation and equipment producers, with
   transactional optional `DataStore` registration. Complete source graph
   emission and production actor construction remain unimplemented.
-- `enemy-csv` v5 adds explicit `refuse_animation` policy to action bindings.
+- `enemy-csv` v6 supports several original records per enemy definition, with
+  independent import-row IDs and explicit owners. Origins never inherit.
+  The family retains explicit `refuse_animation` policy on action bindings.
   Enabled requires no named bank and preserves a failed request without replacing
   the current bank. It is not a successful no-op or missing-asset fallback.
   Older registrations fail explicitly. The family also requires actor bindings,
@@ -72,6 +76,10 @@ declare all relevant shared catalog families when current layers patch them.
 Next, derive aggregate semantic species/enemy/body-plan identities without
 collapsing distinct source variants, then emit species/body tables and compose
 the verified per-record importers.
+The archived extraction scheme shares byte-identical originals, then derives
+variants from each species' most common base. Multi-origin provenance now permits
+that sharing without dropping source records; aggregate deduplication is not yet
+implemented. Names or appearance alone must never merge distinct enemies.
 
 [#573](https://github.com/JEschete/VS-NativePort/issues/573) tracks the original
 zone-97 Gremlin's consumed Numbing Hook requests with no source special bank.

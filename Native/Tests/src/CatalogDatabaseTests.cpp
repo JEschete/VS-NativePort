@@ -1269,7 +1269,8 @@ content::EnemyCatalog EnemiesFromDatabase(
 }
 
 ArmorCells EnemyImportRow() {
-  return {"enemy.training",
+  return {"import.training",
+          "enemy.training",
           "MAP/ZONE049.ZND",
           std::string(64, 'a'),
           "49",
@@ -1280,16 +1281,26 @@ ArmorCells EnemyImportRow() {
           "4294967295"};
 }
 
+std::array<ArmorCells, 2> EnemyMultipleImportRows() {
+  std::array rows{EnemyImportRow(), EnemyImportRow()};
+  rows[1][0] = "import.training.second";
+  SetTemplateCell(content::EnemyImportTableSpec(), rows[1], "source",
+                  "MAP/ZONE050.ZND");
+  SetTemplateCell(content::EnemyImportTableSpec(), rows[1], "zone_index", "50");
+  return rows;
+}
+
 std::string EnemyImportText(const ArmorCells& row) {
   const std::array rows{row};
   return content::FormatTable(content::EnemyImportTableSpec(), rows);
 }
 
 const content::EnemyImportProvenance& EnemyImport(
-    const content::EnemyCatalog& catalog, std::string_view id) {
-  const auto& source = Enemy(catalog, id).import;
-  if (!source) FAIL("Missing enemy import provenance");
-  return *source;
+    const content::EnemyCatalog& catalog, std::string_view id,
+    std::size_t index = 0) {
+  const auto& sources = Enemy(catalog, id).imports;
+  if (index >= sources.size()) FAIL("Missing enemy import provenance");
+  return sources.at(index);
 }
 }  // namespace
 
@@ -1414,7 +1425,7 @@ TEST_CASE("Enemy actor bindings inherit independently of import provenance",
   CHECK(base.actor.legacy_model_id == 27);
   CHECK(EnemyImport(catalog, "enemy.training").model_id == 196);
   CHECK(child.actor == base.actor);
-  CHECK_FALSE(child.import.has_value());
+  CHECK(child.imports.empty());
 }
 
 TEST_CASE("Complete actor overrides clear optional compatibility and models",
@@ -1511,20 +1522,21 @@ TEST_CASE("Enemy import provenance is exact and never inherited",
       .model_id = 196,
       .ai_settings = 4294967295U};
   CHECK(EnemyImport(catalog, "enemy.training") == expected);
-  CHECK_FALSE(Enemy(catalog, "enemy.child").import.has_value());
+  CHECK(Enemy(catalog, "enemy.child").imports.empty());
   auto child = EnemyImportRow();
-  child[0] = "enemy.child";
-  for (std::size_t index = 3; index < child.size(); ++index) child[index] = "0";
+  child[0] = "import.child";
+  child[1] = "enemy.child";
+  for (std::size_t index = 4; index < child.size(); ++index) child[index] = "0";
   texts[7] = EnemyImportText(child);
   const auto changed = Enemies(texts);
   CHECK(EnemyImport(changed, "enemy.child").model_id == 0);
-  CHECK_FALSE(Enemy(changed, "enemy.training").import.has_value());
+  CHECK(Enemy(changed, "enemy.training").imports.empty());
 }
 
 TEST_CASE("Enemy imports reject invalid owners paths hashes and source widths",
           "[enemy-imports][enemy-catalog]") {
   const auto [column, value] = GENERATE(
-      std::pair{"id", "enemy.missing"},
+      std::pair{"enemy", "enemy.missing"},
       std::pair{"source", "../MAP/ZONE049.ZND"},
       std::pair{"source", "C:/MAP/ZONE049.ZND"},
       std::pair{"source", "MAP\\ZONE049.ZND"},
@@ -1543,17 +1555,59 @@ TEST_CASE("Enemy imports reject invalid owners paths hashes and source widths",
   CHECK(refused.error().contains(column));
 }
 
-TEST_CASE("Enemy import rows cannot overwrite an existing owner's provenance",
+TEST_CASE("Enemy import rows cannot repeat a patch identity",
           "[enemy-imports][enemy-catalog]") {
   auto second = EnemyImportRow();
-  second[7] = "167";
+  SetTemplateCell(content::EnemyImportTableSpec(), second, "model_id", "167");
   const std::array rows{EnemyImportRow(), second};
   auto texts = EnemyFixture(EnemyRows());
   texts[7] = content::FormatTable(content::EnemyImportTableSpec(), rows);
   const auto refused = content::EnemyCatalog::Parse(
       EnemyViews(texts), EnemyDependencies(), SpeciesNames(), SpeciesBody);
-  if (refused) FAIL("Duplicate enemy import owner was accepted");
+  if (refused) FAIL("Duplicate enemy import identity was accepted");
   CHECK(refused.error().contains("enemy-imports.csv"));
+}
+
+TEST_CASE("Shared enemy definitions retain every source record in stable order",
+          "[enemy-imports][enemy-catalog]") {
+  auto rows = EnemyMultipleImportRows();
+  const bool same_file = GENERATE(false, true);
+  if (same_file) {
+    SetTemplateCell(content::EnemyImportTableSpec(), rows[1], "source",
+                    "MAP/ZONE049.ZND");
+    SetTemplateCell(content::EnemyImportTableSpec(), rows[1], "zone_index",
+                    "49");
+    SetTemplateCell(content::EnemyImportTableSpec(), rows[1], "template_index",
+                    "7");
+    SetTemplateCell(content::EnemyImportTableSpec(), rows[1], "template_offset",
+                    "5220");
+  }
+  if (GENERATE(false, true)) std::ranges::reverse(rows);
+  auto texts = EnemyFixture(EnemyRows());
+  texts[7] = content::FormatTable(content::EnemyImportTableSpec(), rows);
+  const auto catalog = Enemies(texts);
+  REQUIRE(Enemy(catalog, "enemy.training").imports.size() == 2);
+  CHECK(EnemyImport(catalog, "enemy.training").source == "MAP/ZONE049.ZND");
+  CHECK(EnemyImport(catalog, "enemy.training").template_index == 6);
+  CHECK(EnemyImport(catalog, "enemy.training", 1).source ==
+        (same_file ? "MAP/ZONE049.ZND" : "MAP/ZONE050.ZND"));
+  CHECK(EnemyImport(catalog, "enemy.training", 1).template_index ==
+        (same_file ? 7 : 6));
+  CHECK(Enemy(catalog, "enemy.child").imports.empty());
+}
+
+TEST_CASE("Enemy imports reject repeated source records under distinct row IDs",
+          "[enemy-imports][enemy-catalog]") {
+  auto second = EnemyImportRow();
+  second[0] = "import.training.other";
+  const std::array rows{EnemyImportRow(), second};
+  auto texts = EnemyFixture(EnemyRows());
+  texts[7] = content::FormatTable(content::EnemyImportTableSpec(), rows);
+  const auto refused = content::EnemyCatalog::Parse(
+      EnemyViews(texts), EnemyDependencies(), SpeciesNames(), SpeciesBody);
+  if (refused) FAIL("Repeated source provenance was accepted");
+  CHECK(refused.error().contains("enemy-imports.csv"));
+  CHECK(refused.error().contains("duplicate source/template"));
 }
 
 TEST_CASE("Enemy import SQL cache and patches keep independent owned snapshots",
@@ -1562,22 +1616,42 @@ TEST_CASE("Enemy import SQL cache and patches keep independent owned snapshots",
   WriteEnemies(root);
   Layers(root);
   Write(root.Root() / content::kEnemyImportsPath,
-        EnemyImportText(EnemyImportRow()));
+        content::FormatTable(content::EnemyImportTableSpec(),
+                             EnemyMultipleImportRows()));
   auto database = EnemyDatabase(root);
   const auto original = EnemiesFromDatabase(database);
   Publish(database);
   const auto cached = EnemyDatabase(root);
   REQUIRE(cached.CacheHit());
-  CHECK(EnemyImport(EnemiesFromDatabase(cached), "enemy.training") ==
-        EnemyImport(original, "enemy.training"));
+  CHECK(Enemy(EnemiesFromDatabase(cached), "enemy.training").imports ==
+        Enemy(original, "enemy.training").imports);
   Write(root.Root() / "mod" / content::kEnemyImportsPath,
-        "id,model_id\nenemy.training,167\n");
+        "id,model_id\nimport.training,167\n");
   const auto changed_database = EnemyDatabase(root);
   CHECK_FALSE(changed_database.CacheHit());
   const auto changed = EnemiesFromDatabase(changed_database);
   CHECK(EnemyImport(changed, "enemy.training").model_id == 167);
+  CHECK(EnemyImport(changed, "enemy.training", 1).model_id == 196);
   CHECK(EnemyImport(original, "enemy.training").model_id == 196);
-  CHECK_FALSE(Enemy(changed, "enemy.child").import.has_value());
+  CHECK(Enemy(changed, "enemy.child").imports.empty());
+}
+
+TEST_CASE("Removing one original record keeps the shared enemy's other origins",
+          "[enemy-imports][enemy-catalog][catalog-layers]") {
+  const WorkshopRecipeRoot root;
+  WriteEnemies(root);
+  Layers(root);
+  Write(root.Root() / content::kEnemyImportsPath,
+        content::FormatTable(content::EnemyImportTableSpec(),
+                             EnemyMultipleImportRows()));
+  const auto original = EnemiesFromDatabase(EnemyDatabase(root));
+  Write(root.Root() / "mod" / content::kEnemyImportsPath,
+        "id,_op\nimport.training,remove\n");
+  const auto changed = EnemiesFromDatabase(EnemyDatabase(root));
+  REQUIRE(Enemy(changed, "enemy.training").imports.size() == 1);
+  CHECK(EnemyImport(changed, "enemy.training").source == "MAP/ZONE050.ZND");
+  CHECK(Enemy(original, "enemy.training").imports.size() == 2);
+  CHECK(Enemy(changed, "enemy.child").imports.empty());
 }
 
 TEST_CASE("Enemy import typed checks still reject patched invalid hashes",
@@ -1591,7 +1665,7 @@ TEST_CASE("Enemy import typed checks still reject patched invalid hashes",
   const auto original = EnemiesFromDatabase(database);
   Publish(database);
   Write(root.Root() / "mod" / content::kEnemyImportsPath,
-        "id,source_sha256\nenemy.training," + std::string(64, 'A') + "\n");
+        "id,source_sha256\nimport.training," + std::string(64, 'A') + "\n");
   const auto patched = EnemyDatabase(root);
   CHECK_FALSE(patched.CacheHit());
   const auto refused = content::EnemyCatalog::Load(patched, EnemyDependencies(),
@@ -1609,18 +1683,19 @@ TEST_CASE(
   WriteEnemies(root);
   Layers(root);
   auto child = EnemyImportRow();
-  child[0] = "enemy.child";
+  child[0] = "import.child";
+  child[1] = "enemy.child";
   const std::array rows{EnemyImportRow(), child};
   Write(root.Root() / content::kEnemyImportsPath,
         content::FormatTable(content::EnemyImportTableSpec(), rows));
   const auto original = EnemiesFromDatabase(EnemyDatabase(root));
   Write(root.Root() / "mod" / content::kEnemyImportsPath,
-        "id,_op\nenemy.child,remove\n");
+        "id,_op\nimport.child,remove\n");
   const auto changed = EnemiesFromDatabase(EnemyDatabase(root));
-  CHECK_FALSE(Enemy(changed, "enemy.child").import.has_value());
-  CHECK(Enemy(original, "enemy.child").import.has_value());
-  CHECK(Enemy(changed, "enemy.training").import ==
-        Enemy(original, "enemy.training").import);
+  CHECK(Enemy(changed, "enemy.child").imports.empty());
+  CHECK_FALSE(Enemy(original, "enemy.child").imports.empty());
+  CHECK(Enemy(changed, "enemy.training").imports ==
+        Enemy(original, "enemy.training").imports);
 }
 
 TEST_CASE(
@@ -2139,7 +2214,7 @@ TEST_CASE("Orbiting AI policy is explicit without original subtype provenance",
   auto rows = EnemyRows();
   const auto original = Enemies(rows);
   CHECK(Enemy(original, "enemy.child").ai.orbiting_boss);
-  CHECK_FALSE(Enemy(original, "enemy.child").import.has_value());
+  CHECK(Enemy(original, "enemy.child").imports.empty());
   SetEnemyCell(rows[0], "orbiting_boss", "disabled");
   const auto changed = Enemies(rows);
   CHECK_FALSE(Enemy(changed, "enemy.child").ai.orbiting_boss);
@@ -4754,7 +4829,8 @@ void CheckOriginalDefinition(
       });
   const auto& definition = Enemy(catalog, binding.enemy);
   CheckDefinition(definition, source, resources, plan);
-  CHECK(definition.import == binding.import);
+  CHECK(definition.imports ==
+        std::vector<content::EnemyImportProvenance>{binding.import});
   const auto name = VS::test_support::Required(content::ZoneNameText(
       std::as_bytes(std::span(source.name)), binding.enemy));
   CHECK(definition.name.has_value() == !name.empty());
@@ -5121,7 +5197,8 @@ TEST_CASE(
   const auto catalog = ReadFixtureDefinition(fixture, source, imported);
   const auto& definition = Enemy(catalog, binding.enemy);
   CheckDefinition(definition, source, fixture.Resources());
-  CHECK(definition.import == binding.import);
+  CHECK(definition.imports ==
+        std::vector<content::EnemyImportProvenance>{binding.import});
   REQUIRE(definition.name);
   CHECK(imported.strings.at(*definition.name) == "Training Guard");
 }

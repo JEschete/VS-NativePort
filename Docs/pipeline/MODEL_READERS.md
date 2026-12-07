@@ -134,7 +134,7 @@ combined immutable graph. None of these steps publishes files, cache or a
 process store. The converter must publish the validated outputs transactionally;
 this is not a runtime fallback for an invalid enemy family.
 
-The optional `enemy-csv` version 5 family has one `catalog.enemies` output, anchored
+The optional `enemy-csv` version 6 family has one `catalog.enemies` output, anchored
 to `BATTLE/BATTLE.PRG`; every other consumed source belongs in its hashed composite
 dependencies. The global family owns all enemy graph CSV/schema files, rather than
 publishing separate competing owners for shared species, equipment or loadouts.
@@ -144,7 +144,8 @@ Source emission remains pending; existing data without this family retains its
 current loading path.
 The current family requires explicit actor-binding rows, validates their separate
 character models, inherited orbiting AI policy, unarmed loadout labels and explicit
-animation-request refusal policy. Older registrations
+animation-request refusal policy. Source provenance has independent row IDs and
+explicit enemy owners, allowing several originals per definition. Older registrations
 are not silently upgraded or given inferred defaults.
 
 `DataStore` requires the shared item, material and action families and native text

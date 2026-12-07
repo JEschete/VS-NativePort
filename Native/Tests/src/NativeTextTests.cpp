@@ -917,9 +917,10 @@ const text::DataStore& OpenEnemyStore(const ImportedTextFixture& fixture) {
 void BreakEnemyStore(const ImportedTextFixture& fixture,
                      text::ConversionManifest& manifest,
                      std::string_view failure) {
-  if (failure == "converter") {
+  if (failure == "converter" || failure == "old-converter") {
     manifest.converters[std::string(text::kEnemyCatalogConverter.name)] =
-        text::kEnemyCatalogConverter.version + 1;
+        failure == "converter" ? text::kEnemyCatalogConverter.version + 1
+                               : text::kEnemyCatalogConverter.version - 1;
   } else if (failure == "converter-name") {
     manifest.outputs.back().converter = "fixture-csv";
     manifest.converters.emplace("fixture-csv", 1);
@@ -986,8 +987,8 @@ TEST_CASE(
   const auto cache = fixture.Read(".cache/catalog.sqlite");
   if (cache.empty()) FAIL("missing published catalog cache");
   const auto failure =
-      GENERATE("converter", "converter-name", "schema", "owner", "dependency",
-               "text", "source", "equipment", "body");
+      GENERATE("converter", "old-converter", "converter-name", "schema",
+               "owner", "dependency", "text", "source", "equipment", "body");
   CAPTURE(failure);
   BreakEnemyStore(fixture, manifest, failure);
   REQUIRE(VS::Extract::WriteConversionManifest(fixture.root, manifest));

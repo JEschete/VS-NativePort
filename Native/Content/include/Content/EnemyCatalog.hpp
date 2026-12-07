@@ -165,7 +165,7 @@ struct EnemyDefinition {
   std::vector<EnemyPartDefinition> parts;
   std::vector<EnemyMobilityPart> mobility;
   std::string default_target_part;
-  std::optional<EnemyImportProvenance> import;
+  std::vector<EnemyImportProvenance> imports;
 };
 
 struct EnemyRef {

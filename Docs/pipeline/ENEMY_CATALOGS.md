@@ -52,20 +52,21 @@ all owned catalogs and resources before store/cache publication; actor adoption 
 
 ### Original-record provenance
 
-`catalogs/enemies/enemy-imports.csv` has at most one row per enemy, keyed by the enemy's `id`.
-Its other columns are `source,source_sha256,zone_index,template_index,template_offset,sub_type,model_id,ai_settings`.
+`catalogs/enemies/enemy-imports.csv` keys each source record by its own `id`, with an `enemy` owner.
+An enemy may retain multiple originals when identical source records share one definition.
+The remaining columns are `source,source_sha256,zone_index,template_index,template_offset,sub_type,model_id,ai_settings`.
 The source is a canonical data-relative ZND path and its lowercase SHA-256 digest. The zone selector,
 zero-based template index and byte offset from the ZND start identify the original record.
 The remaining fields retain its original 16-bit actor subtype, 8-bit actor/model selector and
 32-bit packed AI settings, including preset distinctions which resolved native values can share.
 These source widths do not constrain native definition identities or quantities.
 
-An imported record's provenance is independent of authored gameplay values. It is **not inherited**:
-a native variant may inherit all gameplay fields without claiming to be its parent's original record.
-An absent row means no original record, not source index zero. Zero is valid in every numeric source field.
-Layers may explicitly add, patch or remove a provenance row; SQL cache invalidation and typed validation
-apply as for the other enemy tables. Missing owners, duplicate owners, malformed hashes, unsafe paths
-and out-of-range source fields fail before a catalog is returned. Earlier snapshots keep their owned values.
+`EnemyDefinition::imports` owns records sorted by source path and template index. Provenance is
+**not inherited** or an inverse spawn lookup; native variants may independently cite the same original.
+No rows means no original, not index zero. All numeric source fields allow zero.
+Layers add, patch or remove individual rows without changing the owner's other origins or older snapshots.
+Missing owners, duplicate row IDs or repeated `(enemy,source,template_index)` keys, malformed hashes,
+unsafe paths and invalid source widths fail.
 
 This table records provenance; it does not authenticate an original file or re-read disc data at runtime.
 The converter/manifest boundary must validate source contents, record offsets and dependency hashes.
