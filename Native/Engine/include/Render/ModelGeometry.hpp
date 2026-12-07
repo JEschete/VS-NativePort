@@ -4,8 +4,10 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <optional>
 #include <span>
+#include <vector>
 
 #include "Core/Math/ScalarMath.hpp"
 
@@ -39,6 +41,35 @@ struct ModelVertex {
   std::int16_t z = 0;
 };
 
+struct ModelVertexGroup {
+  std::uint32_t bone = 0;
+  std::uint32_t end = 0;
+};
+
+inline constexpr std::size_t kModelPolygonParts = 3;
+inline constexpr std::uint8_t kModelTriangleCorners = 3;
+inline constexpr std::size_t kModelPolygonCorners = 4;
+inline constexpr std::size_t kModelLimbGroups = 8;
+
+struct ModelPolygon {
+  std::uint8_t corners = kModelTriangleCorners;
+  std::uint32_t flags = 0;
+  std::array<std::uint32_t, kModelPolygonCorners> vertices{};
+  // UVs and colours in corner order, not source-record slot order.
+  std::array<std::uint16_t, kModelPolygonCorners> uvs{};
+  std::array<std::uint32_t, kModelPolygonCorners> colors{};
+};
+
+struct ModelMesh {
+  std::vector<ModelVertex> vertices;
+  std::vector<ModelVertexGroup> groups;
+  // Triangles, quads, then styled polygons.
+  std::array<std::vector<ModelPolygon>, kModelPolygonParts> parts;
+  std::array<std::array<std::uint32_t, kModelLimbGroups>, kModelPolygonParts>
+      limb_ranges{};
+  bool colored = false;
+};
+
 // A vertex after perspective: the packed screen position (x in the low
 // halfword, y in the high) and the unclamped view-space depth.
 struct ProjectedPoint {
@@ -70,6 +101,19 @@ struct ModelProjectionResult {
   // Every vertex depth OR-ed together; zero refuses the draw.
   std::int32_t combined_depth = 0;
 };
+
+enum class ModelProjectionError : std::uint8_t {
+  kOutputCapacity,
+  kInvalidGroup,
+  kIncompleteVertices,
+};
+
+// Validates the complete grouping before projecting anything. Capacity comes
+// from the supplied workspace, not a source header or the legacy scratchpad.
+[[nodiscard]] std::expected<ModelProjectionResult, ModelProjectionError>
+ProjectModelMesh(const ModelMesh& mesh, std::size_t matrix_count,
+                 ModelTransformer& transformer, std::span<std::int32_t> screens,
+                 std::span<std::int32_t> depths);
 
 // BATTLE.PRG func_800B3A68 (4B16C.s:84). Projects every vertex group through
 // its bone into `screens` and `depths` (depths clamped to 0..0xFFFF). A model
@@ -166,6 +210,16 @@ struct ModelOverrides {
   std::uint32_t pulse_mask = 0;
   std::uint32_t appearance_state = 0;
 };
+
+struct ModelMeshSource {
+  const ModelMesh& mesh;
+  ModelProjectionView projection;
+};
+
+ModelDrawStatus DrawModelMesh(const ModelMeshSource& source, std::uint32_t tint,
+                              const ModelSurface& surface,
+                              const ModelOverrides& overrides,
+                              ModelPacketQueue& queue);
 
 // BATTLE.PRG func_800B516C (4B16C.s:1646): weapon packets with the pulsed
 // limb palettes and the owner's appearance material.

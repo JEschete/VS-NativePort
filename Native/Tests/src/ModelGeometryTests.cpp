@@ -1,17 +1,24 @@
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include "Actors/ModelRenderingLiveState.hpp"
 #include "Actors/WeaponModel.hpp"
+#include "Content/ActorArchetype.hpp"
+#include "Content/ConvertedModels.hpp"
+#include "Content/ModelMesh.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Render/ModelGeometry.hpp"
 #include "Render/ModelGeometryLive.hpp"
+#include "TestSupport/ModelFixtures.hpp"
 
 namespace {
 namespace Render = VS::Render;
@@ -253,6 +260,350 @@ TEST_CASE("Model polygons refuse invalid data instead of reading past it",
             queue) == Render::ModelDrawStatus::kInvalidLimbRanges);
   // Only the truncated model's first, complete triangle was queued.
   CHECK(queue.packets.size() == 1);
+}
+
+namespace {
+
+VS::Content::ShpModel NativeTriangleModel(std::uint16_t groups = 1) {
+  VS::Content::ShpModel model;
+  model.bones.resize(2);
+  for (std::uint16_t group = 0; group < groups; ++group) {
+    const auto first = static_cast<std::uint16_t>(group * 3);
+    model.groups.push_back({.bone = static_cast<std::uint16_t>(group % 2),
+                            .end = static_cast<std::uint16_t>(first + 3)});
+    model.vertices.insert(model.vertices.end(),
+                          {{10, 10, 100}, {50, 10, 100}, {10, 50, 100}});
+    model.parts.front().push_back(
+        {.corners = 3,
+         .vertices = {first, static_cast<std::uint16_t>(first + 1),
+                      static_cast<std::uint16_t>(first + 2), 0},
+         .uvs = {0x303, 0x101, 0x202, 0}});
+  }
+  return model;
+}
+
+Render::ModelMesh CompileMesh(const VS::Content::ShpModel& model) {
+  auto mesh = VS::Content::BuildModelMesh(model);
+  INFO((mesh ? "" : mesh.error()));
+  REQUIRE(mesh.has_value());
+  return *std::move(mesh);
+}
+
+void ComparePolygonPackets(const VS::Content::ShpModel& model,
+                           const Render::ModelProjectionView& projection,
+                           const Render::ModelOverrides& overrides) {
+  const auto encoded = VS::Content::EncodeShpModel(model);
+  REQUIRE(encoded.has_value());
+  if (!encoded) return;
+  const Counts counts{.bones = static_cast<std::uint8_t>(model.bones.size()),
+                      .groups = static_cast<std::uint8_t>(model.groups.size()),
+                      .other = 1};
+  const Render::ModelSurface surface{.palette = 0x1234, .texture_page = 0x56};
+  FakeQueue legacy;
+  const Render::ModelPolygonSource source{counts, encoded->model, projection};
+  const auto draw = model.colored
+                        ? Render::DrawModelGouraudPolygonsWithOverrides
+                        : Render::DrawModelFlatPolygonsWithOverrides;
+  REQUIRE(draw(source, Render::kNeutralModelTint, surface, overrides, legacy) ==
+          Render::ModelDrawStatus::kDrawn);
+  const auto mesh = CompileMesh(model);
+  FakeQueue native;
+  CHECK(Render::DrawModelMesh({mesh, projection}, Render::kNeutralModelTint,
+                              surface, overrides,
+                              native) == Render::ModelDrawStatus::kDrawn);
+  CHECK(native.packets == legacy.packets);
+  CHECK(native.depths == legacy.depths);
+  CHECK_FALSE(native.packets.empty());
+}
+
+}  // namespace
+
+TEST_CASE("Typed meshes project and draw past source and scratchpad capacities",
+          "[render][model-geometry][native-model-rendering]") {
+  const auto definition = NativeTriangleModel(257);
+  CHECK_FALSE(VS::Content::EncodeShpModel(definition).has_value());
+  const auto mesh = CompileMesh(definition);
+  std::vector<std::int32_t> screens(mesh.vertices.size());
+  std::vector<std::int32_t> depths(mesh.vertices.size());
+  FakeTransformer transformer;
+  const auto projected =
+      Render::ProjectModelMesh(mesh, 2, transformer, screens, depths);
+  REQUIRE(projected.has_value());
+  if (!projected) return;
+  CHECK(projected->vertex_count == 771);
+  CHECK(transformer.bones.size() == 257);
+  FakeQueue queue;
+  CHECK(Render::DrawModelMesh({mesh, {screens, depths}},
+                              Render::kNeutralModelTint, {}, {},
+                              queue) == Render::ModelDrawStatus::kDrawn);
+  REQUIRE(queue.packets.size() == 257);
+  CHECK(queue.packets.front() ==
+        std::vector<std::uint32_t>{0, 0x24808080, 0x000A000A, 0x101, 0x000A0032,
+                                   0x202, 0x0032000A, 0x303});
+  CHECK(queue.depths.front() == 23);
+}
+
+TEST_CASE("Typed mesh projection refuses invalid input before touching outputs",
+          "[render][model-geometry][native-model-rendering]") {
+  auto mesh = CompileMesh(NativeTriangleModel(2));
+  std::vector<std::int32_t> screens(6, -1);
+  std::vector<std::int32_t> depths(6, -1);
+  Render::ModelProjectionError expected{};
+  SECTION("short workspace") {
+    screens.resize(5);
+    expected = Render::ModelProjectionError::kOutputCapacity;
+  }
+  SECTION("invalid late bone") {
+    mesh.groups.back().bone = 2;
+    expected = Render::ModelProjectionError::kInvalidGroup;
+  }
+  SECTION("uncovered vertices") {
+    mesh.groups.pop_back();
+    expected = Render::ModelProjectionError::kIncompleteVertices;
+  }
+  FakeTransformer transformer;
+  const auto projected =
+      Render::ProjectModelMesh(mesh, 2, transformer, screens, depths);
+  REQUIRE_FALSE(projected.has_value());
+  CHECK(projected.error() == expected);
+  CHECK(transformer.bones.empty());
+  CHECK(screens == std::vector<std::int32_t>(screens.size(), -1));
+  CHECK(depths == std::vector<std::int32_t>(6, -1));
+}
+
+TEST_CASE(
+    "Typed polygon packets preserve source styles and appearance overrides",
+    "[render][model-geometry][native-model-rendering]") {
+  const bool colored = GENERATE(false, true);
+  const bool quad = GENERATE(false, true);
+  const std::uint8_t flags = GENERATE(0, 1, 3, 0x71);
+  const std::uint32_t appearance = GENERATE(0, 1, 7);
+  auto model = NativeTriangleModel();
+  model.colored = colored;
+  auto face = model.parts.front().front();
+  model.parts.front().clear();
+  face.flags = flags;
+  if (quad) {
+    model.vertices.push_back({50, 50, 100});
+    model.groups.front().end = 4;
+    face.corners = 4;
+    face.vertices.back() = 3;
+    face.uvs = {0x101, 0x202, 0x303, 0x404};
+  }
+  if (colored) {
+    face.colors = {0x102030, 0x405060, 0x708090, quad ? 0xA0B0C0U : 0U};
+  }
+  model.parts.back().push_back(face);
+  model.limb_ranges.at(16) = 1;
+  const std::array screens{Pack(10, 10), Pack(50, 10), Pack(10, 50),
+                           Pack(50, 50)};
+  const std::array depths{100, 100, 100, 100};
+  ComparePolygonPackets(model, {screens, depths},
+                        {.pulse_mask = 0x80, .appearance_state = appearance});
+}
+
+TEST_CASE(
+    "Native polygon preflight rejects a late invalid face without packets",
+    "[render][model-geometry][native-model-rendering]") {
+  auto mesh = CompileMesh(NativeTriangleModel(2));
+  auto& invalid = mesh.parts.front().back();
+  Render::ModelDrawStatus expected{};
+  SECTION("out of range vertex") {
+    invalid.vertices.front() = 6;
+    expected = Render::ModelDrawStatus::kInvalidVertexIndex;
+  }
+  SECTION("wrong topology") {
+    invalid.corners = 4;
+    expected = Render::ModelDrawStatus::kInvalidPolygon;
+  }
+  SECTION("overflowing limb range") {
+    mesh.limb_ranges.front().front() = UINT32_MAX;
+    expected = Render::ModelDrawStatus::kInvalidLimbRanges;
+  }
+  const std::array<std::int32_t, 6> screens{};
+  const std::array<std::int32_t, 6> depths{};
+  FakeQueue queue;
+  CHECK(Render::DrawModelMesh({mesh, {screens, depths}},
+                              Render::kNeutralModelTint, {},
+                              {.pulse_mask = 0x80}, queue) == expected);
+  CHECK(queue.packets.empty());
+}
+
+TEST_CASE("Typed Gouraud packets retain corner colours and UVs",
+          "[render][model-geometry][native-model-rendering]") {
+  auto model = NativeTriangleModel();
+  model.colored = true;
+  model.parts.front().front().colors = {0x102030, 0x405060, 0x708090, 0};
+  const auto mesh = CompileMesh(model);
+  const std::array screens{Pack(10, 10), Pack(50, 10), Pack(10, 50)};
+  const std::array depths{100, 100, 100};
+  FakeQueue queue;
+  REQUIRE(Render::DrawModelMesh({mesh, {screens, depths}},
+                                Render::kNeutralModelTint,
+                                {.palette = 0x1234, .texture_page = 0x56}, {},
+                                queue) == Render::ModelDrawStatus::kDrawn);
+  REQUIRE(queue.packets.size() == 1);
+  CHECK(queue.packets.front() ==
+        std::vector<std::uint32_t>{0, 0x34102030, 0x000A000A, 0x12340101,
+                                   0x405060, 0x000A0032, 0x00560202, 0x708090,
+                                   0x0032000A, 0x303});
+  queue.accept = false;
+  CHECK(Render::DrawModelMesh({mesh, {screens, depths}},
+                              Render::kNeutralModelTint, {}, {},
+                              queue) == Render::ModelDrawStatus::kBufferFull);
+}
+
+TEST_CASE("Adaptive native quads retain wide vertex indices on both diagonals",
+          "[render][model-geometry][native-model-rendering]") {
+  const auto far_depth = GENERATE(90, 110);
+  auto model = NativeTriangleModel();
+  model.vertices.resize(20001);
+  model.vertices.back() = {50, 50, 100};
+  model.groups.front().end = 20001;
+  model.parts.front().clear();
+  model.parts.back().push_back({.corners = 4,
+                                .flags = 3,
+                                .vertices = {0, 1, 2, 20000},
+                                .uvs = {0x101, 0x202, 0x303, 0x404}});
+  CHECK_FALSE(VS::Content::EncodeShpModel(model).has_value());
+  const auto mesh = CompileMesh(model);
+  std::vector<std::int32_t> screens(mesh.vertices.size());
+  std::vector<std::int32_t> depths(mesh.vertices.size());
+  FakeTransformer transformer;
+  REQUIRE(Render::ProjectModelMesh(mesh, 2, transformer, screens, depths)
+              .has_value());
+  depths.back() = far_depth;
+  FakeQueue queue;
+  REQUIRE(Render::DrawModelMesh({mesh, {screens, depths}},
+                                Render::kNeutralModelTint, {}, {},
+                                queue) == Render::ModelDrawStatus::kDrawn);
+  REQUIRE(queue.packets.size() == 2);
+  CHECK(queue.packets[0].at(7) == (far_depth > 100 ? 0x303 : 0x404));
+  CHECK(queue.packets[1].at(4) == static_cast<std::uint32_t>(Pack(50, 50)));
+  CHECK(queue.packets[1].at(5) == 0x404);
+}
+
+TEST_CASE("Native mesh compilation rejects invalid limb ownership",
+          "[render][model-geometry][native-model-rendering]") {
+  auto model = NativeTriangleModel();
+  model.limb_ranges.front() = 2;
+  const auto refused = VS::Content::BuildModelMesh(model);
+  REQUIRE_FALSE(refused.has_value());
+  CHECK(refused.error() == "part 0 limb ranges exceed its polygon count");
+}
+
+namespace {
+
+void CompareCorpusPackets(const VS::Content::ShpModel& model,
+                          const Render::ModelMesh& mesh,
+                          const VS::Content::ShpModelBytes& encoded,
+                          const Counts& counts,
+                          Render::ModelProjectionView projection) {
+  const Render::ModelSurface surface{.palette = 0x1234, .texture_page = 0x56};
+  for (const auto overrides :
+       {Render::ModelOverrides{},
+        Render::ModelOverrides{.pulse_mask = 0xFF, .appearance_state = 7}}) {
+    FakeQueue legacy;
+    FakeQueue native;
+    const auto draw = model.colored
+                          ? Render::DrawModelGouraudPolygonsWithOverrides
+                          : Render::DrawModelFlatPolygonsWithOverrides;
+    const auto expected =
+        draw({counts, encoded.model, projection}, Render::kNeutralModelTint,
+             surface, overrides, legacy);
+    CHECK(Render::DrawModelMesh({mesh, projection}, Render::kNeutralModelTint,
+                                surface, overrides, native) == expected);
+    CHECK(native.packets == legacy.packets);
+    CHECK(native.depths == legacy.depths);
+  }
+}
+
+void CompareCorpusMesh(const VS::Content::ShpModel& model) {
+  const auto encoded =
+      VS::test_support::Required(VS::Content::EncodeShpModel(model));
+  const auto mesh = CompileMesh(model);
+  const Counts counts{
+      .bones = static_cast<std::uint8_t>(model.bones.size()),
+      .groups = static_cast<std::uint8_t>(model.groups.size()),
+      .triangles = static_cast<std::uint16_t>(model.parts.at(0).size()),
+      .quads = static_cast<std::uint16_t>(model.parts.at(1).size()),
+      .other = static_cast<std::uint16_t>(model.parts.at(2).size())};
+  std::vector<std::int32_t> screens(model.vertices.size());
+  std::vector<std::int32_t> depths(model.vertices.size());
+  auto legacy_screens = screens;
+  auto legacy_depths = depths;
+  FakeTransformer transformer;
+  FakeTransformer legacy_transformer;
+  const auto projected = Render::ProjectModelMesh(mesh, model.bones.size(),
+                                                  transformer, screens, depths);
+  REQUIRE(projected.has_value());
+  if (!projected) return;
+  const auto legacy = Render::ProjectModelVertices(
+      counts, encoded.model, model.bones.size(), legacy_transformer,
+      legacy_screens, legacy_depths);
+  CHECK(projected->vertex_count == legacy.vertex_count);
+  CHECK(projected->combined_depth == legacy.combined_depth);
+  CHECK(transformer.bones == legacy_transformer.bones);
+  CHECK(screens == legacy_screens);
+  CHECK(depths == legacy_depths);
+  CompareCorpusPackets(model, mesh, encoded, counts, {screens, depths});
+}
+
+void CheckRegisteredMesh(const VS::Content::DataStore& store,
+                         const VS::Content::ConversionOutput& output) {
+  namespace Content = VS::Content;
+  CAPTURE(output.id);
+  if (output.converter == Content::kShpModelConverterName) {
+    const auto model = VS::test_support::Required(
+        Content::LoadCharacterModelDefinition(store, output.id));
+    CompareCorpusMesh(model->shp);
+  } else if (output.converter == Content::kWepModelConverterName) {
+    const auto model = VS::test_support::Required(
+        Content::LoadWeaponModelDefinition(store, output.id));
+    CompareCorpusMesh(model->wep);
+  } else {
+    const auto archetype = VS::test_support::Required(
+        Content::LoadActorArchetypeDefinition(store, output.id));
+    REQUIRE(archetype->body != nullptr);
+    if (!archetype->body) return;
+    CompareCorpusMesh(archetype->body->shp);
+    if (archetype->weapon) CompareCorpusMesh(archetype->weapon->wep);
+    if (archetype->shield) CompareCorpusMesh(archetype->shield->wep);
+  }
+}
+
+}  // namespace
+
+TEST_CASE(
+    "Registered character weapon and archetype meshes retain render packets",
+    "[render][model-geometry][native-model-rendering][extract]") {
+  namespace Content = VS::Content;
+  const auto models = VS::test_support::ExtractedModels();
+  if (!models) SKIP("Extracted Native/data is unavailable");
+  Content::DataStore::ScopedOverride restore;
+  REQUIRE(Content::DataStore::OpenShared(models->parent_path().parent_path())
+              .has_value());
+  const auto* store = Content::DataStore::Get();
+  if (store == nullptr || store->Conversions() == nullptr) {
+    FAIL("missing model conversion manifest");
+    return;
+  }
+  std::size_t count = 0;
+  for (const auto& output : store->Conversions()->outputs) {
+    if (output.converter != Content::kShpModelConverterName &&
+        output.converter != Content::kWepModelConverterName &&
+        output.converter != Content::kZudArchetypeConverterName) {
+      continue;
+    }
+    CheckRegisteredMesh(*store, output);
+    ++count;
+  }
+  REQUIRE(count > 0);
+  CHECK(count == std::ranges::count_if(store->Entries(), [](const auto& entry) {
+          return entry.form == "raw" &&
+                 (entry.path.ends_with(".SHP") ||
+                  entry.path.ends_with(".WEP") || entry.path.ends_with(".ZUD"));
+        }));
 }
 
 namespace {

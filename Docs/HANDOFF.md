@@ -2,7 +2,7 @@
 
 ## Current state
 
-Implementation worktree based on `2d1a98ffa66354668a8b2795bbf45f129f29a33b`.
+Implementation worktree based on `7819899827aa7e76b20f6e3e5bf787677429dcc3`.
 The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including blockers.
 It remains open. Fixing revisions and verification evidence belong on
@@ -55,6 +55,11 @@ independent native adoption work.
   encoders retain their header/offset and weapon buffer limits. Native group
   counts and weapon geometry/bones can exceed those encoder limits. Current
   field/reader domains and production asset consumers still need migration.
+- `BuildModelMesh` compiles typed geometry into owned renderer arrays.
+  Native projection uses caller-sized workspaces; polygon emission shares the
+  existing packet writer with checked legacy input adapters. Adaptive splitting
+  no longer packs source triangles or narrows native vertex indices. Live actor
+  resources, pose/workspace ownership and animation vertex edits are not adopted.
 - Shared text has per-ID ownership and complete per-owner hashes.
   `PrepareTextContributions` is its sole writer; shared-source changes require
   coordinated owner updates. The graph entry point refuses inconsistent claims.
@@ -81,8 +86,14 @@ resource/store loading, source publication and room-owned Spawn bindings. The
 [zone contract checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7497051436)
 does not establish production adoption. The
 [wave-bank resource checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7497509081)
-is also verified. Music and wave-bank assets resolve separately: the original music ID passes through
-the audio wave-bank map, not an identity mapping.
+and [encoder-free typed validation](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7497966698)
+are also verified. The typed mesh handoff now removes source-record requirements
+at the renderer boundary. Next adopt owned native weapon resources through the
+existing asset queue, texture leases and mutable-instance lifecycle, including
+pose/projection storage and archetype weapon/shield producers. Do not retain the
+four-bone or fixed geometry-buffer limits as native authoring requirements.
+Music and wave-bank assets resolve separately: the original music ID passes
+through the audio wave-bank map, not an identity mapping.
 Replace live ZND/template rebuilding with immutable definitions and independent
 mutable instances, keeping original reconstruction offline. Migrate persisted
 semantic identities with consumers.

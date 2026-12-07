@@ -100,6 +100,29 @@ The new APIs do not retire the SHP, SEQ or ZUD compatibility bridges or complete
 [#203](https://github.com/JEschete/VS-NativePort/issues/203) or
 [#205](https://github.com/JEschete/VS-NativePort/issues/205).
 
+## Typed mesh renderer handoff
+
+`Content::BuildModelMesh` compiles validated character or weapon geometry into
+owned `Render::ModelMesh` arrays. It preserves vertex groups, polygon parts,
+per-corner UVs/colours, drawing flags and limb-palette ownership without writing
+source headers, offsets or polygon records. Source-only metadata remains in the
+authoring document. Invalid geometry or limb ownership returns an error.
+
+`Render::ProjectModelMesh` checks all groups, matrix indices, vertex coverage and
+output capacity before touching the workspace or transformer. Its capacity comes
+from the supplied spans, not the legacy 768-vertex scratchpad or byte group count.
+`DrawModelMesh` preflights all referenced vertices and polygon topology before
+emitting packets, and validates limb ranges when a pulse selects them.
+It uses the same packet writer, culling, depth, palette and appearance rules as
+the legacy entry points. Adaptive quads split typed corner data, without packing
+temporary legacy triangles or narrowing their vertex indices.
+
+The existing byte entry points now decode into that shared typed polygon writer.
+This is the D21 renderer-boundary handoff, not production actor-resource adoption:
+live model resources, pose storage, frame workspaces and animation vertex edits
+still need migration. Final GPU packets remain the existing rendering backend's
+contract; they are not source-model reconstruction.
+
 ## Equipment appearances
 
 `LoadWeaponModelDefinition` exposes the same stable-ID typed weapon producer used
