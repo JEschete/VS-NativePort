@@ -2,6 +2,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <map>
 #include <memory>
 #include <optional>
@@ -17,6 +18,11 @@
 #include "Content/ActorAssetResources.hpp"
 #include "Content/ActorAssets.hpp"
 #include "Content/ActorAssetsLive.hpp"
+#include "Content/ZndFile.hpp"
+#include "Content/ZoneTables.hpp"
+#include "Extract/EnemySource.hpp"
+#include "Extract/ShpModelConversion.hpp"
+#include "TestSupport/ModelFixtures.hpp"
 
 namespace {
 namespace Content = VS::Content;
@@ -2020,6 +2026,147 @@ TEST_CASE("Actor model loads fall back to model zero's SHP file",
   REQUIRE(host.reads.size() == 1);
   CHECK(SameRead(host.reads[0], AssetFileStream::kActorModel, 95007, 4096));
   CHECK(state.model_phase == 1);
+}
+
+namespace {
+
+void ImportModelTables(FakeAssetHost& host,
+                       const VS::Extract::SourceFile& battle) {
+  if (battle.bytes.size() < 0x80161) FAIL("missing source SHP tables");
+  for (std::size_t index = 0; index < 256; ++index) {
+    host.SetTable(
+        AssetFileTable::kShpOffsets, index,
+        VS::Extract::source_bytes::Read(battle.bytes, 0x7FE60 + index * 2, 2));
+  }
+  for (std::size_t index = 0; index <= 256; ++index) {
+    host.SetTable(
+        AssetFileTable::kShpSectors, index,
+        VS::Extract::source_bytes::Read(battle.bytes, 0x80060 + index, 1));
+  }
+  host.read_finished = false;
+}
+
+void CheckImportedModelRead(
+    FakeAssetHost& host, std::uint8_t model,
+    const VS::Extract::ImportedEnemyActorBinding& imported,
+    std::span<const Content::DataStore::Entry> files) {
+  CAPTURE(model);
+  if (!imported.secondary_source) FAIL("missing imported secondary source");
+  const auto file = std::ranges::find(files, *imported.secondary_source,
+                                      &Content::DataStore::Entry::path);
+  if (file == files.end()) FAIL("imported source has no file entry");
+  ActorAssetLoadState state;
+  auto request = Request(ActorAssetKind::kActorModelLoad, 3, model + 1);
+  CHECK(Content::UpdateActorModelLoad(host, state, request) == kAssetPending);
+  if (host.reads.empty()) FAIL("native model loader made no source read");
+  CHECK(SameRead(
+      host.reads.back(), AssetFileStream::kActorModel,
+      static_cast<std::int32_t>(file->lba),
+      static_cast<std::int32_t>(file->SectorCount() *
+                                Content::DataStore::kDataSectorBytes)));
+  CHECK(imported.actor.secondary_body ==
+        VS::test_support::Required(
+            VS::Extract::ShpModelIdForDiscPath(file->path)));
+}
+
+std::size_t CheckImportedZoneBodies(
+    FakeAssetHost& host, const Content::ZndFile& zone,
+    const VS::Extract::SourceFile& battle,
+    const VS::Extract::SourceFile& executable,
+    std::span<const Content::DataStore::Entry> files) {
+  if (executable.bytes.size() < 0x40788) FAIL("missing source actor policy");
+  std::size_t secondary = 0;
+  for (std::size_t slot = 0; slot < zone.enemies.size(); ++slot) {
+    const auto& enemy = zone.enemies[slot];
+    if (auto valid = Content::CheckZoneReservedBytes(enemy.data, slot);
+        !valid) {
+      FAIL(valid.error());
+    }
+    const auto model = std::to_integer<std::uint8_t>(enemy.data[2]);
+    const auto imported = VS::test_support::Required(
+        VS::Extract::ImportEnemyActorBinding(battle, executable, files, model));
+    const bool expected =
+        model != 0x7F && executable.bytes[0x40688 + model] != std::byte{0};
+    CHECK(imported.actor.secondary_body.has_value() == expected);
+    if (!expected) continue;
+    ++secondary;
+    CheckImportedModelRead(host, model, imported, files);
+  }
+  return secondary;
+}
+
+}  // namespace
+
+TEST_CASE("Enemy body import follows native SHP selection without byte wrap",
+          "[enemy-actor-import]") {
+  const auto model =
+      GENERATE(std::uint8_t{3}, std::uint8_t{0xFE}, std::uint8_t{0xFF});
+  const bool fallback = GENERATE(false, true);
+  VS::Extract::SourceFile battle{.path = "BATTLE/BATTLE.PRG",
+                                 .bytes = std::vector<std::byte>(0x80161)};
+  VS::Extract::SourceFile executable{.path = "SLUS_010.40",
+                                     .bytes = std::vector<std::byte>(0x40788)};
+  executable.bytes[0x40688 + model] = std::byte{0x80};
+  battle.bytes[0x80060] = std::byte{2};
+  Put16(battle.bytes, 0x7FE60, 7);
+  const auto selected = std::size_t{model} + 1;
+  battle.bytes[0x80060 + selected] = fallback ? std::byte{0} : std::byte{3};
+  if (selected < 256) Put16(battle.bytes, 0x7FE60 + selected * 2, 31);
+  const std::array files{
+      Content::DataStore::Entry{
+          .path = "OBJ/D0.SHP", .lba = 95007, .size = 4096, .form = "raw"},
+      Content::DataStore::Entry{
+          .path = "OBJ/A4.SHP", .lba = 95031, .size = 6144, .form = "raw"}};
+  const auto owner = std::make_unique<FakeAssetHost>();
+  ImportModelTables(*owner, battle);
+  const auto imported =
+      VS::Extract::ImportEnemyActorBinding(battle, executable, files, model);
+  if (selected == 256 && !fallback) {
+    ActorAssetLoadState state;
+    auto request = Request(ActorAssetKind::kActorModelLoad, 3, 256);
+    CHECK(Content::UpdateActorModelLoad(*owner, state, request) ==
+          kAssetRefused);
+    CHECK_FALSE(imported.has_value());
+    return;
+  }
+  if (!imported) FAIL(imported.error());
+  CheckImportedModelRead(*owner, model, *imported, files);
+  CHECK(imported->actor.legacy_model_id == model);
+  CHECK(imported->actor.secondary_body ==
+        (fallback ? "model.obj.d0" : "model.obj.a4"));
+}
+
+TEST_CASE("Every original enemy body binding resolves its native source read",
+          "[enemy-actor-import][extract]") {
+  const auto models = VS::test_support::ExtractedModels();
+  if (!models) SKIP("Extracted Native/data is unavailable");
+  const auto disc = models->parent_path();
+  const auto files = VS::test_support::Required(
+      Content::DataStore::LoadManifest(disc.parent_path()));
+  const VS::Extract::SourceFile battle{
+      .path = "BATTLE/BATTLE.PRG",
+      .bytes = VS::test_support::ReadModel(disc / "BATTLE" / "BATTLE.PRG")};
+  const VS::Extract::SourceFile executable{
+      .path = "SLUS_010.40",
+      .bytes = VS::test_support::ReadModel(disc / "SLUS_010.40")};
+  const auto owner = std::make_unique<FakeAssetHost>();
+  ImportModelTables(*owner, battle);
+  std::size_t zones = 0;
+  std::size_t enemies = 0;
+  std::size_t secondary = 0;
+  for (const auto& entry : std::filesystem::directory_iterator(disc / "MAP")) {
+    if (entry.path().extension() != ".ZND") continue;
+    CAPTURE(entry.path().filename().string());
+    const auto zone = VS::test_support::Required(
+        Content::DecodeZndFile(VS::test_support::ReadModel(entry.path())));
+    ++zones;
+    enemies += zone.enemies.size();
+    secondary +=
+        CheckImportedZoneBodies(*owner, zone, battle, executable, files);
+  }
+  CHECK(zones == 256);
+  CHECK(enemies == 455);
+  CHECK(secondary > 0);
 }
 
 TEST_CASE(

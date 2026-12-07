@@ -382,3 +382,71 @@ TEST_CASE("Every original zone enemy imports its actual native AI parameters",
   CHECK(zones == kExtractedZoneCount);
   CHECK(enemies == kExtractedEnemyCount);
 }
+
+TEST_CASE("Enemy actor import preserves template identity and bare policy",
+          "[enemy-actor-import]") {
+  const auto model =
+      GENERATE(std::uint8_t{0}, std::uint8_t{0x7F}, std::uint8_t{0xFF});
+  VS::Extract::SourceFile executable{.path = "SLUS_010.40",
+                                     .bytes = Bytes(0x40788)};
+  // Bare actors skip the secondary request even when the allocation flag
+  // selects a secondary-shaped compatibility record.
+  executable.bytes[0x40688 + 0x7F] = std::byte{1};
+  const auto imported =
+      VS::test_support::Required(VS::Extract::ImportEnemyActorBinding(
+          {.path = "BATTLE/BATTLE.PRG", .bytes = {}}, executable, {}, model));
+  CHECK(imported.actor.legacy_model_id == model);
+  CHECK(imported.actor.model_less == (model == 0x7F));
+  CHECK_FALSE(imported.actor.secondary_body.has_value());
+  CHECK_FALSE(imported.secondary_source.has_value());
+}
+
+TEST_CASE("Enemy actor import refuses missing policy and required model tables",
+          "[enemy-actor-import]") {
+  auto battle = AiSourceFixture();
+  VS::Extract::SourceFile executable{.path = "SLUS_010.40",
+                                     .bytes = Bytes(0x40788)};
+  SECTION("incomplete executable policy") {
+    executable.bytes.pop_back();
+    const auto result =
+        VS::Extract::ImportEnemyActorBinding(battle, executable, {}, 3);
+    REQUIRE_FALSE(result.has_value());
+    CHECK(result.error().contains("SLUS_010.40"));
+  }
+  SECTION("incomplete required SHP tables") {
+    executable.bytes[0x40688 + 3] = std::byte{1};
+    battle.bytes.resize(0x80160);
+    const auto result =
+        VS::Extract::ImportEnemyActorBinding(battle, executable, {}, 3);
+    REQUIRE_FALSE(result.has_value());
+    CHECK(result.error().contains("BATTLE/BATTLE.PRG"));
+  }
+  SECTION("empty source model and empty explicit model-zero substitute") {
+    executable.bytes[0x40688 + 3] = std::byte{1};
+    const auto result =
+        VS::Extract::ImportEnemyActorBinding(battle, executable, {}, 3);
+    REQUIRE_FALSE(result.has_value());
+    CHECK(result.error().contains("no SHP source read"));
+  }
+}
+
+TEST_CASE("Enemy actor import requires the actual SHP source range",
+          "[enemy-actor-import]") {
+  const auto mismatch = GENERATE(0, 1, 2, 3);
+  auto battle = AiSourceFixture();
+  VS::Extract::SourceFile executable{.path = "SLUS_010.40",
+                                     .bytes = Bytes(0x40788)};
+  executable.bytes[0x40688 + 3] = std::byte{1};
+  battle.bytes[0x80060 + 4] = std::byte{2};
+  PutWord(battle.bytes, 0x7FE60 + 4 * 2, 7);
+  content::DataStore::Entry file{
+      .path = "OBJ/A4.SHP", .lba = 95007, .size = 4096, .form = "raw"};
+  if (mismatch == 0) ++file.lba;
+  if (mismatch == 1) file.size = 2048;
+  if (mismatch == 2) file.path = "OBJ/A4.WEP";
+  if (mismatch == 3) file.form = "gltf";
+  const auto result = VS::Extract::ImportEnemyActorBinding(
+      battle, executable, std::span{&file, 1}, 3);
+  REQUIRE_FALSE(result.has_value());
+  CHECK(result.error().contains("no extracted .SHP file's read"));
+}

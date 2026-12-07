@@ -2,13 +2,13 @@
 
 ## Current state
 
-Starting revision: `main` at `27d6729760eb6eaf81d51be570eb4f461140869e`.
+Starting revision: `main` at `4a265502291738ade336ff049a6cc2c6a95937d9`.
 The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including blockers.
-It remains open. Publication and exact-revision CI for the source AI checkpoint
-are recorded in the [issue evidence](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7475587915).
+It remains open. Publication and exact-revision CI for actor source bindings
+are recorded in the [issue evidence](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7476338694).
 
-- Maintained-code prerequisites #559/#531, dependency tracking #567,
+- Maintained-code prerequisites #559/#531/#572, dependency tracking #567,
   zone/model freshness #568/#571 and optional-reference preservation #569 are closed.
 - #198 is closed: production room loading owns a typed `RoomInstance`;
   EC-04-T-MPD is retired.
@@ -22,14 +22,13 @@ are recorded in the [issue evidence](https://github.com/JEschete/VS-NativePort/i
   `catalog.enemies` is one output anchored to BATTLE, owning every graph CSV
   and schema; other consumed sources must be hashed dependencies.
   Items/materials/actions remain shared.
-- Actor bindings contain an optional compatibility model selector, a separate
-  secondary character-model reference and named model-less policy. Native identity
-  remains the enemy ID/catalog handle, not provenance or a new registry.
-- `ImportEnemyAiParameters` resolves the original packed settings and BATTLE
-  presets into native parameters. It checks source bounds and preserves the
-  six-byte wander stride, first halfwords of view/height pairs and five-bit
-  restart exponent. Orbiting policy is authored explicitly, not inferred by a
-  native consumer from optional subtype mappings.
+- `ImportEnemyAiParameters` resolves packed settings and BATTLE presets into
+  native parameters. Orbiting policy is explicit, not recovered at runtime from
+  optional subtype mappings.
+- `ImportEnemyActorBinding` imports original template policy from SLUS and
+  resolves secondary body reads through BATTLE and the extracted file manifest.
+  It preserves the template compatibility selector independently of the resolved
+  model and returns the SHP source path for dependency ownership.
 - Text/resource identities load before graph validation. Cache hits revalidate
   resources; failed loads publish neither cache nor store. Retained snapshots
   survive store replacement. Typed model/bank/archetype readers need no live
@@ -41,24 +40,27 @@ Continue #199 using its bounded #200/#58/#47 handoffs and the
 [data contracts](plan/DATA_CONTRACTS.md). Do not require whole neighboring-issue
 closure where a verified shared contract suffices, or weaken #199's own gates.
 
-Emit the graph through the existing conversion/manifest pipeline. Preserve every
-consumed field, semantic identities, distinct source variants, authored edits,
-complete hashes and stable repeat conversion. Reuse native code, source codecs,
-text contributions and Git history. AI source comparison is not complete enemy
-preservation, graph publication or gameplay evidence.
+Build and emit the complete source enemy/equipment/body-plan graph through the
+existing conversion/manifest pipeline. Reuse the AI and actor-policy importers.
+Preserve every consumed field, semantic identities, distinct source variants,
+authored edits, complete hashes and stable repeat conversion. Compare expanded
+native reloads against source records before publication. Source AI and body-read
+comparisons are not complete enemy preservation or gameplay evidence.
 
-Do not substitute the ZUD visual model ID for template actor identity.
-`QueueRoomEnemyParts` loads a separate SHP at the template's body selector plus
-one, not the ZUD weapon section. Resolve the actual model-file table, including
-its explicit source model-zero substitution; native bindings name the resolved
-resource directly and never silently replace missing references.
+The actor importer assumes an original template's trailing ZUD index names its
+own slot; validate that source precondition. Do not substitute the ZUD visual
+header's model ID. A required secondary body uses selector plus one without
+byte narrowing. A zero sector count substitutes source model zero before offset
+lookup; request 256 has no offset entry of its own. Native bindings name the
+resolved resource directly, with both modules and the resolved SHP retained as
+hashed dependencies. Bare policy suppresses secondary requests.
 
 Then integrate native Zone membership/environment and room-owned Spawn bindings.
 Current zone tables still build `ZndTemplate` bytes, `ConvertedZones` rebuilds ZND
 for `RoomLoadingLive`, and spawning starts from `CharacterInit`. CombatLab also
 reads raw templates. Replace these with immutable definitions and independent
 instances; keep original reconstruction offline. Migrate persisted identities
-alongside the definitions without a parallel identity framework.
+alongside definitions without a parallel identity framework.
 
 ## Contracts to preserve
 
@@ -66,6 +68,9 @@ alongside the definitions without a parallel identity framework.
   [behavior bindings](pipeline/ENEMY_BINDINGS.md),
   [equipment templates](pipeline/EQUIPMENT_TEMPLATES.md) and
   [model readers](pipeline/MODEL_READERS.md).
+- Native identity remains the enemy ID/catalog handle, not compatibility
+  selectors or provenance. Missing actor rows inherit complete parent bindings;
+  present rows replace them, including empty optional references.
 - Preserve unnamed/zero-HP parts and untagged bone-zero/name-zero fallbacks.
   Mobility zero retains a first-part planning reference with status checks disabled.
 - Preserve directed damage shares, exact equipment stats, rational loot

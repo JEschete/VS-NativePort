@@ -34,6 +34,17 @@ plus one, rather than reading the ZUD weapon section. Model-less policy comes
 from the template's special selector. These are import rules, not runtime
 fallbacks from optional provenance or appearance.
 
+For original templates whose validated trailing ZUD index names their own slot,
+`ImportEnemyActorBinding` reads SLUS secondary policy and resolves the BATTLE
+SHP read through the extracted file manifest. A zero sector count uses the
+native loader's explicit model-zero substitution before offset lookup. Selector
+plus one is not narrowed to a byte: request 256 may substitute model zero, but
+has no offset entry of its own. Missing, truncated or mismatched source reads
+fail; filenames are not guessed from selectors. Bare policy suppresses the
+secondary request. The imported binding retains the original compatibility
+selector and names the resolved native model; its separate source path must
+join both modules in hashed dependencies. Graph emission remains separate.
+
 The `character-models` SQL identity source comes from validated `shp-gltf`
 registrations. `EnemySecondaryBodyResolver` must validate each named payload;
 the concrete graph loader uses `LoadCharacterModelDefinition`. Missing producers
