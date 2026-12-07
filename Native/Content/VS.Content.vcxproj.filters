@@ -51,6 +51,9 @@
     <ClCompile Include="src\AudioBankJson.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\AudioBankLoading.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\AudioStream.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -382,6 +385,9 @@
       <Filter>include\Content</Filter>
     </ClInclude>
     <ClInclude Include="include\Content\AudioBankJson.hpp">
+      <Filter>include\Content</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Content\AudioBankLoading.hpp">
       <Filter>include\Content</Filter>
     </ClInclude>
     <ClInclude Include="include\Content\AudioStream.hpp">

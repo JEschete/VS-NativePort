@@ -39,8 +39,12 @@
       "anyOf": [{ "$ref": "#/$defs/asset" }, { "type": "null" }]
     },
     "wave_bank": {
-      "description": "Explicit sample bank asset, resolved independently of music, or no bank.",
-      "anyOf": [{ "$ref": "#/$defs/asset" }, { "type": "null" }]
+      "description": "Wave-bank conversion output identity (or a registered asset alias), independently of music. Null means no bank.",
+      "anyOf": [
+        { "$ref": "#/$defs/asset" },
+        { "type": "string", "pattern": "^audio\\.bank\\.[a-z0-9._-]+$" },
+        { "type": "null" }
+      ]
     }
   },
   "$defs": {

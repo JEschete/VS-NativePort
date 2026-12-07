@@ -1025,6 +1025,8 @@ class ZoneSchemaTests(SchemaChecks, unittest.TestCase):
         document["enemies"] = [f"enemy.synthetic-variant-{i}" for i in range(300)]
         document.update(music=None, wave_bank=None)
         self.assertEqual(self.errors(document), [])
+        document["wave_bank"] = "audio.bank.training-yard"
+        self.assertEqual(self.errors(document), [])
 
 
 class RoomImportSchemaTests(SchemaChecks, unittest.TestCase):

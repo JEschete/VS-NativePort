@@ -122,6 +122,7 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "pipeline", "pipeline", "{87
 		Docs\pipeline\WEAPONS_AND_ARCHETYPES.md = Docs\pipeline\WEAPONS_AND_ARCHETYPES.md
 		Docs\pipeline\WORKSHOP_RECIPES.md = Docs\pipeline\WORKSHOP_RECIPES.md
 		Docs\pipeline\ZONES.md = Docs\pipeline\ZONES.md
+		Docs\pipeline\ZONE_DEFINITIONS.md = Docs\pipeline\ZONE_DEFINITIONS.md
 	EndProjectSection
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "plan", "plan", "{72043A9D-18E6-5EDB-B7C7-DD7EB88F0A52}"

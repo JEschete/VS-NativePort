@@ -2,7 +2,7 @@
 
 ## Current state
 
-Implementation worktree based on `f387e085c58371dfae6d8f3ceda77942e9f8bc62`.
+Implementation worktree based on `544ffb244bd1a5d0fe093eccdddf026b64b4b864`.
 The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including blockers.
 It remains open. Fixing revisions and verification evidence belong on
@@ -46,6 +46,10 @@ independent native adoption work.
   identities and independent music/wave-bank references. Its strict reader
   requires typed resource validation. This is a definition contract, not
   store loading, source publication or production zone adoption.
+- `LoadAudioBankResource` resolves registered wave-bank output IDs/aliases,
+  validates freshness and metadata, and owns declared native SFZ paths.
+  It does not derive directories from bank numbers or reconstruct WAVE.
+  SFZ/WAV playback and the live audio switch remain separate adoption work.
 - Shared text has per-ID ownership and complete per-owner hashes.
   `PrepareTextContributions` is its sole writer; shared-source changes require
   coordinated owner updates. The graph entry point refuses inconsistent claims.
@@ -68,7 +72,9 @@ naming or treat publication as issue completion.
 Source identity-map intake is verified; its
 [CI and evidence](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7496737676)
 are published. Continue from the native Zone definition contract into concrete
-resource/store loading, source publication and room-owned Spawn bindings. Music
+resource/store loading, source publication and room-owned Spawn bindings. The
+[zone contract checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7497051436)
+does not establish production adoption. Music
 and wave-bank assets resolve separately: the original music ID passes through
 the audio wave-bank map, not an identity mapping.
 Replace live ZND/template rebuilding with immutable definitions and independent

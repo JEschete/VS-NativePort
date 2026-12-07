@@ -74,9 +74,13 @@ std::expected<void, std::string> ValidateZone(const ZoneDefinition& zone,
   }
   for (const auto& audio : kAudio) {
     const auto& id = zone.*audio.member;
-    if (id && !IsValidAssetId(*id)) {
-      return std::unexpected(
-          std::format("{}.{}: expected an asset id or null", where, audio.key));
+    const bool native_bank = id && audio.kind == ZoneReferenceKind::kWaveBank &&
+                             HasPrefix(*id, "audio.bank.");
+    if (id && !IsValidAssetId(*id) && !native_bank) {
+      return std::unexpected(std::format(
+          "{}.{}: expected a {} identity or null", where, audio.key,
+          audio.kind == ZoneReferenceKind::kWaveBank ? "wave-bank"
+                                                     : "music asset"));
     }
   }
   return {};

@@ -53,6 +53,7 @@
     <ClCompile Include="src\AssetCatalogImport.cpp" />
     <ClCompile Include="src\AudioBank.cpp" />
     <ClCompile Include="src\AudioBankJson.cpp" />
+    <ClCompile Include="src\AudioBankLoading.cpp" />
     <ClCompile Include="src\AudioStream.cpp" />
     <ClCompile Include="src\AudioStreamJson.cpp" />
     <ClCompile Include="src\BackgroundAssets.cpp" />
@@ -179,6 +180,7 @@
     <ClInclude Include="include\Content\AssetHandle.hpp" />
     <ClInclude Include="include\Content\AudioBank.hpp" />
     <ClInclude Include="include\Content\AudioBankJson.hpp" />
+    <ClInclude Include="include\Content\AudioBankLoading.hpp" />
     <ClInclude Include="include\Content\AudioStream.hpp" />
     <ClInclude Include="include\Content\AudioStreamJson.hpp" />
     <ClInclude Include="include\Content\BackgroundAssets.hpp" />

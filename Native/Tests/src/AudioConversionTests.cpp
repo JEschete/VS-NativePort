@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <expected>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -29,6 +30,7 @@
 
 #include "Audio/Stream.hpp"
 #include "Content/AudioBank.hpp"
+#include "Content/AudioBankLoading.hpp"
 #include "Content/AudioStream.hpp"
 #include "Content/AudioStreamJson.hpp"
 #include "Content/ConversionManifest.hpp"
@@ -36,6 +38,7 @@
 #include "Content/Disc.hpp"
 #include "Content/JsonText.hpp"
 #include "Content/MovieEncoder.hpp"
+#include "Content/ZoneDefinition.hpp"
 #include "Core/Sha256.hpp"
 #include "Ending/Credits/StaffRollCore.hpp"
 #include "Extract/AudioBankConversion.hpp"
@@ -393,6 +396,58 @@ void SetWaveBankVersion(const fs::path& root, std::uint32_t version) {
   REQUIRE(Extract::WriteConversionManifest(root, manifest));
 }
 
+void PrepareNativeBank(const AudioRoot& root) {
+  root.List({RawFile(kBankPath, BankBytes(kBankId))});
+  const auto converted = Extract::ConvertDiscBanks(root.Root(), false);
+  if (!converted) FAIL(converted.error());
+}
+
+void NameNativeBank(const AudioRoot& root) {
+  auto manifest = ManifestAt(root.Root());
+  auto& output = manifest.outputs.front();
+  output.id = "audio.bank.training-yard";
+  fs::rename(root.Root() / "audio" / "banks" / "5",
+             root.Root() / "audio" / "banks" / "training-yard");
+  for (auto& file : output.files) {
+    file.replace(0, std::string_view("audio/banks/5").size(),
+                 "audio/banks/training-yard");
+  }
+  auto alias = output;
+  alias.id = "asset.training-yard.instruments";
+  alias.alias_of = output.id;
+  alias.files.clear();
+  manifest.outputs.push_back(std::move(alias));
+  REQUIRE(Extract::WriteConversionManifest(root.Root(), manifest));
+}
+
+Content::ZoneReferenceResolver ZoneBankResolver(
+    const Content::DataStore& store,
+    std::optional<Content::AudioBankResource>& bank) {
+  return
+      [&store, &bank](Content::ZoneReferenceKind kind,
+                      std::string_view id) -> std::expected<void, std::string> {
+        if (kind != Content::ZoneReferenceKind::kWaveBank) {
+          return std::unexpected("this fixture provides only a wave bank");
+        }
+        auto resource = Content::LoadAudioBankResource(store, id);
+        if (!resource) return std::unexpected(resource.error());
+        bank = *std::move(resource);
+        return {};
+      };
+}
+
+void CheckNativeBankResource(const Content::DataStore& store,
+                             std::string_view id) {
+  const auto bank = Content::LoadAudioBankResource(store, id);
+  if (!bank) FAIL(bank.error());
+  CHECK(bank->id == id);
+  CHECK(bank->instrument_files.size() == bank->bank.instruments.size());
+  for (std::size_t index = 0; index < bank->instrument_files.size(); ++index) {
+    CHECK(bank->instrument_files[index].has_value() ==
+          bank->bank.instruments[index].available);
+  }
+}
+
 constexpr std::string_view kStreamId = "0123456789abcdef";
 
 // The labeled stream.json version 1 wrote for a stereo stream of 3,640
@@ -471,6 +526,158 @@ TEST_CASE(
   CHECK(first->skipped == 1);
   CheckBankOutput(root.Root(), bank);
   CheckBankReuse(root.Root());
+}
+
+TEST_CASE(
+    "Native bank identities resolve registered files rather than bank numbers",
+    "[native-wave-bank][content-audio]") {
+  const AudioRoot root;
+  PrepareNativeBank(root);
+  NameNativeBank(root);
+  const auto store = Content::DataStore::LoadResources(root.Root());
+  if (!store) FAIL(store.error());
+  for (const auto id :
+       {"audio.bank.training-yard", "asset.training-yard.instruments"}) {
+    const auto loaded = Content::LoadAudioBankResource(**store, id);
+    if (!loaded) FAIL(loaded.error());
+    CHECK(loaded->id == id);
+    CHECK(loaded->bank.id == kBankId);
+    REQUIRE(loaded->instrument_files.size() == 1);
+    CHECK(loaded->instrument_files[0] ==
+          root.Root() / "audio" / "banks" / "training-yard" / "0.sfz");
+  }
+}
+
+TEST_CASE("Native zones use the concrete wave-bank producer",
+          "[native-wave-bank][native-zone][content-audio]") {
+  const AudioRoot root;
+  PrepareNativeBank(root);
+  const auto store = Content::DataStore::LoadResources(root.Root());
+  if (!store) FAIL(store.error());
+  Content::ZoneDefinition zone;
+  zone.id = "zone.training-yard";
+  zone.wave_bank = "audio.bank.wave0001";
+  const auto json = Content::ZoneJson(zone);
+  if (!json) FAIL(json.error());
+  std::optional<Content::AudioBankResource> bank;
+  const auto loaded =
+      Content::ZoneOf(*json, ZoneBankResolver(**store, bank), "zone.json");
+  if (!loaded) FAIL(loaded.error());
+  CHECK(*loaded == zone);
+  REQUIRE(bank.has_value());
+  if (!bank) return;
+  CHECK(bank->bank.id == kBankId);
+  CHECK(bank->instrument_files.size() == 1);
+}
+
+TEST_CASE("Native bank reloads preserve authored metadata and prior snapshots",
+          "[native-wave-bank][content-audio]") {
+  const AudioRoot root;
+  PrepareNativeBank(root);
+  const auto store = Content::DataStore::LoadResources(root.Root());
+  if (!store) FAIL(store.error());
+  const auto before =
+      Content::LoadAudioBankResource(**store, "audio.bank.wave0001");
+  if (!before) FAIL(before.error());
+  auto json = ReadBankJson(root.Root());
+  json["instruments"][0]["fine_tune"] = 17;
+  WriteBankJson(root, json);
+  const auto after =
+      Content::LoadAudioBankResource(**store, "audio.bank.wave0001");
+  if (!after) FAIL(after.error());
+  CHECK(after->bank.instruments.front().fine_tune == 17);
+  CHECK(before->bank.instruments.front().fine_tune == 0);
+  CHECK(after->instrument_files == before->instrument_files);
+}
+
+TEST_CASE("Native bank loads refuse stale or deleted sources and recover",
+          "[native-wave-bank][content-audio]") {
+  const AudioRoot root;
+  PrepareNativeBank(root);
+  const auto store = Content::DataStore::LoadResources(root.Root());
+  if (!store) FAIL(store.error());
+  const auto original = BankBytes(kBankId);
+  root.Write(std::format("disc/{}", kBankPath), BankBytes(kBankId + 1));
+  CHECK_FALSE(Content::LoadAudioBankResource(**store, "audio.bank.wave0001"));
+  CHECK(fs::remove(root.Root() / "disc" / fs::path(kBankPath)));
+  CHECK_FALSE(Content::LoadAudioBankResource(**store, "audio.bank.wave0001"));
+  root.Write(std::format("disc/{}", kBankPath), original);
+  CHECK(Content::LoadAudioBankResource(**store, "audio.bank.wave0001")
+            .has_value());
+  CHECK_FALSE(Content::LoadAudioBankResource(**store, "audio.bank.missing"));
+}
+
+TEST_CASE("Native bank loads require declared sample files",
+          "[native-wave-bank][content-audio]") {
+  const AudioRoot root;
+  PrepareNativeBank(root);
+  auto manifest = ManifestAt(root.Root());
+  std::erase(manifest.outputs.front().files, "audio/banks/5/0.sfz");
+  REQUIRE(Extract::WriteConversionManifest(root.Root(), manifest));
+  const auto store = Content::DataStore::LoadResources(root.Root());
+  if (!store) FAIL(store.error());
+  const auto loaded =
+      Content::LoadAudioBankResource(**store, "audio.bank.wave0001");
+  REQUIRE_FALSE(loaded.has_value());
+  CHECK(
+      loaded.error().contains("requires registered file audio/banks/5/0.sfz"));
+}
+
+TEST_CASE("Native bank loads reject incompatible metadata without raw fallback",
+          "[native-wave-bank][content-audio]") {
+  const AudioRoot root;
+  PrepareNativeBank(root);
+  const auto store = Content::DataStore::LoadResources(root.Root());
+  if (!store) FAIL(store.error());
+  auto json = ReadBankJson(root.Root());
+  json["schema_version"] = 999;
+  WriteBankJson(root, json);
+  const auto loaded =
+      Content::LoadAudioBankResource(**store, "audio.bank.wave0001");
+  REQUIRE_FALSE(loaded.has_value());
+  CHECK(
+      loaded.error() ==
+      "audio/banks/5/bank.json is vs.audio-bank version 999; this build reads "
+      "vs.audio-bank version 2");
+}
+
+TEST_CASE("Native bank declarations cannot hide missing or extra metadata",
+          "[native-wave-bank][content-audio]") {
+  const AudioRoot root;
+  PrepareNativeBank(root);
+  auto manifest = ManifestAt(root.Root());
+  SECTION("no metadata") {
+    std::erase(manifest.outputs.front().files, std::string(kBankJson));
+  }
+  SECTION("two metadata files") {
+    const auto text = Content::FormatJsonText(ReadBankJson(root.Root()));
+    root.Write("audio/banks/extra/bank.json", std::as_bytes(std::span(text)));
+    manifest.outputs.front().files.push_back("audio/banks/extra/bank.json");
+  }
+  REQUIRE(Extract::WriteConversionManifest(root.Root(), manifest));
+  const auto store = Content::DataStore::LoadResources(root.Root());
+  if (!store) FAIL(store.error());
+  const auto loaded =
+      Content::LoadAudioBankResource(**store, "audio.bank.wave0001");
+  REQUIRE_FALSE(loaded.has_value());
+  CHECK(loaded.error().contains("bank.json"));
+}
+
+TEST_CASE("Native bank resources preserve explicitly unavailable instruments",
+          "[native-wave-bank][content-audio]") {
+  const AudioRoot root;
+  PrepareNativeBank(root);
+  auto json = ReadBankJson(root.Root());
+  json["instruments"][0]["available"] = false;
+  WriteBankJson(root, json);
+  const auto store = Content::DataStore::LoadResources(root.Root());
+  if (!store) FAIL(store.error());
+  const auto loaded =
+      Content::LoadAudioBankResource(**store, "audio.bank.wave0001");
+  if (!loaded) FAIL(loaded.error());
+  CHECK_FALSE(loaded->bank.instruments.front().available);
+  REQUIRE(loaded->instrument_files.size() == 1);
+  CHECK_FALSE(loaded->instrument_files.front().has_value());
 }
 
 TEST_CASE("Data stores require each sound bank's current conversion",
@@ -1388,6 +1595,30 @@ TEST_CASE("Extracted sound banks hold their WAVE files' exact ADPCM decode",
   CHECK(counts.banks == 83);
   CHECK(counts.placeholders == 18);
   CHECK(counts.samples > 0);
+}
+
+TEST_CASE(
+    "Every registered original bank resolves through native resource "
+    "identities",
+    "[native-wave-bank][extract]") {
+  const auto root = ExtractedData();
+  if (!root) SKIP("Extracted Native/data is unavailable");
+  Content::DataStore::ScopedOverride restore;
+  const auto opened = Content::DataStore::OpenShared(*root);
+  if (!opened) FAIL(opened.error());
+  const auto* store = Content::DataStore::Get();
+  if (store == nullptr || store->Conversions() == nullptr) {
+    FAIL("no converted store is open");
+    return;
+  }
+  std::size_t count = 0;
+  for (const auto& output : store->Conversions()->outputs) {
+    if (output.converter != Content::kWaveBankConverterName) continue;
+    CAPTURE(output.id);
+    CheckNativeBankResource(*store, output.id);
+    ++count;
+  }
+  CHECK(count == 83);
 }
 
 TEST_CASE("Extracted effect streams match the packages the runtime binds",
