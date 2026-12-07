@@ -117,6 +117,11 @@ base catalog, including retained authored text even when no file changes.
 `PreviewNativeTextAssets` validates that pending catalog against the registered
 font/image and current text layers without loading or publishing the old text
 catalog. The converter must publish text and its dependent tables transactionally.
+Save-text and bestiary conversion use `PublishPreparedBatches` to include their
+prepared files, shared catalog/ownership files and manifest in one bounded
+rollback batch ([#577](https://github.com/JEschete/VS-NativePort/issues/577)).
+An invalid or unreplaceable manifest leaves previous files intact. This does not
+provide crash recovery or atomic visibility to concurrent readers.
 
 The encyclopedia contributes the 78 names, 78 descriptions and two native-owned locked-entry labels. Its names'
 proven leading `{spacing:14}` is view indentation (the original detail view skips those two bytes). Only observed

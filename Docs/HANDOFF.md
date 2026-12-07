@@ -2,7 +2,7 @@
 
 ## Current state
 
-Starting revision: `main` at `eb6e7db9371ea1d89533efd29f468ed64ff6b96a`.
+Starting revision: `main` at `f8ed429523dfdb20848063bda24c0967c94c1f74`.
 The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including blockers.
 It remains open. Publication, exact-revision CI and verification evidence belong
@@ -79,10 +79,14 @@ is published.
 - `PrepareTextContributions` prepares multiple source owners through the
   sole shared text writer, preserving per-source authored edits and complete
   pending base text. Duplicate owners/IDs and inconsistent source hashes fail.
-- [#576](https://github.com/JEschete/VS-NativePort/issues/576) adds bounded
+- [#576](https://github.com/JEschete/VS-NativePort/issues/576#issuecomment-7488107369) is closed: bounded
   `WriteOutputFiles` rollback, preserving previous files and refusing Windows
   path/staging collisions. It does not make separate graph/text/manifest calls
   transactional or provide crash recovery.
+- [#577](https://github.com/JEschete/VS-NativePort/issues/577) adds
+  `PublishPreparedBatches`: pending files and manifest share one rollback batch,
+  with metadata/declaration checks and post-commit stale removal. Save-text and
+  bestiary use it; older callback-based converters are unchanged.
 
 ## Work in progress and next step
 
@@ -96,7 +100,7 @@ Next supply stable semantic species/enemy/body-plan identities and integrate
 `ReadEnemySources`/`ImportEnemyGraph` into the existing conversion/manifest
 pipeline. Preserve authored edits, complete dependency hashes and stable repeat
 conversion. Validate prepared tables, text and real resources together before
-transactional publication. Preflight must declare all relevant shared catalog
+`PublishPreparedBatches`. Preflight must declare all relevant shared catalog
 families when current layers patch them.
 Grouping retains every original and derives variants from the most common
 species base. Names or appearance alone must never merge distinct enemies.

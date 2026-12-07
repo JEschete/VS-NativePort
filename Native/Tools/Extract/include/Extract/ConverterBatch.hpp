@@ -134,6 +134,18 @@ struct OutputBytes {
   std::span<const std::byte> bytes;
 };
 
+// Publishes prepared files and the validated manifest in one rollback batch.
+// Callers validate content and authoring ownership before calling. Every file
+// must belong to a supplied batch; listed files not supplied must already
+// exist. Stale files are removed only after commit. Cleanup errors explicitly
+// report that the complete new outputs are committed. Shares WriteOutputFiles'
+// limits.
+[[nodiscard]] std::expected<std::size_t, std::string> PublishPreparedBatches(
+    const std::filesystem::path& root,
+    const Content::ConversionManifest& previous,
+    std::span<const ConverterBatch> batches,
+    std::span<const OutputBytes> files);
+
 // Reading and writing the byte fields of an original record, and the
 // hexadecimal text offline provenance files keep for the rest.
 namespace source_bytes {

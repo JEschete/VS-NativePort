@@ -271,6 +271,54 @@ std::string RollBackOutputFiles(std::span<OutputFileState> states,
   return failure;
 }
 
+ConversionManifest PublicationManifest(
+    const ConversionManifest& previous,
+    std::span<const ConverterBatch> batches) {
+  ConversionManifest manifest = previous;
+  manifest.extractor_version = std::string(Content::kExtractorVersion);
+  for (const auto& batch : batches) {
+    ReplaceConverterOutputs(manifest, batch.name, batch.version, batch.outputs);
+  }
+  return manifest;
+}
+
+std::expected<void, std::string> CheckPreparedFiles(
+    const fs::path& root, std::span<const ConverterBatch> batches,
+    std::span<const OutputBytes> files) {
+  std::set<std::string_view> converters, declared, pending;
+  for (const auto& batch : batches) {
+    if (!converters.insert(batch.name).second) {
+      return std::unexpected("duplicate publication batch " +
+                             std::string(batch.name));
+    }
+    for (const auto& output : batch.outputs) {
+      if (output.converter != batch.name) {
+        return std::unexpected(output.id +
+                               ": output converter differs from "
+                               "its publication batch");
+      }
+      declared.insert(output.files.begin(), output.files.end());
+    }
+  }
+  for (const auto& file : files) {
+    if (!declared.contains(file.name)) {
+      return std::unexpected(std::string(file.name) +
+                             ": prepared file is not listed by a batch");
+    }
+    pending.insert(file.name);
+  }
+  for (const auto file : declared) {
+    if (pending.contains(file)) continue;
+    auto status = OutputStatus(root / Platform::Utf8Path(file));
+    if (!status) return std::unexpected(status.error());
+    if (!fs::is_regular_file(*status)) {
+      return std::unexpected(std::string(file) +
+                             ": missing retained publication file");
+    }
+  }
+  return {};
+}
+
 }  // namespace
 
 std::expected<std::vector<std::byte>, std::string> ReadFileBytes(
@@ -398,15 +446,35 @@ std::expected<RunStart, std::string> StartRun(const fs::path& root) {
 std::expected<std::size_t, std::string> PublishBatches(
     const fs::path& root, const ConversionManifest& previous,
     std::span<const ConverterBatch> batches) {
-  ConversionManifest manifest = previous;
-  manifest.extractor_version = std::string(Content::kExtractorVersion);
-  for (const ConverterBatch& batch : batches) {
-    ReplaceConverterOutputs(manifest, batch.name, batch.version, batch.outputs);
-  }
+  const auto manifest = PublicationManifest(previous, batches);
   if (auto written = WriteConversionManifest(root, manifest); !written) {
     return std::unexpected(written.error());
   }
   return RemoveStaleFiles(root, previous, manifest, batches);
+}
+
+std::expected<std::size_t, std::string> PublishPreparedBatches(
+    const fs::path& root, const ConversionManifest& previous,
+    std::span<const ConverterBatch> batches,
+    std::span<const OutputBytes> files) {
+  const auto manifest = PublicationManifest(previous, batches);
+  const auto text = FormatConversionManifest(manifest);
+  if (!text) return std::unexpected(text.error());
+  if (auto valid = CheckPreparedFiles(root, batches, files); !valid) {
+    return std::unexpected(valid.error());
+  }
+  std::vector<OutputBytes> pending(files.begin(), files.end());
+  pending.push_back(
+      {Content::kConversionManifestName, std::as_bytes(std::span(*text))});
+  if (auto written = WriteOutputFiles(root, pending); !written) {
+    return std::unexpected(written.error());
+  }
+  auto removed = RemoveStaleFiles(root, previous, manifest, batches);
+  if (!removed) {
+    return std::unexpected("outputs committed, stale cleanup failed: " +
+                           removed.error());
+  }
+  return removed;
 }
 
 std::expected<std::size_t, std::string> PublishBatch(

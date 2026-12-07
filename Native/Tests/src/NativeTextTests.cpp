@@ -1,3 +1,5 @@
+#include <Windows.h>
+
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -433,9 +435,8 @@ void ContributeBatch(
   for (const auto& file : prepared->files) {
     files.push_back({file.name, file.bytes});
   }
-  REQUIRE(VS::Extract::WriteOutputFiles(fixture.root, files));
-  REQUIRE(VS::Extract::PublishBatches(fixture.root, start->previous,
-                                      std::span(&prepared->batch, 1)));
+  REQUIRE(VS::Extract::PublishPreparedBatches(
+      fixture.root, start->previous, std::span(&prepared->batch, 1), files));
 }
 
 void Contribute(const ImportedTextFixture& fixture,
@@ -487,6 +488,28 @@ TEST_CASE(
   CHECK(retained["strings"].contains("text.save.select"));
 }
 
+TEST_CASE("Save text publication rolls back a locked manifest",
+          "[native-text][converter-publication]") {
+  ImportedTextFixture fixture;
+  auto strings = text::JsonDocument::parse(fixture.Read(text::kSaveTextPath));
+  strings["strings"]["text.save.confirm.load"] = "Authored confirmation";
+  fixture.Write(text::kSaveTextPath, Bytes(text::FormatJsonText(strings)));
+  const auto before = fixture.Read(text::kSaveTextPath);
+  const auto manifest = fixture.Read("manifest.json");
+  const auto path = fixture.root / "manifest.json";
+  const HANDLE lock =
+      CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                  OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+  REQUIRE(lock != INVALID_HANDLE_VALUE);
+  const auto result = VS::Extract::ConvertSaveText(fixture.root, true);
+  CloseHandle(lock);
+  if (result) FAIL("Locked manifest was replaced");
+  CHECK(result.error().contains("manifest.json"));
+  CHECK(fixture.Read(text::kSaveTextPath) == before);
+  CHECK(fixture.Read("manifest.json") == manifest);
+  CHECK_FALSE(std::filesystem::exists(fixture.root / "manifest.json.tmp"));
+}
+
 TEST_CASE("Batched text shares one source dependency without duplicate claims",
           "[native-text][text-preflight]") {
   ImportedTextFixture fixture;
@@ -506,6 +529,51 @@ TEST_CASE("Batched text shares one source dependency without duplicate claims",
       text::ParseNativeStrings(Bytes(prepared.catalog_json)));
   CHECK(catalog.strings.contains("text.enemies.forest.weapon"));
   CHECK(catalog.strings.contains("text.enemies.keep.weapon"));
+}
+
+TEST_CASE("Prepared publication refuses incomplete registration before writing",
+          "[native-text][converter-publication]") {
+  const auto [failure, expected] = GENERATE(table<std::string, std::string>({
+      {"version", "version from 1"},
+      {"hash", "lowercase SHA-256"},
+      {"duplicate", "duplicate publication batch"},
+      {"converter", "differs from its publication batch"},
+      {"missing", "missing retained publication file"},
+      {"unregistered", "not listed by a batch"},
+  }));
+  ImportedTextFixture fixture;
+  const auto before = fixture.Read(text::kSaveTextPath);
+  const auto manifest = fixture.Read("manifest.json");
+  const auto start =
+      VS::test_support::Required(VS::Extract::StartRun(fixture.root));
+  auto prepared =
+      VS::test_support::Required(VS::Extract::PrepareTextContributions(
+          fixture.root, start.previous, EnemyTextContributions(), false));
+  std::vector batches{prepared.batch};
+  std::vector<VS::Extract::OutputBytes> files;
+  for (const auto& file : prepared.files) {
+    files.push_back({file.name, file.bytes});
+  }
+  auto& batch = batches.front();
+  if (failure == "version") batch.version = 0;
+  if (failure == "hash") batch.outputs.front().source_sha256 = "invalid";
+  if (failure == "duplicate") batches.push_back(batch);
+  if (failure == "converter") {
+    batch.outputs.front().converter = text::kSaveTextConverter;
+  }
+  if (failure == "missing") {
+    batch.outputs.front().files.push_back("missing.csv");
+  }
+  if (failure == "unregistered") {
+    files.push_back({"foreign.csv", Bytes("foreign")});
+  }
+  const auto result = VS::Extract::PublishPreparedBatches(
+      fixture.root, start.previous, batches, files);
+  if (result) FAIL("Invalid publication was accepted");
+  CHECK(result.error().contains(expected));
+  CHECK(fixture.Read(text::kSaveTextPath) == before);
+  CHECK(fixture.Read("manifest.json") == manifest);
+  CHECK_FALSE(std::filesystem::exists(fixture.root / "foreign.csv"));
 }
 
 TEST_CASE("Batched text refuses invalid late contributions without publication",

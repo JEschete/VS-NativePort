@@ -374,11 +374,9 @@ std::expected<void, std::string> ConvertBestiary(
   if (text->files.empty() && old != nullptr) return {};
   std::vector<OutputBytes> files;
   for (const auto& file : text->files) files.push_back({file.name, file.bytes});
-  if (auto written = WriteOutputFiles(root, files); !written) {
-    return written;
-  }
   const std::array batches{batch, text->batch};
-  auto published = PublishBatches(root, start->previous, batches);
+  auto published =
+      PublishPreparedBatches(root, start->previous, batches, files);
   if (!published) return std::unexpected(published.error());
   return {};
 }

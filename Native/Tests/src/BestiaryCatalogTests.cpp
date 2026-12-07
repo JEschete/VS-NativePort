@@ -1,3 +1,5 @@
+#include <Windows.h>
+
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -17,6 +19,7 @@
 #include "Content/BestiaryCatalog.hpp"
 #include "Content/EnemyPreviews.hpp"
 #include "Content/GameTextCodec.hpp"
+#include "Content/NativeText.hpp"
 #include "Core/Sha256.hpp"
 #include "Extract/BestiaryConversion.hpp"
 #include "Extract/ConverterBatch.hpp"
@@ -87,6 +90,37 @@ void Respell(std::string& text, std::string_view now, std::string_view was) {
     text.replace(at, now.size(), was);
   }
 }
+
+void WriteBestiarySources(const support::ScratchDataRoot& root) {
+  const auto original = Original();
+  std::vector<std::byte> mcman(1600);
+  for (const auto& [offset, label] :
+       std::array{std::pair{1558, "YES"}, std::pair{1564, "NO"}}) {
+    const auto encoded = content::EncodeGameText(label, "choice");
+    if (!encoded) FAIL(encoded.error());
+    std::ranges::copy(*encoded, mcman.begin() + offset);
+  }
+  const std::vector<std::byte> title(0x54A88);
+  const std::array files{extract::OutputBytes{"disc/SMALL/MON.BIN", original},
+                         extract::OutputBytes{"disc/MENU/MCMAN.BIN", mcman},
+                         extract::OutputBytes{"disc/TITLE/TITLE.PRG", title}};
+  REQUIRE(extract::WriteOutputFiles(root.Root(), files));
+  root.Write("files.tsv",
+             std::format("lba\tsize\tform\tpath\n100\t{}\traw\tSMALL/MON.BIN\n"
+                         "200\t{}\traw\tMENU/MCMAN.BIN\n"
+                         "300\t{}\traw\tTITLE/TITLE.PRG\n",
+                         original.size(), mcman.size(), title.size()));
+  const auto converted = extract::ConvertBestiary(root.Root(), false);
+  if (!converted) FAIL(converted.error());
+}
+
+void AuthorContributorNames(const support::ScratchDataRoot& root) {
+  auto names = content::JsonDocument::parse(
+      ReadText(root.Root() / content::kSaveTextPath));
+  names["strings"]["text.save.confirm.load"] = "Authored confirmation";
+  names["strings"]["text.bestiary.sample-0.name"] = "Authored bestiary";
+  root.Write(content::kSaveTextPath, content::FormatJsonText(names));
+}
 // `named` as written before defeat ranges were named by enemy kind.
 std::string LegacyKindText(std::string named) {
   Respell(named, ",first_defeated_kind,", ",first_defeated_subtype,");
@@ -95,6 +129,46 @@ std::string LegacyKindText(std::string named) {
   return named;
 }
 }  // namespace
+
+TEST_CASE(
+    "Bestiary prepared publication keeps shared ownership and repeat bytes",
+    "[bestiary][converter-publication]") {
+  const support::ScratchDataRoot root("test-bestiary");
+  WriteBestiarySources(root);
+  AuthorContributorNames(root);
+  REQUIRE(extract::ConvertBestiary(root.Root(), true));
+  const auto names = content::JsonDocument::parse(
+      ReadText(root.Root() / content::kSaveTextPath));
+  CHECK(names["strings"]["text.save.confirm.load"] == "Authored confirmation");
+  CHECK(names["strings"]["text.bestiary.sample-0.name"] == "Sample 0");
+  const auto before = ReadText(root.Root() / content::kSaveTextPath);
+  const auto manifest = ReadText(root.Root() / "manifest.json");
+  REQUIRE(extract::ConvertBestiary(root.Root(), false));
+  CHECK(ReadText(root.Root() / content::kSaveTextPath) == before);
+  CHECK(ReadText(root.Root() / "manifest.json") == manifest);
+}
+
+TEST_CASE(
+    "Bestiary prepared publication restores text after a manifest failure",
+    "[bestiary][converter-publication]") {
+  const support::ScratchDataRoot root("test-bestiary");
+  WriteBestiarySources(root);
+  AuthorContributorNames(root);
+  const auto before = ReadText(root.Root() / content::kSaveTextPath);
+  const auto manifest = ReadText(root.Root() / "manifest.json");
+  const auto path = root.Root() / "manifest.json";
+  const HANDLE lock =
+      CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                  OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+  REQUIRE(lock != INVALID_HANDLE_VALUE);
+  const auto result = extract::ConvertBestiary(root.Root(), true);
+  CloseHandle(lock);
+  if (result) FAIL("Locked bestiary manifest was replaced");
+  CHECK(result.error().contains("manifest.json"));
+  CHECK(ReadText(path) == manifest);
+  CHECK(ReadText(root.Root() / content::kSaveTextPath) == before);
+  CHECK_FALSE(std::filesystem::exists(root.Root() / "manifest.json.tmp"));
+}
 
 TEST_CASE("Bestiary semantic definitions preserve every original byte offline",
           "[bestiary][catalog][game-text-codec]") {

@@ -309,7 +309,85 @@ content::WorkshopRecipeTable WriteRawColumns(const fs::path& root) {
   return table;
 }
 
+struct PublicationFixture {
+  ModelRoot root{{}};
+  content::ConversionManifest previous;
+  extract::ConverterBatch batch;
+
+  PublicationFixture()
+      : batch(extract::StartBatch(previous, "fixture-csv", 1, false)) {
+    previous.converters = {{"fixture-csv", 1}, {"shared-json", 1}};
+    content::ConversionOutput output{.id = "catalog.fixture",
+                                     .source = "SOURCE.BIN",
+                                     .source_sha256 = std::string(64, 'a'),
+                                     .converter = "fixture-csv",
+                                     .files = {"old.txt", "kept.txt"},
+                                     .dependencies = {},
+                                     .note = {},
+                                     .alias_of = {}};
+    previous.outputs.push_back(output);
+    output.id = "catalog.shared";
+    output.converter = "shared-json";
+    output.files = {"kept.txt"};
+    previous.outputs.push_back(output);
+    output.id = "catalog.fixture";
+    output.converter = "fixture-csv";
+    output.files = {"new.txt", "second.txt"};
+    batch.outputs.push_back(output);
+    Write(root.Root(), "old.txt", "old");
+    Write(root.Root(), "kept.txt", "shared");
+    REQUIRE(extract::WriteConversionManifest(root.Root(), previous));
+  }
+
+  std::expected<std::size_t, std::string> Publish() const {
+    constexpr std::string_view kText = "new";
+    const auto bytes = std::as_bytes(std::span(kText));
+    const std::array files{extract::OutputBytes{"new.txt", bytes},
+                           extract::OutputBytes{"second.txt", bytes}};
+    return extract::PublishPreparedBatches(root.Root(), previous,
+                                           std::span(&batch, 1), files);
+  }
+};
+
 }  // namespace
+
+TEST_CASE(
+    "Prepared publication retains shared files and repeats complete bytes",
+    "[converter-publication]") {
+  PublicationFixture fixture;
+  CHECK(Required(fixture.Publish()) == 1);
+  CHECK_FALSE(fs::exists(fixture.root.Root() / "old.txt"));
+  CHECK(Read(fixture.root.Root(), "kept.txt") == "shared");
+  CHECK(Read(fixture.root.Root(), "new.txt") == "new");
+  CHECK(Read(fixture.root.Root(), "second.txt") == "new");
+  const auto manifest = Read(fixture.root.Root(), "manifest.json");
+  auto expected = fixture.previous;
+  extract::ReplaceConverterOutputs(expected, fixture.batch.name,
+                                   fixture.batch.version,
+                                   fixture.batch.outputs);
+  CHECK(manifest == Required(extract::FormatConversionManifest(expected)));
+  CHECK(Required(fixture.Publish()) == 0);
+  CHECK(Read(fixture.root.Root(), "manifest.json") == manifest);
+}
+
+TEST_CASE("Prepared publication reports stale cleanup failure after commit",
+          "[converter-publication]") {
+  PublicationFixture fixture;
+  const auto path = fixture.root.Root() / "old.txt";
+  const HANDLE lock =
+      CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                  OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+  REQUIRE(lock != INVALID_HANDLE_VALUE);
+  const auto result = fixture.Publish();
+  CloseHandle(lock);
+  if (result) FAIL("Locked stale file was removed");
+  CHECK(result.error().contains("outputs committed, stale cleanup failed"));
+  CHECK(result.error().contains("old.txt"));
+  CHECK(Read(fixture.root.Root(), "old.txt") == "old");
+  CHECK(Read(fixture.root.Root(), "new.txt") == "new");
+  CHECK(Read(fixture.root.Root(), "second.txt") == "new");
+  CHECK(Required(fixture.Publish()) == 1);
+}
 
 TEST_CASE("Failed output replacement preserves the previous complete file set",
           "[converter-publication]") {

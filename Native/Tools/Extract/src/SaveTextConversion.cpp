@@ -282,11 +282,9 @@ std::expected<void, std::string> ConvertSaveText(
   if (files.empty()) return {};
   std::vector<OutputBytes> output;
   for (const auto& file : files) output.push_back({file.name, file.bytes});
-  if (auto written = WriteOutputFiles(root, output); !written) {
-    return written;
-  }
   const std::array batches{batch, contribution->batch};
-  auto published = PublishBatches(root, start->previous, batches);
+  auto published =
+      PublishPreparedBatches(root, start->previous, batches, output);
   if (!published) return std::unexpected(published.error());
   return {};
 }

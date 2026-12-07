@@ -56,6 +56,14 @@
   Publication must be nonconcurrent. This is not crash recovery or atomic
   visibility to readers, and does not make separate graph, text and manifest
   calls one transaction; #199 still requires their coordinated publication.
+- **Prepared publication** ([#577](https://github.com/JEschete/VS-NativePort/issues/577)):
+  `PublishPreparedBatches` validates the pending manifest, batch declarations and
+  retained-file presence, then writes all prepared files and the manifest in one
+  rollback batch. Save-text and bestiary conversion use this path. Stale files
+  are removed after commit, retaining files still listed by another output;
+  removal failure explicitly reports that new outputs are committed. Callers
+  remain responsible for content preflight and authoring ownership. Older
+  callback-based publication is not implicitly transactional.
 
 ---
 
