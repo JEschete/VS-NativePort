@@ -406,6 +406,55 @@ TEST_CASE("SEQ encoding refuses what the bank cannot hold",
   }
 }
 
+TEST_CASE("Typed bank validation refuses invalid references and playback data",
+          "[content-models][seq][native-seq-validation]") {
+  struct Edit {
+    std::function<void(content::SeqBank&)> apply;
+    std::string_view error;
+  };
+  const std::vector<Edit> edits{
+      {[](content::SeqBank& bank) { bank.map.front() = 3; }, "missing clip 3"},
+      {[](content::SeqBank& bank) {
+         bank.clips.front().root =
+             content::SeqOwn{.element = bank.motion.size()};
+       },
+       "its root reads a key"},
+      {[](content::SeqBank& bank) { bank.clips.at(1).base = 1; },
+       "not an own clip"},
+      {[](content::SeqBank& bank) { bank.clips.front().events = 0; },
+       "not an event script"},
+      {[](content::SeqBank& bank) {
+         std::get<content::SeqTrack>(bank.motion.front())
+             .commands.front()
+             .frames = 0;
+       },
+       "zero frames"},
+      {[](content::SeqBank& bank) {
+         std::get<content::SeqTrack>(bank.motion.front()).terminated = false;
+       },
+       "has no terminator"},
+      {[](content::SeqBank& bank) {
+         std::get<content::SeqEvents>(bank.motion.at(5)).events.back().op = 4;
+       },
+       "does not end the script"},
+      {[](content::SeqBank& bank) {
+         std::get<content::SeqEvents>(bank.motion.at(5))
+             .events.front()
+             .arguments.clear();
+       },
+       "argument bytes"},
+  };
+  for (const auto& edit : edits) {
+    auto bank = SampleBank();
+    edit.apply(bank);
+    const auto refused =
+        content::ValidateSeqBank(bank, kSampleBones, TestLengths());
+    CAPTURE(edit.error);
+    REQUIRE_FALSE(refused.has_value());
+    CHECK(refused.error().contains(edit.error));
+  }
+}
+
 TEST_CASE("SEQ decoding names the bytes it rejects", "[content-models][seq]") {
   const Bytes good = Encoded(SampleBank());
   Bytes bytes = good;
@@ -459,6 +508,25 @@ content::ActorAnimationDocument SampleDocument() {
 // The animation fixture `name` in Native/Tests/data/animation.
 content::JsonDocument Fixture(std::string_view name) {
   return JsonFixture(std::format("animation/{}", name));
+}
+
+TEST_CASE("Typed bank validation is independent of encoded motion offsets",
+          "[content-models][seq][native-seq-validation]") {
+  auto document = SampleDocument();
+  auto& bank = document.file.bank;
+  bank.motion.push_back(
+      content::SeqUnread{.bytes = Bytes(70000, std::byte{1})});
+  bank.motion.push_back(Vector({}, {}));
+  bank.clips.front().root = content::SeqOwn{.element = bank.motion.size() - 1};
+  const auto loaded = content::ActorAnimationOf(
+      Reparsed(content::ActorAnimationJson(document)), "large-native-bank");
+  if (!loaded) FAIL(loaded.error());
+  CHECK(content::ValidateSeqBank(loaded->file.bank, loaded->file.bones,
+                                 TestLengths())
+            .has_value());
+  const auto legacy = content::EncodeSeqFile(loaded->file, TestLengths());
+  REQUIRE_FALSE(legacy.has_value());
+  CHECK(legacy.error().contains("motion offset"));
 }
 
 TEST_CASE("The actor-animation form writes and reads the sample bank",

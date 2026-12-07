@@ -17,6 +17,8 @@
 #include "Content/ConvertedModels.hpp"
 #include "Content/JsonText.hpp"
 #include "Content/SeqFile.hpp"
+#include "Content/ShpModelFiles.hpp"
+#include "Content/WepModelFiles.hpp"
 #include "Content/ZudFile.hpp"
 #include "Extract/ConversionManifestWriter.hpp"
 #include "Extract/ZudConversion.hpp"
@@ -340,6 +342,84 @@ TEST_CASE("Extracted ZUD archetypes load from their JSON as exact bytes",
             *models, content::kZudExtension, content::LoadConvertedArchetype,
             VS::test_support::ExtractedEventLengths(*models)) ==
         kExtractedZudCount);
+}
+
+void CheckTypedArchetypeParts(
+    const content::ActorArchetypeDefinition& definition,
+    const content::ZudFile& original,
+    std::span<const std::uint8_t> event_lengths) {
+  for (const auto& [section, weapon] :
+       {std::pair{content::ZudSection::kWeapon, definition.weapon},
+        std::pair{content::ZudSection::kShield, definition.shield}}) {
+    const auto& bytes = original.sections.at(static_cast<std::size_t>(section));
+    CAPTURE(content::ZudSectionName(section));
+    CHECK(static_cast<bool>(weapon) == !bytes.empty());
+    if (weapon) {
+      CHECK(weapon->wep ==
+            VS::test_support::Required(content::DecodeWep(bytes)));
+    }
+  }
+  for (const auto& [section, bank] :
+       {std::pair{content::ZudSection::kCommonAnimation,
+                  definition.common_animation},
+        std::pair{content::ZudSection::kBattleAnimation,
+                  definition.battle_animation}}) {
+    const auto& bytes = original.sections.at(static_cast<std::size_t>(section));
+    CAPTURE(content::ZudSectionName(section));
+    CHECK(static_cast<bool>(bank) == !bytes.empty());
+    if (bank) {
+      CHECK(*bank == VS::test_support::Required(
+                         content::DecodeSeqFile(bytes, event_lengths)));
+    }
+  }
+}
+
+void CheckTypedArchetype(const content::DataStore& store,
+                         const content::ConversionOutput& output,
+                         const fs::path& models,
+                         std::span<const std::uint8_t> event_lengths) {
+  CAPTURE(output.id);
+  const auto definition = VS::test_support::Required(
+      content::LoadActorArchetypeDefinition(store, output.id, event_lengths));
+  const auto* entry = store.Find(output.source);
+  if (entry == nullptr) FAIL("missing archetype source");
+  const auto bytes = VS::test_support::Required(store.ReadAll(*entry));
+  const auto original = VS::test_support::Required(
+      content::DecodeZudFile(std::as_bytes(std::span(bytes))));
+  CHECK(definition->header == content::ArchetypeHeaderOf(original.identity));
+  const auto& body = original.sections.at(
+      static_cast<std::size_t>(content::ZudSection::kBody));
+  const auto texture =
+      VS::test_support::Required(content::PeekShpTexture(body));
+  std::optional<bool> colored;
+  if (texture.lender) {
+    colored = VS::test_support::LenderColored(models, *texture.lender);
+  }
+  if (!definition->body) FAIL("missing archetype body");
+  CHECK(definition->body->shp ==
+        VS::test_support::Required(content::DecodeShp(body, colored)));
+  CheckTypedArchetypeParts(*definition, original, event_lengths);
+}
+
+TEST_CASE("Typed archetypes preserve the complete extracted ZUD corpus",
+          "[content-models][archetype-definitions][extract]") {
+  const auto models = ExtractedModels();
+  if (!models) SKIP("Extracted Native/data is unavailable");
+  content::DataStore::ScopedOverride restore;
+  REQUIRE(content::DataStore::OpenShared(models->parent_path().parent_path())
+              .has_value());
+  const auto* store = content::DataStore::Get();
+  if (store == nullptr || store->Conversions() == nullptr) {
+    FAIL("missing archetype conversion manifest");
+  }
+  const auto events = VS::test_support::ExtractedEventLengths(*models);
+  std::size_t archetypes = 0;
+  for (const auto& output : store->Conversions()->outputs) {
+    if (output.converter != content::kZudArchetypeConverterName) continue;
+    CheckTypedArchetype(*store, output, *models, events);
+    ++archetypes;
+  }
+  CHECK(archetypes == kExtractedZudCount);
 }
 
 }  // namespace

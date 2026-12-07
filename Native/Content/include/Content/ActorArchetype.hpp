@@ -3,6 +3,7 @@
 #include <array>
 #include <cstdint>
 #include <expected>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -110,6 +111,23 @@ struct ActorArchetypeDocument {
   ArchetypeAnimation battle_animation;
 
   bool operator==(const ActorArchetypeDocument&) const = default;
+};
+
+struct ShpModelDocument;
+struct WepModelDocument;
+
+// Declared resources, not playback bindings: an imported battle bank can be
+// incompatible with the body and deliberately ignored by the actor binder.
+struct ActorArchetypeDefinition {
+  std::string id;
+  std::string source;
+  std::string source_sha256;
+  ArchetypeHeader header;
+  std::shared_ptr<const ShpModelDocument> body;
+  std::shared_ptr<const WepModelDocument> weapon;
+  std::shared_ptr<const WepModelDocument> shield;
+  std::shared_ptr<const SeqFile> common_animation;
+  std::shared_ptr<const SeqFile> battle_animation;
 };
 
 [[nodiscard]] JsonDocument ActorArchetypeJson(

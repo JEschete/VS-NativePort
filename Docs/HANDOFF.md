@@ -2,7 +2,7 @@
 
 ## Current state
 
-Verified base revision: `main` at `19a54743dbf1e50d1ffa1c6c52d96a1e91f8061e`.
+Verified base revision: `main` at `6f8c79e761017dd3286295eb4b97fdf8b60db7ca`.
 The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including its blockers.
 It remains open: catalog prerequisites do not establish production enemy or typed zone adoption.
@@ -20,7 +20,13 @@ It remains open: catalog prerequisites do not establish production enemy or type
 - Enemy definitions own explicit inherited AI parameters, replaceable mobility and per-part action arrays, named default targets,
   and actual action dependencies. Special animation banks require producer validation against
   each resolved archetype, including cache hits.
-  [Latest verified checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7470456266).
+  [Catalog checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7470456266).
+- Stable-ID model and bank readers are published;
+  [producer checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7471299728).
+  Typed archetype assembly now owns all declared components without reconstructing a ZUD.
+  Inline animation validation no longer requires encoding. These are producer contracts,
+  not production actor adoption;
+  [archetype checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7471848999).
 
 ## Work in progress and next step
 
@@ -28,14 +34,18 @@ Continue #199 using its bounded #200/#58/#47 handoffs and the
 [data contracts](plan/DATA_CONTRACTS.md). Do not substitute full neighboring-issue closure
 for a verified shared contract or weaken #199's own gates.
 
-Current work adds stable-ID typed character-model and animation-bank readers. They validate
-converter registration, original source/dependency hashes, current authored payloads and bank
-ownership, and retain immutable resources independently of store/cache lifetime. Finish this
-checkpoint's verification and publication, then complete typed archetype assembly and real
-species/enemy resolver integration. Follow with import provenance and Spawn loading, source
-conversion, all-zone reconciliation and production adoption.
+Confirm the archetype checkpoint's exact-revision CI, then integrate the real enemy animation
+resolver and DataStore catalog registration. The species cache test now resolves an actual
+archetype and rejects a changed body whose skeleton no longer fits its body plan. Follow with
+import provenance and Spawn loading, source conversion, all-zone reconciliation and production
+adoption.
 
-The shared SHP/SEQ decoders still use encoders for internal validation and embedded-bank storage.
+Archetype assembly preserves declared banks separately from playback binding. Native
+`ParseBattleSequence` deliberately ignores a nonzero bone-count mismatch; do not reject a whole
+imported archetype or accept such a bank as a compatible special-action replacement. See
+[typed model readers](pipeline/MODEL_READERS.md).
+
+The shared SHP/SEQ and WEP decoders still use encoders for internal validation and embedded-bank storage.
 The typed readers avoid reconstructing a container and parsing it again, but do not retire those
 constraints or the model/animation compatibility bridges. Complete that separation before claiming
 native model/playback adoption; do not treat the new APIs alone as #200/#203/#205 completion.
@@ -69,8 +79,8 @@ offline. CombatLab's encounter catalog also reads raw zone templates and must ad
   identities with the new definitions without introducing a parallel identity framework.
 - The catalogs are not yet source-emitted or adopted by production spawning, mutable equipment,
   AI, action enumeration, death/drop, bestiary or CombatLab consumers.
-- #200's archetype handoff still rebuilds ZUD archives; #58's semantic inventory persistence does
-  not retire live equipment consumers (#542).
+- Production archetype consumers still rebuild ZUD archives despite the new typed producer;
+  #58's semantic inventory persistence does not retire live equipment consumers (#542).
 - Distinct similarly named variants, actual authored combat/drop behavior, and
   reset/cancel/unload/reentry/save restoration remain acceptance gates.
 - All-zone reconciliation, seeded cold reads and a real native consumer exceeding an old file

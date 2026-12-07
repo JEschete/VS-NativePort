@@ -10,6 +10,7 @@
 #include <ios>
 #include <limits>
 #include <map>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -23,6 +24,7 @@
 #include "Content/ActorArchetype.hpp"
 #include "Content/ActorAssetsLive.hpp"
 #include "Content/AnimationSet.hpp"
+#include "Content/BodyPlanCatalog.hpp"
 #include "Content/CdDrive.hpp"
 #include "Content/ConversionManifest.hpp"
 #include "Content/ConvertedModels.hpp"
@@ -32,9 +34,11 @@
 #include "Content/ImageFiles.hpp"
 #include "Content/JsonText.hpp"
 #include "Content/NativeImage.hpp"
+#include "Content/NativeText.hpp"
 #include "Content/SeqFile.hpp"
 #include "Content/ShpFile.hpp"
 #include "Content/ShpModelFiles.hpp"
+#include "Content/SpeciesCatalog.hpp"
 #include "Content/ZudFile.hpp"
 #include "Extract/ConversionManifestWriter.hpp"
 #include "Extract/EsqConversion.hpp"
@@ -1721,6 +1725,11 @@ void CheckTypedModelOutput(const content::DataStore& store,
     CHECK(animation->animation.file ==
           VS::test_support::Required(content::DecodeSeqFile(
               std::as_bytes(std::span(bytes)), event_lengths)));
+    const auto& file = animation->animation.file;
+    const auto valid =
+        content::ValidateSeqBank(file.bank, file.bones, event_lengths);
+    INFO(ErrorOf(valid));
+    CHECK(valid.has_value());
   }
 }
 
@@ -2497,6 +2506,268 @@ TEST_CASE("ZUD bundles convert to archetypes that load as their bytes",
   CheckEditedArchetypeLoads(root);
   CheckRefusedArchetypeLoads(root);
   CheckLiveArchetypeReads(root);
+}
+
+void CheckTypedArchetypeBanks(
+    const content::ActorArchetypeDefinition& definition) {
+  if (!definition.common_animation || !definition.battle_animation) {
+    FAIL("missing sample animation banks");
+  }
+  CHECK(*definition.common_animation ==
+        VS::test_support::Required(
+            content::DecodeSeqFile(SampleSeq(kOwnBankLength), {})));
+  CHECK(*definition.battle_animation ==
+        VS::test_support::Required(content::DecodeSeqFile(SampleSeq(), {})));
+}
+
+void CheckTypedArchetypeBody(
+    const content::ActorArchetypeDefinition& definition,
+    const content::ZudFile& original) {
+  CHECK(definition.header == content::ArchetypeHeaderOf(original.identity));
+  if (!definition.body) FAIL("missing sample body");
+  CHECK(
+      definition.body->shp ==
+      VS::test_support::Required(content::DecodeShp(
+          original.sections[SectionIndex(content::ZudSection::kBody)], false)));
+}
+
+TEST_CASE("Typed archetypes assemble named and owned component definitions",
+          "[content-models][archetype-definitions]") {
+  const bool own = GENERATE(false, true);
+  const auto original = own ? ZudOf(ZudBody(false)) : SampleZud();
+  const ModelRoot root(ZudSources(
+      {{.path = std::string(kZudPath), .bytes = EncodedZud(original)}}));
+  REQUIRE(root.Convert().archetypes.converted == 1);
+  content::DataStore::ScopedOverride restore;
+  REQUIRE(content::DataStore::Open(root.Root()).has_value());
+  const auto definition =
+      VS::test_support::Required(content::LoadActorArchetypeDefinition(
+          *content::DataStore::Get(), "archetype.map.z001u00", {}));
+  CheckTypedArchetypeBody(*definition, original);
+  CHECK_FALSE(definition->weapon);
+  CHECK_FALSE(definition->shield);
+  if (own) {
+    CHECK_FALSE(definition->common_animation);
+    CHECK_FALSE(definition->battle_animation);
+  } else {
+    CheckTypedArchetypeBanks(*definition);
+  }
+}
+
+TEST_CASE("Typed archetype failures leave earlier snapshots intact",
+          "[content-models][archetype-definitions]") {
+  const ModelRoot root(ZudSources(
+      {{.path = std::string(kZudPath), .bytes = EncodedZud(SampleZud())}}));
+  REQUIRE(root.Convert().archetypes.converted == 1);
+  content::DataStore::ScopedOverride restore;
+  REQUIRE(content::DataStore::Open(root.Root()).has_value());
+  const auto& store = *content::DataStore::Get();
+  const auto original =
+      VS::test_support::Required(content::LoadActorArchetypeDefinition(
+          store, "archetype.map.z001u00", {}));
+  const auto saved = ReadModel(ArchetypePath(root));
+  std::string_view expected;
+  SECTION("An inline bank has an invalid graph") {
+    EditArchetype(root, [](content::JsonDocument& json) {
+      json["common_animation"]["bank"]["map"][0] = 200;
+    });
+    expected = "common_animation: map entry 0 names missing clip 200";
+  }
+  SECTION("A body reference is missing") {
+    EditArchetype(root, [](content::JsonDocument& json) {
+      json["body"] = {{"model", "model.absent"}};
+    });
+    expected = "model.absent";
+  }
+  SECTION("A weapon reference names the wrong output kind") {
+    EditArchetype(root, [](content::JsonDocument& json) {
+      json["weapon"] = {{"model", "model.obj.4f"}};
+    });
+    expected = "model.obj.4f";
+  }
+  SECTION("An animation reference is missing") {
+    EditArchetype(root, [](content::JsonDocument& json) {
+      json["battle_animation"] = {{"animation", "animation.absent"}};
+    });
+    expected = "animation.absent";
+  }
+  const auto refused =
+      content::LoadActorArchetypeDefinition(store, "archetype.map.z001u00", {});
+  REQUIRE_FALSE(refused.has_value());
+  CHECK(refused.error().contains(expected));
+  CheckTypedArchetypeBanks(*original);
+  WriteFile(ArchetypePath(root), saved);
+  const auto restored =
+      VS::test_support::Required(content::LoadActorArchetypeDefinition(
+          store, "archetype.map.z001u00", {}));
+  CHECK(restored->body == original->body);
+  CheckTypedArchetypeBanks(*restored);
+}
+
+TEST_CASE("Typed archetypes retain declared banks without binding them",
+          "[content-models][archetype-definitions]") {
+  const ModelRoot root(ZudSources(
+      {{.path = std::string(kZudPath), .bytes = EncodedZud(SampleZud())}}));
+  REQUIRE(root.Convert().archetypes.converted == 1);
+  EditArchetype(root, [](content::JsonDocument& json) {
+    auto document =
+        VS::test_support::Required(content::ActorArchetypeOf(json, "sample"));
+    auto bank = SampleBank();
+    bank.clips.front().rotations.resize(1);
+    document.battle_animation =
+        content::SeqFile{.bones = 1, .bank = std::move(bank)};
+    json = content::ActorArchetypeJson(document);
+  });
+  content::DataStore::ScopedOverride restore;
+  REQUIRE(content::DataStore::Open(root.Root()).has_value());
+  const auto definition =
+      VS::test_support::Required(content::LoadActorArchetypeDefinition(
+          *content::DataStore::Get(), "archetype.map.z001u00", {}));
+  if (!definition->body || !definition->battle_animation) {
+    FAIL("missing declared components");
+  }
+  CHECK(definition->body->shp.bones.size() == 2);
+  CHECK(definition->battle_animation->bones == 1);
+}
+
+TEST_CASE("Typed archetypes retain their components after store teardown",
+          "[content-models][archetype-definitions]") {
+  std::shared_ptr<const content::ActorArchetypeDefinition> definition;
+  {
+    const ModelRoot root(ZudSources(
+        {{.path = std::string(kZudPath), .bytes = EncodedZud(SampleZud())}}));
+    REQUIRE(root.Convert().archetypes.converted == 1);
+    content::DataStore::ScopedOverride restore;
+    REQUIRE(content::DataStore::Open(root.Root()).has_value());
+    definition =
+        VS::test_support::Required(content::LoadActorArchetypeDefinition(
+            *content::DataStore::Get(), "archetype.map.z001u00", {}));
+  }
+  CheckTypedArchetypeBanks(*definition);
+  if (!definition->body) FAIL("missing retained body");
+  CHECK(definition->body->shp.bones.size() == kSampleBones);
+}
+
+void EnlargeOwnAnimation(content::JsonDocument& json) {
+  auto document =
+      VS::test_support::Required(content::ActorArchetypeOf(json, "sample"));
+  auto* file = std::get_if<content::SeqFile>(&document.common_animation);
+  if (file == nullptr) FAIL("sample needs an own common bank");
+  auto& bank = file->bank;
+  bank.motion.push_back(
+      content::SeqUnread{.bytes = Bytes(70000, std::byte{1})});
+  bank.motion.push_back(content::SeqTrack{.start = content::SeqStart::kVector,
+                                          .initial = {},
+                                          .commands = {},
+                                          .terminated = true});
+  bank.clips.front().root = content::SeqOwn{.element = bank.motion.size() - 1};
+  json = content::ActorArchetypeJson(document);
+}
+
+TEST_CASE("Typed archetypes read native banks beyond legacy motion offsets",
+          "[content-models][archetype-definitions]") {
+  const ModelRoot root(ZudSources(
+      {{.path = std::string(kZudPath), .bytes = EncodedZud(SampleZud())}}));
+  REQUIRE(root.Convert().archetypes.converted == 1);
+  EditArchetype(root, EnlargeOwnAnimation);
+  content::DataStore::ScopedOverride restore;
+  REQUIRE(content::DataStore::Open(root.Root()).has_value());
+  const auto& store = *content::DataStore::Get();
+  const auto definition =
+      VS::test_support::Required(content::LoadActorArchetypeDefinition(
+          store, "archetype.map.z001u00", {}));
+  if (!definition->common_animation) FAIL("missing expanded common bank");
+  const auto& bank = definition->common_animation->bank;
+  CHECK(std::get<content::SeqOwn>(bank.clips.front().root).element ==
+        bank.motion.size() - 1);
+  const auto refused =
+      content::LoadConvertedArchetype(store, root.Read(kZudRead));
+  REQUIRE_FALSE(refused.has_value());
+  CHECK(refused.error().contains("motion offset"));
+}
+
+void WriteSpeciesTable(const ModelRoot& root,
+                       const content::CatalogTableSource& source,
+                       std::string_view csv) {
+  auto path = root.Root() / source.file;
+  fs::create_directories(path.parent_path());
+  WriteFile(path, std::as_bytes(std::span(csv)));
+  path.replace_extension(".schema.json");
+  const auto schema = content::FormatTableSchema(source.spec);
+  WriteFile(path, std::as_bytes(std::span(schema)));
+}
+
+std::vector<content::CatalogTableSource> WriteArchetypeSpecies(
+    const ModelRoot& root) {
+  const auto plans = content::BodyPlanCatalogSources();
+  WriteSpeciesTable(root, plans[0], "id\nbody.fixture\n");
+  WriteSpeciesTable(root, plans[1],
+                    "id,body_plan,part,order,bone,name\n"
+                    "part.fixture.target,body.fixture,target,0,1,Target\n");
+  const auto species = content::SpeciesCatalogSource();
+  WriteSpeciesTable(root, species,
+                    "id,name,class,body_plan,archetype,legacy_kind\n"
+                    "species.fixture,text.species.fixture,beast,body.fixture,"
+                    "archetype.map.z001u00,\n");
+  return {plans[0], plans[1], species};
+}
+
+std::expected<content::SpeciesCatalog, std::string> LoadArchetypeSpecies(
+    const content::CatalogDatabase& database, const content::DataStore& store) {
+  auto plans = content::LoadBodyPlans(database);
+  if (!plans) return std::unexpected(plans.error());
+  content::NativeTextCatalog names;
+  names.strings.emplace("text.species.fixture",
+                        VS::test_support::Required(content::ParseNativeText(
+                            "Fixture", "text.species.fixture")));
+  return content::SpeciesCatalog::Load(
+      database, std::move(*plans),
+      [&store](std::string_view id) -> std::expected<std::size_t, std::string> {
+        auto definition = content::LoadActorArchetypeDefinition(store, id, {});
+        if (!definition) return std::unexpected(definition.error());
+        return (*definition)->body->shp.bones.size();
+      },
+      names);
+}
+
+std::vector<extract::SourceFile> ArchetypeSpeciesSources() {
+  auto one_bone = SampleShp(false);
+  one_bone.bones.resize(1);
+  one_bone.sequence.clear();
+  one_bone.groups = {{.bone = 0, .end = one_bone.groups.back().end}};
+  auto sources = ZudSources(
+      {{.path = std::string(kZudPath), .bytes = EncodedZud(SampleZud())}});
+  sources.push_back({.path = "OBJ/51.SHP", .bytes = Encoded(one_bone)});
+  return sources;
+}
+
+TEST_CASE(
+    "Cached species revalidate the resolved archetype body",
+    "[content-models][archetype-definitions][species-catalog][catalog-cache]") {
+  const ModelRoot root(ArchetypeSpeciesSources());
+  REQUIRE(root.Convert().archetypes.converted == 1);
+  const auto tables = WriteArchetypeSpecies(root);
+  const std::array identities{content::CatalogIdentitySource{
+      .table = "archetypes", .ids = {"archetype.map.z001u00"}}};
+  content::DataStore::ScopedOverride restore;
+  REQUIRE(content::DataStore::Open(root.Root()).has_value());
+  const auto& store = *content::DataStore::Get();
+  const auto database = VS::test_support::Required(
+      content::CatalogDatabase::Load(root.Root(), tables, true, identities));
+  REQUIRE(LoadArchetypeSpecies(database, store).has_value());
+  REQUIRE(database.PublishCache().has_value());
+  const auto cached = VS::test_support::Required(
+      content::CatalogDatabase::Load(root.Root(), tables, true, identities));
+  REQUIRE(cached.CacheHit());
+  EditArchetype(root, [](content::JsonDocument& json) {
+    json["body"] = {{"model", "model.obj.51"}};
+    json["common_animation"] = nullptr;
+    json["battle_animation"] = nullptr;
+  });
+  const auto changed = LoadArchetypeSpecies(cached, store);
+  REQUIRE_FALSE(changed.has_value());
+  CHECK(changed.error().contains("column 'body_plan'"));
+  CHECK(changed.error().contains("bone 1"));
 }
 
 // Why the archetype converter refuses `sources`, run after the models when

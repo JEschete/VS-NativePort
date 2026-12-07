@@ -15,6 +15,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -393,6 +394,105 @@ std::expected<JsonDocument, std::string> ReadJsonFile(const DataStore& store,
   return ParseJsonText(*text, file);
 }
 
+std::expected<std::shared_ptr<const WepModelDocument>, std::string>
+LoadWeaponDefinition(const DataStore& store, std::string_view id) {
+  auto source = FindNamedSource(
+      store, id,
+      {.extension = kWepExtension, .converter = kWepModelConverterName},
+      kWepModelConverterVersion);
+  if (!source) return std::unexpected(source.error());
+  auto location = ModelFilesOf(store, *source);
+  if (!location) return std::unexpected(location.error());
+  auto document = LoadWepModelFiles(location->directory, location->stem);
+  if (!document) return std::unexpected(document.error());
+  if (auto recorded = CheckRecorded(*source, *document); !recorded) {
+    return std::unexpected(recorded.error());
+  }
+  return std::make_shared<const WepModelDocument>(std::move(*document));
+}
+
+std::expected<std::shared_ptr<const ShpModelDocument>, std::string>
+LoadArchetypeBody(const DataStore& store, const ConvertedSource& source,
+                  const ActorArchetypeDocument& archetype,
+                  std::string_view json,
+                  std::span<const std::uint8_t> event_lengths) {
+  if (const auto* reference =
+          std::get_if<ArchetypeReference>(&archetype.body)) {
+    return LoadCharacterModelDefinition(store, reference->id, event_lengths);
+  }
+  const auto* own = std::get_if<ArchetypeOwnModel>(&archetype.body);
+  if (own == nullptr) {
+    return std::unexpected(std::format("{} names no body", json));
+  }
+  const auto stem = ArchetypeModelStem(own->file);
+  auto location = ModelFilesOf(store, source);
+  if (!location) return std::unexpected(location.error());
+  fs::path path = store.Root();
+  path /= Platform::Utf8Path(json);
+  if (!stem || location->stem != *stem ||
+      location->directory != path.parent_path()) {
+    return std::unexpected(std::format(
+        "{}: body {} is not its registered model", json, own->file));
+  }
+  auto body = LoadShpModel(store, source, *location, event_lengths);
+  if (!body) return std::unexpected(body.error());
+  if ((*body)->source != archetype.source ||
+      (*body)->source_sha256 != archetype.source_sha256) {
+    return std::unexpected(
+        std::format("{}: body {} has mismatched provenance", json, own->file));
+  }
+  return body;
+}
+
+std::expected<std::shared_ptr<const SeqFile>, std::string>
+LoadArchetypeAnimation(const DataStore& store,
+                       const ArchetypeAnimation& animation,
+                       std::span<const std::uint8_t> event_lengths,
+                       std::string_view where) {
+  std::shared_ptr<const SeqFile> file;
+  if (const auto* reference = std::get_if<ArchetypeReference>(&animation)) {
+    auto bank =
+        LoadCharacterAnimationDefinition(store, reference->id, event_lengths);
+    if (!bank) return std::unexpected(bank.error());
+    file = std::shared_ptr<const SeqFile>(*bank, &(*bank)->animation.file);
+  } else if (const auto* own = std::get_if<SeqFile>(&animation)) {
+    file = std::make_shared<const SeqFile>(*own);
+  } else {
+    return file;
+  }
+  if (auto valid = ValidateSeqBank(file->bank, file->bones, event_lengths);
+      !valid) {
+    return std::unexpected(std::format("{}: {}", where, valid.error()));
+  }
+  return file;
+}
+
+std::expected<void, std::string> ResolveArchetypeComponents(
+    const DataStore& store, const ActorArchetypeDocument& document,
+    std::span<const std::uint8_t> event_lengths,
+    ActorArchetypeDefinition& definition) {
+  for (const auto& [reference, destination] :
+       {std::pair{&document.weapon, &definition.weapon},
+        std::pair{&document.shield, &definition.shield}}) {
+    if (!*reference) continue;
+    auto weapon = LoadWeaponDefinition(store, (*reference)->id);
+    if (!weapon) return std::unexpected(weapon.error());
+    *destination = std::move(*weapon);
+  }
+  for (const auto& [animation, destination, name] :
+       {std::tuple{&document.common_animation, &definition.common_animation,
+                   "common_animation"},
+        std::tuple{&document.battle_animation, &definition.battle_animation,
+                   "battle_animation"}}) {
+    auto bank =
+        LoadArchetypeAnimation(store, *animation, event_lengths,
+                               std::format("{}.{}", definition.id, name));
+    if (!bank) return std::unexpected(bank.error());
+    *destination = std::move(*bank);
+  }
+  return {};
+}
+
 using PartLoader = std::expected<std::vector<std::byte>, std::string> (*)(
     const DataStore&, const ConvertedModelRead&);
 
@@ -528,6 +628,42 @@ LoadCharacterAnimationDefinition(const DataStore& store, std::string_view id,
         std::format("{} does not match its registered bank id", id));
   }
   return document;
+}
+
+std::expected<std::shared_ptr<const ActorArchetypeDefinition>, std::string>
+LoadActorArchetypeDefinition(const DataStore& store, std::string_view id,
+                             std::span<const std::uint8_t> event_lengths) {
+  auto source = FindNamedSource(
+      store, id,
+      {.extension = kZudExtension, .converter = kZudArchetypeConverterName},
+      kZudArchetypeConverterVersion);
+  if (!source) return std::unexpected(source.error());
+  auto json = JsonFileOf(*source, "archetype");
+  if (!json) return std::unexpected(json.error());
+  auto parsed = ReadJsonFile(store, *json, id);
+  if (!parsed) return std::unexpected(parsed.error());
+  auto document = ActorArchetypeOf(*parsed, *json);
+  if (!document) return std::unexpected(document.error());
+  if (document->source != source->files->source ||
+      document->source_sha256 != source->files->source_sha256) {
+    return std::unexpected(
+        std::format("{} does not match its conversion manifest", id));
+  }
+  auto body =
+      LoadArchetypeBody(store, *source, *document, *json, event_lengths);
+  if (!body) return std::unexpected(body.error());
+  auto definition = std::make_shared<ActorArchetypeDefinition>();
+  definition->id = id;
+  definition->source = source->conversion->source;
+  definition->source_sha256 = source->conversion->source_sha256;
+  definition->header = document->header;
+  definition->body = std::move(*body);
+  if (auto valid = ResolveArchetypeComponents(store, *document, event_lengths,
+                                              *definition);
+      !valid) {
+    return std::unexpected(valid.error());
+  }
+  return definition;
 }
 
 std::expected<std::vector<std::byte>, std::string> LoadConvertedModel(

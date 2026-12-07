@@ -175,6 +175,13 @@ struct SeqFile {
   bool operator==(const SeqFile&) const = default;
 };
 
+// Validate typed references, tracks, events and playback reach without
+// serializing or imposing legacy byte offsets/capacities. Map entries must
+// name actual clips, not headers interpreted from legacy padding.
+[[nodiscard]] std::expected<void, std::string> ValidateSeqBank(
+    const SeqBank& bank, std::size_t bones,
+    std::span<const std::uint8_t> event_lengths);
+
 // Decodes a bank for `bones` bones. `event_lengths` is the game's event stride
 // table (kSeqEventLengthsAt in BATTLE.PRG).
 [[nodiscard]] std::expected<SeqBank, std::string> DecodeSeqBank(

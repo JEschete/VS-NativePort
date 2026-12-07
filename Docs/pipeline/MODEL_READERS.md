@@ -26,12 +26,40 @@ snapshot. Returned models/banks survive cache eviction, edited files and store
 teardown without changing earlier immutable results. Failed reads return errors,
 not stale resources.
 
+## Archetype assembly and animation validation
+
+`LoadActorArchetypeDefinition` resolves a registered archetype ID to an immutable
+body, optional weapon/shield and optional common/battle banks. Named components
+use their own validated conversions; an owned body must be the registered glTF
+beside the archetype JSON and retain matching provenance. Inline banks are owned
+directly. No ZUD archive is reconstructed, and no result is published if any
+component fails. Earlier results remain valid after edits, failed reloads and
+store teardown.
+
+Assembly preserves declared banks; it is not playback binding. In particular,
+an imported battle bank can have a different bone count from the body. The
+existing `ParseBattleSequence` deliberately leaves the actor unchanged for a
+nonzero mismatched count. Do not reject the whole archetype, discard that bank's
+provenance, or treat it as a compatible special-action replacement.
+Species validation uses the resolved body's actual bone count, including when
+the species SQL rows come from cache. Enemy action-bank binding still needs its
+separate compatibility check and real producer integration.
+
+`ValidateSeqBank` checks typed clip/track references, base clips, key domains,
+nonzero command durations, playback reach and event scripts without encoding.
+It retains the current typed field domains but imposes no serialized motion
+offset or container size. Map entries must name actual clips. The two historical
+ESQ entries whose maps interpret padding as clip headers are not silently
+migrated to this stricter representation; the existing offline codec is unchanged.
+Archetype assembly uses this validator for inline and referenced banks.
+
 ## Open adoption limits
 
 These readers do not reconstruct a container and parse it again. The shared
-SHP/SEQ decoders still use legacy encoders for internal validation and embedded-bank
-storage, however. Removing those constraints, complete archetype assembly,
-species/enemy resolver integration and production playback adoption remain open.
+SHP/SEQ and WEP decoders still use legacy encoders for internal validation and
+embedded-bank storage, however. Removing those constraints, DataStore catalog
+registration, enemy resolver integration and production playback adoption remain open.
+The native inline-bank capacity fixture is not production beyond-limit evidence.
 The new APIs do not retire the SHP, SEQ or ZUD compatibility bridges or complete
 [#200](https://github.com/JEschete/VS-NativePort/issues/200),
 [#203](https://github.com/JEschete/VS-NativePort/issues/203) or

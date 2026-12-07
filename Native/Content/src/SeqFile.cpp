@@ -1109,6 +1109,23 @@ struct Placement {
   std::vector<std::size_t> boundaries;
 };
 
+class BankValidator {
+ public:
+  BankValidator(const SeqBank& bank, std::size_t bones)
+      : bank_(bank), bones_(bones) {}
+
+  Status CheckClips() const;
+
+ private:
+  Status CheckClip(std::size_t index) const;
+  Status CheckElementRefs(const SeqClip& clip) const;
+  Status CheckRef(const SeqRef& ref, Read read) const;
+  [[nodiscard]] const SeqTrack* TrackAt(std::size_t element) const;
+
+  const SeqBank& bank_;
+  std::size_t bones_;
+};
+
 class Encoder {
  public:
   Encoder(const SeqBank& bank, std::size_t bones, Lengths lengths)
@@ -1117,10 +1134,6 @@ class Encoder {
   Result<std::vector<std::byte>> Run();
 
  private:
-  Status CheckClip(std::size_t index) const;
-  Status CheckElementRefs(const SeqClip& clip) const;
-  Status CheckRef(const SeqRef& ref, Read read) const;
-  [[nodiscard]] const SeqTrack* TrackAt(std::size_t element) const;
   Status Place(std::size_t element);
   Status PlaceTrack(const SeqTrack& track, Placement& placement);
   Status PlaceEvents(const SeqEvents& events);
@@ -1136,14 +1149,14 @@ class Encoder {
   std::optional<std::size_t> zero_;
 };
 
-const SeqTrack* Encoder::TrackAt(std::size_t element) const {
+const SeqTrack* BankValidator::TrackAt(std::size_t element) const {
   if (element >= bank_.motion.size()) {
     return nullptr;
   }
   return std::get_if<SeqTrack>(&bank_.motion[element]);
 }
 
-Status Encoder::CheckRef(const SeqRef& ref, Read read) const {
+Status BankValidator::CheckRef(const SeqRef& ref, Read read) const {
   if (read == Read::kCommands) {
     if (std::holds_alternative<SeqEmpty>(ref)) {
       return {};
@@ -1177,7 +1190,7 @@ Status Encoder::CheckRef(const SeqRef& ref, Read read) const {
   return {};
 }
 
-Status Encoder::CheckElementRefs(const SeqClip& clip) const {
+Status BankValidator::CheckElementRefs(const SeqClip& clip) const {
   if (clip.events &&
       (*clip.events >= bank_.motion.size() ||
        !std::holds_alternative<SeqEvents>(bank_.motion[*clip.events]))) {
@@ -1195,7 +1208,7 @@ Status Encoder::CheckElementRefs(const SeqClip& clip) const {
   return {};
 }
 
-Status Encoder::CheckClip(std::size_t index) const {
+Status BankValidator::CheckClip(std::size_t index) const {
   const SeqClip& clip = bank_.clips[index];
   if ((clip.flags & ~kKnownFlags) != 0) {
     return std::unexpected(std::format(
@@ -1246,7 +1259,16 @@ Status Encoder::CheckClip(std::size_t index) const {
   return {};
 }
 
-Status PutKeys(Writer& out, const SeqTrack& track) {
+Status BankValidator::CheckClips() const {
+  for (std::size_t index = 0; index < bank_.clips.size(); ++index) {
+    if (auto clip = CheckClip(index); !clip) {
+      return std::unexpected(std::format("clip {}: {}", index, clip.error()));
+    }
+  }
+  return CheckPlayback(bank_);
+}
+
+Status CheckKeys(const SeqTrack& track) {
   for (std::size_t axis = 0; axis < kSeqAxes; ++axis) {
     const int value = track.initial[axis];
     switch (track.start) {
@@ -1256,7 +1278,6 @@ Status PutKeys(Writer& out, const SeqTrack& track) {
               std::format("the {} key {} is odd; the game's keys are even",
                           AxisName(axis), value));
         }
-        out.PutBe16(static_cast<std::uint16_t>(value / 2));
         break;
       case SeqStart::kPackedScale:
         if (value < kPackedKeyMin || value > kPackedKeyMax) {
@@ -1264,7 +1285,6 @@ Status PutKeys(Writer& out, const SeqTrack& track) {
               std::format("the {} scale key {} is outside {} to {}",
                           AxisName(axis), value, kPackedKeyMin, kPackedKeyMax));
         }
-        out.PutBe16(static_cast<std::uint16_t>(value));
         break;
       case SeqStart::kRawScale:
         if (value < 0 || value > kRawScaleMax) {
@@ -1272,7 +1292,6 @@ Status PutKeys(Writer& out, const SeqTrack& track) {
               std::format("the {} scale byte {} is outside 0 to {}",
                           AxisName(axis), value, kRawScaleMax));
         }
-        out.PutByte(static_cast<std::uint8_t>(value));
         break;
       case SeqStart::kNone:
         if (value != 0) {
@@ -1280,6 +1299,30 @@ Status PutKeys(Writer& out, const SeqTrack& track) {
               std::string("a track without a start key keeps no initial "
                           "values"));
         }
+        break;
+      default:
+        return std::unexpected("unknown track start kind");
+    }
+  }
+  return {};
+}
+
+Status PutKeys(Writer& out, const SeqTrack& track) {
+  if (auto valid = CheckKeys(track); !valid) {
+    return valid;
+  }
+  for (const int value : track.initial) {
+    switch (track.start) {
+      case SeqStart::kVector:
+        out.PutBe16(static_cast<std::uint16_t>(value / 2));
+        break;
+      case SeqStart::kPackedScale:
+        out.PutBe16(static_cast<std::uint16_t>(value));
+        break;
+      case SeqStart::kRawScale:
+        out.PutByte(static_cast<std::uint8_t>(value));
+        break;
+      case SeqStart::kNone:
         break;
     }
   }
@@ -1316,17 +1359,13 @@ Status Encoder::PlaceTrack(const SeqTrack& track, Placement& placement) {
   return {};
 }
 
-Status Encoder::PlaceEvents(const SeqEvents& events) {
+Status CheckEvents(const SeqEvents& events, Lengths lengths) {
   if (events.events.empty()) {
     return std::unexpected(std::string("an event script needs its end"));
   }
   for (std::size_t index = 0; index < events.events.size(); ++index) {
     const SeqEvent& event = events.events[index];
     const bool last = index + 1 == events.events.size();
-    if (event.frame > kMaxEventFrame) {
-      return std::unexpected(std::format("event {}'s frame {} is past {}",
-                                         index, event.frame, kMaxEventFrame));
-    }
     if (last && SeqEventHandled(event.op)) {
       return std::unexpected(std::format(
           "the last event's op {} does not end the script", event.op));
@@ -1338,7 +1377,7 @@ Status Encoder::PlaceEvents(const SeqEvents& events) {
     }
     std::size_t stride = 1;
     if (!last) {
-      const auto found = EventStride(event.op, lengths_);
+      const auto found = EventStride(event.op, lengths);
       if (!found) {
         return std::unexpected(found.error());
       }
@@ -1348,6 +1387,51 @@ Status Encoder::PlaceEvents(const SeqEvents& events) {
       return std::unexpected(
           std::format("event {} (op {}) has {} argument bytes, not {}", index,
                       event.op, event.arguments.size(), stride - 1));
+    }
+  }
+  return {};
+}
+
+Status CheckNativeTrack(const SeqTrack& track) {
+  if (auto valid = CheckKeys(track); !valid) {
+    return valid;
+  }
+  for (std::size_t index = 0; index < track.commands.size(); ++index) {
+    if (track.commands[index].frames == 0) {
+      return std::unexpected(std::format("command {} has zero frames", index));
+    }
+  }
+  return {};
+}
+
+Status CheckNativeMotion(const SeqBank& bank, Lengths lengths) {
+  for (std::size_t index = 0; index < bank.motion.size(); ++index) {
+    const auto& element = bank.motion[index];
+    Status valid;
+    if (const auto* track = std::get_if<SeqTrack>(&element)) {
+      valid = CheckNativeTrack(*track);
+    } else if (const auto* events = std::get_if<SeqEvents>(&element)) {
+      valid = CheckEvents(*events, lengths);
+    } else if (std::get<SeqUnread>(element).bytes.empty()) {
+      valid = std::unexpected("an unread element holds no bytes");
+    }
+    if (!valid) {
+      return std::unexpected(
+          std::format("motion element {}: {}", index, valid.error()));
+    }
+  }
+  return {};
+}
+
+Status Encoder::PlaceEvents(const SeqEvents& events) {
+  if (auto valid = CheckEvents(events, lengths_); !valid) {
+    return valid;
+  }
+  for (std::size_t index = 0; index < events.events.size(); ++index) {
+    const SeqEvent& event = events.events[index];
+    if (event.frame > kMaxEventFrame) {
+      return std::unexpected(std::format("event {}'s frame {} is past {}",
+                                         index, event.frame, kMaxEventFrame));
     }
     if (event.frame >= kLongFrame) {
       motion_.PutByte(kLongFrame);
@@ -1454,13 +1538,8 @@ Result<std::vector<std::byte>> Encoder::Run() {
     return std::unexpected(
         std::format("{} clips is more than {}", bank_.clips.size(), kMaxClips));
   }
-  for (std::size_t index = 0; index < bank_.clips.size(); ++index) {
-    if (auto clip = CheckClip(index); !clip) {
-      return std::unexpected(std::format("clip {}: {}", index, clip.error()));
-    }
-  }
-  if (auto reach = CheckPlayback(bank_); !reach) {
-    return std::unexpected(reach.error());
+  if (auto clips = BankValidator(bank_, bones_).CheckClips(); !clips) {
+    return std::unexpected(clips.error());
   }
   for (std::size_t element = 0; element < bank_.motion.size(); ++element) {
     if (auto placed = Place(element); !placed) {
@@ -1511,6 +1590,24 @@ Result<SeqBank> DecodeBank(Bytes bank, std::size_t bones, Lengths lengths,
   return decoded;
 }
 }  // namespace
+
+std::expected<void, std::string> ValidateSeqBank(
+    const SeqBank& bank, std::size_t bones,
+    std::span<const std::uint8_t> event_lengths) {
+  if (auto clips = BankValidator(bank, bones).CheckClips(); !clips) {
+    return clips;
+  }
+  if (auto motion = CheckNativeMotion(bank, event_lengths); !motion) {
+    return motion;
+  }
+  for (std::size_t index = 0; index < bank.map.size(); ++index) {
+    if (bank.map[index] && *bank.map[index] >= bank.clips.size()) {
+      return std::unexpected(std::format("map entry {} names missing clip {}",
+                                         index, *bank.map[index]));
+    }
+  }
+  return {};
+}
 
 std::expected<SeqBank, std::string> DecodeSeqBank(
     std::span<const std::byte> bank, std::size_t bones,
