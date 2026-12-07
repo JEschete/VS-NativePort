@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "Content/CatalogIndex.hpp"
 #include "Content/ConversionManifest.hpp"
 #include "Platform/Paths.hpp"
 
@@ -166,22 +167,14 @@ std::expected<BodyPlanCatalog, std::string> BodyPlanCatalog::Create(
   }
   BodyPlanCatalog catalog;
   std::set<std::string> part_ids;
-  for (std::size_t index = 0; index < definitions.size(); ++index) {
-    if (auto valid = NormalizePlan(definitions[index], part_ids, {}); !valid) {
+  for (auto& definition : definitions) {
+    if (auto valid = NormalizePlan(definition, part_ids, {}); !valid) {
       return std::unexpected(valid.error());
     }
-    catalog.m_by_id_.push_back(static_cast<std::uint32_t>(index));
   }
-  const auto id_at = [&](std::uint32_t index) {
-    return std::string_view(definitions[index].id);
-  };
-  std::ranges::sort(catalog.m_by_id_, {}, id_at);
-  const auto duplicate =
-      std::ranges::adjacent_find(catalog.m_by_id_, {}, id_at);
-  if (duplicate != catalog.m_by_id_.end()) {
-    return std::unexpected(
-        std::format("body plan {}: duplicate id", definitions[*duplicate].id));
-  }
+  auto index = BuildCatalogIndex(definitions, "body plan");
+  if (!index) return std::unexpected(index.error());
+  catalog.m_by_id_ = std::move(*index);
   catalog.m_definitions_ = std::move(definitions);
   catalog.m_token_ = NextToken();
   return catalog;

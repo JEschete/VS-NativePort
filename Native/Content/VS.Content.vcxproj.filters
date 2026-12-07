@@ -402,6 +402,9 @@
     <ClInclude Include="include\Content\CatalogDatabase.hpp">
       <Filter>include\Content</Filter>
     </ClInclude>
+    <ClInclude Include="include\Content\CatalogIndex.hpp">
+      <Filter>include\Content</Filter>
+    </ClInclude>
     <ClInclude Include="include\Content\CatalogTable.hpp">
       <Filter>include\Content</Filter>
     </ClInclude>

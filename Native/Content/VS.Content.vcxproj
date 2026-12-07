@@ -185,6 +185,7 @@
     <ClInclude Include="include\Content\BestiaryCatalog.hpp" />
     <ClInclude Include="include\Content\BodyPlanCatalog.hpp" />
     <ClInclude Include="include\Content\CatalogDatabase.hpp" />
+    <ClInclude Include="include\Content\CatalogIndex.hpp" />
     <ClInclude Include="include\Content\CatalogTable.hpp" />
     <ClInclude Include="include\Content\CdDrive.hpp" />
     <ClInclude Include="include\Content\CdDriveLive.hpp" />

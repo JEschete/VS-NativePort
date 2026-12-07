@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "Content/CatalogIndex.hpp"
 #include "Content/EquipmentTemplateFields.hpp"
 #include "Platform/Paths.hpp"
 
@@ -250,13 +251,11 @@ std::expected<ArmorTemplateCatalog, std::string> ArmorTemplateCatalog::FromRows(
     auto definition = ReadArmor(row, catalog.m_items_, materials,
                                 resolve_appearance, appearances);
     if (!definition) return std::unexpected(definition.error());
-    catalog.m_by_id_.push_back(
-        static_cast<std::uint32_t>(catalog.m_definitions_.size()));
     catalog.m_definitions_.push_back(std::move(*definition));
   }
-  std::ranges::sort(catalog.m_by_id_, {}, [&](std::uint32_t index) {
-    return std::string_view(catalog.m_definitions_[index].id);
-  });
+  auto index = BuildCatalogIndex(catalog.m_definitions_, "armor template");
+  if (!index) return std::unexpected(index.error());
+  catalog.m_by_id_ = std::move(*index);
   catalog.m_token_ = NextToken();
   return catalog;
 }
