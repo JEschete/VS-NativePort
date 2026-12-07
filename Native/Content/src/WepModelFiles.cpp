@@ -388,4 +388,27 @@ std::expected<WepModelDocument, std::string> LoadWepModelFiles(
   return DecodeWepModelFiles(stem, DirectoryFileReader(directory));
 }
 
+std::expected<std::size_t, std::string> ResolveWeaponMaterialPalette(
+    const WepModelDocument& document, std::string_view material) {
+  constexpr std::string_view kPrefix = "material.";
+  std::string_view name;
+  if (material.starts_with(kPrefix)) name = material.substr(kPrefix.size());
+  if (material == "material.none") name = "iron";
+  const auto found = std::ranges::find(kWepMaterialNames, name);
+  if (found == kWepMaterialNames.end()) {
+    return std::unexpected(std::format(
+        "{}: no weapon palette for material '{}'", document.id, material));
+  }
+  const auto row = static_cast<std::size_t>(found - kWepMaterialNames.begin());
+  const auto& texture = document.wep.texture;
+  if (texture.MaterialWords() == 0 ||
+      texture.materials.at(row).size() != texture.MaterialWords() ||
+      texture.handle.size() != texture.HandleWords()) {
+    return std::unexpected(
+        std::format("{}: incomplete weapon palette for material '{}'",
+                    document.id, material));
+  }
+  return row;
+}
+
 }  // namespace VS::Content

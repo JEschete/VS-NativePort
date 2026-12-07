@@ -57,6 +57,12 @@ struct WepModelDocument {
   bool operator==(const WepModelDocument&) const = default;
 };
 
+// The selected native palette row for an equipment material ID. The explicit
+// material.none compatibility policy selects iron, as the original map does.
+[[nodiscard]] std::expected<std::size_t, std::string>
+ResolveWeaponMaterialPalette(const WepModelDocument& document,
+                             std::string_view material);
+
 // ShpSkeletonGltf's members with each bone after the first turned by its
 // rest rotation: the game's Z, then Y, then X Euler turn of the angles' low
 // 12 bits, as a unit quaternion with a non-negative w.

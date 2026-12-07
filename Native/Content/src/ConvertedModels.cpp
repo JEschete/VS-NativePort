@@ -385,23 +385,6 @@ std::expected<JsonDocument, std::string> ReadJsonFile(const DataStore& store,
   return ParseJsonText(*text, file);
 }
 
-std::expected<std::shared_ptr<const WepModelDocument>, std::string>
-LoadWeaponDefinition(const DataStore& store, std::string_view id) {
-  auto source = FindNamedSource(
-      store, id,
-      {.extension = kWepExtension, .converter = kWepModelConverterName},
-      kWepModelConverterVersion);
-  if (!source) return std::unexpected(source.error());
-  auto location = ModelFilesOf(store, *source);
-  if (!location) return std::unexpected(location.error());
-  auto document = LoadWepModelFiles(location->directory, location->stem);
-  if (!document) return std::unexpected(document.error());
-  if (auto recorded = CheckRecorded(*source, *document); !recorded) {
-    return std::unexpected(recorded.error());
-  }
-  return std::make_shared<const WepModelDocument>(std::move(*document));
-}
-
 std::expected<std::shared_ptr<const ShpModelDocument>, std::string>
 LoadArchetypeBody(const DataStore& store, const ConvertedSource& source,
                   const ActorArchetypeDocument& archetype,
@@ -461,7 +444,7 @@ std::expected<void, std::string> ResolveArchetypeComponents(
        {std::pair{&document.weapon, &definition.weapon},
         std::pair{&document.shield, &definition.shield}}) {
     if (!*reference) continue;
-    auto weapon = LoadWeaponDefinition(store, (*reference)->id);
+    auto weapon = LoadWeaponModelDefinition(store, (*reference)->id);
     if (!weapon) return std::unexpected(weapon.error());
     *destination = std::move(*weapon);
   }
@@ -571,6 +554,23 @@ std::expected<std::vector<std::byte>, std::string> AnimationBytes(
 }
 
 }  // namespace
+
+std::expected<std::shared_ptr<const WepModelDocument>, std::string>
+LoadWeaponModelDefinition(const DataStore& store, std::string_view id) {
+  auto source = FindNamedSource(
+      store, id,
+      {.extension = kWepExtension, .converter = kWepModelConverterName},
+      kWepModelConverterVersion);
+  if (!source) return std::unexpected(source.error());
+  auto location = ModelFilesOf(store, *source);
+  if (!location) return std::unexpected(location.error());
+  auto document = LoadWepModelFiles(location->directory, location->stem);
+  if (!document) return std::unexpected(document.error());
+  if (auto recorded = CheckRecorded(*source, *document); !recorded) {
+    return std::unexpected(recorded.error());
+  }
+  return std::make_shared<const WepModelDocument>(std::move(*document));
+}
 
 std::expected<std::shared_ptr<const ShpModelDocument>, std::string>
 LoadCharacterModelDefinition(const DataStore& store, std::string_view id) {

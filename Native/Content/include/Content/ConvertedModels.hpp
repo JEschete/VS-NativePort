@@ -25,6 +25,7 @@ namespace VS::Content {
 struct ShpModelDocument;
 struct ShpSequenceBankDocument;
 struct ActorArchetypeDefinition;
+struct WepModelDocument;
 
 // Stable-ID typed readers. Validate converter/source/dependency registration
 // and current authored inputs; immutable results outlive the store and cache.
@@ -35,6 +36,10 @@ LoadCharacterModelDefinition(const DataStore& store, std::string_view id);
 [[nodiscard]]
 std::expected<std::shared_ptr<const ShpSequenceBankDocument>, std::string>
 LoadCharacterAnimationDefinition(const DataStore& store, std::string_view id);
+
+[[nodiscard]]
+std::expected<std::shared_ptr<const WepModelDocument>, std::string>
+LoadWeaponModelDefinition(const DataStore& store, std::string_view id);
 
 // Resolve and validate all components before publishing the owned archetype.
 [[nodiscard]]

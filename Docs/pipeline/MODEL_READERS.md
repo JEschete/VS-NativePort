@@ -89,3 +89,20 @@ The new APIs do not retire the SHP, SEQ or ZUD compatibility bridges or complete
 [#200](https://github.com/JEschete/VS-NativePort/issues/200),
 [#203](https://github.com/JEschete/VS-NativePort/issues/203) or
 [#205](https://github.com/JEschete/VS-NativePort/issues/205).
+
+## Equipment appearances
+
+`LoadWeaponModelDefinition` exposes the same stable-ID typed weapon producer used
+by archetype assembly. It validates conversion/source registration and current
+authored files before returning immutable owned data. Earlier definitions survive
+edits, failed reloads and store teardown.
+
+`ResolveWeaponMaterialPalette` binds a semantic equipment material to its named
+WEP palette row and checks the selected palette/handle extent. The explicit
+`material.none` compatibility policy selects iron, matching the original map;
+unknown materials do not fall back. The glTF variants remain previews, not the
+runtime palette authority. Equipment catalog resolvers can use this producer
+and binding together; cached shield-table validation exercises that path.
+
+These are resource/binding contracts, not mutable equipment or rendering adoption.
+The WEP reader still uses its legacy encoder for geometry validation.

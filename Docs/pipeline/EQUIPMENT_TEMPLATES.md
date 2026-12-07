@@ -45,6 +45,8 @@ Shield appearances require an `EquipmentAppearanceResolver` validating model, se
 material/palette and dependencies. Results are shared by model/material pair only within one load
 and revalidated on SQL cache hits. Non-shields need no appearance resolver. Material identities
 retain the compatibility policy; additional kinds remain #542 work.
+The [typed weapon producer and material binding](MODEL_READERS.md#equipment-appearances)
+provide the concrete appearance check, including when shield table rows came from cache.
 
 Quantities use unsigned 32-bit values and contributions/ratings signed 32-bit values, without
 byte/16-bit truncation. This does not authorize extra live sockets or wider gameplay arithmetic.

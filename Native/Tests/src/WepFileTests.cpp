@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <expected>
 #include <filesystem>
 #include <format>
 #include <functional>
@@ -17,14 +18,17 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "Content/ArmorTemplateCatalog.hpp"
 #include "Content/ConvertedModels.hpp"
 #include "Content/ImageFiles.hpp"
 #include "Content/JsonText.hpp"
+#include "Content/MaterialCatalog.hpp"
 #include "Content/NativeImage.hpp"
 #include "Content/ShpFile.hpp"
 #include "Content/ShpModelFiles.hpp"
 #include "Content/WepFile.hpp"
 #include "Content/WepModelFiles.hpp"
+#include "Extract/ConverterBatch.hpp"
 #include "Extract/ShpModelConversion.hpp"
 #include "Extract/WepModelConversion.hpp"
 #include "TestSupport/ModelFixtures.hpp"
@@ -552,6 +556,164 @@ TEST_CASE("Converted weapons load in place of their WEP files, edits included",
         std::string::npos);
 }
 
+TEST_CASE("Typed weapon definitions retain snapshots across edits and teardown",
+          "[content-models][wep][weapon-definitions]") {
+  const auto original = [] {
+    const ModelRoot root(
+        {{.path = "OBJ/01.WEP", .bytes = Encoded(SampleWep())}});
+    REQUIRE(root.Convert().weapons.converted == 1);
+    content::DataStore::ScopedOverride restore;
+    REQUIRE(content::DataStore::Open(root.Root()).has_value());
+    const auto& store = *content::DataStore::Get();
+    const auto model = VS::test_support::Required(
+        content::LoadWeaponModelDefinition(store, "model.obj.01.wep"));
+    root.EditGltf(content::kWepModelDirectory, "01",
+                  [](content::JsonDocument& gltf) { SetReserved6(gltf, 9); });
+    const auto edited = VS::test_support::Required(
+        content::LoadWeaponModelDefinition(store, "model.obj.01.wep"));
+    CHECK(edited->wep.rotations.at(1).reserved6 == 9);
+    CHECK(model->wep == SampleWep());
+    return model;
+  }();
+  CHECK(original->wep == SampleWep());
+  CHECK(content::ResolveWeaponMaterialPalette(*original, "material.none") == 0);
+  CHECK(content::ResolveWeaponMaterialPalette(*original, "material.leather") ==
+        6);
+}
+
+TEST_CASE("Typed weapon readers reject stale sources and malformed reloads",
+          "[content-models][wep][weapon-definitions]") {
+  const ModelRoot root({{.path = "OBJ/01.WEP", .bytes = Encoded(SampleWep())}});
+  REQUIRE(root.Convert().weapons.converted == 1);
+  content::DataStore::ScopedOverride restore;
+  REQUIRE(content::DataStore::Open(root.Root()).has_value());
+  const auto& store = *content::DataStore::Get();
+  const auto original = VS::test_support::Required(
+      content::LoadWeaponModelDefinition(store, "model.obj.01.wep"));
+  std::string id = "model.obj.01.wep";
+  std::string expected;
+  SECTION("unknown identity") {
+    id = "model.missing";
+    expected = "not a registered wep-gltf output";
+  }
+  SECTION("edited source") {
+    auto bytes = Encoded(SampleWep());
+    bytes.front() ^= std::byte{1};
+    const std::array files{
+        extract::OutputBytes{.name = "01.WEP", .bytes = bytes}};
+    REQUIRE(extract::WriteOutputFiles(root.Root() / "disc" / "OBJ", files)
+                .has_value());
+    expected = "OBJ/01.WEP";
+  }
+  SECTION("invalid authored data") {
+    root.EditGltf(
+        content::kWepModelDirectory, "01",
+        [](content::JsonDocument& gltf) { SetReserved6(gltf, 0x8000); });
+    expected = "reserved6";
+  }
+  const auto refused = content::LoadWeaponModelDefinition(store, id);
+  REQUIRE_FALSE(refused.has_value());
+  CHECK(refused.error().contains(expected));
+  CHECK(original->wep == SampleWep());
+}
+
+TEST_CASE("Weapon material binding rejects missing and incomplete palettes",
+          "[content-models][wep][weapon-definitions]") {
+  const auto converted =
+      Converted({.path = "OBJ/01.WEP", .bytes = Encoded(SampleWep())});
+  auto document = VS::test_support::Required(content::DecodeWepModelFiles(
+      "01", content::FileListReader(converted.files)));
+  CHECK_FALSE(
+      content::ResolveWeaponMaterialPalette(document, "iron").has_value());
+  CHECK_FALSE(
+      content::ResolveWeaponMaterialPalette(document, "material.unknown")
+          .has_value());
+  document.wep.texture.materials.front().clear();
+  const auto refused =
+      content::ResolveWeaponMaterialPalette(document, "material.iron");
+  REQUIRE_FALSE(refused.has_value());
+  CHECK(refused.error().contains("incomplete weapon palette"));
+  CHECK(content::ResolveWeaponMaterialPalette(document, "material.wood") == 5);
+}
+
+void WriteShieldTemplate(const ModelRoot& root) {
+  const auto& spec = content::ArmorTemplateTableSpec();
+  const std::map<std::string_view, std::string_view> identity{
+      {"id", "shield.fixture"},
+      {"extends", ""},
+      {"item", "shield.round"},
+      {"material", "material.iron"},
+      {"model", "model.obj.01.wep"}};
+  std::vector<std::string> cells;
+  for (const auto& column : spec.columns) {
+    const auto found = identity.find(column.name);
+    cells.emplace_back(found == identity.end() ? "0" : found->second);
+  }
+  const std::array rows{cells};
+  const std::array files{
+      std::pair{"armor-loadouts.csv", content::FormatTable(spec, rows)},
+      std::pair{"armor-loadouts.schema.json",
+                content::FormatTableSchema(spec)}};
+  REQUIRE(extract::WriteTextFiles(root.Root() / "catalogs" / "items", files)
+              .has_value());
+}
+
+content::CatalogDatabase ShieldDatabase(const ModelRoot& root) {
+  const std::array sources{content::ArmorTemplateCatalogSource()};
+  const std::array identities{
+      content::CatalogIdentitySource{.table = "items", .ids = {"shield.round"}},
+      content::CatalogIdentitySource{.table = "materials",
+                                     .ids = {"material.iron"}},
+      content::CatalogIdentitySource{.table = "weapon-models",
+                                     .ids = {"model.obj.01.wep"}}};
+  return VS::test_support::Required(
+      content::CatalogDatabase::Load(root.Root(), sources, true, identities));
+}
+
+std::expected<content::ArmorTemplateCatalog, std::string> LoadShieldTemplate(
+    const content::CatalogDatabase& database, const content::DataStore& store) {
+  auto items = VS::test_support::Required(content::ItemCatalog::Create(
+      {{"shield.round", 127, content::ItemKind::kShield}}));
+  content::MaterialCatalog materials{};
+  for (std::size_t index = 0; index < materials.size(); ++index) {
+    materials[index].id = content::kMaterialIds[index];
+    materials[index].legacy_id = static_cast<std::uint32_t>(index);
+  }
+  return content::ArmorTemplateCatalog::Load(
+      database, std::move(items), materials,
+      [&store](std::string_view model,
+               std::string_view material) -> std::expected<void, std::string> {
+        auto document = content::LoadWeaponModelDefinition(store, model);
+        if (!document) return std::unexpected(document.error());
+        auto palette =
+            content::ResolveWeaponMaterialPalette(**document, material);
+        if (!palette) return std::unexpected(palette.error());
+        return {};
+      });
+}
+
+TEST_CASE("Cached shield templates revalidate their actual weapon appearance",
+          "[content-models][wep][weapon-definitions][catalog-cache]") {
+  const ModelRoot root({{.path = "OBJ/01.WEP", .bytes = Encoded(SampleWep())}});
+  REQUIRE(root.Convert().weapons.converted == 1);
+  WriteShieldTemplate(root);
+  content::DataStore::ScopedOverride restore;
+  REQUIRE(content::DataStore::Open(root.Root()).has_value());
+  const auto& store = *content::DataStore::Get();
+  const auto database = ShieldDatabase(root);
+  REQUIRE(LoadShieldTemplate(database, store).has_value());
+  REQUIRE(database.PublishCache().has_value());
+  const auto cached = ShieldDatabase(root);
+  REQUIRE(cached.CacheHit());
+  root.EditGltf(content::kWepModelDirectory, "01",
+                [](content::JsonDocument& gltf) {
+                  gltf["asset"]["extras"]["vs"]["texture"]["palette_words"] = 0;
+                });
+  const auto refused = LoadShieldTemplate(cached, store);
+  REQUIRE_FALSE(refused.has_value());
+  CHECK(refused.error().contains("palette_words"));
+}
+
 using Tallies = std::map<std::string, std::size_t, std::less<>>;
 
 TEST_CASE("Extracted WEP files decode and rebuild their exact bytes",
@@ -585,6 +747,48 @@ TEST_CASE("Extracted WEP models load from their conversions as exact bytes",
   CHECK(VS::test_support::CheckExtractedModelsLoad(
             *models, content::kWepExtension, content::LoadConvertedWeapon) ==
         kExtractedWeaponCount);
+}
+
+void CheckTypedWeapon(const content::DataStore& store,
+                      const content::ConversionOutput& output,
+                      std::span<const std::byte> palettes) {
+  const auto document = VS::test_support::Required(
+      content::LoadWeaponModelDefinition(store, output.id));
+  const auto source = ReadModel(store.Root() / "disc" / output.source);
+  CHECK(document->wep ==
+        VS::test_support::Required(content::DecodeWep(source)));
+  for (std::size_t material = 0; material < content::kMaterialIds.size();
+       ++material) {
+    CAPTURE(output.id, content::kMaterialIds.at(material));
+    CHECK(content::ResolveWeaponMaterialPalette(
+              *document, content::kMaterialIds.at(material)) ==
+          std::to_integer<std::size_t>(palettes[material]));
+  }
+}
+
+TEST_CASE(
+    "Typed weapon materials match every original model and palette mapping",
+    "[content-models][wep][weapon-definitions][extract]") {
+  const auto models = ExtractedModels();
+  if (!models) SKIP("Extracted Native/data is unavailable");
+  const auto root = models->parent_path().parent_path();
+  content::DataStore::ScopedOverride restore;
+  REQUIRE(content::DataStore::OpenShared(root).has_value());
+  const auto& store = *content::DataStore::Get();
+  const auto* conversions = store.Conversions();
+  if (conversions == nullptr) FAIL("missing weapon conversion manifest");
+  const auto program = ReadModel(root / "disc" / "BATTLE" / "BATTLE.PRG");
+  constexpr std::size_t kMaterialMapAt = 0x807C8;
+  REQUIRE(program.size() >= kMaterialMapAt + content::kMaterialIds.size());
+  const auto palettes =
+      std::span(program).subspan(kMaterialMapAt, content::kMaterialIds.size());
+  std::size_t count = 0;
+  for (const auto& output : conversions->outputs) {
+    if (output.converter != content::kWepModelConverterName) continue;
+    CheckTypedWeapon(store, output, palettes);
+    ++count;
+  }
+  CHECK(count == kExtractedWeaponCount);
 }
 
 }  // namespace
