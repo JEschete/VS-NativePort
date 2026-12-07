@@ -66,6 +66,9 @@
     <ClCompile Include="src\EnemyEquipmentSource.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\EnemyGraphDependencies.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\EnemyGraphSource.cpp">
       <Filter>src</Filter>
     </ClCompile>

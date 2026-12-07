@@ -2,7 +2,7 @@
 
 ## Current state
 
-Starting revision: `main` at `d14787dcfcfb31006c2dde90c0d30ac9690374ee`.
+Starting revision: `main` at `c83282dc830f91a106f358955f832ca9108bb226`.
 The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including blockers.
 It remains open. Publication, exact-revision CI and verification evidence belong
@@ -87,7 +87,7 @@ is published.
   it; older callback-based converters are unchanged.
 - [#579](https://github.com/JEschete/VS-NativePort/issues/579) preserves
   bank reference identities; [#580](https://github.com/JEschete/VS-NativePort/issues/580)
-  preserves declared model IDs across file aliases. Full source collection is next.
+  preserves declared model IDs across file aliases. Both blockers are closed.
 
 ## Work in progress and next step
 
@@ -95,14 +95,13 @@ Continue #199 using its bounded #200/#58/#47 handoffs and the
 [data contracts](plan/DATA_CONTRACTS.md). Do not require whole neighboring-issue
 closure where a verified shared contract suffices, or weaken #199's own gates.
 
-The complete corpus reload uses explicit test identities, not a production semantic
-naming policy; do not present those fixture IDs as authoring output.
-Next supply stable semantic species/enemy/body-plan identities and integrate
-`ReadEnemySources`/`ImportEnemyGraph` into the existing conversion/manifest
-pipeline. Preserve authored edits, complete dependency hashes and stable repeat
-conversion. Validate prepared tables, text and real resources together before
-`PublishPreparedBatches`. Preflight must declare all relevant shared catalog
-families when current layers patch them.
+Corpus reload uses test identities, not production authoring names. Next supply
+semantic species/enemy/body-plan IDs and connect source composition to the
+existing conversion/manifest pipeline. `CollectEnemyGraphDependencies` supplies
+authenticated original/resource/shared-input hashes without old graph catalogs.
+Wire these into prepared graph/text ownership; preserve authored edits and stable
+repeat conversion. Preflight complete tables/text/resources with all current
+catalog layers before `PublishPreparedBatches`.
 Grouping retains every original and derives variants from the most common
 species base. Names or appearance alone must never merge distinct enemies.
 Before publication,

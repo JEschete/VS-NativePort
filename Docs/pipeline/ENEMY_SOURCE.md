@@ -43,10 +43,35 @@ publishes no active store, SQL cache or files. Its zone dependency list is not
 the complete final graph dependency set.
 
 Returned dependencies include BATTLE, SLUS, ZND, the archetype/body and selected
-secondary SHP/special SEQ sources. Before publication, the aggregate converter
-must hash them and include the transitive resource/equipment/text dependencies,
-validate the complete pending graph against real producers, and publish it
-transactionally through existing ownership rules.
+secondary SHP/special SEQ sources. The aggregate converter must authenticate
+their complete closure as below, validate the complete pending graph against
+real producers, and publish it transactionally through existing ownership rules.
+
+## Authenticated source closure
+
+`CollectEnemyGraphDependencies` returns sorted unique source/hash claims from
+the original collection, composed graph and shared input registrations. It
+retains empty zones and every original archetype, not only canonical winners.
+Zone/record and BATTLE/SLUS snapshots must match current raw bytes and manifest
+sizes; conflicting hashes fail rather than blessing a newer source. Original
+archetype snapshots must still match fresh typed loads, including authored
+resource identities and payloads.
+
+The closure follows declared body/equipment/bank IDs, model-owned banks and
+schema-declared graph resource references, including secondary models and
+selected special banks. Named registrations and physical alias owners both
+contribute their sources/dependencies. Typed producers validate resources;
+visited identities terminate model/bank ownership cycles. Texture lenders and
+module inputs come from their producers' recorded hashes, not an indiscriminate
+scan of every output for a source. Shared item/action/material registrations
+are included. Every dependency path emitted by composition must have an
+authenticated claim; an unexplained path is an error, not a new hash to accept.
+
+Collection neither reads old zone/enemy catalogs nor requires their freshness.
+It does not consume the shared text output being replaced: imported names come
+from the authenticated ZND/BATTLE inputs. Current shared text ownership remains
+the text writer's responsibility. This step writes no files, stamps or cache;
+native table/text validation and transactional publication are separate gates.
 
 ## Source body plans
 
@@ -140,8 +165,8 @@ load the typed graph against real resources before `PublishPreparedBatches`.
 Runtime loading retains its separate source/dependency and resource checks.
 Text owners can supply complete composite hashes through the existing
 `TextContribution::dependencies` contract ([shared text ownership](TEXT.md#52-shared-catalog-ownership-and-encyclopedia-text)).
-The aggregate enemy converter must still collect those hashes and coordinate
-all affected source owners; this API does not implement graph publication.
+The aggregate enemy converter must wire source collection into publication and
+coordinate all affected source owners; these APIs do not publish the graph.
 
 ## Complete enemy grouping
 

@@ -6329,6 +6329,19 @@ void CheckSourceGraphRecord(
   CHECK(enemy.name.has_value() == !expected.empty());
   if (enemy.name) CHECK(strings.at(*enemy.name) == expected);
 }
+
+void CheckGraphSourceDependencies(
+    const content::DataStore& store,
+    const VS::Extract::EnemySourceCollection& sources,
+    const VS::Extract::EnemyGraphResources& resources,
+    const VS::Extract::ImportedEnemyGraph& imported) {
+  const auto dependencies =
+      VS::test_support::Required(VS::Extract::CollectEnemyGraphDependencies(
+          store, sources, resources, imported));
+  for (const auto& zone : sources.zones) {
+    CHECK(std::ranges::find(dependencies, zone) != dependencies.end());
+  }
+}
 }  // namespace
 
 TEST_CASE("Complete original source graphs reload through native producers",
@@ -6357,6 +6370,7 @@ TEST_CASE("Complete original source graphs reload through native producers",
           sources, CorpusGraphIdentities(sources), resources));
   const auto imported = VS::test_support::Required(
       VS::Extract::ImportEnemyGraph(sources, identities, resources));
+  CheckGraphSourceDependencies(*store, sources, resources, imported);
   const auto graph = ReloadSourceGraph(*store, imported);
   CHECK(graph.Definitions().size() < 455);
   CHECK(GraphRows(imported, content::EnemyImportTableSpec()).size() == 455);

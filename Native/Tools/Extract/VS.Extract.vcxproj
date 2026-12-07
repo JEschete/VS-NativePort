@@ -65,6 +65,7 @@
     <ClCompile Include="src\EndingResultsConversion.cpp" />
     <ClCompile Include="src\EnemyDefinitionSource.cpp" />
     <ClCompile Include="src\EnemyEquipmentSource.cpp" />
+    <ClCompile Include="src\EnemyGraphDependencies.cpp" />
     <ClCompile Include="src\EnemyGraphSource.cpp" />
     <ClCompile Include="src\EnemySource.cpp" />
     <ClCompile Include="src\EsqConversion.cpp" />

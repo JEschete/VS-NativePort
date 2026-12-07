@@ -61,4 +61,14 @@ CanonicalEnemyGraphIdentities(const EnemySourceCollection& sources,
                               std::span<const EnemyGraphIdentity> identities,
                               const EnemyGraphResources& resources);
 
+// Authenticates original snapshots and the resource closure actually referenced
+// by the composed graph. Includes shared item/action/material registrations,
+// never old zone/enemy outputs or the shared text output being replaced.
+// Sorted unique source hashes; no publication or whole-graph validation.
+[[nodiscard]] std::expected<std::vector<Content::SourceDependency>, std::string>
+CollectEnemyGraphDependencies(const Content::DataStore& store,
+                              const EnemySourceCollection& sources,
+                              const EnemyGraphResources& resources,
+                              const ImportedEnemyGraph& graph);
+
 }  // namespace VS::Extract

@@ -35,20 +35,24 @@
 #include "Content/EtmFile.hpp"
 #include "Content/ImageFiles.hpp"
 #include "Content/JsonText.hpp"
+#include "Content/MaterialCatalog.hpp"
 #include "Content/NativeImage.hpp"
 #include "Content/NativeText.hpp"
 #include "Content/SeqFile.hpp"
 #include "Content/ShpFile.hpp"
 #include "Content/ShpModelFiles.hpp"
 #include "Content/SpeciesCatalog.hpp"
+#include "Content/ZndFile.hpp"
 #include "Content/ZudFile.hpp"
 #include "Extract/ConversionManifestWriter.hpp"
 #include "Extract/EnemyDefinitionSource.hpp"
+#include "Extract/EnemyGraphSource.hpp"
 #include "Extract/EsqConversion.hpp"
 #include "Extract/EtmConversion.hpp"
 #include "Extract/ImageFilesWriter.hpp"
 #include "Extract/ModelAuthoring.hpp"
 #include "Extract/ShpModelConversion.hpp"
+#include "Extract/WepModelConversion.hpp"
 #include "Extract/ZudConversion.hpp"
 #include "TestSupport/ModelFixtures.hpp"
 
@@ -2636,6 +2640,250 @@ TEST_CASE("Archetype sharing retains the declared model alias identity",
   const auto aliases =
       VS::test_support::Required(extract::CanonicalEnemyArchetypes(inputs));
   CHECK(aliases.at(first->id) != aliases.at(second->id));
+}
+
+std::vector<extract::SourceFile> GraphDependencySources() {
+  const auto zud = EncodedZud(SampleZud());
+  auto sources = ZudSources(
+      {{std::string(kZudPath), zud}, {std::string(kBorrowingZudPath), zud}});
+  auto lba = ModelRoot::kFirstLba;
+  for (const auto& source : sources) {
+    lba += static_cast<std::uint32_t>(
+        (source.bytes.size() + ModelRoot::kSectorBytes - 1) /
+        ModelRoot::kSectorBytes);
+  }
+  auto secondary = BorrowingShp();
+  NameBattleSequence(secondary, lba, 1);
+  sources.push_back({"OBJ/50_BT1.SEQ", SampleSeq(kOwnBankLength + 1)});
+  sources.push_back({"OBJ/50.SHP", Encoded(secondary)});
+  sources.push_back({"MAP/ZONE001.ZND",
+                     VS::test_support::Required(content::EncodeZndFile({}))});
+  for (const auto path : {"SLUS_010.40", "MENU/ITEMNAME.BIN", "owner-extra.bin",
+                          "alias-extra.bin"}) {
+    sources.push_back({path, {std::byte{0}}});
+  }
+  return sources;
+}
+
+struct GraphDependencyFixture {
+  ModelRoot root{GraphDependencySources()};
+  extract::SourceFile battle = VS::test_support::Required(
+      extract::ReadSource(root.Root(), extract::kBattleProgramPath));
+  extract::SourceFile executable = VS::test_support::Required(
+      extract::ReadSource(root.Root(), content::kActionSource));
+  content::ItemCatalog items;
+  content::ActionCatalog actions;
+  extract::EnemySourceCollection sources;
+  extract::ImportedEnemyGraph graph;
+  std::unique_ptr<content::DataStore> store;
+
+  GraphDependencyFixture() {
+    static_cast<void>(VS::test_support::Required(
+        extract::ConvertDiscModels(root.Root(), false)));
+    static_cast<void>(VS::test_support::Required(
+        extract::ConvertDiscWeapons(root.Root(), false)));
+    static_cast<void>(VS::test_support::Required(
+        extract::ConvertDiscArchetypes(root.Root(), false)));
+    auto manifest = Manifest();
+    Register(manifest, content::kItemOutputId,
+             {content::kItemConverterName, content::kItemConverterVersion},
+             content::kItemSource);
+    Register(manifest, content::kActionOutputId,
+             content::kActionCatalogConverter, content::kActionSource);
+    Register(
+        manifest, content::kMaterialOutputId,
+        {content::kMaterialConverterName, content::kMaterialConverterVersion},
+        content::kActionSource);
+    Register(manifest, "zone.stale", {"znd-tables", 17}, "MAP/ZONE001.ZND");
+    manifest.outputs.back().source_sha256.assign(64, '0');
+    REQUIRE(extract::WriteConversionManifest(root.Root(), manifest));
+    sources.zones.push_back(Stamp("MAP/ZONE001.ZND"));
+    Reload();
+  }
+
+  content::SourceDependency Stamp(std::string_view path) const {
+    const auto source =
+        VS::test_support::Required(extract::ReadSource(root.Root(), path));
+    return {source.path, extract::HashOf(source)};
+  }
+
+  content::ConversionManifest Manifest() const {
+    auto manifest = VS::test_support::Required(
+        content::LoadConversionManifest(root.Root()));
+    if (!manifest) FAIL("Missing dependency fixture manifest");
+    return std::move(*manifest);
+  }
+
+  void Register(content::ConversionManifest& manifest, std::string_view id,
+                content::ConverterVersion converter, std::string_view path) {
+    const auto source = Stamp(path);
+    const auto file = std::string(id) + ".fixture";
+    const std::string text = "not a native catalog";
+    WriteFile(root.Root() / file, std::as_bytes(std::span(text)));
+    manifest.converters[std::string(converter.name)] = converter.version;
+    manifest.outputs.push_back({.id = std::string(id),
+                                .source = source.source,
+                                .source_sha256 = source.source_sha256,
+                                .converter = std::string(converter.name),
+                                .files = {file},
+                                .dependencies = {},
+                                .note = {},
+                                .alias_of = {}});
+  }
+
+  void Reload() {
+    store = VS::test_support::Required(
+        content::DataStore::LoadResources(root.Root()));
+    sources.archetypes.clear();
+    for (const auto id : {"archetype.map.z001u00", "archetype.map.z001u01"}) {
+      sources.archetypes.emplace(
+          id, VS::test_support::Required(
+                  content::LoadActorArchetypeDefinition(*store, id)));
+    }
+  }
+
+  auto Collect() const {
+    if (!store) FAIL("Missing dependency fixture store");
+    return extract::CollectEnemyGraphDependencies(
+        *store, sources,
+        {battle, executable, store->Entries(), items, actions, {}}, graph);
+  }
+};
+
+TEST_CASE("Enemy graph source closure retains originals without old catalogs",
+          "[enemy-graph-dependencies]") {
+  GraphDependencyFixture fixture;
+  const auto first = VS::test_support::Required(fixture.Collect());
+  std::vector<content::SourceDependency> expected;
+  for (const auto path :
+       {"BATTLE/BATTLE.PRG", "MAP/Z001U00.ZUD", "MAP/Z001U01.ZUD",
+        "MAP/ZONE001.ZND", "MENU/ITEMNAME.BIN", "OBJ/4F.SHP", "OBJ/4F_BT1.SEQ",
+        "SLUS_010.40"}) {
+    expected.push_back(fixture.Stamp(path));
+  }
+  CHECK(first == expected);
+  CHECK(VS::test_support::Required(fixture.Collect()) == first);
+  CHECK_FALSE(fs::exists(fixture.root.Root() / ".cache" / "catalog.sqlite"));
+}
+
+void SelectGraphDependency(GraphDependencyFixture& fixture, bool animation) {
+  if (animation) {
+    fixture.graph.tables.push_back(
+        {{content::EnemyActionTableSpec(), "unused.csv"},
+         {{"actions.fixture.0", "actions.fixture", "0", "none",
+           "animation.obj.50_bt1", "disabled"}}});
+  } else {
+    fixture.graph.tables.push_back(
+        {{content::EnemyActorBindingTableSpec(), "unused.csv"},
+         {{"enemy.fixture", "79", "model.obj.50", "disabled"}}});
+  }
+}
+
+TEST_CASE(
+    "Enemy graph source closure follows selected secondary models and banks",
+    "[enemy-graph-dependencies]") {
+  const bool animation = GENERATE(false, true);
+  GraphDependencyFixture fixture;
+  SelectGraphDependency(fixture, animation);
+  fixture.graph.dependencies.push_back("OBJ/50.SHP");
+  const auto dependencies = VS::test_support::Required(fixture.Collect());
+  CHECK(std::ranges::find(dependencies, fixture.Stamp("OBJ/50.SHP")) !=
+        dependencies.end());
+  CHECK(std::ranges::find(dependencies, fixture.Stamp("OBJ/50_BT1.SEQ")) !=
+        dependencies.end());
+  CHECK(std::ranges::find(dependencies, fixture.Stamp("OBJ/4F.SHP")) !=
+        dependencies.end());
+}
+
+TEST_CASE("Enemy graph dependency changes refuse collection until restored",
+          "[enemy-graph-dependencies]") {
+  const bool missing = GENERATE(false, true);
+  GraphDependencyFixture fixture;
+  SelectGraphDependency(fixture, true);
+  const auto original = VS::test_support::Required(fixture.Collect());
+  const auto bank = VS::test_support::Required(
+      extract::ReadSource(fixture.root.Root(), "OBJ/50_BT1.SEQ"));
+  const auto path = fixture.root.Root() / "disc" / "OBJ" / "50_BT1.SEQ";
+  if (missing) {
+    REQUIRE(fs::remove(path));
+  } else {
+    auto changed = bank.bytes;
+    changed.back() ^= std::byte{1};
+    WriteFile(path, changed);
+  }
+  const auto refused = fixture.Collect();
+  if (refused) FAIL("Changed bank dependency accepted");
+  CHECK(refused.error().contains("50_BT1.SEQ"));
+  WriteFile(path, bank.bytes);
+  CHECK(VS::test_support::Required(fixture.Collect()) == original);
+}
+
+TEST_CASE("Enemy graph source closure authenticates snapshots before reuse",
+          "[enemy-graph-dependencies]") {
+  const std::string failure =
+      GENERATE("changed", "missing", "module-snapshot", "zone-conflict",
+               "unclaimed", "archetype-snapshot");
+  CAPTURE(failure);
+  GraphDependencyFixture fixture;
+  if (failure == "changed") {
+    auto source = VS::test_support::Required(
+        extract::ReadSource(fixture.root.Root(), "MAP/ZONE001.ZND"));
+    source.bytes.back() ^= std::byte{1};
+    WriteFile(fixture.root.Root() / "disc" / "MAP" / "ZONE001.ZND",
+              source.bytes);
+  }
+  if (failure == "missing") {
+    fs::remove(fixture.root.Root() / "disc" / "MAP" / "ZONE001.ZND");
+  }
+  if (failure == "module-snapshot") fixture.battle.bytes.back() ^= std::byte{1};
+  if (failure == "zone-conflict") {
+    fixture.sources.zones.push_back({"MAP/ZONE001.ZND", std::string(64, '1')});
+  }
+  if (failure == "unclaimed") {
+    fixture.graph.dependencies.push_back("owner-extra.bin");
+  }
+  if (failure == "archetype-snapshot") {
+    auto& snapshot = fixture.sources.archetypes.begin()->second;
+    auto changed =
+        std::make_shared<content::ActorArchetypeDefinition>(*snapshot);
+    changed->header.model_id = 0;
+    snapshot = std::move(changed);
+  }
+  const auto refused = fixture.Collect();
+  if (refused) FAIL("Inconsistent source collection accepted");
+  CHECK_FALSE(refused.error().empty());
+}
+
+TEST_CASE(
+    "Enemy graph source closure retains logical and physical alias claims",
+    "[enemy-graph-dependencies]") {
+  GraphDependencyFixture fixture;
+  auto manifest = fixture.Manifest();
+  auto owner = std::ranges::find(manifest.outputs, "model.obj.4f",
+                                 &content::ConversionOutput::id);
+  if (owner == manifest.outputs.end()) FAIL("Missing model owner");
+  owner->dependencies.push_back(fixture.Stamp("owner-extra.bin"));
+  auto alias = *owner;
+  alias.id = "model.fixture-alias";
+  alias.alias_of = owner->id;
+  alias.files.clear();
+  alias.dependencies.push_back(fixture.Stamp("alias-extra.bin"));
+  std::ranges::sort(alias.dependencies, {}, &content::SourceDependency::source);
+  manifest.outputs.push_back(std::move(alias));
+  REQUIRE(extract::WriteConversionManifest(fixture.root.Root(), manifest));
+  const auto path =
+      fixture.root.Root() / content::kArchetypeDirectory / "Z001U01.json";
+  auto json = VS::test_support::Required(
+      content::ParseJsonText(ReadModel(path), "second archetype"));
+  json["body"] = {{"model", "model.fixture-alias"}};
+  const auto text = content::FormatJsonText(json);
+  WriteFile(path, std::as_bytes(std::span(text)));
+  fixture.Reload();
+  const auto dependencies = VS::test_support::Required(fixture.Collect());
+  for (const auto extra : {"owner-extra.bin", "alias-extra.bin"}) {
+    CHECK(std::ranges::find(dependencies, fixture.Stamp(extra)) !=
+          dependencies.end());
+  }
 }
 
 TEST_CASE("Typed archetype failures leave earlier snapshots intact",
