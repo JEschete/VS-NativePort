@@ -2,7 +2,7 @@
 
 ## Current state
 
-Implementation worktree based on `88ffb29f6807b9009f8beaa64c8d4a8712808a20`.
+Implementation worktree based on `f387e085c58371dfae6d8f3ceda77942e9f8bc62`.
 The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including blockers.
 It remains open. Fixing revisions and verification evidence belong on
@@ -42,6 +42,10 @@ independent native adoption work.
   Existing graphs without the import snapshot require explicit migration.
   `VS.Extract enemies` now accepts explicit source-binding CSV/schema inputs;
   it does not invent semantic identities or join automatic extraction yet.
+- `vs.zone` v1 defines native room/enemy membership, explicit texture/palette
+  identities and independent music/wave-bank references. Its strict reader
+  requires typed resource validation. This is a definition contract, not
+  store loading, source publication or production zone adoption.
 - Shared text has per-ID ownership and complete per-owner hashes.
   `PrepareTextContributions` is its sole writer; shared-source changes require
   coordinated owner updates. The graph entry point refuses inconsistent claims.
@@ -61,10 +65,15 @@ required where a verified shared contract suffices.
 Explicit-identity publication now includes isolated full-corpus publication,
 reload and stable repeats. Do not equate its test identities with production
 naming or treat publication as issue completion.
-Source identity-map intake is verified. Next integrate native Zone membership,
-environment and room-owned Spawn bindings. Replace live ZND/template rebuilding
-with immutable definitions and independent mutable instances, keeping original
-reconstruction offline. Migrate persisted semantic identities with consumers.
+Source identity-map intake is verified; its
+[CI and evidence](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7496737676)
+are published. Continue from the native Zone definition contract into concrete
+resource/store loading, source publication and room-owned Spawn bindings. Music
+and wave-bank assets resolve separately: the original music ID passes through
+the audio wave-bank map, not an identity mapping.
+Replace live ZND/template rebuilding with immutable definitions and independent
+mutable instances, keeping original reconstruction offline. Migrate persisted
+semantic identities with consumers.
 
 Semantic curation remains open. The
 [complete emitted-row comparison](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7493769464)
@@ -119,7 +128,7 @@ adoption and verification. #142 verified movement, not offensive combat.
 - EC-04-T-ZND remains active. Existing zone tables build `ZndTemplate` bytes;
   `ConvertedZones` rebuilds ZND for `RoomLoadingLive`; spawning starts from
   `CharacterInit`, and CombatLab reads raw templates.
-- Native Zone/environment and room-owned Spawn contracts, production spawning,
+- Concrete native Zone/environment loading and room-owned Spawn contracts, production spawning,
   mutable equipment, AI/actions, death/drop, bestiary, script and CombatLab
   adoption remain incomplete.
 - Production archetypes still rebuild ZUD; SHP/WEP geometry checks use encoders.

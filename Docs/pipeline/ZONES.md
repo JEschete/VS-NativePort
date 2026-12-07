@@ -2,7 +2,13 @@
 
 [Asset pipeline index](../ASSET_PIPELINE.md)
 
-### 6.9 Zones (ZND → CSV tables, #199, #517)
+### 6.9 Zones (#199, #517)
+
+The [native zone definition contract](ZONE_DEFINITIONS.md) is a partial
+[#199](https://github.com/JEschete/VS-NativePort/issues/199) implementation.
+The source conversion and runtime compatibility tables below remain active.
+
+#### Source conversion and compatibility tables
 
 A `MAP\ZONE*.ZND` is what the room loader reads when the zone changes (`Content/ZndFile.hpp`; the game's `_loadZnd`). Its 0x1C-byte header holds the room table, enemy section and texture section (each as offset and size) and the zone's music id. A reserved word follows, zero in every file. The sections are packed back to back to the end of the file:
 - **Room table:** (sector, read size) per slot; an empty slot is (0, 0).
@@ -189,11 +195,9 @@ tracking from that run, not evidence that previously untracked dependencies were
   hashes are stale ("convert the models first");
 - a required dependency missing from the extracted files or the raw source inventory.
 
-**Runtime.** The room loader's zone read (`RoomLoadingLive`, `BeginConvertedZoneRead`) fills the block the disc read
-would have filled from `Content::LoadConvertedZone` and never reads the zone file. It completes in the requesting
-update. This is **EC-04-T-ZND**, not completion of #199: the native input is still repacked in memory for an
-original-layout consumer. Replace that path with typed zone/enemy definitions; do not make its byte-sized block the
-native authoring or allocation limit.
+**Runtime.** `RoomLoadingLive::BeginConvertedZoneRead` rebuilds ZND with `LoadConvertedZone`, without reading the
+original file, and completes in the requesting update. This is **EC-04-T-ZND**, not #199 completion.
+Replace it with typed definitions; its byte-sized block must not limit native authoring or allocation.
 - The cache compares captured CSV contents, including `battle\actions.csv`, not timestamps or sizes.
   Changed inputs are parsed from that same snapshot; a failed reload returns an error without replacing
   the last valid immutable records ([#568](https://github.com/JEschete/VS-NativePort/issues/568)).

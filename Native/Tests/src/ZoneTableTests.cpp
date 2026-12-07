@@ -22,6 +22,8 @@
 #include "Battle/Ai/GroundNavigation.hpp"
 #include "Content/ActionCatalog.hpp"
 #include "Content/CatalogTable.hpp"
+#include "Content/JsonText.hpp"
+#include "Content/ZoneDefinition.hpp"
 #include "Content/ZoneTables.hpp"
 #include "Extract/ConverterBatch.hpp"
 #include "Extract/RoomNaming.hpp"
@@ -264,7 +266,163 @@ Texts WithCategories(const std::array<std::string_view, 3>& categories) {
   return texts;
 }
 
+content::ZoneDefinition SampleNativeZone() {
+  return {
+      .id = "zone.training-yard",
+      .rooms = {"room.sparring-floor", "room.equipment-store"},
+      .enemies = {"enemy.training-guard", "enemy.training-guard-veteran"},
+      .textures = {"image.training-yard.stone"},
+      .palettes = {"image.training-yard.daylight"},
+      .music = "asset.training-yard.music",
+      .wave_bank = "asset.training-yard.instruments",
+  };
+}
+
+using ZoneRequest = std::pair<content::ZoneReferenceKind, std::string>;
+
+struct ZoneResourceWorld {
+  std::vector<ZoneRequest> requests;
+  std::vector<std::string> unavailable;
+
+  content::ZoneReferenceResolver Resolver() {
+    return [this](content::ZoneReferenceKind kind,
+                  std::string_view id) -> std::expected<void, std::string> {
+      requests.emplace_back(kind, id);
+      if (std::ranges::find(unavailable, id) != unavailable.end()) {
+        return std::unexpected(std::format("unavailable resource {}", id));
+      }
+      return {};
+    };
+  }
+};
+
 }  // namespace
+
+TEST_CASE(
+    "Native zones retain named membership and separate environment bindings",
+    "[native-zone][content-json]") {
+  ZoneResourceWorld resources;
+  const auto original = SampleNativeZone();
+  const auto json = Required(content::ZoneJson(original));
+  CHECK(json == VS::test_support::JsonFixture("zones/zone.json"));
+  const auto zone =
+      Required(content::ZoneOf(json, resources.Resolver(), "zone.json"));
+  CHECK(zone == original);
+  CHECK(content::FormatJsonText(Required(content::ZoneJson(zone))) ==
+        content::FormatJsonText(json));
+  const std::vector<ZoneRequest> expected{
+      {content::ZoneReferenceKind::kRoom, "room.sparring-floor"},
+      {content::ZoneReferenceKind::kRoom, "room.equipment-store"},
+      {content::ZoneReferenceKind::kEnemy, "enemy.training-guard"},
+      {content::ZoneReferenceKind::kEnemy, "enemy.training-guard-veteran"},
+      {content::ZoneReferenceKind::kTexture, "image.training-yard.stone"},
+      {content::ZoneReferenceKind::kPalette, "image.training-yard.daylight"},
+      {content::ZoneReferenceKind::kMusic, "asset.training-yard.music"},
+      {content::ZoneReferenceKind::kWaveBank,
+       "asset.training-yard.instruments"},
+  };
+  CHECK(resources.requests == expected);
+}
+
+TEST_CASE("Native zone null audio and empty membership need no source slots",
+          "[native-zone][content-json]") {
+  ZoneResourceWorld resources;
+  content::ZoneDefinition original;
+  original.id = "zone.empty-courtyard";
+  const auto json = Required(content::ZoneJson(original));
+  CHECK(json["music"].is_null());
+  CHECK(json["wave_bank"].is_null());
+  CHECK(Required(content::ZoneOf(json, resources.Resolver(), "zone.json")) ==
+        original);
+  CHECK(resources.requests.empty());
+  CHECK(ErrorOf(content::ZoneOf(json, {}, "zone.json"))
+            .contains("zone resource resolver is required"));
+}
+
+TEST_CASE("Native zone structural errors fail before resource lookup",
+          "[native-zone][content-json]") {
+  const std::vector<std::pair<std::string, content::JsonDocument>> edits{
+      {"schema", "vs.zone-old"},
+      {"schema_version", 2},
+      {"id", "enemy.training-guard"},
+      {"rooms", content::JsonDocument::array({"room."})},
+      {"enemies", content::JsonDocument::array({1})},
+      {"textures", "image.training-yard.stone"},
+      {"palettes", content::JsonDocument::array({"image.Invalid"})},
+      {"music", "asset..invalid"},
+      {"wave_bank", 11},
+      {"room_slots", 2},
+  };
+  for (const auto& [key, value] : edits) {
+    CAPTURE(key);
+    ZoneResourceWorld resources;
+    auto json = Required(content::ZoneJson(SampleNativeZone()));
+    json[key] = value;
+    const auto result =
+        content::ZoneOf(json, resources.Resolver(), "zone.json");
+    CHECK_FALSE(result.has_value());
+    CHECK(ErrorOf(result).contains("zone.json"));
+    CHECK(resources.requests.empty());
+  }
+}
+
+TEST_CASE("Native zones require every declaration and unique membership",
+          "[native-zone][content-json]") {
+  const auto original = Required(content::ZoneJson(SampleNativeZone()));
+  for (const auto& [key, value] : original.items()) {
+    CAPTURE(key);
+    ZoneResourceWorld resources;
+    auto missing = original;
+    missing.erase(key);
+    CHECK_FALSE(content::ZoneOf(missing, resources.Resolver(), "zone.json")
+                    .has_value());
+    if (value.is_array()) {
+      auto duplicate = original;
+      duplicate[key].push_back(value[0]);
+      CHECK(
+          ErrorOf(content::ZoneOf(duplicate, resources.Resolver(), "zone.json"))
+              .contains("duplicate reference"));
+    }
+    CHECK(resources.requests.empty());
+  }
+}
+
+TEST_CASE("Native zone resource failures identify the exact binding",
+          "[native-zone][content-json]") {
+  const auto original = Required(content::ZoneJson(SampleNativeZone()));
+  for (const auto& [key, value] : original.items()) {
+    if (key == "schema" || key == "schema_version" || key == "id") continue;
+    const std::string id =
+        (value.is_array() ? value[0] : value).get<std::string>();
+    ZoneResourceWorld resources;
+    resources.unavailable.push_back(id);
+    const auto result =
+        content::ZoneOf(original, resources.Resolver(), "zone.json");
+    CHECK_FALSE(result.has_value());
+    CHECK(ErrorOf(result).contains(std::format("zone.json.{}", key)));
+    CHECK(ErrorOf(result).contains(std::format("unavailable resource {}", id)));
+  }
+}
+
+TEST_CASE("Native zone membership is not a byte selector or fixed name slot",
+          "[native-zone][content-json]") {
+  auto original = SampleNativeZone();
+  original.id = "zone.a-native-training-yard-with-a-long-descriptive-name";
+  original.enemies.clear();
+  for (std::size_t index = 0; index < 300; ++index) {
+    original.enemies.push_back(
+        std::format("enemy.synthetic-variant-{}", index));
+  }
+  ZoneResourceWorld resources;
+  const auto json = Required(content::ZoneJson(original));
+  auto loaded =
+      Required(content::ZoneOf(json, resources.Resolver(), "zone.json"));
+  CHECK(loaded == original);
+  loaded.enemies.front() = "enemy.independently-edited";
+  CHECK(original.enemies.front() == "enemy.synthetic-variant-0");
+  original.enemies.push_back(original.enemies.front());
+  CHECK(ErrorOf(content::ZoneJson(original)).contains("duplicate reference"));
+}
 
 TEST_CASE("Zone template columns cover every bit once",
           "[content-tables][znd]") {

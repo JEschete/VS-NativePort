@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vs-nativeport/schemas/zones/zone.schema.json",
+  "title": "Native zone membership and environment",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "schema_version", "id", "rooms", "enemies", "textures", "palettes", "music", "wave_bank"],
+  "properties": {
+    "schema": { "const": "vs.zone" },
+    "schema_version": { "const": 1 },
+    "id": { "type": "string", "pattern": "^zone\\.[a-z0-9._-]+$" },
+    "display_name": { "type": "string" },
+    "rooms": {
+      "description": "Room membership, not source room slots or placements.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^room\\.[a-z0-9._-]+$" }
+    },
+    "enemies": {
+      "description": "Available immutable enemy definitions; placements and conditions belong to rooms.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^enemy\\.[a-z0-9._-]+$" }
+    },
+    "textures": {
+      "description": "Texture image identities. Array position is not an upload address or texture slot.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^image\\.[a-z0-9._-]+$" }
+    },
+    "palettes": {
+      "description": "Palette image identities, distinct from derived previews.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^image\\.[a-z0-9._-]+$" }
+    },
+    "music": {
+      "description": "Explicit music asset, or no music. Not an original numeric music selector.",
+      "anyOf": [{ "$ref": "#/$defs/asset" }, { "type": "null" }]
+    },
+    "wave_bank": {
+      "description": "Explicit sample bank asset, resolved independently of music, or no bank.",
+      "anyOf": [{ "$ref": "#/$defs/asset" }, { "type": "null" }]
+    }
+  },
+  "$defs": {
+    "asset": { "type": "string", "pattern": "^asset\\.[a-z0-9_-]+(\\.[a-z0-9_-]+)*$" }
+  }
+}
