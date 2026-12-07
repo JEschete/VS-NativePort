@@ -2,13 +2,11 @@
 
 ## Current state
 
-Starting revision: `main` at `cb424c836084acca3c8042fc19768853695b6616`.
+Implementation revision: `main` at `2df10fa4b747125f7a5b03cfce13ace041b5cb9c`.
 The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including blockers.
 It remains open. Publication, exact-revision CI and verification evidence belong
 on [the issue](https://github.com/JEschete/VS-NativePort/issues/199).
-The [complete-definition grouping checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7486959291)
-is published.
 
 - Maintained-code prerequisites #559/#531/#572, dependency tracking #567,
   zone/model freshness #568/#571, optional-reference preservation #569 and
@@ -65,14 +63,10 @@ is published.
   selection and enemy registration/ownership checks for pending manifests,
   including other registered families patched by current layers.
   Runtime loading retains source freshness and typed graph validation.
-- `PrepareTextContributions` is the sole shared text writer; duplicate
-  owners/IDs and inconsistent source hashes fail before publication.
-  Composite per-owner source hashes now participate in edit preservation and
-  complete registration; import-only ownership v2 reads v1 without losing edits.
-  Shared-source changes require all affected owners in the prepared batch.
-  [Composite text evidence](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7489960433).
-  [#578](https://github.com/JEschete/VS-NativePort/issues/578#issuecomment-7489566501)
-  is closed: dependency ordering is independent of contributor insertion.
+- `PrepareTextContributions` alone writes shared text, preserving authored edits
+  by complete per-owner source claims. Shared-source changes require all affected
+  owners together. See [the text contract](pipeline/TEXT.md); dependency ordering
+  [#578](https://github.com/JEschete/VS-NativePort/issues/578) is closed.
 - [#576](https://github.com/JEschete/VS-NativePort/issues/576#issuecomment-7488107369) is closed:
   bounded file rollback and Windows path/staging collision refusals, not crash
   recovery or a transaction spanning separate writer calls.
@@ -80,22 +74,29 @@ is published.
   `PublishPreparedBatches`: pending files and manifest share one rollback batch,
   with metadata checks and post-commit stale removal. Save-text and bestiary use
   it; older callback-based converters retain their publication path.
-  [#581](https://github.com/JEschete/VS-NativePort/issues/581) makes the shared
-  authoring guard compare primary/dependency paths and hashes before replacement.
+  [#581](https://github.com/JEschete/VS-NativePort/issues/581#issuecomment-7493178260)
+  is closed: authoring ownership compares primary/dependency paths and hashes.
 - [#579](https://github.com/JEschete/VS-NativePort/issues/579) preserves
   bank reference identities; [#580](https://github.com/JEschete/VS-NativePort/issues/580)
   preserves declared model IDs across file aliases. Both blockers are closed.
 
-## Work in progress and next step
+## Current blocker and next step
 
 Continue #199 using its bounded #200/#58/#47 handoffs and the
 [data contracts](plan/DATA_CONTRACTS.md). Do not require whole neighboring-issue
 closure where a verified shared contract suffices, or weaken #199's own gates.
 
-Corpus reload uses test identities, not production authoring names. The
-[naming investigation](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7492616621)
-has unresolved collisions; no positional fallback is approved.
-Supply semantic species/enemy/body-plan IDs and connect source composition to the
+Corpus reload uses test identities. The
+[complete emitted-row comparison](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7493769464)
+still leaves semantic identities unresolved. The owner was unavailable;
+no positional fallback or neutral disambiguation is approved. Continue
+evidence-backed visual/script curation without collapsing kind/model identities.
+Noesis' Open dialog stopped responding to accessibility capture; no model was
+viewed. Manual closure is needed before retrying that UI. Workshop sessions
+are closed, the temporary native probe is removed, and Release is rebuilt.
+The issue records local observations and the retained reproducer.
+
+Then supply semantic species/enemy/body-plan IDs and connect composition to the
 existing conversion/manifest pipeline. `CollectEnemyGraphDependencies` supplies
 authenticated original/resource/shared-input hashes without old graph catalogs.
 Wire these into prepared graph/text ownership; preserve authored edits and stable
