@@ -667,7 +667,7 @@ void SetTemplateCell(const content::TableSpec& spec, ArmorCells& cells,
   const auto columns = spec.columns;
   const auto found =
       std::ranges::find(columns, name, &content::ColumnSpec::name);
-  if (found == columns.end()) FAIL("Unknown equipment fixture column");
+  if (found == columns.end()) FAIL("Unknown template fixture column");
   cells.at(static_cast<std::size_t>(found - columns.begin())) = value;
 }
 
@@ -1104,12 +1104,49 @@ std::vector<ArmorCells> EnemyRows() {
   return {std::move(child), std::move(base)};
 }
 
-content::EnemyCatalog Enemies(std::span<const ArmorCells> rows) {
-  auto catalog = content::EnemyCatalog::Parse(
+using EnemyTexts = std::array<std::string, content::kEnemyCatalogTableCount>;
+
+std::vector<ArmorCells> EnemyPartRows() {
+  std::vector<ArmorCells> rows;
+  const auto& spec = content::EnemyPartTableSpec();
+  for (const std::string_view part : {"head", "sense", "core"}) {
+    ArmorCells row(spec.columns.size(), "0");
+    SetTemplateCell(spec, row, "id", "stats.training." + std::string(part));
+    SetTemplateCell(spec, row, "enemy", "enemy.training");
+    SetTemplateCell(spec, row, "part", part);
+    SetTemplateCell(spec, row, "hp", part == "sense" ? "0" : "70000");
+    SetTemplateCell(spec, row, "agility_defense_bonus", "-400");
+    SetTemplateCell(spec, row, "chain_evasion", "128");
+    SetTemplateCell(spec, row, "type_edged", "-250");
+    SetTemplateCell(spec, row, "affinity_water", "900");
+    rows.push_back(std::move(row));
+  }
+  return rows;
+}
+
+EnemyTexts EnemyFixture(std::span<const ArmorCells> rows) {
+  return {
       content::FormatTable(content::EnemyTableSpec(), rows),
-      EnemyDependencies(), SpeciesNames(), SpeciesBody);
+      content::FormatTable(content::EnemyPartTableSpec(), EnemyPartRows()),
+      "id,enemy,source_part,target_part,percent\n"
+      "share.head.head,enemy.training,head,head,100\n"
+      "share.head.core,enemy.training,head,core,200\n",
+  };
+}
+
+content::EnemyCatalogTexts EnemyViews(const EnemyTexts& texts) {
+  return {texts[0], texts[1], texts[2]};
+}
+
+content::EnemyCatalog Enemies(const EnemyTexts& texts) {
+  auto catalog = content::EnemyCatalog::Parse(
+      EnemyViews(texts), EnemyDependencies(), SpeciesNames(), SpeciesBody);
   if (!catalog) FAIL(catalog.error());
   return std::move(*catalog);
+}
+
+content::EnemyCatalog Enemies(std::span<const ArmorCells> rows) {
+  return Enemies(EnemyFixture(rows));
 }
 
 const content::EnemyDefinition& Enemy(const content::EnemyCatalog& catalog,
@@ -1120,16 +1157,29 @@ const content::EnemyDefinition& Enemy(const content::EnemyCatalog& catalog,
   return *definition;
 }
 
+const content::EnemyPartDefinition& EnemyPart(
+    const content::EnemyCatalog& catalog, std::string_view enemy,
+    std::string_view part) {
+  const auto& definition = Enemy(catalog, enemy);
+  const auto found = std::ranges::find(definition.parts, part,
+                                       &content::EnemyPartDefinition::part);
+  if (found == definition.parts.end()) FAIL("Missing enemy body part");
+  return *found;
+}
+
 void WriteEnemies(const WorkshopRecipeRoot& root) {
-  const auto source = content::EnemyCatalogSource();
-  auto path = root.Root() / source.file;
-  Write(path, content::FormatTable(source.spec, EnemyRows()));
-  path.replace_extension(".schema.json");
-  Write(path, content::FormatTableSchema(source.spec));
+  const auto sources = content::EnemyCatalogSources();
+  const auto texts = EnemyFixture(EnemyRows());
+  for (std::size_t index = 0; index < sources.size(); ++index) {
+    auto path = root.Root() / sources[index].file;
+    Write(path, texts[index]);
+    path.replace_extension(".schema.json");
+    Write(path, content::FormatTableSchema(sources[index].spec));
+  }
 }
 
 content::CatalogDatabase EnemyDatabase(const WorkshopRecipeRoot& root) {
-  const std::array sources{content::EnemyCatalogSource()};
+  const auto sources = content::EnemyCatalogSources();
   const std::array identities{
       content::CatalogIdentitySource{"species", {"species.training"}},
       content::CatalogIdentitySource{"loadouts", {"loadout.training"}},
@@ -1152,6 +1202,164 @@ content::EnemyCatalog EnemiesFromDatabase(
   return std::move(*catalog);
 }
 }  // namespace
+
+TEST_CASE(
+    "Enemy part statistics preserve zero HP signed ratings and body order",
+    "[enemy-parts][enemy-catalog]") {
+  const auto catalog = Enemies(EnemyRows());
+  const auto& parts = Enemy(catalog, "enemy.training").parts;
+  if (parts.size() != 3) FAIL("Incorrect body part count");
+  CHECK(parts[0].part == "core");
+  CHECK(parts[1].part == "sense");
+  CHECK(parts[2].part == "head");
+  CHECK(parts[1].hp == 0);
+  CHECK(parts[2].hp == 70000);
+  CHECK(parts[2].agility_defense_bonus == -400);
+  CHECK(parts[2].types[2] == -250);
+  CHECK(parts[2].affinities[4] == 900);
+}
+
+TEST_CASE("Enemy part maps merge individual fields and explicit zero overrides",
+          "[enemy-parts][enemy-catalog]") {
+  auto parts = EnemyPartRows();
+  const auto& spec = content::EnemyPartTableSpec();
+  ArmorCells override_row(spec.columns.size());
+  SetTemplateCell(spec, override_row, "id", "stats.child.head");
+  SetTemplateCell(spec, override_row, "enemy", "enemy.child");
+  SetTemplateCell(spec, override_row, "part", "head");
+  SetTemplateCell(spec, override_row, "hp", "0");
+  SetTemplateCell(spec, override_row, "type_edged", "0");
+  parts.insert(parts.begin(), std::move(override_row));
+  auto texts = EnemyFixture(EnemyRows());
+  texts[1] = content::FormatTable(spec, parts);
+  const auto catalog = Enemies(texts);
+  const auto& head = EnemyPart(catalog, "enemy.child", "head");
+  CHECK(head.hp == 0);
+  CHECK(head.types[2] == 0);
+  CHECK(head.agility_defense_bonus == -400);
+  CHECK(head.affinities[4] == 900);
+  CHECK(EnemyPart(catalog, "enemy.child", "core").hp == 70000);
+  CHECK(EnemyPart(catalog, "enemy.training", "head").hp == 70000);
+}
+
+TEST_CASE("Damage shares retain direction over-100 values and target order",
+          "[enemy-parts][enemy-catalog]") {
+  auto texts = EnemyFixture(EnemyRows());
+  texts[2] +=
+      "share.child.head.core,enemy.child,head,core,0\n"
+      "share.child.head.head,enemy.child,head,head,\n"
+      "share.child.core.head,enemy.child,core,head,70\n";
+  const auto catalog = Enemies(texts);
+  const auto& base = EnemyPart(catalog, "enemy.training", "head");
+  const auto& child = EnemyPart(catalog, "enemy.child", "head");
+  const std::vector<content::EnemyDamageShare> base_shares{{"core", 200},
+                                                           {"head", 100}};
+  const std::vector<content::EnemyDamageShare> child_shares{{"core", 0},
+                                                            {"head", 100}};
+  CHECK(base.damage_shares == base_shares);
+  CHECK(child.damage_shares == child_shares);
+  const auto& reverse = EnemyPart(catalog, "enemy.child", "core").damage_shares;
+  if (reverse.size() != 1) FAIL("Missing reverse share");
+  CHECK(reverse[0].target_part == "head");
+  CHECK(reverse[0].percent == 70);
+  CHECK(EnemyPart(catalog, "enemy.training", "core").damage_shares.empty());
+}
+
+TEST_CASE(
+    "Enemy parts require known owners unique keys and complete body plans",
+    "[enemy-parts][enemy-catalog]") {
+  auto parts = EnemyPartRows();
+  const auto& spec = content::EnemyPartTableSpec();
+  std::string_view expected;
+  SECTION("Missing required body part") {
+    parts.erase(parts.begin());
+    expected = "missing statistics";
+  }
+  SECTION("Orphan override") {
+    SetTemplateCell(spec, parts[0], "enemy", "enemy.deleted");
+    expected = "missing enemy owner";
+  }
+  SECTION("Repeated semantic key under a different row ID") {
+    auto duplicate = parts[0];
+    SetTemplateCell(spec, duplicate, "id", "stats.duplicate");
+    parts.push_back(std::move(duplicate));
+    expected = "duplicate part binding";
+  }
+  SECTION("Unknown additional part") {
+    auto extra = parts[0];
+    SetTemplateCell(spec, extra, "id", "stats.extra");
+    SetTemplateCell(spec, extra, "part", "missing-part");
+    parts.push_back(std::move(extra));
+    expected = "unknown body-plan part";
+  }
+  auto texts = EnemyFixture(EnemyRows());
+  texts[1] = content::FormatTable(spec, parts);
+  const auto refused = content::EnemyCatalog::Parse(
+      EnemyViews(texts), EnemyDependencies(), SpeciesNames(), SpeciesBody);
+  if (refused) FAIL("Invalid part relationship was accepted");
+  CHECK(refused.error().contains(expected));
+}
+
+TEST_CASE("Enemy part fields reject missing values and invalid numeric domains",
+          "[enemy-parts][enemy-catalog]") {
+  const auto [column, value] = GENERATE(table<std::string, std::string>({
+      {"hp", ""},
+      {"hp", "-1"},
+      {"hp", "4294967296"},
+      {"chain_evasion", "256"},
+      {"agility_defense_bonus", "-2147483649"},
+      {"type_edged", "2147483648"},
+  }));
+  auto parts = EnemyPartRows();
+  SetTemplateCell(content::EnemyPartTableSpec(), parts[0], column, value);
+  auto texts = EnemyFixture(EnemyRows());
+  texts[1] = content::FormatTable(content::EnemyPartTableSpec(), parts);
+  const auto refused = content::EnemyCatalog::Parse(
+      EnemyViews(texts), EnemyDependencies(), SpeciesNames(), SpeciesBody);
+  if (refused) FAIL("Invalid part field was accepted");
+  CHECK(refused.error().contains(column));
+  CHECK(refused.error().contains("enemy-parts.csv"));
+}
+
+TEST_CASE(
+    "Damage shares reject duplicate pairs missing owners and unknown parts",
+    "[enemy-parts][enemy-catalog]") {
+  const auto extra =
+      GENERATE("share.duplicate,enemy.training,head,core,0\n",
+               "share.orphan,enemy.deleted,head,core,0\n",
+               "share.source,enemy.training,missing,core,0\n",
+               "share.target,enemy.training,core,missing,0\n",
+               "share.empty,enemy.training,core,head,\n",
+               "share.overflow,enemy.training,core,head,4294967296\n");
+  auto texts = EnemyFixture(EnemyRows());
+  texts[2] += extra;
+  const auto refused = content::EnemyCatalog::Parse(
+      EnemyViews(texts), EnemyDependencies(), SpeciesNames(), SpeciesBody);
+  if (refused) FAIL("Invalid damage-share relationship was accepted");
+  CHECK(refused.error().contains("enemy-damage-shares.csv"));
+}
+
+TEST_CASE("Enemy part and damage-share patches precede inheritance through SQL",
+          "[enemy-parts][enemy-catalog][catalog-layers]") {
+  const WorkshopRecipeRoot root;
+  WriteEnemies(root);
+  Layers(root);
+  const auto original = EnemiesFromDatabase(EnemyDatabase(root));
+  Write(root.Root() / "mod" / content::kEnemyPartsPath,
+        "id,enemy,part,hp\n"
+        "stats.training.head,enemy.training,head,80000\n"
+        "stats.child.head,enemy.child,head,0\n");
+  Write(root.Root() / "mod" / content::kEnemyDamageSharesPath,
+        "id,percent\nshare.head.core,0\n");
+  const auto changed = EnemiesFromDatabase(EnemyDatabase(root));
+  CHECK(EnemyPart(original, "enemy.training", "head").hp == 70000);
+  CHECK(EnemyPart(changed, "enemy.training", "head").hp == 80000);
+  CHECK(EnemyPart(changed, "enemy.child", "head").hp == 0);
+  const auto& shares = EnemyPart(changed, "enemy.child", "head").damage_shares;
+  if (shares.size() != 2) FAIL("Inherited share map is incomplete");
+  CHECK(shares[0].percent == 0);
+  CHECK(shares[1].percent == 100);
+}
 
 TEST_CASE(
     "Enemy scalars inherit without narrow storage and preserve explicit zeros",
@@ -1219,8 +1427,8 @@ TEST_CASE("Enemy loading rejects incomplete invalid and missing dependencies",
   auto rows = EnemyRows();
   SetEnemyCell(rows[1], column, value);
   const auto refused = content::EnemyCatalog::Parse(
-      content::FormatTable(content::EnemyTableSpec(), rows),
-      EnemyDependencies(), SpeciesNames(), SpeciesBody);
+      EnemyViews(EnemyFixture(rows)), EnemyDependencies(), SpeciesNames(),
+      SpeciesBody);
   if (refused) FAIL("Invalid enemy was accepted");
   CHECK(refused.error().contains(column));
   CHECK(refused.error().contains("enemies.csv"));
@@ -1233,8 +1441,7 @@ TEST_CASE("Enemy binding validates the current body and equipment graph",
   const auto overridden = Enemies(rows);
   CHECK(Enemy(overridden, "enemy.child").archetype == "archetype.altered");
   const auto refused = content::EnemyCatalog::Parse(
-      content::FormatTable(content::EnemyTableSpec(), rows),
-      EnemyDependencies(), SpeciesNames(),
+      EnemyViews(EnemyFixture(rows)), EnemyDependencies(), SpeciesNames(),
       [](std::string_view id) -> std::expected<std::size_t, std::string> {
         if (id == "archetype.altered") return 2;
         return SpeciesBody(id);
@@ -1247,8 +1454,8 @@ TEST_CASE("Enemy binding validates the current body and equipment graph",
                    std::string_view("weapon.training").size(), "weapon.other");
   dependencies.equipment = Assemblies(texts);
   const auto stale = content::EnemyCatalog::Parse(
-      content::FormatTable(content::EnemyTableSpec(), EnemyRows()),
-      std::move(dependencies), SpeciesNames(), SpeciesBody);
+      EnemyViews(EnemyFixture(EnemyRows())), std::move(dependencies),
+      SpeciesNames(), SpeciesBody);
   if (stale) FAIL("Stale loadout was accepted by the enemy loader");
   CHECK(stale.error().contains("weapon.training"));
 }

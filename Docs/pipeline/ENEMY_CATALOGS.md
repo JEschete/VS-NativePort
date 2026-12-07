@@ -2,12 +2,12 @@
 
 [Zone pipeline, section 6.9](ZONES.md)
 
-## Enemy scalar graph
+## Enemy definitions
 
-`Content::EnemyCatalog` owns inherited scalar enemy definitions and their species/body-plan,
+`Content::EnemyCatalog` owns inherited enemy scalars/part maps and their species/body-plan,
 equipment, loadout and loot catalogs. This is a partial EnemyDef implementation under
-[#199](https://github.com/JEschete/VS-NativePort/issues/199): part statistics, mobility/target
-part references, action/animation bindings, DP-splash maps and AI parameters are still pending.
+[#199](https://github.com/JEschete/VS-NativePort/issues/199): mobility/target
+part references, action/animation bindings and AI parameters are still pending.
 It is not yet a source converter, production `DataStore` registration or actor builder.
 
 `catalogs/enemies/enemies.csv` has these columns:
@@ -38,10 +38,37 @@ and body dependencies revalidate even on a SQL cache hit; body resolution is reu
 one load. Missing references, incomplete rows, cycles, incompatible bodies and equipment/loot
 graphs fail with source-row context before publication.
 
-`EnemyCatalogSource` registers the schema with the existing layer/SQLite compiler. Dense enemy
+`EnemyCatalogSources` registers the enemy, part and damage-share schemas with the existing
+layer/SQLite compiler. Dense enemy
 handles are catalog-owned; copying a snapshot retains its handles, unrelated catalogs reject
 them, and loading new layers does not mutate an earlier snapshot. The future complete enemy
 loader must finish the pending graph checks before production cache publication/adoption.
+
+### Named-part statistics and directed damage shares
+
+| Table | Columns | Contract |
+|---|---|---|
+| `catalogs/enemies/enemy-parts.csv` | `id,enemy,part,hp,agility_defense_bonus,chain_evasion,type_none,type_blunt,type_edged,type_piercing,affinity_physical,affinity_air,affinity_fire,affinity_earth,affinity_water,affinity_light,affinity_dark` | Named-part statistics; every resolved body-plan part must have complete values, including zero-HP or unnamed parts. |
+| `catalogs/enemies/enemy-damage-shares.csv` | `id,enemy,source_part,target_part,percent` | Directed part HP/armor-DP damage shares for splash-distributing action categories. Unlisted pairs contribute zero. |
+
+Both maps use the enemy scalar table's validated inheritance graph after layer merging.
+Parts merge by semantic `part`, with only nonblank fields overriding the parent. Shares merge by
+the directed `(source_part,target_part)` pair; blank inherits a present share and zero explicitly
+clears its contribution. Duplicate keys under different row IDs and unknown enemy owners are
+errors. Patch removal deletes the authored override, so an inherited value may reappear.
+
+Final part statistics follow body-plan order, not CSV or lexical key order. HP is unsigned 32-bit;
+agility defense and the four type/seven affinity ratings are signed 32-bit. Chain evasion remains
+`0..255` because its gameplay unit is 1/255: `ChainHitChance` computes the base percentage as
+`(255-value)*100/255` before the separately applied hit modifiers. This bound is a probability
+scale, not a storage-width claim. No zero-HP or unnamed part is silently removed.
+
+Every damage-share endpoint must exist in the resolved body plan, including zero-valued rows.
+Shares are sparse and ordered by the target body's part order; loading does not allocate a dense
+part-count-squared matrix. Values may exceed 100 and need not sum to 100. `DistributeHitLimbDamage`
+applies the source part's shares to each target's HP and armor DP for the native splash categories;
+the actor's HP loses the original hit once. Other action categories retain their even, selected-part
+or no-distribution rules. These catalogs do not change that runtime code yet.
 
 ## Species
 

@@ -2,7 +2,7 @@
 
 ## Current state
 
-Verified code revision: `main` at `69073daa85b7d182671f9b9515247300a6965df8`.
+Verified code revision: `main` at `a327a95fa07c5d64b8111ad6498796087f30116a`.
 The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including its blockers.
 It remains open: catalog prerequisites do not establish production enemy or typed zone adoption.
@@ -73,11 +73,15 @@ The [binding checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#is
 adds `ValidateEnemyBinding`: actual equipment-snapshot revalidation, named-part
 checks and refusal of positive drops from absent equipment or blade-only weapons. Zero-chance
 absent slots remain valid. This validator does not execute loot or provide production adoption.
-Current work is `EnemyCatalog`, which integrates the validator with owned species/loadout/loot/
+The [enemy scalar checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7469101637)
+adds `EnemyCatalog`, integrating the validator with owned species/loadout/loot/
 equipment dependencies and inherited initial stats, movement and status scalars, native-text
-name overrides and body-validated archetype overrides. It is not the complete EnemyDef model:
-part stats, mobility/target references, actions/animations, DP-splash maps and AI parameters remain.
-Next complete those models and Spawn loading, then source producers and adoption.
+name overrides and body-validated archetype overrides.
+Current work adds inherited named-part statistics and directed DP-splash maps, using the same
+enemy inheritance graph and requiring complete body-plan coverage. Zero-HP parts remain present;
+damage shares stay sparse, preserve direction and need not sum to 100.
+This is not the complete EnemyDef model: mobility/target references, actions/animations and AI
+parameters remain. Next complete those models and Spawn loading, then source producers and adoption.
 Final supplied part stats must not receive material bonuses again. Mutable instances belong to the existing
 player equipment system.
 

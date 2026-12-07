@@ -1,5 +1,7 @@
 #pragma once
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <optional>
@@ -10,11 +12,22 @@
 
 #include "Content/EnemyLootCatalog.hpp"
 #include "Content/EquipmentTemplateCatalog.hpp"
+#include "Content/GameplayDomains.hpp"
 #include "Content/SpeciesCatalog.hpp"
 
 namespace VS::Content {
 
 inline constexpr std::string_view kEnemiesPath{"catalogs/enemies/enemies.csv"};
+inline constexpr std::string_view kEnemyPartsPath{
+    "catalogs/enemies/enemy-parts.csv",
+};
+inline constexpr std::string_view kEnemyDamageSharesPath{
+    "catalogs/enemies/enemy-damage-shares.csv",
+};
+inline constexpr std::size_t kEnemyCatalogTableCount = 3;
+using EnemyCatalogTexts =
+    // NOLINTNEXTLINE(whitespace/indent_namespace): wrapped array alias.
+    std::array<std::string_view, kEnemyCatalogTableCount>;
 
 struct EnemyInitialStats {
   std::uint32_t hp = 0;
@@ -35,8 +48,26 @@ struct EnemyMovement {
   bool operator==(const EnemyMovement&) const = default;
 };
 
-// The scalar/relational portion of an enemy definition. Part statistics,
-// action bindings and AI parameters are not yet implemented here.
+struct EnemyDamageShare {
+  std::string target_part;
+  std::uint32_t percent = 0;
+  bool operator==(const EnemyDamageShare&) const = default;
+};
+
+struct EnemyPartDefinition {
+  std::string part;
+  std::uint32_t hp = 0;
+  std::int32_t agility_defense_bonus = 0;
+  std::uint32_t chain_evasion = 0;
+  std::array<std::int32_t, kDamageTypes.size()> types{};
+  std::array<std::int32_t, kPartAffinities.size()> affinities{};
+  // Sparse, in body-plan target order. An unlisted pair contributes zero.
+  std::vector<EnemyDamageShare> damage_shares;
+  bool operator==(const EnemyPartDefinition&) const = default;
+};
+
+// Action bindings, mobility/target part references and AI parameters are not
+// yet implemented here.
 struct EnemyDefinition {
   std::string id;
   SpeciesRef species;
@@ -47,6 +78,7 @@ struct EnemyDefinition {
   EnemyInitialStats stats;
   EnemyMovement movement;
   std::uint32_t status_immunities = 0;
+  std::vector<EnemyPartDefinition> parts;
 };
 
 struct EnemyRef {
@@ -64,8 +96,9 @@ struct EnemyCatalogDependencies {
 
 class EnemyCatalog {
  public:
+  // Texts follow EnemyCatalogSources: enemies, part stats, damage shares.
   [[nodiscard]] static std::expected<EnemyCatalog, std::string> Parse(
-      std::string_view text, EnemyCatalogDependencies dependencies,
+      const EnemyCatalogTexts& texts, EnemyCatalogDependencies dependencies,
       const NativeTextCatalog& names, const SpeciesBodyResolver& resolve_body);
   [[nodiscard]] static std::expected<EnemyCatalog, std::string> Load(
       const CatalogDatabase& database, EnemyCatalogDependencies dependencies,
@@ -80,8 +113,9 @@ class EnemyCatalog {
   [[nodiscard]] const EnemyDefinition* Get(EnemyRef ref) const;
 
  private:
+  using Rows = std::array<std::vector<TableRow>, kEnemyCatalogTableCount>;
   [[nodiscard]] static std::expected<EnemyCatalog, std::string> FromRows(
-      std::span<const TableRow> rows, EnemyCatalogDependencies dependencies,
+      const Rows& rows, EnemyCatalogDependencies dependencies,
       const NativeTextCatalog& names, const SpeciesBodyResolver& resolve_body);
 
   EnemyCatalogDependencies m_dependencies_;
@@ -91,6 +125,9 @@ class EnemyCatalog {
 };
 
 [[nodiscard]] const TableSpec& EnemyTableSpec();
-[[nodiscard]] CatalogTableSource EnemyCatalogSource();
+[[nodiscard]] const TableSpec& EnemyPartTableSpec();
+[[nodiscard]] const TableSpec& EnemyDamageShareTableSpec();
+[[nodiscard]] std::array<CatalogTableSource, kEnemyCatalogTableCount>
+EnemyCatalogSources();
 
 }  // namespace VS::Content

@@ -8,8 +8,10 @@
 #include <functional>
 #include <limits>
 #include <map>
+#include <set>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "Content/EquipmentTemplateFields.hpp"
 #include "Content/GameplayDomains.hpp"
@@ -43,6 +45,22 @@ enum Column : std::size_t {
   kImmunities,
 };
 using BodyCounts = std::map<std::string, std::size_t, std::less<>>;
+constexpr std::size_t kOwner = 1;
+constexpr std::size_t kPart = 2;
+constexpr std::size_t kPartHp = 3;
+constexpr std::size_t kPartAgility = 4;
+constexpr std::size_t kPartChain = 5;
+constexpr std::size_t kPartTypes = 6;
+constexpr std::size_t kPartAffinitiesColumn = 10;
+constexpr std::size_t kShareTarget = 3;
+constexpr std::size_t kSharePercent = 4;
+using PartRows = std::map<std::string, TableRow, std::less<>>;
+using ShareRows = std::map<std::pair<std::string, std::string>, TableRow>;
+struct JoinedRows {
+  PartRows parts;
+  ShareRows shares;
+};
+using RowGroups = std::vector<std::vector<const TableRow*>>;
 
 constexpr ColumnSpec Ref(std::string_view name, std::string_view target,
                          std::string_view description, bool clearable = false) {
@@ -68,6 +86,162 @@ ColumnSpec Flags(std::string_view name, std::span<const EnumValue> domain,
 std::uint64_t NextToken() {
   static std::atomic<std::uint64_t> next{1};
   return next.fetch_add(1, std::memory_order_relaxed);
+}
+
+std::expected<RowGroups, std::string> GroupJoinedRows(
+    const TableInheritance& enemies, std::span<const TableRow> rows,
+    std::span<const std::size_t> key_columns) {
+  std::map<std::string_view, std::size_t> owners;
+  for (std::size_t index = 0; index < enemies.rows.size(); ++index) {
+    owners.emplace(enemies.rows[index].cells[kId], index);
+  }
+  RowGroups groups(enemies.rows.size());
+  std::set<std::pair<std::size_t, std::vector<std::string_view>>> keys;
+  for (const auto& row : rows) {
+    const auto owner = owners.find(row.cells[kOwner]);
+    if (owner == owners.end()) {
+      return std::unexpected(
+          CellError(row.source, row.line, "enemy",
+                    "missing enemy owner '" + row.cells[kOwner] + "'"));
+    }
+    std::vector<std::string_view> key;
+    for (const auto column : key_columns) key.emplace_back(row.cells[column]);
+    if (!keys.emplace(owner->second, std::move(key)).second) {
+      return std::unexpected(
+          CellError(row.source, row.line, "enemy",
+                    "duplicate part binding for '" + row.cells[kOwner] + "'"));
+    }
+    groups[owner->second].push_back(&row);
+  }
+  return groups;
+}
+
+TableRow MergeFields(const TableRow& override_row, const TableRow* parent,
+                     std::size_t first_value) {
+  auto merged = override_row;
+  if (parent != nullptr) {
+    for (std::size_t column = first_value; column < merged.cells.size();
+         ++column) {
+      if (merged.cells[column].empty()) {
+        merged.cells[column] = parent->cells[column];
+        merged.values[column] = parent->values[column];
+      }
+    }
+  }
+  return merged;
+}
+
+std::expected<std::vector<JoinedRows>, std::string> InheritJoinedRows(
+    const TableInheritance& enemies, std::span<const TableRow> parts,
+    std::span<const TableRow> shares) {
+  constexpr std::array kPartKey{kPart};
+  constexpr std::array kShareKey{kPart, kShareTarget};
+  const auto part_groups = GroupJoinedRows(enemies, parts, kPartKey);
+  if (!part_groups) return std::unexpected(part_groups.error());
+  const auto share_groups = GroupJoinedRows(enemies, shares, kShareKey);
+  if (!share_groups) return std::unexpected(share_groups.error());
+  std::vector<JoinedRows> result(enemies.rows.size());
+  for (const auto index : enemies.order) {
+    auto& joined = result[index];
+    if (const auto parent = enemies.parents[index]) joined = result[*parent];
+    for (const auto* row : (*part_groups)[index]) {
+      const auto found = joined.parts.find(row->cells[kPart]);
+      auto merged = MergeFields(
+          *row, found == joined.parts.end() ? nullptr : &found->second,
+          kPartHp);
+      joined.parts[row->cells[kPart]] = std::move(merged);
+    }
+    for (const auto* row : (*share_groups)[index]) {
+      const auto key = std::pair{row->cells[kPart], row->cells[kShareTarget]};
+      const auto found = joined.shares.find(key);
+      auto merged = MergeFields(
+          *row, found == joined.shares.end() ? nullptr : &found->second,
+          kSharePercent);
+      joined.shares[key] = std::move(merged);
+    }
+  }
+  return result;
+}
+
+std::expected<EnemyPartDefinition, std::string> ReadPart(const TableRow& row) {
+  const auto columns = EnemyPartTableSpec().columns;
+  for (std::size_t column = kPartHp; column < columns.size(); ++column) {
+    if (row.cells[column].empty()) {
+      return std::unexpected(
+          CellError(row.source, row.line, columns[column].name,
+                    "required after enemy part inheritance"));
+    }
+  }
+  return EnemyPartDefinition{
+      .part = row.cells[kPart],
+      .hp = static_cast<std::uint32_t>(row.values[kPartHp]),
+      .agility_defense_bonus =
+          static_cast<std::int32_t>(row.values[kPartAgility]),
+      .chain_evasion = static_cast<std::uint32_t>(row.values[kPartChain]),
+      .types = equipment_fields::Ratings<kDamageTypes.size()>(row, kPartTypes),
+      .affinities = equipment_fields::Ratings<kPartAffinities.size()>(
+          row, kPartAffinitiesColumn),
+      .damage_shares = {}};
+}
+
+using PartIndices = std::map<std::string, std::size_t, std::less<>>;
+
+std::expected<void, std::string> BindDamageShares(
+    std::vector<EnemyPartDefinition>& parts, const PartIndices& indices,
+    const ShareRows& shares) {
+  for (const auto& [key, row] : shares) {
+    const auto source = indices.find(key.first);
+    const auto target = indices.find(key.second);
+    if (source == indices.end() || target == indices.end()) {
+      return std::unexpected(
+          CellError(row.source, row.line, "source_part",
+                    std::format("unknown body-plan pair '{}' -> '{}'",
+                                key.first, key.second)));
+    }
+    if (row.cells[kSharePercent].empty()) {
+      return std::unexpected(
+          CellError(row.source, row.line, "percent",
+                    "required after damage-share inheritance"));
+    }
+    parts[source->second].damage_shares.push_back(
+        {key.second, static_cast<std::uint32_t>(row.values[kSharePercent])});
+  }
+  for (auto& part : parts) {
+    std::ranges::sort(part.damage_shares, {},
+                      [&](const EnemyDamageShare& share) {
+                        return indices.at(share.target_part);
+                      });
+  }
+  return {};
+}
+
+std::expected<std::vector<EnemyPartDefinition>, std::string> ResolveParts(
+    const TableRow& enemy, const BodyPlanDefinition& plan,
+    const JoinedRows& joined) {
+  std::vector<EnemyPartDefinition> parts;
+  PartIndices indices;
+  for (const auto& body_part : plan.parts) {
+    const auto found = joined.parts.find(body_part.part);
+    if (found == joined.parts.end()) {
+      return std::unexpected(CellError(
+          enemy.source, enemy.line, "species",
+          "missing statistics for body part '" + body_part.part + "'"));
+    }
+    auto part = ReadPart(found->second);
+    if (!part) return std::unexpected(part.error());
+    indices.emplace(body_part.part, parts.size());
+    parts.push_back(std::move(*part));
+  }
+  for (const auto& [key, row] : joined.parts) {
+    if (!indices.contains(key)) {
+      return std::unexpected(CellError(row.source, row.line, "part",
+                                       "unknown body-plan part '" + key + "'"));
+    }
+  }
+  if (auto valid = BindDamageShares(parts, indices, joined.shares); !valid) {
+    return std::unexpected(valid.error());
+  }
+  return parts;
 }
 
 std::expected<void, std::string> CheckComplete(const TableRow& row) {
@@ -137,7 +311,7 @@ void ReadStats(const TableRow& row, EnemyDefinition& definition) {
 std::expected<EnemyDefinition, std::string> ResolveEnemy(
     const TableRow& row, const EnemyCatalogDependencies& dependencies,
     const NativeTextCatalog& names, const SpeciesBodyResolver& resolve_body,
-    BodyCounts& bodies) {
+    BodyCounts& bodies, const JoinedRows& joined) {
   if (auto valid = CheckComplete(row); !valid) {
     return std::unexpected(valid.error());
   }
@@ -181,7 +355,8 @@ std::expected<EnemyDefinition, std::string> ResolveEnemy(
       .loadout = *loadout_ref,
       .loot = *loot_ref,
       .stats = {},
-      .movement = {}};
+      .movement = {},
+      .parts = {}};
   if (IsExplicitNoneReference(EnemyTableSpec().columns[kName],
                               row.cells[kName])) {
     definition.name.reset();
@@ -195,6 +370,9 @@ std::expected<EnemyDefinition, std::string> ResolveEnemy(
     return std::unexpected(valid.error());
   }
   ReadStats(row, definition);
+  auto parts = ResolveParts(row, *plan, joined);
+  if (!parts) return std::unexpected(parts.error());
+  definition.parts = std::move(*parts);
   return definition;
 }
 
@@ -262,21 +440,119 @@ const TableSpec& EnemyTableSpec() {
   return spec;
 }
 
+const TableSpec& EnemyPartTableSpec() {
+  using equipment_fields::Quantity;
+  using equipment_fields::Rating;
+  static constexpr std::array kColumns{
+      ColumnSpec{.name = "id",
+                 .type = ColumnType::kId,
+                 .references = {},
+                 .description = "Stable patch identity for the part override."},
+      ColumnSpec{.name = "enemy",
+                 .type = ColumnType::kReference,
+                 .references = "enemies",
+                 .description = "Enemy owning this named-part override."},
+      ColumnSpec{
+          .name = "part",
+          .type = ColumnType::kId,
+          .references = {},
+          .description =
+              "Semantic body-plan part; evaluation follows body-plan order."},
+      Quantity("hp",
+               "Initial part hit points; zero does not discard the part."),
+      Rating("agility_defense_bonus",
+             "Signed addition to agility or intelligence in limb hit-chance "
+             "calculations."),
+      ColumnSpec{.name = "chain_evasion",
+                 .minimum = 0,
+                 .maximum = 255,
+                 .references = {},
+                 .description = "Evasion in 1/255 units; base chain hit chance "
+                                "is (255-value)*100/255 percent.",
+                 .optional = true},
+      Rating("type_none", "Untyped defense contribution in percentage points."),
+      Rating("type_blunt", "Blunt defense contribution in percentage points."),
+      Rating("type_edged", "Edged defense contribution in percentage points."),
+      Rating("type_piercing",
+             "Piercing defense contribution in percentage points."),
+      Rating("affinity_physical",
+             "Physical defense contribution in percentage points."),
+      Rating("affinity_air", "Air defense contribution in percentage points."),
+      Rating("affinity_fire",
+             "Fire defense contribution in percentage points."),
+      Rating("affinity_earth",
+             "Earth defense contribution in percentage points."),
+      Rating("affinity_water",
+             "Water defense contribution in percentage points."),
+      Rating("affinity_light",
+             "Light defense contribution in percentage points."),
+      Rating("affinity_dark",
+             "Dark defense contribution in percentage points."),
+  };
+  static constexpr TableSpec kSpec{.name = "enemy-parts",
+                                   .description =
+                                       "Inherited named-part statistics; maps "
+                                       "merge by part, fields by presence.",
+                                   .columns = kColumns,
+                                   .key = kKey};
+  return kSpec;
+}
+
+const TableSpec& EnemyDamageShareTableSpec() {
+  static constexpr std::array kColumns{
+      ColumnSpec{.name = "id",
+                 .type = ColumnType::kId,
+                 .references = {},
+                 .description =
+                     "Stable patch identity for this directed damage share."},
+      ColumnSpec{.name = "enemy",
+                 .type = ColumnType::kReference,
+                 .references = "enemies",
+                 .description = "Enemy owning this damage-share override."},
+      ColumnSpec{.name = "source_part",
+                 .type = ColumnType::kId,
+                 .references = {},
+                 .description =
+                     "Body-plan part struck by a splash-distributing action."},
+      ColumnSpec{
+          .name = "target_part",
+          .type = ColumnType::kId,
+          .references = {},
+          .description =
+              "Body-plan part whose HP and armor DP receive this share."},
+      equipment_fields::Quantity(
+          "percent",
+          "Share of hit damage applied to the target part, not actor HP; may "
+          "exceed 100 and need not sum to 100. Unlisted pairs are zero."),
+  };
+  static constexpr TableSpec kSpec{
+      .name = "enemy-damage-shares",
+      .description =
+          "Inherited directed part damage shares for splash-distributing "
+          "action categories.",
+      .columns = kColumns,
+      .key = kKey};
+  return kSpec;
+}
+
 std::expected<EnemyCatalog, std::string> EnemyCatalog::FromRows(
-    std::span<const TableRow> rows, EnemyCatalogDependencies dependencies,
+    const Rows& rows, EnemyCatalogDependencies dependencies,
     const NativeTextCatalog& names, const SpeciesBodyResolver& resolve_body) {
   if (!resolve_body) return std::unexpected("enemies: missing body resolver");
-  if (rows.size() > std::numeric_limits<std::uint32_t>::max()) {
+  if (rows[0].size() > std::numeric_limits<std::uint32_t>::max()) {
     return std::unexpected("enemy catalog exceeds the native handle range");
   }
-  auto expanded = ExpandTableInheritance(EnemyTableSpec(), rows);
+  auto expanded = ResolveTableInheritance(EnemyTableSpec(), rows[0]);
   if (!expanded) return std::unexpected(expanded.error());
+  auto joined = InheritJoinedRows(*expanded, rows[1], rows[2]);
+  if (!joined) return std::unexpected(joined.error());
   EnemyCatalog catalog;
   catalog.m_dependencies_ = std::move(dependencies);
   BodyCounts bodies;
-  for (const auto& row : *expanded) {
+  for (std::size_t index = 0; index < expanded->rows.size(); ++index) {
     auto definition =
-        ResolveEnemy(row, catalog.m_dependencies_, names, resolve_body, bodies);
+        ResolveEnemy(expanded->rows[index], catalog.m_dependencies_, names,
+                     resolve_body, bodies, (*joined)[index]);
     if (!definition) return std::unexpected(definition.error());
     catalog.m_by_id_.push_back(
         static_cast<std::uint32_t>(catalog.m_definitions_.size()));
@@ -290,19 +566,30 @@ std::expected<EnemyCatalog, std::string> EnemyCatalog::FromRows(
 }
 
 std::expected<EnemyCatalog, std::string> EnemyCatalog::Parse(
-    std::string_view text, EnemyCatalogDependencies dependencies,
+    const EnemyCatalogTexts& texts, EnemyCatalogDependencies dependencies,
     const NativeTextCatalog& names, const SpeciesBodyResolver& resolve_body) {
-  auto rows = ReadTable(EnemyTableSpec(), text, kEnemiesPath);
-  if (!rows) return std::unexpected(rows.error());
-  return FromRows(*rows, std::move(dependencies), names, resolve_body);
+  Rows rows;
+  const auto sources = EnemyCatalogSources();
+  for (std::size_t table = 0; table < sources.size(); ++table) {
+    auto parsed = ReadTable(sources[table].spec, texts[table],
+                            Platform::PathText(sources[table].file));
+    if (!parsed) return std::unexpected(parsed.error());
+    rows[table] = std::move(*parsed);
+  }
+  return FromRows(rows, std::move(dependencies), names, resolve_body);
 }
 
 std::expected<EnemyCatalog, std::string> EnemyCatalog::Load(
     const CatalogDatabase& database, EnemyCatalogDependencies dependencies,
     const NativeTextCatalog& names, const SpeciesBodyResolver& resolve_body) {
-  auto rows = database.Read(EnemyTableSpec());
-  if (!rows) return std::unexpected(rows.error());
-  return FromRows(*rows, std::move(dependencies), names, resolve_body);
+  Rows rows;
+  const auto sources = EnemyCatalogSources();
+  for (std::size_t table = 0; table < sources.size(); ++table) {
+    auto parsed = database.Read(sources[table].spec);
+    if (!parsed) return std::unexpected(parsed.error());
+    rows[table] = std::move(*parsed);
+  }
+  return FromRows(rows, std::move(dependencies), names, resolve_body);
 }
 
 std::optional<EnemyRef> EnemyCatalog::Find(std::string_view id) const {
@@ -324,8 +611,12 @@ const EnemyDefinition* EnemyCatalog::Get(EnemyRef ref) const {
   return &m_definitions_[ref.index];
 }
 
-CatalogTableSource EnemyCatalogSource() {
-  return {EnemyTableSpec(), Platform::Utf8Path(kEnemiesPath)};
+std::array<CatalogTableSource, kEnemyCatalogTableCount> EnemyCatalogSources() {
+  return {{
+      {EnemyTableSpec(), Platform::Utf8Path(kEnemiesPath)},
+      {EnemyPartTableSpec(), Platform::Utf8Path(kEnemyPartsPath)},
+      {EnemyDamageShareTableSpec(), Platform::Utf8Path(kEnemyDamageSharesPath)},
+  }};
 }
 
 }  // namespace VS::Content
