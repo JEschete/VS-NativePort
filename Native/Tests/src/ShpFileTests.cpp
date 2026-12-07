@@ -2653,12 +2653,7 @@ TEST_CASE("Typed archetypes retain their components after store teardown",
   CHECK(definition->body->shp.bones.size() == kSampleBones);
 }
 
-void EnlargeOwnAnimation(content::JsonDocument& json) {
-  auto document =
-      VS::test_support::Required(content::ActorArchetypeOf(json, "sample"));
-  auto* file = std::get_if<content::SeqFile>(&document.common_animation);
-  if (file == nullptr) FAIL("sample needs an own common bank");
-  auto& bank = file->bank;
+void EnlargeBankMotion(content::SeqBank& bank) {
   bank.motion.push_back(
       content::SeqUnread{.bytes = Bytes(70000, std::byte{1})});
   bank.motion.push_back(content::SeqTrack{.start = content::SeqStart::kVector,
@@ -2666,7 +2661,62 @@ void EnlargeOwnAnimation(content::JsonDocument& json) {
                                           .commands = {},
                                           .terminated = true});
   bank.clips.front().root = content::SeqOwn{.element = bank.motion.size() - 1};
+}
+
+void EnlargeOwnAnimation(content::JsonDocument& json) {
+  auto document =
+      VS::test_support::Required(content::ActorArchetypeOf(json, "sample"));
+  auto* file = std::get_if<content::SeqFile>(&document.common_animation);
+  if (file == nullptr) FAIL("sample needs an own common bank");
+  EnlargeBankMotion(file->bank);
   json = content::ActorArchetypeJson(document);
+}
+
+void EditNamedBank(const ModelRoot& root, const content::SeqBank& bank) {
+  root.EditGltf(
+      content::kShpModelDirectory, "4F", [&bank](content::JsonDocument& gltf) {
+        gltf["asset"]["extras"]["vs"]["sequences"][0]["animation"]["bank"] =
+            content::SeqBankJson(bank);
+      });
+}
+
+void CheckNamedBankRejectsMissingClip(const ModelRoot& root,
+                                      const content::DataStore& store,
+                                      content::SeqBank bank) {
+  bank.map.front() = static_cast<std::uint8_t>(bank.clips.size());
+  EditNamedBank(root, bank);
+  const auto invalid = content::LoadCharacterAnimationDefinition(
+      store, "animation.obj.4f_bt1", {});
+  REQUIRE_FALSE(invalid.has_value());
+  CHECK(invalid.error().contains("missing clip"));
+}
+
+TEST_CASE("Typed named banks exceed legacy map and motion-offset capacities",
+          "[content-models][model-definitions][native-owned-banks]") {
+  const bool large_map = GENERATE(true, false);
+  const ModelRoot root(
+      {{.path = std::string(kBankPath), .bytes = SampleSeq()},
+       {.path = "OBJ/4F.SHP", .bytes = OwningShp(ModelRoot::kFirstLba)}});
+  REQUIRE(root.Convert().characters.converted == 1);
+  auto expected = SampleBank();
+  if (large_map) {
+    expected.map.resize(300, std::uint8_t{0});
+  } else {
+    EnlargeBankMotion(expected);
+  }
+  EditNamedBank(root, expected);
+  content::DataStore::ScopedOverride restore;
+  REQUIRE(content::DataStore::Open(root.Root()).has_value());
+  const auto& store = *content::DataStore::Get();
+  const auto animation =
+      VS::test_support::Required(content::LoadCharacterAnimationDefinition(
+          store, "animation.obj.4f_bt1", {}));
+  CHECK(animation->animation.file.bank == expected);
+  const auto legacy = content::LoadConvertedSequence(store, root.Read(0));
+  REQUIRE_FALSE(legacy.has_value());
+  CHECK(legacy.error().contains(large_map ? "300 entries" : "motion offset"));
+  CheckNamedBankRejectsMissingClip(root, store, expected);
+  CHECK(animation->animation.file.bank.map.front() == 0);
 }
 
 TEST_CASE("Typed archetypes read native banks beyond legacy motion offsets",

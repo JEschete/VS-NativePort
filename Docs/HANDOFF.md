@@ -2,7 +2,7 @@
 
 ## Current state
 
-Verified base revision: `main` at `55f395f327b8a52a60c17061e1dfa13b1a1ea575`.
+Verified base revision: `main` at `8a58d94890254f53a7dd0e15402352b99661f859`.
 The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including its blockers.
 It remains open: catalog prerequisites do not establish production enemy or typed zone adoption.
@@ -40,7 +40,10 @@ for a verified shared contract or weaken #199's own gates.
 The archetype and concrete enemy-animation checkpoints have passed exact-revision CI.
 Actual archetype and bank producers feed the typed compatibility check even when SQL rows come from cache;
 [binding checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7472106836).
-Current work publishes the verified provenance relation and confirms its exact-revision CI.
+The provenance relation also passed exact-revision CI. Current work publishes native validation
+for model-owned named banks, removing their discarded SEQ encoding check;
+[named-bank checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7472665629).
+Confirm its exact-revision CI.
 Next implement the remaining consumed definition fields and native resource/catalog registration,
 room-owned Spawn loading, source conversion, all-zone reconciliation and production adoption.
 
@@ -60,7 +63,8 @@ game-module initialization; registration must not depend on an initialized BATTL
 global. Preserve the Content/Game boundary and validate the full dependency snapshot
 before publishing a compiled catalog or native resource.
 
-The shared SHP/SEQ and WEP decoders still use encoders for internal validation and embedded-bank storage.
+Named banks now use `ValidateSeqBank` in the shared model reader. The shared SHP and WEP
+decoders still use encoders for geometry validation and embedded-bank storage.
 The typed readers avoid reconstructing a container and parsing it again, but do not retire those
 constraints or the model/animation compatibility bridges. Complete that separation before claiming
 native model/playback adoption; do not treat the new APIs alone as #200/#203/#205 completion.

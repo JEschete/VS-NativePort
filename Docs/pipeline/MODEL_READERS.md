@@ -18,7 +18,11 @@ cache and does not require unrelated conversion families to be complete.
 
 The readers then decode current authored inputs and check manifest identity.
 Animation reads also validate the owning model and the bank's registered ID.
-The shared model decoder checks every owned bank against its actual bone count.
+The shared model decoder checks every owned bank against its actual bone count,
+using `ValidateSeqBank` rather than an encoding attempt for named banks.
+Their maps may exceed the original 255-entry container field and their tracks
+may lie beyond legacy motion-offset capacity. Invalid clip/track references
+still fail before publication, including after an earlier valid cached read.
 This is not a general retargeting or cross-archetype skeleton-compatibility rule.
 
 The model cache compares captured inputs and event strides and parses that same
@@ -60,10 +64,12 @@ Archetype assembly uses this validator for inline and referenced banks.
 ## Open adoption limits
 
 These readers do not reconstruct a container and parse it again. The shared
-SHP/SEQ and WEP decoders still use legacy encoders for internal validation and
-embedded-bank storage, however. Removing those constraints, DataStore catalog
+SHP and WEP decoders still use legacy encoders for geometry validation and
+embedded-bank storage, however. Named SEQ banks no longer require that encoding
+when loaded as typed resources; explicit offline byte reconstruction retains
+its format limits. Removing the remaining constraints, DataStore catalog
 registration and production playback adoption remain open.
-The native inline-bank capacity fixture is not production beyond-limit evidence.
+The native inline/named-bank capacity fixtures are not production beyond-limit evidence.
 The new APIs do not retire the SHP, SEQ or ZUD compatibility bridges or complete
 [#200](https://github.com/JEschete/VS-NativePort/issues/200),
 [#203](https://github.com/JEschete/VS-NativePort/issues/203) or

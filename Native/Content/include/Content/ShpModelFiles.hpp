@@ -342,8 +342,9 @@ struct ModelMeshSpec {
     const ModelIdentity& model, std::string_view image_id);
 
 // The document `stem`'s files hold, checked against everything the payload
-// records; every bank must rebuild with `event_lengths` (the game's event
-// stride table). Errors name the file and the member or vertex at fault.
+// records. Named banks use native validation with `event_lengths` (the game's
+// event stride table); embedded banks still use encoded storage. Errors name
+// the file and the member or vertex at fault.
 [[nodiscard]] std::expected<ShpModelDocument, std::string> DecodeShpModelFiles(
     std::string_view stem, const ImageFileReader& read,
     std::span<const std::uint8_t> event_lengths);

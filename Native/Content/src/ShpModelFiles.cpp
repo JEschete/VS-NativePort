@@ -683,8 +683,10 @@ Check ReadSequences(const JsonMembers& members,
           "{}.source must sort after \"{}\"", bank.Where("animation"),
           document.sequences.back().animation.source));
     }
-    if (auto bytes = EncodeSeqFile(sequence->file, event_lengths); !bytes) {
-      return std::unexpected(std::format("{}: {}", item, bytes.error()));
+    if (auto valid = ValidateSeqBank(sequence->file.bank, sequence->file.bones,
+                                     event_lengths);
+        !valid) {
+      return std::unexpected(std::format("{}: {}", item, valid.error()));
     }
     document.sequences.push_back(
         {.id = std::move(*id), .animation = *std::move(sequence)});
