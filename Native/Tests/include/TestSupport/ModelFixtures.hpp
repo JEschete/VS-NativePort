@@ -78,6 +78,19 @@ struct PolygonSpec {
   return *std::move(result);
 }
 
+inline void CheckTypedShpDocument(const Content::ShpModelDocument& document,
+                                  Content::ShpFile original,
+                                  std::span<const std::uint8_t> event_lengths) {
+  std::optional<Content::SeqBank> bank;
+  if (!original.sequence.empty()) {
+    bank = Required(Content::DecodeSeqBank(
+        original.sequence, original.bones.size(), event_lengths));
+  }
+  original.sequence.clear();
+  CHECK(document.shp == original);
+  CHECK(document.embedded_sequence == bank);
+}
+
 // The semantic id room naming gives room file `source` (MAP/MAP009.MPD) from
 // the extracted files under `root`.
 [[nodiscard]] inline std::string NamedRoomId(const std::filesystem::path& root,

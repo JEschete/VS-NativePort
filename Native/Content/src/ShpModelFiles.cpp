@@ -621,19 +621,20 @@ Check ReadGeometryHeader(const JsonMembers& members, Payload& payload) {
 
 // The embedded bank, after the bones (ReadGeometryHeader).
 Check ReadSequence(const JsonMembers& members,
-                   std::span<const std::uint8_t> event_lengths, ShpFile& shp) {
+                   std::span<const std::uint8_t> event_lengths,
+                   ShpModelDocument& document) {
   auto value = members.Get("sequence");
   if (!value) return std::unexpected(value.error());
-  shp.sequence.clear();
+  document.embedded_sequence.reset();
   if ((*value)->is_null()) return {};
   auto bank = SeqBankOf(**value, members.Where("sequence"));
   if (!bank) return std::unexpected(bank.error());
-  auto bytes = EncodeSeqBank(*bank, shp.bones.size(), event_lengths);
-  if (!bytes) {
+  auto valid = ValidateSeqBank(*bank, document.shp.bones.size(), event_lengths);
+  if (!valid) {
     return std::unexpected(
-        std::format("{}: {}", members.Where("sequence"), bytes.error()));
+        std::format("{}: {}", members.Where("sequence"), valid.error()));
   }
-  shp.sequence = std::move(*bytes);
+  document.embedded_sequence = std::move(*bank);
   return {};
 }
 
@@ -984,7 +985,7 @@ Result<Payload> ReadPayload(const GltfFile& file,
     return std::unexpected(read.error());
   }
   if (auto read = FirstError({
-          ReadSequence(members, event_lengths, payload.document.shp),
+          ReadSequence(members, event_lengths, payload.document),
           ReadSequences(members, event_lengths, payload.document),
           ReadSequenceBankIds(members, payload.document),
       });
@@ -2341,20 +2342,19 @@ std::expected<Layout, std::string> ShpLayoutOf(const JsonDocument& layout) {
   return LayoutOf(layout, "layout");
 }
 
-std::expected<JsonDocument, std::string> ShpSequenceJson(
+std::expected<std::optional<SeqBank>, std::string> DecodeShpSequence(
     const ShpFile& shp, std::span<const std::uint8_t> event_lengths) {
-  if (shp.sequence.empty()) return Json(nullptr);
+  if (shp.sequence.empty()) return std::nullopt;
   auto bank = DecodeSeqBank(shp.sequence, shp.bones.size(), event_lengths);
   if (!bank) {
     return std::unexpected(
         std::format("the embedded SEQ bank: {}", bank.error()));
   }
-  return SeqBankJson(*bank);
+  return std::move(*bank);
 }
 
 JsonDocument ShpModelPayload(const ShpModelDocument& document,
-                             std::optional<std::size_t> sound_view,
-                             JsonDocument sequence) {
+                             std::optional<std::size_t> sound_view) {
   const ShpFile& shp = document.shp;
   Json payload = Json::object();
   payload["schema"] = std::string(kShpModelSchema);
@@ -2369,7 +2369,9 @@ JsonDocument ShpModelPayload(const ShpModelDocument& document,
   payload["bones"] = ShpBonesJson(shp);
   payload["sound"] = IndexJson(sound_view);
   payload["sequence_word"] = shp.sequence_word;
-  payload["sequence"] = std::move(sequence);
+  payload["sequence"] = document.embedded_sequence
+                            ? SeqBankJson(*document.embedded_sequence)
+                            : Json(nullptr);
   payload["texture"] = TexturePayload(document);
   Json sequences = Json::array();
   for (const ShpSequenceBankDocument& owned : document.sequences) {
@@ -2648,6 +2650,23 @@ std::expected<ShpModelDocument, std::string> LoadShpModelFiles(
     std::span<const std::uint8_t> event_lengths) {
   return DecodeShpModelFiles(stem, DirectoryFileReader(directory),
                              event_lengths);
+}
+
+std::expected<std::vector<std::byte>, std::string> EncodeShpModelDocument(
+    const ShpModelDocument& document,
+    std::span<const std::uint8_t> event_lengths) {
+  if (!document.shp.sequence.empty()) {
+    return std::unexpected(
+        "model document must store its embedded bank as typed data");
+  }
+  ShpFile shp = document.shp;
+  if (document.embedded_sequence) {
+    auto bytes = EncodeSeqBank(*document.embedded_sequence, shp.bones.size(),
+                               event_lengths);
+    if (!bytes) return std::unexpected(bytes.error());
+    shp.sequence = std::move(*bytes);
+  }
+  return EncodeShp(shp);
 }
 
 }  // namespace VS::Content

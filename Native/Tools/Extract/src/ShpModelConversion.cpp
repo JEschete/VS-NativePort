@@ -553,12 +553,12 @@ Json GltfOf(const ModelGltfSpec& spec, Json payload, GltfParts parts,
 
 // The model's own texture as image files named `stem`, if it has one. The
 // model starts `source_offset` bytes into its source file.
-Result<std::vector<ImageFile>> TextureFiles(const ShpModelDocument& document,
-                                            std::string_view stem,
-                                            std::size_t source_offset) {
+Result<std::vector<ImageFile>> TextureFiles(
+    const ShpModelDocument& document, std::string_view stem,
+    std::size_t source_offset, std::span<const std::uint8_t> event_lengths) {
   if (!document.shp.texture) return std::vector<ImageFile>{};
   const ShpTexture& texture = *document.shp.texture;
-  auto encoded = Content::EncodeShp(document.shp);
+  auto encoded = Content::EncodeShpModelDocument(document, event_lengths);
   if (!encoded) return std::unexpected(encoded.error());
   const std::size_t texture_bytes =
       kTextureHeaderBytes + (texture.palettes.size() * sizeof(std::uint16_t)) +
@@ -598,7 +598,7 @@ Check VerifyModel(const ShpModelDocument& document, std::string_view stem,
         std::format("{}: the converted model reads back to a different model",
                     source.path));
   }
-  auto encoded = Content::EncodeShp(decoded->shp);
+  auto encoded = Content::EncodeShpModelDocument(*decoded, lengths);
   if (!encoded) {
     return std::unexpected(std::format("{}: {}", source.path, encoded.error()));
   }
@@ -747,12 +747,18 @@ Result<ShpModelDocument> DocumentOf(const ShpConversion& conversion,
   }
   auto id = ShpModelIdForDiscPath(model.path);
   if (!id) return std::unexpected(id.error());
+  auto embedded = Content::DecodeShpSequence(*shp, conversion.events.lengths);
+  if (!embedded) {
+    return std::unexpected(std::format("{}: {}", model.path, embedded.error()));
+  }
+  shp->sequence.clear();
   ShpModelDocument document{.id = std::move(*id),
                             .source = model.path,
                             .source_sha256 = HashOf(model),
                             .image_id = {},
                             .lender_texture = lending.texture,
                             .shp = std::move(*shp),
+                            .embedded_sequence = std::move(*embedded),
                             .sequences = {},
                             .sequence_bank_ids = conversion.sequence_bank_ids};
   if (document.shp.texture) {
@@ -1157,10 +1163,17 @@ std::expected<std::vector<ImageFile>, std::string> EncodeShpModelFiles(
     std::string_view image_uri, std::span<const std::uint8_t> event_lengths,
     std::size_t source_offset) {
   const ShpFile& shp = document.shp;
-  auto sequence = Content::ShpSequenceJson(shp, event_lengths);
-  if (!sequence) {
+  if (!shp.sequence.empty()) {
     return std::unexpected(
-        std::format("{}: {}", document.source, sequence.error()));
+        "model document must store its embedded bank as typed data");
+  }
+  if (document.embedded_sequence) {
+    if (auto valid = Content::ValidateSeqBank(*document.embedded_sequence,
+                                              shp.bones.size(), event_lengths);
+        !valid) {
+      return std::unexpected(
+          std::format("{}: {}", document.source, valid.error()));
+    }
   }
   const ModelGltfSpec spec{
       .stem = stem,
@@ -1171,7 +1184,7 @@ std::expected<std::vector<ImageFile>, std::string> EncodeShpModelFiles(
       .payload =
           [&](const ModelViewAdder& add_view) {
             const std::optional<std::size_t> sound = add_view(shp.sound);
-            return Content::ShpModelPayload(document, sound, *sequence);
+            return Content::ShpModelPayload(document, sound);
           },
       .variants = {}};
   auto files = EncodeModelGltf(shp, spec);
@@ -1179,7 +1192,7 @@ std::expected<std::vector<ImageFile>, std::string> EncodeShpModelFiles(
     return std::unexpected(
         std::format("{}: {}", document.source, files.error()));
   }
-  auto texture = TextureFiles(document, stem, source_offset);
+  auto texture = TextureFiles(document, stem, source_offset, event_lengths);
   if (!texture) {
     return std::unexpected(
         std::format("{}: {}", document.source, texture.error()));

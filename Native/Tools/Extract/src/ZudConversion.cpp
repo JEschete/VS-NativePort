@@ -443,12 +443,19 @@ Result<OwnBody> OwnBodyOf(const ZudConversion& conversion, const ZudFile& zud,
   }
   auto id = ZudIdOf(path, kModelIdPrefix);
   if (!id) return std::unexpected(id.error());
+  auto embedded = Content::DecodeShpSequence(*shp, conversion.events.lengths);
+  if (!embedded) {
+    return std::unexpected(
+        std::format("{}: the body: {}", path, embedded.error()));
+  }
+  shp->sequence.clear();
   OwnBody own{.document = {.id = std::move(*id),
                            .source = path,
                            .source_sha256 = HashOf(conversion.zud),
                            .image_id = {},
                            .lender_texture = lender_texture,
                            .shp = std::move(*shp),
+                           .embedded_sequence = std::move(*embedded),
                            .sequences = {},
                            .sequence_bank_ids = {}},
               .image_uri = std::move(image_uri)};
@@ -477,7 +484,8 @@ Result<std::vector<std::byte>> VerifyOwnBody(
     return std::unexpected(std::format(
         "{}: the converted body reads back to a different model", path));
   }
-  auto encoded = Content::EncodeShp(decoded->shp);
+  auto encoded =
+      Content::EncodeShpModelDocument(*decoded, conversion.events.lengths);
   if (!encoded || *encoded != zud.Section(ZudSection::kBody)) {
     return std::unexpected(std::format(
         "{}: the converted body does not rebuild the source bytes", path));

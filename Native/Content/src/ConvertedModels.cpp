@@ -546,7 +546,7 @@ std::expected<std::vector<std::byte>, std::string> OwnBodyBytes(
                                        json, own.file, model->source,
                                        document.source));
   }
-  auto bytes = EncodeShp(model->shp);
+  auto bytes = EncodeShpModelDocument(*model, read.event_lengths);
   if (!bytes) {
     return std::unexpected(std::format("{}: {}", own.file, bytes.error()));
   }
@@ -676,8 +676,9 @@ std::expected<std::vector<std::byte>, std::string> LoadConvertedModel(
       LoadShpModel(store, found->source, found->location, read.event_lengths);
   if (!document) return std::unexpected(document.error());
   return RebuiltBytes(
-      found->source, **document,
-      [](const ShpModelDocument& model) { return EncodeShp(model.shp); });
+      found->source, **document, [&read](const ShpModelDocument& model) {
+        return EncodeShpModelDocument(model, read.event_lengths);
+      });
 }
 
 std::expected<std::vector<std::byte>, std::string> LoadConvertedWeapon(

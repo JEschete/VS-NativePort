@@ -131,7 +131,9 @@ struct ShpModelDocument {
   // A borrowed texture's size, which scales the UVs (the lender's file has
   // the texture itself).
   std::optional<ShpTextureSize> lender_texture;
+  // Geometry and source metadata; shp.sequence stays empty in a document.
   ShpFile shp;
+  std::optional<SeqBank> embedded_sequence;
   // The OBJ\*.SEQ banks the model owns, sorted by source, each for the
   // model's bones, named by stable ID.
   std::vector<ShpSequenceBankDocument> sequences;
@@ -186,19 +188,17 @@ using ShpLayoutBlock = std::array<std::byte, kShpLayoutBlockBytes>;
 [[nodiscard]] std::expected<ShpLayoutBlock, std::string> ShpLayoutOf(
     const JsonDocument& layout);
 
-// The embedded SEQ bank in the vs.actor-animation bank form, or null when the
-// model has none. `event_lengths` is the game's event stride table; the error
-// names what the bank cannot hold.
-[[nodiscard]] std::expected<JsonDocument, std::string> ShpSequenceJson(
-    const ShpFile& shp, std::span<const std::uint8_t> event_lengths);
+// Decodes the raw embedded bank for import; an empty sequence has no bank.
+// `event_lengths` is the game's event stride table.
+[[nodiscard]] std::expected<std::optional<SeqBank>, std::string>
+DecodeShpSequence(const ShpFile& shp,
+                  std::span<const std::uint8_t> event_lengths);
 
 // The payload asset.extras.vs holds for `document`, naming the buffer view
-// that holds its sound (nothing when it is empty) and holding `sequence`
-// (ShpSequenceJson) and the owned banks. The writer and reader share it, so
-// the schema has one definition.
+// that holds its sound (nothing when it is empty) and holding its typed
+// embedded and owned banks. The writer and reader share the schema definition.
 [[nodiscard]] JsonDocument ShpModelPayload(
-    const ShpModelDocument& document, std::optional<std::size_t> sound_view,
-    JsonDocument sequence);
+    const ShpModelDocument& document, std::optional<std::size_t> sound_view);
 
 // --- Shared by every model format whose glTF holds an ShpModel (SHP, WEP).
 
@@ -342,8 +342,8 @@ struct ModelMeshSpec {
     const ModelIdentity& model, std::string_view image_id);
 
 // The document `stem`'s files hold, checked against everything the payload
-// records. Named banks use native validation with `event_lengths` (the game's
-// event stride table); embedded banks still use encoded storage. Errors name
+// records. Banks use native validation with `event_lengths` (the game's
+// event stride table), without encoding them. Errors name
 // the file and the member or vertex at fault.
 [[nodiscard]] std::expected<ShpModelDocument, std::string> DecodeShpModelFiles(
     std::string_view stem, const ImageFileReader& read,
@@ -352,5 +352,10 @@ struct ModelMeshSpec {
 [[nodiscard]] std::expected<ShpModelDocument, std::string> LoadShpModelFiles(
     const std::filesystem::path& directory, std::string_view stem,
     std::span<const std::uint8_t> event_lengths);
+
+// Explicit legacy reconstruction, including the typed embedded bank.
+[[nodiscard]] std::expected<std::vector<std::byte>, std::string>
+EncodeShpModelDocument(const ShpModelDocument& document,
+                       std::span<const std::uint8_t> event_lengths);
 
 }  // namespace VS::Content

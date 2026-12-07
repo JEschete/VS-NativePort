@@ -396,8 +396,10 @@ void CheckTypedArchetype(const content::DataStore& store,
     colored = VS::test_support::LenderColored(models, *texture.lender);
   }
   if (!definition->body) FAIL("missing archetype body");
-  CHECK(definition->body->shp ==
-        VS::test_support::Required(content::DecodeShp(body, colored)));
+  VS::test_support::CheckTypedShpDocument(
+      *definition->body,
+      VS::test_support::Required(content::DecodeShp(body, colored)),
+      event_lengths);
   CheckTypedArchetypeParts(*definition, original, event_lengths);
 }
 

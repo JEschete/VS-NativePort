@@ -25,6 +25,15 @@ may lie beyond legacy motion-offset capacity. Invalid clip/track references
 still fail before publication, including after an earlier valid cached read.
 This is not a general retargeting or cross-archetype skeleton-compatibility rule.
 
+`ShpModelDocument::embedded_sequence` likewise owns an optional typed bank;
+`shp.sequence` is empty in a document. A missing bank remains distinct from a
+present bank, and removal/reload does not mutate earlier snapshots. Embedded
+banks no longer need to fit legacy motion offsets just to load. Import uses
+`DecodeShpSequence`; explicit byte reconstruction uses `EncodeShpModelDocument`.
+The latter refuses ambiguous documents containing raw sequence bytes.
+Conversion verifies the reconstructed original, including image source offsets,
+without changing the glTF schema or serializing banks during native reads.
+
 The model cache compares captured inputs and event strides and parses that same
 snapshot. Returned models/banks survive cache eviction, edited files and store
 teardown without changing earlier immutable results. Failed reads return errors,
@@ -64,12 +73,12 @@ Archetype assembly uses this validator for inline and referenced banks.
 ## Open adoption limits
 
 These readers do not reconstruct a container and parse it again. The shared
-SHP and WEP decoders still use legacy encoders for geometry validation and
-embedded-bank storage, however. Named SEQ banks no longer require that encoding
+SHP and WEP decoders still use legacy encoders for geometry validation,
+however. Named and embedded SEQ banks no longer require that encoding
 when loaded as typed resources; explicit offline byte reconstruction retains
 its format limits. Removing the remaining constraints, DataStore catalog
 registration and production playback adoption remain open.
-The native inline/named-bank capacity fixtures are not production beyond-limit evidence.
+The native inline/named/embedded-bank capacity fixtures are not production beyond-limit evidence.
 The new APIs do not retire the SHP, SEQ or ZUD compatibility bridges or complete
 [#200](https://github.com/JEschete/VS-NativePort/issues/200),
 [#203](https://github.com/JEschete/VS-NativePort/issues/203) or

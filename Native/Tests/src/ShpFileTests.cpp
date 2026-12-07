@@ -455,10 +455,10 @@ void CheckOwnTextureFiles(const extract::ConvertedModel& model,
       "4F", content::FileListReader(model.files), {});
   INFO(ErrorOf(document));
   REQUIRE(document.has_value());
-  CHECK(document->shp == shp);
+  VS::test_support::CheckTypedShpDocument(*document, shp, {});
   CHECK(document->image_id == "image.obj.4f");
   CHECK_FALSE(document->lender_texture.has_value());
-  const auto rebuilt = content::EncodeShp(document->shp);
+  const auto rebuilt = content::EncodeShpModelDocument(*document, {});
   REQUIRE(rebuilt.has_value());
   CHECK(*rebuilt == bytes);
 }
@@ -469,14 +469,16 @@ TEST_CASE("An SHP model converts to glTF files that rebuild its bytes",
     CAPTURE(colored);
     const content::ShpFile shp = SampleShp(colored);
     const Bytes bytes = Encoded(shp);
-    const auto model =
-        Converted({.model = {.path = "OBJ/4F.SHP", .bytes = bytes},
-                   .lender = {},
-                   .sequences = {},
-                   .events = {},
-                   .sequence_bank_ids = {}});
+    const extract::ShpConversion conversion{
+        .model = {.path = "OBJ/4F.SHP", .bytes = bytes},
+        .lender = {},
+        .sequences = {},
+        .events = {},
+        .sequence_bank_ids = {}};
+    const auto model = Converted(conversion);
     CheckOwnTextureOutput(model.output);
     CheckOwnTextureFiles(model, shp, bytes);
+    CHECK(Converted(conversion).files == model.files);
   }
 }
 
@@ -848,7 +850,7 @@ void CheckBorrowerDocument(const extract::ConvertedModel& model,
       "50", content::FileListReader(model.files), {});
   INFO(ErrorOf(document));
   REQUIRE(document.has_value());
-  CHECK(document->shp == BorrowingShp());
+  VS::test_support::CheckTypedShpDocument(*document, BorrowingShp(), {});
   CHECK(document->image_id.empty());
   REQUIRE(lender.texture.has_value());
   if (!lender.texture) return;
@@ -1260,7 +1262,8 @@ TEST_CASE("Stable-ID model and animation readers share immutable definitions",
   const auto animation =
       VS::test_support::Required(content::LoadCharacterAnimationDefinition(
           store, "animation.obj.4f_bt1", {}));
-  CHECK(model->shp == VS::test_support::Required(content::DecodeShp(owner)));
+  VS::test_support::CheckTypedShpDocument(
+      *model, VS::test_support::Required(content::DecodeShp(owner)), {});
   REQUIRE(model->sequences.size() == 1);
   CHECK(animation.get() == &model->sequences.front());
   const content::SeqFile expected{.bones = kSampleBones, .bank = SampleBank()};
@@ -1718,7 +1721,7 @@ void CheckTypedModelOutput(const content::DataStore& store,
     }
     const auto original = VS::test_support::Required(
         content::DecodeShp(std::as_bytes(std::span(bytes)), colored));
-    CHECK(model->shp == original);
+    VS::test_support::CheckTypedShpDocument(*model, original, event_lengths);
   } else {
     const auto animation =
         VS::test_support::Required(content::LoadCharacterAnimationDefinition(
@@ -2526,10 +2529,11 @@ void CheckTypedArchetypeBody(
     const content::ZudFile& original) {
   CHECK(definition.header == content::ArchetypeHeaderOf(original.identity));
   if (!definition.body) FAIL("missing sample body");
-  CHECK(
-      definition.body->shp ==
+  VS::test_support::CheckTypedShpDocument(
+      *definition.body,
       VS::test_support::Required(content::DecodeShp(
-          original.sections[SectionIndex(content::ZudSection::kBody)], false)));
+          original.sections[SectionIndex(content::ZudSection::kBody)], false)),
+      {});
 }
 
 TEST_CASE("Typed archetypes assemble named and owned component definitions",
@@ -2739,6 +2743,59 @@ TEST_CASE("Typed archetypes read native banks beyond legacy motion offsets",
       content::LoadConvertedArchetype(store, root.Read(kZudRead));
   REQUIRE_FALSE(refused.has_value());
   CHECK(refused.error().contains("motion offset"));
+}
+
+TEST_CASE("Typed model bodies own embedded banks beyond legacy motion offsets",
+          "[content-models][model-definitions][native-embedded-banks]") {
+  const ModelRoot root(
+      {{.path = "OBJ/4F.SHP", .bytes = Encoded(SampleShp(false))}});
+  REQUIRE(root.Convert().characters.converted == 1);
+  auto bank = SampleBank();
+  EnlargeBankMotion(bank);
+  root.EditGltf(
+      content::kShpModelDirectory, "4F", [&bank](content::JsonDocument& gltf) {
+        gltf["asset"]["extras"]["vs"]["sequence"] = content::SeqBankJson(bank);
+      });
+  content::DataStore::ScopedOverride restore;
+  REQUIRE(content::DataStore::Open(root.Root()).has_value());
+  const auto& store = *content::DataStore::Get();
+  const auto model = VS::test_support::Required(
+      content::LoadCharacterModelDefinition(store, "model.obj.4f", {}));
+  CHECK(model->shp.sequence.empty());
+  CHECK(model->embedded_sequence == bank);
+  const auto legacy = content::LoadConvertedModel(store, root.Read(0));
+  REQUIRE_FALSE(legacy.has_value());
+  CHECK(legacy.error().contains("motion offset"));
+}
+
+TEST_CASE("Typed embedded-bank reloads distinguish removal from invalid data",
+          "[content-models][model-definitions][native-embedded-banks]") {
+  const ModelRoot root(
+      {{.path = "OBJ/4F.SHP", .bytes = Encoded(SampleShp(false))}});
+  REQUIRE(root.Convert().characters.converted == 1);
+  content::DataStore::ScopedOverride restore;
+  REQUIRE(content::DataStore::Open(root.Root()).has_value());
+  const auto& store = *content::DataStore::Get();
+  const auto original = VS::test_support::Required(
+      content::LoadCharacterModelDefinition(store, "model.obj.4f", {}));
+  root.EditGltf(content::kShpModelDirectory, "4F",
+                [](content::JsonDocument& gltf) {
+                  gltf["asset"]["extras"]["vs"]["sequence"] = nullptr;
+                });
+  const auto cleared = VS::test_support::Required(
+      content::LoadCharacterModelDefinition(store, "model.obj.4f", {}));
+  CHECK_FALSE(cleared->embedded_sequence.has_value());
+  CHECK(original->embedded_sequence == SampleBank());
+  root.EditGltf(
+      content::kShpModelDirectory, "4F", [](content::JsonDocument& gltf) {
+        auto bank = SampleBank();
+        bank.map.front() = static_cast<std::uint8_t>(bank.clips.size());
+        gltf["asset"]["extras"]["vs"]["sequence"] = content::SeqBankJson(bank);
+      });
+  const auto refused =
+      content::LoadCharacterModelDefinition(store, "model.obj.4f", {});
+  REQUIRE_FALSE(refused.has_value());
+  CHECK(refused.error().contains("missing clip"));
 }
 
 void WriteSpeciesTable(const ModelRoot& root,
