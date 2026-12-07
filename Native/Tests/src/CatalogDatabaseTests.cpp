@@ -1176,10 +1176,10 @@ EnemyTexts EnemyFixture(std::span<const ArmorCells> rows) {
       "mobility.training.head,mobility.training,1,head,enabled\n"
       "mobility.training.core,mobility.training,0,core,disabled\n",
       "id\nactions.training\nactions.empty\n",
-      "id,set,order,action,animation\n"
-      "action.last,actions.training,2,action.training,none\n"
-      "action.first,actions.training,0,action.training,none\n"
-      "action.empty,actions.training,1,none,none\n",
+      "id,set,order,action,animation,refuse_animation\n"
+      "action.last,actions.training,2,action.training,none,disabled\n"
+      "action.first,actions.training,0,action.training,none,disabled\n"
+      "action.empty,actions.training,1,none,none,disabled\n",
       content::FormatTable(content::EnemyImportTableSpec(), {}),
       "id,legacy_model_id,secondary_body,model_less\n"
       "enemy.training,27,,disabled\n",
@@ -1731,8 +1731,9 @@ TEST_CASE(
     "[enemy-actions][enemy-catalog]") {
   auto texts = EnemyFixture(EnemyRows());
   texts[6] +=
-      "action.special,actions.training,3,action.training,animation.training\n"
-      "action.no-action,actions.training,4,none,animation.training\n";
+      "action.special,actions.training,3,action.training,animation.training,"
+      "disabled\n"
+      "action.no-action,actions.training,4,none,animation.training,disabled\n";
   std::vector<std::pair<std::string, std::string>> calls;
   const auto catalog = content::EnemyCatalog::Parse(
       EnemyViews(texts), EnemyDependencies(), SpeciesNames(), SpeciesBody,
@@ -1770,7 +1771,7 @@ TEST_CASE("Enemy part action arrays replace instead of merging inherited slots",
   auto texts = EnemyFixture(EnemyRows());
   texts[1] = content::FormatTable(spec, parts);
   texts[5] += "actions.other\n";
-  texts[6] += "action.other,actions.other,0,none,none\n";
+  texts[6] += "action.other,actions.other,0,none,none,disabled\n";
   const auto catalog = Enemies(texts);
   const std::string_view value = replacement;
   const std::size_t expected =
@@ -1780,15 +1781,44 @@ TEST_CASE("Enemy part action arrays replace instead of merging inherited slots",
   CHECK(EnemyPart(catalog, "enemy.child", "head").hp == 70000);
 }
 
+TEST_CASE("Explicit animation refusals survive inheritance layers and cache",
+          "[enemy-actions][enemy-catalog][catalog-cache]") {
+  const WorkshopRecipeRoot root;
+  WriteEnemies(root);
+  Layers(root);
+  const auto original = EnemiesFromDatabase(EnemyDatabase(root));
+  Write(root.Root() / "mod" / content::kEnemyActionsPath,
+        "id,refuse_animation\naction.first,enabled\n");
+  auto database = EnemyDatabase(root);
+  const auto changed = EnemiesFromDatabase(database);
+  const auto& binding =
+      EnemyPart(changed, "enemy.child", "head").actions.front();
+  CHECK(binding.action == "action.training");
+  CHECK_FALSE(binding.animation);
+  CHECK(binding.refuse_animation);
+  CHECK_FALSE(EnemyPart(original, "enemy.child", "head")
+                  .actions.front()
+                  .refuse_animation);
+  Publish(database);
+  auto cached = EnemyDatabase(root);
+  CHECK(cached.CacheHit());
+  CHECK(EnemyPart(EnemiesFromDatabase(cached), "enemy.child", "head")
+            .actions.front()
+            .refuse_animation);
+}
+
 TEST_CASE("Enemy action bindings reject incomplete arrays and missing actions",
           "[enemy-actions][enemy-catalog]") {
   const auto extra =
-      GENERATE("orphan,actions.missing,0,action.training,none\n",
-               "gap,actions.training,4,action.training,none\n",
-               "duplicate,actions.training,2,action.training,none\n",
-               "missing,actions.training,3,action.deleted,none\n",
-               "blank,actions.training,3,,none\n",
-               "blank-animation,actions.training,3,none,\n");
+      GENERATE("orphan,actions.missing,0,action.training,none,disabled\n",
+               "gap,actions.training,4,action.training,none,disabled\n",
+               "duplicate,actions.training,2,action.training,none,disabled\n",
+               "missing,actions.training,3,action.deleted,none,disabled\n",
+               "blank,actions.training,3,,none,disabled\n",
+               "blank-animation,actions.training,3,none,,disabled\n",
+               "blank-refusal,actions.training,3,none,none,\n",
+               "bad-refusal,actions.training,3,none,none,unknown\n",
+               "conflict,actions.training,3,none,animation.training,enabled\n");
   auto texts = EnemyFixture(EnemyRows());
   texts[6] += extra;
   const auto refused = content::EnemyCatalog::Parse(
@@ -1825,7 +1855,7 @@ TEST_CASE("Enemy animation validation follows each resolved archetype",
   SetEnemyCell(rows[0], "archetype", "archetype.altered");
   std::ranges::reverse(rows);
   auto texts = EnemyFixture(rows);
-  texts[6] += "animated,actions.training,3,none,animation.training\n";
+  texts[6] += "animated,actions.training,3,none,animation.training,disabled\n";
   std::vector<std::string> calls;
   const auto refused = content::EnemyCatalog::Parse(
       EnemyViews(texts), EnemyDependencies(), SpeciesNames(), SpeciesBody,

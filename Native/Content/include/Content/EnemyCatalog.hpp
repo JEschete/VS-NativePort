@@ -78,6 +78,8 @@ struct EnemyActionBinding {
   std::optional<std::string> action;
   // No binding means keep the current bank, not stop animation.
   std::optional<std::string> animation;
+  // Explicit failed request, also leaving the current bank unchanged.
+  bool refuse_animation = false;
   bool operator==(const EnemyActionBinding&) const = default;
 };
 

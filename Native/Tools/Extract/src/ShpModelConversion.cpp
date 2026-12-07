@@ -1079,6 +1079,39 @@ Check WriteModels(const fs::path& directory,
 
 }  // namespace
 
+std::expected<Content::ZndFileEntry, std::string>
+WeaponCategorySpecialSequenceRead(const SourceFile& battle,
+                                  std::uint8_t weapon_category,
+                                  std::uint8_t slot) {
+  constexpr std::size_t kTableEnd =
+      kMaterialModelBankSectorsAt + (kLastMaterial + 1) * kModelsPerMaterial;
+  if (weapon_category > kLastMaterial || slot >= kModelsPerMaterial) {
+    return std::unexpected("special animation: invalid weapon category/slot");
+  }
+  if (battle.bytes.size() < kTableEnd) {
+    return std::unexpected(battle.path +
+                           ": truncated weapon-category special bank tables");
+  }
+  std::size_t entry = std::size_t{weapon_category} * kModelsPerMaterial + slot;
+  auto sectors = ProgramByte(battle, kMaterialModelBankSectorsAt + entry);
+  if (sectors == 0) {
+    constexpr std::size_t kFallbackCategory = 2;
+    entry = kFallbackCategory * kModelsPerMaterial;
+    sectors = ProgramByte(battle, kMaterialModelBankSectorsAt + entry);
+  }
+  if (sectors == 0) {
+    return std::unexpected(battle.path +
+                           ": missing weapon-category special fallback bank");
+  }
+  const auto offset = ProgramHalfword(
+      battle, kMaterialModelBankOffsetsAt + entry * sizeof(std::uint16_t));
+  return Content::ZndFileEntry{
+      .sector =
+          static_cast<std::int32_t>(kMaterialModelBankFirstSector + offset),
+      .bytes = static_cast<std::int32_t>(sectors *
+                                         Content::DataStore::kDataSectorBytes)};
+}
+
 std::expected<std::string, std::string> ShpModelIdForDiscPath(
     std::string_view disc_path) {
   if (auto stem = StemOf(disc_path); !stem) {

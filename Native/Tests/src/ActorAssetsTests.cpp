@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -15,13 +16,17 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include "Actors/CharacterInit.hpp"
 #include "Content/ActorAssetResources.hpp"
 #include "Content/ActorAssets.hpp"
 #include "Content/ActorAssetsLive.hpp"
+#include "Content/ConvertedModels.hpp"
+#include "Content/ConvertedZones.hpp"
 #include "Content/ZndFile.hpp"
 #include "Content/ZoneTables.hpp"
 #include "Extract/EnemySource.hpp"
 #include "Extract/ShpModelConversion.hpp"
+#include "TestSupport/ActionPresentationFixture.hpp"
 #include "TestSupport/ModelFixtures.hpp"
 
 namespace {
@@ -2167,6 +2172,389 @@ TEST_CASE("Every original enemy body binding resolves its native source read",
   CHECK(zones == 256);
   CHECK(enemies == 455);
   CHECK(secondary > 0);
+}
+
+namespace {
+void ImportSpecialTables(FakeAssetHost& host,
+                         const VS::Extract::SourceFile& battle) {
+  if (battle.bytes.size() < 0x80728) FAIL("missing special bank source tables");
+  for (std::size_t index = 0; index < 44; ++index) {
+    host.SetTable(
+        AssetFileTable::kMaterialModelSequenceOffsets, index,
+        VS::Extract::source_bytes::Read(battle.bytes, 0x806A8 + index * 2, 2));
+    host.SetTable(
+        AssetFileTable::kMaterialModelSequenceSectors, index,
+        VS::Extract::source_bytes::Read(battle.bytes, 0x806FC + index, 1));
+  }
+  host.read_finished = false;
+}
+
+void CheckImportedAnimationRead(
+    FakeAssetHost& host,
+    const VS::Extract::ImportedEnemyAnimationBinding& imported,
+    std::span<const Content::DataStore::Entry> files, std::uint8_t category,
+    std::uint8_t selected) {
+  if (!imported.source || !imported.animation) {
+    FAIL("Missing animation binding");
+  }
+  CHECK_FALSE(imported.refuse_animation);
+  const auto file = std::ranges::find(files, *imported.source,
+                                      &Content::DataStore::Entry::path);
+  if (file == files.end()) FAIL("Missing bound animation source");
+  ActorAssetLoadState state;
+  auto request = Request(ActorAssetKind::kSequenceLoad, 3, selected & 15);
+  request.sub_kind = 5;
+  request.material = category;
+  CHECK(Content::UpdateActorSequenceLoad(host, state, request) ==
+        kAssetPending);
+  if (host.reads.empty()) FAIL("No native special-animation read");
+  CHECK(
+      SameRead(host.reads.back(), AssetFileStream::kSequence,
+               static_cast<std::int32_t>(file->lba),
+               static_cast<std::int32_t>(file->SectorCount() * kSectorBytes)));
+  CHECK(*imported.animation ==
+        VS::test_support::Required(
+            VS::Extract::SeqAnimationIdForDiscPath(file->path)));
+}
+
+Content::ActorArchetypeDefinition SpecialAnimationFixture() {
+  auto body = std::make_shared<Content::ShpModelDocument>();
+  body->sequence_bank_ids.special[1] = "animation.obj.a4_sp2";
+  body->sequences.push_back(
+      {.id = "animation.obj.a4_sp2",
+       .animation = {.source = "OBJ/A4_SP2.SEQ",
+                     .source_sha256 = std::string(64, 'a'),
+                     .file = {}}});
+  Content::ActorArchetypeDefinition archetype;
+  archetype.id = "archetype.fixture";
+  archetype.header.model_id = 2;
+  archetype.body = std::move(body);
+  return archetype;
+}
+
+void CheckRefusedAnimationRead(FakeAssetHost& host, std::uint8_t category,
+                               std::uint8_t selection) {
+  auto before = Required(host.actors[3]);
+  before.battle_sequence = host.AddBlock(32);
+  host.actors[3] = before;
+  const auto reads = host.reads.size();
+  for (int repeat = 0; repeat < 2; ++repeat) {
+    ActorAssetLoadState state;
+    auto request = Request(ActorAssetKind::kSequenceLoad, 3, selection & 15);
+    request.sub_kind = 5;
+    request.material = category;
+    CHECK(Content::UpdateActorSequenceLoad(host, state, request) ==
+          kAssetRefused);
+    CHECK(host.actors[3] == before);
+    CHECK(host.reads.size() == reads);
+  }
+}
+}  // namespace
+
+TEST_CASE("Enemy animation import preserves zero as no replacement bank",
+          "[enemy-animation-import]") {
+  const auto selected =
+      GENERATE(std::uint8_t{0}, std::uint8_t{0x10}, std::uint8_t{0xF0});
+  const auto imported =
+      VS::test_support::Required(VS::Extract::ImportEnemyAnimationBinding(
+          {.path = "BATTLE/BATTLE.PRG", .bytes = {}}, {}, {}, 2, 2, 141,
+          selected));
+  CHECK_FALSE(imported.animation);
+  CHECK_FALSE(imported.source);
+  CHECK_FALSE(imported.refuse_animation);
+}
+
+TEST_CASE("Enemy animation import follows body banks and copied selection bits",
+          "[enemy-animation-import]") {
+  const auto selected = GENERATE(std::uint8_t{2}, std::uint8_t{0x92});
+  const auto action =
+      GENERATE(std::uint16_t{0}, std::uint16_t{141}, std::uint16_t{183},
+               std::uint16_t{184}, std::uint16_t{223});
+  const auto archetype = SpecialAnimationFixture();
+  const std::array files{Content::DataStore::Entry{
+      .path = "OBJ/A4_SP2.SEQ", .lba = 7000, .size = 4096, .form = "raw"}};
+  const auto imported =
+      VS::test_support::Required(VS::Extract::ImportEnemyAnimationBinding(
+          {.path = "BATTLE/BATTLE.PRG", .bytes = {}}, files, archetype, 9, 7,
+          action, selected));
+  const auto host = std::make_unique<FakeAssetHost>();
+  auto actor = ActorWithModel(9);
+  actor.special_sequence_lbas[1] = 7000;
+  actor.special_sequence_sizes[1] = 4096;
+  host->actors[3] = actor;
+  host->read_finished = false;
+  CheckImportedAnimationRead(*host, imported, files, 7, selected);
+}
+
+TEST_CASE("Model-two animation import uses weapon category and native fallback",
+          "[enemy-animation-import]") {
+  const bool fallback = GENERATE(false, true);
+  VS::Extract::SourceFile battle{.path = "BATTLE/BATTLE.PRG",
+                                 .bytes = std::vector<std::byte>(0x80728)};
+  // Category 7 slot 2 differs from category 2's explicit fallback.
+  battle.bytes[0x806FC + 7 * 4 + 2] = fallback ? std::byte{0} : std::byte{3};
+  Put16(battle.bytes, 0x806A8 + (7 * 4 + 2) * 2, 7);
+  battle.bytes[0x806FC + 2 * 4] = std::byte{2};
+  Put16(battle.bytes, 0x806A8 + (2 * 4) * 2, 31);
+  const std::array files{Content::DataStore::Entry{.path = "OBJ/A4_SP3.SEQ",
+                                                   .lba = 0x1943E + 7,
+                                                   .size = 6144,
+                                                   .form = "raw"},
+                         Content::DataStore::Entry{.path = "OBJ/A4_SP1.SEQ",
+                                                   .lba = 0x1943E + 31,
+                                                   .size = 4096,
+                                                   .form = "raw"}};
+  const auto imported =
+      VS::test_support::Required(VS::Extract::ImportEnemyAnimationBinding(
+          battle, files, {}, 2, 7, 141, 3));
+  const auto host = std::make_unique<FakeAssetHost>();
+  ImportSpecialTables(*host, battle);
+  host->actors[3] = ActorWithModel(2);
+  CheckImportedAnimationRead(*host, imported, files, 7, 3);
+  CHECK(imported.source == (fallback ? "OBJ/A4_SP1.SEQ" : "OBJ/A4_SP3.SEQ"));
+}
+
+TEST_CASE("Enemy animation import refuses missing banks and source reads",
+          "[enemy-animation-import]") {
+  const auto failure = GENERATE("body", "slot", "bank", "action", "category",
+                                "category-slot", "table", "fallback", "file");
+  auto archetype = SpecialAnimationFixture();
+  VS::Extract::SourceFile battle{.path = "BATTLE/BATTLE.PRG",
+                                 .bytes = std::vector<std::byte>(0x80728)};
+  std::uint8_t model = 9;
+  std::uint8_t category = 2;
+  std::uint8_t selection = 2;
+  std::uint16_t action = 141;
+  CAPTURE(failure);
+  if (std::string_view(failure) == "body") {
+    archetype.body.reset();
+  } else if (std::string_view(failure) == "slot") {
+    selection = 5;
+  } else if (std::string_view(failure) == "bank") {
+    auto body = std::make_shared<Content::ShpModelDocument>(*archetype.body);
+    body->sequences.clear();
+    archetype.body = std::move(body);
+  } else {
+    model = 2;
+    if (std::string_view(failure) == "action") action = 256;
+    if (std::string_view(failure) == "category") category = 11;
+    if (std::string_view(failure) == "category-slot") selection = 5;
+    if (std::string_view(failure) == "table") battle.bytes.clear();
+    if (std::string_view(failure) == "file") {
+      battle.bytes[0x806FC + 2 * 4] = std::byte{2};
+    }
+  }
+  const auto refused = VS::Extract::ImportEnemyAnimationBinding(
+      battle, {}, archetype, model, category, action, selection);
+  if (refused) FAIL("Invalid source animation accepted");
+  CHECK_FALSE(refused.error().empty());
+}
+
+TEST_CASE(
+    "Weapon-category animation import requires the exact source file read",
+    "[enemy-animation-import]") {
+  const auto mismatch = GENERATE("extent", "lba", "extension", "form");
+  VS::Extract::SourceFile battle{.path = "BATTLE/BATTLE.PRG",
+                                 .bytes = std::vector<std::byte>(0x80728)};
+  battle.bytes[0x806FC + 2 * 4] = std::byte{2};
+  Content::DataStore::Entry file{
+      .path = "OBJ/A4_SP1.SEQ", .lba = 0x1943E, .size = 4096, .form = "raw"};
+  if (std::string_view(mismatch) == "extent") file.size = 6144;
+  if (std::string_view(mismatch) == "lba") ++file.lba;
+  if (std::string_view(mismatch) == "extension") file.path = "OBJ/A4_SP1.SHP";
+  if (std::string_view(mismatch) == "form") file.form = "mode2";
+  const std::array files{file};
+  const auto refused =
+      VS::Extract::ImportEnemyAnimationBinding(battle, files, {}, 2, 2, 141, 1);
+  if (refused) FAIL("Unmatched special animation source was accepted");
+  CHECK(refused.error().contains("no extracted .SEQ file's read"));
+}
+
+TEST_CASE("Enemy animation import excludes selectors unused by presentation",
+          "[enemy-animation-import]") {
+  const auto action = GENERATE(std::uint16_t{1}, std::uint16_t{140},
+                               std::uint16_t{224}, std::uint16_t{255});
+  const auto imported =
+      VS::test_support::Required(VS::Extract::ImportEnemyAnimationBinding(
+          {.path = "BATTLE/BATTLE.PRG", .bytes = {}}, {}, {}, 9, 2, action, 1));
+  CHECK_FALSE(imported.animation);
+  CHECK_FALSE(imported.source);
+  CHECK_FALSE(imported.refuse_animation);
+  auto world = std::make_unique<VS::test_support::presentation::World>();
+  world->Current().queue.at(0).data.action = action;
+  world->Current().queue.at(0).data.primary.actor = 3;
+  world->models[3] = 1;
+  world->presentation.at(action) = action != 1;
+  REQUIRE(VS::Battle::StartActionPresentation(*world));
+  CHECK(world->assets.empty());
+}
+
+TEST_CASE(
+    "Empty source banks preserve refusal but missing references still fail",
+    "[enemy-animation-import]") {
+  const auto bytes =
+      GENERATE(std::uint16_t{0}, std::uint16_t{2047}, std::uint16_t{2048});
+  auto archetype = SpecialAnimationFixture();
+  auto body = std::make_shared<Content::ShpModelDocument>(*archetype.body);
+  body->sequence_bank_ids.special[1].reset();
+  Put16(body->shp.layout, 0xD8 + 2, bytes);
+  archetype.body = std::move(body);
+  const auto imported = VS::Extract::ImportEnemyAnimationBinding(
+      {.path = "BATTLE/BATTLE.PRG", .bytes = {}}, {}, archetype, 9, 2, 165, 2);
+  if (bytes >= 2048) {
+    if (imported) FAIL("Missing declared special bank was accepted");
+    CHECK(imported.error().contains("missing special-animation slot"));
+    return;
+  }
+  if (!imported) FAIL(imported.error());
+  CHECK(imported->refuse_animation);
+  CHECK_FALSE(imported->animation);
+  CHECK_FALSE(imported->source);
+  const auto host = std::make_unique<FakeAssetHost>();
+  auto actor = ActorWithModel(9);
+  actor.special_sequence_sizes[1] = bytes;
+  host->actors[3] = actor;
+  CheckRefusedAnimationRead(*host, 2, 2);
+}
+
+namespace {
+struct AnimationBindingCounts {
+  std::size_t selected = 0;
+  std::size_t empty_actions = 0;
+  std::size_t refused = 0;
+  std::size_t unused = 0;
+};
+
+const Content::DataStore& AnimationSourceStore() {
+  const auto models = VS::test_support::ExtractedModels();
+  if (!models) SKIP("Extracted Native/data is unavailable");
+  REQUIRE(Content::DataStore::OpenShared(models->parent_path().parent_path()));
+  const auto* store = Content::DataStore::Get();
+  if (store == nullptr) FAIL("Missing source store");
+  return *store;
+}
+
+void CheckUnboundSourceAnimation(
+    FakeAssetHost& host, const Content::ZoneEnemyRecord& enemy,
+    const VS::Actors::LimbActionInit& action, std::uint8_t category,
+    const VS::Extract::ImportedEnemyAnimationBinding& imported) {
+  CHECK_FALSE(imported.source);
+  if (!imported.refuse_animation) {
+    CHECK(action.action_id == 1);
+    return;
+  }
+  CHECK(enemy.id == "enemy.map.zone097.02");
+  CHECK(action.action_id == 165);
+  CheckRefusedAnimationRead(host, category, action.effect_model);
+}
+
+void CheckImportedAnimationResource(
+    const Content::DataStore& store,
+    const Content::ActorArchetypeDefinition& archetype,
+    const std::optional<std::string>& animation) {
+  if (!animation) FAIL("Missing selected native bank");
+  const auto bank = VS::test_support::Required(
+      Content::LoadCharacterAnimationDefinition(store, *animation));
+  const auto valid =
+      Content::ValidateActorAnimationBinding(archetype, bank->animation.file);
+  if (!valid) FAIL(valid.error());
+}
+
+ActorAssetRecord AnimationSourceActor(
+    const Content::ActorArchetypeDefinition& archetype, std::uint8_t model) {
+  if (!archetype.body) FAIL("Missing source body");
+  auto actor = ActorWithModel(model);
+  const auto layout = Content::ShpLayoutJson(archetype.body->shp.layout);
+  for (std::size_t index = 0; index < actor.special_sequence_lbas.size();
+       ++index) {
+    actor.special_sequence_lbas[index] =
+        layout.at("special_sequence_lbas").at(index).get<std::uint32_t>();
+    actor.special_sequence_sizes[index] =
+        layout.at("special_sequence_sizes").at(index).get<std::uint16_t>();
+  }
+  return actor;
+}
+
+void CheckEnemyAnimationBindings(FakeAssetHost& host,
+                                 const VS::Extract::SourceFile& battle,
+                                 const Content::DataStore& store,
+                                 const Content::ZoneEnemyRecord& enemy,
+                                 AnimationBindingCounts& counts) {
+  const auto source = std::bit_cast<VS::Actors::CharacterInit>(enemy.data);
+  const auto archetype = VS::test_support::Required(
+      Content::LoadActorArchetypeDefinition(store, enemy.archetype));
+  const auto model = static_cast<std::uint8_t>(source.model_id);
+  const auto category =
+      static_cast<std::uint8_t>(source.weapon.blade.weapon_model_id != 0
+                                    ? source.weapon.blade.category
+                                    : Content::kBareHandsWeaponCategory);
+  host.actors[3] = AnimationSourceActor(*archetype, model);
+  for (const auto& limb : source.limbs) {
+    for (const auto& action : limb.actions) {
+      if ((action.effect_model & 15) == 0) continue;
+      ++counts.selected;
+      if (action.action_id == 0) ++counts.empty_actions;
+      const auto imported =
+          VS::test_support::Required(VS::Extract::ImportEnemyAnimationBinding(
+              battle, store.Entries(), *archetype, model, category,
+              action.action_id, action.effect_model));
+      if (!imported.animation) {
+        if (imported.refuse_animation) {
+          ++counts.refused;
+        } else {
+          ++counts.unused;
+        }
+        CheckUnboundSourceAnimation(host, enemy, action, category, imported);
+        continue;
+      }
+      CheckImportedAnimationRead(host, imported, store.Entries(), category,
+                                 action.effect_model);
+      CheckImportedAnimationResource(store, *archetype, imported.animation);
+    }
+  }
+}
+
+void CheckZoneAnimationBindings(FakeAssetHost& host,
+                                const VS::Extract::SourceFile& battle,
+                                const Content::DataStore& store,
+                                const Content::ZoneRecord& zone,
+                                AnimationBindingCounts& counts) {
+  const auto path = VS::test_support::Required(Content::DiscPathOfFileId(
+      Content::kZoneIdKind, zone.id, Content::kZndExtension));
+  const auto* file = store.Find(path);
+  if (file == nullptr) FAIL("Missing original zone");
+  const auto original = VS::test_support::Required(
+      Content::DecodeZndFile(VS::test_support::ReadModel(store.FileOf(*file))));
+  REQUIRE(zone.enemies.size() == original.enemies.size());
+  for (std::size_t index = 0; index < zone.enemies.size(); ++index) {
+    const auto& enemy = zone.enemies.at(index);
+    CAPTURE(enemy.id);
+    CHECK(enemy.data == original.enemies.at(index).data);
+    CheckEnemyAnimationBindings(host, battle, store, enemy, counts);
+  }
+}
+}  // namespace
+
+TEST_CASE(
+    "Original enemy animation bindings match native reads and typed banks",
+    "[enemy-animation-import][extract]") {
+  Content::DataStore::ScopedOverride restore;
+  const auto& store = AnimationSourceStore();
+  const auto zones =
+      VS::test_support::Required(Content::LoadConvertedZoneTables(store));
+  const auto battle = VS::test_support::Required(
+      VS::Extract::ReadSource(store.Root(), "BATTLE/BATTLE.PRG"));
+  const auto host = std::make_unique<FakeAssetHost>();
+  ImportSpecialTables(*host, battle);
+  AnimationBindingCounts counts;
+  for (const auto& zone : *zones) {
+    CheckZoneAnimationBindings(*host, battle, store, zone, counts);
+  }
+  CHECK(zones->size() == 256);
+  CHECK(counts.selected == 211);
+  CHECK(counts.empty_actions == 2);
+  CHECK(counts.refused == 2);
+  CHECK(counts.unused == 4);
 }
 
 TEST_CASE(

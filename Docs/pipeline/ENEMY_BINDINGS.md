@@ -87,13 +87,22 @@ do not yet migrate those runtime consumers or widen their part counts.
 | Table | Columns | Contract |
 |---|---|---|
 | `catalogs/enemies/enemy-action-sets.csv` | `id` | Replaceable ordered action-array identity; empty sets are valid. |
-| `catalogs/enemies/enemy-actions.csv` | `id,set,order,action,animation` | Stable patch identity, owning array, contiguous evaluation order, semantic action ID and optional special animation-bank ID. |
+| `catalogs/enemies/enemy-actions.csv` | `id,set,order,action,animation,refuse_animation` | Stable patch identity, owning array, contiguous evaluation order, semantic action ID, optional special animation-bank ID and explicit request-refusal policy. |
 
 The part map's `actions` field follows the same scalar inheritance as its stats: blank inherits,
 `none` clears, and a different set replaces the whole array. Each action row explicitly names an
 action/animation or `none`; blank row fields are errors, not inherited slots. Empty slots, repeated
 actions and their order remain intact. The catalog does not impose the original four-slot limit.
 Missing sets, orphan rows, duplicate/gapped orders and unresolved actions are errors.
+
+`refuse_animation` is explicitly `enabled` or `disabled`. Enabled requires
+`animation=none` and represents a failed request which leaves the current bank
+unchanged, not a successful no-op. Its production consumer must report ordinary
+asset-request failure without replacing the bank. This preserves original
+requests whose selected body slot contains no whole source sectors; it does not
+permit a named missing asset or suppress validation errors. The source Gremlin
+case and remaining production verification are tracked in
+[#573](https://github.com/JEschete/VS-NativePort/issues/573).
 
 The enemy snapshot owns the existing `ActionCatalog`; action IDs must resolve in that actual
 validated dependency, not merely an external SQL identity list. Duplicate action identities are
@@ -115,16 +124,30 @@ a mismatched imported battle bank in an archetype is a separate operation from
 accepting it as a special-action replacement; see [typed resource readers](MODEL_READERS.md).
 This path is included in optional transactional `DataStore` registration.
 
-Model glTF already owns named banks in `ShpModelDocument::sequences`, with original special slots
-mapped through `sequence_bank_ids.special`. Source conversion must resolve special selections
-through those producers (including the native material/model exception), not author new slot IDs.
+Model glTF owns named banks in `ShpModelDocument::sequences`, with original special slots
+mapped through `sequence_bank_ids.special`. `ImportEnemyAnimationBinding` resolves
+the copied low nibble through these producers, not new slot identities. Template
+model 2 instead uses the equipped **weapon category**, not weapon material, in
+the BATTLE special-bank table; an empty entry uses category 2, slot 0. The actual
+SEQ file extent must match the extracted manifest. Template identity remains
+independent of the visual archetype header.
+
+Nonempty actions outside the native 141-223 special-bank range do not consume
+the selector; retain its original value through source provenance rather than
+inventing a reference. Nonzero selections on empty action slots retain their
+valid bank references. An empty source bank produces explicit `refuse_animation`,
+while missing declared bank identities and malformed source reads remain errors.
+The caller validates actual bank/body compatibility and retains BATTLE, body
+and resolved SEQ dependencies before publishing the complete graph.
+
 An absent animation binding means no new special bank: `SpecialSequenceFile` returns done for
 source selection zero without replacing the current sequence. It does not mean stop animation.
 The native action slot's copied index is its original slot position; it remains import provenance,
 not a new authored behavior selector.
 
-These are validated catalog bindings, not a new animation player, converter or production actor
-action consumer. Runtime presentation, script slot access and AI enumeration still require adoption.
+These are validated catalog bindings and a bounded source importer, not complete
+graph conversion or a new animation player. Runtime presentation, script slot
+access and AI enumeration still require adoption.
 
 ## Explicit AI parameters
 

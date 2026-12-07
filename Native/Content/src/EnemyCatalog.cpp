@@ -97,6 +97,7 @@ enum MobilityColumn : std::size_t {
 };
 constexpr std::size_t kAction = 3;
 constexpr std::size_t kAnimation = 4;
+constexpr std::size_t kRefuseAnimation = 5;
 using AnimationPairs = std::set<std::pair<std::string, std::string>>;
 constexpr std::array<EnumValue, 2> kStatusChecks{{
     {0, "disabled"},
@@ -368,6 +369,12 @@ std::expected<void, std::string> CheckActionReferences(
             row->source, row->line, "action",
             "missing action definition '" + row->cells[kAction] + "'"));
       }
+      if (row->values[kRefuseAnimation] != 0 &&
+          !NoActionField(*row, kAnimation)) {
+        return std::unexpected(
+            CellError(row->source, row->line, "refuse_animation",
+                      "a refused request cannot also name an animation bank"));
+      }
     }
   }
   return {};
@@ -407,6 +414,7 @@ std::expected<void, std::string> BindPartActions(
     }
     for (const auto* entry : found->second) {
       EnemyActionBinding binding;
+      binding.refuse_animation = entry->values[kRefuseAnimation] != 0;
       if (!NoActionField(*entry, kAction)) {
         binding.action = entry->cells[kAction];
       }
@@ -1101,6 +1109,9 @@ const TableSpec& EnemyActionTableSpec() {
       Ref("animation", "animations",
           "Validated special animation bank, or none to keep the current bank.",
           true),
+      EnumColumn("refuse_animation", kStatusChecks,
+                 "Enabled explicitly fails the animation request without "
+                 "replacing the current bank; animation must be none."),
   };
   static constexpr TableSpec kSpec{
       .name = "enemy-actions",

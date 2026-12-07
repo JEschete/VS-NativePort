@@ -2960,9 +2960,9 @@ std::vector<content::CatalogTableSource> WriteArchetypeEnemies(
       content::FormatTable(enemies[3].spec, {}),
       content::FormatTable(enemies[4].spec, {}),
       std::string("id\nactions.fixture\n"),
-      std::string(
-          "id,set,order,action,animation\n"
-          "binding.fixture,actions.fixture,0,none,animation.obj.4f_bt1\n"),
+      std::string("id,set,order,action,animation,refuse_animation\n"
+                  "binding.fixture,actions.fixture,0,none,animation.obj.4f_bt1,"
+                  "disabled\n"),
       content::FormatTable(enemies[7].spec, {}),
       std::string("id,legacy_model_id,secondary_body,model_less\n"
                   "enemy.fixture,196,,disabled\n")};

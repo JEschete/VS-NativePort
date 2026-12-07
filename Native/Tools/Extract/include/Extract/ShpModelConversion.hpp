@@ -16,6 +16,7 @@
 #include "Content/JsonText.hpp"
 #include "Content/ShpFile.hpp"
 #include "Content/ShpModelFiles.hpp"
+#include "Content/ZndFile.hpp"
 #include "Extract/ConverterBatch.hpp"
 
 // The shp-gltf converter (ASSET_PIPELINE.md §6.2, #203): each OBJ\<NN>.SHP
@@ -146,6 +147,14 @@ using Content::kSeqAnimationConverterVersion;
 using Content::kSeqExtension;
 // The file holding the event stride table and the material bank tables.
 inline constexpr std::string_view kBattleProgramPath = "BATTLE/BATTLE.PRG";
+
+// Original model-2 special bank lookup. Actor presentation passes its equipped
+// weapon category in the request's material field, not the equipment material.
+// The zero-based special slot is 0..3; an empty entry uses category 2, slot 0.
+[[nodiscard]] std::expected<Content::ZndFileEntry, std::string>
+WeaponCategorySpecialSequenceRead(const SourceFile& battle,
+                                  std::uint8_t weapon_category,
+                                  std::uint8_t slot);
 
 // The files `document` writes as `stem`: <stem>.gltf and <stem>.bin, then its
 // own texture's image files. The materials show the texture `image_uri`

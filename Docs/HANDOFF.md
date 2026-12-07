@@ -2,12 +2,12 @@
 
 ## Current state
 
-Starting revision: `main` at `8bdad46600ee1451a06fdcbfef61653e13061500`.
+Starting revision: `main` at `1369b1acd008323a075f6d11a67dfa7620e42434`.
 The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including blockers.
-It remains open. Publication, exact-revision CI and preflight evidence belong
+It remains open. Publication, exact-revision CI and verification evidence belong
 on [the issue](https://github.com/JEschete/VS-NativePort/issues/199).
-The [equipment-import checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7478562660)
+The [pending-graph preflight checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7479385940)
 is published.
 
 - Maintained-code prerequisites #559/#531/#572, dependency tracking #567,
@@ -18,24 +18,26 @@ is published.
   assemblies, loadouts, loot, enemy scalars/part/AI/action data and actor policy.
 - The graph uses concrete body, animation and equipment producers, with
   transactional optional `DataStore` registration. Complete source graph
-  emission and production actor construction are not implemented.
-- `enemy-csv` v4 requires actor bindings, inherited orbiting policy and the
-  loadout `unarmed_name` column. Older registrations fail explicitly.
-  `catalog.enemies` is one output anchored to BATTLE, owning every graph CSV
+  emission and production actor construction remain unimplemented.
+- `enemy-csv` v5 adds explicit `refuse_animation` policy to action bindings.
+  Enabled requires no named bank and preserves a failed request without replacing
+  the current bank. It is not a successful no-op or missing-asset fallback.
+  Older registrations fail explicitly. The family also requires actor bindings,
+  inherited orbiting policy and unarmed loadout labels.
+- `catalog.enemies` is one output anchored to BATTLE, owning every graph CSV
   and schema; other consumed sources must be hashed dependencies.
   Items/materials/actions remain shared.
-- `DecodeZoneEnemyFields` reuses the original zone layouts without a CSV
-  round trip. It retains every limb/equipment slot, including zeros, with
-  source-domain/action/reserved-byte checks. These are import rows, not
-  native definitions.
-- `ImportEnemyAiParameters` resolves packed settings and BATTLE presets.
-  `ImportEnemyActorBinding` preserves template identity independently of
-  appearance, importing explicit policy and secondary SHP dependencies.
-- `ImportEnemyEquipment` emits component/armor/assembly/socket/loadout/loot
-  rows and native-text contributions using supplied semantic enemy/body
-  keys and concrete appearances. Final stats, socket holes, ordered rational
-  drops and consumed unarmed labels are retained.
-- Pending graph preflight now reuses `DataStore::LoadResources`,
+- `DecodeZoneEnemyFields` reuses original layouts without a CSV round trip.
+  It retains every limb/equipment slot with source-domain/action/reserved-byte
+  checks. These are import rows, not native definitions.
+- AI, actor-policy and equipment importers emit explicit native values using
+  supplied semantic identities and concrete resource bindings. Equipment retains
+  final stats, socket holes, ordered rational drops and consumed unarmed labels.
+- `ImportEnemyAnimationBinding` resolves the copied low nibble through actual
+  body-bank identities or the template-model-2 weapon-category table.
+  Unused nonempty-action selectors remain provenance; valid empty-action bank
+  references remain intact. Empty source banks explicitly preserve refusal.
+- Pending graph preflight reuses `DataStore::LoadResources`,
   `CatalogDatabase::Preview`, `PreviewNativeTextAssets` and
   `LoadEnemyCatalogGraph`. It needs no valid old enemy CSV/text and publishes
   no store, cache or files. Runtime loading still refuses invalid graphs.
@@ -50,26 +52,26 @@ Continue #199 using its bounded #200/#58/#47 handoffs and the
 closure where a verified shared contract suffices, or weaken #199's own gates.
 
 Emit the complete source enemy/body-plan graph through the existing
-conversion/manifest pipeline. Reuse the field decoder and AI/actor/equipment
-importers; do not duplicate source offsets. Finish semantic identities,
-species/body plans, scalar/part/mobility/action rows and source provenance.
-Preserve distinct variants, authored edits, complete dependency hashes and
-stable repeat conversion. Validate prepared tables, text and real resources
-together before publishing. Preflight must declare all relevant shared
-catalog families when current layers patch them.
+conversion/manifest pipeline. Reuse checked field projection and the
+AI/actor/equipment/animation importers; do not duplicate source offsets. Finish
+semantic identities, species/body plans, scalar/part/mobility/action rows and
+source provenance. Preserve distinct variants, authored edits, complete
+dependency hashes and stable repeat conversion. Validate prepared tables, text
+and real resources together before transactional publication. Preflight must
+declare all relevant shared catalog families when current layers patch them.
 
-Compare expanded native reloads against all original records before
-publication. Equipment corpus checks currently use isolated per-record
-catalogs and a synthetic ordered body plan; they do not establish aggregate
-semantic identities or runtime adoption. Retain consumed unarmed names when
-constructing native instances.
+[#573](https://github.com/JEschete/VS-NativePort/issues/573) tracks the original
+zone-97 Gremlin's consumed Numbing Hook requests with no source special bank.
+Preserve the native failed-request/unchanged-bank outcome explicitly, rather than
+inventing a replacement or silently dropping the request. The source importer
+and catalog can represent it; production error reporting and actual action
+behavior still need adoption and verification. The earlier #142 movement
+verification did not demonstrate offensive combat.
 
-The actor importer assumes each original template's trailing ZUD index names
-its own slot; validate that precondition. Do not substitute the ZUD visual
-header's model ID. A required secondary body uses selector plus one without
-byte narrowing; a zero sector count substitutes source model zero before
-offset lookup. Bare policy suppresses secondary requests. Retain SLUS,
-BATTLE and the resolved SHP as hashed dependencies.
+Compare expanded native reloads against all original records. Equipment corpus
+checks currently use isolated per-record catalogs and a synthetic ordered body
+plan; they do not establish aggregate semantic identities or runtime adoption.
+Retain consumed unarmed names when constructing native instances.
 
 Then integrate native Zone membership/environment and room-owned Spawn
 bindings. Current zone tables still build `ZndTemplate` bytes,
@@ -87,15 +89,21 @@ offline. Migrate persisted semantic identities alongside definitions.
 - Native identity is the enemy ID/catalog handle, not compatibility selectors
   or provenance. Missing actor rows inherit whole bindings; present rows
   replace them, including empty optional references.
+- Template identity is independent of the visual archetype model. Actor import
+  requires the original ZUD index to name its own slot. Secondary requests use
+  selector plus one without byte narrowing and native model-zero substitution;
+  bare policy suppresses them. Hash SLUS, BATTLE and the resolved SHP.
+- Special-bank category is the equipped weapon category, not weapon material.
+  Model 2's empty category/slot entry uses category 2, slot 0. An absent binding
+  keeps the current bank; explicit refusal also retains it but reports failure.
 - Preserve unnamed/zero-HP parts and untagged bone-zero/name-zero fallbacks.
   Mobility zero retains a first-part planning reference with status checks disabled.
 - Preserve directed damage shares, exact equipment stats, rational drop
   denominators and RNG order. Do not reapply material bonuses to final stats.
   Mutable equipment uses the player's equipment system.
 - Appearance is separate from item identity. Blade-only cinematic weapons
-  are nondropping; absent special animation means no new bank, not stop.
-- Keep battle banks with different bone counts: playback deliberately skips
-  a nonzero mismatch. Special-action binding separately checks compatibility.
+  are nondropping. Special-action binding validates actual bank/body compatibility;
+  this differs from retaining mismatched imported battle banks for skipped playback.
 - Apply saved room settings, waypoint gates, collision-radius scaling,
   near-distance capping and view-cosine calculation at runtime. Wider catalog
   storage does not establish wider live arithmetic.

@@ -1,5 +1,6 @@
 #include "Extract/EnemySource.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -168,6 +169,69 @@ std::expected<ImportedEnemyActorBinding, std::string> ImportEnemyActorBinding(
   imported.actor.secondary_body = std::move(*model);
   imported.secondary_source = (*source)->path;
   return imported;
+}
+
+std::expected<ImportedEnemyAnimationBinding, std::string>
+ImportEnemyAnimationBinding(const SourceFile& battle,
+                            std::span<const Content::DataStore::Entry> files,
+                            const Content::ActorArchetypeDefinition& archetype,
+                            std::uint8_t template_model,
+                            std::uint8_t weapon_category,
+                            std::uint16_t source_action,
+                            std::uint8_t source_selection) {
+  constexpr std::uint8_t kSelectionMask = 15;
+  constexpr std::uint8_t kCategoryBankModel = 2;
+  constexpr std::uint16_t kFirstSpecialAnimationAction = 141;
+  constexpr std::uint16_t kFirstItemAction = 224;
+  if (source_action >= Content::kActionCount) {
+    return std::unexpected("special animation: invalid source action");
+  }
+  const auto selected = source_selection & kSelectionMask;
+  if (selected == 0 ||
+      (source_action != 0 && (source_action < kFirstSpecialAnimationAction ||
+                              source_action >= kFirstItemAction))) {
+    return ImportedEnemyAnimationBinding{};
+  }
+  const auto slot = static_cast<std::uint8_t>(selected - 1);
+  if (template_model == kCategoryBankModel) {
+    auto read =
+        WeaponCategorySpecialSequenceRead(battle, weapon_category, slot);
+    if (!read) return std::unexpected(read.error());
+    auto source = ZoneFileRead(files, *read, Content::kSeqExtension);
+    if (!source) return std::unexpected(source.error());
+    auto id = SeqAnimationIdForDiscPath((*source)->path);
+    if (!id) return std::unexpected(id.error());
+    return ImportedEnemyAnimationBinding{std::move(*id), (*source)->path};
+  }
+  if (!archetype.body) {
+    return std::unexpected(archetype.id + ": missing special-animation body");
+  }
+  const auto& slots = archetype.body->sequence_bank_ids.special;
+  if (slot >= slots.size()) {
+    return std::unexpected(std::format("{}: missing special-animation slot {}",
+                                       archetype.id, selected));
+  }
+  const auto& bank_id = slots.at(slot);
+  if (!bank_id) {
+    const auto layout = Content::ShpLayoutJson(archetype.body->shp.layout);
+    const auto bytes =
+        layout.at("special_sequence_sizes").at(slot).get<std::uint32_t>();
+    if (bytes / Content::DataStore::kDataSectorBytes == 0) {
+      return ImportedEnemyAnimationBinding{.animation = std::nullopt,
+                                           .source = std::nullopt,
+                                           .refuse_animation = true};
+    }
+    return std::unexpected(std::format("{}: missing special-animation slot {}",
+                                       archetype.id, selected));
+  }
+  const auto& id = *bank_id;
+  const auto bank = std::ranges::find(archetype.body->sequences, id,
+                                      &Content::ShpSequenceBankDocument::id);
+  if (bank == archetype.body->sequences.end()) {
+    return std::unexpected(archetype.id + ": missing special-animation bank " +
+                           id);
+  }
+  return ImportedEnemyAnimationBinding{id, bank->animation.source};
 }
 
 }  // namespace VS::Extract
