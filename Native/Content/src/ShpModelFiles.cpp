@@ -620,16 +620,14 @@ Check ReadGeometryHeader(const JsonMembers& members, Payload& payload) {
 }
 
 // The embedded bank, after the bones (ReadGeometryHeader).
-Check ReadSequence(const JsonMembers& members,
-                   std::span<const std::uint8_t> event_lengths,
-                   ShpModelDocument& document) {
+Check ReadSequence(const JsonMembers& members, ShpModelDocument& document) {
   auto value = members.Get("sequence");
   if (!value) return std::unexpected(value.error());
   document.embedded_sequence.reset();
   if ((*value)->is_null()) return {};
   auto bank = SeqBankOf(**value, members.Where("sequence"));
   if (!bank) return std::unexpected(bank.error());
-  auto valid = ValidateSeqBank(*bank, document.shp.bones.size(), event_lengths);
+  auto valid = ValidateSeqBank(*bank, document.shp.bones.size());
   if (!valid) {
     return std::unexpected(
         std::format("{}: {}", members.Where("sequence"), valid.error()));
@@ -639,9 +637,7 @@ Check ReadSequence(const JsonMembers& members,
 }
 
 // The owned banks, after the bones (ReadGeometryHeader).
-Check ReadSequences(const JsonMembers& members,
-                    std::span<const std::uint8_t> event_lengths,
-                    ShpModelDocument& document) {
+Check ReadSequences(const JsonMembers& members, ShpModelDocument& document) {
   auto value = members.Get("sequences");
   if (!value) return std::unexpected(value.error());
   const Json& list = **value;
@@ -684,8 +680,7 @@ Check ReadSequences(const JsonMembers& members,
           "{}.source must sort after \"{}\"", bank.Where("animation"),
           document.sequences.back().animation.source));
     }
-    if (auto valid = ValidateSeqBank(sequence->file.bank, sequence->file.bones,
-                                     event_lengths);
+    if (auto valid = ValidateSeqBank(sequence->file.bank, sequence->file.bones);
         !valid) {
       return std::unexpected(std::format("{}: {}", item, valid.error()));
     }
@@ -961,8 +956,7 @@ Result<GltfFile> ReadGltf(std::string_view stem, const ImageFileReader& read) {
   return file;
 }
 
-Result<Payload> ReadPayload(const GltfFile& file,
-                            std::span<const std::uint8_t> event_lengths) {
+Result<Payload> ReadPayload(const GltfFile& file) {
   auto payload_members = ModelGltfPayload(file);
   if (!payload_members) return std::unexpected(payload_members.error());
   const JsonMembers& members = *payload_members;
@@ -985,8 +979,8 @@ Result<Payload> ReadPayload(const GltfFile& file,
     return std::unexpected(read.error());
   }
   if (auto read = FirstError({
-          ReadSequence(members, event_lengths, payload.document),
-          ReadSequences(members, event_lengths, payload.document),
+          ReadSequence(members, payload.document),
+          ReadSequences(members, payload.document),
           ReadSequenceBankIds(members, payload.document),
       });
       !read) {
@@ -2633,11 +2627,10 @@ std::expected<ImageDocument, std::string> ReadModelImage(
 }
 
 std::expected<ShpModelDocument, std::string> DecodeShpModelFiles(
-    std::string_view stem, const ImageFileReader& read,
-    std::span<const std::uint8_t> event_lengths) {
+    std::string_view stem, const ImageFileReader& read) {
   auto file = ReadModelGltf(stem, read);
   if (!file) return std::unexpected(file.error());
-  auto payload = ReadPayload(*file, event_lengths);
+  auto payload = ReadPayload(*file);
   if (!payload) return std::unexpected(payload.error());
   if (auto texture = ReadOwnTexture(stem, read, *payload); !texture) {
     return std::unexpected(texture.error());
@@ -2646,10 +2639,8 @@ std::expected<ShpModelDocument, std::string> DecodeShpModelFiles(
 }
 
 std::expected<ShpModelDocument, std::string> LoadShpModelFiles(
-    const fs::path& directory, std::string_view stem,
-    std::span<const std::uint8_t> event_lengths) {
-  return DecodeShpModelFiles(stem, DirectoryFileReader(directory),
-                             event_lengths);
+    const fs::path& directory, std::string_view stem) {
+  return DecodeShpModelFiles(stem, DirectoryFileReader(directory));
 }
 
 std::expected<std::vector<std::byte>, std::string> EncodeShpModelDocument(

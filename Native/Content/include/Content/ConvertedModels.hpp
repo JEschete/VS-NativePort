@@ -18,8 +18,8 @@
 // texture sheets (§6.2.1, #207) and the MAP\*.ZUD enemy archetypes (§6.2.5,
 // #200).
 // Loading never converts; a missing or mismatched output is an error naming
-// the file. Cached character models compare captured output contents and
-// event strides; decoding uses those same contents, not a second file read.
+// the file. Cached character models compare captured output contents;
+// decoding uses those same contents, not a second file read.
 namespace VS::Content {
 
 struct ShpModelDocument;
@@ -30,27 +30,24 @@ struct ActorArchetypeDefinition;
 // and current authored inputs; immutable results outlive the store and cache.
 [[nodiscard]]
 std::expected<std::shared_ptr<const ShpModelDocument>, std::string>
-LoadCharacterModelDefinition(const DataStore& store, std::string_view id,
-                             std::span<const std::uint8_t> event_lengths);
+LoadCharacterModelDefinition(const DataStore& store, std::string_view id);
 
 [[nodiscard]]
 std::expected<std::shared_ptr<const ShpSequenceBankDocument>, std::string>
-LoadCharacterAnimationDefinition(const DataStore& store, std::string_view id,
-                                 std::span<const std::uint8_t> event_lengths);
+LoadCharacterAnimationDefinition(const DataStore& store, std::string_view id);
 
 // Resolve and validate all components before publishing the owned archetype.
 [[nodiscard]]
 std::expected<std::shared_ptr<const ActorArchetypeDefinition>, std::string>
-LoadActorArchetypeDefinition(const DataStore& store, std::string_view id,
-                             std::span<const std::uint8_t> event_lengths);
+LoadActorArchetypeDefinition(const DataStore& store, std::string_view id);
 
 // What a read of a model file names: its first sector and its size rounded
 // up to whole sectors, as the disc read requested it.
 struct ConvertedModelRead {
   std::uint32_t lba = 0;
   std::uint64_t rounded_size = 0;
-  // The game's event stride table (SeqFile.hpp kSeqEventLengthsAt), which
-  // reads character models' banks; weapons have none.
+  // Source strides for explicit legacy reconstruction, not native validation
+  // (SeqFile.hpp kSeqEventLengthsAt). Weapons have no event banks.
   std::span<const std::uint8_t> event_lengths;
 };
 

@@ -586,8 +586,8 @@ Check VerifyModel(const ShpModelDocument& document, std::string_view stem,
                   const ShpConversion& conversion) {
   const SourceFile& source = conversion.model;
   const std::span<const std::uint8_t> lengths = conversion.events.lengths;
-  auto decoded = Content::DecodeShpModelFiles(
-      stem, Content::FileListReader(files), lengths);
+  auto decoded =
+      Content::DecodeShpModelFiles(stem, Content::FileListReader(files));
   if (!decoded) {
     return std::unexpected(
         std::format("{}: the converted model does not read back: {}",
@@ -1169,7 +1169,7 @@ std::expected<std::vector<ImageFile>, std::string> EncodeShpModelFiles(
   }
   if (document.embedded_sequence) {
     if (auto valid = Content::ValidateSeqBank(*document.embedded_sequence,
-                                              shp.bones.size(), event_lengths);
+                                              shp.bones.size());
         !valid) {
       return std::unexpected(
           std::format("{}: {}", document.source, valid.error()));

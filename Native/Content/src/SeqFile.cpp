@@ -20,6 +20,8 @@
 #include <variant>
 #include <vector>
 
+#include "Content/SeqEventForms.hpp"
+
 namespace VS::Content {
 namespace {
 using Bytes = std::span<const std::byte>;
@@ -1359,7 +1361,8 @@ Status Encoder::PlaceTrack(const SeqTrack& track, Placement& placement) {
   return {};
 }
 
-Status CheckEvents(const SeqEvents& events, Lengths lengths) {
+template <typename ArgumentCount>
+Status CheckEvents(const SeqEvents& events, ArgumentCount argument_count) {
   if (events.events.empty()) {
     return std::unexpected(std::string("an event script needs its end"));
   }
@@ -1375,18 +1378,12 @@ Status CheckEvents(const SeqEvents& events, Lengths lengths) {
           std::format("event {}'s op {} ends the script before its last event",
                       index, event.op));
     }
-    std::size_t stride = 1;
-    if (!last) {
-      const auto found = EventStride(event.op, lengths);
-      if (!found) {
-        return std::unexpected(found.error());
-      }
-      stride = *found;
-    }
-    if (event.arguments.size() + 1 != stride) {
+    const auto count = last ? Result<std::size_t>(0) : argument_count(event);
+    if (!count) return std::unexpected(count.error());
+    if (event.arguments.size() != *count) {
       return std::unexpected(
           std::format("event {} (op {}) has {} argument bytes, not {}", index,
-                      event.op, event.arguments.size(), stride - 1));
+                      event.op, event.arguments.size(), *count));
     }
   }
   return {};
@@ -1404,14 +1401,24 @@ Status CheckNativeTrack(const SeqTrack& track) {
   return {};
 }
 
-Status CheckNativeMotion(const SeqBank& bank, Lengths lengths) {
+Result<std::size_t> NativeEventArgumentCount(const SeqEvent& event) {
+  const SeqEventForm* form = FindSeqEventForm(event.op);
+  if (form == nullptr) {
+    return std::unexpected(
+        std::format("event op {} has no native form", event.op));
+  }
+  // Ignored arguments are retained provenance, not interpreted operands.
+  return form->skipped ? event.arguments.size() : SeqEventFieldBytes(*form);
+}
+
+Status CheckNativeMotion(const SeqBank& bank) {
   for (std::size_t index = 0; index < bank.motion.size(); ++index) {
     const auto& element = bank.motion[index];
     Status valid;
     if (const auto* track = std::get_if<SeqTrack>(&element)) {
       valid = CheckNativeTrack(*track);
     } else if (const auto* events = std::get_if<SeqEvents>(&element)) {
-      valid = CheckEvents(*events, lengths);
+      valid = CheckEvents(*events, NativeEventArgumentCount);
     } else if (std::get<SeqUnread>(element).bytes.empty()) {
       valid = std::unexpected("an unread element holds no bytes");
     }
@@ -1424,7 +1431,14 @@ Status CheckNativeMotion(const SeqBank& bank, Lengths lengths) {
 }
 
 Status Encoder::PlaceEvents(const SeqEvents& events) {
-  if (auto valid = CheckEvents(events, lengths_); !valid) {
+  if (auto valid =
+          CheckEvents(events,
+                      [this](const SeqEvent& event) -> Result<std::size_t> {
+                        auto stride = EventStride(event.op, lengths_);
+                        if (!stride) return std::unexpected(stride.error());
+                        return *stride - 1;
+                      });
+      !valid) {
     return valid;
   }
   for (std::size_t index = 0; index < events.events.size(); ++index) {
@@ -1591,13 +1605,12 @@ Result<SeqBank> DecodeBank(Bytes bank, std::size_t bones, Lengths lengths,
 }
 }  // namespace
 
-std::expected<void, std::string> ValidateSeqBank(
-    const SeqBank& bank, std::size_t bones,
-    std::span<const std::uint8_t> event_lengths) {
+std::expected<void, std::string> ValidateSeqBank(const SeqBank& bank,
+                                                 std::size_t bones) {
   if (auto clips = BankValidator(bank, bones).CheckClips(); !clips) {
     return clips;
   }
-  if (auto motion = CheckNativeMotion(bank, event_lengths); !motion) {
+  if (auto motion = CheckNativeMotion(bank); !motion) {
     return motion;
   }
   for (std::size_t index = 0; index < bank.map.size(); ++index) {

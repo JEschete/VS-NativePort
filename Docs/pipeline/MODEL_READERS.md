@@ -5,8 +5,8 @@
 `Content::LoadCharacterModelDefinition` and `LoadCharacterAnimationDefinition`
 resolve stable IDs to immutable owned documents for the
 [#199](https://github.com/JEschete/VS-NativePort/issues/199) producer handoff.
-They take a `DataStore`, output ID and event strides, not a sector address or
-legacy read size. The model result owns its geometry, image payload and banks;
+They take a `DataStore` and output ID, not a sector address, legacy read size
+or live Game-module event table. The model result owns its geometry, image payload and banks;
 an animation result shares ownership of its containing model snapshot.
 
 ## Validation and lifetime
@@ -34,7 +34,7 @@ The latter refuses ambiguous documents containing raw sequence bytes.
 Conversion verifies the reconstructed original, including image source offsets,
 without changing the glTF schema or serializing banks during native reads.
 
-The model cache compares captured inputs and event strides and parses that same
+The model cache compares captured inputs and their location and parses that same
 snapshot. Returned models/banks survive cache eviction, edited files and store
 teardown without changing earlier immutable results. Failed reads return errors,
 not stale resources.
@@ -64,6 +64,12 @@ that retains an animation binding.
 
 `ValidateSeqBank` checks typed clip/track references, base clips, key domains,
 nonzero command durations, playback reach and event scripts without encoding.
+Event operands use the existing named `SeqEventForms` contract, independent of
+serialized strides. Ignored events preserve their uninterpreted bytes without
+requiring source lengths; terminators still carry no arguments and may occur only
+at the end. Legacy import/reconstruction still uses explicit source stride tables,
+including the additional skip for ignored-long events. There is no default table
+or runtime raw-data read hidden behind native validation.
 It retains the current typed field domains but imposes no serialized motion
 offset or container size. Map entries must name actual clips. The two historical
 ESQ entries whose maps interpret padding as clip headers are not silently

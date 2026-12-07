@@ -189,29 +189,24 @@ class ShpModelCache {
  public:
   std::expected<std::shared_ptr<const ShpModelDocument>, std::string> Load(
       const DataStore& store, const ConversionOutput& files,
-      const ModelFileLocation& location,
-      std::span<const std::uint8_t> event_lengths) {
+      const ModelFileLocation& location) {
     auto inputs = CaptureModelFiles(store, files, location);
     if (!inputs) return std::unexpected(inputs.error());
     const std::scoped_lock lock(mutex_);
     const auto found =
         std::ranges::find_if(models_, [&](const CachedModel& model) {
-          return model.location == location && model.inputs == *inputs &&
-                 std::ranges::equal(model.event_lengths, event_lengths);
+          return model.location == location && model.inputs == *inputs;
         });
     if (found != models_.end()) {
       std::rotate(models_.begin(), found, std::next(found));
       return models_.front().document;
     }
-    auto decoded = DecodeShpModelFiles(location.stem, FileListReader(*inputs),
-                                       event_lengths);
+    auto decoded = DecodeShpModelFiles(location.stem, FileListReader(*inputs));
     if (!decoded) return std::unexpected(decoded.error());
     auto document =
         std::make_shared<const ShpModelDocument>(std::move(*decoded));
     models_.insert(models_.begin(), {.location = location,
                                      .inputs = std::move(*inputs),
-                                     .event_lengths = {event_lengths.begin(),
-                                                       event_lengths.end()},
                                      .document = document});
     if (models_.size() > kCachedModels) models_.pop_back();
     return document;
@@ -223,7 +218,6 @@ class ShpModelCache {
   struct CachedModel {
     ModelFileLocation location;
     std::vector<ImageFile> inputs;
-    std::vector<std::uint8_t> event_lengths;
     std::shared_ptr<const ShpModelDocument> document;
   };
 
@@ -233,10 +227,9 @@ class ShpModelCache {
 
 std::expected<std::shared_ptr<const ShpModelDocument>, std::string>
 LoadShpModel(const DataStore& store, const ConvertedSource& source,
-             const ModelFileLocation& location,
-             std::span<const std::uint8_t> event_lengths) {
+             const ModelFileLocation& location) {
   static ShpModelCache cache;
-  auto document = cache.Load(store, *source.files, location, event_lengths);
+  auto document = cache.Load(store, *source.files, location);
   if (!document) {
     return std::unexpected(
         std::format("{}: {}", source.entry->path, document.error()));
@@ -287,8 +280,7 @@ std::expected<ConvertedSource, std::string> OwnerOf(
 
 std::expected<std::shared_ptr<const ShpSequenceBankDocument>, std::string>
 LoadSequenceDocument(const DataStore& store, const ConvertedSource& bank,
-                     const ConvertedSource& owner,
-                     std::span<const std::uint8_t> event_lengths) {
+                     const ConvertedSource& owner) {
   const std::string& path = bank.entry->path;
   auto location = ModelFilesOf(store, owner);
   if (!location) return std::unexpected(location.error());
@@ -299,7 +291,7 @@ LoadSequenceDocument(const DataStore& store, const ConvertedSource& bank,
         std::format("{} lists a glTF model that its owner {} does not", path,
                     owner.entry->path));
   }
-  auto document = LoadShpModel(store, owner, *location, event_lengths);
+  auto document = LoadShpModel(store, owner, *location);
   if (!document) return std::unexpected(document.error());
   if (auto recorded = CheckRecorded(owner, **document); !recorded) {
     return std::unexpected(recorded.error());
@@ -351,8 +343,7 @@ std::expected<ImageDepth, std::string> RegionModelDepth(
        .event_lengths = read.event_lengths},
       {.extension = kShpExtension, .converter = kShpModelConverterName});
   if (!found) return std::unexpected(found.error());
-  auto document =
-      LoadShpModel(store, found->source, found->location, read.event_lengths);
+  auto document = LoadShpModel(store, found->source, found->location);
   if (!document) return std::unexpected(document.error());
   const ShpFile& shp = (*document)->shp;
   return shp.lender.has_value() ||
@@ -414,11 +405,10 @@ LoadWeaponDefinition(const DataStore& store, std::string_view id) {
 std::expected<std::shared_ptr<const ShpModelDocument>, std::string>
 LoadArchetypeBody(const DataStore& store, const ConvertedSource& source,
                   const ActorArchetypeDocument& archetype,
-                  std::string_view json,
-                  std::span<const std::uint8_t> event_lengths) {
+                  std::string_view json) {
   if (const auto* reference =
           std::get_if<ArchetypeReference>(&archetype.body)) {
-    return LoadCharacterModelDefinition(store, reference->id, event_lengths);
+    return LoadCharacterModelDefinition(store, reference->id);
   }
   const auto* own = std::get_if<ArchetypeOwnModel>(&archetype.body);
   if (own == nullptr) {
@@ -434,7 +424,7 @@ LoadArchetypeBody(const DataStore& store, const ConvertedSource& source,
     return std::unexpected(std::format(
         "{}: body {} is not its registered model", json, own->file));
   }
-  auto body = LoadShpModel(store, source, *location, event_lengths);
+  auto body = LoadShpModel(store, source, *location);
   if (!body) return std::unexpected(body.error());
   if ((*body)->source != archetype.source ||
       (*body)->source_sha256 != archetype.source_sha256) {
@@ -447,12 +437,10 @@ LoadArchetypeBody(const DataStore& store, const ConvertedSource& source,
 std::expected<std::shared_ptr<const SeqFile>, std::string>
 LoadArchetypeAnimation(const DataStore& store,
                        const ArchetypeAnimation& animation,
-                       std::span<const std::uint8_t> event_lengths,
                        std::string_view where) {
   std::shared_ptr<const SeqFile> file;
   if (const auto* reference = std::get_if<ArchetypeReference>(&animation)) {
-    auto bank =
-        LoadCharacterAnimationDefinition(store, reference->id, event_lengths);
+    auto bank = LoadCharacterAnimationDefinition(store, reference->id);
     if (!bank) return std::unexpected(bank.error());
     file = std::shared_ptr<const SeqFile>(*bank, &(*bank)->animation.file);
   } else if (const auto* own = std::get_if<SeqFile>(&animation)) {
@@ -460,8 +448,7 @@ LoadArchetypeAnimation(const DataStore& store,
   } else {
     return file;
   }
-  if (auto valid = ValidateSeqBank(file->bank, file->bones, event_lengths);
-      !valid) {
+  if (auto valid = ValidateSeqBank(file->bank, file->bones); !valid) {
     return std::unexpected(std::format("{}: {}", where, valid.error()));
   }
   return file;
@@ -469,7 +456,6 @@ LoadArchetypeAnimation(const DataStore& store,
 
 std::expected<void, std::string> ResolveArchetypeComponents(
     const DataStore& store, const ActorArchetypeDocument& document,
-    std::span<const std::uint8_t> event_lengths,
     ActorArchetypeDefinition& definition) {
   for (const auto& [reference, destination] :
        {std::pair{&document.weapon, &definition.weapon},
@@ -484,9 +470,8 @@ std::expected<void, std::string> ResolveArchetypeComponents(
                    "common_animation"},
         std::tuple{&document.battle_animation, &definition.battle_animation,
                    "battle_animation"}}) {
-    auto bank =
-        LoadArchetypeAnimation(store, *animation, event_lengths,
-                               std::format("{}.{}", definition.id, name));
+    auto bank = LoadArchetypeAnimation(
+        store, *animation, std::format("{}.{}", definition.id, name));
     if (!bank) return std::unexpected(bank.error());
     *destination = std::move(*bank);
   }
@@ -536,7 +521,7 @@ std::expected<std::vector<std::byte>, std::string> OwnBodyBytes(
   }
   const fs::path directory =
       (store.Root() / Platform::Utf8Path(json)).parent_path();
-  auto model = LoadShpModelFiles(directory, *stem, read.event_lengths);
+  auto model = LoadShpModelFiles(directory, *stem);
   if (!model) {
     return std::unexpected(std::format("{}: {}", json, model.error()));
   }
@@ -588,8 +573,7 @@ std::expected<std::vector<std::byte>, std::string> AnimationBytes(
 }  // namespace
 
 std::expected<std::shared_ptr<const ShpModelDocument>, std::string>
-LoadCharacterModelDefinition(const DataStore& store, std::string_view id,
-                             std::span<const std::uint8_t> event_lengths) {
+LoadCharacterModelDefinition(const DataStore& store, std::string_view id) {
   auto source = FindNamedSource(
       store, id,
       {.extension = kShpExtension, .converter = kShpModelConverterName},
@@ -597,7 +581,7 @@ LoadCharacterModelDefinition(const DataStore& store, std::string_view id,
   if (!source) return std::unexpected(source.error());
   auto location = ModelFilesOf(store, *source);
   if (!location) return std::unexpected(location.error());
-  auto document = LoadShpModel(store, *source, *location, event_lengths);
+  auto document = LoadShpModel(store, *source, *location);
   if (!document) return std::unexpected(document.error());
   if (auto recorded = CheckRecorded(*source, **document); !recorded) {
     return std::unexpected(recorded.error());
@@ -606,8 +590,7 @@ LoadCharacterModelDefinition(const DataStore& store, std::string_view id,
 }
 
 std::expected<std::shared_ptr<const ShpSequenceBankDocument>, std::string>
-LoadCharacterAnimationDefinition(const DataStore& store, std::string_view id,
-                                 std::span<const std::uint8_t> event_lengths) {
+LoadCharacterAnimationDefinition(const DataStore& store, std::string_view id) {
   auto bank = FindNamedSource(
       store, id,
       {.extension = kSeqExtension, .converter = kSeqAnimationConverterName},
@@ -621,7 +604,7 @@ LoadCharacterAnimationDefinition(const DataStore& store, std::string_view id,
       !valid) {
     return std::unexpected(valid.error());
   }
-  auto document = LoadSequenceDocument(store, *bank, *owner, event_lengths);
+  auto document = LoadSequenceDocument(store, *bank, *owner);
   if (!document) return std::unexpected(document.error());
   if ((*document)->id != bank->files->id) {
     return std::unexpected(
@@ -631,8 +614,7 @@ LoadCharacterAnimationDefinition(const DataStore& store, std::string_view id,
 }
 
 std::expected<std::shared_ptr<const ActorArchetypeDefinition>, std::string>
-LoadActorArchetypeDefinition(const DataStore& store, std::string_view id,
-                             std::span<const std::uint8_t> event_lengths) {
+LoadActorArchetypeDefinition(const DataStore& store, std::string_view id) {
   auto source = FindNamedSource(
       store, id,
       {.extension = kZudExtension, .converter = kZudArchetypeConverterName},
@@ -649,8 +631,7 @@ LoadActorArchetypeDefinition(const DataStore& store, std::string_view id,
     return std::unexpected(
         std::format("{} does not match its conversion manifest", id));
   }
-  auto body =
-      LoadArchetypeBody(store, *source, *document, *json, event_lengths);
+  auto body = LoadArchetypeBody(store, *source, *document, *json);
   if (!body) return std::unexpected(body.error());
   auto definition = std::make_shared<ActorArchetypeDefinition>();
   definition->id = id;
@@ -658,8 +639,7 @@ LoadActorArchetypeDefinition(const DataStore& store, std::string_view id,
   definition->source_sha256 = source->conversion->source_sha256;
   definition->header = document->header;
   definition->body = std::move(*body);
-  if (auto valid = ResolveArchetypeComponents(store, *document, event_lengths,
-                                              *definition);
+  if (auto valid = ResolveArchetypeComponents(store, *document, *definition);
       !valid) {
     return std::unexpected(valid.error());
   }
@@ -672,8 +652,7 @@ std::expected<std::vector<std::byte>, std::string> LoadConvertedModel(
       store, read,
       {.extension = kShpExtension, .converter = kShpModelConverterName});
   if (!found) return std::unexpected(found.error());
-  auto document =
-      LoadShpModel(store, found->source, found->location, read.event_lengths);
+  auto document = LoadShpModel(store, found->source, found->location);
   if (!document) return std::unexpected(document.error());
   return RebuiltBytes(
       found->source, **document, [&read](const ShpModelDocument& model) {
@@ -709,8 +688,7 @@ std::expected<std::vector<std::byte>, std::string> LoadConvertedSequence(
   const std::string& path = bank->entry->path;
   auto owner = OwnerOf(store, *bank);
   if (!owner) return std::unexpected(owner.error());
-  auto document =
-      LoadSequenceDocument(store, *bank, *owner, read.event_lengths);
+  auto document = LoadSequenceDocument(store, *bank, *owner);
   if (!document) return std::unexpected(document.error());
   auto bytes = EncodeSeqFile((*document)->animation.file, read.event_lengths);
   if (!bytes) {

@@ -473,8 +473,8 @@ Result<std::vector<std::byte>> VerifyOwnBody(
     const std::vector<ImageFile>& files, const ZudConversion& conversion,
     const ZudFile& zud) {
   const std::string& path = conversion.zud.path;
-  auto decoded = Content::DecodeShpModelFiles(
-      stem, Content::FileListReader(files), conversion.events.lengths);
+  auto decoded =
+      Content::DecodeShpModelFiles(stem, Content::FileListReader(files));
   if (!decoded) {
     return std::unexpected(
         std::format("{}: the converted body does not read back: {}", path,

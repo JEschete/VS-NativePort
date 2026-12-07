@@ -339,8 +339,7 @@ std::expected<ActorArchetypeDocument, std::string> ActorArchetypeOf(
 }
 
 std::expected<void, std::string> ValidateActorAnimationBinding(
-    const ActorArchetypeDefinition& archetype, const SeqFile& animation,
-    std::span<const std::uint8_t> event_lengths) {
+    const ActorArchetypeDefinition& archetype, const SeqFile& animation) {
   if (!archetype.body) {
     return std::unexpected(std::format("{}: missing body", archetype.id));
   }
@@ -350,8 +349,7 @@ std::expected<void, std::string> ValidateActorAnimationBinding(
         std::format("{}: animation has {} bones; the body has {}", archetype.id,
                     animation.bones, bones));
   }
-  if (auto valid = ValidateSeqBank(animation.bank, bones, event_lengths);
-      !valid) {
+  if (auto valid = ValidateSeqBank(animation.bank, bones); !valid) {
     return std::unexpected(std::format("{}: {}", archetype.id, valid.error()));
   }
   return {};

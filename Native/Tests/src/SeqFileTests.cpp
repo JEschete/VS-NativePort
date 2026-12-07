@@ -17,6 +17,7 @@
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include "Content/ActorAnimation.hpp"
 #include "Content/AnimationSet.hpp"
@@ -438,6 +439,16 @@ TEST_CASE("Typed bank validation refuses invalid references and playback data",
        },
        "does not end the script"},
       {[](content::SeqBank& bank) {
+         std::get<content::SeqEvents>(bank.motion.at(5)).events.front().op = 0;
+       },
+       "before its last event"},
+      {[](content::SeqBank& bank) {
+         std::get<content::SeqEvents>(bank.motion.at(5))
+             .events.back()
+             .arguments = {1};
+       },
+       "argument bytes"},
+      {[](content::SeqBank& bank) {
          std::get<content::SeqEvents>(bank.motion.at(5))
              .events.front()
              .arguments.clear();
@@ -447,8 +458,7 @@ TEST_CASE("Typed bank validation refuses invalid references and playback data",
   for (const auto& edit : edits) {
     auto bank = SampleBank();
     edit.apply(bank);
-    const auto refused =
-        content::ValidateSeqBank(bank, kSampleBones, TestLengths());
+    const auto refused = content::ValidateSeqBank(bank, kSampleBones);
     CAPTURE(edit.error);
     REQUIRE_FALSE(refused.has_value());
     CHECK(refused.error().contains(edit.error));
@@ -496,6 +506,46 @@ TEST_CASE("SEQ decoding names the bytes it rejects", "[content-models][seq]") {
   }
 }
 
+TEST_CASE("Native events validate their named operands without source strides",
+          "[content-models][seq][native-seq-validation]") {
+  const std::array events{
+      content::SeqEvent{.frame = 0, .op = 5, .arguments = {9, 50}},
+      content::SeqEvent{.frame = 0, .op = 39, .arguments = {128, 4, 2, 3}},
+      content::SeqEvent{.frame = 0, .op = 53, .arguments = {0, 8, 0, 16, 2}},
+  };
+  for (const auto& event : events) {
+    CAPTURE(event.op);
+    auto bank = SampleBank();
+    auto& first =
+        std::get<content::SeqEvents>(bank.motion.at(5)).events.front();
+    first = event;
+    CHECK(content::ValidateSeqBank(bank, kSampleBones).has_value());
+    first.arguments.pop_back();
+    const auto refused = content::ValidateSeqBank(bank, kSampleBones);
+    REQUIRE_FALSE(refused.has_value());
+    CHECK(refused.error().contains("argument bytes"));
+  }
+}
+
+TEST_CASE(
+    "Native ignored events preserve bytes without imposing source strides",
+    "[content-models][seq][native-seq-validation]") {
+  const auto op = GENERATE(std::uint8_t{40}, std::uint8_t{41});
+  const auto count = GENERATE(std::size_t{0}, std::size_t{300});
+  auto bank = SampleBank();
+  auto& event = std::get<content::SeqEvents>(bank.motion.at(5)).events.front();
+  event.op = op;
+  event.arguments.assign(count, 9);
+  CHECK(content::ValidateSeqBank(bank, kSampleBones).has_value());
+  const auto imported =
+      content::SeqBankOf(content::SeqBankJson(bank), "native-ignored-bank");
+  REQUIRE(imported.has_value());
+  CHECK(*imported == bank);
+  const auto legacy = content::EncodeSeqBank(bank, kSampleBones, TestLengths());
+  REQUIRE_FALSE(legacy.has_value());
+  CHECK(legacy.error().contains("argument bytes"));
+}
+
 // The sample bank as an actor-animation document.
 content::ActorAnimationDocument SampleDocument() {
   return {.source = "OBJ/SAMPLE.SEQ",
@@ -521,8 +571,7 @@ TEST_CASE("Typed bank validation is independent of encoded motion offsets",
   const auto loaded = content::ActorAnimationOf(
       Reparsed(content::ActorAnimationJson(document)), "large-native-bank");
   if (!loaded) FAIL(loaded.error());
-  CHECK(content::ValidateSeqBank(loaded->file.bank, loaded->file.bones,
-                                 TestLengths())
+  CHECK(content::ValidateSeqBank(loaded->file.bank, loaded->file.bones)
             .has_value());
   const auto legacy = content::EncodeSeqFile(loaded->file, TestLengths());
   REQUIRE_FALSE(legacy.has_value());

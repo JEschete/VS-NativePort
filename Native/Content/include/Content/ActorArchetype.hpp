@@ -134,8 +134,7 @@ struct ActorArchetypeDefinition {
 // Special-action replacement banks use the body's index-based track layout.
 // This is separate from retaining an imported, inactive battle bank.
 [[nodiscard]] std::expected<void, std::string> ValidateActorAnimationBinding(
-    const ActorArchetypeDefinition& archetype, const SeqFile& animation,
-    std::span<const std::uint8_t> event_lengths);
+    const ActorArchetypeDefinition& archetype, const SeqFile& animation);
 
 [[nodiscard]] JsonDocument ActorArchetypeJson(
     const ActorArchetypeDocument& document);

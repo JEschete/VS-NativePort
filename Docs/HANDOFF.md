@@ -2,7 +2,7 @@
 
 ## Current state
 
-Verified starting revision: `main` at `3b1c3014f3ee701909e7726e3eaa496ceca53e22`.
+Verified starting revision: `main` at `036ca878a91c4076de7158230e8bad985450c95e`.
 The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including blockers.
 It remains open: catalog and resource-reader checkpoints are not production adoption.
@@ -24,11 +24,15 @@ not duplicated here.
   [binding checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7472106836).
 - Named banks use native validation without discarded SEQ encoding;
   [named-bank checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7472665629).
-- This checkpoint moves embedded SHP banks into optional typed ownership and keeps
+- Embedded SHP banks use optional typed ownership, keeping
   explicit reconstruction at byte-returning bridges and offline verification;
   [embedded-bank checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7473236956).
   Original reconstruction, source comparisons, repeat conversion and authored
   reload behavior remain covered. This does not establish production playback.
+- Native bank validation and typed model/bank/archetype readers now use the
+  existing named event forms without a live Game stride-table input;
+  [event-validation checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7473505575).
+  Explicit legacy reconstruction still checks the supplied source strides.
 
 ## Work in progress and next step
 
@@ -36,12 +40,12 @@ Continue #199 using its bounded #200/#58/#47 handoffs and the
 [data contracts](plan/DATA_CONTRACTS.md). Do not require full neighboring-issue
 closure where a verified shared contract suffices, or weaken #199's own gates.
 
-Next resolve native resource/catalog registration. Model readers still take event
-strides explicitly, while `DataStore::Open` must also work without initialized
-Game-module globals. Preserve the Content/Game boundary; do not add runtime
-raw-disc parsing or silent default strides. Native handler operand counts are not
-identical to source strides for the two ignored event forms. No replacement
-metadata contract has been selected.
+Next complete native resource/catalog registration and source emission.
+The existing `SeqEventForms` contract removes the event-table obstacle without
+new metadata, default strides or Game initialization. Known operands match the
+named fields; ignored bytes are retained, not interpreted. Preserve the
+Content/Game boundary and validate the full dependency graph before publishing
+compiled catalogs or the new `DataStore`.
 
 Then complete consumed definition fields and actor identity, room-owned Spawn
 loading, source conversion, all-zone reconciliation and production adoption.

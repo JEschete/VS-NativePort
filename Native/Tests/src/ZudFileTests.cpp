@@ -380,7 +380,7 @@ void CheckTypedArchetype(const content::DataStore& store,
                          std::span<const std::uint8_t> event_lengths) {
   CAPTURE(output.id);
   const auto definition = VS::test_support::Required(
-      content::LoadActorArchetypeDefinition(store, output.id, event_lengths));
+      content::LoadActorArchetypeDefinition(store, output.id));
   const auto* entry = store.Find(output.source);
   if (entry == nullptr) FAIL("missing archetype source");
   const auto bytes = VS::test_support::Required(store.ReadAll(*entry));

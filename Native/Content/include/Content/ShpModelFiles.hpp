@@ -342,16 +342,13 @@ struct ModelMeshSpec {
     const ModelIdentity& model, std::string_view image_id);
 
 // The document `stem`'s files hold, checked against everything the payload
-// records. Banks use native validation with `event_lengths` (the game's
-// event stride table), without encoding them. Errors name
-// the file and the member or vertex at fault.
+// records. Banks use native validation without source strides or encoding.
+// Errors name the file and the member or vertex at fault.
 [[nodiscard]] std::expected<ShpModelDocument, std::string> DecodeShpModelFiles(
-    std::string_view stem, const ImageFileReader& read,
-    std::span<const std::uint8_t> event_lengths);
+    std::string_view stem, const ImageFileReader& read);
 // DecodeShpModelFiles over the files in `directory`.
 [[nodiscard]] std::expected<ShpModelDocument, std::string> LoadShpModelFiles(
-    const std::filesystem::path& directory, std::string_view stem,
-    std::span<const std::uint8_t> event_lengths);
+    const std::filesystem::path& directory, std::string_view stem);
 
 // Explicit legacy reconstruction, including the typed embedded bank.
 [[nodiscard]] std::expected<std::vector<std::byte>, std::string>
