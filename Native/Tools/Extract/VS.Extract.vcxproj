@@ -63,6 +63,7 @@
     <ClCompile Include="src\EffectTextureConversion.cpp" />
     <ClCompile Include="src\EndingArtConversion.cpp" />
     <ClCompile Include="src\EndingResultsConversion.cpp" />
+    <ClCompile Include="src\EnemyDefinitionSource.cpp" />
     <ClCompile Include="src\EnemyEquipmentSource.cpp" />
     <ClCompile Include="src\EnemySource.cpp" />
     <ClCompile Include="src\EsqConversion.cpp" />
@@ -109,6 +110,7 @@
     <ClInclude Include="include\Extract\EffectTextureConversion.hpp" />
     <ClInclude Include="include\Extract\EndingArtConversion.hpp" />
     <ClInclude Include="include\Extract\EndingResultsConversion.hpp" />
+    <ClInclude Include="include\Extract\EnemyDefinitionSource.hpp" />
     <ClInclude Include="include\Extract\EnemyEquipmentSource.hpp" />
     <ClInclude Include="include\Extract\EnemySource.hpp" />
     <ClInclude Include="include\Extract\EsqConversion.hpp" />

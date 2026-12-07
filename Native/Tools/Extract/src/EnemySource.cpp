@@ -342,6 +342,21 @@ std::expected<Cells, std::string> Project(const Content::TableSpec& spec,
   }
   return cells;
 }
+
+std::expected<void, std::string> AppendRow(
+    std::vector<EnemySourceTable>& tables, const Content::TableSpec& spec,
+    Cells cells, std::string_view owner) {
+  auto checked = Content::ReadTableRow(spec, cells, owner, 1);
+  if (!checked) return std::unexpected(checked.error());
+  for (auto& table : tables) {
+    if (table.source.spec.name == spec.name) {
+      table.rows.push_back(std::move(cells));
+      return {};
+    }
+  }
+  return std::unexpected("unregistered enemy import table " +
+                         std::string(spec.name));
+}
 }  // namespace enemy_source
 
 }  // namespace VS::Extract

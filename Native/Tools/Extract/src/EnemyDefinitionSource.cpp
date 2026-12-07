@@ -1,0 +1,342 @@
+#include "Extract/EnemyDefinitionSource.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <format>
+#include <iterator>
+#include <string>
+#include <string_view>
+#include <utility>
+
+#include "Content/NativeText.hpp"
+#include "Content/ShpModelFiles.hpp"
+
+namespace VS::Extract {
+namespace {
+
+using enemy_source::Cells;
+using enemy_source::Fields;
+using enemy_source::kSourceLimbs;
+using enemy_source::Overrides;
+using enemy_source::SourceFields;
+constexpr std::size_t kSourceActions = 4;
+
+std::expected<Overrides, std::string> AiOverrides(
+    const Content::EnemyAiParameters& ai) {
+  const std::array<std::pair<std::string_view, std::uint32_t>, 22> values{{
+      {"facing_turn_scale", ai.facing_turn_scale},
+      {"wander_move_period", ai.wander_move_period},
+      {"wander_rest_period", ai.wander_rest_period},
+      {"wander_restart_exponent", ai.wander_restart_exponent},
+      {"step_height", ai.step_height},
+      {"tile_step_limit", ai.tile_step_limit},
+      {"view_angle", ai.view_angle},
+      {"perception_range_squared", ai.perception_range_squared},
+      {"relation_category", ai.relation_category},
+      {"flee_rule", ai.flee_rule},
+      {"avoided_trap_marks", ai.avoided_trap_marks},
+      {"approaches_target_point", ai.approaches_target_point},
+      {"walks_to_waypoints", ai.walks_to_waypoints},
+      {"chases_lost_target", ai.chases_lost_target},
+      {"area_lock", ai.area_lock},
+      {"ignores_line_of_sight", ai.ignores_line_of_sight},
+      {"decays_hostility", ai.decays_hostility},
+      {"shares_ally_hostility", ai.shares_ally_hostility},
+      {"hostile_on_harm", ai.hostile_on_harm},
+      {"hostile_on_unprovoked_harm", ai.hostile_on_unprovoked_harm},
+      {"can_ally_with_ashley", ai.can_ally_with_ashley},
+      {"orbiting_boss", ai.orbiting_boss},
+  }};
+  Overrides result;
+  const auto columns = Content::EnemyTableSpec().columns;
+  for (const auto& [name, value] : values) {
+    const auto column =
+        std::ranges::find(columns, name, &Content::ColumnSpec::name);
+    if (column == columns.end()) {
+      return std::unexpected("missing enemy AI column " + std::string(name));
+    }
+    std::string text = std::to_string(value);
+    if (column->type == Content::ColumnType::kFlags) {
+      text = Content::FormatFlags(column->enumeration, value);
+    } else if (column->type == Content::ColumnType::kEnum) {
+      const auto item = std::ranges::find(column->enumeration, value,
+                                          &Content::EnumValue::code);
+      if (item == column->enumeration.end()) {
+        return std::unexpected("invalid imported enemy AI " +
+                               std::string(name));
+      }
+      text = item->name;
+    }
+    result.emplace(name, std::move(text));
+  }
+  return result;
+}
+
+class DefinitionImporter {
+ public:
+  DefinitionImporter(const SourceFields& source,
+                     const EnemyDefinitionBinding& binding,
+                     const Content::BodyPlanDefinition& body,
+                     const EnemyDefinitionResources& resources)
+      : source_(source), binding_(binding), body_(body), resources_(resources) {
+    for (const auto& table : Content::EnemyCatalogSources()) {
+      result_.tables.push_back({.source = table, .rows = {}});
+    }
+    result_.dependencies = {resources.battle.path, resources.executable.path,
+                            binding.import.source, resources.archetype.source,
+                            resources.archetype.body->source};
+  }
+
+  std::expected<ImportedEnemyDefinition, std::string> Run() {
+    if (auto done = Scalars(); !done) {
+      return std::unexpected(done.error());
+    }
+    if (auto done = Actor(); !done) {
+      return std::unexpected(done.error());
+    }
+    if (auto done = Mobility(); !done) {
+      return std::unexpected(done.error());
+    }
+    for (std::size_t at = 0; at < kSourceLimbs; ++at) {
+      if (auto done = Part(at); !done) {
+        return std::unexpected(done.error());
+      }
+    }
+    if (auto done = Provenance(); !done) {
+      return std::unexpected(done.error());
+    }
+    std::ranges::sort(result_.dependencies);
+    const auto duplicates = std::ranges::unique(result_.dependencies);
+    result_.dependencies.erase(duplicates.begin(), duplicates.end());
+    return std::move(result_);
+  }
+
+ private:
+  std::string Id(std::string_view family, std::string_view role) const {
+    return std::format("{}.{}.{}", family, binding_.enemy, role);
+  }
+
+  std::expected<void, std::string> Add(const Content::TableSpec& spec,
+                                       Cells cells) {
+    return enemy_source::AppendRow(result_.tables, spec, std::move(cells),
+                                   binding_.enemy);
+  }
+
+  std::expected<void, std::string> Project(const Content::TableSpec& spec,
+                                           const Fields& fields,
+                                           const Overrides& overrides) {
+    auto cells = enemy_source::Project(spec, fields, overrides);
+    if (!cells) return std::unexpected(cells.error());
+    return Add(spec, std::move(*cells));
+  }
+
+  std::expected<std::string, std::string> BodyPart(std::int64_t at) const {
+    if (at < 0 || at >= static_cast<std::int64_t>(body_.parts.size())) {
+      return std::unexpected(binding_.enemy +
+                             ": source limb outside body plan");
+    }
+    return body_.parts.at(static_cast<std::size_t>(at)).part;
+  }
+
+  std::expected<std::string, std::string> Name() {
+    const auto& text = source_.enemy.at("name").text;
+    if (text.empty()) return std::string{"none"};
+    const auto id = "text." + binding_.enemy + ".name";
+    if (auto checked = Content::ParseNativeText(text, id); !checked) {
+      return std::unexpected(checked.error());
+    }
+    result_.strings.emplace(id, text);
+    return id;
+  }
+
+  std::expected<void, std::string> Scalars() {
+    auto ai =
+        ImportEnemyAiParameters(resources_.battle, binding_.import.ai_settings,
+                                binding_.import.sub_type);
+    if (!ai) return std::unexpected(ai.error());
+    auto overrides = AiOverrides(*ai);
+    if (!overrides) return std::unexpected(overrides.error());
+    auto name = Name();
+    if (!name) return std::unexpected(name.error());
+    auto target = BodyPart(source_.enemy.at("default_target_limb").value);
+    if (!target) return std::unexpected(target.error());
+    overrides->insert({{"id", binding_.enemy},
+                       {"extends", ""},
+                       {"species", binding_.species},
+                       {"name", *name},
+                       {"archetype", resources_.archetype.id},
+                       {"loadout", binding_.loadout},
+                       {"loot", binding_.loot},
+                       {"mobility", Id("mobility", "parts")},
+                       {"default_target_part", *target}});
+    return Project(Content::EnemyTableSpec(), source_.enemy, *overrides);
+  }
+
+  std::expected<void, std::string> Actor() {
+    auto actor =
+        ImportEnemyActorBinding(resources_.battle, resources_.executable,
+                                resources_.files, binding_.import.model_id);
+    if (!actor) return std::unexpected(actor.error());
+    if (actor->secondary_source) {
+      result_.dependencies.push_back(*actor->secondary_source);
+    }
+    return Add(Content::EnemyActorBindingTableSpec(),
+               {binding_.enemy, std::to_string(binding_.import.model_id),
+                actor->actor.secondary_body.value_or("none"),
+                actor->actor.model_less ? "enabled" : "disabled"});
+  }
+
+  std::expected<void, std::string> Mobility() {
+    const auto set = Id("mobility", "parts");
+    if (auto done = Add(Content::EnemyMobilitySetTableSpec(), {set}); !done) {
+      return done;
+    }
+    constexpr std::array<std::string_view, 2> kColumns{"mobility_limb_1",
+                                                       "mobility_limb_2"};
+    for (std::size_t at = 0; at < kColumns.size(); ++at) {
+      const auto index = source_.enemy.at(kColumns.at(at)).value;
+      auto part = BodyPart(index);
+      if (!part) return std::unexpected(part.error());
+      const auto order = std::to_string(at);
+      if (auto done = Add(Content::EnemyMobilityPartTableSpec(),
+                          {set + "." + order, set, order, *part,
+                           index == 0 ? "disabled" : "enabled"});
+          !done) {
+        return done;
+      }
+    }
+    return {};
+  }
+
+  std::expected<std::uint16_t, std::string> SourceAction(
+      const std::string& id) const {
+    if (id.empty()) return 0;
+    const auto& actions = resources_.actions.actions;
+    const auto found = std::ranges::find(actions, id, &Content::ActionRule::id);
+    if (found == actions.end() || found == actions.begin() ||
+        std::ranges::count(actions, id, &Content::ActionRule::id) != 1) {
+      return std::unexpected(binding_.enemy + ": unresolved source action " +
+                             id);
+    }
+    return static_cast<std::uint16_t>(std::distance(actions.begin(), found));
+  }
+
+  std::expected<void, std::string> Actions(std::size_t limb,
+                                           const std::string& set) {
+    if (auto done = Add(Content::EnemyActionSetTableSpec(), {set}); !done) {
+      return done;
+    }
+    const auto& blade = source_.parts.at("weapon.blade");
+    const auto category =
+        blade.at("weapon_model_id").value == 0 ? 0 : blade.at("category").value;
+    for (std::size_t at = 0; at < kSourceActions; ++at) {
+      const auto key = std::format("action_{}", at + 1);
+      const auto& fields = source_.limbs.at(limb);
+      const auto& id = fields.at(key).text;
+      auto action = SourceAction(id);
+      if (!action) return std::unexpected(action.error());
+      auto bank = ImportEnemyAnimationBinding(
+          resources_.battle, resources_.files, resources_.archetype,
+          binding_.import.model_id, static_cast<std::uint8_t>(category),
+          *action,
+          static_cast<std::uint8_t>(
+              fields.at(key + "_special_sequence").value));
+      if (!bank) return std::unexpected(bank.error());
+      if (bank->source) result_.dependencies.push_back(*bank->source);
+      const auto order = std::to_string(at);
+      if (auto done =
+              Add(Content::EnemyActionTableSpec(),
+                  {set + "." + order, set, order, id.empty() ? "none" : id,
+                   bank->animation.value_or("none"),
+                   bank->refuse_animation ? "enabled" : "disabled"});
+          !done) {
+        return done;
+      }
+    }
+    return {};
+  }
+
+  std::expected<void, std::string> Part(std::size_t at) {
+    const auto& part = body_.parts.at(at).part;
+    const auto& fields = source_.limbs.at(at);
+    const auto actions = Id("actions", part);
+    if (auto done = Actions(at, actions); !done) {
+      return done;
+    }
+    if (auto done = Project(Content::EnemyPartTableSpec(), fields,
+                            {{"id", Id("part-stats", part)},
+                             {"enemy", binding_.enemy},
+                             {"part", part},
+                             {"actions", actions}});
+        !done) {
+      return done;
+    }
+    for (std::size_t target = 0; target < kSourceLimbs; ++target) {
+      const auto& to = body_.parts.at(target).part;
+      const auto& share =
+          fields.at(std::format("dp_splash_limb_{}_percent", target));
+      if (auto done = Add(Content::EnemyDamageShareTableSpec(),
+                          {Id("damage-share", part + "." + to), binding_.enemy,
+                           part, to, share.text});
+          !done) {
+        return done;
+      }
+    }
+    return {};
+  }
+
+  std::expected<void, std::string> Provenance() {
+    const auto& original = binding_.import;
+    return Add(
+        Content::EnemyImportTableSpec(),
+        {binding_.enemy, original.source, original.source_sha256,
+         std::to_string(original.zone_index),
+         std::to_string(original.template_index),
+         std::to_string(original.template_offset),
+         std::to_string(original.sub_type), std::to_string(original.model_id),
+         std::to_string(original.ai_settings)});
+  }
+
+  const SourceFields& source_;
+  const EnemyDefinitionBinding& binding_;
+  const Content::BodyPlanDefinition& body_;
+  const EnemyDefinitionResources& resources_;
+  ImportedEnemyDefinition result_;
+};
+
+}  // namespace
+
+std::expected<ImportedEnemyDefinition, std::string> ImportEnemyDefinition(
+    const Content::ZoneEnemyFields& source,
+    const EnemyDefinitionBinding& binding,
+    const Content::BodyPlanDefinition& body,
+    const EnemyDefinitionResources& resources) {
+  auto fields = enemy_source::ReadSourceFields(source);
+  if (!fields) return std::unexpected(fields.error());
+  if (source.source_kind != binding.import.sub_type ||
+      source.source_ai_settings != binding.import.ai_settings ||
+      fields->enemy.at("model_id").value != binding.import.model_id ||
+      fields->enemy.at("slot").value != binding.import.template_index) {
+    return std::unexpected(binding.enemy + ": inconsistent source provenance");
+  }
+  if (fields->enemy.at("archetype").text != resources.archetype.id ||
+      !resources.archetype.body) {
+    return std::unexpected(binding.enemy + ": inconsistent source archetype");
+  }
+  if (body.parts.size() != kSourceLimbs) {
+    return std::unexpected(binding.enemy + ": import requires six body parts");
+  }
+  auto plans = Content::BodyPlanCatalog::Create({body});
+  if (!plans) return std::unexpected(plans.error());
+  const auto& ordered = plans->Definitions().front();
+  if (auto checked = Content::ValidateBodyPlanSkeleton(
+          ordered, resources.archetype.body->shp.bones.size());
+      !checked) {
+    return std::unexpected(checked.error());
+  }
+  return DefinitionImporter(*fields, binding, ordered, resources).Run();
+}
+
+}  // namespace VS::Extract

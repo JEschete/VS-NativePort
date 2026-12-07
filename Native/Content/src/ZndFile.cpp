@@ -185,6 +185,28 @@ DecodeTextures(std::span<const std::byte> section) {
 
 }  // namespace
 
+std::expected<std::uint32_t, std::string> ZndTemplateOffset(const ZndFile& zone,
+                                                            std::size_t index) {
+  if (index >= zone.enemies.size()) {
+    return std::unexpected(
+        "ZND provenance: template index outside enemy table");
+  }
+  if (zone.rooms.size() > kMaxWord / kZndFileEntryBytes ||
+      zone.enemies.size() >
+          (kMaxWord - kWordBytes) / (kZndFileEntryBytes + kZndTemplateBytes)) {
+    return std::unexpected("ZND provenance: source tables exceed file limits");
+  }
+  const std::uint64_t offset =
+      kZndHeaderBytes + kWordBytes +
+      (std::uint64_t{zone.rooms.size()} + zone.enemies.size()) *
+          kZndFileEntryBytes +
+      std::uint64_t{index} * kZndTemplateBytes;
+  if (offset + kZndTemplateBytes > kMaxWord) {
+    return std::unexpected("ZND provenance: template exceeds file limits");
+  }
+  return static_cast<std::uint32_t>(offset);
+}
+
 std::expected<ZndFile, std::string> DecodeZndFile(
     std::span<const std::byte> data) {
   if (data.size() < kZndHeaderBytes) {

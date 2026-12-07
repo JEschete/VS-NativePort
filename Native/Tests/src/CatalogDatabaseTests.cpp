@@ -33,10 +33,12 @@
 #include "Content/JsonText.hpp"
 #include "Content/LoadoutCatalog.hpp"
 #include "Content/NativeText.hpp"
+#include "Content/ShpModelFiles.hpp"
 #include "Content/SpeciesCatalog.hpp"
 #include "Content/WeaponComponentCatalog.hpp"
 #include "Content/WepModelFiles.hpp"
 #include "Content/WorkshopRecipes.hpp"
+#include "Extract/EnemyDefinitionSource.hpp"
 #include "Extract/EnemyEquipmentSource.hpp"
 #include "Menu/Setup/Combination.hpp"
 #include "Menu/Setup/SetupLive.hpp"
@@ -4219,7 +4221,8 @@ content::ItemCatalog EquipmentImportItems() {
 }
 
 content::ZoneEnemyFields EquipmentSourceFields(
-    const VS::Actors::CharacterInit& source) {
+    const VS::Actors::CharacterInit& source,
+    const content::ZoneTableReader& read = {}) {
   auto bytes = std::bit_cast<content::ZndTemplate>(source);
   VS::test_support::UseReservedBytes(bytes);
   const std::array zones{
@@ -4230,7 +4233,7 @@ content::ZoneEnemyFields EquipmentSourceFields(
                           .enemies = {{.id = "source.fixture",
                                        .archetype = "archetype.fixture",
                                        .data = bytes}}}};
-  auto fields = content::DecodeZoneEnemyFields(zones, {});
+  auto fields = content::DecodeZoneEnemyFields(zones, read);
   if (!fields) FAIL(fields.error());
   return std::move(fields->at(0));
 }
@@ -4248,15 +4251,20 @@ VS::Extract::ImportedEnemyEquipment ImportedEquipment(
       EquipmentImportBody(), EquipmentImportItems()));
 }
 
-std::string ImportedTable(const VS::Extract::ImportedEnemyEquipment& imported,
+std::string ImportedTable(std::span<const VS::Extract::EnemySourceTable> tables,
                           std::string_view name) {
-  for (const auto& table : imported.tables) {
+  for (const auto& table : tables) {
     if (table.source.spec.name == name) {
       return content::FormatTable(table.source.spec, table.rows);
     }
   }
   FAIL("Missing emitted table");
   return {};
+}
+
+std::string ImportedTable(const VS::Extract::ImportedEnemyEquipment& imported,
+                          std::string_view name) {
+  return ImportedTable(imported.tables, name);
 }
 
 content::NativeTextCatalog ImportedNames(
@@ -4548,21 +4556,236 @@ void CheckSourceEquipmentModels(
   }
 }
 
+content::NativeTextCatalog DefinitionNames(
+    const VS::Extract::ImportedEnemyDefinition& imported,
+    const VS::Extract::ImportedEnemyEquipment& equipment) {
+  auto names = ImportedNames(equipment);
+  names.strings.emplace("text.species.fixture", content::NativeText{});
+  for (const auto& [id, text] : imported.strings) {
+    names.strings.emplace(
+        id, VS::test_support::Required(content::ParseNativeText(text, id)));
+  }
+  return names;
+}
+
+content::EnemyCatalog ReadImportedDefinition(
+    const VS::Extract::ImportedEnemyDefinition& imported,
+    const VS::Extract::ImportedEnemyEquipment& equipment,
+    content::EnemyCatalogDependencies dependencies,
+    const content::SpeciesBodyResolver& body,
+    const content::EnemyAnimationResolver& animation = {},
+    const content::EnemySecondaryBodyResolver& secondary = {}) {
+  EnemyTexts texts;
+  const auto sources = content::EnemyCatalogSources();
+  for (std::size_t at = 0; at < texts.size(); ++at) {
+    texts[at] = ImportedTable(imported.tables, sources[at].spec.name);
+  }
+  return VS::test_support::Required(content::EnemyCatalog::Parse(
+      EnemyViews(texts), std::move(dependencies),
+      DefinitionNames(imported, equipment), body, animation, secondary));
+}
+
+content::EnemyCatalogDependencies DefinitionDependencies(
+    const VS::Extract::ImportedEnemyEquipment& imported,
+    const content::EquipmentTemplateCatalog& equipment,
+    const content::EnemyClass enemy_class,
+    const VS::Extract::EnemyDefinitionResources& resources) {
+  const auto names = ImportedNames(imported);
+  auto loadouts = VS::test_support::Required(content::LoadoutCatalog::Parse(
+      ImportedTable(imported, "loadouts"),
+      ImportedTable(imported, "loadout-armor"),
+      [&equipment](content::LoadoutEquipmentKind kind, std::string_view id) {
+        return equipment.Validate(kind, id);
+      },
+      names));
+  auto loot = VS::test_support::Required(content::ParseEnemyLoot(
+      ImportedTable(imported, "loot"), ImportedTable(imported, "loot-rolls")));
+  const auto plans = VS::test_support::Required(
+      content::BodyPlanCatalog::Create({EquipmentImportBody()}));
+  const std::array rows{
+      ArmorCells{"species.fixture", "text.species.fixture",
+                 std::string(content::kEnemyClasses
+                                 .at(static_cast<std::size_t>(enemy_class))
+                                 .name),
+                 "bodyplan.fixture", resources.archetype.id, ""}};
+  content::NativeTextCatalog species_names;
+  species_names.strings.emplace("text.species.fixture", content::NativeText{});
+  auto species = VS::test_support::Required(content::SpeciesCatalog::Parse(
+      content::FormatTable(content::SpeciesTableSpec(), rows), plans,
+      [&resources](
+          std::string_view) -> std::expected<std::size_t, std::string> {
+        return resources.archetype.body->shp.bones.size();
+      },
+      species_names));
+  return {.species = std::move(species),
+          .equipment = equipment,
+          .loadouts = std::move(loadouts),
+          .loot = std::move(loot),
+          .actions = resources.actions};
+}
+
+void CheckDefinitionScalars(const content::EnemyDefinition& definition,
+                            const VS::Actors::CharacterInit& source) {
+  CHECK(definition.stats ==
+        content::EnemyInitialStats{static_cast<std::uint32_t>(source.hp),
+                                   static_cast<std::uint32_t>(source.mp),
+                                   source.strength, source.intelligence,
+                                   source.agility, source.reach,
+                                   source.recovery_delay_bonus});
+  CHECK(definition.movement ==
+        content::EnemyMovement{source.material, source.walk_speed,
+                               source.gait_class, source.run_speed});
+  CHECK(definition.status_immunities ==
+        std::bit_cast<std::uint32_t>(source.status_immunities));
+  const auto body = EquipmentImportBody();
+  CHECK(definition.default_target_part ==
+        body.parts.at(source.default_target_limb).part);
+  REQUIRE(definition.mobility.size() == source.mobility_limbs.size());
+  for (std::size_t at = 0; at < source.mobility_limbs.size(); ++at) {
+    const auto limb = source.mobility_limbs.at(at);
+    CHECK(definition.mobility.at(at) ==
+          content::EnemyMobilityPart{body.parts.at(limb).part, limb != 0});
+  }
+}
+
+void CheckDefinitionPart(const content::EnemyPartDefinition& part,
+                         const VS::Actors::LimbInit& source) {
+  CHECK(part.hp == source.hp);
+  CHECK(part.agility_defense_bonus ==
+        std::bit_cast<std::int8_t>(source.agility_defense_bonus));
+  CHECK(part.chain_evasion == source.chain_evasion);
+  CheckImportedRatings(part.types, source.types);
+  CheckImportedRatings(part.affinities, source.affinities);
+  const auto body = EquipmentImportBody();
+  REQUIRE(part.damage_shares.size() == source.dp_splash.size());
+  for (std::size_t at = 0; at < source.dp_splash.size(); ++at) {
+    CHECK(part.damage_shares.at(at) ==
+          content::EnemyDamageShare{body.parts.at(at).part,
+                                    source.dp_splash.at(at)});
+  }
+}
+
+void CheckDefinitionActions(
+    const content::EnemyPartDefinition& part,
+    const VS::Actors::LimbInit& source, const VS::Actors::CharacterInit& actor,
+    const VS::Extract::EnemyDefinitionResources& resources) {
+  REQUIRE(part.actions.size() == source.actions.size());
+  const auto category =
+      actor.weapon.blade.weapon_model_id == 0 ? 0 : actor.weapon.blade.category;
+  for (std::size_t at = 0; at < source.actions.size(); ++at) {
+    const auto& action = source.actions.at(at);
+    const auto& binding = part.actions.at(at);
+    CHECK(binding.action.value_or("") ==
+          (action.action_id == 0
+               ? ""
+               : resources.actions.actions.at(action.action_id).id));
+    const auto imported =
+        VS::test_support::Required(VS::Extract::ImportEnemyAnimationBinding(
+            resources.battle, resources.files, resources.archetype,
+            actor.model_id, static_cast<std::uint8_t>(category),
+            action.action_id, action.effect_model));
+    CHECK(binding.animation == imported.animation);
+    CHECK(binding.refuse_animation == imported.refuse_animation);
+  }
+}
+
+void CheckDefinition(const content::EnemyDefinition& definition,
+                     const VS::Actors::CharacterInit& source,
+                     const VS::Extract::EnemyDefinitionResources& resources) {
+  CheckDefinitionScalars(definition, source);
+  CHECK(definition.ai ==
+        VS::test_support::Required(VS::Extract::ImportEnemyAiParameters(
+            resources.battle, std::bit_cast<std::uint32_t>(source.ai_settings),
+            source.sub_type)));
+  const auto actor =
+      VS::test_support::Required(VS::Extract::ImportEnemyActorBinding(
+          resources.battle, resources.executable, resources.files,
+          source.model_id));
+  CHECK(definition.actor == actor.actor);
+  REQUIRE(definition.parts.size() == source.limbs.size());
+  for (std::size_t at = 0; at < source.limbs.size(); ++at) {
+    CheckDefinitionPart(definition.parts.at(at), source.limbs.at(at));
+    CheckDefinitionActions(definition.parts.at(at), source.limbs.at(at), source,
+                           resources);
+  }
+}
+
+void CheckOriginalDefinition(
+    const content::DataStore& store, const content::ZoneEnemyFields& fields,
+    const VS::Extract::EnemyDefinitionBinding& binding,
+    const VS::Extract::ImportedEnemyEquipment& imported_equipment,
+    const content::EquipmentTemplateCatalog& equipment,
+    const VS::Actors::CharacterInit& source,
+    const VS::Extract::EnemyDefinitionResources& resources) {
+  const auto imported =
+      VS::test_support::Required(VS::Extract::ImportEnemyDefinition(
+          fields, binding, EquipmentImportBody(), resources));
+  const auto catalog = ReadImportedDefinition(
+      imported, imported_equipment,
+      DefinitionDependencies(
+          imported_equipment, equipment,
+          static_cast<content::EnemyClass>(source.enemy_class), resources),
+      [&store](std::string_view id) -> std::expected<std::size_t, std::string> {
+        auto archetype = content::LoadActorArchetypeDefinition(store, id);
+        if (!archetype) return std::unexpected(archetype.error());
+        return (*archetype)->body->shp.bones.size();
+      },
+      [&store](std::string_view body,
+               std::string_view animation) -> std::expected<void, std::string> {
+        auto archetype = content::LoadActorArchetypeDefinition(store, body);
+        if (!archetype) return std::unexpected(archetype.error());
+        auto bank = content::LoadCharacterAnimationDefinition(store, animation);
+        if (!bank) return std::unexpected(bank.error());
+        return content::ValidateActorAnimationBinding(**archetype,
+                                                      (*bank)->animation.file);
+      },
+      [&store](std::string_view id) -> std::expected<void, std::string> {
+        auto body = content::LoadCharacterModelDefinition(store, id);
+        if (!body) return std::unexpected(body.error());
+        return {};
+      });
+  const auto& definition = Enemy(catalog, binding.enemy);
+  CheckDefinition(definition, source, resources);
+  CHECK(definition.import == binding.import);
+  const auto name = VS::test_support::Required(content::ZoneNameText(
+      std::as_bytes(std::span(source.name)), binding.enemy));
+  CHECK(definition.name.has_value() == !name.empty());
+  if (definition.name) CHECK(imported.strings.at(*definition.name) == name);
+}
+
+std::uint32_t CheckedTemplateOffset(const VS::Extract::SourceFile& source,
+                                    const content::ZndFile& original,
+                                    std::size_t index) {
+  const auto offset =
+      VS::test_support::Required(content::ZndTemplateOffset(original, index));
+  CHECK(std::ranges::equal(
+      std::span(source.bytes).subspan(offset, content::kZndTemplateBytes),
+      original.enemies.at(index).data));
+  return offset;
+}
+
 std::size_t CheckZoneEquipmentImport(const content::DataStore& store,
                                      const content::ZoneRecord& zone,
-                                     const content::ZoneTableReader& read) {
+                                     const content::ZoneTableReader& read,
+                                     const VS::Extract::SourceFile& battle,
+                                     const VS::Extract::SourceFile& executable,
+                                     std::uint32_t zone_index) {
   const auto path = VS::test_support::Required(content::DiscPathOfFileId(
       content::kZoneIdKind, zone.id, content::kZndExtension));
   const auto* file = store.Find(path);
   if (file == nullptr) FAIL("Missing source ZND");
-  const auto original = VS::test_support::Required(
-      content::DecodeZndFile(VS::test_support::ReadModel(store.FileOf(*file))));
+  const VS::Extract::SourceFile znd{
+      path, VS::test_support::ReadModel(store.FileOf(*file))};
+  const auto original =
+      VS::test_support::Required(content::DecodeZndFile(znd.bytes));
+  const auto hash = VS::Extract::HashOf(znd);
   REQUIRE(original.enemies.size() == zone.enemies.size());
   const auto fields = VS::test_support::Required(
       content::DecodeZoneEnemyFields(std::span(&zone, 1), read));
   const auto* items = store.Items();
   const auto* materials = store.Materials();
-  if (items == nullptr || materials == nullptr) {
+  const auto* actions = store.Actions();
+  if (items == nullptr || materials == nullptr || actions == nullptr) {
     FAIL("Missing shared item catalogs");
   }
   const content::EquipmentAppearanceResolver appearance =
@@ -4593,6 +4816,24 @@ std::size_t CheckZoneEquipmentImport(const content::DataStore& store,
         std::bit_cast<VS::Actors::CharacterInit>(original.enemies.at(at).data);
     CheckImportedEquipmentGraph(imported, equipment, source);
     CheckSourceEquipmentModels(equipment, source);
+    const auto offset = CheckedTemplateOffset(znd, original, at);
+    const VS::Extract::EnemyDefinitionBinding definition{
+        .enemy = binding.enemy,
+        .species = "species.fixture",
+        .loadout = imported.loadout,
+        .loot = imported.loot,
+        .import = {
+            .source = path,
+            .source_sha256 = hash,
+            .zone_index = zone_index,
+            .template_index = static_cast<std::uint32_t>(at),
+            .template_offset = offset,
+            .sub_type = source.sub_type,
+            .model_id = source.model_id,
+            .ai_settings = std::bit_cast<std::uint32_t>(source.ai_settings)}};
+    CheckOriginalDefinition(
+        store, fields.at(at), definition, imported, equipment, source,
+        {battle, executable, store.Entries(), *archetype, *actions});
   }
   return fields.size();
 }
@@ -4719,8 +4960,256 @@ TEST_CASE("Enemy equipment import rejects foreign and repeated source slots",
   CHECK_FALSE(imported);
 }
 
-TEST_CASE("Original enemy equipment reloads through native catalogs",
-          "[enemy-equipment-import][extract]") {
+namespace {
+VS::Actors::CharacterInit DefinitionImportFixture() {
+  auto source = EquipmentImportFixture();
+  source.sub_type = 0xAC;
+  source.model_id = 9;
+  source.hp = 321;
+  source.mp = 0;
+  source.strength = 55;
+  source.intelligence = 67;
+  source.agility = 31;
+  source.reach = 7;
+  source.recovery_delay_bonus = 211;
+  source.material = 5;
+  source.walk_speed = 23;
+  source.gait_class = 2;
+  source.run_speed = 41;
+  source.ai_settings = std::bit_cast<std::int32_t>(std::uint32_t{0xFFFFFFFC});
+  source.status_immunities =
+      std::bit_cast<std::int32_t>(std::uint32_t{0x80000000});
+  source.mobility_limbs = {0, 4};
+  source.default_target_limb = 5;
+  const auto name = VS::test_support::Required(
+      content::EncodeZoneName("Training Guard", "fixture name"));
+  source.name = std::bit_cast<decltype(source.name)>(name);
+  auto& limb = source.limbs[2];
+  limb.hp = 219;
+  limb.agility_defense_bonus = 249;
+  limb.chain_evasion = 131;
+  limb.types[2] = -31;
+  limb.affinities[6] = 91;
+  limb.dp_splash = {0, 23, 100, 5, 255, 1};
+  limb.actions[0] = {.action_id = 145, .effect_model = 0x92, .index = 0};
+  limb.actions[1] = {.action_id = 165, .effect_model = 1, .index = 1};
+  limb.actions[2] = {.action_id = 0, .effect_model = 2, .index = 2};
+  limb.actions[3] = {.action_id = 1, .effect_model = 1, .index = 3};
+  return source;
+}
+
+struct DefinitionResourcesFixture {
+  VS::Extract::SourceFile battle{"BATTLE/BATTLE.PRG",
+                                 std::vector<std::byte>(0x88FDC)};
+  VS::Extract::SourceFile executable{"SLUS_010.40",
+                                     std::vector<std::byte>(0x40788)};
+  content::ActorArchetypeDefinition archetype;
+  content::ActionCatalog actions;
+
+  DefinitionResourcesFixture() {
+    for (std::size_t at = 0; at < actions.actions.size(); ++at) {
+      actions.actions.at(at).id = "action.fixture-" + std::to_string(at);
+      actions.actions.at(at).name = "Fixture Action";
+    }
+    auto body = std::make_shared<content::ShpModelDocument>();
+    body->source = "OBJ/09.SHP";
+    body->shp.bones.resize(1);
+    body->sequence_bank_ids.special[1] = "animation.fixture";
+    body->sequences.push_back(
+        {.id = "animation.fixture",
+         .animation = {.source = "OBJ/09_SP2.SEQ",
+                       .source_sha256 = std::string(64, 'a'),
+                       .file = {}}});
+    archetype.id = "archetype.fixture";
+    archetype.source = "MAP/Z001U00.ZUD";
+    archetype.header.model_id = 2;
+    archetype.body = std::move(body);
+  }
+
+  VS::Extract::EnemyDefinitionResources Resources() const {
+    return {battle, executable, {}, archetype, actions};
+  }
+
+  content::ZoneEnemyFields Fields(
+      const VS::Actors::CharacterInit& source) const {
+    return EquipmentSourceFields(
+        source,
+        [this](
+            std::string_view path) -> std::expected<std::string, std::string> {
+          if (path != content::kActionsPath) {
+            return std::unexpected("unexpected fixture table");
+          }
+          return content::FormatActions(actions);
+        });
+  }
+};
+
+VS::Extract::EnemyDefinitionBinding DefinitionBinding(
+    const VS::Actors::CharacterInit& source) {
+  return {.enemy = "enemy.training-guard",
+          .species = "species.fixture",
+          .loadout = "loadout.enemy.training-guard",
+          .loot = "loot.enemy.training-guard",
+          .import = {
+              .source = "MAP/ZONE001.ZND",
+              .source_sha256 = std::string(64, 'a'),
+              .zone_index = 1,
+              .template_index = 0,
+              .template_offset = 52,
+              .sub_type = source.sub_type,
+              .model_id = source.model_id,
+              .ai_settings = std::bit_cast<std::uint32_t>(source.ai_settings)}};
+}
+
+content::EnemyCatalog ReadFixtureDefinition(
+    const DefinitionResourcesFixture& fixture,
+    const VS::Actors::CharacterInit& source,
+    const VS::Extract::ImportedEnemyDefinition& imported) {
+  const auto equipment =
+      VS::test_support::Required(VS::Extract::ImportEnemyEquipment(
+          fixture.Fields(source), EquipmentImportBinding(),
+          EquipmentImportBody(), EquipmentImportItems()));
+  return ReadImportedDefinition(
+      imported, equipment,
+      DefinitionDependencies(equipment, ReadImportedEquipment(equipment),
+                             content::EnemyClass::kHuman, fixture.Resources()),
+      [](std::string_view) -> std::expected<std::size_t, std::string> {
+        return 1;
+      },
+      [](std::string_view,
+         std::string_view bank) -> std::expected<void, std::string> {
+        if (bank != "animation.fixture") {
+          return std::unexpected("unknown fixture bank");
+        }
+        return {};
+      });
+}
+}  // namespace
+
+TEST_CASE(
+    "Enemy definitions reload complete source values and ordered bindings",
+    "[enemy-definition-import]") {
+  const DefinitionResourcesFixture fixture;
+  const auto source = DefinitionImportFixture();
+  auto body = EquipmentImportBody();
+  auto fields = fixture.Fields(source);
+  std::ranges::reverse(body.parts);
+  std::ranges::reverse(fields.limbs);
+  std::ranges::reverse(fields.parts);
+  const auto binding = DefinitionBinding(source);
+  const auto imported =
+      VS::test_support::Required(VS::Extract::ImportEnemyDefinition(
+          fields, binding, body, fixture.Resources()));
+  const auto catalog = ReadFixtureDefinition(fixture, source, imported);
+  const auto& definition = Enemy(catalog, binding.enemy);
+  CheckDefinition(definition, source, fixture.Resources());
+  CHECK(definition.import == binding.import);
+  REQUIRE(definition.name);
+  CHECK(imported.strings.at(*definition.name) == "Training Guard");
+}
+
+TEST_CASE(
+    "Enemy definition emission retains empty actions and explicit bank "
+    "refusals",
+    "[enemy-definition-import]") {
+  const DefinitionResourcesFixture fixture;
+  const auto source = DefinitionImportFixture();
+  const auto binding = DefinitionBinding(source);
+  const auto imported =
+      VS::test_support::Required(VS::Extract::ImportEnemyDefinition(
+          fixture.Fields(source), binding, EquipmentImportBody(),
+          fixture.Resources()));
+  const auto catalog = ReadFixtureDefinition(fixture, source, imported);
+  const auto& actions = EnemyPart(catalog, binding.enemy, "left-arm").actions;
+  REQUIRE(actions.size() == 4);
+  CHECK(actions[0] == content::EnemyActionBinding{"action.fixture-145",
+                                                  "animation.fixture", false});
+  CHECK(actions[1] ==
+        content::EnemyActionBinding{"action.fixture-165", {}, true});
+  CHECK(actions[2] ==
+        content::EnemyActionBinding{{}, "animation.fixture", false});
+  CHECK(actions[3] ==
+        content::EnemyActionBinding{"action.fixture-1", {}, false});
+  CHECK(std::ranges::count(imported.dependencies, "OBJ/09_SP2.SEQ") == 1);
+  CHECK(std::ranges::count(imported.dependencies, "SLUS_010.40") == 1);
+}
+
+TEST_CASE("Enemy definition emission is stable and clears an unnamed source",
+          "[enemy-definition-import]") {
+  const DefinitionResourcesFixture fixture;
+  auto source = DefinitionImportFixture();
+  source.name = {};
+  const auto fields = fixture.Fields(source);
+  const auto before = fields.enemy.cells;
+  const auto binding = DefinitionBinding(source);
+  const auto first =
+      VS::test_support::Required(VS::Extract::ImportEnemyDefinition(
+          fields, binding, EquipmentImportBody(), fixture.Resources()));
+  const auto second =
+      VS::test_support::Required(VS::Extract::ImportEnemyDefinition(
+          fields, binding, EquipmentImportBody(), fixture.Resources()));
+  for (const auto& table : first.tables) {
+    CHECK(content::FormatTable(table.source.spec, table.rows) ==
+          ImportedTable(second.tables, table.source.spec.name));
+  }
+  CHECK(first.strings == second.strings);
+  CHECK(first.dependencies == second.dependencies);
+  CHECK(fields.enemy.cells == before);
+  const auto catalog = ReadFixtureDefinition(fixture, source, first);
+  CHECK_FALSE(Enemy(catalog, binding.enemy).name);
+}
+
+TEST_CASE("Enemy definition import refuses inconsistent source and provenance",
+          "[enemy-definition-import]") {
+  DefinitionResourcesFixture fixture;
+  const auto source = DefinitionImportFixture();
+  auto fields = fixture.Fields(source);
+  auto binding = DefinitionBinding(source);
+  SECTION("missing source limb") { fields.limbs.pop_back(); }
+  SECTION("wrong kind") { ++binding.import.sub_type; }
+  SECTION("wrong AI word") { ++binding.import.ai_settings; }
+  SECTION("wrong template model") { ++binding.import.model_id; }
+  SECTION("wrong template index") { ++binding.import.template_index; }
+  SECTION("target outside body") {
+    SetTemplateCell(content::ZoneTableSpec(content::ZoneTable::kEnemies),
+                    fields.enemy.cells, "default_target_limb", "6");
+  }
+  SECTION("mobility outside body") {
+    SetTemplateCell(content::ZoneTableSpec(content::ZoneTable::kEnemies),
+                    fields.enemy.cells, "mobility_limb_2", "255");
+  }
+  SECTION("invalid output identity") { binding.enemy = "bad identity"; }
+  const auto imported = VS::Extract::ImportEnemyDefinition(
+      fields, binding, EquipmentImportBody(), fixture.Resources());
+  CHECK_FALSE(imported);
+}
+
+TEST_CASE("Enemy definition import refuses invalid body and resource bindings",
+          "[enemy-definition-import]") {
+  DefinitionResourcesFixture fixture;
+  const auto source = DefinitionImportFixture();
+  const auto fields = fixture.Fields(source);
+  const auto binding = DefinitionBinding(source);
+  auto body = EquipmentImportBody();
+  SECTION("wrong archetype") { fixture.archetype.id = "archetype.foreign"; }
+  SECTION("missing body") { fixture.archetype.body.reset(); }
+  SECTION("body missing a part") { body.parts.pop_back(); }
+  SECTION("duplicate part order") { body.parts.at(1).order = 0; }
+  SECTION("missing bone") { body.parts.at(1).bone = 1; }
+  SECTION("missing action") { fixture.actions.actions.at(145).id.clear(); }
+  SECTION("ambiguous action") {
+    fixture.actions.actions.at(144).id = fixture.actions.actions.at(145).id;
+  }
+  SECTION("truncated presets") { fixture.battle.bytes.clear(); }
+  SECTION("truncated actor policy") { fixture.executable.bytes.clear(); }
+  const auto imported = VS::Extract::ImportEnemyDefinition(
+      fields, binding, body, fixture.Resources());
+  CHECK_FALSE(imported);
+}
+
+TEST_CASE(
+    "Original enemy definitions and equipment reload through native catalogs",
+    "[enemy-equipment-import][enemy-definition-import][extract]") {
   const auto models = VS::test_support::ExtractedModels();
   if (!models) SKIP("Extracted Native/data is unavailable");
   const auto root = models->parent_path().parent_path();
@@ -4736,9 +5225,15 @@ TEST_CASE("Original enemy equipment reloads through native catalogs",
           std::string_view path) -> std::expected<std::string, std::string> {
     return Read(root / VS::Platform::Utf8Path(path));
   };
+  const auto battle = VS::test_support::Required(
+      VS::Extract::ReadSource(root, "BATTLE/BATTLE.PRG"));
+  const auto executable =
+      VS::test_support::Required(VS::Extract::ReadSource(root, "SLUS_010.40"));
   std::size_t enemies = 0;
-  for (const auto& zone : *zones) {
-    enemies += CheckZoneEquipmentImport(*store, zone, read);
+  for (std::size_t at = 0; at < zones->size(); ++at) {
+    enemies +=
+        CheckZoneEquipmentImport(*store, zones->at(at), read, battle,
+                                 executable, static_cast<std::uint32_t>(at));
   }
   CHECK(zones->size() == 256);
   CHECK(enemies == 455);

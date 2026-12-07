@@ -162,16 +162,8 @@ class EquipmentImporter {
 
   std::expected<void, std::string> Add(const Content::TableSpec& spec,
                                        Cells cells) {
-    auto checked = Content::ReadTableRow(spec, cells, binding_.enemy, 1);
-    if (!checked) return std::unexpected(checked.error());
-    for (auto& table : result_.tables) {
-      if (table.source.spec.name == spec.name) {
-        table.rows.push_back(std::move(cells));
-        return {};
-      }
-    }
-    return std::unexpected("unregistered enemy import table " +
-                           std::string(spec.name));
+    return enemy_source::AppendRow(result_.tables, spec, std::move(cells),
+                                   binding_.enemy);
   }
 
   std::expected<void, std::string> AddPart(const Content::TableSpec& spec,

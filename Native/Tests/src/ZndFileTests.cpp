@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -120,6 +121,24 @@ struct ZoneCounts {
 };
 
 }  // namespace
+
+TEST_CASE("ZND provenance offsets locate exact original templates",
+          "[enemy-definition-import][znd]") {
+  auto zone = SampleZone();
+  zone.rooms.resize(7);
+  const auto bytes = Encoded(zone);
+  const auto decoded =
+      VS::test_support::Required(content::DecodeZndFile(bytes));
+  for (std::size_t index = 0; index < decoded.enemies.size(); ++index) {
+    const auto offset =
+        VS::test_support::Required(content::ZndTemplateOffset(decoded, index));
+    CHECK(std::ranges::equal(
+        std::span(bytes).subspan(offset, content::kZndTemplateBytes),
+        decoded.enemies.at(index).data));
+  }
+  CHECK_FALSE(content::ZndTemplateOffset(decoded, decoded.enemies.size()));
+  CHECK_FALSE(content::ZndTemplateOffset({}, 0));
+}
 
 TEST_CASE("ZND files round-trip their rooms, enemies and texture table",
           "[content-tables][znd]") {

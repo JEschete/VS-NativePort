@@ -51,6 +51,9 @@ struct SourceFields {
 [[nodiscard]] std::expected<Cells, std::string> Project(
     const Content::TableSpec& spec, const Fields& fields,
     const Overrides& overrides);
+[[nodiscard]] std::expected<void, std::string> AppendRow(
+    std::vector<EnemySourceTable>& tables, const Content::TableSpec& spec,
+    Cells cells, std::string_view owner);
 }  // namespace enemy_source
 
 // Import-only decoding. Room overrides, collision radius and waypoint gates

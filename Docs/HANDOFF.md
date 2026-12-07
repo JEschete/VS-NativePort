@@ -2,12 +2,12 @@
 
 ## Current state
 
-Starting revision: `main` at `14d1b9aaa57a40ba9820c93d7c5edfd53c0be3eb`.
+Starting revision: `main` at `e2cd8e0f7124caf603b6ed5c4a2fdfef737ab71b`.
 The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including blockers.
 It remains open. Publication, exact-revision CI and verification evidence belong
 on [the issue](https://github.com/JEschete/VS-NativePort/issues/199).
-The [special-animation checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7479663719)
+The [source-projection checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7480723702)
 is published.
 
 - Maintained-code prerequisites #559/#531/#572, dependency tracking #567,
@@ -36,6 +36,10 @@ is published.
 - AI, actor-policy and equipment importers emit explicit native values using
   supplied semantic identities and concrete resource bindings. Equipment retains
   final stats, socket holes, ordered rational drops and consumed unarmed labels.
+- `ImportEnemyDefinition` emits the complete enemy-family rows, names and
+  dependency paths, preserving source values and validated body-plan order.
+  `ZndTemplateOffset` supplies checked original record positions. The aggregate
+  converter must still authenticate provenance and publish the complete graph.
 - `ImportEnemyAnimationBinding` resolves the copied low nibble through actual
   body-bank identities or the template-model-2 weapon-category table.
   Unused nonempty-action selectors remain provenance; valid empty-action bank
@@ -57,11 +61,15 @@ closure where a verified shared contract suffices, or weaken #199's own gates.
 Emit the complete source enemy/body-plan graph through the existing
 conversion/manifest pipeline. Reuse checked field projection and the
 AI/actor/equipment/animation importers; do not duplicate source offsets. Finish
-semantic identities, species/body plans, scalar/part/mobility/action rows and
-source provenance. Preserve distinct variants, authored edits, complete
+semantic identities and species/body plans, then compose the definition and
+equipment emitters with authenticated source provenance. Preserve distinct
+variants, authored edits, complete
 dependency hashes and stable repeat conversion. Validate prepared tables, text
 and real resources together before transactional publication. Preflight must
 declare all relevant shared catalog families when current layers patch them.
+Next, reuse the limb-name reader in `AssetLabels.cpp` and typed SHP bone tags
+for real source body plans; preserve the first low-limb match and untagged
+bone/name-zero fallback rather than inferring anatomy from template position.
 
 [#573](https://github.com/JEschete/VS-NativePort/issues/573) tracks the original
 zone-97 Gremlin's consumed Numbing Hook requests with no source special bank.
@@ -71,9 +79,9 @@ and catalog can represent it; production error reporting and actual action
 behavior still need adoption and verification. The earlier #142 movement
 verification did not demonstrate offensive combat.
 
-Compare expanded native reloads against all original records. Equipment corpus
-checks currently use isolated per-record catalogs and a synthetic ordered body
-plan; they do not establish aggregate semantic identities or runtime adoption.
+Compare expanded native reloads against all original records. Definition and
+equipment corpus checks use isolated per-record catalogs and a synthetic ordered
+body plan; they do not establish aggregate semantic identities or runtime adoption.
 Retain consumed unarmed names when constructing native instances.
 
 Then integrate native Zone membership/environment and room-owned Spawn

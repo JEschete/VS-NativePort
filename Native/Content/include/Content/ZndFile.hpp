@@ -77,4 +77,9 @@ struct ZndFile {
 [[nodiscard]] std::expected<std::vector<std::byte>, std::string> EncodeZndFile(
     const ZndFile& zone);
 
+// Original template position in the codec's strictly packed layout. Import
+// provenance only; a decoded file's bytes at this offset are that template.
+[[nodiscard]] std::expected<std::uint32_t, std::string> ZndTemplateOffset(
+    const ZndFile& zone, std::size_t index);
+
 }  // namespace VS::Content

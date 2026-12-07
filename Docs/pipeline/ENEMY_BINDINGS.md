@@ -199,3 +199,34 @@ waypoint availability, near-distance capping or view-cosine calculation; those
 remain runtime operations on the imported parameters. Graph emission must retain
 the packed word and module source in provenance/dependency ownership. This is a bounded
 source decoder, not complete graph emission or a publishing converter.
+
+## Definition row emission
+
+`Extract::ImportEnemyDefinition` combines checked `ZoneEnemyFields`, a supplied
+semantic enemy/species/loadout/loot binding and original provenance, a body plan
+and the existing AI/actor/animation source importers. It emits all enemy-family
+base tables, native-text contributions and sorted unique dependency paths;
+it creates no files, caches or runtime instances.
+
+The six source limbs map through validated body-plan **order**, not incoming
+vector or lexical order. Every part, directed damage share (including zero),
+four-slot action array, repeated mobility reference and explicit refusal is
+retained. An empty source name emits `none`, rather than inheriting a species
+name. Scalar fields preserve their source values before runtime scaling,
+variance and masking; AI switches/enums/flags use their schema's named domains.
+Action names must identify exactly one nonzero entry in the supplied source
+catalog. Invalid source rows, body order/bones, part indices, provenance
+kind/model/AI/template-index mismatches and inconsistent archetypes fail.
+
+`Content::ZndTemplateOffset` supplies original record positions from the ZND
+codec's checked packed layout. The graph converter must authenticate the source
+path/hash/zone/offset and retain all original bytes through existing source
+provenance. A row emitter alone does not authenticate those inputs.
+
+Returned dependencies include BATTLE, SLUS, ZND, the archetype/body and selected
+secondary SHP/special SEQ sources. Before publication, the aggregate converter
+must hash them and include the transitive resource/equipment/text dependencies,
+validate the complete pending graph against real producers, and publish it
+transactionally through existing ownership rules. Semantic identity generation,
+species/body-plan emission and this aggregate transaction remain separate work;
+per-record row emission does not establish runtime adoption.

@@ -8,7 +8,7 @@
 bindings, explicit actor policy and their species/body-plan, equipment, loadout, loot and action catalogs.
 This is a partial EnemyDef implementation under
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including optional original-record provenance.
-It is not yet a source converter or actor builder.
+Complete source conversion and actor construction remain open.
 
 The [complete graph loader](MODEL_READERS.md#enemy-catalog-graph) composes these
 catalogs with concrete resource bindings and optional transactional `DataStore`
@@ -69,7 +69,7 @@ and out-of-range source fields fail before a catalog is returned. Earlier snapsh
 
 This table records provenance; it does not authenticate an original file or re-read disc data at runtime.
 The converter/manifest boundary must validate source contents, record offsets and dependency hashes.
-Source emission and full corpus comparison remain pending.
+Aggregate conversion/authentication remains pending.
 
 `DecodeZoneEnemyFields` emits checked rows for every limb/equipment slot,
 rejecting unpreserved bytes and unresolved actions. Original kind and unsigned
