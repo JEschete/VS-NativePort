@@ -11,8 +11,8 @@ namespace {
 constexpr unsigned kFlagsShift = 20;
 constexpr std::uint32_t kFlagBits = kSavedAiSettingsMask >> kFlagsShift;
 
-// The facing delay counts in steps of 128 for a small collision radius and
-// 32 above it.
+// The facing angular-step scale uses 128 for a small collision radius and
+// 32 above it, before the four-bit division.
 constexpr std::uint16_t kSmallStepRadius = 128;
 constexpr std::uint32_t kSmallStep = 128;
 constexpr std::uint32_t kLargeStep = 32;

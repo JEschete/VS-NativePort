@@ -95,7 +95,31 @@ struct EnemyMobilityPart {
   bool operator==(const EnemyMobilityPart&) const = default;
 };
 
-// AI parameters are not yet implemented here.
+struct EnemyAiParameters {
+  std::uint32_t facing_turn_scale = 0;
+  std::uint32_t wander_move_period = 0;
+  std::uint32_t wander_rest_period = 0;
+  std::uint32_t wander_restart_exponent = 0;
+  std::uint32_t step_height = 0;
+  std::uint32_t tile_step_limit = 1;
+  std::uint32_t view_angle = 0;
+  std::uint32_t perception_range_squared = 0;
+  std::uint32_t relation_category = 0;
+  std::uint32_t flee_rule = 0;
+  std::uint32_t avoided_trap_marks = 0;
+  bool approaches_target_point = false;
+  bool walks_to_waypoints = false;
+  bool chases_lost_target = false;
+  bool area_lock = false;
+  bool ignores_line_of_sight = false;
+  bool decays_hostility = false;
+  bool shares_ally_hostility = false;
+  bool hostile_on_harm = false;
+  bool hostile_on_unprovoked_harm = false;
+  bool can_ally_with_ashley = false;
+  bool operator==(const EnemyAiParameters&) const = default;
+};
+
 struct EnemyDefinition {
   std::string id;
   SpeciesRef species;
@@ -105,6 +129,7 @@ struct EnemyDefinition {
   EnemyLootRef loot;
   EnemyInitialStats stats;
   EnemyMovement movement;
+  EnemyAiParameters ai;
   std::uint32_t status_immunities = 0;
   std::vector<EnemyPartDefinition> parts;
   std::vector<EnemyMobilityPart> mobility;

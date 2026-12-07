@@ -45,6 +45,27 @@ enum Column : std::size_t {
   kImmunities,
   kMobility,
   kTargetPart,
+  kFacingTurnScale,
+  kWanderMovePeriod,
+  kWanderRestPeriod,
+  kWanderRestartExponent,
+  kStepHeight,
+  kTileStepLimit,
+  kViewAngle,
+  kPerceptionRangeSquared,
+  kRelationCategory,
+  kFleeRule,
+  kAvoidedTrapMarks,
+  kApproachesTargetPoint,
+  kWalksToWaypoints,
+  kChasesLostTarget,
+  kAreaLock,
+  kIgnoresLineOfSight,
+  kDecaysHostility,
+  kSharesAllyHostility,
+  kHostileOnHarm,
+  kHostileOnUnprovokedHarm,
+  kCanAllyWithAshley,
 };
 using BodyCounts = std::map<std::string, std::size_t, std::less<>>;
 constexpr std::size_t kOwner = 1;
@@ -78,6 +99,13 @@ constexpr std::array<EnumValue, 2> kStatusChecks{{
     {0, "disabled"},
     {1, "enabled"},
 }};
+constexpr std::array<EnumValue, 3> kTrapMarks{{
+    {1, "flag_100"},
+    {2, "flag_200"},
+    {4, "disabled"},
+}};
+constexpr std::uint32_t kMaxWanderRestartExponent = 30;
+constexpr std::uint32_t kFullViewAngleDegrees = 360;
 
 constexpr ColumnSpec Ref(std::string_view name, std::string_view target,
                          std::string_view description, bool clearable = false) {
@@ -98,6 +126,19 @@ ColumnSpec Flags(std::string_view name, std::span<const EnumValue> domain,
           .description = description,
           .enumeration = domain,
           .optional = true};
+}
+
+constexpr ColumnSpec OptionalEnum(std::string_view name,
+                                  std::span<const EnumValue> domain,
+                                  std::string_view description) {
+  auto column = EnumColumn(name, domain, description);
+  column.optional = true;
+  return column;
+}
+
+constexpr ColumnSpec Switch(std::string_view name,
+                            std::string_view description) {
+  return OptionalEnum(name, kStatusChecks, description);
 }
 
 std::uint64_t NextToken() {
@@ -479,6 +520,33 @@ void ReadStats(const TableRow& row, EnemyDefinition& definition) {
   definition.status_immunities = Quantity(row, kImmunities);
 }
 
+EnemyAiParameters ReadAi(const TableRow& row) {
+  return {
+      .facing_turn_scale = Quantity(row, kFacingTurnScale),
+      .wander_move_period = Quantity(row, kWanderMovePeriod),
+      .wander_rest_period = Quantity(row, kWanderRestPeriod),
+      .wander_restart_exponent = Quantity(row, kWanderRestartExponent),
+      .step_height = Quantity(row, kStepHeight),
+      .tile_step_limit = Quantity(row, kTileStepLimit),
+      .view_angle = Quantity(row, kViewAngle),
+      .perception_range_squared = Quantity(row, kPerceptionRangeSquared),
+      .relation_category = Quantity(row, kRelationCategory),
+      .flee_rule = Quantity(row, kFleeRule),
+      .avoided_trap_marks = Quantity(row, kAvoidedTrapMarks),
+      .approaches_target_point = Quantity(row, kApproachesTargetPoint) != 0,
+      .walks_to_waypoints = Quantity(row, kWalksToWaypoints) != 0,
+      .chases_lost_target = Quantity(row, kChasesLostTarget) != 0,
+      .area_lock = Quantity(row, kAreaLock) != 0,
+      .ignores_line_of_sight = Quantity(row, kIgnoresLineOfSight) != 0,
+      .decays_hostility = Quantity(row, kDecaysHostility) != 0,
+      .shares_ally_hostility = Quantity(row, kSharesAllyHostility) != 0,
+      .hostile_on_harm = Quantity(row, kHostileOnHarm) != 0,
+      .hostile_on_unprovoked_harm =
+          Quantity(row, kHostileOnUnprovokedHarm) != 0,
+      .can_ally_with_ashley = Quantity(row, kCanAllyWithAshley) != 0,
+  };
+}
+
 std::expected<EnemyDefinition, std::string> ResolveEnemy(
     const TableRow& row, const EnemyCatalogDependencies& dependencies,
     const NativeTextCatalog& names, const SpeciesBodyResolver& resolve_body,
@@ -527,6 +595,7 @@ std::expected<EnemyDefinition, std::string> ResolveEnemy(
       .loot = *loot_ref,
       .stats = {},
       .movement = {},
+      .ai = ReadAi(row),
       .parts = {},
       .mobility = {},
       .default_target_part = {}};
@@ -553,11 +622,9 @@ std::expected<EnemyDefinition, std::string> ResolveEnemy(
   return definition;
 }
 
-}  // namespace
-
-const TableSpec& EnemyTableSpec() {
+std::vector<ColumnSpec> EnemyColumns() {
   using equipment_fields::Quantity;
-  static const std::array columns{
+  return {
       ColumnSpec{.name = "id",
                  .type = ColumnType::kId,
                  .references = {},
@@ -617,6 +684,103 @@ const TableSpec& EnemyTableSpec() {
                                 "targeting; required after inheritance.",
                  .optional = true},
   };
+}
+
+void AddEnemyAiColumns(std::vector<ColumnSpec>& columns) {
+  using equipment_fields::Quantity;
+  columns.insert(
+      columns.end(),
+      {
+          Quantity(
+              "facing_turn_scale",
+              "Facing angular step scale: times 8 at collision radius up to "
+              "128, times 2 above it, in 1/4096-turn units per command. "
+              "Zero disables target facing; this is not a wait duration."),
+          Quantity("wander_move_period", "Wander moving period in AI updates."),
+          Quantity("wander_rest_period",
+                   "Wander resting period in AI updates."),
+          ColumnSpec{.name = "wander_restart_exponent",
+                     .maximum = kMaxWanderRestartExponent,
+                     .references = {},
+                     .description =
+                         "Restart draw uses mask (2^exponent)-1; "
+                         "the random API requires a positive signed "
+                         "range. Import uses the source rate's low "
+                         "five bits and preserves other bits as provenance.",
+                     .optional = true},
+          Quantity("step_height",
+                   "Step rise/drop threshold in world height units."),
+          ColumnSpec{.name = "tile_step_limit",
+                     .minimum = 1,
+                     .maximum = std::numeric_limits<std::uint32_t>::max(),
+                     .references = {},
+                     .description = "Maximum combined x/z tiles in a movement "
+                                    "step, including gap crossing.",
+                     .optional = true},
+          ColumnSpec{.name = "view_angle",
+                     .maximum = kFullViewAngleDegrees,
+                     .references = {},
+                     .description =
+                         "Field of view in degrees; 360 is a full turn. "
+                         "The native cosine uses the integer-truncated "
+                         "half-angle in degrees.",
+                     .optional = true},
+          Quantity("perception_range_squared",
+                   "Far perception distance squared in world units squared; "
+                   "near distance is capped at 1536 squared."),
+          OptionalEnum(
+              "relation_category", kRelationCategories,
+              "Initial relations to Ashley and other enemy categories; "
+              "room saved settings can override."),
+          OptionalEnum(
+              "flee_rule", kFleeRules,
+              "Flee policy, including the existing fleeing-status rule; "
+              "room saved settings can override."),
+          Flags("avoided_trap_marks", kTrapMarks,
+                "Room navigation marks to reject: the existing room flag_100/"
+                "flag_200 marks and disabled traps. Drop movement retains the "
+                "current live mask; room saved settings can override."),
+          Switch(
+              "approaches_target_point",
+              "Approach a near target's current point rather than follow it."),
+          Switch("walks_to_waypoints",
+                 "Use active room waypoints for eligible candidates, except "
+                 "under patrol-combat behavior."),
+          Switch("chases_lost_target",
+                 "Chase a lost target's last tile rather than look around."),
+          Switch("area_lock",
+                 "Keep ground movement in the current area unless stuck."),
+          Switch("ignores_line_of_sight",
+                 "Perceive in-range/in-view actors without a clear body-height "
+                 "line of sight."),
+          Switch(
+              "decays_hostility",
+              "Neutralize hostility after 121 unperceived perception updates; "
+              "room saved settings can override."),
+          Switch(
+              "shares_ally_hostility",
+              "Adopt allies' hostilities; room saved settings can override."),
+          Switch(
+              "hostile_on_harm",
+              "Become hostile to an attacker, only Ashley when unprovoked-harm "
+              "is also enabled; room saved settings can override."),
+          Switch("hostile_on_unprovoked_harm",
+                 "Become hostile on harm not retaliating for own earlier harm; "
+                 "room saved settings can override."),
+          Switch("can_ally_with_ashley",
+                 "Ashley's beneficial action may form an alliance; harm from "
+                 "Ashley ends it. Room saved settings can override."),
+      });
+}
+
+}  // namespace
+
+const TableSpec& EnemyTableSpec() {
+  static const auto columns = [] {
+    auto fields = EnemyColumns();
+    AddEnemyAiColumns(fields);
+    return fields;
+  }();
   static const TableSpec spec{
       .name = "enemies",
       .description =

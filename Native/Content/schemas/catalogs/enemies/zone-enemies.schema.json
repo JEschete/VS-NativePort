@@ -214,7 +214,7 @@
       "type": "integer",
       "minimum": 0,
       "maximum": 3,
-      "description": "picks a scale from Battle::Ai::facingDelayScales: the delay before the enemy turns to face its target is the scale times 8 (times 2 above a collision radius of 128); at 0 it never turns to face it"
+      "description": "picks a scale from Battle::Ai::facingDelayScales: the angular step toward its target is the scale times 8 (times 2 above a collision radius of 128), in 1/4096-turn units per command; 0 disables target facing. The retained column name does not denote a wait duration"
     },
     {
       "name": "wander_preset",

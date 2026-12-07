@@ -51,7 +51,7 @@ struct ActorAiSettingsTables {
   std::array<std::uint16_t, kSettingsChoiceCount> view_angles{};
   // D_800F17C8 (first halfword of each pair), settings bits 8-9.
   std::array<std::uint16_t, kSettingsChoiceCount> step_heights{};
-  // D_800F17D8, settings bits 2-3.
+  // D_800F17D8, settings bits 2-3. Angular-step scales despite the old name.
   std::array<std::uint8_t, kSettingsChoiceCount> facing_delay_scales{};
   // D_80069C3C, settings bits 4-6.
   std::array<WanderPreset, kWanderPresetCount> wander_presets{};
@@ -92,7 +92,7 @@ struct ActorAiSettings {
   std::uint8_t action_movement_mask = 0;
   std::uint8_t tile_step_limit = 0;    // 0xB2
   std::uint16_t step_height = 0;       // 0xB0
-  std::uint16_t facing_delay = 0;      // 0xBA
+  std::uint16_t facing_delay = 0;      // 0xBA: angular step, not a wait
   bool settings_bit24 = false;         // 0x21
   bool settings_bit23 = false;         // 0x22
   std::uint8_t relation_category = 0;  // 0x2C, settings bits 21-22

@@ -2,123 +2,76 @@
 
 ## Current state
 
-Verified code revision: `main` at `a687ac1c355df89fd9fcc90927c3260347a5455e`.
+Verified code revision: `main` at `56e12913ca6d82e2fc7839c99e37eaee516ecada`.
 The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including its blockers.
 It remains open: catalog prerequisites do not establish production enemy or typed zone adoption.
 
-- The maintained-code prerequisites #559 and #531 are closed.
-- #567 and #568 are closed. Offline conversion tracks composite dependencies, and runtime zone-table
-  reuse compares captured authoring content rather than timestamps or sizes. Failed reloads report errors.
-- Movement/gait capabilities have named domains. Optional scalar overrides distinguish absence from zero
-  or `none`. Inheritance expands after layers merge and rejects missing parents, cycles and invalid rows.
-  #569 is closed: optional references remain absent through alias resolution and SQL NULL storage.
-  [Inheritance checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7465179175).
-- External identity snapshots now let CSV catalogs reference separately validated JSON/manifest producers
-  without duplicate authored tables. They participate in cache invalidation and SQL foreign keys.
-  [Identity checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7466134195).
+- Maintained-code prerequisites #559 and #531, composite dependency tracking #567,
+  content-sensitive zone cache invalidation #568 and optional-reference preservation #569 are closed.
 - #198 is closed. Production room loading owns a typed `RoomInstance`; EC-04-T-MPD is retired.
+- `CharacterTemplate` owns decoded equipment values but still uses existing Items layouts/builders.
+  This is not completion of live inventory migration (#542).
+- Typed, inherited catalogs now cover body plans, species, weapon components, armor, equipment
+  assemblies, loadouts, loot and enemy scalars/part statistics. They use validated semantic
+  references, shared layer/SQLite compilation and immutable owned dependency snapshots.
+- Enemy definitions own replaceable mobility and per-part action arrays, named default targets,
+  and actual action dependencies. Special animation banks require producer validation against
+  each resolved archetype, including cache hits.
+  [Latest verified checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7469782360).
 
 ## Work in progress and next step
 
-Continue #199, using its bounded #200/#58/#47 handoffs and the
-[data contracts](plan/DATA_CONTRACTS.md). Do not substitute full neighboring-issue closure for a
-verified shared contract or weaken #199's own gates.
+Continue #199 using its bounded #200/#58/#47 handoffs and the
+[data contracts](plan/DATA_CONTRACTS.md). Do not substitute full neighboring-issue closure
+for a verified shared contract or weaken #199's own gates.
 
-The verified ownership slice replaces the spawn template's encoded equipment pointer with owned values.
-`CharacterTemplate` owns its optional weapon, shield, accessory and limb armor payload; decoding no
-longer borrows `CharacterInit`. The live host still calls the existing Items builders. These values
-retain the existing Items layouts and widths; this is not completion of live inventory migration (#542).
-See the [ownership checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7465533493).
-The [relational equipment-loot checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7465734359)
-adds exact rational chances and explicitly ordered rolls through the existing catalog compiler.
-These catalogs are not yet emitted from source data or consumed by production death/drop handling.
+Current work adds individually inherited AI quantities and named policies, replacing preset
+indices in the native enemy model. The native facing quantity is an angular step, not a delay;
+the new field is `facing_turn_scale`. Misleading legacy descriptions are corrected through
+the edit-preserving `znd-tables` version-18 authoring upgrade.
+[Facing-unit finding](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7469919687).
+Finish validation/publication, then complete import provenance and Spawn loading, source
+producers, all-zone reconciliation and production adoption.
 
-The [body-plan checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7466302317)
-provides ordered semantic part keys, display text and explicit skeleton anchors through schema/layer
-loading and catalog-owned references, without six-part, byte-index or fixed-name storage limits.
-The [species checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7466537695)
-integrates those definitions into `SpeciesCatalog`, with native-text references,
-the shared bestiary/combat class domain, optional source-kind provenance and required archetype-body
-validation. It owns resolved body plans and revalidates external bodies/text even on a SQL cache hit.
-See the [catalog contracts](pipeline/ENEMY_CATALOGS.md).
-No new source producer or runtime adoption is claimed.
+The current zone tables still build `ZndTemplate` bytes. `ConvertedZones` rebuilds a ZND container
+for `RoomLoadingLive`, and enemy spawning starts from `CharacterInit`. Replace this production path
+with immutable native definitions and independently owned instances; keep exact legacy encoding
+offline. CombatLab's encounter catalog also reads raw zone templates and must adopt the same definitions.
 
-The [reference-removal checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7467155289)
-adds opt-in explicit `none` reference overrides. Empty cells mean inheritance;
-equipment removal is a distinct value preserved through SQL `NULL` and checked metadata.
-Cache integrity checks run on the query-only memory snapshot, because a read-only SQLite file
-connection skips CHECK validation.
-The [loadout observations](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7466802012)
-also require preserving appearance separately from item identity and supporting nondropping,
-blade-only cinematic equipment without inventing grips.
+## Contracts to preserve
 
-The [loadout checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7467450160)
-adds `LoadoutCatalog`: inherited weapon/shield/accessory references and named-part armor
-maps, sharing the scalar inheritance validator's graph. It requires equipment-kind validation on
-every load and body-plan compatibility at enemy binding.
-No production equipment-template producer or runtime adoption is claimed.
-
-The [armor checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7467894446)
-provides complete initial armor/accessory/shield-base values through `ArmorTemplateCatalog`,
-semantic item/material/model references, inherited overrides, item-kind-derived categories and
-appearance validation. The [component checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7468142683)
-adds complete blade/grip/gem values through `WeaponComponentCatalog`, sharing numeric/material
-validation with armor and retaining distinct component shapes, named domains and field units.
-The [assembly checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7468452034)
-provides `EquipmentTemplateCatalog`: owned weapon/shield assemblies, replaceable ordered
-socket arrays, native-text names and the real equipment-kind resolver for loadouts. Blade/grip
-compatibility shares the menu's table. Blade-only assemblies retain no grip/sockets.
-The [binding checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7468775435)
-adds `ValidateEnemyBinding`: actual equipment-snapshot revalidation, named-part
-checks and refusal of positive drops from absent equipment or blade-only weapons. Zero-chance
-absent slots remain valid. This validator does not execute loot or provide production adoption.
-The [enemy scalar checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7469101637)
-adds `EnemyCatalog`, integrating the validator with owned species/loadout/loot/
-equipment dependencies and inherited initial stats, movement and status scalars, native-text
-name overrides and body-validated archetype overrides.
-The [part-map checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7469378795)
-adds inherited named-part statistics and directed DP-splash maps, using the same
-enemy inheritance graph and requiring complete body-plan coverage. Zero-HP parts remain present;
-damage shares stay sparse, preserve direction and need not sum to 100.
-The [part-binding checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7469532069)
-adds replaceable semantic mobility arrays and default-target bindings. Imported
-zero mobility indices must retain a first-part reference for planning with live status checks
-disabled; treating them as absent would change the existing planning behavior.
-Current work adds replaceable per-part action arrays, validates identities against the actual
-owned action catalog, and requires producer validation of special banks against each resolved
-archetype, including cache hits. AI parameters and complete import provenance remain. Next
-complete those models and Spawn loading, then source producers and adoption.
-Final supplied part stats must not receive material bonuses again. Mutable instances belong to the existing
-player equipment system.
-
-The remaining core work is complete EnemyDef / Loadout / Spawn catalogs and integrated typed loading,
-including semantic definition and persisted spawn identities, complete source-variant reconciliation,
-named body-part references, inheritance of joined maps, and validation of all shared references.
-The approved archived enemy scheme is linked from plan section 9. Its illustrative values are not source facts.
-
-The current zone tables still build `ZndTemplate` bytes. `ConvertedZones` rebuilds a ZND container for
-`RoomLoadingLive`, and enemy spawning starts from `CharacterInit`. Replace this production path with
-immutable native definitions and independently owned instances; keep exact legacy encoding offline.
-CombatLab's encounter catalog also still reads raw zone templates and must adopt the same definitions.
+- See [enemy catalogs](pipeline/ENEMY_CATALOGS.md) and
+  [behavior bindings](pipeline/ENEMY_BINDINGS.md) for the current schemas and native semantics.
+  The approved archived enemy scheme is linked from plan section 9; illustrative values are not source facts.
+- Preserve every named or unnamed part, including zero-HP parts and untagged bone-zero/name-zero
+  fallbacks. Imported mobility zero keeps a first-part reference for planning with live status
+  checks disabled; it is not an absent entry.
+- Preserve sparse directed damage shares, exact equipment stats, rational loot denominators and RNG
+  order. Supplied final stats must not receive material bonuses again. Mutable instances belong
+  to the existing player equipment system, not a parallel enemy equipment system.
+- Keep appearance separate from item identity. Blade-only cinematic weapons are nondropping;
+  an absent special animation means no new bank, not stop animation.
+- Room saved settings, movement/waypoint gates, source preset distinctions and unused source bits
+  must survive import and lifecycle adoption. Native quantities do not imply wider live arithmetic.
 
 ## Open limits
 
-- EC-04-T-ZND remains active. Species source conversion and complete enemy/loadout catalogs are missing.
-- Missing informational limb labels do not establish unused limbs or absent bone bindings. Preserve
-  untagged limbs' bone-zero/name-zero fallback and all stats/actions where the native rule applies.
-- Room references and saves still retain positional zone/template/spawn identity. Migrate persisted
-  identities with the new definitions, without introducing a parallel identity framework.
-- Joined armor maps and equipment payloads have typed catalogs; source producers and mutable instance
-  construction are absent. Action-list replacement and final enemy graph completeness remain outstanding.
-- #200's archetype handoff still rebuilds ZUD archives; #58's semantic inventory persistence does not
-  retire live equipment consumers (#542).
-- Exact equipment values, rational drop probabilities and RNG order, similarly named variants,
-  actual authored combat/drop/bestiary behavior, and reset/cancel/unload/reentry/save restoration remain gates.
-- All-zone reconciliation, seeded cold reads and a real native consumer exceeding an old file limit
-  remain required. Synthetic capacity tests and successful process exits are not substitutes.
+- EC-04-T-ZND remains active. Complete source producers, native zone membership/environment
+  definitions, Spawn catalogs and integrated production loading are missing.
+- Room references and saves retain positional zone/template/spawn identities. Migrate persisted
+  identities with the new definitions without introducing a parallel identity framework.
+- The catalogs are not yet source-emitted or adopted by production spawning, mutable equipment,
+  AI, action enumeration, death/drop, bestiary or CombatLab consumers.
+- #200's archetype handoff still rebuilds ZUD archives; #58's semantic inventory persistence does
+  not retire live equipment consumers (#542).
+- Distinct similarly named variants, actual authored combat/drop behavior, and
+  reset/cancel/unload/reentry/save restoration remain acceptance gates.
+- All-zone reconciliation, seeded cold reads and a real native consumer exceeding an old file
+  limit remain required. Synthetic capacity tests and successful exits are not substitutes.
 - Room scripts and the event VM still run bytecode (#202). PS1 save import and complete story/NG+
-  round trips remain EC-09 work.
-- Other tracked follow-ups include #556, #557, #558, #552, #554, #562 and #566.
+  round trips remain EC-09 work. Other tracked follow-ups: #556, #557, #558, #552, #554, #562, #566.
+- [#570](https://github.com/JEschete/VS-NativePort/issues/570) tracks pre-existing render-test
+  size findings exposed by the widened header-dependent tidy scan; the baseline is unchanged.
 - Run one heavy job at a time. Use focused Debug selections and Release for disc-backed tests.
   Do not run retired promotion tooling. Deterministic replays use `--fixed-frame-ticks 7`.

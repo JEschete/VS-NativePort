@@ -144,8 +144,9 @@ class TargetApproachWorld {
     TargetApproachWorld& world, TargetApproacher& approacher, int option);
 
 // decomp: func_800E2B2C (src/BATTLE/BATTLE.PRG/770A4.c:1494).
-// Turns toward a visible target whose tile changed, after `facing_delay`
-// frames; a pending reaction or a lost target hesitates instead. Returns
+// Turns toward a visible target whose tile changed using `facing_delay`
+// angular units per command (4096 per turn); zero disables target facing.
+// A pending reaction or a lost target hesitates instead. Returns
 // whether the actor turned or is still hesitating; targeting itself stands.
 // Nothing for a target outside the actor slots once the relation is read.
 [[nodiscard]] std::optional<bool> UpdateTargetFacing(

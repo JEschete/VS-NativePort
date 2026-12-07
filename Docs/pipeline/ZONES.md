@@ -9,7 +9,7 @@ A `MAP\ZONE*.ZND` is what the room loader reads when the zone changes (`Content/
 - **Enemy section:** a count, that many ZUD (sector, read size) entries, then that many 0x464-byte templates (`vs_CharInitData`, `Actors/CharacterInit.hpp`).
 - **Texture section:** either 32 zero bytes, or four table sizes of which only the first is used, followed by that table: a count and that many TIMs, each after its byte size.
 
-`VS.Extract tables <datadir>` (and `extract`) converts every zone with converter `znd-tables` version 17
+`VS.Extract tables <datadir>` (and `extract`) converts every zone with converter `znd-tables` version 18
 (`Extract/ZndConversion.hpp`, `Content/ZoneTables.hpp`). `tables` runs after `models`, because the zones name the
 enemy archetypes (§6.2.5), and after the action catalog, because limbs name actions. It writes seven CSV tables, each with a committed schema that is written beside it and must
 match (a test checks this). Columns are described in the schemas; the rules they do not express are:
@@ -46,11 +46,11 @@ template column from its upstream consumer. Rules beyond the schemas:
 - Version 8 makes the limbs' `agility_defense_bonus` signed, as the runtime limb's byte is. `getAgilityDifference`
   and `getIntelligenceDifference` add it to the defender's totals, so the disc's 251, 246, 241 and 206 are -5, -10,
   -15 and -50.
-- Version 10 splits the enemies' AI settings word (0x2C, the former signed `ai_settings`) into the 19 fields
-  `func_800E5A9C` decodes: presets that index the battle program's AI tables, behavior flags, `tile_step_limit`,
-  `relation_category` (`func_800E7370`'s hostile/neutral/passive/ashley-ally classes) and `flee_rule`
-  (`func_800D8EF4`). A room placement can override `relation_category` and the fields after it (bits 21-31,
-  `func_800E5A74`). On the disc, 447 templates are hostile, 7 neutral and 1 an Ashley ally, and none flees.
+- AI settings (source 0x2C) split into 19 fields: battle-table presets, behavior flags,
+  `tile_step_limit`, `relation_category` and `flee_rule`. Room placements override bits 21-31.
+  Version 18 corrects `facing_delay_preset`: it selects an angular-step scale, not a wait.
+  The authoring upgrade preserves CSV values while refreshing the schema. See the
+  [explicit native AI contract](ENEMY_BINDINGS.md#explicit-ai-parameters).
 - Version 11 drops the class arrays' `class_storage_6`/`class_storage_7` and the affinity arrays'
   `affinity_storage_7` columns: those tail bytes are reserved (Exactness), not classes or elements.
 - Version 12 writes the 24-byte `name` and `weapon_name` slots (`vs_CharInitData`; `func_80076784` and

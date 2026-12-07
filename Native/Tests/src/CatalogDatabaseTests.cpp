@@ -1098,6 +1098,19 @@ std::vector<ArmorCells> EnemyRows() {
   SetEnemyCell(base, "status_immunities", "poison|spell-immunity");
   SetEnemyCell(base, "mobility", "mobility.training");
   SetEnemyCell(base, "default_target_part", "core");
+  SetEnemyCell(base, "facing_turn_scale", "300");
+  SetEnemyCell(base, "wander_move_period", "70000");
+  SetEnemyCell(base, "wander_rest_period", "30");
+  SetEnemyCell(base, "wander_restart_exponent", "8");
+  SetEnemyCell(base, "step_height", "70000");
+  SetEnemyCell(base, "tile_step_limit", "7");
+  SetEnemyCell(base, "view_angle", "190");
+  SetEnemyCell(base, "perception_range_squared", "3211264");
+  SetEnemyCell(base, "relation_category", "passive");
+  SetEnemyCell(base, "flee_rule", "below-quarter-hp");
+  SetEnemyCell(base, "avoided_trap_marks", "flag_100|disabled");
+  SetEnemyCell(base, "walks_to_waypoints", "enabled");
+  SetEnemyCell(base, "hostile_on_harm", "enabled");
   ArmorCells child(base.size());
   SetEnemyCell(child, "id", "enemy.child");
   SetEnemyCell(child, "extends", "enemy.training");
@@ -1664,6 +1677,85 @@ TEST_CASE(
   CHECK(child.stats.mp == 0);
   CHECK(child.stats.strength == 400);
   CHECK(child.movement.walk_speed == base.movement.walk_speed);
+}
+
+TEST_CASE(
+    "Enemy AI parameters inherit explicit quantities beyond preset widths",
+    "[enemy-ai][enemy-catalog]") {
+  const auto catalog = Enemies(EnemyRows());
+  const auto& base = Enemy(catalog, "enemy.training").ai;
+  CHECK(Enemy(catalog, "enemy.child").ai == base);
+  CHECK(base.facing_turn_scale == 300);
+  CHECK(base.wander_move_period == 70000);
+  CHECK(base.step_height == 70000);
+  CHECK(base.tile_step_limit == 7);
+  CHECK(base.view_angle == 190);
+  CHECK(base.perception_range_squared == 3211264);
+  CHECK(base.wander_restart_exponent == 8);
+}
+
+TEST_CASE("Enemy AI overrides keep zero and disabled distinct from inheritance",
+          "[enemy-ai][enemy-catalog]") {
+  auto rows = EnemyRows();
+  SetEnemyCell(rows[0], "facing_turn_scale", "0");
+  SetEnemyCell(rows[0], "wander_move_period", "0");
+  SetEnemyCell(rows[0], "walks_to_waypoints", "disabled");
+  SetEnemyCell(rows[0], "avoided_trap_marks", "none");
+  SetEnemyCell(rows[0], "relation_category", "ashley-ally");
+  SetEnemyCell(rows[0], "flee_rule", "never");
+  const auto catalog = Enemies(rows);
+  const auto& ai = Enemy(catalog, "enemy.child").ai;
+  CHECK(ai.facing_turn_scale == 0);
+  CHECK(ai.wander_move_period == 0);
+  CHECK_FALSE(ai.walks_to_waypoints);
+  CHECK(ai.avoided_trap_marks == 0);
+  CHECK(ai.relation_category == 3);
+  CHECK(ai.flee_rule == 0);
+  CHECK(ai.hostile_on_harm);
+  CHECK(ai.wander_rest_period == 30);
+}
+
+TEST_CASE("Enemy AI requires complete meaningful domains",
+          "[enemy-ai][enemy-catalog]") {
+  const auto [column, value] = GENERATE(table<std::string, std::string>({
+      {"facing_turn_scale", ""},
+      {"wander_move_period", "-1"},
+      {"wander_restart_exponent", "31"},
+      {"tile_step_limit", "0"},
+      {"view_angle", "361"},
+      {"perception_range_squared", "4294967296"},
+      {"relation_category", "unknown"},
+      {"flee_rule", "unknown"},
+      {"avoided_trap_marks", "flag_400"},
+      {"walks_to_waypoints", "sometimes"},
+      {"can_ally_with_ashley", ""},
+  }));
+  auto rows = EnemyRows();
+  SetEnemyCell(rows[1], column, value);
+  const auto refused = content::EnemyCatalog::Parse(
+      EnemyViews(EnemyFixture(rows)), EnemyDependencies(), SpeciesNames(),
+      SpeciesBody);
+  if (refused) FAIL("Invalid AI parameter was accepted");
+  CHECK(refused.error().contains(column));
+  CHECK(refused.error().contains("enemies.csv"));
+}
+
+TEST_CASE("AI field patches preserve explicit switches through SQL inheritance",
+          "[enemy-ai][enemy-catalog][catalog-layers]") {
+  const WorkshopRecipeRoot root;
+  WriteEnemies(root);
+  Layers(root);
+  const auto original = EnemiesFromDatabase(EnemyDatabase(root));
+  Write(root.Root() / "mod" / content::kEnemiesPath,
+        "id,walks_to_waypoints,perception_range_squared,avoided_trap_marks\n"
+        "enemy.training,disabled,0,flag_200\n");
+  const auto changed = EnemiesFromDatabase(EnemyDatabase(root));
+  const auto& ai = Enemy(changed, "enemy.child").ai;
+  CHECK_FALSE(ai.walks_to_waypoints);
+  CHECK(ai.perception_range_squared == 0);
+  CHECK(ai.avoided_trap_marks == 2);
+  CHECK(Enemy(original, "enemy.child").ai.walks_to_waypoints);
+  CHECK(Enemy(original, "enemy.child").ai.avoided_trap_marks == 5);
 }
 
 TEST_CASE("Enemy names archetypes and flags resolve after inheritance",

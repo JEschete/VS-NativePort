@@ -70,3 +70,37 @@ not a new authored behavior selector.
 
 These are validated catalog bindings, not a new animation player, converter or production actor
 action consumer. Runtime presentation, script slot access and AI enumeration still require adoption.
+
+## Explicit AI parameters
+
+The enemy row inherits these fields individually; blank inherits and zero, `disabled` or `none`
+overrides. Every field is required after inheritance. Quantities use unsigned 32-bit storage
+rather than preset indices or source byte/halfword limits. Named policies reuse the existing
+zone-table domains; switches use `enabled`/`disabled`.
+
+| Columns | Units and behavior |
+|---|---|
+| `facing_turn_scale` | Angular step is scale times 8 at collision radius <=128, times 2 above it, in 1/4096-turn units per issued command. Zero disables target facing; this is not a waiting delay despite older native member names. |
+| `wander_move_period,wander_rest_period` | Wander-update counts. At a phase boundary a masked draw below 44 out of 128 repeats that phase. A zero move period never walks. |
+| `wander_restart_exponent` | Restart draw mask is `(2^exponent)-1`; domain 0..30 because the actual masked-random API requires a positive signed range. Import takes the source rate's low five bits and retains the complete source rate as provenance. |
+| `step_height,tile_step_limit` | Rise/drop threshold in world height units and maximum combined x/z tiles in a movement step, including gap crossing. Tile limit is at least one. |
+| `view_angle,perception_range_squared` | Field of view 0..360 degrees and far perception distance squared in world units squared. The cosine uses the integer-truncated half-angle; near perception is capped at 1536 squared. |
+| `relation_category,flee_rule` | Existing named initial relationship and flee policies; the latter includes the fleeing-status rule. |
+| `avoided_trap_marks` | Flags `flag_100`, `flag_200`, `disabled`, or `none`: existing room navigation marks, not guessed physical trap classes. |
+| `approaches_target_point,chases_lost_target` | Approach a nearby target's current point; chase a lost target's last tile rather than look around. |
+| `walks_to_waypoints` | Use active room waypoints for eligible candidates, except under patrol-combat behavior. |
+| `area_lock,ignores_line_of_sight` | Keep ground movement in the current area unless stuck; bypass the body-height sight-line check while retaining range/view checks. |
+| `decays_hostility,shares_ally_hostility` | Neutralize hostility after 121 unperceived perception updates; adopt allies' hostilities. |
+| `hostile_on_harm,hostile_on_unprovoked_harm` | Become hostile to an attacker (only Ashley when both are enabled); become hostile on harm not retaliating for own earlier harm. |
+| `can_ally_with_ashley` | Ashley's beneficial action may form an alliance; harm from Ashley ends it. |
+
+Room saved settings still override relationship, hostility, flee and terrain policy: original
+saved bits 1..11 replace settings bits 21..31, leaving bits 0..20 template-owned. Movement flags
+0xC0 retain the existing live terrain mask rather than applying the template's mask.
+Source terrain selectors 1 and 2 share an effective mask but remain distinct import provenance.
+Collision radius, waypoint availability and selected room decision remain runtime inputs.
+
+These meanings follow `ActorSettings`, `Wander`, `TargetApproach`, `ActorCommands`,
+`DecisionPrimitives` and the existing room trap-mark contract. This catalog does not select
+room decisions or allocate the orbiting-boss state: spawn binding and lifecycle adoption remain
+open. Wider catalog storage does not establish wider live arithmetic or changed gameplay policy.

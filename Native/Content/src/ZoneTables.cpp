@@ -608,10 +608,11 @@ void AddEnemyAiFields(TableLayout& table) {
   table.Padding("ai_settings", enemy_layout::kAiTiming,
                 enemy_layout::kAiPaddingMask);
   table.Bits("facing_delay_preset", enemy_layout::kAiTiming, 2, 2,
-             "picks a scale from Battle::Ai::facingDelayScales: the delay "
-             "before the enemy turns to face its target is the scale times 8 "
-             "(times 2 above a collision radius of 128); at 0 it never turns "
-             "to face it");
+             "picks a scale from Battle::Ai::facingDelayScales: the angular "
+             "step toward its target is the scale times 8 (times 2 above a "
+             "collision radius of 128), in 1/4096-turn units per command; "
+             "0 disables target facing. The retained column name does not "
+             "denote a wait duration");
   // BATTLE.PRG's kWanderTimingPresets (move, rest, rate): (40, 5400, 6),
   // (40, 30, 6), (240, 60, 7), (90, 15, 10), (300, 300, 7), (0, 0, 0),
   // (70, 71, 72), (0, 1, 70); disc templates use 0-3 and 7.

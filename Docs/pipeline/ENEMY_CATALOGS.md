@@ -4,10 +4,10 @@
 
 ## Enemy definitions
 
-`Content::EnemyCatalog` owns inherited enemy scalars/part maps, mobility/target bindings and their species/body-plan,
-equipment, loadout and loot catalogs. This is a partial EnemyDef implementation under
-[#199](https://github.com/JEschete/VS-NativePort/issues/199): AI parameters
-and complete import provenance are still pending.
+`Content::EnemyCatalog` owns inherited enemy scalars/part maps, AI parameters, mobility/target/action
+bindings and their species/body-plan, equipment, loadout, loot and action catalogs.
+This is a partial EnemyDef implementation under
+[#199](https://github.com/JEschete/VS-NativePort/issues/199): complete import provenance is still pending.
 It is not yet a source converter, production `DataStore` registration or actor builder.
 
 `catalogs/enemies/enemies.csv` has these columns:
@@ -72,11 +72,12 @@ applies the source part's shares to each target's HP and armor DP for the native
 the actor's HP loses the original hit once. Other action categories retain their even, selected-part
 or no-distribution rules. These catalogs do not change that runtime code yet.
 
-### Mobility, targeting and action bindings
+### AI parameters and behavior bindings
 
 The [behavior-binding contracts](ENEMY_BINDINGS.md) define the replaceable mobility and
-per-part action arrays, body-key and animation validation, and the source mobility-zero distinction.
-These bindings are catalog integration, not production status/targeting/action adoption.
+per-part action arrays, body-key and animation validation, the source mobility-zero distinction,
+and explicit AI quantities/policies. These bindings are catalog integration, not production
+AI/status/targeting/action adoption.
 
 ## Species
 
@@ -108,7 +109,7 @@ its dense references. A producer failure aborts the whole species load with sour
 Archetype bodies and name references are revalidated even on a compiled SQL cache hit: retaining
 an asset ID does not prove that its current payload is compatible. Producer results are shared
 only within one catalog load. `PublishCache` remains gated on successful typed/graph validation.
-The species interface does not invent a behavior registry or replace the pending enemy AI-parameter,
+The species interface does not invent a behavior registry or replace enemy AI parameters,
 equipment, mutable-instance and source-provenance contracts.
 
 ## Body plans
