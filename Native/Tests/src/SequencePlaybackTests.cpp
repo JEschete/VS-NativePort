@@ -83,7 +83,10 @@ class LiveNativeWorld {
 
   explicit LiveNativeWorld(std::uint8_t slot = kSlot)
       : previous_(VS::Actors::actorRecords[slot]),
-        resolved_(VS::Actors::lastResolvedSequenceIndex) {
+        resolved_(VS::Actors::lastResolvedSequenceIndex),
+        previous_active_(active) {
+    VS::Content::ClearLiveActorAssetQueue();
+    active = this;
     actor.instance.slot = slot;
     actor.instance.bone_count = 1;
     actor.instance.vertex_group_count = 1;
@@ -97,9 +100,14 @@ class LiveNativeWorld {
     VS::Actors::actorRecords[slot] = &actor;
   }
   ~LiveNativeWorld() {
+    VS::Content::ClearLiveActorAssetQueue();
+    for (const auto ticket : tickets_) {
+      VS::Content::ForgetLiveActorAsset(ticket);
+    }
     VS::Content::ResetLiveActorAssetResources();
     VS::Actors::actorRecords[actor.instance.slot] = previous_;
     VS::Actors::lastResolvedSequenceIndex = resolved_;
+    active = previous_active_;
   }
   LiveNativeWorld(const LiveNativeWorld&) = delete;
   LiveNativeWorld& operator=(const LiveNativeWorld&) = delete;
@@ -121,11 +129,247 @@ class LiveNativeWorld {
     return *state;
   }
 
+  VS::Content::ActorAssetOwner Owner() const {
+    return {0x19900U + actor.instance.slot};
+  }
+
+  VS::Content::ActorAssetTicket Submit(VS::Content::ActorAssetRequest request) {
+    REQUIRE(active == this);
+    request.target_slot = static_cast<std::int8_t>(actor.instance.slot);
+    if (request.kind == 0) {
+      request.kind =
+          static_cast<std::uint8_t>(VS::Content::ActorAssetKind::kSequenceLoad);
+    }
+    const auto ticket =
+        VS::Content::SubmitLiveActorAsset(request, Owner(), &Memory);
+    REQUIRE(ticket.has_value());
+    if (!ticket) throw std::logic_error("native sequence submission refused");
+    tickets_.push_back(*ticket);
+    return *ticket;
+  }
+
  private:
+  static VS::Content::AssetAddress Memory(VS::Content::ActorAssetOwner owner,
+                                          VS::Content::ActorRecordTable table,
+                                          int slot) {
+    if (active == nullptr || owner != active->Owner() ||
+        table != VS::Content::ActorRecordTable::kActor ||
+        slot != active->actor.instance.slot) {
+      return VS::Content::AssetAddress::kNone;
+    }
+    // The existing record-memory resolver returns an address, not an identity.
+    // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange)
+    return static_cast<VS::Content::AssetAddress>(
+        reinterpret_cast<std::uintptr_t>(&active->actor));
+  }
+  inline static LiveNativeWorld* active = nullptr;
   VS::Actors::ActorRecord* previous_;
   char resolved_;
+  LiveNativeWorld* previous_active_;
+  std::vector<VS::Content::ActorAssetTicket> tickets_;
 };
+
+std::shared_ptr<const VS::Content::SeqFile> LiveNativeFile() {
+  return std::make_shared<const VS::Content::SeqFile>(
+      VS::Content::SeqFile{.bones = 1, .bank = LiveNativeBank()});
+}
 }  // namespace
+
+TEST_CASE(
+    "Native sequence requests retain definitions through cold publication",
+    "[sequence][native-sequence-queue][asset-ownership]") {
+  LiveNativeWorld world;
+  auto file = LiveNativeFile();
+  const std::weak_ptr<const VS::Content::SeqFile> retained = file;
+  const auto ticket = world.Submit({.model_id = 1, .native_sequence = file});
+  file.reset();
+  VS::Content::UpdateLiveActorAssetQueue();
+  CHECK(VS::Content::LiveActorAssetCompletion(ticket).outcome ==
+        VS::Content::ActorAssetOutcome::kPending);
+  CHECK(VS::Actors::LiveNativeAnimation(world.actor) == nullptr);
+  CHECK_FALSE(VS::Content::LiveActorAssetFileReadPending());
+  VS::Content::UpdateLiveActorAssetQueue();
+  CHECK(VS::Content::LiveActorAssetCompletion(ticket).outcome ==
+        VS::Content::ActorAssetOutcome::kLoaded);
+  CHECK_FALSE(retained.expired());
+  CHECK(world.actor.battle_sequence == nullptr);
+  REQUIRE(VS::Actors::PlayLiveActorAnimation(LiveNativeWorld::kSlot, 100, 0,
+                                             0) == 0);
+  CHECK(world.actor.pose.bone_keys[kRootPoseKey].vx == 2);
+  VS::Content::ResetLiveActorAssetResources();
+  CHECK(retained.expired());
+}
+
+TEST_CASE("Native sequence requests select actor bank roles",
+          "[sequence][native-sequence-queue][asset-ownership]") {
+  LiveNativeWorld world;
+  const int role = GENERATE(0, 1, 255, 4, 5);
+  const bool special = role == 4 || role == 5;
+  const auto file = LiveNativeFile();
+  const auto ticket =
+      world.Submit({.kind = static_cast<std::uint8_t>(
+                        special ? VS::Content::ActorAssetKind::kSequenceLoad
+                                : VS::Content::ActorAssetKind::kSequenceParse),
+                    .model_id = static_cast<std::int16_t>(special ? 1 : role),
+                    .native_sequence = file,
+                    .sub_kind = static_cast<std::uint8_t>(special ? role : 0)});
+  VS::Content::UpdateLiveActorAssetQueue();
+  if (special) {
+    CHECK(VS::Content::LiveActorAssetCompletion(ticket).outcome ==
+          VS::Content::ActorAssetOutcome::kPending);
+    VS::Content::UpdateLiveActorAssetQueue();
+  }
+  CHECK(VS::Content::LiveActorAssetCompletion(ticket).outcome ==
+        VS::Content::ActorAssetOutcome::kLoaded);
+  const auto kind = special       ? VS::Content::ActorSequenceKind::kSpecial
+                    : role == 0   ? VS::Content::ActorSequenceKind::kCommon
+                    : role == 255 ? VS::Content::ActorSequenceKind::kEmbedded
+                                  : VS::Content::ActorSequenceKind::kBattle;
+  CHECK(world.State().banks[static_cast<std::size_t>(kind)].get() ==
+        &file->bank);
+}
+
+TEST_CASE("Native sequence resident loads share definitions not playback",
+          "[sequence][native-sequence-queue][asset-ownership]") {
+  LiveNativeWorld source;
+  const auto file = LiveNativeFile();
+  source.Bind(std::shared_ptr<const VS::Content::SeqBank>(file, &file->bank));
+  VS::Actors::AdvanceLiveSkeletalAnimation(source.actor, 0);
+  VS::Actors::AdvanceLiveSkeletalAnimation(source.actor, 0);
+  LiveNativeWorld target(3);
+  const auto ticket = target.Submit({.model_id = 1, .native_sequence = file});
+  VS::Content::UpdateLiveActorAssetQueue();
+  CHECK(VS::Content::LiveActorAssetCompletion(ticket).outcome ==
+        VS::Content::ActorAssetOutcome::kLoaded);
+  REQUIRE(VS::Actors::PlayLiveActorAnimation(3, 100, 0, 0) == 0);
+  CHECK(source.State().pose.bank == target.State().pose.bank);
+  CHECK(source.State().pose.tracks.rotations[kRootPoseKey].command == 1);
+  CHECK(target.State().pose.tracks.rotations[kRootPoseKey].command == 0);
+}
+
+TEST_CASE("Native sequence cancellation abandons ownership and resets staging",
+          "[sequence][native-sequence-queue][asset-ownership]") {
+  LiveNativeWorld world;
+  const bool started = GENERATE(false, true);
+  auto file = LiveNativeFile();
+  const std::weak_ptr<const VS::Content::SeqFile> retained = file;
+  const auto ticket = world.Submit({.model_id = 1, .native_sequence = file});
+  file.reset();
+  if (started) VS::Content::UpdateLiveActorAssetQueue();
+  REQUIRE(VS::Content::CancelLiveActorAssetRequests(world.Owner()));
+  CHECK(VS::Content::LiveActorAssetCompletion(ticket).outcome ==
+        VS::Content::ActorAssetOutcome::kCancelled);
+  CHECK(retained.expired());
+  CHECK(VS::Actors::LiveNativeAnimation(world.actor) == nullptr);
+  const auto next_file = LiveNativeFile();
+  const auto next = world.Submit({.model_id = 1, .native_sequence = next_file});
+  VS::Content::UpdateLiveActorAssetQueue();
+  CHECK(VS::Content::LiveActorAssetCompletion(next).outcome ==
+        VS::Content::ActorAssetOutcome::kPending);
+  VS::Content::UpdateLiveActorAssetQueue();
+  CHECK(VS::Content::LiveActorAssetCompletion(next).outcome ==
+        VS::Content::ActorAssetOutcome::kLoaded);
+}
+
+TEST_CASE("Native sequence refusal preserves the previously bound bank",
+          "[sequence][native-sequence-queue][asset-ownership]") {
+  LiveNativeWorld world;
+  const auto original =
+      std::make_shared<const VS::Content::SeqBank>(LiveNativeBank());
+  world.Bind(original);
+  const int fault = GENERATE(0, 1, 2, 4);
+  auto file = std::make_shared<VS::Content::SeqFile>(
+      VS::Content::SeqFile{.bones = 1, .bank = LiveNativeBank()});
+  VS::Content::ActorAssetRequest request{.model_id = 1,
+                                         .native_sequence = file};
+  if (fault == 0) file->bank.clips[0].root = VS::Content::SeqOwn{99};
+  if (fault == 1) file->bones = 2;
+  if (fault == 2) {
+    request.data =
+        VS::Content::AdvanceAddress(VS::Content::AssetAddress::kNone, 1);
+  }
+  if (fault == 4) request.model_id = 256;
+  const auto ticket = world.Submit(request);
+  VS::Content::UpdateLiveActorAssetQueue();
+  CHECK(VS::Content::LiveActorAssetCompletion(ticket).outcome ==
+        VS::Content::ActorAssetOutcome::kFailed);
+  CHECK(world.State().pose.bank == original);
+  CHECK(world.State().banks[static_cast<std::size_t>(
+            VS::Content::ActorSequenceKind::kBattle)] == original);
+  CHECK_FALSE(VS::Content::LiveActorAssetFileReadPending());
+}
+
+TEST_CASE("Native actor banks cannot replace shared or material work buffers",
+          "[sequence][native-sequence-queue]") {
+  LiveNativeWorld world;
+  const auto sub_kind = GENERATE(1U, 2U, 3U);
+  const auto file = LiveNativeFile();
+  REQUIRE(VS::Content::QueueLiveActorAsset(
+              {.kind = static_cast<std::uint8_t>(
+                   VS::Content::ActorAssetKind::kSequenceParse),
+               .target_slot = LiveNativeWorld::kSlot,
+               .native_sequence = file,
+               .sub_kind = static_cast<std::uint8_t>(sub_kind)}) == 0);
+  CHECK(VS::Content::UpdateLiveActorAssetQueue() == -1);
+  CHECK(VS::Actors::LiveNativeAnimation(world.actor) == nullptr);
+}
+
+TEST_CASE("Native mismatched battle banks preserve the deliberate skip",
+          "[sequence][native-sequence-queue][asset-ownership]") {
+  LiveNativeWorld world;
+  const auto original =
+      std::make_shared<const VS::Content::SeqBank>(LiveNativeBank());
+  world.Bind(original);
+  auto file = std::make_shared<VS::Content::SeqFile>(
+      VS::Content::SeqFile{.bones = 2, .bank = LiveNativeBank()});
+  file->bank.clips[0].rotations.push_back(VS::Content::SeqOwn{2});
+  const auto ticket =
+      world.Submit({.kind = static_cast<std::uint8_t>(
+                        VS::Content::ActorAssetKind::kSequenceParse),
+                    .model_id = 1,
+                    .native_sequence = file});
+  VS::Content::UpdateLiveActorAssetQueue();
+  CHECK(VS::Content::LiveActorAssetCompletion(ticket).outcome ==
+        VS::Content::ActorAssetOutcome::kLoaded);
+  CHECK(world.State().banks[static_cast<std::size_t>(
+            VS::Content::ActorSequenceKind::kBattle)] == original);
+  CHECK(world.State().pose.bank == original);
+}
+
+TEST_CASE("Native Ashley battle loads retain the material-work follow-up",
+          "[sequence][native-sequence-queue][asset-ownership]") {
+  LiveNativeWorld world(0);
+  const auto file = LiveNativeFile();
+  const auto ticket = world.Submit({.model_id = 2, .native_sequence = file});
+  VS::Content::UpdateLiveActorAssetQueue();
+  CHECK(VS::Content::LiveActorAssetCompletion(ticket).outcome ==
+        VS::Content::ActorAssetOutcome::kPending);
+  const auto& followup = VS::Content::legacyActorAssetRequests[1];
+  CHECK(followup.asset_kind ==
+        static_cast<std::uint8_t>(VS::Content::ActorAssetKind::kSequenceLoad));
+  CHECK(followup.sub_kind == 3);
+  CHECK(followup.material == 2);
+  VS::Content::UpdateLiveActorAssetQueue();
+  CHECK(VS::Content::LiveActorAssetCompletion(ticket).outcome ==
+        VS::Content::ActorAssetOutcome::kLoaded);
+}
+
+TEST_CASE("Native sequence staging refuses a replaced owner record",
+          "[sequence][native-sequence-queue][asset-ownership]") {
+  LiveNativeWorld world;
+  const auto file = LiveNativeFile();
+  const auto ticket = world.Submit({.model_id = 1, .native_sequence = file});
+  VS::Content::UpdateLiveActorAssetQueue();
+  VS::Actors::ActorRecord replacement{};
+  replacement.instance.slot = LiveNativeWorld::kSlot;
+  replacement.instance.bone_count = 1;
+  VS::Actors::actorRecords[LiveNativeWorld::kSlot] = &replacement;
+  VS::Content::UpdateLiveActorAssetQueue();
+  CHECK(VS::Content::LiveActorAssetCompletion(ticket).outcome ==
+        VS::Content::ActorAssetOutcome::kFailed);
+  CHECK(VS::Actors::LiveNativeAnimation(replacement) == nullptr);
+  CHECK(VS::Actors::LiveNativeAnimation(world.actor) == nullptr);
+}
 
 TEST_CASE("Live native banks play beyond legacy motion offsets",
           "[sequence][native-sequence][native-sequence-live]") {

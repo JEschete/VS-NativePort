@@ -95,6 +95,8 @@ class ActorModelResource;
 class WeaponModelResource;
 class ActorSequenceResource;
 struct WepModelDocument;
+struct SeqFile;
+struct SeqBank;
 enum class ActorSequenceKind : std::uint8_t;
 using ActorModelResourceRef = std::shared_ptr<const ActorModelResource>;
 using WeaponModelResourceRef = std::shared_ptr<const WeaponModelResource>;
@@ -117,6 +119,7 @@ struct ActorAssetRequest {
   WeaponModelResourceRef shared_weapon{};
   std::shared_ptr<const WepModelDocument> native_weapon{};
   ActorSequenceResourceRef shared_sequence{};
+  std::shared_ptr<const SeqFile> native_sequence{};
   // The four placement bytes (tile X, surface, tile Z, facing).
   std::uint32_t placement = 0;
   std::uint8_t sub_kind = 0;
@@ -602,6 +605,16 @@ class ActorAssetHost {
   virtual std::optional<AssetAddress> BindActorSequence(
       int target, ActorSequenceKind kind,
       const ActorSequenceResourceRef& resource) = 0;
+  virtual bool NativeSequenceResident(
+      const std::shared_ptr<const SeqFile>& /*sequence*/) const {
+    return false;
+  }
+  virtual bool BindNativeActorSequence(
+      int target, ActorSequenceKind /*kind*/,
+      std::shared_ptr<const SeqBank> /*bank*/) {
+    Refuse("native sequence binding unavailable", target);
+    return false;
+  }
   virtual void ReleaseActorSequenceResource(int target,
                                             ActorSequenceKind kind) = 0;
   virtual void ResetActorTextureFrames(int bank) = 0;

@@ -1129,7 +1129,7 @@ class LiveActorAssetHost final : public ActorAssetHost {
     auto& input = requestStates[0].request;
     if (!input) input = LoadRequest(head);
     ActorAssetRequest& request = *input;
-    if (!requestStates[0].target_validated) {
+    if (!requestStates[0].target_validated || request.native_sequence) {
       if (!CanStartOwnedRequest(request)) return kAssetRefused;
       requestStates[0].target_validated = true;
     }
@@ -1718,6 +1718,24 @@ class LiveActorAssetHost final : public ActorAssetHost {
       binding.animation->banks.at(static_cast<std::size_t>(kind)).reset();
     }
     return resource ? Address(resource->Bytes().data()) : AssetAddress::kNone;
+  }
+  bool NativeSequenceResident(
+      const std::shared_ptr<const SeqFile>& sequence) const override {
+    if (!sequence) return false;
+    for (int slot = 0; slot < kActorRecordSlots; ++slot) {
+      const auto& binding = Resources().actors[slot];
+      if (binding.record != ActorAt(slot) || !binding.animation) continue;
+      if (std::ranges::any_of(binding.animation->banks, [&](const auto& bank) {
+            return bank.get() == &sequence->bank;
+          })) {
+        return true;
+      }
+    }
+    return false;
+  }
+  bool BindNativeActorSequence(int target, ActorSequenceKind kind,
+                               std::shared_ptr<const SeqBank> bank) override {
+    return Actors::BindLiveNativeSequence(target, kind, std::move(bank));
   }
   void ReleaseActorSequenceResource(int target,
                                     ActorSequenceKind kind) override {

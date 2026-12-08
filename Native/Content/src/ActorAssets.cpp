@@ -7,11 +7,13 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <memory>
 #include <optional>
 #include <span>
 #include <utility>
 
 #include "Content/ActorAssetResources.hpp"
+#include "Content/SeqFile.hpp"
 #include "Content/WepModelFiles.hpp"
 #include "Core/Memory/WordCopy.hpp"
 
@@ -2292,6 +2294,22 @@ SequenceFileExtent SequenceFile(ActorAssetHost& host,
   }
 }
 
+void QueueActorMaterialSequence(ActorAssetHost& host,
+                                const ActorAssetRequest& request) {
+  if (request.sub_kind != kBattleSequence || request.target_slot != 0 ||
+      request.model_id == 0) {
+    return;
+  }
+  ActorAssetRequest weapon;
+  weapon.kind = static_cast<std::uint8_t>(ActorAssetKind::kSequenceLoad);
+  weapon.sub_kind = kMaterialSequence;
+  weapon.material = static_cast<std::uint8_t>(request.model_id);
+  static_cast<void>(QueueActorAssetRequest(host, weapon));
+}
+
+int UpdateNativeSequenceLoad(ActorAssetHost& host, ActorAssetLoadState& state,
+                             ActorAssetRequest& request);
+
 int StartSequenceFileRead(ActorAssetHost& host, ActorAssetLoadState& state,
                           ActorAssetRequest& request) {
   const SequenceFileExtent file = SequenceFile(host, request);
@@ -2319,15 +2337,7 @@ int StartSequenceFileRead(ActorAssetHost& host, ActorAssetLoadState& state,
     state.model_phase = kPhaseStart;
     return kAssetRefused;
   }
-  if (request.sub_kind == kBattleSequence && request.target_slot == 0 &&
-      request.model_id != 0) {
-    // The original leaves the other fields as stack bytes.
-    ActorAssetRequest weapon;
-    weapon.kind = static_cast<std::uint8_t>(ActorAssetKind::kSequenceLoad);
-    weapon.sub_kind = kMaterialSequence;
-    weapon.material = static_cast<std::uint8_t>(request.model_id);
-    static_cast<void>(QueueActorAssetRequest(host, weapon));
-  }
+  QueueActorMaterialSequence(host, request);
   return kAssetPending;
 }
 
@@ -2379,6 +2389,9 @@ int FindSharedActorSequence(const ActorAssetHost& host,
 // decomp: BATTLE.PRG func_8009BE5C (src/BATTLE/BATTLE.PRG/30DB0.c:1474)
 int UpdateActorSequenceLoad(ActorAssetHost& host, ActorAssetLoadState& state,
                             ActorAssetRequest& request) {
+  if (request.native_sequence) {
+    return UpdateNativeSequenceLoad(host, state, request);
+  }
   switch (state.model_phase) {
     case kPhaseStart:
       if (request.sub_kind == kBattleSequence && request.target_slot != 0 &&
@@ -2431,6 +2444,83 @@ bool CopyWeaponSequence(ActorAssetHost& host, AssetAddress destination,
 }
 
 namespace {
+std::optional<ActorSequenceKind> NativeSequenceKind(
+    ActorAssetHost& host, const ActorAssetRequest& request) {
+  const int target = TargetSlot(request);
+  if (request.shared_sequence || request.data != AssetAddress::kNone ||
+      request.model_id < 0 || request.model_id > kEmbeddedSequenceModel) {
+    host.Refuse("native sequence request source", target);
+    return std::nullopt;
+  }
+  ActorSequenceKind kind{};
+  if (request.sub_kind == kBattleSequence) {
+    kind = request.model_id == 0 ? ActorSequenceKind::kCommon
+           : request.model_id == kEmbeddedSequenceModel
+               ? ActorSequenceKind::kEmbedded
+               : ActorSequenceKind::kBattle;
+  } else if (request.sub_kind == kMaterialModelSequence ||
+             request.sub_kind == kSpecialSequence) {
+    kind = ActorSequenceKind::kSpecial;
+  } else {
+    host.Refuse("native sequence request kind", request.sub_kind);
+    return std::nullopt;
+  }
+  const auto& file = request.native_sequence;
+  const auto valid = ValidateSeqBank(file->bank, file->bones);
+  if (!valid) {
+    host.Refuse(valid.error().c_str(), target);
+    return std::nullopt;
+  }
+  return kind;
+}
+
+int ParseNativeSequence(ActorAssetHost& host,
+                        const ActorAssetRequest& request) {
+  const int target = TargetSlot(request);
+  const auto actor = SequenceActor(host, target);
+  const auto kind = NativeSequenceKind(host, request);
+  if (!actor || !kind) return kAssetRefused;
+  const auto& file = request.native_sequence;
+  if (*kind == ActorSequenceKind::kBattle && file->bones != 0 &&
+      file->bones != actor->bone_count) {
+    return kAssetDone;
+  }
+  if (!host.BindNativeActorSequence(
+          target, *kind, std::shared_ptr<const SeqBank>(file, &file->bank))) {
+    return kAssetRefused;
+  }
+  if (*kind == ActorSequenceKind::kBattle) {
+    // Reload after binding: the host has retired the compatibility address.
+    auto bound = host.LoadActor(target);
+    bound.sequence_model_id = static_cast<std::uint8_t>(request.model_id);
+    host.StoreActor(target, bound);
+  }
+  return kAssetDone;
+}
+
+int UpdateNativeSequenceLoad(ActorAssetHost& host, ActorAssetLoadState& state,
+                             ActorAssetRequest& request) {
+  if (state.model_phase == kPhaseStart) {
+    if (!SequenceActor(host, TargetSlot(request)) ||
+        !NativeSequenceKind(host, request)) {
+      return kAssetRefused;
+    }
+    const bool resident = request.sub_kind == kBattleSequence &&
+                          request.target_slot != 0 &&
+                          host.NativeSequenceResident(request.native_sequence);
+    if (!resident) {
+      if (request.model_id != kEmbeddedSequenceModel) {
+        QueueActorMaterialSequence(host, request);
+      }
+      state.model_phase = kPhaseParsing;
+      return kAssetPending;
+    }
+  }
+  const int result = ParseNativeSequence(host, request);
+  state.model_phase = kPhaseStart;
+  return result;
+}
+
 ActorSequenceResourceRef ReadSequenceResource(ActorAssetHost& host,
                                               FileCursor& cursor,
                                               std::uint32_t size,
@@ -2630,6 +2720,7 @@ int FinishBankEffectTexture(ActorAssetHost& host, ActorAssetLoadState& state,
 // decomp: BATTLE.PRG loadSeq (src/BATTLE/BATTLE.PRG/30DB0.c:1630; was _loadSeq)
 int ParseActorSequence(ActorAssetHost& host, ActorAssetLoadState& state,
                        ActorAssetRequest& request) {
+  if (request.native_sequence) return ParseNativeSequence(host, request);
   switch (state.sequence_parse_phase) {
     case kPhaseStart:
       state.sequence_cursor = request.data;

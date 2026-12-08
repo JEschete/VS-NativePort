@@ -149,6 +149,18 @@ replaced. Common/battle resource copies preserve the native definitions rather
 than publishing byte addresses. Invalid bindings leave existing resources intact;
 record release and reset retire the instance.
 
+The existing asset queue accepts an owned `SeqFile` in
+`ActorAssetRequest::native_sequence`, publishing an aliasing bank owner rather
+than allocating or reconstructing source bytes. Common, embedded, battle and
+special actor-bank requests use the live binding. Cold loads retain a staging
+update; resident non-Ashley actor-bank loads can publish immediately, while
+special loads retain staging. Ashley battle loads still queue their material
+work. Requests reject mixed native/byte sources and malformed banks before
+binding, and preserve the deliberate nonzero mismatched-battle-bone skip.
+Owned native requests recheck the target record before publication; cancellation
+releases the pending definition and resets staging. Shared ESQ and material work
+buffers explicitly refuse this actor-bank input rather than taking a byte fallback.
+
 This is a live playback prerequisite for #199, not a production asset-loading
 switch. Request producers still resolve legacy banks, and shared ESQ/work banks
 remain byte-backed. The native map count is not narrowed to the old container
