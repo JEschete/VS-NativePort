@@ -201,9 +201,15 @@ const char* RefusalReason(CommandStatus status) {
     case CommandStatus::kPatchOutOfRange:
       return "the patch entry or its keymap lies outside the music data";
     case CommandStatus::kZeroDuration:
-      return "a resolved slide duration must be positive";
+      return "a resolved duration or oscillator rate must be positive";
     case CommandStatus::kNoteLengthOutOfRange:
       return "a resolved note duration exceeds the signed channel range";
+    case CommandStatus::kNegativeDelay:
+      return "a resolved oscillator delay must be nonnegative";
+    case CommandStatus::kEffectDelayUnsupported:
+      return "sound-effect oscillators require zero delay";
+    case CommandStatus::kNoiseClockOutOfRange:
+      return "a resolved noise clock must be between 0 and 63";
     case CommandStatus::kApplied:
       break;
   }

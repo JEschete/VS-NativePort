@@ -78,6 +78,35 @@ and source-shaped music keymaps/instrument slots. Owned native sample binding,
 semantic keymap adoption and native program lookahead are separate remaining
 work; a source-free note operation does not establish those contracts.
 
+## Resolved modulation
+
+Vibrato, tremolo and auto-pan setup, depths and slides accept resolved channel
+values. Oscillator rates and slide lengths are positive 16-bit tick counts, not
+SFZ LFO frequencies in hertz. Vibrato/tremolo delays are independent nonnegative
+signed 16-bit tick counts, and waveform selectors retain the existing host
+table's byte-sized domain. Sound-effect setup requires zero delay because effect
+mixing bypasses oscillator delays; this existing playback policy is unchanged.
+Missing waveforms, zero rates/slide lengths, negative delays and nonzero effect
+delays refuse before channel mutation.
+
+Depths retain their exact channel representation: vibrato has a bit-15 scaling
+mode and a Q8 magnitude, tremolo uses Q8, and auto-pan uses seven fractional bits.
+Start-vibrato scaling still uses the low half of base pitch; immediate depth
+changes use the full pitch. Slide subtraction, division and signed/unsigned step
+storage remain unchanged. These internal values are not a finalized authoring
+schema or a new waveform resource format.
+
+Source adapters alone interpret the first vibrato/tremolo operand as music
+delay or optional sound-effect depth, mask tremolo's source depth, and expand
+zero rates/slide lengths to 256. Native setup supplies delay and depth separately.
+
+Resolved noise clocks are 0-63; signed relative steps wrap within those six bits.
+Out-of-range clocks issue no host writes. Noise/FM toggle durations are positive
+16-bit tick counts; zero refuses before any channel or mode change. Source
+adapters alone add one tick and expand zero to 257. Existing voice-mode
+permissions, update flags, timer consumers and disable/reset behavior remain.
+Random-pitch depth also accepts the current 16-bit channel value directly.
+
 ## Adoption boundary
 
 These are [#199](https://github.com/JEschete/VS-NativePort/issues/199) /

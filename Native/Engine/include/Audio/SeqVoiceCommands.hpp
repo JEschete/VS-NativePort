@@ -182,6 +182,9 @@ enum class CommandStatus : std::uint8_t {
   kZeroDuration,
   // A note duration cannot fit the signed stored/fixed-length fields.
   kNoteLengthOutOfRange,
+  kNegativeDelay,
+  kEffectDelayUnsupported,
+  kNoiseClockOutOfRange,
 };
 
 // What a command did and how many operand bytes it consumed. A truncated

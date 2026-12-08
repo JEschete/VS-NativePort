@@ -10,6 +10,52 @@
 // (SLUS_010.40/25AC.c:5462-5776 and 6072-6227). `channel_bits` is the
 // channel's bit in the music layer's or sound-effect voices' mode masks.
 namespace VS::Audio::Seq {
+struct DelayedOscillatorSetup {
+  std::uint16_t rate_ticks = 1;
+  std::int16_t delay_ticks = 0;
+  std::uint16_t depth = 0;
+  std::uint8_t waveform = 0;
+};
+
+// Resolved depths use the channel fields' units and scaling bits. Rates and
+// slide/toggle durations are positive tick counts. Music delays are
+// nonnegative; effects require zero delay because their mixer bypasses
+// oscillator delays. Source delay/depth overloads, masks and tick expansion
+// stay in the adapters.
+CommandStatus StartChannelVibrato(ChannelState& channel,
+                                  const DelayedOscillatorSetup& setup,
+                                  VoiceCommandHost& host);
+CommandStatus StartChannelTremolo(ChannelState& channel,
+                                  const DelayedOscillatorSetup& setup,
+                                  VoiceCommandHost& host);
+CommandStatus StartChannelAutoPan(ChannelState& channel, std::uint16_t rate,
+                                  std::uint8_t waveform,
+                                  VoiceCommandHost& host);
+void ApplyVibratoDepth(ChannelState& channel, std::uint16_t depth);
+void ApplyTremoloDepth(ChannelState& channel, std::uint16_t depth);
+void ApplyAutoPanDepth(ChannelState& channel, std::uint16_t depth);
+CommandStatus StartVibratoDepthSlide(ChannelState& channel, std::uint16_t ticks,
+                                     std::uint16_t depth);
+CommandStatus StartTremoloDepthSlide(ChannelState& channel, std::uint16_t ticks,
+                                     std::uint16_t depth);
+CommandStatus StartAutoPanDepthSlide(ChannelState& channel, std::uint16_t ticks,
+                                     std::uint16_t depth);
+CommandStatus ApplyChannelNoiseClock(ChannelState& channel, std::uint16_t clock,
+                                     VoiceCommandHost& host);
+CommandStatus OffsetChannelNoiseClock(ChannelState& channel, std::int16_t steps,
+                                      VoiceCommandHost& host);
+CommandStatus ArmNoiseToggle(ChannelState& channel, std::uint16_t ticks);
+CommandStatus ArmFrequencyModulationToggle(ChannelState& channel,
+                                           std::uint16_t ticks);
+CommandStatus StartTimedNoise(ChannelState& channel, std::uint16_t ticks,
+                              VoiceCommandHost& host,
+                              std::uint32_t channel_bits);
+CommandStatus StartTimedFrequencyModulation(ChannelState& channel,
+                                            std::uint16_t ticks,
+                                            VoiceCommandHost& host,
+                                            std::uint32_t channel_bits);
+void ApplyRandomPitchDepth(ChannelState& channel, std::uint16_t depth);
+
 // B4: vibrato with delay operand 0 (a depth for sound effects), rate operand
 // 1 and waveform operand 2; refused when the waveform is missing.
 CommandResult EnableVibrato(ChannelState& channel, Operands operands,

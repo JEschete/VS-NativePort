@@ -24,6 +24,7 @@
 #include "Audio/Mixer/VoiceMixer.hpp"
 #include "Audio/Seq/Channel.hpp"
 #include "Audio/SeqChannelCommands.hpp"
+#include "Audio/SeqModulationCommands.hpp"
 #include "Audio/SeqRecordsLive.hpp"
 #include "Audio/SoundDriver.hpp"
 #include "Audio/SoundDriverLive.hpp"
@@ -625,6 +626,47 @@ TEST_CASE("Native volume ramps run beyond byte durations through the mixer",
   CHECK(sink.list.empty());
 }
 
+TEST_CASE("Native depth slides retain fractional steps through the mixer",
+          "[audio-mixer-driver][native-sound-modulation][audio]") {
+  Refusals sink;
+  Mixer::SlideState state;
+  Mixer::MixChannel channel;
+  channel.state.vibrato_rate_counter = 1;
+  Seq::ApplyVibratoDepth(channel.state, 0x1000);
+  REQUIRE(Seq::StartVibratoDepthSlide(channel.state, 512, 0x1200) ==
+          Seq::CommandStatus::kApplied);
+  CHECK(channel.state.vibrato_depth_slide_step == 1);
+  for (int tick = 0; tick < 511; ++tick) {
+    Slide(channel, state, sink);
+  }
+  CHECK(channel.state.vibrato_depth == 0x11FF);
+  CHECK(channel.state.vibrato_depth_slide_length == 1);
+  Slide(channel, state, sink);
+  CHECK(channel.state.vibrato_depth == 0x1200);
+  CHECK(channel.state.vibrato_depth_slide_length == 0);
+  CHECK(sink.list.empty());
+}
+
+TEST_CASE("Native noise delays toggle only at their extended deadline",
+          "[audio-mixer-driver][native-sound-modulation][audio]") {
+  Refusals sink;
+  Mixer::SlideState state;
+  Mixer::MixChannel channel;
+  REQUIRE(Seq::ArmNoiseToggle(channel.state, 1000) ==
+          Seq::CommandStatus::kApplied);
+  for (int tick = 0; tick < 999; ++tick) {
+    Slide(channel, state, sink);
+  }
+  CHECK(channel.state.noise_timer == 1);
+  CHECK(state.active.noise_channels == 0);
+  CHECK(state.driver_update_flags == 0);
+  Slide(channel, state, sink);
+  CHECK(channel.state.noise_timer == 0);
+  CHECK(state.active.noise_channels == 1);
+  CHECK(state.driver_update_flags == 0x110);
+  CHECK(sink.list.empty());
+}
+
 TEST_CASE("Channel slides dirty the volume only when audible bits change",
           "[audio-mixer-driver][audio]") {
   Refusals sink;
@@ -1034,6 +1076,30 @@ TEST_CASE("Tremolo and auto-pan modulation step their own waveforms",
   CHECK(other.tremolo.position == 1);
   CHECK(other.auto_pan.position == 2);
   CHECK(other.state.voice.dirty_flags == Seq::kVolumeDirty);
+  CHECK(sink.list.empty());
+}
+
+TEST_CASE(
+    "Tremolo consumes the full unsigned native rate through its signed counter",
+    "[audio-mixer-driver][native-sound-modulation][audio]") {
+  Refusals sink;
+  const Mixer::MixLevels levels = Levels(0, 0, 0);
+  Mixer::MixChannel channel;
+  channel.state.update_flags = Seq::kTremoloActive;
+  channel.state.tremolo_rate = 65535;
+  channel.state.tremolo_rate_counter = 1;
+  channel.tremolo = WaveAt(0);
+  Mixer::UpdateMusicChannelModulation(channel, std::nullopt, levels, sink);
+  CHECK(channel.state.tremolo_rate_counter == -1);
+  CHECK(channel.tremolo.position == 1);
+  for (int tick = 0; tick < 65534; ++tick) {
+    Mixer::UpdateMusicChannelModulation(channel, std::nullopt, levels, sink);
+  }
+  CHECK(channel.state.tremolo_rate_counter == 1);
+  CHECK(channel.tremolo.position == 1);
+  Mixer::UpdateMusicChannelModulation(channel, std::nullopt, levels, sink);
+  CHECK(channel.state.tremolo_rate_counter == -1);
+  CHECK(channel.tremolo.position == 2);
   CHECK(sink.list.empty());
 }
 

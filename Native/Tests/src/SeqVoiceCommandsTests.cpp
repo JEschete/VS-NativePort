@@ -929,6 +929,180 @@ TEST_CASE("Envelope mode commands map sequence modes to SPU mode bits",
   }
 }
 
+TEST_CASE("Resolved vibrato accepts independent delay and fractional depth",
+          "[audio-seq-voices][native-sound-modulation][audio]") {
+  FakeVoiceHost host;
+  ChannelState channel = SampleChannel();
+  channel.pitch_base = 0x11000;
+  ChannelState expected = channel;
+  expected.vibrato_delay = 1000;
+  expected.vibrato_delay_left = 1000;
+  expected.vibrato_depth = 0x1234;
+  expected.vibrato_rate = 500;
+  expected.vibrato_rate_counter = 1;
+  expected.vibrato_shape = 9;
+  expected.vibrato_wave = 9;
+  expected.vibrato_base = 33;
+  CHECK(Seq::StartChannelVibrato(channel, {500, 1000, 0x1234, 9}, host) ==
+        CommandStatus::kApplied);
+  CHECK(channel == expected);
+  Seq::ApplyVibratoDepth(channel, 0x1234);
+  CHECK(channel.vibrato_base == 573);
+  CHECK(channel.vibrato_depth == 0x1234);
+}
+
+TEST_CASE("Resolved tremolo and auto pan retain extended rates",
+          "[audio-seq-voices][native-sound-modulation][audio]") {
+  FakeVoiceHost host;
+  ChannelState channel = SampleChannel();
+  ChannelState expected = channel;
+  expected.tremolo_delay = 1000;
+  expected.tremolo_delay_left = 1000;
+  expected.tremolo_depth = 0x1234;
+  expected.tremolo_rate = 65535;
+  expected.tremolo_rate_counter = 1;
+  expected.tremolo_shape = 9;
+  expected.tremolo_wave = 9;
+  CHECK(Seq::StartChannelTremolo(channel, {65535, 1000, 0x1234, 9}, host) ==
+        CommandStatus::kApplied);
+  CHECK(channel == expected);
+  expected.auto_pan_rate = 750;
+  expected.auto_pan_rate_counter = 1;
+  expected.auto_pan_shape = 3;
+  expected.auto_pan_wave = 3;
+  CHECK(Seq::StartChannelAutoPan(channel, 750, 3, host) ==
+        CommandStatus::kApplied);
+  CHECK(channel == expected);
+}
+
+TEST_CASE("Resolved oscillator setup refuses before mutation",
+          "[audio-seq-voices][native-sound-modulation][audio]") {
+  struct InvalidSetup {
+    Seq::DelayedOscillatorSetup setup;
+    CommandStatus status;
+  };
+  constexpr std::array<InvalidSetup, 3> kInvalid{{
+      {{0, 1000, 0x1234, 9}, CommandStatus::kZeroDuration},
+      {{500, -1, 0x1234, 9}, CommandStatus::kNegativeDelay},
+      {{500, 1000, 0x1234, 7}, CommandStatus::kWaveformMissing},
+  }};
+  FakeVoiceHost host;
+  host.missing_waveform = 7;
+  for (const auto& input : kInvalid) {
+    for (const auto start :
+         {Seq::StartChannelVibrato, Seq::StartChannelTremolo}) {
+      ChannelState channel = SampleChannel();
+      const ChannelState before = channel;
+      CHECK(start(channel, input.setup, host) == input.status);
+      CHECK(channel == before);
+    }
+  }
+  ChannelState channel = SampleChannel();
+  const ChannelState before = channel;
+  CHECK(Seq::StartChannelAutoPan(channel, 0, 9, host) ==
+        CommandStatus::kZeroDuration);
+  CHECK(channel == before);
+  CHECK(Seq::StartChannelAutoPan(channel, 500, 7, host) ==
+        CommandStatus::kWaveformMissing);
+  CHECK(channel == before);
+}
+
+TEST_CASE("Resolved effect oscillators reject delays their mixer cannot honor",
+          "[audio-seq-voices][native-sound-modulation][audio]") {
+  FakeVoiceHost host;
+  for (const auto start :
+       {Seq::StartChannelVibrato, Seq::StartChannelTremolo}) {
+    ChannelState channel = SampleChannel(ChannelKind::kSoundEffect);
+    const ChannelState before = channel;
+    CHECK(start(channel, {500, 1, 0x1234, 9}, host) ==
+          CommandStatus::kEffectDelayUnsupported);
+    CHECK(channel == before);
+    CHECK(start(channel, {500, 0, 0x1234, 9}, host) == CommandStatus::kApplied);
+  }
+}
+
+TEST_CASE("Resolved depth slides retain fractional endpoints and signed steps",
+          "[audio-seq-voices][native-sound-modulation][audio]") {
+  ChannelState channel = SampleChannel();
+  Seq::ApplyVibratoDepth(channel, 0x1234);
+  Seq::ApplyTremoloDepth(channel, 0x1234);
+  Seq::ApplyAutoPanDepth(channel, 0x2345);
+  CHECK(Seq::StartVibratoDepthSlide(channel, 512, 0x0234) ==
+        CommandStatus::kApplied);
+  CHECK(channel.vibrato_depth_slide_step == 65528);
+  CHECK(Seq::StartTremoloDepthSlide(channel, 512, 0x2234) ==
+        CommandStatus::kApplied);
+  CHECK(channel.tremolo_depth_slide_step == 8);
+  CHECK(Seq::StartAutoPanDepthSlide(channel, 512, 0x4345) ==
+        CommandStatus::kApplied);
+  CHECK(channel.auto_pan_depth_slide_step == 16);
+}
+
+TEST_CASE("Resolved depth slides refuse zero duration transactionally",
+          "[audio-seq-voices][native-sound-modulation][audio]") {
+  for (const auto slide :
+       {Seq::StartVibratoDepthSlide, Seq::StartTremoloDepthSlide,
+        Seq::StartAutoPanDepthSlide}) {
+    ChannelState channel = SampleChannel();
+    const ChannelState before = channel;
+    CHECK(slide(channel, 0, 0x1234) == CommandStatus::kZeroDuration);
+    CHECK(channel == before);
+  }
+}
+
+TEST_CASE("Resolved noise clocks support signed steps and reject overflow",
+          "[audio-seq-voices][native-sound-modulation][audio]") {
+  FakeVoiceHost host;
+  ChannelState channel = SampleChannel(ChannelKind::kSoundEffect);
+  CHECK(Seq::ApplyChannelNoiseClock(channel, 1, host) ==
+        CommandStatus::kApplied);
+  CHECK(Seq::OffsetChannelNoiseClock(channel, -2, host) ==
+        CommandStatus::kApplied);
+  CHECK(host.clocks == std::vector<std::uint16_t>{1, 63});
+  CHECK(host.clock_kind == ChannelKind::kSoundEffect);
+  const ChannelState before = channel;
+  CHECK(Seq::ApplyChannelNoiseClock(channel, 64, host) ==
+        CommandStatus::kNoiseClockOutOfRange);
+  CHECK(channel == before);
+  CHECK(host.clocks == std::vector<std::uint16_t>{1, 63});
+  CHECK(host.updates == std::vector<std::uint32_t>{Seq::kNoiseClockUpdate,
+                                                   Seq::kNoiseClockUpdate});
+}
+
+TEST_CASE("Resolved voice timers retain long durations and mode requests",
+          "[audio-seq-voices][native-sound-modulation][audio]") {
+  FakeVoiceHost host;
+  ChannelState channel = SampleChannel();
+  CHECK(Seq::StartTimedNoise(channel, 1000, host, kChannelBit) ==
+        CommandStatus::kApplied);
+  CHECK(Seq::StartTimedFrequencyModulation(channel, 500, host, kChannelBit) ==
+        CommandStatus::kApplied);
+  CHECK(channel.noise_timer == 1000);
+  CHECK(channel.fm_timer == 500);
+  CHECK(host.modes ==
+        std::vector<ModeChange>{
+            {ChannelKind::kMusic, VoiceMode::kNoise, kChannelBit, true},
+            {ChannelKind::kMusic, VoiceMode::kFrequencyModulation, kChannelBit,
+             true}});
+  Seq::ApplyRandomPitchDepth(channel, 1000);
+  CHECK(channel.random_pitch_depth == 1000);
+}
+
+TEST_CASE("Resolved timed modes refuse zero without issuing host commands",
+          "[audio-seq-voices][native-sound-modulation][audio]") {
+  FakeVoiceHost host;
+  ChannelState channel = SampleChannel();
+  const ChannelState before = channel;
+  CHECK(Seq::StartTimedNoise(channel, 0, host, kChannelBit) ==
+        CommandStatus::kZeroDuration);
+  CHECK(channel == before);
+  CHECK(Seq::StartTimedFrequencyModulation(channel, 0, host, kChannelBit) ==
+        CommandStatus::kZeroDuration);
+  CHECK(channel == before);
+  CHECK(host.modes.empty());
+  CHECK(host.updates.empty());
+}
+
 TEST_CASE("Vibrato uses the base pitch's low half for B4 and all of it for B5",
           "[audio-seq-voices][audio]") {
   FakeVoiceHost host;
