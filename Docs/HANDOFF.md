@@ -2,15 +2,14 @@
 
 ## Current revision and work
 
-Native implementation revision: `ded0fa106617bd646a45a6517c3d8d05491c3f14`.
+Native implementation revision: `ed4f76174215f3ae510487928cb08e0a77031c23`.
 The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including blockers.
 It remains open; a verified adoption slice is not completion.
 
-Body geometry uses the existing exact-record owner. Immutable meshes share only
-when complete definitions and texture V origins match; actors own independent
-vertices, pose locks and projection storage. Live drawing, skeleton/attachment
-queries and animation events consume them without legacy model pointers.
+Body geometry uses the exact-record owner. Sharing requires matching complete
+definitions and texture V origins; actor vertices, pose locks and projections
+remain independent. Drawing, skeleton/attachment queries and events are native.
 See [model geometry](pipeline/MODEL_GEOMETRY.md).
 
 [Model readers](pipeline/MODEL_READERS.md) define the typed layout, validation
@@ -34,10 +33,12 @@ Stable authored lender links and model sound programs remain open.
 `ActorSoundLive.cpp` and its record-facing header now belong to Game; generic
 sound policies remain in Engine. Native model sound ownership/playback must not
 rebuild a legacy bank or encode a host pointer as a sound identity.
-Resolved flow/mix/pitch/timing/modulation/envelope/instrument controls and
-note-only execution are available. Keymap bindings, semantic events,
+Resolved controls and note execution are available. Model-bank import now retains
+sparse slots, source aliases and paired program roots. Semantic events,
 sample/program ownership and stop/reset adoption remain open; packed envelope
-state remains compatibility debt.
+state remains compatibility debt. The observed model subset does not require
+full music/keymap migration in #501; see the
+[scope inventory](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7520332826).
 See [sequence controls](pipeline/AUDIO_SEQUENCE_CONTROL.md).
 
 Standalone weapons use registered typed definitions and independent live
@@ -59,7 +60,7 @@ See [model readers](pipeline/MODEL_READERS.md).
 ## Next actions
 
 1. Complete model-local sound programs without rebuilding a legacy bank:
-   source-free command inputs, named events/targets, owned playback and cleanup.
+   named events/targets, resident sample bindings, owned playback and cleanup.
    Wire stable authored lender links into the supplied resource contract:
    borrowed SHP payloads still retain only a numeric source lender and UV size.
    Keep raw actor records trivial and reuse the existing owner.
@@ -75,9 +76,8 @@ See [model readers](pipeline/MODEL_READERS.md).
    variant, equipment/drop, transition and save-restoration evidence required by
    #199. Close only after every acceptance and exact-revision CI gate passes.
 
-Use #199's bounded #200/#58/#47 handoffs and
-[data contracts](plan/DATA_CONTRACTS.md); whole neighboring-issue closure is not
-required where a demonstrated shared contract suffices.
+Follow the bounded [data contracts](plan/DATA_CONTRACTS.md); whole neighboring-issue
+closure is not required where a demonstrated shared contract suffices.
 
 ## Existing adopted and producer contracts
 
