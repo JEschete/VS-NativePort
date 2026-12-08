@@ -2,7 +2,7 @@
 
 ## Current revision and work
 
-Native implementation revision: `bbdd61eed62f0729ab7f8d1ff20a7aa22da10099`.
+Native implementation revision: `fe687d67023f6dfd3e2ae20ce19641f33fd25163`.
 The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including blockers.
 It remains open; a verified adoption slice is not completion.
@@ -27,28 +27,37 @@ have measured improvements. Enemy resource identity collection now verifies its
 explicit output batch with one operation-local source-hash map, retaining full
 hashing, physical alias checks and fresh verification on independent calls.
 The latest unchanged complete regression still exceeded the corpus limit; its
-[failure checkpoint](https://github.com/JEschete/VS-NativePort/issues/583#issuecomment-7506570236)
-records the exact revision, retained partial report and a later sampled path.
+[failure checkpoint](https://github.com/JEschete/VS-NativePort/issues/583#issuecomment-7508425430)
+records the exact revision and retained late reports. Many corpus cases had not
+started, and neither replay ran.
 Playback-reach validation also defers bone diagnostic strings until failure,
 preserving the exact root/travel/rotation/scale refusals. Archetype readers now
 reuse immutable parsed templates only after capturing and comparing current
 JSON bytes and location. Inline banks share template ownership; four recent
 templates are retained independently of the existing four-model cache. Every
 load still resolves and validates external components, including after edits,
-deletion and restoration. The measured publication improvement does not
-establish that the full gate will fit. Do not raise the
+deletion and restoration.
+
+The shared JSON reader now collects movable object members and reserves each
+completed ordered object before assembly. It retains the existing tokenizer,
+strict parsing, value types, duplicate-key behavior, member order and errors.
+The [sampled subtree copies](https://github.com/JEschete/VS-NativePort/issues/583#issuecomment-7508529317)
+and subsequent measured model-producer improvement justify this change, but
+publication timing did not materially improve. This is not evidence that the
+complete Debug gate will fit. Do not raise the
 timeout, remove cases or assertions, or refresh the baseline. Focused passes and
 separate replay comparisons are not substitutes for that gate.
 
 ## Next actions
 
-1. Confirm the latest exact-revision CI and run the unchanged complete Debug
-   regression after the measured template-reuse improvement. The previous full
-   run exceeded its timeout, and its processes have exited.
-2. Preserve the running binaries and capture a late partial corpus report if the
-   next gate approaches its deadline. If it still fails, profile the confirmed
-   active path rather than assuming the previous samples explain the remainder.
-   Keep #583 open until all selected tests and both configured replays pass.
+1. Confirm the latest exact-revision CI and profile the still-expensive complete
+   graph-publication case. The model-producer samples do not explain its
+   remaining cost. Keep fresh diagnostic-allocation observations distinct from
+   implemented changes.
+2. Run the unchanged complete Debug regression after a measured improvement
+   covering the remaining expensive paths. Preserve a late partial corpus
+   report if it approaches the deadline; do not infer case order from an older
+   run. Keep #583 open until all selected tests and both configured replays pass.
 3. Continue owned native actor/archetype adoption, including weapon/shield
    producers, body geometry, animation playback and mutable instance ownership.
    Keep reconstruction offline; the remaining byte adapters are migration debt.
