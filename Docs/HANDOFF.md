@@ -2,7 +2,7 @@
 
 ## Current revision and work
 
-Native implementation revision: `0bb7a41853ee0ce70d5b2a94dcb3f868ed04ec36`.
+Native implementation revision: `2f92f18f56d1442e5503c3095474beef71720e73`.
 The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including blockers.
 It remains open; a verified adoption slice is not completion.
@@ -28,10 +28,12 @@ mutable instances and existing resource leases are retained. Partial-load
 cancellation/failure releases the exact bound record, not a foreign occupant.
 Resource reset retires resource leases; owners still release their instances.
 
-This is not the automatic body-loading switch. Borrowed textures, Ashley's
-texture-only reload and model sound programs are explicitly refused until
-adopted. Body/archetype producers remain open. `ActorSoundLive.cpp` still lives
-in Engine while depending
+Borrowers now supply an explicit current-epoch lender resource. Immutable reuse
+compares body and resolved texture definitions; unload/cancellation preserve
+independent leases, and exhausted reference counters refuse without wrapping.
+Automatic producers and stable authored lender links remain open. Ashley's
+texture-only reload and model sound programs still refuse. `ActorSoundLive.cpp`
+still lives in Engine while depending
 on Game state; migrate its ownership rather than adding another Engine-to-Game
 dependency or a host-pointer sound encoding.
 
@@ -54,11 +56,10 @@ See [model readers](pipeline/MODEL_READERS.md).
 
 ## Next actions
 
-1. Complete native texture borrowing and Ashley's texture-only reload, then
-   model-local sound programs around the supplied body queue. Borrowed SHP
-   payloads currently retain only a numeric source lender and UV size: resolve
-   an explicit native definition/resource reference, not another model-ID
-   selector. Keep raw actor records trivial and reuse the existing owner.
+1. Complete Ashley's texture-only reload and model-local sound programs.
+   Wire stable authored lender links into the supplied resource contract:
+   borrowed SHP payloads still retain only a numeric source lender and UV size.
+   Keep raw actor records trivial and reuse the existing owner.
 2. Resolve production body/archetype and sequence requests from stable typed
    definitions into the owned queue, including ZUD weapon/shield producers.
    Retain queue timing, template identity and mismatched-battle-bank skips.
