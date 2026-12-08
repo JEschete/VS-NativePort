@@ -2,7 +2,7 @@
 
 ## Current revision and work
 
-Native implementation revision: `c1c40093cae759debca3d521a2016b8fc46f6745`.
+Native implementation revision: `58edf8ef9eefa2a612728e58b2b3b322f92f0e15`.
 The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including blockers.
 It remains open; a verified adoption slice is not completion.
@@ -34,10 +34,10 @@ Stable authored lender links and model sound programs remain open.
 `ActorSoundLive.cpp` and its record-facing header now belong to Game; generic
 sound policies remain in Engine. Native model sound ownership/playback must not
 rebuild a legacy bank or encode a host pointer as a sound identity.
-Resolved sound flow, mix, pitch and note timing share native-sized positions,
-fractional levels and extended durations with byte adapters. Note execution,
-other command families and owned program binding remain; this is not sound
-adoption. See [sequence controls](pipeline/AUDIO_SEQUENCE_CONTROL.md).
+Sound flow, mix, pitch and timing accept resolved values. Notes, ties and rests
+share a note-only host without byte-program reads. Semantic events, remaining
+commands, sample/program ownership and stop/reset adoption are still open.
+See [sequence controls](pipeline/AUDIO_SEQUENCE_CONTROL.md).
 
 Standalone weapons use registered typed definitions and independent live
 pose/projection state, retaining texture ownership and cold/resident timing.
