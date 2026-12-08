@@ -2,7 +2,7 @@
 
 ## Current revision and work
 
-Native implementation revision: `391a73519a558f06f88bf1c678357485d4710118`.
+Native implementation revision: `bbdd61eed62f0729ab7f8d1ff20a7aa22da10099`.
 The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including blockers.
 It remains open; a verified adoption slice is not completion.
@@ -29,22 +29,26 @@ hashing, physical alias checks and fresh verification on independent calls.
 The latest unchanged complete regression still exceeded the corpus limit; its
 [failure checkpoint](https://github.com/JEschete/VS-NativePort/issues/583#issuecomment-7506570236)
 records the exact revision, retained partial report and a later sampled path.
-Playback-reach validation now also defers bone diagnostic strings until failure,
-preserving the exact root/travel/rotation/scale refusals. Its isolated improvement
-is small; it does not establish that the full gate will fit. Do not raise the
+Playback-reach validation also defers bone diagnostic strings until failure,
+preserving the exact root/travel/rotation/scale refusals. Archetype readers now
+reuse immutable parsed templates only after capturing and comparing current
+JSON bytes and location. Inline banks share template ownership; four recent
+templates are retained independently of the existing four-model cache. Every
+load still resolves and validates external components, including after edits,
+deletion and restoration. The measured publication improvement does not
+establish that the full gate will fit. Do not raise the
 timeout, remove cases or assertions, or refresh the baseline. Focused passes and
 separate replay comparisons are not substitutes for that gate.
 
 ## Next actions
 
-1. Confirm the latest exact-revision CI. Measure and repair remaining #583 costs
-   before another complete Debug regression; the last full run exceeded its
-   timeout, and its processes have exited.
-2. Owned-process samples also observed archetype JSON parsing. Investigate
-   bounded exact-input parsed-template reuse without bypassing fresh external
-   component validation or increasing the existing model-cache retention.
-   Independent loads must continue refusing changed/deleted resources. Preserve
-   the running binaries and capture a late partial report during the next gate.
+1. Confirm the latest exact-revision CI and run the unchanged complete Debug
+   regression after the measured template-reuse improvement. The previous full
+   run exceeded its timeout, and its processes have exited.
+2. Preserve the running binaries and capture a late partial corpus report if the
+   next gate approaches its deadline. If it still fails, profile the confirmed
+   active path rather than assuming the previous samples explain the remainder.
+   Keep #583 open until all selected tests and both configured replays pass.
 3. Continue owned native actor/archetype adoption, including weapon/shield
    producers, body geometry, animation playback and mutable instance ownership.
    Keep reconstruction offline; the remaining byte adapters are migration debt.
