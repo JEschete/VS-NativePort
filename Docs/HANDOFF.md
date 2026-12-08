@@ -2,7 +2,7 @@
 
 ## Current revision and work
 
-Native implementation revision: `fe687d67023f6dfd3e2ae20ce19641f33fd25163`.
+Native implementation revision: `a170098a6d484a0a373e14da4f205a5e8b187541`.
 The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including blockers.
 It remains open; a verified adoption slice is not completion.
@@ -41,21 +41,25 @@ deletion and restoration.
 The shared JSON reader now collects movable object members and reserves each
 completed ordered object before assembly. It retains the existing tokenizer,
 strict parsing, value types, duplicate-key behavior, member order and errors.
-The [sampled subtree copies](https://github.com/JEschete/VS-NativePort/issues/583#issuecomment-7508529317)
-and subsequent measured model-producer improvement justify this change, but
-publication timing did not materially improve. This is not evidence that the
-complete Debug gate will fit. Do not raise the
+The [JSON checkpoint](https://github.com/JEschete/VS-NativePort/issues/583#issuecomment-7509179807)
+records its bounded model-producer improvement. Subsequent
+[publication samples](https://github.com/JEschete/VS-NativePort/issues/583#issuecomment-7509203332)
+identified portable SHA compression in source verification as a separate
+remaining cost. DataStore now hashes captured bytes through checked Windows CNG
+in Engine.Platform; Core's portable implementation and digest representation
+remain unchanged. Every byte, source stamp, alias check and independent-call
+freshness rule is retained, and provider failures are explicit. The resulting
+publication improvement justifies the next complete Debug gate, not a claim
+that it passes. Do not raise the
 timeout, remove cases or assertions, or refresh the baseline. Focused passes and
 separate replay comparisons are not substitutes for that gate.
 
 ## Next actions
 
-1. Confirm the latest exact-revision CI and profile the still-expensive complete
-   graph-publication case. The model-producer samples do not explain its
-   remaining cost. Keep fresh diagnostic-allocation observations distinct from
-   implemented changes.
-2. Run the unchanged complete Debug regression after a measured improvement
-   covering the remaining expensive paths. Preserve a late partial corpus
+1. Confirm the latest exact-revision CI and run the unchanged complete Debug
+   regression after verified system-provider source hashing. The scoped
+   publication and Release corpus passes do not replace the full Debug gate.
+2. Preserve a late partial corpus
    report if it approaches the deadline; do not infer case order from an older
    run. Keep #583 open until all selected tests and both configured replays pass.
 3. Continue owned native actor/archetype adoption, including weapon/shield
