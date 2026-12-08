@@ -2,7 +2,7 @@
 
 ## Current revision and work
 
-Native implementation revision: `a02f8ee9997e5263296182e2c04fbe100f547c0f`.
+Native implementation revision: `0bb7a41853ee0ce70d5b2a94dcb3f868ed04ec36`.
 The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including blockers.
 It remains open; a verified adoption slice is not completion.
@@ -24,10 +24,17 @@ block. Supplied typed layouts apply directly to actor fields after validation,
 without publishing provenance bank locations as native resource selectors.
 See [model readers](pipeline/MODEL_READERS.md).
 
-This is not the automatic body-loading switch. The binding requires initialized
-actor/texture state and matching bone counts. Joint initialization,
-texture leasing/borrowing/reload, model sound consumers and body/archetype request
-producers remain open. `ActorSoundLive.cpp` still lives in Engine while depending
+Supplied `native_model` queue requests now initialize the owned actor's layout,
+tagged joints, defaults and embedded bank, upload an owned texture and publish
+native geometry. Cold and resident timing, template identity, independent
+mutable instances and existing resource leases are retained. Partial-load
+cancellation/failure releases the exact bound record, not a foreign occupant.
+Resource reset retires resource leases; owners still release their instances.
+
+This is not the automatic body-loading switch. Borrowed textures, Ashley's
+texture-only reload and model sound programs are explicitly refused until
+adopted. Body/archetype producers remain open. `ActorSoundLive.cpp` still lives
+in Engine while depending
 on Game state; migrate its ownership rather than adding another Engine-to-Game
 dependency or a host-pointer sound encoding.
 
@@ -55,10 +62,11 @@ selections, assertions or baselines.
 
 ## Next actions
 
-1. Complete the body producer around the owned geometry and layout: typed record
-   and joint initialization, texture borrowing/reload and ownership, model sounds,
-   native embedded banks, rollback and re-entry. Keep raw actor records trivial
-   and reuse their existing exact-record asset owner.
+1. Complete native texture borrowing and Ashley's texture-only reload, then
+   model-local sound programs around the supplied body queue. Borrowed SHP
+   payloads currently retain only a numeric source lender and UV size: resolve
+   an explicit native definition/resource reference, not another model-ID
+   selector. Keep raw actor records trivial and reuse the existing owner.
 2. Resolve production body/archetype and sequence requests from stable typed
    definitions into the owned queue, including ZUD weapon/shield producers.
    Retain queue timing, template identity and mismatched-battle-bank skips.
