@@ -2,7 +2,7 @@
 
 ## Current revision and work
 
-Native implementation revision: `e5931cf8de09e28cf25d03999550178ec43c9783`.
+Native implementation revision: `a8ffa32a39d289a193a53aeec18d062e302b2649`.
 The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including blockers.
 It remains open; a verified adoption slice is not completion.
@@ -27,25 +27,28 @@ verification and independent-load freshness. The acceptance evidence covers the
 published hashing implementation, not subsequent playback work. Do not change
 timeouts, selections, assertions or baselines.
 
-The next prerequisite is native skeletal playback. The typed track/clip core
-consumes `SeqBank` directly, with independent command/frame cursors and the
-existing pose arithmetic. It preserves base keys, travel, partial axes and scale
-initialization without an encoder; its
-[checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7510873858)
-records the bounded handoff. The shared event VM now accepts owned immutable
-`SeqEvents` and an index without encoded frames or a stride table. Both sources
-share dispatch, wait/reload control, modes and budgets. Live resources, event
-cursors, selection, pose copying and cleanup are not migrated by those cores; see
-[model readers](pipeline/MODEL_READERS.md).
+Native skeletal playback now reaches the live actor adapters. The existing
+exact-record asset binding owns immutable banks and independent active/blend
+track and event cursors. Selection, stepping, both full-copy hosts, callback
+reloads, battle-window cursor restoration and old-bound vertex unwind use those
+snapshots. Common/battle resource copies preserve native definitions. Record
+release and reset retire the instance without adding ownership to raw actor
+storage. The [event-core checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7511270495)
+and subsequent [live-binding evidence](https://github.com/JEschete/VS-NativePort/issues/199)
+record the bounded handoffs; see [model readers](pipeline/MODEL_READERS.md).
+
+This is not the production sequence-loading switch. Request producers still
+resolve byte banks, and shared ESQ/work banks remain byte-backed. Native live
+fixtures exercise motion-offset and map-count expansion, not authored enemy
+combat. Existing animation-ID, clip-map and frame-clock domains remain.
 
 ## Next actions
 
-1. Adopt exact live pose/resource ownership on the typed playback/event cores.
-   Blends, event restarts
-   and saved cursors must keep the matching immutable bank alive, including
-   interrupted actions and resource replacement. Cover both actor and battle
-   pose-copy hosts, and restore the saved native event cursor after battle-window
-   searches. The current live event adapter still refuses a native cursor.
+1. Switch sequence request resolution/publication to typed definitions and the
+   owned live bindings, without runtime encoding. Trace standalone, embedded,
+   common/battle and special producers, resource sharing, tickets and cancellation.
+   Retain queue timing and the deliberate mismatched-battle-bank skip. Shared
+   ESQ/work bank adoption remains separate where it does not block native enemies.
 2. Continue owned native actor/archetype adoption, including weapon/shield
    producers, body geometry, animation playback and mutable instance ownership.
    Keep reconstruction offline; the remaining byte adapters are migration debt.
