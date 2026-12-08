@@ -12,6 +12,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include "Actors/ActorGeometry.hpp"
 #include "Actors/ActorRecord.hpp"
 #include "Actors/Animation.hpp"
 #include "Actors/AnimationControlLive.hpp"
@@ -127,6 +128,22 @@ class LiveNativeWorld {
     REQUIRE(state != nullptr);
     if (state == nullptr) throw std::logic_error("native animation missing");
     return *state;
+  }
+
+  void UseNativeBody() {
+    auto definition = std::make_shared<VS::Content::ShpModelDocument>();
+    definition->shp.bones.resize(1);
+    definition->shp.groups = {{.bone = 0, .end = 1}};
+    definition->shp.vertices = {{10, 22, 33}};
+    REQUIRE(
+        VS::Actors::BindLiveActorGeometry(actor.instance.slot, definition, 0));
+    actor.instance.model = nullptr;
+    actor.model_data_size = 0;
+  }
+
+  std::int16_t VertexX() const {
+    const auto* native = VS::Actors::LiveActorGeometry(actor);
+    return native ? native->vertices.front().x : geometry.vertex.vx;
   }
 
   VS::Content::ActorAssetOwner Owner() const {
@@ -475,13 +492,16 @@ TEST_CASE("Native pose snapshots outlive replacement and release on reset",
 TEST_CASE("Native event unwind uses the old bound bank after replacement",
           "[sequence][native-sequence][native-sequence-live]") {
   LiveNativeWorld world;
+  const bool native_body = GENERATE(false, true);
+  if (native_body) world.UseNativeBody();
   auto bank = LiveNativeBank();
   bank.motion[3] =
       VS::Content::SeqEvents{{{0, 36, {2, 0}}, {6, 36, {2, 0}}, {8, 0, {}}}};
   world.Bind(std::make_shared<const VS::Content::SeqBank>(std::move(bank)));
   world.actor.pose.frame = 6;
   VS::Actors::RunLiveAnimationEvents(world.actor, world.actor.pose, 0);
-  CHECK(world.geometry.vertex.vx == 12);
+  CHECK(world.VertexX() == 12);
+  if (native_body) CHECK(world.geometry.vertex.vx == 10);
   auto replacement = LiveNativeBank();
   replacement.clips[0].length = 2;
   replacement.motion[3] = VS::Content::SeqEvents{{{0, 0, {}}}};
@@ -490,7 +510,7 @@ TEST_CASE("Native event unwind uses the old bound bank after replacement",
       std::make_shared<const VS::Content::SeqBank>(std::move(replacement))));
   world.actor.animation_length = 2;
   CHECK(VS::Actors::RestartLiveAnimationEvents(world.actor) == 0);
-  CHECK(world.geometry.vertex.vx == 10);
+  CHECK(world.VertexX() == 10);
   CHECK(world.actor.blend_pose.next_event_frame == VS::Actors::kNoEventFrame);
 }
 

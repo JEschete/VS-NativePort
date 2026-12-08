@@ -189,6 +189,9 @@
     <ClCompile Include="src\Actors\ActorFlags.cpp">
       <Filter>src\Actors</Filter>
     </ClCompile>
+    <ClCompile Include="src\Actors\ActorGeometry.cpp">
+      <Filter>src\Actors</Filter>
+    </ClCompile>
     <ClCompile Include="src\Actors\ActorLifecycle.cpp">
       <Filter>src\Actors</Filter>
     </ClCompile>
@@ -3124,6 +3127,9 @@
       <Filter>include\Actors</Filter>
     </ClInclude>
     <ClInclude Include="include\Actors\ActorFlags.hpp">
+      <Filter>include\Actors</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Actors\ActorGeometry.hpp">
       <Filter>include\Actors</Filter>
     </ClInclude>
     <ClInclude Include="include\Actors\ActorInstances.hpp">

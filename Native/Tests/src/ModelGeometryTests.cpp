@@ -3,21 +3,36 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <memory>
 #include <span>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include "Actors/ActorGeometry.hpp"
+#include "Actors/ActorRecord.hpp"
+#include "Actors/AnimationControlLive.hpp"
+#include "Actors/ModelDrawingLive.hpp"
 #include "Actors/ModelRenderingLiveState.hpp"
+#include "Actors/SequencePlayback.hpp"
+#include "Actors/SkeletonLive.hpp"
+#include "Actors/SkeletonLiveState.hpp"
 #include "Actors/WeaponModel.hpp"
 #include "Content/ActorArchetype.hpp"
+#include "Content/ActorAssetsLive.hpp"
 #include "Content/ConvertedModels.hpp"
 #include "Field/Gimmicks.hpp"
+#include "Render/Display.hpp"
+#include "Render/Frame.hpp"
+#include "Render/ModelDraw.hpp"
 #include "Render/ModelGeometry.hpp"
 #include "Render/ModelGeometryLive.hpp"
 #include "Render/ModelMesh.hpp"
+#include "Render/ModelWorkspace.hpp"
+#include "Render/Render.hpp"
 #include "TestSupport/ModelFixtures.hpp"
 
 namespace {
@@ -369,6 +384,318 @@ TEST_CASE("Typed mesh projection refuses invalid input before touching outputs",
   CHECK(transformer.bones.empty());
   CHECK(screens == std::vector<std::int32_t>(screens.size(), -1));
   CHECK(depths == std::vector<std::int32_t>(6, -1));
+}
+
+TEST_CASE("Typed projection uses independent instance positions",
+          "[render][model-geometry][native-model-rendering]") {
+  const auto mesh = CompileMesh(NativeTriangleModel());
+  auto vertices = mesh.vertices;
+  vertices.front() = {20, 30, 100};
+  std::array<std::int32_t, 3> screens{};
+  std::array<std::int32_t, 3> depths{};
+  FakeTransformer transformer;
+  REQUIRE(
+      Render::ProjectModelMesh(mesh, vertices, 2, transformer, screens, depths)
+          .has_value());
+  CHECK(screens.front() == Pack(20, 30));
+  CHECK(mesh.vertices.front().x == 10);
+  REQUIRE(Render::ProjectModelMesh(mesh, 2, transformer, screens, depths)
+              .has_value());
+  CHECK(screens.front() == Pack(10, 10));
+}
+
+TEST_CASE("Typed projection rejects mismatched instance vertex counts",
+          "[render][model-geometry][native-model-rendering]") {
+  const auto mesh = CompileMesh(NativeTriangleModel());
+  auto vertices = mesh.vertices;
+  vertices.resize(GENERATE(2U, 4U));
+  std::array<std::int32_t, 4> screens{-1, -1, -1, -1};
+  std::array<std::int32_t, 4> depths{-1, -1, -1, -1};
+  FakeTransformer transformer;
+  const auto result =
+      Render::ProjectModelMesh(mesh, vertices, 2, transformer, screens, depths);
+  REQUIRE_FALSE(result.has_value());
+  CHECK(result.error() == Render::ModelProjectionError::kIncompleteVertices);
+  CHECK(transformer.bones.empty());
+  CHECK(screens == std::array<std::int32_t, 4>{-1, -1, -1, -1});
+  CHECK(depths == screens);
+}
+
+TEST_CASE("Native body geometry owns independent vertices and pose locks",
+          "[model-geometry][native-actor-geometry]") {
+  auto definition = std::make_shared<VS::Content::ShpModelDocument>();
+  static_cast<VS::Content::ShpModel&>(definition->shp) =
+      NativeTriangleModel(257);
+  definition->shp.bones[1].pose_lock_slot = 2;
+  const auto built = VS::Actors::BuildActorGeometry(definition, 192);
+  REQUIRE(built.has_value());
+  if (!built) return;
+  VS::Actors::ActorGeometryInstance first(*built);
+  VS::Actors::ActorGeometryInstance second(*built);
+  first.vertices.front().x = 32767;
+  first.pose_lock_slots[1] = 0;
+  first.projected = true;
+  REQUIRE(VS::Actors::MoveActorGeometryVertex(first, 0, {1, -30, 0}));
+  CHECK(first.vertices.front().x == -32768);
+  CHECK(first.vertices.front().y == -20);
+  CHECK_FALSE(first.projected);
+  CHECK(second.vertices.front().x == 10);
+  CHECK(second.pose_lock_slots[1] == 2);
+}
+
+TEST_CASE("Native body geometry refuses unusable skeletons before publication",
+          "[model-geometry][native-actor-geometry]") {
+  auto definition = std::make_shared<VS::Content::ShpModelDocument>();
+  static_cast<VS::Content::ShpModel&>(definition->shp) = NativeTriangleModel();
+  SECTION("parent is not earlier") { definition->shp.bones[1].parent = 1; }
+  SECTION("invalid pose lock") { definition->shp.bones[1].pose_lock_slot = 3; }
+  SECTION("pose capacity") {
+    definition->shp.bones.resize(VS::Actors::kMaxPoseBones + 1);
+  }
+  CHECK_FALSE(VS::Actors::BuildActorGeometry(definition, 0).has_value());
+}
+
+namespace {
+class LiveBodyGeometryWorld {
+ public:
+  static constexpr int kFirstSlot = 2;
+  std::array<VS::Actors::ActorRecord, 2> actors{};
+  VS::Core::Gte::MATRIX camera{};
+  std::vector<std::uint32_t> primitives =
+      std::vector<std::uint32_t>(0x20000 / sizeof(std::uint32_t));
+  std::array<std::uint32_t, 2048> ordering{};
+
+  LiveBodyGeometryWorld() {
+    for (std::size_t index = 0; index < actors.size(); ++index) {
+      auto& actor = actors[index];
+      const auto slot = kFirstSlot + index;
+      saved_actors_[index] = VS::Actors::actorRecords[slot];
+      VS::Actors::actorRecords[slot] = &actor;
+      actor.instance.slot = static_cast<std::uint8_t>(slot);
+      actor.instance.bone_count = 2;
+      actor.instance.scale_x = actor.instance.scale_y = actor.instance.scale_z =
+          actor.scale = 4096;
+      for (auto& scale : actor.blend_pose.scale_keys) scale = {64, 64, 64, 0};
+    }
+    camera.m[0][0] = camera.m[1][1] = camera.m[2][2] = 4096;
+    VS::Actors::boneMatrixScratch = camera;
+    Render::FrameScratchpad() = {};
+    Render::FrameScratchpad().primitive_cursor = primitives.data();
+    Render::FrameScratchpad().ordering_table = ordering.data();
+    Render::frameBuf = 0;
+    Render::legacyPrimitiveBuffers[0] = primitives.data();
+    *Render::ModelWorkspace() = {};
+    Render::ModelWorkspace()->root_offset.vz = 512;
+    VS::Core::Gte::SetGeomScreen(256);
+    VS::Core::Gte::SetGeomOffset(160, 120);
+  }
+  ~LiveBodyGeometryWorld() {
+    VS::Content::ResetLiveActorAssetResources();
+    for (std::size_t index = 0; index < actors.size(); ++index) {
+      VS::Actors::actorRecords[kFirstSlot + index] = saved_actors_[index];
+    }
+    Render::FrameScratchpad() = saved_frame_;
+    Render::frameBuf = saved_frame_index_;
+    Render::legacyPrimitiveBuffers[0] = saved_buffer_;
+    *Render::ModelWorkspace() = saved_workspace_;
+    VS::Actors::skeletonPose = saved_pose_;
+    VS::Actors::boneMatrixScratch = saved_camera_;
+    VS::Core::Gte::SetSharedProjection(saved_projection_);
+  }
+  LiveBodyGeometryWorld(const LiveBodyGeometryWorld&) = delete;
+  LiveBodyGeometryWorld& operator=(const LiveBodyGeometryWorld&) = delete;
+  LiveBodyGeometryWorld(LiveBodyGeometryWorld&&) = delete;
+  LiveBodyGeometryWorld& operator=(LiveBodyGeometryWorld&&) = delete;
+
+  static std::shared_ptr<VS::Content::ShpModelDocument> Definition(
+      std::uint16_t groups = 1) {
+    auto definition = std::make_shared<VS::Content::ShpModelDocument>();
+    static_cast<VS::Content::ShpModel&>(definition->shp) =
+        NativeTriangleModel(groups);
+    definition->id = "model.test-body";
+    definition->shp.bones[0].length = 120;
+    definition->shp.bones[1].length = 80;
+    definition->shp.bones[1].tag = 0xF0;
+    return definition;
+  }
+  VS::Actors::ActorGeometryInstance& State(std::size_t index = 0) {
+    auto* state = VS::Actors::LiveActorGeometry(actors.at(index));
+    REQUIRE(state != nullptr);
+    if (state == nullptr) {
+      throw std::logic_error("native body geometry missing");
+    }
+    return *state;
+  }
+
+ private:
+  std::array<VS::Actors::ActorRecord*, 2> saved_actors_{};
+  Render::FrameScratch saved_frame_ = Render::FrameScratchpad();
+  int saved_frame_index_ = Render::frameBuf;
+  void* saved_buffer_ = Render::legacyPrimitiveBuffers[0];
+  Render::ModelScratchpad saved_workspace_ = *Render::ModelWorkspace();
+  VS::Actors::SkeletonPose saved_pose_ = VS::Actors::skeletonPose;
+  VS::Core::Gte::MATRIX saved_camera_ = VS::Actors::boneMatrixScratch;
+  VS::Core::Math::PerspectiveProjection saved_projection_ =
+      VS::Core::Gte::SharedProjection();
+};
+}  // namespace
+
+TEST_CASE(
+    "Live native body geometry draws past source counts without model bytes",
+    "[model-geometry][native-actor-geometry][native-actor-geometry-live]") {
+  LiveBodyGeometryWorld world;
+  const auto definition = LiveBodyGeometryWorld::Definition(257);
+  auto& actor = world.actors.front();
+  REQUIRE(
+      VS::Actors::BindLiveActorGeometry(actor.instance.slot, definition, 0));
+  CHECK(actor.instance.model == nullptr);
+  REQUIRE(VS::Actors::BuildLiveActorModelPose(actor, world.camera));
+  REQUIRE(Render::ProjectLiveActorModel(actor, actor.bone_matrices));
+  Render::DrawLiveActorFlatPolygons(actor, {128, 128, 128, 0});
+  CHECK(
+      static_cast<std::uint32_t*>(Render::FrameScratchpad().primitive_cursor) -
+          world.primitives.data() ==
+      std::ptrdiff_t{257} * 8);
+  CHECK(VS::Actors::FindLiveActorBoneTag(actor.instance.slot, 0xF0, 0) == 1);
+  CHECK(actor.bone_matrices[1].t[0] == -120);
+}
+
+TEST_CASE(
+    "Live native model drawing uses the owned color layout",
+    "[model-geometry][native-actor-geometry][native-actor-geometry-live]") {
+  LiveBodyGeometryWorld world;
+  const auto definition = LiveBodyGeometryWorld::Definition();
+  const bool colored = GENERATE(false, true);
+  definition->shp.colored = colored;
+  auto& actor = world.actors.front();
+  actor.instance.is_visible = -1;
+  actor.instance.uv_layout = static_cast<std::int8_t>(!colored);
+  actor.instance.tint = {7, 7, 7, 0};
+  REQUIRE(
+      VS::Actors::BindLiveActorGeometry(actor.instance.slot, definition, 0));
+  CHECK(VS::Actors::DrawLiveActorModel(actor, world.camera, 0) ==
+        VS::Actors::ModelDrawResult::kDrawn);
+  CHECK(actor.instance.tint.red == (colored ? 7 : 128));
+  CHECK((actor.shadow_blend.color & 0xFF) >= 64);
+}
+
+TEST_CASE(
+    "Live native body sharing isolates locks and vertex events",
+    "[model-geometry][native-actor-geometry][native-actor-geometry-live]") {
+  LiveBodyGeometryWorld world;
+  const auto definition = LiveBodyGeometryWorld::Definition();
+  for (auto& actor : world.actors) {
+    REQUIRE(
+        VS::Actors::BindLiveActorGeometry(actor.instance.slot, definition, 0));
+  }
+  CHECK(world.State().resource == world.State(1).resource);
+  REQUIRE(Render::MoveLiveActorModelVertex(world.actors[0], 0, {4, 5, 6}));
+  REQUIRE(VS::Actors::SetLiveActorBonePoseLock(world.actors[0], 1, 2));
+  CHECK(world.State().vertices[0].x == 14);
+  CHECK(world.State(1).vertices[0].x == 10);
+  CHECK(world.State().pose_lock_slots[1] == 2);
+  CHECK(world.State(1).pose_lock_slots[1] == 0);
+  VS::Content::ResetLiveActorAssetResources();
+  CHECK(VS::Actors::LiveActorGeometry(world.actors[0]) == nullptr);
+}
+
+TEST_CASE(
+    "Live native pose locks retain and release the captured bone transform",
+    "[model-geometry][native-actor-geometry][native-actor-geometry-live]") {
+  LiveBodyGeometryWorld world;
+  const auto definition = LiveBodyGeometryWorld::Definition();
+  auto& actor = world.actors.front();
+  REQUIRE(
+      VS::Actors::BindLiveActorGeometry(actor.instance.slot, definition, 0));
+  REQUIRE(VS::Actors::BuildLiveActorModelPose(actor, world.camera));
+  VS::Actors::SetLiveActorBonePoseLock(&actor, 1, 1);
+  CHECK(world.State().pose_lock_slots[1] == 1);
+  actor.blend_pose.bone_keys[1].vy = 1024;
+  REQUIRE(VS::Actors::BuildLiveActorModelPose(actor, world.camera));
+  CHECK(actor.bone_matrices[1].m[0][0] == 4096);
+  VS::Actors::ClearLiveActorBonePoseLocks(&actor);
+  CHECK(world.State().pose_lock_slots[1] == 0);
+  REQUIRE(VS::Actors::BuildLiveActorModelPose(actor, world.camera));
+  CHECK(actor.bone_matrices[1].m[0][0] != 4096);
+}
+
+TEST_CASE(
+    "Live native body refuses invalid replacements transactionally",
+    "[model-geometry][native-actor-geometry][native-actor-geometry-live]") {
+  LiveBodyGeometryWorld world;
+  const auto definition = LiveBodyGeometryWorld::Definition();
+  auto& actor = world.actors.front();
+  REQUIRE(
+      VS::Actors::BindLiveActorGeometry(actor.instance.slot, definition, 0));
+  const auto original = world.State().resource;
+  auto invalid = std::make_shared<VS::Content::ShpModelDocument>(*definition);
+  invalid->shp.bones[1].parent = 1;
+  CHECK_FALSE(
+      VS::Actors::BindLiveActorGeometry(actor.instance.slot, invalid, 0));
+  CHECK(world.State().resource == original);
+  CHECK_FALSE(VS::Actors::SetLiveActorBonePoseLock(actor, 2, 1));
+  CHECK_FALSE(Render::MoveLiveActorModelVertex(actor, 3, {1, 2, 3}));
+  CHECK(world.State().vertices.front().x == 10);
+}
+
+TEST_CASE(
+    "Live native body bindings cannot outlive their exact record",
+    "[model-geometry][native-actor-geometry][native-actor-geometry-live]") {
+  LiveBodyGeometryWorld world;
+  const auto definition = LiveBodyGeometryWorld::Definition();
+  auto& actor = world.actors.front();
+  REQUIRE(
+      VS::Actors::BindLiveActorGeometry(actor.instance.slot, definition, 0));
+  VS::Actors::ActorRecord replacement{};
+  replacement.instance.slot = actor.instance.slot;
+  VS::Actors::actorRecords[actor.instance.slot] = &replacement;
+  CHECK(VS::Actors::LiveActorGeometry(actor) == nullptr);
+  CHECK(VS::Actors::LiveActorGeometry(replacement) == nullptr);
+  CHECK_FALSE(Render::ValidateLiveActorModel(replacement));
+}
+
+TEST_CASE(
+    "Live native body sharing requires the definition and texture origin",
+    "[model-geometry][native-actor-geometry][native-actor-geometry-live]") {
+  LiveBodyGeometryWorld world;
+  const auto definition = LiveBodyGeometryWorld::Definition();
+  auto copy = std::make_shared<VS::Content::ShpModelDocument>(*definition);
+  const bool edited = GENERATE(false, true);
+  const std::uint8_t texture_v = GENERATE(0, 192);
+  if (edited) copy->shp.vertices.front().x = 25;
+  REQUIRE(VS::Actors::BindLiveActorGeometry(world.actors[0].instance.slot,
+                                            definition, 0));
+  REQUIRE(VS::Actors::BindLiveActorGeometry(world.actors[1].instance.slot, copy,
+                                            texture_v));
+  const auto& first = world.State();
+  const auto& second = world.State(1);
+  CHECK((first.resource == second.resource) == (!edited && texture_v == 0));
+  CHECK(second.resource->mesh.parts.front().front().uvs.front() ==
+        (texture_v == 0 ? 0x0101 : 0xC101));
+  CHECK(second.vertices.front().x == (edited ? 25 : 10));
+}
+
+TEST_CASE(
+    "Live native body supplies attachment and endpoint queries",
+    "[model-geometry][native-actor-geometry][native-actor-geometry-live]") {
+  LiveBodyGeometryWorld world;
+  const auto definition = LiveBodyGeometryWorld::Definition();
+  auto& parent = world.actors.front();
+  auto& child = world.actors.back();
+  REQUIRE(
+      VS::Actors::BindLiveActorGeometry(parent.instance.slot, definition, 0));
+  REQUIRE(VS::Actors::BuildLiveActorModelPose(parent, world.camera));
+  child.instance.attach_parent = parent.instance.slot;
+  child.instance.attach_bone = 1;
+  CHECK(VS::Actors::ResolveLiveAttachmentParentMatrix(&child) ==
+        &parent.bone_matrices[1]);
+  int output[2]{};
+  REQUIRE(VS::Actors::ProjectLiveActorBoneEndpoint(parent.instance.slot, 1,
+                                                   output, 1) == 0);
+  CHECK(output[0] == Pack(60, 120));
+  CHECK(output[1] == 512);
+  VS::Content::ResetLiveActorAssetResources();
+  CHECK(VS::Actors::ResolveLiveAttachmentParentMatrix(&child) == nullptr);
 }
 
 TEST_CASE(

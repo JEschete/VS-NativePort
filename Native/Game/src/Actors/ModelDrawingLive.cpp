@@ -13,6 +13,7 @@
 #include <span>
 #include <type_traits>
 
+#include "Actors/ActorGeometry.hpp"
 #include "Actors/ActorRecord.hpp"
 #include "Actors/Animation.hpp"
 #include "Actors/AnimationPoseLive.hpp"
@@ -72,8 +73,19 @@ constexpr unsigned kPoseBoneCapacity = std::extent_v<PoseMatrices>;
 
 // The model's header and bone table lie within its loaded data.
 bool ModelHoldsBones(const VS::Actors::ActorRecord& actor, unsigned bones) {
+  if (const auto* native = VS::Actors::LiveActorGeometry(actor)) {
+    return bones <= native->resource->definition->shp.bones.size() &&
+           bones <= native->pose_lock_slots.size();
+  }
   return actor.model_data_size >=
          sizeof(VS::Actors::ShpModel) + (bones * sizeof(VS::Actors::ShpBone));
+}
+
+bool ActorUsesVertexColors(const VS::Actors::ActorRecord& actor) {
+  if (const auto* native = VS::Actors::LiveActorGeometry(actor)) {
+    return native->resource->mesh.colored;
+  }
+  return actor.instance.uv_layout != 0;
 }
 }  // namespace
 
@@ -94,7 +106,7 @@ MATRIX* ResolveLiveAttachmentParentMatrix(
     return nullptr;
   }
   VS::Actors::ActorRecord* parent = VS::Actors::actorRecords[parent_slot];
-  if (parent == nullptr || parent->instance.model == nullptr ||
+  if (parent == nullptr || !HasLiveActorModel(*parent) ||
       parent->instance.bone_count == 0) {
     VS::Core::Debugf(
         "actors.attachment",
@@ -212,18 +224,20 @@ static void ScaleActorRoot(const VS::Actors::ActorRecord& actor, MATRIX& root) {
 // (49268/func_800B28A8.s).
 static int BuildActorModelPose(VS::Actors::ActorRecord* actor, MATRIX* camera) {
   enum { kPoseBoneCount = kPoseBoneCapacity, kSpatialDimensions = 3 };
-  if (actor == nullptr || camera == nullptr ||
-      actor->instance.model == nullptr || actor->instance.bone_count == 0 ||
+  if (actor == nullptr || camera == nullptr || !HasLiveActorModel(*actor) ||
+      actor->instance.bone_count == 0 ||
       actor->instance.bone_count > kPoseBoneCount ||
       !ModelHoldsBones(*actor, actor->instance.bone_count)) {
     return 0;
   }
-  VS::Actors::ShpModel* model = actor->instance.model;
-  for (unsigned bone = 1; bone < actor->instance.bone_count; ++bone) {
-    if (model->bones[bone].parent_index >= bone ||
-        model->bones[bone].pose_lock_slot > 2) {
+  std::array<VS::Content::ShpBone, kPoseBoneCount> bones{};
+  for (unsigned bone = 0; bone < actor->instance.bone_count; ++bone) {
+    const auto value = ReadLiveActorBone(*actor, bone);
+    if (!value ||
+        (bone != 0 && (value->parent >= bone || value->pose_lock_slot > 2))) {
       return 0;
     }
+    bones[bone] = *value;
   }
   const VS::Render::ModelScratchpad* workspace = VS::Render::ModelWorkspace();
   SVECTOR rotation = {
@@ -247,7 +261,7 @@ static int BuildActorModelPose(VS::Actors::ActorRecord* actor, MATRIX* camera) {
   VECTOR scale{};
   int cumulative[kPoseBoneCount][kSpatialDimensions] = {};
   for (unsigned bone = 0; bone < actor->instance.bone_count; ++bone) {
-    const VS::Actors::ShpBone* joint = &model->bones[bone];
+    const auto* joint = &bones[bone];
     MATRIX matrix = root;
     if (bone != 0 && joint->pose_lock_slot != 0) {
       VS::Actors::ApplyLiveLockedBoneTransform(
@@ -256,10 +270,12 @@ static int BuildActorModelPose(VS::Actors::ActorRecord* actor, MATRIX* camera) {
           kPoseScaleOne;
       continue;
     }
-    const unsigned parent = bone == 0 ? 0 : joint->parent_index;
+    const unsigned parent = bone == 0 ? 0 : joint->parent;
     if (bone != 0) {
-      const SVECTOR local = {static_cast<int16_t>(-model->bones[parent].length),
-                             0, 0, 0};
+      const SVECTOR local = {
+          VS::Core::Math::WrapSigned16(
+              0U - static_cast<std::uint32_t>(bones[parent].length)),
+          0, 0, 0};
       TransformBonePosition(&actor->bone_matrices[parent], &local, &matrix);
       rotation.vx =
           static_cast<int16_t>(actor->blend_pose.bone_keys[bone].vx >> 1);
@@ -311,7 +327,8 @@ static void UpdateActorModelColors(VS::Actors::ActorRecord* actor,
   // (146C.c:16465), which samples layer 0 for every caller. The drawing
   // actor's own UV layout chooses the branch, and the Gouraud branch gates on
   // its own state (0x800B36C8, 0x800B385C).
-  if (!actor->instance.uv_layout && role != ModelDrawRole::kCompanionOverlay) {
+  if (!ActorUsesVertexColors(*actor) &&
+      role != ModelDrawRole::kCompanionOverlay) {
     if (!actor->custom_tint) {
       if (actor->floor_lit) {
         const unsigned packed =
@@ -339,7 +356,7 @@ static void UpdateActorModelColors(VS::Actors::ActorRecord* actor,
       shadow_color[1] = actor->instance.tint.green;
       shadow_color[2] = actor->instance.tint.blue;
     }
-  } else if (actor->instance.uv_layout &&
+  } else if (ActorUsesVertexColors(*actor) &&
              actor->instance.action_animation_state < kTintStateLimit) {
     const unsigned packed =
         static_cast<uint16_t>(root_offset->vx) |
@@ -416,7 +433,7 @@ class LiveActorModelDraw final : public ActorModelDrawHost {
     UpdateActorModelColors(&actor_, geometry_, role, &workspace_->root_offset);
   }
   bool ActorHasUvLayout() const override {
-    return actor_.instance.uv_layout != 0;
+    return ActorUsesVertexColors(actor_);
   }
   bool ModelOverridesForced() const override {
     return VS::Actors::forcedModelOverrides != 0;
@@ -481,13 +498,16 @@ class LiveBoneProjection final : public BoneProjectionHost {
       // table, not only below the model's own bone count.
       if (bone < 0 || bone >= actor->instance.bone_count ||
           static_cast<unsigned>(bone) >= kPoseBoneCapacity ||
-          (actor->instance.model != nullptr &&
+          (HasLiveActorModel(*actor) &&
            !ModelHoldsBones(*actor, static_cast<unsigned>(bone) + 1))) {
         return {BoneLookup::kInvalidBone, 0};
       }
-      if (actor->instance.model == nullptr) return {};
+      if (!HasLiveActorModel(*actor)) return {};
+      const auto joint =
+          ReadLiveActorBone(*actor, static_cast<std::size_t>(bone));
+      if (!joint) return {BoneLookup::kInvalidBone, 0};
       matrix_ = &actor->bone_matrices[bone];
-      return {BoneLookup::kFound, actor->instance.model->bones[bone].length};
+      return {BoneLookup::kFound, joint->length};
     }
     const VS::Field::GimmickInstance* object =
         VS::Field::FindGimmickForActorSlot(slot);

@@ -28,6 +28,7 @@
 #include <utility>
 #include <vector>
 
+#include "Actors/ActorGeometry.hpp"
 #include "Actors/ActorRecord.hpp"
 #include "Actors/ActorSpawning.hpp"
 #include "Actors/ActorStateLive.hpp"
@@ -898,6 +899,7 @@ VS::Render::TextureSlot* TextureSlotAt(AssetTextureTable table, int index) {
 struct ActorResourceBinding {
   const Actors::ActorRecord* record = nullptr;
   ActorModelResourceRef model{};
+  std::unique_ptr<Actors::ActorGeometryInstance> geometry{};
   std::array<ActorSequenceResourceRef, kActorSequenceKindCount> sequences{};
   std::unique_ptr<Actors::NativeAnimationInstance> animation{};
 };
@@ -1560,6 +1562,7 @@ class LiveActorAssetHost final : public ActorAssetHost {
     auto& binding = Resources().actors[target];
     binding.record = record;
     binding.model = resource;
+    binding.geometry.reset();
     return true;
   }
   void WriteActorTextureLayout(int slot,
@@ -2449,6 +2452,50 @@ VS::Actors::WeaponGeometryInstance* VS::Actors::LiveWeaponGeometry(
 }
 
 namespace VS::Actors {
+ActorGeometryInstance* LiveActorGeometry(const ActorRecord& actor) {
+  const auto slot = static_cast<std::size_t>(actor.instance.slot);
+  if (slot >= Content::Resources().actors.size()) return nullptr;
+  auto& binding = Content::Resources().actors[slot];
+  return binding.record == &actor &&
+                 Content::ActorAt(static_cast<int>(slot)) == &actor
+             ? binding.geometry.get()
+             : nullptr;
+}
+
+bool BindLiveActorGeometry(
+    int slot, std::shared_ptr<const Content::ShpModelDocument> definition,
+    std::uint8_t texture_v) {
+  auto* actor = Content::ActorAt(slot);
+  if (actor == nullptr || !definition || actor->instance.slot != slot ||
+      actor->instance.bone_count != definition->shp.bones.size()) {
+    Content::CountRefusal("native actor geometry binding", slot);
+    return false;
+  }
+  std::shared_ptr<const ActorGeometryResource> resource;
+  for (const auto& candidate : Content::Resources().actors) {
+    if (candidate.geometry &&
+        candidate.geometry->resource->texture_v == texture_v &&
+        *candidate.geometry->resource->definition == *definition) {
+      resource = candidate.geometry->resource;
+      break;
+    }
+  }
+  if (!resource) {
+    auto built = BuildActorGeometry(std::move(definition), texture_v);
+    if (!built) {
+      Core::Errorf("actors.geometry", "actor=%d native geometry refused: %s",
+                   slot, built.error().c_str());
+      return false;
+    }
+    resource = *std::move(built);
+  }
+  auto instance = std::make_unique<ActorGeometryInstance>(std::move(resource));
+  auto& binding = Content::Resources().actors[slot];
+  if (binding.record != actor) binding = {.record = actor};
+  binding.geometry = std::move(instance);
+  return true;
+}
+
 NativeAnimationInstance* LiveNativeAnimation(const ActorRecord& actor) {
   const auto slot = static_cast<std::size_t>(actor.instance.slot);
   if (slot >= Content::Resources().actors.size()) return nullptr;

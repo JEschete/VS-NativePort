@@ -13,6 +13,7 @@
 #include <utility>
 #include <vector>
 
+#include "Actors/ActorGeometry.hpp"
 #include "Actors/ActorRecord.hpp"
 #include "Actors/ModelDraw.hpp"
 #include "Actors/ModelInstance.hpp"
@@ -354,6 +355,21 @@ void DrawWeaponLive(const VS::Actors::WeaponModel& weapon, const CVECTOR& tint,
     const VS::Field::GimmickInstance& object) {
   return static_cast<std::uint32_t>(object.base_color);
 }
+
+void DrawActorLive(PolygonKind kind, const VS::Actors::ActorRecord& geometry,
+                   const CVECTOR& tint, const ModelOverrides& overrides) {
+  if (const auto* native = Actors::LiveActorGeometry(geometry)) {
+    const auto limit = PrimitiveLimit();
+    if (!native->projected || limit == 0) return;
+    LivePacketQueue queue(limit);
+    ReportDraw(DrawModelMesh(
+        {native->resource->mesh, {native->screens, native->depths}},
+        TintOf(tint), WorkspaceSurface(), overrides, queue));
+    return;
+  }
+  DrawLive(kind, CountsOf(geometry.instance), ActorModelBytes(geometry),
+           TintOf(tint), overrides);
+}
 }  // namespace
 
 void RecordLiveModelExtent(const void* model, std::size_t bytes) {
@@ -398,6 +414,11 @@ std::span<const std::byte> LiveModelBytes(const void* model) {
 }
 
 bool ValidateLiveActorModel(const VS::Actors::ActorRecord& geometry) {
+  if (const auto* native = Actors::LiveActorGeometry(geometry)) {
+    return native->vertices.size() == native->resource->mesh.vertices.size() &&
+           geometry.instance.bone_count ==
+               native->resource->definition->shp.bones.size();
+  }
   return ValidateModelData(CountsOf(geometry.instance),
                            geometry.instance.uv_layout != 0,
                            ActorModelBytes(geometry));
@@ -405,6 +426,9 @@ bool ValidateLiveActorModel(const VS::Actors::ActorRecord& geometry) {
 
 bool MoveLiveActorModelVertex(VS::Actors::ActorRecord& actor,
                               std::size_t vertex, const ModelVertex& delta) {
+  if (auto* native = Actors::LiveActorGeometry(actor)) {
+    return Actors::MoveActorGeometryVertex(*native, vertex, delta);
+  }
   if (actor.instance.model == nullptr) {
     return false;
   }
@@ -416,6 +440,20 @@ bool MoveLiveActorModelVertex(VS::Actors::ActorRecord& actor,
 
 bool ProjectLiveActorModel(const VS::Actors::ActorRecord& geometry,
                            std::span<const MATRIX> matrices) {
+  if (auto* native = Actors::LiveActorGeometry(geometry)) {
+    native->projected = false;
+    LiveModelTransformer transformer(matrices);
+    const auto result = ProjectModelMesh(
+        native->resource->mesh, native->vertices, matrices.size(), transformer,
+        native->screens, native->depths);
+    if (!result) {
+      Core::Warnf(kChannel, "native actor projection refused: %u",
+                  static_cast<unsigned>(result.error()));
+      return false;
+    }
+    native->projected = result->combined_depth != 0;
+    return native->projected;
+  }
   return ProjectLive(CountsOf(geometry.instance), ActorModelBytes(geometry),
                      matrices);
 }
@@ -423,22 +461,19 @@ bool ProjectLiveActorModel(const VS::Actors::ActorRecord& geometry,
 void DrawLiveActorPolygonsWithOverrides(const VS::Actors::ActorRecord& geometry,
                                         bool colored, const CVECTOR& tint,
                                         const ModelOverrides& overrides) {
-  DrawLive(
+  DrawActorLive(
       colored ? PolygonKind::kGouraudOverrides : PolygonKind::kFlatOverrides,
-      CountsOf(geometry.instance), ActorModelBytes(geometry), TintOf(tint),
-      overrides);
+      geometry, tint, overrides);
 }
 
 void DrawLiveActorGouraudPolygons(const VS::Actors::ActorRecord& geometry,
                                   const CVECTOR& tint) {
-  DrawLive(PolygonKind::kGouraud, CountsOf(geometry.instance),
-           ActorModelBytes(geometry), TintOf(tint), {});
+  DrawActorLive(PolygonKind::kGouraud, geometry, tint, {});
 }
 
 void DrawLiveActorFlatPolygons(const VS::Actors::ActorRecord& geometry,
                                const CVECTOR& tint) {
-  DrawLive(PolygonKind::kFlat, CountsOf(geometry.instance),
-           ActorModelBytes(geometry), TintOf(tint), {});
+  DrawActorLive(PolygonKind::kFlat, geometry, tint, {});
 }
 
 void DrawLiveActorGroundShadow(VS::Actors::ActorRecord& actor,

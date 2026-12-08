@@ -115,6 +115,14 @@ ProjectModelMesh(const ModelMesh& mesh, std::size_t matrix_count,
                  ModelTransformer& transformer, std::span<std::int32_t> screens,
                  std::span<std::int32_t> depths);
 
+// Per-instance positions keep immutable grouping/polygons shared. Their count
+// must match the definition; malformed overrides leave projection untouched.
+[[nodiscard]] std::expected<ModelProjectionResult, ModelProjectionError>
+ProjectModelMesh(const ModelMesh& mesh, std::span<const ModelVertex> vertices,
+                 std::size_t matrix_count, ModelTransformer& transformer,
+                 std::span<std::int32_t> screens,
+                 std::span<std::int32_t> depths);
+
 // BATTLE.PRG func_800B3A68 (4B16C.s:84). Projects every vertex group through
 // its bone into `screens` and `depths` (depths clamped to 0..0xFFFF). A model
 // whose sections, groups or bones fall outside `model`, `matrix_count` or the

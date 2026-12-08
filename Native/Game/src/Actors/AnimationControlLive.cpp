@@ -10,6 +10,7 @@
 #include <iterator>
 #include <optional>
 
+#include "Actors/ActorGeometry.hpp"
 #include "Actors/ActorMotionLive.hpp"
 #include "Actors/ActorMovementLive.hpp"
 #include "Actors/ActorRecord.hpp"
@@ -106,7 +107,7 @@ AnimationActor LoadLiveAnimationActor(const VS::Actors::ActorRecord& live) {
   actor.reaction_state = instance.reaction_state;
   actor.support_layer = instance.support_layer;
   actor.bone_count = instance.bone_count;
-  actor.has_model = instance.model != nullptr;
+  actor.has_model = HasLiveActorModel(live);
   actor.animation_id = live.animation_id;
   actor.animation_set = live.animation_set;
   actor.animation_header = static_cast<SequenceHandle>(
@@ -488,12 +489,7 @@ class LiveAnimationHost final : public AnimationControlHost {
   void SetBonePoseLockSlot(AnimationActor& actor, int bone,
                            int lock_slot) override {
     VS::Actors::ActorRecord& record = registry_.RecordOf(actor);
-    VS::Actors::ShpModel* model = record.instance.model;
-    if (model == nullptr || bone < 0) {
-      VS::Core::LogWarn("actors", "Bone pose lock refused bone {}", bone);
-      return;
-    }
-    model->bones[bone].pose_lock_slot = static_cast<std::uint8_t>(lock_slot);
+    static_cast<void>(SetLiveActorBonePoseLock(record, bone, lock_slot));
   }
 
  private:

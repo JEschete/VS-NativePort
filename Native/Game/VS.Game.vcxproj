@@ -47,6 +47,7 @@
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <ClCompile Include="src\Actors\ActorFlags.cpp" />
+    <ClCompile Include="src\Actors\ActorGeometry.cpp" />
     <ClCompile Include="src\Actors\ActorLifecycle.cpp" />
     <ClCompile Include="src\Actors\ActorMotion.cpp" />
     <ClCompile Include="src\Actors\ActorMotionLive.cpp">
@@ -1768,6 +1769,7 @@
     <ClInclude Include="include\Actors\ActorCommands.hpp" />
     <ClInclude Include="include\Actors\ActorCommandsLive.hpp" />
     <ClInclude Include="include\Actors\ActorFlags.hpp" />
+    <ClInclude Include="include\Actors\ActorGeometry.hpp" />
     <ClInclude Include="include\Actors\ActorInstances.hpp" />
     <ClInclude Include="include\Actors\ActorLifecycle.hpp" />
     <ClInclude Include="include\Actors\ActorLoads.hpp" />

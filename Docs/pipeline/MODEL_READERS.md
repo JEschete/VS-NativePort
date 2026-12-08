@@ -168,74 +168,12 @@ byte, but existing animation-ID, clip-map and frame-clock domains remain.
 Native live fixtures beyond motion-offset and map-count capacity do not establish
 authored enemy combat or body adoption. The SEQ compatibility bridge remains open.
 
-## Typed mesh renderer handoff
+## Native geometry consumers
 
-`Render::BuildModelMesh` compiles decoded Content geometry into owned
-`Render::ModelMesh` arrays. Content does not depend on rendering mechanisms;
-the compiler belongs to Engine.Render under plan section 3.
-It preserves vertex groups, polygon parts,
-per-corner UVs/colours, drawing flags and limb-palette ownership without writing
-source headers, offsets or polygon records. Source-only metadata remains in the
-authoring document. Invalid geometry or limb ownership returns an error.
-
-The actor asset queue/record binding and live geometry adapter compile in Game,
-where their actor, weapon and frame-state dependencies belong. Their existing
-compatibility declarations retain their include paths; this ownership correction
-does not retire the byte consumers tracked by
-[#199](https://github.com/JEschete/VS-NativePort/issues/199).
-
-`Render::ProjectModelMesh` checks all groups, matrix indices, vertex coverage and
-output capacity before touching the workspace or transformer. Its capacity comes
-from the supplied spans, not the legacy 768-vertex scratchpad or byte group count.
-`DrawModelMesh` preflights all referenced vertices and polygon topology before
-emitting packets, and validates limb ranges when a pulse selects them.
-It uses the same packet writer, culling, depth, palette and appearance rules as
-the legacy entry points. Adaptive quads split typed corner data, without packing
-temporary legacy triangles or narrowing their vertex indices.
-
-`Actors::PoseWeaponBones` writes into caller-owned transform spans instead of a
-four-bone array. It retains the attachment root even for an empty skeleton and
-preflights capacity and every later parent before changing any output. Parent-tip
-translation, fixed-point rotation and angle wrapping use the existing weapon
-math. The compatibility chain wrapper still supplies its original four-bone
-capacity; the owned weapon path below uses the caller-sized API.
-
-The existing byte entry points now decode into that shared typed polygon writer.
-This is the D21 renderer-boundary handoff, not complete production actor-resource
-adoption: actor model resources, pose storage, frame workspaces and animation
-vertex edits still need migration. Final GPU packets remain the existing rendering backend's
-contract; they are not source-model reconstruction.
-
-## Owned live weapon geometry
-
-The live asset queue resolves ordinary weapon-load requests through their
-registered WEP conversion and `LoadWeaponModelDefinition`. Explicit
-`ActorAssetRequest::native_weapon` inputs use the same typed path. Neither path
-encodes a WEP or copies geometry into the old fixed weapon buffer.
-Standalone loads preserve the queue's resolution, instance-binding and
-publication updates; an already resident resource still binds in one update.
-Removing file reconstruction does not advance room readiness by a tick.
-
-Game owns `WeaponGeometryResource`: the immutable document, compiled mesh and
-rest-pose bones. Each exact live record owns independent pose matrices and
-projection arrays sized from that resource. Live weapon drawing and skeleton
-queries consume those arrays; the fixed matrices are only bounded compatibility
-mirrors. Texture placement still follows the existing renderer's page contract,
-and material palettes remain per-instance.
-
-Resource reuse requires equal complete immutable definitions after current-input
-validation, not a matching numeric model ID or an assumed reader cache hit.
-An edited snapshot cannot reuse an earlier document's geometry
-or texture lease. Shared resources retain their texture lease until the last
-resource reference is released; cancellation and record release retire only the
-instance's references. Session reset invalidates old resource-release callbacks.
-Empty geometry still releases its texture, rather than using bone count as its
-ownership test.
-
-This is a bounded [#199](https://github.com/JEschete/VS-NativePort/issues/199)
-adoption step. ZUD-derived byte-parser requests, actor bodies, animation playback,
-semantic production identities and controller-driven native enemy edits remain
-separate work; this does not retire their compatibility bridges.
+[Model geometry](MODEL_GEOMETRY.md) defines the typed mesh compiler/projector,
+owned live actor geometry and standalone weapon-loading handoffs. It separates
+supplied-input body consumers from automatic loading and tracks the remaining
+texture, layout, sound and archetype integration limits.
 
 ## Equipment appearances
 

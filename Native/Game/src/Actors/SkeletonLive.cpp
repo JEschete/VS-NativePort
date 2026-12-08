@@ -15,6 +15,7 @@
 #include <type_traits>
 #include <vector>
 
+#include "Actors/ActorGeometry.hpp"
 #include "Actors/ActorRecord.hpp"
 #include "Actors/ActorTableLive.hpp"
 #include "Actors/Animation.hpp"
@@ -224,6 +225,11 @@ struct LiveSkeleton {
   }
 
   [[nodiscard]] LiveBoneTable Bones() const {
+    if (actor != nullptr) {
+      if (const auto* native = LiveActorGeometry(*actor)) {
+        return LiveBoneTable(native->resource->definition->shp.bones);
+      }
+    }
     return LiveBoneTable(ModelBytes());
   }
 

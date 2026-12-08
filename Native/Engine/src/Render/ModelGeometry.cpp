@@ -733,20 +733,30 @@ std::expected<ModelProjectionResult, ModelProjectionError> ProjectModelMesh(
     const ModelMesh& mesh, std::size_t matrix_count,
     ModelTransformer& transformer, std::span<std::int32_t> screens,
     std::span<std::int32_t> depths) {
-  if (mesh.vertices.size() > screens.size() ||
-      mesh.vertices.size() > depths.size() ||
-      mesh.vertices.size() > UINT32_MAX) {
+  return ProjectModelMesh(mesh, mesh.vertices, matrix_count, transformer,
+                          screens, depths);
+}
+
+std::expected<ModelProjectionResult, ModelProjectionError> ProjectModelMesh(
+    const ModelMesh& mesh, std::span<const ModelVertex> vertices,
+    std::size_t matrix_count, ModelTransformer& transformer,
+    std::span<std::int32_t> screens, std::span<std::int32_t> depths) {
+  if (vertices.size() != mesh.vertices.size()) {
+    return std::unexpected(ModelProjectionError::kIncompleteVertices);
+  }
+  if (vertices.size() > screens.size() || vertices.size() > depths.size() ||
+      vertices.size() > UINT32_MAX) {
     return std::unexpected(ModelProjectionError::kOutputCapacity);
   }
   std::size_t previous = 0;
   for (const ModelVertexGroup& group : mesh.groups) {
     if (group.bone >= matrix_count || group.end <= previous ||
-        group.end > mesh.vertices.size()) {
+        group.end > vertices.size()) {
       return std::unexpected(ModelProjectionError::kInvalidGroup);
     }
     previous = group.end;
   }
-  if (previous != mesh.vertices.size()) {
+  if (previous != vertices.size()) {
     return std::unexpected(ModelProjectionError::kIncompleteVertices);
   }
   std::size_t vertex = 0;
@@ -754,7 +764,7 @@ std::expected<ModelProjectionResult, ModelProjectionError> ProjectModelMesh(
   for (const ModelVertexGroup& group : mesh.groups) {
     transformer.LoadBone(group.bone);
     for (; vertex < group.end; ++vertex) {
-      const auto point = transformer.Project(mesh.vertices[vertex]);
+      const auto point = transformer.Project(vertices[vertex]);
       const auto depth = ClampDepth(point.depth);
       screens[vertex] = point.screen;
       depths[vertex] = depth;
