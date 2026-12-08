@@ -13,6 +13,7 @@
 #include "Audio/Mixer/VoiceMixer.hpp"
 #include "Audio/Seq/Channel.hpp"
 #include "Audio/Seq/Sequencer.hpp"
+#include "Audio/SeqChannelCommands.hpp"
 #include "Audio/SeqRecordsLive.hpp"
 #include "Audio/SeqSequencer.hpp"
 #include "Audio/SeqSequencerLive.hpp"
@@ -289,6 +290,21 @@ TEST_CASE("A timed rest takes its length operand and silences the channel",
   CHECK(state.layer.active_notes == 1);
 }
 
+TEST_CASE("Resolved fixed timing overrides a source note duration",
+          "[audio-seq-control][native-sound-pitch][audio]") {
+  const std::array<std::uint8_t, 3> program{0xFD, 0x30, 0x05};
+  FakeStepHost host(program);
+  Seq::StepState state = AtCounter(0);
+  CHECK(Seq::ApplyFixedNoteLength(state.channel, 1000) ==
+        Seq::CommandStatus::kApplied);
+  Seq::ExecuteChannelStep(state, host, kChannelBit);
+  CHECK(state.channel.note_length == 1000);
+  CHECK(state.channel.gate_length == 998);
+  CHECK(state.channel.stored_note_length == 1000);
+  CHECK(state.program.counter == 2);
+  CHECK(host.refusals.empty());
+}
+
 TEST_CASE("The next-note lookahead follows jumps inside the sequence",
           "[audio-seq-control][audio]") {
   const std::array<std::uint8_t, 6> jump{0xFE, 0x06, 0x03, 0x00, 0x11, 0x22};
@@ -447,6 +463,30 @@ TEST_CASE("A music tick steps channels whose note ends",
                             {ChannelGroup::kMusic, 1}});
   CHECK(host.music_timers[2].note_length == 3);
   CHECK(state.active.pending_key_off == 0x4);
+  CHECK(host.refusals.empty());
+}
+
+TEST_CASE("Resolved note timing expires after a thousand effect ticks",
+          "[audio-seq-control][native-sound-pitch][audio]") {
+  Seq::ChannelState channel;
+  CHECK(Seq::ApplyNextNoteLength(channel, 1000) ==
+        Seq::CommandStatus::kApplied);
+  FakePlaybackHost host;
+  host.effect_timers[0] = {channel.note_length, channel.gate_length, 0, 0};
+  Seq::PlaybackState state;
+  state.scheduler.active_voices = 1U << Seq::kFirstEffectVoice;
+  constexpr int kForceStreamTick = 4;
+  state.stream_control_flags = kForceStreamTick;
+  CHECK(host.effect_timers[0].note_length == 1000);
+  for (int tick = 0; tick < 999; ++tick) {
+    Seq::TickPlayback(state, host);
+  }
+  CHECK(host.effect_timers[0].note_length == 1);
+  CHECK(host.stepped.empty());
+  Seq::TickPlayback(state, host);
+  CHECK(host.effect_timers[0].note_length == 0);
+  CHECK(host.stepped == std::vector<std::pair<ChannelGroup, std::size_t>>{
+                            {ChannelGroup::kSoundEffects, 0}});
   CHECK(host.refusals.empty());
 }
 

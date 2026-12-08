@@ -38,6 +38,26 @@ does not cancel an existing balance ramp. Key-on ramps arm per-note music volume
 ramps without immediately replacing the current volume. Dirty flags follow the
 existing immediate-change and mixer rules.
 
+## Resolved pitch and note timing
+
+Octave, signed semitone transpose, fine tune, pitch-bend setup, portamento and
+next/fixed note lengths also accept channel values directly. Transpose and
+fine-tune additions retain signed 16-bit wrapping. Fine tune keeps the existing
+low-byte, unsigned wrapping multiply and asymmetric sharp/flat shifts; these
+values are not cents. Octave step commands retain their four-bit wrap.
+
+Bend and portamento durations are positive 16-bit control-tick counts. Zero
+refuses before mutation; only source adapters expand zero to 256. Portamento
+still clears its prior key/transpose and replaces the play mode with legato.
+
+Next/fixed note lengths accept 0-32767 ticks, bounded by the existing signed
+stored/fixed-length fields rather than a byte. Larger values explicitly refuse
+without mutation. Zero next length requests the note's table duration; zero
+fixed length disables its override. Applying next length clears fixed timing
+and sets note, gate and stored lengths. The source fixed-length command alone
+adds its signed byte offset and clamps nonzero results to 1-255. Existing gate
+release, note setup and countdown consumers remain unchanged.
+
 ## Adoption boundary
 
 These are [#199](https://github.com/JEschete/VS-NativePort/issues/199) /

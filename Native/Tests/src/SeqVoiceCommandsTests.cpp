@@ -612,6 +612,94 @@ TEST_CASE("Note length commands clamp fixed lengths to the original range",
   }
 }
 
+TEST_CASE("Resolved pitch values retain signed channel arithmetic",
+          "[audio-seq-voices][native-sound-pitch][audio]") {
+  ChannelState channel = SampleChannel();
+  ChannelState expected = channel;
+  expected.octave = 6;
+  expected.transpose = 32760;
+  Seq::ApplyChannelOctave(channel, 6);
+  Seq::ApplyChannelTranspose(channel, 32760);
+  CHECK(channel == expected);
+  Seq::OffsetChannelTranspose(channel, 300);
+  CHECK(channel.transpose == -32476);
+
+  Seq::ApplyChannelFineTune(channel, 300);
+  CHECK(channel.fine_tune == 300);
+  CHECK(channel.fine_pitch_delta == 1408);
+  Seq::OffsetChannelFineTune(channel, -500);
+  CHECK(channel.fine_tune == -200);
+  CHECK(channel.fine_pitch_delta == -3200);
+  CHECK(channel.voice.dirty_flags ==
+        (expected.voice.dirty_flags | Seq::kSampleRateDirty));
+}
+
+TEST_CASE("Resolved pitch ramps retain long durations and mode transitions",
+          "[audio-seq-voices][native-sound-pitch][audio]") {
+  ChannelState channel = SampleChannel();
+  channel.portamento_key = 40;
+  channel.portamento_transpose = 3;
+  ChannelState expected = channel;
+  expected.pitch_bend_slide_length = 1000;
+  expected.pitch_bend_target = -300;
+  CHECK(Seq::ArmPitchBend(channel, 1000, -300) == CommandStatus::kApplied);
+  CHECK(channel == expected);
+  expected.portamento_steps = 500;
+  expected.portamento_key = 0;
+  expected.portamento_transpose = 0;
+  expected.play_modes = Seq::kLegatoPlay;
+  CHECK(Seq::StartChannelPortamento(channel, 500) == CommandStatus::kApplied);
+  CHECK(channel == expected);
+}
+
+TEST_CASE("Resolved pitch ramps refuse zero before changing the channel",
+          "[audio-seq-voices][native-sound-pitch][audio]") {
+  ChannelState channel = SampleChannel();
+  const ChannelState before = channel;
+  CHECK(Seq::ArmPitchBend(channel, 0, -300) == CommandStatus::kZeroDuration);
+  CHECK(channel == before);
+  CHECK(Seq::StartChannelPortamento(channel, 0) ==
+        CommandStatus::kZeroDuration);
+  CHECK(channel == before);
+}
+
+TEST_CASE("Resolved note lengths retain precision and explicit zero behavior",
+          "[audio-seq-voices][native-sound-pitch][audio]") {
+  ChannelState channel = SampleChannel();
+  ChannelState expected = channel;
+  expected.fixed_note_length = 0;
+  expected.gate_length = 32767;
+  expected.note_length = 32767;
+  expected.stored_note_length = 32767;
+  CHECK(Seq::ApplyNextNoteLength(channel, 32767) == CommandStatus::kApplied);
+  CHECK(channel == expected);
+  expected.fixed_note_length = 32767;
+  CHECK(Seq::ApplyFixedNoteLength(channel, 32767) == CommandStatus::kApplied);
+  CHECK(channel == expected);
+  expected.fixed_note_length = 0;
+  CHECK(Seq::ApplyFixedNoteLength(channel, 0) == CommandStatus::kApplied);
+  CHECK(channel == expected);
+  expected.gate_length = expected.note_length = 0;
+  expected.stored_note_length = 0;
+  CHECK(Seq::ApplyNextNoteLength(channel, 0) == CommandStatus::kApplied);
+  CHECK(channel == expected);
+}
+
+TEST_CASE("Resolved note lengths refuse overflow without mutation",
+          "[audio-seq-voices][native-sound-pitch][audio]") {
+  for (const auto ticks : std::array<std::uint16_t, 2>{32768, 65535}) {
+    CAPTURE(ticks);
+    ChannelState channel = SampleChannel();
+    const ChannelState before = channel;
+    CHECK(Seq::ApplyNextNoteLength(channel, ticks) ==
+          CommandStatus::kNoteLengthOutOfRange);
+    CHECK(channel == before);
+    CHECK(Seq::ApplyFixedNoteLength(channel, ticks) ==
+          CommandStatus::kNoteLengthOutOfRange);
+    CHECK(channel == before);
+  }
+}
+
 TEST_CASE("Play mode and flag commands change only their own state",
           "[audio-seq-voices][audio]") {
   ChannelState channel = SampleChannel();

@@ -1,5 +1,6 @@
 // Hand-maintained (tools/port/owned.csv).
 #include <cstdint>
+#include <limits>
 #include <optional>
 
 #include "Audio/SeqChannelCommands.hpp"
@@ -83,12 +84,68 @@ std::int32_t FinePitchDelta(std::int32_t pitch_base, std::int16_t fine_tune) {
   return static_cast<std::int32_t>(scaled >> kSharpFineTuneShift);
 }
 
-void ApplyFineTune(ChannelState& channel, std::int16_t fine_tune) {
+}  // namespace
+
+void ApplyChannelFineTune(ChannelState& channel, std::int16_t fine_tune) {
   channel.fine_tune = fine_tune;
   channel.fine_pitch_delta = FinePitchDelta(channel.pitch_base, fine_tune);
   channel.voice.dirty_flags |= kSampleRateDirty;
 }
-}  // namespace
+
+void OffsetChannelFineTune(ChannelState& channel, std::int16_t fine_tune) {
+  ApplyChannelFineTune(
+      channel, static_cast<std::int16_t>(channel.fine_tune + fine_tune));
+}
+
+void ApplyChannelOctave(ChannelState& channel, std::uint16_t octave) {
+  channel.octave = octave;
+}
+
+void ApplyChannelTranspose(ChannelState& channel, std::int16_t semitones) {
+  channel.transpose = semitones;
+}
+
+void OffsetChannelTranspose(ChannelState& channel, std::int16_t semitones) {
+  ApplyChannelTranspose(
+      channel, static_cast<std::int16_t>(channel.transpose + semitones));
+}
+
+CommandStatus ArmPitchBend(ChannelState& channel, std::uint16_t ticks,
+                           std::int16_t semitones) {
+  if (ticks == 0) return CommandStatus::kZeroDuration;
+  channel.pitch_bend_slide_length = ticks;
+  channel.pitch_bend_target = semitones;
+  return CommandStatus::kApplied;
+}
+
+CommandStatus StartChannelPortamento(ChannelState& channel,
+                                     std::uint16_t ticks) {
+  if (ticks == 0) return CommandStatus::kZeroDuration;
+  channel.portamento_steps = ticks;
+  channel.portamento_transpose = 0;
+  channel.portamento_key = 0;
+  channel.play_modes = kLegatoPlay;
+  return CommandStatus::kApplied;
+}
+
+CommandStatus ApplyNextNoteLength(ChannelState& channel, std::uint16_t ticks) {
+  if (ticks > std::numeric_limits<std::int16_t>::max()) {
+    return CommandStatus::kNoteLengthOutOfRange;
+  }
+  channel.fixed_note_length = 0;
+  channel.gate_length = ticks;
+  channel.note_length = ticks;
+  channel.stored_note_length = static_cast<std::int16_t>(ticks);
+  return CommandStatus::kApplied;
+}
+
+CommandStatus ApplyFixedNoteLength(ChannelState& channel, std::uint16_t ticks) {
+  if (ticks > std::numeric_limits<std::int16_t>::max()) {
+    return CommandStatus::kNoteLengthOutOfRange;
+  }
+  channel.fixed_note_length = static_cast<std::int16_t>(ticks);
+  return CommandStatus::kApplied;
+}
 
 void ApplyVolumeBalance(ChannelState& channel, std::uint16_t balance) {
   channel.volume_balance = balance;
@@ -254,7 +311,7 @@ CommandResult SlidePan(ChannelState& channel, Operands operands) {
 // decomp: SLUS_010.40 SoundVM_A5_SetOctave (src/SLUS_010.40/25AC.c:5494)
 CommandResult SetOctave(ChannelState& channel, Operands operands) {
   if (operands.empty()) return Truncated();
-  channel.octave = operands[0];
+  ApplyChannelOctave(channel, operands[0]);
   return Applied(1);
 }
 
@@ -314,7 +371,7 @@ CommandResult SelectPatch(ChannelState& channel, Operands operands,
 // (src/SLUS_010.40/25AC.c:5569)
 CommandResult SetTranspose(ChannelState& channel, Operands operands) {
   if (operands.empty()) return Truncated();
-  channel.transpose = Signed(operands[0]);
+  ApplyChannelTranspose(channel, Signed(operands[0]));
   return Applied(1);
 }
 
@@ -322,27 +379,21 @@ CommandResult SetTranspose(ChannelState& channel, Operands operands) {
 // (src/SLUS_010.40/25AC.c:5575)
 CommandResult AddTranspose(ChannelState& channel, Operands operands) {
   if (operands.empty()) return Truncated();
-  channel.transpose =
-      static_cast<std::int16_t>(channel.transpose + Signed(operands[0]));
+  OffsetChannelTranspose(channel, Signed(operands[0]));
   return Applied(1);
 }
 
 // decomp: SLUS_010.40 SoundVM_A4_PitchBendSlide (src/SLUS_010.40/25AC.c:5581)
 CommandResult SetPitchBendSlide(ChannelState& channel, Operands operands) {
   if (operands.size() < 2) return Truncated();
-  channel.pitch_bend_slide_length = TickCount(operands[0]);
-  channel.pitch_bend_target = Signed(operands[1]);
-  return Applied(2);
+  return {ArmPitchBend(channel, TickCount(operands[0]), Signed(operands[1])),
+          2};
 }
 
 // decomp: SLUS_010.40 SoundVM_DA_EnablePortamento (src/SLUS_010.40/25AC.c:5592)
 CommandResult EnablePortamento(ChannelState& channel, Operands operands) {
   if (operands.empty()) return Truncated();
-  channel.portamento_steps = TickCount(operands[0]);
-  channel.portamento_transpose = 0;
-  channel.portamento_key = 0;
-  channel.play_modes = kLegatoPlay;
-  return Applied(1);
+  return {StartChannelPortamento(channel, TickCount(operands[0])), 1};
 }
 
 // decomp: SLUS_010.40 SoundVM_DB_DisablePortamento
@@ -353,7 +404,7 @@ void DisablePortamento(ChannelState& channel) { channel.portamento_steps = 0; }
 // (src/SLUS_010.40/25AC.c:5611)
 CommandResult SetFineTune(ChannelState& channel, Operands operands) {
   if (operands.empty()) return Truncated();
-  ApplyFineTune(channel, Signed(operands[0]));
+  ApplyChannelFineTune(channel, Signed(operands[0]));
   return Applied(1);
 }
 
@@ -361,8 +412,7 @@ CommandResult SetFineTune(ChannelState& channel, Operands operands) {
 // (src/SLUS_010.40/25AC.c:5630)
 CommandResult AddFineTune(ChannelState& channel, Operands operands) {
   if (operands.empty()) return Truncated();
-  ApplyFineTune(channel, static_cast<std::int16_t>(channel.fine_tune +
-                                                   Signed(operands[0])));
+  OffsetChannelFineTune(channel, Signed(operands[0]));
   return Applied(1);
 }
 
@@ -381,12 +431,7 @@ void EnableSustainedSoundEffect(ChannelState& channel) {
 // (src/SLUS_010.40/25AC.c:6153)
 CommandResult SetNextNoteLength(ChannelState& channel, Operands operands) {
   if (operands.empty()) return Truncated();
-  const std::uint8_t length = operands[0];
-  channel.fixed_note_length = 0;
-  channel.gate_length = length;
-  channel.note_length = length;
-  channel.stored_note_length = length;
-  return Applied(1);
+  return {ApplyNextNoteLength(channel, operands[0]), 1};
 }
 
 // decomp: SLUS_010.40 SoundVM_DC_FixNoteLength (src/SLUS_010.40/25AC.c:6167)
@@ -401,8 +446,7 @@ CommandResult SetFixedNoteLength(ChannelState& channel, Operands operands) {
       length = kLongestFixedNote;
     }
   }
-  channel.fixed_note_length = static_cast<std::int16_t>(length);
-  return Applied(1);
+  return {ApplyFixedNoteLength(channel, static_cast<std::uint16_t>(length)), 1};
 }
 
 // decomp: SLUS_010.40 SoundVM_FE04_ClearKeymapTable

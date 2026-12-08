@@ -25,6 +25,22 @@ void ApplyChannelPan(ChannelState& channel, std::uint16_t pan);
 CommandStatus StartChannelPanSlide(ChannelState& channel, std::uint16_t ticks,
                                    std::uint16_t pan);
 
+void ApplyChannelOctave(ChannelState& channel, std::uint16_t octave);
+void ApplyChannelTranspose(ChannelState& channel, std::int16_t semitones);
+void OffsetChannelTranspose(ChannelState& channel, std::int16_t semitones);
+CommandStatus ArmPitchBend(ChannelState& channel, std::uint16_t ticks,
+                           std::int16_t semitones);
+CommandStatus StartChannelPortamento(ChannelState& channel,
+                                     std::uint16_t ticks);
+// Fine tune retains the existing signed, low-byte pitch-scaling arithmetic.
+void ApplyChannelFineTune(ChannelState& channel, std::int16_t fine_tune);
+void OffsetChannelFineTune(ChannelState& channel, std::int16_t fine_tune);
+// Note durations fit the current signed stored/fixed-length fields (0-32767).
+// Zero next length uses the note's table duration; zero fixed length disables
+// the override. Source-only relative offsets and clamping stay in the adapter.
+CommandStatus ApplyNextNoteLength(ChannelState& channel, std::uint16_t ticks);
+CommandStatus ApplyFixedNoteLength(ChannelState& channel, std::uint16_t ticks);
+
 // A3: the volume balance from operand 0.
 CommandResult SetVolumeBalance(ChannelState& channel, Operands operands);
 // FE12: slides the volume balance to operand 1 over operand 0 ticks.

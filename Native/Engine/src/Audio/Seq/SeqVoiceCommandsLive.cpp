@@ -202,6 +202,8 @@ const char* RefusalReason(CommandStatus status) {
       return "the patch entry or its keymap lies outside the music data";
     case CommandStatus::kZeroDuration:
       return "a resolved slide duration must be positive";
+    case CommandStatus::kNoteLengthOutOfRange:
+      return "a resolved note duration exceeds the signed channel range";
     case CommandStatus::kApplied:
       break;
   }

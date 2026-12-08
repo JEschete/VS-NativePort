@@ -180,6 +180,8 @@ enum class CommandStatus : std::uint8_t {
   kPatchOutOfRange,
   // Resolved slide durations must be positive control-tick counts.
   kZeroDuration,
+  // A note duration cannot fit the signed stored/fixed-length fields.
+  kNoteLengthOutOfRange,
 };
 
 // What a command did and how many operand bytes it consumed. A truncated
