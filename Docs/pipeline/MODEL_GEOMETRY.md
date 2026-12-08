@@ -87,6 +87,17 @@ references; an exhausted backend counter refuses without wrapping.
 Texture allocation requires an entirely free aligned run, including both slots
 of a small two-slot texture ([#584](https://github.com/JEschete/VS-NativePort/issues/584)).
 
+Supplied target-zero/model-six requests reload only the resident native texture.
+The replacement must match its dimensions, index depth, palette size and color
+layout. Unchanged definitions reuse their resource; changed textures reuse the
+slot only when the actor exclusively owns both the resource and texture leases.
+Otherwise the reload acquires a separate texture and updates the geometry's UV
+origin without replacing mutable vertices, pose locks, pose or animation banks.
+The body definition, template identity and layout remain intact; palette variant
+zero is restored. Old borrowers and retained snapshots keep their original
+pixels and leases. Failed commits release only new reservations, and staging
+cancellation or displacement never discards the resident actor.
+
 The existing resource registry owns the immutable document and its texture
 lease; each instance also holds its own texture references. Cancellation and
 failed publication release the exact record bound by that request, even after
@@ -96,9 +107,9 @@ epoch cannot release a new epoch's lease.
 
 This is a [#199](https://github.com/JEschete/VS-NativePort/issues/199)
 supplied-input adoption slice, not automatic body/archetype loading or complete
-actor assembly. Ashley's texture-only reload and model-local sound programs
-are explicitly refused by this path until adopted; raw embedded
-sequence bytes are also refused rather than reconstructed. Their typed
+actor assembly. Model-local sound programs are still explicitly refused on
+body loads; texture-only reloads do not consume them. Raw embedded sequence bytes
+are also refused rather than reconstructed. Their typed
 integration, stable authored lender references and automatic body/archetype
 request producers remain open. The SHP compatibility bridge remains active.
 Supplied native-body tests are not

@@ -600,6 +600,25 @@ class ActorAssetHost {
     Refuse("native actor layout is unsupported", target);
     return false;
   }
+  virtual bool CanReloadNativeActorTexture(int target,
+                                           const ShpModelDocument& texture) {
+    static_cast<void>(texture);
+    Refuse("native actor texture reload is unsupported", target);
+    return false;
+  }
+  virtual bool CanReuseNativeActorTexture(
+      int /*target*/, const ShpModelDocument& /*texture*/) const {
+    return false;
+  }
+  virtual bool CommitNativeActorTexture(
+      int target, const ActorAssetRecord& record,
+      std::shared_ptr<const ShpModelDocument> texture, std::uint8_t texture_v) {
+    static_cast<void>(record);
+    static_cast<void>(texture);
+    static_cast<void>(texture_v);
+    Refuse("native actor texture replacement is unsupported", target);
+    return false;
+  }
   virtual bool BindActorResource(int target,
                                  const ActorModelResourceRef& resource) = 0;
   virtual void WriteActorTextureLayout(int slot,

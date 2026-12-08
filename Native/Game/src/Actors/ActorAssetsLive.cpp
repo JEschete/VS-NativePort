@@ -974,6 +974,26 @@ void ReleaseActorResourceTextures(const ActorModelResource& resource) {
   }
 }
 
+ActorModelResourceRef RetainActorResourceSnapshot(
+    std::unique_ptr<ActorModelResource> snapshot) {
+  const auto& definition = snapshot->Definition();
+  if (!AdjustResourceTextures(AssetTextureTable::kActor,
+                              definition.texture_slot,
+                              definition.texture_slot_count_minus_one + 1, 1)) {
+    return {};
+  }
+  auto resource = ActorModelResourceRef(
+      snapshot.release(), [epoch = std::weak_ptr(Resources().epoch)](
+                              const ActorModelResource* value) {
+        if (!epoch.expired()) ReleaseActorResourceTextures(*value);
+        delete value;
+      });
+  std::erase_if(Resources().models,
+                [](const auto& entry) { return entry.expired(); });
+  Resources().models.emplace_back(resource);
+  return resource;
+}
+
 void ReleaseWeaponResourceTextures(const WeaponModelResource& resource) {
   const auto& definition = resource.Definition();
   static_cast<void>(AdjustResourceTextures(
@@ -1141,6 +1161,11 @@ class LiveActorAssetHost final : public ActorAssetHost {
         return kAssetRefused;
       }
       requestStates[0].target_validated = true;
+    }
+    if (request.native_model && request.target_slot == 0 &&
+        request.model_id == kAshleyTextureModelId &&
+        requestStates[0].native_model_record == nullptr) {
+      requestStates[0].native_model_record = ActorAt(request.target_slot);
     }
     if (IsOwnableActorAssetRequest(request) &&
         std::ranges::any_of(requestStates[0].reads, ReadFailed)) {
@@ -1581,6 +1606,94 @@ class LiveActorAssetHost final : public ActorAssetHost {
     }
     return Actors::ApplyActorModelLayout(*actor, layout);
   }
+  bool CanReloadNativeActorTexture(int target,
+                                   const ShpModelDocument& texture) override {
+    auto* actor = ActorAt(target);
+    if (actor == nullptr || !InRange(target, kActorRecordSlots)) {
+      CountRefusal("native texture reload record", target);
+      return false;
+    }
+    const auto& binding = Resources().actors[target];
+    if (binding.record != actor || !binding.geometry || !binding.model ||
+        !binding.model->NativeTextureDefinition()) {
+      CountRefusal("native texture reload needs a resident native body",
+                   target);
+      return false;
+    }
+    const auto& previous =
+        binding.model->NativeTextureDefinition()->shp.texture;
+    const auto& next = texture.shp.texture;
+    if (!previous || !next || previous->Width() != next->Width() ||
+        previous->Height() != next->Height() ||
+        previous->Is8Bit() != next->Is8Bit() ||
+        previous->palette_words != next->palette_words ||
+        binding.geometry->resource->definition->shp.colored !=
+            texture.shp.colored ||
+        !actor->holds_texture_slots ||
+        actor->texture_slot != binding.model->Definition().texture_slot) {
+      CountRefusal("native texture reload dimensions or binding", target);
+      return false;
+    }
+    return true;
+  }
+  bool CanReuseNativeActorTexture(
+      int target, const ShpModelDocument& texture) const override {
+    const auto* actor = ActorAt(target);
+    if (actor == nullptr || !InRange(target, kActorRecordSlots)) return false;
+    const auto& binding = Resources().actors[target];
+    if (binding.record != actor || !binding.model ||
+        !binding.model->NativeTextureDefinition()) {
+      return false;
+    }
+    if (*binding.model->NativeTextureDefinition() == texture) return true;
+    if (binding.model.use_count() != 1) return false;
+    const auto& definition = binding.model->Definition();
+    for (int index = 0; index <= definition.texture_slot_count_minus_one;
+         ++index) {
+      if (TextureSlot(AssetTextureTable::kActor,
+                      definition.texture_slot + index)
+              .references != 2) {
+        return false;
+      }
+    }
+    return true;
+  }
+  bool CommitNativeActorTexture(int target, const ActorAssetRecord& record,
+                                std::shared_ptr<const ShpModelDocument> texture,
+                                std::uint8_t texture_v) override {
+    if (!CanReloadNativeActorTexture(target, *texture)) return false;
+    auto& binding = Resources().actors[target];
+    const bool same_slot =
+        record.texture_slot == binding.model->Definition().texture_slot;
+    if (same_slot && !CanReuseNativeActorTexture(target, *texture)) {
+      CountRefusal("native texture reload would mutate a shared texture",
+                   target);
+      return false;
+    }
+    auto geometry = binding.geometry->resource;
+    if (geometry->texture_v != texture_v) {
+      auto replacement =
+          Actors::BuildActorGeometry(geometry->definition, texture_v);
+      if (!replacement) {
+        Core::Errorf("actors.geometry", "actor=%d texture reload refused: %s",
+                     target, replacement.error().c_str());
+        return false;
+      }
+      geometry = *std::move(replacement);
+    }
+    auto resource = binding.model;
+    if (!same_slot || *resource->NativeTextureDefinition() != *texture) {
+      resource =
+          RetainActorResourceSnapshot(std::make_unique<ActorModelResource>(
+              record, geometry->definition, std::move(texture)));
+      if (!resource) return false;
+    }
+    StoreActor(target, record);
+    binding.geometry->resource = std::move(geometry);
+    binding.geometry->projected = false;
+    binding.model = std::move(resource);
+    return true;
+  }
   bool BindNativeActorResource(int target,
                                const ActorModelResourceRef& resource) {
     const auto& native = resource->NativeDefinition();
@@ -1879,7 +1992,9 @@ class LiveActorAssetHost final : public ActorAssetHost {
         kind == ActorAssetKind::kActorModelParse) {
       if (request.model_id == kModellessActorId) return true;
       if (CaptureActorResource(
-              slot, slot == 0 && request.model_id == kAshleyTextureModelId,
+              slot,
+              slot == 0 && request.model_id == kAshleyTextureModelId &&
+                  !request.native_model,
               request.native_texture_lender
                   ? request.native_texture_lender->NativeTextureDefinition()
                   : request.native_model)) {
@@ -1950,30 +2065,18 @@ class LiveActorAssetHost final : public ActorAssetHost {
         reinterpret_cast<const std::byte*>(actor) +
             offsetof(Actors::ActorRecord, texture_overlays),
         kActorTextureLayoutBytes};
-    const int count = definition.texture_slot_count_minus_one + 1;
-    if (!AdjustResourceTextures(AssetTextureTable::kActor,
-                                definition.texture_slot, count, 1)) {
-      return {};
-    }
-    if (binding.record != actor) binding = {.record = actor};
-    auto resource = ActorModelResourceRef(
-        native ? new ActorModelResource(definition, native,
-                                        std::move(native_texture))
-               : new ActorModelResource(
+    const auto embedded = binding.record == actor
+                              ? binding.sequences[static_cast<std::size_t>(
+                                    ActorSequenceKind::kEmbedded)]
+                              : ActorSequenceResourceRef{};
+    auto resource = RetainActorResourceSnapshot(
+        native ? std::make_unique<ActorModelResource>(definition, native,
+                                                      std::move(native_texture))
+               : std::make_unique<ActorModelResource>(
                      definition, geometry.first(definition.model_data_size),
-                     layout,
-                     binding.sequences[static_cast<std::size_t>(
-                         ActorSequenceKind::kEmbedded)]),
-        [epoch = std::weak_ptr(Resources().epoch)](
-            const ActorModelResource* value) {
-          if (!epoch.expired()) {
-            ReleaseActorResourceTextures(*value);
-          }
-          delete value;
-        });
-    std::erase_if(Resources().models,
-                  [](const auto& entry) { return entry.expired(); });
-    Resources().models.emplace_back(resource);
+                     layout, embedded));
+    if (!resource) return {};
+    if (binding.record != actor) binding = {.record = actor};
     binding.model = resource;
     return resource;
   }

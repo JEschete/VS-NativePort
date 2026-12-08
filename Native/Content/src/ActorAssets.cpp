@@ -1468,12 +1468,11 @@ int InitializeActorRecord(ActorAssetHost& host, ActorAssetLoadState& state,
   return AttachLoadedActor(host, state, request, actor);
 }
 
-// Copies the palette variant into the base and current palettes and
-// uploads the CLUTs (30DB0.c:1290-1310).
-void SetupActorPalettes(ActorAssetHost& host, const ActorAssetLoadState& state,
-                        const ActorAssetRequest& request) {
+bool PrepareActorPalettes(ActorAssetHost& host,
+                          const ActorAssetLoadState& state,
+                          const ActorAssetRequest& request,
+                          ActorAssetRecord& actor) {
   const int target = TargetSlot(request);
-  ActorAssetRecord actor = host.LoadActor(target);
   const auto bytes = static_cast<std::uint32_t>(state.model_palette_words * 2U);
   const std::size_t wanted = Core::Memory::AlignedWordBytes(bytes);
   const std::span<const std::byte> palettes(actor.palettes);
@@ -1495,24 +1494,41 @@ void SetupActorPalettes(ActorAssetHost& host, const ActorAssetLoadState& state,
   if (!copied) {
     host.Refuse("actor palette words", state.model_palette_words);
   }
-  const std::uint32_t words = state.model_palette_words;
   if (target == kLastActorSlot) {
-    host.UploadClut(actor.base_palette, kLastActorClutRow, 0, words);
     const std::int16_t clut =
         host.TextureSlot(AssetTextureTable::kActor, kCompanionSourceSlot)
             .alternate_palette;
     actor.clut_a = clut;
     actor.clut_b = clut;
   } else {
-    const auto row = static_cast<std::uint32_t>(target);
-    host.UploadClut(actor.base_palette, row + kActorClutFirstRow, 0, words);
-    host.UploadClut(actor.base_palette, row + kActorAlternateClutFirstRow, 0,
-                    words);
     const AssetTextureSlot slot =
         host.TextureSlot(AssetTextureTable::kActor, target);
     actor.clut_a = slot.palette;
     actor.clut_b = slot.alternate_palette;
   }
+  return copied;
+}
+
+void UploadActorPalettes(ActorAssetHost& host, const ActorAssetRecord& actor,
+                         std::uint32_t words, int target) {
+  if (target == kLastActorSlot) {
+    host.UploadClut(actor.base_palette, kLastActorClutRow, 0, words);
+  } else {
+    const auto row = static_cast<std::uint32_t>(target);
+    host.UploadClut(actor.base_palette, row + kActorClutFirstRow, 0, words);
+    host.UploadClut(actor.base_palette, row + kActorAlternateClutFirstRow, 0,
+                    words);
+  }
+}
+
+// Copies the palette variant into the base and current palettes and
+// uploads the CLUTs (30DB0.c:1290-1310).
+void SetupActorPalettes(ActorAssetHost& host, const ActorAssetLoadState& state,
+                        const ActorAssetRequest& request) {
+  const int target = TargetSlot(request);
+  auto actor = host.LoadActor(target);
+  static_cast<void>(PrepareActorPalettes(host, state, request, actor));
+  UploadActorPalettes(host, actor, state.model_palette_words, target);
   host.StoreActor(target, actor);
 }
 
@@ -1690,13 +1706,13 @@ bool ValidateNativeActorRequest(ActorAssetHost& host,
   if (request.data != AssetAddress::kNone || !shp.sequence.empty() ||
       request.model_id < 0 || request.native_weapon ||
       request.native_sequence || request.shared_weapon ||
-      request.shared_sequence ||
-      (request.target_slot == 0 && request.model_id == kAshleyTextureModelId)) {
-    host.Refuse("native actor request source or texture-only reload",
-                request.target_slot);
+      request.shared_sequence) {
+    host.Refuse("native actor request source", request.target_slot);
     return false;
   }
-  if (!shp.sound.empty()) {
+  const bool reload =
+      request.target_slot == 0 && request.model_id == kAshleyTextureModelId;
+  if (!reload && !shp.sound.empty()) {
     host.Refuse("native model sound programs are not yet adopted",
                 request.target_slot);
     return false;
@@ -1704,6 +1720,15 @@ bool ValidateNativeActorRequest(ActorAssetHost& host,
   if (auto valid = ValidateShp(shp); !valid) {
     host.Refuse(valid.error().c_str(), request.target_slot);
     return false;
+  }
+  if (reload) {
+    if (request.native_texture_lender || !shp.texture) {
+      host.Refuse("native texture reload requires its own texture",
+                  request.target_slot);
+      return false;
+    }
+    return host.CanReloadNativeActorTexture(request.target_slot,
+                                            *request.native_model);
   }
   if (!std::in_range<std::uint8_t>(shp.bones.size())) {
     host.Refuse("native actor bone count", request.target_slot);
@@ -1787,11 +1812,22 @@ int BorrowNativeActorTexture(ActorAssetHost& host, ActorAssetLoadState& state,
   return CompleteActorModel(host, state, request);
 }
 
-int PlaceNativeActorTexture(ActorAssetHost& host, ActorAssetLoadState& state,
-                            const ActorAssetRequest& request) {
+struct NativeActorTexturePlacement {
+  ActorAssetRecord record;
+  VramRect bounds;
+  std::span<const std::byte> pixels;
+  std::uint8_t texture_v = 0;
+};
+
+std::optional<NativeActorTexturePlacement> PrepareNativeActorTexture(
+    ActorAssetHost& host, ActorAssetLoadState& state,
+    const ActorAssetRequest& request, bool reuse = false) {
   const int target = TargetSlot(request);
   const auto& texture = request.native_model->shp.texture;
-  if (!texture) return RefuseActor(host, "native actor texture", target);
+  if (!texture) {
+    host.Refuse("native actor texture", target);
+    return std::nullopt;
+  }
   ActorAssetRecord actor = host.LoadActor(target);
   const auto palette = std::as_bytes(std::span(texture->palettes));
   const int count =
@@ -1806,16 +1842,37 @@ int PlaceNativeActorTexture(ActorAssetHost& host, ActorAssetLoadState& state,
   if (count == 0 ||
       (count > kSmallTextureLimit + 1 && count != kWideActorTextureSlots) ||
       palette.size() > actor.palettes.size()) {
-    return RefuseActor(host, "native actor texture capacity", target);
+    host.Refuse("native actor texture capacity", target);
+    return std::nullopt;
   }
-  auto slot = FindFreeActorTextureSlots(host, count, first, end);
+  auto slot = reuse ? std::optional<int>{actor.texture_slot}
+                    : FindFreeActorTextureSlots(host, count, first, end);
   if (!slot) {
-    // Do not publish an untextured native actor when the fallback cannot fit.
-    if (kFallbackTextureSlot + count > kActorTextureSlots ||
-        host.ReserveTexturePages(kFallbackTexturePage, 1) == 0) {
-      return RefuseActor(host, "native actor texture slots exhausted", target);
+    if (kFallbackTextureSlot + count > kActorTextureSlots) {
+      host.Refuse("native actor texture slots exhausted", target);
+      return std::nullopt;
+    }
+    for (int index = kFallbackTextureSlot; index < kFallbackTextureSlot + count;
+         ++index) {
+      if (host.TextureSlot(AssetTextureTable::kActor, index).references != 0) {
+        host.Refuse("native actor fallback texture is occupied", target);
+        return std::nullopt;
+      }
     }
     slot = kFallbackTextureSlot;
+  }
+  const auto rect = ActorTextureRect(
+      host, *slot, static_cast<std::int32_t>(texture->RowBytes()),
+      static_cast<std::int32_t>(texture->Height()));
+  const auto rows = host.TextureSlotRowOffsets();
+  if (!rect || static_cast<std::size_t>(*slot) >= rows.size()) {
+    host.Refuse("native actor texture placement", target);
+    return std::nullopt;
+  }
+  if (!reuse && *slot == kFallbackTextureSlot &&
+      host.ReserveTexturePages(kFallbackTexturePage, 1) == 0) {
+    host.Refuse("native actor texture slots exhausted", target);
+    return std::nullopt;
   }
   actor.texture_slot = static_cast<std::uint8_t>(*slot);
   actor.texture_slot_count_minus_one = static_cast<std::uint8_t>(count - 1);
@@ -1825,28 +1882,79 @@ int PlaceNativeActorTexture(ActorAssetHost& host, ActorAssetLoadState& state,
   actor.palette_words = texture->palette_words;
   state.model_palette_words = texture->palette_words;
   std::ranges::copy(palette, actor.palettes.begin());
-  for (int i = 0; i < count; ++i) {
-    SetTextureReferences(host, AssetTextureTable::kActor, *slot + i, 1);
+  if (!reuse) {
+    for (int i = 0; i < count; ++i) {
+      SetTextureReferences(host, AssetTextureTable::kActor, *slot + i, 1);
+    }
   }
   auto page = host.TextureSlot(AssetTextureTable::kActor, *slot);
   page.texture_page = static_cast<std::int16_t>(
       actor.is_8bit_texture ? page.texture_page | kTexturePageHeaderBit
                             : page.texture_page & ~kTexturePageClearBits);
   host.SetTextureSlot(AssetTextureTable::kActor, *slot, page);
-  host.StoreActor(target, actor);
-  const auto rect = ActorTextureRect(
-      host, *slot, static_cast<std::int32_t>(texture->RowBytes()),
-      static_cast<std::int32_t>(texture->Height()));
-  const auto rows = host.TextureSlotRowOffsets();
-  if (!rect || static_cast<std::size_t>(*slot) >= rows.size() ||
-      !host.BindNativeActorGeometry(
-          target, request.native_model,
-          static_cast<std::uint8_t>(rows[*slot] * kTextureRowScale))) {
+  return NativeActorTexturePlacement{
+      .record = actor,
+      .bounds = *rect,
+      .pixels = std::as_bytes(std::span(texture->pixels)),
+      .texture_v = static_cast<std::uint8_t>(rows[*slot] * kTextureRowScale)};
+}
+
+int PlaceNativeActorTexture(ActorAssetHost& host, ActorAssetLoadState& state,
+                            const ActorAssetRequest& request) {
+  const int target = TargetSlot(request);
+  const auto placement = PrepareNativeActorTexture(host, state, request);
+  if (!placement) return kAssetRefused;
+  host.StoreActor(target, placement->record);
+  if (!host.BindNativeActorGeometry(target, request.native_model,
+                                    placement->texture_v)) {
     return RefuseActor(host, "native actor texture placement", target);
   }
-  host.UploadImage(*rect, std::as_bytes(std::span(texture->pixels)));
+  host.UploadImage(placement->bounds, placement->pixels);
   state.parse_phase = kParseFixPrimitives;
   return kAssetPending;
+}
+
+void ReleaseActorTextureReferences(ActorAssetHost& host,
+                                   const ActorAssetRecord& actor) {
+  if (!actor.holds_texture_slots || actor.texture_slot == kNoAssetTextureSlot) {
+    return;
+  }
+  for (int index = 0; index <= actor.texture_slot_count_minus_one &&
+                      actor.texture_slot + index < kActorTextureSlots;
+       ++index) {
+    AddTextureReference(host, AssetTextureTable::kActor,
+                        actor.texture_slot + index, -1);
+  }
+  if (actor.texture_slot == kFallbackTextureSlot &&
+      host.TextureSlot(AssetTextureTable::kActor, actor.texture_slot)
+              .references == 0) {
+    static_cast<void>(host.RetireTexturePages(kFallbackTexturePage, 1));
+  }
+}
+
+int ReloadNativeActorTexture(ActorAssetHost& host, ActorAssetLoadState& state,
+                             ActorAssetRequest& request) {
+  const int target = TargetSlot(request);
+  const auto previous = host.LoadActor(target);
+  const bool reuse =
+      host.CanReuseNativeActorTexture(target, *request.native_model);
+  auto placement = PrepareNativeActorTexture(host, state, request, reuse);
+  if (!placement) return kAssetRefused;
+  auto palette_request = request;
+  palette_request.variant = 0;
+  if (!PrepareActorPalettes(host, state, palette_request, placement->record) ||
+      !host.CommitNativeActorTexture(target, placement->record,
+                                     request.native_model,
+                                     placement->texture_v)) {
+    if (!reuse) ReleaseActorTextureReferences(host, placement->record);
+    return kAssetRefused;
+  }
+  if (!reuse) ReleaseActorTextureReferences(host, previous);
+  host.UploadImage(placement->bounds, placement->pixels);
+  UploadActorPalettes(host, placement->record, state.model_palette_words,
+                      target);
+  request.variant = 0;
+  return kAssetDone;
 }
 
 int ParseNativeActorModel(ActorAssetHost& host, ActorAssetLoadState& state,
@@ -2103,7 +2211,9 @@ int UpdateActorModelLoad(ActorAssetHost& host, ActorAssetLoadState& state,
   if (request.native_model) {
     if (!ValidateNativeActorRequest(host, request)) return kAssetRefused;
     if (state.model_phase == kPhaseStart &&
-        FindSharedActorModel(host, request) == 0) {
+        ((request.target_slot == 0 &&
+          request.model_id == kAshleyTextureModelId) ||
+         FindSharedActorModel(host, request) == 0)) {
       state.model_phase = kPhaseParsing;
       return kAssetPending;
     }
@@ -2157,19 +2267,7 @@ void DiscardActorRecord(ActorAssetHost& host, int slot) {
   const ActorAssetRecord actor = host.LoadActor(slot);
   if (actor.model != AssetAddress::kNone) host.FreeLow(actor.model);
   host.ReleaseActorSequenceResource(slot, ActorSequenceKind::kEmbedded);
-  if (actor.holds_texture_slots && actor.texture_slot != kNoAssetTextureSlot) {
-    for (int i = 0; i <= actor.texture_slot_count_minus_one &&
-                    actor.texture_slot + i < kActorTextureSlots;
-         ++i) {
-      AddTextureReference(host, AssetTextureTable::kActor,
-                          actor.texture_slot + i, -1);
-    }
-    if (actor.texture_slot == kFallbackTextureSlot &&
-        host.TextureSlot(AssetTextureTable::kActor, actor.texture_slot)
-                .references == 0) {
-      static_cast<void>(host.RetireTexturePages(kFallbackTexturePage, 1));
-    }
-  }
+  ReleaseActorTextureReferences(host, actor);
   host.ClearActorSlot(slot);
 }
 
@@ -2224,7 +2322,8 @@ int ParseActorModel(ActorAssetHost& host, ActorAssetLoadState& state,
     return RefuseActor(host, "actor parse phase", state.parse_phase);
   }
   if (target == 0 && request.model_id == kAshleyTextureModelId) {
-    return ReloadAshleyTexture(host, state, request);
+    return request.native_model ? ReloadNativeActorTexture(host, state, request)
+                                : ReloadAshleyTexture(host, state, request);
   }
   // Replacement releases the previous instance before submitting its load.
   if (host.ActorSummary(target).present &&

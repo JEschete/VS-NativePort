@@ -24,6 +24,7 @@
 #include "Actors/SequencePlayback.hpp"
 #include "Actors/SkeletonLive.hpp"
 #include "Actors/SkeletonLiveState.hpp"
+#include "Actors/Textures.hpp"
 #include "Actors/WeaponModel.hpp"
 #include "Content/ActorArchetype.hpp"
 #include "Content/ActorAssetsLive.hpp"
@@ -36,6 +37,8 @@
 #include "Render/ModelGeometryLive.hpp"
 #include "Render/ModelMesh.hpp"
 #include "Render/ModelWorkspace.hpp"
+#include "Render/PageSpace.hpp"
+#include "Render/PaletteAnimationLive.hpp"
 #include "Render/Render.hpp"
 #include "Render/Textures.hpp"
 #include "TestSupport/ModelFixtures.hpp"
@@ -584,14 +587,23 @@ class LiveBodyGeometryWorld {
 class LiveBodyQueueWorld : public LiveBodyGeometryWorld {
  public:
   static constexpr VS::Content::ActorAssetOwner kOwner{.value = 199};
-  LiveBodyQueueWorld() {
+  explicit LiveBodyQueueWorld(int first_slot = kFirstSlot)
+      : first_slot_(first_slot),
+        saved_first_(VS::Actors::actorRecords[first_slot]) {
     VS::Content::ClearLiveActorAssetQueue();
     VS::Content::ResetLiveActorAssetResources();
     active = this;
     for (std::size_t index = 0; index < actors.size(); ++index) {
       VS::Actors::actorRecords[kFirstSlot + index] = nullptr;
     }
+    VS::Actors::actorRecords[first_slot_] = nullptr;
     std::ranges::fill(Render::legacyActorTextureSlots, Render::TextureSlot{});
+    VS::Actors::textureSlotOrigins.fill(0);
+    Render::InitializeLiveClutAnimation();
+    for (std::size_t slot = 0; slot < VS::Content::kActorTextureSlots; ++slot) {
+      VS::Actors::textureSlotRowOffsets[slot] =
+          static_cast<std::uint8_t>(slot % 4);
+    }
     VS::Actors::roomActorScale.vx = 4096;
   }
   ~LiveBodyQueueWorld() {
@@ -600,11 +612,18 @@ class LiveBodyQueueWorld : public LiveBodyGeometryWorld {
       VS::Content::ForgetLiveActorAsset(ticket);
     }
     for (std::size_t index = 0; index < actors.size(); ++index) {
-      VS::Content::DiscardLiveActorModel(kFirstSlot + static_cast<int>(index),
-                                         &actors[index]);
+      VS::Content::DiscardLiveActorModel(
+          index == 0 ? first_slot_ : kFirstSlot + 1, &actors[index]);
     }
+    VS::Actors::actorRecords[first_slot_] = saved_first_;
     VS::Content::ResetLiveActorAssetResources();
     std::ranges::copy(saved_textures_, Render::legacyActorTextureSlots);
+    VS::Actors::textureSlotRowOffsets = saved_rows_;
+    VS::Actors::textureSlotOrigins = saved_origins_;
+    Render::InitializeLiveClutAnimation();
+    Render::GamePages().Upload(
+        {0, 0, Render::PageSpace::Width, Render::PageSpace::Height},
+        saved_pixels_.data());
     VS::Actors::roomActorScale = saved_room_scale_;
     active = nullptr;
   }
@@ -617,25 +636,31 @@ class LiveBodyQueueWorld : public LiveBodyGeometryWorld {
                                           VS::Content::ActorRecordTable table,
                                           int slot) {
     if (active == nullptr || owner != kOwner ||
-        table != VS::Content::ActorRecordTable::kActor || slot < kFirstSlot ||
-        slot >= kFirstSlot + 2) {
+        table != VS::Content::ActorRecordTable::kActor) {
       return VS::Content::AssetAddress::kNone;
     }
+    const int index = slot == active->first_slot_ ? 0
+                      : slot == kFirstSlot + 1    ? 1
+                                                  : -1;
+    if (index < 0) return VS::Content::AssetAddress::kNone;
     // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange)
     return static_cast<VS::Content::AssetAddress>(
-        reinterpret_cast<std::uintptr_t>(&active->actors[slot - kFirstSlot]));
+        reinterpret_cast<std::uintptr_t>(&active->actors[index]));
   }
   VS::Content::ActorAssetTicket Submit(
       std::shared_ptr<const VS::Content::ShpModelDocument> definition,
-      std::int8_t slot = kFirstSlot, std::int16_t model = 9,
-      VS::Content::ActorModelResourceRef lender = {}) {
+      std::int8_t slot = -1, std::int16_t model = 9,
+      VS::Content::ActorModelResourceRef lender = {},
+      std::uint8_t variant = 0) {
     const VS::Content::ActorAssetRequest request{
         .kind = static_cast<std::uint8_t>(
             VS::Content::ActorAssetKind::kActorModelLoad),
-        .target_slot = slot,
+        .target_slot =
+            slot == -1 ? static_cast<std::int8_t>(first_slot_) : slot,
         .model_id = model,
         .native_model = std::move(definition),
-        .native_texture_lender = std::move(lender)};
+        .native_texture_lender = std::move(lender),
+        .variant = variant};
     const auto ticket =
         VS::Content::SubmitLiveActorAsset(request, kOwner, &Memory);
     if (!ticket) throw std::logic_error("native body request refused");
@@ -678,11 +703,48 @@ class LiveBodyQueueWorld : public LiveBodyGeometryWorld {
         VS::Content::ShpTextureSize{texture->Width(), texture->Height()};
     return definition;
   }
+  static std::shared_ptr<VS::Content::ShpModelDocument> AnimatedModel() {
+    auto definition = Model();
+    VS::Content::SeqBank bank;
+    bank.motion = {
+        VS::Content::SeqUnread{std::vector<std::byte>(65536)},
+        VS::Content::SeqTrack{.start = VS::Content::SeqStart::kVector,
+                              .initial = {2, 4, 6},
+                              .commands = {{.frames = 7, .axes = {2, 0, 0}}}}};
+    bank.clips = {
+        {.length = 8,
+         .base = std::nullopt,
+         .events = std::nullopt,
+         .root = VS::Content::SeqOwn{1},
+         .travel = std::nullopt,
+         .rotations = {VS::Content::SeqOwn{1}, VS::Content::SeqOwn{1}},
+         .scales = std::nullopt}};
+    bank.map = {0};
+    definition->embedded_sequence = std::move(bank);
+    return definition;
+  }
+  static std::shared_ptr<VS::Content::ShpModelDocument> ReloadTexture() {
+    auto definition = Model();
+    definition->id = "model.texture-reload";
+    definition->shp.layout.collision_radius = 777;
+    auto& texture = definition->shp.texture;
+    if (!texture) throw std::logic_error("reload fixture needs a texture");
+    texture->palettes[0] = 0x1234;
+    texture->pixels[0] = 2;
+    return definition;
+  }
 
  private:
   static inline LiveBodyQueueWorld* active = nullptr;
+  int first_slot_ = kFirstSlot;
+  VS::Actors::ActorRecord* saved_first_ = nullptr;
   std::array<Render::TextureSlot, VS::Content::kActorTextureSlots>
       saved_textures_ = std::to_array(Render::legacyActorTextureSlots);
+  VS::Actors::TextureSlotRows saved_rows_ = VS::Actors::textureSlotRowOffsets;
+  VS::Actors::TextureSlotOrigins saved_origins_ =
+      VS::Actors::textureSlotOrigins;
+  std::vector<std::uint16_t> saved_pixels_{Render::GamePages().Pixels().begin(),
+                                           Render::GamePages().Pixels().end()};
   std::vector<VS::Content::ActorAssetTicket> tickets_;
   VS::Core::Gte::VECTOR saved_room_scale_ = VS::Actors::roomActorScale;
 };
@@ -1112,22 +1174,7 @@ TEST_CASE("Native body reuse retains template identity and observes edits",
 TEST_CASE("Native body initialization retains its owned embedded bank",
           "[native-body-queue]") {
   LiveBodyQueueWorld world;
-  auto definition = LiveBodyQueueWorld::Model();
-  VS::Content::SeqBank bank;
-  bank.motion = {
-      VS::Content::SeqUnread{std::vector<std::byte>(65536)},
-      VS::Content::SeqTrack{.start = VS::Content::SeqStart::kVector,
-                            .initial = {2, 4, 6},
-                            .commands = {{.frames = 7, .axes = {2, 0, 0}}}}};
-  bank.clips = {{.length = 8,
-                 .base = std::nullopt,
-                 .events = std::nullopt,
-                 .root = VS::Content::SeqOwn{1},
-                 .travel = std::nullopt,
-                 .rotations = {VS::Content::SeqOwn{1}, VS::Content::SeqOwn{1}},
-                 .scales = std::nullopt}};
-  bank.map = {0};
-  definition->embedded_sequence = std::move(bank);
+  const auto definition = LiveBodyQueueWorld::AnimatedModel();
   world.Complete(world.Submit(definition));
   const auto* animation = VS::Actors::LiveNativeAnimation(world.actors[0]);
   REQUIRE(animation != nullptr);
@@ -1139,6 +1186,258 @@ TEST_CASE("Native body initialization retains its owned embedded bank",
   CheckQueuedBodyDrawing(world);
   world.Complete(world.Submit(definition, world.kFirstSlot + 1));
   CHECK(VS::Actors::LiveNativeAnimation(world.actors[1]) != animation);
+}
+
+TEST_CASE("Native texture reload preserves mutable geometry and animation",
+          "[native-body-queue][native-texture-reload]") {
+  LiveBodyQueueWorld world(0);
+  world.Complete(world.Submit(LiveBodyQueueWorld::AnimatedModel(), 0, 0));
+  auto& actor = world.actors[0];
+  auto* geometry = &world.State();
+  const auto* animation = VS::Actors::LiveNativeAnimation(actor);
+  REQUIRE(animation != nullptr);
+  geometry->vertices[0].x = 42;
+  geometry->pose_lock_slots[1] = 1;
+  const auto texture = actor.texture_slot;
+  world.Complete(world.Submit(LiveBodyQueueWorld::ReloadTexture(), 0, 6));
+  CHECK(&world.State() == geometry);
+  CHECK(geometry->vertices[0].x == 42);
+  CHECK(geometry->pose_lock_slots[1] == 1);
+  CHECK(VS::Actors::LiveNativeAnimation(actor) == animation);
+  CHECK(actor.pose.bone_keys[VS::Actors::kRootPoseKey].vx == 2);
+  CHECK(actor.texture_slot == texture);
+  CHECK(Render::legacyActorTextureSlots[texture].reference_count == 2);
+}
+
+TEST_CASE("Native texture reload replaces palettes but not the body definition",
+          "[native-body-queue][native-texture-reload]") {
+  LiveBodyQueueWorld world(0);
+  const auto body = LiveBodyQueueWorld::Model();
+  const auto texture = LiveBodyQueueWorld::ReloadTexture();
+  world.Complete(world.Submit(body, 0, 0));
+  world.Complete(world.Submit(texture, 0, 6, {}, 1));
+  const auto resource = VS::Content::LiveActorModelResource(0);
+  REQUIRE(resource != nullptr);
+  if (!resource) return;
+  CHECK(resource->NativeDefinition() == body);
+  CHECK(resource->NativeTextureDefinition() == texture);
+  CHECK(world.actors[0].model_id == 0);
+  CHECK(world.actors[0].collision_radius == 55);
+  CHECK(world.actors[0].base_palette[0] == 0x1234);
+  CHECK(world.actors[0].current_palette[0] == 0x1234);
+}
+
+TEST_CASE("Native texture reload does not overwrite borrowed textures",
+          "[native-body-queue][native-texture-reload][asset-ownership]") {
+  LiveBodyQueueWorld world(0);
+  const auto body = LiveBodyQueueWorld::Model();
+  world.Complete(world.Submit(body, 0, 0));
+  world.Complete(world.Submit(LiveBodyQueueWorld::Borrower(*body), 3, 13,
+                              VS::Content::LiveActorModelResource(0)));
+  const auto old_slot = world.actors[0].texture_slot;
+  const auto old_v = world.State().resource->texture_v;
+  world.State().vertices[0].x = 42;
+  world.Complete(world.Submit(LiveBodyQueueWorld::ReloadTexture(), 0, 6));
+  const auto new_slot = world.actors[0].texture_slot;
+  CHECK(new_slot != old_slot);
+  CHECK(world.actors[1].texture_slot == old_slot);
+  CHECK(world.actors[1].current_palette[0] == 0x7FFF);
+  CHECK(Render::legacyActorTextureSlots[old_slot].reference_count == 2);
+  CHECK(Render::legacyActorTextureSlots[new_slot].reference_count == 2);
+  CHECK(world.State().resource->texture_v != old_v);
+  CHECK(world.State().vertices[0].x == 42);
+}
+
+TEST_CASE("Retained native snapshots survive texture reload and unload",
+          "[native-body-queue][native-texture-reload][asset-ownership]") {
+  LiveBodyQueueWorld world(0);
+  const auto body = LiveBodyQueueWorld::Model();
+  world.Complete(world.Submit(body, 0, 0));
+  auto retained = VS::Content::LiveActorModelResource(0);
+  const auto old_slot = world.actors[0].texture_slot;
+  world.Complete(world.Submit(LiveBodyQueueWorld::ReloadTexture(), 0, 6));
+  CHECK(world.actors[0].texture_slot != old_slot);
+  CHECK(Render::legacyActorTextureSlots[old_slot].reference_count == 1);
+  REQUIRE(retained != nullptr);
+  if (!retained) return;
+  CHECK(retained->NativeTextureDefinition() == body);
+  REQUIRE(VS::Content::ReleaseLiveActorModel(0, false) == 0);
+  CHECK(Render::legacyActorTextureSlots[old_slot].reference_count == 1);
+  retained.reset();
+  CHECK(Render::legacyActorTextureSlots[old_slot].reference_count == 0);
+}
+
+TEST_CASE("Native texture reload uploads new pixels without changing borrowers",
+          "[native-body-queue][native-texture-reload]") {
+  LiveBodyQueueWorld world(0);
+  const auto body = LiveBodyQueueWorld::Model();
+  world.Complete(world.Submit(body, 0, 0));
+  world.Complete(world.Submit(LiveBodyQueueWorld::Borrower(*body), 3, 13,
+                              VS::Content::LiveActorModelResource(0)));
+  CHECK(Render::GamePages().At(0, 0) == 0x0101);
+  CHECK(Render::GamePages().At(768, 246) == 0x7FFF);
+  world.Complete(world.Submit(LiveBodyQueueWorld::ReloadTexture(), 0, 6));
+  CHECK(Render::GamePages().At(0, 64) == 0x0102);
+  CHECK(Render::GamePages().At(0, 0) == 0x0101);
+  CHECK(Render::GamePages().At(768, 246) == 0x1234);
+  Render::CommitLiveClutRows();
+  CHECK(Render::GamePages().At(768, 228) == 0x1234);
+  CHECK(Render::GamePages().At(768, 231) == 0x7FFF);
+}
+
+TEST_CASE("Unchanged shared native texture reloads reuse their resource",
+          "[native-body-queue][native-texture-reload]") {
+  LiveBodyQueueWorld world(0);
+  const auto body = LiveBodyQueueWorld::Model();
+  world.Complete(world.Submit(body, 0, 0));
+  const auto retained = VS::Content::LiveActorModelResource(0);
+  const auto slot = world.actors[0].texture_slot;
+  for (int repeat = 0; repeat < 3; ++repeat) {
+    world.Complete(world.Submit(body, 0, 6));
+    CHECK(VS::Content::LiveActorModelResource(0) == retained);
+    CHECK(world.actors[0].texture_slot == slot);
+    CHECK(Render::legacyActorTextureSlots[slot].reference_count == 2);
+  }
+}
+
+TEST_CASE("Cancelled native texture reload preserves the resident actor",
+          "[native-body-queue][native-texture-reload][asset-ownership]") {
+  LiveBodyQueueWorld world(0);
+  world.Complete(world.Submit(LiveBodyQueueWorld::Model(), 0, 0));
+  const auto retained = VS::Content::LiveActorModelResource(0);
+  const auto slot = world.actors[0].texture_slot;
+  const auto ticket = world.Submit(LiveBodyQueueWorld::ReloadTexture(), 0, 6);
+  VS::Content::UpdateLiveActorAssetQueue();
+  REQUIRE(VS::Content::CancelLiveActorAssetRequests(world.kOwner));
+  CHECK(VS::Content::LiveActorAssetCompletion(ticket).outcome ==
+        VS::Content::ActorAssetOutcome::kCancelled);
+  CHECK(VS::Actors::actorRecords[0] == &world.actors[0]);
+  CHECK(VS::Content::LiveActorModelResource(0) == retained);
+  CHECK(world.actors[0].current_palette[0] == 0x7FFF);
+  CHECK(Render::legacyActorTextureSlots[slot].reference_count == 2);
+}
+
+TEST_CASE("Displaced native texture reload leaves both actor owners intact",
+          "[native-body-queue][native-texture-reload][asset-ownership]") {
+  VS::Actors::ActorRecord replacement{};
+  LiveBodyQueueWorld world(0);
+  world.Complete(world.Submit(LiveBodyQueueWorld::Model(), 0, 0));
+  const auto retained = VS::Content::LiveActorModelResource(0);
+  const auto slot = world.actors[0].texture_slot;
+  const auto ticket = world.Submit(LiveBodyQueueWorld::ReloadTexture(), 0, 6);
+  VS::Content::UpdateLiveActorAssetQueue();
+  VS::Actors::actorRecords[0] = &replacement;
+  VS::Content::UpdateLiveActorAssetQueue();
+  CHECK(VS::Content::LiveActorAssetCompletion(ticket).outcome ==
+        VS::Content::ActorAssetOutcome::kFailed);
+  CHECK(VS::Actors::actorRecords[0] == &replacement);
+  CHECK(world.actors[0].holds_texture_slots == 1);
+  CHECK(Render::legacyActorTextureSlots[slot].reference_count == 2);
+  VS::Actors::actorRecords[0] = &world.actors[0];
+  CHECK(VS::Content::LiveActorModelResource(0) == retained);
+}
+
+TEST_CASE("Incompatible native texture reload leaves the body unchanged",
+          "[native-body-queue][native-texture-reload]") {
+  LiveBodyQueueWorld world(0);
+  world.Complete(world.Submit(LiveBodyQueueWorld::Model(), 0, 0));
+  const auto retained = VS::Content::LiveActorModelResource(0);
+  const auto slot = world.actors[0].texture_slot;
+  auto replacement = LiveBodyQueueWorld::ReloadTexture();
+  auto& texture = replacement->shp.texture;
+  if (!texture) throw std::logic_error("reload fixture needs a texture");
+  SECTION("dimensions") {
+    texture->height_byte *= 2;
+    texture->pixels.resize(std::size_t{texture->RowBytes()} * texture->Height(),
+                           1);
+  }
+  SECTION("depth and color layout") {
+    texture->flags = VS::Content::kShp4BitTexture;
+    replacement->shp.colored = true;
+    texture->width_byte /= 2;
+    texture->pixels.resize(std::size_t{texture->RowBytes()} * texture->Height(),
+                           1);
+  }
+  SECTION("palettes") {
+    texture->palette_words = 32;
+    texture->palettes.resize(64, 0x7FFF);
+  }
+  const auto ticket = world.Submit(replacement, 0, 6);
+  VS::Content::UpdateLiveActorAssetQueue();
+  CHECK(VS::Content::LiveActorAssetCompletion(ticket).outcome ==
+        VS::Content::ActorAssetOutcome::kFailed);
+  CHECK(VS::Content::LiveActorModelResource(0) == retained);
+  CHECK(world.actors[0].current_palette[0] == 0x7FFF);
+  CHECK(Render::legacyActorTextureSlots[slot].reference_count == 2);
+}
+
+TEST_CASE("Native texture reload refuses exhausted slots without losing leases",
+          "[native-body-queue][native-texture-reload][asset-ownership]") {
+  LiveBodyQueueWorld world(0);
+  world.Complete(world.Submit(LiveBodyQueueWorld::Model(), 0, 0));
+  const auto retained = VS::Content::LiveActorModelResource(0);
+  const auto old_slots = std::to_array(Render::legacyActorTextureSlots);
+  for (auto& slot : Render::legacyActorTextureSlots) {
+    if (slot.reference_count == 0) slot.reference_count = 1;
+  }
+  const auto ticket = world.Submit(LiveBodyQueueWorld::ReloadTexture(), 0, 6);
+  VS::Content::UpdateLiveActorAssetQueue();
+  VS::Content::UpdateLiveActorAssetQueue();
+  CHECK(VS::Content::LiveActorAssetCompletion(ticket).outcome ==
+        VS::Content::ActorAssetOutcome::kFailed);
+  CHECK(VS::Content::LiveActorModelResource(0) == retained);
+  CHECK(world.actors[0].current_palette[0] == 0x7FFF);
+  CHECK(Render::legacyActorTextureSlots[0].reference_count == 2);
+  CHECK(Render::legacyActorTextureSlots[20].reference_count == 1);
+  std::ranges::copy(old_slots, Render::legacyActorTextureSlots);
+}
+
+TEST_CASE("Full Ashley palette reloads repeat without leaking texture slots",
+          "[native-body-queue][native-texture-reload]") {
+  LiveBodyQueueWorld world(0);
+  auto body = LiveBodyQueueWorld::Model();
+  auto& texture = body->shp.texture;
+  if (!texture) throw std::logic_error("reload fixture needs a texture");
+  texture->width_byte = 64;
+  texture->height_byte = 64;
+  texture->palette_words = 160;
+  texture->palettes.resize(320, 0x7FFF);
+  texture->pixels.resize(std::size_t{128} * 128, 1);
+  world.Complete(world.Submit(body, 0, 0));
+  const auto slot = world.actors[0].texture_slot;
+  for (std::uint16_t repeat = 1; repeat <= 3; ++repeat) {
+    auto replacement = std::make_shared<VS::Content::ShpModelDocument>(*body);
+    if (!replacement->shp.texture) {
+      throw std::logic_error("reload fixture needs a texture");
+    }
+    replacement->shp.texture->palettes[159] = repeat;
+    world.Complete(world.Submit(replacement, 0, 6));
+    CHECK(world.actors[0].texture_slot == slot);
+    CHECK(world.actors[0].base_palette[159] == repeat);
+    CHECK(world.actors[0].current_palette[159] == repeat);
+    CHECK(Render::legacyActorTextureSlots[slot].reference_count == 2);
+    CHECK(Render::legacyActorTextureSlots[slot + 1].reference_count == 2);
+  }
+}
+
+TEST_CASE("Reset during native texture staging retires only resource leases",
+          "[native-body-queue][native-texture-reload][asset-ownership]") {
+  LiveBodyQueueWorld world(0);
+  world.Complete(world.Submit(LiveBodyQueueWorld::Model(), 0, 0));
+  auto retained = VS::Content::LiveActorModelResource(0);
+  const auto slot = world.actors[0].texture_slot;
+  const auto ticket = world.Submit(LiveBodyQueueWorld::ReloadTexture(), 0, 6);
+  VS::Content::UpdateLiveActorAssetQueue();
+  VS::Content::ResetLiveActorAssetResources();
+  CHECK(Render::legacyActorTextureSlots[slot].reference_count == 1);
+  VS::Content::UpdateLiveActorAssetQueue();
+  CHECK(VS::Content::LiveActorAssetCompletion(ticket).outcome ==
+        VS::Content::ActorAssetOutcome::kFailed);
+  retained.reset();
+  CHECK(Render::legacyActorTextureSlots[slot].reference_count == 1);
+  CHECK(world.actors[0].current_palette[0] == 0x7FFF);
+  REQUIRE(VS::Content::ReleaseLiveActorModel(0, false) == 0);
+  CHECK(Render::legacyActorTextureSlots[slot].reference_count == 0);
 }
 
 TEST_CASE(

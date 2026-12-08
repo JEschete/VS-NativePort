@@ -398,6 +398,11 @@ class FakeAssetHost final : public Content::ActorAssetHost {
   void StoreActor(int slot, const ActorAssetRecord& record) override {
     actors.at(Index(slot)) = record;
   }
+  bool CanReloadNativeActorTexture(
+      int slot, const Content::ShpModelDocument& texture) override {
+    return native_reload_supported ||
+           ActorAssetHost::CanReloadNativeActorTexture(slot, texture);
+  }
   Content::ActorModelResourceRef RememberActorResource(int slot) {
     auto definition = LoadActor(slot);
     const auto geometry = Block(definition.model);
@@ -575,6 +580,7 @@ class FakeAssetHost final : public Content::ActorAssetHost {
   Content::ActorAssetLoadState load_state;
 
   bool refuse_allocations = false;
+  bool native_reload_supported = false;
   std::vector<AssetAddress> high_blocks;
   std::vector<AssetAddress> low_blocks;
   std::vector<AssetAddress> high_frees;
@@ -2589,6 +2595,54 @@ TEST_CASE("Actor model loads refuse a model missing from the SHP table",
   ActorAssetRequest missing = Request(ActorAssetKind::kActorModelLoad, 3, 30);
   CHECK(Content::UpdateActorModelLoad(host, state, missing) == kAssetRefused);
   CHECK(host.refusals == std::vector<std::string>{"actor model file table"});
+}
+
+namespace {
+ActorAssetRequest PrepareNativeTextureReload(FakeAssetHost& host,
+                                             bool fallback) {
+  host.native_reload_supported = true;
+  host.actors[0] = ActorWithModel(0);
+  Required(host.actors[0]).texture_slot = 0;
+  Required(host.actors[0]).holds_texture_slots = true;
+  host.actor_textures[0].references = 2;
+  host.origins.resize(std::size_t{Content::kActorTextureSlots} * 4);
+  host.rows.resize(Content::kActorTextureSlots);
+  if (fallback) {
+    for (int slot = 1; slot < 12; ++slot) {
+      host.actor_textures.at(Index(slot)).references = 1;
+    }
+  }
+  auto definition = std::make_shared<Content::ShpModelDocument>();
+  definition->shp.texture = Content::ShpTexture{
+      .width_byte = 4,
+      .height_byte = 32,
+      .palette_words = 16,
+      .palettes = std::vector<std::uint16_t>(32, 0x7FFF),
+      .pixels = std::vector<std::uint8_t>(std::size_t{8} * 64, 1)};
+  auto request = Request(ActorAssetKind::kActorModelLoad, 0, 6);
+  request.native_model = std::move(definition);
+  return request;
+}
+}  // namespace
+
+TEST_CASE("Refused native texture commits release only their new reservation",
+          "[actor-assets][native-texture-reload]") {
+  const auto owner = std::make_unique<FakeAssetHost>();
+  auto& host = *owner;
+  const bool fallback = GENERATE(false, true);
+  auto request = PrepareNativeTextureReload(host, fallback);
+  ActorAssetLoadState state;
+  REQUIRE(Content::UpdateActorModelLoad(host, state, request) == kAssetPending);
+  CHECK(Content::UpdateActorModelLoad(host, state, request) == kAssetRefused);
+  CHECK(Required(host.actors[0]).texture_slot == 0);
+  CHECK(host.actor_textures[0].references == 2);
+  CHECK(host.actor_textures[fallback ? 20 : 1].references == 0);
+  CHECK(host.images.empty());
+  CHECK(host.cluts.empty());
+  CHECK(host.retired_pages.size() == (fallback ? 1U : 0U));
+  CHECK(host.refusals ==
+        std::vector<std::string>{
+            "native actor texture replacement is unsupported"});
 }
 
 namespace {
