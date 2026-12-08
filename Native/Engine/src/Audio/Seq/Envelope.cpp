@@ -33,7 +33,114 @@ std::uint16_t ReplaceField(std::uint16_t word, std::uint32_t mask,
                            std::uint32_t value) {
   return static_cast<std::uint16_t>((word & ~mask) | value);
 }
+
+void WriteAttackRate(ChannelState& channel, std::uint32_t rate) {
+  channel.voice.adsr_lower = ReplaceField(
+      channel.voice.adsr_lower, kAttackRateMask, rate << kAttackRateShift);
+  channel.voice.dirty_flags |= kAttackModeDirty | kAttackRateDirty;
+  channel.update_flags |= kAttackOverridden;
+}
+
+void WriteDecayRate(ChannelState& channel, std::uint32_t rate) {
+  channel.voice.adsr_lower = ReplaceField(
+      channel.voice.adsr_lower, kDecayRateMask, rate << kDecayRateShift);
+  channel.voice.dirty_flags |= kDecayRateDirty;
+}
+
+void WriteSustainLevel(ChannelState& channel, std::uint32_t level) {
+  channel.voice.adsr_lower =
+      ReplaceField(channel.voice.adsr_lower, kSustainLevelMask, level);
+  channel.voice.dirty_flags |= kSustainLevelDirty;
+}
+
+void WriteSustainRate(ChannelState& channel, std::uint32_t rate) {
+  channel.voice.adsr_upper = ReplaceField(
+      channel.voice.adsr_upper, kSustainRateMask, rate << kSustainRateShift);
+  channel.voice.dirty_flags |= kSustainRateDirty | kSustainModeDirty;
+  channel.update_flags |= kSustainOverridden;
+}
+
+void WriteReleaseRate(ChannelState& channel, std::uint32_t rate) {
+  channel.voice.adsr_upper =
+      ReplaceField(channel.voice.adsr_upper, kReleaseRateMask, rate);
+  channel.voice.dirty_flags |= kReleaseRateDirty | kReleaseModeDirty;
+  channel.update_flags |= kReleaseOverridden;
+}
 }  // namespace
+
+CommandStatus ApplyAttackRate(ChannelState& channel, std::uint16_t rate) {
+  if (rate > (kAttackRateMask >> kAttackRateShift)) {
+    return CommandStatus::kEnvelopeValueOutOfRange;
+  }
+  WriteAttackRate(channel, rate);
+  return CommandStatus::kApplied;
+}
+
+CommandStatus ApplyDecayRate(ChannelState& channel, std::uint16_t rate) {
+  if (rate > (kDecayRateMask >> kDecayRateShift)) {
+    return CommandStatus::kEnvelopeValueOutOfRange;
+  }
+  WriteDecayRate(channel, rate);
+  return CommandStatus::kApplied;
+}
+
+CommandStatus ApplySustainLevel(ChannelState& channel, std::uint16_t level) {
+  if (level > kSustainLevelMask) {
+    return CommandStatus::kEnvelopeValueOutOfRange;
+  }
+  WriteSustainLevel(channel, level);
+  return CommandStatus::kApplied;
+}
+
+CommandStatus ApplySustainRate(ChannelState& channel, std::uint16_t rate) {
+  if (rate > (kSustainRateMask >> kSustainRateShift)) {
+    return CommandStatus::kEnvelopeValueOutOfRange;
+  }
+  WriteSustainRate(channel, rate);
+  return CommandStatus::kApplied;
+}
+
+CommandStatus ApplyReleaseRate(ChannelState& channel, std::uint16_t rate) {
+  if (rate > kReleaseRateMask) {
+    return CommandStatus::kEnvelopeValueOutOfRange;
+  }
+  WriteReleaseRate(channel, rate);
+  return CommandStatus::kApplied;
+}
+
+CommandStatus ApplyDecayAndSustain(ChannelState& channel, std::uint16_t decay,
+                                   std::uint16_t sustain) {
+  if (decay > (kDecayRateMask >> kDecayRateShift) ||
+      sustain > kSustainLevelMask) {
+    return CommandStatus::kEnvelopeValueOutOfRange;
+  }
+  WriteDecayRate(channel, decay);
+  WriteSustainLevel(channel, sustain);
+  return CommandStatus::kApplied;
+}
+
+void ApplyAttackCurve(ChannelState& channel, bool exponential) {
+  channel.voice.adsr_lower =
+      ReplaceField(channel.voice.adsr_lower, kAttackExponential,
+                   exponential ? kAttackExponential : 0);
+  channel.voice.dirty_flags |= kAttackModeDirty;
+}
+
+void ApplySustainCurve(ChannelState& channel, bool exponential,
+                       bool decreasing) {
+  const std::uint16_t mode = (exponential ? kSustainExponential : 0) |
+                             (decreasing ? kSustainDecreasing : 0);
+  channel.voice.adsr_upper =
+      ReplaceField(channel.voice.adsr_upper, kSustainModeMask, mode);
+  channel.voice.dirty_flags |= kSustainModeDirty;
+}
+
+void ApplyReleaseCurve(ChannelState& channel, bool exponential) {
+  channel.voice.adsr_upper =
+      ReplaceField(channel.voice.adsr_upper, kReleaseExponential,
+                   exponential ? kReleaseExponential : 0);
+  channel.voice.dirty_flags |= kReleaseModeDirty;
+}
 
 // decomp: SLUS_010.40 SoundVM_B3_ResetAdsr (src/SLUS_010.40/25AC.c:5558)
 CommandStatus ResetEnvelope(ChannelState& channel, VoiceCommandHost& host) {
@@ -51,90 +158,60 @@ CommandStatus ResetEnvelope(ChannelState& channel, VoiceCommandHost& host) {
 // decomp: SLUS_010.40 SoundVM_AD_AttackRate (src/SLUS_010.40/25AC.c:5959)
 CommandResult SetAttackRate(ChannelState& channel, Operands operands) {
   if (operands.empty()) return Truncated();
-  channel.voice.adsr_lower =
-      ReplaceField(channel.voice.adsr_lower, kAttackRateMask,
-                   static_cast<std::uint32_t>(operands[0]) << kAttackRateShift);
-  channel.voice.dirty_flags |= kAttackModeDirty | kAttackRateDirty;
-  channel.update_flags |= kAttackOverridden;
+  WriteAttackRate(channel, operands[0]);
   return Applied(1);
 }
 
 // decomp: SLUS_010.40 SoundVM_AE_DecayRate (src/SLUS_010.40/25AC.c:5969)
 CommandResult SetDecayRate(ChannelState& channel, Operands operands) {
   if (operands.empty()) return Truncated();
-  channel.voice.adsr_lower =
-      ReplaceField(channel.voice.adsr_lower, kDecayRateMask,
-                   static_cast<std::uint32_t>(operands[0]) << kDecayRateShift);
-  channel.voice.dirty_flags |= kDecayRateDirty;
+  WriteDecayRate(channel, operands[0]);
   return Applied(1);
 }
 
 // decomp: SLUS_010.40 SoundVM_AF_SustainLevel (src/SLUS_010.40/25AC.c:5977)
 CommandResult SetSustainLevel(ChannelState& channel, Operands operands) {
   if (operands.empty()) return Truncated();
-  channel.voice.adsr_lower =
-      ReplaceField(channel.voice.adsr_lower, kSustainLevelMask, operands[0]);
-  channel.voice.dirty_flags |= kSustainLevelDirty;
+  WriteSustainLevel(channel, operands[0]);
   return Applied(1);
 }
 
 // decomp: SLUS_010.40 SoundVM_B1_SustainRate (src/SLUS_010.40/25AC.c:5985)
 CommandResult SetSustainRate(ChannelState& channel, Operands operands) {
   if (operands.empty()) return Truncated();
-  channel.voice.adsr_upper = ReplaceField(
-      channel.voice.adsr_upper, kSustainRateMask,
-      static_cast<std::uint32_t>(operands[0]) << kSustainRateShift);
-  channel.voice.dirty_flags |= kSustainRateDirty | kSustainModeDirty;
-  channel.update_flags |= kSustainOverridden;
+  WriteSustainRate(channel, operands[0]);
   return Applied(1);
 }
 
 // decomp: SLUS_010.40 SoundVM_B2_ReleaseRate (src/SLUS_010.40/25AC.c:5995)
 CommandResult SetReleaseRate(ChannelState& channel, Operands operands) {
   if (operands.empty()) return Truncated();
-  channel.voice.adsr_upper =
-      ReplaceField(channel.voice.adsr_upper, kReleaseRateMask, operands[0]);
-  channel.voice.dirty_flags |= kReleaseRateDirty | kReleaseModeDirty;
-  channel.update_flags |= kReleaseOverridden;
+  WriteReleaseRate(channel, operands[0]);
   return Applied(1);
 }
 
 // decomp: SLUS_010.40 SoundVM_B7_AttackMode (src/SLUS_010.40/25AC.c:6005)
 CommandResult SetAttackMode(ChannelState& channel, Operands operands) {
   if (operands.empty()) return Truncated();
-  const std::uint16_t mode =
-      operands[0] == kExponentialIncreaseMode ? kAttackExponential : 0;
-  channel.voice.adsr_lower =
-      ReplaceField(channel.voice.adsr_lower, kAttackExponential, mode);
-  channel.voice.dirty_flags |= kAttackModeDirty;
+  ApplyAttackCurve(channel, operands[0] == kExponentialIncreaseMode);
   return Applied(1);
 }
 
 // decomp: SLUS_010.40 SoundVM_BB_SustainMode (src/SLUS_010.40/25AC.c:6017)
 CommandResult SetSustainMode(ChannelState& channel, Operands operands) {
   if (operands.empty()) return Truncated();
-  std::uint16_t mode = 0;
-  if (operands[0] == kLinearDecreaseMode) {
-    mode = kSustainDecreasing;
-  } else if (operands[0] == kExponentialIncreaseMode) {
-    mode = kSustainExponential;
-  } else if (operands[0] == kExponentialDecreaseMode) {
-    mode = kSustainExponential | kSustainDecreasing;
-  }
-  channel.voice.adsr_upper =
-      ReplaceField(channel.voice.adsr_upper, kSustainModeMask, mode);
-  channel.voice.dirty_flags |= kSustainModeDirty;
+  ApplySustainCurve(channel,
+                    operands[0] == kExponentialIncreaseMode ||
+                        operands[0] == kExponentialDecreaseMode,
+                    operands[0] == kLinearDecreaseMode ||
+                        operands[0] == kExponentialDecreaseMode);
   return Applied(1);
 }
 
 // decomp: SLUS_010.40 SoundVM_BF_ReleaseMode (src/SLUS_010.40/25AC.c:6036)
 CommandResult SetReleaseMode(ChannelState& channel, Operands operands) {
   if (operands.empty()) return Truncated();
-  const std::uint16_t mode =
-      operands[0] == kExponentialDecreaseMode ? kReleaseExponential : 0;
-  channel.voice.adsr_upper =
-      ReplaceField(channel.voice.adsr_upper, kReleaseExponential, mode);
-  channel.voice.dirty_flags |= kReleaseModeDirty;
+  ApplyReleaseCurve(channel, operands[0] == kExponentialDecreaseMode);
   return Applied(1);
 }
 

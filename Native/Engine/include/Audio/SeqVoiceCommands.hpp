@@ -185,6 +185,7 @@ enum class CommandStatus : std::uint8_t {
   kNegativeDelay,
   kEffectDelayUnsupported,
   kNoiseClockOutOfRange,
+  kEnvelopeValueOutOfRange,
 };
 
 // What a command did and how many operand bytes it consumed. A truncated

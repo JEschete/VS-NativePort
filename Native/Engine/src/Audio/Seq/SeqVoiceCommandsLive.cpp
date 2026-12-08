@@ -210,6 +210,8 @@ const char* RefusalReason(CommandStatus status) {
       return "sound-effect oscillators require zero delay";
     case CommandStatus::kNoiseClockOutOfRange:
       return "a resolved noise clock must be between 0 and 63";
+    case CommandStatus::kEnvelopeValueOutOfRange:
+      return "a resolved envelope value exceeds its field domain";
     case CommandStatus::kApplied:
       break;
   }

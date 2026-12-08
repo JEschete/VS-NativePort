@@ -22,6 +22,7 @@
 #include "Audio/SeqModulationCommands.hpp"
 #include "Audio/SeqVoiceCommands.hpp"
 #include "Audio/SeqVoiceCommandsLive.hpp"
+#include "Audio/VoiceEngine.hpp"
 #include "Audio/VoiceOutput.hpp"
 #include "Content/ModuleData.hpp"
 #include "Core/Log.hpp"
@@ -849,6 +850,20 @@ struct RateCase {
   std::uint32_t dirty;
 };
 
+struct ResolvedEnvelopeCase {
+  CommandStatus (*apply)(ChannelState&, std::uint16_t);
+  PlainCommand source;
+  std::uint16_t maximum;
+};
+
+constexpr std::array<ResolvedEnvelopeCase, 5> kResolvedEnvelopeCases{{
+    {Seq::ApplyAttackRate, Seq::SetAttackRate, 127},
+    {Seq::ApplyDecayRate, Seq::SetDecayRate, 15},
+    {Seq::ApplySustainLevel, Seq::SetSustainLevel, 15},
+    {Seq::ApplySustainRate, Seq::SetSustainRate, 127},
+    {Seq::ApplyReleaseRate, Seq::SetReleaseRate, 31},
+}};
+
 // Operand bits beyond each field are not masked and reach the next field.
 std::span<const RateCase> EnvelopeRateCases() {
   static constexpr std::array<RateCase, 6> kCases{{
@@ -927,6 +942,109 @@ TEST_CASE("Envelope mode commands map sequence modes to SPU mode bits",
           std::pair(entry.attack, entry.release));
     CHECK(channel.voice.dirty_flags == 0x700);
   }
+}
+
+TEST_CASE("Resolved envelope fields retain endpoint values and command flags",
+          "[audio-seq-voices][native-sound-envelope][audio]") {
+  for (const auto& entry : kResolvedEnvelopeCases) {
+    for (const auto value : std::array<std::uint16_t, 2>{0, entry.maximum}) {
+      ChannelState channel = SampleChannel();
+      ChannelState expected = channel;
+      CHECK(entry.source(expected, Bytes(value)) == Seq::Applied(1));
+      CHECK(entry.apply(channel, value) == CommandStatus::kApplied);
+      CHECK(channel == expected);
+    }
+  }
+}
+
+TEST_CASE("Resolved envelope fields reject overflow instead of spilling",
+          "[audio-seq-voices][native-sound-envelope][audio]") {
+  for (const auto& entry : kResolvedEnvelopeCases) {
+    for (const auto value : std::array<std::uint16_t, 2>{
+             static_cast<std::uint16_t>(entry.maximum + 1), 65535}) {
+      ChannelState channel = SampleChannel();
+      const ChannelState before = channel;
+      CHECK(entry.apply(channel, value) ==
+            CommandStatus::kEnvelopeValueOutOfRange);
+      CHECK(channel == before);
+    }
+  }
+}
+
+TEST_CASE("Resolved combined envelope changes validate both fields first",
+          "[audio-seq-voices][native-sound-envelope][audio]") {
+  ChannelState channel = SampleChannel();
+  const ChannelState before = channel;
+  for (const auto& [decay, sustain] :
+       std::array<std::pair<std::uint16_t, std::uint16_t>, 3>{
+           {{16, 0}, {0, 16}, {65535, 65535}}}) {
+    CHECK(Seq::ApplyDecayAndSustain(channel, decay, sustain) ==
+          CommandStatus::kEnvelopeValueOutOfRange);
+    CHECK(channel == before);
+  }
+  ChannelState expected = channel;
+  CHECK(Seq::SetDecayAndSustain(expected, Bytes(3, 5)) == Seq::Applied(2));
+  CHECK(Seq::ApplyDecayAndSustain(channel, 3, 5) == CommandStatus::kApplied);
+  CHECK(channel == expected);
+}
+
+TEST_CASE("Resolved envelope curves expose direction without source mode codes",
+          "[audio-seq-voices][native-sound-envelope][audio]") {
+  for (const bool exponential : {false, true}) {
+    for (const bool decreasing : {false, true}) {
+      ChannelState channel = SampleChannel();
+      const auto flags = channel.update_flags;
+      channel.voice.dirty_flags = 0;
+      Seq::ApplyAttackCurve(channel, exponential);
+      Seq::ApplySustainCurve(channel, exponential, decreasing);
+      Seq::ApplyReleaseCurve(channel, exponential);
+      const auto envelope = VS::Audio::DecodeAkaoEnvelope(
+          channel.voice.adsr_lower, channel.voice.adsr_upper);
+      const std::array curves{
+          envelope.attack.exponential, envelope.sustain.exponential,
+          envelope.sustain.decreasing, envelope.release.exponential};
+      CHECK(curves ==
+            std::array{exponential, exponential, decreasing, exponential});
+      CHECK(channel.voice.dirty_flags == 0x700);
+      CHECK(channel.update_flags == flags);
+    }
+  }
+}
+
+TEST_CASE("Resolved attack controls hold and growth in the native envelope",
+          "[audio-seq-voices][native-sound-envelope][audio]") {
+  ChannelState channel;
+  REQUIRE(Seq::ApplyAttackRate(channel, 127) == CommandStatus::kApplied);
+  VS::Audio::VoiceEnvelope envelope;
+  envelope.Start(VS::Audio::DecodeAkaoEnvelope(channel.voice.adsr_lower,
+                                               channel.voice.adsr_upper));
+  for (int frame = 0; frame < 64; ++frame) envelope.Advance();
+  CHECK(envelope.Level() == 0);
+  REQUIRE(Seq::ApplyAttackRate(channel, 0) == CommandStatus::kApplied);
+  envelope.Start(VS::Audio::DecodeAkaoEnvelope(channel.voice.adsr_lower,
+                                               channel.voice.adsr_upper));
+  for (int frame = 0; frame < 4; ++frame) envelope.Advance();
+  CHECK(envelope.Level() == 32767);
+}
+
+TEST_CASE("Resolved release controls hold and finish in the native envelope",
+          "[audio-seq-voices][native-sound-envelope][audio]") {
+  ChannelState channel;
+  REQUIRE(Seq::ApplyReleaseRate(channel, 31) == CommandStatus::kApplied);
+  VS::Audio::VoiceEnvelope envelope;
+  envelope.Start(VS::Audio::DecodeAkaoEnvelope(channel.voice.adsr_lower,
+                                               channel.voice.adsr_upper));
+  for (int frame = 0; frame < 4; ++frame) envelope.Advance();
+  CHECK(envelope.Level() == 32767);
+  envelope.Release();
+  for (int frame = 0; frame < 2; ++frame) envelope.Advance();
+  CHECK(envelope.Level() == 32767);
+  REQUIRE(Seq::ApplyReleaseRate(channel, 0) == CommandStatus::kApplied);
+  envelope.Configure(VS::Audio::DecodeAkaoEnvelope(channel.voice.adsr_lower,
+                                                   channel.voice.adsr_upper));
+  for (int frame = 0; frame < 2; ++frame) envelope.Advance();
+  CHECK(envelope.Finished());
+  CHECK(envelope.Level() == 0);
 }
 
 TEST_CASE("Resolved vibrato accepts independent delay and fractional depth",

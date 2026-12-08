@@ -107,6 +107,26 @@ adapters alone add one tick and expand zero to 257. Existing voice-mode
 permissions, update flags, timer consumers and disable/reset behavior remain.
 Random-pitch depth also accepts the current 16-bit channel value directly.
 
+## Resolved envelopes
+
+Envelope controls accept separate rate/level values and explicit exponential
+curve/decreasing-direction booleans, not source mode numbers. Their current
+channel-field domains are attack/sustain rate 0-127, decay rate/sustain level
+0-15, and release rate 0-31. Invalid values refuse without changing the channel;
+combined decay/level changes validate both fields before applying either.
+Dirty and override flags retain the existing command behavior.
+
+These are the current envelope engine's discrete rate values, not SFZ seconds:
+attack/sustain split into shift `rate / 4` and step `rate % 4`; decay/release
+use the rate as shift. Sustain level maps to
+`min((level + 1) * 2048, 32767)`. Attack/sustain rate 127 and release rate 31
+hold their phase. Source adapters alone retain unmasked operand spill into
+neighboring fields and translate source mode numbers into curve/direction.
+
+The channel still stores packed envelope words for the existing voice-output
+adapter. These resolved controls do not retire that compatibility state or
+define the native event authoring schema.
+
 ## Adoption boundary
 
 These are [#199](https://github.com/JEschete/VS-NativePort/issues/199) /
