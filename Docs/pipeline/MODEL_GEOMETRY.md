@@ -65,13 +65,30 @@ locations/sizes rather than publishing provenance as native resource selectors.
 Invalid reserved-field domains leave the record unchanged. This supplied-input
 operation does not initialize animation/joint state or acquire textures.
 
+The existing live asset queue also accepts supplied
+`ActorAssetRequest::native_model` documents. It binds an empty owned actor slot,
+applies the named layout and tagged-joint defaults, retains the embedded native
+bank and acquires/uploads its own texture. A cold load stages, binds and finishes
+on separate updates; an identical resident definition reuses its resource in
+one update. Native mesh counts stay in owned geometry, not narrowed source
+mirrors. Shared definitions retain independent pose/vertex state and the
+request's template identity.
+
+The existing resource registry owns the immutable document and its texture
+lease; each instance also holds its own texture references. Cancellation and
+failed publication release the exact record bound by that request, even after
+another record occupies its slot. Resource reset retires resource leases; actor
+owners still release their instances. A retained resource from an earlier reset
+epoch cannot release a new epoch's lease.
+
 This is a [#199](https://github.com/JEschete/VS-NativePort/issues/199)
-consumer prerequisite, not automatic body loading or complete actor assembly.
-The caller still initializes the record and owns texture placement. Texture
-leases, borrowing/reload, joint initialization, model sounds and
-body/archetype request producers remain to integrate. The SHP compatibility
-bridge remains active; supplied native geometry is not authored-enemy gameplay
-acceptance.
+supplied-input adoption slice, not automatic body/archetype loading or complete
+actor assembly. Borrowed textures, Ashley's texture-only reload and model-local
+sound programs are explicitly refused by this path until adopted; raw embedded
+sequence bytes are also refused rather than reconstructed. Their typed
+integration and automatic body/archetype request producers remain open. The SHP
+compatibility bridge remains active. Supplied native-body tests are not
+authored-enemy gameplay acceptance.
 
 ## Owned live weapon geometry
 

@@ -95,6 +95,8 @@ class ActorModelResource;
 class WeaponModelResource;
 class ActorSequenceResource;
 struct WepModelDocument;
+struct ShpModelDocument;
+struct ShpLayout;
 struct SeqFile;
 struct SeqBank;
 enum class ActorSequenceKind : std::uint8_t;
@@ -116,6 +118,7 @@ struct ActorAssetRequest {
   AssetAddress destination = AssetAddress::kNone;
   AssetAddress data = AssetAddress::kNone;
   ActorModelResourceRef shared_model{};
+  std::shared_ptr<const ShpModelDocument> native_model{};
   WeaponModelResourceRef shared_weapon{};
   std::shared_ptr<const WepModelDocument> native_weapon{};
   ActorSequenceResourceRef shared_sequence{};
@@ -574,6 +577,23 @@ class ActorAssetHost {
   virtual ActorAssetRecord LoadActor(int slot) const = 0;
   virtual void StoreActor(int slot, const ActorAssetRecord& record) = 0;
   virtual ActorModelResourceRef FindActorResource(int model) const = 0;
+  virtual ActorModelResourceRef FindNativeActorResource(
+      const std::shared_ptr<const ShpModelDocument>& /*definition*/) const {
+    return {};
+  }
+  virtual bool BindNativeActorGeometry(
+      int target, std::shared_ptr<const ShpModelDocument> definition,
+      std::uint8_t texture_v) {
+    static_cast<void>(definition);
+    static_cast<void>(texture_v);
+    Refuse("native actor geometry is unsupported", target);
+    return false;
+  }
+  virtual bool WriteNativeActorLayout(int target, const ShpLayout& layout) {
+    static_cast<void>(layout);
+    Refuse("native actor layout is unsupported", target);
+    return false;
+  }
   virtual bool BindActorResource(int target,
                                  const ActorModelResourceRef& resource) = 0;
   virtual void WriteActorTextureLayout(int slot,

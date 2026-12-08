@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <utility>
@@ -15,8 +16,11 @@
 #include "Actors/ActorGeometry.hpp"
 #include "Actors/ActorRecord.hpp"
 #include "Actors/AnimationControlLive.hpp"
+#include "Actors/AnimationPoseLive.hpp"
+#include "Actors/AppearanceLiveState.hpp"
 #include "Actors/ModelDrawingLive.hpp"
 #include "Actors/ModelRenderingLiveState.hpp"
+#include "Actors/NativeAnimationLive.hpp"
 #include "Actors/SequencePlayback.hpp"
 #include "Actors/SkeletonLive.hpp"
 #include "Actors/SkeletonLiveState.hpp"
@@ -33,6 +37,7 @@
 #include "Render/ModelMesh.hpp"
 #include "Render/ModelWorkspace.hpp"
 #include "Render/Render.hpp"
+#include "Render/Textures.hpp"
 #include "TestSupport/ModelFixtures.hpp"
 
 namespace {
@@ -575,7 +580,315 @@ class LiveBodyGeometryWorld {
   VS::Core::Math::PerspectiveProjection saved_projection_ =
       VS::Core::Gte::SharedProjection();
 };
+
+class LiveBodyQueueWorld : public LiveBodyGeometryWorld {
+ public:
+  static constexpr VS::Content::ActorAssetOwner kOwner{.value = 199};
+  LiveBodyQueueWorld() {
+    VS::Content::ClearLiveActorAssetQueue();
+    VS::Content::ResetLiveActorAssetResources();
+    active = this;
+    for (std::size_t index = 0; index < actors.size(); ++index) {
+      VS::Actors::actorRecords[kFirstSlot + index] = nullptr;
+    }
+    std::ranges::fill(Render::legacyActorTextureSlots, Render::TextureSlot{});
+    VS::Actors::roomActorScale.vx = 4096;
+  }
+  ~LiveBodyQueueWorld() {
+    VS::Content::ClearLiveActorAssetQueue();
+    for (const auto ticket : tickets_) {
+      VS::Content::ForgetLiveActorAsset(ticket);
+    }
+    for (std::size_t index = 0; index < actors.size(); ++index) {
+      VS::Content::DiscardLiveActorModel(kFirstSlot + static_cast<int>(index),
+                                         &actors[index]);
+    }
+    VS::Content::ResetLiveActorAssetResources();
+    std::ranges::copy(saved_textures_, Render::legacyActorTextureSlots);
+    VS::Actors::roomActorScale = saved_room_scale_;
+    active = nullptr;
+  }
+  LiveBodyQueueWorld(const LiveBodyQueueWorld&) = delete;
+  LiveBodyQueueWorld& operator=(const LiveBodyQueueWorld&) = delete;
+  LiveBodyQueueWorld(LiveBodyQueueWorld&&) = delete;
+  LiveBodyQueueWorld& operator=(LiveBodyQueueWorld&&) = delete;
+
+  static VS::Content::AssetAddress Memory(VS::Content::ActorAssetOwner owner,
+                                          VS::Content::ActorRecordTable table,
+                                          int slot) {
+    if (active == nullptr || owner != kOwner ||
+        table != VS::Content::ActorRecordTable::kActor || slot < kFirstSlot ||
+        slot >= kFirstSlot + 2) {
+      return VS::Content::AssetAddress::kNone;
+    }
+    // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange)
+    return static_cast<VS::Content::AssetAddress>(
+        reinterpret_cast<std::uintptr_t>(&active->actors[slot - kFirstSlot]));
+  }
+  VS::Content::ActorAssetTicket Submit(
+      std::shared_ptr<const VS::Content::ShpModelDocument> definition,
+      std::int8_t slot = kFirstSlot, std::int16_t model = 9) {
+    const VS::Content::ActorAssetRequest request{
+        .kind = static_cast<std::uint8_t>(
+            VS::Content::ActorAssetKind::kActorModelLoad),
+        .target_slot = slot,
+        .model_id = model,
+        .native_model = std::move(definition)};
+    const auto ticket =
+        VS::Content::SubmitLiveActorAsset(request, kOwner, &Memory);
+    if (!ticket) throw std::logic_error("native body request refused");
+    tickets_.push_back(*ticket);
+    return *ticket;
+  }
+  void Complete(VS::Content::ActorAssetTicket ticket) {
+    for (int tick = 0; tick < 4; ++tick) {
+      VS::Content::UpdateLiveActorAssetQueue();
+    }
+    REQUIRE(VS::Content::LiveActorAssetCompletion(ticket).outcome ==
+            VS::Content::ActorAssetOutcome::kLoaded);
+  }
+  static std::shared_ptr<VS::Content::ShpModelDocument> Model() {
+    auto definition = Definition(257);
+    auto& shp = definition->shp;
+    shp.bones[1].tag = 3;
+    shp.bones[1].joint_init = 123;
+    shp.layout.collision_radius = 55;
+    shp.layout.texture_scroll_bounds[0].initial_step_x = 255;
+    VS::Content::ShpTexture texture;
+    texture.width_byte = 4;
+    texture.height_byte = 32;
+    texture.palette_words = 16;
+    texture.palettes.resize(32, 0x7FFF);
+    texture.pixels.resize(std::size_t{texture.RowBytes()} * texture.Height(),
+                          1);
+    shp.texture = std::move(texture);
+    return definition;
+  }
+
+ private:
+  static inline LiveBodyQueueWorld* active = nullptr;
+  std::array<Render::TextureSlot, VS::Content::kActorTextureSlots>
+      saved_textures_ = std::to_array(Render::legacyActorTextureSlots);
+  std::vector<VS::Content::ActorAssetTicket> tickets_;
+  VS::Core::Gte::VECTOR saved_room_scale_ = VS::Actors::roomActorScale;
+};
+
+void CheckQueuedBodyDrawing(LiveBodyQueueWorld& world) {
+  auto& actor = world.actors[0];
+  CHECK(actor.pose.bone_keys[VS::Actors::kRootPoseKey].vx == 2);
+  VS::Actors::UpdateLiveActorAnimationBlend(&actor);
+  REQUIRE(VS::Actors::BuildLiveActorModelPose(actor, world.camera));
+  REQUIRE(Render::ProjectLiveActorModel(actor, actor.bone_matrices));
+  Render::DrawLiveActorFlatPolygons(actor, {128, 128, 128, 0});
+  CHECK(
+      static_cast<std::uint32_t*>(Render::FrameScratchpad().primitive_cursor) -
+          world.primitives.data() ==
+      std::ptrdiff_t{257} * 8);
+}
 }  // namespace
+
+TEST_CASE("Native body queues publish geometry layout and tagged joints",
+          "[native-body-queue]") {
+  LiveBodyQueueWorld world;
+  const auto definition = LiveBodyQueueWorld::Model();
+  CHECK_FALSE(VS::Content::EncodeShp(definition->shp).has_value());
+  const auto ticket = world.Submit(definition);
+  VS::Content::UpdateLiveActorAssetQueue();
+  CHECK(VS::Actors::actorRecords[world.kFirstSlot] == nullptr);
+  VS::Content::UpdateLiveActorAssetQueue();
+  CHECK(VS::Content::LiveActorAssetCompletion(ticket).outcome ==
+        VS::Content::ActorAssetOutcome::kPending);
+  world.Complete(ticket);
+  CHECK(world.actors[0].instance.model == nullptr);
+  CHECK(world.State().resource->mesh.groups.size() == 257);
+  CHECK(world.actors[0].collision_radius == 55);
+  std::array<std::uint16_t, VS::Content::kActorJointSlots> joints{};
+  std::memcpy(joints.data(), world.actors[0].joint_slots, sizeof joints);
+  CHECK(joints[0] == 123);
+  CHECK(joints[1] == 0);
+}
+
+TEST_CASE("Native body queue resources share leases but not mutable geometry",
+          "[native-body-queue]") {
+  LiveBodyQueueWorld world;
+  const auto definition = LiveBodyQueueWorld::Model();
+  world.Complete(world.Submit(definition));
+  const auto texture = world.actors[0].texture_slot;
+  CHECK(Render::legacyActorTextureSlots[texture].reference_count == 2);
+  const auto peer = world.Submit(definition, world.kFirstSlot + 1);
+  VS::Content::UpdateLiveActorAssetQueue();
+  REQUIRE(VS::Content::LiveActorAssetCompletion(peer).outcome ==
+          VS::Content::ActorAssetOutcome::kLoaded);
+  CHECK(Render::legacyActorTextureSlots[texture].reference_count == 3);
+  CHECK(world.State().resource == world.State(1).resource);
+  world.State().vertices[0].x += 1;
+  CHECK(world.State().vertices[0].x != world.State(1).vertices[0].x);
+  REQUIRE(VS::Content::ReleaseLiveActorModel(world.kFirstSlot, false) == 0);
+  CHECK(Render::legacyActorTextureSlots[texture].reference_count == 2);
+  REQUIRE(VS::Content::ReleaseLiveActorModel(world.kFirstSlot + 1, false) == 0);
+  CHECK(Render::legacyActorTextureSlots[texture].reference_count == 0);
+}
+
+TEST_CASE("Native body refusal unwinds a reserved texture and owned record",
+          "[native-body-queue]") {
+  LiveBodyQueueWorld world;
+  auto definition = LiveBodyQueueWorld::Model();
+  definition->shp.bones[1].parent = 1;
+  const auto ticket = world.Submit(definition);
+  VS::Content::UpdateLiveActorAssetQueue();
+  VS::Content::UpdateLiveActorAssetQueue();
+  CHECK(VS::Content::LiveActorAssetCompletion(ticket).outcome ==
+        VS::Content::ActorAssetOutcome::kFailed);
+  CHECK(VS::Actors::actorRecords[world.kFirstSlot] == nullptr);
+  CHECK(std::ranges::all_of(
+      Render::legacyActorTextureSlots,
+      [](const auto& slot) { return slot.reference_count == 0; }));
+}
+
+TEST_CASE(
+    "Native body cancellation releases its staged texture and can reenter",
+    "[native-body-queue][asset-ownership]") {
+  LiveBodyQueueWorld world;
+  const auto definition = LiveBodyQueueWorld::Model();
+  const auto ticket = world.Submit(definition);
+  VS::Content::UpdateLiveActorAssetQueue();
+  VS::Content::UpdateLiveActorAssetQueue();
+  const auto texture = world.actors[0].texture_slot;
+  REQUIRE(Render::legacyActorTextureSlots[texture].reference_count == 1);
+  REQUIRE(VS::Content::CancelLiveActorAssetRequests(world.kOwner));
+  CHECK(VS::Content::LiveActorAssetCompletion(ticket).outcome ==
+        VS::Content::ActorAssetOutcome::kCancelled);
+  CHECK(VS::Actors::actorRecords[world.kFirstSlot] == nullptr);
+  CHECK(Render::legacyActorTextureSlots[texture].reference_count == 0);
+  world.Complete(world.Submit(definition));
+  CHECK(Render::legacyActorTextureSlots[texture].reference_count == 2);
+}
+
+TEST_CASE("Native body staging cannot publish to a displaced owner",
+          "[native-body-queue][asset-ownership]") {
+  VS::Actors::ActorRecord replacement{};
+  LiveBodyQueueWorld world;
+  const auto ticket = world.Submit(LiveBodyQueueWorld::Model());
+  const int updates = GENERATE(1, 2);
+  for (int tick = 0; tick < updates; ++tick) {
+    VS::Content::UpdateLiveActorAssetQueue();
+  }
+  const auto texture = world.actors[0].texture_slot;
+  VS::Actors::actorRecords[world.kFirstSlot] = &replacement;
+  VS::Content::UpdateLiveActorAssetQueue();
+  CHECK(VS::Content::LiveActorAssetCompletion(ticket).outcome ==
+        VS::Content::ActorAssetOutcome::kFailed);
+  CHECK(VS::Actors::actorRecords[world.kFirstSlot] == &replacement);
+  CHECK(VS::Actors::LiveActorGeometry(replacement) == nullptr);
+  CHECK(Render::legacyActorTextureSlots[texture].reference_count == 0);
+}
+
+TEST_CASE(
+    "Native body reset retires leases without later releasing a new epoch",
+    "[native-body-queue][asset-ownership]") {
+  LiveBodyQueueWorld world;
+  const auto definition = LiveBodyQueueWorld::Model();
+  world.Complete(world.Submit(definition));
+  auto retained = VS::Content::LiveActorModelResource(world.kFirstSlot);
+  const auto texture = world.actors[0].texture_slot;
+  REQUIRE(retained != nullptr);
+  VS::Content::DiscardLiveActorModel(world.kFirstSlot, &world.actors[0]);
+  VS::Content::ResetLiveActorAssetResources();
+  CHECK(Render::legacyActorTextureSlots[texture].reference_count == 0);
+  world.Complete(world.Submit(definition, world.kFirstSlot + 1));
+  CHECK(Render::legacyActorTextureSlots[texture].reference_count == 2);
+  retained.reset();
+  CHECK(Render::legacyActorTextureSlots[texture].reference_count == 2);
+}
+
+TEST_CASE("Cancelling a displaced native body leaves the foreign actor intact",
+          "[native-body-queue][asset-ownership]") {
+  VS::Actors::ActorRecord replacement{};
+  LiveBodyQueueWorld world;
+  const auto ticket = world.Submit(LiveBodyQueueWorld::Model());
+  VS::Content::UpdateLiveActorAssetQueue();
+  VS::Content::UpdateLiveActorAssetQueue();
+  const auto texture = world.actors[0].texture_slot;
+  VS::Actors::actorRecords[world.kFirstSlot] = &replacement;
+  REQUIRE(VS::Content::CancelLiveActorAssetRequests(world.kOwner));
+  CHECK(VS::Content::LiveActorAssetCompletion(ticket).outcome ==
+        VS::Content::ActorAssetOutcome::kCancelled);
+  CHECK(VS::Actors::actorRecords[world.kFirstSlot] == &replacement);
+  CHECK(Render::legacyActorTextureSlots[texture].reference_count == 0);
+}
+
+TEST_CASE("Native body queue reports unsupported source components",
+          "[native-body-queue]") {
+  LiveBodyQueueWorld world;
+  auto definition = LiveBodyQueueWorld::Model();
+  SECTION("borrowed source texture") {
+    definition->shp.texture.reset();
+    definition->shp.lender = 9;
+  }
+  SECTION("model sound program bytes") {
+    definition->shp.sound = {std::byte{1}};
+  }
+  SECTION("raw embedded sequence") {
+    definition->shp.sequence = {std::byte{1}};
+  }
+  const auto ticket = world.Submit(definition);
+  VS::Content::UpdateLiveActorAssetQueue();
+  CHECK(VS::Content::LiveActorAssetCompletion(ticket).outcome ==
+        VS::Content::ActorAssetOutcome::kFailed);
+  CHECK(VS::Actors::actorRecords[world.kFirstSlot] == nullptr);
+}
+
+TEST_CASE("Native body reuse retains template identity and observes edits",
+          "[native-body-queue]") {
+  LiveBodyQueueWorld world;
+  const auto first = LiveBodyQueueWorld::Model();
+  world.Complete(world.Submit(first));
+  SECTION("same body different template") {
+    world.Complete(world.Submit(first, world.kFirstSlot + 1, 10));
+    CHECK(world.State().resource == world.State(1).resource);
+    CHECK(world.actors[0].model_id == 9);
+    CHECK(world.actors[1].model_id == 10);
+  }
+  SECTION("changed body same ID") {
+    auto second = std::make_shared<VS::Content::ShpModelDocument>(*first);
+    second->shp.bones[0].length += 10;
+    world.Complete(world.Submit(second, world.kFirstSlot + 1));
+    CHECK(world.State().resource != world.State(1).resource);
+    CHECK(world.State(1).resource->definition->shp.bones[0].length == 130);
+  }
+}
+
+TEST_CASE("Native body initialization retains its owned embedded bank",
+          "[native-body-queue]") {
+  LiveBodyQueueWorld world;
+  auto definition = LiveBodyQueueWorld::Model();
+  VS::Content::SeqBank bank;
+  bank.motion = {
+      VS::Content::SeqUnread{std::vector<std::byte>(65536)},
+      VS::Content::SeqTrack{.start = VS::Content::SeqStart::kVector,
+                            .initial = {2, 4, 6},
+                            .commands = {{.frames = 7, .axes = {2, 0, 0}}}}};
+  bank.clips = {{.length = 8,
+                 .base = std::nullopt,
+                 .events = std::nullopt,
+                 .root = VS::Content::SeqOwn{1},
+                 .travel = std::nullopt,
+                 .rotations = {VS::Content::SeqOwn{1}, VS::Content::SeqOwn{1}},
+                 .scales = std::nullopt}};
+  bank.map = {0};
+  definition->embedded_sequence = std::move(bank);
+  world.Complete(world.Submit(definition));
+  const auto* animation = VS::Actors::LiveNativeAnimation(world.actors[0]);
+  REQUIRE(animation != nullptr);
+  if (animation == nullptr) return;
+  const auto& embedded = animation->banks[static_cast<std::size_t>(
+      VS::Content::ActorSequenceKind::kEmbedded)];
+  CHECK(embedded.get() == &*definition->embedded_sequence);
+  CHECK(world.actors[0].owned_sequence == nullptr);
+  CheckQueuedBodyDrawing(world);
+  world.Complete(world.Submit(definition, world.kFirstSlot + 1));
+  CHECK(VS::Actors::LiveNativeAnimation(world.actors[1]) != animation);
+}
 
 TEST_CASE(
     "Live native body geometry draws past source counts without model bytes",

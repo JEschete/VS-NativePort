@@ -39,15 +39,20 @@ class ActorModelResource final {
       : definition_(definition),
         geometry_(geometry.begin(), geometry.end()),
         embedded_sequence_(std::move(embedded_sequence)) {
-    definition_.model = AssetAddress::kNone;
-    definition_.owned_sequence = AssetAddress::kNone;
-    definition_.common_sequence = AssetAddress::kNone;
-    definition_.battle_sequence = AssetAddress::kNone;
-    definition_.shared_sequences.fill(AssetAddress::kNone);
-    definition_.slot = 0;
-    definition_.companion_slot = 0;
-    definition_.companion = {};
+    ClearInstanceFields();
     for (std::size_t i = 0; i < layout_.size(); ++i) layout_[i] = layout[i];
+  }
+
+  ActorModelResource(ActorAssetRecord definition,
+                     std::shared_ptr<const ShpModelDocument> native_definition)
+      : definition_(definition),
+        native_definition_(std::move(native_definition)) {
+    ClearInstanceFields();
+  }
+
+  [[nodiscard]] const std::shared_ptr<const ShpModelDocument>&
+  NativeDefinition() const {
+    return native_definition_;
   }
 
   [[nodiscard]] const ActorAssetRecord& Definition() const {
@@ -63,10 +68,22 @@ class ActorModelResource final {
   }
 
  private:
+  void ClearInstanceFields() {
+    definition_.model = AssetAddress::kNone;
+    definition_.owned_sequence = AssetAddress::kNone;
+    definition_.common_sequence = AssetAddress::kNone;
+    definition_.battle_sequence = AssetAddress::kNone;
+    definition_.shared_sequences.fill(AssetAddress::kNone);
+    definition_.slot = 0;
+    definition_.companion_slot = 0;
+    definition_.companion = {};
+  }
+
   ActorAssetRecord definition_;
   std::vector<std::byte> geometry_;
   std::array<std::byte, kActorTextureLayoutBytes> layout_{};
   std::shared_ptr<const ActorSequenceResource> embedded_sequence_;
+  std::shared_ptr<const ShpModelDocument> native_definition_;
 };
 
 class WeaponModelResource final {

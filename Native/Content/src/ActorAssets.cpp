@@ -14,6 +14,7 @@
 
 #include "Content/ActorAssetResources.hpp"
 #include "Content/SeqFile.hpp"
+#include "Content/ShpModelFiles.hpp"
 #include "Content/WepModelFiles.hpp"
 #include "Core/Memory/WordCopy.hpp"
 
@@ -1320,7 +1321,19 @@ int StartActorModelFileRead(ActorAssetHost& host, ActorAssetLoadState& state,
 }
 
 // The joint slots each tagged bone starts (30DB0.c:1352-1360).
-void ResetActorJoints(ActorAssetHost& host, ActorAssetRecord& actor) {
+void ResetActorJoints(ActorAssetHost& host, ActorAssetRecord& actor,
+                      const ActorAssetRequest& request) {
+  if (request.native_model) {
+    for (const auto& bone : request.native_model->shp.bones) {
+      if (bone.tag >= kFirstJointTag && bone.tag < kJointTagEnd) {
+        const auto joint =
+            static_cast<std::size_t>(bone.tag - kFirstJointTag) * 2U;
+        actor.joint_slots[joint] = bone.joint_init;
+        actor.joint_slots[joint + 1] = 0;
+      }
+    }
+    return;
+  }
   const std::size_t bytes = std::size_t{actor.bone_count} * kShpBoneBytes;
   const std::span<std::byte> bones =
       host.Bytes(AdvanceAddress(actor.model, kShpModelHeaderBytes), bytes);
@@ -1376,7 +1389,7 @@ void ResetActorRecordFields(ActorAssetHost& host, ActorAssetRecord& actor,
   actor.base_color = kInitialBaseColor;
   actor.tint = kInitialTint;
   actor.scale = host.RoomActorScale();
-  ResetActorJoints(host, actor);
+  ResetActorJoints(host, actor, request);
   for (std::size_t i = 0; i < actor.texture_scroll.size(); ++i) {
     const ActorTextureScrollBounds& bounds = actor.texture_scroll_bounds[i];
     actor.texture_scroll[i] = {
@@ -1509,6 +1522,9 @@ int CompleteActorModel(ActorAssetHost& host, ActorAssetLoadState& state,
 // (30DB0.c:1250-1288).
 int ResumeActorModel(ActorAssetHost& host, ActorAssetLoadState& state,
                      const ActorAssetRequest& request) {
+  if (request.native_model) {
+    return CompleteActorModel(host, state, request);
+  }
   const int target = TargetSlot(request);
   const ActorAssetRecord actor = host.LoadActor(target);
   const int count =
@@ -1588,8 +1604,12 @@ int CopySharedActorModel(ActorAssetHost& host, ActorAssetLoadState& state,
     }
   }
   actor.placement = request.placement;
-  state.model_palette_words =
-      actor.is_8bit_texture ? kHeaderBitPaletteWords : kPlainPaletteWords;
+  if (request.native_model) {
+    actor.model_id = static_cast<std::uint16_t>(request.model_id);
+  }
+  state.model_palette_words = request.native_model    ? actor.palette_words
+                              : actor.is_8bit_texture ? kHeaderBitPaletteWords
+                                                      : kPlainPaletteWords;
   host.StoreActor(target, actor);
   const int result = CompleteActorModel(host, state, request);
   if (result == kAssetDone) {
@@ -1604,6 +1624,35 @@ int CopySharedActorModel(ActorAssetHost& host, ActorAssetLoadState& state,
 }  // namespace
 
 namespace {
+bool ValidateNativeActorRequest(ActorAssetHost& host,
+                                const ActorAssetRequest& request) {
+  const auto& shp = request.native_model->shp;
+  if (request.data != AssetAddress::kNone || !shp.sequence.empty() ||
+      request.model_id < 0 || request.native_weapon ||
+      request.native_sequence || request.shared_weapon ||
+      request.shared_sequence ||
+      (request.target_slot == 0 && request.model_id == kAshleyTextureModelId)) {
+    host.Refuse("native actor request source or texture-only reload",
+                request.target_slot);
+    return false;
+  }
+  if (!shp.texture || !shp.sound.empty()) {
+    host.Refuse(
+        "native borrowed textures and model sound programs are not yet adopted",
+        request.target_slot);
+    return false;
+  }
+  if (auto valid = ValidateShp(shp); !valid) {
+    host.Refuse(valid.error().c_str(), request.target_slot);
+    return false;
+  }
+  if (!std::in_range<std::uint8_t>(shp.bones.size())) {
+    host.Refuse("native actor bone count", request.target_slot);
+    return false;
+  }
+  return true;
+}
+
 // The first free run of `count` actor texture slots in [first, end)
 // (30DB0.c:1180-1222); nullopt when the original falls back.
 std::optional<int> FindFreeActorTextureSlots(const ActorAssetHost& host,
@@ -1640,6 +1689,97 @@ std::optional<int> FindFreeActorTextureSlots(const ActorAssetHost& host,
     }
   }
   return std::nullopt;
+}
+
+int PlaceNativeActorTexture(ActorAssetHost& host, ActorAssetLoadState& state,
+                            const ActorAssetRequest& request) {
+  const int target = TargetSlot(request);
+  const auto& texture = request.native_model->shp.texture;
+  if (!texture) return RefuseActor(host, "native actor texture", target);
+  ActorAssetRecord actor = host.LoadActor(target);
+  const auto palette = std::as_bytes(std::span(texture->palettes));
+  const int count =
+      texture->RowBytes() == kWideActorTextureWidth
+          ? kWideActorTextureSlots
+          : static_cast<int>(texture->Height() / kActorTextureSlotHeight);
+  const bool companion = target == 1 || target == kLastActorSlot;
+  const int first = companion                     ? kCompanionTextureSlotsFirst
+                    : count >= kSmallTextureLimit ? kWideTextureSlotsFirst
+                                                  : 0;
+  const int end = companion ? kCompanionTextureSlotsEnd : kActorTextureSlotsEnd;
+  if (count == 0 ||
+      (count > kSmallTextureLimit + 1 && count != kWideActorTextureSlots) ||
+      palette.size() > actor.palettes.size()) {
+    return RefuseActor(host, "native actor texture capacity", target);
+  }
+  auto slot = FindFreeActorTextureSlots(host, count, first, end);
+  if (!slot) {
+    // Do not publish an untextured native actor when the fallback cannot fit.
+    if (kFallbackTextureSlot + count > kActorTextureSlots ||
+        host.ReserveTexturePages(kFallbackTexturePage, 1) == 0) {
+      return RefuseActor(host, "native actor texture slots exhausted", target);
+    }
+    slot = kFallbackTextureSlot;
+  }
+  actor.texture_slot = static_cast<std::uint8_t>(*slot);
+  actor.texture_slot_count_minus_one = static_cast<std::uint8_t>(count - 1);
+  actor.holds_texture_slots = true;
+  actor.is_8bit_texture = texture->Is8Bit();
+  actor.uv_layout = request.native_model->shp.colored;
+  actor.palette_words = texture->palette_words;
+  state.model_palette_words = texture->palette_words;
+  std::ranges::copy(palette, actor.palettes.begin());
+  for (int i = 0; i < count; ++i) {
+    SetTextureReferences(host, AssetTextureTable::kActor, *slot + i, 1);
+  }
+  auto page = host.TextureSlot(AssetTextureTable::kActor, *slot);
+  page.texture_page = static_cast<std::int16_t>(
+      actor.is_8bit_texture ? page.texture_page | kTexturePageHeaderBit
+                            : page.texture_page & ~kTexturePageClearBits);
+  host.SetTextureSlot(AssetTextureTable::kActor, *slot, page);
+  host.StoreActor(target, actor);
+  const auto rect = ActorTextureRect(
+      host, *slot, static_cast<std::int32_t>(texture->RowBytes()),
+      static_cast<std::int32_t>(texture->Height()));
+  const auto rows = host.TextureSlotRowOffsets();
+  if (!rect || static_cast<std::size_t>(*slot) >= rows.size() ||
+      !host.BindNativeActorGeometry(
+          target, request.native_model,
+          static_cast<std::uint8_t>(rows[*slot] * kTextureRowScale))) {
+    return RefuseActor(host, "native actor texture placement", target);
+  }
+  host.UploadImage(*rect, std::as_bytes(std::span(texture->pixels)));
+  state.parse_phase = kParseFixPrimitives;
+  return kAssetPending;
+}
+
+int ParseNativeActorModel(ActorAssetHost& host, ActorAssetLoadState& state,
+                          const ActorAssetRequest& request) {
+  const int target = TargetSlot(request);
+  const auto& definition = request.native_model;
+  ActorAssetRecord actor = host.LoadActor(target);
+  actor.model_id = static_cast<std::uint16_t>(request.model_id);
+  actor.slot = static_cast<std::uint8_t>(target);
+  actor.placement = request.placement;
+  actor.is_skipped = true;
+  actor.bone_count = static_cast<std::uint8_t>(definition->shp.bones.size());
+  // Native mesh counts live in the owned geometry, not these source mirrors.
+  actor.vertex_group_count = 0;
+  actor.triangle_count = 0;
+  actor.quad_count = 0;
+  actor.other_polygon_count = 0;
+  host.StoreActor(target, actor);
+  if (!host.WriteNativeActorLayout(target, definition->shp.layout)) {
+    return kAssetRefused;
+  }
+  if (definition->embedded_sequence &&
+      !host.BindNativeActorSequence(
+          target, ActorSequenceKind::kEmbedded,
+          std::shared_ptr<const SeqBank>(definition,
+                                         &*definition->embedded_sequence))) {
+    return kAssetRefused;
+  }
+  return PlaceNativeActorTexture(host, state, request);
 }
 
 // Marks the slots used, uploads the palettes and texture and leaves the UV
@@ -1831,8 +1971,16 @@ int ParseActorModelFile(ActorAssetHost& host, ActorAssetLoadState& state,
 // decomp: BATTLE.PRG func_8009AC24 (src/BATTLE/BATTLE.PRG/30DB0.c:930)
 int FindSharedActorModel(const ActorAssetHost& host,
                          ActorAssetRequest& request) {
+  if (request.native_model) {
+    if (!request.shared_model ||
+        request.shared_model->NativeDefinition() != request.native_model) {
+      request.shared_model = host.FindNativeActorResource(request.native_model);
+    }
+    return request.shared_model ? 1 : 0;
+  }
   if (request.shared_model &&
-      request.shared_model->Definition().model_id != request.model_id) {
+      (request.shared_model->NativeDefinition() ||
+       request.shared_model->Definition().model_id != request.model_id)) {
     request.shared_model.reset();
   }
   if (!request.shared_model) {
@@ -1844,6 +1992,17 @@ int FindSharedActorModel(const ActorAssetHost& host,
 // decomp: BATTLE.PRG loadShp (src/BATTLE/BATTLE.PRG/30DB0.c:932; was _loadShp)
 int UpdateActorModelLoad(ActorAssetHost& host, ActorAssetLoadState& state,
                          ActorAssetRequest& request) {
+  if (request.native_model) {
+    if (!ValidateNativeActorRequest(host, request)) return kAssetRefused;
+    if (state.model_phase == kPhaseStart &&
+        FindSharedActorModel(host, request) == 0) {
+      state.model_phase = kPhaseParsing;
+      return kAssetPending;
+    }
+    const int result = ParseActorModel(host, state, request);
+    if (result != kAssetPending) state.model_phase = kPhaseStart;
+    return result;
+  }
   switch (state.model_phase) {
     case kPhaseStart:
       if (request.model_id == kModellessActorId ||
@@ -1928,6 +2087,7 @@ int ParseBoundActorModel(ActorAssetHost& host, ActorAssetLoadState& state,
   if (FindSharedActorModel(host, request) != 0) {
     return CopySharedActorModel(host, state, request);
   }
+  if (request.native_model) return ParseNativeActorModel(host, state, request);
   return ParseActorModelFile(host, state, request);
 }
 }  // namespace
@@ -1938,6 +2098,9 @@ int ParseActorModel(ActorAssetHost& host, ActorAssetLoadState& state,
                     ActorAssetRequest& request) {
   const int target = TargetSlot(request);
   if (!ValidActorSlot(host, target)) {
+    return kAssetRefused;
+  }
+  if (request.native_model && !ValidateNativeActorRequest(host, request)) {
     return kAssetRefused;
   }
   if (state.parse_phase == kParseFixPrimitives) {
@@ -1954,7 +2117,9 @@ int ParseActorModel(ActorAssetHost& host, ActorAssetLoadState& state,
   }
   // Replacement releases the previous instance before submitting its load.
   if (host.ActorSummary(target).present &&
-      host.LoadActor(target).model != AssetAddress::kNone) {
+      (request.native_model ||
+       host.LoadActor(target).model != AssetAddress::kNone ||
+       host.LoadActor(target).holds_texture_slots)) {
     host.Refuse("actor model already bound", target);
     return kAssetBusy;
   }

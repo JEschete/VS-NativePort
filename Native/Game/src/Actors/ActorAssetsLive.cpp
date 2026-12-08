@@ -843,6 +843,7 @@ struct QueuedAssetState {
   std::array<FileReadState, kAssetFileStreamCount> reads;
   bool loader_state_initialized = false;
   bool target_validated = false;
+  Actors::ActorRecord* native_model_record = nullptr;
 };
 
 std::array<QueuedAssetState, kActorAssetRequestCount> requestStates{};
@@ -1131,8 +1132,14 @@ class LiveActorAssetHost final : public ActorAssetHost {
     auto& input = requestStates[0].request;
     if (!input) input = LoadRequest(head);
     ActorAssetRequest& request = *input;
-    if (!requestStates[0].target_validated || request.native_sequence) {
-      if (!CanStartOwnedRequest(request)) return kAssetRefused;
+    if (!requestStates[0].target_validated || request.native_sequence ||
+        request.native_model) {
+      if (!CanStartOwnedRequest(request)) {
+        if (request.native_model && requestStates[0].native_model_record) {
+          return AbandonHeadRequest(kind) ? kAssetRefused : kAssetPending;
+        }
+        return kAssetRefused;
+      }
       requestStates[0].target_validated = true;
     }
     if (IsOwnableActorAssetRequest(request) &&
@@ -1501,6 +1508,7 @@ class LiveActorAssetHost final : public ActorAssetHost {
     VS::Actors::actorRecords[slot] = actor;
     actor->texture_slot = kNoAssetTextureSlot;
     actor->instance.attach_parent = kNoAssetTextureSlot;
+    if (request.native_model) requestStates[0].native_model_record = actor;
     return true;
   }
   [[nodiscard]] ActorAssetRecord LoadActor(int slot) const override {
@@ -1528,11 +1536,66 @@ class LiveActorAssetHost final : public ActorAssetHost {
   ActorModelResourceRef FindActorResource(int model) const override {
     for (const auto& entry : std::views::reverse(Resources().models)) {
       if (auto resource = entry.lock();
-          resource && resource->Definition().model_id == model) {
+          resource && !resource->NativeDefinition() &&
+          resource->Definition().model_id == model) {
         return resource;
       }
     }
     return {};
+  }
+  ActorModelResourceRef FindNativeActorResource(
+      const std::shared_ptr<const ShpModelDocument>& definition)
+      const override {
+    for (const auto& entry : std::views::reverse(Resources().models)) {
+      if (auto resource = entry.lock();
+          resource && resource->NativeDefinition() &&
+          *resource->NativeDefinition() == *definition) {
+        return resource;
+      }
+    }
+    return {};
+  }
+  bool BindNativeActorGeometry(
+      int target, std::shared_ptr<const ShpModelDocument> definition,
+      std::uint8_t texture_v) override {
+    return Actors::BindLiveActorGeometry(target, std::move(definition),
+                                         texture_v);
+  }
+  bool WriteNativeActorLayout(int target, const ShpLayout& layout) override {
+    auto* actor = ActorAt(target);
+    if (actor == nullptr) {
+      CountRefusal("native actor layout record", target);
+      return false;
+    }
+    return Actors::ApplyActorModelLayout(*actor, layout);
+  }
+  bool BindNativeActorResource(int target,
+                               const ActorModelResourceRef& resource) {
+    const auto& native = resource->NativeDefinition();
+    ActorAssetRecord definition = resource->Definition();
+    definition.slot = static_cast<std::uint8_t>(target);
+    const auto rows = TextureSlotRowOffsets();
+    if (definition.texture_slot >= rows.size()) {
+      CountRefusal("native actor resource texture slot", target);
+      return false;
+    }
+    StoreActor(target, definition);
+    constexpr unsigned kTextureRowHeight = 64;
+    if (!WriteNativeActorLayout(target, native->shp.layout) ||
+        !BindNativeActorGeometry(
+            target, native,
+            static_cast<std::uint8_t>(rows[definition.texture_slot] *
+                                      kTextureRowHeight))) {
+      return false;
+    }
+    if (native->embedded_sequence &&
+        !BindNativeActorSequence(target, ActorSequenceKind::kEmbedded,
+                                 std::shared_ptr<const SeqBank>(
+                                     native, &*native->embedded_sequence))) {
+      return false;
+    }
+    Resources().actors[target].model = resource;
+    return true;
   }
   bool BindActorResource(int target,
                          const ActorModelResourceRef& resource) override {
@@ -1540,6 +1603,9 @@ class LiveActorAssetHost final : public ActorAssetHost {
     if (record == nullptr ||
         !RegisteredResource(resource, Resources().models)) {
       return false;
+    }
+    if (resource->NativeDefinition()) {
+      return BindNativeActorResource(target, resource);
     }
     const auto bytes = resource->Geometry();
     const auto geometry = AllocateLow(bytes.size());
@@ -1850,12 +1916,16 @@ class LiveActorAssetHost final : public ActorAssetHost {
     const ActorAssetRecord definition = LoadActor(slot);
     const auto previous =
         binding.record == actor ? binding.model : ActorModelResourceRef{};
+    const auto native = binding.record == actor && binding.geometry
+                            ? binding.geometry->resource->definition
+                            : nullptr;
     const auto geometry =
-        previous && previous->Definition().model_id == definition.model_id
+        native ? std::span<const std::byte>{}
+        : previous && previous->Definition().model_id == definition.model_id
             ? previous->Geometry()
             : ReadBytes(definition.model, definition.model_data_size);
-    if (definition.model_data_size == 0 ||
-        geometry.size() < definition.model_data_size) {
+    if (!native && (definition.model_data_size == 0 ||
+                    geometry.size() < definition.model_data_size)) {
       CountRefusal("immutable actor model extent", slot);
       return {};
     }
@@ -1870,10 +1940,12 @@ class LiveActorAssetHost final : public ActorAssetHost {
     }
     if (binding.record != actor) binding = {.record = actor};
     auto resource = ActorModelResourceRef(
-        new ActorModelResource(
-            definition, geometry.first(definition.model_data_size), layout,
-            binding.sequences[static_cast<std::size_t>(
-                ActorSequenceKind::kEmbedded)]),
+        native ? new ActorModelResource(definition, native)
+               : new ActorModelResource(
+                     definition, geometry.first(definition.model_data_size),
+                     layout,
+                     binding.sequences[static_cast<std::size_t>(
+                         ActorSequenceKind::kEmbedded)]),
         [epoch = std::weak_ptr(Resources().epoch)](
             const ActorModelResource* value) {
           if (!epoch.expired()) {
@@ -2007,6 +2079,12 @@ class LiveActorAssetHost final : public ActorAssetHost {
 
   [[nodiscard]] static bool CanStartOwnedRequest(
       const ActorAssetRequest& request) {
+    if (request.native_model && requestStates[0].native_model_record &&
+        ActorAt(request.target_slot) != requestStates[0].native_model_record) {
+      CountRefusal("native actor target changed during publication",
+                   request.target_slot);
+      return false;
+    }
     if (requestStates[0].identity.owner == kUnownedActorAssetOwner) return true;
     const auto kind = static_cast<ActorAssetKind>(request.kind);
     const bool weapon = kind == ActorAssetKind::kWeaponModelLoad ||
@@ -2129,7 +2207,13 @@ bool LiveActorAssetHost::AbandonHeadRequest(ActorAssetKind kind) {
   if (kind == ActorAssetKind::kSequenceLoad && !CancelSequenceFile(state)) {
     return false;
   }
-  AbandonActorAssetLoad(*this, state, request);
+  if (request.native_model && requestStates[0].native_model_record) {
+    LiveActorAssetHost expected(request.target_slot,
+                                requestStates[0].native_model_record);
+    AbandonActorAssetLoad(expected, state, request);
+  } else {
+    AbandonActorAssetLoad(*this, state, request);
+  }
   PublishRequestSnapshot(requestStates[0]);
   return true;
 }
