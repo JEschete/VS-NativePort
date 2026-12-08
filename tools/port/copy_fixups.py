@@ -1455,7 +1455,7 @@ NATIVE_HELPER_HEADERS = {
            "RequestXaStreamStop",
            "PlayCutsceneStreamSlotCentered",
        )},
-    **{f"VS::Audio::Live{name}": r"Native\Engine\include\Audio\ActorSoundLive.hpp"
+    **{f"VS::Audio::Live{name}": r"Native\Game\include\Audio\ActorSoundLive.hpp"
        for name in (
            "ActorSoundPanAndVolume",
            "PlayActorModelSound",

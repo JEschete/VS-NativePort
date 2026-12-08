@@ -239,7 +239,6 @@ def needs_c_headers(project: str, path: str) -> bool:
                 r"src\Audio\MusicLive.cpp",
                 r"src\Audio\StreamLive.cpp",
                 r"src\Audio\Cutscene\StreamBuffersLive.cpp",
-                r"src\Audio\ActorSoundLive.cpp",
                 r"src\Audio\AmbienceLive.cpp",
             )
             or project == "VS.Content" and path in (
@@ -254,6 +253,7 @@ def needs_c_headers(project: str, path: str) -> bool:
             or project == "VS.Game" and path in (
                 r"src\Actors\ActorAssetsLive.cpp",
                 r"src\Actors\ModelGeometryLive.cpp",
+                r"src\Audio\ActorSoundLive.cpp",
                 r"src\Battle\Ai\RoomState.cpp",
                 r"src\Boot\PlayerSettings.cpp",
                 r"src\Boot\Encounter.cpp",

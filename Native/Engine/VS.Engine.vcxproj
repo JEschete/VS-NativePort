@@ -43,9 +43,6 @@
       <AdditionalIncludeDirectories>$(VSLegacyIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <ClCompile Include="src\Audio\ActorSoundCore.cpp" />
-    <ClCompile Include="src\Audio\ActorSoundLive.cpp">
-      <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
-    </ClCompile>
     <ClCompile Include="src\Audio\AmbienceCore.cpp" />
     <ClCompile Include="src\Audio\AmbienceLive.cpp">
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
@@ -415,7 +412,6 @@
     <ClInclude Include="src\Render\Textures.hpp" />
     <ClInclude Include="src\Render\UiPrimitives.hpp" />
     <ClInclude Include="include\Audio\ActorSound.hpp" />
-    <ClInclude Include="include\Audio\ActorSoundLive.hpp" />
     <ClInclude Include="include\Audio\Ambience.hpp" />
     <ClInclude Include="include\Audio\AmbienceLive.hpp" />
     <ClInclude Include="include\Audio\AudioDevice.hpp" />

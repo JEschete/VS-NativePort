@@ -7,6 +7,9 @@
     <Filter Include="include\Actors">
       <UniqueIdentifier>{F8F63F54-4963-5BC9-A2C9-E5312AFD9984}</UniqueIdentifier>
     </Filter>
+    <Filter Include="include\Audio">
+      <UniqueIdentifier>{1333D6ED-DE16-5F5D-834F-3B649222B5AB}</UniqueIdentifier>
+    </Filter>
     <Filter Include="include\Battle">
       <UniqueIdentifier>{D01075AB-3FA6-535F-AAEC-111A4A297F29}</UniqueIdentifier>
     </Filter>
@@ -90,6 +93,9 @@
     </Filter>
     <Filter Include="src\Actors">
       <UniqueIdentifier>{F9E51E63-C02B-5A11-B80F-A9559BD677B1}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src\Audio">
+      <UniqueIdentifier>{2D9526FA-C92A-594E-AEF9-24BD085919AF}</UniqueIdentifier>
     </Filter>
     <Filter Include="src\Battle">
       <UniqueIdentifier>{BE74A6A3-5395-55C3-A6D7-076D16F1980A}</UniqueIdentifier>
@@ -396,6 +402,9 @@
     <ClInclude Include="src\Actors\WeaponModel.hpp">
       <Filter>src\Actors</Filter>
     </ClInclude>
+    <ClCompile Include="src\Audio\ActorSoundLive.cpp">
+      <Filter>src\Audio</Filter>
+    </ClCompile>
     <ClCompile Include="src\Battle\Abilities.cpp">
       <Filter>src\Battle</Filter>
     </ClCompile>
@@ -3263,6 +3272,9 @@
     </ClInclude>
     <ClInclude Include="include\Actors\WeaponGeometry.hpp">
       <Filter>include\Actors</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Audio\ActorSoundLive.hpp">
+      <Filter>include\Audio</Filter>
     </ClInclude>
     <ClInclude Include="include\Battle\Abilities.hpp">
       <Filter>include\Battle</Filter>

@@ -13,9 +13,10 @@ per-corner UVs/colours, drawing flags and limb-palette ownership without writing
 source headers, offsets or polygon records. Source-only metadata remains in the
 authoring document. Invalid geometry or limb ownership returns an error.
 
-The actor asset queue/record binding and live geometry adapter compile in Game,
-where their actor, weapon and frame-state dependencies belong. Their existing
-compatibility declarations retain their include paths; this ownership correction
+The actor asset queue/record binding, live geometry adapter and actor-sound
+record adapter compile in Game, where their actor, weapon and frame-state
+dependencies belong. Actor-sound policy cores remain in Engine behind their host
+interface. Existing declarations retain their include paths; this ownership correction
 does not retire the byte consumers tracked by
 [#199](https://github.com/JEschete/VS-NativePort/issues/199).
 

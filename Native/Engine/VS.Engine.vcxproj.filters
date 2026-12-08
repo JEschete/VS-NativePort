@@ -129,9 +129,6 @@
     <ClCompile Include="src\Audio\ActorSoundCore.cpp">
       <Filter>src\Audio</Filter>
     </ClCompile>
-    <ClCompile Include="src\Audio\ActorSoundLive.cpp">
-      <Filter>src\Audio</Filter>
-    </ClCompile>
     <ClInclude Include="src\Audio\Akao.hpp">
       <Filter>src\Audio</Filter>
     </ClInclude>
@@ -772,9 +769,6 @@
       <Filter>src\Save</Filter>
     </ClCompile>
     <ClInclude Include="include\Audio\ActorSound.hpp">
-      <Filter>include\Audio</Filter>
-    </ClInclude>
-    <ClInclude Include="include\Audio\ActorSoundLive.hpp">
       <Filter>include\Audio</Filter>
     </ClInclude>
     <ClInclude Include="include\Audio\Ambience.hpp">
