@@ -2,68 +2,62 @@
 
 ## Current revision and work
 
-Native implementation revision: `29cebf0f44d9d12a53884eee80786f2cb553ff7b`.
+Native implementation revision: `afd87228c9bab80a67f2a56d1283f7d1792b7eb2`.
 The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including blockers.
 It remains open; a verified adoption slice is not completion.
-The [weapon adoption checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7504835699)
-records its publication and verification. Subsequent evidence belongs on the
-issues, not in this document.
+Evidence belongs on [#199](https://github.com/JEschete/VS-NativePort/issues/199),
+not in this document. Historical results do not verify subsequent changes.
 
-Standalone weapon loads now resolve registered typed definitions without WEP
-reconstruction. Game owns immutable compiled geometry and independent dynamic
-pose/projection storage. Live drawing and skeleton queries use that storage.
-Complete-definition equality permits reuse after current-input validation;
-changed definitions do not inherit stale geometry or texture leases. Cancellation,
-release, empty geometry and reset follow the existing owned-record lifecycle.
-The queue retains its resolution/binding/publication updates and resident-resource
-fast path, preserving the existing replay timing. ZUD-derived byte-parser requests
-are not migrated by this slice.
+The current body geometry slice binds supplied typed SHP definitions through the
+existing exact-record owner. Immutable meshes share only when the complete
+definition and texture V origin match; each actor owns displaced vertices,
+pose-lock slots and projection storage. Live poses, drawing, color layout,
+skeleton tags, attachments, endpoints, animation locks and vertex-event unwind
+work without a legacy model pointer. Invalid replacements preserve the existing
+instance, and displaced records cannot access stale bindings. See
+[model geometry](pipeline/MODEL_GEOMETRY.md).
 
-[#583 is closed](https://github.com/JEschete/VS-NativePort/issues/583#issuecomment-7510443589):
-the unchanged full Debug gate and both configured replays passed. Bounded reuse,
-ordered JSON assembly and checked system SHA-256 retain complete source
-verification and independent-load freshness. The acceptance evidence covers the
-published hashing implementation, not subsequent playback work. Do not change
-timeouts, selections, assertions or baselines.
+This is not the automatic body-loading switch. The binding requires initialized
+actor/texture state and matching bone counts. Typed layout/joint initialization,
+texture leasing/borrowing/reload, model sound consumers and body/archetype request
+producers remain open. `ActorSoundLive.cpp` still lives in Engine while depending
+on Game state; migrate its ownership rather than adding another Engine-to-Game
+dependency or a host-pointer sound encoding.
 
-Native skeletal playback now reaches the live actor adapters. The existing
-exact-record asset binding owns immutable banks and independent active/blend
-track and event cursors. Selection, stepping, both full-copy hosts, callback
-reloads, battle-window cursor restoration and old-bound vertex unwind use those
-snapshots. Common/battle resource copies preserve native definitions. Record
-release and reset retire the instance without adding ownership to raw actor
-storage. The [event-core checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7511270495)
-and [live-binding evidence](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7512025147)
-record the bounded handoffs; see [model readers](pipeline/MODEL_READERS.md).
+The [standalone weapon checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7504835699)
+uses registered typed definitions, immutable geometry and independent live
+pose/projection state. Full-definition reuse retains texture ownership and the
+existing cold/resident queue timing. ZUD-derived byte-parser producers remain.
 
-The existing request queue now retains supplied native sequence definitions
-through cold/resident publication and cancellation, without reconstructing bytes.
-It preserves common/embedded/battle/special roles, the mismatched-battle-bone skip
-and Ashley's material-work follow-up. Native requests recheck record ownership
-before publication; the reproduced stale-owner finding and checkpoint evidence
-are on [#199](https://github.com/JEschete/VS-NativePort/issues/199).
+[Native live playback](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7512025147)
+owns bank snapshots and independent active/blend track/event cursors in the
+existing exact-record binding. Selection, copies, callbacks, battle-window
+restoration and old-bound unwind retain their owners.
+The [native sequence queue](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7512690966)
+publishes supplied definitions without reconstructing bytes and rechecks target
+ownership before publication. It preserves common/embedded/battle/special roles,
+cold staging, resident publication, mismatched-battle-bone skips and Ashley's
+material-work follow-up. Automatic producers and shared ESQ/work banks remain
+byte-backed; existing animation-ID, clip-map and frame-clock domains remain.
+See [model readers](pipeline/MODEL_READERS.md).
 
-This is not the production sequence-loading switch. Automatic producers still
-resolve byte banks, and shared ESQ/work banks remain byte-backed. Native live and
-queue fixtures exercise owned lifetime and motion-offset/map-count expansion,
-not authored enemy combat. Existing animation-ID, clip-map and frame-clock
-domains remain.
+[#583 is closed](https://github.com/JEschete/VS-NativePort/issues/583#issuecomment-7510443589).
+Bounded reuse, ordered JSON assembly and checked system SHA-256 retain complete
+source verification and independent-load freshness. Do not change timeouts,
+selections, assertions or baselines.
 
 ## Next actions
 
-1. Resolve production sequence requests from typed body/archetype definitions
-   into the existing owned queue input. Trace standalone, embedded, common/battle
-   and special producers without extending legacy address-based selectors as the
-   destination. Retain the verified queue timing and mismatched-battle-bank skip.
-   Shared ESQ/work bank adoption remains separate where it does not block native
-   enemies.
-2. Continue owned native actor/archetype adoption, including weapon/shield
-   producers, body geometry, animation playback and mutable instance ownership.
-   Keep reconstruction offline; the remaining byte adapters are migration debt.
-   Body adoption must include per-instance vertex displacement and bone pose-lock
-   state, skeleton/attachment queries, texture reload/borrowing, and model sounds;
-   moving only polygon drawing would leave active byte consumers.
+1. Complete the body producer around the owned geometry: typed record/layout and
+   joint initialization, texture borrowing/reload and ownership, model sounds,
+   native embedded banks, rollback and re-entry. Keep raw actor records trivial
+   and reuse their existing exact-record asset owner.
+2. Resolve production body/archetype and sequence requests from stable typed
+   definitions into the owned queue, including ZUD weapon/shield producers.
+   Retain queue timing, template identity and mismatched-battle-bank skips.
+   Do not extend legacy address-based selectors as the destination. Shared
+   ESQ/work bank adoption remains separate where it does not block native enemies.
 3. Adopt concrete native Zone/environment loading and room-owned Spawn bindings,
    then production enemy identities, equipment, actions, death/drop, bestiary,
    script, CombatLab and persisted-state consumers.
