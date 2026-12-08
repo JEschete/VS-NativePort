@@ -80,7 +80,7 @@ class FakeStepHost final : public Seq::StepHost {
   }
 
   std::optional<InstrumentRecord> Instrument(std::int32_t /*index*/) override {
-    return std::nullopt;
+    return instrument;
   }
   std::span<const std::uint8_t> ChannelKeymap() override { return {}; }
   std::span<const std::uint8_t> DrumKeymap() override { return {}; }
@@ -88,6 +88,7 @@ class FakeStepHost final : public Seq::StepHost {
   void Refuse(StepRefusal refusal) override { refusals.push_back(refusal); }
 
   CommandOutcome outcome = CommandOutcome::kRan;
+  std::optional<InstrumentRecord> instrument;
   std::vector<std::uint8_t> commands;
   std::vector<std::uint8_t> extended_commands;
   std::vector<StepRefusal> refusals;
@@ -107,7 +108,166 @@ Seq::StepState AtCounter(std::uint32_t counter) {
 
 using Refusals = std::vector<StepRefusal>;
 using Commands = std::vector<std::uint8_t>;
+
+class NativeNoteHost final : public Seq::NoteHost {
+ public:
+  const Seq::SequencerTables& Tables() override { return tables_; }
+  std::optional<InstrumentRecord> Instrument(std::int32_t /*index*/) override {
+    return instrument;
+  }
+  std::span<const std::uint8_t> ChannelKeymap() override { return {}; }
+  std::span<const std::uint8_t> DrumKeymap() override { return {}; }
+  bool HasLfoWaveform(std::uint16_t /*shape*/) override { return true; }
+  void Refuse(StepRefusal refusal) override { refusals.push_back(refusal); }
+
+  std::optional<InstrumentRecord> instrument =
+      InstrumentRecord{0, 0, 0, 60, 0, 0};
+  Refusals refusals;
+
+ private:
+  Seq::SequencerTables tables_{{},         {},          kNoteLengths,
+                               kSemitones, kNoteRemaps, kRandomPitchOffsets};
+};
 }  // namespace
+
+TEST_CASE("Resolved notes play without a byte program or command host",
+          "[audio-seq-control][native-sound-notes][audio]") {
+  NativeNoteHost host;
+  Seq::StepState state;
+  state.channel.kind = VS::Audio::Driver::ChannelKind::kSoundEffect;
+  state.channel.octave = 9;
+  state.program.counter = std::size_t{1} << 33;
+  const Seq::ProgramState program = state.program;
+  constexpr auto kEffectBit = 1U << Seq::kFirstEffectVoice;
+  Seq::ExecuteResolvedNote(state, host, kEffectBit,
+                           {Seq::NoteKind::kNote, 72, 1000},
+                           Seq::NoteKind::kRest);
+  CHECK(state.channel.key == 72);
+  CHECK(state.channel.pitch_base == 0x2000);
+  CHECK(state.channel.note_length == 1000);
+  CHECK(state.channel.gate_length == 998);
+  CHECK(state.scheduler.pending_key_on == kEffectBit);
+  CHECK(state.scheduler.keyed_voices == kEffectBit);
+  CHECK(state.program == program);
+  CHECK(host.refusals.empty());
+}
+
+TEST_CASE("Resolved ties keep their note and held gate without retriggering",
+          "[audio-seq-control][native-sound-notes][audio]") {
+  NativeNoteHost host;
+  Seq::StepState state;
+  state.channel.key = 60;
+  state.channel.pitch_base = 0x1000;
+  state.channel.play_modes = Seq::kLegatoPlay;
+  Seq::ExecuteResolvedNote(state, host, kChannelBit,
+                           {Seq::NoteKind::kTie, 0, 32767},
+                           Seq::NoteKind::kTie);
+  CHECK(state.channel.key == 60);
+  CHECK(state.channel.pitch_base == 0x1000);
+  CHECK(state.channel.note_length == 32767);
+  CHECK(state.channel.gate_length == 32767);
+  CHECK(state.channel.play_modes == 3);
+  CHECK(state.layer.pending_key_on == 0);
+  CHECK(host.refusals.empty());
+}
+
+TEST_CASE("Resolved rests clear modulation and release an assigned music note",
+          "[audio-seq-control][native-sound-notes][audio]") {
+  NativeNoteHost host;
+  Seq::StepState state;
+  state.assigned_voice = 4;
+  state.layer.active_notes = kChannelBit | 1;
+  state.channel.portamento_steps = 500;
+  state.channel.vibrato_pitch = 3;
+  state.channel.tremolo_volume = 4;
+  state.channel.play_modes = 2;
+  Seq::ExecuteResolvedNote(state, host, kChannelBit,
+                           {Seq::NoteKind::kRest, 0, 300}, Seq::NoteKind::kEnd);
+  CHECK(std::pair(state.channel.note_length, state.channel.gate_length) ==
+        std::pair<std::uint16_t, std::uint16_t>{300, 298});
+  CHECK(state.channel.portamento_steps == 0);
+  CHECK(std::pair(state.channel.vibrato_pitch, state.channel.tremolo_volume) ==
+        std::pair<std::int16_t, std::int16_t>{0, 0});
+  CHECK(state.channel.play_modes == 0);
+  CHECK(state.layer.active_notes == 1);
+  CHECK(state.layer.pending_key_off == static_cast<std::int32_t>(kChannelBit));
+  CHECK(host.refusals.empty());
+}
+
+TEST_CASE("Resolved notes start extended pitch bends through the note core",
+          "[audio-seq-control][native-sound-notes][audio]") {
+  NativeNoteHost host;
+  Seq::StepState state;
+  CHECK(Seq::ArmPitchBend(state.channel, 1000, 12) ==
+        Seq::CommandStatus::kApplied);
+  Seq::ExecuteResolvedNote(state, host, kChannelBit,
+                           {Seq::NoteKind::kNote, 60, 1000},
+                           Seq::NoteKind::kEnd);
+  CHECK(state.channel.pitch_base == 0x1000);
+  CHECK(state.channel.key == 72);
+  CHECK(state.channel.pitch_bend_target == 0);
+  CHECK(state.pitch_slide.ticks_left == 1000);
+  CHECK(state.pitch_slide.step == 268435);
+  CHECK(host.refusals.empty());
+}
+
+TEST_CASE("Resolved note input refusal preserves all step state",
+          "[audio-seq-control][native-sound-notes][audio]") {
+  struct InvalidNote {
+    Seq::ResolvedNote note;
+    Seq::NoteKind next;
+    StepRefusal refusal;
+  };
+  constexpr std::array<InvalidNote, 4> kInvalid{{
+      {{Seq::NoteKind::kEnd, 0, 1},
+       Seq::NoteKind::kEnd,
+       StepRefusal::kInvalidNoteKind},
+      {{Seq::NoteKind::kNote, 60, 0},
+       Seq::NoteKind::kEnd,
+       StepRefusal::kNoteDurationOutOfRange},
+      {{Seq::NoteKind::kRest, 0, 32768},
+       Seq::NoteKind::kEnd,
+       StepRefusal::kNoteDurationOutOfRange},
+      {{Seq::NoteKind::kTie, 0, 65535},
+       Seq::NoteKind::kEnd,
+       StepRefusal::kNoteDurationOutOfRange},
+  }};
+  for (const auto& input : kInvalid) {
+    NativeNoteHost host;
+    Seq::StepState state;
+    state.channel.volume = 1234;
+    state.layer.active_notes = kChannelBit;
+    const Seq::StepState before = state;
+    Seq::ExecuteResolvedNote(state, host, kChannelBit, input.note, input.next);
+    CHECK(state == before);
+    CHECK(host.refusals == Refusals{input.refusal});
+  }
+}
+
+TEST_CASE("Source and resolved notes share state and resource refusals",
+          "[audio-seq-control][native-sound-notes][audio]") {
+  const std::array<std::uint8_t, 2> program{0x00, 0x8F};
+  for (const bool available : {true, false}) {
+    CAPTURE(available);
+    NativeNoteHost native_host;
+    if (!available) native_host.instrument.reset();
+    FakeStepHost source_host(program);
+    source_host.instrument = native_host.instrument;
+    Seq::StepState source = AtCounter(0);
+    source.channel.octave = 5;
+    Seq::StepState native = source;
+    Seq::ExecuteChannelStep(source, source_host, kChannelBit);
+    Seq::ExecuteResolvedNote(native, native_host, kChannelBit,
+                             {Seq::NoteKind::kNote, 60, 192},
+                             Seq::NoteKind::kRest);
+    CHECK(native.channel == source.channel);
+    CHECK(native.pitch_slide == source.pitch_slide);
+    CHECK(native.layer == source.layer);
+    CHECK(native.scheduler == source.scheduler);
+    CHECK(native.driver_update_flags == source.driver_update_flags);
+    CHECK(native_host.refusals == source_host.refusals);
+  }
+}
 
 TEST_CASE("Instrument lookups move bank instruments to their sample bank",
           "[audio-seq-control][audio]") {

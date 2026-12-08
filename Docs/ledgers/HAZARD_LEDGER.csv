@@ -128,9 +128,9 @@ f0c00d1abc4b,DIV-ZERO,medium,pattern,,SlideEffectPitch,Native/Engine/src/Audio/M
 983dcf6f825b,DIV-ZERO,medium,pattern,,Aligned,Native/Engine/src/Audio/Playback/SoundPlaybackLive.cpp,78,alignof(Element),253,30A,false-positive,"alignof yields a positive power of two for every complete type, so the modulus never divides by zero"
 ff924b350363,DIV-ZERO,medium,pattern,,Divide,Native/Engine/src/Audio/Seq/MusicSequence.cpp,79,divisor,253,30A,open,
 57329d1cf05c,DIV-ZERO,medium,pattern,F03215,CrossfadeMusicLayers,Native/Engine/src/Audio/Seq/MusicSequence.cpp,505,static_cast,253,30A,open,
-33d40a9c12bb,DIV-ZERO,medium,pattern,F03274,CalculateNotePitch,Native/Engine/src/Audio/Seq/SequencerCore.cpp,305,static_cast,253,30A,open,
-ba6e06a3f7b1,DIV-ZERO,medium,pattern,F03274,CalculateNotePitch,Native/Engine/src/Audio/Seq/SequencerCore.cpp,323,static_cast,253,30A,open,
-0cb29ee9d49b,DIV-ZERO,medium,pattern,,StartPitchBend,Native/Engine/src/Audio/Seq/SequencerCore.cpp,971,std,253,30A,open,
+33d40a9c12bb,DIV-ZERO,medium,pattern,F03274,CalculateNotePitch,Native/Engine/src/Audio/Seq/SequencerCore.cpp,306,static_cast,253,30A,open,
+ba6e06a3f7b1,DIV-ZERO,medium,pattern,F03274,CalculateNotePitch,Native/Engine/src/Audio/Seq/SequencerCore.cpp,324,static_cast,253,30A,open,
+0cb29ee9d49b,DIV-ZERO,medium,pattern,,StartPitchBend,Native/Engine/src/Audio/Seq/SequencerCore.cpp,969,std,253,30A,open,
 d1211083e39c,DIV-ZERO,medium,pattern,,RoundDown,Native/Engine/src/Core/Memory/WordCopy.cpp,16,unit,45,3,open,
 0b1dec916125,DIV-ZERO,medium,pattern,,AdvanceEnvelope,Native/Engine/src/Input/Controller.cpp,198,static_cast,52,5,guarded,"divisor is the step's frame count inside the remaining != 0 branch; a zero-frame step ends the stream before the division (main.c:8723-8735); ControllerTests ""Vibration envelopes step the small motor and ramp the large one"" covers the ramp"
 7484d9685a7c,DIV-ZERO,low,pattern,,TextureLodDepthForFarClip,Native/Engine/src/Render/CameraView.cpp,164,(1 << kFarClipToLodShift),50,10,open,

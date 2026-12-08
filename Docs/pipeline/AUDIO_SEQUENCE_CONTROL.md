@@ -58,6 +58,26 @@ and sets note, gate and stored lengths. The source fixed-length command alone
 adds its signed byte offset and clamps nonzero results to 1-255. Existing gate
 release, note setup and countdown consumers remain unchanged.
 
+## Resolved note execution
+
+The note core also accepts a resolved note, tie or rest, an absolute semitone key
+before channel transpose, a fallback duration and the next event's kind.
+Its `NoteHost` has no program-read or opcode-dispatch interface. Byte sequencing
+and resolved execution share gate setup, key-on/off, pitch, modulation, ties,
+rests and pitch-bend setup; neither path reconstructs a program for the other.
+
+The caller owns program advancement and lookahead, including lookahead's
+held-play changes. Fallback duration applies only without a fixed/next override.
+Native fallback durations are 1-32767 ticks; invalid durations or note kinds
+refuse before state mutation. Track end is a lookahead kind, not a note event:
+the program owner must perform its own stop/release operation.
+
+Resource refusals retain the existing note core's partial-state behavior, not
+a new rollback guarantee. The host still exposes existing scalar lookup tables
+and source-shaped music keymaps/instrument slots. Owned native sample binding,
+semantic keymap adoption and native program lookahead are separate remaining
+work; a source-free note operation does not establish those contracts.
+
 ## Adoption boundary
 
 These are [#199](https://github.com/JEschete/VS-NativePort/issues/199) /

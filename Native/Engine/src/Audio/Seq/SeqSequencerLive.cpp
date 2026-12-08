@@ -117,6 +117,10 @@ const char* StepRefusalReason(StepRefusal refusal) {
       return "the handler table has no command for the opcode";
     case StepRefusal::kCommandRefused:
       return "the opcode's command refused";
+    case StepRefusal::kInvalidNoteKind:
+      return "the resolved note or lookahead kind is invalid";
+    case StepRefusal::kNoteDurationOutOfRange:
+      return "the resolved note duration must be between 1 and 32767 ticks";
   }
   return "refused";
 }

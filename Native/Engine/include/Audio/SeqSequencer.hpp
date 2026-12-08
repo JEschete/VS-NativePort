@@ -136,6 +136,8 @@ enum class StepRefusal : std::uint8_t {
   kCommandMissing,
   // The opcode's command refused its operands or state.
   kCommandRefused,
+  kInvalidNoteKind,
+  kNoteDurationOutOfRange,
 };
 
 enum class CommandOutcome : std::uint8_t {
@@ -146,19 +148,10 @@ enum class CommandOutcome : std::uint8_t {
   kRefused,
 };
 
-class StepHost {
+class NoteHost {
  public:
-  virtual ~StepHost() = default;
-  // The sequence data the channel's program positions currently index.
-  virtual ProgramData Program() = 0;
+  virtual ~NoteHost() = default;
   virtual const SequencerTables& Tables() = 0;
-  // Runs basic opcode `opcode` (0xA0-0xFF) or extended opcode `opcode` from
-  // the handler tables over the state.
-  virtual CommandOutcome RunCommand(StepState& state, std::uint8_t opcode,
-                                    std::uint32_t channel_bit) = 0;
-  virtual CommandOutcome RunExtendedCommand(StepState& state,
-                                            std::uint8_t opcode,
-                                            std::uint32_t channel_bit) = 0;
   virtual std::optional<Samples::InstrumentRecord> Instrument(
       std::int32_t index) = 0;
   // The bytes from the channel's patch keymap, and from the layer's drum
@@ -169,14 +162,43 @@ class StepHost {
   virtual void Refuse(StepRefusal refusal) = 0;
 };
 
+class StepHost : public NoteHost {
+ public:
+  // The sequence data the channel's program positions currently index.
+  virtual ProgramData Program() = 0;
+  virtual CommandOutcome RunCommand(StepState& state, std::uint8_t opcode,
+                                    std::uint32_t channel_bit) = 0;
+  virtual CommandOutcome RunExtendedCommand(StepState& state,
+                                            std::uint8_t opcode,
+                                            std::uint32_t channel_bit) = 0;
+};
+
+enum class NoteKind : std::uint8_t { kNote, kTie, kRest, kEnd };
+
+struct ResolvedNote {
+  NoteKind kind = NoteKind::kRest;
+  // Absolute semitone key before the channel's transpose, not an opcode.
+  std::uint32_t key = 0;
+  // Used only when fixed/next timing does not override it.
+  std::uint16_t default_ticks = 1;
+};
+
+// Runs no program or lookahead. The caller applies lookahead's held-play
+// decisions first. End is valid only for `next`; native fallback durations
+// are 1-32767 ticks. Invalid arguments refuse before mutation. Resource
+// refusals retain the shared note core's existing partial-state behavior.
+void ExecuteResolvedNote(StepState& state, NoteHost& host,
+                         std::uint32_t channel_bit, const ResolvedNote& note,
+                         NoteKind next);
+
 // func_80019FC4: the note, tie or rest the program reaches next without
 // running a command; 0xA0 for the end of the track.
 std::uint8_t PeekNextNote(StepState& state, StepHost& host);
 // func_8001A258: selects the patch keymap entry for `note_key`.
-void SelectNotePatch(StepState& state, StepHost& host, std::uint32_t note_key);
+void SelectNotePatch(StepState& state, NoteHost& host, std::uint32_t note_key);
 // func_8001A64C: keys drum `drum_key` on and returns its pitch; empty when
 // it was refused.
-std::optional<std::uint16_t> StartDrumNote(StepState& state, StepHost& host,
+std::optional<std::uint16_t> StartDrumNote(StepState& state, NoteHost& host,
                                            std::uint32_t channel_bit,
                                            std::uint32_t drum_key);
 // func_8001A8D8: runs the channel's commands up to its next note and starts

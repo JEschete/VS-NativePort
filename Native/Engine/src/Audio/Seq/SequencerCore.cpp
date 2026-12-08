@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <span>
 
@@ -563,7 +564,7 @@ PatchScan ScanPatchKeymap(std::span<const std::uint8_t> keymap,
   }
 }
 
-std::optional<Samples::InstrumentRecord> InstrumentFor(StepHost& host,
+std::optional<Samples::InstrumentRecord> InstrumentFor(NoteHost& host,
                                                        std::int32_t index) {
   auto instrument = host.Instrument(index);
   if (!instrument) host.Refuse(StepRefusal::kInstrumentMissing);
@@ -572,7 +573,7 @@ std::optional<Samples::InstrumentRecord> InstrumentFor(StepHost& host,
 }  // namespace
 
 // decomp: SLUS_010.40 func_8001A258 (src/SLUS_010.40/25AC.c:4781)
-void SelectNotePatch(StepState& state, StepHost& host, std::uint32_t note_key) {
+void SelectNotePatch(StepState& state, NoteHost& host, std::uint32_t note_key) {
   ChannelState& channel = state.channel;
   const std::span<const std::uint8_t> keymap = host.ChannelKeymap();
   const PatchScan scan = ScanPatchKeymap(keymap, channel.key, note_key);
@@ -591,7 +592,7 @@ void SelectNotePatch(StepState& state, StepHost& host, std::uint32_t note_key) {
 
 // decomp: SLUS_010.40 Sound_PlayKeymapNote (src/SLUS_010.40/25AC.c:4897; was
 // func_8001A64C)
-std::optional<std::uint16_t> StartDrumNote(StepState& state, StepHost& host,
+std::optional<std::uint16_t> StartDrumNote(StepState& state, NoteHost& host,
                                            std::uint32_t channel_bit,
                                            std::uint32_t drum_key) {
   const std::span<const std::uint8_t> keymap = host.DrumKeymap();
@@ -732,8 +733,8 @@ std::uint32_t RunCommands(StepState& state, StepHost& host,
   return FinishRefusedChannel(state, host, channel_bit);
 }
 
-void SetNoteLengths(StepState& state, const SequencerTables& tables,
-                    std::uint32_t step, std::uint8_t next) {
+void SetNoteLengths(StepState& state, std::uint16_t default_ticks,
+                    NoteKind next) {
   ChannelState& channel = state.channel;
   const bool held = (channel.play_modes & kHeldPlay) != 0;
   if (channel.fixed_note_length != 0) {
@@ -741,13 +742,14 @@ void SetNoteLengths(StepState& state, const SequencerTables& tables,
     channel.note_length = channel.gate_length;
   }
   if (channel.note_length != 0) {
-    if (next >= kFirstRest || (next < kFirstTie && !held)) {
+    if (next == NoteKind::kRest || next == NoteKind::kEnd ||
+        (next == NoteKind::kNote && !held)) {
       channel.gate_length -= kGateRelease;
     }
   } else {
-    channel.note_length = tables.note_lengths[step % kNoteLengthSlots];
+    channel.note_length = default_ticks;
     channel.gate_length = channel.note_length;
-    if (std::uint32_t{next} - kFirstTie >= kNoteLengthSlots && !held) {
+    if (next != NoteKind::kTie && !held) {
       channel.gate_length -= kGateRelease;
     }
   }
@@ -772,7 +774,7 @@ void StartRest(StepState& state, std::uint32_t channel_bit) {
   channel.play_modes &= static_cast<std::uint16_t>(~kTiedPlay);
 }
 
-void RemapNote(StepState& state, StepHost& host, std::uint32_t& note) {
+void RemapNote(StepState& state, NoteHost& host, std::uint32_t& note) {
   const std::span<const std::int8_t> tables = host.Tables().note_remap_tables;
   const auto offset = state.layer.note_remap_offset;
   const std::size_t at =
@@ -785,7 +787,7 @@ void RemapNote(StepState& state, StepHost& host, std::uint32_t& note) {
   note += static_cast<std::uint32_t>(std::int32_t{tables[at]});
 }
 
-void KeyMusicNote(StepState& state, StepHost& host, std::uint32_t channel_bit,
+void KeyMusicNote(StepState& state, NoteHost& host, std::uint32_t channel_bit,
                   std::uint32_t& note) {
   ChannelState& channel = state.channel;
   MusicLayerState& layer = state.layer;
@@ -827,7 +829,7 @@ std::uint32_t PortamentoNote(ChannelState& channel, std::uint32_t note) {
   return note + transpose;
 }
 
-NotePitch PitchOf(StepHost& host, std::uint16_t instrument_index,
+NotePitch PitchOf(NoteHost& host, std::uint16_t instrument_index,
                   const PitchRequest& request) {
   const auto instrument = InstrumentFor(host, instrument_index);
   if (!instrument) return {0, request.fine_pitch_delta};
@@ -835,7 +837,7 @@ NotePitch PitchOf(StepHost& host, std::uint16_t instrument_index,
                             request);
 }
 
-std::uint32_t ApplyRandomPitch(StepState& state, StepHost& host,
+std::uint32_t ApplyRandomPitch(StepState& state, NoteHost& host,
                                std::uint32_t pitch) {
   const std::uint32_t depth = state.channel.random_pitch_depth;
   if (depth == 0) return pitch;
@@ -853,7 +855,7 @@ std::uint32_t ApplyRandomPitch(StepState& state, StepHost& host,
   return pitch + (scaled >> kRandomRaiseShift);
 }
 
-std::uint32_t StartMelodicNote(StepState& state, StepHost& host,
+std::uint32_t StartMelodicNote(StepState& state, NoteHost& host,
                                std::uint32_t channel_bit, std::uint32_t note) {
   ChannelState& channel = state.channel;
   if ((channel.play_modes & kTiedPlay) == 0) {
@@ -882,14 +884,14 @@ std::uint16_t VibratoBase(std::uint16_t depth, std::uint32_t pitch) {
   return static_cast<std::uint16_t>(scaled >> kPitchScaleShift);
 }
 
-bool WaveformMissing(StepHost& host) {
+bool WaveformMissing(NoteHost& host) {
   host.Refuse(StepRefusal::kWaveformMissing);
   return false;
 }
 
 // Restarts the vibrato and tremolo for a new note; false when a waveform is
 // missing, which ends the step as the port's waveform check always has.
-bool StartModulation(StepState& state, StepHost& host, std::uint32_t pitch) {
+bool StartModulation(StepState& state, NoteHost& host, std::uint32_t pitch) {
   ChannelState& channel = state.channel;
   const std::uint32_t flags = channel.update_flags;
   const bool retrigger = (channel.play_modes & kTiedPlay) == 0;
@@ -917,14 +919,10 @@ bool StartModulation(StepState& state, StepHost& host, std::uint32_t pitch) {
   return true;
 }
 
-// Starts note `step` (below 0x84); false when it was refused, which ends the
-// step before the tie handling.
-bool StartNote(StepState& state, StepHost& host, std::uint32_t channel_bit,
-               std::uint32_t step) {
+// A refused note ends the step before tie handling.
+bool StartNote(StepState& state, NoteHost& host, std::uint32_t channel_bit,
+               std::uint32_t note) {
   ChannelState& channel = state.channel;
-  const std::uint32_t note =
-      (step / kNoteLengthSlots) +
-      (std::uint32_t{channel.octave} * kSemitonesPerOctave);
   std::uint32_t pitch = 0;
   if ((channel.update_flags & kDrumKeymapActive) != 0) {
     const auto drum = StartDrumNote(state, host, channel_bit, note);
@@ -947,7 +945,7 @@ bool StartNote(StepState& state, StepHost& host, std::uint32_t channel_bit,
   return true;
 }
 
-void StartPitchBend(StepState& state, StepHost& host) {
+void StartPitchBend(StepState& state, NoteHost& host) {
   ChannelState& channel = state.channel;
   PitchSlideState& slide = state.pitch_slide;
   channel.key =
@@ -971,7 +969,7 @@ void StartPitchBend(StepState& state, StepHost& host) {
   slide.step = distance / std::int32_t{slide.ticks_left};
 }
 
-void FinishNote(StepState& state, StepHost& host) {
+void FinishNote(StepState& state, NoteHost& host) {
   ChannelState& channel = state.channel;
   const std::uint16_t modes = channel.play_modes;
   channel.play_modes = static_cast<std::uint16_t>((modes & ~kTiedPlay) |
@@ -980,7 +978,48 @@ void FinishNote(StepState& state, StepHost& host) {
   channel.portamento_key = static_cast<std::uint16_t>(channel.key);
   channel.portamento_transpose = channel.transpose;
 }
+
+NoteKind KindOfNote(std::uint32_t step) {
+  if (step < kFirstTie) return NoteKind::kNote;
+  if (step < kFirstRest) return NoteKind::kTie;
+  return step < kEndOfTrack ? NoteKind::kRest : NoteKind::kEnd;
+}
+
+void ApplyNoteStep(StepState& state, NoteHost& host, std::uint32_t channel_bit,
+                   const ResolvedNote& note, NoteKind next) {
+  SetNoteLengths(state, note.default_ticks, next);
+  if (note.kind == NoteKind::kRest) {
+    StartRest(state, channel_bit);
+    return;
+  }
+  if (note.kind == NoteKind::kNote &&
+      !StartNote(state, host, channel_bit, note.key)) {
+    return;
+  }
+  FinishNote(state, host);
+}
+
+bool ValidNoteKind(NoteKind kind) {
+  return kind == NoteKind::kNote || kind == NoteKind::kTie ||
+         kind == NoteKind::kRest || kind == NoteKind::kEnd;
+}
 }  // namespace
+
+void ExecuteResolvedNote(StepState& state, NoteHost& host,
+                         std::uint32_t channel_bit, const ResolvedNote& note,
+                         NoteKind next) {
+  if (!ValidNoteKind(note.kind) || note.kind == NoteKind::kEnd ||
+      !ValidNoteKind(next)) {
+    host.Refuse(StepRefusal::kInvalidNoteKind);
+    return;
+  }
+  if (note.default_ticks == 0 ||
+      note.default_ticks > std::numeric_limits<std::int16_t>::max()) {
+    host.Refuse(StepRefusal::kNoteDurationOutOfRange);
+    return;
+  }
+  ApplyNoteStep(state, host, channel_bit, note, next);
+}
 
 // decomp: SLUS_010.40 Sound_ProcessAkaoVM (src/SLUS_010.40/25AC.c:4972; was
 // func_8001A8D8)
@@ -992,13 +1031,12 @@ void ExecuteChannelStep(StepState& state, StepHost& host,
     return;
   }
   const std::uint8_t next = PeekNextNote(state, host);
-  SetNoteLengths(state, host.Tables(), step, next);
-  if (step >= kFirstRest) {
-    StartRest(state, channel_bit);
-    return;
-  }
-  if (step < kFirstTie && !StartNote(state, host, channel_bit, step)) return;
-  FinishNote(state, host);
+  const ResolvedNote note{
+      KindOfNote(step),
+      (step / kNoteLengthSlots) +
+          (std::uint32_t{state.channel.octave} * kSemitonesPerOctave),
+      host.Tables().note_lengths[step % kNoteLengthSlots]};
+  ApplyNoteStep(state, host, channel_bit, note, KindOfNote(next));
 }
 
 namespace {
