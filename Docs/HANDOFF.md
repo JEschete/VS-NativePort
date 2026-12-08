@@ -2,14 +2,14 @@
 
 ## Current revision and work
 
-Native implementation revision: `afd87228c9bab80a67f2a56d1283f7d1792b7eb2`.
+Native implementation revision: `a02f8ee9997e5263296182e2c04fbe100f547c0f`.
 The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including blockers.
 It remains open; a verified adoption slice is not completion.
 Evidence belongs on [#199](https://github.com/JEschete/VS-NativePort/issues/199),
 not in this document. Historical results do not verify subsequent changes.
 
-The current body geometry slice binds supplied typed SHP definitions through the
+The body geometry slice binds supplied typed SHP definitions through the
 existing exact-record owner. Immutable meshes share only when the complete
 definition and texture V origin match; each actor owns displaced vertices,
 pose-lock slots and projection storage. Live poses, drawing, color layout,
@@ -18,8 +18,14 @@ work without a legacy model pointer. Invalid replacements preserve the existing
 instance, and displaced records cannot access stale bindings. See
 [model geometry](pipeline/MODEL_GEOMETRY.md).
 
+SHP documents now own named `ShpLayout` values. Native JSON validation does not
+pack source bytes; explicit source import/reconstruction retains the original
+block. Supplied typed layouts apply directly to actor fields after validation,
+without publishing provenance bank locations as native resource selectors.
+See [model readers](pipeline/MODEL_READERS.md).
+
 This is not the automatic body-loading switch. The binding requires initialized
-actor/texture state and matching bone counts. Typed layout/joint initialization,
+actor/texture state and matching bone counts. Joint initialization,
 texture leasing/borrowing/reload, model sound consumers and body/archetype request
 producers remain open. `ActorSoundLive.cpp` still lives in Engine while depending
 on Game state; migrate its ownership rather than adding another Engine-to-Game
@@ -49,8 +55,8 @@ selections, assertions or baselines.
 
 ## Next actions
 
-1. Complete the body producer around the owned geometry: typed record/layout and
-   joint initialization, texture borrowing/reload and ownership, model sounds,
+1. Complete the body producer around the owned geometry and layout: typed record
+   and joint initialization, texture borrowing/reload and ownership, model sounds,
    native embedded banks, rollback and re-entry. Keep raw actor records trivial
    and reuse their existing exact-record asset owner.
 2. Resolve production body/archetype and sequence requests from stable typed
