@@ -923,6 +923,30 @@ TEST_CASE(
   }
 }
 
+TEST_CASE("Native borrowers retain the lender's indexed texture depth",
+          "[native-body-queue][native-body-textures]") {
+  LiveBodyQueueWorld world;
+  auto lender = LiveBodyQueueWorld::Model();
+  const bool four_bit = GENERATE(false, true);
+  lender->shp.colored = four_bit;
+  if (!lender->shp.texture) {
+    throw std::logic_error("fixture lender needs a texture");
+  }
+  lender->shp.texture->flags =
+      four_bit ? VS::Content::kShp4BitTexture : VS::Content::kShp8BitTexture;
+  world.Complete(world.Submit(lender));
+  const auto borrower = LiveBodyQueueWorld::Borrower(*lender);
+  world.Complete(world.Submit(
+      borrower, 3, 13, VS::Content::LiveActorModelResource(world.kFirstSlot)));
+  CHECK(world.actors[0].is_8bit_texture == (four_bit ? 0 : 1));
+  CHECK(world.actors[1].is_8bit_texture == (four_bit ? 0 : 1));
+  CHECK(world.actors[1].texture_slot == world.actors[0].texture_slot);
+  REQUIRE(VS::Content::ReleaseLiveActorModel(world.kFirstSlot, false) == 0);
+  world.Complete(world.Submit(borrower, world.kFirstSlot, 14,
+                              VS::Content::LiveActorModelResource(3)));
+  CHECK(world.actors[0].is_8bit_texture == (four_bit ? 0 : 1));
+}
+
 TEST_CASE("Cold native borrowers reserve instance and resource references",
           "[native-body-queue][native-body-textures]") {
   LiveBodyQueueWorld world;

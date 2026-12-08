@@ -76,9 +76,10 @@ request's template identity.
 
 Borrowers supply an explicit `native_texture_lender` resource from the current
 resource epoch, not a source model-number selector. The queue validates the
-resolved texture's dimensions and color layout, copies both palettes and takes
-independent texture references. As with the existing borrower path, the binding
-update completes without an upload/UV-fix update. Immutable body reuse compares
+resolved texture's dimensions and color layout, retains its index depth, copies
+both palettes and takes independent texture references. As with the existing
+borrower path, the binding update completes without an upload/UV-fix update.
+Immutable body reuse compares
 both the body and resolved texture definitions; changing the lender cannot
 reuse stale pixels. Missing/retired lenders and incompatible bindings refuse
 explicitly. Borrowers retain their leases after the lender instance unloads.

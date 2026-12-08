@@ -1799,7 +1799,7 @@ int BorrowNativeActorTexture(ActorAssetHost& host, ActorAssetLoadState& state,
   actor.texture_slot_count_minus_one = other.texture_slot_count_minus_one;
   actor.holds_texture_slots = true;
   actor.uv_layout = other.uv_layout;
-  actor.is_8bit_texture = true;
+  actor.is_8bit_texture = other.is_8bit_texture;
   for (int index = first; index < first + count; ++index) {
     AddTextureReference(host, AssetTextureTable::kActor, index, 1);
   }
