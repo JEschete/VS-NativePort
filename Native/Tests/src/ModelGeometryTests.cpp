@@ -743,6 +743,35 @@ TEST_CASE("Native body queue resources share leases but not mutable geometry",
   CHECK(Render::legacyActorTextureSlots[texture].reference_count == 0);
 }
 
+TEST_CASE("Native actor textures reserve an entirely free slot run",
+          "[native-body-queue][native-body-textures]") {
+  LiveBodyQueueWorld world;
+  world.Complete(world.Submit(LiveBodyQueueWorld::Model()));
+  auto resident = LiveBodyQueueWorld::Model();
+  REQUIRE(resident->shp.texture.has_value());
+  if (!resident->shp.texture) return;
+  resident->shp.texture->pixels[0] = 2;
+  world.Complete(world.Submit(resident, world.kFirstSlot + 1));
+  const auto occupied = world.actors[1].texture_slot;
+  const auto resident_geometry = world.State(1).resource;
+  REQUIRE(occupied == 1);
+  REQUIRE(VS::Content::ReleaseLiveActorModel(world.kFirstSlot, false) == 0);
+  auto larger = LiveBodyQueueWorld::Model();
+  REQUIRE(larger->shp.texture.has_value());
+  if (!larger->shp.texture) return;
+  auto& texture = *larger->shp.texture;
+  texture.height_byte = 64;
+  texture.pixels.resize(std::size_t{texture.RowBytes()} * texture.Height(), 3);
+  world.Complete(world.Submit(larger));
+  CHECK(world.actors[0].texture_slot == 2);
+  CHECK(world.State(1).resource == resident_geometry);
+  CHECK(Render::legacyActorTextureSlots[occupied].reference_count == 2);
+  if (world.actors[0].texture_slot == 0) {
+    // Keep teardown balanced even when reproducing the overlapping allocator.
+    Render::legacyActorTextureSlots[occupied].reference_count += 2;
+  }
+}
+
 TEST_CASE("Native body refusal unwinds a reserved texture and owned record",
           "[native-body-queue]") {
   LiveBodyQueueWorld world;

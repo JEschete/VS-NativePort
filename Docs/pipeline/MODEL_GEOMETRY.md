@@ -84,6 +84,8 @@ reuse stale pixels. Missing/retired lenders and incompatible bindings refuse
 explicitly. Borrowers retain their leases after the lender instance unloads.
 Cold borrowing and resident reuse check capacity before taking instance/resource
 references; an exhausted backend counter refuses without wrapping.
+Texture allocation requires an entirely free aligned run, including both slots
+of a small two-slot texture ([#584](https://github.com/JEschete/VS-NativePort/issues/584)).
 
 The existing resource registry owns the immutable document and its texture
 lease; each instance also holds its own texture references. Cancellation and

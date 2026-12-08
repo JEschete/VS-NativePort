@@ -1729,7 +1729,7 @@ std::optional<int> FindFreeActorTextureSlots(const ActorAssetHost& host,
   }
   if (count < kSmallTextureLimit) {
     for (int i = first; i < end; i += count) {
-      if (references(i) == 0) {
+      if (references(i) == 0 && (count == 1 || references(i + 1) == 0)) {
         return i;
       }
     }
