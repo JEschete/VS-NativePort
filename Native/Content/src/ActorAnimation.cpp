@@ -61,12 +61,13 @@ std::string At(std::string_view where, std::size_t index) {
 }
 
 Result<std::int64_t> NumberIn(const Json& value, Range range,
-                              const std::string& where) {
+                              std::string_view where,
+                              std::optional<std::size_t> index = std::nullopt) {
   const std::optional<std::int64_t> number = JsonWholeNumber(value);
   if (!number || *number < range.min || *number > range.max) {
-    return std::unexpected(
-        std::format("{} must be a whole number from {} to {}", where, range.min,
-                    range.max));
+    return std::unexpected(std::format(
+        "{} must be a whole number from {} to {}",
+        index ? At(where, *index) : std::string(where), range.min, range.max));
   }
   return *number;
 }
@@ -190,14 +191,14 @@ Result<std::vector<SeqCommand>> CommandsOf(const JsonMembers& members) {
   std::vector<SeqCommand> commands(flat.size() / kCommandFields);
   for (std::size_t index = 0; index < commands.size(); ++index) {
     const std::size_t at = index * kCommandFields;
-    auto frames = NumberIn(flat[at], {1, kHalfwordMax}, At(where, at));
+    auto frames = NumberIn(flat[at], {1, kHalfwordMax}, where, at);
     if (!frames) return std::unexpected(frames.error());
     commands[index].frames = static_cast<std::uint16_t>(*frames);
     for (std::size_t axis = 0; axis < kSeqAxes; ++axis) {
       const Json& delta = flat[at + 1 + axis];
       if (delta.is_null()) continue;
       auto number =
-          NumberIn(delta, {kInt16Min, kInt16Max}, At(where, at + 1 + axis));
+          NumberIn(delta, {kInt16Min, kInt16Max}, where, at + 1 + axis);
       if (!number) return std::unexpected(number.error());
       commands[index].axes.at(axis) = static_cast<std::int16_t>(*number);
     }
@@ -227,7 +228,7 @@ Check ReadInitial(const JsonMembers& members, const std::string& where_track,
         std::format("{} must be an array of {} numbers", where, kSeqAxes));
   }
   for (std::size_t axis = 0; axis < kSeqAxes; ++axis) {
-    auto number = NumberIn(initial[axis], form.range, At(where, axis));
+    auto number = NumberIn(initial[axis], form.range, where, axis);
     if (!number) return std::unexpected(number.error());
     track.initial.at(axis) = static_cast<std::int16_t>(*number);
   }
@@ -309,19 +310,22 @@ Result<SeqElement> ElementOf(const Json& json, const std::string& where) {
   return TrackOf(members, where);
 }
 
-Result<std::size_t> IndexOf(const Json& json, const std::string& where) {
-  auto number = NumberIn(json, {0, kHalfwordMax}, where);
+Result<std::size_t> IndexOf(const Json& json, std::string_view where,
+                            std::optional<std::size_t> index) {
+  auto number = NumberIn(json, {0, kHalfwordMax}, where, index);
   if (!number) return std::unexpected(number.error());
   return static_cast<std::size_t>(*number);
 }
 
-Result<SeqRef> RefOf(const Json& json, const std::string& where) {
+Result<SeqRef> RefOf(const Json& json, std::string_view where,
+                     std::optional<std::size_t> index = std::nullopt) {
   if (!json.is_object()) {
-    auto element = IndexOf(json, where);
+    auto element = IndexOf(json, where, index);
     if (!element) return std::unexpected(element.error());
     return SeqOwn{*element};
   }
-  const JsonMembers members(json, where);
+  const JsonMembers members(json,
+                            index ? At(where, *index) : std::string(where));
   if (json.contains("empty")) {
     if (auto only = members.Only({"empty"}); !only) {
       return std::unexpected(only.error());
@@ -348,7 +352,7 @@ Result<std::vector<SeqRef>> RefsOf(const Json& json, const std::string& where) {
   std::vector<SeqRef> refs;
   refs.reserve(json.size());
   for (std::size_t index = 0; index < json.size(); ++index) {
-    auto ref = RefOf(json[index], At(where, index));
+    auto ref = RefOf(json[index], where, index);
     if (!ref) return std::unexpected(ref.error());
     refs.push_back(*ref);
   }
@@ -436,7 +440,7 @@ Result<std::vector<std::optional<std::uint8_t>>> MapOf(
       map.emplace_back();
       continue;
     }
-    auto clip = NumberIn(entry, {0, kClipNumberMax}, At(where, index));
+    auto clip = NumberIn(entry, {0, kClipNumberMax}, where, index);
     if (!clip) return std::unexpected(std::format("{} or null", clip.error()));
     map.emplace_back(static_cast<std::uint8_t>(*clip));
   }
