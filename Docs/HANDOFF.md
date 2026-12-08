@@ -21,8 +21,10 @@ graph contract forbids inventing IDs or inferring species from display names.
 The current local `Native\data` has no published native enemy graph or native
 zone definitions, and the room's zone/slot ID is not a native semantic enemy
 ID. The authored binding, placement mapping and persisted/bestiary identity
-migration policy are therefore unresolved. Evidence and the required next
-observation are recorded on
+migration policy are therefore unresolved. This prerequisite is tracked by
+blocking child issue
+[#586](https://github.com/JEschete/VS-NativePort/issues/586); the evidence is
+recorded on
 [the #199 blocker comment](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7522694213).
 
 After approved bindings and native data are available, wire the typed catalog
