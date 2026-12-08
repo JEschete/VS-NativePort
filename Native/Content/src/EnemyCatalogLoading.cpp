@@ -129,16 +129,18 @@ EnemyCatalogResourceIdentities(const DataStore& store) {
       std::pair{"weapon-models", ConverterVersion{kWepModelConverterName,
                                                   kWepModelConverterVersion}}};
   std::vector<CatalogIdentitySource> identities;
+  std::vector<ConversionRequirement> required;
   for (const auto& [table, converter] : kResources) {
     CatalogIdentitySource identity{.table = table, .ids = {}};
     for (const auto& output : manifest->outputs) {
       if (output.converter != converter.name) continue;
-      if (auto valid = store.RequireConversion(output.id, converter); !valid) {
-        return std::unexpected(valid.error());
-      }
+      required.push_back({output.id, converter});
       identity.ids.push_back(output.id);
     }
     identities.push_back(std::move(identity));
+  }
+  if (auto valid = store.RequireConversionOutputs(required); !valid) {
+    return std::unexpected(valid.error());
   }
   return identities;
 }

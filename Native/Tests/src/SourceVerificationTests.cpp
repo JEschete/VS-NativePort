@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <filesystem>
 #include <fstream>
@@ -80,7 +81,111 @@ content::SourceVerificationStats Verify(content::SourceVerification mode) {
   if (!checked) FAIL(checked.error());
   return statistics;
 }
+
+std::vector<VS::Extract::SourceFile> SharedSources() {
+  auto sources = Sources();
+  sources.push_back({.path = "ALIAS.TIM", .bytes = sources.front().bytes});
+  sources.push_back({.path = "DEPENDENCY.BIN", .bytes = sources.front().bytes});
+  return sources;
+}
+
+void PrepareSharedOutputs(const ModelRoot& root) {
+  Prepare(root,
+          {{.source = "DEPENDENCY.BIN",
+            .source_sha256 = VS::Core::Sha256Hex(Sources().front().bytes)}});
+  auto manifest = content::LoadConversionManifest(root.Root());
+  if (!manifest || !*manifest) FAIL("missing shared-source manifest");
+  auto alias = (**manifest).outputs.front();
+  alias.id = "image.alias";
+  alias.source = "ALIAS.TIM";
+  alias.files.clear();
+  alias.alias_of = "image.test";
+  (**manifest).outputs.push_back(std::move(alias));
+  std::ranges::sort((**manifest).outputs, {}, &content::ConversionOutput::id);
+  REQUIRE(VS::Extract::WriteConversionManifest(root.Root(), **manifest));
+  REQUIRE(content::DataStore::Open(root.Root()));
+}
+
+constexpr std::array<content::ConversionRequirement, 3> kSharedRequirements{{
+    {"image.alias", {"tim-png", 2}},
+    {"image.test", {"tim-png", 2}},
+    {"image.alias", {"tim-png", 2}},
+}};
 }  // namespace
+
+TEST_CASE("Stable-ID batches hash shared sources once without retaining trust",
+          "[source-verification][conversion-id]") {
+  content::DataStore::ScopedOverride restore;
+  const ModelRoot root(SharedSources());
+  PrepareSharedOutputs(root);
+  const auto* store = content::DataStore::Get();
+  if (store == nullptr) FAIL("missing shared-source store");
+  content::SourceVerificationStats statistics;
+  REQUIRE(store->RequireConversionOutputs(kSharedRequirements, &statistics));
+  CHECK(statistics.files_hashed == 3);
+  CHECK(statistics.bytes_hashed == 12);
+  CHECK(statistics.cache_hits == 0);
+  REQUIRE(store->RequireConversionOutputs(kSharedRequirements, &statistics));
+  CHECK(statistics.files_hashed == 3);
+  CHECK(statistics.bytes_hashed == 12);
+  CHECK_FALSE(fs::exists(CacheFile(root)));
+}
+
+TEST_CASE("Stable-ID batches refuse edited and missing shared sources",
+          "[source-verification][conversion-id]") {
+  content::DataStore::ScopedOverride restore;
+  const ModelRoot root(SharedSources());
+  PrepareSharedOutputs(root);
+  const auto* store = content::DataStore::Get();
+  if (store == nullptr) FAIL("missing shared-source store");
+  REQUIRE(store->RequireConversionOutputs(kSharedRequirements));
+  const auto selected = GENERATE("TEST.TIM", "ALIAS.TIM", "DEPENDENCY.BIN");
+  const auto path = root.Root() / "disc" / selected;
+  const auto original = Read(path);
+  const auto stamp = fs::last_write_time(path);
+  SECTION("missing") { REQUIRE(fs::remove(path)); }
+  SECTION("edited without metadata change") {
+    Write(path, "EDIT");
+    fs::last_write_time(path, stamp);
+    CHECK(fs::file_size(path) == original.size());
+  }
+  const auto refused = store->RequireConversionOutputs(kSharedRequirements);
+  REQUIRE_FALSE(refused);
+  CHECK(refused.error().contains(selected));
+  Write(path, original);
+  fs::last_write_time(path, stamp);
+  CHECK(store->RequireConversionOutputs(kSharedRequirements).has_value());
+}
+
+TEST_CASE("Stable-ID batches validate later request identities and converters",
+          "[source-verification][conversion-id]") {
+  content::DataStore::ScopedOverride restore;
+  const ModelRoot root(SharedSources());
+  PrepareSharedOutputs(root);
+  const auto* store = content::DataStore::Get();
+  if (store == nullptr) FAIL("missing shared-source store");
+  auto required = kSharedRequirements;
+  std::string_view expected;
+  SECTION("missing output") {
+    required.at(1).id = "image.absent";
+    expected = "image.absent";
+  }
+  SECTION("malformed output ID") {
+    required.at(1).id = "Invalid ID";
+    expected = "Invalid ID";
+  }
+  SECTION("missing converter") {
+    required.at(1).converter.name = "unknown-converter";
+    expected = "unknown-converter";
+  }
+  SECTION("wrong converter version") {
+    required.at(1).converter.version = 3;
+    expected = "tim-png";
+  }
+  const auto refused = store->RequireConversionOutputs(required);
+  REQUIRE_FALSE(refused);
+  CHECK(refused.error().contains(expected));
+}
 
 TEST_CASE("Unchanged original sources reuse validated stamps without hashing",
           "[source-verification]") {

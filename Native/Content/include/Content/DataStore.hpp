@@ -40,6 +40,11 @@ struct SourceVerificationStats {
   u64 bytes_hashed = 0;
 };
 
+struct ConversionRequirement {
+  std::string_view id;
+  ConverterVersion converter;
+};
+
 // The extracted game data: what VS.Extract wrote from the user's disc
 // (Native\data by default, never committed). Files keep their disc paths under
 // disc\; files.tsv lists each one's first sector, size and form ("raw" = the
@@ -146,6 +151,12 @@ class DataStore {
   // callers still decode and validate the current authored payload.
   [[nodiscard]] std::expected<void, std::string> RequireConversion(
       std::string_view id, ConverterVersion converter) const;
+  // Fully verify selected outputs, hashing shared sources once within this
+  // call only. Independent calls rehash, including after metadata-preserving
+  // edits.
+  [[nodiscard]] std::expected<void, std::string> RequireConversionOutputs(
+      std::span<const ConversionRequirement> outputs,
+      SourceVerificationStats* statistics = nullptr) const;
   [[nodiscard]] const ConversionManifest* Conversions() const {
     return m_conversion_manifest_ ? &*m_conversion_manifest_ : nullptr;
   }

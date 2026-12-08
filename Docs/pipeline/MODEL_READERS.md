@@ -15,6 +15,11 @@ an animation result shares ownership of its containing model snapshot.
 rehashes its original source/dependencies (including an alias's physical owner),
 and requires its output files. It neither reads nor publishes the startup stamp
 cache and does not require unrelated conversion families to be complete.
+`RequireConversionOutputs` applies those checks to an explicit batch, reusing
+each fully computed original-source hash only within that call. Enemy resource
+identity collection uses this batch; independent calls rehash, including after
+metadata-preserving edits. Authored payloads are still read and validated by
+their producers ([#583](https://github.com/JEschete/VS-NativePort/issues/583)).
 
 Typed geometry uses `ValidateShp` / `ValidateWep`, sharing group coverage,
 polygon topology/reference and texture consistency checks with offline encoding.

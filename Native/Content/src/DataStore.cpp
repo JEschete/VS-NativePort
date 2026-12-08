@@ -332,6 +332,40 @@ std::expected<void, std::string> RequireConvertedSource(
   return RequireOutputFiles(store, *files);
 }
 
+std::expected<void, std::string> RequireConversionOutput(
+    const DataStore& store, const ConversionManifest& manifest,
+    SourceHashes& hashes, const ConversionRequirement& request) {
+  if (auto required = CheckRequiredConverters(
+          manifest, std::span<const ConverterVersion>(&request.converter, 1));
+      !required) {
+    return std::unexpected(required.error() + std::string(kRerun));
+  }
+  const ConversionOutput* const output = manifest.Find(request.id);
+  if (output == nullptr || output->converter != request.converter.name) {
+    return std::unexpected(std::format("{} is not a registered {} output",
+                                       request.id, request.converter.name));
+  }
+  const auto require =
+      [&](const ConversionOutput& current) -> std::expected<void, std::string> {
+    const auto* source = store.Find(current.source);
+    if (source == nullptr) {
+      return std::unexpected(
+          std::format("{}: source {} is not in the extracted data", current.id,
+                      current.source));
+    }
+    return RequireConvertedSource(store, manifest, hashes, *source, current);
+  };
+  if (auto valid = require(*output); !valid) {
+    return valid;
+  }
+  const ConversionOutput* const files = manifest.FilesOf(*output);
+  if (files == nullptr) {
+    return std::unexpected(
+        std::format("{}: alias target is not registered", request.id));
+  }
+  return files == output ? std::expected<void, std::string>{} : require(*files);
+}
+
 using SourceOutputs = std::vector<const ConversionOutput*>;
 using OutputMap = std::unordered_map<std::string_view, SourceOutputs>;
 
@@ -1011,49 +1045,38 @@ std::expected<void, std::string> DataStore::RequireCatalog() const {
 
 std::expected<void, std::string> DataStore::RequireConversion(
     std::string_view id, ConverterVersion converter) const {
-  if (!IsContentId(id)) {
-    return std::unexpected(
-        std::format("invalid conversion output id '{}'", id));
+  const std::array outputs{ConversionRequirement{id, converter}};
+  return RequireConversionOutputs(outputs);
+}
+
+std::expected<void, std::string> DataStore::RequireConversionOutputs(
+    std::span<const ConversionRequirement> outputs,
+    SourceVerificationStats* statistics) const {
+  SourceVerificationStats local;
+  auto& measured = statistics != nullptr ? *statistics : local;
+  measured = {};
+  for (const auto& output : outputs) {
+    if (!IsContentId(output.id)) {
+      return std::unexpected(
+          std::format("invalid conversion output id '{}'", output.id));
+    }
   }
   if (!m_conversion_manifest_) {
     return std::unexpected("no conversion manifest is loaded");
   }
-  const ConversionManifest& manifest = *m_conversion_manifest_;
-  if (auto required = CheckRequiredConverters(
-          manifest, std::span<const ConverterVersion>(&converter, 1));
-      !required) {
-    return std::unexpected(required.error() + std::string(kRerun));
-  }
-  const ConversionOutput* const output = manifest.Find(id);
-  if (output == nullptr || output->converter != converter.name) {
-    return std::unexpected(
-        std::format("{} is not a registered {} output", id, converter.name));
-  }
   SourceStampCache cache(m_root_);
-  SourceVerificationStats statistics;
   SourceHashes hashes{.values = {},
                       .cache = cache,
                       .verification = SourceVerification::kFull,
-                      .statistics = statistics};
-  const auto require =
-      [&](const ConversionOutput& current) -> std::expected<void, std::string> {
-    const Entry* const source = Find(current.source);
-    if (source == nullptr) {
-      return std::unexpected(
-          std::format("{}: source {} is not in the extracted data", current.id,
-                      current.source));
+                      .statistics = measured};
+  for (const auto& output : outputs) {
+    if (auto valid = RequireConversionOutput(*this, *m_conversion_manifest_,
+                                             hashes, output);
+        !valid) {
+      return valid;
     }
-    return RequireConvertedSource(*this, manifest, hashes, *source, current);
-  };
-  if (auto valid = require(*output); !valid) {
-    return valid;
   }
-  const ConversionOutput* const files = manifest.FilesOf(*output);
-  if (files == nullptr) {
-    return std::unexpected(
-        std::format("{}: alias target is not registered", id));
-  }
-  return files == output ? std::expected<void, std::string>{} : require(*files);
+  return {};
 }
 
 std::expected<void, std::string> DataStore::RequireConversions(
