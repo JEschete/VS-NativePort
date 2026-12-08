@@ -2,7 +2,7 @@
 
 ## Current revision and work
 
-Native implementation revision: `a170098a6d484a0a373e14da4f205a5e8b187541`.
+Native implementation revision: `b2f2af1bdc7e45f977665525c6d2ca94bea06687`.
 The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including blockers.
 It remains open; a verified adoption slice is not completion.
@@ -20,42 +20,36 @@ The queue retains its resolution/binding/publication updates and resident-resour
 fast path, preserving the existing replay timing. ZUD-derived byte-parser requests
 are not migrated by this slice.
 
-[#583](https://github.com/JEschete/VS-NativePort/issues/583) still blocks the full
-Debug regression gate. The last completed full run exceeded the corpus limit; its
-[failure checkpoint](https://github.com/JEschete/VS-NativePort/issues/583#issuecomment-7508425430)
-records the retained reports. Many corpus cases had not started; neither replay
-ran. Bounded reuse and deferred diagnostics retain independent-load freshness and
-exact refusals; parsed-template ownership is documented in
-[model readers](pipeline/MODEL_READERS.md).
+[#583 is closed](https://github.com/JEschete/VS-NativePort/issues/583#issuecomment-7510443589):
+the unchanged full Debug gate and both configured replays passed. Bounded reuse,
+ordered JSON assembly and checked system SHA-256 retain complete source
+verification and independent-load freshness. The acceptance evidence covers the
+published hashing implementation, not subsequent playback work. Do not change
+timeouts, selections, assertions or baselines.
 
-The [JSON assembly checkpoint](https://github.com/JEschete/VS-NativePort/issues/583#issuecomment-7509179807)
-preserves parsing and ordering without repeated subtree copies. Subsequent
-[publication samples](https://github.com/JEschete/VS-NativePort/issues/583#issuecomment-7509203332)
-identified portable SHA compression as a separate cost. DataStore now hashes
-captured bytes through checked Windows CNG in Engine.Platform. Core's portable
-implementation and digest representation remain unchanged. Every byte, source
-stamp, alias check and freshness rule is retained; provider failures are explicit.
-The publication improvement warrants the next full Debug gate, not a claim that
-it passes. Do not change timeouts, selections, assertions or baselines.
+The next prerequisite is native skeletal playback. The typed track/clip core
+consumes `SeqBank` directly, with independent command/frame cursors and the
+existing pose arithmetic. It preserves base keys, travel, partial axes and scale
+initialization without an encoder. Live resources, events, selection, pose copying
+and cleanup are not migrated by that core; see
+[model readers](pipeline/MODEL_READERS.md).
 
 ## Next actions
 
-1. Confirm the documentation budget repair's exact-revision CI and finish the
-   unchanged Debug regression running on `0602d956a`. The documentation repair
-   does not change its binaries; scoped publication and Release corpus passes
-   do not replace this gate.
-2. Preserve a late partial corpus report if it approaches the deadline; do not infer case order from an older
-   run. Keep #583 open until all selected tests and both configured replays pass.
-3. Continue owned native actor/archetype adoption, including weapon/shield
+1. Adopt native event scripts and exact live pose/resource ownership on the
+   typed playback core. Blends, event restarts
+   and saved cursors must keep the matching immutable bank alive, including
+   interrupted actions and resource replacement.
+2. Continue owned native actor/archetype adoption, including weapon/shield
    producers, body geometry, animation playback and mutable instance ownership.
    Keep reconstruction offline; the remaining byte adapters are migration debt.
    Body adoption must include per-instance vertex displacement and bone pose-lock
    state, skeleton/attachment queries, texture reload/borrowing, and model sounds;
    moving only polygon drawing would leave active byte consumers.
-4. Adopt concrete native Zone/environment loading and room-owned Spawn bindings,
+3. Adopt concrete native Zone/environment loading and room-owned Spawn bindings,
    then production enemy identities, equipment, actions, death/drop, bestiary,
    script, CombatLab and persisted-state consumers.
-5. Complete semantic curation and the actual controller-driven authored enemy,
+4. Complete semantic curation and the actual controller-driven authored enemy,
    variant, equipment/drop, transition and save-restoration evidence required by
    #199. Close only after every acceptance and exact-revision CI gate passes.
 
@@ -166,7 +160,7 @@ Follow [enemy catalogs](pipeline/ENEMY_CATALOGS.md),
   are not substitutes for those production gates.
 - Event bytecode (#202), PS1 save/story/NG+ migration (EC-09), and follow-ups
   #556, #557, #558, #552, #554, #562 and #566 remain separate tracked limits.
-  #570 tracks existing render-test size findings; #583 remains unresolved.
+  #570 tracks existing render-test size findings.
 - Run one heavy job at a time. Retain referenced evidence, use scoped Debug and
   disc-backed Release selections, and keep `--fixed-frame-ticks 7` for comparable
   replays. Never revive retired promotion tooling or read removed decompilations.
