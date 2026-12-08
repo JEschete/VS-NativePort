@@ -7,6 +7,7 @@
 #include <limits>
 #include <map>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -20,6 +21,7 @@
 #include "Core/Sha256.hpp"
 #include "Extract/AssetLabels.hpp"
 #include "Extract/ConversionManifestWriter.hpp"
+#include "Extract/EnemyIdentityPolicy.hpp"
 #include "Extract/TextContribution.hpp"
 #include "Platform/Paths.hpp"
 
@@ -47,12 +49,12 @@ constexpr std::array kIdentityColumns{
         .type = Content::ColumnType::kReference,
         .references = "enemies",
         .description = "Explicit semantic enemy definition ID."},
-    Content::ColumnSpec{
-        .name = "species",
-        .type = Content::ColumnType::kReference,
-        .references = "species",
-        .description =
-            "Explicit semantic species ID; never inferred from a name."},
+    Content::ColumnSpec{.name = "species",
+                        .type = Content::ColumnType::kReference,
+                        .references = "species",
+                        .description =
+                            "Explicit semantic species ID; intake never infers "
+                            "one from a name."},
     Content::ColumnSpec{.name = "body_plan",
                         .type = Content::ColumnType::kReference,
                         .references = "body-plans",
@@ -102,9 +104,11 @@ std::expected<void, std::string> CheckIdentitySchema(
   return {};
 }
 
-std::expected<TableConversionReport, std::string> ConvertSources(
-    const Content::DataStore& store,
-    std::span<const EnemyGraphIdentity> identities, bool force) {
+// Reads the original sources and base shared catalogs, then composes them with
+// `use`, which receives the collection and the resources borrowing them.
+template <typename Result, typename Use>
+std::expected<Result, std::string> WithEnemyInputs(
+    const Content::DataStore& store, const Use& use) {
   const auto read = [&store](std::string_view path) {
     return ReadText(store.Root() / Platform::Utf8Path(path));
   };
@@ -126,9 +130,9 @@ std::expected<TableConversionReport, std::string> ConvertSources(
   auto actions = Content::ParseActionCatalog(*action_csv, *hits_csv);
   if (!items) return std::unexpected(items.error());
   if (!actions) return std::unexpected(actions.error());
-  return ConvertEnemyGraph(
-      store, *sources, identities,
-      {*battle, *executable, store.Entries(), *items, *actions, *names}, force);
+  return use(*sources,
+             EnemyGraphResources{*battle, *executable, store.Entries(), *items,
+                                 *actions, *names});
 }
 
 std::expected<std::optional<std::string>, std::string> ExistingText(
@@ -428,7 +432,73 @@ std::expected<TableConversionReport, std::string> ConvertDiscEnemies(
   if (!identities) return std::unexpected(identities.error());
   auto store = Content::DataStore::LoadResources(root);
   if (!store) return std::unexpected(store.error());
-  return ConvertSources(**store, *identities, force);
+  return WithEnemyInputs<TableConversionReport>(
+      **store,
+      [&store, &identities, force](const EnemySourceCollection& sources,
+                                   const EnemyGraphResources& resources) {
+        return ConvertEnemyGraph(**store, sources, *identities, resources,
+                                 force);
+      });
+}
+
+std::expected<EnemyBindingReport, std::string> WriteDiscEnemyBindings(
+    const std::filesystem::path& root, const std::filesystem::path& bindings,
+    bool force) {
+  auto store = Content::DataStore::LoadResources(root);
+  if (!store) return std::unexpected(store.error());
+  auto identities = WithEnemyInputs<std::vector<EnemyGraphIdentity>>(
+      **store, [](const EnemySourceCollection& sources,
+                  const EnemyGraphResources& resources) {
+        return AssignEnemyGraphIdentities(sources, resources);
+      });
+  if (!identities) return std::unexpected(identities.error());
+  std::vector<std::vector<std::string>> rows;
+  std::set<std::string_view> enemies;
+  std::set<std::string_view> species;
+  std::set<std::string_view> body_plans;
+  for (const auto& identity : *identities) {
+    rows.push_back({identity.source, std::to_string(identity.template_index),
+                    identity.enemy, identity.species, identity.body_plan});
+    enemies.insert(identity.enemy);
+    species.insert(identity.species);
+    body_plans.insert(identity.body_plan);
+  }
+  EnemyBindingReport report{.bindings = rows.size(),
+                            .enemies = enemies.size(),
+                            .species = species.size(),
+                            .body_plans = body_plans.size()};
+  std::error_code error;
+  const auto csv = std::filesystem::absolute(bindings, error);
+  if (error) {
+    return std::unexpected(Platform::PathText(bindings) + ": " +
+                           error.message());
+  }
+  auto schema = csv;
+  schema.replace_extension(".schema.json");
+  const std::array<std::pair<std::string, std::string>, 2> files{{
+      {Platform::PathText(csv.filename()),
+       Content::FormatTable(kIdentitySpec, rows)},
+      {Platform::PathText(schema.filename()),
+       Content::FormatTableSchema(kIdentitySpec)},
+  }};
+  std::vector<OutputBytes> changed;
+  for (const auto& [name, text] : files) {
+    auto old = ExistingText(csv.parent_path(), name);
+    if (!old) return std::unexpected(old.error());
+    if (*old && **old == text) continue;
+    if (*old && !force) {
+      return std::unexpected(
+          Platform::PathText(csv.parent_path() / Platform::Utf8Path(name)) +
+          ": differs from the generated bindings; explicitly use --force");
+    }
+    changed.push_back({name, Bytes(text)});
+  }
+  if (changed.empty()) return report;
+  if (auto written = WriteOutputFiles(csv.parent_path(), changed); !written) {
+    return std::unexpected(written.error());
+  }
+  report.written = true;
+  return report;
 }
 
 std::expected<TableConversionReport, std::string> ConvertEnemyGraph(

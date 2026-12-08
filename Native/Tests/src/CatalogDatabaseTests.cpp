@@ -45,11 +45,13 @@
 #include "Content/WeaponComponentCatalog.hpp"
 #include "Content/WepModelFiles.hpp"
 #include "Content/WorkshopRecipes.hpp"
+#include "Content/ZoneTables.hpp"
 #include "Extract/AssetLabels.hpp"
 #include "Extract/EnemyDefinitionSource.hpp"
 #include "Extract/EnemyEquipmentSource.hpp"
 #include "Extract/EnemyGraphConversion.hpp"
 #include "Extract/EnemyGraphSource.hpp"
+#include "Extract/EnemyIdentityPolicy.hpp"
 #include "Menu/Setup/Combination.hpp"
 #include "Menu/Setup/SetupLive.hpp"
 #include "Platform/Paths.hpp"
@@ -6202,31 +6204,6 @@ TEST_CASE("Complete enemy grouping preserves same-name payload distinctions",
 }
 
 namespace {
-std::vector<VS::Extract::EnemyGraphIdentity> CorpusGraphIdentities(
-    const VS::Extract::EnemySourceCollection& sources) {
-  std::vector<VS::Extract::EnemyGraphIdentity> identities;
-  using Family = std::tuple<std::uint32_t, std::uint32_t, std::uint32_t,
-                            std::string, std::string>;
-  std::map<Family, std::string> families;
-  for (const auto& record : sources.records) {
-    const auto fields = VS::test_support::Required(
-        VS::Extract::enemy_source::ReadSourceFields(record.fields));
-    const auto& archetype =
-        sources.archetypes.at(fields.enemy.at("archetype").text);
-    if (!archetype->body) FAIL("Missing original body");
-    const Family family{record.import.sub_type, record.import.model_id,
-                        archetype->header.model_id, archetype->body->id,
-                        fields.enemy.at("enemy_class").text};
-    const auto [species, added] =
-        families.emplace(family, std::format(".fixture-{}", families.size()));
-    const auto suffix = std::format(".fixture-{}", identities.size());
-    identities.push_back({record.import.source, record.import.template_index,
-                          "enemy" + suffix, "species" + species->second,
-                          "bodyplan" + species->second});
-  }
-  return identities;
-}
-
 content::EnemyCatalog ReloadSourceGraph(
     const content::DataStore& store,
     const VS::Extract::ImportedEnemyGraph& graph) {
@@ -6392,6 +6369,74 @@ void CheckPublishedGraphRepeat(
     CHECK(fs::last_write_time(path) == original.second);
   }
 }
+
+// Each templated enemy placement names its zone slot, whose binding is the
+// placement's semantic enemy; untemplated placements spawn plain actors.
+void CheckPlacementBindings(
+    const fs::path& root,
+    std::span<const VS::Extract::EnemyGraphIdentity> identities) {
+  std::set<std::string, std::less<>> bound;
+  for (const auto& identity : identities) {
+    const auto zone = VS::test_support::Required(
+        content::DiscFileId(content::kZoneIdKind, identity.source));
+    bound.insert(content::ZoneEnemyId(zone, identity.template_index));
+  }
+  std::size_t placements = 0;
+  std::set<std::string, std::less<>> templates;
+  for (const auto& room : fs::directory_iterator(root / "rooms")) {
+    const auto text = Read(room.path() / "room.json");
+    const auto json = VS::test_support::Required(content::ParseJsonText(
+        std::as_bytes(std::span(text)), room.path().string()));
+    for (const auto& placement : json.at("gameplay").at("placements")) {
+      if (placement.at("kind") != "enemy") continue;
+      const auto& slot = placement.at("template");
+      if (!slot.is_string()) continue;
+      const auto id = slot.get<std::string>();
+      CAPTURE(id);
+      CHECK(bound.contains(id));
+      ++placements;
+      templates.insert(id);
+    }
+  }
+  CHECK(placements == 692);
+  CHECK(templates.size() == 385);
+}
+
+// The policy's identities follow the original records in order, are already
+// canonical, give each original kind one species and bind every templated
+// placement.
+void CheckAssignedIdentities(
+    const fs::path& root, const VS::Extract::EnemySourceCollection& sources,
+    const std::vector<VS::Extract::EnemyGraphIdentity>& identities,
+    const VS::Extract::EnemyGraphResources& resources,
+    const content::EnemyCatalog& graph) {
+  REQUIRE(identities.size() == sources.records.size());
+  std::set<std::uint32_t> kinds;
+  for (std::size_t at = 0; at < identities.size(); ++at) {
+    const auto& original = sources.records.at(at).import;
+    CHECK(identities.at(at).source == original.source);
+    CHECK(identities.at(at).template_index == original.template_index);
+    kinds.insert(original.sub_type);
+  }
+  CHECK(VS::test_support::Required(VS::Extract::CanonicalEnemyGraphIdentities(
+            sources, identities, resources)) == identities);
+  CHECK(graph.Dependencies().species.Definitions().size() == kinds.size());
+  CheckPlacementBindings(root, identities);
+}
+
+// Generates the corpus bindings under the identity policy; an unchanged
+// repeat leaves them untouched.
+fs::path GenerateCorpusBindings(const fs::path& root) {
+  const auto bindings = root / "source-bindings.csv";
+  const auto generated = VS::test_support::Required(
+      VS::Extract::WriteDiscEnemyBindings(root, bindings, false));
+  CHECK(generated.written);
+  CHECK(generated.bindings == 455);
+  CHECK_FALSE(VS::test_support::Required(
+                  VS::Extract::WriteDiscEnemyBindings(root, bindings, false))
+                  .written);
+  return bindings;
+}
 }  // namespace
 
 TEST_CASE("Complete original source graphs reload through native producers",
@@ -6415,9 +6460,8 @@ TEST_CASE("Complete original source graphs reload through native producers",
       Read(root / VS::Platform::Utf8Path(content::kActionHitsPath))));
   const VS::Extract::EnemyGraphResources resources{
       battle, executable, store->Entries(), items, actions, limb_names};
-  const auto identities =
-      VS::test_support::Required(VS::Extract::CanonicalEnemyGraphIdentities(
-          sources, CorpusGraphIdentities(sources), resources));
+  const auto identities = VS::test_support::Required(
+      VS::Extract::AssignEnemyGraphIdentities(sources, resources));
   const auto imported = VS::test_support::Required(
       VS::Extract::ImportEnemyGraph(sources, identities, resources));
   CheckGraphSourceDependencies(*store, sources, resources, imported);
@@ -6425,7 +6469,7 @@ TEST_CASE("Complete original source graphs reload through native producers",
   CHECK(graph.Definitions().size() < 455);
   CHECK(GraphRows(imported, content::EnemyImportTableSpec()).size() == 455);
   CHECK(sources.zones.size() == 256);
-  CHECK(graph.Dependencies().species.Definitions().size() < 455);
+  CheckAssignedIdentities(root, sources, identities, resources, graph);
   for (std::size_t at = 0; at < sources.records.size(); ++at) {
     const auto& record = sources.records.at(at);
     const auto fields = VS::test_support::Required(
@@ -6440,24 +6484,6 @@ TEST_CASE("Complete original source graphs reload through native producers",
           sources.canonical_archetypes.at(archetype->id));
   }
 }
-
-namespace {
-fs::path WriteSourceBindings(
-    const VS::test_support::ScratchDataRoot& scratch,
-    std::span<const VS::Extract::EnemyGraphIdentity> identities) {
-  std::vector<std::vector<std::string>> bindings;
-  for (const auto& identity : identities) {
-    bindings.push_back({identity.source,
-                        std::to_string(identity.template_index), identity.enemy,
-                        identity.species, identity.body_plan});
-  }
-  const auto& spec = VS::Extract::EnemyGraphIdentityTableSpec();
-  scratch.Write("source-bindings.csv", content::FormatTable(spec, bindings));
-  scratch.Write("source-bindings.schema.json",
-                content::FormatTableSchema(spec));
-  return scratch.Root() / "source-bindings.csv";
-}
-}  // namespace
 
 TEST_CASE("Complete source graphs publish and repeat through the native store",
           "[enemy-graph-publication][extract]") {
@@ -6484,10 +6510,10 @@ TEST_CASE("Complete source graphs publish and repeat through the native store",
       Read(scratch.Root() / VS::Platform::Utf8Path(content::kActionHitsPath))));
   const VS::Extract::EnemyGraphResources resources{
       battle, executable, store->Entries(), items, actions, names};
+  const auto bindings = GenerateCorpusBindings(scratch.Root());
   const auto identities =
-      VS::test_support::Required(VS::Extract::CanonicalEnemyGraphIdentities(
-          sources, CorpusGraphIdentities(sources), resources));
-  const auto bindings = WriteSourceBindings(scratch, identities);
+      VS::test_support::Required(VS::Extract::ParseEnemyGraphIdentities(
+          Read(bindings), "source-bindings.csv"));
   CHECK(VS::test_support::Required(
             VS::Extract::ConvertDiscEnemies(scratch.Root(), bindings, false))
             .converted == 1);

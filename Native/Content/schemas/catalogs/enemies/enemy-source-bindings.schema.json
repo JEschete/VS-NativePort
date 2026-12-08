@@ -32,7 +32,7 @@
       "name": "species",
       "type": "reference",
       "references": "species",
-      "description": "Explicit semantic species ID; never inferred from a name."
+      "description": "Explicit semantic species ID; intake never infers one from a name."
     },
     {
       "name": "body_plan",

@@ -68,6 +68,7 @@
     <ClCompile Include="src\EnemyGraphConversion.cpp" />
     <ClCompile Include="src\EnemyGraphDependencies.cpp" />
     <ClCompile Include="src\EnemyGraphSource.cpp" />
+    <ClCompile Include="src\EnemyIdentityPolicy.cpp" />
     <ClCompile Include="src\EnemySource.cpp" />
     <ClCompile Include="src\EsqConversion.cpp" />
     <ClCompile Include="src\EtmConversion.cpp" />
@@ -117,6 +118,7 @@
     <ClInclude Include="include\Extract\EnemyEquipmentSource.hpp" />
     <ClInclude Include="include\Extract\EnemyGraphConversion.hpp" />
     <ClInclude Include="include\Extract\EnemyGraphSource.hpp" />
+    <ClInclude Include="include\Extract\EnemyIdentityPolicy.hpp" />
     <ClInclude Include="include\Extract\EnemySource.hpp" />
     <ClInclude Include="include\Extract\EsqConversion.hpp" />
     <ClInclude Include="include\Extract\EtmConversion.hpp" />

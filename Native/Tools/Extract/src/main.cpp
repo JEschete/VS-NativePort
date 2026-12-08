@@ -92,6 +92,7 @@ int Usage() {
       "  VS.Extract backgrounds <datadir> [--force]\n"
       "  VS.Extract tables   <datadir> [--force]\n"
       "  VS.Extract enemies  <datadir> <bindings.csv> [--force]\n"
+      "  VS.Extract enemy-bindings <datadir> <bindings.csv> [--force]\n"
       "  VS.Extract rooms    <datadir> [--force]\n"
       "  VS.Extract text     <datadir> [--force]\n"
       "  VS.Extract save-screen <datadir> [--force]\n"
@@ -130,6 +131,9 @@ int Usage() {
       "replacing edited tables).\n"
       "      enemies requires explicit source-to-enemy/species/body-plan "
       "bindings and the matching .schema.json; it never invents identities.\n"
+      "      enemy-bindings writes those bindings and their .schema.json by "
+      "the enemy identity policy (Docs/pipeline/ENEMY_IDENTITY.md); it "
+      "replaces a differing file only with --force.\n"
       "      extract also converts the character models (OBJ/*.SHP) to glTF "
       "under models/characters/ and the\n"
       "      weapon models (OBJ/*.WEP) to glTF under models/weapons/, the "
@@ -1016,14 +1020,24 @@ constexpr std::array kTableCommands{
     TableCommand{"learning", &Extract::ConvertDiscLearning, {}},
 };
 
-int RunEnemyCommand(int argc, char** argv) {
+// Whether `--force` follows <datadir> <bindings.csv>; nothing for any other
+// argument list.
+std::optional<bool> BindingForce(int argc, char** argv) {
   constexpr int kBindingArguments = 4;
   constexpr int kForcedBindingArguments = 5;
-  const bool force = argc == kForcedBindingArguments &&
-                     std::string_view(argv[kBindingArguments]) == "--force";
-  if (argc != kBindingArguments && !force) return Usage();
+  if (argc == kBindingArguments) return false;
+  if (argc == kForcedBindingArguments &&
+      std::string_view(argv[kBindingArguments]) == "--force") {
+    return true;
+  }
+  return std::nullopt;
+}
+
+int RunEnemyCommand(int argc, char** argv) {
+  const auto force = BindingForce(argc, argv);
+  if (!force) return Usage();
   const auto result = Extract::ConvertDiscEnemies(
-      Platform::Utf8Path(argv[2]), Platform::Utf8Path(argv[3]), force);
+      Platform::Utf8Path(argv[2]), Platform::Utf8Path(argv[3]), *force);
   if (!result) {
     VS::Core::LogError("extract", "{}", result.error());
     return 1;
@@ -1034,10 +1048,28 @@ int RunEnemyCommand(int argc, char** argv) {
   return 0;
 }
 
+int RunEnemyBindingCommand(int argc, char** argv) {
+  const auto force = BindingForce(argc, argv);
+  if (!force) return Usage();
+  const auto result = Extract::WriteDiscEnemyBindings(
+      Platform::Utf8Path(argv[2]), Platform::Utf8Path(argv[3]), *force);
+  if (!result) {
+    VS::Core::LogError("extract", "{}", result.error());
+    return 1;
+  }
+  VS::Core::LogInfo(
+      "extract",
+      "enemy-bindings: {} bindings, {} enemies, {} species, {} body plans; {}",
+      result->bindings, result->enemies, result->species, result->body_plans,
+      result->written ? "written" : "unchanged");
+  return 0;
+}
+
 // The exit code of a table command, or nothing when `cmd` names none.
 std::optional<int> RunTableCommand(std::string_view cmd, int argc,
                                    char** argv) {
   if (cmd == "enemies") return RunEnemyCommand(argc, argv);
+  if (cmd == "enemy-bindings") return RunEnemyBindingCommand(argc, argv);
   const auto command =
       std::ranges::find(kTableCommands, cmd, &TableCommand::name);
   if (command == kTableCommands.end()) return std::nullopt;

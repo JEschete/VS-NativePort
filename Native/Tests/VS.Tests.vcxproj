@@ -541,6 +541,7 @@
     <ClCompile Include="..\Tools\Extract\src\EnemyGraphConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\EnemyGraphDependencies.cpp" />
     <ClCompile Include="..\Tools\Extract\src\EnemyGraphSource.cpp" />
+    <ClCompile Include="..\Tools\Extract\src\EnemyIdentityPolicy.cpp" />
     <ClCompile Include="..\Tools\Extract\src\EnemySource.cpp" />
     <ClCompile Include="..\Tools\Extract\src\EsqConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\EtmConversion.cpp" />

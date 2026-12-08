@@ -178,11 +178,15 @@ DecodeZoneEnemyFields(std::span<const ZoneRecord> zones,
 [[nodiscard]] std::expected<std::vector<ZoneRecord>, std::string>
 ReadZoneTables(const ZoneTableReader& read);
 
+// The slug ids named after an enemy name use: ActionSlug's with each Latin-1
+// letter as its base letter (an umlauted u is u), or untitled when the name
+// makes none.
+[[nodiscard]] std::string EnemyNameSlug(std::string_view name);
+
 // Each kind's id, given each kind's name by number (text, empty for none):
-// enemy-kind.<slug>, the slug being ActionSlug's with each Latin-1 letter as
-// its base letter (an umlauted u is u), or enemy-kind.<slug>-<number> when
-// another kind's name makes the same slug, the slug is empty (untitled) or it
-// ends in a number, so no two ids are equal.
+// enemy-kind.<EnemyNameSlug>, or enemy-kind.<slug>-<number> when another
+// kind's name makes the same slug, the slug is untitled or it ends in a
+// number, so no two ids are equal.
 [[nodiscard]] std::map<std::int64_t, std::string> EnemyKindIds(
     const std::map<std::int64_t, std::string>& names);
 

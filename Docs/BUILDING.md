@@ -394,10 +394,11 @@ build\Debug\VS.Extract.exe bestiary Native\data
   exact offline reconstruction. The shared text producer preserves the save
   contributor; forcing bestiary does not replace save prompts. See
   [ASSET_PIPELINE.md §4.3](pipeline/GAMEPLAY_CATALOGS.md#43-native-encyclopedia-definitions-499500).
-- `enemies <datadir> <bindings.csv> [--force]` publishes the relational enemy
-  graph from explicit mappings and a schema sidecar. Reruns retain edits;
-  force cannot regroup identities. Not yet automatic or used by live spawning.
-  See
+- `enemy-bindings <datadir> <bindings.csv> [--force]` writes the
+  [enemy identity](pipeline/ENEMY_IDENTITY.md) mapping, and
+  `enemies <datadir> <bindings.csv> [--force]` publishes the enemy graph from
+  it. Reruns retain edits; force cannot regroup identities. Not yet used by
+  live spawning. See
   [source binding intake](pipeline/ENEMY_SOURCE.md#source-binding-intake).
 - `authoring` upgrades supported ZND table versions without changing decoded
   records; `tables` upgrades first. Do not use `--force` just to rename columns:

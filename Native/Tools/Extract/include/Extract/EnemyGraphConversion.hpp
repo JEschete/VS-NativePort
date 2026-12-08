@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <expected>
 #include <filesystem>
 #include <span>
@@ -21,10 +22,30 @@ ParseEnemyGraphIdentities(std::string_view csv, std::string_view file);
 
 // Reads explicit source bindings with their matching .schema.json sidecar,
 // acquires original sources/base shared catalogs and publishes the graph.
-// Does not assign names, canonicalize distinct enemy IDs or change active data.
+// Does not assign names, canonicalize distinct enemy IDs or change active data;
+// WriteDiscEnemyBindings generates the bindings.
 [[nodiscard]] std::expected<TableConversionReport, std::string>
 ConvertDiscEnemies(const std::filesystem::path& root,
                    const std::filesystem::path& bindings, bool force);
+
+struct EnemyBindingReport {
+  std::size_t bindings = 0;
+  std::size_t enemies = 0;
+  std::size_t species = 0;
+  std::size_t body_plans = 0;
+  // False when both files already held the generated text.
+  bool written = false;
+  bool operator==(const EnemyBindingReport&) const = default;
+};
+
+// Assigns every original record of `root` its identity under the #586 policy
+// (AssignEnemyGraphIdentities) and writes the bindings CSV and its
+// .schema.json sidecar beside it in one rollback batch. Leaves equal files
+// untouched and refuses to replace a differing file without `force`. Publishes
+// no catalog.
+[[nodiscard]] std::expected<EnemyBindingReport, std::string>
+WriteDiscEnemyBindings(const std::filesystem::path& root,
+                       const std::filesystem::path& bindings, bool force);
 
 // Composes explicit identities, authenticates the complete source closure and
 // validates pending tables/text/resources with current layers before one

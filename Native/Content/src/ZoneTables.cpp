@@ -1326,13 +1326,6 @@ std::string FoldLatin1(std::string_view name) {
   return folded;
 }
 
-// The slug of a kind's name; "untitled" for none.
-std::string KindSlug(std::string_view name) {
-  auto slug = ActionSlug(FoldLatin1(name));
-  if (slug.empty()) slug = kUntitled;
-  return slug;
-}
-
 // Whether `slug`'s last dash-separated word is a number, as a numbered id's
 // is.
 bool EndsInNumber(std::string_view slug) {
@@ -2424,12 +2417,18 @@ std::expected<ZoneNameBytes, std::string> EncodeZoneName(std::string_view text,
   return name;
 }
 
+std::string EnemyNameSlug(std::string_view name) {
+  auto slug = ActionSlug(FoldLatin1(name));
+  if (slug.empty()) slug = kUntitled;
+  return slug;
+}
+
 std::map<std::int64_t, std::string> EnemyKindIds(
     const std::map<std::int64_t, std::string>& names) {
   std::map<std::int64_t, std::string> slugs;
   std::map<std::string, std::size_t, std::less<>> uses;
   for (const auto& [number, name] : names) {
-    auto slug = KindSlug(name);
+    auto slug = EnemyNameSlug(name);
     ++uses[slug];
     slugs.emplace(number, std::move(slug));
   }

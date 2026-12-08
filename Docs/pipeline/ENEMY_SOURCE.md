@@ -1,11 +1,12 @@
 # Asset Pipeline: enemy source composition
 
-[Enemy catalogs](ENEMY_CATALOGS.md) | [Behavior bindings](ENEMY_BINDINGS.md)
+[Enemy catalogs](ENEMY_CATALOGS.md) | [Behavior bindings](ENEMY_BINDINGS.md) | [Identity policy](ENEMY_IDENTITY.md)
 
 Source graph composition is a partial
 [#199](https://github.com/JEschete/VS-NativePort/issues/199) contract.
-Explicit-identity publication and command-line intake are implemented. Production
-semantic identity assignment and runtime adoption remain open.
+Explicit-identity publication, command-line intake and the
+[identity policy](ENEMY_IDENTITY.md) generator are implemented. Runtime adoption
+remains open.
 
 ## Definition row emission
 
@@ -178,8 +179,10 @@ source authentication and authored-identity migration remain separate steps.
 ### Source binding intake
 
 `VS.Extract enemies <datadir> <bindings.csv> [--force]` reads an explicit import
-mapping, not a naming heuristic. It is intentionally separate from `tables` and
-`extract` until production identities and consumers are migrated.
+mapping, not a naming heuristic. `VS.Extract enemy-bindings` writes one by the
+[identity policy](ENEMY_IDENTITY.md#generating-the-bindings). Both are
+intentionally separate from `tables` and `extract` until production consumers
+are migrated.
 
 The CSV columns are `source,template_index,enemy,species,body_plan`. Each original
 `(source,template_index)` must occur exactly once; `source` is its canonical ZND
@@ -190,7 +193,7 @@ Missing, extra, duplicate or unsafe keys and invalid native IDs fail explicitly.
 No distinct supplied enemy IDs are automatically merged.
 
 Place the supplied [enemy-source-bindings.schema.json](../../Native/Content/schemas/catalogs/enemies/enemy-source-bindings.schema.json)
-beside the CSV, named `<bindings-stem>.schema.json`. The declaration must match
+beside the CSV, named `<bindings-stem>.schema.json` (`enemy-bindings` writes it). The declaration must match
 the compiled version-1 contract; unknown versions/fields are refused. Column
 order in the CSV is independent of declaration order, and optional `display_name`
 is informational. Keep this input outside runtime catalog-layer directories:

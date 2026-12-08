@@ -70,7 +70,7 @@ unsafe paths and invalid source widths fail.
 Provenance is not re-read at runtime. `ReadEnemySourceRecords` authenticates original
 ZND records ([source binding](ENEMY_SOURCE.md#definition-row-emission)).
 [Explicit-identity publication](ENEMY_SOURCE.md#explicit-identity-publication)
-authenticates dependencies; production naming/adoption remain open.
+authenticates dependencies; production adoption remains open.
 
 `DecodeZoneEnemyFields` emits checked rows for every limb/equipment slot,
 rejecting unpreserved bytes and unresolved actions. Original kind and unsigned
@@ -122,7 +122,7 @@ AI/status/targeting/action adoption.
 
 `Content::SpeciesCatalog` binds species identities to owned body plans and validated archetypes.
 [Source composition](ENEMY_SOURCE.md#complete-row-composition) emits these rows
-with explicit supplied identities; identity assignment and runtime adoption remain #199 work.
+with the identities the [identity policy](ENEMY_IDENTITY.md) assigns; runtime adoption remains #199 work.
 
 | Table | Columns | Contract |
 |---|---|---|

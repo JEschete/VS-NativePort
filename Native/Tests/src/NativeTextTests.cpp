@@ -32,6 +32,7 @@
 #include "Content/JsonText.hpp"
 #include "Content/NativeText.hpp"
 #include "Extract/EnemyGraphConversion.hpp"
+#include "Extract/EnemyIdentityPolicy.hpp"
 #include "Extract/ImageFilesWriter.hpp"
 #include "Extract/SaveTextConversion.hpp"
 #include "Extract/TextContribution.hpp"
@@ -1950,4 +1951,100 @@ TEST_CASE("The shipped source identity schema matches the compiled contract",
   const auto expected = VS::test_support::Required(
       text::ParseJsonText(Bytes(formatted), "compiled identity schema"));
   CHECK(actual == expected);
+}
+
+TEST_CASE("The enemy identity policy names species, variants and body plans",
+          "[enemy-identity-policy]") {
+  std::vector<VS::Extract::EnemyIdentityOrigin> origins{
+      {"MAP/ZONE003.ZND", 1, 7, "M\xC3\xBCllenkamp Soldier", 2, 0},
+      {"MAP/ZONE001.ZND", 1, 62, "Bat", 0, 1},
+      {"MAP/ZONE004.ZND", 0, 64, "Bat 2", 0, 0},
+      {"MAP/ZONE002.ZND", 1, 63, "Bat", 0, 0},
+      {"MAP/ZONE001.ZND", 0, 62, "Bat", 0, 0},
+      {"MAP/ZONE003.ZND", 0, 0, "", 1, 0},
+      {"MAP/ZONE002.ZND", 0, 62, "Bat", 0, 1},
+  };
+  const bool reversed = GENERATE(false, true);
+  if (reversed) std::ranges::reverse(origins);
+  const std::vector<VS::Extract::EnemyGraphIdentity> expected{
+      {"MAP/ZONE001.ZND", 0, "enemy.bat.variant-2", "species.bat",
+       "bodyplan.bat"},
+      {"MAP/ZONE001.ZND", 1, "enemy.bat", "species.bat", "bodyplan.bat"},
+      {"MAP/ZONE002.ZND", 0, "enemy.bat", "species.bat", "bodyplan.bat"},
+      {"MAP/ZONE002.ZND", 1, "enemy.bat-2", "species.bat-2", "bodyplan.bat"},
+      {"MAP/ZONE003.ZND", 0, "enemy.untitled", "species.untitled",
+       "bodyplan.untitled"},
+      {"MAP/ZONE003.ZND", 1, "enemy.mullenkamp-soldier",
+       "species.mullenkamp-soldier", "bodyplan.mullenkamp-soldier"},
+      {"MAP/ZONE004.ZND", 0, "enemy.bat-2-2", "species.bat-2-2",
+       "bodyplan.bat"},
+  };
+  CHECK(VS::test_support::Required(
+            VS::Extract::NameEnemyGraphIdentities(origins)) == expected);
+}
+
+TEST_CASE("The enemy identity policy keeps the earliest of tied definitions",
+          "[enemy-identity-policy]") {
+  std::vector<VS::Extract::EnemyIdentityOrigin> origins{
+      {"MAP/ZONE001.ZND", 1, 5, "Ghost", 0, 1},
+      {"MAP/ZONE001.ZND", 0, 5, "Ghost", 0, 0},
+  };
+  const auto named = VS::test_support::Required(
+      VS::Extract::NameEnemyGraphIdentities(origins));
+  REQUIRE(named.size() == 2);
+  CHECK(named.front().enemy == "enemy.ghost");
+  CHECK(named.back().enemy == "enemy.ghost.variant-2");
+  std::string conflict;
+  SECTION("repeated origin") {
+    origins.front().template_index = 0;
+    conflict = "MAP/ZONE001.ZND record 0: duplicate original enemy";
+  }
+  SECTION("differing body plans in one kind") {
+    origins.front().body = 1;
+    conflict = "MAP/ZONE001.ZND record 1: kind 5 has differing body plans";
+  }
+  const auto refused = VS::Extract::NameEnemyGraphIdentities(origins);
+  if (refused) FAIL("Accepted conflicting enemy origins");
+  CHECK(refused.error() == conflict);
+}
+
+TEST_CASE("Generated source bindings follow the policy and drive publication",
+          "[enemy-identity-policy]") {
+  EnemyPublicationFixture fixture;
+  static_cast<void>(fixture.Bindings());
+  const auto bindings = fixture.data.root / "generated-bindings.csv";
+  CHECK(VS::test_support::Required(VS::Extract::WriteDiscEnemyBindings(
+            fixture.data.root, bindings, false)) ==
+        VS::Extract::EnemyBindingReport{1, 1, 1, 1, true});
+  CHECK(fixture.data.Read("generated-bindings.csv") ==
+        fixture.data.Read("source-bindings.csv"));
+  CHECK(fixture.data.Read("generated-bindings.schema.json") ==
+        fixture.data.Read("source-bindings.schema.json"));
+  CHECK(VS::test_support::Required(
+            VS::Extract::ConvertDiscEnemies(fixture.data.root, bindings, false))
+            .converted == 1);
+}
+
+TEST_CASE("Generated source bindings keep edits unless forced",
+          "[enemy-identity-policy]") {
+  EnemyPublicationFixture fixture;
+  static_cast<void>(fixture.Bindings());
+  const auto generated = fixture.data.Read("source-bindings.csv");
+  const auto bindings = fixture.data.root / "generated-bindings.csv";
+  const auto write = [&](bool force) {
+    return VS::Extract::WriteDiscEnemyBindings(fixture.data.root, bindings,
+                                               force);
+  };
+  CHECK(VS::test_support::Required(write(false)).written);
+  const auto written = std::filesystem::last_write_time(bindings);
+  CHECK_FALSE(VS::test_support::Required(write(false)).written);
+  CHECK(std::filesystem::last_write_time(bindings) == written);
+  const auto edited = generated + "# edited\n";
+  fixture.data.Write("generated-bindings.csv", Bytes(edited));
+  const auto refused = write(false);
+  if (refused) FAIL("Replaced edited bindings without --force");
+  CHECK(refused.error().contains("--force"));
+  CHECK(fixture.data.Read("generated-bindings.csv") == edited);
+  CHECK(VS::test_support::Required(write(true)).written);
+  CHECK(fixture.data.Read("generated-bindings.csv") == generated);
 }

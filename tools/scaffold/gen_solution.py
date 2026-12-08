@@ -90,6 +90,7 @@ PROJECTS = [
                 r"Tools\Extract\src\EnemyGraphConversion.cpp",
                 r"Tools\Extract\src\EnemyGraphDependencies.cpp",
                 r"Tools\Extract\src\EnemyGraphSource.cpp",
+                r"Tools\Extract\src\EnemyIdentityPolicy.cpp",
                 r"Tools\Extract\src\EnemySource.cpp",
                 r"Tools\Extract\src\EsqConversion.cpp",
                 r"Tools\Extract\src\EtmConversion.cpp",

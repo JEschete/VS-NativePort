@@ -75,6 +75,9 @@
     <ClCompile Include="src\EnemyGraphSource.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\EnemyIdentityPolicy.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\EnemySource.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -214,6 +217,9 @@
       <Filter>include\Extract</Filter>
     </ClInclude>
     <ClInclude Include="include\Extract\EnemyGraphSource.hpp">
+      <Filter>include\Extract</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Extract\EnemyIdentityPolicy.hpp">
       <Filter>include\Extract</Filter>
     </ClInclude>
     <ClInclude Include="include\Extract\EnemySource.hpp">
