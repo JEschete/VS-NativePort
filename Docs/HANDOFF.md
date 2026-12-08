@@ -21,46 +21,30 @@ fast path, preserving the existing replay timing. ZUD-derived byte-parser reques
 are not migrated by this slice.
 
 [#583](https://github.com/JEschete/VS-NativePort/issues/583) still blocks the full
-Debug regression gate. SHA, bulk file capture and
-[lazy animation diagnostics](https://github.com/JEschete/VS-NativePort/issues/583#issuecomment-7505125366)
-have measured improvements. Enemy resource identity collection now verifies its
-explicit output batch with one operation-local source-hash map, retaining full
-hashing, physical alias checks and fresh verification on independent calls.
-The latest unchanged complete regression still exceeded the corpus limit; its
+Debug regression gate. The last completed full run exceeded the corpus limit; its
 [failure checkpoint](https://github.com/JEschete/VS-NativePort/issues/583#issuecomment-7508425430)
-records the exact revision and retained late reports. Many corpus cases had not
-started, and neither replay ran.
-Playback-reach validation also defers bone diagnostic strings until failure,
-preserving the exact root/travel/rotation/scale refusals. Archetype readers now
-reuse immutable parsed templates only after capturing and comparing current
-JSON bytes and location. Inline banks share template ownership; four recent
-templates are retained independently of the existing four-model cache. Every
-load still resolves and validates external components, including after edits,
-deletion and restoration.
+records the retained reports. Many corpus cases had not started; neither replay
+ran. Bounded reuse and deferred diagnostics retain independent-load freshness and
+exact refusals; parsed-template ownership is documented in
+[model readers](pipeline/MODEL_READERS.md).
 
-The shared JSON reader now collects movable object members and reserves each
-completed ordered object before assembly. It retains the existing tokenizer,
-strict parsing, value types, duplicate-key behavior, member order and errors.
-The [JSON checkpoint](https://github.com/JEschete/VS-NativePort/issues/583#issuecomment-7509179807)
-records its bounded model-producer improvement. Subsequent
+The [JSON assembly checkpoint](https://github.com/JEschete/VS-NativePort/issues/583#issuecomment-7509179807)
+preserves parsing and ordering without repeated subtree copies. Subsequent
 [publication samples](https://github.com/JEschete/VS-NativePort/issues/583#issuecomment-7509203332)
-identified portable SHA compression in source verification as a separate
-remaining cost. DataStore now hashes captured bytes through checked Windows CNG
-in Engine.Platform; Core's portable implementation and digest representation
-remain unchanged. Every byte, source stamp, alias check and independent-call
-freshness rule is retained, and provider failures are explicit. The resulting
-publication improvement justifies the next complete Debug gate, not a claim
-that it passes. Do not raise the
-timeout, remove cases or assertions, or refresh the baseline. Focused passes and
-separate replay comparisons are not substitutes for that gate.
+identified portable SHA compression as a separate cost. DataStore now hashes
+captured bytes through checked Windows CNG in Engine.Platform. Core's portable
+implementation and digest representation remain unchanged. Every byte, source
+stamp, alias check and freshness rule is retained; provider failures are explicit.
+The publication improvement warrants the next full Debug gate, not a claim that
+it passes. Do not change timeouts, selections, assertions or baselines.
 
 ## Next actions
 
-1. Confirm the latest exact-revision CI and run the unchanged complete Debug
-   regression after verified system-provider source hashing. The scoped
-   publication and Release corpus passes do not replace the full Debug gate.
-2. Preserve a late partial corpus
-   report if it approaches the deadline; do not infer case order from an older
+1. Confirm the documentation budget repair's exact-revision CI and finish the
+   unchanged Debug regression running on `0602d956a`. The documentation repair
+   does not change its binaries; scoped publication and Release corpus passes
+   do not replace this gate.
+2. Preserve a late partial corpus report if it approaches the deadline; do not infer case order from an older
    run. Keep #583 open until all selected tests and both configured replays pass.
 3. Continue owned native actor/archetype adoption, including weapon/shield
    producers, body geometry, animation playback and mutable instance ownership.
