@@ -6,6 +6,7 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <span>
 #include <string>
 #include <string_view>
@@ -41,9 +42,6 @@ constexpr std::size_t kLagSigma1 = 2;
 constexpr std::size_t kLagMiddle = 7;
 constexpr std::size_t kLagSigma0 = 15;
 constexpr std::size_t kLagOldest = 16;
-
-// The working variables a to h (?6.2.2 step 2).
-enum Working : std::size_t { kA, kB, kC, kD, kE, kF, kG, kH };
 
 // Each upper-case sigma rotates three times; each lower-case sigma rotates
 // twice and then shifts by `third` (?4.1.2).
@@ -87,19 +85,23 @@ void Sha256::Compress(
         w.at(i - kLagOldest) + SmallSigma(w.at(i - kLagSigma0), kSmallSigma0) +
         w.at(i - kLagMiddle) + SmallSigma(w.at(i - kLagSigma1), kSmallSigma1);
   }
-  std::array<std::uint32_t, kStateWords> v = state_;
+  auto [a, b, c, d, e, f, g, h] = state_;
   for (std::size_t i = 0; i < kScheduleWords; ++i) {
-    const std::uint32_t e = v[kE];
-    const std::uint32_t a = v[kA];
-    const std::uint32_t choice = (e & v[kF]) ^ (~e & v[kG]);
-    const std::uint32_t t1 = v[kH] + BigSigma(e, kBigSigma1) + choice +
-                             kRoundConstants.at(i) + w.at(i);
-    const std::uint32_t majority = (a & v[kB]) ^ (a & v[kC]) ^ (v[kB] & v[kC]);
+    const std::uint32_t choice = (e & f) ^ (~e & g);
+    const std::uint32_t t1 =
+        h + BigSigma(e, kBigSigma1) + choice + kRoundConstants.at(i) + w.at(i);
+    const std::uint32_t majority = (a & b) ^ (a & c) ^ (b & c);
     const std::uint32_t t2 = BigSigma(a, kBigSigma0) + majority;
-    std::shift_right(v.begin(), v.end(), 1);
-    v[kE] += t1;
-    v[kA] = t1 + t2;
+    h = g;
+    g = f;
+    f = e;
+    e = d + t1;
+    d = c;
+    c = b;
+    b = a;
+    a = t1 + t2;
   }
+  const std::array<std::uint32_t, kStateWords> v{a, b, c, d, e, f, g, h};
   for (std::size_t i = 0; i < kStateWords; ++i) state_.at(i) += v.at(i);
 }
 
@@ -108,10 +110,7 @@ void Sha256::Update(std::span<const std::byte> bytes) noexcept {
   while (!bytes.empty()) {
     const std::size_t take =
         std::min(kBlockBytes - pending_bytes_, bytes.size());
-    std::ranges::transform(
-        bytes.first(take),
-        pending_.begin() + static_cast<std::ptrdiff_t>(pending_bytes_),
-        [](std::byte b) { return std::to_integer<std::uint8_t>(b); });
+    std::memcpy(pending_.data() + pending_bytes_, bytes.data(), take);
     pending_bytes_ += take;
     bytes = bytes.subspan(take);
     if (pending_bytes_ == kBlockBytes) {

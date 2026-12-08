@@ -27,6 +27,7 @@
 #include "Extract/TimImage.hpp"
 #include "Render/DrawPolygon.hpp"
 #include "Render/PageSpace.hpp"
+#include "TestSupport/ScratchDataRoot.hpp"
 #include "nlohmann/json.hpp"
 
 namespace {
@@ -786,4 +787,42 @@ TEST_CASE("Image files are staged on disk and load back",
   REQUIRE_FALSE(missing.has_value());
   CHECK(missing.error() == "NONE.image.json is missing");
   fs::remove_all(directory, ignored);
+}
+
+TEST_CASE("Directory image reads preserve binary bytes and see later edits",
+          "[content-images][files][directory-reader]") {
+  VS::test_support::ScratchDataRoot scratch("image-reader");
+  std::string data(8193, '\0');
+  Bytes expected(data.size());
+  for (std::size_t index = 0; index < data.size(); ++index) {
+    data[index] = static_cast<char>(index & 0xFFU);
+    expected[index] = static_cast<std::byte>(index & 0xFFU);
+  }
+  scratch.Write("model.bin", data);
+  const auto read = Content::DirectoryFileReader(scratch.Root());
+  const auto original = read("model.bin");
+  REQUIRE(original.has_value());
+  if (!original) return;
+  CHECK(*original == expected);
+  data[0] = '\xFF';
+  expected[0] = std::byte{0xFF};
+  scratch.Write("model.bin", data);
+  CHECK(read("model.bin") == expected);
+  CHECK(original->front() == std::byte{0});
+  scratch.Write("model.bin", std::string_view(data).substr(0, 3));
+  expected.resize(3);
+  CHECK(read("model.bin") == expected);
+}
+
+TEST_CASE("Directory image reads distinguish empty files from unreadable paths",
+          "[content-images][files][directory-reader]") {
+  VS::test_support::ScratchDataRoot scratch("image-reader");
+  scratch.Write("empty.bin", "");
+  const auto read = Content::DirectoryFileReader(scratch.Root());
+  CHECK(read("empty.bin") == Bytes{});
+  CHECK_FALSE(read("missing.bin").has_value());
+  fs::create_directory(scratch.Root() / "folder");
+  CHECK_FALSE(read("folder").has_value());
+  REQUIRE(fs::remove(scratch.Root() / "empty.bin"));
+  CHECK_FALSE(read("empty.bin").has_value());
 }

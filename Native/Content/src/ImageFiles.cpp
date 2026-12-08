@@ -9,7 +9,6 @@
 #include <format>
 #include <fstream>
 #include <initializer_list>
-#include <iterator>
 #include <limits>
 #include <span>
 #include <string>
@@ -762,14 +761,6 @@ std::expected<NativeImage, std::string> DirectPixels(
   return image;
 }
 
-Bytes TextBytes(std::string_view text) {
-  Bytes bytes(text.size());
-  std::ranges::transform(text, bytes.begin(), [](char value) {
-    return static_cast<std::byte>(value);
-  });
-  return bytes;
-}
-
 std::expected<Sidecar, std::string> ReadSidecar(std::string_view stem,
                                                 const ImageFileReader& read) {
   if (auto valid = CheckStem(stem); !valid) {
@@ -854,12 +845,26 @@ std::expected<ImageDocument, std::string> LoadImageFiles(
 ImageFileReader DirectoryFileReader(fs::path directory) {
   return [directory = std::move(directory)](
              const std::string& name) -> std::optional<Bytes> {
-    std::ifstream input(directory / Platform::Utf8Path(name), std::ios::binary);
+    std::ifstream input(directory / Platform::Utf8Path(name),
+                        std::ios::binary | std::ios::ate);
     if (!input) return std::nullopt;
-    const std::vector<char> data{std::istreambuf_iterator<char>(input),
-                                 std::istreambuf_iterator<char>()};
-    if (input.bad()) return std::nullopt;
-    return TextBytes(std::string_view(data.data(), data.size()));
+    const std::streamoff size = input.tellg();
+    if (!std::in_range<std::size_t>(size) ||
+        !std::in_range<std::streamsize>(size)) {
+      return std::nullopt;
+    }
+    input.seekg(0, std::ios::beg);
+    if (!input) return std::nullopt;
+    Bytes data(static_cast<std::size_t>(size));
+    if (!data.empty() && !input.read(reinterpret_cast<char*>(data.data()),
+                                     static_cast<std::streamsize>(size))) {
+      return std::nullopt;
+    }
+    // Growth during the read must not publish only a prefix.
+    if (input.peek() != std::char_traits<char>::eof() || input.bad()) {
+      return std::nullopt;
+    }
+    return data;
   };
 }
 

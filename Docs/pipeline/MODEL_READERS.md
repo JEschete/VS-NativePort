@@ -45,7 +45,9 @@ Conversion verifies the reconstructed original, including image source offsets,
 without changing the glTF schema or serializing banks during native reads.
 
 The model cache compares captured inputs and their location and parses that same
-snapshot. A returned model/bank keeps its input snapshot alive, allowing weak
+snapshot. File capture reads binary payloads into one sized buffer and refuses
+failed seeks, short reads or growth beyond that captured extent; it does not
+reuse file timestamps. A returned model/bank keeps its input snapshot alive, allowing weak
 cache lookup while a caller still owns it; only four recent models are retained
 strongly by the cache itself. Every load still revalidates registration and
 captures all inputs before lookup, rather than trusting timestamps. Returned
