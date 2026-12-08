@@ -2,6 +2,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <optional>
 #include <span>
 #include <string>
@@ -430,6 +431,62 @@ TEST_CASE("A weapon bone chain refuses too many bones or a late parent",
   bones[2].parent = 2;
   CHECK_FALSE(actors::BuildWeaponBoneChain(root, std::span(bones).first(3))
                   .has_value());
+}
+
+TEST_CASE(
+    "Caller-owned weapon poses exceed four bones and preserve spare output",
+    "[actors-appearance-rendering][native-weapon-pose]") {
+  const Transform3 root{Identity(), Vec3{100, 10, -20}};
+  const std::array<WeaponBone, 5> bones{
+      WeaponBone{.length = 10, .rotation = {}},
+      WeaponBone{.parent = 0, .length = 20, .rotation = {}},
+      WeaponBone{.parent = 1, .length = 30, .rotation = {}},
+      WeaponBone{.parent = 0, .length = 40, .rotation = {}},
+      WeaponBone{.parent = 3, .rotation = {}}};
+  std::array<Transform3, 6> output{};
+  const Transform3 sentinel{Diagonal({2, 3, 4}), Vec3{5, 6, 7}};
+  output.fill(sentinel);
+  REQUIRE(actors::PoseWeaponBones(root, bones, output) == bones.size());
+  const std::array<std::int32_t, 5> x{100, 90, 70, 90, 50};
+  for (std::size_t bone = 0; bone < bones.size(); ++bone) {
+    CHECK(output[bone].rotation == root.rotation);
+    CHECK(output[bone].translation == Vec3{x[bone], 10, -20});
+  }
+  CHECK(output.back().rotation == sentinel.rotation);
+  CHECK(output.back().translation == sentinel.translation);
+}
+
+TEST_CASE("Weapon pose preflight does not leave a partial chain",
+          "[actors-appearance-rendering][native-weapon-pose]") {
+  const Transform3 root{Identity(), Vec3{100, 0, 0}};
+  std::array<WeaponBone, 5> bones{};
+  std::array<Transform3, 5> output{};
+  const Transform3 sentinel{Diagonal({2, 3, 4}), Vec3{5, 6, 7}};
+  output.fill(sentinel);
+  SECTION("insufficient output") {
+    CHECK(actors::PoseWeaponBones(root, bones, std::span(output).first(4)) ==
+          std::unexpected(actors::WeaponPoseError::kOutputTooSmall));
+  }
+  SECTION("invalid final parent") {
+    bones.back().parent = 4;
+    CHECK(actors::PoseWeaponBones(root, bones, output) ==
+          std::unexpected(actors::WeaponPoseError::kInvalidParent));
+  }
+  for (const auto& bone : output) {
+    CHECK(bone.rotation == sentinel.rotation);
+    CHECK(bone.translation == sentinel.translation);
+  }
+}
+
+TEST_CASE("An empty weapon skeleton still writes its attachment root",
+          "[actors-appearance-rendering][native-weapon-pose]") {
+  const Transform3 root{Identity(), Vec3{100, 10, -20}};
+  std::array<Transform3, 1> output{};
+  CHECK(actors::PoseWeaponBones(root, {}, {}) ==
+        std::unexpected(actors::WeaponPoseError::kOutputTooSmall));
+  REQUIRE(actors::PoseWeaponBones(root, {}, output) == 1);
+  CHECK(output.front().rotation == root.rotation);
+  CHECK(output.front().translation == root.translation);
 }
 
 TEST_CASE("Weapon owners gate the weapon pass",

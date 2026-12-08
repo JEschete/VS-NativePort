@@ -122,6 +122,13 @@ It uses the same packet writer, culling, depth, palette and appearance rules as
 the legacy entry points. Adaptive quads split typed corner data, without packing
 temporary legacy triangles or narrowing their vertex indices.
 
+`Actors::PoseWeaponBones` writes into caller-owned transform spans instead of a
+four-bone array. It retains the attachment root even for an empty skeleton and
+preflights capacity and every later parent before changing any output. Parent-tip
+translation, fixed-point rotation and angle wrapping use the existing weapon
+math. The compatibility chain wrapper still supplies its original four-bone
+capacity; owned live weapon pose storage is a separate adoption step.
+
 The existing byte entry points now decode into that shared typed polygon writer.
 This is the D21 renderer-boundary handoff, not production actor-resource adoption:
 live model resources, pose storage, frame workspaces and animation vertex edits

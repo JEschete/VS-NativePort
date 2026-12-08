@@ -4,6 +4,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <optional>
 #include <span>
 
@@ -174,6 +175,14 @@ struct WeaponBone {
   // The weapon's pose angles for the bone.
   Core::Math::Angles3 rotation;
 };
+
+enum class WeaponPoseError { kOutputTooSmall, kInvalidParent };
+
+// Writes max(bones.size(), 1) transforms, retaining the root for an empty
+// skeleton. Invalid capacity or a non-preceding parent leaves output untouched.
+[[nodiscard]] std::expected<std::size_t, WeaponPoseError> PoseWeaponBones(
+    const Core::Math::Transform3& root, std::span<const WeaponBone> bones,
+    std::span<Core::Math::Transform3> output) noexcept;
 
 // Each bone's transform, bone 0 first.
 using WeaponBoneChain = std::array<Core::Math::Transform3, kWeaponBoneLimit>;

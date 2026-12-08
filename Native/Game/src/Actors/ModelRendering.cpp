@@ -1,9 +1,11 @@
 // Hand-maintained (tools/port/owned.csv).
 #include "Actors/ModelRendering.hpp"  // NOLINT(build/include): native C++ interface.
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <optional>
 #include <span>
 
@@ -452,18 +454,21 @@ Transform3 WeaponRootTransform(const Transform3& attachment,
                     attachment.translation};
 }
 
-// decomp: BATTLE.PRG func_800B217C (src/BATTLE/BATTLE.PRG/49268.c:155), the
-// bone loop. The original turned each bone by the skeleton pose and moved it
-// by the weapon's bone matrices; both hold the parent's transform once the
-// parent precedes its child.
-std::optional<WeaponBoneChain> BuildWeaponBoneChain(
-    const Transform3& root, std::span<const WeaponBone> bones) noexcept {
-  if (bones.size() > kWeaponBoneLimit) return std::nullopt;
-  WeaponBoneChain world{};
+std::expected<std::size_t, WeaponPoseError> PoseWeaponBones(
+    const Transform3& root, std::span<const WeaponBone> bones,
+    std::span<Transform3> world) noexcept {
+  const auto count = std::max(bones.size(), std::size_t{1});
+  if (world.size() < count) {
+    return std::unexpected(WeaponPoseError::kOutputTooSmall);
+  }
+  for (std::size_t bone = 1; bone < bones.size(); ++bone) {
+    if (bones[bone].parent >= bone) {
+      return std::unexpected(WeaponPoseError::kInvalidParent);
+    }
+  }
   world[0] = root;
   for (std::size_t bone = 1; bone < bones.size(); ++bone) {
     const std::size_t parent = bones[bone].parent;
-    if (parent >= bone) return std::nullopt;
     const Transform3& base = world[parent];
     const Vec3 tip{Core::Math::WrappingNegate(bones[parent].length), 0, 0};
     const Angles3& angles = bones[bone].rotation;
@@ -474,6 +479,17 @@ std::optional<WeaponBoneChain> BuildWeaponBoneChain(
                        base.rotation, BuildEulerRotationMatrixQuadrant(own)),
                    RotateTranslate(base, tip)};
   }
+  return count;
+}
+
+// decomp: BATTLE.PRG func_800B217C (src/BATTLE/BATTLE.PRG/49268.c:155), the
+// bone loop. The original turned each bone by the skeleton pose and moved it
+// by the weapon's bone matrices; both hold the parent's transform once the
+// parent precedes its child.
+std::optional<WeaponBoneChain> BuildWeaponBoneChain(
+    const Transform3& root, std::span<const WeaponBone> bones) noexcept {
+  WeaponBoneChain world{};
+  if (!PoseWeaponBones(root, bones, world)) return std::nullopt;
   return world;
 }
 

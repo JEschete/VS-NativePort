@@ -2,7 +2,7 @@
 
 ## Current state
 
-Implementation worktree based on `fdf81bba6c3b19b813dc9052e2bcbbf80cf8d834`.
+Implementation worktree based on `45b4d6f22dfd056547b8830cf926d9050a9d5766`.
 The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including blockers.
 It remains open. Fixing revisions and verification evidence belong on
@@ -58,6 +58,8 @@ independent native adoption work.
   existing packet writer with checked legacy input adapters. Adaptive splitting
   no longer packs source triangles or narrows native vertex indices. Live actor
   resources, pose/workspace ownership and animation vertex edits are not adopted.
+  Caller-sized weapon pose math is available; the live record path still uses
+  its four-bone compatibility wrapper.
 - Shared text has per-ID ownership and complete owner hashes; only
   `PrepareTextContributions` writes it. Prepared graph/text/manifest publication
   has bounded rollback, not crash recovery or concurrent-reader atomicity.
@@ -79,17 +81,15 @@ Continue #199 using its bounded #200/#58/#47 handoffs and
 [data contracts](plan/DATA_CONTRACTS.md). Whole neighboring-issue closure is not
 required where a verified shared contract suffices.
 
-First finish the in-flight full Debug regression and exact-revision CI for
+Run the unchanged full Debug regression and confirm exact-revision CI for
 [#583](https://github.com/JEschete/VS-NativePort/issues/583). Do not raise the
 timeout, skip corpus cases or alter the baseline. This blocks the typed
 renderer's overall regression checkpoint, not independent adoption analysis.
+Per-read reuse alone did not meet the gate. The additional owned-input cache
+repair still needs that full acceptance check.
 
-Explicit-identity publication now includes isolated full-corpus publication,
-reload and stable repeats. Do not equate its test identities with production
-naming or treat publication as issue completion.
-Source identity-map intake is verified; its
-[CI and evidence](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7496737676)
-are published. Continue from the native Zone definition contract into concrete
+Publication test identities do not establish production naming or adoption.
+Continue from the native Zone definition contract into concrete
 resource/store loading, source publication and room-owned Spawn bindings. The
 [zone contract checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7497051436)
 does not establish production adoption. The
@@ -111,9 +111,8 @@ Semantic curation remains open. The
 does not authorize positional IDs, invented roles or collapsing kind/model
 identities. The owner was unavailable for naming-policy clarification.
 Names/appearance alone do not establish equivalence.
-The failed Noesis accessibility attempt established no model identity; its Open
-dialog may still need closure through approved UI tools. Workshop sessions are
-closed. Continue other adoption work while obtaining stronger semantic evidence.
+An earlier Noesis Open dialog may remain; that attempt established no identity.
+Continue independent adoption while obtaining stronger semantic evidence.
 
 [#573](https://github.com/JEschete/VS-NativePort/issues/573) tracks the original
 zone-97 Gremlin's consumed Numbing Hook requests with no source special bank.
