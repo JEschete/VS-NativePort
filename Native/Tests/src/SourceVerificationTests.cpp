@@ -18,6 +18,7 @@
 #include "Core/Sha256.hpp"
 #include "Extract/ConversionManifestWriter.hpp"
 #include "Platform/AtomicFile.hpp"
+#include "Platform/Sha256.hpp"
 #include "TestSupport/ModelFixtures.hpp"
 
 namespace {
@@ -112,6 +113,22 @@ constexpr std::array<content::ConversionRequirement, 3> kSharedRequirements{{
     {"image.alias", {"tim-png", 2}},
 }};
 }  // namespace
+
+TEST_CASE("System SHA-256 preserves source bytes and portable digests",
+          "[source-verification][sha256]") {
+  const std::size_t size =
+      GENERATE(0, 1, 55, 56, 63, 64, 65, 1048575, 1048576, 1048577, 2097169);
+  std::vector<std::byte> bytes(size);
+  for (std::size_t at = 0; at < bytes.size(); ++at) {
+    bytes.at(at) = static_cast<std::byte>(at % 251);
+  }
+  const auto original = bytes;
+  const auto expected = VS::Core::Sha256Of(bytes);
+  const auto actual = VS::Platform::Sha256Of(bytes);
+  if (!actual) FAIL(actual.error());
+  CHECK(*actual == expected);
+  CHECK(bytes == original);
+}
 
 TEST_CASE("Stable-ID batches hash shared sources once without retaining trust",
           "[source-verification][conversion-id]") {

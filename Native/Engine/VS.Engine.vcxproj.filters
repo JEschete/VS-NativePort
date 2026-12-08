@@ -549,6 +549,9 @@
     <ClCompile Include="src\Platform\LogicalTicks.cpp">
       <Filter>src\Platform</Filter>
     </ClCompile>
+    <ClCompile Include="src\Platform\Sha256.cpp">
+      <Filter>src\Platform</Filter>
+    </ClCompile>
     <ClCompile Include="src\Render\Camera.cpp">
       <Filter>src\Render</Filter>
     </ClCompile>
@@ -1099,6 +1102,9 @@
       <Filter>include\Platform</Filter>
     </ClInclude>
     <ClInclude Include="include\Platform\Paths.hpp">
+      <Filter>include\Platform</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Platform\Sha256.hpp">
       <Filter>include\Platform</Filter>
     </ClInclude>
     <ClInclude Include="include\Render\CameraView.hpp">

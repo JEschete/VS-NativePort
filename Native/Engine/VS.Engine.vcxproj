@@ -253,6 +253,7 @@
     <ClCompile Include="src\Platform\CrashHandler.cpp" />
     <ClCompile Include="src\Platform\GameFiber.cpp" />
     <ClCompile Include="src\Platform\LogicalTicks.cpp" />
+    <ClCompile Include="src\Platform\Sha256.cpp" />
     <ClCompile Include="src\Render\Camera.cpp">
       <AdditionalIncludeDirectories>$(VSLegacyIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
@@ -524,6 +525,7 @@
     <ClInclude Include="include\Platform\GameFiber.hpp" />
     <ClInclude Include="include\Platform\LogicalTicks.hpp" />
     <ClInclude Include="include\Platform\Paths.hpp" />
+    <ClInclude Include="include\Platform\Sha256.hpp" />
     <ClInclude Include="include\Render\CameraView.hpp" />
     <ClInclude Include="include\Render\CameraViewLive.hpp" />
     <ClInclude Include="include\Render\DepthCue.hpp" />

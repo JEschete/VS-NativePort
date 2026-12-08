@@ -49,6 +49,7 @@
 #include "Core/Sha256.hpp"
 #include "Platform/CrashHandler.hpp"
 #include "Platform/Paths.hpp"
+#include "Platform/Sha256.hpp"
 
 namespace fs = std::filesystem;
 
@@ -255,7 +256,11 @@ std::expected<bool, std::string> HashMatches(const DataStore& store,
   }
   const auto bytes = store.ReadAll(entry);
   if (!bytes) return std::unexpected(bytes.error());
-  const auto actual = Core::Sha256Hex(std::as_bytes(std::span(*bytes)));
+  const auto digest = Platform::Sha256Of(std::as_bytes(std::span(*bytes)));
+  if (!digest) {
+    return std::unexpected(Platform::PathText(path) + ": " + digest.error());
+  }
+  const auto actual = Core::HexOf(*digest);
   ++hashes.statistics.files_hashed;
   hashes.statistics.bytes_hashed += bytes->size();
   const auto after = ReadSourceFileStamp(path);
