@@ -82,6 +82,17 @@ class WeaponModelResource final {
     definition_.attachment_bone = 0;
   }
 
+  WeaponModelResource(WeaponAssetRecord definition,
+                      std::shared_ptr<const WepModelDocument> native_definition)
+      : WeaponModelResource(definition, {}, {}) {
+    native_definition_ = std::move(native_definition);
+  }
+
+  [[nodiscard]] const std::shared_ptr<const WepModelDocument>&
+  NativeDefinition() const {
+    return native_definition_;
+  }
+
   [[nodiscard]] const WeaponAssetRecord& Definition() const {
     return definition_;
   }
@@ -94,6 +105,7 @@ class WeaponModelResource final {
   WeaponAssetRecord definition_;
   std::vector<std::byte> geometry_;
   std::vector<std::byte> bones_;
+  std::shared_ptr<const WepModelDocument> native_definition_;
 };
 
 enum class ActorSequenceKind : std::uint8_t {

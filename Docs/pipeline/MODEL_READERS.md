@@ -135,13 +135,44 @@ four-bone array. It retains the attachment root even for an empty skeleton and
 preflights capacity and every later parent before changing any output. Parent-tip
 translation, fixed-point rotation and angle wrapping use the existing weapon
 math. The compatibility chain wrapper still supplies its original four-bone
-capacity; owned live weapon pose storage is a separate adoption step.
+capacity; the owned weapon path below uses the caller-sized API.
 
 The existing byte entry points now decode into that shared typed polygon writer.
-This is the D21 renderer-boundary handoff, not production actor-resource adoption:
-live model resources, pose storage, frame workspaces and animation vertex edits
-still need migration. Final GPU packets remain the existing rendering backend's
+This is the D21 renderer-boundary handoff, not complete production actor-resource
+adoption: actor model resources, pose storage, frame workspaces and animation
+vertex edits still need migration. Final GPU packets remain the existing rendering backend's
 contract; they are not source-model reconstruction.
+
+## Owned live weapon geometry
+
+The live asset queue resolves ordinary weapon-load requests through their
+registered WEP conversion and `LoadWeaponModelDefinition`. Explicit
+`ActorAssetRequest::native_weapon` inputs use the same typed path. Neither path
+encodes a WEP or copies geometry into the old fixed weapon buffer.
+Standalone loads preserve the queue's resolution, instance-binding and
+publication updates; an already resident resource still binds in one update.
+Removing file reconstruction does not advance room readiness by a tick.
+
+Game owns `WeaponGeometryResource`: the immutable document, compiled mesh and
+rest-pose bones. Each exact live record owns independent pose matrices and
+projection arrays sized from that resource. Live weapon drawing and skeleton
+queries consume those arrays; the fixed matrices are only bounded compatibility
+mirrors. Texture placement still follows the existing renderer's page contract,
+and material palettes remain per-instance.
+
+Resource reuse requires equal complete immutable definitions after current-input
+validation, not a matching numeric model ID or an assumed reader cache hit.
+An edited snapshot cannot reuse an earlier document's geometry
+or texture lease. Shared resources retain their texture lease until the last
+resource reference is released; cancellation and record release retire only the
+instance's references. Session reset invalidates old resource-release callbacks.
+Empty geometry still releases its texture, rather than using bone count as its
+ownership test.
+
+This is a bounded [#199](https://github.com/JEschete/VS-NativePort/issues/199)
+adoption step. ZUD-derived byte-parser requests, actor bodies, animation playback,
+semantic production identities and controller-driven native enemy edits remain
+separate work; this does not retire their compatibility bridges.
 
 ## Equipment appearances
 

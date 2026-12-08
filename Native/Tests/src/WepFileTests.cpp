@@ -9,15 +9,25 @@
 #include <format>
 #include <functional>
 #include <map>
+#include <memory>
 #include <numbers>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
+#include "Actors/ActorRecord.hpp"
+#include "Actors/ModelRenderingLive.hpp"
+#include "Actors/SkeletonLive.hpp"
+#include "Actors/SkeletonLiveState.hpp"
+#include "Actors/WeaponGeometry.hpp"
+#include "Actors/WeaponModel.hpp"
+#include "Content/ActorAssetsLive.hpp"
 #include "Content/ArmorTemplateCatalog.hpp"
 #include "Content/ConvertedModels.hpp"
 #include "Content/EnemyCatalogLoading.hpp"
@@ -33,6 +43,13 @@
 #include "Extract/ImageFilesWriter.hpp"
 #include "Extract/ShpModelConversion.hpp"
 #include "Extract/WepModelConversion.hpp"
+#include "Render/Display.hpp"
+#include "Render/Frame.hpp"
+#include "Render/ModelDraw.hpp"
+#include "Render/ModelGeometryLive.hpp"
+#include "Render/ModelWorkspace.hpp"
+#include "Render/Render.hpp"
+#include "Render/Textures.hpp"
 #include "TestSupport/ModelFixtures.hpp"
 
 namespace {
@@ -602,6 +619,352 @@ void WriteWeaponGeometry(const ModelRoot& root,
   REQUIRE(
       extract::WriteImageFiles(root.Root() / content::kWepModelDirectory, files)
           .has_value());
+}
+
+namespace {
+struct LiveWeaponFixture {
+  static inline LiveWeaponFixture* active = nullptr;
+  static constexpr content::ActorAssetOwner kOwner{.value = 199};
+  std::array<VS::Actors::WeaponModel, 2> records{};
+  VS::Actors::ActorRecord owner{};
+  std::array<VS::Actors::WeaponModel*, VS::Actors::kWeaponModelCount>
+      saved_weapons = std::to_array(VS::Actors::weaponModels);
+  VS::Actors::ActorRecord* saved_owner = VS::Actors::actorRecords[0];
+  std::array<VS::Render::TextureSlot, content::kWeaponTextureSlots>
+      saved_textures = std::to_array(VS::Render::legacyWeaponTextureSlots);
+  VS::Render::FrameScratch saved_frame = VS::Render::FrameScratchpad();
+  int saved_frame_index = VS::Render::frameBuf;
+  void* saved_buffer = VS::Render::legacyPrimitiveBuffers[0];
+  VS::Render::ModelScratchpad saved_workspace = *VS::Render::ModelWorkspace();
+  VS::Actors::SkeletonPose saved_pose = VS::Actors::skeletonPose;
+  VS::Core::Gte::MATRIX saved_camera = VS::Actors::boneMatrixScratch;
+  VS::Core::Math::PerspectiveProjection saved_projection =
+      VS::Core::Gte::SharedProjection();
+  std::vector<std::uint32_t> primitives =
+      std::vector<std::uint32_t>(0x20000 / sizeof(std::uint32_t));
+  std::array<std::uint32_t, 2048> ordering{};
+  std::vector<content::ActorAssetTicket> tickets;
+
+  LiveWeaponFixture() {
+    content::ClearLiveActorAssetQueue();
+    content::ResetLiveActorAssetResources();
+    active = this;
+    std::ranges::fill(VS::Actors::weaponModels, nullptr);
+    VS::Actors::actorRecords[0] = &owner;
+    std::ranges::fill(VS::Render::legacyWeaponTextureSlots,
+                      VS::Render::TextureSlot{});
+    VS::Render::FrameScratchpad() = {};
+    VS::Render::FrameScratchpad().primitive_cursor = primitives.data();
+    VS::Render::FrameScratchpad().ordering_table = ordering.data();
+    VS::Render::frameBuf = 0;
+    VS::Render::legacyPrimitiveBuffers[0] = primitives.data();
+    VS::Core::Gte::SetGeomScreen(256);
+    VS::Core::Gte::SetGeomOffset(160, 120);
+    auto& camera = VS::Actors::boneMatrixScratch;
+    camera = {};
+    camera.m[0][0] = camera.m[1][1] = camera.m[2][2] = 4096;
+  }
+  ~LiveWeaponFixture() {
+    content::ClearLiveActorAssetQueue();
+    for (const auto ticket : tickets) content::ForgetLiveActorAsset(ticket);
+    for (int slot = 0; slot < 2; ++slot) {
+      content::DiscardLiveWeaponModel(slot, &records[slot]);
+    }
+    content::ResetLiveActorAssetResources();
+    std::ranges::copy(saved_weapons, VS::Actors::weaponModels);
+    VS::Actors::actorRecords[0] = saved_owner;
+    std::ranges::copy(saved_textures, VS::Render::legacyWeaponTextureSlots);
+    VS::Render::FrameScratchpad() = saved_frame;
+    VS::Render::frameBuf = saved_frame_index;
+    VS::Render::legacyPrimitiveBuffers[0] = saved_buffer;
+    *VS::Render::ModelWorkspace() = saved_workspace;
+    VS::Actors::skeletonPose = saved_pose;
+    VS::Actors::boneMatrixScratch = saved_camera;
+    VS::Core::Gte::SetSharedProjection(saved_projection);
+    active = nullptr;
+  }
+  LiveWeaponFixture(const LiveWeaponFixture&) = delete;
+  LiveWeaponFixture& operator=(const LiveWeaponFixture&) = delete;
+  LiveWeaponFixture(LiveWeaponFixture&&) = delete;
+  LiveWeaponFixture& operator=(LiveWeaponFixture&&) = delete;
+
+  static content::AssetAddress Memory(content::ActorAssetOwner actor,
+                                      content::ActorRecordTable table,
+                                      int slot) {
+    if (active == nullptr || actor != kOwner ||
+        table != content::ActorRecordTable::kWeapon || slot < 0 || slot >= 2) {
+      return content::AssetAddress::kNone;
+    }
+    // The record resolver returns a host address.
+    // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange)
+    return static_cast<content::AssetAddress>(
+        reinterpret_cast<std::uintptr_t>(&active->records[slot]));
+  }
+  content::ActorAssetTicket Submit(content::ActorAssetRequest request) {
+    if (request.kind == 0) {
+      request.kind =
+          static_cast<std::uint8_t>(content::ActorAssetKind::kWeaponModelParse);
+    }
+    request.model_id = 1;
+    auto ticket = content::SubmitLiveActorAsset(request, kOwner, &Memory);
+    REQUIRE(ticket.has_value());
+    if (!ticket) throw std::logic_error("weapon request refused");
+    tickets.push_back(*ticket);
+    return *ticket;
+  }
+  void Complete(content::ActorAssetTicket ticket) {
+    for (int tick = 0; tick < 4; ++tick) {
+      content::UpdateLiveActorAssetQueue();
+    }
+    REQUIRE(content::LiveActorAssetCompletion(ticket).outcome ==
+            content::ActorAssetOutcome::kLoaded);
+  }
+  void Release(int slot) {
+    const auto texture = records[slot].texture_slot;
+    REQUIRE(content::ReleaseLiveWeaponModel(slot) == 0);
+    CHECK(VS::Render::legacyWeaponTextureSlots[texture].reference_count == 0);
+  }
+  VS::Actors::WeaponGeometryInstance& Native(int slot) {
+    auto* native = VS::Actors::LiveWeaponGeometry(records[slot]);
+    REQUIRE(native != nullptr);
+    if (native == nullptr) {
+      throw std::logic_error("missing native weapon geometry");
+    }
+    return *native;
+  }
+};
+
+content::WepFile LargeNativeWeapon() {
+  auto wep = SampleWep();
+  wep.bones = {Bone(0, kRootParent), Bone(-10, 0), Bone(-10, 1), Bone(-10, 2),
+               Bone(-10, 3)};
+  wep.rotations.assign(5, {});
+  wep.groups.clear();
+  wep.vertices.clear();
+  wep.parts = {};
+  constexpr std::uint16_t kGroups = 257;
+  for (std::uint16_t group = 0; group < kGroups; ++group) {
+    wep.groups.push_back({.bone = static_cast<std::uint8_t>(4 - group % 2),
+                          .end = static_cast<std::uint16_t>((group + 1) * 3)});
+    wep.vertices.insert(wep.vertices.end(), {{.x = -40, .y = -40, .z = 0},
+                                             {.x = 40, .y = -40, .z = 0},
+                                             {.x = -40, .y = 40, .z = 0}});
+    wep.parts.front().push_back(
+        Polygon({.corners = 3,
+                 .flags = 0,
+                 .first = static_cast<std::uint16_t>(group * 3)}));
+  }
+  wep.limb_ranges = {};
+  wep.limb_ranges.front() = kGroups;
+  return wep;
+}
+
+void CheckLiveWeaponProjection(LiveWeaponFixture& fixture,
+                               VS::Actors::WeaponGeometryInstance& native) {
+  auto& weapon = fixture.records[0];
+  VS::Core::Gte::MATRIX root_matrix{};
+  root_matrix.m[0][0] = root_matrix.m[1][1] = root_matrix.m[2][2] = 4096;
+  root_matrix.t[2] = 1024;
+  VS::Actors::DrawLiveActorWeaponModel(&weapon, &root_matrix);
+  CHECK(native.matrices[4].t[0] == 30);
+  REQUIRE(VS::Render::ProjectLiveWeaponModel(weapon));
+  CHECK(native.depths.back() == 1024);
+  VS::Render::DrawLiveWeaponFlatPolygons(weapon, {128, 128, 128, 0});
+  CHECK(VS::Render::FrameScratchpad().primitive_cursor !=
+        fixture.primitives.data());
+  const auto queried = VS::Actors::LiveActorBoneViewTransform(0, 0x43);
+  REQUIRE(queried.has_value());
+  if (queried) {
+    CHECK(queried->translation == VS::Core::Math::Vec3{30, 0, 1024});
+  }
+}
+
+void CheckLiveWeaponSharing(LiveWeaponFixture& fixture,
+                            const VS::Actors::WeaponGeometryInstance& native,
+                            const content::WeaponModelResourceRef& resource) {
+  content::ActorAssetRequest request{.target_slot = 1};
+  const int source = GENERATE(0, 1, 2);
+  if (source == 0) {
+    request.shared_weapon = resource;
+  } else if (source == 1) {
+    request.native_weapon = resource->NativeDefinition();
+  } else {
+    request.kind =
+        static_cast<std::uint8_t>(content::ActorAssetKind::kWeaponModelLoad);
+  }
+  const auto ticket = fixture.Submit(request);
+  content::UpdateLiveActorAssetQueue();
+  REQUIRE(content::LiveActorAssetCompletion(ticket).outcome ==
+          content::ActorAssetOutcome::kLoaded);
+  auto* other = VS::Actors::LiveWeaponGeometry(fixture.records[1]);
+  REQUIRE(other != nullptr);
+  CHECK(other->resource == native.resource);
+  CHECK(other->matrices.data() != native.matrices.data());
+  CHECK(other->screens.data() != native.screens.data());
+  CHECK(other->matrices[4].t[2] == 0);
+  CHECK(VS::Render::legacyWeaponTextureSlots[fixture.records[0].texture_slot]
+            .reference_count == 3);
+}
+
+void CheckLiveWeaponRelease(LiveWeaponFixture& fixture,
+                            content::WeaponModelResourceRef& resource) {
+  auto& weapon = fixture.records[0];
+  const auto texture = weapon.texture_slot;
+  REQUIRE(content::ReleaseLiveWeaponModel(0) == 0);
+  CHECK(VS::Actors::LiveWeaponGeometry(weapon) == nullptr);
+  REQUIRE(content::ReleaseLiveWeaponModel(1) == 0);
+  CHECK(VS::Render::legacyWeaponTextureSlots[texture].reference_count == 1);
+  resource.reset();
+  CHECK(VS::Render::legacyWeaponTextureSlots[texture].reference_count == 0);
+}
+
+void CheckLargeNativeWeapon(LiveWeaponFixture& fixture) {
+  const auto& weapon = fixture.records[0];
+  const auto& native = fixture.Native(0);
+  CHECK(weapon.section_offsets == nullptr);
+  CHECK(weapon.bone_count == 5);
+  CHECK(weapon.vertex_group_count == 257);
+  REQUIRE(native.matrices.size() == 5);
+  REQUIRE(native.screens.size() == 771);
+  CHECK(native.resource->mesh.parts.front().front().uvs.front() == 0xE202);
+}
+
+void CheckNativeWeaponCancellation(
+    LiveWeaponFixture& fixture,
+    const std::shared_ptr<const content::WepModelDocument>& definition) {
+  const auto ticket = fixture.Submit({.native_weapon = definition});
+  content::UpdateLiveActorAssetQueue();
+  REQUIRE(VS::Actors::LiveWeaponGeometry(fixture.records[0]) != nullptr);
+  REQUIRE(content::CancelLiveActorAssetRequests(fixture.kOwner));
+  CHECK(content::LiveActorAssetCompletion(ticket).outcome ==
+        content::ActorAssetOutcome::kCancelled);
+  CHECK(VS::Actors::LiveWeaponGeometry(fixture.records[0]) == nullptr);
+  CHECK(VS::Render::legacyWeaponTextureSlots[0].reference_count == 0);
+}
+
+void LoadStandaloneNativeWeapon(LiveWeaponFixture& fixture) {
+  const auto ticket =
+      fixture.Submit({.kind = static_cast<std::uint8_t>(
+                          content::ActorAssetKind::kWeaponModelLoad)});
+  content::UpdateLiveActorAssetQueue();
+  CHECK(VS::Actors::weaponModels[0] == nullptr);
+  CHECK(content::LiveActorAssetCompletion(ticket).outcome ==
+        content::ActorAssetOutcome::kPending);
+  content::UpdateLiveActorAssetQueue();
+  REQUIRE(VS::Actors::LiveWeaponGeometry(fixture.records[0]) != nullptr);
+  CHECK(content::LiveActorAssetCompletion(ticket).outcome ==
+        content::ActorAssetOutcome::kPending);
+  CHECK(VS::Render::legacyWeaponTextureSlots[0].reference_count == 1);
+  content::UpdateLiveActorAssetQueue();
+  REQUIRE(content::LiveActorAssetCompletion(ticket).outcome ==
+          content::ActorAssetOutcome::kLoaded);
+  CHECK(VS::Render::legacyWeaponTextureSlots[0].reference_count == 2);
+}
+}  // namespace
+
+TEST_CASE("Native weapons reach live poses projection and shared leases",
+          "[content-models][native-weapon-live]") {
+  const ModelRoot root({{.path = "OBJ/01.WEP", .bytes = Encoded(SampleWep())}});
+  REQUIRE(root.Convert().weapons.converted == 1);
+  const auto store = VS::test_support::Required(
+      content::DataStore::LoadResources(root.Root()));
+  auto authored = *VS::test_support::Required(
+      content::LoadWeaponModelDefinition(*store, "model.obj.01.wep"));
+  authored.wep = LargeNativeWeapon();
+  WriteWeaponGeometry(root, authored);
+  const auto definition = VS::test_support::Required(
+      content::LoadWeaponModelDefinition(*store, authored.id));
+  REQUIRE_FALSE(content::EncodeWep(definition->wep).has_value());
+
+  content::DataStore::ScopedOverride restore;
+  REQUIRE(content::DataStore::Open(root.Root()).has_value());
+  LiveWeaponFixture fixture;
+  LoadStandaloneNativeWeapon(fixture);
+  CheckLargeNativeWeapon(fixture);
+  auto& native = fixture.Native(0);
+  CheckLiveWeaponProjection(fixture, native);
+  auto resource = content::LiveWeaponModelResource(0);
+  REQUIRE(resource != nullptr);
+  REQUIRE(resource->NativeDefinition() != nullptr);
+  CHECK(*resource->NativeDefinition() == *definition);
+  CheckLiveWeaponSharing(fixture, native, resource);
+  CheckLiveWeaponRelease(fixture, resource);
+}
+
+TEST_CASE("Native weapon cancellation refusal and empty model release",
+          "[content-models][native-weapon-live]") {
+  auto definition = std::make_shared<content::WepModelDocument>();
+  definition->wep = SampleWep();
+  LiveWeaponFixture fixture;
+  SECTION("cancel after texture reservation") {
+    CheckNativeWeaponCancellation(fixture, definition);
+  }
+  SECTION("invalid hierarchy releases a reserved texture") {
+    definition->wep.bones[1].parent = 2;
+    const auto ticket = fixture.Submit({.native_weapon = definition});
+    content::UpdateLiveActorAssetQueue();
+    CHECK(content::LiveActorAssetCompletion(ticket).outcome ==
+          content::ActorAssetOutcome::kFailed);
+    CHECK(VS::Actors::weaponModels[0] == nullptr);
+    CHECK(VS::Render::legacyWeaponTextureSlots[0].reference_count == 0);
+    definition->wep = SampleWep();
+  }
+  SECTION("empty geometry still owns its texture") {
+    definition->wep.bones.clear();
+    definition->wep.rotations.clear();
+    definition->wep.groups.clear();
+    definition->wep.vertices.clear();
+    definition->wep.parts = {};
+    definition->wep.limb_ranges = {};
+  }
+  fixture.Complete(fixture.Submit({.native_weapon = definition}));
+  fixture.Release(0);
+}
+
+TEST_CASE("Native weapon reset retires leases without touching foreign records",
+          "[content-models][native-weapon-live]") {
+  auto definition = std::make_shared<content::WepModelDocument>();
+  definition->wep = SampleWep();
+  LiveWeaponFixture fixture;
+  fixture.Complete(fixture.Submit({.native_weapon = definition}));
+  auto retained = content::LiveWeaponModelResource(0);
+  REQUIRE(retained != nullptr);
+  VS::Actors::WeaponModel foreign{};
+  VS::Actors::weaponModels[0] = &foreign;
+  content::DiscardLiveWeaponModel(0, &fixture.records[0]);
+  CHECK(VS::Actors::weaponModels[0] == &foreign);
+  CHECK(VS::Render::legacyWeaponTextureSlots[0].reference_count == 1);
+  content::ResetLiveActorAssetResources();
+  CHECK(VS::Render::legacyWeaponTextureSlots[0].reference_count == 0);
+  fixture.Complete(
+      fixture.Submit({.target_slot = 1, .native_weapon = definition}));
+  CHECK(VS::Render::legacyWeaponTextureSlots[0].reference_count == 2);
+  retained.reset();
+  CHECK(VS::Render::legacyWeaponTextureSlots[0].reference_count == 2);
+  CHECK(VS::Actors::weaponModels[0] == &foreign);
+  fixture.Release(1);
+}
+
+TEST_CASE("Edited native weapon snapshots do not reuse earlier geometry",
+          "[content-models][native-weapon-live]") {
+  auto original = std::make_shared<content::WepModelDocument>();
+  original->id = "weapon.test-blade";
+  original->wep = SampleWep();
+  auto edited = std::make_shared<content::WepModelDocument>(*original);
+  edited->wep.bones[1].length -= 20;
+  LiveWeaponFixture fixture;
+  fixture.Complete(fixture.Submit({.native_weapon = original}));
+  fixture.Complete(fixture.Submit({.target_slot = 1, .native_weapon = edited}));
+  const auto& first = fixture.Native(0);
+  const auto& second = fixture.Native(1);
+  CHECK(first.resource != second.resource);
+  CHECK(first.resource->bones[1].length == -100);
+  CHECK(second.resource->bones[1].length == -120);
+  CHECK(first.resource->mesh.parts.front().front().uvs.front() == 0xE202);
+  CHECK(second.resource->mesh.parts.front().front().uvs.front() == 0xE242);
+  CHECK(fixture.records[0].working_palette[0] ==
+        original->wep.texture.handle[0]);
+  CHECK(fixture.records[1].working_palette[0] == edited->wep.texture.handle[0]);
 }
 
 TEST_CASE("Typed weapon geometry exceeds the legacy buffer and bone limits",

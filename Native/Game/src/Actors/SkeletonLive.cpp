@@ -26,6 +26,7 @@
 #include "Actors/ShpModel.hpp"
 #include "Actors/Skeleton.hpp"
 #include "Actors/SkeletonLiveState.hpp"
+#include "Actors/WeaponGeometry.hpp"
 #include "Actors/WeaponModel.hpp"
 #include "Core/Diagnostics.hpp"
 #include "Core/Gte.hpp"
@@ -81,9 +82,21 @@ static_assert(kWeaponTableSize % kWeaponsPerActor == 0);
 class LiveBoneTable {
  public:
   explicit LiveBoneTable(std::span<const std::byte> model) : model_(model) {}
+  explicit LiveBoneTable(std::span<const Content::ShpBone> bones)
+      : native_(bones) {}
 
   [[nodiscard]] std::optional<SkeletonBone> Bone(int index) const {
     if (index < 0) return std::nullopt;
+    if (!native_.empty()) {
+      if (static_cast<std::size_t>(index) >= native_.size()) {
+        return std::nullopt;
+      }
+      const auto& bone = native_[static_cast<std::size_t>(index)];
+      return SkeletonBone{.labels = {.tag = bone.tag,
+                                     .limb_ids = bone.limb_ids,
+                                     .auxiliary_tag = bone.auxiliary_tag},
+                          .length = bone.length};
+    }
     const std::size_t offset =
         sizeof(VS::Actors::ShpModel) +
         (static_cast<std::size_t>(index) * sizeof(VS::Actors::ShpBone));
@@ -100,6 +113,7 @@ class LiveBoneTable {
 
  private:
   std::span<const std::byte> model_;
+  std::span<const Content::ShpBone> native_;
 };
 
 // The bones a snapshot kept: the loaded table's prefix.
@@ -138,9 +152,15 @@ struct LiveWeapon {
   const VS::Actors::WeaponModel* model = nullptr;
 
   [[nodiscard]] std::span<const MATRIX> Matrices() const {
+    if (const auto* native = LiveWeaponGeometry(*model)) {
+      return native->matrices;
+    }
     return model->bone_world_matrices;
   }
   [[nodiscard]] LiveBoneTable Bones() const {
+    if (const auto* native = LiveWeaponGeometry(*model)) {
+      return LiveBoneTable(native->resource->definition->wep.bones);
+    }
     return LiveBoneTable(Render::LiveModelBytes(model->section_offsets));
   }
 };

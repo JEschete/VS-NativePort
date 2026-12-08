@@ -135,6 +135,7 @@
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <ClCompile Include="src\Actors\Textures.cpp" />
+    <ClCompile Include="src\Actors\WeaponGeometry.cpp" />
     <ClCompile Include="src\Battle\Abilities.cpp" />
     <ClCompile Include="src\Battle\AbilitiesLive.cpp">
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
@@ -1806,6 +1807,7 @@
     <ClInclude Include="include\Actors\SoundTransition.hpp" />
     <ClInclude Include="include\Actors\TextureAnimation.hpp" />
     <ClInclude Include="include\Actors\TextureAnimationLive.hpp" />
+    <ClInclude Include="include\Actors\WeaponGeometry.hpp" />
     <ClInclude Include="include\Battle\Abilities.hpp" />
     <ClInclude Include="include\Battle\AbilitiesLive.hpp" />
     <ClInclude Include="include\Battle\Action.hpp" />

@@ -94,6 +94,7 @@ enum class AssetAddress : std::uintptr_t { kNone = 0 };
 class ActorModelResource;
 class WeaponModelResource;
 class ActorSequenceResource;
+struct WepModelDocument;
 enum class ActorSequenceKind : std::uint8_t;
 using ActorModelResourceRef = std::shared_ptr<const ActorModelResource>;
 using WeaponModelResourceRef = std::shared_ptr<const WeaponModelResource>;
@@ -114,6 +115,7 @@ struct ActorAssetRequest {
   AssetAddress data = AssetAddress::kNone;
   ActorModelResourceRef shared_model{};
   WeaponModelResourceRef shared_weapon{};
+  std::shared_ptr<const WepModelDocument> native_weapon{};
   ActorSequenceResourceRef shared_sequence{};
   // The four placement bytes (tile X, surface, tile Z, facing).
   std::uint32_t placement = 0;
@@ -251,11 +253,11 @@ struct AssetTextureSlot {
 
 // The vs_battle_wepModels_t fields the loaders use.
 struct WeaponAssetRecord {
-  std::uint8_t bone_count = 0;
-  std::uint8_t vertex_group_count = 0;
-  std::uint16_t triangle_count = 0;
-  std::uint16_t quad_count = 0;
-  std::uint16_t other_primitive_count = 0;
+  std::uint32_t bone_count = 0;
+  std::uint32_t vertex_group_count = 0;
+  std::uint32_t triangle_count = 0;
+  std::uint32_t quad_count = 0;
+  std::uint32_t other_primitive_count = 0;
   std::uint8_t actor_id = 0;  // 4 bits
   bool reserved08_bit4 = false;
   bool wide_texture = false;
@@ -285,7 +287,7 @@ struct WeaponAssetSummary {
   bool present = false;
   std::uint8_t actor_id = 0;
   std::uint8_t model_id = 0;
-  std::uint8_t bone_count = 0;
+  std::uint32_t bone_count = 0;
 };
 
 struct ActorTextureScrollBounds {
@@ -540,8 +542,20 @@ class ActorAssetHost {
   virtual WeaponAssetRecord LoadWeapon(int slot) const = 0;
   virtual void StoreWeapon(int slot, const WeaponAssetRecord& record) = 0;
   virtual WeaponModelResourceRef FindWeaponResource(int model) const = 0;
+  virtual WeaponModelResourceRef FindNativeWeaponResource(
+      const std::shared_ptr<const WepModelDocument>& /*definition*/) const {
+    return {};
+  }
   virtual bool BindWeaponResource(int target,
                                   const WeaponModelResourceRef& resource) = 0;
+  virtual bool BindNativeWeaponGeometry(
+      int target, std::shared_ptr<const WepModelDocument> definition,
+      std::uint8_t texture_slot) {
+    static_cast<void>(definition);
+    static_cast<void>(texture_slot);
+    Refuse("native weapon geometry is unsupported", target);
+    return false;
+  }
   virtual void WriteWeaponBones(int slot, std::span<const std::byte> bones) = 0;
   virtual void ClearWeaponSlot(int slot) = 0;
   // The fixed geometry buffer of weapon slots 0 and 1 (D_8010245C).

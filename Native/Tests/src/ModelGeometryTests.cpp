@@ -752,7 +752,11 @@ TEST_CASE("Live gimmick and weapon projection refuse unrecorded models",
   CHECK(VS::Actors::modelRenderContext.projected_vertex_count == 0);
 
   VS::Actors::WeaponModel weapon{};
-  std::memcpy(&weapon, &kTriangleCounts, sizeof kTriangleCounts);
+  weapon.bone_count = kTriangleCounts.bones;
+  weapon.vertex_group_count = kTriangleCounts.groups;
+  weapon.triangle_count = kTriangleCounts.triangles;
+  weapon.quad_count = kTriangleCounts.quads;
+  weapon.other_primitive_count = kTriangleCounts.other;
   weapon.section_offsets =
       reinterpret_cast<VS::Actors::WeaponModelData*>(model.data());
   VS::Actors::modelRenderContext.projected_vertex_count = 7;

@@ -1443,8 +1443,11 @@ static void DrawWeaponOverrideFixture(const VS::Actors::ModelInstance* instance,
                                       unsigned appearance,
                                       unsigned pulse_mask) {
   VS::Actors::WeaponModel weapon = {};
-  enum { kSharedRendererHeaderBytes = 8 };
-  memcpy(&weapon, instance, kSharedRendererHeaderBytes);
+  weapon.bone_count = instance->bone_count;
+  weapon.vertex_group_count = instance->vertex_group_count;
+  weapon.triangle_count = instance->triangle_count;
+  weapon.quad_count = instance->quad_count;
+  weapon.other_primitive_count = instance->other_polygon_count;
   weapon.owner_motion_state = appearance;
   const int mask = static_cast<int>(pulse_mask & UINT8_MAX);
   weapon.bone_world_matrices[2].m[0][2] = static_cast<int16_t>(0x5A00 | mask);

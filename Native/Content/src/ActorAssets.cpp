@@ -9,8 +9,10 @@
 #include <cstring>
 #include <optional>
 #include <span>
+#include <utility>
 
 #include "Content/ActorAssetResources.hpp"
+#include "Content/WepModelFiles.hpp"
 #include "Core/Memory/WordCopy.hpp"
 
 namespace VS::Content {
@@ -612,6 +614,14 @@ AssetAddress CopyModelGeometry(ActorAssetHost& host, AssetAddress destination,
 // decomp: BATTLE.PRG func_80099FA8 (src/BATTLE/BATTLE.PRG/30DB0.c:489)
 int FindSharedWeaponModel(const ActorAssetHost& host,
                           ActorAssetRequest& request) {
+  if (request.native_weapon) {
+    if (!request.shared_weapon ||
+        request.shared_weapon->NativeDefinition() != request.native_weapon) {
+      request.shared_weapon =
+          host.FindNativeWeaponResource(request.native_weapon);
+    }
+    return request.shared_weapon ? 1 : 0;
+  }
   if (request.shared_weapon &&
       request.shared_weapon->Definition().model_id != request.model_id) {
     request.shared_weapon.reset();
@@ -722,7 +732,13 @@ int StartWeaponFileRead(ActorAssetHost& host, ActorAssetLoadState& state,
 int FinishWeaponModel(ActorAssetHost& host, ActorAssetLoadState& state,
                       const ActorAssetRequest& request) {
   const int target = TargetSlot(request);
-  static_cast<void>(LoadWeaponMaterialPalette(host, target, request.material));
+  const bool palette_loaded =
+      LoadWeaponMaterialPalette(host, target, request.material);
+  if (!palette_loaded &&
+      (request.native_weapon ||
+       (request.shared_weapon && request.shared_weapon->NativeDefinition()))) {
+    return kAssetRefused;
+  }
   WeaponAssetRecord model = host.LoadWeapon(target);
   model.reserved11 = kWeaponReserved11;
   model.reserved08_bit4 = false;
@@ -836,6 +852,70 @@ int ParseWeaponTexture(ActorAssetHost& host, ActorAssetLoadState& state,
   return kAssetPending;
 }
 
+int ParseNativeWeapon(ActorAssetHost& host, ActorAssetLoadState& state,
+                      const ActorAssetRequest& request) {
+  const int target = TargetSlot(request);
+  const auto& wep = request.native_weapon->wep;
+  if (auto valid = ValidateWep(wep); !valid) {
+    host.Refuse(valid.error().c_str(), target);
+    return kAssetRefused;
+  }
+  const auto palette_indices = host.WeaponMaterialPalettes();
+  if (request.material >= palette_indices.size() ||
+      palette_indices[request.material] >= kWeaponPalettes) {
+    host.Refuse("native weapon material", request.material);
+    return kAssetRefused;
+  }
+  const std::array counts{wep.bones.size(), wep.groups.size(),
+                          wep.parts[0].size(), wep.parts[1].size(),
+                          wep.parts[2].size()};
+  if (std::ranges::any_of(counts, [](std::size_t count) {
+        return !std::in_range<std::uint32_t>(count);
+      })) {
+    host.Refuse("native weapon count", target);
+    return kAssetRefused;
+  }
+  WeaponAssetRecord model = host.LoadWeapon(target);
+  model.bone_count = static_cast<std::uint32_t>(wep.bones.size());
+  model.vertex_group_count = static_cast<std::uint32_t>(wep.groups.size());
+  model.triangle_count = static_cast<std::uint32_t>(wep.parts.front().size());
+  model.quad_count = static_cast<std::uint32_t>(wep.parts[1].size());
+  model.other_primitive_count =
+      static_cast<std::uint32_t>(wep.parts.back().size());
+  model.model_id = static_cast<std::uint8_t>(request.model_id);
+  model.geometry = AssetAddress::kNone;
+  model.wide_texture = wep.texture.Width() > kWideWeaponTextureWidth;
+  const auto slot = ReserveWeaponTextureSlots(host, model.wide_texture);
+  if (!slot) {
+    host.Refuse("native weapon texture slots exhausted", target);
+    return kAssetRefused;
+  }
+  model.texture_slot = static_cast<std::uint8_t>(*slot);
+  model.palette_slot_offset = WeaponPaletteSlotOffset(request);
+  model.double_clut = wep.texture.palette_words == kWepDoublePaletteWords;
+  model.palette_color_count = wep.texture.palette_words;
+  std::ranges::copy(wep.texture.handle, model.working_palette.begin());
+  for (std::size_t material = 0; material < wep.texture.materials.size();
+       ++material) {
+    std::ranges::copy(wep.texture.materials[material],
+                      model.palettes[material].begin());
+  }
+  host.StoreWeapon(target, model);
+  if (!host.BindNativeWeaponGeometry(target, request.native_weapon,
+                                     model.texture_slot)) {
+    return kAssetRefused;
+  }
+  host.UploadImage(
+      {.x = static_cast<std::int16_t>((*slot / 2) * kWeaponTexturePairWidth +
+                                      (*slot & 1) * kWeaponTextureHalfWidth),
+       .y = kWeaponTextureY,
+       .w = static_cast<std::int16_t>(wep.texture.Width() / 2U),
+       .h = kWeaponTextureHeight},
+      std::as_bytes(std::span(wep.texture.pixels)));
+  state.parse_phase = kParseFixPrimitives;
+  return kAssetPending;
+}
+
 int ParseWeaponFile(ActorAssetHost& host, ActorAssetLoadState& state,
                     const ActorAssetRequest& request,
                     WeaponAssetRecord& model) {
@@ -891,8 +971,13 @@ int FinishWeaponPrimitives(ActorAssetHost& host, ActorAssetLoadState& state,
                            const ActorAssetRequest& request) {
   const int target = TargetSlot(request);
   const WeaponAssetRecord model = host.LoadWeapon(target);
-  const int count =
-      model.other_primitive_count + model.triangle_count + model.quad_count;
+  const auto count = std::uint64_t{model.other_primitive_count} +
+                     model.triangle_count + model.quad_count;
+  if (!std::in_range<int>(count)) {
+    host.Refuse("legacy weapon primitive count",
+                static_cast<std::int64_t>(count));
+    return kAssetRefused;
+  }
   const std::optional<std::uint32_t> section =
       PolygonSectionOffset(host, model.geometry);
   const std::size_t bone_bytes =
@@ -902,7 +987,8 @@ int FinishWeaponPrimitives(ActorAssetHost& host, ActorAssetLoadState& state,
   const bool fixed =
       section.has_value() &&
       OffsetModelTextureCoordinates(
-          host.Bytes(AdvanceAddress(model.geometry, *section), 0), count, false,
+          host.Bytes(AdvanceAddress(model.geometry, *section), 0),
+          static_cast<int>(count), false,
           (model.texture_slot & 1) * kWeaponTexturePairWidth, kWeaponTextureY);
   if (!fixed || bones.size() < bone_bytes) {
     host.Refuse("weapon primitives", target);
@@ -924,6 +1010,16 @@ int DiscardRefusedWeapon(ActorAssetHost& host, int slot, int result) {
 // decomp: BATTLE.PRG loadWep (src/BATTLE/BATTLE.PRG/30DB0.c:511; was _loadWep)
 int UpdateWeaponModelLoad(ActorAssetHost& host, ActorAssetLoadState& state,
                           ActorAssetRequest& request) {
+  if (request.native_weapon) {
+    if (state.model_phase == kPhaseStart &&
+        FindSharedWeaponModel(host, request) == 0) {
+      state.model_phase = kPhaseParsing;
+      return kAssetPending;
+    }
+    const int result = ParseWeaponModel(host, state, request);
+    if (result != kAssetPending) state.model_phase = kPhaseStart;
+    return result;
+  }
   if (request.model_id == 0 || request.model_id >= kFirstInvalidWeaponModel) {
     return kAssetDone;
   }
@@ -971,8 +1067,10 @@ int ParseWeaponModel(ActorAssetHost& host, ActorAssetLoadState& state,
       host.Refuse("weapon record", target);
       return kAssetRefused;
     }
-    return DiscardRefusedWeapon(host, target,
-                                FinishWeaponPrimitives(host, state, request));
+    return DiscardRefusedWeapon(
+        host, target,
+        request.native_weapon ? FinishWeaponModel(host, state, request)
+                              : FinishWeaponPrimitives(host, state, request));
   }
   if (state.parse_phase != 0) {
     host.Refuse("weapon parse phase", state.parse_phase);
@@ -983,12 +1081,16 @@ int ParseWeaponModel(ActorAssetHost& host, ActorAssetLoadState& state,
     return kAssetRefused;
   }
   WeaponAssetRecord model = host.LoadWeapon(target);
-  if (model.bone_count != 0) {
+  if (model.bone_count != 0 || model.texture_slot != kNoAssetTextureSlot) {
     return kAssetBusy;
   }
   if (FindSharedWeaponModel(host, request) != 0) {
     return DiscardRefusedWeapon(host, target,
                                 CopySharedWeapon(host, state, request));
+  }
+  if (request.native_weapon) {
+    return DiscardRefusedWeapon(host, target,
+                                ParseNativeWeapon(host, state, request));
   }
   model.model_id = static_cast<std::uint8_t>(request.model_id);
   return DiscardRefusedWeapon(host, target,
@@ -1035,10 +1137,13 @@ int ReleaseWeaponModel(ActorAssetHost& host, int slot) {
     return -1;
   }
   const WeaponAssetSummary summary = host.WeaponSummary(slot);
-  if (!summary.present || summary.bone_count == 0) {
+  if (!summary.present) {
     return -1;
   }
   const WeaponAssetRecord model = host.LoadWeapon(slot);
+  if (summary.bone_count == 0 && model.texture_slot == kNoAssetTextureSlot) {
+    return -1;
+  }
   const bool fixed = slot < kFixedGeometrySlots &&
                      model.geometry == host.WeaponGeometryBuffer(slot);
   if (model.geometry != AssetAddress::kNone && !fixed) {

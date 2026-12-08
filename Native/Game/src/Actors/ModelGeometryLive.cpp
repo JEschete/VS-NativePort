@@ -8,7 +8,9 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <optional>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #include "Actors/ActorRecord.hpp"
@@ -17,6 +19,7 @@
 #include "Actors/ModelRenderingLiveState.hpp"
 #include "Actors/Movement.hpp"
 #include "Actors/Shadow.hpp"
+#include "Actors/WeaponGeometry.hpp"
 #include "Actors/WeaponModel.hpp"
 #include "Content/ModuleData.hpp"
 #include "Core/Diagnostics.hpp"
@@ -305,6 +308,43 @@ void DrawLive(PolygonKind kind, const ModelCounts& counts,
           weapon.owner_motion_state};
 }
 
+std::optional<ModelCounts> LegacyWeaponCounts(
+    const VS::Actors::WeaponModel& weapon) {
+  if (!std::in_range<std::uint8_t>(weapon.bone_count) ||
+      !std::in_range<std::uint8_t>(weapon.vertex_group_count) ||
+      !std::in_range<std::uint16_t>(weapon.triangle_count) ||
+      !std::in_range<std::uint16_t>(weapon.quad_count) ||
+      !std::in_range<std::uint16_t>(weapon.other_primitive_count)) {
+    Core::Warnf(kChannel, "weapon counts require owned native geometry");
+    return std::nullopt;
+  }
+  return ModelCounts{static_cast<std::uint8_t>(weapon.bone_count),
+                     static_cast<std::uint8_t>(weapon.vertex_group_count),
+                     static_cast<std::uint16_t>(weapon.triangle_count),
+                     static_cast<std::uint16_t>(weapon.quad_count),
+                     static_cast<std::uint16_t>(weapon.other_primitive_count)};
+}
+
+void DrawWeaponLive(const VS::Actors::WeaponModel& weapon, const CVECTOR& tint,
+                    bool overrides) {
+  const auto appearance =
+      overrides ? WeaponOverrides(weapon) : ModelOverrides{};
+  if (const auto* native = Actors::LiveWeaponGeometry(weapon)) {
+    const auto limit = PrimitiveLimit();
+    if (!native->projected || limit == 0) return;
+    LivePacketQueue queue(limit);
+    ReportDraw(DrawModelMesh(
+        {native->resource->mesh, {native->screens, native->depths}},
+        TintOf(tint), WorkspaceSurface(), appearance, queue));
+    return;
+  }
+  if (const auto counts = LegacyWeaponCounts(weapon)) {
+    DrawLive(overrides ? PolygonKind::kFlatOverrides : PolygonKind::kFlat,
+             *counts, LiveModelBytes(weapon.section_offsets), TintOf(tint),
+             appearance);
+  }
+}
+
 [[nodiscard]] ModelOverrides GimmickOverrides(
     const VS::Field::GimmickInstance& object) {
   return {object.palette_pulse.kind, object.motion_state};
@@ -462,21 +502,33 @@ void DrawLiveGimmickGouraudPolygonsWithOverrides(
 }
 
 bool ProjectLiveWeaponModel(const VS::Actors::WeaponModel& weapon) {
-  return ProjectLive(CountsOf(weapon),
-                     RecordedModelBytes(weapon.section_offsets),
+  if (auto* native = Actors::LiveWeaponGeometry(weapon)) {
+    native->projected = false;
+    LiveModelTransformer transformer(native->matrices);
+    const auto result =
+        ProjectModelMesh(native->resource->mesh, native->matrices.size(),
+                         transformer, native->screens, native->depths);
+    if (!result) {
+      Core::Warnf(kChannel, "native weapon projection refused: %u",
+                  static_cast<unsigned>(result.error()));
+      return false;
+    }
+    native->projected = result->combined_depth != 0;
+    return native->projected;
+  }
+  const auto counts = LegacyWeaponCounts(weapon);
+  return counts &&
+         ProjectLive(*counts, RecordedModelBytes(weapon.section_offsets),
                      weapon.bone_world_matrices);
 }
 
 void DrawLiveWeaponFlatPolygons(const VS::Actors::WeaponModel& weapon,
                                 const CVECTOR& tint) {
-  DrawLive(PolygonKind::kFlat, CountsOf(weapon),
-           LiveModelBytes(weapon.section_offsets), TintOf(tint), {});
+  DrawWeaponLive(weapon, tint, false);
 }
 
 void DrawLiveWeaponFlatPolygonsWithOverrides(
     const VS::Actors::WeaponModel& weapon, const CVECTOR& tint) {
-  DrawLive(PolygonKind::kFlatOverrides, CountsOf(weapon),
-           LiveModelBytes(weapon.section_offsets), TintOf(tint),
-           WeaponOverrides(weapon));
+  DrawWeaponLive(weapon, tint, true);
 }
 }  // namespace VS::Render

@@ -32,11 +32,11 @@ inline constexpr std::size_t kWeaponWorkPaletteColors = 96;
 
 // decomp: vs_WepModels (src/BATTLE/BATTLE.PRG/entity.h:465)
 struct WeaponModel {
-  std::uint8_t bone_count;
-  std::uint8_t vertex_group_count;
-  std::uint16_t triangle_count;
-  std::uint16_t quad_count;
-  std::uint16_t other_primitive_count;
+  std::uint32_t bone_count;
+  std::uint32_t vertex_group_count;
+  std::uint32_t triangle_count;
+  std::uint32_t quad_count;
+  std::uint32_t other_primitive_count;
   std::uint8_t actor_id : 4;
   // The weapon is drawn with its owner (WeaponAppearance::shown).
   std::uint8_t shown : 1;

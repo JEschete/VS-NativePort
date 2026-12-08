@@ -34,6 +34,7 @@
 #include "Actors/SoundTransitionBinding.hpp"
 #include "Actors/TextureAnimationLive.hpp"
 #include "Actors/Textures.hpp"
+#include "Actors/WeaponGeometry.hpp"
 #include "Actors/WeaponModel.hpp"
 #include "Content/ActorAssets.hpp"
 #include "Content/ActorAssetsLive.hpp"
@@ -426,7 +427,8 @@ LiveWeaponBones(const VS::Actors::WeaponModel& weapon, std::size_t bone_count) {
 void StoreWeaponPose(VS::Actors::WeaponModel& weapon,
                      const WeaponFadeStep& fade,
                      std::span<const Transform3> chain,
-                     std::span<const WeaponBone> bones) {
+                     std::span<const WeaponBone> bones,
+                     WeaponGeometryInstance* native = nullptr) {
   VS::Render::ModelScratchpad& workspace = Workspace();
   weapon.blend_level = fade.fade.scale;
   weapon.blend_frames = fade.fade.frames;
@@ -438,8 +440,15 @@ void StoreWeaponPose(VS::Actors::WeaponModel& weapon,
   workspace.position.vx = 0;
   workspace.position.vy = 0;
   for (std::size_t bone = 0; bone < chain.size(); ++bone) {
-    StoreTransform(skeletonPose.bone_matrices[bone], chain[bone]);
-    StoreTransform(weapon.bone_world_matrices[bone], chain[bone]);
+    if (bone < std::size(skeletonPose.bone_matrices)) {
+      StoreTransform(skeletonPose.bone_matrices[bone], chain[bone]);
+    }
+    if (bone < std::size(weapon.bone_world_matrices)) {
+      StoreTransform(weapon.bone_world_matrices[bone], chain[bone]);
+    }
+    if (native != nullptr) {
+      StoreTransform(native->matrices[bone], chain[bone]);
+    }
   }
   StoreTransform(workspace.matrix, chain.back());
   if (bones.size() < 2) return;
@@ -602,31 +611,45 @@ void DrawLiveActorWeaponModel(VS::Actors::WeaponModel* weapon, MATRIX* source) {
     WarnActorRefused(kWeaponDraw, "no weapon or attachment matrix");
     return;
   }
-  const std::size_t bone_count = weapon->bone_count;
-  if (bone_count > kWeaponBoneLimit) {
-    VS::Core::Warnf("actors", "%s refused: the weapon has %zu bones",
-                    kWeaponDraw, bone_count);
-    return;
-  }
-  const std::optional<std::array<WeaponBone, kWeaponBoneLimit>> bones =
-      LiveWeaponBones(*weapon, bone_count);
-  if (!bones) {
-    WarnActorRefused(kWeaponDraw, "the weapon model cannot hold its bones");
-    return;
-  }
-  const std::span<const WeaponBone> used = std::span(*bones).first(bone_count);
   const WeaponFadeStep fade = StepWeaponFade(WeaponFade{
       weapon->blend_level, weapon->blend_target, weapon->blend_frames});
-  const std::optional<std::array<Transform3, kWeaponBoneLimit>> chain =
-      BuildWeaponBoneChain(
-          WeaponRootTransform(TransformOf(*source), fade.fade.scale), used);
-  if (!chain) {
-    WarnActorRefused(kWeaponDraw, "a weapon bone's parent does not precede it");
-    return;
+  const auto root = WeaponRootTransform(TransformOf(*source), fade.fade.scale);
+  if (auto* native = LiveWeaponGeometry(*weapon)) {
+    native->projected = false;
+    const auto posed =
+        PoseWeaponBones(root, native->resource->bones, native->pose);
+    if (!posed) {
+      WarnActorRefused(kWeaponDraw, "invalid native weapon pose");
+      return;
+    }
+    StoreWeaponPose(*weapon, fade, native->pose, native->resource->bones,
+                    native);
+  } else {
+    const std::size_t bone_count = weapon->bone_count;
+    if (bone_count > kWeaponBoneLimit) {
+      VS::Core::Warnf("actors", "%s refused: the weapon has %zu bones",
+                      kWeaponDraw, bone_count);
+      return;
+    }
+    const std::optional<std::array<WeaponBone, kWeaponBoneLimit>> bones =
+        LiveWeaponBones(*weapon, bone_count);
+    if (!bones) {
+      WarnActorRefused(kWeaponDraw, "the weapon model cannot hold its bones");
+      return;
+    }
+    const std::span<const WeaponBone> used =
+        std::span(*bones).first(bone_count);
+    const std::optional<std::array<Transform3, kWeaponBoneLimit>> chain =
+        BuildWeaponBoneChain(root, used);
+    if (!chain) {
+      WarnActorRefused(kWeaponDraw,
+                       "a weapon bone's parent does not precede it");
+      return;
+    }
+    StoreWeaponPose(
+        *weapon, fade,
+        std::span(*chain).first(std::max<std::size_t>(bone_count, 1)), used);
   }
-  StoreWeaponPose(*weapon, fade,
-                  std::span(*chain).first(std::max<std::size_t>(bone_count, 1)),
-                  used);
   const VS::Actors::ActorRecord* owner =
       LiveActorRecord(weapon->actor_id, kWeaponDraw);
   if (owner == nullptr) {

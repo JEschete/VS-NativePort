@@ -25,6 +25,7 @@
 #include <string_view>
 #include <tuple>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #include "Actors/ActorRecord.hpp"
@@ -41,16 +42,19 @@
 #include "Actors/TextureAnimationLive.hpp"
 #include "Actors/TextureAnimationRecords.hpp"
 #include "Actors/Textures.hpp"
+#include "Actors/WeaponGeometry.hpp"
 #include "Actors/WeaponModel.hpp"
 #include "Audio/SfxLive.hpp"
 #include "Content/ActorAssets.hpp"
 #include "Content/CdDrive.hpp"
 #include "Content/CdDriveLive.hpp"
+#include "Content/ConversionManifest.hpp"
 #include "Content/ConvertedModels.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/DiscQueue.hpp"
 #include "Content/EsqFile.hpp"
 #include "Content/ShpModelFiles.hpp"
+#include "Content/WepModelFiles.hpp"
 #include "Content/ZudFile.hpp"
 #include "Core/Diagnostics.hpp"
 #include "Core/Log.hpp"
@@ -900,6 +904,7 @@ struct ActorResourceBinding {
 struct WeaponResourceBinding {
   const Actors::WeaponModel* record = nullptr;
   WeaponModelResourceRef model{};
+  std::unique_ptr<Actors::WeaponGeometryInstance> geometry;
 };
 
 struct SequenceResourceKey {
@@ -1019,6 +1024,47 @@ int RunLoader(ActorAssetHost& host, ActorAssetLoadState& state,
   }
 }
 
+bool ResolveNativeWeaponRequest(ActorAssetRequest& request) {
+  constexpr std::int16_t kFirstInvalidWeaponModel = 0x80;
+  if (request.kind !=
+          static_cast<std::uint8_t>(ActorAssetKind::kWeaponModelLoad) ||
+      request.native_weapon || request.shared_weapon || request.model_id == 0 ||
+      request.model_id >= kFirstInvalidWeaponModel) {
+    return true;
+  }
+  const auto* store = DataStore::Get();
+  const auto* manifest = store == nullptr ? nullptr : store->Conversions();
+  if (manifest == nullptr) {
+    CountRefusal("native weapon request without conversion manifest",
+                 request.model_id);
+    return false;
+  }
+  const auto source = std::format("OBJ/{:02X}.WEP", request.model_id);
+  const ConversionOutput* found = nullptr;
+  for (const auto& output : manifest->outputs) {
+    if (output.source != source || output.converter != kWepModelConverterName) {
+      continue;
+    }
+    if (found != nullptr &&
+        manifest->FilesOf(*found) != manifest->FilesOf(output)) {
+      CountRefusal("ambiguous native weapon conversion", request.model_id);
+      return false;
+    }
+    if (found == nullptr || output.alias_of.empty()) found = &output;
+  }
+  if (found == nullptr) {
+    CountRefusal("missing native weapon conversion", request.model_id);
+    return false;
+  }
+  auto definition = LoadWeaponModelDefinition(*store, found->id);
+  if (!definition) {
+    Core::LogError("content", "weapon {}: {}", found->id, definition.error());
+    return false;
+  }
+  request.native_weapon = *std::move(definition);
+  return true;
+}
+
 class LiveActorAssetHost final : public ActorAssetHost {
  public:
   LiveActorAssetHost() = default;
@@ -1112,7 +1158,9 @@ class LiveActorAssetHost final : public ActorAssetHost {
                             : 0};
       requestStates[0].loader_state_initialized = true;
     }
-    int result = RunLoader(*this, state, request, kind);
+    int result = ResolveNativeWeaponRequest(request)
+                     ? RunLoader(*this, state, request, kind)
+                     : kAssetRefused;
     if (result == kAssetDone && !RetainLoadedResource(request)) {
       result = kAssetRefused;
     }
@@ -1319,6 +1367,15 @@ class LiveActorAssetHost final : public ActorAssetHost {
         !RegisteredResource(resource, Resources().weapon_models)) {
       return false;
     }
+    if (resource->NativeDefinition()) {
+      if (!BindNativeWeaponGeometry(target, resource->NativeDefinition(),
+                                    resource->Definition().texture_slot)) {
+        return false;
+      }
+      StoreWeapon(target, resource->Definition());
+      Resources().weapons[target].model = resource;
+      return true;
+    }
     const auto bytes = resource->Geometry();
     const AssetAddress fixed = WeaponGeometryBuffer(target);
     const auto geometry =
@@ -1335,7 +1392,53 @@ class LiveActorAssetHost final : public ActorAssetHost {
     StoreWeapon(target, definition);
     WriteWeaponBones(target, resource->Bones());
     RecordModelGeometry(geometry, bytes.size());
-    Resources().weapons[target] = {.record = record, .model = resource};
+    Resources().weapons[target] = {
+        .record = record, .model = resource, .geometry = {}};
+    return true;
+  }
+  WeaponModelResourceRef FindNativeWeaponResource(
+      const std::shared_ptr<const WepModelDocument>& definition)
+      const override {
+    for (const auto& entry : Resources().weapon_models) {
+      if (auto resource = entry.lock();
+          resource && resource->NativeDefinition() && definition &&
+          *resource->NativeDefinition() == *definition) {
+        return resource;
+      }
+    }
+    return {};
+  }
+  bool BindNativeWeaponGeometry(
+      int target, std::shared_ptr<const WepModelDocument> definition,
+      std::uint8_t texture_slot) override {
+    auto* record = WeaponAt(target);
+    if (record == nullptr) {
+      CountRefusal("native weapon geometry without record", target);
+      return false;
+    }
+    std::shared_ptr<const Actors::WeaponGeometryResource> resource;
+    for (const auto& binding : Resources().weapons) {
+      if (binding.geometry &&
+          binding.geometry->resource->definition == definition &&
+          binding.model &&
+          binding.model->Definition().texture_slot == texture_slot) {
+        resource = binding.geometry->resource;
+        break;
+      }
+    }
+    if (!resource) {
+      auto built =
+          Actors::BuildWeaponGeometry(std::move(definition), texture_slot);
+      if (!built) {
+        Core::LogError("content", "weapon slot {}: {}", target, built.error());
+        return false;
+      }
+      resource = *std::move(built);
+    }
+    auto instance =
+        std::make_unique<Actors::WeaponGeometryInstance>(std::move(resource));
+    Resources().weapons[target] = {
+        .record = record, .model = {}, .geometry = std::move(instance)};
     return true;
   }
   void WriteWeaponBones(int slot, std::span<const std::byte> bones) override {
@@ -1767,7 +1870,10 @@ class LiveActorAssetHost final : public ActorAssetHost {
     if (binding.record == weapon && binding.model) return binding.model;
     const WeaponAssetRecord definition = LoadWeapon(slot);
     const auto geometry = Render::LiveModelBytes(Pointer(definition.geometry));
-    if (geometry.empty()) {
+    const auto native = binding.record == weapon && binding.geometry
+                            ? binding.geometry->resource->definition
+                            : nullptr;
+    if (!native && geometry.empty()) {
       CountRefusal("immutable weapon model extent", slot);
       return {};
     }
@@ -1777,8 +1883,10 @@ class LiveActorAssetHost final : public ActorAssetHost {
       return {};
     }
     auto resource = WeaponModelResourceRef(
-        new WeaponModelResource(definition, geometry,
-                                std::as_bytes(std::span(weapon->bones))),
+        native
+            ? new WeaponModelResource(definition, native)
+            : new WeaponModelResource(definition, geometry,
+                                      std::as_bytes(std::span(weapon->bones))),
         [epoch = std::weak_ptr(Resources().epoch)](
             const WeaponModelResource* value) {
           if (!epoch.expired()) {
@@ -1789,7 +1897,8 @@ class LiveActorAssetHost final : public ActorAssetHost {
     std::erase_if(Resources().weapon_models,
                   [](const auto& entry) { return entry.expired(); });
     Resources().weapon_models.emplace_back(resource);
-    binding = {.record = weapon, .model = resource};
+    binding.record = weapon;
+    binding.model = resource;
     return resource;
   }
 
@@ -2271,3 +2380,15 @@ std::optional<bool> ReadLiveConvertedArchetype(
 }
 
 }  // namespace VS::Content
+
+VS::Actors::WeaponGeometryInstance* VS::Actors::LiveWeaponGeometry(
+    const WeaponModel& record) {
+  auto& weapons = Content::Resources().weapons;
+  for (std::size_t slot = 0; slot < weapons.size(); ++slot) {
+    if (weapons[slot].record == &record &&
+        Content::WeaponAt(static_cast<int>(slot)) == &record) {
+      return weapons[slot].geometry.get();
+    }
+  }
+  return nullptr;
+}

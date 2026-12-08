@@ -381,6 +381,9 @@
     <ClInclude Include="src\Actors\Textures.hpp">
       <Filter>src\Actors</Filter>
     </ClInclude>
+    <ClCompile Include="src\Actors\WeaponGeometry.cpp">
+      <Filter>src\Actors</Filter>
+    </ClCompile>
     <ClInclude Include="src\Actors\WeaponModel.hpp">
       <Filter>src\Actors</Filter>
     </ClInclude>
@@ -3238,6 +3241,9 @@
       <Filter>include\Actors</Filter>
     </ClInclude>
     <ClInclude Include="include\Actors\TextureAnimationLive.hpp">
+      <Filter>include\Actors</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Actors\WeaponGeometry.hpp">
       <Filter>include\Actors</Filter>
     </ClInclude>
     <ClInclude Include="include\Battle\Abilities.hpp">
