@@ -2,7 +2,7 @@
 
 ## Current state
 
-Implementation worktree based on `45b4d6f22dfd056547b8830cf926d9050a9d5766`.
+Implementation worktree based on `a2af4f9bb2d1de960c29c561369ce7a1bbec69da`.
 The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including blockers.
 It remains open. Fixing revisions and verification evidence belong on
@@ -60,20 +60,21 @@ independent native adoption work.
   resources, pose/workspace ownership and animation vertex edits are not adopted.
   Caller-sized weapon pose math is available; the live record path still uses
   its four-bone compatibility wrapper.
+- The actor asset queue/record binding and live model geometry adapter now
+  compile in Game. Their definitions and compatibility declarations are
+  unchanged; owned native instance/resource integration remains next.
 - Shared text has per-ID ownership and complete owner hashes; only
   `PrepareTextContributions` writes it. Prepared graph/text/manifest publication
   has bounded rollback, not crash recovery or concurrent-reader atomicity.
   Stale-cleanup failures distinguish committed outputs (#576/#577).
   Resource aliases retain declared identities and complete ownership claims
   (#578/#579/#580/#581).
-- #582 is closed: typed mesh compilation belongs to Engine.Render. Its
-  [verification checkpoint](https://github.com/JEschete/VS-NativePort/issues/582#issuecomment-7499501004)
-  does not establish production actor adoption.
 - Enemy graph validation now retains immutable resource resolutions only within
   one graph read. Each independent load starts fresh, failed reads remain
   retryable, and material selections and distinct animation/body pairs validate
-  independently. The unchanged full Debug regression is still the acceptance
-  gate for the corpus timeout repair [#583](https://github.com/JEschete/VS-NativePort/issues/583).
+  independently. The unchanged full Debug regression still times out after the
+  live-snapshot reuse repair
+  ([#583](https://github.com/JEschete/VS-NativePort/issues/583#issuecomment-7502103760)).
 
 ## Work in progress and next actions
 
@@ -81,12 +82,13 @@ Continue #199 using its bounded #200/#58/#47 handoffs and
 [data contracts](plan/DATA_CONTRACTS.md). Whole neighboring-issue closure is not
 required where a verified shared contract suffices.
 
-Run the unchanged full Debug regression and confirm exact-revision CI for
-[#583](https://github.com/JEschete/VS-NativePort/issues/583). Do not raise the
-timeout, skip corpus cases or alter the baseline. This blocks the typed
-renderer's overall regression checkpoint, not independent adoption analysis.
-Per-read reuse alone did not meet the gate. The additional owned-input cache
-repair still needs that full acceptance check.
+Profile the remaining expensive corpus paths in Debug for
+[#583](https://github.com/JEschete/VS-NativePort/issues/583), starting with the
+complete original graph reload. The retained partial report and CPU observation
+are on the issue. Both per-read reuse and the owned-input cache improved scoped
+work but did not satisfy the full gate. Do not repeat a blind full run, raise the
+timeout, skip cases or alter the baseline. This blocks the typed renderer's
+overall regression checkpoint, not independent adoption work.
 
 Publication test identities do not establish production naming or adoption.
 Continue from the native Zone definition contract into concrete

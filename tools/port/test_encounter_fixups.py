@@ -1899,7 +1899,7 @@ int func_800F9800(void) {
         gimmick_resources = generated(r"Native\Game\src\Field\GimmickResourcesLive.cpp")
         rendering = generated(r"Native\Game\src\Actors\ModelRenderingLive.cpp")
         assets = " ".join(generated(r"Native\Content\src\ActorAssets.cpp").split())
-        assets_live = " ".join(generated(r"Native\Content\src\ActorAssetsLive.cpp").split())
+        assets_live = " ".join(generated(r"Native\Game\src\Actors\ActorAssetsLive.cpp").split())
         # Each loader records the bytes it owns and forgets them before release (#269).
         self.assertEqual(owned["F00782"]["path"], r"Native\Game\src\Field\GimmickResources.cpp")
         self.assertEqual(owned["F00783"]["path"], r"Native\Game\src\Field\GimmickResources.cpp")
@@ -1961,7 +1961,7 @@ int func_800F9800(void) {
             owned["F01269"]["path"], r"Native\Engine\src\Render\ModelGeometry.cpp"
         )
         root = Path(__file__).resolve().parents[2]
-        source = (root / r"Native\Engine\src\Render\ModelGeometryLive.cpp").read_text(
+        source = (root / r"Native\Game\src\Actors\ModelGeometryLive.cpp").read_text(
             encoding="utf-8"
         )
         self.assertIn("weapon.bone_world_matrices[kWeaponPaletteMatrix]", source)
@@ -1980,7 +1980,7 @@ int func_800F9800(void) {
         source = (root / r"Native\Engine\src\Render\ModelGeometry.cpp").read_text(
             encoding="utf-8"
         )
-        live = (root / r"Native\Engine\src\Render\ModelGeometryLive.cpp").read_text(
+        live = (root / r"Native\Game\src\Actors\ModelGeometryLive.cpp").read_text(
             encoding="utf-8"
         )
         self.assertIn("return {object.palette_pulse.kind, object.motion_state};", live)
@@ -4260,7 +4260,7 @@ int func_800F9800(void) {
             header,
         )
         live = " ".join(
-            (root / r"Native\Content\src\ActorAssetsLive.cpp")
+            (root / r"Native\Game\src\Actors\ActorAssetsLive.cpp")
             .read_text(encoding="utf-8")
             .split()
         )

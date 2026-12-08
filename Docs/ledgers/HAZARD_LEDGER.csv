@@ -90,8 +90,6 @@ a8d3fd050cf6,CAPACITY,medium,pattern,,actors,Native/Game/src/Battle/Damage.hpp,3
 dcf910f6416b,CAPACITY,medium,pattern,,gimmickInstances,Native/Game/src/Field/Gimmicks.hpp,396,gimmickInstances[kGimmickInstanceCount],45,3,open,
 7515fc1e8e03,CAPACITY,medium,pattern,,InventoryStorage,Native/Game/src/Menu/Container/Storage.hpp,26,InventoryStorage.items_to_transfer[kPendingTransferSlots],60,34,open,
 f286f867bb37,DIV-ZERO,medium,pattern,,ParseActorTexture,Native/Content/src/ActorAssets.cpp,1590,static_cast,47,6,open,
-287776e0f26f,DIV-ZERO,medium,pattern,,FlatTableEntry,Native/Content/src/ActorAssetsLive.cpp,815,Columns,47,6,open,
-53e00571f86b,DIV-ZERO,medium,pattern,,FlatTableEntry,Native/Content/src/ActorAssetsLive.cpp,815,Columns,47,6,open,
 db231c069227,DIV-ZERO,medium,pattern,,BindInstruments,Native/Content/src/AudioBankLoading.cpp,65,Platform,47,6,false-positive,store.Root() and Platform::Utf8Path return std::filesystem::path; operator/ joins paths and performs no arithmetic division.
 a8828e4c93ef,DIV-ZERO,medium,pattern,,ReadAudioStreamHeader,Native/Content/src/AudioStream.cpp,113,PsxAdpcmDecoder,48,7,open,
 137073879d3c,DIV-ZERO,medium,pattern,,ReadAudioStreamHeader,Native/Content/src/AudioStream.cpp,129,PsxAdpcmDecoder,48,7,open,
@@ -146,6 +144,8 @@ cc3c38c87b36,DIV-ZERO,medium,pattern,F00768,InterpolateRoomLightTriangle,Native/
 32424de85ec7,DIV-ZERO,medium,pattern,,Scaled,Native/Engine/src/Render/TextureRegionDraw.cpp,27,divisor,54,25,open,
 5885e403062f,DIV-ZERO,medium,pattern,,Scaled,Native/Engine/src/Render/TextureRegionDraw.cpp,27,divisor,54,25,open,
 f6eae4424af7,DIV-ZERO,medium,pattern,,Scaled,Native/Engine/src/Render/TextureRegionDraw.cpp,27,divisor,54,25,open,
+451f6dfd2db2,DIV-ZERO,medium,pattern,,FlatTableEntry,Native/Game/src/Actors/ActorAssetsLive.cpp,815,Columns,55,14,open,
+f2407616171a,DIV-ZERO,medium,pattern,,FlatTableEntry,Native/Game/src/Actors/ActorAssetsLive.cpp,815,Columns,55,14,open,
 6101855d0173,DIV-ZERO,medium,pattern,F00889,BeginActorJumpToTile,Native/Game/src/Actors/ActorMovement.cpp,1288,speed,55,14,open,
 b8490b29c432,DIV-ZERO,low,pattern,,RequestQuadrant,Native/Game/src/Actors/AnimationControl.cpp,164,(2 * kQuadrantCount),55,14,open,
 a4eef206d27a,DIV-ZERO,low,pattern,,RequestQuadrant,Native/Game/src/Actors/AnimationControl.cpp,166,(kAngleOne / kQuadrantCount),55,14,open,

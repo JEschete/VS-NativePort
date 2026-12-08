@@ -91,9 +91,9 @@ there would have hidden the defect and left the wrong behavior in place.
 | Roadmap issue | Sites |
 | --- | ---: |
 | #58 | 112 |
-| #47 | 26 |
+| #55 | 27 |
 | #60 | 26 |
-| #55 | 25 |
+| #47 | 24 |
 | #56 | 18 |
 | #45 | 17 |
 | #61 | 17 |

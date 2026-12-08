@@ -113,6 +113,12 @@ per-corner UVs/colours, drawing flags and limb-palette ownership without writing
 source headers, offsets or polygon records. Source-only metadata remains in the
 authoring document. Invalid geometry or limb ownership returns an error.
 
+The actor asset queue/record binding and live geometry adapter compile in Game,
+where their actor, weapon and frame-state dependencies belong. Their existing
+compatibility declarations retain their include paths; this ownership correction
+does not retire the byte consumers tracked by
+[#199](https://github.com/JEschete/VS-NativePort/issues/199).
+
 `Render::ProjectModelMesh` checks all groups, matrix indices, vertex coverage and
 output capacity before touching the workspace or transformer. Its capacity comes
 from the supplied spans, not the legacy 768-vertex scratchpad or byte group count.

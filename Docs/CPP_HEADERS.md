@@ -112,9 +112,9 @@ compile settings, is part of #248.
 
 | Project | Headers done | Headers remaining | Sources done | Sources remaining |
 | --- | ---: | ---: | ---: | ---: |
-| Content | 5 | 0 | 9 | 0 |
-| Engine | 68 | 0 | 84 | 0 |
-| Game | 247 | 0 | 412 | 0 |
+| Content | 5 | 0 | 8 | 0 |
+| Engine | 68 | 0 | 83 | 0 |
+| Game | 247 | 0 | 414 | 0 |
 | Tests | 20 | 0 | 269 | 0 |
 | Tools | 0 | 0 | 3 | 0 |
 

@@ -44,9 +44,6 @@
     <ClCompile Include="src\ActorAnimation.cpp" />
     <ClCompile Include="src\ActorArchetype.cpp" />
     <ClCompile Include="src\ActorAssets.cpp" />
-    <ClCompile Include="src\ActorAssetsLive.cpp">
-      <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
-    </ClCompile>
     <ClCompile Include="src\AnimationSet.cpp" />
     <ClCompile Include="src\ArmorTemplateCatalog.cpp" />
     <ClCompile Include="src\AssetCatalog.cpp" />

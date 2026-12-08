@@ -203,7 +203,6 @@ def needs_c_headers(project: str, path: str) -> bool:
                 r"src\Render\ScaledFontLive.cpp",
                 r"src\Render\TextureRegionDrawLive.cpp",
                 r"src\Render\SpritesLive.cpp",
-                r"src\Render\ModelGeometryLive.cpp",
                 r"src\Render\RoomDrawLive.cpp",
                 r"src\Render\CameraViewLive.cpp",
                 r"src\Render\DisplayControlLive.cpp",
@@ -246,7 +245,6 @@ def needs_c_headers(project: str, path: str) -> bool:
             or project == "VS.Content" and path in (
                 r"src\DiscQueue.cpp",
                 r"src\DiscReaderLive.cpp",
-                r"src\ActorAssetsLive.cpp",
                 r"src\CdDriveLive.cpp",
                 r"src\OverlayWorkspaceLive.cpp",
                 r"src\SystemResourcesLive.cpp",
@@ -254,6 +252,8 @@ def needs_c_headers(project: str, path: str) -> bool:
             or project == "VS.Tests"
             or project == "VS.CombatLab"
             or project == "VS.Game" and path in (
+                r"src\Actors\ActorAssetsLive.cpp",
+                r"src\Actors\ModelGeometryLive.cpp",
                 r"src\Battle\Ai\RoomState.cpp",
                 r"src\Boot\PlayerSettings.cpp",
                 r"src\Boot\Encounter.cpp",

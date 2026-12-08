@@ -298,9 +298,6 @@
       <AdditionalIncludeDirectories>$(VSLegacyIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <ClCompile Include="src\Render\ModelGeometry.cpp" />
-    <ClCompile Include="src\Render\ModelGeometryLive.cpp">
-      <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
-    </ClCompile>
     <ClCompile Include="src\Render\ModelMesh.cpp" />
     <ClCompile Include="src\Render\ModelWorkspace.cpp" />
     <ClCompile Include="src\Render\NativeTextDraw.cpp" />

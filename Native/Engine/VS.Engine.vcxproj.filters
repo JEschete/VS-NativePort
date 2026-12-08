@@ -639,9 +639,6 @@
     <ClCompile Include="src\Render\ModelGeometry.cpp">
       <Filter>src\Render</Filter>
     </ClCompile>
-    <ClCompile Include="src\Render\ModelGeometryLive.cpp">
-      <Filter>src\Render</Filter>
-    </ClCompile>
     <ClCompile Include="src\Render\ModelMesh.cpp">
       <Filter>src\Render</Filter>
     </ClCompile>

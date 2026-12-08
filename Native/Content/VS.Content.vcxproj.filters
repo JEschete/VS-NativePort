@@ -30,9 +30,6 @@
     <ClCompile Include="src\ActorAssets.cpp">
       <Filter>src</Filter>
     </ClCompile>
-    <ClCompile Include="src\ActorAssetsLive.cpp">
-      <Filter>src</Filter>
-    </ClCompile>
     <ClCompile Include="src\AnimationSet.cpp">
       <Filter>src</Filter>
     </ClCompile>
