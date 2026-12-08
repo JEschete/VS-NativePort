@@ -8,13 +8,90 @@
 #include <limits>
 #include <optional>
 #include <string>
+#include <type_traits>
 #include <utility>
+#include <variant>
+#include <vector>
 
 namespace VS::Content {
 namespace {
 
 constexpr std::size_t kIndent = 2;
 constexpr std::size_t kSha256HexDigits = 64;
+
+// Growing ordered_json's const-key vector copies already parsed subtrees.
+// Collect movable members, then allocate each completed object once.
+class OrderedJsonReader final : public nlohmann::json_sax<JsonDocument> {
+ public:
+  bool null() override { return Add(nullptr); }
+  bool boolean(bool value) override { return Add(value); }
+  bool number_integer(number_integer_t value) override { return Add(value); }
+  bool number_unsigned(number_unsigned_t value) override { return Add(value); }
+  bool number_float(number_float_t value, const string_t&) override {
+    return Add(value);
+  }
+  bool string(string_t& value) override { return Add(std::move(value)); }
+  bool binary(binary_t& value) override { return Add(std::move(value)); }
+
+  bool start_object(std::size_t) override {
+    frames_.emplace_back(Object{});
+    return true;
+  }
+  bool key(string_t& value) override {
+    std::get<Object>(frames_.back()).key = std::move(value);
+    return true;
+  }
+  bool end_object() override {
+    auto frame = std::move(std::get<Object>(frames_.back()));
+    frames_.pop_back();
+    JsonDocument::object_t object;
+    object.reserve(frame.members.size());
+    for (auto& [key, value] : frame.members) {
+      object[std::move(key)] = std::move(value);
+    }
+    return Add(std::move(object));
+  }
+  bool start_array(std::size_t) override {
+    frames_.emplace_back(JsonDocument::array_t{});
+    return true;
+  }
+  bool end_array() override {
+    auto array = std::move(std::get<JsonDocument::array_t>(frames_.back()));
+    frames_.pop_back();
+    return Add(std::move(array));
+  }
+  bool parse_error(std::size_t, const std::string&,
+                   const JsonDocument::exception&) override {
+    return false;
+  }
+
+  JsonDocument Take() { return std::move(root_); }
+
+ private:
+  using Member = std::pair<std::string, JsonDocument>;
+  static_assert(std::is_nothrow_move_constructible_v<Member>);
+
+  struct Object {
+    std::string key;
+    std::vector<Member> members;
+  };
+  using Frame = std::variant<Object, JsonDocument::array_t>;
+
+  bool Add(JsonDocument value) {
+    if (frames_.empty()) {
+      root_ = std::move(value);
+    } else if (auto* object = std::get_if<Object>(&frames_.back())) {
+      object->members.emplace_back(std::move(object->key), std::move(value));
+    } else {
+      std::get<JsonDocument::array_t>(frames_.back())
+          .push_back(std::move(value));
+    }
+    return true;
+  }
+
+  JsonDocument root_;
+  std::vector<Frame> frames_;
+};
 
 void AppendJson(std::string& text, const JsonDocument& value,
                 std::size_t depth) {
@@ -63,12 +140,11 @@ std::string FormatJsonText(const JsonDocument& value) {
 std::expected<JsonDocument, std::string> ParseJsonText(
     std::span<const std::byte> text, std::string_view name) {
   const auto* first = reinterpret_cast<const char*>(text.data());
-  JsonDocument json =
-      JsonDocument::parse(first, first + text.size(), nullptr, false);
-  if (json.is_discarded()) {
+  OrderedJsonReader reader;
+  if (!JsonDocument::sax_parse(first, first + text.size(), &reader)) {
     return std::unexpected(std::format("{} is not valid JSON", name));
   }
-  return json;
+  return reader.Take();
 }
 
 bool IsLowercaseSha256(std::string_view text) noexcept {
