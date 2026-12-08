@@ -178,6 +178,8 @@ enum class CommandStatus : std::uint8_t {
   kInstrumentMissing,
   // The patch table entry or its keymap lies outside the music data.
   kPatchOutOfRange,
+  // Resolved slide durations must be positive control-tick counts.
+  kZeroDuration,
 };
 
 // What a command did and how many operand bytes it consumed. A truncated

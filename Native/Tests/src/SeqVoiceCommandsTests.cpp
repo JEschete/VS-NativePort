@@ -391,6 +391,81 @@ TEST_CASE("Balance and pan slides start from the high byte and truncate",
          expected);
 }
 
+TEST_CASE("Resolved volume keeps native precision and cancels both ramps",
+          "[audio-seq-voices][native-sound-mix][audio]") {
+  ChannelState channel = SampleChannel();
+  channel.volume_slide_length = 3;
+  channel.key_on_volume_slide_length = 5;
+  Seq::ApplyChannelVolume(channel, 0x11223344);
+  CHECK(channel.volume == 0x11223344);
+  CHECK(channel.volume_slide_length == 0);
+  CHECK(channel.key_on_volume_slide_length == 0);
+  CHECK(channel.voice.dirty_flags == (0x80000000U | Seq::kVolumeDirty));
+}
+
+TEST_CASE("Resolved balance and pan retain their distinct ramp policies",
+          "[audio-seq-voices][native-sound-mix][audio]") {
+  ChannelState channel = SampleChannel();
+  channel.volume_balance_slide_length = 7;
+  channel.pan_slide_length = 9;
+  Seq::ApplyVolumeBalance(channel, 0x8765);
+  Seq::ApplyChannelPan(channel, 0x3456);
+  CHECK(channel.volume_balance == 0x8765);
+  CHECK(channel.volume_balance_slide_length == 7);
+  CHECK(channel.pan == 0x3456);
+  CHECK(channel.pan_slide_length == 0);
+  CHECK(channel.voice.dirty_flags == (0x80000000U | Seq::kVolumeDirty));
+}
+
+TEST_CASE("Resolved balance and pan slides preserve rounding at long durations",
+          "[audio-seq-voices][native-sound-mix][audio]") {
+  ChannelState channel = SampleChannel();
+  channel.volume_balance = 0xE123;
+  channel.pan = 0x8123;
+  CHECK(Seq::StartVolumeBalanceSlide(channel, 500, 0x3011) ==
+        CommandStatus::kApplied);
+  CHECK(channel.volume_balance == 0x6100);
+  CHECK(channel.volume_balance_slide_length == 500);
+  CHECK(channel.volume_balance_slide_step == -25);
+  CHECK(Seq::StartChannelPanSlide(channel, 500, 0x4211) ==
+        CommandStatus::kApplied);
+  CHECK(channel.pan == 0x8100);
+  CHECK(channel.pan_slide_length == 500);
+  CHECK(channel.pan_slide_step == -32);
+}
+
+TEST_CASE(
+    "Resolved key-on ramps retain native endpoints without changing volume",
+    "[audio-seq-voices][native-sound-mix][audio]") {
+  ChannelState channel = SampleChannel();
+  channel.volume_slide_length = 7;
+  CHECK(Seq::StartKeyOnVolumeRamp(channel, 0x11223344, 500, 0x22334455) ==
+        CommandStatus::kApplied);
+  CHECK(channel.key_on_volume == 0x11223344);
+  CHECK(channel.key_on_volume_slide_length == 500);
+  CHECK(channel.key_on_volume_slide_step == 572662);
+  CHECK(channel.volume == 0x12345678);
+  CHECK(channel.volume_slide_length == 7);
+}
+
+TEST_CASE("Resolved mix ramps reject zero duration before changing the channel",
+          "[audio-seq-voices][native-sound-mix][audio]") {
+  ChannelState channel = SampleChannel();
+  const ChannelState before = channel;
+  CHECK(Seq::StartVolumeBalanceSlide(channel, 0, 0x1234) ==
+        CommandStatus::kZeroDuration);
+  CHECK(channel == before);
+  CHECK(Seq::StartChannelVolumeSlide(channel, 0, 0x12345678) ==
+        CommandStatus::kZeroDuration);
+  CHECK(channel == before);
+  CHECK(Seq::StartChannelPanSlide(channel, 0, 0x1234) ==
+        CommandStatus::kZeroDuration);
+  CHECK(channel == before);
+  CHECK(Seq::StartKeyOnVolumeRamp(channel, 0x12345678, 0, 0x23456789) ==
+        CommandStatus::kZeroDuration);
+  CHECK(channel == before);
+}
+
 TEST_CASE("Effect volume scale commands mark only overlay channels dirty",
           "[audio-seq-voices][audio]") {
   ChannelState channel = SampleChannel();

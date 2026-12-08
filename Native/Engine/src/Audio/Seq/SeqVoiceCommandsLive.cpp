@@ -200,6 +200,8 @@ const char* RefusalReason(CommandStatus status) {
       return "the instrument index is outside the instrument table";
     case CommandStatus::kPatchOutOfRange:
       return "the patch entry or its keymap lies outside the music data";
+    case CommandStatus::kZeroDuration:
+      return "a resolved slide duration must be positive";
     case CommandStatus::kApplied:
       break;
   }

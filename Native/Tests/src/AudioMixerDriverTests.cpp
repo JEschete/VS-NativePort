@@ -23,6 +23,7 @@
 #include "Audio/Mixer/MixControl.hpp"
 #include "Audio/Mixer/VoiceMixer.hpp"
 #include "Audio/Seq/Channel.hpp"
+#include "Audio/SeqChannelCommands.hpp"
 #include "Audio/SeqRecordsLive.hpp"
 #include "Audio/SoundDriver.hpp"
 #include "Audio/SoundDriverLive.hpp"
@@ -602,6 +603,27 @@ Mixer::MixChannel DepthSliding() {
   return channel;
 }
 }  // namespace
+
+TEST_CASE("Native volume ramps run beyond byte durations through the mixer",
+          "[audio-mixer-driver][native-sound-mix][audio]") {
+  Refusals sink;
+  Mixer::SlideState state;
+  Mixer::MixChannel channel;
+  channel.state.volume = 0x01001234;
+  REQUIRE(Seq::StartChannelVolumeSlide(channel.state, 1000, 0x0103E800) ==
+          Seq::CommandStatus::kApplied);
+  CHECK(channel.state.volume == 0x01000000);
+  CHECK(channel.state.volume_slide_length == 1000);
+  for (int tick = 0; tick < 999; ++tick) {
+    Slide(channel, state, sink);
+  }
+  CHECK(channel.state.volume_slide_length == 1);
+  CHECK(channel.state.volume == 0x0103E700);
+  Slide(channel, state, sink);
+  CHECK(channel.state.volume_slide_length == 0);
+  CHECK(channel.state.volume == 0x0103E800);
+  CHECK(sink.list.empty());
+}
 
 TEST_CASE("Channel slides dirty the volume only when audible bits change",
           "[audio-mixer-driver][audio]") {

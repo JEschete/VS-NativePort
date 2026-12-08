@@ -90,13 +90,77 @@ void ApplyFineTune(ChannelState& channel, std::int16_t fine_tune) {
 }
 }  // namespace
 
+void ApplyVolumeBalance(ChannelState& channel, std::uint16_t balance) {
+  channel.volume_balance = balance;
+  channel.voice.dirty_flags |= kVolumeDirty;
+}
+
+CommandStatus StartVolumeBalanceSlide(ChannelState& channel,
+                                      std::uint16_t ticks,
+                                      std::uint16_t balance) {
+  if (ticks == 0) return CommandStatus::kZeroDuration;
+  channel.volume_balance_slide_length = ticks;
+  const auto start = static_cast<std::uint16_t>(channel.volume_balance &
+                                                kVolumeBalanceSlideMask);
+  channel.volume_balance = start;
+  channel.volume_balance_slide_step =
+      static_cast<std::int16_t>(SlideStep(balance, start, ticks));
+  return CommandStatus::kApplied;
+}
+
+void ApplyChannelVolume(ChannelState& channel, std::int32_t volume) {
+  channel.volume = volume;
+  channel.volume_slide_length = 0;
+  channel.voice.dirty_flags |= kVolumeDirty;
+  channel.key_on_volume_slide_length = 0;
+}
+
+CommandStatus StartChannelVolumeSlide(ChannelState& channel,
+                                      std::uint16_t ticks,
+                                      std::int32_t volume) {
+  if (ticks == 0) return CommandStatus::kZeroDuration;
+  channel.volume_slide_length = ticks;
+  const auto start = static_cast<std::int32_t>(
+      static_cast<std::uint32_t>(channel.volume) & kVolumeSlideMask);
+  channel.volume = start;
+  channel.volume_slide_step = SlideStep(volume, start, ticks);
+  channel.key_on_volume_slide_length = 0;
+  return CommandStatus::kApplied;
+}
+
+CommandStatus StartKeyOnVolumeRamp(ChannelState& channel, std::int32_t start,
+                                   std::uint16_t ticks, std::int32_t target) {
+  if (ticks == 0) return CommandStatus::kZeroDuration;
+  channel.key_on_volume = start;
+  channel.key_on_volume_slide_length = ticks;
+  channel.key_on_volume_slide_step =
+      SlideStep(target, channel.key_on_volume, ticks);
+  return CommandStatus::kApplied;
+}
+
+void ApplyChannelPan(ChannelState& channel, std::uint16_t pan) {
+  channel.pan = pan;
+  channel.pan_slide_length = 0;
+  channel.voice.dirty_flags |= kVolumeDirty;
+}
+
+CommandStatus StartChannelPanSlide(ChannelState& channel, std::uint16_t ticks,
+                                   std::uint16_t pan) {
+  if (ticks == 0) return CommandStatus::kZeroDuration;
+  channel.pan_slide_length = ticks;
+  const auto start = static_cast<std::uint16_t>(channel.pan & kHighByteMask);
+  channel.pan_slide_step =
+      static_cast<std::int16_t>(SlideStep(pan, start, ticks));
+  channel.pan = start;
+  return CommandStatus::kApplied;
+}
+
 // decomp: SLUS_010.40 SoundVM_A3_ChannelMasterVolume
 // (src/SLUS_010.40/25AC.c:5338)
 CommandResult SetVolumeBalance(ChannelState& channel, Operands operands) {
   if (operands.empty()) return Truncated();
-  channel.volume_balance =
-      static_cast<std::uint16_t>(operands[0] << kByteShift);
-  channel.voice.dirty_flags |= kVolumeDirty;
+  ApplyVolumeBalance(channel,
+                     static_cast<std::uint16_t>(operands[0] << kByteShift));
   return Applied(1);
 }
 
@@ -104,23 +168,16 @@ CommandResult SetVolumeBalance(ChannelState& channel, Operands operands) {
 // (src/SLUS_010.40/25AC.c:5345)
 CommandResult SlideVolumeBalance(ChannelState& channel, Operands operands) {
   if (operands.size() < 2) return Truncated();
-  const std::uint16_t length = TickCount(operands[0]);
-  channel.volume_balance_slide_length = length;
-  const auto start = static_cast<std::uint16_t>(channel.volume_balance &
-                                                kVolumeBalanceSlideMask);
-  channel.volume_balance = start;
-  channel.volume_balance_slide_step = static_cast<std::int16_t>(
-      SlideStep(operands[1] << kByteShift, start, length));
-  return Applied(2);
+  return {StartVolumeBalanceSlide(
+              channel, TickCount(operands[0]),
+              static_cast<std::uint16_t>(operands[1] << kByteShift)),
+          2};
 }
 
 // decomp: SLUS_010.40 SoundVM_A8_ChannelVolume (src/SLUS_010.40/25AC.c:5367)
 CommandResult SetVolume(ChannelState& channel, Operands operands) {
   if (operands.empty()) return Truncated();
-  channel.volume = VolumeLevel(operands[0]);
-  channel.volume_slide_length = 0;
-  channel.voice.dirty_flags |= kVolumeDirty;
-  channel.key_on_volume_slide_length = 0;
+  ApplyChannelVolume(channel, VolumeLevel(operands[0]));
   return Applied(1);
 }
 
@@ -128,27 +185,19 @@ CommandResult SetVolume(ChannelState& channel, Operands operands) {
 // (src/SLUS_010.40/25AC.c:5375)
 CommandResult SlideVolume(ChannelState& channel, Operands operands) {
   if (operands.size() < 2) return Truncated();
-  const std::uint16_t length = TickCount(operands[0]);
-  channel.volume_slide_length = length;
-  const auto start = static_cast<std::int32_t>(
-      static_cast<std::uint32_t>(channel.volume) & kVolumeSlideMask);
-  channel.volume = start;
-  channel.volume_slide_step =
-      SlideStep(VolumeLevel(operands[1]), start, length);
-  channel.key_on_volume_slide_length = 0;
-  return Applied(2);
+  return {StartChannelVolumeSlide(channel, TickCount(operands[0]),
+                                  VolumeLevel(operands[1])),
+          2};
 }
 
 // decomp: SLUS_010.40 SoundVM_FE19_KeyOnVolumeSlide
 // (src/SLUS_010.40/25AC.c:5398; was SoundVM_FE19_unk)
 CommandResult SetKeyOnVolumeRamp(ChannelState& channel, Operands operands) {
   if (operands.size() < kKeyOnRampOperands) return Truncated();
-  channel.key_on_volume = VolumeLevel(operands[0]);
-  const std::uint16_t length = TickCount(operands[1]);
-  channel.key_on_volume_slide_length = length;
-  channel.key_on_volume_slide_step =
-      SlideStep(VolumeLevel(operands[2]), channel.key_on_volume, length);
-  return Applied(kKeyOnRampOperands);
+  return {
+      StartKeyOnVolumeRamp(channel, VolumeLevel(operands[0]),
+                           TickCount(operands[1]), VolumeLevel(operands[2])),
+      kKeyOnRampOperands};
 }
 
 // decomp: SLUS_010.40 SoundVM_FE1A_SetChannelTenuto
@@ -190,22 +239,16 @@ CommandResult SlideEffectVolumeScale(ChannelState& channel, Operands operands) {
 // decomp: SLUS_010.40 SoundVM_AA_ChannelPan (src/SLUS_010.40/25AC.c:5464)
 CommandResult SetPan(ChannelState& channel, Operands operands) {
   if (operands.empty()) return Truncated();
-  channel.pan = PanPosition(operands[0]);
-  channel.pan_slide_length = 0;
-  channel.voice.dirty_flags |= kVolumeDirty;
+  ApplyChannelPan(channel, PanPosition(operands[0]));
   return Applied(1);
 }
 
 // decomp: SLUS_010.40 SoundVM_AB_ChannelPanSlide (src/SLUS_010.40/25AC.c:5473)
 CommandResult SlidePan(ChannelState& channel, Operands operands) {
   if (operands.size() < 2) return Truncated();
-  const std::uint16_t length = TickCount(operands[0]);
-  channel.pan_slide_length = length;
-  const auto start = static_cast<std::uint16_t>(channel.pan & kHighByteMask);
-  channel.pan_slide_step = static_cast<std::int16_t>(
-      SlideStep(PanPosition(operands[1]), start, length));
-  channel.pan = start;
-  return Applied(2);
+  return {StartChannelPanSlide(channel, TickCount(operands[0]),
+                               PanPosition(operands[1])),
+          2};
 }
 
 // decomp: SLUS_010.40 SoundVM_A5_SetOctave (src/SLUS_010.40/25AC.c:5494)

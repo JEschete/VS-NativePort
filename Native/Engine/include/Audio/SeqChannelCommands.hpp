@@ -8,6 +8,23 @@
 // The channel volume, pan, pitch, instrument and note length commands
 // (SLUS_010.40/25AC.c:5125-5442 and 5752-6196).
 namespace VS::Audio::Seq {
+// Resolved mix values use ChannelState's units: signed Q23 volume and
+// unsigned Q8 balance/pan. Slide durations are positive control-tick counts;
+// zero refuses without changing the channel. Source adapters expand zero to
+// 256 and convert their levels before calling these operations.
+void ApplyVolumeBalance(ChannelState& channel, std::uint16_t balance);
+CommandStatus StartVolumeBalanceSlide(ChannelState& channel,
+                                      std::uint16_t ticks,
+                                      std::uint16_t balance);
+void ApplyChannelVolume(ChannelState& channel, std::int32_t volume);
+CommandStatus StartChannelVolumeSlide(ChannelState& channel,
+                                      std::uint16_t ticks, std::int32_t volume);
+CommandStatus StartKeyOnVolumeRamp(ChannelState& channel, std::int32_t start,
+                                   std::uint16_t ticks, std::int32_t target);
+void ApplyChannelPan(ChannelState& channel, std::uint16_t pan);
+CommandStatus StartChannelPanSlide(ChannelState& channel, std::uint16_t ticks,
+                                   std::uint16_t pan);
+
 // A3: the volume balance from operand 0.
 CommandResult SetVolumeBalance(ChannelState& channel, Operands operands);
 // FE12: slides the volume balance to operand 1 over operand 0 ticks.
