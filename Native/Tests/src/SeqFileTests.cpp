@@ -433,7 +433,27 @@ TEST_CASE("Typed bank validation refuses invalid references and playback data",
       {[](content::SeqBank& bank) {
          std::get<content::SeqTrack>(bank.motion.front()).terminated = false;
        },
-       "has no terminator"},
+       "clip 0's root: motion element 0 has no terminator and its commands "
+       "end at frame 43 of 49"},
+      {[](content::SeqBank& bank) {
+         std::get<content::SeqTrack>(bank.motion.at(6)).terminated = false;
+       },
+       "clip 0's travel: motion element 6 has no terminator and its commands "
+       "end at frame 2 of 49"},
+      {[](content::SeqBank& bank) {
+         auto track = std::get<content::SeqTrack>(bank.motion.at(2));
+         track.terminated = false;
+         bank.clips.front().rotations.at(1) =
+             content::SeqOwn{.element = bank.motion.size()};
+         bank.motion.push_back(std::move(track));
+       },
+       "clip 0's bone 1 rotation: motion element 9 has no terminator and its "
+       "commands end at frame 0 of 49"},
+      {[](content::SeqBank& bank) {
+         std::get<content::SeqTrack>(bank.motion.at(4)).terminated = false;
+       },
+       "clip 0's bone 1 scale: motion element 4 has no terminator and its "
+       "commands end at frame 0 of 49"},
       {[](content::SeqBank& bank) {
          std::get<content::SeqEvents>(bank.motion.at(5)).events.back().op = 4;
        },
@@ -461,6 +481,7 @@ TEST_CASE("Typed bank validation refuses invalid references and playback data",
     const auto refused = content::ValidateSeqBank(bank, kSampleBones);
     CAPTURE(edit.error);
     REQUIRE_FALSE(refused.has_value());
+    INFO(refused.error());
     CHECK(refused.error().contains(edit.error));
   }
 }

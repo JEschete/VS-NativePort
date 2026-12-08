@@ -493,8 +493,13 @@ Status CheckClipReach(const SeqBank& bank, std::size_t index) {
     return {};
   }
   const std::size_t frames = std::size_t{clip.length} - 1;
-  auto check = [&](const SeqRef& ref, const std::string& what) -> Status {
+  auto check = [&](const SeqRef& ref, std::string_view what,
+                   std::optional<std::size_t> bone = std::nullopt) -> Status {
     if (auto reach = CheckReach(bank, ref, frames); !reach) {
+      if (bone) {
+        return std::unexpected(std::format("clip {}'s bone {} {}: {}", index,
+                                           *bone, what, reach.error()));
+      }
       return std::unexpected(
           std::format("clip {}'s {}: {}", index, what, reach.error()));
     }
@@ -510,17 +515,14 @@ Status CheckClipReach(const SeqBank& bank, std::size_t index) {
     }
   }
   for (std::size_t bone = 0; bone < clip.rotations.size(); ++bone) {
-    if (auto rotation =
-            check(clip.rotations[bone], std::format("bone {} rotation", bone));
+    if (auto rotation = check(clip.rotations[bone], "rotation", bone);
         !rotation) {
       return rotation;
     }
   }
   if (clip.scales && (clip.flags & kSeqHasScaleTracks) != 0) {
     for (std::size_t bone = 0; bone < clip.scales->size(); ++bone) {
-      if (auto scale =
-              check((*clip.scales)[bone], std::format("bone {} scale", bone));
-          !scale) {
+      if (auto scale = check((*clip.scales)[bone], "scale", bone); !scale) {
         return scale;
       }
     }
