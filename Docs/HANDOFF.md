@@ -2,12 +2,10 @@
 
 ## Current revision and work
 
-Native implementation revision: `d59549bb0b2ef1e596c0f8280b5b0c35424e11d0`.
+Native implementation revision: `cd1ffaa72f26d280feba0e80181f8b161a6e9620`.
 The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including blockers.
 It remains open; a verified adoption slice is not completion.
-Evidence belongs on [#199](https://github.com/JEschete/VS-NativePort/issues/199),
-not in this document. Historical results do not verify subsequent changes.
 
 Body geometry uses the existing exact-record owner. Immutable meshes share only
 when complete definitions and texture V origins match; actors own independent
@@ -15,11 +13,8 @@ vertices, pose locks and projection storage. Live drawing, skeleton/attachment
 queries and animation events consume them without legacy model pointers.
 See [model geometry](pipeline/MODEL_GEOMETRY.md).
 
-SHP documents now own named `ShpLayout` values. Native JSON validation does not
-pack source bytes; explicit source import/reconstruction retains the original
-block. Supplied typed layouts apply directly to actor fields after validation,
-without publishing provenance bank locations as native resource selectors.
-See [model readers](pipeline/MODEL_READERS.md).
+[Model readers](pipeline/MODEL_READERS.md) define the typed layout, validation
+and offline reconstruction contracts.
 
 Supplied `native_model` queue requests now initialize the owned actor's layout,
 tagged joints, defaults and embedded bank, upload an owned texture and publish
@@ -39,6 +34,10 @@ Stable authored lender links and model sound programs remain open.
 `ActorSoundLive.cpp` and its record-facing header now belong to Game; generic
 sound policies remain in Engine. Native model sound ownership/playback must not
 rebuild a legacy bank or encode a host pointer as a sound identity.
+Resolved sound jumps, calls, returns and loops now share native-sized position
+operations with the byte adapters. Source-free channel commands, semantic event
+definitions and owned program binding remain next; this is not sound adoption.
+See [audio contracts](pipeline/AUDIO_VIDEO.md).
 
 Standalone weapons use registered typed definitions and independent live
 pose/projection state, retaining texture ownership and cold/resident timing.
@@ -58,7 +57,8 @@ See [model readers](pipeline/MODEL_READERS.md).
 
 ## Next actions
 
-1. Complete model-local sound programs without rebuilding a legacy bank.
+1. Complete model-local sound programs without rebuilding a legacy bank:
+   source-free command inputs, named events/targets, owned playback and cleanup.
    Wire stable authored lender links into the supplied resource contract:
    borrowed SHP payloads still retain only a numeric source lender and UV size.
    Keep raw actor records trivial and reuse the existing owner.
