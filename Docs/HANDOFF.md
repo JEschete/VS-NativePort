@@ -2,7 +2,7 @@
 
 ## Current revision and work
 
-Native implementation revision: `b2f2af1bdc7e45f977665525c6d2ca94bea06687`.
+Native implementation revision: `e5931cf8de09e28cf25d03999550178ec43c9783`.
 The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including blockers.
 It remains open; a verified adoption slice is not completion.
@@ -30,16 +30,22 @@ timeouts, selections, assertions or baselines.
 The next prerequisite is native skeletal playback. The typed track/clip core
 consumes `SeqBank` directly, with independent command/frame cursors and the
 existing pose arithmetic. It preserves base keys, travel, partial axes and scale
-initialization without an encoder. Live resources, events, selection, pose copying
-and cleanup are not migrated by that core; see
+initialization without an encoder; its
+[checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7510873858)
+records the bounded handoff. The shared event VM now accepts owned immutable
+`SeqEvents` and an index without encoded frames or a stride table. Both sources
+share dispatch, wait/reload control, modes and budgets. Live resources, event
+cursors, selection, pose copying and cleanup are not migrated by those cores; see
 [model readers](pipeline/MODEL_READERS.md).
 
 ## Next actions
 
-1. Adopt native event scripts and exact live pose/resource ownership on the
-   typed playback core. Blends, event restarts
+1. Adopt exact live pose/resource ownership on the typed playback/event cores.
+   Blends, event restarts
    and saved cursors must keep the matching immutable bank alive, including
-   interrupted actions and resource replacement.
+   interrupted actions and resource replacement. Cover both actor and battle
+   pose-copy hosts, and restore the saved native event cursor after battle-window
+   searches. The current live event adapter still refuses a native cursor.
 2. Continue owned native actor/archetype adoption, including weapon/shield
    producers, body geometry, animation playback and mutable instance ownership.
    Keep reconstruction offline; the remaining byte adapters are migration debt.
