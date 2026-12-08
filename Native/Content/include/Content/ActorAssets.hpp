@@ -119,6 +119,7 @@ struct ActorAssetRequest {
   AssetAddress data = AssetAddress::kNone;
   ActorModelResourceRef shared_model{};
   std::shared_ptr<const ShpModelDocument> native_model{};
+  ActorModelResourceRef native_texture_lender{};
   WeaponModelResourceRef shared_weapon{};
   std::shared_ptr<const WepModelDocument> native_weapon{};
   ActorSequenceResourceRef shared_sequence{};
@@ -578,8 +579,13 @@ class ActorAssetHost {
   virtual void StoreActor(int slot, const ActorAssetRecord& record) = 0;
   virtual ActorModelResourceRef FindActorResource(int model) const = 0;
   virtual ActorModelResourceRef FindNativeActorResource(
-      const std::shared_ptr<const ShpModelDocument>& /*definition*/) const {
+      const std::shared_ptr<const ShpModelDocument>& /*definition*/,
+      const std::shared_ptr<const ShpModelDocument>& /*texture*/) const {
     return {};
+  }
+  virtual bool IsCurrentNativeActorResource(
+      const ActorModelResourceRef& /*resource*/) const {
+    return false;
   }
   virtual bool BindNativeActorGeometry(
       int target, std::shared_ptr<const ShpModelDocument> definition,

@@ -627,13 +627,15 @@ class LiveBodyQueueWorld : public LiveBodyGeometryWorld {
   }
   VS::Content::ActorAssetTicket Submit(
       std::shared_ptr<const VS::Content::ShpModelDocument> definition,
-      std::int8_t slot = kFirstSlot, std::int16_t model = 9) {
+      std::int8_t slot = kFirstSlot, std::int16_t model = 9,
+      VS::Content::ActorModelResourceRef lender = {}) {
     const VS::Content::ActorAssetRequest request{
         .kind = static_cast<std::uint8_t>(
             VS::Content::ActorAssetKind::kActorModelLoad),
         .target_slot = slot,
         .model_id = model,
-        .native_model = std::move(definition)};
+        .native_model = std::move(definition),
+        .native_texture_lender = std::move(lender)};
     const auto ticket =
         VS::Content::SubmitLiveActorAsset(request, kOwner, &Memory);
     if (!ticket) throw std::logic_error("native body request refused");
@@ -662,6 +664,18 @@ class LiveBodyQueueWorld : public LiveBodyGeometryWorld {
     texture.pixels.resize(std::size_t{texture.RowBytes()} * texture.Height(),
                           1);
     shp.texture = std::move(texture);
+    return definition;
+  }
+  static std::shared_ptr<VS::Content::ShpModelDocument> Borrower(
+      const VS::Content::ShpModelDocument& lender) {
+    const auto& texture = lender.shp.texture;
+    if (!texture) throw std::logic_error("fixture lender needs a texture");
+    auto definition = Model();
+    definition->shp.texture.reset();
+    definition->shp.lender = 77;
+    definition->shp.colored = lender.shp.colored;
+    definition->lender_texture =
+        VS::Content::ShpTextureSize{texture->Width(), texture->Height()};
     return definition;
   }
 
@@ -743,6 +757,214 @@ TEST_CASE("Native body refusal unwinds a reserved texture and owned record",
   CHECK(std::ranges::all_of(
       Render::legacyActorTextureSlots,
       [](const auto& slot) { return slot.reference_count == 0; }));
+}
+
+TEST_CASE("Native borrowers bind the resolved texture in two updates",
+          "[native-body-queue][native-body-textures]") {
+  LiveBodyQueueWorld world;
+  const auto definition = LiveBodyQueueWorld::Model();
+  world.Complete(world.Submit(definition));
+  auto lender = VS::Content::LiveActorModelResource(world.kFirstSlot);
+  const auto texture = world.actors[0].texture_slot;
+  const auto borrower = LiveBodyQueueWorld::Borrower(*definition);
+  const auto ticket = world.Submit(borrower, world.kFirstSlot + 1, 13, lender);
+  VS::Content::UpdateLiveActorAssetQueue();
+  CHECK(VS::Content::LiveActorAssetCompletion(ticket).outcome ==
+        VS::Content::ActorAssetOutcome::kPending);
+  VS::Content::UpdateLiveActorAssetQueue();
+  REQUIRE(VS::Content::LiveActorAssetCompletion(ticket).outcome ==
+          VS::Content::ActorAssetOutcome::kLoaded);
+  CHECK(world.actors[1].texture_slot == texture);
+  CHECK(world.actors[1].model_id == 13);
+  CHECK(world.actors[1].is_8bit_texture);
+  CHECK(std::memcmp(world.actors[0].palettes, world.actors[1].palettes,
+                    sizeof world.actors[0].palettes) == 0);
+  CHECK(Render::legacyActorTextureSlots[texture].reference_count == 4);
+}
+
+TEST_CASE("Native borrowers retain and share leases after lender unload",
+          "[native-body-queue][native-body-textures][asset-ownership]") {
+  LiveBodyQueueWorld world;
+  const auto definition = LiveBodyQueueWorld::Model();
+  world.Complete(world.Submit(definition));
+  const auto borrower = LiveBodyQueueWorld::Borrower(*definition);
+  world.Complete(
+      world.Submit(borrower, world.kFirstSlot + 1, 13,
+                   VS::Content::LiveActorModelResource(world.kFirstSlot)));
+  const auto texture = world.actors[0].texture_slot;
+  REQUIRE(VS::Content::ReleaseLiveActorModel(world.kFirstSlot, false) == 0);
+  CHECK(Render::legacyActorTextureSlots[texture].reference_count == 2);
+  const auto peer =
+      world.Submit(borrower, world.kFirstSlot, 14,
+                   VS::Content::LiveActorModelResource(world.kFirstSlot + 1));
+  VS::Content::UpdateLiveActorAssetQueue();
+  REQUIRE(VS::Content::LiveActorAssetCompletion(peer).outcome ==
+          VS::Content::ActorAssetOutcome::kLoaded);
+  CHECK(world.actors[0].model_id == 14);
+  CHECK(Render::legacyActorTextureSlots[texture].reference_count == 3);
+  REQUIRE(VS::Content::ReleaseLiveActorModel(world.kFirstSlot, false) == 0);
+  REQUIRE(VS::Content::ReleaseLiveActorModel(world.kFirstSlot + 1, false) == 0);
+  CHECK(Render::legacyActorTextureSlots[texture].reference_count == 0);
+}
+
+TEST_CASE(
+    "Staged native borrowers keep lenders alive until completion or cancel",
+    "[native-body-queue][native-body-textures][asset-ownership]") {
+  LiveBodyQueueWorld world;
+  const auto definition = LiveBodyQueueWorld::Model();
+  world.Complete(world.Submit(definition));
+  const auto texture = world.actors[0].texture_slot;
+  const auto ticket = world.Submit(
+      LiveBodyQueueWorld::Borrower(*definition), world.kFirstSlot + 1, 13,
+      VS::Content::LiveActorModelResource(world.kFirstSlot));
+  VS::Content::UpdateLiveActorAssetQueue();
+  REQUIRE(VS::Content::ReleaseLiveActorModel(world.kFirstSlot, false) == 0);
+  CHECK(Render::legacyActorTextureSlots[texture].reference_count == 1);
+  SECTION("complete") {
+    world.Complete(ticket);
+    CHECK(Render::legacyActorTextureSlots[texture].reference_count == 2);
+  }
+  SECTION("cancel") {
+    REQUIRE(VS::Content::CancelLiveActorAssetRequests(world.kOwner));
+    CHECK(VS::Content::LiveActorAssetCompletion(ticket).outcome ==
+          VS::Content::ActorAssetOutcome::kCancelled);
+    CHECK(Render::legacyActorTextureSlots[texture].reference_count == 0);
+  }
+}
+
+TEST_CASE("Cold native borrowers reserve instance and resource references",
+          "[native-body-queue][native-body-textures]") {
+  LiveBodyQueueWorld world;
+  const auto definition = LiveBodyQueueWorld::Model();
+  world.Complete(world.Submit(definition));
+  auto& references =
+      Render::legacyActorTextureSlots[world.actors[0].texture_slot]
+          .reference_count;
+  const auto initial = GENERATE(253, 254, 255);
+  references = static_cast<std::uint8_t>(initial);
+  const auto ticket = world.Submit(
+      LiveBodyQueueWorld::Borrower(*definition), world.kFirstSlot + 1, 13,
+      VS::Content::LiveActorModelResource(world.kFirstSlot));
+  VS::Content::UpdateLiveActorAssetQueue();
+  VS::Content::UpdateLiveActorAssetQueue();
+  const bool fits = initial == 253;
+  CHECK(VS::Content::LiveActorAssetCompletion(ticket).outcome ==
+        (fits ? VS::Content::ActorAssetOutcome::kLoaded
+              : VS::Content::ActorAssetOutcome::kFailed));
+  CHECK(references == (fits ? initial + 2 : initial));
+  references = VS::Actors::actorRecords[world.kFirstSlot + 1] ? 4 : 2;
+}
+
+TEST_CASE("Resident native borrowers check available texture references",
+          "[native-body-queue][native-body-textures]") {
+  LiveBodyQueueWorld world;
+  const auto definition = LiveBodyQueueWorld::Model();
+  world.Complete(world.Submit(definition));
+  const auto borrower = LiveBodyQueueWorld::Borrower(*definition);
+  world.Complete(
+      world.Submit(borrower, world.kFirstSlot + 1, 13,
+                   VS::Content::LiveActorModelResource(world.kFirstSlot)));
+  REQUIRE(VS::Content::ReleaseLiveActorModel(world.kFirstSlot, false) == 0);
+  auto& references =
+      Render::legacyActorTextureSlots[world.actors[1].texture_slot]
+          .reference_count;
+  const bool fits = GENERATE(true, false);
+  references = fits ? 254 : 255;
+  const auto ticket =
+      world.Submit(borrower, world.kFirstSlot, 14,
+                   VS::Content::LiveActorModelResource(world.kFirstSlot + 1));
+  VS::Content::UpdateLiveActorAssetQueue();
+  CHECK(VS::Content::LiveActorAssetCompletion(ticket).outcome ==
+        (fits ? VS::Content::ActorAssetOutcome::kLoaded
+              : VS::Content::ActorAssetOutcome::kFailed));
+  CHECK(references == 255);
+  references = VS::Actors::actorRecords[world.kFirstSlot] ? 3 : 2;
+}
+
+TEST_CASE("Native borrower resource reuse compares the resolved texture",
+          "[native-body-queue][native-body-textures]") {
+  LiveBodyQueueWorld world;
+  const auto definition = LiveBodyQueueWorld::Model();
+  world.Complete(world.Submit(definition));
+  const auto borrower = LiveBodyQueueWorld::Borrower(*definition);
+  world.Complete(
+      world.Submit(borrower, world.kFirstSlot + 1, 13,
+                   VS::Content::LiveActorModelResource(world.kFirstSlot)));
+  const auto previous =
+      VS::Content::LiveActorModelResource(world.kFirstSlot + 1);
+  REQUIRE(previous != nullptr);
+  REQUIRE(VS::Content::ReleaseLiveActorModel(world.kFirstSlot + 1, false) == 0);
+  auto edited = std::make_shared<VS::Content::ShpModelDocument>(*definition);
+  REQUIRE(edited->shp.texture.has_value());
+  if (!edited->shp.texture) return;
+  edited->shp.texture->palettes[0] = 0x1234;
+  world.Complete(world.Submit(edited, world.kFirstSlot + 1));
+  REQUIRE(VS::Content::ReleaseLiveActorModel(world.kFirstSlot, false) == 0);
+  world.Complete(
+      world.Submit(borrower, world.kFirstSlot, 13,
+                   VS::Content::LiveActorModelResource(world.kFirstSlot + 1)));
+  CHECK(world.actors[0].texture_slot == world.actors[1].texture_slot);
+  CHECK(world.actors[0].texture_slot != previous->Definition().texture_slot);
+  CHECK(std::memcmp(world.actors[0].palettes, world.actors[1].palettes,
+                    sizeof world.actors[0].palettes) == 0);
+}
+
+TEST_CASE("Native borrowers reject mismatched or retired lender resources",
+          "[native-body-queue][native-body-textures][asset-ownership]") {
+  LiveBodyQueueWorld world;
+  const auto definition = LiveBodyQueueWorld::Model();
+  world.Complete(world.Submit(definition));
+  const auto lender = VS::Content::LiveActorModelResource(world.kFirstSlot);
+  auto borrower = LiveBodyQueueWorld::Borrower(*definition);
+  SECTION("dimensions") {
+    borrower->lender_texture = VS::Content::ShpTextureSize{1, 1};
+  }
+  SECTION("own texture conflict") { borrower = LiveBodyQueueWorld::Model(); }
+  SECTION("retired resource epoch") {
+    VS::Content::DiscardLiveActorModel(world.kFirstSlot, &world.actors[0]);
+    VS::Content::ResetLiveActorAssetResources();
+  }
+  const auto ticket = world.Submit(borrower, world.kFirstSlot + 1, 13, lender);
+  VS::Content::UpdateLiveActorAssetQueue();
+  CHECK(VS::Content::LiveActorAssetCompletion(ticket).outcome ==
+        VS::Content::ActorAssetOutcome::kFailed);
+  CHECK(VS::Actors::actorRecords[world.kFirstSlot + 1] == nullptr);
+}
+
+TEST_CASE("Native borrowed geometry refusal preserves lender references",
+          "[native-body-queue][native-body-textures][asset-ownership]") {
+  LiveBodyQueueWorld world;
+  const auto definition = LiveBodyQueueWorld::Model();
+  world.Complete(world.Submit(definition));
+  auto borrower = LiveBodyQueueWorld::Borrower(*definition);
+  borrower->shp.bones[1].parent = 1;
+  const auto texture = world.actors[0].texture_slot;
+  const auto ticket =
+      world.Submit(borrower, world.kFirstSlot + 1, 13,
+                   VS::Content::LiveActorModelResource(world.kFirstSlot));
+  VS::Content::UpdateLiveActorAssetQueue();
+  VS::Content::UpdateLiveActorAssetQueue();
+  CHECK(VS::Content::LiveActorAssetCompletion(ticket).outcome ==
+        VS::Content::ActorAssetOutcome::kFailed);
+  CHECK(VS::Actors::actorRecords[world.kFirstSlot + 1] == nullptr);
+  CHECK(Render::legacyActorTextureSlots[texture].reference_count == 2);
+  CHECK(VS::Actors::LiveActorGeometry(world.actors[0]) != nullptr);
+}
+
+TEST_CASE("Native texture lenders cannot silently enter source body loading",
+          "[native-body-queue][native-body-textures]") {
+  LiveBodyQueueWorld world;
+  world.Complete(world.Submit(LiveBodyQueueWorld::Model()));
+  const VS::Content::ActorAssetRequest request{
+      .kind = static_cast<std::uint8_t>(
+          VS::Content::ActorAssetKind::kActorModelLoad),
+      .target_slot = world.kFirstSlot + 1,
+      .model_id = 13,
+      .native_texture_lender =
+          VS::Content::LiveActorModelResource(world.kFirstSlot)};
+  CHECK_FALSE(VS::Content::SubmitLiveActorAsset(request, world.kOwner,
+                                                &LiveBodyQueueWorld::Memory)
+                  .has_value());
 }
 
 TEST_CASE(

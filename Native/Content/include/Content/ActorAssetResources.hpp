@@ -43,16 +43,24 @@ class ActorModelResource final {
     for (std::size_t i = 0; i < layout_.size(); ++i) layout_[i] = layout[i];
   }
 
-  ActorModelResource(ActorAssetRecord definition,
-                     std::shared_ptr<const ShpModelDocument> native_definition)
+  ActorModelResource(
+      ActorAssetRecord definition,
+      std::shared_ptr<const ShpModelDocument> native_definition,
+      std::shared_ptr<const ShpModelDocument> native_texture = {})
       : definition_(definition),
-        native_definition_(std::move(native_definition)) {
+        native_definition_(std::move(native_definition)),
+        native_texture_(native_texture ? std::move(native_texture)
+                                       : native_definition_) {
     ClearInstanceFields();
   }
 
   [[nodiscard]] const std::shared_ptr<const ShpModelDocument>&
   NativeDefinition() const {
     return native_definition_;
+  }
+  [[nodiscard]] const std::shared_ptr<const ShpModelDocument>&
+  NativeTextureDefinition() const {
+    return native_texture_;
   }
 
   [[nodiscard]] const ActorAssetRecord& Definition() const {
@@ -84,6 +92,7 @@ class ActorModelResource final {
   std::array<std::byte, kActorTextureLayoutBytes> layout_{};
   std::shared_ptr<const ActorSequenceResource> embedded_sequence_;
   std::shared_ptr<const ShpModelDocument> native_definition_;
+  std::shared_ptr<const ShpModelDocument> native_texture_;
 };
 
 class WeaponModelResource final {

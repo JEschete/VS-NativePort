@@ -68,11 +68,22 @@ operation does not initialize animation/joint state or acquire textures.
 The existing live asset queue also accepts supplied
 `ActorAssetRequest::native_model` documents. It binds an empty owned actor slot,
 applies the named layout and tagged-joint defaults, retains the embedded native
-bank and acquires/uploads its own texture. A cold load stages, binds and finishes
-on separate updates; an identical resident definition reuses its resource in
-one update. Native mesh counts stay in owned geometry, not narrowed source
+bank and acquires/uploads its own texture. A cold own-texture load stages, binds
+and finishes on separate updates; an identical resident definition reuses its
+resource in one update. Native mesh counts stay in owned geometry, not narrowed source
 mirrors. Shared definitions retain independent pose/vertex state and the
 request's template identity.
+
+Borrowers supply an explicit `native_texture_lender` resource from the current
+resource epoch, not a source model-number selector. The queue validates the
+resolved texture's dimensions and color layout, copies both palettes and takes
+independent texture references. As with the existing borrower path, the binding
+update completes without an upload/UV-fix update. Immutable body reuse compares
+both the body and resolved texture definitions; changing the lender cannot
+reuse stale pixels. Missing/retired lenders and incompatible bindings refuse
+explicitly. Borrowers retain their leases after the lender instance unloads.
+Cold borrowing and resident reuse check capacity before taking instance/resource
+references; an exhausted backend counter refuses without wrapping.
 
 The existing resource registry owns the immutable document and its texture
 lease; each instance also holds its own texture references. Cancellation and
@@ -83,11 +94,12 @@ epoch cannot release a new epoch's lease.
 
 This is a [#199](https://github.com/JEschete/VS-NativePort/issues/199)
 supplied-input adoption slice, not automatic body/archetype loading or complete
-actor assembly. Borrowed textures, Ashley's texture-only reload and model-local
-sound programs are explicitly refused by this path until adopted; raw embedded
+actor assembly. Ashley's texture-only reload and model-local sound programs
+are explicitly refused by this path until adopted; raw embedded
 sequence bytes are also refused rather than reconstructed. Their typed
-integration and automatic body/archetype request producers remain open. The SHP
-compatibility bridge remains active. Supplied native-body tests are not
+integration, stable authored lender references and automatic body/archetype
+request producers remain open. The SHP compatibility bridge remains active.
+Supplied native-body tests are not
 authored-enemy gameplay acceptance.
 
 ## Owned live weapon geometry

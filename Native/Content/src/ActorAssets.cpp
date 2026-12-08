@@ -476,6 +476,13 @@ bool IsOwnableActorAssetRequest(const ActorAssetRequest& request) {
 std::optional<ActorAssetTicket> SubmitActorAssetRequest(
     ActorAssetHost& host, const ActorAssetRequest& request,
     ActorAssetOwner owner) {
+  const auto kind = static_cast<ActorAssetKind>(request.kind);
+  if (request.native_texture_lender &&
+      (!request.native_model || (kind != ActorAssetKind::kActorModelLoad &&
+                                 kind != ActorAssetKind::kActorModelParse))) {
+    host.Refuse("texture lender requires a native body request", request.kind);
+    return std::nullopt;
+  }
   if (owner == kUnownedActorAssetOwner ||
       !IsOwnableActorAssetRequest(request)) {
     host.Refuse("unownable asset request", request.kind);
@@ -1590,9 +1597,34 @@ int PlaceModellessActor(ActorAssetHost& host, ActorAssetLoadState& state,
   return kAssetDone;
 }
 
+bool CanReferenceNativeActorTexture(ActorAssetHost& host,
+                                    const ActorAssetRecord& definition,
+                                    int target, int additional_references) {
+  const int first = definition.texture_slot;
+  const int count = definition.texture_slot_count_minus_one + 1;
+  if (!definition.holds_texture_slots || first + count > kActorTextureSlots) {
+    host.Refuse("native actor texture lease", target);
+    return false;
+  }
+  for (int index = first; index < first + count; ++index) {
+    const auto references =
+        host.TextureSlot(AssetTextureTable::kActor, index).references;
+    if (references == 0 || references >= kByteRange - additional_references) {
+      host.Refuse("native actor texture reference capacity", target);
+      return false;
+    }
+  }
+  return true;
+}
+
 int CopySharedActorModel(ActorAssetHost& host, ActorAssetLoadState& state,
                          const ActorAssetRequest& request) {
   const int target = TargetSlot(request);
+  if (request.native_model &&
+      !CanReferenceNativeActorTexture(host, request.shared_model->Definition(),
+                                      target, 1)) {
+    return kAssetRefused;
+  }
   if (!host.BindActorResource(target, request.shared_model)) {
     return RefuseActor(host, "shared actor resource", target);
   }
@@ -1624,6 +1656,34 @@ int CopySharedActorModel(ActorAssetHost& host, ActorAssetLoadState& state,
 }  // namespace
 
 namespace {
+bool ValidateNativeTextureLender(ActorAssetHost& host,
+                                 const ActorAssetRequest& request) {
+  const auto& model = *request.native_model;
+  const auto& lender = request.native_texture_lender;
+  if (model.shp.texture) {
+    if (!lender) return true;
+    host.Refuse("native actor with own texture names a lender",
+                request.target_slot);
+    return false;
+  }
+  if (!host.IsCurrentNativeActorResource(lender)) {
+    host.Refuse("native actor texture lender is missing or retired",
+                request.target_slot);
+    return false;
+  }
+  const auto& definition = lender->NativeTextureDefinition();
+  const auto& texture = definition->shp.texture;
+  if (!texture || !model.lender_texture ||
+      model.lender_texture->width != texture->Width() ||
+      model.lender_texture->height != texture->Height() ||
+      model.shp.colored != definition->shp.colored) {
+    host.Refuse("native actor texture lender dimensions or layout",
+                request.target_slot);
+    return false;
+  }
+  return true;
+}
+
 bool ValidateNativeActorRequest(ActorAssetHost& host,
                                 const ActorAssetRequest& request) {
   const auto& shp = request.native_model->shp;
@@ -1636,10 +1696,9 @@ bool ValidateNativeActorRequest(ActorAssetHost& host,
                 request.target_slot);
     return false;
   }
-  if (!shp.texture || !shp.sound.empty()) {
-    host.Refuse(
-        "native borrowed textures and model sound programs are not yet adopted",
-        request.target_slot);
+  if (!shp.sound.empty()) {
+    host.Refuse("native model sound programs are not yet adopted",
+                request.target_slot);
     return false;
   }
   if (auto valid = ValidateShp(shp); !valid) {
@@ -1650,7 +1709,7 @@ bool ValidateNativeActorRequest(ActorAssetHost& host,
     host.Refuse("native actor bone count", request.target_slot);
     return false;
   }
-  return true;
+  return ValidateNativeTextureLender(host, request);
 }
 
 // The first free run of `count` actor texture slots in [first, end)
@@ -1689,6 +1748,43 @@ std::optional<int> FindFreeActorTextureSlots(const ActorAssetHost& host,
     }
   }
   return std::nullopt;
+}
+
+int BorrowNativeActorTexture(ActorAssetHost& host, ActorAssetLoadState& state,
+                             const ActorAssetRequest& request) {
+  const int target = TargetSlot(request);
+  const auto& other = request.native_texture_lender->Definition();
+  const int first = other.texture_slot;
+  const int count = other.texture_slot_count_minus_one + 1;
+  const auto rows = host.TextureSlotRowOffsets();
+  const std::size_t bytes =
+      std::size_t{other.palette_words} * kPaletteWordBytes;
+  if (static_cast<std::size_t>(first) >= rows.size() ||
+      bytes > other.palettes.size()) {
+    return RefuseActor(host, "native actor texture lender lease", target);
+  }
+  if (!CanReferenceNativeActorTexture(host, other, target, 2)) {
+    return kAssetRefused;
+  }
+  ActorAssetRecord actor = host.LoadActor(target);
+  actor.palette_words = other.palette_words;
+  state.model_palette_words = other.palette_words;
+  std::copy_n(other.palettes.begin(), bytes, actor.palettes.begin());
+  actor.texture_slot = other.texture_slot;
+  actor.texture_slot_count_minus_one = other.texture_slot_count_minus_one;
+  actor.holds_texture_slots = true;
+  actor.uv_layout = other.uv_layout;
+  actor.is_8bit_texture = true;
+  for (int index = first; index < first + count; ++index) {
+    AddTextureReference(host, AssetTextureTable::kActor, index, 1);
+  }
+  host.StoreActor(target, actor);
+  if (!host.BindNativeActorGeometry(
+          target, request.native_model,
+          static_cast<std::uint8_t>(rows[first] * kTextureRowScale))) {
+    return RefuseActor(host, "native borrowed actor geometry", target);
+  }
+  return CompleteActorModel(host, state, request);
 }
 
 int PlaceNativeActorTexture(ActorAssetHost& host, ActorAssetLoadState& state,
@@ -1779,7 +1875,9 @@ int ParseNativeActorModel(ActorAssetHost& host, ActorAssetLoadState& state,
                                          &*definition->embedded_sequence))) {
     return kAssetRefused;
   }
-  return PlaceNativeActorTexture(host, state, request);
+  return definition->shp.texture
+             ? PlaceNativeActorTexture(host, state, request)
+             : BorrowNativeActorTexture(host, state, request);
 }
 
 // Marks the slots used, uploads the palettes and texture and leaves the UV
@@ -1972,9 +2070,15 @@ int ParseActorModelFile(ActorAssetHost& host, ActorAssetLoadState& state,
 int FindSharedActorModel(const ActorAssetHost& host,
                          ActorAssetRequest& request) {
   if (request.native_model) {
+    const auto& texture =
+        request.native_texture_lender
+            ? request.native_texture_lender->NativeTextureDefinition()
+            : request.native_model;
     if (!request.shared_model ||
-        request.shared_model->NativeDefinition() != request.native_model) {
-      request.shared_model = host.FindNativeActorResource(request.native_model);
+        request.shared_model->NativeDefinition() != request.native_model ||
+        request.shared_model->NativeTextureDefinition() != texture) {
+      request.shared_model =
+          host.FindNativeActorResource(request.native_model, texture);
     }
     return request.shared_model ? 1 : 0;
   }
@@ -1992,6 +2096,10 @@ int FindSharedActorModel(const ActorAssetHost& host,
 // decomp: BATTLE.PRG loadShp (src/BATTLE/BATTLE.PRG/30DB0.c:932; was _loadShp)
 int UpdateActorModelLoad(ActorAssetHost& host, ActorAssetLoadState& state,
                          ActorAssetRequest& request) {
+  if (request.native_texture_lender && !request.native_model) {
+    return RefuseActor(host, "texture lender requires a native body",
+                       request.target_slot);
+  }
   if (request.native_model) {
     if (!ValidateNativeActorRequest(host, request)) return kAssetRefused;
     if (state.model_phase == kPhaseStart &&
@@ -2097,6 +2205,9 @@ int ParseBoundActorModel(ActorAssetHost& host, ActorAssetLoadState& state,
 int ParseActorModel(ActorAssetHost& host, ActorAssetLoadState& state,
                     ActorAssetRequest& request) {
   const int target = TargetSlot(request);
+  if (request.native_texture_lender && !request.native_model) {
+    return RefuseActor(host, "texture lender requires a native body", target);
+  }
   if (!ValidActorSlot(host, target)) {
     return kAssetRefused;
   }

@@ -1544,16 +1544,28 @@ class LiveActorAssetHost final : public ActorAssetHost {
     return {};
   }
   ActorModelResourceRef FindNativeActorResource(
-      const std::shared_ptr<const ShpModelDocument>& definition)
-      const override {
+      const std::shared_ptr<const ShpModelDocument>& definition,
+      const std::shared_ptr<const ShpModelDocument>& texture) const override {
+    if (!definition || !texture) {
+      CountRefusal("native actor resource definitions", 0);
+      return {};
+    }
     for (const auto& entry : std::views::reverse(Resources().models)) {
       if (auto resource = entry.lock();
           resource && resource->NativeDefinition() &&
-          *resource->NativeDefinition() == *definition) {
+          resource->NativeTextureDefinition() &&
+          *resource->NativeDefinition() == *definition &&
+          *resource->NativeTextureDefinition() == *texture) {
         return resource;
       }
     }
     return {};
+  }
+  bool IsCurrentNativeActorResource(
+      const ActorModelResourceRef& resource) const override {
+    return resource && resource->NativeDefinition() &&
+           resource->NativeTextureDefinition() &&
+           RegisteredResource(resource, Resources().models);
   }
   bool BindNativeActorGeometry(
       int target, std::shared_ptr<const ShpModelDocument> definition,
@@ -1867,7 +1879,10 @@ class LiveActorAssetHost final : public ActorAssetHost {
         kind == ActorAssetKind::kActorModelParse) {
       if (request.model_id == kModellessActorId) return true;
       if (CaptureActorResource(
-              slot, slot == 0 && request.model_id == kAshleyTextureModelId)) {
+              slot, slot == 0 && request.model_id == kAshleyTextureModelId,
+              request.native_texture_lender
+                  ? request.native_texture_lender->NativeTextureDefinition()
+                  : request.native_model)) {
         return true;
       }
       static_cast<void>(ReleaseActorModel(*this, slot, false));
@@ -1903,7 +1918,9 @@ class LiveActorAssetHost final : public ActorAssetHost {
     return true;
   }
 
-  ActorModelResourceRef CaptureActorResource(int slot, bool refresh = false) {
+  ActorModelResourceRef CaptureActorResource(
+      int slot, bool refresh = false,
+      std::shared_ptr<const ShpModelDocument> native_texture = {}) {
     const auto* actor = ActorAt(slot);
     if (actor == nullptr) {
       CountRefusal("immutable actor resource without record", slot);
@@ -1940,7 +1957,8 @@ class LiveActorAssetHost final : public ActorAssetHost {
     }
     if (binding.record != actor) binding = {.record = actor};
     auto resource = ActorModelResourceRef(
-        native ? new ActorModelResource(definition, native)
+        native ? new ActorModelResource(definition, native,
+                                        std::move(native_texture))
                : new ActorModelResource(
                      definition, geometry.first(definition.model_data_size),
                      layout,
