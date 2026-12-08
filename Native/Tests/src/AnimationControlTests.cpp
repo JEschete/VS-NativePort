@@ -62,10 +62,9 @@ constexpr std::uint8_t kNoSet = 0xFF;
 constexpr std::uint8_t kNoRow = 0xFF;
 constexpr std::uint8_t kRow = 3;
 constexpr std::uint8_t kSkippedFrames = 2;
-constexpr PoseEventCursor ClearedCursor() {
+PoseEventCursor ClearedCursor() {
   return {.script = EventScriptHandle::kNone, .next_event_frame = 0xFFFF};
 }
-constexpr PoseEventCursor kClearedCursor = ClearedCursor();
 
 // Animation ids (AnimationControl.cpp); 100 is added while the weapon is
 // drawn.
@@ -260,7 +259,7 @@ class FakeAnimationHost final : public actors::AnimationControlHost {
   }
   int RunBattleWindowEvents(AnimationActor& actor) override {
     Record("window events", actor.motion.slot);
-    actor.pose = kClearedCursor;
+    actor.pose = ClearedCursor();
     return window_frame;
   }
   void AdvanceSkeletalAnimation(AnimationActor& actor) override {
@@ -341,8 +340,8 @@ void CheckRetired(const AnimationActor& actor) {
   CHECK_FALSE(actor.vertices_displaced);
   CHECK(actor.animation_header == SequenceHandle::kNone);
   CHECK(actor.animation_set == kNoSet);
-  CHECK(actor.pose == kClearedCursor);
-  CHECK(actor.blend_pose == kClearedCursor);
+  CHECK(actor.pose == ClearedCursor());
+  CHECK(actor.blend_pose == ClearedCursor());
 }
 
 TEST_CASE("Shared bank retirement unwinds and clears every posed actor",

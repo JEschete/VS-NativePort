@@ -2,9 +2,11 @@
 
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <optional>
 
 #include "Actors/ActorMotion.hpp"
+#include "Actors/AnimationEvents.hpp"
 #include "Actors/TextureAnimation.hpp"
 #include "Content/ActorAssets.hpp"
 
@@ -28,6 +30,7 @@ enum class EventScriptHandle : std::uintptr_t { kNone = 0 };
 struct PoseEventCursor {
   EventScriptHandle script = EventScriptHandle::kNone;
   std::uint16_t next_event_frame = 0;
+  std::optional<NativeEventCursor> native = std::nullopt;
 
   friend bool operator==(const PoseEventCursor&,
                          const PoseEventCursor&) = default;
@@ -61,6 +64,7 @@ struct AnimationActor {
   std::uint8_t animation_id = 0;
   std::uint8_t animation_set = 0;
   SequenceHandle animation_header = SequenceHandle::kNone;
+  std::shared_ptr<const Content::SeqBank> native_bank{};
   std::int16_t animation_length = 0;
   std::uint8_t queued_animation = 0;
   std::uint8_t queued_blend_frames = 0;
@@ -106,6 +110,7 @@ struct AnimationLookup {
   bool has_entry = false;
   std::int16_t length = 0;
   std::uint8_t resolved_set = 0;
+  std::shared_ptr<const Content::SeqBank> native_bank{};
 };
 
 struct AnimationGimmick {

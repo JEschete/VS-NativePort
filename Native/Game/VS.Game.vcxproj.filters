@@ -321,6 +321,9 @@
     <ClCompile Include="src\Actors\MovementCommands.cpp">
       <Filter>src\Actors</Filter>
     </ClCompile>
+    <ClCompile Include="src\Actors\NativeAnimationLive.cpp">
+      <Filter>src\Actors</Filter>
+    </ClCompile>
     <ClCompile Include="src\Actors\NativeSequencePlayback.cpp">
       <Filter>src\Actors</Filter>
     </ClCompile>
@@ -3217,6 +3220,9 @@
       <Filter>include\Actors</Filter>
     </ClInclude>
     <ClInclude Include="include\Actors\MovementCommand.hpp">
+      <Filter>include\Actors</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Actors\NativeAnimationLive.hpp">
       <Filter>include\Actors</Filter>
     </ClInclude>
     <ClInclude Include="include\Actors\NativeSequencePlayback.hpp">

@@ -11,6 +11,7 @@
 #include "Actors/ActorRecord.hpp"
 #include "Actors/AnimationControlLive.hpp"
 #include "Actors/AnimationPoseLive.hpp"
+#include "Actors/NativeAnimationLive.hpp"
 #include "Actors/SkeletonLive.hpp"
 #include "Battle/Action.hpp"
 #include "Battle/ActionAnimation.hpp"
@@ -92,7 +93,9 @@ class LiveActor final : public ActionReactionActor {
   void ClearMovementMode() override { record_.instance.movement_mode = 0; }
   void ClearJumpCountdown() override { record_.instance.jump_countdown = 0; }
   std::uint8_t AnimationId() const override { return record_.animation_id; }
-  void CopyPoseToBlend() override { record_.blend_pose = record_.pose; }
+  void CopyPoseToBlend() override {
+    Actors::CopyLiveActorPose(record_, record_.blend_pose, record_.pose);
+  }
   void SetPoseState(std::uint8_t state) override {
     record_.instance.pose_state = state;
   }
@@ -150,11 +153,8 @@ class LiveWorld final : public ActionReactionWorld {
     return root.vy;
   }
   bool HasAnimation(ActionAnimationActor& actor, int animation) override {
-    std::uint16_t* header = nullptr;
     auto& record = static_cast<LiveActor&>(actor).Record();
-    static_cast<void>(
-        Actors::FindLiveActorAnimationHeader(&record, animation, &header));
-    return header != nullptr;
+    return Actors::LookupLiveActorAnimation(record, animation).has_entry;
   }
   std::uint8_t ChainGroup(int ability) override {
     Require(ability >= 0 && ability < kChainAnimationAbilities);

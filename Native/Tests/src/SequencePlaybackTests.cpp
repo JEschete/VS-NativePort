@@ -2,8 +2,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <memory>
 #include <optional>
 #include <span>
+#include <stdexcept>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -11,10 +14,16 @@
 
 #include "Actors/ActorRecord.hpp"
 #include "Actors/Animation.hpp"
+#include "Actors/AnimationControlLive.hpp"
 #include "Actors/AnimationPose.hpp"
+#include "Actors/AnimationPoseLive.hpp"
+#include "Actors/NativeAnimationLive.hpp"
 #include "Actors/NativeSequencePlayback.hpp"
 #include "Actors/SequencePlayback.hpp"
 #include "Actors/SequencePlaybackLive.hpp"
+#include "Actors/ShpModel.hpp"
+#include "Content/ActorAssetResources.hpp"
+#include "Content/ActorAssetsLive.hpp"
 #include "Content/SeqFile.hpp"
 
 namespace {
@@ -35,6 +44,264 @@ using VS::Actors::TrackKind;
 bool Same(const PoseVector& left, const PoseVector& right) {
   return left.x == right.x && left.y == right.y && left.z == right.z &&
          left.word == right.word;
+}
+
+namespace {
+VS::Content::SeqBank LiveNativeBank() {
+  VS::Content::SeqBank bank;
+  bank.motion = {
+      VS::Content::SeqUnread{std::vector<std::byte>(65536)},
+      VS::Content::SeqTrack{.start = VS::Content::SeqStart::kVector,
+                            .initial = {2, 4, 6},
+                            .commands = {{.frames = 7, .axes = {2, 0, 0}}}},
+      VS::Content::SeqTrack{.start = VS::Content::SeqStart::kVector,
+                            .initial = {8, 0, 0},
+                            .commands = {{.frames = 7, .axes = {2, 0, 0}}}},
+      VS::Content::SeqEvents{
+          {{0, 62, {}}, {2, 61, {}}, {7, 2, {}}, {8, 0, {}}}}};
+  bank.clips = {{.length = 8,
+                 .base = std::nullopt,
+                 .events = 3,
+                 .root = VS::Content::SeqOwn{1},
+                 .travel = std::nullopt,
+                 .rotations = {VS::Content::SeqOwn{2}},
+                 .scales = std::nullopt}};
+  bank.map = {0};
+  return bank;
+}
+
+class LiveNativeWorld {
+ public:
+  static constexpr int kSlot = 2;
+  struct Geometry {
+    VS::Actors::ShpModel header{};
+    VS::Actors::ShpBone bone{};
+    std::array<std::uint16_t, 2> group{0, 1};
+    VS::Core::Gte::SVECTOR vertex{10, 22, 33, 0};
+  } geometry;
+  VS::Actors::ActorRecord actor{};
+
+  explicit LiveNativeWorld(std::uint8_t slot = kSlot)
+      : previous_(VS::Actors::actorRecords[slot]),
+        resolved_(VS::Actors::lastResolvedSequenceIndex) {
+    actor.instance.slot = slot;
+    actor.instance.bone_count = 1;
+    actor.instance.vertex_group_count = 1;
+    actor.instance.is_frozen = -1;
+    geometry.header.group_section = offsetof(Geometry, group);
+    geometry.header.vertex_section = offsetof(Geometry, vertex);
+    geometry.header.polygon_section = sizeof(Geometry);
+    actor.instance.model = &geometry.header;
+    actor.model_data_size = sizeof geometry;
+    actor.frames_per_step = 1;
+    VS::Actors::actorRecords[slot] = &actor;
+  }
+  ~LiveNativeWorld() {
+    VS::Content::ResetLiveActorAssetResources();
+    VS::Actors::actorRecords[actor.instance.slot] = previous_;
+    VS::Actors::lastResolvedSequenceIndex = resolved_;
+  }
+  LiveNativeWorld(const LiveNativeWorld&) = delete;
+  LiveNativeWorld& operator=(const LiveNativeWorld&) = delete;
+  LiveNativeWorld(LiveNativeWorld&&) = delete;
+  LiveNativeWorld& operator=(LiveNativeWorld&&) = delete;
+
+  void Bind(std::shared_ptr<const VS::Content::SeqBank> bank) {
+    REQUIRE(VS::Actors::BindLiveNativeSequence(
+        actor.instance.slot, VS::Content::ActorSequenceKind::kBattle,
+        std::move(bank)));
+    REQUIRE(VS::Actors::PlayLiveActorAnimation(actor.instance.slot, 100, 0,
+                                               0) == 0);
+  }
+
+  VS::Actors::NativeAnimationInstance& State() {
+    auto* state = VS::Actors::LiveNativeAnimation(actor);
+    REQUIRE(state != nullptr);
+    if (state == nullptr) throw std::logic_error("native animation missing");
+    return *state;
+  }
+
+ private:
+  VS::Actors::ActorRecord* previous_;
+  char resolved_;
+};
+}  // namespace
+
+TEST_CASE("Live native banks play beyond legacy motion offsets",
+          "[sequence][native-sequence][native-sequence-live]") {
+  LiveNativeWorld world;
+  world.Bind(std::make_shared<const VS::Content::SeqBank>(LiveNativeBank()));
+  CHECK(world.actor.battle_sequence == nullptr);
+  CHECK(world.actor.pose.event_script == nullptr);
+  CHECK(world.actor.pose.bone_keys[kRootPoseKey].vx == 2);
+  VS::Actors::AdvanceLiveSkeletalAnimation(world.actor, 0);
+  CHECK(world.actor.fast_animation != 0);
+  VS::Actors::AdvanceLiveSkeletalAnimation(world.actor, 0);
+  CHECK(world.actor.pose.bone_keys[kRootPoseKey].vx == 4);
+  CHECK(world.actor.pose.bone_keys[0].vx == 10);
+  CHECK(world.State().pose.tracks.rotations[kRootPoseKey].command == 1);
+}
+
+TEST_CASE("Live native battle-window searches restore owned event cursors",
+          "[sequence][native-sequence][native-sequence-live]") {
+  LiveNativeWorld world;
+  world.Bind(std::make_shared<const VS::Content::SeqBank>(LiveNativeBank()));
+  const auto cursor = world.State().pose.events;
+  CHECK(VS::Actors::LiveAnimationBattleWindowFrame(LiveNativeWorld::kSlot) ==
+        7);
+  CHECK(world.State().pose.events == cursor);
+  CHECK(world.actor.pose.next_event_frame == 0);
+  CHECK(world.actor.pose.event_script == nullptr);
+}
+
+TEST_CASE("Live native full pose copies keep independent track cursors",
+          "[sequence][native-sequence][native-sequence-live]") {
+  LiveNativeWorld world;
+  world.Bind(std::make_shared<const VS::Content::SeqBank>(LiveNativeBank()));
+  VS::Actors::CopyLiveActorPose(world.actor, world.actor.blend_pose,
+                                world.actor.pose);
+  VS::Actors::AdvanceLiveSkeletalAnimation(world.actor, 0);
+  VS::Actors::AdvanceLiveSkeletalAnimation(world.actor, 0);
+  CHECK(world.State().blend_pose.bank == world.State().pose.bank);
+  CHECK(world.State().blend_pose.tracks.rotations[kRootPoseKey].command == 0);
+  CHECK(world.State().pose.tracks.rotations[kRootPoseKey].command == 1);
+  VS::Actors::BlendLiveActorPose(world.actor.blend_pose, world.actor.pose, 1, 4,
+                                 4, &world.actor);
+  CHECK(world.State().blend_pose.tracks.rotations[kRootPoseKey].command == 1);
+  CHECK(world.State().blend_pose.events == world.State().pose.events);
+}
+
+TEST_CASE("Live native banks refuse invalid replacements transactionally",
+          "[sequence][native-sequence][native-sequence-live]") {
+  LiveNativeWorld world;
+  const auto original =
+      std::make_shared<const VS::Content::SeqBank>(LiveNativeBank());
+  world.Bind(original);
+  auto invalid = LiveNativeBank();
+  invalid.clips[0].root = VS::Content::SeqOwn{99};
+  CHECK_FALSE(VS::Actors::BindLiveNativeSequence(
+      LiveNativeWorld::kSlot, VS::Content::ActorSequenceKind::kBattle,
+      std::make_shared<const VS::Content::SeqBank>(std::move(invalid))));
+  CHECK(world.State().pose.bank == original);
+  CHECK(VS::Actors::LookupLiveActorAnimation(world.actor, 100).native_bank ==
+        original);
+  CHECK(world.actor.pose.bone_keys[kRootPoseKey].vx == 2);
+}
+
+TEST_CASE("Native special animation maps are not narrowed to a byte count",
+          "[sequence][native-sequence][native-sequence-live]") {
+  LiveNativeWorld world;
+  auto bank = LiveNativeBank();
+  bank.map.resize(329);
+  bank.map[328] = 0;
+  world.actor.sequence_model_id = 100;
+  REQUIRE(VS::Actors::BindLiveNativeSequence(
+      LiveNativeWorld::kSlot, VS::Content::ActorSequenceKind::kSpecial,
+      std::make_shared<const VS::Content::SeqBank>(std::move(bank))));
+  CHECK(VS::Actors::LookupLiveActorAnimation(world.actor, 254).has_entry);
+  CHECK(VS::Actors::PlayLiveActorAnimation(LiveNativeWorld::kSlot, 254, 0, 0) ==
+        0);
+  CHECK(world.actor.pose.bone_keys[kRootPoseKey].vx == 2);
+  CHECK(world.actor.shared_sequences[3] == nullptr);
+}
+
+TEST_CASE("Native pose snapshots outlive replacement and release on reset",
+          "[sequence][native-sequence][native-sequence-live]") {
+  LiveNativeWorld world;
+  world.Bind(std::make_shared<const VS::Content::SeqBank>(LiveNativeBank()));
+  const std::weak_ptr<const VS::Content::SeqBank> previous =
+      world.State().pose.bank;
+  VS::Actors::CopyLiveActorPose(world.actor, world.actor.blend_pose,
+                                world.actor.pose);
+  world.Bind(std::make_shared<const VS::Content::SeqBank>(LiveNativeBank()));
+  CHECK_FALSE(previous.expired());
+  VS::Actors::CopyLiveActorPose(world.actor, world.actor.blend_pose,
+                                world.actor.pose);
+  CHECK(previous.expired());
+  const std::weak_ptr<const VS::Content::SeqBank> current =
+      world.State().pose.bank;
+  auto saved = world.State().pose.events;
+  VS::Content::ResetLiveActorAssetResources();
+  CHECK(VS::Actors::LiveNativeAnimation(world.actor) == nullptr);
+  CHECK_FALSE(current.expired());
+  saved.reset();
+  CHECK(current.expired());
+}
+
+TEST_CASE("Native event unwind uses the old bound bank after replacement",
+          "[sequence][native-sequence][native-sequence-live]") {
+  LiveNativeWorld world;
+  auto bank = LiveNativeBank();
+  bank.motion[3] =
+      VS::Content::SeqEvents{{{0, 36, {2, 0}}, {6, 36, {2, 0}}, {8, 0, {}}}};
+  world.Bind(std::make_shared<const VS::Content::SeqBank>(std::move(bank)));
+  world.actor.pose.frame = 6;
+  VS::Actors::RunLiveAnimationEvents(world.actor, world.actor.pose, 0);
+  CHECK(world.geometry.vertex.vx == 12);
+  auto replacement = LiveNativeBank();
+  replacement.clips[0].length = 2;
+  replacement.motion[3] = VS::Content::SeqEvents{{{0, 0, {}}}};
+  REQUIRE(VS::Actors::BindLiveNativeSequence(
+      LiveNativeWorld::kSlot, VS::Content::ActorSequenceKind::kBattle,
+      std::make_shared<const VS::Content::SeqBank>(std::move(replacement))));
+  world.actor.animation_length = 2;
+  CHECK(VS::Actors::RestartLiveAnimationEvents(world.actor) == 0);
+  CHECK(world.geometry.vertex.vx == 10);
+  CHECK(world.actor.blend_pose.next_event_frame == VS::Actors::kNoEventFrame);
+}
+
+TEST_CASE("Live native event callbacks reload the selected clip and owner",
+          "[sequence][native-sequence][native-sequence-live]") {
+  LiveNativeWorld world;
+  auto bank = LiveNativeBank();
+  bank.motion[3] = VS::Content::SeqEvents{{{0, 21, {101}}, {8, 0, {}}}};
+  bank.motion.emplace_back(VS::Content::SeqEvents{{{0, 62, {}}, {8, 0, {}}}});
+  bank.clips.push_back(bank.clips[0]);
+  bank.clips[1].events = 4;
+  bank.map.push_back(1);
+  world.Bind(std::make_shared<const VS::Content::SeqBank>(std::move(bank)));
+  VS::Actors::RunLiveAnimationEvents(world.actor, world.actor.pose, 0);
+  CHECK(world.actor.animation_id == 101);
+  CHECK(world.actor.animation_set == 1);
+  CHECK(world.State().pose.clip == 1);
+  CHECK(world.actor.fast_animation != 0);
+  CHECK(world.actor.pose.next_event_frame == 8);
+  CHECK(world.actor.pose.event_script == nullptr);
+}
+
+TEST_CASE("Actor sequence resource copies preserve native banks not cursors",
+          "[sequence][native-sequence][native-sequence-live]") {
+  LiveNativeWorld source;
+  LiveNativeWorld target(3);
+  source.Bind(std::make_shared<const VS::Content::SeqBank>(LiveNativeBank()));
+  const auto resources =
+      VS::Content::LiveActorSequenceResources(source.actor.instance.slot);
+  REQUIRE(VS::Content::BindLiveActorSequenceResources(
+      target.actor.instance.slot, resources));
+  REQUIRE(VS::Actors::PlayLiveActorAnimation(target.actor.instance.slot, 100, 0,
+                                             0) == 0);
+  VS::Actors::AdvanceLiveSkeletalAnimation(source.actor, 0);
+  VS::Actors::AdvanceLiveSkeletalAnimation(source.actor, 0);
+  CHECK(source.State().pose.bank == target.State().pose.bank);
+  CHECK(source.actor.pose.bone_keys[kRootPoseKey].vx == 4);
+  CHECK(target.actor.pose.bone_keys[kRootPoseKey].vx == 2);
+  CHECK(target.State().pose.tracks.rotations[kRootPoseKey].command == 0);
+}
+
+TEST_CASE("Native animation ownership refuses a displaced actor record",
+          "[sequence][native-sequence][native-sequence-live]") {
+  LiveNativeWorld world;
+  world.Bind(std::make_shared<const VS::Content::SeqBank>(LiveNativeBank()));
+  const std::weak_ptr<const VS::Content::SeqBank> owner =
+      world.State().pose.bank;
+  VS::Actors::ActorRecord replacement{};
+  replacement.instance.slot = LiveNativeWorld::kSlot;
+  VS::Actors::actorRecords[LiveNativeWorld::kSlot] = &replacement;
+  CHECK(VS::Actors::LiveNativeAnimation(world.actor) == nullptr);
+  CHECK(VS::Actors::LiveNativeAnimation(replacement) == nullptr);
+  VS::Content::ResetLiveActorAssetResources();
+  CHECK(owner.expired());
+  VS::Actors::actorRecords[LiveNativeWorld::kSlot] = &world.actor;
 }
 
 // A clip header of little-endian words.

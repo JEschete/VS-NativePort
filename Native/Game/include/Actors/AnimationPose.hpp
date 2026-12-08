@@ -50,9 +50,9 @@ struct AnimationBankLimits {
   std::uint16_t model_id = 0;
   std::uint8_t sequence_model_id = 0;
   // The map entries of the common, battle and special (shared slot 3) banks.
-  std::uint8_t common_entries = 0;
-  std::uint8_t battle_entries = 0;
-  std::uint8_t special_entries = 0;
+  std::size_t common_entries = 0;
+  std::size_t battle_entries = 0;
+  std::size_t special_entries = 0;
   // The special action's pitch (VS::Battle::specialActionPitch).
   std::uint8_t special_pitch = 0;
   // The selected shared bank (VS::Actors::sharedSequenceBankIndex).

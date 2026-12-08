@@ -20,6 +20,7 @@
 #include "Actors/AnimationPoseLive.hpp"
 #include "Actors/AppearanceLive.hpp"
 #include "Actors/Movement.hpp"
+#include "Actors/NativeAnimationLive.hpp"
 #include "Actors/SequencePlaybackLive.hpp"
 #include "Actors/ShpModel.hpp"
 #include "Actors/SkeletonLive.hpp"
@@ -78,15 +79,21 @@ void StoreSlot(const SoundEffectSlot& slot, VS::Actors::ModelEffectSlot& live) {
   live.parameter = slot.parameter;
 }
 
-PoseEventCursor LoadCursor(const VS::Actors::AnimationPose& pose) {
+PoseEventCursor LoadCursor(const VS::Actors::ActorRecord& actor,
+                           const VS::Actors::AnimationPose& pose) {
+  const auto* native = LiveNativePose(actor, pose);
   return {.script = HandleOf<EventScriptHandle>(pose.event_script),
-          .next_event_frame = pose.next_event_frame};
+          .next_event_frame = pose.next_event_frame,
+          .native = native ? native->events : std::nullopt};
 }
 
-void StoreCursor(const PoseEventCursor& cursor,
+void StoreCursor(const PoseEventCursor& cursor, VS::Actors::ActorRecord& actor,
                  VS::Actors::AnimationPose& pose) {
   pose.event_script = PointerOf<std::uint8_t>(cursor.script);
   pose.next_event_frame = cursor.next_event_frame;
+  if (auto* native = LiveNativePose(actor, pose)) {
+    native->events = cursor.native;
+  }
 }
 
 std::uint8_t Bit(bool value) { return value ? 1 : 0; }
@@ -105,6 +112,9 @@ AnimationActor LoadLiveAnimationActor(const VS::Actors::ActorRecord& live) {
   actor.animation_header = static_cast<SequenceHandle>(
       static_cast<std::uintptr_t>(live.animation_header));
   actor.animation_length = live.animation_length;
+  if (const auto* native = LiveNativeAnimation(live)) {
+    actor.native_bank = native->selected;
+  }
   actor.queued_animation = live.queued_animation;
   actor.queued_blend_frames = live.queued_blend_frames;
   actor.queued_start_frame = live.queued_start_frame;
@@ -141,8 +151,8 @@ AnimationActor LoadLiveAnimationActor(const VS::Actors::ActorRecord& live) {
   for (std::size_t lock = 0; lock < kBonePoseLocks; ++lock) {
     actor.locked_bones.at(lock) = live.locked_bones[lock];
   }
-  actor.pose = LoadCursor(live.pose);
-  actor.blend_pose = LoadCursor(live.blend_pose);
+  actor.pose = LoadCursor(live, live.pose);
+  actor.blend_pose = LoadCursor(live, live.blend_pose);
   actor.holding_last_frame = live.pose.holding_last_frame != 0;
   return actor;
 }
@@ -157,6 +167,9 @@ void StoreLiveAnimationActor(const AnimationActor& actor,
   live.animation_header = static_cast<std::intptr_t>(
       static_cast<std::uintptr_t>(actor.animation_header));
   live.animation_length = actor.animation_length;
+  if (auto* native = LiveNativeAnimation(live)) {
+    native->selected = actor.native_bank;
+  }
   live.queued_animation = actor.queued_animation;
   live.queued_blend_frames = actor.queued_blend_frames;
   live.queued_start_frame = actor.queued_start_frame;
@@ -182,8 +195,8 @@ void StoreLiveAnimationActor(const AnimationActor& actor,
   for (std::size_t lock = 0; lock < kBonePoseLocks; ++lock) {
     live.locked_bones[lock] = actor.locked_bones.at(lock);
   }
-  StoreCursor(actor.pose, live.pose);
-  StoreCursor(actor.blend_pose, live.blend_pose);
+  StoreCursor(actor.pose, live, live.pose);
+  StoreCursor(actor.blend_pose, live, live.blend_pose);
 }
 
 // The actors one control run touches, loaded on first use. Every legacy call
@@ -420,25 +433,15 @@ class LiveAnimationHost final : public AnimationControlHost {
                                       int animation) override {
     VS::Actors::ActorRecord& record = registry_.RecordOf(actor);
     const Synced synced(registry_);
-    const AnimationHeader header = FindLiveAnimationHeader(record, animation);
-    const bool found = header.status == AnimationHeaderStatus::kFound;
-    const bool selected =
-        found || header.status == AnimationHeaderStatus::kNoClip;
-    std::uint16_t length = 0;
-    if (found) {
-      std::memcpy(&length, header.bank.subspan(header.header_offset).data(),
-                  sizeof(length));
-    }
-    return {.bank = selected ? HandleOf<SequenceHandle>(header.bank.data())
-                             : SequenceHandle{},
-            .has_entry = found,
-            .length = static_cast<std::int16_t>(length),
-            .resolved_set = static_cast<std::uint8_t>(
-                VS::Actors::lastResolvedSequenceIndex)};
+    return LookupLiveActorAnimation(record, animation);
   }
   bool CanUnwindBoundAnimation(AnimationActor& actor) override {
     VS::Actors::ActorRecord& record = registry_.RecordOf(actor);
     const Synced synced(registry_);
+    if (const auto* native = LiveNativePose(record, record.pose);
+        native != nullptr && native->bank) {
+      return NativePoseEvents(*native).has_value();
+    }
     const std::optional<AnimationClipRef> bound =
         BoundLiveAnimationClip(record);
     return bound && FindClipEvents(*bound).status == ClipEventsStatus::kStarts;

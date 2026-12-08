@@ -18,6 +18,7 @@
 #include "Actors/AnimationControlLive.hpp"
 #include "Actors/AnimationPoseLive.hpp"
 #include "Actors/Movement.hpp"
+#include "Actors/NativeAnimationLive.hpp"
 #include "Actors/SkeletonLive.hpp"
 #include "Actors/SkeletonLiveState.hpp"
 #include "Actors/WeaponModel.hpp"
@@ -244,8 +245,7 @@ class LiveActorAppearance final : public ActorAppearance {
   }
 
   void PlayFallingDeathAnimation() override {
-    if (FindLiveAnimationHeader(actor_, kDeathAnimationProbe).status ==
-        AnimationHeaderStatus::kFound) {
+    if (LookupLiveActorAnimation(actor_, kDeathAnimationProbe).has_entry) {
       actor_.animation_locked = 0;
       PlayLiveActorAnimation(actor_.instance.slot, kFallingDeathAnimation, 0,
                              kDeathBlendFrames);

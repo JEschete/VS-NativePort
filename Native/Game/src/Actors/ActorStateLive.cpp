@@ -33,6 +33,7 @@
 #include "Actors/ModelInstance.hpp"
 #include "Actors/MotionRequestsLive.hpp"
 #include "Actors/Movement.hpp"
+#include "Actors/NativeAnimationLive.hpp"
 #include "Actors/SequencePlaybackLive.hpp"
 #include "Actors/Shadow.hpp"
 #include "Actors/SkeletonLive.hpp"
@@ -476,10 +477,8 @@ class LiveActorStateHost final : public ActorStateHost {
   bool HasAnimation(int id, int animation) override {
     VS::Actors::ActorRecord* record = LiveActorRecord(id, operation_);
     if (record == nullptr) return false;
-    std::uint16_t* header = nullptr;
     const Synced synced(*this);
-    static_cast<void>(FindLiveActorAnimationHeader(record, animation, &header));
-    return header != nullptr;
+    return LookupLiveActorAnimation(*record, animation).has_entry;
   }
   void ReleaseMovingPlatform(int platform) override {
     const Synced synced(*this);

@@ -18,8 +18,9 @@
 #include "Render/ModelGeometry.hpp"
 
 namespace VS::Content {
+struct SeqBank;
 struct SeqEvents;
-}
+}  // namespace VS::Content
 
 // The SEQ animation event script: native event records or the bounded legacy
 // byte script. Events play animations, sounds, weapon trails, texture
@@ -77,6 +78,8 @@ struct NativeEventCursor {
   // May alias a bank's event element; callbacks can replace the active bank.
   std::shared_ptr<const Content::SeqEvents> events;
   std::size_t event = 0;
+
+  bool operator==(const NativeEventCursor&) const = default;
 };
 
 using EventScript = std::variant<EventScriptPosition, NativeEventCursor>;

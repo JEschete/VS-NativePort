@@ -24,6 +24,7 @@
 #include "Actors/AppearanceLive.hpp"
 #include "Actors/ModelDrawingLive.hpp"
 #include "Actors/ModelRenderingLive.hpp"
+#include "Actors/NativeAnimationLive.hpp"
 #include "Actors/SequencePlaybackLive.hpp"
 #include "Actors/SkeletonLiveState.hpp"
 #include "Actors/TextureAnimationLive.hpp"
@@ -401,19 +402,20 @@ class LiveActorPreviewHost final : public ActorPreviewHost {
     if (record == nullptr) return;
     record->animation_id = static_cast<std::uint8_t>(animation);
     record->action_locked = 0;
-    std::uint16_t* length = nullptr;
-    record->animation_header =
-        Actors::FindLiveActorAnimationHeader(record, animation, &length);
-    record->animation_set =
-        static_cast<std::uint8_t>(VS::Actors::lastResolvedSequenceIndex);
+    const auto lookup = Actors::LookupLiveActorAnimation(*record, animation);
+    record->animation_header = static_cast<std::intptr_t>(lookup.bank);
+    record->animation_set = lookup.resolved_set;
+    if (auto* native = Actors::LiveNativeAnimation(*record)) {
+      native->selected = lookup.native_bank;
+    }
     // The original read the clip length through the header unchecked
     // (224.c:340).
-    if (length == nullptr) {
+    if (!lookup.has_entry) {
       Refuse("Ashley's equipment pose without the animation's header");
       record->animation_length = 0;
       return;
     }
-    record->animation_length = static_cast<std::int16_t>(*length);
+    record->animation_length = lookup.length;
   }
 
   void InitializePose(int slot) override {

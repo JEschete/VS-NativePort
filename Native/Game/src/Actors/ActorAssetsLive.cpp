@@ -35,6 +35,7 @@
 #include "Actors/AppearanceLive.hpp"
 #include "Actors/AppearanceLiveState.hpp"
 #include "Actors/ModelInstance.hpp"
+#include "Actors/NativeAnimationLive.hpp"
 #include "Actors/SequencePlaybackLive.hpp"
 #include "Actors/ShpModel.hpp"
 #include "Actors/SkeletonLive.hpp"
@@ -53,6 +54,7 @@
 #include "Content/DataStore.hpp"
 #include "Content/DiscQueue.hpp"
 #include "Content/EsqFile.hpp"
+#include "Content/SeqFile.hpp"
 #include "Content/ShpModelFiles.hpp"
 #include "Content/WepModelFiles.hpp"
 #include "Content/ZudFile.hpp"
@@ -893,12 +895,11 @@ VS::Render::TextureSlot* TextureSlotAt(AssetTextureTable table, int index) {
              : nullptr;
 }
 
-constexpr std::size_t kActorSequenceKindCount = 4;
-
 struct ActorResourceBinding {
   const Actors::ActorRecord* record = nullptr;
   ActorModelResourceRef model{};
   std::array<ActorSequenceResourceRef, kActorSequenceKindCount> sequences{};
+  std::unique_ptr<Actors::NativeAnimationInstance> animation{};
 };
 
 struct WeaponResourceBinding {
@@ -1713,12 +1714,18 @@ class LiveActorAssetHost final : public ActorAssetHost {
     auto& binding = Resources().actors[target];
     if (binding.record != record) binding = {.record = record};
     binding.sequences.at(static_cast<std::size_t>(kind)) = resource;
+    if (binding.animation) {
+      binding.animation->banks.at(static_cast<std::size_t>(kind)).reset();
+    }
     return resource ? Address(resource->Bytes().data()) : AssetAddress::kNone;
   }
   void ReleaseActorSequenceResource(int target,
                                     ActorSequenceKind kind) override {
     auto& binding = Resources().actors.at(static_cast<std::size_t>(target));
     auto& resource = binding.sequences.at(static_cast<std::size_t>(kind));
+    if (binding.record == ActorRecordAt(target) && binding.animation) {
+      binding.animation->banks.at(static_cast<std::size_t>(kind)).reset();
+    }
     if (binding.record == ActorRecordAt(target) && resource) {
       resource.reset();
       return;
@@ -2151,19 +2158,39 @@ ActorSequenceResources LiveActorSequenceResources(int slot) {
       .battle =
           binding
               .sequences[static_cast<std::size_t>(ActorSequenceKind::kBattle)],
-      .battle_model = actor->sequence_model_id};
+      .battle_model = actor->sequence_model_id,
+      .native_common =
+          binding.animation
+              ? binding.animation->banks.at(
+                    static_cast<std::size_t>(ActorSequenceKind::kCommon))
+              : nullptr,
+      .native_battle =
+          binding.animation
+              ? binding.animation->banks.at(
+                    static_cast<std::size_t>(ActorSequenceKind::kBattle))
+              : nullptr};
 }
 
 bool BindLiveActorSequenceResources(int slot,
                                     const ActorSequenceResources& resources) {
   LiveActorAssetHost host;
-  if (ActorAt(slot) == nullptr ||
+  const auto* record = ActorAt(slot);
+  if (record == nullptr || (resources.common && resources.native_common) ||
+      (resources.battle && resources.native_battle) ||
       (resources.common &&
        !RegisteredResource(resources.common, Resources().sequences)) ||
       (resources.battle &&
        !RegisteredResource(resources.battle, Resources().sequences))) {
     CountRefusal("actor sequence resources are no longer live", slot);
     return false;
+  }
+  for (const auto& bank : {resources.native_common, resources.native_battle}) {
+    if (!bank) continue;
+    const auto valid = ValidateSeqBank(*bank, record->instance.bone_count);
+    if (!valid || record->instance.bone_count > Actors::kMaxPoseBones) {
+      CountRefusal("native copied sequence is incompatible with actor", slot);
+      return false;
+    }
   }
   ActorAssetRecord actor = host.LoadActor(slot);
   const auto common = host.BindActorSequence(slot, ActorSequenceKind::kCommon,
@@ -2179,6 +2206,16 @@ bool BindLiveActorSequenceResources(int slot,
       resources.battle ? resources.battle->AnimationCount() : 0;
   actor.sequence_model_id = resources.battle_model;
   host.StoreActor(slot, actor);
+  if (resources.native_common &&
+      !Actors::BindLiveNativeSequence(slot, ActorSequenceKind::kCommon,
+                                      resources.native_common)) {
+    return false;
+  }
+  if (resources.native_battle &&
+      !Actors::BindLiveNativeSequence(slot, ActorSequenceKind::kBattle,
+                                      resources.native_battle)) {
+    return false;
+  }
   return true;
 }
 
@@ -2392,3 +2429,55 @@ VS::Actors::WeaponGeometryInstance* VS::Actors::LiveWeaponGeometry(
   }
   return nullptr;
 }
+
+namespace VS::Actors {
+NativeAnimationInstance* LiveNativeAnimation(const ActorRecord& actor) {
+  const auto slot = static_cast<std::size_t>(actor.instance.slot);
+  if (slot >= Content::Resources().actors.size()) return nullptr;
+  auto& binding = Content::Resources().actors[slot];
+  return binding.record == &actor &&
+                 Content::ActorAt(static_cast<int>(slot)) == &actor
+             ? binding.animation.get()
+             : nullptr;
+}
+
+bool BindLiveNativeSequence(int slot, Content::ActorSequenceKind kind,
+                            std::shared_ptr<const Content::SeqBank> bank) {
+  auto* actor = Content::ActorAt(slot);
+  const auto index = static_cast<std::size_t>(kind);
+  if (actor == nullptr || !bank || index >= Content::kActorSequenceKindCount ||
+      actor->instance.bone_count > kMaxPoseBones) {
+    Content::CountRefusal("native actor sequence binding", slot);
+    return false;
+  }
+  const auto valid =
+      Content::ValidateSeqBank(*bank, actor->instance.bone_count);
+  if (!valid) {
+    Core::Errorf("actors.sequence", "actor=%d native bank refused: %s", slot,
+                 valid.error().c_str());
+    return false;
+  }
+  auto& binding = Content::Resources().actors[slot];
+  if (binding.record != actor) binding = {.record = actor};
+  if (!binding.animation) {
+    binding.animation = std::make_unique<NativeAnimationInstance>();
+  }
+  binding.animation->banks[index] = std::move(bank);
+  binding.sequences[index].reset();
+  switch (kind) {
+    case Content::ActorSequenceKind::kEmbedded:
+      actor->owned_sequence = nullptr;
+      break;
+    case Content::ActorSequenceKind::kCommon:
+      actor->common_sequence = nullptr;
+      break;
+    case Content::ActorSequenceKind::kBattle:
+      actor->battle_sequence = nullptr;
+      break;
+    case Content::ActorSequenceKind::kSpecial:
+      actor->shared_sequences[kSpecialSharedSlot] = nullptr;
+      break;
+  }
+  return true;
+}
+}  // namespace VS::Actors

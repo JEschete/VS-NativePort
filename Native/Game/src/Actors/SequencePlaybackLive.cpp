@@ -16,6 +16,7 @@
 #include "Actors/Animation.hpp"
 #include "Actors/AnimationControlLive.hpp"
 #include "Actors/AnimationPoseLive.hpp"
+#include "Actors/NativeAnimationLive.hpp"
 #include "Actors/Shadow.hpp"
 #include "Core/Diagnostics.hpp"
 #include "Core/Gte.hpp"
@@ -139,14 +140,20 @@ bool ResolveClip(const VS::Actors::ActorRecord& actor, AnimationClip& clip,
 
 void ApplyLivePoseTracks(VS::Actors::ActorRecord& actor,
                          VS::Actors::AnimationPose& pose, TrackFrames frames) {
-  AnimationClip clip;
   const void* bank = nullptr;
-  if (!ResolveClip(actor, clip, bank)) {
-    return;
-  }
   SkeletalPose typed = LoadLiveSkeletalPose(pose);
-  const PoseTrackResult result =
-      ApplyPoseTracks(clip, actor.instance.bone_count, frames, typed);
+  PoseTrackResult result;
+  if (auto* native = LiveNativePose(actor, pose);
+      native != nullptr && native->bank) {
+    bank = native->bank.get();
+    result = ApplyNativePoseTracks(*native->bank, native->clip,
+                                   actor.instance.bone_count, frames, typed,
+                                   native->tracks);
+  } else {
+    AnimationClip clip;
+    if (!ResolveClip(actor, clip, bank)) return;
+    result = ApplyPoseTracks(clip, actor.instance.bone_count, frames, typed);
+  }
   StoreLiveSkeletalPose(typed, pose);
   if (result.moved) {
     SVECTOR& position = actor.instance.position;
@@ -369,12 +376,16 @@ void AdvanceLiveSkeletalAnimation(VS::Actors::ActorRecord& actor, int mode) {
 
 void BlendLiveActorPose(VS::Actors::AnimationPose& destination,
                         VS::Actors::AnimationPose& source, int bones, int frame,
-                        int frames) {
+                        int frames, VS::Actors::ActorRecord* actor) {
   PoseKeys keys = LoadLivePoseKeys(destination);
   const PoseKeys from = LoadLivePoseKeys(source);
   switch (BlendActorPose(keys, from, bones, frame, frames)) {
     case PoseBlend::kCopySource:
-      destination = source;
+      if (actor != nullptr) {
+        CopyLiveActorPose(*actor, destination, source);
+      } else {
+        destination = source;
+      }
       return;
     case PoseBlend::kHalfway:
       keys = LoadLivePoseKeys(destination);

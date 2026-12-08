@@ -147,7 +147,7 @@ constexpr int kLookLimit = 800;
     index = (limits.sequence_model_id - 1) * kSpecialClipsPerModel +
             kSpecialModelClipBase;
   }
-  if (index >= limits.special_entries) {
+  if (static_cast<std::size_t>(index) >= limits.special_entries) {
     return std::nullopt;
   }
   return index;
@@ -474,12 +474,12 @@ std::optional<AnimationEntry> SelectAnimationEntry(
   }
   if (animation_id >= kFirstBattleAnimation) {
     const int index = animation_id - kFirstBattleAnimation;
-    if (index >= limits.battle_entries) {
+    if (static_cast<std::size_t>(index) >= limits.battle_entries) {
       return std::nullopt;
     }
     return AnimationEntry{.bank = AnimationBank::kBattle, .index = index};
   }
-  if (animation_id >= limits.common_entries) {
+  if (static_cast<std::size_t>(animation_id) >= limits.common_entries) {
     return std::nullopt;
   }
   return AnimationEntry{.bank = AnimationBank::kCommon, .index = animation_id};

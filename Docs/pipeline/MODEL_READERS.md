@@ -138,10 +138,23 @@ table. They retain the existing dispatch operations, modes, wait/reload behavior
 impact searches and run budgets. Reloaded cursors retain their owning snapshot;
 invalid operands, missing owners and exhausted scripts report explicit stops.
 
-These are playback-core prerequisites for #199, not live actor adoption.
-Resource binding, animation selection, pose copying and cleanup still use the
-existing live adapters, whose event cursors remain byte-backed. The SEQ
-compatibility bridge remains open.
+The live actor adapters can bind these immutable banks through
+`BindLiveNativeSequence`. The existing exact-record asset binding owns the banks,
+selected snapshot and independent active/blend cursors, without putting
+nontrivial ownership into raw actor-record storage. Live selection, start,
+track stepping, event callback reloads and battle-window cursor restoration use
+the typed sources. Full pose copies retain the matching snapshot and independent
+cursors; vertex unwind uses the old bound clip and its length after a bank is
+replaced. Common/battle resource copies preserve the native definitions rather
+than publishing byte addresses. Invalid bindings leave existing resources intact;
+record release and reset retire the instance.
+
+This is a live playback prerequisite for #199, not a production asset-loading
+switch. Request producers still resolve legacy banks, and shared ESQ/work banks
+remain byte-backed. The native map count is not narrowed to the old container
+byte, but existing animation-ID, clip-map and frame-clock domains remain.
+Native live fixtures beyond motion-offset and map-count capacity do not establish
+authored enemy combat or body adoption. The SEQ compatibility bridge remains open.
 
 ## Typed mesh renderer handoff
 

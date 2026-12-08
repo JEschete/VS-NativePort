@@ -11,6 +11,7 @@
 #include "Content/ActorAssets.hpp"
 
 namespace VS::Content {
+struct SeqBank;
 
 // Immutable compiled resources consumed by the existing renderer and
 // playback adapters. Their format retirement remains EC-04-T-SHP/WEP/SEQ;
@@ -114,11 +115,14 @@ enum class ActorSequenceKind : std::uint8_t {
   kBattle,
   kSpecial
 };
+inline constexpr std::size_t kActorSequenceKindCount = 4;
 
 struct ActorSequenceResources {
   std::shared_ptr<const ActorSequenceResource> common;
   std::shared_ptr<const ActorSequenceResource> battle;
   std::uint8_t battle_model = 0;
+  std::shared_ptr<const SeqBank> native_common{};
+  std::shared_ptr<const SeqBank> native_battle{};
 };
 
 }  // namespace VS::Content

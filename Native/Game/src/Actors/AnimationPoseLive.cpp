@@ -24,6 +24,7 @@
 #include "Actors/ModelRenderingLive.hpp"
 #include "Actors/MotionRequestsLive.hpp"
 #include "Actors/Movement.hpp"
+#include "Actors/NativeAnimationLive.hpp"
 #include "Actors/SequencePlaybackLive.hpp"
 #include "Actors/SkeletonLiveState.hpp"
 #include "Actors/TextureAnimationLive.hpp"
@@ -31,6 +32,8 @@
 #include "Audio/ActorSoundLive.hpp"
 #include "Audio/SfxLive.hpp"
 #include "Battle/ActionAnimation.hpp"
+#include "Content/ActorAssetResources.hpp"
+#include "Content/SeqFile.hpp"
 #include "Core/Diagnostics.hpp"
 #include "Core/Math/MatrixLive.hpp"
 #include "Effects/BoneTrailLive.hpp"
@@ -344,13 +347,20 @@ bool EventPlaybackRunning() {
 class LiveEventHost final : public AnimationEventHost {
  public:
   LiveEventHost(VS::Actors::ActorRecord& actor, VS::Actors::AnimationPose& pose,
-                std::uint8_t* bound_bank)
+                std::uint8_t* bound_bank,
+                std::optional<std::uint16_t> bound_length = std::nullopt)
       : actor_(actor),
         pose_(pose),
         bound_bank_(bound_bank),
+        bound_length_(bound_length),
         id_(static_cast<int>(actor.instance.slot)) {}
 
   [[nodiscard]] std::optional<EventScript> Script() const override {
+    if (const auto* native = LiveNativePose(actor_, pose_);
+        native != nullptr && native->bank) {
+      return native->events ? std::optional<EventScript>(*native->events)
+                            : std::nullopt;
+    }
     const auto location = LocateInSequenceBank(pose_.event_script);
     if (!location) {
       return std::nullopt;
@@ -359,6 +369,17 @@ class LiveEventHost final : public AnimationEventHost {
                                .offset = location->offset};
   }
   void StoreCursor(const EventScript& script, std::uint16_t frame) override {
+    if (const auto* cursor = std::get_if<NativeEventCursor>(&script)) {
+      auto* native = LiveNativePose(actor_, pose_);
+      if (native == nullptr) {
+        ReportEventProblem(AnimationEventStatus::kNoScript, 0);
+        return;
+      }
+      native->events = *cursor;
+      pose_.event_script = nullptr;
+      pose_.next_event_frame = frame;
+      return;
+    }
     const auto* position = std::get_if<EventScriptPosition>(&script);
     if (position == nullptr) {
       ReportEventProblem(AnimationEventStatus::kNoScript, 0);
@@ -371,6 +392,7 @@ class LiveEventHost final : public AnimationEventHost {
     }
     pose_.event_script = bank + position->offset;
     pose_.next_event_frame = frame;
+    if (auto* native = LiveNativePose(actor_, pose_)) native->events.reset();
   }
   [[nodiscard]] std::uint16_t NextEventFrame() const override {
     return pose_.next_event_frame;
@@ -387,7 +409,8 @@ class LiveEventHost final : public AnimationEventHost {
 
   [[nodiscard]] int AnimationId() const override { return actor_.animation_id; }
   [[nodiscard]] std::uint16_t AnimationLength() const override {
-    return static_cast<std::uint16_t>(actor_.animation_length);
+    return bound_length_.value_or(
+        static_cast<std::uint16_t>(actor_.animation_length));
   }
   [[nodiscard]] bool EventFlag() const override {
     return actor_.animation_event_flag != 0;
@@ -565,6 +588,7 @@ class LiveEventHost final : public AnimationEventHost {
   VS::Actors::ActorRecord& actor_;
   VS::Actors::AnimationPose& pose_;
   std::uint8_t* bound_bank_;
+  std::optional<std::uint16_t> bound_length_;
   int id_;
 };
 
@@ -707,11 +731,14 @@ class LiveBlendHost final : public AnimationBlendHost {
   }
   void BlendTowardPose(BlendClock clock) override {
     BlendLiveActorPose(actor_.blend_pose, actor_.pose,
-                       actor_.instance.bone_count, clock.frame, clock.frames);
+                       actor_.instance.bone_count, clock.frame, clock.frames,
+                       &actor_);
     actor_.blend_pose.holding_last_frame = actor_.pose.holding_last_frame;
     actor_.blend_pose.reached_end = actor_.pose.reached_end;
   }
-  void CopyPoseToBlend() override { actor_.blend_pose = actor_.pose; }
+  void CopyPoseToBlend() override {
+    CopyLiveActorPose(actor_, actor_.blend_pose, actor_.pose);
+  }
   void UpdateMotion() override { UpdateLiveMotion(actor_, false); }
 
  private:
@@ -721,16 +748,31 @@ class LiveBlendHost final : public AnimationBlendHost {
 
 AnimationBankLimits LiveAnimationBankLimits(
     const VS::Actors::ActorRecord& actor) {
-  return {.bones = actor.instance.bone_count,
-          .slot = actor.instance.slot,
-          .model_id = actor.model_id,
-          .sequence_model_id = actor.sequence_model_id,
-          .common_entries = actor.common_entry_count,
-          .battle_entries = actor.common_animation_count,
-          .special_entries = actor.battle_animation_count,
-          .special_pitch =
-              std::bit_cast<std::uint8_t>(VS::Battle::specialActionPitch),
-          .shared_slot = VS::Actors::sharedSequenceBankIndex};
+  AnimationBankLimits limits{
+      .bones = actor.instance.bone_count,
+      .slot = actor.instance.slot,
+      .model_id = actor.model_id,
+      .sequence_model_id = actor.sequence_model_id,
+      .common_entries = actor.common_entry_count,
+      .battle_entries = actor.common_animation_count,
+      .special_entries = actor.battle_animation_count,
+      .special_pitch =
+          std::bit_cast<std::uint8_t>(VS::Battle::specialActionPitch),
+      .shared_slot = VS::Actors::sharedSequenceBankIndex};
+  if (const auto* native = LiveNativeAnimation(actor)) {
+    const auto count = [&](Content::ActorSequenceKind kind,
+                           std::size_t fallback) {
+      const auto& bank = native->banks.at(static_cast<std::size_t>(kind));
+      return bank ? bank->map.size() : fallback;
+    };
+    limits.common_entries =
+        count(Content::ActorSequenceKind::kCommon, limits.common_entries);
+    limits.battle_entries =
+        count(Content::ActorSequenceKind::kBattle, limits.battle_entries);
+    limits.special_entries =
+        count(Content::ActorSequenceKind::kSpecial, limits.special_entries);
+  }
+  return limits;
 }
 
 AnimationHeader FindLiveAnimationHeader(const VS::Actors::ActorRecord& actor,
@@ -764,6 +806,22 @@ int RunLiveAnimationEvents(VS::Actors::ActorRecord& actor,
 
 // decomp: BATTLE.PRG func_800AE47C (src/BATTLE/BATTLE.PRG/44F14.c:610)
 int RestartLiveAnimationEvents(VS::Actors::ActorRecord& actor) {
+  if (auto* native = LiveNativeAnimation(actor);
+      native != nullptr && native->pose.bank) {
+    const auto events = NativePoseEvents(native->pose);
+    if (!events) {
+      if (actor.vertices_displaced == 0) return 0;
+      VS::Core::Errorf(kChannel, "native pose cannot unwind without events");
+      return -1;
+    }
+    native->blend_pose = native->pose;
+    LiveEventHost host(actor, actor.blend_pose, nullptr,
+                       native->pose.bank->clips[native->pose.clip].length);
+    host.StoreCursor(*events, events->events->events.front().frame);
+    const LiveEventTables tables;
+    RunAnimationEvents(host, tables.View(), AnimationEventMode::kUnwind);
+    return 0;
+  }
   const std::optional<LiveBoundClip> bound = FindLiveBoundClip(actor);
   LiveEventHost host(actor, actor.blend_pose, bound ? bound->address : nullptr);
   const LiveEventTables tables;
@@ -827,6 +885,8 @@ void InitializeLiveActorAnimationPose(VS::Actors::ActorRecord* actor,
     return;
   }
   actor->vertices_displaced = 0;
+  if (InitializeLiveNativePose(*actor, *pose)) return;
+  if (auto* native = LiveNativePose(*actor, *pose)) *native = {};
   const LiveHeader found = FindLiveHeader(*actor, actor->animation_id);
   std::optional<AnimationClipRef> clip;
   if (found.header.status == AnimationHeaderStatus::kFound) {

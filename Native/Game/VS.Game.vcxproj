@@ -111,6 +111,7 @@
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <ClCompile Include="src\Actors\MovementCommands.cpp" />
+    <ClCompile Include="src\Actors\NativeAnimationLive.cpp" />
     <ClCompile Include="src\Actors\NativeSequencePlayback.cpp" />
     <ClCompile Include="src\Actors\RoomEnemyMemory.cpp" />
     <ClCompile Include="src\Actors\RoomEnemyMemoryLive.cpp">
@@ -1799,6 +1800,7 @@
     <ClInclude Include="include\Actors\MotionRequests.hpp" />
     <ClInclude Include="include\Actors\MotionRequestsLive.hpp" />
     <ClInclude Include="include\Actors\MovementCommand.hpp" />
+    <ClInclude Include="include\Actors\NativeAnimationLive.hpp" />
     <ClInclude Include="include\Actors\NativeSequencePlayback.hpp" />
     <ClInclude Include="include\Actors\RoomEnemyMemory.hpp" />
     <ClInclude Include="include\Actors\RoomEnemyMemoryLive.hpp" />

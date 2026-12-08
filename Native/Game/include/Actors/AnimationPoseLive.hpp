@@ -5,7 +5,7 @@
 #include <optional>
 
 #include "Actors/AnimationPose.hpp"
-#include "Legacy/Psx.hpp"
+#include "Core/Gte.hpp"
 
 namespace VS::Actors {
 struct ActorRecord;
