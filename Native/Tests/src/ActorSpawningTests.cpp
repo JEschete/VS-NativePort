@@ -6,6 +6,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -126,6 +127,42 @@ TEST_CASE("Actor handles validate and retire published identities",
   CHECK(handles.At(3) == actor);
   CHECK(handles.Remove(3, actor));
   CHECK(handles.Resolve(actor) == 0);
+}
+
+TEST_CASE("Room enemy identity is copied into the actor handle",
+          "[actors][actors-spawning]") {
+  actors::ActorInstanceTable handles;
+  std::string source_id = "enemy.training";
+  const SpawnedActor actor =
+      handles.Begin(3, 0x1000, kEquippedActor, false, {}, source_id);
+  REQUIRE(actor != SpawnedActor::kNone);
+  source_id = "enemy.changed";
+
+  const auto pending_identity = handles.EnemyIdentity(actor);
+  REQUIRE(pending_identity.has_value());
+  CHECK(*pending_identity == "enemy.training");
+  REQUIRE(handles.Publish(3, actor));
+  const auto published_identity = handles.EnemyIdentity(actor);
+  REQUIRE(published_identity.has_value());
+  CHECK(*published_identity == "enemy.training");
+}
+
+TEST_CASE("Retiring a room enemy actor clears its identity",
+          "[actors][actors-spawning]") {
+  actors::ActorInstanceTable handles;
+  const SpawnedActor actor =
+      handles.Begin(3, 0x1000, kEquippedActor, false, {}, "enemy.training");
+  REQUIRE(handles.Publish(3, actor));
+  REQUIRE(handles.Remove(3, actor));
+  CHECK_FALSE(handles.EnemyIdentity(actor).has_value());
+
+  const SpawnedActor replacement =
+      handles.Begin(3, 0x1000, kEquippedActor, false, {}, "enemy.replacement");
+  REQUIRE(replacement != SpawnedActor::kNone);
+  CHECK_FALSE(handles.EnemyIdentity(actor).has_value());
+  const auto replacement_identity = handles.EnemyIdentity(replacement);
+  REQUIRE(replacement_identity.has_value());
+  CHECK(*replacement_identity == "enemy.replacement");
 }
 
 TEST_CASE("Reused actor slots issue a new generation for the same address",
@@ -431,6 +468,7 @@ struct FakeSpawnHost final : actors::ActorSpawnHost {
   };
 
   std::vector<std::string> log;
+  std::string allocated_room_enemy_id;
   std::vector<SpawnRefusal> refusals;
   std::array<SpawnedActor, actors::kBattleActorSlots> table{};
   std::array<actors::SpawnedState, actors::kBattleActorSlots> states{};
@@ -513,6 +551,11 @@ struct FakeSpawnHost final : actors::ActorSpawnHost {
     const SpawnedActor actor = Handle(next_handle);
     next_handle += kHandleStride;
     return actor;
+  }
+  SpawnedActor AllocateRoomEnemy(ActorDefinition definition, std::size_t slot,
+                                 std::string_view enemy_id) override {
+    allocated_room_enemy_id = enemy_id;
+    return Allocate(definition, slot);
   }
   void DiscardUninstalled(SpawnedActor actor) override {
     discarded.push_back(actor);
@@ -1060,6 +1103,7 @@ TEST_CASE("A room spawn keeps the low bytes of its placement's fields",
   wide.drop = VS::Content::RoomItemDrop{.item = 0x1'0101, .amount = 0x1FF};
   wide.variant = 0x1AB;
   wide.combat_pose = 0x1CD;
+  wide.enemy_id = "enemy.native_training";
   const actors::RoomSpawn narrowed = actors::RoomSpawnOf(0x7F, wide);
   CHECK(narrowed.index == 0x7F);
   CHECK(narrowed.placement ==
@@ -1068,6 +1112,7 @@ TEST_CASE("A room spawn keeps the low bytes of its placement's fields",
   CHECK(narrowed.drop == actors::ItemDrop{.id = 0x101, .count = 0xFF});
   CHECK(narrowed.variant == 0xAB);
   CHECK(narrowed.combat_pose == 0xCD);
+  CHECK(narrowed.enemy_id == "enemy.native_training");
 }
 
 TEST_CASE("ZUD headers decode within their bytes",
@@ -1542,10 +1587,12 @@ TEST_CASE("A room enemy queues its ZUD parts in the original's order",
   FakeSpawnHost host;
   PrepareRoom(host);
   const actors::CharacterTemplate character = EnemyTemplate();
-  const actors::RoomSpawn spawn = EnemySpawn();
+  actors::RoomSpawn spawn = EnemySpawn();
+  spawn.enemy_id = "enemy.training";
   const SpawnedActor actor =
       actors::SpawnRoomEnemy(host, 3, spawn, character, 1);
   REQUIRE(actor == Handle(kFirstHandle));
+  CHECK(host.allocated_room_enemy_id == "enemy.training");
   CHECK(host.refusals.empty());
   const std::vector<ActorAssetRequest> expected = ExpectedRoomEnemyRequests();
   REQUIRE(host.requests.size() == expected.size());
@@ -2472,6 +2519,7 @@ VS::Content::RoomEnemyPlacement TypedRoomSpawn() {
   spawn.retain_after_defeat = true;
   spawn.variant = 7;
   spawn.combat_pose = 9;
+  spawn.enemy_id = "enemy.training";
   return spawn;
 }
 
@@ -2492,6 +2540,7 @@ void CheckRoomSpawn(const actors::RoomSpawn& room) {
   CHECK(room.facing == 1);
   CHECK(room.variant == 7);
   CHECK(room.combat_pose == 9);
+  CHECK(room.enemy_id == "enemy.training");
 }
 
 VS::Actors::RoomActorRecord LegacyRoomRecord() {
@@ -2789,8 +2838,9 @@ struct NativeActorStorageFixture {
     actors::actorRecords = saved_records;
     ai::actorAiStates = saved_ai;
   }
-  VS::Battle::Actor& Allocate(ActorDefinition definition) {
-    instance = actors::AllocateLiveActorInstance(definition, kSlot);
+  VS::Battle::Actor& Allocate(ActorDefinition definition,
+                              std::string_view enemy_id = {}) {
+    instance = actors::AllocateLiveActorInstance(definition, kSlot, enemy_id);
     auto* actor = actors::ResolveLiveActorInstance(instance);
     REQUIRE(actor != nullptr);
     if (actor == nullptr) throw std::logic_error("Actor allocation failed");
@@ -2814,6 +2864,21 @@ struct NativeActorStorageFixture {
   }
 };
 }  // namespace
+
+TEST_CASE("Live room enemy allocation owns its stable identity",
+          "[actors][actors-spawning][actor-storage]") {
+  NativeActorStorageFixture fixture;
+  fixture.Allocate(kEquippedActor, "enemy.training");
+  const SpawnedActor actor = fixture.instance;
+  {
+    const auto identity = actors::LiveActorEnemyIdentity(actor);
+    REQUIRE(identity.has_value());
+    CHECK(*identity == "enemy.training");
+  }
+
+  fixture.Discard();
+  CHECK_FALSE(actors::LiveActorEnemyIdentity(actor).has_value());
+}
 
 TEST_CASE("Native actor components do not overlap body and equipment state",
           "[actors][actors-spawning][actor-storage]") {

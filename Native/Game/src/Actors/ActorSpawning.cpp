@@ -550,7 +550,8 @@ RoomSpawn RoomSpawnOf(std::uint8_t index,
       .random_drop = drop(enemy.random_drop),
       .facing = static_cast<std::uint8_t>(enemy.disposition),
       .variant = static_cast<std::uint8_t>(enemy.variant),
-      .combat_pose = static_cast<std::uint8_t>(enemy.combat_pose)};
+      .combat_pose = static_cast<std::uint8_t>(enemy.combat_pose),
+      .enemy_id = enemy.enemy_id};
 }
 
 std::optional<ZudLayout> ParseZudHeader(std::span<const std::byte> file) {
@@ -1115,11 +1116,11 @@ SpawnedActor SpawnRoomEnemy(ActorSpawnHost& host, int actor_id,
     return SpawnedActor::kNone;
   }
 
-  const SpawnedActor actor =
-      host.Allocate({.shape = parts.second_body ? ActorShape::kSecondaryBody
-                                                : ActorShape::kEquipped,
-                     .model_id = character.model_id},
-                    slot);
+  const SpawnedActor actor = host.AllocateRoomEnemy(
+      {.shape = parts.second_body ? ActorShape::kSecondaryBody
+                                  : ActorShape::kEquipped,
+       .model_id = character.model_id},
+      slot, spawn.enemy_id);
   if (actor == SpawnedActor::kNone) {
     host.Refuse(SpawnRefusal::kAllocation);
     return SpawnedActor::kNone;

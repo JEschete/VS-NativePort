@@ -21,8 +21,10 @@ version 9 (`Extract/RoomConversion.hpp`) into `rooms\<slug>\`:
   without that table no room may hold a trap. Loot parts name their categories, damage types, costs and shapes
   and key their class, affinity and type ratings by name; each part lists the `difficulties` (`difficulty-0`,
   `normal`) that offer it, and the game always runs at `normal`. The weapon's name is text (§6.9 name markup). The
-  loaded placement record also retains the stable template id after resolving its local slot; direct MPD decoding
-  has only the source slot. An enemy placement names its spawn test on the story progress flag (`story_progress`),
+  loaded placement record also retains the stable template id after resolving its local slot, and production room
+  spawning carries it into the actor instance's owned identity until retirement; direct MPD decoding has only the
+  source slot. This does not yet replace legacy template spawning or subtype-based kill/bestiary behavior (#199).
+  An enemy placement names its spawn test on the story progress flag (`story_progress`),
   its AI `decision`, the group it `follows_group`, a `wander` that roams or keeps a centre and radius, and a
   `template_override` of the zone template's relation, hostility, flee and terrain settings; override bits set
   without the override flag are unread by the game and stay in the import. Placements and door entries give their

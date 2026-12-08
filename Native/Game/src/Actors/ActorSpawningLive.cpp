@@ -15,6 +15,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <string>
 #include <type_traits>
 #include <utility>
 
@@ -283,10 +284,11 @@ template <typename T>
 
 [[nodiscard]] SpawnedActor BeginActorAllocation(std::size_t slot,
                                                 VS::Battle::Actor* actor,
-                                                ActorDefinition definition) {
-  const SpawnedActor handle =
-      LiveActorHandles().Begin(slot, ActorAddress(actor), definition, true,
-                               ComponentsOf(*actor, definition.shape));
+                                                ActorDefinition definition,
+                                                std::string enemy_id) {
+  const SpawnedActor handle = LiveActorHandles().Begin(
+      slot, ActorAddress(actor), definition, true,
+      ComponentsOf(*actor, definition.shape), std::move(enemy_id));
   if (handle == SpawnedActor::kNone) {
     VS::Core::Memory::FreeLiveFromLowEnd(actor);
     WarnActorRefused("AllocateLiveActor",
@@ -384,6 +386,12 @@ class LiveActorSpawnHost final : public ActorSpawnHost {
   [[nodiscard]] SpawnedActor Allocate(ActorDefinition definition,
                                       std::size_t slot) override {
     return AllocateLiveActorInstance(definition, slot);
+  }
+
+  [[nodiscard]] SpawnedActor AllocateRoomEnemy(
+      ActorDefinition definition, std::size_t slot,
+      std::string_view enemy_id) override {
+    return AllocateLiveActorInstance(definition, slot, enemy_id);
   }
 
   void DiscardUninstalled(SpawnedActor actor) override {
@@ -1182,11 +1190,13 @@ LimbTemplate DecodeLimb(const VS::Actors::LimbInit& limb) {
 }  // namespace
 
 SpawnedActor AllocateLiveActorInstance(ActorDefinition definition,
-                                       std::size_t slot) {
+                                       std::size_t slot,
+                                       std::string_view enemy_id) {
   if (slot >= kSpawnActorSlots || SlotActor(slot) != nullptr) {
     WarnActorRefused("AllocateLiveActor", "actor slot is invalid or occupied");
     return SpawnedActor::kNone;
   }
+  std::string owned_enemy_id(enemy_id);
   switch (definition.shape) {
     case ActorShape::kAuxiliary: {
       auto* storage = AllocateInstanceStorage<ActorCore>();
@@ -1194,7 +1204,8 @@ SpawnedActor AllocateLiveActorInstance(ActorDefinition definition,
       auto& actor = storage->actor.actor;
       actor.stats = &storage->actor.stats;
       actor.model = reinterpret_cast<ModelInstance*>(&storage->gimmick);
-      return BeginActorAllocation(slot, &actor, definition);
+      return BeginActorAllocation(slot, &actor, definition,
+                                  std::move(owned_enemy_id));
     }
     case ActorShape::kEquipped: {
       auto* storage = AllocateInstanceStorage<ActorAllocation>();
@@ -1204,7 +1215,8 @@ SpawnedActor AllocateLiveActorInstance(ActorDefinition definition,
       actor.model = &storage->body.instance;
       actor.equipment_models[0] = &storage->model_slots[0];
       actor.equipment_models[1] = &storage->model_slots[1];
-      return BeginActorAllocation(slot, &actor, definition);
+      return BeginActorAllocation(slot, &actor, definition,
+                                  std::move(owned_enemy_id));
     }
     case ActorShape::kSecondaryBody: {
       auto* storage = AllocateInstanceStorage<SecondaryBodyAllocation>();
@@ -1213,11 +1225,16 @@ SpawnedActor AllocateLiveActorInstance(ActorDefinition definition,
       actor.stats = &storage->actor.stats;
       actor.model = &storage->body.instance;
       actor.second_body = &storage->second_body;
-      return BeginActorAllocation(slot, &actor, definition);
+      return BeginActorAllocation(slot, &actor, definition,
+                                  std::move(owned_enemy_id));
     }
   }
   WarnActorRefused("AllocateLiveActor", "native instance allocation failed");
   return SpawnedActor::kNone;
+}
+
+std::optional<std::string_view> LiveActorEnemyIdentity(SpawnedActor actor) {
+  return LiveActorHandles().EnemyIdentity(actor);
 }
 
 VS::Battle::Actor* ResolveLiveActorInstance(SpawnedActor actor) {

@@ -7,6 +7,7 @@
 #include <limits>
 #include <optional>
 #include <span>
+#include <string_view>
 
 #include "Actors/ActorInstances.hpp"
 #include "Actors/ActorRoster.hpp"
@@ -483,6 +484,8 @@ struct RoomSpawn {
   // The combat pose of an actor without an AI script, also
   // kept as the actor's spawn byte.
   std::uint8_t combat_pose = 0;
+  // Borrowed from the room placement; the actor owner copies it on allocation.
+  std::string_view enemy_id{};
 
   friend bool operator==(const RoomSpawn&, const RoomSpawn&) = default;
 };
@@ -753,6 +756,10 @@ class ActorSpawnHost {
   // model links and allocation kind set; kNone when the heap refuses.
   [[nodiscard]] virtual SpawnedActor Allocate(ActorDefinition definition,
                                               std::size_t slot) = 0;
+  // Allocates a room enemy and retains its stable identity with the instance.
+  [[nodiscard]] virtual SpawnedActor AllocateRoomEnemy(
+      ActorDefinition definition, std::size_t slot,
+      std::string_view enemy_id) = 0;
   [[nodiscard]] virtual bool SlotIsEmpty(std::size_t slot) const = 0;
   // Frees an unpublished actor after its requests settle, including its
   // auxiliary model. Other shapes release their parts before discarding.

@@ -5,6 +5,9 @@
 #include <cstdint>
 #include <limits>
 #include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
 
 namespace VS::Battle {
 struct Actor;
@@ -125,7 +128,8 @@ class ActorInstanceTable {
   [[nodiscard]] SpawnedActor Begin(std::size_t slot, std::uintptr_t address,
                                    ActorDefinition definition,
                                    bool owns_storage = false,
-                                   ActorInstanceComponents components = {}) {
+                                   ActorInstanceComponents components = {},
+                                   std::string enemy_id = {}) {
     if (slot >= entries_.size() || address == 0) {
       return SpawnedActor::kNone;
     }
@@ -137,6 +141,7 @@ class ActorInstanceTable {
     entry.address = address;
     entry.installed = false;
     entry.definition = definition;
+    entry.enemy_id = std::move(enemy_id);
     entry.removing = false;
     entry.owns_storage = owns_storage;
     entry.components = components;
@@ -193,6 +198,15 @@ class ActorInstanceTable {
       SpawnedActor actor) const {
     const Entry* entry = Find(actor);
     return entry != nullptr ? std::optional(entry->components) : std::nullopt;
+  }
+
+  // The stable room-enemy identity, valid only while its actor handle lives.
+  [[nodiscard]] std::optional<std::string_view> EnemyIdentity(
+      SpawnedActor actor) const {
+    const Entry* entry = Find(actor);
+    return entry != nullptr && !entry->enemy_id.empty()
+               ? std::optional<std::string_view>(entry->enemy_id)
+               : std::nullopt;
   }
 
   [[nodiscard]] Battle::Ai::ActorAiState* AiState(SpawnedActor actor) const {
@@ -327,6 +341,7 @@ class ActorInstanceTable {
     bool removing = false;
     bool owns_storage = false;
     ActorInstanceComponents components;
+    std::string enemy_id{};
     Battle::Ai::ActorAiState* ai_state = nullptr;
     std::uint64_t ai_generation = 0;
   };
@@ -395,6 +410,7 @@ class ActorInstanceTable {
     entry.removing = false;
     entry.owns_storage = false;
     entry.components = {};
+    std::string{}.swap(entry.enemy_id);
     entry.ai_state = nullptr;
     Advance(entry);
   }
