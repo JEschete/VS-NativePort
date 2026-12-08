@@ -142,6 +142,15 @@ output adapter; native sample ownership and keymap definitions remain open.
 
 ## Adoption boundary
 
+`Content::ReadModelSoundBankSource` is the import-only model-bank directory
+reader for SHP and ZUD bodies. It preserves sparse source slots, aliases to the
+same effect header, selectors, multiple program pairs and absent programs.
+Signed entry offsets and program roots are bounded against the complete model
+sound section; the next effect's header is not a program boundary. Malformed
+directories return an offset-bearing error without publishing a partial result.
+The original bytes remain model provenance. This reader does not decode events,
+resolve sample resources or create a native playback bank.
+
 These are [#199](https://github.com/JEschete/VS-NativePort/issues/199) /
 [#501](https://github.com/JEschete/VS-NativePort/issues/501) execution
 prerequisites, not a native event schema, sequence importer or owned sound-program
