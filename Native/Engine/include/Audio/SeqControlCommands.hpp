@@ -4,6 +4,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <span>
 
@@ -12,24 +13,25 @@
 // The sequencer's flow-control commands (the SoundVM loop, jump, call, tempo,
 // reverb, timer and end-of-track opcode handlers, SLUS_010.40/25AC.c:4989-
 // 6233) over typed copies of one channel's program position, its music layer
-// and the sound-effect voice scheduler. Program positions are byte offsets
-// into the sequence data the channel runs: a command whose operands or jump
-// target lie outside that data refuses and changes nothing.
+// and the sound-effect voice scheduler. Source commands decode byte operands
+// before sharing the resolved control-flow operations with native instructions.
+// Invalid operands or selected targets refuse without changing state.
 namespace VS::Audio::Seq {
 // The sequence data a channel's program positions index.
 using ProgramData = std::span<const std::uint8_t>;
 
-// A program position outside the sequence data the channel runs.
-inline constexpr std::uint32_t kOutsideProgram = 0xFFFFFFFFU;
+// Positions index bytes in a source program or instructions in a native
+// program.
+inline constexpr auto kOutsideProgram = std::numeric_limits<std::size_t>::max();
 inline constexpr std::size_t kLoopDepthCount = 4;
 inline constexpr std::uint16_t kLoopDepthMask = kLoopDepthCount - 1;
 
 // FSoundChannel's program counter, call return and loop stack.
 struct ProgramState {
-  std::uint32_t counter = kOutsideProgram;
-  std::array<std::uint32_t, kLoopDepthCount> loop_starts{
+  std::size_t counter = kOutsideProgram;
+  std::array<std::size_t, kLoopDepthCount> loop_starts{
       kOutsideProgram, kOutsideProgram, kOutsideProgram, kOutsideProgram};
-  std::uint32_t return_address = kOutsideProgram;
+  std::size_t return_address = kOutsideProgram;
   std::uint16_t step_counter = 0;
   std::array<std::uint16_t, kLoopDepthCount> loop_iterations{};
   std::array<std::int16_t, kLoopDepthCount> loop_step_snapshots{};
@@ -133,13 +135,15 @@ enum class ControlStatus : std::uint8_t {
   // The command would move the program counter, or start a program, outside
   // the sequence data.
   kTargetOutside,
+  // Resolved loop counts are positive; the source adapter expands zero to 256.
+  kInvalidLoopCount,
 };
 
 // Two sound-effect programs FE0B starts, as offsets into the sequence data,
 // with the command parameters the original passes.
 struct EmbeddedSoundEffect {
-  std::optional<std::uint32_t> first_program;
-  std::optional<std::uint32_t> second_program;
+  std::optional<std::size_t> first_program;
+  std::optional<std::size_t> second_program;
   std::uint32_t pan = 0;
   std::uint32_t volume = 0;
 
@@ -153,6 +157,25 @@ struct ControlResult {
 
   friend bool operator==(const ControlResult&, const ControlResult&) = default;
 };
+
+// Resolved positions use the same units as extent, without source operands.
+// Taken targets must be inside; fallthrough/return positions may equal the end.
+// Only the selected branch is validated. Refusals leave the state unchanged.
+ControlResult JumpProgram(ProgramState& state, std::size_t extent,
+                          std::size_t target);
+ControlResult BranchProgram(ProgramState& state, std::size_t extent, bool take,
+                            std::size_t target, std::size_t next);
+ControlResult CallProgram(ProgramState& state, std::size_t extent,
+                          std::size_t target, std::size_t next);
+ControlResult ReturnProgram(ProgramState& state, std::size_t extent);
+// The caller has already advanced counter to the loop's first instruction.
+void PushProgramLoop(ProgramState& state);
+ControlResult RepeatProgramLoop(ProgramState& state, std::size_t extent,
+                                std::uint16_t count, std::size_t next);
+ControlResult JumpProgramOnLoopPass(ProgramState& state, std::size_t extent,
+                                    std::uint16_t pass, std::size_t target,
+                                    std::size_t next, bool pop_loop);
+ControlResult RepeatProgramLoopForever(ProgramState& state, std::size_t extent);
 
 // Driver update flags the commands request
 // (FSoundDriverFlags.updateFlags, src/include/sound.h:240).

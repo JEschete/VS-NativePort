@@ -34,7 +34,7 @@ constexpr ControlResult Refused(ControlStatus status) {
 std::optional<ProgramData> ReadOperands(const ControlState& state,
                                         ProgramData program,
                                         std::size_t count) {
-  const std::uint32_t counter = state.program.counter;
+  const std::size_t counter = state.program.counter;
   if (counter > program.size() || program.size() - counter < count) {
     return std::nullopt;
   }
@@ -42,7 +42,7 @@ std::optional<ProgramData> ReadOperands(const ControlState& state,
 }
 
 // Whether an opcode can be read at `position`.
-bool Inside(ProgramData program, std::uint32_t position) {
+bool Inside(ProgramData program, std::size_t position) {
   return position < program.size();
 }
 
@@ -52,16 +52,26 @@ std::uint16_t Word(std::uint8_t low, std::uint8_t high) {
 
 // `origin` plus the signed little-endian offset `low`/`high` when the result
 // lies in the sequence data.
-std::optional<std::uint32_t> RelativeTarget(ProgramData program,
-                                            std::uint32_t origin,
-                                            std::uint8_t low,
-                                            std::uint8_t high) {
+std::optional<std::size_t> RelativeTarget(ProgramData program,
+                                          std::size_t origin, std::uint8_t low,
+                                          std::uint8_t high) {
   const auto offset = static_cast<std::int16_t>(Word(low, high));
-  const std::int64_t target = std::int64_t{origin} + offset;
-  if (target < 0 || !Inside(program, static_cast<std::uint32_t>(target))) {
+  std::size_t target = 0;
+  if (offset < 0) {
+    const auto distance = static_cast<std::size_t>(-std::int32_t{offset});
+    if (distance > origin) return std::nullopt;
+    target = origin - distance;
+  } else {
+    const auto distance = static_cast<std::size_t>(offset);
+    if (origin >= program.size() || distance >= program.size() - origin) {
+      return std::nullopt;
+    }
+    target = origin + distance;
+  }
+  if (!Inside(program, target)) {
     return std::nullopt;
   }
-  return static_cast<std::uint32_t>(target);
+  return target;
 }
 
 void ClearBits(std::int32_t& mask, std::uint32_t bits) {
@@ -93,9 +103,8 @@ void PopLoop(ProgramState& program) {
 }
 
 // Whether the loop on top of the stack is on its `pass`th iteration.
-bool OnLoopPass(const ProgramState& program, std::uint8_t pass) {
-  return std::uint32_t{program.loop_iterations[LoopDepth(program)]} + 1 ==
-         TickCount(pass);
+bool OnLoopPass(const ProgramState& program, std::uint16_t pass) {
+  return std::uint32_t{program.loop_iterations[LoopDepth(program)]} + 1 == pass;
 }
 
 // Jumps by the offset after FE08/FE09's pass count on the selected pass.
@@ -104,23 +113,19 @@ ControlResult JumpOnPass(ControlState& state, ProgramData program,
   const auto operands = ReadOperands(state, program, kLoopPassOperands);
   if (!operands) return Refused(ControlStatus::kTruncated);
   ProgramState& position = state.program;
-  if (!OnLoopPass(position, (*operands)[0])) {
-    position.counter += kLoopPassOperands;
-    return {};
-  }
   const auto target = RelativeTarget(program, position.counter + 1,
                                      (*operands)[1], (*operands)[2]);
-  if (!target) return Refused(ControlStatus::kTargetOutside);
-  position.counter = *target;
-  if (pop_loop) PopLoop(position);
-  return {};
+  return JumpProgramOnLoopPass(position, program.size(),
+                               TickCount((*operands)[0]),
+                               target.value_or(kOutsideProgram),
+                               position.counter + kLoopPassOperands, pop_loop);
 }
 
 // Returns to the top loop's start with the step counter it saved.
-ControlResult ReturnToLoopStart(ProgramState& program, ProgramData data,
+ControlResult ReturnToLoopStart(ProgramState& program, std::size_t extent,
                                 std::uint16_t iterations) {
   const std::uint16_t depth = LoopDepth(program);
-  if (!Inside(data, program.loop_starts[depth])) {
+  if (program.loop_starts[depth] >= extent) {
     return Refused(ControlStatus::kTargetOutside);
   }
   program.loop_iterations[depth] = iterations;
@@ -132,14 +137,91 @@ ControlResult ReturnToLoopStart(ProgramState& program, ProgramData data,
 
 // A program offset FE0B names: zero names no program, anything else counts
 // from the end of its own two bytes.
-std::optional<std::optional<std::uint32_t>> EmbeddedProgram(
-    ProgramData program, std::uint32_t position, std::uint16_t offset) {
-  if (offset == 0) return std::optional<std::uint32_t>{};
-  const std::uint32_t target = position + offset + kEmbeddedOffsetBias;
-  if (!Inside(program, target)) return std::nullopt;
-  return std::optional<std::uint32_t>{target};
+std::optional<std::optional<std::size_t>> EmbeddedProgram(
+    ProgramData program, std::size_t position, std::uint16_t offset) {
+  if (offset == 0) return std::optional<std::size_t>{};
+  if (position > program.size() ||
+      program.size() - position <= kEmbeddedOffsetBias ||
+      offset >= program.size() - position - kEmbeddedOffsetBias) {
+    return std::nullopt;
+  }
+  return std::optional<std::size_t>{position + offset + kEmbeddedOffsetBias};
 }
 }  // namespace
+
+ControlResult JumpProgram(ProgramState& state, std::size_t extent,
+                          std::size_t target) {
+  if (target >= extent) return Refused(ControlStatus::kTargetOutside);
+  state.counter = target;
+  return {};
+}
+
+ControlResult BranchProgram(ProgramState& state, std::size_t extent, bool take,
+                            std::size_t target, std::size_t next) {
+  if (take) return JumpProgram(state, extent, target);
+  if (next > extent || next == kOutsideProgram) {
+    return Refused(ControlStatus::kTargetOutside);
+  }
+  state.counter = next;
+  return {};
+}
+
+ControlResult CallProgram(ProgramState& state, std::size_t extent,
+                          std::size_t target, std::size_t next) {
+  if (target >= extent || next > extent || next == kOutsideProgram) {
+    return Refused(ControlStatus::kTargetOutside);
+  }
+  state.return_address = next;
+  state.counter = target;
+  return {};
+}
+
+ControlResult ReturnProgram(ProgramState& state, std::size_t extent) {
+  return JumpProgram(state, extent, state.return_address);
+}
+
+void PushProgramLoop(ProgramState& state) {
+  state.loop_depth =
+      static_cast<std::uint16_t>((state.loop_depth + 1) & kLoopDepthMask);
+  state.loop_starts[state.loop_depth] = state.counter;
+  state.loop_iterations[state.loop_depth] = 0;
+  state.loop_step_snapshots[state.loop_depth] =
+      static_cast<std::int16_t>(state.step_counter);
+}
+
+ControlResult RepeatProgramLoop(ProgramState& state, std::size_t extent,
+                                std::uint16_t count, std::size_t next) {
+  if (count == 0) return Refused(ControlStatus::kInvalidLoopCount);
+  const std::uint16_t depth = LoopDepth(state);
+  const auto iterations =
+      static_cast<std::uint16_t>(state.loop_iterations[depth] + 1);
+  if (iterations != count) {
+    return ReturnToLoopStart(state, extent, iterations);
+  }
+  const ControlResult result = BranchProgram(state, extent, false, 0, next);
+  if (result.status != ControlStatus::kApplied) return result;
+  state.loop_iterations[depth] = iterations;
+  PopLoop(state);
+  return {};
+}
+
+ControlResult JumpProgramOnLoopPass(ProgramState& state, std::size_t extent,
+                                    std::uint16_t pass, std::size_t target,
+                                    std::size_t next, bool pop_loop) {
+  if (pass == 0) return Refused(ControlStatus::kInvalidLoopCount);
+  const bool take = OnLoopPass(state, pass);
+  const ControlResult result = BranchProgram(state, extent, take, target, next);
+  if (result.status != ControlStatus::kApplied) return result;
+  if (take && pop_loop) PopLoop(state);
+  return {};
+}
+
+ControlResult RepeatProgramLoopForever(ProgramState& state,
+                                       std::size_t extent) {
+  const auto iterations =
+      static_cast<std::uint16_t>(state.loop_iterations[LoopDepth(state)] + 1);
+  return ReturnToLoopStart(state, extent, iterations);
+}
 
 // decomp: SLUS_010.40 SoundVM_A0_FinishChannel (src/SLUS_010.40/25AC.c:5203)
 ControlResult FinishChannel(ControlState& state, ProgramData /*program*/,
@@ -261,8 +343,7 @@ ControlResult JumpRelative(ControlState& state, ProgramData program,
   const auto target = RelativeTarget(program, state.program.counter,
                                      (*operands)[0], (*operands)[1]);
   if (!target) return Refused(ControlStatus::kTargetOutside);
-  state.program.counter = *target;
-  return {};
+  return JumpProgram(state.program, program.size(), *target);
 }
 
 // decomp: SLUS_010.40 SoundVM_FE07_JumpRelativeWithThreshold
@@ -271,15 +352,12 @@ ControlResult JumpAtThreshold(ControlState& state, ProgramData program,
                               std::uint32_t /*voice_bit*/) {
   const auto operands = ReadOperands(state, program, kRelativeJumpOperands + 1);
   if (!operands) return Refused(ControlStatus::kTruncated);
-  if (state.layer.jump_threshold < (*operands)[0]) {
-    state.program.counter += kRelativeJumpOperands + 1;
-    return {};
-  }
   const auto target = RelativeTarget(program, state.program.counter + 1,
                                      (*operands)[1], (*operands)[2]);
-  if (!target) return Refused(ControlStatus::kTargetOutside);
-  state.program.counter = *target;
-  return {};
+  return BranchProgram(state.program, program.size(),
+                       state.layer.jump_threshold >= (*operands)[0],
+                       target.value_or(kOutsideProgram),
+                       state.program.counter + kRelativeJumpOperands + 1);
 }
 
 // decomp: SLUS_010.40 SoundVM_FE0E_CallRelativeOffset
@@ -291,19 +369,14 @@ ControlResult CallRelative(ControlState& state, ProgramData program,
   const auto target = RelativeTarget(program, state.program.counter,
                                      (*operands)[0], (*operands)[1]);
   if (!target) return Refused(ControlStatus::kTargetOutside);
-  state.program.return_address = state.program.counter + kRelativeJumpOperands;
-  state.program.counter = *target;
-  return {};
+  return CallProgram(state.program, program.size(), *target,
+                     state.program.counter + kRelativeJumpOperands);
 }
 
 // decomp: SLUS_010.40 SoundVM_FE0F_Return (src/SLUS_010.40/25AC.c:5333)
 ControlResult ReturnFromCall(ControlState& state, ProgramData program,
                              std::uint32_t /*voice_bit*/) {
-  if (!Inside(program, state.program.return_address)) {
-    return Refused(ControlStatus::kTargetOutside);
-  }
-  state.program.counter = state.program.return_address;
-  return {};
+  return ReturnProgram(state.program, program.size());
 }
 
 // decomp: SLUS_010.40 SoundVM_FE0C_unk (src/SLUS_010.40/25AC.c:5430)
@@ -339,13 +412,7 @@ ControlResult ResetVoiceAllocationStart(ControlState& state,
 // decomp: SLUS_010.40 SoundVM_C8_LoopPoint (src/SLUS_010.40/25AC.c:6059)
 ControlResult PushLoop(ControlState& state, ProgramData /*program*/,
                        std::uint32_t /*voice_bit*/) {
-  ProgramState& program = state.program;
-  program.loop_depth =
-      static_cast<std::uint16_t>((program.loop_depth + 1) & kLoopDepthMask);
-  program.loop_starts[program.loop_depth] = program.counter;
-  program.loop_iterations[program.loop_depth] = 0;
-  program.loop_step_snapshots[program.loop_depth] =
-      static_cast<std::int16_t>(program.step_counter);
+  PushProgramLoop(state.program);
   return {};
 }
 
@@ -354,17 +421,9 @@ ControlResult RepeatLoop(ControlState& state, ProgramData program,
                          std::uint32_t /*voice_bit*/) {
   const auto operands = ReadOperands(state, program, 1);
   if (!operands) return Refused(ControlStatus::kTruncated);
-  ProgramState& position = state.program;
-  const std::uint16_t depth = LoopDepth(position);
-  const auto iterations =
-      static_cast<std::uint16_t>(position.loop_iterations[depth] + 1);
-  if (iterations != TickCount((*operands)[0])) {
-    return ReturnToLoopStart(position, program, iterations);
-  }
-  position.loop_iterations[depth] = iterations;
-  ++position.counter;
-  PopLoop(position);
-  return {};
+  return RepeatProgramLoop(state.program, program.size(),
+                           TickCount((*operands)[0]),
+                           state.program.counter + 1);
 }
 
 // decomp: SLUS_010.40 SoundVM_FE08_JumpOnNthLoopPass
@@ -384,10 +443,7 @@ ControlResult ExitLoopOnPass(ControlState& state, ProgramData program,
 // decomp: SLUS_010.40 SoundVM_CA_LoopInf (src/SLUS_010.40/25AC.c:6145)
 ControlResult RepeatLoopForever(ControlState& state, ProgramData program,
                                 std::uint32_t /*voice_bit*/) {
-  ProgramState& position = state.program;
-  const auto iterations = static_cast<std::uint16_t>(
-      position.loop_iterations[LoopDepth(position)] + 1);
-  return ReturnToLoopStart(position, program, iterations);
+  return RepeatProgramLoopForever(state.program, program.size());
 }
 
 // decomp: SLUS_010.40 SoundVM_FE15_unk (src/SLUS_010.40/25AC.c:6199)
@@ -422,7 +478,7 @@ ControlResult PlayEmbeddedSoundEffect(ControlState& state, ProgramData program,
                                       std::uint32_t /*voice_bit*/) {
   const auto operands = ReadOperands(state, program, kEmbeddedOperands);
   if (!operands) return Refused(ControlStatus::kTruncated);
-  const std::uint32_t counter = state.program.counter;
+  const std::size_t counter = state.program.counter;
   const auto first =
       EmbeddedProgram(program, counter, Word((*operands)[0], (*operands)[1]));
   const auto second = EmbeddedProgram(program, counter + 2,

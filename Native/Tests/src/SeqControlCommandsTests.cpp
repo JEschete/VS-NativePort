@@ -43,7 +43,7 @@ std::array<std::uint8_t, sizeof...(Values)> Bytes(Values... values) {
   return {static_cast<std::uint8_t>(values)...};
 }
 
-ControlState AtCounter(std::uint32_t counter) {
+ControlState AtCounter(std::size_t counter) {
   ControlState state;
   state.program.counter = counter;
   return state;
@@ -122,9 +122,8 @@ TEST_CASE("Commands refuse a sequence that ends inside their operands",
   program.fill(1);
   for (const OperandCommand& entry : kOperandCommands) {
     CAPTURE(entry.name);
-    const auto short_by_one =
-        static_cast<std::uint32_t>(program.size() - entry.operands + 1);
-    for (const std::uint32_t counter : {short_by_one, kOutsideProgram}) {
+    const std::size_t short_by_one = program.size() - entry.operands + 1;
+    for (const std::size_t counter : {short_by_one, kOutsideProgram}) {
       ControlState state = AtCounter(counter);
       state.layer.jump_threshold = 0xFF;
       const ControlState before = state;
@@ -281,6 +280,104 @@ TEST_CASE("Endless loops return to the loop start only inside the sequence",
   CHECK(Seq::RepeatLoop(state, Bytes(5), kChannelBit) == kTruncated);
   state.program.counter = 0;
   CHECK(Seq::RepeatLoop(state, Bytes(5), kChannelBit) == kTargetOutside);
+}
+
+TEST_CASE("Resolved sound calls retain native-sized instruction positions",
+          "[audio-seq-control][native-sound-flow][audio]") {
+  constexpr std::size_t kStart = std::size_t{1} << 33;
+  constexpr std::size_t kExtent = kStart + 20;
+  Seq::ProgramState state;
+  CHECK(Seq::JumpProgram(state, kExtent, kStart + 3) == kApplied);
+  CHECK(state.counter == kStart + 3);
+  CHECK(Seq::CallProgram(state, kExtent, kStart + 10, kStart + 4) == kApplied);
+  CHECK(state.counter == kStart + 10);
+  CHECK(state.return_address == kStart + 4);
+  CHECK(Seq::ReturnProgram(state, kExtent) == kApplied);
+  CHECK(state.counter == kStart + 4);
+}
+
+TEST_CASE("Resolved sound jumps and calls refuse without changing state",
+          "[audio-seq-control][native-sound-flow][audio]") {
+  Seq::ProgramState state{.counter = 3, .return_address = 2};
+  const Seq::ProgramState before = state;
+  for (const std::size_t target : {std::size_t{8}, kOutsideProgram}) {
+    CHECK(Seq::JumpProgram(state, 8, target) == kTargetOutside);
+    CHECK(state == before);
+    CHECK(Seq::CallProgram(state, 8, target, 4) == kTargetOutside);
+    CHECK(state == before);
+  }
+  CHECK(Seq::CallProgram(state, 8, 1, 9) == kTargetOutside);
+  CHECK(state == before);
+}
+
+TEST_CASE("Resolved sound branches validate only the selected continuation",
+          "[audio-seq-control][native-sound-flow][audio]") {
+  Seq::ProgramState state{.counter = 3};
+  CHECK(Seq::BranchProgram(state, 8, false, kOutsideProgram, 8) == kApplied);
+  CHECK(state.counter == 8);
+  const Seq::ProgramState before = state;
+  CHECK(Seq::BranchProgram(state, 8, true, kOutsideProgram, 4) ==
+        kTargetOutside);
+  CHECK(state == before);
+  CHECK(Seq::CallProgram(state, 8, 2, 8) == kApplied);
+  CHECK(Seq::ReturnProgram(state, 8) == kTargetOutside);
+  CHECK(state.counter == 2);
+}
+
+TEST_CASE("Resolved sound loops retain wide starts and expanded pass counts",
+          "[audio-seq-control][native-sound-flow][audio]") {
+  constexpr std::size_t kStart = std::size_t{1} << 33;
+  constexpr std::size_t kExtent = kStart + 20;
+  Seq::ProgramState state{
+      .counter = kStart + 3, .step_counter = 9, .loop_depth = 3};
+  Seq::PushProgramLoop(state);
+  CHECK(state.loop_depth == 0);
+  state.counter = kStart + 8;
+  state.step_counter = 42;
+  CHECK(Seq::RepeatProgramLoop(state, kExtent, 1000, kStart + 10) == kApplied);
+  CHECK(state.counter == kStart + 3);
+  CHECK(state.step_counter == 9);
+  CHECK(state.loop_iterations[0] == 1);
+  state.loop_iterations[0] = 999;
+  CHECK(Seq::RepeatProgramLoop(state, kExtent, 1000, kStart + 10) == kApplied);
+  CHECK(state.counter == kStart + 10);
+  CHECK(state.loop_depth == 3);
+}
+
+TEST_CASE("Resolved loop-pass jumps pop only a successfully taken branch",
+          "[audio-seq-control][native-sound-flow][audio]") {
+  constexpr std::size_t kStart = std::size_t{1} << 33;
+  constexpr std::size_t kExtent = kStart + 20;
+  Seq::ProgramState state{.counter = kStart, .loop_depth = 2};
+  state.loop_iterations[2] = 499;
+  CHECK(Seq::JumpProgramOnLoopPass(state, kExtent, 501, kOutsideProgram,
+                                   kStart + 3, true) == kApplied);
+  CHECK(state.counter == kStart + 3);
+  CHECK(state.loop_depth == 2);
+  CHECK(Seq::JumpProgramOnLoopPass(state, kExtent, 500, kStart + 7,
+                                   kOutsideProgram, true) == kApplied);
+  CHECK(state.counter == kStart + 7);
+  CHECK(state.loop_depth == 1);
+  const Seq::ProgramState before = state;
+  CHECK(
+      Seq::JumpProgramOnLoopPass(state, kExtent, 0, kStart, kStart + 1, true) ==
+      Refused(ControlStatus::kInvalidLoopCount));
+  CHECK(state == before);
+}
+
+TEST_CASE("Resolved loop refusals preserve cursors and the loop stack",
+          "[audio-seq-control][native-sound-flow][audio]") {
+  Seq::ProgramState state{.counter = 3, .step_counter = 9, .loop_depth = 2};
+  const Seq::ProgramState before = state;
+  CHECK(Seq::RepeatProgramLoop(state, 8, 2, 4) == kTargetOutside);
+  CHECK(state == before);
+  CHECK(Seq::RepeatProgramLoopForever(state, 8) == kTargetOutside);
+  CHECK(state == before);
+  CHECK(Seq::RepeatProgramLoop(state, 8, 0, 4) ==
+        Refused(ControlStatus::kInvalidLoopCount));
+  CHECK(state == before);
+  CHECK(Seq::RepeatProgramLoop(state, 8, 1, 9) == kTargetOutside);
+  CHECK(state == before);
 }
 
 namespace {

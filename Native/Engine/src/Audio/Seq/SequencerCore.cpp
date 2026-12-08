@@ -341,7 +341,7 @@ class Lookahead {
       : state_(state),
         program_(host.Program()),
         tables_(host.Tables()),
-        position_(state.program.counter),
+        position_(static_cast<std::int64_t>(state.program.counter)),
         top_(LoopTop(state.program)) {}
 
   std::optional<std::uint8_t> Run() {
@@ -419,7 +419,8 @@ class Lookahead {
         return Scan::kNext;
       case kRepeatLoopForeverOpcode:
         if ((state_.channel.update_flags & kStopAtEndlessLoop) == 0) {
-          position_ = state_.program.loop_starts[top_];
+          position_ =
+              static_cast<std::int64_t>(state_.program.loop_starts[top_]);
           return Scan::kNext;
         }
         break;
@@ -452,7 +453,7 @@ class Lookahead {
       case kJumpAtThresholdOpcode:
         return JumpAtThreshold();
       case kReturnFromCallOpcode:
-        position_ = state_.program.return_address;
+        position_ = static_cast<std::int64_t>(state_.program.return_address);
         return Scan::kNext;
       case kFinishOnReplacementOpcode:
         ++position_;
@@ -506,7 +507,7 @@ class Lookahead {
       ++position_;
       PopLoop();
     } else {
-      position_ = state_.program.loop_starts[top_];
+      position_ = static_cast<std::int64_t>(state_.program.loop_starts[top_]);
     }
     return Scan::kNext;
   }
@@ -654,17 +655,16 @@ std::optional<std::uint32_t> Ran(StepHost& host, CommandOutcome outcome,
 // The operand byte after the opcode at `at`; when the data ends first the
 // counter stays at the opcode.
 std::optional<std::uint8_t> OperandAfter(ProgramState& program,
-                                         ProgramData data, std::uint32_t at) {
-  const std::uint64_t operand = std::uint64_t{at} + 1;
-  if (operand >= data.size()) {
+                                         ProgramData data, std::size_t at) {
+  if (at >= data.size() || data.size() - at <= 1) {
     program.counter = at;
     return std::nullopt;
   }
-  return data[static_cast<std::size_t>(operand)];
+  return data[at + 1];
 }
 
 std::optional<std::uint32_t> RunExtended(StepState& state, StepHost& host,
-                                         ProgramData data, std::uint32_t at,
+                                         ProgramData data, std::size_t at,
                                          std::uint32_t channel_bit) {
   ProgramState& program = state.program;
   const auto opcode = OperandAfter(program, data, at);
@@ -684,7 +684,7 @@ std::optional<std::uint32_t> RunNextCommand(StepState& state, StepHost& host,
                                             std::uint32_t channel_bit) {
   ProgramState& program = state.program;
   const ProgramData data = host.Program();
-  const std::uint32_t at = program.counter;
+  const std::size_t at = program.counter;
   if (at >= data.size()) return Refused(host, StepRefusal::kOpcodeOutside);
   std::uint32_t step = data[at];
   program.counter = at + 1;

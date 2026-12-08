@@ -295,8 +295,7 @@ LoadResult LoadMusicSequence(
       const std::size_t start = offset_at + U16At(sequence, offset_at);
       offset_at += kChannelOffsetBytes;
       record.idle = start >= sequence.size();
-      record.program.counter =
-          record.idle ? kOutsideProgram : static_cast<std::uint32_t>(start);
+      record.program.counter = record.idle ? kOutsideProgram : start;
       if (record.idle) result.channels_outside |= bit;
       StartChannel(record, (header->allocated_voice_mask & bit) != 0,
                    first_instrument);

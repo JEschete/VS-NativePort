@@ -51,6 +51,8 @@ const char* RefusalReason(ControlStatus status) {
       return "the program memory ends inside its operands";
     case ControlStatus::kTargetOutside:
       return "the target lies outside the program memory";
+    case ControlStatus::kInvalidLoopCount:
+      return "a resolved loop count must be positive";
     case ControlStatus::kApplied:
       break;
   }
@@ -92,7 +94,7 @@ void StoreControlState(VS::Audio::SeqChannel& channel,
 
 // The legacy pointer to `program`, or none.
 std::uint8_t* ProgramPointer(const LiveProgramMemory& memory,
-                             const std::optional<std::uint32_t>& program) {
+                             const std::optional<std::size_t>& program) {
   if (!program || *program >= memory.size) return nullptr;
   return memory.base + *program;
 }

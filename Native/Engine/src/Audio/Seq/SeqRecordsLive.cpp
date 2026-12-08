@@ -525,18 +525,18 @@ std::optional<LiveProgramMemory> Containing(std::uint8_t* address,
 }
 
 // The offset of `pointer` in `memory`; its end is a position too.
-std::uint32_t OffsetOf(const std::uint8_t* pointer,
-                       const LiveProgramMemory& memory) {
+std::size_t OffsetOf(const std::uint8_t* pointer,
+                     const LiveProgramMemory& memory) {
   const std::less<const std::uint8_t*> before;
   if (pointer == nullptr || memory.base == nullptr ||
       before(pointer, memory.base) ||
       before(memory.base + memory.size, pointer)) {
     return kOutsideProgram;
   }
-  return static_cast<std::uint32_t>(pointer - memory.base);
+  return static_cast<std::size_t>(pointer - memory.base);
 }
 
-void StorePosition(std::uint8_t*& pointer, std::uint32_t offset,
+void StorePosition(std::uint8_t*& pointer, std::size_t offset,
                    const LiveProgramMemory& memory) {
   if (offset == kOutsideProgram || memory.base == nullptr ||
       offset > memory.size) {
@@ -562,7 +562,7 @@ ProgramData LiveProgramMemory::View() const {
 }
 
 LiveProgramMemory LiveProgramMemory::From(std::uint8_t* start) const {
-  const std::uint32_t offset = OffsetOf(start, *this);
+  const std::size_t offset = OffsetOf(start, *this);
   if (offset == kOutsideProgram) return {};
   return {start, size - offset};
 }

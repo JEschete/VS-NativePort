@@ -14,6 +14,12 @@ The game plays music and sound effects by sequencing sampled instruments at runt
 | Index (planned) | `catalogs\music.json`, `catalogs\sfx.json` | Semantic IDs with original track/SE provenance. |
 
 - The semantic event schema/round-trip encoder remains planned, not implemented by the sample importer.
+- **Resolved flow:** jumps, calls, returns and loops share operations over native-sized positions; byte commands
+  remain decoding adapters. Refusals preserve state; only selected targets must be valid. Loop counts are positive
+  16-bit values (source zero expands to 256); the wrapping four-entry stack and step/iteration widths are unchanged.
+  This [#199](https://github.com/JEschete/VS-NativePort/issues/199) /
+  [#501](https://github.com/JEschete/VS-NativePort/issues/501) prerequisite is not a native event decoder or owned
+  sound-program binding.
 - **Bank import:** `VS.Extract banks Native\data` (also called by `extract`) converts every bank through the
   `wave-bank` converter; one-byte zero files are placeholders (unused bank slots) that it and the runtime skip.
   Each bank is a manifest output (`audio.bank.<wave file>`) listing its `bank.json`, `.wav` and `.sfz` files with
