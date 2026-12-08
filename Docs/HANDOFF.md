@@ -2,7 +2,7 @@
 
 ## Current revision and work
 
-Native implementation revision: `a8ffa32a39d289a193a53aeec18d062e302b2649`.
+Native implementation revision: `29cebf0f44d9d12a53884eee80786f2cb553ff7b`.
 The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including blockers.
 It remains open; a verified adoption slice is not completion.
@@ -34,21 +34,30 @@ reloads, battle-window cursor restoration and old-bound vertex unwind use those
 snapshots. Common/battle resource copies preserve native definitions. Record
 release and reset retire the instance without adding ownership to raw actor
 storage. The [event-core checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7511270495)
-and subsequent [live-binding evidence](https://github.com/JEschete/VS-NativePort/issues/199)
+and [live-binding evidence](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7512025147)
 record the bounded handoffs; see [model readers](pipeline/MODEL_READERS.md).
 
-This is not the production sequence-loading switch. Request producers still
-resolve byte banks, and shared ESQ/work banks remain byte-backed. Native live
-fixtures exercise motion-offset and map-count expansion, not authored enemy
-combat. Existing animation-ID, clip-map and frame-clock domains remain.
+The existing request queue now retains supplied native sequence definitions
+through cold/resident publication and cancellation, without reconstructing bytes.
+It preserves common/embedded/battle/special roles, the mismatched-battle-bone skip
+and Ashley's material-work follow-up. Native requests recheck record ownership
+before publication; the reproduced stale-owner finding and checkpoint evidence
+are on [#199](https://github.com/JEschete/VS-NativePort/issues/199).
+
+This is not the production sequence-loading switch. Automatic producers still
+resolve byte banks, and shared ESQ/work banks remain byte-backed. Native live and
+queue fixtures exercise owned lifetime and motion-offset/map-count expansion,
+not authored enemy combat. Existing animation-ID, clip-map and frame-clock
+domains remain.
 
 ## Next actions
 
-1. Switch sequence request resolution/publication to typed definitions and the
-   owned live bindings, without runtime encoding. Trace standalone, embedded,
-   common/battle and special producers, resource sharing, tickets and cancellation.
-   Retain queue timing and the deliberate mismatched-battle-bank skip. Shared
-   ESQ/work bank adoption remains separate where it does not block native enemies.
+1. Resolve production sequence requests from typed body/archetype definitions
+   into the existing owned queue input. Trace standalone, embedded, common/battle
+   and special producers without extending legacy address-based selectors as the
+   destination. Retain the verified queue timing and mismatched-battle-bank skip.
+   Shared ESQ/work bank adoption remains separate where it does not block native
+   enemies.
 2. Continue owned native actor/archetype adoption, including weapon/shield
    producers, body geometry, animation playback and mutable instance ownership.
    Keep reconstruction offline; the remaining byte adapters are migration debt.
