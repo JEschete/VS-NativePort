@@ -9,14 +9,11 @@ It remains open; a verified adoption slice is not completion.
 Evidence belongs on [#199](https://github.com/JEschete/VS-NativePort/issues/199),
 not in this document. Historical results do not verify subsequent changes.
 
-The body geometry slice binds supplied typed SHP definitions through the
-existing exact-record owner. Immutable meshes share only when the complete
-definition and texture V origin match; each actor owns displaced vertices,
-pose-lock slots and projection storage. Live poses, drawing, color layout,
-skeleton tags, attachments, endpoints, animation locks and vertex-event unwind
-work without a legacy model pointer. Invalid replacements preserve the existing
-instance, and displaced records cannot access stale bindings. See
-[model geometry](pipeline/MODEL_GEOMETRY.md).
+Body geometry uses the existing exact-record owner. Immutable meshes share only
+when complete definitions and texture V origins match; actors own independent
+vertices, pose locks and projection storage. Live drawing, skeleton/attachment
+queries and animation events consume them without legacy model pointers.
+See [model geometry](pipeline/MODEL_GEOMETRY.md).
 
 SHP documents now own named `ShpLayout` values. Native JSON validation does not
 pack source bytes; explicit source import/reconstruction retains the original
@@ -54,11 +51,6 @@ cold staging, resident publication, mismatched-battle-bone skips and Ashley's
 material-work follow-up. Automatic producers and shared ESQ/work banks remain
 byte-backed; existing animation-ID, clip-map and frame-clock domains remain.
 See [model readers](pipeline/MODEL_READERS.md).
-
-[#583 is closed](https://github.com/JEschete/VS-NativePort/issues/583#issuecomment-7510443589).
-Bounded reuse, ordered JSON assembly and checked system SHA-256 retain complete
-source verification and independent-load freshness. Do not change timeouts,
-selections, assertions or baselines.
 
 ## Next actions
 
