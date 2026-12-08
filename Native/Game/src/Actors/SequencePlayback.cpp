@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <span>
 
+#include "Content/SeqFile.hpp"
 #include "Core/Math/ScalarMath.hpp"
 
 namespace VS::Actors {
@@ -24,7 +25,6 @@ constexpr std::size_t kRootTranslationTrack = 4;
 constexpr std::size_t kFirstBoneTrack = 5;
 constexpr std::size_t kScaleFlagsByte = 3;
 constexpr std::uint8_t kHasScaleTracks = 2;
-constexpr int kRootTranslationDivisor = 4;
 constexpr int kBitsPerByte = 8;
 constexpr int kByteSignBit = 0x80;
 constexpr int kByteRange = 0x100;
@@ -162,6 +162,17 @@ std::int16_t MaskRotation(std::int16_t value) {
                                    kRotationMask);
 }
 
+void ApplyDelta(PoseVector& value, const PoseVector& delta, TrackKind kind) {
+  value.x = AddWrapped(value.x, delta.x);
+  value.y = AddWrapped(value.y, delta.y);
+  value.z = AddWrapped(value.z, delta.z);
+  if (kind == TrackKind::kRotation) {
+    value.x = MaskRotation(value.x);
+    value.y = MaskRotation(value.y);
+    value.z = MaskRotation(value.z);
+  }
+}
+
 // The header word at `index`, stored in the bank's little-endian layout.
 bool HeaderWord(std::span<const std::uint8_t> header, std::size_t index,
                 std::size_t& out) {
@@ -245,17 +256,40 @@ TrackDecode DecodeAnimationTrack(std::span<const std::uint8_t> track,
         return TrackDecode::kOverrun;
       }
     }
-    value.x = AddWrapped(value.x, delta.x);
-    value.y = AddWrapped(value.y, delta.y);
-    value.z = AddWrapped(value.z, delta.z);
-    if (kind == TrackKind::kRotation) {
-      value.x = MaskRotation(value.x);
-      value.y = MaskRotation(value.y);
-      value.z = MaskRotation(value.z);
-    }
+    ApplyDelta(value, delta, kind);
   }
   value.word = static_cast<std::uint16_t>(reader.At());
   delta.word = static_cast<std::uint16_t>(next_frame);
+  return TrackDecode::kComplete;
+}
+
+TrackDecode AdvanceNativeAnimationTrack(const Content::SeqTrack& track,
+                                        TrackFrames frames, PoseVector& value,
+                                        PoseVector& delta,
+                                        NativeTrackCursor& cursor,
+                                        TrackKind kind) {
+  if (frames.first < 0 || cursor.command > track.commands.size()) {
+    return TrackDecode::kOverrun;
+  }
+  NativeTrackCursor next = cursor;
+  for (std::int64_t frame = frames.first; frame <= frames.last; ++frame) {
+    while (next.next_frame < static_cast<std::uint64_t>(frame)) {
+      if (next.command == track.commands.size()) {
+        return track.terminated ? TrackDecode::kEnded : TrackDecode::kOverrun;
+      }
+      const Content::SeqCommand& command = track.commands[next.command];
+      if (command.frames == 0) {
+        return TrackDecode::kOverrun;
+      }
+      if (command.axes[0]) delta.x = *command.axes[0];
+      if (command.axes[1]) delta.y = *command.axes[1];
+      if (command.axes[2]) delta.z = *command.axes[2];
+      next.next_frame += command.frames;
+      ++next.command;
+    }
+    ApplyDelta(value, delta, kind);
+  }
+  cursor = next;
   return TrackDecode::kComplete;
 }
 

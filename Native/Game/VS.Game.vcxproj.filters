@@ -321,6 +321,9 @@
     <ClCompile Include="src\Actors\MovementCommands.cpp">
       <Filter>src\Actors</Filter>
     </ClCompile>
+    <ClCompile Include="src\Actors\NativeSequencePlayback.cpp">
+      <Filter>src\Actors</Filter>
+    </ClCompile>
     <ClInclude Include="src\Actors\RoomActorCache.hpp">
       <Filter>src\Actors</Filter>
     </ClInclude>
@@ -3214,6 +3217,9 @@
       <Filter>include\Actors</Filter>
     </ClInclude>
     <ClInclude Include="include\Actors\MovementCommand.hpp">
+      <Filter>include\Actors</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Actors\NativeSequencePlayback.hpp">
       <Filter>include\Actors</Filter>
     </ClInclude>
     <ClInclude Include="include\Actors\RoomEnemyMemory.hpp">

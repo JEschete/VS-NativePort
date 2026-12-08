@@ -6,6 +6,10 @@
 #include <cstdint>
 #include <span>
 
+namespace VS::Content {
+struct SeqTrack;
+}
+
 // Skeletal SEQ playback: stepping an actor's animation clock, decoding the
 // packed keyframe tracks of a SEQ bank into a pose, and blending two poses.
 // Every SEQ read is bounded by an explicit byte extent and every pose write by
@@ -66,6 +70,19 @@ TrackDecode DecodeAnimationTrack(std::span<const std::uint8_t> track,
                                  TrackFrames frames, PoseVector& value,
                                  PoseVector& delta, TrackKind kind);
 
+struct NativeTrackCursor {
+  std::size_t command = 0;
+  std::uint64_t next_frame = 0;
+};
+
+// Native commands use command indices, not serialized byte offsets. The
+// pose vectors' compatibility cursor words are neither read nor changed.
+TrackDecode AdvanceNativeAnimationTrack(const Content::SeqTrack& track,
+                                        TrackFrames frames, PoseVector& value,
+                                        PoseVector& delta,
+                                        NativeTrackCursor& cursor,
+                                        TrackKind kind);
+
 // One clip of a SEQ bank: its header words (from the header to the bank end)
 // and its packed motion data (from the bank's motion offset to the bank end).
 struct AnimationClip {
@@ -75,6 +92,8 @@ struct AnimationClip {
 
 // The root translation decoded for a frame range, already scaled to world
 // units.
+inline constexpr int kRootTranslationDivisor = 4;
+
 struct RootStep {
   int x = 0;
   int y = 0;

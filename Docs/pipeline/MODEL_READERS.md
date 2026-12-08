@@ -121,6 +121,21 @@ The new APIs do not retire the SHP, SEQ or ZUD compatibility bridges or complete
 [#203](https://github.com/JEschete/VS-NativePort/issues/203) or
 [#205](https://github.com/JEschete/VS-NativePort/issues/205).
 
+### Native skeletal track core
+
+Game's `StartNativePoseTracks` and `ApplyNativePoseTracks` consume the validated
+`SeqBank` directly. Each pose has independent command-index and frame cursors;
+serialized motion offsets and the pose vectors' compatibility cursor words are
+not used. Base clips supply initial keys, while the playing clip supplies travel
+and commands. Partial-axis deltas, signed wrapping, rotation masks, scale keys
+and quarter-unit root movement retain the existing playback arithmetic.
+An invalid start publishes no partial keys; track overruns are explicit results.
+The caller must retain the immutable bank and its matching cursor state.
+
+This is a playback-core prerequisite for #199, not live actor adoption. Resource
+binding, event dispatch, animation selection, pose copying and cleanup still use
+the existing live adapters. The SEQ compatibility bridge remains open.
+
 ## Typed mesh renderer handoff
 
 `Render::BuildModelMesh` compiles decoded Content geometry into owned
