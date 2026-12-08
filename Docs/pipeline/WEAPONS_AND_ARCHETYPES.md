@@ -2,8 +2,9 @@
 
 [Asset pipeline index](../ASSET_PIPELINE.md)
 
-Weapons and ZUD bundles share the character model writer, reader and runtime rules of §6.2
-([CHARACTER_MODELS.md](CHARACTER_MODELS.md)).
+Weapons and ZUD bundles share the character model authoring and reader rules of §6.2
+([CHARACTER_MODELS.md](CHARACTER_MODELS.md)). The owned runtime adoption status is
+in [MODEL_READERS.md](MODEL_READERS.md).
 
 #### 6.2.4 Weapon models (WEP → glTF, #204)
 
@@ -14,9 +15,9 @@ A WEP is the SHP magic and counts, a model section laid out as an SHP's (flat po
 - The glTF has the character model layout, with each bone after the first turned by its rest rotation, so it shows the weapon as the game draws it. `asset.extras.vs` holds the payload (schema `vs.wep-model` version 2), including the stored rotations (4096 to a turn, §6.2.6). Polygon entries, counts, body parts and material names follow §6.2.
 - **Material variants:** the glTF declares `KHR_materials_variants` with one variant per material row. Each primitive maps `iron` to its own material, and each other variant to a copy that shows that material's preview (the texture with that row's palette). Blender and other variant-aware viewers can switch blade materials.
 - The previews are derived and only for viewers: the game and the reader never read them. After editing `.palettes.png`, convert again with `--force` to refresh them.
-- At runtime, `Content::LoadConvertedWeapon` serves the weapon read (`ActorAssetsLive` `BeginFileRead`, `kWeapon`) as §6.2 describes for characters. The game picks the material row when it loads the weapon (`LoadWeaponMaterialPalette`), as the original did. `RequireConversions` refuses to start without the `wep-gltf` batch.
+- Standalone runtime requests resolve `Content::LoadWeaponModelDefinition` and bind owned Game geometry/instances without rebuilding WEP bytes. Pose, projection, drawing and skeleton queries use caller-sized state; immutable resource sharing does not share mutable poses. The queue preserves load staging, material palettes and texture-lease ownership. `LoadConvertedWeapon` remains in the ZUD reconstruction path, whose raw weapon/shield producers are not migrated. `RequireConversions` still requires the `wep-gltf` batch.
 
-Open work: #204 (a weapon larger than its original allocation; a Blender re-export through the validator). ZUD bundles name their weapons and shields (both WEP files) by these outputs (§6.2.5).
+Standalone capacity/lifecycle progress is recorded under [#199](https://github.com/JEschete/VS-NativePort/issues/199); remaining #204 gates include the other production consumers and a Blender re-export through the validator. ZUD bundles name their weapons and shields (both WEP files) by these outputs (§6.2.5).
 
 #### 6.2.5 Enemy archetypes (ZUD → JSON, #200, #516)
 

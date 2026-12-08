@@ -2,11 +2,13 @@
 
 ## Current revision and work
 
-Native implementation revision: `3357dd78ac51f03ba3cc2b8eedcb0d04a75f087f`.
+Native implementation revision: `fdf51c977f1638d49efd1e4f75b7dd1f56833025`.
 The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including blockers.
 It remains open; a verified adoption slice is not completion.
-Evidence and publication/CI status belong on the issue, not in this document.
+The [weapon adoption checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7504835699)
+records its publication and verification. Subsequent evidence belongs on the
+issues, not in this document.
 
 Standalone weapon loads now resolve registered typed definitions without WEP
 reconstruction. Game owns immutable compiled geometry and independent dynamic
@@ -19,21 +21,28 @@ fast path, preserving the existing replay timing. ZUD-derived byte-parser reques
 are not migrated by this slice.
 
 [#583](https://github.com/JEschete/VS-NativePort/issues/583) still blocks the full
-Debug regression gate. The published SHA and bulk file-capture improvements did
-not bring the complete corpus partition under its unchanged limit. The latest
+Debug regression gate. SHA, bulk file capture and
+[lazy animation diagnostics](https://github.com/JEschete/VS-NativePort/issues/583#issuecomment-7505125366)
+have measured improvements. Enemy resource identity collection now verifies its
+explicit output batch with one operation-local source-hash map, retaining full
+hashing, physical alias checks and fresh verification on independent calls.
+The last complete regression attempt still exceeded the corpus limit; its
 [failure checkpoint](https://github.com/JEschete/VS-NativePort/issues/583#issuecomment-7504098476)
-records the exact revision, partial observation and next measurement needed.
-Do not repeat a blind full run, raise the timeout, remove cases/assertions or
-refresh the baseline. The weapon slice's focused verification and replay
-comparison are separate from that unresolved whole-suite gate.
+records the exact revision and partial observation. The bounded body-plan and
+publication cases now improve without losing assertions, so the next gate is
+the unchanged complete Debug regression. Do not raise the timeout, remove cases
+or assertions, or refresh the baseline. Focused passes and separate replay
+comparisons are not substitutes for that gate.
 
 ## Next actions
 
-1. Confirm the weapon milestone's exact-revision CI and post its fixing commit
-   and scoped evidence on #199. Repair any CI failure rather than hiding it.
-2. Measure the remaining expensive corpus paths for #583 with per-case timings
-   and bounded profiling. The last retained partial report had reached the
-   original-enemy body-plan corpus case; it is not a final timeout stack.
+1. Confirm the latest exact-revision CI and run the unchanged complete Debug
+   regression for #583. Preserve its running binary until the gate finishes;
+   repair failures rather than hiding them.
+2. If the corpus still exceeds its limit, measure the remaining active paths
+   before another full run. Owned-process samples also observed archetype JSON
+   parsing; they do not justify a blanket cache-retention increase. Independent
+   loads must continue refusing changed/deleted resources.
 3. Continue owned native actor/archetype adoption, including weapon/shield
    producers, body geometry, animation playback and mutable instance ownership.
    Keep reconstruction offline; the remaining byte adapters are migration debt.
