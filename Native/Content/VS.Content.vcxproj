@@ -250,6 +250,7 @@
     <ClInclude Include="include\Content\SeqEventForms.hpp" />
     <ClInclude Include="include\Content\SeqFile.hpp" />
     <ClInclude Include="include\Content\ShpFile.hpp" />
+    <ClInclude Include="include\Content\ShpLayout.hpp" />
     <ClInclude Include="include\Content\ShpModelFiles.hpp" />
     <ClInclude Include="include\Content\SourceStampCache.hpp" />
     <ClInclude Include="include\Content\SpeciesCatalog.hpp" />

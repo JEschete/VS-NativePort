@@ -214,9 +214,8 @@ ImportEnemyAnimationBinding(const SourceFile& battle,
   }
   const auto& bank_id = slots.at(slot);
   if (!bank_id) {
-    const auto layout = Content::ShpLayoutJson(archetype.body->shp.layout);
     const auto bytes =
-        layout.at("special_sequence_sizes").at(slot).get<std::uint32_t>();
+        archetype.body->shp.layout.special_sequence_sizes.at(slot);
     if (bytes / Content::DataStore::kDataSectorBytes == 0) {
       return ImportedEnemyAnimationBinding{.animation = std::nullopt,
                                            .source = std::nullopt,

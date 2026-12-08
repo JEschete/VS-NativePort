@@ -9,6 +9,8 @@
 #include <string>
 #include <vector>
 
+#include "Content/ShpLayout.hpp"
+
 // The OBJ\*.SHP character model file, decoded strictly for the asset pipeline
 // (ASSET_PIPELINE.md §6.2, #203). A file is the magic "H01\0", the counts
 // (bones and groups as bytes, then triangles, quads and mixed polygons as
@@ -28,7 +30,6 @@
 namespace VS::Content {
 
 inline constexpr std::size_t kShpModelOffset = 0xF8;
-inline constexpr std::size_t kShpLayoutBlockBytes = 0xE8;
 inline constexpr std::size_t kShpLimbRangeCount = 24;
 inline constexpr std::size_t kShpPartCount = 3;
 inline constexpr std::size_t kShpMaxCorners = 4;
@@ -133,7 +134,7 @@ struct ShpModel {
 };
 
 struct ShpFile : ShpModel {
-  std::array<std::byte, kShpLayoutBlockBytes> layout{};
+  ShpLayout layout{};
   std::uint32_t sequence_word = 1;  // the word before the embedded SEQ
   std::vector<std::byte> sequence;
   // Exactly one: the model's own texture, or the model whose texture it uses.

@@ -421,6 +421,43 @@ TEST_CASE("Typed projection rejects mismatched instance vertex counts",
   CHECK(depths == screens);
 }
 
+TEST_CASE("Native actor layout applies values without source bank addresses",
+          "[model-geometry][native-actor-geometry][native-shp-layout]") {
+  VS::Actors::ActorRecord actor{};
+  VS::Content::ShpLayout layout;
+  layout.texture_overlays[7] = {3, 7, 11, 15};
+  layout.texture_scroll_bounds[3].bounces = true;
+  layout.texture_scroll_bounds[3].initial_step_x = 255;
+  layout.collision_radius = 60000;
+  layout.anchor_height = -180;
+  layout.floor_lit = true;
+  layout.special_sequence_lbas[0] = 95000;
+  actor.special_sequence_lbas[0] = 100;
+  REQUIRE(VS::Actors::ApplyActorModelLayout(actor, layout));
+  CHECK(actor.texture_overlays[7].height == 15);
+  CHECK(actor.texture_scroll_bounds[3].bounces == 1);
+  CHECK(actor.texture_scroll_bounds[3].initial_step_x == 255);
+  CHECK(actor.collision_radius == 60000);
+  CHECK(actor.anchor_height == -180);
+  CHECK(actor.floor_lit == 1);
+  CHECK(actor.special_sequence_lbas[0] == 0);
+}
+
+TEST_CASE("Invalid native actor layouts preserve the existing record",
+          "[model-geometry][native-actor-geometry][native-shp-layout]") {
+  VS::Actors::ActorRecord actor{};
+  actor.collision_radius = 777;
+  actor.special_sequence_lbas[0] = 100;
+  VS::Content::ShpLayout layout;
+  SECTION("top-level reserved bits") { layout.reserved648_bits17 = 0x8000; }
+  SECTION("scroll reserved bits") {
+    layout.texture_scroll_bounds[3].reserved_bits1 = 128;
+  }
+  CHECK_FALSE(VS::Actors::ApplyActorModelLayout(actor, layout));
+  CHECK(actor.collision_radius == 777);
+  CHECK(actor.special_sequence_lbas[0] == 100);
+}
+
 TEST_CASE("Native body geometry owns independent vertices and pose locks",
           "[model-geometry][native-actor-geometry]") {
   auto definition = std::make_shared<VS::Content::ShpModelDocument>();

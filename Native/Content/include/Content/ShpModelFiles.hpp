@@ -57,8 +57,6 @@ inline constexpr std::string_view kShpModelSchema = "vs.shp-model";
 inline constexpr std::uint32_t kShpModelSchemaVersion = 5;
 inline constexpr std::string_view kShpModelDirectory = "models/characters";
 inline constexpr std::string_view kShpExtension = ".SHP";
-inline constexpr std::size_t kShpBattleSequenceCount = 12;
-inline constexpr std::size_t kShpSpecialSequenceCount = 4;
 // Each OBJ\*.SEQ bank's own output, which lists its owner's glTF and buffer.
 inline constexpr std::string_view kSeqAnimationConverterName = "seq-gltf";
 inline constexpr std::uint32_t kSeqAnimationConverterVersion = 2;
@@ -183,9 +181,8 @@ ShpBoneOrigins(const ShpModel& model);
 // The layout block as named fields (texture_overlays through reserved6d4),
 // and back; every bit of the block is in exactly one field. The error names
 // the member at fault.
-using ShpLayoutBlock = std::array<std::byte, kShpLayoutBlockBytes>;
-[[nodiscard]] JsonDocument ShpLayoutJson(const ShpLayoutBlock& layout);
-[[nodiscard]] std::expected<ShpLayoutBlock, std::string> ShpLayoutOf(
+[[nodiscard]] JsonDocument ShpLayoutJson(const ShpLayout& layout);
+[[nodiscard]] std::expected<ShpLayout, std::string> ShpLayoutOf(
     const JsonDocument& layout);
 
 // Decodes the raw embedded bank for import; an empty sequence has no bank.

@@ -31,6 +31,16 @@ or skeletons exceeding those legacy weapon buffers. Invalid glTF bindings,
 missing polygons, inconsistent textures and incomplete rotations still refuse
 publication. A failed reload never changes an earlier owned snapshot.
 
+`ShpFile::layout` is a typed `ShpLayout`, not a reconstructed source block.
+Native JSON reads retain named texture rectangles/origins/scroll bounds,
+collision and shadow values, flags, signed fields and explicit source metadata.
+Shared field validation checks required members, array shapes, types and domains
+without writing packed bytes. `DecodeShpLayout` / `EncodeShpLayout` are explicit
+source import/reconstruction operations; compatibility loaders still using
+reconstruction remain tracked migration debt. The JSON schema and converted
+payload are unchanged. Original bank locations remain provenance; native bank
+selection uses `sequence_bank_ids`.
+
 The readers then decode current authored inputs and check manifest identity.
 Animation reads also validate the owning model and the bank's registered ID.
 The shared model decoder checks every owned bank against its actual bone count,

@@ -603,6 +603,9 @@
     <ClInclude Include="include\Content\ShpFile.hpp">
       <Filter>include\Content</Filter>
     </ClInclude>
+    <ClInclude Include="include\Content\ShpLayout.hpp">
+      <Filter>include\Content</Filter>
+    </ClInclude>
     <ClInclude Include="include\Content\ShpModelFiles.hpp">
       <Filter>include\Content</Filter>
     </ClInclude>

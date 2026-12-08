@@ -740,8 +740,9 @@ std::expected<ShpFile, std::string> DecodeShp(
   }
   const auto counts = DecodeShpCounts(data);
   if (!counts) return std::unexpected(counts.error());
-  std::ranges::copy(data.subspan(kLayoutAt, kShpLayoutBlockBytes),
-                    shp.layout.begin());
+  auto layout = DecodeShpLayout(data.subspan(kLayoutAt, kShpLayoutBlockBytes));
+  if (!layout) return std::unexpected(layout.error());
+  shp.layout = *layout;
   const Bytes model = data.subspan(kShpModelOffset, *model_bytes);
   if (auto decoded = DecodeModel(model, *counts, shp); !decoded) {
     return std::unexpected(std::format("model {}", decoded.error()));
@@ -766,6 +767,9 @@ std::expected<void, std::string> ValidateShpModel(const ShpModel& model) {
 }
 
 std::expected<void, std::string> ValidateShp(const ShpFile& shp) {
+  if (auto layout = ValidateShpLayout(shp.layout); !layout) {
+    return layout;
+  }
   if (auto texture = CheckTexture(shp); !texture) {
     return texture;
   }
@@ -786,9 +790,11 @@ std::expected<std::vector<std::byte>, std::string> EncodeShp(
   }
   auto model = EncodeShpModel(shp);
   if (!model) return std::unexpected(model.error());
+  auto layout = EncodeShpLayout(shp.layout);
+  if (!layout) return std::unexpected(layout.error());
   Writer out;
   out.Append(model->counts);
-  out.Append(shp.layout);
+  out.Append(*layout);
   out.Put(static_cast<std::int32_t>(model->model.size()));
   out.Append(model->model);
   PutTail(out, shp);

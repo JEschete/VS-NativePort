@@ -51,6 +51,9 @@ BuildActorGeometry(std::shared_ptr<const Content::ShpModelDocument> definition,
 [[nodiscard]] ActorGeometryInstance* LiveActorGeometry(
     const ActorRecord& actor);
 [[nodiscard]] bool HasLiveActorModel(const ActorRecord& actor);
+// Applies named layout values; source bank addresses remain in the definition.
+[[nodiscard]] bool ApplyActorModelLayout(ActorRecord& actor,
+                                         const Content::ShpLayout& layout);
 [[nodiscard]] std::optional<Content::ShpBone> ReadLiveActorBone(
     const ActorRecord& actor, std::size_t index);
 [[nodiscard]] bool SetLiveActorBonePoseLock(ActorRecord& actor, int bone,

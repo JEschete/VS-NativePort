@@ -2397,7 +2397,7 @@ TEST_CASE(
   auto archetype = SpecialAnimationFixture();
   auto body = std::make_shared<Content::ShpModelDocument>(*archetype.body);
   body->sequence_bank_ids.special[1].reset();
-  Put16(body->shp.layout, 0xD8 + 2, bytes);
+  body->shp.layout.special_sequence_sizes[1] = bytes;
   archetype.body = std::move(body);
   const auto imported = VS::Extract::ImportEnemyAnimationBinding(
       {.path = "BATTLE/BATTLE.PRG", .bytes = {}}, {}, archetype, 9, 2, 165, 2);

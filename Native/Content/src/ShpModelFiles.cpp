@@ -14,6 +14,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -411,8 +412,9 @@ Json FieldJson(const LayoutField& field, const Layout& layout,
   return Json(raw);
 }
 
-Check WriteField(const LayoutField& field, const Json& value,
-                 const std::string& where, std::size_t offset, Layout& layout) {
+Check ReadLayoutField(const LayoutField& field, const Json& value,
+                      const std::string& where, std::size_t offset,
+                      Layout* source_output) {
   const std::uint32_t bits = FieldBits(field);
   std::uint64_t raw = 0;
   if (field.flag) {
@@ -434,10 +436,11 @@ Check WriteField(const LayoutField& field, const Json& value,
     if (!number) return std::unexpected(number.error());
     raw = static_cast<std::uint64_t>(*number) & FieldMask(bits);
   }
+  if (source_output == nullptr) return {};
   const std::uint64_t unit = raw << field.shift;
   for (std::size_t index = 0; index < static_cast<std::size_t>(field.unit);
        ++index) {
-    layout[offset + index] |=
+    (*source_output)[offset + index] |=
         static_cast<std::byte>((unit >> (index * kByteBits)) & kByteMask);
   }
   return {};
@@ -466,7 +469,7 @@ Json EntryJson(const LayoutEntry& entry, const Layout& layout) {
 }
 
 Check RecordOf(const LayoutEntry& entry, const Json& value,
-               const std::string& where, std::size_t base, Layout& layout) {
+               const std::string& where, std::size_t base, Layout* layout) {
   if (auto members = CheckExactMembers(
           value, entry.members,
           [](const LayoutField& field) { return field.name; }, where);
@@ -475,9 +478,9 @@ Check RecordOf(const LayoutEntry& entry, const Json& value,
   }
   for (const LayoutField& member : entry.members) {
     const std::string name(member.name);
-    if (auto written = WriteField(member, value.at(name),
-                                  std::format("{}.{}", where, name),
-                                  base + member.offset, layout);
+    if (auto written = ReadLayoutField(member, value.at(name),
+                                       std::format("{}.{}", where, name),
+                                       base + member.offset, layout);
         !written) {
       return written;
     }
@@ -486,9 +489,10 @@ Check RecordOf(const LayoutEntry& entry, const Json& value,
 }
 
 Check EntryOf(const LayoutEntry& entry, const Json& value,
-              const std::string& where, Layout& layout) {
+              const std::string& where, Layout* layout) {
   if (entry.count == 0) {
-    return WriteField(entry.field, value, where, entry.field.offset, layout);
+    return ReadLayoutField(entry.field, value, where, entry.field.offset,
+                           layout);
   }
   if (!value.is_array() || value.size() != entry.count) {
     return std::unexpected(
@@ -500,28 +504,94 @@ Check EntryOf(const LayoutEntry& entry, const Json& value,
     const std::string element = std::format("{}[{}]", where, index);
     const Check written =
         entry.members.empty()
-            ? WriteField(entry.field, value[index], element, base, layout)
+            ? ReadLayoutField(entry.field, value[index], element, base, layout)
             : RecordOf(entry, value[index], element, base, layout);
     if (!written) return written;
   }
   return {};
 }
 
-Result<Layout> LayoutOf(const Json& json, const std::string& where) {
+Check ReadLayoutFields(const Json& json, const std::string& where,
+                       Layout* source_output) {
   if (auto members = CheckExactMembers(
           json, std::span<const LayoutEntry>(kLayout),
           [](const LayoutEntry& entry) { return entry.field.name; }, where);
       !members) {
     return std::unexpected(members.error());
   }
-  Layout layout{};
   for (const LayoutEntry& entry : kLayout) {
     const std::string name(entry.field.name);
     if (auto value = EntryOf(entry, json.at(name),
-                             std::format("{}.{}", where, name), layout);
+                             std::format("{}.{}", where, name), source_output);
         !value) {
       return std::unexpected(value.error());
     }
+  }
+  return {};
+}
+
+template <typename Value, typename Visitor>
+void VisitLayoutValues(Value& layout, const Visitor& visit) {
+  visit("collision_radius", layout.collision_radius);
+  visit("collision_height", layout.collision_height);
+  visit("occupancy_radius", layout.occupancy_radius);
+  visit("occupancy_height", layout.occupancy_height);
+  visit("reserved644", layout.reserved644);
+  visit("target_point_height", layout.target_point_height);
+  visit("reserved648", layout.reserved648);
+  visit("floor_lit", layout.floor_lit);
+  visit("reserved648_bits17", layout.reserved648_bits17);
+  visit("shadow_radius", layout.shadow_radius);
+  visit("shadow_radius_expand_rate", layout.shadow_radius_expand_rate);
+  visit("shadow_radius_shrink_rate", layout.shadow_radius_shrink_rate);
+  visit("reserved652", layout.reserved652);
+  visit("reserved654", layout.reserved654);
+  visit("menu_camera_distance", layout.menu_camera_distance);
+  visit("reserved658", layout.reserved658);
+  visit("anchor_height", layout.anchor_height);
+  visit("reserved65c", layout.reserved65c);
+  visit("reserved660", layout.reserved660);
+  visit("battle_sequence_lbas", layout.battle_sequence_lbas);
+  visit("battle_sequence_sizes", layout.battle_sequence_sizes);
+  visit("special_sequence_lbas", layout.special_sequence_lbas);
+  visit("reserved6bc", layout.reserved6bc);
+  visit("special_sequence_sizes", layout.special_sequence_sizes);
+  visit("reserved6d4", layout.reserved6d4);
+}
+
+Result<ShpLayout> NativeLayoutOf(const Json& json, const std::string& where) {
+  const auto checked = ReadLayoutFields(json, where, nullptr);
+  if (!checked) return std::unexpected(checked.error());
+  ShpLayout layout;
+  VisitLayoutValues(layout, [&](const char* name, auto& value) {
+    value = json.at(name).get<std::remove_cvref_t<decltype(value)>>();
+  });
+  for (std::size_t i = 0; i < layout.texture_overlays.size(); ++i) {
+    const auto& row = json.at("texture_overlays").at(i);
+    layout.texture_overlays[i] = {row.at("x").get<std::uint8_t>(),
+                                  row.at("y").get<std::uint8_t>(),
+                                  row.at("width").get<std::uint8_t>(),
+                                  row.at("height").get<std::uint8_t>()};
+  }
+  for (std::size_t i = 0; i < layout.texture_cell_origins.size(); ++i) {
+    const auto& row = json.at("texture_cell_origins").at(i);
+    layout.texture_cell_origins[i] = {row.at("x").get<std::uint8_t>(),
+                                      row.at("y").get<std::uint8_t>(),
+                                      row.at("columns").get<std::uint8_t>(),
+                                      row.at("reserved3").get<std::uint8_t>()};
+  }
+  for (std::size_t i = 0; i < layout.texture_scroll_bounds.size(); ++i) {
+    const auto& row = json.at("texture_scroll_bounds").at(i);
+    layout.texture_scroll_bounds[i] = {
+        row.at("x").get<std::uint8_t>(),
+        row.at("y").get<std::uint8_t>(),
+        row.at("width").get<std::uint8_t>(),
+        row.at("height").get<std::uint8_t>(),
+        row.at("initial_step_x").get<std::uint8_t>(),
+        row.at("initial_step_y").get<std::uint8_t>(),
+        row.at("bounces").get<bool>(),
+        row.at("reserved_bits1").get<std::uint8_t>(),
+        row.at("interval").get<std::uint8_t>()};
   }
   return layout;
 }
@@ -773,7 +843,7 @@ Check ReadBones(const JsonMembers& members, ShpModel& model) {
 Check ReadLayout(const JsonMembers& members, ShpFile& shp) {
   auto value = members.Get("layout");
   if (!value) return std::unexpected(value.error());
-  auto layout = LayoutOf(**value, members.Where("layout"));
+  auto layout = NativeLayoutOf(**value, members.Where("layout"));
   if (!layout) return std::unexpected(layout.error());
   shp.layout = *layout;
   return {};
@@ -2324,16 +2394,85 @@ std::expected<ShpTexture, std::string> ShpTextureOf(
   return texture;
 }
 
-JsonDocument ShpLayoutJson(const Layout& layout) {
+JsonDocument ShpLayoutJson(const ShpLayout& layout) {
   Json json = Json::object();
-  for (const LayoutEntry& entry : kLayout) {
-    json[std::string(entry.field.name)] = EntryJson(entry, layout);
+  VisitLayoutValues(
+      layout, [&](const char* name, const auto& value) { json[name] = value; });
+  json["texture_overlays"] = Json::array();
+  for (const auto& row : layout.texture_overlays) {
+    json["texture_overlays"].push_back({{"x", row.x},
+                                        {"y", row.y},
+                                        {"width", row.width},
+                                        {"height", row.height}});
+  }
+  json["texture_cell_origins"] = Json::array();
+  for (const auto& row : layout.texture_cell_origins) {
+    json["texture_cell_origins"].push_back({{"x", row.x},
+                                            {"y", row.y},
+                                            {"columns", row.columns},
+                                            {"reserved3", row.reserved3}});
+  }
+  json["texture_scroll_bounds"] = Json::array();
+  for (const auto& row : layout.texture_scroll_bounds) {
+    json["texture_scroll_bounds"].push_back(
+        {{"x", row.x},
+         {"y", row.y},
+         {"width", row.width},
+         {"height", row.height},
+         {"initial_step_x", row.initial_step_x},
+         {"initial_step_y", row.initial_step_y},
+         {"bounces", row.bounces},
+         {"reserved_bits1", row.reserved_bits1},
+         {"interval", row.interval}});
   }
   return json;
 }
 
-std::expected<Layout, std::string> ShpLayoutOf(const JsonDocument& layout) {
-  return LayoutOf(layout, "layout");
+std::expected<void, std::string> ValidateShpLayout(const ShpLayout& layout) {
+  constexpr std::uint16_t kLayoutReservedFlagsMax = 0x7FFF;
+  constexpr std::uint8_t kScrollReservedFlagsMax = 0x7F;
+  if (layout.reserved648_bits17 > kLayoutReservedFlagsMax) {
+    return std::unexpected("layout.reserved648_bits17 must be from 0 to 32767");
+  }
+  for (std::size_t index = 0; index < layout.texture_scroll_bounds.size();
+       ++index) {
+    if (layout.texture_scroll_bounds[index].reserved_bits1 >
+        kScrollReservedFlagsMax) {
+      return std::unexpected(
+          std::format("layout.texture_scroll_bounds[{}].reserved_bits1 must be "
+                      "from 0 to 127",
+                      index));
+    }
+  }
+  return {};
+}
+
+std::expected<ShpLayout, std::string> ShpLayoutOf(const JsonDocument& layout) {
+  return NativeLayoutOf(layout, "layout");
+}
+
+std::expected<ShpLayout, std::string> DecodeShpLayout(
+    std::span<const std::byte> bytes) {
+  if (bytes.size() != kShpLayoutBlockBytes) {
+    return std::unexpected(std::format("SHP layout requires {} bytes, got {}",
+                                       kShpLayoutBlockBytes, bytes.size()));
+  }
+  Layout layout{};
+  std::ranges::copy(bytes, layout.begin());
+  Json json = Json::object();
+  for (const LayoutEntry& entry : kLayout) {
+    json[std::string(entry.field.name)] = EntryJson(entry, layout);
+  }
+  return NativeLayoutOf(json, "layout");
+}
+
+std::expected<ShpLayoutBlock, std::string> EncodeShpLayout(
+    const ShpLayout& layout) {
+  Layout bytes{};
+  const auto written =
+      ReadLayoutFields(ShpLayoutJson(layout), "layout", &bytes);
+  if (!written) return std::unexpected(written.error());
+  return bytes;
 }
 
 std::expected<std::optional<SeqBank>, std::string> DecodeShpSequence(

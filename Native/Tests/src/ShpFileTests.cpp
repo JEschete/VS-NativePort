@@ -13,6 +13,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -155,9 +156,14 @@ void NameBattleSequence(content::ShpFile& shp, std::uint32_t lba,
 // sequence field names a bank.
 content::ShpFile SampleShp(bool colored) {
   content::ShpFile shp;
-  for (std::size_t i = 0; i < shp.layout.size(); ++i) {
-    shp.layout.at(i) = static_cast<std::byte>(i);
+  content::ShpLayoutBlock layout_bytes{};
+  for (std::size_t i = 0; i < layout_bytes.size(); ++i) {
+    layout_bytes.at(i) = static_cast<std::byte>(i);
   }
+  const auto layout = content::DecodeShpLayout(layout_bytes);
+  REQUIRE(layout.has_value());
+  if (!layout) throw std::runtime_error(layout.error());
+  shp.layout = *layout;
   NameBattleSequence(shp, 0, 0);
   // Body part 0 holds the triangle and body part 7 both styled polygons.
   shp.limb_ranges.front() = 1;
@@ -257,6 +263,57 @@ void CheckEncodeFails(const content::ShpFile& shp, std::string_view message) {
   REQUIRE_FALSE(encoded.has_value());
   INFO(encoded.error());
   CHECK(encoded.error().find(message) != std::string::npos);
+}
+
+TEST_CASE("Native SHP layouts read named values without source packing",
+          "[content-models][shp][native-shp-layout]") {
+  auto json = content::ShpLayoutJson({});
+  json["anchor_height"] = -32768;
+  json["collision_radius"] = 65535;
+  json["floor_lit"] = true;
+  json["texture_scroll_bounds"][3]["initial_step_x"] = 255;
+  json["texture_scroll_bounds"][3]["bounces"] = true;
+  const auto layout = content::ShpLayoutOf(json);
+  if (!layout) {
+    FAIL(layout.error());
+    return;
+  }
+  CHECK(layout->anchor_height == -32768);
+  CHECK(layout->collision_radius == 65535);
+  CHECK(layout->floor_lit);
+  CHECK(layout->texture_scroll_bounds[3].initial_step_x == 255);
+  CHECK(layout->texture_scroll_bounds[3].bounces);
+  CHECK(content::ShpLayoutJson(*layout) == json);
+}
+
+TEST_CASE("Native SHP layouts reject malformed named fields",
+          "[content-models][shp][native-shp-layout]") {
+  auto json = content::ShpLayoutJson({});
+  SECTION("reserved bits") { json["reserved648_bits17"] = 32768; }
+  SECTION("boolean") { json["floor_lit"] = 1; }
+  SECTION("nested field") { json["texture_overlays"][1].erase("width"); }
+  SECTION("unknown field") { json["unknown_field"] = 0; }
+  CHECK_FALSE(content::ShpLayoutOf(json).has_value());
+}
+
+TEST_CASE("Offline SHP layout reconstruction preserves every source bit",
+          "[content-models][shp][native-shp-layout]") {
+  content::ShpLayoutBlock bytes{};
+  for (std::size_t bit = 0; bit < bytes.size() * 8; ++bit) {
+    CAPTURE(bit);
+    const std::size_t index = bit / 8;
+    bytes[index] = static_cast<std::byte>(1U << (bit % 8));
+    const auto encoded = content::DecodeShpLayout(bytes).and_then(
+        [](const content::ShpLayout& layout) {
+          return content::EncodeShpLayout(layout);
+        });
+    if (!encoded) {
+      FAIL(encoded.error());
+      return;
+    }
+    CHECK(*encoded == bytes);
+    bytes[index] = std::byte{};
+  }
 }
 
 TEST_CASE("SHP files round-trip every field", "[content-models][shp]") {

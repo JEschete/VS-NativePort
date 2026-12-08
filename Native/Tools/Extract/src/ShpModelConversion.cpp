@@ -910,20 +910,17 @@ Check ClaimModelBanks(BankOwners& owners, const SourceFile& model,
     return std::unexpected(std::format(
         "{} is too short for its texture layout block", model.path));
   }
-  Content::ShpLayoutBlock block{};
-  std::ranges::copy(
-      std::span(model.bytes).subspan(Content::kShpCountsBytes, block.size()),
-      block.begin());
-  const Json layout = Content::ShpLayoutJson(block);
-  const auto claim = [&](auto& ids, std::string_view lbas_name,
-                         std::string_view sizes_name) -> Check {
-    const Json& lbas = layout.at(std::string(lbas_name));
-    const Json& sizes = layout.at(std::string(sizes_name));
+  const auto layout = Content::DecodeShpLayout(
+      std::span(model.bytes)
+          .subspan(Content::kShpCountsBytes, Content::kShpLayoutBlockBytes));
+  if (!layout) return std::unexpected(model.path + ": " + layout.error());
+  const auto claim = [&](auto& ids, const auto& lbas, const auto& sizes,
+                         std::string_view lbas_name) -> Check {
     for (std::size_t index = 0; index < lbas.size(); ++index) {
       std::string bank;
       if (auto claimed =
-              owners.Claim(model.path, lbas.at(index).get<std::uint32_t>(),
-                           sizes.at(index).get<std::uint32_t>() >> kSectorShift,
+              owners.Claim(model.path, lbas.at(index),
+                           std::uint32_t{sizes.at(index)} >> kSectorShift,
                            std::format("{}[{}]", lbas_name, index), &bank);
           !claimed) {
         return claimed;
@@ -935,13 +932,14 @@ Check ClaimModelBanks(BankOwners& owners, const SourceFile& model,
     }
     return {};
   };
-  if (auto claimed = claim(bank_ids.battle, "battle_sequence_lbas",
-                           "battle_sequence_sizes");
+  if (auto claimed =
+          claim(bank_ids.battle, layout->battle_sequence_lbas,
+                layout->battle_sequence_sizes, "battle_sequence_lbas");
       !claimed) {
     return claimed;
   }
-  return claim(bank_ids.special, "special_sequence_lbas",
-               "special_sequence_sizes");
+  return claim(bank_ids.special, layout->special_sequence_lbas,
+               layout->special_sequence_sizes, "special_sequence_lbas");
 }
 
 std::uint32_t ProgramByte(const SourceFile& program, std::size_t at) {

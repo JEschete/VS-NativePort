@@ -59,10 +59,16 @@ consume the owned data without a legacy model pointer. Vertex arithmetic retains
 signed 16-bit wrapping. Record replacement cannot access an earlier binding;
 reset and legacy resource rebinding retire the native geometry.
 
+`ApplyActorModelLayout` validates the typed layout before assigning live actor
+fields. It does not copy a source block, and clears compatibility bank
+locations/sizes rather than publishing provenance as native resource selectors.
+Invalid reserved-field domains leave the record unchanged. This supplied-input
+operation does not initialize animation/joint state or acquire textures.
+
 This is a [#199](https://github.com/JEschete/VS-NativePort/issues/199)
 consumer prerequisite, not automatic body loading or complete actor assembly.
 The caller still initializes the record and owns texture placement. Texture
-leases, borrowing/reload, typed layout initialization, model sounds and
+leases, borrowing/reload, joint initialization, model sounds and
 body/archetype request producers remain to integrate. The SHP compatibility
 bridge remains active; supplied native geometry is not authored-enemy gameplay
 acceptance.

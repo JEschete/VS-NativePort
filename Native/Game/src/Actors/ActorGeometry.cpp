@@ -1,5 +1,6 @@
 #include "Actors/ActorGeometry.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -92,6 +93,63 @@ bool MoveActorGeometryVertex(ActorGeometryInstance& instance,
 
 bool HasLiveActorModel(const ActorRecord& actor) {
   return LiveActorGeometry(actor) != nullptr || actor.instance.model != nullptr;
+}
+
+bool ApplyActorModelLayout(ActorRecord& actor,
+                           const Content::ShpLayout& layout) {
+  const auto valid = Content::ValidateShpLayout(layout);
+  if (!valid) {
+    Core::Warnf("actors", "Actor layout refused: %s", valid.error().c_str());
+    return false;
+  }
+  for (std::size_t i = 0; i < layout.texture_overlays.size(); ++i) {
+    const auto& source = layout.texture_overlays[i];
+    actor.texture_overlays[i] = {source.x, source.y, source.width,
+                                 source.height};
+  }
+  for (std::size_t i = 0; i < layout.texture_cell_origins.size(); ++i) {
+    const auto& source = layout.texture_cell_origins[i];
+    actor.texture_cell_origins[i] = {source.x, source.y, source.columns,
+                                     source.reserved3};
+  }
+  for (std::size_t i = 0; i < layout.texture_scroll_bounds.size(); ++i) {
+    const auto& source = layout.texture_scroll_bounds[i];
+    actor.texture_scroll_bounds[i] = {source.x,
+                                      source.y,
+                                      source.width,
+                                      source.height,
+                                      source.initial_step_x,
+                                      source.initial_step_y,
+                                      static_cast<std::uint8_t>(source.bounces),
+                                      source.reserved_bits1,
+                                      source.interval};
+  }
+  actor.collision_radius = layout.collision_radius;
+  actor.collision_height = layout.collision_height;
+  actor.occupancy_radius = layout.occupancy_radius;
+  actor.occupancy_height = layout.occupancy_height;
+  actor.reserved644 = layout.reserved644;
+  actor.target_point_height = layout.target_point_height;
+  actor.reserved648 = layout.reserved648;
+  actor.floor_lit = layout.floor_lit;
+  actor.reserved648_bits17 = layout.reserved648_bits17;
+  actor.shadow_radius = layout.shadow_radius;
+  actor.shadow_radius_expand_rate = layout.shadow_radius_expand_rate;
+  actor.shadow_radius_shrink_rate = layout.shadow_radius_shrink_rate;
+  actor.reserved652 = layout.reserved652;
+  actor.reserved654 = layout.reserved654;
+  actor.menu_camera_distance = layout.menu_camera_distance;
+  actor.reserved658 = layout.reserved658;
+  actor.anchor_height = layout.anchor_height;
+  actor.reserved65c = layout.reserved65c;
+  actor.reserved660 = layout.reserved660;
+  std::ranges::copy(layout.reserved6bc, actor.reserved6bc);
+  std::ranges::copy(layout.reserved6d4, actor.reserved6d4);
+  std::ranges::fill(actor.battle_sequence_lbas, 0);
+  std::ranges::fill(actor.battle_sequence_sizes, 0);
+  std::ranges::fill(actor.special_sequence_lbas, 0);
+  std::ranges::fill(actor.special_sequence_sizes, 0);
+  return true;
 }
 
 std::optional<Content::ShpBone> ReadLiveActorBone(const ActorRecord& actor,
