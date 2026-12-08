@@ -2,7 +2,7 @@
 
 ## Current revision and work
 
-Native implementation revision: `d53ddc9c39680ba722e33bfb37a89ed756679741`.
+Native implementation revision: `d59549bb0b2ef1e596c0f8280b5b0c35424e11d0`.
 The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including blockers.
 It remains open; a verified adoption slice is not completion.
@@ -35,10 +35,10 @@ Supplied Ashley texture-only reloads now preserve geometry, pose and banks,
 with copy-on-write texture leases when snapshots or borrowers retain the old
 pixels. Palette reset, actual uploads and transactional failure/cancellation
 are covered; this does not wire automatic producers.
-Stable authored lender links and model sound programs remain open. `ActorSoundLive.cpp`
-still lives in Engine while depending
-on Game state; migrate its ownership rather than adding another Engine-to-Game
-dependency or a host-pointer sound encoding.
+Stable authored lender links and model sound programs remain open.
+`ActorSoundLive.cpp` and its record-facing header now belong to Game; generic
+sound policies remain in Engine. Native model sound ownership/playback must not
+rebuild a legacy bank or encode a host pointer as a sound identity.
 
 Standalone weapons use registered typed definitions and independent live
 pose/projection state, retaining texture ownership and cold/resident timing.
