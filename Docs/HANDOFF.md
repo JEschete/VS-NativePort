@@ -2,7 +2,7 @@
 
 ## Current revision and work
 
-Native implementation revision: `4cb9f2ef4e21b40fa897cb7f5df32502b912523a`.
+Native implementation revision: `1906f0f81fff63f9d31db87b1f9452ec3a18dd12`.
 The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including blockers.
 It remains open; a verified adoption slice is not completion.
@@ -31,16 +31,18 @@ Resource reset retires resource leases; owners still release their instances.
 Borrowers now supply an explicit current-epoch lender resource. Immutable reuse
 compares body and resolved texture definitions; unload/cancellation preserve
 independent leases, and exhausted reference counters refuse without wrapping.
-Automatic producers and stable authored lender links remain open. Ashley's
-texture-only reload and model sound programs still refuse. `ActorSoundLive.cpp`
+Supplied Ashley texture-only reloads now preserve geometry, pose and banks,
+with copy-on-write texture leases when snapshots or borrowers retain the old
+pixels. Palette reset, actual uploads and transactional failure/cancellation
+are covered; this does not wire automatic producers.
+Stable authored lender links and model sound programs remain open. `ActorSoundLive.cpp`
 still lives in Engine while depending
 on Game state; migrate its ownership rather than adding another Engine-to-Game
 dependency or a host-pointer sound encoding.
 
-The [standalone weapon checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7504835699)
-uses registered typed definitions, immutable geometry and independent live
-pose/projection state. Full-definition reuse retains texture ownership and the
-existing cold/resident queue timing. ZUD-derived byte-parser producers remain.
+Standalone weapons use registered typed definitions and independent live
+pose/projection state, retaining texture ownership and cold/resident timing.
+ZUD-derived byte-parser producers remain.
 
 [Native live playback](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7512025147)
 owns bank snapshots and independent active/blend track/event cursors in the
@@ -56,7 +58,7 @@ See [model readers](pipeline/MODEL_READERS.md).
 
 ## Next actions
 
-1. Complete Ashley's texture-only reload and model-local sound programs.
+1. Complete model-local sound programs without rebuilding a legacy bank.
    Wire stable authored lender links into the supplied resource contract:
    borrowed SHP payloads still retain only a numeric source lender and UV size.
    Keep raw actor records trivial and reuse the existing owner.
