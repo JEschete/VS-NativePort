@@ -57,18 +57,14 @@ void ApplyInstrument(VoiceState& voice,
   voice.dirty_flags |= kInstrumentDirty;
 }
 
-// A1 and FE0A: an empty sample start takes the instrument's own.
+// A1 and FE0A resolve their source selection before applying the record.
 CommandResult SelectInstrument(ChannelState& channel, VoiceCommandHost& host,
-                               std::int32_t index,
-                               std::optional<std::uint32_t> sample_start) {
+                               std::int32_t index, bool silent) {
   const std::optional<Samples::InstrumentRecord> instrument =
       host.Instrument(index);
   if (!instrument) return {CommandStatus::kInstrumentMissing, 1};
-  ApplyInstrument(channel.voice, *instrument,
-                  sample_start.value_or(instrument->sample_start));
-  channel.instrument_index = static_cast<std::uint16_t>(index);
-  channel.voice.volume_scale = 0;
-  channel.update_flags &= ~kInstrumentFlags;
+  ApplyChannelInstrument(channel, static_cast<std::uint16_t>(index),
+                         *instrument, silent);
   return Applied(1);
 }
 
@@ -85,6 +81,16 @@ std::int32_t FinePitchDelta(std::int32_t pitch_base, std::int16_t fine_tune) {
 }
 
 }  // namespace
+
+void ApplyChannelInstrument(ChannelState& channel, std::uint16_t index,
+                            const Samples::InstrumentRecord& instrument,
+                            bool silent) {
+  ApplyInstrument(channel.voice, instrument,
+                  silent ? kSilentSampleStart : instrument.sample_start);
+  channel.instrument_index = index;
+  channel.voice.volume_scale = 0;
+  channel.update_flags &= ~kInstrumentFlags;
+}
 
 void ApplyChannelFineTune(ChannelState& channel, std::int16_t fine_tune) {
   channel.fine_tune = fine_tune;
@@ -333,7 +339,7 @@ CommandResult LoadInstrument(ChannelState& channel, Operands operands,
   if (operands.empty()) return Truncated();
   const std::int32_t index = host.ResolveInstrument(
       channel.kind, channel.effect_voice_mask, operands[0]);
-  return SelectInstrument(channel, host, index, std::nullopt);
+  return SelectInstrument(channel, host, index, false);
 }
 
 // decomp: SLUS_010.40 SoundVM_FE0A_ClearInstrument
@@ -341,7 +347,7 @@ CommandResult LoadInstrument(ChannelState& channel, Operands operands,
 CommandResult LoadSilentInstrument(ChannelState& channel, Operands operands,
                                    VoiceCommandHost& host) {
   if (operands.empty()) return Truncated();
-  return SelectInstrument(channel, host, operands[0], kSilentSampleStart);
+  return SelectInstrument(channel, host, operands[0], true);
 }
 
 // decomp: SLUS_010.40 SoundVM_FE14_ChangePatch (src/SLUS_010.40/25AC.c:5536)

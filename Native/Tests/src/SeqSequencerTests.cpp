@@ -112,7 +112,8 @@ using Commands = std::vector<std::uint8_t>;
 class NativeNoteHost final : public Seq::NoteHost {
  public:
   const Seq::SequencerTables& Tables() override { return tables_; }
-  std::optional<InstrumentRecord> Instrument(std::int32_t /*index*/) override {
+  std::optional<InstrumentRecord> Instrument(std::int32_t index) override {
+    instrument_requests.push_back(index);
     return instrument;
   }
   std::span<const std::uint8_t> ChannelKeymap() override { return {}; }
@@ -122,6 +123,7 @@ class NativeNoteHost final : public Seq::NoteHost {
 
   std::optional<InstrumentRecord> instrument =
       InstrumentRecord{0, 0, 0, 60, 0, 0};
+  std::vector<std::int32_t> instrument_requests;
   Refusals refusals;
 
  private:
@@ -149,6 +151,28 @@ TEST_CASE("Resolved notes play without a byte program or command host",
   CHECK(state.scheduler.pending_key_on == kEffectBit);
   CHECK(state.scheduler.keyed_voices == kEffectBit);
   CHECK(state.program == program);
+  CHECK(host.refusals.empty());
+}
+
+TEST_CASE("Resolved instrument indices beyond source bytes reach note playback",
+          "[audio-seq-control][native-sound-instruments][audio]") {
+  NativeNoteHost host;
+  const InstrumentRecord instrument{0x2000, 0x3000, 0, 60, 0x00FF, 0x5FC4};
+  host.instrument = instrument;
+  Seq::StepState state;
+  state.channel.kind = VS::Audio::Driver::ChannelKind::kSoundEffect;
+  state.channel.update_flags = Seq::kInstrumentFlags;
+  Seq::ApplyChannelInstrument(state.channel, 500, instrument, false);
+  constexpr auto kEffectBit = 1U << Seq::kFirstEffectVoice;
+  Seq::ExecuteResolvedNote(state, host, kEffectBit,
+                           {Seq::NoteKind::kNote, 72, 1000},
+                           Seq::NoteKind::kRest);
+  CHECK(host.instrument_requests == std::vector<std::int32_t>{500});
+  CHECK(state.channel.instrument_index == 500);
+  CHECK(state.channel.pitch_base == 0x2000);
+  CHECK(state.channel.voice.sample_start == instrument.sample_start);
+  CHECK(state.channel.voice.adsr_lower == instrument.adsr_lower);
+  CHECK(state.scheduler.pending_key_on == kEffectBit);
   CHECK(host.refusals.empty());
 }
 

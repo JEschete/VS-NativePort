@@ -41,6 +41,13 @@ void OffsetChannelFineTune(ChannelState& channel, std::int16_t fine_tune);
 CommandStatus ApplyNextNoteLength(ChannelState& channel, std::uint16_t ticks);
 CommandStatus ApplyFixedNoteLength(ChannelState& channel, std::uint16_t ticks);
 
+// The caller has resolved the record and its channel index. This is a full
+// instrument command: clear keymaps/overrides and restore the volume scale.
+// Sample-start/silent representation remains the current output adapter's.
+void ApplyChannelInstrument(ChannelState& channel, std::uint16_t index,
+                            const Samples::InstrumentRecord& instrument,
+                            bool silent);
+
 // A3: the volume balance from operand 0.
 CommandResult SetVolumeBalance(ChannelState& channel, Operands operands);
 // FE12: slides the volume balance to operand 1 over operand 0 ticks.

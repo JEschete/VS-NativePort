@@ -769,6 +769,25 @@ TEST_CASE(
 }
 
 TEST_CASE(
+    "Resolved instrument selection shares normal and silent command state",
+    "[audio-seq-voices][native-sound-instruments][audio]") {
+  for (const bool silent : {false, true}) {
+    FakeVoiceHost host;
+    host.resolve_offset = 2;
+    ChannelState channel = SampleChannel(ChannelKind::kSoundEffect);
+    ChannelState expected = channel;
+    const auto source =
+        silent ? Seq::LoadSilentInstrument(expected, Bytes(5), host)
+               : Seq::LoadInstrument(expected, Bytes(3), host);
+    CHECK(source == Seq::Applied(1));
+    Seq::ApplyChannelInstrument(channel, 5, TestInstrument(5), silent);
+    CHECK(channel == expected);
+    CHECK(host.resolved == (silent ? std::vector<std::uint8_t>{}
+                                   : std::vector<std::uint8_t>{3}));
+  }
+}
+
+TEST_CASE(
     "Patch selection mutes, refuses or selects the keymap after its header",
     "[audio-seq-voices][audio]") {
   FakeVoiceHost host;

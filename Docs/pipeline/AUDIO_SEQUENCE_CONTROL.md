@@ -127,11 +127,24 @@ The channel still stores packed envelope words for the existing voice-output
 adapter. These resolved controls do not retire that compatibility state or
 define the native event authoring schema.
 
+## Resolved instrument selection
+
+The instrument command accepts an already resolved record and 16-bit channel
+index, without a source operand or bank-mask resolver. It shares normal/silent
+selection, volume-scale reset, keymap/override clearing and output dirtiness
+with the byte adapters. The simpler existing note-time instrument copy retains
+its different policy and does not clear those flags.
+
+The caller owns resource resolution and keeps the record available for later
+note pitch lookup. This does not bind SFZ paths or expand the live global sample
+table. Sample-start and silent-sample representation still belong to the current
+output adapter; native sample ownership and keymap definitions remain open.
+
 ## Adoption boundary
 
 These are [#199](https://github.com/JEschete/VS-NativePort/issues/199) /
 [#501](https://github.com/JEschete/VS-NativePort/issues/501) execution
 prerequisites, not a native event schema, sequence importer or owned sound-program
-binding. Other command families still decode source operands. Program ownership,
-typed playback identity, named events/targets and stop/reset integration remain
-open. Native body loads still refuse model-local sound bytes.
+binding. Keymap and remaining control families still decode source operands.
+Program ownership, typed playback identity, named events/targets and stop/reset
+integration remain open. Native body loads still refuse model-local sound bytes.
