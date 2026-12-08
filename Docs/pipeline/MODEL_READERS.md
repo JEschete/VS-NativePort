@@ -64,10 +64,21 @@ changing earlier immutable results. Failed reads return errors, not stale resour
 `LoadActorArchetypeDefinition` resolves a registered archetype ID to an immutable
 body, optional weapon/shield and optional common/battle banks. Named components
 use their own validated conversions; an owned body must be the registered glTF
-beside the archetype JSON and retain matching provenance. Inline banks are owned
-directly. No ZUD archive is reconstructed, and no result is published if any
+beside the archetype JSON and retain matching provenance. Inline banks share
+ownership of the immutable parsed archetype document. No ZUD archive is
+reconstructed, and no result is published if any
 component fails. Earlier results remain valid after edits, failed reloads and
 store teardown.
+
+Parsed archetype reuse compares freshly captured JSON bytes and their location,
+not timestamps. Its separate cache retains four recent templates strongly and
+can reuse templates still owned through returned inline banks; the existing
+four-model retention is unchanged. This caches parsing, not assembled resource
+validation: every load still checks current registration/provenance and resolves
+all external body, weapon, shield and animation components again. Changed or
+deleted components fail even with an unchanged cached template, and restoring a
+component remains retryable. Explicit offline ZUD reconstruction uses the same
+parsed templates but retains all encoder limits.
 
 Assembly preserves declared banks; it is not playback binding. In particular,
 an imported battle bank can have a different bone count from the body. The

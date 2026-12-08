@@ -182,28 +182,27 @@ std::expected<std::vector<ImageFile>, std::string> CaptureModelFiles(
   return inputs;
 }
 
-// Retain the last few models, and reuse snapshots still owned by callers.
-// Every lookup captures the files again; ownership never bypasses freshness.
-class ShpModelCache {
+// Retain the last few documents, and reuse snapshots still owned by callers.
+// Callers capture current files before every lookup.
+template <typename Document>
+class ModelDocumentCache {
  public:
-  std::expected<std::shared_ptr<const ShpModelDocument>, std::string> Load(
-      const DataStore& store, const ConversionOutput& files,
-      const ModelFileLocation& location) {
-    auto inputs = CaptureModelFiles(store, files, location);
-    if (!inputs) return std::unexpected(inputs.error());
+  template <typename Decode>
+  std::expected<std::shared_ptr<const Document>, std::string> Load(
+      const fs::path& location, std::vector<ImageFile> inputs, Decode decode) {
     const std::scoped_lock lock(mutex_);
     std::erase_if(known_, [](const auto& model) { return model.expired(); });
     for (const auto& weak : known_) {
       if (auto model = weak.lock();
-          model && model->location == location && model->inputs == *inputs) {
+          model && model->location == location && model->inputs == inputs) {
         return Retain(model);
       }
     }
-    auto decoded = DecodeShpModelFiles(location.stem, FileListReader(*inputs));
+    auto decoded = decode(inputs);
     if (!decoded) return std::unexpected(decoded.error());
     auto model = std::make_shared<const CachedModel>(
         CachedModel{.location = location,
-                    .inputs = std::move(*inputs),
+                    .inputs = std::move(inputs),
                     .document = std::move(*decoded)});
     known_.emplace_back(model);
     return Retain(model);
@@ -213,12 +212,12 @@ class ShpModelCache {
   static constexpr std::size_t kCachedModels = 4;
 
   struct CachedModel {
-    ModelFileLocation location;
+    fs::path location;
     std::vector<ImageFile> inputs;
-    ShpModelDocument document;
+    Document document;
   };
 
-  std::shared_ptr<const ShpModelDocument> Retain(
+  std::shared_ptr<const Document> Retain(
       const std::shared_ptr<const CachedModel>& model) {
     const auto found = std::ranges::find(models_, model);
     if (found == models_.end()) {
@@ -238,8 +237,17 @@ class ShpModelCache {
 std::expected<std::shared_ptr<const ShpModelDocument>, std::string>
 LoadShpModel(const DataStore& store, const ConvertedSource& source,
              const ModelFileLocation& location) {
-  static ShpModelCache cache;
-  auto document = cache.Load(store, *source.files, location);
+  auto inputs = CaptureModelFiles(store, *source.files, location);
+  if (!inputs) {
+    return std::unexpected(
+        std::format("{}: {}", source.entry->path, inputs.error()));
+  }
+  static ModelDocumentCache<ShpModelDocument> cache;
+  auto document = cache.Load(
+      location.directory / Platform::Utf8Path(location.stem),
+      std::move(*inputs), [&](const std::vector<ImageFile>& files) {
+        return DecodeShpModelFiles(location.stem, FileListReader(files));
+      });
   if (!document) {
     return std::unexpected(
         std::format("{}: {}", source.entry->path, document.error()));
@@ -395,6 +403,25 @@ std::expected<JsonDocument, std::string> ReadJsonFile(const DataStore& store,
   return ParseJsonText(*text, file);
 }
 
+std::expected<std::shared_ptr<const ActorArchetypeDocument>, std::string>
+LoadArchetypeDocument(const DataStore& store, std::string_view file,
+                      std::string_view where) {
+  auto text = DirectoryFileReader(store.Root())(std::string(file));
+  if (!text) {
+    return std::unexpected(std::format("{}: {} cannot be read", where, file));
+  }
+  std::vector<ImageFile> inputs;
+  inputs.push_back({.name = std::string(file), .bytes = std::move(*text)});
+  static ModelDocumentCache<ActorArchetypeDocument> cache;
+  return cache.Load(store.Root() / Platform::Utf8Path(file), std::move(inputs),
+                    [&](const std::vector<ImageFile>& files)
+                        -> std::expected<ActorArchetypeDocument, std::string> {
+                      auto json = ParseJsonText(files.front().bytes, file);
+                      if (!json) return std::unexpected(json.error());
+                      return ActorArchetypeOf(*json, file);
+                    });
+}
+
 std::expected<std::shared_ptr<const ShpModelDocument>, std::string>
 LoadArchetypeBody(const DataStore& store, const ConvertedSource& source,
                   const ActorArchetypeDocument& archetype,
@@ -428,16 +455,17 @@ LoadArchetypeBody(const DataStore& store, const ConvertedSource& source,
 }
 
 std::expected<std::shared_ptr<const SeqFile>, std::string>
-LoadArchetypeAnimation(const DataStore& store,
-                       const ArchetypeAnimation& animation,
-                       std::string_view where) {
+LoadArchetypeAnimation(
+    const DataStore& store,
+    const std::shared_ptr<const ActorArchetypeDocument>& document,
+    const ArchetypeAnimation& animation, std::string_view where) {
   std::shared_ptr<const SeqFile> file;
   if (const auto* reference = std::get_if<ArchetypeReference>(&animation)) {
     auto bank = LoadCharacterAnimationDefinition(store, reference->id);
     if (!bank) return std::unexpected(bank.error());
     file = std::shared_ptr<const SeqFile>(*bank, &(*bank)->animation.file);
   } else if (const auto* own = std::get_if<SeqFile>(&animation)) {
-    file = std::make_shared<const SeqFile>(*own);
+    file = std::shared_ptr<const SeqFile>(document, own);
   } else {
     return file;
   }
@@ -448,12 +476,13 @@ LoadArchetypeAnimation(const DataStore& store,
 }
 
 std::expected<void, std::string> ResolveArchetypeComponents(
-    const DataStore& store, const ActorArchetypeDocument& document,
+    const DataStore& store,
+    const std::shared_ptr<const ActorArchetypeDocument>& document,
     ActorArchetypeDefinition& definition) {
   for (const auto& [reference, destination, identity] :
-       {std::tuple{&document.weapon, &definition.weapon,
+       {std::tuple{&document->weapon, &definition.weapon,
                    &definition.weapon_model_id},
-        std::tuple{&document.shield, &definition.shield,
+        std::tuple{&document->shield, &definition.shield,
                    &definition.shield_model_id}}) {
     if (!*reference) continue;
     auto weapon = LoadWeaponModelDefinition(store, (*reference)->id);
@@ -462,12 +491,12 @@ std::expected<void, std::string> ResolveArchetypeComponents(
     *identity = (*reference)->id;
   }
   for (const auto& [animation, destination, identity, name] :
-       {std::tuple{&document.common_animation, &definition.common_animation,
+       {std::tuple{&document->common_animation, &definition.common_animation,
                    &definition.common_animation_id, "common_animation"},
-        std::tuple{&document.battle_animation, &definition.battle_animation,
+        std::tuple{&document->battle_animation, &definition.battle_animation,
                    &definition.battle_animation_id, "battle_animation"}}) {
     auto bank = LoadArchetypeAnimation(
-        store, *animation, std::format("{}.{}", definition.id, name));
+        store, document, *animation, std::format("{}.{}", definition.id, name));
     if (!bank) return std::unexpected(bank.error());
     *destination = std::move(*bank);
     const auto* reference = std::get_if<ArchetypeReference>(animation);
@@ -638,25 +667,23 @@ LoadActorArchetypeDefinition(const DataStore& store, std::string_view id) {
   if (!source) return std::unexpected(source.error());
   auto json = JsonFileOf(*source, "archetype");
   if (!json) return std::unexpected(json.error());
-  auto parsed = ReadJsonFile(store, *json, id);
-  if (!parsed) return std::unexpected(parsed.error());
-  auto document = ActorArchetypeOf(*parsed, *json);
+  auto document = LoadArchetypeDocument(store, *json, id);
   if (!document) return std::unexpected(document.error());
-  if (document->source != source->files->source ||
-      document->source_sha256 != source->files->source_sha256) {
+  const auto& authored = **document;
+  if (authored.source != source->files->source ||
+      authored.source_sha256 != source->files->source_sha256) {
     return std::unexpected(
         std::format("{} does not match its conversion manifest", id));
   }
-  auto body = LoadArchetypeBody(store, *source, *document, *json);
+  auto body = LoadArchetypeBody(store, *source, authored, *json);
   if (!body) return std::unexpected(body.error());
   auto definition = std::make_shared<ActorArchetypeDefinition>();
   definition->id = id;
   definition->source = source->conversion->source;
   definition->source_sha256 = source->conversion->source_sha256;
-  definition->header = document->header;
+  definition->header = authored.header;
   definition->body = std::move(*body);
-  if (const auto* reference =
-          std::get_if<ArchetypeReference>(&document->body)) {
+  if (const auto* reference = std::get_if<ArchetypeReference>(&authored.body)) {
     definition->body_model_id = reference->id;
   }
   if (auto valid = ResolveArchetypeComponents(store, *document, *definition);
@@ -798,23 +825,22 @@ std::expected<std::vector<std::byte>, std::string> LoadConvertedArchetype(
   const std::string& path = archetype->entry->path;
   auto json = JsonFileOf(*archetype, "archetype");
   if (!json) return std::unexpected(json.error());
-  auto parsed = ReadJsonFile(store, *json, path);
-  if (!parsed) return std::unexpected(parsed.error());
-  auto document = ActorArchetypeOf(*parsed, *json);
+  auto document = LoadArchetypeDocument(store, *json, path);
   if (!document) return std::unexpected(document.error());
-  if (document->source != archetype->conversion->source ||
-      document->source_sha256 != archetype->conversion->source_sha256) {
+  const auto& authored = **document;
+  if (authored.source != archetype->conversion->source ||
+      authored.source_sha256 != archetype->conversion->source_sha256) {
     return std::unexpected(
         std::format("{} does not match its conversion manifest", path));
   }
-  ZudFile zud{.identity = ZudIdentityOf(document->header), .sections = {}};
+  ZudFile zud{.identity = ZudIdentityOf(authored.header), .sections = {}};
   auto& sections = zud.sections;
   using enum ZudSection;
-  auto body = BodyBytes(store, read, *document, *json);
+  auto body = BodyBytes(store, read, authored, *json);
   if (!body) return std::unexpected(body.error());
   sections.at(static_cast<std::size_t>(kBody)) = std::move(*body);
-  for (const auto& [section, part] : {std::pair{kWeapon, &document->weapon},
-                                      std::pair{kShield, &document->shield}}) {
+  for (const auto& [section, part] : {std::pair{kWeapon, &authored.weapon},
+                                      std::pair{kShield, &authored.shield}}) {
     if (!*part) continue;
     auto bytes = LoadNamedPart(
         store, read, std::format("{}'s {}", *json, ZudSectionName(section)),
@@ -823,8 +849,8 @@ std::expected<std::vector<std::byte>, std::string> LoadConvertedArchetype(
     sections.at(static_cast<std::size_t>(section)) = std::move(*bytes);
   }
   for (const auto& [section, animation] :
-       {std::pair{kCommonAnimation, &document->common_animation},
-        std::pair{kBattleAnimation, &document->battle_animation}}) {
+       {std::pair{kCommonAnimation, &authored.common_animation},
+        std::pair{kBattleAnimation, &authored.battle_animation}}) {
     auto bytes =
         AnimationBytes(store, read, *animation,
                        std::format("{}'s {}", *json, ZudSectionName(section)));

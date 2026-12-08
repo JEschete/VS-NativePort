@@ -3015,18 +3015,60 @@ TEST_CASE(
   }
 }
 
+struct ArchetypeTemplateFixture {
+  explicit ArchetypeTemplateFixture(int count = 1) : root(Sources(count)) {
+    REQUIRE(root.Convert().archetypes.converted == count);
+    store = VS::test_support::Required(
+        content::DataStore::LoadResources(root.Root()));
+  }
+
+  std::shared_ptr<const content::ActorArchetypeDefinition> Load(
+      int index = 0) const {
+    auto definition =
+        VS::test_support::Required(content::LoadActorArchetypeDefinition(
+            *store, std::format("archetype.map.z001u{:02}", index)));
+    if (!definition->common_animation || !definition->battle_animation) {
+      FAIL("Missing sample animation banks");
+    }
+    return definition;
+  }
+
+  void Refuse(std::string_view expected) const {
+    const auto refused =
+        content::LoadActorArchetypeDefinition(*store, "archetype.map.z001u00");
+    REQUIRE_FALSE(refused.has_value());
+    INFO(refused.error());
+    CHECK(refused.error().contains(expected));
+  }
+
+  static std::vector<extract::SourceFile> Sources(int count) {
+    std::vector<extract::SourceFile> sources;
+    for (int index = 0; index < count; ++index) {
+      sources.push_back({.path = std::format("MAP/Z001U{:02}.ZUD", index),
+                         .bytes = EncodedZud(SampleZud())});
+    }
+    return ZudSources(sources);
+  }
+
+  const ModelRoot root;
+  std::unique_ptr<content::DataStore> store;
+};
+
 TEST_CASE("Typed archetype failures leave earlier snapshots intact",
           "[content-models][archetype-definitions]") {
-  const ModelRoot root(ZudSources(
-      {{.path = std::string(kZudPath), .bytes = EncodedZud(SampleZud())}}));
-  REQUIRE(root.Convert().archetypes.converted == 1);
-  content::DataStore::ScopedOverride restore;
-  REQUIRE(content::DataStore::Open(root.Root()).has_value());
-  const auto& store = *content::DataStore::Get();
-  const auto original = VS::test_support::Required(
-      content::LoadActorArchetypeDefinition(store, "archetype.map.z001u00"));
+  const ArchetypeTemplateFixture fixture;
+  const auto& root = fixture.root;
+  const auto original = fixture.Load();
   const auto saved = ReadModel(ArchetypePath(root));
   std::string_view expected;
+  SECTION("The cached root becomes malformed") {
+    WriteFile(ArchetypePath(root), Bytes{std::byte{'{'}});
+    expected = "is not valid JSON";
+  }
+  SECTION("The cached root is deleted") {
+    REQUIRE(fs::remove(ArchetypePath(root)));
+    expected = kZudFile;
+  }
   SECTION("An inline bank has an invalid graph") {
     EditArchetype(root, [](content::JsonDocument& json) {
       json["common_animation"]["bank"]["map"][0] = 200;
@@ -3051,16 +3093,77 @@ TEST_CASE("Typed archetype failures leave earlier snapshots intact",
     });
     expected = "animation.absent";
   }
-  const auto refused =
-      content::LoadActorArchetypeDefinition(store, "archetype.map.z001u00");
-  REQUIRE_FALSE(refused.has_value());
-  CHECK(refused.error().contains(expected));
+  fixture.Refuse(expected);
   CheckTypedArchetypeBanks(*original);
   WriteFile(ArchetypePath(root), saved);
-  const auto restored = VS::test_support::Required(
-      content::LoadActorArchetypeDefinition(store, "archetype.map.z001u00"));
+  const auto restored = fixture.Load();
   CHECK(restored->body == original->body);
+  CHECK(restored->common_animation == original->common_animation);
   CheckTypedArchetypeBanks(*restored);
+}
+
+TEST_CASE("Archetype templates share inline banks but reload same-size edits",
+          "[content-models][archetype-definitions]") {
+  const ArchetypeTemplateFixture fixture;
+  const auto& root = fixture.root;
+  const auto first = fixture.Load();
+  const auto second = fixture.Load();
+  CHECK(first->common_animation == second->common_animation);
+  const auto path = ArchetypePath(root);
+  const auto size = fs::file_size(path);
+  const auto modified = fs::last_write_time(path);
+  EditArchetype(root, [](content::JsonDocument& json) {
+    json["common_animation"]["bank"]["clips"][0]["length"] = kOwnBankLength + 1;
+  });
+  REQUIRE(fs::file_size(path) == size);
+  fs::last_write_time(path, modified);
+  const auto edited = fixture.Load();
+  CHECK(edited->common_animation != first->common_animation);
+  CHECK(edited->common_animation->bank.clips.front().length ==
+        kOwnBankLength + 1);
+  CHECK(first->common_animation->bank.clips.front().length == kOwnBankLength);
+}
+
+TEST_CASE("Cached archetype templates independently reload named components",
+          "[content-models][archetype-definitions]") {
+  const ArchetypeTemplateFixture fixture;
+  const auto& root = fixture.root;
+  const auto first = fixture.Load();
+  const auto old_length = first->battle_animation->bank.clips.front().length;
+  root.EditGltf(content::kShpModelDirectory, "4F",
+                [&](content::JsonDocument& gltf) {
+                  gltf["asset"]["extras"]["vs"]["sequences"][0]["animation"]
+                      ["bank"]["clips"][0]["length"] = old_length + 1;
+                });
+  const auto edited = fixture.Load();
+  CHECK(edited->common_animation == first->common_animation);
+  CHECK(edited->battle_animation->bank.clips.front().length == old_length + 1);
+  CHECK(first->battle_animation->bank.clips.front().length == old_length);
+  const auto path = SampleGltf(root);
+  const auto saved = ReadModel(path);
+  REQUIRE(fs::remove(path));
+  fixture.Refuse("4F.gltf");
+  WriteFile(path, saved);
+  const auto restored = fixture.Load();
+  CHECK(restored->common_animation == first->common_animation);
+  CHECK(restored->battle_animation == edited->battle_animation);
+}
+
+TEST_CASE("Archetype template retention is bounded without expiring owners",
+          "[content-models][archetype-definitions]") {
+  const ArchetypeTemplateFixture fixture(6);
+  const auto held = fixture.Load()->common_animation;
+  std::weak_ptr<const content::SeqFile> evicted;
+  std::weak_ptr<const content::SeqFile> recent;
+  for (int index = 1; index < 6; ++index) {
+    const auto definition = fixture.Load(index);
+    if (index == 1) evicted = definition->common_animation;
+    recent = definition->common_animation;
+  }
+  CHECK(evicted.expired());
+  CHECK_FALSE(recent.expired());
+  CHECK(held->bank.clips.front().length == kOwnBankLength);
+  CHECK(fixture.Load()->common_animation == held);
 }
 
 TEST_CASE("Typed archetypes retain declared banks without binding them",
