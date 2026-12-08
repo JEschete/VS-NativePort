@@ -2,7 +2,7 @@
 
 ## Current revision and work
 
-Native implementation revision: `1906f0f81fff63f9d31db87b1f9452ec3a18dd12`.
+Native implementation revision: `d53ddc9c39680ba722e33bfb37a89ed756679741`.
 The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including blockers.
 It remains open; a verified adoption slice is not completion.
