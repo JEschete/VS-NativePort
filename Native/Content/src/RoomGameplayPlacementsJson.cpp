@@ -282,12 +282,15 @@ void SpawnIfOf(JsonErrors& errors, const JsonDocument& json,
 RoomEnemyPlacement EnemyOf(JsonErrors& errors, JsonFields& fields,
                            const RoomReferences& references) {
   RoomEnemyPlacement enemy;
-  enemy.enemy =
-      fields.IsNull("template")
-          ? kRoomUntemplatedEnemy
-          : static_cast<std::uint32_t>(
-                RefOf(errors, fields.Member("template"), references,
-                      kRoomEnemyDomain, fields.Where("template"), kWordMax));
+  const JsonDocument& template_ref = fields.Member("template");
+  if (template_ref.is_string()) {
+    enemy.enemy_id = template_ref.get<std::string>();
+  }
+  enemy.enemy = template_ref.is_null()
+                    ? kRoomUntemplatedEnemy
+                    : static_cast<std::uint32_t>(RefOf(
+                          errors, template_ref, references, kRoomEnemyDomain,
+                          fields.Where("template"), kWordMax));
   enemy.slot = fields.IsNull("slot") ? 0 : fields.Unsigned("slot", kWordMax);
   JsonFields tile(errors, fields.Member("tile"), fields.Where("tile"),
                   {"x", "z", "layer"});

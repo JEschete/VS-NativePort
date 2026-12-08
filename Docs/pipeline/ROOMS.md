@@ -20,11 +20,13 @@ version 9 (`Extract/RoomConversion.hpp`) into `rooms\<slug>\`:
   (`catalogs\battle\actions.csv` 6-21) by id;
   without that table no room may hold a trap. Loot parts name their categories, damage types, costs and shapes
   and key their class, affinity and type ratings by name; each part lists the `difficulties` (`difficulty-0`,
-  `normal`) that offer it, and the game always runs at `normal`. The weapon's name is text (§6.9 name markup). An
-  enemy placement names its spawn test on the story progress flag (`story_progress`), its AI `decision`, the group it
-  `follows_group`, a `wander` that roams or keeps a centre and radius, and a `template_override` of the zone
-  template's relation, hostility, flee and terrain settings; override bits set without the override flag, which the
-  game never reads, stay in the import. Placements and door entries give their tile's `layer` (0 and 1 are the
+  `normal`) that offer it, and the game always runs at `normal`. The weapon's name is text (§6.9 name markup). The
+  loaded placement record also retains the stable template id after resolving its local slot; direct MPD decoding
+  has only the source slot. An enemy placement names its spawn test on the story progress flag (`story_progress`),
+  its AI `decision`, the group it `follows_group`, a `wander` that roams or keeps a centre and radius, and a
+  `template_override` of the zone template's relation, hostility, flee and terrain settings; override bits set
+  without the override flag are unread by the game and stay in the import. Placements and door entries give their
+  tile's `layer` (0 and 1 are the
   room's, 2 + n is moving platform n); a door entry or untemplated enemy that `drops_in` falls onto layer 0, and a
   templated enemy stands on layer 0 or 1. An enemy names its `palette_set` (0 or 1) and `combat_pose` (`idle`,
   `ready`, `alternate-ready`), and an object its `gimmick` (`rolling`, `breakable`, `sliding`, `gliding`, `carried`,

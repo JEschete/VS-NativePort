@@ -160,7 +160,13 @@ void CheckFitsRoomFile(const content::RoomDefinition& room) {
   const auto bytes = Required(content::EncodeMpdFile(file));
   const auto decoded = Required(content::DecodeRoom(
       Required(content::DecodeMpdFile(bytes)), backgrounds));
-  CHECK(decoded.room == room);
+  auto decoded_records = room;
+  for (auto& placement : decoded_records.gameplay.placements) {
+    if (auto* enemy = std::get_if<content::RoomEnemyPlacement>(&placement)) {
+      enemy->enemy_id.clear();
+    }
+  }
+  CHECK(decoded.room == decoded_records);
 }
 
 // `room` as the room loader copies it into the instance: every polygon's

@@ -215,7 +215,8 @@ std::expected<RoomEnemyPlacement, std::string> EnemyAt(ByteSpan record,
       .disposition = DispositionOf(U8(record, kDispositionAt)),
       .retain_after_defeat = U8(record, kRetainAt) != 0,
       .variant = U8(record, kVariantAt) & kEnemyReadBit,
-      .combat_pose = U8(record, kCombatPoseAt)};
+      .combat_pose = U8(record, kCombatPoseAt),
+      .enemy_id = {}};
   return enemy;
 }
 

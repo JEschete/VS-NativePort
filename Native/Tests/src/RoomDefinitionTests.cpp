@@ -544,6 +544,22 @@ TEST_CASE("A room's references come from the catalogs",
           .has_value());
 }
 
+TEST_CASE("Room enemy placements retain their stable JSON identity",
+          "[content-tables][mpd][room]") {
+  content::RoomDefinition room = SampleRoom();
+  room.gameplay.placements.emplace_back(
+      content::RoomEnemyPlacement{.enemy = 0});
+  const auto json =
+      Required(content::RoomJson(kRoomId, room, SampleReferences()));
+  const auto read = Required(ReadRoom(json));
+  REQUIRE(read.room.gameplay.placements.size() == 1);
+  const auto* enemy = std::get_if<content::RoomEnemyPlacement>(
+      &read.room.gameplay.placements[0]);
+  REQUIRE(enemy != nullptr);
+  CHECK(enemy->enemy == 0);
+  CHECK(enemy->enemy_id == "enemy.map.zone009.00");
+}
+
 TEST_CASE("A room's references refuse zones that do not name it once",
           "[content-tables][mpd][room]") {
   using content::RoomZoneRoomKey;
@@ -751,7 +767,17 @@ void CheckRoom(const ExtractedRoom& extracted, CorpusCounts& counts,
   const auto read = Required(content::RoomOf(
       json, references, content::FileListReader(files), textures, id));
   CHECK(read.id == id);
-  CHECK(read.room == decoded.room);
+  auto read_records = read.room;
+  for (auto& placement : read_records.gameplay.placements) {
+    if (auto* enemy = std::get_if<content::RoomEnemyPlacement>(&placement)) {
+      if (enemy->enemy != content::kRoomUntemplatedEnemy) {
+        CHECK(enemy->enemy_id == Required(references.IdOf(
+                                     content::kRoomEnemyDomain, enemy->enemy)));
+      }
+      enemy->enemy_id.clear();
+    }
+  }
+  CHECK(read_records == decoded.room);
   const auto import = Required(
       content::RoomImportOf(Reparsed(content::RoomImportJson(
                                 {.source = "MAP/" + extracted.name + ".MPD",

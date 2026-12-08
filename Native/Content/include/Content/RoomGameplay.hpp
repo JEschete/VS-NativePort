@@ -416,6 +416,8 @@ struct RoomEnemyPlacement {
   // The pose a spawn without a remembered AI state takes, a kRoomCombatPoses
   // index (Battle/ActionAnimations.cpp SetEnemyCombatPose).
   std::uint32_t combat_pose = 0;
+  // Stable identity read from room JSON; source MPD decoding leaves it empty.
+  std::string enemy_id{};
   friend bool operator==(const RoomEnemyPlacement&,
                          const RoomEnemyPlacement&) = default;
 };
