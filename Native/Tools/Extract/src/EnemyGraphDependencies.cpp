@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "Content/ConvertedModels.hpp"
+#include "Content/EnemyCatalogLoading.hpp"
 #include "Content/JsonText.hpp"
 #include "Content/MaterialCatalog.hpp"
 #include "Content/ShpModelFiles.hpp"
@@ -22,7 +23,7 @@ namespace {
 class DependencyCollector {
  public:
   explicit DependencyCollector(const Content::DataStore& store)
-      : store_(store), hashes_(store.Root()) {}
+      : store_(store), resources_(store), hashes_(store.Root()) {}
 
   std::expected<std::vector<Content::SourceDependency>, std::string> Run(
       const EnemySourceCollection& sources,
@@ -48,7 +49,7 @@ class DependencyCollector {
       if (!snapshot || snapshot->id != id) {
         return std::unexpected(id + ": inconsistent archetype snapshot");
       }
-      auto current = Content::LoadActorArchetypeDefinition(store_, id);
+      auto current = resources_.Archetype(id);
       if (!current) return std::unexpected(current.error());
       const std::array versions{snapshot, *current};
       if (auto same = CanonicalEnemyArchetypes(versions); !same) {
@@ -190,7 +191,7 @@ class DependencyCollector {
   }
 
   std::expected<void, std::string> Archetype(std::string_view id) {
-    auto loaded = Content::LoadActorArchetypeDefinition(store_, id);
+    auto loaded = resources_.Archetype(id);
     if (!loaded) return std::unexpected(loaded.error());
     const auto& document = **loaded;
     for (const auto& [reference, converter] :
@@ -286,6 +287,7 @@ class DependencyCollector {
   }
 
   const Content::DataStore& store_;
+  Content::EnemyCatalogResourceScope resources_;
   SourceHashes hashes_;
   std::map<std::string, std::string> sources_;
   std::set<std::pair<std::string, std::string>> visited_;

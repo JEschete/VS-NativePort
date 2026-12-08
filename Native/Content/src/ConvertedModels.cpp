@@ -182,9 +182,8 @@ std::expected<std::vector<ImageFile>, std::string> CaptureModelFiles(
   return inputs;
 }
 
-// The last few character models decoded. Decoding reads and checks a model's
-// whole glTF with every bank it owns, so a model whose banks load one after
-// another decodes once while its files are unchanged.
+// Retain the last few models, and reuse snapshots still owned by callers.
+// Every lookup captures the files again; ownership never bypasses freshness.
 class ShpModelCache {
  public:
   std::expected<std::shared_ptr<const ShpModelDocument>, std::string> Load(
@@ -193,23 +192,21 @@ class ShpModelCache {
     auto inputs = CaptureModelFiles(store, files, location);
     if (!inputs) return std::unexpected(inputs.error());
     const std::scoped_lock lock(mutex_);
-    const auto found =
-        std::ranges::find_if(models_, [&](const CachedModel& model) {
-          return model.location == location && model.inputs == *inputs;
-        });
-    if (found != models_.end()) {
-      std::rotate(models_.begin(), found, std::next(found));
-      return models_.front().document;
+    std::erase_if(known_, [](const auto& model) { return model.expired(); });
+    for (const auto& weak : known_) {
+      if (auto model = weak.lock();
+          model && model->location == location && model->inputs == *inputs) {
+        return Retain(model);
+      }
     }
     auto decoded = DecodeShpModelFiles(location.stem, FileListReader(*inputs));
     if (!decoded) return std::unexpected(decoded.error());
-    auto document =
-        std::make_shared<const ShpModelDocument>(std::move(*decoded));
-    models_.insert(models_.begin(), {.location = location,
-                                     .inputs = std::move(*inputs),
-                                     .document = document});
-    if (models_.size() > kCachedModels) models_.pop_back();
-    return document;
+    auto model = std::make_shared<const CachedModel>(
+        CachedModel{.location = location,
+                    .inputs = std::move(*inputs),
+                    .document = std::move(*decoded)});
+    known_.emplace_back(model);
+    return Retain(model);
   }
 
  private:
@@ -218,11 +215,24 @@ class ShpModelCache {
   struct CachedModel {
     ModelFileLocation location;
     std::vector<ImageFile> inputs;
-    std::shared_ptr<const ShpModelDocument> document;
+    ShpModelDocument document;
   };
 
+  std::shared_ptr<const ShpModelDocument> Retain(
+      const std::shared_ptr<const CachedModel>& model) {
+    const auto found = std::ranges::find(models_, model);
+    if (found == models_.end()) {
+      models_.insert(models_.begin(), model);
+      if (models_.size() > kCachedModels) models_.pop_back();
+    } else {
+      std::rotate(models_.begin(), found, std::next(found));
+    }
+    return {model, &model->document};
+  }
+
   std::mutex mutex_;
-  std::vector<CachedModel> models_;  // the most recently used first
+  std::vector<std::shared_ptr<const CachedModel>> models_;
+  std::vector<std::weak_ptr<const CachedModel>> known_;
 };
 
 std::expected<std::shared_ptr<const ShpModelDocument>, std::string>

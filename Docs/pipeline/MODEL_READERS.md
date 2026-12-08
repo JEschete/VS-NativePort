@@ -45,9 +45,12 @@ Conversion verifies the reconstructed original, including image source offsets,
 without changing the glTF schema or serializing banks during native reads.
 
 The model cache compares captured inputs and their location and parses that same
-snapshot. Returned models/banks survive cache eviction, edited files and store
-teardown without changing earlier immutable results. Failed reads return errors,
-not stale resources.
+snapshot. A returned model/bank keeps its input snapshot alive, allowing weak
+cache lookup while a caller still owns it; only four recent models are retained
+strongly by the cache itself. Every load still revalidates registration and
+captures all inputs before lookup, rather than trusting timestamps. Returned
+models/banks survive cache eviction, edited files and store teardown without
+changing earlier immutable results. Failed reads return errors, not stale resources.
 
 ## Archetype assembly and animation validation
 
@@ -154,7 +157,10 @@ that graph read and validates each archetype/animation pair once. Material
 selection still validates each requested material. Failed resolutions are not
 retained. Each subsequent graph load, including a SQL-cache hit, starts a new
 scope and rechecks source freshness and current authored resources; no resource
-validation result is reused across graph loads.
+resolution or body/animation compatibility decision from that scope is reused
+across graph loads. Dependency collection similarly uses one fresh scope for
+snapshot authentication and dependency traversal, without loading the same
+archetype twice within that operation.
 
 `EnemyCatalogResourceIdentities` derives the external archetype, animation, character-model
 and weapon-model identity tables

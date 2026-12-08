@@ -986,6 +986,39 @@ TEST_CASE("Model cache validates edits that preserve file metadata",
   CHECK(LoadShp(root.Root(), root.Read(0)) == original);
 }
 
+TEST_CASE("Live model snapshots remain reusable beyond the recent-model window",
+          "[content-models][shp][model-cache]") {
+  std::vector<extract::SourceFile> sources;
+  for (int id = 0x4F; id <= 0x54; ++id) {
+    auto model = SampleShp(false);
+    model.vertices.front().x = static_cast<std::int16_t>(id);
+    sources.push_back({std::format("OBJ/{:02X}.SHP", id), Encoded(model)});
+  }
+  const ModelRoot root(sources);
+  REQUIRE(root.Convert().characters.converted == sources.size());
+  const auto store = VS::test_support::Required(
+      content::DataStore::LoadResources(root.Root()));
+  const auto load = [&store](int id) {
+    return VS::test_support::Required(content::LoadCharacterModelDefinition(
+        *store, std::format("model.obj.{:02x}", id)));
+  };
+  auto original = load(0x4F);
+  const auto other_models = [&load] {
+    for (int id = 0x50; id <= 0x54; ++id) {
+      static_cast<void>(load(id));
+    }
+  };
+  other_models();
+  auto repeated = load(0x4F);
+  CHECK(repeated.get() == original.get());
+  CHECK(*repeated == *original);
+  const std::weak_ptr retained(original);
+  original.reset();
+  repeated.reset();
+  other_models();
+  CHECK(retained.expired());
+}
+
 constexpr std::string_view kBankPath = "OBJ/4F_BT1.SEQ";
 
 // The sample model, whose first battle sequence names the one-sector bank at
