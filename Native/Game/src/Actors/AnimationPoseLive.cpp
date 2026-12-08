@@ -12,6 +12,7 @@
 #include <optional>
 #include <span>
 #include <type_traits>
+#include <variant>
 
 #include "Actors/ActorMotionLive.hpp"
 #include "Actors/ActorRecord.hpp"
@@ -349,7 +350,7 @@ class LiveEventHost final : public AnimationEventHost {
         bound_bank_(bound_bank),
         id_(static_cast<int>(actor.instance.slot)) {}
 
-  [[nodiscard]] std::optional<EventScriptPosition> Script() const override {
+  [[nodiscard]] std::optional<EventScript> Script() const override {
     const auto location = LocateInSequenceBank(pose_.event_script);
     if (!location) {
       return std::nullopt;
@@ -357,14 +358,18 @@ class LiveEventHost final : public AnimationEventHost {
     return EventScriptPosition{.bank = location->bank,
                                .offset = location->offset};
   }
-  void StoreCursor(const EventScriptPosition& position,
-                   std::uint16_t frame) override {
-    std::uint8_t* bank = WritableBank(position.bank);
+  void StoreCursor(const EventScript& script, std::uint16_t frame) override {
+    const auto* position = std::get_if<EventScriptPosition>(&script);
+    if (position == nullptr) {
+      ReportEventProblem(AnimationEventStatus::kNoScript, 0);
+      return;
+    }
+    std::uint8_t* bank = WritableBank(position->bank);
     if (bank == nullptr) {
       ReportEventProblem(AnimationEventStatus::kNoScript, 0);
       return;
     }
-    pose_.event_script = bank + position.offset;
+    pose_.event_script = bank + position->offset;
     pose_.next_event_frame = frame;
   }
   [[nodiscard]] std::uint16_t NextEventFrame() const override {

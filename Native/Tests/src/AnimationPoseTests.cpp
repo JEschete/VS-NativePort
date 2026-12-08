@@ -2,20 +2,24 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include "Actors/ActorMotion.hpp"
 #include "Actors/AnimationEvents.hpp"
 #include "Actors/AnimationPose.hpp"
 #include "Actors/ModelRendering.hpp"
 #include "Actors/SequencePlayback.hpp"
+#include "Content/SeqFile.hpp"
 #include "Core/Math/Matrix.hpp"
 #include "Core/Math/ScalarMath.hpp"
 
@@ -303,11 +307,10 @@ class FakeEventHost final : public actors::AnimationEventHost {
     script = actors::EventScriptPosition{.bank = bytes, .offset = 0};
   }
 
-  [[nodiscard]] std::optional<actors::EventScriptPosition> Script()
-      const override {
+  [[nodiscard]] std::optional<actors::EventScript> Script() const override {
     return script;
   }
-  void StoreCursor(const actors::EventScriptPosition& position,
+  void StoreCursor(const actors::EventScript& position,
                    std::uint16_t frame) override {
     script = position;
     next_event_frame = frame;
@@ -446,14 +449,18 @@ class FakeEventHost final : public actors::AnimationEventHost {
   }
 
   [[nodiscard]] std::size_t Offset() const {
-    return script ? script->offset : 0;
+    if (!script) return 0;
+    if (const auto* native = std::get_if<actors::NativeEventCursor>(&*script)) {
+      return native->event;
+    }
+    return std::get<actors::EventScriptPosition>(*script).offset;
   }
 
   Bytes bytes;
-  std::optional<actors::EventScriptPosition> script;
+  std::optional<actors::EventScript> script;
   // The clip an event's animation reloads the script from, and its first
   // event's frame.
-  std::optional<actors::EventScriptPosition> reload;
+  std::optional<actors::EventScript> reload;
   std::uint16_t reload_frame = actors::kNoEventFrame;
   std::uint16_t next_event_frame = 0;
   std::int16_t frame = 0;
@@ -1046,6 +1053,115 @@ TEST_CASE("Event runs play the due events and stop at a later frame",
   CHECK(host.problems.empty());
 }
 
+namespace {
+actors::NativeEventCursor NativeScript(
+    std::vector<VS::Content::SeqEvent> events, std::size_t event = 0) {
+  return {.events = std::make_shared<const VS::Content::SeqEvents>(
+              VS::Content::SeqEvents{std::move(events)}),
+          .event = event};
+}
+}  // namespace
+
+TEST_CASE("Native events keep logical frames without encoded strides",
+          "[actors][actors-animation-events][native-sequence]") {
+  FakeEventHost host({});
+  host.script =
+      NativeScript({{0, 62, {}}, {0, 61, {}}, {1024, 62, {}}, {1024, 0, {}}});
+  const EventTables tables;
+  auto view = tables.View();
+  view.lengths = {};
+  host.frame = 2;
+  CHECK(actors::RunAnimationEvents(host, view, AnimationEventMode::kPlay)
+            .status == AnimationEventStatus::kDone);
+  CHECK(host.calls == Calls{"fast 1", "fast 0"});
+  CHECK(host.next_event_frame == 1024);
+  CHECK(host.Offset() == 2);
+  host.frame = 1024;
+  CHECK(actors::RunAnimationEvents(host, view, AnimationEventMode::kPlay)
+            .status == AnimationEventStatus::kDone);
+  CHECK(host.calls == Calls{"fast 1", "fast 0", "fast 1"});
+  CHECK(host.next_event_frame == actors::kNoEventFrame);
+  CHECK(host.problems.empty());
+}
+
+TEST_CASE("Native event operands and modes retain byte-script behavior",
+          "[actors][actors-animation-events][native-sequence]") {
+  const auto mode =
+      GENERATE(AnimationEventMode::kPlay, AnimationEventMode::kPresentation,
+               AnimationEventMode::kUnwind, AnimationEventMode::kFindImpact);
+  FakeEventHost packed({62, 0, 57, 4, 0, 36, 0x06, 0x05, 0, 0});
+  FakeEventHost native({});
+  native.script = NativeScript(
+      {{0, 62, {}}, {0, 57, {4}}, {0, 36, {0x06, 0x05}}, {0, 0, {}}});
+  CHECK(RunEvents(native, mode).status == RunEvents(packed, mode).status);
+  CHECK(native.calls == packed.calls);
+  CHECK(native.next_event_frame == packed.next_event_frame);
+  CHECK(native.problems == packed.problems);
+}
+
+TEST_CASE("Native event reloads retain the new immutable script",
+          "[actors][actors-animation-events][native-sequence]") {
+  FakeEventHost host({});
+  host.script = NativeScript({{0, 21, {30}}, {0, 0, {}}});
+  const std::weak_ptr<const VS::Content::SeqEvents> previous =
+      std::get<actors::NativeEventCursor>(Required(host.script)).events;
+  host.reload = NativeScript({{0, 62, {}}, {5, 0, {}}});
+  host.reload_frame = 0;
+  CHECK_FALSE(previous.expired());
+  CHECK(RunEvents(host).status == AnimationEventStatus::kDone);
+  CHECK(host.calls == Calls{"play 30/0", "flag 0", "fast 1"});
+  CHECK(previous.expired());
+  CHECK(host.next_event_frame == 5);
+  CHECK(host.Offset() == 1);
+  const std::weak_ptr<const VS::Content::SeqEvents> current =
+      std::get<actors::NativeEventCursor>(Required(host.script)).events;
+  host.reload.reset();
+  host.frame = 5;
+  CHECK(RunEvents(host).status == AnimationEventStatus::kDone);
+  host.script.reset();
+  CHECK(current.expired());
+}
+
+TEST_CASE("Native ignored operands do not impose serialized event strides",
+          "[actors][actors-animation-events][native-sequence]") {
+  FakeEventHost host({});
+  host.script = NativeScript(
+      {{0, 41, {61, 255, 0, 255, 255, 255, 0}}, {0, 57, {4}}, {0, 0, {}}});
+  CHECK(RunEvents(host).status == AnimationEventStatus::kDone);
+  CHECK(host.calls == Calls{"lock 4 1"});
+  CHECK(host.Offset() == 2);
+  CHECK(host.problems.empty());
+}
+
+TEST_CASE("Native wait events resume without consuming their held cursor",
+          "[actors][actors-animation-events][native-sequence]") {
+  FakeEventHost host({});
+  host.script = NativeScript({{0, 55, {2}}, {0, 62, {}}, {0, 0, {}}});
+  for (int wait = 2; wait > 0; --wait) {
+    host.frame = 4;
+    CHECK(RunEvents(host).status == AnimationEventStatus::kDone);
+    CHECK(host.event_wait == wait);
+    CHECK(host.Offset() == 0);
+    CHECK(host.calls.empty());
+  }
+  host.frame = 4;
+  CHECK(RunEvents(host).status == AnimationEventStatus::kDone);
+  CHECK(host.calls == Calls{"fast 1"});
+  CHECK(host.event_wait == 0);
+}
+
+TEST_CASE("Native impact searches read event frames without dispatch",
+          "[actors][actors-animation-events][native-sequence]") {
+  FakeEventHost host({});
+  host.script = NativeScript({{0, 61, {}}, {1024, 2, {}}, {1024, 0, {}}});
+  host.animation_length = 2000;
+  const auto result = RunEvents(host, AnimationEventMode::kFindImpact);
+  CHECK(result.status == AnimationEventStatus::kDone);
+  CHECK(result.value == 1024);
+  CHECK(host.calls.empty());
+  CHECK(host.Offset() == 1);
+}
+
 TEST_CASE("Terminating opcodes end the script in every mode",
           "[actors][actors-animation-events]") {
   for (const auto mode :
@@ -1247,6 +1363,51 @@ void ExpectStop(FakeEventHost& host, AnimationEventStatus status,
 }
 }  // namespace
 
+TEST_CASE("Native event cursors and operands refuse invalid reads",
+          "[actors][actors-animation-events][native-sequence][bounds]") {
+  FakeEventHost host({});
+  std::uint8_t op = 0;
+  Calls calls;
+  SECTION("missing owner") {
+    host.script = actors::NativeEventCursor{.events = {}};
+  }
+  SECTION("empty script") { host.script = NativeScript({}); }
+  SECTION("out-of-range cursor") {
+    host.script = NativeScript({{0, 0, {}}}, 9);
+  }
+  SECTION("short operands") {
+    host.script = NativeScript({{0, 36, {6}}, {0, 0, {}}});
+    op = 36;
+  }
+  SECTION("missing next event") {
+    host.script = NativeScript({{0, 61, {}}});
+    op = 61;
+    calls = {"fast 0"};
+  }
+  ExpectStop(host, AnimationEventStatus::kScriptOverrun, op);
+  CHECK(host.calls == calls);
+}
+
+TEST_CASE("Native event scripts retain reload and dispatch budgets",
+          "[actors][actors-animation-events][native-sequence][bounds]") {
+  FakeEventHost host({});
+  SECTION("reload budget") {
+    host.script = NativeScript({{0, 24, {}}, {0, 0, {}}});
+    host.reload = host.script;
+    host.reload_frame = 0;
+    ExpectStop(host, AnimationEventStatus::kReloadLimit, 24);
+  }
+  SECTION("dispatch budget") {
+    std::vector<VS::Content::SeqEvent> events(
+        actors::kAnimationEventDispatchLimit + 10, {0, 40, {}});
+    events.push_back({0, 0, {}});
+    host.script = NativeScript(std::move(events));
+    ExpectStop(host, AnimationEventStatus::kDispatchLimit, 0);
+    CHECK(host.Offset() ==
+          static_cast<std::size_t>(actors::kAnimationEventDispatchLimit));
+  }
+}
+
 TEST_CASE("Scripts with no script or short operands stop the run",
           "[actors][actors-animation-events]") {
   FakeEventHost no_script(Bytes{});
@@ -1265,7 +1426,7 @@ TEST_CASE("Scripts with no script or short operands stop the run",
   ExpectStop(cut_frame, AnimationEventStatus::kScriptOverrun, 61);
 
   FakeEventHost past_bank({61, 0, 0});
-  Required(past_bank.script).offset = 5;
+  std::get<actors::EventScriptPosition>(Required(past_bank.script)).offset = 5;
   ExpectStop(past_bank, AnimationEventStatus::kScriptOverrun, 0);
 }
 
@@ -1369,7 +1530,8 @@ TEST_CASE("Restarting a clip's events unwinds its vertex moves",
   CHECK(actors::RestartActorAnimationEvents(host, tables.View(), clip, false) ==
         EventRestart::kUnwound);
   CHECK(host.calls == Calls{"move 5 -3,0,0", "overridden"});
-  CHECK(Required(host.script).bank.data() == bank.data());
+  CHECK(std::get<actors::EventScriptPosition>(Required(host.script))
+            .bank.data() == bank.data());
   CHECK(host.next_event_frame == actors::kNoEventFrame);
 }
 

@@ -132,9 +132,16 @@ and quarter-unit root movement retain the existing playback arithmetic.
 An invalid start publishes no partial keys; track overruns are explicit results.
 The caller must retain the immutable bank and its matching cursor state.
 
-This is a playback-core prerequisite for #199, not live actor adoption. Resource
-binding, event dispatch, animation selection, pose copying and cleanup still use
-the existing live adapters. The SEQ compatibility bridge remains open.
+The shared event VM also accepts an owned immutable `SeqEvents` and an event
+index. Native scripts do not use serialized frame bytes or the legacy stride
+table. They retain the existing dispatch operations, modes, wait/reload behavior,
+impact searches and run budgets. Reloaded cursors retain their owning snapshot;
+invalid operands, missing owners and exhausted scripts report explicit stops.
+
+These are playback-core prerequisites for #199, not live actor adoption.
+Resource binding, animation selection, pose copying and cleanup still use the
+existing live adapters, whose event cursors remain byte-backed. The SEQ
+compatibility bridge remains open.
 
 ## Typed mesh renderer handoff
 
