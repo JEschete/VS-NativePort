@@ -2,11 +2,18 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <format>
+#include <initializer_list>
 #include <span>
+#include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "Content/DataStore.hpp"
+#include "Content/EndingResultsCatalog.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/Results/GameClearScore.hpp"
 #include "Menu/Results/GameClearScoreLive.hpp"
@@ -20,6 +27,8 @@
 #include "Render/TextureRegionDraw.hpp"
 #include "Render/TextureRegionDrawLive.hpp"
 #include "Render/UiPrimitives.hpp"
+#include "TestSupport/EndingResultsRoot.hpp"
+#include "TestSupport/FieldLocationsRoot.hpp"
 
 using VS::Core::Gte::CVECTOR;
 
@@ -128,12 +137,72 @@ std::vector<render::TextureRegion> Atlas() {
   return atlas;
 }
 
-constexpr std::array<r::RiskbreakerRankRow, 4> kRanks{{
-    {2, 30, 31, 0},
-    {0, 0, 0, 0},
-    {4, 30, 31, 30},
-    {1, 127, 0, 0},
-}};
+// Ranks titled by the paladin (entry 30) and gladiator (entry 31) images:
+// both words, none, an unmapped word, a region outside the catalog, the
+// cartographer image (entry 68) and four words.
+VS::Content::EndingResultsCatalog RankCatalog() {
+  VS::Content::EndingResultsCatalog catalog;
+  for (const std::string_view id :
+       {"results-region.paladin", "results-region.gladiator",
+        "results-region.test-crest", "results-region.cartographer"}) {
+    catalog.regions.push_back({.id = std::string(id),
+                               .page = 1,
+                               .x = 0,
+                               .y = 0,
+                               .width = 8,
+                               .height = 8});
+  }
+  const std::array<std::vector<std::size_t>, 6> ranks{
+      {{0, 1}, {}, {0, 2}, {0, 9}, {3}, {1, 0, 1, 0}}};
+  for (const auto& words : ranks) {
+    catalog.ranks.push_back({.id = "riskbreaker-rank.test",
+                             .check_order = 0,
+                             .minimum_titles = 0,
+                             .minimum_score = 0,
+                             .background = 0,
+                             .words = words});
+  }
+  return catalog;
+}
+
+// Checks that `catalog` ranks draw, in order, the words of MENUF's original
+// sixteen rank rows.
+void CheckOriginalRankWords(const VS::Content::EndingResultsCatalog& catalog) {
+  using enum r::DisIndex;
+  const std::array<std::vector<r::DisIndex>, 16> original{{
+      {kRank1Grand, kRank1Master, kRank1Breaker},
+      {kRank1Grand, kRank1Paladin},
+      {kRank1Radiant, kRank1Knight},
+      {kRank1Raging, kRank1Berserker},
+      {kRank2Dragon, kRank2Slayer},
+      {kRank1Couragous, kRank1Adventurer},
+      {kRank1Master, kRank1Gladiator},
+      {kRank1Blade, kRank1Master},
+      {kRank2Mystic, kRank2Wanderer},
+      {kRank1Paladin},
+      {kRank2Spectrebane},
+      {kRank2Destroyer},
+      {kRank1Berserker},
+      {kRank1DareDevil},
+      {kRank1Gladiator},
+      {kRank2Normal, kRank2Agent},
+  }};
+  REQUIRE(catalog.ranks.size() == original.size());
+  const std::vector<render::TextureRegion> atlas(r::kResultsAtlasEntries,
+                                                 {.width = 16});
+  for (std::size_t rank = 0; rank < original.size(); ++rank) {
+    CAPTURE(rank);
+    RecordHost host;
+    CHECK(r::DrawRiskbreakerRank(atlas, 160, 140, 64,
+                                 static_cast<std::int32_t>(rank), catalog,
+                                 host) == r::ResultsDrawResult::kDrawn);
+    std::vector<std::size_t> expected;
+    for (const auto word : original.at(rank)) {
+      expected.push_back(std::to_underlying(word));
+    }
+    CHECK(host.Indices() == expected);
+  }
+}
 
 TEST_CASE("F03025 congratulations flash in both halves centred on x",
           "[gameclear-score]") {
@@ -391,8 +460,9 @@ TEST_CASE("F03030 rank heading clamps its reveal step to sixty-four",
 TEST_CASE("F03031 rank words flash in side by side centred on x",
           "[gameclear-score]") {
   const auto atlas = Atlas();
+  const auto catalog = RankCatalog();
   RecordHost host;
-  CHECK(r::DrawRiskbreakerRank(atlas, 200, 90, 70, 0, kRanks, host) ==
+  CHECK(r::DrawRiskbreakerRank(atlas, 200, 90, 70, 0, catalog, host) ==
         r::ResultsDrawResult::kDrawn);
   REQUIRE(host.calls.size() == 2);
   CHECK(host.calls[0].kind == Kind::kFlash);
@@ -402,23 +472,88 @@ TEST_CASE("F03031 rank words flash in side by side centred on x",
   CHECK(host.calls[1].colors[0].r == 128);
 }
 
-TEST_CASE("F03031 rank refuses rows and words outside its tables",
+TEST_CASE("F03031 rank draws every authored word past the original three",
           "[gameclear-score]") {
   const auto atlas = Atlas();
+  const auto catalog = RankCatalog();
   RecordHost host;
-  CHECK(r::DrawRiskbreakerRank(atlas, 0, 0, 5, 1, kRanks, host) ==
+  CHECK(r::DrawRiskbreakerRank(atlas, 200, 90, 70, 5, catalog, host) ==
+        r::ResultsDrawResult::kDrawn);
+  CHECK(host.Indices() == std::vector<std::size_t>{31, 30, 31, 30});
+  REQUIRE(host.calls.size() == 4);
+  CHECK(host.calls[0].At(165, 90, 31));
+  CHECK(host.calls[3].At(210, 90, 30));
+}
+
+TEST_CASE("F03031 rank refuses ranks and words outside its tables",
+          "[gameclear-score]") {
+  const auto atlas = Atlas();
+  const auto catalog = RankCatalog();
+  RecordHost host;
+  CHECK(r::DrawRiskbreakerRank(atlas, 0, 0, 5, 1, catalog, host) ==
         r::ResultsDrawResult::kHidden);
-  CHECK(r::DrawRiskbreakerRank(atlas, 0, 0, 5, 2, kRanks, host) ==
-        r::ResultsDrawResult::kInvalidTexture);
-  CHECK(r::DrawRiskbreakerRank(atlas, 0, 0, 5, 3, kRanks, host) ==
-        r::ResultsDrawResult::kInvalidTexture);
-  CHECK(r::DrawRiskbreakerRank(atlas, 0, 0, 5, 4, kRanks, host) ==
-        r::ResultsDrawResult::kInvalidTexture);
-  CHECK(r::DrawRiskbreakerRank(atlas, 0, 0, 5, -1, kRanks, host) ==
-        r::ResultsDrawResult::kInvalidTexture);
-  CHECK(r::DrawRiskbreakerRank(atlas, 0, 0, 0, 99, kRanks, host) ==
+  for (const std::int32_t rank : {2, 3, 6, -1}) {
+    CAPTURE(rank);
+    CHECK(r::DrawRiskbreakerRank(atlas, 0, 0, 5, rank, catalog, host) ==
+          r::ResultsDrawResult::kInvalidTexture);
+  }
+  CHECK(r::DrawRiskbreakerRank(std::span(atlas).first(68), 0, 0, 5, 4, catalog,
+                               host) == r::ResultsDrawResult::kInvalidTexture);
+  CHECK(r::DrawRiskbreakerRank(atlas, 0, 0, 0, 99, catalog, host) ==
         r::ResultsDrawResult::kHidden);
   CHECK(host.calls.empty());
+  CHECK(r::DrawRiskbreakerRank(std::span(atlas).first(69), 0, 0, 5, 4, catalog,
+                               host) == r::ResultsDrawResult::kDrawn);
+  CHECK(host.Indices() == std::vector<std::size_t>{68});
+}
+
+TEST_CASE("F03031 catalog regions map to the results atlas entries",
+          "[gameclear-score]") {
+  using enum r::DisIndex;
+  const std::array<std::pair<std::string_view, std::size_t>, 14> mapped{{
+      {"digit-0", 0},
+      {"thousands-separator", r::kGameClearComma},
+      {"riskbreaker-rank", r::kGameClearRankHeading},
+      {"colon", std::to_underlying(kRank0Colon)},
+      {"grand", std::to_underlying(kRank1Grand)},
+      {"knight", std::to_underlying(kRank1Knight)},
+      {"archer", std::to_underlying(kRank1Archer)},
+      {"daredevil", std::to_underlying(kRank1DareDevil)},
+      {"blade", std::to_underlying(kRank1Blade)},
+      {"of", std::to_underlying(kRank2Of)},
+      {"mystic", std::to_underlying(kRank2Mystic)},
+      {"gladiator", std::to_underlying(kRank1Gladiator)},
+      {"gladiator-2", std::to_underlying(kRank2Gladiator)},
+      {"cartographer", std::to_underlying(kRank2Cartographer)},
+  }};
+  for (const auto& [region, index] : mapped) {
+    CAPTURE(region);
+    CHECK(r::ResultsAtlasEntry(std::format("results-region.{}", region)) ==
+          index);
+  }
+  for (const std::string_view region :
+       {"results-region.test-crest", "grand", "riskbreaker-rank.grand"}) {
+    CAPTURE(region);
+    CHECK_FALSE(r::ResultsAtlasEntry(region).has_value());
+  }
+}
+
+TEST_CASE("F03031 the original ranks draw MENUF's original rank words",
+          "[gameclear-score]") {
+  CheckOriginalRankWords(VS::test_support::OriginalRankResults());
+}
+
+TEST_CASE("F03031 the extracted ranks draw MENUF's original rank words",
+          "[gameclear-score][extract]") {
+  VS::Content::DataStore::ScopedOverride restore;
+  if (!VS::Content::DataStore::OpenShared(R"(Native\data)")) {
+    SKIP("Extracted Native/data does not open");
+  }
+  const auto* store = VS::Content::DataStore::Get();
+  REQUIRE(store != nullptr);
+  const auto* catalog = store->EndingResults();
+  REQUIRE(catalog != nullptr);
+  CheckOriginalRankWords(*catalog);
 }
 
 constexpr std::size_t kLivePrimitiveWords = 0x20000 / sizeof(std::uint32_t);
@@ -529,20 +664,35 @@ TEST_CASE("Live map completion draws through the atlas and counts its readout",
   CHECK(frame.Used() == live);
 }
 
-TEST_CASE("Live rank draws the results rank row and refuses a rank outside it",
+TEST_CASE("Live rank draws the open catalog's rank and refuses one outside it",
           "[gameclear-score-live]") {
+  VS::test_support::EndingResultsRoot results;
+  results.catalog = VS::test_support::OriginalRankResults();
+  results.Publish();
   LiveGameClearFixture frame;
   r::LiveDrawRiskbreakerRankWith(160, 140, 64, 0);
   const auto live = frame.Used();
   RecordHost host;
-  const std::array<r::RiskbreakerRankRow, 1> first{r::kRiskbreakerRanks[0]};
-  r::DrawRiskbreakerRank(r::LiveResultsAtlas(), 160, 140, 64, 0, first, host);
+  r::DrawRiskbreakerRank(r::LiveResultsAtlas(), 160, 140, 64, 0,
+                         results.catalog, host);
   CHECK(host.calls.size() == 3);
   frame.Reset();
   Replay(host);
   CHECK(frame.Used() == live);
   frame.Reset();
   r::LiveDrawRiskbreakerRankWith(160, 140, 64, 16);
+  CHECK(frame.Used().empty());
+}
+
+TEST_CASE("Live rank draws nothing without a results catalog",
+          "[gameclear-score-live]") {
+  const VS::test_support::FieldLocationsRoot locations;
+  locations.Publish(VS::test_support::FieldLocationTablesFor({}));
+  const auto* store = VS::Content::DataStore::Get();
+  REQUIRE(store != nullptr);
+  REQUIRE(store->EndingResults() == nullptr);
+  LiveGameClearFixture frame;
+  r::LiveDrawRiskbreakerRankWith(160, 140, 64, 0);
   CHECK(frame.Used().empty());
 }
 

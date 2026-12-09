@@ -1,11 +1,16 @@
 // Hand-maintained (tools/port/owned.csv).
 #include "Menu/Score/ScoreRank.hpp"
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
+#include <limits>
 #include <optional>
+#include <span>
+#include <string_view>
 
 namespace VS::Menu::Score {
 namespace {
@@ -214,18 +219,13 @@ std::uint32_t ScoreFromRecord(const ScoreRecord& record,
 // determineCharacterRank (src/MENU/MENU9.PRG/238.c:2636; was
 // _determineCharacterRank), 0x80107600-0x801076A0. Only the rank store width
 // (sw vs sh) differs.
-std::optional<std::size_t> RiskbreakerRankIndex(std::uint32_t titles,
-                                                std::uint32_t score) noexcept {
-  // Rank rows: titles needed (signed halfwords) and unsigned score needed.
-  static constexpr std::array<std::int16_t, kRiskbreakerRankCount> kRankTitles{
-      16, 12, 8};
-  static constexpr std::array<std::uint32_t, kRiskbreakerRankCount> kRankScores{
-      100'000'000, 75'000'000, 60'000'000, 40'000'000, 32'000'000, 24'000'000,
-      16'000'000,  12'000'000, 8'000'000,  5'000'000,  4'000'000,  3'000'000,
-      2'000'000,   1'000'000,  500'000,    0};
+std::optional<std::size_t> RiskbreakerRankIndex(
+    std::span<const Content::RiskbreakerRank> ranks, std::uint32_t titles,
+    std::uint32_t score) noexcept {
   const int title_count = std::popcount(titles & kRankTitleMask);
-  for (std::size_t i = 0; i < kRiskbreakerRankCount; ++i) {
-    if (title_count >= kRankTitles.at(i) && score >= kRankScores.at(i)) {
+  for (std::size_t i = 0; i < ranks.size(); ++i) {
+    const Content::RiskbreakerRank& rank = ranks[i];
+    if (title_count >= rank.minimum_titles && score >= rank.minimum_score) {
       return i;
     }
   }
@@ -235,12 +235,40 @@ std::optional<std::size_t> RiskbreakerRankIndex(std::uint32_t titles,
 // decomp: MENU9.PRG determineCharacterRank (src/MENU/MENU9.PRG/238.c:2636; was
 // _determineCharacterRank), 0x80107600-0x801076A0.
 std::optional<std::uint16_t> DetermineRiskbreakerRank(
-    std::uint32_t titles, std::uint32_t score) noexcept {
-  const auto rank = RiskbreakerRankIndex(titles, score);
-  if (!rank.has_value()) {
+    std::span<const Content::RiskbreakerRank> ranks, std::uint32_t titles,
+    std::uint32_t score) noexcept {
+  const auto rank = RiskbreakerRankIndex(ranks, titles, score);
+  if (!rank.has_value() || *rank > std::numeric_limits<std::uint16_t>::max()) {
     return std::nullopt;
   }
   return static_cast<std::uint16_t>(*rank);
+}
+
+std::optional<std::size_t> RiskbreakerRankLabel(
+    std::string_view rank_id) noexcept {
+  // _rankText holds one label per original rank, in the original's rank
+  // order; the catalog names those ranks by these ids.
+  static constexpr std::array<std::string_view, 16> kRankLabelIds{
+      "riskbreaker-rank.grand-master-breaker",
+      "riskbreaker-rank.grand-paladin",
+      "riskbreaker-rank.radiant-knight",
+      "riskbreaker-rank.raging-berserker",
+      "riskbreaker-rank.dragon-slayer",
+      "riskbreaker-rank.courageous-adventurer",
+      "riskbreaker-rank.master-gladiator",
+      "riskbreaker-rank.blade-master",
+      "riskbreaker-rank.mystic-wanderer",
+      "riskbreaker-rank.paladin",
+      "riskbreaker-rank.spectrebane",
+      "riskbreaker-rank.destroyer",
+      "riskbreaker-rank.berserker",
+      "riskbreaker-rank.daredevil",
+      "riskbreaker-rank.gladiator",
+      "riskbreaker-rank.normal-agent",
+  };
+  const auto label = std::ranges::find(kRankLabelIds, rank_id);
+  if (label == kRankLabelIds.end()) return std::nullopt;
+  return static_cast<std::size_t>(std::distance(kRankLabelIds.begin(), label));
 }
 
 // decomp: MENU9.PRG setTitleFlags (src/MENU/MENU9.PRG/238.c:2665; was
@@ -300,7 +328,8 @@ ScoreScreenProgress CalculateProgress(ProgressWorld& world,
   record.titles = AwardTitles(record, progress.clear_count, world.conditions,
                               world.countable_rooms);
   progress.score = CalculateScore(record, progress.clear_count);
-  progress.rank = DetermineRiskbreakerRank(record.titles, progress.score);
+  progress.rank =
+      DetermineRiskbreakerRank(world.ranks, record.titles, progress.score);
   return progress;
 }
 }  // namespace VS::Menu::Score

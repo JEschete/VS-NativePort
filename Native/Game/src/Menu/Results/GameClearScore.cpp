@@ -5,9 +5,12 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <optional>
 #include <span>
+#include <string_view>
 
+#include "Content/EndingResultsCatalog.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Menu/Results/ResultsDrawing.hpp"
 #include "Render/TextureRegionDraw.hpp"
@@ -42,6 +45,10 @@ constexpr std::size_t kMapGlyphs = kGameClearMapDigits + 3;
 constexpr std::size_t kReadoutAtlasEntries = kGameClearColon + 1;
 constexpr std::size_t kBannerAtlasEntries = kGameClearCongratulations + 2;
 constexpr std::size_t kHeadingAtlasEntries = kGameClearRankHeading + 1;
+// The ending results catalog's original regions are the atlas's first 69
+// entries (disIndexRank0Common0 to disIndexRank2Cartographer).
+constexpr std::size_t kCatalogAtlasEntries = 69;
+constexpr std::string_view kRegionPrefix = "results-region.";
 
 struct Rgb {
   std::uint8_t r = 0;
@@ -78,6 +85,21 @@ constexpr Rgb kRankGrey{.r = 128, .g = 128, .b = 128};
 [[nodiscard]] std::int32_t Width(std::span<const Render::TextureRegion> atlas,
                                  std::size_t index) {
   return atlas[index].width;
+}
+
+// The atlas entry drawing the catalog region `region`, or nothing when the
+// region is outside the catalog, has no atlas entry or lies outside `atlas`.
+[[nodiscard]] std::optional<std::size_t> WordEntry(
+    std::span<const Render::TextureRegion> atlas,
+    const Content::EndingResultsCatalog& catalog, std::size_t region) {
+  if (region >= catalog.regions.size()) {
+    return std::nullopt;
+  }
+  const auto entry = ResultsAtlasEntry(catalog.regions[region].id);
+  if (!entry.has_value() || *entry >= atlas.size()) {
+    return std::nullopt;
+  }
+  return entry;
 }
 
 struct Glyph {
@@ -372,26 +394,22 @@ ResultsDrawResult DrawRiskbreakerRank(
     std::span<const Render::TextureRegion> atlas, std::int32_t x,
     // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): the original order.
     std::int32_t y, std::int32_t timer, std::int32_t rank,
-    std::span<const RiskbreakerRankRow> ranks, GameClearDrawHost& host) {
+    const Content::EndingResultsCatalog& catalog, GameClearDrawHost& host) {
   timer = ClampTimer(timer);
   if (timer <= 0) {
     return ResultsDrawResult::kHidden;
   }
-  if (rank < 0 || static_cast<std::size_t>(rank) >= ranks.size()) {
+  if (rank < 0 || static_cast<std::size_t>(rank) >= catalog.ranks.size()) {
     return ResultsDrawResult::kInvalidTexture;
   }
-  const auto& row = ranks[static_cast<std::size_t>(rank)];
-  const std::size_t count = row[0];
-  if (count > kRiskbreakerRankWords) {
-    return ResultsDrawResult::kInvalidTexture;
-  }
-  const auto words = std::span(row).subspan(1, count);
+  const auto& words = catalog.ranks[static_cast<std::size_t>(rank)].words;
   std::int32_t width = 0;
   for (const auto word : words) {
-    if (word >= atlas.size()) {
+    const auto entry = WordEntry(atlas, catalog, word);
+    if (!entry.has_value()) {
       return ResultsDrawResult::kInvalidTexture;
     }
-    width += Width(atlas, word);
+    width += Width(atlas, *entry);
   }
   if (words.empty()) {
     return ResultsDrawResult::kHidden;
@@ -399,9 +417,99 @@ ResultsDrawResult DrawRiskbreakerRank(
   x = math::WrappingSubtract(x, width / 2);
   const auto colors = Revealed(kRankGrey, timer);
   for (const auto word : words) {
-    host.DrawFlashFade({.x = x, .y = y}, word, colors);
-    x = math::WrappingAdd(x, Width(atlas, word));
+    const auto entry = WordEntry(atlas, catalog, word);
+    if (!entry.has_value()) {
+      return ResultsDrawResult::kInvalidTexture;
+    }
+    host.DrawFlashFade({.x = x, .y = y}, *entry, colors);
+    x = math::WrappingAdd(x, Width(atlas, *entry));
   }
   return ResultsDrawResult::kDrawn;
+}
+
+std::optional<std::size_t> ResultsAtlasEntry(
+    std::string_view region_id) noexcept {
+  // The ending results catalog's region names, at the index of MENUF's atlas
+  // entry (DisIndex) for the same image.
+  static constexpr std::array<std::string_view, kCatalogAtlasEntries> kNames{
+      "digit-0",
+      "digit-1",
+      "digit-2",
+      "digit-3",
+      "digit-4",
+      "digit-5",
+      "digit-6",
+      "digit-7",
+      "digit-8",
+      "digit-9",
+      "thousands-separator",
+      "bonus",
+      "riskbreaker-rank",
+      "strength",
+      "agility",
+      "intelligence",
+      "hp",
+      "mp",
+      "score",
+      "percent",
+      "points",
+      "map-completed",
+      "mission-complete-1",
+      "mission-complete-2",
+      "plus",
+      "minus",
+      "colon",
+      "grand",
+      "master",
+      "breaker",
+      "paladin",
+      "gladiator",
+      "raging",
+      "berserker",
+      "radiant",
+      "courageous",
+      "adventurer",
+      "knight",
+      "berserker-2",
+      "archer",
+      "treasure",
+      "hunter",
+      "daredevil",
+      "wrestler",
+      "blade",
+      "fencer",
+      "swordsman",
+      "axeman",
+      "of",
+      "speed",
+      "beast",
+      "punisher",
+      "power",
+      "spearman",
+      "seeker",
+      "mystic",
+      "wanderer",
+      "destroyer",
+      "gladiator-2",
+      "spectrebane",
+      "normal",
+      "phantom",
+      "fighter",
+      "demon",
+      "eater",
+      "agent",
+      "dragon",
+      "slayer",
+      "cartographer",
+  };
+  if (!region_id.starts_with(kRegionPrefix)) {
+    return std::nullopt;
+  }
+  region_id.remove_prefix(kRegionPrefix.size());
+  const auto name = std::ranges::find(kNames, region_id);
+  if (name == kNames.end()) {
+    return std::nullopt;
+  }
+  return static_cast<std::size_t>(std::distance(kNames.begin(), name));
 }
 }  // namespace VS::Menu::Results

@@ -6,10 +6,15 @@
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
+#include <optional>
+#include <span>
 
 #include "Battle/Action.hpp"
 #include "Battle/ActionTable.hpp"
 #include "Battle/StatusEffects.hpp"
+#include "Content/DataStore.hpp"
+#include "Content/EndingResultsCatalog.hpp"
+#include "Core/Log.hpp"
 #include "Core/Memory/WordCopyLive.hpp"
 #include "Field/LocationCatalogLive.hpp"
 #include "Input/ControllerLiveState.hpp"
@@ -36,6 +41,7 @@ static_assert(std::size(VS::State::scoreData.weapon_attacks) ==
 static_assert(std::size(VS::State::scoreData.boss_time_trial_scores) ==
               kBossTrialCount);
 
+constexpr const char* kChannel = "menu.score";
 constexpr std::size_t kBestTrialRank = 0;
 constexpr unsigned kTrialRoundShift = 24;
 constexpr unsigned kTrialDifficultyShift = 31;
@@ -94,6 +100,7 @@ ProgressWorld ReadLiveProgressWorld() {
         static_cast<std::uint32_t>(VS::State::roomVisitProgress.room_flags[i]);
   }
   world.countable_rooms = VS::Field::LiveCountableRooms();
+  world.ranks = LiveRiskbreakerRanks();
   for (std::size_t i = 0; i < kChestFlagCount; ++i) {
     world.chests_opened.at(i) =
         static_cast<std::uint8_t>(VS::State::stateFlags.chests_opened[i]);
@@ -125,6 +132,34 @@ void RunLiveProgress(LiveProgressHost& host) {
   }
 }
 }  // namespace
+
+const Content::EndingResultsCatalog* LiveEndingResults() {
+  const auto* store = Content::DataStore::Get();
+  const auto* catalog = store != nullptr ? store->EndingResults() : nullptr;
+  if (catalog == nullptr) {
+    static bool warned = false;
+    if (!warned) {
+      warned = true;
+      VS::Core::LogWarn(kChannel,
+                        "no ending results catalog is loaded (run VS.Extract "
+                        "ending-results <datadir>); no Riskbreaker rank is "
+                        "awarded or drawn");
+    }
+  }
+  return catalog;
+}
+
+std::span<const Content::RiskbreakerRank> LiveRiskbreakerRanks() {
+  const auto* catalog = LiveEndingResults();
+  if (catalog == nullptr) return {};
+  return catalog->ranks;
+}
+
+std::optional<std::size_t> LiveRiskbreakerRankLabel(std::size_t rank) {
+  const auto ranks = LiveRiskbreakerRanks();
+  if (rank >= ranks.size()) return std::nullopt;
+  return RiskbreakerRankLabel(ranks[rank].id);
+}
 
 ScoreRecord ReadLiveScoreRecord() {
   const VS::State::ScoreData& data = VS::State::scoreData;
@@ -186,6 +221,7 @@ void CalculateLiveScore() {
 // _determineCharacterRank).
 void DetermineLiveRiskbreakerRank() {
   const auto rank = DetermineRiskbreakerRank(
+      LiveRiskbreakerRanks(),
       static_cast<std::uint32_t>(VS::State::scoreData.titles),
       ScoreScreen().score);
   if (rank.has_value()) {

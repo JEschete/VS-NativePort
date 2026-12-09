@@ -24,6 +24,7 @@
 #include "Content/DataStore.hpp"
 #include "Core/Log.hpp"
 #include "Core/Math/MatrixLive.hpp"
+#include "Core/String/GameText.hpp"
 #include "Field/RoomRenderingLive.hpp"
 #include "Input/ControllerLiveState.hpp"
 #include "Menu/Framework/ActorPreviewLive.hpp"
@@ -612,10 +613,7 @@ class LiveGazetteHost final : public GazetteHost {
         actor->menu_camera_distance,
         std::bit_cast<std::int16_t>(actor->collision_height)};
   }
-  GazetteText RankText() override {
-    if (ScoreScreen().character_rank >= kRiskbreakerRankCount) return {};
-    return Label(rankText, ScoreScreen().character_rank);
-  }
+  GazetteText RankText() override { return LiveRiskbreakerRankText(); }
   void InitializeRankBox(const GazetteRankBox& placement) override {
     Publish();
     Menu::InitLiveTextBox(0, 0, placement.x, placement.y, placement.columns,
@@ -939,6 +937,14 @@ class LiveScreenHost final : public GazetteScreenHost {
   Framework::Context* framework_;
 };
 }  // namespace
+
+GazetteText LiveRiskbreakerRankText() {
+  static constexpr std::array<std::uint8_t, 1> kNoLabel{
+      Core::String::kGameTextTerminator};
+  const auto label = LiveRiskbreakerRankLabel(ScoreScreen().character_rank);
+  if (!label.has_value()) return kNoLabel;
+  return Label(rankText, *label);
+}
 
 // decomp: setEnemyDescription (src/MENU/MENU9.PRG/238.c:1419; was
 // _setEnemyDescription).

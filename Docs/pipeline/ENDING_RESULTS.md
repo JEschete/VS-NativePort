@@ -36,7 +36,12 @@ from opening. `Ending::ResultsTablesFrom` turns the catalog into the screen's re
 `LiveCommitClearProgress` refuses a clear when no catalog is open. The ENDING.PRG module data entries and the Ending
 globals G00804-G00817 are removed.
 
-The menu's Score screen and MENUF's game-clear results still rank from their own copy of the original rules (#554).
+The menu's Score screen and MENUF's game-clear results rank a clear through `Menu::Score::RiskbreakerRankIndex` over
+the same catalog ranks (#554). Without an open catalog neither awards a rank: each keeps its previous rank, the Score
+screen shows no rank label and MENUF refuses to draw a rank title. MENUF draws a title's words from its 69-entry
+atlas, which `ResultsAtlasEntry` maps from `results-region.<slug>`; a rank naming any other region is refused. The Score
+screen labels a rank with MENU9's `_rankText` only for the sixteen original rank IDs; an authored rank with a new ID
+gets an empty rank line there and the overview still opens.
 
 ### 4.8.1 Seeded ending-results cold read
 

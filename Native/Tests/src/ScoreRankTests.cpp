@@ -2,9 +2,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <format>
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -12,9 +15,12 @@
 #include "Battle/Action.hpp"
 #include "Battle/ActionTable.hpp"
 #include "Battle/StatusEffects.hpp"
+#include "Content/EndingResultsCatalog.hpp"
+#include "Core/String/GameText.hpp"
 #include "Input/ControllerLiveState.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/Score/GazetteTerminal.hpp"
+#include "Menu/Score/GazetteTerminalLive.hpp"
 #include "Menu/Score/Records.hpp"
 #include "Menu/Score/ScoreRank.hpp"
 #include "Menu/Score/ScoreRankLive.hpp"
@@ -22,6 +28,7 @@
 #include "Render/Render.hpp"
 #include "State/Progress.hpp"
 #include "State/StateFlags.hpp"
+#include "TestSupport/EndingResultsRoot.hpp"
 #include "TestSupport/FieldLocationsRoot.hpp"
 
 using VS::Battle::ActionDefinition;
@@ -69,12 +76,45 @@ s::TitleConditions WithActions(std::size_t first, std::size_t end) {
   return conditions;
 }
 
+// The original sixteen ranks as the ending results catalog imports them.
+const std::vector<VS::Content::RiskbreakerRank>& OriginalRanks() {
+  static const auto catalog = VS::test_support::OriginalRankResults();
+  return catalog.ranks;
+}
+
+VS::Content::RiskbreakerRank AuthoredRank(std::string_view name,
+                                          std::uint8_t titles,
+                                          std::uint32_t score) {
+  return {.id = std::format("riskbreaker-rank.{}", name),
+          .check_order = 0,
+          .minimum_titles = titles,
+          .minimum_score = score,
+          .background = 0,
+          .words = {0}};
+}
+
+// The original ranks with a harder rank checked first, an easier one checked
+// before the fallback and gladiator's minimum score raised.
+std::vector<VS::Content::RiskbreakerRank> AuthoredRanks() {
+  auto ranks = OriginalRanks();
+  ranks.insert(ranks.begin(), AuthoredRank("test-legend", 16, 999'999'999));
+  ranks.insert(ranks.end() - 1, AuthoredRank("test-rookie", 0, 100));
+  ranks.at(15).minimum_score = 600'000;
+  std::uint32_t order = 0;
+  for (auto& rank : ranks) {
+    order += 10;
+    rank.check_order = order;
+  }
+  return ranks;
+}
+
 std::uint32_t RankOrMax(std::uint32_t titles, std::uint32_t score) {
-  return s::DetermineRiskbreakerRank(titles, score).value_or(0xFFFF);
+  return s::DetermineRiskbreakerRank(OriginalRanks(), titles, score)
+      .value_or(0xFFFF);
 }
 
 std::int32_t ResultsRankOrMax(std::uint32_t titles, std::uint32_t score) {
-  const auto rank = s::RiskbreakerRankIndex(titles, score);
+  const auto rank = s::RiskbreakerRankIndex(OriginalRanks(), titles, score);
   return rank.has_value() ? static_cast<std::int32_t>(*rank) : -1;
 }
 
@@ -96,6 +136,7 @@ s::ProgressWorld SampleWorld() {
   world.chests_opened[5] = 0x80;
   world.chests_opened[63] = 2;
   world.clear_count = 2;
+  world.ranks = OriginalRanks();
   world.record = Uncleared();
   world.record.map_completion = 5;
   world.record.opened_chest_count = 10;
@@ -118,7 +159,9 @@ class LiveGlobals {
     VS::State::scoreData = {};
     VS::State::stateFlags = {};
     VS::State::roomVisitProgress = {};
-    locations_.Publish(VS::test_support::FieldLocationTablesFor({}));
+    results_.catalog = VS::test_support::OriginalRankResults();
+    results_.locations = VS::test_support::FieldLocationTablesFor({});
+    results_.Publish();
     for (ActionDefinition& action : VS::Battle::actionDefinitions) {
       action.unlocked = 0;
     }
@@ -152,13 +195,20 @@ class LiveGlobals {
   s::ScoreScreenState screen_;
   std::array<std::byte, sizeof VS::Battle::actionDefinitions> actions_{};
   VS::Render::FrameScratch frame_;
-  // The open field locations; none count until a test counts some.
-  VS::test_support::FieldLocationsRoot locations_;
+  // The open results catalog holds the original ranks; no field location
+  // counts until a test counts some.
+  VS::test_support::EndingResultsRoot results_;
 
  public:
   void CountLocations(
-      std::span<const VS::test_support::SampleFieldLocation> counted) const {
-    locations_.Publish(VS::test_support::FieldLocationTablesFor(counted));
+      std::span<const VS::test_support::SampleFieldLocation> counted) {
+    results_.locations = VS::test_support::FieldLocationTablesFor(counted);
+    results_.Publish();
+  }
+  // Publishes `ranks` as the open catalog's ranks.
+  void AuthorRanks(std::vector<VS::Content::RiskbreakerRank> ranks) {
+    results_.catalog.ranks = std::move(ranks);
+    results_.Publish();
   }
 };
 
@@ -293,7 +343,7 @@ void CheckProgressStatics() {
 
 // The open catalog counts locations 0-3 and 54-55, which SampleWorld's
 // visits reach as six rooms, as its countable words do.
-void SetLiveProgressInputs(const LiveGlobals& globals) {
+void SetLiveProgressInputs(LiveGlobals& globals) {
   const s::ProgressWorld world = SampleWorld();
   const std::array<VS::test_support::SampleFieldLocation, 6> counted{{
       {.location = 0, .zone = 9, .slot = 0, .counted = true},
@@ -404,6 +454,45 @@ TEST_CASE("F03060 results rank rows need both the title count and the score",
   CheckRankRows(ResultsRankRow);
 }
 
+TEST_CASE("F02832 F03060 authored ranks are checked in catalog order",
+          "[score-rank][F02832][F03060]") {
+  const auto ranks = AuthoredRanks();
+  REQUIRE(ranks.size() == 18);
+  CHECK(s::RiskbreakerRankIndex(ranks, 0xFFFF, 999'999'999) == 0U);
+  CHECK(s::RiskbreakerRankIndex(ranks, 0xFFFF, 100'000'000) == 1U);
+  CHECK(s::RiskbreakerRankIndex(ranks, 0, 600'000) == 15U);
+  CHECK(s::RiskbreakerRankIndex(ranks, 0, 599'999) == 16U);
+  CHECK(s::RiskbreakerRankIndex(ranks, 0, 99) == 17U);
+  CHECK(s::DetermineRiskbreakerRank(ranks, 0, 100) ==
+        std::optional<std::uint16_t>{16});
+  CHECK_FALSE(s::RiskbreakerRankIndex({}, 0xFFFF, s::kMaxScore).has_value());
+  CHECK_FALSE(s::DetermineRiskbreakerRank({}, 0, 0).has_value());
+}
+
+TEST_CASE("F02832 a rank past the screen's 16-bit field awards none",
+          "[score-rank][F02832]") {
+  std::vector<VS::Content::RiskbreakerRank> ranks(
+      std::size_t{0x10000} + 1, AuthoredRank("test-unreachable", 16, 1));
+  ranks.back() = AuthoredRank("test-fallback", 0, 0);
+  CHECK(s::RiskbreakerRankIndex(ranks, 0, 0) == std::size_t{0x10000});
+  CHECK_FALSE(s::DetermineRiskbreakerRank(ranks, 0, 0).has_value());
+  ranks.at(0xFFFF) = AuthoredRank("test-last-fit", 0, 0);
+  CHECK(s::DetermineRiskbreakerRank(ranks, 0, 0) ==
+        std::optional<std::uint16_t>{0xFFFF});
+}
+
+TEST_CASE("F02803 original rank ids keep their score screen labels",
+          "[score-rank][F02803]") {
+  const auto& ranks = OriginalRanks();
+  for (std::size_t rank = 0; rank < ranks.size(); ++rank) {
+    CAPTURE(ranks.at(rank).id);
+    CHECK(s::RiskbreakerRankLabel(ranks.at(rank).id) == rank);
+  }
+  CHECK_FALSE(
+      s::RiskbreakerRankLabel("riskbreaker-rank.test-legend").has_value());
+  CHECK_FALSE(s::RiskbreakerRankLabel("grand-master-breaker").has_value());
+}
+
 TEST_CASE("F04157 progress counts rooms and chests and raises the record",
           "[score-rank][F04157]") {
   s::ProgressWorld world = SampleWorld();
@@ -459,9 +548,48 @@ TEST_CASE("F02833 F02835 F02832 live entries bind the score screen globals",
   CHECK(s::ScoreScreen().character_rank == 11);
 }
 
+TEST_CASE("F02832 F02803 live rank and label read the open results catalog",
+          "[score-rank-live][F02832][F02803]") {
+  LiveGlobals globals;
+  globals.AuthorRanks(AuthoredRanks());
+  SetLiveScoreInputs();
+  s::ScoreScreen().clear_count = 1;
+  VS::Menu::Score::AwardLiveTitles();
+  VS::Menu::Score::CalculateLiveScore();
+  REQUIRE(s::ScoreScreen().score == kLiveScore);
+  VS::Menu::Score::DetermineLiveRiskbreakerRank();
+  CHECK(s::ScoreScreen().character_rank == 12);
+  CHECK(VS::Menu::Score::LiveRiskbreakerRanks().size() == 18);
+  CHECK(VS::Menu::Score::LiveRiskbreakerRankLabel(12) == 11U);
+  CHECK(VS::Menu::Score::LiveRiskbreakerRankLabel(1) == 0U);
+  CHECK_FALSE(VS::Menu::Score::LiveRiskbreakerRankLabel(0).has_value());
+  CHECK_FALSE(VS::Menu::Score::LiveRiskbreakerRankLabel(16).has_value());
+  CHECK_FALSE(VS::Menu::Score::LiveRiskbreakerRankLabel(18).has_value());
+}
+
+TEST_CASE(
+    "F02803 an authored rank without a MENU9 label gets an empty rank text",
+    "[score-rank-live][F02803]") {
+  LiveGlobals globals;
+  globals.AuthorRanks(AuthoredRanks());
+  const auto table = std::as_bytes(std::span(s::rankText));
+  for (const int rank : {0, 16, 18}) {
+    CAPTURE(rank);
+    s::ScoreScreen().character_rank = static_cast<std::uint16_t>(rank);
+    const auto text = s::LiveRiskbreakerRankText();
+    REQUIRE(text.size() == 1);
+    CHECK(text.front() == VS::Core::String::kGameTextTerminator);
+  }
+  s::ScoreScreen().character_rank = 12;
+  const auto labelled = std::as_bytes(s::LiveRiskbreakerRankText());
+  REQUIRE_FALSE(labelled.empty());
+  CHECK(labelled.data() >= table.data());
+  CHECK(labelled.data() < table.data() + table.size());
+}
+
 TEST_CASE("F04157 live progress binds the room chest and score globals",
           "[score-rank-live][F04157]") {
-  const LiveGlobals globals;
+  LiveGlobals globals;
   SetLiveProgressInputs(globals);
   VS::Input::settings.cursor_memory = 0;
   constexpr std::uint8_t kStaleCursor = 0xA5;
@@ -482,7 +610,7 @@ TEST_CASE("F04157 live progress binds the room chest and score globals",
 
 TEST_CASE("The owned score screen's progress resets only its own state",
           "[score-rank-live][score-owner][F04157]") {
-  const LiveGlobals globals;
+  LiveGlobals globals;
   SetLiveProgressInputs(globals);
   s::GazetteState menu;
   menu.phase = s::GazettePhase::kViewer;

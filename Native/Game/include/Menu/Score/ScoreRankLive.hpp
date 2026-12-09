@@ -4,9 +4,24 @@
 // F02832) bound to vs_main_scoredata, vs_main_stateFlags, the room visit
 // flags, the action table and the score screen statics.
 
+#include <cstddef>
+#include <optional>
+#include <span>
+
+#include "Content/EndingResultsCatalog.hpp"
 #include "Menu/Score/ScoreRank.hpp"
 
 namespace VS::Menu::Score {  // NOLINT(readability-identifier-naming)
+// The open data store's ending results catalog, or null (warned once) when
+// none is loaded.
+[[nodiscard]] const Content::EndingResultsCatalog* LiveEndingResults();
+// That catalog's Riskbreaker ranks in check order; none without a catalog.
+[[nodiscard]] std::span<const Content::RiskbreakerRank> LiveRiskbreakerRanks();
+// The score screen's rank label for the catalog's rank `rank`; nothing for a
+// rank outside the catalog or one the original did not have.
+[[nodiscard]] std::optional<std::size_t> LiveRiskbreakerRankLabel(
+    std::size_t rank);
+
 // Fresh value views of the live score record and title conditions.
 [[nodiscard]] ScoreRecord ReadLiveScoreRecord();
 [[nodiscard]] TitleConditions ReadLiveTitleConditions();

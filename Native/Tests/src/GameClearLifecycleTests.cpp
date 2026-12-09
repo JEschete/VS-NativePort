@@ -11,6 +11,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include "Content/EndingResultsCatalog.hpp"
 #include "Menu/Results/GameClearLifecycle.hpp"
 #include "Render/UiTexturedQuads.hpp"
 #include "TestSupport/FieldLocationsRoot.hpp"
@@ -264,6 +265,30 @@ TEST_CASE(
   CHECK(game.screen.state_timer == 100);
   CHECK(game.screen.readouts.score.counting == 7);
   CHECK(game.screen.readouts.map.counting == 8);
+}
+
+TEST_CASE("F03010 final setup ranks by the world's authored ranks",
+          "[game-clear][F03010]") {
+  std::vector<VS::Content::RiskbreakerRank> ranks(
+      18, {.id = "riskbreaker-rank.test-unreachable",
+           .check_order = 0,
+           .minimum_titles = 16,
+           .minimum_score = 0,
+           .background = 0,
+           .words = {0}});
+  ranks.back().minimum_titles = 0;
+  Initializer host;
+  host.world.ranks = ranks;
+  results::GameClearState game{.init_phase = 2};
+  CHECK(results::InitializeGameClear(game, host) ==
+        results::GameClearStep::kComplete);
+  CHECK(game.rank == 17);
+  Initializer unranked;
+  results::GameClearState kept{.init_phase = 2};
+  kept.rank = 7;
+  CHECK(results::InitializeGameClear(kept, unranked) ==
+        results::GameClearStep::kComplete);
+  CHECK(kept.rank == 7);
 }
 
 TEST_CASE("F03010 selects the weakest total with original tie priority",

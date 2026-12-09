@@ -5,13 +5,18 @@
 // and rank policies are also MENUF.PRG's results screen _calculateScore and
 // _determineRank (F03061, F03060): ScoreFromRecord and RiskbreakerRankIndex
 // are those functions; the game-clear initialization (SetUpScore in
-// GameClearLifecycle.cpp) applies them to the owned results record.
+// GameClearLifecycle.cpp) applies them to the owned results record. The ranks
+// are the ending results catalog's (Content::EndingResultsCatalog), which the
+// ending's results screen ranks from too.
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
+#include <string_view>
 
+#include "Content/EndingResultsCatalog.hpp"
 #include "Content/FieldLocationCatalog.hpp"
 
 namespace VS::Menu::Score {  // NOLINT(readability-identifier-naming)
@@ -21,7 +26,6 @@ inline constexpr std::size_t kBossTrialCount = 8;
 inline constexpr std::size_t kTitleBossCount = 6;
 inline constexpr std::size_t kRoomFlagWords = 16;
 inline constexpr std::size_t kChestFlagCount = 64;
-inline constexpr std::size_t kRiskbreakerRankCount = 16;
 // Actions 0-223 are the ones the title checks read (vs_main_actions).
 inline constexpr std::size_t kTitleActionCount = 224;
 // A boss time trial's 24-bit time while the trial is uncleared.
@@ -56,11 +60,13 @@ struct TitleConditions {
 };
 
 // What _calculateProgress reads from the room visit flags, the countable
-// rooms (the field locations catalog's), the chest flags, the clear count
-// byte and the cursor memory setting, plus the score record it raises.
+// rooms (the field locations catalog's), the Riskbreaker ranks (the ending
+// results catalog's), the chest flags, the clear count byte and the cursor
+// memory setting, plus the score record it raises.
 struct ProgressWorld {
   std::array<std::uint32_t, kRoomFlagWords> room_flags{};
   Content::CountableRooms countable_rooms{};
+  std::span<const Content::RiskbreakerRank> ranks;
   std::array<std::uint8_t, kChestFlagCount> chests_opened{};
   std::uint8_t clear_count = 0;
   bool cursor_memory = false;
@@ -108,15 +114,24 @@ class ProgressHost {
 // decomp: MENUF.PRG determineRank (src/MENU/MENUF.PRG/3B8.c:2782; was
 // _determineRank), also the body of MENU9.PRG determineCharacterRank
 // (src/MENU/MENU9.PRG/238.c:2636; was _determineCharacterRank). The shared rank
-// policy: the first of the sixteen rows whose title count (titles bits 0-15)
-// and unsigned score thresholds are met.
+// policy: the first of `ranks`, in check order, whose minimum title count
+// (counted over titles bits 0-15) and unsigned minimum score are met.
 [[nodiscard]] std::optional<std::size_t> RiskbreakerRankIndex(
-    std::uint32_t titles, std::uint32_t score) noexcept;
+    std::span<const Content::RiskbreakerRank> ranks, std::uint32_t titles,
+    std::uint32_t score) noexcept;
 
 // decomp: MENU9.PRG determineCharacterRank (src/MENU/MENU9.PRG/238.c:2636; was
-// _determineCharacterRank).
+// _determineCharacterRank). Nothing when no rank matches or the rank does not
+// fit the screen's 16-bit rank.
 [[nodiscard]] std::optional<std::uint16_t> DetermineRiskbreakerRank(
-    std::uint32_t titles, std::uint32_t score) noexcept;
+    std::span<const Content::RiskbreakerRank> ranks, std::uint32_t titles,
+    std::uint32_t score) noexcept;
+
+// The score screen's rank label (an index into MENU9.PRG's _rankText) for the
+// rank `rank_id`: the label of the original rank with that id. A rank the
+// original did not have has no label.
+[[nodiscard]] std::optional<std::size_t> RiskbreakerRankLabel(
+    std::string_view rank_id) noexcept;
 
 // decomp: MENU9.PRG setTitleFlags (src/MENU/MENU9.PRG/238.c:2665; was
 // _setTitleFlags). Returns record.titles with every earned title bit set;

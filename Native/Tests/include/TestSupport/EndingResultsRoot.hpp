@@ -1,9 +1,14 @@
 #pragma once
 
+#include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <format>
 #include <string>
+#include <string_view>
+#include <utility>
 
 #include "Content/CatalogTable.hpp"
 #include "Content/ConversionManifest.hpp"
@@ -68,6 +73,77 @@ inline Content::EndingResultsCatalog SampleEndingResults() {
   return catalog;
 }
 
+// The sample catalog with the original sixteen Riskbreaker ranks instead of
+// its own: their ids, check order, minimums and screens, each title word a
+// region of its original name on page 1.
+inline Content::EndingResultsCatalog OriginalRankResults() {
+  struct OriginalRank {
+    std::string_view name;
+    std::uint8_t titles;
+    std::uint32_t score;
+    std::array<std::string_view, 3> words;
+  };
+  static constexpr std::array<OriginalRank, 16> kRanks{{
+      {"grand-master-breaker", 16, 100'000'000, {"grand", "master", "breaker"}},
+      {"grand-paladin", 12, 75'000'000, {"grand", "paladin"}},
+      {"radiant-knight", 8, 60'000'000, {"radiant", "knight"}},
+      {"raging-berserker", 0, 40'000'000, {"raging", "berserker"}},
+      {"dragon-slayer", 0, 32'000'000, {"dragon", "slayer"}},
+      {"courageous-adventurer", 0, 24'000'000, {"courageous", "adventurer"}},
+      {"master-gladiator", 0, 16'000'000, {"master", "gladiator"}},
+      {"blade-master", 0, 12'000'000, {"blade", "master"}},
+      {"mystic-wanderer", 0, 8'000'000, {"mystic", "wanderer"}},
+      {"paladin", 0, 5'000'000, {"paladin"}},
+      {"spectrebane", 0, 4'000'000, {"spectrebane"}},
+      {"destroyer", 0, 3'000'000, {"destroyer"}},
+      {"berserker", 0, 2'000'000, {"berserker"}},
+      {"daredevil", 0, 1'000'000, {"daredevil"}},
+      {"gladiator", 0, 500'000, {"gladiator"}},
+      {"normal-agent", 0, 0, {"normal", "agent"}},
+  }};
+  constexpr std::size_t kWordsPerRow = 8;
+  constexpr std::uint8_t kWordWidth = 30;
+  constexpr std::uint8_t kWordHeight = 16;
+  constexpr std::size_t kFirstWordRow = 2;
+  constexpr std::uint32_t kCheckOrderStep = 10;
+  auto catalog = SampleEndingResults();
+  catalog.ranks.clear();
+  const std::size_t first_word = catalog.regions.size();
+  const auto region_of = [&catalog, first_word](std::string_view word) {
+    const auto id = std::format("results-region.{}", word);
+    const auto found =
+        std::ranges::find(catalog.regions, id, &Content::ResultsRegion::id);
+    if (found != catalog.regions.end()) {
+      return static_cast<std::size_t>(found - catalog.regions.begin());
+    }
+    const std::size_t slot = catalog.regions.size() - first_word;
+    catalog.regions.push_back(
+        {.id = id,
+         .page = 1,
+         .x = static_cast<std::uint8_t>((slot % kWordsPerRow) * kWordWidth),
+         .y = static_cast<std::uint8_t>((slot / kWordsPerRow + kFirstWordRow) *
+                                        kWordHeight),
+         .width = kWordWidth,
+         .height = kWordHeight});
+    return catalog.regions.size() - 1;
+  };
+  for (std::size_t rank = 0; rank < kRanks.size(); ++rank) {
+    const auto& original = kRanks.at(rank);
+    Content::RiskbreakerRank row{
+        .id = std::format("riskbreaker-rank.{}", original.name),
+        .check_order = static_cast<std::uint32_t>(rank + 1) * kCheckOrderStep,
+        .minimum_titles = original.titles,
+        .minimum_score = original.score,
+        .background = static_cast<std::uint8_t>(rank),
+        .words = {}};
+    for (const auto word : original.words) {
+      if (!word.empty()) row.words.push_back(region_of(word));
+    }
+    catalog.ranks.push_back(std::move(row));
+  }
+  return catalog;
+}
+
 // Publishes the results tables under `root` and registers their conversion.
 inline void AddEndingResultsCatalog(
     const std::filesystem::path& root,
@@ -107,19 +183,20 @@ inline void AddEndingResultsCatalog(
 }
 
 // The active store for tests that commit a clear: the sample results catalog
-// and the sample field locations, which count locations 0 and 1.
+// and the sample field locations, which count locations 0 and 1, unless the
+// test publishes others.
 class EndingResultsRoot : public ScratchDataRoot {
  public:
   EndingResultsRoot() : ScratchDataRoot("test-ending-results") { Publish(); }
 
   Content::EndingResultsCatalog catalog = SampleEndingResults();
+  FieldLocationTables locations =
+      FieldLocationTablesFor(SampleFieldLocations());
   void Publish() const {
     Write(Content::DataStore::ManifestName, "lba\tsize\tform\tpath\n");
     Content::ConversionManifest manifest;
     AddEndingResultsCatalog(Root(), catalog, manifest);
-    const auto locations = SampleFieldLocations();
-    AddFieldLocationsCatalog(Root(), FieldLocationTablesFor(locations),
-                             manifest);
+    AddFieldLocationsCatalog(Root(), locations, manifest);
     const auto written = Extract::WriteConversionManifest(Root(), manifest);
     if (!written) FAIL(written.error());
     Open();
