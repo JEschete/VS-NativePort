@@ -2,7 +2,7 @@
 
 ## Current state
 
-The latest CI-verified revision is `599d82727` (milestone M6 of
+The latest CI-verified revision is `24657fc37` (milestone M6 of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199)); its evidence
 and CI are on #199. [#573](https://github.com/JEschete/VS-NativePort/issues/573)
 is closed. The owner
@@ -44,14 +44,17 @@ the [adopted design](https://github.com/JEschete/VS-NativePort/issues/199#issuec
   equipment. They spawn after a zone transition, and a room's remembered
   enemies are restored on return. `RecordLiveEnemyKillScore` logs the recorded
   sub-type. The Gremlin's Numbing Hook keeps its refused special bank (#573).
+- **M7.** A mod-layer variant (`enemy.gremlin.ashen`, extending
+  `enemy.gremlin` with its own stats, loadout and loot) placed in a zone 9
+  room without a template slot spawns through `BuildLiveEnemyTemplate`,
+  fights, records its kill and drops its weapon in a controller replay.
+  Values the live actor cannot hold are refused with actionable errors;
+  lifting those limits is [#593](https://github.com/JEschete/VS-NativePort/issues/593).
 
 ## Next step
 
-1. **M7.** Fight a native variant outside its source zone in a controller
-   replay. A placement with no template slot (`kRoomNoTemplateSlot`) is still
-   refused by `SpawnEnemyPlacement`.
-2. **M8.** Verify determinism and invalidation.
-3. **M9.** Run the full gates, post the closing evidence and close #199.
+1. **M8.** Verify determinism and invalidation.
+2. **M9.** Run the full gates, post the closing evidence and close #199.
 
 ## Open limits
 

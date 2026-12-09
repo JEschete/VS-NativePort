@@ -5648,6 +5648,23 @@ TEST_CASE(
 }
 
 namespace {
+std::vector<ArmorCells>& ImportedRows(
+    VS::Extract::ImportedEnemyDefinition& imported, std::string_view table) {
+  const auto found = std::ranges::find_if(
+      imported.tables,
+      [table](const auto& rows) { return rows.source.spec.name == table; });
+  if (found == imported.tables.end()) FAIL("Missing imported table");
+  return found->rows;
+}
+
+std::string TemplateCell(const content::TableSpec& spec,
+                         const ArmorCells& cells, std::string_view name) {
+  const auto found =
+      std::ranges::find(spec.columns, name, &content::ColumnSpec::name);
+  if (found == spec.columns.end()) FAIL("Unknown template fixture column");
+  return cells.at(static_cast<std::size_t>(found - spec.columns.begin()));
+}
+
 struct TemplateFixture {
   DefinitionResourcesFixture resources;
   VS::Actors::CharacterInit source = DefinitionImportFixture();
@@ -5692,9 +5709,14 @@ struct TemplateFixture {
     return ReadFixtureDefinition(resources, source, Definition(), legacy_kind);
   }
 
+  // Edits the imported rows before the catalog reads them, as an authored
+  // definition the extractor could not have produced.
+  std::function<void(VS::Extract::ImportedEnemyDefinition&)> author;
+
   std::expected<VS::Actors::CharacterTemplate, std::string> Build(
       bool with_slots = true) const {
-    const auto imported = Definition();
+    auto imported = Definition();
+    if (author) author(imported);
     const auto equipment =
         VS::test_support::Required(VS::Extract::ImportEnemyEquipment(
             resources.Fields(source), EquipmentImportBinding(),
@@ -5757,6 +5779,55 @@ TEST_CASE("Enemy templates refuse what the live template cannot hold",
     refusal = "missing special-animation resolver";
   }
   const auto built = fixture.Build(with_slots);
+  REQUIRE_FALSE(built);
+  CAPTURE(built.error());
+  CHECK(built.error().starts_with(fixture.binding.enemy));
+  CHECK(built.error().contains(refusal));
+}
+
+TEST_CASE("Enemy templates refuse authored values beyond the live actor",
+          "[enemy-templates]") {
+  TemplateFixture fixture;
+  std::string refusal;
+  SECTION("hp beyond the live 16 bits") {
+    fixture.author = [](auto& imported) {
+      SetEnemyCell(ImportedRows(imported, "enemies").at(0), "hp", "40000");
+    };
+    refusal = "hp 40000 is outside the live -32768..32767";
+  }
+  SECTION("strength beyond the live byte") {
+    fixture.author = [](auto& imported) {
+      SetEnemyCell(ImportedRows(imported, "enemies").at(0), "strength", "300");
+    };
+    refusal = "strength 300 is outside the live 0..255";
+  }
+  SECTION("more actions than the live limb holds") {
+    fixture.author = [](auto& imported) {
+      auto& rows = ImportedRows(imported, "enemy-actions");
+      const auto& spec = content::EnemyActionTableSpec();
+      const auto set = TemplateCell(spec, rows.at(0), "set");
+      const auto held = std::ranges::count_if(rows, [&](const auto& row) {
+        return TemplateCell(spec, row, "set") == set;
+      });
+      for (auto order = held; order <= 4; ++order) {
+        auto row = rows.at(0);
+        SetTemplateCell(spec, row, "id", std::format("{}.extra{}", set, order));
+        SetTemplateCell(spec, row, "order", std::to_string(order));
+        rows.push_back(std::move(row));
+      }
+    };
+    refusal = "actions; the live limb has 4";
+  }
+  SECTION("a name longer than the live 24 bytes") {
+    fixture.author = [](auto& imported) {
+      const auto name =
+          TemplateCell(content::EnemyTableSpec(),
+                       ImportedRows(imported, "enemies").at(0), "name");
+      imported.strings.at(name) = std::string(30, 'A');
+    };
+    refusal = "encodes to 31 bytes with its E7; a name holds 24";
+  }
+  const auto built = fixture.Build(true);
   REQUIRE_FALSE(built);
   CAPTURE(built.error());
   CHECK(built.error().starts_with(fixture.binding.enemy));
