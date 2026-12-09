@@ -1509,10 +1509,11 @@ TEST_CASE("Committed zone table schemas match the converter's",
   }
 }
 
-// One extracted zone's published tables rebuild its file but the templates,
-// and it loads as its records. The converter checks the templates.
+// One extracted zone's published tables and the templates decoded from its
+// file rebuild that file byte for byte, and it loads as its records.
 void CheckExtractedZone(const content::DataStore& store,
                         std::span<const content::ZoneRecord> zones,
+                        std::span<const content::ZoneRecord> templates,
                         const content::DataStore::Entry& entry) {
   CAPTURE(entry.path);
   const Bytes original = ReadModel(store.FileOf(entry));
@@ -1520,13 +1521,18 @@ void CheckExtractedZone(const content::DataStore& store,
   REQUIRE(number.has_value());
   const auto zone =
       std::ranges::find(zones, *number, &content::ZoneRecord::legacy_zone);
+  const auto source =
+      std::ranges::find(templates, *number, &content::ZoneRecord::legacy_zone);
   REQUIRE(zone != zones.end());
+  REQUIRE(source != templates.end());
+  CHECK(zone->enemies.empty());
+  content::ZoneRecord record = *zone;
+  record.enemies = source->enemies;
   const auto file =
-      content::ZndFileOf(*zone, content::StoreZoneResolver(store));
+      content::ZndFileOf(record, content::StoreZoneResolver(store));
   INFO(ErrorOf(file));
   REQUIRE(file.has_value());
-  CHECK(Encoded(*file) ==
-        Published(Required(content::DecodeZndFile(original))));
+  CHECK(Encoded(*file) == original);
   const auto live = content::LoadLiveZone(store, entry.lba);
   INFO(ErrorOf(live));
   REQUIRE(live.has_value());
@@ -1549,12 +1555,14 @@ TEST_CASE(
   INFO(ErrorOf(required));
   REQUIRE(required.has_value());
   const auto records = Required(content::LoadConvertedZoneTables(*store));
+  const auto templates = Required(
+      extract::ReadSourceZoneTemplates(store->Root(), store->Entries()));
   std::size_t zones = 0;
   for (const content::DataStore::Entry& entry : store->Entries()) {
     if (entry.form != "raw" || !entry.path.ends_with(content::kZndExtension)) {
       continue;
     }
-    CheckExtractedZone(*store, *records, entry);
+    CheckExtractedZone(*store, *records, templates, entry);
     ++zones;
   }
   CHECK(zones == kExtractedZoneCount);
