@@ -1,16 +1,13 @@
 // Hand-maintained (tools/port/owned.csv).
 #include "Menu/Score/ScoreRank.hpp"
 
-#include <algorithm>
 #include <array>
 #include <bit>
 #include <cstddef>
 #include <cstdint>
-#include <iterator>
 #include <limits>
 #include <optional>
 #include <span>
-#include <string_view>
 
 namespace VS::Menu::Score {
 namespace {
@@ -242,33 +239,6 @@ std::optional<std::uint16_t> DetermineRiskbreakerRank(
     return std::nullopt;
   }
   return static_cast<std::uint16_t>(*rank);
-}
-
-std::optional<std::size_t> RiskbreakerRankLabel(
-    std::string_view rank_id) noexcept {
-  // _rankText holds one label per original rank, in the original's rank
-  // order; the catalog names those ranks by these ids.
-  static constexpr std::array<std::string_view, 16> kRankLabelIds{
-      "riskbreaker-rank.grand-master-breaker",
-      "riskbreaker-rank.grand-paladin",
-      "riskbreaker-rank.radiant-knight",
-      "riskbreaker-rank.raging-berserker",
-      "riskbreaker-rank.dragon-slayer",
-      "riskbreaker-rank.courageous-adventurer",
-      "riskbreaker-rank.master-gladiator",
-      "riskbreaker-rank.blade-master",
-      "riskbreaker-rank.mystic-wanderer",
-      "riskbreaker-rank.paladin",
-      "riskbreaker-rank.spectrebane",
-      "riskbreaker-rank.destroyer",
-      "riskbreaker-rank.berserker",
-      "riskbreaker-rank.daredevil",
-      "riskbreaker-rank.gladiator",
-      "riskbreaker-rank.normal-agent",
-  };
-  const auto label = std::ranges::find(kRankLabelIds, rank_id);
-  if (label == kRankLabelIds.end()) return std::nullopt;
-  return static_cast<std::size_t>(std::distance(kRankLabelIds.begin(), label));
 }
 
 // decomp: MENU9.PRG setTitleFlags (src/MENU/MENU9.PRG/238.c:2665; was

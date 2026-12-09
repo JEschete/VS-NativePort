@@ -61,7 +61,8 @@ SECTION_CONVERTERS = {
         "ENDING/ENDING.PRG", "catalog.ending.results",
         "G00804-G00817 at 0x72FD4, 916 source bytes; 69 regions, 16 ranks and 15 colors; the countable rooms "
         "(BATTLE.PRG's G00038), region pages and CLUTs, label bytes, tint pads and twenty zero score words "
-        "preserved offline only",
+        "preserved offline only; each rank's Score screen label from MENU9.PRG's G01463 at 0x5D64, 384 source "
+        "bytes, its offsets and padding preserved offline only",
     ),
     "credits-font-csv": (
         "ENDING/ENDING.PRG", "catalog.ending.credits-font",

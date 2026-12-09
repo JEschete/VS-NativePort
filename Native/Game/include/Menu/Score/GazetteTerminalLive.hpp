@@ -41,10 +41,10 @@ int UpdateLiveOwnedGazetteScreen(Framework::Context& framework,
 [[nodiscard]] bool ReleaseLiveGazetteEnemyData();
 
 [[nodiscard]] std::uint64_t LiveGazetteTerminalRefusals() noexcept;
-// The overview's rank label: MENU9's _rankText label of the catalog rank that
-// ScoreScreen().character_rank names. A rank MENU9 has no label for (an
-// authored rank ID, or no open catalog) gets an empty label, so the overview
-// still opens; a label outside the table is empty and the overview refuses.
+// The overview's rank line: the label of the catalog rank that
+// ScoreScreen().character_rank names, encoded as game text and valid until the
+// next call. A rank outside the catalog (or no open catalog) gets an empty
+// line, so the overview still opens.
 [[nodiscard]] GazetteText LiveRiskbreakerRankText();
 [[nodiscard]] bool BeginLiveBestiary();
 [[nodiscard]] bool FinishLiveBestiary();

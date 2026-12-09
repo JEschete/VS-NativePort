@@ -57,7 +57,8 @@ inline constexpr std::array kActionCatalogConverters{
     ConverterVersion{.name = "action-csv", .version = 1},
 };
 inline constexpr std::array kEndingResultsCatalogConverters{
-    ConverterVersion{.name = "ending-results-csv", .version = 1},
+    // Version 2: rank labels imported from MENU9.PRG (#554).
+    ConverterVersion{.name = "ending-results-csv", .version = 2},
 };
 inline constexpr std::array kCreditsFontCatalogConverters{
     ConverterVersion{.name = "credits-font-csv", .version = 1},

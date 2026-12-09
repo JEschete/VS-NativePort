@@ -155,12 +155,6 @@ std::span<const Content::RiskbreakerRank> LiveRiskbreakerRanks() {
   return catalog->ranks;
 }
 
-std::optional<std::size_t> LiveRiskbreakerRankLabel(std::size_t rank) {
-  const auto ranks = LiveRiskbreakerRanks();
-  if (rank >= ranks.size()) return std::nullopt;
-  return RiskbreakerRankLabel(ranks[rank].id);
-}
-
 ScoreRecord ReadLiveScoreRecord() {
   const VS::State::ScoreData& data = VS::State::scoreData;
   ScoreRecord record;

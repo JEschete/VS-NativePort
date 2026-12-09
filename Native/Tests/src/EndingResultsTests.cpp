@@ -1217,6 +1217,7 @@ VS::Content::EndingResultsCatalog AuthoredResults() {
          .minimum_titles = VS::Content::kRankedTitleCount,
          .minimum_score = 0,
          .background = rung,
+         .label = std::format("Rung {}", rung),
          .words = {grand}});
   }
   authored.ranks.push_back({.id = "riskbreaker-rank.test-four",
@@ -1224,6 +1225,7 @@ VS::Content::EndingResultsCatalog AuthoredResults() {
                             .minimum_titles = 1,
                             .minimum_score = 0,
                             .background = fallback.background,
+                            .label = "Test Four",
                             .words = {grand, grand + 1, grand + 2, grand}});
   authored.ranks.push_back(fallback);
   return authored;

@@ -275,6 +275,7 @@ TEST_CASE("F03010 final setup ranks by the world's authored ranks",
            .minimum_titles = 16,
            .minimum_score = 0,
            .background = 0,
+           .label = "{level}0 Test",
            .words = {0}});
   ranks.back().minimum_titles = 0;
   Initializer host;

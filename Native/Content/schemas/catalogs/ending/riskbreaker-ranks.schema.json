@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "table": "riskbreaker-ranks",
-  "description": "The Riskbreaker ranks a clear can be awarded, in check order, and each one's results background.",
+  "description": "The Riskbreaker ranks a clear can be awarded, in check order, and each one's results background and Score screen label.",
   "key": ["id"],
   "columns": [
     {
@@ -59,6 +59,11 @@
       },
       "legacy_numeric_aliases": true,
       "description": "The results image drawn behind the screen for this rank. A new background needs its image registered in Content/ResultImages."
+    },
+    {
+      "name": "label",
+      "type": "text",
+      "description": "The Score screen's one-line rank label, as game-text markup: ordinary characters, {level} for the level glyph, and controls such as {font:base}. It must encode as game text."
     }
   ]
 }

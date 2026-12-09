@@ -59,12 +59,14 @@ inline Content::EndingResultsCatalog SampleEndingResults() {
                            .minimum_titles = 4,
                            .minimum_score = 1000,
                            .background = 0,
+                           .label = "{level}2 Test Master",
                            .words = {words, words + 1}});
   catalog.ranks.push_back({.id = "riskbreaker-rank.test-agent",
                            .check_order = 20,
                            .minimum_titles = 0,
                            .minimum_score = 0,
                            .background = 15,
+                           .label = "{level}1 Test Agent",
                            .words = {words + 2}});
   for (std::size_t role = 0; role < catalog.colors.size(); ++role) {
     catalog.colors.at(role) = {
@@ -74,32 +76,57 @@ inline Content::EndingResultsCatalog SampleEndingResults() {
 }
 
 // The sample catalog with the original sixteen Riskbreaker ranks instead of
-// its own: their ids, check order, minimums and screens, each title word a
-// region of its original name on page 1.
+// its own: their ids, check order, minimums, screens and Score screen labels,
+// each title word a region of its original name on page 1.
 inline Content::EndingResultsCatalog OriginalRankResults() {
   struct OriginalRank {
     std::string_view name;
     std::uint8_t titles;
     std::uint32_t score;
     std::array<std::string_view, 3> words;
+    std::string_view title;
   };
   static constexpr std::array<OriginalRank, 16> kRanks{{
-      {"grand-master-breaker", 16, 100'000'000, {"grand", "master", "breaker"}},
-      {"grand-paladin", 12, 75'000'000, {"grand", "paladin"}},
-      {"radiant-knight", 8, 60'000'000, {"radiant", "knight"}},
-      {"raging-berserker", 0, 40'000'000, {"raging", "berserker"}},
-      {"dragon-slayer", 0, 32'000'000, {"dragon", "slayer"}},
-      {"courageous-adventurer", 0, 24'000'000, {"courageous", "adventurer"}},
-      {"master-gladiator", 0, 16'000'000, {"master", "gladiator"}},
-      {"blade-master", 0, 12'000'000, {"blade", "master"}},
-      {"mystic-wanderer", 0, 8'000'000, {"mystic", "wanderer"}},
-      {"paladin", 0, 5'000'000, {"paladin"}},
-      {"spectrebane", 0, 4'000'000, {"spectrebane"}},
-      {"destroyer", 0, 3'000'000, {"destroyer"}},
-      {"berserker", 0, 2'000'000, {"berserker"}},
-      {"daredevil", 0, 1'000'000, {"daredevil"}},
-      {"gladiator", 0, 500'000, {"gladiator"}},
-      {"normal-agent", 0, 0, {"normal", "agent"}},
+      {"grand-master-breaker",
+       16,
+       100'000'000,
+       {"grand", "master", "breaker"},
+       "Grand Master Breaker"},
+      {"grand-paladin", 12, 75'000'000, {"grand", "paladin"}, "Grand Paladin"},
+      {"radiant-knight",
+       8,
+       60'000'000,
+       {"radiant", "knight"},
+       "Radiant Knight"},
+      {"raging-berserker",
+       0,
+       40'000'000,
+       {"raging", "berserker"},
+       "Raging Berserker"},
+      {"dragon-slayer", 0, 32'000'000, {"dragon", "slayer"}, "Dragon Slayer"},
+      {"courageous-adventurer",
+       0,
+       24'000'000,
+       {"courageous", "adventurer"},
+       "Courageous Adventurer"},
+      {"master-gladiator",
+       0,
+       16'000'000,
+       {"master", "gladiator"},
+       "Master Gladiator"},
+      {"blade-master", 0, 12'000'000, {"blade", "master"}, "Blade Master"},
+      {"mystic-wanderer",
+       0,
+       8'000'000,
+       {"mystic", "wanderer"},
+       "Mystic Wanderer"},
+      {"paladin", 0, 5'000'000, {"paladin"}, "Paladin"},
+      {"spectrebane", 0, 4'000'000, {"spectrebane"}, "Spectrebane"},
+      {"destroyer", 0, 3'000'000, {"destroyer"}, "Destroyer"},
+      {"berserker", 0, 2'000'000, {"berserker"}, "Berserker"},
+      {"daredevil", 0, 1'000'000, {"daredevil"}, "Daredevil"},
+      {"gladiator", 0, 500'000, {"gladiator"}, "Gladiator"},
+      {"normal-agent", 0, 0, {"normal", "agent"}, "Normal Agent"},
   }};
   constexpr std::size_t kWordsPerRow = 8;
   constexpr std::uint8_t kWordWidth = 30;
@@ -135,6 +162,8 @@ inline Content::EndingResultsCatalog OriginalRankResults() {
         .minimum_titles = original.titles,
         .minimum_score = original.score,
         .background = static_cast<std::uint8_t>(rank),
+        .label = std::format("{{font:base}}{{glyph-cost:0}}{{level}}{} {}",
+                             kRanks.size() - rank, original.title),
         .words = {}};
     for (const auto word : original.words) {
       if (!word.empty()) row.words.push_back(region_of(word));

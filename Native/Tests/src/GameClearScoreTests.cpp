@@ -160,6 +160,7 @@ VS::Content::EndingResultsCatalog RankCatalog() {
                              .minimum_titles = 0,
                              .minimum_score = 0,
                              .background = 0,
+                             .label = "{level}0 Test",
                              .words = words});
   }
   return catalog;

@@ -14,7 +14,6 @@
 #include <cstdint>
 #include <optional>
 #include <span>
-#include <string_view>
 
 #include "Content/EndingResultsCatalog.hpp"
 #include "Content/FieldLocationCatalog.hpp"
@@ -126,12 +125,6 @@ class ProgressHost {
 [[nodiscard]] std::optional<std::uint16_t> DetermineRiskbreakerRank(
     std::span<const Content::RiskbreakerRank> ranks, std::uint32_t titles,
     std::uint32_t score) noexcept;
-
-// The score screen's rank label (an index into MENU9.PRG's _rankText) for the
-// rank `rank_id`: the label of the original rank with that id. A rank the
-// original did not have has no label.
-[[nodiscard]] std::optional<std::size_t> RiskbreakerRankLabel(
-    std::string_view rank_id) noexcept;
 
 // decomp: MENU9.PRG setTitleFlags (src/MENU/MENU9.PRG/238.c:2665; was
 // _setTitleFlags). Returns record.titles with every earned title bit set;

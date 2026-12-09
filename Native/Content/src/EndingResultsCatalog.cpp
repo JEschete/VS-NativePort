@@ -15,6 +15,7 @@
 #include <utility>
 #include <vector>
 
+#include "Content/GameTextCodec.hpp"
 #include "Platform/Paths.hpp"
 
 namespace VS::Content {
@@ -208,6 +209,7 @@ enum RankColumn : std::uint8_t {
   kMinimumTitlesColumn,
   kMinimumScoreColumn,
   kBackgroundColumn,
+  kLabelColumn,
 };
 constexpr std::array kRankColumns{
     kId,
@@ -224,6 +226,15 @@ constexpr std::array kRankColumns{
                "The results image drawn behind the screen for this rank. A "
                "new background needs its image registered in "
                "Content/ResultImages."),
+    ColumnSpec{
+        .name = "label",
+        .type = ColumnType::kText,
+        .references = {},
+        .description =
+            "The Score screen's one-line rank label, as game-text markup: "
+            "ordinary characters, {level} for the level glyph, and controls "
+            "such as {font:base}. It must encode as game text.",
+    },
 };
 
 enum WordColumn : std::uint8_t {
@@ -268,7 +279,7 @@ constexpr TableSpec kRanksSpec = {
     .name = "riskbreaker-ranks",
     .description =
         "The Riskbreaker ranks a clear can be awarded, in check "
-        "order, and each one's results background.",
+        "order, and each one's results background and Score screen label.",
     .columns = kRankColumns,
     .key = kIdKey,
 };
@@ -347,7 +358,13 @@ std::expected<std::vector<RiskbreakerRank>, std::string> RanksFrom(
                                   row.values[kMinimumScoreColumn]),
                               .background = static_cast<std::uint8_t>(
                                   row.values[kBackgroundColumn]),
+                              .label = row.cells[kLabelColumn],
                               .words = {}});
+    if (const auto label = EncodeRiskbreakerRankLabel(ranks.back().second);
+        !label) {
+      return std::unexpected(
+          CellError(row.source, row.line, "label", label.error()));
+    }
   }
   if (ranks.empty()) {
     return std::unexpected(
@@ -537,14 +554,15 @@ std::string FormatResultsRegions(const EndingResultsCatalog& catalog) {
   return FormatCsv(rows);
 }
 std::string FormatRiskbreakerRanks(const EndingResultsCatalog& catalog) {
-  std::vector<std::vector<std::string>> rows{{"id", "display_name",
-                                              "check_order", "minimum_titles",
-                                              "minimum_score", "background"}};
+  std::vector<std::vector<std::string>> rows{
+      {"id", "display_name", "check_order", "minimum_titles", "minimum_score",
+       "background", "label"}};
   for (const auto& rank : catalog.ranks) {
     rows.push_back({rank.id, Label(rank.id), std::to_string(rank.check_order),
                     std::to_string(rank.minimum_titles),
                     std::to_string(rank.minimum_score),
-                    std::string(kRankScreens.at(rank.background).name)});
+                    std::string(kRankScreens.at(rank.background).name),
+                    rank.label});
   }
   return FormatCsv(rows);
 }
@@ -592,5 +610,9 @@ std::expected<EndingResultsCatalog, std::string> LoadEndingResultsCatalog(
   auto colors = database.Read(kColorsSpec);
   if (!colors) return std::unexpected(colors.error());
   return FromRows({*regions, *ranks, *words, *colors});
+}
+std::expected<std::vector<std::byte>, std::string> EncodeRiskbreakerRankLabel(
+    const RiskbreakerRank& rank) {
+  return EncodeGameText(rank.label, rank.id);
 }
 }  // namespace VS::Content

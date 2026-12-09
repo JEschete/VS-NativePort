@@ -16,6 +16,7 @@
 #include "Battle/ActionTable.hpp"
 #include "Battle/StatusEffects.hpp"
 #include "Content/EndingResultsCatalog.hpp"
+#include "Content/GameTextCodec.hpp"
 #include "Core/String/GameText.hpp"
 #include "Input/ControllerLiveState.hpp"
 #include "Legacy/Psx.hpp"
@@ -90,6 +91,7 @@ VS::Content::RiskbreakerRank AuthoredRank(std::string_view name,
           .minimum_titles = titles,
           .minimum_score = score,
           .background = 0,
+          .label = std::format("{{level}}0 {}", name),
           .words = {0}};
 }
 
@@ -481,18 +483,6 @@ TEST_CASE("F02832 a rank past the screen's 16-bit field awards none",
         std::optional<std::uint16_t>{0xFFFF});
 }
 
-TEST_CASE("F02803 original rank ids keep their score screen labels",
-          "[score-rank][F02803]") {
-  const auto& ranks = OriginalRanks();
-  for (std::size_t rank = 0; rank < ranks.size(); ++rank) {
-    CAPTURE(ranks.at(rank).id);
-    CHECK(s::RiskbreakerRankLabel(ranks.at(rank).id) == rank);
-  }
-  CHECK_FALSE(
-      s::RiskbreakerRankLabel("riskbreaker-rank.test-legend").has_value());
-  CHECK_FALSE(s::RiskbreakerRankLabel("grand-master-breaker").has_value());
-}
-
 TEST_CASE("F04157 progress counts rooms and chests and raises the record",
           "[score-rank][F04157]") {
   s::ProgressWorld world = SampleWorld();
@@ -548,8 +538,8 @@ TEST_CASE("F02833 F02835 F02832 live entries bind the score screen globals",
   CHECK(s::ScoreScreen().character_rank == 11);
 }
 
-TEST_CASE("F02832 F02803 live rank and label read the open results catalog",
-          "[score-rank-live][F02832][F02803]") {
+TEST_CASE("F02832 live rank reads the open results catalog",
+          "[score-rank-live][F02832]") {
   LiveGlobals globals;
   globals.AuthorRanks(AuthoredRanks());
   SetLiveScoreInputs();
@@ -560,31 +550,43 @@ TEST_CASE("F02832 F02803 live rank and label read the open results catalog",
   VS::Menu::Score::DetermineLiveRiskbreakerRank();
   CHECK(s::ScoreScreen().character_rank == 12);
   CHECK(VS::Menu::Score::LiveRiskbreakerRanks().size() == 18);
-  CHECK(VS::Menu::Score::LiveRiskbreakerRankLabel(12) == 11U);
-  CHECK(VS::Menu::Score::LiveRiskbreakerRankLabel(1) == 0U);
-  CHECK_FALSE(VS::Menu::Score::LiveRiskbreakerRankLabel(0).has_value());
-  CHECK_FALSE(VS::Menu::Score::LiveRiskbreakerRankLabel(16).has_value());
-  CHECK_FALSE(VS::Menu::Score::LiveRiskbreakerRankLabel(18).has_value());
 }
 
-TEST_CASE(
-    "F02803 an authored rank without a MENU9 label gets an empty rank text",
-    "[score-rank-live][F02803]") {
+TEST_CASE("F02803 the rank text is the open catalog label of the screen's rank",
+          "[score-rank-live][F02803]") {
   LiveGlobals globals;
-  globals.AuthorRanks(AuthoredRanks());
-  const auto table = std::as_bytes(std::span(s::rankText));
-  for (const int rank : {0, 16, 18}) {
-    CAPTURE(rank);
-    s::ScoreScreen().character_rank = static_cast<std::uint16_t>(rank);
+  auto ranks = AuthoredRanks();
+  ranks.at(12).label = "{level}5 Edited Destroyer";
+  globals.AuthorRanks(ranks);
+  const auto encoded = [](std::string_view markup) {
+    const auto bytes = VS::Content::EncodeGameText(markup, "test");
+    REQUIRE(bytes);
+    std::vector<std::uint8_t> text;
+    if (bytes) {
+      for (const auto byte : *bytes) {
+        text.push_back(std::to_integer<std::uint8_t>(byte));
+      }
+    }
+    return text;
+  };
+  const auto shown = [](std::uint16_t rank) {
+    s::ScoreScreen().character_rank = rank;
     const auto text = s::LiveRiskbreakerRankText();
+    return std::vector<std::uint8_t>(text.begin(), text.end());
+  };
+  // A rank with a new id shows its authored label; an edited original shows
+  // the edit.
+  CHECK(shown(0) == encoded("{level}0 test-legend"));
+  CHECK(shown(16) == encoded("{level}0 test-rookie"));
+  CHECK(shown(12) == encoded("{level}5 Edited Destroyer"));
+  CHECK(shown(1) ==
+        encoded("{font:base}{glyph-cost:0}{level}16 Grand Master Breaker"));
+  for (const std::uint16_t rank : {18, 0xFFFF}) {
+    CAPTURE(rank);
+    const auto text = shown(rank);
     REQUIRE(text.size() == 1);
     CHECK(text.front() == VS::Core::String::kGameTextTerminator);
   }
-  s::ScoreScreen().character_rank = 12;
-  const auto labelled = std::as_bytes(s::LiveRiskbreakerRankText());
-  REQUIRE_FALSE(labelled.empty());
-  CHECK(labelled.data() >= table.data());
-  CHECK(labelled.data() < table.data() + table.size());
 }
 
 TEST_CASE("F04157 live progress binds the room chest and score globals",
