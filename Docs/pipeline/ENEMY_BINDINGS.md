@@ -97,12 +97,13 @@ Missing sets, orphan rows, duplicate/gapped orders and unresolved actions are er
 
 `refuse_animation` is explicitly `enabled` or `disabled`. Enabled requires
 `animation=none` and represents a failed request which leaves the current bank
-unchanged, not a successful no-op. Its production consumer must report ordinary
-asset-request failure without replacing the bank. This preserves original
-requests whose selected body slot contains no whole source sectors; it does not
-permit a named missing asset or suppress validation errors. The source Gremlin
-case and remaining production verification are tracked in
-[#573](https://github.com/JEschete/VS-NativePort/issues/573).
+unchanged, not a successful no-op. The live request fails with the warning
+`actor assets refused special sequence slot with no source bank (<slot>)` and
+the bank is not replaced; the action itself still resolves. This preserves
+original requests whose selected body slot contains no whole source sectors; it
+does not permit a named missing asset or suppress validation errors. The source
+Gremlin's Numbing Hook is the one such request
+([#573](https://github.com/JEschete/VS-NativePort/issues/573)).
 
 The enemy snapshot owns the existing `ActionCatalog`; action IDs must resolve in that actual
 validated dependency, not merely an external SQL identity list. Duplicate action identities are

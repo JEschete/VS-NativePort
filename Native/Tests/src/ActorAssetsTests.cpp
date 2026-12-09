@@ -2250,10 +2250,13 @@ void CheckRefusedAnimationRead(FakeAssetHost& host, std::uint8_t category,
     auto request = Request(ActorAssetKind::kSequenceLoad, 3, selection & 15);
     request.sub_kind = 5;
     request.material = category;
+    host.refusals.clear();
     CHECK(Content::UpdateActorSequenceLoad(host, state, request) ==
           kAssetRefused);
     CHECK(host.actors[3] == before);
     CHECK(host.reads.size() == reads);
+    CHECK(host.refusals == std::vector<std::string>{
+                               "special sequence slot with no source bank"});
   }
 }
 }  // namespace

@@ -2629,7 +2629,10 @@ SequenceFileExtent SpecialSequenceFile(ActorAssetHost& host,
   const std::uint32_t sectors =
       std::uint32_t{actor->special_sequence_sizes[index]} >> kSequenceSizeShift;
   if (sectors == 0) {
-    return SequenceResult(kAssetRefused);
+    // The source body has no bank for this slot (#573): the request fails and
+    // the current bank stays.
+    return RefuseSequenceFile(host, "special sequence slot with no source bank",
+                              model + 1);
   }
   return {
       .result = kAssetPending,
