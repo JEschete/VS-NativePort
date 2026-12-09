@@ -43,6 +43,11 @@ constexpr std::uint32_t kReservedEnvironmentByte = 0x24;
 constexpr std::uint32_t kFarSector = 0x1234;
 constexpr std::uint32_t kFarBytes = 0x800;
 constexpr std::string_view kBackgroundId = "background.test.layout";
+// The sample enemy's zone template, the enemy-imports row that imported it
+// and the enemy definition that row binds.
+constexpr std::uint32_t kTemplateSlot = 1;
+constexpr std::string_view kTemplateId = "enemy-import.map.zone009.1";
+constexpr std::string_view kEnemyId = "enemy.zombie-fighter";
 
 std::vector<std::byte> Bytes(std::initializer_list<int> values) {
   std::vector<std::byte> bytes;
@@ -146,7 +151,7 @@ content::RoomEventScript SampleScript(int first) {
 
 content::RoomEnemyPlacement SampleEnemy() {
   content::RoomEnemyPlacement enemy;
-  enemy.enemy = 1;
+  enemy.enemy = kTemplateSlot;
   enemy.slot = content::kRoomFirstEnemySlot;
   enemy.flag_test = content::RoomFlagTest::kAtLeast;
   enemy.flag_value = 3;
@@ -245,6 +250,15 @@ content::RoomGameplay SampleGameplay() {
   return records;
 }
 
+// The sample as the converter writes it: its enemy bound to the definition
+// its zone template imports (BindRoomEnemies), which the MPD form leaves out.
+content::RoomGameplay BoundGameplay() {
+  content::RoomGameplay records = SampleGameplay();
+  std::get<content::RoomEnemyPlacement>(records.placements.at(0)).enemy_id =
+      std::string(kEnemyId);
+  return records;
+}
+
 content::RoomReferences SampleReferences() {
   content::RoomReferences references;
   const auto room = [&](std::uint32_t slot, const std::string& id) {
@@ -257,7 +271,10 @@ content::RoomReferences SampleReferences() {
   REQUIRE(references.Add("item", 1, "blade.battle-knife").has_value());
   REQUIRE(references.Add("item", 96, "grip.short-hilt").has_value());
   REQUIRE(references.Add("item", 128, "shield.pelta-shield").has_value());
-  REQUIRE(references.Add("enemy", 1, "enemy.map.zone009.01").has_value());
+  REQUIRE(references
+              .Add(content::kRoomEnemyTemplateDomain, kTemplateSlot,
+                   std::string(kTemplateId))
+              .has_value());
   REQUIRE(references
               .Add(content::kRoomBackgroundDomain,
                    content::RoomBackgroundKey(kFarSector, kFarBytes),
@@ -306,6 +323,13 @@ std::string DecodeError(const content::MpdFile& file) {
 // The room fixture `name` in Native/Tests/data/rooms.
 content::JsonDocument Fixture(std::string_view name) {
   return JsonFixture(std::format("rooms/{}", name));
+}
+
+// What placement validation reports once `edit` changes the sample.
+std::string PlacedError(const auto& edit) {
+  content::RoomGameplay edited = SampleGameplay();
+  edit(edited);
+  return ErrorOf(content::ValidateRoomGameplay(edited));
 }
 
 }  // namespace
@@ -507,51 +531,105 @@ TEST_CASE("An untemplated enemy places on its whole surface byte",
 
 TEST_CASE("Placement validation refuses values the game's records do not hold",
           "[content-tables][mpd][room-play]") {
-  const auto placed_error = [](const auto& edit) {
-    content::RoomGameplay edited = SampleGameplay();
-    edit(edited);
-    return ErrorOf(content::ValidateRoomGameplay(edited));
-  };
   CHECK(
-      placed_error([](content::RoomGameplay& edited) {
+      PlacedError([](content::RoomGameplay& edited) {
         std::get<content::RoomEnemyPlacement>(edited.placements.at(0)).surface =
             2;
       }) == "placements record 0: layer 2 is past 1 or palette set 1 past 1");
-  CHECK(placed_error([](content::RoomGameplay& edited) {
+  CHECK(PlacedError([](content::RoomGameplay& edited) {
           std::get<content::RoomEnemyPlacement>(edited.placements.at(0))
               .combat_pose = content::kRoomCombatPoses;
         }) == "placements record 0: combat pose 3 is not 0 to 2");
-  CHECK(placed_error([](content::RoomGameplay& edited) {
+  CHECK(PlacedError([](content::RoomGameplay& edited) {
           std::get<content::RoomObjectPlacement>(edited.placements.at(1))
               .surface = 0x23;
         }) ==
         "placements record 1: surface 0x23 is not a layer and raised "
         "tiles");
-  CHECK(placed_error([](content::RoomGameplay& edited) {
+  CHECK(PlacedError([](content::RoomGameplay& edited) {
           std::get<content::RoomObjectPlacement>(edited.placements.at(1))
               .gimmick =
               static_cast<content::RoomGimmickKind>(content::kRoomGimmickKinds);
         }) == "placements record 1: gimmick kind 8 is not 0 to 7");
-  CHECK(placed_error([](content::RoomGameplay& edited) {
+  CHECK(PlacedError([](content::RoomGameplay& edited) {
           std::get<content::RoomObjectPlacement>(edited.placements.at(1))
               .durability = content::kRoomGimmickDurabilityMax + 1;
         }) == "placements record 1: durability 16 is outside 1 to 15");
-  CHECK(placed_error([](content::RoomGameplay& edited) {
+  CHECK(PlacedError([](content::RoomGameplay& edited) {
           std::get<content::RoomObjectPlacement>(edited.placements.at(1))
               .gimmick = content::RoomGimmickKind::kCarried;
         }) == "placements record 1: only a breakable gimmick has durability");
+}
+
+TEST_CASE("Placement validation pairs each enemy's name with its template slot",
+          "[content-tables][mpd][room-play]") {
+  CHECK(PlacedError([](content::RoomGameplay& edited) {
+          auto& enemy =
+              std::get<content::RoomEnemyPlacement>(edited.placements.at(0));
+          enemy.enemy = content::kRoomUntemplatedEnemy;
+          enemy.enemy_id = std::string(kEnemyId);
+        }) ==
+        "placements record 0: the untemplated enemy names no enemy, not "
+        "'enemy.zombie-fighter'");
+  CHECK(PlacedError([](content::RoomGameplay& edited) {
+          std::get<content::RoomEnemyPlacement>(edited.placements.at(0)).enemy =
+              content::kRoomNoTemplateSlot;
+        }) ==
+        "placements record 0: an enemy with no zone template slot must name "
+        "its enemy");
 }
 
 TEST_CASE("The gameplay JSON form matches its fixture and reads back",
           "[content-tables][mpd][room-play]") {
   const content::RoomReferences references = SampleReferences();
   const auto json =
-      Required(content::RoomGameplayJson(SampleGameplay(), references));
+      Required(content::RoomGameplayJson(BoundGameplay(), references));
   CHECK(json == Fixture("room-gameplay.json"));
   CHECK(Required(content::RoomGameplayOf(Reparsed(json), references,
-                                         "gameplay")) == SampleGameplay());
+                                         "gameplay")) == BoundGameplay());
   // Names without a catalog entry stay their legacy numbers.
   CHECK(json.at("loot").at("items").at(0).at("item") == kKeyItem);
+}
+
+TEST_CASE("A placement names its enemy and the zone template it came from",
+          "[content-tables][mpd][room-play]") {
+  const content::RoomReferences references = SampleReferences();
+  const auto json =
+      Required(content::RoomGameplayJson(BoundGameplay(), references));
+  const content::JsonDocument& placed = json.at("placements").at(0);
+  CHECK(placed.at("enemy").get<std::string>() == kEnemyId);
+  CHECK(placed.at("template").get<std::string>() == kTemplateId);
+  // The MPD form holds only the template slot: the converter binds its
+  // enemy before writing the room.
+  CHECK(ErrorOf(content::RoomGameplayJson(SampleGameplay(), references)) ==
+        "placements record 0: zone template 1 names no enemy definition; bind "
+        "the zone's enemy imports first (BindRoomEnemies)");
+  const auto decoded = Required(Decode(Encoded(BoundGameplay(), nullptr)));
+  CHECK(decoded.records == SampleGameplay());
+
+  content::JsonDocument unnamed = json;
+  unnamed["placements"][0].erase("enemy");
+  CHECK(ErrorOf(content::RoomGameplayOf(unnamed, references, "gameplay")) ==
+        "gameplay.placements[0].enemy is missing");
+}
+
+TEST_CASE("An enemy placed by its definition alone has no MPD form",
+          "[content-tables][mpd][room-play]") {
+  content::RoomGameplay authored = BoundGameplay();
+  auto& enemy =
+      std::get<content::RoomEnemyPlacement>(authored.placements.at(0));
+  enemy.enemy = content::kRoomNoTemplateSlot;
+  REQUIRE(content::ValidateRoomGameplay(authored).has_value());
+  const content::RoomReferences references = SampleReferences();
+  const auto json = Required(content::RoomGameplayJson(authored, references));
+  const content::JsonDocument& placed = json.at("placements").at(0);
+  CHECK(placed.at("enemy").get<std::string>() == kEnemyId);
+  CHECK_FALSE(placed.contains("template"));
+  CHECK(Required(content::RoomGameplayOf(Reparsed(json), references,
+                                         "gameplay")) == authored);
+  CHECK(EncodeError(authored) ==
+        "placements record 0: enemy.zombie-fighter has no zone template "
+        "slot; the MPD form names an enemy only by its zone's template");
 }
 
 namespace {
@@ -566,7 +644,7 @@ struct ReaderEdit {
 void CheckReaderEdits(const std::vector<ReaderEdit>& edits) {
   const content::RoomReferences references = SampleReferences();
   const content::JsonDocument json =
-      Required(content::RoomGameplayJson(SampleGameplay(), references));
+      Required(content::RoomGameplayJson(BoundGameplay(), references));
   for (const ReaderEdit& edit : edits) {
     CAPTURE(edit.pointer);
     content::JsonDocument edited = json;
@@ -607,6 +685,22 @@ TEST_CASE("The gameplay JSON reader names the member at fault",
       {"/entry_script/code", "0G", "must be lowercase hex byte pairs"},
       {"/placements/0/disposition", "angry",
        "gameplay.placements[0].disposition must be one of"},
+      {"/placements/0/enemy", nullptr,
+       "gameplay.placements[0].template: the untemplated enemy has no "
+       "template"},
+      {"/placements/0/enemy", 1,
+       "gameplay.placements[0].enemy must be a string"},
+      {"/placements/0/enemy", "",
+       "gameplay.placements[0].enemy: name an enemy definition, or null for "
+       "the untemplated enemy"},
+      {"/placements/0/enemy", "Bad Id",
+       "gameplay: placements record 0: 'Bad Id' is not a content id"},
+      {"/placements/0/template", "enemy-import.map.zone010.1",
+       "gameplay.placements[0].template: 'enemy-import.map.zone010.1' is no "
+       "enemy-imports row of the room's zone"},
+      {"/placements/0/template", nullptr,
+       "gameplay.placements[0].template must be a enemy-template id or a "
+       "whole number from 0 to 255"},
       {"/placements/0/slot", 1,
        "placements record 0: actor slot 1 is not 0 or 2 to 9"},
       {"/placements/0/tile/layer", 2,
@@ -680,7 +774,7 @@ TEST_CASE("The gameplay JSON reader names the object member at fault",
 TEST_CASE("Gameplay records past the MPD fields validate but do not encode",
           "[content-tables][mpd][room-play]") {
   const content::RoomReferences references = SampleReferences();
-  content::RoomGameplay records = SampleGameplay();
+  content::RoomGameplay records = BoundGameplay();
   records.triggers.resize(17, records.triggers.at(1));
   REQUIRE(content::ValidateRoomGameplay(records).has_value());
   const auto json = Required(content::RoomGameplayJson(records, references));
@@ -700,7 +794,7 @@ TEST_CASE("Gameplay validation refuses what the runtime does not hold",
   CHECK(EncodeError(records) == kDoor);
   const content::RoomReferences references = SampleReferences();
   content::JsonDocument json =
-      Required(content::RoomGameplayJson(SampleGameplay(), references));
+      Required(content::RoomGameplayJson(BoundGameplay(), references));
   json["doors"][0]["tile"]["x"] = 40;
   const auto read = content::RoomGameplayOf(json, references, "gameplay");
   REQUIRE_FALSE(read.has_value());

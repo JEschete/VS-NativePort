@@ -13,14 +13,15 @@
 // numbers the runtime indexes by; its authored files name each one by id, and
 // a room converter fills one map per conversion from the catalogs.
 //
-// A domain is a short lowercase name (`item`, `room`, `enemy`, `image`) that
-// the record family using it documents with its legacy key.
+// A domain is a short lowercase name (`item`, `room`, `enemy-template`,
+// `image`) that the record family using it documents with its legacy key.
 namespace VS::Content {
 
 // The domains the room families name, with their legacy keys.
 inline constexpr std::string_view kRoomItemDomain = "item";  // item number
-// The template's slot in the room's zone.
-inline constexpr std::string_view kRoomEnemyDomain = "enemy";
+// The template's slot in the room's zone, named by the enemy-imports row
+// that imported it (EnemyImportId).
+inline constexpr std::string_view kRoomEnemyTemplateDomain = "enemy-template";
 // The TIM's index in the room's zone texture table.
 inline constexpr std::string_view kRoomImageDomain = "image";
 inline constexpr std::string_view kRoomZoneRoomDomain = "zone-room";

@@ -130,7 +130,10 @@ struct EnemyAiParameters {
 };
 
 // Original source values, not inherited gameplay settings or native identity.
+// `id` is the import row's (enemy-import.map.zone009.0), the provenance an
+// imported room placement names as its `template`.
 struct EnemyImportProvenance {
+  std::string id;
   std::string source;
   std::string source_sha256;
   std::uint32_t zone_index = 0;
@@ -243,5 +246,12 @@ class EnemyCatalog {
 [[nodiscard]] const TableSpec& EnemyActorBindingTableSpec();
 [[nodiscard]] std::array<CatalogTableSource, kEnemyCatalogTableCount>
 EnemyCatalogSources();
+
+// The enemy-imports row id the import gives original `(source,
+// template_index)`: enemy-import.<source's lowercase directories and stem>.
+// <template_index>, e.g. enemy-import.map.zone009.0 for MAP/ZONE009.ZND slot
+// 0. Refuses a source DiscFileId names no id for.
+[[nodiscard]] std::expected<std::string, std::string> EnemyImportId(
+    std::string_view source, std::uint32_t template_index);
 
 }  // namespace VS::Content

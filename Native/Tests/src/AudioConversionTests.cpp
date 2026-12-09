@@ -1583,7 +1583,7 @@ TEST_CASE("Extracted sound banks hold their WAVE files' exact ADPCM decode",
   if (!root) SKIP("Extracted Native/data is unavailable");
   const Content::ConversionManifest manifest = ManifestAt(*root);
   Content::DataStore::ScopedOverride restore;
-  const auto opened = Content::DataStore::Open(*root);
+  const auto opened = Content::DataStore::OpenShared(*root);
   INFO((opened ? std::string{} : opened.error()));
   REQUIRE(opened.has_value());
   const Content::DataStore* store = Content::DataStore::Get();
@@ -1661,7 +1661,7 @@ TEST_CASE("The ending music id resolves to the extracted ENDING.XA FLAC",
   const auto root = ExtractedData();
   if (!root) SKIP("Extracted Native/data is unavailable");
   Content::DataStore::ScopedOverride restore;
-  const auto opened = Content::DataStore::Open(*root);
+  const auto opened = Content::DataStore::OpenShared(*root);
   INFO((opened ? std::string{} : opened.error()));
   REQUIRE(opened.has_value());
   const Content::DataStore* store = Content::DataStore::Get();

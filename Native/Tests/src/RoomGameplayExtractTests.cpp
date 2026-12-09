@@ -13,6 +13,7 @@
 
 #include "Content/JsonText.hpp"
 #include "Content/MpdFile.hpp"
+#include "Content/RoomDefinition.hpp"
 #include "Content/RoomGameplay.hpp"
 #include "Content/RoomReferences.hpp"
 #include "TestSupport/ModelFixtures.hpp"
@@ -71,7 +72,7 @@ struct Catalogs {
   // room id -> zone number.
   std::map<std::string, std::int64_t> zone_of_room;
   std::vector<std::vector<std::string>> rooms;
-  std::vector<std::vector<std::string>> enemies;
+  std::vector<content::RoomEnemyImport> enemy_imports;
   std::vector<std::vector<std::string>> items;
 };
 
@@ -80,7 +81,14 @@ const Catalogs& ReadCatalogs() {
     Catalogs read;
     using VS::test_support::ExtractedCatalogRows;
     read.rooms = ExtractedCatalogRows("world/zone-rooms.csv");
-    read.enemies = ExtractedCatalogRows("enemies/zone-enemies.csv");
+    // id, enemy, source, source_sha256, zone_index, template_index, ...
+    for (const auto& row : ExtractedCatalogRows("enemies/enemy-imports.csv")) {
+      read.enemy_imports.push_back(
+          {.id = row.at(0),
+           .enemy = row.at(1),
+           .zone = static_cast<std::uint32_t>(Number(row.at(4))),
+           .slot = static_cast<std::uint32_t>(Number(row.at(5)))});
+    }
     read.items = ExtractedCatalogRows("items/items.csv");
     for (const auto& row : read.rooms) {
       read.zone_of_room[row.at(3)] = ZoneNumber(row.at(0));
@@ -91,7 +99,7 @@ const Catalogs& ReadCatalogs() {
 }
 
 // The references a room's JSON form names: rooms, items and the enemy
-// templates of the room's zone.
+// templates of the room's zone, by the enemy-imports rows importing them.
 content::RoomReferences ReferencesFor(std::string_view room_name) {
   const Catalogs& catalogs = ReadCatalogs();
   content::RoomReferences references;
@@ -110,10 +118,12 @@ content::RoomReferences ReferencesFor(std::string_view room_name) {
   const auto zone =
       catalogs.zone_of_room.find(VS::test_support::ExtractedRoomId(room_name));
   if (zone == catalogs.zone_of_room.end()) return references;
-  for (const auto& row : catalogs.enemies) {
-    if (ZoneNumber(row.at(2)) == zone->second) {
+  for (const content::RoomEnemyImport& import : catalogs.enemy_imports) {
+    if (import.zone == zone->second) {
       REQUIRE(
-          references.Add("enemy", Number(row.at(3)), row.at(0)).has_value());
+          references
+              .Add(content::kRoomEnemyTemplateDomain, import.slot, import.id)
+              .has_value());
     }
   }
   return references;
@@ -186,11 +196,21 @@ void CheckRebuilds(const ExtractedRoom& room,
   CHECK(again->import.sections.empty());
 }
 
-// The JSON form of the records and of the import read back to the same.
+// The JSON form of the records, with each templated enemy bound to the
+// definition its zone template imports as the converter writes it, and of the
+// import, read back to the same.
 void CheckJson(const ExtractedRoom& room,
                const content::RoomGameplayDecoded& decoded) {
   const content::RoomReferences references = ReferencesFor(room.name);
-  const auto json = content::RoomGameplayJson(decoded.records, references);
+  content::RoomDefinition bound;
+  bound.gameplay = decoded.records;
+  const auto enemies =
+      content::BindRoomEnemies(bound, references, ReadCatalogs().enemy_imports);
+  if (!enemies) {
+    FAIL_CHECK("bind: " << enemies.error());
+    return;
+  }
+  const auto json = content::RoomGameplayJson(bound.gameplay, references);
   if (!json) {
     FAIL_CHECK("json: " << json.error());
     return;
@@ -201,7 +221,7 @@ void CheckJson(const ExtractedRoom& room,
     FAIL_CHECK("read: " << read.error());
     return;
   }
-  CHECK(*read == decoded.records);
+  CHECK(*read == bound.gameplay);
   const auto import = content::RoomGameplayImportOf(
       Reparsed(content::RoomGameplayImportJson(decoded.import)), "gameplay");
   INFO(ErrorOf(import));

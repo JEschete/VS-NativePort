@@ -751,7 +751,7 @@ TEST_CASE("Installed ending XA reaches native output and drains at EOF",
   }
   AudioDeviceFixture device;
   XaFixture fixture(true);
-  REQUIRE(Content::DataStore::Open(root));
+  REQUIRE(Content::DataStore::OpenShared(root));
   const auto* entry = Content::DataStore::Get()->Find("ENDING/ENDING.XA");
   REQUIRE(entry != nullptr);
   REQUIRE(entry->lba == XaFixture::kSector);

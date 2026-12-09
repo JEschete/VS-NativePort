@@ -91,6 +91,12 @@ SECTION_CONVERTERS = {
         "G01916 at 0x405E4, 80 requirement bytes; G01917 at 0x4065C, 44 requirement bytes; "
         "adjacent 40 unused action-ID bytes and 256 actorExtraShp bytes preserved offline only",
     ),
+    "enemy-csv": (
+        "BATTLE/BATTLE.PRG", "catalog.enemies",
+        "the entries each enemy selects from the AI tables G00014-G00016 at 0x1418 and G00234-G00236 at 0x88FB8, "
+        "the model and special-sequence bank tables G00049-G00050 at 0x7FE60 and G00061-G00062 at 0x806A8, and the "
+        "20 limb names G00138 at 0x81E20",
+    ),
 }
 # Converters that import several images from one section of a program file: (source, id prefix, count, extent).
 SECTION_IMAGE_CONVERTERS = {

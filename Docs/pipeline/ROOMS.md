@@ -10,20 +10,22 @@ All 512 `MAP\MAP*.MPD` files share one format (`Content/MpdFile.hpp`). A file st
 (`RoomGeometry.hpp`, `RoomNavigation.hpp`, `RoomEffects.hpp`, `RoomGameplay.hpp`) decode the sections, and
 `Content/RoomDefinition.hpp` composes them.
 
-`VS.Extract rooms <datadir> [--force]` (and `extract`, after `tables`) converts every room with converter `mpd-room`
-version 9 (`Extract/RoomConversion.hpp`) into `rooms\<slug>\`:
+`VS.Extract rooms <datadir> [--force]` (and `extract`, after `tables` and `enemies`) converts every room with
+converter `mpd-room` version 10 (`Extract/RoomConversion.hpp`) into `rooms\<slug>\`:
 - `room.json` (`vs.room`, [schema](../../Native/Content/schemas/rooms/room.schema.json)): `geometry` names the model;
   `navigation` holds collision, tiles, camera bounds, AI, floor and lock triggers, view occlusion and platforms;
   `effects` holds lighting, texture effects and effect scripts; `gameplay` holds doors, environment, minimap, tiled
   background, containers, sound, triggers, scripts, placements and loot. Doors name their target rooms, placements
-  their enemy templates, loot its items, the tiled background its layout and traps their actions
+  their enemies, loot its items, the tiled background its layout and traps their actions
   (`catalogs\battle\actions.csv` 6-21) by id;
   without that table no room may hold a trap. Loot parts name their categories, damage types, costs and shapes
   and key their class, affinity and type ratings by name; each part lists the `difficulties` (`difficulty-0`,
-  `normal`) that offer it, and the game always runs at `normal`. The weapon's name is text (§6.9 name markup). The
-  loaded placement record also retains the stable template id after resolving its local slot, and production room
-  spawning carries it into the actor instance's owned identity until retirement; direct MPD decoding has only the
-  source slot. This does not yet replace legacy template spawning or subtype-based kill/bestiary behavior (#199).
+  `normal`) that offer it, and the game always runs at `normal`. The weapon's name is text (§6.9 name markup). An
+  enemy placement names its definition (`enemy`, `catalogs\enemies\enemies.csv`) and keeps its zone template's
+  `enemy-imports.csv` row as `template`, from which the converter binds the definition
+  ([placements](ENEMY_IDENTITY.md#placements)); direct MPD decoding has only the template slot. Production room
+  spawning carries the enemy id into the actor instance's owned identity until retirement, but still builds the
+  actor from the zone template, and kills and the bestiary still use its kind (#199).
   An enemy placement names its spawn test on the story progress flag (`story_progress`),
   its AI `decision`, the group it `follows_group`, a `wander` that roams or keeps a centre and radius, and a
   `template_override` of the zone template's relation, hostility, flee and terrain settings; override bits set
@@ -67,12 +69,16 @@ zone holds (`unreferenced` in the manifest) has no textures. A room's manifest o
 on every zone, background, item-name and action file (`SLUS_010.40`) its ids come from.
 
 The converter writes nothing unless every room rebuilds its source byte for byte and reads back to the same
-definition. It refuses a room without zone tables ("convert the zones first"). A run where every room and dependency
+definition. It refuses a room without zone tables ("convert the zones first") and a zone template without its
+`enemy-imports.csv` row ("run VS.Extract enemies first"). A run where every room and dependency
 is unchanged writes nothing, so edits survive; any changed source or dependency reconverts every room and replaces
-edits, as `--force` does.
+edits, as `--force` does. The enemy catalog is no dependency: `enemies` never changes the enemy an import row names,
+so after renaming an enemy by hand, edit the rooms that place it or reconvert them with `--force`.
 
-The game requires `mpd-room` version 9 and loads each room it reads from `room.json` (`Content/ConvertedRooms.hpp`),
-never the disc file or `import\room.json`; the section loader installs the loaded definition as the current room's
+The game requires `mpd-room` version 10 and loads each room it reads from `room.json` (`Content/ConvertedRooms.hpp`),
+never the disc file or `import\room.json`, refusing a room that places an enemy the enemy catalog does not define, or
+any enemy when the data has no enemy catalog;
+the section loader installs the loaded definition as the current room's
 instance (`Field/LoadedRoom.hpp`). The room events load the instance's triggers and scripts, one script image per
 door entry with no offset table, and spawning reads the instance's typed placements. The save summary's artwork
 reads the save point of the converted room its saved zone slot holds (`Content::ZoneSlotRoomId`), and save validation

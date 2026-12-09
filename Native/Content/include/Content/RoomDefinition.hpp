@@ -30,8 +30,10 @@
 // all empty.
 namespace VS::Content {
 
+class EnemyCatalog;
+
 inline constexpr std::string_view kRoomSchema = "vs.room";
-inline constexpr std::uint32_t kRoomSchemaVersion = 8;
+inline constexpr std::uint32_t kRoomSchemaVersion = 9;
 inline constexpr std::string_view kRoomImportSchema = "vs.room-import";
 inline constexpr std::uint32_t kRoomImportSchemaVersion = 2;
 inline constexpr std::string_view kRoomFile = "room.json";
@@ -100,6 +102,23 @@ struct RoomEffectTarget {
 
 // --- References
 
+// An enemy-imports row (EnemyCatalog.hpp kEnemyImportsPath) as rooms bind it:
+// zone `zone`'s template `slot`, imported as enemy definition `enemy`.
+struct RoomEnemyImport {
+  std::string id;  // enemy-import.map.zone009.0
+  std::string enemy;
+  std::uint32_t zone = 0;  // the zone number (FieldZoneNumber)
+  std::uint32_t slot = 0;
+  bool operator==(const RoomEnemyImport&) const = default;
+};
+// The enemy-imports rows of `enemies`' definitions.
+[[nodiscard]] std::vector<RoomEnemyImport> RoomEnemyImportsOf(
+    const EnemyCatalog& enemies);
+// The rows of enemy-imports table `text`, read without the other enemy
+// tables; errors name `file`.
+[[nodiscard]] std::expected<std::vector<RoomEnemyImport>, std::string>
+ReadRoomEnemyImports(std::string_view text, std::string_view file);
+
 // The catalogs a room's references come from.
 struct RoomCatalogs {
   std::span<const ZoneRecord> zones;
@@ -107,13 +126,22 @@ struct RoomCatalogs {
   std::span<const RoomBackgroundId> backgrounds;
   // Action ids by action number; an empty id binds nothing (ActionIds).
   std::span<const std::string> actions;
+  // Every zone's; the room's zone binds its templates by them.
+  std::span<const RoomEnemyImport> enemy_imports;
 };
 // The references room `room_id` names: every zone's rooms by zone and slot,
-// every item, background and action, and the enemy templates and images of
-// the zone whose room table holds the room (none when no zone holds it).
-// Refuses a zone id without a zone number and ids bound twice.
+// every item, background and action, and the enemy templates (by their
+// enemy-imports rows) and images of the zone whose room table holds the room
+// (none when no zone holds it). Refuses a zone id without a zone number and
+// ids bound twice.
 [[nodiscard]] std::expected<RoomReferences, std::string> RoomReferencesOf(
     const RoomCatalogs& catalogs, std::string_view room_id);
+// Names each templated enemy of `room` by the enemy definition the zone
+// template imports as: the enemy of the row `references` binds its template
+// slot to (RoomReferencesOf). Refuses a template no row of `imports` imports.
+[[nodiscard]] std::expected<void, std::string> BindRoomEnemies(
+    RoomDefinition& room, const RoomReferences& references,
+    std::span<const RoomEnemyImport> imports);
 // Each tiled background's id by RoomBackgroundKey: the canonical FAR layout
 // outputs `manifest` holds (no compatibility aliases), each keyed by the
 // sector and sector-rounded size of the extracted file it was made from, the
@@ -180,7 +208,7 @@ struct RoomImportDocument {
 
 // The converter that writes rooms (VS.Extract `rooms`) and its version.
 inline constexpr std::string_view kRoomConverterName = "mpd-room";
-inline constexpr std::uint32_t kRoomConverterVersion = 9;
+inline constexpr std::uint32_t kRoomConverterVersion = 10;
 inline constexpr std::string_view kRoomDirectory = "rooms";
 inline constexpr std::string_view kRoomBoundDirectory = "bound";
 inline constexpr std::string_view kRoomIdPrefix = "room.";

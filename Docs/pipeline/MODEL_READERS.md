@@ -243,8 +243,9 @@ dependencies. The global family owns all enemy graph CSV/schema files, rather th
 publishing separate competing owners for shared species, equipment or loadouts.
 Every graph table and schema must be listed in the output. Alias ownership,
 wrong IDs/sources/versions, missing files and stale recorded sources are refused.
-Source emission remains pending; existing data without this family retains its
-current loading path.
+`VS.Extract enemies` publishes it from the disc sources; full extraction runs it
+before the rooms, whose enemy placements name its enemies ([§6.3](ROOMS.md)). A
+store without the family opens, but refuses every room that places an enemy.
 The current family requires explicit actor-binding rows, validates their separate
 character models, inherited orbiting AI policy, unarmed loadout labels and explicit
 animation-request refusal policy. Source provenance has independent row IDs and

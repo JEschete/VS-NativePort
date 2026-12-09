@@ -160,6 +160,20 @@ Result CheckTrigger(const RoomTrigger& trigger, std::size_t index,
 
 Result CheckEnemy(const RoomEnemyPlacement& enemy, std::size_t index) {
   const std::string where = std::format("placements record {}", index);
+  const bool untemplated = enemy.enemy == kRoomUntemplatedEnemy;
+  if (untemplated && !enemy.enemy_id.empty()) {
+    return Fail(
+        std::format("{}: the untemplated enemy names no enemy, not '{}'", where,
+                    enemy.enemy_id));
+  }
+  if (enemy.enemy == kRoomNoTemplateSlot && enemy.enemy_id.empty()) {
+    return Fail(std::format(
+        "{}: an enemy with no zone template slot must name its enemy", where));
+  }
+  if (!enemy.enemy_id.empty() && !IsContentId(enemy.enemy_id)) {
+    return Fail(
+        std::format("{}: '{}' is not a content id", where, enemy.enemy_id));
+  }
   if (enemy.slot != 0 &&
       (enemy.slot < kRoomFirstEnemySlot || enemy.slot > kRoomLastEnemySlot)) {
     return Fail(
@@ -177,8 +191,7 @@ Result CheckEnemy(const RoomEnemyPlacement& enemy, std::size_t index) {
       (enemy.ai.wander_x != 0 || enemy.ai.wander_z != 0)) {
     return Fail(std::format("{}: a roaming wander has no centre", where));
   }
-  const std::uint32_t layers =
-      enemy.enemy == kRoomUntemplatedEnemy ? kRoomDropInLayer : 1;
+  const std::uint32_t layers = untemplated ? kRoomDropInLayer : 1;
   if (enemy.surface > layers || enemy.variant > 1) {
     return Fail(std::format("{}: layer {} is past {} or palette set {} past 1",
                             where, enemy.surface, layers, enemy.variant));

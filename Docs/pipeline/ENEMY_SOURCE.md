@@ -180,9 +180,10 @@ source authentication and authored-identity migration remain separate steps.
 
 `VS.Extract enemies <datadir> <bindings.csv> [--force]` reads an explicit import
 mapping, not a naming heuristic. `VS.Extract enemy-bindings` writes one by the
-[identity policy](ENEMY_IDENTITY.md#generating-the-bindings). Both are
-intentionally separate from `tables` and `extract` until production consumers
-are migrated.
+[identity policy](ENEMY_IDENTITY.md#generating-the-bindings). Full `extract` runs
+both before the rooms, whose placements name the enemies: it writes
+`<datadir>\enemy-source-bindings.csv` only when that file is absent, so an edited
+mapping is kept. `tables` runs neither.
 
 The CSV columns are `source,template_index,enemy,species,body_plan`. Each original
 `(source,template_index)` must occur exactly once; `source` is its canonical ZND

@@ -19,8 +19,10 @@
 
 #include "Content/ActionCatalog.hpp"
 #include "Content/BackgroundLayout.hpp"
+#include "Content/CatalogTable.hpp"
 #include "Content/ConversionManifest.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/EnemyCatalog.hpp"
 #include "Content/ImageFiles.hpp"
 #include "Content/ItemCatalog.hpp"
 #include "Content/JsonText.hpp"
@@ -219,8 +221,6 @@ std::vector<content::ZoneRecord> SampleZones() {
   zone.rooms[kSlot] = std::string(kRoomId);
   zone.rooms[kSlot + 1] = "room.the-gallows";
   zone.textures = {"image.map.zone009.00", "image.map.zone009.01"};
-  zone.enemies.resize(1);
-  zone.enemies[0].id = "enemy.map.zone009.00";
   content::ZoneRecord other;
   other.id = "zone.map.zone010";
   other.rooms = {"room.the-weeping-corridor"};
@@ -232,6 +232,19 @@ std::vector<content::ItemDefinition> SampleItems() {
   return {{.id = "key.iron-key",
            .legacy_id = kIronKey,
            .kind = content::ItemKind::kKey}};
+}
+
+// Template 0 of the sample room's zone and of the other zone, as their
+// enemy-imports rows import them.
+std::vector<content::RoomEnemyImport> SampleEnemyImports() {
+  return {{.id = "enemy-import.map.zone009.0",
+           .enemy = "enemy.mandel",
+           .zone = kZone,
+           .slot = 0},
+          {.id = "enemy-import.map.zone010.0",
+           .enemy = "enemy.bat",
+           .zone = kZone + 1,
+           .slot = 0}};
 }
 
 using Backgrounds = std::vector<content::RoomBackgroundId>;
@@ -251,19 +264,25 @@ content::RoomReferences SampleReferences() {
   const auto zones = SampleZones();
   const auto items = SampleItems();
   const auto backgrounds = SampleBackgrounds();
+  const auto imports = SampleEnemyImports();
   // Action 9 alone is named; the empty ids bind nothing.
   std::vector<std::string> actions(10);
   actions[9] = "action.gust";
   return Required(content::RoomReferencesOf({.zones = zones,
                                              .items = items,
                                              .backgrounds = backgrounds,
-                                             .actions = actions},
+                                             .actions = actions,
+                                             .enemy_imports = imports},
                                             kRoomId));
 }
 
 // Catalogs holding `zones` and nothing else.
 content::RoomCatalogs ZonesOnly(std::span<const content::ZoneRecord> zones) {
-  return {.zones = zones, .items = {}, .backgrounds = {}, .actions = {}};
+  return {.zones = zones,
+          .items = {},
+          .backgrounds = {},
+          .actions = {},
+          .enemy_imports = {}};
 }
 
 content::RoomGeometryGltfSpec Spec(
@@ -443,9 +462,12 @@ TEST_CASE("The room form refuses malformed documents",
   };
   const std::vector<Edit> edits{
       {"schema", [](auto& json) { json["schema"] = "vs.room-x"; },
-       "room.json is vs.room-x version 8; this build reads vs.room version 8"},
-      {"version", [](auto& json) { json["schema_version"] = 9; },
-       "room.json is vs.room version 9"},
+       "room.json is vs.room-x version 9; this build reads vs.room version 9"},
+      {"version", [](auto& json) { json["schema_version"] = 10; },
+       "room.json is vs.room version 10"},
+      // Schema 8 named a placement's enemy by its zone template only.
+      {"zone template enemies", [](auto& json) { json["schema_version"] = 8; },
+       "room.json is vs.room version 8"},
       // Schema 7 numbered its gimmick models.
       {"gimmick models", [](auto& json) { json["schema_version"] = 7; },
        "room.json is vs.room version 7"},
@@ -534,39 +556,72 @@ TEST_CASE("A room's references come from the catalogs",
   CHECK(Required(references.IdOf(content::kRoomActionDomain, 9)) ==
         "action.gust");
   CHECK_FALSE(references.IdOf(content::kRoomActionDomain, 8).has_value());
-  CHECK(Required(references.IdOf(content::kRoomEnemyDomain, 0)) ==
-        "enemy.map.zone009.00");
-  // The images and enemies are the home zone's alone.
+  CHECK(Required(references.IdOf(content::kRoomEnemyTemplateDomain, 0)) ==
+        "enemy-import.map.zone009.0");
+  // The images and enemy templates are the home zone's alone.
   CHECK(Required(references.IdOf(content::kRoomImageDomain, 1)) ==
         "image.map.zone009.01");
   CHECK_FALSE(
       references.LegacyOf(content::kRoomImageDomain, "image.map.zone010.00")
           .has_value());
+  CHECK_FALSE(references
+                  .LegacyOf(content::kRoomEnemyTemplateDomain,
+                            "enemy-import.map.zone010.0")
+                  .has_value());
 }
 
-TEST_CASE("Room enemy placements retain their stable JSON identity",
+TEST_CASE("Room enemy placements name the enemy their zone template imports",
           "[content-tables][mpd][room]") {
   content::RoomDefinition room = SampleRoom();
   room.gameplay.placements.emplace_back(
       content::RoomEnemyPlacement{.enemy = 0});
-  const auto json =
-      Required(content::RoomJson(kRoomId, room, SampleReferences()));
-  const auto read = Required(ReadRoom(json));
-  REQUIRE(read.room.gameplay.placements.size() == 1);
-  const auto* enemy = std::get_if<content::RoomEnemyPlacement>(
-      &read.room.gameplay.placements[0]);
-  REQUIRE(enemy != nullptr);
-  CHECK(enemy->enemy == 0);
-  CHECK(enemy->enemy_id == "enemy.map.zone009.00");
+  const content::RoomReferences references = SampleReferences();
+  const auto imports = SampleEnemyImports();
+  REQUIRE(content::BindRoomEnemies(room, references, imports).has_value());
+  const auto json = Required(content::RoomJson(kRoomId, room, references));
+  const content::JsonDocument& placed =
+      json.at("gameplay").at("placements").at(0);
+  CHECK(placed.at("enemy") == "enemy.mandel");
+  CHECK(placed.at("template") == "enemy-import.map.zone009.0");
+  CHECK(Required(ReadRoom(json)).room == room);
+
+  // A template no row of the zone imports leaves the room unconverted.
+  content::RoomDefinition unimported = SampleRoom();
+  unimported.gameplay.placements.emplace_back(
+      content::RoomEnemyPlacement{.enemy = 1});
+  CHECK(ErrorOf(content::BindRoomEnemies(unimported, references, imports)) ==
+        "placements record 0: no enemy-imports row imports the zone's "
+        "template 1 (run VS.Extract enemies first)");
+}
+
+TEST_CASE("Rooms read their zones' templates from the enemy-imports table",
+          "[content-tables][mpd][room]") {
+  const std::vector<std::vector<std::string>> rows{
+      {"enemy-import.map.zone009.1", "enemy.zombie-fighter", "MAP/ZONE009.ZND",
+       std::string(64, 'a'), "9", "1", "1480", "15", "19", "3290200348"}};
+  const std::string text =
+      content::FormatTable(content::EnemyImportTableSpec(), rows);
+  CHECK(
+      Required(content::ReadRoomEnemyImports(text, "enemy-imports.csv")) ==
+      std::vector<content::RoomEnemyImport>{{.id = "enemy-import.map.zone009.1",
+                                             .enemy = "enemy.zombie-fighter",
+                                             .zone = kZone,
+                                             .slot = 1}});
+  CHECK_THAT(
+      ErrorOf(content::ReadRoomEnemyImports("id,enemy\n", "enemy-imports.csv")),
+      ContainsSubstring("enemy-imports.csv"));
 }
 
 TEST_CASE("A room's references refuse zones that do not name it once",
           "[content-tables][mpd][room]") {
   using content::RoomZoneRoomKey;
   const auto zones = SampleZones();
-  const auto elsewhere = Required(
-      content::RoomReferencesOf(ZonesOnly(zones), "room.untitled-999"));
-  CHECK_FALSE(elsewhere.IdOf(content::kRoomEnemyDomain, 0).has_value());
+  const auto imports = SampleEnemyImports();
+  content::RoomCatalogs catalogs = ZonesOnly(zones);
+  catalogs.enemy_imports = imports;
+  const auto elsewhere =
+      Required(content::RoomReferencesOf(catalogs, "room.untitled-999"));
+  CHECK_FALSE(elsewhere.IdOf(content::kRoomEnemyTemplateDomain, 0).has_value());
   CHECK(Required(elsewhere.IdOf(content::kRoomZoneRoomDomain,
                                 RoomZoneRoomKey(kZone, kSlot))) == kRoomId);
 
@@ -626,6 +681,7 @@ struct ExtractedCatalogs {
   std::vector<content::ItemDefinition> items;
   Backgrounds backgrounds;
   content::ActionIds actions;
+  std::vector<content::RoomEnemyImport> enemy_imports;
 };
 
 std::string TextOf(const fs::path& path) {
@@ -649,6 +705,9 @@ const ExtractedCatalogs& Catalogs() {
     read.backgrounds = VS::test_support::ExtractedBackgroundIds();
     read.actions = Required(
         content::ReadActionIds(TextOf(read.root / content::kActionsPath)));
+    read.enemy_imports = Required(content::ReadRoomEnemyImports(
+        TextOf(read.root / content::kEnemyImportsPath),
+        content::kEnemyImportsPath));
     return read;
   }();
   return catalogs;
@@ -725,6 +784,17 @@ void CountEffects(const content::RoomDefinition& room, CorpusCounts& counts) {
   }
 }
 
+// `room` as the converter writes it: each templated enemy names the definition
+// its zone template imports.
+content::RoomDefinition BoundRoom(content::RoomDefinition room,
+                                  const content::RoomReferences& references) {
+  const auto bound =
+      content::BindRoomEnemies(room, references, Catalogs().enemy_imports);
+  INFO(ErrorOf(bound));
+  REQUIRE(bound.has_value());
+  return room;
+}
+
 void CheckRoom(const ExtractedRoom& extracted, CorpusCounts& counts,
                std::map<std::string, std::vector<content::RoomZoneTexture>>&
                    zone_textures) {
@@ -748,17 +818,19 @@ void CheckRoom(const ExtractedRoom& extracted, CorpusCounts& counts,
 
   // room.json and its files, then import/room.json.
   const std::string id = VS::test_support::ExtractedRoomId(extracted.name);
-  const auto references =
-      Required(content::RoomReferencesOf({.zones = catalogs.zones,
-                                          .items = catalogs.items,
-                                          .backgrounds = catalogs.backgrounds,
-                                          .actions = catalogs.actions},
-                                         id));
+  const auto references = Required(
+      content::RoomReferencesOf({.zones = catalogs.zones,
+                                 .items = catalogs.items,
+                                 .backgrounds = catalogs.backgrounds,
+                                 .actions = catalogs.actions,
+                                 .enemy_imports = catalogs.enemy_imports},
+                                id));
+  const content::RoomDefinition bound = BoundRoom(decoded.room, references);
   const auto textures = TexturesOf(catalogs, id, zone_textures);
   const auto json =
-      Reparsed(Required(content::RoomJson(id, decoded.room, references)));
+      Reparsed(Required(content::RoomJson(id, bound, references)));
   const auto files = Required(content::RoomFiles(
-      decoded.room, references, {.textures = textures, .image_uri = {}}));
+      bound, references, {.textures = textures, .image_uri = {}}));
   const auto gltf = std::ranges::find(files, content::kRoomGeometryGltf,
                                       &content::ImageFile::name);
   if (gltf != files.end()) {
@@ -767,17 +839,7 @@ void CheckRoom(const ExtractedRoom& extracted, CorpusCounts& counts,
   const auto read = Required(content::RoomOf(
       json, references, content::FileListReader(files), textures, id));
   CHECK(read.id == id);
-  auto read_records = read.room;
-  for (auto& placement : read_records.gameplay.placements) {
-    if (auto* enemy = std::get_if<content::RoomEnemyPlacement>(&placement)) {
-      if (enemy->enemy != content::kRoomUntemplatedEnemy) {
-        CHECK(enemy->enemy_id == Required(references.IdOf(
-                                     content::kRoomEnemyDomain, enemy->enemy)));
-      }
-      enemy->enemy_id.clear();
-    }
-  }
-  CHECK(read_records == decoded.room);
+  CHECK(read.room == bound);
   const auto import = Required(
       content::RoomImportOf(Reparsed(content::RoomImportJson(
                                 {.source = "MAP/" + extracted.name + ".MPD",

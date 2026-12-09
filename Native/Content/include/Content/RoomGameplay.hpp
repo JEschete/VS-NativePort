@@ -334,6 +334,10 @@ enum class RoomDisposition : std::uint8_t { kPeaceful, kNeutral, kHostile };
 
 // The enemy without a zone template (RoomLoading.cpp kUntemplatedEnemyId).
 inline constexpr std::uint32_t kRoomUntemplatedEnemy = 0x7F;
+// RoomEnemyPlacement::enemy of an enemy the room names only by its
+// definition, with no zone template slot: an authored placement. The MPD
+// form cannot hold it.
+inline constexpr std::uint32_t kRoomNoTemplateSlot = 0xFFFFFFFF;
 // Enemy actor slots (RoomLoading.cpp); 0 takes the first free one.
 inline constexpr std::uint32_t kRoomFirstEnemySlot = 2;
 inline constexpr std::uint32_t kRoomLastEnemySlot = 9;
@@ -384,7 +388,7 @@ struct RoomEnemyAi {
 [[nodiscard]] std::uint32_t RoomEnemyAiSettingsWord(const RoomEnemyAi& ai);
 
 struct RoomEnemyPlacement {
-  // The zone template slot, or kRoomUntemplatedEnemy.
+  // The zone template slot, kRoomUntemplatedEnemy or kRoomNoTemplateSlot.
   std::uint32_t enemy = 0;
   // The actor slot; 0 takes the first free one.
   std::uint32_t slot = 0;
@@ -416,7 +420,10 @@ struct RoomEnemyPlacement {
   // The pose a spawn without a remembered AI state takes, a kRoomCombatPoses
   // index (Battle/ActionAnimations.cpp SetEnemyCombatPose).
   std::uint32_t combat_pose = 0;
-  // Stable identity read from room JSON; source MPD decoding leaves it empty.
+  // The enemy definition (catalogs/enemies/enemies.csv) the placement spawns;
+  // empty for kRoomUntemplatedEnemy. The MPD decoder leaves a template's
+  // empty: the converter binds it from the enemy-imports row of the zone's
+  // template (BindRoomEnemies).
   std::string enemy_id{};
   friend bool operator==(const RoomEnemyPlacement&,
                          const RoomEnemyPlacement&) = default;
@@ -732,7 +739,8 @@ DecodeRoomGameplay(const MpdFile& file,
     const RoomGameplay& records, const RoomGameplayImport* import,
     MpdFile& file, std::span<const RoomBackgroundId> backgrounds = {});
 
-// The authored "gameplay" member of the room document.
+// The authored "gameplay" member of the room document. Refuses a templated
+// enemy with no enemy definition bound (BindRoomEnemies).
 [[nodiscard]] std::expected<JsonDocument, std::string> RoomGameplayJson(
     const RoomGameplay& records, const RoomReferences& references);
 [[nodiscard]] std::expected<RoomGameplay, std::string> RoomGameplayOf(

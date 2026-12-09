@@ -181,7 +181,8 @@
   "placements": [
     {
       "kind": "enemy",
-      "template": "enemy.map.zone009.01",
+      "enemy": "enemy.zombie-fighter",
+      "template": "enemy-import.map.zone009.1",
       "slot": 2,
       "tile": {
         "x": 10,

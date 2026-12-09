@@ -386,13 +386,12 @@ class DefinitionImporter {
 
   std::expected<void, std::string> Provenance() {
     const auto& original = binding_.import;
-    auto source = Content::DiscFileId("enemy-import", original.source);
-    if (!source) return std::unexpected(source.error());
+    auto id = Content::EnemyImportId(original.source, original.template_index);
+    if (!id) return std::unexpected(id.error());
     return Add(
         Content::EnemyImportTableSpec(),
-        {std::format("{}.{}", *source, original.template_index), binding_.enemy,
-         original.source, original.source_sha256,
-         std::to_string(original.zone_index),
+        {*std::move(id), binding_.enemy, original.source,
+         original.source_sha256, std::to_string(original.zone_index),
          std::to_string(original.template_index),
          std::to_string(original.template_offset),
          std::to_string(original.sub_type), std::to_string(original.model_id),
@@ -477,7 +476,11 @@ ReadEnemySourceRecords(const SourceFile& source, std::uint32_t zone_index,
     if (!offset) return std::unexpected(source.path + ": " + offset.error());
     auto values = enemy_source::ReadSourceFields(fields->at(at));
     if (!values) return std::unexpected(values.error());
+    auto import_id =
+        Content::EnemyImportId(source.path, static_cast<std::uint32_t>(at));
+    if (!import_id) return std::unexpected(import_id.error());
     const Content::EnemyImportProvenance origin{
+        .id = *std::move(import_id),
         .source = source.path,
         .source_sha256 = hash,
         .zone_index = zone_index,

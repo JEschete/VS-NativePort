@@ -10,10 +10,13 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "Content/BackgroundLayout.hpp"
+#include "Content/CatalogTable.hpp"
 #include "Content/ConvertedZones.hpp"
+#include "Content/EnemyCatalog.hpp"
 #include "Content/FieldLocationCatalog.hpp"
 
 namespace VS::Content {
@@ -150,6 +153,7 @@ std::expected<RoomReferences, std::string> RoomReferencesOf(
     const RoomCatalogs& catalogs, std::string_view room_id) {
   RoomReferences references;
   const ZoneRecord* home = nullptr;
+  std::uint32_t home_zone = 0;
   for (const ZoneRecord& zone : catalogs.zones) {
     const auto number = FieldZoneNumber(zone.id);
     if (!number) {
@@ -170,7 +174,10 @@ std::expected<RoomReferences, std::string> RoomReferencesOf(
           !bound) {
         return std::unexpected(bound.error());
       }
-      if (room == room_id) home = &zone;
+      if (room == room_id) {
+        home = &zone;
+        home_zone = *number;
+      }
     }
   }
   for (const ItemDefinition& item : catalogs.items) {
@@ -194,10 +201,10 @@ std::expected<RoomReferences, std::string> RoomReferencesOf(
     }
   }
   if (home == nullptr) return references;
-  for (std::size_t slot = 0; slot < home->enemies.size(); ++slot) {
+  for (const RoomEnemyImport& import : catalogs.enemy_imports) {
+    if (import.zone != home_zone) continue;
     if (auto bound =
-            Bind(references, kRoomEnemyDomain, static_cast<std::int64_t>(slot),
-                 home->enemies[slot].id);
+            Bind(references, kRoomEnemyTemplateDomain, import.slot, import.id);
         !bound) {
       return std::unexpected(bound.error());
     }
@@ -211,6 +218,73 @@ std::expected<RoomReferences, std::string> RoomReferencesOf(
     }
   }
   return references;
+}
+
+std::vector<RoomEnemyImport> RoomEnemyImportsOf(const EnemyCatalog& enemies) {
+  std::vector<RoomEnemyImport> imports;
+  for (const EnemyDefinition& enemy : enemies.Definitions()) {
+    for (const EnemyImportProvenance& import : enemy.imports) {
+      imports.push_back({.id = import.id,
+                         .enemy = enemy.id,
+                         .zone = import.zone_index,
+                         .slot = import.template_index});
+    }
+  }
+  return imports;
+}
+
+std::expected<std::vector<RoomEnemyImport>, std::string> ReadRoomEnemyImports(
+    std::string_view text, std::string_view file) {
+  const TableSpec& spec = EnemyImportTableSpec();
+  const auto column = [&spec](std::string_view name) {
+    return static_cast<std::size_t>(
+        std::ranges::find(spec.columns, name, &ColumnSpec::name) -
+        spec.columns.begin());
+  };
+  const std::size_t id = column("id");
+  const std::size_t enemy = column("enemy");
+  const std::size_t zone = column("zone_index");
+  const std::size_t slot = column("template_index");
+  if (std::max({id, enemy, zone, slot}) >= spec.columns.size()) {
+    return std::unexpected(std::format(
+        "{}: the {} table names no zone template", file, spec.name));
+  }
+  auto rows = ReadTable(spec, text, file);
+  if (!rows) return std::unexpected(rows.error());
+  std::vector<RoomEnemyImport> imports;
+  imports.reserve(rows->size());
+  for (const TableRow& row : *rows) {
+    imports.push_back({.id = row.cells[id],
+                       .enemy = row.cells[enemy],
+                       .zone = static_cast<std::uint32_t>(row.values[zone]),
+                       .slot = static_cast<std::uint32_t>(row.values[slot])});
+  }
+  return imports;
+}
+
+std::expected<void, std::string> BindRoomEnemies(
+    RoomDefinition& room, const RoomReferences& references,
+    std::span<const RoomEnemyImport> imports) {
+  auto& placements = room.gameplay.placements;
+  for (std::size_t index = 0; index < placements.size(); ++index) {
+    auto* enemy = std::get_if<RoomEnemyPlacement>(&placements[index]);
+    if (enemy == nullptr || enemy->enemy == kRoomUntemplatedEnemy ||
+        enemy->enemy == kRoomNoTemplateSlot) {
+      continue;
+    }
+    const auto id = references.IdOf(kRoomEnemyTemplateDomain, enemy->enemy);
+    const auto import =
+        id ? std::ranges::find(imports, *id, &RoomEnemyImport::id)
+           : imports.end();
+    if (import == imports.end()) {
+      return std::unexpected(std::format(
+          "placements record {}: no enemy-imports row imports the zone's "
+          "template {} (run VS.Extract enemies first)",
+          index, enemy->enemy));
+    }
+    enemy->enemy_id = import->enemy;
+  }
+  return {};
 }
 
 std::expected<std::vector<RoomBackgroundId>, std::string> RoomBackgroundIdsOf(

@@ -53,18 +53,17 @@ validation.
 ## Placements
 
 An enemy placement in `rooms\<room>\room.json` (`gameplay.placements[]`, kind
-`enemy`) names its zone template slot as `template`: `enemy.map.<zone>.<slot>`
-(`Content::ZoneEnemyId`), the `(source,template_index)` a binding maps. That ID is
-source provenance, not a runtime identity. A placement references its semantic
-enemy by `enemy` ID. Import resolves that ID once from the template's binding,
-and the placement keeps `template` as its traceability. The published
-definition's `imports` rows keep the same pair. Spawning reads the enemy ID and
-does no inverse provenance lookup, so an authored placement needs no template. A
-[zone definition](ZONE_DEFINITIONS.md) lists the same IDs as its available
-enemies. Saved room actors name their placement by list index (`spawn_slot`), so
-adoption keeps placement order. A placement with no template (`template: null`)
-spawns a plain actor (`kUntemplatedEnemyId`) without an enemy definition and
-names none. #199 adds the field and adopts it.
+`enemy`) names the definition it spawns as `enemy`. A placement imported from a
+room file keeps its zone template slot as `template`: the `enemy-imports.csv` row
+(`enemy-import.map.<zone>.<slot>`) recording that `(source,template_index)`. The
+room converter resolves `enemy` once from that row (`Content::BindRoomEnemies`);
+`template` is traceability only, and nothing looks it up in reverse. An
+authored placement names its `enemy` without a `template`; an MPD cannot hold
+it. A null `enemy` is the plain actor (`kUntemplatedEnemyId`) with no
+definition and no template. Saved room actors name their placement by list index
+(`spawn_slot`), so adoption keeps placement order. Loading refuses a room that
+places an enemy the catalog does not define. Spawning still builds the actor
+from the zone template until #199 moves it to the definition.
 
 ## Persistence and migration
 

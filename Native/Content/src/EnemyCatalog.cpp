@@ -20,6 +20,7 @@
 #include "Content/JsonText.hpp"
 #include "Content/StatusCatalog.hpp"
 #include "Content/TextCatalogRegistration.hpp"
+#include "Content/ZoneTables.hpp"
 #include "Platform/Paths.hpp"
 
 namespace VS::Content {
@@ -119,7 +120,8 @@ enum ActorBindingColumn : std::size_t {
   kModelLess,
 };
 enum ImportColumn : std::size_t {
-  kImportEnemy = 1,
+  kImportId,
+  kImportEnemy,
   kImportSource,
   kImportHash,
   kImportZone,
@@ -229,6 +231,7 @@ std::expected<Imports, std::string> ReadImports(
           "duplicate source/template provenance for enemy '" + owner + "'"));
     }
     imports[owner].push_back(EnemyImportProvenance{
+        .id = row.cells[kImportId],
         .source = row.cells[kImportSource],
         .source_sha256 = row.cells[kImportHash],
         .zone_index = static_cast<std::uint32_t>(row.values[kImportZone]),
@@ -1351,6 +1354,13 @@ std::array<CatalogTableSource, kEnemyCatalogTableCount> EnemyCatalogSources() {
       {EnemyActorBindingTableSpec(),
        Platform::Utf8Path(kEnemyActorBindingsPath)},
   }};
+}
+
+std::expected<std::string, std::string> EnemyImportId(
+    std::string_view source, std::uint32_t template_index) {
+  auto stem = DiscFileId("enemy-import", source);
+  if (!stem) return std::unexpected(stem.error());
+  return std::format("{}.{}", *stem, template_index);
 }
 
 }  // namespace VS::Content

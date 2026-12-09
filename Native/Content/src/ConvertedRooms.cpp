@@ -17,6 +17,7 @@
 #include <string_view>
 #include <system_error>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "Content/ActionCatalog.hpp"
@@ -24,6 +25,7 @@
 #include "Content/ConvertedImages.hpp"
 #include "Content/ConvertedZones.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/EnemyCatalog.hpp"
 #include "Content/ImageFiles.hpp"
 #include "Content/ItemCatalog.hpp"
 #include "Content/JsonText.hpp"
@@ -40,6 +42,80 @@ using Result = std::expected<T, std::string>;
 namespace fs = std::filesystem;
 
 constexpr std::string_view kRerunRooms = " (run VS.Extract rooms <dir>)";
+constexpr std::string_view kRerunEnemies =
+    // NOLINTNEXTLINE(whitespace/indent_namespace): wrapped constant.
+    " (run VS.Extract enemies <dir> <bindings.csv>)";
+
+// The enemies rooms may place, and the enemy-imports rows their zones'
+// templates bind to; none without an enemy catalog.
+struct RoomEnemies {
+  std::shared_ptr<const EnemyCatalog> catalog;
+  std::vector<RoomEnemyImport> imports;
+};
+
+RoomEnemies RoomEnemiesOf(const DataStore& store) {
+  RoomEnemies enemies{.catalog = store.EnemiesShared(), .imports = {}};
+  if (enemies.catalog != nullptr) {
+    enemies.imports = RoomEnemyImportsOf(*enemies.catalog);
+  }
+  return enemies;
+}
+
+// Member `key` of `json`; null when `json` is no object holding it.
+const JsonDocument* MemberOf(const JsonDocument& json, std::string_view key) {
+  return json.is_object() && json.contains(key) ? &json.at(key) : nullptr;
+}
+
+// Refuses room.json `json` when it places an enemy and the data has no enemy
+// catalog. It runs before the room is read, whose templates name enemy-imports
+// rows only the catalog holds.
+Result<void> CheckEnemyCatalog(const JsonDocument& json,
+                               const EnemyCatalog* enemies,
+                               std::string_view where) {
+  const JsonDocument* const gameplay = MemberOf(json, "gameplay");
+  const JsonDocument* const placements =
+      gameplay == nullptr ? nullptr : MemberOf(*gameplay, "placements");
+  if (enemies != nullptr || placements == nullptr || !placements->is_array()) {
+    return {};
+  }
+  for (std::size_t index = 0; index < placements->size(); ++index) {
+    const JsonDocument& placement = placements->at(index);
+    const JsonDocument* const kind = MemberOf(placement, "kind");
+    const JsonDocument* const enemy = MemberOf(placement, "enemy");
+    if (kind == nullptr || *kind != "enemy" || enemy == nullptr ||
+        !enemy->is_string() || enemy->get_ref<const std::string&>().empty()) {
+      continue;
+    }
+    return std::unexpected(
+        std::format("{}: placements record {} places {}, but the data has no "
+                    "enemy catalog{}",
+                    where, index, enemy->get<std::string>(), kRerunEnemies));
+  }
+  return {};
+}
+
+// Refuses a placement of `gameplay` naming an enemy `enemies` does not define.
+// The enemy catalog is no dependency of the rooms, so a rerun of rooms keeps
+// a placement naming a renamed enemy; only --force binds it again.
+Result<void> CheckRoomEnemies(const RoomGameplay& gameplay,
+                              const EnemyCatalog* enemies,
+                              std::string_view where) {
+  // Without a catalog, CheckEnemyCatalog refused any placed enemy.
+  if (enemies == nullptr) return {};
+  for (std::size_t index = 0; index < gameplay.placements.size(); ++index) {
+    const auto* enemy =
+        std::get_if<RoomEnemyPlacement>(&gameplay.placements[index]);
+    if (enemy == nullptr || enemy->enemy_id.empty()) continue;
+    if (!enemies->Find(enemy->enemy_id)) {
+      return std::unexpected(std::format(
+          "{}: placements record {} places {}, which {} does not define (name "
+          "an enemy it defines, or reconvert the rooms with VS.Extract rooms "
+          "<dir> --force, replacing their edits)",
+          where, index, enemy->enemy_id, kEnemiesPath));
+    }
+  }
+  return {};
+}
 
 // Room `room_id`'s mpd-room output, which must be the canonical output of its
 // room file (an alias names no room.json).
@@ -201,10 +277,12 @@ Result<ConvertedRoomSource> ReadConvertedRoomSource(const DataStore& store,
   if (!backgrounds) return std::unexpected(backgrounds.error());
   auto actions = ActionIdsOf(store);
   if (!actions) return std::unexpected(actions.error());
+  RoomEnemies enemies = RoomEnemiesOf(store);
   auto references = RoomReferencesOf({.zones = **zones,
                                       .items = ItemsOf(store),
                                       .backgrounds = *backgrounds,
-                                      .actions = **actions},
+                                      .actions = **actions,
+                                      .enemy_imports = enemies.imports},
                                      room_id);
   if (!references) {
     return std::unexpected(std::format("{}: {}", room_id, references.error()));
@@ -215,7 +293,8 @@ Result<ConvertedRoomSource> ReadConvertedRoomSource(const DataStore& store,
                              .read = std::move(file->read),
                              .where = std::move(file->where),
                              .references = *std::move(references),
-                             .textures = {}};
+                             .textures = {},
+                             .enemies = std::move(enemies.catalog)};
   if (const ZoneRecord* const zone = ZoneHolding(**zones, room_id)) {
     source.zone = zone->id;
     auto loaded = LoadZoneRoomTextures(store, *zone);
@@ -228,12 +307,22 @@ Result<ConvertedRoomSource> ReadConvertedRoomSource(const DataStore& store,
 }
 
 Result<SharedRoom> ConvertedRoomOf(const ConvertedRoomSource& source) {
+  if (auto catalog =
+          CheckEnemyCatalog(source.json, source.enemies.get(), source.where);
+      !catalog) {
+    return std::unexpected(catalog.error());
+  }
   auto document = RoomOf(source.json, source.references, source.read,
                          source.textures, source.where);
   if (!document) return std::unexpected(document.error());
   if (document->id != source.id) {
     return std::unexpected(std::format("{} names {}, not {}", source.where,
                                        document->id, source.id));
+  }
+  if (auto valid = CheckRoomEnemies(document->room.gameplay,
+                                    source.enemies.get(), source.where);
+      !valid) {
+    return std::unexpected(valid.error());
   }
   return std::make_shared<const ConvertedRoom>(ConvertedRoom{
       .id = source.id, .zone = source.zone, .room = std::move(document->room)});
@@ -253,13 +342,21 @@ Result<RoomRecordsReader> RoomRecordsReader::Open(const DataStore& store) {
   if (!backgrounds) return std::unexpected(backgrounds.error());
   auto actions = ActionIdsOf(store);
   if (!actions) return std::unexpected(actions.error());
-  return RoomRecordsReader(store, *std::move(zones), *std::move(backgrounds),
+  RoomRecordsReader reader(store, *std::move(zones), *std::move(backgrounds),
                            *std::move(actions));
+  RoomEnemies enemies = RoomEnemiesOf(store);
+  reader.enemies_ = std::move(enemies.catalog);
+  reader.enemy_imports_ = std::move(enemies.imports);
+  return reader;
 }
 
 Result<ConvertedRoomRecords> RoomRecordsReader::Load(std::string_view room_id) {
   auto file = ReadRoomJson(*store_, room_id);
   if (!file) return std::unexpected(file.error());
+  if (auto catalog = CheckEnemyCatalog(file->json, enemies_.get(), file->where);
+      !catalog) {
+    return std::unexpected(catalog.error());
+  }
   const ZoneRecord* const zone = ZoneHolding(*zones_, room_id);
   const std::string zone_id = zone != nullptr ? zone->id : std::string();
   auto cached = references_.find(zone_id);
@@ -267,7 +364,8 @@ Result<ConvertedRoomRecords> RoomRecordsReader::Load(std::string_view room_id) {
     auto references = RoomReferencesOf({.zones = *zones_,
                                         .items = ItemsOf(*store_),
                                         .backgrounds = backgrounds_,
-                                        .actions = *actions_},
+                                        .actions = *actions_,
+                                        .enemy_imports = enemy_imports_},
                                        room_id);
     if (!references) {
       return std::unexpected(
@@ -281,6 +379,11 @@ Result<ConvertedRoomRecords> RoomRecordsReader::Load(std::string_view room_id) {
   if (document->id != room_id) {
     return std::unexpected(
         std::format("{} names {}, not {}", file->where, document->id, room_id));
+  }
+  if (auto valid =
+          CheckRoomEnemies(document->gameplay, enemies_.get(), file->where);
+      !valid) {
+    return std::unexpected(valid.error());
   }
   return ConvertedRoomRecords{.id = std::string(room_id),
                               .zone = zone_id,

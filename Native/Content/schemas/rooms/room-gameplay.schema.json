@@ -210,10 +210,11 @@
     },
     "enemy": {
       "type": "object", "additionalProperties": false,
-      "required": ["kind", "template", "slot", "tile", "facing_quadrant", "disposition", "retain_after_defeat", "palette_set", "combat_pose", "spawn_if", "ai", "drop", "second_drop", "random_drop"],
+      "required": ["kind", "enemy", "slot", "tile", "facing_quadrant", "disposition", "retain_after_defeat", "palette_set", "combat_pose", "spawn_if", "ai", "drop", "second_drop", "random_drop"],
       "properties": {
         "kind": {"const": "enemy", "description": "Marks an enemy placement."},
-        "template": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/id"}, {"$ref": "#/$defs/word"}], "description": "An \"enemy\" domain template (enemy.map.zoneNNN.SS) or legacy number; null for an untemplated enemy."},
+        "enemy": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/id"}], "description": "The enemy definition (catalogs/enemies/enemies.csv id) the placement spawns; null for the untemplated enemy (zone template 127)."},
+        "template": {"oneOf": [{"$ref": "#/$defs/id"}, {"$ref": "#/$defs/byte"}], "description": "The zone template slot the original room names: an \"enemy-template\" domain id (an enemy-imports row of the room's zone, enemy-import.map.zoneNNN.S) or the slot number. Absent for an enemy placed by its definition alone, which only the native room form holds; never on the untemplated enemy."},
         "slot": {"oneOf": [{"type": "null"}, {"type": "integer", "minimum": 2, "maximum": 9}], "description": "Actor slot 2 to 9; null for none."},
         "tile": {"$ref": "#/$defs/placed_tile", "description": "The spawn tile. A templated enemy stands on floor layer 0 or 1 (Actors/ActorSpawning.cpp RoomEnemyPlacement); an untemplated one on any layer (Field/RoomLoading.cpp SpawnEnemyPlacement)."},
         "drops_in": {"$ref": "#/$defs/drops_in", "description": "Untemplated enemies only: true drops the enemy onto the tile."},
@@ -282,7 +283,7 @@
         }
       },
       "allOf": [
-        {"if": {"properties": {"template": {"type": "null", "description": "An untemplated enemy."}}}, "then": {"required": ["drops_in"]}, "else": {"not": {"required": ["drops_in"]}, "properties": {"tile": {"properties": {"layer": {"maximum": 1, "description": "A templated enemy reads floor layer 0 or 1."}}, "description": "A templated enemy's tile."}}}},
+        {"if": {"properties": {"enemy": {"type": "null", "description": "An untemplated enemy."}}}, "then": {"required": ["drops_in"], "not": {"required": ["template"]}}, "else": {"not": {"required": ["drops_in"]}, "properties": {"tile": {"properties": {"layer": {"maximum": 1, "description": "A templated enemy reads floor layer 0 or 1."}}, "description": "A templated enemy's tile."}}}},
         {"if": {"required": ["drops_in"], "properties": {"drops_in": {"const": true, "description": "A drop in."}}}, "then": {"properties": {"tile": {"properties": {"layer": {"const": 0, "description": "A drop in lands on layer 0."}}, "description": "The drop in's tile."}}}}
       ],
       "description": "An enemy placement, spawned when its spawn tests pass (Field/RoomLoading.cpp SpawnRoomActors)."

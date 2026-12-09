@@ -47,6 +47,7 @@
 #include "Content/WorkshopRecipes.hpp"
 #include "Content/ZoneTables.hpp"
 #include "Extract/AssetLabels.hpp"
+#include "Extract/ConversionManifestWriter.hpp"
 #include "Extract/EnemyDefinitionSource.hpp"
 #include "Extract/EnemyEquipmentSource.hpp"
 #include "Extract/EnemyGraphConversion.hpp"
@@ -1524,6 +1525,7 @@ TEST_CASE("Enemy import provenance is exact and never inherited",
   texts[7] = EnemyImportText(EnemyImportRow());
   const auto catalog = Enemies(texts);
   const content::EnemyImportProvenance expected{
+      .id = "import.training",
       .source = "MAP/ZONE049.ZND",
       .source_sha256 = std::string(64, 'a'),
       .zone_index = 49,
@@ -4873,6 +4875,8 @@ void CheckSourceRecord(const VS::Extract::EnemySourceRecord& record,
   CHECK(record.original == bytes);
   CHECK(record.import ==
         content::EnemyImportProvenance{
+            .id = VS::test_support::Required(content::EnemyImportId(
+                znd.path, static_cast<std::uint32_t>(index))),
             .source = znd.path,
             .source_sha256 = std::string(hash),
             .zone_index = zone_index,
@@ -5190,6 +5194,7 @@ VS::Extract::EnemyDefinitionBinding DefinitionBinding(
           .loadout = "loadout.enemy.training-guard",
           .loot = "loot.enemy.training-guard",
           .import = {
+              .id = "enemy-import.map.zone001.0",
               .source = "MAP/ZONE001.ZND",
               .source_sha256 = std::string(64, 'a'),
               .zone_index = 1,
@@ -5555,6 +5560,8 @@ TEST_CASE("Enemy source records authenticate original fields and provenance",
   for (std::size_t at = 0; at < records.size(); ++at) {
     const auto& record = records.at(at);
     auto expected = DefinitionBinding(DefinitionImportFixture()).import;
+    expected.id = VS::test_support::Required(
+        content::EnemyImportId(source.path, static_cast<std::uint32_t>(at)));
     expected.source_sha256 = VS::Extract::HashOf(source);
     expected.template_index = static_cast<std::uint32_t>(at);
     expected.template_offset = CheckedTemplateOffset(source, zone, at);
@@ -5826,6 +5833,8 @@ struct SourceGraphFixture {
       auto original = DefinitionBinding(source).import;
       original.zone_index = static_cast<std::uint32_t>(identities.size() + 1);
       original.source = std::format("MAP/ZONE{:03}.ZND", original.zone_index);
+      original.id = VS::test_support::Required(
+          content::EnemyImportId(original.source, original.template_index));
       sources.records.push_back({resources.Fields(source), original,
                                  std::bit_cast<content::ZndTemplate>(source)});
       sources.zones.push_back({original.source, original.source_sha256});
@@ -5884,6 +5893,8 @@ void AddGraphVariant(SourceGraphFixture& fixture,
   original.zone_index =
       static_cast<std::uint32_t>(fixture.sources.zones.size() + 1);
   original.source = std::format("MAP/ZONE{:03}.ZND", original.zone_index);
+  original.id = VS::test_support::Required(
+      content::EnemyImportId(original.source, original.template_index));
   fixture.sources.records.push_back(
       {fixture.resources.Fields(source), original,
        std::bit_cast<content::ZndTemplate>(source)});
@@ -6309,6 +6320,8 @@ void CheckGraphSourceDependencies(
   }
 }
 
+// The corpus before its enemy graph is published: VS.Extract extract publishes
+// the graph, which the clone leaves out so publishing writes it again.
 void ClonePublicationStore(const content::DataStore& store,
                            const fs::path& target) {
   const auto* manifest = store.Conversions();
@@ -6321,6 +6334,7 @@ void ClonePublicationStore(const content::DataStore& store,
     }
   }
   for (const auto& output : manifest->outputs) {
+    if (output.id == content::kEnemyCatalogOutputId) continue;
     for (const auto& file : output.files) {
       files.insert(VS::Platform::Utf8Path(file));
     }
@@ -6338,6 +6352,15 @@ void ClonePublicationStore(const content::DataStore& store,
       fs::create_hard_link(store.Root() / file, destination);
     }
   }
+  content::ConversionManifest unpublished = *manifest;
+  std::erase_if(unpublished.outputs,
+                [](const content::ConversionOutput& output) {
+                  return output.id == content::kEnemyCatalogOutputId;
+                });
+  unpublished.converters.erase(
+      std::string(content::kEnemyCatalogConverter.name));
+  VS::test_support::Required(
+      VS::Extract::WriteConversionManifest(target, unpublished));
 }
 
 void CheckPublishedGraphRepeat(
@@ -6370,16 +6393,17 @@ void CheckPublishedGraphRepeat(
   }
 }
 
-// Each templated enemy placement names its zone slot, whose binding is the
-// placement's semantic enemy; untemplated placements spawn plain actors.
+// Each templated enemy placement names its zone template's import row and the
+// semantic enemy that row's binding gives; untemplated placements spawn plain
+// actors.
 void CheckPlacementBindings(
     const fs::path& root,
     std::span<const VS::Extract::EnemyGraphIdentity> identities) {
-  std::set<std::string, std::less<>> bound;
+  std::map<std::string, std::string, std::less<>> enemy_of;
   for (const auto& identity : identities) {
-    const auto zone = VS::test_support::Required(
-        content::DiscFileId(content::kZoneIdKind, identity.source));
-    bound.insert(content::ZoneEnemyId(zone, identity.template_index));
+    enemy_of.emplace(VS::test_support::Required(content::EnemyImportId(
+                         identity.source, identity.template_index)),
+                     identity.enemy);
   }
   std::size_t placements = 0;
   std::set<std::string, std::less<>> templates;
@@ -6388,12 +6412,14 @@ void CheckPlacementBindings(
     const auto json = VS::test_support::Required(content::ParseJsonText(
         std::as_bytes(std::span(text)), room.path().string()));
     for (const auto& placement : json.at("gameplay").at("placements")) {
-      if (placement.at("kind") != "enemy") continue;
-      const auto& slot = placement.at("template");
-      if (!slot.is_string()) continue;
-      const auto id = slot.get<std::string>();
+      if (placement.at("kind") != "enemy" || placement.at("enemy").is_null()) {
+        continue;
+      }
+      const auto id = placement.at("template").get<std::string>();
       CAPTURE(id);
-      CHECK(bound.contains(id));
+      const auto bound = enemy_of.find(id);
+      REQUIRE(bound != enemy_of.end());
+      CHECK(placement.at("enemy") == bound->second);
       ++placements;
       templates.insert(id);
     }

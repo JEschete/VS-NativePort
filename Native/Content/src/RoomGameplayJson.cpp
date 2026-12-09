@@ -9,6 +9,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "Content/JsonText.hpp"
@@ -510,6 +511,17 @@ std::expected<JsonDocument, std::string> RoomGameplayJson(
     const RoomGameplay& records, const RoomReferences& references) {
   if (auto valid = ValidateRoomGameplay(records); !valid) {
     return std::unexpected(valid.error());
+  }
+  for (std::size_t index = 0; index < records.placements.size(); ++index) {
+    const auto* enemy =
+        std::get_if<RoomEnemyPlacement>(&records.placements[index]);
+    if (enemy != nullptr && enemy->enemy != kRoomUntemplatedEnemy &&
+        enemy->enemy_id.empty()) {
+      return std::unexpected(std::format(
+          "placements record {}: zone template {} names no enemy definition; "
+          "bind the zone's enemy imports first (BindRoomEnemies)",
+          index, enemy->enemy));
+    }
   }
   return room_gameplay_json::GameplayJson(records, references);
 }

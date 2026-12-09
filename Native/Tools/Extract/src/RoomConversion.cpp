@@ -20,6 +20,7 @@
 #include "Content/ActionCatalog.hpp"
 #include "Content/ConversionManifest.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/EnemyCatalog.hpp"
 #include "Content/ImageFiles.hpp"
 #include "Content/ItemCatalog.hpp"
 #include "Content/JsonText.hpp"
@@ -70,8 +71,10 @@ struct Catalogs {
   std::vector<Content::ItemDefinition> items;
   std::vector<Content::RoomBackgroundId> backgrounds;
   Content::ActionIds actions;
-  // A zone's rooms, images and enemies by their zone's ZND, items by the item
-  // source, actions by the executable and tiled backgrounds by their FAR file.
+  std::vector<Content::RoomEnemyImport> enemy_imports;
+  // A zone's rooms and images by their zone's ZND, items by the item source,
+  // actions by the executable and tiled backgrounds by their FAR file. A
+  // room's enemies come from the enemy catalogs, its templates from its zone.
   std::map<std::string, std::string, std::less<>> sources;
   // The zone whose room table holds each room.
   std::map<std::string, std::string, std::less<>> zone_of;
@@ -89,9 +92,6 @@ Result<void> AddZoneSources(Catalogs& catalogs) {
     }
     for (const std::string& image : zone.textures) {
       catalogs.sources.emplace(image, *znd);
-    }
-    for (const Content::ZoneEnemyRecord& enemy : zone.enemies) {
-      catalogs.sources.emplace(enemy.id, *znd);
     }
   }
   return {};
@@ -138,6 +138,18 @@ Result<Catalogs> LoadCatalogs(const fs::path& root,
         catalogs.sources.emplace(action, Content::kActionSource);
       }
     }
+  }
+  // Without an enemy-imports table no room may place a zone's enemy.
+  if (fs::exists(root / Platform::Utf8Path(Content::kEnemyImportsPath))) {
+    auto text = ReadText(root, Content::kEnemyImportsPath);
+    if (!text) return std::unexpected(text.error());
+    auto imports =
+        Content::ReadRoomEnemyImports(*text, Content::kEnemyImportsPath);
+    if (!imports) {
+      return std::unexpected(
+          std::format("{} (convert the enemies first)", imports.error()));
+    }
+    catalogs.enemy_imports = *std::move(imports);
   }
   auto backgrounds = Content::RoomBackgroundIdsOf(entries, previous);
   if (!backgrounds) return std::unexpected(backgrounds.error());
@@ -319,9 +331,15 @@ Result<ConvertedRoom> ConvertRoom(const SourceFile& source,
       Content::RoomReferencesOf({.zones = catalogs.zones,
                                  .items = catalogs.items,
                                  .backgrounds = catalogs.backgrounds,
-                                 .actions = catalogs.actions},
+                                 .actions = catalogs.actions,
+                                 .enemy_imports = catalogs.enemy_imports},
                                 id);
   if (!references) return std::unexpected(references.error());
+  if (auto bound = Content::BindRoomEnemies(decoded->room, *references,
+                                            catalogs.enemy_imports);
+      !bound) {
+    return std::unexpected(bound.error());
+  }
   ConvertedRoom room;
   room.directory = *std::move(directory);
   // A room no zone holds binds no texture page.

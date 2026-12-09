@@ -710,7 +710,8 @@ class RoomGameplaySchemaTests(SchemaChecks, unittest.TestCase):
 
         def untemplated(**changes):
             def edit(d: dict) -> None:
-                enemy(d).update(template=None, **changes)
+                enemy(d).update(enemy=None, **changes)
+                enemy(d).pop("template")
 
             return edit
 
@@ -783,6 +784,15 @@ class RoomGameplaySchemaTests(SchemaChecks, unittest.TestCase):
                 code="0A"
             ),
             "actor slot 1": lambda d: enemy(d).update(slot=1),
+            "an enemy naming no definition": lambda d: enemy(d).pop("enemy"),
+            "a numbered enemy": lambda d: enemy(d).update(enemy=1),
+            "an enemy id with a space": lambda d: enemy(d).update(
+                enemy="Zombie Fighter"
+            ),
+            "an untemplated enemy naming a template": lambda d: enemy(d).update(
+                enemy=None, drops_in=True
+            ),
+            "a template past a byte": lambda d: enemy(d).update(template=256),
             "a templated enemy on layer 2": lambda d: enemy(d)["tile"].update(
                 layer=2
             ),
@@ -918,8 +928,21 @@ class RoomGameplaySchemaTests(SchemaChecks, unittest.TestCase):
             with self.subTest(drops_in=drops_in, layer=layer):
                 document = copy.deepcopy(self.sample)
                 enemy = document["placements"][0]
-                enemy.update(template=None, drops_in=drops_in)
+                enemy.update(enemy=None, drops_in=drops_in)
+                enemy.pop("template")
                 enemy["tile"].update(layer=layer)
+                self.assertEqual(self.errors(document), [])
+
+    def test_an_enemy_names_its_template_by_row_or_slot_or_not_at_all(
+        self,
+    ) -> None:
+        for template in ("enemy-import.map.zone009.1", 1, None):
+            with self.subTest(template=template):
+                document = copy.deepcopy(self.sample)
+                enemy = document["placements"][0]
+                enemy.pop("template")
+                if template is not None:
+                    enemy["template"] = template
                 self.assertEqual(self.errors(document), [])
 
 
@@ -965,7 +988,10 @@ class RoomSchemaTests(SchemaChecks, unittest.TestCase):
     def edits(self) -> dict:
         return {
             "another schema": lambda d: d.update(schema="vs.room-x"),
-            "a newer version": lambda d: d.update(schema_version=9),
+            "a newer version": lambda d: d.update(schema_version=10),
+            "the version with zone template enemies": lambda d: d.update(
+                schema_version=8
+            ),
             "the version with numbered gimmick models": lambda d: d.update(
                 schema_version=7
             ),

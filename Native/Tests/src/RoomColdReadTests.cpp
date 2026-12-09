@@ -9,6 +9,7 @@
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_string.hpp>
 
 #include "Content/ConvertedRooms.hpp"
 #include "Content/DataStore.hpp"
@@ -30,11 +31,13 @@
 // sampled record of the extracted rooms takes the authoring edit its reading
 // names, in room.json or geometry.gltf, and the edited room reads as the game
 // loads it, writes back to the same files, fits the room file and loads,
-// resets and loads again as the instance the game plays.
+// resets and loads again as the instance the game plays. An edit naming an
+// enemy the enemy catalog lacks is refused (#199).
 namespace {
 
 namespace content = VS::Content;
 using JsonPointer = content::JsonDocument::json_pointer;
+using Catch::Matchers::ContainsSubstring;
 using VS::test_support::ErrorOf;
 using VS::test_support::Required;
 
@@ -305,25 +308,60 @@ void CheckColdReadEdit(const content::DataStore& store,
   CheckLoads(original, edited);
 }
 
-}  // namespace
-
-TEST_CASE("Each seeded room cold-read edit reads back and loads",
-          "[content-tables][mpd][room][extract]") {
+// The extracted data as the shared store, skipping the test without it; the
+// caller holds a ScopedOverride.
+const content::DataStore& ExtractedStore() {
   const auto directory = VS::test_support::ExtractedRoomFiles();
   if (!directory) SKIP("Extracted Native/data is unavailable");
   const std::filesystem::path data = directory->parent_path().parent_path();
-  content::DataStore::ScopedOverride restore;
   const auto opened = content::DataStore::OpenShared(data);
   INFO(ErrorOf(opened));
   REQUIRE(opened.has_value());
   const content::DataStore* const store = content::DataStore::Get();
   REQUIRE(store != nullptr);
+  return *store;
+}
+
+}  // namespace
+
+TEST_CASE("Each seeded room cold-read edit reads back and loads",
+          "[content-tables][mpd][room][extract]") {
+  content::DataStore::ScopedOverride restore;
+  const content::DataStore& store = ExtractedStore();
   const content::JsonDocument fixture =
       VS::test_support::JsonFixture("rooms/cold-read-edits.json");
   const content::JsonDocument& records = fixture.at("records");
   // Five records from each family.
   CHECK(records.size() == 20);
   for (const content::JsonDocument& record : records) {
-    CheckColdReadEdit(*store, record);
+    CheckColdReadEdit(store, record);
   }
+}
+
+TEST_CASE("A converted room refuses an enemy the enemy catalog lacks",
+          "[content-tables][mpd][room][extract]") {
+  content::DataStore::ScopedOverride restore;
+  const content::ConvertedRoomSource source = Required(
+      content::ReadConvertedRoomSource(ExtractedStore(), "room.untitled-055"));
+  REQUIRE(source.enemies != nullptr);
+  // A placement an author points at an enemy the catalog does not define.
+  content::ConvertedRoomSource misnamed = source;
+  content::JsonDocument& enemy =
+      misnamed.json.at("gameplay").at("placements").at(0).at("enemy");
+  REQUIRE(enemy == "enemy.bat");
+  enemy = "enemy.no-such-enemy";
+  CHECK_THAT(ErrorOf(content::ConvertedRoomOf(misnamed)),
+             ContainsSubstring(
+                 "placements record 0 places enemy.no-such-enemy, which "
+                 "catalogs/enemies/enemies.csv does not define (name an enemy "
+                 "it defines, or reconvert the rooms with VS.Extract rooms "
+                 "<dir> --force, replacing their edits)"));
+  // Without the catalog, the room is refused for it, not for the templates
+  // whose enemy-imports rows only the catalog holds.
+  content::ConvertedRoomSource uncataloged = source;
+  uncataloged.enemies = nullptr;
+  CHECK_THAT(ErrorOf(content::ConvertedRoomOf(uncataloged)),
+             ContainsSubstring("placements record 0 places enemy.bat, but the "
+                               "data has no enemy catalog (run VS.Extract "
+                               "enemies <dir> <bindings.csv>)"));
 }

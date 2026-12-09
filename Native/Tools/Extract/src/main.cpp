@@ -12,6 +12,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -134,6 +135,9 @@ int Usage() {
       "      enemy-bindings writes those bindings and their .schema.json by "
       "the enemy identity policy (Docs/pipeline/ENEMY_IDENTITY.md); it "
       "replaces a differing file only with --force.\n"
+      "      extract writes them as <outdir>\\enemy-source-bindings.csv when "
+      "that file is absent (an existing one is kept) and converts the "
+      "enemies before the rooms, whose placements name them.\n"
       "      extract also converts the character models (OBJ/*.SHP) to glTF "
       "under models/characters/ and the\n"
       "      weapon models (OBJ/*.WEP) to glTF under models/weapons/, the "
@@ -783,10 +787,45 @@ int ConvertTables(const fs::path& root, bool force) {
   return UpgradeAuthoring(root);
 }
 
+// The source bindings full extraction keeps at the data root.
+constexpr std::string_view kEnemyBindingsFile = "enemy-source-bindings.csv";
+
+// catalogs/enemies/ from the disc files already under root: the bindings at
+// <root>\enemy-source-bindings.csv by the identity policy when absent (an
+// existing file is kept, edits and all), then the enemy graph they name. It
+// reads the item and action tables, and the rooms name its enemies.
+int ConvertEnemies(const fs::path& root) {
+  const fs::path bindings = root / kEnemyBindingsFile;
+  std::error_code error;
+  const bool exists = fs::exists(bindings, error);
+  if (error) {
+    VS::Core::LogError("extract", "{}: {}", Platform::PathText(bindings),
+                       error.message());
+    return 1;
+  }
+  if (!exists) {
+    const auto written = Extract::WriteDiscEnemyBindings(root, bindings, false);
+    if (!written) {
+      VS::Core::LogError("extract", "enemy-bindings: {}", written.error());
+      return 1;
+    }
+    VS::Core::LogInfo("extract", "enemy-bindings: {} bindings written to {}",
+                      written->bindings, Platform::PathText(bindings));
+  }
+  const auto report = Extract::ConvertDiscEnemies(root, bindings, false);
+  if (!report) {
+    VS::Core::LogError("extract", "enemies: {}", report.error());
+    return 1;
+  }
+  VS::Core::LogInfo("extract", "enemies: {} converted, {} unchanged",
+                    report->converted, report->unchanged);
+  return 0;
+}
+
 // rooms/ (room.json, geometry glTF, collision images), the zones' bound
 // preview images and their manifest.json outputs from the disc files already
-// under root. The rooms name zones, items and backgrounds, so they follow the
-// tables and backgrounds.
+// under root. The rooms name zones, enemies, items and backgrounds, so they
+// follow the tables, enemies and backgrounds.
 int ConvertRooms(const fs::path& root, bool force) {
   const auto report = Extract::ConvertDiscRooms(root, force);
   if (!report) {
@@ -894,6 +933,7 @@ int ConvertExtracted(const Content::Disc& disc, const fs::path& out,
   if (ConvertBackgrounds(out, false) != 0) return 1;
   if (ConvertModels(out, false) != 0) return 1;
   if (ConvertTables(out, false) != 0) return 1;
+  if (ConvertEnemies(out) != 0) return 1;
   if (ConvertRooms(out, false) != 0) return 1;
   if (ConvertBanks(out, false) != 0) return 1;
   if (auto text = Extract::ConvertSaveText(out, false); !text) {

@@ -772,6 +772,20 @@ TEST_CASE("OpenShared reuses one open store across scopes",
   CHECK(OpenSharedAt(root) == shared);
 }
 
+TEST_CASE("OpenShared shares one store across spellings of its root",
+          "[content][asset-catalog]") {
+  const Content::DataStore::ScopedOverride restore;
+  const DataRoot root;
+  root.WriteManifest(RawEntries());
+  root.WriteCatalogs(AssetsJson(), AudioJson());
+  const Content::DataStore* shared = OpenSharedAt(root);
+  REQUIRE(shared != nullptr);
+  REQUIRE(Content::DataStore::OpenShared(root.Path() / "disc" / ".."));
+  CHECK(Content::DataStore::Get() == shared);
+  REQUIRE(Content::DataStore::OpenShared(root.Path() / "."));
+  CHECK(Content::DataStore::Get() == shared);
+}
+
 TEST_CASE("OpenShared survives a plain Open that issues a new generation",
           "[content][asset-catalog]") {
   const Content::DataStore::ScopedOverride restore;

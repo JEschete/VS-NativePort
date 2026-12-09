@@ -416,7 +416,7 @@ TEST_CASE(
   if (!std::filesystem::exists(root / Content::DataStore::ManifestName)) {
     SKIP("Extracted Native/data is unavailable");
   }
-  REQUIRE(Content::DataStore::Open(root).has_value());
+  REQUIRE(Content::DataStore::OpenShared(root).has_value());
   REQUIRE(VS::Content::LoadModuleData() == 0);
   CheckTemplateReloads();
   CHECK(Tests_ActionDefinitionsLoaded() == 1);
@@ -560,7 +560,7 @@ TEST_CASE("Initial trap packages do not select their unwritten source point",
   }
   const auto root = cue.parent_path().parent_path() / "Native" / "data";
   Content::DataStore::ScopedOverride restore;
-  REQUIRE(Content::DataStore::Open(root).has_value());
+  REQUIRE(Content::DataStore::OpenShared(root).has_value());
   const auto* store = Content::DataStore::Get();
   REQUIRE(store != nullptr);
   constexpr std::array<std::pair<std::uint16_t, std::string_view>, 3> kPackages{
@@ -936,9 +936,10 @@ TEST_CASE("Converted intro movie decodes without changing page ownership",
                     Render::GamePages().Pixels().end()},
                    {},
                    std::nullopt};
-  const auto selected_root =
-      unicode_path ? scope.CopyToUnicodeRoot(root) : root;
-  REQUIRE(Content::DataStore::Open(selected_root).has_value());
+  const auto opened =
+      unicode_path ? Content::DataStore::Open(scope.CopyToUnicodeRoot(root))
+                   : Content::DataStore::OpenShared(root);
+  REQUIRE(opened.has_value());
   Render::GamePages().Fill(
       {0, 0, Render::PageSpace::Width, Render::PageSpace::Height}, 255, 0, 255);
   const u16 before = Render::GamePages().At(0, 0);
@@ -987,7 +988,7 @@ TEST_CASE("Movie session follows audio output and recovers after device loss",
     SKIP("Converted intro movie is unavailable");
   }
   Content::DataStore::ScopedOverride restore;
-  REQUIRE(Content::DataStore::Open(root).has_value());
+  REQUIRE(Content::DataStore::OpenShared(root).has_value());
   MovieAudioOutput output;
   output.AttachProbe();
   auto opened = VS::Movie::PlaybackSession::Open("MOV/TITLE.STR");
@@ -1300,7 +1301,7 @@ void LoadOriginalLfoModules() {
   if (!std::filesystem::exists(root / Content::DataStore::ManifestName)) {
     SKIP("Extracted Native/data is unavailable");
   }
-  REQUIRE(Content::DataStore::Open(root).has_value());
+  REQUIRE(Content::DataStore::OpenShared(root).has_value());
   REQUIRE(VS::Content::LoadModuleData() == 0);
 }
 

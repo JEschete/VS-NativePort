@@ -388,8 +388,13 @@ std::expected<void, std::string> CheckEnemy(const RoomEnemyPlacement& enemy,
       return fits;
     }
   }
-  if (auto fits = CheckFields(EnemyFields(enemy), where); !fits) {
-    return fits;
+  for (const ByteField& field : EnemyFields(enemy)) {
+    // An authored enemy has no template byte; EncodePlacements refuses it.
+    if (field.at == kEnemyIdAt && enemy.enemy == kRoomNoTemplateSlot) continue;
+    if (auto fits = CheckFits(where, field.name, field.value, 0, field.max);
+        !fits) {
+      return fits;
+    }
   }
   for (const BitField& field : SettingsFields(enemy.ai)) {
     if (auto fits = CheckFits(where, field.name, field.value, 0,
@@ -519,6 +524,13 @@ std::expected<Bytes, std::string> EncodePlacements(
       return std::unexpected(fits.error());
     }
     const RoomPlacement& placement = placements[index];
+    if (const auto* enemy = std::get_if<RoomEnemyPlacement>(&placement);
+        enemy != nullptr && enemy->enemy == kRoomNoTemplateSlot) {
+      return std::unexpected(std::format(
+          "{}: {} has no zone template slot; the MPD form names an enemy only "
+          "by its zone's template",
+          where, enemy->enemy_id));
+    }
     if (auto fits = CheckPlacement(placement, index); !fits) {
       return std::unexpected(fits.error());
     }

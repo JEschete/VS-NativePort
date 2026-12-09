@@ -361,9 +361,9 @@ build\Debug\VS.Extract.exe bestiary Native\data
   See [ASSET_PIPELINE.md §6.4.1](pipeline/BACKGROUNDS.md#641-far-background-layouts)
   for the format, proven room bindings and remaining authoring gates.
 - `rooms <datadir> [--force]` (also run by `extract`) converts every `MAP\*.MPD`
-  into `rooms\<slug>\` room JSON and glTF (`mpd-room` version 9) after the
-  zones and action catalog; unchanged sources keep edits.
-  The game loads them; see [ASSET_PIPELINE.md §6.3](pipeline/ROOMS.md).
+  into `rooms\<slug>\` JSON and glTF (`mpd-room` version 10), which the game
+  loads, after the zones, enemies and actions; unchanged sources keep edits.
+  See [ASSET_PIPELINE.md §6.3](pipeline/ROOMS.md).
 - Other successful conversion commands also add optional, informational `display_name`
   labels to native CSV/JSON/glTF metadata. For an existing tree, use `labels`:
   it preserves the original fields and existing custom labels. Only
@@ -397,8 +397,9 @@ build\Debug\VS.Extract.exe bestiary Native\data
 - `enemy-bindings <datadir> <bindings.csv> [--force]` writes the
   [enemy identity](pipeline/ENEMY_IDENTITY.md) mapping, and
   `enemies <datadir> <bindings.csv> [--force]` publishes the enemy graph from
-  it. Reruns retain edits; force cannot regroup identities. Not yet used by
-  live spawning. See
+  it; `extract` runs both, keeping an existing
+  `<datadir>\enemy-source-bindings.csv`. Reruns retain edits; force cannot
+  regroup identities. See
   [source binding intake](pipeline/ENEMY_SOURCE.md#source-binding-intake).
 - `authoring` upgrades supported ZND table versions without changing decoded
   records; `tables` upgrades first. Do not use `--force` just to rename columns:
@@ -420,7 +421,7 @@ build\Debug\VS.Extract.exe bestiary Native\data
   whose `manifest.json` lacks a current output for a required startup converter, including each sound bank
   (`wave-bank`), the ending XA (`xa-flac`) and the movie (`str-mkv`), and say to run `extract` again.
   Pipeline version 10 invalidates version-9 workshop caches; increment it when prepared output schemas change.
-- Takes about a minute. Run it again after an extractor change; the converters replace one `raw` form at a time.
+- Run it again after an extractor change; the converters replace one `raw` form at a time.
 - With FFmpeg available, it stops with an error if FFmpeg has no AV1 encoder or the movie conversion fails.
   Without FFmpeg, it lists the movie unconverted and warns.
 - `extract` converts all 83 wave banks into named-envelope JSON (`authoring` upgrades v1), mono PCM16 WAV and SFZ under

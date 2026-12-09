@@ -26,6 +26,7 @@ namespace {
 using room_gameplay::LootField;
 using room_gameplay::LootFieldRole;
 
+constexpr std::int64_t kByteMax = 0xFF;
 constexpr std::int64_t kWordMax = 0xFFFFFFFF;
 constexpr std::int64_t kSignedWordMin = -0x80000000LL;
 constexpr std::int64_t kSignedWordMax = 0x7FFFFFFF;
@@ -231,17 +232,18 @@ JsonDocument EnemyJson(const RoomEnemyPlacement& enemy,
   const auto index = [](auto value) { return static_cast<std::size_t>(value); };
   const bool untemplated = enemy.enemy == kRoomUntemplatedEnemy;
   const bool drops_in = untemplated && enemy.surface == kRoomDropInLayer;
-  JsonDocument json = {
-      {"kind", "enemy"},
-      {"template", untemplated
-                       ? JsonDocument(nullptr)
-                       : RefJson(references, kRoomEnemyDomain, enemy.enemy)},
-      {"slot",
-       enemy.slot == 0 ? JsonDocument(nullptr) : JsonDocument(enemy.slot)},
-      {"tile",
-       {{"x", enemy.tile_x},
-        {"z", enemy.tile_z},
-        {"layer", drops_in ? 0U : enemy.surface}}}};
+  JsonDocument json = {{"kind", "enemy"},
+                       {"enemy", untemplated ? JsonDocument(nullptr)
+                                             : JsonDocument(enemy.enemy_id)}};
+  if (!untemplated && enemy.enemy != kRoomNoTemplateSlot) {
+    json["template"] =
+        RefJson(references, kRoomEnemyTemplateDomain, enemy.enemy);
+  }
+  json["slot"] =
+      enemy.slot == 0 ? JsonDocument(nullptr) : JsonDocument(enemy.slot);
+  json["tile"] = {{"x", enemy.tile_x},
+                  {"z", enemy.tile_z},
+                  {"layer", drops_in ? 0U : enemy.surface}};
   if (untemplated) json["drops_in"] = drops_in;
   json["facing_quadrant"] = enemy.facing_quadrant;
   json["disposition"] = Named(kDispositions, index(enemy.disposition));
@@ -279,18 +281,47 @@ void SpawnIfOf(JsonErrors& errors, const JsonDocument& json,
       static_cast<RoomSceneTest>(fields.Name("scene", kSceneTests));
 }
 
-RoomEnemyPlacement EnemyOf(JsonErrors& errors, JsonFields& fields,
-                           const RoomReferences& references) {
-  RoomEnemyPlacement enemy;
-  const JsonDocument& template_ref = fields.Member("template");
-  if (template_ref.is_string()) {
-    enemy.enemy_id = template_ref.get<std::string>();
+// The enemy member names the definition the placement spawns, or null for the
+// untemplated enemy; the optional template names the enemy-imports row of the
+// zone template the MPD record held, which only an imported enemy keeps.
+std::uint32_t TemplateOf(JsonErrors& errors, JsonFields& fields,
+                         const RoomReferences& references, bool untemplated,
+                         bool names_template) {
+  if (untemplated) {
+    if (names_template && !errors.Failed()) {
+      errors.Fail(std::format("{}: the untemplated enemy has no template",
+                              fields.Where("template")));
+    }
+    return kRoomUntemplatedEnemy;
   }
-  enemy.enemy = template_ref.is_null()
-                    ? kRoomUntemplatedEnemy
-                    : static_cast<std::uint32_t>(RefOf(
-                          errors, template_ref, references, kRoomEnemyDomain,
-                          fields.Where("template"), kWordMax));
+  if (!names_template) return kRoomNoTemplateSlot;
+  const std::string where = fields.Where("template");
+  const JsonDocument& name = fields.Member("template");
+  if (name.is_string() && !errors.Failed() &&
+      !references.LegacyOf(kRoomEnemyTemplateDomain, name.get<std::string>())) {
+    errors.Fail(std::format(
+        "{}: '{}' is no enemy-imports row of the room's zone; an enemy placed "
+        "by its definition alone names no template",
+        where, name.get<std::string>()));
+    return kRoomNoTemplateSlot;
+  }
+  return static_cast<std::uint32_t>(RefOf(
+      errors, name, references, kRoomEnemyTemplateDomain, where, kByteMax));
+}
+
+RoomEnemyPlacement EnemyOf(JsonErrors& errors, JsonFields& fields,
+                           const RoomReferences& references,
+                           bool names_template) {
+  RoomEnemyPlacement enemy;
+  const bool untemplated = fields.IsNull("enemy");
+  if (!untemplated) enemy.enemy_id = fields.String("enemy");
+  if (!untemplated && enemy.enemy_id.empty() && !errors.Failed()) {
+    errors.Fail(std::format(
+        "{}: name an enemy definition, or null for the untemplated enemy",
+        fields.Where("enemy")));
+  }
+  enemy.enemy =
+      TemplateOf(errors, fields, references, untemplated, names_template);
   enemy.slot = fields.IsNull("slot") ? 0 : fields.Unsigned("slot", kWordMax);
   JsonFields tile(errors, fields.Member("tile"), fields.Where("tile"),
                   {"x", "z", "layer"});
@@ -429,21 +460,12 @@ RoomPlacement PlacementOf(JsonErrors& errors, const JsonDocument& json,
   });
   // Only an untemplated enemy names a drop in (RoomEnemyPlacement::surface).
   const bool untemplated =
-      is("template", [](const JsonDocument& name) { return name.is_null(); });
-  constexpr std::array<std::string_view, 14> kEnemyKeys{"kind",
-                                                        "template",
-                                                        "slot",
-                                                        "tile",
-                                                        "facing_quadrant",
-                                                        "disposition",
-                                                        "retain_after_defeat",
-                                                        "palette_set",
-                                                        "combat_pose",
-                                                        "spawn_if",
-                                                        "ai",
-                                                        "drop",
-                                                        "second_drop",
-                                                        "random_drop"};
+      is("enemy", [](const JsonDocument& name) { return name.is_null(); });
+  constexpr std::array<std::string_view, 15> kEnemyKeys{
+      "kind",        "enemy",           "template",    "slot",
+      "tile",        "facing_quadrant", "disposition", "retain_after_defeat",
+      "palette_set", "combat_pose",     "spawn_if",    "ai",
+      "drop",        "second_drop",     "random_drop"};
   std::vector<std::string_view> enemy_keys(kEnemyKeys.begin(),
                                            kEnemyKeys.end());
   if (untemplated) enemy_keys.emplace_back("drops_in");
@@ -454,7 +476,8 @@ RoomPlacement PlacementOf(JsonErrors& errors, const JsonDocument& json,
                   {"kind", "gimmick", "durability", "material", "visible_if",
                    "slot", "tile", "raised_tiles", "facing_quadrant"});
   if (fields.Name("kind", kPlacementKinds) == 0) {
-    return EnemyOf(errors, fields, references);
+    return EnemyOf(errors, fields, references,
+                   json.is_object() && json.contains("template"));
   }
   // Only a breakable gimmick names its durability.
   return ObjectOf(errors, fields,

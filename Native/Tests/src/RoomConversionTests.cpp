@@ -14,6 +14,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -21,10 +22,12 @@
 
 #include "Audio/SoundEffectBank.hpp"
 #include "Content/ActionCatalog.hpp"
+#include "Content/CatalogTable.hpp"
 #include "Content/ConversionManifest.hpp"
 #include "Content/ConvertedRooms.hpp"
 #include "Content/ConvertedZones.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/EnemyCatalog.hpp"
 #include "Content/GameTextCodec.hpp"
 #include "Content/ImageFiles.hpp"
 #include "Content/JsonText.hpp"
@@ -199,6 +202,17 @@ std::vector<extract::SourceFile> TrapSources() {
   return sources;
 }
 
+// Sources() with MAP001 placing an enemy of its zone's template 0.
+std::vector<extract::SourceFile> EnemySources() {
+  content::RoomDefinition room = SampleRoom();
+  room.gameplay.placements.emplace_back(
+      content::RoomEnemyPlacement{.enemy = 0});
+  std::vector<extract::SourceFile> sources = Sources(SampleZone());
+  sources.at(0).bytes = RoomBytes(room);
+  REQUIRE(sources.at(0).bytes.size() <= static_cast<std::size_t>(kSector));
+  return sources;
+}
+
 // The zone tables the rooms name, as VS.Extract tables writes them.
 void ConvertZones(const ModelRoot& root, bool force = false) {
   VS::test_support::WriteTestFile(root.Root(), content::kActionsPath,
@@ -281,6 +295,19 @@ IndexedImage DecodeIndexed(std::span<const std::byte> png) {
   return image;
 }
 
+// `room` without its enemies' definition names, which the MPD form lacks; each
+// templated enemy of a converted room must have one.
+content::RoomDefinition Unbound(content::RoomDefinition room) {
+  for (auto& placement : room.gameplay.placements) {
+    auto* const enemy = std::get_if<content::RoomEnemyPlacement>(&placement);
+    if (enemy == nullptr) continue;
+    CHECK((enemy->enemy == content::kRoomUntemplatedEnemy) ==
+          enemy->enemy_id.empty());
+    enemy->enemy_id.clear();
+  }
+  return room;
+}
+
 // The disc file's records, which encode back to a room file holding them.
 void CheckExtractedRoom(const content::DataStore& store,
                         const VS::test_support::ExtractedRoom& extracted) {
@@ -301,12 +328,13 @@ void CheckExtractedRoom(const content::DataStore& store,
   // Only a room no zone holds loads without textures.
   CHECK(room->zone.empty() == output->unreferenced);
   const auto& backgrounds = VS::test_support::ExtractedBackgroundIds();
-  CHECK(room->room ==
+  const content::RoomDefinition unbound = Unbound(room->room);
+  CHECK(unbound ==
         Required(content::DecodeRoom(extracted.file, backgrounds)).room);
   CHECK(Required(content::DecodeRoom(Required(content::DecodeMpdFile(
                                          RoomBytes(room->room, backgrounds))),
                                      backgrounds))
-            .room == room->room);
+            .room == unbound);
 }
 
 }  // namespace
@@ -467,6 +495,45 @@ TEST_CASE("A deleted dependency refuses its rooms and keeps the last ones",
   VS::test_support::WriteTestFile(
       root.Root(), "disc/" + std::string(content::kActionSource), executable);
   CHECK(Convert(root).unchanged == 2);
+}
+
+TEST_CASE("Room conversion reads each room back with its enemies bound",
+          "[content-tables][mpd][room]") {
+  const ModelRoot root(EnemySources());
+  ConvertZones(root);
+  // Until the enemies convert, no enemy-imports row names the template.
+  CHECK_THAT(ErrorOf(extract::ConvertDiscRooms(root.Root(), false)),
+             ContainsSubstring("run VS.Extract enemies first"));
+  CHECK(RoomFiles(root).empty());
+  const std::vector<std::vector<std::string>> rows{
+      {"enemy-import.map.zone001.0", "enemy.test-enemy", "MAP/ZONE001.ZND",
+       std::string(64, 'a'), "1", "0", "0", "1", "1", "0"}};
+  VS::test_support::WriteTestFile(
+      root.Root(), content::kEnemyImportsPath,
+      content::FormatTable(content::EnemyImportTableSpec(), rows));
+  // room.json names the enemy the template imports as, and the read-back
+  // check compares it with the bound room (#589).
+  CHECK(Convert(root).converted == 2);
+  const content::JsonDocument json =
+      ReadJson(root, std::format("{}/{}", kRoomDirectory, content::kRoomFile));
+  const content::JsonDocument& placed =
+      json.at("gameplay").at("placements").at(0);
+  CHECK(placed.at("enemy") == "enemy.test-enemy");
+  CHECK(placed.at("template") == "enemy-import.map.zone001.0");
+  // Without the enemy catalog that holds the template's row, both loaders
+  // refuse the room for the catalog; a room placing no enemy still loads.
+  content::DataStore::ScopedOverride restore;
+  const content::DataStore& store = OpenStore(root);
+  REQUIRE(store.Enemies() == nullptr);
+  constexpr std::string_view kNoCatalog =
+      "placements record 0 places enemy.test-enemy, but the data has no enemy "
+      "catalog (run VS.Extract enemies <dir> <bindings.csv>)";
+  CHECK_THAT(ErrorOf(content::LoadConvertedRoom(store, kRoomId)),
+             ContainsSubstring(std::string(kNoCatalog)));
+  auto records = Required(content::RoomRecordsReader::Open(store));
+  CHECK_THAT(ErrorOf(records.Load(kRoomId)),
+             ContainsSubstring(std::string(kNoCatalog)));
+  CHECK(content::LoadConvertedRoom(store, kPlaceholderId).has_value());
 }
 
 TEST_CASE("Converted rooms load in place of their room files",

@@ -53,9 +53,9 @@ LoadZoneRoomTextures(const DataStore& store, const ZoneRecord& zone);
 
 // A converted room as its author edits it: room.json, the reader of the files
 // beside it (geometry.gltf and .bin, the collision images), and the
-// references and zone texture pages they read against. An authoring tool
-// reads the source, changes the JSON or serves changed files, and reads the
-// result with ConvertedRoomOf, as the game loads it.
+// references, zone texture pages and enemy catalog they read against. An
+// authoring tool reads the source, changes the JSON or serves changed files,
+// and reads the result with ConvertedRoomOf, as the game loads it.
 struct ConvertedRoomSource {
   std::string id;
   std::string zone;  // as ConvertedRoom::zone
@@ -64,6 +64,8 @@ struct ConvertedRoomSource {
   std::string where;  // rooms/<slug>/room.json, for errors
   RoomReferences references;
   std::vector<RoomZoneTexture> textures;
+  // The enemies placements may name; null when the data has no enemy catalog.
+  std::shared_ptr<const EnemyCatalog> enemies;
 };
 
 // Room `room_id`'s source from its mpd-room output, checked against its
@@ -71,7 +73,9 @@ struct ConvertedRoomSource {
 [[nodiscard]] std::expected<ConvertedRoomSource, std::string>
 ReadConvertedRoomSource(const DataStore& store, std::string_view room_id);
 
-// The room `source` holds (RoomOf). Refuses a room.json naming another room.
+// The room `source` holds (RoomOf). Refuses a room.json naming another room,
+// a placement naming an enemy `source.enemies` does not define, and any enemy
+// placement when it is null.
 [[nodiscard]] std::expected<SharedRoom, std::string> ConvertedRoomOf(
     const ConvertedRoomSource& source);
 
@@ -100,7 +104,8 @@ class RoomRecordsReader {
       const DataStore& store);
 
   // Room `room_id`'s records, read from its mpd-room output as
-  // LoadConvertedRoom reads them (RoomRecordsOf).
+  // LoadConvertedRoom reads them (RoomRecordsOf), its enemies checked as
+  // ConvertedRoomOf checks them.
   [[nodiscard]] std::expected<ConvertedRoomRecords, std::string> Load(
       std::string_view room_id);
 
@@ -117,6 +122,8 @@ class RoomRecordsReader {
   SharedZoneRecords zones_;
   std::vector<RoomBackgroundId> backgrounds_;
   std::shared_ptr<const ActionIds> actions_;
+  std::shared_ptr<const EnemyCatalog> enemies_;
+  std::vector<RoomEnemyImport> enemy_imports_;  // enemies_'s
   // RoomReferencesOf by the id of the zone holding the room ("" for none).
   std::map<std::string, RoomReferences, std::less<>> references_;
 };

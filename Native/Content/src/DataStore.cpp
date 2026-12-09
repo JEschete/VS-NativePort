@@ -98,6 +98,14 @@ std::array<FileStamp, 2> StampsOf(const fs::path& root) {
           StampOf(root / Platform::Utf8Path(kConversionManifestName))};
 }
 
+// One spelling per directory, so relative, absolute and dotted spellings of a
+// root share its OpenShared store.
+fs::path SharedRootOf(const fs::path& root) {
+  std::error_code error;
+  auto resolved = fs::weakly_canonical(root, error);
+  return error ? root.lexically_normal() : resolved;
+}
+
 // The last catalog generation issued; handles from earlier catalogs no longer
 // resolve.
 u32 catalogGeneration = 0;
@@ -1027,15 +1035,16 @@ std::expected<void, std::string> DataStore::Open(const fs::path& root) {
 
 std::expected<void, std::string> DataStore::OpenShared(const fs::path& root) {
   SharedStore& shared = SharedInstance();
+  const auto key = SharedRootOf(root);
   const auto stamps = StampsOf(root);
-  if (shared.store && shared.root == root && shared.stamps == stamps) {
+  if (shared.store && shared.root == key && shared.stamps == stamps) {
     Instance() = shared.store;
     return {};
   }
   if (auto opened = Open(root); !opened) {
     return opened;
   }
-  shared = {.root = root, .stamps = stamps, .store = Instance()};
+  shared = {.root = key, .stamps = stamps, .store = Instance()};
   return {};
 }
 
