@@ -2,9 +2,10 @@
 
 ## Current state
 
-The latest CI-verified revision is `540ed9c3d` (milestone M4c-1 of
-[#199](https://github.com/JEschete/VS-NativePort/issues/199)). The commit that
-carries this handoff adds M4c-2; its evidence and CI are on #199. The owner
+The latest CI-verified revision is `599d82727` (milestone M6 of
+[#199](https://github.com/JEschete/VS-NativePort/issues/199)); its evidence
+and CI are on #199. [#573](https://github.com/JEschete/VS-NativePort/issues/573)
+is closed. The owner
 authorized work through closure of #199, which remains open. Milestones follow
 the [adopted design](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7533870481).
 
@@ -38,16 +39,19 @@ the [adopted design](https://github.com/JEschete/VS-NativePort/issues/199#issuec
   not rebuild it byte for byte, and the authoring upgrade deletes the
   published copies and their schemas. Zones, zone rooms, zone textures and
   enemy kinds stay published.
+- **M6.** Catalog-built variants keep their own kill sub-type (Gremlin 54 in
+  zone 30, 55 in zone 97; the bestiary range covers both), drops, AI word and
+  equipment. They spawn after a zone transition, and a room's remembered
+  enemies are restored on return. `RecordLiveEnemyKillScore` logs the recorded
+  sub-type. The Gremlin's Numbing Hook keeps its refused special bank (#573).
 
 ## Next step
 
-1. **M6.** Kills, the bestiary, AI, saves and transitions use the catalog
-   identity ([#573](https://github.com/JEschete/VS-NativePort/issues/573)).
-2. **M7.** Fight a native variant outside its source zone in a controller
+1. **M7.** Fight a native variant outside its source zone in a controller
    replay. A placement with no template slot (`kRoomNoTemplateSlot`) is still
    refused by `SpawnEnemyPlacement`.
-3. **M8.** Verify determinism and invalidation.
-4. **M9.** Run the full gates, post the closing evidence and close #199.
+2. **M8.** Verify determinism and invalidation.
+3. **M9.** Run the full gates, post the closing evidence and close #199.
 
 ## Open limits
 
@@ -63,8 +67,6 @@ the [adopted design](https://github.com/JEschete/VS-NativePort/issues/199#issuec
   row's assets.
 - The live special-slot resolver needs module data loaded
   (`content::LoadModuleData`).
-- Persisted enemy-state restoration and zone and room transitions remain
-  unverified.
 - Do not close #199 until every original acceptance gate and its
   exact-revision CI are verified. Keep adjacent issue work out of scope unless
   its contract blocks these gates. Follow
