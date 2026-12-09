@@ -202,6 +202,7 @@ class ZoneLoadHost : public RoomFileReadHost,
   // The records the zone read loaded; null when none are held.
   [[nodiscard]] virtual const Content::LiveZone* ReadZone() const = 0;
   [[nodiscard]] virtual Content::DiscFileExtent ZoneFile(int zone_id) const = 0;
+  // The music table entry zone `zone_id` plays (Content::ZoneAudio::music).
   [[nodiscard]] virtual int ZoneMusicId(int zone_id) const = 0;
   [[nodiscard]] virtual int CurrentMusicId() const = 0;
   [[nodiscard]] virtual bool MusicFadeEnabled() const = 0;
@@ -212,11 +213,13 @@ class ZoneLoadHost : public RoomFileReadHost,
   virtual void ResetZoneScriptFlags(bool new_game) = 0;
   virtual void StopAndFreeCurrentMusic() = 0;
   virtual void FreeMusicSlot(int slot) = 0;
-  virtual void LoadWaveBank(int music_id) = 0;
+  // Loads wave bank file `file` and waits for it.
+  virtual void LoadWaveBankFile(int file) = 0;
   // Loads the music into `target_slot`; returns the music slot to play.
   [[nodiscard]] virtual int LoadMusicSlot(int music_id, int target_slot) = 0;
   virtual void SetMusicSlot(int slot) = 0;
-  // Stores the zone's music id and enables the music fade.
+  // Stores the zone's music number (what scripts compare) and enables the
+  // music fade.
   virtual void FinishZoneMusic(int music_id) = 0;
 };
 
@@ -224,7 +227,9 @@ class ZoneLoadHost : public RoomFileReadHost,
 // An id outside the zone table is refused (false).
 bool QueueZoneLoad(ZoneLoadHost& host, int zone_id);
 // decomp: BATTLE.PRG finishLoadZnd (src/BATTLE/BATTLE.PRG/146C.c:14697; was
-// _finishLoadZnd)
+// _finishLoadZnd) Native (#199): the zone plays the music and wave bank its
+// row names (Content::ZoneAudio); the original loaded music music_id and the
+// wave bank _soundFileMap maps it to. music_id stays the zone's number.
 void FinishZoneLoad(ZoneLoadHost& host, int zone_id);
 
 class ZoneReleaseHost {

@@ -21,6 +21,8 @@
 #include <vector>
 
 #include "Content/ActionCatalog.hpp"
+#include "Content/AssetCatalog.hpp"
+#include "Content/AssetHandle.hpp"
 #include "Content/ConversionManifest.hpp"
 #include "Content/ConvertedImages.hpp"
 #include "Content/DataStore.hpp"
@@ -419,6 +421,69 @@ std::expected<std::vector<std::byte>, std::string> LoadConvertedZone(
   return bytes;
 }
 
+namespace {
+
+// The lowest index of `table` that lists asset `id`.
+template <std::size_t Count>
+std::expected<std::int32_t, std::string> AudioIndexOf(
+    const AssetCatalog& catalog, const std::array<AssetHandle, Count>& table,
+    std::string_view table_name, std::string_view id) {
+  const std::optional<AssetHandle> handle = catalog.Find(id);
+  if (!handle) {
+    return std::unexpected(
+        std::format("the asset catalog has no asset '{}'", id));
+  }
+  const auto found = std::ranges::find(table, *handle);
+  if (found == table.end()) {
+    return std::unexpected(std::format(
+        "'{}' is not in the audio catalog's {} table", id, table_name));
+  }
+  return static_cast<std::int32_t>(found - table.begin());
+}
+
+}  // namespace
+
+std::expected<ZoneAudio, std::string> ZoneAudioOf(const ZoneRecord& zone,
+                                                  const AssetCatalog* catalog) {
+  if (zone.music.empty() && zone.wave_bank.empty()) return ZoneAudio{};
+  if (zone.music.empty() || zone.wave_bank.empty()) {
+    return std::unexpected(std::format(
+        "{}: music and wave_bank are both set or both empty", zone.id));
+  }
+  if (catalog == nullptr) {
+    return std::unexpected(
+        std::format("{}: no asset catalog resolves its music", zone.id));
+  }
+  const AudioCatalog& audio = catalog->Audio();
+  auto music = AudioIndexOf(*catalog, audio.music, "music", zone.music);
+  if (!music) {
+    return std::unexpected(std::format("{} music: {}", zone.id, music.error()));
+  }
+  if (*music == 0) {
+    return std::unexpected(std::format(
+        "{} music: '{}' is music 0, which plays nothing", zone.id, zone.music));
+  }
+  auto wave =
+      AudioIndexOf(*catalog, audio.wave_banks, "wave_banks", zone.wave_bank);
+  if (!wave) {
+    return std::unexpected(
+        std::format("{} wave_bank: {}", zone.id, wave.error()));
+  }
+  return ZoneAudio{.music = *music, .wave_bank = *wave};
+}
+
+std::expected<ZoneAudio, std::string> LegacyZoneAudio(const DataStore& store,
+                                                      std::uint32_t zone) {
+  auto zones = LoadConvertedZoneTables(store);
+  if (!zones) return std::unexpected(zones.error());
+  const auto found = std::ranges::find(**zones, zone, &ZoneRecord::legacy_zone);
+  if (found == (*zones)->end()) {
+    return std::unexpected(
+        std::format("the zone tables hold no zone {}", zone));
+  }
+  return ZoneAudioOf(*found, store.Catalog());
+}
+
 std::expected<SharedLiveZone, std::string> LoadLiveZone(const DataStore& store,
                                                         std::uint32_t lba) {
   auto found = FindZoneRecord(store, lba);
@@ -428,6 +493,9 @@ std::expected<SharedLiveZone, std::string> LoadLiveZone(const DataStore& store,
   auto zone = std::make_shared<LiveZone>();
   zone->id = record.id;
   zone->music_id = record.music_id;
+  auto audio = ZoneAudioOf(record, store.Catalog());
+  if (!audio) return std::unexpected(audio.error());
+  zone->audio = *audio;
   for (std::size_t slot = 0; slot < record.rooms.size(); ++slot) {
     const std::string& room = record.rooms[slot];
     if (room.empty()) {

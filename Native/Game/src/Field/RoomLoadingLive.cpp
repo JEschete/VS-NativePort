@@ -669,7 +669,15 @@ class LiveZoneLoadHost final
     return {.sector = file.sector, .bytes = file.bytes};
   }
 
+  // The zone row's music; the original's map when no zone tables are open,
+  // where loading the zone refuses anyway.
   [[nodiscard]] int ZoneMusicId(int zone_id) const override {
+    if (const Content::DataStore* store = Content::DataStore::Get()) {
+      if (auto audio = Content::LegacyZoneAudio(
+              *store, static_cast<std::uint32_t>(zone_id))) {
+        return audio->music;
+      }
+    }
     return zoneMusicIds.at(static_cast<std::size_t>(zone_id));
   }
 
@@ -706,8 +714,8 @@ class LiveZoneLoadHost final
     static_cast<void>(Audio::LiveFreeMusicSlot(slot));
   }
 
-  void LoadWaveBank(int music_id) override {
-    Audio::LiveLoadWaveBankBlocking(music_id);
+  void LoadWaveBankFile(int file) override {
+    Audio::LiveLoadWaveBankFileBlocking(file);
   }
 
   [[nodiscard]] int LoadMusicSlot(int music_id, int target_slot) override {

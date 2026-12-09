@@ -1,11 +1,14 @@
 #include "Extract/ZoneAuthoring.hpp"
 
 #include <algorithm>
+#include <charconv>
 #include <cstddef>
+#include <cstdint>
 #include <expected>
 #include <format>
 #include <map>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
@@ -21,6 +24,7 @@
 #include "Extract/ConversionManifestWriter.hpp"
 #include "Extract/ConverterBatch.hpp"
 #include "Extract/RoomNaming.hpp"
+#include "Extract/ZndConversion.hpp"
 #include "Platform/Paths.hpp"
 
 namespace VS::Extract {
@@ -132,6 +136,57 @@ std::expected<std::string, std::string> RenameZones(const fs::path& root,
   return renamed->value_or(text);
 }
 
+// Version 19 zones name no music or wave_bank asset: each follows music_id,
+// as the converter names them (ZoneAudioIdsOf).
+std::expected<std::string, std::string> AddZoneAudio(const fs::path& root,
+                                                     Content::ZoneTable table,
+                                                     const std::string& text,
+                                                     std::string_view path) {
+  if (table != Content::ZoneTable::kZones) return text;
+  auto records = Content::ParseCsv(text, path);
+  if (!records) return std::unexpected(records.error());
+  if (records->empty()) return text;
+  std::vector<std::string>& header = records->front().fields;
+  if (std::ranges::find(header, "music") != header.end()) return text;
+  const auto found = std::ranges::find(header, "music_id");
+  if (found == header.end()) return text;
+  const auto at = static_cast<std::size_t>(found - header.begin());
+  std::optional<std::optional<Content::AssetCatalog>> catalog;
+  for (Content::CsvRecord& record : *records | std::views::drop(1)) {
+    if (record.fields.size() <= at) continue;
+    const std::string& cell = record.fields[at];
+    std::int32_t music_id = 0;
+    const auto [end, error] =
+        std::from_chars(cell.data(), cell.data() + cell.size(), music_id);
+    if (error != std::errc() || end != cell.data() + cell.size()) {
+      return std::unexpected(std::format(
+          "{} line {}: music_id '{}' is no number", path, record.line, cell));
+    }
+    if (music_id != 0 && !catalog.has_value()) {
+      auto loaded = LoadAudioCatalog(root);
+      if (!loaded) return std::unexpected(loaded.error());
+      catalog = *std::move(loaded);
+    }
+    auto ids = ZoneAudioIdsOf(
+        catalog.has_value() && catalog->has_value() ? &**catalog : nullptr,
+        music_id);
+    if (!ids) {
+      return std::unexpected(
+          std::format("{} line {}: {}", path, record.line, ids.error()));
+    }
+    const auto next = record.fields.begin() + static_cast<std::ptrdiff_t>(at);
+    record.fields.insert(next + 1, {ids->music, ids->wave_bank});
+  }
+  header.insert(header.begin() + static_cast<std::ptrdiff_t>(at) + 1,
+                {std::string("music"), std::string("wave_bank")});
+  std::vector<std::vector<std::string>> fields;
+  fields.reserve(records->size());
+  for (Content::CsvRecord& record : *records) {
+    fields.push_back(std::move(record.fields));
+  }
+  return Content::FormatCsv(fields);
+}
+
 std::expected<void, std::string> PrepareFiles(const fs::path& root,
                                               Texts& pending,
                                               ZoneAuthoringReport& report) {
@@ -158,7 +213,9 @@ std::expected<void, std::string> PrepareFiles(const fs::path& root,
     if (!text) return std::unexpected(text.error());
     auto zoned = RenameZones(root, table, *text, path);
     if (!zoned) return std::unexpected(zoned.error());
-    std::string current = *std::move(zoned);
+    auto audio = AddZoneAudio(root, table, *zoned, path);
+    if (!audio) return std::unexpected(audio.error());
+    std::string current = *std::move(audio);
     if (table == Content::ZoneTable::kRooms) {
       auto renamed = RenameRooms(root, current, path);
       if (!renamed) return std::unexpected(renamed.error());
@@ -254,9 +311,10 @@ std::expected<ZoneAuthoringReport, std::string> UpgradeZoneAuthoring(
       // the class and affinity storage columns, version 11 hexadecimal
       // names, version 12 numeric sub_type kinds without the enemy-kinds
       // table, version 13 numeric gem effects, version 14 numeric part
-      // categories, version 15 rooms named by their disc file and version 18
-      // zones named by their file without legacy_zone and dummy; all
-      // upgrade in place.
+      // categories, version 15 rooms named by their disc file, version 18
+      // zones named by their file without legacy_zone and dummy and version
+      // 19 zones without music and wave_bank asset ids; all upgrade in
+      // place.
       if (found->second < 1 ||
           found->second > Content::kZndTableConverterVersion) {
         return std::unexpected(

@@ -125,7 +125,7 @@ std::array<std::uint16_t, 16> PaletteWords(std::uint16_t shift = 0) {
 
 content::ZndFile SampleZone(std::uint16_t shift = 0) {
   content::ZndFile zone;
-  zone.music_id = 3;
+  zone.music_id = 0;
   zone.rooms = {{.sector = kRoomSector, .bytes = kSector}};
   const auto palette = PaletteWords(shift);
   zone.textures = std::vector<Bytes>{

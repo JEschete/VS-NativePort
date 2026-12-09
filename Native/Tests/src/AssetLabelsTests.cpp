@@ -82,6 +82,8 @@ content::ZoneRecord Zone() {
   content::ZoneRecord zone{.id = "zone.wine-cellar",
                            .legacy_zone = 9,
                            .music_id = 7,
+                           .music = "asset.music.music007.dat",
+                           .wave_bank = "asset.sound.wave0085.dat",
                            .rooms = {"room.entrance-to-darkness"},
                            .textures = {"image.map.zone009.00"},
                            .enemies = {}};

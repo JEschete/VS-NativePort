@@ -143,15 +143,15 @@ void UploadZoneTexture(ZoneTextureHost& host, const Content::TimBlock& image) {
 
 // decomp: BATTLE.PRG finishLoadZnd (src/BATTLE/BATTLE.PRG/146C.c:14697-14755;
 // was _finishLoadZnd)
-void SwitchZoneMusic(ZoneLoadHost& host, int music_id) {
+void SwitchZoneMusic(ZoneLoadHost& host, const Content::ZoneAudio& audio) {
   host.StopAndFreeCurrentMusic();
   for (int slot = 1; slot <= kZoneMusicSlots; ++slot) {
     host.FreeMusicSlot(slot);
   }
   host.SetMusicSlot(0);
-  if (music_id != 0) {
-    host.LoadWaveBank(music_id);
-    host.SetMusicSlot(host.LoadMusicSlot(music_id, kZoneMusicTargetSlot));
+  if (audio.music != 0) {
+    host.LoadWaveBankFile(audio.wave_bank);
+    host.SetMusicSlot(host.LoadMusicSlot(audio.music, kZoneMusicTargetSlot));
   }
 }
 }  // namespace
@@ -204,13 +204,14 @@ void FinishZoneLoad(ZoneLoadHost& host, int zone_id) {
   UploadZoneTextures(host, zone->textures);
   LoadZoneRoomFileTable(host, zone->room_files);
   const int music_id = zone->music_id;
+  const Content::ZoneAudio audio = zone->audio;
   host.FreeLoadedData(LoadedFile::kZone);
 
   if (!host.NativeResumePending()) {
     host.ResetZoneScriptFlags(host.GameEntryMode() == kNewGameEntryMode);
   }
-  if (host.CurrentMusicId() != music_id && host.MusicFadeEnabled()) {
-    SwitchZoneMusic(host, music_id);
+  if (host.CurrentMusicId() != audio.music && host.MusicFadeEnabled()) {
+    SwitchZoneMusic(host, audio);
   }
   host.FinishZoneMusic(music_id);
 }

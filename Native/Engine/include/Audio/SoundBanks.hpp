@@ -265,6 +265,12 @@ void LoadMappedWaveBank(SoundBankHost& host, std::int32_t id);
 // upload failed; both of the last release its request and buffer.
 std::int32_t UpdateWaveBankLoad(SoundBankHost& host);
 void LoadWaveBankBlocking(SoundBankHost& host, std::int32_t id);
+// Loads wave bank `file` and waits until it uploaded (or failed).
+void LoadWaveBankFileBlocking(SoundBankHost& host, std::int32_t file);
+// _soundFileMap: the wave bank file music `music_id` plays with; nullopt
+// past the map.
+[[nodiscard]] std::optional<std::int32_t> WaveBankFileOfMusic(
+    std::int32_t music_id);
 void SetMonoOutput(SoundBankHost& host, std::int32_t mono_enabled);
 void InitializeMenuSoundBanks(SoundBankHost& host);
 void ResetSoundSlots(SoundBankHost& host);

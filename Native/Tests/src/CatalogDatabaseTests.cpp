@@ -4323,6 +4323,8 @@ content::ZoneEnemyFields EquipmentSourceFields(
   const std::array zones{
       content::ZoneRecord{.id = "zone.fixture",
                           .music_id = 0,
+                          .music = {},
+                          .wave_bank = {},
                           .rooms = {},
                           .textures = {},
                           .enemies = {{.id = "source.fixture",

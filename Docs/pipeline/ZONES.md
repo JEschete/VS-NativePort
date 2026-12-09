@@ -22,7 +22,7 @@ match (a test checks this). Columns are described in the schemas; the rules they
 
 | Table ([schema](../../Native/Content/schemas/catalogs/)) | Rows and identities |
 |---|---|
-| `world\zones.csv` ([schema](../../Native/Content/schemas/catalogs/world/zones.schema.json)) | `id` from the area name (MENU5.PRG) most of its rooms show: `zone.wine-cellar`, `-2` on a repeat, else `zone.untitled-NNN`; `legacy_zone` is the number saves use; `dummy` zones (`zone.unused-NNN`) have no rooms; `room_slots` is the room table's length |
+| `world\zones.csv` ([schema](../../Native/Content/schemas/catalogs/world/zones.schema.json)) | `id` from the area name (MENU5.PRG) most of its rooms show: `zone.wine-cellar`, `-2` on a repeat, else `zone.untitled-NNN`; `legacy_zone` is the number saves use; `dummy` zones (`zone.unused-NNN`) have no rooms; `music` and `wave_bank` name audio assets (?6.5), empty together; `music_id` is the number scripts compare; `room_slots` is the room table's length |
 | `world\zone-rooms.csv` ([schema](../../Native/Content/schemas/catalogs/world/zone-rooms.schema.json)) | one row per used slot, naming the room by its semantic id (`room.entrance-to-darkness`, [§6.3](ROOMS.md#63-rooms-mpd--room-json--gltf-198)) |
 | `world\zone-textures.csv` ([schema](../../Native/Content/schemas/catalogs/world/zone-textures.schema.json)) | the texture table's images by id, in upload order |
 | `enemies\zone-enemies.csv` ([schema](../../Native/Content/schemas/catalogs/enemies/zone-enemies.schema.json)) | one row per template: `id` `enemy.map.zone009.00`, `zone`, `slot`, the `archetype` it loads (`archetype.map.z009u00`) and its `kind`; `name` and `weapon_name` are text (below) |
@@ -91,6 +91,7 @@ template column from its upstream consumer. Rules beyond the schemas:
 - Version 17 names `movement_class` (formerly `material`) and `gait_class` as capability flags, described below.
   Numeric cells migrate without changing their unsigned bytes or other authored cells.
 - Version 19 renames `zone.map.zone009` zone ids in place to semantic ids and adds `legacy_zone` and `dummy`.
+- Version 20 adds `music` and `wave_bank`, filled from `music_id` and the original's music-to-wave-bank map.
 - DP splash columns identify their zero-based destination limb and percent units. A limb index is topology, not a
   universal head/arm/leg name; actual body-part names depend on the model.
 - Units (descriptions only, no version change): drop rates are chances in 255 (0 never, 255 always); range and reach
@@ -188,7 +189,8 @@ tracking from that run, not evidence that previously untracked dependencies were
 
 **Runtime.** `RoomLoadingLive::BeginZoneRead` loads the zone's typed records with `Content::LoadLiveZone` (music,
 room file extents and texture blocks), without rebuilding or reading the ZND, and completes in the requesting
-update. Spawns build each enemy from the enemy catalog and load its ZUD by archetype. EC-04-T-ZND is retired (#199).
+update. The zone plays the lowest music and wave-bank indices its assets hold; a missing or wrong-table asset refuses
+the zone. The script command that reloads event music still uses `music_id`. Spawns build each enemy from the enemy catalog and load its ZUD by archetype. EC-04-T-ZND is retired (#199).
 - The cache compares captured CSV contents, including `battle\actions.csv`, not timestamps or sizes.
   Changed inputs are parsed from that same snapshot; a failed reload returns an error without replacing
   the last valid immutable records ([#568](https://github.com/JEschete/VS-NativePort/issues/568)).

@@ -1,13 +1,16 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <expected>
 #include <filesystem>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "Content/AssetCatalog.hpp"
 #include "Content/ConversionManifest.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/ImageFiles.hpp"
@@ -39,7 +42,25 @@ struct ZoneConversion {
   const RoomIdentities* rooms = nullptr;
   // Every zone file's id, by zone number.
   const ZoneIdentities* zones = nullptr;
+  // The asset catalog whose audio tables name the zone's music; needed only
+  // for a zone that plays music.
+  const Content::AssetCatalog* catalog = nullptr;
 };
+
+// The asset ids of the music and wave bank a zone file playing music
+// `music_id` loads: the music table's entry `music_id` and the wave bank the
+// original's _soundFileMap pairs with it. Both empty for music 0. Refuses
+// music outside the tables, an entry that lists an asset an earlier entry
+// lists, and music without a catalog.
+struct ZoneAudioIds {
+  std::string music;
+  std::string wave_bank;
+};
+[[nodiscard]] std::expected<ZoneAudioIds, std::string> ZoneAudioIdsOf(
+    const Content::AssetCatalog* catalog, std::int32_t music_id);
+// The asset catalog under `root`; none when root has no catalogs\assets.json.
+[[nodiscard]] std::expected<std::optional<Content::AssetCatalog>, std::string>
+LoadAudioCatalog(const std::filesystem::path& root);
 
 struct ConvertedZone {
   Content::ZoneRecord record;

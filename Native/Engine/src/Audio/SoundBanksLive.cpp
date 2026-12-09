@@ -42,9 +42,6 @@ static_assert(std::size(VS::Audio::soundState.music_handles) ==
 static_assert(std::size(VS::Audio::soundState.sfx_stream_data) ==
               kEffectStreamSlotCount);
 
-// _soundFileMap's entries (the 200-byte map at 0x8004B1B0).
-constexpr std::int32_t kWaveBankMapEntries = 200;
-
 const char* RefusalReason(SoundBankRefusal refusal) {
   switch (refusal) {
     case SoundBankRefusal::kSfxBankFileOutOfRange:
@@ -153,8 +150,7 @@ class LiveSoundBanks final : public SoundBankHost {
   }
 
   std::optional<std::int32_t> MappedWaveBankFile(std::int32_t id) override {
-    if (id < 0 || id >= kWaveBankMapEntries) return std::nullopt;
-    return VS::Audio::kWaveBankFileMap[static_cast<std::size_t>(id)];
+    return WaveBankFileOfMusic(id);
   }
 
   std::optional<Content::DiscFileExtent> MenuFile(MenuSoundFile file) override {
@@ -350,6 +346,11 @@ int LiveUpdateWaveBankLoad() {
 void LiveLoadWaveBankBlocking(int id) {
   LiveSoundBanks host("LoadWaveBankBlocking");
   LoadWaveBankBlocking(host, id);
+}
+
+void LiveLoadWaveBankFileBlocking(int file) {
+  LiveSoundBanks host("LoadWaveBankFileBlocking");
+  LoadWaveBankFileBlocking(host, file);
 }
 
 // decomp: SLUS_010.40 vs_main_setMonoSound (src/SLUS_010.40/main.c:3540)

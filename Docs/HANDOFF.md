@@ -2,9 +2,9 @@
 
 ## Current state
 
-The latest CI-verified revision is `c086710d4` (milestone M4a of
+The latest CI-verified revision is `d09eb7afa` (milestone M4b-1 of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199)). The commit that
-carries this handoff adds M4b-1; its evidence and CI are on #199. The owner
+carries this handoff adds M4b-2; its evidence and CI are on #199. The owner
 authorized work through closure of #199, which remains open. Milestones follow
 the [adopted design](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7533870481).
 
@@ -28,20 +28,23 @@ the [adopted design](https://github.com/JEschete/VS-NativePort/issues/199#issuec
   use) and `dummy` columns. Zone tables are version 19 and field locations
   version 3; both upgrade in place, and the manifest keeps `zone.map.zoneNNN`
   as a compatibility alias.
+- **M4b-2.** Zone rows name their `music` and `wave_bank` by audio asset ID
+  (version 20, upgraded in place from `music_id`). Zone loading resolves them
+  through the asset catalog (`Content::ZoneAudioOf`) and refuses a missing or
+  wrong-table asset; `music_id` stays the number scripts compare.
 
 ## Next step
 
-1. **M4b-2.** Zone rows name their music and wave bank by audio asset ID.
-2. **M4c.** Stop publishing the zone-enemies, -limbs and -parts tables; keep
+1. **M4c.** Stop publishing the zone-enemies, -limbs and -parts tables; keep
    the byte-exact ZND rebuild (`LoadConvertedZone`) as an offline test; delete
    vs.zone v1.
-3. **M6.** Kills, the bestiary, AI, saves and transitions use the catalog
+2. **M6.** Kills, the bestiary, AI, saves and transitions use the catalog
    identity ([#573](https://github.com/JEschete/VS-NativePort/issues/573)).
-4. **M7.** Fight a native variant outside its source zone in a controller
+3. **M7.** Fight a native variant outside its source zone in a controller
    replay. A placement with no template slot (`kRoomNoTemplateSlot`) is still
    refused by `SpawnEnemyPlacement`.
-5. **M8.** Verify determinism and invalidation.
-6. **M9.** Run the full gates, post the closing evidence and close #199.
+4. **M8.** Verify determinism and invalidation.
+5. **M9.** Run the full gates, post the closing evidence and close #199.
 
 ## Open limits
 
@@ -52,6 +55,9 @@ the [adopted design](https://github.com/JEschete/VS-NativePort/issues/199#issuec
 - A room's bound `enemy` is not yet a recorded dependency of its
   `enemy-imports.csv` row; after an identity migration only
   `VS.Extract rooms <dir> --force` binds the rooms again (M8).
+- The event-music script command (`CommandLoadEventMusic`) reloads zone
+  music through `music_id` and the original's wave-bank map, not the zone
+  row's assets.
 - The live special-slot resolver needs module data loaded
   (`content::LoadModuleData`).
 - Persisted enemy-state restoration and zone and room transitions remain

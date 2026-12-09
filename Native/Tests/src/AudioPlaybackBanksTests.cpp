@@ -1234,6 +1234,21 @@ TEST_CASE("Blocking wave loads wait until the bank uploads",
   CHECK(host.waits == 3);
   CHECK(host.wave == Audio::WaveBankSlot{});
   CHECK(host.log.back() == "free 8192");
+
+  // A zone's wave bank loads by file the same way: music 1 maps to file 2.
+  FakeSoundBanks by_file;
+  by_file.frames_until_loaded = 2;
+  Audio::LoadWaveBankFileBlocking(by_file, 2);
+  CHECK(by_file.waits == host.waits);
+  CHECK(by_file.log == host.log);
+}
+
+TEST_CASE("Music maps to the wave bank file the original pairs it with",
+          "[audio-playback-banks][audio]") {
+  CHECK(Audio::WaveBankFileOfMusic(7) == 85);
+  CHECK(Audio::WaveBankFileOfMusic(0) == 0);
+  CHECK_FALSE(Audio::WaveBankFileOfMusic(-1).has_value());
+  CHECK_FALSE(Audio::WaveBankFileOfMusic(200).has_value());
 }
 
 TEST_CASE("Menu sound banks load in the original's order",

@@ -26,6 +26,7 @@ void LiveLoadWaveBankFile(int file);
 void LiveLoadMappedWaveBank(int id);
 int LiveUpdateWaveBankLoad();
 void LiveLoadWaveBankBlocking(int id);
+void LiveLoadWaveBankFileBlocking(int file);
 void LiveSetMonoOutput(int mono_enabled);
 // The typed form the settings consumers use (Input/Settings.hpp).
 void LiveSetSoundOutput(Input::SoundOutput output);

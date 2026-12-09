@@ -53,7 +53,7 @@
 namespace VS::Content {
 
 inline constexpr std::string_view kZndTableConverterName = "znd-tables";
-inline constexpr std::uint32_t kZndTableConverterVersion = 19;
+inline constexpr std::uint32_t kZndTableConverterVersion = 20;
 
 enum class ZoneTable : std::uint8_t {
   kZones,     // catalogs/world/zones: music and room slot count
@@ -119,7 +119,13 @@ struct ZoneRecord {
   std::string id;                 // zone.wine-cellar
   std::uint32_t legacy_zone = 0;  // 9: the zone of MAP/ZONE009.ZND
   bool dummy = false;             // no room of the game is in it
+  // The number event scripts and encounters compare; the zone plays `music`.
   std::int32_t music_id = 0;
+  // The music sequence and the wave bank it plays with, as audio catalog
+  // asset ids (asset.music.music016.dat, asset.sound.wave0069.dat); both
+  // empty for a zone without music.
+  std::string music;
+  std::string wave_bank;
   // Each room slot's room id; empty for an empty slot.
   std::vector<std::string> rooms;
   // The texture table's images in table order; nothing when the zone has

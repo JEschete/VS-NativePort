@@ -1,5 +1,12 @@
 // Copied from the decomp by tools/port/copy_to_native.py; see each item's
 // decomp line.
+#include "Audio/SoundBanks.hpp"
+
+#include <cstddef>
+#include <cstdint>
+#include <iterator>
+#include <optional>
+
 #include "Audio/SoundState.hpp"
 #include "Content/DiscQueue.hpp"
 #include "Legacy/Psx.hpp"
@@ -23,3 +30,12 @@ const std::uint8_t VS::Audio::kWaveBankFileMap[] = {
     99, 99, 99, 92, 64, 64, 64, 54, 53, 53, 53, 53, 53, 63, 63, 63, 52, 51, 50,
     52, 49, 47, 46, 45, 45, 45, 44, 44, 43, 42, 41, 40, 39, 38, 0,  0,  0,  0,
     0,  0,  0,  0,  0,  0,  0,  0,  0,  0};
+
+std::optional<std::int32_t> VS::Audio::WaveBankFileOfMusic(
+    std::int32_t music_id) {
+  if (music_id < 0 ||
+      static_cast<std::size_t>(music_id) >= std::size(kWaveBankFileMap)) {
+    return std::nullopt;
+  }
+  return kWaveBankFileMap[static_cast<std::size_t>(music_id)];
+}

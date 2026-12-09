@@ -227,10 +227,13 @@ class SectionStore : public Base {
   return block;
 }
 
-// A zone's records: two room files, no textures and its music.
+// A zone's records: two room files, no textures and its music, which plays
+// with wave bank music + 40.
 [[nodiscard]] Content::LiveZone ZoneWithMusic(int music_id) {
   return {.id = "zone.test",
           .music_id = music_id,
+          .audio = {.music = music_id,
+                    .wave_bank = music_id == 0 ? 0 : music_id + 40},
           .room_files = {{.sector = 100, .bytes = 2048},
                          {.sector = 101, .bytes = 4096}},
           .textures = {}};
@@ -319,8 +322,8 @@ class ZoneRecorder : public FileReads<Recording<ZoneLoadHost>> {
   void FreeMusicSlot(int slot) override {
     Log("FreeMusicSlot " + std::to_string(slot));
   }
-  void LoadWaveBank(int music_id) override {
-    Log("LoadWaveBank " + std::to_string(music_id));
+  void LoadWaveBankFile(int file) override {
+    Log("LoadWaveBankFile " + std::to_string(file));
   }
   [[nodiscard]] int LoadMusicSlot(int music_id, int target_slot) override {
     Log("LoadMusicSlot " + std::to_string(music_id) + " " +
@@ -469,8 +472,9 @@ TEST_CASE("Finishing a zone load stores its tables and switches the music",
                         "FreeLoadedData", "ResetZoneScriptFlags new",
                         "StopAndFreeCurrentMusic", "FreeMusicSlot 1",
                         "FreeMusicSlot 2", "FreeMusicSlot 3", "FreeMusicSlot 4",
-                        "SetMusicSlot 0", "LoadWaveBank 9", "LoadMusicSlot 9 3",
-                        "SetMusicSlot 7", "FinishZoneMusic 9"});
+                        "SetMusicSlot 0", "LoadWaveBankFile 49",
+                        "LoadMusicSlot 9 3", "SetMusicSlot 7",
+                        "FinishZoneMusic 9"});
   CHECK(host.loading_updates == 2);
   CHECK(host.reads.empty());
   CHECK(SameExtents(host.room_files, kZoneRoomFiles));
@@ -505,9 +509,34 @@ TEST_CASE("A silent zone load resets its flags without loading music",
   CHECK(silent.Called("ResetZoneScriptFlags"));
   CHECK_FALSE(silent.Called("ResetSceneTimer"));
   CHECK(silent.Called("SetMusicSlot 0"));
-  CHECK_FALSE(silent.Called("LoadWaveBank 0"));
+  CHECK_FALSE(silent.Called("LoadWaveBankFile 0"));
   CHECK(silent.Called("FinishZoneMusic 0"));
   CHECK(silent.Called("FadeOutCurrentMusic"));
+}
+
+TEST_CASE("A zone plays the music and wave bank its row names",
+          "[field][field-room-loading]") {
+  // The row keeps music number 9 for scripts but names music 16 and wave
+  // bank 69, as an edited zones.csv row does.
+  ZoneRecorder host;
+  Content::LiveZone host_zone = ZoneWithMusic(9);
+  host_zone.audio = {.music = 16, .wave_bank = 69};
+  host.zone = std::move(host_zone);
+  host.current_music = 9;
+  FinishZoneLoad(host, 4);
+  CHECK(host.Called("LoadWaveBankFile 69"));
+  CHECK(host.Called("LoadMusicSlot 16 3"));
+  CHECK(host.Called("FinishZoneMusic 9"));
+
+  // Music 16 already playing is kept even though the number differs.
+  ZoneRecorder playing;
+  Content::LiveZone playing_zone = ZoneWithMusic(9);
+  playing_zone.audio = {.music = 16, .wave_bank = 69};
+  playing.zone = std::move(playing_zone);
+  playing.current_music = 16;
+  FinishZoneLoad(playing, 4);
+  CHECK_FALSE(playing.Called("StopAndFreeCurrentMusic"));
+  CHECK(playing.Called("FinishZoneMusic 9"));
 }
 
 TEST_CASE("A failed zone read or one without records is refused (#312)",

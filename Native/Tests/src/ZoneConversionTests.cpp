@@ -42,6 +42,7 @@
 #include "Field/RoomLoadingLive.hpp"
 #include "Field/RoomLoadingLiveState.hpp"
 #include "TestSupport/ActionRoot.hpp"
+#include "TestSupport/AudioCatalogRoot.hpp"
 #include "TestSupport/ModelFixtures.hpp"
 #include "TestSupport/ZoneTemplates.hpp"
 
@@ -143,8 +144,10 @@ std::vector<extract::SourceFile> ZoneSources(const Bytes& zone) {
 
 // Records the archetype the zone names, as the zud-json converter would, and
 // the rooms its slots hold, as the mpd-room converter would; publishes the
-// synthetic action catalog the template's limbs name.
+// synthetic action catalog the template's limbs name and the audio catalog
+// its music names.
 void RecordArchetype(const fs::path& root) {
+  VS::test_support::WriteAudioCatalog(root);
   VS::test_support::WriteTestFile(root, content::kActionsPath,
                                   VS::test_support::SyntheticActionsText());
   VS::test_support::WriteTestFile(root, "models/zud/Z001U00.json", "{}");
@@ -1321,6 +1324,100 @@ TEST_CASE("Zone tables that name zones by disc file upgrade to zone ids",
   REQUIRE(extract::UpgradeZoneAuthoring(root.Root()).has_value());
   CHECK(ReadText(zones) == current);
   CHECK(ReadText(rooms) == edited);
+}
+
+namespace {
+// The zone's music and wave bank cells as the converter writes them: music 7
+// and the wave bank the original pairs with it, file 85.
+std::string AudioCells() {
+  return std::format(",{},{},", VS::test_support::TestMusicAssetId(7),
+                     VS::test_support::TestWaveBankAssetId(85));
+}
+
+std::string Replaced(std::string text, std::string_view from,
+                     std::string_view to) {
+  const std::size_t at = text.find(from);
+  REQUIRE(at != std::string::npos);
+  if (at != std::string::npos) text.replace(at, from.size(), to);
+  return text;
+}
+
+std::expected<content::ZoneAudio, std::string> LiveAudio(
+    const ModelRoot& root) {
+  content::DataStore::ScopedOverride restore;
+  if (auto opened = content::DataStore::Open(root.Root()); !opened) {
+    return std::unexpected(opened.error());
+  }
+  auto live = content::LoadLiveZone(*content::DataStore::Get(), kZoneSector);
+  if (!live) return std::unexpected(live.error());
+  return (*live)->audio;
+}
+}  // namespace
+
+// Version 19 zones named no music or wave bank asset; the upgrade names the
+// ones the zone's music_id loads, as conversion does.
+TEST_CASE("Zone tables without audio asset ids upgrade from music_id",
+          "[zone-authoring][content-tables][znd]") {
+  const Bytes source = Encoded(SampleZone());
+  const ModelRoot root(ZoneSources(source));
+  RecordArchetype(root.Root());
+  REQUIRE(Convert(root).converted == 1);
+  const fs::path zones = TableFile(root, ZoneTable::kZones);
+  const std::string current = ReadText(zones);
+  CHECK(current.contains(",music_id,music,wave_bank,"));
+  CHECK(current.contains(",7" + AudioCells()));
+  WriteText(zones, Replaced(Replaced(current, ",music,wave_bank,", ","),
+                            AudioCells(), ","));
+  const auto upgraded = extract::UpgradeZoneAuthoring(root.Root());
+  if (!upgraded) FAIL(upgraded.error());
+  CHECK(ReadText(zones) == current);
+  REQUIRE(extract::UpgradeZoneAuthoring(root.Root()).has_value());
+  CHECK(ReadText(zones) == current);
+  CHECK(Loaded(root) == source);
+}
+
+// The zone plays what its row names; music_id stays the number scripts
+// compare. A row naming audio the catalog's tables lack does not load.
+TEST_CASE("A zone row's audio asset ids choose its music and wave bank",
+          "[content-tables][znd]") {
+  namespace support = VS::test_support;
+  const ModelRoot root(ZoneSources(Encoded(SampleZone())));
+  RecordArchetype(root.Root());
+  REQUIRE(Convert(root).converted == 1);
+  CHECK(Required(LiveAudio(root)) ==
+        content::ZoneAudio{.music = 7, .wave_bank = 85});
+  const fs::path zones = TableFile(root, ZoneTable::kZones);
+  const std::string current = ReadText(zones);
+  const auto edit = [&](const std::string& music, const std::string& wave) {
+    WriteText(zones,
+              Replaced(current, AudioCells(), "," + music + "," + wave + ","));
+  };
+  edit(support::TestMusicAssetId(16), support::TestWaveBankAssetId(69));
+  CHECK(Required(LiveAudio(root)) ==
+        content::ZoneAudio{.music = 16, .wave_bank = 69});
+  edit(support::TestWaveBankAssetId(69), support::TestWaveBankAssetId(69));
+  CHECK(ErrorOf(LiveAudio(root)) ==
+        "zone.untitled-001 music: 'asset.test.wave0069' is not in the audio "
+        "catalog's music table");
+  edit(support::TestMusicAssetId(16), "asset.test.missing");
+  CHECK(ErrorOf(LiveAudio(root)) ==
+        "zone.untitled-001 wave_bank: the asset catalog has no asset "
+        "'asset.test.missing'");
+  edit(support::TestMusicAssetId(0), support::TestWaveBankAssetId(69));
+  CHECK(ErrorOf(LiveAudio(root)) ==
+        "zone.untitled-001 music: 'asset.test.music000' is music 0, which "
+        "plays nothing");
+  edit(support::TestMusicAssetId(16), "");
+  CHECK(ErrorOf(LiveAudio(root))
+            .contains("music and wave_bank are both set or both empty"));
+  content::ZoneRecord record{.id = "zone.test",
+                             .music = support::TestMusicAssetId(16),
+                             .wave_bank = support::TestWaveBankAssetId(69),
+                             .rooms = {},
+                             .textures = {},
+                             .enemies = {}};
+  CHECK(ErrorOf(content::ZoneAudioOf(record, nullptr)) ==
+        "zone.test: no asset catalog resolves its music");
 }
 
 namespace {

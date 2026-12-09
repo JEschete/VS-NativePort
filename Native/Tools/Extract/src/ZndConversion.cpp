@@ -15,10 +15,13 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
+#include "Audio/SoundBanks.hpp"
 #include "Content/ActorArchetype.hpp"
+#include "Content/AssetCatalog.hpp"
 #include "Content/CatalogTable.hpp"
 #include "Content/ConversionManifest.hpp"
 #include "Content/ConvertedZones.hpp"
@@ -632,13 +635,14 @@ std::expected<Content::ZoneTableText, std::string> CheckedZoneTables(
 std::expected<std::vector<ConvertedZone>, std::string> ConvertZoneSources(
     std::span<const ZoneInput> inputs,
     std::span<const DataStore::Entry> entries, const RoomIdentities& rooms,
-    const ZoneIdentities& identities) {
+    const ZoneIdentities& identities, const Content::AssetCatalog* catalog) {
   std::vector<ConvertedZone> zones;
   for (const auto& input : inputs) {
     auto zone = ConvertZone({.znd = input.source,
                              .files = entries,
                              .rooms = &rooms,
-                             .zones = &identities});
+                             .zones = &identities,
+                             .catalog = catalog});
     if (!zone) return std::unexpected(zone.error());
     zone->output.dependencies = input.expected.dependencies;
     zones.push_back(std::move(*zone));
@@ -647,6 +651,68 @@ std::expected<std::vector<ConvertedZone>, std::string> ConvertZoneSources(
 }
 
 }  // namespace
+
+namespace {
+
+// Whether entry `index` of `table` is the first to list its asset.
+template <std::size_t Count>
+bool FirstListing(const std::array<Content::AssetHandle, Count>& table,
+                  std::size_t index) {
+  const auto end = table.begin() + static_cast<std::ptrdiff_t>(index);
+  return std::find(table.begin(), end, table.at(index)) == end;
+}
+
+}  // namespace
+
+std::expected<ZoneAudioIds, std::string> ZoneAudioIdsOf(
+    const Content::AssetCatalog* catalog, std::int32_t music_id) {
+  if (music_id == 0) return ZoneAudioIds{};
+  const auto file = Audio::WaveBankFileOfMusic(music_id);
+  if (music_id < 0 ||
+      static_cast<std::size_t>(music_id) >= Content::kMusicAssetCount ||
+      !file || *file < 0 ||
+      static_cast<std::size_t>(*file) >= Content::kWaveBankAssetCount) {
+    return std::unexpected(std::format(
+        "music {} is not in the audio catalog's music table", music_id));
+  }
+  if (catalog == nullptr) {
+    return std::unexpected(
+        std::format("music {} needs the asset catalog", music_id));
+  }
+  const Content::AudioCatalog& audio = catalog->Audio();
+  const auto music_index = static_cast<std::size_t>(music_id);
+  const auto wave_index = static_cast<std::size_t>(*file);
+  if (!FirstListing(audio.music, music_index) ||
+      !FirstListing(audio.wave_banks, wave_index)) {
+    return std::unexpected(std::format(
+        "music {} or its wave bank {} lists the asset an earlier entry lists",
+        music_id, *file));
+  }
+  const Content::AssetRecord* music =
+      catalog->Record(audio.music.at(music_index));
+  const Content::AssetRecord* wave =
+      catalog->Record(audio.wave_banks.at(wave_index));
+  if (music == nullptr || wave == nullptr) {
+    return std::unexpected(std::format(
+        "music {} or its wave bank {} is no catalog asset", music_id, *file));
+  }
+  return ZoneAudioIds{.music = music->id, .wave_bank = wave->id};
+}
+
+std::expected<std::optional<Content::AssetCatalog>, std::string>
+LoadAudioCatalog(const fs::path& root) {
+  const fs::path assets =
+      root / Content::kCatalogDirectory / Content::kAssetCatalogFile;
+  std::error_code error;
+  const bool exists = fs::exists(assets, error);
+  if (error) {
+    return std::unexpected(Platform::PathText(assets) + ": " + error.message());
+  }
+  if (!exists) return std::optional<Content::AssetCatalog>{};
+  auto catalog = Content::AssetCatalog::Load(root, 1);
+  if (!catalog) return std::unexpected(catalog.error());
+  return std::optional<Content::AssetCatalog>{*std::move(catalog)};
+}
 
 std::expected<std::vector<Content::ZoneEnemyRecord>, std::string>
 DecodeZoneEnemyRecords(std::string_view source, const Content::ZndFile& zone,
@@ -702,6 +768,12 @@ std::expected<ConvertedZone, std::string> ConvertZone(
   record.legacy_zone = *number;
   record.dummy = identity->second.dummy;
   record.music_id = zone->music_id;
+  auto audio = ZoneAudioIdsOf(conversion.catalog, zone->music_id);
+  if (!audio) {
+    return std::unexpected(std::format("{}: {}", source.path, audio.error()));
+  }
+  record.music = std::move(audio->music);
+  record.wave_bank = std::move(audio->wave_bank);
   if (auto membership = ConvertMembership(conversion, *zone, record);
       !membership) {
     return std::unexpected(membership.error());
@@ -774,7 +846,10 @@ std::expected<ZoneConversionReport, std::string> ConvertDiscZones(
     return report;
   }
   report.dependencies_recorded = 0;
-  auto zones = ConvertZoneSources(*inputs, start->entries, *rooms, *identities);
+  auto catalog = LoadAudioCatalog(root);
+  if (!catalog) return std::unexpected(catalog.error());
+  auto zones = ConvertZoneSources(*inputs, start->entries, *rooms, *identities,
+                                  catalog->has_value() ? &**catalog : nullptr);
   if (!zones) return std::unexpected(zones.error());
   const auto tables = CheckedZoneTables(root, *zones);
   if (!tables) return std::unexpected(tables.error());

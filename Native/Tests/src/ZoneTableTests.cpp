@@ -105,6 +105,8 @@ std::vector<content::ZoneRecord> SampleZones() {
       .id = "zone.wine-cellar",
       .legacy_zone = 9,
       .music_id = 54,
+      .music = "asset.music.music054.dat",
+      .wave_bank = "asset.sound.wave0069.dat",
       .rooms = {"room.map.map009", "", "room.map.map010"},
       .textures = {"image.zone.zone009.00", "image.zone.zone009.01"},
       .enemies = {}};
@@ -118,6 +120,8 @@ std::vector<content::ZoneRecord> SampleZones() {
                                   .legacy_zone = 207,
                                   .dummy = true,
                                   .music_id = -1,
+                                  .music = {},
+                                  .wave_bank = {},
                                   .rooms = {},
                                   .textures = {},
                                   .enemies = {}};

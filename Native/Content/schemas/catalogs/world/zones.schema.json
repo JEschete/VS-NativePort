@@ -37,7 +37,19 @@
       "type": "integer",
       "minimum": -2147483648,
       "maximum": 2147483647,
-      "description": "the music the zone plays"
+      "description": "the music number event scripts and encounters compare; the music column names what the zone plays"
+    },
+    {
+      "name": "music",
+      "type": "text",
+      "optional": true,
+      "description": "the music sequence the zone plays: an asset of the audio catalog's music table (asset.music.music016.dat); empty for none"
+    },
+    {
+      "name": "wave_bank",
+      "type": "text",
+      "optional": true,
+      "description": "the wave bank the music plays with: an asset of the audio catalog's wave_banks table (asset.sound.wave0069.dat); empty exactly when music is"
     },
     {
       "name": "room_slots",

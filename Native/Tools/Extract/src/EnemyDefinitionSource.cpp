@@ -460,6 +460,8 @@ ReadEnemySourceRecords(const SourceFile& source, std::uint32_t zone_index,
   // Import-only rows: the zone column holds the zone file's legacy id.
   const Content::ZoneRecord zone{.id = Content::LegacyZoneId(zone_index),
                                  .legacy_zone = zone_index,
+                                 .music = {},
+                                 .wave_bank = {},
                                  .rooms = {},
                                  .textures = {},
                                  .enemies = std::move(*enemies)};

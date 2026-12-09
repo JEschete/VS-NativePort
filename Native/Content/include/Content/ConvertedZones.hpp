@@ -9,6 +9,7 @@
 #include <string_view>
 #include <vector>
 
+#include "Content/AssetCatalog.hpp"
 #include "Content/CdDrive.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/ImageFiles.hpp"
@@ -96,11 +97,34 @@ LoadConvertedZoneTables(const DataStore& store);
 [[nodiscard]] std::expected<std::vector<std::byte>, std::string>
 LoadConvertedZone(const DataStore& store, std::uint32_t lba);
 
+// The audio a zone plays as indices of the audio catalog's tables: its
+// music table entry (0 for none, as the game numbers no music) and the
+// wave_banks table entry the music plays with.
+struct ZoneAudio {
+  std::int32_t music = 0;
+  std::int32_t wave_bank = 0;
+
+  bool operator==(const ZoneAudio&) const = default;
+};
+
+// Zone `zone`'s music and wave_bank asset ids resolved in `catalog`'s audio
+// tables; an asset a table lists more than once is its lowest entry. Refuses
+// an id the catalog lacks or the table does not list, music that is the
+// music table's first entry, and music without a catalog.
+[[nodiscard]] std::expected<ZoneAudio, std::string> ZoneAudioOf(
+    const ZoneRecord& zone, const AssetCatalog* catalog);
+
+// The audio of the zone whose legacy_zone is `zone`, from the zone tables
+// and asset catalog of `store`.
+[[nodiscard]] std::expected<ZoneAudio, std::string> LegacyZoneAudio(
+    const DataStore& store, std::uint32_t zone);
+
 // What the room loader reads of a zone (#199): its records, with no zone
 // file built. Room files keep the extents the original's table held.
 struct LiveZone {
-  std::string id;  // zone.wine-cellar
-  std::int32_t music_id = 0;
+  std::string id;             // zone.wine-cellar
+  std::int32_t music_id = 0;  // the number scripts compare
+  ZoneAudio audio;            // what the zone plays
   // Each room slot's room file: its first sector and whole-sector size;
   // zero for an empty slot.
   std::vector<DiscFileExtent> room_files;

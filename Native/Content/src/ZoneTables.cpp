@@ -1102,6 +1102,18 @@ ColumnSpec ReferenceColumn(std::string_view name, std::string_view table,
           .description = description};
 }
 
+ColumnSpec AssetColumn(std::string_view name, std::string_view description) {
+  return {.name = name,
+          .type = ColumnType::kText,
+          .minimum = 0,
+          .maximum = 0,
+          .references = {},
+          .description = description,
+          .enumeration = {},
+          .legacy_name = {},
+          .optional = true};
+}
+
 ColumnSpec IntegerColumn(std::string_view name, std::int64_t minimum,
                          std::int64_t maximum, std::string_view description) {
   return {.name = name,
@@ -1129,9 +1141,7 @@ void BuildKindLayout(TableLayout& kinds) {
                kEnemyDirectory);
 }
 
-// Fills `layouts` in place: their specs point into their own columns.
-void BuildLayouts(std::array<TableLayout, kZoneTableCount>& layouts) {
-  TableLayout& zones = layouts.at(static_cast<std::size_t>(ZoneTable::kZones));
+void BuildZonesLayout(TableLayout& zones) {
   zones.Lead(IdColumn("id",
                       "the zone: zone.<the area most of its named rooms are "
                       "in> (zone.wine-cellar), zone.untitled-NNN when no "
@@ -1143,14 +1153,30 @@ void BuildLayouts(std::array<TableLayout, kZoneTableCount>& layouts) {
       "by; its file is MAP/ZONE<number, three digits>.ZND. Unique"));
   zones.Lead(EnumColumn("dummy", kDummyZone,
                         "yes for dummy content: a zone with no room"));
-  zones.Lead(IntegerColumn("music_id", std::numeric_limits<std::int32_t>::min(),
-                           std::numeric_limits<std::int32_t>::max(),
-                           "the music the zone plays"));
+  zones.Lead(
+      IntegerColumn("music_id", std::numeric_limits<std::int32_t>::min(),
+                    std::numeric_limits<std::int32_t>::max(),
+                    "the music number event scripts and encounters "
+                    "compare; the music column names what the zone plays"));
+  zones.Lead(AssetColumn("music",
+                         "the music sequence the zone plays: an asset of the "
+                         "audio catalog's music table "
+                         "(asset.music.music016.dat); empty for none"));
+  zones.Lead(AssetColumn("wave_bank",
+                         "the wave bank the music plays with: an asset of "
+                         "the audio catalog's wave_banks table "
+                         "(asset.sound.wave0069.dat); empty exactly when "
+                         "music is"));
   zones.Lead(IntegerColumn("room_slots", 0, kMaxRoomSlots,
                            "the room table's length, used slots or not"));
   zones.key = {"id"};
   zones.Finish("zones", "Zones (MAP/ZONE*.ZND): music and room slots.",
                kWorldDirectory);
+}
+
+// Fills `layouts` in place: their specs point into their own columns.
+void BuildLayouts(std::array<TableLayout, kZoneTableCount>& layouts) {
+  BuildZonesLayout(layouts.at(static_cast<std::size_t>(ZoneTable::kZones)));
 
   TableLayout& rooms = layouts.at(static_cast<std::size_t>(ZoneTable::kRooms));
   rooms.Lead(ReferenceColumn("zone", "zones", "the zone"));
@@ -2523,10 +2549,10 @@ std::expected<ZoneTableText, std::string> FormatZoneTables(
   auto& limb_rows = rows.at(static_cast<std::size_t>(ZoneTable::kLimbs));
   auto& part_rows = rows.at(static_cast<std::size_t>(ZoneTable::kParts));
   for (const ZoneRecord* zone : sorted) {
-    zone_rows.push_back({zone->id, std::format("{}", zone->legacy_zone),
-                         zone->dummy ? "yes" : "no",
-                         std::format("{}", zone->music_id),
-                         std::format("{}", zone->rooms.size())});
+    zone_rows.push_back(
+        {zone->id, std::format("{}", zone->legacy_zone),
+         zone->dummy ? "yes" : "no", std::format("{}", zone->music_id),
+         zone->music, zone->wave_bank, std::format("{}", zone->rooms.size())});
     for (std::size_t slot = 0; slot < zone->rooms.size(); ++slot) {
       if (zone->rooms[slot].empty()) continue;
       room_rows.push_back(
@@ -2562,11 +2588,14 @@ using ZoneRecordsById = std::map<std::string, ZoneRecord, std::less<>>;
 std::expected<ZoneRecordsById, std::string> ReadZoneMembership(
     const ReadTables& tables) {
   ZoneRecordsById zones;
-  // The zones columns: id, legacy_zone, dummy, music_id, room_slots.
+  // The zones columns: id, legacy_zone, dummy, music_id, music, wave_bank,
+  // room_slots.
   constexpr std::size_t kLegacyZone = 1;
   constexpr std::size_t kDummy = 2;
   constexpr std::size_t kMusicId = 3;
-  constexpr std::size_t kRoomSlots = 4;
+  constexpr std::size_t kMusic = 4;
+  constexpr std::size_t kWaveBank = 5;
+  constexpr std::size_t kRoomSlots = 6;
   std::map<std::int64_t, std::string> legacy;
   for (const TableRow& row : tables.Rows(ZoneTable::kZones)) {
     if (auto [held, added] =
@@ -2582,6 +2611,14 @@ std::expected<ZoneRecordsById, std::string> ReadZoneMembership(
     zone.legacy_zone = static_cast<std::uint32_t>(row.values.at(kLegacyZone));
     zone.dummy = row.values.at(kDummy) != 0;
     zone.music_id = static_cast<std::int32_t>(row.values.at(kMusicId));
+    zone.music = row.cells.at(kMusic);
+    zone.wave_bank = row.cells.at(kWaveBank);
+    if (zone.music.empty() != zone.wave_bank.empty()) {
+      return std::unexpected(
+          CellError(tables.Path(ZoneTable::kZones), row.line,
+                    zone.music.empty() ? "music" : "wave_bank",
+                    "music and wave_bank are both set or both empty"));
+    }
     zone.rooms.resize(static_cast<std::size_t>(row.values.at(kRoomSlots)));
   }
   const auto zone_of =

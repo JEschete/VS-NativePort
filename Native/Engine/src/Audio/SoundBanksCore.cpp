@@ -262,6 +262,11 @@ void LoadWaveBankBlocking(SoundBankHost& host, std::int32_t id) {
   while (UpdateWaveBankLoad(host) != kLoadIdle) host.WaitFrame();
 }
 
+void LoadWaveBankFileBlocking(SoundBankHost& host, std::int32_t file) {
+  LoadWaveBankFile(host, file);
+  while (UpdateWaveBankLoad(host) != kLoadIdle) host.WaitFrame();
+}
+
 // decomp: SLUS_010.40 vs_main_setMonoSound (src/SLUS_010.40/main.c:3540)
 void SetMonoOutput(SoundBankHost& host, std::int32_t mono_enabled) {
   host.SetMonoOutput(mono_enabled);
