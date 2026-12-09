@@ -27,7 +27,6 @@ constexpr std::string_view kLocationsSchema{
 };
 constexpr std::size_t kWordBytes = 4;
 constexpr std::size_t kPairBytes = 2;
-constexpr std::string_view kZoneIdFormat = "zone.map.zone{:03}";
 
 using source_bytes::Append;
 using source_bytes::Read;
@@ -55,6 +54,20 @@ std::expected<RoomIds, std::string> RoomIdsOf(std::string_view rooms) {
   for (const auto& row : *rows) {
     ids.emplace(std::pair{row.cells[zone], row.values[slot]}, row.cells[room]);
   }
+  return ids;
+}
+
+// Each zone's id by its legacy_zone.
+std::expected<std::map<std::int64_t, std::string>, std::string> ZoneIdsOf(
+    std::string_view zones) {
+  const auto& spec = Content::ZoneTableSpec(Content::ZoneTable::kZones);
+  auto rows = Content::ReadTable(
+      spec, zones, Content::ZoneTablePath(Content::ZoneTable::kZones));
+  if (!rows) return std::unexpected(rows.error());
+  const std::size_t id = ColumnOf(spec, "id");
+  const std::size_t number = ColumnOf(spec, "legacy_zone");
+  std::map<std::int64_t, std::string> ids;
+  for (const auto& row : *rows) ids.emplace(row.values[number], row.cells[id]);
   return ids;
 }
 
@@ -96,8 +109,9 @@ std::expected<void, std::string> Write(const std::filesystem::path& root,
       pending.push_back(file);
     }
   }
-  // Version 1 named rooms by their disc file; an authored table keeps its
-  // rows with the rooms (and the ids made from them) renamed.
+  // Version 1 named rooms by their disc file and version 2 zones; an
+  // authored table keeps its rows with the rooms (and the ids made from
+  // them) and zones renamed.
   std::optional<std::string> renamed;
   if (preserve && std::ranges::none_of(pending, [](const OutputBytes& file) {
         return file.name == Content::kFieldLocationsPath;
@@ -117,6 +131,10 @@ std::expected<void, std::string> Write(const std::filesystem::path& root,
         });
     if (!upgraded) return std::unexpected(upgraded.error());
     renamed = *std::move(upgraded);
+    auto zoned = RenameLegacyZones(root, renamed.value_or(*text),
+                                   Content::kFieldLocationsPath, "zone", false);
+    if (!zoned) return std::unexpected(zoned.error());
+    if (zoned->has_value()) renamed = *std::move(zoned);
     if (renamed) {
       pending.push_back({Content::kFieldLocationsPath, bytes(*renamed)});
     }
@@ -210,12 +228,16 @@ std::expected<ImportedFieldLocations, std::string> DecodeFieldLocations(
   if (!source) return std::unexpected(source.error());
   auto room_ids = RoomIdsOf(rooms);
   if (!room_ids) return std::unexpected(room_ids.error());
+  auto zone_ids = ZoneIdsOf(zones);
+  if (!zone_ids) return std::unexpected(zone_ids.error());
   ImportedFieldLocations imported{
       .original = *source, .definitions = {}, .unresolved = {}};
   auto& catalog = imported.definitions;
   for (std::size_t index = 0; index < source->destinations.size(); ++index) {
     const auto& pair = source->destinations[index];
-    const auto zone = std::format(kZoneIdFormat, pair.zone);
+    const auto zone_id = zone_ids->find(pair.zone);
+    const std::string zone =
+        zone_id == zone_ids->end() ? std::string{} : zone_id->second;
     const auto room = room_ids->find(std::pair{zone, std::int64_t{pair.room}});
     if (room == room_ids->end()) {
       if (Counted(*source, index)) {

@@ -155,9 +155,9 @@ std::string EditedRefusal(std::string support::FieldLocationTables::* table,
   return Refusal(tables);
 }
 
-// The sample tables with zone 12's id renamed to one without a zone number.
-support::FieldLocationTables UnnumberedTables() {
-  constexpr std::string_view kNumbered = "zone.map.zone012";
+// The sample tables with zone 12's id renamed to one without its number.
+support::FieldLocationTables RenamedZoneTables() {
+  constexpr std::string_view kNumbered = "zone.sample-012";
   auto tables = SampleTables();
   for (auto* text : {&tables.locations, &tables.zones, &tables.rooms}) {
     std::string& table = *text;
@@ -246,7 +246,7 @@ TEST_CASE("Field locations import names each room and its table reads back",
   CHECK(catalog.locations[0] ==
         content::FieldLocation{.id = "location.zone009-slot000",
                                .location = 0,
-                               .zone = "zone.map.zone009",
+                               .zone = "zone.sample-009",
                                .room = "room.zone009-slot000",
                                .zone_number = 9,
                                .room_slot = 0,
@@ -280,9 +280,9 @@ TEST_CASE("Field locations table text formats each row and parses back",
   CHECK(
       text.starts_with("id,display_name,location,zone,room,map_completion\n"
                        "location.zone009-slot000,Location 0 (zone 9 room 0),0,"
-                       "zone.map.zone009,room.zone009-slot000,counted\n"));
+                       "zone.sample-009,room.zone009-slot000,counted\n"));
   CHECK(
-      text.contains(",2,zone.map.zone012,room.zone012-slot000,"
+      text.contains(",2,zone.sample-012,room.zone012-slot000,"
                     "not-counted\n"));
   const auto tables = SampleTables();
   CHECK(text == tables.locations);
@@ -305,22 +305,21 @@ TEST_CASE("Field locations tables refuse rows the field cannot reach",
   CHECK(EditedRefusal(kLocations, "\nlocation.zone009-slot001,",
                       "\nlocation.zone009-slot000,")
             .contains("repeats the key (id=location.zone009-slot000)"));
-  CHECK(
-      EditedRefusal(kLocations, ",1,zone.map.zone009,", ",0,zone.map.zone009,")
-          .contains("0 repeats the location of line 2"));
-  CHECK_FALSE(EditedRefusal(kLocations, ",2,zone.map.zone012,",
-                            ",512,zone.map.zone012,")
-                  .empty());
+  CHECK(EditedRefusal(kLocations, ",1,zone.sample-009,", ",0,zone.sample-009,")
+            .contains("0 repeats the location of line 2"));
+  CHECK_FALSE(
+      EditedRefusal(kLocations, ",2,zone.sample-012,", ",512,zone.sample-012,")
+          .empty());
 }
 
 TEST_CASE("Field locations tables refuse unknown zones and misplaced rooms",
           "[field-locations]") {
-  CHECK(EditedRefusal(kLocations, ",zone.map.zone012,room",
-                      ",zone.map.zone013,room")
-            .contains("'zone.map.zone013' names no row of zones"));
-  CHECK(EditedRefusal(kLocations, ",zone.map.zone009,room.zone009-slot001",
-                      ",zone.map.zone012,room.zone009-slot001")
-            .contains("room.zone009-slot001 is not in zone.map.zone012's "
+  CHECK(EditedRefusal(kLocations, ",zone.sample-012,room",
+                      ",zone.sample-013,room")
+            .contains("'zone.sample-013' names no row of zones"));
+  CHECK(EditedRefusal(kLocations, ",zone.sample-009,room.zone009-slot001",
+                      ",zone.sample-012,room.zone009-slot001")
+            .contains("room.zone009-slot001 is not in zone.sample-012's "
                       "room table (zone-rooms)"));
   CHECK(EditedRefusal(kLocations, ",room.zone009-slot001,",
                       ",room.zone009-slot000,")
@@ -330,11 +329,17 @@ TEST_CASE("Field locations tables refuse unknown zones and misplaced rooms",
       EditedRefusal(kLocations, ",not-counted\n", ",sometimes\n").empty());
 }
 
-TEST_CASE("Field locations tables refuse a zone id without a zone number",
+TEST_CASE("Field locations take zone numbers from the zones table",
           "[field-locations]") {
-  // A zone id must carry the zone number the save and the room loader keep.
-  CHECK(Refusal(UnnumberedTables())
-            .contains("zone.map.cellar has no zone number"));
+  // The save and the room loader keep the zone's legacy_zone, not its id.
+  const auto parsed =
+      content::ParseFieldLocationCatalog(RenamedZoneTables().Texts());
+  REQUIRE(parsed);
+  if (!parsed) return;
+  const auto* third = parsed->Find(2);
+  REQUIRE(third != nullptr);
+  CHECK(third->zone == "zone.map.cellar");
+  CHECK(third->zone_number == 12);
 }
 
 TEST_CASE(

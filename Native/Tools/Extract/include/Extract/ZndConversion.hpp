@@ -26,7 +26,9 @@
 // id instead (a room's semantic id, RoomNaming.hpp; an enemy's ZUD archetype
 // by its extracted file), and refuses a sector that starts no such file or a
 // size that is not its read. The tables are shared by every zone, so a run
-// that converts any zone writes them all.
+// that converts any zone writes them all. Each zone's output has its semantic
+// id (RoomNaming.hpp) and a compatibility alias under the id its file gave it
+// (zone.map.zone009).
 namespace VS::Extract {
 
 struct ZoneConversion {
@@ -35,6 +37,8 @@ struct ZoneConversion {
   std::span<const Content::DataStore::Entry> files;
   // Every room file's id.
   const RoomIdentities* rooms = nullptr;
+  // Every zone file's id, by zone number.
+  const ZoneIdentities* zones = nullptr;
 };
 
 struct ConvertedZone {

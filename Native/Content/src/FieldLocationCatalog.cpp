@@ -22,7 +22,6 @@ namespace VS::Content {
 namespace {
 constexpr std::uint32_t kPercent = 100;
 constexpr std::string_view kLocationKind = "location";
-constexpr std::string_view kZoneNumberPrefix = "zone.map.zone";
 constexpr std::string_view kZonesTable = "zones";
 constexpr auto kLastLocation = static_cast<std::int64_t>(kFieldLocationCount);
 
@@ -57,8 +56,8 @@ constexpr std::array kLocationColumns{
                .type = ColumnType::kReference,
                .references = kZonesTable,
                .description =
-                   "The zone the location leads to; its id must end in its "
-                   "zone number (zone.map.zone009 is 9, at most 255)."},
+                   "The zone the location leads to; its legacy_zone is the "
+                   "zone number the location holds (at most 255)."},
     ColumnSpec{.name = "room",
                .type = ColumnType::kId,
                .references = {},
@@ -104,11 +103,18 @@ RoomSlots SlotsOf(std::span<const TableRow> rooms) {
   return slots;
 }
 
-std::set<std::string, std::less<>> ZoneIdsOf(std::span<const TableRow> zones) {
-  const std::size_t id = ColumnOf(ZoneTableSpec(ZoneTable::kZones), "id");
-  std::set<std::string, std::less<>> ids;
-  for (const auto& row : zones) ids.insert(row.cells[id]);
-  return ids;
+// Each zone id's legacy_zone.
+using ZoneNumbers = std::map<std::string, std::int64_t, std::less<>>;
+
+ZoneNumbers ZoneNumbersOf(std::span<const TableRow> zones) {
+  const TableSpec& spec = ZoneTableSpec(ZoneTable::kZones);
+  const std::size_t id = ColumnOf(spec, "id");
+  const std::size_t number = ColumnOf(spec, "legacy_zone");
+  ZoneNumbers numbers;
+  for (const auto& row : zones) {
+    numbers.emplace(row.cells[id], row.values[number]);
+  }
+  return numbers;
 }
 
 struct CatalogRows {
@@ -117,9 +123,9 @@ struct CatalogRows {
   std::span<const TableRow> rooms;
 };
 
-std::expected<FieldLocation, std::string> LocationFrom(
-    const TableRow& row, const std::set<std::string, std::less<>>& zones,
-    const RoomSlots& slots) {
+std::expected<FieldLocation, std::string> LocationFrom(const TableRow& row,
+                                                       const ZoneNumbers& zones,
+                                                       const RoomSlots& slots) {
   FieldLocation location{
       .id = row.cells[kIdColumn],
       .location = static_cast<std::uint16_t>(row.values[kLocationColumn]),
@@ -128,19 +134,19 @@ std::expected<FieldLocation, std::string> LocationFrom(
       .zone_number = 0,
       .room_slot = 0,
       .counted = row.values[kCompletionColumn] != 0};
-  if (!zones.contains(location.zone)) {
+  const auto number = zones.find(location.zone);
+  if (number == zones.end()) {
     return std::unexpected(
         CellError(row.source, row.line, "zone",
                   std::format("'{}' names no row of zones", location.zone)));
   }
-  const auto number = FieldZoneNumber(location.zone);
-  if (!number) {
+  if (number->second < 0 || number->second > kFieldLocationByteLimit) {
     return std::unexpected(CellError(
         row.source, row.line, "zone",
-        std::format("{} has no zone number of at most {} (zone.map.zoneNNN)",
-                    location.zone, kFieldLocationByteLimit)));
+        std::format("{} is zone {}; a location holds zones up to {}",
+                    location.zone, number->second, kFieldLocationByteLimit)));
   }
-  location.zone_number = *number;
+  location.zone_number = static_cast<std::uint8_t>(number->second);
   const auto slot = slots.find(std::pair{location.zone, location.room});
   if (slot == slots.end()) {
     return std::unexpected(
@@ -160,7 +166,7 @@ std::expected<FieldLocation, std::string> LocationFrom(
 
 std::expected<FieldLocationCatalog, std::string> FromRows(
     const CatalogRows& rows) {
-  const auto zones = ZoneIdsOf(rows.zones);
+  const auto zones = ZoneNumbersOf(rows.zones);
   const RoomSlots slots = SlotsOf(rows.rooms);
   FieldLocationCatalog catalog;
   std::map<std::uint16_t, std::size_t> numbers;
@@ -254,23 +260,6 @@ std::string FieldLocationIdentity(std::string_view room) {
   const auto dot = room.find('.');
   return std::string(kLocationKind) +
          std::string(dot == std::string_view::npos ? room : room.substr(dot));
-}
-
-std::optional<std::uint8_t> FieldZoneNumber(std::string_view zone) {
-  if (!zone.starts_with(kZoneNumberPrefix)) return std::nullopt;
-  const std::string_view digits = zone.substr(kZoneNumberPrefix.size());
-  const auto is_digit = [](char c) { return c >= '0' && c <= '9'; };
-  if (digits.empty() || !std::ranges::all_of(digits, is_digit)) {
-    return std::nullopt;
-  }
-  std::uint32_t number = 0;
-  const auto [end, error] =
-      std::from_chars(digits.data(), digits.data() + digits.size(), number);
-  if (error != std::errc() || end != digits.data() + digits.size() ||
-      number > kFieldLocationByteLimit) {
-    return std::nullopt;
-  }
-  return static_cast<std::uint8_t>(number);
 }
 
 std::string FormatFieldLocations(const FieldLocationCatalog& catalog) {

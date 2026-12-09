@@ -52,6 +52,10 @@ constexpr std::int64_t kMaxKind = 0xFFFF;
 constexpr std::int64_t kMaxRoomSlots = 0xFFFF;
 constexpr std::int64_t kMaxTextures = 0xFFFF;
 constexpr std::int64_t kMaxEnemies = 0xFF;
+constexpr std::array<EnumValue, 2> kDummyZone{{{0, "no"}, {1, "yes"}}};
+constexpr std::string_view kZoneFileFormat = "MAP/ZONE{:03}.ZND";
+constexpr std::string_view kZoneFilePrefix = "MAP/ZONE";
+constexpr std::size_t kZoneFileDigits = 3;
 constexpr std::int64_t kLimbCount = 6;
 // The ZUD index is a template's last word.
 constexpr std::size_t kZudIndexBytes = 4;
@@ -1128,7 +1132,17 @@ void BuildKindLayout(TableLayout& kinds) {
 // Fills `layouts` in place: their specs point into their own columns.
 void BuildLayouts(std::array<TableLayout, kZoneTableCount>& layouts) {
   TableLayout& zones = layouts.at(static_cast<std::size_t>(ZoneTable::kZones));
-  zones.Lead(IdColumn("id", "the zone, from its file (zone.map.zone009)"));
+  zones.Lead(IdColumn("id",
+                      "the zone: zone.<the area most of its named rooms are "
+                      "in> (zone.wine-cellar), zone.untitled-NNN when no "
+                      "area names a room of it, zone.unused-NNN when it has "
+                      "no room"));
+  zones.Lead(IntegerColumn(
+      "legacy_zone", 0, kMaxLegacyZone,
+      "the number scripts, doors, field locations and saves name the zone "
+      "by; its file is MAP/ZONE<number, three digits>.ZND. Unique"));
+  zones.Lead(EnumColumn("dummy", kDummyZone,
+                        "yes for dummy content: a zone with no room"));
   zones.Lead(IntegerColumn("music_id", std::numeric_limits<std::int32_t>::min(),
                            std::numeric_limits<std::int32_t>::max(),
                            "the music the zone plays"));
@@ -2344,11 +2358,35 @@ std::expected<std::string, std::string> DiscPathOfFileId(
   return path + std::string(extension);
 }
 
-std::string ZoneEnemyId(std::string_view zone_id, std::size_t slot) {
-  const std::string_view rest = zone_id.starts_with(kZoneIdKind)
-                                    ? zone_id.substr(kZoneIdKind.size())
-                                    : zone_id;
-  return std::format("enemy{}.{:02}", rest, slot);
+std::string ZoneFilePath(std::uint32_t legacy_zone) {
+  return std::format(kZoneFileFormat, legacy_zone);
+}
+
+std::optional<std::uint32_t> ZoneFileNumber(std::string_view disc_path) {
+  if (!disc_path.starts_with(kZoneFilePrefix) ||
+      !disc_path.ends_with(kZndExtension) ||
+      disc_path.size() !=
+          kZoneFilePrefix.size() + kZoneFileDigits + kZndExtension.size()) {
+    return std::nullopt;
+  }
+  const std::string_view digits =
+      disc_path.substr(kZoneFilePrefix.size(), kZoneFileDigits);
+  std::uint32_t number = 0;
+  const auto [end, error] =
+      std::from_chars(digits.data(), digits.data() + digits.size(), number);
+  if (error != std::errc() || end != digits.data() + digits.size() ||
+      number > kMaxLegacyZone) {
+    return std::nullopt;
+  }
+  return number;
+}
+
+std::string LegacyZoneId(std::uint32_t legacy_zone) {
+  return std::format("{}.map.zone{:03}", kZoneIdKind, legacy_zone);
+}
+
+std::string ZoneEnemyId(std::uint32_t legacy_zone, std::size_t slot) {
+  return std::format("enemy.map.zone{:03}.{:02}", legacy_zone, slot);
 }
 
 std::expected<std::string, std::string> ZoneNameText(
@@ -2485,7 +2523,9 @@ std::expected<ZoneTableText, std::string> FormatZoneTables(
   auto& limb_rows = rows.at(static_cast<std::size_t>(ZoneTable::kLimbs));
   auto& part_rows = rows.at(static_cast<std::size_t>(ZoneTable::kParts));
   for (const ZoneRecord* zone : sorted) {
-    zone_rows.push_back({zone->id, std::format("{}", zone->music_id),
+    zone_rows.push_back({zone->id, std::format("{}", zone->legacy_zone),
+                         zone->dummy ? "yes" : "no",
+                         std::format("{}", zone->music_id),
                          std::format("{}", zone->rooms.size())});
     for (std::size_t slot = 0; slot < zone->rooms.size(); ++slot) {
       if (zone->rooms[slot].empty()) continue;
@@ -2522,11 +2562,27 @@ using ZoneRecordsById = std::map<std::string, ZoneRecord, std::less<>>;
 std::expected<ZoneRecordsById, std::string> ReadZoneMembership(
     const ReadTables& tables) {
   ZoneRecordsById zones;
+  // The zones columns: id, legacy_zone, dummy, music_id, room_slots.
+  constexpr std::size_t kLegacyZone = 1;
+  constexpr std::size_t kDummy = 2;
+  constexpr std::size_t kMusicId = 3;
+  constexpr std::size_t kRoomSlots = 4;
+  std::map<std::int64_t, std::string> legacy;
   for (const TableRow& row : tables.Rows(ZoneTable::kZones)) {
+    if (auto [held, added] =
+            legacy.try_emplace(row.values.at(kLegacyZone), row.cells.at(0));
+        !added) {
+      return std::unexpected(
+          CellError(tables.Path(ZoneTable::kZones), row.line, "legacy_zone",
+                    std::format("{} and {} are both zone {}", held->second,
+                                row.cells.at(0), row.values.at(kLegacyZone))));
+    }
     ZoneRecord& zone = zones[row.cells.at(0)];
     zone.id = row.cells.at(0);
-    zone.music_id = static_cast<std::int32_t>(row.values.at(1));
-    zone.rooms.resize(static_cast<std::size_t>(row.values.at(2)));
+    zone.legacy_zone = static_cast<std::uint32_t>(row.values.at(kLegacyZone));
+    zone.dummy = row.values.at(kDummy) != 0;
+    zone.music_id = static_cast<std::int32_t>(row.values.at(kMusicId));
+    zone.rooms.resize(static_cast<std::size_t>(row.values.at(kRoomSlots)));
   }
   const auto zone_of =
       [&](const TableRow& row,

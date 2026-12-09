@@ -748,14 +748,14 @@ constexpr std::array<ExpectedCount, 10> kExpectedCounts{{
 // a room in several zones takes the first.
 std::map<std::string, int> ZoneOfRoom() {
   std::map<std::string, int, std::less<>> zone_of_id;
-  constexpr std::string_view kZonePrefix = "zone.map.zone";
   constexpr std::size_t kRoomColumn = 3;
+  const auto numbers = VS::test_support::ExtractedZoneNumbers();
   for (const auto& row :
        VS::test_support::ExtractedCatalogRows("world/zone-rooms.csv")) {
     REQUIRE(row.size() > kRoomColumn);
-    REQUIRE(row[0].starts_with(kZonePrefix));
-    zone_of_id.emplace(row[kRoomColumn],
-                       std::stoi(row[0].substr(kZonePrefix.size())));
+    const auto number = numbers.find(row[0]);
+    REQUIRE(number != numbers.end());
+    zone_of_id.emplace(row[kRoomColumn], static_cast<int>(number->second));
   }
   std::map<std::string, int> zones;
   for (const auto& [name, id] : VS::test_support::ExtractedRoomIds()) {

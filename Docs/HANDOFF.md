@@ -2,9 +2,9 @@
 
 ## Current state
 
-The latest CI-verified revision is `147508e33` (milestone M5 of
+The latest CI-verified revision is `c086710d4` (milestone M4a of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199)). The commit that
-carries this handoff adds M4a; its evidence and CI are on #199. The owner
+carries this handoff adds M4b-1; its evidence and CI are on #199. The owner
 authorized work through closure of #199, which remains open. Milestones follow
 the [adopted design](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7533870481).
 
@@ -22,10 +22,16 @@ the [adopted design](https://github.com/JEschete/VS-NativePort/issues/199#issuec
   (`Content::ArchetypeFileExtent`) and use the template `model_id` for the
   body request. F00531 (`_loadZndEnemies`) is retired and EC-04-T-ZND is
   retired.
+- **M4b-1.** Zones carry semantic IDs named after their area
+  (`zone.wine-cellar`; `zone.untitled-NNN` or `zone.unused-NNN` otherwise),
+  with `legacy_zone` (the number scripts, doors, field locations and saves
+  use) and `dummy` columns. Zone tables are version 19 and field locations
+  version 3; both upgrade in place, and the manifest keeps `zone.map.zoneNNN`
+  as a compatibility alias.
 
 ## Next step
 
-1. **M4b.** Semantic zone IDs with a `legacy_zone` column; audio by asset ID.
+1. **M4b-2.** Zone rows name their music and wave bank by audio asset ID.
 2. **M4c.** Stop publishing the zone-enemies, -limbs and -parts tables; keep
    the byte-exact ZND rebuild (`LoadConvertedZone`) as an offline test; delete
    vs.zone v1.

@@ -15,14 +15,14 @@ A `MAP\ZONE*.ZND` is what the room loader reads when the zone changes (`Content/
 - **Enemy section:** a count, that many ZUD (sector, read size) entries, then that many 0x464-byte templates (`vs_CharInitData`, `Actors/CharacterInit.hpp`).
 - **Texture section:** either 32 zero bytes, or four table sizes of which only the first is used, followed by that table: a count and that many TIMs, each after its byte size.
 
-`VS.Extract tables <datadir>` (and `extract`) converts every zone with converter `znd-tables` version 18
+`VS.Extract tables <datadir>` (and `extract`) converts every zone with converter `znd-tables` version 19
 (`Extract/ZndConversion.hpp`, `Content/ZoneTables.hpp`). `tables` runs after `models`, because the zones name the
 enemy archetypes (§6.2.5), and after the action catalog, because limbs name actions. It writes seven CSV tables, each with a committed schema that is written beside it and must
 match (a test checks this). Columns are described in the schemas; the rules they do not express are:
 
 | Table ([schema](../../Native/Content/schemas/catalogs/)) | Rows and identities |
 |---|---|
-| `world\zones.csv` ([schema](../../Native/Content/schemas/catalogs/world/zones.schema.json)) | `id` `zone.map.zone009`; `room_slots` is the room table's length, used or not |
+| `world\zones.csv` ([schema](../../Native/Content/schemas/catalogs/world/zones.schema.json)) | `id` from the area name (MENU5.PRG) most of its rooms show: `zone.wine-cellar`, `-2` on a repeat, else `zone.untitled-NNN`; `legacy_zone` is the number saves use; `dummy` zones (`zone.unused-NNN`) have no rooms; `room_slots` is the room table's length |
 | `world\zone-rooms.csv` ([schema](../../Native/Content/schemas/catalogs/world/zone-rooms.schema.json)) | one row per used slot, naming the room by its semantic id (`room.entrance-to-darkness`, [§6.3](ROOMS.md#63-rooms-mpd--room-json--gltf-198)) |
 | `world\zone-textures.csv` ([schema](../../Native/Content/schemas/catalogs/world/zone-textures.schema.json)) | the texture table's images by id, in upload order |
 | `enemies\zone-enemies.csv` ([schema](../../Native/Content/schemas/catalogs/enemies/zone-enemies.schema.json)) | one row per template: `id` `enemy.map.zone009.00`, `zone`, `slot`, the `archetype` it loads (`archetype.map.z009u00`) and its `kind`; `name` and `weapon_name` are text (below) |
@@ -90,6 +90,7 @@ template column from its upstream consumer. Rules beyond the schemas:
   `Room room.map.map009` captions it generated, and keeps every other edit.
 - Version 17 names `movement_class` (formerly `material`) and `gait_class` as capability flags, described below.
   Numeric cells migrate without changing their unsigned bytes or other authored cells.
+- Version 19 renames `zone.map.zone009` zone ids in place to semantic ids and adds `legacy_zone` and `dummy`.
 - DP splash columns identify their zero-based destination limb and percent units. A limb index is topology, not a
   universal head/arm/leg name; actual body-part names depend on the model.
 - Units (descriptions only, no version change): drop rates are chances in 255 (0 never, 255 always); range and reach
@@ -131,20 +132,10 @@ in the high byte (`run_speed`). `ActorSpawning.cpp` scales both speeds to 9/10 f
 Schemas expose each renamed column's `legacy_name`. Readers accept either name, but refuse both names for one
 column; enum numeric aliases remain supported. `VS.Extract authoring <datadir>` upgrades existing headers and enum
 spellings without replacing IDs, labels, record values or row order. It validates all seven tables and compares every
-decoded native record before writing, then publishes the new converter version last. It splits a version-2
-`shape_bits` cell into its two columns, refusing a value they cannot hold or a table with both forms, and names a
-version-3 numeric `status_immunities` cell (signed or unsigned), refusing a number outside 32 bits. It drops a
-version-4 reserved byte column (below) only when every cell holds the value the tables now give that byte. It names
-a version-5 numeric action cell, refusing an id the action catalog lacks, and drops `action_N_index` only when every
-cell is N-1. Rows are kept, so a limb whose only non-zero bytes were those indices keeps an all-zero row that a fresh
-conversion would omit; both read the same. It drops version 6's equipment index columns only when every cell is 0,
-and rewrites a version-7 `agility_defense_bonus` of 128-255 as the same byte's signed value. It drops version 8's
-`zud_index` only when every cell equals its row's `slot`, and splits a version-9 `ai_settings` cell (signed or
-unsigned), refusing a value outside 32 bits or one with bits 0-1 set. It drops version 10's class and affinity
-`storage` columns (version 1's `class_7`, `class_8` and `affinity_8`) only when every cell is 0. It decodes version
-11's 48-digit hexadecimal names to text, refusing a slot the text cannot rebuild. It names version 12's numeric
-`sub_type` cells as `kind` ids and writes `enemy-kinds.csv`, refusing a table with both columns or numeric kinds
-beside an existing kinds table.
+decoded native record before writing, then publishes the new converter version last. Each older form (versions
+2-18: split, signed, named or numeric cells, reserved and index columns, hexadecimal names, numeric kinds and zone
+files) migrates in place; a cell the new form cannot hold, a dropped column whose cells differ from the value the
+tables now derive, or a table holding both forms is refused.
 A normal `tables` run upgrades older supported tables before considering
 source reconversion, preserving existing native edits. Unknown enum codes remain preservable by the raw ZND codec, but are refused as native authoring values.
 **Exactness.**
@@ -173,7 +164,7 @@ source reconversion, preserving existing native edits. Unknown enum codes remain
 offset. They are 16-bit: room palette rows and texture pages, kept as the words the zone uploads. Each room's glTF
 material binds a page's packed 4- or 8-bit indices to a palette row, with an indexed preview under `bound\` (§6.3).
 
-**Manifest and reruns.** The manifest has one output per zone (`zone.map.zone009`), listing the fourteen table files it shares with every zone and its own images; an authoring upgrade adds a new table's files to every zone's list. The tables hold every zone, so a run that converts any zone writes them all.
+**Manifest and reruns.** The manifest has one output per zone (`zone.wine-cellar`, aliased as `zone.map.zone009`), listing the fourteen table files it shares with every zone and its own images; an authoring upgrade adds a new table's files to every zone's list. The tables hold every zone, so a run that converts any zone writes them all.
 
 [#567](https://github.com/JEschete/VS-NativePort/issues/567) adds composite source tracking without changing the
 version-16 table format. A zone records its room and archetype source hashes, including the archetype's transitive

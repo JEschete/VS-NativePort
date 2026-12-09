@@ -220,9 +220,10 @@ inline constexpr std::string_view kRoomIdPrefix = "room.";
 // refused. The manifest output of the id names the room file.
 [[nodiscard]] std::expected<std::string, std::string> RoomDirectoryOf(
     std::string_view room_id);
-// The directory of zone `zone_id`'s bound preview images (RoomBoundImagePng),
-// textures/zone/ZONE009/bound, which the zone's rooms share.
+// The directory of zone `legacy_zone`'s bound preview images
+// (RoomBoundImagePng), textures/zone/ZONE009/bound, which the zone's rooms
+// share.
 [[nodiscard]] std::expected<std::string, std::string> RoomBoundImageDirectory(
-    std::string_view zone_id);
+    std::uint32_t legacy_zone);
 
 }  // namespace VS::Content

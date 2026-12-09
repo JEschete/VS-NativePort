@@ -71,8 +71,8 @@ inline constexpr std::array kSaveScreenConverters{
     ConverterVersion{.name = "save-screen", .version = 1},
 };
 inline constexpr std::array kFieldLocationsCatalogConverters{
-    // Version 2: rooms by semantic id (RoomNaming.hpp).
-    ConverterVersion{.name = "field-locations-csv", .version = 2},
+    // Version 2: rooms by semantic id (RoomNaming.hpp); version 3: zones too.
+    ConverterVersion{.name = "field-locations-csv", .version = 3},
 };
 
 // The converters whose outputs this build reads, at the oldest version it

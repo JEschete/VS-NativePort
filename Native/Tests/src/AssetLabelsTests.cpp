@@ -35,6 +35,7 @@
 #include "Extract/WorkshopRecipeConversion.hpp"
 #include "Platform/Paths.hpp"
 #include "TestSupport/ModelFixtures.hpp"
+#include "TestSupport/ScratchDataRoot.hpp"
 #include "TestSupport/WorkshopRecipeRoot.hpp"
 #include "TestSupport/ZoneTemplates.hpp"
 
@@ -78,7 +79,8 @@ Json ReadJson(const fs::path& root, std::string_view path) {
 }
 
 content::ZoneRecord Zone() {
-  content::ZoneRecord zone{.id = "zone.map.zone009",
+  content::ZoneRecord zone{.id = "zone.wine-cellar",
+                           .legacy_zone = 9,
                            .music_id = 7,
                            .rooms = {"room.entrance-to-darkness"},
                            .textures = {"image.map.zone009.00"},
@@ -718,6 +720,22 @@ TEST_CASE("Zone labels preserve every source field and are stable on repeat",
   CHECK(Read(root.Root(), kinds).contains(",Guildenstern (kind "));
   CHECK(ReadZones(root.Root()) == std::vector{zone});
   CHECK(Required(extract::LabelNativeAssets(root.Root())).written == 0);
+}
+
+TEST_CASE("Zone labels made from a zone's file follow its zone id",
+          "[asset-labels]") {
+  ModelRoot root({});
+  WriteZone(root.Root(), Zone());
+  REQUIRE(extract::LabelNativeAssets(root.Root()));
+  // Version 18's caption, made from the zone's file, follows the new id.
+  const std::string zones(content::ZoneTablePath(content::ZoneTable::kZones));
+  const std::string labeled = Read(root.Root(), zones);
+  CHECK(labeled.contains("zone.wine-cellar,Zone zone.wine-cellar,9,no,"));
+  Write(root.Root(), zones,
+        VS::test_support::ReplacedOnce(labeled, ",Zone zone.wine-cellar,",
+                                       ",Zone zone.map.zone009,"));
+  CHECK(Required(extract::LabelNativeAssets(root.Root())).written == 1);
+  CHECK(Read(root.Root(), zones) == labeled);
 }
 
 TEST_CASE("Refreshing labels never replaces native gameplay or custom edits",

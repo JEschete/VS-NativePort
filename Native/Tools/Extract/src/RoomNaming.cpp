@@ -342,4 +342,259 @@ Result<std::optional<std::string>> RenameLegacyRooms(
   return Content::FormatCsv(fields);
 }
 
+namespace {
+
+constexpr std::string_view kScenePrefix = "SCEN";
+constexpr std::string_view kDummyAreaMap = "SMALL/DUMMY.ARM";
+constexpr std::string_view kZoneIdPrefix = "zone.";
+constexpr std::string_view kUnused = "unused-";
+constexpr std::string_view kLegacyZone = "legacy_zone";
+constexpr std::string_view kDummy = "dummy";
+constexpr std::string_view kYes = "yes";
+constexpr std::string_view kNo = "no";
+// mapNames' place and size in MENU5.PRG (G01228).
+constexpr std::size_t kAreaNamesAt = 0x5BFC;
+constexpr std::size_t kAreaNamesBytes = 564;
+
+// The scene whose area map is at `path`, or nothing.
+std::optional<std::uint32_t> SceneOf(std::string_view path) {
+  if (path == kDummyAreaMap) return 0;
+  return StemNumber(path, kScenePrefix);
+}
+
+bool IsZoneFile(const DataStore::Entry& entry) {
+  return entry.form == kRawForm &&
+         Content::ZoneFileNumber(entry.path).has_value();
+}
+
+bool IsAreaMap(const DataStore::Entry& entry) {
+  return entry.form == kRawForm && entry.path.starts_with(kAreaMapDirectory) &&
+         entry.path.ends_with(kAreaMapExtension);
+}
+
+// The scene each zone's named rooms mostly belong to, among scenes with a
+// name: the lowest of the most-naming scenes.
+std::map<std::uint32_t, std::uint32_t> MajorityScenes(
+    std::span<const std::string> area_names,
+    std::span<const SceneRoomNames> scenes) {
+  std::map<std::uint32_t, std::map<std::uint32_t, std::size_t>> counts;
+  for (const SceneRoomNames& scene : scenes) {
+    if (scene.scene >= area_names.size() || area_names[scene.scene].empty()) {
+      continue;
+    }
+    for (const AreaRoomName& room : scene.rooms) {
+      ++counts[room.zone][scene.scene];
+    }
+  }
+  std::map<std::uint32_t, std::uint32_t> majority;
+  for (const auto& [zone, by_scene] : counts) {
+    const auto most = std::ranges::max_element(
+        by_scene, [](const auto& left, const auto& right) {
+          return left.second < right.second ||
+                 (left.second == right.second && left.first > right.first);
+        });
+    majority.emplace(zone, most->first);
+  }
+  return majority;
+}
+
+}  // namespace
+
+Result<std::vector<std::string>> DecodeAreaNames(
+    std::span<const std::byte> table) {
+  const std::size_t halfwords = table.size() / kHalfBytes;
+  if (halfwords == 0) return std::unexpected("no area names");
+  const std::size_t count = source_bytes::Read(table, 0, kHalfBytes);
+  if (count == 0 || count > halfwords) {
+    return std::unexpected(
+        std::format("{} area names do not fit {} bytes", count, table.size()));
+  }
+  std::vector<std::string> names;
+  for (std::size_t scene = 0; scene < count; ++scene) {
+    const std::size_t offset =
+        source_bytes::Read(table, scene * kHalfBytes, kHalfBytes);
+    if (offset < count || offset >= halfwords) {
+      return std::unexpected(std::format(
+          "scene {}'s name offset {} is outside the names", scene, offset));
+    }
+    auto name =
+        DecodeAssetName(WithoutChunkSizes(table.subspan(offset * kHalfBytes)));
+    names.push_back(name && SemanticSlug(*name) ? *std::move(name)
+                                                : std::string());
+  }
+  return names;
+}
+
+Result<ZoneIdentities> NameZones(std::span<const ZoneRooms> zones,
+                                 std::span<const std::string> area_names,
+                                 std::span<const SceneRoomNames> scenes) {
+  const auto majority = MajorityScenes(area_names, scenes);
+  std::vector<const ZoneRooms*> ordered;
+  for (const ZoneRooms& zone : zones) ordered.push_back(&zone);
+  std::ranges::sort(ordered, {}, &ZoneRooms::zone);
+  ZoneIdentities identities;
+  std::set<std::string, std::less<>> taken;
+  for (const ZoneRooms* zone : ordered) {
+    ZoneIdentity identity{.id = {},
+                          .display_name = {},
+                          .legacy_zone = zone->zone,
+                          .dummy = !zone->has_rooms};
+    std::string slug;
+    const auto scene = majority.find(zone->zone);
+    if (identity.dummy) {
+      slug = std::format("{}{:03}", kUnused, zone->zone);
+    } else if (scene != majority.end()) {
+      identity.display_name = area_names[scene->second];
+      auto named = SemanticSlug(identity.display_name);
+      if (!named) {
+        return std::unexpected(
+            std::format("{}: {}", identity.display_name, named.error()));
+      }
+      slug = *std::move(named);
+    } else {
+      slug = std::format("{}{:03}", kUntitled, zone->zone);
+    }
+    std::string unique = slug;
+    for (std::size_t suffix = 2; taken.contains(unique); ++suffix) {
+      unique = std::format("{}-{}", slug, suffix);
+    }
+    taken.insert(unique);
+    identity.id = std::string(kZoneIdPrefix) + unique;
+    if (!identities.try_emplace(zone->zone, std::move(identity)).second) {
+      return std::unexpected(
+          std::format("zone {} is listed twice", zone->zone));
+    }
+  }
+  return identities;
+}
+
+std::vector<std::string> ZoneIdentitySources(
+    std::span<const DataStore::Entry> entries) {
+  std::vector<std::string> paths;
+  for (const DataStore::Entry& entry : entries) {
+    if (IsZoneFile(entry) || IsAreaMap(entry) ||
+        (entry.form == kRawForm && entry.path == kAreaNamesSource)) {
+      paths.push_back(entry.path);
+    }
+  }
+  std::ranges::sort(paths);
+  return paths;
+}
+
+Result<ZoneIdentities> ReadZoneIdentities(
+    const fs::path& root, std::span<const DataStore::Entry> entries) {
+  std::vector<ZoneRooms> zones;
+  std::vector<SceneRoomNames> scenes;
+  for (const DataStore::Entry& entry : entries) {
+    if (IsZoneFile(entry)) {
+      auto source = ReadSource(root, entry.path);
+      if (!source) return std::unexpected(source.error());
+      auto file = Content::DecodeZndFile(source->bytes);
+      if (!file) {
+        return std::unexpected(std::format("{}: {}", entry.path, file.error()));
+      }
+      zones.push_back(
+          {.zone = *Content::ZoneFileNumber(entry.path),
+           .has_rooms = std::ranges::any_of(file->rooms, [](const auto& read) {
+             return read.sector != 0 || read.bytes != 0;
+           })});
+    } else if (IsAreaMap(entry)) {
+      const auto scene = SceneOf(entry.path);
+      if (!scene) continue;
+      auto source = ReadSource(root, entry.path);
+      if (!source) return std::unexpected(source.error());
+      auto rooms = DecodeAreaRoomNames(source->bytes);
+      if (!rooms) {
+        return std::unexpected(
+            std::format("{}: {}", entry.path, rooms.error()));
+      }
+      scenes.push_back({.scene = *scene, .rooms = *std::move(rooms)});
+    }
+  }
+  // Without the map menu no area names a zone.
+  const bool has_menu = std::ranges::any_of(entries, [](const auto& entry) {
+    return entry.form == kRawForm && entry.path == kAreaNamesSource;
+  });
+  if (!has_menu) return NameZones(zones, {}, scenes);
+  auto menu = ReadSource(root, kAreaNamesSource);
+  if (!menu) return std::unexpected(menu.error());
+  if (menu->bytes.size() < kAreaNamesAt + kAreaNamesBytes) {
+    return std::unexpected(
+        std::format("{} is too short for mapNames", kAreaNamesSource));
+  }
+  auto names = DecodeAreaNames(
+      std::span(menu->bytes).subspan(kAreaNamesAt, kAreaNamesBytes));
+  if (!names) {
+    return std::unexpected(
+        std::format("{} mapNames: {}", kAreaNamesSource, names.error()));
+  }
+  return NameZones(zones, *names, scenes);
+}
+
+Result<std::optional<std::string>> RenameLegacyZones(const fs::path& root,
+                                                     std::string_view text,
+                                                     std::string_view path,
+                                                     std::string_view column,
+                                                     bool add_columns) {
+  auto records = Content::ParseCsv(text, path);
+  if (!records) return std::unexpected(records.error());
+  if (records->empty()) return std::nullopt;
+  std::vector<std::string>& header = records->front().fields;
+  const auto found = std::ranges::find(header, column);
+  if (found == header.end()) return std::nullopt;
+  const auto at = static_cast<std::size_t>(found - header.begin());
+  const bool add =
+      add_columns && std::ranges::find(header, kLegacyZone) == header.end();
+  std::optional<ZoneIdentities> zones;
+  bool changed = add;
+  for (Content::CsvRecord& record : *records | std::views::drop(1)) {
+    if (record.fields.size() <= at) continue;
+    const std::string legacy = record.fields[at];
+    auto file = Content::DiscPathOfFileId(Content::kZoneIdKind, legacy,
+                                          Content::kZndExtension);
+    const auto number =
+        file.has_value() ? Content::ZoneFileNumber(*file) : std::nullopt;
+    if (!number.has_value()) {
+      if (add) {
+        return std::unexpected(std::format(
+            "{} line {}: {} lacks legacy_zone and dummy, but {} is no zone "
+            "file's id",
+            path, record.line, column, legacy));
+      }
+      continue;
+    }
+    if (!zones.has_value()) {
+      auto start = StartRun(root);
+      if (!start) return std::unexpected(start.error());
+      auto identities = ReadZoneIdentities(root, start->entries);
+      if (!identities) return std::unexpected(identities.error());
+      zones = *std::move(identities);
+    }
+    const auto identity = zones->find(*number);
+    if (identity == zones->end()) {
+      return std::unexpected(std::format("{} line {}: {} is no extracted zone",
+                                         path, record.line, legacy));
+    }
+    record.fields[at] = identity->second.id;
+    if (add) {
+      const auto next = record.fields.begin() + static_cast<std::ptrdiff_t>(at);
+      record.fields.insert(next + 1,
+                           {std::to_string(*number),
+                            std::string(identity->second.dummy ? kYes : kNo)});
+    }
+    changed = true;
+  }
+  if (!changed) return std::nullopt;
+  if (add) {
+    header.insert(header.begin() + static_cast<std::ptrdiff_t>(at) + 1,
+                  {std::string(kLegacyZone), std::string(kDummy)});
+  }
+  std::vector<std::vector<std::string>> fields;
+  fields.reserve(records->size());
+  for (Content::CsvRecord& record : *records) {
+    fields.push_back(std::move(record.fields));
+  }
+  return Content::FormatCsv(fields);
+}
+
 }  // namespace VS::Extract

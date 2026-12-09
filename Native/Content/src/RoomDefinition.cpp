@@ -17,7 +17,6 @@
 #include "Content/CatalogTable.hpp"
 #include "Content/ConvertedZones.hpp"
 #include "Content/EnemyCatalog.hpp"
-#include "Content/FieldLocationCatalog.hpp"
 
 namespace VS::Content {
 namespace {
@@ -155,11 +154,7 @@ std::expected<RoomReferences, std::string> RoomReferencesOf(
   const ZoneRecord* home = nullptr;
   std::uint32_t home_zone = 0;
   for (const ZoneRecord& zone : catalogs.zones) {
-    const auto number = FieldZoneNumber(zone.id);
-    if (!number) {
-      return std::unexpected(
-          std::format("zone {} has no zone number", zone.id));
-    }
+    const std::uint32_t number = zone.legacy_zone;
     for (std::size_t slot = 0; slot < zone.rooms.size(); ++slot) {
       const std::string& room = zone.rooms[slot];
       if (room.empty()) continue;
@@ -169,14 +164,14 @@ std::expected<RoomReferences, std::string> RoomReferencesOf(
                         room, slot, kRoomSlotLimit));
       }
       const std::int64_t key =
-          RoomZoneRoomKey(*number, static_cast<std::uint32_t>(slot));
+          RoomZoneRoomKey(number, static_cast<std::uint32_t>(slot));
       if (auto bound = Bind(references, kRoomZoneRoomDomain, key, room);
           !bound) {
         return std::unexpected(bound.error());
       }
       if (room == room_id) {
         home = &zone;
-        home_zone = *number;
+        home_zone = number;
       }
     }
   }
@@ -327,11 +322,9 @@ std::expected<std::string, std::string> RoomDirectoryOf(
 }
 
 std::expected<std::string, std::string> RoomBoundImageDirectory(
-    std::string_view zone_id) {
-  auto location = ZoneTextureLocationOf(ZoneTextureId(zone_id, 0));
-  if (!location) {
-    return std::unexpected(std::format("'{}' is not a zone id", zone_id));
-  }
+    std::uint32_t legacy_zone) {
+  auto location = ZoneTextureLocationOf(ZoneTextureId(legacy_zone, 0));
+  if (!location) return std::unexpected(location.error());
   return std::format("{}/{}", location->directory, kRoomBoundDirectory);
 }
 

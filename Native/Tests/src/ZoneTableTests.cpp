@@ -102,18 +102,21 @@ content::ZndTemplate PatternTemplate(std::size_t seed, bool zeroed) {
 
 std::vector<content::ZoneRecord> SampleZones() {
   content::ZoneRecord first{
-      .id = "zone.map.zone009",
+      .id = "zone.wine-cellar",
+      .legacy_zone = 9,
       .music_id = 54,
       .rooms = {"room.map.map009", "", "room.map.map010"},
       .textures = {"image.zone.zone009.00", "image.zone.zone009.01"},
       .enemies = {}};
   for (std::size_t slot = 0; slot < 2; ++slot) {
     first.enemies.push_back(
-        {.id = content::ZoneEnemyId(first.id, slot),
+        {.id = content::ZoneEnemyId(first.legacy_zone, slot),
          .archetype = std::format("archetype.map.z009u{:02}", slot),
          .data = PatternTemplate(slot, slot == 1)});
   }
-  const content::ZoneRecord empty{.id = "zone.map.zone207",
+  const content::ZoneRecord empty{.id = "zone.yard-unused",
+                                  .legacy_zone = 207,
+                                  .dummy = true,
                                   .music_id = -1,
                                   .rooms = {},
                                   .textures = {},
@@ -164,12 +167,15 @@ std::vector<content::ZoneRecord> SourceEnemyZones(
     const auto source = Required(VS::Extract::ReadSource(root, entry.path));
     const auto decoded = Required(content::DecodeZndFile(source.bytes));
     content::ZoneRecord zone;
-    zone.id = Required(content::DiscFileId(content::kZoneIdKind, entry.path));
+    const auto number = content::ZoneFileNumber(entry.path);
+    REQUIRE(number.has_value());
+    zone.legacy_zone = number.value_or(0);
+    zone.id = content::LegacyZoneId(zone.legacy_zone);
     for (const auto& enemy : decoded.enemies) {
       const auto* file =
           Required(VS::Extract::ZoneFileRead(entries, enemy.zud, ".ZUD"));
       zone.enemies.push_back(
-          {.id = content::ZoneEnemyId(zone.id, zone.enemies.size()),
+          {.id = content::ZoneEnemyId(zone.legacy_zone, zone.enemies.size()),
            .archetype = Required(
                content::DiscFileId(content::kArchetypeIdKind, file->path)),
            .data = enemy.data});
@@ -444,7 +450,16 @@ TEST_CASE("Zone ids follow their disc paths", "[content-tables][znd]") {
       "'zone.map.zone009' is not a room id");
   CHECK(ErrorOf(content::DiscPathOfFileId("room", "room.map009", ".MPD")) ==
         "'room.map009' names no directory");
-  CHECK(content::ZoneEnemyId("zone.map.zone009", 3) == "enemy.map.zone009.03");
+}
+
+TEST_CASE("Zone files and compatibility ids follow the legacy zone number",
+          "[content-tables][znd]") {
+  CHECK(content::ZoneEnemyId(9, 3) == "enemy.map.zone009.03");
+  CHECK(content::ZoneFilePath(9) == "MAP/ZONE009.ZND");
+  CHECK(content::ZoneFileNumber("MAP/ZONE009.ZND") == 9U);
+  CHECK_FALSE(content::ZoneFileNumber("MAP/ZONE9.ZND").has_value());
+  CHECK_FALSE(content::ZoneFileNumber("MAP/ZONE256.ZND").has_value());
+  CHECK(content::LegacyZoneId(9) == "zone.map.zone009");
 }
 
 TEST_CASE("Zone tables round-trip every template byte",
@@ -453,8 +468,8 @@ TEST_CASE("Zone tables round-trip every template byte",
   CHECK(ReadBack(texts) == SampleZones());
   // The empty slot, the zeroed shield and the zeroed limb have no rows.
   const std::string& rooms = TextOf(texts, ZoneTable::kRooms);
-  CHECK(rooms.find("zone.map.zone009,1,") == std::string::npos);
-  CHECK(rooms.find("zone.map.zone009,2,room.map.map010") != std::string::npos);
+  CHECK(rooms.find("zone.wine-cellar,1,") == std::string::npos);
+  CHECK(rooms.find("zone.wine-cellar,2,room.map.map010") != std::string::npos);
   const std::string& parts = TextOf(texts, ZoneTable::kParts);
   CHECK(parts.find("enemy.map.zone009.00,shield.base,") != std::string::npos);
   CHECK(parts.find("enemy.map.zone009.01,shield.base,") == std::string::npos);
@@ -484,9 +499,10 @@ TEST_CASE("Direct enemy source fields round-trip every template byte",
           "[enemy-fields-import][znd]") {
   auto zones = SampleZones();
   auto other = zones.front();
-  other.id = "zone.map.zone001";
+  other.id = "zone.other";
+  other.legacy_zone = 1;
   for (std::size_t slot = 0; slot < other.enemies.size(); ++slot) {
-    other.enemies.at(slot).id = content::ZoneEnemyId(other.id, slot);
+    other.enemies.at(slot).id = content::ZoneEnemyId(other.legacy_zone, slot);
   }
   zones.push_back(std::move(other));
   const auto texts = CompleteFieldTexts(zones, ActionReader());
@@ -610,19 +626,19 @@ TEST_CASE("Zone tables name the row at fault", "[content-tables][znd]") {
     std::string_view error;
   };
   const std::vector<Refused> refusals{
-      {ZoneTable::kRooms, "zone.map.zone009,0,", "zone.map.zone010,0,",
+      {ZoneTable::kRooms, "zone.wine-cellar,0,", "zone.unknown,0,",
        "catalogs/world/zone-rooms.csv:2: column 'zone': no zone "
-       "'zone.map.zone010' in catalogs/world/zones.csv"},
-      {ZoneTable::kRooms, "zone.map.zone009,2,", "zone.map.zone009,3,",
+       "'zone.unknown' in catalogs/world/zones.csv"},
+      {ZoneTable::kRooms, "zone.wine-cellar,2,", "zone.wine-cellar,3,",
        "catalogs/world/zone-rooms.csv:3: column 'slot': 3 is past "
-       "zone.map.zone009's 3 room slots"},
-      {ZoneTable::kTextures, "zone.map.zone009,1,", "zone.map.zone009,2,",
-       "catalogs/world/zone-textures.csv: zone.map.zone009 has no texture 1"},
-      {ZoneTable::kEnemies, "zone.map.zone009,1,", "zone.map.zone009,0,",
-       "catalogs/enemies/zone-enemies.csv:3: column 'slot': zone.map.zone009 "
+       "zone.wine-cellar's 3 room slots"},
+      {ZoneTable::kTextures, "zone.wine-cellar,1,", "zone.wine-cellar,2,",
+       "catalogs/world/zone-textures.csv: zone.wine-cellar has no texture 1"},
+      {ZoneTable::kEnemies, "zone.wine-cellar,1,", "zone.wine-cellar,0,",
+       "catalogs/enemies/zone-enemies.csv:3: column 'slot': zone.wine-cellar "
        "already has a template in slot 0"},
-      {ZoneTable::kEnemies, "zone.map.zone009,1,", "zone.map.zone009,2,",
-       "catalogs/enemies/zone-enemies.csv: zone.map.zone009 has no template "
+      {ZoneTable::kEnemies, "zone.wine-cellar,1,", "zone.wine-cellar,2,",
+       "catalogs/enemies/zone-enemies.csv: zone.wine-cellar has no template "
        "1"},
       {ZoneTable::kLimbs, "enemy.map.zone009.01,1,", "enemy.map.zone009.02,1,",
        "catalogs/enemies/zone-enemy-limbs.csv:8: column 'enemy': no template "

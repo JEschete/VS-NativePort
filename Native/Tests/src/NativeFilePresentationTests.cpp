@@ -263,15 +263,15 @@ TEST_CASE("Native file summary refuses a location without a converted room",
   std::string error;
   SECTION("The zone tables must hold the saved zone") {
     fixture.MoveTo(kZone + 1U, kRoomSlot);
-    error = "the zone tables hold no zone.map.zone010";
+    error = "the zone tables hold no zone 10";
   }
   SECTION("The saved zone must have the saved slot") {
     fixture.MoveTo(kZone, static_cast<std::uint16_t>(kZoneSlots));
-    error = "zone.map.zone009 has no room slot 6";
+    error = "zone.untitled-009 has no room slot 6";
   }
   SECTION("The saved slot must hold a room") {
     fixture.MoveTo(kZone, kRoomSlot - 1U);
-    error = "zone.map.zone009 room slot 4 is empty";
+    error = "zone.untitled-009 room slot 4 is empty";
   }
   SECTION("The room must read from its conversion") { remove_room = true; }
   fixture.Open();

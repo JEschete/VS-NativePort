@@ -12,9 +12,9 @@ the generated one.
 
 | Column | Rules |
 |---|---|
-| `id` | `location.<room id without its kind>`: the location leading to `room.workers-breakroom` is `location.workers-breakroom`. Version 2 names rooms by semantic id ([§6.3](ROOMS.md#63-rooms-mpd--room-json--gltf-198)); the conversion renames a version 1 table's disc-file ids (`room.map.map027`, `location.map.map027`) in place and keeps its other edits. |
+| `id` | `location.<room id without its kind>`: the location leading to `room.workers-breakroom` is `location.workers-breakroom`. Version 2 names rooms by semantic id ([§6.3](ROOMS.md#63-rooms-mpd--room-json--gltf-198)); the conversion renames a version 1 table's disc-file ids (`room.map.map027`, `location.map.map027`) in place and keeps its other edits; version 3 likewise renames `zone.map.zone009` zone ids. |
 | `location` | 0-511, unique. Doors, teleports and events name it, and the save's visited-room flags keep its bit (16 words, so the save format is unchanged). A number without a row leads nowhere. |
-| `zone` | A zone of `zones.csv` ([§6.9](ZONES.md#69-zones-znd--csv-tables-199-517)) whose id ends in its zone number, at most 255. |
+| `zone` | A zone of `zones.csv` ([§6.9](ZONES.md#69-zones-znd--csv-tables-199-517)) by id; its `legacy_zone`, at most 255, is the zone number the game stores. |
 | `room` | A room of that zone's room table (`zone-rooms.csv`) in a slot of at most 255. No two locations lead to the same room. |
 | `map_completion` | `counted` or `not-counted`. |
 
@@ -51,11 +51,11 @@ Python `random.Random("62:field-locations:1").sample(rows, 5)` over the converte
 
 | Record | Values | Meaning and edit intent |
 |---|---|---|
-| `location.untitled-212` | 212; `zone.map.zone019`, slot 0; not counted | The only room of a one-room zone. Counting it raises the total to 362, so every share is computed over 362. |
-| `location.wine-magnates-chambers` | 15; `zone.map.zone009`, slot 6; counted | A room of zone 9, the zone of the first save point. Marking it `not-counted` removes it from every share. |
-| `location.lead-sprinkler` | 399; `zone.map.zone056`, slot 17; counted | One of the highest counted locations; the highest is 411. |
-| `location.those-who-fear-the-light` | 144; `zone.map.zone030`, slot 5; counted | Moving it to another slot of zone 30 must name a room that zone's table holds. |
-| `location.the-washing-womans-way` | 229; `zone.map.zone048`, slot 9; counted | Changing its `location` moves its visited bit, so saves that visited it no longer count it. |
+| `location.untitled-212` | 212; `zone.untitled-019`, slot 0; not counted | The only room of a one-room zone. Counting it raises the total to 362, so every share is computed over 362. |
+| `location.wine-magnates-chambers` | 15; `zone.wine-cellar`, slot 6; counted | A room of zone 9, the zone of the first save point. Marking it `not-counted` removes it from every share. |
+| `location.lead-sprinkler` | 399; `zone.iron-maiden-b2`, slot 17; counted | One of the highest counted locations; the highest is 411. |
+| `location.those-who-fear-the-light` | 144; `zone.temple-of-kiltia`, slot 5; counted | Moving it to another slot of zone 30 must name a room that zone's table holds. |
+| `location.the-washing-womans-way` | 229; `zone.undercity-west-2`, slot 9; counted | Changing its `location` moves its visited bit, so saves that visited it no longer count it. |
 
 Edits are validated through the schema, the catalog's checks and the map, save, score, clear and ending tests. No
 controller run has used an edited table yet.

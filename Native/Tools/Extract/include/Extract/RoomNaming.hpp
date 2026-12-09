@@ -94,4 +94,68 @@ using RenamedRoomRow = std::function<void(
 RenameLegacyRooms(const std::filesystem::path& root, std::string_view text,
                   std::string_view path, const RenamedRoomRow& renamed);
 
+// Semantic zone ids (#199): each MAP\ZONEnnn.ZND is named zone.<slug> after
+// the area (the map menu's scene name in MENU5.PRG's mapNames) whose area map
+// names most of the zone's rooms, zone.wine-cellar for ZONE009; a tie goes to
+// the lowest scene, and a scene without a name names no zone. A zone with
+// rooms no area map names is zone.untitled-<nnn>; a zone with no room is
+// zone.unused-<nnn> and dummy content. A repeated id takes the next free -2,
+// -3 suffix in zone order. The zone number stays the zone's legacy_zone.
+inline constexpr std::string_view kAreaNamesSource = "MENU/MENU5.PRG";
+
+// The area names mapNames holds, by scene: a halfword offset per scene (the
+// first is also the scene count), then the names as game text. A scene whose
+// name is empty or not plain text has an empty name.
+[[nodiscard]] std::expected<std::vector<std::string>, std::string>
+DecodeAreaNames(std::span<const std::byte> table);
+
+// The rooms scene `scene`'s area map (SMALL/SCENnnn.ARM; DUMMY.ARM is scene
+// 0) names.
+struct SceneRoomNames {
+  std::uint32_t scene = 0;
+  std::vector<AreaRoomName> rooms;
+};
+
+// A zone file: its number and whether any of its room slots loads a room.
+struct ZoneRooms {
+  std::uint32_t zone = 0;
+  bool has_rooms = false;
+};
+
+struct ZoneIdentity {
+  std::string id;            // zone.wine-cellar
+  std::string display_name;  // Wine Cellar; empty when untitled or unused
+  std::uint32_t legacy_zone = 0;
+  bool dummy = false;
+  bool operator==(const ZoneIdentity&) const = default;
+};
+// By zone number.
+using ZoneIdentities = std::map<std::uint32_t, ZoneIdentity>;
+
+[[nodiscard]] std::expected<ZoneIdentities, std::string> NameZones(
+    std::span<const ZoneRooms> zones, std::span<const std::string> area_names,
+    std::span<const SceneRoomNames> scenes);
+
+// NameZones over the extracted files: every raw MAP/ZONE*.ZND, the area maps
+// and MENU5.PRG's area names (none when MENU5.PRG is not extracted).
+[[nodiscard]] std::expected<ZoneIdentities, std::string> ReadZoneIdentities(
+    const std::filesystem::path& root,
+    std::span<const Content::DataStore::Entry> entries);
+
+// The raw files ReadZoneIdentities reads, in path order: every zone, every
+// area map and MENU5.PRG.
+[[nodiscard]] std::vector<std::string> ZoneIdentitySources(
+    std::span<const Content::DataStore::Entry> entries);
+
+// The CSV `text` (read from `path`) with every zone id the file suggests
+// (zone.map.zone009, what version 18 tables hold) in its `column` replaced
+// by the zone's semantic id. With `add_columns` (the zones table, whose
+// `column` is its id) the legacy_zone and dummy columns a table without them
+// lacks follow `column`. Nothing when nothing changes; the extracted files
+// under `root` are read only when a cell names a legacy id.
+[[nodiscard]] std::expected<std::optional<std::string>, std::string>
+RenameLegacyZones(const std::filesystem::path& root, std::string_view text,
+                  std::string_view path, std::string_view column,
+                  bool add_columns);
+
 }  // namespace VS::Extract

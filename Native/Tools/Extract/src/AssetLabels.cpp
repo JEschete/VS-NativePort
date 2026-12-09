@@ -182,6 +182,7 @@ struct LabelIndex {
   std::map<std::string, std::string, std::less<>> results;
   // Each named room's area-map name, by room id.
   std::map<std::string, std::string, std::less<>> rooms;
+  std::map<std::string, std::string, std::less<>> zones;
   NameMap ids;
   NameMap weapons;
   NameMap shields;
@@ -221,6 +222,10 @@ struct LabelIndex {
   std::string Result(std::string_view id) const {
     const auto found = results.find(id);
     return found == results.end() ? std::string(id) : found->second;
+  }
+  std::string Zone(std::string_view id) const {
+    const auto found = zones.find(id);
+    return found == zones.end() ? std::format("Zone {}", id) : found->second;
   }
   std::string Room(std::string_view id) const {
     const auto found = rooms.find(id);
@@ -265,13 +270,20 @@ Check LoadLimbNames(const fs::path& root, const RunStart& run,
   return {};
 }
 
-Check IndexRooms(const fs::path& root, const RunStart& run, LabelIndex& names) {
+Check IndexWorld(const fs::path& root, const RunStart& run, LabelIndex& names) {
   auto rooms = ReadRoomIdentities(root, run.entries);
   if (!rooms) return std::unexpected(rooms.error());
   for (auto& [file, room] : *rooms) {
     if (!room.display_name.empty()) {
       names.sources[file].insert(room.display_name);
       names.rooms.emplace(std::move(room.id), std::move(room.display_name));
+    }
+  }
+  auto zones = ReadZoneIdentities(root, run.entries);
+  if (!zones) return std::unexpected(zones.error());
+  for (auto& [number, zone] : *zones) {
+    if (!zone.display_name.empty()) {
+      names.zones.emplace(std::move(zone.id), std::move(zone.display_name));
     }
   }
   return {};
@@ -487,7 +499,7 @@ std::string RowLabel(const Table& table, std::size_t row,
                        table.Cell(row, "part"),
                        names.Item(table.Number(row, "item_id")));
   }
-  if (kind == "zones") return "Zone " + table.Cell(row, "id");
+  if (kind == "zones") return names.Zone(table.Cell(row, "id"));
   if (kind == "zone-rooms") return names.Room(table.Cell(row, "room"));
   if (kind == "zone-textures") return "Texture " + table.Cell(row, "image");
   if (kind == kKinds) {
@@ -518,7 +530,7 @@ std::string RowLabel(const Table& table, std::size_t row,
 
 // The caption earlier versions generated for a row whose RowLabel has since
 // changed (material rules once showed category numbers, limbs no body part,
-// rooms no area-map name), or empty.
+// rooms no area-map name, zones their file's id), or empty.
 std::string RetiredRowLabel(const Table& table, std::size_t row,
                             const LabelIndex& names) {
   const std::string_view kind = table.spec->name;
@@ -527,6 +539,10 @@ std::string RetiredRowLabel(const Table& table, std::size_t row,
                        table.Number(row, "limb"));
   }
   if (kind == "zone-rooms") return "Room " + table.Cell(row, "room");
+  if (kind == "zones") {
+    return "Zone " + Content::LegacyZoneId(static_cast<std::uint32_t>(
+                         table.Number(row, "legacy_zone")));
+  }
   if (!kind.ends_with("-materials") || kind == "combination-shield-materials") {
     return {};
   }
@@ -948,7 +964,7 @@ std::expected<AssetLabelReport, std::string> LabelNativeAssets(
   if (auto limbs = LoadLimbNames(root, run, names); !limbs) {
     return std::unexpected(limbs.error());
   }
-  if (auto rooms = IndexRooms(root, run, names); !rooms) {
+  if (auto rooms = IndexWorld(root, run, names); !rooms) {
     return std::unexpected(rooms.error());
   }
   if (auto enemies = IndexEnemies(*tables, names); !enemies) {

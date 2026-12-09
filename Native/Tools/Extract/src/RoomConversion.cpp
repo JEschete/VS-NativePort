@@ -76,25 +76,23 @@ struct Catalogs {
   // actions by the executable and tiled backgrounds by their FAR file. A
   // room's enemies come from the enemy catalogs, its templates from its zone.
   std::map<std::string, std::string, std::less<>> sources;
-  // The zone whose room table holds each room.
-  std::map<std::string, std::string, std::less<>> zone_of;
+  // The zone whose room table holds each room: its id and number.
+  std::map<std::string, std::pair<std::string, std::uint32_t>, std::less<>>
+      zone_of;
 };
 
-Result<void> AddZoneSources(Catalogs& catalogs) {
+void AddZoneSources(Catalogs& catalogs) {
   for (const Content::ZoneRecord& zone : catalogs.zones) {
-    auto znd = Content::DiscPathOfFileId(Content::kZoneIdKind, zone.id,
-                                         Content::kZndExtension);
-    if (!znd) return std::unexpected(znd.error());
+    const std::string znd = Content::ZoneFilePath(zone.legacy_zone);
     for (const std::string& room : zone.rooms) {
       if (room.empty()) continue;
-      catalogs.sources.emplace(room, *znd);
-      catalogs.zone_of.emplace(room, zone.id);
+      catalogs.sources.emplace(room, znd);
+      catalogs.zone_of.emplace(room, std::pair(zone.id, zone.legacy_zone));
     }
     for (const std::string& image : zone.textures) {
-      catalogs.sources.emplace(image, *znd);
+      catalogs.sources.emplace(image, znd);
     }
   }
-  return {};
 }
 
 Result<Catalogs> LoadCatalogs(const fs::path& root,
@@ -108,9 +106,7 @@ Result<Catalogs> LoadCatalogs(const fs::path& root,
         "the zone tables: {} (convert the zones first)", zones.error()));
   }
   catalogs.zones = std::move(*zones);
-  if (auto added = AddZoneSources(catalogs); !added) {
-    return std::unexpected(added.error());
-  }
+  AddZoneSources(catalogs);
   // Without an item table no room may name an item.
   if (fs::exists(root / Platform::Utf8Path(Content::kItemTablePath))) {
     auto text = ReadText(root, Content::kItemTablePath);
@@ -171,31 +167,29 @@ class ZoneCache {
  public:
   explicit ZoneCache(fs::path root) : root_(std::move(root)) {}
 
-  Result<const ZoneTextures*> Of(std::string_view zone_id) {
-    if (const auto found = zones_.find(zone_id); found != zones_.end()) {
+  Result<const ZoneTextures*> Of(std::uint32_t legacy_zone) {
+    if (const auto found = zones_.find(legacy_zone); found != zones_.end()) {
       return &found->second;
     }
-    auto path = Content::DiscPathOfFileId(Content::kZoneIdKind, zone_id,
-                                          Content::kZndExtension);
-    if (!path) return std::unexpected(path.error());
-    auto source = ReadSource(root_, *path);
+    const std::string path = Content::ZoneFilePath(legacy_zone);
+    auto source = ReadSource(root_, path);
     if (!source) return std::unexpected(source.error());
     auto file = Content::DecodeZndFile(source->bytes);
     if (!file) {
-      return std::unexpected(std::format("{}: {}", *path, file.error()));
+      return std::unexpected(std::format("{}: {}", path, file.error()));
     }
     auto textures = Content::RoomZoneTexturesOf(*file);
     if (!textures) {
-      return std::unexpected(std::format("{}: {}", *path, textures.error()));
+      return std::unexpected(std::format("{}: {}", path, textures.error()));
     }
     ZoneTextures zone{.file = *std::move(file),
                       .textures = *std::move(textures)};
-    return &zones_.emplace(std::string(zone_id), std::move(zone)).first->second;
+    return &zones_.emplace(legacy_zone, std::move(zone)).first->second;
   }
 
  private:
   fs::path root_;
-  std::map<std::string, ZoneTextures, std::less<>> zones_;
+  std::map<std::uint32_t, ZoneTextures> zones_;
 };
 
 // Every string room.json holds, wherever it is.
@@ -237,7 +231,7 @@ Result<std::vector<SourceDependency>> DependenciesOf(
 
 // A zone's preview image of page TIM `image` through palette word `clut`.
 struct BoundImage {
-  std::string zone;
+  std::uint32_t zone = 0;  // the zone's legacy_zone
   std::uint32_t image = 0;
   std::uint16_t clut = 0;
   auto operator<=>(const BoundImage&) const = default;
@@ -347,12 +341,13 @@ Result<ConvertedRoom> ConvertRoom(const SourceFile& source,
   Content::RoomGeometryGltfSpec spec;
   const auto zone = catalogs.zone_of.find(id);
   if (zone != catalogs.zone_of.end()) {
-    auto cached = context.zones.Of(zone->second);
+    const std::uint32_t legacy_zone = zone->second.second;
+    auto cached = context.zones.Of(legacy_zone);
     if (!cached) return std::unexpected(cached.error());
     textures = (*cached)->textures;
-    auto bound = Content::RoomBoundImageDirectory(zone->second);
+    auto bound = Content::RoomBoundImageDirectory(legacy_zone);
     if (!bound) return std::unexpected(bound.error());
-    spec.image_uri = [&room, zone_id = zone->second,
+    spec.image_uri = [&room, zone_id = legacy_zone,
                       uri = UpToRoot(room.directory) + *bound](
                          std::uint32_t image, std::uint16_t clut) {
       room.bound.insert({.zone = zone_id, .image = image, .clut = clut});
@@ -422,7 +417,8 @@ Result<BoundFiles> BoundImagesOf(std::span<ConvertedRoom> rooms,
     auto png =
         Content::RoomBoundImagePng((*zone)->file, image.image, image.clut);
     if (!png) {
-      return std::unexpected(std::format("{}: {}", image.zone, png.error()));
+      return std::unexpected(std::format(
+          "{}: {}", Content::ZoneFilePath(image.zone), png.error()));
     }
     auto directory = Content::RoomBoundImageDirectory(image.zone);
     if (!directory) return std::unexpected(directory.error());
@@ -498,7 +494,7 @@ Result<void> CheckZoneRooms(const Catalogs& catalogs,
       return std::unexpected(std::format(
           "{} names room {}, which is no room file's id (VS.Extract authoring "
           "upgrades older room ids)",
-          zone, room));
+          zone.first, room));
     }
   }
   return {};

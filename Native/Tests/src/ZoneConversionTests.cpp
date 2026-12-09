@@ -551,8 +551,8 @@ void CheckEditedTemplate(const ModelRoot& root, const Bytes& source) {
 
 void CheckEditedRoom(const ModelRoot& root) {
   EditTable(root, ZoneTable::kRooms,
-            std::format("zone.map.zone001,2,{}", kSmallRoomId),
-            std::format("zone.map.zone001,2,{}", kRoomId));
+            std::format("zone.untitled-001,2,{}", kSmallRoomId),
+            std::format("zone.untitled-001,2,{}", kRoomId));
   const auto zone = content::DecodeZndFile(Loaded(root));
   REQUIRE(zone.has_value());
   CHECK(zone->rooms.at(2) ==
@@ -583,17 +583,17 @@ void CheckRefusedLoads(const ModelRoot& root) {
   EditTable(root, ZoneTable::kRooms, std::format(",{}\n", kRoomId),
             ",room.untitled-999\n");
   CHECK(ErrorOf(Load(root)) ==
-        "zone.map.zone001 room slot 0: no mpd-room output is "
+        "zone.untitled-001 room slot 0: no mpd-room output is "
         "room.untitled-999 (run VS.Extract rooms <dir>)");
   EditTable(root, ZoneTable::kRooms, ",room.untitled-999\n",
             std::format(",{}\n", kRoomId));
-  EditTable(root, ZoneTable::kZones, "zone.map.zone001,7,",
-            "zone.map.zone001,x,");
+  EditTable(root, ZoneTable::kZones, "zone.untitled-001,1,no,7,",
+            "zone.untitled-001,1,no,x,");
   CHECK(ErrorOf(Load(root)) ==
         "catalogs/world/zones.csv:2: column 'music_id': 'x' is not a decimal "
         "integer");
-  EditTable(root, ZoneTable::kZones, "zone.map.zone001,x,",
-            "zone.map.zone001,7,");
+  EditTable(root, ZoneTable::kZones, "zone.untitled-001,1,no,x,",
+            "zone.untitled-001,1,no,7,");
   // An image from another conversion of the zone.
   const fs::path sidecar =
       root.Root() / "textures" / "zone" / "ZONE001" / "00.image.json";
@@ -605,7 +605,7 @@ void CheckRefusedLoads(const ModelRoot& root) {
   stale.at(at) = stale.at(at) == '0' ? '1' : '0';
   WriteText(sidecar, stale);
   CHECK(ErrorOf(Load(root)) ==
-        "zone.map.zone001: image.map.zone001.00 does not match its "
+        "zone.untitled-001: image.map.zone001.00 does not match its "
         "conversion manifest");
   WriteText(sidecar, text);
 }
@@ -641,7 +641,7 @@ void CheckLiveReads(const ModelRoot& root, const Bytes& source) {
        .asset = {}});
   INFO(ErrorOf(live));
   REQUIRE(live.has_value());
-  CHECK((*live)->id == "zone.map.zone001");
+  CHECK((*live)->id == "zone.untitled-001");
   CheckLiveZone(**live, Required(content::DecodeZndFile(source)));
   CHECK_FALSE(content::ReadLiveConvertedZone(
                   {.sector = kRoomSector, .bytes = 3000, .asset = {}})
@@ -828,8 +828,7 @@ TEST_CASE(
 }
 
 TEST_CASE("Zone texture ids name their image files", "[content-tables][znd]") {
-  CHECK(content::ZoneTextureId("zone.map.zone009", 3) ==
-        "image.map.zone009.03");
+  CHECK(content::ZoneTextureId(9, 3) == "image.map.zone009.03");
   const auto location = content::ZoneTextureLocationOf("image.map.zone009.03");
   REQUIRE(location.has_value());
   CHECK(*location ==
@@ -852,7 +851,7 @@ TEST_CASE("ZND zones convert to tables that load as their bytes",
   CHECK(Loaded(root) == source);
   const std::string enemies = ReadText(TableFile(root, ZoneTable::kEnemies));
   CHECK(enemies.contains(
-      std::format("{},zone.map.zone001,0,{},", kEnemyId, kArchetypeId)));
+      std::format("{},zone.untitled-001,0,{},", kEnemyId, kArchetypeId)));
   CHECK(fs::exists(root.Root() / "textures/zone/ZONE001/00.png"));
   // Two forced conversions write the same files.
   const auto before = OutputFiles(root);
@@ -1114,11 +1113,11 @@ TEST_CASE("A zone's room slots name their converted rooms",
   CHECK(content::ZoneSlotRoomId(store, 1, 0) == kRoomId);
   CHECK(content::ZoneSlotRoomId(store, 1, 2) == kSmallRoomId);
   CHECK(ErrorOf(content::ZoneSlotRoomId(store, 1, 1)) ==
-        "zone.map.zone001 room slot 1 is empty");
+        "zone.untitled-001 room slot 1 is empty");
   CHECK(ErrorOf(content::ZoneSlotRoomId(store, 1, 3)) ==
-        "zone.map.zone001 has no room slot 3");
+        "zone.untitled-001 has no room slot 3");
   CHECK(ErrorOf(content::ZoneSlotRoomId(store, 2, 0)) ==
-        "the zone tables hold no zone.map.zone002");
+        "the zone tables hold no zone 2");
 }
 
 TEST_CASE("The zone converter names the read it cannot resolve",
@@ -1270,14 +1269,58 @@ TEST_CASE("Zone room tables that name rooms by disc file upgrade to room ids",
   if (!upgraded) FAIL(upgraded.error());
   CHECK(ReadText(rooms) ==
         "zone,display_name,slot,room\n"
-        "zone.map.zone001,Room room.untitled-001,0,room.untitled-001\n"
-        "zone.map.zone001,Cellar,2,room.untitled-002\n");
+        "zone.untitled-001,Room room.untitled-001,0,room.untitled-001\n"
+        "zone.untitled-001,Cellar,2,room.untitled-002\n");
   CHECK(Loaded(root) == source);
   // A disc file the data does not hold names no room.
   WriteText(rooms, "zone,slot,room\nzone.map.zone001,0,room.map.map009\n");
   CHECK(ErrorOf(extract::UpgradeZoneAuthoring(root.Root())) ==
         "catalogs/world/zone-rooms.csv line 2: room.map.map009 is no "
         "extracted room");
+}
+
+namespace {
+// Rewrites zone 1's zones and zone-rooms tables as version 18 wrote them:
+// named by disc file, without the legacy_zone and dummy columns.
+void RecordDiscFileZones(const fs::path& zones, const fs::path& rooms) {
+  const auto replace = [](std::string text, std::string_view from,
+                          std::string_view to) {
+    const std::size_t at = text.find(from);
+    REQUIRE(at != std::string::npos);
+    if (at != std::string::npos) text.replace(at, from.size(), to);
+    return text;
+  };
+  std::string legacy = replace(ReadText(zones), ",legacy_zone,dummy", "");
+  legacy = replace(replace(legacy, ",1,no,", ","), "zone.untitled-001,",
+                   "zone.map.zone001,");
+  WriteText(zones, legacy);
+  WriteText(rooms, replace(ReadText(rooms), "zone.untitled-001,",
+                           "zone.map.zone001,"));
+}
+}  // namespace
+
+// Version 18 named each zone by its disc file and had no legacy_zone or dummy
+// column; the upgrade names zones by their semantic id.
+TEST_CASE("Zone tables that name zones by disc file upgrade to zone ids",
+          "[zone-authoring][content-tables][znd]") {
+  const Bytes source = Encoded(SampleZone());
+  const ModelRoot root(ZoneSources(source));
+  RecordArchetype(root.Root());
+  REQUIRE(Convert(root).converted == 1);
+  const fs::path zones = TableFile(root, ZoneTable::kZones);
+  const fs::path rooms = TableFile(root, ZoneTable::kRooms);
+  const std::string current = ReadText(zones);
+  const std::string edited = ReadText(rooms);
+  RecordDiscFileZones(zones, rooms);
+  const auto upgraded = extract::UpgradeZoneAuthoring(root.Root());
+  if (!upgraded) FAIL(upgraded.error());
+  CHECK(ReadText(zones) == current);
+  CHECK(ReadText(rooms) == edited);
+  CHECK(Loaded(root) == source);
+  // A second upgrade changes nothing.
+  REQUIRE(extract::UpgradeZoneAuthoring(root.Root()).has_value());
+  CHECK(ReadText(zones) == current);
+  CHECK(ReadText(rooms) == edited);
 }
 
 namespace {
@@ -1308,10 +1351,14 @@ std::vector<extract::SourceFile> FieldLocationZoneSources() {
 // marks the field locations converted by that version.
 void RecordDiscFileLocations(const ModelRoot& root, const fs::path& table,
                              std::string legacy) {
-  for (std::size_t at = legacy.find("untitled-00"); at != std::string::npos;
-       at = legacy.find("untitled-00")) {
-    legacy.replace(at, std::string_view("untitled-00").size(), "map.map00");
-  }
+  const auto rename = [&legacy](std::string_view from, std::string_view to) {
+    for (std::size_t at = legacy.find(from); at != std::string::npos;
+         at = legacy.find(from)) {
+      legacy.replace(at, from.size(), to);
+    }
+  };
+  rename("room.untitled-00", "room.map.map00");
+  rename("zone.untitled-001", "zone.map.zone001");
   WriteText(table, legacy);
   auto manifest = Required(content::LoadConversionManifest(root.Root()));
   REQUIRE(manifest.has_value());
@@ -1334,7 +1381,7 @@ TEST_CASE("Field locations that name rooms by disc file upgrade to room ids",
   const std::string converted = ReadText(table);
   const std::string_view caption = "Location 1 (zone 1 room 2)";
   REQUIRE(converted.contains(
-      std::format("location.untitled-002,{},1,zone.map.zone001,"
+      std::format("location.untitled-002,{},1,zone.untitled-001,"
                   "room.untitled-002,",
                   caption)));
   std::string edited = converted;

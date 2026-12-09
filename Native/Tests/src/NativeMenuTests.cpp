@@ -290,7 +290,7 @@ struct MenuContentFixture {
       catalog.locations.push_back(
           {.id = VS::Content::FieldLocationIdentity(room),
            .location = static_cast<std::uint16_t>(catalog.locations.size()),
-           .zone = VS::test_support::SampleZoneId(zone),
+           .zone = VS::test_support::NamedZoneId(root, zone),
            .room = room,
            .zone_number = zone,
            .room_slot = 0,

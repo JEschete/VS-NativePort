@@ -118,6 +118,20 @@ std::expected<std::string, std::string> RenameRooms(const fs::path& root,
   return renamed->value_or(text);
 }
 
+// Version 18 names each zone by its file (zone.map.zone009) and its zones
+// table has no legacy_zone or dummy column; later versions name zones by
+// their semantic id (RoomNaming.hpp).
+std::expected<std::string, std::string> RenameZones(const fs::path& root,
+                                                    Content::ZoneTable table,
+                                                    const std::string& text,
+                                                    std::string_view path) {
+  const bool zones = table == Content::ZoneTable::kZones;
+  auto renamed =
+      RenameLegacyZones(root, text, path, zones ? "id" : "zone", zones);
+  if (!renamed) return std::unexpected(renamed.error());
+  return renamed->value_or(text);
+}
+
 std::expected<void, std::string> PrepareFiles(const fs::path& root,
                                               Texts& pending,
                                               ZoneAuthoringReport& report) {
@@ -142,9 +156,11 @@ std::expected<void, std::string> PrepareFiles(const fs::path& root,
     const auto path = Content::ZoneTablePath(table);
     auto text = TableText(root, table, kinds, pending);
     if (!text) return std::unexpected(text.error());
-    std::string current = *text;
+    auto zoned = RenameZones(root, table, *text, path);
+    if (!zoned) return std::unexpected(zoned.error());
+    std::string current = *std::move(zoned);
     if (table == Content::ZoneTable::kRooms) {
-      auto renamed = RenameRooms(root, *text, path);
+      auto renamed = RenameRooms(root, current, path);
       if (!renamed) return std::unexpected(renamed.error());
       current = *std::move(renamed);
     }
@@ -238,7 +254,8 @@ std::expected<ZoneAuthoringReport, std::string> UpgradeZoneAuthoring(
       // the class and affinity storage columns, version 11 hexadecimal
       // names, version 12 numeric sub_type kinds without the enemy-kinds
       // table, version 13 numeric gem effects, version 14 numeric part
-      // categories and version 15 rooms named by their disc file; all
+      // categories, version 15 rooms named by their disc file and version 18
+      // zones named by their file without legacy_zone and dummy; all
       // upgrade in place.
       if (found->second < 1 ||
           found->second > Content::kZndTableConverterVersion) {

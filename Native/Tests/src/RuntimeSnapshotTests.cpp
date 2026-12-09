@@ -153,7 +153,7 @@ std::string FixtureLocations(const std::filesystem::path& root) {
   Content::FieldLocationCatalog catalog;
   catalog.locations.push_back({.id = Content::FieldLocationIdentity(room),
                                .location = 0,
-                               .zone = VS::test_support::SampleZoneId(9),
+                               .zone = VS::test_support::NamedZoneId(root, 9),
                                .room = room,
                                .zone_number = 9,
                                .room_slot = 0,
@@ -1029,15 +1029,15 @@ TEST_CASE("Runtime validation refuses a location without a converted room",
   std::string error;
   SECTION("The zone tables must hold the saved zone") {
     state.location.zone = 13;
-    error = "the zone tables hold no zone.map.zone013";
+    error = "the zone tables hold no zone 13";
   }
   SECTION("The saved zone must have the saved slot") {
     state.location.room = 2;
-    error = "zone.map.zone009 has no room slot 2";
+    error = "zone.untitled-009 has no room slot 2";
   }
   SECTION("The saved slot must hold a room") {
     state.location.room = 1;
-    error = "zone.map.zone009 room slot 1 is empty";
+    error = "zone.untitled-009 room slot 1 is empty";
   }
   SECTION("The room must read from its conversion") {
     error = VS::test_support::NamedRoomJson(fixture.content.root, kZone9Room);

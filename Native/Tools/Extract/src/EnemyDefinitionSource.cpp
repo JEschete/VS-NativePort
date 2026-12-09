@@ -457,9 +457,9 @@ ReadEnemySourceRecords(const SourceFile& source, std::uint32_t zone_index,
   if (!original) return std::unexpected(source.path + ": " + original.error());
   auto enemies = DecodeZoneEnemyRecords(source.path, *original, files);
   if (!enemies) return std::unexpected(enemies.error());
-  auto id = Content::DiscFileId(Content::kZoneIdKind, source.path);
-  if (!id) return std::unexpected(id.error());
-  const Content::ZoneRecord zone{.id = std::move(*id),
+  // Import-only rows: the zone column holds the zone file's legacy id.
+  const Content::ZoneRecord zone{.id = Content::LegacyZoneId(zone_index),
+                                 .legacy_zone = zone_index,
                                  .rooms = {},
                                  .textures = {},
                                  .enemies = std::move(*enemies)};

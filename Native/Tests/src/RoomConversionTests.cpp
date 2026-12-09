@@ -545,7 +545,7 @@ TEST_CASE("Converted rooms load in place of their room files",
   // Each room reads back and encodes the file it came from.
   const auto room = Required(content::LoadConvertedRoom(store, kRoomId));
   CHECK(room->id == kRoomId);
-  CHECK(room->zone == "zone.map.zone001");
+  CHECK(room->zone == "zone.untitled-001");
   CHECK(RoomBytes(room->room) == RoomBytes(SampleRoom()));
   const auto placeholder =
       Required(content::LoadConvertedRoom(store, kPlaceholderId));
@@ -815,6 +815,76 @@ TEST_CASE("Rooms take the first name of their placements, numbered if repeated",
   REQUIRE(file != nullptr);
   CHECK(*file == "MAP/MAP002.MPD");
   CHECK(extract::RoomFileOf(identities, "room.map.map002") == nullptr);
+}
+
+namespace {
+// mapNames' layout: a halfword offset per scene, the first also the scene
+// count, then each name as terminated game text on a halfword boundary.
+Bytes AreaNames(std::span<const std::string_view> names) {
+  std::vector<Bytes> texts;
+  for (const std::string_view name : names) {
+    Bytes text =
+        name.empty()
+            ? Bytes{}
+            : Required(content::EncodeGameText(name, "test.area-name"));
+    if (text.empty() || text.back() != std::byte{0xE7}) {
+      text.push_back(std::byte{0xE7});
+    }
+    if (text.size() % 2 != 0) text.push_back(std::byte{});
+    texts.push_back(std::move(text));
+  }
+  Bytes bytes;
+  std::size_t offset = names.size();
+  for (const Bytes& text : texts) {
+    PutLittle(bytes, static_cast<std::uint32_t>(offset), 2);
+    offset += text.size() / 2;
+  }
+  for (const Bytes& text : texts) {
+    bytes.insert(bytes.end(), text.begin(), text.end());
+  }
+  return bytes;
+}
+}  // namespace
+
+TEST_CASE("Area names decode by scene, empty where a scene has none",
+          "[content-tables][mpd][room]") {
+  const std::array<std::string_view, 3> names{"", "Wine Cellar", "Catacombs"};
+  const Bytes table = AreaNames(names);
+  CHECK(Required(extract::DecodeAreaNames(table)) ==
+        std::vector<std::string>{"", "Wine Cellar", "Catacombs"});
+  Bytes outside = table;
+  outside.at(2) = std::byte{99};
+  CHECK(ErrorOf(extract::DecodeAreaNames(outside)) ==
+        "scene 1's name offset 99 is outside the names");
+  CHECK(ErrorOf(extract::DecodeAreaNames({})) == "no area names");
+}
+
+TEST_CASE("Zones take the area name most of their rooms show",
+          "[content-tables][mpd][room]") {
+  const std::vector<extract::ZoneRooms> zones{
+      {.zone = 6, .has_rooms = true},  {.zone = 1, .has_rooms = true},
+      {.zone = 2, .has_rooms = true},  {.zone = 3, .has_rooms = true},
+      {.zone = 4, .has_rooms = false}, {.zone = 5, .has_rooms = true}};
+  const std::vector<std::string> area_names{"", "Wine Cellar", "Catacombs", ""};
+  const auto room = [](std::uint32_t zone, std::uint32_t slot) {
+    return extract::AreaRoomName{.zone = zone, .slot = slot, .name = "Room"};
+  };
+  const std::vector<extract::SceneRoomNames> scenes{
+      {.scene = 1, .rooms = {room(1, 0), room(1, 1), room(2, 0)}},
+      // Zone 2 ties scenes 1 and 2 and takes the lower.
+      {.scene = 2, .rooms = {room(1, 2), room(2, 1), room(3, 0), room(5, 3)}},
+      // Scene 3 has no name: its rooms name no zone.
+      {.scene = 3, .rooms = {room(5, 0), room(5, 1), room(5, 2), room(6, 0)}}};
+  const auto named = Required(extract::NameZones(zones, area_names, scenes));
+  using Identity = extract::ZoneIdentity;
+  CHECK(named ==
+        extract::ZoneIdentities{
+            {1, Identity{"zone.wine-cellar", "Wine Cellar", 1, false}},
+            {2, Identity{"zone.wine-cellar-2", "Wine Cellar", 2, false}},
+            {3, Identity{"zone.catacombs", "Catacombs", 3, false}},
+            {4, Identity{"zone.unused-004", "", 4, true}},
+            {5, Identity{"zone.catacombs-2", "Catacombs", 5, false}},
+            {6, Identity{"zone.untitled-006", "", 6, false}}});
 }
 
 TEST_CASE("A room an area map names converts under its name",

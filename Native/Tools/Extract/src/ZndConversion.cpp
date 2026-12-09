@@ -104,7 +104,7 @@ struct ConvertedTexture {
 // The image files of the texture table's TIM `index`, which starts `offset`
 // bytes into the zone.
 std::expected<ConvertedTexture, std::string> ConvertTexture(
-    const SourceFile& zone, std::string_view zone_id, std::size_t index,
+    const SourceFile& zone, std::uint32_t legacy_zone, std::size_t index,
     std::span<const std::byte> payload, std::size_t offset) {
   const std::string where = std::format("{} texture {}", zone.path, index);
   auto decoded = Content::DecodeTim(payload);
@@ -124,7 +124,7 @@ std::expected<ConvertedTexture, std::string> ConvertTexture(
   if (!image) {
     return std::unexpected(std::format("{}: {}", where, image.error()));
   }
-  const std::string id = Content::ZoneTextureId(zone_id, index);
+  const std::string id = Content::ZoneTextureId(legacy_zone, index);
   auto location = Content::ZoneTextureLocationOf(id);
   if (!location) return std::unexpected(location.error());
   const ImageDocument document{
@@ -185,17 +185,15 @@ class ZoneDependencies {
                    const ConversionManifest& previous)
       : root_(root), entries_(entries), previous_(previous), hashes_(root) {
     for (const auto& entry : entries) {
-      if (entry.form != kRawForm) continue;
-      sources_.insert(entry.path);
-      if (entry.path.ends_with(Content::kZndExtension) ||
-          (entry.path.starts_with("SMALL/") && entry.path.ends_with(".ARM"))) {
-        room_naming_.insert(entry.path);
-      }
+      if (entry.form == kRawForm) sources_.insert(entry.path);
+    }
+    for (std::string& path : ZoneIdentitySources(entries)) {
+      naming_.insert(std::move(path));
     }
   }
 
   std::expected<std::vector<SourceDependency>, std::string> Of(
-      const SourceFile& source, std::string_view zone_id) {
+      const SourceFile& source, std::uint32_t legacy_zone) {
     auto zone = Content::DecodeZndFile(source.bytes);
     if (!zone) {
       return std::unexpected(std::format("{}: {}", source.path, zone.error()));
@@ -211,8 +209,9 @@ class ZoneDependencies {
       }
       paths.insert((*file)->path);
     }
-    // Room ids use global placement/name order, including collision suffixes.
-    if (!paths.empty()) paths.insert(room_naming_.begin(), room_naming_.end());
+    // Zone and room ids use every zone's rooms and every area map's names,
+    // including collision suffixes.
+    paths.insert(naming_.begin(), naming_.end());
     for (std::size_t slot = 0; slot < zone->enemies.size(); ++slot) {
       const auto& enemy = zone->enemies[slot];
       auto file = ZoneFileRead(entries_, enemy.zud, ".ZUD");
@@ -223,7 +222,7 @@ class ZoneDependencies {
       auto id = Content::DiscFileId(Content::kArchetypeIdKind, (*file)->path);
       if (!id) return std::unexpected(id.error());
       auto added = AddArchetype(*id, (*file)->path,
-                                Content::ZoneEnemyId(zone_id, slot), paths);
+                                Content::ZoneEnemyId(legacy_zone, slot), paths);
       if (!added) return std::unexpected(added.error());
     }
     paths.erase(source.path);
@@ -291,7 +290,7 @@ class ZoneDependencies {
   const ConversionManifest& previous_;
   SourceHashes hashes_;
   std::set<std::string, std::less<>> sources_;
-  std::set<std::string, std::less<>> room_naming_;
+  std::set<std::string, std::less<>> naming_;
 };
 
 struct ZoneInput {
@@ -300,7 +299,8 @@ struct ZoneInput {
 };
 
 std::expected<std::vector<ZoneInput>, std::string> ReadZoneInputs(
-    const fs::path& root, const RunStart& start) {
+    const fs::path& root, const RunStart& start,
+    const ZoneIdentities& identities) {
   ZoneDependencies dependencies(root, start.entries, start.previous);
   std::vector<ZoneInput> inputs;
   for (const auto& entry : start.entries) {
@@ -308,17 +308,21 @@ std::expected<std::vector<ZoneInput>, std::string> ReadZoneInputs(
         !entry.path.ends_with(Content::kZndExtension)) {
       continue;
     }
+    const auto number = Content::ZoneFileNumber(entry.path);
+    const auto identity = number ? identities.find(*number) : identities.end();
+    if (identity == identities.end()) {
+      return std::unexpected(
+          std::format("{} is not a named MAP/ZONE<number>.ZND", entry.path));
+    }
     auto source = ReadSource(root, entry.path);
     if (!source) return std::unexpected(source.error());
-    auto id = Content::DiscFileId(Content::kZoneIdKind, source->path);
-    if (!id) return std::unexpected(id.error());
-    auto related = dependencies.Of(*source, *id);
+    auto related = dependencies.Of(*source, *number);
     if (!related) {
       return std::unexpected(
           std::format("{}: {}", source->path, related.error()));
     }
     ConversionOutput expected{
-        .id = *id,
+        .id = identity->second.id,
         .source = source->path,
         .source_sha256 = HashOf(*source),
         .converter = std::string(Content::kZndTableConverterName),
@@ -333,11 +337,25 @@ std::expected<std::vector<ZoneInput>, std::string> ReadZoneInputs(
   return inputs;
 }
 
+// Whether every dependency `recorded` lists is in `expected` with the same
+// hash: a newer converter may depend on more files, but no recorded input
+// changed.
+bool RecordedDependenciesKept(std::span<const SourceDependency> recorded,
+                              std::span<const SourceDependency> expected) {
+  return std::ranges::all_of(recorded, [&](const SourceDependency& dependency) {
+    return std::ranges::find(expected, dependency) != expected.end();
+  });
+}
+
+// The zone outputs a manifest records (not their aliases) match their inputs
+// by source: a version that named zones by their file has other ids.
 std::expected<void, std::string> CheckChangedInputs(
     const ConversionManifest& previous, std::span<const ZoneInput> inputs) {
-  const auto recorded_count =
-      std::ranges::count(previous.outputs, Content::kZndTableConverterName,
-                         &ConversionOutput::converter);
+  const auto recorded_count = std::ranges::count_if(
+      previous.outputs, [](const ConversionOutput& value) {
+        return value.converter == Content::kZndTableConverterName &&
+               value.alias_of.empty();
+      });
   if (recorded_count > 0 &&
       static_cast<std::size_t>(recorded_count) != inputs.size()) {
     return std::unexpected(
@@ -345,15 +363,18 @@ std::expected<void, std::string> CheckChangedInputs(
         "--force");
   }
   for (const auto& recorded : previous.outputs) {
-    if (recorded.converter != Content::kZndTableConverterName) continue;
+    if (recorded.converter != Content::kZndTableConverterName ||
+        !recorded.alias_of.empty()) {
+      continue;
+    }
     const auto input =
         std::ranges::find_if(inputs, [&](const ZoneInput& value) {
-          return value.expected.id == recorded.id;
+          return value.expected.source == recorded.source;
         });
     if (input == inputs.end() ||
         recorded.source_sha256 != input->expected.source_sha256 ||
-        (!recorded.dependencies.empty() &&
-         recorded.dependencies != input->expected.dependencies)) {
+        !RecordedDependenciesKept(recorded.dependencies,
+                                  input->expected.dependencies)) {
       return std::unexpected(std::format(
           "{}: source or dependencies changed; preserve authored edits or "
           "explicitly use --force",
@@ -363,21 +384,64 @@ std::expected<void, std::string> CheckChangedInputs(
   return {};
 }
 
+// The compatibility alias of a zone under the id its file gave it before
+// zone ids were semantic (zone.map.zone009): an explicit mapping from the old
+// key (ASSET_PIPELINE.md §6.3).
+ConversionOutput LegacyAliasOf(const ConversionOutput& canonical,
+                               std::uint32_t legacy_zone) {
+  ConversionOutput alias = canonical;
+  alias.id = Content::LegacyZoneId(legacy_zone);
+  alias.files.clear();
+  alias.alias_of = canonical.id;
+  alias.note = "Compatibility alias of " + canonical.id;
+  return alias;
+}
+
+// The zone output `previous` records for `source`, not an alias.
+const ConversionOutput* RecordedZoneOutput(const ConversionManifest& previous,
+                                           std::string_view source) {
+  const auto found = std::ranges::find_if(
+      previous.outputs, [&](const ConversionOutput& value) {
+        return value.converter == Content::kZndTableConverterName &&
+               value.alias_of.empty() && value.source == source;
+      });
+  return found == previous.outputs.end() ? nullptr : &*found;
+}
+
+// Whether every zone's recorded output still matches its input, under its
+// current id, with its files present. An output recorded under an older id or
+// with fewer dependencies is adopted: it keeps its files and takes the
+// input's id, dependencies and alias.
 bool AllUnchanged(const ConversionManifest& previous, const fs::path& root,
                   std::span<const ZoneInput> inputs,
                   std::vector<ConversionOutput>& kept,
                   ZoneConversionReport& report) {
   for (const auto& input : inputs) {
-    ConversionOutput expected = input.expected;
-    const ConversionOutput* recorded = previous.Find(expected.id);
-    const bool adopt = recorded != nullptr && recorded->dependencies.empty() &&
-                       !expected.dependencies.empty();
-    if (adopt) expected.dependencies.clear();
-    const ConversionOutput* output = MatchingOutput(previous, root, expected);
-    if (output == nullptr) return false;
-    kept.push_back(*output);
-    kept.back().dependencies = input.expected.dependencies;
-    if (adopt) ++report.dependencies_recorded;
+    const ConversionOutput* recorded =
+        RecordedZoneOutput(previous, input.expected.source);
+    if (recorded == nullptr || recorded->files.empty() ||
+        !RecordedDependenciesKept(recorded->dependencies,
+                                  input.expected.dependencies)) {
+      return false;
+    }
+    ConversionOutput compared = *recorded;
+    compared.files.clear();
+    compared.id = input.expected.id;
+    compared.dependencies = input.expected.dependencies;
+    if (compared != input.expected ||
+        PresentOutput(root, recorded) == nullptr) {
+      return false;
+    }
+    if (recorded->dependencies != input.expected.dependencies) {
+      ++report.dependencies_recorded;
+    }
+    ConversionOutput output = *recorded;
+    output.id = input.expected.id;
+    output.dependencies = input.expected.dependencies;
+    const auto number = Content::ZoneFileNumber(output.source);
+    if (!number) return false;
+    kept.push_back(LegacyAliasOf(output, *number));
+    kept.push_back(std::move(output));
   }
   return true;
 }
@@ -469,7 +533,8 @@ std::expected<std::vector<ConvertedTexture>, std::string> ConvertTextures(
     for (std::size_t index = 0; index < zone.textures->size(); ++index) {
       const std::vector<std::byte>& payload = zone.textures->at(index);
       offset += kWordBytes;
-      auto texture = ConvertTexture(source, record.id, index, payload, offset);
+      auto texture =
+          ConvertTexture(source, record.legacy_zone, index, payload, offset);
       if (!texture) return std::unexpected(texture.error());
       record.textures.push_back(texture->id);
       textures.push_back(std::move(*texture));
@@ -566,11 +631,14 @@ std::expected<Content::ZoneTableText, std::string> CheckedZoneTables(
 
 std::expected<std::vector<ConvertedZone>, std::string> ConvertZoneSources(
     std::span<const ZoneInput> inputs,
-    std::span<const DataStore::Entry> entries, const RoomIdentities& rooms) {
+    std::span<const DataStore::Entry> entries, const RoomIdentities& rooms,
+    const ZoneIdentities& identities) {
   std::vector<ConvertedZone> zones;
   for (const auto& input : inputs) {
-    auto zone =
-        ConvertZone({.znd = input.source, .files = entries, .rooms = &rooms});
+    auto zone = ConvertZone({.znd = input.source,
+                             .files = entries,
+                             .rooms = &rooms,
+                             .zones = &identities});
     if (!zone) return std::unexpected(zone.error());
     zone->output.dependencies = input.expected.dependencies;
     zones.push_back(std::move(*zone));
@@ -583,8 +651,11 @@ std::expected<std::vector<ConvertedZone>, std::string> ConvertZoneSources(
 std::expected<std::vector<Content::ZoneEnemyRecord>, std::string>
 DecodeZoneEnemyRecords(std::string_view source, const Content::ZndFile& zone,
                        std::span<const Content::DataStore::Entry> files) {
-  auto id = Content::DiscFileId(Content::kZoneIdKind, source);
-  if (!id) return std::unexpected(id.error());
+  const auto number = Content::ZoneFileNumber(source);
+  if (!number) {
+    return std::unexpected(
+        std::format("{} is not a MAP/ZONE<number>.ZND file", source));
+  }
   std::vector<Content::ZoneEnemyRecord> records;
   for (std::size_t slot = 0; slot < zone.enemies.size(); ++slot) {
     const Content::ZndEnemy& enemy = zone.enemies[slot];
@@ -596,7 +667,7 @@ DecodeZoneEnemyRecords(std::string_view source, const Content::ZndFile& zone,
     auto archetype =
         Content::DiscFileId(Content::kArchetypeIdKind, (*file)->path);
     if (!archetype) return std::unexpected(archetype.error());
-    const std::string enemy_id = Content::ZoneEnemyId(*id, slot);
+    const std::string enemy_id = Content::ZoneEnemyId(*number, slot);
     // The tables keep no reserved byte, so they could not rebuild another.
     if (auto reserved = Content::CheckZoneReservedBytes(enemy.data, slot);
         !reserved) {
@@ -617,11 +688,19 @@ std::expected<ConvertedZone, std::string> ConvertZone(
   if (!zone) {
     return std::unexpected(std::format("{}: {}", source.path, zone.error()));
   }
-  auto id = Content::DiscFileId(Content::kZoneIdKind, source.path);
-  if (!id) return std::unexpected(id.error());
+  const auto number = Content::ZoneFileNumber(source.path);
+  const auto identity = number && conversion.zones != nullptr
+                            ? conversion.zones->find(*number)
+                            : ZoneIdentities::const_iterator{};
+  if (!number || conversion.zones == nullptr ||
+      identity == conversion.zones->end()) {
+    return std::unexpected(std::format("{} has no zone id", source.path));
+  }
   ConvertedZone converted;
   ZoneRecord& record = converted.record;
-  record.id = *id;
+  record.id = identity->second.id;
+  record.legacy_zone = *number;
+  record.dummy = identity->second.dummy;
   record.music_id = zone->music_id;
   if (auto membership = ConvertMembership(conversion, *zone, record);
       !membership) {
@@ -657,7 +736,9 @@ std::expected<ZoneConversionReport, std::string> ConvertDiscZones(
     const fs::path& root, bool force) {
   auto start = StartRun(root);
   if (!start) return std::unexpected(start.error());
-  const auto inputs = ReadZoneInputs(root, *start);
+  const auto identities = ReadZoneIdentities(root, start->entries);
+  if (!identities) return std::unexpected(identities.error());
+  const auto inputs = ReadZoneInputs(root, *start, *identities);
   if (!inputs) return std::unexpected(inputs.error());
   const auto rooms = ReadRoomIdentities(root, start->entries);
   if (!rooms) return std::unexpected(rooms.error());
@@ -686,14 +767,14 @@ std::expected<ZoneConversionReport, std::string> ConvertDiscZones(
   std::vector<ConversionOutput> kept;
   if (batch.reuse && tables_present &&
       AllUnchanged(previous, root, *inputs, kept, report)) {
-    report.unchanged = kept.size();
+    report.unchanged = inputs->size();
     auto removed = PublishUnchanged(root, previous, batch, std::move(kept));
     if (!removed) return std::unexpected(removed.error());
     report.removed = *removed;
     return report;
   }
   report.dependencies_recorded = 0;
-  auto zones = ConvertZoneSources(*inputs, start->entries, *rooms);
+  auto zones = ConvertZoneSources(*inputs, start->entries, *rooms, *identities);
   if (!zones) return std::unexpected(zones.error());
   const auto tables = CheckedZoneTables(root, *zones);
   if (!tables) return std::unexpected(tables.error());
@@ -703,6 +784,7 @@ std::expected<ZoneConversionReport, std::string> ConvertDiscZones(
     output.files.insert(output.files.end(), table_files.begin(),
                         table_files.end());
     std::ranges::sort(output.files);
+    batch.outputs.push_back(LegacyAliasOf(output, zone.record.legacy_zone));
     batch.outputs.push_back(std::move(output));
   }
   auto removed = PublishBatch(

@@ -6,6 +6,7 @@
 #include <expected>
 #include <functional>
 #include <map>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -52,7 +53,7 @@
 namespace VS::Content {
 
 inline constexpr std::string_view kZndTableConverterName = "znd-tables";
-inline constexpr std::uint32_t kZndTableConverterVersion = 18;
+inline constexpr std::uint32_t kZndTableConverterVersion = 19;
 
 enum class ZoneTable : std::uint8_t {
   kZones,     // catalogs/world/zones: music and room slot count
@@ -98,8 +99,26 @@ struct ZoneEnemyRecord {
   bool operator==(const ZoneEnemyRecord&) const = default;
 };
 
+// Zone ids are semantic (#199): zone.wine-cellar, named by the area most of
+// the zone's named rooms belong to, zone.untitled-NNN when no area names a
+// room of it and zone.unused-NNN for a zone with no room (dummy content). The
+// number the game names a zone by stays a column (legacy_zone): scripts,
+// doors, field locations and saves use it, and MAP/ZONE<NNN>.ZND is its file.
+inline constexpr std::uint32_t kMaxLegacyZone = 255;
+
+// MAP/ZONE009.ZND for zone 9.
+[[nodiscard]] std::string ZoneFilePath(std::uint32_t legacy_zone);
+// 9 for MAP/ZONE009.ZND; nothing for another path.
+[[nodiscard]] std::optional<std::uint32_t> ZoneFileNumber(
+    std::string_view disc_path);
+// zone.map.zone009: the id its disc file gave zone 9 before zone ids were
+// semantic, kept as the manifest's compatibility alias.
+[[nodiscard]] std::string LegacyZoneId(std::uint32_t legacy_zone);
+
 struct ZoneRecord {
-  std::string id;  // zone.map.zone009
+  std::string id;                 // zone.wine-cellar
+  std::uint32_t legacy_zone = 0;  // 9: the zone of MAP/ZONE009.ZND
+  bool dummy = false;             // no room of the game is in it
   std::int32_t music_id = 0;
   // Each room slot's room id; empty for an empty slot.
   std::vector<std::string> rooms;
@@ -111,8 +130,9 @@ struct ZoneRecord {
   bool operator==(const ZoneRecord&) const = default;
 };
 
-// enemy.<zone id without its kind>.<slot, two digits>.
-[[nodiscard]] std::string ZoneEnemyId(std::string_view zone_id,
+// The template's import id, from its zone file: enemy.map.zone009.03 is
+// template 3 of MAP/ZONE009.ZND.
+[[nodiscard]] std::string ZoneEnemyId(std::uint32_t legacy_zone,
                                       std::size_t slot);
 
 // A template's name slot: game text ending in E7, then zero padding, or all

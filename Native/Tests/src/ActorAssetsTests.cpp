@@ -2525,8 +2525,7 @@ void CheckZoneAnimationBindings(FakeAssetHost& host,
                                 const Content::DataStore& store,
                                 const Content::ZoneRecord& zone,
                                 AnimationBindingCounts& counts) {
-  const auto path = VS::test_support::Required(Content::DiscPathOfFileId(
-      Content::kZoneIdKind, zone.id, Content::kZndExtension));
+  const std::string path = Content::ZoneFilePath(zone.legacy_zone);
   const auto* file = store.Find(path);
   if (file == nullptr) FAIL("Missing original zone");
   const auto original = VS::test_support::Required(

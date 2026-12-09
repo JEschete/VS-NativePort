@@ -199,25 +199,28 @@ std::expected<FoundZone, std::string> FindZoneRecord(const DataStore& store,
   }
   auto source = ZoneSource(store, *entry);
   if (!source) return std::unexpected(source.error());
-  auto id = DiscFileId(kZoneIdKind, entry->path);
-  if (!id) return std::unexpected(id.error());
+  const auto number = ZoneFileNumber(entry->path);
+  if (!number) {
+    return std::unexpected(
+        std::format("{} is not a MAP/ZONE<number>.ZND file", entry->path));
+  }
   auto zones = Tables().Load(store.Root());
   if (!zones) return std::unexpected(zones.error());
-  const auto zone = std::ranges::find(**zones, *id, &ZoneRecord::id);
+  const auto zone =
+      std::ranges::find(**zones, *number, &ZoneRecord::legacy_zone);
   if (zone == (*zones)->end()) {
-    return std::unexpected(std::format("{}: no row of {} names {}", entry->path,
-                                       ZoneTablePath(ZoneTable::kZones), *id));
+    return std::unexpected(
+        std::format("{}: no row of {} is zone {}", entry->path,
+                    ZoneTablePath(ZoneTable::kZones), *number));
   }
   return FoundZone{.path = entry->path, .zones = *zones, .record = &*zone};
 }
 
 }  // namespace
 
-std::string ZoneTextureId(std::string_view zone_id, std::size_t index) {
-  const std::string_view rest = zone_id.starts_with(kZoneIdKind)
-                                    ? zone_id.substr(kZoneIdKind.size())
-                                    : zone_id;
-  return std::format("{}{}.{:02}", kImageIdKind, rest, index);
+std::string ZoneTextureId(std::uint32_t legacy_zone, std::size_t index) {
+  return std::format("{}.map.zone{:03}.{:02}", kImageIdKind, legacy_zone,
+                     index);
 }
 
 std::expected<ZoneTextureLocation, std::string> ZoneTextureLocationOf(
@@ -311,20 +314,19 @@ std::expected<SharedZoneRecords, std::string> LoadConvertedZoneTables(
 std::expected<std::string, std::string> ZoneSlotRoomId(const DataStore& store,
                                                        std::uint32_t zone,
                                                        std::size_t slot) {
-  auto id = DiscFileId(kZoneIdKind,
-                       std::format("MAP/ZONE{:03}{}", zone, kZndExtension));
-  if (!id) return std::unexpected(id.error());
   auto zones = LoadConvertedZoneTables(store);
   if (!zones) return std::unexpected(zones.error());
-  const auto found = std::ranges::find(**zones, *id, &ZoneRecord::id);
+  const auto found = std::ranges::find(**zones, zone, &ZoneRecord::legacy_zone);
   if (found == (*zones)->end()) {
-    return std::unexpected(std::format("the zone tables hold no {}", *id));
+    return std::unexpected(
+        std::format("the zone tables hold no zone {}", zone));
   }
+  const std::string& id = found->id;
   if (slot >= found->rooms.size()) {
-    return std::unexpected(std::format("{} has no room slot {}", *id, slot));
+    return std::unexpected(std::format("{} has no room slot {}", id, slot));
   }
   if (found->rooms[slot].empty()) {
-    return std::unexpected(std::format("{} room slot {} is empty", *id, slot));
+    return std::unexpected(std::format("{} room slot {} is empty", id, slot));
   }
   return found->rooms[slot];
 }

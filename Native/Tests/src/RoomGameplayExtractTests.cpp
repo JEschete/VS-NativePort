@@ -2,6 +2,7 @@
 #include <charconv>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <span>
 #include <string>
@@ -62,15 +63,12 @@ std::int64_t Number(std::string_view text) {
   return value;
 }
 
-// "zone.map.zone009" -> 9.
-std::int64_t ZoneNumber(std::string_view id) {
-  return Number(id.substr(id.rfind("zone") + 4));
-}
-
 // NOLINTNEXTLINE(bugprone-exception-escape): std::map's noexcept move.
 struct Catalogs {
   // room id -> zone number.
   std::map<std::string, std::int64_t> zone_of_room;
+  // zone id -> zone number.
+  std::map<std::string, std::int64_t, std::less<>> zone_numbers;
   std::vector<std::vector<std::string>> rooms;
   std::vector<content::RoomEnemyImport> enemy_imports;
   std::vector<std::vector<std::string>> items;
@@ -90,8 +88,9 @@ const Catalogs& ReadCatalogs() {
            .slot = static_cast<std::uint32_t>(Number(row.at(5)))});
     }
     read.items = ExtractedCatalogRows("items/items.csv");
+    read.zone_numbers = VS::test_support::ExtractedZoneNumbers();
     for (const auto& row : read.rooms) {
-      read.zone_of_room[row.at(3)] = ZoneNumber(row.at(0));
+      read.zone_of_room[row.at(3)] = read.zone_numbers.at(row.at(0));
     }
     return read;
   }();
@@ -105,7 +104,7 @@ content::RoomReferences ReferencesFor(std::string_view room_name) {
   content::RoomReferences references;
   for (const auto& row : catalogs.rooms) {
     const std::int64_t key =
-        (ZoneNumber(row.at(0)) << kZoneShift) | Number(row.at(2));
+        (catalogs.zone_numbers.at(row.at(0)) << kZoneShift) | Number(row.at(2));
     REQUIRE(references.Add("zone-room", key, row.at(3)).has_value());
   }
   for (const auto& row : catalogs.items) {

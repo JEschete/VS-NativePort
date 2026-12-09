@@ -134,6 +134,18 @@ ExtractedBackgroundIds() {
   return rows;
 }
 
+// Each extracted zone's legacy_zone (MAP/ZONE009.ZND -> 9) by its id.
+[[nodiscard]] inline std::map<std::string, std::int64_t, std::less<>>
+ExtractedZoneNumbers() {
+  constexpr std::size_t kLegacyZoneColumn = 2;  // id, display_name, ...
+  std::map<std::string, std::int64_t, std::less<>> numbers;
+  for (const auto& row : ExtractedCatalogRows("world/zones.csv")) {
+    REQUIRE(row.size() > kLegacyZoneColumn);
+    numbers.emplace(row[0], std::stoll(row[kLegacyZoneColumn]));
+  }
+  return numbers;
+}
+
 // Each converted room's id keyed by its room file's name (MAP009 ->
 // room.entrance-to-darkness), from the conversion manifest; read once per
 // run. Empty without extracted data.

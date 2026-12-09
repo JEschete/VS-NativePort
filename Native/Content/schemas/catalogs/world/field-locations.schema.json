@@ -26,7 +26,7 @@
       "name": "zone",
       "type": "reference",
       "references": "zones",
-      "description": "The zone the location leads to; its id must end in its zone number (zone.map.zone009 is 9, at most 255)."
+      "description": "The zone the location leads to; its legacy_zone is the zone number the location holds (at most 255)."
     },
     {
       "name": "room",

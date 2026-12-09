@@ -105,6 +105,19 @@ inline void CheckTypedShpDocument(const Content::ShpModelDocument& document,
   return found->second.id;
 }
 
+// The id zone naming gives zone `zone` from the raw files under `root`.
+[[nodiscard]] inline std::string NamedZoneId(const std::filesystem::path& root,
+                                             std::uint32_t zone) {
+  const auto entries = Required(Content::DataStore::LoadManifest(root));
+  const auto zones = Required(Extract::ReadZoneIdentities(root, entries));
+  const auto found = zones.find(zone);
+  if (found == zones.end()) {
+    FAIL(std::format("no zone is named for zone {}", zone));
+    return {};
+  }
+  return found->second.id;
+}
+
 // The room.json room file `source` converts to under `root`, relative to it.
 [[nodiscard]] inline std::string NamedRoomJson(
     const std::filesystem::path& root, std::string_view source) {

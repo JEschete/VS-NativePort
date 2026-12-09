@@ -216,13 +216,15 @@ content::RoomDefinition SampleRoom() {
 
 std::vector<content::ZoneRecord> SampleZones() {
   content::ZoneRecord zone;
-  zone.id = "zone.map.zone009";
+  zone.id = "zone.wine-cellar";
+  zone.legacy_zone = kZone;
   zone.rooms.assign(kSlot + 2, "");
   zone.rooms[kSlot] = std::string(kRoomId);
   zone.rooms[kSlot + 1] = "room.the-gallows";
   zone.textures = {"image.map.zone009.00", "image.map.zone009.01"};
   content::ZoneRecord other;
-  other.id = "zone.map.zone010";
+  other.id = "zone.the-catacombs";
+  other.legacy_zone = kZone + 1;
   other.rooms = {"room.the-weeping-corridor"};
   other.textures = {"image.map.zone010.00"};
   return {zone, other};
@@ -625,10 +627,14 @@ TEST_CASE("A room's references refuse zones that do not name it once",
   CHECK(Required(elsewhere.IdOf(content::kRoomZoneRoomDomain,
                                 RoomZoneRoomKey(kZone, kSlot))) == kRoomId);
 
-  auto unnumbered = SampleZones();
-  unnumbered[1].id = "zone.debug";
-  CHECK(ErrorOf(content::RoomReferencesOf(ZonesOnly(unnumbered), kRoomId)) ==
-        "zone zone.debug has no zone number");
+  // The zone number is the record's legacy_zone, whatever its id.
+  auto renamed = SampleZones();
+  renamed[1].id = "zone.debug";
+  const auto other = Required(content::RoomReferencesOf(
+      ZonesOnly(renamed), "room.the-weeping-corridor"));
+  CHECK(Required(other.IdOf(content::kRoomZoneRoomDomain,
+                            RoomZoneRoomKey(kZone + 1, 0))) ==
+        "room.the-weeping-corridor");
   auto twice = SampleZones();
   twice[1].rooms = {std::string(kRoomId)};
   CHECK_THAT(ErrorOf(content::RoomReferencesOf(ZonesOnly(twice), kRoomId)),
@@ -753,10 +759,8 @@ std::vector<content::RoomZoneTexture> TexturesOf(
     if (std::ranges::find(zone.rooms, room_id) == zone.rooms.end()) continue;
     auto found = cache.find(zone.id);
     if (found == cache.end()) {
-      const std::string name =
-          std::format("ZONE{}.ZND", zone.id.substr(zone.id.size() - 3));
-      const content::ZndFile file = Required(content::DecodeZndFile(
-          ReadModel(catalogs.root / "disc" / "MAP" / name)));
+      const content::ZndFile file = Required(content::DecodeZndFile(ReadModel(
+          catalogs.root / "disc" / content::ZoneFilePath(zone.legacy_zone))));
       found =
           cache.emplace(zone.id, Required(content::RoomZoneTexturesOf(file)))
               .first;

@@ -41,7 +41,7 @@ struct FieldLocationTables {
 };
 
 inline std::string SampleZoneId(std::uint8_t zone) {
-  return std::format("zone.map.zone{:03}", zone);
+  return std::format("zone.sample-{:03}", zone);
 }
 
 inline std::string SampleRoomId(std::uint8_t zone, std::uint8_t slot) {
@@ -67,13 +67,13 @@ inline FieldLocationTables FieldLocationTablesFor(
   }
   std::ranges::sort(catalog.locations, {}, &Content::FieldLocation::location);
   std::vector<std::vector<std::string>> zone_rows{
-      {"id", "display_name", "music_id", "room_slots"}};
+      {"id", "display_name", "legacy_zone", "dummy", "music_id", "room_slots"}};
   std::vector<std::vector<std::string>> room_rows{
       {"zone", "display_name", "slot", "room"}};
   for (const auto& [zone, rooms] : zones) {
     const std::string id = SampleZoneId(zone);
-    zone_rows.push_back(
-        {id, "Zone " + id, "0", std::to_string(rooms.rbegin()->first + 1)});
+    zone_rows.push_back({id, "Zone " + id, std::to_string(zone), "no", "0",
+                         std::to_string(rooms.rbegin()->first + 1)});
     for (const auto& [slot, room] : rooms) {
       room_rows.push_back({id, "Room " + room, std::to_string(slot), room});
     }

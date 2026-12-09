@@ -27,7 +27,7 @@ namespace VS::Content {
 
 // A zone texture's image: image.map.zone009.00 is the first TIM of
 // MAP/ZONE009.ZND, written as textures/zone/ZONE009/00.png and its sidecar.
-[[nodiscard]] std::string ZoneTextureId(std::string_view zone_id,
+[[nodiscard]] std::string ZoneTextureId(std::uint32_t legacy_zone,
                                         std::size_t index);
 struct ZoneTextureLocation {
   std::string directory;  // textures/zone/ZONE009
@@ -83,10 +83,10 @@ using SharedZoneRecords = std::shared_ptr<const std::vector<ZoneRecord>>;
 [[nodiscard]] std::expected<SharedZoneRecords, std::string>
 LoadConvertedZoneTables(const DataStore& store);
 
-// The room in room slot `slot` of zone `zone`, the zone file
-// MAP/ZONE<zone, three digits>.ZND, from the zone tables under `store`'s
-// root: the room a saved (zone, room) location names. Refuses a zone the
-// tables lack and a slot the zone lacks or leaves empty.
+// The room in room slot `slot` of zone `zone`, the zone whose legacy_zone is
+// `zone` (its file is MAP/ZONE<zone, three digits>.ZND), from the zone tables
+// under `store`'s root: the room a saved (zone, room) location names. Refuses
+// a zone the tables lack and a slot the zone lacks or leaves empty.
 [[nodiscard]] std::expected<std::string, std::string> ZoneSlotRoomId(
     const DataStore& store, std::uint32_t zone, std::size_t slot);
 
@@ -99,7 +99,7 @@ LoadConvertedZone(const DataStore& store, std::uint32_t lba);
 // What the room loader reads of a zone (#199): its records, with no zone
 // file built. Room files keep the extents the original's table held.
 struct LiveZone {
-  std::string id;  // zone.map.zone009
+  std::string id;  // zone.wine-cellar
   std::int32_t music_id = 0;
   // Each room slot's room file: its first sector and whole-sector size;
   // zero for an empty slot.

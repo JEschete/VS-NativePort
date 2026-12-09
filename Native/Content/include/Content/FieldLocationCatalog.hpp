@@ -50,10 +50,10 @@ using FieldLocationBits = std::array<std::uint32_t, kFieldLocationWords>;
 struct FieldLocation {
   std::string id;  // location.workers-breakroom
   std::uint16_t location = 0;
-  std::string zone;  // zone.map.zone009
-  std::string room;  // room.workers-breakroom
-  std::uint8_t zone_number = 0;
-  std::uint8_t room_slot = 0;  // the room's slot in its zone's room table
+  std::string zone;              // zone.wine-cellar
+  std::string room;              // room.workers-breakroom
+  std::uint8_t zone_number = 0;  // the zone's legacy_zone
+  std::uint8_t room_slot = 0;    // the room's slot in its zone's room table
   bool counted = false;
 
   bool operator==(const FieldLocation&) const = default;
@@ -96,10 +96,6 @@ struct FieldLocationCatalog {
 // location.<room id without its kind>: room.workers-breakroom is
 // location.workers-breakroom.
 [[nodiscard]] std::string FieldLocationIdentity(std::string_view room);
-// The zone number a zone id names (zone.map.zone009 is 9); nothing for an id
-// without one that fits a byte.
-[[nodiscard]] std::optional<std::uint8_t> FieldZoneNumber(
-    std::string_view zone);
 
 struct FieldLocationTexts {
   std::string_view locations;

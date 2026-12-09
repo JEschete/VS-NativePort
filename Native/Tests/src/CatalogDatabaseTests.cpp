@@ -4909,8 +4909,7 @@ std::size_t CheckZoneEquipmentImport(const content::DataStore& store,
                                      const VS::Extract::SourceFile& executable,
                                      std::uint32_t zone_index,
                                      std::span<const std::string> limb_names) {
-  const auto path = VS::test_support::Required(content::DiscPathOfFileId(
-      content::kZoneIdKind, zone.id, content::kZndExtension));
+  const std::string path = content::ZoneFilePath(zone.legacy_zone);
   const auto* file = store.Find(path);
   if (file == nullptr) FAIL("Missing source ZND");
   const VS::Extract::SourceFile znd{
@@ -5945,9 +5944,9 @@ TEST_CASE(
   std::size_t enemies = 0;
   content::EnemyCatalogResourceScope scope(*store);
   for (std::size_t at = 0; at < zones->size(); ++at) {
-    enemies += CheckZoneEquipmentImport(
-        *store, scope, zones->at(at), read, battle, executable,
-        static_cast<std::uint32_t>(at), limb_names);
+    enemies += CheckZoneEquipmentImport(*store, scope, zones->at(at), read,
+                                        battle, executable,
+                                        zones->at(at).legacy_zone, limb_names);
   }
   CHECK(zones->size() == 256);
   CHECK(enemies == 455);

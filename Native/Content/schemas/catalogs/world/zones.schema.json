@@ -7,13 +7,30 @@
     {
       "name": "id",
       "type": "id",
-      "description": "the zone, from its file (zone.map.zone009)"
+      "description": "the zone: zone.<the area most of its named rooms are in> (zone.wine-cellar), zone.untitled-NNN when no area names a room of it, zone.unused-NNN when it has no room"
     },
     {
       "name": "display_name",
       "type": "text",
       "optional": true,
       "description": "Informational plain-text label; not a key or gameplay value."
+    },
+    {
+      "name": "legacy_zone",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 255,
+      "description": "the number scripts, doors, field locations and saves name the zone by; its file is MAP/ZONE<number, three digits>.ZND. Unique"
+    },
+    {
+      "name": "dummy",
+      "type": "enum",
+      "enum": {
+        "0": "no",
+        "1": "yes"
+      },
+      "legacy_numeric_aliases": true,
+      "description": "yes for dummy content: a zone with no room"
     },
     {
       "name": "music_id",
