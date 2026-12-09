@@ -93,6 +93,7 @@
     </ClCompile>
     <ClCompile Include="src\Actors\BattleActorState.cpp" />
     <ClCompile Include="src\Actors\EnemyTemplates.cpp" />
+    <ClCompile Include="src\Actors\EnemyTemplatesLive.cpp" />
     <ClCompile Include="src\Actors\ModelDrawing.cpp" />
     <ClCompile Include="src\Actors\ModelDrawingLive.cpp">
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
@@ -1800,6 +1801,7 @@
     <ClInclude Include="include\Actors\AppearanceTransitionLive.hpp" />
     <ClInclude Include="include\Actors\BattleActorState.hpp" />
     <ClInclude Include="include\Actors\EnemyTemplates.hpp" />
+    <ClInclude Include="include\Actors\EnemyTemplatesLive.hpp" />
     <ClInclude Include="include\Actors\ModelDrawing.hpp" />
     <ClInclude Include="include\Actors\ModelDrawingLive.hpp" />
     <ClInclude Include="include\Actors\ModelRendering.hpp" />

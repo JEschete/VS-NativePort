@@ -196,7 +196,8 @@ tracking from that run, not evidence that previously untracked dependencies were
 - a required dependency missing from the extracted files or the raw source inventory.
 
 **Runtime.** `RoomLoadingLive::BeginConvertedZoneRead` rebuilds ZND with `LoadConvertedZone`, without reading the
-original file, and completes in the requesting update. This is **EC-04-T-ZND**, not #199 completion.
+original file, and completes in the requesting update. This is **EC-04-T-ZND**, not #199 completion; spawns use
+the enemy catalog.
 Replace it with typed definitions; its byte-sized block must not limit native authoring or allocation.
 - The cache compares captured CSV contents, including `battle\actions.csv`, not timestamps or sizes.
   Changed inputs are parsed from that same snapshot; a failed reload returns an error without replacing

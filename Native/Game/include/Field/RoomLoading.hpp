@@ -98,6 +98,7 @@ enum class RoomLoadRefusal : std::uint8_t {
   kNoEnvironment,
   kRoomEventLoad,
   kPlacementIndex,
+  kEnemyDefinition,
 };
 
 // Reports for every host: the original's diagnostics and the refusals.
@@ -354,8 +355,11 @@ class RoomActorSpawnHost : public virtual RoomLoadReporter,
       std::size_t placement_index) const = 0;
   [[nodiscard]] virtual bool ActorSlotOccupied(int slot) const = 0;
   [[nodiscard]] virtual int ZoneEnemyCount() const = 0;
-  [[nodiscard]] virtual bool TemplateUsesSecondaryBody(int enemy_id) const = 0;
-  // Spawns placement `placement_index` from its zone template.
+  // Whether `enemy`'s definition spawns with a second body.
+  [[nodiscard]] virtual bool TemplateUsesSecondaryBody(
+      const Content::RoomEnemyPlacement& enemy) const = 0;
+  // Spawns placement `placement_index` from its enemy definition, with the
+  // ZUD of its zone template.
   virtual void SpawnEnemy(int slot, std::size_t placement_index,
                           const Content::RoomEnemyPlacement& enemy,
                           int flags) = 0;

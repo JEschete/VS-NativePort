@@ -901,8 +901,9 @@ class SpawnRecorder : public Recording<RoomActorSpawnHost> {
     return occupied.at(static_cast<std::size_t>(slot));
   }
   [[nodiscard]] int ZoneEnemyCount() const override { return templates; }
-  [[nodiscard]] bool TemplateUsesSecondaryBody(int enemy_id) const override {
-    return enemy_id == secondary_template;
+  [[nodiscard]] bool TemplateUsesSecondaryBody(
+      const RoomEnemyPlacement& enemy) const override {
+    return static_cast<int>(enemy.enemy) == secondary_template;
   }
   void SpawnEnemy(int slot, std::size_t placement_index,
                   const RoomEnemyPlacement& enemy, int flags) override {
@@ -1485,7 +1486,7 @@ class RoomLoadRecorder
   }
   [[nodiscard]] int ZoneEnemyCount() const override { return 1; }
   [[nodiscard]] bool TemplateUsesSecondaryBody(
-      int /*enemy_id*/) const override {
+      const RoomEnemyPlacement& /*enemy*/) const override {
     return false;
   }
   void SpawnEnemy(int slot, std::size_t /*placement_index*/,

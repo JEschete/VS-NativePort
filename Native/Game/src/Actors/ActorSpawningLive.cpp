@@ -1756,18 +1756,12 @@ VS::Battle::Actor* CreateLiveActorWithEquipment(
 
 // decomp: BATTLE.PRG func_800775C0 (src/BATTLE/BATTLE.PRG/146C.c:6578)
 VS::Battle::Actor* SpawnLiveRoomEnemy(int actor_id, const RoomSpawn& spawn,
-                                      VS::Actors::CharacterInit* init,
+                                      const CharacterTemplate& character,
                                       int flags) {
   constexpr const char* kOperation = "SpawnRoomEnemy";
-  if (init == nullptr) {
-    WarnActorRefused(kOperation, "no template");
-    return nullptr;
-  }
   LiveActorSpawnHost host(kOperation);
   return ActorPointer<VS::Battle::Actor>(
-      SpawnRoomEnemy(host, actor_id, spawn, DecodeCharacterTemplate(*init),
-                     flags),
-      kOperation);
+      SpawnRoomEnemy(host, actor_id, spawn, character, flags), kOperation);
 }
 
 // decomp: BATTLE.PRG func_8007C8F8 (src/BATTLE/BATTLE.PRG/146C.c:8881)

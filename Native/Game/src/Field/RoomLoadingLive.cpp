@@ -20,6 +20,7 @@
 #include "Actors/ActorStateLive.hpp"
 #include "Actors/AnimationControlLive.hpp"
 #include "Actors/CharacterInit.hpp"
+#include "Actors/EnemyTemplatesLive.hpp"
 #include "Actors/Location.hpp"
 #include "Actors/RoomEnemyMemoryLive.hpp"
 #include "Actors/SkeletonLive.hpp"
@@ -138,8 +139,6 @@ constexpr std::size_t kPrimitiveBufferBytes = 0x20000;
 // (146C.c:15150).
 constexpr int kEntranceDropHeight = -0x800;
 constexpr int kEntranceMovementClass = 2;
-// The zone template byte naming the enemy's model (VS::Actors::CharacterInit).
-constexpr std::size_t kTemplateModelAt = 2;
 // The camera looks 90 units above Ashley's feet (146C.c:15440).
 constexpr int kCameraTargetLift = 90;
 // The field display (146C.c:15449).
@@ -208,6 +207,8 @@ void RefuseCall(std::string_view entry, std::string_view reason) {
       return "room event import failed";
     case RoomLoadRefusal::kPlacementIndex:
       return "placement index past the actors' spawn indexes";
+    case RoomLoadRefusal::kEnemyDefinition:
+      return "enemy definition the live template cannot hold";
   }
   return "unknown refusal";
 }
@@ -603,16 +604,13 @@ class LiveSpawning : public Host {
                                                : 0;
   }
 
-  [[nodiscard]] bool TemplateUsesSecondaryBody(int enemy_id) const override {
-    if (enemy_id < 0 || enemy_id >= ZoneEnemyCount()) {
-      return false;
-    }
-    const ZoneEnemyTemplate& record = zoneContext.zone_enemies[enemy_id];
-    return VS::Actors::usesSecondaryBodyModel[record.bytes[kTemplateModelAt]] !=
-           0;
+  [[nodiscard]] bool TemplateUsesSecondaryBody(
+      const Content::RoomEnemyPlacement& enemy) const override {
+    return Actors::LiveEnemyUsesSecondaryBody(enemy.enemy_id);
   }
 
-  // The template is copied: the spawn decodes it and keeps no pointer.
+  // The template is built from the placement's enemy definition; the zone
+  // template slot names the ZUD it loads.
   void SpawnEnemy(int slot, std::size_t placement_index,
                   const Content::RoomEnemyPlacement& enemy,
                   int flags) override {
@@ -622,12 +620,19 @@ class LiveSpawning : public Host {
       this->Refuse(RoomLoadRefusal::kEnemyTemplate, enemy_id);
       return;
     }
-    VS::Actors::CharacterInit init{};
-    std::memcpy(&init, &zoneContext.zone_enemies[enemy_id], sizeof init);
+    const auto character =
+        Actors::BuildLiveEnemyTemplate(enemy.enemy_id, enemy_id);
+    if (!character) {
+      VS::Core::LogError(kChannel, "placement {} enemy {}: {}", placement_index,
+                         enemy.enemy_id, character.error());
+      this->Refuse(RoomLoadRefusal::kEnemyDefinition,
+                   static_cast<int>(placement_index));
+      return;
+    }
     static_cast<void>(Actors::SpawnLiveRoomEnemy(
         slot,
         Actors::RoomSpawnOf(static_cast<std::uint8_t>(placement_index), enemy),
-        &init, flags));
+        *character, flags));
   }
 
   void SpawnUntemplatedEnemy(int slot, const Actors::SpawnPlacement& placement,

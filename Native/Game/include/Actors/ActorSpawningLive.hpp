@@ -147,9 +147,11 @@ VS::Battle::Actor* CreateLiveActorWithEquipment(
     int actor_id, int model_id, int blade_model, int blade_material,
     int shield_model, int shield_material, const SpawnPlacement* placement,
     int flags);
-// func_800775C0 (146C.c:6578), for a room placement's typed spawn.
+// func_800775C0 (146C.c:6578), for a room placement's typed spawn of a
+// catalog-built template.
 VS::Battle::Actor* SpawnLiveRoomEnemy(int actor_id, const RoomSpawn& spawn,
-                                      CharacterInit* init, int flags);
+                                      const CharacterTemplate& character,
+                                      int flags);
 // func_8007C8F8 (146C.c:8926): the queue index plus one.
 int QueueLiveAshleyModelLoad(int model_id);
 // func_8007C928 (146C.c:8936): the queue index plus one, or 0.

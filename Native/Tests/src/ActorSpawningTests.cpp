@@ -2606,8 +2606,6 @@ TEST_CASE("Live spawn adapters report their refusals on the actors channel",
     CHECK(actors::CreateLiveAuxiliaryActor(2, 1, nullptr, 0, 0) == nullptr);
     CHECK(actors::CreateLiveActorWithEquipment(3, 1, 0, 0, 0, 0, nullptr, 0) ==
           nullptr);
-    CHECK(actors::SpawnLiveRoomEnemy(3, actors::RoomSpawn{}, nullptr, 0) ==
-          nullptr);
     actors::LoadLiveActorEquipmentModels(-1, 1, 1);
     actors::RefreshLiveActorEquipmentModels(42);
     VS::Battle::characterState = nullptr;
@@ -2617,7 +2615,6 @@ TEST_CASE("Live spawn adapters report their refusals on the actors channel",
           std::vector<std::string>{
               Refused("CreateAuxiliaryActor", "no placement"),
               Refused("CreateActorWithEquipment", "no placement"),
-              Refused("SpawnRoomEnemy", "no template"),
               Refused("LoadActorEquipmentModels",
                       "actor id outside the actor table"),
               Refused("RefreshActorEquipmentModels",

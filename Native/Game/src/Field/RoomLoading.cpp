@@ -539,8 +539,7 @@ bool SpawnEnemyPlacement(RoomActorSpawnHost& host, ReservedSlots& reserved,
     return true;
   }
   const bool secondary =
-      enemy.enemy < templates &&
-      host.TemplateUsesSecondaryBody(static_cast<int>(enemy.enemy));
+      enemy.enemy < templates && host.TemplateUsesSecondaryBody(enemy);
   const EnemySlot slot = ChooseEnemySlot(host, reserved, enemy.slot, secondary);
   if (slot.choice == SlotChoice::kNoFreeSlot) {
     host.Diagnostic(RoomLoadDiagnostic::kNoFreeActorSlot);

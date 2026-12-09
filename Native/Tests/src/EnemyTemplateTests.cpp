@@ -17,7 +17,9 @@
 #include "Actors/ActorSpawningLive.hpp"
 #include "Actors/CharacterInit.hpp"
 #include "Actors/EnemyTemplates.hpp"
+#include "Actors/EnemyTemplatesLive.hpp"
 #include "Content/ActorArchetype.hpp"
+#include "Content/DataAccess.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/EnemyCatalog.hpp"
 #include "Content/EnemyCatalogLoading.hpp"
@@ -171,9 +173,15 @@ std::size_t CheckImports(const actors::EnemyTemplateSources& sources,
   for (const auto& import : enemy.imports) {
     CAPTURE(import.id);
     auto expected = Expected(zones.At(import), enemy, sources.special_slots);
+    // The zone's enemy files are indexed like its templates.
+    CHECK(expected.zud_index == static_cast<int>(import.template_index));
     const auto built =
         actors::BuildEnemyTemplate(sources, *ref, expected.zud_index);
     if (!built) FAIL(built.error());
+    const auto live =
+        actors::BuildLiveEnemyTemplate(enemy.id, expected.zud_index);
+    if (!live) FAIL(live.error());
+    CHECK(*live == *built);
     CheckTemplate(*built, std::move(expected), battle);
   }
   return enemy.imports.size();
@@ -189,6 +197,8 @@ TEST_CASE("Every original enemy template rebuilds from the enemy catalog",
   content::DataStore::ScopedOverride restore;
   const auto opened = content::DataStore::OpenShared(root);
   if (!opened) FAIL(opened.error());
+  // The live builder reads the loaded AI and material-model tables.
+  REQUIRE(content::LoadModuleData() == 0);
   const auto* store = content::DataStore::Get();
   if (store == nullptr || store->Enemies() == nullptr ||
       store->SaveText() == nullptr) {

@@ -112,7 +112,15 @@ static_assert(std::size(VS::Battle::Ai::kTerrainRejectMasks) >=
               kSettingsChoiceCount);
 static_assert(std::size(VS::Battle::Ai::kPatrolRates) >= kPatrolRateCount);
 
-ActorAiSettingsTables LiveSettingsTables() {
+std::optional<std::array<std::uint16_t, kRoomWaypointCount>>
+LiveRoomWaypoints() {
+  const std::optional<RoomAiTables>& tables = LiveRoomAiTables();
+  if (!tables) return std::nullopt;
+  return tables->waypoints;
+}
+}  // namespace
+
+ActorAiSettingsTables LiveActorAiSettingsTables() {
   ActorAiSettingsTables tables;
   std::copy_n(std::begin(VS::Battle::Ai::kPerceptionRangesSquared),
               tables.perception_ranges_squared.size(),
@@ -135,14 +143,6 @@ ActorAiSettingsTables LiveSettingsTables() {
               tables.patrol_rates.size(), tables.patrol_rates.begin());
   return tables;
 }
-
-std::optional<std::array<std::uint16_t, kRoomWaypointCount>>
-LiveRoomWaypoints() {
-  const std::optional<RoomAiTables>& tables = LiveRoomAiTables();
-  if (!tables) return std::nullopt;
-  return tables->waypoints;
-}
-}  // namespace
 
 void ApplyLiveSavedAiSettingsFlags(
     int* settings_word,
@@ -168,7 +168,7 @@ void ApplyLiveActorAiSettings(VS::Battle::Ai::SettingsView* state,
   source.movement_flags = state->movement_flags;
   source.room_waypoints = LiveRoomWaypoints();
   const ActorAiSettings decoded =
-      ApplyActorAiSettings(source, LiveSettingsTables());
+      ApplyActorAiSettings(source, LiveActorAiSettingsTables());
 
   state->far_distance_squared = decoded.far_distance_squared;
   state->near_distance_squared = decoded.near_distance_squared;

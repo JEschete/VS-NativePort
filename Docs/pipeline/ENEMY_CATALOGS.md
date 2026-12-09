@@ -229,8 +229,8 @@ succeed before `PublishCache`.
 ## Equipment loot
 
 `Content::EnemyLootCatalog` implements the shareable equipment-loot definitions for
-[#199](https://github.com/JEschete/VS-NativePort/issues/199). This catalog is not yet emitted by the
-zone converter or consumed by production death/drop handling. EC-04-T-ZND remains active.
+[#199](https://github.com/JEschete/VS-NativePort/issues/199); room spawns carry its rolls into
+`Actors::BuildLiveEnemyTemplate`'s template.
 
 CSV remains authoritative; `EnemyLootCatalogSources` registers both tables with the existing
 `CatalogDatabase` layer compiler. The corresponding `TableSpec` functions emit versioned,
