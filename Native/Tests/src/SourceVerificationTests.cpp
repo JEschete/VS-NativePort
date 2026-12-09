@@ -18,6 +18,7 @@
 #include "Core/Sha256.hpp"
 #include "Extract/ConversionManifestWriter.hpp"
 #include "Platform/AtomicFile.hpp"
+#include "Platform/Paths.hpp"
 #include "Platform/Sha256.hpp"
 #include "TestSupport/ModelFixtures.hpp"
 
@@ -309,6 +310,27 @@ TEST_CASE("Stable-ID aliases validate their physical source owner",
   const auto refused = store.RequireConversion("image.alias", converter);
   REQUIRE_FALSE(refused.has_value());
   CHECK(refused.error().contains("stale tim-png source hash for TEST.TIM"));
+}
+
+TEST_CASE("A disc with enemy sources requires the published enemy catalog",
+          "[source-verification][enemy-catalog]") {
+  content::DataStore::ScopedOverride restore;
+  auto sources = Sources();
+  sources.push_back({.path = "BATTLE/BATTLE.PRG", .bytes = {std::byte{1}}});
+  sources.push_back({.path = "MAP/ZONE009.ZND", .bytes = {std::byte{2}}});
+  const ModelRoot root(sources);
+  Prepare(root);
+  const auto rejected = content::DataStore::Get()->RequireConversions();
+  REQUIRE_FALSE(rejected.has_value());
+  const auto root_text = VS::Platform::PathText(root.Root());
+  CHECK(rejected.error() ==
+        "catalog.enemies: missing enemy catalog; run VS.Extract "
+        "enemy-bindings " +
+            root_text + " " +
+            VS::Platform::PathText(root.Root() / "enemy-source-bindings.csv") +
+            " and VS.Extract enemies " + root_text + " " +
+            VS::Platform::PathText(root.Root() / "enemy-source-bindings.csv") +
+            ", or VS.Extract extract <disc> " + root_text);
 }
 
 TEST_CASE("Source verification rejects appended and truncated physical files",

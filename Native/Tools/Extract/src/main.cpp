@@ -22,6 +22,7 @@
 #include "Content/ConversionManifest.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/Disc.hpp"
+#include "Content/EnemyCatalogLoading.hpp"
 #include "Content/MovieEncoder.hpp"
 #include "Core/Log.hpp"
 #include "Core/Sha256.hpp"
@@ -787,8 +788,7 @@ int ConvertTables(const fs::path& root, bool force) {
   return UpgradeAuthoring(root);
 }
 
-// The source bindings full extraction keeps at the data root.
-constexpr std::string_view kEnemyBindingsFile = "enemy-source-bindings.csv";
+using VS::Content::kEnemyBindingsFile;
 
 // catalogs/enemies/ from the disc files already under root: the bindings at
 // <root>\enemy-source-bindings.csv by the identity policy when absent (an

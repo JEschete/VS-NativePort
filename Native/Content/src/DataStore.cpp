@@ -1093,6 +1093,31 @@ std::expected<void, std::string> DataStore::RequireConversionOutputs(
   return {};
 }
 
+namespace {
+// Whether the disc holds a zone file, whose rooms place enemies.
+bool HoldsZones(const DataStore& store) {
+  return std::ranges::any_of(store.Entries(), [](const DataStore::Entry& file) {
+    return file.path.starts_with("MAP/") && file.path.ends_with(".ZND");
+  });
+}
+
+// Enemies spawn only from the published enemy graph (#199), which the catalog
+// load has already verified against its sources; there is no ZND fallback.
+std::expected<void, std::string> RequireEnemyCatalog(const DataStore& store) {
+  if (store.Enemies() != nullptr ||
+      store.Find(kEnemyCatalogSource) == nullptr || !HoldsZones(store)) {
+    return {};
+  }
+  const auto root = Platform::PathText(store.Root());
+  const auto bindings =
+      Platform::PathText(store.Root() / Platform::Utf8Path(kEnemyBindingsFile));
+  return std::unexpected(std::format(
+      "{}: missing enemy catalog; run VS.Extract enemy-bindings {} {} and "
+      "VS.Extract enemies {} {}, or VS.Extract extract <disc> {}",
+      kEnemyCatalogOutputId, root, bindings, root, bindings, root));
+}
+}  // namespace
+
 std::expected<void, std::string> DataStore::RequireConversions(
     SourceVerification verification,
     SourceVerificationStats* statistics) const {
@@ -1110,6 +1135,9 @@ std::expected<void, std::string> DataStore::RequireConversions(
           CheckRequiredConverters(*m_conversion_manifest_, kRequiredConverters);
       !required) {
     return std::unexpected(required.error() + std::string(kRerun));
+  }
+  if (auto enemies = RequireEnemyCatalog(*this); !enemies) {
+    return enemies;
   }
   SourceStampCache cache(m_root_);
   if (auto loaded = cache.Load(); !loaded) {

@@ -56,6 +56,8 @@ class EnemyCatalogResourceScope final {
 inline constexpr ConverterVersion kEnemyCatalogConverter{"enemy-csv", 6};
 inline constexpr std::string_view kEnemyCatalogOutputId = "catalog.enemies";
 inline constexpr std::string_view kEnemyCatalogSource = "BATTLE/BATTLE.PRG";
+// The source bindings full extraction keeps at the data root.
+constexpr std::string_view kEnemyBindingsFile = "enemy-source-bindings.csv";
 
 // All enemy-owned tables; items, materials and actions remain shared catalogs.
 [[nodiscard]] std::vector<CatalogTableSource> EnemyCatalogGraphSources();
