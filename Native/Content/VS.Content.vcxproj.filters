@@ -336,9 +336,6 @@
     <ClCompile Include="src\ZndFile.cpp">
       <Filter>src</Filter>
     </ClCompile>
-    <ClCompile Include="src\ZoneDefinition.cpp">
-      <Filter>src</Filter>
-    </ClCompile>
     <ClCompile Include="src\ZoneTables.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -655,9 +652,6 @@
       <Filter>include\Content</Filter>
     </ClInclude>
     <ClInclude Include="include\Content\ZndFile.hpp">
-      <Filter>include\Content</Filter>
-    </ClInclude>
-    <ClInclude Include="include\Content\ZoneDefinition.hpp">
       <Filter>include\Content</Filter>
     </ClInclude>
     <ClInclude Include="include\Content\ZoneTables.hpp">

@@ -1020,41 +1020,6 @@ class RoomSchemaTests(SchemaChecks, unittest.TestCase):
         }
 
 
-class ZoneSchemaTests(SchemaChecks, unittest.TestCase):
-    """vs.zone (Content/ZoneDefinition.hpp ZoneJson)."""
-
-    schema_file = "zones/zone.schema.json"
-    header = "ZoneDefinition.hpp"
-    constant = "kZoneSchema"
-    fixture_directory = "zones"
-    fixture = "zone.json"
-
-    def edits(self) -> dict:
-        return {
-            "another schema": lambda d: d.update(schema="vs.zone-old"),
-            "a newer version": lambda d: d.update(schema_version=2),
-            "another identity domain": lambda d: d.update(id="enemy.guard"),
-            "a missing membership list": lambda d: d.pop("enemies"),
-            "a duplicate room": lambda d: d["rooms"].append(d["rooms"][0]),
-            "a duplicate enemy": lambda d: d["enemies"].append(d["enemies"][0]),
-            "a source template slot": lambda d: d.update(enemies=[1]),
-            "an implicit music selector": lambda d: d.update(music=54),
-            "an implicit wave-bank selector": lambda d: d.update(wave_bank=11),
-            "an empty asset segment": lambda d: d.update(music="asset..invalid"),
-            "a texture as a palette list": lambda d: d.update(palettes="image.a"),
-            "an empty room identity": lambda d: d.update(rooms=["room."]),
-            "unknown metadata": lambda d: d.update(room_slots=2),
-        }
-
-    def test_native_membership_and_audio_are_not_legacy_widths(self) -> None:
-        document = copy.deepcopy(self.sample)
-        document["enemies"] = [f"enemy.synthetic-variant-{i}" for i in range(300)]
-        document.update(music=None, wave_bank=None)
-        self.assertEqual(self.errors(document), [])
-        document["wave_bank"] = "audio.bank.training-yard"
-        self.assertEqual(self.errors(document), [])
-
-
 class RoomImportSchemaTests(SchemaChecks, unittest.TestCase):
     """vs.room-import (Content/RoomDefinition.hpp RoomImportJson)."""
 

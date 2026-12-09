@@ -33,6 +33,9 @@ The game plays music and sound effects by sequencing sampled instruments at runt
   version 1 `bank.json` (numbered `adsr_lower`/`adsr_upper`, `source_record`) in place, keeping labels, once its
   named form reads back to the same bank; it records `wave-bank` version 2 last, so an interrupted run resumes.
   Samples and SFZ files are untouched. The loader refuses a version 1 bank and names that command.
+- **Bank loading:** `Content::LoadAudioBankResource` resolves a `wave-bank` output by id or alias, checks it is
+  current (`DataStore::RequireConversion`) and binds each available instrument to its registered SFZ and WAV files;
+  missing metadata, unregistered samples and stale inputs are refused. It checks registration, not playback.
 - **Effect-package sample streams are not sample banks:** the `audio\streams\akao\<id>\` outputs come from block 13
   of the `EFFECT\*.P` packages. They are ADPCM samples, not AKAO sequences, and they stay outside the manifest until
   the effect-package conversion (#216) registers each package as one output. A separate converter for block 13 alone

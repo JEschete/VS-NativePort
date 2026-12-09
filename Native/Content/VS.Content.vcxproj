@@ -156,7 +156,6 @@
     <ClCompile Include="src\WepModelFiles.cpp" />
     <ClCompile Include="src\WorkshopRecipes.cpp" />
     <ClCompile Include="src\ZndFile.cpp" />
-    <ClCompile Include="src\ZoneDefinition.cpp" />
     <ClCompile Include="src\ZoneTables.cpp" />
     <ClCompile Include="src\ZudFile.cpp" />
     <ClCompile Include="Legacy\LibDs.cpp">
@@ -268,7 +267,6 @@
     <ClInclude Include="include\Content\WepModelFiles.hpp" />
     <ClInclude Include="include\Content\WorkshopRecipes.hpp" />
     <ClInclude Include="include\Content\ZndFile.hpp" />
-    <ClInclude Include="include\Content\ZoneDefinition.hpp" />
     <ClInclude Include="include\Content\ZoneTables.hpp" />
     <ClInclude Include="include\Content\ZudFile.hpp" />
     <ClInclude Include="Legacy\LibDs.hpp" />

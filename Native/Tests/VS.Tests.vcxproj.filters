@@ -1665,6 +1665,9 @@
     <ClInclude Include="include\TestSupport\ActorRecordTableScope.hpp">
       <Filter>include\TestSupport</Filter>
     </ClInclude>
+    <ClInclude Include="include\TestSupport\AudioCatalogRoot.hpp">
+      <Filter>include\TestSupport</Filter>
+    </ClInclude>
     <ClInclude Include="include\TestSupport\AudioConversionFixture.hpp">
       <Filter>include\TestSupport</Filter>
     </ClInclude>

@@ -4,9 +4,8 @@
 
 ### 6.9 Zones (#199, #517)
 
-The [native zone definition contract](ZONE_DEFINITIONS.md) is a partial
-[#199](https://github.com/JEschete/VS-NativePort/issues/199) implementation.
-The source conversion and runtime compatibility tables below remain active.
+Zone records are CSV world tables ([#199](https://github.com/JEschete/VS-NativePort/issues/199)); there is no
+separate zone JSON format.
 
 #### Source conversion and compatibility tables
 

@@ -47,6 +47,7 @@ EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Docs", "Docs", "{46E34AD5-0AA2-5F6C-BFBD-C964BE74A2CF}"
 	ProjectSection(SolutionItems) = preProject
 		Docs\ASSET_PIPELINE.md = Docs\ASSET_PIPELINE.md
+		Docs\Audit_Results.md = Docs\Audit_Results.md
 		Docs\BUILDING.md = Docs\BUILDING.md
 		Docs\COMBAT_LAB.md = Docs\COMBAT_LAB.md
 		Docs\CPP_HEADERS.md = Docs\CPP_HEADERS.md
@@ -104,6 +105,7 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "pipeline", "pipeline", "{87
 		Docs\pipeline\ENDING_RESULTS.md = Docs\pipeline\ENDING_RESULTS.md
 		Docs\pipeline\ENEMY_BINDINGS.md = Docs\pipeline\ENEMY_BINDINGS.md
 		Docs\pipeline\ENEMY_CATALOGS.md = Docs\pipeline\ENEMY_CATALOGS.md
+		Docs\pipeline\ENEMY_IDENTITY.md = Docs\pipeline\ENEMY_IDENTITY.md
 		Docs\pipeline\ENEMY_SOURCE.md = Docs\pipeline\ENEMY_SOURCE.md
 		Docs\pipeline\EQUIPMENT_TEMPLATES.md = Docs\pipeline\EQUIPMENT_TEMPLATES.md
 		Docs\pipeline\FIELD_LOCATIONS.md = Docs\pipeline\FIELD_LOCATIONS.md
@@ -124,7 +126,6 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "pipeline", "pipeline", "{87
 		Docs\pipeline\WEAPONS_AND_ARCHETYPES.md = Docs\pipeline\WEAPONS_AND_ARCHETYPES.md
 		Docs\pipeline\WORKSHOP_RECIPES.md = Docs\pipeline\WORKSHOP_RECIPES.md
 		Docs\pipeline\ZONES.md = Docs\pipeline\ZONES.md
-		Docs\pipeline\ZONE_DEFINITIONS.md = Docs\pipeline\ZONE_DEFINITIONS.md
 	EndProjectSection
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "plan", "plan", "{72043A9D-18E6-5EDB-B7C7-DD7EB88F0A52}"

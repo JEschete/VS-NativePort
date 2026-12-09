@@ -38,7 +38,6 @@
 #include "Content/Disc.hpp"
 #include "Content/JsonText.hpp"
 #include "Content/MovieEncoder.hpp"
-#include "Content/ZoneDefinition.hpp"
 #include "Core/Sha256.hpp"
 #include "Ending/Credits/StaffRollCore.hpp"
 #include "Extract/AudioBankConversion.hpp"
@@ -420,22 +419,6 @@ void NameNativeBank(const AudioRoot& root) {
   REQUIRE(Extract::WriteConversionManifest(root.Root(), manifest));
 }
 
-Content::ZoneReferenceResolver ZoneBankResolver(
-    const Content::DataStore& store,
-    std::optional<Content::AudioBankResource>& bank) {
-  return
-      [&store, &bank](Content::ZoneReferenceKind kind,
-                      std::string_view id) -> std::expected<void, std::string> {
-        if (kind != Content::ZoneReferenceKind::kWaveBank) {
-          return std::unexpected("this fixture provides only a wave bank");
-        }
-        auto resource = Content::LoadAudioBankResource(store, id);
-        if (!resource) return std::unexpected(resource.error());
-        bank = *std::move(resource);
-        return {};
-      };
-}
-
 void CheckNativeBankResource(const Content::DataStore& store,
                              std::string_view id) {
   const auto bank = Content::LoadAudioBankResource(store, id);
@@ -546,28 +529,6 @@ TEST_CASE(
     CHECK(loaded->instrument_files[0] ==
           root.Root() / "audio" / "banks" / "training-yard" / "0.sfz");
   }
-}
-
-TEST_CASE("Native zones use the concrete wave-bank producer",
-          "[native-wave-bank][native-zone][content-audio]") {
-  const AudioRoot root;
-  PrepareNativeBank(root);
-  const auto store = Content::DataStore::LoadResources(root.Root());
-  if (!store) FAIL(store.error());
-  Content::ZoneDefinition zone;
-  zone.id = "zone.training-yard";
-  zone.wave_bank = "audio.bank.wave0001";
-  const auto json = Content::ZoneJson(zone);
-  if (!json) FAIL(json.error());
-  std::optional<Content::AudioBankResource> bank;
-  const auto loaded =
-      Content::ZoneOf(*json, ZoneBankResolver(**store, bank), "zone.json");
-  if (!loaded) FAIL(loaded.error());
-  CHECK(*loaded == zone);
-  REQUIRE(bank.has_value());
-  if (!bank) return;
-  CHECK(bank->bank.id == kBankId);
-  CHECK(bank->instrument_files.size() == 1);
 }
 
 TEST_CASE("Native bank reloads preserve authored metadata and prior snapshots",

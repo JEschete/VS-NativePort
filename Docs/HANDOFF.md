@@ -36,8 +36,8 @@ the [adopted design](https://github.com/JEschete/VS-NativePort/issues/199#issuec
 ## Next step
 
 1. **M4c.** Stop publishing the zone-enemies, -limbs and -parts tables; keep
-   the byte-exact ZND rebuild (`LoadConvertedZone`) as an offline test; delete
-   vs.zone v1.
+   the byte-exact ZND rebuild (`LoadConvertedZone`) as an offline test. The
+   unused vs.zone v1 JSON format is already deleted.
 2. **M6.** Kills, the bestiary, AI, saves and transitions use the catalog
    identity ([#573](https://github.com/JEschete/VS-NativePort/issues/573)).
 3. **M7.** Fight a native variant outside its source zone in a controller
@@ -68,4 +68,4 @@ the [adopted design](https://github.com/JEschete/VS-NativePort/issues/199#issuec
   [ENEMY_IDENTITY.md](pipeline/ENEMY_IDENTITY.md),
   [ENEMY_CATALOGS.md](pipeline/ENEMY_CATALOGS.md),
   [ENEMY_BINDINGS.md](pipeline/ENEMY_BINDINGS.md) and
-  [ZONE_DEFINITIONS.md](pipeline/ZONE_DEFINITIONS.md).
+  [ZONES.md](pipeline/ZONES.md).
