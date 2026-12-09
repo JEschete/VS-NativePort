@@ -522,6 +522,14 @@ class RoomGeometryGltfSchemaTests(SchemaChecks, unittest.TestCase):
         self.assertEqual(payload["schema"]["const"], name[1])
         self.assertEqual(payload["schema_version"]["const"], int(version[1]))
 
+    def test_the_extractors_label_is_valid(self) -> None:
+        # VS.Extract's labels pass names every glTF payload (#588).
+        document = copy.deepcopy(self.sample)
+        document["asset"]["extras"]["vs"]["display_name"] = (
+            "Nature's Womb (MAP/MAP350.MPD)"
+        )
+        self.assertEqual(self.errors(document), [])
+
     def edits(self) -> dict:
         def group(**changes):
             return lambda d: d["nodes"][1]["extras"]["vs"].update(changes)
@@ -539,6 +547,9 @@ class RoomGeometryGltfSchemaTests(SchemaChecks, unittest.TestCase):
             "the numbered facing mask version": lambda d: d["asset"]["extras"][
                 "vs"
             ].update(schema_version=1),
+            "a numeric label": lambda d: d["asset"]["extras"]["vs"].update(
+                display_name=1
+            ),
             "an unturned room": lambda d: d["nodes"][0].update(
                 rotation=[0.0, 0.0, 0.0, 1.0]
             ),

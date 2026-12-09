@@ -21,11 +21,12 @@
           "required": ["vs"],
           "properties": {
             "vs": {
-              "description": "The payload identity: its schema and version.",
+              "description": "The payload identity: its schema and version, and an optional label.",
               "type": "object",
               "additionalProperties": false,
               "required": ["schema", "schema_version"],
               "properties": {
+                "display_name": { "type": "string", "description": "Optional informational name, not an identity or gameplay field: VS.Extract's labels pass writes the room and its source file (Extract/AssetLabels.cpp LabelJsonFile); the native reader accepts it and does not read it (Content/JsonText.hpp kDisplayName)." },
                 "schema": { "const": "vs.room-geometry-gltf", "description": "The payload type (Content/RoomGeometry.hpp kRoomGeometryGltfSchema)." },
                 "schema_version": { "const": 2, "description": "The payload format version (kRoomGeometryGltfSchemaVersion); version 1 numbered the facing mask." }
               }
