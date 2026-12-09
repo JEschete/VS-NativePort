@@ -44,8 +44,9 @@ WINDOW_FRAMES = 100
 VOLATILE_FIELDS = {"elapsed_us", "sequence"}
 HASH_CHARACTERS = 16
 TEST_TIMEOUT_SECONDS = 1800
-# Catch2 test specs that together select every case once: the extracted-data corpus cases and the rest.
-TEST_PARTS = ("~[extract]", "[extract]")
+# Catch2 test specs that together select every case once: the cases without extracted data, the model and room
+# corpus cases, and the other corpus cases (#561, #590).
+TEST_PARTS = ("~[extract]", "[extract][content-models],[extract][mpd]", "[extract]~[content-models]~[mpd]")
 REPLAY_TIMEOUT_SECONDS = 600
 COVERAGE_CONFIG = "Debug"
 COVERAGE_PROJECTS = [r"Native\Tests\VS.Tests.vcxproj", r"Native\Tools\CombatLab\VS.CombatLab.vcxproj"]
@@ -192,7 +193,7 @@ def compare_configurations(replays: dict) -> list[Problem]:
 
 
 def run_tests(executable: Path) -> TestRun:
-    """The corpus cases run apart from the rest, so each part has the whole time limit (#561)."""
+    """Each part runs as its own process, so each has the whole time limit (#561, #590)."""
     run = TestRun()
     for spec in TEST_PARTS:
         part = run_test_part(executable, spec)

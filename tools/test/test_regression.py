@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import itertools
 import json
+import re
 import sys
 import tempfile
 import types
@@ -53,9 +54,13 @@ class ReportTests(unittest.TestCase):
 
 
 class TestPartTests(unittest.TestCase):
-    """The corpus cases and the rest run as two processes, each with the whole time limit (#561)."""
+    """The test parts run as separate processes, each with the whole time limit (#561, #590)."""
 
-    corpus = report(beta="false", assertions="40").replace('"alpha"', '"gamma"').replace('"beta"', '"delta"')
+    @staticmethod
+    def part_report(index: int, beta: str = "true") -> str:
+        """A report whose cases only part `index` holds."""
+        text = report(beta=beta, assertions=str(10 + index))
+        return text.replace('"alpha"', f'"alpha{index}"').replace('"beta"', f'"beta{index}"')
 
     @staticmethod
     def fake_run(reports: dict[str, str | None], calls: list[tuple[str, int]]):
@@ -70,19 +75,27 @@ class TestPartTests(unittest.TestCase):
 
         return mock.patch.object(regression.subprocess, "run", run)
 
-    def test_both_parts_run_and_merge_into_one_run(self) -> None:
+    def test_every_part_runs_and_merges_into_one_run(self) -> None:
+        parts = regression.TEST_PARTS
+        last = len(parts) - 1
+        reports = {spec: self.part_report(index, "false" if index == last else "true")
+                   for index, spec in enumerate(parts)}
         calls: list[tuple[str, int]] = []
-        with self.fake_run({"~[extract]": report(), "[extract]": self.corpus}, calls):
+        with self.fake_run(reports, calls):
             run = regression.run_tests(Path("VS.Tests.exe"))
         limit = regression.TEST_TIMEOUT_SECONDS
-        self.assertEqual(calls, [("~[extract]", limit), ("[extract]", limit)])
-        self.assertEqual(run.passed, {"alpha", "beta", "gamma"})
-        self.assertEqual(run.failed, {"delta"})
-        self.assertEqual(run.assertions, 140)
+        self.assertEqual(calls, [(spec, limit) for spec in parts])
+        cases = {f"{case}{index}" for index in range(len(parts)) for case in ("alpha", "beta")}
+        self.assertEqual(run.passed, cases - {f"beta{last}"})
+        self.assertEqual(run.failed, {f"beta{last}"})
+        self.assertEqual(run.assertions, sum(10 + index for index in range(len(parts))))
 
     def test_a_part_past_the_time_limit_is_named(self) -> None:
-        with self.fake_run({"~[extract]": report(), "[extract]": None}, []), \
-                self.assertRaisesRegex(SystemExit, r"^VS\.Tests\.exe \[extract\] ran past 30 minutes$"):
+        *finished, late = regression.TEST_PARTS
+        reports: dict[str, str | None] = {spec: report() for spec in finished}
+        reports[late] = None
+        with self.fake_run(reports, []), \
+                self.assertRaisesRegex(SystemExit, rf"^VS\.Tests\.exe {re.escape(late)} ran past 30 minutes$"):
             regression.run_tests(Path("VS.Tests.exe"))
 
 
