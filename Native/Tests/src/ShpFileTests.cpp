@@ -1541,6 +1541,12 @@ TEST_CASE("Typed models reject stale sources and authored provenance",
                   });
     error = "does not match its conversion manifest";
   }
+  SECTION("Editor re-export drops the required VS payload") {
+    root.EditGltf(
+        content::kShpModelDirectory, "4F",
+        [](content::JsonDocument& gltf) { gltf["asset"].erase("extras"); });
+    error = "4F.gltf.asset.extras is missing";
+  }
   const auto refused =
       content::LoadCharacterModelDefinition(store, "model.obj.4f");
   INFO(ErrorOf(refused));

@@ -88,8 +88,8 @@ converter `shp-gltf` version 5 (`Extract/ShpModelConversion.hpp`, `Content/ShpMo
   round to bytes. Each corner keeps one bone, weighted 1, in `JOINTS_0`/`WEIGHTS_0`. Bones are edited only in
   `asset.extras.vs.bones`. Nodes, skin and inverse bind matrices are derived from those bones; editing a node is
   refused. A file without `_VS_VERTEX`, the primitive entries or `asset.extras.vs`, or with extra skin sets, is
-  refused rather than repaired. Adding or removing vertices or polygons, and Blender re-export, are untested and
-  unsupported.
+  refused rather than repaired. Blender 5.1 re-export drops `asset.extras.vs`, so the reader refuses it. Topology
+  edits are unsupported.
 
 Weapons are §6.2.4 and ZUD enemy archetypes §6.2.5.
 
