@@ -20,7 +20,9 @@ namespace VS::Extract {
 inline constexpr std::size_t kEndingResultsSourceOffset = 0x72FD4;
 inline constexpr std::size_t kEndingResultsSourceBytes = 916;
 inline constexpr std::size_t kEndingResultsRoomWords = 16;
-inline constexpr std::size_t kEndingResultsRegionCount = 69;
+inline constexpr std::size_t kEndingResultsRegionCount{
+    Content::kOriginalResultsRegionCount,
+};
 inline constexpr std::size_t kEndingResultsRankCount = 16;
 inline constexpr std::size_t kEndingResultsLabelBytes = 4;
 inline constexpr std::size_t kEndingResultsScoreWords = 36;

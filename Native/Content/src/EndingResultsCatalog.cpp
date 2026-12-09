@@ -6,9 +6,12 @@
 #include <cstdint>
 #include <format>
 #include <functional>
+#include <iterator>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -76,6 +79,78 @@ constexpr std::array<std::string_view, kResultsColorCount> kColorNames{
     "rank-heading-right",
     "rank-title-left",
     "rank-title-right",
+};
+using RegionNames = std::array<std::string_view, kOriginalResultsRegionCount>;
+constexpr RegionNames kOriginalRegionNames{
+    "digit-0",
+    "digit-1",
+    "digit-2",
+    "digit-3",
+    "digit-4",
+    "digit-5",
+    "digit-6",
+    "digit-7",
+    "digit-8",
+    "digit-9",
+    "thousands-separator",
+    "bonus",
+    "riskbreaker-rank",
+    "strength",
+    "agility",
+    "intelligence",
+    "hp",
+    "mp",
+    "score",
+    "percent",
+    "points",
+    "map-completed",
+    "mission-complete-1",
+    "mission-complete-2",
+    "plus",
+    "minus",
+    "colon",
+    "grand",
+    "master",
+    "breaker",
+    "paladin",
+    "gladiator",
+    "raging",
+    "berserker",
+    "radiant",
+    "courageous",
+    "adventurer",
+    "knight",
+    "berserker-2",
+    "archer",
+    "treasure",
+    "hunter",
+    "daredevil",
+    "wrestler",
+    "blade",
+    "fencer",
+    "swordsman",
+    "axeman",
+    "of",
+    "speed",
+    "beast",
+    "punisher",
+    "power",
+    "spearman",
+    "seeker",
+    "mystic",
+    "wanderer",
+    "destroyer",
+    "gladiator-2",
+    "spectrebane",
+    "normal",
+    "phantom",
+    "fighter",
+    "demon",
+    "eater",
+    "agent",
+    "dragon",
+    "slayer",
+    "cartographer",
 };
 constexpr std::string_view kRegionPrefix = "results-region.";
 constexpr std::string_view kColorPrefix = "results-color.";
@@ -416,6 +491,23 @@ std::string ResultsGlyphIdentity(ResultsGlyph glyph) {
 std::string ResultsColorIdentity(ResultsColorRole role) {
   return std::string(kColorPrefix) +
          std::string(kColorNames.at(static_cast<std::size_t>(role)));
+}
+std::string OriginalResultsRegionIdentity(std::size_t region) {
+  return std::string(kRegionPrefix) +
+         std::string(kOriginalRegionNames.at(region));
+}
+std::optional<std::size_t> OriginalResultsRegionIndex(
+    std::string_view region_id) noexcept {
+  if (!region_id.starts_with(kRegionPrefix)) {
+    return std::nullopt;
+  }
+  region_id.remove_prefix(kRegionPrefix.size());
+  const auto name = std::ranges::find(kOriginalRegionNames, region_id);
+  if (name == kOriginalRegionNames.end()) {
+    return std::nullopt;
+  }
+  return static_cast<std::size_t>(
+      std::distance(kOriginalRegionNames.begin(), name));
 }
 const ResultsRegion& EndingResultsCatalog::Glyph(ResultsGlyph glyph) const {
   return regions.at(glyphs.at(static_cast<std::size_t>(glyph)));

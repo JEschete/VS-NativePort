@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -101,6 +102,15 @@ inline constexpr std::size_t kResultsColorCount = 15;
 [[nodiscard]] std::span<const EnumValue> ResultsRankScreenNames();
 [[nodiscard]] std::string ResultsGlyphIdentity(ResultsGlyph glyph);
 [[nodiscard]] std::string ResultsColorIdentity(ResultsColorRole role);
+
+// The original results atlas's regions, in ENDING.PRG's region table order,
+// which MENUF.PRG's results atlas shares for its first entries. VS.Extract
+// imports them under these ids ("results-region.<name>").
+inline constexpr std::size_t kOriginalResultsRegionCount = 69;
+[[nodiscard]] std::string OriginalResultsRegionIdentity(std::size_t region);
+// The original region `region_id` names, or nothing for any other id.
+[[nodiscard]] std::optional<std::size_t> OriginalResultsRegionIndex(
+    std::string_view region_id) noexcept;
 
 struct ResultsRegion {
   std::string id;

@@ -5,7 +5,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <iterator>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -45,10 +44,6 @@ constexpr std::size_t kMapGlyphs = kGameClearMapDigits + 3;
 constexpr std::size_t kReadoutAtlasEntries = kGameClearColon + 1;
 constexpr std::size_t kBannerAtlasEntries = kGameClearCongratulations + 2;
 constexpr std::size_t kHeadingAtlasEntries = kGameClearRankHeading + 1;
-// The ending results catalog's original regions are the atlas's first 69
-// entries (disIndexRank0Common0 to disIndexRank2Cartographer).
-constexpr std::size_t kCatalogAtlasEntries = 69;
-constexpr std::string_view kRegionPrefix = "results-region.";
 
 struct Rgb {
   std::uint8_t r = 0;
@@ -429,87 +424,8 @@ ResultsDrawResult DrawRiskbreakerRank(
 
 std::optional<std::size_t> ResultsAtlasEntry(
     std::string_view region_id) noexcept {
-  // The ending results catalog's region names, at the index of MENUF's atlas
-  // entry (DisIndex) for the same image.
-  static constexpr std::array<std::string_view, kCatalogAtlasEntries> kNames{
-      "digit-0",
-      "digit-1",
-      "digit-2",
-      "digit-3",
-      "digit-4",
-      "digit-5",
-      "digit-6",
-      "digit-7",
-      "digit-8",
-      "digit-9",
-      "thousands-separator",
-      "bonus",
-      "riskbreaker-rank",
-      "strength",
-      "agility",
-      "intelligence",
-      "hp",
-      "mp",
-      "score",
-      "percent",
-      "points",
-      "map-completed",
-      "mission-complete-1",
-      "mission-complete-2",
-      "plus",
-      "minus",
-      "colon",
-      "grand",
-      "master",
-      "breaker",
-      "paladin",
-      "gladiator",
-      "raging",
-      "berserker",
-      "radiant",
-      "courageous",
-      "adventurer",
-      "knight",
-      "berserker-2",
-      "archer",
-      "treasure",
-      "hunter",
-      "daredevil",
-      "wrestler",
-      "blade",
-      "fencer",
-      "swordsman",
-      "axeman",
-      "of",
-      "speed",
-      "beast",
-      "punisher",
-      "power",
-      "spearman",
-      "seeker",
-      "mystic",
-      "wanderer",
-      "destroyer",
-      "gladiator-2",
-      "spectrebane",
-      "normal",
-      "phantom",
-      "fighter",
-      "demon",
-      "eater",
-      "agent",
-      "dragon",
-      "slayer",
-      "cartographer",
-  };
-  if (!region_id.starts_with(kRegionPrefix)) {
-    return std::nullopt;
-  }
-  region_id.remove_prefix(kRegionPrefix.size());
-  const auto name = std::ranges::find(kNames, region_id);
-  if (name == kNames.end()) {
-    return std::nullopt;
-  }
-  return static_cast<std::size_t>(std::distance(kNames.begin(), name));
+  // The original regions are the atlas's first entries, in their order
+  // (disIndexRank0Common0 to disIndexRank2Cartographer).
+  return Content::OriginalResultsRegionIndex(region_id);
 }
 }  // namespace VS::Menu::Results
