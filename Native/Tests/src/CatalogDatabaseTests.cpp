@@ -23,7 +23,10 @@
 #include <catch2/generators/catch_generators.hpp>
 
 #include "Actors/ActorSpawning.hpp"
+#include "Actors/ActorSpawningLive.hpp"
 #include "Actors/CharacterInit.hpp"
+#include "Actors/EnemyTemplates.hpp"
+#include "Battle/Ai/ActorSettings.hpp"
 #include "Content/ActorArchetype.hpp"
 #include "Content/ArmorTemplateCatalog.hpp"
 #include "Content/BestiaryCatalog.hpp"
@@ -53,9 +56,11 @@
 #include "Extract/EnemyGraphConversion.hpp"
 #include "Extract/EnemyGraphSource.hpp"
 #include "Extract/EnemyIdentityPolicy.hpp"
+#include "Extract/EnemySource.hpp"
 #include "Menu/Setup/Combination.hpp"
 #include "Menu/Setup/SetupLive.hpp"
 #include "Platform/Paths.hpp"
+#include "TestSupport/EnemyAiTables.hpp"
 #include "TestSupport/ModelFixtures.hpp"
 #include "TestSupport/ScratchDataRoot.hpp"
 #include "TestSupport/WorkshopRecipeRoot.hpp"
@@ -4330,8 +4335,8 @@ content::ZoneEnemyFields EquipmentSourceFields(
 
 VS::Extract::EnemyEquipmentBinding EquipmentImportBinding() {
   return {.enemy = "enemy.training-guard",
-          .weapon_model = "model.training-blade",
-          .shield_model = "model.training-shield"};
+          .weapon_model = "model.obj.02.wep",
+          .shield_model = "model.obj.03.wep"};
 }
 
 VS::Extract::ImportedEnemyEquipment ImportedEquipment(
@@ -4399,11 +4404,11 @@ content::EquipmentTemplateCatalog ReadImportedEquipment(
       imported, EquipmentImportItems(), ArmorMaterials(),
       [](std::string_view model,
          std::string_view material) -> std::expected<void, std::string> {
-        if (model == "model.training-blade") {
+        if (model == "model.obj.02.wep") {
           CHECK(material == "material.iron");
           return {};
         }
-        if (model == "model.training-shield") {
+        if (model == "model.obj.03.wep") {
           CHECK(material == "material.silver");
           return {};
         }
@@ -4698,7 +4703,8 @@ content::EnemyCatalogDependencies DefinitionDependencies(
     const content::EquipmentTemplateCatalog& equipment,
     const content::EnemyClass enemy_class,
     const VS::Extract::EnemyDefinitionResources& resources,
-    const content::BodyPlanDefinition& body = EquipmentImportBody()) {
+    const content::BodyPlanDefinition& body = EquipmentImportBody(),
+    const std::string& legacy_kind = {}) {
   const auto names = ImportedNames(imported);
   auto loadouts = VS::test_support::Required(content::LoadoutCatalog::Parse(
       ImportedTable(imported, "loadouts"),
@@ -4716,7 +4722,7 @@ content::EnemyCatalogDependencies DefinitionDependencies(
                  std::string(content::kEnemyClasses
                                  .at(static_cast<std::size_t>(enemy_class))
                                  .name),
-                 "bodyplan.fixture", resources.archetype.id, ""}};
+                 "bodyplan.fixture", resources.archetype.id, legacy_kind}};
   content::NativeTextCatalog species_names;
   species_names.strings.emplace("text.species.fixture", content::NativeText{});
   auto species = VS::test_support::Required(content::SpeciesCatalog::Parse(
@@ -5208,7 +5214,8 @@ VS::Extract::EnemyDefinitionBinding DefinitionBinding(
 content::EnemyCatalog ReadFixtureDefinition(
     const DefinitionResourcesFixture& fixture,
     const VS::Actors::CharacterInit& source,
-    const VS::Extract::ImportedEnemyDefinition& imported) {
+    const VS::Extract::ImportedEnemyDefinition& imported,
+    const std::string& legacy_kind = {}) {
   const auto equipment =
       VS::test_support::Required(VS::Extract::ImportEnemyEquipment(
           fixture.Fields(source), EquipmentImportBinding(),
@@ -5216,7 +5223,8 @@ content::EnemyCatalog ReadFixtureDefinition(
   return ReadImportedDefinition(
       imported, equipment,
       DefinitionDependencies(equipment, ReadImportedEquipment(equipment),
-                             content::EnemyClass::kHuman, fixture.Resources()),
+                             content::EnemyClass::kHuman, fixture.Resources(),
+                             EquipmentImportBody(), legacy_kind),
       [](std::string_view) -> std::expected<std::size_t, std::string> {
         return 1;
       },
@@ -5635,6 +5643,135 @@ TEST_CASE(
         std::vector<content::EnemyImportProvenance>{binding.import});
   REQUIRE(definition.name);
   CHECK(imported.strings.at(*definition.name) == "Training Guard");
+}
+
+namespace {
+struct TemplateFixture {
+  DefinitionResourcesFixture resources;
+  VS::Actors::CharacterInit source = DefinitionImportFixture();
+  VS::Extract::EnemyDefinitionBinding binding = DefinitionBinding(source);
+  VS::Battle::Ai::ActorAiSettingsTables tables =
+      VS::test_support::SourceSettingsTables(resources.battle.bytes);
+  std::string legacy_kind = "172";
+
+  // Every original template numbers its actions by slot and marks each limb
+  // with armour material; the catalog keeps neither separately.
+  TemplateFixture() {
+    source.recovery_delay_bonus = 19;
+    for (auto& limb : source.limbs) {
+      for (std::size_t slot = 0; slot < limb.actions.size(); ++slot) {
+        limb.actions[slot].index = static_cast<std::uint8_t>(slot);
+      }
+      limb.armor.opaque32 = static_cast<std::uint8_t>(limb.armor.material != 0);
+    }
+  }
+
+  VS::Actors::EnemySpecialSlotResolver Slots() const {
+    return [this](const content::EnemyDefinition& enemy, std::uint8_t category,
+                  std::uint8_t slot)
+               -> std::expected<VS::Actors::EnemySpecialSlot, std::string> {
+      const auto bound = VS::Extract::ImportEnemyAnimationBinding(
+          resources.battle, {}, resources.archetype,
+          enemy.actor.legacy_model_id.value_or(0), category, 141,
+          static_cast<std::uint8_t>(slot + 1));
+      if (!bound) return std::unexpected(bound.error());
+      return VS::Actors::EnemySpecialSlot{bound->animation,
+                                          bound->refuse_animation};
+    };
+  }
+
+  VS::Extract::ImportedEnemyDefinition Definition() const {
+    return VS::test_support::Required(VS::Extract::ImportEnemyDefinition(
+        resources.Fields(source), binding, EquipmentImportBody(),
+        resources.Resources()));
+  }
+
+  content::EnemyCatalog Catalog() const {
+    return ReadFixtureDefinition(resources, source, Definition(), legacy_kind);
+  }
+
+  std::expected<VS::Actors::CharacterTemplate, std::string> Build(
+      bool with_slots = true) const {
+    const auto imported = Definition();
+    const auto equipment =
+        VS::test_support::Required(VS::Extract::ImportEnemyEquipment(
+            resources.Fields(source), EquipmentImportBinding(),
+            EquipmentImportBody(), EquipmentImportItems()));
+    const auto catalog =
+        ReadFixtureDefinition(resources, source, imported, legacy_kind);
+    const auto names = DefinitionNames(imported, equipment);
+    const auto ref = catalog.Find(binding.enemy);
+    if (!ref) FAIL("Missing fixture enemy");
+    return VS::Actors::BuildEnemyTemplate(
+        {catalog, names, tables, with_slots ? Slots() : nullptr}, *ref,
+        source.zud_index);
+  }
+};
+}  // namespace
+
+TEST_CASE("Enemy templates rebuild the source template from the catalog",
+          "[enemy-templates]") {
+  const TemplateFixture fixture;
+  const auto built = fixture.Build();
+  if (!built) FAIL(built.error());
+  auto expected = VS::Actors::DecodeCharacterTemplate(fixture.source);
+  const auto ai = [&fixture](std::int32_t word) {
+    return VS::test_support::Required(VS::Extract::ImportEnemyAiParameters(
+        fixture.resources.battle, std::bit_cast<std::uint32_t>(word),
+        fixture.source.sub_type));
+  };
+  CHECK(ai(built->ai_settings) == ai(expected.ai_settings));
+  expected.ai_settings = built->ai_settings;
+  for (auto& limb : expected.limbs) limb.affinities.back() = 0;
+  // Action 1 plays no special animation, so its selector is not kept.
+  expected.limbs[2].actions[0].effect_model = 2;
+  expected.limbs[2].actions[3].effect_model = 0;
+  CHECK(built->name == expected.name);
+  CHECK(built->limbs == expected.limbs);
+  CHECK(built->equipment == expected.equipment);
+  CHECK(*built == expected);
+}
+
+TEST_CASE("Enemy templates refuse what the live template cannot hold",
+          "[enemy-templates]") {
+  TemplateFixture fixture;
+  std::string refusal;
+  bool with_slots = true;
+  SECTION("recovery delay bonus beyond its live bits") {
+    fixture.source.recovery_delay_bonus = 64;
+    refusal = "recovery delay bonus 64 is outside the live 0..63";
+  }
+  SECTION("species without a legacy kind") {
+    fixture.legacy_kind.clear();
+    refusal = "has no legacy kind";
+  }
+  SECTION("orbiting boss without an orbiting kind") {
+    fixture.legacy_kind = "171";
+    refusal = "orbiting_boss disagrees";
+  }
+  SECTION("special animation without a resolver") {
+    with_slots = false;
+    refusal = "missing special-animation resolver";
+  }
+  const auto built = fixture.Build(with_slots);
+  REQUIRE_FALSE(built);
+  CAPTURE(built.error());
+  CHECK(built.error().starts_with(fixture.binding.enemy));
+  CHECK(built.error().contains(refusal));
+}
+
+TEST_CASE("Enemy templates refuse a reference their catalog did not issue",
+          "[enemy-templates]") {
+  const TemplateFixture fixture;
+  const auto issuer = fixture.Catalog();
+  const auto other = fixture.Catalog();
+  const content::NativeTextCatalog names;
+  const auto ref = issuer.Find(fixture.binding.enemy);
+  REQUIRE(ref);
+  const auto built = VS::Actors::BuildEnemyTemplate(
+      {other, names, fixture.tables, fixture.Slots()}, *ref, 0);
+  REQUIRE_FALSE(built);
+  CHECK(built.error().contains("did not issue"));
 }
 
 TEST_CASE(

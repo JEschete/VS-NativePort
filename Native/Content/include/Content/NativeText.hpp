@@ -38,6 +38,10 @@ using TextArguments = std::map<std::string, TextArgument, std::less<>>;
 // named buttons/arrows, {spacing:pixels} and {value:role}. Other controls fail.
 [[nodiscard]] std::expected<NativeText, std::string> ParseNativeText(
     std::string_view markup, std::string_view id);
+// The markup ParseNativeText reads back as `text`. Refuses tokens no markup
+// parses to, such as a glyph that is not one scalar or named symbol.
+[[nodiscard]] std::expected<std::string, std::string> FormatNativeText(
+    std::span<const TextToken> text, std::string_view id);
 [[nodiscard]] std::expected<NativeText, std::string> BindNativeText(
     std::span<const TextToken> text, const TextArguments& arguments,
     std::string_view id);

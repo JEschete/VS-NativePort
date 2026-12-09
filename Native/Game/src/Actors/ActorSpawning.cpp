@@ -38,8 +38,6 @@ constexpr std::uint8_t kSurfaceMask = 1;
 // (146C.c:5921).
 constexpr unsigned kVariantShift = 4;
 constexpr unsigned kFacingQuadrantShift = 6;
-constexpr std::uint8_t kRecoveryDelayBonusMask = 0x3F;
-constexpr std::uint8_t kLimbActionFieldMask = 0xF;
 constexpr std::uint8_t kScriptedSpawnFlags = 6;
 constexpr int kNoDrawMode = 0;
 constexpr int kModelsOnlyDrawMode = 2;

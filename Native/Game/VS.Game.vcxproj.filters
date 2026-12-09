@@ -285,6 +285,9 @@
     <ClInclude Include="src\Actors\CharacterInit.hpp">
       <Filter>src\Actors</Filter>
     </ClInclude>
+    <ClCompile Include="src\Actors\EnemyTemplates.cpp">
+      <Filter>src\Actors</Filter>
+    </ClCompile>
     <ClInclude Include="src\Actors\Location.hpp">
       <Filter>src\Actors</Filter>
     </ClInclude>
@@ -3214,6 +3217,9 @@
       <Filter>include\Actors</Filter>
     </ClInclude>
     <ClInclude Include="include\Actors\BattleActorState.hpp">
+      <Filter>include\Actors</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Actors\EnemyTemplates.hpp">
       <Filter>include\Actors</Filter>
     </ClInclude>
     <ClInclude Include="include\Actors\ModelDrawing.hpp">

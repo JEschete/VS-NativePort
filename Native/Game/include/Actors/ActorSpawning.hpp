@@ -448,6 +448,9 @@ struct AttackReach {
 inline constexpr std::uint8_t kInitialAttackShape = 1;
 inline constexpr std::uint8_t kReachMask = 0x1F;
 inline constexpr std::uint8_t kAttackShapeAngleMask = 0x1F;
+// The fields ApplyInitialStats keeps only the low bits of.
+inline constexpr std::uint8_t kRecoveryDelayBonusMask = 0x3F;
+inline constexpr std::uint8_t kLimbActionFieldMask = 0xF;
 
 // The battle actor fields the rules read back.
 struct SpawnedState {

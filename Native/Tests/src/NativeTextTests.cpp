@@ -90,6 +90,24 @@ TEST_CASE("Native text rejects unsupported meanings and malformed Unicode",
   }
 }
 
+TEST_CASE("Native text formats the markup it parses from", "[native-text]") {
+  constexpr std::string_view kMarkup =
+      "A\xC3\xA9{{}} b\n{btn:circle}{spacing:6}{value:slot}{level}";
+  const auto parsed =
+      VS::test_support::Required(text::ParseNativeText(kMarkup, "text.test"));
+  const auto markup =
+      VS::test_support::Required(text::FormatNativeText(parsed, "text.test"));
+  CHECK(markup == kMarkup);
+  for (const auto& glyph : {std::string("\n"), std::string("ab"),
+                            std::string("{btn:unknown}"), std::string()}) {
+    const std::array token{text::TextToken{.identity = glyph}};
+    INFO(glyph);
+    const auto refused = text::FormatNativeText(token, "text.bad");
+    REQUIRE_FALSE(refused);
+    CHECK(refused.error().starts_with("text.bad: "));
+  }
+}
+
 TEST_CASE(
     "Native spacing preserves pixel units through binding and scaled layout",
     "[native-text]") {

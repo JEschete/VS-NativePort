@@ -16,6 +16,7 @@
 #include "Content/EnemyCatalog.hpp"
 #include "Content/ZndFile.hpp"
 #include "Extract/EnemySource.hpp"
+#include "TestSupport/EnemyAiTables.hpp"
 #include "TestSupport/ModelFixtures.hpp"
 
 namespace {
@@ -27,6 +28,7 @@ using VS::test_support::ErrorOf;
 using VS::test_support::ExtractedModels;
 using VS::test_support::LittleWord;
 using VS::test_support::ReadModel;
+using VS::test_support::SourceSettingsTables;
 
 // Measured on the configured disc (ASSET_PIPELINE.md §6.9).
 constexpr std::size_t kExtractedZoneCount = 256;
@@ -277,31 +279,6 @@ VS::Extract::SourceFile AiSourceFixture() {
     source.bytes[0x1418 + index] = static_cast<std::byte>(index + 1);
   }
   return source;
-}
-
-VS::Battle::Ai::ActorAiSettingsTables SourceSettingsTables(const Bytes& bytes) {
-  if (bytes.size() < 0x88FDC) FAIL("missing source AI tables");
-  VS::Battle::Ai::ActorAiSettingsTables tables;
-  for (std::size_t index = 0; index < tables.wander_presets.size(); ++index) {
-    const auto periods = LittleWord(bytes, 0x143C + index * 6);
-    tables.wander_presets[index] = {
-        .move_period = static_cast<std::uint16_t>(periods),
-        .rest_period = static_cast<std::uint16_t>(periods >> 16U),
-        .rate = std::to_integer<std::uint8_t>(bytes[0x1440 + index * 6])};
-    tables.perception_ranges_squared[index] =
-        LittleWord(bytes, 0x141C + index * 4);
-  }
-  for (std::size_t index = 0; index < tables.view_angles.size(); ++index) {
-    tables.view_angles[index] =
-        static_cast<std::uint16_t>(LittleWord(bytes, 0x88FB8 + index * 4));
-    tables.step_heights[index] =
-        static_cast<std::uint16_t>(LittleWord(bytes, 0x88FC8 + index * 4));
-    tables.facing_delay_scales[index] =
-        std::to_integer<std::uint8_t>(bytes[0x88FD8 + index]);
-    tables.terrain_reject_masks[index] =
-        std::to_integer<std::uint8_t>(bytes[0x1418 + index]);
-  }
-  return tables;
 }
 
 content::EnemyAiParameters NativeParameters(

@@ -25,48 +25,15 @@ constexpr std::int32_t kFullTurn = 4096;
 constexpr std::int32_t kDegreesPerTurn = 360;
 constexpr std::uint16_t kActiveWaypointBit = 0x8000;
 
-// A field of a packed settings or spawn word.
-struct BitField {
-  unsigned shift;
-  std::uint32_t mask;
-
-  [[nodiscard]] constexpr std::uint32_t In(std::uint32_t word) const {
-    return (word >> shift) & mask;
-  }
-  [[nodiscard]] constexpr bool Set(std::uint32_t word) const {
-    return In(word) != 0;
-  }
-};
-
-// Settings word fields.
-constexpr BitField kFacingDelayScaleField{2, 3};
-constexpr BitField kWanderPresetField{4, 7};
-constexpr BitField kSettingsBit7Field{7, 1};
-constexpr BitField kStepHeightField{8, 3};
-constexpr BitField kTileStepLimitField{10, 3};
-constexpr BitField kActionMovementField{12, 1};
-constexpr BitField kSettingsBit13Field{13, 1};
-constexpr BitField kAreaLockField{14, 1};
-constexpr BitField kSettingsBit15Field{15, 1};
-constexpr BitField kViewAngleField{16, 3};
-constexpr BitField kPerceptionRangeField{18, 7};
-constexpr BitField kRelationCategoryField{21, 3};
-constexpr BitField kSettingsBit23Field{23, 1};
-constexpr BitField kSettingsBit24Field{24, 1};
-constexpr BitField kSettingsBit25Field{25, 1};
-constexpr BitField kSettingsBit26Field{26, 1};
-constexpr BitField kSettingsBit27Field{27, 1};
-constexpr BitField kSettingsBits28Field{28, 3};
-constexpr BitField kSettingsBits30Field{30, 3};
 // Spawn flags (actor word 0x34) fields.
-constexpr BitField kSpecialModeField{12, 1};
-constexpr BitField kAllowFallbackField{13, 1};
-constexpr BitField kPatrolRateField{14, 1};
+constexpr AiWordField kSpecialModeField{12, 1};
+constexpr AiWordField kAllowFallbackField{13, 1};
+constexpr AiWordField kPatrolRateField{14, 1};
 // Spawn group (actor word 0x30) fields.
-constexpr BitField kPatrolRowField{14, 3};
-constexpr BitField kWanderRadiusField{16, 0x3F};
-constexpr BitField kWanderTileXField{22, 0x1F};
-constexpr BitField kWanderTileZField{27, 0x1F};
+constexpr AiWordField kPatrolRowField{14, 3};
+constexpr AiWordField kWanderRadiusField{16, 0x3F};
+constexpr AiWordField kWanderTileXField{22, 0x1F};
+constexpr AiWordField kWanderTileZField{27, 0x1F};
 
 bool HasActiveWaypoint(
     const std::optional<std::array<std::uint16_t, kRoomWaypointCount>>&

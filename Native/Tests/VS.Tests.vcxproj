@@ -210,6 +210,7 @@
     <ClCompile Include="src\EndingCreditsTests.cpp" />
     <ClCompile Include="src\EndingResultsCatalogTests.cpp" />
     <ClCompile Include="src\EndingResultsTests.cpp" />
+    <ClCompile Include="src\EnemyTemplateTests.cpp" />
     <ClCompile Include="src\EngagementCoreTests.cpp" />
     <ClCompile Include="src\EngagementTests.cpp" />
     <ClCompile Include="src\EquipmentDetailControllersLiveTests.cpp" />
@@ -651,6 +652,7 @@
     <ClInclude Include="include\TestSupport\EffectProgramScope.hpp" />
     <ClInclude Include="include\TestSupport\EndingDisplayRecorder.hpp" />
     <ClInclude Include="include\TestSupport\EndingResultsRoot.hpp" />
+    <ClInclude Include="include\TestSupport\EnemyAiTables.hpp" />
     <ClInclude Include="include\TestSupport\FieldLocationsRoot.hpp" />
     <ClInclude Include="include\TestSupport\FloatingLabelProducersFixture.hpp" />
     <ClInclude Include="include\TestSupport\FloatingLabelQueueFixture.hpp" />

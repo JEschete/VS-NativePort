@@ -61,6 +61,46 @@ struct ActorAiSettingsTables {
   std::array<std::uint8_t, kPatrolRateCount> patrol_rates{};
 };
 
+// A field of a packed word the settings decode reads: a template's settings
+// word, or an actor's spawn flags or spawn group.
+struct AiWordField {
+  unsigned shift;
+  std::uint32_t mask;
+
+  [[nodiscard]] constexpr std::uint32_t In(std::uint32_t word) const {
+    return (word >> shift) & mask;
+  }
+  [[nodiscard]] constexpr bool Set(std::uint32_t word) const {
+    return In(word) != 0;
+  }
+  // The word bits that hold `value`; bits above the mask are dropped.
+  [[nodiscard]] constexpr std::uint32_t Place(std::uint32_t value) const {
+    return (value & mask) << shift;
+  }
+};
+
+// The template settings word's fields; bits 0-1 are never read.
+inline constexpr AiWordField kFacingDelayScaleField{2, 3};
+inline constexpr AiWordField kWanderPresetField{4, 7};
+inline constexpr AiWordField kSettingsBit7Field{7, 1};
+inline constexpr AiWordField kStepHeightField{8, 3};
+// The tile step limit less one.
+inline constexpr AiWordField kTileStepLimitField{10, 3};
+inline constexpr AiWordField kActionMovementField{12, 1};
+inline constexpr AiWordField kSettingsBit13Field{13, 1};
+inline constexpr AiWordField kAreaLockField{14, 1};
+inline constexpr AiWordField kSettingsBit15Field{15, 1};
+inline constexpr AiWordField kViewAngleField{16, 3};
+inline constexpr AiWordField kPerceptionRangeField{18, 7};
+inline constexpr AiWordField kRelationCategoryField{21, 3};
+inline constexpr AiWordField kSettingsBit23Field{23, 1};
+inline constexpr AiWordField kSettingsBit24Field{24, 1};
+inline constexpr AiWordField kSettingsBit25Field{25, 1};
+inline constexpr AiWordField kSettingsBit26Field{26, 1};
+inline constexpr AiWordField kSettingsBit27Field{27, 1};
+inline constexpr AiWordField kSettingsBits28Field{28, 3};
+inline constexpr AiWordField kSettingsBits30Field{30, 3};
+
 // What an actor's AI settings are decoded from.
 struct ActorAiSettingsSource {
   // The template settings word, with any saved flags already applied.

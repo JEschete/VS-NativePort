@@ -1,0 +1,217 @@
+#include <array>
+#include <bit>
+#include <cstddef>
+#include <cstdint>
+#include <expected>
+#include <filesystem>
+#include <functional>
+#include <map>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include <catch2/catch_test_macros.hpp>
+
+#include "Actors/ActorSpawning.hpp"
+#include "Actors/ActorSpawningLive.hpp"
+#include "Actors/CharacterInit.hpp"
+#include "Actors/EnemyTemplates.hpp"
+#include "Content/ActorArchetype.hpp"
+#include "Content/DataStore.hpp"
+#include "Content/EnemyCatalog.hpp"
+#include "Content/EnemyCatalogLoading.hpp"
+#include "Content/NativeText.hpp"
+#include "Content/ZndFile.hpp"
+#include "Extract/ConverterBatch.hpp"
+#include "Extract/EnemySource.hpp"
+#include "TestSupport/EnemyAiTables.hpp"
+#include "TestSupport/ModelFixtures.hpp"
+
+namespace {
+
+namespace actors = VS::Actors;
+namespace content = VS::Content;
+using VS::test_support::Required;
+
+struct RealSources {
+  VS::Extract::SourceFile battle;
+  const content::DataStore& store;
+  content::EnemyCatalogResourceScope scope;
+};
+
+actors::EnemySpecialSlotResolver SlotResolver(RealSources& sources) {
+  return [&sources](const content::EnemyDefinition& enemy,
+                    std::uint8_t category, std::uint8_t slot)
+             -> std::expected<actors::EnemySpecialSlot, std::string> {
+    auto archetype = sources.scope.Archetype(enemy.archetype);
+    if (!archetype) return std::unexpected(archetype.error());
+    auto bound = VS::Extract::ImportEnemyAnimationBinding(
+        sources.battle, sources.store.Entries(), **archetype,
+        enemy.actor.legacy_model_id.value_or(0), category, 141,
+        static_cast<std::uint8_t>(slot + 1));
+    if (!bound) return std::unexpected(bound.error());
+    return actors::EnemySpecialSlot{
+        .animation = bound->animation,
+        .refuse_animation = bound->refuse_animation};
+  };
+}
+
+// The slot the builder writes for a source selector: the first slot that
+// plays what the source's slot plays, or none when it plays nothing.
+std::uint8_t ExpectedSlot(const actors::EnemySpecialSlotResolver& resolve,
+                          const content::EnemyDefinition& enemy,
+                          std::uint8_t category, std::uint8_t effect_model) {
+  const auto selected = effect_model & actors::kLimbActionFieldMask;
+  if (selected == 0) return 0;
+  const auto played = Required(
+      resolve(enemy, category, static_cast<std::uint8_t>(selected - 1)));
+  if (played == actors::EnemySpecialSlot{}) return 0;
+  for (std::uint8_t slot = 0; slot < actors::kEnemySpecialSlots; ++slot) {
+    if (Required(resolve(enemy, category, slot)) == played) {
+      return static_cast<std::uint8_t>(slot + 1);
+    }
+  }
+  FAIL("source slot resolves inconsistently");
+  return 0;
+}
+
+// What the catalog keeps of an original template, as the live game reads it.
+actors::CharacterTemplate Expected(
+    const actors::CharacterInit& init, const content::EnemyDefinition& enemy,
+    const actors::EnemySpecialSlotResolver& slots) {
+  auto expected = actors::DecodeCharacterTemplate(init);
+  const auto category = static_cast<std::uint8_t>(
+      expected.blade_model != 0 ? expected.blade_category
+                                : content::kBareHandsWeaponCategory);
+  for (auto& limb : expected.limbs) {
+    limb.affinities.back() = 0;
+    for (auto& action : limb.actions) {
+      action.effect_model =
+          action.action_id != 0 &&
+                  (action.action_id < 141 || action.action_id >= 224)
+              ? 0
+              : ExpectedSlot(slots, enemy, category, action.effect_model);
+    }
+  }
+  return expected;
+}
+
+void CheckAiWord(const VS::Extract::SourceFile& battle, std::uint32_t built,
+                 std::uint32_t source, std::uint16_t sub_type) {
+  const auto from_built =
+      Required(VS::Extract::ImportEnemyAiParameters(battle, built, sub_type));
+  const auto from_source =
+      Required(VS::Extract::ImportEnemyAiParameters(battle, source, sub_type));
+  CHECK(from_built == from_source);
+}
+
+void CheckEquipment(const actors::CharacterTemplate& built,
+                    const actors::CharacterTemplate& expected) {
+  REQUIRE(built.equipment);
+  REQUIRE(expected.equipment);
+  const auto& have = *built.equipment;
+  const auto& want = *expected.equipment;
+  CHECK(have.weapon == want.weapon);
+  CHECK(have.shield == want.shield);
+  CHECK(have.accessory == want.accessory);
+  for (std::size_t at = 0; at < have.armor.size(); ++at) {
+    CAPTURE(at);
+    CHECK(have.armor.at(at) == want.armor.at(at));
+  }
+}
+
+void CheckTemplate(const actors::CharacterTemplate& built,
+                   actors::CharacterTemplate expected,
+                   const VS::Extract::SourceFile& battle) {
+  CheckAiWord(battle, std::bit_cast<std::uint32_t>(built.ai_settings),
+              std::bit_cast<std::uint32_t>(expected.ai_settings),
+              expected.sub_type);
+  expected.ai_settings = built.ai_settings;
+  CHECK(built.name == expected.name);
+  for (std::size_t at = 0; at < built.limbs.size(); ++at) {
+    CAPTURE(at);
+    CHECK(built.limbs.at(at) == expected.limbs.at(at));
+  }
+  CheckEquipment(built, expected);
+  CHECK(built == expected);
+}
+
+// The original templates of each zone file an import names.
+class ZoneTemplates {
+ public:
+  explicit ZoneTemplates(std::filesystem::path root) : root_(std::move(root)) {}
+
+  actors::CharacterInit At(const content::EnemyImportProvenance& import) {
+    auto zone = zones_.find(import.source);
+    if (zone == zones_.end()) {
+      const auto file = Required(VS::Extract::ReadSource(root_, import.source));
+      zone = zones_
+                 .emplace(import.source,
+                          Required(content::DecodeZndFile(file.bytes)))
+                 .first;
+    }
+    return std::bit_cast<actors::CharacterInit>(
+        zone->second.enemies.at(import.template_index).data);
+  }
+
+ private:
+  std::filesystem::path root_;
+  std::map<std::string, content::ZndFile, std::less<>> zones_;
+};
+
+// Every import of `enemy` rebuilds; returns how many it has.
+std::size_t CheckImports(const actors::EnemyTemplateSources& sources,
+                         const content::EnemyDefinition& enemy,
+                         ZoneTemplates& zones,
+                         const VS::Extract::SourceFile& battle) {
+  CAPTURE(enemy.id);
+  const auto ref = sources.enemies.Find(enemy.id);
+  REQUIRE(ref);
+  for (const auto& import : enemy.imports) {
+    CAPTURE(import.id);
+    auto expected = Expected(zones.At(import), enemy, sources.special_slots);
+    const auto built =
+        actors::BuildEnemyTemplate(sources, *ref, expected.zud_index);
+    if (!built) FAIL(built.error());
+    CheckTemplate(*built, std::move(expected), battle);
+  }
+  return enemy.imports.size();
+}
+
+}  // namespace
+
+TEST_CASE("Every original enemy template rebuilds from the enemy catalog",
+          "[enemy-templates][extract]") {
+  const auto models = VS::test_support::ExtractedModels();
+  if (!models) SKIP("Extracted Native/data is unavailable");
+  const auto root = models->parent_path().parent_path();
+  content::DataStore::ScopedOverride restore;
+  const auto opened = content::DataStore::OpenShared(root);
+  if (!opened) FAIL(opened.error());
+  const auto* store = content::DataStore::Get();
+  if (store == nullptr || store->Enemies() == nullptr ||
+      store->SaveText() == nullptr) {
+    FAIL("Missing enemy catalog or native text");
+  }
+  RealSources sources{
+      .battle = Required(VS::Extract::ReadSource(root, "BATTLE/BATTLE.PRG")),
+      .store = *store,
+      .scope = content::EnemyCatalogResourceScope(*store)};
+  const auto tables =
+      VS::test_support::SourceSettingsTables(sources.battle.bytes);
+  const auto slots = SlotResolver(sources);
+  const actors::EnemyTemplateSources template_sources{
+      .enemies = *store->Enemies(),
+      .text = store->SaveText()->catalog,
+      .ai_tables = tables,
+      .special_slots = slots};
+  ZoneTemplates zones(root);
+  std::size_t imports = 0;
+  const auto definitions = store->Enemies()->Definitions();
+  for (const auto& enemy : definitions) {
+    imports += CheckImports(template_sources, enemy, zones, sources.battle);
+  }
+  CHECK(imports == 455);
+  CHECK(definitions.size() < imports);
+}

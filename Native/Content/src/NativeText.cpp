@@ -217,6 +217,38 @@ std::expected<NativeText, std::string> ParseNativeText(std::string_view markup,
   return result;
 }
 
+std::expected<std::string, std::string> FormatNativeText(
+    std::span<const TextToken> text, std::string_view id) {
+  std::string markup;
+  for (const auto& token : text) {
+    switch (token.kind) {
+      case TextTokenKind::kGlyph:
+        markup += token.identity == "{" || token.identity == "}"
+                      ? token.identity + token.identity
+                      : token.identity;
+        break;
+      case TextTokenKind::kNewline:
+        markup += '\n';
+        break;
+      case TextTokenKind::kArgument:
+        markup += std::format("{{{}{}}}", kArgumentPrefix, token.identity);
+        break;
+      case TextTokenKind::kSpacing:
+        markup += std::format("{{{}{}}}", kSpacingPrefix, token.advance);
+        break;
+    }
+  }
+  // A glyph holding markup of its own ("\n", "a{", two scalars) reads back
+  // as other tokens, so only a faithful round trip is markup for `text`.
+  auto parsed = ParseNativeText(markup, id);
+  if (!parsed) return std::unexpected(parsed.error());
+  if (!std::ranges::equal(*parsed, text)) {
+    return std::unexpected(std::string(id) +
+                           ": the text has no markup that reads back as it");
+  }
+  return markup;
+}
+
 std::expected<NativeText, std::string> BindNativeText(
     std::span<const TextToken> text, const TextArguments& arguments,
     std::string_view id) {
