@@ -559,6 +559,11 @@ int ChoosePart(Context& context, int& selected_row, std::uint8_t& step);
 void CreateCategoryRows(Context& context, CategoryState& menu, int row_info,
                         std::span<const Framework::RowText> texts,
                         std::span<const std::int32_t> row_types);
+// The information box of a menu list's highlighted row while the list is open
+// (`selected`, its SelectedRow, is kNoRow) or once a row is chosen. A list
+// closed without a choice, by cancel (-2) or back (-3), has no highlighted
+// row: the box stays as it is, and the menu returns or closes it (#552).
+void UpdateListInformation(Context& context, int selected);
 // Their return from a screen: once the rows are idle, the titles come back.
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): the original order.
 void ReturnToCategory(Context& context, CategoryState& menu, int subtitle_row,

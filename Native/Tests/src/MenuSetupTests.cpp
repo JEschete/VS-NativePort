@@ -106,8 +106,8 @@ class FakeHost final : public setup::Host {
   void DeactivateRow(int /*row*/) override {}
   void CreateMenuRows(int /*row_info*/, std::span<const fw::RowText> /*texts*/,
                       std::span<const std::int32_t> /*row_types*/) override {}
-  int SelectedRow() override { return setup::kNoRow; }
-  int HighlightedRow() override { return 0; }
+  int SelectedRow() override { return selected_row; }
+  int HighlightedRow() override { return highlighted_row; }
   int DrawCursor(int /*step*/, std::uint32_t /*position*/) override {
     return 0;
   }
@@ -128,7 +128,9 @@ class FakeHost final : public setup::Host {
   void DismissInformationBox() override {}
   void CloseInformationTextBox() override {}
   void SetInformationMessage(std::span<const std::uint8_t> /*text*/) override {}
-  void UpdateInformationVisibility(int /*row*/, int /*state*/) override {}
+  void UpdateInformationVisibility(int row, int /*state*/) override {
+    information_rows.push_back(row);
+  }
   void ReturnFromSetup(int /*return_state*/) override {}
   void OpenMenu(int /*menu*/) override {}
 
@@ -205,6 +207,9 @@ class FakeHost final : public setup::Host {
   void SetEquipmentModelLoadStep(int step) override { load_step = step; }
 
   Strings refusals;
+  int selected_row = setup::kNoRow;
+  int highlighted_row = 0;
+  std::vector<int> information_rows;
   items::InventoryContents inventory{};
   items::InventoryIndices indices{};
   std::vector<setup::RecipeKind> started;
@@ -676,6 +681,51 @@ TEST_CASE("Workshop ingredient counts leave accessories out",
   CHECK(setup::CountCombinationIngredients(shop.context, 2) == 1);
   CHECK(setup::CountCombinationIngredients(shop.context, 3) == 0);
   CHECK(shop.host.refusals == Strings{"combination category 3 outside 0-2"});
+}
+
+// A closed list's SelectedRow, which HighlightedRow then also gives on the
+// first page: Rdown cancels (-2), Rup goes back (-3) (Framework.cpp
+// kListCancelled, kListBack).
+constexpr std::array kClosedLists{-2, -3};
+constexpr int kHighlightedRow = 4;
+
+TEST_CASE("Closed workshop top list keeps the information box",
+          "[menu][menu-setup]") {
+  for (const int closed : kClosedLists) {
+    CAPTURE(closed);
+    Workshop shop;
+    shop.host.highlighted_row = kHighlightedRow;
+    std::uint8_t step = 0;
+    // The title, the rows, then a frame of the open list.
+    for (int frame = 0; frame < 3; ++frame) {
+      setup::Update(shop.context, step);
+    }
+    REQUIRE(shop.host.information_rows == std::vector{kHighlightedRow});
+    shop.host.selected_row = closed;
+    shop.host.highlighted_row = closed;
+    setup::Update(shop.context, step);
+    // Cancel returns to the main menu; back leaves through kTopLeave.
+    if (closed == kClosedLists[1]) {
+      setup::Update(shop.context, step);
+    }
+    CHECK(step == 0);
+    CHECK(shop.host.information_rows == std::vector{kHighlightedRow});
+  }
+}
+
+TEST_CASE("Closed workshop combination list keeps the information box",
+          "[menu][menu-setup]") {
+  for (const int closed : kClosedLists) {
+    CAPTURE(closed);
+    Workshop shop;
+    shop.state.combination.category.step = setup::kCategoryChoose;
+    shop.host.highlighted_row = kHighlightedRow;
+    CHECK(setup::UpdateCombinationCategory(shop.context, false) == 0);
+    shop.host.selected_row = closed;
+    shop.host.highlighted_row = closed;
+    CHECK(setup::UpdateCombinationCategory(shop.context, false) == closed + 1);
+    CHECK(shop.host.information_rows == std::vector{kHighlightedRow});
+  }
 }
 
 // The live workshop over its own data store (none until Open) and its own

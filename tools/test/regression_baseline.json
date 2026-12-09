@@ -2011,6 +2011,8 @@
    "Closed ring instances repeat the texture four or one times",
    "Closed ring points mirror one quadrant into four",
    "Closed ring ticks draw two bands of sixteen closing quads",
+   "Closed workshop combination list keeps the information box",
+   "Closed workshop top list keeps the information box",
    "Closed, stopped or absent platform gates turn toward the gate",
    "Closing and removing a gamepad stop its active rumble",
    "Cold session drains the map before disc and UI invalidation",
