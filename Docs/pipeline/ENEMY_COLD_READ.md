@@ -103,6 +103,9 @@ fails it, and the records are read again.
   and armour above are shared by 10 and 21 rows. An edit to a shared row changes every user.
 - The enemy-kinds table has no runtime consumer beyond zone-table validation; a spawned actor's kind comes from its
   species' `legacy_kind`.
+- The catalog accepts any drop denominator, but the live template draws out of 255 and refuses another one when the
+  enemy spawns ("denominator 256; the live draw is out of 255", `[enemy-templates]`). The three `chance_den` edits
+  above load in the graph, and a room spawning those enemies is refused until #593 lifts the limit.
 - `enemy.nothing-6`'s species kind is 265, beyond the 256 kinds that have defeat flags.
 - An enemy-imports edit changes the rooms whose placements name the import, which reconvert (M8 dependency on #199).
 - No controller run has used these cold-read edits; #199 cites its replay evidence for live spawns. The owner covers

@@ -5217,11 +5217,13 @@ content::EnemyCatalog ReadFixtureDefinition(
     const DefinitionResourcesFixture& fixture,
     const VS::Actors::CharacterInit& source,
     const VS::Extract::ImportedEnemyDefinition& imported,
-    const std::string& legacy_kind = {}) {
-  const auto equipment =
-      VS::test_support::Required(VS::Extract::ImportEnemyEquipment(
-          fixture.Fields(source), EquipmentImportBinding(),
-          EquipmentImportBody(), EquipmentImportItems()));
+    const std::string& legacy_kind = {},
+    const std::function<void(VS::Extract::ImportedEnemyEquipment&)>&
+        author_equipment = {}) {
+  auto equipment = VS::test_support::Required(VS::Extract::ImportEnemyEquipment(
+      fixture.Fields(source), EquipmentImportBinding(), EquipmentImportBody(),
+      EquipmentImportItems()));
+  if (author_equipment) author_equipment(equipment);
   return ReadImportedDefinition(
       imported, equipment,
       DefinitionDependencies(equipment, ReadImportedEquipment(equipment),
@@ -5648,8 +5650,9 @@ TEST_CASE(
 }
 
 namespace {
-std::vector<ArmorCells>& ImportedRows(
-    VS::Extract::ImportedEnemyDefinition& imported, std::string_view table) {
+template <typename Imported>
+std::vector<ArmorCells>& ImportedRows(Imported& imported,
+                                      std::string_view table) {
   const auto found = std::ranges::find_if(
       imported.tables,
       [table](const auto& rows) { return rows.source.spec.name == table; });
@@ -5712,6 +5715,7 @@ struct TemplateFixture {
   // Edits the imported rows before the catalog reads them, as an authored
   // definition the extractor could not have produced.
   std::function<void(VS::Extract::ImportedEnemyDefinition&)> author;
+  std::function<void(VS::Extract::ImportedEnemyEquipment&)> author_equipment;
 
   std::expected<VS::Actors::CharacterTemplate, std::string> Build(
       bool with_slots = true) const {
@@ -5721,8 +5725,8 @@ struct TemplateFixture {
         VS::test_support::Required(VS::Extract::ImportEnemyEquipment(
             resources.Fields(source), EquipmentImportBinding(),
             EquipmentImportBody(), EquipmentImportItems()));
-    const auto catalog =
-        ReadFixtureDefinition(resources, source, imported, legacy_kind);
+    const auto catalog = ReadFixtureDefinition(resources, source, imported,
+                                               legacy_kind, author_equipment);
     const auto names = DefinitionNames(imported, equipment);
     const auto ref = catalog.Find(binding.enemy);
     if (!ref) FAIL("Missing fixture enemy");
@@ -5826,6 +5830,14 @@ TEST_CASE("Enemy templates refuse authored values beyond the live actor",
       imported.strings.at(name) = std::string(30, 'A');
     };
     refusal = "encodes to 31 bytes with its E7; a name holds 24";
+  }
+  SECTION("a drop chance the live draw cannot roll") {
+    fixture.author_equipment = [](auto& imported) {
+      SetTemplateCell(content::EnemyLootRollTableSpec(),
+                      ImportedRows(imported, "loot-rolls").at(0), "chance_den",
+                      "256");
+    };
+    refusal = "denominator 256; the live draw is out of 255";
   }
   const auto built = fixture.Build(true);
   REQUIRE_FALSE(built);
