@@ -61,19 +61,35 @@ std::expected<ConvertedSource, std::string> ZoneSource(
               .converter = kZndTableConverterName});
 }
 
-std::expected<std::vector<std::byte>, std::string> TextureBytes(
-    const DataStore& store, std::string_view image_id) {
+std::expected<TimFile, std::string> TextureTim(const DataStore& store,
+                                               std::string_view image_id) {
   auto document = LoadZoneTexture(store, image_id);
   if (!document) return std::unexpected(document.error());
   auto tim = TimFromImage(document->image, *document->provenance.tim);
   if (!tim) {
     return std::unexpected(std::format("{}: {}", image_id, tim.error()));
   }
+  return tim;
+}
+
+std::expected<std::vector<std::byte>, std::string> TextureBytes(
+    const DataStore& store, std::string_view image_id) {
+  auto tim = TextureTim(store, image_id);
+  if (!tim) return std::unexpected(tim.error());
   auto bytes = EncodeTim(*tim);
   if (!bytes) {
     return std::unexpected(std::format("{}: {}", image_id, bytes.error()));
   }
   return bytes;
+}
+
+// The image block the zone loader uploads of a zone texture: the TIM's
+// pixels, without its palette.
+std::expected<TimBlock, std::string> TextureBlock(const DataStore& store,
+                                                  std::string_view image_id) {
+  auto tim = TextureTim(store, image_id);
+  if (!tim) return std::unexpected(tim.error());
+  return std::move(tim->image);
 }
 
 std::expected<std::string, std::string> ReadText(const fs::path& path) {
@@ -163,6 +179,36 @@ class ZoneTableCache {
 ZoneTableCache& Tables() {
   static ZoneTableCache cache;
   return cache;
+}
+
+struct FoundZone {
+  std::string path;  // the zone file, MAP/ZONE009.ZND
+  SharedZoneRecords zones;
+  const ZoneRecord* record = nullptr;
+};
+
+// The zone record of the extracted zone file starting at `lba`, which must
+// have its znd-tables output.
+std::expected<FoundZone, std::string> FindZoneRecord(const DataStore& store,
+                                                     std::uint32_t lba) {
+  const DataStore::Entry* const entry = store.FindBySector(lba);
+  if (entry == nullptr || entry->lba != lba ||
+      !entry->path.ends_with(kZndExtension)) {
+    return std::unexpected(
+        std::format("sector {} starts no extracted zone file", lba));
+  }
+  auto source = ZoneSource(store, *entry);
+  if (!source) return std::unexpected(source.error());
+  auto id = DiscFileId(kZoneIdKind, entry->path);
+  if (!id) return std::unexpected(id.error());
+  auto zones = Tables().Load(store.Root());
+  if (!zones) return std::unexpected(zones.error());
+  const auto zone = std::ranges::find(**zones, *id, &ZoneRecord::id);
+  if (zone == (*zones)->end()) {
+    return std::unexpected(std::format("{}: no row of {} names {}", entry->path,
+                                       ZoneTablePath(ZoneTable::kZones), *id));
+  }
+  return FoundZone{.path = entry->path, .zones = *zones, .record = &*zone};
 }
 
 }  // namespace
@@ -360,65 +406,72 @@ ZoneFileResolver StoreZoneResolver(const DataStore& store) {
 
 std::expected<std::vector<std::byte>, std::string> LoadConvertedZone(
     const DataStore& store, std::uint32_t lba) {
-  const DataStore::Entry* const entry = store.FindBySector(lba);
-  if (entry == nullptr || entry->lba != lba ||
-      !entry->path.ends_with(kZndExtension)) {
-    return std::unexpected(
-        std::format("sector {} starts no extracted zone file", lba));
-  }
-  auto source = ZoneSource(store, *entry);
-  if (!source) return std::unexpected(source.error());
-  auto id = DiscFileId(kZoneIdKind, entry->path);
-  if (!id) return std::unexpected(id.error());
-  auto zones = Tables().Load(store.Root());
-  if (!zones) return std::unexpected(zones.error());
-  const auto zone = std::ranges::find((*zones)->begin(), (*zones)->end(), *id,
-                                      &ZoneRecord::id);
-  if (zone == (*zones)->end()) {
-    return std::unexpected(std::format("{}: no row of {} names {}", entry->path,
-                                       ZoneTablePath(ZoneTable::kZones), *id));
-  }
-  auto file = ZndFileOf(*zone, StoreZoneResolver(store));
+  auto zone = FindZoneRecord(store, lba);
+  if (!zone) return std::unexpected(zone.error());
+  auto file = ZndFileOf(*zone->record, StoreZoneResolver(store));
   if (!file) return std::unexpected(file.error());
   auto bytes = EncodeZndFile(*file);
   if (!bytes) {
-    return std::unexpected(std::format("{}: {}", entry->path, bytes.error()));
+    return std::unexpected(std::format("{}: {}", zone->path, bytes.error()));
   }
   return bytes;
 }
 
-bool IsLiveConvertedZone(DiscFileExtent file) {
-  const DataStore* const store = DataStore::Get();
-  if (store == nullptr || file.sector <= 0) return false;
-  const auto sector = static_cast<std::uint32_t>(file.sector);
-  const DataStore::Entry* const entry = store->FindBySector(sector);
-  return entry != nullptr && entry->lba == sector &&
-         entry->path.ends_with(kZndExtension);
+std::expected<SharedLiveZone, std::string> LoadLiveZone(const DataStore& store,
+                                                        std::uint32_t lba) {
+  auto found = FindZoneRecord(store, lba);
+  if (!found) return std::unexpected(found.error());
+  const ZoneRecord& record = *found->record;
+  const ZoneFileResolver resolve = StoreZoneResolver(store);
+  auto zone = std::make_shared<LiveZone>();
+  zone->id = record.id;
+  zone->music_id = record.music_id;
+  for (std::size_t slot = 0; slot < record.rooms.size(); ++slot) {
+    const std::string& room = record.rooms[slot];
+    if (room.empty()) {
+      zone->room_files.emplace_back();
+      continue;
+    }
+    auto entry = resolve.room(room);
+    if (!entry) {
+      return std::unexpected(
+          std::format("{} room slot {}: {}", record.id, slot, entry.error()));
+    }
+    zone->room_files.push_back(
+        {.sector = entry->sector, .bytes = entry->bytes});
+  }
+  for (const std::string& image : record.textures) {
+    auto block = TextureBlock(store, image);
+    if (!block) {
+      return std::unexpected(std::format("{}: {}", record.id, block.error()));
+    }
+    zone->textures.push_back(*std::move(block));
+  }
+  return zone;
 }
 
-std::optional<bool> ReadLiveConvertedZone(DiscFileExtent file,
-                                          std::span<std::byte> destination) {
-  if (!IsLiveConvertedZone(file)) return std::nullopt;
+std::expected<SharedLiveZone, std::string> ReadLiveConvertedZone(
+    DiscFileExtent file) {
   const DataStore* const store = DataStore::Get();
-  const auto sector = static_cast<std::uint32_t>(file.sector);
-  std::ranges::fill(destination, std::byte{0});
-  auto bytes = LoadConvertedZone(*store, sector);
-  if (!bytes) {
-    VS::Core::LogError("content", "zone at LBA {}: {}", sector, bytes.error());
-    return false;
+  if (store == nullptr) {
+    return std::unexpected("no extracted data is open");
   }
-  if (bytes->size() > destination.size()) {
-    VS::Core::LogError(
-        "content",
-        "zone at LBA {}: its {} rebuilt bytes exceed the {}-byte "
-        "read",
-        sector, bytes->size(), destination.size());
-    return false;
+  if (file.sector <= 0) {
+    return std::unexpected(
+        std::format("sector {} starts no extracted zone file", file.sector));
   }
-  std::ranges::copy(*bytes, destination.begin());
-  VS::Core::LogDebug("content", "zone at LBA {}: {} converted bytes", sector,
-                     bytes->size());
-  return true;
+  return LoadLiveZone(*store, static_cast<std::uint32_t>(file.sector));
+}
+
+std::expected<DiscFileExtent, std::string> ArchetypeFileExtent(
+    const DataStore& store, std::string_view archetype_id) {
+  auto path = DiscPathOfFileId(kArchetypeIdKind, archetype_id, ".ZUD");
+  if (!path) return std::unexpected(path.error());
+  auto entry = StoreZoneResolver(store).file(*path);
+  if (!entry) {
+    return std::unexpected(std::format("{}: {}", archetype_id, entry.error()));
+  }
+  return DiscFileExtent{.sector = entry->sector, .bytes = entry->bytes};
 }
 
 }  // namespace VS::Content

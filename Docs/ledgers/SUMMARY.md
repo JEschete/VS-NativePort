@@ -32,32 +32,32 @@ generator-managed output.
 
 | Count | Ownership state |
 | ---: | --- |
-| 3724 | owned functions |
-| 3724 | owned functions in C++ sources |
+| 3723 | owned functions |
+| 3723 | owned functions in C++ sources |
 | 0 | generated function rows |
-| 38 | retired function rows |
+| 39 | retired function rows |
 | 445 | excluded function rows |
 
 | Column | `x` | Other non-blank | Blank |
 | --- | ---: | ---: | ---: |
-| `copied` | 3,724 | 38 (`retired`) | 445 |
+| `copied` | 3,723 | 39 (`retired`) | 445 |
 | `compiles` | 3,743 | 0 | 464 |
 | `named` | 984 | 0 | 3,223 |
 | `understood` | 1,138 | 0 | 3,069 |
-| `modernized` | 3,724 | 0 | 483 |
-| `cpp` | 3,724 | 0 | 483 |
+| `modernized` | 3,723 | 0 | 484 |
+| `cpp` | 3,723 | 0 | 484 |
 | `verified` | 1,005 | 0 | 3,202 |
 
 | §8.2 promotion step | Verified records |
 | --- | ---: |
-| `source_cpp` | 3724 |
-| `vs_namespace` | 3724 |
-| `typed_interface` | 3724 |
-| `no_bridge` | 3724 |
-| `strict_clean` | 3724 |
-| `behavior_evidence` | 3724 |
+| `source_cpp` | 3723 |
+| `vs_namespace` | 3723 |
+| `typed_interface` | 3723 |
+| `no_bridge` | 3723 |
+| `strict_clean` | 3723 |
+| `behavior_evidence` | 3723 |
 
-Promotion records: 3724; derived `cpp=x`: 3724, `cpp=wip`: 0. Verification records: 520; `verified=x` markers: 1005.
+Promotion records: 3723; derived `cpp=x`: 3723, `cpp=wip`: 0. Verification records: 520; `verified=x` markers: 1005.
 
 <!-- gates:end -->
 

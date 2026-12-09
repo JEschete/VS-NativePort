@@ -4,7 +4,6 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <iterator>
 #include <optional>
 #include <span>
 #include <utility>
@@ -12,40 +11,11 @@
 #include <vector>
 
 #include "Content/RoomGameplay.hpp"
-#include "Field/RoomEffectsCore.hpp"
-#include "Render/TimImage.hpp"
+#include "Content/TimFile.hpp"
 
 namespace VS::Field {
 namespace {
-using room_effects::Fits;
-using room_effects::Load;
-
-constexpr std::size_t kWordBytes = 4;
 constexpr std::size_t kHalfwordBytes = 2;
-
-// The zone file header (ZoneFileHeader).
-constexpr std::size_t kZoneRoomFilesOffsetAt = 0x00;
-constexpr std::size_t kZoneRoomFilesSizeAt = 0x04;
-constexpr std::size_t kZoneEnemiesOffsetAt = 0x08;
-constexpr std::size_t kZoneTexturesOffsetAt = 0x10;
-constexpr std::size_t kZoneMusicIdAt = 0x18;
-static_assert(offsetof(ZoneFileHeader, room_files_offset) ==
-              kZoneRoomFilesOffsetAt);
-static_assert(offsetof(ZoneFileHeader, room_files_size) ==
-              kZoneRoomFilesSizeAt);
-static_assert(offsetof(ZoneFileHeader, enemies_offset) == kZoneEnemiesOffsetAt);
-static_assert(offsetof(ZoneFileHeader, textures_offset) ==
-              kZoneTexturesOffsetAt);
-static_assert(offsetof(ZoneFileHeader, music_id) == kZoneMusicIdAt);
-
-// The enemy section: the count, then the ZUD files.
-constexpr std::size_t kZoneEnemyFilesAt = 4;
-// A disc file entry: its sector, then its byte size.
-constexpr std::size_t kFileEntrySizeAt = 4;
-
-// The texture section: four table sizes, then the tables.
-constexpr std::size_t kTextureTableCount = 4;
-constexpr std::size_t kTextureTablesAt = kTextureTableCount * kWordBytes;
 
 // The placement tests (146C.c:14936-15016): the scene test reads script
 // flags 1 and 2, the flag test flag 0x82, and the stat test Ashley's hit
@@ -90,55 +60,6 @@ constexpr int kFadeInStartStep = 0;
 constexpr int kCoverStep = 3;
 constexpr int kExploringStep = 4;
 
-[[nodiscard]] std::int32_t LoadWord(std::span<const std::byte> bytes,
-                                    std::size_t offset) {
-  return Load<std::int32_t>(bytes, offset);
-}
-
-[[nodiscard]] std::span<const std::byte> Section(
-    std::span<const std::byte> file, const ByteRange& range) {
-  return file.subspan(range.offset, range.bytes);
-}
-
-// A section from `offset` to the file's end; nothing when the offset is
-// negative or past the end.
-[[nodiscard]] std::optional<ByteRange> RangeToEnd(std::size_t file_bytes,
-                                                  std::int32_t offset) {
-  if (offset < 0 || static_cast<std::size_t>(offset) > file_bytes) {
-    return std::nullopt;
-  }
-  const auto start = static_cast<std::size_t>(offset);
-  return ByteRange{.offset = start, .bytes = file_bytes - start};
-}
-
-// A sized section; an empty one is empty wherever its offset points, since
-// no reader follows it.
-[[nodiscard]] std::optional<ByteRange> SizedRange(std::size_t file_bytes,
-                                                  std::int32_t offset,
-                                                  std::int64_t bytes) {
-  if (bytes == 0) {
-    return ByteRange{};
-  }
-  if (offset < 0 || bytes < 0 ||
-      !Fits(file_bytes, static_cast<std::size_t>(offset),
-            static_cast<std::size_t>(bytes))) {
-    return std::nullopt;
-  }
-  return ByteRange{.offset = static_cast<std::size_t>(offset),
-                   .bytes = static_cast<std::size_t>(bytes)};
-}
-
-[[nodiscard]] std::vector<Content::DiscFileExtent> DecodeFileEntries(
-    std::span<const std::byte> entries, std::size_t count) {
-  std::vector<Content::DiscFileExtent> files;
-  files.reserve(count);
-  for (std::size_t index = 0; index < count; ++index) {
-    const std::size_t at = index * kRoomFileEntryBytes;
-    files.push_back({.sector = LoadWord(entries, at),
-                     .bytes = LoadWord(entries, at + kFileEntrySizeAt)});
-  }
-  return files;
-}
 }  // namespace
 
 // --- Reading the zone and room files
@@ -175,73 +96,14 @@ bool AwaitFileRead(RoomFileReadHost& host, LoadedFile file) {
   return true;
 }
 
-// --- The zone file
+// --- The zone
 
-std::optional<ZoneFileLayout> DecodeZoneFile(std::span<const std::byte> file) {
-  if (file.size() < kZoneHeaderBytes) {
-    return std::nullopt;
-  }
-  const auto room_files =
-      SizedRange(file.size(), LoadWord(file, kZoneRoomFilesOffsetAt),
-                 LoadWord(file, kZoneRoomFilesSizeAt));
-  const auto enemies =
-      RangeToEnd(file.size(), LoadWord(file, kZoneEnemiesOffsetAt));
-  const auto textures =
-      RangeToEnd(file.size(), LoadWord(file, kZoneTexturesOffsetAt));
-  if (!room_files || !enemies || !textures) {
-    return std::nullopt;
-  }
-  return ZoneFileLayout{.room_files = *room_files,
-                        .enemies = *enemies,
-                        .textures = *textures,
-                        .music_id = LoadWord(file, kZoneMusicIdAt)};
-}
-
-std::vector<Content::DiscFileExtent> DecodeRoomFileTable(
-    std::span<const std::byte> table) {
-  return DecodeFileEntries(table, table.size() / kRoomFileEntryBytes);
-}
-
-std::optional<ZoneEnemyTables> DecodeZoneEnemyTables(
-    std::span<const std::byte> section) {
-  if (section.size() < kWordBytes) {
-    return std::nullopt;
-  }
-  const std::int32_t count = LoadWord(section, 0);
-  if (count < 0) {
-    return std::nullopt;
-  }
-  const auto templates_at =
-      kZoneEnemyFilesAt +
-      (static_cast<std::size_t>(count) * kRoomFileEntryBytes);
-  const auto template_bytes =
-      static_cast<std::size_t>(count) * kZoneEnemyTemplateBytes;
-  if (!Fits(section.size(), templates_at, template_bytes)) {
-    return std::nullopt;
-  }
-  return ZoneEnemyTables{
-      .zud_files = DecodeFileEntries(section.subspan(kZoneEnemyFilesAt),
-                                     static_cast<std::size_t>(count)),
-      .templates = section.subspan(templates_at, template_bytes)};
-}
-
-void LoadZoneRoomFileTable(ZoneTableHost& host,
-                           std::span<const std::byte> table) {
-  if (table.empty()) {
+void LoadZoneRoomFileTable(
+    ZoneTableHost& host, std::span<const Content::DiscFileExtent> room_files) {
+  if (room_files.empty()) {
     host.Diagnostic(RoomLoadDiagnostic::kEmptyRoomFileTable);
   }
-  host.StoreRoomFiles(DecodeRoomFileTable(table));
-}
-
-void LoadZoneEnemyTemplates(ZoneTableHost& host,
-                            std::span<const std::byte> section) {
-  const auto tables = DecodeZoneEnemyTables(section);
-  if (!tables) {
-    host.Refuse(RoomLoadRefusal::kMalformedZoneEnemies, 0);
-    host.StoreZoneEnemies({}, {});
-    return;
-  }
-  host.StoreZoneEnemies(tables->zud_files, tables->templates);
+  host.StoreRoomFiles(room_files);
 }
 namespace {
 // A palette TIM's lines in the room palette rows; lines outside the rows
@@ -262,19 +124,18 @@ void CopyPaletteRows(ZoneTextureHost& host, std::span<const std::byte> pixels,
   }
 }
 
-void UploadZoneTexture(ZoneTextureHost& host,
-                       std::span<const std::byte> tim_bytes) {
-  const auto tim = Render::ParseTim(tim_bytes);
-  if (!tim) {
+void UploadZoneTexture(ZoneTextureHost& host, const Content::TimBlock& image) {
+  const Render::ScreenRect image_area{
+      .x = image.rect.x,
+      .y = image.rect.y,
+      .width = static_cast<std::int16_t>(image.rect.width),
+      .height = static_cast<std::int16_t>(image.rect.height)};
+  const auto pixels = std::as_bytes(std::span(image.words));
+  if (image_area.x >= kZonePaletteColumn) {
+    CopyPaletteRows(host, pixels, image_area);
     return;
   }
-  const Render::TimBlock& image = tim->image;
-  const auto pixels = tim_bytes.subspan(image.pixel_offset, image.pixel_bytes);
-  if (image.area.x >= kZonePaletteColumn) {
-    CopyPaletteRows(host, pixels, image.area);
-    return;
-  }
-  Render::ScreenRect area = image.area;
+  Render::ScreenRect area = image_area;
   area.x = static_cast<std::int16_t>(area.x - kZoneTextureColumnShift);
   area.y = static_cast<std::int16_t>(area.y + kZoneTextureLineShift);
   host.UploadImage(area, pixels);
@@ -296,41 +157,16 @@ void SwitchZoneMusic(ZoneLoadHost& host, int music_id) {
 }  // namespace
 
 void UploadZoneTextures(ZoneTextureHost& host,
-                        std::span<const std::byte> section) {
-  if (section.size() < kTextureTablesAt) {
-    host.Refuse(RoomLoadRefusal::kMalformedZoneTextures, 0);
-    return;
-  }
-  const std::int32_t first_table_bytes = LoadWord(section, 0);
-  if (first_table_bytes <= 0) {
-    return;
-  }
-  const auto table_bytes = static_cast<std::size_t>(first_table_bytes);
-  if (table_bytes < kWordBytes ||
-      !Fits(section.size(), kTextureTablesAt, table_bytes)) {
-    host.Refuse(RoomLoadRefusal::kMalformedZoneTextures, 0);
-    return;
-  }
-  const auto table = section.subspan(kTextureTablesAt, table_bytes);
-  const std::int32_t count = LoadWord(table, 0);
-  std::size_t at = kWordBytes;
-  for (std::int32_t index = 0; index < count; ++index) {
-    if (!Fits(table.size(), at, kWordBytes)) {
-      host.Refuse(RoomLoadRefusal::kMalformedZoneTextures, index);
+                        std::span<const Content::TimBlock> images) {
+  for (std::size_t index = 0; index < images.size(); ++index) {
+    const Content::TimBlock& image = images[index];
+    if (image.words.size() != static_cast<std::size_t>(image.rect.width) *
+                                  static_cast<std::size_t>(image.rect.height)) {
+      host.Refuse(RoomLoadRefusal::kMalformedZoneTextures,
+                  static_cast<int>(index));
       return;
     }
-    const std::int32_t tim_size = LoadWord(table, at);
-    at += kWordBytes;
-    const std::size_t advance =
-        tim_size < 0
-            ? 0
-            : (static_cast<std::size_t>(tim_size) / kWordBytes) * kWordBytes;
-    if (tim_size < 0 || !Fits(table.size(), at, advance)) {
-      host.Refuse(RoomLoadRefusal::kMalformedZoneTextures, index);
-      return;
-    }
-    UploadZoneTexture(host, table.subspan(at));
-    at += advance;
+    UploadZoneTexture(host, image);
   }
 }
 
@@ -359,17 +195,15 @@ void FinishZoneLoad(ZoneLoadHost& host, int zone_id) {
   if (host.SceneTimerResetScope() == SceneTimerScope::kZone) {
     host.ResetSceneTimer();
   }
-  const auto file = host.LoadedData(LoadedFile::kZone);
-  const auto layout = DecodeZoneFile(file);
-  if (!layout) {
-    host.Refuse(RoomLoadRefusal::kMalformedZoneFile, zone_id);
+  const Content::LiveZone* const zone = host.ReadZone();
+  if (zone == nullptr) {
+    host.Refuse(RoomLoadRefusal::kUnconvertedZone, zone_id);
     host.FreeLoadedData(LoadedFile::kZone);
     return;
   }
-  LoadZoneEnemyTemplates(host, Section(file, layout->enemies));
-  UploadZoneTextures(host, Section(file, layout->textures));
-  LoadZoneRoomFileTable(host, Section(file, layout->room_files));
-  const int music_id = layout->music_id;
+  UploadZoneTextures(host, zone->textures);
+  LoadZoneRoomFileTable(host, zone->room_files);
+  const int music_id = zone->music_id;
   host.FreeLoadedData(LoadedFile::kZone);
 
   if (!host.NativeResumePending()) {
@@ -528,18 +362,11 @@ struct EnemySlot {
 bool SpawnEnemyPlacement(RoomActorSpawnHost& host, ReservedSlots& reserved,
                          const RoomEnemyPlacement& enemy, std::size_t index) {
   const bool templated = enemy.enemy != Content::kRoomUntemplatedEnemy;
-  const auto templates =
-      static_cast<std::uint32_t>(std::max(host.ZoneEnemyCount(), 0));
-  if (templated && enemy.enemy >= templates) {
-    host.Refuse(RoomLoadRefusal::kEnemyTemplate, static_cast<int>(index));
-    return true;
-  }
   if (templated && index >= kRoomPlacementIndexEnd) {
     host.Refuse(RoomLoadRefusal::kPlacementIndex, static_cast<int>(index));
     return true;
   }
-  const bool secondary =
-      enemy.enemy < templates && host.TemplateUsesSecondaryBody(enemy);
+  const bool secondary = templated && host.TemplateUsesSecondaryBody(enemy);
   const EnemySlot slot = ChooseEnemySlot(host, reserved, enemy.slot, secondary);
   if (slot.choice == SlotChoice::kNoFreeSlot) {
     host.Diagnostic(RoomLoadDiagnostic::kNoFreeActorSlot);

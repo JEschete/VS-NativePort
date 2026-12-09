@@ -82,14 +82,6 @@ void Put(Bytes& bytes, std::size_t at, T value) {
   std::memcpy(bytes.data() + at, &value, sizeof value);
 }
 
-void Append(Bytes& bytes, std::span<const std::byte> more) {
-  bytes.insert(bytes.end(), more.begin(), more.end());
-}
-
-[[nodiscard]] Bytes Filled(std::size_t count, std::uint8_t value) {
-  return Bytes(count, std::byte{value});
-}
-
 [[nodiscard]] Bytes Counting(std::size_t count, std::uint8_t first) {
   Bytes bytes;
   for (std::size_t index = 0; index < count; ++index) {
@@ -152,10 +144,6 @@ class FileReads : public Base {
     this->Log("ReleaseRead");
     read_pending = false;
   }
-  [[nodiscard]] std::span<const std::byte> LoadedData(
-      LoadedFile /*file*/) const override {
-    return file;
-  }
   void FreeLoadedData(LoadedFile /*file*/) override {
     this->Log("FreeLoadedData");
   }
@@ -170,7 +158,6 @@ class FileReads : public Base {
   DiscReadState read_result = DiscReadState::kLoaded;
   int loading_updates = 0;
   std::vector<Content::DiscFileExtent> reads;
-  Bytes file;
   SceneTimerScope timer_scope = SceneTimerScope::kNone;
 };
 
@@ -229,60 +216,24 @@ class SectionStore : public Base {
   return environment;
 }
 
-// A 16-bit TIM without a palette whose pixels count up from `first`.
-[[nodiscard]] Bytes Tim(const Render::ScreenRect& area, std::uint8_t first) {
-  const auto pixel_bytes = static_cast<std::size_t>(area.width) *
-                           static_cast<std::size_t>(area.height) * 2;
-  Bytes tim;
-  Put<std::uint32_t>(tim, 0, 0x10);
-  Put<std::uint32_t>(tim, 4, 2);
-  Put<std::uint32_t>(tim, 8, static_cast<std::uint32_t>(12 + pixel_bytes));
-  Put(tim, 12, area);
-  Append(tim, Counting(pixel_bytes, first));
-  return tim;
+// A texture block whose pixel bytes count up from `first`.
+[[nodiscard]] Content::TimBlock Block(const Content::TimRect& rect,
+                                      std::uint8_t first) {
+  const Bytes pixels =
+      Counting(static_cast<std::size_t>(rect.width) * rect.height * 2, first);
+  Content::TimBlock block{.rect = rect, .words = {}};
+  block.words.resize(pixels.size() / 2);
+  std::memcpy(block.words.data(), pixels.data(), pixels.size());
+  return block;
 }
 
-// The texture section: four table sizes (the first table's, then none),
-// then the first table: `count` and each sized TIM, padded to a word.
-[[nodiscard]] Bytes TextureSection(const std::vector<Bytes>& tims,
-                                   std::int32_t count) {
-  Bytes table;
-  Put<std::int32_t>(table, 0, count);
-  for (const Bytes& tim : tims) {
-    const std::size_t padded = (tim.size() + 3) / 4 * 4;
-    Put<std::int32_t>(table, table.size(), static_cast<std::int32_t>(padded));
-    Append(table, tim);
-    table.resize(table.size() + (padded - tim.size()));
-  }
-  Bytes section;
-  Put<std::int32_t>(section, 0, static_cast<std::int32_t>(table.size()));
-  section.resize(16);
-  Append(section, table);
-  return section;
-}
-
-// A zone file: its header, a two-entry room file table, one enemy (its ZUD
-// file and template) and an empty texture table.
-constexpr std::size_t kZoneRoomFilesAt = kZoneHeaderBytes;
-constexpr std::size_t kZoneEnemiesAt = kZoneRoomFilesAt + 16;
-constexpr std::size_t kZoneEnemyTablesBytes = 12 + kZoneEnemyTemplateBytes;
-constexpr std::size_t kZoneTexturesAt = kZoneEnemiesAt + kZoneEnemyTablesBytes;
-
-[[nodiscard]] Bytes ZoneFileBytes(std::int32_t music_id) {
-  Bytes file(kZoneTexturesAt + 16);
-  Put(file, 0x00, static_cast<std::int32_t>(kZoneRoomFilesAt));
-  Put<std::int32_t>(file, 0x04, 16);
-  Put(file, 0x08, static_cast<std::int32_t>(kZoneEnemiesAt));
-  Put(file, 0x10, static_cast<std::int32_t>(kZoneTexturesAt));
-  Put<std::int32_t>(file, 0x18, music_id);
-  Put<std::int32_t>(file, kZoneRoomFilesAt, 100);
-  Put<std::int32_t>(file, kZoneRoomFilesAt + 4, 2048);
-  Put<std::int32_t>(file, kZoneRoomFilesAt + 8, 101);
-  Put<std::int32_t>(file, kZoneRoomFilesAt + 12, 4096);
-  Put<std::int32_t>(file, kZoneEnemiesAt, 1);
-  Put<std::int32_t>(file, kZoneEnemiesAt + 4, 200);
-  Put<std::int32_t>(file, kZoneEnemiesAt + 8, 8192);
-  return file;
+// A zone's records: two room files, no textures and its music.
+[[nodiscard]] Content::LiveZone ZoneWithMusic(int music_id) {
+  return {.id = "zone.test",
+          .music_id = music_id,
+          .room_files = {{.sector = 100, .bytes = 2048},
+                         {.sector = 101, .bytes = 4096}},
+          .textures = {}};
 }
 
 // --- Zone hosts
@@ -328,18 +279,9 @@ class TableRecorder : public Recording<ZoneTableHost> {
     room_files.assign(files.begin(), files.end());
     ++room_file_stores;
   }
-  void StoreZoneEnemies(std::span<const Content::DiscFileExtent> zud_files,
-                        std::span<const std::byte> templates) override {
-    zuds.assign(zud_files.begin(), zud_files.end());
-    template_bytes = templates.size();
-    ++enemy_stores;
-  }
 
   std::vector<Content::DiscFileExtent> room_files;
-  std::vector<Content::DiscFileExtent> zuds;
-  std::size_t template_bytes = 0;
   int room_file_stores = 0;
-  int enemy_stores = 0;
 };
 
 class ZoneRecorder : public FileReads<Recording<ZoneLoadHost>> {
@@ -348,11 +290,8 @@ class ZoneRecorder : public FileReads<Recording<ZoneLoadHost>> {
     Log("StoreRoomFiles");
     room_files.assign(files.begin(), files.end());
   }
-  void StoreZoneEnemies(std::span<const Content::DiscFileExtent> zud_files,
-                        std::span<const std::byte> templates) override {
-    Log("StoreZoneEnemies");
-    zuds.assign(zud_files.begin(), zud_files.end());
-    template_bytes = templates.size();
+  [[nodiscard]] const Content::LiveZone* ReadZone() const override {
+    return zone ? &*zone : nullptr;
   }
   void CopyPaletteRow(std::span<const std::byte> /*colors*/,
                       const ZonePaletteRow& /*row*/) override {
@@ -395,14 +334,13 @@ class ZoneRecorder : public FileReads<Recording<ZoneLoadHost>> {
     Log("FinishZoneMusic " + std::to_string(music_id));
   }
 
+  std::optional<Content::LiveZone> zone = ZoneWithMusic(9);
   int zone_music = 9;
   int current_music = 3;
   bool fade = true;
   bool resume = false;
   int entry_mode = kNewGameEntryMode;
   std::vector<Content::DiscFileExtent> room_files;
-  std::vector<Content::DiscFileExtent> zuds;
-  std::size_t template_bytes = 0;
 };
 
 [[nodiscard]] bool SameExtents(std::span<const Content::DiscFileExtent> files,
@@ -419,78 +357,11 @@ using Extent = Content::DiscFileExtent;
 constexpr Extent kFirstRoomFile{.sector = 100, .bytes = 2048};
 constexpr Extent kSecondRoomFile{.sector = 101, .bytes = 4096};
 constexpr std::array kZoneRoomFiles{kFirstRoomFile, kSecondRoomFile};
-constexpr std::array kZoneZuds{Extent{.sector = 200, .bytes = 8192}};
-
-TEST_CASE("A zone file's sections decode within the file",
-          "[field][field-room-loading]") {
-  const Bytes file = ZoneFileBytes(9);
-  const auto decoded = DecodeZoneFile(file);
-  const ZoneFileLayout& layout = Required(decoded);
-  CHECK(layout.room_files == ByteRange{.offset = 0x1C, .bytes = 16});
-  CHECK(layout.enemies == ByteRange{.offset = kZoneEnemiesAt,
-                                    .bytes = file.size() - kZoneEnemiesAt});
-  CHECK(layout.textures == ByteRange{.offset = kZoneTexturesAt, .bytes = 16});
-  CHECK(layout.music_id == 9);
-
-  Bytes empty_table = file;
-  Put<std::int32_t>(empty_table, 0x00, -1);
-  Put<std::int32_t>(empty_table, 0x04, 0);
-  const auto without_rooms = DecodeZoneFile(empty_table);
-  CHECK(Required(without_rooms).room_files == ByteRange{});
-}
-
-TEST_CASE("A zone file whose sections leave the file is refused",
-          "[field][field-room-loading]") {
-  const Bytes file = ZoneFileBytes(9);
-  CHECK_FALSE(
-      DecodeZoneFile(std::span(file).first(kZoneHeaderBytes - 1)).has_value());
-  Bytes past = file;
-  Put<std::int32_t>(past, 0x00, static_cast<std::int32_t>(file.size() - 8));
-  CHECK_FALSE(DecodeZoneFile(past).has_value());
-  Bytes negative = file;
-  Put<std::int32_t>(negative, 0x08, -4);
-  CHECK_FALSE(DecodeZoneFile(negative).has_value());
-  Bytes beyond = file;
-  Put(beyond, 0x10, static_cast<std::int32_t>(file.size() + 1));
-  CHECK_FALSE(DecodeZoneFile(beyond).has_value());
-}
-
-TEST_CASE("A zone's room file and enemy tables decode their entries",
-          "[field][field-room-loading]") {
-  const Bytes file = ZoneFileBytes(9);
-  const auto table = std::span(file).subspan(kZoneRoomFilesAt, 20);
-  CHECK(SameExtents(DecodeRoomFileTable(table), kZoneRoomFiles));
-
-  const auto section = std::span(file).subspan(kZoneEnemiesAt);
-  const auto decoded = DecodeZoneEnemyTables(section);
-  const ZoneEnemyTables& tables = Required(decoded);
-  CHECK(SameExtents(tables.zud_files, kZoneZuds));
-  CHECK(tables.templates.size() == kZoneEnemyTemplateBytes);
-  CHECK(tables.templates.data() == section.data() + 12);
-  Bytes none;
-  Put<std::int32_t>(none, 0, 0);
-  const auto without_enemies = DecodeZoneEnemyTables(none);
-  CHECK(Required(without_enemies).zud_files.empty());
-}
-
-TEST_CASE("A zone enemy table with a bad count is refused",
-          "[field][field-room-loading]") {
-  const Bytes file = ZoneFileBytes(9);
-  const auto section = std::span(file).subspan(kZoneEnemiesAt);
-  CHECK_FALSE(DecodeZoneEnemyTables(section.first(3)).has_value());
-  Bytes negative(section.begin(), section.end());
-  Put<std::int32_t>(negative, 0, -1);
-  CHECK_FALSE(DecodeZoneEnemyTables(negative).has_value());
-  Bytes two(section.begin(), section.end());
-  Put<std::int32_t>(two, 0, 2);
-  CHECK_FALSE(DecodeZoneEnemyTables(two).has_value());
-}
 
 TEST_CASE("The zone's room file table is stored, an empty one reported",
           "[field][field-room-loading]") {
-  const Bytes file = ZoneFileBytes(9);
   TableRecorder host;
-  LoadZoneRoomFileTable(host, std::span(file).subspan(kZoneRoomFilesAt, 16));
+  LoadZoneRoomFileTable(host, kZoneRoomFiles);
   CHECK(SameExtents(host.room_files, kZoneRoomFiles));
   CHECK(host.diagnostics.empty());
   LoadZoneRoomFileTable(host, {});
@@ -500,32 +371,14 @@ TEST_CASE("The zone's room file table is stored, an empty one reported",
         std::vector{RoomLoadDiagnostic::kEmptyRoomFileTable});
 }
 
-TEST_CASE("The zone's enemy templates are stored, a malformed table refused",
-          "[field][field-room-loading]") {
-  const Bytes file = ZoneFileBytes(9);
-  TableRecorder host;
-  LoadZoneEnemyTemplates(host, std::span(file).subspan(kZoneEnemiesAt));
-  CHECK(SameExtents(host.zuds, kZoneZuds));
-  CHECK(host.template_bytes == kZoneEnemyTemplateBytes);
-  CHECK(host.refusals.empty());
-  LoadZoneEnemyTemplates(host, std::span(file).subspan(kZoneEnemiesAt, 20));
-  CHECK(host.zuds.empty());
-  CHECK(host.template_bytes == 0);
-  CHECK(host.enemy_stores == 2);
-  CHECK(host.refusals ==
-        std::vector<Refusal>{
-            {.refusal = RoomLoadRefusal::kMalformedZoneEnemies, .value = 0}});
-}
-
 TEST_CASE("Zone textures upload shifted and fill the palette rows they cover",
           "[field][field-room-loading]") {
-  const Bytes image = Tim({.x = 400, .y = 8, .width = 2, .height = 2}, 0x01);
-  const Bytes palette =
-      Tim({.x = 784, .y = 223, .width = 4, .height = 3}, 0x40);
-  const Bytes last_row =
-      Tim({.x = 784, .y = 227, .width = 4, .height = 2}, 0x80);
+  const std::vector images{
+      Block({.x = 400, .y = 8, .width = 2, .height = 2}, 0x01),
+      Block({.x = 784, .y = 223, .width = 4, .height = 3}, 0x40),
+      Block({.x = 784, .y = 227, .width = 4, .height = 2}, 0x80)};
   TextureRecorder host;
-  UploadZoneTextures(host, TextureSection({image, palette, last_row}, 3));
+  UploadZoneTextures(host, images);
 
   REQUIRE(host.uploads.size() == 1);
   CHECK(host.uploads[0] ==
@@ -547,44 +400,18 @@ TEST_CASE("Zone textures upload shifted and fill the palette rows they cover",
   CHECK(host.refusals.empty());
 }
 
-TEST_CASE("A zone texture that does not parse is passed over",
+TEST_CASE("A zone texture whose pixels do not fill its rect is refused",
           "[field][field-room-loading]") {
-  const Bytes wide = Tim({.x = 0, .y = 0, .width = 2000, .height = 1}, 0);
-  const Bytes image = Tim({.x = 320, .y = 0, .width = 1, .height = 1}, 0x22);
+  const Content::TimBlock image =
+      Block({.x = 320, .y = 0, .width = 1, .height = 1}, 0x22);
+  Content::TimBlock short_image = image;
+  short_image.rect.width = 2;
   TextureRecorder host;
-  UploadZoneTextures(host, TextureSection({wide, image}, 2));
-  REQUIRE(host.uploads.size() == 1);
-  CHECK(host.uploads[0] ==
-        ImageUpload{.area = {.x = 0, .y = 256, .width = 1, .height = 1},
-                    .pixels = Counting(2, 0x22)});
-  CHECK(host.refusals.empty());
-}
-
-TEST_CASE("A malformed zone texture section is refused",
-          "[field][field-room-loading]") {
-  const Bytes image = Tim({.x = 320, .y = 0, .width = 1, .height = 1}, 0x22);
-  const auto refused = [](const Bytes& section) {
-    TextureRecorder host;
-    UploadZoneTextures(host, section);
-    return std::pair{host.refusals, host.uploads.size()};
-  };
-  const auto refusal = [](int value) {
-    return std::vector<Refusal>{
-        {.refusal = RoomLoadRefusal::kMalformedZoneTextures, .value = value}};
-  };
-
-  CHECK(refused(Filled(15, 0)) == std::pair{refusal(0), std::size_t{0}});
-  Bytes no_table = Filled(16, 0);
-  Put<std::int32_t>(no_table, 0, -8);
-  CHECK(refused(no_table) == std::pair{std::vector<Refusal>{}, std::size_t{0}});
-  Bytes oversized = TextureSection({image}, 1);
-  Put(oversized, 0, static_cast<std::int32_t>(oversized.size()));
-  CHECK(refused(oversized) == std::pair{refusal(0), std::size_t{0}});
-  CHECK(refused(TextureSection({image}, 2)) ==
-        std::pair{refusal(1), std::size_t{1}});
-  Bytes negative = TextureSection({image}, 1);
-  Put<std::int32_t>(negative, 20, -4);
-  CHECK(refused(negative) == std::pair{refusal(0), std::size_t{0}});
+  UploadZoneTextures(host, std::vector{image, short_image, image});
+  CHECK(host.uploads.size() == 1);
+  CHECK(host.refusals ==
+        std::vector<Refusal>{
+            {.refusal = RoomLoadRefusal::kMalformedZoneTextures, .value = 1}});
 }
 
 // --- Loading the zone
@@ -635,39 +462,33 @@ TEST_CASE("Finishing a zone load stores its tables and switches the music",
   host.read_pending = true;
   host.pending_polls = 2;
   host.timer_scope = SceneTimerScope::kZone;
-  host.file = ZoneFileBytes(9);
   FinishZoneLoad(host, 4);
 
   CHECK(host.log == std::vector<std::string>{
-                        "ReleaseRead", "ResetSceneTimer", "StoreZoneEnemies",
-                        "StoreRoomFiles", "FreeLoadedData",
-                        "ResetZoneScriptFlags new", "StopAndFreeCurrentMusic",
-                        "FreeMusicSlot 1", "FreeMusicSlot 2", "FreeMusicSlot 3",
-                        "FreeMusicSlot 4", "SetMusicSlot 0", "LoadWaveBank 9",
-                        "LoadMusicSlot 9 3", "SetMusicSlot 7",
-                        "FinishZoneMusic 9"});
+                        "ReleaseRead", "ResetSceneTimer", "StoreRoomFiles",
+                        "FreeLoadedData", "ResetZoneScriptFlags new",
+                        "StopAndFreeCurrentMusic", "FreeMusicSlot 1",
+                        "FreeMusicSlot 2", "FreeMusicSlot 3", "FreeMusicSlot 4",
+                        "SetMusicSlot 0", "LoadWaveBank 9", "LoadMusicSlot 9 3",
+                        "SetMusicSlot 7", "FinishZoneMusic 9"});
   CHECK(host.loading_updates == 2);
   CHECK(host.reads.empty());
   CHECK(SameExtents(host.room_files, kZoneRoomFiles));
-  CHECK(SameExtents(host.zuds, kZoneZuds));
-  CHECK(host.template_bytes == kZoneEnemyTemplateBytes);
   CHECK(host.refusals.empty());
 }
 
 TEST_CASE("A zone load keeps the music it already plays",
           "[field][field-room-loading]") {
   ZoneRecorder host;
-  host.file = ZoneFileBytes(3);
+  host.zone = ZoneWithMusic(3);
   host.zone_music = 3;
   host.resume = true;
   FinishZoneLoad(host, 4);
   CHECK(host.log == std::vector<std::string>{"BeginRead", "ReleaseRead",
-                                             "StoreZoneEnemies",
                                              "StoreRoomFiles", "FreeLoadedData",
                                              "FinishZoneMusic 3"});
 
   ZoneRecorder no_fade;
-  no_fade.file = ZoneFileBytes(9);
   no_fade.fade = false;
   FinishZoneLoad(no_fade, 4);
   CHECK_FALSE(no_fade.Called("StopAndFreeCurrentMusic"));
@@ -677,7 +498,7 @@ TEST_CASE("A zone load keeps the music it already plays",
 TEST_CASE("A silent zone load resets its flags without loading music",
           "[field][field-room-loading]") {
   ZoneRecorder silent;
-  silent.file = ZoneFileBytes(0);
+  silent.zone = ZoneWithMusic(0);
   silent.entry_mode = 0;
   silent.timer_scope = SceneTimerScope::kRoom;
   FinishZoneLoad(silent, 4);
@@ -689,7 +510,7 @@ TEST_CASE("A silent zone load resets its flags without loading music",
   CHECK(silent.Called("FadeOutCurrentMusic"));
 }
 
-TEST_CASE("A failed or malformed zone read is refused and freed (#312)",
+TEST_CASE("A failed zone read or one without records is refused (#312)",
           "[field][field-room-loading]") {
   ZoneRecorder failed;
   failed.fade = false;
@@ -701,15 +522,15 @@ TEST_CASE("A failed or malformed zone read is refused and freed (#312)",
         std::vector<Refusal>{
             {.refusal = RoomLoadRefusal::kZoneReadFailed, .value = 0}});
 
-  ZoneRecorder malformed;
-  malformed.fade = false;
-  malformed.file = Filled(kZoneHeaderBytes - 1, 0);
-  FinishZoneLoad(malformed, 4);
-  CHECK(malformed.log ==
+  ZoneRecorder unconverted;
+  unconverted.fade = false;
+  unconverted.zone.reset();
+  FinishZoneLoad(unconverted, 4);
+  CHECK(unconverted.log ==
         std::vector<std::string>{"BeginRead", "ReleaseRead", "FreeLoadedData"});
-  CHECK(malformed.refusals ==
+  CHECK(unconverted.refusals ==
         std::vector<Refusal>{
-            {.refusal = RoomLoadRefusal::kMalformedZoneFile, .value = 4}});
+            {.refusal = RoomLoadRefusal::kUnconvertedZone, .value = 4}});
 }
 
 TEST_CASE("Finishing a zone load refuses an out-of-range zone id",
@@ -900,7 +721,6 @@ class SpawnRecorder : public Recording<RoomActorSpawnHost> {
   [[nodiscard]] bool ActorSlotOccupied(int slot) const override {
     return occupied.at(static_cast<std::size_t>(slot));
   }
-  [[nodiscard]] int ZoneEnemyCount() const override { return templates; }
   [[nodiscard]] bool TemplateUsesSecondaryBody(
       const RoomEnemyPlacement& enemy) const override {
     return static_cast<int>(enemy.enemy) == secondary_template;
@@ -938,7 +758,6 @@ class SpawnRecorder : public Recording<RoomActorSpawnHost> {
   PlacementList placements;
   std::vector<std::uint8_t> hidden;
   std::array<bool, kRoomActorSlots> occupied{};
-  int templates = 1;
   int secondary_template = -1;
   std::vector<SpawnedEnemy> enemies;
   std::vector<SpawnedActor> plain;
@@ -956,7 +775,6 @@ constexpr RoomObjectPlacement kHiddenObject{.flag_min = 1, .flag_max = 1};
 TEST_CASE("Room actors spawn into named and free slots",
           "[field][field-room-loading]") {
   SpawnRecorder host;
-  host.templates = 2;
   host.secondary_template = 1;
   host.occupied[2] = true;
   host.placements = {
@@ -1032,12 +850,11 @@ TEST_CASE("A second body keeps the slot four on from the free slots",
   CHECK(host.remembered.empty());
 }
 
-TEST_CASE("Placements naming a missing template or slot are refused",
+TEST_CASE("Placements naming a missing slot are refused",
           "[field][field-room-loading]") {
   SpawnRecorder host;
   host.secondary_template = 0;
   host.placements = {
-      RoomEnemyPlacement{.enemy = 3},
       RoomEnemyPlacement{.enemy = 0, .slot = 20},
       RoomObjectPlacement{.slot = 40},
       RoomEnemyPlacement{.enemy = 0, .slot = 13},
@@ -1046,14 +863,13 @@ TEST_CASE("Placements naming a missing template or slot are refused",
 
   CHECK(host.refusals ==
         std::vector<Refusal>{
-            {.refusal = RoomLoadRefusal::kEnemyTemplate, .value = 0},
             {.refusal = RoomLoadRefusal::kActorSlot, .value = 20},
             {.refusal = RoomLoadRefusal::kActorSlot, .value = 40},
             {.refusal = RoomLoadRefusal::kActorSlot, .value = 13}});
   CHECK(host.enemies.empty());
   CHECK(host.objects.empty());
   CHECK(host.plain == std::vector<SpawnedActor>{{.slot = 2, .flags = 1}});
-  CHECK(host.remembered.size() == 5);
+  CHECK(host.remembered.size() == 4);
   CHECK(host.zud_frees == 1);
 }
 
@@ -1484,7 +1300,6 @@ class RoomLoadRecorder
   [[nodiscard]] bool ActorSlotOccupied(int slot) const override {
     return occupied.at(static_cast<std::size_t>(slot));
   }
-  [[nodiscard]] int ZoneEnemyCount() const override { return 1; }
   [[nodiscard]] bool TemplateUsesSecondaryBody(
       const RoomEnemyPlacement& /*enemy*/) const override {
     return false;

@@ -1440,8 +1440,6 @@ struct ScriptedFallDoorFixture {
   }
 
   ScriptedFallDoorFixture() {
-    REQUIRE(saved_zone.zone_data == nullptr);
-    REQUIRE(saved_zone.zone_disc_request == nullptr);
     std::ranges::copy(VS::Battle::actors, saved_actors.begin());
     std::ranges::copy(VS::Actors::actorRecords, saved_records.begin());
     std::ranges::fill(VS::Battle::actors, nullptr);
@@ -1454,13 +1452,6 @@ struct ScriptedFallDoorFixture {
     FallTo(9);
   }
   ~ScriptedFallDoorFixture() {
-    if (VS::Field::zoneContext.zone_disc_request != nullptr) {
-      VS::Content::ReleaseLiveDiscRequest(
-          VS::Field::zoneContext.zone_disc_request);
-    }
-    if (VS::Field::zoneContext.zone_data != nullptr) {
-      VS::Core::Memory::FreeLiveFromHighEnd(VS::Field::zoneContext.zone_data);
-    }
     VS::Field::LiveForgetFileReads();
     VS::Field::StoreLiveRoomTransition(saved_transition);
     VS::Field::entranceDoorRecord = saved_entrance;

@@ -5703,8 +5703,7 @@ struct TemplateFixture {
     const auto ref = catalog.Find(binding.enemy);
     if (!ref) FAIL("Missing fixture enemy");
     return VS::Actors::BuildEnemyTemplate(
-        {catalog, names, tables, with_slots ? Slots() : nullptr}, *ref,
-        source.zud_index);
+        {catalog, names, tables, with_slots ? Slots() : nullptr}, *ref);
   }
 };
 }  // namespace
@@ -5726,6 +5725,8 @@ TEST_CASE("Enemy templates rebuild the source template from the catalog",
   // Action 1 plays no special animation, so its selector is not kept.
   expected.limbs[2].actions[0].effect_model = 2;
   expected.limbs[2].actions[3].effect_model = 0;
+  // The spawn loads the ZUD of the archetype the catalog names.
+  expected.archetype = fixture.resources.archetype.id;
   CHECK(built->name == expected.name);
   CHECK(built->limbs == expected.limbs);
   CHECK(built->equipment == expected.equipment);
@@ -5769,7 +5770,7 @@ TEST_CASE("Enemy templates refuse a reference their catalog did not issue",
   const auto ref = issuer.Find(fixture.binding.enemy);
   REQUIRE(ref);
   const auto built = VS::Actors::BuildEnemyTemplate(
-      {other, names, fixture.tables, fixture.Slots()}, *ref, 0);
+      {other, names, fixture.tables, fixture.Slots()}, *ref);
   REQUIRE_FALSE(built);
   CHECK(built.error().contains("did not issue"));
 }

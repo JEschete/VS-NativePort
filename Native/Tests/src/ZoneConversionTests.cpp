@@ -56,6 +56,7 @@ using VS::test_support::ErrorOf;
 using VS::test_support::ExtractedModels;
 using VS::test_support::ModelRoot;
 using VS::test_support::ReadModel;
+using VS::test_support::Required;
 
 constexpr std::size_t kExtractedZoneCount = 256;
 
@@ -609,34 +610,47 @@ void CheckRefusedLoads(const ModelRoot& root) {
   WriteText(sidecar, text);
 }
 
-// A live read fills the block when the rebuilt zone fits it and zeros it
-// otherwise.
+// The live zone holds what the original read from the zone file: its room
+// file table, the images of the TIMs that parse and its music.
+void CheckLiveZone(const content::LiveZone& live,
+                   const content::ZndFile& zone) {
+  CHECK(live.music_id == zone.music_id);
+  REQUIRE(live.room_files.size() == zone.rooms.size());
+  for (std::size_t slot = 0; slot < zone.rooms.size(); ++slot) {
+    CAPTURE(slot);
+    CHECK(live.room_files[slot].sector == zone.rooms[slot].sector);
+    CHECK(live.room_files[slot].bytes == zone.rooms[slot].bytes);
+  }
+  std::vector<content::TimBlock> images;
+  for (const Bytes& tim : zone.textures.value_or(std::vector<Bytes>{})) {
+    if (auto decoded = content::DecodeTim(tim)) {
+      images.push_back(std::move(decoded->tim.image));
+    }
+  }
+  CHECK(live.textures == images);
+}
+
+// A live read loads the zone's records; a sector that starts no zone loads
+// nothing.
 void CheckLiveReads(const ModelRoot& root, const Bytes& source) {
   content::DataStore::ScopedOverride restore;
   REQUIRE(content::DataStore::Open(root.Root()).has_value());
-  const content::DiscFileExtent read{
-      .sector = static_cast<std::int32_t>(kZoneSector),
-      .bytes = static_cast<std::int32_t>(source.size()),
-      .asset = {}};
-  CHECK(content::IsLiveConvertedZone(read));
-  Bytes block(source.size(), std::byte{0xCD});
-  CHECK(content::ReadLiveConvertedZone(read, block) == true);
-  CHECK(block == source);
-  Bytes small(source.size() - 1, std::byte{0xCD});
-  CHECK(content::ReadLiveConvertedZone(read, small) == false);
-  CHECK(small == Bytes(source.size() - 1, std::byte{}));
-  const content::DiscFileExtent room{
-      .sector = kRoomSector, .bytes = 3000, .asset = {}};
-  CHECK_FALSE(content::IsLiveConvertedZone(room));
-  CHECK_FALSE(content::ReadLiveConvertedZone(room, block).has_value());
+  const auto live = content::ReadLiveConvertedZone(
+      {.sector = static_cast<std::int32_t>(kZoneSector),
+       .bytes = static_cast<std::int32_t>(source.size()),
+       .asset = {}});
+  INFO(ErrorOf(live));
+  REQUIRE(live.has_value());
+  CHECK((*live)->id == "zone.map.zone001");
+  CheckLiveZone(**live, Required(content::DecodeZndFile(source)));
+  CHECK_FALSE(content::ReadLiveConvertedZone(
+                  {.sector = kRoomSector, .bytes = 3000, .asset = {}})
+                  .has_value());
 }
 
-// Zone 0 reads the fixture's zone into a scratch heap; its disc extent and the
-// zone context are restored afterwards.
+// Zone 0 names the fixture's zone; its disc extent and the zone context are
+// restored afterwards.
 struct LiveZoneReadFixture {
-  alignas(VS::Core::Memory::kHeapUnitBytes)
-      std::array<std::byte, std::size_t{64} * 1024> arena{};
-  VS::Core::Memory::ScopedLiveGameHeap heap{arena};
   VS::Field::ZoneDiscFile saved_file = VS::Field::legacyZoneDiscFiles.at(0);
   decltype(VS::Field::zoneContext) saved_context = VS::Field::zoneContext;
 
@@ -1070,7 +1084,7 @@ TEST_CASE("Zone runtime rejects metadata-preserving invalid edits",
 
 // A zone read that loaded from its conversion has no disc request, yet stays
 // in flight until the load awaiting it releases it; otherwise that load reads
-// the zone again and leaks the first block (#560).
+// the zone again (#560).
 TEST_CASE("A converted zone read stays in flight until it is released",
           "[content-tables][znd][field]") {
   const Bytes source = Encoded(SampleZone());
@@ -1082,15 +1096,9 @@ TEST_CASE("A converted zone read stays in flight until it is released",
   const LiveZoneReadFixture live(source.size());
 
   VS::Field::LiveQueueZoneLoad(0);
-  CHECK(VS::Field::zoneContext.zone_disc_request == nullptr);
-  const auto* const data =
-      static_cast<const std::byte*>(VS::Field::zoneContext.zone_data);
-  REQUIRE(data != nullptr);
-  CHECK(std::ranges::equal(std::span(data, source.size()), source));
   CHECK(VS::Field::LiveFileReadPending());
   VS::Field::LiveForgetFileReads();
   CHECK_FALSE(VS::Field::LiveFileReadPending());
-  CHECK(VS::Field::zoneContext.zone_data == nullptr);
 }
 
 // A saved location's zone number and room slot name the room the zone's room
@@ -1305,8 +1313,7 @@ void RecordDiscFileLocations(const ModelRoot& root, const fs::path& table,
     legacy.replace(at, std::string_view("untitled-00").size(), "map.map00");
   }
   WriteText(table, legacy);
-  auto manifest =
-      VS::test_support::Required(content::LoadConversionManifest(root.Root()));
+  auto manifest = Required(content::LoadConversionManifest(root.Root()));
   REQUIRE(manifest.has_value());
   if (!manifest) return;
   manifest->converters[std::string(content::kFieldLocationsConverter.name)] =
@@ -1353,8 +1360,24 @@ TEST_CASE("Committed zone table schemas match the converter's",
   }
 }
 
-TEST_CASE("Extracted ZND zones load from their tables as exact bytes",
-          "[content-tables][znd][extract]") {
+// One extracted zone rebuilds as its exact bytes and loads as its records.
+void CheckExtractedZone(const content::DataStore& store,
+                        const content::DataStore::Entry& entry) {
+  CAPTURE(entry.path);
+  const auto bytes = content::LoadConvertedZone(store, entry.lba);
+  INFO(ErrorOf(bytes));
+  REQUIRE(bytes.has_value());
+  const Bytes original = ReadModel(store.FileOf(entry));
+  CHECK(*bytes == original);
+  const auto live = content::LoadLiveZone(store, entry.lba);
+  INFO(ErrorOf(live));
+  REQUIRE(live.has_value());
+  CheckLiveZone(**live, Required(content::DecodeZndFile(original)));
+}
+
+TEST_CASE(
+    "Extracted ZND zones load from their tables as exact bytes and records",
+    "[content-tables][znd][extract]") {
   const auto models = ExtractedModels();
   if (!models) SKIP("Extracted Native/data is unavailable");
   content::DataStore::ScopedOverride restore;
@@ -1372,11 +1395,7 @@ TEST_CASE("Extracted ZND zones load from their tables as exact bytes",
     if (entry.form != "raw" || !entry.path.ends_with(content::kZndExtension)) {
       continue;
     }
-    CAPTURE(entry.path);
-    const auto bytes = content::LoadConvertedZone(*store, entry.lba);
-    INFO(ErrorOf(bytes));
-    REQUIRE(bytes.has_value());
-    CHECK(*bytes == ReadModel(store->FileOf(entry)));
+    CheckExtractedZone(*store, entry);
     ++zones;
   }
   CHECK(zones == kExtractedZoneCount);

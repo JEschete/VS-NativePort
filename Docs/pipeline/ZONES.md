@@ -195,15 +195,14 @@ tracking from that run, not evidence that previously untracked dependencies were
   hashes are stale ("convert the models first");
 - a required dependency missing from the extracted files or the raw source inventory.
 
-**Runtime.** `RoomLoadingLive::BeginConvertedZoneRead` rebuilds ZND with `LoadConvertedZone`, without reading the
-original file, and completes in the requesting update. This is **EC-04-T-ZND**, not #199 completion; spawns use
-the enemy catalog.
-Replace it with typed definitions; its byte-sized block must not limit native authoring or allocation.
+**Runtime.** `RoomLoadingLive::BeginZoneRead` loads the zone's typed records with `Content::LoadLiveZone` (music,
+room file extents and texture blocks), without rebuilding or reading the ZND, and completes in the requesting
+update. Spawns build each enemy from the enemy catalog and load its ZUD by archetype. EC-04-T-ZND is retired (#199).
 - The cache compares captured CSV contents, including `battle\actions.csv`, not timestamps or sizes.
   Changed inputs are parsed from that same snapshot; a failed reload returns an error without replacing
   the last valid immutable records ([#568](https://github.com/JEschete/VS-NativePort/issues/568)).
 - Each texture image must name its zone and that zone's manifest hash, and is rebuilt into its TIM (`Content::TimFromImage` and `EncodeTim`, shared with the importer).
-- A table error names the file, line and column. An unknown room, archetype, action, kind or image, a stale image, or a zone rebuilt larger than the read's block is refused with the cause logged. The loader then refuses the zone as a failed read.
+- A table error names the file, line and column. An unknown room, archetype, action, kind or image, or a stale image is refused with the cause logged. The loader then refuses the zone as a failed read.
 - `RequireConversions` refuses to start without a current `znd-tables` output for every zone.
 
 The [relational equipment-loot contract](ENEMY_CATALOGS.md) is implemented independently of this byte bridge;

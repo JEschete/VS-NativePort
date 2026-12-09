@@ -2,51 +2,47 @@
 
 ## Current state
 
-The latest CI-verified revision is `5bbb160e2` (milestone M3 of
-[#199](https://github.com/JEschete/VS-NativePort/issues/199); exact-revision
-[run 48321350336](https://github.com/JEschete/VS-NativePort/actions/runs/48321350336)
-succeeded). The commit that carries this handoff adds M5; its evidence and CI
-are on #199. The owner authorized work through closure of #199, which remains
-open. Milestones follow the
-[adopted design](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7533870481).
+The latest CI-verified revision is `147508e33` (milestone M5 of
+[#199](https://github.com/JEschete/VS-NativePort/issues/199)). The commit that
+carries this handoff adds M4a; its evidence and CI are on #199. The owner
+authorized work through closure of #199, which remains open. Milestones follow
+the [adopted design](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7533870481).
 
 - **M1.** Room placements name their semantic `enemy`
   ([evidence](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7541280509)).
-- **M2.** `Actors::BuildEnemyTemplate` builds a `CharacterTemplate` from the
-  catalog; all 455 imported rows match their ZND-decoded templates.
-- **M3.** `RequireEnemyCatalog` refuses to start without the enemy graph
-  ([M2+M3 evidence](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7553968826)).
+- **M2, M3.** `Actors::BuildEnemyTemplate` builds a `CharacterTemplate` from
+  the catalog, and `RequireEnemyCatalog` refuses to start without the enemy
+  graph ([evidence](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7553968826)).
 - **M5.** Room spawns build their template with
-  `Actors::BuildLiveEnemyTemplate(enemy_id, template slot)`; the special
-  animation slots resolve at run time like Extract's binding. A definition the
-  template cannot hold is refused (`RoomLoadRefusal::kEnemyDefinition`). The
-  `[extract]` test checks the live build equals the reference build for all
-  455 imports, and that each template's `zud_index` equals its slot.
-
-EC-04-T-ZND stays active: zone loading still rebuilds a ZND for the room and
-ZUD file tables, textures and music, and `ZoneEnemyModel`/`ZoneEnemyCount`
-(`ActorSpawningLive.cpp`) still read the zone's enemy table for the body model.
+  `Actors::BuildLiveEnemyTemplate(enemy_id)`
+  ([evidence](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7554657139)).
+- **M4a.** Zone loading reads typed records (`Content::LoadLiveZone`: music,
+  room file extents and texture blocks) and never rebuilds or parses a ZND.
+  Spawns load the ZUD of the template's `archetype`
+  (`Content::ArchetypeFileExtent`) and use the template `model_id` for the
+  body request. F00531 (`_loadZndEnemies`) is retired and EC-04-T-ZND is
+  retired.
 
 ## Next step
 
-1. **M4.** Zone records get semantic IDs (with `legacy_zone`) and audio by
-   asset ID. First move `ZoneEnemyModel`/`ZoneEnemyCount` and the ZUD extents
-   off the zone enemy tables, then stop publishing them; `EncounterCatalog.cpp`
-   (CombatLab) still reads raw `CharacterInit`. Delete vs.zone v1. Retire
-   EC-04-T-ZND only when room loading no longer rebuilds or parses a ZND.
-2. **M6.** Kills, the bestiary, AI, saves and transitions use the catalog
+1. **M4b.** Semantic zone IDs with a `legacy_zone` column; audio by asset ID.
+2. **M4c.** Stop publishing the zone-enemies, -limbs and -parts tables; keep
+   the byte-exact ZND rebuild (`LoadConvertedZone`) as an offline test; delete
+   vs.zone v1.
+3. **M6.** Kills, the bestiary, AI, saves and transitions use the catalog
    identity ([#573](https://github.com/JEschete/VS-NativePort/issues/573)).
-3. **M7.** Fight a native variant outside its source zone in a controller
+4. **M7.** Fight a native variant outside its source zone in a controller
    replay. A placement with no template slot (`kRoomNoTemplateSlot`) is still
    refused by `SpawnEnemyPlacement`.
-4. **M8.** Verify determinism and invalidation.
-5. **M9.** Run the full gates, post the closing evidence and close #199.
+5. **M8.** Verify determinism and invalidation.
+6. **M9.** Run the full gates, post the closing evidence and close #199.
 
 ## Open limits
 
+- The CombatLab listing (`Field/EncounterCatalog.cpp`) still reads the
+  original ZND (`ZoneFileHeader`, raw `CharacterInit`) as its import source.
 - [#592](https://github.com/JEschete/VS-NativePort/issues/592): every process
-  that opens data with the enemy catalog revalidates the whole graph (Debug data
-  stage 55.0 s against 5.70 s without it).
+  that opens data with the enemy catalog revalidates the whole graph.
 - A room's bound `enemy` is not yet a recorded dependency of its
   `enemy-imports.csv` row; after an identity migration only
   `VS.Extract rooms <dir> --force` binds the rooms again (M8).

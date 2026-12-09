@@ -78,9 +78,8 @@ AI word are import metadata, not runtime selectors. `Extract::enemy_source`
 shares validation and projection. These are not native definitions.
 
 The template `model_id` is not interchangeable with the ZUD header's visual model ID.
-`SpawnRoomEnemy` uses the former for allocation, secondary-body policy and actor identity, but
-`ZoneEnemyModel` for its body request. That method reads the selected zone template's model byte,
-not the ZUD header. `FindActorByModelId` and event actor references also consume
+`SpawnRoomEnemy` uses the former for allocation, secondary-body policy, actor identity and its body
+request (the original read that byte back through the template's own zone slot, #199), not the ZUD header. `FindActorByModelId` and event actor references also consume
 the actor identity. The [explicit actor binding](ENEMY_BINDINGS.md#actor-identity-and-body-policy)
 preserves a separate compatibility selector and named body policy. Production adoption remains open;
 it must not infer actor identity from appearance or use this original-record table as a gameplay fallback.

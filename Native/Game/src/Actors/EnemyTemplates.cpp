@@ -100,7 +100,7 @@ class TemplateBuilder {
                   const Content::EnemyDefinition& enemy)
       : sources_(sources), enemy_(enemy) {}
 
-  std::expected<CharacterTemplate, std::string> Build(std::int32_t zud_index) {
+  std::expected<CharacterTemplate, std::string> Build() {
     static constexpr std::array kSteps{
         &TemplateBuilder::Identity,   &TemplateBuilder::Name,
         &TemplateBuilder::Stats,      &TemplateBuilder::Body,
@@ -115,7 +115,7 @@ class TemplateBuilder {
         return std::unexpected(std::format("{}: {}", enemy_.id, *error_));
       }
     }
-    Finalize(zud_index);
+    Finalize();
     return result_;
   }
 
@@ -736,7 +736,7 @@ class TemplateBuilder {
     scope_.clear();
   }
 
-  void Finalize(std::int32_t zud_index) {
+  void Finalize() {
     result_.blade_model =
         std::bit_cast<std::uint8_t>(equipment_.weapon.blade.weapon_model_id);
     result_.blade_category = equipment_.weapon.blade.category;
@@ -744,7 +744,7 @@ class TemplateBuilder {
     result_.shield_model =
         std::bit_cast<std::uint8_t>(equipment_.shield.base.weapon_model_id);
     result_.shield_material = equipment_.shield.material;
-    result_.zud_index = zud_index;
+    result_.archetype = enemy_.archetype;
     result_.equipment = equipment_;
   }
 
@@ -767,14 +767,13 @@ class TemplateBuilder {
 }  // namespace
 
 std::expected<CharacterTemplate, std::string> BuildEnemyTemplate(
-    const EnemyTemplateSources& sources, Content::EnemyRef enemy,
-    std::int32_t zud_index) {
+    const EnemyTemplateSources& sources, Content::EnemyRef enemy) {
   const auto* definition = sources.enemies.Get(enemy);
   if (definition == nullptr) {
     return std::unexpected(
         std::string("an enemy reference the enemy catalog did not issue"));
   }
-  return TemplateBuilder(sources, *definition).Build(zud_index);
+  return TemplateBuilder(sources, *definition).Build();
 }
 
 }  // namespace VS::Actors

@@ -3782,8 +3782,8 @@ int func_800F9800(void) {
         # F02899 left it for the owned Combination.cpp LoadCombinationRecipes (#276 row 49); since #499
         # SetupLive.cpp StartRecipeLoad reads the converted workshop tables, so no recipe disc read remains.
         # F00532 and F00542 left it for the owned RoomLoading.cpp
-        # QueueZoneLoad and QueueRoomLoad (#276 row 25c), whose RoomLoadingLive.cpp BeginRead keeps the guard
-        # below. F01425 left it for the owned EffectRuntime.cpp UpdatePrimaryEffects (#276 row 37), which keeps
+        # QueueZoneLoad and QueueRoomLoad (#276 row 25c); since #199 RoomLoadingLive.cpp reads converted records, so
+        # no zone or room disc read remains. F01425 left it for the owned EffectRuntime.cpp UpdatePrimaryEffects (#276 row 37), which keeps
         # a refused menu reload request from the queue. F01388 left it for the owned ScreenOverlayLifetime.cpp
         # LoadScreenOverlay (#276 row 39), which completes a refused read through the loader's
         # CompleteRefusedOverlayRead (ScreenOverlaysLive.cpp). F04148 and F04150 left it for the owned
@@ -3879,7 +3879,11 @@ int func_800F9800(void) {
         ):
             self.assertNotIn(retired, background + background_live)
         room_loading_live = (root / r"Native\Game\src\Field\RoomLoadingLive.cpp").read_text(encoding="utf-8")
-        self.assertIn("request = Content::CompleteLiveRefusedDiscRequest(extent, data);", room_loading_live)
+        # #199 reads zones and rooms from converted records, so no zone or room read waits for the queue.
+        self.assertIn("Content::ReadLiveConvertedZone(extent)", room_loading_live)
+        self.assertIn("Content::ReadLiveConvertedRoom(extent)", room_loading_live)
+        for retired in ("CompleteLiveRefusedDiscRequest(", "EnqueueLiveDiscRequest(", "EnqueueLivePriorityDiscRequest("):
+            self.assertNotIn(retired, room_loading_live)
         map_loading_live = "".join(
             (root / r"Native\Game\src\Menu\MapLoadingLive.cpp").read_text(encoding="utf-8").split()
         )
@@ -5408,21 +5412,19 @@ VS::Core::Memory::CopyAlignedWords(s1, VS::Field::gimmickInstances[arg0->dataAdd
         )
         self.assertNotIn("state.source_actor = action.sourceActorId;", inspect)
 
-    def test_secondary_body_uses_the_live_zone_character_table(self):
-        # 146C.c:6676 reads the body model from the zone enemy record; #276 slice 19c bounds it by zndEnemyCount.
+    def test_secondary_body_uses_the_template_model_and_archetype_zud(self):
+        # 146C.c:6676 read the body model from the zone template the ZUD index named, which was always the
+        # spawning template itself; #199 keys the ZUD by the enemy's archetype and the model by the template.
         root = Path(__file__).resolve().parents[2]
         core = (root / "Native/Game/src/Actors/ActorSpawning.cpp").read_text(encoding="utf-8")
-        self.assertIn("const std::uint8_t body_model = host.ZoneEnemyModel(zud);", core)
+        self.assertIn("const std::uint8_t body_model = character.model_id;", core)
+        self.assertIn("host.ZudFile(character.archetype);", core)
         self.assertIn("request.model_id = static_cast<std::int16_t>(body_model + 1);", core)
         live = (root / "Native/Game/src/Actors/ActorSpawningLive.cpp").read_text(encoding="utf-8")
-        model = live.split("std::uint8_t ZoneEnemyModel(int zud) const override {", 1)[1].split("\n  }\n", 1)[0]
-        self.assertIn("zud >= ZoneEnemyCount()", model)
-        self.assertIn(
-            "VS::Field::zoneContext.zone_enemies[zud].bytes[kZoneEnemyModelByte]",
-            "".join(model.split()),
-        )
+        self.assertIn("Content::ArchetypeFileExtent(", live)
         for text in (core, live):
             self.assertNotIn("Actors_zoneCharacterInitData", text)
+            self.assertNotIn("ZoneEnemyModel", text)
 
     def test_preview_weapon_alias_uses_real_model_slots(self):
         root = Path(__file__).resolve().parents[2]

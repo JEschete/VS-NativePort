@@ -133,7 +133,7 @@ class LiveGameplayOverlayHost final : public GameplayOverlayHost {
     VS::Field::zoneContext.music_id = 0;
     VS::Field::zoneContext.music_fade_enabled =
         defaults.zone_music_fade_enabled ? 1 : 0;
-    VS::Field::zoneContext.loaded_zud_index_plus_one = 0;
+    VS::Field::zoneContext.loaded_zud = {};
     VS::Field::pendingDestinationDoor = VS::State::savedEntryDoor;
     VS::Field::screenTransitionEffect = defaults.transition_effect;
     VS::Field::screenTransitionStep = defaults.transition_step;

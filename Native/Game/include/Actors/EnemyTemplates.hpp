@@ -46,16 +46,15 @@ struct EnemyTemplateSources {
   EnemySpecialSlotResolver special_slots;
 };
 
-// The template of `enemy` for zone enemy `zud_index`. Its index fields stay
-// zero and its equipment is always set. Refuses a reference the catalog did
-// not issue and, naming the enemy, anything the live template cannot express:
-// a body plan other than six parts, a species without a legacy kind, an
-// enemy without a legacy model, a value outside its field, an AI parameter
+// The template of `enemy`, loading its archetype's ZUD file. Its index fields
+// stay zero and its equipment is always set. Refuses a reference the catalog
+// did not issue and, naming the enemy, anything the live template cannot
+// express: a body plan other than six parts, a species without a legacy kind,
+// an enemy without a legacy model, a value outside its field, an AI parameter
 // the live tables do not hold, a loot roll out of the live draw order or with
 // a denominator other than 255, and an animation binding no special slot
 // plays.
 [[nodiscard]] std::expected<CharacterTemplate, std::string> BuildEnemyTemplate(
-    const EnemyTemplateSources& sources, Content::EnemyRef enemy,
-    std::int32_t zud_index);
+    const EnemyTemplateSources& sources, Content::EnemyRef enemy);
 
 }  // namespace VS::Actors

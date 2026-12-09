@@ -449,15 +449,15 @@ void Register(ActorSpawnHost& host, SpawnedActor actor, std::size_t slot,
 }
 
 // VS::Field::zoneContext's one-file ZUD cache (146C.c:6604-6627): the cached
-// file when it is `zud`, else a read of `zud` in its place.
-[[nodiscard]] std::optional<ZudBlock> LoadZud(ActorSpawnHost& host, int zud) {
-  if (const std::optional<int> cached = host.CachedZud()) {
-    if (*cached == zud) {
+// file when it is `file`, else a read of `file` in its place.
+[[nodiscard]] std::optional<ZudBlock> LoadZud(ActorSpawnHost& host,
+                                              Content::DiscFileExtent file) {
+  if (const std::optional<std::int32_t> cached = host.CachedZud()) {
+    if (*cached == file.sector) {
       return host.CachedZudBlock();
     }
     host.FreeZud();
   }
-  const Content::DiscFileExtent file = host.ZudFile(zud);
   if (host.ZudReadPending()) {
     host.Diagnostic(kZudReadPendingDiagnostic);
   }
@@ -472,7 +472,7 @@ void Register(ActorSpawnHost& host, SpawnedActor actor, std::size_t slot,
     state = host.PollZudRead();
   }
   const bool loaded = state == ZudReadState::kLoaded;
-  host.FinishZudRead(zud, loaded);
+  host.FinishZudRead(file, loaded);
   if (!loaded) {
     host.Refuse(SpawnRefusal::kZudRead);
     return std::nullopt;
@@ -507,8 +507,8 @@ const char* SpawnRefusalText(SpawnRefusal refusal) {
       return "actor allocation refused";
     case SpawnRefusal::kAssetQueue:
       return "actor asset request submission or completion failed";
-    case SpawnRefusal::kZudIndex:
-      return "ZUD index outside the zone's enemy files";
+    case SpawnRefusal::kZudArchetype:
+      return "enemy archetype without an extracted ZUD file";
     case SpawnRefusal::kZudAllocation:
       return "ZUD allocation refused";
     case SpawnRefusal::kZudRead:
@@ -1082,16 +1082,19 @@ SpawnedActor SpawnRoomEnemy(ActorSpawnHost& host, int actor_id,
   if (!LeaderLinkAllowed(host, slot, flags, false)) {
     return SpawnedActor::kNone;
   }
-  const int zud = character.zud_index;
-  if (zud < 0 || zud >= host.ZoneEnemyCount()) {
-    host.Refuse(SpawnRefusal::kZudIndex);
+  // Native (#199): the enemy's archetype names its ZUD file; the original
+  // took the zone's file at the template's ZUD index.
+  const std::optional<Content::DiscFileExtent> zud =
+      host.ZudFile(character.archetype);
+  if (!zud) {
+    host.Refuse(SpawnRefusal::kZudArchetype);
     return SpawnedActor::kNone;
   }
   RoomEnemyParts parts;
   parts.second_body = host.UsesSecondaryBodyModel(character.model_id);
   parts.bare = character.model_id == kBareModel;
 
-  const std::optional<ZudBlock> block = LoadZud(host, zud);
+  const std::optional<ZudBlock> block = LoadZud(host, *zud);
   if (!block) {
     return SpawnedActor::kNone;
   }
@@ -1129,7 +1132,9 @@ SpawnedActor SpawnRoomEnemy(ActorSpawnHost& host, int actor_id,
   host.SetEquippedWeaponCategory(actor, category);
   const std::optional<RememberedSpawn> remembered =
       host.Remembered(spawn.index);
-  const std::uint8_t body_model = host.ZoneEnemyModel(zud);
+  // The zone template at the ZUD index was the enemy's own, so its model is
+  // the template's.
+  const std::uint8_t body_model = character.model_id;
 
   // One request, its fields carried from each queued request to the next as
   // the original's stack record was.

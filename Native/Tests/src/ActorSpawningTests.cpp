@@ -62,6 +62,7 @@ using VS::test_support::Refused;
 constexpr std::uintptr_t kFirstHandle = 0x1000;
 constexpr std::uintptr_t kHandleStride = 0x100;
 constexpr std::uintptr_t kZudBase = 0x80000;
+constexpr std::int32_t kZudSector = 102;
 
 SpawnedActor Handle(std::uintptr_t value) {
   // A handle names any allocation, not only kNone.
@@ -508,11 +509,10 @@ struct FakeSpawnHost final : actors::ActorSpawnHost {
   actors::WeaponRange weapon_range{
       .range = 3, .range_y = 4, .range_z = 5, .attack_shape_angle = 0x21};
   std::optional<actors::EquippedModels> equipped;
-  int zone_enemies = 4;
-  std::uint8_t enemy_model = 0x21;
+  std::string zud_archetype = "archetype.zud";
   bool secondary_body = false;
   std::optional<actors::RememberedSpawn> remembered;
-  std::optional<int> cached_zud;
+  std::optional<std::int32_t> cached_zud;
   std::vector<std::byte> zud;
   bool refuse_zud = false;
   bool read_pending = false;
@@ -792,15 +792,11 @@ struct FakeSpawnHost final : actors::ActorSpawnHost {
   bool UsesSecondaryBodyModel(std::uint8_t /*model_id*/) const override {
     return secondary_body;
   }
-  int ZoneEnemyCount() const override { return zone_enemies; }
-  std::uint8_t ZoneEnemyModel(int /*zud*/) const override {
-    return enemy_model;
-  }
   std::optional<actors::RememberedSpawn> Remembered(
       std::uint8_t /*spawn_index*/) const override {
     return remembered;
   }
-  std::optional<int> CachedZud() const override { return cached_zud; }
+  std::optional<std::int32_t> CachedZud() const override { return cached_zud; }
   actors::ZudBlock CachedZudBlock() const override {
     return {.address = At(kZudBase), .bytes = zud};
   }
@@ -808,8 +804,13 @@ struct FakeSpawnHost final : actors::ActorSpawnHost {
     cached_zud.reset();
     Log("FreeZud");
   }
-  content::DiscFileExtent ZudFile(int index) const override {
-    return {.sector = 100 + index, .bytes = static_cast<int>(zud.size())};
+  std::optional<content::DiscFileExtent> ZudFile(
+      std::string_view archetype) const override {
+    if (archetype != zud_archetype) {
+      return std::nullopt;
+    }
+    return content::DiscFileExtent{.sector = kZudSector,
+                                   .bytes = static_cast<int>(zud.size())};
   }
   bool ZudReadPending() const override { return read_pending; }
   bool AllocateZud(content::DiscFileExtent file) override {
@@ -824,10 +825,10 @@ struct FakeSpawnHost final : actors::ActorSpawnHost {
     ++polls;
     return state;
   }
-  void FinishZudRead(int index, bool loaded) override {
-    Log(std::format("FinishZudRead {} {}", index, loaded));
+  void FinishZudRead(content::DiscFileExtent file, bool loaded) override {
+    Log(std::format("FinishZudRead {} {}", file.sector, loaded));
     if (loaded) {
-      cached_zud = index;
+      cached_zud = file.sector;
     } else {
       cached_zud.reset();
     }
@@ -939,7 +940,7 @@ actors::CharacterTemplate EnemyTemplate() {
   character.weapon_material = 2;
   character.shield_model = 6;
   character.shield_material = 1;
-  character.zud_index = 2;
+  character.archetype = "archetype.zud";
   character.ai_settings = 0x1234;
   return character;
 }
@@ -968,10 +969,10 @@ actors::RoomSpawn EnemySpawn() {
   return spawn;
 }
 
-// ZUD file 2 is cached and Ashley's actor is in slot 0.
+// The template's ZUD file is cached and Ashley's actor is in slot 0.
 void PrepareRoom(FakeSpawnHost& host) {
   host.table.at(actors::kAshleySlot) = Handle(0x10);
-  host.cached_zud = 2;
+  host.cached_zud = kZudSector;
   host.zud = WellFormedZud();
 }
 
@@ -1549,7 +1550,7 @@ std::vector<ActorAssetRequest> ExpectedRoomEnemyRequests() {
   body.kind = Kind(ActorAssetKind::kActorModelParse);
   body.target_slot = 3;
   body.data = At(kZudBase + 0x30);
-  body.model_id = 0x21;
+  body.model_id = 0x30;
   body.placement = actors::PackPlacement(
       {.tile_x = 5, .surface = 1, .tile_z = 6, .facing = 0x80});
   body.sub_kind = actors::kDefaultSubKind;
@@ -1753,7 +1754,7 @@ TEST_CASE("A room enemy with a second body loads it in the weapon slot",
   ActorAssetRequest second = host.requests.at(0);
   second.kind = Kind(ActorAssetKind::kActorModelLoad);
   second.target_slot = 7;
-  second.model_id = 0x22;
+  second.model_id = 0x31;
   second.sub_kind = 3;
   second.texture_slot = actors::kSecondBodyTextureSlot;
   second.variant = 0;
@@ -1764,18 +1765,18 @@ TEST_CASE("A room enemy reads its ZUD file in place of the cached one",
           "[actors][actors-spawning]") {
   FakeSpawnHost host;
   PrepareRoom(host);
-  host.cached_zud = 1;
+  host.cached_zud = kZudSector - 1;
   host.read_pending = true;
   host.reads = {ZudReadState::kPending, ZudReadState::kPending,
                 ZudReadState::kLoaded};
   REQUIRE(actors::SpawnRoomEnemy(host, 3, EnemySpawn(), EnemyTemplate(), 1) !=
           SpawnedActor::kNone);
   const std::vector<std::string> head(host.log.begin(), host.log.begin() + 8);
-  CHECK(head == std::vector<std::string>{"FreeZud", "Diagnostic 0xa7",
-                                         "AllocateZud 128", "BeginZudRead 102",
-                                         "Pump", "Pump", "FinishZudRead 2 true",
-                                         "Allocate 1"});
-  CHECK(host.cached_zud == 2);
+  CHECK(head == std::vector<std::string>{
+                    "FreeZud", "Diagnostic 0xa7", "AllocateZud 128",
+                    "BeginZudRead 102", "Pump", "Pump",
+                    "FinishZudRead 102 true", "Allocate 1"});
+  CHECK(host.cached_zud == kZudSector);
 }
 
 namespace {
@@ -1797,8 +1798,8 @@ TEST_CASE("A room enemy is refused when its ZUD file cannot be used",
 
   FakeSpawnHost index;
   PrepareRoom(index);
-  index.zone_enemies = 2;
-  CheckZudRefused(index, character, SpawnRefusal::kZudIndex);
+  index.zud_archetype = "archetype.other";
+  CheckZudRefused(index, character, SpawnRefusal::kZudArchetype);
   CHECK(index.log.empty());
 
   FakeSpawnHost allocation;
@@ -1813,7 +1814,7 @@ TEST_CASE("A room enemy is refused when its ZUD file cannot be used",
   read.cached_zud.reset();
   read.reads = {ZudReadState::kPending, ZudReadState::kFailed};
   CheckZudRefused(read, character, SpawnRefusal::kZudRead);
-  CHECK(read.log.back() == "FinishZudRead 2 false");
+  CHECK(read.log.back() == "FinishZudRead 102 false");
   CHECK_FALSE(read.cached_zud);
 
   FakeSpawnHost header;
@@ -2426,7 +2427,6 @@ void CheckDecodedShieldAndLimbs(const actors::CharacterTemplate& decoded) {
         actors::LimbActionTemplate{
             .action_id = 0x55, .effect_model = 0x9A, .index = 0x0B});
   CHECK(decoded.limbs.at(2).dp_splash.at(5) == 0xEE);
-  CHECK(decoded.zud_index == 9);
   CHECK(decoded.equipment.has_value());
 }
 

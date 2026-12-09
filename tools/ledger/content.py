@@ -272,7 +272,7 @@ EVIDENCE = {
     "zud-json": ("Extracted ZUD files decode and rebuild their exact bytes",
                  "Extracted ZUD archetypes load from their JSON as exact bytes"),
     "znd-tables": ("Extracted ZND files decode and rebuild their exact bytes",
-                   "Extracted ZND zones load from their tables as exact bytes"),
+                   "Extracted ZND zones load from their tables as exact bytes and records"),
     "mpd-room": ("Extracted MPD files decode and rebuild their exact bytes",
                  "Every extracted room converts whole and rebuilds exactly",
                  "Every extracted room loads from its conversion"),

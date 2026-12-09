@@ -25,6 +25,7 @@
 #include "Content/EnemyCatalogLoading.hpp"
 #include "Content/NativeText.hpp"
 #include "Content/ZndFile.hpp"
+#include "Content/ZoneTables.hpp"
 #include "Extract/ConverterBatch.hpp"
 #include "Extract/EnemySource.hpp"
 #include "TestSupport/EnemyAiTables.hpp"
@@ -83,6 +84,7 @@ actors::CharacterTemplate Expected(
     const actors::CharacterInit& init, const content::EnemyDefinition& enemy,
     const actors::EnemySpecialSlotResolver& slots) {
   auto expected = actors::DecodeCharacterTemplate(init);
+  expected.archetype = enemy.archetype;
   const auto category = static_cast<std::uint8_t>(
       expected.blade_model != 0 ? expected.blade_category
                                 : content::kBareHandsWeaponCategory);
@@ -144,7 +146,7 @@ class ZoneTemplates {
  public:
   explicit ZoneTemplates(std::filesystem::path root) : root_(std::move(root)) {}
 
-  actors::CharacterInit At(const content::EnemyImportProvenance& import) {
+  const content::ZndEnemy& At(const content::EnemyImportProvenance& import) {
     auto zone = zones_.find(import.source);
     if (zone == zones_.end()) {
       const auto file = Required(VS::Extract::ReadSource(root_, import.source));
@@ -153,8 +155,7 @@ class ZoneTemplates {
                           Required(content::DecodeZndFile(file.bytes)))
                  .first;
     }
-    return std::bit_cast<actors::CharacterInit>(
-        zone->second.enemies.at(import.template_index).data);
+    return zone->second.enemies.at(import.template_index);
   }
 
  private:
@@ -162,24 +163,46 @@ class ZoneTemplates {
   std::map<std::string, content::ZndFile, std::less<>> zones_;
 };
 
+// The zone's ZUD for a template is the enemy's archetype, so a spawn loads
+// the archetype the catalog names.
+void CheckArchetypeZud(const content::DataStore& store,
+                       const content::ZndFileEntry& source_zud,
+                       const content::EnemyDefinition& enemy) {
+  const auto* zud =
+      store.FindBySector(static_cast<std::uint32_t>(source_zud.sector));
+  REQUIRE(zud != nullptr);
+  const auto zud_id =
+      Required(content::DiscFileId(content::kArchetypeIdKind, zud->path));
+  if (zud_id == enemy.archetype) return;
+  // A merged import's own ZUD holds the archetype's bytes.
+  const auto named = Required(content::DiscPathOfFileId(
+      content::kArchetypeIdKind, enemy.archetype, ".ZUD"));
+  CAPTURE(zud_id);
+  CHECK(Required(VS::Extract::ReadSource(store.Root(), zud->path)).bytes ==
+        Required(VS::Extract::ReadSource(store.Root(), named)).bytes);
+}
+
 // Every import of `enemy` rebuilds; returns how many it has.
 std::size_t CheckImports(const actors::EnemyTemplateSources& sources,
                          const content::EnemyDefinition& enemy,
                          ZoneTemplates& zones,
-                         const VS::Extract::SourceFile& battle) {
+                         const VS::Extract::SourceFile& battle,
+                         const content::DataStore& store) {
   CAPTURE(enemy.id);
   const auto ref = sources.enemies.Find(enemy.id);
   REQUIRE(ref);
   for (const auto& import : enemy.imports) {
     CAPTURE(import.id);
-    auto expected = Expected(zones.At(import), enemy, sources.special_slots);
-    // The zone's enemy files are indexed like its templates.
-    CHECK(expected.zud_index == static_cast<int>(import.template_index));
-    const auto built =
-        actors::BuildEnemyTemplate(sources, *ref, expected.zud_index);
+    const auto& source = zones.At(import);
+    CheckArchetypeZud(store, source.zud, enemy);
+    const auto init = std::bit_cast<actors::CharacterInit>(source.data);
+    // Each template named its own zone ZUD, so the body model the original
+    // read from that ZUD's template is the template's own model.
+    CHECK(init.zud_index == static_cast<std::int32_t>(import.template_index));
+    auto expected = Expected(init, enemy, sources.special_slots);
+    const auto built = actors::BuildEnemyTemplate(sources, *ref);
     if (!built) FAIL(built.error());
-    const auto live =
-        actors::BuildLiveEnemyTemplate(enemy.id, expected.zud_index);
+    const auto live = actors::BuildLiveEnemyTemplate(enemy.id);
     if (!live) FAIL(live.error());
     CHECK(*live == *built);
     CheckTemplate(*built, std::move(expected), battle);
@@ -220,7 +243,8 @@ TEST_CASE("Every original enemy template rebuilds from the enemy catalog",
   std::size_t imports = 0;
   const auto definitions = store->Enemies()->Definitions();
   for (const auto& enemy : definitions) {
-    imports += CheckImports(template_sources, enemy, zones, sources.battle);
+    imports +=
+        CheckImports(template_sources, enemy, zones, sources.battle, *store);
   }
   CHECK(imports == 455);
   CHECK(definitions.size() < imports);

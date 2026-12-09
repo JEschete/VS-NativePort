@@ -125,8 +125,6 @@ namespace {
 constexpr std::size_t kOrderingEntryBytes = 4;
 }  // namespace
 
-static_assert(sizeof(VS::Actors::CharacterInit) ==
-              VS::Field::kZoneEnemyTemplateBytes);
 static_assert(sizeof(VS::Content::DiscFile) == VS::Field::kRoomFileEntryBytes);
 static_assert(sizeof(std::uint32_t) == kOrderingEntryBytes);
 
@@ -189,16 +187,12 @@ void RefuseCall(std::string_view entry, std::string_view reason) {
       return "zone file read failed";
     case RoomLoadRefusal::kRoomReadFailed:
       return "room file read failed";
-    case RoomLoadRefusal::kMalformedZoneFile:
-      return "malformed zone file";
-    case RoomLoadRefusal::kMalformedZoneEnemies:
-      return "malformed zone enemy section";
+    case RoomLoadRefusal::kUnconvertedZone:
+      return "zone without converted records";
     case RoomLoadRefusal::kMalformedZoneTextures:
       return "malformed zone texture section";
     case RoomLoadRefusal::kUnconvertedRoom:
       return "room without converted records";
-    case RoomLoadRefusal::kEnemyTemplate:
-      return "enemy template outside the zone";
     case RoomLoadRefusal::kActorSlot:
       return "actor slot outside the room's slots";
     case RoomLoadRefusal::kNoEnvironment:
@@ -230,61 +224,39 @@ void RefuseCall(std::string_view entry, std::string_view reason) {
   return {.sector = file.lba, .bytes = file.size};
 }
 
-// --- The file reads (the zone context's request and block per file)
+// --- The file reads
 
-// The block each read took and the file's size, which bounds its bytes.
-struct ReadRecord {
-  const void* data = nullptr;
-  std::size_t bytes = 0;
-};
-std::array<ReadRecord, 2> readRecords{};
-
-[[nodiscard]] ReadRecord& RecordOf(LoadedFile file) {
-  return readRecords.at(file == LoadedFile::kZone ? 0 : 1);
-}
-
-[[nodiscard]] VS::Content::DiscQueueSlot*& RequestOf(LoadedFile file) {
-  return file == LoadedFile::kZone ? zoneContext.zone_disc_request
-                                   : zoneContext.room_disc_request;
-}
-
-[[nodiscard]] void*& DataOf(LoadedFile file) {
-  return file == LoadedFile::kZone ? zoneContext.zone_data
-                                   : zoneContext.room_data;
-}
-
-// Native (#517, #198): the outcome of a read that loaded from its conversion
-// when it began, which has no disc request.
+// Native (#517, #198, #199): the outcome of each read, which loads the zone's
+// or room's converted records when it begins and has no disc request.
 std::array<std::optional<DiscReadState>, 2> convertedReads{};
 
 [[nodiscard]] std::optional<DiscReadState>& ConvertedOf(LoadedFile file) {
   return convertedReads.at(file == LoadedFile::kZone ? 0 : 1);
 }
 
-// A read is in flight from BeginRead until ReleaseRead, including one that
-// loaded from its conversion and so has no disc request (#560).
+// A read is in flight from BeginRead until ReleaseRead (#560).
 [[nodiscard]] bool ReadInFlight(LoadedFile file) {
-  return RequestOf(file) != nullptr || ConvertedOf(file).has_value();
+  return ConvertedOf(file).has_value();
 }
 
-// Native (#517): an extracted zone loads from its converted tables in place
-// of the disc read, into the block the read would have filled.
-void BeginConvertedZoneRead(Content::DiscFileExtent extent) {
-  const auto bytes = static_cast<std::size_t>(std::max(extent.bytes, 0));
-  void* data = Core::Memory::AllocateLiveFromHighEnd(bytes);
-  RecordOf(LoadedFile::kZone) = {};
-  DataOf(LoadedFile::kZone) = data;
-  RequestOf(LoadedFile::kZone) = nullptr;
-  if (data == nullptr) {
+// Native (#199): the records of the zone read, until the zone load frees
+// them.
+Content::SharedLiveZone readZone;
+
+// Native (#199): a zone loads from its converted records in place of the
+// disc read; no block holds a zone file. A read that starts no extracted
+// zone, or whose zone does not load, fails.
+void BeginZoneRead(Content::DiscFileExtent extent) {
+  readZone.reset();
+  auto zone = Content::ReadLiveConvertedZone(extent);
+  if (!zone) {
+    VS::Core::LogError(kChannel, "zone read: {}", zone.error());
+    ConvertedOf(LoadedFile::kZone) = DiscReadState::kFailed;
     return;
   }
-  RecordOf(LoadedFile::kZone) = {.data = data, .bytes = bytes};
-  const bool loaded =
-      Content::ReadLiveConvertedZone(
-          extent, std::span(static_cast<std::byte*>(data), bytes))
-          .value_or(false);
-  ConvertedOf(LoadedFile::kZone) =
-      loaded ? DiscReadState::kLoaded : DiscReadState::kFailed;
+  readZone = *std::move(zone);
+  ConvertedOf(LoadedFile::kZone) = DiscReadState::kLoaded;
+  VS::Core::LogDebug(kChannel, "zone {}: converted records", readZone->id);
 }
 
 // Native (#198): the records of the room read, which become the current
@@ -295,9 +267,6 @@ Content::SharedRoom readRoom;
 // as its records alone; no block holds a room file. A read that starts no
 // extracted room, or whose room does not load, fails.
 void BeginRoomRead(Content::DiscFileExtent extent) {
-  RecordOf(LoadedFile::kRoom) = {};
-  DataOf(LoadedFile::kRoom) = nullptr;
-  RequestOf(LoadedFile::kRoom) = nullptr;
   readRoom.reset();
   auto room = Content::ReadLiveConvertedRoom(extent);
   if (!room) {
@@ -311,56 +280,15 @@ void BeginRoomRead(Content::DiscFileExtent extent) {
 }
 
 // decomp: BATTLE.PRG _loadZnd and loadMpd
-// (src/BATTLE/BATTLE.PRG/146C.c:15124-15140; was _loadMpd and 15254-15269). A
-// block that cannot be taken leaves no request, which the wait refuses; the
-// original read into a null block.
+// (src/BATTLE/BATTLE.PRG/146C.c:15124-15140; was _loadMpd and 15254-15269).
 void BeginLiveRead(LoadedFile file, Content::DiscFileExtent extent) {
   ConvertedOf(file).reset();
   if (file == LoadedFile::kRoom) {
     BeginRoomRead(extent);
-    return;
-  }
-  if (Content::IsLiveConvertedZone(extent)) {
-    BeginConvertedZoneRead(extent);
-    return;
-  }
-  VS::Content::DiscQueueSlot* request =
-      Content::AllocateLiveDiscRequest(extent);
-  const auto bytes = static_cast<std::size_t>(std::max(extent.bytes, 0));
-  void* data = Core::Memory::AllocateLiveFromHighEnd(bytes);
-  RecordOf(file) = {};
-  DataOf(file) = data;
-  if (data == nullptr) {
-    if (request != nullptr) {
-      Content::ReleaseLiveDiscRequest(request);
-    }
-    RequestOf(file) = nullptr;
-    return;
-  }
-  RecordOf(file) = {.data = data, .bytes = bytes};
-  if (request != nullptr) {
-    Content::EnqueueLivePriorityDiscRequest(request, data);
   } else {
-    request = Content::CompleteLiveRefusedDiscRequest(extent, data);
+    BeginZoneRead(extent);
   }
-  RequestOf(file) = request;
 }
-
-[[nodiscard]] std::span<const std::byte> LiveLoadedData(LoadedFile file) {
-  const void* data = DataOf(file);
-  if (data == nullptr) {
-    return {};
-  }
-  const ReadRecord& record = RecordOf(file);
-  std::size_t bytes = 0;
-  if (record.data == data) {
-    bytes = record.bytes;
-  } else if (const auto capacity = Core::Memory::LivePayloadCapacity(data)) {
-    bytes = *capacity;
-  }
-  return {static_cast<const std::byte*>(data), bytes};
-}
-
 // --- The zone's tables (low-end blocks the zone context points at)
 
 // The room file table the zone load stored and its entry count.
@@ -402,7 +330,8 @@ class LiveFileReads : public Host {
   }
 
   [[nodiscard]] bool DataHeld(LoadedFile file) const override {
-    return DataOf(file) != nullptr;
+    return file == LoadedFile::kZone ? readZone != nullptr
+                                     : readRoom != nullptr;
   }
 
   void BeginRead(LoadedFile file, Content::DiscFileExtent extent) override {
@@ -410,47 +339,17 @@ class LiveFileReads : public Host {
   }
 
   [[nodiscard]] DiscReadState PollRead(LoadedFile file) const override {
-    if (const std::optional<DiscReadState> converted = ConvertedOf(file)) {
-      return *converted;
-    }
-    const VS::Content::DiscQueueSlot* request = RequestOf(file);
-    if (request == nullptr) {
-      return DiscReadState::kFailed;
-    }
-    switch (request->state) {
-      case VS::Content::DiscRequestState::kLoaded:
-        return DiscReadState::kLoaded;
-      case VS::Content::DiscRequestState::kError:
-        return DiscReadState::kFailed;
-      default:
-        return DiscReadState::kPending;
-    }
+    return ConvertedOf(file).value_or(DiscReadState::kFailed);
   }
 
   void UpdateWhileLoading() override { State::UpdateLivePlayTimeAndLoading(); }
 
-  void ReleaseRead(LoadedFile file) override {
-    ConvertedOf(file).reset();
-    VS::Content::DiscQueueSlot*& request = RequestOf(file);
-    if (request != nullptr) {
-      Content::ReleaseLiveDiscRequest(request);
-    }
-    request = nullptr;
-  }
-
-  [[nodiscard]] std::span<const std::byte> LoadedData(
-      LoadedFile file) const override {
-    return LiveLoadedData(file);
-  }
+  void ReleaseRead(LoadedFile file) override { ConvertedOf(file).reset(); }
 
   void FreeLoadedData(LoadedFile file) override {
-    void*& data = DataOf(file);
-    if (data != nullptr) {
-      Core::Memory::FreeLiveFromHighEnd(data);
-    }
-    data = nullptr;
-    RecordOf(file) = {};
-    if (file == LoadedFile::kRoom) {
+    if (file == LoadedFile::kZone) {
+      readZone.reset();
+    } else {
       readRoom.reset();
     }
   }
@@ -599,29 +498,17 @@ class LiveSpawning : public Host {
            VS::Battle::actors[slot] != nullptr;
   }
 
-  [[nodiscard]] int ZoneEnemyCount() const override {
-    return zoneContext.zone_enemies != nullptr ? zoneContext.zone_enemy_count
-                                               : 0;
-  }
-
   [[nodiscard]] bool TemplateUsesSecondaryBody(
       const Content::RoomEnemyPlacement& enemy) const override {
     return Actors::LiveEnemyUsesSecondaryBody(enemy.enemy_id);
   }
 
-  // The template is built from the placement's enemy definition; the zone
-  // template slot names the ZUD it loads.
+  // The template is built from the placement's enemy definition, which names
+  // the archetype whose ZUD it loads.
   void SpawnEnemy(int slot, std::size_t placement_index,
                   const Content::RoomEnemyPlacement& enemy,
                   int flags) override {
-    const auto enemy_id = static_cast<int>(enemy.enemy);
-    if (placement_index >= kRoomPlacementIndexEnd || enemy_id < 0 ||
-        enemy_id >= ZoneEnemyCount()) {
-      this->Refuse(RoomLoadRefusal::kEnemyTemplate, enemy_id);
-      return;
-    }
-    const auto character =
-        Actors::BuildLiveEnemyTemplate(enemy.enemy_id, enemy_id);
+    const auto character = Actors::BuildLiveEnemyTemplate(enemy.enemy_id);
     if (!character) {
       VS::Core::LogError(kChannel, "placement {} enemy {}: {}", placement_index,
                          enemy.enemy_id, character.error());
@@ -656,7 +543,7 @@ class LiveSpawning : public Host {
       Core::Memory::FreeLiveFromHighEnd(zoneContext.zud_data);
     }
     zoneContext.zud_data = nullptr;
-    zoneContext.loaded_zud_index_plus_one = 0;
+    zoneContext.loaded_zud = {};
   }
 };
 
@@ -744,31 +631,8 @@ class LiveZoneLoadHost final
     roomFiles = {.table = table, .count = files.size()};
   }
 
-  // decomp: BATTLE.PRG loadZndEnemies (src/BATTLE/BATTLE.PRG/146C.c:14654; was
-  // _loadZndEnemies)
-  void StoreZoneEnemies(std::span<const Content::DiscFileExtent> zud_files,
-                        std::span<const std::byte> templates) override {
-    zoneContext.zone_enemy_count = static_cast<int>(zud_files.size());
-    zoneContext.zud_files = nullptr;
-    zoneContext.zone_enemies = nullptr;
-    if (zud_files.empty()) {
-      return;
-    }
-    auto* files = static_cast<VS::Content::DiscFile*>(
-        Core::Memory::AllocateLiveFromLowEnd(zud_files.size() *
-                                             sizeof(VS::Content::DiscFile)));
-    auto* records = static_cast<std::byte*>(
-        Core::Memory::AllocateLiveFromLowEnd(templates.size()));
-    if (files == nullptr || records == nullptr) {
-      FreeLowEnd(records);
-      FreeLowEnd(files);
-      zoneContext.zone_enemy_count = 0;
-      return;
-    }
-    std::ranges::transform(zud_files, files, ToDiscFile);
-    std::ranges::copy(templates, records);
-    zoneContext.zud_files = files;
-    zoneContext.zone_enemies = reinterpret_cast<ZoneEnemyTemplate*>(records);
+  [[nodiscard]] const Content::LiveZone* ReadZone() const override {
+    return readZone.get();
   }
 
   void CopyPaletteRow(std::span<const std::byte> colors,
@@ -871,10 +735,7 @@ class LiveZoneReleaseHost final : public ZoneReleaseHost {
   // (src/BATTLE/BATTLE.PRG/146C.c:14757-14768); the original left the freed
   // tables set.
   void FreeZoneTables() override {
-    FreeLowEnd(zoneContext.zone_enemies);
-    FreeLowEnd(zoneContext.zud_files);
     FreeLowEnd(zoneContext.room_files);
-    zoneContext.zone_enemy_count = 0;
     roomFiles = {};
   }
 };
@@ -1268,11 +1129,9 @@ bool LiveFileReadPending() {
 
 void LiveForgetFileReads() {
   for (const LoadedFile file : {LoadedFile::kZone, LoadedFile::kRoom}) {
-    RequestOf(file) = nullptr;
-    DataOf(file) = nullptr;
-    RecordOf(file) = {};
     ConvertedOf(file).reset();
   }
+  readZone.reset();
   readRoom.reset();
 }
 

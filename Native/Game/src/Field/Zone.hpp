@@ -1,5 +1,5 @@
 #pragma once
-// The loaded zone's context: its file tables, file reads and enemy tables, the
+// The loaded zone's context: its room file table, the cached ZUD file, the
 // zone music, and the loaded room's id, tile extent, camera bounds and scene.
 // The room's placements live in its instance (Field/LoadedRoom.hpp).
 // RoomLoadingLive.cpp defines it.
@@ -23,16 +23,10 @@ struct ZoneContext {
   std::int32_t zone_id = 0;
   // Each room's MPD file extent, indexed by room id.
   VS::Content::DiscFile* room_files = nullptr;
-  std::int32_t zone_enemy_count = 0;
-  ZoneEnemyTemplate* zone_enemies = nullptr;
-  // Each zone enemy's ZUD file extent, indexed like zone_enemies.
-  VS::Content::DiscFile* zud_files = nullptr;
-  // The cached ZUD's index plus one; 0 when none is cached.
-  std::int32_t loaded_zud_index_plus_one = 0;
+  // Native (#199): the cached ZUD file; the original kept its zone index.
+  VS::Content::DiscFileExtent loaded_zud{};
   VS::Content::DiscQueueSlot* zud_disc_request = nullptr;
   void* zud_data = nullptr;
-  VS::Content::DiscQueueSlot* zone_disc_request = nullptr;
-  void* zone_data = nullptr;
   std::int32_t music_id = 0;
   std::int32_t music_slot = 0;
   std::int32_t music_fade_enabled = 0;
@@ -46,8 +40,6 @@ struct ZoneContext {
   std::int32_t reserved4c = 0;
   std::int32_t reserved50 = 0;
   std::int32_t reserved54 = 0;
-  VS::Content::DiscQueueSlot* room_disc_request = nullptr;
-  void* room_data = nullptr;
   std::int32_t scene_id = 0;
 };
 static_assert(std::is_trivially_copyable_v<ZoneContext>);

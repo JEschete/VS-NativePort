@@ -136,7 +136,7 @@ EnemySpecialSlotResolver LiveEnemySpecialSlots(
 }
 
 std::expected<CharacterTemplate, std::string> BuildLiveEnemyTemplate(
-    std::string_view enemy_id, std::int32_t zud_index) {
+    std::string_view enemy_id) {
   const Content::DataStore* store = Content::DataStore::Get();
   const Content::EnemyCatalog* enemies =
       store != nullptr ? store->Enemies() : nullptr;
@@ -154,7 +154,7 @@ std::expected<CharacterTemplate, std::string> BuildLiveEnemyTemplate(
       .text = store->SaveText()->catalog,
       .ai_tables = tables,
       .special_slots = LiveEnemySpecialSlots(*store)};
-  return BuildEnemyTemplate(sources, *ref, zud_index);
+  return BuildEnemyTemplate(sources, *ref);
 }
 
 bool LiveEnemyUsesSecondaryBody(std::string_view enemy_id) {

@@ -16,6 +16,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 
@@ -49,9 +50,12 @@
 #include "Content/ActorAssetsLive.hpp"
 #include "Content/CdDrive.hpp"
 #include "Content/CdDriveLive.hpp"
+#include "Content/ConvertedZones.hpp"
+#include "Content/DataStore.hpp"
 #include "Content/DiscQueue.hpp"
 #include "Content/RoomGameplay.hpp"
 #include "Core/Diagnostics.hpp"
+#include "Core/Log.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Core/RandomLive.hpp"
 #include "Core/Runtime.hpp"
@@ -76,8 +80,7 @@ namespace VS::Actors {
 namespace {
 using Content::AssetAddress;
 
-// The ZND record byte holding the zone enemy's body model.
-constexpr std::size_t kZoneEnemyModelByte = 2;
+constexpr const char* kChannel = "actors";
 constexpr int kNibbleMask = 0xF;
 constexpr int kNibbleSignBit = 0x8;
 constexpr int kNibbleRange = 0x10;
@@ -805,23 +808,6 @@ class LiveActorSpawnHost final : public ActorSpawnHost {
     return VS::Actors::usesSecondaryBodyModel[model_id] != 0;
   }
 
-  // Both the ZND records and the ZUD files have zone_enemy_count entries
-  // (RoomLoading.cpp:143-151).
-  [[nodiscard]] int ZoneEnemyCount() const override {
-    if (VS::Field::zoneContext.zone_enemies == nullptr ||
-        VS::Field::zoneContext.zud_files == nullptr) {
-      return 0;
-    }
-    return std::max(VS::Field::zoneContext.zone_enemy_count, 0);
-  }
-
-  [[nodiscard]] std::uint8_t ZoneEnemyModel(int zud) const override {
-    if (zud < 0 || zud >= ZoneEnemyCount()) {
-      return 0;
-    }
-    return VS::Field::zoneContext.zone_enemies[zud].bytes[kZoneEnemyModelByte];
-  }
-
   [[nodiscard]] std::optional<RememberedSpawn> Remembered(
       std::uint8_t spawn_index) const override {
     if (!IsLiveRememberedRoom(VS::Field::zoneContext.zone_id,
@@ -835,24 +821,23 @@ class LiveActorSpawnHost final : public ActorSpawnHost {
     return DecodeRemembered(record);
   }
 
-  // A block without a matching index, as after an interrupted read, never
+  // A block without a cached file, as after an interrupted read, never
   // matches a ZUD file, so the rules free it as the original did.
-  [[nodiscard]] std::optional<int> CachedZud() const override {
+  [[nodiscard]] std::optional<std::int32_t> CachedZud() const override {
     if (VS::Field::zoneContext.zud_data == nullptr) {
       return std::nullopt;
     }
-    return VS::Field::zoneContext.loaded_zud_index_plus_one - 1;
+    return VS::Field::zoneContext.loaded_zud.sector;
   }
 
   // The cached file, bounded by its file size and its heap payload.
   [[nodiscard]] ZudBlock CachedZudBlock() const override {
     const void* data = VS::Field::zoneContext.zud_data;
-    const int zud = VS::Field::zoneContext.loaded_zud_index_plus_one - 1;
-    if (data == nullptr || zud < 0 || zud >= ZoneEnemyCount()) {
+    const Content::DiscFileExtent file = VS::Field::zoneContext.loaded_zud;
+    if (data == nullptr || file.sector <= 0) {
       return {};
     }
-    const auto file_bytes = static_cast<std::size_t>(
-        std::max(VS::Field::zoneContext.zud_files[zud].size, 0));
+    const auto file_bytes = static_cast<std::size_t>(std::max(file.bytes, 0));
     const auto capacity = Core::Memory::LivePayloadCapacity(data);
     const std::size_t bytes =
         capacity.has_value() ? std::min(file_bytes, *capacity) : 0;
@@ -865,15 +850,21 @@ class LiveActorSpawnHost final : public ActorSpawnHost {
       Core::Memory::FreeLiveFromHighEnd(VS::Field::zoneContext.zud_data);
     }
     VS::Field::zoneContext.zud_data = nullptr;
-    VS::Field::zoneContext.loaded_zud_index_plus_one = 0;
+    VS::Field::zoneContext.loaded_zud = {};
   }
 
-  [[nodiscard]] Content::DiscFileExtent ZudFile(int zud) const override {
-    if (zud < 0 || zud >= ZoneEnemyCount()) {
-      return {};
+  [[nodiscard]] std::optional<Content::DiscFileExtent> ZudFile(
+      std::string_view archetype) const override {
+    const Content::DataStore* const store = Content::DataStore::Get();
+    if (store == nullptr) {
+      return std::nullopt;
     }
-    const VS::Content::DiscFile& file = VS::Field::zoneContext.zud_files[zud];
-    return {.sector = file.lba, .bytes = file.size};
+    auto file = Content::ArchetypeFileExtent(*store, archetype);
+    if (!file) {
+      VS::Core::LogError(kChannel, "enemy archetype: {}", file.error());
+      return std::nullopt;
+    }
+    return *file;
   }
 
   [[nodiscard]] bool ZudReadPending() const override {
@@ -936,12 +927,12 @@ class LiveActorSpawnHost final : public ActorSpawnHost {
     }
   }
 
-  void FinishZudRead(int zud, bool loaded) override {
+  void FinishZudRead(Content::DiscFileExtent file, bool loaded) override {
     Content::ReleaseLiveDiscRequest(VS::Field::zoneContext.zud_disc_request);
     VS::Field::zoneContext.zud_disc_request = nullptr;
     converted_zud_.reset();
     if (loaded) {
-      VS::Field::zoneContext.loaded_zud_index_plus_one = zud + 1;
+      VS::Field::zoneContext.loaded_zud = file;
     } else {
       FreeZud();
     }
@@ -1499,7 +1490,7 @@ CharacterTemplate DecodeCharacterTemplate(
       .shield_model =
           static_cast<std::uint8_t>(init.shield.base.weapon_model_id),
       .shield_material = init.shield.material,
-      .zud_index = init.zud_index};
+      .archetype = {}};
   for (std::size_t i = 0; i < kActorNameBytes; ++i) {
     decoded.name.at(i) = Byte(init.name[i]);
   }

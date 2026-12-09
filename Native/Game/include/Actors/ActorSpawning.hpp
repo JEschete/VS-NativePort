@@ -7,6 +7,7 @@
 #include <limits>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 
 #include "Actors/ActorInstances.hpp"
@@ -215,8 +216,8 @@ enum class SpawnRefusal : std::uint8_t {
   kAllocation,
   // The actor model request could not be submitted or completed.
   kAssetQueue,
-  // A template's ZUD index outside the zone's enemy files.
-  kZudIndex,
+  // A template whose archetype names no extracted ZUD file.
+  kZudArchetype,
   // The heap refused the ZUD file.
   kZudAllocation,
   // The disc read of the ZUD file failed.
@@ -300,8 +301,8 @@ struct CharacterTemplate {
   std::uint8_t shield_model = 0;
   std::uint8_t shield_material = 0;
   std::array<LimbTemplate, kActorLimbs> limbs{};
-  // The zone enemy (ZND record and ZUD file) of a room enemy.
-  std::int32_t zud_index = 0;
+  // The archetype whose ZUD file a room enemy loads (archetype.map.z009u13).
+  std::string archetype;
   std::optional<TemplateEquipment> equipment{};
 
   friend bool operator==(const CharacterTemplate&,
@@ -861,27 +862,25 @@ class ActorSpawnHost {
   // --- The zone
   [[nodiscard]] virtual bool UsesSecondaryBodyModel(
       std::uint8_t model_id) const = 0;
-  // The zone's enemy records and ZUD files.
-  [[nodiscard]] virtual int ZoneEnemyCount() const = 0;
-  // The body model of zone enemy `zud`.
-  [[nodiscard]] virtual std::uint8_t ZoneEnemyModel(int zud) const = 0;
   // The room's remembered state of the enemy from `spawn_index`.
   [[nodiscard]] virtual std::optional<RememberedSpawn> Remembered(
       std::uint8_t spawn_index) const = 0;
-  // The index of the cached ZUD file, when one is cached.
-  [[nodiscard]] virtual std::optional<int> CachedZud() const = 0;
+  // The sector of the cached ZUD file, when one is cached.
+  [[nodiscard]] virtual std::optional<std::int32_t> CachedZud() const = 0;
   [[nodiscard]] virtual ZudBlock CachedZudBlock() const = 0;
   virtual void FreeZud() = 0;
-  [[nodiscard]] virtual Content::DiscFileExtent ZudFile(int zud) const = 0;
+  // The ZUD file of `archetype`; nothing when no extracted file holds it.
+  [[nodiscard]] virtual std::optional<Content::DiscFileExtent> ZudFile(
+      std::string_view archetype) const = 0;
   // A ZUD read is still pending (VS::Field::zoneContext.zud_disc_request).
   [[nodiscard]] virtual bool ZudReadPending() const = 0;
   // Allocates the ZUD file's block; false when the heap refuses.
   [[nodiscard]] virtual bool AllocateZud(Content::DiscFileExtent file) = 0;
   virtual void BeginZudRead(Content::DiscFileExtent file) = 0;
   [[nodiscard]] virtual ZudReadState PollZudRead() const = 0;
-  // Releases the read; caches the block as `zud` when it loaded, frees it
+  // Releases the read; caches the block as `file` when it loaded, frees it
   // otherwise.
-  virtual void FinishZudRead(int zud, bool loaded) = 0;
+  virtual void FinishZudRead(Content::DiscFileExtent file, bool loaded) = 0;
 
   // --- Ashley
   [[nodiscard]] virtual AshleySnapshot ReadAshleySnapshot() const = 0;

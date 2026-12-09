@@ -11,21 +11,22 @@
 #include "Actors/ActorSpawning.hpp"
 #include "Actors/RoomEnemyMemory.hpp"
 #include "Content/CdDrive.hpp"
+#include "Content/ConvertedZones.hpp"
 #include "Content/RoomDefinition.hpp"
 #include "Content/RoomGameplay.hpp"
+#include "Content/TimFile.hpp"
 #include "Event/RoomTriggers.hpp"
 #include "Field/RoomState.hpp"
 #include "Render/DisplayControl.hpp"
 
 // The zone and room loading rules (BATTLE.PRG 146C.c:14766-15774 and
-// 16031-17331): reading a zone file (ZND) for its room file table, enemy
-// templates, textures and music; reading a room's converted records (its
-// instance, events, loot and actor placements; the original read a room
-// file, MPD); spawning the room's enemies and objects, placing Ashley at the
-// entrance, setting up the room's camera and play, and unloading the room
-// again. The zone file is read through a bounded span and each record is
-// decoded from its little-endian bytes; RoomLoadingLive.cpp binds the
-// session's zone context, room record and heap.
+// 16031-17331): reading a zone's converted records (its room file table,
+// textures and music; the original read a zone file, ZND); reading a room's
+// converted records (its instance, events, loot and actor placements; the
+// original read a room file, MPD); spawning the room's enemies and objects,
+// placing Ashley at the entrance, setting up the room's camera and play, and
+// unloading the room again. RoomLoadingLive.cpp binds the session's zone
+// context, room record and heap.
 namespace VS::Field {
 // The zone files the location table names (Field/Locations.hpp).
 inline constexpr int kZoneCount = 256;
@@ -34,8 +35,6 @@ inline constexpr int kZoneCount = 256;
 inline constexpr std::size_t kZoneHeaderBytes = 0x1C;
 // A room file table entry: the room file's sector and byte size.
 inline constexpr std::size_t kRoomFileEntryBytes = 8;
-// An enemy template (ZoneEnemyTemplate, an VS::Actors::CharacterInit).
-inline constexpr std::size_t kZoneEnemyTemplateBytes = 0x464;
 
 // The zone file header as stored: the room file table, enemy section and
 // texture section, each as byte offset and size, then the zone music id.
@@ -51,12 +50,6 @@ struct ZoneFileHeader {
 };
 static_assert(sizeof(ZoneFileHeader) == kZoneHeaderBytes);
 
-// One enemy template as the zone file stores it; the spawn decodes it as an
-// VS::Actors::CharacterInit. decomp: ZndEnemy (src/BATTLE/BATTLE.PRG/zone.h:7)
-struct ZoneEnemyTemplate {
-  std::array<std::uint8_t, kZoneEnemyTemplateBytes> bytes;
-};
-static_assert(sizeof(ZoneEnemyTemplate) == kZoneEnemyTemplateBytes);
 // The actor slots a room fills: 0 is Ashley and 1 a scripted actor; the
 // room's enemies take 2-9 (a second body four slots on) and its objects
 // 2-15.
@@ -89,11 +82,9 @@ enum class RoomLoadRefusal : std::uint8_t {
   kRoomFileId,
   kZoneReadFailed,
   kRoomReadFailed,
-  kMalformedZoneFile,
-  kMalformedZoneEnemies,
+  kUnconvertedZone,
   kMalformedZoneTextures,
   kUnconvertedRoom,
-  kEnemyTemplate,
   kActorSlot,
   kNoEnvironment,
   kRoomEventLoad,
@@ -116,14 +107,6 @@ class RoomLoadReporter {
   virtual void Refuse(RoomLoadRefusal refusal, int value) = 0;
 };
 
-// A byte range of a file.
-struct ByteRange {
-  std::size_t offset = 0;
-  std::size_t bytes = 0;
-
-  friend bool operator==(const ByteRange&, const ByteRange&) = default;
-};
-
 // --- Reading the zone and room files
 
 // Which loads reset the scene timer (VS::State::sceneTimer.resetScope); kNone
@@ -136,89 +119,45 @@ class RoomFileReadHost : public virtual RoomLoadReporter {
  public:
   [[nodiscard]] virtual bool ReadPending(LoadedFile file) const = 0;
   [[nodiscard]] virtual bool DataHeld(LoadedFile file) const = 0;
-  // Takes the file's block from the heap's high end and starts its read, or
-  // reads it at once when the disc queue is full. A pending request or held
-  // block is replaced, as the original replaced it. A room read loads the
-  // room's converted records (ReadRoom) and holds no block.
+  // Starts the file's read: it loads the zone's or room's converted records
+  // (ReadZone, ReadRoom). A pending read or held records are replaced, as the
+  // original replaced its request and block.
   virtual void BeginRead(LoadedFile file, Content::DiscFileExtent extent) = 0;
   [[nodiscard]] virtual DiscReadState PollRead(LoadedFile file) const = 0;
   // Runs the play clock and the disc queue while a read waits.
   virtual void UpdateWhileLoading() = 0;
   virtual void ReleaseRead(LoadedFile file) = 0;
-  // The read file's bytes, bounded by its size; empty when none is held.
-  [[nodiscard]] virtual std::span<const std::byte> LoadedData(
-      LoadedFile file) const = 0;
-  // Frees the file's block; for the room, the records the read loaded.
+  // Frees the records the file's read loaded.
   virtual void FreeLoadedData(LoadedFile file) = 0;
   [[nodiscard]] virtual SceneTimerScope SceneTimerResetScope() const = 0;
   virtual void ResetSceneTimer() = 0;
 };
 
-// Starts a read of `extent` into a new block, reporting a pending request
-// (`pending`) and a held block (`held`) first.
+// Starts a read of `extent`, reporting a pending read (`pending`) and held
+// records (`held`) first.
 void QueueFileRead(RoomFileReadHost& host, LoadedFile file,
                    Content::DiscFileExtent extent, RoomLoadDiagnostic pending,
                    RoomLoadDiagnostic held);
-// Waits for the file's read and releases its request. False, with the block
-// freed and the failure refused, when the read failed; the original waited
+// Waits for the file's read and releases it. False, with the records freed
+// and the failure refused, when the read failed; the original waited
 // forever.
 bool AwaitFileRead(RoomFileReadHost& host, LoadedFile file);
 
-// --- The zone file
-
-struct ZoneFileLayout {
-  ByteRange room_files{};
-  // From the section's offset to the file's end: the original ignored the
-  // enemy and texture section sizes.
-  ByteRange enemies{};
-  ByteRange textures{};
-  int music_id = 0;
-
-  friend bool operator==(const ZoneFileLayout&,
-                         const ZoneFileLayout&) = default;
-};
-
-// Nothing when the header or a section lies outside the file.
-[[nodiscard]] std::optional<ZoneFileLayout> DecodeZoneFile(
-    std::span<const std::byte> file);
-
-// The room file table: each entry's sector and byte size. A partial last
-// entry is dropped.
-[[nodiscard]] std::vector<Content::DiscFileExtent> DecodeRoomFileTable(
-    std::span<const std::byte> table);
-
-// The enemy section: a count, the count's ZUD files, then the count's
-// templates.
-struct ZoneEnemyTables {
-  std::vector<Content::DiscFileExtent> zud_files{};
-  std::span<const std::byte> templates{};
-};
-
-// Nothing when the count is negative or the tables leave the section.
-[[nodiscard]] std::optional<ZoneEnemyTables> DecodeZoneEnemyTables(
-    std::span<const std::byte> section);
+// --- The zone
 
 class ZoneTableHost : public virtual RoomLoadReporter {
  public:
   // Copies the room file table into the zone (a new low-end block).
   virtual void StoreRoomFiles(
       std::span<const Content::DiscFileExtent> room_files) = 0;
-  // Copies the ZUD files and templates into the zone (new low-end blocks);
-  // empty tables clear them.
-  virtual void StoreZoneEnemies(
-      std::span<const Content::DiscFileExtent> zud_files,
-      std::span<const std::byte> templates) = 0;
 };
 
 // decomp: BATTLE.PRG loadMpdLbas (src/BATTLE/BATTLE.PRG/146C.c:14645; was
 // _loadMpdLbas) An empty table is reported and stored, as the original stored
-// it.
+// it. Native (#199): the zone's enemy tables (loadZndEnemies) are not loaded;
+// room enemies build from the enemy catalog and load their archetype's ZUD.
 void LoadZoneRoomFileTable(ZoneTableHost& host,
-                           std::span<const std::byte> table);
-// decomp: BATTLE.PRG loadZndEnemies (src/BATTLE/BATTLE.PRG/146C.c:14654; was
-// _loadZndEnemies) A malformed section is refused and clears the tables.
-void LoadZoneEnemyTemplates(ZoneTableHost& host,
-                            std::span<const std::byte> section);
+                           std::span<const Content::DiscFileExtent> room_files);
 
 // A palette row a zone texture fills (the CLUT rows at VRAM line 224).
 struct ZonePaletteRow {
@@ -244,15 +183,12 @@ class ZoneTextureHost : public virtual RoomLoadReporter {
 };
 
 // decomp: BATTLE.PRG loadZndTims (src/BATTLE/BATTLE.PRG/146C.c:15478; was
-// _loadZndTims) The section starts with four table sizes; only the first table,
-// a count and that many sized TIMs, is read. Palette TIMs fill the room palette
-// rows they cover; the others are uploaded 320 columns left and 256 lines down.
-// A missing first table (a size of 0 or less, which the original read
-// through a null pointer) uploads nothing. A TIM that does not parse is
-// skipped; a section shorter than its sizes or a TIM size leaving the table
-// is refused and ends the upload.
+// _loadZndTims) Each zone texture's image block, in the zone's order: palette
+// blocks fill the room palette rows they cover; the others are uploaded 320
+// columns left and 256 lines down. Native (#199): the blocks are the zone's
+// converted textures; the original parsed the zone file's first TIM table.
 void UploadZoneTextures(ZoneTextureHost& host,
-                        std::span<const std::byte> section);
+                        std::span<const Content::TimBlock> images);
 
 // The music slots a zone change frees (1-4) and the slot the zone's music
 // loads into (146C.c:14862-14873).
@@ -263,6 +199,8 @@ class ZoneLoadHost : public RoomFileReadHost,
                      public ZoneTableHost,
                      public ZoneTextureHost {
  public:
+  // The records the zone read loaded; null when none are held.
+  [[nodiscard]] virtual const Content::LiveZone* ReadZone() const = 0;
   [[nodiscard]] virtual Content::DiscFileExtent ZoneFile(int zone_id) const = 0;
   [[nodiscard]] virtual int ZoneMusicId(int zone_id) const = 0;
   [[nodiscard]] virtual int CurrentMusicId() const = 0;
@@ -354,12 +292,11 @@ class RoomActorSpawnHost : public virtual RoomLoadReporter,
   [[nodiscard]] virtual std::uint8_t PlacementHidden(
       std::size_t placement_index) const = 0;
   [[nodiscard]] virtual bool ActorSlotOccupied(int slot) const = 0;
-  [[nodiscard]] virtual int ZoneEnemyCount() const = 0;
   // Whether `enemy`'s definition spawns with a second body.
   [[nodiscard]] virtual bool TemplateUsesSecondaryBody(
       const Content::RoomEnemyPlacement& enemy) const = 0;
   // Spawns placement `placement_index` from its enemy definition, with the
-  // ZUD of its zone template.
+  // ZUD of its archetype.
   virtual void SpawnEnemy(int slot, std::size_t placement_index,
                           const Content::RoomEnemyPlacement& enemy,
                           int flags) = 0;
@@ -377,12 +314,13 @@ class RoomActorSpawnHost : public virtual RoomLoadReporter,
 
 // decomp: BATTLE.PRG func_80089114 (src/BATTLE/BATTLE.PRG/146C.c:14901)
 // Spawns each shown placement, then records the placements' hidden flags
-// (at most kRememberedHiddenFlags) and frees the cached ZUD. An enemy
-// template outside the zone, a templated enemy whose placement index its
-// actor cannot keep (from kRoomPlacementIndexEnd) and an explicit slot
-// outside the actor slots are refused and skipped; an untemplated enemy past
-// the zone's templates has no second body. The original read past its tables
-// for these and recorded 32 hidden flags whatever the placement count.
+// (at most kRememberedHiddenFlags) and frees the cached ZUD. A templated
+// enemy whose placement index its actor cannot keep (from
+// kRoomPlacementIndexEnd) and an explicit slot outside the actor slots are
+// refused and skipped; an untemplated enemy has no second body. The original
+// read past its tables for these and recorded 32 hidden flags whatever the
+// placement count. Native (#199): a templated enemy spawns from its enemy
+// definition whatever its zone template slot.
 void SpawnRoomActors(RoomActorSpawnHost& host);
 
 // --- Ashley's entrance

@@ -5,8 +5,6 @@
 #include <expected>
 #include <functional>
 #include <memory>
-#include <optional>
-#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -14,15 +12,17 @@
 #include "Content/CdDrive.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/ImageFiles.hpp"
+#include "Content/TimFile.hpp"
 #include "Content/ZndFile.hpp"
 #include "Content/ZoneTables.hpp"
 
 // Converted zones the room loader reads in place of MAP\ZONE*.ZND
-// (ASSET_PIPELINE.md §6.9, #517): the zone and enemy tables (ZoneTables.hpp)
-// and each zone's texture images, rebuilt into the zone file's exact bytes.
-// The rows name files by id; the rebuild takes each file's sector and read
-// size from the extracted disc files as they are now, so a room or archetype
-// that changes size moves with its file. Loading never converts.
+// (ASSET_PIPELINE.md §6.9, #517, #199): the zone and enemy tables
+// (ZoneTables.hpp) and each zone's texture images. The loader reads a zone's
+// records (LoadLiveZone); the rebuild into the zone file's exact bytes is a
+// preservation check. The rows name files by id; each file's sector and read
+// size come from the extracted disc files as they are now, so a room or
+// archetype that changes size moves with its file. Loading never converts.
 namespace VS::Content {
 
 // A zone texture's image: image.map.zone009.00 is the first TIM of
@@ -92,20 +92,37 @@ LoadConvertedZoneTables(const DataStore& store);
 
 // The zone file's bytes rebuilt from the znd-tables output of the extracted
 // zone file starting at `lba`. The tables are read once while their files are
-// unchanged.
+// unchanged. Preservation checks only: the room loader reads LoadLiveZone.
 [[nodiscard]] std::expected<std::vector<std::byte>, std::string>
 LoadConvertedZone(const DataStore& store, std::uint32_t lba);
 
-// Whether a read of `file` names an extracted MAP\ZONE*.ZND, which loads from
-// its conversion (ReadLiveConvertedZone) instead of the disc.
-[[nodiscard]] bool IsLiveConvertedZone(DiscFileExtent file);
+// What the room loader reads of a zone (#199): its records, with no zone
+// file built. Room files keep the extents the original's table held.
+struct LiveZone {
+  std::string id;  // zone.map.zone009
+  std::int32_t music_id = 0;
+  // Each room slot's room file: its first sector and whole-sector size;
+  // zero for an empty slot.
+  std::vector<DiscFileExtent> room_files;
+  // Each zone texture's image block (its VRAM rectangle and halfwords), in
+  // table order.
+  std::vector<TimBlock> textures;
+};
+using SharedLiveZone = std::shared_ptr<const LiveZone>;
 
-// Native (#517): fills `destination` with the converted zone a read of `file`
-// names and returns whether it loaded; a zone that does not load or fit
-// leaves zeros, which the loader refuses as a malformed zone. Nothing when
-// `file` is not an extracted MAP\ZONE*.ZND, which the caller reads from the
-// disc.
-[[nodiscard]] std::optional<bool> ReadLiveConvertedZone(
-    DiscFileExtent file, std::span<std::byte> destination);
+// The zone of the extracted zone file starting at `lba`, from the zone
+// tables and texture images under `store`'s root.
+[[nodiscard]] std::expected<SharedLiveZone, std::string> LoadLiveZone(
+    const DataStore& store, std::uint32_t lba);
+
+// Native (#517, #199): the zone a read of `file` names, from the current
+// data store; refuses a read that starts no extracted MAP\ZONE*.ZND.
+[[nodiscard]] std::expected<SharedLiveZone, std::string> ReadLiveConvertedZone(
+    DiscFileExtent file);
+
+// The first sector and whole-sector size of archetype `archetype_id`'s
+// extracted ZUD file, the file a spawn of it loads.
+[[nodiscard]] std::expected<DiscFileExtent, std::string> ArchetypeFileExtent(
+    const DataStore& store, std::string_view archetype_id);
 
 }  // namespace VS::Content

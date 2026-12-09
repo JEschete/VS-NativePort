@@ -23,13 +23,12 @@ namespace VS::Actors {
 [[nodiscard]] EnemySpecialSlotResolver LiveEnemySpecialSlots(
     const Content::DataStore& store);
 
-// The template of catalog enemy `enemy_id` for the loaded zone's enemy
-// `zud_index`, built from the current data store, its native text and the
-// loaded AI settings tables. Refuses, with a reason, a store without the
-// enemy catalog or native text, an id the catalog does not define, and any
-// definition BuildEnemyTemplate refuses.
+// The template of catalog enemy `enemy_id`, built from the current data store,
+// its native text and the loaded AI settings tables. Refuses, with a reason, a
+// store without the enemy catalog or native text, an id the catalog does not
+// define, and any definition BuildEnemyTemplate refuses.
 [[nodiscard]] std::expected<CharacterTemplate, std::string>
-BuildLiveEnemyTemplate(std::string_view enemy_id, std::int32_t zud_index);
+BuildLiveEnemyTemplate(std::string_view enemy_id);
 
 // Whether catalog enemy `enemy_id` spawns with a secondary body: its legacy
 // model's policy. False for an id the current catalog does not define.
