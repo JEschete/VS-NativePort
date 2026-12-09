@@ -16,11 +16,9 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <system_error>
 #include <utility>
 #include <vector>
 
-#include "Content/ActionCatalog.hpp"
 #include "Content/AssetCatalog.hpp"
 #include "Content/AssetHandle.hpp"
 #include "Content/ConversionManifest.hpp"
@@ -108,19 +106,18 @@ std::expected<std::string, std::string> ReadText(const fs::path& path) {
   return text;
 }
 
+// The published zone tables' text, in kPublishedZoneTables order.
 struct TableSnapshot {
-  std::array<std::string, kZoneTableCount> tables;
-  std::optional<std::string> actions;
+  std::array<std::string, kPublishedZoneTables.size()> tables;
 
   bool operator==(const TableSnapshot&) const = default;
 
   std::expected<std::string, std::string> Read(std::string_view path) const {
-    for (const ZoneTable table : kZoneTables) {
-      if (path == ZoneTablePath(table)) {
-        return tables.at(static_cast<std::size_t>(table));
+    for (std::size_t at = 0; at < kPublishedZoneTables.size(); ++at) {
+      if (path == ZoneTablePath(kPublishedZoneTables.at(at))) {
+        return tables.at(at);
       }
     }
-    if (path == kActionsPath && actions) return *actions;
     return std::unexpected(
         std::format("no captured zone table input {}", path));
   }
@@ -128,23 +125,12 @@ struct TableSnapshot {
 
 std::expected<TableSnapshot, std::string> SnapshotOf(const fs::path& root) {
   TableSnapshot snapshot;
-  for (const ZoneTable table : kZoneTables) {
-    const fs::path path = root / Platform::Utf8Path(ZoneTablePath(table));
+  for (std::size_t at = 0; at < kPublishedZoneTables.size(); ++at) {
+    const fs::path path =
+        root / Platform::Utf8Path(ZoneTablePath(kPublishedZoneTables.at(at)));
     auto text = ReadText(path);
     if (!text) return std::unexpected(text.error());
-    snapshot.tables.at(static_cast<std::size_t>(table)) = *std::move(text);
-  }
-  const fs::path actions = root / Platform::Utf8Path(kActionsPath);
-  std::error_code error;
-  const bool has_actions = fs::exists(actions, error);
-  if (error) {
-    return std::unexpected(
-        std::format("{}: {}", Platform::PathText(actions), error.message()));
-  }
-  if (has_actions) {
-    auto text = ReadText(actions);
-    if (!text) return std::unexpected(text.error());
-    snapshot.actions = *std::move(text);
+    snapshot.tables.at(at) = *std::move(text);
   }
   return snapshot;
 }
@@ -161,7 +147,8 @@ class ZoneTableCache {
       return zones_;
     }
     auto zones = ReadZoneTables(
-        [&snapshot](std::string_view path) { return snapshot->Read(path); });
+        [&snapshot](std::string_view path) { return snapshot->Read(path); },
+        ZoneTableScope::kPublished);
     if (!zones) return std::unexpected(zones.error());
     auto shared =
         std::make_shared<const std::vector<ZoneRecord>>(std::move(*zones));
@@ -406,19 +393,6 @@ ZoneFileResolver StoreZoneResolver(const DataStore& store) {
               [&store](std::string_view image_id) {
                 return TextureBytes(store, image_id);
               }};
-}
-
-std::expected<std::vector<std::byte>, std::string> LoadConvertedZone(
-    const DataStore& store, std::uint32_t lba) {
-  auto zone = FindZoneRecord(store, lba);
-  if (!zone) return std::unexpected(zone.error());
-  auto file = ZndFileOf(*zone->record, StoreZoneResolver(store));
-  if (!file) return std::unexpected(file.error());
-  auto bytes = EncodeZndFile(*file);
-  if (!bytes) {
-    return std::unexpected(std::format("{}: {}", zone->path, bytes.error()));
-  }
-  return bytes;
 }
 
 namespace {

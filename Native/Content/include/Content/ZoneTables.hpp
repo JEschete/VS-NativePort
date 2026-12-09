@@ -18,10 +18,17 @@
 // The zone and enemy tables the MAP\ZONE*.ZND files convert to
 // (ASSET_PIPELINE.md §6.9, #199, #517): CSV tables with schemas under
 // catalogs\world\ and catalogs\enemies\, one row per zone, room slot, zone
-// texture and enemy template, with join tables for each template's limbs and
-// equipment parts. Rows name rooms, archetypes and images by stable content
-// id, never by sector: the loader finds each file's sector and read size from
-// the extracted disc files when it rebuilds the zone.
+// texture and enemy kind. Rows name rooms and images by stable content id,
+// never by sector: the loader finds each file's sector and read size from the
+// extracted disc files.
+//
+// The enemy template tables (zone-enemies, zone-enemy-limbs and
+// zone-enemy-parts: one row per template, with join tables for each
+// template's limbs and equipment parts) are import-only layouts and are not
+// published (#199): enemies are authored in the relational enemy catalogs,
+// whose enemy-imports.csv records each template's provenance. The converter
+// formats and reads them back in memory to prove each template rebuilds byte
+// for byte.
 //
 // Every byte of a 0x464-byte template (Actors/CharacterInit.hpp) is in
 // exactly one column or is reserved: the enemy row holds the scalars and the
@@ -53,15 +60,15 @@
 namespace VS::Content {
 
 inline constexpr std::string_view kZndTableConverterName = "znd-tables";
-inline constexpr std::uint32_t kZndTableConverterVersion = 20;
+inline constexpr std::uint32_t kZndTableConverterVersion = 21;
 
 enum class ZoneTable : std::uint8_t {
   kZones,     // catalogs/world/zones: music and room slot count
   kRooms,     // catalogs/world/zone-rooms: each used room slot
   kTextures,  // catalogs/world/zone-textures: the texture table's images
-  kEnemies,   // catalogs/enemies/zone-enemies: one row per template
-  kLimbs,     // catalogs/enemies/zone-enemy-limbs
-  kParts,     // catalogs/enemies/zone-enemy-parts
+  kEnemies,   // zone-enemies: one row per template (import only)
+  kLimbs,     // zone-enemy-limbs (import only)
+  kParts,     // zone-enemy-parts (import only)
   kKinds,     // catalogs/enemies/enemy-kinds: the kinds templates name
 };
 inline constexpr std::size_t kZoneTableCount = 7;
@@ -70,6 +77,17 @@ inline constexpr std::array kZoneTables{
     ZoneTable::kEnemies, ZoneTable::kLimbs, ZoneTable::kParts,
     ZoneTable::kKinds,
 };
+// The tables the converter writes under the data root.
+inline constexpr std::array kPublishedZoneTables{
+    ZoneTable::kZones,
+    ZoneTable::kRooms,
+    ZoneTable::kTextures,
+    ZoneTable::kKinds,
+};
+[[nodiscard]] constexpr bool IsPublishedZoneTable(ZoneTable table) {
+  return table != ZoneTable::kEnemies && table != ZoneTable::kLimbs &&
+         table != ZoneTable::kParts;
+}
 
 [[nodiscard]] const TableSpec& ZoneTableSpec(ZoneTable table);
 // "<directory>/<table>.csv" and "<directory>/<table>.schema.json" under the
@@ -196,13 +214,17 @@ DecodeZoneEnemyFields(std::span<const ZoneRecord> zones,
 [[nodiscard]] std::expected<ZoneTableText, std::string> FormatZoneTables(
     std::span<const ZoneRecord> zones, const ZoneTableReader& read);
 
-// The zones the tables hold, by id. Each table must pass its schema; rows
-// must name zones and enemies the tables hold, kinds the kinds table holds
-// and actions the action catalog holds; no two kinds may share a number; a
-// zone's rooms must lie within its room slots; and its textures and enemies
-// must be numbered from 0 with no gap.
+// Which tables a read covers: the published ones, whose zones hold no
+// enemies, or every table, as the converter's in-memory read-back does.
+enum class ZoneTableScope : std::uint8_t { kPublished, kTemplates };
+
+// The zones the tables in `scope` hold, by id. Each table must pass its
+// schema; rows must name zones and enemies the tables hold, kinds the kinds
+// table holds and actions the action catalog holds; no two kinds may share a
+// number; a zone's rooms must lie within its room slots; and its textures and
+// enemies must be numbered from 0 with no gap.
 [[nodiscard]] std::expected<std::vector<ZoneRecord>, std::string>
-ReadZoneTables(const ZoneTableReader& read);
+ReadZoneTables(const ZoneTableReader& read, ZoneTableScope scope);
 
 // The slug ids named after an enemy name use: ActionSlug's with each Latin-1
 // letter as its base letter (an umlauted u is u), or untitled when the name

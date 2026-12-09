@@ -75,8 +75,6 @@ constexpr std::string_view kEnemyId = "enemy.map.zone001.00";
 // No area map names the fixture's rooms.
 constexpr std::string_view kRoomId = "room.untitled-001";
 constexpr std::string_view kSmallRoomId = "room.untitled-002";
-// The hp field of a template: an int16 at 0x1C.
-constexpr std::size_t kHpAt = 0x1C;
 
 // A 16-bit TIM of `width` x 1 words at (x, y), word i being first + i.
 Bytes Tim(std::int16_t x, std::int16_t y, std::uint16_t width,
@@ -189,12 +187,22 @@ extract::ZoneConversionReport Convert(const ModelRoot& root,
   return *report;
 }
 
+// The zone file the published tables and images rebuild, as the converter's
+// preservation check does. The templates are not published (#199).
 std::expected<Bytes, std::string> Load(const ModelRoot& root) {
   content::DataStore::ScopedOverride restore;
   if (auto opened = content::DataStore::Open(root.Root()); !opened) {
     return std::unexpected(opened.error());
   }
-  return content::LoadConvertedZone(*content::DataStore::Get(), kZoneSector);
+  const content::DataStore& store = *content::DataStore::Get();
+  auto zones = content::LoadConvertedZoneTables(store);
+  if (!zones) return std::unexpected(zones.error());
+  const auto zone =
+      std::ranges::find(**zones, 1U, &content::ZoneRecord::legacy_zone);
+  if (zone == (*zones)->end()) return std::unexpected("no zone 1");
+  auto file = content::ZndFileOf(*zone, content::StoreZoneResolver(store));
+  if (!file) return std::unexpected(file.error());
+  return content::EncodeZndFile(*file);
 }
 
 std::expected<content::SharedZoneRecords, std::string> LoadTables(
@@ -211,6 +219,12 @@ Bytes Loaded(const ModelRoot& root) {
   INFO(ErrorOf(bytes));
   REQUIRE(bytes.has_value());
   return *std::move(bytes);
+}
+
+// `zone`'s bytes without its templates: what the published tables rebuild.
+Bytes Published(content::ZndFile zone) {
+  zone.enemies.clear();
+  return Encoded(zone);
 }
 
 std::string ReadText(const fs::path& path) {
@@ -452,6 +466,68 @@ void LegacyColumn(const content::TableSpec& spec, std::size_t column,
   }
 }
 
+template <typename Edit>
+void EditManifest(const ModelRoot& root, const Edit& edit) {
+  auto manifest = content::LoadConversionManifest(root.Root());
+  if (!manifest || !*manifest) FAIL("fixture conversion manifest missing");
+  edit(**manifest);
+  REQUIRE(
+      extract::WriteConversionManifest(root.Root(), **manifest).has_value());
+}
+
+// The template tables and schemas version 20 published, and its manifest
+// listed, from the source zone.
+std::vector<std::string> WriteTemplateTables(const ModelRoot& root) {
+  const auto zones = Required(extract::ReadSourceZoneTemplates(
+      root.Root(), Required(content::DataStore::LoadManifest(root.Root()))));
+  const auto tables = Required(content::FormatZoneTables(
+      zones,
+      [&root](
+          std::string_view path) -> std::expected<std::string, std::string> {
+        return ReadText(root.Root() / fs::path(path));
+      }));
+  std::vector<std::string> files;
+  for (const auto table : content::kZoneTables) {
+    if (content::IsPublishedZoneTable(table)) continue;
+    WriteText(TableFile(root, table),
+              tables.at(static_cast<std::size_t>(table)));
+    const std::string schema = content::ZoneTableSchemaPath(table);
+    WriteText(root.Root() / fs::path(schema),
+              content::FormatTableSchema(content::ZoneTableSpec(table)));
+    files.push_back(content::ZoneTablePath(table));
+    files.push_back(schema);
+  }
+  EditManifest(root, [&files](content::ConversionManifest& manifest) {
+    for (auto& output : manifest.outputs) {
+      if (output.converter != content::kZndTableConverterName ||
+          !output.alias_of.empty()) {
+        continue;
+      }
+      output.files.insert(output.files.end(), files.begin(), files.end());
+      std::ranges::sort(output.files);
+    }
+  });
+  return files;
+}
+
+// Whether the files or any zone output lists them remain.
+bool AnyTemplateFile(const ModelRoot& root,
+                     const std::vector<std::string>& files) {
+  const auto manifest = Required(content::LoadConversionManifest(root.Root()));
+  REQUIRE(manifest.has_value());
+  for (const std::string& file : files) {
+    if (fs::exists(root.Root() / fs::path(file))) return true;
+    if (!manifest) continue;
+    for (const auto& output : manifest->outputs) {
+      if (std::ranges::find(output.files, file) != output.files.end()) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+// Rewrites every table as the converter versions before the current one did.
 void LegacyTableHeaders(const ModelRoot& root) {
   const auto kinds = LegacyKinds(root);
   for (const auto table : content::kZoneTables) {
@@ -480,6 +556,21 @@ void LegacyTableHeaders(const ModelRoot& root) {
   (**manifest).converters[std::string(content::kZndTableConverterName)] = 1;
   REQUIRE(
       extract::WriteConversionManifest(root.Root(), **manifest).has_value());
+}
+
+// Writes version 20's template tables, then makes every table legacy; returns
+// the template files.
+std::vector<std::string> LegacyZoneAuthoring(const ModelRoot& root) {
+  auto files = WriteTemplateTables(root);
+  LegacyTableHeaders(root);
+  return files;
+}
+
+// Version 12's sub_type numbers became the enemy-kinds table's ids.
+void CheckUpgradedKinds(const ModelRoot& root) {
+  const std::string kinds = ReadText(TableFile(root, ZoneTable::kKinds));
+  CHECK(kinds.starts_with("id,legacy_id\nenemy-kind."));
+  CHECK(kinds.contains("\nenemy-kind.bb-1-"));
 }
 
 // Every converted file's bytes, by path under the root.
@@ -518,15 +609,6 @@ void CheckRefusedConversion(const ModelRoot& root, std::string_view reason,
   before.CheckUnchanged(root);
 }
 
-template <typename Edit>
-void EditManifest(const ModelRoot& root, const Edit& edit) {
-  auto manifest = content::LoadConversionManifest(root.Root());
-  if (!manifest || !*manifest) FAIL("fixture conversion manifest missing");
-  edit(**manifest);
-  REQUIRE(
-      extract::WriteConversionManifest(root.Root(), **manifest).has_value());
-}
-
 std::optional<fs::path> RepositoryPath(const fs::path& relative) {
   for (auto directory = fs::current_path();
        directory.has_parent_path() && directory != directory.parent_path();
@@ -536,20 +618,15 @@ std::optional<fs::path> RepositoryPath(const fs::path& relative) {
   return std::nullopt;
 }
 
-void CheckEditedTemplate(const ModelRoot& root, const Bytes& source) {
+// Edits the zone's music_id; loads and an unchanged rerun keep the edit.
+void CheckEditedZone(const ModelRoot& root) {
+  EditTable(root, ZoneTable::kZones, "zone.untitled-001,1,no,7,",
+            "zone.untitled-001,1,no,8,");
   content::ZndFile expected = SampleZone();
-  auto& data = expected.enemies.at(0).data;
-  const auto hp = static_cast<std::int16_t>(
-      std::to_integer<unsigned>(data.at(kHpAt)) |
-      (std::to_integer<unsigned>(data.at(kHpAt + 1)) << 8U));
-  EditTable(root, ZoneTable::kEnemies, std::format(",{},", hp), ",300,");
-  data.at(kHpAt) = std::byte{0x2C};
-  data.at(kHpAt + 1) = std::byte{0x01};
-  CHECK(Loaded(root) == Encoded(expected));
-  CHECK(Loaded(root) != source);
-  // An unchanged rerun keeps the edit.
+  expected.music_id = 8;
+  CHECK(Loaded(root) == Published(expected));
   CHECK(Convert(root).unchanged == 1);
-  CHECK(Loaded(root) == Encoded(expected));
+  CHECK(Loaded(root) == Published(expected));
 }
 
 void CheckEditedRoom(const ModelRoot& root) {
@@ -721,67 +798,6 @@ std::size_t CheckTextTable(const fs::path& path) {
   return count;
 }
 
-// The enemies, parts and limbs tables an old authoring upgraded.
-struct UpgradedTables {
-  std::string enemies;
-  std::string parts;
-  std::string limbs;
-};
-
-void CheckUpgradedStatusesAndShapes(const UpgradedTables& tables) {
-  // The negative immunity number became its status names.
-  CHECK(tables.enemies.contains("movement_class,"));
-  CHECK(tables.enemies.contains(
-      ",head-impaired|left-arm-impaired|body-impaired|"));
-  CHECK(tables.enemies.contains("|analyze|spell-immunity,"));
-  // The blade's packed shape byte split, and its codes became names.
-  CHECK(tables.parts.contains(",attack_shape,attack_angle,"));
-  CHECK_FALSE(tables.parts.contains("shape_bits"));
-  CHECK(tables.parts.contains(",blunt,hp,"));
-  // Version 4's reserved byte columns are gone.
-  CHECK_FALSE(tables.enemies.contains("raw_"));
-  CHECK_FALSE(tables.limbs.contains("raw_"));
-}
-
-void CheckUpgradedIndices(const UpgradedTables& tables) {
-  // Version 5's action numbers became action ids, and its index columns went.
-  CHECK(tables.limbs.contains(",action_1,action_1_special_sequence,"));
-  CHECK(tables.limbs.contains(",action.rend,"));
-  CHECK_FALSE(tables.limbs.contains("action_1_index"));
-  // Version 6's equipment index columns went.
-  CHECK_FALSE(tables.enemies.contains("weapon_index"));
-  CHECK_FALSE(tables.limbs.contains("armor_index"));
-  CHECK_FALSE(tables.parts.contains(",index"));
-  // Version 8's zud_index, which held each template's slot, went.
-  CHECK_FALSE(tables.enemies.contains("zud_index"));
-  // Version 9's signed ai_settings word split into its named columns.
-  CHECK_FALSE(tables.enemies.contains("ai_settings"));
-  CHECK(tables.enemies.contains(",facing_delay_preset,wander_preset,"));
-}
-
-void CheckUpgradedClassesAndNames(const UpgradedTables& tables) {
-  // The class and affinity tail columns went.
-  CHECK_FALSE(tables.parts.contains("class_8"));
-  CHECK_FALSE(tables.parts.contains("affinity_8"));
-  CHECK_FALSE(tables.limbs.contains("affinity_8"));
-  CHECK(tables.parts.contains(",class_evil,affinity_physical,"));
-  // Version 11's hexadecimal names became text.
-  CHECK(tables.enemies.contains(",Bb 1,"));
-  CHECK(tables.enemies.contains(",Cb 2,"));
-}
-
-void CheckUpgradedKinds(const ModelRoot& root, const UpgradedTables& tables) {
-  // Version 12's sub_type numbers became the enemy-kinds table's ids.
-  CHECK_FALSE(tables.enemies.contains("sub_type"));
-  CHECK(tables.enemies.contains(",enemy-kind.bb-1-"));
-  CHECK(ReadText(TableFile(root, ZoneTable::kKinds))
-            .starts_with("id,legacy_id\nenemy-kind."));
-  // Version 13's gem effect numbers became names (the blade holds code 21).
-  CHECK(tables.parts.contains(",evade-numbness,"));
-  // Version 14's category numbers became each part's names (the grip holds 1).
-  CHECK(tables.parts.contains(",short-grip,"));
-}
-
 }  // namespace
 
 TEST_CASE("Item help and workshop text preserve controls and import provenance",
@@ -811,12 +827,9 @@ TEST_CASE(
                       std::format("ITEMNAME.BIN slot {}", at / kNameBytes));
     ++(present ? names : empty);
   }
-  const auto zones = content::ReadZoneTables(
-      [&](std::string_view path) -> std::expected<std::string, std::string> {
-        return ReadText(*data / fs::path(path));
-      });
-  if (!zones) FAIL(zones.error());
-  for (const auto& zone : *zones) {
+  const auto zones = Required(extract::ReadSourceZoneTemplates(
+      *data, Required(content::DataStore::LoadManifest(*data))));
+  for (const auto& zone : zones) {
     for (const auto& enemy : zone.enemies) {
       for (const std::size_t at : {std::size_t{0x04}, std::size_t{0x128}}) {
         const auto slot = std::span(enemy.data).subspan(at, kNameBytes);
@@ -851,10 +864,18 @@ TEST_CASE("ZND zones convert to tables that load as their bytes",
   const auto first = Convert(root);
   CHECK(first.converted == 1);
   CHECK(first.unchanged == 0);
-  CHECK(Loaded(root) == source);
-  const std::string enemies = ReadText(TableFile(root, ZoneTable::kEnemies));
-  CHECK(enemies.contains(
-      std::format("{},zone.untitled-001,0,{},", kEnemyId, kArchetypeId)));
+  CHECK(Loaded(root) == Published(SampleZone()));
+  // The templates are imported into the enemy catalogs, not published.
+  for (const auto table : content::kZoneTables) {
+    CHECK(fs::exists(TableFile(root, table)) ==
+          content::IsPublishedZoneTable(table));
+  }
+  CHECK(Required(extract::ReadSourceZoneTemplates(
+                     root.Root(),
+                     Required(content::DataStore::LoadManifest(root.Root()))))
+            .at(0)
+            .enemies.at(0)
+            .id == kEnemyId);
   CHECK(fs::exists(root.Root() / "textures/zone/ZONE001/00.png"));
   // Two forced conversions write the same files.
   const auto before = OutputFiles(root);
@@ -868,12 +889,12 @@ TEST_CASE("Edited ZND zone tables load until --force replaces them",
   const ModelRoot root(ZoneSources(source));
   RecordArchetype(root.Root());
   REQUIRE(Convert(root).converted == 1);
-  CheckEditedTemplate(root, source);
+  CheckEditedZone(root);
   CheckEditedRoom(root);
   CheckEditedTexture(root);
   // --force replaces the edited tables and images.
   CHECK(Convert(root, true).converted == 1);
-  CHECK(Loaded(root) == source);
+  CHECK(Loaded(root) == Published(SampleZone()));
   CheckRefusedLoads(root);
   CheckLiveReads(root, source);
 }
@@ -935,7 +956,7 @@ TEST_CASE("Zone dependency adoption preserves authored tables",
   const ModelRoot root(ZoneSources(source));
   RecordArchetype(root.Root());
   REQUIRE(Convert(root).converted == 1);
-  CheckEditedTemplate(root, source);
+  CheckEditedZone(root);
   EditManifest(root, [](content::ConversionManifest& manifest) {
     for (auto& output : manifest.outputs) {
       if (output.converter == content::kZndTableConverterName) {
@@ -1007,24 +1028,23 @@ TEST_CASE("Zone conversion tracks removed room naming sources",
 TEST_CASE("Zone runtime reloads same-size same-timestamp authoring edits",
           "[content-tables][znd][zone-cache]") {
   auto zone = SampleZone();
-  zone.enemies.at(0).data.at(kHpAt) = std::byte{0x2C};
-  zone.enemies.at(0).data.at(kHpAt + 1) = std::byte{0x01};
   const ModelRoot root(ZoneSources(Encoded(zone)));
   RecordArchetype(root.Root());
   REQUIRE(Convert(root).converted == 1);
-  CHECK(Loaded(root) == Encoded(zone));
+  CHECK(Loaded(root) == Published(zone));
   const auto previous = LoadTables(root);
   if (!previous) FAIL(previous.error());
-  const fs::path path = TableFile(root, ZoneTable::kEnemies);
+  const fs::path path = TableFile(root, ZoneTable::kZones);
   const auto stamp = fs::last_write_time(path);
-  EditTable(root, ZoneTable::kEnemies, ",300,", ",301,");
+  EditTable(root, ZoneTable::kZones, "zone.untitled-001,1,no,7,",
+            "zone.untitled-001,1,no,8,");
   fs::last_write_time(path, stamp);
-  zone.enemies.at(0).data.at(kHpAt) = std::byte{0x2D};
-  CHECK(Loaded(root) == Encoded(zone));
+  zone.music_id = 8;
+  CHECK(Loaded(root) == Published(zone));
   const auto current = LoadTables(root);
   if (!current) FAIL(current.error());
   CHECK(*current != *previous);
-  CHECK((*previous)->at(0).enemies.at(0).data.at(kHpAt) == std::byte{0x2C});
+  CHECK((*previous)->at(0).music_id == 7);
 }
 
 TEST_CASE("Failed zone table reloads preserve the last valid snapshot",
@@ -1034,13 +1054,7 @@ TEST_CASE("Failed zone table reloads preserve the last valid snapshot",
   REQUIRE(Convert(root).converted == 1);
   const auto previous = LoadTables(root);
   if (!previous) FAIL(previous.error());
-  fs::path path;
-  SECTION("missing required table") {
-    path = TableFile(root, ZoneTable::kEnemies);
-  }
-  SECTION("missing referenced actions") {
-    path = root.Root() / fs::path(content::kActionsPath);
-  }
+  const fs::path path = TableFile(root, ZoneTable::kZones);
   const std::string valid = ReadText(path);
   const auto stamp = fs::last_write_time(path);
   REQUIRE(fs::remove(path));
@@ -1057,19 +1071,10 @@ TEST_CASE("Zone runtime rejects metadata-preserving invalid edits",
   REQUIRE(Convert(root).converted == 1);
   const auto previous = LoadTables(root);
   if (!previous) FAIL(previous.error());
-  fs::path path;
-  std::string from;
-  std::string to;
-  SECTION("malformed zone field") {
-    path = TableFile(root, ZoneTable::kZones);
-    from = ",7,";
-    to = ",x,";
-  }
-  SECTION("missing action identity") {
-    path = root.Root() / fs::path(content::kActionsPath);
-    from = "action.rend,";
-    to = "action.xxxx,";
-  }
+  // A malformed zone field.
+  const fs::path path = TableFile(root, ZoneTable::kZones);
+  const std::string_view from = ",7,";
+  const std::string_view to = ",x,";
   const auto stamp = fs::last_write_time(path);
   const std::string valid = ReadText(path);
   std::string edited = valid;
@@ -1206,22 +1211,19 @@ TEST_CASE("Old zone authoring upgrades without overwriting native edits",
   const ModelRoot root(ZoneSources(source));
   RecordArchetype(root.Root());
   REQUIRE(Convert(root).converted == 1);
-  CheckEditedTemplate(root, source);
+  CheckEditedZone(root);
   const auto edited = Loaded(root);
-  LegacyTableHeaders(root);
+  const auto templates = LegacyZoneAuthoring(root);
+  REQUIRE(AnyTemplateFile(root, templates));
   CHECK(Convert(root).unchanged == 1);
   CHECK(Loaded(root) == edited);
-  const UpgradedTables tables{
-      .enemies = ReadText(TableFile(root, ZoneTable::kEnemies)),
-      .parts = ReadText(TableFile(root, ZoneTable::kParts)),
-      .limbs = ReadText(TableFile(root, ZoneTable::kLimbs))};
-  CheckUpgradedStatusesAndShapes(tables);
-  CheckUpgradedIndices(tables);
-  CheckUpgradedClassesAndNames(tables);
-  CheckUpgradedKinds(root, tables);
+  // Version 20's template tables and schemas are deleted and unlisted.
+  CHECK_FALSE(AnyTemplateFile(root, templates));
+  CheckUpgradedKinds(root);
   const auto repeat = extract::UpgradeZoneAuthoring(root.Root());
   if (!repeat) FAIL(repeat.error());
   CHECK(repeat->written == 0);
+  CHECK(repeat->removed == 0);
 }
 
 TEST_CASE("Failed zone authoring upgrades preserve files and converter version",
@@ -1229,14 +1231,15 @@ TEST_CASE("Failed zone authoring upgrades preserve files and converter version",
   const ModelRoot root(ZoneSources(Encoded(SampleZone())));
   RecordArchetype(root.Root());
   REQUIRE(Convert(root).converted == 1);
-  LegacyTableHeaders(root);
-  // affinity_3 is affinity_fire's legacy name, so the column appears twice.
-  EditTable(root, ZoneTable::kLimbs, "affinity_2,", "affinity_fire,");
+  const auto templates = LegacyZoneAuthoring(root);
+  // An enemies row its header does not describe.
+  const fs::path enemies = TableFile(root, ZoneTable::kEnemies);
+  WriteText(enemies, ReadText(enemies) + "bad\n");
   const auto before = OutputFiles(root);
   const auto manifest = ReadText(root.Root() / "manifest.json");
   const auto upgraded = extract::UpgradeZoneAuthoring(root.Root());
   REQUIRE_FALSE(upgraded.has_value());
-  CHECK(upgraded.error().contains("appears twice"));
+  CHECK(AnyTemplateFile(root, templates));
   CHECK(OutputFiles(root) == before);
   CHECK(ReadText(root.Root() / "manifest.json") == manifest);
 }
@@ -1248,7 +1251,7 @@ TEST_CASE("Zone authoring refuses numeric kinds beside an enemy-kinds table",
   REQUIRE(Convert(root).converted == 1);
   const auto kinds = TableFile(root, ZoneTable::kKinds);
   const auto text = ReadText(kinds);
-  LegacyTableHeaders(root);
+  LegacyZoneAuthoring(root);
   WriteText(kinds, text);
   CHECK(ErrorOf(extract::UpgradeZoneAuthoring(root.Root())) ==
         "catalogs/enemies/enemy-kinds.csv exists, but the enemies table names "
@@ -1274,7 +1277,7 @@ TEST_CASE("Zone room tables that name rooms by disc file upgrade to room ids",
         "zone,display_name,slot,room\n"
         "zone.untitled-001,Room room.untitled-001,0,room.untitled-001\n"
         "zone.untitled-001,Cellar,2,room.untitled-002\n");
-  CHECK(Loaded(root) == source);
+  CHECK(Loaded(root) == Published(SampleZone()));
   // A disc file the data does not hold names no room.
   WriteText(rooms, "zone,slot,room\nzone.map.zone001,0,room.map.map009\n");
   CHECK(ErrorOf(extract::UpgradeZoneAuthoring(root.Root())) ==
@@ -1319,7 +1322,7 @@ TEST_CASE("Zone tables that name zones by disc file upgrade to zone ids",
   if (!upgraded) FAIL(upgraded.error());
   CHECK(ReadText(zones) == current);
   CHECK(ReadText(rooms) == edited);
-  CHECK(Loaded(root) == source);
+  CHECK(Loaded(root) == Published(SampleZone()));
   // A second upgrade changes nothing.
   REQUIRE(extract::UpgradeZoneAuthoring(root.Root()).has_value());
   CHECK(ReadText(zones) == current);
@@ -1373,7 +1376,7 @@ TEST_CASE("Zone tables without audio asset ids upgrade from music_id",
   CHECK(ReadText(zones) == current);
   REQUIRE(extract::UpgradeZoneAuthoring(root.Root()).has_value());
   CHECK(ReadText(zones) == current);
-  CHECK(Loaded(root) == source);
+  CHECK(Loaded(root) == Published(SampleZone()));
 }
 
 // The zone plays what its row names; music_id stays the number scripts
@@ -1497,22 +1500,33 @@ TEST_CASE("Committed zone table schemas match the converter's",
     CAPTURE(path);
     const auto committed = RepositoryPath(fs::path("Native") / "Content" /
                                           "schemas" / fs::path(path));
-    REQUIRE(committed.has_value());
+    // The template tables are import-only, so no schema is committed.
+    CHECK(committed.has_value() == content::IsPublishedZoneTable(table));
+    if (!committed) continue;
     std::string text = ReadText(*committed);
     std::erase(text, '\r');
     CHECK(text == content::FormatTableSchema(content::ZoneTableSpec(table)));
   }
 }
 
-// One extracted zone rebuilds as its exact bytes and loads as its records.
+// One extracted zone's published tables rebuild its file but the templates,
+// and it loads as its records. The converter checks the templates.
 void CheckExtractedZone(const content::DataStore& store,
+                        std::span<const content::ZoneRecord> zones,
                         const content::DataStore::Entry& entry) {
   CAPTURE(entry.path);
-  const auto bytes = content::LoadConvertedZone(store, entry.lba);
-  INFO(ErrorOf(bytes));
-  REQUIRE(bytes.has_value());
   const Bytes original = ReadModel(store.FileOf(entry));
-  CHECK(*bytes == original);
+  const auto number = content::ZoneFileNumber(entry.path);
+  REQUIRE(number.has_value());
+  const auto zone =
+      std::ranges::find(zones, *number, &content::ZoneRecord::legacy_zone);
+  REQUIRE(zone != zones.end());
+  const auto file =
+      content::ZndFileOf(*zone, content::StoreZoneResolver(store));
+  INFO(ErrorOf(file));
+  REQUIRE(file.has_value());
+  CHECK(Encoded(*file) ==
+        Published(Required(content::DecodeZndFile(original))));
   const auto live = content::LoadLiveZone(store, entry.lba);
   INFO(ErrorOf(live));
   REQUIRE(live.has_value());
@@ -1534,12 +1548,13 @@ TEST_CASE(
   const auto required = store->RequireConversions();
   INFO(ErrorOf(required));
   REQUIRE(required.has_value());
+  const auto records = Required(content::LoadConvertedZoneTables(*store));
   std::size_t zones = 0;
   for (const content::DataStore::Entry& entry : store->Entries()) {
     if (entry.form != "raw" || !entry.path.ends_with(content::kZndExtension)) {
       continue;
     }
-    CheckExtractedZone(*store, entry);
+    CheckExtractedZone(*store, *records, entry);
     ++zones;
   }
   CHECK(zones == kExtractedZoneCount);

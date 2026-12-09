@@ -6356,7 +6356,6 @@
    "Limb actions the action catalog cannot name are refused",
    "Limb agility bonuses are signed bytes",
    "Limb and equipment row counts stop at the first unnamed limb",
-   "Limb captions name the body part the target labels show",
    "Limb enumeration caches a random part even without a usable limb",
    "Limb enumeration keeps first probabilistic winners before score-only fallbacks",
    "Limb module render entries emit into the real frame owners",

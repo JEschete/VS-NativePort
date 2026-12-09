@@ -14,9 +14,9 @@ A `MAP\ZONE*.ZND` is what the room loader reads when the zone changes (`Content/
 - **Enemy section:** a count, that many ZUD (sector, read size) entries, then that many 0x464-byte templates (`vs_CharInitData`, `Actors/CharacterInit.hpp`).
 - **Texture section:** either 32 zero bytes, or four table sizes of which only the first is used, followed by that table: a count and that many TIMs, each after its byte size.
 
-`VS.Extract tables <datadir>` (and `extract`) converts every zone with converter `znd-tables` version 19
+`VS.Extract tables <datadir>` (and `extract`) converts every zone with converter `znd-tables` version 21
 (`Extract/ZndConversion.hpp`, `Content/ZoneTables.hpp`). `tables` runs after `models`, because the zones name the
-enemy archetypes (§6.2.5), and after the action catalog, because limbs name actions. It writes seven CSV tables, each with a committed schema that is written beside it and must
+enemy archetypes (§6.2.5), and after the action catalog, because limbs name actions. It publishes four CSV tables, each with a committed schema that is written beside it and must
 match (a test checks this). Columns are described in the schemas; the rules they do not express are:
 
 | Table ([schema](../../Native/Content/schemas/catalogs/)) | Rows and identities |
@@ -24,21 +24,23 @@ match (a test checks this). Columns are described in the schemas; the rules they
 | `world\zones.csv` ([schema](../../Native/Content/schemas/catalogs/world/zones.schema.json)) | `id` from the area name (MENU5.PRG) most of its rooms show: `zone.wine-cellar`, `-2` on a repeat, else `zone.untitled-NNN`; `legacy_zone` is the number saves use; `dummy` zones (`zone.unused-NNN`) have no rooms; `music` and `wave_bank` name audio assets (?6.5), empty together; `music_id` is the number scripts compare; `room_slots` is the room table's length |
 | `world\zone-rooms.csv` ([schema](../../Native/Content/schemas/catalogs/world/zone-rooms.schema.json)) | one row per used slot, naming the room by its semantic id (`room.entrance-to-darkness`, [§6.3](ROOMS.md#63-rooms-mpd--room-json--gltf-198)) |
 | `world\zone-textures.csv` ([schema](../../Native/Content/schemas/catalogs/world/zone-textures.schema.json)) | the texture table's images by id, in upload order |
-| `enemies\zone-enemies.csv` ([schema](../../Native/Content/schemas/catalogs/enemies/zone-enemies.schema.json)) | one row per template: `id` `enemy.map.zone009.00`, `zone`, `slot`, the `archetype` it loads (`archetype.map.z009u00`) and its `kind`; `name` and `weapon_name` are text (below) |
 | `enemies\enemy-kinds.csv` ([schema](../../Native/Content/schemas/catalogs/enemies/enemy-kinds.schema.json)) | one row per enemy kind: `id` `enemy-kind.ghast`, `legacy_id` the number the game stores (below) |
-| `enemies\zone-enemy-limbs.csv` ([schema](../../Native/Content/schemas/catalogs/enemies/zone-enemy-limbs.schema.json)) | one row per limb, except its armour part |
-| `enemies\zone-enemy-parts.csv` ([schema](../../Native/Content/schemas/catalogs/enemies/zone-enemy-parts.schema.json)) | one row per equipment part: `weapon.blade`, `weapon.grip`, `weapon.gem1-3`, `shield.base`, `shield.gem1-3`, `accessory`, `limb0-5.armor` |
-
-All seven tables receive early informational `display_name` columns through §1.2. `zone-enemies.csv` shows the
-decoded enemy name; its `name` and `weapon_name` text columns are what the game reads. `enemy-kinds.csv` shows its
+All four tables receive early informational `display_name` columns through §1.2. `enemy-kinds.csv` shows its
 kind's first template name and number (`Zombie (kind 3)`).
-`zone-enemy-limbs.csv` adds the body part the target labels show (`Wyvern - limb 1 (NECK)`): the tag of the body
-model's first bone whose low limb nibble is the limb plus 1, as the spawn picks it, indexing BATTLE.PRG's limb names.
-`labels` replaces the older `Enemy - limb N` captions it generated but keeps edited ones.
+
+**Enemy templates (import only).** The templates are imported into the [enemy catalogs](ENEMY_CATALOGS.md), their
+authoring form, and are not published. `Extract::ReadSourceZoneTemplates` decodes them from the zone files.
+`Content/ZoneTables.cpp` still describes them as three tables: `zone-enemies` (one row per template: `id`
+`enemy.map.zone009.00`, `zone`, `slot`, the `archetype` it loads and its `kind`), `zone-enemy-limbs` (one row per
+limb, except its armour part) and `zone-enemy-parts` (one row per equipment part: `weapon.blade`, `weapon.grip`,
+`weapon.gem1-3`, `shield.base`, `shield.gem1-3`, `accessory`, `limb0-5.armor`). The converter formats and reads
+them back in memory to check that every template rebuilds, and the labels pass names kinds and archetypes from them.
+Version 21 stopped publishing them: the authoring upgrade deletes the three tables and their schemas, after taking
+a version-12 table's numeric kinds into `enemy-kinds.csv`.
 
 **Named fields and domains (versions 2-17).** Enemy class, equipment materials (the shared material domain),
-physical types, class ratings and affinities use the named domains in the schemas, and the schemas describe every
-template column from its upstream consumer. Rules beyond the schemas:
+physical types, class ratings and affinities use named domains, and the column specs describe every template column
+from its upstream consumer. Rules beyond them:
 - Version 3 names the parts' `damage_type`, `cost_type` (the resource the base attack spends) and `material`, and
   splits `shape_bits` into `attack_shape` (the shared volume-shape domain) and `attack_angle` (bits 3-7), as upstream
   `vs_Range`. Part `category` stayed an integer until version 15 (below).
@@ -131,7 +133,7 @@ in the high byte (`run_speed`). `ActorSpawning.cpp` scales both speeds to 9/10 f
 
 Schemas expose each renamed column's `legacy_name`. Readers accept either name, but refuse both names for one
 column; enum numeric aliases remain supported. `VS.Extract authoring <datadir>` upgrades existing headers and enum
-spellings without replacing IDs, labels, record values or row order. It validates all seven tables and compares every
+spellings without replacing IDs, labels, record values or row order. It validates the published tables and compares every
 decoded native record before writing, then publishes the new converter version last. Each older form (versions
 2-18: split, signed, named or numeric cells, reserved and index columns, hexadecimal names, numeric kinds and zone
 files) migrates in place; a cell the new form cannot hold, a dropped column whose cells differ from the value the
@@ -164,7 +166,7 @@ source reconversion, preserving existing native edits. Unknown enum codes remain
 offset. They are 16-bit: room palette rows and texture pages, kept as the words the zone uploads. Each room's glTF
 material binds a page's packed 4- or 8-bit indices to a palette row, with an indexed preview under `bound\` (§6.3).
 
-**Manifest and reruns.** The manifest has one output per zone (`zone.wine-cellar`, aliased as `zone.map.zone009`), listing the fourteen table files it shares with every zone and its own images; an authoring upgrade adds a new table's files to every zone's list. The tables hold every zone, so a run that converts any zone writes them all.
+**Manifest and reruns.** The manifest has one output per zone (`zone.wine-cellar`, aliased as `zone.map.zone009`), listing the eight table files it shares with every zone and its own images; an authoring upgrade adds a new table's files to every zone's list. The tables hold every zone, so a run that converts any zone writes them all.
 
 [#567](https://github.com/JEschete/VS-NativePort/issues/567) adds composite source tracking without changing the
 version-16 table format. A zone records its room and archetype source hashes, including the archetype's transitive
@@ -190,11 +192,11 @@ tracking from that run, not evidence that previously untracked dependencies were
 room file extents and texture blocks), without rebuilding or reading the ZND, and completes in the requesting
 update. The zone plays the lowest music and wave-bank indices its assets hold; a missing or wrong-table asset refuses
 the zone. The script command that reloads event music still uses `music_id`. Spawns build each enemy from the enemy catalog and load its ZUD by archetype. EC-04-T-ZND is retired (#199).
-- The cache compares captured CSV contents, including `battle\actions.csv`, not timestamps or sizes.
+- The cache compares the published tables' captured contents, not timestamps or sizes.
   Changed inputs are parsed from that same snapshot; a failed reload returns an error without replacing
   the last valid immutable records ([#568](https://github.com/JEschete/VS-NativePort/issues/568)).
 - Each texture image must name its zone and that zone's manifest hash, and is rebuilt into its TIM (`Content::TimFromImage` and `EncodeTim`, shared with the importer).
-- A table error names the file, line and column. An unknown room, archetype, action, kind or image, or a stale image is refused with the cause logged. The loader then refuses the zone as a failed read.
+- A table error names the file, line and column. An unknown room or image, or a stale image is refused with the cause logged. The loader then refuses the zone as a failed read.
 - `RequireConversions` refuses to start without a current `znd-tables` output for every zone.
 
 The [relational equipment-loot contract](ENEMY_CATALOGS.md) is implemented independently of this byte bridge;

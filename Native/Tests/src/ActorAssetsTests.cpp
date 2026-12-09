@@ -26,6 +26,7 @@
 #include "Content/ZoneTables.hpp"
 #include "Extract/EnemySource.hpp"
 #include "Extract/ShpModelConversion.hpp"
+#include "Extract/ZndConversion.hpp"
 #include "TestSupport/ActionPresentationFixture.hpp"
 #include "TestSupport/ModelFixtures.hpp"
 
@@ -2545,17 +2546,18 @@ TEST_CASE(
     "[enemy-animation-import][extract]") {
   Content::DataStore::ScopedOverride restore;
   const auto& store = AnimationSourceStore();
-  const auto zones =
-      VS::test_support::Required(Content::LoadConvertedZoneTables(store));
+  // The templates are import-only (#199); read them from the zone files.
+  const auto zones = VS::test_support::Required(
+      VS::Extract::ReadSourceZoneTemplates(store.Root(), store.Entries()));
   const auto battle = VS::test_support::Required(
       VS::Extract::ReadSource(store.Root(), "BATTLE/BATTLE.PRG"));
   const auto host = std::make_unique<FakeAssetHost>();
   ImportSpecialTables(*host, battle);
   AnimationBindingCounts counts;
-  for (const auto& zone : *zones) {
+  for (const auto& zone : zones) {
     CheckZoneAnimationBindings(*host, battle, store, zone, counts);
   }
-  CHECK(zones->size() == 256);
+  CHECK(zones.size() == 256);
   CHECK(counts.selected == 211);
   CHECK(counts.empty_actions == 2);
   CHECK(counts.refused == 2);

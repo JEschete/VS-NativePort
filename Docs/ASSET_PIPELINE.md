@@ -164,8 +164,8 @@ label pass leaves native text/font and import-only schemas to their semantic own
 and does not label a shared native text catalog with the name of one contributing executable.
 
 Current name sources:
-- Enemy and weapon display names decode the ZND name fields, which zone-enemies.csv's `name` and `weapon_name`
-  hold as exact game-glyph text since converter version 12 ([§6.9](pipeline/ZONES.md)). Accents and
+- Enemy and weapon display names decode the ZND name fields, which the zone templates' `name` and `weapon_name`
+  import as exact game-glyph text since converter version 12 ([§6.9](pipeline/ZONES.md)). Accents and
   punctuation are preserved. The label omits layout controls; unknown glyphs/controls remain visible markers.
   Localized string IDs remain #500.
 - Equipment parts and workshop results use `MENU/ITEMNAME.BIN` where a name is available. Ingredient pairs and

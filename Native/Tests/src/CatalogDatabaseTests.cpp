@@ -57,6 +57,7 @@
 #include "Extract/EnemyGraphSource.hpp"
 #include "Extract/EnemyIdentityPolicy.hpp"
 #include "Extract/EnemySource.hpp"
+#include "Extract/ZndConversion.hpp"
 #include "Menu/Setup/Combination.hpp"
 #include "Menu/Setup/SetupLive.hpp"
 #include "Platform/Paths.hpp"
@@ -5321,10 +5322,10 @@ void ChangeSharingResource(Archetype& archetype, std::string_view change) {
 }
 
 Archetypes OriginalArchetypes(const content::DataStore& store) {
-  const auto zones =
-      VS::test_support::Required(content::LoadConvertedZoneTables(store));
+  const auto zones = VS::test_support::Required(
+      VS::Extract::ReadSourceZoneTemplates(store.Root(), store.Entries()));
   Archetypes archetypes;
-  for (const auto& zone : *zones) {
+  for (const auto& zone : zones) {
     for (const auto& enemy : zone.enemies) {
       archetypes.push_back(VS::test_support::Required(
           content::LoadActorArchetypeDefinition(store, enemy.archetype)));
@@ -5930,8 +5931,8 @@ TEST_CASE(
   if (!opened) FAIL(opened.error());
   const auto* store = content::DataStore::Get();
   if (store == nullptr) FAIL("Missing source store");
-  const auto zones =
-      VS::test_support::Required(content::LoadConvertedZoneTables(*store));
+  const auto zones = VS::test_support::Required(
+      VS::Extract::ReadSourceZoneTemplates(root, store->Entries()));
   const content::ZoneTableReader read =
       [&root](
           std::string_view path) -> std::expected<std::string, std::string> {
@@ -5945,12 +5946,12 @@ TEST_CASE(
       VS::test_support::Required(VS::Extract::ReadLimbDisplayNames(battle));
   std::size_t enemies = 0;
   content::EnemyCatalogResourceScope scope(*store);
-  for (std::size_t at = 0; at < zones->size(); ++at) {
-    enemies += CheckZoneEquipmentImport(*store, scope, zones->at(at), read,
+  for (std::size_t at = 0; at < zones.size(); ++at) {
+    enemies += CheckZoneEquipmentImport(*store, scope, zones.at(at), read,
                                         battle, executable,
-                                        zones->at(at).legacy_zone, limb_names);
+                                        zones.at(at).legacy_zone, limb_names);
   }
-  CHECK(zones->size() == 256);
+  CHECK(zones.size() == 256);
   CHECK(enemies == 455);
 }
 

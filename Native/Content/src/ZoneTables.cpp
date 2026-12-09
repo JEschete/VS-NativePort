@@ -1721,9 +1721,13 @@ struct ReadTables {
   }
 };
 
-std::expected<ReadTables, std::string> ReadAll(const ZoneTableReader& read) {
+std::expected<ReadTables, std::string> ReadAll(const ZoneTableReader& read,
+                                               ZoneTableScope scope) {
   ReadTables tables;
   for (const ZoneTable table : kZoneTables) {
+    if (scope == ZoneTableScope::kPublished && !IsPublishedZoneTable(table)) {
+      continue;
+    }
     const std::string path = ZoneTablePath(table);
     auto text = read(path);
     if (!text) return std::unexpected(text.error());
@@ -2751,8 +2755,8 @@ std::expected<void, std::string> ReadZoneEnemies(const ReadTables& tables,
 }  // namespace
 
 std::expected<std::vector<ZoneRecord>, std::string> ReadZoneTables(
-    const ZoneTableReader& read) {
-  auto tables = ReadAll(read);
+    const ZoneTableReader& read, ZoneTableScope scope) {
+  auto tables = ReadAll(read, scope);
   if (!tables) return std::unexpected(tables.error());
   KindNames kinds;
   if (auto read_kinds = ReadKinds(*tables, kinds); !read_kinds) {
@@ -2763,8 +2767,10 @@ std::expected<std::vector<ZoneRecord>, std::string> ReadZoneTables(
   auto membership = ReadZoneMembership(*tables);
   if (!membership) return std::unexpected(membership.error());
   ZoneRecordsById& zones = *membership;
-  if (auto enemies = ReadZoneEnemies(*tables, refs, zones); !enemies) {
-    return std::unexpected(enemies.error());
+  if (scope == ZoneTableScope::kTemplates) {
+    if (auto enemies = ReadZoneEnemies(*tables, refs, zones); !enemies) {
+      return std::unexpected(enemies.error());
+    }
   }
   std::vector<ZoneRecord> records;
   for (auto& [id, zone] : zones) records.push_back(std::move(zone));

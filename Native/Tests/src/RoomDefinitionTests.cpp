@@ -704,7 +704,8 @@ const ExtractedCatalogs& Catalogs() {
     read.zones = Required(content::ReadZoneTables(
         [&](std::string_view path) -> std::expected<std::string, std::string> {
           return TextOf(read.root / fs::path(path));
-        }));
+        },
+        content::ZoneTableScope::kPublished));
     const auto items = Required(
         content::ParseItems(TextOf(read.root / content::kItemTablePath)));
     read.items.assign(items.Definitions().begin(), items.Definitions().end());

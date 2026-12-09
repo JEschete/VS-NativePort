@@ -26,6 +26,7 @@
 #include "Content/JsonText.hpp"
 #include "Content/ShpModelFiles.hpp"
 #include "Content/WorkshopRecipes.hpp"
+#include "Content/ZndFile.hpp"
 #include "Content/ZoneTables.hpp"
 #include "Extract/AssetLabels.hpp"
 #include "Extract/ConversionManifestWriter.hpp"
@@ -33,6 +34,7 @@
 #include "Extract/EnemyDefinitionSource.hpp"
 #include "Extract/WorkshopAuthoring.hpp"
 #include "Extract/WorkshopRecipeConversion.hpp"
+#include "Extract/ZndConversion.hpp"
 #include "Platform/Paths.hpp"
 #include "TestSupport/ModelFixtures.hpp"
 #include "TestSupport/ScratchDataRoot.hpp"
@@ -54,7 +56,7 @@ constexpr std::array<std::uint8_t, 15> kGuildenstern{
     0x37, 0x28, 0x35, 0x31, 0xE7, 0xFF, 0xFF};
 // Guildenstern through its E7: a zone name's slot pads with zeros.
 constexpr std::size_t kGuildensternText = 13;
-constexpr std::string_view kEnemyPath = "catalogs/enemies/zone-enemies.csv";
+constexpr std::string_view kZonesPath = "catalogs/world/zones.csv";
 constexpr std::string_view kArchetypePath = "models/zud/Z009U00.json";
 constexpr std::string_view kModelPath = "models/characters/4B.gltf";
 
@@ -100,11 +102,36 @@ content::ZoneRecord Zone() {
   return zone;
 }
 
+// The disc files `zone`'s templates are imported from: one ZUD every
+// template names and a ZND holding the templates. The labels name enemies
+// from these, not from published tables (#199).
+std::vector<extract::SourceFile> ZoneSources(const content::ZoneRecord& zone) {
+  constexpr std::int32_t kZudBytes = 2048;
+  content::ZndFile znd{.music_id = zone.music_id,
+                       .rooms = {},
+                       .enemies = {},
+                       .textures = std::nullopt};
+  for (const auto& enemy : zone.enemies) {
+    znd.enemies.push_back(
+        {.zud = {.sector = ModelRoot::kFirstLba, .bytes = kZudBytes},
+         .data = enemy.data});
+  }
+  return {{.path = "MAP/Z009U00.ZUD",
+           .bytes = std::vector<std::byte>(kZudBytes, std::byte{3})},
+          {.path = "MAP/ZONE009.ZND",
+           .bytes = Required(content::EncodeZndFile(znd))}};
+}
+
+content::ZoneRecord WithoutEnemies(content::ZoneRecord zone) {
+  zone.enemies.clear();
+  return zone;
+}
+
 // No limb names an action, so the tables need no action catalog.
 void WriteZone(const fs::path& root, const content::ZoneRecord& zone) {
   const auto tables = Required(content::FormatZoneTables(
       std::span(&zone, 1), content::ZoneTableReader{}));
-  for (const auto table : content::kZoneTables) {
+  for (const auto table : content::kPublishedZoneTables) {
     Write(root, content::ZoneTablePath(table),
           tables.at(static_cast<std::size_t>(table)));
     Write(root, content::ZoneTableSchemaPath(table),
@@ -131,22 +158,22 @@ std::vector<content::ZoneRecord> ReadZones(const fs::path& root) {
         if (!bytes) return std::unexpected(bytes.error());
         return std::string(reinterpret_cast<const char*>(bytes->data()),
                            bytes->size());
-      }));
+      },
+      content::ZoneTableScope::kPublished));
 }
 
-void WriteModels(const fs::path& root, const Json& bones = nullptr) {
+void WriteModels(const fs::path& root) {
   const std::string hash(64, 'a');
   const Json archetype{{"schema", content::kActorArchetypeSchema},
                        {"schema_version", 1},
                        {"source", "MAP/Z009U00.ZUD"},
                        {"source_sha256", hash},
                        {"body", {{"model", "model.obj.4b"}}}};
-  Json model{
+  const Json model{
       {"asset",
        {{"version", "2.0"},
         {"extras",
          {{"vs", {{"id", "model.obj.4b"}, {"source", "OBJ/4B.SHP"}}}}}}}};
-  if (!bones.is_null()) model["asset"]["extras"]["vs"]["bones"] = bones;
   Write(root, kArchetypePath, content::FormatJsonText(archetype) + "\n");
   Write(root, kModelPath, content::FormatJsonText(model) + "\n");
   content::ConversionManifest manifest;
@@ -177,7 +204,7 @@ void WriteModels(const fs::path& root, const Json& bones = nullptr) {
 }
 
 void EditCell(const fs::path& root, std::string_view column, std::string value,
-              std::string_view path = kEnemyPath) {
+              std::string_view path = kZonesPath) {
   auto records = Required(content::ParseCsv(Read(root, path), path));
   auto& header = records.front().fields;
   const auto found = std::ranges::find(header, column);
@@ -708,19 +735,20 @@ TEST_CASE(
 
 TEST_CASE("Zone labels preserve every source field and are stable on repeat",
           "[asset-labels]") {
-  ModelRoot root({});
   const auto zone = Zone();
+  ModelRoot root(ZoneSources(zone));
   WriteZone(root.Root(), zone);
   const auto first = Required(extract::LabelNativeAssets(root.Root()));
-  CHECK(first.written == content::kZoneTableCount);
-  CHECK(first.rows == 7);
-  const auto records =
-      Required(content::ParseCsv(Read(root.Root(), kEnemyPath), kEnemyPath));
-  CHECK(records.front().fields.at(1) == "display_name");
-  CHECK(records.at(1).fields.at(1) == "Guildenstern");
+  CHECK(first.written == content::kPublishedZoneTables.size());
+  CHECK(first.rows == 4);
+  // The kind is named after its first template, read from the source zone.
   const std::string kinds(content::ZoneTablePath(content::ZoneTable::kKinds));
   CHECK(Read(root.Root(), kinds).contains(",Guildenstern (kind "));
-  CHECK(ReadZones(root.Root()) == std::vector{zone});
+  for (const auto table : content::kZoneTables) {
+    CHECK(fs::exists(root.Root() / content::ZoneTablePath(table)) ==
+          content::IsPublishedZoneTable(table));
+  }
+  CHECK(ReadZones(root.Root()) == std::vector{WithoutEnemies(zone)});
   CHECK(Required(extract::LabelNativeAssets(root.Root())).written == 0);
 }
 
@@ -743,26 +771,25 @@ TEST_CASE("Zone labels made from a zone's file follow its zone id",
 TEST_CASE("Refreshing labels never replaces native gameplay or custom edits",
           "[asset-labels]") {
   ModelRoot root({});
-  auto zone = Zone();
+  auto zone = WithoutEnemies(Zone());
   WriteZone(root.Root(), zone);
   REQUIRE(extract::LabelNativeAssets(root.Root()));
   EditCell(root.Root(), "display_name", "Owner's name, \"quoted\"");
-  EditCell(root.Root(), "hp", "1234");
+  EditCell(root.Root(), "music_id", "1234");
   CHECK(Required(extract::LabelNativeAssets(root.Root())).written == 0);
-  CHECK(Read(root.Root(), kEnemyPath).find("Owner's name") !=
+  CHECK(Read(root.Root(), kZonesPath).find("Owner's name") !=
         std::string::npos);
   REQUIRE(extract::LabelNativeAssets(root.Root(), true));
   const auto records =
-      Required(content::ParseCsv(Read(root.Root(), kEnemyPath), kEnemyPath));
-  CHECK(records.at(1).fields.at(1) == "Guildenstern");
-  zone.enemies.front().data.at(0x1C) = std::byte{0xD2};
-  zone.enemies.front().data.at(0x1D) = std::byte{0x04};
+      Required(content::ParseCsv(Read(root.Root(), kZonesPath), kZonesPath));
+  CHECK(records.at(1).fields.at(1) == "Zone zone.wine-cellar");
+  zone.music_id = 1234;
   CHECK(ReadZones(root.Root()) == std::vector{zone});
 }
 
 TEST_CASE("Archetype names reach model extras without changing glTF structure",
           "[asset-labels]") {
-  ModelRoot root({});
+  ModelRoot root(ZoneSources(Zone()));
   WriteZone(root.Root(), Zone());
   WriteModels(root.Root());
   const Json original = ReadJson(root.Root(), kModelPath);
@@ -847,37 +874,6 @@ TEST_CASE("Material rule captions name categories and replace retired ones",
             .at(1)
             .fields.at(1)
             .empty());
-}
-
-TEST_CASE("Limb captions name the body part the target labels show",
-          "[asset-labels]") {
-  ModelRoot root({LimbNameProgram()});
-  WriteZone(root.Root(), Zone());
-  // Limb 0's name comes from the first bone whose low limb nibble is 1, not
-  // from a high-nibble match or a later bone.
-  WriteModels(root.Root(), Json::array({Json{{"tag", 1}, {"limb_ids", 0x10}},
-                                        Json{{"tag", 6}, {"limb_ids", 0x01}},
-                                        Json{{"tag", 1}, {"limb_ids", 0x01}}}));
-  const std::string path(content::ZoneTablePath(content::ZoneTable::kLimbs));
-  const auto caption = [&root, &path] {
-    return Required(content::ParseCsv(Read(root.Root(), path), path))
-        .at(1)
-        .fields.at(1);
-  };
-  constexpr std::string_view kCaption = "Guildenstern - limb 0 (PART6)";
-  REQUIRE(extract::LabelNativeAssets(root.Root()));
-  CHECK(caption() == kCaption);
-  EditCell(root.Root(), "display_name", "Guildenstern - limb 0", path);
-  CHECK(Required(extract::LabelNativeAssets(root.Root())).written == 1);
-  CHECK(caption() == kCaption);
-  EditCell(root.Root(), "display_name", "Owner's limb", path);
-  CHECK(Required(extract::LabelNativeAssets(root.Root())).written == 0);
-  CHECK(caption() == "Owner's limb");
-
-  ModelRoot truncated(
-      {{.path = "BATTLE/BATTLE.PRG", .bytes = std::vector<std::byte>(16)}});
-  WriteZone(truncated.Root(), Zone());
-  CHECK_FALSE(extract::LabelNativeAssets(truncated.Root()));
 }
 
 namespace {
@@ -982,21 +978,21 @@ TEST_CASE(
   if (store == nullptr) FAIL("Missing source store");
   const auto battle = Required(extract::ReadSource(root, "BATTLE/BATTLE.PRG"));
   const auto names = Required(extract::ReadLimbDisplayNames(battle));
-  const auto zones = Required(content::LoadConvertedZoneTables(*store));
+  const auto zones = Required(extract::ReadSourceZoneTemplates(
+      root, Required(content::DataStore::LoadManifest(root))));
   std::size_t enemies = 0;
-  for (const auto& zone : *zones) {
+  for (const auto& zone : zones) {
     for (const auto& enemy : zone.enemies) {
       CheckSourceArchetypePlan(*store, enemy, names);
       ++enemies;
     }
   }
-  CHECK(zones->size() == 256);
+  CHECK(zones.size() == 256);
   CHECK(enemies == 455);
 }
 
 TEST_CASE("Shared model labels retain distinct enemy aliases",
           "[asset-labels]") {
-  ModelRoot root({});
   auto zone = Zone();
   auto second = zone.enemies.front();
   second.id = "enemy.map.zone009.01";
@@ -1005,13 +1001,14 @@ TEST_CASE("Shared model labels retain distinct enemy aliases",
   std::fill(second.data.begin() + 6, second.data.begin() + 0x1C, std::byte{});
   VS::test_support::UseReservedBytes(second.data, 1);
   zone.enemies.push_back(second);
+  ModelRoot root(ZoneSources(zone));
   WriteZone(root.Root(), zone);
   WriteModels(root.Root());
   REQUIRE(extract::LabelNativeAssets(root.Root()));
   const auto model = ReadJson(root.Root(), kModelPath);
   CHECK(model.at("asset").at("extras").at("vs").at("display_name") ==
         "A / Guildenstern");
-  CHECK(ReadZones(root.Root()) == std::vector{zone});
+  CHECK(ReadZones(root.Root()) == std::vector{WithoutEnemies(zone)});
 }
 
 TEST_CASE("Standalone audio metadata can be labeled without a disc inventory",

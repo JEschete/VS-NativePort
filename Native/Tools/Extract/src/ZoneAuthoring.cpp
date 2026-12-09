@@ -16,7 +16,6 @@
 #include <utility>
 #include <vector>
 
-#include "Content/ActionCatalog.hpp"
 #include "Content/CatalogTable.hpp"
 #include "Content/ConversionManifest.hpp"
 #include "Content/JsonText.hpp"
@@ -31,6 +30,7 @@ namespace VS::Extract {
 namespace {
 namespace fs = std::filesystem;
 using Texts = std::map<std::string, std::string>;
+using Paths = std::vector<std::string>;
 
 std::expected<std::string, std::string> Read(const fs::path& file) {
   auto bytes = ReadFileBytes(file);
@@ -187,28 +187,45 @@ std::expected<std::string, std::string> AddZoneAudio(const fs::path& root,
   return Content::FormatCsv(fields);
 }
 
+// Version 20 and earlier published the enemy template tables, which are
+// import-only now (#199): they are deleted, with their schemas. A version 12
+// enemies table still names the kinds its migration makes the enemy-kinds
+// table of; nothing else of them is kept.
+std::expected<std::string, std::string> RetireTemplateTable(
+    const fs::path& root, Content::ZoneTable table, Paths& retired) {
+  const auto path = Content::ZoneTablePath(table);
+  bool present = false;
+  for (const std::string& file : {path, Content::ZoneTableSchemaPath(table)}) {
+    auto exists = Exists(root / Platform::Utf8Path(file));
+    if (!exists) return std::unexpected(exists.error());
+    if (!*exists) continue;
+    retired.push_back(file);
+    present = present || file == path;
+  }
+  if (table != Content::ZoneTable::kEnemies || !present) return std::string{};
+  auto text = Read(root / Platform::Utf8Path(path));
+  if (!text) return std::unexpected(text.error());
+  auto zoned = RenameZones(root, table, *text, path);
+  if (!zoned) return std::unexpected(zoned.error());
+  auto migrated = Content::MigrateZoneColumns(table, *zoned, path);
+  if (!migrated) return std::unexpected(migrated.error());
+  return std::move(migrated->kinds);
+}
+
 std::expected<void, std::string> PrepareFiles(const fs::path& root,
-                                              Texts& pending,
+                                              Texts& pending, Paths& retired,
                                               ZoneAuthoringReport& report) {
   Texts original;
   Texts normalized;
-  // The limbs name their actions from the action catalog, which upgrades
-  // before the zones.
-  const fs::path catalog = root / Platform::Utf8Path(Content::kActionsPath);
-  std::error_code error;
-  if (fs::exists(catalog, error)) {
-    auto text = Read(catalog);
-    if (!text) return std::unexpected(text.error());
-    original.emplace(Content::kActionsPath, *text);
-    normalized.emplace(Content::kActionsPath, *std::move(text));
-  } else if (error) {
-    return std::unexpected(Platform::PathText(catalog) + ": " +
-                           error.message());
-  }
-  const Content::ZoneTableReader read_original = Reader(original);
   std::string kinds;  // the enemy-kinds table the enemies' migration made
   for (const auto table : Content::kZoneTables) {
     const auto path = Content::ZoneTablePath(table);
+    if (!Content::IsPublishedZoneTable(table)) {
+      auto made = RetireTemplateTable(root, table, retired);
+      if (!made) return std::unexpected(made.error());
+      if (!made->empty()) kinds = *std::move(made);
+      continue;
+    }
     auto text = TableText(root, table, kinds, pending);
     if (!text) return std::unexpected(text.error());
     auto zoned = RenameZones(root, table, *text, path);
@@ -223,10 +240,8 @@ std::expected<void, std::string> PrepareFiles(const fs::path& root,
     }
     // The migration is checked to be lossless; the records check below
     // compares its result with the normalized tables.
-    auto migrated =
-        Content::MigrateZoneColumns(table, current, path, read_original);
+    auto migrated = Content::MigrateZoneColumns(table, current, path);
     if (!migrated) return std::unexpected(migrated.error());
-    if (!migrated->kinds.empty()) kinds = migrated->kinds;
     report.split_columns += migrated->split_columns;
     report.retired_columns += migrated->retired_columns;
     report.named_values += migrated->named_values;
@@ -244,9 +259,11 @@ std::expected<void, std::string> PrepareFiles(const fs::path& root,
       return std::unexpected(schema.error());
     }
   }
-  auto before = Content::ReadZoneTables(read_original);
+  auto before = Content::ReadZoneTables(Reader(original),
+                                        Content::ZoneTableScope::kPublished);
   if (!before) return std::unexpected(before.error());
-  auto after = Content::ReadZoneTables(Reader(normalized));
+  auto after = Content::ReadZoneTables(Reader(normalized),
+                                       Content::ZoneTableScope::kPublished);
   if (!after) return std::unexpected(after.error());
   if (*before != *after) {
     return std::unexpected("zone authoring migration changed native records");
@@ -265,16 +282,19 @@ std::expected<bool, std::string> HasTables(const fs::path& root) {
   return any;
 }
 
-// Lists every zone table and schema in each zone output that lists files, as
-// ConvertDiscZones does; whether a file was missing (a table version 13
-// added). Unlisted files would be removed as stale.
+// Lists every published zone table and schema in each zone output that lists
+// files, as ConvertDiscZones does, and no template table; whether a list
+// changed (a table version 13 added, the template tables version 21
+// retired). Unlisted files would be removed as stale.
 bool ListTableFiles(Content::ConversionManifest& manifest) {
-  std::vector<std::string> tables;
+  Paths tables;
+  Paths retired;
   for (const auto table : Content::kZoneTables) {
-    tables.push_back(Content::ZoneTablePath(table));
-    tables.push_back(Content::ZoneTableSchemaPath(table));
+    Paths& paths = Content::IsPublishedZoneTable(table) ? tables : retired;
+    paths.push_back(Content::ZoneTablePath(table));
+    paths.push_back(Content::ZoneTableSchemaPath(table));
   }
-  bool added = false;
+  bool changed = false;
   for (Content::ConversionOutput& output : manifest.outputs) {
     if (output.converter != Content::kZndTableConverterName ||
         output.files.empty()) {
@@ -283,11 +303,31 @@ bool ListTableFiles(Content::ConversionManifest& manifest) {
     for (const std::string& file : tables) {
       if (std::ranges::find(output.files, file) != output.files.end()) continue;
       output.files.push_back(file);
-      added = true;
+      changed = true;
     }
+    changed = std::erase_if(output.files,
+                            [&retired](const std::string& file) {
+                              return std::ranges::find(retired, file) !=
+                                     retired.end();
+                            }) != 0 ||
+              changed;
     std::ranges::sort(output.files);
   }
-  return added;
+  return changed;
+}
+
+std::expected<std::size_t, std::string> RemoveFiles(const fs::path& root,
+                                                    const Paths& files) {
+  std::size_t removed = 0;
+  for (const std::string& file : files) {
+    std::error_code error;
+    if (fs::remove(root / Platform::Utf8Path(file), error)) ++removed;
+    if (error) {
+      return std::unexpected(
+          std::format("cannot remove {}: {}", file, error.message()));
+    }
+  }
+  return removed;
 }
 }  // namespace
 
@@ -314,7 +354,8 @@ std::expected<ZoneAuthoringReport, std::string> UpgradeZoneAuthoring(
       // categories, version 15 rooms named by their disc file, version 18
       // zones named by their file without legacy_zone and dummy and version
       // 19 zones without music and wave_bank asset ids; all upgrade in
-      // place.
+      // place. Version 20 and earlier published the enemy template tables,
+      // which are deleted.
       if (found->second < 1 ||
           found->second > Content::kZndTableConverterVersion) {
         return std::unexpected(
@@ -326,19 +367,24 @@ std::expected<ZoneAuthoringReport, std::string> UpgradeZoneAuthoring(
   }
   ZoneAuthoringReport report;
   Texts pending;
-  if (auto prepared = PrepareFiles(root, pending, report); !prepared) {
+  Paths retired;
+  if (auto prepared = PrepareFiles(root, pending, retired, report); !prepared) {
     return std::unexpected(prepared.error());
   }
   auto files = WriteTextFiles(root, pending);
   if (!files) return std::unexpected(files.error());
   report.written = *files;
-  const bool files_added = *manifest && ListTableFiles(**manifest);
-  if ((version_changed || files_added) && *manifest) {
+  const bool lists_changed = *manifest && ListTableFiles(**manifest);
+  if ((version_changed || lists_changed) && *manifest) {
     if (auto written = WriteConversionManifest(root, **manifest); !written) {
       return std::unexpected(written.error());
     }
     ++report.written;
   }
+  // The manifest no longer lists them, so a failure leaves only stale files.
+  auto removed = RemoveFiles(root, retired);
+  if (!removed) return std::unexpected(removed.error());
+  report.removed = *removed;
   return report;
 }
 

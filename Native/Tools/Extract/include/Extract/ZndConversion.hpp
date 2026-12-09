@@ -20,18 +20,21 @@
 #include "Extract/RoomNaming.hpp"
 
 // The znd-tables converter (ASSET_PIPELINE.md §6.9, #517): every
-// MAP\ZONE*.ZND becomes rows of the zone and enemy tables under
-// catalogs\world\ and catalogs\enemies\ (Content/ZoneTables.hpp), and the TIMs
-// of its texture table become images under textures\zone\<ZONE>\
-// (Content/ConvertedZones.hpp), recorded in manifest.json.
+// MAP\ZONE*.ZND becomes rows of the zone tables under catalogs\world\ and
+// the enemy-kinds table under catalogs\enemies\ (Content/ZoneTables.hpp),
+// and the TIMs of its texture table become images under
+// textures\zone\<ZONE>\ (Content/ConvertedZones.hpp), recorded in
+// manifest.json.
 //
 // A zone names files by sector and read size; the converter names each by its
 // id instead (a room's semantic id, RoomNaming.hpp; an enemy's ZUD archetype
 // by its extracted file), and refuses a sector that starts no such file or a
-// size that is not its read. The tables are shared by every zone, so a run
-// that converts any zone writes them all. Each zone's output has its semantic
-// id (RoomNaming.hpp) and a compatibility alias under the id its file gave it
-// (zone.map.zone009).
+// size that is not its read. Its enemy templates are formatted into the
+// import-only template tables and read back in memory, which must rebuild the
+// zone byte for byte; those tables are not written (#199). The tables are
+// shared by every zone, so a run that converts any zone writes them all. Each
+// zone's output has its semantic id (RoomNaming.hpp) and a compatibility alias
+// under the id its file gave it (zone.map.zone009).
 namespace VS::Extract {
 
 struct ZoneConversion {
@@ -76,6 +79,14 @@ struct ConvertedZone {
 [[nodiscard]] std::expected<std::vector<Content::ZoneEnemyRecord>, std::string>
 DecodeZoneEnemyRecords(std::string_view source, const Content::ZndFile& zone,
                        std::span<const Content::DataStore::Entry> files);
+
+// Every extracted zone file's templates, decoded from the disc file as
+// DecodeZoneEnemyRecords does: one record per zone, by semantic zone id, with
+// its id, legacy_zone, dummy, music_id and enemies (no rooms, textures or
+// audio ids). Import only: enemies are authored in the enemy catalogs.
+[[nodiscard]] std::expected<std::vector<Content::ZoneRecord>, std::string>
+ReadSourceZoneTemplates(const std::filesystem::path& root,
+                        std::span<const Content::DataStore::Entry> entries);
 
 // One zone's rows, images and manifest entry. The zone must decode strictly;
 // its rows and images must rebuild the exact source bytes.

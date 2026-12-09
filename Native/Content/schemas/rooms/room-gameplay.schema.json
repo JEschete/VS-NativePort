@@ -266,7 +266,7 @@
                   }
                 }
               ],
-              "description": "Replaces the zone template's columns of these names (catalogs/enemies/zone-enemies.csv describes each) for this enemy; null keeps the template's."
+              "description": "Replaces the zone template's columns of these names (Docs/pipeline/ENEMY_BINDINGS.md, explicit AI parameters, describes each) for this enemy; null keeps the template's."
             },
             "special_mode": {"type": "boolean", "description": "True: an action flagged special_mode_action takes candidate weight 40 instead of its simulated hit weight (Battle/Ai/PlanningPrimitives.cpp)."},
             "allow_fallback": {"type": "boolean", "description": "True: when no planning pass yields a candidate, the planner takes its cached fallback candidates at weight 128 (Battle/Ai/PlanningWorkspace.cpp)."},

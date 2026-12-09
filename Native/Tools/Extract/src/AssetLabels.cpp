@@ -35,6 +35,7 @@
 #include "Extract/ConverterBatch.hpp"
 #include "Extract/RoomNaming.hpp"
 #include "Extract/ShpModelConversion.hpp"
+#include "Extract/ZndConversion.hpp"
 #include "Platform/Paths.hpp"
 #include "Render/EncodedText.hpp"
 
@@ -47,9 +48,6 @@ using Names = std::set<std::string, std::less<>>;
 using NameMap = std::map<std::string, Names, std::less<>>;
 constexpr std::size_t kNameBytes = 24;
 constexpr std::string_view kItemNames = "MENU/ITEMNAME.BIN";
-constexpr std::string_view kEnemies = "zone-enemies";
-constexpr std::string_view kLimbs = "zone-enemy-limbs";
-constexpr std::string_view kParts = "zone-enemy-parts";
 constexpr std::string_view kKinds = "enemy-kinds";
 // BATTLE.PRG's limb names: pointers into the module, which the game loads at
 // Core::kOverlayBase, to the target labels' texts. Each text starts with a
@@ -59,7 +57,6 @@ constexpr std::size_t kLimbNamesAt = 0x81E20;
 constexpr std::size_t kLimbNameCount = 20;
 constexpr std::size_t kPointerBytes = 4;
 constexpr char kLimbNameMarker = '#';
-constexpr std::int64_t kLowLimbMask = 0x0F;
 
 std::string Join(const Names& names) {
   std::string joined;
@@ -92,6 +89,13 @@ std::expected<Json, std::string> ReadJson(const fs::path& root,
   return Content::ParseJsonText(*bytes, file);
 }
 
+std::expected<std::string, std::string> ReadText(const fs::path& root,
+                                                 std::string_view file) {
+  auto bytes = ReadFileBytes(root / Platform::Utf8Path(file));
+  if (!bytes) return std::unexpected(bytes.error());
+  return TextOf(*bytes);
+}
+
 struct Table {
   std::string path;
   const Content::TableSpec* spec = nullptr;
@@ -114,10 +118,23 @@ struct Table {
   }
 };
 
+std::expected<Table, std::string> ParseTable(std::string path,
+                                             const Content::TableSpec& spec,
+                                             const std::string& text) {
+  auto records = Content::ParseCsv(text, path);
+  if (!records) return std::unexpected(records.error());
+  auto rows = Content::ReadTable(spec, text, path);
+  if (!rows) return std::unexpected(rows.error());
+  return Table{.path = std::move(path),
+               .spec = &spec,
+               .records = std::move(*records),
+               .rows = std::move(*rows)};
+}
+
 std::expected<std::vector<Table>, std::string> LoadTables(
     const fs::path& root) {
   std::map<std::string, const Content::TableSpec*> specs;
-  for (const auto table : Content::kZoneTables) {
+  for (const auto table : Content::kPublishedZoneTables) {
     specs.emplace(Content::ZoneTablePath(table),
                   &Content::ZoneTableSpec(table));
   }
@@ -132,19 +149,47 @@ std::expected<std::vector<Table>, std::string> LoadTables(
     auto present = Present(root / Platform::Utf8Path(path));
     if (!present) return std::unexpected(present.error());
     if (!*present) continue;
-    auto bytes = ReadFileBytes(root / Platform::Utf8Path(path));
-    if (!bytes) return std::unexpected(bytes.error());
-    const std::string text = TextOf(*bytes);
-    auto records = Content::ParseCsv(text, path);
-    if (!records) return std::unexpected(records.error());
-    auto rows = Content::ReadTable(*spec, text, path);
-    if (!rows) return std::unexpected(rows.error());
-    tables.push_back({.path = path,
-                      .spec = spec,
-                      .records = std::move(*records),
-                      .rows = std::move(*rows)});
+    auto text = ReadText(root, path);
+    if (!text) return std::unexpected(text.error());
+    auto parsed = ParseTable(path, *spec, *text);
+    if (!parsed) return std::unexpected(parsed.error());
+    tables.push_back(*std::move(parsed));
   }
   return tables;
+}
+
+struct Templates {
+  Table enemies;
+  Table parts;
+};
+
+// The source zones' enemy templates and their equipment parts, decoded from
+// the disc as the enemy import reads them; none without zone sources. They
+// name the enemies, kinds and archetypes; they are not published (#199).
+std::expected<std::optional<Templates>, std::string> LoadTemplates(
+    const fs::path& root, const RunStart& run) {
+  if (std::ranges::none_of(run.entries, [](const auto& entry) {
+        return entry.path.ends_with(Content::kZndExtension);
+      })) {
+    return std::nullopt;
+  }
+  auto zones = ReadSourceZoneTemplates(root, run.entries);
+  if (!zones) return std::unexpected(zones.error());
+  // The limbs name their actions from the action catalog.
+  auto text = Content::FormatZoneTables(
+      *zones, [&root](std::string_view path) { return ReadText(root, path); });
+  if (!text) return std::unexpected(text.error());
+  const auto parse =
+      [&text](Content::ZoneTable table) -> std::expected<Table, std::string> {
+    return ParseTable(Content::ZoneTablePath(table),
+                      Content::ZoneTableSpec(table),
+                      text->at(static_cast<std::size_t>(table)));
+  };
+  auto enemies = parse(Content::ZoneTable::kEnemies);
+  if (!enemies) return std::unexpected(enemies.error());
+  auto parts = parse(Content::ZoneTable::kParts);
+  if (!parts) return std::unexpected(parts.error());
+  return Templates{.enemies = *std::move(enemies), .parts = *std::move(parts)};
 }
 
 std::expected<std::string, std::string> NameCell(const Table& table,
@@ -165,20 +210,11 @@ std::expected<std::string, std::string> NameCell(const Table& table,
   return name;
 }
 
-// The labels a body model's bone carries (ShpBone tag and limb_ids).
-struct BoneLabels {
-  std::int64_t tag = 0;
-  std::int64_t limb_ids = 0;
-};
-
 struct LabelIndex {
   std::vector<std::string> items;
-  std::vector<std::string> limb_names;
-  std::map<std::string, std::string, std::less<>> enemies;
   std::map<std::string, std::string, std::less<>> enemy_archetypes;
   // Each enemy kind's first template name, in table order.
   std::map<std::string, std::string, std::less<>> kinds;
-  std::map<std::string, std::vector<BoneLabels>, std::less<>> bodies;
   std::map<std::string, std::string, std::less<>> results;
   // Each named room's area-map name, by room id.
   std::map<std::string, std::string, std::less<>> rooms;
@@ -195,29 +231,6 @@ struct LabelIndex {
       if (!name.empty()) return name;
     }
     return std::format("Item {}", id);
-  }
-  std::string Enemy(std::string_view id) const {
-    const auto found = enemies.find(id);
-    return found == enemies.end() ? std::string(id) : found->second;
-  }
-  // The name the target labels show for `enemy`'s limb, as the spawn picks
-  // it: the tag of the first body bone whose low limb nibble is the limb
-  // plus 1. Empty when the body or the names are unknown.
-  // decomp: func_80076784 (src/BATTLE/BATTLE.PRG/146C.c:5941)
-  std::string LimbName(std::string_view enemy, std::int64_t limb) const {
-    const auto archetype = enemy_archetypes.find(enemy);
-    if (archetype == enemy_archetypes.end()) return {};
-    const auto body = bodies.find(archetype->second);
-    if (body == bodies.end()) return {};
-    const auto bone =
-        std::ranges::find(body->second, limb + 1, [](const BoneLabels& labels) {
-          return labels.limb_ids & kLowLimbMask;
-        });
-    if (bone == body->second.end() || bone->tag < 0 ||
-        static_cast<std::uint64_t>(bone->tag) >= limb_names.size()) {
-      return {};
-    }
-    return limb_names.at(static_cast<std::size_t>(bone->tag));
   }
   std::string Result(std::string_view id) const {
     const auto found = results.find(id);
@@ -255,21 +268,6 @@ std::uint32_t ReadPointer(std::span<const std::byte> data, std::size_t at) {
   return word;
 }
 
-Check LoadLimbNames(const fs::path& root, const RunStart& run,
-                    LabelIndex& names) {
-  if (std::ranges::find(run.entries, kBattleProgramPath,
-                        &Content::DataStore::Entry::path) ==
-      run.entries.end()) {
-    return {};
-  }
-  auto source = ReadSource(root, kBattleProgramPath);
-  if (!source) return std::unexpected(source.error());
-  auto loaded = ReadLimbDisplayNames(*source);
-  if (!loaded) return std::unexpected(loaded.error());
-  names.limb_names = std::move(*loaded);
-  return {};
-}
-
 Check IndexWorld(const fs::path& root, const RunStart& run, LabelIndex& names) {
   auto rooms = ReadRoomIdentities(root, run.entries);
   if (!rooms) return std::unexpected(rooms.error());
@@ -289,53 +287,49 @@ Check IndexWorld(const fs::path& root, const RunStart& run, LabelIndex& names) {
   return {};
 }
 
-Check IndexEnemies(std::span<const Table> tables, LabelIndex& names) {
-  for (const Table& table : tables) {
-    if (table.spec->name != kEnemies) continue;
-    for (std::size_t row = 0; row < table.rows.size(); ++row) {
-      auto name = NameCell(table, row, "name");
-      if (!name) return std::unexpected(name.error());
-      auto weapon = NameCell(table, row, "weapon_name");
-      if (!weapon) return std::unexpected(weapon.error());
-      const std::string& id = table.Cell(row, "id");
-      const std::string& archetype = table.Cell(row, "archetype");
-      names.enemies[id] = name->empty() ? id : *name;
-      names.enemy_archetypes[id] = archetype;
-      if (!name->empty()) {
-        names.kinds.try_emplace(table.Cell(row, "kind"), *name);
-        names.ids[archetype].insert(*name);
-      }
-      if (!weapon->empty()) names.weapons[archetype].insert(*weapon);
+Check IndexEnemies(const Table& table, LabelIndex& names) {
+  for (std::size_t row = 0; row < table.rows.size(); ++row) {
+    auto name = NameCell(table, row, "name");
+    if (!name) return std::unexpected(name.error());
+    auto weapon = NameCell(table, row, "weapon_name");
+    if (!weapon) return std::unexpected(weapon.error());
+    const std::string& id = table.Cell(row, "id");
+    const std::string& archetype = table.Cell(row, "archetype");
+    names.enemy_archetypes[id] = archetype;
+    if (!name->empty()) {
+      names.kinds.try_emplace(table.Cell(row, "kind"), *name);
+      names.ids[archetype].insert(*name);
     }
+    if (!weapon->empty()) names.weapons[archetype].insert(*weapon);
   }
   return {};
 }
 
-void IndexItems(std::span<const Table> tables, LabelIndex& names) {
+void IndexParts(const Table& table, LabelIndex& names) {
+  for (std::size_t row = 0; row < table.rows.size(); ++row) {
+    const auto owner = names.enemy_archetypes.find(table.Cell(row, "enemy"));
+    if (owner == names.enemy_archetypes.end()) continue;
+    const std::string& part = table.Cell(row, "part");
+    if (part == "shield.base") {
+      names.shields[owner->second].insert(
+          names.Item(table.Number(row, "item_id")));
+    } else if (part == "weapon.blade") {
+      names.weapons[owner->second].insert(
+          names.Item(table.Number(row, "item_id")));
+    }
+  }
+}
+
+void IndexResults(std::span<const Table> tables, LabelIndex& names) {
   constexpr std::int64_t kEquipmentItemBase = 126;
   for (const Table& table : tables) {
-    if (table.spec->name.ends_with("-results")) {
-      const bool blade = table.spec->name == "combination-blade-results";
-      for (std::size_t row = 0; row < table.rows.size(); ++row) {
-        const auto legacy = table.Number(row, "legacy_id");
-        names.results[table.Cell(row, "id")] =
-            legacy == 0 ? "Empty result"
-                        : names.Item(legacy + (blade ? 0 : kEquipmentItemBase));
-      }
-    } else if (table.spec->name == kParts) {
-      for (std::size_t row = 0; row < table.rows.size(); ++row) {
-        const auto owner =
-            names.enemy_archetypes.find(table.Cell(row, "enemy"));
-        if (owner == names.enemy_archetypes.end()) continue;
-        const std::string& part = table.Cell(row, "part");
-        if (part == "shield.base") {
-          names.shields[owner->second].insert(
-              names.Item(table.Number(row, "item_id")));
-        } else if (part == "weapon.blade") {
-          names.weapons[owner->second].insert(
-              names.Item(table.Number(row, "item_id")));
-        }
-      }
+    if (!table.spec->name.ends_with("-results")) continue;
+    const bool blade = table.spec->name == "combination-blade-results";
+    for (std::size_t row = 0; row < table.rows.size(); ++row) {
+      const auto legacy = table.Number(row, "legacy_id");
+      names.results[table.Cell(row, "id")] =
+          legacy == 0 ? "Empty result"
+                      : names.Item(legacy + (blade ? 0 : kEquipmentItemBase));
     }
   }
 }
@@ -367,81 +361,9 @@ void BindNames(const Json& document, std::string_view member,
   }
 }
 
-// The bone labels of the glTF model `path`, or none when it has no bones.
-std::expected<std::vector<BoneLabels>, std::string> ModelBones(
-    const fs::path& root, const std::string& path) {
-  auto present = Present(root / Platform::Utf8Path(path));
-  if (!present) return std::unexpected(present.error());
-  if (!*present) return std::vector<BoneLabels>{};
-  auto json = ReadJson(root, path);
-  if (!json) return std::unexpected(json.error());
-  const Json* bones = &*json;
-  for (const std::string_view key : {"asset", "extras", "vs", "bones"}) {
-    if (!bones->is_object()) return std::vector<BoneLabels>{};
-    const auto found = bones->find(std::string(key));
-    if (found == bones->end()) return std::vector<BoneLabels>{};
-    bones = &*found;
-  }
-  std::vector<BoneLabels> labels;
-  if (!bones->is_array()) return labels;
-  for (const Json& bone : *bones) {
-    const auto integer =
-        [&bone](std::string_view key) -> std::optional<std::int64_t> {
-      if (!bone.is_object()) return std::nullopt;
-      const auto found = bone.find(std::string(key));
-      if (found == bone.end() || !found->is_number_integer()) {
-        return std::nullopt;
-      }
-      return found->get<std::int64_t>();
-    };
-    const auto tag = integer("tag");
-    const auto limb_ids = integer("limb_ids");
-    if (!tag || !limb_ids) {
-      return std::unexpected(
-          std::format("{}: a bone's tag or limb_ids is not an integer", path));
-    }
-    labels.push_back({.tag = *tag, .limb_ids = *limb_ids});
-  }
-  return labels;
-}
-
-using ModelFiles = std::map<std::string, std::string, std::less<>>;
-using BoneCache = std::map<std::string, std::vector<BoneLabels>, std::less<>>;
-
-// Indexes the bones of `archetype`'s body model, which the archetype names
-// by model id or by its own file beside `file`.
-Check IndexBody(const fs::path& root, const Json& document,
-                std::string_view file, std::string_view archetype,
-                const ModelFiles& models, BoneCache& cache, LabelIndex& names) {
-  const auto body = document.find("body");
-  if (body == document.end() || !body->is_object()) return {};
-  std::string path = ModelFile(*body, file);
-  if (path.empty()) {
-    const auto model = models.find(StringMember(*body, "model"));
-    if (model == models.end()) return {};
-    path = model->second;
-  }
-  auto cached = cache.find(path);
-  if (cached == cache.end()) {
-    auto bones = ModelBones(root, path);
-    if (!bones) return std::unexpected(bones.error());
-    cached = cache.emplace(path, std::move(*bones)).first;
-  }
-  names.bodies[std::string(archetype)] = cached->second;
-  return {};
-}
-
 Check IndexArchetypes(const fs::path& root,
                       const Content::ConversionManifest& manifest,
                       LabelIndex& names) {
-  ModelFiles models;
-  for (const auto& output : manifest.outputs) {
-    const auto gltf = std::ranges::find_if(
-        output.files,
-        [](const std::string& file) { return file.ends_with(".gltf"); });
-    if (gltf != output.files.end()) models.try_emplace(output.id, *gltf);
-  }
-  BoneCache cache;
   for (const auto& output : manifest.outputs) {
     if (output.converter != Content::kZudArchetypeConverterName) continue;
     for (const std::string& file : output.files) {
@@ -454,11 +376,6 @@ Check IndexArchetypes(const fs::path& root,
       BindNames(*json, "body", names.ids[output.id], file, names);
       BindNames(*json, "weapon", names.weapons[output.id], file, names);
       BindNames(*json, "shield", names.shields[output.id], file, names);
-      if (auto body =
-              IndexBody(root, *json, file, output.id, models, cache, names);
-          !body) {
-        return body;
-      }
     }
   }
   for (const auto& output : manifest.outputs) {
@@ -484,21 +401,6 @@ std::string Material(std::int64_t id) {
 std::string RowLabel(const Table& table, std::size_t row,
                      const LabelIndex& names) {
   const std::string_view kind = table.spec->name;
-  if (kind == kEnemies) return names.Enemy(table.Cell(row, "id"));
-  if (kind == kLimbs) {
-    const std::string& enemy = table.Cell(row, "enemy");
-    const std::int64_t limb = table.Number(row, "limb");
-    std::string label = std::format("{} - limb {}", names.Enemy(enemy), limb);
-    if (const std::string part = names.LimbName(enemy, limb); !part.empty()) {
-      label += std::format(" ({})", part);
-    }
-    return label;
-  }
-  if (kind == kParts) {
-    return std::format("{} - {}: {}", names.Enemy(table.Cell(row, "enemy")),
-                       table.Cell(row, "part"),
-                       names.Item(table.Number(row, "item_id")));
-  }
   if (kind == "zones") return names.Zone(table.Cell(row, "id"));
   if (kind == "zone-rooms") return names.Room(table.Cell(row, "room"));
   if (kind == "zone-textures") return "Texture " + table.Cell(row, "image");
@@ -529,15 +431,10 @@ std::string RowLabel(const Table& table, std::size_t row,
 }
 
 // The caption earlier versions generated for a row whose RowLabel has since
-// changed (material rules once showed category numbers, limbs no body part,
-// rooms no area-map name, zones their file's id), or empty.
-std::string RetiredRowLabel(const Table& table, std::size_t row,
-                            const LabelIndex& names) {
+// changed (material rules once showed category numbers, rooms no area-map
+// name, zones their file's id), or empty.
+std::string RetiredRowLabel(const Table& table, std::size_t row) {
   const std::string_view kind = table.spec->name;
-  if (kind == kLimbs) {
-    return std::format("{} - limb {}", names.Enemy(table.Cell(row, "enemy")),
-                       table.Number(row, "limb"));
-  }
   if (kind == "zone-rooms") return "Room " + table.Cell(row, "room");
   if (kind == "zones") {
     return "Zone " + Content::LegacyZoneId(static_cast<std::uint32_t>(
@@ -588,7 +485,7 @@ Check LabelTable(const fs::path& root, const Table& table,
         labeled && !refresh ? cells.at(label_at) : RowLabel(table, row, names);
     // A generated caption of an older version is not an owner edit.
     if (labeled && !refresh) {
-      const std::string retired = RetiredRowLabel(table, row, names);
+      const std::string retired = RetiredRowLabel(table, row);
       if (!retired.empty() && label == retired) {
         label = RowLabel(table, row, names);
       }
@@ -961,16 +858,18 @@ std::expected<AssetLabelReport, std::string> LabelNativeAssets(
   if (auto items = LoadItemNames(root, run, names); !items) {
     return std::unexpected(items.error());
   }
-  if (auto limbs = LoadLimbNames(root, run, names); !limbs) {
-    return std::unexpected(limbs.error());
-  }
   if (auto rooms = IndexWorld(root, run, names); !rooms) {
     return std::unexpected(rooms.error());
   }
-  if (auto enemies = IndexEnemies(*tables, names); !enemies) {
-    return std::unexpected(enemies.error());
+  auto templates = LoadTemplates(root, run);
+  if (!templates) return std::unexpected(templates.error());
+  if (*templates) {
+    if (auto enemies = IndexEnemies((*templates)->enemies, names); !enemies) {
+      return std::unexpected(enemies.error());
+    }
+    IndexParts((*templates)->parts, names);
   }
-  IndexItems(*tables, names);
+  IndexResults(*tables, names);
   if (auto archetypes = IndexArchetypes(root, run.previous, names);
       !archetypes) {
     return std::unexpected(archetypes.error());

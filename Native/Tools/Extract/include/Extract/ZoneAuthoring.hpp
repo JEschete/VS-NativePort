@@ -15,10 +15,13 @@ struct ZoneAuthoringReport {
   std::size_t resigned_values = 0;
   std::size_t decoded_texts = 0;
   std::size_t written = 0;
+  std::size_t removed = 0;  // retired enemy template tables and schemas
 };
 
 // Upgrades existing native zone tables without reconverting source assets or
-// replacing authored values. The converter version is published last.
+// replacing authored values, and deletes the enemy template tables older
+// versions published (#199). The converter version is published before the
+// retired files are deleted.
 [[nodiscard]] std::expected<ZoneAuthoringReport, std::string>
 UpgradeZoneAuthoring(const std::filesystem::path& root);
 

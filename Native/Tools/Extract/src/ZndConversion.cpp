@@ -174,7 +174,7 @@ std::expected<std::vector<std::byte>, std::string> TextureBytesOf(
 
 std::vector<std::string> TableFiles() {
   std::vector<std::string> files;
-  for (const ZoneTable table : Content::kZoneTables) {
+  for (const ZoneTable table : Content::kPublishedZoneTables) {
     files.push_back(Content::ZoneTablePath(table));
     files.push_back(Content::ZoneTableSchemaPath(table));
   }
@@ -456,7 +456,7 @@ std::expected<void, std::string> WriteZones(
   if (zones.empty()) return {};
   std::map<std::string, std::vector<std::pair<std::string, std::string>>>
       by_directory;
-  for (const ZoneTable table : Content::kZoneTables) {
+  for (const ZoneTable table : Content::kPublishedZoneTables) {
     const std::string csv = Content::ZoneTablePath(table);
     const std::string schema = Content::ZoneTableSchemaPath(table);
     const std::string directory = csv.substr(0, csv.rfind('/'));
@@ -624,7 +624,8 @@ std::expected<Content::ZoneTableText, std::string> CheckedZoneTables(
           }
         }
         return read_catalog(path);
-      });
+      },
+      Content::ZoneTableScope::kTemplates);
   if (!read_back) return std::unexpected(read_back.error());
   if (*read_back != records) {
     return std::unexpected("the zone tables do not read back to their zones");
@@ -745,6 +746,45 @@ DecodeZoneEnemyRecords(std::string_view source, const Content::ZndFile& zone,
                        .data = enemy.data});
   }
   return records;
+}
+
+std::expected<std::vector<ZoneRecord>, std::string> ReadSourceZoneTemplates(
+    const fs::path& root, std::span<const DataStore::Entry> entries) {
+  const auto identities = ReadZoneIdentities(root, entries);
+  if (!identities) return std::unexpected(identities.error());
+  std::vector<ZoneRecord> zones;
+  for (const auto& entry : entries) {
+    if (entry.form != kRawForm ||
+        !entry.path.ends_with(Content::kZndExtension)) {
+      continue;
+    }
+    const auto number = Content::ZoneFileNumber(entry.path);
+    const auto identity =
+        number ? identities->find(*number) : identities->end();
+    if (identity == identities->end()) {
+      return std::unexpected(
+          std::format("{} is not a named MAP/ZONE<number>.ZND", entry.path));
+    }
+    auto source = ReadSource(root, entry.path);
+    if (!source) return std::unexpected(source.error());
+    auto zone = Content::DecodeZndFile(source->bytes);
+    if (!zone) {
+      return std::unexpected(std::format("{}: {}", entry.path, zone.error()));
+    }
+    auto enemies = DecodeZoneEnemyRecords(entry.path, *zone, entries);
+    if (!enemies) return std::unexpected(enemies.error());
+    zones.push_back({.id = identity->second.id,
+                     .legacy_zone = *number,
+                     .dummy = identity->second.dummy,
+                     .music_id = zone->music_id,
+                     .music = {},
+                     .wave_bank = {},
+                     .rooms = {},
+                     .textures = {},
+                     .enemies = *std::move(enemies)});
+  }
+  std::ranges::sort(zones, {}, &ZoneRecord::id);
+  return zones;
 }
 
 std::expected<ConvertedZone, std::string> ConvertZone(

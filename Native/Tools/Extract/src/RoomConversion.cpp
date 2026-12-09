@@ -100,7 +100,8 @@ Result<Catalogs> LoadCatalogs(const fs::path& root,
                               const ConversionManifest& previous) {
   Catalogs catalogs;
   auto zones = Content::ReadZoneTables(
-      [&root](std::string_view path) { return ReadText(root, path); });
+      [&root](std::string_view path) { return ReadText(root, path); },
+      Content::ZoneTableScope::kPublished);
   if (!zones) {
     return std::unexpected(std::format(
         "the zone tables: {} (convert the zones first)", zones.error()));

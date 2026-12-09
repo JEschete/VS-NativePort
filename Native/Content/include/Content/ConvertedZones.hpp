@@ -20,10 +20,10 @@
 // Converted zones the room loader reads in place of MAP\ZONE*.ZND
 // (ASSET_PIPELINE.md §6.9, #517, #199): the zone and enemy tables
 // (ZoneTables.hpp) and each zone's texture images. The loader reads a zone's
-// records (LoadLiveZone); the rebuild into the zone file's exact bytes is a
-// preservation check. The rows name files by id; each file's sector and read
-// size come from the extracted disc files as they are now, so a room or
-// archetype that changes size moves with its file. Loading never converts.
+// records (LoadLiveZone), never a rebuilt zone file. The rows name files by
+// id; each file's sector and read size come from the extracted disc files as
+// they are now, so a room that changes size moves with its file. Loading
+// never converts.
 namespace VS::Content {
 
 // A zone texture's image: image.map.zone009.00 is the first TIM of
@@ -78,9 +78,10 @@ struct ZoneFileResolver {
 
 using SharedZoneRecords = std::shared_ptr<const std::vector<ZoneRecord>>;
 
-// The zone tables under `store`'s root. Reuses immutable records only when
-// the captured CSV contents (including the action catalog) are identical;
-// a changed snapshot is validated before replacing the cached records.
+// The published zone tables under `store`'s root (their zones hold no
+// enemies). Reuses immutable records only when the captured CSV contents are
+// identical; a changed snapshot is validated before replacing the cached
+// records.
 [[nodiscard]] std::expected<SharedZoneRecords, std::string>
 LoadConvertedZoneTables(const DataStore& store);
 
@@ -90,12 +91,6 @@ LoadConvertedZoneTables(const DataStore& store);
 // a zone the tables lack and a slot the zone lacks or leaves empty.
 [[nodiscard]] std::expected<std::string, std::string> ZoneSlotRoomId(
     const DataStore& store, std::uint32_t zone, std::size_t slot);
-
-// The zone file's bytes rebuilt from the znd-tables output of the extracted
-// zone file starting at `lba`. The tables are read once while their files are
-// unchanged. Preservation checks only: the room loader reads LoadLiveZone.
-[[nodiscard]] std::expected<std::vector<std::byte>, std::string>
-LoadConvertedZone(const DataStore& store, std::uint32_t lba);
 
 // The audio a zone plays as indices of the audio catalog's tables: its
 // music table entry (0 for none, as the game numbers no music) and the

@@ -2,9 +2,9 @@
 
 ## Current state
 
-The latest CI-verified revision is `d09eb7afa` (milestone M4b-1 of
+The latest CI-verified revision is `540ed9c3d` (milestone M4c-1 of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199)). The commit that
-carries this handoff adds M4b-2; its evidence and CI are on #199. The owner
+carries this handoff adds M4c-2; its evidence and CI are on #199. The owner
 authorized work through closure of #199, which remains open. Milestones follow
 the [adopted design](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7533870481).
 
@@ -32,19 +32,22 @@ the [adopted design](https://github.com/JEschete/VS-NativePort/issues/199#issuec
   (version 20, upgraded in place from `music_id`). Zone loading resolves them
   through the asset catalog (`Content::ZoneAudioOf`) and refuses a missing or
   wrong-table asset; `music_id` stays the number scripts compare.
+- **M4c.** The zone-enemies, -limbs and -parts tables are import-only
+  (version 21): `Extract::ReadSourceZoneTemplates` decodes them from the zone
+  files, the converter still refuses any zone whose tables and templates do
+  not rebuild it byte for byte, and the authoring upgrade deletes the
+  published copies and their schemas. Zones, zone rooms, zone textures and
+  enemy kinds stay published.
 
 ## Next step
 
-1. **M4c.** Stop publishing the zone-enemies, -limbs and -parts tables; keep
-   the byte-exact ZND rebuild (`LoadConvertedZone`) as an offline test. The
-   unused vs.zone v1 JSON format is already deleted.
-2. **M6.** Kills, the bestiary, AI, saves and transitions use the catalog
+1. **M6.** Kills, the bestiary, AI, saves and transitions use the catalog
    identity ([#573](https://github.com/JEschete/VS-NativePort/issues/573)).
-3. **M7.** Fight a native variant outside its source zone in a controller
+2. **M7.** Fight a native variant outside its source zone in a controller
    replay. A placement with no template slot (`kRoomNoTemplateSlot`) is still
    refused by `SpawnEnemyPlacement`.
-4. **M8.** Verify determinism and invalidation.
-5. **M9.** Run the full gates, post the closing evidence and close #199.
+3. **M8.** Verify determinism and invalidation.
+4. **M9.** Run the full gates, post the closing evidence and close #199.
 
 ## Open limits
 

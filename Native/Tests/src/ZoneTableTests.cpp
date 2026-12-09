@@ -43,6 +43,11 @@ std::string& TextOf(Texts& texts, ZoneTable table) {
   return texts.at(static_cast<std::size_t>(table));
 }
 
+// Reads every table, templates included, as the converter's read-back does.
+auto ReadTemplates(const content::ZoneTableReader& read) {
+  return content::ReadZoneTables(read, content::ZoneTableScope::kTemplates);
+}
+
 // Reads the synthetic action catalog and nothing else.
 content::ZoneTableReader ActionReader() {
   return [](std::string_view path) -> std::expected<std::string, std::string> {
@@ -190,7 +195,7 @@ std::vector<content::ZoneRecord> SourceEnemyZones(
 }
 
 std::vector<content::ZoneRecord> ReadBack(const Texts& texts) {
-  auto zones = content::ReadZoneTables(ReaderOf(texts));
+  auto zones = ReadTemplates(ReaderOf(texts));
   INFO(ErrorOf(zones));
   REQUIRE(zones.has_value());
   return *std::move(zones);
@@ -446,7 +451,7 @@ TEST_CASE("Direct enemy fields preserve every original source template",
     if (path == content::kActionsPath) return read(path);
     return ReaderOf(texts)(path);
   };
-  CHECK(Required(content::ReadZoneTables(reload)) == zones);
+  CHECK(Required(ReadTemplates(reload)) == zones);
 }
 
 TEST_CASE("Zone table edits reach the rebuilt template",
@@ -502,32 +507,32 @@ TEST_CASE("Zone tables name the row at fault", "[content-tables][znd]") {
     CAPTURE(refused.error);
     Texts texts = SampleTexts();
     Edit(texts, refused.table, refused.from, refused.to);
-    CHECK(ErrorOf(content::ReadZoneTables(ReaderOf(texts))) == refused.error);
+    CHECK(ErrorOf(ReadTemplates(ReaderOf(texts))) == refused.error);
   }
 
   // A name must fit its slot with its E7 and be valid game text markup.
   Texts texts = SampleTexts();
   const std::string long_name(24, 'x');
   Edit(texts, ZoneTable::kEnemies, ",Aa 1,", "," + long_name + ",");
-  CHECK(ErrorOf(content::ReadZoneTables(ReaderOf(texts))) ==
+  CHECK(ErrorOf(ReadTemplates(ReaderOf(texts))) ==
         "catalogs/enemies/zone-enemies.csv:2: column 'name': '" + long_name +
             "': encodes to 25 bytes with its E7; a name holds 24");
   texts = SampleTexts();
   Edit(texts, ZoneTable::kEnemies, ",Aa 1,", ",Aa {nope},");
-  CHECK(ErrorOf(content::ReadZoneTables(ReaderOf(texts)))
+  CHECK(ErrorOf(ReadTemplates(ReaderOf(texts)))
             .ends_with("(in its markup 'Aa{spacing:6}{nope}')"));
 
   // A kind is a row of the kinds table, whose numbers are distinct.
   texts = SampleTexts();
   SetCell(texts, ZoneTable::kEnemies, 1, "kind", "enemy-kind.none");
-  CHECK(ErrorOf(content::ReadZoneTables(ReaderOf(texts))) ==
+  CHECK(ErrorOf(ReadTemplates(ReaderOf(texts))) ==
         "catalogs/enemies/zone-enemies.csv:2: column 'kind': no kind "
         "'enemy-kind.none' in catalogs/enemies/enemy-kinds.csv");
   texts = SampleTexts();
   const auto first = CellOf(texts, ZoneTable::kKinds, 1, "id");
   const auto number = CellOf(texts, ZoneTable::kKinds, 1, "legacy_id");
   SetCell(texts, ZoneTable::kKinds, 2, "legacy_id", number);
-  CHECK(ErrorOf(content::ReadZoneTables(ReaderOf(texts))) ==
+  CHECK(ErrorOf(ReadTemplates(ReaderOf(texts))) ==
         std::format("catalogs/enemies/enemy-kinds.csv:3: column 'legacy_id': "
                     "{} also names kind {}",
                     first, number));
@@ -714,7 +719,7 @@ TEST_CASE("Gem effect codes no code reads are refused",
           "[zone-authoring][content-tables][znd]") {
   for (const std::string_view unread : {"10", "15", "17", "20", "22"}) {
     const auto refused = WithBladeGem(unread);
-    const auto read = content::ReadZoneTables(ReaderOf(refused));
+    const auto read = ReadTemplates(ReaderOf(refused));
     REQUIRE_FALSE(read.has_value());
     CHECK(read.error().contains("column 'gem_effects'"));
   }
@@ -763,7 +768,7 @@ TEST_CASE("A category from another part's list is refused",
     CAPTURE(row, cell);
     Texts refused = SampleTexts();
     SetCell(refused, ZoneTable::kParts, row, "category", cell);
-    const auto read = content::ReadZoneTables(ReaderOf(refused));
+    const auto read = ReadTemplates(ReaderOf(refused));
     REQUIRE_FALSE(read.has_value());
     CHECK(read.error().contains("column 'category'"));
   }
@@ -775,7 +780,7 @@ TEST_CASE(
   auto zones = SampleZones();
   zones[0].enemies[0].data[3] = std::byte{0xFF};
   const auto texts = Formatted(zones);
-  const auto read = content::ReadZoneTables(ReaderOf(texts));
+  const auto read = ReadTemplates(ReaderOf(texts));
   REQUIRE_FALSE(read.has_value());
   CHECK(read.error().contains("column 'enemy_class'"));
   content::ZndFile source;
@@ -906,8 +911,8 @@ TEST_CASE("Named movement edits preserve the selected capability bits",
   expected[0].enemies[0].data[0x26] = std::byte{0x80};
   CHECK(ReadBack(texts) == expected);
   SetCell(texts, ZoneTable::kEnemies, 1, "gait_class", "flying");
-  CHECK(ErrorOf(content::ReadZoneTables(ReaderOf(texts)))
-            .contains("column 'gait_class'"));
+  CHECK(
+      ErrorOf(ReadTemplates(ReaderOf(texts))).contains("column 'gait_class'"));
 }
 
 TEST_CASE("Every movement capability combination remains exactly preservable",
@@ -1188,7 +1193,7 @@ TEST_CASE("Limb action slots name actions from the action catalog",
   expected[0].enemies[0].data[0x238 + 0x10] = std::byte{7};
   CHECK(ReadBack(texts) == expected);
   SetCell(texts, ZoneTable::kLimbs, 1, "action_1", "action.nothing");
-  CHECK(ErrorOf(content::ReadZoneTables(ReaderOf(texts))) ==
+  CHECK(ErrorOf(ReadTemplates(ReaderOf(texts))) ==
         "catalogs/enemies/zone-enemy-limbs.csv:2: column 'action_1': no "
         "action 'action.nothing' in catalogs/battle/actions.csv");
 }
@@ -1196,7 +1201,7 @@ TEST_CASE("Limb action slots name actions from the action catalog",
 TEST_CASE("Limb actions the action catalog cannot name are refused",
           "[content-tables][znd]") {
   const Texts texts = SampleTexts();
-  CHECK(ErrorOf(content::ReadZoneTables(TablesOnly(texts))) ==
+  CHECK(ErrorOf(ReadTemplates(TablesOnly(texts))) ==
         "naming limb actions: cannot read catalogs/battle/actions.csv");
   CHECK(ErrorOf(content::FormatZoneTables(SampleZones(),
                                           content::ZoneTableReader{})) ==
