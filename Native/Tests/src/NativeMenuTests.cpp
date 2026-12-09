@@ -1226,6 +1226,23 @@ TEST_CASE("Native browsing surfaces filesystem errors on uncached slots",
   REQUIRE(VS::Menu::UpdateLiveLoadMenu(0) == -1);
 }
 
+TEST_CASE("Native load pickers open on the save with the highest generation",
+          "[save-menu]") {
+  MenuFixture fixture;
+  MenuContentFixture content(fixture);
+  auto older = MenuContentFixture::Document();
+  older.state.settings.save_file_generation = 2;
+  content.Store(older, "slot05.vssave");
+  auto newer = MenuContentFixture::Document();
+  newer.state.settings.save_file_generation = 9;
+  content.Store(newer, "slot40.vssave");
+  BeginPicker(VS::Menu::UpdateLiveLoadMenu, 2);
+  CheckSelectedSlot(40);
+  CHECK(Screen().files[1].status == Save::FileStatus::kValid);
+  Buttons(VS::Input::Cross);
+  REQUIRE(VS::Menu::UpdateLiveLoadMenu(0) == -1);
+}
+
 TEST_CASE(
     "Native cached load consent rejects changed content and recovery status",
     "[save-menu]") {

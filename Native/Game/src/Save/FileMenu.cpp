@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <limits>
 #include <string>
 #include <string_view>
@@ -80,6 +81,30 @@ void ReadFiles(FileMenu& menu, FileMenuHost& host) {
   PickStatus(menu, host);
 }
 
+// Load lists open on the original's newest save (Save::MemoryCard
+// NewestSaveSlot): the first save with the highest generation above zero, or
+// the first slot when there is none.
+int NewestSlot(FileMenuHost& host) {
+  std::uint32_t newest = 0;
+  int newest_slot = 0;
+  for (int slot = 0; slot < kFileSlotCount; ++slot) {
+    const auto generation = host.SaveGeneration(slot);
+    if (generation && newest < *generation) {
+      newest = *generation;
+      newest_slot = slot;
+    }
+  }
+  return newest_slot;
+}
+
+// Save and container lists keep the slot last loaded or saved: the file the
+// original's save list finds for the current game (FindMatchingSaveSlot).
+int StartSlot(const FileMenuSession& session, FileMenuHost& host,
+              const Request& request) {
+  if (!request.save && !request.select_container) return NewestSlot(host);
+  return std::clamp(session.last_slot, 0, kFileSlotCount - 1);
+}
+
 void Begin(FileMenuSession& session, FileMenuHost& host, const Request& request,
            int init) {
   auto& menu = session.menu;
@@ -89,10 +114,10 @@ void Begin(FileMenuSession& session, FileMenuHost& host, const Request& request,
   menu.save = request.save;
   menu.container = request.save && init == kContainerSaveInit;
   menu.select_container = request.select_container;
-  const int last = std::clamp(session.last_slot, 0, kFileSlotCount - 1);
-  menu.first_slot = std::clamp(last - 1, 0, kFileSlotCount - kFileRows);
-  menu.row = last - menu.first_slot;
   host.BeginScreen(menu.screen);
+  const int start = StartSlot(session, host, request);
+  menu.first_slot = std::clamp(start - 1, 0, kFileSlotCount - kFileRows);
+  menu.row = start - menu.first_slot;
   host.ShowStatus(menu.screen, kReading);
   if (const auto error = host.TakeResumeError()) {
     Notice(menu, host, "text.save.resume-failed", *error,
