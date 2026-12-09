@@ -536,6 +536,85 @@ TEST_CASE("Room conversion reads each room back with its enemies bound",
   CHECK(content::LoadConvertedRoom(store, kPlaceholderId).has_value());
 }
 
+namespace {
+
+// Writes enemy-imports.csv with zone 1's template naming `enemy`, and with
+// `other_zone` a zone 2 row no room binds.
+void WriteEnemyImports(const ModelRoot& root, std::string_view enemy,
+                       bool other_zone) {
+  std::vector<std::vector<std::string>> rows{
+      {"enemy-import.map.zone001.0", std::string(enemy), "MAP/ZONE001.ZND",
+       std::string(64, 'a'), "1", "0", "0", "1", "1", "0"}};
+  if (other_zone) {
+    rows.push_back({"enemy-import.map.zone002.0", "enemy.other",
+                    "MAP/ZONE002.ZND", std::string(64, 'b'), "2", "0", "0", "1",
+                    "1", "0"});
+  }
+  VS::test_support::WriteTestFile(
+      root.Root(), content::kEnemyImportsPath,
+      content::FormatTable(content::EnemyImportTableSpec(), rows));
+}
+
+// The enemy the room's first placement names.
+std::string PlacedEnemy(const ModelRoot& root) {
+  return ReadJson(root,
+                  std::format("{}/{}", kRoomDirectory, content::kRoomFile))
+      .at("gameplay")
+      .at("placements")
+      .at(0)
+      .at("enemy")
+      .get<std::string>();
+}
+
+// The enemy-imports rows the room's import records.
+content::JsonDocument RecordedEnemyImports(const ModelRoot& root) {
+  return ReadJson(root, std::format("{}/{}", kRoomDirectory,
+                                    content::kRoomImportFile))
+      .at("enemy_imports");
+}
+
+}  // namespace
+
+TEST_CASE("A changed enemy-imports row converts its rooms again",
+          "[content-tables][mpd][room]") {
+  const ModelRoot root(EnemySources());
+  ConvertZones(root);
+  WriteEnemyImports(root, "enemy.test-enemy", false);
+  REQUIRE(Convert(root).converted == 2);
+  CHECK(RecordedEnemyImports(root) ==
+        content::JsonDocument{
+            {"enemy-import.map.zone001.0", "enemy.test-enemy"}});
+  // A row the room did not bind leaves it unchanged.
+  WriteEnemyImports(root, "enemy.test-enemy", true);
+  CHECK(Convert(root).unchanged == 2);
+  // Its row naming another enemy binds the room again without --force.
+  WriteEnemyImports(root, "enemy.renamed", true);
+  const auto rebound = Convert(root);
+  CHECK(rebound.converted == 2);
+  CHECK(rebound.unchanged == 0);
+  CHECK(PlacedEnemy(root) == "enemy.renamed");
+  CHECK(RecordedEnemyImports(root) ==
+        content::JsonDocument{{"enemy-import.map.zone001.0", "enemy.renamed"}});
+  CHECK(Convert(root).unchanged == 2);
+}
+
+TEST_CASE("Rooms refuse a run without the enemy-imports row they bound",
+          "[content-tables][mpd][room]") {
+  const ModelRoot root(EnemySources());
+  ConvertZones(root);
+  WriteEnemyImports(root, "enemy.test-enemy", false);
+  REQUIRE(Convert(root).converted == 2);
+  // The run is refused and the last conversion stays.
+  const auto files = RoomFiles(root);
+  const auto manifest = Manifest(root);
+  fs::remove(root.Root() / fs::path(content::kEnemyImportsPath));
+  CHECK_THAT(ErrorOf(extract::ConvertDiscRooms(root.Root(), false)),
+             ContainsSubstring("run VS.Extract enemies first"));
+  CHECK(RoomFiles(root) == files);
+  CHECK(Manifest(root) == manifest);
+  CHECK(PlacedEnemy(root) == "enemy.test-enemy");
+}
+
 TEST_CASE("Converted rooms load in place of their room files",
           "[content-tables][mpd][room]") {
   const ModelRoot root(Sources(SampleZone()));

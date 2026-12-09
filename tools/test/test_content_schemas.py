@@ -1038,9 +1038,16 @@ class RoomImportSchemaTests(SchemaChecks, unittest.TestCase):
     def edits(self) -> dict:
         return {
             "the room schema": lambda d: d.update(schema="vs.room"),
-            "a newer version": lambda d: d.update(schema_version=3),
+            "a newer version": lambda d: d.update(schema_version=4),
+            "the version without enemy imports": lambda d: d.update(
+                schema_version=2
+            ),
             "the version without a fallback code": lambda d: d.update(
                 schema_version=1
+            ),
+            "no enemy imports": lambda d: d.pop("enemy_imports"),
+            "an enemy import naming no enemy": lambda d: d["enemy_imports"].update(
+                {"enemy-import.map.zone025.0": 7}
             ),
             "an uppercase hash": lambda d: d.update(
                 source_sha256=d["source_sha256"].upper()

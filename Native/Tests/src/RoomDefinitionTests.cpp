@@ -410,14 +410,17 @@ TEST_CASE("A room import writes and reads its fixture",
   content::RoomDecoded decoded =
       Required(Decode(Encoded(SampleRoom(), nullptr)));
   decoded.import.geometry.groups.at(1).flag_0200 = true;
+  const content::RoomEnemyBindings bound{
+      {"enemy-import.map.zone025.0", "enemy.mandel"}};
   const content::JsonDocument json =
-      content::RoomImportJson(SampleSource(), decoded.import);
+      content::RoomImportJson(SampleSource(), decoded.import, bound);
   CHECK(json == Fixture("room-import.json"));
   const auto read =
       Required(content::RoomImportOf(Reparsed(json), "import/room.json"));
   CHECK(read.source.source == SampleSource().source);
   CHECK(read.source.source_sha256 == SampleSource().source_sha256);
   CHECK(read.import == decoded.import);
+  CHECK(read.enemy_imports == bound);
 }
 
 TEST_CASE("A room refuses sections no family reads",
@@ -509,7 +512,10 @@ TEST_CASE("The room form refuses malformed documents",
   CHECK(
       ErrorOf(content::RoomJson("Room 25", SampleRoom(), SampleReferences())) ==
       "'Room 25' is not a content id");
+}
 
+TEST_CASE("The room import form refuses malformed documents",
+          "[content-tables][mpd][room]") {
   content::JsonDocument import =
       content::RoomImportJson(SampleSource(), content::RoomImport{});
   import["navigation"] = content::JsonDocument::array();
@@ -518,8 +524,18 @@ TEST_CASE("The room form refuses malformed documents",
   import = content::RoomImportJson(SampleSource(), content::RoomImport{});
   import["schema"] = "vs.room";
   CHECK(ErrorOf(content::RoomImportOf(import, "import")) ==
-        "import is vs.room version 2; this build reads vs.room-import version "
-        "2");
+        "import is vs.room version 3; this build reads vs.room-import version "
+        "3");
+  // Import version 2 did not record the enemy-imports rows the room bound.
+  import = content::RoomImportJson(SampleSource(), content::RoomImport{});
+  import["schema_version"] = 2;
+  CHECK_THAT(ErrorOf(content::RoomImportOf(import, "import")),
+             ContainsSubstring("vs.room-import version 2"));
+  import = content::RoomImportJson(SampleSource(), content::RoomImport{});
+  import["enemy_imports"]["enemy-import.map.zone025.0"] = 7;
+  CHECK(ErrorOf(content::RoomImportOf(import, "import")) ==
+        "import.enemy_imports.enemy-import.map.zone025.0: expected an enemy "
+        "definition id");
   // Import version 1 left the lighting fallback's top byte in the room.
   import = content::RoomImportJson(SampleSource(), content::RoomImport{});
   import["schema_version"] = 1;
@@ -579,7 +595,9 @@ TEST_CASE("Room enemy placements name the enemy their zone template imports",
       content::RoomEnemyPlacement{.enemy = 0});
   const content::RoomReferences references = SampleReferences();
   const auto imports = SampleEnemyImports();
-  REQUIRE(content::BindRoomEnemies(room, references, imports).has_value());
+  CHECK(Required(content::BindRoomEnemies(room, references, imports)) ==
+        content::RoomEnemyBindings{
+            {"enemy-import.map.zone009.0", "enemy.mandel"}});
   const auto json = Required(content::RoomJson(kRoomId, room, references));
   const content::JsonDocument& placed =
       json.at("gameplay").at("placements").at(0);

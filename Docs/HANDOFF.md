@@ -62,9 +62,6 @@ the [adopted design](https://github.com/JEschete/VS-NativePort/issues/199#issuec
   original ZND (`ZoneFileHeader`, raw `CharacterInit`) as its import source.
 - [#592](https://github.com/JEschete/VS-NativePort/issues/592): every process
   that opens data with the enemy catalog revalidates the whole graph.
-- A room's bound `enemy` is not yet a recorded dependency of its
-  `enemy-imports.csv` row; after an identity migration only
-  `VS.Extract rooms <dir> --force` binds the rooms again (M8).
 - The event-music script command (`CommandLoadEventMusic`) reloads zone
   music through `music_id` and the original's wave-bank map, not the zone
   row's assets.

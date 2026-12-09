@@ -354,8 +354,9 @@ TEST_CASE("A converted room refuses an enemy the enemy catalog lacks",
              ContainsSubstring(
                  "placements record 0 places enemy.no-such-enemy, which "
                  "catalogs/enemies/enemies.csv does not define (name an enemy "
-                 "it defines, or reconvert the rooms with VS.Extract rooms "
-                 "<dir> --force, replacing their edits)"));
+                 "it defines, or have its "
+                 "catalogs/enemies/enemy-imports.csv row name one and rerun "
+                 "VS.Extract rooms <dir>, replacing the rooms' edits)"));
   // Without the catalog, the room is refused for it, not for the templates
   // whose enemy-imports rows only the catalog holds.
   content::ConvertedRoomSource uncataloged = source;

@@ -1,8 +1,11 @@
 {
   "schema": "vs.room-import",
-  "schema_version": 2,
+  "schema_version": 3,
   "source": "MAP/MAP025.MPD",
   "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "enemy_imports": {
+    "enemy-import.map.zone025.0": "enemy.mandel"
+  },
   "geometry": {
     "groups": [
       {

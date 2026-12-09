@@ -11,7 +11,7 @@ All 512 `MAP\MAP*.MPD` files share one format (`Content/MpdFile.hpp`). A file st
 `Content/RoomDefinition.hpp` composes them.
 
 `VS.Extract rooms <datadir> [--force]` (and `extract`, after `tables` and `enemies`) converts every room with
-converter `mpd-room` version 10 (`Extract/RoomConversion.hpp`) into `rooms\<slug>\`:
+converter `mpd-room` version 11 (`Extract/RoomConversion.hpp`) into `rooms\<slug>\`:
 - `room.json` (`vs.room`, [schema](../../Native/Content/schemas/rooms/room.schema.json)): `geometry` names the model;
   `navigation` holds collision, tiles, camera bounds, AI, floor and lock triggers, view occlusion and platforms;
   `effects` holds lighting, texture effects and effect scripts; `gameplay` holds doors, environment, minimap, tiled
@@ -23,9 +23,8 @@ converter `mpd-room` version 10 (`Extract/RoomConversion.hpp`) into `rooms\<slug
   `normal`) that offer it, and the game always runs at `normal`. The weapon's name is text (§6.9 name markup). An
   enemy placement names its definition (`enemy`, `catalogs\enemies\enemies.csv`) and keeps its zone template's
   `enemy-imports.csv` row as `template`, from which the converter binds the definition
-  ([placements](ENEMY_IDENTITY.md#placements)); direct MPD decoding has only the template slot. Production room
-  spawning carries the enemy id into the actor instance's owned identity until retirement, but still builds the
-  actor from the zone template, and kills and the bestiary still use its kind (#199).
+  ([placements](ENEMY_IDENTITY.md#placements)); direct MPD decoding has only the template slot. Room spawning builds
+  the actor from that definition (`Actors::BuildLiveEnemyTemplate`), and its kill records the definition's sub-type.
   An enemy placement names its spawn test on the story progress flag (`story_progress`),
   its AI `decision`, the group it `follows_group`, a `wander` that roams or keeps a centre and radius, and a
   `template_override` of the zone template's relation, hostility, flee and terrain settings; override bits set
@@ -46,7 +45,8 @@ converter `mpd-room` version 10 (`Extract/RoomConversion.hpp`) into `rooms\<slug
   `culled_camera_yaws` it is not drawn at outside first-person view. The 91 script-only rooms have
   none.
 - `collision.floor.png` and `collision.ceiling.png`: the height grids.
-- `import\room.json` (`vs.room-import`): the bytes the definition omits, for an exact MPD rebuild.
+- `import\room.json` (`vs.room-import` 3): the bytes the definition omits, for an exact MPD rebuild, and in
+  `enemy_imports` each `enemy-imports.csv` row the room's placements were bound through, with the enemy it named.
 
 **Room ids.** A room is `room.<slug>`, named after the English name the area maps (`SMALL\*.ARM`) give the zone
 room slot that loads it (`Extract/RoomNaming.hpp`): `MAP009.MPD` is `room.entrance-to-darkness` in
@@ -72,8 +72,10 @@ The converter writes nothing unless every room rebuilds its source byte for byte
 definition. It refuses a room without zone tables ("convert the zones first") and a zone template without its
 `enemy-imports.csv` row ("run VS.Extract enemies first"). A run where every room and dependency
 is unchanged writes nothing, so edits survive; any changed source or dependency reconverts every room and replaces
-edits, as `--force` does. The enemy catalog is no dependency: `enemies` never changes the enemy an import row names,
-so after renaming an enemy by hand, edit the rooms that place it or reconvert them with `--force`.
+edits, as `--force` does. A bound `enemy-imports.csv` row is a dependency: when it names another enemy or is gone,
+the next run converts the rooms again (or refuses, without the row). `enemies.csv` is none: `enemies` never changes
+the enemy an import row names, so after renaming an enemy by hand, point its import row at the new id or edit the
+rooms that place it.
 
 The game requires `mpd-room` version 10 and loads each room it reads from `room.json` (`Content/ConvertedRooms.hpp`),
 never the disc file or `import\room.json`, refusing a room that places an enemy the enemy catalog does not define, or

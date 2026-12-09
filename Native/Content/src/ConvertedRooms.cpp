@@ -95,8 +95,8 @@ Result<void> CheckEnemyCatalog(const JsonDocument& json,
 }
 
 // Refuses a placement of `gameplay` naming an enemy `enemies` does not define.
-// The enemy catalog is no dependency of the rooms, so a rerun of rooms keeps
-// a placement naming a renamed enemy; only --force binds it again.
+// A rooms run binds a placement again when its enemy-imports row changes, but
+// not when only enemies.csv renames the enemy its row still names.
 Result<void> CheckRoomEnemies(const RoomGameplay& gameplay,
                               const EnemyCatalog* enemies,
                               std::string_view where) {
@@ -109,9 +109,9 @@ Result<void> CheckRoomEnemies(const RoomGameplay& gameplay,
     if (!enemies->Find(enemy->enemy_id)) {
       return std::unexpected(std::format(
           "{}: placements record {} places {}, which {} does not define (name "
-          "an enemy it defines, or reconvert the rooms with VS.Extract rooms "
-          "<dir> --force, replacing their edits)",
-          where, index, enemy->enemy_id, kEnemiesPath));
+          "an enemy it defines, or have its {} row name one and rerun "
+          "VS.Extract rooms <dir>, replacing the rooms' edits)",
+          where, index, enemy->enemy_id, kEnemiesPath, kEnemyImportsPath));
     }
   }
   return {};

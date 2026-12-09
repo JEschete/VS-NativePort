@@ -242,6 +242,7 @@ struct BoundImage {
 struct ConvertedRoom {
   ConversionOutput output;
   std::string directory;
+  Content::RoomEnemyBindings enemy_imports;
   std::vector<ImageFile> files;  // named within `directory`
   std::set<BoundImage> bound;
 };
@@ -300,6 +301,7 @@ Result<void> CheckReadBack(const ConvertedRoom& room,
   auto import = Content::RoomImportOf(*import_json, import_where);
   if (!import) return std::unexpected(import.error());
   if (import->import != decoded.import ||
+      import->enemy_imports != room.enemy_imports ||
       import->source.source != room.output.source ||
       import->source.source_sha256 != room.output.source_sha256) {
     return std::unexpected(import_where + " does not read back to the import");
@@ -330,13 +332,12 @@ Result<ConvertedRoom> ConvertRoom(const SourceFile& source,
                                  .enemy_imports = catalogs.enemy_imports},
                                 id);
   if (!references) return std::unexpected(references.error());
-  if (auto bound = Content::BindRoomEnemies(decoded->room, *references,
-                                            catalogs.enemy_imports);
-      !bound) {
-    return std::unexpected(bound.error());
-  }
+  auto bound = Content::BindRoomEnemies(decoded->room, *references,
+                                        catalogs.enemy_imports);
+  if (!bound) return std::unexpected(bound.error());
   ConvertedRoom room;
   room.directory = *std::move(directory);
+  room.enemy_imports = *std::move(bound);
   // A room no zone holds binds no texture page.
   std::span<const Content::RoomZoneTexture> textures;
   Content::RoomGeometryGltfSpec spec;
@@ -380,7 +381,7 @@ Result<ConvertedRoom> ConvertRoom(const SourceFile& source,
        .bytes = BytesOf(Content::FormatJsonText(Content::RoomImportJson(
                             {.source = room.output.source,
                              .source_sha256 = room.output.source_sha256},
-                            decoded->import)) +
+                            decoded->import, room.enemy_imports)) +
                         "\n")});
   if (auto read = CheckReadBack(room, *decoded, *references, textures); !read) {
     return std::unexpected(read.error());
@@ -501,8 +502,30 @@ Result<void> CheckZoneRooms(const Catalogs& catalogs,
   return {};
 }
 
-// Whether every room's output and alias are unchanged, its dependencies too,
-// and its files exist.
+// Whether each enemy-imports row room `id`'s import recorded binding still
+// names the enemy it bound; false for an import that does not read.
+bool BindingsCurrent(const fs::path& root, std::string_view id,
+                     const Catalogs& catalogs) {
+  auto directory = Content::RoomDirectoryOf(id);
+  if (!directory) return false;
+  const std::string path =
+      std::format("{}/{}", *directory, Content::kRoomImportFile);
+  auto bytes = ReadFileBytes(root / Platform::Utf8Path(path));
+  if (!bytes) return false;
+  auto json = Content::ParseJsonText(*bytes, path);
+  if (!json) return false;
+  auto import = Content::RoomImportOf(*json, path);
+  if (!import) return false;
+  return std::ranges::all_of(
+      import->enemy_imports, [&](const Content::RoomEnemyBinding& bound) {
+        const auto row = std::ranges::find(catalogs.enemy_imports, bound.row,
+                                           &Content::RoomEnemyImport::id);
+        return row != catalogs.enemy_imports.end() && row->enemy == bound.enemy;
+      });
+}
+
+// Whether every room's output and alias are unchanged, its dependencies and
+// the enemy-imports rows it bound too, and its files exist.
 bool AllUnchanged(const ConversionManifest& previous, const fs::path& root,
                   std::span<const SourceFile> sources,
                   const RoomIdentities& identities, const Catalogs& catalogs,
@@ -529,7 +552,9 @@ bool AllUnchanged(const ConversionManifest& previous, const fs::path& root,
       dependency.source_sha256 = *hash;
     }
     const ConversionOutput* output = MatchingOutput(previous, root, expected);
-    if (output == nullptr) return false;
+    if (output == nullptr || !BindingsCurrent(root, id, catalogs)) {
+      return false;
+    }
     auto alias = LegacyAliasOf(*output);
     const ConversionOutput* recorded_alias =
         alias ? previous.Find(alias->id) : nullptr;

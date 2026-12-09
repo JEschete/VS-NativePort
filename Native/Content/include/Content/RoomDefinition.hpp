@@ -35,7 +35,8 @@ class EnemyCatalog;
 inline constexpr std::string_view kRoomSchema = "vs.room";
 inline constexpr std::uint32_t kRoomSchemaVersion = 9;
 inline constexpr std::string_view kRoomImportSchema = "vs.room-import";
-inline constexpr std::uint32_t kRoomImportSchemaVersion = 2;
+// Version 3 records the enemy-imports rows the room bound (enemy_imports).
+inline constexpr std::uint32_t kRoomImportSchemaVersion = 3;
 inline constexpr std::string_view kRoomFile = "room.json";
 inline constexpr std::string_view kRoomImportFile = "import/room.json";
 
@@ -136,10 +137,19 @@ struct RoomCatalogs {
 // ids bound twice.
 [[nodiscard]] std::expected<RoomReferences, std::string> RoomReferencesOf(
     const RoomCatalogs& catalogs, std::string_view room_id);
+// An enemy-imports row a room bound and the enemy definition it named.
+struct RoomEnemyBinding {
+  std::string row;
+  std::string enemy;
+  bool operator==(const RoomEnemyBinding&) const = default;
+};
+// A room's bindings, one per row, sorted by row id.
+using RoomEnemyBindings = std::vector<RoomEnemyBinding>;
 // Names each templated enemy of `room` by the enemy definition the zone
 // template imports as: the enemy of the row `references` binds its template
 // slot to (RoomReferencesOf). Refuses a template no row of `imports` imports.
-[[nodiscard]] std::expected<void, std::string> BindRoomEnemies(
+// Returns the rows it bound.
+[[nodiscard]] std::expected<RoomEnemyBindings, std::string> BindRoomEnemies(
     RoomDefinition& room, const RoomReferences& references,
     std::span<const RoomEnemyImport> imports);
 // Each tiled background's id by RoomBackgroundKey: the canonical FAR layout
@@ -194,12 +204,15 @@ struct RoomRecordsDocument {
     const RoomDefinition& room, const RoomReferences& references,
     const RoomGeometryGltfSpec& spec);
 
-// import/room.json: the source's disc path and hash and each family's import.
-[[nodiscard]] JsonDocument RoomImportJson(const JsonSource& source,
-                                          const RoomImport& import);
+// import/room.json: the source's disc path and hash, the enemy-imports rows
+// the converter bound (BindRoomEnemies) and each family's import.
+[[nodiscard]] JsonDocument RoomImportJson(
+    const JsonSource& source, const RoomImport& import,
+    const RoomEnemyBindings& enemy_imports = {});
 struct RoomImportDocument {
   JsonSource source;
   RoomImport import;
+  RoomEnemyBindings enemy_imports;
 };
 [[nodiscard]] std::expected<RoomImportDocument, std::string> RoomImportOf(
     const JsonDocument& json, std::string_view where);
@@ -208,7 +221,8 @@ struct RoomImportDocument {
 
 // The converter that writes rooms (VS.Extract `rooms`) and its version.
 inline constexpr std::string_view kRoomConverterName = "mpd-room";
-inline constexpr std::uint32_t kRoomConverterVersion = 10;
+// Version 11 records the enemy-imports rows each room bound.
+inline constexpr std::uint32_t kRoomConverterVersion = 11;
 inline constexpr std::string_view kRoomDirectory = "rooms";
 inline constexpr std::string_view kRoomBoundDirectory = "bound";
 inline constexpr std::string_view kRoomIdPrefix = "room.";

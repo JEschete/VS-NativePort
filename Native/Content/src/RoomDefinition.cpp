@@ -257,9 +257,10 @@ std::expected<std::vector<RoomEnemyImport>, std::string> ReadRoomEnemyImports(
   return imports;
 }
 
-std::expected<void, std::string> BindRoomEnemies(
+std::expected<RoomEnemyBindings, std::string> BindRoomEnemies(
     RoomDefinition& room, const RoomReferences& references,
     std::span<const RoomEnemyImport> imports) {
+  RoomEnemyBindings bound;
   auto& placements = room.gameplay.placements;
   for (std::size_t index = 0; index < placements.size(); ++index) {
     auto* enemy = std::get_if<RoomEnemyPlacement>(&placements[index]);
@@ -278,8 +279,13 @@ std::expected<void, std::string> BindRoomEnemies(
           index, enemy->enemy));
     }
     enemy->enemy_id = import->enemy;
+    if (std::ranges::find(bound, import->id, &RoomEnemyBinding::row) ==
+        bound.end()) {
+      bound.push_back({.row = import->id, .enemy = import->enemy});
+    }
   }
-  return {};
+  std::ranges::sort(bound, {}, &RoomEnemyBinding::row);
+  return bound;
 }
 
 std::expected<std::vector<RoomBackgroundId>, std::string> RoomBackgroundIdsOf(

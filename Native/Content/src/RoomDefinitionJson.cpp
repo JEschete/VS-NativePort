@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cstddef>
 #include <expected>
 #include <format>
@@ -75,6 +76,29 @@ std::expected<RoomMembers, std::string> RoomMembersOf(
   auto families = FamiliesOf(members);
   if (!families) return std::unexpected(families.error());
   return RoomMembers{.id = *std::move(id), .families = *families};
+}
+
+// The enemy-imports rows a room import records, each naming its enemy.
+std::expected<RoomEnemyBindings, std::string> RoomEnemyBindingsOf(
+    const JsonMembers& members) {
+  auto object = Object(members, "enemy_imports");
+  if (!object) return std::unexpected(object.error());
+  RoomEnemyBindings bound;
+  for (const auto& [row, enemy] : (*object)->items()) {
+    const std::string where =
+        std::format("{}.{}", members.Where("enemy_imports"), row);
+    if (!IsContentId(row)) {
+      return std::unexpected(
+          std::format("{}: '{}' is not a content id", where, row));
+    }
+    if (!enemy.is_string() || !IsContentId(enemy.get<std::string>())) {
+      return std::unexpected(
+          std::format("{}: expected an enemy definition id", where));
+    }
+    bound.push_back({.row = row, .enemy = enemy.get<std::string>()});
+  }
+  std::ranges::sort(bound, {}, &RoomEnemyBinding::row);
+  return bound;
 }
 
 }  // namespace
@@ -177,13 +201,18 @@ std::expected<std::vector<ImageFile>, std::string> RoomFiles(
   return files;
 }
 
-JsonDocument RoomImportJson(const JsonSource& source,
-                            const RoomImport& import) {
+JsonDocument RoomImportJson(const JsonSource& source, const RoomImport& import,
+                            const RoomEnemyBindings& enemy_imports) {
   JsonDocument json = JsonDocument::object();
   json["schema"] = kRoomImportSchema;
   json["schema_version"] = kRoomImportSchemaVersion;
   json["source"] = source.source;
   json["source_sha256"] = source.source_sha256;
+  JsonDocument bound = JsonDocument::object();
+  for (const RoomEnemyBinding& binding : enemy_imports) {
+    bound[binding.row] = binding.enemy;
+  }
+  json["enemy_imports"] = std::move(bound);
   json["geometry"] = RoomGeometryImportJson(import.geometry);
   json["navigation"] = RoomNavigationImportJson(import.navigation);
   json["effects"] = RoomEffectsImportJson(import.effects);
@@ -194,15 +223,17 @@ JsonDocument RoomImportJson(const JsonSource& source,
 std::expected<RoomImportDocument, std::string> RoomImportOf(
     const JsonDocument& json, std::string_view where) {
   const JsonMembers members(json, std::string(where));
-  if (auto only =
-          members.Only({"schema", "schema_version", "source", "source_sha256",
-                        "geometry", "navigation", "effects", "gameplay"});
+  if (auto only = members.Only({"schema", "schema_version", "source",
+                                "source_sha256", "enemy_imports", "geometry",
+                                "navigation", "effects", "gameplay"});
       !only) {
     return std::unexpected(only.error());
   }
   auto source =
       JsonSourceOf(members, where, kRoomImportSchema, kRoomImportSchemaVersion);
   if (!source) return std::unexpected(source.error());
+  auto enemy_imports = RoomEnemyBindingsOf(members);
+  if (!enemy_imports) return std::unexpected(enemy_imports.error());
   auto families = FamiliesOf(members);
   if (!families) return std::unexpected(families.error());
 
@@ -224,6 +255,7 @@ std::expected<RoomImportDocument, std::string> RoomImportOf(
                  .navigation = *std::move(navigation),
                  .effects = *std::move(effects),
                  .gameplay = *std::move(gameplay)},
+      .enemy_imports = *std::move(enemy_imports),
   };
 }
 
