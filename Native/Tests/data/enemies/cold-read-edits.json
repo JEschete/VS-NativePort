@@ -1,0 +1,333 @@
+{
+  "description": "The seeded enemy and zone cold read (#199, Docs/pipeline/ENEMY_COLD_READ.md): random.Random(\"199:enemy-<family>:1\") orders each family's tables, then picks one row of each in that order, five a family. Each record's edits change its row; loaded_from/loaded_to give the typed value when it differs from the cell (an inherited or derived value).",
+  "records": [
+    {
+      "family": "identity",
+      "table": "catalogs/enemies/body-parts.csv",
+      "record": "bodyplan.zombie.head",
+      "edits": [
+        {
+          "column": "name",
+          "from": "HEAD",
+          "to": "SKULL"
+        }
+      ]
+    },
+    {
+      "family": "identity",
+      "table": "catalogs/enemies/enemy-actor-bindings.csv",
+      "record": "enemy.nothing-6",
+      "edits": [
+        {
+          "column": "model_less",
+          "from": "disabled",
+          "to": "enabled"
+        }
+      ]
+    },
+    {
+      "family": "identity",
+      "table": "catalogs/enemies/bestiary.csv",
+      "record": "bestiary.snow-dragon",
+      "edits": [
+        {
+          "column": "first_defeated_kind",
+          "from": "160",
+          "to": "161"
+        },
+        {
+          "column": "defeated_kind_count",
+          "from": "2",
+          "to": "1"
+        }
+      ]
+    },
+    {
+      "family": "identity",
+      "table": "catalogs/enemies/species.csv",
+      "record": "species.zombie-knight-3",
+      "edits": [
+        {
+          "column": "class",
+          "from": "undead",
+          "to": "evil"
+        }
+      ]
+    },
+    {
+      "family": "identity",
+      "table": "catalogs/enemies/enemy-kinds.csv",
+      "record": "enemy-kind.skeleton-knight",
+      "edits": [
+        {
+          "column": "legacy_id",
+          "from": "28",
+          "to": "29"
+        }
+      ]
+    },
+    {
+      "family": "variant",
+      "table": "catalogs/enemies/enemy-actions.csv",
+      "record": "actions.enemy.death.head.2",
+      "edits": [
+        {
+          "column": "action",
+          "from": "action.radial-surge-4",
+          "to": "action.radial-surge-3"
+        }
+      ],
+      "probe": {
+        "enemy": "enemy.death",
+        "part": "head"
+      }
+    },
+    {
+      "family": "variant",
+      "table": "catalogs/enemies/enemy-damage-shares.csv",
+      "record": "damage-share.enemy.snow-dragon.tail.right-leg",
+      "edits": [
+        {
+          "column": "percent",
+          "from": "0",
+          "to": "25"
+        }
+      ]
+    },
+    {
+      "family": "variant",
+      "table": "catalogs/enemies/enemies.csv",
+      "record": "enemy.nothing-7",
+      "edits": [
+        {
+          "column": "view_angle",
+          "from": "360",
+          "to": "180"
+        }
+      ]
+    },
+    {
+      "family": "variant",
+      "table": "catalogs/enemies/enemy-parts.csv",
+      "record": "part-stats.enemy.skeleton-3.variant-3.right-arm",
+      "edits": [
+        {
+          "column": "hp",
+          "from": "",
+          "to": "40",
+          "loaded_from": "63",
+          "loaded_to": "40"
+        }
+      ]
+    },
+    {
+      "family": "variant",
+      "table": "catalogs/enemies/enemy-mobility-parts.csv",
+      "record": "mobility.enemy.gargoyle-2.parts.0",
+      "edits": [
+        {
+          "column": "status_check",
+          "from": "enabled",
+          "to": "disabled"
+        }
+      ],
+      "probe": {
+        "enemy": "enemy.gargoyle-2"
+      }
+    },
+    {
+      "family": "loadout",
+      "table": "catalogs/enemies/loadout-armor.csv",
+      "record": "loadout-armor.enemy.dark-skeleton.variant-10.right-arm",
+      "edits": [
+        {
+          "column": "armor",
+          "from": "armor-loadouts.enemy.blood-lizard.variant-13.armor.left-arm",
+          "to": "armor-loadouts.enemy.blood-lizard.variant-10.armor.right-arm"
+        }
+      ]
+    },
+    {
+      "family": "loadout",
+      "table": "catalogs/items/shield-loadouts.csv",
+      "record": "shield-loadout.enemy.crimson-blade-9.shield",
+      "edits": [
+        {
+          "column": "gems",
+          "from": "gem-set.enemy.crimson-blade-9.shield",
+          "to": "none",
+          "loaded_from": "2",
+          "loaded_to": "0"
+        }
+      ]
+    },
+    {
+      "family": "loadout",
+      "table": "catalogs/enemies/loadouts.csv",
+      "record": "loadout.enemy.lizardman.variant-2",
+      "edits": [
+        {
+          "column": "weapon",
+          "from": "weapon-loadout.enemy.crimson-blade-5.variant-2.weapon",
+          "to": "weapon-loadout.enemy.crimson-blade-3.variant-2.weapon"
+        }
+      ]
+    },
+    {
+      "family": "loadout",
+      "table": "catalogs/items/armor-loadouts.csv",
+      "record": "armor-loadouts.enemy.dark-skeleton.variant-8.armor.legs",
+      "edits": [
+        {
+          "column": "type_edged",
+          "from": "7",
+          "to": "12"
+        }
+      ]
+    },
+    {
+      "family": "loadout",
+      "table": "catalogs/items/weapon-loadouts.csv",
+      "record": "weapon-loadout.enemy.crimson-blade-3.variant-2.weapon",
+      "edits": [
+        {
+          "column": "grip",
+          "from": "grip-loadouts.enemy.crimson-blade-3.variant-2.weapon.grip",
+          "to": "grip-loadouts.enemy.crimson-blade-3.weapon.grip"
+        }
+      ]
+    },
+    {
+      "family": "spawn",
+      "table": "catalogs/enemies/loot-rolls.csv",
+      "record": "loot-roll.enemy.blood-lizard.variant-10.accessory",
+      "edits": [
+        {
+          "column": "chance_den",
+          "from": "255",
+          "to": "128"
+        }
+      ]
+    },
+    {
+      "family": "spawn",
+      "table": "catalogs/enemies/enemy-imports.csv",
+      "record": "enemy-import.map.zone250.6",
+      "edits": [
+        {
+          "column": "enemy",
+          "from": "enemy.earth-elemental",
+          "to": "enemy.earth-elemental-2"
+        }
+      ]
+    },
+    {
+      "family": "spawn",
+      "table": "catalogs/enemies/loot-rolls.csv",
+      "record": "loot-roll.enemy.dark-crusader.armor.left-arm",
+      "edits": [
+        {
+          "column": "chance_den",
+          "from": "255",
+          "to": "100"
+        }
+      ]
+    },
+    {
+      "family": "spawn",
+      "table": "catalogs/enemies/enemy-imports.csv",
+      "record": "enemy-import.map.zone048.0",
+      "edits": [
+        {
+          "column": "enemy",
+          "from": "enemy.giant-crab",
+          "to": "enemy.giant-crab.variant-2"
+        }
+      ]
+    },
+    {
+      "family": "spawn",
+      "table": "catalogs/enemies/loot-rolls.csv",
+      "record": "loot-roll.enemy.dark-crusader-2.variant-3.accessory",
+      "edits": [
+        {
+          "column": "chance_den",
+          "from": "255",
+          "to": "64"
+        }
+      ]
+    },
+    {
+      "family": "zone",
+      "table": "catalogs/world/zone-textures.csv",
+      "record": "zone.untitled-007/7",
+      "edits": [
+        {
+          "column": "image",
+          "from": "image.map.zone007.07",
+          "to": "image.map.zone007.08"
+        }
+      ]
+    },
+    {
+      "family": "zone",
+      "table": "catalogs/world/zones.csv",
+      "record": "zone.untitled-058",
+      "edits": [
+        {
+          "column": "music_id",
+          "from": "0",
+          "to": "57"
+        },
+        {
+          "column": "music",
+          "from": "",
+          "to": "asset.music.music057.dat"
+        },
+        {
+          "column": "wave_bank",
+          "from": "",
+          "to": "asset.sound.wave0011.dat"
+        }
+      ]
+    },
+    {
+      "family": "zone",
+      "table": "catalogs/world/zone-rooms.csv",
+      "record": "zone.city-walls-north/10",
+      "edits": [
+        {
+          "column": "room",
+          "from": "room.the-invaders-are-found",
+          "to": "room.a-welcome-invasion"
+        }
+      ]
+    },
+    {
+      "family": "zone",
+      "table": "catalogs/world/zone-textures.csv",
+      "record": "zone.wine-cellar-3/0",
+      "edits": [
+        {
+          "column": "image",
+          "from": "image.map.zone012.00",
+          "to": "image.map.zone012.01"
+        }
+      ]
+    },
+    {
+      "family": "zone",
+      "table": "catalogs/world/zones.csv",
+      "record": "zone.unused-114",
+      "edits": [
+        {
+          "column": "room_slots",
+          "from": "0",
+          "to": "1",
+          "loaded_from": "0",
+          "loaded_to": "1"
+        }
+      ]
+    }
+  ]
+}

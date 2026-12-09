@@ -2,7 +2,7 @@
 
 ## Current state
 
-The latest CI-verified revision is `24657fc37` (milestone M6 of
+The latest CI-verified revision is `3a330df79` (milestone M8 of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199)); its evidence
 and CI are on #199. [#573](https://github.com/JEschete/VS-NativePort/issues/573)
 is closed. The owner
@@ -50,11 +50,14 @@ the [adopted design](https://github.com/JEschete/VS-NativePort/issues/199#issuec
   fights, records its kill and drops its weapon in a controller replay.
   Values the live actor cannot hold are refused with actionable errors;
   lifting those limits is [#593](https://github.com/JEschete/VS-NativePort/issues/593).
+- **M8.** Rooms reconvert when a bound enemy-imports row changes, and the
+  full conversion chain is deterministic. The seeded enemy and zone cold read
+  ([ENEMY_COLD_READ.md](pipeline/ENEMY_COLD_READ.md)) loads 25 edits through
+  the typed graph and zone loading and checks the refusals it met.
 
 ## Next step
 
-1. **M8.** Verify determinism and invalidation.
-2. **M9.** Run the full gates, post the closing evidence and close #199.
+1. **M9.** Run the full gates, post the closing evidence and close #199.
 
 ## Open limits
 

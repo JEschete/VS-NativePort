@@ -9,7 +9,7 @@ version (§8).
 Evidence and history removed in the 2026-11-24 split remain in Git: git show 215cdd4d9:Docs/ASSET_PIPELINE.md.
 
 Status: **design v1, accepted by the owner**. The owner's decisions are:
-- Flat gameplay tables as CSV, compiled into SQLite; structured data as JSON (D25, refining the original "JSON for tables").
+- Flat gameplay tables as CSV, compiled into SQLite; structured data as JSON (D25).
 - Convert **everything up front**, not phase by phase.
 - Converted output is git-ignored.
 - Models match the `resources\Sydney Losstarot (Dying)\` glTF, packaged as `.gltf` + `.bin` + shared PNG files (D25).
@@ -89,6 +89,7 @@ must still be usable; gameplay policy and file-format limits are different.
 | 6.7 | [AUDIO_VIDEO](pipeline/AUDIO_VIDEO.md#67-movies-str--av1-matroska-owner-choice-av1) | Movies (STR → AV1 Matroska) (owner choice: **AV1**) |
 | 6.8 | [WORKSHOP_RECIPES](pipeline/WORKSHOP_RECIPES.md#68-workshop-recipes-syd--csv-tables-499) | Workshop recipes (SYD → CSV tables, #499) |
 | 6.9 | [ZONES](pipeline/ZONES.md#69-zones-znd--csv-tables-199-517), [ENEMY_CATALOGS](pipeline/ENEMY_CATALOGS.md), [EQUIPMENT_TEMPLATES](pipeline/EQUIPMENT_TEMPLATES.md) | Zones and relational enemy/equipment catalogs (#199, #517) |
+| 6.9.1 | [ENEMY_COLD_READ](pipeline/ENEMY_COLD_READ.md) | Seeded enemy and zone cold read (#199) |
 | 7 | [VALIDATION](pipeline/VALIDATION.md#7-round-trip-and-validation-per-converter) | Round-trip and validation (per converter) |
 | 7.1 | [VALIDATION](pipeline/VALIDATION.md#71-separate-preservation-preview-and-playback-acceptance) | Separate preservation, preview and playback acceptance |
 | 7.2 | [VALIDATION](pipeline/VALIDATION.md#72-authoring-readability-gate-d26-owner-chose-4) | Authoring readability gate (D26, owner chose §4) |

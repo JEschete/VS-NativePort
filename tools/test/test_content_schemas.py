@@ -1,6 +1,7 @@
 """Checks the content JSON Schemas against the fixtures the native writer produces."""
 
 import copy
+import csv
 import json
 import random
 import re
@@ -1295,6 +1296,104 @@ class RoomColdReadTests(unittest.TestCase):
                 self.assertNotEqual(at_pointer(document, owner), before)
                 errors = self.validators[record["file"]].iter_errors(document)
                 self.assertEqual([error.message for error in errors], [])
+
+
+EXTRACTED_CATALOGS = ROOT / "Native" / "data" / "catalogs"
+# The tables each enemy cold-read family samples (#199, ENEMY_COLD_READ.md);
+# id-only set and plan tables are reference targets, not records.
+ENEMY_COLD_READ_FAMILIES = {
+    "identity": (
+        "enemies/species",
+        "enemies/body-parts",
+        "enemies/enemy-kinds",
+        "enemies/enemy-actor-bindings",
+        "enemies/bestiary",
+    ),
+    "variant": (
+        "enemies/enemies",
+        "enemies/enemy-parts",
+        "enemies/enemy-damage-shares",
+        "enemies/enemy-actions",
+        "enemies/enemy-mobility-parts",
+    ),
+    "loadout": (
+        "enemies/loadouts",
+        "enemies/loadout-armor",
+        "items/weapon-loadouts",
+        "items/blade-loadouts",
+        "items/grip-loadouts",
+        "items/gem-loadouts",
+        "items/armor-loadouts",
+        "items/shield-loadouts",
+        "items/equipment-gem-sockets",
+    ),
+    "spawn": ("enemies/enemy-imports", "enemies/loot-rolls"),
+    "zone": ("world/zones", "world/zone-rooms", "world/zone-textures"),
+}
+
+
+def catalog_rows(table: str) -> list[dict[str, str]]:
+    path = EXTRACTED_CATALOGS / f"{table}.csv"
+    with path.open(encoding="utf-8", newline="") as text:
+        return list(csv.DictReader(text))
+
+
+def catalog_key(row: dict[str, str]) -> str:
+    if "id" in row:
+        return row["id"]
+    return f"{row['zone']}/{row.get('slot', row.get('index'))}"
+
+
+def enemy_cold_read_sample(family: str) -> list[tuple[str, str, str]]:
+    """Five records: the tables in a seeded order, a seeded row of each."""
+    rng = random.Random(f"199:enemy-{family}:1")
+    tables = ENEMY_COLD_READ_FAMILIES[family]
+    order = rng.sample(sorted(tables), len(tables))
+    picked = []
+    for index in range(5):
+        table = order[index % len(order)]
+        row = rng.choice(catalog_rows(table))
+        picked.append((family, f"catalogs/{table}.csv", catalog_key(row)))
+    return picked
+
+
+class EnemyColdReadTests(unittest.TestCase):
+    """The seeded enemy and zone cold read (#199, ENEMY_COLD_READ.md).
+
+    EnemyColdReadTests.cpp compiles and loads the same edits as the game does.
+    """
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        if not EXTRACTED_CATALOGS.is_dir():
+            raise unittest.SkipTest("Extracted Native/data is unavailable")
+        cls.fixture = load(FIXTURES / "enemies" / "cold-read-edits.json")
+
+    def test_the_seed_selects_the_recorded_records(self) -> None:
+        sampled = [
+            record
+            for family in ENEMY_COLD_READ_FAMILIES
+            for record in enemy_cold_read_sample(family)
+        ]
+        recorded = [
+            (each["family"], each["table"], each["record"])
+            for each in self.fixture["records"]
+        ]
+        self.assertEqual(recorded, sampled)
+
+    def test_each_edit_starts_from_the_recorded_value(self) -> None:
+        for record in self.fixture["records"]:
+            with self.subTest(record["record"]):
+                table = record["table"].removeprefix("catalogs/").removesuffix(".csv")
+                rows = [
+                    row
+                    for row in catalog_rows(table)
+                    if catalog_key(row) == record["record"]
+                ]
+                self.assertEqual(len(rows), 1)
+                for edit in record["edits"]:
+                    self.assertEqual(rows[0][edit["column"]], edit["from"])
+                    self.assertNotEqual(edit["from"], edit["to"])
 
 
 if __name__ == "__main__":

@@ -534,6 +534,9 @@
     <ClCompile Include="src\EndingResultsTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\EnemyColdReadTests.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\EnemyTemplateTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
