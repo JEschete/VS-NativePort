@@ -89,6 +89,17 @@ void RecordLiveEnemyKillScore(VS::Battle::Actor* enemy) {
                     static_cast<unsigned>(defeated.sub_type),
                     static_cast<unsigned>(kEnemyClassCount));
   }
+  if (defeated.scored.has_value()) {
+    VS::Core::Debugf("state",
+                     "RecordEnemyKillScore: sub-type %u, enemy class %u, "
+                     "max HP %d",
+                     static_cast<unsigned>(defeated.sub_type),
+                     static_cast<unsigned>(defeated.scored->enemy_class),
+                     static_cast<int>(defeated.scored->max_hp));
+  } else {
+    VS::Core::Debugf("state", "RecordEnemyKillScore: sub-type %u, unscored",
+                     static_cast<unsigned>(defeated.sub_type));
+  }
   StoreLiveKillScore(score);
 }
 
