@@ -32,8 +32,6 @@ struct AuxiliaryPerceptionFixture {
   decltype(VS::Actors::actorRecords) saved_records = VS::Actors::actorRecords;
   decltype(VS::Field::gimmickInstances) saved_gimmicks =
       VS::Field::gimmickInstances;
-  decltype(VS::Battle::Ai::actorAiStates) saved_states =
-      VS::Battle::Ai::actorAiStates;
   VS::Battle::Ai::FrameContext frame{};
   std::array<VS::Actors::ActorRecord, 2> records{};
   std::array<VS::Battle::Actor, 3> actors{};
@@ -49,8 +47,6 @@ struct AuxiliaryPerceptionFixture {
     std::fill_n(VS::Actors::actorRecords.begin(), saved_records.size(),
                 nullptr);
     std::fill_n(VS::Field::gimmickInstances.begin(), saved_gimmicks.size(),
-                nullptr);
-    std::fill_n(VS::Battle::Ai::actorAiStates.begin(), saved_states.size(),
                 nullptr);
     records[0].instance.position = {16, 0, 16, 0};
     records[1].instance.position = {16, 0, 112, 0};
@@ -111,8 +107,6 @@ struct AuxiliaryPerceptionFixture {
               VS::Actors::actorRecords.begin());
     std::copy(saved_gimmicks.begin(), saved_gimmicks.end(),
               VS::Field::gimmickInstances.begin());
-    std::copy(saved_states.begin(), saved_states.end(),
-              VS::Battle::Ai::actorAiStates.begin());
     VS::Core::Gte::Reset();
   }
 

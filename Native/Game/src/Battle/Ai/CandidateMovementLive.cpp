@@ -43,8 +43,6 @@ static_assert(sizeof(VS::Battle::Ai::ActionCandidateRecord) ==
               sizeof(ActionCandidate::Words));
 static_assert(std::tuple_size_v<decltype(State::candidate_order)> ==
               kCandidateCapacity);
-static_assert(std::size(VS::Battle::Ai::actorAiStates) ==
-              kCandidateTargetSlots);
 static_assert(kFrameActorSlots == kCandidateTargetSlots);
 static_assert(offsetof(Movement, opaque1) == offsetof(State, run_requested));
 static_assert(offsetof(Movement, position) == offsetof(State, position));

@@ -50,8 +50,6 @@ int EngagedActorId(const VS::Battle::Ai::FrameEngagedActorLink& link) {
 
 struct EngagementFixture {
   decltype(VS::Battle::actors) saved_actors = VS::Battle::actors;
-  decltype(VS::Battle::Ai::actorAiStates) saved_states =
-      VS::Battle::Ai::actorAiStates;
   decltype(VS::Battle::actorMarkers) saved_markers = VS::Battle::actorMarkers;
   int saved_busy = VS::Battle::Ai::candidateEngagedThisUpdate;
   VS::test_support::ScopedRoomAiState room_owner;
@@ -66,8 +64,6 @@ struct EngagementFixture {
     VS::Battle::Ai::StoreEngagedMask(room, 0);
     room.engaged_count = 0;
     std::fill_n(VS::Battle::actors.begin(), saved_actors.size(), nullptr);
-    std::fill_n(VS::Battle::Ai::actorAiStates.begin(), saved_states.size(),
-                nullptr);
     const std::array<int, 3> ids{0, 2, 5};
     for (std::size_t index = 0; index < actors.size(); ++index) {
       actors[index].id = ids[index];
@@ -83,7 +79,6 @@ struct EngagementFixture {
       state.actor =
           reinterpret_cast<VS::Battle::Ai::EngagementData*>(&actors[index]);
       state.engagement_request = 7;
-      VS::Battle::Ai::actorAiStates[ids[index]] = &state;
       REQUIRE(VS::Actors::BindLiveActorAiState(identity, &state));
     }
     for (std::size_t index = 1; index < actors.size(); ++index) {
@@ -98,8 +93,6 @@ struct EngagementFixture {
     VS::Battle::Ai::candidateEngagedThisUpdate = saved_busy;
     std::copy(saved_actors.begin(), saved_actors.end(),
               VS::Battle::actors.begin());
-    std::copy(saved_states.begin(), saved_states.end(),
-              VS::Battle::Ai::actorAiStates.begin());
     std::copy(saved_markers.begin(), saved_markers.end(),
               VS::Battle::actorMarkers.begin());
   }
@@ -416,13 +409,9 @@ TEST_CASE(
 
 TEST_CASE("AI leaving the list head preserves the remaining encounter",
           "[ai][engagement][ai-owned-engagement]") {
-  const bool foreign_alias = GENERATE(false, true);
   EngagementFixture fixture;
   REQUIRE(VS::Battle::Ai::TryEngageLiveActor(&fixture.State(1)));
   REQUIRE(VS::Battle::Ai::TryEngageLiveActor(&fixture.State(2)));
-  VS::Battle::Ai::ActorAiState foreign{};
-  foreign.engagement_frames = 17;
-  VS::Battle::Ai::actorAiStates[5] = foreign_alias ? &foreign : nullptr;
   VS::Battle::Ai::DisengageLiveActorById(5);
   CHECK(fixture.room.engaged_head == &fixture.State(1));
   CHECK(fixture.room.engaged_cursor == &fixture.State(1));
@@ -431,10 +420,9 @@ TEST_CASE("AI leaving the list head preserves the remaining encounter",
   VS::Battle::Ai::DisengageLiveActorById(0);
   VS::Battle::Ai::DisengageLiveActorById(7);
   CHECK(fixture.room.engaged_count == 1);
-  CHECK(foreign.engagement_frames == 17);
 }
 
-TEST_CASE("AI disengagement ignores a foreign alias after owner retirement",
+TEST_CASE("AI disengagement leaves remaining peers after owner retirement",
           "[ai][engagement][ai-owned-engagement]") {
   EngagementFixture fixture;
   REQUIRE(VS::Battle::Ai::TryEngageLiveActor(&fixture.State(1)));
@@ -445,12 +433,8 @@ TEST_CASE("AI disengagement ignores a foreign alias after owner retirement",
               .Retire(identity, state)
               .has_value());
   fixture.states[2] = nullptr;
-  VS::Battle::Ai::ActorAiState foreign{};
-  foreign.engagement_frames = 17;
-  VS::Battle::Ai::actorAiStates[5] = &foreign;
   VS::Battle::Ai::DisengageLiveActorById(5);
   fixture.CheckSingleMember(1);
-  CHECK(foreign.engagement_frames == 17);
 }
 
 TEST_CASE("AI disengagement by ID ignores IDs outside the AI state table",

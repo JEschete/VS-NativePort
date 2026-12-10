@@ -49,17 +49,7 @@ static_assert(
 
 namespace {
 struct AiLifecycleFixture {
-  decltype(VS::Battle::Ai::actorAiStates) saved = VS::Battle::Ai::actorAiStates;
   VS::Battle::Ai::ActorAiState state{};
-
-  AiLifecycleFixture() {
-    std::fill_n(VS::Battle::Ai::actorAiStates.begin(), saved.size(), nullptr);
-  }
-
-  ~AiLifecycleFixture() {
-    std::copy(saved.begin(), saved.end(),
-              VS::Battle::Ai::actorAiStates.begin());
-  }
 };
 
 struct HostilityFixture {
@@ -155,11 +145,9 @@ struct OwnedLifecycleFixture : AiLifecycleFixture {
 
 struct LinkedActorFixture {
   static constexpr std::array<int, 4> kIds{0, 2, 5, 9};
-  AiLifecycleFixture table;
   decltype(VS::Battle::actors) saved_actors = VS::Battle::actors;
   std::array<VS::Battle::Actor, kIds.size()> actors{};
   std::array<VS::Battle::Ai::ActorAiState*, kIds.size()> states{};
-  std::array<VS::Battle::Ai::ActorAiState, kIds.size()> foreign{};
 
   LinkedActorFixture() {
     VS::Actors::ResetLiveActorHandles();
@@ -171,8 +159,6 @@ struct LinkedActorFixture {
       std::memset(&state, 0xA5, sizeof(state));
       state.linked_actor = 16;
       states[index] = &state;
-      foreign[index].linked_actor = 16;
-      VS::Battle::Ai::actorAiStates[kIds[index]] = &foreign[index];
     }
   }
   ~LinkedActorFixture() {
@@ -182,8 +168,6 @@ struct LinkedActorFixture {
 };
 
 struct AshleyAllianceFixture {
-  decltype(VS::Battle::Ai::actorAiStates) saved_ai_states =
-      VS::Battle::Ai::actorAiStates;
   VS::Battle::Ai::FrameContext frame{};
   unsigned saved_random = VS::Core::BiosRand().State();
   VS::Battle::Actor* saved_actor0 = VS::Battle::actors[0];
@@ -197,8 +181,6 @@ struct AshleyAllianceFixture {
 
   std::array<VS::Battle::Ai::ActorAiState*, 2> InstallStates() {
     VS::Actors::ResetLiveActorHandles();
-    std::fill_n(VS::Battle::Ai::actorAiStates.begin(), saved_ai_states.size(),
-                nullptr);
     actors[0].id = 0;
     actors[1].id = 1;
     actors[1].stats = &stats;
@@ -217,8 +199,6 @@ struct AshleyAllianceFixture {
 
   ~AshleyAllianceFixture() {
     VS::Actors::ResetLiveActorHandles();
-    std::copy(saved_ai_states.begin(), saved_ai_states.end(),
-              VS::Battle::Ai::actorAiStates.begin());
     VS::Core::SeedBiosRand(saved_random);
     VS::Battle::actors[0] = saved_actor0;
     VS::Battle::actors[1] = saved_actor1;
@@ -397,15 +377,15 @@ TEST_CASE(
     "The original empty AI extension hook preserves state without reporting a "
     "gap",
     "[ai][lifecycle-leaves]") {
-  AiLifecycleFixture fixture;
-  fixture.state.on_moving_platform = 0xA5;
-  VS::Battle::Ai::actorAiStates[3] = &fixture.state;
-  const auto state = StateBytes(fixture.state);
+  OwnedLifecycleFixture fixture(3);
+  auto& owned = fixture.State();
+  owned.on_moving_platform = 0xA5;
+  const auto state = StateBytes(owned);
   const auto hits = ExtensionHookHits();
   VS::Battle::Ai::InitializeLiveActorAiExtensionHook();
   VS::Battle::Ai::InitializeLiveActorAiExtensionHook();
-  CHECK(StateBytes(fixture.state) == state);
-  CHECK(VS::Battle::Ai::actorAiStates[3] == &fixture.state);
+  CHECK(StateBytes(owned) == state);
+  CHECK(VS::Battle::Ai::LiveActorStateStore().Owns(&owned));
   CHECK(ExtensionHookHits() == hits);
 }
 
@@ -693,7 +673,7 @@ TEST_CASE("AI saved relations force Ashley alliance without consuming BIOS RNG",
   }
 }
 
-TEST_CASE("AI harm settles the owned peer grievance, not a foreign alias",
+TEST_CASE("AI harm settles the owned peer grievance",
           "[ai][relations][ai-owned-relations][issue-540]") {
   AshleyActionFixture fixture;
   fixture.state.settings_bit27 = 0;
@@ -705,15 +685,10 @@ TEST_CASE("AI harm settles the owned peer grievance, not a foreign alias",
   held.classification = 3;
   held.previous_classification = 2;
   held.counter = 7;
-  VS::Battle::Ai::ActorAiState foreign{};
-  foreign.relations[1].classification_timer = 11;
-  VS::Battle::Ai::actorAiStates[0] = &foreign;
-  const auto before = StateBytes(foreign);
   fixture.Apply(1u << 15);
   CHECK(held.counter == 0);
   CHECK(held.classification == 2);
   CHECK(fixture.state.relations[0].timer == 28);
-  CHECK(StateBytes(foreign) == before);
 }
 
 TEST_CASE("AI action notification clears the owned actor grace period",
@@ -721,13 +696,9 @@ TEST_CASE("AI action notification clears the owned actor grace period",
   AshleyActionFixture fixture;
   fixture.other_state.reengagement_grace_frames = 25;
   fixture.state.reengagement_grace_frames = 17;
-  VS::Battle::Ai::ActorAiState foreign{};
-  foreign.reengagement_grace_frames = 31;
-  VS::Battle::Ai::actorAiStates[0] = &foreign;
   VS::Battle::Ai::NotifyLiveActionRelationshipChanges(&fixture.request);
   CHECK(fixture.other_state.reengagement_grace_frames == 0);
   CHECK(fixture.state.reengagement_grace_frames == 17);
-  CHECK(foreign.reengagement_grace_frames == 31);
 }
 
 TEST_CASE("Inactive Ashley alliance exit only resets the favorable counter",
@@ -791,7 +762,6 @@ TEST_CASE("AI linked actors resolve through the live battle actor list",
   LinkedActorFixture fixture;
   auto& actors = fixture.actors;
   auto& states = fixture.states;
-  const auto& foreign = fixture.foreign;
   // Ashley heads the list: it shares group 3 and is never examined or matched.
   actors[0].ai_group = 3;
   actors[0].ai_linked_group = 3;
@@ -808,14 +778,12 @@ TEST_CASE("AI linked actors resolve through the live battle actor list",
   for (std::size_t index = 0; index < states.size(); ++index) {
     expected[index] = *states[index];
   }
-  const auto expected_foreign = foreign;
   expected[1].linked_actor = 5;
   expected[2].linked_actor = 2;
   VS::Battle::actors[0] = actors.data();
   VS::Battle::Ai::ResolveLiveAiLinkedActors();
   for (std::size_t index = 0; index < states.size(); ++index) {
     CHECK(StateBytes(*states[index]) == StateBytes(expected[index]));
-    CHECK(StateBytes(foreign[index]) == StateBytes(expected_foreign[index]));
   }
   CHECK(states[0]->linked_actor == 16);
   CHECK(states[1]->linked_actor == 5);
@@ -852,7 +820,6 @@ namespace {
 // Ashley heads the list with the state under test; actors 2 and 5 follow in
 // linked groups so the trailing link resolution has work to do.
 struct ActorSettingsFixture {
-  AiLifecycleFixture table;
   decltype(VS::Battle::actors) saved_actors = VS::Battle::actors;
   VS::test_support::ScopedRoomAiTables room_tables{std::nullopt};
   std::array<VS::Battle::Actor, 3> actors{};

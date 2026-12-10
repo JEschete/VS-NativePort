@@ -824,7 +824,7 @@
    "AI teardown detaches peers and special actors before releasing state",
    "AI teardown leaves no engaged-list or marker references",
    "AI teardown preserves the original Ashley state lifetime",
-   "AI teardown releases its own state and preserves a foreign slot",
+   "AI teardown releases its own state and preserves a foreign frame view",
    "AI teardown uses the actor identity rather than its mutable ID",
    "AI temporary awareness consumes the existing indicator producer's timer",
    "AI temporary awareness keeps the stored widths of marker and frames",

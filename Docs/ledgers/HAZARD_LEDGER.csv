@@ -84,7 +84,6 @@ ea6cd897af4c,CAPACITY,medium,pattern,,LootInventoryText,Native/Game/include/Menu
 36891f9ba8fc,CAPACITY,medium,pattern,,InventoryTerminalContextState,Native/Game/include/Menu/Inventory/InventoryTerminal.hpp,149,InventoryTerminalContextState.active[kInventoryTerminalControllerCount],60,34,open,
 4d160a2f65a6,CAPACITY,medium,pattern,,actorRecords,Native/Game/src/Actors/ActorRecord.hpp,224,actorRecords[kActorTableSlots],55,14,open,
 1f67a5a4c900,CAPACITY,medium,pattern,,weaponModels,Native/Game/src/Actors/SkeletonLiveState.hpp,25,weaponModels[kWeaponModelCount],55,14,open,
-d05a9859fc87,CAPACITY,medium,pattern,,actorAiStates,Native/Game/src/Battle/Ai/ActorState.hpp,58,actorAiStates[kActorAiStateSlots],57,23,open,
 a8d3fd050cf6,CAPACITY,medium,pattern,,actors,Native/Game/src/Battle/Damage.hpp,35,actors[kBattleActorSlotCount],56,24,open,
 99a9739f33e9,CAPACITY,medium,pattern,,previewWeaponModelAliases,Native/Game/src/Battle/StatusEffects.hpp,38,previewWeaponModelAliases[1],56,24,open,
 dcf910f6416b,CAPACITY,medium,pattern,,gimmickInstances,Native/Game/src/Field/Gimmicks.hpp,396,gimmickInstances[kGimmickInstanceCount],45,3,open,

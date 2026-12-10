@@ -4,7 +4,7 @@
 
 Branch: `work/shp-production`. It is intentionally unmerged; the owner will
 authorize merging separately. Latest CI-verified revision:
-`8853f1a3aa04824028d4c5070d869b446999535d`.
+`c7edab4b7055ce3ac9ed40bb305afaf6e3c86e86`.
 
 [#541](https://github.com/JEschete/VS-NativePort/issues/541#issuecomment-7580666596)
 is verified and closed. Hit resolution owns scratch and captured action inputs;
@@ -40,12 +40,21 @@ order, actor bindings and conditions stay separate from refreshed AI fields.
 Native fixtures own their records, test successors without reading retired
 records, and retire actual ownership for missing-AI cases.
 
-Native actor-binding capture now receives the store explicitly, including query
-capture, working-state caching and maintained callers. It preserves explicit
-caller-managed records, requires native bindings to match the supplied store,
-and never converts a retired bound pointer into a caller-managed record. This
-slice awaits publication and CI. The compatibility array still has publication,
-clearing and module export sites, but no maintained capture reader.
+[Native actor-binding capture](https://github.com/JEschete/VS-NativePort/issues/540#issuecomment-7587420123)
+is published and CI-verified, including its evidence-name repairs. It receives
+the store through query capture, working-state caching and maintained callers.
+It preserves explicit caller-managed records, requires native bindings to match
+the supplied store, and never converts a retired bound pointer into a
+caller-managed record.
+
+The final compatibility array and module export are removed in the worktree.
+Tests resolve actual owners or supply caller-managed frame records instead of
+publishing aliases. Room release retains genuinely owned AI; module-address
+coverage includes all three retired storage exports. The integrated gate found
+and corrected a
+[resume fixture ownership gap](https://github.com/JEschete/VS-NativePort/issues/540#issuecomment-7587167372).
+Full regression and full-prologue verification passed. Publication and
+exact-revision CI remain before closure.
 
 The [#556 assessment](https://github.com/JEschete/VS-NativePort/issues/556#issuecomment-7576637792)
 found that `FrameDrawList` still depends on ordering-table links and `PageSpace`.
@@ -54,9 +63,8 @@ render-target/material submission path is prerequisite work.
 
 ## Next step
 
-Publish and confirm native actor-binding capture CI. Retire `actorAiStates` and
-its compatibility export, migrate obsolete test scaffolding, then run the shared
-regression/full-prologue combat gates before closing #540.
+Publish the compatibility retirement and confirm exact-revision CI before
+closing #540, then continue with the remaining ownership/adoption work.
 
 The separate `easy/closures` branch contains #558 and is not an ancestor here.
 This branch's Continue picker starts on slot 1, so its ending route retains

@@ -180,7 +180,6 @@ namespace {
 struct CapturedPerceptionFixture {
   decltype(VS::Battle::actors) saved_actors = VS::Battle::actors;
   decltype(VS::Actors::actorRecords) saved_records = VS::Actors::actorRecords;
-  decltype(ai::actorAiStates) saved_states = ai::actorAiStates;
   decltype(VS::Field::gimmickInstances) saved_gimmicks =
       VS::Field::gimmickInstances;
   std::int32_t saved_frame_tick_budget = ai::frameTickBudget;
@@ -200,7 +199,6 @@ struct CapturedPerceptionFixture {
     VS::Actors::ResetLiveActorHandles();
     VS::Battle::actors.fill(nullptr);
     VS::Actors::actorRecords.fill(nullptr);
-    ai::actorAiStates.fill(nullptr);
     VS::Field::gimmickInstances.fill(nullptr);
     for (const int slot : {kObserver, kTarget, kBlocker}) {
       auto& actor = actors[slot];
@@ -210,7 +208,6 @@ struct CapturedPerceptionFixture {
       stats[slot].actor_id = slot;
       VS::Battle::actors[slot] = &actor;
       VS::Actors::actorRecords[slot] = &models[slot];
-      ai::actorAiStates[slot] = &states[slot];
       frame.actors[slot] = &states[slot];
       states[slot].actor_id = slot;
       states[slot].model =
@@ -227,7 +224,6 @@ struct CapturedPerceptionFixture {
     VS::Actors::ResetLiveActorHandles();
     VS::Battle::actors = saved_actors;
     VS::Actors::actorRecords = saved_records;
-    ai::actorAiStates = saved_states;
     VS::Field::gimmickInstances = saved_gimmicks;
     ai::frameTickBudget = saved_frame_tick_budget;
     ai::secondPerceptionTarget = saved_second_perception_target;
@@ -252,7 +248,6 @@ struct CapturedPerceptionFixture {
     **created = states[slot];
     REQUIRE(VS::Actors::BindLiveActorAiState(identities[slot], *created));
     frame.actors[slot] = *created;
-    ai::actorAiStates[slot] = nullptr;
   }
 };
 
@@ -321,14 +316,9 @@ TEST_CASE(
   CHECK(observer.relations[kTarget].clear_at_point_height);
 }
 
-TEST_CASE("Caller-managed perception uses explicit frame shapes, not aliases",
+TEST_CASE("Caller-managed perception uses explicit frame shapes",
           "[ai][actor-perception][ai-owned-perception][issue-540]") {
   CapturedPerceptionFixture fixture;
-  ai::ActorAiState foreign{};
-  foreign.radius = 1;
-  foreign.point_height = 2;
-  foreign.body_height = 3;
-  ai::actorAiStates[kTarget] = &foreign;
   auto inputs = ai::CaptureLiveTargetPerceptionInputs(
       fixture.frame, fixture.View(), ai::LiveActorStateStore());
   CHECK(Present(inputs.ai_shapes[kTarget]).radius == 64);
@@ -418,7 +408,6 @@ TEST_CASE(
   VS::Field::GimmickInstance foreign_gimmick{};
   fixture.actors[kTarget].model = &foreign_model.instance;
   VS::Actors::actorRecords[kTarget] = &foreign_model;
-  ai::actorAiStates[kTarget] = &foreign_state;
   fixture.frame.actors[kTarget] = &foreign_state;
   VS::Field::gimmickInstances[kTarget] = &foreign_gimmick;
   ai::UpdateLiveTargetPerception(fixture.frame, &fixture.View(), kTarget);
@@ -434,10 +423,7 @@ TEST_CASE("Frame capture retains native AI ownership across actor mirrors",
   CapturedPerceptionFixture fixture;
   fixture.Publish(kTarget);
   VS::Battle::Actor foreign_actor = fixture.actors[kTarget];
-  ai::ActorAiState foreign_state{};
-  foreign_state.radius = 123;
   VS::Battle::actors[kTarget] = &foreign_actor;
-  ai::actorAiStates[kTarget] = &foreign_state;
   ai::FrameContext frame;
   ai::CaptureLiveActorAiQueryInputs(frame, ai::LiveActorStateStore());
   VS::Battle::actors[kTarget] = &fixture.actors[kTarget];
@@ -1786,7 +1772,6 @@ struct OwnedLivePerceptionFixture : LivePerceptionFixture {
 };
 
 struct LivePerceptionHpFixture : OwnedLivePerceptionFixture {
-  decltype(ai::actorAiStates) saved_states = ai::actorAiStates;
   decltype(VS::Actors::actorRecords) saved_models = VS::Actors::actorRecords;
   std::int32_t saved_budget = ai::frameTickBudget;
   std::int32_t saved_second = ai::secondPerceptionTarget;
@@ -1795,7 +1780,6 @@ struct LivePerceptionHpFixture : OwnedLivePerceptionFixture {
   ai::ActorAiState* owned_second = nullptr;
 
   LivePerceptionHpFixture() {
-    std::fill_n(ai::actorAiStates.begin(), saved_states.size(), nullptr);
     std::fill_n(VS::Actors::actorRecords.begin(), saved_models.size(), nullptr);
     ai::frameTickBudget = std::numeric_limits<std::int32_t>::max();
     ai::secondPerceptionTarget = 0;
@@ -1844,8 +1828,6 @@ struct LivePerceptionHpFixture : OwnedLivePerceptionFixture {
   ai::ActorAiState& SecondState() { return *owned_second; }
 
   ~LivePerceptionHpFixture() {
-    std::copy(saved_states.begin(), saved_states.end(),
-              ai::actorAiStates.begin());
     std::copy(saved_models.begin(), saved_models.end(),
               VS::Actors::actorRecords.begin());
     ai::frameTickBudget = saved_budget;
@@ -2052,8 +2034,6 @@ TEST_CASE("Live perception uses its captured second target",
 TEST_CASE("Live perception readiness reads relations decayed in its pass",
           "[ai][actor-perception][query-context][issue-57]") {
   LivePerceptionHpFixture fixture;
-  ai::actorAiStates[0] = &fixture.State();
-  ai::actorAiStates[kTarget] = &fixture.SecondState();
   auto& relation = fixture.SecondState().relations[0];
   relation.classification = 3;
   relation.previous_classification = 2;

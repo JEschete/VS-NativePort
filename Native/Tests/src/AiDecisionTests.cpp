@@ -103,8 +103,6 @@ struct DecisionFixture {
 
 struct ReactionDelayFixture {
   decltype(VS::Battle::actors) saved_actors = VS::Battle::actors;
-  decltype(VS::Battle::Ai::actorAiStates) saved_ai =
-      VS::Battle::Ai::actorAiStates;
   std::array<VS::Battle::Actor, VS::Actors::kSpawnActorSlots> actors{};
   std::array<VS::Battle::Ai::ActorAiState*, VS::Actors::kSpawnActorSlots>
       states{};
@@ -112,7 +110,6 @@ struct ReactionDelayFixture {
   ReactionDelayFixture() {
     VS::Actors::ResetLiveActorHandles();
     VS::Battle::actors.fill(nullptr);
-    VS::Battle::Ai::actorAiStates.fill(nullptr);
     for (std::size_t slot = 0; slot < actors.size(); ++slot) {
       actors[slot].id = static_cast<std::int16_t>(slot);
       const auto identity = VS::Actors::InstallLiveActorInstance(
@@ -134,7 +131,6 @@ struct ReactionDelayFixture {
   ~ReactionDelayFixture() {
     VS::Actors::ResetLiveActorHandles();
     VS::Battle::actors = saved_actors;
-    VS::Battle::Ai::actorAiStates = saved_ai;
   }
 };
 }  // namespace
@@ -165,9 +161,6 @@ TEST_CASE(
 TEST_CASE("AI reaction-delay reset updates only existing non-player states",
           "[ai][decisions][ai-owned-reaction-delay][issue-540]") {
   ReactionDelayFixture fixture;
-  VS::Battle::Ai::ActorAiState foreign{};
-  foreign.min_action_delay = 4;
-  VS::Battle::Ai::actorAiStates[3] = &foreign;
   for (std::size_t id = 0; id < fixture.states.size(); ++id) {
     VS::Battle::Ai::ResetActorAiReactionDelay(
         VS::Battle::Ai::BattleActorReactionDelays(), static_cast<int>(id));
@@ -175,7 +168,6 @@ TEST_CASE("AI reaction-delay reset updates only existing non-player states",
       CHECK(state->min_action_delay == (id == 0 ? 1 : 30));
     }
   }
-  CHECK(foreign.min_action_delay == 4);
 }
 
 TEST_CASE("AI condition scoring uses the source's signed-halfword weights",
@@ -465,16 +457,12 @@ TEST_CASE(
 
 namespace {
 struct PerceptionFixture : DecisionFixture {
-  decltype(VS::Battle::Ai::actorAiStates) saved_states =
-      VS::Battle::Ai::actorAiStates;
   VS::Battle::Ai::ActorAiState& player = CreateState(actors[0]);
   VS::Battle::Ai::ActorAiState& perception = CreateState(actors[1]);
   VS::Field::TerrainCells& flags = frame.tileFlags.emplace();
 
   PerceptionFixture() {
     perception = state;
-    std::fill_n(VS::Battle::Ai::actorAiStates.begin(), saved_states.size(),
-                nullptr);
     std::fill_n(frame.actors, VS::Battle::Ai::kFrameActorSlots, nullptr);
     frame.actors[0] = &player;
     frame.actors[2] = &perception;
@@ -496,11 +484,6 @@ struct PerceptionFixture : DecisionFixture {
     if (!created) throw std::runtime_error(created.error());
     REQUIRE(VS::Actors::BindLiveActorAiState(identity, *created));
     return **created;
-  }
-
-  ~PerceptionFixture() {
-    std::copy(saved_states.begin(), saved_states.end(),
-              VS::Battle::Ai::actorAiStates.begin());
   }
 
   VS::Battle::Ai::PerceptionView& View() {

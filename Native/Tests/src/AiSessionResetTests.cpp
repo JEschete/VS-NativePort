@@ -26,6 +26,7 @@
 #include "Battle/Ai/RoomState.hpp"
 #include "Battle/Ai/SceneStateStore.hpp"
 #include "Battle/Damage.hpp"
+#include "Content/ModuleData.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Legacy/Psx.hpp"
 
@@ -38,8 +39,6 @@ Pointer InvalidatedBinding() {
 
 struct SessionBindingSnapshot {
   decltype(VS::Battle::actors) battle_actors = VS::Battle::actors;
-  decltype(VS::Battle::Ai::actorAiStates) actors =
-      VS::Battle::Ai::actorAiStates;
   decltype(VS::Battle::Ai::decisionCallbacks) callbacks =
       VS::Battle::Ai::decisionCallbacks;
   VS::Battle::Ai::FrameContinuation continuation =
@@ -57,8 +56,6 @@ struct SessionBindingSnapshot {
   ~SessionBindingSnapshot() {
     std::copy(battle_actors.begin(), battle_actors.end(),
               VS::Battle::actors.begin());
-    std::copy(actors.begin(), actors.end(),
-              VS::Battle::Ai::actorAiStates.begin());
     std::copy(callbacks.begin(), callbacks.end(),
               VS::Battle::Ai::decisionCallbacks.begin());
     continuation.room_generation =
@@ -94,7 +91,6 @@ VS::Battle::Ai::FrameContext CaptureOwnedActor(VS::Battle::Actor& actor) {
   if (!allocated) return {};
   auto* state = *allocated;
   REQUIRE(VS::Actors::BindLiveActorAiState(owner, state));
-  VS::Battle::Ai::actorAiStates[0] = state;
   VS::Battle::Ai::FrameContext frame;
   frame.actors[0] = state;
   frame.actor_bindings[0] = VS::Actors::CaptureLiveActorAiBinding(owner);
@@ -168,9 +164,6 @@ void CheckInvalidatedPlanningBindings() {
 }
 
 void CheckInvalidatedMembership(const VS::Battle::Ai::FrameContext& frame) {
-  CHECK(
-      std::ranges::all_of(VS::Battle::Ai::actorAiStates,
-                          [](const auto* state) { return state == nullptr; }));
   for (std::size_t slot = 0; slot < VS::Battle::Ai::kFrameActorSlots; ++slot) {
     CHECK(frame.Actor(slot) == nullptr);
   }
@@ -234,19 +227,34 @@ TEST_CASE("Room AI replacement clears prior state and retires captures",
   CHECK(VS::Core::Memory::GameHeap().Empty());
 }
 
+TEST_CASE("Retired AI storage exports no longer resolve module addresses",
+          "[ai][session-reset][issue-540]") {
+  const auto symbols = VS::Content::ModuleSymbols();
+  for (const auto address : {0x800F5878u, 0x800F58BCu, 0x800F5920u}) {
+    CAPTURE(address);
+    CHECK(VS::Content::ResolveModuleAddress(symbols, "BATTLE/BATTLE.PRG",
+                                            address) == nullptr);
+  }
+}
+
 TEST_CASE("Room AI map release preserves retained actor state",
           "[ai][room][room-owner][issue-540]") {
   SessionBindingSnapshot saved;
   std::vector<std::byte> arena(0x10000);
   const VS::Core::Memory::ScopedLiveGameHeap heap(arena);
   PublishedRoomScope room;
-  VS::Battle::Ai::ActorAiState retained{};
-  VS::Battle::Ai::actorAiStates[0] = &retained;
+  ActorHandleScope handles;
+  VS::Battle::actors.fill(nullptr);
+  VS::Battle::Actor actor{};
+  const auto retained = CaptureOwnedActor(actor);
+  const auto* state = retained.Actor(0);
+  REQUIRE(state != nullptr);
   room.runtime.PublishRoomAiMap({});
   const auto retired = CapturePublishedRoom();
   room.runtime.ReleaseRoomAiMap();
   CheckInvalidatedRoomBindings();
-  CHECK(VS::Battle::Ai::actorAiStates[0] == &retained);
+  CHECK(retained.Actor(0) == state);
+  CHECK(VS::Battle::Ai::LiveActorStateStore().Owns(state));
   CHECK_FALSE(retired.RoomBindingIsCurrent());
   CHECK_FALSE(room.runtime.PublishedSettings());
   CHECK(VS::Core::Memory::GameHeap().Empty());
@@ -388,8 +396,6 @@ TEST_CASE("AI session invalidation never touches reclaimed allocation storage",
   SeedInvalidatedRoomBindings();
   SeedScenePlanningState();
   SeedInvalidatedFrameBindings(frame);
-  auto* dead = InvalidatedBinding<VS::Battle::Ai::ActorAiState*>();
-  std::fill_n(VS::Battle::Ai::actorAiStates.begin(), saved.actors.size(), dead);
   VS::Battle::Ai::attributeActorMask = 0x1D;
   VS::Battle::Ai::secondPerceptionTarget = 4;
   VS::Battle::Ai::candidateEngagedThisUpdate = 1;

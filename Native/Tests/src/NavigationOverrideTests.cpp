@@ -68,8 +68,6 @@ static_assert(offsetof(VS::Field::GimmickPhysicsView, tile_z) ==
 
 namespace {
 struct NavigationOverrideFixture {
-  decltype(VS::Battle::Ai::actorAiStates) saved_states =
-      VS::Battle::Ai::actorAiStates;
   decltype(VS::Actors::actorRecords) saved_models = VS::Actors::actorRecords;
   decltype(VS::Battle::Ai::tileFlagMap) saved_grid =
       VS::Battle::Ai::tileFlagMap;
@@ -79,14 +77,11 @@ struct NavigationOverrideFixture {
   VS::Actors::ActorRecord model{};
 
   NavigationOverrideFixture() {
-    std::fill_n(VS::Battle::Ai::actorAiStates.begin(), 16, nullptr);
     VS::Battle::Ai::tileFlagMap = grid;
     route.native_pointer64 = &tile;
   }
 
   ~NavigationOverrideFixture() {
-    std::copy(saved_states.begin(), saved_states.end(),
-              VS::Battle::Ai::actorAiStates.begin());
     std::copy(saved_models.begin(), saved_models.end(),
               VS::Actors::actorRecords.begin());
     VS::Battle::Ai::tileFlagMap = saved_grid;
@@ -135,7 +130,6 @@ struct OwnedNavigationOverrideFixture : NavigationOverrideFixture {
     if (!created) throw std::runtime_error(created.error());
     REQUIRE(VS::Actors::BindLiveActorAiState(identity, *created));
     (*created)->actor_id = static_cast<std::uint8_t>(actor_id);
-    VS::Battle::Ai::actorAiStates[actor_id] = *created;
     return **created;
   }
 
@@ -144,7 +138,6 @@ struct OwnedNavigationOverrideFixture : NavigationOverrideFixture {
     REQUIRE(VS::Battle::Ai::LiveActorStateStore()
                 .Retire(identity, &source)
                 .has_value());
-    VS::Battle::Ai::actorAiStates.fill(nullptr);
   }
 };
 
@@ -190,7 +183,6 @@ struct ScriptedOverrideFixture : OwnedNavigationOverrideFixture {
     source.walk_step = 32;
     source.run_step = 64;
     source.locomotion_flags = 0x42;
-    VS::Battle::Ai::actorAiStates[1] = &source;
     VS::Battle::Ai::StoreEngagedMask(room, 0);
     room.engaged_count = 0;
     VS::Battle::Ai::savedMovementRandomState = 0x1234;
@@ -459,16 +451,12 @@ TEST_CASE(
   CHECK(Snapshot(fixture.route) == Snapshot(expected));
 }
 
-TEST_CASE("Navigation readers and copies ignore foreign AI slot aliases",
+TEST_CASE("Navigation readers and copies resolve owned AI",
           "[ai][navigation][override][ai-owned-navigation]") {
   const int actor_id = GENERATE(0, 7, 15);
   OwnedNavigationOverrideFixture fixture(actor_id);
   fixture.route.destination.word = 1;
   fixture.source.destination.word = 0x12345678;
-  VS::Battle::Ai::ActorAiState foreign{};
-  foreign.destination.word = 0x87654321;
-  const auto foreign_before = Snapshot(foreign);
-  VS::Battle::Ai::actorAiStates[actor_id] = &foreign;
   CHECK(VS::Battle::Ai::HasLiveActorNavigationState(actor_id) == 1);
   CHECK(VS::Battle::Ai::LiveActorNavigationOverrideStatus(actor_id) == 1);
   auto expected = fixture.source;
@@ -476,15 +464,12 @@ TEST_CASE("Navigation readers and copies ignore foreign AI slot aliases",
   VS::Battle::Ai::ActorAiState copied{};
   VS::Battle::Ai::CopyLiveActorNavigationOverrideState(actor_id, &copied);
   CHECK(Snapshot(copied) == Snapshot(expected));
-  CHECK(Snapshot(foreign) == foreign_before);
 }
 
-TEST_CASE("Navigation presence ignores a foreign alias after owner retirement",
+TEST_CASE("Navigation presence clears after owner retirement",
           "[ai][navigation][override][ai-owned-navigation]") {
   OwnedNavigationOverrideFixture fixture;
   fixture.RetireSource();
-  VS::Battle::Ai::ActorAiState foreign{};
-  VS::Battle::Ai::actorAiStates[1] = &foreign;
   CHECK(VS::Battle::Ai::HasLiveActorNavigationState(1) == 0);
   CHECK(VS::Battle::Ai::LiveActorNavigationOverrideStatus(1) == 2);
 }
@@ -840,13 +825,9 @@ TEST_CASE("Production scripted path request allocates a complete native route",
   CHECK(VS::Field::LiveActorCollisionBypass(1) == 2);
 }
 
-TEST_CASE("Scripted navigation keeps owned routes across foreign AI aliases",
+TEST_CASE("Scripted navigation updates and retires its owned route",
           "[ai][scripted-override][ai-owned-navigation]") {
-  const bool foreign_alias = GENERATE(false, true);
   ScriptedOverrideFixture fixture;
-  VS::Battle::Ai::ActorAiState foreign{};
-  const auto foreign_before = Snapshot(foreign);
-  VS::Battle::Ai::actorAiStates[1] = foreign_alias ? &foreign : nullptr;
   VS::Battle::Ai::SetLiveActorNavigationOverride(1, 1200, 1300);
   auto* route = fixture.ActiveRoute();
   REQUIRE(route != nullptr);
@@ -856,7 +837,6 @@ TEST_CASE("Scripted navigation keeps owned routes across foreign AI aliases",
   CHECK(fixture.source.scripted_target_xz == (1400u | (1500u << 16)));
   VS::Battle::Ai::FreeLiveActorNavigationOverride(1);
   CHECK(fixture.source.native_pointer_18c == nullptr);
-  CHECK(Snapshot(foreign) == foreign_before);
 }
 
 TEST_CASE(
@@ -958,8 +938,10 @@ TEST_CASE("Path callbacks refuse a freed and reallocated scripted source",
                           VS::Battle::Ai::MovementPathView* view, int) {
     VS::Battle::Ai::FreeLiveActorNavigationOverride(1);
     VS::Battle::Ai::SetLiveActorNavigationOverride(1, 1400, 1500);
-    REQUIRE(VS::Battle::Ai::actorAiStates[1]->native_pointer_18c ==
-            static_cast<void*>(view));
+    const auto* owned = VS::Battle::Ai::LiveActorStateStore().Find(
+        VS::Actors::LiveActorIdentityAt(1));
+    REQUIRE(owned != nullptr);
+    REQUIRE(owned->native_pointer_18c == static_cast<void*>(view));
     return 0;
   };
   VS::Battle::Ai::LiveCardinalPassabilityMask(
@@ -998,12 +980,8 @@ TEST_CASE("Scripted path requests retain missing map and AI-state gates",
   CHECK(fixture.source.native_pointer_18c == nullptr);
   VS::Battle::Ai::tileFlagMap = fixture.room_owner.Flags().data();
   fixture.RetireSource();
-  VS::Battle::Ai::ActorAiState foreign{};
-  const auto foreign_before = Snapshot(foreign);
-  VS::Battle::Ai::actorAiStates[1] = &foreign;
   VS::Battle::Ai::SetLiveActorNavigationOverride(1, 1200, 1300);
   CHECK_FALSE(VS::Battle::Ai::LiveActorStateStore().Find(fixture.identity));
-  CHECK(Snapshot(foreign) == foreign_before);
   CHECK(VS::Core::Memory::GameHeap().Empty());
   CHECK(static_cast<unsigned char>(VS::Battle::actorMarkers[1]) == 0x85);
 }

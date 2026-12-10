@@ -47,8 +47,6 @@ using VS::Legacy::StoreImage;
 namespace {
 struct CleanupFixture {
   decltype(VS::Battle::actors) saved_actors = VS::Battle::actors;
-  decltype(VS::Battle::Ai::actorAiStates) saved_states =
-      VS::Battle::Ai::actorAiStates;
   decltype(VS::Battle::actorMarkers) saved_markers = VS::Battle::actorMarkers;
   decltype(VS::Battle::Ai::tileFlagMap) saved_flags =
       VS::Battle::Ai::tileFlagMap;
@@ -69,8 +67,6 @@ struct CleanupFixture {
     VS::Battle::Ai::attributeActorMask = 0;
     VS::Battle::Ai::candidateEngagedThisUpdate = 0;
     std::fill_n(VS::Battle::actors.begin(), saved_actors.size(), nullptr);
-    std::fill_n(VS::Battle::Ai::actorAiStates.begin(), saved_states.size(),
-                nullptr);
     const std::array<int, 3> ids{0, 2, 5};
     for (std::size_t index = 0; index < actors.size(); ++index) {
       actors[index].id = ids[index];
@@ -95,8 +91,6 @@ struct CleanupFixture {
     VS::Actors::ResetLiveActorHandles();
     std::copy(saved_actors.begin(), saved_actors.end(),
               VS::Battle::actors.begin());
-    std::copy(saved_states.begin(), saved_states.end(),
-              VS::Battle::Ai::actorAiStates.begin());
     std::copy(saved_markers.begin(), saved_markers.end(),
               VS::Battle::actorMarkers.begin());
     VS::Battle::Ai::tileFlagMap = saved_flags;
@@ -116,7 +110,6 @@ struct CleanupFixture {
     state->next_tile.word = 0x00070004;
     REQUIRE(VS::Actors::BindLiveActorAiState(
         VS::Actors::LiveActorIdentity(&actors[index]), state));
-    VS::Battle::Ai::actorAiStates[state->actor_id] = state;
     VS::Battle::Ai::attributeActorMask |= 1 << state->actor_id;
     frame.actors[state->actor_id] = state;
     frame.actor_bindings[state->actor_id] =
@@ -129,6 +122,11 @@ struct CleanupFixture {
     VS::Battle::Ai::FreeLiveActorInstanceAi(
         VS::Actors::LiveActorIdentity(&actors[index]),
         VS::Battle::Ai::ActorAiTeardown::kActorRemoval);
+  }
+
+  VS::Battle::Ai::ActorAiState* State(std::size_t index) const {
+    return VS::Battle::Ai::LiveActorStateStore().Find(
+        VS::Actors::LiveActorIdentity(&actors[index]));
   }
 
   static VS::Battle::Ai::ActorAiState* AllocateRoute(
@@ -151,11 +149,11 @@ struct CleanupFixture {
 
 void CheckRetiredAiOwnership(const CleanupFixture& fixture,
                              const VS::Battle::Ai::ActorAiState* peer) {
-  CHECK(VS::Battle::Ai::actorAiStates[2] == nullptr);
+  CHECK(fixture.State(1) == nullptr);
   CHECK(fixture.frame.Actor(2) == nullptr);
   CHECK(VS::Battle::Ai::attributeActorMask == (1 << 5));
   CHECK(fixture.room.engaged_count == 0);
-  CHECK(VS::Battle::Ai::actorAiStates[5] == peer);
+  CHECK(fixture.State(2) == peer);
   CHECK(fixture.frame.Actor(5) == peer);
   CHECK(peer->linked_actor == 16);
 }
@@ -170,7 +168,6 @@ void CheckForeignSlotRetirement(const CleanupFixture& fixture,
                                 VS::Actors::SpawnedActor owner,
                                 VS::Battle::Ai::ActorAiState* peer) {
   CheckEmptyEngagement(fixture.room);
-  CHECK(VS::Battle::Ai::actorAiStates[2] == peer);
   const std::array<VS::Battle::Ai::ActorAiState*, 3> expected = {peer, nullptr,
                                                                  peer};
   const std::array actual = {fixture.frame.actors[2], fixture.frame.Actor(2),
@@ -183,7 +180,6 @@ void CheckForeignSlotRetirement(const CleanupFixture& fixture,
 void CheckDestroyedActor(const VS::Battle::Ai::FrameContext& frame,
                          std::size_t slot, VS::Actors::SpawnedActor owner) {
   CHECK(VS::Battle::actors[slot] == nullptr);
-  CHECK(VS::Battle::Ai::actorAiStates[slot] == nullptr);
   CHECK(frame.Actor(slot) == nullptr);
   CHECK(VS::Battle::Ai::LiveActorStateStore().Find(owner) == nullptr);
   CHECK(VS::Core::Memory::GameHeap().Empty());
@@ -347,8 +343,8 @@ TEST_CASE(
       VS::Actors::LiveActorIdentity(&fixture.actors[2]);
   REQUIRE(VS::Battle::Ai::TryEngageLiveActor(removed));
   VS::Battle::Ai::FreeLiveActorAiState(&fixture.actors[1]);
-  CHECK(VS::Battle::Ai::actorAiStates[2] == nullptr);
-  CHECK(VS::Battle::Ai::actorAiStates[5] == peer);
+  CHECK(fixture.State(1) == nullptr);
+  CHECK(fixture.State(2) == peer);
   CHECK(peer->linked_actor == 16);
   CHECK(VS::Battle::Ai::attributeActorMask == (1 << 5));
   CHECK(fixture.room.special_actors[0] == VS::Actors::SpawnedActor::kNone);
@@ -367,12 +363,12 @@ TEST_CASE("AI teardown uses the actor identity rather than its mutable ID",
   fixture.actors[1].id = 5;
 
   VS::Battle::Ai::FreeLiveActorAiState(&fixture.actors[1]);
-  CHECK(VS::Battle::Ai::actorAiStates[2] == nullptr);
-  CHECK(VS::Battle::Ai::actorAiStates[5] == peer);
+  CHECK(fixture.State(1) == nullptr);
+  CHECK(fixture.State(2) == peer);
 
   fixture.actors[1].id = 2;
   for (std::size_t index = 1; index < fixture.actors.size(); ++index) {
-    if (VS::Battle::Ai::actorAiStates[fixture.actors[index].id] != nullptr) {
+    if (fixture.State(index) != nullptr) {
       VS::Battle::Ai::FreeLiveActorAiState(&fixture.actors[index]);
     }
   }
@@ -393,8 +389,9 @@ TEST_CASE("AI teardown leaves no engaged-list or marker references",
   CHECK(VS::Core::Memory::GameHeap().Empty());
 }
 
-TEST_CASE("AI teardown releases its own state and preserves a foreign slot",
-          "[ai][cleanup][actor-owner-boundaries]") {
+TEST_CASE(
+    "AI teardown releases its own state and preserves a foreign frame view",
+    "[ai][cleanup][actor-owner-boundaries]") {
   CleanupFixture fixture;
   const auto empty_units = VS::Core::Memory::GameHeap().FreeUnits();
   auto* removed = fixture.AllocateState(1);
@@ -406,13 +403,11 @@ TEST_CASE("AI teardown releases its own state and preserves a foreign slot",
   CHECK(VS::Core::Memory::GameHeap().FreeUnits() == before_peer);
   const auto owner = VS::Actors::LiveActorIdentity(&fixture.actors[1]);
   REQUIRE(VS::Battle::Ai::TryEngageLiveActor(removed));
-  VS::Battle::Ai::actorAiStates[2] = peer;
   fixture.frame.actors[2] = peer;
 
   VS::Battle::Ai::FreeLiveActorAiState(&fixture.actors[1]);
   CheckForeignSlotRetirement(fixture, owner, peer);
   CHECK(VS::Core::Memory::GameHeap().FreeUnits() == empty_units);
-  VS::Battle::Ai::actorAiStates[2] = nullptr;
   fixture.frame.actors[2] = nullptr;
   fixture.RetireState(1);
   fixture.RetireState(2);
@@ -426,12 +421,12 @@ TEST_CASE("AI teardown preserves the original Ashley state lifetime",
   fixture.AllocateRoute(*state);
   REQUIRE(state->native_pointer_18c != nullptr);
   VS::Battle::Ai::FreeLiveActorAiState(&fixture.actors[0]);
-  CHECK(VS::Battle::Ai::actorAiStates[0] == state);
+  CHECK(fixture.State(0) == state);
   CHECK(state->native_pointer_18c == nullptr);
   CHECK(VS::Battle::Ai::LiveActorStateStore().Find(
             VS::Actors::LiveActorIdentity(&fixture.actors[0])) == state);
   fixture.RetireState(0);
-  CHECK(VS::Battle::Ai::actorAiStates[0] == nullptr);
+  CHECK(fixture.State(0) == nullptr);
   CHECK(VS::Core::Memory::GameHeap().Empty());
 }
 
@@ -524,8 +519,8 @@ TEST_CASE("AI settings allocate the orbit state for orbiting boss sub-types",
   REQUIRE(orbit != nullptr);
   CHECK(orbit->cooldown == 900);
   ReleaseSubTypeSettings(fixture);
-  CHECK(VS::Battle::Ai::actorAiStates[2] == nullptr);
-  CHECK(VS::Battle::Ai::actorAiStates[5] == nullptr);
+  CHECK(fixture.State(1) == nullptr);
+  CHECK(fixture.State(2) == nullptr);
   CHECK(VS::Core::Memory::GameHeap().Empty());
 }
 
@@ -865,7 +860,7 @@ TEST_CASE(
   fixture.frame.actors[0] = state;
   fixture.actors[0].kind = static_cast<std::uint16_t>(kind);
   VS::Battle::Ai::FreeLiveActorAiState(&fixture.actors[0]);
-  CHECK(VS::Battle::Ai::actorAiStates[0] == state);
+  CHECK(fixture.State(0) == state);
   CHECK(fixture.frame.actors[0] == state);
   CHECK(state->native_pointer_18c == nullptr);
   fixture.RetireState(0);
@@ -879,7 +874,7 @@ TEST_CASE("Non-AI slots outside the perception mask do not retire live peers",
   preview.id = 20;
   VS::Battle::actors[20] = &preview;
   VS::Battle::Ai::FreeLiveActorAiState(&preview);
-  CHECK(VS::Battle::Ai::actorAiStates[2] == peer);
+  CHECK(fixture.State(1) == peer);
   CHECK(VS::Battle::Ai::attributeActorMask == (1 << 2));
   VS::Battle::Ai::FreeLiveActorAiState(&fixture.actors[1]);
 }

@@ -296,7 +296,6 @@ class LiveCleanupHost final : public ActorCleanupHost {
     UnlinkLiveEngagedActorInFrame(*frame_, StateAt(actor_id));
   }
   void RetireAiState(int actor_id) override {
-    const auto slot = static_cast<std::size_t>(actor_id);
     auto* state = StateAt(actor_id);
     if (state == nullptr) return;
     Require(owner_ != Actors::SpawnedActor::kNone && actor_id == owner_slot_ &&
@@ -304,9 +303,6 @@ class LiveCleanupHost final : public ActorCleanupHost {
             "AI teardown lost its owned state");
     Require(Actors::UnbindLiveActorAiState(owner_, state),
             "AI teardown lost its expected state binding");
-    if (VS::Battle::Ai::actorAiStates[slot] == state) {
-      VS::Battle::Ai::actorAiStates[slot] = nullptr;
-    }
     Require(states_.Retire(owner_, state).has_value(),
             "AI teardown lost its storage owner");
   }

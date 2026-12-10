@@ -31,8 +31,6 @@ namespace {
 struct ConditionFixture {
   decltype(VS::Battle::actors) saved_actors = VS::Battle::actors;
   VS::Actors::ActorRecord* saved_record = VS::Actors::actorRecords[0];
-  decltype(VS::Battle::Ai::actorAiStates) saved_ai =
-      VS::Battle::Ai::actorAiStates;
   ActionState* saved_action = VS::Battle::actionState;
   decltype(VS::Battle::floatingLabels) saved_labels =
       VS::Battle::floatingLabels;
@@ -54,7 +52,6 @@ struct ConditionFixture {
   VS::Battle::Ai::ActorAiState& InstallAi() {
     VS::Actors::ResetLiveActorHandles();
     VS::Battle::actors.fill(nullptr);
-    VS::Battle::Ai::actorAiStates.fill(nullptr);
     actor.stats = &stats;
     VS::Actors::actorRecords[0] = &record;
     const auto identity = VS::Actors::InstallLiveActorInstance(
@@ -81,7 +78,6 @@ struct ConditionFixture {
     VS::Actors::ResetLiveActorHandles();
     VS::Battle::actors = saved_actors;
     VS::Actors::actorRecords[0] = saved_record;
-    VS::Battle::Ai::actorAiStates = saved_ai;
     VS::Battle::actionState = saved_action;
     VS::Battle::floatingLabels = saved_labels;
     VS::Battle::floatingLabelCount = saved_label_count;

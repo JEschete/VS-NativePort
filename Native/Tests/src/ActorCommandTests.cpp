@@ -255,8 +255,6 @@ TEST_CASE("AI positional attacks retain signed model values after teardown",
 namespace {
 struct RoomCommandFixture : CommandFixture {
   decltype(VS::Battle::actors) saved_actors = VS::Battle::actors;
-  decltype(VS::Battle::Ai::actorAiStates) saved_states =
-      VS::Battle::Ai::actorAiStates;
   decltype(VS::Battle::Ai::specialTerrainHeights) saved_heights =
       VS::Battle::Ai::specialTerrainHeights;
   VS::test_support::ScopedRoomAiTables saved_tables{std::nullopt};
@@ -278,8 +276,6 @@ struct RoomCommandFixture : CommandFixture {
 
   RoomCommandFixture() {
     std::fill_n(VS::Battle::actors.begin(), saved_actors.size(), nullptr);
-    std::fill_n(VS::Battle::Ai::actorAiStates.begin(), saved_states.size(),
-                nullptr);
     VS::Battle::actors[2] = &actor;
     VS::Battle::Ai::BattleRoomAiRuntime().ReleaseRoomAiMap();
     VS::Battle::Ai::tileFlagMap = nullptr;
@@ -323,8 +319,6 @@ struct RoomCommandFixture : CommandFixture {
     VS::Battle::Ai::FreeRoomAiState(VS::Battle::Ai::BattleRoomAiRuntime());
     std::copy(saved_actors.begin(), saved_actors.end(),
               VS::Battle::actors.begin());
-    std::copy(saved_states.begin(), saved_states.end(),
-              VS::Battle::Ai::actorAiStates.begin());
     VS::Battle::Ai::specialTerrainHeights = saved_heights;
     VS::Battle::Ai::savedMovementRandomState = saved_random;
     std::copy(saved_directions.begin(), saved_directions.end(),

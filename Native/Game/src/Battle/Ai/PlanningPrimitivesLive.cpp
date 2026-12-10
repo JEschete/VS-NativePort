@@ -74,8 +74,7 @@ static_assert(offsetof(VS::Battle::ActorStats, statuses) ==
               kSnapshotStatuses.offset);
 static_assert(std::size(VS::Battle::actionDefinitions) ==
               kActionDefinitionCount);
-static_assert(std::size(VS::Battle::Ai::actorAiStates) ==
-              kCandidateTargetSlots);
+static_assert(kFrameActorSlots == kCandidateTargetSlots);
 static_assert(
     std::tuple_size_v<decltype(VS::Battle::Ai::ActorAiState::candidates)> ==
     kCandidateCapacity);

@@ -183,7 +183,6 @@ class Decisions final : public ai::DecisionUpdateWorld {
 struct LiveDecisionFixture {
   VS::Battle::Ai::FrameContext frame{};
   decltype(VS::Battle::actors) old_actors = VS::Battle::actors;
-  VS::Battle::Ai::ActorAiState* old_player = VS::Battle::Ai::actorAiStates[0];
   VS::Actors::ActorRecord* old_record = VS::Actors::actorRecords[0];
   int old_budget = VS::Battle::Ai::frameTickBudget;
   VS::Battle::Actor head{}, actor{};
@@ -205,7 +204,6 @@ struct LiveDecisionFixture {
     REQUIRE(head.next != VS::Actors::SpawnedActor::kNone);
     frame.actors[0] = &player;
     frame.actors[1] = &state;
-    VS::Battle::Ai::actorAiStates[0] = &player;
     VS::Actors::actorRecords[0] = &record;
     VS::Battle::Ai::frameTickBudget = std::numeric_limits<int>::max();
     frame.frame_tick_budget = VS::Battle::Ai::frameTickBudget;
@@ -213,7 +211,6 @@ struct LiveDecisionFixture {
   ~LiveDecisionFixture() {
     VS::Actors::ResetLiveActorHandles();
     VS::Battle::actors = old_actors;
-    VS::Battle::Ai::actorAiStates[0] = old_player;
     VS::Actors::actorRecords[0] = old_record;
     VS::Battle::Ai::frameTickBudget = old_budget;
   }
@@ -221,8 +218,7 @@ struct LiveDecisionFixture {
   bool UpdateDecisions() {
     // This synthetic context intentionally supplies a distinct slot model.
     frame.models[0] = ai::CaptureFrameModelInputs(VS::Actors::actorRecords[0]);
-    frame.actor_inputs[0] =
-        ai::CaptureFrameActorInputs(VS::Battle::Ai::actorAiStates[0]);
+    frame.actor_inputs[0] = ai::CaptureFrameActorInputs(frame.Actor(0));
     frame.player_battle_position = ai::CaptureLivePlayerBattlePosition();
     frame.roster = ai::CaptureLiveFrameRoster(frame, ai::LiveActorStateStore());
     return ai::UpdateCheckedLiveActorDecisions(frame);
@@ -563,7 +559,7 @@ TEST_CASE("Live partial decisions keep player record and battle model distinct",
   fixture.record.instance.position.vy = 0;
   CHECK(fixture.UpdateDecisions());
   CHECK(fixture.state.distances_squared[0] == 20309);
-  VS::Battle::Ai::actorAiStates[0] = nullptr;
+  fixture.frame.actors[0] = nullptr;
   VS::Actors::actorRecords[0] = nullptr;
   CHECK(fixture.UpdateDecisions());
   CHECK(fixture.state.distances_squared[0] == 12836);
@@ -597,7 +593,6 @@ TEST_CASE(
   ai::CaptureLiveActorAiQueryInputs(second, ai::LiveActorStateStore());
   VS::Battle::actors[0] = nullptr;
   VS::Actors::actorRecords[0] = nullptr;
-  ai::actorAiStates[0] = nullptr;
   for (auto* captured : {&first, &second, &first}) {
     state.distances_squared[0] = 7;
     CHECK(ai::UpdateCheckedLiveActorDecisions(*captured));

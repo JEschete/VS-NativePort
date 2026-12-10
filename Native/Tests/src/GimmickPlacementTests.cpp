@@ -8133,8 +8133,6 @@ struct GimmickCreationLiveFixture : GimmickReleaseLiveFixture {
 struct AuxiliaryActorLiveFixture : GimmickCreationLiveFixture {
   decltype(VS::Battle::actors) saved_actors = VS::Battle::actors;
   decltype(VS::Actors::actorRecords) saved_records = VS::Actors::actorRecords;
-  decltype(VS::Battle::Ai::actorAiStates) saved_ai =
-      VS::Battle::Ai::actorAiStates;
   decltype(VS::Battle::actorMarkers) saved_markers = VS::Battle::actorMarkers;
   VS::Battle::Ai::FrameContinuation saved_frame =
       VS::Battle::Ai::CaptureLiveFrameContinuation();
@@ -8145,7 +8143,6 @@ struct AuxiliaryActorLiveFixture : GimmickCreationLiveFixture {
   AuxiliaryActorLiveFixture() {
     VS::Battle::actors.fill(nullptr);
     VS::Actors::actorRecords.fill(nullptr);
-    VS::Battle::Ai::actorAiStates.fill(nullptr);
     CHECK(VS::Battle::Ai::CommitLiveFrameContinuation(
         {.work = {},
          .room_generation =
@@ -8164,7 +8161,6 @@ struct AuxiliaryActorLiveFixture : GimmickCreationLiveFixture {
     VS::Actors::ResetLiveActorHandles();
     VS::Battle::actors = saved_actors;
     VS::Actors::actorRecords = saved_records;
-    VS::Battle::Ai::actorAiStates = saved_ai;
     VS::Battle::actorMarkers = saved_markers;
     saved_frame.room_generation =
         VS::Battle::Ai::CaptureLiveFrameContinuation().room_generation;

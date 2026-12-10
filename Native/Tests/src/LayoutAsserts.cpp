@@ -191,8 +191,6 @@ SAME_FIELD(VS::Field::GimmickPhysicsView, carrier, VS::Field::GimmickInstance,
 static_assert(sizeof(VS::Battle::Ai::AiCreationView) <=
                   sizeof(VS::Battle::Ai::ActorAiState),
               "creation view exceeds storage");
-static_assert(std::tuple_size_v<decltype(VS::Battle::Ai::actorAiStates)> == 16,
-              "AI table extent");
 static_assert(sizeof(VS::Battle::Ai::ActorAiState) % 4 == 0,
               "AI clear requires whole words");
 #undef SAME_FIELD
@@ -233,10 +231,8 @@ int Tests_AiRelations(void) {
   VS::Battle::Ai::ActorAiState* states[3] = {};
   const unsigned ids[3] = {0, 2, 5};
   const auto saved_actors = VS::Battle::actors;
-  const auto saved_ai = VS::Battle::Ai::actorAiStates;
   VS::Actors::ResetLiveActorHandles();
   VS::Battle::actors.fill(nullptr);
-  VS::Battle::Ai::actorAiStates.fill(nullptr);
   bool installed = true;
   for (unsigned index = 0; index < 3; ++index) {
     actors[index].id = static_cast<std::int32_t>(ids[index]);
@@ -257,7 +253,6 @@ int Tests_AiRelations(void) {
   if (!installed) {
     VS::Actors::ResetLiveActorHandles();
     VS::Battle::actors = saved_actors;
-    VS::Battle::Ai::actorAiStates = saved_ai;
     return 0;
   }
   for (unsigned index = 1; index < 3; ++index) {
@@ -297,7 +292,6 @@ int Tests_AiRelations(void) {
       states[0]->relations[2].classification == 3;
   VS::Actors::ResetLiveActorHandles();
   VS::Battle::actors = saved_actors;
-  VS::Battle::Ai::actorAiStates = saved_ai;
   return passed;
 }
 
@@ -354,7 +348,6 @@ int Tests_TargetSphereViews(void) {
 int Tests_AiFrameStages(void) {
   auto saved_work = VS::Battle::Ai::CaptureLiveFrameContinuation();
   const auto saved_actors = VS::Battle::actors;
-  const auto saved_states = VS::Battle::Ai::actorAiStates;
   std::uint16_t (*saved_flags)[32] = VS::Battle::Ai::tileFlagMap;
   const int saved_target = VS::Battle::Ai::secondPerceptionTarget;
   const int saved_mask = VS::Battle::Ai::attributeActorMask;
@@ -367,7 +360,6 @@ int Tests_AiFrameStages(void) {
   std::uint16_t flags[32][32] = {{0}};
   VS::Actors::ResetLiveActorHandles();
   VS::Battle::actors.fill(nullptr);
-  VS::Battle::Ai::actorAiStates.fill(nullptr);
   actor.stats = &stats;
   actor.model = &model.instance;
   const auto identity = VS::Actors::InstallLiveActorInstance(
@@ -376,7 +368,6 @@ int Tests_AiFrameStages(void) {
   if (!created) {
     VS::Actors::ResetLiveActorHandles();
     VS::Battle::actors = saved_actors;
-    VS::Battle::Ai::actorAiStates = saved_states;
     return 0;
   }
   auto& state = **created;
@@ -384,7 +375,6 @@ int Tests_AiFrameStages(void) {
   view->actor = &actor;
   view->model = reinterpret_cast<VS::Battle::Ai::PerceivedObjectView*>(&model);
   const bool bound = VS::Actors::BindLiveActorAiState(identity, &state);
-  VS::Battle::Ai::actorAiStates[0] = &state;
   VS::Battle::Ai::tileFlagMap = nullptr;
   VS::Battle::Ai::secondPerceptionTarget = 0;
   VS::Battle::Ai::attributeActorMask = 1 | (1 << 2) | (1 << 5);
@@ -406,7 +396,6 @@ int Tests_AiFrameStages(void) {
            view->opaque14 == 1;
   VS::Actors::ResetLiveActorHandles();
   VS::Battle::actors = saved_actors;
-  VS::Battle::Ai::actorAiStates = saved_states;
   VS::Battle::Ai::tileFlagMap = saved_flags;
   VS::Battle::Ai::secondPerceptionTarget = saved_target;
   VS::Battle::Ai::attributeActorMask = saved_mask;
@@ -418,7 +407,6 @@ int Tests_AiFrameStages(void) {
 
 int Tests_AiFrameCache(void) {
   VS::Battle::Ai::FrameContext context;
-  const auto saved_actors = VS::Battle::Ai::actorAiStates;
   VS::test_support::ScopedRoomAiState room_owner;
   VS::Battle::Ai::RoomAiTables tables;
   tables.blocked_directions.assign(0x400, 0);
@@ -434,7 +422,6 @@ int Tests_AiFrameCache(void) {
   heights[0][0] = 0x5678;
   const std::uint32_t bounds = 0x01021F1Eu;
   memcpy(room.collision_extent.data(), &bounds, sizeof bounds);
-  VS::Battle::Ai::actorAiStates.fill(nullptr);
   context.actors[15] = &actor;
   VS::Battle::Ai::savedMovementRandomState = 0x12345678;
   const int returned = VS::Battle::Ai::CacheLiveActorAiWorkingState(
@@ -455,7 +442,6 @@ int Tests_AiFrameCache(void) {
       frame->randomState == 0x12345678 &&
       memcmp(frame->directions, VS::Battle::Ai::directionDeltas.data(),
              sizeof frame->directions) == 0;
-  VS::Battle::Ai::actorAiStates = saved_actors;
   VS::Battle::Ai::LiveRoomAiTables() = std::move(saved_tables);
   VS::Battle::Ai::savedMovementRandomState = saved_random;
   return passed;

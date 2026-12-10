@@ -382,7 +382,6 @@ class LiveCreationHost final : public LiveFrameWorld<ActorCreationHost> {
               "AI creation lost its unpublished storage");
       return false;
     }
-    VS::Battle::Ai::actorAiStates[static_cast<std::size_t>(actor_id)] = state;
     state->actor_id = static_cast<std::uint8_t>(actor_id);
     // The AI state's actor and model links are views of the battle actor
     // and its actor record (AiState.hpp).

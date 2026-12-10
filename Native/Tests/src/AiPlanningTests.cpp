@@ -51,15 +51,12 @@ using VS::Battle::ActionRequestRecord;
 namespace {
 struct VerticalMovementFixture {
   decltype(VS::Battle::actors) saved_actors = VS::Battle::actors;
-  decltype(VS::Battle::Ai::actorAiStates) saved_states =
-      VS::Battle::Ai::actorAiStates;
   VS::Battle::Actor actor{};
   VS::Battle::Ai::ActorAiState& state = InstallState();
 
   VS::Battle::Ai::ActorAiState& InstallState() {
     VS::Actors::ResetLiveActorHandles();
     VS::Battle::actors.fill(nullptr);
-    VS::Battle::Ai::actorAiStates.fill(nullptr);
     actor.id = 1;
     const auto identity = VS::Actors::InstallLiveActorInstance(
         1, &actor, VS::Actors::ActorShape::kEquipped);
@@ -73,14 +70,11 @@ struct VerticalMovementFixture {
   ~VerticalMovementFixture() {
     VS::Actors::ResetLiveActorHandles();
     VS::Battle::actors = saved_actors;
-    VS::Battle::Ai::actorAiStates = saved_states;
   }
 };
 
 struct PlanningFixture {
   VS::Battle::Ai::FrameContext frame;
-  std::array<VS::Battle::Ai::ActorAiState*, 16> saved_states =
-      VS::Battle::Ai::actorAiStates;
   ActionDefinition saved_action = VS::Battle::actionDefinitions[42];
   VS::Battle::Ai::ActorAiState state{};
   VS::Battle::Ai::ActorAiState peer{};
@@ -89,9 +83,6 @@ struct PlanningFixture {
   VS::Battle::Ai::PlanningWorkspace planning{};
 
   PlanningFixture() {
-    std::fill_n(VS::Battle::Ai::actorAiStates.begin(), 16, nullptr);
-    VS::Battle::Ai::actorAiStates[1] = &state;
-    VS::Battle::Ai::actorAiStates[3] = &peer;
     frame.actors[1] = &state;
     frame.actors[3] = &peer;
     VS::Battle::actionDefinitions[42] = {};
@@ -106,11 +97,7 @@ struct PlanningFixture {
     stats.limb_actions[2][1].action_id = 42;
   }
 
-  ~PlanningFixture() {
-    std::copy(saved_states.begin(), saved_states.end(),
-              VS::Battle::Ai::actorAiStates.begin());
-    VS::Battle::actionDefinitions[42] = saved_action;
-  }
+  ~PlanningFixture() { VS::Battle::actionDefinitions[42] = saved_action; }
 };
 
 struct PlanningAdvanceFixture : PlanningFixture {
@@ -547,8 +534,6 @@ bool CopiedStatByte(std::size_t offset) {
 // slot (row 3, column 1) against target 5.
 struct CompletedPlanFixture {
   decltype(VS::Battle::actors) saved_actors = VS::Battle::actors;
-  std::array<VS::Battle::Ai::ActorAiState*, 16> saved_states =
-      VS::Battle::Ai::actorAiStates;
   decltype(VS::Field::gimmickInstances) saved_objects =
       VS::Field::gimmickInstances;
   decltype(VS::Actors::actorRecords) saved_models = VS::Actors::actorRecords;
@@ -578,9 +563,7 @@ struct CompletedPlanFixture {
   }
 
   CompletedPlanFixture() {
-    std::fill_n(VS::Battle::Ai::actorAiStates.begin(), 16, nullptr);
     std::fill_n(VS::Field::gimmickInstances.begin(), 16, nullptr);
-    VS::Battle::Ai::actorAiStates[2] = &state;
     state.actor = reinterpret_cast<VS::Battle::Ai::EngagementData*>(&actor);
     state.previous_tile = kUntouchedTile;
     actor.command_opcode = 24;
@@ -606,8 +589,6 @@ struct CompletedPlanFixture {
   ~CompletedPlanFixture() {
     VS::Actors::ResetLiveActorHandles();
     VS::Battle::actors = saved_actors;
-    std::copy(saved_states.begin(), saved_states.end(),
-              VS::Battle::Ai::actorAiStates.begin());
     std::copy(saved_objects.begin(), saved_objects.end(),
               VS::Field::gimmickInstances.begin());
     std::copy(saved_models.begin(), saved_models.end(),
@@ -1469,18 +1450,13 @@ TEST_CASE(
 TEST_CASE("Completed action reconciliation ignores an absent performer state",
           "[ai][planning][completed-plan-live]") {
   CompletedPlanFixture fixture;
-  auto foreign = fixture.state;
-  foreign.actor = nullptr;
-  using StateBytes = std::array<std::byte, sizeof(foreign)>;
-  const auto expected = std::bit_cast<StateBytes>(foreign);
   const auto identity = VS::Actors::LiveActorIdentity(&fixture.actor);
   REQUIRE(VS::Actors::UnbindLiveActorAiState(identity, &fixture.state));
   REQUIRE(
       VS::Battle::Ai::LiveActorStateStore().Retire(identity, &fixture.state));
-  VS::Battle::Ai::actorAiStates[2] = &foreign;
   fixture.Reconcile();
   CHECK_FALSE(VS::Battle::Ai::LiveActorStateStore().Find(identity));
-  CHECK(std::bit_cast<StateBytes>(foreign) == expected);
+  CHECK(VS::Actors::LiveActorAiState(identity) == nullptr);
 }
 
 TEST_CASE(
@@ -2072,12 +2048,10 @@ TEST_CASE("Native candidate readiness reads the deciding actor's relations",
 
 TEST_CASE("Native actor capture preserves explicit caller-managed records",
           "[ai][planning][ai-owned-binding-capture]") {
-  const bool foreign_alias = GENERATE(false, true);
   VerticalMovementFixture fixture;
   VS::Battle::Ai::FrameContext frame;
-  VS::Battle::Ai::ActorAiState caller{}, foreign{};
+  VS::Battle::Ai::ActorAiState caller{};
   frame.actors[3] = &caller;
-  VS::Battle::Ai::actorAiStates[3] = foreign_alias ? &foreign : nullptr;
   VS::Battle::Ai::CaptureLiveFrameActorBindings(
       frame, VS::Battle::Ai::LiveActorStateStore());
   CHECK(frame.Actor(1) == &fixture.state);
@@ -2110,8 +2084,6 @@ TEST_CASE("Native actor recapture clears retired bound records",
       frame, VS::Battle::Ai::LiveActorStateStore());
   VS::Actors::ResetLiveActorHandles();
   VS::Battle::actors.fill(nullptr);
-  VS::Battle::Ai::ActorAiState foreign{};
-  VS::Battle::Ai::actorAiStates[1] = &foreign;
   VS::Battle::Ai::CaptureLiveFrameActorBindings(
       frame, VS::Battle::Ai::LiveActorStateStore());
   CHECK(frame.Actor(1) == nullptr);
@@ -2131,9 +2103,8 @@ TEST_CASE("Native actor capture refuses AI outside its owning store",
   FAIL("A native capture accepted AI outside its owner");
 }
 
-TEST_CASE("Roster target AI ignores missing and foreign slot aliases",
+TEST_CASE("Roster target AI captures the native owned state",
           "[ai][planning][ai-owned-target-capture]") {
-  const bool foreign_alias = GENERATE(false, true);
   VerticalMovementFixture fixture;
   VS::Battle::Ai::FrameContext frame;
   VS::Battle::Ai::CaptureLiveFrameActorBindings(
@@ -2141,14 +2112,12 @@ TEST_CASE("Roster target AI ignores missing and foreign slot aliases",
   fixture.state.low_hp = 1;
   fixture.state.max_spell_cost = 73;
   fixture.state.relations[3].classification = 3;
-  VS::Battle::Ai::ActorAiState foreign{};
-  VS::Battle::Ai::actorAiStates[1] = foreign_alias ? &foreign : nullptr;
   const auto roster = VS::Battle::Ai::CaptureLiveFrameRoster(
       frame, VS::Battle::Ai::LiveActorStateStore());
   REQUIRE(roster);
   const auto& target = roster->inputs.target_ai[1];
   if (!target) {
-    FAIL("Owned target AI must survive compatibility alias replacement");
+    FAIL("Owned target AI must be captured");
     return;
   }
   CHECK(target->low_hp == 1);
@@ -2156,18 +2125,15 @@ TEST_CASE("Roster target AI ignores missing and foreign slot aliases",
   CHECK(target->classifications[3] == 3);
 }
 
-TEST_CASE("Target AI refresh ignores foreign slot aliases",
+TEST_CASE("Target AI refresh captures updated owned state",
           "[ai][planning][ai-owned-target-capture]") {
   VerticalMovementFixture fixture;
   VS::Battle::Ai::FrameContext frame;
   VS::Battle::Ai::CaptureLiveFrameActorBindings(
       frame, VS::Battle::Ai::LiveActorStateStore());
-  VS::Battle::Ai::actorAiStates[1] = &fixture.state;
   frame.roster = VS::Battle::Ai::CaptureLiveFrameRoster(
       frame, VS::Battle::Ai::LiveActorStateStore());
   fixture.state.low_mp = 1;
-  VS::Battle::Ai::ActorAiState foreign{};
-  VS::Battle::Ai::actorAiStates[1] = &foreign;
   VS::Battle::Ai::RefreshLiveFrameTargetAi(
       frame, VS::Battle::Ai::LiveActorStateStore());
   REQUIRE(frame.roster);
@@ -2210,7 +2176,6 @@ TEST_CASE("Roster target AI never borrows a retired owner's successor",
       frame, VS::Battle::Ai::LiveActorStateStore());
   auto& successor = fixture.InstallState();
   successor.low_hp = 1;
-  VS::Battle::Ai::actorAiStates[1] = &successor;
   const auto retired = VS::Battle::Ai::CaptureLiveFrameRoster(
       frame, VS::Battle::Ai::LiveActorStateStore());
   REQUIRE(retired);
@@ -2236,8 +2201,6 @@ TEST_CASE("Frame target AI refresh keeps the captured roster",
   fixture.peer.max_spell_cost = 0;
   fixture.peer.relations[1].classification = 3;
   fixture.enemy_stats.current_hp = 1;
-  VS::Battle::Ai::ActorAiState foreign{};
-  VS::Battle::Ai::actorAiStates[3] = &foreign;
   VS::Battle::Ai::RefreshLiveFrameTargetAi(
       fixture.frame, VS::Battle::Ai::LiveActorStateStore());
   REQUIRE(fixture.frame.roster);
@@ -2870,21 +2833,13 @@ TEST_CASE(
   const auto index = GENERATE(0, 1, 2, 3, 4, 5, 6, 7);
   const auto& example = examples[index];
   VerticalMovementFixture fixture;
-  VS::Battle::Ai::ActorAiState foreign{};
-  foreign.walk_step = 23;
-  foreign.run_step = 45;
-  foreign.max_range = 67;
-  VS::Battle::Ai::actorAiStates[1] = &foreign;
   VS::Battle::Ai::SetLiveActorVerticalMovementSteps(1, example[0], example[1]);
   CHECK(fixture.state.walk_step == example[2]);
   CHECK(fixture.state.run_step == example[3]);
   CHECK(fixture.state.max_range == example[4]);
-  CHECK((std::array<std::uint8_t, 3>{foreign.walk_step, foreign.run_step,
-                                     foreign.max_range} ==
-         std::array<std::uint8_t, 3>{23, 45, 67}));
 }
 
-TEST_CASE("AI movement setup ignores aliases without a current owned state",
+TEST_CASE("AI movement setup leaves a retired owner absent",
           "[ai][planning][ai-owned-movement][issue-540]") {
   VerticalMovementFixture fixture;
   const auto identity = VS::Actors::LiveActorIdentity(&fixture.actor);
@@ -2892,13 +2847,9 @@ TEST_CASE("AI movement setup ignores aliases without a current owned state",
   REQUIRE(VS::Battle::Ai::LiveActorStateStore()
               .Retire(identity, &fixture.state)
               .has_value());
-  VS::Battle::Ai::ActorAiState foreign{};
-  foreign.max_range = 17;
-  VS::Battle::Ai::actorAiStates[1] = &foreign;
   VS::Battle::Ai::SetLiveActorVerticalMovementSteps(1, 4, 8);
-  CHECK(foreign.walk_step == 0);
-  CHECK(foreign.run_step == 0);
-  CHECK(foreign.max_range == 17);
+  CHECK(VS::Battle::Ai::LiveActorStateStore().Find(identity) == nullptr);
+  CHECK(VS::Actors::LiveActorAiState(identity) == nullptr);
 }
 
 TEST_CASE("AI sorting covers empty/full lists and signed extremes without RNG",

@@ -1153,7 +1153,6 @@ void CheckPhysicalActor(const b::CombatActorState& actual,
 
 struct NativeCombatFixture {
   PhysicalFixture base;
-  decltype(b::Ai::actorAiStates) saved_ai = b::Ai::actorAiStates;
   decltype(VS::Actors::actorRecords) saved_models = VS::Actors::actorRecords;
   decltype(VS::Field::gimmickInstances) saved_gimmicks =
       VS::Field::gimmickInstances;
@@ -1167,7 +1166,6 @@ struct NativeCombatFixture {
     VS::Actors::ResetLiveActorHandles();
     VS::Actors::actorRecords.fill(nullptr);
     VS::Field::gimmickInstances.fill(nullptr);
-    b::Ai::actorAiStates.fill(nullptr);
     base.RestoreLegacyActors();
     for (std::size_t slot = 0; slot < base.actors.size(); ++slot) {
       Register(slot);
@@ -1192,7 +1190,6 @@ struct NativeCombatFixture {
     }
     VS::Actors::actorRecords = saved_models;
     VS::Field::gimmickInstances = saved_gimmicks;
-    b::Ai::actorAiStates = saved_ai;
     VS::State::scoreData = saved_score;
     VS::State::artsStatus = saved_arts;
   }
@@ -1225,7 +1222,6 @@ struct NativeCombatAiFixture : NativeCombatFixture {
     state.actor =
         reinterpret_cast<b::Ai::EngagementData*>(&base.legacy.actors.at(slot));
     state.stats = &base.legacy.stats.at(slot);
-    b::Ai::actorAiStates[slot] = &state;
     REQUIRE(VS::Actors::BindLiveActorAiState(identity, &state));
   }
 
@@ -1664,13 +1660,10 @@ TEST_CASE("Native completed plans forget retired targets without rebinding",
   CHECK(f.State(1).previous_tile == (retired == 1 ? 45 : -1));
 }
 
-TEST_CASE("Combat presentation ignores foreign AI compatibility aliases",
+TEST_CASE("Combat presentation resolves native AI ownership",
           "[combat-live][ai-owned-presentation]") {
-  const bool foreign_alias = GENERATE(false, true);
   NativeCombatAiFixture f;
   const auto resolved = f.Execute();
-  b::Ai::ActorAiState foreign{};
-  b::Ai::actorAiStates[1] = foreign_alias ? &foreign : nullptr;
   CHECK(b::LiveCombatPresentationAvailable(resolved.id));
   CHECK_FALSE(
       b::LiveCombatTarget(resolved.result.hits.front()).targets_position);

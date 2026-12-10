@@ -122,8 +122,6 @@ State Actor() {
 struct LiveFixture {
   VS::Battle::Actor* saved_player = VS::Battle::characterState;
   decltype(VS::Battle::actors) saved_actors = VS::Battle::actors;
-  decltype(VS::Battle::Ai::actorAiStates) saved_ai =
-      VS::Battle::Ai::actorAiStates;
   VS::test_support::StatusRoot catalog;
   VS::Battle::Actor player{};
   VS::Battle::ActorStats stats{};
@@ -132,7 +130,6 @@ struct LiveFixture {
   VS::Battle::Ai::ActorAiState& InstallAi() {
     VS::Actors::ResetLiveActorHandles();
     VS::Battle::actors.fill(nullptr);
-    VS::Battle::Ai::actorAiStates.fill(nullptr);
     player.stats = &stats;
     const auto identity = VS::Actors::InstallLiveActorInstance(
         0, &player, VS::Actors::ActorShape::kEquipped);
@@ -171,7 +168,6 @@ struct LiveFixture {
     VS::Actors::ResetLiveActorHandles();
     VS::Battle::characterState = saved_player;
     VS::Battle::actors = saved_actors;
-    VS::Battle::Ai::actorAiStates = saved_ai;
   }
 };
 }  // namespace

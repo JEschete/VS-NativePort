@@ -43,7 +43,6 @@ using VS::Battle::ActionRequestRecord;
 
 namespace VS::Battle::Ai {
 namespace {
-static_assert(std::size(VS::Battle::Ai::actorAiStates) == kMovementActorSlots);
 static_assert(std::extent_v<decltype(FrameContext::actors)> ==
               kMovementActorSlots);
 static_assert(std::size(VS::Actors::actorRecords) >= kMovementActorSlots);

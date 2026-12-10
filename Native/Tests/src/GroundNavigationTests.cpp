@@ -51,8 +51,6 @@ struct GroundFixture {
   VS::Battle::Ai::FrameContext frame{};
   decltype(VS::Actors::actorRecords) saved_models = VS::Actors::actorRecords;
   decltype(VS::Battle::actors) saved_actors = VS::Battle::actors;
-  decltype(VS::Battle::Ai::actorAiStates) saved_states =
-      VS::Battle::Ai::actorAiStates;
   decltype(VS::Battle::Ai::tileFlagMap) saved_flags =
       VS::Battle::Ai::tileFlagMap;
   unsigned saved_lengths = VS::Content::battleAiHesitationLengths[0];
@@ -85,11 +83,8 @@ struct GroundFixture {
     std::fill_n(frame.actors, VS::Battle::Ai::kFrameActorSlots, nullptr);
     std::fill_n(VS::Actors::actorRecords.begin(), saved_models.size(), nullptr);
     std::fill_n(VS::Battle::actors.begin(), saved_actors.size(), nullptr);
-    std::fill_n(VS::Battle::Ai::actorAiStates.begin(), saved_states.size(),
-                nullptr);
     for (unsigned index = 0; index < states.size(); ++index) {
       frame.actors[index] = &states[index];
-      VS::Battle::Ai::actorAiStates[index] = &states[index];
       VS::Actors::actorRecords[index] = &models[index];
       actors[index].model = &models[index].instance;
       REQUIRE(VS::Actors::InstallLiveActorInstance(
@@ -130,8 +125,6 @@ struct GroundFixture {
               VS::Actors::actorRecords.begin());
     std::copy(saved_actors.begin(), saved_actors.end(),
               VS::Battle::actors.begin());
-    std::copy(saved_states.begin(), saved_states.end(),
-              VS::Battle::Ai::actorAiStates.begin());
     VS::Battle::Ai::tileFlagMap = saved_flags;
     VS::Content::battleAiHesitationLengths[0] = saved_lengths;
   }
@@ -1285,7 +1278,6 @@ TEST_CASE("Actor contact release preserves source no-state and no-room gates",
           "[ai][contact-release]") {
   GroundFixture fixture;
   VS::Battle::actors[1] = nullptr;
-  VS::Battle::Ai::actorAiStates[1] = nullptr;
   fixture.room.reserved_e_prefix[0] = 0xA5;
   VS::Battle::Ai::ReleaseLiveActorAiContactOccupancy(1);
   CHECK(fixture.room.reserved_e_prefix[0] == 0xA5);

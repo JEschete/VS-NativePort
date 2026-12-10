@@ -328,7 +328,6 @@ void VS::Battle::Ai::InvalidateSessionBindings(void) {
   Runtime().ReleaseRoomAiMap();
   InvalidateLiveNavigationOverrideBindings();
   ResetLiveActorStateStore();
-  VS::Battle::Ai::actorAiStates.fill(nullptr);
   VS::Battle::Ai::attributeActorMask = 0;
   VS::Battle::Ai::secondPerceptionTarget = 0;
   VS::Battle::Ai::candidateEngagedThisUpdate = 0;

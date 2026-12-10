@@ -1247,8 +1247,6 @@ struct ReactionInspectionFixture : GameplayInspectionFixture {
       VS::Battle::characterState;
   decltype(VS::Battle::actionFlowMode) saved_phase = VS::Battle::actionFlowMode;
   int saved_tick_speed = VS::State::tickSpeed;
-  decltype(VS::Battle::Ai::actorAiStates) saved_ai =
-      VS::Battle::Ai::actorAiStates;
   decltype(VS::Battle::actionDefinitions) saved_definitions =
       VS::Battle::actionDefinitions;
   std::unique_ptr<ActionState> action = std::make_unique<ActionState>();
@@ -1278,8 +1276,6 @@ struct ReactionInspectionFixture : GameplayInspectionFixture {
     VS::Battle::actors[0] = VS::Battle::characterState = &player;
     player_model.model_id = 0;
     VS::Actors::actorRecords[0] = &player_model;
-    std::fill_n(VS::Battle::Ai::actorAiStates.begin(), saved_ai.size(),
-                nullptr);
     InstallEnemyAi();
     action->ability_timer = 42;
     action->ability_window = 40;
@@ -1307,8 +1303,6 @@ struct ReactionInspectionFixture : GameplayInspectionFixture {
     VS::Battle::characterState = saved_character;
     VS::Battle::actionFlowMode = saved_phase;
     VS::State::tickSpeed = saved_tick_speed;
-    std::copy(saved_ai.begin(), saved_ai.end(),
-              VS::Battle::Ai::actorAiStates.begin());
     std::copy(saved_definitions.begin(), saved_definitions.end(),
               VS::Battle::actionDefinitions.data());
     std::copy(saved_shaman.begin(), saved_shaman.end(),
@@ -1434,7 +1428,7 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "Observations ignore a foreign AI alias after actor slot reuse",
+    "Observations see absent AI after actor slot reuse",
     "[player][diagnostics][inspection][ai-owner-observation][issue-540]") {
   ReactionInspectionFixture fixture;
   VS::Actors::InvalidateLiveActorHandle(2, &fixture.enemy);
@@ -1442,9 +1436,6 @@ TEST_CASE(
   REQUIRE(VS::Actors::InstallLiveActorInstance(
               2, &fixture.enemy, VS::Actors::ActorShape::kEquipped) !=
           VS::Actors::SpawnedActor::kNone);
-  VS::Battle::Ai::ActorAiState foreign{};
-  foreign.relations[0].classification = 3;
-  VS::Battle::Ai::actorAiStates[2] = &foreign;
   const auto state =
       VS::Game::InspectPlayerObservation(VS::Game::InspectGameplay());
   REQUIRE(state.actors.size() == 2);

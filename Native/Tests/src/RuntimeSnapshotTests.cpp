@@ -39,6 +39,7 @@
 #include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/Ai/ActorState.hpp"
+#include "Battle/Ai/ActorStateStore.hpp"
 #include "Battle/Ai/AiState.hpp"
 #include "Battle/Ai/FrameUpdateLive.hpp"
 #include "Battle/Ai/Movement.hpp"
@@ -281,7 +282,6 @@ struct RuntimeFixture {
       VS::Battle::actionDefinitions;
   decltype(VS::Battle::actors) actors = VS::Battle::actors;
   decltype(VS::Actors::actorRecords) models = VS::Actors::actorRecords;
-  decltype(VS::Battle::Ai::actorAiStates) ai = VS::Battle::Ai::actorAiStates;
   decltype(std::to_array(VS::Core::randomShuffleTable)) shuffle =
       std::to_array(VS::Core::randomShuffleTable);
   decltype(std::to_array(VS::Items::itemCategoryUpperIds)) bounds =
@@ -323,7 +323,6 @@ struct RuntimeFixture {
   VS::Battle::ActorStats enemy_stats{};
   VS::Actors::ActorRecord player_model{};
   VS::Actors::ActorRecord enemy_model{};
-  VS::Battle::Ai::ActorAiState enemy_ai{};
   // The room instance whose environment shows the fixture's scene.
   VS::test_support::ScopedRoomInstance instance;
   VS::Field::CameraTransitionRecord camera_transition{};
@@ -335,7 +334,6 @@ struct RuntimeFixture {
     std::copy(kBounds.begin(), kBounds.end(), VS::Items::itemCategoryUpperIds);
     std::fill_n(VS::Battle::actors.begin(), actors.size(), nullptr);
     std::fill_n(VS::Actors::actorRecords.begin(), models.size(), nullptr);
-    std::fill_n(VS::Battle::Ai::actorAiStates.begin(), ai.size(), nullptr);
     VS::Battle::characterState = &player;
     VS::Actors::actorRecords[0] = &player_model;
     // The three-byte textureRowOffsets union member does not initialize the
@@ -586,7 +584,6 @@ struct RuntimeFixture {
 
   void AddEnemy() {
     VS::Actors::actorRecords[2] = &enemy_model;
-    VS::Battle::Ai::actorAiStates[2] = &enemy_ai;
     enemy.room_spawn_index = 0;
     enemy.stats = &enemy_stats;
     enemy.model = &enemy_model.instance;
@@ -594,6 +591,9 @@ struct RuntimeFixture {
     const auto identity = VS::Actors::InstallLiveActorInstance(
         2, &enemy, VS::Actors::ActorShape::kEquipped);
     REQUIRE(identity != VS::Actors::SpawnedActor::kNone);
+    const auto created = VS::Battle::Ai::LiveActorStateStore().Create(identity);
+    if (!created) throw std::runtime_error(created.error());
+    auto& enemy_ai = **created;
     REQUIRE(VS::Actors::BindLiveActorAiState(identity, &enemy_ai));
     enemy_stats.current_hp = 43;
     enemy_stats.max_hp = 90;
@@ -675,7 +675,6 @@ struct RuntimeFixture {
               VS::Battle::actionDefinitions.data());
     std::copy(actors.begin(), actors.end(), VS::Battle::actors.begin());
     std::copy(models.begin(), models.end(), VS::Actors::actorRecords.begin());
-    std::copy(ai.begin(), ai.end(), VS::Battle::Ai::actorAiStates.begin());
     std::copy(shuffle.begin(), shuffle.end(), VS::Core::randomShuffleTable);
     std::copy(bounds.begin(), bounds.end(), VS::Items::itemCategoryUpperIds);
     VS::Battle::characterState = character;
@@ -749,7 +748,10 @@ std::vector<std::uint8_t> LiveFingerprint(const RuntimeFixture& fixture) {
   Append(bytes, fixture.player_model);
   Append(bytes, fixture.enemy_stats);
   Append(bytes, fixture.enemy_model);
-  Append(bytes, fixture.enemy_ai);
+  const auto* enemy_ai = VS::Battle::Ai::LiveActorStateStore().Find(
+      VS::Actors::LiveActorIdentity(&fixture.enemy));
+  Append(bytes, enemy_ai != nullptr);
+  if (enemy_ai != nullptr) Append(bytes, *enemy_ai);
   Append(bytes, fixture.storage);
   Append(bytes, VS::Core::BiosRand().State());
   Append(bytes, VS::Core::interfaceRandomState);
@@ -878,15 +880,12 @@ TEST_CASE("Runtime room capture reads its registered actor components",
   fixture.AddEnemy();
   auto foreign_stats = fixture.enemy_stats;
   auto foreign_model = fixture.enemy_model;
-  auto foreign_ai = fixture.enemy_ai;
   foreign_stats.current_hp = 1;
   foreign_stats.total_strength = 999;
   foreign_model.instance.facing = 0;
-  foreign_ai.relations[0] = {};
   fixture.enemy.stats = &foreign_stats;
   fixture.enemy.model = &foreign_model.instance;
   VS::Actors::actorRecords[2] = &foreign_model;
-  VS::Battle::Ai::actorAiStates[2] = &foreign_ai;
 
   const auto state = fixture.Capture();
   CheckCapturedCache(state);

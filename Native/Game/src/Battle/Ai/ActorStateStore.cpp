@@ -7,7 +7,6 @@
 #include <utility>
 
 #include "Actors/ActorSpawningLive.hpp"
-#include "Battle/Ai/ActorState.hpp"
 #include "Battle/Ai/AiState.hpp"
 #include "Battle/Ai/SceneStateStore.hpp"
 
@@ -55,9 +54,6 @@ void ActorStateStore::Clear() { actors_.clear(); }
 void ResetLiveActorStateStore() {
   ResetLiveSceneStateStore();
   auto& store = LiveActorStateStore();
-  for (auto*& state : actorAiStates) {
-    if (store.Owns(state)) state = nullptr;
-  }
   Actors::InvalidateLiveActorAiBindings();
   store.Clear();
 }

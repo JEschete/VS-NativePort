@@ -1251,8 +1251,6 @@ const VS::Content::ModuleSymbol VS::Content::kModuleSymbols[] = {
      sizeof VS::Effects::secondaryPackage, 0u, 0u},
     {"BATTLE/BATTLE.PRG", 0x800F5874u, 4u, &VS::Effects::loadedTextureSlots,
      sizeof VS::Effects::loadedTextureSlots, 0u, 0u},
-    {"BATTLE/BATTLE.PRG", 0x800F5878u, 4u, &VS::Battle::Ai::actorAiStates,
-     sizeof VS::Battle::Ai::actorAiStates, 0u, 0u},
     {"BATTLE/BATTLE.PRG", 0x800F58B8u, 4u,
      static_cast<void*>(&VS::Battle::Ai::tileFlagMap),
      sizeof(decltype(VS::Battle::Ai::tileFlagMap)), 0u, 0u},

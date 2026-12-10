@@ -290,8 +290,6 @@ struct AbilityEffectFixture : AbilityFixture {
       VS::Battle::statCalculators;
   decltype(VS::Battle::limbArmorDpLoss) saved_limb_damage =
       VS::Battle::limbArmorDpLoss;
-  std::array<VS::Battle::Ai::ActorAiState*, 2> saved_ai{
-      VS::Battle::Ai::actorAiStates[0], VS::Battle::Ai::actorAiStates[1]};
   int saved_critical = VS::Battle::criticalHitOccurred;
   VS::Battle::Ai::ActorAiState ai[2]{};
   VS::Battle::HitResult source{};
@@ -312,7 +310,6 @@ struct AbilityEffectFixture : AbilityFixture {
     VS::Battle::InitializeLiveActionHit(&target);
     target.target.target_actor = 1;
     for (int index = 0; index < 2; ++index) {
-      VS::Battle::Ai::actorAiStates[index] = &ai[index];
       auto& actor = stats[index];
       actor.max_hp = 1000;
       actor.max_mp = 300;
@@ -348,9 +345,6 @@ struct AbilityEffectFixture : AbilityFixture {
     std::copy(saved_limb_damage.begin(), saved_limb_damage.end(),
               VS::Battle::limbArmorDpLoss.begin());
     VS::Battle::criticalHitOccurred = saved_critical;
-    for (int index = 0; index < 2; ++index) {
-      VS::Battle::Ai::actorAiStates[index] = saved_ai[index];
-    }
   }
 
   static void BindCalculators() {

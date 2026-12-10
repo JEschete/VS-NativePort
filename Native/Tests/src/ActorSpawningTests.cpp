@@ -2899,7 +2899,6 @@ struct NativeActorStorageFixture {
   static constexpr std::size_t kSlot = 3;
   decltype(VS::Battle::actors) saved_actors = VS::Battle::actors;
   decltype(actors::actorRecords) saved_records = actors::actorRecords;
-  decltype(ai::actorAiStates) saved_ai = ai::actorAiStates;
   std::vector<std::byte> arena = std::vector<std::byte>(65536);
   VS::Core::Memory::ScopedLiveGameHeap heap{arena};
   SpawnedActor instance = SpawnedActor::kNone;
@@ -2916,7 +2915,6 @@ struct NativeActorStorageFixture {
     actors::ResetLiveActorHandles();
     VS::Battle::actors = saved_actors;
     actors::actorRecords = saved_records;
-    ai::actorAiStates = saved_ai;
   }
   VS::Battle::Actor& Allocate(ActorDefinition definition,
                               std::string_view enemy_id = {}) {
@@ -3034,8 +3032,8 @@ TEST_CASE("Pending actors reserve AI and target inputs against foreign rows",
   VS::Battle::Actor foreign{};
   foreign.model = &model.instance;
   VS::Battle::actors[kSlot] = &foreign;
-  ai::actorAiStates[kSlot] = &foreign_ai;
   ai::FrameContext frame{};
+  frame.actors[kSlot] = &foreign_ai;
   ai::CaptureLiveActorAiQueryInputs(frame, ai::LiveActorStateStore());
   CHECK(frame.Actor(kSlot) == nullptr);
   CHECK(frame.ActorInputs(kSlot) == nullptr);
@@ -3049,6 +3047,7 @@ TEST_CASE("Pending actors reserve AI and target inputs against foreign rows",
 
   fixture.Discard();
   ai::FrameContext released{};
+  released.actors[kSlot] = &foreign_ai;
   ai::CaptureLiveActorAiQueryInputs(released, ai::LiveActorStateStore());
   const auto inputs = ai::CaptureLiveTargetPerceptionInputs(
       released, observer, ai::LiveActorStateStore());
