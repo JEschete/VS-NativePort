@@ -12,6 +12,7 @@
 #include "Actors/ActorSpawningLive.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/Ai/ActorState.hpp"
+#include "Battle/Ai/ActorStateStore.hpp"
 #include "Battle/Ai/AiViews.hpp"
 #include "Battle/Ai/DecisionPrimitivesLive.hpp"
 #include "Battle/Ai/EngagementLive.hpp"
@@ -56,7 +57,7 @@ struct EngagementFixture {
   VS::test_support::ScopedRoomAiState room_owner;
   VS::Battle::Ai::RoomAiState& room = room_owner.State();
   std::array<VS::Battle::Actor, 3> actors{};
-  std::array<VS::Battle::Ai::ActorAiState, 3> states{};
+  std::array<VS::Battle::Ai::ActorAiState*, 3> states{};
 
   EngagementFixture() {
     VS::Actors::ResetLiveActorHandles();
@@ -69,17 +70,21 @@ struct EngagementFixture {
                 nullptr);
     const std::array<int, 3> ids{0, 2, 5};
     for (std::size_t index = 0; index < actors.size(); ++index) {
-      actors[index].id = states[index].actor_id = ids[index];
-      states[index].actor =
+      actors[index].id = ids[index];
+      const auto identity = VS::Actors::InstallLiveActorInstance(
+          ids[index], &actors[index], VS::Actors::ActorShape::kEquipped);
+      REQUIRE(identity != VS::Actors::SpawnedActor::kNone);
+      const auto created =
+          VS::Battle::Ai::LiveActorStateStore().Create(identity);
+      if (!created) throw std::runtime_error(created.error());
+      states[index] = *created;
+      auto& state = State(index);
+      state.actor_id = ids[index];
+      state.actor =
           reinterpret_cast<VS::Battle::Ai::EngagementData*>(&actors[index]);
-      states[index].engagement_request = 7;
-      REQUIRE(
-          VS::Actors::InstallLiveActorInstance(
-              ids[index], &actors[index], VS::Actors::ActorShape::kEquipped) !=
-          VS::Actors::SpawnedActor::kNone);
-      VS::Battle::Ai::actorAiStates[ids[index]] = &states[index];
-      REQUIRE(VS::Actors::BindLiveActorAiState(
-          VS::Actors::LiveActorIdentity(&actors[index]), &states[index]));
+      state.engagement_request = 7;
+      VS::Battle::Ai::actorAiStates[ids[index]] = &state;
+      REQUIRE(VS::Actors::BindLiveActorAiState(identity, &state));
     }
     for (std::size_t index = 1; index < actors.size(); ++index) {
       actors[index - 1].next = VS::Actors::LiveActorIdentity(&actors[index]);
@@ -105,24 +110,30 @@ struct EngagementFixture {
     return result;
   }
 
+  VS::Battle::Ai::ActorAiState& State(std::size_t index) const {
+    auto* state = states.at(index);
+    if (state == nullptr) throw std::logic_error("Missing engagement AI");
+    return *state;
+  }
+
   void CheckSingleMember(std::size_t index) const {
     CHECK(room.engaged_count == 1);
-    CHECK(Mask() == (1u << states[index].actor_id));
-    CHECK(room.engaged_head == &states[index]);
-    CHECK(room.engaged_cursor == &states[index]);
+    CHECK(Mask() == (1u << State(index).actor_id));
+    CHECK(room.engaged_head == &State(index));
+    CHECK(room.engaged_cursor == &State(index));
   }
 
   void CheckListSingleMember(std::size_t index) const {
-    CHECK(room.engaged_head == &states[index]);
-    CHECK(room.engaged_cursor == &states[index]);
+    CHECK(room.engaged_head == &State(index));
+    CHECK(room.engaged_cursor == &State(index));
   }
 
   void CheckPair() const {
     CHECK(room.engaged_count == 2);
     CHECK(Mask() == 0x24);
-    CHECK(room.engaged_head == &states[2]);
-    CHECK(states[2].next_engaged == &states[1]);
-    CHECK(room.engaged_cursor == &states[1]);
+    CHECK(room.engaged_head == &State(2));
+    CHECK(State(2).next_engaged == &State(1));
+    CHECK(room.engaged_cursor == &State(1));
   }
 
   void CheckEmpty() const {
@@ -148,10 +159,10 @@ void CheckFrameUnlinkResult(EngagementFixture& fixture,
                             VS::Battle::Ai::FrameContext& frame) {
   fixture.CheckListSingleMember(1);
   CHECK(fixture.room.engaged_count == 2);
-  CHECK(fixture.states[2].next_engaged == &fixture.states[1]);
+  CHECK(fixture.State(2).next_engaged == &fixture.State(1));
   CHECK(EngagedActorId(EngagedListInputs(frame).head) == 2);
   CHECK(EngagedActorId(EngagedListInputs(frame).tail) == 2);
-  CHECK(fixture.states[2].engagement_phase == 0);
+  CHECK(fixture.State(2).engagement_phase == 0);
   CHECK((fixture.actors[2].command_flags & 0x0Cu) == 0x08u);
 }
 }  // namespace
@@ -168,15 +179,15 @@ TEST_CASE(
     "AI joining owns membership, list links and repeat-request bookkeeping",
     "[ai][engagement]") {
   EngagementFixture fixture;
-  CHECK(VS::Battle::Ai::TryEngageLiveActor(&fixture.states[1]));
-  CHECK(fixture.states[1].engagement_frames == 1);
-  CHECK(fixture.states[1].engagement_request == 0);
+  CHECK(VS::Battle::Ai::TryEngageLiveActor(&fixture.State(1)));
+  CHECK(fixture.State(1).engagement_frames == 1);
+  CHECK(fixture.State(1).engagement_request == 0);
   fixture.CheckSingleMember(1);
-  CHECK(VS::Battle::Ai::TryEngageLiveActor(&fixture.states[2]));
+  CHECK(VS::Battle::Ai::TryEngageLiveActor(&fixture.State(2)));
   fixture.CheckPair();
-  CHECK(VS::Battle::Ai::TryEngageLiveActor(&fixture.states[2]));
+  CHECK(VS::Battle::Ai::TryEngageLiveActor(&fixture.State(2)));
   fixture.CheckPair();
-  CHECK_FALSE(VS::Battle::Ai::TryEngageLiveActor(&fixture.states[0]));
+  CHECK_FALSE(VS::Battle::Ai::TryEngageLiveActor(&fixture.State(0)));
   fixture.CheckPair();
 }
 
@@ -185,17 +196,17 @@ TEST_CASE(
     "[ai][engagement]") {
   const auto blocked = GENERATE(0, 1, 2);
   EngagementFixture fixture;
-  if (blocked == 0) fixture.states[1].engagement_cooldown_frames = 1;
+  if (blocked == 0) fixture.State(1).engagement_cooldown_frames = 1;
   if (blocked == 1) VS::Battle::Ai::candidateEngagedThisUpdate = 1;
   if (blocked == 2) {
     fixture.room.engagement_limit = 0;
-    REQUIRE(VS::Battle::Ai::TryEngageLiveActor(&fixture.states[2]));
+    REQUIRE(VS::Battle::Ai::TryEngageLiveActor(&fixture.State(2)));
   }
   const auto count = fixture.room.engaged_count;
   const auto mask = fixture.Mask();
-  CHECK_FALSE(VS::Battle::Ai::TryEngageLiveActor(&fixture.states[1]));
-  CHECK(fixture.states[1].engagement_frames == 0);
-  CHECK(fixture.states[1].engagement_request == 7);
+  CHECK_FALSE(VS::Battle::Ai::TryEngageLiveActor(&fixture.State(1)));
+  CHECK(fixture.State(1).engagement_frames == 0);
+  CHECK(fixture.State(1).engagement_request == 7);
   CHECK(fixture.room.engaged_count == count);
   CHECK(fixture.Mask() == mask);
 }
@@ -208,7 +219,7 @@ TEST_CASE("AI engagement consumes its frame's busy-candidate input",
       frame, VS::Battle::Ai::BattleRoomAiRuntime());
   frame.candidate_engaged_this_update = 1;
   VS::Battle::Ai::candidateEngagedThisUpdate = 0;
-  CHECK_FALSE(VS::Battle::Ai::TryEngageLiveActor(frame, &fixture.states[1]));
+  CHECK_FALSE(VS::Battle::Ai::TryEngageLiveActor(frame, &fixture.State(1)));
   fixture.CheckEmpty();
 }
 
@@ -219,12 +230,12 @@ TEST_CASE("AI frame engagement owns stable linked-list IDs across joins",
   auto frame = fixture.CaptureFrame();
   CHECK(EngagedListInputs(frame).head.kind ==
         VS::Battle::Ai::FrameEngagedActorLink::Kind::kNull);
-  CHECK(VS::Battle::Ai::TryEngageLiveActor(frame, &fixture.states[1]));
+  CHECK(VS::Battle::Ai::TryEngageLiveActor(frame, &fixture.State(1)));
   CHECK(EngagedListInputs(frame).head.kind ==
         VS::Battle::Ai::FrameEngagedActorLink::Kind::kActor);
   CHECK(EngagedActorId(EngagedListInputs(frame).head) == 2);
   CHECK(EngagedActorId(EngagedListInputs(frame).tail) == 2);
-  CHECK(VS::Battle::Ai::TryEngageLiveActor(frame, &fixture.states[2]));
+  CHECK(VS::Battle::Ai::TryEngageLiveActor(frame, &fixture.State(2)));
   CHECK(EngagedActorId(EngagedListInputs(frame).head) == 5);
   CHECK(EngagedActorId(EngagedListInputs(frame).tail) == 2);
   fixture.CheckPair();
@@ -233,13 +244,13 @@ TEST_CASE("AI frame engagement owns stable linked-list IDs across joins",
 TEST_CASE("AI frame unlink resolves engaged links through captured actor IDs",
           "[ai][engagement][query-context][issue-57]") {
   EngagementFixture fixture;
-  REQUIRE(VS::Battle::Ai::TryEngageLiveActor(&fixture.states[1]));
-  REQUIRE(VS::Battle::Ai::TryEngageLiveActor(&fixture.states[2]));
+  REQUIRE(VS::Battle::Ai::TryEngageLiveActor(&fixture.State(1)));
+  REQUIRE(VS::Battle::Ai::TryEngageLiveActor(&fixture.State(2)));
   auto frame = fixture.CaptureFrame();
   CHECK(EngagedActorId(EngagedListInputs(frame).head) == 5);
   CHECK(EngagedActorId(EngagedListInputs(frame).tail) == 2);
 
-  VS::Battle::Ai::UnlinkLiveEngagedActorInFrame(frame, &fixture.states[2]);
+  VS::Battle::Ai::UnlinkLiveEngagedActorInFrame(frame, &fixture.State(2));
   CheckFrameUnlinkResult(fixture, frame);
 }
 
@@ -247,16 +258,16 @@ TEST_CASE("AI frame disengagement poses a member unlinked from the room list",
           "[ai][engagement][query-context][issue-553]") {
   EngagementFixture fixture;
   fixture.room.engagement_limit = 2;
-  REQUIRE(VS::Battle::Ai::TryEngageLiveActor(&fixture.states[1]));
-  REQUIRE(VS::Battle::Ai::TryEngageLiveActor(&fixture.states[2]));
+  REQUIRE(VS::Battle::Ai::TryEngageLiveActor(&fixture.State(1)));
+  REQUIRE(VS::Battle::Ai::TryEngageLiveActor(&fixture.State(2)));
   fixture.actors[1].next = VS::Actors::SpawnedActor::kNone;
   auto frame = fixture.CaptureFrame();
   REQUIRE(frame.RosterInputs().order.count == 2);
 
-  VS::Battle::Ai::DisengageLiveActorInFrame(frame, &fixture.states[2]);
+  VS::Battle::Ai::DisengageLiveActorInFrame(frame, &fixture.State(2));
 
   fixture.CheckSingleMember(1);
-  CHECK(fixture.states[2].engagement_phase == 0);
+  CHECK(fixture.State(2).engagement_phase == 0);
   CHECK((fixture.actors[2].command_flags & 0x0Cu) == 0x08u);
   CHECK(frame.RosterInputs().command_flags[5] == 0);
 }
@@ -264,13 +275,13 @@ TEST_CASE("AI frame disengagement poses a member unlinked from the room list",
 TEST_CASE("AI frame engagement animation uses captured actor bindings",
           "[ai][engagement][query-context][issue-57]") {
   EngagementFixture fixture;
-  REQUIRE(VS::Battle::Ai::TryEngageLiveActor(&fixture.states[1]));
+  REQUIRE(VS::Battle::Ai::TryEngageLiveActor(&fixture.State(1)));
   auto frame = fixture.CaptureFrame();
 
   VS::Battle::Ai::AnimateLiveEngagementPhaseInFrame(frame);
 
-  CHECK(fixture.states[1].engagement_phase == 1);
-  CHECK(fixture.states[1].engagement_phase_step == 1);
+  CHECK(fixture.State(1).engagement_phase == 1);
+  CHECK(fixture.State(1).engagement_phase_step == 1);
   CHECK((fixture.actors[1].command_flags & 0x0Cu) == 0x04u);
 }
 
@@ -279,14 +290,14 @@ TEST_CASE("AI engagement reads and updates its captured room roster",
   EngagementFixture fixture;
   auto frame = fixture.CaptureFrame();
   fixture.room.engagement_limit = 0;
-  REQUIRE(VS::Battle::Ai::TryEngageLiveActor(frame, &fixture.states[1]));
+  REQUIRE(VS::Battle::Ai::TryEngageLiveActor(frame, &fixture.State(1)));
   CHECK(RoomInputs(frame).engagement.limit == 1);
   CHECK(RoomInputs(frame).engagement.engaged_count == 1);
   CHECK(RoomInputs(frame).engagement.engaged_mask ==
-        (1u << fixture.states[1].actor_id));
+        (1u << fixture.State(1).actor_id));
   fixture.room.engaged_count = 0;
   VS::Battle::Ai::StoreEngagedMask(fixture.room, 0);
-  VS::Battle::Ai::DisengageLiveActorInFrame(frame, &fixture.states[1]);
+  VS::Battle::Ai::DisengageLiveActorInFrame(frame, &fixture.State(1));
   CHECK(fixture.room.engaged_count == 0);
   CHECK(fixture.Mask() == 0);
   CHECK(RoomInputs(frame).engagement.engaged_count == 0);
@@ -303,10 +314,10 @@ TEST_CASE("AI engagement does not publish an unchanged captured roster",
   fixture.room.engaged_count = 1;
   VS::Battle::Ai::StoreEngagedMask(
       fixture.room,
-      static_cast<std::uint16_t>(1u << fixture.states[1].actor_id));
-  CHECK_FALSE(VS::Battle::Ai::TryEngageLiveActor(frame, &fixture.states[1]));
+      static_cast<std::uint16_t>(1u << fixture.State(1).actor_id));
+  CHECK_FALSE(VS::Battle::Ai::TryEngageLiveActor(frame, &fixture.State(1)));
   CHECK(fixture.room.engaged_count == 1);
-  CHECK(fixture.Mask() == (1u << fixture.states[1].actor_id));
+  CHECK(fixture.Mask() == (1u << fixture.State(1).actor_id));
 }
 
 TEST_CASE("AI approach eligibility consumes captured engagement counters",
@@ -317,9 +328,9 @@ TEST_CASE("AI approach eligibility consumes captured engagement counters",
       frame, VS::Battle::Ai::BattleRoomAiRuntime());
   VS::Battle::Ai::ActionCandidateRecord candidate{};
   candidate.target_id = 1;
-  fixture.states[1].relations[1].active = 1;
+  fixture.State(1).relations[1].active = 1;
   fixture.room.approach_moves = 2;
-  CHECK(VS::Battle::Ai::CanApproachLiveEngagedTarget(frame, &fixture.states[1],
+  CHECK(VS::Battle::Ai::CanApproachLiveEngagedTarget(frame, &fixture.State(1),
                                                      &candidate));
   VS::Battle::Ai::CountLiveEngagementApproachMove(frame);
   CHECK(fixture.room.approach_moves == 1);
@@ -330,23 +341,23 @@ TEST_CASE(
     "AI recent-leave state rejoins at ready threshold without a fresh warmup",
     "[ai][engagement]") {
   EngagementFixture fixture;
-  fixture.states[1].reengagement_grace_frames = 1;
-  CHECK(VS::Battle::Ai::TryEngageLiveActor(&fixture.states[1]));
-  CHECK(fixture.states[1].engagement_frames == 32);
-  CHECK(VS::Battle::Ai::IsLiveEngagementReady(&fixture.states[1]));
+  fixture.State(1).reengagement_grace_frames = 1;
+  CHECK(VS::Battle::Ai::TryEngageLiveActor(&fixture.State(1)));
+  CHECK(fixture.State(1).engagement_frames == 32);
+  CHECK(VS::Battle::Ai::IsLiveEngagementReady(&fixture.State(1)));
 }
 
 TEST_CASE("AI existing buildup consumer advances a real join to readiness",
           "[ai][engagement]") {
   EngagementFixture fixture;
-  REQUIRE(VS::Battle::Ai::TryEngageLiveActor(&fixture.states[1]));
+  REQUIRE(VS::Battle::Ai::TryEngageLiveActor(&fixture.State(1)));
   for (int tick = 0; tick < 30; ++tick) {
-    VS::Battle::Ai::UpdateLiveEngagementBuildup(&fixture.states[1]);
+    VS::Battle::Ai::UpdateLiveEngagementBuildup(&fixture.State(1));
   }
-  CHECK(fixture.states[1].engagement_frames == 31);
-  CHECK_FALSE(VS::Battle::Ai::IsLiveEngagementReady(&fixture.states[1]));
-  VS::Battle::Ai::UpdateLiveEngagementBuildup(&fixture.states[1]);
-  CHECK(VS::Battle::Ai::IsLiveEngagementReady(&fixture.states[1]));
+  CHECK(fixture.State(1).engagement_frames == 31);
+  CHECK_FALSE(VS::Battle::Ai::IsLiveEngagementReady(&fixture.State(1)));
+  VS::Battle::Ai::UpdateLiveEngagementBuildup(&fixture.State(1));
+  CHECK(VS::Battle::Ai::IsLiveEngagementReady(&fixture.State(1)));
   CHECK(static_cast<unsigned char>(VS::Battle::actorMarkers[2]) == 0x84);
 }
 
@@ -367,7 +378,7 @@ TEST_CASE("AI buildup past its limit remembers the target's captured tile",
   VS::Actors::actorRecords[kTarget] = &record;
   VS::Battle::Ai::ActionCandidateRecord candidate{};
   candidate.target_id = kTarget;
-  auto& state = fixture.states[1];
+  auto& state = fixture.State(1);
   state.candidate_count = 1;
   state.candidate_order[0] = &candidate;
   state.tile.word = 0x55332211u;
@@ -387,43 +398,67 @@ TEST_CASE(
   EngagementFixture fixture;
   if (two_actors) fixture.actors[1].next = VS::Actors::SpawnedActor::kNone;
   auto frame = fixture.CaptureFrame();
-  REQUIRE(VS::Battle::Ai::TryEngageLiveActor(frame, &fixture.states[1]));
+  REQUIRE(VS::Battle::Ai::TryEngageLiveActor(frame, &fixture.State(1)));
   if (two_actors) {
     fixture.actors[1].next = VS::Actors::LiveActorIdentity(&fixture.actors[2]);
   }
-  VS::Battle::Ai::DisengageLiveActorInFrame(frame, &fixture.states[1]);
-  CHECK(fixture.states[1].engagement_frames == 0);
-  CHECK(fixture.states[1].engagement_cooldown_frames == (two_actors ? 0 : 48));
-  CHECK(fixture.states[1].reengagement_grace_frames == 90);
+  VS::Battle::Ai::DisengageLiveActorInFrame(frame, &fixture.State(1));
+  CHECK(fixture.State(1).engagement_frames == 0);
+  CHECK(fixture.State(1).engagement_cooldown_frames == (two_actors ? 0 : 48));
+  CHECK(fixture.State(1).reengagement_grace_frames == 90);
   fixture.CheckEmpty();
   CHECK(static_cast<unsigned char>(VS::Battle::actorMarkers[2]) == 0x80);
-  VS::Battle::Ai::DisengageLiveActor(&fixture.states[1]);
+  VS::Battle::Ai::DisengageLiveActor(&fixture.State(1));
   fixture.CheckEmpty();
 }
 
 TEST_CASE("AI leaving the list head preserves the remaining encounter",
-          "[ai][engagement]") {
+          "[ai][engagement][ai-owned-engagement]") {
+  const bool foreign_alias = GENERATE(false, true);
   EngagementFixture fixture;
-  REQUIRE(VS::Battle::Ai::TryEngageLiveActor(&fixture.states[1]));
-  REQUIRE(VS::Battle::Ai::TryEngageLiveActor(&fixture.states[2]));
+  REQUIRE(VS::Battle::Ai::TryEngageLiveActor(&fixture.State(1)));
+  REQUIRE(VS::Battle::Ai::TryEngageLiveActor(&fixture.State(2)));
+  VS::Battle::Ai::ActorAiState foreign{};
+  foreign.engagement_frames = 17;
+  VS::Battle::Ai::actorAiStates[5] = foreign_alias ? &foreign : nullptr;
   VS::Battle::Ai::DisengageLiveActorById(5);
-  CHECK(fixture.room.engaged_head == &fixture.states[1]);
-  CHECK(fixture.room.engaged_cursor == &fixture.states[1]);
+  CHECK(fixture.room.engaged_head == &fixture.State(1));
+  CHECK(fixture.room.engaged_cursor == &fixture.State(1));
   CHECK(fixture.room.engaged_count == 1);
   CHECK(fixture.Mask() == 4);
   VS::Battle::Ai::DisengageLiveActorById(0);
   VS::Battle::Ai::DisengageLiveActorById(7);
   CHECK(fixture.room.engaged_count == 1);
+  CHECK(foreign.engagement_frames == 17);
+}
+
+TEST_CASE("AI disengagement ignores a foreign alias after owner retirement",
+          "[ai][engagement][ai-owned-engagement]") {
+  EngagementFixture fixture;
+  REQUIRE(VS::Battle::Ai::TryEngageLiveActor(&fixture.State(1)));
+  const auto identity = VS::Actors::LiveActorIdentity(&fixture.actors[2]);
+  auto* state = &fixture.State(2);
+  REQUIRE(VS::Actors::UnbindLiveActorAiState(identity, state));
+  REQUIRE(VS::Battle::Ai::LiveActorStateStore()
+              .Retire(identity, state)
+              .has_value());
+  fixture.states[2] = nullptr;
+  VS::Battle::Ai::ActorAiState foreign{};
+  foreign.engagement_frames = 17;
+  VS::Battle::Ai::actorAiStates[5] = &foreign;
+  VS::Battle::Ai::DisengageLiveActorById(5);
+  fixture.CheckSingleMember(1);
+  CHECK(foreign.engagement_frames == 17);
 }
 
 TEST_CASE("AI disengagement by ID ignores IDs outside the AI state table",
           "[ai][engagement]") {
   const int actor_id = GENERATE(-1, 16, 255);
   EngagementFixture fixture;
-  REQUIRE(VS::Battle::Ai::TryEngageLiveActor(&fixture.states[1]));
+  REQUIRE(VS::Battle::Ai::TryEngageLiveActor(&fixture.State(1)));
   VS::Battle::Ai::DisengageLiveActorById(actor_id);
   fixture.CheckSingleMember(1);
-  CHECK(fixture.states[1].engagement_frames == 1);
+  CHECK(fixture.State(1).engagement_frames == 1);
 }
 
 TEST_CASE("AI marker wrappers never reset every actor through Ashley's index",
@@ -435,8 +470,7 @@ TEST_CASE("AI marker wrappers never reset every actor through Ashley's index",
   VS::Battle::Ai::SetLiveActorAwarenessIndicator(2, 5);
   CHECK(static_cast<unsigned char>(VS::Battle::actorMarkers[2]) == 0x85);
   VS::Battle::Ai::ResetLiveActorAwarenessIndicator(
-      reinterpret_cast<VS::Battle::Ai::PlanEvaluationView*>(
-          &fixture.states[1]));
+      reinterpret_cast<VS::Battle::Ai::PlanEvaluationView*>(&fixture.State(1)));
   CHECK(static_cast<unsigned char>(VS::Battle::actorMarkers[2]) == 0);
 }
 
@@ -444,7 +478,7 @@ TEST_CASE(
     "AI temporary awareness consumes the existing indicator producer's timer",
     "[ai][engagement]") {
   EngagementFixture fixture;
-  auto& state = fixture.states[1];
+  auto& state = fixture.State(1);
   VS::Battle::Ai::SetLiveTemporaryAwarenessIndicator(&state, 7, 2);
   auto* view = reinterpret_cast<VS::Battle::Ai::PerceptionUpdateView*>(&state);
   VS::Battle::Ai::UpdateLiveTemporaryAwarenessIndicator(view);
@@ -469,7 +503,7 @@ TEST_CASE("AI temporary awareness keeps the stored widths of marker and frames",
   CHECK(awareness.frames_remaining == 0xFF);
 
   EngagementFixture fixture;
-  auto& state = fixture.states[1];
+  auto& state = fixture.State(1);
   VS::Battle::Ai::SetLiveTemporaryAwarenessIndicator(&state, 0x10007, 0x128);
   CHECK(state.awareness_marker == 7);
   CHECK(state.awareness_frames_remaining == 0x28);

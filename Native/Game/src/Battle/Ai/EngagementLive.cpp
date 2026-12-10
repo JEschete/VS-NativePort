@@ -14,7 +14,7 @@
 
 #include "Actors/ActorSpawningLive.hpp"
 #include "Battle/Actor.hpp"
-#include "Battle/Ai/ActorState.hpp"
+#include "Battle/Ai/ActorStateStore.hpp"
 #include "Battle/Ai/AiViews.hpp"
 #include "Battle/Ai/FrameUpdateLive.hpp"
 #include "Battle/Ai/LiveRequire.hpp"
@@ -29,8 +29,7 @@
 
 namespace VS::Battle::Ai {
 namespace {
-static_assert(std::size(VS::Battle::Ai::actorAiStates) ==
-              kEngagementActorSlots);
+static_assert(Actors::kSpawnActorSlots == kEngagementActorSlots);
 // The perception view aliases the actor AI state that holds the actor ID.
 static_assert(offsetof(VS::Battle::Ai::PerceptionUpdateView,
                        awareness_frames_remaining) ==
@@ -349,105 +348,24 @@ class LiveEngagementHost final : public EngagementBuildupHost {
   VS::Battle::Ai::FrameContext& frame_;
 };
 
-// Maps the room's engaged-list pointers to AI state table IDs. A pointer is
-// matched by address alone, so a removed actor's stale successor is never
-// dereferenced.
-class LiveEngagedList final : public EngagedList {
+class LiveEngagementTable final : public EngagementTable {
  public:
-  explicit LiveEngagedList(VS::Battle::Ai::RoomAiState& room) : room_(room) {}
-  LiveEngagedList(VS::Battle::Ai::RoomAiState& room, Actors::SpawnedActor owner,
-                  int slot, ActorAiState* state)
-      : room_(room), owner_(owner), owner_slot_(slot), owner_state_(state) {}
+  explicit LiveEngagementTable(const ActorStateStore& states)
+      : states_(states) {}
 
-  [[nodiscard]] std::optional<int> Head() const override {
-    return IdOf(room_.engaged_head);
+  [[nodiscard]] bool HasActorState(int actor_id) const override {
+    return StateAt(actor_id) != nullptr;
   }
-  void SetHead(std::optional<int> actor_id) override {
-    room_.engaged_head = StateOrNull(actor_id);
-  }
-  [[nodiscard]] std::optional<int> Tail() const override {
-    return IdOf(room_.engaged_cursor);
-  }
-  void SetTail(std::optional<int> actor_id) override {
-    room_.engaged_cursor = StateOrNull(actor_id);
-  }
-  [[nodiscard]] std::optional<int> Next(int actor_id) const override {
-    return IdOf(At(actor_id).next_engaged);
-  }
-  void SetNext(int actor_id, std::optional<int> next) override {
-    At(actor_id).next_engaged = StateOrNull(next);
-  }
-  [[nodiscard]] EngagementPhase Phase(int actor_id) const override {
-    const VS::Battle::Ai::ActorAiState& state = At(actor_id);
-    return {.phase = state.engagement_phase,
-            .step = state.engagement_phase_step};
-  }
-  void SetPhase(int actor_id, EngagementPhase phase) override {
-    VS::Battle::Ai::ActorAiState& state = At(actor_id);
-    state.engagement_phase = phase.phase;
-    state.engagement_phase_step = phase.step;
-  }
-  void SetPose(int actor_id, unsigned pose) override {
-    VS::Battle::Ai::ActorAiState& state = At(actor_id);
-    auto* actor = actor_id == owner_slot_
-                      ? Actors::ResolveLiveActorInstance(owner_)
-                      : reinterpret_cast<VS::Battle::Actor*>(state.actor);
-    Require(actor != nullptr, "AI engagement pose requires the actor");
-    actor->command_flags =
-        static_cast<std::uint8_t>((actor->command_flags & ~kPoseMask) |
-                                  ((pose << kPoseShift) & kPoseMask));
-  }
-  [[nodiscard]] unsigned AshleyClassification(int actor_id) const override {
-    return At(actor_id).relations[0].classification;
+  void DisengageActorState(int actor_id) override {
+    DisengageLiveActor(StateAt(actor_id));
   }
 
  private:
-  std::optional<int> IdOf(const VS::Battle::Ai::ActorAiState* state) const {
-    if (state == nullptr) return std::nullopt;
-    for (int id = 0; id < kEngagementActorSlots; ++id) {
-      if (StateAt(id) == state) {
-        return id;
-      }
-    }
-    Require(false, "AI engaged list holds a state outside the AI state table");
-    return std::nullopt;
-  }
-  VS::Battle::Ai::ActorAiState* StateOrNull(std::optional<int> actor_id) const {
-    if (!actor_id.has_value()) return nullptr;
-    return &At(*actor_id);
-  }
-  VS::Battle::Ai::ActorAiState& At(int actor_id) const {
-    VS::Battle::Ai::ActorAiState* state = StateAt(actor_id);
-    Require(state != nullptr, "AI engaged list requires the member's state");
-    return *state;
-  }
-
   ActorAiState* StateAt(int actor_id) const {
-    if (owner_ != Actors::SpawnedActor::kNone) {
-      return actor_id == owner_slot_
-                 ? owner_state_
-                 : Actors::LiveActorAiState(Actors::LiveActorIdentityAt(
-                       static_cast<std::size_t>(actor_id)));
-    }
-    return VS::Battle::Ai::actorAiStates[static_cast<std::size_t>(actor_id)];
+    return states_.Find(
+        Actors::LiveActorIdentityAt(static_cast<std::size_t>(actor_id)));
   }
-
-  VS::Battle::Ai::RoomAiState& room_;
-  Actors::SpawnedActor owner_ = Actors::SpawnedActor::kNone;
-  int owner_slot_ = -1;
-  ActorAiState* owner_state_ = nullptr;
-};
-
-class LiveEngagementTable final : public EngagementTable {
- public:
-  [[nodiscard]] bool HasActorState(int actor_id) const override {
-    return VS::Battle::Ai::actorAiStates[static_cast<std::size_t>(actor_id)] !=
-           nullptr;
-  }
-  void DisengageActorState(int actor_id) override {
-    DisengageLiveActor(
-        VS::Battle::Ai::actorAiStates[static_cast<std::size_t>(actor_id)]);
-  }
+  const ActorStateStore& states_;
 };
 
 VS::Battle::Ai::ActorAiState& StateOf(VS::Battle::Ai::ActorAiState* state) {
@@ -609,7 +527,7 @@ void UpdateLiveTemporaryAwarenessIndicator(
 }
 
 void DisengageLiveActorById(int actor_id) {
-  LiveEngagementTable table;
+  LiveEngagementTable table(LiveActorStateStore());
   if (!DisengageActorById(table, actor_id).has_value()) {
     VS::Core::Warnf("ai", "AI disengagement ignored actor ID %d", actor_id);
   }
@@ -689,7 +607,7 @@ void UnlinkLiveEngagedActorInFrame(VS::Battle::Ai::FrameContext& frame,
 
 void UnlinkLiveActorInstanceFromEngagement(Actors::SpawnedActor actor) {
   const auto slot = Actors::LiveActorSlot(actor);
-  auto* state = Actors::LiveActorAiState(actor);
+  auto* state = LiveActorStateStore().Find(actor);
   Require(slot && state != nullptr &&
               BattleRoomAiRuntime().PublishedState() != nullptr,
           "AI engaged-list removal requires an owned state and room");
