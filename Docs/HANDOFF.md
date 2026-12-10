@@ -2,31 +2,40 @@
 
 ## Current state
 
-Latest CI-verified revision: `e2f499251fa9da0cecfed4de646106e304e98800`.
+Latest CI-verified revision: `389c0aa746f0413331f795174e89c3623500aad7`
+([Source Quality CI](https://github.com/JEschete/VS-NativePort/actions/runs/48437468142)).
+
 [#199](https://github.com/JEschete/VS-NativePort/issues/199) (step 22 of
 [#217](https://github.com/JEschete/VS-NativePort/issues/217)) is closed; its
 acceptance map and evidence are in the
 [closing comment](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7569313946).
 
-Work is in progress on step 16, [#203](https://github.com/JEschete/VS-NativePort/issues/203).
-Blender 5.1 re-export drops required `asset.extras.vs`; the native reader refuses
-the result. The regression and local verification are recorded in the
-[#203 progress checkpoint](https://github.com/JEschete/VS-NativePort/issues/203#issuecomment-7569830263).
+Work continues on step 16, [#203](https://github.com/JEschete/VS-NativePort/issues/203).
+Blender 5.1 re-export drops required `asset.extras.vs`; the native reader
+refuses the result. Typed actor resources now retain and play `shp.sound`, with
+release stopping the bank after the last same-ID actor. Evidence is in the
+[#203 progress comments](https://github.com/JEschete/VS-NativePort/issues/203#issuecomment-7570236829)
+and [metadata checkpoint](https://github.com/JEschete/VS-NativePort/issues/203#issuecomment-7569830263).
 
 ## Next step
 
-Continue #203 by adopting typed SHP model documents in the production actor
-request path and supporting the model sound data. Then verify production poses,
-attachments, targeting and actor isolation; keep the shared character inspector
-and playback checkpoint coordinated across steps 18-20 (#205-#207).
+Wire archetype body and secondary-body stable IDs into production actor
+requests, replacing the ZUD shape-byte request. Resolve borrowed-texture
+identity and resident-resource ownership without silent legacy fallback.
+Then verify production poses, attachments, targeting and actor isolation;
+coordinate the shared inspector/playback checkpoint across steps 18-20
+(#205-#207).
+
 Steps 17-21 (#204-#207, #200) remain open. After step 22, steps 23-26 are
 closed; the next open step is 27, [#202](https://github.com/JEschete/VS-NativePort/issues/202).
 
 ## Open limits
 
-- SHP documents are not yet supplied to gameplay actor requests; the current
-  production path still reconstructs legacy SHP bytes. Native model sound
-  programs are refused by the native request path.
+- Room spawning still submits `kActorModelParse` with the ZUD shape section;
+  `BuildLiveEnemyTemplate` does not supply the typed body document. Borrowed
+  textures require a currently registered native lender resource. Secondary
+  bodies have stable catalog references but are still requested as
+  `model_id + 1`.
 - [#593](https://github.com/JEschete/VS-NativePort/issues/593): the enemy
   catalog accepts values the live actor refuses at spawn (16-bit HP/MP, byte
   stats, 6 parts, 4 actions per part, 24-byte names, drops drawn out of 255).
