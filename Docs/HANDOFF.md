@@ -3,11 +3,11 @@
 ## Current state
 
 Branch: `work/shp-production`. It is intentionally unmerged; the owner will
-authorize merging separately. CI-verified implementation revision:
-`157fb90f4738e6764298740a2d02d2f48b606a93`.
+authorize merging separately. Latest CI-verified revision:
+`b6721db56fc2bf47946e85d895db694081410c79`.
 
 [#541](https://github.com/JEschete/VS-NativePort/issues/541#issuecomment-7580666596)
-has passed its final verification. Hit resolution owns scratch and captured
+is verified and closed. Hit resolution owns scratch and captured
 action inputs. Preview stats bind lazily to per-resolution copies shared by
 prerequisites, calculators, effects, injuries and cost; aliases and cached
 owners survive callback rebinding. Real execution retains live owners. The
@@ -23,15 +23,18 @@ their remaining acceptance limits are below.
 
 ## Work in progress
 
-The next bounded ownership follow-up is
-[#540](https://github.com/JEschete/VS-NativePort/issues/540). Its live AI states,
-room storage, arena orbit and navigation overrides still use the game heap and
-slot globals. Existing actor identities and frame-generation checks are the
-starting point, not a replacement compatibility pointer table.
+The first [#540](https://github.com/JEschete/VS-NativePort/issues/540) slice
+gives room AI maps a native runtime owner. Complete replacement is prepared
+before publication; room release and session reset retire frame captures and
+release the owned map without consulting reclaimed game-heap bindings.
+Focused Debug/Release lifecycle tests and scoped tidy pass; exact-revision CI
+remains to be confirmed. Actor AI, arena orbit and navigation overrides still use the
+game heap, and the slot-global/capture migration remains open.
 
 The room teardown deliberately retains Ashley's AI state while releasing its
 navigation override. Preserve that distinction when giving room resources and
-actor resources explicit owners. No #540 implementation is included yet.
+actor resources explicit owners. Existing actor identities and frame-generation
+checks are the starting point, not a replacement compatibility pointer table.
 
 The [#556 assessment](https://github.com/JEschete/VS-NativePort/issues/556#issuecomment-7576637792)
 found that `FrameDrawList` still depends on ordering-table links and `PageSpace`.
@@ -40,10 +43,9 @@ native render-target/material submission path is prerequisite work.
 
 ## Next step
 
-Publish the final #541 status update and close it after its CI gate. Then begin
-#540 with owned room-resource lifetimes and focused creation, replacement,
-room-exit and session-reset tests; migrate actor and navigation owners and
-capture consumers before claiming the whole issue complete.
+Publish the verified room-owner slice and confirm exact-revision CI. Continue
+#540 with actor and navigation owners and explicit store-bound capture consumers;
+run the shared regression/combat gates at that package boundary before closure.
 
 The separate `easy/closures` branch contains #558 and is not an ancestor here.
 This branch's Continue picker starts on slot 1, so its ending route retains

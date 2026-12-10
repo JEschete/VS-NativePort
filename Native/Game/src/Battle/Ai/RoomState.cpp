@@ -4,11 +4,11 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
-#include <cstring>
 #include <iterator>
+#include <memory>
 #include <optional>
 #include <span>
+#include <utility>
 
 #include "Actors/ActorAllocation.hpp"
 #include "Actors/ActorRecord.hpp"
@@ -33,7 +33,6 @@
 #include "Content/RoomNavigation.hpp"
 #include "Core/Diagnostics.hpp"
 #include "Core/Math/Distance.hpp"
-#include "Core/Memory/HeapLive.hpp"
 #include "Field/CollisionMapLive.hpp"
 #include "Field/CollisionSampling.hpp"
 #include "Field/Gimmicks.hpp"
@@ -142,14 +141,8 @@ class BattleRuntime final : public VS::Battle::Ai::RoomAiRuntime {
   }
 
   void PublishRoomAiMap(const RoomAiGrid& grid) override {
-    auto* storage = static_cast<RoomAiStorage*>(
-        VS::Core::Memory::AllocateLiveFromLowEnd(sizeof(RoomAiStorage)));
-    if (storage == nullptr) {
-      VS::Core::Errorf("ai", "Room AI allocation failed: bytes=%zu",
-                       sizeof(RoomAiStorage));
-      abort();
-    }
-    memset(storage, 0, sizeof *storage);
+    auto storage = std::make_unique<RoomAiStorage>();
+    auto tables = grid.navigation;
     const VS::Battle::Ai::RoomAiSettings& settings = grid.settings;
     VS::Battle::Ai::RoomAiState& state = storage->state;
     state.max_tile_x = settings.max_tile_x;
@@ -169,10 +162,11 @@ class BattleRuntime final : public VS::Battle::Ai::RoomAiRuntime {
       }
     }
     ClearFrameContinuation();
-    VS::Battle::Ai::roomAiState = &storage->state;
-    VS::Battle::Ai::tileFlagMap = storage->flags;
-    VS::Battle::Ai::specialTerrainHeights = storage->heights;
-    tables_ = grid.navigation;
+    storage_ = std::move(storage);
+    VS::Battle::Ai::roomAiState = &storage_->state;
+    VS::Battle::Ai::tileFlagMap = storage_->flags;
+    VS::Battle::Ai::specialTerrainHeights = storage_->heights;
+    tables_ = std::move(tables);
   }
 
   [[nodiscard]] std::optional<VS::Battle::Ai::RoomAiSettings>
@@ -212,11 +206,8 @@ class BattleRuntime final : public VS::Battle::Ai::RoomAiRuntime {
   }
 
   void ReleaseRoomAiMap() override {
-    auto* state = VS::Battle::Ai::roomAiState;
     ClearRoomAiBindings();
-    if (state != nullptr) {
-      VS::Core::Memory::FreeLiveFromLowEnd(state);
-    }
+    storage_.reset();
   }
 
   [[nodiscard]] std::optional<VS::Battle::Ai::RoomAiTables>& Tables() noexcept {
@@ -224,6 +215,7 @@ class BattleRuntime final : public VS::Battle::Ai::RoomAiRuntime {
   }
 
  private:
+  std::unique_ptr<RoomAiStorage> storage_;
   VS::Battle::Ai::FrameContinuation continuation_{.room_generation = 1};
   std::optional<VS::Battle::Ai::RoomAiTables> tables_;
 };
@@ -287,7 +279,7 @@ VS::Battle::Ai::BattleActorReactionDelays() {
 
 void VS::Battle::Ai::InvalidateSessionBindings(void) {
   // The arena was already reset: never dereference or free its former bindings.
-  ClearRoomAiBindings();
+  Runtime().ReleaseRoomAiMap();
   InvalidateLiveNavigationOverrideBindings();
   VS::Actors::InvalidateLiveActorAiBindings();
   VS::Battle::Ai::actorAiStates.fill(nullptr);

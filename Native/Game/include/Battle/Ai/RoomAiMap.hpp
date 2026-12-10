@@ -107,7 +107,7 @@ class RoomAiRuntime {
  public:
   virtual ~RoomAiRuntime() = default;
   [[nodiscard]] virtual RoomAiSource CurrentRoom() const = 0;
-  // Stores and publishes the map; aborts if storage cannot be allocated.
+  // Stores a complete map before publishing its bindings.
   virtual void PublishRoomAiMap(const RoomAiGrid& grid) = 0;
   // Settings of the published map, absent while none is published.
   [[nodiscard]] virtual std::optional<RoomAiSettings> PublishedSettings()

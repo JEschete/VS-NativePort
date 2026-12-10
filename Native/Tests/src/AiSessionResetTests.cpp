@@ -75,6 +75,21 @@ struct SessionBindingSnapshot {
   }
 };
 
+struct PublishedRoomScope {
+  VS::Battle::Ai::RoomAiRuntime& runtime =
+      VS::Battle::Ai::BattleRoomAiRuntime();
+  ~PublishedRoomScope() { runtime.ReleaseRoomAiMap(); }
+};
+
+VS::Battle::Ai::FrameContext CapturePublishedRoom() {
+  VS::Battle::Ai::FrameContext frame;
+  frame.room =
+      VS::Battle::Ai::CaptureFrameRoomInputs(VS::Battle::Ai::roomAiState);
+  frame.room_generation =
+      VS::Battle::Ai::CaptureLiveFrameContinuation().room_generation;
+  return frame;
+}
+
 void SeedInvalidatedRoomBindings() {
   VS::Battle::Ai::roomAiState =
       InvalidatedBinding<decltype(VS::Battle::Ai::roomAiState)>();
@@ -145,6 +160,89 @@ void CheckInvalidatedFrameBindings(const VS::Battle::Ai::FrameContext& frame) {
       {.work = frame, .room_generation = frame.room_generation}));
 }
 }  // namespace
+
+TEST_CASE("Room AI maps own their storage outside the game heap",
+          "[ai][room][room-owner][issue-540]") {
+  SessionBindingSnapshot saved;
+  std::vector<std::byte> arena(0x10000);
+  const VS::Core::Memory::ScopedLiveGameHeap heap(arena);
+  PublishedRoomScope room;
+  VS::Battle::Ai::RoomAiGrid grid{};
+  grid.settings.flight_ceiling = 512;
+  grid.flags[2][3] = 0x1234;
+  grid.heights[2][3] = 321;
+  room.runtime.PublishRoomAiMap(grid);
+  REQUIRE(VS::Battle::Ai::roomAiState != nullptr);
+  CHECK(VS::Core::Memory::GameHeap().Empty());
+  CHECK_FALSE(
+      VS::Core::Memory::LivePayloadContaining(VS::Battle::Ai::roomAiState)
+          .has_value());
+  CHECK(VS::Battle::Ai::roomAiState->flight_ceiling == 512);
+  CHECK(VS::Battle::Ai::tileFlagMap[2][3] == 0x1234);
+  CHECK(VS::Battle::Ai::specialTerrainHeights[2][3] == 321);
+}
+
+TEST_CASE("Room AI replacement clears prior state and retires captures",
+          "[ai][room][room-owner][issue-540]") {
+  SessionBindingSnapshot saved;
+  std::vector<std::byte> arena(0x10000);
+  const VS::Core::Memory::ScopedLiveGameHeap heap(arena);
+  PublishedRoomScope room;
+  VS::Battle::Ai::RoomAiGrid grid{};
+  grid.navigation.emplace().routes[0] = 0x1234;
+  room.runtime.PublishRoomAiMap(grid);
+  REQUIRE(VS::Battle::Ai::roomAiState != nullptr);
+  VS::Battle::Ai::roomAiState->readiness_level = 9;
+  const auto retired = CapturePublishedRoom();
+  grid.navigation.reset();
+  grid.flags[0][0] = 7;
+  room.runtime.PublishRoomAiMap(grid);
+  CHECK(retired.RoomForMutation() == nullptr);
+  CHECK(VS::Battle::Ai::roomAiState->readiness_level == 0);
+  CHECK(VS::Battle::Ai::tileFlagMap[0][0] == 7);
+  CHECK_FALSE(VS::Battle::Ai::LiveRoomAiTables());
+  CHECK(VS::Core::Memory::GameHeap().Empty());
+}
+
+TEST_CASE("Room AI map release preserves retained actor state",
+          "[ai][room][room-owner][issue-540]") {
+  SessionBindingSnapshot saved;
+  std::vector<std::byte> arena(0x10000);
+  const VS::Core::Memory::ScopedLiveGameHeap heap(arena);
+  PublishedRoomScope room;
+  VS::Battle::Ai::ActorAiState retained{};
+  VS::Battle::Ai::actorAiStates[0] = &retained;
+  room.runtime.PublishRoomAiMap({});
+  const auto retired = CapturePublishedRoom();
+  room.runtime.ReleaseRoomAiMap();
+  CheckInvalidatedRoomBindings();
+  CHECK(VS::Battle::Ai::actorAiStates[0] == &retained);
+  CHECK_FALSE(retired.RoomBindingIsCurrent());
+  CHECK_FALSE(room.runtime.PublishedSettings());
+  CHECK(VS::Core::Memory::GameHeap().Empty());
+}
+
+TEST_CASE("Room AI storage resets after the game heap is reclaimed",
+          "[ai][room][room-owner][session-reset][issue-540]") {
+  SessionBindingSnapshot saved;
+  std::vector<std::byte> arena(0x10000);
+  const VS::Core::Memory::ScopedLiveGameHeap heap(arena);
+  PublishedRoomScope room;
+  room.runtime.PublishRoomAiMap({});
+  const auto retired = CapturePublishedRoom();
+  std::ranges::fill(arena, std::byte{0xEE});
+  VS::Core::Memory::InitializeLiveHeapAt(
+      arena.data(), static_cast<std::uint32_t>(arena.size()));
+  const auto refused = VS::Core::Memory::RefusedLiveHeapRequestCount();
+  VS::Battle::Ai::InvalidateSessionBindings();
+  CheckInvalidatedRoomBindings();
+  VS::Battle::Ai::InvalidateSessionBindings();
+  room.runtime.PublishRoomAiMap({});
+  CHECK(retired.RoomForMutation() == nullptr);
+  room.runtime.ReleaseRoomAiMap();
+  CHECK(VS::Core::Memory::RefusedLiveHeapRequestCount() == refused);
+  CHECK(VS::Core::Memory::GameHeap().Empty());
+}
 
 TEST_CASE("AI planner stats capture is independent of the game heap",
           "[ai][planning][session-reset][stats-lifecycle-live][issue-57]") {
