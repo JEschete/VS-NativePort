@@ -150,6 +150,7 @@
     <ClCompile Include="src\SystemResourcesLive.cpp">
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
+    <ClCompile Include="src\TextFile.cpp" />
     <ClCompile Include="src\TimFile.cpp" />
     <ClCompile Include="src\TitleImages.cpp" />
     <ClCompile Include="src\WeaponComponentCatalog.cpp" />
@@ -261,6 +262,7 @@
     <ClInclude Include="include\Content\SystemResources.hpp" />
     <ClInclude Include="include\Content\SystemResourcesLive.hpp" />
     <ClInclude Include="include\Content\TextCatalogRegistration.hpp" />
+    <ClInclude Include="include\Content\TextFile.hpp" />
     <ClInclude Include="include\Content\TimFile.hpp" />
     <ClInclude Include="include\Content\TitleImages.hpp" />
     <ClInclude Include="include\Content\WeaponComponentCatalog.hpp" />

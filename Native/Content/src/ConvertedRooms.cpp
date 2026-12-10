@@ -7,8 +7,6 @@
 #include <expected>
 #include <filesystem>
 #include <format>
-#include <fstream>
-#include <iterator>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -31,6 +29,7 @@
 #include "Content/JsonText.hpp"
 #include "Content/RoomDefinition.hpp"
 #include "Content/RoomGeometry.hpp"
+#include "Content/TextFile.hpp"
 #include "Content/ZoneTables.hpp"
 #include "Platform/Paths.hpp"
 
@@ -181,16 +180,9 @@ class ActionIdCache {
           "cannot inspect {}: {}", Platform::PathText(path), error.message()));
     }
     if (!exists) return none;
-    std::ifstream file(path, std::ios::binary);
-    if (!file) {
-      return std::unexpected(
-          std::format("cannot read {}", Platform::PathText(path)));
-    }
-    std::string text(std::istreambuf_iterator<char>(file), {});
-    if (file.bad()) {
-      return std::unexpected(
-          std::format("cannot read {}", Platform::PathText(path)));
-    }
+    auto read = ReadTextFile(path);
+    if (!read) return std::unexpected(read.error());
+    std::string text = *std::move(read);
     const std::scoped_lock lock(mutex_);
     if (ids_ && root == root_ && text == text_) {
       return ids_;
