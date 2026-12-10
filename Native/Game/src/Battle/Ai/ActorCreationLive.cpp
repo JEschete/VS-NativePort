@@ -57,7 +57,7 @@ constexpr unsigned kTileLayerShift = 8;
 constexpr unsigned kTileZShift = 16;
 constexpr unsigned kTileStatusShift = 24;
 
-static_assert(std::size(VS::Battle::Ai::actorAiStates) == kCleanupActorSlots);
+static_assert(Actors::kSpawnActorSlots == kCleanupActorSlots);
 static_assert(
     std::tuple_size_v<decltype(VS::Battle::Ai::RoomAiState::special_actors)> ==
     kRoomSpecialActorSlots);
@@ -279,16 +279,17 @@ CreatedAiState Load(const AiState& state) {
   return created;
 }
 
-AiState& StateOf(Actors::SpawnedActor actor) {
-  AiState* state = Actors::LiveActorAiState(actor);
+AiState& StateOf(const ActorStateStore& states, Actors::SpawnedActor actor) {
+  AiState* state = states.Find(actor);
   Require(state != nullptr, "AI creation lost the actor's AI state");
   return *state;
 }
 
 class LiveCreationHost final : public LiveFrameWorld<ActorCreationHost> {
  public:
-  LiveCreationHost(FrameContext& frame, Actors::SpawnedActor owner)
-      : LiveFrameWorld(frame), owner_(owner) {}
+  LiveCreationHost(FrameContext& frame, Actors::SpawnedActor owner,
+                   ActorStateStore& states)
+      : LiveFrameWorld(frame), owner_(owner), states_(states) {}
 
   [[nodiscard]] std::uint32_t AttributeActorMask() const override {
     return std::bit_cast<std::uint32_t>(VS::Battle::Ai::attributeActorMask);
@@ -364,22 +365,20 @@ class LiveCreationHost final : public LiveFrameWorld<ActorCreationHost> {
     const auto components = Actors::LiveActorComponents(actor);
     Require(components.has_value(), "AI creation requires actor components");
     if (!components) return false;
-    if (VS::Battle::Ai::actorAiStates[static_cast<std::size_t>(actor_id)] !=
-            nullptr ||
+    if (states_.Find(actor) != nullptr ||
         Actors::LiveActorAiState(actor) != nullptr) {
       Core::Warnf("ai", "AI creation refused an occupied state slot %d",
                   actor_id);
       return false;
     }
-    auto& store = LiveActorStateStore();
-    const auto allocated = store.Create(actor);
+    const auto allocated = states_.Create(actor);
     if (!allocated) {
       Core::Warnf("ai", "AI creation refused: %s", allocated.error().c_str());
       return false;
     }
     auto* state = *allocated;
     if (!Actors::BindLiveActorAiState(actor, state)) {
-      Require(store.Retire(actor, state).has_value(),
+      Require(states_.Retire(actor, state).has_value(),
               "AI creation lost its unpublished storage");
       return false;
     }
@@ -453,11 +452,12 @@ class LiveCreationHost final : public LiveFrameWorld<ActorCreationHost> {
 
  private:
   AiState& StoreState(const CreatedAiState& created) {
-    AiState& state = StateOf(owner_);
+    AiState& state = StateOf(states_, owner_);
     Store(created, state);
     return state;
   }
   Actors::SpawnedActor owner_;
+  ActorStateStore& states_;
 };
 }  // namespace
 
@@ -488,12 +488,13 @@ int CreateLiveActorInstanceAi(Actors::SpawnedActor identity, int options) {
       .shape = VS::Actors::LiveActorShape(actor)};
   LiveFrameOperation frame;
   CaptureLiveActorAiQueryInputs(frame);
-  LiveCreationHost host(frame, identity);
+  auto& states = LiveActorStateStore();
+  LiveCreationHost host(frame, identity, states);
   const std::optional<bool> remembered_idle =
       CreateActorAiState(host, creation, static_cast<std::int16_t>(options));
   Require(remembered_idle.has_value(), "AI creation refused the actor");
   if ((creation.kind & kAiStateActorKinds) != 0) {
-    const AiState& state = StateOf(identity);
+    const AiState& state = StateOf(states, identity);
     VS::Core::Debugf(
         "ai", "initialized actor=%d state=%p bytes=%u radius=%u height=%u",
         creation.id, static_cast<const void*>(&state),

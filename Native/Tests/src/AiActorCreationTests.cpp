@@ -810,6 +810,25 @@ TEST_CASE("Live AI creation builds Ashley's state from her actor record",
   CHECK(fixture.actor.command_flags == 0xA0);
 }
 
+TEST_CASE("AI creation ignores a foreign compatibility slot",
+          "[ai][actor-creation][creation-live][ai-owned-creation]") {
+  LiveCreationFixture fixture;
+  fixture.PrepareAshley();
+  VS::Battle::Ai::ActorAiState foreign{};
+  foreign.walk_step = 37;
+  VS::Battle::Ai::actorAiStates[0] = &foreign;
+  REQUIRE(VS::Battle::Ai::CreateLiveActorAiState(&fixture.actor, -1) == 0);
+  const auto identity = VS::Actors::LiveActorIdentity(&fixture.actor);
+  auto& store = VS::Battle::Ai::LiveActorStateStore();
+  const auto* state = store.Find(identity);
+  REQUIRE(state != nullptr);
+  CHECK(VS::Actors::LiveActorAiState(identity) == state);
+  CHECK(VS::Battle::Ai::actorAiStates[0] == state);
+  CHECK(state->walk_step == 6);
+  CHECK(foreign.walk_step == 37);
+  CHECK_FALSE(store.Owns(&foreign));
+}
+
 TEST_CASE("Actor AI storage refuses duplicate ownership and foreign retirement",
           "[ai][actor-creation][actor-ai-owner][issue-540]") {
   LiveCreationFixture fixture;

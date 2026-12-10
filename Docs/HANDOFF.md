@@ -4,7 +4,7 @@
 
 Branch: `work/shp-production`. It is intentionally unmerged; the owner will
 authorize merging separately. Latest CI-verified revision:
-`66be0ea39989951cbfa8d59907d36816d87ffa5c`.
+`dfcd70c7314b1e5ce0bac5c59e3b200a91f8a4e3`.
 
 [#541](https://github.com/JEschete/VS-NativePort/issues/541#issuecomment-7580666596)
 is verified and closed. Hit resolution owns scratch and captured
@@ -56,11 +56,17 @@ identities preserve the mismatched-actor refusal. Foreign AI aliases cannot
 supply state or redirect routes. Native fixtures own their AI, and the
 missing-map refusal removes the actual runtime map.
 
-By-ID disengagement and identity-based unlink now resolve owned AI. The unused
-global-reading engaged-list adapter is removed; captured list/pose rules are
-unchanged. This slice awaits publication and CI. Cleanup, combat presentation
-and frame actor/target captures still need migration before retiring
-`actorAiStates`.
+[Engagement entries](https://github.com/JEschete/VS-NativePort/issues/540#issuecomment-7585571328)
+are published and CI-verified. By-ID disengagement and identity-based unlink
+resolve owned AI; the unused global-reading list adapter is removed. Captured
+list/pose rules are unchanged.
+
+Creation/cleanup adapters now receive the actor store. Creation admission checks
+the owner and real AI binding, not a foreign slot alias. Cleanup reads its
+captured actor bindings; unused frameless fallbacks are removed. This slice
+awaits publication and CI. Compatibility publication/clearing, combat
+presentation and frame actor/target captures remain before `actorAiStates`
+retirement.
 
 The [#556 assessment](https://github.com/JEschete/VS-NativePort/issues/556#issuecomment-7576637792)
 found that `FrameDrawList` still depends on ordering-table links and `PageSpace`.
@@ -69,7 +75,7 @@ native render-target/material submission path is prerequisite work.
 
 ## Next step
 
-Publish and confirm engagement-reader CI. Continue
+Publish and confirm lifecycle-adapter CI. Continue
 #540 with explicit actor store-bound capture consumers and global retirement;
 run the shared regression/combat gates at that package boundary before closure.
 
