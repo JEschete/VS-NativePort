@@ -8,6 +8,7 @@
 #include "Battle/Actor.hpp"
 #include "Battle/Ai/ActionPlanning.hpp"
 #include "Battle/Ai/ActorState.hpp"
+#include "Battle/Ai/ActorStateStore.hpp"
 #include "Battle/Ai/AiViews.hpp"
 #include "Battle/Ai/EngagementLive.hpp"
 #include "Battle/Ai/FrameUpdateLive.hpp"
@@ -178,7 +179,7 @@ PlanningRequest PlanningRequestOf(const ActionRequestRecord& request) {
 
 int RebuildLiveActorActionPlans(ActionRequestRecord* request) {
   LiveFrameOperation frame;
-  CaptureLiveActorAiQueryInputs(frame);
+  CaptureLiveActorAiQueryInputs(frame, LiveActorStateStore());
   PlanningWorkspace workspace;
   LiveActionPlanningRoom room(frame, request, workspace);
   std::optional<PlanningRequest> planning;
@@ -191,7 +192,7 @@ int RebuildLiveActorActionPlans(ActionRequestRecord* request) {
 
 int RebuildLiveCombatActionPlans(const CombatActionResult& result) {
   LiveFrameOperation frame;
-  CaptureLiveActorAiQueryInputs(frame);
+  CaptureLiveActorAiQueryInputs(frame, LiveActorStateStore());
   PlanningWorkspace workspace;
   LiveActionPlanningRoom room(frame, result, workspace);
   const auto source = LiveCombatTarget(result.source);

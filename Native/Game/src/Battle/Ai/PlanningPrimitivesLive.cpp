@@ -1860,7 +1860,7 @@ void BuildLiveAiActionMetadata(VS::Battle::Ai::ActorAiState* state) {
 int VS::Battle::Ai::RefreshActionCandidateReadinessEntry(
     VS::Battle::Ai::CandidateReadinessView* state) {
   LiveFrameOperation frame;
-  CaptureLiveActorAiQueryInputs(frame);
+  CaptureLiveActorAiQueryInputs(frame, LiveActorStateStore());
   return VS::Battle::Ai::RefreshLiveActionCandidateReadiness(
              frame, reinterpret_cast<VS::Battle::Ai::ActorAiState*>(state))
       .value_or(false);
@@ -1874,7 +1874,7 @@ void VS::Battle::Ai::SelectFallbackActionEntry(
 void VS::Battle::Ai::ReconcileCompletedActionPlanEntry(
     VS::Battle::Ai::ReactionRecord* completed_action) {
   LiveFrameOperation frame;
-  CaptureLiveActorAiQueryInputs(frame);
+  CaptureLiveActorAiQueryInputs(frame, LiveActorStateStore());
   VS::Battle::Ai::ReconcileLiveCompletedActionPlan(
       frame, reinterpret_cast<const ActionRequestRecord*>(completed_action));
 }

@@ -95,8 +95,9 @@ VS::Battle::Ai::ActorAiState* AsActorAiState(void* view) {
 
 class LiveActorAiFrame final : public VS::Battle::Ai::ActorAiFrame {
  public:
-  explicit LiveActorAiFrame(const VS::Battle::Ai::RoomAiRuntime& room)
-      : room_(room) {}
+  LiveActorAiFrame(const VS::Battle::Ai::RoomAiRuntime& room,
+                   const VS::Battle::Ai::ActorStateStore& states)
+      : room_(room), states_(states) {}
   [[nodiscard]] bool HasTileFlags() const override {
     return VS::Battle::Ai::tileFlagMap != nullptr;
   }
@@ -105,7 +106,7 @@ class LiveActorAiFrame final : public VS::Battle::Ai::ActorAiFrame {
            VS::Battle::actors[0] != nullptr;
   }
   void CacheWorkingState() override {
-    VS::Battle::Ai::CacheLiveActorAiWorkingState(frame_);
+    VS::Battle::Ai::CacheLiveActorAiWorkingState(frame_, states_);
   }
   [[nodiscard]] std::uint32_t AttributeActorMask() const override {
     return static_cast<std::uint32_t>(VS::Battle::Ai::attributeActorMask);
@@ -132,6 +133,7 @@ class LiveActorAiFrame final : public VS::Battle::Ai::ActorAiFrame {
 
  private:
   const VS::Battle::Ai::RoomAiRuntime& room_;
+  const VS::Battle::Ai::ActorStateStore& states_;
   VS::Battle::Ai::LiveFrameOperation frame_;
 };
 }  // namespace
@@ -889,7 +891,8 @@ void RefreshLiveFrameTargetAi(FrameContext& frame,
   }
 }
 
-void CaptureLiveFrameActorBindings(FrameContext& frame) {
+void CaptureLiveFrameActorBindings(FrameContext& frame,
+                                   const ActorStateStore& states) {
   const auto& room_owner = BattleRoomAiRuntime();
   const auto generation = room_owner.RoomGeneration();
   if ((frame.room_source != nullptr && frame.room_source != &room_owner) ||
@@ -899,25 +902,35 @@ void CaptureLiveFrameActorBindings(FrameContext& frame) {
   }
   frame.room_generation = generation;
   static_assert(std::size(frame.actors) == kFrameActorSlots);
-  static_assert(std::size(VS::Battle::Ai::actorAiStates) == kFrameActorSlots);
   const auto sources = Actors::CaptureLiveActorInstanceBindings();
   for (std::size_t slot = 0; slot < kFrameActorSlots; ++slot) {
     const auto owner = sources[slot].identity;
     auto& binding = frame.actor_bindings[slot];
+    auto* caller_state = binding ? nullptr : frame.actors[slot];
     binding = Actors::CaptureLiveActorAiBinding(owner);
     if (owner != Actors::SpawnedActor::kNone && !binding) {
       Core::Errorf("ai", "AI query capture lost its actor owner: slot=%zu",
                    slot);
       std::abort();
     }
-    frame.actors[slot] = binding ? Actors::ResolveLiveActorAiBinding(*binding)
-                                 : VS::Battle::Ai::actorAiStates[slot];
+    if (binding) {
+      auto* owned = states.Find(owner);
+      if (owned != Actors::ResolveLiveActorAiBinding(*binding)) {
+        Core::Errorf(
+            "ai", "AI query capture requires its actor store: slot=%zu", slot);
+        std::abort();
+      }
+      frame.actors[slot] = owned;
+    } else {
+      frame.actors[slot] = caller_state;
+    }
   }
 }
 
 namespace {
-void CaptureLiveFrameActors(FrameContext& frame) {
-  CaptureLiveFrameActorBindings(frame);
+void CaptureLiveFrameActors(FrameContext& frame,
+                            const ActorStateStore& states) {
+  CaptureLiveFrameActorBindings(frame, states);
   for (std::size_t slot = 0; slot < kFrameActorSlots; ++slot) {
     const auto& binding = frame.actor_bindings[slot];
     frame.actor_inputs[slot] = CaptureFrameActorInputs(frame.actors[slot]);
@@ -978,7 +991,8 @@ int CaptureFrameRoomNavigationInputs(FrameContext& frame,
   return static_cast<int>(frame.roomBounds);
 }
 
-int CaptureLiveActorAiQueryInputs(FrameContext& frame) {
+int CaptureLiveActorAiQueryInputs(FrameContext& frame,
+                                  const ActorStateStore& states) {
   const auto& room_owner = BattleRoomAiRuntime();
   const auto generation = room_owner.RoomGeneration();
   if ((frame.room_source != nullptr && frame.room_source != &room_owner) ||
@@ -991,7 +1005,7 @@ int CaptureLiveActorAiQueryInputs(FrameContext& frame) {
   frame.second_perception_target = VS::Battle::Ai::secondPerceptionTarget;
   frame.candidate_engaged_this_update =
       VS::Battle::Ai::candidateEngagedThisUpdate;
-  CaptureLiveFrameActors(frame);
+  CaptureLiveFrameActors(frame, states);
   CaptureFrameRoomNavigationInputs(frame, room_owner);
   memcpy(frame.directions, VS::Battle::Ai::directionDeltas.data(),
          sizeof frame.directions);
@@ -1002,7 +1016,7 @@ int CaptureLiveActorAiQueryInputs(FrameContext& frame) {
   frame.models = CaptureLiveFrameModelInputs();
   frame.gimmicks = CaptureLiveFrameGimmickInputs();
   frame.player_battle_position = CaptureLivePlayerBattlePosition();
-  frame.roster = CaptureLiveFrameRoster(frame, LiveActorStateStore());
+  frame.roster = CaptureLiveFrameRoster(frame, states);
   frame.planning_actors = CaptureLiveFramePlanningActors();
   frame.action_queue = CaptureLiveActionQueueInputs();
   CaptureFrameArenaInputs(frame, LiveSceneStateStore());
@@ -1011,8 +1025,9 @@ int CaptureLiveActorAiQueryInputs(FrameContext& frame) {
 }
 
 // decomp: BATTLE.PRG func_800E65DC (src/BATTLE/BATTLE.PRG/7DDDC.s:14).
-int CacheLiveActorAiWorkingState(FrameContext& frame) {
-  const int bounds = CaptureLiveActorAiQueryInputs(frame);
+int CacheLiveActorAiWorkingState(FrameContext& frame,
+                                 const ActorStateStore& states) {
+  const int bounds = CaptureLiveActorAiQueryInputs(frame, states);
   frame.randomState =
       static_cast<std::uint32_t>(VS::Battle::Ai::savedMovementRandomState);
   return bounds;
@@ -1020,7 +1035,7 @@ int CacheLiveActorAiWorkingState(FrameContext& frame) {
 
 // decomp: BATTLE.PRG func_800E511C; stages at 0x800F16BC (7C7E0.s:108).
 void RunLiveActorAiUpdateStages() {
-  LiveActorAiFrame frame(BattleRoomAiRuntime());
+  LiveActorAiFrame frame(BattleRoomAiRuntime(), LiveActorStateStore());
   if (RunActorAiUpdateStages(frame) ==
       FrameUpdateResult::kMissingRoomOrActors) {
     VS::Core::Errorf("ai",

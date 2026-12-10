@@ -147,7 +147,8 @@ struct EngagementFixture {
     VS::Battle::Ai::FrameContext frame;
     VS::Battle::Ai::CaptureFrameRoomBinding(
         frame, VS::Battle::Ai::BattleRoomAiRuntime());
-    VS::Battle::Ai::CaptureLiveFrameActorBindings(frame);
+    VS::Battle::Ai::CaptureLiveFrameActorBindings(
+        frame, VS::Battle::Ai::LiveActorStateStore());
     frame.roster = VS::Battle::Ai::CaptureLiveFrameRoster(
         frame, VS::Battle::Ai::LiveActorStateStore());
     if (!frame.roster) throw std::logic_error(frame.roster.error());

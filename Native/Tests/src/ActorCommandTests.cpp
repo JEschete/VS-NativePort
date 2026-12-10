@@ -18,6 +18,7 @@
 #include "Battle/Ai/ActorCleanupLive.hpp"
 #include "Battle/Ai/ActorCommandsLive.hpp"
 #include "Battle/Ai/ActorState.hpp"
+#include "Battle/Ai/ActorStateStore.hpp"
 #include "Battle/Ai/AiState.hpp"
 #include "Battle/Ai/AiViews.hpp"
 #include "Battle/Ai/AreaRouteLive.hpp"
@@ -354,7 +355,8 @@ TEST_CASE(
   for (int entry = 0; entry < 2; ++entry) {
     VS::Battle::Ai::InitializeLiveRoomNavigation();
     VS::Battle::Ai::LiveFrameOperation frame;
-    VS::Battle::Ai::CaptureLiveActorAiQueryInputs(frame);
+    VS::Battle::Ai::CaptureLiveActorAiQueryInputs(
+        frame, VS::Battle::Ai::LiveActorStateStore());
     REQUIRE(VS::Battle::Ai::specialTerrainHeights != nullptr);
     const std::array captured{VS::Battle::Ai::tileFlagMap[1][1],
                               VS::Battle::Ai::specialTerrainHeights[1][1],
@@ -373,7 +375,8 @@ TEST_CASE("Room terrain supports hover before the first AI update",
   RoomCommandFixture fixture;
   VS::Battle::Ai::InitializeRoomAiMap(VS::Battle::Ai::BattleRoomAiRuntime());
   VS::Battle::Ai::LiveFrameOperation frame;
-  VS::Battle::Ai::CaptureLiveActorAiQueryInputs(frame);
+  VS::Battle::Ai::CaptureLiveActorAiQueryInputs(
+      frame, VS::Battle::Ai::LiveActorStateStore());
   auto& heights = Required(frame.heightMap);
   CHECK(heights[1][1] == VS::Battle::Ai::specialTerrainHeights[1][1]);
   CHECK(frame.TileFlagsAt(1, 1) == VS::Battle::Ai::tileFlagMap[1][1]);
@@ -395,7 +398,8 @@ TEST_CASE("Room teardown retires frame pointers before another room",
   for (int world = 1; world <= 2; ++world) {
     VS::Battle::Ai::InitializeRoomAiMap(VS::Battle::Ai::BattleRoomAiRuntime());
     VS::Battle::Ai::LiveFrameOperation frame;
-    VS::Battle::Ai::CaptureLiveActorAiQueryInputs(frame);
+    VS::Battle::Ai::CaptureLiveActorAiQueryInputs(
+        frame, VS::Battle::Ai::LiveActorStateStore());
     auto& heights = Required(frame.heightMap);
     CHECK(heights[1][1] == VS::Battle::Ai::specialTerrainHeights[1][1]);
     CHECK(frame.randomState == 0x12345678);
@@ -446,11 +450,13 @@ TEST_CASE("AI terrain captures survive their room and remain independent",
     VS::Battle::Ai::specialTerrainHeights[1][1] = 3;
     VS::Battle::Ai::tileFlagMap[1][1] = 0x24;
     RoomCommandFixture::Tables().blocked_directions.back() = 0x20;
-    VS::Battle::Ai::CaptureLiveActorAiQueryInputs(first);
+    VS::Battle::Ai::CaptureLiveActorAiQueryInputs(
+        first, VS::Battle::Ai::LiveActorStateStore());
     VS::Battle::Ai::specialTerrainHeights[1][1] = 7;
     VS::Battle::Ai::tileFlagMap[1][1] = 0x81;
     RoomCommandFixture::Tables().blocked_directions.back() = 0x08;
-    VS::Battle::Ai::CaptureLiveActorAiQueryInputs(second);
+    VS::Battle::Ai::CaptureLiveActorAiQueryInputs(
+        second, VS::Battle::Ai::LiveActorStateStore());
   }
   CHECK(VS::Field::GroundHeightFlagsAtTile(
             VS::Battle::Ai::CurrentTerrain(first), 1, 1) == 192);
@@ -468,7 +474,8 @@ TEST_CASE("Live reservations refresh only their frame's tile flags",
   fixture.InitializeRoom(std::nullopt);
   VS::Battle::Ai::tileFlagMap[1][1] = 0;
   VS::Battle::Ai::FrameContext frame;
-  VS::Battle::Ai::CaptureLiveActorAiQueryInputs(frame);
+  VS::Battle::Ai::CaptureLiveActorAiQueryInputs(
+      frame, VS::Battle::Ai::LiveActorStateStore());
   const auto independent = frame;
   Required(frame.heightMap)[1][1] = 6;
   frame.terrainRegions.emplace(4, 0x5A);
@@ -503,13 +510,15 @@ TEST_CASE("AI room captures retain query values after their binding retires",
     room.reserved_e_prefix[0] = 0x11;
     room.readiness_level = 35;
     room.default_action_delay = 17;
-    VS::Battle::Ai::CaptureLiveActorAiQueryInputs(first);
+    VS::Battle::Ai::CaptureLiveActorAiQueryInputs(
+        first, VS::Battle::Ai::LiveActorStateStore());
     room.max_tile_x = 0;
     room.flight_ceiling = 896;
     room.reserved_e_prefix[0] = 0x44;
     room.readiness_level = 51;
     room.default_action_delay = 23;
-    VS::Battle::Ai::CaptureLiveActorAiQueryInputs(second);
+    VS::Battle::Ai::CaptureLiveActorAiQueryInputs(
+        second, VS::Battle::Ai::LiveActorStateStore());
     CHECK(first.RoomForMutation() == &room);
   }
   const auto& first_room = Required(first.room);
@@ -547,7 +556,8 @@ TEST_CASE("AI navigation tables remain independent after source destruction",
       tables.waypoints.back() = kWaypoints[index];
       tables.patrol_routes.back() = kWaypoints[index];
       VS::Battle::Ai::routeStepDirections[3] = kDirections[index];
-      VS::Battle::Ai::CaptureLiveActorAiQueryInputs(frames[index]);
+      VS::Battle::Ai::CaptureLiveActorAiQueryInputs(
+          frames[index], VS::Battle::Ai::LiveActorStateStore());
     }
   }
   for (std::size_t index = 0; index < frames.size(); ++index) {
@@ -576,7 +586,8 @@ TEST_CASE("Interleaved contact producers refresh only their own room inputs",
   VS::Battle::Ai::BattleRoomAiRuntime().PublishedState()->reserved_e_prefix[0] =
       0;
   VS::Battle::Ai::FrameContext first;
-  VS::Battle::Ai::CaptureLiveActorAiQueryInputs(first);
+  VS::Battle::Ai::CaptureLiveActorAiQueryInputs(
+      first, VS::Battle::Ai::LiveActorStateStore());
   auto second = first;
   first.terrainRegions.emplace(4, 0x5A);
   first.randomState = 0x1234;
@@ -606,7 +617,8 @@ TEST_CASE("AI direction captures preserve short payloads and bound long ones",
   RoomCommandFixture fixture;
   fixture.InitializeRoom(RoomCommandFixture::DirectionsRecord(bytes, 0x40));
   VS::Battle::Ai::FrameContext frame;
-  VS::Battle::Ai::CaptureLiveActorAiQueryInputs(frame);
+  VS::Battle::Ai::CaptureLiveActorAiQueryInputs(
+      frame, VS::Battle::Ai::LiveActorStateStore());
   CHECK(Required(frame.terrainRegions).size() ==
         std::min<std::size_t>(bytes, 1024));
   CHECK((frame.area_routes && frame.patrol_routes && frame.waypoints));
@@ -637,12 +649,14 @@ void CaptureIndependentPlatformFrames(VS::Battle::Ai::FrameContext& first,
   platform.waypoints[1].x = 500;
   platform.path.waiting = true;
   platform.path.motion_ticks = 41;
-  VS::Battle::Ai::CaptureLiveActorAiQueryInputs(first);
+  VS::Battle::Ai::CaptureLiveActorAiQueryInputs(
+      first, VS::Battle::Ai::LiveActorStateStore());
   REQUIRE(VS::Field::SetLiveMovingPlatformActor(0, 1));
   platform.path.x = 5 << 19;
   platform.path.current_waypoint = 1;
   platform.path.waiting = false;
-  VS::Battle::Ai::CaptureLiveActorAiQueryInputs(second);
+  VS::Battle::Ai::CaptureLiveActorAiQueryInputs(
+      second, VS::Battle::Ai::LiveActorStateStore());
 }
 }  // namespace
 
@@ -684,7 +698,8 @@ TEST_CASE("AI platform captures preserve distinct consumer capacities",
     platform.waypoints[0].x = 123;
   }
   VS::Battle::Ai::FrameContext frame;
-  VS::Battle::Ai::CaptureLiveActorAiQueryInputs(frame);
+  VS::Battle::Ai::CaptureLiveActorAiQueryInputs(
+      frame, VS::Battle::Ai::LiveActorStateStore());
   frame.route_gate_ends.emplace();
   const auto& inputs = frame.PlatformInputs();
   CHECK(VS::Field::CollectMovingPlatformPositions(inputs.View()).size() ==
@@ -706,7 +721,8 @@ TEST_CASE("AI capture retains oversized platform errors without eager use",
   VS::test_support::ZeroPlatforms(
       room.Platforms(), std::size(VS::Field::platformBounceFrames) + 1);
   VS::Battle::Ai::FrameContext frame;
-  VS::Battle::Ai::CaptureLiveActorAiQueryInputs(frame);
+  VS::Battle::Ai::CaptureLiveActorAiQueryInputs(
+      frame, VS::Battle::Ai::LiveActorStateStore());
   CHECK_FALSE(frame.moving_platforms);
   CHECK(frame.TileFlagsAt(1, 1) == VS::Battle::Ai::tileFlagMap[1][1]);
   CHECK_FALSE(VS::Battle::Ai::FindLiveRouteGateLink(frame, 0, true));

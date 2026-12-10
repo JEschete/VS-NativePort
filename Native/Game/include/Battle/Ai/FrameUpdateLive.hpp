@@ -231,7 +231,10 @@ using FrameRosterCapture = std::expected<FrameRosterSnapshot, std::string>;
 // generation. Unbound frame entries are explicit caller-managed query records.
 [[nodiscard]] FrameRosterCapture CaptureLiveFrameRoster(
     const FrameContext& frame, const ActorStateStore& states);
-void CaptureLiveFrameActorBindings(FrameContext& frame);
+// Keeps explicit unbound records, but clears entries whose native owner
+// retired.
+void CaptureLiveFrameActorBindings(FrameContext& frame,
+                                   const ActorStateStore& states);
 
 struct FrameWork {
   int movementResult = 0;
@@ -399,9 +402,11 @@ class LiveFrameOperation final : public FrameContext {
 
 // Captures actor bindings and owned room/navigation inputs; returns packed
 // bounds. An auxiliary section shorter than the region header is refused.
-int CacheLiveActorAiWorkingState(FrameContext& frame);
+int CacheLiveActorAiWorkingState(FrameContext& frame,
+                                 const ActorStateStore& states);
 // Captures bindings without restarting the movement random stream.
-int CaptureLiveActorAiQueryInputs(FrameContext& frame);
+int CaptureLiveActorAiQueryInputs(FrameContext& frame,
+                                  const ActorStateStore& states);
 void CaptureFrameRoomBinding(FrameContext& frame, const RoomAiRuntime& room);
 // Captures the owner's room, maps and navigation tables; returns packed bounds.
 int CaptureFrameRoomNavigationInputs(FrameContext& frame,

@@ -535,14 +535,16 @@ TEST_CASE("Owned arena bindings reject a retired generation",
   auto& scene = VS::Battle::Ai::LiveSceneStateStore();
   VS::Battle::Ai::AllocateLiveOrbitingBossState(nullptr);
   VS::Battle::Ai::FrameContext frame;
-  VS::Battle::Ai::CaptureLiveActorAiQueryInputs(frame);
+  VS::Battle::Ai::CaptureLiveActorAiQueryInputs(
+      frame, VS::Battle::Ai::LiveActorStateStore());
   CHECK(frame.ArenaForMutation() == scene.Arena());
   scene.ReleaseArena();
   VS::Battle::Ai::AllocateLiveOrbitingBossState(nullptr);
   // Even a current pointer cannot revive a retired generation.
   frame.arena_orbit = scene.Arena();
   CHECK(frame.ArenaForMutation() == nullptr);
-  VS::Battle::Ai::CaptureLiveActorAiQueryInputs(frame);
+  VS::Battle::Ai::CaptureLiveActorAiQueryInputs(
+      frame, VS::Battle::Ai::LiveActorStateStore());
   CHECK(frame.ArenaForMutation() == scene.Arena());
 }
 

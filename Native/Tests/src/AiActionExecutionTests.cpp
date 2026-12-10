@@ -576,31 +576,34 @@ TEST_CASE(
   VS::Actors::InvalidateLiveActorHandle(0, &fixture.head);
   VS::Battle::actors[0] = &fixture.head;
   fixture.state.actor_id = 1;
-  REQUIRE(VS::Actors::BindLiveActorAiState(fixture.head.next, &fixture.state));
+  const auto created = ai::LiveActorStateStore().Create(fixture.head.next);
+  if (!created) throw std::runtime_error(created.error());
+  auto& state = **created;
+  state = fixture.state;
+  REQUIRE(VS::Actors::BindLiveActorAiState(fixture.head.next, &state));
   fixture.model.position = {100, 20, 30, 0};
   fixture.record.instance.position = {900, 100, 800, 0};
   fixture.record.instance.locomotion_state = 1;
   fixture.player.body_height = 30;
   fixture.player.point_height = 77;
-  ai::FrameContext first{};
-  ai::CaptureLiveActorAiQueryInputs(first);
+  auto first = fixture.frame;
+  ai::CaptureLiveActorAiQueryInputs(first, ai::LiveActorStateStore());
   CHECK(ai::UpdateCheckedLiveActorDecisions(first));
-  CHECK(fixture.state.distances_squared[0] == 11000);
+  CHECK(state.distances_squared[0] == 11000);
 
   fixture.model.position.vx = 400;
   fixture.record.instance.position.vy = 0;
-  ai::FrameContext second{};
-  ai::CaptureLiveActorAiQueryInputs(second);
+  auto second = fixture.frame;
+  ai::CaptureLiveActorAiQueryInputs(second, ai::LiveActorStateStore());
   VS::Battle::actors[0] = nullptr;
   VS::Actors::actorRecords[0] = nullptr;
   ai::actorAiStates[0] = nullptr;
   for (auto* captured : {&first, &second, &first}) {
-    fixture.state.distances_squared[0] = 7;
+    state.distances_squared[0] = 7;
     CHECK(ai::UpdateCheckedLiveActorDecisions(*captured));
-    CHECK(fixture.state.distances_squared[0] ==
-          (captured == &first ? 11000 : 170309));
+    CHECK(state.distances_squared[0] == (captured == &first ? 11000 : 170309));
   }
-  CHECK(VS::Actors::UnbindLiveActorAiState(fixture.head.next, &fixture.state));
+  CHECK(VS::Actors::UnbindLiveActorAiState(fixture.head.next, &state));
 }
 
 TEST_CASE(

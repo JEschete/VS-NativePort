@@ -142,11 +142,6 @@ struct GroundFixture {
               0);
   }
 
-  void BindAiState(std::size_t index) {
-    REQUIRE(VS::Actors::BindLiveActorAiState(
-        VS::Actors::LiveActorIdentity(&actors[index]), &states[index]));
-  }
-
   VS::Battle::Ai::ActorAiState& CaptureOwnedState(std::size_t index) {
     const auto identity = VS::Actors::LiveActorIdentity(&actors.at(index));
     const auto created = VS::Battle::Ai::LiveActorStateStore().Create(identity);
@@ -1236,9 +1231,9 @@ TEST_CASE("Near target gating preserves the actual strict hundred cutoff",
 TEST_CASE("Actor contact release clears the reserved moving-platform bit",
           "[ai][contact-release][occupancy-red]") {
   GroundFixture fixture;
-  fixture.BindAiState(1);
+  auto& state = fixture.CaptureOwnedState(1);
   fixture.actors[1].command_opcode = 11;
-  fixture.states[1].next_tile.word = 2u << 8;
+  state.next_tile.word = 2u << 8;
   fixture.models[1].instance.support_layer = 0;
   fixture.room.reserved_e_prefix[0] = 0xFF;
   VS::Battle::Ai::ReleaseLiveActorAiContactOccupancy(1);
@@ -1257,10 +1252,11 @@ std::uint8_t ExpectedContactRelease(unsigned command, unsigned layer,
                                                         : kInitial | mask);
 }
 
-void CheckActorContactBits(GroundFixture& fixture, unsigned command,
-                           unsigned layer) {
+void CheckActorContactBits(GroundFixture& fixture,
+                           VS::Battle::Ai::ActorAiState& state,
+                           unsigned command, unsigned layer) {
   for (unsigned bit = 0; bit < 256; ++bit) {
-    fixture.states[1].next_tile.word = 0xA500005Au | (bit << 8);
+    state.next_tile.word = 0xA500005Au | (bit << 8);
     fixture.room.reserved_e_prefix[0] = 0xA5;
     VS::Battle::Ai::ReleaseLiveActorAiContactOccupancy(1);
     CHECK(fixture.room.reserved_e_prefix[0] ==
@@ -1273,14 +1269,14 @@ TEST_CASE(
     "Actor contact release retains every command contact and support gate",
     "[ai][contact-release]") {
   GroundFixture fixture;
-  fixture.BindAiState(1);
+  auto& state = fixture.CaptureOwnedState(1);
   for (unsigned command = 0; command < 256; ++command) {
     fixture.actors[1].command_opcode = static_cast<std::uint8_t>(command);
     for (unsigned layer = 0; layer < 16; ++layer) {
       fixture.models[1].instance.support_layer =
           static_cast<std::uint8_t>(layer);
       fixture.models[1].instance.placement_layer = 15;
-      CheckActorContactBits(fixture, command, layer);
+      CheckActorContactBits(fixture, state, command, layer);
     }
   }
 }
@@ -1288,19 +1284,15 @@ TEST_CASE(
 TEST_CASE("Actor contact release preserves source no-state and no-room gates",
           "[ai][contact-release]") {
   GroundFixture fixture;
-  fixture.BindAiState(1);
-  const auto identity = VS::Actors::LiveActorIdentity(&fixture.actors[1]);
-  REQUIRE(VS::Actors::UnbindLiveActorAiState(identity, &fixture.states[1]));
   VS::Battle::actors[1] = nullptr;
   VS::Battle::Ai::actorAiStates[1] = nullptr;
   fixture.room.reserved_e_prefix[0] = 0xA5;
   VS::Battle::Ai::ReleaseLiveActorAiContactOccupancy(1);
   CHECK(fixture.room.reserved_e_prefix[0] == 0xA5);
   VS::Battle::actors[1] = &fixture.actors[1];
-  VS::Battle::Ai::actorAiStates[1] = &fixture.states[1];
-  REQUIRE(VS::Actors::BindLiveActorAiState(identity, &fixture.states[1]));
+  auto& state = fixture.CaptureOwnedState(1);
   fixture.actors[1].command_opcode = 11;
-  fixture.states[1].next_tile.word = 0x200;
+  state.next_tile.word = 0x200;
   const auto saved_room = fixture.room;
   auto& runtime = VS::Battle::Ai::BattleRoomAiRuntime();
   runtime.ReleaseRoomAiMap();

@@ -1620,7 +1620,7 @@ TEST_CASE("Completed native actions use owned hits for AI reactions",
   b::Ai::FrameContext frame;
   NativeCombatAiFixture f;
   const auto resolved = f.Execute();
-  b::Ai::CaptureLiveFrameActorBindings(frame);
+  b::Ai::CaptureLiveFrameActorBindings(frame, b::Ai::LiveActorStateStore());
   frame.roster =
       b::Ai::CaptureLiveFrameRoster(frame, b::Ai::LiveActorStateStore());
   b::actionDefinitions[1].ai_flags =
@@ -1648,7 +1648,7 @@ TEST_CASE("Native completed plans forget retired targets without rebinding",
   const auto resolved = f.Execute(1);
   f.PrepareCompletedPlan();
   b::Ai::FrameContext frame;
-  b::Ai::CaptureLiveFrameActorBindings(frame);
+  b::Ai::CaptureLiveFrameActorBindings(frame, b::Ai::LiveActorStateStore());
   frame.models = b::Ai::CaptureLiveFrameModelInputs();
   frame.gimmicks = b::Ai::CaptureLiveFrameGimmickInputs();
   const int retired = GENERATE(-1, 0, 1);

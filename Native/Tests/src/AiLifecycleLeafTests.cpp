@@ -127,6 +127,32 @@ VS::Battle::Ai::ActorAiState& CreateOwnedAi(VS::Actors::SpawnedActor identity) {
   return **created;
 }
 
+struct OwnedLifecycleFixture : AiLifecycleFixture {
+  decltype(VS::Battle::actors) saved_actors = VS::Battle::actors;
+  VS::Battle::Actor actor{};
+  VS::Battle::Ai::ActorAiState* owned = nullptr;
+
+  explicit OwnedLifecycleFixture(int slot, bool present = true) {
+    VS::Actors::ResetLiveActorHandles();
+    VS::Battle::actors.fill(nullptr);
+    actor.id = slot;
+    const auto identity = VS::Actors::InstallLiveActorInstance(
+        slot, &actor, VS::Actors::ActorShape::kEquipped);
+    REQUIRE(identity != VS::Actors::SpawnedActor::kNone);
+    if (present) owned = &CreateOwnedAi(identity);
+  }
+
+  ~OwnedLifecycleFixture() {
+    VS::Actors::ResetLiveActorHandles();
+    VS::Battle::actors = saved_actors;
+  }
+
+  VS::Battle::Ai::ActorAiState& State() {
+    // Missing-owner cases keep a caller-owned canary, never a bound AI record.
+    return owned != nullptr ? *owned : state;
+  }
+};
+
 struct LinkedActorFixture {
   static constexpr std::array<int, 4> kIds{0, 2, 5, 9};
   AiLifecycleFixture table;
@@ -287,7 +313,8 @@ struct AshleyActionFixture : AshleyAllianceFixture {
     request.primary_target.target.target_actor = 0;
     request.target_count = 1;
     request.targets[0].target.target_actor = 1;
-    VS::Battle::Ai::CaptureLiveFrameActorBindings(frame);
+    VS::Battle::Ai::CaptureLiveFrameActorBindings(
+        frame, VS::Battle::Ai::LiveActorStateStore());
     frame.roster = VS::Battle::Ai::CaptureLiveFrameRoster(
         frame, VS::Battle::Ai::LiveActorStateStore());
   }
@@ -336,32 +363,31 @@ TEST_CASE("AI persistence packs every original bit without mutating live state",
           "[ai][lifecycle-leaves]") {
   const int slot = GENERATE(0, 1, 15);
   const unsigned noise = GENERATE(0u, 0xC80FFF3Fu);
-  AiLifecycleFixture fixture;
-  VS::Battle::Ai::actorAiStates[slot] = &fixture.state;
-  fixture.state.actor_id = 7;
-  fixture.state.on_moving_platform = 0xA5;
+  OwnedLifecycleFixture fixture(slot);
+  auto& state = fixture.State();
+  state.actor_id = 7;
+  state.on_moving_platform = 0xA5;
   for (unsigned expected = 0; expected < 8192; ++expected) {
     const std::uint32_t relation = noise | (((expected >> 1) & 3) << 6) |
                                    (((expected >> 3) & 3) << 28) |
                                    (((expected >> 6) & 127) << 20);
-    std::memcpy(&fixture.state.relations[0], &relation, sizeof(relation));
-    fixture.state.temporary_ashley_alliance =
-        static_cast<std::uint8_t>(expected & 1);
-    fixture.state.behavior_mode = (expected & 32) ? 0 : 0xA5;
-    const auto before = StateBytes(fixture.state);
+    std::memcpy(&state.relations[0], &relation, sizeof(relation));
+    state.temporary_ashley_alliance = static_cast<std::uint8_t>(expected & 1);
+    state.behavior_mode = (expected & 32) ? 0 : 0xA5;
+    const auto before = StateBytes(state);
     REQUIRE(VS::Battle::Ai::PackLiveActorAiPersistenceFlags(slot) ==
             static_cast<int>(expected));
-    CHECK(StateBytes(fixture.state) == before);
+    CHECK(StateBytes(state) == before);
   }
 }
 
 TEST_CASE("AI persistence preserves the complete original delay byte",
           "[ai][lifecycle-leaves]") {
-  AiLifecycleFixture fixture;
-  VS::Battle::Ai::actorAiStates[4] = &fixture.state;
-  fixture.state.behavior_mode = 1;
+  OwnedLifecycleFixture fixture(4);
+  auto& state = fixture.State();
+  state.behavior_mode = 1;
   for (unsigned delay = 0; delay < 256; ++delay) {
-    fixture.state.temporary_ashley_alliance = static_cast<std::uint8_t>(delay);
+    state.temporary_ashley_alliance = static_cast<std::uint8_t>(delay);
     CHECK(VS::Battle::Ai::PackLiveActorAiPersistenceFlags(4) ==
           static_cast<int>(delay));
   }
@@ -386,19 +412,19 @@ TEST_CASE(
 TEST_CASE("AI navigation reset clears only the original hold byte",
           "[ai][lifecycle-leaves]") {
   const bool present = GENERATE(false, true);
-  AiLifecycleFixture fixture;
   for (int slot = 0; slot < 16; ++slot) {
-    fixture.state.on_moving_platform = 0xA5;
-    fixture.state.actor_id = 7;
-    fixture.state.behavior_mode = 0x5A;
-    VS::Battle::Ai::actorAiStates[slot] = present ? &fixture.state : nullptr;
-    auto expected = StateBytes(fixture.state);
+    OwnedLifecycleFixture fixture(slot, present);
+    auto& state = fixture.State();
+    state.on_moving_platform = 0xA5;
+    state.actor_id = 7;
+    state.behavior_mode = 0x5A;
+    auto expected = StateBytes(state);
     if (present) {
       expected[offsetof(VS::Battle::Ai::ActorAiState, on_moving_platform)] =
           std::byte{0};
     }
     VS::Battle::Ai::ClearLiveActorAiNavigationReset(slot);
-    CHECK(StateBytes(fixture.state) == expected);
+    CHECK(StateBytes(state) == expected);
   }
 }
 

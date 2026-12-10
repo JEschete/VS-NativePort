@@ -282,7 +282,8 @@ int Tests_AiRelations(void) {
   states[1]->relations[0].active = 1;
   states[1]->relations[0].visible = 1;
   states[1]->relations[0].counter = 37;
-  VS::Battle::Ai::CaptureLiveFrameActorBindings(frame);
+  VS::Battle::Ai::CaptureLiveFrameActorBindings(
+      frame, VS::Battle::Ai::LiveActorStateStore());
   frame.roster = VS::Battle::Ai::CaptureLiveFrameRoster(
       frame, VS::Battle::Ai::LiveActorStateStore());
   VS::Battle::Ai::ApplyLiveSavedActorAiRelations(frame);
@@ -434,9 +435,10 @@ int Tests_AiFrameCache(void) {
   const std::uint32_t bounds = 0x01021F1Eu;
   memcpy(room.collision_extent.data(), &bounds, sizeof bounds);
   VS::Battle::Ai::actorAiStates.fill(nullptr);
-  VS::Battle::Ai::actorAiStates[15] = &actor;
+  context.actors[15] = &actor;
   VS::Battle::Ai::savedMovementRandomState = 0x12345678;
-  const int returned = VS::Battle::Ai::CacheLiveActorAiWorkingState(context);
+  const int returned = VS::Battle::Ai::CacheLiveActorAiWorkingState(
+      context, VS::Battle::Ai::LiveActorStateStore());
   flags[0][0] = 0;
   heights[0][0] = 0;
   if (auto& live = VS::Battle::Ai::LiveRoomAiTables()) {

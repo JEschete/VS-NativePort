@@ -507,7 +507,7 @@ void PropagateLiveActorRelationships(VS::Battle::Ai::FrameContext& frame,
 void NotifyLiveActionRelationshipChanges(ActionRequestRecord* request) {
   if (request == nullptr) return;
   LiveFrameOperation frame;
-  CaptureLiveActorAiQueryInputs(frame);
+  CaptureLiveActorAiQueryInputs(frame, LiveActorStateStore());
   LiveActionNotification host(frame, *request, LiveActorStateStore());
   Require(
       NotifyActionRelationshipChanges(host, ReadHit(request->primary_target)),

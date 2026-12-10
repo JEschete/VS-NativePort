@@ -160,11 +160,13 @@ struct PlanningAdvanceFixture : PlanningFixture {
   }
 };
 
-VS::Battle::Ai::FrameContext CapturePlanningAdvanceFrame() {
-  VS::Battle::Ai::FrameContext frame;
+VS::Battle::Ai::FrameContext CapturePlanningAdvanceFrame(
+    const PlanningFixture& fixture) {
+  auto frame = fixture.frame;
   VS::Battle::Ai::CaptureFrameRoomBinding(
       frame, VS::Battle::Ai::BattleRoomAiRuntime());
-  VS::Battle::Ai::CaptureLiveFrameActorBindings(frame);
+  VS::Battle::Ai::CaptureLiveFrameActorBindings(
+      frame, VS::Battle::Ai::LiveActorStateStore());
   frame.planning_actors = VS::Battle::Ai::CaptureLiveFramePlanningActors();
   return frame;
 }
@@ -239,6 +241,7 @@ struct TwoActorAdvanceFixture : PlanningAdvanceFixture {
   VS::Battle::ActorStats second_stats = stats;
   VS::Battle::Actor second{};
   VS::Battle::Ai::EngagementData second_actor{};
+  VS::Battle::Ai::ActorAiState* owned_peer = nullptr;
 
   TwoActorAdvanceFixture() {
     second.id = 3;
@@ -246,7 +249,21 @@ struct TwoActorAdvanceFixture : PlanningAdvanceFixture {
     second_actor.stats = &second_stats;
     peer.actor = &second_actor;
     battle_actor.next = Register(3, second);
-    REQUIRE(VS::Actors::BindLiveActorAiState(battle_actor.next, &peer));
+    const auto created =
+        VS::Battle::Ai::LiveActorStateStore().Create(battle_actor.next);
+    if (!created) throw std::runtime_error(created.error());
+    owned_peer = *created;
+    *owned_peer = peer;
+    owned_peer->actor_id = 3;
+    REQUIRE(VS::Actors::BindLiveActorAiState(battle_actor.next, owned_peer));
+    frame.actors[3] = owned_peer;
+  }
+
+  const VS::Battle::Ai::ActorAiState& Peer() const {
+    if (owned_peer == nullptr) {
+      throw std::logic_error("Missing planning peer AI");
+    }
+    return *owned_peer;
   }
 };
 
@@ -466,7 +483,8 @@ struct EnumerationFixture : ReadinessFixture {
   // actor bindings and the roster.
   void CaptureEnumerationFrame() {
     CaptureRoster();
-    VS::Battle::Ai::CaptureLiveFrameActorBindings(frame);
+    VS::Battle::Ai::CaptureLiveFrameActorBindings(
+        frame, VS::Battle::Ai::LiveActorStateStore());
   }
 };
 
@@ -481,7 +499,8 @@ struct ActorPlanFixture : EnumerationFixture {
     state.action_slots[2][1].usable = 0;
     std::memset(planning.exclusions, 1, sizeof(planning.exclusions));
     // The inputs the planning room captures before building a plan.
-    VS::Battle::Ai::CaptureLiveFrameActorBindings(frame);
+    VS::Battle::Ai::CaptureLiveFrameActorBindings(
+        frame, VS::Battle::Ai::LiveActorStateStore());
     frame.planning_actors = VS::Battle::Ai::CaptureLiveFramePlanningActors();
     VS::Battle::Ai::CaptureFrameArenaInputs(frame, scene);
   }
@@ -527,13 +546,14 @@ bool CopiedStatByte(std::size_t offset) {
 // A completed action 42 by performer 2, whose plan ranks the matching limb
 // slot (row 3, column 1) against target 5.
 struct CompletedPlanFixture {
+  decltype(VS::Battle::actors) saved_actors = VS::Battle::actors;
   std::array<VS::Battle::Ai::ActorAiState*, 16> saved_states =
       VS::Battle::Ai::actorAiStates;
   decltype(VS::Field::gimmickInstances) saved_objects =
       VS::Field::gimmickInstances;
   decltype(VS::Actors::actorRecords) saved_models = VS::Actors::actorRecords;
-  VS::Battle::Ai::ActorAiState state{};
   VS::Battle::Actor actor{};
+  VS::Battle::Ai::ActorAiState& state = InstallState();
   VS::Battle::Ai::ActionCandidateRecord first{};
   VS::Battle::Ai::ActionCandidateRecord second{};
   VS::Actors::ActorRecord model{};
@@ -542,6 +562,20 @@ struct CompletedPlanFixture {
 
   static constexpr int kRememberedTile = 5 << 24;
   static constexpr int kUntouchedTile = 0x12345678;
+
+  VS::Battle::Ai::ActorAiState& InstallState() {
+    VS::Actors::ResetLiveActorHandles();
+    VS::Battle::actors.fill(nullptr);
+    actor.id = 2;
+    const auto identity = VS::Actors::InstallLiveActorInstance(
+        2, &actor, VS::Actors::ActorShape::kEquipped);
+    REQUIRE(identity != VS::Actors::SpawnedActor::kNone);
+    const auto created = VS::Battle::Ai::LiveActorStateStore().Create(identity);
+    if (!created) throw std::runtime_error(created.error());
+    REQUIRE(VS::Actors::BindLiveActorAiState(identity, *created));
+    (*created)->actor_id = 2;
+    return **created;
+  }
 
   CompletedPlanFixture() {
     std::fill_n(VS::Battle::Ai::actorAiStates.begin(), 16, nullptr);
@@ -570,6 +604,8 @@ struct CompletedPlanFixture {
   }
 
   ~CompletedPlanFixture() {
+    VS::Actors::ResetLiveActorHandles();
+    VS::Battle::actors = saved_actors;
     std::copy(saved_states.begin(), saved_states.end(),
               VS::Battle::Ai::actorAiStates.begin());
     std::copy(saved_objects.begin(), saved_objects.end(),
@@ -755,7 +791,7 @@ TEST_CASE(
   fixture.state.resource_status_restricted = 1;
   fixture.state.low_mp = fixture.state.low_hp = 1;
   const auto original = fixture.stats;
-  auto frame = CapturePlanningAdvanceFrame();
+  auto frame = CapturePlanningAdvanceFrame(fixture);
   VS::Battle::Ai::PlanningWorkspace workspace;
   VS::Battle::Ai::AdvanceLivePlanningSimulation(frame, 1, workspace);
   CHECK(fixture.room.readiness_level == 2881);
@@ -773,7 +809,7 @@ TEST_CASE(
 TEST_CASE("Captured planning actor resolution rejects retired identities",
           "[ai][planning][simulation-advance-live]") {
   PlanningAdvanceFixture fixture;
-  const auto frame = CapturePlanningAdvanceFrame();
+  const auto frame = CapturePlanningAdvanceFrame(fixture);
   if (!frame.planning_actors || frame.planning_actors->count != 1) {
     FAIL("the fixture must capture its planning actor");
     return;
@@ -803,7 +839,7 @@ TEST_CASE("Explicit planning simulation projects stats per workspace",
     limb.max_hp = 10;
   }
   const auto original = fixture.stats;
-  auto frame = CapturePlanningAdvanceFrame();
+  auto frame = CapturePlanningAdvanceFrame(fixture);
   VS::Battle::Ai::PlanningWorkspace first;
   VS::Battle::Ai::PlanningWorkspace second;
 
@@ -831,7 +867,7 @@ TEST_CASE(
   fixture.state.stats = nullptr;
   const auto captured_before = captured;
   const auto state_before = fixture.stats;
-  auto frame = CapturePlanningAdvanceFrame();
+  auto frame = CapturePlanningAdvanceFrame(fixture);
   VS::Battle::Ai::PlanningWorkspace workspace;
   VS::Battle::Ai::AdvanceLivePlanningSimulation(frame, 480, workspace);
   REQUIRE(workspace.simulated_stats_initialized[0]);
@@ -846,7 +882,7 @@ TEST_CASE("Native planning simulation advances an empty actor list",
   PlanningAdvanceFixture fixture;
   VS::Battle::actors[0] = nullptr;
   fixture.room.readiness_level = 65535;
-  auto frame = CapturePlanningAdvanceFrame();
+  auto frame = CapturePlanningAdvanceFrame(fixture);
   VS::Battle::Ai::PlanningWorkspace workspace;
   VS::Battle::Ai::AdvanceLivePlanningSimulation(frame, 1, workspace);
   CHECK(fixture.room.readiness_level == 0);
@@ -859,7 +895,7 @@ TEST_CASE("Native planning simulation refreshes each actor by its own slot",
   fixture.stats.current_hp = 0;
   for (auto& limb : fixture.stats.limbs) limb.hp = 0;
   for (auto& limb : fixture.second_stats.limbs) limb.hp = 2;
-  auto frame = CapturePlanningAdvanceFrame();
+  auto frame = CapturePlanningAdvanceFrame(fixture);
   VS::Battle::Ai::PlanningWorkspace workspace;
   VS::Battle::Ai::AdvanceLivePlanningSimulation(frame, 480, workspace);
   CheckSimulatedActor(workspace, 0, 1, 1);
@@ -867,9 +903,9 @@ TEST_CASE("Native planning simulation refreshes each actor by its own slot",
   CHECK(fixture.stats.current_hp == 0);
   CHECK(fixture.second_stats.current_hp == 100);
   CHECK(fixture.state.low_hp == 1);
-  CHECK(fixture.peer.low_hp == 0);
+  CHECK(fixture.Peer().low_hp == 0);
   CHECK(AllSlotsUsable(fixture.state, 0));
-  CHECK(AllSlotsUsable(fixture.peer, 1));
+  CHECK(AllSlotsUsable(fixture.Peer(), 1));
 }
 
 TEST_CASE("Retired planner bridges no longer resolve module addresses",
@@ -1351,10 +1387,11 @@ TEST_CASE("Live enumeration retains captured target inputs",
   EnumerationFixture fixture;
   VS::Battle::Ai::PlanningWorkspace workspace;
   fixture.state.action_slots[2][1].kind = 1;
-  VS::Battle::Ai::FrameContext frame;
+  auto frame = fixture.frame;
   frame.room_generation =
       VS::Battle::Ai::CaptureLiveFrameContinuation().room_generation;
-  VS::Battle::Ai::CaptureLiveFrameActorBindings(frame);
+  VS::Battle::Ai::CaptureLiveFrameActorBindings(
+      frame, VS::Battle::Ai::LiveActorStateStore());
   frame.roster = VS::Battle::Ai::CaptureLiveFrameRoster(
       frame, VS::Battle::Ai::LiveActorStateStore());
 
@@ -1432,11 +1469,18 @@ TEST_CASE(
 TEST_CASE("Completed action reconciliation ignores an absent performer state",
           "[ai][planning][completed-plan-live]") {
   CompletedPlanFixture fixture;
-  VS::Battle::Ai::actorAiStates[2] = nullptr;
-  fixture.state.actor = nullptr;
-  const auto expected = fixture.Bytes();
+  auto foreign = fixture.state;
+  foreign.actor = nullptr;
+  using StateBytes = std::array<std::byte, sizeof(foreign)>;
+  const auto expected = std::bit_cast<StateBytes>(foreign);
+  const auto identity = VS::Actors::LiveActorIdentity(&fixture.actor);
+  REQUIRE(VS::Actors::UnbindLiveActorAiState(identity, &fixture.state));
+  REQUIRE(
+      VS::Battle::Ai::LiveActorStateStore().Retire(identity, &fixture.state));
+  VS::Battle::Ai::actorAiStates[2] = &foreign;
   fixture.Reconcile();
-  CHECK(fixture.Bytes() == expected);
+  CHECK_FALSE(VS::Battle::Ai::LiveActorStateStore().Find(identity));
+  CHECK(std::bit_cast<StateBytes>(foreign) == expected);
 }
 
 TEST_CASE(
@@ -1520,7 +1564,8 @@ TEST_CASE("Completed action reconciliation reads the captured object and tile",
   const std::array<std::uint8_t, 4> tile{0xD4, 0xC3, 0xB2, 0xA1};
   std::memcpy(&fixture.model.instance.current_tile_x, tile.data(), tile.size());
   VS::Battle::Ai::FrameContext frame;
-  VS::Battle::Ai::CaptureLiveFrameActorBindings(frame);
+  VS::Battle::Ai::CaptureLiveFrameActorBindings(
+      frame, VS::Battle::Ai::LiveActorStateStore());
   frame.models = VS::Battle::Ai::CaptureLiveFrameModelInputs();
   frame.gimmicks = VS::Battle::Ai::CaptureLiveFrameGimmickInputs();
   REQUIRE(frame.gimmicks.has_value());
@@ -2025,12 +2070,74 @@ TEST_CASE("Native candidate readiness reads the deciding actor's relations",
   CHECK(fixture.state.action_status == 3);
 }
 
+TEST_CASE("Native actor capture preserves explicit caller-managed records",
+          "[ai][planning][ai-owned-binding-capture]") {
+  const bool foreign_alias = GENERATE(false, true);
+  VerticalMovementFixture fixture;
+  VS::Battle::Ai::FrameContext frame;
+  VS::Battle::Ai::ActorAiState caller{}, foreign{};
+  frame.actors[3] = &caller;
+  VS::Battle::Ai::actorAiStates[3] = foreign_alias ? &foreign : nullptr;
+  VS::Battle::Ai::CaptureLiveFrameActorBindings(
+      frame, VS::Battle::Ai::LiveActorStateStore());
+  CHECK(frame.Actor(1) == &fixture.state);
+  CHECK(frame.Actor(3) == &caller);
+}
+
+TEST_CASE(
+    "Native actor capture uses its supplied store rather than the live store",
+    "[ai][planning][ai-owned-binding-capture]") {
+  VerticalMovementFixture fixture;
+  const auto identity = VS::Actors::LiveActorIdentity(&fixture.actor);
+  VS::Battle::Ai::ActorStateStore supplied;
+  const auto created = supplied.Create(identity);
+  if (!created) throw std::runtime_error(created.error());
+  REQUIRE(VS::Actors::UnbindLiveActorAiState(identity, &fixture.state));
+  REQUIRE(VS::Actors::BindLiveActorAiState(identity, *created));
+  VS::Battle::Ai::FrameContext frame;
+  VS::Battle::Ai::CaptureLiveFrameActorBindings(frame, supplied);
+  CHECK(frame.Actor(1) == *created);
+  CHECK(frame.actors[1] != &fixture.state);
+  REQUIRE(VS::Actors::UnbindLiveActorAiState(identity, *created));
+  REQUIRE(VS::Actors::BindLiveActorAiState(identity, &fixture.state));
+}
+
+TEST_CASE("Native actor recapture clears retired bound records",
+          "[ai][planning][ai-owned-binding-capture]") {
+  VerticalMovementFixture fixture;
+  VS::Battle::Ai::FrameContext frame;
+  VS::Battle::Ai::CaptureLiveFrameActorBindings(
+      frame, VS::Battle::Ai::LiveActorStateStore());
+  VS::Actors::ResetLiveActorHandles();
+  VS::Battle::actors.fill(nullptr);
+  VS::Battle::Ai::ActorAiState foreign{};
+  VS::Battle::Ai::actorAiStates[1] = &foreign;
+  VS::Battle::Ai::CaptureLiveFrameActorBindings(
+      frame, VS::Battle::Ai::LiveActorStateStore());
+  CHECK(frame.Actor(1) == nullptr);
+  CHECK_FALSE(frame.actor_bindings[1]);
+}
+
+TEST_CASE("Native actor capture refuses AI outside its owning store",
+          "[.ai-owned-binding-capture-refusal]") {
+  VerticalMovementFixture fixture;
+  const auto identity = VS::Actors::LiveActorIdentity(&fixture.actor);
+  VS::Battle::Ai::ActorAiState foreign{};
+  REQUIRE(VS::Actors::UnbindLiveActorAiState(identity, &fixture.state));
+  REQUIRE(VS::Actors::BindLiveActorAiState(identity, &foreign));
+  VS::Battle::Ai::FrameContext frame;
+  VS::Battle::Ai::CaptureLiveFrameActorBindings(
+      frame, VS::Battle::Ai::LiveActorStateStore());
+  FAIL("A native capture accepted AI outside its owner");
+}
+
 TEST_CASE("Roster target AI ignores missing and foreign slot aliases",
           "[ai][planning][ai-owned-target-capture]") {
   const bool foreign_alias = GENERATE(false, true);
   VerticalMovementFixture fixture;
   VS::Battle::Ai::FrameContext frame;
-  VS::Battle::Ai::CaptureLiveFrameActorBindings(frame);
+  VS::Battle::Ai::CaptureLiveFrameActorBindings(
+      frame, VS::Battle::Ai::LiveActorStateStore());
   fixture.state.low_hp = 1;
   fixture.state.max_spell_cost = 73;
   fixture.state.relations[3].classification = 3;
@@ -2053,7 +2160,8 @@ TEST_CASE("Target AI refresh ignores foreign slot aliases",
           "[ai][planning][ai-owned-target-capture]") {
   VerticalMovementFixture fixture;
   VS::Battle::Ai::FrameContext frame;
-  VS::Battle::Ai::CaptureLiveFrameActorBindings(frame);
+  VS::Battle::Ai::CaptureLiveFrameActorBindings(
+      frame, VS::Battle::Ai::LiveActorStateStore());
   VS::Battle::Ai::actorAiStates[1] = &fixture.state;
   frame.roster = VS::Battle::Ai::CaptureLiveFrameRoster(
       frame, VS::Battle::Ai::LiveActorStateStore());
@@ -2075,7 +2183,8 @@ TEST_CASE("Roster target AI refuses another store or binding generation",
           "[ai][planning][ai-owned-target-capture]") {
   VerticalMovementFixture fixture;
   VS::Battle::Ai::FrameContext frame;
-  VS::Battle::Ai::CaptureLiveFrameActorBindings(frame);
+  VS::Battle::Ai::CaptureLiveFrameActorBindings(
+      frame, VS::Battle::Ai::LiveActorStateStore());
   const auto identity = VS::Actors::LiveActorIdentity(&fixture.actor);
   VS::Battle::Ai::ActorStateStore other;
   auto* source = &VS::Battle::Ai::LiveActorStateStore();
@@ -2097,7 +2206,8 @@ TEST_CASE("Roster target AI never borrows a retired owner's successor",
           "[ai][planning][ai-owned-target-capture]") {
   VerticalMovementFixture fixture;
   VS::Battle::Ai::FrameContext frame;
-  VS::Battle::Ai::CaptureLiveFrameActorBindings(frame);
+  VS::Battle::Ai::CaptureLiveFrameActorBindings(
+      frame, VS::Battle::Ai::LiveActorStateStore());
   auto& successor = fixture.InstallState();
   successor.low_hp = 1;
   VS::Battle::Ai::actorAiStates[1] = &successor;
@@ -2105,7 +2215,8 @@ TEST_CASE("Roster target AI never borrows a retired owner's successor",
       frame, VS::Battle::Ai::LiveActorStateStore());
   REQUIRE(retired);
   CHECK_FALSE(retired->inputs.target_ai[1]);
-  VS::Battle::Ai::CaptureLiveFrameActorBindings(frame);
+  VS::Battle::Ai::CaptureLiveFrameActorBindings(
+      frame, VS::Battle::Ai::LiveActorStateStore());
   const auto rebound = VS::Battle::Ai::CaptureLiveFrameRoster(
       frame, VS::Battle::Ai::LiveActorStateStore());
   REQUIRE(rebound);

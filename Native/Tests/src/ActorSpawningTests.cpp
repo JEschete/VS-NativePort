@@ -3036,7 +3036,7 @@ TEST_CASE("Pending actors reserve AI and target inputs against foreign rows",
   VS::Battle::actors[kSlot] = &foreign;
   ai::actorAiStates[kSlot] = &foreign_ai;
   ai::FrameContext frame{};
-  ai::CaptureLiveActorAiQueryInputs(frame);
+  ai::CaptureLiveActorAiQueryInputs(frame, ai::LiveActorStateStore());
   CHECK(frame.Actor(kSlot) == nullptr);
   CHECK(frame.ActorInputs(kSlot) == nullptr);
 
@@ -3049,7 +3049,7 @@ TEST_CASE("Pending actors reserve AI and target inputs against foreign rows",
 
   fixture.Discard();
   ai::FrameContext released{};
-  ai::CaptureLiveActorAiQueryInputs(released);
+  ai::CaptureLiveActorAiQueryInputs(released, ai::LiveActorStateStore());
   const auto inputs = ai::CaptureLiveTargetPerceptionInputs(
       released, observer, ai::LiveActorStateStore());
   CHECK(released.Actor(kSlot) == &foreign_ai);

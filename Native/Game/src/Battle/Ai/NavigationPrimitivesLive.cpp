@@ -307,7 +307,7 @@ class LiveScriptedRouteHost final : public LiveFrameWorld<ScriptedRouteHost> {
   using LiveFrameWorld::LiveFrameWorld;
 
   void BeginUpdate() override {
-    CacheLiveActorAiWorkingState(Frame());
+    CacheLiveActorAiWorkingState(Frame(), LiveActorStateStore());
     cursor_ = 0;
   }
   [[nodiscard]] std::optional<ScriptedRouteActor> NextActor() override {

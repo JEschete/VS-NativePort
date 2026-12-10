@@ -439,7 +439,7 @@ TEST_CASE("Frame capture retains native AI ownership across actor mirrors",
   VS::Battle::actors[kTarget] = &foreign_actor;
   ai::actorAiStates[kTarget] = &foreign_state;
   ai::FrameContext frame;
-  ai::CaptureLiveActorAiQueryInputs(frame);
+  ai::CaptureLiveActorAiQueryInputs(frame, ai::LiveActorStateStore());
   VS::Battle::actors[kTarget] = &fixture.actors[kTarget];
   CHECK(frame.Actor(kTarget) == &fixture.State(kTarget));
   const auto* input = frame.ActorInputs(kTarget);
@@ -455,12 +455,12 @@ TEST_CASE("Frame query captures independent AI scheduler inputs",
   ai::secondPerceptionTarget = kTarget;
   ai::candidateEngagedThisUpdate = 1;
   ai::FrameContext first;
-  ai::CaptureLiveActorAiQueryInputs(first);
+  ai::CaptureLiveActorAiQueryInputs(first, ai::LiveActorStateStore());
   ai::frameTickBudget = 73;
   ai::secondPerceptionTarget = kBlocker;
   ai::candidateEngagedThisUpdate = 0;
   ai::FrameContext second;
-  ai::CaptureLiveActorAiQueryInputs(second);
+  ai::CaptureLiveActorAiQueryInputs(second, ai::LiveActorStateStore());
   ai::frameTickBudget = 99;
   ai::secondPerceptionTarget = 0;
   ai::candidateEngagedThisUpdate = 2;

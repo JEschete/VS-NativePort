@@ -487,8 +487,8 @@ int CreateLiveActorInstanceAi(Actors::SpawnedActor identity, int options) {
       .settings = std::bit_cast<std::uint32_t>(actor->ai_settings),
       .shape = VS::Actors::LiveActorShape(actor)};
   LiveFrameOperation frame;
-  CaptureLiveActorAiQueryInputs(frame);
   auto& states = LiveActorStateStore();
+  CaptureLiveActorAiQueryInputs(frame, states);
   LiveCreationHost host(frame, identity, states);
   const std::optional<bool> remembered_idle =
       CreateActorAiState(host, creation, static_cast<std::int16_t>(options));

@@ -210,10 +210,11 @@ class BattleRuntime final : public VS::Battle::Ai::RoomAiRuntime {
 
   void RefreshDerivedRoomState() override {
     VS::Battle::Ai::LiveFrameOperation frame;
-    VS::Battle::Ai::CacheLiveActorAiWorkingState(frame);
+    auto& states = VS::Battle::Ai::LiveActorStateStore();
+    VS::Battle::Ai::CacheLiveActorAiWorkingState(frame, states);
     VS::Battle::Ai::BuildLiveAiTerrainHeightsWithWorkspace();
     VS::Battle::Ai::UpdateLiveRouteGateAvailability();
-    VS::Battle::Ai::CaptureLiveActorAiQueryInputs(frame);
+    VS::Battle::Ai::CaptureLiveActorAiQueryInputs(frame, states);
   }
 
   void FreeActorAiStates() override {

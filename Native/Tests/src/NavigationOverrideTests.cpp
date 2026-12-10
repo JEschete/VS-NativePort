@@ -920,7 +920,8 @@ TEST_CASE("Scripted source bindings reject a reused override allocation",
   ScriptedOverrideFixture fixture;
   VS::Battle::Ai::SetLiveActorNavigationOverride(1, 1200, 1300);
   VS::Battle::Ai::FrameContext frame;
-  VS::Battle::Ai::CaptureLiveActorAiQueryInputs(frame);
+  VS::Battle::Ai::CaptureLiveActorAiQueryInputs(
+      frame, VS::Battle::Ai::LiveActorStateStore());
   auto* first = fixture.ActiveRoute();
   VS::Battle::Ai::FrameActorBinding captured(frame, first);
   const auto binding =
@@ -950,7 +951,8 @@ TEST_CASE("Path callbacks refuse a freed and reallocated scripted source",
   ScriptedOverrideFixture fixture;
   VS::Battle::Ai::SetLiveActorNavigationOverride(1, 1200, 1300);
   VS::Battle::Ai::FrameContext frame;
-  VS::Battle::Ai::CaptureLiveActorAiQueryInputs(frame);
+  VS::Battle::Ai::CaptureLiveActorAiQueryInputs(
+      frame, VS::Battle::Ai::LiveActorStateStore());
   auto* source = fixture.ActiveRoute();
   const auto replace = [](VS::Battle::Ai::FrameContext&,
                           VS::Battle::Ai::MovementPathView* view, int) {
