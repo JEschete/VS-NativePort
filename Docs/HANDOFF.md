@@ -4,7 +4,7 @@
 
 Branch: `work/shp-production`. It is intentionally unmerged; the owner will
 authorize merging separately. Latest CI-verified revision:
-`df0d74be60a32c3c90e29ac6333fe4e150f599ee`.
+`fdd7c392dd810f7bed43eee069f21618b5e2dc94`.
 
 [#541](https://github.com/JEschete/VS-NativePort/issues/541#issuecomment-7580666596)
 is verified and closed. Hit resolution owns scratch and captured
@@ -50,11 +50,17 @@ operations explicitly capture it. The room-state global and module export are
 removed. Geometry-only query frames retain value inputs without a room mutation
 binding.
 
-Room navigation captures now read flags, heights, route tables and bounds from
-their supplied runtime, independently of other rooms and later source changes.
-Flag refresh checks the current owner. This slice awaits publication and CI.
+The [map-capture slice](https://github.com/JEschete/VS-NativePort/issues/540#issuecomment-7583743062)
+is published and CI-verified. Navigation captures read flags, heights, route
+tables and bounds from their supplied runtime, independently of other rooms and
+later source changes. Flag refresh checks the current owner.
 Existing map writer aliases remain separate compatibility debt; actor-state
 capture globals and the integrated combat gates remain required for #540.
+
+Encounter/player observation helpers now receive the owned actor store and
+resolve the current actor identity. They no longer consult an AI slot alias,
+including after slot reuse. This reader slice awaits publication and CI;
+combat presentation and the AI-module readers/captures remain.
 
 The room teardown deliberately retains Ashley's AI state while releasing its
 navigation override. Preserve that distinction when giving room resources and
@@ -68,7 +74,7 @@ native render-target/material submission path is prerequisite work.
 
 ## Next step
 
-Publish and confirm map-capture CI. Continue
+Publish and confirm observation-reader CI. Continue
 #540 with explicit actor store-bound capture consumers and global retirement;
 run the shared regression/combat gates at that package boundary before closure.
 

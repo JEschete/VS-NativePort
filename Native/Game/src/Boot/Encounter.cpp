@@ -18,6 +18,7 @@
 
 #include "Actors/ActorMotionLive.hpp"
 #include "Actors/ActorRecord.hpp"
+#include "Actors/ActorSpawningLive.hpp"
 #include "Actors/ActorStateLive.hpp"
 #include "Actors/Location.hpp"
 #include "Actors/ShpModel.hpp"
@@ -31,6 +32,7 @@
 #include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/Ai/ActorState.hpp"
+#include "Battle/Ai/ActorStateStore.hpp"
 #include "Battle/Ai/AiState.hpp"
 #include "Battle/Damage.hpp"
 #include "Battle/EncounterHooks.hpp"
@@ -235,7 +237,9 @@ int EnterOrFinishEncounter() {
   return ResumeEncounter();
 }
 
-EncounterActorState InspectActor(int slot, const VS::Battle::Actor& actor) {
+EncounterActorState InspectActor(
+    int slot, const VS::Battle::Actor& actor,
+    const VS::Battle::Ai::ActorStateStore& ai_states) {
   const auto& stats = *actor.stats;
   EncounterActorState snapshot;
   snapshot.slot = slot;
@@ -275,7 +279,7 @@ EncounterActorState InspectActor(int slot, const VS::Battle::Actor& actor) {
   snapshot.defeated = actor.defeated != 0;
   snapshot.awareness_marker =
       static_cast<unsigned char>(VS::Battle::actorMarkers[slot]);
-  const auto* ai = VS::Battle::Ai::actorAiStates[slot];
+  const auto* ai = ai_states.Find(VS::Actors::LiveActorIdentity(&actor));
   if (ai != nullptr) {
     snapshot.ai_present = true;
     snapshot.ai_candidates = ai->candidate_count;
@@ -830,12 +834,13 @@ std::expected<EncounterAdjustmentResult, std::string> AdjustEncounterPlayer(
       actor->stats->current_hp <= 0 || VS::State::stateFlags.game_over) {
     return reject("ASHLEY IS NOT ALIVE AND READY");
   }
-  EncounterAdjustmentResult result{InspectActor(0, *actor), {}};
+  const auto& ai_states = VS::Battle::Ai::LiveActorStateStore();
+  EncounterAdjustmentResult result{InspectActor(0, *actor, ai_states), {}};
   if (const auto applied = ApplyAdjustment(adjustment, *actor->stats);
       !applied) {
     return reject(applied.error().c_str());
   }
-  result.after = InspectActor(0, *actor);
+  result.after = InspectActor(0, *actor, ai_states);
   VS::Core::LogInfo("encounter.adjust", "applied: {}",
                     EncounterAdjustmentName(adjustment));
   return result;
@@ -934,7 +939,8 @@ EncounterState InspectGameplay() {
   for (int slot = 0; slot < EncounterLimits::kActorSlots; ++slot) {
     const auto* actor = VS::Battle::actors[slot];
     if (actor == nullptr || actor->stats == nullptr) continue;
-    state.actors.push_back(InspectActor(slot, *actor));
+    state.actors.push_back(
+        InspectActor(slot, *actor, VS::Battle::Ai::LiveActorStateStore()));
   }
   InspectInventory(state);
   InspectPendingLoot(state);

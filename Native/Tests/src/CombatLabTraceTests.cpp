@@ -16,6 +16,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "Actors/ActorRecord.hpp"
+#include "Actors/ActorSpawningLive.hpp"
 #include "Actors/Movement.hpp"
 #include "Actors/ShpModel.hpp"
 #include "Battle/AbilityState.hpp"
@@ -24,6 +25,7 @@
 #include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/Ai/ActorState.hpp"
+#include "Battle/Ai/ActorStateStore.hpp"
 #include "Battle/Ai/AiState.hpp"
 #include "Battle/Damage.hpp"
 #include "Battle/EncounterHooks.hpp"
@@ -1255,7 +1257,6 @@ struct ReactionInspectionFixture : GameplayInspectionFixture {
   VS::Battle::ActorStats player_stats{};
   VS::Battle::ActorStats enemy_stats{};
   VS::Actors::ActorRecord player_model{};
-  VS::Battle::Ai::ActorAiState enemy_ai{};
   decltype(std::to_array(VS::Menu::Magic::shamanSpellIds)) saved_shaman =
       std::to_array(VS::Menu::Magic::shamanSpellIds);
 
@@ -1275,15 +1276,11 @@ struct ReactionInspectionFixture : GameplayInspectionFixture {
     player_stats.current_attack_shape = 1;
     enemy_stats.current_hp = enemy_stats.max_hp = 73;
     VS::Battle::actors[0] = VS::Battle::characterState = &player;
-    VS::Battle::actors[2] = &enemy;
     player_model.model_id = 0;
     VS::Actors::actorRecords[0] = &player_model;
     std::fill_n(VS::Battle::Ai::actorAiStates.begin(), saved_ai.size(),
                 nullptr);
-    enemy_ai.relations[0].classification = 3;
-    enemy_ai.relations[0].active = 1;
-    enemy_ai.relations[0].visible = 1;
-    VS::Battle::Ai::actorAiStates[2] = &enemy_ai;
+    InstallEnemyAi();
     action->ability_timer = 42;
     action->ability_window = 40;
     action->previous_chain_input = 1;
@@ -1305,6 +1302,7 @@ struct ReactionInspectionFixture : GameplayInspectionFixture {
   }
 
   ~ReactionInspectionFixture() {
+    VS::Actors::InvalidateLiveActorHandle(2, &enemy);
     VS::Input::settings = saved_settings;
     VS::Battle::characterState = saved_character;
     VS::Battle::actionFlowMode = saved_phase;
@@ -1315,6 +1313,29 @@ struct ReactionInspectionFixture : GameplayInspectionFixture {
               VS::Battle::actionDefinitions.data());
     std::copy(saved_shaman.begin(), saved_shaman.end(),
               VS::Menu::Magic::shamanSpellIds);
+  }
+
+  void InstallEnemyAi() {
+    VS::Actors::ResetLiveActorHandles();
+    enemy.id = enemy_stats.actor_id = 2;
+    enemy.model = &model.instance;
+    const auto identity = VS::Actors::InstallLiveActorInstance(
+        2, &enemy, VS::Actors::ActorShape::kEquipped);
+    REQUIRE(identity != VS::Actors::SpawnedActor::kNone);
+    const auto created = VS::Battle::Ai::LiveActorStateStore().Create(identity);
+    REQUIRE(created.has_value());
+    if (!created) throw std::runtime_error(created.error());
+    auto& ai = **created;
+    REQUIRE(VS::Actors::BindLiveActorAiState(identity, &ai));
+    ai.actor_id = 2;
+    ai.relations[0].classification = 3;
+    ai.relations[0].active = 1;
+    ai.relations[0].visible = 1;
+    ai.candidate_count = 4;
+    ai.engagement_frames = 7;
+    ai.requested_movement_mode = 2;
+    ai.destination.tile.tile_x = 9;
+    ai.destination.tile.tile_z = 11;
   }
 };
 
@@ -1392,6 +1413,45 @@ TEST_CASE("Player observations retain native weapon geometry and hostility",
   CHECK(data.at("actors").at(0).at("weapon_range").at("native_extent_world") ==
         320);
   CHECK(data.at("actors").at(1).at("hostile_to_player") == true);
+}
+
+TEST_CASE(
+    "Gameplay observations read the current actor's owned AI",
+    "[player][diagnostics][inspection][ai-owner-observation][issue-540]") {
+  ReactionInspectionFixture fixture;
+  const auto state =
+      VS::Game::InspectPlayerObservation(VS::Game::InspectGameplay());
+  REQUIRE(state.actors.size() == 2);
+  const auto& enemy = state.actors[1];
+  CHECK(enemy.ai_present);
+  CHECK(enemy.ai_candidates == 4);
+  CHECK(enemy.ai_engagement_frames == 7);
+  CHECK(enemy.ai_movement_mode == 2);
+  CHECK(enemy.ai_destination_x == 9);
+  CHECK(enemy.ai_destination_z == 11);
+  REQUIRE(state.player_actors.size() == 2);
+  CheckReactionActor(state.player_actors[1]);
+}
+
+TEST_CASE(
+    "Observations ignore a foreign AI alias after actor slot reuse",
+    "[player][diagnostics][inspection][ai-owner-observation][issue-540]") {
+  ReactionInspectionFixture fixture;
+  VS::Actors::InvalidateLiveActorHandle(2, &fixture.enemy);
+  VS::Battle::actors[2] = nullptr;
+  REQUIRE(VS::Actors::InstallLiveActorInstance(
+              2, &fixture.enemy, VS::Actors::ActorShape::kEquipped) !=
+          VS::Actors::SpawnedActor::kNone);
+  VS::Battle::Ai::ActorAiState foreign{};
+  foreign.relations[0].classification = 3;
+  VS::Battle::Ai::actorAiStates[2] = &foreign;
+  const auto state =
+      VS::Game::InspectPlayerObservation(VS::Game::InspectGameplay());
+  REQUIRE(state.actors.size() == 2);
+  CHECK_FALSE(state.actors[1].ai_present);
+  REQUIRE(state.player_actors.size() == 2);
+  CHECK_FALSE(state.player_actors[1].hostile_to_player);
+  CHECK(state.player_actors[1].relation_to_player == -1);
 }
 
 namespace {

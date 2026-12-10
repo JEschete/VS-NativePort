@@ -13,6 +13,7 @@
 #include <utility>
 
 #include "Actors/ActorRecord.hpp"
+#include "Actors/ActorSpawningLive.hpp"
 #include "Actors/ActorStateLive.hpp"
 #include "Actors/Location.hpp"
 #include "Actors/Movement.hpp"
@@ -27,6 +28,7 @@
 #include "Battle/Actor.hpp"
 #include "Battle/Ai/ActionRecords.hpp"
 #include "Battle/Ai/ActorState.hpp"
+#include "Battle/Ai/ActorStateStore.hpp"
 #include "Battle/Ai/AiState.hpp"
 #include "Battle/Damage.hpp"
 #include "Battle/EncounterHooks.hpp"
@@ -108,7 +110,9 @@ void InspectActorActions(const VS::Battle::ActorStats& stats,
   }
 }
 
-PlayerActorObservation InspectPlayerActor(const EncounterActorState& base) {
+PlayerActorObservation InspectPlayerActor(
+    const EncounterActorState& base,
+    const VS::Battle::Ai::ActorStateStore& ai_states) {
   PlayerActorObservation snapshot;
   static_cast<EncounterActorState&>(snapshot) = base;
   const int slot = base.slot;
@@ -142,7 +146,8 @@ PlayerActorObservation InspectPlayerActor(const EncounterActorState& base) {
       static_cast<int>(stats.current_attack_shape),
       static_cast<int>(stats.current_attack_shape_angle),
       VS::Battle::LiveCalculateRangeShapeExtent(&range)};
-  if (const auto* ai = VS::Battle::Ai::actorAiStates[slot]; ai != nullptr) {
+  if (const auto* ai = ai_states.Find(VS::Actors::LiveActorIdentity(actor));
+      ai != nullptr) {
     constexpr unsigned kHostileRelation = 3;
     const auto& relation = ai->relations[0];
     snapshot.relation_to_player = static_cast<int>(relation.classification);
@@ -922,7 +927,8 @@ PlayerObservationState InspectPlayerObservation(const EncounterState& base) {
   state.navigation = InspectNavigation();
   state.target_selection_step = VS::Battle::targetSelectionStep;
   for (const auto& actor : base.actors) {
-    state.player_actors.push_back(InspectPlayerActor(actor));
+    state.player_actors.push_back(
+        InspectPlayerActor(actor, VS::Battle::Ai::LiveActorStateStore()));
   }
   return state;
 }
