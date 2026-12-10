@@ -164,18 +164,11 @@ enum class OverlayProgram : std::uint8_t {
   kBattleInitialization,
 };
 
-enum class OverlaySlot : std::uint8_t { kPrimary, kSecondary };
-
-struct OverlayRequest {
-  OverlayProgram program;
-  OverlaySlot slot;
-};
-
 class OverlayLoadHost {
  public:
   virtual ~OverlayLoadHost() = default;
-  // Loads and releases one overlay request before returning.
-  virtual void Load(OverlayRequest request) = 0;
+  // Loads one module image and releases its read and bytes before returning.
+  virtual void Load(OverlayProgram program) = 0;
 };
 
 // SLUS_010.40 _loadBattlePrg (main.c:8002).

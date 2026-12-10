@@ -3,8 +3,8 @@
 ## Current state
 
 Branch: `work/shp-production`. It is intentionally unmerged; the owner will
-authorize merging separately. CI-verified base of the current menu-image checkpoint:
-`64580f6e7e1edbe0bf73dac26e830e37e5fa9522`.
+authorize merging separately. CI-verified base of the current module-image checkpoint:
+`c9d7c2362b97d1a290bc4431722e3e48f55fbef1`.
 
 [#541](https://github.com/JEschete/VS-NativePort/issues/541#issuecomment-7580666596)
 is verified and closed. Hit resolution owns scratch and captured action inputs;
@@ -41,12 +41,18 @@ Destination cancellation also stops a deferred write whose original queue slot
 was externally released and reused, without releasing that newer allocation.
 Empty module reads retain their completion semantics.
 
-The current menu checkpoint separates the main and submenu images. The compound
+The [menu checkpoint](https://github.com/JEschete/VS-NativePort/issues/488#issuecomment-7592471511)
+is published and CI-verified. It separates the main and submenu images. The compound
 MAINMENU/MENUBG read exposes only its bounded background span; loading a submenu
 cannot overwrite it. Workspace cleanup and replacement cancel pending reads, and
 stale requests cannot poll or release reused slots. Controlled-completion fixtures
 now start owned reads rather than lending foreign queue records.
-See the [menu investigation](https://github.com/JEschete/VS-NativePort/issues/488#issuecomment-7591682271).
+
+The current module checkpoint gives BATTLE and INITBTL reads scope-owned images,
+including cancellation through fiber unwind. Program selection no longer carries
+an original slot number. Missing/stale requests and terminal read failures
+propagate as errors rather than becoming completion or a stranded wait.
+See the [module investigation](https://github.com/JEschete/VS-NativePort/issues/488#issuecomment-7592589000).
 
 [Remaining explicit transforms (#495)](https://github.com/JEschete/VS-NativePort/issues/495)
 remain open. The
@@ -65,10 +71,11 @@ render-target/material submission path is prerequisite work.
 
 ## Next step
 
-Publish the menu-image checkpoint and confirm its exact-revision CI, then
-continue #488 with module, effect and sequence consumers. Module reads can use
-scope-owned images because session transfers and fiber cancellation unwind C++
-frames. Preserve workspace tags, in-flight cancellation and audio program bounds.
+Publish the module-image checkpoint and confirm its exact-revision CI, then
+continue #488 with effect and sequence consumers. EFFPURGE/plugins need explicit
+file-sized storage and generation-checked pending-read cleanup; their resource
+state still carries a raw request bridge. Preserve workspace tags, in-flight
+cancellation and audio program bounds.
 The legacy slot array and arena remain until those consumers migrate; renaming
 them is not retirement. Full regression and effect/room capture comparisons
 remain acceptance gates for the complete migration.

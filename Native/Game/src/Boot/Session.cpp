@@ -143,10 +143,8 @@ void DelayAfterOverlayLoad() {}
 void WaitForOverlayReady() { DelayAfterOverlayLoad(); }
 
 void LoadBattleOverlays(OverlayLoadHost& host) {
-  host.Load(
-      {.program = OverlayProgram::kBattle, .slot = OverlaySlot::kPrimary});
-  host.Load({.program = OverlayProgram::kBattleInitialization,
-             .slot = OverlaySlot::kSecondary});
+  host.Load(OverlayProgram::kBattle);
+  host.Load(OverlayProgram::kBattleInitialization);
   DelayAfterOverlayLoad();
 }
 

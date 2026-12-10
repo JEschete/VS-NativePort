@@ -4033,8 +4033,9 @@ int func_800F9800(void) {
         sites += len(migrated_guarded)
         self.assertGreaterEqual(sites, 6)
         session = "".join((root / r"Native\Game\src\Boot\SessionLive.cpp").read_text(encoding="utf-8").split())
-        self.assertIn("if(slot!=nullptr){VS::Content::EnqueueLivePriorityDiscRequest(", session)
-        self.assertIn("}else{slot=VS::Content::CompleteLiveRefusedDiscRequest(", session)
+        self.assertIn("slot=image.Allocate(file);"
+                      "if(slot!=nullptr){if(!image.Enqueue(slot,true)){", session)
+        self.assertIn("}else{slot=image.CompleteRefused();}", session)
         menu = (root / r"Native\Game\src\Menu\Framework\FrameworkLive.cpp").read_text(encoding="utf-8")
         menu = "".join(menu.split())
         self.assertNotIn("LiveCallOut", menu)

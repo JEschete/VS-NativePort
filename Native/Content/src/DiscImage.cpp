@@ -46,12 +46,16 @@ DiscQueueSlot* DiscImage::CompleteRefused() {
   return Capture(CompleteLiveRefusedDiscRequest(file_, bytes_.data()));
 }
 
-bool DiscImage::Loaded(const DiscQueueSlot* request) const {
+DiscRequestState DiscImage::Status(const DiscQueueSlot* request) const {
   if (!Matches(request)) {
     Core::LogError("content", "disc image poll refused: missing or stale read");
-    return false;
+    return DiscRequestState::kError;
   }
-  return LiveDiscRequestStatus(request) == DiscRequestState::kLoaded;
+  return LiveDiscRequestStatus(request);
+}
+
+bool DiscImage::Loaded(const DiscQueueSlot* request) const {
+  return Status(request) == DiscRequestState::kLoaded;
 }
 
 bool DiscImage::ReleaseRead(DiscQueueSlot* request) {

@@ -25,6 +25,8 @@ class DiscImage final {
   [[nodiscard]] DiscQueueSlot* Allocate(DiscFileExtent file);
   [[nodiscard]] bool Enqueue(DiscQueueSlot* request, bool priority = false);
   [[nodiscard]] DiscQueueSlot* CompleteRefused();
+  // Missing or stale requests are failures, not pending reads.
+  [[nodiscard]] DiscRequestState Status(const DiscQueueSlot* request) const;
   [[nodiscard]] bool Loaded(const DiscQueueSlot* request) const;
   [[nodiscard]] bool ReleaseRead(DiscQueueSlot* request);
   void Reset();

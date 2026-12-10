@@ -6,16 +6,21 @@
 #include <functional>
 #include <optional>
 #include <span>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
+#include "Boot/SessionLive.hpp"
 #include "Content/CdDrive.hpp"
 #include "Content/CdDriveLive.hpp"
 #include "Content/DiscImage.hpp"
+#include "Content/DiscLayout.hpp"
 #include "Content/DiscQueue.hpp"
 #include "Content/DiscReaderLive.hpp"
+#include "Platform/GameFiber.hpp"
 #include "State/PlayTime.hpp"
 
 namespace {
@@ -1154,7 +1159,149 @@ void ReleaseImageForeignRequests(std::span<const std::uint64_t> generations) {
     Content::ReleaseLiveDiscRequest(request);
   }
 }
+
+Content::DiscQueueSlot* CurrentModuleImage(Content::disc::FileExtent file) {
+  const auto found = std::ranges::find_if(
+      Content::discRequestSlots, [](const Content::DiscQueueSlot& request) {
+        return request.state != DiscRequestState::kFree;
+      });
+  REQUIRE(found != Content::discRequestSlots.end());
+  CHECK(found->file.lba == file.lba);
+  CHECK(found->file.size == file.size);
+  REQUIRE(found->destination != nullptr);
+  return &*found;
+}
+
+void CompleteModuleImage(Content::DiscQueueSlot& request) {
+  Content::CancelLiveDiscRequest(&request);
+  request.state = DiscRequestState::kLoaded;
+}
+
+Content::DiscQueueSlot* BeginModuleImage(VS::Platform::GameFiber& fiber,
+                                         bool initialization) {
+  REQUIRE(fiber.Resume());
+  auto* request =
+      CurrentModuleImage(Content::disc::Locate("BATTLE/BATTLE.PRG"));
+  if (initialization) {
+    CompleteModuleImage(*request);
+    REQUIRE(fiber.Resume());
+    request = CurrentModuleImage(Content::disc::Locate("BATTLE/INITBTL.PRG"));
+  }
+  return request;
+}
+
+void CheckCancelledModuleImage(const Content::DiscQueueSlot& request,
+                               bool reading) {
+  CHECK(Content::discRequestCounts.waiting == 0);
+  CHECK(Content::discRequestCounts.reading == 0);
+  CHECK(Content::LiveDiscRequestGeneration(&request) == 0);
+  if (reading) {
+    CHECK(Content::LiveDiscState() == DiscDriveState::kIdle);
+    CHECK(Content::discDriveState.destination == nullptr);
+  }
+}
 }  // namespace
+
+TEST_CASE("Live module image cancellation retires queued and active writes",
+          "[session][module-images]") {
+  const bool initialization = GENERATE(false, true);
+  const bool reading = GENERATE(false, true);
+  const LiveDiscQueueFixture fixture;
+  VS::Platform::GameFiber fiber(VS::Boot::LoadBattleOverlaysLive);
+  auto* request = BeginModuleImage(fiber, initialization);
+  if (reading) ArmImageWrite(*request);
+  fiber.Cancel();
+  CHECK(fiber.Cancelled());
+  CheckCancelledModuleImage(*request, reading);
+  Content::CancelLiveDiscRequest(request);
+  Content::ReleaseLiveDiscRequest(request);
+}
+
+TEST_CASE("Live module image reads complete in order on repeated entry",
+          "[session][module-images]") {
+  const LiveDiscQueueFixture fixture;
+  for (int visit = 0; visit < 2; ++visit) {
+    VS::Platform::GameFiber fiber(VS::Boot::LoadBattleOverlaysLive);
+    auto* request = BeginModuleImage(fiber, true);
+    CompleteModuleImage(*request);
+    CHECK_FALSE(fiber.Resume());
+    CHECK(fiber.Finished());
+    CheckCancelledModuleImage(*request, false);
+  }
+}
+
+TEST_CASE("Live module image cancellation preserves a reused request",
+          "[session][module-images]") {
+  const bool initialization = GENERATE(false, true);
+  const LiveDiscQueueFixture fixture;
+  VS::Platform::GameFiber fiber(VS::Boot::LoadBattleOverlaysLive);
+  auto* previous = BeginModuleImage(fiber, initialization);
+  ArmImageWrite(*previous);
+  Content::ReleaseLiveDiscRequest(previous);
+  const Content::DiscFile file{.lba = 0, .size = 8};
+  auto* other = Content::AllocateLiveDiscRequest(&file);
+  REQUIRE(other == previous);
+  std::array<std::byte, 8> bytes{};
+  Content::EnqueueLiveDiscRequest(other, bytes.data());
+  const auto generation = Content::LiveDiscRequestGeneration(other);
+  fiber.Cancel();
+  CheckForeignImageRequest(*other, generation, bytes.data());
+  Content::CancelLiveDiscRequest(other);
+  Content::ReleaseLiveDiscRequest(other);
+  if (Content::discDriveState.destination != nullptr) {
+    Content::CancelLiveDiscRead(Content::discDriveState.destination);
+  }
+}
+
+TEST_CASE("Live module images reject a reused loaded request",
+          "[session][module-images]") {
+  const bool initialization = GENERATE(false, true);
+  const LiveDiscQueueFixture fixture;
+  VS::Platform::GameFiber fiber(VS::Boot::LoadBattleOverlaysLive);
+  auto* previous = BeginModuleImage(fiber, initialization);
+  Content::CancelLiveDiscRequest(previous);
+  Content::ReleaseLiveDiscRequest(previous);
+  const Content::DiscFile file{.lba = 0, .size = 8};
+  auto* other = Content::AllocateLiveDiscRequest(&file);
+  REQUIRE(other == previous);
+  other->state = DiscRequestState::kLoaded;
+  const auto generation = Content::LiveDiscRequestGeneration(other);
+  CHECK_THROWS_AS(fiber.Resume(), std::runtime_error);
+  CHECK(Content::LiveDiscRequestGeneration(other) == generation);
+  CHECK(other->state == DiscRequestState::kLoaded);
+  fiber.Cancel();
+  Content::CancelLiveDiscRequest(other);
+  Content::ReleaseLiveDiscRequest(other);
+}
+
+TEST_CASE("Live module read failures unwind the owned request",
+          "[session][module-images]") {
+  const bool initialization = GENERATE(false, true);
+  const LiveDiscQueueFixture fixture;
+  VS::Platform::GameFiber fiber(VS::Boot::LoadBattleOverlaysLive);
+  auto* request = BeginModuleImage(fiber, initialization);
+  Content::CancelLiveDiscRequest(request);
+  CHECK_THROWS_AS(fiber.Resume(), std::runtime_error);
+  CHECK(fiber.Finished());
+  CheckCancelledModuleImage(*request, false);
+}
+
+TEST_CASE("Live module fallback cancellation preserves the full queue",
+          "[session][module-images]") {
+  const LiveDiscQueueFixture fixture;
+  const auto generations = ReserveImageForeignRequests();
+  const auto records = Content::LiveRefusedDiscRecordsInUse();
+  VS::Platform::GameFiber fiber(VS::Boot::LoadBattleOverlaysLive);
+  REQUIRE(fiber.Resume());
+  CHECK(Content::LiveDiscState() == DiscDriveState::kReadInit);
+  CHECK(Content::discDriveState.destination != nullptr);
+  fiber.Cancel();
+  CHECK(Content::LiveDiscState() == DiscDriveState::kIdle);
+  CHECK(Content::discDriveState.destination == nullptr);
+  CHECK(Content::LiveRefusedDiscRecordsInUse() == records);
+  ReleaseImageForeignRequests(generations);
+  Content::ClearLiveDiscReadError();
+}
 
 TEST_CASE("Disc images retain independent completed bytes",
           "[content][disc-image]") {

@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <optional>
+#include <stdexcept>
 
 #include "Actors/ActorSpawningLive.hpp"
 #include "Audio/MusicLive.hpp"
@@ -22,12 +23,12 @@
 #include "Battle/TargetingState.hpp"
 #include "Content/ActorAssetsLive.hpp"
 #include "Content/CdDriveLive.hpp"
+#include "Content/DiscImage.hpp"
 #include "Content/DiscLayout.hpp"
 #include "Content/DiscQueue.hpp"
 #include "Content/DiscReaderLive.hpp"
 #include "Core/Diagnostics.hpp"
 #include "Core/Memory/HeapLive.hpp"
-#include "Core/Overlays.hpp"
 #include "Core/RandomLive.hpp"
 #include "Effects/EffectRuntimeLive.hpp"
 #include "Effects/Particles.hpp"
@@ -162,41 +163,43 @@ class LiveLifecycleHost final : public OverlayLoadHost,
                                 public PlatformServicesHost,
                                 public TitleSessionInitHost {
  public:
-  void Load(OverlayRequest request) override {
-    VS::Content::DiscFile file{};
-    switch (request.program) {
+  void Load(OverlayProgram program) override {
+    VS::Content::DiscFileExtent file{};
+    switch (program) {
       case OverlayProgram::kBattle:
-        file.lba = Locate("BATTLE/BATTLE.PRG").lba;
-        file.size = Locate("BATTLE/BATTLE.PRG").size;
+        file.sector = Locate("BATTLE/BATTLE.PRG").lba;
+        file.bytes = Locate("BATTLE/BATTLE.PRG").size;
         break;
       case OverlayProgram::kBattleInitialization:
-        file.lba = Locate("BATTLE/INITBTL.PRG").lba;
-        file.size = Locate("BATTLE/INITBTL.PRG").size;
+        file.sector = Locate("BATTLE/INITBTL.PRG").lba;
+        file.bytes = Locate("BATTLE/INITBTL.PRG").size;
         break;
       default:
         VS::Core::Errorf("boot", "unsupported overlay program: %d",
-                         static_cast<int>(request.program));
+                         static_cast<int>(program));
         std::abort();
     }
 
-    const std::uint8_t slot_index = static_cast<std::uint8_t>(request.slot);
-    if (slot_index > 1) {
-      VS::Core::Errorf("boot", "unsupported overlay slot: %u", slot_index);
-      std::abort();
-    }
-    VS::Content::DiscQueueSlot* slot =
-        VS::Content::AllocateLiveDiscRequest(&file);
+    VS::Content::DiscImage image;
+    auto* slot = image.Allocate(file);
     if (slot != nullptr) {
-      VS::Content::EnqueueLivePriorityDiscRequest(
-          slot, VS::Core::kOverlaySlots[slot_index]);
+      if (!image.Enqueue(slot, true)) {
+        throw std::runtime_error("boot module image enqueue failed");
+      }
     } else {
-      slot = VS::Content::CompleteLiveRefusedDiscRequest(
-          &file, VS::Core::kOverlaySlots[slot_index]);
+      slot = image.CompleteRefused();
     }
-    while (slot->state != VS::Content::DiscRequestState::kLoaded) {
+    if (slot == nullptr) {
+      throw std::runtime_error("boot module image allocation failed");
+    }
+    for (;;) {
+      const auto state = image.Status(slot);
+      if (state == VS::Content::DiscRequestState::kLoaded) return;
+      if (state == VS::Content::DiscRequestState::kError) {
+        throw std::runtime_error("boot module image read failed");
+      }
       VS::State::UpdateLivePlayTimeAndLoading();
     }
-    VS::Content::ReleaseLiveDiscRequest(slot);
   }
 
   void ResetNativeSession() override { ResetLiveSessionState(); }

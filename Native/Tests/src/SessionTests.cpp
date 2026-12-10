@@ -185,9 +185,8 @@ class RecordingLifecycleHost final : public VS::Boot::OverlayLoadHost,
   // The session whose offer the jump to the title reports, if any.
   const SessionState* session = nullptr;
 
-  void Load(VS::Boot::OverlayRequest request) override {
-    calls.emplace_back(std::string("load-") + ProgramName(request.program) +
-                       "-" + std::to_string(static_cast<int>(request.slot)));
+  void Load(VS::Boot::OverlayProgram program) override {
+    calls.emplace_back(std::string("load-") + ProgramName(program));
   }
   void ResetNativeSession() override { calls.emplace_back("reset-session"); }
   void HideDisplay() override { calls.emplace_back("hide"); }
@@ -561,12 +560,11 @@ TEST_CASE("the title takes the clear-save offer once", "[session]") {
   CHECK_FALSE(again.offered);
 }
 
-TEST_CASE("overlay loading uses typed programs and original slots",
-          "[session]") {
+TEST_CASE("overlay loading uses typed programs in startup order", "[session]") {
   RecordingLifecycleHost host;
   VS::Boot::LoadBattleOverlays(host);
   CHECK(host.calls ==
-        std::vector<std::string>{"load-battle-0", "load-battle-init-1"});
+        std::vector<std::string>{"load-battle", "load-battle-init"});
 }
 
 TEST_CASE("title reset preserves teardown order", "[session]") {
@@ -585,8 +583,8 @@ TEST_CASE("battle entry loads overlays before requesting the game loop",
   CHECK(host.calls == std::vector<std::string>{
                           "hide", "stop-motors", "refresh-input", "stop-music",
                           "stop-scene-sfx", "invalidate-music",
-                          "clear-music-banks", "loading", "load-battle-0",
-                          "load-battle-init-1", "entry-1", "jump-game"});
+                          "clear-music-banks", "loading", "load-battle",
+                          "load-battle-init", "entry-1", "jump-game"});
 }
 
 TEST_CASE("ending leaves the game loop and returns to title after staff roll",
