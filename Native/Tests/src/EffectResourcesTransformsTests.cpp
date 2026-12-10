@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <cstring>
 #include <initializer_list>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <span>
@@ -20,7 +21,9 @@
 #include "Content/DataStore.hpp"
 #include "Content/ImageFiles.hpp"
 #include "Content/ModuleData.hpp"
+#include "Core/Gte.hpp"
 #include "Core/Math/Matrix.hpp"
+#include "Core/Math/MatrixLive.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Effects/Camera.hpp"
@@ -45,11 +48,13 @@
 #include "Extract/ImageConversion.hpp"
 #include "Render/DrawPolygon.hpp"
 #include "Render/PageSpace.hpp"
+#include "Render/Render.hpp"
 #include "TestSupport/EffectProgramScope.hpp"
 
 namespace {
 namespace Effects = VS::Effects;
 namespace Math = VS::Core::Math;
+namespace Gte = VS::Core::Gte;
 
 // {u32 size | type << 16, payload} blocks, then a zero terminator.
 struct Block {
@@ -207,6 +212,45 @@ class FakeTransformHost final : public Effects::TransformHost {
             .z = transform.translation.z + point.z};
   }
 };
+
+Math::Vec3 ReferenceEffectTransform(const Math::Transform3& transform,
+                                    Math::Vec3 point) {
+  Gte::MATRIX matrix{};
+  Math::StoreTransform(matrix, transform);
+  Gte::SVECTOR input{static_cast<std::int16_t>(point.x),
+                     static_cast<std::int16_t>(point.y),
+                     static_cast<std::int16_t>(point.z), 0};
+  Gte::VECTOR output{};
+  Gte::Word flags = 0;
+  Gte::SetRotMatrix(&matrix);
+  Gte::SetTransMatrix(&matrix);
+  Gte::RotTrans(&input, &output, &flags);
+  return Math::VectorOf(output);
+}
+
+void LoadIndependentEffectTransform() {
+  const Math::Transform3 transform{
+      .rotation = {.m = {{{0, 0, 4096}, {0, 4096, 0}, {-4096, 0, 0}}}},
+      .translation = {27, 13, 400}};
+  static_cast<void>(ReferenceEffectTransform(transform, {3, 5, 7}));
+}
+
+void CheckIndependentEffectTransform() {
+  const Math::Vec3 expected{34, 18, 397};
+  Gte::VECTOR result{};
+  Gte::SVECTOR saturated{};
+  Gte::StoreLvnl(&result);
+  Gte::StoreIr(&saturated);
+  CHECK(Math::VectorOf(result) == expected);
+  CHECK(Math::VectorOf(saturated) == expected);
+  Gte::Rtv0Tr();
+  Gte::StoreLvnl(&result);
+  CHECK(Math::VectorOf(result) == expected);
+  Gte::SVECTOR probe{3, 5, 7, 0};
+  Gte::Word flags = 0;
+  Gte::RotTrans(&probe, &result, &flags);
+  CHECK(Math::VectorOf(result) == expected);
+}
 
 // ------------------------------------------------------------- resources --
 
@@ -1112,6 +1156,99 @@ TEST_CASE("Transform attachments keep the attachment for other ids",
   CHECK(state.attachment == before);
   CHECK(Effects::BuildEffectOriginAttachment(host).translation ==
         Math::Vec3{.x = 100, .y = 200, .z = 300});
+}
+
+TEST_CASE(
+    "Live effect transforms preserve arithmetic without register writes",
+    "[effects][effects-resources-transforms][effect-transform-explicit]") {
+  constexpr auto kLow = std::numeric_limits<std::int32_t>::min();
+  constexpr auto kHigh = std::numeric_limits<std::int32_t>::max();
+  const auto point = GENERATE(Math::Vec3{}, Math::Vec3{32767, -32768, 17},
+                              Math::Vec3{32768, -32769, 65535},
+                              Math::Vec3{65536, kLow, kHigh});
+  const std::array transforms{
+      Math::Transform3{.rotation = Math::IdentityRotation(),
+                       .translation = {100, -200, 300}},
+      Math::Transform3{
+          .rotation = {.m = {{{0, 0, 4096}, {0, 4096, 0}, {-4096, 0, 0}}}},
+          .translation = {-900, 17, -300}},
+      Math::Transform3{.rotation = {.m = {{{32767, 32767, 32767},
+                                           {-32768, -32768, -32768},
+                                           {32767, -32768, 32767}}}},
+                       .translation = {kHigh, kLow, kHigh}}};
+  for (const auto& transform : transforms) {
+    const auto expected = ReferenceEffectTransform(transform, point);
+    LoadIndependentEffectTransform();
+    CHECK(Effects::LiveTransformHost().RotateTranslate(transform, point) ==
+          expected);
+    CheckIndependentEffectTransform();
+  }
+  Gte::Reset();
+}
+
+TEST_CASE(
+    "Live camera attachments preserve independent transform state",
+    "[effects][effects-resources-transforms][effect-transform-explicit]") {
+  auto& camera = VS::Render::FrameScratchpad().camera;
+  const auto saved = camera;
+  const Math::Vec3 start{100, 200, 300};
+  const auto distance = Math::SquareRootInteger(2000 * 2000);
+  for (const auto end :
+       {Math::Vec3{100, 200, 2300}, Math::Vec3{2100, 200, 300}}) {
+    Math::StoreVector(camera.look_at, {100 * 4096, 200 * 4096, 300 * 4096});
+    Math::StoreVector(camera.position,
+                      {end.x * 4096, end.y * 4096, end.z * 4096});
+    const Math::Transform3 frame{
+        .rotation = Math::BuildLookAtOrientation(start, end),
+        .translation = start};
+    const auto expected =
+        ReferenceEffectTransform(frame, {0, 0, distance - 1536});
+    Effects::TransformState state{};
+    state.actor = Effects::kCameraOffsetAttachment;
+    LoadIndependentEffectTransform();
+    CHECK(Effects::ResolveTransformAttachment(state,
+                                              Effects::LiveTransformHost()) ==
+          Effects::TransformStatus::kApplied);
+    CHECK(state.attachment.translation == expected);
+    CHECK(state.attachment.rotation == frame.rotation);
+    CheckIndependentEffectTransform();
+  }
+  camera = saved;
+  Gte::Reset();
+}
+
+TEST_CASE(
+    "Live spline controls preserve independent transform state",
+    "[effects][effects-resources-transforms][effect-transform-explicit]") {
+  const bool reverse = GENERATE(false, true);
+  Effects::TransformDefinition definition{};
+  definition.mode = reverse ? kFromSavedTarget : 0;
+  definition.radius = 3;
+  definition.shape = 0xC400;
+  Effects::TransformState state{};
+  state.world.translation = {100, 200, 300};
+  state.saved = {.x = 100, .y = 200, .z = 2300};
+  const Math::Vec3 saved{100, 200, 2300};
+  const auto start = reverse ? saved : state.world.translation;
+  const auto end = reverse ? state.world.translation : saved;
+  const Math::Transform3 frame{
+      .rotation = Math::BuildLookAtOrientation(start, end),
+      .translation = start};
+  const auto distance = Math::SquareRootInteger(2000 * 2000);
+  const auto first = ReferenceEffectTransform(frame, {96, 0, -distance / 2});
+  const auto second =
+      ReferenceEffectTransform(frame, {96, 0, distance + distance / 2});
+  LoadIndependentEffectTransform();
+  Effects::BuildTransformSplineControls(definition, state,
+                                        Effects::LiveTransformHost());
+  const Math::Vec3 first_point{state.control0.x, state.control0.y,
+                               state.control0.z};
+  const Math::Vec3 second_point{state.control1.x, state.control1.y,
+                                state.control1.z};
+  CHECK(first_point == first);
+  CHECK(second_point == second);
+  CheckIndependentEffectTransform();
+  Gte::Reset();
 }
 
 TEST_CASE("Effect transform updates skip a frame for a curve past the samples",
@@ -3089,8 +3226,9 @@ TEST_CASE("Loaded effect packages keep the resident package's blocks recorded",
       kProgramBytes);
 }
 
-TEST_CASE("Live effect camera and transforms refuse a missing instance",
-          "[effects][effects-resources-transforms]") {
+TEST_CASE(
+    "Live effect camera and transforms refuse a missing instance",
+    "[effects][effects-resources-transforms][effect-transform-explicit]") {
   const Effects::EffectCameraState saved = Effects::LoadLiveEffectCameraState();
   Effects::LiveFocusCameraOnEffectTransform(nullptr, 0, 4);
   static VS::Effects::LiveEffectInstance storage{};
@@ -3099,8 +3237,11 @@ TEST_CASE("Live effect camera and transforms refuse a missing instance",
   Effects::LiveFocusCameraOnEffectTransform(instance, 16, 4);
   CHECK(Effects::LoadLiveEffectCameraState() == saved);
   Effects::LiveCaptureEffectCamera(nullptr);
+  LoadIndependentEffectTransform();
   Effects::LiveInitializeTransformStates(nullptr);
   Effects::LiveUpdateEffectTransforms(nullptr);
+  CheckIndependentEffectTransform();
+  Gte::Reset();
 
   instance->transforms[3].world.t[0] = 1;
   instance->transforms[3].world.t[1] = 2;

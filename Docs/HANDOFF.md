@@ -3,8 +3,8 @@
 ## Current state
 
 Branch: `work/shp-production`. It is intentionally unmerged; the owner will
-authorize merging separately. CI-verified base of the current arena-retirement checkpoint:
-`e642d9a77bd5270ce56272738d1748898dbd2436`.
+authorize merging separately. CI-verified base of the current transform checkpoint:
+`3ff288ea9aff97cc5e816bd63b52dd108f5d8410`.
 
 The [hit-resolution ownership work (#541)](https://github.com/JEschete/VS-NativePort/issues/541#issuecomment-7580666596)
 and [AI runtime ownership work (#540)](https://github.com/JEschete/VS-NativePort/issues/540#issuecomment-7589130629)
@@ -16,42 +16,27 @@ secondary geometry, textures, equipment and animation banks without rebuilding a
 ZUD. See the
 [#203 checkpoint](https://github.com/JEschete/VS-NativePort/issues/203#issuecomment-7571145819).
 
+The [overlay storage retirement (#488)](https://github.com/JEschete/VS-NativePort/issues/488#issuecomment-7595156878)
+and its [pending-read prerequisite (#599)](https://github.com/JEschete/VS-NativePort/issues/599#issuecomment-7590915654)
+are verified and closed. EC-05 is retired: module, menu, screen and effect images
+own their bytes and generation-checked reads; the arena, slot export and audio
+bounds fallback are gone. The importer retains only its file-offset rule.
+
 ## Work in progress
 
-[Overlay storage retirement (#488)](https://github.com/JEschete/VS-NativePort/issues/488)
-is the active migration. Its pending-read prerequisite,
-[#599](https://github.com/JEschete/VS-NativePort/issues/599#issuecomment-7590915654),
-is published, CI-verified and closed.
-
-The [screen-image checkpoint](https://github.com/JEschete/VS-NativePort/issues/488#issuecomment-7591570846),
-[menu checkpoint](https://github.com/JEschete/VS-NativePort/issues/488#issuecomment-7592471511)
-and [module checkpoint](https://github.com/JEschete/VS-NativePort/issues/488#issuecomment-7593223887)
-are published and CI-verified. Images own file-sized bytes and generation-checked
-reads. Main and submenu images are separate; background reads are bounded.
-BATTLE and INITBTL reads own their transport bytes through completion or fiber
-unwind, without slot-number selection.
-
-The [effect-image checkpoint](https://github.com/JEschete/VS-NativePort/issues/488#issuecomment-7594436729)
-is published and CI-verified. It replaces the purge/plugin slot with owned
-storage and the mirrored loader globals with one authoritative typed state.
-`Content::DiscReadLease` shares request ownership between these loaders and
-`DiscImage`. Cleanup cancels matching generations and destination writes before
-freeing storage, including a fallback that has not returned a handle. Package
-allocations remain visible to abandonment while a blocking read yields.
-The verified retirement slice removes the audio arena fallback, slot-table export
-and overlay storage. The label importer keeps its original BATTLE address only
-as an import-format file-offset rule, not a runtime pointer map. Sequencer bounds
-retain owned heap allocations, registered actor/bank storage, menu sound effects
-and the idle program.
+The [next explicit-transform slice of #495](https://github.com/JEschete/VS-NativePort/issues/495#issuecomment-7595130689)
+replaces register writes in the live host used by effect spline controls and
+camera attachments. Supplied transforms now use native 44-bit fixed-point math
+with the same halfword narrowing, without changing unrelated transforms or
+intermediate results. Its local verification is complete; publication and
+exact-revision CI remain.
 
 ## Next step
 
-Publish the arena retirement slice and confirm exact-revision CI, then post its
-final evidence and close #488. Debug/Release coverage, full regression, native
-audio PCM and effect/menu/room capture comparisons have passed. The live slot
-export regression was reproduced before removing the map; EC-05 now has no
-source consumers or ledger rows. Continue with the next tractable open issue
-without merging this branch.
+Publish the verified transform checkpoint, confirm exact-revision CI and post
+its evidence. Continue with the remaining #495 consumers, starting with the
+particle emitter's rotation handoff to spawn placement. This slice alone does
+not retire EC-03. Do not merge this branch.
 
 The separate `easy/closures` branch contains #558 and is not an ancestor here.
 This branch's Continue picker starts on slot 1, so its ending route retains

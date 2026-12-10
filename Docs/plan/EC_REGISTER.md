@@ -148,7 +148,9 @@ distance, depth cue, set through `SetGeomOffset`, `SetGeomScreen` and `SetDepthC
 context. Open work: #495 (remaining register-bridge call sites).
 
 World SFX, target-point anchors and talk markers also use explicit frame transforms
-and projection snapshots; floating-label passes capture those values at entry
+and projection snapshots; floating-label passes capture those values at entry.
+Effect spline controls and camera attachments rotate through their supplied
+transforms without changing shared registers
 ([#495](https://github.com/JEschete/VS-NativePort/issues/495)). Shared projection producers
 and gameplay-loop register loads for remaining consumers are still migration debt.
 
