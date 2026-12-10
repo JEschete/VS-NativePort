@@ -1836,28 +1836,65 @@ TEST_CASE("PLG074 F01987 draws an eight-segment arc with continuous UVs",
   CheckPlg074RingLifecycle<VS::Effects::LiveRingState>(entry, fixture);
 }
 
+namespace {
+std::array<std::array<int, 3>, 8> ReferenceTrailBoxOrigins(
+    const VS::Core::Gte::MATRIX& world,
+    const std::array<std::int16_t, 3>& extent, const std::array<int, 3>& offset,
+    bool rotate) {
+  VS::Core::Gte::SetRotMatrix(&world);
+  std::array<std::array<int, 3>, 8> expected{};
+  for (std::size_t index = 0; index < expected.size(); ++index) {
+    const auto corner = index + 1;
+    SVECTOR input{
+        static_cast<std::int16_t>(corner & 1 ? extent[0] : -extent[0]),
+        static_cast<std::int16_t>(corner & 2 ? extent[1] : -extent[1]),
+        static_cast<std::int16_t>(corner & 4 ? extent[2] : -extent[2]), 0};
+    VECTOR output{input.vx, input.vy, input.vz, 0};
+    if (rotate) VS::Core::Gte::ApplyRotMatrix(&input, &output);
+    expected[index] = {VS::Core::Math::WrapSigned16(output.vx + offset[0]),
+                       VS::Core::Math::WrapSigned16(output.vy + offset[1]),
+                       VS::Core::Math::WrapSigned16(output.vz + offset[2])};
+  }
+  return expected;
+}
+}  // namespace
+
 TEST_CASE("PLG074 F01988 cycles all box corners in each anchor space",
-          "[effects][plg074][f01988]") {
+          "[effects][plg074][f01988][trail-origin-explicit]") {
   const int anchor = GENERATE(0, 1, 2);
+  const bool rotate = GENERATE(false, true);
+  const bool large = GENERATE(false, true);
   Plg074Fixture fixture;
   VS::Effects::actionRequest.position = {100, -200, 300, 0};
   auto& definition = fixture.Definition();
-  std::ranges::copy(std::array<std::int16_t, 6>{10, 10, 20, 20, 30, 30},
+  const std::array<std::int16_t, 3> extent =
+      large ? std::array<std::int16_t, 3>{30000, 30000, 30000}
+            : std::array<std::int16_t, 3>{10, 20, 30};
+  std::ranges::copy(std::array{extent[0], extent[0], extent[1], extent[1],
+                               extent[2], extent[2]},
                     definition.extent_range.begin());
-  fixture.scratch.flags = 0x1008 | anchor;
+  fixture.scratch.flags = 0x1008u | static_cast<std::uint32_t>(anchor);
+  if (rotate) fixture.scratch.flags |= VS::Effects::kTrailRotateOrigins;
+  fixture.scratch.aim_point.pad = 77;
   VS::Effects::Plg073::trailEmissionCounter = 5;
   const std::array offsets{std::array{0, 0, 0}, std::array{100, -200, 300},
                            std::array{700, -800, 900}};
   for (int cycle = 0; cycle < 2; ++cycle) {
+    auto& world = fixture.instance.transforms[0].world;
+    world.m[0][0] = cycle == 0 ? 8192 : -8192;
+    world.m[1][1] = 32767;
+    world.m[2][2] = -32768;
+    const auto expected =
+        ReferenceTrailBoxOrigins(world, extent, offsets[anchor], rotate);
+    const ParticleProjectionProbe independent;
     VS::Effects::GenerateLivePlg074TrailOrigins(
         definition, fixture.scratch, fixture.instance, fixture.trail_state);
-    for (int index = 0; index < 8; ++index) {
+    independent.Check();
+    for (std::size_t index = 0; index < expected.size(); ++index) {
       const auto& point = fixture.trails[index].spline_points[0];
-      const int corner = index + 1;
-      CHECK(point.vx == offsets[anchor][0] + (corner & 1 ? 10 : -10));
-      CHECK(point.vy == offsets[anchor][1] + (corner & 2 ? 20 : -20));
-      CHECK(point.vz == offsets[anchor][2] + (corner & 4 ? 30 : -30));
+      CHECK(Coordinates(point) == expected[index]);
     }
+    CHECK(fixture.scratch.aim_point.pad == 77);
     CHECK(VS::Content::plg074TrailEmissionCounter[0] == 0);
     CHECK(VS::Effects::Plg073::trailEmissionCounter == 5);
     CHECK(fixture.trails[8].spline_points[0].vx == 0);
@@ -2308,8 +2345,9 @@ void CheckFirstTickNineSampleTrail(const VS::Effects::LiveTrail9& trail) {
 
 // trails9.h:745-751: the first tick places each trail's origin, then its
 // target, then the controls between them, before the trail starts.
-TEST_CASE("Nine-sample emitters aim and spread their trails on the first tick",
-          "[effects][trail-emitter][trail-nine-stages]") {
+TEST_CASE(
+    "Nine-sample emitters aim and spread their trails on the first tick",
+    "[effects][trail-emitter][trail-nine-stages][trail-origin-explicit]") {
   Plg074Fixture fixture;
   DispatchHeap heap;
   const std::int32_t saved_corner = VS::Effects::Plg049::trailEmissionCounter;
@@ -2325,7 +2363,9 @@ TEST_CASE("Nine-sample emitters aim and spread their trails on the first tick",
   REQUIRE(RunBehavior("PLG049.TrailNine", slot, 1, 0));
   auto* state = SlotState<VS::Effects::LiveTrailNineState>(slot);
   REQUIRE(state->trail_count == 3);
+  const ParticleProjectionProbe independent;
   CHECK(RunBehavior("PLG049.TrailNine", slot, 2, 0));
+  independent.Check();
   CHECK(state->initialized == 1);
   for (const VS::Effects::LiveTrail9& trail :
        std::span(state->trails, state->trail_count)) {

@@ -14,6 +14,8 @@
 #include "Core/Gte.hpp"
 #include "Core/Log.hpp"
 #include "Core/Math/InterpolationLive.hpp"
+#include "Core/Math/MatrixLive.hpp"
+#include "Core/Math/Projection.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Core/RandomLive.hpp"
@@ -36,7 +38,6 @@
 #include "Effects/TransformsLiveState.hpp"
 #include "Legacy/Psx.hpp"
 
-using VS::Core::Gte::ClearTranslation;
 using VS::Core::Gte::LoadV0;
 using VS::Core::Gte::MATRIX;
 using VS::Core::Gte::Rtv0Tr;
@@ -116,6 +117,9 @@ std::span<TrailOf<Emitter>> Trails(std::string_view overlay, Emitter& state) {
 
 class LiveOriginServices final : public TrailOriginServices {
  public:
+  explicit LiveOriginServices(Core::Math::Mat3 rotation)
+      : rotation_(rotation) {}
+
   std::int32_t Rand() override { return VS::Core::NextBiosRand(); }
   std::int32_t RandomRangeExclusive(std::int32_t a, std::int32_t b) override {
     return VS::Core::LiveRandomRangeExclusive(a, b);
@@ -127,11 +131,13 @@ class LiveOriginServices final : public TrailOriginServices {
     return VS::Core::Math::Cosine(angle);
   }
   TrailVector Rotate(TrailPoint point) override {
-    SVECTOR input{point.x, point.y, point.z, 0};
-    VECTOR output{};
-    VS::Core::Gte::ApplyRotMatrix(&input, &output);
-    return Wide(output);
+    const auto rotated = Core::Math::RotateTranslateVertex(
+        {rotation_, {}}, {point.x, point.y, point.z});
+    return {rotated.ir[0], rotated.ir[1], rotated.ir[2]};
   }
+
+ private:
+  Core::Math::Mat3 rotation_;
 };
 
 TrailVector SampledRange(
@@ -232,16 +238,13 @@ void GenerateOrigins(const LiveParticleDefinition& definition,
                              static_cast<std::int32_t>(matrix.t[2])},
       .ring_segments = definition.ring_segments,
       .ring_positions = definition.ring_positions};
-  SetRotMatrix(&matrix);
-  ClearTranslation();
-
   std::array<TrailPoint, kMaxTrailsPerEmitter> points{};
   for (std::size_t index = 0; index < trails.size(); ++index) {
     const SVECTOR& point = trails[index].spline_points[0];
     points.at(index) = {point.vx, point.vy, point.vz};
   }
   TrailOriginScratch values = LoadScratch(scratch);
-  LiveOriginServices services;
+  LiveOriginServices services(Core::Math::MatrixOf(matrix));
   GenerateTrailOrigins(request, std::span(points).first(trails.size()),
                        *overlay.corner, values, services);
   StoreScratch(values, scratch);
