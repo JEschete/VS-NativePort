@@ -4,7 +4,7 @@
 
 Branch: `work/shp-production`. It is intentionally unmerged; the owner will
 authorize merging separately. Latest CI-verified revision:
-`fdd7c392dd810f7bed43eee069f21618b5e2dc94`.
+`b548592b10fdec7d000b521ba27cecda606d549a`.
 
 [#541](https://github.com/JEschete/VS-NativePort/issues/541#issuecomment-7580666596)
 is verified and closed. Hit resolution owns scratch and captured
@@ -23,32 +23,20 @@ their remaining acceptance limits are below.
 
 ## Work in progress
 
-The [#540 room-owner slice](https://github.com/JEschete/VS-NativePort/issues/540#issuecomment-7581007971)
-is published and CI-verified. Room release and session reset retire captures
-and release the native map without consulting reclaimed game-heap bindings.
-
-The [actor-owner slice](https://github.com/JEschete/VS-NativePort/issues/540#issuecomment-7581421117)
-is also published and CI-verified. Creation,
-retirement, handle invalidation and session reset use that owner; room exit
-retains Ashley's state. Borrowed slot views and existing AI-binding generations
-remain.
-
-The [scene-owner slice](https://github.com/JEschete/VS-NativePort/issues/540#issuecomment-7582147761)
-and corrected native allocation control are published and CI-verified.
-Navigation storage can be reused within a scene, but each lifetime has a distinct
-generation. Room replacement/release and resets retire scene storage without
-freeing borrowed actor records or reading reclaimed component links.
-
-The [arena-capture slice](https://github.com/JEschete/VS-NativePort/issues/540#issuecomment-7582616391)
-is published and CI-verified. Captures retain their scene owner and generation;
-the arena global and module export are retired.
+[AI runtime ownership (#540)](https://github.com/JEschete/VS-NativePort/issues/540)
+now covers room storage, identity-keyed actor AI, arena orbit and navigation
+overrides. Room replacement/release and resets retire their resources without
+reading reclaimed game-heap links. Navigation storage reuse advances its
+generation. Room exit retains Ashley's AI but releases its navigation override;
+actor removal retires the AI too. Preserve this distinction and the existing
+actor/AI-binding generations.
 
 The [room-capture slice](https://github.com/JEschete/VS-NativePort/issues/540#issuecomment-7583304596)
 is published and CI-verified. Captures retain the existing `RoomAiRuntime` owner and its
 generation. Actor mutation bindings retain that same owner, and fresh contact
-operations explicitly capture it. The room-state global and module export are
-removed. Geometry-only query frames retain value inputs without a room mutation
-binding.
+operations explicitly capture it. Room-state and arena globals/module exports
+are retired; arena captures retain their scene owner and generation. Geometry-only
+query frames retain value inputs without a room mutation binding.
 
 The [map-capture slice](https://github.com/JEschete/VS-NativePort/issues/540#issuecomment-7583743062)
 is published and CI-verified. Navigation captures read flags, heights, route
@@ -57,15 +45,15 @@ later source changes. Flag refresh checks the current owner.
 Existing map writer aliases remain separate compatibility debt; actor-state
 capture globals and the integrated combat gates remain required for #540.
 
-Encounter/player observation helpers now receive the owned actor store and
-resolve the current actor identity. They no longer consult an AI slot alias,
-including after slot reuse. This reader slice awaits publication and CI;
-combat presentation and the AI-module readers/captures remain.
+The [observation-reader slice](https://github.com/JEschete/VS-NativePort/issues/540#issuecomment-7584067905)
+is published and CI-verified. Encounter/player observation helpers receive the
+owned actor store and resolve current actor identities, ignoring foreign AI
+slot aliases after reuse.
 
-The room teardown deliberately retains Ashley's AI state while releasing its
-navigation override. Preserve that distinction when giving room resources and
-actor resources explicit owners. Existing actor identities and frame-generation
-checks are the starting point, not a replacement compatibility pointer table.
+Reaction-delay writes now use that same owner and current identity, preserving
+Ashley's exclusion and leaving absent/foreign records untouched. This slice
+awaits publication and CI. Combat presentation and the remaining AI-module
+readers/captures still need migration before retiring `actorAiStates`.
 
 The [#556 assessment](https://github.com/JEschete/VS-NativePort/issues/556#issuecomment-7576637792)
 found that `FrameDrawList` still depends on ordering-table links and `PageSpace`.
@@ -74,7 +62,7 @@ native render-target/material submission path is prerequisite work.
 
 ## Next step
 
-Publish and confirm observation-reader CI. Continue
+Publish and confirm reaction-delay CI. Continue
 #540 with explicit actor store-bound capture consumers and global retirement;
 run the shared regression/combat gates at that package boundary before closure.
 

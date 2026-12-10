@@ -263,18 +263,24 @@ void ClearRoomAiBindings() {
 
 class BattleReactionDelays final : public VS::Battle::Ai::ActorReactionDelays {
  public:
+  explicit BattleReactionDelays(const VS::Battle::Ai::ActorStateStore& states)
+      : states_(states) {}
+
   bool SetMinimumActionDelay(int actor_id, std::uint8_t frames) override {
-    static_assert(std::size(VS::Battle::Ai::actorAiStates) ==
+    static_assert(VS::Actors::kSpawnActorSlots ==
                   VS::Battle::Ai::kAiActorSlotCount);
     if (actor_id < 0 || actor_id >= VS::Battle::Ai::kAiActorSlotCount) {
       return false;
     }
-    VS::Battle::Ai::ActorAiState* state =
-        VS::Battle::Ai::actorAiStates[actor_id];
+    auto* state = states_.Find(
+        VS::Actors::LiveActorIdentityAt(static_cast<std::size_t>(actor_id)));
     if (state == nullptr) return false;
     state->min_action_delay = frames;
     return true;
   }
+
+ private:
+  const VS::Battle::Ai::ActorStateStore& states_;
 };
 }  // namespace
 
@@ -312,7 +318,7 @@ void VS::Battle::Ai::RestoreLiveMovementRandomState(std::uint32_t state) {
 
 VS::Battle::Ai::ActorReactionDelays&
 VS::Battle::Ai::BattleActorReactionDelays() {
-  static BattleReactionDelays delays;
+  static BattleReactionDelays delays(Runtime().ActorStates());
   return delays;
 }
 

@@ -3,6 +3,7 @@
 #include <bit>
 #include <cstdint>
 #include <cstring>
+#include <stdexcept>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
@@ -14,6 +15,7 @@
 #include "Battle/Ai/ActionPlanning.hpp"
 #include "Battle/Ai/ActorPerceptionLive.hpp"
 #include "Battle/Ai/ActorState.hpp"
+#include "Battle/Ai/ActorStateStore.hpp"
 #include "Battle/Ai/AiViews.hpp"
 #include "Battle/Ai/DecisionPrimitivesLive.hpp"
 #include "Battle/Ai/FrameUpdateLive.hpp"
@@ -97,6 +99,43 @@ struct DecisionFixture {
               VS::Field::gimmickInstances.begin());
   }
 };
+
+struct ReactionDelayFixture {
+  decltype(VS::Battle::actors) saved_actors = VS::Battle::actors;
+  decltype(VS::Battle::Ai::actorAiStates) saved_ai =
+      VS::Battle::Ai::actorAiStates;
+  std::array<VS::Battle::Actor, VS::Actors::kSpawnActorSlots> actors{};
+  std::array<VS::Battle::Ai::ActorAiState*, VS::Actors::kSpawnActorSlots>
+      states{};
+
+  ReactionDelayFixture() {
+    VS::Actors::ResetLiveActorHandles();
+    VS::Battle::actors.fill(nullptr);
+    VS::Battle::Ai::actorAiStates.fill(nullptr);
+    for (std::size_t slot = 0; slot < actors.size(); ++slot) {
+      actors[slot].id = static_cast<std::int16_t>(slot);
+      const auto identity = VS::Actors::InstallLiveActorInstance(
+          slot, &actors[slot], VS::Actors::ActorShape::kEquipped);
+      REQUIRE(identity != VS::Actors::SpawnedActor::kNone);
+      if (slot == 3) continue;
+      const auto created =
+          VS::Battle::Ai::LiveActorStateStore().Create(identity);
+      REQUIRE(created.has_value());
+      if (!created) throw std::runtime_error(created.error());
+      auto& state = **created;
+      state.actor_id = static_cast<std::uint8_t>(slot);
+      state.min_action_delay = static_cast<std::uint8_t>(slot + 1);
+      states[slot] = &state;
+      REQUIRE(VS::Actors::BindLiveActorAiState(identity, &state));
+    }
+  }
+
+  ~ReactionDelayFixture() {
+    VS::Actors::ResetLiveActorHandles();
+    VS::Battle::actors = saved_actors;
+    VS::Battle::Ai::actorAiStates = saved_ai;
+  }
+};
 }  // namespace
 
 TEST_CASE(
@@ -123,32 +162,19 @@ TEST_CASE(
 }
 
 TEST_CASE("AI reaction-delay reset updates only existing non-player states",
-          "[ai][decisions]") {
-  const auto saved_states = VS::Battle::Ai::actorAiStates;
-  std::array<VS::Battle::Ai::ActorAiState, 16> states{};
-  std::fill_n(VS::Battle::Ai::actorAiStates.begin(), saved_states.size(),
-              nullptr);
-  for (std::size_t id = 0; id < states.size(); ++id) {
-    states[id].min_action_delay = static_cast<std::uint8_t>(id + 1);
-    VS::Battle::Ai::actorAiStates[id] = &states[id];
-  }
-  VS::Battle::Ai::actorAiStates[3] = nullptr;
-
-  VS::Battle::Ai::ResetActorAiReactionDelay(
-      VS::Battle::Ai::BattleActorReactionDelays(), 0);
-  CHECK(states[0].min_action_delay == 1);
-  for (int id = 1; id < 16; ++id) {
+          "[ai][decisions][ai-owned-reaction-delay][issue-540]") {
+  ReactionDelayFixture fixture;
+  VS::Battle::Ai::ActorAiState foreign{};
+  foreign.min_action_delay = 4;
+  VS::Battle::Ai::actorAiStates[3] = &foreign;
+  for (std::size_t id = 0; id < fixture.states.size(); ++id) {
     VS::Battle::Ai::ResetActorAiReactionDelay(
-        VS::Battle::Ai::BattleActorReactionDelays(), id);
-    if (id == 3) {
-      CHECK(states[id].min_action_delay == id + 1);
-    } else {
-      CHECK(states[id].min_action_delay == 30);
+        VS::Battle::Ai::BattleActorReactionDelays(), static_cast<int>(id));
+    if (const auto* state = fixture.states[id]) {
+      CHECK(state->min_action_delay == (id == 0 ? 1 : 30));
     }
   }
-
-  std::copy(saved_states.begin(), saved_states.end(),
-            VS::Battle::Ai::actorAiStates.begin());
+  CHECK(foreign.min_action_delay == 4);
 }
 
 TEST_CASE("AI condition scoring uses the source's signed-halfword weights",
