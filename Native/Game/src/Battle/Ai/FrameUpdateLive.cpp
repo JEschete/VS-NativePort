@@ -39,6 +39,7 @@
 #include "Battle/Ai/RoomAiMap.hpp"
 #include "Battle/Ai/RoomAiMapLive.hpp"
 #include "Battle/Ai/RoomState.hpp"
+#include "Battle/Ai/SceneStateStore.hpp"
 #include "Battle/CombatActionLive.hpp"
 #include "Battle/Damage.hpp"
 #include "Core/Diagnostics.hpp"
@@ -485,7 +486,9 @@ RoomAiState* FrameContext::RoomForMutation() const {
 
 ArenaOrbitState* FrameContext::ArenaForMutation() const {
   if (!arena_orbit || !RoomBindingIsCurrent() ||
-      VS::Battle::Ai::arenaOrbit != *arena_orbit) {
+      VS::Battle::Ai::arenaOrbit != *arena_orbit ||
+      (arena_generation != 0 &&
+       arena_generation != LiveSceneStateStore().ArenaGeneration())) {
     Core::Warnf("ai", "AI mutation lost its captured arena");
     return nullptr;
   }
@@ -940,6 +943,11 @@ int CaptureLiveActorAiQueryInputs(FrameContext& frame) {
   frame.planning_actors = CaptureLiveFramePlanningActors();
   frame.action_queue = CaptureLiveActionQueueInputs();
   frame.arena_orbit = VS::Battle::Ai::arenaOrbit;
+  const auto& scene = LiveSceneStateStore();
+  frame.arena_generation =
+      scene.Arena() != nullptr && scene.Arena() == *frame.arena_orbit
+          ? scene.ArenaGeneration()
+          : 0;
   CaptureLiveEngagedListInputs(frame);
   frame.roomBounds = window.room_bounds;
   return static_cast<int>(frame.roomBounds);

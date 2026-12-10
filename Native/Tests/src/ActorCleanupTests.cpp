@@ -31,6 +31,7 @@
 #include "Battle/Ai/Movement.hpp"
 #include "Battle/Ai/Navigation.hpp"
 #include "Battle/Ai/OrbitingBoss.hpp"
+#include "Battle/Ai/SceneStateStore.hpp"
 #include "Battle/Damage.hpp"
 #include "Battle/Feedback.hpp"
 #include "Core/Memory/HeapLive.hpp"
@@ -135,6 +136,16 @@ struct CleanupFixture {
         VS::Battle::Ai::ActorAiTeardown::kActorRemoval);
   }
 
+  static VS::Battle::Ai::ActorAiState* AllocateRoute(
+      VS::Battle::Ai::ActorAiState& parent) {
+    const auto allocated = VS::Battle::Ai::LiveSceneStateStore().CreateOverride(
+        parent, VS::Actors::CaptureLiveActorAiBindingForState(&parent));
+    REQUIRE(allocated.has_value());
+    if (!allocated) return nullptr;
+    parent.native_pointer_18c = *allocated;
+    return *allocated;
+  }
+
   void CaptureCleanupInputs() {
     frame.room =
         VS::Battle::Ai::CaptureFrameRoomInputs(VS::Battle::Ai::roomAiState);
@@ -202,8 +213,6 @@ VS::Battle::Ai::ActorAiState* ApplySubTypeSettings(CleanupFixture& fixture,
 
 // Frees the orbit and the three states ApplySubTypeSettings allocated.
 void ReleaseSubTypeSettings(CleanupFixture& fixture) {
-  VS::Core::Memory::FreeLiveFromLowEnd(VS::Battle::Ai::arenaOrbit);
-  VS::Battle::Ai::arenaOrbit = nullptr;
   VS::Battle::Ai::FreeLiveActorAiState(&fixture.actors[2]);
   VS::Battle::Ai::FreeLiveActorAiState(&fixture.actors[1]);
   fixture.RetireState(0);
@@ -285,14 +294,17 @@ TEST_CASE(
     "[ai][cleanup]") {
   CleanupFixture fixture;
   auto* state = fixture.AllocateState(1);
-  void* route = VS::Core::Memory::AllocateLiveFromHighEnd(512);
+  auto* route = fixture.AllocateRoute(*state);
   REQUIRE(route != nullptr);
   state->native_pointer_18c = route;
-  const auto allocated = VS::Core::Memory::GameHeap().FreeUnits();
+  const auto binding =
+      VS::Battle::Ai::LiveSceneStateStore().CaptureOverride(route);
+  REQUIRE(binding.has_value());
+  if (!binding) return;
   CHECK(reinterpret_cast<uintptr_t>(route) > 0xFFFFFFFFu);
   VS::Battle::Ai::FreeLiveActorNavigationOverride(2);
   CHECK(state->native_pointer_18c == nullptr);
-  CHECK(VS::Core::Memory::GameHeap().FreeUnits() > allocated);
+  CHECK_FALSE(VS::Battle::Ai::LiveSceneStateStore().ResolveOverride(*binding));
   VS::Battle::Ai::FreeLiveActorNavigationOverride(2);
   VS::Battle::Ai::FreeLiveActorAiState(&fixture.actors[1]);
   CHECK(VS::Core::Memory::GameHeap().Empty());
@@ -391,7 +403,7 @@ TEST_CASE("AI teardown releases its own state and preserves a foreign slot",
   CleanupFixture fixture;
   const auto empty_units = VS::Core::Memory::GameHeap().FreeUnits();
   auto* removed = fixture.AllocateState(1);
-  void* route = VS::Core::Memory::AllocateLiveFromHighEnd(128);
+  auto* route = fixture.AllocateRoute(*removed);
   REQUIRE(route != nullptr);
   removed->native_pointer_18c = route;
   const auto before_peer = VS::Core::Memory::GameHeap().FreeUnits();
@@ -416,7 +428,7 @@ TEST_CASE("AI teardown preserves the original Ashley state lifetime",
           "[ai][cleanup]") {
   CleanupFixture fixture;
   auto* state = fixture.AllocateState(0);
-  state->native_pointer_18c = VS::Core::Memory::AllocateLiveFromHighEnd(128);
+  fixture.AllocateRoute(*state);
   REQUIRE(state->native_pointer_18c != nullptr);
   VS::Battle::Ai::FreeLiveActorAiState(&fixture.actors[0]);
   CHECK(VS::Battle::Ai::actorAiStates[0] == state);
@@ -437,7 +449,7 @@ TEST_CASE("Actor destruction retires AI even after the room map is gone",
   auto& actor = fixture.actors[index];
   actor.room_spawn_index = 0x80;
   auto* state = fixture.AllocateState(index);
-  void* route = VS::Core::Memory::AllocateLiveFromHighEnd(128);
+  auto* route = fixture.AllocateRoute(*state);
   REQUIRE(route != nullptr);
   state->native_pointer_18c = route;
   const auto slot = static_cast<std::size_t>(actor.id);
@@ -452,13 +464,6 @@ TEST_CASE("Actor destruction retires AI even after the room map is gone",
 
   CHECK(VS::Actors::RemoveLiveActorAtSlot(static_cast<unsigned>(slot), 0) == 1);
   CheckDestroyedActor(fixture.frame, slot, owner);
-  if (VS::Battle::Ai::actorAiStates[slot] != nullptr) {
-    if (state->native_pointer_18c != nullptr) {
-      VS::Core::Memory::FreeLiveFromHighEnd(route);
-    }
-    state->native_pointer_18c = nullptr;
-    fixture.RetireState(index);
-  }
 }
 
 TEST_CASE("An actor cannot finalize while its AI allocation remains",
@@ -491,7 +496,9 @@ TEST_CASE("AI orbit construction clears reused storage and sets its cooldown",
   VS::Core::Memory::FreeLiveFromLowEnd(dirty);
   VS::Battle::Ai::AllocateLiveOrbitingBossState(supplied ? &input : nullptr);
   REQUIRE(VS::Battle::Ai::arenaOrbit != nullptr);
-  CHECK(static_cast<void*>(VS::Battle::Ai::arenaOrbit) == dirty);
+  CHECK_FALSE(
+      VS::Core::Memory::LivePayloadContaining(VS::Battle::Ai::arenaOrbit)
+          .has_value());
   std::array<unsigned char, sizeof(VS::Battle::Ai::ArenaOrbitState)> actual{};
   std::memcpy(actual.data(), VS::Battle::Ai::arenaOrbit, actual.size());
   auto expected = decltype(actual){};
@@ -501,8 +508,8 @@ TEST_CASE("AI orbit construction clears reused storage and sets its cooldown",
   std::array<unsigned char, sizeof(input)> after{};
   std::memcpy(after.data(), &input, after.size());
   CHECK(after == before);
-  CHECK_FALSE(VS::Core::Memory::GameHeap().Empty());
-  VS::Core::Memory::FreeLiveFromLowEnd(VS::Battle::Ai::arenaOrbit);
+  CHECK(VS::Core::Memory::GameHeap().Empty());
+  VS::Battle::Ai::LiveSceneStateStore().ReleaseArena();
   VS::Battle::Ai::arenaOrbit = nullptr;
   CHECK(VS::Core::Memory::GameHeap().Empty());
 }
@@ -525,6 +532,22 @@ TEST_CASE("AI settings allocate the orbit state for orbiting boss sub-types",
   CHECK(VS::Battle::Ai::actorAiStates[2] == nullptr);
   CHECK(VS::Battle::Ai::actorAiStates[5] == nullptr);
   CHECK(VS::Core::Memory::GameHeap().Empty());
+}
+
+TEST_CASE("Owned arena bindings reject a retired generation",
+          "[ai][orbit-state][scene-ai-owner][issue-540]") {
+  CleanupFixture fixture;
+  VS::Battle::Ai::AllocateLiveOrbitingBossState(nullptr);
+  VS::Battle::Ai::FrameContext frame;
+  VS::Battle::Ai::CaptureLiveActorAiQueryInputs(frame);
+  CHECK(frame.ArenaForMutation() == VS::Battle::Ai::arenaOrbit);
+  VS::Battle::Ai::LiveSceneStateStore().ReleaseArena();
+  VS::Battle::Ai::AllocateLiveOrbitingBossState(nullptr);
+  // Even a current pointer cannot revive a retired generation.
+  frame.arena_orbit = VS::Battle::Ai::arenaOrbit;
+  CHECK(frame.ArenaForMutation() == nullptr);
+  VS::Battle::Ai::CaptureLiveActorAiQueryInputs(frame);
+  CHECK(frame.ArenaForMutation() == VS::Battle::Ai::arenaOrbit);
 }
 
 TEST_CASE("AI special orbit teardown releases reconstructed ownership once",
@@ -818,7 +841,7 @@ TEST_CASE("AI retirement follows allocation ownership after kind changes",
   auto* removed = fixture.AllocateState(1);
   auto* peer = fixture.AllocateState(2);
   peer->linked_actor = 2;
-  removed->native_pointer_18c = VS::Core::Memory::AllocateLiveFromHighEnd(128);
+  fixture.AllocateRoute(*removed);
   REQUIRE(removed->native_pointer_18c != nullptr);
   REQUIRE(VS::Battle::Ai::TryEngageLiveActor(removed));
   fixture.frame.actors[2] = removed;
@@ -839,7 +862,7 @@ TEST_CASE(
   const auto kind = GENERATE(0, 1, 4, 0x10);
   CleanupFixture fixture;
   auto* state = fixture.AllocateState(0);
-  state->native_pointer_18c = VS::Core::Memory::AllocateLiveFromHighEnd(128);
+  fixture.AllocateRoute(*state);
   REQUIRE(state->native_pointer_18c != nullptr);
   fixture.frame.actors[0] = state;
   fixture.actors[0].kind = static_cast<std::uint16_t>(kind);

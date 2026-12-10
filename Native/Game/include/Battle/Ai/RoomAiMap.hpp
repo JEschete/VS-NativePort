@@ -107,7 +107,7 @@ class RoomAiRuntime {
  public:
   virtual ~RoomAiRuntime() = default;
   [[nodiscard]] virtual RoomAiSource CurrentRoom() const = 0;
-  // Stores a complete map before publishing its bindings.
+  // Stores a complete map before publishing its bindings, retiring scene AI.
   virtual void PublishRoomAiMap(const RoomAiGrid& grid) = 0;
   // Settings of the published map, absent while none is published.
   [[nodiscard]] virtual std::optional<RoomAiSettings> PublishedSettings()
@@ -116,7 +116,7 @@ class RoomAiRuntime {
   // terrain heights and route gate availability.
   virtual void RefreshDerivedRoomState() = 0;
   virtual void FreeActorAiStates() = 0;
-  // Frees the published map and clears every binding to it.
+  // Frees the published map and scene AI, clearing their bindings.
   virtual void ReleaseRoomAiMap() = 0;
 };
 

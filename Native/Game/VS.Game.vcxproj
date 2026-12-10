@@ -317,6 +317,7 @@
     <ClCompile Include="src\Battle\Ai\RoomState.cpp">
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
+    <ClCompile Include="src\Battle\Ai\SceneStateStore.cpp" />
     <ClCompile Include="src\Battle\Ai\SpecialTerrain.cpp" />
     <ClCompile Include="src\Battle\Ai\SpecialTerrainLive.cpp">
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
@@ -1899,6 +1900,7 @@
     <ClInclude Include="include\Battle\Ai\RelationsLive.hpp" />
     <ClInclude Include="include\Battle\Ai\RoomAiMap.hpp" />
     <ClInclude Include="include\Battle\Ai\RoomAiMapLive.hpp" />
+    <ClInclude Include="include\Battle\Ai\SceneStateStore.hpp" />
     <ClInclude Include="include\Battle\Ai\SpecialTerrain.hpp" />
     <ClInclude Include="include\Battle\Ai\SpecialTerrainLive.hpp" />
     <ClInclude Include="include\Battle\Ai\TargetApproach.hpp" />

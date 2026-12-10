@@ -4,7 +4,7 @@
 
 Branch: `work/shp-production`. It is intentionally unmerged; the owner will
 authorize merging separately. Latest CI-verified revision:
-`208dc14cff38deb782f575541aa034b7b5980b0e`.
+`09c18750f3350132ef481486568a2266d6049e9c`.
 
 [#541](https://github.com/JEschete/VS-NativePort/issues/541#issuecomment-7580666596)
 is verified and closed. Hit resolution owns scratch and captured
@@ -27,12 +27,20 @@ The [#540 room-owner slice](https://github.com/JEschete/VS-NativePort/issues/540
 is published and CI-verified. Room release and session reset retire captures
 and release the native map without consulting reclaimed game-heap bindings.
 
-Actor AI now has a runtime-owned store keyed by stable actor identity. Creation,
+The [actor-owner slice](https://github.com/JEschete/VS-NativePort/issues/540#issuecomment-7581421117)
+is also published and CI-verified. Creation,
 retirement, handle invalidation and session reset use that owner; room exit
 retains Ashley's state. Borrowed slot views and existing AI-binding generations
-remain. The actor-owner slice passes focused Debug/Release tests; its
-exact-revision CI remains to be confirmed. Arena orbit and navigation overrides
-still use the game heap, and explicit store-bound captures remain open.
+remain.
+
+Arena orbit and navigation overrides now have a scene owner. Override backing
+storage can be reused within a scene, but each use has a distinct generation;
+stale captures and retirement requests cannot reach its successor. Arena
+captures also retain a generation. Room replacement/release and resets retire
+scene storage without freeing borrowed actor records or reading reclaimed
+component links. The scene-owner slice passes focused Debug/Release tests;
+exact-revision CI remains to be confirmed. Explicit store-bound producers and
+global retirement remain open.
 
 The room teardown deliberately retains Ashley's AI state while releasing its
 navigation override. Preserve that distinction when giving room resources and
@@ -46,8 +54,8 @@ native render-target/material submission path is prerequisite work.
 
 ## Next step
 
-Publish the actor-owner slice and confirm exact-revision CI. Continue
-#540 with arena/navigation owners and explicit store-bound capture consumers;
+Publish the scene-owner slice and confirm exact-revision CI. Continue
+#540 with explicit store-bound capture consumers and global retirement;
 run the shared regression/combat gates at that package boundary before closure.
 
 The separate `easy/closures` branch contains #558 and is not an ancestor here.

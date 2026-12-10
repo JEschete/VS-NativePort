@@ -8,7 +8,6 @@
 #include <cstdint>
 #include <cstdlib>
 #include <iterator>
-#include <memory>
 #include <optional>
 #include <span>
 #include <type_traits>
@@ -29,9 +28,9 @@
 #include "Battle/Ai/NavigationPrimitivesLive.hpp"
 #include "Battle/Ai/OrbitingBoss.hpp"
 #include "Battle/Ai/Perception.hpp"
+#include "Battle/Ai/SceneStateStore.hpp"
 #include "Battle/Damage.hpp"
 #include "Core/Diagnostics.hpp"
-#include "Core/Memory/HeapLive.hpp"
 #include "Core/RandomLive.hpp"
 
 namespace VS::Battle::Ai {
@@ -272,9 +271,8 @@ class LiveCleanupHost final : public ActorCleanupHost {
   void FreeNavigationOverride(int actor_id) override {
     VS::Battle::Ai::ActorAiState& state = *StateAt(actor_id);
     auto* route = static_cast<ActorAiState*>(state.native_pointer_18c);
-    state.native_pointer_18c = nullptr;
     RetireLiveNavigationOverrideBinding(route);
-    VS::Core::Memory::FreeLiveFromHighEnd(route);
+    state.native_pointer_18c = nullptr;
   }
   void ClearContactOccupancy(int contact) override {
     ClearLiveAiContactOccupancy(contact);
@@ -321,17 +319,14 @@ class LiveCleanupHost final : public ActorCleanupHost {
   }
   void FreeOrbitingBossState() override {
     VS::Battle::Ai::ArenaOrbitState* orbit = VS::Battle::Ai::arenaOrbit;
+    auto& scene = LiveSceneStateStore();
+    Require(orbit == nullptr || scene.Arena() == orbit,
+            "AI arena retirement requires its owned storage");
     VS::Battle::Ai::arenaOrbit = nullptr;
-    if (orbit != nullptr) VS::Core::Memory::FreeLiveFromLowEnd(orbit);
+    scene.ReleaseArena();
   }
   bool AllocateOrbitingBossState(std::int16_t cooldown) override {
-    void* storage = VS::Core::Memory::AllocateLiveFromLowEnd(
-        sizeof(VS::Battle::Ai::ArenaOrbitState));
-    if (storage == nullptr) return false;
-    VS::Battle::Ai::ArenaOrbitState* orbit = std::construct_at(
-        static_cast<VS::Battle::Ai::ArenaOrbitState*>(storage));
-    orbit->cooldown = cooldown;
-    VS::Battle::Ai::arenaOrbit = orbit;
+    VS::Battle::Ai::arenaOrbit = LiveSceneStateStore().PublishArena(cooldown);
     return true;
   }
 

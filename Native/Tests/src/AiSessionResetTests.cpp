@@ -24,6 +24,7 @@
 #include "Battle/Ai/RoomAiMap.hpp"
 #include "Battle/Ai/RoomAiMapLive.hpp"
 #include "Battle/Ai/RoomState.hpp"
+#include "Battle/Ai/SceneStateStore.hpp"
 #include "Battle/Damage.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Legacy/Psx.hpp"
@@ -102,6 +103,20 @@ VS::Battle::Ai::FrameContext CaptureOwnedActor(VS::Battle::Actor& actor) {
   frame.actors[0] = state;
   frame.actor_bindings[0] = VS::Actors::CaptureLiveActorAiBinding(owner);
   return frame;
+}
+
+VS::Battle::Ai::NavigationOverrideBinding CreateOwnedRoute(
+    VS::Battle::Ai::ActorAiState& parent) {
+  auto& scene = VS::Battle::Ai::LiveSceneStateStore();
+  const auto route = scene.CreateOverride(
+      parent, VS::Actors::CaptureLiveActorAiBindingForState(&parent));
+  REQUIRE(route.has_value());
+  if (!route) return {};
+  parent.native_pointer_18c = *route;
+  const auto binding = scene.CaptureOverride(*route);
+  REQUIRE(binding.has_value());
+  if (!binding) return {};
+  return *binding;
 }
 
 VS::Battle::Ai::FrameContext CapturePublishedRoom() {
@@ -301,6 +316,56 @@ TEST_CASE("AI planner stats capture is independent of the game heap",
     CHECK(stats.current_hp == 1);
   }
   CHECK_FALSE(capture.has_value());
+}
+
+TEST_CASE("Room transitions retire scene storage and retain owned actor AI",
+          "[ai][scene-ai-owner][room-owner][issue-540]") {
+  SessionBindingSnapshot saved;
+  ActorHandleScope actors;
+  PublishedRoomScope room;
+  room.runtime.PublishRoomAiMap({});
+  VS::Battle::Actor actor{};
+  const auto frame = CaptureOwnedActor(actor);
+  auto* state = frame.Actor(0);
+  REQUIRE(state != nullptr);
+  const auto route = CreateOwnedRoute(*state);
+  auto& scene = VS::Battle::Ai::LiveSceneStateStore();
+  VS::Battle::Ai::arenaOrbit = scene.PublishArena(900);
+  SECTION("replacement") { room.runtime.PublishRoomAiMap({}); }
+  SECTION("release") { room.runtime.ReleaseRoomAiMap(); }
+  CHECK(VS::Battle::Ai::LiveActorStateStore().Find(
+            VS::Actors::LiveActorIdentity(&actor)) == state);
+  CHECK(state->native_pointer_18c == nullptr);
+  CHECK_FALSE(scene.ResolveOverride(route));
+  CHECK(scene.Arena() == nullptr);
+  CHECK(VS::Battle::Ai::arenaOrbit == nullptr);
+}
+
+TEST_CASE("Scene AI storage resets without reading reclaimed parent links",
+          "[ai][scene-ai-owner][session-reset][issue-540]") {
+  SessionBindingSnapshot saved;
+  ActorHandleScope actors;
+  VS::Battle::Actor actor{};
+  std::vector<std::byte> arena(0x10000);
+  const VS::Core::Memory::ScopedLiveGameHeap heap(arena);
+  const auto frame = CaptureOwnedActor(actor);
+  auto* state = frame.Actor(0);
+  REQUIRE(state != nullptr);
+  const auto route = CreateOwnedRoute(*state);
+  auto& scene = VS::Battle::Ai::LiveSceneStateStore();
+  VS::Battle::Ai::arenaOrbit = scene.PublishArena(900);
+  state->native_pointer64 =
+      InvalidatedBinding<decltype(state->native_pointer64)>();
+  std::ranges::fill(arena, std::byte{0xEE});
+  VS::Core::Memory::InitializeLiveHeapAt(
+      arena.data(), static_cast<std::uint32_t>(arena.size()));
+  const auto refused = VS::Core::Memory::RefusedLiveHeapRequestCount();
+  VS::Battle::Ai::InvalidateSessionBindings();
+  CHECK_FALSE(scene.ResolveOverride(route));
+  CHECK(scene.Arena() == nullptr);
+  CHECK(frame.Actor(0) == nullptr);
+  CHECK(VS::Core::Memory::RefusedLiveHeapRequestCount() == refused);
+  CHECK(VS::Core::Memory::GameHeap().Empty());
 }
 
 TEST_CASE("Actor AI storage resets after the game heap is reclaimed",

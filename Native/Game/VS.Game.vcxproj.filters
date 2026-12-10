@@ -753,6 +753,9 @@
     <ClInclude Include="src\Battle\Ai\RoomState.hpp">
       <Filter>src\Battle\Ai</Filter>
     </ClInclude>
+    <ClCompile Include="src\Battle\Ai\SceneStateStore.cpp">
+      <Filter>src\Battle\Ai</Filter>
+    </ClCompile>
     <ClCompile Include="src\Battle\Ai\SpecialTerrain.cpp">
       <Filter>src\Battle\Ai</Filter>
     </ClCompile>
@@ -3523,6 +3526,9 @@
       <Filter>include\Battle\Ai</Filter>
     </ClInclude>
     <ClInclude Include="include\Battle\Ai\RoomAiMapLive.hpp">
+      <Filter>include\Battle\Ai</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Battle\Ai\SceneStateStore.hpp">
       <Filter>include\Battle\Ai</Filter>
     </ClInclude>
     <ClInclude Include="include\Battle\Ai\SpecialTerrain.hpp">

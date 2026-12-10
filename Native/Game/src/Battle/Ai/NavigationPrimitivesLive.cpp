@@ -9,7 +9,6 @@
 #include <cstdlib>
 #include <cstring>
 #include <iterator>
-#include <memory>
 #include <optional>
 #include <span>
 
@@ -33,11 +32,11 @@
 #include "Battle/Ai/Perception.hpp"
 #include "Battle/Ai/RoomAiMap.hpp"
 #include "Battle/Ai/RoomAiMapLive.hpp"
+#include "Battle/Ai/SceneStateStore.hpp"
 #include "Battle/Ai/SpecialTerrainLive.hpp"
 #include "Battle/Damage.hpp"
 #include "Core/Diagnostics.hpp"
 #include "Core/FrameTiming.hpp"
-#include "Core/Memory/HeapLive.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Field/LoadedRoom.hpp"
 #include "Field/PlatformPlacementLive.hpp"
@@ -48,29 +47,6 @@ namespace {
 constexpr unsigned kSuspendedActorCommands = 0xC0;
 constexpr unsigned kTileMask = 0xFF;
 constexpr int kTileZShift = 16;
-
-struct OverrideAllocation {
-  ActorAiState* source = nullptr;
-  ActorAiState* parent = nullptr;
-  std::optional<Actors::ActorAiBinding> owner;
-  std::uint64_t generation = 0;
-};
-
-std::array<OverrideAllocation, kNavigationActorSlots> overrideAllocations;
-std::uint64_t overrideGeneration = 0;
-
-void RegisterOverrideAllocation(std::size_t slot, ActorAiState& parent,
-                                ActorAiState* source) {
-  auto& allocation = overrideAllocations.at(slot);
-  Require(allocation.source == nullptr,
-          "AI navigation override already has a tracked allocation");
-  if (++overrideGeneration == 0) ++overrideGeneration;
-  const auto owner = Actors::CaptureLiveActorAiBindingForState(&parent);
-  allocation = {.source = source,
-                .parent = &parent,
-                .owner = owner,
-                .generation = overrideGeneration};
-}
 
 static_assert(std::size(VS::Battle::Ai::actorAiStates) ==
               kNavigationActorSlots);
@@ -220,14 +196,15 @@ class LiveNavigationOverrideHost final : public NavigationOverrideHost {
     UnlinkLiveEngagedActor(state);
   }
   bool AllocateOverride(int actor_id) override {
-    auto* storage = static_cast<VS::Battle::Ai::ActorAiState*>(
-        VS::Core::Memory::AllocateLiveFromHighEnd(
-            sizeof(VS::Battle::Ai::ActorAiState)));
-    if (storage == nullptr) return false;
     auto& parent = ActorState(actor_id);
-    parent.native_pointer_18c = std::construct_at(storage);
-    RegisterOverrideAllocation(static_cast<std::size_t>(actor_id), parent,
-                               storage);
+    const auto storage = LiveSceneStateStore().CreateOverride(
+        parent, Actors::CaptureLiveActorAiBindingForState(&parent));
+    if (!storage) {
+      Core::Warnf("ai", "Navigation allocation refused: %s",
+                  storage.error().c_str());
+      return false;
+    }
+    parent.native_pointer_18c = *storage;
     return true;
   }
   bool CopyOverrideState(int actor_id,
@@ -410,51 +387,39 @@ class LiveScriptedRouteHost final : public LiveFrameWorld<ScriptedRouteHost> {
 
 std::optional<NavigationOverrideBinding> CaptureLiveNavigationOverrideBinding(
     const ActorAiState* source) {
-  if (source == nullptr) return std::nullopt;
-  for (std::size_t slot = 0; slot < overrideAllocations.size(); ++slot) {
-    const auto& allocation = overrideAllocations[slot];
-    if (allocation.source == source) {
-      return NavigationOverrideBinding{slot, allocation.generation,
-                                       allocation.parent};
-    }
-  }
-  return std::nullopt;
+  return LiveSceneStateStore().CaptureOverride(source);
 }
 
 ActorAiState* ResolveLiveNavigationOverrideBinding(
     const NavigationOverrideBinding& binding) {
-  if (binding.slot >= overrideAllocations.size()) {
-    Core::Warnf("ai", "AI navigation override binding has an invalid slot");
-    return nullptr;
-  }
-  const auto& allocation = overrideAllocations[binding.slot];
-  if (allocation.source == nullptr ||
-      allocation.generation != binding.generation ||
-      allocation.parent != binding.parent ||
-      (allocation.owner && Actors::ResolveLiveActorAiBinding(
-                               *allocation.owner) != allocation.parent)) {
+  const auto allocation = LiveSceneStateStore().ResolveOverride(binding);
+  if (!allocation || (allocation->owner &&
+                      Actors::ResolveLiveActorAiBinding(*allocation->owner) !=
+                          allocation->parent)) {
     Core::Debugf("ai", "AI navigation override allocation has retired");
     return nullptr;
   }
-  if (allocation.parent->native_pointer_18c != allocation.source) {
+  if (allocation->parent->native_pointer_18c != allocation->source) {
     Core::Warnf("ai", "AI navigation override lost its parent binding");
     return nullptr;
   }
-  return allocation.source;
+  return allocation->source;
 }
 
 void RetireLiveNavigationOverrideBinding(const ActorAiState* source) {
   if (source == nullptr) return;
-  for (auto& allocation : overrideAllocations) {
-    if (allocation.source == source) {
-      allocation = {};
-      return;
-    }
+  auto& scene = LiveSceneStateStore();
+  const auto binding = scene.CaptureOverride(source);
+  Require(binding.has_value(),
+          "AI navigation retirement requires its owned storage");
+  if (binding) {
+    Require(scene.RetireOverride(*binding),
+            "AI navigation retirement lost its storage generation");
   }
 }
 
 void InvalidateLiveNavigationOverrideBindings() {
-  overrideAllocations.fill({});
+  LiveSceneStateStore().ClearOverrides();
 }
 
 void ReserveLiveAiDestinationTile(int x, int z) {

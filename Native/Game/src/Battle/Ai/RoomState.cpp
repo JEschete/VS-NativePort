@@ -30,6 +30,7 @@
 #include "Battle/Ai/ReactionDelay.hpp"
 #include "Battle/Ai/RoomAiMap.hpp"
 #include "Battle/Ai/RoomAiMapLive.hpp"
+#include "Battle/Ai/SceneStateStore.hpp"
 #include "Battle/Damage.hpp"
 #include "Content/RoomNavigation.hpp"
 #include "Core/Diagnostics.hpp"
@@ -163,6 +164,7 @@ class BattleRuntime final : public VS::Battle::Ai::RoomAiRuntime {
       }
     }
     ClearFrameContinuation();
+    VS::Battle::Ai::ResetLiveSceneStateStore();
     storage_ = std::move(storage);
     VS::Battle::Ai::roomAiState = &storage_->state;
     VS::Battle::Ai::tileFlagMap = storage_->flags;
@@ -208,6 +210,7 @@ class BattleRuntime final : public VS::Battle::Ai::RoomAiRuntime {
 
   void ReleaseRoomAiMap() override {
     ClearRoomAiBindings();
+    VS::Battle::Ai::ResetLiveSceneStateStore();
     storage_.reset();
   }
 
@@ -219,8 +222,13 @@ class BattleRuntime final : public VS::Battle::Ai::RoomAiRuntime {
     return actor_states_;
   }
 
+  [[nodiscard]] VS::Battle::Ai::SceneStateStore& SceneStates() noexcept {
+    return scene_states_;
+  }
+
  private:
   VS::Battle::Ai::ActorStateStore actor_states_;
+  VS::Battle::Ai::SceneStateStore scene_states_;
   std::unique_ptr<RoomAiStorage> storage_;
   VS::Battle::Ai::FrameContinuation continuation_{.room_generation = 1};
   std::optional<VS::Battle::Ai::RoomAiTables> tables_;
@@ -259,6 +267,10 @@ VS::Battle::Ai::RoomAiRuntime& VS::Battle::Ai::BattleRoomAiRuntime() {
 
 VS::Battle::Ai::ActorStateStore& VS::Battle::Ai::LiveActorStateStore() {
   return Runtime().ActorStates();
+}
+
+VS::Battle::Ai::SceneStateStore& VS::Battle::Ai::LiveSceneStateStore() {
+  return Runtime().SceneStates();
 }
 
 std::optional<VS::Battle::Ai::RoomAiTables>&

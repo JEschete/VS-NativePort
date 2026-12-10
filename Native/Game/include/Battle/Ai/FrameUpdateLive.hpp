@@ -290,6 +290,8 @@ struct FrameContext : FrameWork {
       action_queue{std::unexpect, "action queue was not captured"};
   // The orbiting boss's arena state; an engaged nullptr is a room without one.
   std::optional<ArenaOrbitState*> arena_orbit;
+  // Zero for caller-managed arena records.
+  std::uint64_t arena_generation = 0;
   FrameActors actor_inputs{};
   FrameGeometries actor_geometry{};
   FrameRosterCapture roster{std::unexpect, "roster was not captured"};

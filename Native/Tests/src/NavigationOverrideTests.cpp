@@ -28,6 +28,7 @@
 #include "Battle/Ai/Navigation.hpp"
 #include "Battle/Ai/NavigationPrimitivesLive.hpp"
 #include "Battle/Ai/RoomAiMapLive.hpp"
+#include "Battle/Ai/SceneStateStore.hpp"
 #include "Battle/Damage.hpp"
 #include "Battle/Feedback.hpp"
 #include "Content/ModuleData.hpp"
@@ -174,11 +175,11 @@ struct ScriptedOverrideFixture : NavigationOverrideFixture {
   }
 
   ~ScriptedOverrideFixture() {
-    VS::Actors::ResetLiveActorHandles();
     if (source.native_pointer_18c != nullptr) {
       VS::Battle::Ai::RetireLiveNavigationOverrideBinding(ActiveRoute());
-      VS::Core::Memory::FreeLiveFromHighEnd(source.native_pointer_18c);
+      source.native_pointer_18c = nullptr;
     }
+    VS::Actors::ResetLiveActorHandles();
     std::ranges::copy(saved_actors, VS::Battle::actors.begin());
     std::ranges::copy(saved_markers, VS::Battle::actorMarkers.begin());
     std::ranges::copy(saved_directions,
@@ -197,11 +198,11 @@ struct ScriptedOverrideFixture : NavigationOverrideFixture {
   }
 
   void AllocateCopiedRoute(unsigned target) {
-    auto* record = static_cast<VS::Battle::Ai::ActorAiState*>(
-        VS::Core::Memory::AllocateLiveFromHighEnd(
-            sizeof(VS::Battle::Ai::ActorAiState)));
-    REQUIRE(record != nullptr);
-    std::construct_at(record);
+    const auto allocated = VS::Battle::Ai::LiveSceneStateStore().CreateOverride(
+        source, VS::Actors::CaptureLiveActorAiBindingForState(&source));
+    REQUIRE(allocated.has_value());
+    if (!allocated) return;
+    auto* record = *allocated;
     source.native_pointer_18c = record;
     VS::Battle::Ai::CopyLiveActorNavigationOverrideState(1, record);
     record->scripted_target_xz = target;
@@ -777,9 +778,8 @@ TEST_CASE("Production scripted path request allocates a complete native route",
   VS::Actors::BeginLiveScriptedActorPath(1, &target);
   auto* route = fixture.ActiveRoute();
   REQUIRE(route != nullptr);
-  const auto capacity = VS::Core::Memory::LivePayloadCapacity(route);
-  REQUIRE(capacity.has_value());
-  CHECK(*capacity >= sizeof(*route));
+  CHECK_FALSE(VS::Core::Memory::LivePayloadContaining(route).has_value());
+  CHECK(VS::Core::Memory::GameHeap().Empty());
   CHECK(route->actor_id == 1);
   CHECK(route->scripted_target_xz == (1200u | (1300u << 16)));
   CHECK(route->native_pointer_18c == route);
@@ -851,6 +851,10 @@ TEST_CASE("Scripted source bindings reject a reused override allocation",
   VS::Battle::Ai::CaptureLiveActorAiQueryInputs(frame);
   auto* first = fixture.ActiveRoute();
   VS::Battle::Ai::FrameActorBinding captured(frame, first);
+  const auto binding =
+      VS::Battle::Ai::LiveSceneStateStore().CaptureOverride(first);
+  REQUIRE(binding.has_value());
+  if (!binding) return;
   const auto probe = [&](auto* route) {
     return VS::Battle::Ai::LiveCardinalPassabilityMask(
         frame, reinterpret_cast<VS::Battle::Ai::MovementPathView*>(route),
@@ -863,6 +867,7 @@ TEST_CASE("Scripted source bindings reject a reused override allocation",
   VS::Battle::Ai::SetLiveActorNavigationOverride(1, 1400, 1500);
   auto* second = fixture.ActiveRoute();
   REQUIRE(second == first);
+  CHECK_FALSE(VS::Battle::Ai::LiveSceneStateStore().RetireOverride(*binding));
   CHECK(captured.Get() == nullptr);
   CHECK(probe(second) == 15);
 }

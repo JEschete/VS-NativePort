@@ -6,6 +6,7 @@
 #include <optional>
 
 #include "Battle/Ai/NavigationPrimitives.hpp"
+#include "Battle/Ai/SceneStateStore.hpp"
 
 namespace VS::Battle::Ai {
 struct FrameContext;
@@ -20,19 +21,13 @@ struct GimmickInstance;
 // (NavigationPrimitives.cpp). Each aborts with a diagnostic when the typed
 // routine refuses its input; the original read or wrote past its tables.
 namespace VS::Battle::Ai {
-struct NavigationOverrideBinding {
-  std::size_t slot = 0;
-  std::uint64_t generation = 0;
-  ActorAiState* parent = nullptr;
-};
-
 [[nodiscard]] std::optional<NavigationOverrideBinding>
 CaptureLiveNavigationOverrideBinding(const ActorAiState* source);
 [[nodiscard]] ActorAiState* ResolveLiveNavigationOverrideBinding(
     const NavigationOverrideBinding& binding);
-// Forgets tracked ownership only; caller-managed routes have no registration.
+// Releases native storage; caller-managed query sources cannot be retired here.
 void RetireLiveNavigationOverrideBinding(const ActorAiState* source);
-// The arena is gone; never read the old allocations.
+// Retires all scene-owned routes without reading their former parent bindings.
 void InvalidateLiveNavigationOverrideBindings();
 
 void ReserveLiveAiDestinationTile(int x, int z);
