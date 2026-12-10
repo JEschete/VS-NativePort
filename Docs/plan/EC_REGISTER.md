@@ -160,7 +160,8 @@ for splashes without changing shared registers. Particle centres and velocity
 leads share a captured per-particle view/projection, with explicit world transforms
 for ground culling. Analyze grids capture their frame or effect view and projection.
 Ring/surface services and particle-set renderers own independent projection snapshots;
-their actor transforms preserve scratch outputs without shared-register writes
+their actor transforms preserve scratch outputs without shared-register writes.
+Five- and nine-sample trail hosts capture their selected view and projection independently
 ([#495](https://github.com/JEschete/VS-NativePort/issues/495)). Shared projection producers
 and gameplay-loop register loads for remaining consumers are still migration debt.
 

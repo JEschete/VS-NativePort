@@ -4,7 +4,7 @@
 
 Branch: `work/shp-production`. It is intentionally unmerged; the owner will
 authorize merging separately. CI-verified base of the current projection checkpoint:
-`d2ea274c64e0ef6d3134a13a5b0228ac1ef2d01f`.
+`8bd05259edcc631be4f6a4dc9ac53536d2e42d0b`.
 
 The [hit-resolution ownership work (#541)](https://github.com/JEschete/VS-NativePort/issues/541#issuecomment-7580666596)
 and [AI runtime ownership work (#540)](https://github.com/JEschete/VS-NativePort/issues/540#issuecomment-7589130629)
@@ -24,20 +24,21 @@ bounds fallback are gone. The importer retains only its file-offset rule.
 
 ## Work in progress
 
-The [Analyze-grid checkpoint of #495](https://github.com/JEschete/VS-NativePort/issues/495#issuecomment-7597468291)
-is published and CI-verified, following the particle-render, weather, minimap, moving-platform shadow,
-effect-transform and camera/dialog checkpoints.
+The [shared-template checkpoint of #495](https://github.com/JEschete/VS-NativePort/issues/495#issuecomment-7597847787)
+is published and CI-verified, following the Analyze-grid, particle-render, weather,
+minimap, moving-platform shadow, effect-transform and camera/dialog checkpoints.
 
-The shared-template slice gives ring/surface services and particle-set renderers
-independent view/projection snapshots and removes the stateful `ProjectPoint`
-helper. Actor transforms retain their scratch outputs and padding without register
-writes. Local verification is complete; publication and exact-revision CI remain.
+The five-/nine-sample trail slice captures each draw's selected view and projection,
+retaining ribbon geometry, depth, animation and invalid-transform refusals without
+changing independent register state. Local verification is complete; publication
+and exact-revision CI remain.
 
 ## Next step
 
-Publish the verified shared-template checkpoint, confirm
+Publish the verified trail-template checkpoint, confirm
 exact-revision CI and post its evidence. Continue with the remaining #495 effect
-and menu consumers. The particle emitter's
+and menu consumers. Bone trails' registered segment entry inherits a view and needs
+a coordinated contract migration. The particle emitter's
 rotation handoff needs a coordinated workspace and registered-spawn-entry migration,
 not an isolated register-write deletion. This slice alone does not retire EC-03.
 Do not merge this branch.

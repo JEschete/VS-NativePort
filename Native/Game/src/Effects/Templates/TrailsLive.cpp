@@ -15,6 +15,8 @@
 #include "Core/Gte.hpp"
 #include "Core/Log.hpp"
 #include "Core/Math/InterpolationLive.hpp"
+#include "Core/Math/MatrixLive.hpp"
+#include "Core/Math/Projection.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Core/RandomLive.hpp"
 #include "Effects/CurvesLive.hpp"
@@ -42,17 +44,8 @@
 #include "Render/UiPacketsLive.hpp"
 #include "Render/UiPrimitives.hpp"
 
-// GTE callers share this using list; it is not copy/paste to extract.
-// jscpd:ignore-start
-using VS::Core::Gte::LoadV0;
 using VS::Core::Gte::MATRIX;
-using VS::Core::Gte::Rtps;
-using VS::Core::Gte::SetRotMatrix;
-using VS::Core::Gte::SetTransMatrix;
-using VS::Core::Gte::StoreSxy2;
-using VS::Core::Gte::StoreSz3Otz;
 using VS::Core::Gte::SVECTOR;
-// jscpd:ignore-end
 
 using VS::Legacy::GpuHandle;
 
@@ -370,6 +363,8 @@ class LiveTrailHost final : public BasicTrailHost<History> {
   const LiveParticleDefinition& definition_;
   LiveEffectInstance& instance_;
   EmitterContext context_;
+  math::Transform3 transform_{};
+  math::PerspectiveProjection projection_{};
 };
 
 // Curve 0 is the original sampler's constant 0 and reads no package. A curve
@@ -433,17 +428,15 @@ std::optional<Vec3> LiveTrailHost<History>::AttractionTranslation() {
 // (the effect transform's view, or the frame's view matrix).
 template <std::size_t History>
 bool LiveTrailHost<History>::BeginProjection(bool effect_view) {
-  if (!effect_view) {
-    Render::LoadLiveFrameViewMatrix();
-    return true;
+  const MATRIX* view = &Render::FrameScratchpad().view_matrix;
+  if (effect_view) {
+    const LiveTransformSlot* transform =
+        Transform(definition_.transform_index, "view");
+    if (transform == nullptr) return false;
+    view = &transform->view;
   }
-  const LiveTransformSlot* transform =
-      Transform(definition_.transform_index, "view");
-  if (transform == nullptr) {
-    return false;
-  }
-  SetRotMatrix(&transform->view);
-  SetTransMatrix(&transform->view);
+  transform_ = math::TransformOf(*view);
+  projection_ = Core::Gte::SharedProjection();
   return true;
 }
 
@@ -451,15 +444,10 @@ template <std::size_t History>
 RingProjection LiveTrailHost<History>::Project(TrailPoint point) {
   SVECTOR sample{};
   StorePoint(sample, point);
-  LoadV0(&sample);
-  Rtps();
-  std::array<VS::Core::Gte::Word, 2> stored{};
-  StoreSxy2(&stored[0]);
-  StoreSz3Otz(&stored[1]);
-  RingProjection projection;
-  projection.screen = static_cast<std::uint32_t>(stored[0]);
-  projection.depth = static_cast<std::int32_t>(stored[1]);
-  return projection;
+  const auto projected =
+      math::ProjectVertex(transform_, projection_, math::PositionOf(sample));
+  return {static_cast<std::uint32_t>(projected.PackedScreen()),
+          projected.QuarterDepth()};
 }
 
 template <std::size_t History>

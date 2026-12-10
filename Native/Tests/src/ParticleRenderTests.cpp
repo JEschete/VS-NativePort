@@ -1484,12 +1484,20 @@ void InitializeTrailRenderHistory(std::array<Trail, 2>& trails,
 
 void CheckTrailReferenceRenderState(
     const VS::Effects::LiveParticleTextureAnimation& animation,
-    const ParticleFixture& fixture, const std::uint32_t* end) {
+    const ParticleFixture& fixture, const std::uint32_t* end,
+    int frame_timer = 8) {
   CHECK(animation.cursor == 4);
-  CHECK(animation.frame_timer == 8);
+  CHECK(animation.frame_timer == frame_timer);
   CHECK(VS::Render::FrameScratchpad().primitive_cursor == end);
   CHECK(fixture.storage.front() == 0xDEADBEEF);
   CHECK(fixture.storage.back() == 0xDEADBEEF);
+}
+
+void CheckTrailRefusedRenderState(
+    const VS::Effects::LiveParticleTextureAnimation& animation,
+    const std::uint32_t* begin) {
+  CHECK(animation.cursor == 0);
+  CHECK(VS::Render::FrameScratchpad().primitive_cursor == begin);
 }
 
 template <class Trail, class Packet, class ReadQuad>
@@ -1523,6 +1531,7 @@ void CheckTrailReferenceRendering(
   const bool attached = GENERATE(false, true);
   const bool clipped = GENERATE(false, true);
   const bool at_boundary = GENERATE(false, true);
+  const bool invalid_view = GENERATE(false, true);
   const auto count = GENERATE_COPY(std::size_t{1}, std::size_t{2}, kSamples);
   const auto current = GENERATE_COPY(std::size_t{0}, kSamples - 1);
   ParticleFixture fixture;
@@ -1536,7 +1545,7 @@ void CheckTrailReferenceRendering(
   }
   VS::Effects::LiveParticleDefinition definition{};
   definition.vector_ranges[4][0] = definition.vector_ranges[4][1] = 8;
-  definition.transform_index = 1;
+  definition.transform_index = invalid_view ? 16 : 1;
   VS::Effects::LiveParticleEmitterScratch scratch{};
   scratch.flags = attached ? 0x20000 : 0;
   VS::Render::FrameScratchpad().view_matrix.t[0] = -64;
@@ -1549,7 +1558,13 @@ void CheckTrailReferenceRendering(
   auto* begin = fixture.storage.data() + 1;
   if (at_boundary) begin += 0x8000 - packets * kPacketWords;
   VS::Render::FrameScratchpad().primitive_cursor = begin;
+  const ParticleProjectionProbe independent;
   render(&definition, &scratch, &fixture.instance, &state);
+  independent.Check();
+  if (attached && invalid_view) {
+    CheckTrailRefusedRenderState(animation, begin);
+    return;
+  }
   CheckTrailReferenceRenderState(
       animation, fixture, begin + (clipped ? 0 : packets * kPacketWords));
   if (clipped || count == 1) return;
@@ -1561,11 +1576,24 @@ void CheckTrailReferenceRendering(
   const auto* last = begin + (packets - 1) * kPacketWords;
   CHECK((fixture.ordering[16 + 256] & 0xFFFFFF) ==
         (GpuHandle(last) & 0xFFFFFF));
+  VS::Render::FrameScratchpad().view_matrix.t[0] = -128;
+  fixture.instance.transforms[1].view.t[0] = 256;
+  VS::Render::FrameScratchpad().primitive_cursor = begin;
+  ClearOTagR(fixture.ordering.data(),
+             static_cast<int>(fixture.ordering.size()));
+  const ParticleProjectionProbe repeated;
+  render(&definition, &scratch, &fixture.instance, &state);
+  repeated.Check();
+  CheckTrailReferenceRenderState(animation, fixture,
+                                 begin + packets * kPacketWords, 6);
+  CheckTrailReferencePackets<Trail, Packet>(begin, trails.size(), count,
+                                            attached ? 224 : 128, read_quad);
 }
 }  // namespace
 
-TEST_CASE("Five-sample trail ribbons retain source geometry and render spaces",
-          "[effects][trails][reference][trail-render]") {
+TEST_CASE(
+    "Five-sample trail ribbons retain source geometry and render spaces",
+    "[effects][trails][reference][trail-render][trail-explicit-projection]") {
   VS::Effects::LiveTrailState state{};
   state.trail_count = 2;
   CheckTrailReferenceRendering<VS::Effects::LiveTrail,
@@ -1575,8 +1603,9 @@ TEST_CASE("Five-sample trail ribbons retain source geometry and render spaces",
       [](const auto& packet) -> const POLY_GT4& { return packet.opaque4; });
 }
 
-TEST_CASE("Nine-sample trail ribbons retain source geometry and render spaces",
-          "[effects][trails][reference][trail-render]") {
+TEST_CASE(
+    "Nine-sample trail ribbons retain source geometry and render spaces",
+    "[effects][trails][reference][trail-render][trail-explicit-projection]") {
   VS::Effects::LiveTrailNineState state{};
   state.trail_count = 2;
   CheckTrailReferenceRendering<VS::Effects::LiveTrail9,
