@@ -485,14 +485,20 @@ RoomAiState* FrameContext::RoomForMutation() const {
 }
 
 ArenaOrbitState* FrameContext::ArenaForMutation() const {
-  if (!arena_orbit || !RoomBindingIsCurrent() ||
-      VS::Battle::Ai::arenaOrbit != *arena_orbit ||
-      (arena_generation != 0 &&
-       arena_generation != LiveSceneStateStore().ArenaGeneration())) {
+  if (!arena_orbit || !RoomBindingIsCurrent() || arena_source == nullptr ||
+      arena_source->Arena() != *arena_orbit ||
+      arena_generation != arena_source->ArenaGeneration()) {
     Core::Warnf("ai", "AI mutation lost its captured arena");
     return nullptr;
   }
   return *arena_orbit;
+}
+
+void CaptureFrameArenaInputs(FrameContext& frame,
+                             const SceneStateStore& scene) {
+  frame.arena_orbit = scene.Arena();
+  frame.arena_source = &scene;
+  frame.arena_generation = scene.ArenaGeneration();
 }
 
 std::uint16_t FrameContext::TileFlagsAt(int x, int z) const {
@@ -942,12 +948,7 @@ int CaptureLiveActorAiQueryInputs(FrameContext& frame) {
   frame.roster = CaptureLiveFrameRoster();
   frame.planning_actors = CaptureLiveFramePlanningActors();
   frame.action_queue = CaptureLiveActionQueueInputs();
-  frame.arena_orbit = VS::Battle::Ai::arenaOrbit;
-  const auto& scene = LiveSceneStateStore();
-  frame.arena_generation =
-      scene.Arena() != nullptr && scene.Arena() == *frame.arena_orbit
-          ? scene.ArenaGeneration()
-          : 0;
+  CaptureFrameArenaInputs(frame, LiveSceneStateStore());
   CaptureLiveEngagedListInputs(frame);
   frame.roomBounds = window.room_bounds;
   return static_cast<int>(frame.roomBounds);

@@ -307,7 +307,6 @@ void VS::Battle::Ai::InvalidateSessionBindings(void) {
   VS::Battle::Ai::actorAiStates.fill(nullptr);
   VS::Battle::Ai::attributeActorMask = 0;
   VS::Battle::Ai::secondPerceptionTarget = 0;
-  VS::Battle::Ai::arenaOrbit = nullptr;
   VS::Battle::Ai::candidateEngagedThisUpdate = 0;
   VS::Core::Debugf("ai.lifecycle",
                    "invalidated AI bindings after game-arena reset");

@@ -50,7 +50,6 @@ struct SessionBindingSnapshot {
       VS::Battle::Ai::specialTerrainHeights;
   std::optional<VS::Battle::Ai::RoomAiTables> tables =
       VS::Battle::Ai::LiveRoomAiTables();
-  decltype(VS::Battle::Ai::arenaOrbit) orbit = VS::Battle::Ai::arenaOrbit;
   int mask = VS::Battle::Ai::attributeActorMask;
   int target = VS::Battle::Ai::secondPerceptionTarget;
   int engaged = VS::Battle::Ai::candidateEngagedThisUpdate;
@@ -70,7 +69,6 @@ struct SessionBindingSnapshot {
     VS::Battle::Ai::tileFlagMap = flags;
     VS::Battle::Ai::specialTerrainHeights = heights;
     VS::Battle::Ai::LiveRoomAiTables() = std::move(tables);
-    VS::Battle::Ai::arenaOrbit = orbit;
     VS::Battle::Ai::attributeActorMask = mask;
     VS::Battle::Ai::secondPerceptionTarget = target;
     VS::Battle::Ai::candidateEngagedThisUpdate = engaged;
@@ -142,9 +140,8 @@ void SeedInvalidatedRoomBindings() {
   tables.blocked_directions.assign(1, 0xAB);
 }
 
-void SeedInvalidatedPlanningBindings() {
-  VS::Battle::Ai::arenaOrbit =
-      InvalidatedBinding<decltype(VS::Battle::Ai::arenaOrbit)>();
+void SeedScenePlanningState() {
+  (void)VS::Battle::Ai::LiveSceneStateStore().PublishArena(900);
 }
 
 void SeedInvalidatedFrameBindings(VS::Battle::Ai::FrameContext& frame) {
@@ -173,7 +170,7 @@ void CheckInvalidatedRoomBindings() {
 }
 
 void CheckInvalidatedPlanningBindings() {
-  CHECK(VS::Battle::Ai::arenaOrbit == nullptr);
+  CHECK(VS::Battle::Ai::LiveSceneStateStore().Arena() == nullptr);
 }
 
 void CheckInvalidatedMembership(const VS::Battle::Ai::FrameContext& frame) {
@@ -330,7 +327,7 @@ TEST_CASE("Room transitions retire scene storage and retain owned actor AI",
   REQUIRE(state != nullptr);
   const auto route = CreateOwnedRoute(*state);
   auto& scene = VS::Battle::Ai::LiveSceneStateStore();
-  VS::Battle::Ai::arenaOrbit = scene.PublishArena(900);
+  (void)scene.PublishArena(900);
   SECTION("replacement") { room.runtime.PublishRoomAiMap({}); }
   SECTION("release") { room.runtime.ReleaseRoomAiMap(); }
   CHECK(VS::Battle::Ai::LiveActorStateStore().Find(
@@ -338,7 +335,6 @@ TEST_CASE("Room transitions retire scene storage and retain owned actor AI",
   CHECK(state->native_pointer_18c == nullptr);
   CHECK_FALSE(scene.ResolveOverride(route));
   CHECK(scene.Arena() == nullptr);
-  CHECK(VS::Battle::Ai::arenaOrbit == nullptr);
 }
 
 TEST_CASE("Scene AI storage resets without reading reclaimed parent links",
@@ -353,7 +349,7 @@ TEST_CASE("Scene AI storage resets without reading reclaimed parent links",
   REQUIRE(state != nullptr);
   const auto route = CreateOwnedRoute(*state);
   auto& scene = VS::Battle::Ai::LiveSceneStateStore();
-  VS::Battle::Ai::arenaOrbit = scene.PublishArena(900);
+  (void)scene.PublishArena(900);
   state->native_pointer64 =
       InvalidatedBinding<decltype(state->native_pointer64)>();
   std::ranges::fill(arena, std::byte{0xEE});
@@ -395,7 +391,7 @@ TEST_CASE("AI session invalidation never touches reclaimed allocation storage",
   SessionBindingSnapshot saved;
   VS::Battle::Ai::FrameContext frame;
   SeedInvalidatedRoomBindings();
-  SeedInvalidatedPlanningBindings();
+  SeedScenePlanningState();
   SeedInvalidatedFrameBindings(frame);
   auto* dead = InvalidatedBinding<VS::Battle::Ai::ActorAiState*>();
   std::fill_n(VS::Battle::Ai::actorAiStates.begin(), saved.actors.size(), dead);

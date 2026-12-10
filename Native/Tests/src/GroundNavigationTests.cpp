@@ -30,6 +30,7 @@
 #include "Battle/Ai/Navigation.hpp"
 #include "Battle/Ai/OrbitingBoss.hpp"
 #include "Battle/Ai/RoomState.hpp"
+#include "Battle/Ai/SceneStateStore.hpp"
 #include "Battle/Ai/WaypointsLive.hpp"
 #include "Battle/Damage.hpp"
 #include "Legacy/Psx.hpp"
@@ -118,6 +119,8 @@ struct GroundFixture {
     states[0].movement_target = 16;
     models[1].instance.position.vx = models[1].instance.position.vz = 3000;
     CaptureActors();
+    VS::Battle::Ai::CaptureFrameArenaInputs(
+        frame, VS::Battle::Ai::LiveSceneStateStore());
   }
 
   ~GroundFixture() {
@@ -190,24 +193,22 @@ struct GroundFixture {
 };
 
 struct BossRetreatFixture : GroundFixture {
-  VS::Battle::Ai::ArenaOrbitState orbit{};
-  VS::Battle::Ai::ArenaOrbitState* saved_orbit = VS::Battle::Ai::arenaOrbit;
+  VS::Battle::Ai::ArenaOrbitState& orbit =
+      *VS::Battle::Ai::LiveSceneStateStore().PublishArena(0);
   VS::Battle::Ai::PathPoint saved_step = VS::Battle::Ai::radialRetreatPath[0];
 
   BossRetreatFixture() {
     const auto identity = VS::Actors::LiveActorIdentity(&actors[1]);
     REQUIRE(VS::Actors::BindLiveActorAiState(identity, &states[1]));
-    VS::Battle::Ai::arenaOrbit = &orbit;
+    VS::Battle::Ai::CaptureFrameArenaInputs(
+        frame, VS::Battle::Ai::LiveSceneStateStore());
     orbit.phase = 1;
     VS::Battle::Ai::radialRetreatPath[0] = {};
     models[0].root_key_pinned = 1;
     models[1].root_key_pinned = 1;
   }
 
-  ~BossRetreatFixture() {
-    VS::Battle::Ai::arenaOrbit = saved_orbit;
-    VS::Battle::Ai::radialRetreatPath[0] = saved_step;
-  }
+  ~BossRetreatFixture() { VS::Battle::Ai::radialRetreatPath[0] = saved_step; }
 
   int FinishRetreat() {
     return VS::Battle::Ai::UpdateLiveBossRadialRetreat(

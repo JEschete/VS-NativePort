@@ -53,7 +53,6 @@ struct CleanupFixture {
   VS::Battle::Ai::RoomAiState* saved_room = VS::Battle::Ai::roomAiState;
   decltype(VS::Battle::Ai::tileFlagMap) saved_flags =
       VS::Battle::Ai::tileFlagMap;
-  VS::Battle::Ai::ArenaOrbitState* saved_orbit = VS::Battle::Ai::arenaOrbit;
   VS::Battle::Ai::FrameContext frame{};
   int saved_attribute = VS::Battle::Ai::attributeActorMask;
   int saved_busy = VS::Battle::Ai::candidateEngagedThisUpdate;
@@ -68,7 +67,6 @@ struct CleanupFixture {
     VS::Actors::ResetLiveActorHandles();
     VS::Battle::Ai::roomAiState = &room;
     VS::Battle::Ai::tileFlagMap = flags;
-    VS::Battle::Ai::arenaOrbit = nullptr;
     VS::Battle::Ai::attributeActorMask = 0;
     VS::Battle::Ai::candidateEngagedThisUpdate = 0;
     std::fill_n(VS::Battle::actors.begin(), saved_actors.size(), nullptr);
@@ -104,7 +102,6 @@ struct CleanupFixture {
               VS::Battle::actorMarkers.begin());
     VS::Battle::Ai::roomAiState = saved_room;
     VS::Battle::Ai::tileFlagMap = saved_flags;
-    VS::Battle::Ai::arenaOrbit = saved_orbit;
     VS::Battle::Ai::attributeActorMask = saved_attribute;
     VS::Battle::Ai::candidateEngagedThisUpdate = saved_busy;
   }
@@ -495,12 +492,11 @@ TEST_CASE("AI orbit construction clears reused storage and sets its cooldown",
   std::memset(dirty, 0xA5, sizeof(VS::Battle::Ai::ArenaOrbitState));
   VS::Core::Memory::FreeLiveFromLowEnd(dirty);
   VS::Battle::Ai::AllocateLiveOrbitingBossState(supplied ? &input : nullptr);
-  REQUIRE(VS::Battle::Ai::arenaOrbit != nullptr);
-  CHECK_FALSE(
-      VS::Core::Memory::LivePayloadContaining(VS::Battle::Ai::arenaOrbit)
-          .has_value());
+  const auto* orbit = VS::Battle::Ai::LiveSceneStateStore().Arena();
+  REQUIRE(orbit != nullptr);
+  CHECK_FALSE(VS::Core::Memory::LivePayloadContaining(orbit).has_value());
   std::array<unsigned char, sizeof(VS::Battle::Ai::ArenaOrbitState)> actual{};
-  std::memcpy(actual.data(), VS::Battle::Ai::arenaOrbit, actual.size());
+  std::memcpy(actual.data(), orbit, actual.size());
   auto expected = decltype(actual){};
   expected[offsetof(VS::Battle::Ai::ArenaOrbitState, cooldown)] = 0x84;
   expected[offsetof(VS::Battle::Ai::ArenaOrbitState, cooldown) + 1] = 0x03;
@@ -510,7 +506,6 @@ TEST_CASE("AI orbit construction clears reused storage and sets its cooldown",
   CHECK(after == before);
   CHECK(VS::Core::Memory::GameHeap().Empty());
   VS::Battle::Ai::LiveSceneStateStore().ReleaseArena();
-  VS::Battle::Ai::arenaOrbit = nullptr;
   CHECK(VS::Core::Memory::GameHeap().Empty());
 }
 
@@ -526,8 +521,9 @@ TEST_CASE("AI settings allocate the orbit state for orbiting boss sub-types",
   CHECK(view->settings_constant19 == 1);
   CHECK(state->linked_actor == 16);
   CHECK(state->max_spell_cost == 1);
-  REQUIRE(VS::Battle::Ai::arenaOrbit != nullptr);
-  CHECK(VS::Battle::Ai::arenaOrbit->cooldown == 900);
+  const auto* orbit = VS::Battle::Ai::LiveSceneStateStore().Arena();
+  REQUIRE(orbit != nullptr);
+  CHECK(orbit->cooldown == 900);
   ReleaseSubTypeSettings(fixture);
   CHECK(VS::Battle::Ai::actorAiStates[2] == nullptr);
   CHECK(VS::Battle::Ai::actorAiStates[5] == nullptr);
@@ -537,17 +533,18 @@ TEST_CASE("AI settings allocate the orbit state for orbiting boss sub-types",
 TEST_CASE("Owned arena bindings reject a retired generation",
           "[ai][orbit-state][scene-ai-owner][issue-540]") {
   CleanupFixture fixture;
+  auto& scene = VS::Battle::Ai::LiveSceneStateStore();
   VS::Battle::Ai::AllocateLiveOrbitingBossState(nullptr);
   VS::Battle::Ai::FrameContext frame;
   VS::Battle::Ai::CaptureLiveActorAiQueryInputs(frame);
-  CHECK(frame.ArenaForMutation() == VS::Battle::Ai::arenaOrbit);
-  VS::Battle::Ai::LiveSceneStateStore().ReleaseArena();
+  CHECK(frame.ArenaForMutation() == scene.Arena());
+  scene.ReleaseArena();
   VS::Battle::Ai::AllocateLiveOrbitingBossState(nullptr);
   // Even a current pointer cannot revive a retired generation.
-  frame.arena_orbit = VS::Battle::Ai::arenaOrbit;
+  frame.arena_orbit = scene.Arena();
   CHECK(frame.ArenaForMutation() == nullptr);
   VS::Battle::Ai::CaptureLiveActorAiQueryInputs(frame);
-  CHECK(frame.ArenaForMutation() == VS::Battle::Ai::arenaOrbit);
+  CHECK(frame.ArenaForMutation() == scene.Arena());
 }
 
 TEST_CASE("AI special orbit teardown releases reconstructed ownership once",
@@ -559,9 +556,9 @@ TEST_CASE("AI special orbit teardown releases reconstructed ownership once",
     fixture.actors[1].sub_type = static_cast<std::uint16_t>(type);
     VS::Battle::Ai::AllocateLiveOrbitingBossState(
         reinterpret_cast<VS::Battle::Ai::SettingsView*>(state));
-    REQUIRE(VS::Battle::Ai::arenaOrbit != nullptr);
+    REQUIRE(VS::Battle::Ai::LiveSceneStateStore().Arena() != nullptr);
     VS::Battle::Ai::FreeLiveActorAiState(&fixture.actors[1]);
-    CHECK(VS::Battle::Ai::arenaOrbit == nullptr);
+    CHECK(VS::Battle::Ai::LiveSceneStateStore().Arena() == nullptr);
     CHECK(VS::Core::Memory::GameHeap().Empty());
   }
 }

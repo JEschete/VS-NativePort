@@ -10,5 +10,4 @@ std::int32_t orbitAngularVelocity;
 // decomp: D_800F591C (D_800F591C@BATTLE/BATTLE.PRG)
 std::int32_t orbitHeightOffset;
 // decomp: D_800F5920 (D_800F5920@BATTLE/BATTLE.PRG)
-ArenaOrbitState* arenaOrbit;
 }  // namespace VS::Battle::Ai

@@ -120,7 +120,6 @@ void ResetLiveSceneStateStore() {
       state->native_pointer_18c = nullptr;
     }
   }
-  if (arenaOrbit == scene.Arena()) arenaOrbit = nullptr;
   scene.Clear();
 }
 }  // namespace VS::Battle::Ai

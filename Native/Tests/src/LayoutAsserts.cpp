@@ -29,6 +29,7 @@
 #include "Battle/Ai/RelationsLive.hpp"
 #include "Battle/Ai/RoomAiMap.hpp"
 #include "Battle/Ai/RoomAiMapLive.hpp"
+#include "Battle/Ai/SceneStateStore.hpp"
 #include "Battle/Damage.hpp"
 #include "Battle/TargetVolume.hpp"
 #include "Battle/TargetingState.hpp"
@@ -208,6 +209,8 @@ static int TestMovementDecision(VS::Battle::Ai::FrameContext& frame,
 
 int Tests_AiMovementDispatch(void) {
   VS::Battle::Ai::FrameContext frame;
+  VS::Battle::Ai::SceneStateStore scene;
+  VS::Battle::Ai::CaptureFrameArenaInputs(frame, scene);
   VS::Battle::Ai::ActorAiState state = {};
   VS::Battle::Ai::SettingsView* settings =
       reinterpret_cast<VS::Battle::Ai::SettingsView*>(&state);

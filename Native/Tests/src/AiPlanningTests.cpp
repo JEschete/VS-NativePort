@@ -30,6 +30,7 @@
 #include "Battle/Ai/OrbitingBoss.hpp"
 #include "Battle/Ai/PlanningPrimitivesLive.hpp"
 #include "Battle/Ai/PlanningWorkspaceLive.hpp"
+#include "Battle/Ai/SceneStateStore.hpp"
 #include "Battle/CombatActionLive.hpp"
 #include "Battle/Damage.hpp"
 #include "Battle/StatusEffects.hpp"
@@ -441,26 +442,21 @@ struct EnumerationFixture : ReadinessFixture {
 };
 
 struct ActorPlanFixture : EnumerationFixture {
-  VS::Battle::Ai::ArenaOrbitState* saved_orbit = VS::Battle::Ai::arenaOrbit;
   int saved_progress = VS::State::LiveScriptFlag(0xA6);
-  VS::Battle::Ai::ArenaOrbitState orbit{};
+  VS::Battle::Ai::SceneStateStore scene;
   // Plan simulation reads the poison and regeneration intervals from the live
   // status catalog, which a fixture run alone does not otherwise publish.
   VS::test_support::StatusRoot catalog;
 
   ActorPlanFixture() {
-    VS::Battle::Ai::arenaOrbit = nullptr;
     state.action_slots[2][1].usable = 0;
     std::memset(planning.exclusions, 1, sizeof(planning.exclusions));
     // The inputs the planning room captures before building a plan.
     VS::Battle::Ai::CaptureLiveFrameActorBindings(frame);
     frame.planning_actors = VS::Battle::Ai::CaptureLiveFramePlanningActors();
-    frame.arena_orbit = VS::Battle::Ai::arenaOrbit;
+    VS::Battle::Ai::CaptureFrameArenaInputs(frame, scene);
   }
-  ~ActorPlanFixture() {
-    VS::Battle::Ai::arenaOrbit = saved_orbit;
-    VS::State::SetLiveScriptFlag(0xA6, saved_progress);
-  }
+  ~ActorPlanFixture() { VS::State::SetLiveScriptFlag(0xA6, saved_progress); }
 };
 
 struct TargetMemoryFixture {
@@ -1662,10 +1658,10 @@ TEST_CASE("Native actor plan reads the full arena command argument",
   ActorPlanFixture fixture;
   fixture.stats.limb_actions[2][1].action_id = 0;
   const int argument = GENERATE(4, 0x10004);
-  VS::Battle::Ai::arenaOrbit = &fixture.orbit;
-  fixture.frame.arena_orbit = &fixture.orbit;
-  fixture.orbit.plan_saved = 1;
-  fixture.orbit.saved_plan_count = 9;
+  auto& orbit = *fixture.scene.PublishArena(900);
+  VS::Battle::Ai::CaptureFrameArenaInputs(fixture.frame, fixture.scene);
+  orbit.plan_saved = 1;
+  orbit.saved_plan_count = 9;
   fixture.battle_actor.command_opcode = 24;
   fixture.battle_actor.command_arg0 = argument;
   fixture.battle_actor.sub_type = 173;
@@ -1675,30 +1671,42 @@ TEST_CASE("Native actor plan reads the full arena command argument",
   VS::Battle::Ai::BuildLiveActorActionPlan(fixture.frame, &fixture.state,
                                            fixture.planning);
   CHECK(VS::State::LiveScriptFlag(0xA6) == (argument == 4 ? 5 : 4));
-  CHECK(fixture.orbit.saved_plan_count == 0);
+  CHECK(orbit.saved_plan_count == 0);
   CHECK(fixture.state.candidate_count == 0);
 }
 
 TEST_CASE("AI arena mutation requires the captured arena of the current room",
           "[ai][planning][issue-57]") {
-  struct ArenaGuard {
-    VS::Battle::Ai::ArenaOrbitState* saved = VS::Battle::Ai::arenaOrbit;
-    ~ArenaGuard() { VS::Battle::Ai::arenaOrbit = saved; }
-  } guard;
-  VS::Battle::Ai::ArenaOrbitState captured{};
-  VS::Battle::Ai::ArenaOrbitState replacement{};
-  VS::Battle::Ai::arenaOrbit = &captured;
+  VS::Battle::Ai::SceneStateStore scene;
+  auto* captured = scene.PublishArena(900);
   VS::Battle::Ai::FrameContext frame;
   frame.room_generation =
       VS::Battle::Ai::CaptureLiveFrameContinuation().room_generation;
   CHECK(frame.ArenaForMutation() == nullptr);
-  frame.arena_orbit = VS::Battle::Ai::arenaOrbit;
-  CHECK(frame.ArenaForMutation() == &captured);
-  VS::Battle::Ai::arenaOrbit = &replacement;
+  VS::Battle::Ai::CaptureFrameArenaInputs(frame, scene);
+  CHECK(frame.ArenaForMutation() == captured);
+  (void)scene.PublishArena(900);
   CHECK(frame.ArenaForMutation() == nullptr);
-  VS::Battle::Ai::arenaOrbit = &captured;
+  VS::Battle::Ai::CaptureFrameArenaInputs(frame, scene);
   ++frame.room_generation;
   CHECK(frame.ArenaForMutation() == nullptr);
+}
+
+TEST_CASE("Arena captures resolve only through their supplied scene owner",
+          "[ai][planning][arena-owner-capture][issue-540]") {
+  VS::Battle::Ai::SceneStateStore first;
+  VS::Battle::Ai::SceneStateStore second;
+  auto* first_arena = first.PublishArena(900);
+  auto* second_arena = second.PublishArena(800);
+  VS::Battle::Ai::FrameContext first_frame;
+  VS::Battle::Ai::FrameContext second_frame;
+  VS::Battle::Ai::CaptureFrameArenaInputs(first_frame, first);
+  VS::Battle::Ai::CaptureFrameArenaInputs(second_frame, second);
+  CHECK(first_frame.ArenaForMutation() == first_arena);
+  CHECK(second_frame.ArenaForMutation() == second_arena);
+  first.ReleaseArena();
+  CHECK(first_frame.ArenaForMutation() == nullptr);
+  CHECK(second_frame.ArenaForMutation() == second_arena);
 }
 
 TEST_CASE(
@@ -2183,11 +2191,8 @@ static_assert(sizeof(VS::Battle::Ai::BlockedRecoveryView) <=
 TEST_CASE("Blocked movement forgets its target after exhausting detours",
           "[ai][movement][target-forget-live]") {
   VS::Battle::Ai::FrameContext frame;
-  struct OrbitGuard {
-    VS::Battle::Ai::ArenaOrbitState* saved = VS::Battle::Ai::arenaOrbit;
-    ~OrbitGuard() { VS::Battle::Ai::arenaOrbit = saved; }
-  } orbit_guard;
-  VS::Battle::Ai::arenaOrbit = nullptr;
+  VS::Battle::Ai::SceneStateStore scene;
+  VS::Battle::Ai::CaptureFrameArenaInputs(frame, scene);
   VS::Battle::Ai::ActorAiState state{};
   auto* view = reinterpret_cast<VS::Battle::Ai::BlockedRecoveryView*>(&state);
   view->tile.word = 0x00120034;

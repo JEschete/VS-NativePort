@@ -23,6 +23,5 @@ extern std::int32_t orbitAngularVelocity;
 // decomp: D_800F591C (src/BATTLE/BATTLE.PRG/7EE98.c:14)
 extern std::int32_t orbitHeightOffset;
 // decomp: D_800F5920 (src/BATTLE/BATTLE.PRG/6E4CCShared.h:536)
-extern ArenaOrbitState* arenaOrbit;
 
 }  // namespace VS::Battle::Ai

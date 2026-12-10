@@ -318,15 +318,10 @@ class LiveCleanupHost final : public ActorCleanupHost {
             "AI teardown lost its storage owner");
   }
   void FreeOrbitingBossState() override {
-    VS::Battle::Ai::ArenaOrbitState* orbit = VS::Battle::Ai::arenaOrbit;
-    auto& scene = LiveSceneStateStore();
-    Require(orbit == nullptr || scene.Arena() == orbit,
-            "AI arena retirement requires its owned storage");
-    VS::Battle::Ai::arenaOrbit = nullptr;
-    scene.ReleaseArena();
+    LiveSceneStateStore().ReleaseArena();
   }
   bool AllocateOrbitingBossState(std::int16_t cooldown) override {
-    VS::Battle::Ai::arenaOrbit = LiveSceneStateStore().PublishArena(cooldown);
+    (void)LiveSceneStateStore().PublishArena(cooldown);
     return true;
   }
 

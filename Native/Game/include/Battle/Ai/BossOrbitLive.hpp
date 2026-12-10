@@ -8,8 +8,8 @@ struct OrbitTrackingView;
 struct RadialRetreatView;
 }  // namespace VS::Battle::Ai
 
-// Bindings from the actor AI state, the arena orbit (D_800F5920 and the two
-// orbit globals), the player's record, the battle actor and the movement code
+// Bindings from the actor AI state, the captured scene-owned arena and two
+// orbit globals, the player's record, the battle actor and the movement code
 // to the typed orbiting boss (BossOrbit.cpp). The views are the actor's AI
 // state. Each aborts with a diagnostic when the typed routine refuses its
 // input; the original read through the missing pointer.

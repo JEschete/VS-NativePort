@@ -28,6 +28,7 @@
 #include "Battle/Ai/MovementBehaviorLive.hpp"
 #include "Battle/Ai/OrbitingBoss.hpp"
 #include "Battle/Ai/Perception.hpp"
+#include "Battle/Ai/SceneStateStore.hpp"
 #include "Battle/CombatActionLive.hpp"
 #include "Battle/Damage.hpp"
 #include "Core/Diagnostics.hpp"
@@ -265,8 +266,9 @@ VS::Battle::Ai::ReactionView* PeerView(int actor) {
 
 class LiveActorReaction final : public LiveFrameWorld<ActorReactionHost> {
  public:
-  LiveActorReaction(FrameContext& frame, VS::Battle::Ai::ReactionView& state)
-      : LiveFrameWorld(frame), state_(state) {}
+  LiveActorReaction(FrameContext& frame, VS::Battle::Ai::ReactionView& state,
+                    const SceneStateStore& scene)
+      : LiveFrameWorld(frame), state_(state), scene_(scene) {}
 
   [[nodiscard]] int ActorId() const override { return state_.actor_id; }
   [[nodiscard]] std::uint8_t BehaviorMode() const override {
@@ -319,8 +321,8 @@ class LiveActorReaction final : public LiveFrameWorld<ActorReactionHost> {
     MakeLiveTargetHostile(Frame(), &state_, target);
   }
   void StopArenaOrbit() override {
-    if (VS::Battle::Ai::arenaOrbit != nullptr) {
-      VS::Battle::Ai::arenaOrbit->attacks_after_retreat = 0;
+    if (auto* arena = scene_.Arena()) {
+      arena->attacks_after_retreat = 0;
     }
   }
 
@@ -331,6 +333,7 @@ class LiveActorReaction final : public LiveFrameWorld<ActorReactionHost> {
   }
 
   VS::Battle::Ai::ReactionView& state_;
+  const SceneStateStore& scene_;
 };
 
 ReactionHit ReadHit(const VS::Battle::HitResult& hit) {
@@ -448,7 +451,7 @@ void ApplyLiveActorActionReaction(VS::Battle::Ai::FrameContext& frame,
   if (request == nullptr) return;
   Require(state != nullptr, "AI action reaction requires a valid actor state");
   const LiveAppliedAction applied(*request);
-  LiveActorReaction host(frame, *state);
+  LiveActorReaction host(frame, *state, LiveSceneStateStore());
   Require(ApplyActorActionReaction(host, applied.Action()),
           "AI action reaction requires a valid action and acting actor");
 }
@@ -458,7 +461,7 @@ void ApplyLiveCombatActorReaction(VS::Battle::Ai::FrameContext& frame,
                                   const CombatActionResult& result) {
   Require(state != nullptr, "AI combat reaction requires a valid actor state");
   const LiveAppliedAction applied(result);
-  LiveActorReaction host(frame, *state);
+  LiveActorReaction host(frame, *state, LiveSceneStateStore());
   Require(ApplyActorActionReaction(host, applied.Action()),
           "AI combat reaction requires a valid action and acting actor");
 }
@@ -467,7 +470,7 @@ void PropagateLiveActorRelationships(VS::Battle::Ai::FrameContext& frame,
                                      VS::Battle::Ai::ReactionView* state) {
   Require(state != nullptr,
           "AI relationship propagation requires a valid actor state");
-  LiveActorReaction host(frame, *state);
+  LiveActorReaction host(frame, *state, LiveSceneStateStore());
   const ReactionSettings settings = host.Settings();
   if (!settings.allied_with_ashley && !settings.shares_ally_hostility) return;
   Require(PropagateActorRelationships(host, frame.RosterInputs().order.Ids()),

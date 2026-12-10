@@ -40,6 +40,7 @@ struct ModelStatePrefix;
 struct RoomAiState;
 struct PerceptionUpdateView;
 struct AiCreationView;
+class SceneStateStore;
 }  // namespace VS::Battle::Ai
 
 // Query work is passed through the native calls and relocated callbacks.
@@ -290,7 +291,8 @@ struct FrameContext : FrameWork {
       action_queue{std::unexpect, "action queue was not captured"};
   // The orbiting boss's arena state; an engaged nullptr is a room without one.
   std::optional<ArenaOrbitState*> arena_orbit;
-  // Zero for caller-managed arena records.
+  // The scene owner must outlive the frame.
+  const SceneStateStore* arena_source = nullptr;
   std::uint64_t arena_generation = 0;
   FrameActors actor_inputs{};
   FrameGeometries actor_geometry{};
@@ -391,6 +393,7 @@ class LiveFrameOperation final : public FrameContext {
 int CacheLiveActorAiWorkingState(FrameContext& frame);
 // Captures bindings without restarting the movement random stream.
 int CaptureLiveActorAiQueryInputs(FrameContext& frame);
+void CaptureFrameArenaInputs(FrameContext& frame, const SceneStateStore& scene);
 // Refreshes only the flags changed by a live reservation producer.
 void RefreshLiveFrameTileFlags(FrameContext& frame);
 // Refreshes room values after a checked live producer, not terrain or work.

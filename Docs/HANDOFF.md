@@ -4,7 +4,7 @@
 
 Branch: `work/shp-production`. It is intentionally unmerged; the owner will
 authorize merging separately. Latest CI-verified revision:
-`09c18750f3350132ef481486568a2266d6049e9c`.
+`b8b1a6d475ad1cd5e3916e41d0a754c332ec056a`.
 
 [#541](https://github.com/JEschete/VS-NativePort/issues/541#issuecomment-7580666596)
 is verified and closed. Hit resolution owns scratch and captured
@@ -33,16 +33,18 @@ retirement, handle invalidation and session reset use that owner; room exit
 retains Ashley's state. Borrowed slot views and existing AI-binding generations
 remain.
 
-Arena orbit and navigation overrides now have a scene owner. Override backing
-storage can be reused within a scene, but each use has a distinct generation;
-stale captures and retirement requests cannot reach its successor. Arena
-captures also retain a generation. Room replacement/release and resets retire
-scene storage without freeing borrowed actor records or reading reclaimed
-component links. The scene-owner slice is published and passes focused
-Debug/Release tests. Its [CI allocation control](https://github.com/JEschete/VS-NativePort/issues/540#issuecomment-7582033815)
-still expected the retired heap path; that control now checks native record
-construction. Exact-revision CI for the correction remains to be confirmed.
-Explicit store-bound producers and global retirement remain open.
+The [scene-owner slice](https://github.com/JEschete/VS-NativePort/issues/540#issuecomment-7582147761)
+and corrected native allocation control are published and CI-verified.
+Navigation storage can be reused within a scene, but each lifetime has a distinct
+generation. Room replacement/release and resets retire scene storage without
+freeing borrowed actor records or reading reclaimed component links.
+
+Arena captures now retain their supplied scene owner and generation. Planning,
+blocked movement and boss callbacks consume the captured arena; reaction and
+lifecycle producers use the scene store. The arena global and module export are
+removed. This slice awaits publication and exact-revision CI. Actor and room
+capture globals remain; their migration and integrated combat gates are still
+required for #540.
 
 The room teardown deliberately retains Ashley's AI state while releasing its
 navigation override. Preserve that distinction when giving room resources and
@@ -56,8 +58,8 @@ native render-target/material submission path is prerequisite work.
 
 ## Next step
 
-Confirm corrected scene-owner CI. Continue
-#540 with explicit store-bound capture consumers and global retirement;
+Publish and confirm arena-retirement CI. Continue
+#540 with explicit actor/room store-bound capture consumers and global retirement;
 run the shared regression/combat gates at that package boundary before closure.
 
 The separate `easy/closures` branch contains #558 and is not an ancestor here.
