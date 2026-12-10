@@ -4,7 +4,7 @@
 
 Branch: `work/shp-production`. It is intentionally unmerged; the owner will
 authorize merging separately. Latest CI-verified revision:
-`9cba74c44617d47fdbc29cdfc8fecc87c8b72d57`.
+`ef7556f68e07200cab789be9c8b75a555c3f0be5`.
 
 [#541](https://github.com/JEschete/VS-NativePort/issues/541#issuecomment-7580666596)
 is verified and closed. Hit resolution owns scratch and captured
@@ -54,11 +54,17 @@ The [reaction-delay slice](https://github.com/JEschete/VS-NativePort/issues/540#
 is published and CI-verified. Writes use the owned store and current identity,
 preserving Ashley's exclusion and leaving absent/foreign records untouched.
 
-Relation initialization, saved/alliance restoration, linked actors and action
-reactions now receive that store too. Owned fixtures exercise foreign-alias
-isolation without changing relation, RNG or callback policies. This slice
-awaits publication and CI. Combat presentation and the remaining AI-module
-readers/captures still need migration before retiring `actorAiStates`.
+The [relation-reader slice](https://github.com/JEschete/VS-NativePort/issues/540#issuecomment-7584626230)
+is published and CI-verified. Relation initialization, saved/alliance restoration,
+linked actors and action reactions receive the owned store without changing
+relation, RNG or callback policies.
+
+Target-perception capture now accepts an explicit actor store for published
+identities. Caller-managed actors use their frame's explicit records instead of
+global AI aliases. Captured values survive source retirement; native model and
+identity isolation remain intact. This slice awaits publication and CI.
+Combat presentation and the remaining AI-module readers/captures still need
+migration before retiring `actorAiStates`.
 
 The [#556 assessment](https://github.com/JEschete/VS-NativePort/issues/556#issuecomment-7576637792)
 found that `FrameDrawList` still depends on ordering-table links and `PageSpace`.
@@ -67,7 +73,7 @@ native render-target/material submission path is prerequisite work.
 
 ## Next step
 
-Publish and confirm relation-reader CI. Continue
+Publish and confirm perception-capture CI. Continue
 #540 with explicit actor store-bound capture consumers and global retirement;
 run the shared regression/combat gates at that package boundary before closure.
 

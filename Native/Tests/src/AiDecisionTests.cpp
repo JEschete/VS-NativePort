@@ -465,29 +465,35 @@ namespace {
 struct PerceptionFixture : DecisionFixture {
   decltype(VS::Battle::Ai::actorAiStates) saved_states =
       VS::Battle::Ai::actorAiStates;
-  VS::Battle::Ai::ActorAiState player{};
+  VS::Battle::Ai::ActorAiState& player = CreateState(actors[0]);
+  VS::Battle::Ai::ActorAiState& perception = CreateState(actors[1]);
   VS::Field::TerrainCells& flags = frame.tileFlags.emplace();
 
   PerceptionFixture() {
+    perception = state;
     std::fill_n(VS::Battle::Ai::actorAiStates.begin(), saved_states.size(),
                 nullptr);
     std::fill_n(frame.actors, VS::Battle::Ai::kFrameActorSlots, nullptr);
-    frame.actors[0] = VS::Battle::Ai::actorAiStates[0] = &player;
-    frame.actors[2] = VS::Battle::Ai::actorAiStates[2] = &state;
-    REQUIRE(VS::Actors::BindLiveActorAiState(
-        VS::Actors::LiveActorIdentity(&actors[0]), &player));
-    REQUIRE(VS::Actors::BindLiveActorAiState(
-        VS::Actors::LiveActorIdentity(&actors[1]), &state));
+    frame.actors[0] = &player;
+    frame.actors[2] = &perception;
     actors[1].next = VS::Actors::SpawnedActor::kNone;
-    state.model = reinterpret_cast<VS::Battle::Ai::ModelStatePrefix*>(
+    perception.model = reinterpret_cast<VS::Battle::Ai::ModelStatePrefix*>(
         &records[1].instance);
-    state.position = records[1].instance.position = {64, 0, 96, 0};
+    perception.position = records[1].instance.position = {64, 0, 96, 0};
     records[0].instance.position = {64, 0, 32, 0};
     View().near_distance_squared = View().far_distance_squared = 768 * 768;
     View().view_cosine = 3850;
-    state.relations[0].classification = 3;
+    perception.relations[0].classification = 3;
     candidate.target_id = 0;
     candidate.distance_squared = 192 * 192;
+  }
+
+  static VS::Battle::Ai::ActorAiState& CreateState(VS::Battle::Actor& actor) {
+    const auto identity = VS::Actors::LiveActorIdentity(&actor);
+    const auto created = VS::Battle::Ai::LiveActorStateStore().Create(identity);
+    if (!created) throw std::runtime_error(created.error());
+    REQUIRE(VS::Actors::BindLiveActorAiState(identity, *created));
+    return **created;
   }
 
   ~PerceptionFixture() {
@@ -496,12 +502,12 @@ struct PerceptionFixture : DecisionFixture {
   }
 
   VS::Battle::Ai::PerceptionView& View() {
-    return *reinterpret_cast<VS::Battle::Ai::PerceptionView*>(&state);
+    return *reinterpret_cast<VS::Battle::Ai::PerceptionView*>(&perception);
   }
 
   VS::Battle::Ai::TargetRelationWord Relation() const {
     return std::bit_cast<VS::Battle::Ai::TargetRelationWord>(
-        state.relations[0]);
+        perception.relations[0]);
   }
 
   void Update() {
@@ -509,7 +515,7 @@ struct PerceptionFixture : DecisionFixture {
   }
 
   int CanExecute() {
-    return VS::Battle::Ai::CanExecuteLiveActionCandidate(frame, &state,
+    return VS::Battle::Ai::CanExecuteLiveActionCandidate(frame, &perception,
                                                          &candidate);
   }
 };
@@ -522,7 +528,7 @@ TEST_CASE("AI perception connects the original narrow FOV to execution",
   fixture.records[1].instance.facing = static_cast<int16_t>(heading);
   fixture.Update();
   const bool in_view = heading <= 227;
-  CHECK(fixture.state.distances_squared[0] == 64 * 64);
+  CHECK(fixture.perception.distances_squared[0] == 64 * 64);
   CHECK(fixture.Relation().bits.in_view == in_view);
   CHECK(fixture.Relation().bits.active == in_view);
   CHECK(fixture.Relation().bits.visible == 1);
@@ -538,7 +544,7 @@ TEST_CASE("AI marked tiles and awareness timers retain original readiness",
   fixture.flags[0][0] = marked ? 0x2000 : 0;
   auto relation = fixture.Relation();
   relation.bits.timer = 1;
-  fixture.state.relations[0] =
+  fixture.perception.relations[0] =
       std::bit_cast<VS::Battle::Ai::RelationWord>(relation);
   fixture.Update();
   CHECK((std::array<int, 5>{

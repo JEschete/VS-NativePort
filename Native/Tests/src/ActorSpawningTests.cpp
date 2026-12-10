@@ -28,6 +28,7 @@
 #include "Battle/Ai/ActionExecutionLive.hpp"
 #include "Battle/Ai/ActorPerceptionLive.hpp"
 #include "Battle/Ai/ActorState.hpp"
+#include "Battle/Ai/ActorStateStore.hpp"
 #include "Battle/Ai/AiViews.hpp"
 #include "Battle/Ai/FrameUpdateLive.hpp"
 #include "Battle/Ai/Perception.hpp"
@@ -3040,7 +3041,8 @@ TEST_CASE("Pending actors reserve AI and target inputs against foreign rows",
   CHECK(frame.ActorInputs(kSlot) == nullptr);
 
   const ai::PerceptionView observer{};
-  const auto pending = ai::CaptureLiveTargetPerceptionInputs(frame, observer);
+  const auto pending = ai::CaptureLiveTargetPerceptionInputs(
+      frame, observer, ai::LiveActorStateStore());
   CHECK_FALSE(pending.models[kSlot]);
   CHECK_FALSE(pending.ai_shapes[kSlot]);
   CHECK_FALSE(pending.frame_shapes[kSlot]);
@@ -3048,7 +3050,8 @@ TEST_CASE("Pending actors reserve AI and target inputs against foreign rows",
   fixture.Discard();
   ai::FrameContext released{};
   ai::CaptureLiveActorAiQueryInputs(released);
-  const auto inputs = ai::CaptureLiveTargetPerceptionInputs(released, observer);
+  const auto inputs = ai::CaptureLiveTargetPerceptionInputs(
+      released, observer, ai::LiveActorStateStore());
   CHECK(released.Actor(kSlot) == &foreign_ai);
   CHECK(inputs.models[kSlot].has_value());
 }

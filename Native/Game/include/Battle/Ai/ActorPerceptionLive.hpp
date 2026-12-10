@@ -6,6 +6,7 @@
 namespace VS::Battle::Ai {
 struct FrameContext;
 struct PerceptionView;
+class ActorStateStore;
 }  // namespace VS::Battle::Ai
 
 // Bindings from the AI state tables, the battle actor list, the actor
@@ -14,8 +15,11 @@ struct PerceptionView;
 // Each aborts with a diagnostic when the typed routine refuses its input; the
 // original read through a missing pointer or past a table there.
 namespace VS::Battle::Ai {
+// Published identities use the supplied store; caller-managed actors use the
+// frame's explicit records.
 [[nodiscard]] TargetPerceptionInputs CaptureLiveTargetPerceptionInputs(
-    VS::Battle::Ai::FrameContext& frame, const PerceptionView& observer);
+    VS::Battle::Ai::FrameContext& frame, const PerceptionView& observer,
+    const ActorStateStore& states);
 
 // func_800D87E8.
 void UpdateLiveTargetPerception(VS::Battle::Ai::FrameContext& frame,
