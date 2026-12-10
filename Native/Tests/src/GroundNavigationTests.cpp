@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <cstring>
 #include <optional>
+#include <stdexcept>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -16,6 +17,7 @@
 #include "Battle/Ai/ActorCleanupLive.hpp"
 #include "Battle/Ai/ActorCommandsLive.hpp"
 #include "Battle/Ai/ActorState.hpp"
+#include "Battle/Ai/ActorStateStore.hpp"
 #include "Battle/Ai/AiViews.hpp"
 #include "Battle/Ai/AreaRouteLive.hpp"
 #include "Battle/Ai/BossOrbitLive.hpp"
@@ -145,9 +147,22 @@ struct GroundFixture {
         VS::Actors::LiveActorIdentity(&actors[index]), &states[index]));
   }
 
+  VS::Battle::Ai::ActorAiState& CaptureOwnedState(std::size_t index) {
+    const auto identity = VS::Actors::LiveActorIdentity(&actors.at(index));
+    const auto created = VS::Battle::Ai::LiveActorStateStore().Create(identity);
+    if (!created) throw std::runtime_error(created.error());
+    **created = states.at(index);
+    REQUIRE(VS::Actors::BindLiveActorAiState(identity, *created));
+    frame.actors[index] = *created;
+    frame.actor_bindings[index] =
+        VS::Actors::CaptureLiveActorAiBinding(identity);
+    return **created;
+  }
+
   void CaptureActors() {
     frame.models = VS::Battle::Ai::CaptureLiveFrameModelInputs();
-    frame.roster = VS::Battle::Ai::CaptureLiveFrameRoster();
+    frame.roster = VS::Battle::Ai::CaptureLiveFrameRoster(
+        frame, VS::Battle::Ai::LiveActorStateStore());
     for (std::size_t slot = 0; slot < frame.actor_inputs.size(); ++slot) {
       VS::Battle::Ai::RefreshLiveFrameActorInputs(frame, slot);
       frame.actor_geometry[slot] =
@@ -282,25 +297,21 @@ std::array<VS::Battle::Ai::FrameContext, 2> CaptureRosterVariants() {
   third.next = VS::Actors::LiveActorIdentity(&fixture.actors[1]);
   third.command_state = 0;
   fixture.actors[1].next = VS::Actors::SpawnedActor::kNone;
-  frames[1].roster = VS::Battle::Ai::CaptureLiveFrameRoster();
+  frames[1].roster = VS::Battle::Ai::CaptureLiveFrameRoster(
+      frames[1], VS::Battle::Ai::LiveActorStateStore());
   return frames;
 }
 
 std::array<VS::Battle::Ai::FrameContext, 2> CaptureCollisionVariants(
     bool bound) {
   GroundFixture fixture;
-  if (bound) {
-    const auto identity = VS::Actors::LiveActorIdentity(&fixture.actors[1]);
-    REQUIRE(VS::Actors::BindLiveActorAiState(identity, &fixture.states[1]));
-    fixture.frame.actor_bindings[1] =
-        VS::Actors::CaptureLiveActorAiBinding(identity);
-  }
+  auto& state = bound ? fixture.CaptureOwnedState(1) : fixture.states[1];
   fixture.models[1].instance.movement_mode = 1;
-  fixture.states[1].next_position = {1216, 0, 1088, 0};
+  state.next_position = {1216, 0, 1088, 0};
   fixture.CaptureActors();
   std::array<VS::Battle::Ai::FrameContext, 2> frames{fixture.frame,
                                                      fixture.frame};
-  fixture.states[1].next_position = {3000, 0, 3000, 0};
+  state.next_position = {3000, 0, 3000, 0};
   VS::Battle::Ai::RefreshLiveFrameActorInputs(frames[1], 1);
   return frames;
 }
@@ -312,18 +323,12 @@ std::array<VS::Battle::Ai::FrameContext, 2> CaptureGeometryVariants(
   SVECTOR named_position{-1216, -90, 1632, -1};
   std::uint32_t named_tile = 0x7F110209;
   auto* model = bound ? &fixture.models[1] : &named_model;
-  auto& state = fixture.states[1];
+  auto& state = bound ? fixture.CaptureOwnedState(1) : fixture.states[1];
   state.model = reinterpret_cast<VS::Battle::Ai::ModelStatePrefix*>(model);
   state.native_pointer60 = &named_position;
   state.native_pointer64 = &named_tile;
   state.radius = 16;
   model->instance.position = {1120, 64, 1088, 0};
-  if (bound) {
-    const auto identity = VS::Actors::LiveActorIdentity(&fixture.actors[1]);
-    REQUIRE(VS::Actors::BindLiveActorAiState(identity, &state));
-    fixture.frame.actor_bindings[1] =
-        VS::Actors::CaptureLiveActorAiBinding(identity);
-  }
   fixture.frame.area_routes.emplace()[0] = {0x1800 | (8 << 5) | 8, 0};
   fixture.frame.route_step_directions[3] = 6;
   fixture.flags[8][9] = 0x8000;

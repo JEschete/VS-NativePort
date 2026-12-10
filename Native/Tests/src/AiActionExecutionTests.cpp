@@ -19,6 +19,7 @@
 #include "Battle/Ai/ActionExecution.hpp"
 #include "Battle/Ai/ActionExecutionLive.hpp"
 #include "Battle/Ai/ActorState.hpp"
+#include "Battle/Ai/ActorStateStore.hpp"
 #include "Battle/Ai/AiState.hpp"
 #include "Battle/Ai/FrameUpdateLive.hpp"
 #include "Battle/Ai/Perception.hpp"
@@ -202,6 +203,7 @@ struct LiveDecisionFixture {
     head.next = VS::Actors::InstallLiveActorInstance(
         1, &actor, VS::Actors::ActorShape::kEquipped);
     REQUIRE(head.next != VS::Actors::SpawnedActor::kNone);
+    frame.actors[0] = &player;
     frame.actors[1] = &state;
     VS::Battle::Ai::actorAiStates[0] = &player;
     VS::Actors::actorRecords[0] = &record;
@@ -222,7 +224,7 @@ struct LiveDecisionFixture {
     frame.actor_inputs[0] =
         ai::CaptureFrameActorInputs(VS::Battle::Ai::actorAiStates[0]);
     frame.player_battle_position = ai::CaptureLivePlayerBattlePosition();
-    frame.roster = ai::CaptureLiveFrameRoster();
+    frame.roster = ai::CaptureLiveFrameRoster(frame, ai::LiveActorStateStore());
     return ai::UpdateCheckedLiveActorDecisions(frame);
   }
 };

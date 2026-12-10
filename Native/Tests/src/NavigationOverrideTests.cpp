@@ -1076,11 +1076,10 @@ TEST_CASE("Scripted route updates skip suspended and missing-AI actors safely",
   CHECK(VS::Battle::Ai::CaptureLiveFrameContinuation().work.lastBudgetTick ==
         0x1234);
   fixture.actors[1].command_state = 0;
-  REQUIRE(VS::Actors::UnbindLiveActorAiState(
-      VS::Actors::LiveActorIdentity(&fixture.actors[1]), &fixture.source));
-  VS::Battle::Ai::actorAiStates[1] = nullptr;
+  const auto* route = fixture.ActiveRoute();
+  fixture.RetireSource();
   VS::Battle::Ai::UpdateLiveActorNavigationOverrides();
-  CHECK(Snapshot(*fixture.ActiveRoute()) == before);
+  CHECK(Snapshot(*route) == before);
   CHECK(fixture.actors[0].next ==
         VS::Actors::LiveActorIdentity(&fixture.actors[1]));
 }

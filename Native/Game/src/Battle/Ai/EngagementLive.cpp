@@ -399,7 +399,8 @@ VS::Battle::Ai::FrameContext CaptureCurrentEngagementFrame() {
   frame.candidate_engaged_this_update =
       VS::Battle::Ai::candidateEngagedThisUpdate;
   VS::Battle::Ai::CaptureLiveFrameActorBindings(frame);
-  frame.roster = VS::Battle::Ai::CaptureLiveFrameRoster();
+  frame.roster = VS::Battle::Ai::CaptureLiveFrameRoster(
+      frame, VS::Battle::Ai::LiveActorStateStore());
   VS::Battle::Ai::CaptureLiveEngagedListInputs(frame);
   return frame;
 }

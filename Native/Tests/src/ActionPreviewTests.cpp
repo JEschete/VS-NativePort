@@ -1620,7 +1620,9 @@ TEST_CASE("Completed native actions use owned hits for AI reactions",
   b::Ai::FrameContext frame;
   NativeCombatAiFixture f;
   const auto resolved = f.Execute();
-  frame.roster = b::Ai::CaptureLiveFrameRoster();
+  b::Ai::CaptureLiveFrameActorBindings(frame);
+  frame.roster =
+      b::Ai::CaptureLiveFrameRoster(frame, b::Ai::LiveActorStateStore());
   b::actionDefinitions[1].ai_flags =
       std::bit_cast<b::ActionAiFlags>(std::uint16_t{1u << 15});
   b::actionDefinitions[1].hits[0].prerequisite_function_id = 3;

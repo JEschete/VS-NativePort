@@ -42,6 +42,7 @@ struct PerceptionUpdateView;
 struct AiCreationView;
 class SceneStateStore;
 class RoomAiRuntime;
+class ActorStateStore;
 }  // namespace VS::Battle::Ai
 
 // Query work is passed through the native calls and relocated callbacks.
@@ -226,7 +227,10 @@ struct FrameEngagedListInputs {
 };
 
 using FrameRosterCapture = std::expected<FrameRosterSnapshot, std::string>;
-[[nodiscard]] FrameRosterCapture CaptureLiveFrameRoster();
+// Bound AI must belong to the supplied store and retain its captured
+// generation. Unbound frame entries are explicit caller-managed query records.
+[[nodiscard]] FrameRosterCapture CaptureLiveFrameRoster(
+    const FrameContext& frame, const ActorStateStore& states);
 void CaptureLiveFrameActorBindings(FrameContext& frame);
 
 struct FrameWork {
@@ -409,7 +413,8 @@ void RefreshFrameTileFlags(FrameContext& frame, const RoomAiRuntime& room);
 void RefreshLiveFrameRoomInputs(FrameContext& frame);
 // Refreshes the roster's per-actor AI flags after perception changed them,
 // keeping its order, bindings and actor conditions.
-void RefreshLiveFrameTargetAi(FrameContext& frame);
+void RefreshLiveFrameTargetAi(FrameContext& frame,
+                              const ActorStateStore& states);
 // Refreshes one captured actor after a producer, without rebinding its owner.
 void RefreshLiveFrameActorInputs(FrameContext& frame, std::size_t slot);
 void RestoreLiveMovementRandomState(std::uint32_t state);

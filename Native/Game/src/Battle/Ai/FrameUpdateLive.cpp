@@ -348,9 +348,25 @@ std::optional<FrameRosterInputs::TargetAi> CaptureFrameTargetAi(
   }
   return target;
 }
+
+std::expected<std::optional<FrameRosterInputs::TargetAi>, std::string>
+CaptureRosterTargetAi(const FrameContext& frame, const ActorStateStore& states,
+                      std::size_t slot) {
+  const auto* source = frame.Actor(slot);
+  if (const auto& binding = frame.actor_bindings[slot]) {
+    const auto* owned = states.Find(binding->actor);
+    if (owned != source) {
+      return std::unexpected(
+          "AI target capture requires its captured owned actor");
+    }
+    return CaptureFrameTargetAi(owned);
+  }
+  return CaptureFrameTargetAi(source);
+}
 }  // namespace
 
-FrameRosterCapture CaptureLiveFrameRoster() {
+FrameRosterCapture CaptureLiveFrameRoster(const FrameContext& frame,
+                                          const ActorStateStore& states) {
   static_assert(Actors::kSpawnActorSlots == kFrameActorSlots);
   static_assert(kFrameActorSlots == kBattleActorSlotCount);
   static_assert(std::size(VS::Battle::actors) >= kFrameActorSlots);
@@ -362,8 +378,9 @@ FrameRosterCapture CaptureLiveFrameRoster() {
     const auto captured =
         CaptureFrameRosterActorInputs(roster, VS::Battle::actors[slot]);
     if (!captured) return std::unexpected(captured.error());
-    roster.target_ai[slot] =
-        CaptureFrameTargetAi(VS::Battle::Ai::actorAiStates[slot]);
+    const auto target = CaptureRosterTargetAi(frame, states, slot);
+    if (!target) return std::unexpected(target.error());
+    roster.target_ai[slot] = *target;
   }
   auto identity = sources[0].identity;
   auto* actor = sources[0].actor;
@@ -853,7 +870,8 @@ void RefreshLiveFrameRoomInputs(FrameContext& frame) {
   frame.room = CaptureFrameRoomInputs(frame.room_source->PublishedState());
 }
 
-void RefreshLiveFrameTargetAi(FrameContext& frame) {
+void RefreshLiveFrameTargetAi(FrameContext& frame,
+                              const ActorStateStore& states) {
   if (!frame.RoomBindingIsCurrent()) {
     Core::Errorf("ai", "AI target inputs cannot refresh a retired context");
     std::abort();
@@ -861,7 +879,13 @@ void RefreshLiveFrameTargetAi(FrameContext& frame) {
   if (!frame.roster) return;
   auto& target_ai = frame.roster->inputs.target_ai;
   for (std::size_t slot = 0; slot < target_ai.size(); ++slot) {
-    target_ai[slot] = CaptureFrameTargetAi(VS::Battle::Ai::actorAiStates[slot]);
+    const auto target = CaptureRosterTargetAi(frame, states, slot);
+    if (!target) {
+      Core::Errorf("ai", "AI target refresh refused: %s",
+                   target.error().c_str());
+      std::abort();
+    }
+    target_ai[slot] = *target;
   }
 }
 
@@ -978,7 +1002,7 @@ int CaptureLiveActorAiQueryInputs(FrameContext& frame) {
   frame.models = CaptureLiveFrameModelInputs();
   frame.gimmicks = CaptureLiveFrameGimmickInputs();
   frame.player_battle_position = CaptureLivePlayerBattlePosition();
-  frame.roster = CaptureLiveFrameRoster();
+  frame.roster = CaptureLiveFrameRoster(frame, LiveActorStateStore());
   frame.planning_actors = CaptureLiveFramePlanningActors();
   frame.action_queue = CaptureLiveActionQueueInputs();
   CaptureFrameArenaInputs(frame, LiveSceneStateStore());

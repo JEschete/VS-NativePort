@@ -28,6 +28,7 @@
 #include "Battle/Actor.hpp"
 #include "Battle/Ai/ActionPlanning.hpp"
 #include "Battle/Ai/ActorState.hpp"
+#include "Battle/Ai/ActorStateStore.hpp"
 #include "Battle/Ai/AiViews.hpp"
 #include "Battle/Ai/ConditionSnapshotBinding.hpp"
 #include "Battle/Ai/DecisionPrimitivesLive.hpp"
@@ -618,7 +619,8 @@ class LiveActorActionPlan final : public LiveFrameWorld<ActorActionPlanHost> {
     AdvanceLivePlanningSimulation(Frame(), step, workspace_);
   }
   void Enumerate(std::uint16_t threshold) override {
-    Frame().roster = VS::Battle::Ai::CaptureLiveFrameRoster();
+    Frame().roster = VS::Battle::Ai::CaptureLiveFrameRoster(
+        Frame(), VS::Battle::Ai::LiveActorStateStore());
     EnumerateLiveActionCandidates(Frame(), &state_, threshold, workspace_);
   }
   void Sort() override { SortLiveActionCandidates(PlanView()); }

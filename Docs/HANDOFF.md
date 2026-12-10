@@ -4,7 +4,7 @@
 
 Branch: `work/shp-production`. It is intentionally unmerged; the owner will
 authorize merging separately. Latest CI-verified revision:
-`b11a363dff37dd25fedabdfa1897e2a4a51f0b73`.
+`7c08bd76c1f2e5172e16f33c11d018a04cc9aa08`.
 
 [#541](https://github.com/JEschete/VS-NativePort/issues/541#issuecomment-7580666596)
 is verified and closed. Hit resolution owns scratch and captured
@@ -66,12 +66,20 @@ are published and CI-verified. They receive the actor store. Creation admission
 checks the owner and real AI binding, not a foreign slot alias. Cleanup reads
 captured actor bindings; unused frameless fallbacks are removed.
 
-Combat presentation now checks owned AI against the native binding, ignoring
-foreign or missing compatibility aliases while refusing genuine binding/model
-replacements. Native combat fixtures own their AI and test successors without
-reading retired records. This slice awaits publication and CI. Frame
-actor/target captures and compatibility publication/clearing remain before
-`actorAiStates` retirement.
+[Combat presentation](https://github.com/JEschete/VS-NativePort/issues/540#issuecomment-7585990904)
+is published and CI-verified. It checks owned AI against the native binding,
+ignoring compatibility aliases while refusing genuine binding/model
+replacements. Native combat fixtures test successors without reading retired
+records.
+
+Roster target captures and refreshes now receive the actor store and explicit
+frame. Native entries require matching ownership and captured AI generation;
+unbound query records remain caller-managed. Roster order, actor bindings and
+conditions stay separate from refreshed AI fields. Dependent native geometry,
+frame-stage and settings fixtures now own their records; missing-AI route
+tests retire the actual AI owner. This slice awaits publication and CI.
+Native actor-binding capture and compatibility publication/clearing remain
+before `actorAiStates` retirement.
 
 The [#556 assessment](https://github.com/JEschete/VS-NativePort/issues/556#issuecomment-7576637792)
 found that `FrameDrawList` still depends on ordering-table links and `PageSpace`.
@@ -80,7 +88,7 @@ native render-target/material submission path is prerequisite work.
 
 ## Next step
 
-Publish and confirm combat-presentation CI. Continue
+Publish and confirm roster/target-capture CI. Continue
 #540 with explicit actor store-bound capture consumers and global retirement;
 run the shared regression/combat gates at that package boundary before closure.
 

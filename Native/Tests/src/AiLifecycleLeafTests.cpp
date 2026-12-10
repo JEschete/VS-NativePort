@@ -287,7 +287,9 @@ struct AshleyActionFixture : AshleyAllianceFixture {
     request.primary_target.target.target_actor = 0;
     request.target_count = 1;
     request.targets[0].target.target_actor = 1;
-    frame.roster = VS::Battle::Ai::CaptureLiveFrameRoster();
+    VS::Battle::Ai::CaptureLiveFrameActorBindings(frame);
+    frame.roster = VS::Battle::Ai::CaptureLiveFrameRoster(
+        frame, VS::Battle::Ai::LiveActorStateStore());
   }
 
   ~AshleyActionFixture() { VS::Battle::actionDefinitions[42] = saved_action; }
@@ -646,7 +648,8 @@ TEST_CASE(
 TEST_CASE("AI saved relations force Ashley alliance without consuming BIOS RNG",
           "[ai][ashley-alliance][alliance-persistence]") {
   AshleyActionFixture fixture;
-  fixture.frame.roster = VS::Battle::Ai::CaptureLiveFrameRoster();
+  fixture.frame.roster = VS::Battle::Ai::CaptureLiveFrameRoster(
+      fixture.frame, VS::Battle::Ai::LiveActorStateStore());
   const auto random = VS::Core::BiosRand().State();
   for (int cycle = 0; cycle < 2; ++cycle) {
     fixture.state.saved_relation_options = 0x1235;
@@ -827,7 +830,7 @@ struct ActorSettingsFixture {
   decltype(VS::Battle::actors) saved_actors = VS::Battle::actors;
   VS::test_support::ScopedRoomAiTables room_tables{std::nullopt};
   std::array<VS::Battle::Actor, 3> actors{};
-  std::array<VS::Battle::Ai::ActorAiState, 3> states{};
+  std::array<VS::Battle::Ai::ActorAiState*, 3> states{};
 
   ActorSettingsFixture() {
     VS::Actors::ResetLiveActorHandles();
@@ -835,20 +838,28 @@ struct ActorSettingsFixture {
     constexpr std::array<int, 3> kIds{0, 2, 5};
     RegisterActorRoster(actors, kIds);
     for (std::size_t index = 0; index < states.size(); ++index) {
-      VS::Battle::Ai::actorAiStates[kIds[index]] = &states[index];
+      states[index] =
+          &CreateOwnedAi(VS::Actors::LiveActorIdentity(&actors[index]));
+      states[index]->actor_id = kIds[index];
     }
     actors[1].ai_group = 3;
     actors[1].ai_linked_group = 4;
     actors[2].ai_group = 4;
     actors[2].ai_linked_group = 3;
-    states[1].linked_actor = 16;
-    states[2].linked_actor = 16;
+    State(1).linked_actor = 16;
+    State(2).linked_actor = 16;
     VS::Battle::actors[0] = actors.data();
   }
 
   ~ActorSettingsFixture() {
     VS::Actors::ResetLiveActorHandles();
     VS::Battle::actors = saved_actors;
+  }
+
+  VS::Battle::Ai::ActorAiState& State(std::size_t index) const {
+    auto* state = states.at(index);
+    if (state == nullptr) throw std::logic_error("Missing actor settings AI");
+    return *state;
   }
 
   // A room with AI navigation whose room waypoint 5 is the tile or empty.
@@ -875,7 +886,7 @@ struct ActorSettingsFixture {
     actor.reserved31_bit6 = 2u | (0x2Au << 2) | (0x15u << 8) | (0x1Bu << 13);
     // Spawn flags: mode bits 12-13 both set and patrol rate bit 14.
     actor.spawn_ai_settings = 0x7FFF;
-    VS::Battle::Ai::ActorAiState& state = states[0];
+    VS::Battle::Ai::ActorAiState& state = State(0);
     std::memset(&state, 0xA5, sizeof(state));
     state.actor_id = 0;
     state.linked_actor = 7;
@@ -956,7 +967,7 @@ TEST_CASE("AI settings apply every decoded field through the live view",
   }
   VS::Battle::Ai::SettingsView& view =
       fixture.PrepareLeader(behaviour, movement_flags);
-  const VS::Battle::Ai::ActorAiState& state = fixture.states[0];
+  const VS::Battle::Ai::ActorAiState& state = fixture.State(0);
   VS::Battle::Ai::ActorAiState expected;
   std::memcpy(&expected, &state, sizeof(state));
   ExpectLiveSettings(expected, waypoints, movement_flags, behaviour);
@@ -971,8 +982,8 @@ TEST_CASE("AI settings apply every decoded field through the live view",
   CHECK(view.settings_bits30_value == want.settings_bits30_value);
   CHECK(view.action_movement_mask == want.action_movement_mask);
   CHECK(StateBytes(state) == StateBytes(expected));
-  CHECK(fixture.states[1].linked_actor == 5);
-  CHECK(fixture.states[2].linked_actor == 2);
+  CHECK(fixture.State(1).linked_actor == 5);
+  CHECK(fixture.State(2).linked_actor == 2);
 }
 
 TEST_CASE("AI settings retain their original module address",

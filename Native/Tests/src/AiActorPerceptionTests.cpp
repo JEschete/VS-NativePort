@@ -1730,7 +1730,7 @@ struct LivePerceptionFixture {
     std::fill_n(VS::Battle::actors.begin(), saved_actors.size(), nullptr);
     std::fill_n(frame.actors, VS::Battle::Ai::kFrameActorSlots, nullptr);
     ai::CaptureFrameRoomBinding(frame, ai::BattleRoomAiRuntime());
-    frame.roster = ai::CaptureLiveFrameRoster();
+    frame.roster = ai::CaptureLiveFrameRoster(frame, ai::LiveActorStateStore());
   }
 
   ~LivePerceptionFixture() {
@@ -1755,7 +1755,7 @@ struct OwnedLivePerceptionFixture : LivePerceptionFixture {
                 0, &actor, VS::Actors::ActorShape::kEquipped) !=
             VS::Actors::SpawnedActor::kNone);
     frame.actors[0] = &state;
-    frame.roster = ai::CaptureLiveFrameRoster();
+    frame.roster = ai::CaptureLiveFrameRoster(frame, ai::LiveActorStateStore());
   }
 
   ~OwnedLivePerceptionFixture() { VS::Actors::ResetLiveActorHandles(); }
@@ -1828,7 +1828,7 @@ struct LivePerceptionHpFixture : OwnedLivePerceptionFixture {
     frame.models[kTarget] = ai::CaptureFrameModelInputs(&models[1]);
     frame.heightMap.emplace();
     frame.tileFlags.emplace();
-    frame.roster = ai::CaptureLiveFrameRoster();
+    frame.roster = ai::CaptureLiveFrameRoster(frame, ai::LiveActorStateStore());
   }
 
   static ai::ActorAiState* InstallAi(VS::Actors::SpawnedActor identity,
@@ -1884,7 +1884,8 @@ TEST_CASE("Actor perception Live pass keeps the AI state's other fields",
   fixture.stats.action_recovery_timer = 77;
   VS::Battle::actors[0] = &fixture.actor;
   fixture.frame.actors[kTarget] = &state;
-  fixture.frame.roster = ai::CaptureLiveFrameRoster();
+  fixture.frame.roster =
+      ai::CaptureLiveFrameRoster(fixture.frame, ai::LiveActorStateStore());
   const VS::Battle::Ai::ActorAiState before = state;
 
   ai::UpdateLiveActorPerception(fixture.frame);
@@ -1931,7 +1932,8 @@ TEST_CASE("Live perception keeps its captured native roster despite mirrors",
   VS::Battle::actors[0] = &foreign;
   SECTION("The mirror changes after capture") {}
   SECTION("The mirror changes before capture") {
-    fixture.frame.roster = ai::CaptureLiveFrameRoster();
+    fixture.frame.roster =
+        ai::CaptureLiveFrameRoster(fixture.frame, ai::LiveActorStateStore());
   }
   ai::UpdateLiveActorPerception(fixture.frame);
   VS::Battle::actors[0] = &fixture.actor;
@@ -1956,7 +1958,8 @@ TEST_CASE("Live perception keeps interleaved roster membership independent",
   OwnedLivePerceptionFixture fixture;
   fixture.AddSecondActor();
   auto second_frame = fixture.frame;
-  second_frame.roster = ai::CaptureLiveFrameRoster();
+  second_frame.roster =
+      ai::CaptureLiveFrameRoster(second_frame, ai::LiveActorStateStore());
 
   ai::UpdateLiveActorPerception(fixture.frame);
   CHECK(fixture.second_actor.command_flags == 0xFF);
@@ -1994,7 +1997,8 @@ TEST_CASE("Captured battle sources cannot rebind when their frame refreshes",
   const ai::FrameBattleActorBinding original(fixture.frame, 0);
   CHECK(original.Get() == &fixture.actor);
   fixture.ReplaceActor();
-  fixture.frame.roster = ai::CaptureLiveFrameRoster();
+  fixture.frame.roster =
+      ai::CaptureLiveFrameRoster(fixture.frame, ai::LiveActorStateStore());
   const ai::FrameBattleActorBinding successor(fixture.frame, 0);
   CHECK(original.Get() == nullptr);
   CHECK(successor.Get() == &fixture.actor);
@@ -2054,7 +2058,8 @@ TEST_CASE("Live perception readiness reads relations decayed in its pass",
   relation.classification = 3;
   relation.previous_classification = 2;
   relation.classification_timer = 1;
-  fixture.frame.roster = ai::CaptureLiveFrameRoster();
+  fixture.frame.roster =
+      ai::CaptureLiveFrameRoster(fixture.frame, ai::LiveActorStateStore());
   REQUIRE(fixture.frame.roster);
   auto& target_ai = fixture.frame.roster->inputs.target_ai[kTarget];
   REQUIRE(target_ai);

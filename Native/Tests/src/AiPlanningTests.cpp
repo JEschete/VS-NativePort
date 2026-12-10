@@ -92,6 +92,8 @@ struct PlanningFixture {
     std::fill_n(VS::Battle::Ai::actorAiStates.begin(), 16, nullptr);
     VS::Battle::Ai::actorAiStates[1] = &state;
     VS::Battle::Ai::actorAiStates[3] = &peer;
+    frame.actors[1] = &state;
+    frame.actors[3] = &peer;
     VS::Battle::actionDefinitions[42] = {};
     actor.stats = &stats;
     state.actor = &actor;
@@ -359,7 +361,8 @@ struct ReadinessFixture : PlanningFixture {
   void CaptureRoster() {
     frame.room_generation =
         VS::Battle::Ai::CaptureLiveFrameContinuation().room_generation;
-    frame.roster = VS::Battle::Ai::CaptureLiveFrameRoster();
+    frame.roster = VS::Battle::Ai::CaptureLiveFrameRoster(
+        frame, VS::Battle::Ai::LiveActorStateStore());
   }
   ~ReadinessFixture() {
     VS::Actors::ResetLiveActorHandles();
@@ -1352,7 +1355,8 @@ TEST_CASE("Live enumeration retains captured target inputs",
   frame.room_generation =
       VS::Battle::Ai::CaptureLiveFrameContinuation().room_generation;
   VS::Battle::Ai::CaptureLiveFrameActorBindings(frame);
-  frame.roster = VS::Battle::Ai::CaptureLiveFrameRoster();
+  frame.roster = VS::Battle::Ai::CaptureLiveFrameRoster(
+      frame, VS::Battle::Ai::LiveActorStateStore());
 
   fixture.state.is_dead = 1;
   fixture.state.relations[1].classification = 0;
@@ -2021,6 +2025,98 @@ TEST_CASE("Native candidate readiness reads the deciding actor's relations",
   CHECK(fixture.state.action_status == 3);
 }
 
+TEST_CASE("Roster target AI ignores missing and foreign slot aliases",
+          "[ai][planning][ai-owned-target-capture]") {
+  const bool foreign_alias = GENERATE(false, true);
+  VerticalMovementFixture fixture;
+  VS::Battle::Ai::FrameContext frame;
+  VS::Battle::Ai::CaptureLiveFrameActorBindings(frame);
+  fixture.state.low_hp = 1;
+  fixture.state.max_spell_cost = 73;
+  fixture.state.relations[3].classification = 3;
+  VS::Battle::Ai::ActorAiState foreign{};
+  VS::Battle::Ai::actorAiStates[1] = foreign_alias ? &foreign : nullptr;
+  const auto roster = VS::Battle::Ai::CaptureLiveFrameRoster(
+      frame, VS::Battle::Ai::LiveActorStateStore());
+  REQUIRE(roster);
+  const auto& target = roster->inputs.target_ai[1];
+  if (!target) {
+    FAIL("Owned target AI must survive compatibility alias replacement");
+    return;
+  }
+  CHECK(target->low_hp == 1);
+  CHECK(target->max_spell_cost == 73);
+  CHECK(target->classifications[3] == 3);
+}
+
+TEST_CASE("Target AI refresh ignores foreign slot aliases",
+          "[ai][planning][ai-owned-target-capture]") {
+  VerticalMovementFixture fixture;
+  VS::Battle::Ai::FrameContext frame;
+  VS::Battle::Ai::CaptureLiveFrameActorBindings(frame);
+  VS::Battle::Ai::actorAiStates[1] = &fixture.state;
+  frame.roster = VS::Battle::Ai::CaptureLiveFrameRoster(
+      frame, VS::Battle::Ai::LiveActorStateStore());
+  fixture.state.low_mp = 1;
+  VS::Battle::Ai::ActorAiState foreign{};
+  VS::Battle::Ai::actorAiStates[1] = &foreign;
+  VS::Battle::Ai::RefreshLiveFrameTargetAi(
+      frame, VS::Battle::Ai::LiveActorStateStore());
+  REQUIRE(frame.roster);
+  const auto& target = frame.roster->inputs.target_ai[1];
+  if (!target) {
+    FAIL("Owned target AI must remain available during refresh");
+    return;
+  }
+  CHECK(target->low_mp == 1);
+}
+
+TEST_CASE("Roster target AI refuses another store or binding generation",
+          "[ai][planning][ai-owned-target-capture]") {
+  VerticalMovementFixture fixture;
+  VS::Battle::Ai::FrameContext frame;
+  VS::Battle::Ai::CaptureLiveFrameActorBindings(frame);
+  const auto identity = VS::Actors::LiveActorIdentity(&fixture.actor);
+  VS::Battle::Ai::ActorStateStore other;
+  auto* source = &VS::Battle::Ai::LiveActorStateStore();
+  SECTION("Another store owns its own record for this identity") {
+    REQUIRE(other.Create(identity));
+    source = &other;
+  }
+  SECTION("The same native AI address was unbound and rebound") {
+    REQUIRE(VS::Actors::UnbindLiveActorAiState(identity, &fixture.state));
+    REQUIRE(VS::Actors::BindLiveActorAiState(identity, &fixture.state));
+  }
+  const auto roster = VS::Battle::Ai::CaptureLiveFrameRoster(frame, *source);
+  REQUIRE_FALSE(roster);
+  CHECK(roster.error() ==
+        "AI target capture requires its captured owned actor");
+}
+
+TEST_CASE("Roster target AI never borrows a retired owner's successor",
+          "[ai][planning][ai-owned-target-capture]") {
+  VerticalMovementFixture fixture;
+  VS::Battle::Ai::FrameContext frame;
+  VS::Battle::Ai::CaptureLiveFrameActorBindings(frame);
+  auto& successor = fixture.InstallState();
+  successor.low_hp = 1;
+  VS::Battle::Ai::actorAiStates[1] = &successor;
+  const auto retired = VS::Battle::Ai::CaptureLiveFrameRoster(
+      frame, VS::Battle::Ai::LiveActorStateStore());
+  REQUIRE(retired);
+  CHECK_FALSE(retired->inputs.target_ai[1]);
+  VS::Battle::Ai::CaptureLiveFrameActorBindings(frame);
+  const auto rebound = VS::Battle::Ai::CaptureLiveFrameRoster(
+      frame, VS::Battle::Ai::LiveActorStateStore());
+  REQUIRE(rebound);
+  const auto& target = rebound->inputs.target_ai[1];
+  if (!target) {
+    FAIL("A fresh capture must resolve the successor");
+    return;
+  }
+  CHECK(target->low_hp == 1);
+}
+
 TEST_CASE("Frame target AI refresh keeps the captured roster",
           "[ai][planning][query-context][issue-57]") {
   CandidateFrameFixture fixture;
@@ -2029,11 +2125,15 @@ TEST_CASE("Frame target AI refresh keeps the captured roster",
   fixture.peer.max_spell_cost = 0;
   fixture.peer.relations[1].classification = 3;
   fixture.enemy_stats.current_hp = 1;
-  VS::Battle::Ai::RefreshLiveFrameTargetAi(fixture.frame);
+  VS::Battle::Ai::ActorAiState foreign{};
+  VS::Battle::Ai::actorAiStates[3] = &foreign;
+  VS::Battle::Ai::RefreshLiveFrameTargetAi(
+      fixture.frame, VS::Battle::Ai::LiveActorStateStore());
   REQUIRE(fixture.frame.roster);
   CheckRefreshedTargetRoster(fixture.frame.roster->inputs);
-  VS::Battle::Ai::actorAiStates[3] = nullptr;
-  VS::Battle::Ai::RefreshLiveFrameTargetAi(fixture.frame);
+  fixture.frame.actors[3] = nullptr;
+  VS::Battle::Ai::RefreshLiveFrameTargetAi(
+      fixture.frame, VS::Battle::Ai::LiveActorStateStore());
   REQUIRE(fixture.frame.roster);
   CHECK_FALSE(fixture.frame.roster->inputs.target_ai[3]);
 }

@@ -282,7 +282,9 @@ int Tests_AiRelations(void) {
   states[1]->relations[0].active = 1;
   states[1]->relations[0].visible = 1;
   states[1]->relations[0].counter = 37;
-  frame.roster = VS::Battle::Ai::CaptureLiveFrameRoster();
+  VS::Battle::Ai::CaptureLiveFrameActorBindings(frame);
+  frame.roster = VS::Battle::Ai::CaptureLiveFrameRoster(
+      frame, VS::Battle::Ai::LiveActorStateStore());
   VS::Battle::Ai::ApplyLiveSavedActorAiRelations(frame);
   passed =
       passed && states[1]->relations[0].classification == ((0x1234 >> 1) & 3) &&
@@ -359,9 +361,6 @@ int Tests_AiFrameStages(void) {
   VS::Battle::Actor actor = {};
   VS::Battle::ActorStats stats = {};
   VS::Actors::ActorRecord model = {};
-  VS::Battle::Ai::ActorAiState state = {};
-  VS::Battle::Ai::PerceptionUpdateView* view =
-      reinterpret_cast<VS::Battle::Ai::PerceptionUpdateView*>(&state);
   VS::test_support::ScopedRoomAiState room_owner;
   auto& room = room_owner.State();
   std::uint16_t flags[32][32] = {{0}};
@@ -370,10 +369,19 @@ int Tests_AiFrameStages(void) {
   VS::Battle::Ai::actorAiStates.fill(nullptr);
   actor.stats = &stats;
   actor.model = &model.instance;
-  view->actor = reinterpret_cast<VS::Battle::Actor*>(&actor);
-  view->model = reinterpret_cast<VS::Battle::Ai::PerceivedObjectView*>(&model);
   const auto identity = VS::Actors::InstallLiveActorInstance(
       0, &actor, VS::Actors::ActorShape::kEquipped);
+  const auto created = VS::Battle::Ai::LiveActorStateStore().Create(identity);
+  if (!created) {
+    VS::Actors::ResetLiveActorHandles();
+    VS::Battle::actors = saved_actors;
+    VS::Battle::Ai::actorAiStates = saved_states;
+    return 0;
+  }
+  auto& state = **created;
+  auto* view = reinterpret_cast<VS::Battle::Ai::PerceptionUpdateView*>(&state);
+  view->actor = &actor;
+  view->model = reinterpret_cast<VS::Battle::Ai::PerceivedObjectView*>(&model);
   const bool bound = VS::Actors::BindLiveActorAiState(identity, &state);
   VS::Battle::Ai::actorAiStates[0] = &state;
   VS::Battle::Ai::tileFlagMap = nullptr;
