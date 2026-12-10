@@ -46,6 +46,7 @@
 #include "Effects/Templates/RingsLive.hpp"
 #include "Effects/Templates/SurfacesLive.hpp"
 #include "Effects/Templates/TemplateLiveState.hpp"
+#include "Effects/Templates/TemplateServicesLive.hpp"
 #include "Effects/Templates/TrailControl.hpp"
 #include "Effects/Templates/TrailInit.hpp"
 #include "Effects/Templates/TrailRender.hpp"
@@ -718,6 +719,23 @@ struct EmissionFixture : ParticleFixture {
   }
 };
 
+struct TemplateProjectionFixture : EmissionFixture {
+  VS::Effects::LiveParticleEmitterScratch saved =
+      VS::Effects::EmitterWorkspace();
+  ~TemplateProjectionFixture() { VS::Effects::EmitterWorkspace() = saved; }
+};
+
+VS::Effects::Templates::RingProjection ReferenceTemplateProjection(
+    const VS::Core::Gte::MATRIX& view,
+    VS::Effects::Templates::RingPoint point) {
+  VS::Core::Gte::SetRotMatrix(&view);
+  VS::Core::Gte::SetTransMatrix(&view);
+  SVECTOR input{point.x, point.y, point.z, 0};
+  VS::Core::Gte::Word screen = 0, cue = 0, flags = 0;
+  const auto depth = VS::Core::Gte::RotTransPers(&input, &screen, &cue, &flags);
+  return {static_cast<std::uint32_t>(screen), static_cast<std::int32_t>(depth)};
+}
+
 enum class ChildTrigger { kTick, kLifetimeEnd, kTextureEnd };
 
 struct ChildEmissionFixture : EmissionFixture {
@@ -945,7 +963,8 @@ void CheckLiveSegmentPacket(const std::uint32_t* packet,
 }  // namespace
 
 TEST_CASE("Live particle ticks link every ribbon segment into the scene table",
-          "[effects][particle-dispatch][effects-particles]") {
+          "[effects][particle-dispatch][effects-particles][template-explicit-"
+          "projection]") {
   const auto live =
       GENERATE(LiveParticleCase{"PLG045.ParticleDispatch", 15, 0x3E,
                                 &VS::Effects::Plg045::particleEmissionCounter},
@@ -961,7 +980,9 @@ TEST_CASE("Live particle ticks link every ribbon segment into the scene table",
   PrepareLiveCornerSet(fixture);
   VS::Effects::LiveRendererSlot renderer{};
   REQUIRE(RunBehavior(live.dispatch, renderer, 1, 0));
+  const ParticleProjectionProbe independent;
   REQUIRE(RunBehavior(live.dispatch, renderer, 2, 0));
+  independent.Check();
   const auto* state = renderer.state.As<VS::Effects::LiveParticleQuadSet>();
   REQUIRE(state != nullptr);
   if (state == nullptr) {
@@ -973,6 +994,76 @@ TEST_CASE("Live particle ticks link every ribbon segment into the scene table",
   CHECK_FALSE(RunBehavior(live.dispatch, renderer, 4, 0));
   renderer.state.Release();
   CHECK(VS::Core::Memory::GameHeap().Empty());
+}
+
+TEST_CASE("Template projection services retain independent repeated views",
+          "[effects][template-explicit-projection]") {
+  namespace templates = VS::Effects::Templates;
+  namespace math = VS::Core::Math;
+  const int distance = GENERATE(0, 256, 65535);
+  TemplateProjectionFixture fixture;
+  templates::LiveTemplateServices frame("frame"), attached("attached");
+  REQUIRE(frame.BeginTick(0).has_value());
+  REQUIRE(attached.BeginTick(0).has_value());
+  auto& camera = VS::Render::FrameScratchpad().view_matrix;
+  auto& view = fixture.instance.transforms[0].view;
+  math::StoreMatrix(camera, math::BuildRotationXyz({.z = 512}));
+  math::StoreMatrix(view, math::BuildRotationXyz({.y = -512}));
+  for (const int translation : {-512, 400, 9000}) {
+    camera.t[2] = translation;
+    view.t[2] = translation + 512;
+    const templates::RingPoint point{-32768, 32767, 1024};
+    SetGeomScreen(distance);
+    const auto expected_frame = ReferenceTemplateProjection(camera, point);
+    const int attached_distance = distance == 0 ? 65535 : 0;
+    SetGeomScreen(attached_distance);
+    const auto expected_attached = ReferenceTemplateProjection(view, point);
+    const ParticleProjectionProbe independent;
+    SetGeomScreen(distance);
+    frame.BeginProjection(false);
+    SetGeomScreen(attached_distance);
+    attached.BeginProjection(true);
+    const auto first = frame.Project(point);
+    const auto second = attached.Project(point);
+    CHECK(first.screen == expected_frame.screen);
+    CHECK(first.depth == expected_frame.depth);
+    CHECK(second.screen == expected_attached.screen);
+    CHECK(second.depth == expected_attached.depth);
+    independent.Check();
+  }
+}
+
+TEST_CASE(
+    "Template actor transforms retain scratch fields without register writes",
+    "[effects][template-explicit-projection]") {
+  namespace templates = VS::Effects::Templates;
+  namespace math = VS::Core::Math;
+  TemplateProjectionFixture fixture;
+  templates::LiveTemplateServices services("actor");
+  REQUIRE(services.BeginTick(0).has_value());
+  auto& world = fixture.instance.transforms[0].world;
+  math::StoreMatrix(world, math::BuildRotationXyz({.y = 768}));
+  world.t[0] = 0x7FFFFFFF;
+  world.t[1] = -9;
+  world.t[2] = 1900;
+  const templates::RingPoint point{-32768, 32767, 16384};
+  VS::Core::Gte::SetRotMatrix(&world);
+  VS::Core::Gte::SetTransMatrix(&world);
+  SVECTOR input{point.x, point.y, point.z, 0};
+  VECTOR expected{};
+  VS::Core::Gte::Word flags = 0;
+  VS::Core::Gte::RotTrans(&input, &expected, &flags);
+  auto& scratch = VS::Effects::EmitterWorkspace();
+  scratch.vector.pad = 66;
+  scratch.aim_point.pad = 77;
+  const ParticleProjectionProbe independent;
+  CHECK(services.TransformByActor(point) == math::VectorOf(expected));
+  CHECK(math::VectorOf(scratch.aim_point) == math::VectorOf(expected));
+  CHECK(math::PositionOf(scratch.vector) ==
+        math::Position3{point.x, point.y, point.z});
+  CHECK(scratch.vector.pad == 66);
+  CHECK(scratch.aim_point.pad == 77);
+  independent.Check();
 }
 
 TEST_CASE("Particle emission respects empty bursts and exhausted capacity",
@@ -1671,14 +1762,16 @@ void CheckGravityRingMaterial(const VS::Render::ClosedRingPacket* packets) {
 }  // namespace
 
 TEST_CASE("PLG074 F01986 draws tiled rings through the production slot",
-          "[effects][plg074][f01986]") {
+          "[effects][plg074][f01986][template-explicit-projection]") {
   const auto entry = Plg074Entry(87, "PLG073.TiledRing");
   Plg074Fixture fixture;
   fixture.ConfigureRing();
   DispatchHeap heap;
   VS::Effects::LiveRendererSlot slot{};
   REQUIRE(RunBehavior(entry, slot, 1, 2));
+  const ParticleProjectionProbe independent;
   REQUIRE(RunBehavior(entry, slot, 2, 0));
+  independent.Check();
   const auto* packets = reinterpret_cast<const VS::Render::TiledRingPacket*>(
       fixture.storage.data() + 1);
   CHECK(VS::Render::FrameScratchpad().primitive_cursor == packets + 32);
@@ -2332,7 +2425,7 @@ TEST_CASE("EFFPURGE's update sweep reaches no renderer state without a slot",
 }
 
 TEST_CASE("PLG074 F01995 draws five accelerating surface rows",
-          "[effects][plg074][f01995]") {
+          "[effects][plg074][f01995][template-explicit-projection]") {
   const auto entry = Plg074Entry(90, "PLG073.RotatingSurface");
   Plg074Fixture fixture;
   fixture.ConfigureRing();
@@ -2340,7 +2433,9 @@ TEST_CASE("PLG074 F01995 draws five accelerating surface rows",
   DispatchHeap heap;
   VS::Effects::LiveRendererSlot slot{};
   REQUIRE(RunBehavior(entry, slot, 1, 2));
+  const ParticleProjectionProbe independent;
   REQUIRE(RunBehavior(entry, slot, 2, 0));
+  independent.Check();
   const auto* packets =
       reinterpret_cast<const VS::Render::RotatingSurfacePacket*>(
           fixture.storage.data() + 1);

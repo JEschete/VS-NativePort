@@ -1,9 +1,9 @@
 #pragma once
 // The Live services the ring and surface template hosts share (RingsLive.cpp,
 // SurfacesLive.cpp): the current package's particle definitions and curves,
-// the emitter scratch, the GTE, the texture animation and the frame's scene
+// the emitter scratch, explicit projection, texture animation and frame's scene
 // ordering table. The particle-set host (ParticlesLive.cpp) and the Analyze
-// grid host (AnalyzeGridLive.cpp) reuse the definition, range, projection and
+// grid host (AnalyzeGridLive.cpp) reuse the definition, range and
 // scratch helpers.
 
 #include <array>
@@ -15,6 +15,7 @@
 
 #include "Core/Math/Interpolation.hpp"
 #include "Core/Math/InterpolationLive.hpp"
+#include "Core/Math/Projection.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Effects/Templates/RingCore.hpp"
 #include "Effects/Templates/SurfaceCore.hpp"
@@ -44,9 +45,6 @@ namespace VS::Effects::Templates {
 [[nodiscard]] SurfaceDefinition SurfaceDefinitionOf(
     const LiveParticleDefinition& definition);
 
-// `point` through the GTE's loaded rotation and translation, then projected.
-[[nodiscard]] RingProjection ProjectPoint(RingPoint point);
-
 // Stores the values a tick sampled into the emitter scratch; a field the
 // template left unset keeps the scratch's value.
 void PublishSurfaceScratch(const SurfaceScratch& values);
@@ -67,7 +65,9 @@ class LiveTemplateServices {
       std::uint8_t definition_index);
   [[nodiscard]] std::int32_t SampleCurve(std::int32_t curve,
                                          std::int32_t distance) const;
-  void BeginProjection(bool effect_view) const;
+  // Capture this host's selected view and projection for subsequent points.
+  void BeginProjection(bool effect_view);
+  [[nodiscard]] RingProjection Project(RingPoint point) const;
   [[nodiscard]] std::optional<RingTexture> AdvanceTexture(
       LiveParticleTextureAnimation& animation) const;
   // Links `words` into the scene ordering table at `depth`: the first word
@@ -84,5 +84,7 @@ class LiveTemplateServices {
   std::string_view name_;
   const LiveParticleDefinition* definition_ = nullptr;
   LiveEffectInstance* instance_ = nullptr;
+  Core::Math::Transform3 transform_{};
+  Core::Math::PerspectiveProjection projection_{};
 };
 }  // namespace VS::Effects::Templates

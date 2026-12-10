@@ -4,7 +4,7 @@
 
 Branch: `work/shp-production`. It is intentionally unmerged; the owner will
 authorize merging separately. CI-verified base of the current projection checkpoint:
-`183c17895ae1e95da7ea61e422b2b93788fbad12`.
+`d2ea274c64e0ef6d3134a13a5b0228ac1ef2d01f`.
 
 The [hit-resolution ownership work (#541)](https://github.com/JEschete/VS-NativePort/issues/541#issuecomment-7580666596)
 and [AI runtime ownership work (#540)](https://github.com/JEschete/VS-NativePort/issues/540#issuecomment-7589130629)
@@ -24,19 +24,18 @@ bounds fallback are gone. The importer retains only its file-offset rule.
 
 ## Work in progress
 
-The [particle-render checkpoint of #495](https://github.com/JEschete/VS-NativePort/issues/495#issuecomment-7597197936)
-is published and CI-verified, following the weather, minimap, moving-platform shadow,
+The [Analyze-grid checkpoint of #495](https://github.com/JEschete/VS-NativePort/issues/495#issuecomment-7597468291)
+is published and CI-verified, following the particle-render, weather, minimap, moving-platform shadow,
 effect-transform and camera/dialog checkpoints.
 
-The Analyze-grid slice captures the selected frame or effect view and projection
-for all four live behaviors. Packet coordinates and ordering retain their native
-semantics without changing independent register state, including clipped draws
-and refused inputs or capacity. Local verification is complete; publication and
-exact-revision CI remain.
+The shared-template slice gives ring/surface services and particle-set renderers
+independent view/projection snapshots and removes the stateful `ProjectPoint`
+helper. Actor transforms retain their scratch outputs and padding without register
+writes. Local verification is complete; publication and exact-revision CI remain.
 
 ## Next step
 
-Publish the verified Analyze-grid checkpoint, confirm
+Publish the verified shared-template checkpoint, confirm
 exact-revision CI and post its evidence. Continue with the remaining #495 effect
 and menu consumers. The particle emitter's
 rotation handoff needs a coordinated workspace and registered-spawn-entry migration,
