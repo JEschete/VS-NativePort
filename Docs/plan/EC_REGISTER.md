@@ -167,7 +167,9 @@ Trail tick-event world positions use explicit raw-MAC transforms; child emitters
 retain their separate rotation/translation publication. Target-label canvases
 capture frame transforms and projections for selected-label anchors. Bone-trail
 ticks also capture their view and projection. The registered segment entry captures
-the current frame explicitly; segments retain the average of all four full clamped depths
+the current frame explicitly; segments retain the average of all four full clamped depths.
+Target-volume wire canvases capture frame views and projections while retaining
+quarter-depth fading and ordering
 ([#495](https://github.com/JEschete/VS-NativePort/issues/495)). Shared projection producers
 and gameplay-loop register loads for remaining consumers are still migration debt.
 

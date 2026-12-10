@@ -4,7 +4,7 @@
 
 Branch: `work/shp-production`. It is intentionally unmerged; the owner will
 authorize merging separately. CI-verified base of the current projection checkpoint:
-`d16ec9f920e74f78d4b9d3554e8dc15ce4e50541`.
+`3583f1a09a2b7dac4e17683be2fb9cfcce52d3ad`.
 
 The [hit-resolution ownership work (#541)](https://github.com/JEschete/VS-NativePort/issues/541#issuecomment-7580666596)
 and [AI runtime ownership work (#540)](https://github.com/JEschete/VS-NativePort/issues/540#issuecomment-7589130629)
@@ -24,20 +24,19 @@ bounds fallback are gone. The importer retains only its file-offset rule.
 
 ## Work in progress
 
-The [sphere-label checkpoint of #495](https://github.com/JEschete/VS-NativePort/issues/495#issuecomment-7599370156)
-is published and CI-verified, following the trail-event, trail-origin, trail-template, shared-template, Analyze-grid,
+The [bone-trail checkpoint of #495](https://github.com/JEschete/VS-NativePort/issues/495#issuecomment-7599731678)
+is published and CI-verified, following the sphere-label, trail-event, trail-origin, trail-template, shared-template, Analyze-grid,
 particle-render, weather, minimap, moving-platform shadow, effect-transform and
 camera/dialog checkpoints.
 
-The bone-trail slice captures frame transforms and projections for runtime segments.
-The registered segment entry explicitly captures the current frame instead of
-inheriting registers. Full-depth averages, packet contents, ordering links and
-native skeleton ticks retain their behavior. Local verification is complete;
-publication and exact-revision CI remain.
+The targeting-wire slice captures frame transforms and projections without register
+writes. Quarter-depth fading, packet contents and ordering links retain their
+behavior through repeated views, clipping and exhausted buffers. Local verification
+is complete; publication and exact-revision CI remain.
 
 ## Next step
 
-Publish the verified bone-trail checkpoint, confirm
+Publish the verified targeting-wire checkpoint, confirm
 exact-revision CI and post its evidence. Continue with the remaining #495 effect
 and menu consumers. The particle emitter's
 rotation handoff needs a coordinated workspace and registered-spawn-entry migration,

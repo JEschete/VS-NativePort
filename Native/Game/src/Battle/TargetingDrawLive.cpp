@@ -16,14 +16,11 @@
 #include "Battle/TargetingDraw.hpp"
 #include "Core/Gte.hpp"
 #include "Core/Log.hpp"
-#include "Core/Math/ScalarMath.hpp"
+#include "Core/Math/MatrixLive.hpp"
+#include "Core/Math/Projection.hpp"
 #include "Legacy/Psx.hpp"
-#include "Render/SpritesLive.hpp"
+#include "Render/Render.hpp"
 
-using VS::Core::Gte::LoadV0;
-using VS::Core::Gte::Rtps;
-using VS::Core::Gte::StoreSxy2;
-using VS::Core::Gte::StoreSz3Otz;
 using VS::Core::Gte::SVECTOR;
 
 using VS::Battle::ShapeVertex;
@@ -33,7 +30,6 @@ namespace VS::Battle {
 namespace {
 namespace math = Core::Math;
 
-constexpr unsigned kCoordinateBits = 16;
 static_assert(std::size(VS::Battle::TargetSphereRecord{}.wire_vertices) ==
               kTargetWireVertices);
 
@@ -47,20 +43,17 @@ class LiveWireCanvas final : public TargetWireCanvas {
         *BuildSphereVolumeTransformEntry(scale.data(), angle));
   }
 
-  void BeginProjection() override { VS::Render::LoadLiveFrameViewMatrix(); }
+  void BeginProjection() override {
+    transform_ = math::TransformOf(Render::FrameScratchpad().view_matrix);
+    projection_ = Core::Gte::SharedProjection();
+  }
 
   TargetWirePoint Project(const TargetWorldPoint& world) override {
-    SVECTOR point = {world[0], world[1], world[2], 0};
-    VS::Core::Gte::Word screen = 0;
-    VS::Core::Gte::Word depth = 0;
-    LoadV0(&point);
-    Rtps();
-    StoreSxy2(&screen);
-    StoreSz3Otz(&depth);
-    const auto packed = static_cast<std::uint32_t>(screen);
-    return {.x = math::WrapSigned16(packed),
-            .y = math::WrapSigned16(packed >> kCoordinateBits),
-            .depth = math::WrapSigned16(static_cast<std::uint32_t>(depth))};
+    const auto point = math::ProjectVertex(transform_, projection_,
+                                           {world[0], world[1], world[2]});
+    return {.x = point.screen_x,
+            .y = point.screen_y,
+            .depth = static_cast<std::int16_t>(point.QuarterDepth())};
   }
 
   void DrawLine(const TargetWirePoint& start, const TargetWirePoint& end,
@@ -69,6 +62,10 @@ class LiveWireCanvas final : public TargetWireCanvas {
     SVECTOR to = {end.x, end.y, end.depth, 0};
     LiveDrawSphereWireLine(&from, &to, command_color, intensity);
   }
+
+ private:
+  math::Transform3 transform_{};
+  math::PerspectiveProjection projection_{};
 };
 }  // namespace
 
