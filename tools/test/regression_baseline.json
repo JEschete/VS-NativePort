@@ -6729,7 +6729,7 @@
    "Live perception uses its captured frame tick budget",
    "Live perception uses its captured second target",
    "Live perception uses the installed slot rather than a changed ID",
-   "Live persistence flags read the AI state table",
+   "Live persistence flags read owned AI without a slot alias",
    "Live physical resolution preserves full compatibility projection and RNG",
    "Live pitch measures from the actor's root bone",
    "Live placement falls back to a slot gimmick",
