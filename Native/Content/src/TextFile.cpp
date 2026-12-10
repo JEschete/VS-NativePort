@@ -3,6 +3,7 @@
 #include <format>
 #include <fstream>
 #include <iterator>
+#include <string>
 
 #include "Platform/Paths.hpp"
 
