@@ -14,14 +14,16 @@
 #include "Battle/Feedback.hpp"
 #include "Core/Gte.hpp"
 #include "Core/Log.hpp"
+#include "Core/Math/MatrixLive.hpp"
+#include "Core/Math/Projection.hpp"
 #include "Field/GimmickPlacementLive.hpp"
 #include "Input/ControllerLiveState.hpp"
+#include "Render/Frame.hpp"
 #include "Render/Render.hpp"
 #include "Render/Sprites.hpp"
 #include "Render/SpritesLive.hpp"
 #include "Render/UiPacketsLive.hpp"
 
-using VS::Core::Gte::RotTransPers;
 using VS::Core::Gte::SVECTOR;
 
 namespace VS::Battle {
@@ -89,13 +91,12 @@ class LiveActorMarkerWorld final : public ActorMarkerWorld {
         .x = position.vx, .y = position.vy, .z = position.vz};
   }
   MarkerScreenPoint ProjectThroughView(MarkerWorldPoint point) override {
-    Render::LoadLiveFrameViewMatrix();
-    SVECTOR vector{.vx = point.x, .vy = point.y, .vz = point.z, .pad = 0};
-    VS::Core::Gte::Word screen = 0;
-    VS::Core::Gte::Word depth = 0;
-    VS::Core::Gte::Word flag = 0;
-    static_cast<void>(RotTransPers(&vector, &screen, &depth, &flag));
-    return UnpackMarkerPoint(static_cast<std::uint32_t>(screen));
+    const auto transform =
+        Core::Math::TransformOf(Render::FrameScratchpad().view_matrix);
+    const auto projection = Core::Gte::SharedProjection();
+    const auto projected = Core::Math::ProjectVertex(
+        transform, projection, {.x = point.x, .y = point.y, .z = point.z});
+    return {.x = projected.screen_x, .y = projected.screen_y};
   }
   int GimmickSubtype(int actor) override {
     return VS::Field::GimmickSubtypeEntry(actor);

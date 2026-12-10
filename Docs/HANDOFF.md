@@ -3,8 +3,8 @@
 ## Current state
 
 Branch: `work/shp-production`. It is intentionally unmerged; the owner will
-authorize merging separately. CI-verified base of the current SFX checkpoint:
-`e8fdf744eccfc649fe5afb4d3031bb60a8f91649`.
+authorize merging separately. CI-verified base of the current feedback checkpoint:
+`906938b4d3f2fd7542b5959188a342ea51111131`.
 
 [#541](https://github.com/JEschete/VS-NativePort/issues/541#issuecomment-7580666596)
 is verified and closed. Hit resolution owns scratch and captured action inputs;
@@ -29,12 +29,15 @@ their remaining acceptance limits are below.
 ## Work in progress
 
 [Remaining explicit transforms (#495)](https://github.com/JEschete/VS-NativePort/issues/495)
-is the next bounded migration. World SFX now project through the existing native
-math kernel with a frame transform and per-request projection snapshot. Focused
-tests preserve pan/attenuation and show that another transform and its results
-remain untouched, including repeated calls with a changed camera. The shared
-projection producer and other register consumers remain; this is not EC-03
-retirement. Publication and verification status belong on the issue.
+remain in progress. The
+[world-SFX checkpoint](https://github.com/JEschete/VS-NativePort/issues/495#issuecomment-7589934149)
+is published and CI-verified. Target-point anchors, talk markers and floating-label
+placement now use the same explicit projection kernel; label passes capture the
+frame transform and projection at entry. Their native packet/placement and
+register-isolation tests pass, and the matching opening replays preserve the
+pre-migration captures.
+Gameplay-loop register loads remain for downstream consumers, and projection
+producers still publish through the shared bridge. This is not EC-03 retirement.
 
 The [#556 assessment](https://github.com/JEschete/VS-NativePort/issues/556#issuecomment-7576637792)
 found that `FrameDrawList` still depends on ordering-table links and `PageSpace`.
@@ -43,9 +46,12 @@ render-target/material submission path is prerequisite work.
 
 ## Next step
 
-Publish the verified SFX slice with its remaining replay limit, confirm
-exact-revision CI, and continue the next explicit-transform consumer.
-Do not repeat #540's completed broad validation for this local projection change.
+Publish the feedback checkpoint and confirm exact-revision CI, keeping #495 open
+for its remaining consumers and projection producers. The
+[overlay-arena migration (#488)](https://github.com/JEschete/VS-NativePort/issues/488)
+is the next bounded closure candidate: its remaining module, menu, effect and
+sequence consumers have existing workspace handoff contracts to reuse.
+Evidence belongs on the owning issue.
 
 The separate `easy/closures` branch contains #558 and is not an ancestor here.
 This branch's Continue picker starts on slot 1, so its ending route retains

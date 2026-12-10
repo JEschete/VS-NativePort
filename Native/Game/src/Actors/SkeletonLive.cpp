@@ -32,17 +32,18 @@
 #include "Core/Diagnostics.hpp"
 #include "Core/Gte.hpp"
 #include "Core/Math/MatrixLive.hpp"
+#include "Core/Math/Projection.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Field/GimmickLookup.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Legacy/Psx.hpp"
 #include "Render/CameraViewLive.hpp"
+#include "Render/Frame.hpp"
 #include "Render/ModelGeometryLive.hpp"
-#include "Render/SpritesLive.hpp"
+#include "Render/Render.hpp"
 #include "Render/UiPrimitives.hpp"
 
 using VS::Core::Gte::MATRIX;
-using VS::Core::Gte::RotTransPers;
 using VS::Core::Gte::SVECTOR;
 
 // decomp: D_800F3C58 (D_800F3C58@BATTLE/BATTLE.PRG)
@@ -440,16 +441,15 @@ struct ProjectedPoint {
 };
 
 [[nodiscard]] ProjectedPoint ProjectViewPoint(Vec3 point) {
-  SVECTOR position{};
-  StoreVector(position, point);
-  Render::LoadLiveFrameViewMatrix();
-  VS::Core::Gte::Word screen = 0;
-  VS::Core::Gte::Word depth_cue = 0;
-  VS::Core::Gte::Word flags = 0;
-  const VS::Core::Gte::Word depth =
-      RotTransPers(&position, &screen, &depth_cue, &flags);
-  return {.screen = SplitWord(static_cast<std::int32_t>(screen)),
-          .depth = static_cast<std::int32_t>(depth)};
+  const auto transform = TransformOf(Render::FrameScratchpad().view_matrix);
+  const auto projection = Core::Gte::SharedProjection();
+  const auto projected =
+      Core::Math::ProjectVertex(transform, projection,
+                                {.x = static_cast<std::int16_t>(point.x),
+                                 .y = static_cast<std::int16_t>(point.y),
+                                 .z = static_cast<std::int16_t>(point.z)});
+  return {.screen = {projected.screen_x, projected.screen_y},
+          .depth = projected.QuarterDepth()};
 }
 
 [[nodiscard]] HeadTracking LoadHeadTracking(

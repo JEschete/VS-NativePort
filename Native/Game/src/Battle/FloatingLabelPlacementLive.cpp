@@ -19,13 +19,16 @@
 #include "Battle/FloatingLabelRenderingLive.hpp"
 #include "Core/Gte.hpp"
 #include "Core/Log.hpp"
+#include "Core/Math/MatrixLive.hpp"
+#include "Core/Math/Projection.hpp"
 #include "Field/RoomRenderingLiveState.hpp"
 #include "Input/ControllerLiveState.hpp"
+#include "Render/Frame.hpp"
+#include "Render/Render.hpp"
 #include "Render/TextureRegionDraw.hpp"
 #include "State/Timers.hpp"
 
 using VS::Core::Gte::DVECTOR;
-using VS::Core::Gte::RotTransPers;
 using VS::Core::Gte::SVECTOR;
 
 using VS::Legacy::RECT;
@@ -39,8 +42,6 @@ static_assert(sizeof(LabelScreenPoint) == sizeof(DVECTOR));
 
 // The equipment stat-change layer: ot + 8 bytes (two entries past the head).
 constexpr int kEquipmentLayer = 2;
-constexpr std::uint32_t kHalfMask = 0xFFFF;
-constexpr unsigned kHalfShift = 16;
 
 std::uint64_t refusals = 0;
 
@@ -215,6 +216,10 @@ bool DrawFeedbackLeaf(FloatingLabelLeaf leaf, FloatingLabelScreenPoint origin,
 
 class LiveUpdateWorld final : public FloatingLabelUpdateWorld {
  public:
+  LiveUpdateWorld(Core::Math::Transform3 transform,
+                  Core::Math::PerspectiveProjection projection)
+      : transform_(transform), projection_(projection) {}
+
   std::int16_t LabelCount() override { return records_.LabelCount(); }
   std::optional<FloatingLabelRecord> Label(std::int32_t index) override {
     return records_.Label(index);
@@ -235,16 +240,10 @@ class LiveUpdateWorld final : public FloatingLabelUpdateWorld {
   }
   std::int32_t Project(const LabelPoint& point,
                        LabelScreenPoint& screen) override {
-    auto input = std::bit_cast<SVECTOR>(point);
-    VS::Core::Gte::Word packed = 0;
-    VS::Core::Gte::Word depth = 0;
-    VS::Core::Gte::Word flag = 0;
-    const auto visible =
-        static_cast<std::int32_t>(RotTransPers(&input, &packed, &depth, &flag));
-    const auto word = static_cast<std::uint32_t>(packed);
-    screen = {static_cast<std::int16_t>(word & kHalfMask),
-              static_cast<std::int16_t>(word >> kHalfShift)};
-    return visible;
+    const auto projected = Core::Math::ProjectVertex(
+        transform_, projection_, {.x = point.x, .y = point.y, .z = point.z});
+    screen = {projected.screen_x, projected.screen_y};
+    return projected.QuarterDepth();
   }
   bool DrawAbilityTimingCue() override {
     DrawLiveAbilityTimingCue();
@@ -275,6 +274,8 @@ class LiveUpdateWorld final : public FloatingLabelUpdateWorld {
   }
 
  private:
+  const Core::Math::Transform3 transform_;
+  const Core::Math::PerspectiveProjection projection_;
   LiveLabelRecords records_;
   LivePlacedPositions placed_;
 };
@@ -293,7 +294,9 @@ void DrawLeafEntry(FloatingLabelLeaf leaf, int x, int y,
 
 // decomp: F00719 func_800941FC (src/BATTLE/BATTLE.PRG/2842C.c:1757).
 void LiveUpdateAndDrawFloatingLabels() {
-  LiveUpdateWorld world;
+  LiveUpdateWorld world(
+      Core::Math::TransformOf(Render::FrameScratchpad().view_matrix),
+      Core::Gte::SharedProjection());
   const FloatingLabelUpdateState state{
       .ability_cue_frames = VS::Battle::abilityTimingCueFrames,
       .status_step_timer = VS::Battle::statusLabelStepTimer,

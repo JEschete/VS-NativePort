@@ -6,11 +6,15 @@
 #include <functional>
 #include <span>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include "Battle/FloatingLabelPlacementLive.hpp"
+#include "Core/Gte.hpp"
+#include "Core/Math/MatrixLive.hpp"
 #include "Field/RoomRenderingLiveState.hpp"
 #include "Input/ControllerLiveState.hpp"
 #include "State/Timers.hpp"
@@ -24,6 +28,7 @@ using VS::Core::Gte::DVECTOR;
 namespace {
 namespace b = VS::Battle;
 namespace f = VS::test_support::floating_label_rendering;
+namespace gte = VS::Core::Gte;
 constexpr int kX = 100;
 constexpr int kY = 100;
 constexpr std::size_t kEquipmentBucket = f::kSceneHead + 2;
@@ -47,6 +52,7 @@ struct Capture {
   std::vector<f::Packet> text;
   std::vector<f::Packet> equipment;
   std::size_t used = 0;
+  bool operator==(const Capture&) const = default;
 };
 
 struct Placement {
@@ -166,6 +172,63 @@ class SavedState {
   int tick_ = VS::State::tickSpeed;
   VS::Input::Settings settings_ = VS::Input::settings;
 };
+
+struct WorldLabelFixture {
+  SavedState saved;
+  f::ProductionTables tables;
+  f::LiveFrame frame;
+  VS::Core::Math::PerspectiveProjection saved_projection =
+      gte::SharedProjection();
+
+  WorldLabelFixture() {
+    VS::State::tickSpeed = 2;
+    VS::Field::areRoomUpdatesPaused = 0;
+    b::abilityTimingCueFrames = 0;
+    b::statusLabelStepTimer = 0;
+    gte::Reset();
+    VS::Render::FrameScratchpad().view_matrix = {
+        {{0, 0, 4096}, {0, 4096, 0}, {-4096, 0, 0}}, {100, -55, 1024}};
+  }
+  ~WorldLabelFixture() {
+    gte::Reset();
+    gte::SetSharedProjection(saved_projection);
+  }
+  WorldLabelFixture(const WorldLabelFixture&) = delete;
+  WorldLabelFixture& operator=(const WorldLabelFixture&) = delete;
+  WorldLabelFixture(WorldLabelFixture&&) = delete;
+  WorldLabelFixture& operator=(WorldLabelFixture&&) = delete;
+};
+
+struct WorldLabelExpected {
+  Capture draws;
+  bool visible = false;
+};
+
+WorldLabelExpected ReferenceWorldLabel(f::LiveFrame& frame) {
+  auto& label = frame.labels.front();
+  const auto& view = VS::Render::FrameScratchpad().view_matrix;
+  gte::SetRotMatrix(&view);
+  gte::SetTransMatrix(&view);
+  gte::Word packed = 0;
+  gte::Word cue = 0;
+  gte::Word flags = 0;
+  const auto depth = gte::RotTransPers(&label.position, &packed, &cue, &flags);
+  const auto screen = std::bit_cast<DVECTOR>(packed);
+  auto draws = Run(frame, [&] {
+    if (depth > 0) {
+      b::DrawLiveLockedFloatingLabel(screen.vx, screen.vy, &label);
+    }
+  });
+  return {.draws = std::move(draws), .visible = depth > 0};
+}
+
+void CheckWorldLabelDraw(f::LiveFrame& frame,
+                         const WorldLabelExpected& expected) {
+  const auto actual = Run(frame, b::LiveUpdateAndDrawFloatingLabels);
+  CHECK(actual == expected.draws);
+  CHECK(b::floatingLabelCount == (expected.visible ? 1 : 0));
+  if (expected.visible) CHECK(frame.labels.front().frame == 5);
+}
 
 using LabelDraw = void (*)(int, int, VS::Battle::FloatingLabel*);
 
@@ -383,6 +446,46 @@ std::uint64_t UpdateDigest(Commit update) {
   return digest.Value();
 }
 }  // namespace
+
+TEST_CASE("Live world labels use frame projection without changing results",
+          "[floating-placement-live][feedback-explicit-projection]") {
+  WorldLabelFixture fixture;
+  const auto distance = GENERATE(0L, 256L, 65535L);
+  const auto translation = GENERATE(-16L, 1024L, 32767L, 2147483647L);
+  const auto point = GENERATE(gte::SVECTOR{12, -30, 70, 0},
+                              gte::SVECTOR{-32768, 32767, 32767, 0});
+  gte::SetGeomScreen(distance);
+  auto& view = VS::Render::FrameScratchpad().view_matrix;
+  view.t[2] = translation;
+  for (const int offset : {0, 30}) {
+    view.t[0] = 100 + offset;
+    gte::SetGeomOffset(160 + offset, 120);
+    auto& label = fixture.frame.labels.front();
+    label = {};
+    label.key.bytes[0] = 3;
+    label.frame = 4;
+    label.position = point;
+    b::floatingLabelCount = 1;
+    const auto expected = ReferenceWorldLabel(fixture.frame);
+    const gte::MATRIX other{{{4096, 0, 0}, {0, 4096, 0}, {0, 0, 4096}},
+                            {27, 13, 400}};
+    gte::SetRotMatrix(&other);
+    gte::SetTransMatrix(&other);
+    gte::SVECTOR probe{3, 5, 7, 0};
+    gte::Word screen = 0;
+    gte::Word cue = 0;
+    gte::Word flags = 0;
+    gte::RotTransPers(&probe, &screen, &cue, &flags);
+    CheckWorldLabelDraw(fixture.frame, expected);
+    gte::Word retained_screen = 0;
+    gte::StoreSxy2(&retained_screen);
+    CHECK(retained_screen == screen);
+    gte::VECTOR retained{};
+    gte::StoreLvnl(&retained);
+    const VS::Core::Math::Vec3 expected_mac{30, 18, 407};
+    CHECK(VS::Core::Math::VectorOf(retained) == expected_mac);
+  }
+}
 
 TEST_CASE("F00722 Live matches the generated value digits digest",
           "[floating-placement-live][F00722]") {
