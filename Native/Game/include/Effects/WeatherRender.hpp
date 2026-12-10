@@ -16,9 +16,9 @@
 // tiles. Each draw advances its particles by the frame's ticks, projects them
 // and queues GPU packets into the frame's ordering table. The rules work on the
 // typed particles of WeatherPool.hpp and reach the random generator and the
-// sine table through WeatherPoolHost, and the GTE, the collision map, the floor
-// heights and the ordering table through WeatherRenderHost. Projection results
-// are inputs: the rules never compute screen coordinates or depths
+// sine table through WeatherPoolHost, and projection, the collision map, the
+// floor heights and the ordering table through WeatherRenderHost. Projection
+// results are inputs: the rules never compute screen coordinates or depths
 // themselves. WeatherRenderLive.hpp binds them to the copied globals.
 namespace VS::Effects {
 // An SVECTOR's three halfwords.
@@ -94,7 +94,7 @@ class WeatherRenderHost {
   WeatherRenderHost& operator=(WeatherRenderHost&&) = delete;
   virtual ~WeatherRenderHost() = default;
 
-  // SetRotMatrix and SetTransMatrix from the frame's view matrix.
+  // Capture the frame's view and projection without changing shared registers.
   virtual void BeginProjection() = 0;
   // RotTransPers.
   [[nodiscard]] virtual WeatherProjection Project(

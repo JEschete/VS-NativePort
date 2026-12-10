@@ -8,12 +8,12 @@ struct WeatherParticleRecord;
 }  // namespace VS::Field
 
 // Live binding for the weather draws (WeatherRender.hpp) over the copied
-// weather globals, the room record's weather area, the GTE, the room's
-// collision map and floor heights, and the frame's view matrix, ordering table
-// and primitive buffer. The entries keep the original call shapes (BATTLE.PRG
-// 146C.c:17758-18197) for the room weather and the module pointers. A draw
-// over more particles than the buffer holds draws only those it holds; the
-// rising embers need the room record (the original read it without a check)
+// weather globals, the room record's weather area, a per-draw projection, the
+// room's collision map and floor heights, and the frame's view matrix, ordering
+// table and primitive buffer. The entries keep the original call shapes
+// (BATTLE.PRG 146C.c:17758-18197) for the room weather and the module pointers.
+// A draw over more particles than the buffer holds draws only those it holds;
+// the rising embers need the room record (the original read it without a check)
 // and are refused outside a room; a packet without an ordering entry (the
 // ember flame's depth is unchecked) or buffer room is dropped. Each refusal
 // and drop is reported.
