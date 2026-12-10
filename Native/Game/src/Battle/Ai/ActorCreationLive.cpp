@@ -22,6 +22,7 @@
 #include "Battle/Ai/ActorCommandsLive.hpp"
 #include "Battle/Ai/ActorSettingsLive.hpp"
 #include "Battle/Ai/ActorState.hpp"
+#include "Battle/Ai/ActorStateStore.hpp"
 #include "Battle/Ai/AiViews.hpp"
 #include "Battle/Ai/FrameUpdateLive.hpp"
 #include "Battle/Ai/LiveRequire.hpp"
@@ -29,8 +30,6 @@
 #include "Battle/Ai/PlanningWorkspaceLive.hpp"
 #include "Battle/Ai/RelationsLive.hpp"
 #include "Core/Diagnostics.hpp"
-#include "Core/Memory/HeapLive.hpp"
-#include "Core/Memory/WordCopyLive.hpp"
 #include "Field/Gimmicks.hpp"
 
 using VS::Core::Gte::SVECTOR;
@@ -372,16 +371,19 @@ class LiveCreationHost final : public LiveFrameWorld<ActorCreationHost> {
                   actor_id);
       return false;
     }
-    auto* state = static_cast<AiState*>(
-        Core::Memory::AllocateLiveFromLowEnd(sizeof(AiState)));
-    if (state == nullptr) return false;
+    auto& store = LiveActorStateStore();
+    const auto allocated = store.Create(actor);
+    if (!allocated) {
+      Core::Warnf("ai", "AI creation refused: %s", allocated.error().c_str());
+      return false;
+    }
+    auto* state = *allocated;
     if (!Actors::BindLiveActorAiState(actor, state)) {
-      Core::Memory::FreeLiveFromLowEnd(state);
+      Require(store.Retire(actor, state).has_value(),
+              "AI creation lost its unpublished storage");
       return false;
     }
     VS::Battle::Ai::actorAiStates[static_cast<std::size_t>(actor_id)] = state;
-    Core::Memory::ClearLiveAlignedWords(
-        state, static_cast<std::int32_t>(sizeof(AiState)));
     state->actor_id = static_cast<std::uint8_t>(actor_id);
     // The AI state's actor and model links are views of the battle actor
     // and its actor record (AiState.hpp).

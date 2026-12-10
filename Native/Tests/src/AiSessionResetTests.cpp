@@ -9,9 +9,11 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "Actors/ActorSpawningLive.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/Ai/ActionPlanning.hpp"
 #include "Battle/Ai/ActorState.hpp"
+#include "Battle/Ai/ActorStateStore.hpp"
 #include "Battle/Ai/BlockedMovementLive.hpp"
 #include "Battle/Ai/DecisionPrimitivesLive.hpp"
 #include "Battle/Ai/FrameUpdateLive.hpp"
@@ -80,6 +82,27 @@ struct PublishedRoomScope {
       VS::Battle::Ai::BattleRoomAiRuntime();
   ~PublishedRoomScope() { runtime.ReleaseRoomAiMap(); }
 };
+
+struct ActorHandleScope {
+  ActorHandleScope() { VS::Actors::ResetLiveActorHandles(); }
+  ~ActorHandleScope() { VS::Actors::ResetLiveActorHandles(); }
+};
+
+VS::Battle::Ai::FrameContext CaptureOwnedActor(VS::Battle::Actor& actor) {
+  const auto owner = VS::Actors::InstallLiveActorInstance(
+      0, &actor, VS::Actors::ActorShape::kEquipped);
+  REQUIRE(owner != VS::Actors::SpawnedActor::kNone);
+  const auto allocated = VS::Battle::Ai::LiveActorStateStore().Create(owner);
+  REQUIRE(allocated.has_value());
+  if (!allocated) return {};
+  auto* state = *allocated;
+  REQUIRE(VS::Actors::BindLiveActorAiState(owner, state));
+  VS::Battle::Ai::actorAiStates[0] = state;
+  VS::Battle::Ai::FrameContext frame;
+  frame.actors[0] = state;
+  frame.actor_bindings[0] = VS::Actors::CaptureLiveActorAiBinding(owner);
+  return frame;
+}
 
 VS::Battle::Ai::FrameContext CapturePublishedRoom() {
   VS::Battle::Ai::FrameContext frame;
@@ -278,6 +301,28 @@ TEST_CASE("AI planner stats capture is independent of the game heap",
     CHECK(stats.current_hp == 1);
   }
   CHECK_FALSE(capture.has_value());
+}
+
+TEST_CASE("Actor AI storage resets after the game heap is reclaimed",
+          "[ai][actor-ai-owner][session-reset][issue-540]") {
+  SessionBindingSnapshot saved;
+  ActorHandleScope actors;
+  VS::Battle::Actor actor{};
+  std::vector<std::byte> arena(0x10000);
+  const VS::Core::Memory::ScopedLiveGameHeap heap(arena);
+  const auto retired = CaptureOwnedActor(actor);
+  const auto owner = VS::Actors::LiveActorIdentity(&actor);
+  std::ranges::fill(arena, std::byte{0xEE});
+  VS::Core::Memory::InitializeLiveHeapAt(
+      arena.data(), static_cast<std::uint32_t>(arena.size()));
+  const auto refused = VS::Core::Memory::RefusedLiveHeapRequestCount();
+  VS::Battle::Ai::InvalidateSessionBindings();
+  CHECK(VS::Battle::Ai::LiveActorStateStore().Find(owner) == nullptr);
+  CHECK(VS::Actors::LiveActorAiState(owner) == nullptr);
+  CHECK(retired.Actor(0) == nullptr);
+  VS::Battle::Ai::InvalidateSessionBindings();
+  CHECK(VS::Core::Memory::RefusedLiveHeapRequestCount() == refused);
+  CHECK(VS::Core::Memory::GameHeap().Empty());
 }
 
 TEST_CASE("AI session invalidation never touches reclaimed allocation storage",

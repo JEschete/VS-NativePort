@@ -40,7 +40,9 @@
 #include "Battle/ActionAnimation.hpp"
 #include "Battle/ActionAnimationsLive.hpp"
 #include "Battle/Actor.hpp"
+#include "Battle/Ai/ActorCleanupLive.hpp"
 #include "Battle/Ai/ActorCreationLive.hpp"
+#include "Battle/Ai/ActorStateStore.hpp"
 #include "Battle/Damage.hpp"
 #include "Battle/Hud.hpp"
 #include "Battle/HudStateLive.hpp"
@@ -1527,8 +1529,12 @@ void InvalidateLiveActorHandle(std::size_t slot, VS::Battle::Actor* actor) {
     return;
   }
   const SpawnedActor handle = LiveActorIdentityAt(slot);
-  if (handle != SpawnedActor::kNone &&
-      !LiveActorHandles().Remove(slot, handle)) {
+  if (handle == SpawnedActor::kNone) return;
+  if (Battle::Ai::LiveActorStateStore().Find(handle) != nullptr) {
+    Battle::Ai::FreeLiveActorInstanceAi(
+        handle, Battle::Ai::ActorAiTeardown::kActorRemoval);
+  }
+  if (!LiveActorHandles().Remove(slot, handle)) {
     WarnActorRefused("InvalidateLiveActorHandle",
                      "actor handle could not be retired");
   }
@@ -1699,6 +1705,7 @@ void ResetLiveActorHandles() {
   LiveScriptedActorSpawns().Reset();
   LiveActorLoadHost load_host;
   LiveActorLoads().Settle(load_host);
+  Battle::Ai::ResetLiveActorStateStore();
   LiveActorHandles().Reset();
 }
 

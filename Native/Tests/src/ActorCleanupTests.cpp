@@ -23,6 +23,7 @@
 #include "Battle/Ai/ActorCleanupLive.hpp"
 #include "Battle/Ai/ActorSettingsLive.hpp"
 #include "Battle/Ai/ActorState.hpp"
+#include "Battle/Ai/ActorStateStore.hpp"
 #include "Battle/Ai/AiViews.hpp"
 #include "Battle/Ai/BossOrbitLive.hpp"
 #include "Battle/Ai/EngagementLive.hpp"
@@ -108,11 +109,11 @@ struct CleanupFixture {
   }
 
   VS::Battle::Ai::ActorAiState* AllocateState(std::size_t index) {
-    auto* state = static_cast<VS::Battle::Ai::ActorAiState*>(
-        VS::Core::Memory::AllocateLiveFromLowEnd(
-            sizeof(VS::Battle::Ai::ActorAiState)));
-    REQUIRE(state != nullptr);
-    std::construct_at(state);
+    const auto owner = VS::Actors::LiveActorIdentity(&actors[index]);
+    const auto allocated = VS::Battle::Ai::LiveActorStateStore().Create(owner);
+    REQUIRE(allocated.has_value());
+    if (!allocated) return nullptr;
+    auto* state = *allocated;
     state->actor_id = static_cast<std::uint8_t>(actors[index].id);
     state->actor =
         reinterpret_cast<VS::Battle::Ai::EngagementData*>(&actors[index]);
@@ -126,6 +127,12 @@ struct CleanupFixture {
         VS::Actors::CaptureLiveActorAiBinding(
             VS::Actors::LiveActorIdentity(&actors[index]));
     return state;
+  }
+
+  void RetireState(std::size_t index) {
+    VS::Battle::Ai::FreeLiveActorInstanceAi(
+        VS::Actors::LiveActorIdentity(&actors[index]),
+        VS::Battle::Ai::ActorAiTeardown::kActorRemoval);
   }
 
   void CaptureCleanupInputs() {
@@ -153,11 +160,26 @@ void CheckEmptyEngagement(const VS::Battle::Ai::RoomAiState& room) {
   CHECK(room.engaged_cursor == nullptr);
 }
 
+void CheckForeignSlotRetirement(const CleanupFixture& fixture,
+                                VS::Actors::SpawnedActor owner,
+                                VS::Battle::Ai::ActorAiState* peer) {
+  CheckEmptyEngagement(fixture.room);
+  CHECK(VS::Battle::Ai::actorAiStates[2] == peer);
+  const std::array<VS::Battle::Ai::ActorAiState*, 3> expected = {peer, nullptr,
+                                                                 peer};
+  const std::array actual = {fixture.frame.actors[2], fixture.frame.Actor(2),
+                             fixture.frame.Actor(5)};
+  CHECK(actual == expected);
+  CHECK(VS::Battle::Ai::LiveActorStateStore().Find(owner) == nullptr);
+  CHECK(VS::Battle::Ai::LiveActorStateStore().Owns(peer));
+}
+
 void CheckDestroyedActor(const VS::Battle::Ai::FrameContext& frame,
-                         std::size_t slot) {
+                         std::size_t slot, VS::Actors::SpawnedActor owner) {
   CHECK(VS::Battle::actors[slot] == nullptr);
   CHECK(VS::Battle::Ai::actorAiStates[slot] == nullptr);
   CHECK(frame.Actor(slot) == nullptr);
+  CHECK(VS::Battle::Ai::LiveActorStateStore().Find(owner) == nullptr);
   CHECK(VS::Core::Memory::GameHeap().Empty());
 }
 
@@ -179,14 +201,12 @@ VS::Battle::Ai::ActorAiState* ApplySubTypeSettings(CleanupFixture& fixture,
 }
 
 // Frees the orbit and the three states ApplySubTypeSettings allocated.
-void ReleaseSubTypeSettings(CleanupFixture& fixture,
-                            VS::Battle::Ai::ActorAiState* state) {
+void ReleaseSubTypeSettings(CleanupFixture& fixture) {
   VS::Core::Memory::FreeLiveFromLowEnd(VS::Battle::Ai::arenaOrbit);
   VS::Battle::Ai::arenaOrbit = nullptr;
   VS::Battle::Ai::FreeLiveActorAiState(&fixture.actors[2]);
   VS::Battle::Ai::FreeLiveActorAiState(&fixture.actors[1]);
-  VS::Core::Memory::FreeLiveFromLowEnd(state);
-  VS::Battle::Ai::actorAiStates[0] = nullptr;
+  fixture.RetireState(0);
 }
 }  // namespace
 
@@ -376,31 +396,19 @@ TEST_CASE("AI teardown releases its own state and preserves a foreign slot",
   removed->native_pointer_18c = route;
   const auto before_peer = VS::Core::Memory::GameHeap().FreeUnits();
   auto* peer = fixture.AllocateState(2);
-  const auto peer_units =
-      before_peer - VS::Core::Memory::GameHeap().FreeUnits();
+  CHECK(VS::Core::Memory::GameHeap().FreeUnits() == before_peer);
+  const auto owner = VS::Actors::LiveActorIdentity(&fixture.actors[1]);
   REQUIRE(VS::Battle::Ai::TryEngageLiveActor(removed));
   VS::Battle::Ai::actorAiStates[2] = peer;
   fixture.frame.actors[2] = peer;
 
   VS::Battle::Ai::FreeLiveActorAiState(&fixture.actors[1]);
-  CheckEmptyEngagement(fixture.room);
-  const bool preserved = VS::Battle::Ai::actorAiStates[2] == peer;
-  CHECK(preserved);
-  const std::array<VS::Battle::Ai::ActorAiState*, 3> expected_frame = {
-      peer, nullptr, peer};
-  const std::array actual_frame = {
-      fixture.frame.actors[2], fixture.frame.Actor(2), fixture.frame.Actor(5)};
-  CHECK(actual_frame == expected_frame);
-  CHECK(VS::Core::Memory::GameHeap().FreeUnits() == empty_units - peer_units);
+  CheckForeignSlotRetirement(fixture, owner, peer);
+  CHECK(VS::Core::Memory::GameHeap().FreeUnits() == empty_units);
   VS::Battle::Ai::actorAiStates[2] = nullptr;
   fixture.frame.actors[2] = nullptr;
-  if (preserved) {
-    VS::Battle::Ai::FreeLiveActorAiState(&fixture.actors[2]);
-  } else {
-    VS::Battle::Ai::actorAiStates[5] = nullptr;
-    VS::Core::Memory::FreeLiveFromHighEnd(route);
-    VS::Core::Memory::FreeLiveFromLowEnd(removed);
-  }
+  fixture.RetireState(1);
+  fixture.RetireState(2);
   CHECK(VS::Core::Memory::GameHeap().Empty());
 }
 
@@ -413,8 +421,10 @@ TEST_CASE("AI teardown preserves the original Ashley state lifetime",
   VS::Battle::Ai::FreeLiveActorAiState(&fixture.actors[0]);
   CHECK(VS::Battle::Ai::actorAiStates[0] == state);
   CHECK(state->native_pointer_18c == nullptr);
-  VS::Core::Memory::FreeLiveFromLowEnd(state);
-  VS::Battle::Ai::actorAiStates[0] = nullptr;
+  CHECK(VS::Battle::Ai::LiveActorStateStore().Find(
+            VS::Actors::LiveActorIdentity(&fixture.actors[0])) == state);
+  fixture.RetireState(0);
+  CHECK(VS::Battle::Ai::actorAiStates[0] == nullptr);
   CHECK(VS::Core::Memory::GameHeap().Empty());
 }
 
@@ -431,6 +441,7 @@ TEST_CASE("Actor destruction retires AI even after the room map is gone",
   REQUIRE(route != nullptr);
   state->native_pointer_18c = route;
   const auto slot = static_cast<std::size_t>(actor.id);
+  const auto owner = VS::Actors::LiveActorIdentity(&actor);
   fixture.frame.actors[slot] = state;
   if (!has_room) {
     VS::Battle::Ai::roomAiState = nullptr;
@@ -440,13 +451,13 @@ TEST_CASE("Actor destruction retires AI even after the room map is gone",
   }
 
   CHECK(VS::Actors::RemoveLiveActorAtSlot(static_cast<unsigned>(slot), 0) == 1);
-  CheckDestroyedActor(fixture.frame, slot);
+  CheckDestroyedActor(fixture.frame, slot, owner);
   if (VS::Battle::Ai::actorAiStates[slot] != nullptr) {
     if (state->native_pointer_18c != nullptr) {
       VS::Core::Memory::FreeLiveFromHighEnd(route);
     }
-    VS::Core::Memory::FreeLiveFromLowEnd(state);
-    VS::Battle::Ai::actorAiStates[slot] = nullptr;
+    state->native_pointer_18c = nullptr;
+    fixture.RetireState(index);
   }
 }
 
@@ -510,7 +521,7 @@ TEST_CASE("AI settings allocate the orbit state for orbiting boss sub-types",
   CHECK(state->max_spell_cost == 1);
   REQUIRE(VS::Battle::Ai::arenaOrbit != nullptr);
   CHECK(VS::Battle::Ai::arenaOrbit->cooldown == 900);
-  ReleaseSubTypeSettings(fixture, state);
+  ReleaseSubTypeSettings(fixture);
   CHECK(VS::Battle::Ai::actorAiStates[2] == nullptr);
   CHECK(VS::Battle::Ai::actorAiStates[5] == nullptr);
   CHECK(VS::Core::Memory::GameHeap().Empty());
@@ -836,8 +847,7 @@ TEST_CASE(
   CHECK(VS::Battle::Ai::actorAiStates[0] == state);
   CHECK(fixture.frame.actors[0] == state);
   CHECK(state->native_pointer_18c == nullptr);
-  VS::Core::Memory::FreeLiveFromLowEnd(state);
-  VS::Battle::Ai::actorAiStates[0] = nullptr;
+  fixture.RetireState(0);
 }
 
 TEST_CASE("Non-AI slots outside the perception mask do not retire live peers",

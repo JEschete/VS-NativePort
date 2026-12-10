@@ -19,6 +19,7 @@
 #include "Battle/Actor.hpp"
 #include "Battle/Ai/ActorCleanupLive.hpp"
 #include "Battle/Ai/ActorState.hpp"
+#include "Battle/Ai/ActorStateStore.hpp"
 #include "Battle/Ai/AiState.hpp"
 #include "Battle/Ai/FrameUpdateLive.hpp"
 #include "Battle/Ai/Movement.hpp"
@@ -214,7 +215,12 @@ class BattleRuntime final : public VS::Battle::Ai::RoomAiRuntime {
     return tables_;
   }
 
+  [[nodiscard]] VS::Battle::Ai::ActorStateStore& ActorStates() noexcept {
+    return actor_states_;
+  }
+
  private:
+  VS::Battle::Ai::ActorStateStore actor_states_;
   std::unique_ptr<RoomAiStorage> storage_;
   VS::Battle::Ai::FrameContinuation continuation_{.room_generation = 1};
   std::optional<VS::Battle::Ai::RoomAiTables> tables_;
@@ -251,6 +257,10 @@ VS::Battle::Ai::RoomAiRuntime& VS::Battle::Ai::BattleRoomAiRuntime() {
   return Runtime();
 }
 
+VS::Battle::Ai::ActorStateStore& VS::Battle::Ai::LiveActorStateStore() {
+  return Runtime().ActorStates();
+}
+
 std::optional<VS::Battle::Ai::RoomAiTables>&
 VS::Battle::Ai::LiveRoomAiTables() noexcept {
   return Runtime().Tables();
@@ -281,7 +291,7 @@ void VS::Battle::Ai::InvalidateSessionBindings(void) {
   // The arena was already reset: never dereference or free its former bindings.
   Runtime().ReleaseRoomAiMap();
   InvalidateLiveNavigationOverrideBindings();
-  VS::Actors::InvalidateLiveActorAiBindings();
+  ResetLiveActorStateStore();
   VS::Battle::Ai::actorAiStates.fill(nullptr);
   VS::Battle::Ai::attributeActorMask = 0;
   VS::Battle::Ai::secondPerceptionTarget = 0;

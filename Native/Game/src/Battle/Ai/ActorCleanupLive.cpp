@@ -18,6 +18,7 @@
 #include "Actors/ActorSpawningLive.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/Ai/ActorState.hpp"
+#include "Battle/Ai/ActorStateStore.hpp"
 #include "Battle/Ai/AiViews.hpp"
 #include "Battle/Ai/DecisionPrimitivesLive.hpp"
 #include "Battle/Ai/EngagementLive.hpp"
@@ -305,16 +306,18 @@ class LiveCleanupHost final : public ActorCleanupHost {
     const auto slot = static_cast<std::size_t>(actor_id);
     auto* state = StateAt(actor_id);
     if (state == nullptr) return;
-    if (owner_ != Actors::SpawnedActor::kNone) {
-      Require(actor_id == owner_slot_ &&
-                  Actors::UnbindLiveActorAiState(owner_, state),
-              "AI teardown lost its expected state binding");
-      owner_state_ = nullptr;
-    }
+    auto& store = LiveActorStateStore();
+    Require(owner_ != Actors::SpawnedActor::kNone && actor_id == owner_slot_ &&
+                store.Find(owner_) == state,
+            "AI teardown lost its owned state");
+    Require(Actors::UnbindLiveActorAiState(owner_, state),
+            "AI teardown lost its expected state binding");
+    owner_state_ = nullptr;
     if (VS::Battle::Ai::actorAiStates[slot] == state) {
       VS::Battle::Ai::actorAiStates[slot] = nullptr;
     }
-    VS::Core::Memory::FreeLiveFromLowEnd(state);
+    Require(store.Retire(owner_, state).has_value(),
+            "AI teardown lost its storage owner");
   }
   void FreeOrbitingBossState() override {
     VS::Battle::Ai::ArenaOrbitState* orbit = VS::Battle::Ai::arenaOrbit;

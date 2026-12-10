@@ -4,7 +4,7 @@
 
 Branch: `work/shp-production`. It is intentionally unmerged; the owner will
 authorize merging separately. Latest CI-verified revision:
-`b6721db56fc2bf47946e85d895db694081410c79`.
+`208dc14cff38deb782f575541aa034b7b5980b0e`.
 
 [#541](https://github.com/JEschete/VS-NativePort/issues/541#issuecomment-7580666596)
 is verified and closed. Hit resolution owns scratch and captured
@@ -23,13 +23,16 @@ their remaining acceptance limits are below.
 
 ## Work in progress
 
-The first [#540](https://github.com/JEschete/VS-NativePort/issues/540) slice
-gives room AI maps a native runtime owner. Complete replacement is prepared
-before publication; room release and session reset retire frame captures and
-release the owned map without consulting reclaimed game-heap bindings.
-Focused Debug/Release lifecycle tests and scoped tidy pass; exact-revision CI
-remains to be confirmed. Actor AI, arena orbit and navigation overrides still use the
-game heap, and the slot-global/capture migration remains open.
+The [#540 room-owner slice](https://github.com/JEschete/VS-NativePort/issues/540#issuecomment-7581007971)
+is published and CI-verified. Room release and session reset retire captures
+and release the native map without consulting reclaimed game-heap bindings.
+
+Actor AI now has a runtime-owned store keyed by stable actor identity. Creation,
+retirement, handle invalidation and session reset use that owner; room exit
+retains Ashley's state. Borrowed slot views and existing AI-binding generations
+remain. The actor-owner slice passes focused Debug/Release tests; its
+exact-revision CI remains to be confirmed. Arena orbit and navigation overrides
+still use the game heap, and explicit store-bound captures remain open.
 
 The room teardown deliberately retains Ashley's AI state while releasing its
 navigation override. Preserve that distinction when giving room resources and
@@ -43,8 +46,8 @@ native render-target/material submission path is prerequisite work.
 
 ## Next step
 
-Publish the verified room-owner slice and confirm exact-revision CI. Continue
-#540 with actor and navigation owners and explicit store-bound capture consumers;
+Publish the actor-owner slice and confirm exact-revision CI. Continue
+#540 with arena/navigation owners and explicit store-bound capture consumers;
 run the shared regression/combat gates at that package boundary before closure.
 
 The separate `easy/closures` branch contains #558 and is not an ancestor here.

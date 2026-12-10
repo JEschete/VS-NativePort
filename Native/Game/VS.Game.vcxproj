@@ -233,6 +233,7 @@
     </ClCompile>
     <ClCompile Include="src\Battle\Ai\ActorState.cpp" />
     <ClCompile Include="src\Battle\Ai\ActorStateHelpers.cpp" />
+    <ClCompile Include="src\Battle\Ai\ActorStateStore.cpp" />
     <ClCompile Include="src\Battle\Ai\AreaRoute.cpp" />
     <ClCompile Include="src\Battle\Ai\AreaRouteLive.cpp">
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
@@ -1860,6 +1861,7 @@
     <ClInclude Include="include\Battle\Ai\ActorPerceptionLive.hpp" />
     <ClInclude Include="include\Battle\Ai\ActorSettings.hpp" />
     <ClInclude Include="include\Battle\Ai\ActorSettingsLive.hpp" />
+    <ClInclude Include="include\Battle\Ai\ActorStateStore.hpp" />
     <ClInclude Include="include\Battle\Ai\AreaRoute.hpp" />
     <ClInclude Include="include\Battle\Ai\AreaRouteLive.hpp" />
     <ClInclude Include="include\Battle\Ai\BlockedMovement.hpp" />

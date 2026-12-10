@@ -30,6 +30,7 @@
 #include "Battle/Ai/ActorCreationLive.hpp"
 #include "Battle/Ai/ActorSettings.hpp"
 #include "Battle/Ai/ActorState.hpp"
+#include "Battle/Ai/ActorStateStore.hpp"
 #include "Battle/Ai/AiState.hpp"
 #include "Battle/Ai/FrameUpdateLive.hpp"
 #include "Battle/Ai/Navigation.hpp"
@@ -730,12 +731,11 @@ struct LiveCreationFixture {
   }
 };
 
-// Ashley's state points at her actor, model, stats and position in the heap.
+// The native state keeps borrowed links to the actor's components.
 void CheckLiveStateLinks(const VS::Battle::Ai::ActorAiState& state,
                          const LiveCreationFixture& fixture) {
-  const auto* address = reinterpret_cast<const std::byte*>(&state);
-  CHECK(address >= fixture.arena.data());
-  CHECK(address < fixture.arena.data() + fixture.arena.size());
+  CHECK_FALSE(VS::Core::Memory::LivePayloadContaining(&state).has_value());
+  CHECK(VS::Core::Memory::GameHeap().Empty());
   CHECK(state.actor_id == 0);
   CHECK(state.actor == reinterpret_cast<const VS::Battle::Ai::EngagementData*>(
                            &fixture.actor));
@@ -775,6 +775,18 @@ void CheckLiveStatePlacement(const VS::Battle::Ai::ActorAiState& state) {
   CHECK(state.patrol_direction == 1);
   CHECK(state.reserved124 == 0);
 }
+
+VS::Battle::Ai::FrameContext CaptureCreatedAshley(
+    LiveCreationFixture& fixture) {
+  fixture.PrepareAshley();
+  REQUIRE(VS::Battle::Ai::CreateLiveActorAiState(&fixture.actor, -1) == 0);
+  VS::Battle::Ai::FrameContext frame;
+  frame.actors[0] = VS::Battle::Ai::actorAiStates[0];
+  REQUIRE(frame.actors[0] != nullptr);
+  frame.actor_bindings[0] = VS::Actors::CaptureLiveActorAiBinding(
+      VS::Actors::LiveActorIdentity(&fixture.actor));
+  return frame;
+}
 }  // namespace
 
 TEST_CASE("Live AI creation builds Ashley's state from her actor record",
@@ -798,6 +810,53 @@ TEST_CASE("Live AI creation builds Ashley's state from her actor record",
   CHECK(state->behavior_mode == 0);
   CHECK(fixture.actor.command_opcode == 0);
   CHECK(fixture.actor.command_flags == 0xA0);
+}
+
+TEST_CASE("Actor AI storage refuses duplicate ownership and foreign retirement",
+          "[ai][actor-creation][actor-ai-owner][issue-540]") {
+  LiveCreationFixture fixture;
+  const auto frame = CaptureCreatedAshley(fixture);
+  const auto owner = VS::Actors::LiveActorIdentity(&fixture.actor);
+  auto& store = VS::Battle::Ai::LiveActorStateStore();
+  VS::Battle::Ai::ActorAiState foreign{};
+  CHECK_FALSE(store.Create(VS::Actors::SpawnedActor::kNone));
+  CHECK_FALSE(store.Create(owner));
+  CHECK_FALSE(store.Retire(owner, &foreign));
+  CHECK(store.Find(owner) == frame.Actor(0));
+  CHECK_FALSE(store.Owns(&foreign));
+}
+
+TEST_CASE("Actor handle reset releases native AI and preserves borrowed views",
+          "[ai][actor-creation][actor-ai-owner][issue-540]") {
+  LiveCreationFixture fixture;
+  const auto frame = CaptureCreatedAshley(fixture);
+  const auto owner = VS::Actors::LiveActorIdentity(&fixture.actor);
+  VS::Battle::Ai::ActorAiState borrowed{};
+  VS::Battle::Ai::actorAiStates[3] = &borrowed;
+  VS::Actors::ResetLiveActorHandles();
+  CHECK(VS::Battle::Ai::LiveActorStateStore().Find(owner) == nullptr);
+  CHECK(frame.Actor(0) == nullptr);
+  CHECK(VS::Battle::Ai::actorAiStates[0] == nullptr);
+  CHECK(VS::Battle::Ai::actorAiStates[3] == &borrowed);
+  VS::Battle::Ai::actorAiStates[3] = nullptr;
+}
+
+TEST_CASE("Actor identity reuse cannot reach or retire its previous AI owner",
+          "[ai][actor-creation][actor-ai-owner][issue-540]") {
+  LiveCreationFixture fixture;
+  const auto retired = CaptureCreatedAshley(fixture);
+  const auto old_owner = VS::Actors::LiveActorIdentity(&fixture.actor);
+  VS::Actors::InvalidateLiveActorHandle(0, &fixture.actor);
+  VS::Battle::actors[0] = nullptr;
+  auto& store = VS::Battle::Ai::LiveActorStateStore();
+  CHECK(store.Find(old_owner) == nullptr);
+  CHECK(retired.Actor(0) == nullptr);
+  const auto current = CaptureCreatedAshley(fixture);
+  const auto owner = VS::Actors::LiveActorIdentity(&fixture.actor);
+  CHECK(owner != old_owner);
+  CHECK_FALSE(store.Retire(old_owner, current.Actor(0)));
+  CHECK(store.Find(owner) == current.Actor(0));
+  CHECK(retired.Actor(0) == nullptr);
 }
 
 TEST_CASE("Live AI creation registers an auxiliary special actor",

@@ -591,6 +591,9 @@
     <ClCompile Include="src\Battle\Ai\ActorStateHelpers.cpp">
       <Filter>src\Battle\Ai</Filter>
     </ClCompile>
+    <ClCompile Include="src\Battle\Ai\ActorStateStore.cpp">
+      <Filter>src\Battle\Ai</Filter>
+    </ClCompile>
     <ClInclude Include="src\Battle\Ai\AiState.hpp">
       <Filter>src\Battle\Ai</Filter>
     </ClInclude>
@@ -3406,6 +3409,9 @@
       <Filter>include\Battle\Ai</Filter>
     </ClInclude>
     <ClInclude Include="include\Battle\Ai\ActorSettingsLive.hpp">
+      <Filter>include\Battle\Ai</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Battle\Ai\ActorStateStore.hpp">
       <Filter>include\Battle\Ai</Filter>
     </ClInclude>
     <ClInclude Include="include\Battle\Ai\AreaRoute.hpp">
