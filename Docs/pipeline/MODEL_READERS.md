@@ -171,9 +171,9 @@ Owned native requests recheck the target record before publication; cancellation
 releases the pending definition and resets staging. Shared ESQ and material work
 buffers explicitly refuse this actor-bank input rather than taking a byte fallback.
 
-This is a live playback prerequisite for #199, not a production asset-loading
-switch. Request producers still resolve legacy banks, and shared ESQ/work banks
-remain byte-backed. The native map count is not narrowed to the old container
+Room-enemy producers now submit typed common/battle banks through
+[native room assembly](MODEL_GEOMETRY.md#native-room-assembly). Other producers
+and shared ESQ/work banks remain byte-backed. The native map count is not narrowed to the old container
 byte, but existing animation-ID, clip-map and frame-clock domains remain.
 Native live fixtures beyond motion-offset and map-count capacity do not establish
 authored enemy combat or body adoption. The SEQ compatibility bridge remains open.
@@ -182,8 +182,8 @@ authored enemy combat or body adoption. The SEQ compatibility bridge remains ope
 
 [Model geometry](MODEL_GEOMETRY.md) defines the typed mesh compiler/projector,
 owned live actor geometry and standalone weapon-loading handoffs. It separates
-supplied-input body consumers from automatic loading and tracks the remaining
-texture, layout, sound and archetype integration limits.
+supplied-input body consumers and native room assembly from the remaining
+automatic-loading and compatibility-retirement limits.
 
 ## Equipment appearances
 

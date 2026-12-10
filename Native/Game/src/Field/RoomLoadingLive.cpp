@@ -504,7 +504,7 @@ class LiveSpawning : public Host {
   }
 
   // The template is built from the placement's enemy definition, which names
-  // the archetype whose ZUD it loads.
+  // the archetype whose native resources it loads.
   void SpawnEnemy(int slot, std::size_t placement_index,
                   const Content::RoomEnemyPlacement& enemy,
                   int flags) override {

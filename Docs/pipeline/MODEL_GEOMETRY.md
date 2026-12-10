@@ -75,8 +75,12 @@ resource in one update. Native mesh counts stay in owned geometry, not narrowed 
 mirrors. Shared definitions retain independent pose/vertex state and the
 request's template identity.
 
-Borrowers supply an explicit `native_texture_lender` resource from the current
-resource epoch, not a source model-number selector. The queue validates the
+Borrowers supply a resolved `native_texture` document, or an explicit
+`native_texture_lender` resource from the current resource epoch. A document
+reuses a current resource with the same texture snapshot when available;
+otherwise the borrower acquires and uploads its own texture lease without a
+hidden lender actor. Resolution occurs when the queued request runs, so earlier
+queued bodies can supply the lease. The queue validates the
 resolved texture's dimensions and color layout, retains its index depth, copies
 both palettes and takes independent texture references. As with the existing
 borrower path, the binding update completes without an upload/UV-fix update.
@@ -107,15 +111,36 @@ another record occupies its slot. Resource reset retires resource leases; actor
 owners still release their instances. A retained resource from an earlier reset
 epoch cannot release a new epoch's lease.
 
-This is a [#199](https://github.com/JEschete/VS-NativePort/issues/199)
-supplied-input adoption slice, not automatic body/archetype loading or complete
-actor assembly. Model-local sound programs are still explicitly refused on
-body loads; texture-only reloads do not consume them. Raw embedded sequence bytes
-are also refused rather than reconstructed. Their typed
-integration, stable authored lender references and automatic body/archetype
-request producers remain open. The SHP compatibility bridge remains active.
-Supplied native-body tests are not
-authored-enemy gameplay acceptance.
+Typed bodies retain and play model-local sound programs; the last same-ID actor
+release stops the bank. Texture-only reloads do not consume sound programs.
+The immutable model resource registers its sound bytes as bounded sequencer
+memory until its last owner releases it, including retained snapshots (#594).
+Raw embedded sequence bytes are refused rather than reconstructed. Stable
+semantic lender authoring and the remaining SHP compatibility callers are still
+open under [#203](https://github.com/JEschete/VS-NativePort/issues/203).
+Supplied native-body tests are not authored-enemy gameplay acceptance.
+
+## Native room assembly
+
+`BuildLiveEnemyTemplate` resolves the enemy's archetype and catalog secondary-body
+reference into owned definitions before spawning. Borrowed textures resolve the
+retained lender source mapping through the conversion manifest; missing or invalid
+sources fail, without requiring a resident lender actor. The current numeric
+lender field is still an authoring migration limit.
+
+`SpawnRoomEnemy` submits typed body, equipment and common/battle bank requests from
+those definitions, without allocating, encoding or reading a ZUD container. The
+catalog's secondary-body reference controls allocation and geometry. Template model
+identity remains distinct from visual identity; the secondary's compatibility
+model number remains the template number plus one. Missing required components
+refuse before actor allocation. Queue failure, cancellation and failed installation
+use the same owned-part cleanup as other room enemies.
+
+Non-catalog compatibility templates still explicitly select the old ZUD path;
+failed native loading never selects it. Scripted model loads, preview paths,
+shared animation sets and material/overlay work remain separate adoption gates.
+This production producer handoff does not complete the shared inspector,
+authoring, reference-pose or lighting acceptance of #203-#207.
 
 ## Owned live weapon geometry
 
@@ -143,7 +168,6 @@ instance's references. Session reset invalidates old resource-release callbacks.
 Empty geometry still releases its texture, rather than using bone count as its
 ownership test.
 
-This is a bounded [#199](https://github.com/JEschete/VS-NativePort/issues/199)
-adoption step. ZUD-derived byte-parser requests, automatic body/animation loading,
-semantic production identities and controller-driven native enemy edits remain
-separate work; this does not retire their compatibility bridges.
+Room equipment also uses the typed path above. Other ZUD-derived byte-parser
+requests, semantic production identities and controller-driven native enemy edits
+remain separate work; this does not retire their compatibility bridges.

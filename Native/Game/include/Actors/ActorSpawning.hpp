@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -17,6 +18,10 @@
 #include "Content/CdDrive.hpp"
 #include "Content/RoomGameplay.hpp"
 #include "Items/ItemRecords.hpp"
+
+namespace VS::Content {
+struct ActorArchetypeDefinition;
+}
 
 // Actor spawning (BATTLE.PRG 146C.c:6064-6770 and 8924-9256, INITBTL.PRG
 // 18.c:304-460): gimmick actors, equipped actors and scripted actors, room
@@ -235,6 +240,7 @@ enum class SpawnRefusal : std::uint8_t {
   kAshleyActor,
   // Ashley's runtime state is restored without Ashley's actor.
   kNoCharacter,
+  kNativeAssets,
 };
 
 [[nodiscard]] const char* SpawnRefusalText(SpawnRefusal refusal);
@@ -272,6 +278,15 @@ struct TemplateEquipment {
   bool operator==(const TemplateEquipment&) const = default;
 };
 
+struct NativeRoomEnemyAssets {
+  std::shared_ptr<const Content::ActorArchetypeDefinition> archetype{};
+  std::shared_ptr<const Content::ShpModelDocument> body_texture{};
+  std::shared_ptr<const Content::ShpModelDocument> secondary_body{};
+  std::shared_ptr<const Content::ShpModelDocument> secondary_texture{};
+
+  bool operator==(const NativeRoomEnemyAssets&) const = default;
+};
+
 struct CharacterTemplate {
   std::uint16_t sub_type = 0;
   // The actor's model id (characterKind).
@@ -301,9 +316,11 @@ struct CharacterTemplate {
   std::uint8_t shield_model = 0;
   std::uint8_t shield_material = 0;
   std::array<LimbTemplate, kActorLimbs> limbs{};
-  // The archetype whose ZUD file a room enemy loads (archetype.map.z009u13).
+  // The room enemy's archetype identity (archetype.map.z009u13).
   std::string archetype;
   std::optional<TemplateEquipment> equipment{};
+  // Catalog room spawns use these resources, never a reconstructed ZUD.
+  std::optional<NativeRoomEnemyAssets> native_assets{};
 
   friend bool operator==(const CharacterTemplate&,
                          const CharacterTemplate&) = default;

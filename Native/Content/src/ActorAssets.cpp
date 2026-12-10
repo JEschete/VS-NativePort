@@ -477,7 +477,7 @@ std::optional<ActorAssetTicket> SubmitActorAssetRequest(
     ActorAssetHost& host, const ActorAssetRequest& request,
     ActorAssetOwner owner) {
   const auto kind = static_cast<ActorAssetKind>(request.kind);
-  if (request.native_texture_lender &&
+  if ((request.native_texture_lender || request.native_texture) &&
       (!request.native_model || (kind != ActorAssetKind::kActorModelLoad &&
                                  kind != ActorAssetKind::kActorModelParse))) {
     host.Refuse("texture lender requires a native body request", request.kind);
@@ -1673,21 +1673,36 @@ int CopySharedActorModel(ActorAssetHost& host, ActorAssetLoadState& state,
 
 namespace {
 bool ValidateNativeTextureLender(ActorAssetHost& host,
-                                 const ActorAssetRequest& request) {
+                                 ActorAssetRequest& request) {
   const auto& model = *request.native_model;
-  const auto& lender = request.native_texture_lender;
+  auto& lender = request.native_texture_lender;
   if (model.shp.texture) {
-    if (!lender) return true;
+    if (!lender && !request.native_texture) return true;
     host.Refuse("native actor with own texture names a lender",
                 request.target_slot);
     return false;
   }
-  if (!host.IsCurrentNativeActorResource(lender)) {
+  if (request.native_texture) {
+    if (auto valid = ValidateShp(request.native_texture->shp); !valid) {
+      host.Refuse(valid.error().c_str(), request.target_slot);
+      return false;
+    }
+    if (!lender) {
+      lender = host.FindNativeActorTextureResource(request.native_texture);
+    } else if (!lender->NativeTextureDefinition() ||
+               *lender->NativeTextureDefinition() != *request.native_texture) {
+      host.Refuse("native actor texture source conflicts with lender",
+                  request.target_slot);
+      return false;
+    }
+  }
+  if ((lender && !host.IsCurrentNativeActorResource(lender)) ||
+      (!lender && !request.native_texture)) {
     host.Refuse("native actor texture lender is missing or retired",
                 request.target_slot);
     return false;
   }
-  const auto& definition = lender->NativeTextureDefinition();
+  const auto& definition = NativeActorTextureDefinition(request);
   const auto& texture = definition->shp.texture;
   if (!texture || !model.lender_texture ||
       model.lender_texture->width != texture->Width() ||
@@ -1701,7 +1716,7 @@ bool ValidateNativeTextureLender(ActorAssetHost& host,
 }
 
 bool ValidateNativeActorRequest(ActorAssetHost& host,
-                                const ActorAssetRequest& request) {
+                                ActorAssetRequest& request) {
   const auto& shp = request.native_model->shp;
   if (request.data != AssetAddress::kNone || !shp.sequence.empty() ||
       request.model_id < 0 || request.native_weapon ||
@@ -1717,7 +1732,8 @@ bool ValidateNativeActorRequest(ActorAssetHost& host,
     return false;
   }
   if (reload) {
-    if (request.native_texture_lender || !shp.texture) {
+    if (request.native_texture_lender || request.native_texture ||
+        !shp.texture) {
       host.Refuse("native texture reload requires its own texture",
                   request.target_slot);
       return false;
@@ -1818,7 +1834,7 @@ std::optional<NativeActorTexturePlacement> PrepareNativeActorTexture(
     ActorAssetHost& host, ActorAssetLoadState& state,
     const ActorAssetRequest& request, bool reuse = false) {
   const int target = TargetSlot(request);
-  const auto& texture = request.native_model->shp.texture;
+  const auto& texture = NativeActorTextureDefinition(request)->shp.texture;
   if (!texture) {
     host.Refuse("native actor texture", target);
     return std::nullopt;
@@ -1978,9 +1994,9 @@ int ParseNativeActorModel(ActorAssetHost& host, ActorAssetLoadState& state,
                                          &*definition->embedded_sequence))) {
     return kAssetRefused;
   }
-  return definition->shp.texture
-             ? PlaceNativeActorTexture(host, state, request)
-             : BorrowNativeActorTexture(host, state, request);
+  return request.native_texture_lender
+             ? BorrowNativeActorTexture(host, state, request)
+             : PlaceNativeActorTexture(host, state, request);
 }
 
 // Marks the slots used, uploads the palettes and texture and leaves the UV
@@ -2169,14 +2185,19 @@ int ParseActorModelFile(ActorAssetHost& host, ActorAssetLoadState& state,
 }
 }  // namespace
 
+const std::shared_ptr<const ShpModelDocument>& NativeActorTextureDefinition(
+    const ActorAssetRequest& request) {
+  if (request.native_texture) return request.native_texture;
+  return request.native_texture_lender
+             ? request.native_texture_lender->NativeTextureDefinition()
+             : request.native_model;
+}
+
 // decomp: BATTLE.PRG func_8009AC24 (src/BATTLE/BATTLE.PRG/30DB0.c:930)
 int FindSharedActorModel(const ActorAssetHost& host,
                          ActorAssetRequest& request) {
   if (request.native_model) {
-    const auto& texture =
-        request.native_texture_lender
-            ? request.native_texture_lender->NativeTextureDefinition()
-            : request.native_model;
+    const auto& texture = NativeActorTextureDefinition(request);
     if (!request.shared_model ||
         request.shared_model->NativeDefinition() != request.native_model ||
         request.shared_model->NativeTextureDefinition() != texture) {
@@ -2199,7 +2220,8 @@ int FindSharedActorModel(const ActorAssetHost& host,
 // decomp: BATTLE.PRG loadShp (src/BATTLE/BATTLE.PRG/30DB0.c:932; was _loadShp)
 int UpdateActorModelLoad(ActorAssetHost& host, ActorAssetLoadState& state,
                          ActorAssetRequest& request) {
-  if (request.native_texture_lender && !request.native_model) {
+  if ((request.native_texture_lender || request.native_texture) &&
+      !request.native_model) {
     return RefuseActor(host, "texture lender requires a native body",
                        request.target_slot);
   }
@@ -2298,7 +2320,8 @@ int ParseBoundActorModel(ActorAssetHost& host, ActorAssetLoadState& state,
 int ParseActorModel(ActorAssetHost& host, ActorAssetLoadState& state,
                     ActorAssetRequest& request) {
   const int target = TargetSlot(request);
-  if (request.native_texture_lender && !request.native_model) {
+  if ((request.native_texture_lender || request.native_texture) &&
+      !request.native_model) {
     return RefuseActor(host, "texture lender requires a native body", target);
   }
   if (!ValidActorSlot(host, target)) {

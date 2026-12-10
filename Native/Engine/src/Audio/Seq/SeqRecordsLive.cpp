@@ -678,8 +678,11 @@ std::uint8_t* LiveIdleProgram() {
 }
 
 ProgramMemoryRegistration::ProgramMemoryRegistration(
-    std::span<std::byte> memory)
-    : memory_{reinterpret_cast<std::uint8_t*>(memory.data()), memory.size()} {
+    std::span<const std::byte> memory)
+    // The legacy channel cursors are mutable pointers; program reads are const.
+    : memory_{reinterpret_cast<std::uint8_t*>(
+                  const_cast<std::byte*>(memory.data())),
+              memory.size()} {
   if (memory_.base != nullptr && memory_.size != 0) {
     RegisteredMemory().push_back(memory_);
   }

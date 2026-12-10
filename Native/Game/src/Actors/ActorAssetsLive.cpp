@@ -46,6 +46,7 @@
 #include "Actors/Textures.hpp"
 #include "Actors/WeaponGeometry.hpp"
 #include "Actors/WeaponModel.hpp"
+#include "Audio/SeqRecordsLive.hpp"
 #include "Audio/SfxLive.hpp"
 #include "Content/ActorAssets.hpp"
 #include "Content/CdDrive.hpp"
@@ -982,10 +983,18 @@ ActorModelResourceRef RetainActorResourceSnapshot(
                               definition.texture_slot_count_minus_one + 1, 1)) {
     return {};
   }
+  std::unique_ptr<Audio::Seq::ProgramMemoryRegistration> sound;
+  if (const auto& native = snapshot->NativeDefinition();
+      native && !native->shp.sound.empty()) {
+    sound = std::make_unique<Audio::Seq::ProgramMemoryRegistration>(
+        native->shp.sound);
+  }
   auto resource = ActorModelResourceRef(
-      snapshot.release(), [epoch = std::weak_ptr(Resources().epoch)](
-                              const ActorModelResource* value) {
+      snapshot.release(),
+      [epoch = std::weak_ptr(Resources().epoch),
+       sound = std::move(sound)](const ActorModelResource* value) mutable {
         if (!epoch.expired()) ReleaseActorResourceTextures(*value);
+        sound.reset();
         delete value;
       });
   std::erase_if(Resources().models,
@@ -1592,6 +1601,18 @@ class LiveActorAssetHost final : public ActorAssetHost {
            resource->NativeTextureDefinition() &&
            RegisteredResource(resource, Resources().models);
   }
+  ActorModelResourceRef FindNativeActorTextureResource(
+      const std::shared_ptr<const ShpModelDocument>& texture) const override {
+    if (!texture) return {};
+    for (const auto& entry : std::views::reverse(Resources().models)) {
+      if (auto resource = entry.lock();
+          resource && resource->NativeTextureDefinition() &&
+          *resource->NativeTextureDefinition() == *texture) {
+        return resource;
+      }
+    }
+    return {};
+  }
   bool BindNativeActorGeometry(
       int target, std::shared_ptr<const ShpModelDocument> definition,
       std::uint8_t texture_v) override {
@@ -2003,13 +2024,11 @@ class LiveActorAssetHost final : public ActorAssetHost {
     if (kind == ActorAssetKind::kActorModelLoad ||
         kind == ActorAssetKind::kActorModelParse) {
       if (request.model_id == kModellessActorId) return true;
-      if (CaptureActorResource(
-              slot,
-              slot == 0 && request.model_id == kAshleyTextureModelId &&
-                  !request.native_model,
-              request.native_texture_lender
-                  ? request.native_texture_lender->NativeTextureDefinition()
-                  : request.native_model)) {
+      if (CaptureActorResource(slot,
+                               slot == 0 &&
+                                   request.model_id == kAshleyTextureModelId &&
+                                   !request.native_model,
+                               NativeActorTextureDefinition(request))) {
         return true;
       }
       static_cast<void>(ReleaseActorModel(*this, slot, false));

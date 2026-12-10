@@ -26,12 +26,13 @@ namespace VS::Actors {
 // The template of catalog enemy `enemy_id`, built from the current data store,
 // its native text and the loaded AI settings tables. Refuses, with a reason, a
 // store without the enemy catalog or native text, an id the catalog does not
-// define, and any definition BuildEnemyTemplate refuses.
+// define, any definition BuildEnemyTemplate refuses, or invalid native
+// archetype/body/texture resources. No ZUD container is reconstructed.
 [[nodiscard]] std::expected<CharacterTemplate, std::string>
 BuildLiveEnemyTemplate(std::string_view enemy_id);
 
-// Whether catalog enemy `enemy_id` spawns with a secondary body: its legacy
-// model's policy. False for an id the current catalog does not define.
+// Whether catalog enemy `enemy_id` declares a secondary body.
+// False for an id the current catalog does not define.
 [[nodiscard]] bool LiveEnemyUsesSecondaryBody(std::string_view enemy_id);
 
 }  // namespace VS::Actors

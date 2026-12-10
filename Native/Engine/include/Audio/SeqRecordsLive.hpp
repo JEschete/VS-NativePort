@@ -63,7 +63,7 @@ std::optional<LiveProgramMemory> LiveProgramRegion(std::uint8_t* address);
 // is.
 class ProgramMemoryRegistration {
  public:
-  explicit ProgramMemoryRegistration(std::span<std::byte> memory);
+  explicit ProgramMemoryRegistration(std::span<const std::byte> memory);
   ~ProgramMemoryRegistration();
   ProgramMemoryRegistration(const ProgramMemoryRegistration&) = delete;
   ProgramMemoryRegistration& operator=(const ProgramMemoryRegistration&) =

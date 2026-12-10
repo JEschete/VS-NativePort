@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <format>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -32,10 +33,13 @@
 #include "Battle/Ai/Perception.hpp"
 #include "Battle/Damage.hpp"
 #include "Boot/SessionLive.hpp"
+#include "Content/ActorArchetype.hpp"
 #include "Content/ActorAssets.hpp"
 #include "Content/ActorAssetsLive.hpp"
 #include "Content/CdDrive.hpp"
 #include "Content/RoomGameplay.hpp"
+#include "Content/ShpModelFiles.hpp"
+#include "Content/WepModelFiles.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Field/ActorCollisionLive.hpp"
 #include "Items/EquipmentLive.hpp"
@@ -1581,7 +1585,85 @@ std::vector<ActorAssetRequest> ExpectedRoomEnemyRequests() {
   common.model_id = 0;
   return {body, weapon, shield, battle, common};
 }
+
+actors::CharacterTemplate NativeEnemyTemplate() {
+  auto character = EnemyTemplate();
+  auto archetype = std::make_shared<content::ActorArchetypeDefinition>();
+  archetype->body = std::make_shared<content::ShpModelDocument>();
+  archetype->weapon = std::make_shared<content::WepModelDocument>();
+  archetype->shield = std::make_shared<content::WepModelDocument>();
+  archetype->common_animation = std::make_shared<content::SeqFile>();
+  archetype->battle_animation = std::make_shared<content::SeqFile>();
+  character.native_assets =
+      actors::NativeRoomEnemyAssets{.archetype = std::move(archetype)};
+  return character;
+}
 }  // namespace
+
+TEST_CASE("Native room enemies queue owned parts without rebuilding a ZUD",
+          "[actors-spawning][native-room-assets]") {
+  FakeSpawnHost host;
+  PrepareRoom(host);
+  host.zud.clear();
+  host.zud_archetype.clear();
+  host.secondary_body = true;
+  const auto character = NativeEnemyTemplate();
+  if (!character.native_assets) FAIL("missing fixture assets");
+  const auto& archetype = character.native_assets->archetype;
+  auto expected = ExpectedRoomEnemyRequests();
+  for (auto& request : expected) request.data = content::AssetAddress::kNone;
+  expected[0].native_model = archetype->body;
+  expected[1].native_weapon = archetype->weapon;
+  expected[2].native_weapon = archetype->shield;
+  expected[3].native_sequence = archetype->battle_animation;
+  expected[4].native_sequence = archetype->common_animation;
+  REQUIRE(actors::SpawnRoomEnemy(host, 3, EnemySpawn(), character, 1) !=
+          SpawnedActor::kNone);
+  CHECK(host.refusals.empty());
+  CHECK(host.requests == expected);
+  CHECK(host.log.front() == "Allocate 1");
+}
+
+TEST_CASE("Native room secondary bodies use the declared model and texture",
+          "[actors-spawning][native-room-assets]") {
+  FakeSpawnHost host;
+  PrepareRoom(host);
+  auto character = NativeEnemyTemplate();
+  if (!character.native_assets) FAIL("missing fixture assets");
+  auto& assets = *character.native_assets;
+  assets.secondary_body = std::make_shared<content::ShpModelDocument>();
+  assets.secondary_texture = std::make_shared<content::ShpModelDocument>();
+  REQUIRE(actors::SpawnRoomEnemy(host, 3, EnemySpawn(), character, 1) !=
+          SpawnedActor::kNone);
+  CHECK(host.log.front() == "Allocate 2");
+  REQUIRE(host.requests.size() == 4);
+  CHECK(host.requests[1].native_model == assets.secondary_body);
+  CHECK(host.requests[1].native_texture == assets.secondary_texture);
+  CHECK(host.requests[1].data == content::AssetAddress::kNone);
+  CHECK((host.requests[2].native_model == nullptr &&
+         host.requests[2].native_texture == nullptr));
+  CHECK(host.requests[2].native_sequence == assets.archetype->battle_animation);
+}
+
+TEST_CASE("Incomplete native room assets refuse instead of reading a ZUD",
+          "[actors-spawning][native-room-assets]") {
+  FakeSpawnHost host;
+  PrepareRoom(host);
+  auto character = NativeEnemyTemplate();
+  if (!character.native_assets) FAIL("missing fixture assets");
+  auto archetype = std::make_shared<content::ActorArchetypeDefinition>(
+      *character.native_assets->archetype);
+  SECTION("missing body") { archetype->body.reset(); }
+  SECTION("missing weapon") { archetype->weapon.reset(); }
+  SECTION("missing shield") { archetype->shield.reset(); }
+  SECTION("missing archetype") { archetype.reset(); }
+  character.native_assets->archetype = std::move(archetype);
+  CHECK(actors::SpawnRoomEnemy(host, 3, EnemySpawn(), character, 1) ==
+        SpawnedActor::kNone);
+  CHECK(host.refusals == std::vector{SpawnRefusal::kNativeAssets});
+  CHECK(host.requests.empty());
+  CHECK(host.log.empty());
+}
 
 TEST_CASE("A room enemy queues its ZUD parts in the original's order",
           "[actors][actors-spawning]") {
