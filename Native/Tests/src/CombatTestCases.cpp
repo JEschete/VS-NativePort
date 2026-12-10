@@ -32,6 +32,7 @@
 #include "Battle/AttackPrerequisiteTable.hpp"
 #include "Battle/AttackPrerequisitesLive.hpp"
 #include "Battle/BasicActionEffectsLive.hpp"
+#include "Battle/CombatActionLive.hpp"
 #include "Battle/Damage.hpp"
 #include "Battle/DamageCalculationsLive.hpp"
 #include "Battle/DamagePoliciesLive.hpp"
@@ -377,6 +378,7 @@ struct AbilityEffectFixture : AbilityFixture {
     definition.category = id <= 31 ? 14 : 0;
     definition.hits[hit].stat_calculator_id = contract.calculator;
     definition.hits[hit].stat_factor = contract.factor;
+    resolution.action_queue = VS::Battle::CaptureLiveActionQueueInputs();
     contract.apply(&definition, &source, contract.self ? &source : &target, hit,
                    0, resolution);
   }

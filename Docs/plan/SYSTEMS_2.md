@@ -185,5 +185,6 @@ reservation release refreshes that frame's flags. Height-filtered directions sta
 Planning workspaces own passes, caches, exclusions, projected stats and stats captures. Framed previews use captured
 actor bindings, poses and queue inputs plus owned collision
 ([#57](https://github.com/JEschete/VS-NativePort/issues/57)). Hit/stat/effect callbacks carry resolution-owned scratch
-([#541](https://github.com/JEschete/VS-NativePort/issues/541)); captured selected-action inputs and preview stats remain
-open. Other limits: #540 (game-heap AI states, room storage and arena orbit), #488 (overlapping overlay slots, EC-05).
+and captured queue/selected-action inputs
+([#541](https://github.com/JEschete/VS-NativePort/issues/541)); preview-owned stats remain open.
+Other limits: #540 (game-heap AI states, room storage and arena orbit), #488 (overlapping overlay slots, EC-05).

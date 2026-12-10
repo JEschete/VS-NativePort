@@ -8,9 +8,7 @@
 #include <iterator>
 #include <type_traits>
 
-#include "Battle/ActionFlow.hpp"
 #include "Battle/ActionResolution.hpp"
-#include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/BasicActionEffects.hpp"
 #include "Battle/Damage.hpp"
@@ -23,7 +21,6 @@
 #include "State/ScriptFlagsLive.hpp"
 
 using VS::Battle::ActionDefinition;
-using VS::Battle::ActionRequestRecord;
 
 namespace VS::Battle {
 namespace {
@@ -52,13 +49,17 @@ class LiveTriggeredRecoveryQueue final : public TriggeredRecoveryQueue {
         execute_(execute),
         resolution_(resolution) {}
   std::uint8_t SelectedActionType() override {
-    const auto id = Selection().action_id;
-    Require(id < std::size(VS::Battle::actionDefinitions),
-            "Triggered recovery selected action is outside definitions");
-    return static_cast<std::uint8_t>(VS::Battle::actionDefinitions[id].type);
+    const auto& definition = Selection().definition;
+    if (!definition) {
+      Core::Errorf("battle",
+                   "Triggered recovery requires captured selected definition");
+      std::abort();
+    }
+    return definition->type;
   }
-  std::uint8_t SelectedAffinity() override {
-    return static_cast<std::uint8_t>(Selection().affinity);
+  std::uint8_t SelectedAffinity() override { return Selection().affinity; }
+  std::uint8_t SelectedPrimaryHpMode() const {
+    return Selection().primary_hp_effect;
   }
   std::int16_t Calculate() override {
     return LiveCalculateActionStatChange(action_, source_, target_, hit_,
@@ -78,10 +79,11 @@ class LiveTriggeredRecoveryQueue final : public TriggeredRecoveryQueue {
   }
 
  private:
-  static const ActionRequestRecord& Selection() {
-    Require(VS::Battle::actionState != nullptr,
-            "Triggered recovery requires selected action state");
-    return VS::Battle::actionState->selection;
+  const ActionSelectionInputs& Selection() const {
+    const auto* selected = resolution_.Selection();
+    Require(selected != nullptr,
+            "Triggered recovery requires captured selected action state");
+    return *selected;
   }
   ActionDefinition* action_;
   VS::Battle::HitResult* source_;
@@ -242,14 +244,9 @@ void QueueLiveDamageTriggeredRecovery(
     ActionDefinition* action, VS::Battle::HitResult* source,
     VS::Battle::HitResult* target, int hit, int execute,
     VS::Battle::ResolutionContext& resolution) {
-  Require(VS::Battle::actionState != nullptr,
-          "Damage-triggered recovery requires selected action state");
   LiveTriggeredRecoveryQueue queue(action, source, target, hit, execute,
                                    resolution);
-  QueueDamageTriggeredRecovery(
-      static_cast<std::uint8_t>(
-          VS::Battle::actionState->selection.primary_target.hp_effect),
-      queue);
+  QueueDamageTriggeredRecovery(queue.SelectedPrimaryHpMode(), queue);
 }
 
 // decomp: func_80084390 (src/BATTLE/BATTLE.PRG/146C.c:12476).

@@ -4,7 +4,7 @@
 
 Branch: `work/shp-production`. It is intentionally unmerged; the owner will
 authorize merging separately. CI-verified revision:
-`24698ca16c11457c23b1dc037f6b5bb75f2845b2`.
+`30c6cf41028ddca57fea0eebf282187e6dcf914c`.
 
 Boot/title flags are session-owned and clear-save offers own immutable
 committed inputs. [#557](https://github.com/JEschete/VS-NativePort/issues/557#issuecomment-7576575387)
@@ -23,12 +23,16 @@ their remaining acceptance limits are below.
 
 ## Work in progress
 
-[#541](https://github.com/JEschete/VS-NativePort/issues/541): hit/stat/effect
-dispatch now passes resolution-owned scratch and no longer exports the three
-shared values. The isolation regression exercises a nested compatibility
-preview during an active stat calculation. This first slice is locally verified
-and pending exact-revision CI. Selected-action inputs and preview stats still
-use live bindings; neither gate is claimed complete.
+The [#541 scratch checkpoint](https://github.com/JEschete/VS-NativePort/issues/541#issuecomment-7577507172)
+is CI-verified. Hit/stat/effect dispatch passes resolution-owned scratch and no
+longer exports the three shared values.
+
+The next slice captures queue and selected-action amounts, effect, affinity,
+type and cost once, sharing them through preview, resolution and calculators.
+Framed previews remain stable after live selection changes or disappears;
+unused invalid selected definitions retain their lazy validation. This slice
+is locally verified and pending exact-revision CI. Preview actors still borrow
+live stats and the planner's stats restore remains.
 
 The [#556 assessment](https://github.com/JEschete/VS-NativePort/issues/556#issuecomment-7576637792)
 found that `FrameDrawList` still depends on ordering-table links and `PageSpace`.
@@ -37,8 +41,8 @@ native render-target/material submission path is prerequisite work.
 
 ## Next step
 
-Publish the verified scratch slice, then capture selected-action inputs and bind
-preview actors to owned stats. Preserve explicit carry-over and frame captures.
+Confirm the captured-input checkpoint's CI, then bind preview actors to owned
+stats. Preserve explicit carry-over and frame captures.
 #541 closure requires its full Debug/Release regression and full-prologue combat
 evidence, not just scratch ownership.
 

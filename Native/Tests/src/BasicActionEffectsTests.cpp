@@ -13,6 +13,7 @@
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include "Battle/ActionFlow.hpp"
 #include "Battle/ActionResolution.hpp"
@@ -20,6 +21,7 @@
 #include "Battle/Actor.hpp"
 #include "Battle/BasicActionEffects.hpp"
 #include "Battle/BasicActionEffectsLive.hpp"
+#include "Battle/CombatActionLive.hpp"
 #include "Battle/Damage.hpp"
 #include "Battle/DamageRecoveryEffectsLive.hpp"
 #include "Battle/Hit.hpp"
@@ -930,6 +932,7 @@ void CheckLiveRecoverySample(RecoveryFixture& fixture, Handler handler,
                              std::size_t function, int amount, int pending) {
   battle::ResolutionContext resolution{};
   fixture.Prepare(function, amount, pending);
+  resolution.action_queue = battle::CaptureLiveActionQueueInputs();
   auto expected = fixture.changed;
   expected.target.hp = RecoveryHalf(pending + amount);
   expected.hp_effect = 2;
@@ -980,6 +983,7 @@ void CheckLiveRecoveryMiss(std::size_t function) {
     VS::Battle::actionDefinitions[255].type = type;
     fixture.state.selection.affinity = static_cast<char>(selected);
     if (RecoveryMatches(function, type, selected)) continue;
+    resolution.action_queue = battle::CaptureLiveActionQueueInputs();
     kRecoveryEffects.at(function).live(nullptr, nullptr, nullptr,
                                        std::numeric_limits<int>::min(), -1,
                                        resolution);
@@ -992,6 +996,26 @@ TEST_CASE("F00476 selects spells from the selected action not the input",
           "[triggered-recovery][F00476]") {
   CheckRecoveryGates(0);
   CheckLiveRecoveryMiss(0);
+}
+TEST_CASE(
+    "Triggered recovery retains captured type and affinity without live "
+    "selection",
+    "[triggered-recovery][resolution-inputs][issue-541]") {
+  RecoveryFixture fixture;
+  const auto function = GENERATE(0, 1, 2, 3, 8);
+  fixture.Prepare(function, 30, 7);
+  VS::Battle::statCalculators[1] = RecoveryCalculator;
+  battle::ResolutionContext resolution{
+      .action_queue = battle::CaptureLiveActionQueueInputs()};
+  VS::Battle::actionState = nullptr;
+  kRecoveryEffects.at(function).live(&fixture.input, fixture.expected_source,
+                                     &fixture.hit, fixture.index,
+                                     fixture.execute, resolution);
+  CHECK(fixture.arguments_match);
+  CHECK(fixture.calls == 1);
+  CHECK(fixture.hit.target.hp == 37);
+  CHECK(fixture.hit.hp_effect == 2);
+  CHECK(resolution.last_value == 30);
 }
 TEST_CASE("F00477 selects every nonspell type",
           "[triggered-recovery][F00477]") {
@@ -1126,6 +1150,7 @@ TEST_CASE("F00485 primary damage mode gates independently of input identity",
     } else {
       CHECK(queue.target == before);
       fixture.state.selection.primary_target.hp_effect = mode;
+      resolution.action_queue = battle::CaptureLiveActionQueueInputs();
       battle::QueueLiveDamageTriggeredRecovery(nullptr, nullptr, nullptr, -99,
                                                -1, resolution);
       CHECK(fixture.calls == 0);
@@ -1303,11 +1328,13 @@ TEST_CASE(
   fixture.actor.stats = nullptr;
   for (auto mode : {0U, 2U}) {
     fixture.state.selection.primary_target.hp_effect = mode;
+    resolution.action_queue = battle::CaptureLiveActionQueueInputs();
     handler(nullptr, nullptr, &fixture.hit, -99, 0, resolution);
     CHECK(Bytes(fixture.hit) == before);
   }
   fixture.actor.stats = &fixture.stats;
   fixture.state.selection.primary_target.hp_effect = 3;
+  resolution.action_queue = battle::CaptureLiveActionQueueInputs();
   handler(nullptr, nullptr, &fixture.hit, -99, -1, resolution);
   CHECK(Bytes(fixture.hit) == before);
   fixture.stats.shield.base.id = 1;

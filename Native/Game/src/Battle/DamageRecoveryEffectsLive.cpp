@@ -8,7 +8,6 @@
 #include <type_traits>
 
 #include "Battle/Action.hpp"
-#include "Battle/ActionFlow.hpp"
 #include "Battle/ActionResolution.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/Damage.hpp"
@@ -173,9 +172,9 @@ class LiveQueue final : public DamageRecoveryQueue {
     return StatsOf(target_stats_).shield.current_pp;
   }
   std::uint8_t SelectedPrimaryHpMode() override {
-    Require(VS::Battle::actionState != nullptr);
-    return static_cast<std::uint8_t>(
-        VS::Battle::actionState->selection.primary_target.hp_effect);
+    const auto* selected = resolution_.Selection();
+    Require(selected != nullptr);
+    return selected->primary_hp_effect;
   }
 
  private:

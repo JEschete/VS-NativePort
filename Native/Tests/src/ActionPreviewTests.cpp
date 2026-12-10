@@ -774,6 +774,47 @@ TEST_CASE("Framed action previews resolve captured battle actors",
   CHECK(aimed.target_count == 0);
 }
 
+TEST_CASE("Framed hit calculators retain captured queue and selected action",
+          "[action-preview][resolution-inputs][issue-541]") {
+  PreviewFixture f;
+  f.OriginalDefinitions();
+  f.SelfRoute(23);
+  const auto [calculator, expected] =
+      GENERATE(std::pair{4, 32}, std::pair{9, 36}, std::pair{21, 7});
+  f.actors[0].id = 0;
+  f.actors[1].id = 1;
+  auto& definition = b::actionDefinitions[23];
+  definition.hits[0].effect_id = 58;
+  definition.hits[0].stat_calculator_id = calculator;
+  definition.hits[0].stat_factor = 3;
+  definition.hits[1] = {};
+  f.state.queue_index = 3;
+  f.state.selection.action_id = 99;
+  f.state.selection.primary_target.hp_effect = 1;
+  f.state.selection.primary_target.target.hp = 100;
+  f.state.selection.primary_target.target.mp = 20;
+  f.state.selection.targets[0].target.hp = 80;
+  f.state.selection.targets[0].target.mp = 20;
+  b::actionDefinitions[99].type = 1;
+  b::actionDefinitions[99].cost = 25;
+  b::Ai::FrameContext frame;
+  CapturePlanningFrame(frame, f);
+  ActionRequestRecord before{}, after{};
+  REQUIRE(b::PreviewLiveActionAgainstLimb(frame, 23, 0, 1, 4, &before) ==
+          0x01000000);
+  CHECK(before.primary_target.target.hp == expected);
+  f.state.queue_index = 20;
+  f.state.selection.primary_target.hp_effect = 2;
+  f.state.selection.primary_target.target.hp = 777;
+  f.state.selection.targets[0].target.hp = 1000;
+  b::actionDefinitions[99].type = 7;
+  b::actionDefinitions[99].cost = 99;
+  if (GENERATE(false, true)) b::actionState = nullptr;
+  REQUIRE(b::PreviewLiveActionAgainstLimb(frame, 23, 0, 1, 4, &after) ==
+          0x01000000);
+  CHECK(after.primary_target.target.hp == expected);
+}
+
 namespace {
 // Battle actor 1's body seen from a bone camera at the origin: bone 0 is in
 // low limb group 0 and bone 1 in group 1.

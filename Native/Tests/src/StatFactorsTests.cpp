@@ -16,6 +16,7 @@
 #include "Battle/ActionFlow.hpp"
 #include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
+#include "Battle/CombatActionLive.hpp"
 #include "Battle/Damage.hpp"
 #include "Battle/Hit.hpp"
 #include "Battle/HitCalculationsLive.hpp"
@@ -184,6 +185,7 @@ void CheckAlias(std::uint32_t address) {
   fixture.state->selection.target_count = 0;
   fixture.state->selection.action_id = 65535;
   const auto hit = GENERATE(0, 1);
+  resolution.action_queue = battle::CaptureLiveActionQueueInputs();
   CHECK(battle::LiveScalePreviousTargetHit(&fixture.action, nullptr, nullptr,
                                            hit, -1, resolution) ==
         (hit == 0 ? -15 : -158));
@@ -373,6 +375,7 @@ TEST_CASE("Live missing HP uses hit slot not stats identity",
   fixture.stats.current_hp = 201;
   fixture.stats.max_hp = 100;
   fixture.state->selection.action_id = 65535;
+  resolution.action_queue = battle::CaptureLiveActionQueueInputs();
   CHECK(battle::LiveScaleSourceMissingHp(&fixture.action, &fixture.source,
                                          nullptr, 0, -1, resolution) == -30);
   CHECK(battle::LiveScaleSourceMissingHp(&fixture.action, &fixture.source,
@@ -385,6 +388,7 @@ TEST_CASE("Live missing MP uses independent signed MP fields",
   fixture.stats.current_mp = 301;
   fixture.stats.max_mp = 200;
   fixture.state->selection.action_id = 65535;
+  resolution.action_queue = battle::CaptureLiveActionQueueInputs();
   CHECK(battle::LiveScaleSourceMissingMp(&fixture.action, &fixture.source,
                                          nullptr, 0, -1, resolution) == -30);
   CHECK(battle::LiveScaleSourceMissingMp(&fixture.action, &fixture.source,
@@ -396,6 +400,7 @@ TEST_CASE("Live target HP needs no source or selected definition",
   LiveFixture fixture;
   fixture.stats.current_hp = -101;
   fixture.state->selection.action_id = 65535;
+  resolution.action_queue = battle::CaptureLiveActionQueueInputs();
   CHECK(battle::LiveScaleTargetCurrentHp(
             &fixture.action, nullptr, &fixture.target, 0, 0, resolution) == -3);
   CHECK(battle::LiveScaleTargetCurrentHp(&fixture.action, nullptr,
@@ -409,9 +414,11 @@ TEST_CASE("Live weapon PP ignores equipment presence action and hit index",
   fixture.stats.weapon.current_pp = 65535;
   fixture.state->selection.action_id = 65535;
   const auto index = GENERATE(-1, 0, 1, 2);
+  resolution.action_queue = battle::CaptureLiveActionQueueInputs();
   CHECK(battle::LiveWeaponPpWithChainOffset(nullptr, &fixture.source, nullptr,
                                             index, -1, resolution) == -1);
   fixture.state->queue_index = 0xFFFF0000;
+  resolution.action_queue = battle::CaptureLiveActionQueueInputs();
   CHECK(battle::LiveWeaponPpWithChainOffset(nullptr, &fixture.source, nullptr,
                                             index, 0, resolution) == -2);
 }
@@ -421,15 +428,18 @@ TEST_CASE("Live spell selected and input actions are independent owners",
   LiveFixture fixture;
   fixture.action.type = 7;
   fixture.state->queue_index = 0xFFFFFFFF;
+  resolution.action_queue = battle::CaptureLiveActionQueueInputs();
   CHECK(battle::LiveScaleIncomingSpellDamage(&fixture.action, nullptr, nullptr,
                                              0, -1, resolution) == -15);
   CHECK(battle::LiveScaleIncomingSpellDamage(&fixture.action, nullptr, nullptr,
                                              1, 0, resolution) == -158);
   VS::Battle::actionDefinitions[255].type = 7;
+  resolution.action_queue = battle::CaptureLiveActionQueueInputs();
   CHECK(battle::LiveScaleIncomingSpellDamage(nullptr, nullptr, nullptr, -1, -1,
                                              resolution) == 0);
   VS::Battle::actionDefinitions[255].type = 1;
   fixture.state->selection.primary_target.hp_effect = 2;
+  resolution.action_queue = battle::CaptureLiveActionQueueInputs();
   CHECK(battle::LiveScaleIncomingSpellDamage(nullptr, nullptr, nullptr, 2, -1,
                                              resolution) == 0);
 }
@@ -469,6 +479,7 @@ TEST_CASE("Original SHORT table relocates and dispatches all eight factors",
   constexpr std::array<int, 19> kExpected{0,  0,  0,    0, -158, -313, -158,
                                           62, -1, -158, 0, -313, 0,    0,
                                           0,  0,  0,    0, -158};
+  resolution.action_queue = battle::CaptureLiveActionQueueInputs();
   CHECK(battle::LiveCalculateActionStatChange(
             &fixture.action, &fixture.source, &fixture.target, 1, -1,
             resolution) == kExpected.at(selector));
@@ -550,11 +561,13 @@ void CheckIncomingLive(LiveCalculator calculator, IncomingGate gate,
   fixture.action.type = gate == IncomingGate::kSpell ? 7 : 1;
   fixture.state->queue_index = 65535;
   if (gate == IncomingGate::kAny) fixture.state->selection.action_id = 65535;
+  resolution.action_queue = battle::CaptureLiveActionQueueInputs();
   CHECK(calculator(&fixture.action, nullptr, nullptr, 0, -1, resolution) ==
         -15);
   CHECK(calculator(&fixture.action, nullptr, nullptr, 1, 0, resolution) ==
         -158);
   fixture.state->selection.primary_target.hp_effect = 2;
+  resolution.action_queue = battle::CaptureLiveActionQueueInputs();
   CHECK(calculator(nullptr, nullptr, nullptr, -1, -1, resolution) == 0);
   CHECK(calculator(nullptr, nullptr, nullptr, 2, 0, resolution) == 0);
 }
@@ -732,11 +745,13 @@ TEST_CASE("F00429 live cost and factor have different action owners",
   fixture.action.type = 7;
   fixture.action.cost = 0;
   fixture.state->selection.primary_target.hp_effect = GENERATE(0, 1, 2, 3);
+  resolution.action_queue = battle::CaptureLiveActionQueueInputs();
   CHECK(battle::LiveScaleIncomingSpellCost(&fixture.action, nullptr, nullptr, 0,
                                            -1, resolution) == 76);
   CHECK(battle::LiveScaleIncomingSpellCost(&fixture.action, nullptr, nullptr, 1,
                                            0, resolution) == 790);
   VS::Battle::actionDefinitions[255].type = 7;
+  resolution.action_queue = battle::CaptureLiveActionQueueInputs();
   CHECK(battle::LiveScaleIncomingSpellCost(nullptr, nullptr, nullptr, -1, -1,
                                            resolution) == 0);
 }
@@ -785,6 +800,7 @@ TEST_CASE("Original SHORT table relocates and dispatches all B8 factors",
                        : selector == 21 ? 790
                        : selector == 23 ? -1
                                         : -158;
+  resolution.action_queue = battle::CaptureLiveActionQueueInputs();
   CHECK(battle::LiveCalculateActionStatChange(&fixture.action, &fixture.source,
                                               &fixture.target, 1, -1,
                                               resolution) == expected);

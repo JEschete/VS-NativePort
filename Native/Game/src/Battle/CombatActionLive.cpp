@@ -21,6 +21,7 @@
 #include "Battle/ActionFlow.hpp"
 #include "Battle/ActionPreviewLive.hpp"
 #include "Battle/ActionResolution.hpp"
+#include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/ActorVitalsLive.hpp"
 #include "Battle/Ai/ActorState.hpp"
@@ -372,8 +373,23 @@ std::expected<LiveCombatResolution, std::string> ResolveLiveCombatAction(
 
 std::optional<ActionQueueInputs> CaptureLiveActionQueueInputs() {
   if (actionState == nullptr) return std::nullopt;
+  const auto& source = actionState->selection;
+  // Previous-hit factors read slot zero even when target_count is zero.
+  ActionSelectionInputs selection{
+      .previous = {source.targets[0].target.hp, source.targets[0].target.mp},
+      .primary = {source.primary_target.target.hp,
+                  source.primary_target.target.mp},
+      .primary_hp_effect =
+          static_cast<std::uint8_t>(source.primary_target.hp_effect),
+      .affinity = static_cast<std::uint8_t>(source.affinity)};
+  if (source.action_id < actionDefinitions.size()) {
+    const auto& definition = actionDefinitions[source.action_id];
+    selection.definition = {.type = static_cast<std::uint8_t>(definition.type),
+                            .cost = definition.cost};
+  }
   return ActionQueueInputs{.queue_index = actionState->queue_index,
-                           .chain_step = actionState->chain_step};
+                           .chain_step = actionState->chain_step,
+                           .selection = selection};
 }
 
 std::expected<std::optional<std::uint32_t>, std::string>
