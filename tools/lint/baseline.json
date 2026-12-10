@@ -58,7 +58,7 @@
       "rule": "readability-identifier-naming"
     },
     {
-      "key": "0c24b18cab0f10f2aa2e8e6b456b8a98836ed23e73d3cec6f6e3a3ba2528725e",
+      "key": "59a000c24eeaa1ad55d6ad45134cc1426e374339a68d799882821ab9fb311d5a",
       "count": 1,
       "tool": "tidy",
       "path": "Native/Tests/src/SequenceTestCases.cpp",
@@ -499,7 +499,7 @@
       "rule": "readability-identifier-naming"
     },
     {
-      "key": "4da68f3bd6969b513e189b3f2e4da64ce5fd9f45e27d3ab990c3c2e1f0339af8",
+      "key": "e2683c3c1e7c9c5736020fc8edece46098d0aa4fa85c23591216889a22ef32b6",
       "count": 1,
       "tool": "tidy",
       "path": "Native/Tests/src/LogTests.cpp",
@@ -590,7 +590,7 @@
       "rule": "readability-identifier-naming"
     },
     {
-      "key": "5bb85a402d80ae51c4fe82e271db4389e40b0c6ff4a0962cf885f96d330fff10",
+      "key": "b9e206f28ef89fbf826b42c42c7dfdb7abe6688f8a96c2943a8d089f45fa1f21",
       "count": 1,
       "tool": "tidy",
       "path": "Native/Tests/src/LegacyGpuTests.cpp",
@@ -611,7 +611,7 @@
       "rule": "readability-identifier-naming"
     },
     {
-      "key": "5f4771585e968a1dd5b5e8f099ae1b16072a23590b75c61780235d7f87b68e27",
+      "key": "0c28d8b486138b0cb62e901f873d26591ce180b4d1c4c3b5fabf07cdf3e88ef9",
       "count": 1,
       "tool": "tidy",
       "path": "Native/Tests/src/ContentTests.cpp",
@@ -1178,7 +1178,7 @@
       "rule": "readability-identifier-naming"
     },
     {
-      "key": "cbffa05b6871758ea90b0fb686f6f7ea83c4419ee2f56df7eb155c560183b921",
+      "key": "e53570914275a24eb2e9a45d59b14bf0661d4509f9344f3748d86cbf40abc9c0",
       "count": 1,
       "tool": "tidy",
       "path": "Native/Tests/src/SequenceTestCases.cpp",
@@ -1262,7 +1262,7 @@
       "rule": "readability-identifier-naming"
     },
     {
-      "key": "d86d929c66f87238db9cfde09da0384ac3f86e203bb7f2b3cf1b7a241f5ee44b",
+      "key": "3d1825ab38b2522b02459d8140abcb58b92f869e9792f546723bc0d63cccfa29",
       "count": 1,
       "tool": "tidy",
       "path": "Native/Tests/src/LegacyGpuTests.cpp",
@@ -1276,14 +1276,14 @@
       "rule": "readability-identifier-naming"
     },
     {
-      "key": "da2320914562a73ee673e879da7b732632fd2b7b0ac97fa1edcb0540a90d9a4b",
+      "key": "b54c27508898c03f2e2228d1a23862e82e7c1930a725ee1eb3fca467e96c8c1b",
       "count": 1,
       "tool": "tidy",
       "path": "Native/Tests/src/LegacyGpuTests.cpp",
       "rule": "readability-function-size"
     },
     {
-      "key": "da5cc19fbee072a6374ca6242a6258d66d37a132fa42657892f41c240ccc8ac1",
+      "key": "87c51febb2a41b52e7e0a5c5c02d1179f7761e7703be95d44bed11571d1cc29b",
       "count": 1,
       "tool": "tidy",
       "path": "Native/Tests/src/LegacyGpuTests.cpp",
@@ -1325,7 +1325,7 @@
       "rule": "readability-identifier-naming"
     },
     {
-      "key": "e3a6a6ab8f41aa8d3c7e7e1d8258ca32faf3b789787441ad335adf38a2533bdb",
+      "key": "9b70c799ba57c19ae714d7d65662ee83eb6c800713cee29b8abc4959053de395",
       "count": 1,
       "tool": "tidy",
       "path": "Native/Tests/src/LogTests.cpp",

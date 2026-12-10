@@ -280,6 +280,10 @@ occurrences of a finding are rejected. Formatting debt is tied to a file's curre
 content, ignoring CRLF/LF differences; edit such a file into Google format rather
 than extending its old formatting.
 
+Catch2 function-size keys use `TEST_CASE` names across continuation lines,
+not `__COUNTER__`. Raw diagnostics remain in reports; different tests, paths,
+rules and additional occurrences stay distinct.
+
 Style-only debt in `Legacy` directories and the explicit EC-01/EC-02/EC-03/EC-05
 page-space, SPU-register reset, GTE-state and scratchpad replacements is reported separately in
 `deferred_replacement_style`. The exact paths are in `RETIRING_NATIVE`; owned C
