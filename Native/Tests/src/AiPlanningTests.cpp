@@ -9,6 +9,7 @@
 #include <new>
 #include <optional>
 #include <span>
+#include <stdexcept>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -23,6 +24,7 @@
 #include "Battle/Actor.hpp"
 #include "Battle/Ai/ActionPlanning.hpp"
 #include "Battle/Ai/ActorState.hpp"
+#include "Battle/Ai/ActorStateStore.hpp"
 #include "Battle/Ai/AiViews.hpp"
 #include "Battle/Ai/BlockedMovementLive.hpp"
 #include "Battle/Ai/FrameUpdateLive.hpp"
@@ -47,6 +49,34 @@ using VS::Battle::ActionDefinition;
 using VS::Battle::ActionRequestRecord;
 
 namespace {
+struct VerticalMovementFixture {
+  decltype(VS::Battle::actors) saved_actors = VS::Battle::actors;
+  decltype(VS::Battle::Ai::actorAiStates) saved_states =
+      VS::Battle::Ai::actorAiStates;
+  VS::Battle::Actor actor{};
+  VS::Battle::Ai::ActorAiState& state = InstallState();
+
+  VS::Battle::Ai::ActorAiState& InstallState() {
+    VS::Actors::ResetLiveActorHandles();
+    VS::Battle::actors.fill(nullptr);
+    VS::Battle::Ai::actorAiStates.fill(nullptr);
+    actor.id = 1;
+    const auto identity = VS::Actors::InstallLiveActorInstance(
+        1, &actor, VS::Actors::ActorShape::kEquipped);
+    REQUIRE(identity != VS::Actors::SpawnedActor::kNone);
+    const auto created = VS::Battle::Ai::LiveActorStateStore().Create(identity);
+    if (!created) throw std::runtime_error(created.error());
+    REQUIRE(VS::Actors::BindLiveActorAiState(identity, *created));
+    (*created)->actor_id = 1;
+    return **created;
+  }
+  ~VerticalMovementFixture() {
+    VS::Actors::ResetLiveActorHandles();
+    VS::Battle::actors = saved_actors;
+    VS::Battle::Ai::actorAiStates = saved_states;
+  }
+};
+
 struct PlanningFixture {
   VS::Battle::Ai::FrameContext frame;
   std::array<VS::Battle::Ai::ActorAiState*, 16> saved_states =
@@ -2615,7 +2645,7 @@ TEST_CASE(
 
 TEST_CASE(
     "AI movement setup stores the signed maximum step before byte packing",
-    "[ai][planning]") {
+    "[ai][planning][ai-owned-movement][issue-540]") {
   const std::array<std::array<int, 5>, 8> examples{{
       {8, 12, 8, 12, 12},
       {16, 6, 16, 6, 16},
@@ -2628,11 +2658,36 @@ TEST_CASE(
   }};
   const auto index = GENERATE(0, 1, 2, 3, 4, 5, 6, 7);
   const auto& example = examples[index];
-  PlanningFixture fixture;
+  VerticalMovementFixture fixture;
+  VS::Battle::Ai::ActorAiState foreign{};
+  foreign.walk_step = 23;
+  foreign.run_step = 45;
+  foreign.max_range = 67;
+  VS::Battle::Ai::actorAiStates[1] = &foreign;
   VS::Battle::Ai::SetLiveActorVerticalMovementSteps(1, example[0], example[1]);
   CHECK(fixture.state.walk_step == example[2]);
   CHECK(fixture.state.run_step == example[3]);
   CHECK(fixture.state.max_range == example[4]);
+  CHECK((std::array<std::uint8_t, 3>{foreign.walk_step, foreign.run_step,
+                                     foreign.max_range} ==
+         std::array<std::uint8_t, 3>{23, 45, 67}));
+}
+
+TEST_CASE("AI movement setup ignores aliases without a current owned state",
+          "[ai][planning][ai-owned-movement][issue-540]") {
+  VerticalMovementFixture fixture;
+  const auto identity = VS::Actors::LiveActorIdentity(&fixture.actor);
+  REQUIRE(VS::Actors::UnbindLiveActorAiState(identity, &fixture.state));
+  REQUIRE(VS::Battle::Ai::LiveActorStateStore()
+              .Retire(identity, &fixture.state)
+              .has_value());
+  VS::Battle::Ai::ActorAiState foreign{};
+  foreign.max_range = 17;
+  VS::Battle::Ai::actorAiStates[1] = &foreign;
+  VS::Battle::Ai::SetLiveActorVerticalMovementSteps(1, 4, 8);
+  CHECK(foreign.walk_step == 0);
+  CHECK(foreign.run_step == 0);
+  CHECK(foreign.max_range == 17);
 }
 
 TEST_CASE("AI sorting covers empty/full lists and signed extremes without RNG",

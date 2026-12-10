@@ -418,7 +418,9 @@ void RestoreLiveMovementRandomState(std::uint32_t state);
 void RunLiveActorAiUpdateStages();
 void TickLiveActorDecisionTimers(VS::Battle::Ai::PerceptionUpdateView* view);
 void InitializeLiveActorLocomotionMode(VS::Battle::Ai::AiCreationView* view);
-// An actor ID outside the AI table aborts; an empty slot is left alone.
+void SetActorAiVerticalMovementSteps(ActorAiState& state, int walk_step,
+                                     int run_step);
+// An invalid actor ID aborts; an identity without owned AI is left alone.
 void SetLiveActorVerticalMovementSteps(int actor_id, int walk_step,
                                        int run_step);
 // The room's direction codes cached in the frame context.

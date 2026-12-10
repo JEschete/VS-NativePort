@@ -28,6 +28,7 @@
 #include "Battle/Ai/ActionPlanning.hpp"
 #include "Battle/Ai/ActorPerceptionLive.hpp"
 #include "Battle/Ai/ActorState.hpp"
+#include "Battle/Ai/ActorStateStore.hpp"
 #include "Battle/Ai/AiViews.hpp"
 #include "Battle/Ai/BlockedMovementLive.hpp"
 #include "Battle/Ai/EngagementLive.hpp"
@@ -1023,6 +1024,15 @@ void InitializeLiveActorLocomotionMode(VS::Battle::Ai::AiCreationView* view) {
   state->locomotion_mode = locomotion.mode;
 }
 
+void SetActorAiVerticalMovementSteps(ActorAiState& state, int walk_step,
+                                     int run_step) {
+  VerticalMovementSteps steps;
+  SetActorVerticalMovementSteps(steps, walk_step, run_step);
+  state.walk_step = steps.walk_step;
+  state.run_step = steps.run_step;
+  state.max_range = steps.max_range;
+}
+
 // decomp: BATTLE.PRG func_800E685C (src/BATTLE/BATTLE.PRG/7DDDC.s:182).
 void SetLiveActorVerticalMovementSteps(int actor_id, int walk_step,
                                        int run_step) {
@@ -1031,13 +1041,10 @@ void SetLiveActorVerticalMovementSteps(int actor_id, int walk_step,
                      actor_id);
     abort();
   }
-  VS::Battle::Ai::ActorAiState* state = VS::Battle::Ai::actorAiStates[actor_id];
+  ActorAiState* state = LiveActorStateStore().Find(
+      Actors::LiveActorIdentityAt(static_cast<std::size_t>(actor_id)));
   if (state == nullptr) return;
-  VerticalMovementSteps steps;
-  SetActorVerticalMovementSteps(steps, walk_step, run_step);
-  state->walk_step = steps.walk_step;
-  state->run_step = steps.run_step;
-  state->max_range = steps.max_range;
+  SetActorAiVerticalMovementSteps(*state, walk_step, run_step);
 }
 
 NavigationDirectionCodes LiveDirectionCodes(const FrameContext& frame) {

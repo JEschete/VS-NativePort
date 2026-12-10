@@ -26,7 +26,7 @@
 #include "Battle/ActorVitalsLive.hpp"
 #include "Battle/Ai/ActorState.hpp"
 #include "Battle/Ai/AiState.hpp"
-#include "Battle/Ai/FrameUpdate.hpp"
+#include "Battle/Ai/FrameUpdateLive.hpp"
 #include "Battle/Damage.hpp"
 #include "Battle/DamageCalculationsLive.hpp"
 #include "Battle/FloatingLabelPlacementLive.hpp"
@@ -555,11 +555,7 @@ std::expected<CombatImpactResult, std::string> CommitLiveCombatImpact(
     for (const auto& event : applied->events) {
       const auto* movement = std::get_if<CombatMovementChange>(&event);
       if (ai == nullptr || movement == nullptr) continue;
-      Ai::VerticalMovementSteps steps;
-      Ai::SetActorVerticalMovementSteps(steps, movement->walk, movement->run);
-      ai->walk_step = steps.walk_step;
-      ai->run_step = steps.run_step;
-      ai->max_range = steps.max_range;
+      Ai::SetActorAiVerticalMovementSteps(*ai, movement->walk, movement->run);
     }
     return applied;
   } catch (const InputRefusal& error) {

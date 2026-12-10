@@ -319,18 +319,12 @@ int Tests_AiMovementSetup(void) {
     passed = passed && state.locomotion_mode == modes[index] &&
              state.movement_flags == (flags[index] | (flags[index] >> 8));
   }
-  VS::Battle::Ai::ActorAiState* saved = VS::Battle::Ai::actorAiStates[2];
-  VS::Battle::Ai::actorAiStates[2] = &state;
-  VS::Battle::Ai::SetLiveActorVerticalMovementSteps(2, 8, 12);
+  VS::Battle::Ai::SetActorAiVerticalMovementSteps(state, 8, 12);
   passed = passed && state.walk_step == 8 && state.run_step == 12 &&
            state.max_range == 12;
-  VS::Battle::Ai::SetLiveActorVerticalMovementSteps(2, 16, 6);
+  VS::Battle::Ai::SetActorAiVerticalMovementSteps(state, 16, 6);
   passed = passed && state.walk_step == 16 && state.run_step == 6 &&
            state.max_range == 16;
-  VS::Battle::Ai::actorAiStates[2] = nullptr;
-  VS::Battle::Ai::SetLiveActorVerticalMovementSteps(2, 4, 8);
-  passed = passed && state.walk_step == 16 && state.run_step == 6;
-  VS::Battle::Ai::actorAiStates[2] = saved;
   return passed;
 }
 

@@ -106,8 +106,8 @@ class LiveActionPlanningRoom final : public LiveFrameWorld<ActionPlanningRoom> {
     plan.recovery_frames = 0;
     // The original loads both speeds with lbu.
     const auto& stats = StatsOf(ActorOf(actor.slot));
-    VS::Battle::Ai::SetLiveActorVerticalMovementSteps(
-        actor.actor_id, static_cast<unsigned char>(stats.walk_speed),
+    SetActorAiVerticalMovementSteps(
+        plan, static_cast<unsigned char>(stats.walk_speed),
         static_cast<unsigned char>(stats.run_speed));
     RefreshLiveFrameActorInputs(Frame(), actor.actor_id);
     SelectLiveFallbackAction(&plan);

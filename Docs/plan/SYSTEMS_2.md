@@ -188,5 +188,5 @@ actor bindings, poses and queue inputs plus owned collision
 captured action inputs and lazy preview-stat copies. Copies preserve aliases and cached owners across rebinding;
 execution keeps live owners. Planning validates captures without restoring live stats
 ([#541](https://github.com/JEschete/VS-NativePort/issues/541)).
-Room/map/arena/perception captures and relation/delay/observation reads use owners; globals remain
+Room/map/arena/perception captures and migrated readers use owners; actor capture globals remain
 [#540](https://github.com/JEschete/VS-NativePort/issues/540). Overlay slot overlaps remain #488 (EC-05).

@@ -4,7 +4,7 @@
 
 Branch: `work/shp-production`. It is intentionally unmerged; the owner will
 authorize merging separately. Latest CI-verified revision:
-`ef7556f68e07200cab789be9c8b75a555c3f0be5`.
+`1faa295c4edba7999b36a5e42258300a3bfd94f3`.
 
 [#541](https://github.com/JEschete/VS-NativePort/issues/541#issuecomment-7580666596)
 is verified and closed. Hit resolution owns scratch and captured
@@ -31,40 +31,25 @@ generation. Room exit retains Ashley's AI but releases its navigation override;
 actor removal retires the AI too. Preserve this distinction and the existing
 actor/AI-binding generations.
 
-The [room-capture slice](https://github.com/JEschete/VS-NativePort/issues/540#issuecomment-7583304596)
-is published and CI-verified. Captures retain the existing `RoomAiRuntime` owner and its
-generation. Actor mutation bindings retain that same owner, and fresh contact
-operations explicitly capture it. Room-state and arena globals/module exports
-are retired; arena captures retain their scene owner and generation. Geometry-only
-query frames retain value inputs without a room mutation binding.
+Room/map captures and mutation bindings retain the supplied `RoomAiRuntime`
+and its generation; arena captures retain their scene owner and generation.
+Flags, heights, routes and bounds are copied from owned storage, and refreshes
+check the captured owner. Room-state and arena globals/exports are retired.
+Geometry-only queries remain value-only; map writer aliases remain separate debt.
 
-The [map-capture slice](https://github.com/JEschete/VS-NativePort/issues/540#issuecomment-7583743062)
-is published and CI-verified. Navigation captures read flags, heights, route
-tables and bounds from their supplied runtime, independently of other rooms and
-later source changes. Flag refresh checks the current owner.
-Existing map writer aliases remain separate compatibility debt; actor-state
-capture globals and the integrated combat gates remain required for #540.
+Encounter/player observations, reaction-delay writes and relation/alliance/link
+adapters use the identity-keyed actor store. The
+[perception-capture checkpoint](https://github.com/JEschete/VS-NativePort/issues/540#issuecomment-7584900520)
+is published and CI-verified, including its source-control repair. Published
+identities use the supplied actor store; caller-managed actors use explicit
+frame records. Captured shapes survive source retirement without borrowing
+another owner's records.
 
-The [observation-reader slice](https://github.com/JEschete/VS-NativePort/issues/540#issuecomment-7584067905)
-is published and CI-verified. Encounter/player observation helpers receive the
-owned actor store and resolve current actor identities, ignoring foreign AI
-slot aliases after reuse.
-
-The [reaction-delay slice](https://github.com/JEschete/VS-NativePort/issues/540#issuecomment-7584319678)
-is published and CI-verified. Writes use the owned store and current identity,
-preserving Ashley's exclusion and leaving absent/foreign records untouched.
-
-The [relation-reader slice](https://github.com/JEschete/VS-NativePort/issues/540#issuecomment-7584626230)
-is published and CI-verified. Relation initialization, saved/alliance restoration,
-linked actors and action reactions receive the owned store without changing
-relation, RNG or callback policies.
-
-Target-perception capture now accepts an explicit actor store for published
-identities. Caller-managed actors use their frame's explicit records instead of
-global AI aliases. Captured values survive source retirement; native model and
-identity isolation remain intact. This slice awaits publication and CI.
-Combat presentation and the remaining AI-module readers/captures still need
-migration before retiring `actorAiStates`.
+Vertical movement writes now resolve owned AI by current identity. Captured
+planning and combat records share the same field-application helper; the
+signed maximum/byte-packing policy is unchanged. This slice awaits publication
+and CI. Combat presentation and the remaining AI-module readers/captures still
+need migration before retiring `actorAiStates` and running the integrated gates.
 
 The [#556 assessment](https://github.com/JEschete/VS-NativePort/issues/556#issuecomment-7576637792)
 found that `FrameDrawList` still depends on ordering-table links and `PageSpace`.
@@ -73,7 +58,7 @@ native render-target/material submission path is prerequisite work.
 
 ## Next step
 
-Publish and confirm perception-capture CI. Continue
+Publish and confirm movement-write CI. Continue
 #540 with explicit actor store-bound capture consumers and global retirement;
 run the shared regression/combat gates at that package boundary before closure.
 
