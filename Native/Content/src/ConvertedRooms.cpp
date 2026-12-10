@@ -167,43 +167,47 @@ std::span<const ItemDefinition> ItemsOf(const DataStore& store) {
 
 using SharedActionIds = std::shared_ptr<const ActionIds>;
 
-// The base action table's ids, read again only when its file changes: rooms
-// name trap actions from it as the converter did. Without the table no room
-// may hold a trap.
+// Reparse the base action ids only when their contents change. Rooms name
+// trap actions from them; without the table no room may hold a trap.
 class ActionIdCache {
  public:
   Result<SharedActionIds> Load(const fs::path& root) {
     static const SharedActionIds none = std::make_shared<const ActionIds>();
     const fs::path path = root / Platform::Utf8Path(kActionsPath);
     std::error_code error;
-    const fs::file_time_type written = fs::last_write_time(path, error);
-    if (error) return none;
-    const std::uintmax_t size = fs::file_size(path, error);
-    if (error) return none;
-    const std::scoped_lock lock(mutex_);
-    if (ids_ && root == root_ && written == written_ && size == size_) {
-      return ids_;
+    const bool exists = fs::exists(path, error);
+    if (error) {
+      return std::unexpected(std::format(
+          "cannot inspect {}: {}", Platform::PathText(path), error.message()));
     }
+    if (!exists) return none;
     std::ifstream file(path, std::ios::binary);
     if (!file) {
       return std::unexpected(
           std::format("cannot read {}", Platform::PathText(path)));
     }
-    const std::string text(std::istreambuf_iterator<char>(file), {});
+    std::string text(std::istreambuf_iterator<char>(file), {});
+    if (file.bad()) {
+      return std::unexpected(
+          std::format("cannot read {}", Platform::PathText(path)));
+    }
+    const std::scoped_lock lock(mutex_);
+    if (ids_ && root == root_ && text == text_) {
+      return ids_;
+    }
     auto ids = ReadActionIds(text);
     if (!ids) return std::unexpected(ids.error());
+    auto shared = std::make_shared<const ActionIds>(*std::move(ids));
     root_ = root;
-    written_ = written;
-    size_ = size;
-    ids_ = std::make_shared<const ActionIds>(*std::move(ids));
-    return ids_;
+    text_ = std::move(text);
+    ids_ = shared;
+    return shared;
   }
 
  private:
   std::mutex mutex_;
   fs::path root_;
-  fs::file_time_type written_;
-  std::uintmax_t size_ = 0;
+  std::string text_;
   SharedActionIds ids_;
 };
 

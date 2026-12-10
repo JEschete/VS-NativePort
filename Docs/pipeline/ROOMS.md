@@ -88,6 +88,9 @@ checks a snapshot's location and room cache against that room's grid, area map s
 The loader never encodes a room: `Content::ValidateRoom` holds the runtime's domains (ids, counts and indices
 the game's tables accept), while `EncodeRoom`'s table and byte limits apply only to rebuilding an MPD, so a room
 edited past them loads.
+Room action-id snapshots compare and parse the same captured CSV contents, not file metadata;
+new readers reject invalid edits while existing readers retain their immutable snapshot
+([#595](https://github.com/JEschete/VS-NativePort/issues/595)).
 
 §6.3.1 ([ROOMS_COLD_READ](ROOMS_COLD_READ.md#631-seeded-room-cold-read)) reads five seeded records of each family
 and checks an authoring edit to each through the reader, the write-back, the room file and the room instance.

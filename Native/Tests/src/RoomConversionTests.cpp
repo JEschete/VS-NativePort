@@ -746,6 +746,62 @@ TEST_CASE("A trap names its action by id and depends on the action table",
                                "trap actions 6 to 21"));
 }
 
+TEST_CASE("Room action snapshots notice same-size same-timestamp edits",
+          "[content-tables][mpd][room][room-action-cache]") {
+  const ModelRoot root(TrapSources());
+  ConvertAll(root);
+  content::DataStore::ScopedOverride restore;
+  const auto& store = OpenStore(root);
+  auto original = Required(content::RoomRecordsReader::Open(store));
+  REQUIRE(original.Load(kRoomId).has_value());
+  const auto path = root.Root() / content::kActionsPath;
+  const auto written = fs::last_write_time(path);
+  std::string text = ReadTestFile(path);
+  const auto at = text.find("action.rend");
+  if (at == std::string::npos) FAIL("missing fixture trap action");
+  text.replace(at, std::string_view("action.rend").size(), "action.bend");
+  VS::test_support::WriteTestFile(root.Root(), content::kActionsPath, text);
+  fs::last_write_time(path, written);
+  auto changed = Required(content::RoomRecordsReader::Open(store));
+  const auto refused = changed.Load(kRoomId);
+  CHECK_FALSE(refused.has_value());
+  if (!refused) {
+    CHECK_THAT(refused.error(), ContainsSubstring("action.rend"));
+  }
+  CHECK_THAT(ErrorOf(content::LoadConvertedRoom(store, kRoomId)),
+             ContainsSubstring("action.rend"));
+  CHECK(original.Load(kRoomId).has_value());
+}
+
+TEST_CASE("Room action snapshots refuse invalid reloads and recover",
+          "[content-tables][mpd][room][room-action-cache]") {
+  const ModelRoot root(TrapSources());
+  ConvertAll(root);
+  content::DataStore::ScopedOverride restore;
+  const auto& store = OpenStore(root);
+  auto original = Required(content::RoomRecordsReader::Open(store));
+  const auto path = root.Root() / content::kActionsPath;
+  const auto written = fs::last_write_time(path);
+  const std::string text = ReadTestFile(path);
+  SECTION("Malformed same-size same-timestamp table") {
+    std::string edited = text;
+    edited.at(0) = '?';
+    VS::test_support::WriteTestFile(root.Root(), content::kActionsPath, edited);
+    fs::last_write_time(path, written);
+    CHECK_FALSE(content::RoomRecordsReader::Open(store).has_value());
+  }
+  SECTION("Missing table cannot resolve a trap") {
+    fs::remove(path);
+    auto empty = Required(content::RoomRecordsReader::Open(store));
+    CHECK_FALSE(empty.Load(kRoomId).has_value());
+  }
+  VS::test_support::WriteTestFile(root.Root(), content::kActionsPath, text);
+  fs::last_write_time(path, written);
+  auto recovered = Required(content::RoomRecordsReader::Open(store));
+  CHECK(recovered.Load(kRoomId).has_value());
+  CHECK(original.Load(kRoomId).has_value());
+}
+
 TEST_CASE("Converted room loads refuse missing or mismatched room files",
           "[content-tables][mpd][room]") {
   const ModelRoot root(Sources(SampleZone()));
