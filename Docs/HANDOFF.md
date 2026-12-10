@@ -4,7 +4,7 @@
 
 Branch: `work/shp-production`. It is intentionally unmerged; the owner will
 authorize merging separately. Latest CI-verified revision:
-`dfcd70c7314b1e5ce0bac5c59e3b200a91f8a4e3`.
+`b11a363dff37dd25fedabdfa1897e2a4a51f0b73`.
 
 [#541](https://github.com/JEschete/VS-NativePort/issues/541#issuecomment-7580666596)
 is verified and closed. Hit resolution owns scratch and captured
@@ -61,12 +61,17 @@ are published and CI-verified. By-ID disengagement and identity-based unlink
 resolve owned AI; the unused global-reading list adapter is removed. Captured
 list/pose rules are unchanged.
 
-Creation/cleanup adapters now receive the actor store. Creation admission checks
-the owner and real AI binding, not a foreign slot alias. Cleanup reads its
-captured actor bindings; unused frameless fallbacks are removed. This slice
-awaits publication and CI. Compatibility publication/clearing, combat
-presentation and frame actor/target captures remain before `actorAiStates`
-retirement.
+[Creation/cleanup adapters](https://github.com/JEschete/VS-NativePort/issues/540#issuecomment-7585728539)
+are published and CI-verified. They receive the actor store. Creation admission
+checks the owner and real AI binding, not a foreign slot alias. Cleanup reads
+captured actor bindings; unused frameless fallbacks are removed.
+
+Combat presentation now checks owned AI against the native binding, ignoring
+foreign or missing compatibility aliases while refusing genuine binding/model
+replacements. Native combat fixtures own their AI and test successors without
+reading retired records. This slice awaits publication and CI. Frame
+actor/target captures and compatibility publication/clearing remain before
+`actorAiStates` retirement.
 
 The [#556 assessment](https://github.com/JEschete/VS-NativePort/issues/556#issuecomment-7576637792)
 found that `FrameDrawList` still depends on ordering-table links and `PageSpace`.
@@ -75,7 +80,7 @@ native render-target/material submission path is prerequisite work.
 
 ## Next step
 
-Publish and confirm lifecycle-adapter CI. Continue
+Publish and confirm combat-presentation CI. Continue
 #540 with explicit actor store-bound capture consumers and global retirement;
 run the shared regression/combat gates at that package boundary before closure.
 

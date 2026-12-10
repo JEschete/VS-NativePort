@@ -24,7 +24,7 @@
 #include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/ActorVitalsLive.hpp"
-#include "Battle/Ai/ActorState.hpp"
+#include "Battle/Ai/ActorStateStore.hpp"
 #include "Battle/Ai/AiState.hpp"
 #include "Battle/Ai/FrameUpdateLive.hpp"
 #include "Battle/Damage.hpp"
@@ -485,7 +485,8 @@ std::optional<std::uint8_t> LiveCombatPresentationSlot(
       components->stats == nullptr || actor->stats != components->stats ||
       Actors::actorRecords[*slot] != components->body ||
       Field::gimmickInstances[*slot] != components->gimmick ||
-      Ai::actorAiStates[*slot] != Actors::LiveActorAiState(identity)) {
+      Ai::LiveActorStateStore().Find(identity) !=
+          Actors::LiveActorAiState(identity)) {
     Core::LogWarn("combat", "Presentation refused a retired or rebound actor");
     return std::nullopt;
   }

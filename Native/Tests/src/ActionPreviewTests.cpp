@@ -8,6 +8,7 @@
 #include <iterator>
 #include <optional>
 #include <span>
+#include <stdexcept>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -30,6 +31,7 @@
 #include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/Ai/ActorState.hpp"
+#include "Battle/Ai/ActorStateStore.hpp"
 #include "Battle/Ai/AiState.hpp"
 #include "Battle/Ai/AiViews.hpp"
 #include "Battle/Ai/FrameUpdateLive.hpp"
@@ -1207,26 +1209,43 @@ struct NativeCombatFixture {
 };
 
 struct NativeCombatAiFixture : NativeCombatFixture {
-  std::array<b::Ai::ActorAiState, 2> states{};
   NativeCombatAiFixture() {
-    for (std::size_t slot = 0; slot < states.size(); ++slot) {
-      auto& state = states.at(slot);
-      state.actor_id = static_cast<std::uint8_t>(slot);
-      state.actor = reinterpret_cast<b::Ai::EngagementData*>(
-          &base.legacy.actors.at(slot));
-      state.stats = &base.legacy.stats.at(slot);
-      b::Ai::actorAiStates[slot] = &state;
-      REQUIRE(VS::Actors::BindLiveActorAiState(base.actors.at(slot).identity,
-                                               &state));
+    for (std::size_t slot = 0; slot < base.actors.size(); ++slot) {
+      InstallState(slot);
     }
   }
-  ~NativeCombatAiFixture() {
-    for (std::size_t slot = 0; slot < states.size(); ++slot) {
-      const auto id = base.actors.at(slot).identity;
-      if (VS::Actors::LiveActorAiState(id) == &states.at(slot)) {
-        CHECK(VS::Actors::UnbindLiveActorAiState(id, &states.at(slot)));
-      }
-    }
+  ~NativeCombatAiFixture() { b::Ai::ResetLiveActorStateStore(); }
+
+  void InstallState(std::size_t slot) {
+    const auto identity = base.actors.at(slot).identity;
+    const auto created = b::Ai::LiveActorStateStore().Create(identity);
+    if (!created) throw std::runtime_error(created.error());
+    auto& state = **created;
+    state.actor_id = static_cast<std::uint8_t>(slot);
+    state.actor =
+        reinterpret_cast<b::Ai::EngagementData*>(&base.legacy.actors.at(slot));
+    state.stats = &base.legacy.stats.at(slot);
+    b::Ai::actorAiStates[slot] = &state;
+    REQUIRE(VS::Actors::BindLiveActorAiState(identity, &state));
+  }
+
+  b::Ai::ActorAiState& State(std::size_t slot) const {
+    auto* state =
+        b::Ai::LiveActorStateStore().Find(base.actors.at(slot).identity);
+    if (state == nullptr) throw std::logic_error("Missing native combat AI");
+    return *state;
+  }
+
+  void PrepareCompletedPlan() {
+    base.legacy.actors.back().command_opcode = 24;
+    auto& state = State(1);
+    state.candidate_count = 1;
+    state.candidates[0].action = 1;
+    state.candidates[0].target_id = 0;
+    state.candidate_order[0] = &state.candidates[0];
+    state.target_memory_disabled = 1;
+    state.previous_tile = 45;
+    state.detour_target = 13;
   }
 };
 
@@ -1601,10 +1620,7 @@ TEST_CASE("Completed native actions use owned hits for AI reactions",
   b::Ai::FrameContext frame;
   NativeCombatAiFixture f;
   const auto resolved = f.Execute();
-  auto& target = f.states.back();
   frame.roster = b::Ai::CaptureLiveFrameRoster();
-  target.settings_bit25 = 1;
-  target.relations[0].classification = 1;
   b::actionDefinitions[1].ai_flags =
       std::bit_cast<b::ActionAiFlags>(std::uint16_t{1u << 15});
   b::actionDefinitions[1].hits[0].prerequisite_function_id = 3;
@@ -1613,7 +1629,11 @@ TEST_CASE("Completed native actions use owned hits for AI reactions",
     const auto slot = static_cast<std::size_t>(retired);
     VS::Actors::InvalidateLiveActorHandle(slot, &f.base.legacy.actors.at(slot));
     f.Register(slot);
+    f.InstallState(slot);
   }
+  auto& target = f.State(1);
+  target.settings_bit25 = 1;
+  target.relations[0].classification = 1;
   b::Ai::ApplyLiveCombatActorReaction(
       frame, reinterpret_cast<b::Ai::ReactionView*>(&target), resolved.result);
   CHECK(target.relations[0].classification == (retired < 0 ? 3 : 1));
@@ -1624,15 +1644,7 @@ TEST_CASE("Native completed plans forget retired targets without rebinding",
           "[combat-live][ai][completed-plan][issue-56]") {
   NativeCombatAiFixture f;
   const auto resolved = f.Execute(1);
-  auto& state = f.states.back();
-  f.base.legacy.actors.back().command_opcode = 24;
-  state.candidate_count = 1;
-  state.candidates[0].action = 1;
-  state.candidates[0].target_id = 0;
-  state.candidate_order[0] = &state.candidates[0];
-  state.target_memory_disabled = 1;
-  state.previous_tile = 45;
-  state.detour_target = 13;
+  f.PrepareCompletedPlan();
   b::Ai::FrameContext frame;
   b::Ai::CaptureLiveFrameActorBindings(frame);
   frame.models = b::Ai::CaptureLiveFrameModelInputs();
@@ -1642,18 +1654,37 @@ TEST_CASE("Native completed plans forget retired targets without rebinding",
     const auto slot = static_cast<std::size_t>(retired);
     VS::Actors::InvalidateLiveActorHandle(slot, &f.base.legacy.actors.at(slot));
     f.Register(slot);
+    f.InstallState(slot);
+    if (slot == 1) f.PrepareCompletedPlan();
   }
   b::Ai::ReconcileLiveCompletedCombatAction(frame, resolved.result);
-  CHECK(state.detour_target == (retired == 1 ? 13 : 0));
-  CHECK(state.previous_tile == (retired == 1 ? 45 : -1));
+  CHECK(f.State(1).detour_target == (retired == 1 ? 13 : 0));
+  CHECK(f.State(1).previous_tile == (retired == 1 ? 45 : -1));
+}
+
+TEST_CASE("Combat presentation ignores foreign AI compatibility aliases",
+          "[combat-live][ai-owned-presentation]") {
+  const bool foreign_alias = GENERATE(false, true);
+  NativeCombatAiFixture f;
+  const auto resolved = f.Execute();
+  b::Ai::ActorAiState foreign{};
+  b::Ai::actorAiStates[1] = foreign_alias ? &foreign : nullptr;
+  CHECK(b::LiveCombatPresentationAvailable(resolved.id));
+  CHECK_FALSE(
+      b::LiveCombatTarget(resolved.result.hits.front()).targets_position);
 }
 
 TEST_CASE("Combat presentation refuses rebound AI and model views",
           "[combat-live][issue-56]") {
   NativeCombatAiFixture f;
   const auto resolved = f.Execute();
+  b::Ai::ActorAiState rebound{};
   CHECK(b::LiveCombatPresentationAvailable(resolved.id));
-  SECTION("rebound AI") { b::Ai::actorAiStates[1] = &f.states.front(); }
+  SECTION("rebound AI") {
+    const auto identity = f.base.actors.back().identity;
+    REQUIRE(VS::Actors::UnbindLiveActorAiState(identity, &f.State(1)));
+    REQUIRE(VS::Actors::BindLiveActorAiState(identity, &rebound));
+  }
   SECTION("rebound model") {
     VS::Actors::ActorRecord other{};
     VS::Actors::actorRecords[1] = &other;
