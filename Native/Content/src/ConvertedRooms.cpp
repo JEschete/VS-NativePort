@@ -235,7 +235,8 @@ struct RoomJsonFile {
 };
 
 Result<RoomJsonFile> ReadRoomJson(const DataStore& store,
-                                  std::string_view room_id) {
+                                  std::string_view room_id,
+                                  const ImageFileReader& files = {}) {
   auto directory = RoomDirectoryOf(room_id);
   if (!directory) return std::unexpected(directory.error());
   if (auto source = RoomSource(store, room_id); !source) {
@@ -245,6 +246,11 @@ Result<RoomJsonFile> ReadRoomJson(const DataStore& store,
                     .read = DirectoryFileReader(store.Root() /
                                                 Platform::Utf8Path(*directory)),
                     .where = std::format("{}/{}", *directory, kRoomFile)};
+  if (files) {
+    file.read = [files, directory = *directory](const std::string& name) {
+      return files(directory + "/" + name);
+    };
+  }
   const ImageFileBytes text = file.read(std::string(kRoomFile));
   if (!text) {
     return std::unexpected(
@@ -355,7 +361,7 @@ Result<RoomRecordsReader> RoomRecordsReader::Open(const DataStore& store) {
 }
 
 Result<ConvertedRoomRecords> RoomRecordsReader::Load(std::string_view room_id) {
-  auto file = ReadRoomJson(*store_, room_id);
+  auto file = ReadRoomJson(*store_, room_id, files_);
   if (!file) return std::unexpected(file.error());
   if (auto catalog = CheckEnemyCatalog(file->json, enemies_.get(), file->where);
       !catalog) {

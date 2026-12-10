@@ -91,6 +91,10 @@ edited past them loads.
 Room action-id snapshots compare and parse the same captured CSV contents, not file metadata;
 new readers reject invalid edits while existing readers retain their immutable snapshot
 ([#595](https://github.com/JEschete/VS-NativePort/issues/595)).
+`RoomRecordsReader::Capture` optionally pins the room JSON and collision PNG bytes;
+its digest includes those bytes, effective reference domains and source registrations.
+Later loads parse that same snapshot, not reopened files. This is input capture, not
+room validation or a persistent encounter cache ([#562](https://github.com/JEschete/VS-NativePort/issues/562)).
 
 §6.3.1 ([ROOMS_COLD_READ](ROOMS_COLD_READ.md#631-seeded-room-cold-read)) reads five seeded records of each family
 and checks an authoring edit to each through the reader, the write-back, the room file and the room instance.

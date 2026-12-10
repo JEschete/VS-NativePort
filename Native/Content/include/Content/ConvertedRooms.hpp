@@ -22,6 +22,7 @@
 #include "Content/RoomNavigation.hpp"
 #include "Content/RoomReferences.hpp"
 #include "Content/ZoneTables.hpp"
+#include "Core/Sha256.hpp"
 
 // Converted rooms the room loader reads in place of MAP\MAP*.MPD
 // (ASSET_PIPELINE.md §6.3, #198): room.json and its geometry, the references
@@ -109,6 +110,11 @@ class RoomRecordsReader {
   [[nodiscard]] std::expected<ConvertedRoomRecords, std::string> Load(
       std::string_view room_id);
 
+  // Capture room JSON/collision bytes. Subsequent loads use that snapshot;
+  // the digest also covers this reader's effective reference domains and
+  // source-registration metadata. Does not validate room contents.
+  [[nodiscard]] std::expected<Core::Sha256Digest, std::string> Capture();
+
  private:
   RoomRecordsReader(const DataStore& store, SharedZoneRecords zones,
                     std::vector<RoomBackgroundId> backgrounds,
@@ -124,6 +130,7 @@ class RoomRecordsReader {
   std::shared_ptr<const ActionIds> actions_;
   std::shared_ptr<const EnemyCatalog> enemies_;
   std::vector<RoomEnemyImport> enemy_imports_;  // enemies_'s
+  ImageFileReader files_;
   // RoomReferencesOf by the id of the zone holding the room ("" for none).
   std::map<std::string, RoomReferences, std::less<>> references_;
 };

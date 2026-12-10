@@ -802,6 +802,70 @@ TEST_CASE("Room action snapshots refuse invalid reloads and recover",
   CHECK(original.Load(kRoomId).has_value());
 }
 
+TEST_CASE("Captured room inputs are immutable and fingerprint current bytes",
+          "[content-tables][mpd][room][room-input-snapshot]") {
+  const ModelRoot root(TrapSources());
+  ConvertAll(root);
+  content::DataStore::ScopedOverride restore;
+  const auto& store = OpenStore(root);
+  auto original = Required(content::RoomRecordsReader::Open(store));
+  const auto first = Required(original.Capture());
+  REQUIRE(original.Load(kRoomId).has_value());
+  auto same = Required(content::RoomRecordsReader::Open(store));
+  CHECK(Required(same.Capture()) == first);
+  std::string name;
+  SECTION("Room JSON") { name = "room.json"; }
+  SECTION("Collision image") { name = "collision.floor.png"; }
+  const std::string relative = std::string(kRoomDirectory) + "/" + name;
+  const auto path = root.Root() / relative;
+  const auto written = fs::last_write_time(path);
+  std::string text = ReadTestFile(path);
+  text.at(0) = '?';
+  VS::test_support::WriteTestFile(root.Root(), relative, text);
+  fs::last_write_time(path, written);
+  auto changed = Required(content::RoomRecordsReader::Open(store));
+  CHECK(Required(changed.Capture()) != first);
+  CHECK_FALSE(changed.Load(kRoomId).has_value());
+  CHECK(original.Load(kRoomId).has_value());
+}
+
+TEST_CASE("Captured room identity includes its effective action references",
+          "[content-tables][mpd][room][room-input-snapshot]") {
+  const ModelRoot root(TrapSources());
+  ConvertAll(root);
+  content::DataStore::ScopedOverride restore;
+  const auto& store = OpenStore(root);
+  auto original = Required(content::RoomRecordsReader::Open(store));
+  const auto first = Required(original.Capture());
+  const auto path = root.Root() / content::kActionsPath;
+  const auto written = fs::last_write_time(path);
+  std::string text = ReadTestFile(path);
+  const auto at = text.find("action.rend");
+  if (at == std::string::npos) FAIL("missing fixture trap action");
+  text.replace(at, std::string_view("action.rend").size(), "action.bend");
+  VS::test_support::WriteTestFile(root.Root(), content::kActionsPath, text);
+  fs::last_write_time(path, written);
+  auto changed = Required(content::RoomRecordsReader::Open(store));
+  CHECK(Required(changed.Capture()) != first);
+  CHECK_FALSE(changed.Load(kRoomId).has_value());
+  CHECK(original.Load(kRoomId).has_value());
+}
+
+TEST_CASE("A missing captured room does not reuse previous contents",
+          "[content-tables][mpd][room][room-input-snapshot]") {
+  const ModelRoot root(Sources(SampleZone()));
+  ConvertAll(root);
+  content::DataStore::ScopedOverride restore;
+  const auto& store = OpenStore(root);
+  auto original = Required(content::RoomRecordsReader::Open(store));
+  const auto first = Required(original.Capture());
+  fs::remove(root.Root() / kRoomDirectory / content::kRoomFile);
+  auto changed = Required(content::RoomRecordsReader::Open(store));
+  CHECK(Required(changed.Capture()) != first);
+  CHECK_FALSE(changed.Load(kRoomId).has_value());
+  CHECK(original.Load(kRoomId).has_value());
+}
+
 TEST_CASE("Converted room loads refuse missing or mismatched room files",
           "[content-tables][mpd][room]") {
   const ModelRoot root(Sources(SampleZone()));

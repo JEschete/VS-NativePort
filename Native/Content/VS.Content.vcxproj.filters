@@ -282,6 +282,9 @@
     <ClCompile Include="src\RoomNavigationTriggers.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\RoomRecordsSnapshots.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\RoomReferences.cpp">
       <Filter>src</Filter>
     </ClCompile>

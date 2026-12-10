@@ -136,6 +136,7 @@
     <ClCompile Include="src\RoomNavigationJsonReader.cpp" />
     <ClCompile Include="src\RoomNavigationPlatforms.cpp" />
     <ClCompile Include="src\RoomNavigationTriggers.cpp" />
+    <ClCompile Include="src\RoomRecordsSnapshots.cpp" />
     <ClCompile Include="src\RoomReferences.cpp" />
     <ClCompile Include="src\SaveScreenAssets.cpp" />
     <ClCompile Include="src\SeqEventForms.cpp" />

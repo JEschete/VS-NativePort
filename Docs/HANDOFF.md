@@ -5,33 +5,34 @@
 Branch: `work/shp-production`. It is intentionally unmerged; the owner will
 authorize merging separately.
 
-Latest CI-verified implementation: `52287f7b0a95e60666409e94319831c2812e1ea2`.
+CI-verified baseline: `44297d8e59bb057410c75c331f8d8ce217c87c13`.
 The adopted room-spawning path resolves typed archetype bodies, catalog-selected
 secondary geometry, texture sources, equipment and animation banks without
 rebuilding a ZUD. See the
 [#203 checkpoint](https://github.com/JEschete/VS-NativePort/issues/203#issuecomment-7571145819).
 
-[#594](https://github.com/JEschete/VS-NativePort/issues/594) is closed: native
-SHP sound bytes are registered for their owning resource lifetime. See its
-[fixing evidence](https://github.com/JEschete/VS-NativePort/issues/594#issuecomment-7571146069).
+[#595](https://github.com/JEschete/VS-NativePort/issues/595) is closed: room
+action identities compare captured contents instead of timestamps and sizes.
+New readers reject stale trap references; existing readers retain immutable
+snapshots. See its
+[fixing evidence](https://github.com/JEschete/VS-NativePort/issues/595#issuecomment-7572573792).
 
-Maintained-code quality follow-up
-[#591](https://github.com/JEschete/VS-NativePort/issues/591) is closed:
-Catch2 function-size finding keys survive counter renumbering without accepting
-additional debt. See the
-[fixing evidence](https://github.com/JEschete/VS-NativePort/issues/591#issuecomment-7571359470).
+## Work in progress
 
-[#592](https://github.com/JEschete/VS-NativePort/issues/592) is closed.
-Nested component snapshots are shared within one graph read, without reusing
-validation decisions across graph loads. See the
-[fixing evidence](https://github.com/JEschete/VS-NativePort/issues/592#issuecomment-7572047847).
+[#562](https://github.com/JEschete/VS-NativePort/issues/562)'s input-capture
+foundation pins room JSON/collision bytes and fingerprints the effective
+reference domains and source registrations. Captured loads parse the same bytes,
+not reopened files. This does not yet install a persistent encounter catalog
+cache or establish the startup thresholds.
 
 ## Next step
 
-Continue the remaining startup-quality follow-up,
-[#562](https://github.com/JEschete/VS-NativePort/issues/562): measure the current
-encounter catalog stage, preserve catalog/door/scene outputs, and meet its
-Debug/Release thresholds without timestamp-based caches or MPD byte reads.
+Integrate the captured inputs with a versioned encounter projection cache,
+including the actually consumed ZND source contents and runtime secondary-body
+policy. Verify cold and warm startup, refusal behavior and all catalog/door/scene
+outputs against #562's thresholds. Do not introduce timestamp keys or MPD byte
+reads. Scene run manifests contain changing revision/worktree provenance; report
+that byte-equality limit explicitly rather than hiding it.
 Then continue the
 [#217](https://github.com/JEschete/VS-NativePort/issues/217) adoption handoffs,
 starting with [#204](https://github.com/JEschete/VS-NativePort/issues/204)'s actual

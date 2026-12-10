@@ -1,0 +1,179 @@
+#include <algorithm>
+#include <cstddef>
+#include <expected>
+#include <future>
+#include <memory>
+#include <optional>
+#include <span>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "Content/ConversionManifest.hpp"
+#include "Content/ConvertedRooms.hpp"
+#include "Content/EnemyCatalog.hpp"
+#include "Content/ImageFiles.hpp"
+#include "Content/ItemCatalog.hpp"
+#include "Content/JsonText.hpp"
+#include "Core/Sha256.hpp"
+#include "Platform/Paths.hpp"
+#include "Platform/Sha256.hpp"
+
+namespace VS::Content {
+namespace {
+
+struct CapturedFile {
+  std::string path;
+  ImageFileBytes bytes;
+  std::optional<Core::Sha256Digest> digest;
+};
+using Files = std::vector<CapturedFile>;
+using Status = std::expected<void, std::string>;
+
+std::expected<Files, std::string> RoomFilesOf(const DataStore& store) {
+  Files files;
+  const auto* manifest = store.Conversions();
+  if (manifest == nullptr) {
+    return std::unexpected("room snapshot: no conversion manifest");
+  }
+  for (const auto& output : manifest->outputs) {
+    if (output.converter != kRoomConverterName || !output.alias_of.empty()) {
+      continue;
+    }
+    auto directory = RoomDirectoryOf(output.id);
+    if (!directory) return std::unexpected(directory.error());
+    for (const auto name :
+         {kRoomFile, kRoomCollisionFloorFile, kRoomCollisionCeilingFile}) {
+      files.push_back({.path = *directory + "/" + std::string(name),
+                       .bytes = {},
+                       .digest = {}});
+    }
+  }
+  std::ranges::sort(files, {}, &CapturedFile::path);
+  return files;
+}
+
+Status ReadFiles(Files& files, const ImageFileReader& read) {
+  constexpr std::size_t kMaxWorkers = 4;
+  const auto workers = std::min(kMaxWorkers, files.size());
+  std::vector<std::future<Status>> tasks;
+  for (std::size_t worker = 0; worker < workers; ++worker) {
+    tasks.push_back(std::async(std::launch::async, [&, worker]() -> Status {
+      for (auto at = worker; at < files.size(); at += workers) {
+        auto& file = files.at(at);
+        file.bytes = read(file.path);
+        if (!file.bytes) continue;
+        auto digest = Platform::Sha256Of(*file.bytes);
+        if (!digest) return std::unexpected(digest.error());
+        file.digest = *digest;
+      }
+      return {};
+    }));
+  }
+  for (auto& task : tasks) {
+    if (auto status = task.get(); !status) {
+      return status;
+    }
+  }
+  return {};
+}
+
+JsonDocument StoreIdentity(const DataStore& store) {
+  JsonDocument entries = JsonDocument::array();
+  for (const auto& entry : store.Entries()) {
+    entries.push_back(
+        JsonDocument::array({entry.path, entry.lba, entry.size, entry.form}));
+  }
+  JsonDocument outputs = JsonDocument::array();
+  const auto* manifest = store.Conversions();
+  if (manifest != nullptr) {
+    for (const auto& output : manifest->outputs) {
+      outputs.push_back(JsonDocument::array(
+          {output.id, output.source, output.source_sha256, output.converter,
+           output.alias_of, output.files, output.unreferenced}));
+    }
+  }
+  return JsonDocument::array({Platform::PathText(store.Root()),
+                              std::move(entries), std::move(outputs)});
+}
+
+// Keep in step with RoomReferencesOf, ZoneHolding and CheckRoomEnemies.
+JsonDocument ReferenceIdentity(const RoomCatalogs& catalogs,
+                               const EnemyCatalog* enemies) {
+  JsonDocument zones = JsonDocument::array();
+  for (const auto& zone : catalogs.zones) {
+    zones.push_back(JsonDocument::array(
+        {zone.id, zone.legacy_zone, zone.rooms, zone.textures}));
+  }
+  JsonDocument items = JsonDocument::array();
+  for (const auto& item : catalogs.items) {
+    items.push_back(JsonDocument::array({item.legacy_id, item.id}));
+  }
+  JsonDocument imports = JsonDocument::array();
+  for (const auto& import : catalogs.enemy_imports) {
+    imports.push_back(JsonDocument::array(
+        {import.id, import.enemy, import.zone, import.slot}));
+  }
+  JsonDocument definitions = nullptr;
+  if (enemies != nullptr) {
+    definitions = JsonDocument::array();
+    for (const auto& enemy : enemies->Definitions()) {
+      definitions.push_back(enemy.id);
+    }
+  }
+  return JsonDocument::array({std::move(zones), std::move(items),
+                              catalogs.backgrounds, catalogs.actions,
+                              std::move(imports), std::move(definitions)});
+}
+
+std::expected<Core::Sha256Digest, std::string> Fingerprint(JsonDocument context,
+                                                           const Files& files) {
+  JsonDocument inputs = JsonDocument::array();
+  for (const auto& file : files) {
+    JsonDocument digest = nullptr;
+    if (file.digest) digest = Core::HexOf(*file.digest);
+    inputs.push_back(JsonDocument::array({file.path, std::move(digest)}));
+  }
+  context.push_back(std::move(inputs));
+  const std::string text = context.dump();
+  return Platform::Sha256Of(std::as_bytes(std::span(text)));
+}
+
+ImageFileReader SnapshotReader(std::shared_ptr<const Files> files) {
+  // Never reopen an input that was not captured by this identity.
+  return [files = std::move(files)](const std::string& path) -> ImageFileBytes {
+    const auto found =
+        std::ranges::lower_bound(*files, path, {}, &CapturedFile::path);
+    if (found == files->end() || found->path != path) return std::nullopt;
+    return found->bytes;
+  };
+}
+
+}  // namespace
+
+std::expected<Core::Sha256Digest, std::string> RoomRecordsReader::Capture() {
+  auto inputs = RoomFilesOf(*store_);
+  if (!inputs) return std::unexpected(inputs.error());
+  auto files = std::make_shared<Files>(*std::move(inputs));
+  if (auto status = ReadFiles(*files, DirectoryFileReader(store_->Root()));
+      !status) {
+    return std::unexpected(status.error());
+  }
+  const auto* items = store_->Items();
+  const RoomCatalogs catalogs{.zones = *zones_,
+                              .items = items == nullptr
+                                           ? std::span<const ItemDefinition>{}
+                                           : items->Definitions(),
+                              .backgrounds = backgrounds_,
+                              .actions = *actions_,
+                              .enemy_imports = enemy_imports_};
+  auto identity = Fingerprint(
+      JsonDocument::array({StoreIdentity(*store_),
+                           ReferenceIdentity(catalogs, enemies_.get())}),
+      *files);
+  if (!identity) return std::unexpected(identity.error());
+  files_ = SnapshotReader(std::move(files));
+  return *identity;
+}
+
+}  // namespace VS::Content
