@@ -3,8 +3,8 @@
 ## Current state
 
 Branch: `work/shp-production`. It is intentionally unmerged; the owner will
-authorize merging separately. CI-verified base of the current cleanup checkpoint:
-`34715e815cc3c3cfba52efdc18c577868e2e8284`.
+authorize merging separately. CI-verified base of the current menu-image checkpoint:
+`64580f6e7e1edbe0bf73dac26e830e37e5fa9522`.
 
 [#541](https://github.com/JEschete/VS-NativePort/issues/541#issuecomment-7580666596)
 is verified and closed. Hit resolution owns scratch and captured action inputs;
@@ -33,12 +33,20 @@ is the active migration. Its pending-read prerequisite,
 [#599](https://github.com/JEschete/VS-NativePort/issues/599#issuecomment-7590915654),
 is published, CI-verified and closed.
 
-The current image checkpoint moves SCREFF2 off the overlay arena.
+The [screen-image checkpoint](https://github.com/JEschete/VS-NativePort/issues/488#issuecomment-7591570846)
+is published and CI-verified.
 `Content::DiscImage` owns file-sized bytes and the read generation; completion
 retains bytes, while replacement/reset cancel writes before releasing storage.
 Destination cancellation also stops a deferred write whose original queue slot
 was externally released and reused, without releasing that newer allocation.
 Empty module reads retain their completion semantics.
+
+The current menu checkpoint separates the main and submenu images. The compound
+MAINMENU/MENUBG read exposes only its bounded background span; loading a submenu
+cannot overwrite it. Workspace cleanup and replacement cancel pending reads, and
+stale requests cannot poll or release reused slots. Controlled-completion fixtures
+now start owned reads rather than lending foreign queue records.
+See the [menu investigation](https://github.com/JEschete/VS-NativePort/issues/488#issuecomment-7591682271).
 
 [Remaining explicit transforms (#495)](https://github.com/JEschete/VS-NativePort/issues/495)
 remain open. The
@@ -57,12 +65,13 @@ render-target/material submission path is prerequisite work.
 
 ## Next step
 
-Publish the screen-image checkpoint and confirm its exact-revision CI, then
-continue #488 with the remaining module, menu, effect and sequence consumers.
-The menu's MAINMENU/MENUBG compound read needs an explicit bounded background
-view, while the separate submenu image must not destroy it. Preserve workspace
-tags, in-flight cancellation and audio program bounds. The legacy slot array and
-arena remain until those consumers migrate; renaming them is not retirement.
+Publish the menu-image checkpoint and confirm its exact-revision CI, then
+continue #488 with module, effect and sequence consumers. Module reads can use
+scope-owned images because session transfers and fiber cancellation unwind C++
+frames. Preserve workspace tags, in-flight cancellation and audio program bounds.
+The legacy slot array and arena remain until those consumers migrate; renaming
+them is not retirement. Full regression and effect/room capture comparisons
+remain acceptance gates for the complete migration.
 Evidence and closure state belong on the owning issues.
 
 The separate `easy/closures` branch contains #558 and is not an ancestor here.

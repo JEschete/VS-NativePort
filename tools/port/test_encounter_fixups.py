@@ -4037,11 +4037,11 @@ int func_800F9800(void) {
         self.assertIn("}else{slot=VS::Content::CompleteLiveRefusedDiscRequest(", session)
         menu = (root / r"Native\Game\src\Menu\Framework\FrameworkLive.cpp").read_text(encoding="utf-8")
         menu = "".join(menu.split())
-        self.assertIn("VS::Content::DiscQueueSlot*&request=overlayRequest;", menu)
         self.assertNotIn("LiveCallOut", menu)
-        self.assertIn("request=VS::Content::AllocateLiveDiscRequest(&file);"
-                      "if(request!=nullptr){VS::Content::EnqueueLiveDiscRequest(request,", menu)
-        self.assertIn("}else{request=VS::Content::CompleteLiveRefusedDiscRequest(", menu)
+        self.assertIn("overlayRequest=next->Allocate(file);"
+                      "if(overlayRequest!=nullptr){if(!next->Enqueue(overlayRequest)){", menu)
+        self.assertIn("}else{overlayRequest=next->CompleteRefused();}", menu)
+        self.assertIn("images.failed=overlayRequest==nullptr;", menu)
         files = "".join((root / r"Native\Game\src\Menu\FilesLive.cpp").read_text(encoding="utf-8").split())
         self.assertIn("if(game_over_resources_->request!=nullptr){Content::EnqueueLiveDiscRequest(game_over_resources_->request,", files)
         self.assertIn("}else{game_over_resources_->request=Content::CompleteLiveRefusedDiscRequest(&file,", files)

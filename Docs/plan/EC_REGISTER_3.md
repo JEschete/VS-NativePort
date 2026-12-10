@@ -19,10 +19,11 @@ offsets.
 resets, so no Boot reset fan-out remains.
 
 **Remaining: overlay storage ([#488](https://github.com/JEschete/VS-NativePort/issues/488)).**
-The screen-effect image owns file-sized bytes and a generation-checked read; reset cancels writes before freeing
-storage. Module, menu and effect-package loads still use original slot overlaps, and audio still admits the whole
-arena as a sequence region. The modules execute as native code, but these remaining loading/memory relationships
-still influence behavior.
+Screen-effect and menu images own file-sized bytes and generation-checked reads; reset cancels writes before
+freeing storage. Main and submenu images are separate, with a bounded background view into the compound main
+image. Module and effect-package loads still use original slot overlaps, and audio still admits the whole arena
+as a sequence region. The modules execute as native code, but these remaining loading/memory relationships still
+influence behavior.
 
 **Issue:** overlay storage lifetimes and aliasing remain implicit. A native arena itself is not emulation; preserving
 PS1 slot offsets so original assumptions keep working is the compatibility layer.

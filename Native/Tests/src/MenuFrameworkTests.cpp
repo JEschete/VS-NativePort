@@ -11,8 +11,13 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include "Content/CdDriveLive.hpp"
 #include "Content/DiscLayout.hpp"
+#include "Content/DiscQueue.hpp"
+#include "Content/OverlayWorkspaceLive.hpp"
 #include "Core/Math/ScalarMath.hpp"
+#include "Effects/ScreenDistortion/ScreenOverlaysLive.hpp"
+#include "Effects/ScreenEffectState.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
@@ -22,12 +27,226 @@
 #include "Menu/Framework/SortingKeysLive.hpp"
 #include "Menu/Map.hpp"
 #include "Menu/MapMarkersLive.hpp"
+#include "Menu/MenuSessionRestore.hpp"
 #include "Menu/Status/DetailTransitionsLive.hpp"
 #include "Render/GameFont.hpp"
 #include "Render/UiPackets.hpp"
 
 namespace {
 namespace fw = VS::Menu::Framework;
+namespace content = VS::Content;
+namespace screen_overlay = VS::Effects::ScreenDistortion;
+
+struct LiveMenuImageFixture {
+  menu_session_tests::SavedMenuState menu;
+  menu_session_tests::SavedWorkspace workspace;
+  decltype(content::discRequestSlots) requests = content::discRequestSlots;
+  content::DiscRequestCounts counts = content::discRequestCounts;
+  char owner = content::overlayWorkspaceOwner;
+  VS::Effects::LiveScreenEffectOverlay screen =
+      VS::Effects::screenEffectDefaults;
+  VS::Effects::LiveScreenEffectOverlay* active =
+      VS::Effects::screenEffectOverlay;
+
+  LiveMenuImageFixture() {
+    fw::WithLiveContext([](fw::Context& ctx) { ctx.host.ForgetOverlayLoad(); });
+    VS::Effects::screenEffectOverlay = nullptr;
+    screen_overlay::ResetLiveScreenOverlay();
+    std::ranges::fill(content::discRequestSlots, content::DiscQueueSlot{});
+    content::discRequestCounts = {};
+    content::overlayWorkspaceOwner = 0;
+    fw::SessionState().loaded_sub_menu = 0;
+    fw::SessionWorkspace() = {};
+  }
+  ~LiveMenuImageFixture() {
+    fw::WithLiveContext([](fw::Context& ctx) { ctx.host.ForgetOverlayLoad(); });
+    VS::Effects::screenEffectOverlay = nullptr;
+    screen_overlay::ResetLiveScreenOverlay();
+    content::discRequestSlots = requests;
+    content::discRequestCounts = counts;
+    content::overlayWorkspaceOwner = owner;
+    VS::Effects::screenEffectDefaults = screen;
+    VS::Effects::screenEffectOverlay = active;
+  }
+};
+
+content::DiscQueueSlot* BeginMenuImage(fw::Context& ctx, int submenu) {
+  ctx.host.BeginOverlayLoad(submenu, false);
+  auto* request = fw::MenuOverlayRequest();
+  REQUIRE(request != nullptr);
+  REQUIRE(content::LiveDiscRequestGeneration(request) != 0);
+  return request;
+}
+
+void CompleteMenuImage(fw::Context& ctx, content::DiscQueueSlot& request) {
+  REQUIRE(request.state == content::DiscRequestState::kEnqueued);
+  request.state = content::DiscRequestState::kLoaded;
+  --content::discRequestCounts.waiting;
+  ctx.host.FinishOverlayLoad();
+  CHECK(content::LiveDiscRequestGeneration(&request) == 0);
+}
+
+void CheckMenuBackground(fw::Context& ctx, std::uint8_t expected) {
+  const auto bytes = ctx.host.BackgroundSource();
+  CHECK(bytes.size() == static_cast<std::size_t>(
+                            content::disc::Locate("MENU/MENUBG.BIN").size));
+  CHECK(std::ranges::all_of(
+      bytes, [expected](std::uint8_t value) { return value == expected; }));
+}
+
+void CheckMenuHandoffRequest(
+    const content::DiscQueueSlot& request, std::uint64_t generation,
+    const void* destination,
+    content::DiscRequestState state = content::DiscRequestState::kEnqueued) {
+  CHECK(request.state == state);
+  CHECK(request.destination == destination);
+  CHECK(content::LiveDiscRequestGeneration(&request) == generation);
+}
+
+TEST_CASE("Live menu image cleanup retires its pending read",
+          "[menu-overlay-images]") {
+  const bool release_workspace = GENERATE(false, true);
+  const LiveMenuImageFixture fixture;
+  fw::WithLiveContext([release_workspace](fw::Context& ctx) {
+    auto* request = BeginMenuImage(ctx, 0);
+    CHECK(content::discRequestCounts.waiting == 1);
+    if (release_workspace) {
+      ctx.host.ReleaseWorkspace();
+    } else {
+      ctx.host.ForgetOverlayLoad();
+    }
+    CHECK(content::discRequestCounts.waiting == 0);
+    CHECK(request->state == content::DiscRequestState::kFree);
+    CHECK(content::LiveDiscRequestGeneration(request) == 0);
+  });
+}
+
+TEST_CASE("Live submenu writes preserve the main menu background image",
+          "[menu-overlay-images]") {
+  const LiveMenuImageFixture fixture;
+  fw::WithLiveContext([](fw::Context& ctx) {
+    auto* main = BeginMenuImage(ctx, 0);
+    REQUIRE(main->destination != nullptr);
+    std::fill_n(static_cast<std::uint8_t*>(main->destination), main->file.size,
+                std::uint8_t{0x53});
+    CompleteMenuImage(ctx, *main);
+    CheckMenuBackground(ctx, 0x53);
+    auto* submenu = BeginMenuImage(ctx, 3);
+    REQUIRE(submenu->destination != nullptr);
+    std::fill_n(static_cast<std::uint8_t*>(submenu->destination),
+                submenu->file.size, std::uint8_t{0x27});
+    CheckMenuBackground(ctx, 0x53);
+  });
+}
+
+TEST_CASE("Live screen and menu image handoffs preserve the new read",
+          "[menu-overlay-images][screen-overlay-cleanup]") {
+  const LiveMenuImageFixture fixture;
+  screen_overlay::AcquireLiveScreenOverlay();
+  screen_overlay::ReleaseLiveScreenOverlay();
+  fw::WithLiveContext([](fw::Context& ctx) {
+    auto* menu = BeginMenuImage(ctx, 0);
+    const auto generation = content::LiveDiscRequestGeneration(menu);
+    const auto destination = menu->destination;
+    screen_overlay::ResetLiveScreenOverlay();
+    CheckMenuHandoffRequest(*menu, generation, destination);
+    CompleteMenuImage(ctx, *menu);
+    screen_overlay::AcquireLiveScreenOverlay();
+    auto* screen = VS::Effects::screenEffectDefaults.slot;
+    REQUIRE(screen != nullptr);
+    const auto screen_generation = content::LiveDiscRequestGeneration(screen);
+    const auto screen_destination = screen->destination;
+    ctx.host.ForgetOverlayLoad();
+    CheckMenuHandoffRequest(*screen, screen_generation, screen_destination);
+  });
+}
+
+TEST_CASE("Live menu image replacement retires the previous generation",
+          "[menu-overlay-images]") {
+  const int submenu = GENERATE(0, 3);
+  const LiveMenuImageFixture fixture;
+  fw::WithLiveContext([submenu](fw::Context& ctx) {
+    auto* previous = BeginMenuImage(ctx, submenu);
+    const auto generation = content::LiveDiscRequestGeneration(previous);
+    auto* current = BeginMenuImage(ctx, submenu);
+    CHECK(content::LiveDiscRequestGeneration(current) > generation);
+    CHECK(content::discRequestCounts.waiting == 1);
+    CHECK_FALSE(ctx.host.IsOverlayLoaded());
+    ctx.host.ForgetOverlayLoad();
+    CHECK(content::discRequestCounts.waiting == 0);
+    CHECK(content::LiveDiscRequestGeneration(current) == 0);
+  });
+}
+
+TEST_CASE("Live menu stale reads cannot poll or release a reused slot",
+          "[menu-overlay-images]") {
+  const int submenu = GENERATE(0, 3);
+  const bool loaded = GENERATE(false, true);
+  const LiveMenuImageFixture fixture;
+  fw::WithLiveContext([submenu, loaded](fw::Context& ctx) {
+    auto* previous = BeginMenuImage(ctx, submenu);
+    content::CancelLiveDiscRequest(previous);
+    content::ReleaseLiveDiscRequest(previous);
+    const content::DiscFile file{.lba = 0, .size = 8};
+    auto* other = content::AllocateLiveDiscRequest(&file);
+    REQUIRE(other != nullptr);
+    REQUIRE(other == previous);
+    const auto generation = content::LiveDiscRequestGeneration(other);
+    std::array<std::byte, 8> bytes{};
+    content::EnqueueLiveDiscRequest(other, bytes.data());
+    if (loaded) {
+      other->state = content::DiscRequestState::kLoaded;
+      --content::discRequestCounts.waiting;
+    }
+    const auto state = other->state;
+    CHECK_FALSE(ctx.host.IsOverlayLoaded());
+    ctx.host.ForgetOverlayLoad();
+    CheckMenuHandoffRequest(*other, generation, bytes.data(), state);
+    content::CancelLiveDiscRequest(other);
+    content::ReleaseLiveDiscRequest(other);
+  });
+}
+
+TEST_CASE("Live empty submenu images retain the completion boundary",
+          "[menu-overlay-images]") {
+  const LiveMenuImageFixture fixture;
+  fw::WithLiveContext([](fw::Context& ctx) {
+    auto* request = BeginMenuImage(ctx, 11);
+    CHECK(request->file.size == 0);
+    CHECK_FALSE(ctx.host.IsOverlayLoaded());
+    CompleteMenuImage(ctx, *request);
+    CHECK(ctx.host.IsOverlayLoaded());
+    CHECK(content::discRequestCounts.waiting == 0);
+  });
+}
+
+TEST_CASE("Live invalid menu image loads cannot report completion",
+          "[menu-overlay-images]") {
+  const LiveMenuImageFixture fixture;
+  fw::WithLiveContext([](fw::Context& ctx) {
+    auto* previous = BeginMenuImage(ctx, 0);
+    ctx.host.BeginOverlayLoad(-1, false);
+    CHECK(content::discRequestCounts.waiting == 0);
+    CHECK(content::LiveDiscRequestGeneration(previous) == 0);
+    CHECK_FALSE(ctx.host.IsOverlayLoaded());
+  });
+}
+
+TEST_CASE("Live item shortcuts cannot expose a missing menu background",
+          "[menu-overlay-images]") {
+  const int submenu = GENERATE(0, 1);
+  const LiveMenuImageFixture fixture;
+  fw::WithLiveContext([submenu](fw::Context& ctx) {
+    ctx.state.loaded_sub_menu = static_cast<signed char>(submenu);
+    ctx.host.BeginOverlayLoad(submenu, true);
+    auto* request = fw::MenuOverlayRequest();
+    REQUIRE(request != nullptr);
+    CHECK(request->file.size ==
+          content::disc::Locate("MENU/MAINMENU.PRG").size);
+    CompleteMenuImage(ctx, *request);
+    CHECK(ctx.host.BackgroundSource().empty());
+  });
+}
 
 // The text codes SetMenuItem reads (BATTLE.PRG 5BF94.c:2660).
 constexpr std::uint8_t kGlyphA = 0x10;

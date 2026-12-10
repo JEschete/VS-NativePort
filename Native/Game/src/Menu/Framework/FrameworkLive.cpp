@@ -35,6 +35,7 @@
 #include "Boot/SessionLive.hpp"
 #include "Content/ActorAssetsLive.hpp"
 #include "Content/CdDriveLive.hpp"
+#include "Content/DiscImage.hpp"
 #include "Content/DiscLayout.hpp"
 #include "Content/DiscQueue.hpp"
 #include "Content/ModuleData.hpp"
@@ -42,7 +43,6 @@
 #include "Core/Log.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Core/Memory/HeapLive.hpp"
-#include "Core/Overlays.hpp"
 #include "Effects/ScreenDistortion/ScreenOverlaysLive.hpp"
 #include "Effects/ScreenEffectState.hpp"
 #include "Field/RoomLoadingLive.hpp"
@@ -140,11 +140,8 @@ constexpr std::size_t kRowBytes = sizeof(MenuRow) * kRowCount;
 constexpr std::size_t kRowTypeBytes = kRowTypeCount * sizeof(int);
 constexpr std::size_t kStringsEnd = kRowBytes + kStringBufferBytes;
 constexpr std::size_t kWorkspaceBytes = kStringsEnd + kRowTypeBytes;
-// The overlay slots: MAINMENU.PRG and the submenus' MENU*.PRG.
-constexpr std::size_t kMainMenuOverlaySlot = 1;
-constexpr std::size_t kSubmenuOverlaySlot = 2;
-// The menu background's encoded image at the submenu slot.
-constexpr std::size_t kBackgroundSourceBytes = 0x6000;
+constexpr std::size_t kMainMenuProgramBytes{Locate("MENU/MAINMENU.PRG").size};
+constexpr std::size_t kBackgroundSourceBytes{Locate("MENU/MENUBG.BIN").size};
 // squashLba: the LBA over the size in sectors.
 constexpr std::uint32_t kLbaShift = 8;
 constexpr std::uint32_t kSectorShift = 11;
@@ -378,6 +375,27 @@ void DestroyOwners() {
 // The menu overlay read in flight.
 VS::Content::DiscQueueSlot* overlayRequest = nullptr;
 
+struct MenuImageStorage {
+  Content::DiscImage main_menu;
+  Content::DiscImage submenu;
+  Content::DiscImage* loading = nullptr;
+  bool failed = false;
+};
+
+MenuImageStorage& MenuImages() {
+  static MenuImageStorage images;
+  return images;
+}
+
+void ResetMenuImages() {
+  MenuImageStorage& images = MenuImages();
+  images.main_menu.Reset();
+  images.submenu.Reset();
+  images.loading = nullptr;
+  images.failed = false;
+  overlayRequest = nullptr;
+}
+
 // The record's signed bytes widen with their sign (lb).
 [[nodiscard]] std::int32_t Signed(signed char value) {
   return static_cast<std::int32_t>(value);
@@ -595,6 +613,7 @@ class LiveHost final : public Host {
   }
 
   void ReleaseWorkspace() override {
+    ForgetOverlayLoad();
     if (frameworkWorkspace.rows.empty()) {
       return;
     }
@@ -769,43 +788,55 @@ class LiveHost final : public Host {
   }
 
   void BeginOverlayLoad(int sub_menu, bool main_menu_program) override {
-    VS::Content::DiscQueueSlot*& request = overlayRequest;
     std::uint32_t file_data = MainMenuProgram();
     if (!main_menu_program) {
       if (sub_menu < 0 ||
           static_cast<std::size_t>(sub_menu) >= kMenuFiles.size()) {
         Refuse("menu overlay outside the menu files");
-        request = nullptr;
+        ForgetOverlayLoad();
+        MenuImages().failed = true;
         return;
       }
       file_data = kMenuFiles[static_cast<std::size_t>(sub_menu)];
     }
-    VS::Content::DiscFile file{};
-    file.lba = static_cast<int>(file_data >> kLbaShift);
-    file.size =
-        static_cast<int>((file_data & kSectorCountMask) << kSectorShift);
-    void* const slot =
-        VS::Core::kOverlaySlots[sub_menu == 0 ? kMainMenuOverlaySlot
-                                              : kSubmenuOverlaySlot];
-    request = VS::Content::AllocateLiveDiscRequest(&file);
-    if (request != nullptr) {
-      VS::Content::EnqueueLiveDiscRequest(request, slot);
-    } else {
-      request = VS::Content::CompleteLiveRefusedDiscRequest(&file, slot);
-    }
+    const Content::DiscFileExtent file{
+        .sector = static_cast<int>(file_data >> kLbaShift),
+        .bytes =
+            static_cast<int>((file_data & kSectorCountMask) << kSectorShift)};
+    static_cast<void>(BeginLiveMenuImageRead(
+        sub_menu == 0 ? MenuImageKind::kMainMenu : MenuImageKind::kSubmenu,
+        file));
   }
 
   bool IsOverlayLoaded() override {
-    const VS::Content::DiscQueueSlot* const request = overlayRequest;
-    return request == nullptr ||
-           request->state == VS::Content::DiscRequestState::kLoaded;
+    const MenuImageStorage& images = MenuImages();
+    if (images.failed) return false;
+    if (images.loading != nullptr) {
+      return images.loading->Loaded(overlayRequest);
+    }
+    if (overlayRequest != nullptr) {
+      Refuse("menu read has no image owner");
+      return false;
+    }
+    return true;
   }
 
   void FinishOverlayLoad() override {
+    MenuImageStorage& images = MenuImages();
     std::optional<int> loaded_lba;
-    if (auto* request = overlayRequest) {
-      loaded_lba = request->file.lba;
-      VS::Content::ReleaseLiveDiscRequest(request);
+    if (images.loading != nullptr) {
+      if (overlayRequest == nullptr ||
+          !images.loading->Loaded(overlayRequest)) {
+        Refuse("menu image completion without a loaded owned read");
+        return;
+      }
+      loaded_lba = overlayRequest->file.lba;
+      if (!images.loading->ReleaseRead(overlayRequest)) return;
+      images.loading = nullptr;
+      overlayRequest = nullptr;
+    } else if (images.failed || overlayRequest != nullptr) {
+      Refuse("menu image completion without an image owner");
+      return;
     }
     VS::Boot::WaitForOverlayReadyLive();
     if (!loaded_lba) {
@@ -823,7 +854,7 @@ class LiveHost final : public Host {
     ResetLoadedSubmenu(*loaded_lba);
   }
 
-  void ForgetOverlayLoad() override { overlayRequest = nullptr; }
+  void ForgetOverlayLoad() override { ResetMenuImages(); }
 
   // MAINMENU.PRG's other files' state (Program.hpp).
   void ResetMainMenuOverlay() override {
@@ -858,12 +889,16 @@ class LiveHost final : public Host {
   void ForgetBackgroundBuffer() override { frameworkWorkspace.background = {}; }
 
   std::span<const std::uint8_t> BackgroundSource() override {
-    const auto* const source = static_cast<const std::uint8_t*>(
-        VS::Core::kOverlaySlots[kSubmenuOverlaySlot]);
-    if (source == nullptr) {
+    const auto image = MenuImages().main_menu.Bytes();
+    if (image.size() < kMainMenuProgramBytes ||
+        image.size() - kMainMenuProgramBytes < kBackgroundSourceBytes) {
+      Refuse("main menu image has no complete background");
       return {};
     }
-    return {source, kBackgroundSourceBytes};
+    const auto background =
+        image.subspan(kMainMenuProgramBytes, kBackgroundSourceBytes);
+    return {reinterpret_cast<const std::uint8_t*>(background.data()),
+            background.size()};
   }
 
   void UpdateMiscItemShortcut(int mode) override {
@@ -1392,6 +1427,37 @@ void CopyRotation(const Core::Math::Mat3& rotation, MATRIX& matrix) {
   }
 }
 }  // namespace
+
+Content::DiscQueueSlot* BeginLiveMenuImageRead(MenuImageKind kind,
+                                               Content::DiscFileExtent file) {
+  MenuImageStorage& images = MenuImages();
+  Content::DiscImage* next = nullptr;
+  switch (kind) {
+    case MenuImageKind::kMainMenu:
+      next = &images.main_menu;
+      break;
+    case MenuImageKind::kSubmenu:
+      next = &images.submenu;
+      break;
+    default:
+      Core::LogWarn("menu.framework", "menu image read refused: unknown kind");
+      return nullptr;
+  }
+  if (images.loading != nullptr) images.loading->Reset();
+  images.loading = next;
+  images.failed = false;
+  overlayRequest = next->Allocate(file);
+  if (overlayRequest != nullptr) {
+    if (!next->Enqueue(overlayRequest)) {
+      next->Reset();
+      overlayRequest = nullptr;
+    }
+  } else {
+    overlayRequest = next->CompleteRefused();
+  }
+  images.failed = overlayRequest == nullptr;
+  return overlayRequest;
+}
 
 State& SessionState() { return frameworkState; }
 

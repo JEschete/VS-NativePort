@@ -30,28 +30,37 @@ struct Load {
   int submenu;
 
   Load(int menu, VS::Content::DiscFile file)
-      : request(VS::Content::AllocateLiveDiscRequest(&file)), submenu(menu) {
+      : request(VS::Menu::Framework::BeginLiveMenuImageRead(
+            menu == 0 ? VS::Menu::Framework::MenuImageKind::kMainMenu
+                      : VS::Menu::Framework::MenuImageKind::kSubmenu,
+            {.sector = file.lba, .bytes = file.size})),
+        submenu(menu) {
     if (request == nullptr) {
       throw std::runtime_error("overlay fixture could not own a disc request");
     }
     generation = VS::Content::LiveDiscRequestGeneration(request);
-    // This controlled completion has no queued destination. Leave it allocated
-    // so genuine owner cleanup can update queue counts without restoration.
     VS::Menu::Framework::SessionState().loaded_sub_menu =
         static_cast<signed char>(menu);
     VS::Menu::Framework::SessionState().shortcut_invoked = 0;
     VS::Menu::Framework::SessionState().opened_without_main_menu = 1;
     VS::Menu::Framework::SessionWorkspace().background = {};
     VS::Menu::Framework::SessionState().control.loading = 1;
-    VS::Menu::Framework::MenuOverlayRequest() = request;
   }
   ~Load() {
-    if (VS::Content::LiveDiscRequestGeneration(request) == generation) {
-      VS::Content::ReleaseLiveDiscRequest(request);
+    if (VS::Menu::Framework::MenuOverlayRequest() == request &&
+        VS::Content::LiveDiscRequestGeneration(request) == generation) {
+      VS::Menu::Framework::WithLiveContext(
+          [](VS::Menu::Framework::Context& ctx) {
+            ctx.host.ForgetOverlayLoad();
+          });
     }
   }
   int Poll() const { return VS::Menu::Framework::LoadLiveMenuOverlay(submenu); }
   int Complete() {
+    if (VS::Content::LiveDiscRequestGeneration(request) != generation) {
+      throw std::runtime_error("overlay fixture lost its owned read");
+    }
+    VS::Content::CancelLiveDiscRequest(request);
     request->state = VS::Content::DiscRequestState::kLoaded;
     return Poll();
   }
