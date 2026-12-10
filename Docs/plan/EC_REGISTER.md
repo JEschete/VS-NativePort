@@ -150,8 +150,9 @@ context. Open work: #495 (remaining register-bridge call sites).
 World SFX, target-point anchors and talk markers also use explicit frame transforms
 and projection snapshots; floating-label passes capture those values at entry.
 Effect spline controls and camera attachments rotate through their supplied
-transforms without changing shared registers. Field tracking and dialog anchors
-project through their frame and tagged-bone transforms without register writes
+transforms without changing shared registers. Field tracking, dialog anchors and
+moving-platform shadows project through explicit frame or tagged-bone transforms
+without register writes; shadows retain the average of all four clamped depths
 ([#495](https://github.com/JEschete/VS-NativePort/issues/495)). Shared projection producers
 and gameplay-loop register loads for remaining consumers are still migration debt.
 

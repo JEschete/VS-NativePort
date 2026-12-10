@@ -4,7 +4,7 @@
 
 Branch: `work/shp-production`. It is intentionally unmerged; the owner will
 authorize merging separately. CI-verified base of the current projection checkpoint:
-`5efc5b8d597a8d46d38a22fdac011d9d25efb2f9`.
+`b5b9e5bedcf428809469ae9d8af14adf387a8090`.
 
 The [hit-resolution ownership work (#541)](https://github.com/JEschete/VS-NativePort/issues/541#issuecomment-7580666596)
 and [AI runtime ownership work (#540)](https://github.com/JEschete/VS-NativePort/issues/540#issuecomment-7589130629)
@@ -28,15 +28,19 @@ The [effect-transform checkpoint of #495](https://github.com/JEschete/VS-NativeP
 is published and CI-verified. Effect spline controls and camera attachments use
 their supplied transforms without shared register writes.
 
-The [camera/dialog projection slice](https://github.com/JEschete/VS-NativePort/issues/495#issuecomment-7595590161)
-uses explicit frame and tagged-bone transforms while preserving screen coordinates,
-dialog headings and refusal behavior. Local verification is complete; publication
-and exact-revision CI remain.
+The [camera/dialog projection checkpoint](https://github.com/JEschete/VS-NativePort/issues/495#issuecomment-7595869894)
+is published and CI-verified. Field tracking and dialog anchors use explicit frame
+and tagged-bone transforms.
+
+The moving-platform shadow slice scoped in that checkpoint captures the frame
+view and projection and retains four-corner depth averaging without register
+writes. Local verification is complete; publication and exact-revision CI remain.
 
 ## Next step
 
-Publish the verified camera/dialog checkpoint, confirm exact-revision CI and post
-its evidence. Continue with the remaining #495 consumers. The particle emitter's
+Publish the verified shadow checkpoint, confirm exact-revision CI and post its
+evidence. Continue with the remaining #495 consumers, starting with the minimap's
+rotation and projection handoff. The particle emitter's
 rotation handoff needs a coordinated workspace and registered-spawn-entry migration,
 not an isolated register-write deletion. This slice alone does not retire EC-03.
 Do not merge this branch.

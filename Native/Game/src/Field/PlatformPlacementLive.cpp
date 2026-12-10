@@ -13,8 +13,9 @@
 #include <tuple>
 #include <vector>
 
+#include "Core/Gte.hpp"
 #include "Core/Log.hpp"
-#include "Core/Math/MatrixLive.hpp"
+#include "Core/Math/Projection.hpp"
 #include "Field/ActorCollisionLive.hpp"
 #include "Field/CollisionMapLive.hpp"
 #include "Field/Doors.hpp"
@@ -32,10 +33,6 @@
 #include "Render/UiPacketsLive.hpp"
 #include "State/Timers.hpp"
 
-using VS::Core::Gte::MATRIX;
-using VS::Core::Gte::RotAverage4;
-using VS::Core::Gte::SetRotMatrix;
-using VS::Core::Gte::SetTransMatrix;
 using VS::Core::Gte::SVECTOR;
 
 namespace {
@@ -203,13 +200,8 @@ class LivePlatformShadowHost final
       : records_(records) {}
   void BeginView() override {
     const auto camera = VS::Render::LiveRoomCamera();
-    MATRIX matrix{};
-    VS::Core::Math::StoreMatrix(matrix, camera.view.rotation);
-    matrix.t[0] = camera.view.translation.x;
-    matrix.t[1] = camera.view.translation.y;
-    matrix.t[2] = camera.view.translation.z;
-    SetRotMatrix(&matrix);
-    SetTransMatrix(&matrix);
+    transform_ = {camera.view.rotation, camera.view.translation};
+    projection_ = VS::Core::Gte::SharedProjection();
   }
   VS::Field::MovingPlatformShadowSurface SurfaceFor(
       std::size_t index, const MovingPlatformPose& platform) override {
@@ -231,16 +223,15 @@ class LivePlatformShadowHost final
                                          platform.z / kFixedPositionScale))};
   }
   std::int32_t Project(const VS::Field::MovingPlatformShadow& shadow) override {
-    std::array<SVECTOR, kShadowCornerCount> vertices{};
-    for (std::size_t index = 0; index < vertices.size(); ++index) {
+    std::uint32_t depth_sum = 0;
+    for (std::size_t index = 0; index < shadow.vertices.size(); ++index) {
       const auto& vertex = shadow.vertices[index];
-      vertices[index] = {vertex.x, vertex.y, vertex.z, 0};
+      const auto projected = VS::Core::Math::ProjectVertex(
+          transform_, projection_, {vertex.x, vertex.y, vertex.z});
+      screen_[index] = projected.PackedScreen();
+      depth_sum += projected.depth;
     }
-    VS::Core::Gte::Word projection = 0;
-    VS::Core::Gte::Word flags = 0;
-    return static_cast<std::int32_t>(RotAverage4(
-        &vertices[0], &vertices[1], &vertices[2], &vertices.back(), &screen_[0],
-        &screen_[1], &screen_[2], &screen_.back(), &projection, &flags));
+    return static_cast<std::int32_t>(depth_sum / kShadowCornerCount);
   }
   void Draw(const VS::Field::MovingPlatformShadow& shadow,
             std::int32_t depth) override {
@@ -270,7 +261,9 @@ class LivePlatformShadowHost final
 
  private:
   std::span<const MovingPlatform> records_;
-  std::array<VS::Core::Gte::Word, kShadowCornerCount> screen_{};
+  VS::Core::Math::Transform3 transform_{};
+  VS::Core::Math::PerspectiveProjection projection_{};
+  std::array<std::int32_t, kShadowCornerCount> screen_{};
 };
 
 VS::Field::MovingPlatformMotionState MotionStateOf(

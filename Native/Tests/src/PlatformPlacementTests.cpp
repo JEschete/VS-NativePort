@@ -10,6 +10,7 @@
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include "Actors/ActorMovementLive.hpp"
 #include "Actors/ActorRecord.hpp"
@@ -18,6 +19,7 @@
 #include "Content/ModuleData.hpp"
 #include "Content/RoomGameplay.hpp"
 #include "Content/RoomGeometry.hpp"
+#include "Core/Gte.hpp"
 #include "Core/Log.hpp"
 #include "Core/Math/MatrixLive.hpp"
 #include "Core/Math/ScalarMath.hpp"
@@ -48,6 +50,7 @@ using VS::Core::Math::kQ12Unit;
 using VS::Legacy::ClearOTagR;
 
 namespace {
+namespace gte = VS::Core::Gte;
 using VS::Field::MovingPlatform;
 using VS::Render::RoomGroupState;
 using VS::test_support::ZeroPlatforms;
@@ -334,6 +337,8 @@ struct PlatformMotionLiveFixture : PlatformPlacementFixture {
 
 struct PlatformShadowLiveFixture : PlatformPlacementFixture {
   VS::Render::FrameScratch saved_frame = VS::Render::FrameScratchpad();
+  VS::Core::Math::PerspectiveProjection saved_projection =
+      gte::SharedProjection();
   void* saved_buffer = VS::Render::legacyPrimitiveBuffers[0];
   void* saved_table = VS::Render::legacyOrderingTables[0];
   void* saved_overlay = VS::Render::legacyCurrentOrderingTable;
@@ -383,10 +388,81 @@ struct PlatformShadowLiveFixture : PlatformPlacementFixture {
     VS::Render::legacyOrderingTables[0] = saved_table;
     VS::Render::legacyCurrentOrderingTable = saved_overlay;
     VS::Render::frameBuf = saved_frame_buffer;
+    gte::Reset();
+    gte::SetSharedProjection(saved_projection);
     SetRotMatrix(&saved_frame.view_matrix);
     SetTransMatrix(&saved_frame.view_matrix);
   }
 };
+
+struct ShadowProjection {
+  std::array<gte::Word, VS::Field::kPlatformShadowCornerCount> screen{};
+  gte::Word depth = 0;
+};
+
+ShadowProjection ReferenceShadowProjection(
+    const gte::MATRIX& view, const VS::Field::MovingPlatformShadow& shadow) {
+  SetRotMatrix(&view);
+  SetTransMatrix(&view);
+  std::array<SVECTOR, VS::Field::kPlatformShadowCornerCount> vertices{};
+  for (std::size_t index = 0; index < vertices.size(); ++index) {
+    const auto& vertex = shadow.vertices[index];
+    vertices[index] = {vertex.x, vertex.y, vertex.z, 0};
+  }
+  ShadowProjection result;
+  gte::Word cue = 0;
+  gte::Word flags = 0;
+  result.depth =
+      gte::RotAverage4(&vertices[0], &vertices[1], &vertices[2],
+                       &vertices.back(), &result.screen[0], &result.screen[1],
+                       &result.screen[2], &result.screen.back(), &cue, &flags);
+  return result;
+}
+
+gte::Word SeedShadowIndependentTransform() {
+  const gte::MATRIX other{{{4096, 0, 0}, {0, 4096, 0}, {0, 0, 4096}},
+                          {27, 13, 400}};
+  SetRotMatrix(&other);
+  SetTransMatrix(&other);
+  SVECTOR probe{3, 5, 7, 0};
+  gte::Word screen = 0;
+  gte::Word cue = 0;
+  gte::Word flags = 0;
+  static_cast<void>(gte::RotTransPers(&probe, &screen, &cue, &flags));
+  return screen;
+}
+
+void CheckShadowIndependentTransform(gte::Word screen) {
+  gte::Word retained = 0;
+  gte::StoreSxy2(&retained);
+  CHECK(retained == screen);
+  gte::VECTOR result{};
+  gte::StoreLvnl(&result);
+  const VS::Core::Math::Vec3 expected{30, 18, 407};
+  CHECK(VS::Core::Math::VectorOf(result) == expected);
+  gte::Rtv0Tr();
+  gte::StoreLvnl(&result);
+  CHECK(VS::Core::Math::VectorOf(result) == expected);
+}
+
+void CheckShadowPackets(const PlatformShadowLiveFixture& fixture,
+                        const ShadowProjection& expected,
+                        const std::vector<std::uint32_t>& ordering) {
+  if (expected.depth > 4 && expected.depth < 2048) {
+    CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
+          fixture.storage.data() + 8);
+    for (std::size_t index = 0; index < expected.screen.size(); ++index) {
+      CHECK(fixture.storage[index + 2] ==
+            static_cast<std::uint32_t>(expected.screen[index]));
+    }
+    CHECK(VS::Legacy::nextPrim(fixture.ordering.data() + 18 + expected.depth) ==
+          fixture.storage.data() + 6);
+  } else {
+    CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
+          fixture.storage.data());
+    CHECK(fixture.ordering == ordering);
+  }
+}
 
 struct PlatformAppearanceLiveFixture : PlatformPlacementFixture {
   VS::Render::PaletteAnimation saved_palette =
@@ -1019,6 +1095,57 @@ TEST_CASE("Native platform shadows project a nondegenerate shaded footprint",
   VS::Field::DrawMovingPlatformShadowsEntry();
   CHECK(fixture.ProjectedArea() != 0);
   CHECK(fixture.storage[1] == 0x2A767676);
+}
+
+TEST_CASE("Native platform shadows preserve independent frame projections",
+          "[platform-shadow-live][platform-shadow-projection][field]") {
+  PlatformShadowLiveFixture fixture;
+  const auto shadow = VS::Field::BuildMovingPlatformShadow(
+      {.y = 100 * kQ12Unit}, {.geometry_present = true});
+  REQUIRE(shadow.has_value());
+  if (!shadow) return;
+  const auto distance = GENERATE(0, 256, 65535);
+  gte::SetGeomScreen(distance);
+  for (const int translation : {-70000, 4, 512, 2048, 70000}) {
+    CAPTURE(distance, translation);
+    auto& view = VS::Render::FrameScratchpad().view_matrix;
+    view.t[0] = -translation / 4;
+    view.t[2] = translation;
+    gte::SetGeomOffset(160 + translation / 1000, 120);
+    const auto expected = ReferenceShadowProjection(view, *shadow);
+    const auto before = SeedShadowIndependentTransform();
+    VS::Render::FrameScratchpad().primitive_cursor = fixture.storage.data();
+    std::ranges::fill(fixture.storage, 0);
+    ClearOTagR(fixture.ordering.data(),
+               static_cast<int>(fixture.ordering.size()));
+    const auto ordering = fixture.ordering;
+    VS::Field::DrawMovingPlatformShadowsEntry();
+    CheckShadowPackets(fixture, expected, ordering);
+    CheckShadowIndependentTransform(before);
+  }
+}
+
+TEST_CASE("Native platform shadow refusals preserve independent transforms",
+          "[platform-shadow-live][platform-shadow-projection][field]") {
+  enum class Refusal { kHidden, kEmpty, kFull };
+  PlatformShadowLiveFixture fixture;
+  const auto refusal =
+      GENERATE(Refusal::kHidden, Refusal::kEmpty, Refusal::kFull);
+  if (refusal == Refusal::kHidden) fixture.platforms[0].path.hidden = true;
+  if (refusal == Refusal::kEmpty) fixture.platforms.clear();
+  if (refusal == Refusal::kFull) {
+    VS::Render::FrameScratchpad().primitive_cursor =
+        fixture.storage.data() + fixture.storage.size();
+  }
+  const auto before = SeedShadowIndependentTransform();
+  const auto cursor = VS::Render::FrameScratchpad().primitive_cursor;
+  const auto storage = fixture.storage;
+  const auto ordering = fixture.ordering;
+  VS::Field::DrawMovingPlatformShadowsEntry();
+  CHECK(VS::Render::FrameScratchpad().primitive_cursor == cursor);
+  CHECK(fixture.storage == storage);
+  CHECK(fixture.ordering == ordering);
+  CheckShadowIndependentTransform(before);
 }
 
 TEST_CASE("Native platform shadows refuse a full primitive buffer",
