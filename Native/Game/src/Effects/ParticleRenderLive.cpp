@@ -14,7 +14,10 @@
 #include <utility>
 #include <vector>
 
+#include "Core/Gte.hpp"
 #include "Core/Log.hpp"
+#include "Core/Math/MatrixLive.hpp"
+#include "Core/Math/Projection.hpp"
 #include "Effects/CurvesLive.hpp"
 #include "Effects/Package.hpp"
 #include "Effects/ParticleRender.hpp"
@@ -33,12 +36,7 @@
 #include "nlohmann/json.hpp"
 
 using VS::Core::Gte::MATRIX;
-using VS::Core::Gte::RotTrans;
-using VS::Core::Gte::RotTransPers;
-using VS::Core::Gte::SetRotMatrix;
-using VS::Core::Gte::SetTransMatrix;
 using VS::Core::Gte::SVECTOR;
-using VS::Core::Gte::VECTOR;
 
 using VS::Legacy::GpuHandle;
 
@@ -130,39 +128,6 @@ std::optional<std::uint32_t> ColorSample(unsigned curve, unsigned age) {
           "Particle color references an invalid effect curve");
   return static_cast<std::uint32_t>(VS::Effects::LiveSampleEffectCurve(
       static_cast<int>(curve), static_cast<int>(age)));
-}
-
-bool ProjectNode(LiveParticle& node, SVECTOR& point, VS::Core::Gte::Word& xy,
-                 VS::Core::Gte::Word& depth,
-                 VS::Core::Gte::Word& projection_flags) {
-  point = {Half((node.motion.position.vx >> kFixedShift) +
-                node.texture_animation.frame_offset_x),
-           Half((node.motion.position.vy >> kFixedShift) +
-                node.texture_animation.frame_offset_y),
-           Half(node.motion.position.vz >> kFixedShift), 0};
-  const MATRIX* matrix = &VS::Render::FrameScratchpad().view_matrix;
-  if ((node.emit_flags & kAttached) != 0) {
-    Require(currentInstance != nullptr &&
-                node.transform_index < std::size(currentInstance->transforms),
-            "Attached particle has no valid native transform");
-    const auto& transform = currentInstance->transforms[node.transform_index];
-    if ((node.emit_flags & kCullBelow) != 0) {
-      SetRotMatrix(&transform.world);
-      SetTransMatrix(&transform.world);
-      VECTOR world{};
-      VS::Core::Gte::Word flags;
-      RotTrans(&point, &world, &flags);
-      if (world.vy > 0) return false;
-    }
-    matrix = &transform.view;
-  } else if ((node.emit_flags & kCullBelow) != 0 && point.vy > 0) {
-    return false;
-  }
-  SetRotMatrix(matrix);
-  SetTransMatrix(matrix);
-  VS::Core::Gte::Word p;
-  depth = RotTransPers(&point, &xy, &p, &projection_flags);
-  return true;
 }
 
 void TraceParticle(const LiveParticle& node, SVECTOR point,
@@ -278,13 +243,38 @@ class LiveParticleRenderer final : public ParticleRenderer {
 
   [[nodiscard]] std::optional<ParticleProjection> Project(
       std::size_t particle) override {
-    point_ = {};
+    const auto& node = Node(particle);
+    point_ = {Half((node.motion.position.vx >> kFixedShift) +
+                   node.texture_animation.frame_offset_x),
+              Half((node.motion.position.vy >> kFixedShift) +
+                   node.texture_animation.frame_offset_y),
+              Half(node.motion.position.vz >> kFixedShift), 0};
     xy_ = depth_ = flags_ = 0;
-    if (!ProjectNode(Node(particle), point_, xy_, depth_, flags_)) {
+    const MATRIX* matrix = &Render::FrameScratchpad().view_matrix;
+    if ((node.emit_flags & kAttached) != 0) {
+      Require(currentInstance != nullptr &&
+                  node.transform_index < std::size(currentInstance->transforms),
+              "Attached particle has no valid native transform");
+      const auto& transform = currentInstance->transforms[node.transform_index];
+      if ((node.emit_flags & kCullBelow) != 0) {
+        const auto world = Core::Math::RotateTranslateVertex(
+            Core::Math::TransformOf(transform.world),
+            Core::Math::PositionOf(point_));
+        if (world.mac.y > 0) return std::nullopt;
+      }
+      matrix = &transform.view;
+    } else if ((node.emit_flags & kCullBelow) != 0 && point_.vy > 0) {
       return std::nullopt;
     }
-    return ParticleProjection{{Half(xy_), Half(xy_ >> kHalfShift)},
-                              static_cast<std::int32_t>(depth_)};
+    transform_ = Core::Math::TransformOf(*matrix);
+    projection_ = Core::Gte::SharedProjection();
+    const auto result = Core::Math::ProjectVertex(
+        transform_, projection_, Core::Math::PositionOf(point_));
+    xy_ = result.PackedScreen();
+    depth_ = result.QuarterDepth();
+    flags_ = static_cast<Core::Gte::Word>(result.flag);
+    return ParticleProjection{{result.screen_x, result.screen_y},
+                              result.QuarterDepth()};
   }
 
   [[nodiscard]] ParticleAppearance Appearance(
@@ -315,13 +305,13 @@ class LiveParticleRenderer final : public ParticleRenderer {
   [[nodiscard]] ParticleScreenPoint ProjectVelocityLead(
       std::size_t particle) override {
     const auto& node = Node(particle);
-    SVECTOR lead{Half(point_.vx + (node.motion.velocity.vx >> kVelocityShift)),
-                 Half(point_.vy + (node.motion.velocity.vy >> kVelocityShift)),
-                 Half(point_.vz + (node.motion.velocity.vz >> kVelocityShift)),
-                 0};
-    VS::Core::Gte::Word projected = 0, p = 0, flags = 0;
-    RotTransPers(&lead, &projected, &p, &flags);
-    return {Half(projected), Half(projected >> kHalfShift)};
+    const Core::Math::Position3 lead{
+        Half(point_.vx + (node.motion.velocity.vx >> kVelocityShift)),
+        Half(point_.vy + (node.motion.velocity.vy >> kVelocityShift)),
+        Half(point_.vz + (node.motion.velocity.vz >> kVelocityShift))};
+    const auto projected =
+        Core::Math::ProjectVertex(transform_, projection_, lead);
+    return {projected.screen_x, projected.screen_y};
   }
 
   void SetRotation(std::size_t particle, std::int16_t rotation) override {
@@ -411,6 +401,8 @@ class LiveParticleRenderer final : public ParticleRenderer {
   }
 
   SVECTOR point_{};
+  Core::Math::Transform3 transform_{};
+  Core::Math::PerspectiveProjection projection_{};
   VS::Core::Gte::Word xy_ = 0;
   VS::Core::Gte::Word depth_ = 0;
   VS::Core::Gte::Word flags_ = 0;

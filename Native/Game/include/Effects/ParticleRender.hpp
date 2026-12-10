@@ -92,8 +92,8 @@ class ParticleRenderer {
   virtual ~ParticleRenderer() = default;
 
   virtual void AdvanceTextureAnimation(std::size_t particle) = 0;
-  // Selects the particle's view and projects it; empty when culled below
-  // ground.
+  // Captures the particle's view and projection, then projects it; empty when
+  // culled below ground.
   [[nodiscard]] virtual std::optional<ParticleProjection> Project(
       std::size_t particle) = 0;
   [[nodiscard]] virtual ParticleAppearance Appearance(
@@ -102,8 +102,8 @@ class ParticleRenderer {
   [[nodiscard]] virtual std::int32_t ProjectionDistance() const = 0;
   [[nodiscard]] virtual std::optional<ParticleTextureFrame> TextureFrame(
       std::size_t particle) const = 0;
-  // Projects the position advanced by velocity >> 5 through the view
-  // selected by Project.
+  // Projects the position advanced by velocity >> 5 through the view and
+  // projection captured by Project.
   [[nodiscard]] virtual ParticleScreenPoint ProjectVelocityLead(
       std::size_t particle) = 0;
   virtual void SetRotation(std::size_t particle, std::int16_t rotation) = 0;

@@ -156,7 +156,9 @@ without register writes; shadows retain the average of all four clamped depths.
 The minimap receives a transform and per-draw projection rather than inheriting
 rotation and temporarily replacing the shared screen offset. Weather draws
 capture their view and projection and preserve the fourth corner's quarter-depth
-for splashes without changing shared registers
+for splashes without changing shared registers. Particle centres and velocity
+leads share a captured per-particle view/projection, with explicit world transforms
+for ground culling
 ([#495](https://github.com/JEschete/VS-NativePort/issues/495)). Shared projection producers
 and gameplay-loop register loads for remaining consumers are still migration debt.
 

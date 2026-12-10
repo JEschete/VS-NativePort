@@ -17,6 +17,7 @@
 
 #include "Content/ModuleData.hpp"
 #include "Core/Log.hpp"
+#include "Core/Math/MatrixLive.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Core/Random.hpp"
@@ -29,6 +30,7 @@
 #include "Effects/PackageExtents.hpp"
 #include "Effects/ParticleEmitterLive.hpp"
 #include "Effects/ParticleMotionLive.hpp"
+#include "Effects/ParticleRender.hpp"
 #include "Effects/ParticleRenderLive.hpp"
 #include "Effects/ParticleTextureAnimationLive.hpp"
 #include "Effects/Particles.hpp"
@@ -240,7 +242,189 @@ struct ParticleFixture {
     CHECK(record.at("outcome") == "draw");
   }
 };
+
+struct ParticleProjectionReference {
+  VS::Core::Gte::Word screen = 0;
+  VS::Core::Gte::Word depth = 0;
+  VS::Core::Gte::Word flags = 0;
+  std::int16_t rotation = 0;
+  bool below_ground = false;
+};
+
+ParticleProjectionReference ReferenceParticleProjection(
+    const VS::Effects::LiveParticle& node, const ParticleFixture& fixture) {
+  namespace gte = VS::Core::Gte;
+  const auto half = [](int value) {
+    return VS::Core::Math::WrapSigned16(static_cast<std::uint32_t>(value));
+  };
+  SVECTOR point{half((node.motion.position.vx >> 12) +
+                     node.texture_animation.frame_offset_x),
+                half((node.motion.position.vy >> 12) +
+                     node.texture_animation.frame_offset_y),
+                half(node.motion.position.vz >> 12), 0};
+  ParticleProjectionReference result;
+  result.rotation = node.texture_animation.rotation;
+  const auto* view = &VS::Render::FrameScratchpad().view_matrix;
+  if ((node.emit_flags & 0x20000) != 0) {
+    const auto& transform = fixture.instance.transforms[node.transform_index];
+    gte::SetRotMatrix(&transform.world);
+    gte::SetTransMatrix(&transform.world);
+    VECTOR world{};
+    gte::Word flags = 0;
+    gte::RotTrans(&point, &world, &flags);
+    result.below_ground = (node.emit_flags & 0x80000) != 0 && world.vy > 0;
+    view = &transform.view;
+  } else {
+    result.below_ground = (node.emit_flags & 0x80000) != 0 && point.vy > 0;
+  }
+  if (result.below_ground) return result;
+  gte::SetRotMatrix(view);
+  gte::SetTransMatrix(view);
+  gte::Word cue = 0;
+  result.depth = gte::RotTransPers(&point, &result.screen, &cue, &result.flags);
+  if ((node.emit_flags & 0x10000) != 0 && result.depth > 0 &&
+      result.depth < VS::Effects::kParticleMaximumDepth) {
+    SVECTOR lead{half(point.vx + (node.motion.velocity.vx >> 5)),
+                 half(point.vy + (node.motion.velocity.vy >> 5)),
+                 half(point.vz + (node.motion.velocity.vz >> 5)), 0};
+    gte::Word screen = 0, flags = 0;
+    static_cast<void>(gte::RotTransPers(&lead, &screen, &cue, &flags));
+    const int dx = half(result.screen) - half(screen);
+    const int dy = half(result.screen >> 16) - half(screen >> 16);
+    result.rotation =
+        dx == 0 && dy == 0 ? 0 : half(VS::Core::Math::Arctangent2(dy, dx));
+  }
+  return result;
+}
+
+struct ParticleProjectionProbe {
+  VS::Core::Gte::Word screen = 0;
+  VS::Core::Math::PerspectiveProjection projection =
+      VS::Core::Gte::SharedProjection();
+
+  ParticleProjectionProbe() {
+    const VS::Core::Gte::MATRIX other{
+        {{4096, 0, 0}, {0, 4096, 0}, {0, 0, 4096}}, {31, 47, 693}};
+    const SVECTOR input{9, 13, 7, 0};
+    VS::Core::Gte::SetRotMatrix(&other);
+    VS::Core::Gte::SetTransMatrix(&other);
+    VS::Core::Gte::LoadV0(&input);
+    VS::Core::Gte::Rtps();
+    VS::Core::Gte::StoreSxy2(&screen);
+  }
+
+  void Check() const {
+    VS::Core::Gte::Word retained_screen = 0;
+    VS::Core::Gte::StoreSxy2(&retained_screen);
+    CHECK(retained_screen == screen);
+    CHECK(VS::Core::Gte::SharedProjection() == projection);
+    VECTOR mac{};
+    const VS::Core::Math::Vec3 expected{40, 60, 700};
+    for (const bool repeat : {false, true}) {
+      if (repeat) VS::Core::Gte::Rtv0Tr();
+      VS::Core::Gte::StoreLvnl(&mac);
+      CHECK(VS::Core::Math::VectorOf(mac) == expected);
+    }
+  }
+};
+
+void CheckParticleProjection(const VS::Effects::LiveParticle& node,
+                             const ParticleProjectionReference& expected,
+                             const nlohmann::json& record) {
+  CHECK(record.at("depth") == expected.depth);
+  CHECK(record.at("projection_flags") == expected.flags);
+  CHECK(node.texture_animation.rotation == expected.rotation);
+  if (expected.below_ground || expected.depth <= 0 ||
+      expected.depth >= VS::Effects::kParticleMaximumDepth) {
+    CHECK(record.at("outcome") ==
+          (expected.below_ground ? "below-ground" : "depth-clip"));
+    CHECK(record.at("command_addresses").empty());
+    return;
+  }
+  CHECK(record.at("outcome") == "draw");
+  CHECK(record.at("screen") ==
+        nlohmann::json::array(
+            {VS::Core::Math::WrapSigned16(
+                 static_cast<std::uint32_t>(expected.screen)),
+             VS::Core::Math::WrapSigned16(
+                 static_cast<std::uint32_t>(expected.screen >> 16))}));
+  CHECK(record.at("command_addresses").size() == 1);
+}
 }  // namespace
+
+TEST_CASE("Particle views preserve projection and lead without register writes",
+          "[effects][particle-render][particle-explicit-projection]") {
+  const int flags = GENERATE(0, 0x10000, 0x30000, 0x80000, 0xB0000);
+  const int distance = GENERATE(0, 256, 65535);
+  const int depth = GENERATE(-1024, 1024);
+  ParticleFixture fixture;
+  std::array<VS::Effects::LiveParticle, 2> particles{fixture.particle,
+                                                     fixture.particle};
+  VS::Effects::particlePool = particles.data();
+  VS::Effects::particleCapacity = static_cast<int>(particles.size());
+  particles[0].next = &particles[1];
+  for (std::size_t index = 0; index < particles.size(); ++index) {
+    auto& node = particles[index];
+    node.emit_flags = flags ^ (index == 0 ? 0 : 0x20000);
+    node.motion.position = {index == 0 ? 64 * 4096 : 32760 * 4096, -16 * 4096,
+                            depth * 4096};
+    node.motion.velocity = {65520, -512, 96};
+    node.texture_animation.texture_info = &fixture.info;
+    node.texture_animation.frame_timer = 8;
+    node.texture_animation.frame_offset_x = 11;
+    node.texture_animation.frame_offset_y = -7;
+    node.texture_animation.rotation = 128;
+  }
+  namespace math = VS::Core::Math;
+  auto& camera = VS::Render::FrameScratchpad().view_matrix;
+  auto& transform = fixture.instance.transforms[0];
+  math::StoreMatrix(camera, math::BuildRotationXyz({.z = 256}));
+  math::StoreMatrix(transform.view, math::BuildRotationXyz({.z = -512}));
+  math::StoreMatrix(transform.world, math::BuildRotationXyz({.z = 512}));
+  camera.t[0] = 13;
+  camera.t[1] = -17;
+  transform.view.t[0] = 71;
+  transform.view.t[1] = 29;
+  SetGeomScreen(distance);
+  VS::Core::Gte::SetDepthCue(-113, 0x12345678);
+  auto& pages = VS::Render::GamePages();
+  EffectTraceScope trace(pages);
+  pages.ConfigureEffectPathTrace(VS::Render::EffectPathTraceRange{10, 10});
+  VS::Core::SetLogTick(10);
+  pages.SetEffectPathTraceTick(10);
+  for (const int translation : {0, 512}) {
+    camera.t[2] = translation;
+    transform.view.t[2] = translation + 128;
+    transform.world.t[1] = translation == 0 ? 64 : -64;
+    const std::array expected{
+        ReferenceParticleProjection(particles[0], fixture),
+        ReferenceParticleProjection(particles[1], fixture)};
+    const ParticleProjectionProbe independent;
+    trace.records.clear();
+    VS::Effects::DrawLiveEffectParticleList(particles.data());
+    independent.Check();
+    std::vector<nlohmann::json> records;
+    for (const auto& entry : trace.records) {
+      auto record = nlohmann::json::parse(entry.second);
+      if (record.at("kind") == "particle") records.push_back(std::move(record));
+    }
+    REQUIRE(records.size() == particles.size());
+    for (std::size_t index = 0; index < particles.size(); ++index) {
+      CheckParticleProjection(particles[index], expected[index],
+                              records[index]);
+    }
+  }
+}
+
+TEST_CASE("An empty particle draw preserves an independent projection",
+          "[effects][particle-render][particle-explicit-projection]") {
+  ParticleFixture fixture;
+  const ParticleProjectionProbe independent;
+  VS::Effects::DrawLiveAnimatedSpriteParticles(nullptr);
+  independent.Check();
+  CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
+        fixture.storage.data() + 1);
+}
 
 TEST_CASE("Effect path intervals reject missing reversed and unbounded ticks",
           "[effects][effect-path]") {
@@ -1695,7 +1879,7 @@ void StopPlg074Emitter(std::string_view entry,
 
 void CheckPlg074SurfacePackets(
     const VS::Render::RotatingSurfacePacket* packets) {
-  for (std::size_t row = 0; row < 4; ++row) {
+  for (std::ptrdiff_t row = 0; row < 4; ++row) {
     const auto& quad = packets[row * 16].poly;
     CHECK(quad.x0 == 192);
     CHECK(quad.y0 == 120 + row * 16);
