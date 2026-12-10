@@ -4,7 +4,7 @@
 
 Branch: `work/shp-production`. It is intentionally unmerged; the owner will
 authorize merging separately. Latest CI-verified revision:
-`b548592b10fdec7d000b521ba27cecda606d549a`.
+`9cba74c44617d47fdbc29cdfc8fecc87c8b72d57`.
 
 [#541](https://github.com/JEschete/VS-NativePort/issues/541#issuecomment-7580666596)
 is verified and closed. Hit resolution owns scratch and captured
@@ -50,8 +50,13 @@ is published and CI-verified. Encounter/player observation helpers receive the
 owned actor store and resolve current actor identities, ignoring foreign AI
 slot aliases after reuse.
 
-Reaction-delay writes now use that same owner and current identity, preserving
-Ashley's exclusion and leaving absent/foreign records untouched. This slice
+The [reaction-delay slice](https://github.com/JEschete/VS-NativePort/issues/540#issuecomment-7584319678)
+is published and CI-verified. Writes use the owned store and current identity,
+preserving Ashley's exclusion and leaving absent/foreign records untouched.
+
+Relation initialization, saved/alliance restoration, linked actors and action
+reactions now receive that store too. Owned fixtures exercise foreign-alias
+isolation without changing relation, RNG or callback policies. This slice
 awaits publication and CI. Combat presentation and the remaining AI-module
 readers/captures still need migration before retiring `actorAiStates`.
 
@@ -62,7 +67,7 @@ native render-target/material submission path is prerequisite work.
 
 ## Next step
 
-Publish and confirm reaction-delay CI. Continue
+Publish and confirm relation-reader CI. Continue
 #540 with explicit actor store-bound capture consumers and global retirement;
 run the shared regression/combat gates at that package boundary before closure.
 

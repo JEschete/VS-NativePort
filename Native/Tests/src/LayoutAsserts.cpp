@@ -20,6 +20,7 @@
 #include "Battle/Actor.hpp"
 #include "Battle/Ai/ActionPlanning.hpp"
 #include "Battle/Ai/ActorState.hpp"
+#include "Battle/Ai/ActorStateStore.hpp"
 #include "Battle/Ai/AiViews.hpp"
 #include "Battle/Ai/ConditionSnapshotBinding.hpp"
 #include "Battle/Ai/DecisionsLive.hpp"
@@ -229,60 +230,71 @@ int Tests_AiMovementDispatch(void) {
 int Tests_AiRelations(void) {
   VS::Battle::Ai::FrameContext frame;
   VS::Battle::Actor actors[3] = {};
-  VS::Battle::Ai::ActorAiState states[3] = {};
+  VS::Battle::Ai::ActorAiState* states[3] = {};
   const unsigned ids[3] = {0, 2, 5};
   const auto saved_actors = VS::Battle::actors;
+  const auto saved_ai = VS::Battle::Ai::actorAiStates;
   VS::Actors::ResetLiveActorHandles();
   VS::Battle::actors.fill(nullptr);
+  VS::Battle::Ai::actorAiStates.fill(nullptr);
   bool installed = true;
-  VS::Battle::Ai::ActorAiState* saved_states[3];
   for (unsigned index = 0; index < 3; ++index) {
-    saved_states[index] = VS::Battle::Ai::actorAiStates[ids[index]];
     actors[index].id = static_cast<std::int32_t>(ids[index]);
     const auto identity = VS::Actors::InstallLiveActorInstance(
         ids[index], &actors[index], VS::Actors::ActorShape::kEquipped);
     installed = installed && identity != VS::Actors::SpawnedActor::kNone;
-    states[index].actor_id = ids[index];
-    states[index].saved_relation_options = -1;
-    VS::Battle::Ai::actorAiStates[ids[index]] = &states[index];
+    const auto created = VS::Battle::Ai::LiveActorStateStore().Create(identity);
+    if (!created) {
+      installed = false;
+      break;
+    }
+    states[index] = *created;
+    states[index]->actor_id = ids[index];
+    states[index]->saved_relation_options = -1;
+    installed =
+        installed && VS::Actors::BindLiveActorAiState(identity, states[index]);
+  }
+  if (!installed) {
+    VS::Actors::ResetLiveActorHandles();
+    VS::Battle::actors = saved_actors;
+    VS::Battle::Ai::actorAiStates = saved_ai;
+    return 0;
   }
   for (unsigned index = 1; index < 3; ++index) {
     actors[index - 1].next = VS::Actors::LiveActorIdentity(&actors[index]);
   }
-  states[0].relation_category = 3;
-  states[1].relation_category = 0;
-  states[2].relation_category = 2;
-  states[1].relations[5].visible = 1;
+  states[0]->relation_category = 3;
+  states[1]->relation_category = 0;
+  states[2]->relation_category = 2;
+  states[1]->relations[5].visible = 1;
   VS::Battle::actors[0] = actors;
   VS::Battle::Ai::InitializeLiveActorAiRelations(
-      reinterpret_cast<VS::Battle::Ai::AiCreationView*>(&states[1]));
-  int passed = installed && states[1].relations[0].classification == 3 &&
-               states[0].relations[2].classification == 3 &&
-               states[1].relations[5].classification == 2 &&
-               states[2].relations[2].classification == 2 &&
-               states[1].relations[5].visible == 1;
+      reinterpret_cast<VS::Battle::Ai::AiCreationView*>(states[1]));
+  int passed = states[1]->relations[0].classification == 3 &&
+               states[0]->relations[2].classification == 3 &&
+               states[1]->relations[5].classification == 2 &&
+               states[2]->relations[2].classification == 2 &&
+               states[1]->relations[5].visible == 1;
   for (unsigned index = 0; index < 3; ++index) {
-    passed = passed && states[index].relations[ids[index]].classification == 2;
+    passed = passed && states[index]->relations[ids[index]].classification == 2;
   }
-  states[1].saved_relation_options = 0x1234;
-  states[1].relations[0].active = 1;
-  states[1].relations[0].visible = 1;
-  states[1].relations[0].counter = 37;
+  states[1]->saved_relation_options = 0x1234;
+  states[1]->relations[0].active = 1;
+  states[1]->relations[0].visible = 1;
+  states[1]->relations[0].counter = 37;
   frame.roster = VS::Battle::Ai::CaptureLiveFrameRoster();
   VS::Battle::Ai::ApplyLiveSavedActorAiRelations(frame);
   passed =
-      passed && states[1].relations[0].classification == ((0x1234 >> 1) & 3) &&
-      states[1].relations[0].previous_classification == ((0x1234 >> 3) & 3) &&
-      states[1].relations[0].classification_timer == ((0x1234 >> 6) & 0x7F) &&
-      states[1].relations[0].active == 0 &&
-      states[1].relations[0].visible == 1 &&
-      states[1].relations[0].counter == 37 &&
-      states[0].relations[2].classification == 3;
+      passed && states[1]->relations[0].classification == ((0x1234 >> 1) & 3) &&
+      states[1]->relations[0].previous_classification == ((0x1234 >> 3) & 3) &&
+      states[1]->relations[0].classification_timer == ((0x1234 >> 6) & 0x7F) &&
+      states[1]->relations[0].active == 0 &&
+      states[1]->relations[0].visible == 1 &&
+      states[1]->relations[0].counter == 37 &&
+      states[0]->relations[2].classification == 3;
   VS::Actors::ResetLiveActorHandles();
   VS::Battle::actors = saved_actors;
-  for (unsigned index = 0; index < 3; ++index) {
-    VS::Battle::Ai::actorAiStates[ids[index]] = saved_states[index];
-  }
+  VS::Battle::Ai::actorAiStates = saved_ai;
   return passed;
 }
 
