@@ -979,6 +979,7 @@
     <ClCompile Include="src\Field\EncounterCatalog.cpp">
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
+    <ClCompile Include="src\Field\EncounterCatalogCache.cpp" />
     <ClCompile Include="src\Field\Environment.cpp" />
     <ClCompile Include="src\Field\EnvironmentLive.cpp">
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
@@ -1701,6 +1702,7 @@
     <ClInclude Include="src\Field\Collision.hpp" />
     <ClInclude Include="src\Field\DoorMatchList.hpp" />
     <ClInclude Include="src\Field\Doors.hpp" />
+    <ClInclude Include="src\Field\EncounterCatalogCache.hpp" />
     <ClInclude Include="src\Field\EncounterSpawnProfile.hpp" />
     <ClInclude Include="src\Field\EnvironmentLiveState.hpp" />
     <ClInclude Include="src\Field\GameModeLiveState.hpp" />

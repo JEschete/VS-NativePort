@@ -5,39 +5,46 @@
 Branch: `work/shp-production`. It is intentionally unmerged; the owner will
 authorize merging separately.
 
-CI-verified baseline: `44297d8e59bb057410c75c331f8d8ce217c87c13`.
+CI-verified baseline: `814ceabeb5cece432415f81fe192d8dafcb79c92`.
 The adopted room-spawning path resolves typed archetype bodies, catalog-selected
 secondary geometry, texture sources, equipment and animation banks without
 rebuilding a ZUD. See the
 [#203 checkpoint](https://github.com/JEschete/VS-NativePort/issues/203#issuecomment-7571145819).
 
-[#595](https://github.com/JEschete/VS-NativePort/issues/595) is closed: room
-action identities compare captured contents instead of timestamps and sizes.
-New readers reject stale trap references; existing readers retain immutable
-snapshots. See its
-[fixing evidence](https://github.com/JEschete/VS-NativePort/issues/595#issuecomment-7572573792).
+[#595](https://github.com/JEschete/VS-NativePort/issues/595) and
+[#596](https://github.com/JEschete/VS-NativePort/issues/596) are closed. Room action
+identities use captured contents; native definition scanning retains braced
+defaults inside signatures without hiding their function bodies.
 
 ## Work in progress
 
-[#562](https://github.com/JEschete/VS-NativePort/issues/562)'s input-capture
-foundation pins room JSON/collision bytes and fingerprints the effective
-reference domains and source registrations. Captured loads parse the same bytes,
-not reopened files. This does not yet install a persistent encounter catalog
-cache or establish the startup thresholds.
+[#562](https://github.com/JEschete/VS-NativePort/issues/562) now has a complete,
+versioned encounter projection cache on top of the verified input snapshots.
+Native room JSON/collision contents, effective references, source registrations,
+captured ZND bytes and secondary-body policy determine reuse. Invalid caches
+rebuild with explicit diagnostics; partial zone reads cannot replace them.
+Immutable metadata serialization overlaps the bounded file capture.
+
+Warm startup meets the requested stage budgets locally. A first use or changed
+input still requires full decoding. Static catalog, door and scene inventory
+outputs are preserved. Run manifests retain truthful `revision` and `worktree`
+provenance, so literal whole-manifest equality is not established. Keep #562 open
+until those acceptance limits have an explicit disposition; do not falsify
+provenance or represent warm timings as cold timings. Its issue holds evidence.
 
 ## Next step
 
-Integrate the captured inputs with a versioned encounter projection cache,
-including the actually consumed ZND source contents and runtime secondary-body
-policy. Verify cold and warm startup, refusal behavior and all catalog/door/scene
-outputs against #562's thresholds. Do not introduce timestamp keys or MPD byte
-reads. Scene run manifests contain changing revision/worktree provenance; report
-that byte-equality limit explicitly rather than hiding it.
-Then continue the
-[#217](https://github.com/JEschete/VS-NativePort/issues/217) adoption handoffs,
-starting with [#204](https://github.com/JEschete/VS-NativePort/issues/204)'s actual
+Publish the cache milestone and verify its exact-revision CI, then record the
+remaining #562 acceptance limits. Continue maintained-code work without claiming
+unverified closures. [#566](https://github.com/JEschete/VS-NativePort/issues/566)
+still needs a matched-state attachment comparison, a typed failed lookup and
+bounded refusal reporting.
+
+The next adoption handoff in
+[#217](https://github.com/JEschete/VS-NativePort/issues/217) is
+[#204](https://github.com/JEschete/VS-NativePort/issues/204)'s actual
 equipment/preview consumers. The roadmap orders implementation, not mandatory
-whole-issue closure; keep the shared SHP/animation/texture gates open.
+whole-issue closure; keep shared SHP/animation/texture gates open.
 
 ## Open limits
 
@@ -51,7 +58,7 @@ whole-issue closure; keep the shared SHP/animation/texture gates open.
   definitions still encounter inherited live actor field/range limits.
 - Opening data still validates the complete enemy graph per process. Unique
   model parsing remains costly; #592 did not remove that contract.
-- The CombatLab encounter catalog still reads original ZND records as an import
-  source. Isolated secondary-body fixtures do not prove original event gates.
+- The CombatLab catalog still reads original ZND records as an import source.
+  Isolated secondary-body fixtures do not prove original event gates.
 - Event music still resolves through `music_id` and the original wave-bank map;
   the special-slot resolver still requires loaded module data.

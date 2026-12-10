@@ -42,6 +42,7 @@ struct EncounterPosition {
   int z = 0;
   int facing = 0;
   int surface = 0;
+  bool operator==(const EncounterPosition&) const = default;
 };
 
 struct EncounterEnemy {
@@ -53,6 +54,7 @@ struct EncounterEnemy {
   std::string unavailable_reason;
   std::string spawn_asset;
   int spawn_index = -1;
+  bool operator==(const EncounterEnemy&) const = default;
 };
 
 enum class EncounterFloor { kSupported, kBlocked, kPit, kNoFloor };
@@ -69,6 +71,7 @@ struct EncounterDoor {
   int required_value = 0;
   int door_id = 0;
   bool entry_step = false;
+  bool operator==(const EncounterDoor&) const = default;
 };
 
 struct EncounterRoom {
@@ -80,6 +83,7 @@ struct EncounterRoom {
   std::string unavailable_reason;
   std::vector<EncounterFloor> floor;
   std::vector<EncounterDoor> doors;
+  bool operator==(const EncounterRoom&) const = default;
 };
 
 struct EncounterZone {
@@ -88,6 +92,7 @@ struct EncounterZone {
   int music = 0;
   std::vector<EncounterRoom> rooms;
   std::vector<EncounterEnemy> enemies;
+  bool operator==(const EncounterZone&) const = default;
 };
 
 struct EncounterSpawn {
@@ -186,8 +191,8 @@ inline constexpr int kAttractDemoCutscene1 = 3;
 inline constexpr int kAttractDemoCutscene2 = 4;
 
 // Reads each extracted zone's ZND and its rooms' converted records, as the
-// room loader does; Release builds read zones on worker threads. The zones are
-// in id order. Does not initialize gameplay or modify content files.
+// room loader does; a content-keyed derived cache avoids repeated decoding.
+// The zones are in id order. Does not initialize gameplay or edit definitions.
 std::expected<std::vector<EncounterZone>, std::string> ReadEncounterCatalog(
     bool strict = false);
 std::vector<std::string> ValidateEncounter(const EncounterSetup& setup,

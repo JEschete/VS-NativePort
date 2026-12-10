@@ -3,10 +3,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <filesystem>
 #include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -21,15 +23,19 @@
 #include "Content/RoomGameplay.hpp"
 #include "Core/Random.hpp"
 #include "Core/RandomLive.hpp"
+#include "Core/Sha256.hpp"
 #include "Field/CollisionSampling.hpp"
 #include "Field/DoorMatchesLive.hpp"
 #include "Field/DoorRecord.hpp"
+#include "Field/EncounterCatalogCache.hpp"
 #include "Field/EncounterSpawnProfile.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Field/LoadedRoom.hpp"
 #include "Input/ControllerLiveState.hpp"
+#include "Platform/Sha256.hpp"
 #include "State/StateFlags.hpp"
 #include "TestSupport/RoomInstances.hpp"
+#include "TestSupport/ScratchDataRoot.hpp"
 
 namespace {
 using VS::Game::EncounterSetup;
@@ -121,6 +127,112 @@ struct DoorQueryFixture {
   }
 };
 }  // namespace
+
+namespace {
+namespace cache = VS::Game::encounter_cache;
+
+std::vector<EncounterZone> CacheCatalog() {
+  auto zone = TestZone();
+  zone.asset = "MAP/ZONE009.ZND";
+  zone.music = 16;
+  auto& room = zone.rooms.front();
+  room.index = 3;
+  room.asset = "MAP/MAP009.MPD";
+  room.width = 2;
+  room.depth = 2;
+  room.entrance = {1, 2, 3, 7};
+  room.floor = {
+      VS::Game::EncounterFloor::kSupported, VS::Game::EncounterFloor::kBlocked,
+      VS::Game::EncounterFloor::kPit, VS::Game::EncounterFloor::kNoFloor};
+  room.unavailable_reason = "fixture refusal";
+  room.doors = {{2, 13, 4, 5, 6, 1, {7, 8, 2, 3}, 143, 1, 9, true}};
+  zone.enemies.front().spawn_asset = room.asset;
+  zone.enemies.front().spawn_index = 7;
+  return {std::move(zone)};
+}
+
+struct CacheFixture {
+  VS::test_support::ScratchDataRoot root{"encounter-cache"};
+  std::filesystem::path path = root.Root() / ".cache" / "encounter-catalog.bin";
+  VS::Core::Sha256Digest identity{};
+  std::vector<EncounterZone> zones = CacheCatalog();
+
+  void Write() const {
+    const auto written = cache::Write(path, identity, zones);
+    if (!written) FAIL(written.error());
+  }
+
+  void Replace(std::string_view bytes) const {
+    root.Write(".cache/encounter-catalog.bin", bytes);
+  }
+};
+}  // namespace
+
+TEST_CASE(
+    "Encounter caches retain the complete projection and replace atomically",
+    "[combat-lab][encounter-cache]") {
+  CacheFixture fixture;
+  fixture.Write();
+  auto loaded = cache::Read(fixture.path, fixture.identity);
+  REQUIRE(loaded.has_value());
+  REQUIRE(loaded->has_value());
+  if (loaded && *loaded) CHECK(**loaded == fixture.zones);
+  fixture.zones.front().rooms.front().entrance.surface = 4;
+  fixture.zones.front().enemies.front().hp = -10;
+  fixture.Write();
+  loaded = cache::Read(fixture.path, fixture.identity);
+  REQUIRE(loaded.has_value());
+  REQUIRE(loaded->has_value());
+  if (loaded && *loaded) CHECK(**loaded == fixture.zones);
+}
+
+TEST_CASE("Encounter cache misses never reuse a different input identity",
+          "[combat-lab][encounter-cache]") {
+  CacheFixture fixture;
+  SECTION("Missing cache") {}
+  SECTION("Changed input contents") {
+    fixture.Write();
+    fixture.identity.back() = 1;
+  }
+  SECTION("Old projection version") {
+    fixture.Write();
+    auto bytes = VS::test_support::ReadTestFile(fixture.path);
+    bytes.at(4) = '\0';
+    fixture.Replace(bytes);
+  }
+  const auto loaded = cache::Read(fixture.path, fixture.identity);
+  REQUIRE(loaded.has_value());
+  if (loaded) CHECK_FALSE(loaded->has_value());
+}
+
+TEST_CASE("Encounter cache corruption is explicit and a rebuild recovers",
+          "[combat-lab][encounter-cache]") {
+  CacheFixture fixture;
+  fixture.Write();
+  auto bytes = VS::test_support::ReadTestFile(fixture.path);
+  SECTION("Truncated header") { bytes.resize(20); }
+  SECTION("Bad signature") { bytes.at(0) = '?'; }
+  SECTION("Bad checksum") { bytes.back() ^= 1; }
+  SECTION("Impossible record count with a valid checksum") {
+    constexpr std::size_t kPayloadAt = 8 + 2 * VS::Core::kSha256DigestBytes;
+    bytes.replace(kPayloadAt, 4, 4, '\xff');
+    const auto digest = VS::Platform::Sha256Of(
+        std::as_bytes(std::span(bytes)).subspan(kPayloadAt));
+    if (!digest) FAIL(digest.error());
+    if (digest) {
+      bytes.replace(8 + digest->size(), digest->size(),
+                    reinterpret_cast<const char*>(digest->data()),
+                    digest->size());
+    }
+  }
+  fixture.Replace(bytes);
+  CHECK_FALSE(cache::Read(fixture.path, fixture.identity).has_value());
+  fixture.Write();
+  const auto loaded = cache::Read(fixture.path, fixture.identity);
+  REQUIRE(loaded.has_value());
+  REQUIRE(loaded->has_value());
+  if (loaded && *loaded) CHECK(**loaded == fixture.zones);
+}
 
 TEST_CASE("Encounter validation reserves real primary and auxiliary slots",
           "[combat][encounter]") {

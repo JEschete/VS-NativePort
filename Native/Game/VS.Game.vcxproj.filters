@@ -2100,6 +2100,12 @@
     <ClCompile Include="src\Field\EncounterCatalog.cpp">
       <Filter>src\Field</Filter>
     </ClCompile>
+    <ClCompile Include="src\Field\EncounterCatalogCache.cpp">
+      <Filter>src\Field</Filter>
+    </ClCompile>
+    <ClInclude Include="src\Field\EncounterCatalogCache.hpp">
+      <Filter>src\Field</Filter>
+    </ClInclude>
     <ClInclude Include="src\Field\EncounterSpawnProfile.hpp">
       <Filter>src\Field</Filter>
     </ClInclude>

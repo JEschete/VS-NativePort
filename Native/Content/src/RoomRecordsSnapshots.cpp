@@ -53,29 +53,26 @@ std::expected<Files, std::string> RoomFilesOf(const DataStore& store) {
   return files;
 }
 
-Status ReadFiles(Files& files, const ImageFileReader& read) {
+std::vector<std::future<Status>> ReadFiles(Files& files,
+                                           const ImageFileReader& read) {
   constexpr std::size_t kMaxWorkers = 4;
   const auto workers = std::min(kMaxWorkers, files.size());
   std::vector<std::future<Status>> tasks;
   for (std::size_t worker = 0; worker < workers; ++worker) {
-    tasks.push_back(std::async(std::launch::async, [&, worker]() -> Status {
-      for (auto at = worker; at < files.size(); at += workers) {
-        auto& file = files.at(at);
-        file.bytes = read(file.path);
-        if (!file.bytes) continue;
-        auto digest = Platform::Sha256Of(*file.bytes);
-        if (!digest) return std::unexpected(digest.error());
-        file.digest = *digest;
-      }
-      return {};
-    }));
+    tasks.push_back(std::async(
+        std::launch::async, [&files, workers, worker, read]() -> Status {
+          for (auto at = worker; at < files.size(); at += workers) {
+            auto& file = files.at(at);
+            file.bytes = read(file.path);
+            if (!file.bytes) continue;
+            auto digest = Platform::Sha256Of(*file.bytes);
+            if (!digest) return std::unexpected(digest.error());
+            file.digest = *digest;
+          }
+          return {};
+        }));
   }
-  for (auto& task : tasks) {
-    if (auto status = task.get(); !status) {
-      return status;
-    }
-  }
-  return {};
+  return tasks;
 }
 
 JsonDocument StoreIdentity(const DataStore& store) {
@@ -126,7 +123,7 @@ JsonDocument ReferenceIdentity(const RoomCatalogs& catalogs,
                               std::move(imports), std::move(definitions)});
 }
 
-std::expected<Core::Sha256Digest, std::string> Fingerprint(JsonDocument context,
+std::expected<Core::Sha256Digest, std::string> Fingerprint(std::string context,
                                                            const Files& files) {
   JsonDocument inputs = JsonDocument::array();
   for (const auto& file : files) {
@@ -134,9 +131,8 @@ std::expected<Core::Sha256Digest, std::string> Fingerprint(JsonDocument context,
     if (file.digest) digest = Core::HexOf(*file.digest);
     inputs.push_back(JsonDocument::array({file.path, std::move(digest)}));
   }
-  context.push_back(std::move(inputs));
-  const std::string text = context.dump();
-  return Platform::Sha256Of(std::as_bytes(std::span(text)));
+  context += inputs.dump();
+  return Platform::Sha256Of(std::as_bytes(std::span(context)));
 }
 
 ImageFileReader SnapshotReader(std::shared_ptr<const Files> files) {
@@ -155,10 +151,7 @@ std::expected<Core::Sha256Digest, std::string> RoomRecordsReader::Capture() {
   auto inputs = RoomFilesOf(*store_);
   if (!inputs) return std::unexpected(inputs.error());
   auto files = std::make_shared<Files>(*std::move(inputs));
-  if (auto status = ReadFiles(*files, DirectoryFileReader(store_->Root()));
-      !status) {
-    return std::unexpected(status.error());
-  }
+  auto tasks = ReadFiles(*files, DirectoryFileReader(store_->Root()));
   const auto* items = store_->Items();
   const RoomCatalogs catalogs{.zones = *zones_,
                               .items = items == nullptr
@@ -167,10 +160,16 @@ std::expected<Core::Sha256Digest, std::string> RoomRecordsReader::Capture() {
                               .backgrounds = backgrounds_,
                               .actions = *actions_,
                               .enemy_imports = enemy_imports_};
-  auto identity = Fingerprint(
-      JsonDocument::array({StoreIdentity(*store_),
-                           ReferenceIdentity(catalogs, enemies_.get())}),
-      *files);
+  auto context = JsonDocument::array(
+      {StoreIdentity(*store_), ReferenceIdentity(catalogs, enemies_.get())});
+  // Serialize immutable metadata while the file workers capture their bytes.
+  auto context_text = context.dump();
+  for (auto& task : tasks) {
+    if (auto status = task.get(); !status) {
+      return std::unexpected(status.error());
+    }
+  }
+  auto identity = Fingerprint(std::move(context_text), *files);
   if (!identity) return std::unexpected(identity.error());
   files_ = SnapshotReader(std::move(files));
   return *identity;
