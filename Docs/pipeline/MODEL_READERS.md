@@ -209,8 +209,10 @@ species, components, armor, equipment assemblies, loadouts, loot and enemies.
 catalogs and native text. Its callbacks resolve actual archetype bodies, special
 animation banks and weapon/material appearances through the typed resource producers.
 It returns an owned immutable graph without publishing the SQL cache.
-An `EnemyCatalogResourceScope` resolves each referenced identity once during
-that graph read and validates each archetype/animation pair once. Material
+An `EnemyCatalogResourceScope` uses `ActorModelResourceScope` to resolve each
+referenced identity, including nested archetype components, once during that
+graph read ([#592](https://github.com/JEschete/VS-NativePort/issues/592)).
+It validates each archetype/animation pair once. Material
 selection still validates each requested material. Failed resolutions are not
 retained. Each subsequent graph load, including a SQL-cache hit, starts a new
 scope and rechecks source freshness and current authored resources; no resource

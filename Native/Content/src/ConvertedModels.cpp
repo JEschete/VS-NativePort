@@ -44,6 +44,15 @@ namespace fs = std::filesystem;
 
 constexpr std::string_view kJsonSuffix = ".json";
 
+auto LoadResource(auto& definitions, const DataStore& store,
+                  std::string_view id, auto load) -> decltype(load(store, id)) {
+  const auto found = definitions.find(id);
+  if (found != definitions.end()) return found->second;
+  auto definition = load(store, id);
+  if (definition) definitions.emplace(id, *definition);
+  return definition;
+}
+
 struct ModelFileLocation {
   std::filesystem::path directory;
   std::string stem;
@@ -424,11 +433,12 @@ LoadArchetypeDocument(const DataStore& store, std::string_view file,
 
 std::expected<std::shared_ptr<const ShpModelDocument>, std::string>
 LoadArchetypeBody(const DataStore& store, const ConvertedSource& source,
+                  ActorModelResourceScope& resources,
                   const ActorArchetypeDocument& archetype,
                   std::string_view json) {
   if (const auto* reference =
           std::get_if<ArchetypeReference>(&archetype.body)) {
-    return LoadCharacterModelDefinition(store, reference->id);
+    return resources.Character(reference->id);
   }
   const auto* own = std::get_if<ArchetypeOwnModel>(&archetype.body);
   if (own == nullptr) {
@@ -456,12 +466,12 @@ LoadArchetypeBody(const DataStore& store, const ConvertedSource& source,
 
 std::expected<std::shared_ptr<const SeqFile>, std::string>
 LoadArchetypeAnimation(
-    const DataStore& store,
+    ActorModelResourceScope& resources,
     const std::shared_ptr<const ActorArchetypeDocument>& document,
     const ArchetypeAnimation& animation, std::string_view where) {
   std::shared_ptr<const SeqFile> file;
   if (const auto* reference = std::get_if<ArchetypeReference>(&animation)) {
-    auto bank = LoadCharacterAnimationDefinition(store, reference->id);
+    auto bank = resources.Animation(reference->id);
     if (!bank) return std::unexpected(bank.error());
     file = std::shared_ptr<const SeqFile>(*bank, &(*bank)->animation.file);
   } else if (const auto* own = std::get_if<SeqFile>(&animation)) {
@@ -476,7 +486,7 @@ LoadArchetypeAnimation(
 }
 
 std::expected<void, std::string> ResolveArchetypeComponents(
-    const DataStore& store,
+    ActorModelResourceScope& resources,
     const std::shared_ptr<const ActorArchetypeDocument>& document,
     ActorArchetypeDefinition& definition) {
   for (const auto& [reference, destination, identity] :
@@ -485,7 +495,7 @@ std::expected<void, std::string> ResolveArchetypeComponents(
         std::tuple{&document->shield, &definition.shield,
                    &definition.shield_model_id}}) {
     if (!*reference) continue;
-    auto weapon = LoadWeaponModelDefinition(store, (*reference)->id);
+    auto weapon = resources.Weapon((*reference)->id);
     if (!weapon) return std::unexpected(weapon.error());
     *destination = std::move(*weapon);
     *identity = (*reference)->id;
@@ -495,8 +505,9 @@ std::expected<void, std::string> ResolveArchetypeComponents(
                    &definition.common_animation_id, "common_animation"},
         std::tuple{&document->battle_animation, &definition.battle_animation,
                    &definition.battle_animation_id, "battle_animation"}}) {
-    auto bank = LoadArchetypeAnimation(
-        store, document, *animation, std::format("{}.{}", definition.id, name));
+    auto bank =
+        LoadArchetypeAnimation(resources, document, *animation,
+                               std::format("{}.{}", definition.id, name));
     if (!bank) return std::unexpected(bank.error());
     *destination = std::move(*bank);
     const auto* reference = std::get_if<ArchetypeReference>(animation);
@@ -660,6 +671,30 @@ LoadCharacterAnimationDefinition(const DataStore& store, std::string_view id) {
 
 std::expected<std::shared_ptr<const ActorArchetypeDefinition>, std::string>
 LoadActorArchetypeDefinition(const DataStore& store, std::string_view id) {
+  return ActorModelResourceScope(store).Archetype(id);
+}
+
+std::expected<std::shared_ptr<const ShpModelDocument>, std::string>
+ActorModelResourceScope::Character(std::string_view id) {
+  return LoadResource(characters_, store_, id, LoadCharacterModelDefinition);
+}
+
+std::expected<std::shared_ptr<const ShpSequenceBankDocument>, std::string>
+ActorModelResourceScope::Animation(std::string_view id) {
+  return LoadResource(animations_, store_, id,
+                      LoadCharacterAnimationDefinition);
+}
+
+std::expected<std::shared_ptr<const WepModelDocument>, std::string>
+ActorModelResourceScope::Weapon(std::string_view id) {
+  return LoadResource(weapons_, store_, id, LoadWeaponModelDefinition);
+}
+
+std::expected<std::shared_ptr<const ActorArchetypeDefinition>, std::string>
+ActorModelResourceScope::Archetype(std::string_view id) {
+  const auto found = archetypes_.find(id);
+  if (found != archetypes_.end()) return found->second;
+  const auto& store = store_;
   auto source = FindNamedSource(
       store, id,
       {.extension = kZudExtension, .converter = kZudArchetypeConverterName},
@@ -675,7 +710,7 @@ LoadActorArchetypeDefinition(const DataStore& store, std::string_view id) {
     return std::unexpected(
         std::format("{} does not match its conversion manifest", id));
   }
-  auto body = LoadArchetypeBody(store, *source, authored, *json);
+  auto body = LoadArchetypeBody(store, *source, *this, authored, *json);
   if (!body) return std::unexpected(body.error());
   auto definition = std::make_shared<ActorArchetypeDefinition>();
   definition->id = id;
@@ -686,10 +721,11 @@ LoadActorArchetypeDefinition(const DataStore& store, std::string_view id) {
   if (const auto* reference = std::get_if<ArchetypeReference>(&authored.body)) {
     definition->body_model_id = reference->id;
   }
-  if (auto valid = ResolveArchetypeComponents(store, *document, *definition);
+  if (auto valid = ResolveArchetypeComponents(*this, *document, *definition);
       !valid) {
     return std::unexpected(valid.error());
   }
+  archetypes_.emplace(id, definition);
   return definition;
 }
 

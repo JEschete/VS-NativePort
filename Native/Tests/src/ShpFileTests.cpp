@@ -3862,6 +3862,25 @@ TEST_CASE("Enemy catalog resource snapshots expire between graph reads",
   CHECK(VS::test_support::Required(changed.BodyBoneCount(kArchetype)) == 1);
 }
 
+TEST_CASE("Enemy archetypes share child snapshots only within their graph read",
+          "[content-models][enemy-catalog-graph][enemy-resource-scope]") {
+  const ArchetypeTemplateFixture fixture(2);
+  content::EnemyCatalogResourceScope scope(*fixture.store);
+  const auto first =
+      VS::test_support::Required(scope.Archetype("archetype.map.z001u00"));
+  fixture.root.EditGltf(content::kShpModelDirectory, "4F",
+                        [](content::JsonDocument& gltf) {
+                          gltf["asset"]["extras"]["vs"]["schema_version"] = 999;
+                        });
+  const auto second =
+      VS::test_support::Required(scope.Archetype("archetype.map.z001u01"));
+  CHECK(first->id != second->id);
+  CHECK(first->body == second->body);
+  CHECK(first->battle_animation == second->battle_animation);
+  content::EnemyCatalogResourceScope changed(*fixture.store);
+  CHECK_FALSE(changed.Archetype("archetype.map.z001u01").has_value());
+}
+
 TEST_CASE("Enemy catalog scopes retry failures without aliasing identities",
           "[content-models][enemy-catalog-graph][enemy-resource-scope]") {
   const ModelRoot root(ArchetypeSpeciesSources());
