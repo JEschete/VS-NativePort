@@ -3850,7 +3850,10 @@ int func_800F9800(void) {
             (root / r"Native\Game\src\Effects\ScreenDistortion\ScreenOverlaysLive.cpp")
             .read_text(encoding="utf-8").split()
         )
-        self.assertIn("Content::CompleteLiveRefusedDiscRequest(&file,VS::Core::kOverlaySlots[1]);", overlay_live)
+        self.assertIn(
+            "returnscreenOverlayRead.Capture(Content::CompleteLiveRefusedDiscRequest("
+            "&file,VS::Core::kOverlaySlots[1]));", overlay_live
+        )
         runtime = "".join((root / r"Native\Game\src\Effects\EffectRuntime.cpp").read_text(encoding="utf-8").split())
         self.assertIn("if(slot!=nullptr){runtime.EnqueueMenuReload(*slot);}", runtime)
         runtime_tests = (root / r"Native\Tests\src\EffectRuntimeTests.cpp").read_text(encoding="utf-8")

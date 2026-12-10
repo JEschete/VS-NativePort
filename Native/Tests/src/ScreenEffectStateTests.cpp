@@ -40,6 +40,8 @@ struct ScreenStateFixture {
   }
 
   ~ScreenStateFixture() {
+    VS::Effects::screenEffectOverlay = nullptr;
+    VS::Effects::ScreenDistortion::ResetLiveScreenOverlay();
     VS::Effects::screenEffectDefaults = defaults;
     VS::Effects::screenEffectOverlay = active;
     std::copy(requests.begin(), requests.end(),
@@ -104,15 +106,17 @@ TEST_CASE("Screen-effect acquisition and reentry use one typed native state",
     VS::Effects::ScreenDistortion::AcquireLiveScreenOverlay();
     REQUIRE(VS::Effects::screenEffectOverlay ==
             &VS::Effects::screenEffectDefaults);
-    auto* request = &VS::Content::discRequestSlots[cycle];
+    auto* request = &VS::Content::discRequestSlots[0];
     CHECK(VS::Effects::screenEffectDefaults.slot == request);
-    CheckQueuedRequest(request, cycle + 1);
+    CheckQueuedRequest(request, 1);
     VS::Effects::ScreenDistortion::AcquireLiveScreenOverlay();
     CHECK(VS::Effects::screenEffectDefaults.slot == request);
-    CHECK(VS::Content::discRequestCounts.waiting == cycle + 1);
+    CHECK(VS::Content::discRequestCounts.waiting == 1);
     VS::Effects::ScreenDistortion::ReleaseLiveScreenOverlay();
     CHECK(VS::Effects::screenEffectOverlay == nullptr);
     CHECK(VS::Content::overlayWorkspaceOwner == 0);
+    CHECK(VS::Content::discRequestCounts.waiting == 0);
+    CHECK(request->state == VS::Content::DiscRequestState::kFree);
     CheckDefaultState();
   }
 }

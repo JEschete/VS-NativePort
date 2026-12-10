@@ -1,11 +1,14 @@
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
+#include "Content/CdDriveLive.hpp"
 #include "Content/DiscLayout.hpp"
 #include "Content/DiscQueue.hpp"
 #include "Content/OverlayWorkspaceLive.hpp"
@@ -298,6 +301,8 @@ struct LiveLifetimeFixture {
   LiveLifetimeFixture& operator=(LiveLifetimeFixture&&) = delete;
 
   ~LiveLifetimeFixture() {
+    VS::Effects::screenEffectOverlay = nullptr;
+    sd::ResetLiveScreenOverlay();
     VS::Effects::screenEffectDefaults = defaults;
     VS::Effects::screenEffectOverlay = active;
     std::copy(requests.begin(), requests.end(),
@@ -312,6 +317,25 @@ void CheckQueuedScreff2Read(const VS::Content::DiscQueueSlot& request) {
   CHECK(request.file.lba == Locate("GIM/SCREFF2.PRG").lba);
   CHECK(request.file.size == Locate("GIM/SCREFF2.PRG").size);
   CHECK(request.destination == VS::Core::kOverlaySlots[1]);
+}
+
+void CheckScreenCleanupLeavesRequest(VS::Content::DiscQueueSlot& request,
+                                     bool reset) {
+  const auto state = request.state;
+  const auto destination = request.destination;
+  const auto generation = VS::Content::LiveDiscRequestGeneration(&request);
+  const auto waiting = VS::Content::discRequestCounts.waiting;
+  sd::LoadLiveScreenOverlay(0);
+  CHECK(VS::Effects::screenEffectDefaults.loading == 1);
+  if (reset) {
+    sd::ResetLiveScreenOverlay();
+  } else {
+    sd::ReleaseLiveScreenOverlay();
+  }
+  CHECK(request.state == state);
+  CHECK(request.destination == destination);
+  CHECK(VS::Content::LiveDiscRequestGeneration(&request) == generation);
+  CHECK(VS::Content::discRequestCounts.waiting == waiting);
 }
 }  // namespace
 
@@ -369,6 +393,69 @@ TEST_CASE("Live screen overlay release restores the defaults",
   CHECK(VS::Effects::screenEffectDefaults.vignette_enabled == 0);
   CHECK(VS::Effects::screenEffectDefaults.radial_warp_scale == 0x1000);
   CHECK(VS::Effects::screenEffectDefaults.slot == nullptr);
+}
+
+TEST_CASE("Live screen overlay cleanup retires its pending read",
+          "[screen-overlay-lifetime][screen-overlay-cleanup]") {
+  const LiveLifetimeFixture fixture;
+  CHECK(VS::Content::discRequestCounts.waiting == 0);
+  sd::AcquireLiveScreenOverlay();
+  auto* request = VS::Effects::screenEffectDefaults.slot;
+  REQUIRE(request != nullptr);
+  CHECK(VS::Content::discRequestCounts.waiting == 1);
+  REQUIRE(VS::Content::LiveDiscRequestGeneration(request) != 0);
+  SECTION("release") { sd::ReleaseLiveScreenOverlay(); }
+  SECTION("reset") { sd::ResetLiveScreenOverlay(); }
+  CHECK(VS::Content::discRequestCounts.waiting == 0);
+  CHECK(request->state == VS::Content::DiscRequestState::kFree);
+  CHECK(VS::Content::LiveDiscRequestGeneration(request) == 0);
+}
+
+TEST_CASE("Live screen overlay replacement retires the previous read",
+          "[screen-overlay-lifetime][screen-overlay-cleanup]") {
+  const LiveLifetimeFixture fixture;
+  sd::AcquireLiveScreenOverlay();
+  auto* previous = VS::Effects::screenEffectDefaults.slot;
+  const auto generation = VS::Content::LiveDiscRequestGeneration(previous);
+  REQUIRE(generation != 0);
+  sd::LoadLiveScreenOverlay(1);
+  auto* replacement = VS::Effects::screenEffectDefaults.slot;
+  REQUIRE(replacement != nullptr);
+  CHECK(VS::Content::LiveDiscRequestGeneration(replacement) > generation);
+  CHECK(VS::Content::discRequestCounts.waiting == 1);
+  CheckQueuedScreff2Read(*replacement);
+  sd::ReleaseLiveScreenOverlay();
+  CHECK(VS::Content::discRequestCounts.waiting == 0);
+  CHECK(VS::Content::LiveDiscRequestGeneration(replacement) == 0);
+}
+
+TEST_CASE("Live screen overlay stale reads cannot affect a reused request",
+          "[screen-overlay-lifetime][screen-overlay-cleanup]") {
+  const bool loaded = GENERATE(false, true);
+  const bool reset = GENERATE(false, true);
+  const LiveLifetimeFixture fixture;
+  sd::AcquireLiveScreenOverlay();
+  auto* previous = VS::Effects::screenEffectDefaults.slot;
+  const auto generation = VS::Content::LiveDiscRequestGeneration(previous);
+  REQUIRE(generation != 0);
+  VS::Content::CancelLiveDiscRequest(previous);
+  VS::Content::ReleaseLiveDiscRequest(previous);
+
+  const VS::Content::DiscFile file{.lba = 0, .size = 0};
+  auto* other = VS::Content::AllocateLiveDiscRequest(&file);
+  REQUIRE(other != nullptr);
+  REQUIRE(other == previous);
+  const auto other_generation = VS::Content::LiveDiscRequestGeneration(other);
+  REQUIRE(other_generation > generation);
+  std::array<std::byte, 1> destination{};
+  if (loaded) {
+    other->state = VS::Content::DiscRequestState::kLoaded;
+  } else {
+    VS::Content::EnqueueLiveDiscRequest(other, destination.data());
+  }
+  CheckScreenCleanupLeavesRequest(*other, reset);
+  VS::Content::CancelLiveDiscRequest(other);
+  VS::Content::ReleaseLiveDiscRequest(other);
 }
 
 TEST_CASE("Live screen overlay load refuses a missing controller",

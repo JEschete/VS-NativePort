@@ -3,8 +3,8 @@
 ## Current state
 
 Branch: `work/shp-production`. It is intentionally unmerged; the owner will
-authorize merging separately. CI-verified base of the current feedback checkpoint:
-`906938b4d3f2fd7542b5959188a342ea51111131`.
+authorize merging separately. CI-verified base of the current cleanup checkpoint:
+`f01b5bd32d7a6f0a6dea63df5473595199553469`.
 
 [#541](https://github.com/JEschete/VS-NativePort/issues/541#issuecomment-7580666596)
 is verified and closed. Hit resolution owns scratch and captured action inputs;
@@ -28,14 +28,21 @@ their remaining acceptance limits are below.
 
 ## Work in progress
 
+[Overlay storage retirement (#488)](https://github.com/JEschete/VS-NativePort/issues/488#issuecomment-7590452215)
+is the active migration. Its pending-read prerequisite,
+[#599](https://github.com/JEschete/VS-NativePort/issues/599), gives the live screen
+overlay a generation-checked request owner. Release, reset and replacement retire
+that allocation; stale controller request pointers cannot poll or release a
+reused queue slot. Normal completion also drops ownership. The original slot
+destination is unchanged at this checkpoint.
+
 [Remaining explicit transforms (#495)](https://github.com/JEschete/VS-NativePort/issues/495)
-remain in progress. The
+remain open. The
 [world-SFX checkpoint](https://github.com/JEschete/VS-NativePort/issues/495#issuecomment-7589934149)
-is published and CI-verified. Target-point anchors, talk markers and floating-label
-placement now use the same explicit projection kernel; label passes capture the
-frame transform and projection at entry. Their native packet/placement and
-register-isolation tests pass, and the matching opening replays preserve the
-pre-migration captures.
+and [feedback checkpoint](https://github.com/JEschete/VS-NativePort/issues/495#issuecomment-7590446828)
+are published and CI-verified. Target-point anchors, talk markers and floating-label
+placement use the explicit projection kernel; label passes capture the frame
+transform and projection at entry.
 Gameplay-loop register loads remain for downstream consumers, and projection
 producers still publish through the shared bridge. This is not EC-03 retirement.
 
@@ -46,12 +53,12 @@ render-target/material submission path is prerequisite work.
 
 ## Next step
 
-Publish the feedback checkpoint and confirm exact-revision CI, keeping #495 open
-for its remaining consumers and projection producers. The
-[overlay-arena migration (#488)](https://github.com/JEschete/VS-NativePort/issues/488)
-is the next bounded closure candidate: its remaining module, menu, effect and
-sequence consumers have existing workspace handoff contracts to reuse.
-Evidence belongs on the owning issue.
+Publish the #599 repair and confirm its exact-revision CI, then continue #488
+with typed, bounded owners for the remaining module, menu, effect and sequence
+consumers. Preserve the explicit MAINMENU/MENUBG compound-read handoff, workspace
+tags, in-flight cancellation and audio program bounds. The legacy slot array and
+arena remain until those consumers migrate; renaming them is not retirement.
+Evidence and closure state belong on the owning issues.
 
 The separate `easy/closures` branch contains #558 and is not an ancestor here.
 This branch's Continue picker starts on slot 1, so its ending route retains
