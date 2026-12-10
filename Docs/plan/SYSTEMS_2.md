@@ -186,6 +186,6 @@ Planning workspaces own passes, caches, exclusions and projected stats. Framed p
 actor bindings, poses and queue inputs plus owned collision
 ([#57](https://github.com/JEschete/VS-NativePort/issues/57)). Hit/stat/effect callbacks share owned scratch,
 captured action inputs and lazy preview-stat copies. Copies preserve aliases and cached owners across rebinding;
-execution keeps live owners. Planning validates captures without restoring live stats. Final regression and combat
-verification remain open ([#541](https://github.com/JEschete/VS-NativePort/issues/541)).
+execution keeps live owners. Planning validates captures without restoring live stats
+([#541](https://github.com/JEschete/VS-NativePort/issues/541)).
 Other limits: #540 (game-heap AI states, room storage and arena orbit), #488 (overlapping overlay slots, EC-05).
