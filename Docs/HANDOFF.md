@@ -4,7 +4,7 @@
 
 Branch: `work/shp-production`. It is intentionally unmerged; the owner will
 authorize merging separately. CI-verified base of the current projection checkpoint:
-`73fc1e6889d78d8d36e1423022f1fa702e815879`.
+`183c17895ae1e95da7ea61e422b2b93788fbad12`.
 
 The [hit-resolution ownership work (#541)](https://github.com/JEschete/VS-NativePort/issues/541#issuecomment-7580666596)
 and [AI runtime ownership work (#540)](https://github.com/JEschete/VS-NativePort/issues/540#issuecomment-7589130629)
@@ -24,18 +24,19 @@ bounds fallback are gone. The importer retains only its file-offset rule.
 
 ## Work in progress
 
-The [weather checkpoint of #495](https://github.com/JEschete/VS-NativePort/issues/495#issuecomment-7596721757)
-is published and CI-verified, following the minimap, moving-platform shadow,
+The [particle-render checkpoint of #495](https://github.com/JEschete/VS-NativePort/issues/495#issuecomment-7597197936)
+is published and CI-verified, following the weather, minimap, moving-platform shadow,
 effect-transform and camera/dialog checkpoints.
 
-The particle-render slice uses explicit world transforms for ground culling and
-captures each particle's view/projection for its centre and velocity lead.
-Attached and unattached particles no longer overwrite independent register
-state. Local verification is complete; publication and exact-revision CI remain.
+The Analyze-grid slice captures the selected frame or effect view and projection
+for all four live behaviors. Packet coordinates and ordering retain their native
+semantics without changing independent register state, including clipped draws
+and refused inputs or capacity. Local verification is complete; publication and
+exact-revision CI remain.
 
 ## Next step
 
-Publish the verified particle-render checkpoint, confirm
+Publish the verified Analyze-grid checkpoint, confirm
 exact-revision CI and post its evidence. Continue with the remaining #495 effect
 and menu consumers. The particle emitter's
 rotation handoff needs a coordinated workspace and registered-spawn-entry migration,
