@@ -134,7 +134,7 @@ class SphereTargetLabelCanvas : public TargetLabelLinkCanvas {
   // Draws the label's own text (vs_battle_renderTextRawColor).
   virtual void DrawText(const TargetLabelTextDraw& text) = 0;
   virtual void DrawBox(const TargetLabelBox& box) = 0;
-  // Loads the frame view for the projection that follows (func_800C02A8).
+  // Captures the frame view and projection for the world point that follows.
   virtual void BeginProjection() = 0;
   // The GTE's RTPS screen position of a world point.
   [[nodiscard]] virtual LabelScreenPoint Project(

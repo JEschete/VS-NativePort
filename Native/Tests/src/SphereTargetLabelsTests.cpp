@@ -6,13 +6,21 @@
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include "Battle/Sphere.hpp"
 #include "Battle/SphereTargetLabels.hpp"
 #include "Battle/SphereTargetLabelsLive.hpp"
 #include "Battle/TargetVolume.hpp"
 #include "Battle/Targeting.hpp"
+#include "Battle/TargetingState.hpp"
+#include "Core/Gte.hpp"
+#include "Core/Math/ScalarMath.hpp"
 #include "Menu/Framework/Menus.hpp"
+#include "Render/Display.hpp"
+#include "Render/Frame.hpp"
+#include "Render/Render.hpp"
+#include "Render/UiPackets.hpp"
 
 using VS::Battle::TargetLabelLine;
 
@@ -201,7 +209,208 @@ struct SpherePointerRestorer {
   std::array<std::uint8_t, std::size(VS::Menu::Framework::rowAnimationSteps)>
       steps = std::to_array(VS::Menu::Framework::rowAnimationSteps);
 };
+
+namespace gte = VS::Core::Gte;
+
+struct LiveLabelFrame {
+  VS::Render::FrameScratch saved_frame = VS::Render::FrameScratchpad();
+  void* saved_buffer = VS::Render::legacyPrimitiveBuffers[0];
+  void* saved_ordering = VS::Render::legacyOrderingTables[0];
+  int saved_framebuffer = VS::Render::frameBuf;
+  decltype(battle::targetColumnTopOffset) saved_top =
+      battle::targetColumnTopOffset;
+  std::vector<std::uint32_t> storage =
+      std::vector<std::uint32_t>(0x8002, 0xDEADBEEF);
+  std::array<std::uint32_t, 2064> ordering{};
+
+  LiveLabelFrame() {
+    VS::Render::frameBuf = 0;
+    VS::Render::legacyPrimitiveBuffers[0] = storage.data() + 1;
+    VS::Render::legacyOrderingTables[0] = ordering.data();
+    VS::Render::FrameScratchpad() = {};
+    VS::Render::FrameScratchpad().overlay_ordering_table = ordering.data();
+    battle::targetColumnTopOffset = 21;
+    BeginDraw();
+  }
+  ~LiveLabelFrame() {
+    VS::Render::FrameScratchpad() = saved_frame;
+    VS::Render::legacyPrimitiveBuffers[0] = saved_buffer;
+    VS::Render::legacyOrderingTables[0] = saved_ordering;
+    VS::Render::frameBuf = saved_framebuffer;
+    battle::targetColumnTopOffset = saved_top;
+    gte::Reset();
+  }
+  LiveLabelFrame(const LiveLabelFrame&) = delete;
+  LiveLabelFrame& operator=(const LiveLabelFrame&) = delete;
+  LiveLabelFrame(LiveLabelFrame&&) = delete;
+  LiveLabelFrame& operator=(LiveLabelFrame&&) = delete;
+
+  void BeginDraw() {
+    ordering.fill(0xFFFFFF);
+    VS::Render::FrameScratchpad().primitive_cursor = storage.data() + 1;
+  }
+
+  [[nodiscard]] std::vector<std::array<std::uint32_t, 3>> Lines() const {
+    const auto* cursor = static_cast<const std::uint32_t*>(
+        VS::Render::FrameScratchpad().primitive_cursor);
+    std::vector<std::array<std::uint32_t, 3>> result;
+    for (const auto* packet = storage.data() + 1; packet < cursor;) {
+      const auto words = (packet[0] >> 24) + 1;
+      REQUIRE(words >= 2);
+      REQUIRE(words <= static_cast<std::size_t>(cursor - packet));
+      if (words == 4 &&
+          (packet[1] & 0xFF000000U) == battle::kTargetLabelLinkCommand) {
+        result.push_back({packet[1], packet[2], packet[3]});
+      }
+      packet += words;
+    }
+    return result;
+  }
+
+  void CheckGuards() const {
+    CHECK(storage.front() == 0xDEADBEEF);
+    CHECK(storage.back() == 0xDEADBEEF);
+  }
+};
+
+struct LabelProjectionProbe {
+  gte::Word screen = 0;
+  gte::VECTOR mac{};
+  VS::Core::Math::PerspectiveProjection projection = gte::SharedProjection();
+
+  LabelProjectionProbe() {
+    const gte::MATRIX other = {{{4096, 0, 0}, {0, 4096, 0}, {0, 0, 4096}},
+                               {31, 47, 693}};
+    const gte::SVECTOR point = {9, 13, 7, 0};
+    gte::SetRotMatrix(&other);
+    gte::SetTransMatrix(&other);
+    gte::LoadV0(&point);
+    gte::Rtps();
+    gte::StoreSxy2(&screen);
+    gte::StoreLvnl(&mac);
+  }
+
+  void Check() const {
+    gte::Word current_screen = 0;
+    gte::StoreSxy2(&current_screen);
+    CHECK(current_screen == screen);
+    CHECK(gte::SharedProjection() == projection);
+    for (int repeat = 0; repeat < 2; ++repeat) {
+      gte::VECTOR current{};
+      gte::StoreLvnl(&current);
+      CHECK(current.vx == mac.vx);
+      CHECK(current.vy == mac.vy);
+      CHECK(current.vz == mac.vz);
+      gte::Rtv0Tr();
+    }
+  }
+};
+
+LabelScreenPoint ReferenceLabelProjection(
+    const battle::TargetWorldPoint& world) {
+  const auto& view = VS::Render::FrameScratchpad().view_matrix;
+  gte::SetRotMatrix(&view);
+  gte::SetTransMatrix(&view);
+  const gte::SVECTOR point = {world[0], world[1], world[2], 0};
+  gte::LoadV0(&point);
+  gte::Rtps();
+  gte::Word screen = 0;
+  gte::StoreSxy2(&screen);
+  return {.x = VS::Core::Math::WrapSigned16(screen),
+          .y = VS::Core::Math::WrapSigned16(
+              static_cast<std::uint32_t>(screen) >> 16)};
+}
+
+battle::SphereTargetLabelRecord LiveLabel(const SphereTargetLabel& label) {
+  battle::SphereTargetLabelRecord live{};
+  live.state = static_cast<char>(label.state);
+  live.depth = static_cast<char>(label.depth);
+  live.gradient = static_cast<char>(label.gradient);
+  live.pulse_phase = static_cast<char>(label.pulse_phase);
+  live.screen_x = label.screen_x;
+  live.offset_y = label.offset_y;
+  live.fade = static_cast<char>(label.fade);
+  live.world_position = {label.world_position[0], label.world_position[1],
+                         label.world_position[2], 0};
+  return live;
+}
+
+void DrawLiveLabel(battle::SphereTargetLabelRecord& live, bool batch) {
+  if (!batch) {
+    battle::DrawSphereTargetLabelEntry(&live);
+    return;
+  }
+  SpherePointerRestorer restore;
+  battle::TargetSphereRecord sphere{};
+  sphere.labels[0] = live;
+  battle::targetSphere =
+      reinterpret_cast<battle::TargetSphereSetupView*>(&sphere);
+  battle::UpdateSphereTargetLabelsEntry();
+  live = sphere.labels[0];
+}
+
+void CheckLiveLabel(LiveLabelFrame& frame, SphereTargetLabel label, bool batch,
+                    bool exhausted) {
+  RecordingLabelCanvas expected;
+  expected.projection = ReferenceLabelProjection(label.world_position);
+  auto live = LiveLabel(label);
+  battle::DrawSphereTargetLabel(label, battle::targetColumnTopOffset, expected);
+  LabelProjectionProbe independent;
+  auto* const cursor = VS::Render::FrameScratchpad().primitive_cursor;
+  DrawLiveLabel(live, batch);
+  independent.Check();
+  CHECK(static_cast<std::uint8_t>(live.gradient) == label.gradient);
+  CHECK(live.screen_x == label.screen_x);
+  CHECK(static_cast<std::uint8_t>(live.state) == label.state);
+  if (exhausted) {
+    CHECK(VS::Render::FrameScratchpad().primitive_cursor == cursor);
+    CHECK(std::ranges::all_of(
+        frame.storage, [](std::uint32_t word) { return word == 0xDEADBEEF; }));
+    CHECK(std::ranges::all_of(
+        frame.ordering, [](std::uint32_t word) { return word == 0xFFFFFF; }));
+  } else {
+    std::vector<std::array<std::uint32_t, 3>> lines;
+    for (const auto& line : expected.lines) {
+      lines.push_back({line.command_color,
+                       static_cast<std::uint32_t>(VS::Render::PackScreenWord(
+                           line.start.x, line.start.y)),
+                       static_cast<std::uint32_t>(VS::Render::PackScreenWord(
+                           line.end.x, line.end.y))});
+    }
+    CHECK(frame.Lines() == lines);
+  }
+  frame.CheckGuards();
+}
 }  // namespace
+
+TEST_CASE("Live target label anchors preserve an independent projection",
+          "[battle][sphere][labels][label-explicit-projection]") {
+  const bool batch = GENERATE(false, true);
+  const bool selected = GENERATE(false, true);
+  const bool right = GENERATE(false, true);
+  const bool exhausted = GENERATE(false, true);
+  const auto world = GENERATE(battle::TargetWorldPoint{23, -17, 31},
+                              battle::TargetWorldPoint{-32768, 32767, 16384});
+  const int depth = GENERATE(-512, 0, 1024, 65535);
+  LiveLabelFrame frame;
+  auto label = SelectedLeftLabel();
+  label.depth = selected ? 1 : 0;
+  label.screen_x = right ? 248 : -4;
+  label.world_position = world;
+  for (int draw = 0; draw < 2; ++draw) {
+    frame.BeginDraw();
+    VS::Render::FrameScratchpad().view_matrix = {
+        {{4096, 1024, 0}, {0, 4096, 0}, {0, 0, 4096}},
+        {draw == 0 ? 32 : -128, -16, depth}};
+    gte::SetGeomOffset(draw == 0 ? 160 : -90, 120);
+    gte::SetGeomScreen(draw == 0 ? 256 : 65535);
+    if (exhausted) {
+      VS::Render::FrameScratchpad().primitive_cursor =
+          frame.storage.data() + 0x8001;
+    }
+    CheckLiveLabel(frame, label, batch, exhausted);
+  }
+}
 
 TEST_CASE("Right target label link draws only the head segment at pulse zero",
           "[battle][sphere][labels]") {
