@@ -13,9 +13,11 @@ struct HitResult;
 
 namespace VS::Battle {
 std::int16_t AttackLiveGemHitBonus(VS::Battle::ActionDefinition* action,
-                                   VS::Battle::ActorStats* stats);
+                                   VS::Battle::ActorStats* stats,
+                                   ResolutionContext& resolution);
 std::int16_t DefenseLiveGemHitBonus(VS::Battle::ActionDefinition* action,
-                                    VS::Battle::ActorStats* stats, int hit);
+                                    VS::Battle::ActorStats* stats, int hit,
+                                    ResolutionContext& resolution);
 int PreviousLiveHitSuccessThreshold(VS::Battle::ActionDefinition*,
                                     VS::Battle::HitResult*,
                                     VS::Battle::HitResult*, int, int,

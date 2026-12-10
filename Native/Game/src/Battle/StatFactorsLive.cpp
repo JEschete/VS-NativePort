@@ -25,21 +25,17 @@ std::int16_t Checked(std::optional<std::int16_t> result) {
   }
   return result.value();
 }
-const VS::Battle::ActorStats* StatsOf(const VS::Battle::HitResult* hit) {
-  if (hit == nullptr) return nullptr;
-  const auto slot = hit->target.target_actor;
-  if (slot >= std::size(VS::Battle::actors) ||
-      VS::Battle::actors[slot] == nullptr) {
-    return nullptr;
-  }
-  return VS::Battle::actors[slot]->stats;
+const VS::Battle::ActorStats* StatsOf(const VS::Battle::HitResult* hit,
+                                      ResolutionContext& resolution) {
+  return hit != nullptr ? resolution.StatsAt(hit->target.target_actor)
+                        : nullptr;
 }
 class LiveStatFactorWorld final : public StatFactorWorld {
  public:
   LiveStatFactorWorld(ActionDefinition* action,
                       const VS::Battle::HitResult* source,
                       const VS::Battle::HitResult* target,
-                      const ResolutionContext& resolution)
+                      ResolutionContext& resolution)
       : action_(action),
         source_(source),
         target_(target),
@@ -61,7 +57,7 @@ class LiveStatFactorWorld final : public StatFactorWorld {
   }
   std::optional<StatFactorVital> SourceVital(
       StatFactorResource resource) override {
-    const auto* stats = StatsOf(source_);
+    const auto* stats = StatsOf(source_, resolution_);
     if (stats == nullptr) return std::nullopt;
     if (resource == StatFactorResource::kHp) {
       return StatFactorVital{stats->current_hp, stats->max_hp};
@@ -69,12 +65,12 @@ class LiveStatFactorWorld final : public StatFactorWorld {
     return StatFactorVital{stats->current_mp, stats->max_mp};
   }
   std::optional<std::int16_t> TargetHp() override {
-    const auto* stats = StatsOf(target_);
+    const auto* stats = StatsOf(target_, resolution_);
     return stats ? std::optional{stats->current_hp} : std::nullopt;
   }
   std::optional<StatFactorVital> TargetVital(
       StatFactorResource resource) override {
-    const auto* stats = StatsOf(target_);
+    const auto* stats = StatsOf(target_, resolution_);
     if (stats == nullptr) return std::nullopt;
     if (resource == StatFactorResource::kHp) {
       return StatFactorVital{stats->current_hp, stats->max_hp};
@@ -82,11 +78,11 @@ class LiveStatFactorWorld final : public StatFactorWorld {
     return StatFactorVital{stats->current_mp, stats->max_mp};
   }
   std::optional<std::uint16_t> WeaponPp() override {
-    const auto* stats = StatsOf(source_);
+    const auto* stats = StatsOf(source_, resolution_);
     return stats ? std::optional{stats->weapon.current_pp} : std::nullopt;
   }
   std::optional<std::uint16_t> ShieldPp() override {
-    const auto* stats = StatsOf(source_);
+    const auto* stats = StatsOf(source_, resolution_);
     return stats ? std::optional{stats->shield.current_pp} : std::nullopt;
   }
   std::optional<std::uint8_t> SelectedActionCost() override {
@@ -114,7 +110,7 @@ class LiveStatFactorWorld final : public StatFactorWorld {
   ActionDefinition* action_;
   const VS::Battle::HitResult* source_;
   const VS::Battle::HitResult* target_;
-  const ResolutionContext& resolution_;
+  ResolutionContext& resolution_;
 };
 }  // namespace
 

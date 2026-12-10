@@ -597,11 +597,9 @@ class LiveActorActionPlan final : public LiveFrameWorld<ActorActionPlanHost> {
     return true;
   }
   std::uint8_t ActorId() const override { return state_.actor_id; }
-  bool SnapshotStats() override {
-    return SnapshotLivePlanningActorStats(Frame(), workspace_.stats_snapshot);
-  }
-  void RestoreStats() noexcept override {
-    RestoreLivePlanningActorStats(Frame(), workspace_.stats_snapshot);
+  bool ValidateActors() override {
+    const auto actors = ReadPlanningStatsRows(Frame());
+    return actors && actors->retired == 0;
   }
   void ResetReadiness() noexcept override {
     auto* room = Frame().RoomForMutation();

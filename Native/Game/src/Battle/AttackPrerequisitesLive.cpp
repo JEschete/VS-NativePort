@@ -46,8 +46,9 @@ const VS::Battle::ActorStats* TargetStats(
 
 class LivePrerequisiteTarget final : public battle::PrerequisiteTarget {
  public:
-  explicit LivePrerequisiteTarget(const std::uint8_t* target_result_bytes)
-      : stats_(TargetStats(target_result_bytes)),
+  LivePrerequisiteTarget(const std::uint8_t* target_result_bytes,
+                         const VS::Battle::ActorStats* stats)
+      : stats_(stats),
         actor_(target_result_bytes != nullptr ? target_result_bytes[0] : -1) {}
 
   // The original reads the actor table entry and its stats unchecked; a
@@ -98,7 +99,8 @@ class LivePrerequisiteTarget final : public battle::PrerequisiteTarget {
 
 int RunRule(battle::PrerequisiteRule rule,
             const std::uint8_t* target_result_bytes) {
-  const LivePrerequisiteTarget target(target_result_bytes);
+  const LivePrerequisiteTarget target(target_result_bytes,
+                                      TargetStats(target_result_bytes));
   return rule(target) ? 1 : 0;
 }
 
@@ -132,13 +134,15 @@ bool CanCheckHit(const ActionDefinition* action,
 namespace VS::Battle {
 int LiveCheckActionHitPrerequisite(ActionDefinition* action,
                                    unsigned char* target_result_bytes,
-                                   int hit_number) {
+                                   int hit_number,
+                                   ResolutionContext& resolution) {
   if (!CanCheckHit(action, target_result_bytes, hit_number)) return 0;
   const HitPrerequisiteRequest request{
       hit_number,
       static_cast<int>(action->hits[hit_number].prerequisite_function_id),
       target_result_bytes[kImpactKindByte]};
-  const LivePrerequisiteTarget target(target_result_bytes);
+  const LivePrerequisiteTarget target(
+      target_result_bytes, resolution.StatsAt(target_result_bytes[0]));
   return CheckActionHitPrerequisite(request, target) ? 1 : 0;
 }
 }  // namespace VS::Battle

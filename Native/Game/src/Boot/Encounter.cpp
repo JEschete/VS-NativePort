@@ -453,7 +453,9 @@ std::expected<void, std::string> ApplyAdjustment(
   }
   VS::Battle::HitResult hit{};
   hit.target.target_actor = 0;
-  if (VS::Battle::QueueLiveApplicableStatusChanges(parameter, &hit) == 0) {
+  VS::Battle::ResolutionContext resolution{};
+  if (VS::Battle::QueueLiveApplicableStatusChanges(parameter, &hit,
+                                                   resolution) == 0) {
     return std::unexpected("STATUS ALREADY ACTIVE, BLOCKED OR IMMUNE");
   }
   // These original hit-result names are inverted: inflict_statuses cures;

@@ -360,27 +360,34 @@ TEST_CASE("Chain modifier refuses signed invalid limbs and missing target",
 
 TEST_CASE("Live attack gems use stats owner and ignore absent equipment IDs",
           "[hit-modifiers][F00339][live]") {
+  battle::ResolutionContext resolution{};
   LiveFixture f;
   const auto slot = GENERATE(0, 1, 2);
   f.stats.at(0).weapon.gems[slot].gem_effects = 1;
-  CHECK(battle::AttackLiveGemHitBonus(&f.action, &f.stats.at(0)) == 20);
+  CHECK(battle::AttackLiveGemHitBonus(&f.action, &f.stats.at(0), resolution) ==
+        20);
   f.actors.at(2).weapon_drawn = 2;
-  CHECK(battle::AttackLiveGemHitBonus(nullptr, &f.stats.at(0)) == 0);
+  CHECK(battle::AttackLiveGemHitBonus(nullptr, &f.stats.at(0), resolution) ==
+        0);
 }
 
 TEST_CASE(
     "Live defense gems stop before a fourth candidate and ignore equipment IDs",
     "[hit-modifiers][F00340][live]") {
+  battle::ResolutionContext resolution{};
   LiveFixture f;
   f.action.hits[1].effect_id = 17;
   // A fourth 0x30-stride gem probe would read the low byte of baseAgility.
   f.stats.at(1).shield.attributes.base_agility = 21;
-  CHECK(battle::DefenseLiveGemHitBonus(&f.action, &f.stats.at(1), 1) == 0);
+  CHECK(battle::DefenseLiveGemHitBonus(&f.action, &f.stats.at(1), 1,
+                                       resolution) == 0);
   f.stats.at(1).shield.gems[2].gem_effects = 21;
   f.stats.at(1).shield.gems[0].gem_effects = 5;
-  CHECK(battle::DefenseLiveGemHitBonus(&f.action, &f.stats.at(1), 1) == 40);
+  CHECK(battle::DefenseLiveGemHitBonus(&f.action, &f.stats.at(1), 1,
+                                       resolution) == 40);
   f.actors.at(2).weapon_drawn = 0;
-  CHECK(battle::DefenseLiveGemHitBonus(nullptr, &f.stats.at(1), -1) == 0);
+  CHECK(battle::DefenseLiveGemHitBonus(nullptr, &f.stats.at(1), -1,
+                                       resolution) == 0);
 }
 
 TEST_CASE("Live previous hit threshold ignores every callback argument",
@@ -469,6 +476,7 @@ TEST_CASE("Original hit table dispatches all four typed callbacks",
 
 TEST_CASE("Original gem helper symbols dispatch short-return bindings",
           "[hit-modifiers][F00339][F00340][live][module]") {
+  battle::ResolutionContext resolution{};
   LiveFixture f;
   const auto symbols = VS::Content::ModuleSymbols();
   const auto attack = VS::Content::ResolveModuleAddress(
@@ -481,7 +489,7 @@ TEST_CASE("Original gem helper symbols dispatch short-return bindings",
   f.stats.at(0).shield.gems[2].gem_effects = 6;
   f.action.type = 1;
   CHECK(reinterpret_cast<decltype(&battle::AttackLiveGemHitBonus)>(attack)(
-            &f.action, &f.stats.at(0)) == 20);
+            &f.action, &f.stats.at(0), resolution) == 20);
   CHECK(reinterpret_cast<decltype(&battle::DefenseLiveGemHitBonus)>(defense)(
-            &f.action, &f.stats.at(0), 1) == 20);
+            &f.action, &f.stats.at(0), 1, resolution) == 20);
 }

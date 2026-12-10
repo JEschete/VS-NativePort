@@ -35,11 +35,12 @@ VS::Battle::HitResult& HitOf(VS::Battle::HitResult* hit) {
   Require(hit != nullptr);
   return *hit;
 }
-VS::Battle::ActorStats* CaptureStats(VS::Battle::HitResult* hit) {
+VS::Battle::ActorStats* CaptureStats(VS::Battle::HitResult* hit,
+                                     ResolutionContext& resolution) {
   const auto slot = HitOf(hit).target.target_actor;
-  Require(slot < std::size(VS::Battle::actors) &&
-          VS::Battle::actors[slot] != nullptr);
-  return VS::Battle::actors[slot]->stats;
+  const auto* actor = resolution.ActorAt(slot);
+  Require(actor != nullptr);
+  return resolution.BindStats(actor->stats);
 }
 VS::Battle::ActorStats& StatsOf(VS::Battle::ActorStats* stats) {
   Require(stats != nullptr);
@@ -58,10 +59,12 @@ class LiveQueue final : public DamageRecoveryQueue {
         execute_(execute),
         resolution_(resolution) {}
   void CaptureDamageOwners() override {
-    source_stats_ = CaptureStats(source_);
+    source_stats_ = CaptureStats(source_, resolution_);
     CaptureTargetOwner();
   }
-  void CaptureTargetOwner() override { target_stats_ = CaptureStats(target_); }
+  void CaptureTargetOwner() override {
+    target_stats_ = CaptureStats(target_, resolution_);
+  }
   void ClearCriticalHit() override { VS::Battle::criticalHitOccurred = 0; }
   bool CriticalHit() override { return VS::Battle::criticalHitOccurred != 0; }
   std::int16_t Calculate() override {
@@ -127,10 +130,10 @@ class LiveQueue final : public DamageRecoveryQueue {
     return HitOf(target_).targets_position != 0;
   }
   void DistributeDamage(std::int16_t amount) override {
-    LiveDistributeHitLimbDamage(action_, target_, amount);
+    LiveDistributeHitLimbDamage(action_, target_, amount, resolution_);
   }
   void RecoverLimbs(std::int16_t amount) override {
-    LiveDistributeLimbRecovery(action_, target_, amount);
+    LiveDistributeLimbRecovery(action_, target_, amount, resolution_);
   }
   std::uint32_t TargetRemovalStatuses() override {
     const auto& stats = StatsOf(target_stats_);

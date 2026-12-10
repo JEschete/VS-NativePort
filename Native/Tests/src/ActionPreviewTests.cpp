@@ -44,6 +44,7 @@
 #include "Battle/HitChance.hpp"
 #include "Battle/HitModifiers.hpp"
 #include "Battle/HitModifiersLive.hpp"
+#include "Battle/StatFactorsLive.hpp"
 #include "Content/ModuleData.hpp"
 #include "Core/Random.hpp"
 #include "Core/RandomLive.hpp"
@@ -606,6 +607,24 @@ struct PreviewFixture {
     REQUIRE(VS::Battle::hitFunctions[7] == &b::LiveChainHitChance);
   }
 };
+
+// Captures battle actors 0 and 1, their poses and the action queue as the
+// AI frame capture does.
+void CapturePlanningFrame(VS::Battle::Ai::FrameContext& frame,
+                          PreviewFixture& f) {
+  frame.room_generation =
+      VS::Battle::Ai::CaptureLiveFrameContinuation().room_generation;
+  VS::Battle::Ai::FramePlanningActors captured{};
+  for (const std::uint8_t id : {0, 1}) {
+    captured.entries.at(id) = {
+        .binding = {.actor = &f.actors.at(id)},
+        .actor_id = id,
+        .skeleton = VS::Actors::SkeletonSnapshot::CaptureLive(id)};
+  }
+  captured.count = 2;
+  frame.planning_actors = captured;
+  frame.action_queue = b::CaptureLiveActionQueueInputs();
+}
 }  // namespace
 TEST_CASE("Nested compatibility previews preserve active resolution scratch",
           "[action-preview][resolution-context][issue-541]") {
@@ -635,6 +654,66 @@ TEST_CASE("Nested compatibility previews preserve active resolution scratch",
   CHECK(resolution.last_value == 0xFFFF8000U);
   CHECK(resolution.prerequisite == 31);
   CHECK(resolution.previous == 91);
+}
+
+TEST_CASE("Preview calculators and cost share owned aliased stats",
+          "[action-preview][resolution-stats][issue-541]") {
+  PreviewFixture f;
+  f.OriginalDefinitions();
+  f.SelfRoute(23);
+  f.actors[0].id = 0;
+  f.actors[1].id = 1;
+  f.actors[1].stats = &f.stats[0];
+  f.state.queue_index = 1;
+  auto& definition = b::actionDefinitions[23];
+  definition.type = b::kActionTypeSpell;
+  definition.cost = 7;
+  definition.hits[0].effect_id = 58;
+  definition.hits[0].stat_calculator_id = 26;
+  definition.hits[0].stat_factor = 3;
+  definition.hits[1] = {};
+  using StatsBytes = std::array<std::byte, sizeof(f.stats)>;
+  const auto before = std::bit_cast<StatsBytes>(f.stats);
+  b::statCalculators[26] =
+      +[](ActionDefinition* action, b::HitResult* source, b::HitResult* target,
+          int hit, int execute, b::ResolutionContext& active) -> std::int16_t {
+    auto* stats = active.StatsAt(source->target.target_actor);
+    REQUIRE(stats != nullptr);
+    stats->current_hp = 50;
+    stats->current_mp = 0;
+    const auto* alias = active.StatsAt(1);
+    REQUIRE(alias != nullptr);
+    CHECK(alias->current_hp == 50);
+    return b::LiveScaleSourceMissingHp(action, source, target, hit, execute,
+                                       active);
+  };
+  b::Ai::FrameContext frame;
+  CapturePlanningFrame(frame, f);
+  ActionRequestRecord result{};
+  const auto available =
+      GENERATE(false, true)
+          ? b::PreviewLiveActionAgainstLimb(frame, 23, 0, 1, 4, &result)
+          : b::PreviewLiveActionAgainstLimb(23, 0, 1, 4, &result);
+  CHECK(available == 0);
+  CHECK(result.primary_target.target.hp == 15);
+  CHECK((std::bit_cast<StatsBytes>(f.stats) == before));
+}
+
+TEST_CASE("Resolution stats preserve cached owners and follow rebound aliases",
+          "[action-preview][resolution-stats][issue-541]") {
+  PreviewFixture f;
+  b::ResolutionContext resolution{.preview = GENERATE(false, true)};
+  auto* cached = resolution.StatsAt(0);
+  REQUIRE(cached != nullptr);
+  cached->current_hp = 80;
+  f.actors[0].stats = &f.stats[1];
+  auto* rebound = resolution.StatsAt(0);
+  REQUIRE(rebound != nullptr);
+  rebound->current_hp = 25;
+  CHECK(cached->current_hp == 80);
+  CHECK(resolution.StatsAt(1) == rebound);
+  CHECK(f.stats[0].current_hp == (resolution.preview ? 100 : 80));
+  CHECK(f.stats[1].current_hp == (resolution.preview ? 100 : 25));
 }
 
 TEST_CASE(
@@ -734,26 +813,6 @@ TEST_CASE("Live previews preserve unused null stats and real no-resource cost",
                                          &result) == 0x01000000);
   CHECK(result.target_count == 0);
 }
-
-namespace {
-// Captures battle actors 0 and 1, their poses and the action queue as the
-// AI frame capture does.
-void CapturePlanningFrame(VS::Battle::Ai::FrameContext& frame,
-                          PreviewFixture& f) {
-  frame.room_generation =
-      VS::Battle::Ai::CaptureLiveFrameContinuation().room_generation;
-  VS::Battle::Ai::FramePlanningActors captured{};
-  for (const std::uint8_t id : {0, 1}) {
-    captured.entries.at(id) = {
-        .binding = {.actor = &f.actors.at(id)},
-        .actor_id = id,
-        .skeleton = VS::Actors::SkeletonSnapshot::CaptureLive(id)};
-  }
-  captured.count = 2;
-  frame.planning_actors = captured;
-  frame.action_queue = b::CaptureLiveActionQueueInputs();
-}
-}  // namespace
 
 TEST_CASE("Framed action previews resolve captured battle actors",
           "[action-preview][issue-57]") {

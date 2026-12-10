@@ -188,6 +188,7 @@ TEST_CASE("Status schema refuses missing duplicate and unsupported roles",
 TEST_CASE(
     "Status layer reaches live application expiry and repeated catalog load",
     "[status-catalog][live]") {
+  battle::ResolutionContext resolution{};
   Live live;
   live.catalog.Write(
       "catalog-layers.json",
@@ -197,7 +198,8 @@ TEST_CASE(
   live.catalog.Write("mods/status/catalogs/battle/status-timings.csv",
                      "id,status_updates\ntiming.attribute-modifiers,255\n");
   live.catalog.Open();
-  CHECK(battle::QueueLiveApplicableStatusChanges(5, &live.hit) == 0x40);
+  CHECK(battle::QueueLiveApplicableStatusChanges(5, &live.hit, resolution) ==
+        0x40);
   battle::InflictLiveActorStatuses(live.hit.remove_statuses, &live.stats);
   CHECK(live.stats.strength == 110);
   CHECK(live.stats.status_timers[0] == 255);

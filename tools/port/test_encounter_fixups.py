@@ -640,10 +640,8 @@ int func_800F9800(void) {
         source = (copy_to_native.REPO / r"Native\Game\src\Battle\Ai\PlanningWorkspace.cpp").read_text(
             encoding="utf-8")
         self.assertIn("std::array<int, kActionPlanPassCount> selected{};", source)
-        self.assertLess(source.index("selected{};"), source.index("if (!host.SnapshotStats())"))
-        # #57: the workspace owns the stats snapshot, so a refused capture refuses the plan instead of taking the
-        # original's failed-allocation enumeration.
-        self.assertIn('RefusePlan("Action plan requires its projected stats capture")', source)
+        self.assertLess(source.index("selected{};"), source.index("if (!host.ValidateActors())"))
+        self.assertIn('RefusePlan("Action plan requires its captured actor stats")', source)
         self.assertNotIn("host.Enumerate(0);", source)
         self.assertNotIn("F01716", copy_fixups.FIXES)
 
@@ -2414,7 +2412,7 @@ int func_800F9800(void) {
         self.assertIn("SelectLiveFallbackAction(&plan);", workspace)
         self.assertNotIn("Battle_Ai_SelectFallbackAction(", workspace)
 
-    def test_planning_stats_lifecycle_uses_owned_policies_and_workspace_snapshot(self):
+    def test_planning_stats_policies_are_not_the_preview_restore_mechanism(self):
         owned = self.owned_items()
         root = Path(__file__).resolve().parents[2]
         planning = (root / r"Native\Game\src\Battle\Ai\ActionPlanning.cpp").read_text(
@@ -2442,14 +2440,12 @@ int func_800F9800(void) {
                     copy_fixups.NATIVE_HELPER_HEADERS[live],
                     r"Native\Game\include\Battle\Ai\PlanningPrimitivesLive.hpp",
                 )
-                self.assertIn(
-                    f"{operation}LivePlanningActorStats(Frame(), workspace_.stats_snapshot)", host)
+                self.assertNotIn(f"{operation}LivePlanningActorStats(", host)
                 self.assertNotIn(f"Battle_Ai_{operation}PlanningActorStats", planning + header)
-        # #57: each planning workspace owns its typed snapshot; no game-heap block or session reset hook remains.
         workspace = (root / r"Native\Game\include\Battle\Ai\PlanningWorkspaceLive.hpp").read_text(
             encoding="utf-8"
         )
-        self.assertIn("std::optional<PlanningStatsSnapshot> stats_snapshot;", workspace)
+        self.assertNotIn("stats_snapshot", workspace)
         reset = (root / r"Native\Game\src\Battle\Ai\RoomState.cpp").read_text(
             encoding="utf-8"
         )

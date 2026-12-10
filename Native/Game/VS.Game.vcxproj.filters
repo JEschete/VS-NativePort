@@ -924,6 +924,9 @@
     <ClCompile Include="src\Battle\LearningLive.cpp">
       <Filter>src\Battle</Filter>
     </ClCompile>
+    <ClCompile Include="src\Battle\ResolutionContext.cpp">
+      <Filter>src\Battle</Filter>
+    </ClCompile>
     <ClCompile Include="src\Battle\RewardFlow.cpp">
       <Filter>src\Battle</Filter>
     </ClCompile>

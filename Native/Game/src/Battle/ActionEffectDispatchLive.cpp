@@ -45,16 +45,17 @@ VS::Battle::Actor& ActorOf(const VS::Battle::HitResult& hit) {
           VS::Battle::actors[slot] != nullptr);
   return *VS::Battle::actors[slot];
 }
-VS::Battle::ActorStats& StatsOf(const VS::Battle::HitResult& hit) {
-  auto* stats = ActorOf(hit).stats;
+VS::Battle::ActorStats& StatsOf(const VS::Battle::HitResult& hit,
+                                ResolutionContext& resolution) {
+  auto* stats = resolution.StatsAt(hit.target.target_actor);
   Require(stats != nullptr);
   return *stats;
 }
 
 class LiveInjuryQueue final : public LimbInjuryQueue {
  public:
-  explicit LiveInjuryQueue(VS::Battle::HitResult& hit)
-      : hit_(hit), stats_(StatsOf(hit)) {}
+  LiveInjuryQueue(VS::Battle::HitResult& hit, ResolutionContext& resolution)
+      : hit_(hit), stats_(StatsOf(hit, resolution)), resolution_(resolution) {}
   std::uint8_t MobilityLimb(std::size_t index) override {
     return index == 0 ? stats_.mobility_limb0 : stats_.mobility_limb1;
   }
@@ -80,15 +81,16 @@ class LiveInjuryQueue final : public LimbInjuryQueue {
   }
   void QueueStatus(std::uint8_t rule, bool remove) override {
     if (remove) {
-      QueueLiveStatusRemovalMask(rule, &hit_);
+      QueueLiveStatusRemovalMask(rule, &hit_, resolution_);
     } else {
-      QueueLiveApplicableStatusChanges(rule, &hit_);
+      QueueLiveApplicableStatusChanges(rule, &hit_, resolution_);
     }
   }
 
  private:
   VS::Battle::HitResult& hit_;
   VS::Battle::ActorStats& stats_;
+  ResolutionContext& resolution_;
 };
 
 class LiveEffectWorld final : public ActionEffectWorld {
@@ -104,9 +106,11 @@ class LiveEffectWorld final : public ActionEffectWorld {
         target_(target),
         resolution_(resolution) {}
   bool TargetPosition() override { return target_.targets_position != 0; }
-  std::uint8_t TargetActorId() override { return StatsOf(target_).actor_id; }
+  std::uint8_t TargetActorId() override {
+    return StatsOf(target_, resolution_).actor_id;
+  }
   std::uint32_t TargetStatuses() override {
-    return std::bit_cast<std::uint32_t>(StatsOf(target_).statuses);
+    return std::bit_cast<std::uint32_t>(StatsOf(target_, resolution_).statuses);
   }
   std::uint8_t ActionType() override {
     Require(action_ != nullptr);
@@ -138,7 +142,9 @@ class LiveEffectWorld final : public ActionEffectWorld {
   std::uint8_t SourceSlot() override {
     return HitOf(source_).target.target_actor;
   }
-  std::int16_t TargetHp() override { return StatsOf(target_).current_hp; }
+  std::int16_t TargetHp() override {
+    return StatsOf(target_, resolution_).current_hp;
+  }
   std::int16_t PendingHp() override { return target_.target.hp; }
   std::uint8_t TargetSlot() override { return target_.target.target_actor; }
   bool KillCounted() override { return ActorOf(target_).kill_counted != 0; }
@@ -177,8 +183,9 @@ static_assert(std::is_same_v<decltype(&ApplyLiveActionHitEffect), Mediator>);
 }  // namespace
 
 // decomp: func_80085008 (src/BATTLE/BATTLE.PRG/146C.c:12767).
-void DeriveLiveLimbInjuryStatuses(VS::Battle::HitResult* hit) {
-  LiveInjuryQueue queue(HitOf(hit));
+void DeriveLiveLimbInjuryStatuses(VS::Battle::HitResult* hit,
+                                  ResolutionContext& resolution) {
+  LiveInjuryQueue queue(HitOf(hit), resolution);
   DeriveLimbInjuryStatuses(queue);
 }
 // decomp: func_80085390 (src/BATTLE/BATTLE.PRG/146C.c:12849).

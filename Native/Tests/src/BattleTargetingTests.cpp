@@ -458,6 +458,7 @@ TEST_CASE("Attack prerequisite slots refuse an absent target actor",
 
 TEST_CASE("Live hit prerequisite reads the action hit and impact byte",
           "[battle][battle-targeting]") {
+  battle::ResolutionContext resolution{};
   LiveActor live;
   const ScopedOverride<VS::Battle::Actor*> slot(VS::Battle::actors[3],
                                                 live.actor.get());
@@ -467,29 +468,39 @@ TEST_CASE("Live hit prerequisite reads the action hit and impact byte",
   action.hits[1].prerequisite_function_id = 1;
   std::array<std::uint8_t, 4> bytes{3, 0, 0, 4};
   live.stats->enemy_class = battle::kUndeadEnemyClass;
-  CHECK(battle::LiveCheckActionHitPrerequisite(&action, bytes.data(), 0) == 1);
+  CHECK(battle::LiveCheckActionHitPrerequisite(&action, bytes.data(), 0,
+                                               resolution) == 1);
   live.stats->enemy_class = 1;
-  CHECK(battle::LiveCheckActionHitPrerequisite(&action, bytes.data(), 0) == 0);
-  CHECK(battle::LiveCheckActionHitPrerequisite(&action, bytes.data(), 1) == 0);
+  CHECK(battle::LiveCheckActionHitPrerequisite(&action, bytes.data(), 0,
+                                               resolution) == 0);
+  CHECK(battle::LiveCheckActionHitPrerequisite(&action, bytes.data(), 1,
+                                               resolution) == 0);
   bytes[3] = 2;
-  CHECK(battle::LiveCheckActionHitPrerequisite(&action, bytes.data(), 1) == 1);
+  CHECK(battle::LiveCheckActionHitPrerequisite(&action, bytes.data(), 1,
+                                               resolution) == 1);
 }
 
 TEST_CASE("Live hit prerequisite refuses missing or unknown inputs",
           "[battle][battle-targeting]") {
+  battle::ResolutionContext resolution{};
   const BattleLog log;
   ActionDefinition action{};
   action.id = 77;
   std::array<std::uint8_t, 4> bytes{};
-  CHECK(battle::LiveCheckActionHitPrerequisite(nullptr, bytes.data(), 0) == 0);
+  CHECK(battle::LiveCheckActionHitPrerequisite(nullptr, bytes.data(), 0,
+                                               resolution) == 0);
   CHECK(log.Saw("hit prerequisite without an action"));
-  CHECK(battle::LiveCheckActionHitPrerequisite(&action, nullptr, 0) == 0);
+  CHECK(battle::LiveCheckActionHitPrerequisite(&action, nullptr, 0,
+                                               resolution) == 0);
   CHECK(log.Saw("hit prerequisite without a target result"));
-  CHECK(battle::LiveCheckActionHitPrerequisite(&action, bytes.data(), 2) == 0);
+  CHECK(battle::LiveCheckActionHitPrerequisite(&action, bytes.data(), 2,
+                                               resolution) == 0);
   CHECK(log.Saw("hit prerequisite for hit=2 of action=77"));
-  CHECK(battle::LiveCheckActionHitPrerequisite(&action, bytes.data(), -1) == 0);
+  CHECK(battle::LiveCheckActionHitPrerequisite(&action, bytes.data(), -1,
+                                               resolution) == 0);
   action.hits[0].prerequisite_function_id = 45;
-  CHECK(battle::LiveCheckActionHitPrerequisite(&action, bytes.data(), 0) == 0);
+  CHECK(battle::LiveCheckActionHitPrerequisite(&action, bytes.data(), 0,
+                                               resolution) == 0);
   CHECK(log.Saw("unknown hit prerequisite rule=45 of action=77"));
 }
 

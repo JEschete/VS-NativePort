@@ -4,7 +4,7 @@
 
 Branch: `work/shp-production`. It is intentionally unmerged; the owner will
 authorize merging separately. CI-verified revision:
-`30c6cf41028ddca57fea0eebf282187e6dcf914c`.
+`0e9952fc92ce7fbf24b85a38f59a68ba5c74f110`.
 
 Boot/title flags are session-owned and clear-save offers own immutable
 committed inputs. [#557](https://github.com/JEschete/VS-NativePort/issues/557#issuecomment-7576575387)
@@ -23,16 +23,19 @@ their remaining acceptance limits are below.
 
 ## Work in progress
 
-The [#541 scratch checkpoint](https://github.com/JEschete/VS-NativePort/issues/541#issuecomment-7577507172)
-is CI-verified. Hit/stat/effect dispatch passes resolution-owned scratch and no
-longer exports the three shared values.
+The [#541 captured-input checkpoint](https://github.com/JEschete/VS-NativePort/issues/541#issuecomment-7578578669)
+is CI-verified. Hit/stat/effect dispatch shares resolution-owned scratch and
+captured queue/selection values rather than the retired globals or live selection.
 
-The next slice captures queue and selected-action amounts, effect, affinity,
-type and cost once, sharing them through preview, resolution and calculators.
-Framed previews remain stable after live selection changes or disappears;
-unused invalid selected definitions retain their lazy validation. This slice
-is locally verified and pending exact-revision CI. Preview actors still borrow
-live stats and the planner's stats restore remains.
+The current slice binds preview stats to per-resolution copies shared by
+prerequisites, calculators, effects, injuries and cost. Binding remains lazy;
+aliases and callback-rebound owners stay coherent. Real execution borrows live
+owners. The planner no longer captures or restores live stats, while keeping
+captured-actor validation, owned projection and readiness cleanup. Focused Debug
+and Release tests, source quality and scoped tidy pass. Full regression, extended
+prologue comparisons and exact-revision CI remain to be verified. Explicit
+historical snapshot/copy helpers remain native policies, but are no longer the
+planner's isolation mechanism.
 
 The [#556 assessment](https://github.com/JEschete/VS-NativePort/issues/556#issuecomment-7576637792)
 found that `FrameDrawList` still depends on ordering-table links and `PageSpace`.
@@ -41,10 +44,9 @@ native render-target/material submission path is prerequisite work.
 
 ## Next step
 
-Confirm the captured-input checkpoint's CI, then bind preview actors to owned
-stats. Preserve explicit carry-over and frame captures.
-#541 closure requires its full Debug/Release regression and full-prologue combat
-evidence, not just scratch ownership.
+Finish the preview-stats slice's remaining validation and publish it. Close #541
+only after its full regression and controller-driven full-prologue combat
+evidence pass, with unchanged damage and successful exact-revision CI.
 
 The separate `easy/closures` branch contains #558 and is not an ancestor here.
 This branch's Continue picker starts on slot 1, so its ending route retains

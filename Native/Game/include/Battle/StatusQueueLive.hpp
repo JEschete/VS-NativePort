@@ -10,8 +10,10 @@ struct HitResult;
 }  // namespace VS::Battle
 
 namespace VS::Battle {
-int QueueLiveApplicableStatusChanges(int status_id, VS::Battle::HitResult* hit);
-int QueueLiveStatusRemovalMask(int status_id, VS::Battle::HitResult* hit);
+int QueueLiveApplicableStatusChanges(int status_id, VS::Battle::HitResult* hit,
+                                     ResolutionContext& resolution);
+int QueueLiveStatusRemovalMask(int status_id, VS::Battle::HitResult* hit,
+                               ResolutionContext& resolution);
 // Action-effect mediators are void callbacks; incidental MIPS v0 values
 // belong only to the differential projection, not this production contract.
 void QueueLiveStrengthDown(VS::Battle::ActionDefinition*,

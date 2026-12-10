@@ -69,27 +69,22 @@ std::optional<ActionPoint> PointOf(
                      .z = static_cast<std::int16_t>(point->z),
                      .tag = 0};
 }
-VS::Battle::Actor* ActorAt(int slot) {
-  return slot >= 0 &&
-                 static_cast<std::size_t>(slot) < std::size(VS::Battle::actors)
-             ? VS::Battle::actors[slot]
-             : nullptr;
-}
 void ResolveLiveCompatibilityActionTargetsInContext(
     int action, ActionRequestRecord* result, ActionRequestRecord* source,
     int execute, const VS::Battle::Ai::FrameContext* frame,
     ResolutionContext& resolution);
 ResolutionContext CaptureResolution(
-    const VS::Battle::Ai::FrameContext* frame = nullptr) {
+    bool preview, const VS::Battle::Ai::FrameContext* frame = nullptr) {
   if (frame == nullptr) {
-    return {.action_queue = CaptureLiveActionQueueInputs()};
+    return {.action_queue = CaptureLiveActionQueueInputs(), .preview = preview};
   }
   if (!frame->action_queue) {
     Core::Debugf("battle", "Framed action preview has no queue capture: %s",
                  frame->action_queue.error().c_str());
-    return {};
+    return {.frame = frame, .preview = preview};
   }
-  return {.action_queue = *frame->action_queue};
+  return {
+      .action_queue = *frame->action_queue, .frame = frame, .preview = preview};
 }
 struct LiveActor final : ResolutionActor {
   explicit LiveActor(VS::Battle::ActorStats& value) : stats(value) {}
@@ -165,12 +160,12 @@ class LiveWorld final : public ActionPreviewWorld {
   std::optional<ResolutionActor*> Actor(int slot) override {
     auto* actor = BoundActor(slot);
     if (actor == nullptr) return std::nullopt;
-    if (actor->stats == nullptr) return nullptr;
+    auto* stats = resolution_.BindStats(actor->stats);
+    if (stats == nullptr) return nullptr;
     for (auto& owner : owners_) {
-      if (&owner->stats == actor->stats) return owner.get();
+      if (&owner->stats == stats) return owner.get();
     }
-    return owners_.emplace_back(std::make_unique<LiveActor>(*actor->stats))
-        .get();
+    return owners_.emplace_back(std::make_unique<LiveActor>(*stats)).get();
   }
   std::optional<std::uint32_t> WeaponDrawn(int slot) override {
     const auto* actor = BoundActor(slot);
@@ -271,7 +266,7 @@ class LiveWorld final : public ActionPreviewWorld {
     auto& owner = static_cast<LiveDefinition&>(definition);
     return static_cast<std::uint32_t>(LiveCheckActionHitPrerequisite(
         &owner.definition, reinterpret_cast<unsigned char*>(LiveHit(target)),
-        hit));
+        hit, resolution_));
   }
   std::uint32_t Roll(ResolutionDefinition& definition, ActionHit& source,
                      ActionHit& target, int hit, int execute) override {
@@ -290,7 +285,7 @@ class LiveWorld final : public ActionPreviewWorld {
   }
   void Injuries(ActionHit& target) override {
     Callback callback(*this);
-    DeriveLiveLimbInjuryStatuses(LiveHit(target));
+    DeriveLiveLimbInjuryStatuses(LiveHit(target), resolution_);
   }
   bool Recovery(std::uint32_t action, ResolutionActor& actor) override {
     Callback callback(*this);
@@ -344,10 +339,8 @@ class LiveWorld final : public ActionPreviewWorld {
   }
 
  private:
-  VS::Battle::Actor* BoundActor(int slot) const {
-    return frame_ != nullptr
-               ? VS::Battle::Ai::ResolveLiveFramePlanningActor(*frame_, slot)
-               : ActorAt(slot);
+  const VS::Battle::Actor* BoundActor(int slot) const {
+    return resolution_.ActorAt(slot);
   }
   const Actors::SkeletonSnapshot* FrameSkeleton(int slot) const {
     return VS::Battle::Ai::ResolveLiveFramePlanningSkeleton(*frame_, slot);
@@ -465,7 +458,7 @@ void ResolveLiveCompatibilityActionTargets(int action,
                                            ActionRequestRecord* result,
                                            ActionRequestRecord* source,
                                            int execute) {
-  auto resolution = CaptureResolution();
+  auto resolution = CaptureResolution(execute == 0);
   ResolveLiveCompatibilityActionTargetsInContext(action, result, source,
                                                  execute, nullptr, resolution);
 }
@@ -473,7 +466,7 @@ void ResolveLiveCompatibilityActionTargets(int action,
 int PreviewLiveActionAgainstLimb(int action, int source, int target, int limb,
                                  void* result) {
   if (result == nullptr) Refuse();
-  auto resolution = CaptureResolution();
+  auto resolution = CaptureResolution(true);
   LiveWorld world(resolution);
   world.preview_result = static_cast<ActionRequestRecord*>(result);
   ActionRequest output{};
@@ -485,7 +478,7 @@ int PreviewLiveActionAgainstLimb(const VS::Battle::Ai::FrameContext& frame,
                                  int action, int source, int target, int limb,
                                  void* result) {
   if (result == nullptr) Refuse();
-  auto resolution = CaptureResolution(&frame);
+  auto resolution = CaptureResolution(true, &frame);
   LiveWorld world(resolution, &frame);
   world.preview_result = static_cast<ActionRequestRecord*>(result);
   ActionRequest output{};
@@ -499,7 +492,7 @@ int PreviewLiveActionAgainstActor(int action, int source, int target, int limb,
                                   SVECTOR* target_position,
                                   ActionRequestRecord* result) {
   if (result == nullptr) Refuse();
-  auto resolution = CaptureResolution();
+  auto resolution = CaptureResolution(true);
   LiveWorld world(resolution);
   world.preview_result = result;
   world.source_position = source_position;
@@ -515,7 +508,7 @@ int PreviewLiveActionAgainstActor(const VS::Battle::Ai::FrameContext& frame,
                                   SVECTOR* target_position,
                                   ActionRequestRecord* result) {
   if (result == nullptr) Refuse();
-  auto resolution = CaptureResolution(&frame);
+  auto resolution = CaptureResolution(true, &frame);
   LiveWorld world(resolution, &frame);
   world.preview_result = result;
   world.source_position = source_position;

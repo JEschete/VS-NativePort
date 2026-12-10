@@ -114,8 +114,10 @@ struct ConditionFixture {
   }
 
   bool Apply(int effect) {
+    VS::Battle::ResolutionContext resolution{};
     VS::Battle::HitResult hit{};
-    if (VS::Battle::QueueLiveApplicableStatusChanges(effect, &hit) == 0) {
+    if (VS::Battle::QueueLiveApplicableStatusChanges(effect, &hit,
+                                                     resolution) == 0) {
       return false;
     }
     VS::Battle::RemoveLiveActorStatuses(hit.inflict_statuses, &stats);
@@ -124,8 +126,10 @@ struct ConditionFixture {
   }
 
   void Cure(int effect) {
+    VS::Battle::ResolutionContext resolution{};
     VS::Battle::HitResult hit{};
-    REQUIRE(VS::Battle::QueueLiveStatusRemovalMask(effect, &hit) != 0);
+    REQUIRE(VS::Battle::QueueLiveStatusRemovalMask(effect, &hit, resolution) !=
+            0);
     VS::Battle::RemoveLiveActorStatuses(hit.inflict_statuses, &stats);
   }
 

@@ -35,17 +35,14 @@ bool RefusePlan(const char* reason) {
 
 bool ValidPlanCount(int count) { return count >= 0 && count <= kPlanCapacity; }
 
-class ProjectedStatsScope {
+class PlanningReadinessScope {
  public:
-  explicit ProjectedStatsScope(ActorActionPlanHost& host) : host_(host) {}
-  ProjectedStatsScope(const ProjectedStatsScope&) = delete;
-  ProjectedStatsScope& operator=(const ProjectedStatsScope&) = delete;
-  ProjectedStatsScope(ProjectedStatsScope&&) = delete;
-  ProjectedStatsScope& operator=(ProjectedStatsScope&&) = delete;
-  ~ProjectedStatsScope() {
-    host_.RestoreStats();
-    host_.ResetReadiness();
-  }
+  explicit PlanningReadinessScope(ActorActionPlanHost& host) : host_(host) {}
+  PlanningReadinessScope(const PlanningReadinessScope&) = delete;
+  PlanningReadinessScope& operator=(const PlanningReadinessScope&) = delete;
+  PlanningReadinessScope(PlanningReadinessScope&&) = delete;
+  PlanningReadinessScope& operator=(PlanningReadinessScope&&) = delete;
+  ~PlanningReadinessScope() { host_.ResetReadiness(); }
 
  private:
   ActorActionPlanHost& host_;
@@ -129,7 +126,7 @@ bool MergePlanningPasses(
 
 bool BuildProjectedPlan(ActorActionPlanHost& host,
                         std::array<int, kActionPlanPassCount>& selected) {
-  ProjectedStatsScope restore(host);
+  PlanningReadinessScope readiness(host);
   const auto timing = host.Timing();
   if (!timing) return RefusePlan("Action plan requires readable timing");
   const int minimum = static_cast<int>(std::max<unsigned>(
@@ -239,9 +236,8 @@ std::optional<bool> CompletedTargetsEndMemory(CompletedActionPlanHost& host) {
 }
 }  // namespace
 
-// func_800DE3E4 (74088.c:1319), 800DE3E4-800DEB0C. The original enumerated
-// unprojected when its heap snapshot allocation failed; the workspace owns the
-// snapshot, so a refused capture means invalid actor rows and refuses the plan.
+// func_800DE3E4 (74088.c:1319), 800DE3E4-800DEB0C. Projection and preview
+// stats are owned; invalid captured actors still refuse the plan.
 bool BuildActorActionPlan(ActorActionPlanHost& host) {
   host.ResetFallbackCache();
   if (!host.ClearConfiguredExclusions()) {
@@ -251,8 +247,8 @@ bool BuildActorActionPlan(ActorActionPlanHost& host) {
   list.SetCount(0);
   if (host.ActorId() == 0) return true;
   std::array<int, kActionPlanPassCount> selected{};
-  if (!host.SnapshotStats()) {
-    return RefusePlan("Action plan requires its projected stats capture");
+  if (!host.ValidateActors()) {
+    return RefusePlan("Action plan requires its captured actor stats");
   }
   if (!BuildProjectedPlan(host, selected)) return false;
   if (!ValidPlanCount(list.Count())) {

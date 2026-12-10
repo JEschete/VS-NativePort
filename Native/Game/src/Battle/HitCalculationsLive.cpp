@@ -35,18 +35,11 @@ T Checked(std::optional<T> result) {
   if (!result) Refuse();
   return result.value();
 }
-VS::Battle::ActorStats* StatsAt(std::uint8_t slot) {
-  if (slot >= std::size(VS::Battle::actors) ||
-      VS::Battle::actors[slot] == nullptr) {
-    return nullptr;
-  }
-  return VS::Battle::actors[slot]->stats;
-}
-
 class LiveAttributeAccess final : public HitAttributeAccess {
  public:
-  LiveAttributeAccess(VS::Battle::ActorStats& owner, ActionDefinition* action)
-      : owner_(owner), action_(action) {}
+  LiveAttributeAccess(VS::Battle::ActorStats& owner, ActionDefinition* action,
+                      ResolutionContext& resolution)
+      : owner_(owner), action_(action), resolution_(resolution) {}
   HitAttributeStats Read() override {
     HitAttributeStats result;
     result.actor_id = owner_.actor_id;
@@ -73,30 +66,31 @@ class LiveAttributeAccess final : public HitAttributeAccess {
     return result;
   }
   std::optional<std::int16_t> AttackBonus() override {
-    return AttackLiveGemHitBonus(action_, &owner_);
+    return AttackLiveGemHitBonus(action_, &owner_, resolution_);
   }
   std::optional<std::int16_t> DefenseBonus(int hit) override {
-    return DefenseLiveGemHitBonus(action_, &owner_, hit);
+    return DefenseLiveGemHitBonus(action_, &owner_, hit, resolution_);
   }
 
  private:
   VS::Battle::ActorStats& owner_;
   ActionDefinition* action_;
+  ResolutionContext& resolution_;
 };
 class LiveAttributeWorld final : public HitAttributeWorld {
  public:
-  explicit LiveAttributeWorld(ActionDefinition* action) : action_(action) {}
+  LiveAttributeWorld(ActionDefinition* action, ResolutionContext& resolution)
+      : action_(action), resolution_(resolution) {}
   HitAttributeAccess* Stats(std::uint8_t slot) override {
-    auto* owner = StatsAt(slot);
+    auto* owner = resolution_.StatsAt(slot);
     if (owner == nullptr || count_ >= stats_.size()) return nullptr;
-    return &stats_.at(count_++).emplace(*owner, action_);
+    return &stats_.at(count_++).emplace(*owner, action_, resolution_);
   }
   std::optional<std::uint32_t> WeaponDrawn(std::uint8_t slot) override {
-    if (slot >= std::size(VS::Battle::actors) ||
-        VS::Battle::actors[slot] == nullptr) {
-      return std::nullopt;
-    }
-    return std::bit_cast<std::uint32_t>(VS::Battle::actors[slot]->weapon_drawn);
+    const auto* actor = resolution_.ActorAt(slot);
+    return actor ? std::optional{std::bit_cast<std::uint32_t>(
+                       actor->weapon_drawn)}
+                 : std::nullopt;
   }
   std::optional<std::uint8_t> Cost() override {
     return action_ ? std::optional{action_->cost} : std::nullopt;
@@ -107,6 +101,7 @@ class LiveAttributeWorld final : public HitAttributeWorld {
 
  private:
   ActionDefinition* action_;
+  ResolutionContext& resolution_;
   std::array<std::optional<LiveAttributeAccess>, 2> stats_{};
   std::size_t count_{};
 };
@@ -121,8 +116,9 @@ std::optional<HitModifierTarget> AttributeHit(
 using AttributeCalculator = decltype(&AgilityHitChance);
 int CalculateAttributes(AttributeCalculator calculate, ActionDefinition* action,
                         VS::Battle::HitResult* source,
-                        VS::Battle::HitResult* target, int hit, int variance) {
-  LiveAttributeWorld world(action);
+                        VS::Battle::HitResult* target, int hit, int variance,
+                        ResolutionContext& resolution) {
+  LiveAttributeWorld world(action, resolution);
   const auto from = AttributeHit(source);
   const auto to = AttributeHit(target);
   return Checked(calculate(from ? &from.value() : nullptr,
@@ -150,7 +146,7 @@ class LiveCalculationWorld final : public ActionCalculationWorld {
     return ReadTarget(source_);
   }
   std::optional<CalculationActor> Actor(std::uint8_t slot) override {
-    const auto* stats = StatsAt(slot);
+    const auto* stats = resolution_.StatsAt(slot);
     if (stats == nullptr) return std::nullopt;
     return CalculationActor{stats->actor_id, stats->statuses};
   }
@@ -206,28 +202,28 @@ class LiveCalculationWorld final : public ActionCalculationWorld {
 int LiveAgilityHitChance(ActionDefinition* action,
                          VS::Battle::HitResult* source,
                          VS::Battle::HitResult* target, int hit, int variance,
-                         VS::Battle::ResolutionContext&) {
+                         VS::Battle::ResolutionContext& resolution) {
   return CalculateAttributes(AgilityHitChance, action, source, target, hit,
-                             variance);
+                             variance, resolution);
 }
 // decomp: getIntelligenceDifference (src/BATTLE/BATTLE.PRG/146C.c:9927; was
 // _getIntelligenceDifference).
 int LiveIntelligenceHitChance(ActionDefinition* action,
                               VS::Battle::HitResult* source,
                               VS::Battle::HitResult* target, int hit,
-                              int variance, VS::Battle::ResolutionContext&) {
+                              int variance,
+                              VS::Battle::ResolutionContext& resolution) {
   return CalculateAttributes(IntelligenceHitChance, action, source, target, hit,
-                             variance);
+                             variance, resolution);
 }
 // decomp: getAgilityDifference2 (src/BATTLE/BATTLE.PRG/146C.c:9978; was
 // _getAgilityDifference2).
-int LiveCostAdjustedAgilityHitChance(ActionDefinition* action,
-                                     VS::Battle::HitResult* source,
-                                     VS::Battle::HitResult* target, int hit,
-                                     int variance,
-                                     VS::Battle::ResolutionContext&) {
+int LiveCostAdjustedAgilityHitChance(
+    ActionDefinition* action, VS::Battle::HitResult* source,
+    VS::Battle::HitResult* target, int hit, int variance,
+    VS::Battle::ResolutionContext& resolution) {
   return CalculateAttributes(CostAdjustedAgilityHitChance, action, source,
-                             target, hit, variance);
+                             target, hit, variance, resolution);
 }
 // decomp: doesAttackHit (src/BATTLE/BATTLE.PRG/146C.c:10059; was
 // _doesAttackHit).

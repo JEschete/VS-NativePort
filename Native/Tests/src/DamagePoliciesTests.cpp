@@ -34,6 +34,7 @@ std::int16_t LowHalf(int value) {
   return std::bit_cast<std::int16_t>(static_cast<std::uint16_t>(value));
 }
 struct Fixture {
+  b::ResolutionContext resolution{};
   decltype(VS::Battle::actors) saved = VS::Battle::actors;
   Loss saved_loss = VS::Battle::limbArmorDpLoss;
   decltype(VS::Battle::statCalculators) saved_callbacks =
@@ -212,7 +213,7 @@ TEST_CASE("F00396 live unused stats stay null and neighboring DP stays intact",
   const bool selected =
       category == 6 || category == 8 || category == 11 || category == 12;
   f.hit.target.target_limb = selected ? 5 : -128;
-  b::LiveDistributeHitLimbDamage(&f.action, &f.hit, 2);
+  b::LiveDistributeHitLimbDamage(&f.action, &f.hit, 2, f.resolution);
   for (int i = 0; i < 6; ++i) {
     CHECK(f.hit.limbs[i].packed ==
           (selected && i == 5 ? 0xCAFE8001U : 0xCAFE7FFFU));
@@ -230,7 +231,7 @@ TEST_CASE("F00396 live splash selects each unsigned row ignoring position",
   f.action.category = 14;
   f.hit.target.target_limb = static_cast<signed char>(limb);
   f.stats.dp_splash[limb][2] = static_cast<char>(255);
-  b::LiveDistributeHitLimbDamage(&f.action, &f.hit, 32767);
+  b::LiveDistributeHitLimbDamage(&f.action, &f.hit, 32767, f.resolution);
   CHECK(VS::Battle::limbArmorDpLoss[2] == 18019);
   CHECK(f.hit.limbs[2].packed == 0xCAFEC662U);
   CHECK(VS::Battle::limbArmorDpLoss[7] == 207);
@@ -242,7 +243,7 @@ TEST_CASE("F00396 live even shares count signed maxima and ignore limb",
   f.hit.target.target_limb = -128;
   f.stats.limbs[0].max_hp = -100;
   f.stats.limbs[4].max_hp = 100;
-  b::LiveDistributeHitLimbDamage(&f.action, &f.hit, 101);
+  b::LiveDistributeHitLimbDamage(&f.action, &f.hit, 101, f.resolution);
   CHECK(VS::Battle::limbArmorDpLoss[0] == 50);
   CHECK(VS::Battle::limbArmorDpLoss[4] == 50);
   CHECK(VS::Battle::limbArmorDpLoss[2] == 0);
@@ -250,7 +251,7 @@ TEST_CASE("F00396 live even shares count signed maxima and ignore limb",
   CHECK(f.hit.limbs[2].packed == 0xCAFE7FFFU);
   f.stats.limbs[0].max_hp = 0;
   f.stats.limbs[4].max_hp = 0;
-  b::LiveDistributeHitLimbDamage(&f.action, &f.hit, 101);
+  b::LiveDistributeHitLimbDamage(&f.action, &f.hit, 101, f.resolution);
   CHECK(VS::Battle::limbArmorDpLoss[0] == 0);
   CHECK(f.hit.limbs[0].packed == 0xCAFE8031U);
 }
@@ -301,7 +302,7 @@ TEST_CASE("F00397 live ignores action and preserves inactive hit neighbors",
   f.hit.target.target_limb = -128;
   f.stats.limbs[2].max_hp = 100;
   f.stats.limbs[2].hp = 50;
-  b::LiveDistributeLimbRecovery(nullptr, &f.hit, 32767);
+  b::LiveDistributeLimbRecovery(nullptr, &f.hit, 32767, f.resolution);
   CHECK(VS::Battle::limbArmorDpLoss[2] == 32767);
   CHECK(VS::Battle::limbArmorDpLoss[0] == 200);
   CHECK(VS::Battle::limbArmorDpLoss[7] == 207);
@@ -320,7 +321,7 @@ TEST_CASE("F00396 equipment wear consumes only the current first six DP losses",
   for (auto& limb : f.stats.limbs) limb.armor.current_dp = 500;
   f.action.category = 6;
   f.hit.target.target_limb = 2;
-  b::LiveDistributeHitLimbDamage(&f.action, &f.hit, 100);
+  b::LiveDistributeHitLimbDamage(&f.action, &f.hit, 100, f.resolution);
   VS::Items::ConsumeLiveHitEquipmentDp(&f.action, &f.stats, &f.stats, 100);
   CHECK(f.stats.weapon.current_dp == 900);
   CHECK(f.stats.shield.current_dp == 400);
@@ -337,9 +338,9 @@ TEST_CASE(
   for (auto& limb : f.stats.limbs) limb.armor.current_dp = 500;
   f.action.category = 6;
   f.hit.target.target_limb = 2;
-  b::LiveDistributeHitLimbDamage(&f.action, &f.hit, 100);
+  b::LiveDistributeHitLimbDamage(&f.action, &f.hit, 100, f.resolution);
   f.stats.limbs[0].max_hp = 100;
-  b::LiveDistributeLimbRecovery(nullptr, &f.hit, 25);
+  b::LiveDistributeLimbRecovery(nullptr, &f.hit, 25, f.resolution);
   VS::Items::ConsumeLiveHitEquipmentDp(&f.action, &f.stats, &f.stats, 0);
   CHECK(f.stats.limbs[0].armor.current_dp == 475);
   CHECK(f.stats.limbs[2].armor.current_dp == 400);

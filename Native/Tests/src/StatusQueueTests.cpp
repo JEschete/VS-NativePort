@@ -478,17 +478,18 @@ TEST_CASE(
     "Status queue live primitives preserve signed return bits and hit "
     "neighbors",
     "[status-queue][live]") {
+  battle::ResolutionContext resolution{};
   LiveFixture fixture;
   fixture.catalog.definitions.rules[0].statuses = 0x80000000U;
   fixture.catalog.Publish();
   auto expected = fixture.hit;
   expected.remove_statuses = std::numeric_limits<std::int32_t>::min();
-  CHECK(battle::QueueLiveApplicableStatusChanges(0, &fixture.hit) ==
+  CHECK(battle::QueueLiveApplicableStatusChanges(0, &fixture.hit, resolution) ==
         std::numeric_limits<std::int32_t>::min());
   CHECK(Bytes(fixture.hit) == Bytes(expected));
   fixture.stats.statuses = std::numeric_limits<std::int32_t>::min();
   expected.inflict_statuses = std::numeric_limits<std::int32_t>::min();
-  CHECK(battle::QueueLiveStatusRemovalMask(0, &fixture.hit) ==
+  CHECK(battle::QueueLiveStatusRemovalMask(0, &fixture.hit, resolution) ==
         std::numeric_limits<std::int32_t>::min());
   CHECK(Bytes(fixture.hit) == Bytes(expected));
 }

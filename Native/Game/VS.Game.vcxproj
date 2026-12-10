@@ -406,6 +406,7 @@
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <ClCompile Include="src\Battle\LearningLive.cpp" />
+    <ClCompile Include="src\Battle\ResolutionContext.cpp" />
     <ClCompile Include="src\Battle\RewardFlow.cpp" />
     <ClCompile Include="src\Battle\RewardFlowLive.cpp">
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>

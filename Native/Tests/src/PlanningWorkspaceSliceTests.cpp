@@ -43,7 +43,7 @@ class RecordingActorPlan final : public ai::ActorActionPlanHost,
  public:
   int count = 5;
   std::uint8_t actor_id = 1;
-  bool snapshot = true, clear_ok = true, allow_fallback = false;
+  bool actors_valid = true, clear_ok = true, allow_fallback = false;
   std::optional<ai::ActionPlanTiming> timing = ai::ActionPlanTiming{11, 350};
   std::array<ai::ActionCandidate, 16> candidates{};
   std::array<std::size_t, 16> order{};
@@ -52,7 +52,7 @@ class RecordingActorPlan final : public ai::ActorActionPlanHost,
   std::array<int, 3> saved{};
   std::vector<ai::ActionCandidate> fallback;
   int fallback_count = 0, emitted_fallback_count = -1;
-  int enumerations = 0, sorts = 0, restores = 0, resets = 0;
+  int enumerations = 0, sorts = 0, resets = 0;
   int promoted = 0, movement = 0, mode = 0, draw = 0;
   int invalid_count = -1;
   bool invalidate_count = false, missing_timing = false;
@@ -103,11 +103,10 @@ class RecordingActorPlan final : public ai::ActorActionPlanHost,
     return clear_ok;
   }
   std::uint8_t ActorId() const override { return actor_id; }
-  bool SnapshotStats() override {
-    log.emplace_back("snapshot");
-    return snapshot;
+  bool ValidateActors() override {
+    log.emplace_back("actors");
+    return actors_valid;
   }
-  void RestoreStats() noexcept override { ++restores; }
   void ResetReadiness() noexcept override { ++resets; }
   std::optional<ai::ActionPlanTiming> Timing() const override {
     return missing_timing ? std::nullopt : timing;
@@ -157,7 +156,6 @@ class RecordingActorPlan final : public ai::ActorActionPlanHost,
   void Promote(int size) override {
     log.emplace_back("promote");
     promoted = size;
-    REQUIRE(restores == 1);
     REQUIRE(resets == 2);
   }
   bool SetRankedThreshold(std::size_t rank, std::uint16_t threshold) override {
@@ -336,7 +334,7 @@ TEST_CASE("Actor plan resets exclusions and counts before the zero actor exit",
   CHECK(host.count == 0);
   CHECK(host.fallback_count == 0);
   CHECK(host.enumerations == 0);
-  CHECK(host.restores == 0);
+  CHECK(host.resets == 0);
 }
 
 TEST_CASE("Actor plan preserves cumulative passes quotas and merge order",
@@ -390,16 +388,14 @@ TEST_CASE("Actor plan derives minimum delay from unsigned recovery ticks",
   CHECK(host.thresholds == std::vector<unsigned>{1872, 1872, 2900});
 }
 
-TEST_CASE("Actor plan refuses a refused stats capture before enumerating",
+TEST_CASE("Actor plan refuses invalid captured actor stats before enumerating",
           "[ai][planning][actor-plan][issue-57]") {
   RecordingActorPlan host;
-  host.snapshot = false;
+  host.actors_valid = false;
   REQUIRE_FALSE(ai::BuildActorActionPlan(host));
-  CHECK(host.log ==
-        std::vector<std::string>{"cache", "exclusions", "snapshot"});
+  CHECK(host.log == std::vector<std::string>{"cache", "exclusions", "actors"});
   CHECK(host.count == 0);
   CHECK(host.enumerations == 0);
-  CHECK(host.restores == 0);
   CHECK(host.resets == 0);
   CHECK(host.mode == 0);
   CHECK(host.movement == 0);
@@ -436,7 +432,6 @@ TEST_CASE(
   CHECK(host.candidates[0].Weight() == 128);
   CHECK(host.candidates[1].Weight() == 128);
   CHECK(host.fallback[0].Weight() == 17);
-  CHECK(host.restores == 1);
   CHECK(host.resets == 2);
 }
 
@@ -461,7 +456,7 @@ TEST_CASE("Actor plan refuses exclusions without clearing the existing list",
   CHECK(host.log == std::vector<std::string>{"cache", "exclusions"});
 }
 
-TEST_CASE("Actor plan restores projections on invalid timing or pass data",
+TEST_CASE("Actor plan resets readiness on invalid timing or pass data",
           "[ai][planning][actor-plan]") {
   RecordingActorPlan host;
   const int failure = GENERATE(0, 1, 2, 3, 4, 5, 6);
@@ -473,14 +468,13 @@ TEST_CASE("Actor plan restores projections on invalid timing or pass data",
   host.missing_pass = failure == 5;
   host.fail_exclusion = failure == 6;
   REQUIRE_FALSE(ai::BuildActorActionPlan(host));
-  CHECK(host.restores == 1);
   CHECK(host.resets == (failure == 0 ? 1 : 2));
   CHECK(host.promoted == 0);
   CHECK(host.movement == 0);
 }
 
 TEST_CASE(
-    "Actor plan restores projections on excess fallback or callback exceptions",
+    "Actor plan resets readiness on excess fallback or callback exceptions",
     "[ai][planning][actor-plan]") {
   RecordingActorPlan host;
   SECTION("fallback") {
@@ -493,7 +487,6 @@ TEST_CASE(
     host.on_advance = [] { throw std::runtime_error("preview failed"); };
     CHECK_THROWS_AS(ai::BuildActorActionPlan(host), std::runtime_error);
   }
-  CHECK(host.restores == 1);
   CHECK(host.resets == 2);
 }
 

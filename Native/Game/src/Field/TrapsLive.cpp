@@ -41,11 +41,6 @@ VS::Battle::ActorStats* PlayerStats() {
              : nullptr;
 }
 
-VS::Battle::Actor* BattleActor(std::size_t index) {
-  const std::span actors(VS::Battle::actors);
-  return index < actors.size() ? actors[index] : nullptr;
-}
-
 std::int32_t RoomTrapLevel() { return VS::Field::LiveRoomTrapLevel(); }
 // End of cross-slice calls.
 
@@ -114,7 +109,8 @@ struct PanelInputs {
 
 std::optional<PanelInputs> ReadPanelInputs(
     const char* rule, const ActionDefinition* action,
-    const VS::Battle::HitResult* target_result, int hit_index) {
+    const VS::Battle::HitResult* target_result, int hit_index,
+    VS::Battle::ResolutionContext& resolution) {
   if (action == nullptr || target_result == nullptr) {
     WarnRefusal(rule, "null record");
     return std::nullopt;
@@ -123,18 +119,18 @@ std::optional<PanelInputs> ReadPanelInputs(
     WarnRefusal(rule, "hit index outside the action's hits");
     return std::nullopt;
   }
-  const VS::Battle::Actor* struck =
-      BattleActor(target_result->target.target_actor);
+  const auto* struck_stats =
+      resolution.StatsAt(target_result->target.target_actor);
   // The original loads the limb signed (lb at 0x800825B8); reading the byte
   // unsigned refuses the same values, since only 0..5 name a limb.
   const auto limb =
       static_cast<std::uint8_t>(target_result->target.target_limb);
-  if (struck == nullptr || struck->stats == nullptr || limb >= kLimbCount) {
+  if (struck_stats == nullptr || limb >= kLimbCount) {
     WarnRefusal(rule, "target outside the actor table or its limbs");
     return std::nullopt;
   }
-  const VS::Battle::ActorStats& stats = *struck->stats;
-  const VS::Battle::Actor* owner = BattleActor(stats.actor_id);
+  const VS::Battle::ActorStats& stats = *struck_stats;
+  const auto* owner = resolution.ActorAt(stats.actor_id);
   if (owner == nullptr) {
     WarnRefusal(rule, "target's actor id outside the actor table");
     return std::nullopt;
@@ -158,8 +154,10 @@ using PanelRule = std::optional<std::int16_t> (*)(const TrapPanelHit&,
 std::int16_t RunPanelRule(const char* rule, PanelRule calculate,
                           const ActionDefinition* action,
                           const VS::Battle::HitResult* target_result,
-                          int hit_index, int add_random_variation) {
-  const auto inputs = ReadPanelInputs(rule, action, target_result, hit_index);
+                          int hit_index, int add_random_variation,
+                          VS::Battle::ResolutionContext& resolution) {
+  const auto inputs =
+      ReadPanelInputs(rule, action, target_result, hit_index, resolution);
   if (!inputs.has_value()) return 0;
   VS::Items::Live::LiveItemRandom random;
   const auto amount = calculate(inputs->hit, inputs->target, RoomTrapLevel(),
@@ -186,17 +184,18 @@ int RollLiveRiskLockBreak() {
 std::int16_t CalculateLiveTrapPanelDamage(
     ActionDefinition* action, VS::Battle::HitResult* /*attacker_result*/,
     VS::Battle::HitResult* target_result, int hit_index,
-    int add_random_variation, VS::Battle::ResolutionContext&) {
+    int add_random_variation, VS::Battle::ResolutionContext& resolution) {
   return RunPanelRule("CalculateTrapPanelDamage", &CalculateTrapPanelDamage,
-                      action, target_result, hit_index, add_random_variation);
+                      action, target_result, hit_index, add_random_variation,
+                      resolution);
 }
 
 std::int16_t CalculateLiveHealingPanelRecovery(
     ActionDefinition* action, VS::Battle::HitResult* /*attacker_result*/,
     VS::Battle::HitResult* target_result, int hit_index,
-    int add_random_variation, VS::Battle::ResolutionContext&) {
+    int add_random_variation, VS::Battle::ResolutionContext& resolution) {
   return RunPanelRule("CalculateHealingPanelRecovery",
                       &CalculateHealingPanelRecovery, action, target_result,
-                      hit_index, add_random_variation);
+                      hit_index, add_random_variation, resolution);
 }
 }  // namespace VS::Field

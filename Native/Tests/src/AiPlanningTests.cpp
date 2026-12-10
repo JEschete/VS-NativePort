@@ -1536,18 +1536,18 @@ TEST_CASE(
   CHECK(fixture.room.readiness_level == 100);
 }
 
-TEST_CASE(
-    "Native actor plan restores projected stats and releases its snapshot",
-    "[ai][planning][actor-plan-live]") {
+TEST_CASE("Native actor plan preserves live stats without capture or restore",
+          "[ai][planning][actor-plan-live]") {
   ActorPlanFixture fixture;
   VS::Battle::Ai::PlanningWorkspace workspace;
   fixture.stats.limb_actions[2][1].action_id = 0;
   using StatsBytes = std::array<std::byte, sizeof(fixture.target_stats)>;
   const auto before = std::bit_cast<StatsBytes>(fixture.target_stats);
+  const auto source_before = std::bit_cast<StatsBytes>(fixture.stats);
   VS::Battle::Ai::BuildLiveActorActionPlan(fixture.frame, &fixture.state,
                                            workspace);
   CHECK(std::bit_cast<StatsBytes>(fixture.target_stats) == before);
-  CHECK_FALSE(workspace.stats_snapshot.has_value());
+  CHECK(std::bit_cast<StatsBytes>(fixture.stats) == source_before);
   CHECK(fixture.room.readiness_level == 0);
   CHECK(fixture.state.candidate_count == 0);
   CHECK(fixture.state.plan_mode == 7);
@@ -1575,83 +1575,66 @@ TEST_CASE("Native actor plan resets its workspace projection on each rebuild",
     CHECK(fixture.room.readiness_level == 0);
     CHECK(workspace.fallback_candidate_count == 0);
     CHECK(workspace.fallback_slot_mask == 0);
-    CHECK_FALSE(workspace.stats_snapshot.has_value());
     CHECK(workspace.simulated_actor_ids[0] == 1);
   }
 }
 
-TEST_CASE("Live stats snapshots reject invalid actor rows",
-          "[ai][planning][actor-plan-live]") {
+TEST_CASE("Preview stats reject retired or uncaptured actor bindings",
+          "[ai][planning][actor-plan-live][resolution-stats][issue-541]") {
   ActorPlanFixture fixture;
-  VS::Battle::Ai::PlanningWorkspace workspace;
+  VS::Battle::ResolutionContext resolution{.frame = &fixture.frame,
+                                           .preview = true};
   fixture.battle_actor.next = VS::Actors::SpawnedActor::kNone;
   VS::Battle::actors[0] = &fixture.battle_actor;
   fixture.battle_actor.id = -1;
   // The captured member no longer matches, and a fresh capture refuses the
   // list.
-  CHECK(!VS::Battle::Ai::SnapshotLivePlanningActorStats(
-      fixture.frame, workspace.stats_snapshot));
+  CHECK(resolution.StatsAt(1) == nullptr);
   fixture.frame.planning_actors =
       VS::Battle::Ai::CaptureLiveFramePlanningActors();
   CHECK_FALSE(fixture.frame.planning_actors.has_value());
-  CHECK(!VS::Battle::Ai::SnapshotLivePlanningActorStats(
-      fixture.frame, workspace.stats_snapshot));
-  CHECK_FALSE(workspace.stats_snapshot.has_value());
+  CHECK(resolution.StatsAt(1) == nullptr);
   fixture.battle_actor.id = 1;
   fixture.frame.planning_actors =
       VS::Battle::Ai::CaptureLiveFramePlanningActors();
-  REQUIRE(VS::Battle::Ai::SnapshotLivePlanningActorStats(
-      fixture.frame, workspace.stats_snapshot));
-  VS::Battle::Ai::RestoreLivePlanningActorStats(fixture.frame,
-                                                workspace.stats_snapshot);
-  CHECK_FALSE(workspace.stats_snapshot.has_value());
+  auto* stats = resolution.StatsAt(1);
+  REQUIRE(stats != nullptr);
+  const auto original_hp = fixture.target_stats.current_hp;
+  stats->current_hp = 25;
+  CHECK(fixture.target_stats.current_hp == original_hp);
 }
 
-TEST_CASE("Live stats snapshots restore and can be reused",
-          "[ai][planning][actor-plan-live]") {
+TEST_CASE("Each preview starts from live stats without requiring a restore",
+          "[ai][planning][actor-plan-live][resolution-stats][issue-541]") {
   ActorPlanFixture fixture;
-  VS::Battle::Ai::PlanningWorkspace workspace;
-  const auto& frame = fixture.frame;
   const auto original_hp = fixture.target_stats.current_hp;
-
-  REQUIRE(VS::Battle::Ai::SnapshotLivePlanningActorStats(
-      frame, workspace.stats_snapshot));
-  CHECK(!VS::Battle::Ai::SnapshotLivePlanningActorStats(
-      frame, workspace.stats_snapshot));
-  fixture.target_stats.current_hp = 25;
-  VS::Battle::Ai::RestoreLivePlanningActorStats(frame,
-                                                workspace.stats_snapshot);
-  CHECK(fixture.target_stats.current_hp == original_hp);
-  CHECK_FALSE(workspace.stats_snapshot.has_value());
-  REQUIRE(VS::Battle::Ai::SnapshotLivePlanningActorStats(
-      frame, workspace.stats_snapshot));
-  VS::Battle::Ai::RestoreLivePlanningActorStats(frame,
-                                                workspace.stats_snapshot);
-  CHECK_FALSE(workspace.stats_snapshot.has_value());
+  for (int entry = 0; entry < 2; ++entry) {
+    VS::Battle::ResolutionContext resolution{.frame = &fixture.frame,
+                                             .preview = true};
+    auto* stats = resolution.StatsAt(1);
+    REQUIRE(stats != nullptr);
+    CHECK(stats->current_hp == original_hp);
+    stats->current_hp = 25;
+    CHECK(fixture.target_stats.current_hp == original_hp);
+  }
 }
 
-TEST_CASE("Live stats snapshots remain independent across workspaces",
-          "[ai][planning][actor-plan-live]") {
+TEST_CASE("Nested previews isolate their writes from each other and live stats",
+          "[ai][planning][actor-plan-live][resolution-stats][issue-541]") {
   ActorPlanFixture fixture;
-  VS::Battle::Ai::PlanningWorkspace first;
-  VS::Battle::Ai::PlanningWorkspace second;
-  const auto& frame = fixture.frame;
+  VS::Battle::ResolutionContext first{.frame = &fixture.frame, .preview = true};
+  VS::Battle::ResolutionContext second{.frame = &fixture.frame,
+                                       .preview = true};
   const auto original_hp = fixture.target_stats.current_hp;
-
-  REQUIRE(VS::Battle::Ai::SnapshotLivePlanningActorStats(frame,
-                                                         first.stats_snapshot));
-  fixture.target_stats.current_hp = 80;
-  REQUIRE(VS::Battle::Ai::SnapshotLivePlanningActorStats(
-      frame, second.stats_snapshot));
-  fixture.target_stats.current_hp = 25;
-  VS::Battle::Ai::RestoreLivePlanningActorStats(frame, second.stats_snapshot);
-  CHECK(fixture.target_stats.current_hp == 80);
-  fixture.target_stats.current_hp = 12;
-  VS::Battle::Ai::RestoreLivePlanningActorStats(frame, first.stats_snapshot);
-
+  auto* outer = first.StatsAt(1);
+  REQUIRE(outer != nullptr);
+  outer->current_hp = 80;
+  auto* inner = second.StatsAt(1);
+  REQUIRE(inner != nullptr);
+  CHECK(inner->current_hp == original_hp);
+  inner->current_hp = 25;
+  CHECK(outer->current_hp == 80);
   CHECK(fixture.target_stats.current_hp == original_hp);
-  CHECK_FALSE(first.stats_snapshot.has_value());
-  CHECK_FALSE(second.stats_snapshot.has_value());
 }
 
 TEST_CASE(

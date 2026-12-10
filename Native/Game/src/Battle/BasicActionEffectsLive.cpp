@@ -75,7 +75,7 @@ class LiveTriggeredRecoveryQueue final : public TriggeredRecoveryQueue {
     target.target.hp = change.amount;
   }
   void RecoverLimbs(std::int16_t amount) override {
-    LiveDistributeLimbRecovery(action_, target_, amount);
+    LiveDistributeLimbRecovery(action_, target_, amount, resolution_);
   }
 
  private:
@@ -95,18 +95,17 @@ class LiveTriggeredRecoveryQueue final : public TriggeredRecoveryQueue {
 
 class LiveInstantDeathQueue final : public InstantDeathQueue {
  public:
-  explicit LiveInstantDeathQueue(VS::Battle::HitResult& hit) : hit_(hit) {}
+  LiveInstantDeathQueue(VS::Battle::HitResult& hit,
+                        ResolutionContext& resolution)
+      : hit_(hit), resolution_(resolution) {}
   void RemoveStatuses(StatusRuleId rule) override {
-    QueueLiveStatusRemovalMask(static_cast<int>(rule), &hit_);
+    QueueLiveStatusRemovalMask(static_cast<int>(rule), &hit_, resolution_);
   }
   std::uint16_t CurrentHp() override {
-    const unsigned slot = hit_.target.target_actor;
-    Require(slot < std::size(VS::Battle::actors),
-            "Instant death target is outside the battle actor table");
-    const auto* actor = VS::Battle::actors[slot];
-    Require(actor != nullptr && actor->stats != nullptr,
+    const auto* stats = resolution_.StatsAt(hit_.target.target_actor);
+    Require(stats != nullptr,
             "Instant death requires the target actor's stats");
-    return static_cast<std::uint16_t>(actor->stats->current_hp);
+    return static_cast<std::uint16_t>(stats->current_hp);
   }
   void QueueHp(ActionResultChange change) override {
     hit_.hp_effect = change.mode;
@@ -115,6 +114,7 @@ class LiveInstantDeathQueue final : public InstantDeathQueue {
 
  private:
   VS::Battle::HitResult& hit_;
+  ResolutionContext& resolution_;
 };
 
 class LiveActionScriptFlags final : public ActionScriptFlags {
@@ -416,8 +416,8 @@ void MarkLiveSourceActionSuccess(ActionDefinition*,
 // decomp: func_80084248 (src/BATTLE/BATTLE.PRG/146C.c:12432).
 void QueueLiveInstantDeath(ActionDefinition*, VS::Battle::HitResult*,
                            VS::Battle::HitResult* target, int, int,
-                           VS::Battle::ResolutionContext&) {
-  LiveInstantDeathQueue queue(HitOf(target));
+                           VS::Battle::ResolutionContext& resolution) {
+  LiveInstantDeathQueue queue(HitOf(target), resolution);
   QueueInstantDeath(queue);
 }
 
