@@ -24,18 +24,16 @@
 #include "Content/DataStore.hpp"
 #include "Content/DiscLayout.hpp"
 #include "Content/DiscQueue.hpp"
+#include "Content/DiscReadLease.hpp"
 #include "Content/NativeImage.hpp"
 #include "Content/OverlayWorkspaceLive.hpp"
-#include "Core/Arena.hpp"
 #include "Core/Log.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Core/Memory/HeapLive.hpp"
-#include "Core/Overlays.hpp"
 #include "Effects/BehaviorId.hpp"
 #include "Effects/Behaviors.hpp"
 #include "Effects/CurvesLive.hpp"
 #include "Effects/EffectResources.hpp"
-#include "Effects/EffectResourcesLiveState.hpp"
 #include "Effects/Package.hpp"
 #include "Effects/PackageExtents.hpp"
 #include "Effects/ParticlePoolLive.hpp"
@@ -50,32 +48,6 @@ using VS::Content::disc::Locate;
 
 using VS::Core::Gte::VECTOR;
 
-// decomp: D_800F5630 (D_800F5630@BATTLE/BATTLE.PRG)
-int VS::Effects::textureLoadIndex;
-// decomp: D_800F5638 (D_800F5638@BATTLE/BATTLE.PRG)
-VS::Effects::LiveTextureLoadList VS::Effects::textureLoads;
-// decomp: vs_battle_pfileBuf (vs_battle_pfileBuf@BATTLE/BATTLE.PRG)
-void* VS::Effects::packageBuffer;
-// decomp: D_800F5680 (D_800F5680@BATTLE/BATTLE.PRG)
-std::uint32_t VS::Effects::textureLoadState;
-// decomp: D_800F5684 (D_800F5684@BATTLE/BATTLE.PRG)
-int VS::Effects::purgeOverlayLoaded;
-// decomp: vs_battle_pFileLoadContext
-// (vs_battle_pFileLoadContext@BATTLE/BATTLE.PRG)
-VS::Effects::EffectFileExtent VS::Effects::packageFile;
-// decomp: D_800F568C (D_800F568C@BATTLE/BATTLE.PRG)
-VS::Content::DiscQueueSlot* VS::Effects::resourceReadSlot;
-// decomp: _plgLoadState (_plgLoadState@BATTLE/BATTLE.PRG)
-std::uint32_t VS::Effects::pluginLoadState;
-// decomp: _plgLoadContext (_plgLoadContext@BATTLE/BATTLE.PRG)
-VS::Effects::EffectFileExtent VS::Effects::pluginFile;
-// decomp: D_800F56A0 (D_800F56A0@BATTLE/BATTLE.PRG)
-std::uint32_t* VS::Effects::textureLoadBuffer;
-// decomp: _plgEntryPointCount (_plgEntryPointCount@BATTLE/BATTLE.PRG)
-int VS::Effects::pluginEntryPointCount;
-// decomp: D_800F5874 (D_800F5874@BATTLE/BATTLE.PRG)
-int VS::Effects::loadedTextureSlots;
-
 static_assert(
     std::tuple_size_v<decltype(VS::Effects::LiveEffectPackage::curves)> ==
     VS::Effects::kEffectCurveCapacity);
@@ -86,11 +58,33 @@ namespace VS::Effects {
 namespace {
 namespace Memory = VS::Core::Memory;
 
+struct ResourceStorage {
+  // decomp: D_800F5630 (D_800F5630@BATTLE/BATTLE.PRG)
+  // decomp: D_800F5638 (D_800F5638@BATTLE/BATTLE.PRG)
+  // decomp: vs_battle_pfileBuf (vs_battle_pfileBuf@BATTLE/BATTLE.PRG)
+  // decomp: D_800F5680 (D_800F5680@BATTLE/BATTLE.PRG)
+  // decomp: D_800F5684 (D_800F5684@BATTLE/BATTLE.PRG)
+  // decomp: vs_battle_pFileLoadContext
+  // (vs_battle_pFileLoadContext@BATTLE/BATTLE.PRG)
+  // decomp: D_800F568C (D_800F568C@BATTLE/BATTLE.PRG)
+  // decomp: _plgLoadState (_plgLoadState@BATTLE/BATTLE.PRG)
+  // decomp: _plgLoadContext (_plgLoadContext@BATTLE/BATTLE.PRG)
+  // decomp: D_800F56A0 (D_800F56A0@BATTLE/BATTLE.PRG)
+  // decomp: _plgEntryPointCount (_plgEntryPointCount@BATTLE/BATTLE.PRG)
+  // decomp: D_800F5874 (D_800F5874@BATTLE/BATTLE.PRG)
+  EffectResourceState state;
+  std::vector<std::byte> purge_bytes;
+  Content::DiscReadLease read;
+};
+
+ResourceStorage& Resources() {
+  static ResourceStorage storage;
+  return storage;
+}
+
 // The packages whose block views are kept: the action and secondary packages
 // and the ones tests bind.
 constexpr std::size_t kPackageRecords = 4;
-// VS::Core::kOverlaySlots[3]: EFFPURGE.BIN and the plugins load there.
-constexpr std::size_t kPurgeOverlaySlot = 3;
 // The owner tag of the overlay workspace and the effect texture pages.
 constexpr int kEffectOwnerTag = 2;
 
@@ -323,10 +317,14 @@ class LivePackageHost final : public EffectPackageHost {
   if (package == static_cast<void*>(emptyPackage)) {
     return std::as_writable_bytes(std::span(emptyPackage));
   }
-  if (package != packageBuffer) return std::nullopt;
+  const auto& state = Resources().state;
+  if (reinterpret_cast<std::uintptr_t>(package) !=
+      static_cast<std::uintptr_t>(state.package_buffer.id)) {
+    return std::nullopt;
+  }
   const std::size_t capacity = Memory::LivePayloadCapacity(package).value_or(0);
   return std::span(static_cast<std::byte*>(package),
-                   std::min<std::size_t>(packageFile.size, capacity));
+                   std::min<std::size_t>(state.package_file.size, capacity));
 }
 
 // The ids name only kNone; the live addresses they carry are made here.
@@ -345,33 +343,6 @@ template <typename T, typename Id>
   if (pointer == nullptr) return {};
   return {.id = IdOf<EffectBufferId>(pointer),
           .capacity = Memory::LivePayloadCapacity(pointer).value_or(0)};
-}
-
-[[nodiscard]] TextureLoadList TexturesOf(const LiveTextureLoadList& list) {
-  TextureLoadList textures{.asset_count = list.asset_count};
-  for (std::size_t i = 0; i < textures.assets.size(); ++i) {
-    textures.assets.at(i) = {.file = list.files[i],
-                             .slot = list.slots[i],
-                             .is_clut = list.is_clut[i] != 0};
-  }
-  return textures;
-}
-
-void StoreTextures(LiveTextureLoadList& list, const TextureLoadList& textures) {
-  list.asset_count = textures.asset_count;
-  for (std::size_t i = 0; i < textures.assets.size(); ++i) {
-    const TextureAsset& asset = textures.assets.at(i);
-    list.files[i] = asset.file;
-    list.slots[i] = asset.slot;
-    list.is_clut[i] = asset.is_clut ? 1U : 0U;
-  }
-}
-
-[[nodiscard]] VS::Content::DiscFile DiscFileOf(DiscRead read) {
-  VS::Content::DiscFile file{};
-  file.lba = read.lba;
-  file.size = read.size;
-  return file;
 }
 
 struct LiveConvertedImage {
@@ -436,8 +407,6 @@ std::expected<std::vector<std::uint16_t>, std::string> LoadLiveEffectTexture(
 }
 
 namespace {
-// The disc queue, the high heap, the overlay arena, VRAM and the texture
-// pages.
 class LiveResourceHost final : public EffectResourceHost {
  public:
   EffectDiscLayout DiscLayout() override {
@@ -448,24 +417,24 @@ class LiveResourceHost final : public EffectResourceHost {
   }
 
   DiscReadId AllocateRead(DiscRead read) override {
-    const VS::Content::DiscFile file = DiscFileOf(read);
-    return IdOf<DiscReadId>(Content::AllocateLiveDiscRequest(&file));
+    return static_cast<DiscReadId>(
+        Resources().read.Allocate({.sector = read.lba, .bytes = read.size}));
   }
 
-  void EnqueueRead(DiscReadId read, EffectBufferId destination) override {
-    Content::EnqueueLiveDiscRequest(PointerOf<VS::Content::DiscQueueSlot>(read),
-                                    PointerOf<void>(destination));
+  bool EnqueueRead(DiscReadId read, EffectBufferId destination) override {
+    const auto bytes = Destination(destination);
+    return bytes && Resources().read.Enqueue(std::to_underlying(read), *bytes);
   }
 
-  DiscReadId CompleteRefusedRead(DiscRead read,
+  DiscReadId CompleteRefusedRead(DiscRead /*read*/,
                                  EffectBufferId destination) override {
-    const VS::Content::DiscFile file = DiscFileOf(read);
-    return IdOf<DiscReadId>(Content::CompleteLiveRefusedDiscRequest(
-        &file, PointerOf<void>(destination)));
+    const auto bytes = Destination(destination);
+    if (!bytes) return DiscReadId::kNone;
+    return static_cast<DiscReadId>(Resources().read.CompleteRefused(*bytes));
   }
 
   DiscReadStatus ReadStatus(DiscReadId read) override {
-    switch (PointerOf<const VS::Content::DiscQueueSlot>(read)->state) {
+    switch (Resources().read.Status(std::to_underlying(read))) {
       case VS::Content::DiscRequestState::kLoaded:
         return DiscReadStatus::kLoaded;
       case VS::Content::DiscRequestState::kError:
@@ -475,13 +444,10 @@ class LiveResourceHost final : public EffectResourceHost {
     }
   }
 
-  void CancelRead(DiscReadId read) override {
-    Content::CancelLiveDiscRequest(PointerOf<VS::Content::DiscQueueSlot>(read));
-  }
+  void AbandonRead(DiscReadId /*read*/) override { Resources().read.Reset(); }
 
   void ReleaseRead(DiscReadId read) override {
-    Content::ReleaseLiveDiscRequest(
-        PointerOf<VS::Content::DiscQueueSlot>(read));
+    static_cast<void>(Resources().read.Release(std::to_underlying(read)));
   }
 
   EffectBuffer AllocateBuffer(std::size_t bytes) override {
@@ -496,16 +462,18 @@ class LiveResourceHost final : public EffectResourceHost {
     static_cast<void>(Content::AcquireLiveOverlayWorkspace(kEffectOwnerTag));
   }
 
-  // The overlay slot up to the end of the overlay arena.
-  EffectBuffer PurgeOverlayBuffer() override {
-    const void* slot = VS::Core::kOverlaySlots[kPurgeOverlaySlot];
-    const auto address = reinterpret_cast<std::uintptr_t>(slot);
-    const auto arena =
-        reinterpret_cast<std::uintptr_t>(Core::overlayArena.data());
-    const std::uintptr_t end = arena + Core::overlayArena.size();
-    if (slot == nullptr) return {};
-    return {.id = IdOf<EffectBufferId>(slot),
-            .capacity = address < arena || address >= end ? 0 : end - address};
+  void ReleasePurgeOverlayWorkspace() override {
+    ClearPurgeBuffer();
+    if (Resources().state.purge_overlay_loaded) {
+      Content::ReleaseLiveOverlayWorkspace(kEffectOwnerTag);
+    }
+  }
+
+  EffectBuffer AllocatePurgeBuffer(std::size_t bytes) override {
+    ClearPurgeBuffer();
+    auto& buffer = Resources().purge_bytes;
+    buffer.resize(bytes);
+    return {.id = IdOf<EffectBufferId>(&buffer), .capacity = buffer.size()};
   }
 
   void ReserveTexturePage(std::uint32_t page) override {
@@ -550,6 +518,31 @@ class LiveResourceHost final : public EffectResourceHost {
                      std::span<const std::uint16_t> words) override {
     Render::GamePages().Upload(
         {.x = area.x, .y = area.y, .w = area.w, .h = area.h}, words.data());
+  }
+
+ private:
+  static void ClearPurgeBuffer() {
+    auto& storage = Resources();
+    storage.read.Reset();
+    storage.state.read = DiscReadId::kNone;
+    if (!storage.purge_bytes.empty()) {
+      static_cast<void>(Content::CancelLiveDiscWrites(storage.purge_bytes));
+    }
+    std::vector<std::byte>().swap(storage.purge_bytes);
+    storage.state.purge_buffer = {};
+  }
+
+  static std::optional<std::span<std::byte>> Destination(EffectBufferId id) {
+    auto& buffer = Resources().purge_bytes;
+    if (id == IdOf<EffectBufferId>(&buffer)) return std::span(buffer);
+    auto* pointer = PointerOf<std::byte>(id);
+    const auto capacity = Memory::LivePayloadCapacity(pointer);
+    if (!capacity) {
+      ReportRefusal("read destination",
+                    "neither an owned image nor a heap buffer");
+      return std::nullopt;
+    }
+    return std::span(pointer, *capacity);
   }
 };
 
@@ -696,11 +689,8 @@ void PublishRenderers(const EffectRendererTable& renderers) {
 
 using LoadStep = ResourcePoll (*)(EffectResourceState&, EffectResourceHost&);
 
-// One load step over the mirrored loader state.
 LoadProgress PollLoader(const char* entry, LoadStep step) {
-  EffectResourceState state = LoadLiveEffectResourceState();
-  const ResourcePoll poll = step(state, ResourceHost());
-  StoreLiveEffectResourceState(state);
+  const ResourcePoll poll = step(Resources().state, ResourceHost());
   if (poll.refusal != ResourceRefusal::kNone) {
     ReportRefusal(entry, RefusalReason(poll.refusal));
   }
@@ -768,35 +758,15 @@ std::optional<PackageWalk> BindLiveEffectPackage(std::span<std::byte> package) {
   return walk;
 }
 
-EffectResourceState LoadLiveEffectResourceState() {
-  return {
-      .read = IdOf<DiscReadId>(resourceReadSlot),
-      .package_buffer = BufferOf(packageBuffer),
-      .texture_buffer = BufferOf(textureLoadBuffer),
-      .purge_overlay_loaded = purgeOverlayLoaded != 0,
-      .package_file = packageFile,
-      .texture_index = textureLoadIndex,
-      .texture_state = static_cast<TextureLoadState>(textureLoadState),
-      .textures = TexturesOf(textureLoads),
-      .loaded_texture_pages = static_cast<std::uint32_t>(loadedTextureSlots),
-      .plugin_state = static_cast<PluginLoadState>(pluginLoadState),
-      .plugin_file = pluginFile,
-      .plugin_entry_count = pluginEntryPointCount};
-}
+EffectResourceState LoadLiveEffectResourceState() { return Resources().state; }
 
 void StoreLiveEffectResourceState(const EffectResourceState& state) {
-  resourceReadSlot = PointerOf<VS::Content::DiscQueueSlot>(state.read);
-  packageBuffer = PointerOf<void>(state.package_buffer.id);
-  textureLoadBuffer = PointerOf<std::uint32_t>(state.texture_buffer.id);
-  purgeOverlayLoaded = state.purge_overlay_loaded ? 1 : 0;
-  packageFile = state.package_file;
-  textureLoadIndex = state.texture_index;
-  textureLoadState = static_cast<std::uint32_t>(state.texture_state);
-  StoreTextures(textureLoads, state.textures);
-  loadedTextureSlots = static_cast<int>(state.loaded_texture_pages);
-  pluginLoadState = static_cast<std::uint32_t>(state.plugin_state);
-  pluginFile = state.plugin_file;
-  pluginEntryPointCount = state.plugin_entry_count;
+  Resources().state = state;
+}
+
+void LiveReleaseEffectPurgeOverlay() {
+  ResourceHost().ReleasePurgeOverlayWorkspace();
+  Resources().state.purge_overlay_loaded = false;
 }
 
 EffectResourceContext LoadLiveEffectResourceContext() {
@@ -826,10 +796,9 @@ EffectPurgeTables LiveEffectPurgeTables() {
 
 // decomp: BATTLE.PRG func_800D7814 (src/BATTLE/BATTLE.PRG/6E4CC.c:75)
 void LiveInitializeEffectResources() {
-  EffectResourceState state = LoadLiveEffectResourceState();
+  LiveReleaseEffectPurgeOverlay();
   EffectResourceContext context = LoadLiveEffectResourceContext();
-  InitializeEffectResources(state, context, LifecycleHost());
-  StoreLiveEffectResourceState(state);
+  InitializeEffectResources(Resources().state, context, LifecycleHost());
   StoreLiveEffectResourceContext(context);
 }
 
@@ -876,15 +845,11 @@ LoadProgress LiveLoadEffectPackage() {
 
 // decomp: BATTLE.PRG func_800D7C5C (src/BATTLE/BATTLE.PRG/6E4CC.c:221)
 void LiveReleaseEffectPackageResources() {
-  EffectResourceState state = LoadLiveEffectResourceState();
-  ReleaseEffectPackageResources(state, ResourceHost());
-  StoreLiveEffectResourceState(state);
+  ReleaseEffectPackageResources(Resources().state, ResourceHost());
 }
 
 void LiveAbandonEffectResourceLoads() {
-  EffectResourceState state = LoadLiveEffectResourceState();
-  AbandonEffectResourceLoads(state, ResourceHost());
-  StoreLiveEffectResourceState(state);
+  AbandonEffectResourceLoads(Resources().state, ResourceHost());
 }
 
 // decomp: BATTLE.PRG func_800D7CFC (src/BATTLE/BATTLE.PRG/6E4CC.c:241)
@@ -930,11 +895,10 @@ int LiveInvokeAllPluginUpdates() {
 // decomp: EFFPURGE.BIN vs_effpurge_exec (src/EFFECT/EFFPURGE.BIN/0.c:930)
 void LiveConfigureEffectResources() {
   const int effect_id = actionRequest.effect_id;
-  EffectResourceState state = LoadLiveEffectResourceState();
   EffectRendererTable renderers{};
   const EffectPurgeConfiguration configuration = ConfigureEffectResources(
-      state, renderers, LiveEffectPurgeTables(), effect_id, LifecycleHost());
-  StoreLiveEffectResourceState(state);
+      Resources().state, renderers, LiveEffectPurgeTables(), effect_id,
+      LifecycleHost());
   PublishRenderers(renderers);
   ReportConfiguration(configuration, effect_id);
 }

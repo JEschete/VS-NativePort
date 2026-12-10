@@ -17,11 +17,11 @@
 // converted CLUT palettes, and the purge tables that configure them. The cores
 // work on typed records and reach the disc, the converted data, the heap, VRAM,
 // the sound banks and the particle pool through hosts; EffectResourcesLive.hpp
-// binds them to the battle's globals. Disc requests, buffers and packages are
+// binds them to the live owners. Disc requests, buffers and packages are
 // opaque ids that are compared and never dereferenced here.
 namespace VS::Effects {
 // A disc request a host issued; kNone is no request.
-enum class DiscReadId : std::uintptr_t { kNone = 0 };
+enum class DiscReadId : std::uint64_t { kNone = 0 };
 // A buffer a host allocated or owns; kNone is no buffer.
 enum class EffectBufferId : std::uintptr_t { kNone = 0 };
 // One of the effect packages; kNone is no package.
@@ -133,6 +133,7 @@ struct EffectResourceState {
   DiscReadId read{};
   EffectBuffer package_buffer{};
   EffectBuffer texture_buffer{};
+  EffectBuffer purge_buffer{};
   bool purge_overlay_loaded{};
   EffectFileExtent package_file{};
   std::int32_t texture_index{};
@@ -224,20 +225,20 @@ class EffectResourceHost {
   [[nodiscard]] virtual EffectDiscLayout DiscLayout() = 0;
   // A queued request, or kNone when the queue is full.
   [[nodiscard]] virtual DiscReadId AllocateRead(DiscRead read) = 0;
-  virtual void EnqueueRead(DiscReadId read, EffectBufferId destination) = 0;
+  [[nodiscard]] virtual bool EnqueueRead(DiscReadId read,
+                                         EffectBufferId destination) = 0;
   // A request the full queue refused, completed by the host.
   [[nodiscard]] virtual DiscReadId CompleteRefusedRead(
       DiscRead read, EffectBufferId destination) = 0;
   [[nodiscard]] virtual DiscReadStatus ReadStatus(DiscReadId read) = 0;
-  // Stops `read` while it is still queued or reading, so its release leaves
-  // no destination to write and no queue count behind.
-  virtual void CancelRead(DiscReadId read) = 0;
+  // Also stops a blocking fallback that has not returned its handle yet.
+  virtual void AbandonRead(DiscReadId read) = 0;
   virtual void ReleaseRead(DiscReadId read) = 0;
   [[nodiscard]] virtual EffectBuffer AllocateBuffer(std::size_t bytes) = 0;
   virtual void FreeBuffer(EffectBufferId buffer) = 0;
   virtual void AcquirePurgeOverlayWorkspace() = 0;
-  // The overlay slot EFFPURGE.BIN and the plugins load into.
-  [[nodiscard]] virtual EffectBuffer PurgeOverlayBuffer() = 0;
+  virtual void ReleasePurgeOverlayWorkspace() = 0;
+  [[nodiscard]] virtual EffectBuffer AllocatePurgeBuffer(std::size_t bytes) = 0;
   virtual void ReserveTexturePage(std::uint32_t page) = 0;
   virtual void RetireTexturePage(std::uint32_t page) = 0;
   // The converted texture page (ASSET_PIPELINE.md §6.4) of the FBT `source`

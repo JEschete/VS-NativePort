@@ -17,7 +17,6 @@
 #include "Content/CdDriveLive.hpp"
 #include "Content/DiscQueue.hpp"
 #include "Content/OverlayFiles.hpp"
-#include "Content/OverlayWorkspaceLive.hpp"
 #include "Core/Log.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Effects/ActionRequest.hpp"
@@ -27,7 +26,6 @@
 #include "Effects/EffectInstances.hpp"
 #include "Effects/EffectInstancesLive.hpp"
 #include "Effects/EffectResourcesLive.hpp"
-#include "Effects/EffectResourcesLiveState.hpp"
 #include "Effects/EffectRuntime.hpp"
 #include "Effects/EffectScriptLive.hpp"
 #include "Effects/Package.hpp"
@@ -50,8 +48,6 @@ using Slot = LiveRendererSlot;
 // The particles LiveAcquireParticlePool reserves for a secondary
 // instance.
 constexpr int kSecondaryParticles = 0xFF;
-// ReleaseLiveOverlayWorkspace's owner tag for the purge overlay.
-constexpr int kPurgeOverlayOwner = 2;
 // StopLiveVibrationPatterns: every pattern the battle started.
 constexpr std::uint32_t kAllVibrationPatterns = 0;
 constexpr int kBattleVibrationOwner = 1;
@@ -144,13 +140,18 @@ class LivePrimary final : public LivePlayback<PrimaryEffectRuntime> {
   void WaitForOverlay() override { Boot::WaitForOverlayReadyLive(); }
   void ConfigureResources() override { LiveConfigureEffectResources(); }
   bool ActionHasEffect() override { return actionRequest.effect_id != 0; }
-  bool PackageOnDisc() override { return packageFile.lba != 0; }
-  bool PurgeOverlayHeld() override { return purgeOverlayLoaded != 0; }
-  void ReleasePurgeOverlay() override {
-    Content::ReleaseLiveOverlayWorkspace(kPurgeOverlayOwner);
-    purgeOverlayLoaded = 0;
+  bool PackageOnDisc() override {
+    return LoadLiveEffectResourceState().package_file.lba != 0;
   }
-  void BindPackage() override { LiveBindEffectPackageBlocks(packageBuffer); }
+  bool PurgeOverlayHeld() override {
+    return LoadLiveEffectResourceState().purge_overlay_loaded;
+  }
+  void ReleasePurgeOverlay() override { LiveReleaseEffectPurgeOverlay(); }
+  void BindPackage() override {
+    const auto id = LoadLiveEffectResourceState().package_buffer.id;
+    LiveBindEffectPackageBlocks(
+        reinterpret_cast<void*>(static_cast<std::uintptr_t>(id)));
+  }
   std::uint8_t PackageTrackCount() override {
     const LiveEffectPackage* package = CurrentPackage("track count");
     if (package == nullptr) {

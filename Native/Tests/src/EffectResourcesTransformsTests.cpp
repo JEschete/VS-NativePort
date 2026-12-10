@@ -237,11 +237,14 @@ class FakeResourceHost final : public Effects::EffectResourceHost {
   int refused_completions = 0;
   bool loaded = false;
   bool failed = false;
+  bool start_failed = false;
   std::vector<Effects::DiscReadId> cancelled;
   std::vector<Effects::DiscReadId> released;
   std::vector<std::size_t> allocations;
   std::vector<Effects::EffectBufferId> freed;
   int overlay_acquired = 0;
+  int overlay_released = 0;
+  std::vector<std::size_t> overlay_allocations;
   Effects::EffectBuffer overlay{.id = BufferId(0x500), .capacity = 0x10000};
   std::vector<std::uint32_t> reserved;
   std::vector<std::uint32_t> retired;
@@ -277,23 +280,27 @@ class FakeResourceHost final : public Effects::EffectResourceHost {
     if (queue_full) return Effects::DiscReadId::kNone;
     return ReadId(next_id++);
   }
-  void EnqueueRead(Effects::DiscReadId read,
+  bool EnqueueRead(Effects::DiscReadId read,
                    Effects::EffectBufferId destination) override {
     enqueued.emplace_back(read, destination);
+    return !start_failed;
   }
   Effects::DiscReadId CompleteRefusedRead(
       Effects::DiscRead /*read*/,
       Effects::EffectBufferId /*destination*/) override {
     ++refused_completions;
-    return ReadId(0x900);
+    return start_failed ? Effects::DiscReadId::kNone : ReadId(0x900);
   }
   Effects::DiscReadStatus ReadStatus(Effects::DiscReadId /*read*/) override {
     if (failed) return Effects::DiscReadStatus::kFailed;
     return loaded ? Effects::DiscReadStatus::kLoaded
                   : Effects::DiscReadStatus::kPending;
   }
-  void CancelRead(Effects::DiscReadId read) override {
-    cancelled.push_back(read);
+  void AbandonRead(Effects::DiscReadId read) override {
+    if (read != Effects::DiscReadId::kNone) {
+      cancelled.push_back(read);
+      released.push_back(read);
+    }
   }
   void ReleaseRead(Effects::DiscReadId read) override {
     released.push_back(read);
@@ -306,7 +313,11 @@ class FakeResourceHost final : public Effects::EffectResourceHost {
     freed.push_back(buffer);
   }
   void AcquirePurgeOverlayWorkspace() override { ++overlay_acquired; }
-  Effects::EffectBuffer PurgeOverlayBuffer() override { return overlay; }
+  void ReleasePurgeOverlayWorkspace() override { ++overlay_released; }
+  Effects::EffectBuffer AllocatePurgeBuffer(std::size_t bytes) override {
+    overlay_allocations.push_back(bytes);
+    return overlay;
+  }
   void ReserveTexturePage(std::uint32_t page) override {
     reserved.push_back(page);
   }
@@ -1459,6 +1470,20 @@ TEST_CASE("Effect resource reads release and refuse a failed read",
   CHECK(state.read == Effects::DiscReadId::kNone);
 }
 
+TEST_CASE("Effect resource reads report a failed enqueue or fallback",
+          "[effects][effects-resources-transforms][effect-overlay-images]") {
+  Effects::EffectResourceState state{};
+  FakeResourceHost host;
+  host.queue_full = GENERATE(false, true);
+  host.start_failed = true;
+  const auto poll = Effects::PollEffectResourceRead(state, host, kResourceRead,
+                                                    ReadDestination());
+  CHECK(Effects::ProgressOf(poll) == Effects::LoadProgress::kFailed);
+  CHECK(poll.refusal == Effects::ResourceRefusal::kReadFailed);
+  CHECK(state.read == Effects::DiscReadId::kNone);
+  CHECK(host.released.size() == (host.queue_full ? 0 : 1));
+}
+
 TEST_CASE("Effect load progress fails only on a missing buffer or read",
           "[effects][effects-resources-transforms][issue-61]") {
   using Refusal = Effects::ResourceRefusal;
@@ -2250,7 +2275,7 @@ TEST_CASE("Effect textures refuse an asset index or state they lack",
   CHECK(unknown.refusal == Effects::ResourceRefusal::kUnknownState);
 }
 
-TEST_CASE("Effect plugins load into the purge overlay slot",
+TEST_CASE("Effect plugins load into owned purge storage",
           "[effects][effects-resources-transforms]") {
   Effects::EffectResourceState state{};
   FakeResourceHost host;
@@ -2264,6 +2289,7 @@ TEST_CASE("Effect plugins load into the purge overlay slot",
         std::vector{Effects::DiscRead{.lba = 1009, .size = 0x400}});
   REQUIRE(host.enqueued.size() == 1);
   CHECK(host.enqueued[0].second == host.overlay.id);
+  CHECK(host.overlay_allocations == std::vector<std::size_t>{0x400});
 }
 
 TEST_CASE("Effect plugins finish loading once and refuse unknown states",

@@ -1164,9 +1164,6 @@
     <ClCompile Include="src\Effects\EffectResourcesLive.cpp">
       <Filter>src\Effects</Filter>
     </ClCompile>
-    <ClInclude Include="src\Effects\EffectResourcesLiveState.hpp">
-      <Filter>src\Effects</Filter>
-    </ClInclude>
     <ClCompile Include="src\Effects\EffectRuntime.cpp">
       <Filter>src\Effects</Filter>
     </ClCompile>

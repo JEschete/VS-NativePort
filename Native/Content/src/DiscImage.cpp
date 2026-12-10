@@ -16,34 +16,22 @@ DiscQueueSlot* DiscImage::Allocate(DiscFileExtent file) {
     Core::LogError("content", "disc image refused: invalid file extent");
     return nullptr;
   }
-  file_ = file;
   bytes_.resize(static_cast<std::size_t>(file.bytes));
-  Capture(AllocateLiveDiscRequest(file));
-  refused_ = request_ == nullptr;
-  return request_;
+  static_cast<void>(read_.Allocate(file));
+  return read_.Request();
 }
 
 bool DiscImage::Enqueue(DiscQueueSlot* request, bool priority) {
-  if (!Matches(request) ||
-      LiveDiscRequestStatus(request) != DiscRequestState::kAllocated) {
+  if (!Matches(request)) {
     Core::LogError("content", "disc image enqueue refused: invalid read");
     return false;
   }
-  if (priority) {
-    EnqueueLivePriorityDiscRequest(request, bytes_.data());
-  } else {
-    EnqueueLiveDiscRequest(request, bytes_.data());
-  }
-  return true;
+  return read_.Enqueue(read_.Token(), bytes_, priority);
 }
 
 DiscQueueSlot* DiscImage::CompleteRefused() {
-  if (!refused_) {
-    Core::LogError("content", "disc image fallback refused: no refused read");
-    return nullptr;
-  }
-  refused_ = false;
-  return Capture(CompleteLiveRefusedDiscRequest(file_, bytes_.data()));
+  if (read_.CompleteRefused(bytes_) == 0) return nullptr;
+  return read_.Request();
 }
 
 DiscRequestState DiscImage::Status(const DiscQueueSlot* request) const {
@@ -51,7 +39,7 @@ DiscRequestState DiscImage::Status(const DiscQueueSlot* request) const {
     Core::LogError("content", "disc image poll refused: missing or stale read");
     return DiscRequestState::kError;
   }
-  return LiveDiscRequestStatus(request);
+  return read_.Status(read_.Token());
 }
 
 bool DiscImage::Loaded(const DiscQueueSlot* request) const {
@@ -64,38 +52,19 @@ bool DiscImage::ReleaseRead(DiscQueueSlot* request) {
                    "disc image release refused: missing or stale read");
     return false;
   }
-  RetireRead();
-  return true;
+  return read_.Release(read_.Token());
 }
 
 void DiscImage::Reset() {
-  RetireRead();
+  read_.Reset();
   if (!bytes_.empty()) {
     static_cast<void>(CancelLiveDiscWrites(bytes_));
   }
   std::vector<std::byte>().swap(bytes_);
-  file_ = {};
-  refused_ = false;
 }
 
 bool DiscImage::Matches(const DiscQueueSlot* request) const {
-  return request != nullptr && request == request_ && generation_ != 0 &&
-         LiveDiscRequestGeneration(request) == generation_;
-}
-
-DiscQueueSlot* DiscImage::Capture(DiscQueueSlot* request) {
-  request_ = request;
-  generation_ = request != nullptr ? LiveDiscRequestGeneration(request) : 0;
-  return request;
-}
-
-void DiscImage::RetireRead() {
-  if (Matches(request_)) {
-    CancelLiveDiscRequest(request_);
-    ReleaseLiveDiscRequest(request_);
-  }
-  request_ = nullptr;
-  generation_ = 0;
+  return request != nullptr && request == read_.Request() && read_.Token() != 0;
 }
 
 }  // namespace VS::Content

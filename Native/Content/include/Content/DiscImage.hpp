@@ -1,11 +1,10 @@
 #pragma once
 
 #include <cstddef>
-#include <cstdint>
 #include <span>
 #include <vector>
 
-#include "Content/CdDrive.hpp"
+#include "Content/DiscReadLease.hpp"
 
 namespace VS::Content {
 
@@ -36,14 +35,8 @@ class DiscImage final {
 
  private:
   [[nodiscard]] bool Matches(const DiscQueueSlot* request) const;
-  DiscQueueSlot* Capture(DiscQueueSlot* request);
-  void RetireRead();
-
   std::vector<std::byte> bytes_;
-  DiscFileExtent file_{};
-  DiscQueueSlot* request_ = nullptr;
-  std::uint64_t generation_ = 0;
-  bool refused_ = false;
+  DiscReadLease read_;
 };
 
 }  // namespace VS::Content

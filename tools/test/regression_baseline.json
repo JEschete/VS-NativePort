@@ -2716,7 +2716,7 @@
    "Effect paths do not mistake framebuffer flips for particle motion",
    "Effect plugins finish loading once and refuse unknown states",
    "Effect plugins idle when their read fails",
-   "Effect plugins load into the purge overlay slot",
+   "Effect plugins load into owned purge storage",
    "Effect primitive paths are opt-in bounded and observational",
    "Effect programs play only when readable and AKAO",
    "Effect purge overlays load once",

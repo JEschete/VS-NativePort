@@ -22,9 +22,11 @@ resets, so no Boot reset fan-out remains.
 Screen-effect and menu images own file-sized bytes and generation-checked reads; reset cancels writes before
 freeing storage. Main and submenu images are separate, with a bounded background view into the compound main
 image. Module reads own their transport bytes for the loading call and unwind them on cancellation or failure;
-program selection no longer names original slots. Effect-package loads still use original slot overlaps, and
-audio still admits the whole arena as a sequence region. The modules execute as native code, but these remaining
-loading/memory relationships still influence behavior.
+program selection no longer names original slots. Effect purge and plugin images also own file-sized bytes;
+their authoritative resource state and generation-owned requests retain cleanup ownership even when a blocking
+fallback unwinds before returning a handle. The mirrored effect globals and their module exports are retired.
+Audio still admits the whole arena as a sequence region, and the slot-table export remains. The modules execute
+as native code, but these remaining loading/memory relationships still influence behavior.
 
 **Issue:** overlay storage lifetimes and aliasing remain implicit. A native arena itself is not emulation; preserving
 PS1 slot offsets so original assumptions keep working is the compatibility layer.
