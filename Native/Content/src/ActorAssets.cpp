@@ -16,6 +16,7 @@
 #include "Content/SeqFile.hpp"
 #include "Content/ShpModelFiles.hpp"
 #include "Content/WepModelFiles.hpp"
+#include "Core/Log.hpp"
 #include "Core/Memory/WordCopy.hpp"
 
 namespace VS::Content {
@@ -760,7 +761,15 @@ int FinishWeaponModel(ActorAssetHost& host, ActorAssetLoadState& state,
   const int bone =
       host.FindActorBoneTag(request.sub_kind, request.texture_slot);
   model = host.LoadWeapon(target);
-  model.attachment_bone = static_cast<std::uint8_t>(bone);
+  if (bone < 0) {
+    model.attachment_bone.reset();
+    Core::LogWarn(
+        "content",
+        "weapon {} owner {} attachment tag {} refused: lookup status {}",
+        target, model.actor_id, request.texture_slot, bone);
+  } else {
+    model.attachment_bone = static_cast<std::uint32_t>(bone);
+  }
   host.StoreWeapon(target, model);
   state.parse_phase = 0;
   return kAssetDone;

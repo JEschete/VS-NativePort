@@ -5,7 +5,7 @@
 Branch: `work/shp-production`. It is intentionally unmerged; the owner will
 authorize merging separately.
 
-CI-verified baseline: `814ceabeb5cece432415f81fe192d8dafcb79c92`.
+CI-verified baseline: `b065b203a51f89587609393a52ee79f5641082b1`.
 The adopted room-spawning path resolves typed archetype bodies, catalog-selected
 secondary geometry, texture sources, equipment and animation banks without
 rebuilding a ZUD. See the
@@ -16,31 +16,34 @@ rebuilding a ZUD. See the
 identities use captured contents; native definition scanning retains braced
 defaults inside signatures without hiding their function bodies.
 
+The complete encounter projection cache is published and CI-verified; see the
+[#562 checkpoint](https://github.com/JEschete/VS-NativePort/issues/562#issuecomment-7574513949).
+It keys captured room/ZND inputs, effective references, registrations and runtime
+policy. Warm startup meets the requested stage budgets. First use or changed
+inputs still require full decoding. Static exports are preserved; manifests
+retain truthful revision/worktree provenance. #562 stays open pending explicit
+disposition of cold rebuild cost and literal whole-manifest equality.
+
 ## Work in progress
 
-[#562](https://github.com/JEschete/VS-NativePort/issues/562) now has a complete,
-versioned encounter projection cache on top of the verified input snapshots.
-Native room JSON/collision contents, effective references, source registrations,
-captured ZND bytes and secondary-body policy determine reuse. Invalid caches
-rebuild with explicit diagnostics; partial zone reads cannot replace them.
-Immutable metadata serialization overlaps the bounded file capture.
+[#566](https://github.com/JEschete/VS-NativePort/issues/566): failed weapon
+attachment lookups now remain empty optional indices through content, live
+instances, rendering, appearance and menu previews. Failure reporting occurs
+at load completion, not every draw. Valid root-bone behavior is retained, and
+raw live weapon storage explicitly constructs its native record.
 
-Warm startup meets the requested stage budgets locally. A first use or changed
-input still requires full decoding. Static catalog, door and scene inventory
-outputs are preserved. Run manifests retain truthful `revision` and `worktree`
-provenance, so literal whole-manifest equality is not established. Keep #562 open
-until those acceptance limits have an explicit disposition; do not falsify
-provenance or represent warm timings as cold timings. Its issue holds evidence.
+This is a typed-state repair, not proof of the MAP172 shot. No attachment
+fallback was invented. Keep the issue open until a matched-state reference or
+owner playtest establishes the expected visibility and transform.
 
 ## Next step
 
-Publish the cache milestone and verify its exact-revision CI, then record the
-remaining #562 acceptance limits. Continue maintained-code work without claiming
-unverified closures. [#566](https://github.com/JEschete/VS-NativePort/issues/566)
-still needs a matched-state attachment comparison, a typed failed lookup and
-bounded refusal reporting.
+Publish the attachment milestone after its targeted checks and exact-revision
+CI. Continue the remaining maintained-code ownership work without claiming
+unverified visual closures; the bounded boot/session follow-up is
+[#557](https://github.com/JEschete/VS-NativePort/issues/557).
 
-The next adoption handoff in
+The next asset adoption handoff in
 [#217](https://github.com/JEschete/VS-NativePort/issues/217) is
 [#204](https://github.com/JEschete/VS-NativePort/issues/204)'s actual
 equipment/preview consumers. The roadmap orders implementation, not mandatory

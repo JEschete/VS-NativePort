@@ -673,6 +673,8 @@ void AddRoomPassWeapons(RecordingHost& host) {
       RoomWeaponState{.shown = true, .owner = 10, .attachment_bone = 1};
   host.room_weapons[5] =
       RoomWeaponState{.shown = true, .owner = 200, .attachment_bone = 1};
+  host.room_weapons[6] =
+      RoomWeaponState{.shown = true, .owner = 0, .attachment_bone = 0};
 }
 
 void AddRoomPassGimmicks(RecordingHost& host) {

@@ -112,14 +112,15 @@ void DrawPreviewWeapons(ActorPreviewHost& host, const PreviewActor& actor) {
   for (int weapon = 0; weapon < kWeaponModelsPerActor; ++weapon) {
     const int slot = kPreviewWeaponModelSlot + weapon;
     const std::optional<PreviewWeapon> model = host.Weapon(slot);
-    if (!model || !model->attached) continue;
+    if (!model || !model->attached || !model->attachment_bone) continue;
     // The original indexed the bone matrices with the byte unchecked
     // (224.c:244).
-    if (model->attachment_bone >= kActorBoneMatrices) {
+    if (*model->attachment_bone >= kActorBoneMatrices) {
       host.Refuse("preview weapon on a bone past the bone matrices");
       continue;
     }
-    host.DrawWeapon(slot, kPreviewActorSlot, model->attachment_bone,
+    host.DrawWeapon(slot, kPreviewActorSlot,
+                    static_cast<std::uint8_t>(*model->attachment_bone),
                     actor.companion);
   }
 }

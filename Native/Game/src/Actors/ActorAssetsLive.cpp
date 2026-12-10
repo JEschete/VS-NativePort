@@ -1375,6 +1375,7 @@ class LiveActorAssetHost final : public ActorAssetHost {
     if (model == nullptr) {
       return false;
     }
+    std::construct_at(model);
     VS::Actors::weaponModels[slot] = model;
     model->texture_slot = kNoAssetTextureSlot;
     return true;

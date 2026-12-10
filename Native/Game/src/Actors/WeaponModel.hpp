@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 
 #include "Core/Gte.hpp"
 
@@ -50,7 +51,7 @@ struct WeaponModel {
   std::uint8_t reserved0a_bit7 : 1;
   std::uint8_t palette_color_count;
   std::uint8_t attachment_slot;
-  std::uint8_t attachment_bone;
+  std::optional<std::uint32_t> attachment_bone = std::nullopt;
   std::uint8_t model_id;
   std::uint8_t texture_slot;
   std::uint8_t palette_slot_offset;

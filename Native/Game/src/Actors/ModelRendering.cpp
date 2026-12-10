@@ -207,7 +207,10 @@ void DrawRoomActor(RoomModelPassHost& host, std::size_t slot) {
 
 void DrawRoomWeapon(RoomModelPassHost& host, std::size_t index) {
   const std::optional<RoomWeaponState> weapon = host.Weapon(index);
-  if (!weapon || !weapon->shown || weapon->attachment_bone == 0) return;
+  if (!weapon || !weapon->shown || !weapon->attachment_bone ||
+      *weapon->attachment_bone == 0) {
+    return;
+  }
   const std::optional<RoomActorState> owner = host.Actor(weapon->owner);
   if (owner && OwnerCarriesWeapon(*owner)) host.DrawWeapon(index);
 }

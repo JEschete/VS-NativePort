@@ -89,7 +89,7 @@ a8d3fd050cf6,CAPACITY,medium,pattern,,actors,Native/Game/src/Battle/Damage.hpp,3
 99a9739f33e9,CAPACITY,medium,pattern,,previewWeaponModelAliases,Native/Game/src/Battle/StatusEffects.hpp,38,previewWeaponModelAliases[1],56,24,open,
 dcf910f6416b,CAPACITY,medium,pattern,,gimmickInstances,Native/Game/src/Field/Gimmicks.hpp,396,gimmickInstances[kGimmickInstanceCount],45,3,open,
 7515fc1e8e03,CAPACITY,medium,pattern,,InventoryStorage,Native/Game/src/Menu/Container/Storage.hpp,26,InventoryStorage.items_to_transfer[kPendingTransferSlots],60,34,open,
-f286f867bb37,DIV-ZERO,medium,pattern,,ParseActorTexture,Native/Content/src/ActorAssets.cpp,2054,static_cast,47,6,open,
+f286f867bb37,DIV-ZERO,medium,pattern,,ParseActorTexture,Native/Content/src/ActorAssets.cpp,2063,static_cast,47,6,open,
 db231c069227,DIV-ZERO,medium,pattern,,BindInstruments,Native/Content/src/AudioBankLoading.cpp,65,Platform,47,6,false-positive,store.Root() and Platform::Utf8Path return std::filesystem::path; operator/ joins paths and performs no arithmetic division.
 a8828e4c93ef,DIV-ZERO,medium,pattern,,ReadAudioStreamHeader,Native/Content/src/AudioStream.cpp,113,PsxAdpcmDecoder,48,7,open,
 137073879d3c,DIV-ZERO,medium,pattern,,ReadAudioStreamHeader,Native/Content/src/AudioStream.cpp,129,PsxAdpcmDecoder,48,7,open,
@@ -204,8 +204,8 @@ e6d7a1ec1249,DIV-ZERO,medium,pattern,F01464,InterpolateTransformSpline,Native/Ga
 f258d1b5c0e8,DIV-ZERO,medium,pattern,F01464,InterpolateTransformSpline,Native/Game/src/Effects/Transforms.cpp,578,Steps(definition),61,31,open,
 a3f5f3fa4990,DIV-ZERO,low,pattern,F00645,QueueTiledBackgroundLoad,Native/Game/src/Field/Background.cpp,305,(kPageColumnMask + 1),45,3,guarded,kPageColumnMask is constexpr 0x3F; the divisor is the nonzero constant 64
 0ae4e407fcd9,DIV-ZERO,medium,pattern,,RefreshLiveAshleyInteractionTile,Native/Game/src/Field/ChestInteractionsLive.cpp,886,alignof(VS::Actors::ActorRecord),45,3,open,
-4fb86557ccc4,DIV-ZERO,medium,pattern,,ReadEncounterFloor,Native/Game/src/Field/EncounterCatalog.cpp,379,columns,45,3,guarded,"divisor is the collision grid's columns, at least 1: ReadEncounterFloor refuses a grid with no columns or rows, or more than 32, before the loop"
-85824c6191a5,DIV-ZERO,medium,pattern,,ReadEncounterFloor,Native/Game/src/Field/EncounterCatalog.cpp,379,columns,45,3,guarded,"divisor is the collision grid's columns, at least 1: ReadEncounterFloor refuses a grid with no columns or rows, or more than 32, before the loop"
+4fb86557ccc4,DIV-ZERO,medium,pattern,,ReadEncounterFloor,Native/Game/src/Field/EncounterCatalog.cpp,433,columns,45,3,guarded,"divisor is the collision grid's columns, at least 1: ReadEncounterFloor refuses a grid with no columns or rows, or more than 32, before the loop"
+85824c6191a5,DIV-ZERO,medium,pattern,,ReadEncounterFloor,Native/Game/src/Field/EncounterCatalog.cpp,433,columns,45,3,guarded,"divisor is the collision grid's columns, at least 1: ReadEncounterFloor refuses a grid with no columns or rows, or more than 32, before the loop"
 8541fd50a41f,DIV-ZERO,medium,pattern,,ParticleCount,Native/Game/src/Field/Environment.cpp,78,cells_per_particle,45,3,open,
 92cbbfea0a60,DIV-ZERO,medium,pattern,F00668,DrawRoomBackgroundTiles,Native/Game/src/Field/Environment.cpp,409,cell_units,45,3,guarded,CellsCoverRows accepts only 16/32/64-unit cells; division occurs only in the valid branch. Invalid layouts draw the backing fill. Native background cell size controls actual submitted geometry verifies 16-unit quads and refusal of zero units.
 d29ebfc3e3a8,DIV-ZERO,medium,pattern,F00668,DrawRoomBackgroundTiles,Native/Game/src/Field/Environment.cpp,409,cell_units,45,3,guarded,CellsCoverRows accepts only 16/32/64-unit cells; division occurs only in the valid branch. Invalid layouts draw the backing fill. Native background cell size controls actual submitted geometry verifies 16-unit quads and refusal of zero units.

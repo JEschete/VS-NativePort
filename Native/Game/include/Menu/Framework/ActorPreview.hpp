@@ -64,7 +64,7 @@ struct PreviewWeapon {
   std::uint8_t model_id = 0;
   std::uint8_t attachment_slot = 0;
   std::uint8_t material = 0;
-  std::uint8_t attachment_bone = 0;
+  std::optional<std::uint32_t> attachment_bone = std::nullopt;
   // shown: the model draws with its owner.
   bool attached = false;
 

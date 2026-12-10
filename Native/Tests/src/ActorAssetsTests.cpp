@@ -28,6 +28,7 @@
 #include "Extract/ShpModelConversion.hpp"
 #include "Extract/ZndConversion.hpp"
 #include "TestSupport/ActionPresentationFixture.hpp"
+#include "TestSupport/ChannelWarnings.hpp"
 #include "TestSupport/ModelFixtures.hpp"
 
 namespace {
@@ -1920,6 +1921,7 @@ TEST_CASE("Weapon loads finish with the owner's attachment bone",
   const auto owner = std::make_unique<FakeAssetHost>();
   FakeAssetHost& host = *owner;
   AddWeaponFile(host);
+  host.bone_tag = GENERATE(0, 5);
   ActorAssetLoadState state;
   ActorAssetRequest request = WeaponRequest(host);
   StepWeaponLoad(host, state, request, 2);
@@ -1927,9 +1929,31 @@ TEST_CASE("Weapon loads finish with the owner's attachment bone",
   const WeaponAssetRecord& model = Required(host.weapons[4]);
   CHECK(model.actor_id == 1);
   CHECK(model.attachment_slot == 2);
-  CHECK(model.attachment_bone == 5);
+  CHECK(model.attachment_bone == host.bone_tag);
   CHECK(model.reserved11 == 64);
   CHECK(host.bone_tag_queries == std::vector{std::pair{1, 2}});
+  CHECK(host.refusals.empty());
+}
+
+TEST_CASE("Failed weapon attachment lookups never become bone indices",
+          "[content-slice][content][actor-assets][weapon-attachment]") {
+  const auto owner = std::make_unique<FakeAssetHost>();
+  FakeAssetHost& host = *owner;
+  AddWeaponFile(host);
+  host.bone_tag = -4;
+  SECTION("Missing owner") { host.bone_tag = -1; }
+  SECTION("Owner lacks the requested tag") {}
+  VS::test_support::ChannelWarnings warnings("content");
+  ActorAssetLoadState state;
+  ActorAssetRequest request = WeaponRequest(host);
+  StepWeaponLoad(host, state, request, 2);
+  REQUIRE(Content::UpdateWeaponModelLoad(host, state, request) == kAssetDone);
+  const WeaponAssetRecord& model = Required(host.weapons[4]);
+  CHECK(model.attachment_bone == std::optional<std::uint32_t>{});
+  CHECK(warnings.messages ==
+        std::vector<std::string>{
+            "weapon 4 owner 1 attachment tag 2 refused: lookup status " +
+            std::to_string(host.bone_tag)});
 }
 
 TEST_CASE("Weapon loads finish with the material palette and free the WEP file",
