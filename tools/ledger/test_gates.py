@@ -941,6 +941,32 @@ class DefinitionParserTests(unittest.TestCase):
     def names(text: str) -> list[str]:
         return [item.qualified for item in gates.find_definitions(text)]
 
+    def test_braced_defaults_remain_in_the_signature(self) -> None:
+        for default in ("{}", "Config{1, {2, 3}}", "Build(Config{1, 2})", "[] { return Config{}; }()"):
+            with self.subTest(default=default):
+                signature = f"int Divide(int divisor, const Config& config = {default})"
+                source = (
+                    f"namespace VS::Demo {{ {signature} {{ return 12 / divisor; }}"
+                    " int Follow() { return 3; } }"
+                )
+                definitions = gates.find_definitions(source)
+                self.assertEqual([item.qualified for item in definitions], ["VS::Demo::Divide", "VS::Demo::Follow"])
+                self.assertEqual(definitions[0].signature, signature)
+                self.assertEqual(definitions[0].body.strip(), "return 12 / divisor;")
+
+    def test_a_braced_default_declaration_is_not_a_definition(self) -> None:
+        source = (
+            "namespace VS::Demo { void Decl(const Config& config = {}); }"
+            " namespace VS::Next { int Follow() { return 3; } }"
+        )
+        self.assertEqual(self.names(source), ["VS::Next::Follow"])
+
+    def test_braces_in_a_noexcept_expression_are_not_the_body(self) -> None:
+        source = "int Divide(int divisor) noexcept(noexcept(Config{})) { return 12 / divisor; }"
+        definitions = gates.find_definitions(source)
+        self.assertEqual(len(definitions), 1)
+        self.assertEqual(definitions[0].body.strip(), "return 12 / divisor;")
+
     def test_a_c_style_tagged_return_type_is_a_function(self) -> None:
         for head in ("enum Signal Poll(enum Group type)", "struct Thing* Find(int id)", "union Word Read(void)"):
             self.assertEqual(self.names(f"{head} {{ return 0; }}\n"), [head.split("(")[0].split()[-1].lstrip("*")], head)

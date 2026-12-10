@@ -167,6 +167,10 @@ class NullTests(unittest.TestCase):
 
 
 class DivisionTests(unittest.TestCase):
+    def test_a_braced_default_does_not_hide_the_body(self) -> None:
+        source = "int Divide(int divisor, const Config& config = {}) { return 12 / divisor; }\n"
+        self.assertEqual(classes(source), {"DIV-ZERO"})
+
     def test_a_variable_divisor_is_found(self) -> None:
         self.assertEqual(classes("int Battle_Hit(int a, int b) { return a / b; }\n"), {"DIV-ZERO"})
         self.assertEqual(classes("int Battle_Hit(int a, int b) { return a % b; }\n"), {"DIV-ZERO"})

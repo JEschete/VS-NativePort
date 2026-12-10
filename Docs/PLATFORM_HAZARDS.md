@@ -26,6 +26,8 @@ The fixes below move the code forward, so nothing here needs the old platform's 
 
 **A pattern row is a candidate, not a proven bug.** The scanner reads one function at a time, so it cannot see a check made
 by a caller. It found the real #251 site, and spot checks by hand found both real problems and false alarms.
+Parenthesized signature expressions, including braced defaults and `noexcept` expressions, stay in the
+signature rather than being mistaken for the function body ([#596](https://github.com/JEschete/VS-NativePort/issues/596)).
 
 ### Triage
 
