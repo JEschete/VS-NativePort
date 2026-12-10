@@ -13,6 +13,7 @@
 
 #include "Content/CdDrive.hpp"
 #include "Content/CdDriveLive.hpp"
+#include "Content/DiscImage.hpp"
 #include "Content/DiscQueue.hpp"
 #include "Content/DiscReaderLive.hpp"
 #include "State/PlayTime.hpp"
@@ -1092,6 +1093,170 @@ TEST_CASE("Live fallback records distinguish failure from completion",
   REQUIRE(completed != nullptr);
   CHECK(completed->state == VS::Content::DiscRequestState::kLoaded);
   Content::ReleaseLiveDiscRequest(completed);
+}
+
+namespace {
+Content::DiscQueueSlot* QueueImage(Content::DiscImage& image, int bytes) {
+  auto* request = image.Allocate({.sector = 0, .bytes = bytes});
+  REQUIRE(request != nullptr);
+  REQUIRE(image.Enqueue(request));
+  return request;
+}
+
+void CompleteImage(Content::DiscImage& image, int bytes, std::byte value) {
+  auto* request = QueueImage(image, bytes);
+  REQUIRE(image.Bytes().size() == static_cast<std::size_t>(bytes));
+  std::fill_n(static_cast<std::byte*>(request->destination), bytes, value);
+  request->state = DiscRequestState::kLoaded;
+  --Content::discRequestCounts.waiting;
+  REQUIRE(image.Loaded(request));
+  REQUIRE(image.ReleaseRead(request));
+}
+
+void ArmImageWrite(Content::DiscQueueSlot& request) {
+  REQUIRE(Content::BeginLiveDiscRead(
+      request.file.lba, static_cast<std::uint32_t>(request.file.size),
+      request.destination));
+  request.state = DiscRequestState::kReading;
+  --Content::discRequestCounts.waiting;
+  ++Content::discRequestCounts.reading;
+}
+
+void CheckForeignImageRequest(const Content::DiscQueueSlot& request,
+                              std::uint64_t generation,
+                              const void* destination) {
+  CHECK(request.state == DiscRequestState::kEnqueued);
+  CHECK(request.destination == destination);
+  CHECK(Content::LiveDiscRequestGeneration(&request) == generation);
+  CHECK(Content::discRequestCounts.waiting == 1);
+  CHECK(Content::discRequestCounts.reading == 0);
+  CHECK(Content::LiveDiscState() == DiscDriveState::kIdle);
+  CHECK(Content::discDriveState.destination == nullptr);
+}
+
+std::array<std::uint64_t, Content::kDiscRequestCapacity>
+ReserveImageForeignRequests() {
+  std::array<std::uint64_t, Content::kDiscRequestCapacity> generations{};
+  const Content::DiscFile file{.lba = 0, .size = 8};
+  for (auto& generation : generations) {
+    auto* request = Content::AllocateLiveDiscRequest(&file);
+    REQUIRE(request != nullptr);
+    generation = Content::LiveDiscRequestGeneration(request);
+  }
+  return generations;
+}
+
+void ReleaseImageForeignRequests(std::span<const std::uint64_t> generations) {
+  for (std::size_t index = 0; index < generations.size(); ++index) {
+    auto* request = &Content::discRequestSlots[index];
+    CHECK(request->state == DiscRequestState::kAllocated);
+    CHECK(Content::LiveDiscRequestGeneration(request) == generations[index]);
+    Content::ReleaseLiveDiscRequest(request);
+  }
+}
+}  // namespace
+
+TEST_CASE("Disc images retain independent completed bytes",
+          "[content][disc-image]") {
+  const LiveDiscQueueFixture fixture;
+  Content::DiscImage first;
+  Content::DiscImage second;
+  CompleteImage(first, 8, std::byte{0x23});
+  CompleteImage(second, 16, std::byte{0x55});
+  CHECK(std::ranges::all_of(
+      first.Bytes(), [](std::byte value) { return value == std::byte{0x23}; }));
+  first.Reset();
+  CHECK(first.Bytes().empty());
+  CHECK(second.Bytes().size() == 16);
+  CHECK(std::ranges::all_of(second.Bytes(), [](std::byte value) {
+    return value == std::byte{0x55};
+  }));
+  CHECK(Content::discRequestCounts.waiting == 0);
+}
+
+TEST_CASE("Disc image replacement stops a deferred write before resizing",
+          "[content][disc-image]") {
+  const LiveDiscQueueFixture fixture;
+  Content::DiscImage image;
+  auto* previous = QueueImage(image, 8);
+  const auto generation = Content::LiveDiscRequestGeneration(previous);
+  ArmImageWrite(*previous);
+  auto* next = image.Allocate({.sector = 0, .bytes = 64});
+  REQUIRE(next != nullptr);
+  CHECK(Content::LiveDiscRequestGeneration(next) > generation);
+  CHECK(image.Bytes().size() == 64);
+  CHECK(Content::LiveDiscState() == DiscDriveState::kIdle);
+  CHECK(Content::discDriveState.destination == nullptr);
+  CHECK(Content::discRequestCounts.reading == 0);
+  CHECK(Content::discRequestCounts.waiting == 0);
+  REQUIRE(image.Enqueue(next, true));
+  CHECK(Content::discRequestCounts.waiting == 1);
+}
+
+TEST_CASE("Disc image cleanup stops its write without releasing a reused slot",
+          "[content][disc-image]") {
+  const LiveDiscQueueFixture fixture;
+  Content::DiscImage image;
+  auto* previous = QueueImage(image, 8);
+  ArmImageWrite(*previous);
+  Content::ReleaseLiveDiscRequest(previous);
+  const Content::DiscFile file{.lba = 0, .size = 8};
+  auto* other = Content::AllocateLiveDiscRequest(&file);
+  REQUIRE(other != nullptr);
+  REQUIRE(other == previous);
+  const auto generation = Content::LiveDiscRequestGeneration(other);
+  std::array<std::byte, 8> destination{};
+  Content::EnqueueLiveDiscRequest(other, destination.data());
+  CHECK_FALSE(image.Loaded(previous));
+  CHECK_FALSE(image.ReleaseRead(previous));
+  image.Reset();
+  CheckForeignImageRequest(*other, generation, destination.data());
+  Content::CancelLiveDiscRequest(other);
+  Content::ReleaseLiveDiscRequest(other);
+}
+
+TEST_CASE("Disc images refuse invalid extents without queueing a write",
+          "[content][disc-image]") {
+  const LiveDiscQueueFixture fixture;
+  Content::DiscImage image;
+  for (const DiscFileExtent file : {DiscFileExtent{.bytes = -1},
+                                    DiscFileExtent{.sector = -1, .bytes = 8}}) {
+    CHECK(image.Allocate(file) == nullptr);
+    CHECK(image.Bytes().empty());
+    CHECK(Content::discRequestCounts.waiting == 0);
+    CHECK(image.CompleteRefused() == nullptr);
+  }
+}
+
+TEST_CASE("Disc images preserve empty module read completion",
+          "[content][disc-image]") {
+  const LiveDiscQueueFixture fixture;
+  Content::DiscImage image;
+  auto* request = QueueImage(image, 0);
+  Content::UpdateLiveDiscQueue();
+  Content::UpdateLiveDiscQueue();
+  CHECK(image.Loaded(request));
+  CHECK(image.Bytes().empty());
+  CHECK(image.ReleaseRead(request));
+  CHECK(Content::discRequestCounts.waiting == 0);
+  CHECK(Content::discRequestCounts.reading == 0);
+}
+
+TEST_CASE("Disc image refusal records retire without freeing full queue slots",
+          "[content][disc-image]") {
+  const LiveDiscQueueFixture fixture;
+  const auto generations = ReserveImageForeignRequests();
+  const auto records = Content::LiveRefusedDiscRecordsInUse();
+  Content::DiscImage image;
+  REQUIRE(image.Allocate({.sector = 0, .bytes = 0}) == nullptr);
+  auto* refused = image.CompleteRefused();
+  REQUIRE(refused != nullptr);
+  CHECK(image.Loaded(refused));
+  CHECK(Content::LiveRefusedDiscRecordsInUse() == records + 1);
+  image.Reset();
+  CHECK(Content::LiveRefusedDiscRecordsInUse() == records);
+  ReleaseImageForeignRequests(generations);
+  Content::ClearLiveDiscReadError();
 }
 
 TEST_CASE("Live cancellation leaves another deferred destination armed",

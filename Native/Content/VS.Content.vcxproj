@@ -72,6 +72,7 @@
     <ClCompile Include="src\CreditsTimeline.cpp" />
     <ClCompile Include="src\DataStore.cpp" />
     <ClCompile Include="src\Disc.cpp" />
+    <ClCompile Include="src\DiscImage.cpp" />
     <ClCompile Include="src\DiscQueue.cpp">
       <AdditionalIncludeDirectories>$(VSLegacyIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
@@ -201,6 +202,7 @@
     <ClInclude Include="include\Content\DataAccess.hpp" />
     <ClInclude Include="include\Content\DataStore.hpp" />
     <ClInclude Include="include\Content\Disc.hpp" />
+    <ClInclude Include="include\Content\DiscImage.hpp" />
     <ClInclude Include="include\Content\DiscLayout.hpp" />
     <ClInclude Include="include\Content\DiscQueue.hpp" />
     <ClInclude Include="include\Content\DiscReader.hpp" />

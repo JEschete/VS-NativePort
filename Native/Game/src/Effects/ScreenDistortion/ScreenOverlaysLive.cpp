@@ -4,12 +4,11 @@
 #include <cstdint>
 
 #include "Boot/SessionLive.hpp"
-#include "Content/CdDriveLive.hpp"
+#include "Content/DiscImage.hpp"
 #include "Content/DiscLayout.hpp"
 #include "Content/DiscQueue.hpp"
 #include "Content/OverlayWorkspaceLive.hpp"
 #include "Core/Log.hpp"
-#include "Core/Overlays.hpp"
 #include "Effects/ScreenDistortion/RadialWarpLive.hpp"
 #include "Effects/ScreenDistortion/ScreenOverlayLifetime.hpp"
 #include "Effects/ScreenDistortion/ScreenOverlays.hpp"
@@ -115,35 +114,10 @@ void DrawLiveVignette() {
 }
 
 namespace {
-class ScreenOverlayReadOwner {
- public:
-  VS::Content::DiscQueueSlot* Capture(VS::Content::DiscQueueSlot* request) {
-    request_ = request;
-    generation_ =
-        request != nullptr ? Content::LiveDiscRequestGeneration(request) : 0;
-    return request;
-  }
-
-  bool Matches(const VS::Content::DiscQueueSlot* request) const {
-    return request != nullptr && request == request_ && generation_ != 0 &&
-           Content::LiveDiscRequestGeneration(request) == generation_;
-  }
-
-  void Retire() {
-    if (Matches(request_)) {
-      Content::CancelLiveDiscRequest(request_);
-      Content::ReleaseLiveDiscRequest(request_);
-    }
-    request_ = nullptr;
-    generation_ = 0;
-  }
-
- private:
-  VS::Content::DiscQueueSlot* request_ = nullptr;
-  std::uint64_t generation_ = 0;
-};
-
-ScreenOverlayReadOwner screenOverlayRead;
+Content::DiscImage& ScreenOverlayImage() {
+  static Content::DiscImage image;
+  return image;
+}
 
 class LiveScreenOverlayLoader final : public ScreenOverlayLoader {
  public:
@@ -151,45 +125,27 @@ class LiveScreenOverlayLoader final : public ScreenOverlayLoader {
     static_cast<void>(Content::AcquireLiveOverlayWorkspace(owner_tag));
   }
   void ReleaseWorkspace(int owner_tag) override {
-    screenOverlayRead.Retire();
+    ScreenOverlayImage().Reset();
     static_cast<void>(Content::ReleaseLiveOverlayWorkspace(owner_tag));
   }
   VS::Content::DiscQueueSlot* AllocateOverlayRead() override {
-    screenOverlayRead.Retire();
-    const VS::Content::DiscFile file = OverlayFile();
-    return screenOverlayRead.Capture(Content::AllocateLiveDiscRequest(&file));
+    const auto file = Locate("GIM/SCREFF2.PRG");
+    return ScreenOverlayImage().Allocate(
+        {.sector = file.lba, .bytes = file.size});
   }
   void EnqueueOverlayRead(VS::Content::DiscQueueSlot* read) override {
-    Content::EnqueueLiveDiscRequest(read, VS::Core::kOverlaySlots[1]);
+    static_cast<void>(ScreenOverlayImage().Enqueue(read));
   }
   VS::Content::DiscQueueSlot* CompleteRefusedOverlayRead() override {
-    const VS::Content::DiscFile file = OverlayFile();
-    return screenOverlayRead.Capture(Content::CompleteLiveRefusedDiscRequest(
-        &file, VS::Core::kOverlaySlots[1]));
+    return ScreenOverlayImage().CompleteRefused();
   }
   bool OverlayReadLoaded(const VS::Content::DiscQueueSlot* read) override {
-    if (!screenOverlayRead.Matches(read)) {
-      VS::Core::LogError("effects",
-                         "screen overlay load poll: missing or stale read");
-      return false;
-    }
-    return read->state == VS::Content::DiscRequestState::kLoaded;
+    return ScreenOverlayImage().Loaded(read);
   }
   void ReleaseOverlayRead(VS::Content::DiscQueueSlot* read) override {
-    if (!screenOverlayRead.Matches(read)) {
-      VS::Core::LogError(
-          "effects", "screen overlay release refused: missing or stale read");
-      return;
-    }
-    screenOverlayRead.Retire();
+    static_cast<void>(ScreenOverlayImage().ReleaseRead(read));
   }
   void WaitForOverlayReady() override { Boot::WaitForOverlayReadyLive(); }
-
- private:
-  static VS::Content::DiscFile OverlayFile() {
-    return {.lba = Locate("GIM/SCREFF2.PRG").lba,
-            .size = Locate("GIM/SCREFF2.PRG").size};
-  }
 };
 
 class LiveScreenOverlayPainter final : public ScreenOverlayPainter {
@@ -241,7 +197,7 @@ void UpdateLiveLifetime(Update update) {
 }  // namespace
 
 void ResetLiveScreenOverlay() {
-  screenOverlayRead.Retire();
+  ScreenOverlayImage().Reset();
   UpdateLiveLifetime(
       [](ScreenOverlayLifetime& lifetime) { ResetScreenOverlay(lifetime); });
 }

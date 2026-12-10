@@ -12,7 +12,6 @@
 #include "Content/DiscQueue.hpp"
 #include "Content/ModuleData.hpp"
 #include "Content/OverlayWorkspaceLive.hpp"
-#include "Core/Overlays.hpp"
 #include "Effects/ScreenDistortion/ScreenOverlaysLive.hpp"
 #include "Effects/ScreenEffectState.hpp"
 #include "Field/DoorMatchList.hpp"
@@ -68,7 +67,7 @@ void CheckQueuedRequest(const VS::Content::DiscQueueSlot* request,
   CHECK(request->state == VS::Content::DiscRequestState::kEnqueued);
   CHECK(request->file.lba == Locate("GIM/SCREFF2.PRG").lba);
   CHECK(request->file.size == Locate("GIM/SCREFF2.PRG").size);
-  CHECK(request->destination == VS::Core::kOverlaySlots[1]);
+  CHECK(request->destination != nullptr);
   CHECK(VS::Content::discRequestCounts.waiting == waiting);
 }
 }  // namespace

@@ -18,9 +18,11 @@ offsets.
 (`Menu/Framework/Program.hpp`); `EndProgramState` restarts it when that program's overlay reloads or the session
 resets, so no Boot reset fan-out remains.
 
-**Remaining: overlay storage.** Overlay slots retain original relative addresses and overlaps inside native storage.
-The modules execute as native code, but their original loading/memory relationships still influence behavior.
-Open work: #488.
+**Remaining: overlay storage ([#488](https://github.com/JEschete/VS-NativePort/issues/488)).**
+The screen-effect image owns file-sized bytes and a generation-checked read; reset cancels writes before freeing
+storage. Module, menu and effect-package loads still use original slot overlaps, and audio still admits the whole
+arena as a sequence region. The modules execute as native code, but these remaining loading/memory relationships
+still influence behavior.
 
 **Issue:** overlay storage lifetimes and aliasing remain implicit. A native arena itself is not emulation; preserving
 PS1 slot offsets so original assumptions keep working is the compatibility layer.

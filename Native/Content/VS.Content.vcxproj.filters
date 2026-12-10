@@ -108,6 +108,9 @@
     <ClCompile Include="src\Disc.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\DiscImage.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\DiscQueue.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -454,6 +457,9 @@
       <Filter>include\Content</Filter>
     </ClInclude>
     <ClInclude Include="include\Content\Disc.hpp">
+      <Filter>include\Content</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Content\DiscImage.hpp">
       <Filter>include\Content</Filter>
     </ClInclude>
     <ClInclude Include="include\Content\DiscLayout.hpp">

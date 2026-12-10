@@ -4,7 +4,7 @@
 
 Branch: `work/shp-production`. It is intentionally unmerged; the owner will
 authorize merging separately. CI-verified base of the current cleanup checkpoint:
-`f01b5bd32d7a6f0a6dea63df5473595199553469`.
+`34715e815cc3c3cfba52efdc18c577868e2e8284`.
 
 [#541](https://github.com/JEschete/VS-NativePort/issues/541#issuecomment-7580666596)
 is verified and closed. Hit resolution owns scratch and captured action inputs;
@@ -30,11 +30,15 @@ their remaining acceptance limits are below.
 
 [Overlay storage retirement (#488)](https://github.com/JEschete/VS-NativePort/issues/488#issuecomment-7590452215)
 is the active migration. Its pending-read prerequisite,
-[#599](https://github.com/JEschete/VS-NativePort/issues/599), gives the live screen
-overlay a generation-checked request owner. Release, reset and replacement retire
-that allocation; stale controller request pointers cannot poll or release a
-reused queue slot. Normal completion also drops ownership. The original slot
-destination is unchanged at this checkpoint.
+[#599](https://github.com/JEschete/VS-NativePort/issues/599#issuecomment-7590915654),
+is published, CI-verified and closed.
+
+The current image checkpoint moves SCREFF2 off the overlay arena.
+`Content::DiscImage` owns file-sized bytes and the read generation; completion
+retains bytes, while replacement/reset cancel writes before releasing storage.
+Destination cancellation also stops a deferred write whose original queue slot
+was externally released and reused, without releasing that newer allocation.
+Empty module reads retain their completion semantics.
 
 [Remaining explicit transforms (#495)](https://github.com/JEschete/VS-NativePort/issues/495)
 remain open. The
@@ -53,9 +57,10 @@ render-target/material submission path is prerequisite work.
 
 ## Next step
 
-Publish the #599 repair and confirm its exact-revision CI, then continue #488
-with typed, bounded owners for the remaining module, menu, effect and sequence
-consumers. Preserve the explicit MAINMENU/MENUBG compound-read handoff, workspace
+Publish the screen-image checkpoint and confirm its exact-revision CI, then
+continue #488 with the remaining module, menu, effect and sequence consumers.
+The menu's MAINMENU/MENUBG compound read needs an explicit bounded background
+view, while the separate submenu image must not destroy it. Preserve workspace
 tags, in-flight cancellation and audio program bounds. The legacy slot array and
 arena remain until those consumers migrate; renaming them is not retirement.
 Evidence and closure state belong on the owning issues.

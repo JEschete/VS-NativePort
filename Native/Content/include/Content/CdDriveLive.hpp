@@ -37,6 +37,10 @@ DiscQueueSlot* AllocateLiveDiscRequest(const DiscFileExtent& file);
 // issues a fresh nonzero generation; clients can reject stale raw handles.
 [[nodiscard]] std::uint64_t LiveDiscRequestGeneration(
     const DiscQueueSlot* request);
+// Reads a queue or fallback record without exposing its compatibility layout.
+// A foreign record is reported and returns kError.
+[[nodiscard]] DiscRequestState LiveDiscRequestStatus(
+    const DiscQueueSlot* request);
 void ReleaseLiveDiscRequest(DiscQueueSlot* request);
 // Game-thread cancellation for pending writes starting at destination.data().
 // Stops the deferred command before marking matching requests Error. The owner

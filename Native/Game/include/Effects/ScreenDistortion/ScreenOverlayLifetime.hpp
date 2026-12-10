@@ -11,7 +11,7 @@ struct DiscQueueSlot;
 }  // namespace VS::Content
 
 // The lifetime of the SCREFF2 screen overlay controller (BATTLE.PRG): attach
-// it and start reading SCREFF2 into the secondary overlay slot, poll the read
+// it and start reading SCREFF2 into its owned image, poll the read
 // each frame until it lands, draw the enabled overlays, then detach it, retire
 // the feedback pages and restore the defaults. The cores reach the disc queue,
 // overlay workspace and overlay draws only through the ports below
@@ -46,7 +46,7 @@ class ScreenOverlayLoader {
   virtual void ReleaseWorkspace(int owner_tag) = 0;
   // A request for SCREFF2.PRG, or null when the queue refused it.
   [[nodiscard]] virtual VS::Content::DiscQueueSlot* AllocateOverlayRead() = 0;
-  // Queues the request into the secondary overlay slot.
+  // Queues the request into the owned image.
   virtual void EnqueueOverlayRead(VS::Content::DiscQueueSlot* read) = 0;
   // Reads SCREFF2.PRG without a request after a refusal and returns the
   // completed record that polls and releases accept.
@@ -98,7 +98,7 @@ void AcquireScreenOverlay(ScreenOverlayLifetime& lifetime,
 
 // func_800CB7DC: when attached, returns the overlay workspace, retires the
 // feedback pages when the pages-reserved byte is exactly 1, then resets. A
-// pending read is neither cancelled nor released, as in the original.
+// pending live read is cancelled and released with the workspace.
 void ReleaseScreenOverlay(ScreenOverlayLifetime& lifetime,
                           ScreenOverlayLoader& loader,
                           FeedbackTexturePages& pages);

@@ -3851,8 +3851,7 @@ int func_800F9800(void) {
             .read_text(encoding="utf-8").split()
         )
         self.assertIn(
-            "returnscreenOverlayRead.Capture(Content::CompleteLiveRefusedDiscRequest("
-            "&file,VS::Core::kOverlaySlots[1]));", overlay_live
+            "returnScreenOverlayImage().CompleteRefused();", overlay_live
         )
         runtime = "".join((root / r"Native\Game\src\Effects\EffectRuntime.cpp").read_text(encoding="utf-8").split())
         self.assertIn("if(slot!=nullptr){runtime.EnqueueMenuReload(*slot);}", runtime)

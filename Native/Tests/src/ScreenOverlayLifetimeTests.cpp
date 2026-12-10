@@ -12,7 +12,6 @@
 #include "Content/DiscLayout.hpp"
 #include "Content/DiscQueue.hpp"
 #include "Content/OverlayWorkspaceLive.hpp"
-#include "Core/Overlays.hpp"
 #include "Effects/ScreenDistortion/RadialWarp.hpp"
 #include "Effects/ScreenDistortion/ScreenOverlayLifetime.hpp"
 #include "Effects/ScreenDistortion/ScreenOverlays.hpp"
@@ -316,7 +315,7 @@ void CheckQueuedScreff2Read(const VS::Content::DiscQueueSlot& request) {
   CHECK(request.state == VS::Content::DiscRequestState::kEnqueued);
   CHECK(request.file.lba == Locate("GIM/SCREFF2.PRG").lba);
   CHECK(request.file.size == Locate("GIM/SCREFF2.PRG").size);
-  CHECK(request.destination == VS::Core::kOverlaySlots[1]);
+  CHECK(request.destination != nullptr);
 }
 
 void CheckScreenCleanupLeavesRequest(VS::Content::DiscQueueSlot& request,
