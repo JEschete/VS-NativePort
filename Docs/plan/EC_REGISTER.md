@@ -162,7 +162,9 @@ for ground culling. Analyze grids capture their frame or effect view and project
 Ring/surface services and particle-set renderers own independent projection snapshots;
 their actor transforms preserve scratch outputs without shared-register writes.
 Five- and nine-sample trail hosts capture their selected view and projection independently;
-their origin services capture world rotation and preserve saturated halfword results
+their origin services capture world rotation and preserve saturated halfword results.
+Trail tick-event world positions use explicit raw-MAC transforms; child emitters
+retain their separate rotation/translation publication
 ([#495](https://github.com/JEschete/VS-NativePort/issues/495)). Shared projection producers
 and gameplay-loop register loads for remaining consumers are still migration debt.
 

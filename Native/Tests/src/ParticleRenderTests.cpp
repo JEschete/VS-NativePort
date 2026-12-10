@@ -314,18 +314,25 @@ struct ParticleProjectionProbe {
     VS::Core::Gte::StoreSxy2(&screen);
   }
 
-  void Check() const {
+  void CheckMac() const {
+    VECTOR mac{};
+    VS::Core::Gte::StoreLvnl(&mac);
+    const VS::Core::Math::Vec3 expected{40, 60, 700};
+    CHECK(VS::Core::Math::VectorOf(mac) == expected);
+  }
+
+  void CheckResults() const {
     VS::Core::Gte::Word retained_screen = 0;
     VS::Core::Gte::StoreSxy2(&retained_screen);
     CHECK(retained_screen == screen);
     CHECK(VS::Core::Gte::SharedProjection() == projection);
-    VECTOR mac{};
-    const VS::Core::Math::Vec3 expected{40, 60, 700};
-    for (const bool repeat : {false, true}) {
-      if (repeat) VS::Core::Gte::Rtv0Tr();
-      VS::Core::Gte::StoreLvnl(&mac);
-      CHECK(VS::Core::Math::VectorOf(mac) == expected);
-    }
+    CheckMac();
+  }
+
+  void Check() const {
+    CheckResults();
+    VS::Core::Gte::Rtv0Tr();
+    CheckMac();
   }
 };
 
@@ -2269,6 +2276,113 @@ TEST_CASE("PLG074 trail tick events stay within the package's definitions",
 
 namespace {
 
+struct TrailTickEventFixture : Plg074Fixture {
+  struct EventDefinitions {
+    int reserved{};
+    VS::Effects::LiveParticleDefinition entries[2]{};
+  } events;
+  std::array<VS::Effects::LiveParticle, 2> children{};
+  VS::Effects::LiveParticleEmitterScratch saved_scratch =
+      VS::Effects::EmitterWorkspace();
+  int saved_nine_corner = VS::Effects::Plg049::trailEmissionCounter;
+
+  TrailTickEventFixture(bool world_events, std::int32_t translation) {
+    events.entries[0] = events.entries[1] = Definition();
+    auto& parent = events.entries[0];
+    parent.flags = world_events ? VS::Effects::kTrailWorldEvents : 0;
+    parent.tick_event = 2;
+    std::ranges::copy(
+        std::array<std::int16_t, 6>{30000, 30000, -30000, -30000, 16000, 16000},
+        parent.position_range.begin());
+    std::ranges::fill(parent.pair_ranges[4], 12);
+    auto& child = events.entries[1];
+    child.flags = 4;
+    std::ranges::fill(child.pair_ranges[0], 1);
+    std::ranges::fill(child.pair_ranges[4], 10);
+    package.particle_definitions =
+        reinterpret_cast<VS::Effects::LiveParticleDefinitionTable*>(&events);
+    VS::Effects::RecordLiveParticleDefinitions(
+        std::as_bytes(std::span(&events, 1)));
+    instance.transforms[0].world.m[0][0] = 8192;
+    instance.transforms[0].world.t[0] = translation;
+    instance.particles = nullptr;
+    instance.particle_count = 0;
+    children[0].next = &children[1];
+    VS::Effects::particlePool = children.data();
+    VS::Effects::particleCapacity = static_cast<int>(children.size());
+    VS::Effects::freeParticles = &children[0];
+  }
+
+  ~TrailTickEventFixture() {
+    VS::Effects::EmitterWorkspace() = saved_scratch;
+    VS::Effects::Plg049::trailEmissionCounter = saved_nine_corner;
+  }
+};
+
+template <typename Trail>
+void CheckTrailEventPosition(const TrailTickEventFixture& fixture,
+                             const Trail& trail, bool world_events,
+                             const VS::Effects::LiveParticle& child) {
+  const auto& sample = trail.spline_samples[trail.current_spline_sample];
+  VECTOR point{sample.vx, sample.vy, sample.vz, 0};
+  if (world_events) {
+    const auto& world = fixture.instance.transforms[0].world;
+    VS::Core::Gte::SetRotMatrix(&world);
+    VS::Core::Gte::SetTransMatrix(&world);
+    VS::Core::Gte::LoadV0(&sample);
+    VS::Core::Gte::Rtv0Tr();
+    VS::Core::Gte::StoreLvnl(&point);
+  }
+  const auto expected =
+      VS::Effects::TrailEventPosition({point.vx, point.vy, point.vz});
+  const VS::Core::Math::Vec3 position{expected.x, expected.y, expected.z};
+  CHECK(VS::Core::Math::VectorOf(child.motion.position) == position);
+}
+
+template <typename Trail>
+void CheckTrailEventChildren(const TrailTickEventFixture& fixture,
+                             const Trail& trail, bool world_events,
+                             int expected_count) {
+  CHECK(fixture.instance.particle_count == expected_count);
+  const auto* child = fixture.instance.particles;
+  if (expected_count == 0) {
+    CHECK(child == nullptr);
+  } else {
+    REQUIRE(child != nullptr);
+    if (child != nullptr) {
+      CheckTrailEventPosition(fixture, trail, world_events, *child);
+    }
+  }
+}
+
+template <typename State>
+void CheckTrailTickEvent(bool world_events, std::int32_t translation,
+                         std::string_view behavior, bool exhausted) {
+  TrailTickEventFixture fixture(world_events, translation);
+  if (exhausted) {
+    VS::Effects::particleCapacity = 0;
+    VS::Effects::freeParticles = nullptr;
+  }
+  DispatchHeap heap;
+  LogCapture log;
+  VS::Effects::LiveRendererSlot slot{};
+  REQUIRE(RunBehavior(behavior, slot, 1, 0));
+  auto* state = SlotState<State>(slot);
+  REQUIRE(state->trail_count == 1);
+  for (int tick = 0; tick < 2; ++tick) {
+    const ParticleProjectionProbe independent;
+    CHECK(RunBehavior(behavior, slot, 2, 0));
+    // The child emitter still publishes its own rotation/translation.
+    independent.CheckResults();
+    CheckTrailEventChildren(fixture, state->trails[0], world_events,
+                            exhausted ? 0 : tick + 1);
+  }
+  CHECK_FALSE(RunBehavior(behavior, slot, 4, 0));
+  slot.state.Release();
+  CHECK_FALSE(log.Contains("particle emission refused"));
+  CHECK(VS::Core::Memory::GameHeap().Empty());
+}
+
 // Binds the three-curve package and leaves a curve an earlier package bound
 // in the slot just past it, so only the bound check keeps it out.
 struct StaleCurveBlock {
@@ -2307,6 +2421,22 @@ std::array<int, 5> RotatingSurfaceRows(Plg074Fixture& fixture,
 }
 
 }  // namespace
+
+TEST_CASE(
+    "Trail tick events retain child positions without overwriting results",
+    "[effects][trail-emitter][trail-event-explicit]") {
+  const bool world_events = GENERATE(false, true);
+  const std::int32_t translation = GENERATE(700, 0x7FFFFFFF);
+  const bool nine = GENERATE(false, true);
+  const bool exhausted = GENERATE(false, true);
+  if (nine) {
+    CheckTrailTickEvent<VS::Effects::LiveTrailNineState>(
+        world_events, translation, "PLG049.TrailNine", exhausted);
+  } else {
+    CheckTrailTickEvent<VS::Effects::LiveTrailState>(world_events, translation,
+                                                     "PLG074.Trail", exhausted);
+  }
+}
 
 TEST_CASE("Nine-sample trail transparency reads only the package's curves",
           "[effects][trail-emitter][trail-surface-refusals]") {

@@ -4,7 +4,7 @@
 
 Branch: `work/shp-production`. It is intentionally unmerged; the owner will
 authorize merging separately. CI-verified base of the current projection checkpoint:
-`0f1082b7ae48991dc8985c35d4066206b5af6de8`.
+`7e3ce7901c7cde8c13e44a0eb126e6904d06aad1`.
 
 The [hit-resolution ownership work (#541)](https://github.com/JEschete/VS-NativePort/issues/541#issuecomment-7580666596)
 and [AI runtime ownership work (#540)](https://github.com/JEschete/VS-NativePort/issues/540#issuecomment-7589130629)
@@ -24,22 +24,21 @@ bounds fallback are gone. The importer retains only its file-offset rule.
 
 ## Work in progress
 
-The [trail-template checkpoint of #495](https://github.com/JEschete/VS-NativePort/issues/495#issuecomment-7598347330)
-is published and CI-verified, following the shared-template, Analyze-grid,
+The [trail-origin checkpoint of #495](https://github.com/JEschete/VS-NativePort/issues/495#issuecomment-7598698181)
+is published and CI-verified, following the trail-template, shared-template, Analyze-grid,
 particle-render, weather, minimap, moving-platform shadow, effect-transform and
 camera/dialog checkpoints.
 
-The trail-origin slice captures world rotation instead of loading shared registers,
-preserving saturated halfword results, anchor wrapping, cursors and scratch padding.
-Local verification is complete; publication and exact-revision CI remain.
+The trail-event slice transforms world samples explicitly using raw MAC values,
+preserving child positions and independent intermediates across repeated ticks and
+empty child pools. The child emitter's own rotation/translation publication is
+unchanged. Local verification is complete; publication and exact-revision CI remain.
 
 ## Next step
 
-Publish the verified trail-origin checkpoint, confirm
+Publish the verified trail-event checkpoint, confirm
 exact-revision CI and post its evidence. Continue with the remaining #495 effect
-and menu consumers. Trail tick events still transform world positions through
-registers and call the child emitter, which publishes its own rotation/translation.
-Do not conflate those two state changes. Bone trails' registered segment entry inherits a view and needs
+and menu consumers. Bone trails' registered segment entry inherits a view and needs
 a coordinated contract migration. The particle emitter's
 rotation handoff needs a coordinated workspace and registered-spawn-entry migration,
 not an isolated register-write deletion. This slice alone does not retire EC-03.

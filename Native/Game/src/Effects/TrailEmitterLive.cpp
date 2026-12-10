@@ -38,12 +38,7 @@
 #include "Effects/TransformsLiveState.hpp"
 #include "Legacy/Psx.hpp"
 
-using VS::Core::Gte::LoadV0;
 using VS::Core::Gte::MATRIX;
-using VS::Core::Gte::Rtv0Tr;
-using VS::Core::Gte::SetRotMatrix;
-using VS::Core::Gte::SetTransMatrix;
-using VS::Core::Gte::StoreLvnl;
 using VS::Core::Gte::SVECTOR;
 using VS::Core::Gte::VECTOR;
 
@@ -448,14 +443,13 @@ void LiveTrailEmitterHost<Emitter>::EmitTickEvents(std::size_t event) {
     const SVECTOR& sample = trail.spline_samples[trail.current_spline_sample];
     TrailVector point{sample.vx, sample.vy, sample.vz};
     if (world_events) {
-      SetRotMatrix(&world);
-      SetTransMatrix(&world);
       scratch.vector.vx = sample.vx;
       scratch.vector.vy = sample.vy;
       scratch.vector.vz = sample.vz;
-      LoadV0(&scratch.vector);
-      Rtv0Tr();
-      StoreLvnl(&scratch.aim_point);
+      const auto transformed = Core::Math::RotateTranslateVertex(
+          Core::Math::TransformOf(world),
+          Core::Math::PositionOf(scratch.vector));
+      Core::Math::StoreVector(scratch.aim_point, transformed.mac);
       point = Wide(scratch.aim_point);
     }
     // The original left the context's other fields, including its variant,
