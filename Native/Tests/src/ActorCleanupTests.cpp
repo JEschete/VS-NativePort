@@ -50,7 +50,6 @@ struct CleanupFixture {
   decltype(VS::Battle::Ai::actorAiStates) saved_states =
       VS::Battle::Ai::actorAiStates;
   decltype(VS::Battle::actorMarkers) saved_markers = VS::Battle::actorMarkers;
-  VS::Battle::Ai::RoomAiState* saved_room = VS::Battle::Ai::roomAiState;
   decltype(VS::Battle::Ai::tileFlagMap) saved_flags =
       VS::Battle::Ai::tileFlagMap;
   VS::Battle::Ai::FrameContext frame{};
@@ -60,12 +59,12 @@ struct CleanupFixture {
       std::array<std::byte, VS::Core::Memory::kHeapUnitBytes * 3072> arena{};
   VS::Core::Memory::ScopedLiveGameHeap heap{arena};
   std::array<VS::Battle::Actor, 3> actors{};
-  VS::Battle::Ai::RoomAiState room{};
+  VS::test_support::ScopedRoomAiState room_owner;
+  VS::Battle::Ai::RoomAiState& room = room_owner.State();
   std::uint16_t flags[32][32]{};
 
   CleanupFixture() {
     VS::Actors::ResetLiveActorHandles();
-    VS::Battle::Ai::roomAiState = &room;
     VS::Battle::Ai::tileFlagMap = flags;
     VS::Battle::Ai::attributeActorMask = 0;
     VS::Battle::Ai::candidateEngagedThisUpdate = 0;
@@ -100,7 +99,6 @@ struct CleanupFixture {
               VS::Battle::Ai::actorAiStates.begin());
     std::copy(saved_markers.begin(), saved_markers.end(),
               VS::Battle::actorMarkers.begin());
-    VS::Battle::Ai::roomAiState = saved_room;
     VS::Battle::Ai::tileFlagMap = saved_flags;
     VS::Battle::Ai::attributeActorMask = saved_attribute;
     VS::Battle::Ai::candidateEngagedThisUpdate = saved_busy;
@@ -144,8 +142,8 @@ struct CleanupFixture {
   }
 
   void CaptureCleanupInputs() {
-    frame.room =
-        VS::Battle::Ai::CaptureFrameRoomInputs(VS::Battle::Ai::roomAiState);
+    VS::Battle::Ai::CaptureFrameRoomBinding(
+        frame, VS::Battle::Ai::BattleRoomAiRuntime());
     frame.tileFlags =
         VS::Field::CaptureTerrainCells(VS::Battle::Ai::tileFlagMap);
   }
@@ -453,7 +451,8 @@ TEST_CASE("Actor destruction retires AI even after the room map is gone",
   const auto owner = VS::Actors::LiveActorIdentity(&actor);
   fixture.frame.actors[slot] = state;
   if (!has_room) {
-    VS::Battle::Ai::roomAiState = nullptr;
+    VS::Battle::Ai::BattleRoomAiRuntime().ReleaseRoomAiMap();
+    if (has_grid) VS::Battle::Ai::tileFlagMap = fixture.flags;
   }
   if (!has_grid) {
     VS::Battle::Ai::tileFlagMap = nullptr;

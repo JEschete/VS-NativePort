@@ -21,6 +21,7 @@
 // Building is a pure function of an explicit room source; the battle runtime
 // publishes the result.
 namespace VS::Battle::Ai {
+struct RoomAiState;
 inline constexpr int kRoomGridSide = 32;
 inline constexpr std::uint8_t kDefaultActionDelay = 150;
 inline constexpr std::uint16_t kBlockedTileFlag = 0x8000;
@@ -109,6 +110,10 @@ class RoomAiRuntime {
   [[nodiscard]] virtual RoomAiSource CurrentRoom() const = 0;
   // Stores a complete map before publishing its bindings, retiring scene AI.
   virtual void PublishRoomAiMap(const RoomAiGrid& grid) = 0;
+  // The owned record, absent without a published room.
+  [[nodiscard]] virtual RoomAiState* PublishedState() const = 0;
+  // Advances on publication and release; captured operations retain the owner.
+  [[nodiscard]] virtual std::uint64_t RoomGeneration() const = 0;
   // Settings of the published map, absent while none is published.
   [[nodiscard]] virtual std::optional<RoomAiSettings> PublishedSettings()
       const = 0;

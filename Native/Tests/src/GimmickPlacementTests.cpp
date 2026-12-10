@@ -8136,19 +8136,20 @@ struct AuxiliaryActorLiveFixture : GimmickCreationLiveFixture {
   decltype(VS::Battle::Ai::actorAiStates) saved_ai =
       VS::Battle::Ai::actorAiStates;
   decltype(VS::Battle::actorMarkers) saved_markers = VS::Battle::actorMarkers;
-  VS::Battle::Ai::RoomAiState* saved_ai_room = VS::Battle::Ai::roomAiState;
   VS::Battle::Ai::FrameContinuation saved_frame =
       VS::Battle::Ai::CaptureLiveFrameContinuation();
-  VS::Battle::Ai::RoomAiState ai_room{};
+  VS::test_support::ScopedRoomAiState ai_room_owner;
+  VS::Battle::Ai::RoomAiState& ai_room = ai_room_owner.State();
   VS::State::PlayTime saved_time = VS::State::playTime;
 
   AuxiliaryActorLiveFixture() {
     VS::Battle::actors.fill(nullptr);
     VS::Actors::actorRecords.fill(nullptr);
     VS::Battle::Ai::actorAiStates.fill(nullptr);
-    VS::Battle::Ai::roomAiState = &ai_room;
     CHECK(VS::Battle::Ai::CommitLiveFrameContinuation(
-        {.work = {}, .room_generation = saved_frame.room_generation}));
+        {.work = {},
+         .room_generation =
+             VS::Battle::Ai::BattleRoomAiRuntime().RoomGeneration()}));
     VS::Actors::ResetLiveActorHandles();
     VS::Content::ClearLiveActorAssetQueue();
     Template();
@@ -8165,7 +8166,6 @@ struct AuxiliaryActorLiveFixture : GimmickCreationLiveFixture {
     VS::Actors::actorRecords = saved_records;
     VS::Battle::Ai::actorAiStates = saved_ai;
     VS::Battle::actorMarkers = saved_markers;
-    VS::Battle::Ai::roomAiState = saved_ai_room;
     saved_frame.room_generation =
         VS::Battle::Ai::CaptureLiveFrameContinuation().room_generation;
     CHECK(VS::Battle::Ai::CommitLiveFrameContinuation(saved_frame));

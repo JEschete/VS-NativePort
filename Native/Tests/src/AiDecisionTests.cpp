@@ -26,13 +26,12 @@
 #include "Core/Random.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Legacy/Psx.hpp"
+#include "TestSupport/RoomInstances.hpp"
 
 using VS::Battle::ActionDefinition;
 
 namespace {
 struct DecisionFixture {
-  decltype(VS::Battle::Ai::roomAiState) saved_room =
-      VS::Battle::Ai::roomAiState;
   ActionDefinition saved_action = VS::Battle::actionDefinitions[42];
   decltype(VS::Battle::actors) saved_actors = VS::Battle::actors;
   std::array<VS::Actors::ActorRecord*, 17> saved_records =
@@ -40,7 +39,8 @@ struct DecisionFixture {
   std::array<VS::Field::GimmickInstance*, 16> saved_gimmicks =
       VS::Field::gimmickInstances;
   VS::Battle::Ai::FrameContext frame{};
-  VS::Battle::Ai::RoomAiState room{};
+  VS::test_support::ScopedRoomAiState room_owner;
+  VS::Battle::Ai::RoomAiState& room = room_owner.State();
   VS::Battle::Ai::ActorAiState state{};
   std::array<VS::Battle::Actor, 3> actors{};
   std::array<VS::Battle::ActorStats, 3> stats{};
@@ -69,7 +69,6 @@ struct DecisionFixture {
     for (std::size_t index = 1; index < actors.size(); ++index) {
       actors[index - 1].next = VS::Actors::LiveActorIdentity(&actors[index]);
     }
-    VS::Battle::Ai::roomAiState = &room;
     state.actor_id = 2;
     state.distances_squared[3] = 25;
     state.relations[3] =
@@ -80,7 +79,8 @@ struct DecisionFixture {
     candidate.weight = 40;
     candidate.threshold = 5;
     candidate.distance_squared = 25;
-    frame.room = VS::Battle::Ai::CaptureFrameRoomInputs(&room);
+    VS::Battle::Ai::CaptureFrameRoomBinding(
+        frame, VS::Battle::Ai::BattleRoomAiRuntime());
     frame.models = VS::Battle::Ai::CaptureLiveFrameModelInputs();
     frame.gimmicks = VS::Battle::Ai::CaptureLiveFrameGimmickInputs();
     frame.roster = VS::Battle::Ai::CaptureLiveFrameRoster();
@@ -88,7 +88,6 @@ struct DecisionFixture {
 
   ~DecisionFixture() {
     VS::Actors::ResetLiveActorHandles();
-    VS::Battle::Ai::roomAiState = saved_room;
     VS::Battle::actionDefinitions[42] = saved_action;
     std::copy(saved_actors.begin(), saved_actors.end(),
               VS::Battle::actors.begin());
@@ -301,7 +300,8 @@ TEST_CASE(
     default:
       break;
   }
-  fixture.frame.room = VS::Battle::Ai::CaptureFrameRoomInputs(&fixture.room);
+  VS::Battle::Ai::CaptureFrameRoomBinding(
+      fixture.frame, VS::Battle::Ai::BattleRoomAiRuntime());
   CHECK(VS::Battle::Ai::CanExecuteLiveActionCandidate(
             fixture.frame, &fixture.state, &fixture.candidate) ==
         (condition == 0 || condition == 7));
@@ -315,7 +315,8 @@ TEST_CASE("AI execution uses captured room readiness",
   fixture.room.readiness_level = 4;
   CHECK(VS::Battle::Ai::CanExecuteLiveActionCandidate(
       fixture.frame, &fixture.state, &fixture.candidate));
-  fixture.frame.room = VS::Battle::Ai::CaptureFrameRoomInputs(&fixture.room);
+  VS::Battle::Ai::CaptureFrameRoomBinding(
+      fixture.frame, VS::Battle::Ai::BattleRoomAiRuntime());
   CHECK_FALSE(VS::Battle::Ai::CanExecuteLiveActionCandidate(
       fixture.frame, &fixture.state, &fixture.candidate));
 }

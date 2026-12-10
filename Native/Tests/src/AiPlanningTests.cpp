@@ -40,6 +40,7 @@
 #include "Field/Gimmicks.hpp"
 #include "Legacy/Psx.hpp"
 #include "State/ScriptFlagsLive.hpp"
+#include "TestSupport/RoomInstances.hpp"
 #include "TestSupport/StatusRoot.hpp"
 
 using VS::Battle::ActionDefinition;
@@ -81,11 +82,11 @@ struct PlanningFixture {
 };
 
 struct PlanningAdvanceFixture : PlanningFixture {
-  VS::Battle::Ai::RoomAiState* saved_room = VS::Battle::Ai::roomAiState;
   decltype(VS::Battle::actors) saved_actors = VS::Battle::actors;
   std::array<std::uint32_t, 5> saved_masks{};
   VS::test_support::StatusRoot catalog;
-  VS::Battle::Ai::RoomAiState room{};
+  VS::test_support::ScopedRoomAiState room_owner;
+  VS::Battle::Ai::RoomAiState& room = room_owner.State();
   VS::Battle::Actor battle_actor{};
 
   static VS::Actors::SpawnedActor Register(std::size_t slot,
@@ -109,7 +110,6 @@ struct PlanningAdvanceFixture : PlanningFixture {
     room.engaged_mask_bytes[0] = 0;
     room.engaged_mask_bytes[1] = 0;
     room.engaged_count = 0;
-    VS::Battle::Ai::roomAiState = &room;
     std::fill(std::begin(VS::Battle::actors), std::end(VS::Battle::actors),
               nullptr);
     battle_actor.id = 1;
@@ -121,7 +121,6 @@ struct PlanningAdvanceFixture : PlanningFixture {
   }
   ~PlanningAdvanceFixture() {
     VS::Actors::ResetLiveActorHandles();
-    VS::Battle::Ai::roomAiState = saved_room;
     std::copy(saved_actors.begin(), saved_actors.end(),
               VS::Battle::actors.begin());
     std::copy(saved_masks.begin(), saved_masks.end(),
@@ -129,12 +128,10 @@ struct PlanningAdvanceFixture : PlanningFixture {
   }
 };
 
-VS::Battle::Ai::FrameContext CapturePlanningAdvanceFrame(
-    PlanningAdvanceFixture& fixture) {
+VS::Battle::Ai::FrameContext CapturePlanningAdvanceFrame() {
   VS::Battle::Ai::FrameContext frame;
-  frame.room_generation =
-      VS::Battle::Ai::CaptureLiveFrameContinuation().room_generation;
-  frame.room = VS::Battle::Ai::CaptureFrameRoomInputs(&fixture.room);
+  VS::Battle::Ai::CaptureFrameRoomBinding(
+      frame, VS::Battle::Ai::BattleRoomAiRuntime());
   VS::Battle::Ai::CaptureLiveFrameActorBindings(frame);
   frame.planning_actors = VS::Battle::Ai::CaptureLiveFramePlanningActors();
   return frame;
@@ -307,17 +304,17 @@ struct SimulationResultsFixture : PlanningFixture {
 };
 
 struct ReadinessFixture : PlanningFixture {
-  VS::Battle::Ai::RoomAiState* saved_room = VS::Battle::Ai::roomAiState;
   decltype(VS::Battle::actors) saved_actors = VS::Battle::actors;
-  VS::Battle::Ai::RoomAiState room{};
+  VS::test_support::ScopedRoomAiState room_owner;
+  VS::Battle::Ai::RoomAiState& room = room_owner.State();
   VS::Battle::Actor hostile{};
   ReadinessFixture() {
     VS::Actors::ResetLiveActorHandles();
-    VS::Battle::Ai::roomAiState = &room;
     std::fill_n(VS::Battle::actors.begin(), std::size(VS::Battle::actors),
                 nullptr);
     room.readiness_level = 100;
-    frame.room = VS::Battle::Ai::CaptureFrameRoomInputs(&room);
+    VS::Battle::Ai::CaptureFrameRoomBinding(
+        frame, VS::Battle::Ai::BattleRoomAiRuntime());
     state.candidate_count = 1;
     for (std::size_t index = 0; index < std::size(state.candidates); ++index) {
       state.candidates[index].row = 2;
@@ -336,7 +333,6 @@ struct ReadinessFixture : PlanningFixture {
   }
   ~ReadinessFixture() {
     VS::Actors::ResetLiveActorHandles();
-    VS::Battle::Ai::roomAiState = saved_room;
     std::copy(saved_actors.begin(), saved_actors.end(),
               VS::Battle::actors.begin());
   }
@@ -726,7 +722,7 @@ TEST_CASE(
   fixture.state.resource_status_restricted = 1;
   fixture.state.low_mp = fixture.state.low_hp = 1;
   const auto original = fixture.stats;
-  auto frame = CapturePlanningAdvanceFrame(fixture);
+  auto frame = CapturePlanningAdvanceFrame();
   VS::Battle::Ai::PlanningWorkspace workspace;
   VS::Battle::Ai::AdvanceLivePlanningSimulation(frame, 1, workspace);
   CHECK(fixture.room.readiness_level == 2881);
@@ -744,7 +740,7 @@ TEST_CASE(
 TEST_CASE("Captured planning actor resolution rejects retired identities",
           "[ai][planning][simulation-advance-live]") {
   PlanningAdvanceFixture fixture;
-  const auto frame = CapturePlanningAdvanceFrame(fixture);
+  const auto frame = CapturePlanningAdvanceFrame();
   if (!frame.planning_actors || frame.planning_actors->count != 1) {
     FAIL("the fixture must capture its planning actor");
     return;
@@ -774,7 +770,7 @@ TEST_CASE("Explicit planning simulation projects stats per workspace",
     limb.max_hp = 10;
   }
   const auto original = fixture.stats;
-  auto frame = CapturePlanningAdvanceFrame(fixture);
+  auto frame = CapturePlanningAdvanceFrame();
   VS::Battle::Ai::PlanningWorkspace first;
   VS::Battle::Ai::PlanningWorkspace second;
 
@@ -802,7 +798,7 @@ TEST_CASE(
   fixture.state.stats = nullptr;
   const auto captured_before = captured;
   const auto state_before = fixture.stats;
-  auto frame = CapturePlanningAdvanceFrame(fixture);
+  auto frame = CapturePlanningAdvanceFrame();
   VS::Battle::Ai::PlanningWorkspace workspace;
   VS::Battle::Ai::AdvanceLivePlanningSimulation(frame, 480, workspace);
   REQUIRE(workspace.simulated_stats_initialized[0]);
@@ -817,7 +813,7 @@ TEST_CASE("Native planning simulation advances an empty actor list",
   PlanningAdvanceFixture fixture;
   VS::Battle::actors[0] = nullptr;
   fixture.room.readiness_level = 65535;
-  auto frame = CapturePlanningAdvanceFrame(fixture);
+  auto frame = CapturePlanningAdvanceFrame();
   VS::Battle::Ai::PlanningWorkspace workspace;
   VS::Battle::Ai::AdvanceLivePlanningSimulation(frame, 1, workspace);
   CHECK(fixture.room.readiness_level == 0);
@@ -830,7 +826,7 @@ TEST_CASE("Native planning simulation refreshes each actor by its own slot",
   fixture.stats.current_hp = 0;
   for (auto& limb : fixture.stats.limbs) limb.hp = 0;
   for (auto& limb : fixture.second_stats.limbs) limb.hp = 2;
-  auto frame = CapturePlanningAdvanceFrame(fixture);
+  auto frame = CapturePlanningAdvanceFrame();
   VS::Battle::Ai::PlanningWorkspace workspace;
   VS::Battle::Ai::AdvanceLivePlanningSimulation(frame, 480, workspace);
   CheckSimulatedActor(workspace, 0, 1, 1);
@@ -1562,7 +1558,8 @@ TEST_CASE("Native actor plan resets its workspace projection on each rebuild",
   for (int entry = 0; entry < 2; ++entry) {
     CAPTURE(entry);
     fixture.room.readiness_level = 100;
-    fixture.frame.room = VS::Battle::Ai::CaptureFrameRoomInputs(&fixture.room);
+    VS::Battle::Ai::CaptureFrameRoomBinding(
+        fixture.frame, VS::Battle::Ai::BattleRoomAiRuntime());
     VS::Core::SeedBiosRand(1);
     VS::Battle::Ai::BuildLiveActorActionPlan(fixture.frame, &fixture.state,
                                              workspace);

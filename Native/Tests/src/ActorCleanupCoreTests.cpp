@@ -22,6 +22,7 @@
 #include "Battle/Ai/FrameUpdateLive.hpp"
 #include "Battle/Ai/Navigation.hpp"
 #include "Legacy/Psx.hpp"
+#include "TestSupport/RoomInstances.hpp"
 
 namespace {
 namespace ai = VS::Battle::Ai;
@@ -768,12 +769,12 @@ TEST_CASE("Live reservation release reads the room's tile range bytes",
                                                 {7, 12, true},
                                                 {7, 13, false}}));
   const auto saved_flags = VS::Battle::Ai::tileFlagMap;
-  VS::Battle::Ai::RoomAiState* const saved_room = VS::Battle::Ai::roomAiState;
   std::uint16_t flags[32][32]{};
   for (auto& row : flags) {
     for (std::uint16_t& cell : row) cell = 0xFFFF;
   }
-  VS::Battle::Ai::RoomAiState room{};
+  VS::test_support::ScopedRoomAiState room_owner;
+  auto& room = room_owner.State();
   room.max_tile_x = 10;
   room.max_tile_z = 12;
   room.min_tile_x = 4;
@@ -782,13 +783,11 @@ TEST_CASE("Live reservation release reads the room's tile range bytes",
   state->on_moving_platform = 1;
   state->next_tile.word = static_cast<std::uint32_t>(x | (z << 16));
   VS::Battle::Ai::tileFlagMap = flags;
-  VS::Battle::Ai::roomAiState = &room;
   ai::FrameContext frame;
-  frame.room = ai::CaptureFrameRoomInputs(&room);
+  ai::CaptureFrameRoomBinding(frame, ai::BattleRoomAiRuntime());
   frame.tileFlags = VS::Field::CaptureTerrainCells(flags);
   ai::ReleaseLiveActorAiReservations(frame, state.get());
   VS::Battle::Ai::tileFlagMap = saved_flags;
-  VS::Battle::Ai::roomAiState = saved_room;
   CHECK(flags[z][x] == (released ? 0xFF7F : 0xFFFF));
   CHECK(state->on_moving_platform == 0);
 }

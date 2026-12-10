@@ -51,12 +51,11 @@ struct GroundFixture {
   decltype(VS::Battle::actors) saved_actors = VS::Battle::actors;
   decltype(VS::Battle::Ai::actorAiStates) saved_states =
       VS::Battle::Ai::actorAiStates;
-  decltype(VS::Battle::Ai::roomAiState) saved_room =
-      VS::Battle::Ai::roomAiState;
   decltype(VS::Battle::Ai::tileFlagMap) saved_flags =
       VS::Battle::Ai::tileFlagMap;
   unsigned saved_lengths = VS::Content::battleAiHesitationLengths[0];
-  VS::Battle::Ai::RoomAiState room{};
+  VS::test_support::ScopedRoomAiState room_owner;
+  VS::Battle::Ai::RoomAiState& room = room_owner.State();
   std::array<VS::Actors::ActorRecord, 2> models{};
   std::array<VS::Battle::Actor, 2> actors{};
   std::array<VS::Battle::Ai::ActorAiState, 2> states{};
@@ -70,9 +69,9 @@ struct GroundFixture {
                 sizeof room.engaged_mask_bytes);
     room.engaged_count = 0;
     frame.roomBounds = 0x2020;
+    // Geometry-only queries keep value inputs without a room mutation binding.
     frame.room = VS::Battle::Ai::CaptureFrameRoomInputs(&room);
     frame.moving_platforms = VS::Field::MovingPlatformQueryInputs{};
-    VS::Battle::Ai::roomAiState = &room;
     VS::Battle::Ai::tileFlagMap = flags.data();
     VS::Content::battleAiHesitationLengths[0] = 0x01184614;
     frame.randomState = 40;
@@ -131,7 +130,6 @@ struct GroundFixture {
               VS::Battle::actors.begin());
     std::copy(saved_states.begin(), saved_states.end(),
               VS::Battle::Ai::actorAiStates.begin());
-    VS::Battle::Ai::roomAiState = saved_room;
     VS::Battle::Ai::tileFlagMap = saved_flags;
     VS::Content::battleAiHesitationLengths[0] = saved_lengths;
   }
@@ -200,6 +198,8 @@ struct BossRetreatFixture : GroundFixture {
   BossRetreatFixture() {
     const auto identity = VS::Actors::LiveActorIdentity(&actors[1]);
     REQUIRE(VS::Actors::BindLiveActorAiState(identity, &states[1]));
+    VS::Battle::Ai::CaptureFrameRoomBinding(
+        frame, VS::Battle::Ai::BattleRoomAiRuntime());
     VS::Battle::Ai::CaptureFrameArenaInputs(
         frame, VS::Battle::Ai::LiveSceneStateStore());
     orbit.phase = 1;
@@ -681,7 +681,8 @@ TEST_CASE("Flight ground queries use tile coordinates and reject room edges",
   fixture.room.max_tile_x = 31;
   fixture.room.min_tile_z = 0;
   fixture.room.max_tile_z = 31;
-  fixture.frame.room = VS::Battle::Ai::CaptureFrameRoomInputs(&fixture.room);
+  VS::Battle::Ai::CaptureFrameRoomBinding(
+      fixture.frame, VS::Battle::Ai::BattleRoomAiRuntime());
 
   auto& state = fixture.states[1];
   state.tile.word = Tile(8, 13) | 0x40000000u;
@@ -709,7 +710,7 @@ TEST_CASE("Flight terrain helpers preserve sampled heights and room ceiling",
   fixture.room.flight_ceiling = 512;
   auto& runtime = VS::Battle::Ai::BattleRoomAiRuntime();
   CHECK(VS::Battle::Ai::RoomNavigationCeilingHeight(runtime) == 512);
-  VS::Battle::Ai::roomAiState = nullptr;
+  runtime.ReleaseRoomAiMap();
   CHECK(VS::Battle::Ai::RoomNavigationCeilingHeight(runtime) == 0);
 }
 
@@ -1102,7 +1103,8 @@ TEST_CASE("Gate release precedes movement when the actor is off its link tile",
   GroundFixture fixture;
   fixture.states[0].route_gate = 3;
   fixture.room.reserved_e_prefix[0] = 0xFF;
-  fixture.frame.room = VS::Battle::Ai::CaptureFrameRoomInputs(&fixture.room);
+  VS::Battle::Ai::CaptureFrameRoomBinding(
+      fixture.frame, VS::Battle::Ai::BattleRoomAiRuntime());
   VS::Battle::Ai::MoveLiveActorTowardDestinationTile(fixture.frame,
                                                      &fixture.states[0], 0);
   CHECK(fixture.states[0].route_gate == 0);
@@ -1294,12 +1296,17 @@ TEST_CASE("Actor contact release preserves source no-state and no-room gates",
   REQUIRE(VS::Actors::BindLiveActorAiState(identity, &fixture.states[1]));
   fixture.actors[1].command_opcode = 11;
   fixture.states[1].next_tile.word = 0x200;
-  VS::Battle::Ai::roomAiState = nullptr;
+  const auto saved_room = fixture.room;
+  auto& runtime = VS::Battle::Ai::BattleRoomAiRuntime();
+  runtime.ReleaseRoomAiMap();
   VS::Battle::Ai::ReleaseLiveActorAiContactOccupancy(1);
-  CHECK(fixture.room.reserved_e_prefix[0] == 0xA5);
-  VS::Battle::Ai::roomAiState = &fixture.room;
+  CHECK(runtime.PublishedState() == nullptr);
+  runtime.PublishRoomAiMap({});
+  auto* restored = runtime.PublishedState();
+  REQUIRE(restored != nullptr);
+  *restored = saved_room;
   VS::Battle::Ai::ReleaseLiveActorAiContactOccupancy(1);
-  CHECK(fixture.room.reserved_e_prefix[0] == 0xA1);
+  CHECK(restored->reserved_e_prefix[0] == 0xA1);
 }
 
 TEST_CASE("Live patrols store the cursor and walk to the next waypoint",

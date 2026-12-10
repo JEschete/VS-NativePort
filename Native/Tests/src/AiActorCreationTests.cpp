@@ -633,7 +633,6 @@ struct LiveCreationFixture {
   decltype(VS::Battle::Ai::actorAiStates) saved_states =
       VS::Battle::Ai::actorAiStates;
   decltype(VS::Actors::actorRecords) saved_records = VS::Actors::actorRecords;
-  VS::Battle::Ai::RoomAiState* saved_room = VS::Battle::Ai::roomAiState;
   decltype(VS::Battle::Ai::tileFlagMap) saved_flags =
       VS::Battle::Ai::tileFlagMap;
   VS::test_support::ScopedRoomAiTables no_tables{std::nullopt};
@@ -643,7 +642,8 @@ struct LiveCreationFixture {
   alignas(VS::Core::Memory::kHeapUnitBytes)
       std::array<std::byte, VS::Core::Memory::kHeapUnitBytes * 3072> arena{};
   VS::Core::Memory::ScopedLiveGameHeap heap{arena};
-  VS::Battle::Ai::RoomAiState room{};
+  VS::test_support::ScopedRoomAiState room_owner;
+  VS::Battle::Ai::RoomAiState& room = room_owner.State();
   std::uint16_t flags[32][32]{};
   VS::Battle::Actor actor{};
   VS::Battle::ActorStats stats{};
@@ -657,7 +657,6 @@ struct LiveCreationFixture {
                 nullptr);
     std::fill(std::begin(VS::Actors::actorRecords),
               std::end(VS::Actors::actorRecords), nullptr);
-    VS::Battle::Ai::roomAiState = &room;
     VS::Battle::Ai::tileFlagMap = flags;
     VS::Battle::Ai::attributeActorMask = 0;
     model.bones[1].auxiliary_tag = 2;
@@ -673,7 +672,6 @@ struct LiveCreationFixture {
     std::ranges::copy(saved_actors, std::begin(VS::Battle::actors));
     std::ranges::copy(saved_states, std::begin(VS::Battle::Ai::actorAiStates));
     std::ranges::copy(saved_records, std::begin(VS::Actors::actorRecords));
-    VS::Battle::Ai::roomAiState = saved_room;
     VS::Battle::Ai::tileFlagMap = saved_flags;
     saved_frame.room_generation =
         VS::Battle::Ai::CaptureLiveFrameContinuation().room_generation;
@@ -925,9 +923,8 @@ TEST_CASE("Planning invariant termination child",
           "[.planning-uncaught-child]") {
   VS::Platform::InstallCrashHandler();
   VS::Battle::Actor actor{};
-  VS::Battle::Ai::RoomAiState room{};
+  VS::test_support::ScopedRoomAiState room_owner;
   actor.id = 0;
-  VS::Battle::Ai::roomAiState = &room;
   VS::Battle::actors[0] = &actor;
   VS::Battle::Ai::actorAiStates[0] = nullptr;
   try {

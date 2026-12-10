@@ -109,7 +109,6 @@ struct NavigationOverrideFixture {
 struct ScriptedOverrideFixture : NavigationOverrideFixture {
   decltype(VS::Battle::actors) saved_actors = VS::Battle::actors;
   decltype(VS::Battle::actorMarkers) saved_markers = VS::Battle::actorMarkers;
-  VS::Battle::Ai::RoomAiState* saved_room = VS::Battle::Ai::roomAiState;
   VS::Battle::Ai::FrameContinuation saved_frame =
       VS::Battle::Ai::CaptureLiveFrameContinuation();
   decltype(VS::Battle::Ai::specialTerrainHeights) saved_heights =
@@ -123,7 +122,8 @@ struct ScriptedOverrideFixture : NavigationOverrideFixture {
   VS::Core::Memory::ScopedLiveGameHeap heap{arena};
   std::array<VS::Battle::Actor, 2> actors{};
   VS::Actors::ActorRecord ashley_model{};
-  VS::Battle::Ai::RoomAiState room{};
+  VS::test_support::ScopedRoomAiState room_owner;
+  VS::Battle::Ai::RoomAiState& room = room_owner.State();
   std::uint16_t heights[32][32]{};
 
   ScriptedOverrideFixture() {
@@ -160,7 +160,7 @@ struct ScriptedOverrideFixture : NavigationOverrideFixture {
     source.locomotion_flags = 0x42;
     VS::Battle::Ai::actorAiStates[1] = &source;
     REQUIRE(VS::Actors::BindLiveActorAiState(actors[0].next, &source));
-    VS::Battle::Ai::roomAiState = &room;
+    VS::Battle::Ai::tileFlagMap = grid;
     VS::Battle::Ai::StoreEngagedMask(room, 0);
     room.engaged_count = 0;
     VS::Battle::Ai::specialTerrainHeights = heights;
@@ -184,7 +184,6 @@ struct ScriptedOverrideFixture : NavigationOverrideFixture {
     std::ranges::copy(saved_markers, VS::Battle::actorMarkers.begin());
     std::ranges::copy(saved_directions,
                       VS::Battle::Ai::directionDeltas.begin());
-    VS::Battle::Ai::roomAiState = saved_room;
     VS::Battle::Ai::specialTerrainHeights = saved_heights;
     VS::Battle::Ai::savedMovementRandomState = saved_movement_random;
     saved_frame.room_generation =

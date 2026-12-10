@@ -20,6 +20,7 @@
 #include "Battle/Ai/LiveRequire.hpp"
 #include "Battle/Ai/Perception.hpp"
 #include "Battle/Ai/PlanningPrimitivesLive.hpp"
+#include "Battle/Ai/RoomAiMap.hpp"
 #include "Battle/Damage.hpp"
 #include "Battle/Feedback.hpp"
 #include "Battle/HudOrchestrationLive.hpp"
@@ -475,10 +476,8 @@ void StoreRoster(VS::Battle::Ai::RoomAiState& room,
 
 VS::Battle::Ai::FrameContext CaptureCurrentEngagementFrame() {
   VS::Battle::Ai::FrameContext frame;
-  frame.room_generation =
-      VS::Battle::Ai::CaptureLiveFrameContinuation().room_generation;
-  frame.room =
-      VS::Battle::Ai::CaptureFrameRoomInputs(VS::Battle::Ai::roomAiState);
+  VS::Battle::Ai::CaptureFrameRoomBinding(
+      frame, VS::Battle::Ai::BattleRoomAiRuntime());
   frame.candidate_engaged_this_update =
       VS::Battle::Ai::candidateEngagedThisUpdate;
   VS::Battle::Ai::CaptureLiveFrameActorBindings(frame);
@@ -691,7 +690,8 @@ void UnlinkLiveEngagedActorInFrame(VS::Battle::Ai::FrameContext& frame,
 void UnlinkLiveActorInstanceFromEngagement(Actors::SpawnedActor actor) {
   const auto slot = Actors::LiveActorSlot(actor);
   auto* state = Actors::LiveActorAiState(actor);
-  Require(slot && state != nullptr && VS::Battle::Ai::roomAiState != nullptr,
+  Require(slot && state != nullptr &&
+              BattleRoomAiRuntime().PublishedState() != nullptr,
           "AI engaged-list removal requires an owned state and room");
   if (!slot) return;
   auto frame = CaptureCurrentEngagementFrame();

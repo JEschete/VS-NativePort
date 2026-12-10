@@ -54,6 +54,10 @@ class SettingsRuntime final : public VS::Battle::Ai::RoomAiRuntime {
     return {};
   }
   void PublishRoomAiMap(const VS::Battle::Ai::RoomAiGrid&) override {}
+  [[nodiscard]] VS::Battle::Ai::RoomAiState* PublishedState() const override {
+    return nullptr;
+  }
+  [[nodiscard]] std::uint64_t RoomGeneration() const override { return 1; }
   [[nodiscard]] std::optional<VS::Battle::Ai::RoomAiSettings>
   PublishedSettings() const override {
     return settings_;

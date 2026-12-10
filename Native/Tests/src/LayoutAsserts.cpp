@@ -41,6 +41,7 @@
 #include "Effects/Runtime.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Legacy/Psx.hpp"
+#include "TestSupport/RoomInstances.hpp"
 
 using VS::Battle::ActionDefinition;
 using VS::Battle::kActionTypeBaseAttack;
@@ -342,10 +343,9 @@ int Tests_TargetSphereViews(void) {
 }
 
 int Tests_AiFrameStages(void) {
-  const auto saved_work = VS::Battle::Ai::CaptureLiveFrameContinuation();
+  auto saved_work = VS::Battle::Ai::CaptureLiveFrameContinuation();
   const auto saved_actors = VS::Battle::actors;
   const auto saved_states = VS::Battle::Ai::actorAiStates;
-  VS::Battle::Ai::RoomAiState* saved_room = VS::Battle::Ai::roomAiState;
   std::uint16_t (*saved_flags)[32] = VS::Battle::Ai::tileFlagMap;
   const int saved_target = VS::Battle::Ai::secondPerceptionTarget;
   const int saved_mask = VS::Battle::Ai::attributeActorMask;
@@ -356,7 +356,8 @@ int Tests_AiFrameStages(void) {
   VS::Battle::Ai::ActorAiState state = {};
   VS::Battle::Ai::PerceptionUpdateView* view =
       reinterpret_cast<VS::Battle::Ai::PerceptionUpdateView*>(&state);
-  VS::Battle::Ai::RoomAiState room = {};
+  VS::test_support::ScopedRoomAiState room_owner;
+  auto& room = room_owner.State();
   std::uint16_t flags[32][32] = {{0}};
   VS::Actors::ResetLiveActorHandles();
   VS::Battle::actors.fill(nullptr);
@@ -369,7 +370,6 @@ int Tests_AiFrameStages(void) {
       0, &actor, VS::Actors::ActorShape::kEquipped);
   const bool bound = VS::Actors::BindLiveActorAiState(identity, &state);
   VS::Battle::Ai::actorAiStates[0] = &state;
-  VS::Battle::Ai::roomAiState = &room;
   VS::Battle::Ai::tileFlagMap = nullptr;
   VS::Battle::Ai::secondPerceptionTarget = 0;
   VS::Battle::Ai::attributeActorMask = 1 | (1 << 2) | (1 << 5);
@@ -392,20 +392,21 @@ int Tests_AiFrameStages(void) {
   VS::Actors::ResetLiveActorHandles();
   VS::Battle::actors = saved_actors;
   VS::Battle::Ai::actorAiStates = saved_states;
-  VS::Battle::Ai::roomAiState = saved_room;
   VS::Battle::Ai::tileFlagMap = saved_flags;
   VS::Battle::Ai::secondPerceptionTarget = saved_target;
   VS::Battle::Ai::attributeActorMask = saved_mask;
   VS::Battle::Ai::savedMovementRandomState = saved_random;
+  saved_work.room_generation =
+      VS::Battle::Ai::BattleRoomAiRuntime().RoomGeneration();
   return VS::Battle::Ai::CommitLiveFrameContinuation(saved_work) && passed;
 }
 
 int Tests_AiFrameCache(void) {
   VS::Battle::Ai::FrameContext context;
   const auto saved_actors = VS::Battle::Ai::actorAiStates;
-  VS::Battle::Ai::RoomAiState* saved_room = VS::Battle::Ai::roomAiState;
   std::uint16_t (*saved_flags)[32] = VS::Battle::Ai::tileFlagMap;
   std::uint16_t (*saved_heights)[32] = VS::Battle::Ai::specialTerrainHeights;
+  VS::test_support::ScopedRoomAiState room_owner;
   VS::Battle::Ai::RoomAiTables tables;
   tables.blocked_directions.assign(0x400, 0);
   tables.blocked_directions.front() = 0x7B;
@@ -413,7 +414,7 @@ int Tests_AiFrameCache(void) {
       std::exchange(VS::Battle::Ai::LiveRoomAiTables(), std::move(tables));
   const int saved_random = VS::Battle::Ai::savedMovementRandomState;
   VS::Battle::Ai::ActorAiState actor = {};
-  VS::Battle::Ai::RoomAiState room = {};
+  auto& room = room_owner.State();
   std::uint16_t flags[32][32] = {{0}};
   std::uint16_t heights[32][32] = {{0}};
   flags[0][0] = 0x1234;
@@ -422,7 +423,6 @@ int Tests_AiFrameCache(void) {
   memcpy(room.collision_extent.data(), &bounds, sizeof bounds);
   VS::Battle::Ai::actorAiStates.fill(nullptr);
   VS::Battle::Ai::actorAiStates[15] = &actor;
-  VS::Battle::Ai::roomAiState = &room;
   VS::Battle::Ai::tileFlagMap = flags;
   VS::Battle::Ai::specialTerrainHeights = heights;
   VS::Battle::Ai::savedMovementRandomState = 0x12345678;
@@ -444,7 +444,6 @@ int Tests_AiFrameCache(void) {
       memcmp(frame->directions, VS::Battle::Ai::directionDeltas.data(),
              sizeof frame->directions) == 0;
   VS::Battle::Ai::actorAiStates = saved_actors;
-  VS::Battle::Ai::roomAiState = saved_room;
   VS::Battle::Ai::tileFlagMap = saved_flags;
   VS::Battle::Ai::specialTerrainHeights = saved_heights;
   VS::Battle::Ai::LiveRoomAiTables() = std::move(saved_tables);

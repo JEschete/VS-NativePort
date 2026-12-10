@@ -30,6 +30,7 @@
 #include "Battle/Ai/MovementBehaviorLive.hpp"
 #include "Battle/Ai/Navigation.hpp"
 #include "Battle/Ai/RadialMovementLive.hpp"
+#include "Battle/Ai/RoomAiMap.hpp"
 #include "Battle/Damage.hpp"
 #include "Core/Diagnostics.hpp"
 #include "Legacy/Psx.hpp"
@@ -725,8 +726,7 @@ unsigned int FindLiveAiDescentTile(VS::Battle::Ai::FrameContext& frame,
 
 void ClearLiveAiContactOccupancy(int bit) {
   FrameContext frame;
-  frame.room_generation = CaptureLiveFrameContinuation().room_generation;
-  RefreshLiveFrameRoomInputs(frame);
+  CaptureFrameRoomBinding(frame, BattleRoomAiRuntime());
   ClearLiveAiContactOccupancy(frame, bit);
 }
 
@@ -737,8 +737,7 @@ void ClearLiveAiContactOccupancy(FrameContext& frame, int bit) {
 
 void SetLiveAiContactOccupancy(int bit) {
   FrameContext frame;
-  frame.room_generation = CaptureLiveFrameContinuation().room_generation;
-  RefreshLiveFrameRoomInputs(frame);
+  CaptureFrameRoomBinding(frame, BattleRoomAiRuntime());
   SetLiveAiContactOccupancy(frame, bit);
 }
 

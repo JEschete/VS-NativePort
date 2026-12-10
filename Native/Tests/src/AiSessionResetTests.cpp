@@ -44,7 +44,6 @@ struct SessionBindingSnapshot {
       VS::Battle::Ai::decisionCallbacks;
   VS::Battle::Ai::FrameContinuation continuation =
       VS::Battle::Ai::CaptureLiveFrameContinuation();
-  decltype(VS::Battle::Ai::roomAiState) room = VS::Battle::Ai::roomAiState;
   decltype(VS::Battle::Ai::tileFlagMap) flags = VS::Battle::Ai::tileFlagMap;
   decltype(VS::Battle::Ai::specialTerrainHeights) heights =
       VS::Battle::Ai::specialTerrainHeights;
@@ -65,7 +64,6 @@ struct SessionBindingSnapshot {
     continuation.room_generation =
         VS::Battle::Ai::CaptureLiveFrameContinuation().room_generation;
     CHECK(VS::Battle::Ai::CommitLiveFrameContinuation(continuation));
-    VS::Battle::Ai::roomAiState = room;
     VS::Battle::Ai::tileFlagMap = flags;
     VS::Battle::Ai::specialTerrainHeights = heights;
     VS::Battle::Ai::LiveRoomAiTables() = std::move(tables);
@@ -119,16 +117,12 @@ VS::Battle::Ai::NavigationOverrideBinding CreateOwnedRoute(
 
 VS::Battle::Ai::FrameContext CapturePublishedRoom() {
   VS::Battle::Ai::FrameContext frame;
-  frame.room =
-      VS::Battle::Ai::CaptureFrameRoomInputs(VS::Battle::Ai::roomAiState);
-  frame.room_generation =
-      VS::Battle::Ai::CaptureLiveFrameContinuation().room_generation;
+  VS::Battle::Ai::CaptureFrameRoomBinding(
+      frame, VS::Battle::Ai::BattleRoomAiRuntime());
   return frame;
 }
 
 void SeedInvalidatedRoomBindings() {
-  VS::Battle::Ai::roomAiState =
-      InvalidatedBinding<decltype(VS::Battle::Ai::roomAiState)>();
   VS::Battle::Ai::tileFlagMap =
       InvalidatedBinding<decltype(VS::Battle::Ai::tileFlagMap)>();
   VS::Battle::Ai::specialTerrainHeights =
@@ -163,7 +157,7 @@ void SeedInvalidatedFrameBindings(VS::Battle::Ai::FrameContext& frame) {
 }
 
 void CheckInvalidatedRoomBindings() {
-  CHECK(VS::Battle::Ai::roomAiState == nullptr);
+  CHECK(VS::Battle::Ai::BattleRoomAiRuntime().PublishedState() == nullptr);
   CHECK(VS::Battle::Ai::tileFlagMap == nullptr);
   CHECK(VS::Battle::Ai::specialTerrainHeights == nullptr);
   CHECK_FALSE(VS::Battle::Ai::LiveRoomAiTables().has_value());
@@ -207,12 +201,11 @@ TEST_CASE("Room AI maps own their storage outside the game heap",
   grid.flags[2][3] = 0x1234;
   grid.heights[2][3] = 321;
   room.runtime.PublishRoomAiMap(grid);
-  REQUIRE(VS::Battle::Ai::roomAiState != nullptr);
+  const auto* state = room.runtime.PublishedState();
+  REQUIRE(state != nullptr);
   CHECK(VS::Core::Memory::GameHeap().Empty());
-  CHECK_FALSE(
-      VS::Core::Memory::LivePayloadContaining(VS::Battle::Ai::roomAiState)
-          .has_value());
-  CHECK(VS::Battle::Ai::roomAiState->flight_ceiling == 512);
+  CHECK_FALSE(VS::Core::Memory::LivePayloadContaining(state).has_value());
+  CHECK(state->flight_ceiling == 512);
   CHECK(VS::Battle::Ai::tileFlagMap[2][3] == 0x1234);
   CHECK(VS::Battle::Ai::specialTerrainHeights[2][3] == 321);
 }
@@ -226,14 +219,16 @@ TEST_CASE("Room AI replacement clears prior state and retires captures",
   VS::Battle::Ai::RoomAiGrid grid{};
   grid.navigation.emplace().routes[0] = 0x1234;
   room.runtime.PublishRoomAiMap(grid);
-  REQUIRE(VS::Battle::Ai::roomAiState != nullptr);
-  VS::Battle::Ai::roomAiState->readiness_level = 9;
+  auto* state = room.runtime.PublishedState();
+  REQUIRE(state != nullptr);
+  state->readiness_level = 9;
   const auto retired = CapturePublishedRoom();
   grid.navigation.reset();
   grid.flags[0][0] = 7;
   room.runtime.PublishRoomAiMap(grid);
   CHECK(retired.RoomForMutation() == nullptr);
-  CHECK(VS::Battle::Ai::roomAiState->readiness_level == 0);
+  REQUIRE(room.runtime.PublishedState() != nullptr);
+  CHECK(room.runtime.PublishedState()->readiness_level == 0);
   CHECK(VS::Battle::Ai::tileFlagMap[0][0] == 7);
   CHECK_FALSE(VS::Battle::Ai::LiveRoomAiTables());
   CHECK(VS::Core::Memory::GameHeap().Empty());

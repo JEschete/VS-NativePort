@@ -41,6 +41,7 @@ struct RoomAiState;
 struct PerceptionUpdateView;
 struct AiCreationView;
 class SceneStateStore;
+class RoomAiRuntime;
 }  // namespace VS::Battle::Ai
 
 // Query work is passed through the native calls and relocated callbacks.
@@ -299,6 +300,8 @@ struct FrameContext : FrameWork {
   FrameRosterCapture roster{std::unexpect, "roster was not captured"};
   std::uint32_t roomBounds = 0;
   std::uint8_t directions[kNavigationDirections]{};
+  // The room owner must outlive the frame.
+  const RoomAiRuntime* room_source = nullptr;
   std::uint64_t room_generation = 0;
 
   [[nodiscard]] bool RoomBindingIsCurrent() const;
@@ -334,6 +337,7 @@ class FrameBattleActorBinding {
 
  private:
   Actors::ActorInstanceBinding source_;
+  const RoomAiRuntime* room_source_;
   std::uint64_t room_generation_;
   std::size_t slot_;
 };
@@ -366,6 +370,7 @@ class FrameActorBinding {
   [[nodiscard]] std::optional<const Actors::ActorRecord*> ExpectedBody() const;
   [[nodiscard]] const ModelStatePrefix* ModelForCapture() const;
 
+  const RoomAiRuntime* room_source_;
   std::uint64_t room_generation_;
   ActorAiState* source_;
   ActorAiState* owner_source_;
@@ -393,6 +398,7 @@ class LiveFrameOperation final : public FrameContext {
 int CacheLiveActorAiWorkingState(FrameContext& frame);
 // Captures bindings without restarting the movement random stream.
 int CaptureLiveActorAiQueryInputs(FrameContext& frame);
+void CaptureFrameRoomBinding(FrameContext& frame, const RoomAiRuntime& room);
 void CaptureFrameArenaInputs(FrameContext& frame, const SceneStateStore& scene);
 // Refreshes only the flags changed by a live reservation producer.
 void RefreshLiveFrameTileFlags(FrameContext& frame);

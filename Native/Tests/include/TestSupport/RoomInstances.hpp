@@ -3,9 +3,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
+#include "Battle/Ai/AiState.hpp"
 #include "Battle/Ai/RoomAiMap.hpp"
 #include "Battle/Ai/RoomAiMapLive.hpp"
 #include "Content/RoomDefinition.hpp"
@@ -187,6 +189,27 @@ class ScopedRoomInstance {
 
  private:
   Field::RoomInstance* instance_;
+};
+
+// An isolated live AI room for an integration fixture; retiring it also retires
+// its captures rather than restoring an earlier room lifetime.
+class ScopedRoomAiState {
+ public:
+  ScopedRoomAiState() {
+    Battle::Ai::BattleRoomAiRuntime().PublishRoomAiMap({});
+    State() = {};
+  }
+  ~ScopedRoomAiState() { Battle::Ai::BattleRoomAiRuntime().ReleaseRoomAiMap(); }
+  ScopedRoomAiState(const ScopedRoomAiState&) = delete;
+  ScopedRoomAiState& operator=(const ScopedRoomAiState&) = delete;
+
+  [[nodiscard]] Battle::Ai::RoomAiState& State() const {
+    auto* state = Battle::Ai::BattleRoomAiRuntime().PublishedState();
+    if (state == nullptr) {
+      throw std::logic_error("The fixture's AI room retired");
+    }
+    return *state;
+  }
 };
 
 // The battle runtime's room AI tables for one test's scope, empty tables by

@@ -4,7 +4,7 @@
 
 Branch: `work/shp-production`. It is intentionally unmerged; the owner will
 authorize merging separately. Latest CI-verified revision:
-`b8b1a6d475ad1cd5e3916e41d0a754c332ec056a`.
+`badcac64a5ec22edba3e514791f135a1062f22ec`.
 
 [#541](https://github.com/JEschete/VS-NativePort/issues/541#issuecomment-7580666596)
 is verified and closed. Hit resolution owns scratch and captured
@@ -39,12 +39,17 @@ Navigation storage can be reused within a scene, but each lifetime has a distinc
 generation. Room replacement/release and resets retire scene storage without
 freeing borrowed actor records or reading reclaimed component links.
 
-Arena captures now retain their supplied scene owner and generation. Planning,
-blocked movement and boss callbacks consume the captured arena; reaction and
-lifecycle producers use the scene store. The arena global and module export are
-removed. This slice awaits publication and exact-revision CI. Actor and room
-capture globals remain; their migration and integrated combat gates are still
-required for #540.
+The [arena-capture slice](https://github.com/JEschete/VS-NativePort/issues/540#issuecomment-7582616391)
+is published and CI-verified. Captures retain their scene owner and generation;
+the arena global and module export are retired.
+
+Room-state captures now retain the existing `RoomAiRuntime` owner and its
+generation. Actor mutation bindings retain that same owner, and fresh contact
+operations explicitly capture it. The room-state global and module export are
+removed; this slice awaits publication and exact-revision CI. Geometry-only
+query frames retain value inputs without a room mutation binding. Actor-state
+and map capture inputs still use globals; their migration and the integrated
+combat gates remain required for #540.
 
 The room teardown deliberately retains Ashley's AI state while releasing its
 navigation override. Preserve that distinction when giving room resources and
@@ -58,8 +63,8 @@ native render-target/material submission path is prerequisite work.
 
 ## Next step
 
-Publish and confirm arena-retirement CI. Continue
-#540 with explicit actor/room store-bound capture consumers and global retirement;
+Publish and confirm room-state retirement CI. Continue
+#540 with explicit actor/map store-bound capture consumers and global retirement;
 run the shared regression/combat gates at that package boundary before closure.
 
 The separate `easy/closures` branch contains #558 and is not an ancestor here.

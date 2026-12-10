@@ -28,6 +28,7 @@
 #include "Core/Math/Distance.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Platform/CrashHandler.hpp"
+#include "TestSupport/RoomInstances.hpp"
 
 namespace {
 namespace ai = VS::Battle::Ai;
@@ -1669,10 +1670,9 @@ namespace {
 struct LivePerceptionFixture {
   decltype(VS::Battle::actors) saved_actors = VS::Battle::actors;
   VS::Battle::Ai::FrameContext frame{};
-  decltype(VS::Battle::Ai::roomAiState) saved_room =
-      VS::Battle::Ai::roomAiState;
   int saved_engaged = VS::Battle::Ai::candidateEngagedThisUpdate;
-  VS::Battle::Ai::RoomAiState room{};
+  VS::test_support::ScopedRoomAiState room_owner;
+  VS::Battle::Ai::RoomAiState& room = room_owner.State();
   VS::Battle::Actor actor{};
   VS::Battle::ActorStats stats{};
   VS::Battle::Ai::ActorAiState state{};
@@ -1680,15 +1680,13 @@ struct LivePerceptionFixture {
   LivePerceptionFixture() {
     std::fill_n(VS::Battle::actors.begin(), saved_actors.size(), nullptr);
     std::fill_n(frame.actors, VS::Battle::Ai::kFrameActorSlots, nullptr);
-    VS::Battle::Ai::roomAiState = &room;
-    frame.room = ai::CaptureFrameRoomInputs(&room);
+    ai::CaptureFrameRoomBinding(frame, ai::BattleRoomAiRuntime());
     frame.roster = ai::CaptureLiveFrameRoster();
   }
 
   ~LivePerceptionFixture() {
     std::copy(saved_actors.begin(), saved_actors.end(),
               VS::Battle::actors.begin());
-    VS::Battle::Ai::roomAiState = saved_room;
     VS::Battle::Ai::candidateEngagedThisUpdate = saved_engaged;
   }
 };

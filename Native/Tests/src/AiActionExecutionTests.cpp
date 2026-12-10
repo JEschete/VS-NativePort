@@ -25,6 +25,7 @@
 #include "Battle/Damage.hpp"
 #include "Content/ModuleData.hpp"
 #include "Field/Gimmicks.hpp"
+#include "TestSupport/RoomInstances.hpp"
 
 namespace {
 namespace ai = VS::Battle::Ai;
@@ -227,21 +228,19 @@ struct LiveDecisionFixture {
 };
 
 struct LiveSpecialTargetFixture : LiveDecisionFixture {
-  ai::RoomAiState* saved_room = ai::roomAiState;
   VS::Field::GimmickInstance* saved_gimmick = VS::Field::gimmickInstances[1];
-  ai::RoomAiState room{};
+  VS::test_support::ScopedRoomAiState room_owner;
+  ai::RoomAiState& room = room_owner.State();
   VS::Field::GimmickInstance gimmick{};
 
   LiveSpecialTargetFixture() {
-    ai::roomAiState = &room;
     room.special_actors[0] = VS::Actors::LiveActorIdentity(&actor);
-    frame.room = ai::CaptureFrameRoomInputs(&room);
+    ai::CaptureFrameRoomBinding(frame, ai::BattleRoomAiRuntime());
     VS::Field::gimmickInstances[1] = &gimmick;
     state.current_choice.action = 42;
     state.current_choice.target_id = 12;
   }
   ~LiveSpecialTargetFixture() {
-    ai::roomAiState = saved_room;
     VS::Field::gimmickInstances[1] = saved_gimmick;
   }
 };

@@ -2,6 +2,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -10,6 +11,8 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "Battle/Actor.hpp"
+#include "Battle/Ai/FrameUpdateLive.hpp"
 #include "Battle/Ai/RoomAiMap.hpp"
 #include "Battle/Ai/TileHeightSampling.hpp"
 #include "Content/RoomNavigation.hpp"
@@ -68,6 +71,14 @@ class RecordingRuntime final : public VS::Battle::Ai::RoomAiRuntime {
   void PublishRoomAiMap(const RoomAiGrid& grid) override {
     calls.emplace_back("publish");
     published = grid;
+    state_ = std::make_unique<VS::Battle::Ai::RoomAiState>();
+    ++generation_;
+  }
+  [[nodiscard]] VS::Battle::Ai::RoomAiState* PublishedState() const override {
+    return state_.get();
+  }
+  [[nodiscard]] std::uint64_t RoomGeneration() const override {
+    return generation_;
   }
   [[nodiscard]] std::optional<VS::Battle::Ai::RoomAiSettings>
   PublishedSettings() const override {
@@ -79,6 +90,8 @@ class RecordingRuntime final : public VS::Battle::Ai::RoomAiRuntime {
   void ReleaseRoomAiMap() override {
     calls.emplace_back("release");
     published.reset();
+    state_.reset();
+    ++generation_;
   }
 
   std::vector<std::string> calls;
@@ -86,8 +99,50 @@ class RecordingRuntime final : public VS::Battle::Ai::RoomAiRuntime {
 
  private:
   RoomAiSource source_;
+  std::unique_ptr<VS::Battle::Ai::RoomAiState> state_;
+  std::uint64_t generation_ = 1;
 };
 }  // namespace
+
+TEST_CASE("Room captures resolve only through their supplied owner",
+          "[ai][room][room-owner-capture][issue-540]") {
+  RecordingRuntime first({});
+  RecordingRuntime second({});
+  first.PublishRoomAiMap({});
+  second.PublishRoomAiMap({});
+  auto* first_state = first.PublishedState();
+  auto* second_state = second.PublishedState();
+  VS::Battle::Ai::FrameContext first_frame;
+  VS::Battle::Ai::FrameContext second_frame;
+  VS::Battle::Ai::CaptureFrameRoomBinding(first_frame, first);
+  VS::Battle::Ai::CaptureFrameRoomBinding(second_frame, second);
+  CHECK(first_frame.RoomForMutation() == first_state);
+  CHECK(second_frame.RoomForMutation() == second_state);
+  first.ReleaseRoomAiMap();
+  CHECK_FALSE(first_frame.RoomBindingIsCurrent());
+  CHECK(first_frame.RoomForMutation() == nullptr);
+  CHECK(second_frame.RoomForMutation() == second_state);
+}
+
+TEST_CASE("Actor mutation bindings retain the captured room owner",
+          "[ai][room][room-owner-bindings][issue-540]") {
+  RecordingRuntime room({});
+  room.PublishRoomAiMap({});
+  VS::Battle::Ai::FrameContext frame;
+  VS::Battle::Ai::CaptureFrameRoomBinding(frame, room);
+  VS::Battle::Actor actor{};
+  VS::Battle::Ai::ActorAiState state{};
+  VS::Battle::Ai::FrameRosterSnapshot roster;
+  roster.bindings[0].actor = &actor;
+  frame.roster = roster;
+  const VS::Battle::Ai::FrameActorBinding ai_binding(frame, &state);
+  const VS::Battle::Ai::FrameBattleActorBinding actor_binding(frame, 0);
+  CHECK(ai_binding.Get() == &state);
+  CHECK(actor_binding.Get() == &actor);
+  room.ReleaseRoomAiMap();
+  CHECK(ai_binding.Get() == nullptr);
+  CHECK(actor_binding.Get() == nullptr);
+}
 
 TEST_CASE("Room AI collision flags gather the original bit fields",
           "[ai][room]") {

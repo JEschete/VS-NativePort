@@ -64,7 +64,6 @@ struct RoomAiStorage {
 void ClearRoomAiBindings();
 
 void ClearRoomAiTables() {
-  VS::Battle::Ai::roomAiState = nullptr;
   VS::Battle::Ai::tileFlagMap = nullptr;
   VS::Battle::Ai::specialTerrainHeights = nullptr;
   VS::Battle::Ai::LiveRoomAiTables().reset();
@@ -166,15 +165,22 @@ class BattleRuntime final : public VS::Battle::Ai::RoomAiRuntime {
     ClearFrameContinuation();
     VS::Battle::Ai::ResetLiveSceneStateStore();
     storage_ = std::move(storage);
-    VS::Battle::Ai::roomAiState = &storage_->state;
     VS::Battle::Ai::tileFlagMap = storage_->flags;
     VS::Battle::Ai::specialTerrainHeights = storage_->heights;
     tables_ = std::move(tables);
   }
 
+  [[nodiscard]] VS::Battle::Ai::RoomAiState* PublishedState() const override {
+    return storage_ ? &storage_->state : nullptr;
+  }
+
+  [[nodiscard]] std::uint64_t RoomGeneration() const override {
+    return continuation_.room_generation;
+  }
+
   [[nodiscard]] std::optional<VS::Battle::Ai::RoomAiSettings>
   PublishedSettings() const override {
-    const VS::Battle::Ai::RoomAiState* state = VS::Battle::Ai::roomAiState;
+    const VS::Battle::Ai::RoomAiState* state = PublishedState();
     if (state == nullptr) return std::nullopt;
     VS::Battle::Ai::RoomAiSettings settings;
     settings.max_tile_x = state->max_tile_x;

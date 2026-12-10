@@ -94,11 +94,13 @@ VS::Battle::Ai::ActorAiState* AsActorAiState(void* view) {
 
 class LiveActorAiFrame final : public VS::Battle::Ai::ActorAiFrame {
  public:
+  explicit LiveActorAiFrame(const VS::Battle::Ai::RoomAiRuntime& room)
+      : room_(room) {}
   [[nodiscard]] bool HasTileFlags() const override {
     return VS::Battle::Ai::tileFlagMap != nullptr;
   }
   [[nodiscard]] bool HasRoomAndActors() const override {
-    return VS::Battle::Ai::roomAiState != nullptr &&
+    return room_.PublishedState() != nullptr &&
            VS::Battle::actors[0] != nullptr;
   }
   void CacheWorkingState() override {
@@ -128,6 +130,7 @@ class LiveActorAiFrame final : public VS::Battle::Ai::ActorAiFrame {
   }
 
  private:
+  const VS::Battle::Ai::RoomAiRuntime& room_;
   VS::Battle::Ai::LiveFrameOperation frame_;
 };
 }  // namespace
@@ -430,9 +433,19 @@ VS::Battle::Actor* ResolveLiveFramePlanningActor(
   return actor;
 }
 
+namespace {
+bool IsCurrentRoomBinding(const RoomAiRuntime* source,
+                          std::uint64_t generation) {
+  if (source != nullptr) {
+    return generation == source->RoomGeneration();
+  }
+  return generation == 0 ||
+         generation == BattleRoomAiRuntime().RoomGeneration();
+}
+}  // namespace
+
 bool FrameContext::RoomBindingIsCurrent() const {
-  return room_generation == 0 ||
-         room_generation == CaptureLiveFrameContinuation().room_generation;
+  return IsCurrentRoomBinding(room_source, room_generation);
 }
 
 namespace {
@@ -476,12 +489,18 @@ const Actors::SkeletonSnapshot* ResolveLiveFramePlanningSkeleton(
 }
 
 RoomAiState* FrameContext::RoomForMutation() const {
-  if (!room || !RoomBindingIsCurrent() ||
-      VS::Battle::Ai::roomAiState == nullptr) {
+  if (!room || !RoomBindingIsCurrent() || room_source == nullptr ||
+      room_source->PublishedState() == nullptr) {
     Core::Warnf("ai", "AI mutation lost its captured room");
     return nullptr;
   }
-  return VS::Battle::Ai::roomAiState;
+  return room_source->PublishedState();
+}
+
+void CaptureFrameRoomBinding(FrameContext& frame, const RoomAiRuntime& room) {
+  frame.room = CaptureFrameRoomInputs(room.PublishedState());
+  frame.room_source = &room;
+  frame.room_generation = room.RoomGeneration();
 }
 
 ArenaOrbitState* FrameContext::ArenaForMutation() const {
@@ -548,7 +567,9 @@ const FrameRosterInputs& FrameContext::RosterInputs() const {
 
 FrameBattleActorBinding::FrameBattleActorBinding(const FrameContext& frame,
                                                  std::size_t slot)
-    : room_generation_(frame.room_generation), slot_(slot) {
+    : room_source_(frame.room_source),
+      room_generation_(frame.room_generation),
+      slot_(slot) {
   Require(slot < kFrameActorSlots,
           "AI battle binding requires a slot inside the roster");
   source_ = frame.Roster().bindings[slot];
@@ -575,8 +596,7 @@ VS::Battle::Actor* ResolveBattleActorSource(
 }  // namespace
 
 VS::Battle::Actor* FrameBattleActorBinding::Get() const {
-  if (room_generation_ != 0 &&
-      room_generation_ != CaptureLiveFrameContinuation().room_generation) {
+  if (!IsCurrentRoomBinding(room_source_, room_generation_)) {
     Core::Debugf("ai", "AI battle actor belongs to a retired room: slot=%zu",
                  slot_);
     return nullptr;
@@ -631,9 +651,10 @@ FrameActorBinding::FrameActorBinding(const FrameContext& frame,
 
 FrameActorBinding::FrameActorBinding(const FrameContext* frame,
                                      ActorAiState* source)
-    : room_generation_(frame != nullptr
-                           ? frame->room_generation
-                           : CaptureLiveFrameContinuation().room_generation),
+    : room_source_(frame != nullptr ? frame->room_source
+                                    : &BattleRoomAiRuntime()),
+      room_generation_(frame != nullptr ? frame->room_generation
+                                        : room_source_->RoomGeneration()),
       source_(source),
       owner_source_(source) {
   if (source == nullptr) return;
@@ -646,8 +667,7 @@ FrameActorBinding::FrameActorBinding(const FrameContext* frame,
 
 ActorAiState* FrameActorBinding::Get() const {
   if (source_ == nullptr) return nullptr;
-  if (room_generation_ != 0 &&
-      room_generation_ != CaptureLiveFrameContinuation().room_generation) {
+  if (!IsCurrentRoomBinding(room_source_, room_generation_)) {
     Core::Debugf("ai", "AI actor source belongs to a retired room");
     return nullptr;
   }
@@ -823,11 +843,11 @@ void RefreshLiveFrameTileFlags(FrameContext& frame) {
 }
 
 void RefreshLiveFrameRoomInputs(FrameContext& frame) {
-  if (!frame.RoomBindingIsCurrent()) {
-    Core::Errorf("ai", "AI room inputs cannot refresh a retired context");
+  if (!frame.RoomBindingIsCurrent() || frame.room_source == nullptr) {
+    Core::Errorf("ai", "AI room inputs require a captured current room owner");
     std::abort();
   }
-  frame.room = CaptureFrameRoomInputs(VS::Battle::Ai::roomAiState);
+  frame.room = CaptureFrameRoomInputs(frame.room_source->PublishedState());
 }
 
 void RefreshLiveFrameTargetAi(FrameContext& frame) {
@@ -843,8 +863,10 @@ void RefreshLiveFrameTargetAi(FrameContext& frame) {
 }
 
 void CaptureLiveFrameActorBindings(FrameContext& frame) {
-  const auto generation = CaptureLiveFrameContinuation().room_generation;
-  if (frame.room_generation != 0 && frame.room_generation != generation) {
+  const auto& room_owner = BattleRoomAiRuntime();
+  const auto generation = room_owner.RoomGeneration();
+  if ((frame.room_source != nullptr && frame.room_source != &room_owner) ||
+      (frame.room_generation != 0 && frame.room_generation != generation)) {
     Core::Errorf("ai", "AI query capture cannot reuse a retired room context");
     std::abort();
   }
@@ -895,8 +917,10 @@ int CaptureLiveActorAiQueryInputs(FrameContext& frame) {
   static_assert(kTerrainRegionCells ==
                 static_cast<std::size_t>(kNavigationGridSide) *
                     kNavigationGridSide);
-  const auto generation = CaptureLiveFrameContinuation().room_generation;
-  if (frame.room_generation != 0 && frame.room_generation != generation) {
+  const auto& room_owner = BattleRoomAiRuntime();
+  const auto generation = room_owner.RoomGeneration();
+  if ((frame.room_source != nullptr && frame.room_source != &room_owner) ||
+      (frame.room_generation != 0 && frame.room_generation != generation)) {
     Core::Errorf("ai", "AI query capture cannot reuse a retired room context");
     std::abort();
   }
@@ -906,14 +930,14 @@ int CaptureLiveActorAiQueryInputs(FrameContext& frame) {
   frame.candidate_engaged_this_update =
       VS::Battle::Ai::candidateEngagedThisUpdate;
   CaptureLiveFrameActors(frame);
-  RefreshLiveFrameRoomInputs(frame);
+  CaptureFrameRoomBinding(frame, room_owner);
   frame.heightMap =
       Field::CaptureTerrainCells(VS::Battle::Ai::specialTerrainHeights);
   RefreshLiveFrameTileFlags(frame);
   const std::optional<RoomAiTables>& tables = LiveRoomAiTables();
   WorkingStateSource source;
   if (tables) source.blocked_directions = tables->blocked_directions;
-  if (const auto* room = VS::Battle::Ai::roomAiState) {
+  if (const auto* room = room_owner.PublishedState()) {
     std::array<std::uint8_t, kRoomExtentBytes> extent{};
     static_assert(sizeof room->collision_extent == extent.size());
     memcpy(extent.data(), room->collision_extent.data(), extent.size());
@@ -964,7 +988,7 @@ int CacheLiveActorAiWorkingState(FrameContext& frame) {
 
 // decomp: BATTLE.PRG func_800E511C; stages at 0x800F16BC (7C7E0.s:108).
 void RunLiveActorAiUpdateStages() {
-  LiveActorAiFrame frame;
+  LiveActorAiFrame frame(BattleRoomAiRuntime());
   if (RunActorAiUpdateStages(frame) ==
       FrameUpdateResult::kMissingRoomOrActors) {
     VS::Core::Errorf("ai",

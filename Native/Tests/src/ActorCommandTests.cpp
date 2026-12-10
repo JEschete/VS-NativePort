@@ -255,7 +255,6 @@ struct RoomCommandFixture : CommandFixture {
   decltype(VS::Battle::actors) saved_actors = VS::Battle::actors;
   decltype(VS::Battle::Ai::actorAiStates) saved_states =
       VS::Battle::Ai::actorAiStates;
-  VS::Battle::Ai::RoomAiState* saved_room = VS::Battle::Ai::roomAiState;
   decltype(VS::Battle::Ai::specialTerrainHeights) saved_heights =
       VS::Battle::Ai::specialTerrainHeights;
   VS::test_support::ScopedRoomAiTables saved_tables{std::nullopt};
@@ -280,7 +279,7 @@ struct RoomCommandFixture : CommandFixture {
     std::fill_n(VS::Battle::Ai::actorAiStates.begin(), saved_states.size(),
                 nullptr);
     VS::Battle::actors[2] = &actor;
-    VS::Battle::Ai::roomAiState = nullptr;
+    VS::Battle::Ai::BattleRoomAiRuntime().ReleaseRoomAiMap();
     VS::Battle::Ai::tileFlagMap = nullptr;
     VS::Battle::Ai::specialTerrainHeights = nullptr;
     state.next_tile.word = 0x00010001;
@@ -324,7 +323,6 @@ struct RoomCommandFixture : CommandFixture {
               VS::Battle::actors.begin());
     std::copy(saved_states.begin(), saved_states.end(),
               VS::Battle::Ai::actorAiStates.begin());
-    VS::Battle::Ai::roomAiState = saved_room;
     VS::Battle::Ai::specialTerrainHeights = saved_heights;
     VS::Battle::Ai::savedMovementRandomState = saved_random;
     std::copy(saved_directions.begin(), saved_directions.end(),
@@ -378,7 +376,8 @@ TEST_CASE("Room terrain supports hover before the first AI update",
   auto& heights = Required(frame.heightMap);
   CHECK(heights[1][1] == VS::Battle::Ai::specialTerrainHeights[1][1]);
   CHECK(frame.TileFlagsAt(1, 1) == VS::Battle::Ai::tileFlagMap[1][1]);
-  CHECK(frame.RoomForMutation() == VS::Battle::Ai::roomAiState);
+  CHECK(frame.RoomForMutation() ==
+        VS::Battle::Ai::BattleRoomAiRuntime().PublishedState());
   CHECK_FALSE((frame.area_routes || frame.patrol_routes || frame.waypoints));
   heights[1][1] = 2;
   frame.randomState = 0x87654321;
@@ -497,7 +496,7 @@ TEST_CASE("AI room captures retain query values after their binding retires",
   {
     RoomCommandFixture fixture;
     fixture.InitializeRoom(std::nullopt);
-    auto& room = *VS::Battle::Ai::roomAiState;
+    auto& room = *VS::Battle::Ai::BattleRoomAiRuntime().PublishedState();
     room.max_tile_x = 1;
     room.flight_ceiling = 128;
     room.reserved_e_prefix[0] = 0x11;
@@ -573,7 +572,8 @@ TEST_CASE("Interleaved contact producers refresh only their own room inputs",
           "[ai][frame-room][room-context][issue-57]") {
   RoomCommandFixture fixture;
   fixture.InitializeRoom(std::nullopt);
-  VS::Battle::Ai::roomAiState->reserved_e_prefix[0] = 0;
+  VS::Battle::Ai::BattleRoomAiRuntime().PublishedState()->reserved_e_prefix[0] =
+      0;
   VS::Battle::Ai::FrameContext first;
   VS::Battle::Ai::CaptureLiveActorAiQueryInputs(first);
   auto second = first;
@@ -583,11 +583,15 @@ TEST_CASE("Interleaved contact producers refresh only their own room inputs",
   VS::Battle::Ai::SetLiveAiContactOccupancy(first, 1);
   CHECK(Required(second.room).contact_mask == 0);
   VS::Battle::Ai::SetLiveAiContactOccupancy(second, 2);
-  CHECK(VS::Battle::Ai::roomAiState->reserved_e_prefix[0] == 6);
+  CHECK(VS::Battle::Ai::BattleRoomAiRuntime()
+            .PublishedState()
+            ->reserved_e_prefix[0] == 6);
   CHECK(Required(first.room).contact_mask == 2);
   VS::Battle::Ai::ClearLiveAiContactOccupancy(first, 1);
   const std::array<std::uint8_t, 3> contacts{
-      VS::Battle::Ai::roomAiState->reserved_e_prefix[0],
+      VS::Battle::Ai::BattleRoomAiRuntime()
+          .PublishedState()
+          ->reserved_e_prefix[0],
       Required(first.room).contact_mask, Required(second.room).contact_mask};
   CHECK(contacts == std::array<std::uint8_t, 3>{4, 4, 6});
   CHECK(VS::Battle::Ai::LiveTerrainRegionCell(first, 1, 1) == 0x5A);

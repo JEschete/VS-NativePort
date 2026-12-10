@@ -37,6 +37,7 @@
 #include "Battle/Ai/OrbitingBoss.hpp"
 #include "Battle/Ai/PlanningWorkspace.hpp"
 #include "Battle/Ai/PlanningWorkspaceLive.hpp"
+#include "Battle/Ai/RoomAiMap.hpp"
 #include "Battle/CombatActionLive.hpp"
 #include "Battle/Damage.hpp"
 #include "Battle/StatusCatalogLive.hpp"
@@ -947,8 +948,9 @@ class FrameActionUsability final : public ActionUsabilityHost {
 
 class LiveActionMetadata final : public ActionMetadataHost {
  public:
-  explicit LiveActionMetadata(VS::Battle::Ai::ActorAiState& state)
-      : state_(state) {}
+  LiveActionMetadata(VS::Battle::Ai::ActorAiState& state,
+                     const RoomAiRuntime& room)
+      : state_(state), room_(room) {}
 
   [[nodiscard]] unsigned ActorId() const override { return state_.actor_id; }
   [[nodiscard]] unsigned SlotAction(int row, int column) const override {
@@ -971,9 +973,10 @@ class LiveActionMetadata final : public ActionMetadataHost {
                                         maximum_reach);
   }
   [[nodiscard]] bool RoomAllowsNonSpellActions() const override {
-    Require(ReadablePlanningRecord(VS::Battle::Ai::roomAiState),
+    const auto* room = room_.PublishedState();
+    Require(ReadablePlanningRecord(room),
             "AI action metadata requires the room AI state");
-    return VS::Battle::Ai::roomAiState->allows_non_spell_actions != 0;
+    return room->allows_non_spell_actions != 0;
   }
   [[nodiscard]] ActionSlotMetadata Slot(int row, int column) const override {
     const VS::Battle::Ai::ActionSlotMetadataRecord& slot =
@@ -1014,6 +1017,7 @@ class LiveActionMetadata final : public ActionMetadataHost {
   }
 
   VS::Battle::Ai::ActorAiState& state_;
+  const RoomAiRuntime& room_;
 };
 class LiveFallbackActionSelection final : public FallbackActionHost {
  public:
@@ -1845,7 +1849,7 @@ void RefreshLiveAiResourceRestrictions(VS::Battle::Ai::ActorAiState* state) {
 void BuildLiveAiActionMetadata(VS::Battle::Ai::ActorAiState* state) {
   Require(ReadablePlanningRecord(state),
           "AI action metadata requires an actor state");
-  LiveActionMetadata host(*state);
+  LiveActionMetadata host(*state, BattleRoomAiRuntime());
   Require(BuildAiActionMetadata(host),
           "AI action metadata requires slot actions in the action table");
 }

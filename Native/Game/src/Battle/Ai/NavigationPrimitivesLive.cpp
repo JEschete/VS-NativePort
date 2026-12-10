@@ -159,6 +159,8 @@ class LiveNavigationOverrideCopy final : public NavigationOverrideCopy {
 
 class LiveNavigationOverrideHost final : public NavigationOverrideHost {
  public:
+  explicit LiveNavigationOverrideHost(const RoomAiRuntime& room)
+      : room_(room) {}
   [[nodiscard]] bool HasTileFlags() const override {
     return VS::Battle::Ai::tileFlagMap != nullptr;
   }
@@ -186,7 +188,7 @@ class LiveNavigationOverrideHost final : public NavigationOverrideHost {
            static_cast<void*>(state.actor) ==
                static_cast<void*>(
                    VS::Battle::actors[static_cast<std::size_t>(actor_id)]) &&
-           VS::Battle::Ai::roomAiState != nullptr;
+           room_.PublishedState() != nullptr;
   }
   void ReleaseEngagement(int actor_id) override {
     auto* state = &ActorState(actor_id);
@@ -229,6 +231,7 @@ class LiveNavigationOverrideHost final : public NavigationOverrideHost {
     }
     return destination;
   }
+  const RoomAiRuntime& room_;
 };
 
 ScriptedRoute LoadRoute(const VS::Battle::Ai::ActorAiState& state) {
@@ -475,14 +478,14 @@ void UpdateLiveRouteGateAvailability() {
 }
 
 int HasLiveActorNavigationState(int actor_id) {
-  const LiveNavigationOverrideHost host;
+  const LiveNavigationOverrideHost host(BattleRoomAiRuntime());
   const auto present = HasActorNavigationState(host, actor_id);
   Require(present.has_value(), "AI navigation actor ID is out of bounds");
   return *present ? 1 : 0;
 }
 
 int LiveActorNavigationOverrideStatus(int actor_id) {
-  const LiveNavigationOverrideHost host;
+  const LiveNavigationOverrideHost host(BattleRoomAiRuntime());
   const auto status = ActorNavigationOverrideStatus(host, actor_id);
   Require(status.has_value(), "AI navigation override status is invalid");
   return *status;
@@ -496,7 +499,7 @@ void CopyLiveActorNavigationOverrideState(
 }
 
 void SetLiveActorNavigationOverride(int actor_id, int x, int z) {
-  LiveNavigationOverrideHost host;
+  LiveNavigationOverrideHost host(BattleRoomAiRuntime());
   Require(SetActorNavigationOverride(host, actor_id, x, z),
           "Scripted navigation request is invalid");
 }

@@ -170,7 +170,7 @@ f8da63549b09,DIV-ZERO,medium,pattern,F01851,ApplyLearnedActionUnlocks,Native/Gam
 237b8d3f6d5a,DIV-ZERO,low,pattern,,Regenerate,Native/Game/src/Battle/ActorVitals.cpp,63,(drawn ? kDrawnMpInterval : kStatusInterval),56,24,open,
 5a13dc2ba296,DIV-ZERO,low,pattern,,Regenerate,Native/Game/src/Battle/ActorVitals.cpp,66,(drawn ? kDrawnHpInterval : kRestInterval),56,24,open,
 688ed2071431,DIV-ZERO,medium,pattern,F00525,UpdateActorVitals,Native/Game/src/Battle/ActorVitals.cpp,142,static_cast,56,24,open,
-9f66cf8d9bf8,DIV-ZERO,medium,pattern,,ReadablePlanningBytes,Native/Game/src/Battle/Ai/PlanningPrimitivesLive.cpp,122,alignment,57,23,open,
+9f66cf8d9bf8,DIV-ZERO,medium,pattern,,ReadablePlanningBytes,Native/Game/src/Battle/Ai/PlanningPrimitivesLive.cpp,123,alignment,57,23,open,
 19e1bfedf4f8,DIV-ZERO,medium,pattern,,DrawChoice,Native/Game/src/Battle/Ai/Wander.cpp,159,static_cast,57,23,open,
 fe461f81515b,DIV-ZERO,medium,pattern,,Roam,Native/Game/src/Battle/Ai/Wander.cpp,168,range,57,23,open,
 9d5af25e3107,DIV-ZERO,medium,pattern,,Progress,Native/Game/src/Battle/CombatActionLive.cpp,147,Items,56,24,false-positive,Divisor is Items::kUnarmedWeaponCategory (constant 10 in Items/EquipmentStats.hpp); the pattern matched only the namespace token.

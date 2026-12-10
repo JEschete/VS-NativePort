@@ -57,7 +57,6 @@ extern std::array<std::uint8_t, kFacingDelayScaleCount> facingDelayScales;
 // decomp: D_800F5878 (src/BATTLE/BATTLE.PRG/6E4CCShared.h:522)
 extern std::array<ActorAiState*, kActorAiStateSlots> actorAiStates;
 // decomp: D_800F58BC (src/BATTLE/BATTLE.PRG/6E4CCShared.h:523)
-extern RoomAiState* roomAiState;
 // decomp: D_800F590C (src/BATTLE/BATTLE.PRG/7CD68.c:72)
 extern std::int32_t attributeActorMask;
 // decomp: D_80069C08 (src/BATTLE/BATTLE.PRG/7CD68.c:207)
