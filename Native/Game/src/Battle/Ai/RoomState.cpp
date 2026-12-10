@@ -55,10 +55,8 @@ using VS::Core::Math::TileCoordinate;
 // 0x38/0x838) is provenance only; the native size comes from this type.
 struct RoomAiStorage {
   VS::Battle::Ai::RoomAiState state;
-  std::uint16_t flags[VS::Battle::Ai::kRoomGridSide]
-                     [VS::Battle::Ai::kRoomGridSide];
-  std::uint16_t heights[VS::Battle::Ai::kRoomGridSide]
-                       [VS::Battle::Ai::kRoomGridSide];
+  VS::Field::TerrainCells flags{};
+  VS::Field::TerrainCells heights{};
 };
 
 void ClearRoomAiBindings();
@@ -165,13 +163,26 @@ class BattleRuntime final : public VS::Battle::Ai::RoomAiRuntime {
     ClearFrameContinuation();
     VS::Battle::Ai::ResetLiveSceneStateStore();
     storage_ = std::move(storage);
-    VS::Battle::Ai::tileFlagMap = storage_->flags;
-    VS::Battle::Ai::specialTerrainHeights = storage_->heights;
+    VS::Battle::Ai::tileFlagMap = storage_->flags.data();
+    VS::Battle::Ai::specialTerrainHeights = storage_->heights.data();
     tables_ = std::move(tables);
   }
 
   [[nodiscard]] VS::Battle::Ai::RoomAiState* PublishedState() const override {
     return storage_ ? &storage_->state : nullptr;
+  }
+
+  [[nodiscard]] VS::Field::TerrainCells* TileFlags() const override {
+    return storage_ ? &storage_->flags : nullptr;
+  }
+
+  [[nodiscard]] VS::Field::TerrainCells* TerrainHeights() const override {
+    return storage_ ? &storage_->heights : nullptr;
+  }
+
+  [[nodiscard]] const VS::Battle::Ai::RoomAiTables* NavigationTables()
+      const override {
+    return tables_ ? &*tables_ : nullptr;
   }
 
   [[nodiscard]] std::uint64_t RoomGeneration() const override {

@@ -111,8 +111,6 @@ struct ScriptedOverrideFixture : NavigationOverrideFixture {
   decltype(VS::Battle::actorMarkers) saved_markers = VS::Battle::actorMarkers;
   VS::Battle::Ai::FrameContinuation saved_frame =
       VS::Battle::Ai::CaptureLiveFrameContinuation();
-  decltype(VS::Battle::Ai::specialTerrainHeights) saved_heights =
-      VS::Battle::Ai::specialTerrainHeights;
   VS::test_support::ScopedRoomAiTables no_tables{std::nullopt};
   int saved_movement_random = VS::Battle::Ai::savedMovementRandomState;
   std::array<VS::Battle::Ai::DirectionDelta, 8> saved_directions =
@@ -124,8 +122,6 @@ struct ScriptedOverrideFixture : NavigationOverrideFixture {
   VS::Actors::ActorRecord ashley_model{};
   VS::test_support::ScopedRoomAiState room_owner;
   VS::Battle::Ai::RoomAiState& room = room_owner.State();
-  std::uint16_t heights[32][32]{};
-
   ScriptedOverrideFixture() {
     VS::Actors::ResetLiveActorHandles();
     std::fill_n(VS::Battle::actors.begin(), saved_actors.size(), nullptr);
@@ -160,10 +156,8 @@ struct ScriptedOverrideFixture : NavigationOverrideFixture {
     source.locomotion_flags = 0x42;
     VS::Battle::Ai::actorAiStates[1] = &source;
     REQUIRE(VS::Actors::BindLiveActorAiState(actors[0].next, &source));
-    VS::Battle::Ai::tileFlagMap = grid;
     VS::Battle::Ai::StoreEngagedMask(room, 0);
     room.engaged_count = 0;
-    VS::Battle::Ai::specialTerrainHeights = heights;
     VS::Battle::Ai::savedMovementRandomState = 0x1234;
     room.max_tile_x = room.min_tile_x = 31;
     const std::uint32_t dimensions = 0x2020;
@@ -184,7 +178,6 @@ struct ScriptedOverrideFixture : NavigationOverrideFixture {
     std::ranges::copy(saved_markers, VS::Battle::actorMarkers.begin());
     std::ranges::copy(saved_directions,
                       VS::Battle::Ai::directionDeltas.begin());
-    VS::Battle::Ai::specialTerrainHeights = saved_heights;
     VS::Battle::Ai::savedMovementRandomState = saved_movement_random;
     saved_frame.room_generation =
         VS::Battle::Ai::CaptureLiveFrameContinuation().room_generation;
@@ -921,7 +914,7 @@ TEST_CASE("Scripted path requests retain missing map and AI-state gates",
   VS::Battle::Ai::tileFlagMap = nullptr;
   VS::Battle::Ai::SetLiveActorNavigationOverride(1, 1200, 1300);
   CHECK(fixture.source.native_pointer_18c == nullptr);
-  VS::Battle::Ai::tileFlagMap = fixture.grid;
+  VS::Battle::Ai::tileFlagMap = fixture.room_owner.Flags().data();
   VS::Battle::Ai::actorAiStates[1] = nullptr;
   VS::Battle::Ai::SetLiveActorNavigationOverride(1, 1200, 1300);
   CHECK(fixture.source.native_pointer_18c == nullptr);
@@ -962,7 +955,7 @@ TEST_CASE(
       record->limits_climbs = 0xA5;
   record->route_gate = 1;
   fixture.model.instance.current_tile_layer = 1;
-  fixture.grid[8][8] = 0xAB;
+  fixture.room_owner.Flags()[8][8] = 0xAB;
   auto continuation = VS::Battle::Ai::CaptureLiveFrameContinuation();
   auto& work = continuation.work;
   work.walk_valid = work.walk_passable = 0xFF;

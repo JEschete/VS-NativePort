@@ -57,6 +57,16 @@ class SettingsRuntime final : public VS::Battle::Ai::RoomAiRuntime {
   [[nodiscard]] VS::Battle::Ai::RoomAiState* PublishedState() const override {
     return nullptr;
   }
+  [[nodiscard]] VS::Field::TerrainCells* TileFlags() const override {
+    return nullptr;
+  }
+  [[nodiscard]] VS::Field::TerrainCells* TerrainHeights() const override {
+    return nullptr;
+  }
+  [[nodiscard]] const VS::Battle::Ai::RoomAiTables* NavigationTables()
+      const override {
+    return nullptr;
+  }
   [[nodiscard]] std::uint64_t RoomGeneration() const override { return 1; }
   [[nodiscard]] std::optional<VS::Battle::Ai::RoomAiSettings>
   PublishedSettings() const override {

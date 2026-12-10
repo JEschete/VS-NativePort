@@ -399,9 +399,12 @@ int CacheLiveActorAiWorkingState(FrameContext& frame);
 // Captures bindings without restarting the movement random stream.
 int CaptureLiveActorAiQueryInputs(FrameContext& frame);
 void CaptureFrameRoomBinding(FrameContext& frame, const RoomAiRuntime& room);
+// Captures the owner's room, maps and navigation tables; returns packed bounds.
+int CaptureFrameRoomNavigationInputs(FrameContext& frame,
+                                     const RoomAiRuntime& room);
 void CaptureFrameArenaInputs(FrameContext& frame, const SceneStateStore& scene);
 // Refreshes only the flags changed by a live reservation producer.
-void RefreshLiveFrameTileFlags(FrameContext& frame);
+void RefreshFrameTileFlags(FrameContext& frame, const RoomAiRuntime& room);
 // Refreshes room values after a checked live producer, not terrain or work.
 void RefreshLiveFrameRoomInputs(FrameContext& frame);
 // Refreshes the roster's per-actor AI flags after perception changed them,

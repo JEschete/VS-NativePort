@@ -210,6 +210,22 @@ class ScopedRoomAiState {
     }
     return *state;
   }
+
+  [[nodiscard]] Field::TerrainCells& Flags() const {
+    auto* flags = Battle::Ai::BattleRoomAiRuntime().TileFlags();
+    if (flags == nullptr) {
+      throw std::logic_error("The fixture's AI room retired");
+    }
+    return *flags;
+  }
+
+  [[nodiscard]] Field::TerrainCells& Heights() const {
+    auto* heights = Battle::Ai::BattleRoomAiRuntime().TerrainHeights();
+    if (heights == nullptr) {
+      throw std::logic_error("The fixture's AI room retired");
+    }
+    return *heights;
+  }
 };
 
 // The battle runtime's room AI tables for one test's scope, empty tables by

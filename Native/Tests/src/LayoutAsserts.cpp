@@ -404,8 +404,6 @@ int Tests_AiFrameStages(void) {
 int Tests_AiFrameCache(void) {
   VS::Battle::Ai::FrameContext context;
   const auto saved_actors = VS::Battle::Ai::actorAiStates;
-  std::uint16_t (*saved_flags)[32] = VS::Battle::Ai::tileFlagMap;
-  std::uint16_t (*saved_heights)[32] = VS::Battle::Ai::specialTerrainHeights;
   VS::test_support::ScopedRoomAiState room_owner;
   VS::Battle::Ai::RoomAiTables tables;
   tables.blocked_directions.assign(0x400, 0);
@@ -415,16 +413,14 @@ int Tests_AiFrameCache(void) {
   const int saved_random = VS::Battle::Ai::savedMovementRandomState;
   VS::Battle::Ai::ActorAiState actor = {};
   auto& room = room_owner.State();
-  std::uint16_t flags[32][32] = {{0}};
-  std::uint16_t heights[32][32] = {{0}};
+  auto& flags = room_owner.Flags();
+  auto& heights = room_owner.Heights();
   flags[0][0] = 0x1234;
   heights[0][0] = 0x5678;
   const std::uint32_t bounds = 0x01021F1Eu;
   memcpy(room.collision_extent.data(), &bounds, sizeof bounds);
   VS::Battle::Ai::actorAiStates.fill(nullptr);
   VS::Battle::Ai::actorAiStates[15] = &actor;
-  VS::Battle::Ai::tileFlagMap = flags;
-  VS::Battle::Ai::specialTerrainHeights = heights;
   VS::Battle::Ai::savedMovementRandomState = 0x12345678;
   const int returned = VS::Battle::Ai::CacheLiveActorAiWorkingState(context);
   flags[0][0] = 0;
@@ -444,8 +440,6 @@ int Tests_AiFrameCache(void) {
       memcmp(frame->directions, VS::Battle::Ai::directionDeltas.data(),
              sizeof frame->directions) == 0;
   VS::Battle::Ai::actorAiStates = saved_actors;
-  VS::Battle::Ai::tileFlagMap = saved_flags;
-  VS::Battle::Ai::specialTerrainHeights = saved_heights;
   VS::Battle::Ai::LiveRoomAiTables() = std::move(saved_tables);
   VS::Battle::Ai::savedMovementRandomState = saved_random;
   return passed;

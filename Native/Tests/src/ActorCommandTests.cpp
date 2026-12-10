@@ -52,8 +52,7 @@ auto& Required(T& value) {
 
 struct CommandFixture {
   VS::Battle::Ai::FrameContext frame{};
-  decltype(VS::Battle::Ai::tileFlagMap) saved_flags =
-      VS::Battle::Ai::tileFlagMap;
+  VS::test_support::ScopedRoomAiState room_owner;
   VS::Battle::Actor* saved_actor = VS::Battle::actors[2];
   VS::Actors::ActorRecord* saved_target = VS::Actors::actorRecords[3];
   VS::Battle::Actor actor{};
@@ -62,7 +61,7 @@ struct CommandFixture {
   VS::Battle::Ai::ActorAiState state{};
   VS::Battle::Ai::ActionCandidateRecord candidate{};
   VS::Field::TerrainCells& heights = frame.heightMap.emplace();
-  VS::Field::TerrainCells& flags = frame.tileFlags.emplace();
+  VS::Field::TerrainCells& flags = room_owner.Flags();
 
   CommandFixture() {
     VS::Battle::actors[2] = &actor;
@@ -101,12 +100,14 @@ struct CommandFixture {
     const std::array<std::uint8_t, 8> directions{0x30, 0x33, 0x03, 0x13,
                                                  0x10, 0x11, 0x01, 0x31};
     std::copy(directions.begin(), directions.end(), frame.directions);
-    VS::Battle::Ai::tileFlagMap = flags.data();
+    VS::Battle::Ai::CaptureFrameRoomBinding(
+        frame, VS::Battle::Ai::BattleRoomAiRuntime());
+    VS::Battle::Ai::RefreshFrameTileFlags(
+        frame, VS::Battle::Ai::BattleRoomAiRuntime());
     frame.models = VS::Battle::Ai::CaptureLiveFrameModelInputs();
   }
 
   ~CommandFixture() {
-    VS::Battle::Ai::tileFlagMap = saved_flags;
     VS::Battle::actors[2] = saved_actor;
     VS::Actors::actorRecords[3] = saved_target;
   }

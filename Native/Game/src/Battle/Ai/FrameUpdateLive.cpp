@@ -834,12 +834,14 @@ void RefreshLiveFrameActorInputs(FrameContext& frame, std::size_t slot) {
   frame.actor_inputs[slot] = CaptureFrameActorInputs(frame.Actor(slot));
 }
 
-void RefreshLiveFrameTileFlags(FrameContext& frame) {
-  if (!frame.RoomBindingIsCurrent()) {
-    Core::Errorf("ai", "AI tile flags cannot refresh a retired room context");
+void RefreshFrameTileFlags(FrameContext& frame, const RoomAiRuntime& room) {
+  if (!frame.RoomBindingIsCurrent() ||
+      (frame.room_source != nullptr && frame.room_source != &room)) {
+    Core::Errorf("ai", "AI tile flags require the captured current room owner");
     std::abort();
   }
-  frame.tileFlags = Field::CaptureTerrainCells(VS::Battle::Ai::tileFlagMap);
+  const auto* flags = room.TileFlags();
+  frame.tileFlags = Field::CaptureTerrainCells(flags ? flags->data() : nullptr);
 }
 
 void RefreshLiveFrameRoomInputs(FrameContext& frame) {
@@ -910,31 +912,18 @@ void CaptureLiveFrameActors(FrameContext& frame) {
 }
 }  // namespace
 
-int CaptureLiveActorAiQueryInputs(FrameContext& frame) {
-  static_assert(std::size(frame.actors) == kFrameActorSlots);
-  static_assert(std::size(VS::Battle::Ai::actorAiStates) == kFrameActorSlots);
+int CaptureFrameRoomNavigationInputs(FrameContext& frame,
+                                     const RoomAiRuntime& room_owner) {
   static_assert(kNavigationGridSide == Field::kTerrainGridSide);
   static_assert(kTerrainRegionCells ==
                 static_cast<std::size_t>(kNavigationGridSide) *
                     kNavigationGridSide);
-  const auto& room_owner = BattleRoomAiRuntime();
-  const auto generation = room_owner.RoomGeneration();
-  if ((frame.room_source != nullptr && frame.room_source != &room_owner) ||
-      (frame.room_generation != 0 && frame.room_generation != generation)) {
-    Core::Errorf("ai", "AI query capture cannot reuse a retired room context");
-    std::abort();
-  }
-  frame.room_generation = generation;
-  frame.frame_tick_budget = VS::Battle::Ai::frameTickBudget;
-  frame.second_perception_target = VS::Battle::Ai::secondPerceptionTarget;
-  frame.candidate_engaged_this_update =
-      VS::Battle::Ai::candidateEngagedThisUpdate;
-  CaptureLiveFrameActors(frame);
   CaptureFrameRoomBinding(frame, room_owner);
+  const auto* heights = room_owner.TerrainHeights();
   frame.heightMap =
-      Field::CaptureTerrainCells(VS::Battle::Ai::specialTerrainHeights);
-  RefreshLiveFrameTileFlags(frame);
-  const std::optional<RoomAiTables>& tables = LiveRoomAiTables();
+      Field::CaptureTerrainCells(heights ? heights->data() : nullptr);
+  RefreshFrameTileFlags(frame, room_owner);
+  const RoomAiTables* tables = room_owner.NavigationTables();
   WorkingStateSource source;
   if (tables) source.blocked_directions = tables->blocked_directions;
   if (const auto* room = room_owner.PublishedState()) {
@@ -960,6 +949,25 @@ int CaptureLiveActorAiQueryInputs(FrameContext& frame) {
     frame.waypoints = tables->waypoints;
     frame.route_gate_ends = tables->gate_ends;
   }
+  frame.roomBounds = window.room_bounds;
+  return static_cast<int>(frame.roomBounds);
+}
+
+int CaptureLiveActorAiQueryInputs(FrameContext& frame) {
+  const auto& room_owner = BattleRoomAiRuntime();
+  const auto generation = room_owner.RoomGeneration();
+  if ((frame.room_source != nullptr && frame.room_source != &room_owner) ||
+      (frame.room_generation != 0 && frame.room_generation != generation)) {
+    Core::Errorf("ai", "AI query capture cannot reuse a retired room context");
+    std::abort();
+  }
+  frame.room_generation = generation;
+  frame.frame_tick_budget = VS::Battle::Ai::frameTickBudget;
+  frame.second_perception_target = VS::Battle::Ai::secondPerceptionTarget;
+  frame.candidate_engaged_this_update =
+      VS::Battle::Ai::candidateEngagedThisUpdate;
+  CaptureLiveFrameActors(frame);
+  CaptureFrameRoomNavigationInputs(frame, room_owner);
   memcpy(frame.directions, VS::Battle::Ai::directionDeltas.data(),
          sizeof frame.directions);
   std::copy_n(VS::Battle::Ai::routeStepDirections.begin(),
@@ -974,7 +982,6 @@ int CaptureLiveActorAiQueryInputs(FrameContext& frame) {
   frame.action_queue = CaptureLiveActionQueueInputs();
   CaptureFrameArenaInputs(frame, LiveSceneStateStore());
   CaptureLiveEngagedListInputs(frame);
-  frame.roomBounds = window.room_bounds;
   return static_cast<int>(frame.roomBounds);
 }
 

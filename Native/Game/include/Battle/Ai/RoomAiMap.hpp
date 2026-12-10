@@ -15,6 +15,7 @@
 #include "Battle/Ai/Waypoints.hpp"
 #include "Content/RoomNavigation.hpp"
 #include "Core/Math/Distance.hpp"
+#include "Field/TerrainHeight.hpp"
 
 // The room AI map: per-tile movement flags and navigation heights built from a
 // room's collision data, plus the room's AI settings and navigation tables.
@@ -110,8 +111,11 @@ class RoomAiRuntime {
   [[nodiscard]] virtual RoomAiSource CurrentRoom() const = 0;
   // Stores a complete map before publishing its bindings, retiring scene AI.
   virtual void PublishRoomAiMap(const RoomAiGrid& grid) = 0;
-  // The owned record, absent without a published room.
+  // Owned room inputs; borrowed pointers last only for this room generation.
   [[nodiscard]] virtual RoomAiState* PublishedState() const = 0;
+  [[nodiscard]] virtual Field::TerrainCells* TileFlags() const = 0;
+  [[nodiscard]] virtual Field::TerrainCells* TerrainHeights() const = 0;
+  [[nodiscard]] virtual const RoomAiTables* NavigationTables() const = 0;
   // Advances on publication and release; captured operations retain the owner.
   [[nodiscard]] virtual std::uint64_t RoomGeneration() const = 0;
   // Settings of the published map, absent while none is published.
