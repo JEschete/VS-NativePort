@@ -16,6 +16,8 @@
 #include "Actors/SkeletonLive.hpp"
 #include "Core/Gte.hpp"
 #include "Core/Log.hpp"
+#include "Core/Math/MatrixLive.hpp"
+#include "Core/Math/Projection.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Effects/ActionRequest.hpp"
 #include "Effects/BehaviorId.hpp"
@@ -36,7 +38,6 @@
 #include "Render/UiPrimitives.hpp"
 
 using VS::Core::Gte::CVECTOR;
-using VS::Core::Gte::RotAverage4;
 using VS::Core::Gte::SVECTOR;
 
 using VS::Legacy::GpuHandle;
@@ -50,6 +51,7 @@ std::array<CVECTOR, kAdditiveTrailColors> trailAdditiveColors{};
 std::array<CVECTOR, kDistortionTrailColors> trailColors{};
 
 namespace {
+namespace math = Core::Math;
 using Templates::kRingLinkMask;
 using Templates::kRingPacketWords;
 using Templates::RingColor;
@@ -100,23 +102,25 @@ void Refuse(std::string_view call, std::string_view reason) {
 
 class LiveTrailSegmentHost final : public TrailSegmentHost {
  public:
+  LiveTrailSegmentHost(const math::Transform3& transform,
+                       const math::PerspectiveProjection& projection)
+      : transform_(transform), projection_(projection) {}
+
   // decomp: src/BATTLE/BATTLE.PRG/5BF94.c:4903 (RotAverage4 of the segment's
   // corners; the interpolation and flag outputs were never read).
   TrailProjection Project(
       const std::array<TrailPoint, kTrailCorners>& corners) override {
-    std::array<SVECTOR, kTrailCorners> vertices{};
-    std::ranges::transform(corners, vertices.begin(), VectorOf);
-    std::array<VS::Core::Gte::Word, kTrailCorners> screens{};
-    VS::Core::Gte::Word interpolation = 0;
-    VS::Core::Gte::Word flags = 0;
-    const VS::Core::Gte::Word depth = RotAverage4(
-        &vertices[0], &vertices[1], &vertices[2], &vertices.back(), &screens[0],
-        &screens[1], &screens[2], &screens.back(), &interpolation, &flags);
-    TrailProjection projection{.depth = static_cast<std::int32_t>(depth)};
-    std::ranges::transform(screens, projection.screens.begin(),
-                           [](VS::Core::Gte::Word screen) {
-                             return static_cast<std::uint32_t>(screen);
-                           });
+    TrailProjection projection{};
+    for (std::size_t index = 0; index < corners.size(); ++index) {
+      const auto& corner = corners[index];
+      const auto point = math::ProjectVertex(transform_, projection_,
+                                             {corner.x, corner.y, corner.z});
+      projection.screens[index] =
+          static_cast<std::uint32_t>(point.PackedScreen());
+      projection.depth += point.depth;
+    }
+    // RotAverage4 averages full clamped depths, not quarter-depths.
+    projection.depth /= static_cast<std::int32_t>(corners.size());
     return projection;
   }
   const TrailPalettes& Palettes() override {
@@ -155,11 +159,15 @@ class LiveTrailSegmentHost final : public TrailSegmentHost {
   }
 
  private:
+  math::Transform3 transform_;
+  math::PerspectiveProjection projection_;
   TrailPalettes palettes_{};
 };
 
-void DrawSegment(const BoneTrail& trail, TrailSegmentWeights weights) {
-  LiveTrailSegmentHost host;
+void DrawSegment(const BoneTrail& trail, TrailSegmentWeights weights,
+                 const math::Transform3& transform,
+                 const math::PerspectiveProjection& projection) {
+  LiveTrailSegmentHost host(transform, projection);
   if (DrawTrailSegment(trail, weights, host) ==
           TrailSegmentDraw::kUnknownColor &&
       ShouldReport(unknownColors)) {
@@ -211,10 +219,13 @@ class LiveBoneTrailHost final : public BoneTrailHost {
         actor, bone, &position, std::to_underlying(endpoint)));
     point = {.x = position.vx, .y = position.vy, .z = position.vz};
   }
-  void LoadView() override { Render::LoadLiveFrameViewMatrix(); }
+  void LoadView() override {
+    transform_ = math::TransformOf(Render::FrameScratchpad().view_matrix);
+    projection_ = Core::Gte::SharedProjection();
+  }
   void DrawSegment(const BoneTrail& trail,
                    TrailSegmentWeights weights) override {
-    VS::Effects::DrawSegment(trail, weights);
+    VS::Effects::DrawSegment(trail, weights, transform_, projection_);
   }
   void Refuse(RendererCommand command, BoneTrailRefusal refusal) override {
     VS::Effects::Refuse(CommandName(command),
@@ -225,6 +236,8 @@ class LiveBoneTrailHost final : public BoneTrailHost {
 
  private:
   LiveRendererSlot* slot_;
+  math::Transform3 transform_{};
+  math::PerspectiveProjection projection_{};
 };
 
 class LiveBoneTrailChains final : public BoneTrailChains {
@@ -272,7 +285,9 @@ void LiveDrawTrailSegment(const BoneTrail* trail, int base_weight,
     Refuse("draw", "no trail");
     return;
   }
-  DrawSegment(*trail, {.base = base_weight, .tip = tip_weight});
+  DrawSegment(*trail, {.base = base_weight, .tip = tip_weight},
+              math::TransformOf(Render::FrameScratchpad().view_matrix),
+              Core::Gte::SharedProjection());
 }
 
 // decomp: BATTLE.PRG func_800CE174 (src/BATTLE/BATTLE.PRG/5BF94.c:4523).

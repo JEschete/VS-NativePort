@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -6,18 +7,27 @@
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
+#include "Actors/ActorRecord.hpp"
 #include "Actors/ModelDrawing.hpp"
+#include "Actors/ShpModel.hpp"
+#include "Actors/SkeletonLiveState.hpp"
+#include "Core/Gte.hpp"
 #include "Effects/BehaviorId.hpp"
 #include "Effects/Behaviors.hpp"
 #include "Effects/BoneTrail.hpp"
 #include "Effects/BoneTrailLive.hpp"
+#include "Effects/BoneTrailLiveState.hpp"
 #include "Effects/EffectInstances.hpp"
 #include "Effects/Runtime.hpp"
 #include "Effects/Templates/RingCore.hpp"
 #include "Legacy/Psx.hpp"
 #include "Render/Display.hpp"
+#include "Render/Frame.hpp"
 #include "Render/LegacyPackets.hpp"
+#include "Render/ModelGeometryLive.hpp"
+#include "Render/Render.hpp"
 #include "TestSupport/EffectBehaviors.hpp"
 
 namespace {
@@ -234,7 +244,246 @@ class TestChains final : public fx::BoneTrailChains {
     slot.next = nullptr;
   }
 };
+
+namespace gte = VS::Core::Gte;
+
+struct LiveTrailFrame {
+  VS::Render::FrameScratch saved_frame = VS::Render::FrameScratchpad();
+  void* saved_buffer = VS::Render::legacyPrimitiveBuffers[0];
+  void* saved_ordering = VS::Render::legacyOrderingTables[0];
+  int saved_framebuffer = VS::Render::frameBuf;
+  decltype(fx::trailAdditiveColors) saved_additive = fx::trailAdditiveColors;
+  decltype(fx::trailColors) saved_distortion = fx::trailColors;
+  std::vector<std::uint32_t> storage =
+      std::vector<std::uint32_t>(0x8002, 0xDEADBEEF);
+  std::array<std::uint32_t, 2064> ordering{};
+
+  LiveTrailFrame() {
+    VS::Render::frameBuf = 0;
+    VS::Render::legacyPrimitiveBuffers[0] = storage.data() + 1;
+    VS::Render::legacyOrderingTables[0] = ordering.data();
+    VS::Render::FrameScratchpad() = {};
+    VS::Render::FrameScratchpad().ordering_table = ordering.data() + 16;
+    const auto palettes = TestPalettes();
+    const auto color = [](RingColor value) {
+      return gte::CVECTOR{value.r, value.g, value.b, 0};
+    };
+    std::ranges::transform(palettes.additive, fx::trailAdditiveColors.begin(),
+                           color);
+    std::ranges::transform(palettes.distortion, fx::trailColors.begin(), color);
+  }
+  ~LiveTrailFrame() {
+    VS::Render::FrameScratchpad() = saved_frame;
+    VS::Render::legacyPrimitiveBuffers[0] = saved_buffer;
+    VS::Render::legacyOrderingTables[0] = saved_ordering;
+    VS::Render::frameBuf = saved_framebuffer;
+    fx::trailAdditiveColors = saved_additive;
+    fx::trailColors = saved_distortion;
+    gte::Reset();
+  }
+  LiveTrailFrame(const LiveTrailFrame&) = delete;
+  LiveTrailFrame& operator=(const LiveTrailFrame&) = delete;
+  LiveTrailFrame(LiveTrailFrame&&) = delete;
+  LiveTrailFrame& operator=(LiveTrailFrame&&) = delete;
+
+  void BeginDraw(int draw, int depth, bool exhausted) {
+    std::ranges::fill(storage, 0xDEADBEEF);
+    ordering.fill(0xFFFFFF);
+    auto& frame = VS::Render::FrameScratchpad();
+    frame.primitive_cursor = storage.data() + (exhausted ? 0x8001 : 1);
+    frame.view_matrix = {{{4096, 1024, 0}, {0, 4096, 0}, {0, 0, 4096}},
+                         {draw == 0 ? 32 : -128, -16, depth}};
+    gte::SetGeomOffset(draw == 0 ? 160 : -90, 120);
+    gte::SetGeomScreen(draw == 0 ? 256 : 65535);
+  }
+
+  void CheckPackets(const std::vector<SubmittedQuad>& quads, bool exhausted) {
+    auto* const begin = storage.data() + 1;
+    const auto* cursor = static_cast<const std::uint32_t*>(
+        VS::Render::FrameScratchpad().primitive_cursor);
+    std::array<std::uint32_t, 2064> expected_ordering{};
+    expected_ordering.fill(0xFFFFFF);
+    if (exhausted) {
+      CHECK(cursor == begin + 0x8000);
+      CHECK(std::ranges::all_of(
+          storage, [](std::uint32_t word) { return word == 0xDEADBEEF; }));
+    } else {
+      REQUIRE(cursor - begin ==
+              static_cast<std::ptrdiff_t>(quads.size() *
+                                          fx::Templates::kRingPacketWords));
+      auto* packet = begin;
+      for (const auto& submitted : quads) {
+        auto& link = expected_ordering.at(
+            static_cast<std::size_t>(submitted.depth) + 16);
+        const auto expected = fx::Templates::EncodeRingPacket(
+            submitted.quad, link, submitted.code);
+        CHECK(std::equal(expected.begin(), expected.end(), packet));
+        link = VS::Legacy::GpuHandle(packet) & 0xFFFFFF;
+        packet += expected.size();
+      }
+    }
+    CHECK(ordering == expected_ordering);
+    CHECK(storage.front() == 0xDEADBEEF);
+    CHECK(storage.back() == 0xDEADBEEF);
+  }
+};
+
+struct TrailRegisterProbe {
+  gte::Word screen{};
+  VS::Core::Math::PerspectiveProjection projection = gte::SharedProjection();
+
+  TrailRegisterProbe() {
+    const gte::MATRIX transform = {{{4096, 0, 0}, {0, 4096, 0}, {0, 0, 4096}},
+                                   {31, 47, 693}};
+    const gte::SVECTOR point = {9, 13, 7, 0};
+    gte::SetRotMatrix(&transform);
+    gte::SetTransMatrix(&transform);
+    gte::LoadV0(&point);
+    gte::Rtps();
+    gte::StoreSxy2(&screen);
+  }
+  void Check() const {
+    gte::Word current_screen{};
+    gte::StoreSxy2(&current_screen);
+    CHECK(current_screen == screen);
+    CHECK(gte::SharedProjection() == projection);
+    for (int repeat = 0; repeat < 2; ++repeat) {
+      gte::VECTOR current{};
+      gte::StoreLvnl(&current);
+      CHECK(current.vx == 40);
+      CHECK(current.vy == 60);
+      CHECK(current.vz == 700);
+      gte::Rtv0Tr();
+    }
+  }
+};
+
+std::vector<SubmittedQuad> ReferenceTrailSegment(
+    const fx::BoneTrail& trail, fx::TrailSegmentWeights weights) {
+  const std::array<fx::TrailPoint, 4> corners{
+      trail.previous.base, trail.current.base, trail.previous.tip,
+      trail.current.tip};
+  std::array<gte::SVECTOR, 4> points{};
+  std::ranges::transform(corners, points.begin(), [](fx::TrailPoint point) {
+    return gte::SVECTOR{point.x, point.y, point.z, 0};
+  });
+  const auto& view = VS::Render::FrameScratchpad().view_matrix;
+  gte::SetRotMatrix(&view);
+  gte::SetTransMatrix(&view);
+  std::array<gte::Word, 4> screens{};
+  gte::Word interpolation{};
+  gte::Word flags{};
+  TestSegmentHost host;
+  host.projection.depth = gte::RotAverage4(
+      &points[0], &points[1], &points[2], &points[3], &screens[0], &screens[1],
+      &screens[2], &screens[3], &interpolation, &flags);
+  std::ranges::transform(
+      screens, host.projection.screens.begin(),
+      [](gte::Word value) { return static_cast<std::uint32_t>(value); });
+  static_cast<void>(fx::DrawTrailSegment(trail, weights, host));
+  return host.submitted;
+}
+
+struct LiveTrailActor {
+  struct Model {
+    VS::Actors::ShpModel header{};
+    VS::Actors::ShpBone bone{};
+  } model;
+  static_assert(offsetof(Model, bone) == sizeof(VS::Actors::ShpModel));
+  VS::Actors::ActorRecord actor{};
+  VS::Actors::ActorRecord* saved_actor = VS::Actors::actorRecords[1];
+  gte::MATRIX saved_camera = VS::Actors::boneMatrixScratch;
+
+  LiveTrailActor() {
+    model.bone.length = 100;
+    actor.instance.slot = 1;
+    actor.instance.model = &model.header;
+    actor.instance.bone_count = 1;
+    actor.model_data_size = sizeof model;
+    actor.scale = 4096;
+    VS::Render::RecordLiveModelExtent(&model, sizeof model);
+    VS::Actors::actorRecords[1] = &actor;
+    VS::Actors::boneMatrixScratch = {{{4096, 0, 0}, {0, 4096, 0}, {0, 0, 4096}},
+                                     {0, 0, 0}};
+  }
+  ~LiveTrailActor() {
+    VS::Actors::actorRecords[1] = saved_actor;
+    VS::Actors::boneMatrixScratch = saved_camera;
+    VS::Render::ForgetLiveModelExtent(&model);
+  }
+  LiveTrailActor(const LiveTrailActor&) = delete;
+  LiveTrailActor& operator=(const LiveTrailActor&) = delete;
+  LiveTrailActor(LiveTrailActor&&) = delete;
+  LiveTrailActor& operator=(LiveTrailActor&&) = delete;
+
+  void Pose(int tick) {
+    actor.bone_matrices[0] = {{{0, 4096, 0}, {-4096, 0, 0}, {0, 0, 4096}},
+                              {tick * 64, 0, 7}};
+  }
+};
 }  // namespace
+
+TEST_CASE("Live bone trail segments capture frame projection and full depth",
+          "[bone-trail][bone-trail-explicit]") {
+  const auto color =
+      GENERATE(std::uint8_t{0}, std::uint8_t{7}, std::uint8_t{15});
+  const auto texture = GENERATE(std::uint8_t{2}, std::uint8_t{6});
+  const int depth = GENERATE(-16, 15, 16, 1024, 2046, 2047, 65535);
+  const bool exhausted = GENERATE(false, true);
+  const bool crossing = GENERATE(false, true);
+  LiveTrailFrame frame;
+  auto trail = TrailOf(color, texture);
+  trail.previous.base.z = crossing ? -100 : 0;
+  trail.previous.tip.z = 1;
+  trail.current.base.z = 2;
+  trail.current.tip.z = crossing ? 100 : 4;
+  if (crossing) {
+    trail.previous.base.x = -32768;
+    trail.current.tip.x = 32767;
+  }
+  for (int draw = 0; draw < 2; ++draw) {
+    frame.BeginDraw(draw, depth, exhausted);
+    const auto expected = ReferenceTrailSegment(trail, {5, 3});
+    const TrailRegisterProbe independent;
+    fx::LiveDrawTrailSegment(&trail, 5, 3);
+    independent.Check();
+    frame.CheckPackets(expected, exhausted);
+  }
+}
+
+TEST_CASE("Live bone trail ticks retain frame views and independent results",
+          "[bone-trail][bone-trail-explicit]") {
+  const bool exhausted = GENERATE(false, true);
+  LiveTrailFrame frame;
+  LiveTrailActor actor;
+  TestTrailHost reference;
+  auto trail = TrailOf(0, 2);
+  trail.config.bone = 0;
+  reference.trail = trail;
+  fx::LiveRendererSlot slot{};
+  slot.behavior = kBoneTrail;
+  slot.state.Adopt(&trail);
+  for (int tick = 1; tick <= 7; ++tick) {
+    actor.Pose(tick);
+    frame.BeginDraw(tick % 2, 1024, exhausted);
+    reference.drawn.clear();
+    REQUIRE(Tick(reference, 1));
+    std::vector<SubmittedQuad> expected;
+    for (const auto& segment : reference.drawn) {
+      auto projected = ReadTrail(reference);
+      projected.previous = segment.previous;
+      projected.current = segment.current;
+      const auto quads = ReferenceTrailSegment(projected, segment.weights);
+      expected.insert(expected.end(), quads.begin(), quads.end());
+    }
+    const TrailRegisterProbe independent;
+    REQUIRE(fx::RunBoneTrailBehavior(slot, RendererCommand::kUpdate, 0));
+    independent.Check();
+    CHECK(trail == ReadTrail(reference));
+    frame.CheckPackets(expected, exhausted);
+  }
+  slot.state.Forget();
+}
 
 TEST_CASE("A trail configuration packs actor, bone, colour, texture and life",
           "[bone-trail][F01418]") {
@@ -643,6 +892,7 @@ TEST_CASE("The live fade commands only the secondary bone trails",
 TEST_CASE("The live renderer refuses a missing trail or command",
           "[bone-trail][F01418]") {
   using VS::test_support::RunBehavior;
+  const TrailRegisterProbe independent;
   fx::LiveRendererSlot slot{};
   slot.behavior = kBoneTrail;
   CHECK_FALSE(RunBehavior("BATTLE.BoneTrail", slot, 2, 0));
@@ -651,4 +901,5 @@ TEST_CASE("The live renderer refuses a missing trail or command",
   CHECK_FALSE(RunBehavior("BATTLE.BoneTrail", slot, 4, 0));
   CHECK(slot.state.Empty());
   fx::LiveDrawTrailSegment(nullptr, 1, 1);
+  independent.Check();
 }

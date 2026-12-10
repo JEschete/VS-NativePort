@@ -165,7 +165,9 @@ Five- and nine-sample trail hosts capture their selected view and projection ind
 their origin services capture world rotation and preserve saturated halfword results.
 Trail tick-event world positions use explicit raw-MAC transforms; child emitters
 retain their separate rotation/translation publication. Target-label canvases
-capture frame transforms and projections for selected-label anchors
+capture frame transforms and projections for selected-label anchors. Bone-trail
+ticks also capture their view and projection. The registered segment entry captures
+the current frame explicitly; segments retain the average of all four full clamped depths
 ([#495](https://github.com/JEschete/VS-NativePort/issues/495)). Shared projection producers
 and gameplay-loop register loads for remaining consumers are still migration debt.
 

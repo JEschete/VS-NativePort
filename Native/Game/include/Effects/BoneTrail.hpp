@@ -155,7 +155,7 @@ void MapTrailFramebufferTexture(Templates::RingQuad& frame_quad,
 class TrailSegmentHost {
  public:
   virtual ~TrailSegmentHost() = default;
-  // The corners through the loaded view (RotAverage4).
+  // The corners through the captured view, averaging full clamped depths.
   [[nodiscard]] virtual TrailProjection Project(
       const std::array<TrailPoint, kTrailCorners>& corners) = 0;
   [[nodiscard]] virtual const TrailPalettes& Palettes() = 0;
@@ -213,7 +213,7 @@ class BoneTrailHost {
   // lacks leaves `point` as it was.
   virtual void SampleBone(std::uint8_t actor, std::uint8_t bone,
                           Actors::BoneEndpoint endpoint, TrailPoint& point) = 0;
-  // Loads the frame's view matrix into the GTE.
+  // Captures the frame's view and projection for the following segments.
   virtual void LoadView() = 0;
   virtual void DrawSegment(const BoneTrail& trail,
                            TrailSegmentWeights weights) = 0;

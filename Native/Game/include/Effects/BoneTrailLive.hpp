@@ -10,15 +10,16 @@ struct TrailPacket;
 }  // namespace VS::Render
 
 // Live binding for bone trails (BoneTrail.hpp): the trail state in a
-// renderer slot's game heap block, the actors' bones, the GTE, the module's
-// colour tables, the frame's primitive buffer and ordering table, and the
-// secondary effect chain. The trail renderer is the behavior catalog's
+// renderer slot's game heap block, the actors' bones, the frame view, the
+// module's colour tables, the frame's primitive buffer and ordering table, and
+// the secondary effect chain. The trail renderer is the behavior catalog's
 // BATTLE.BoneTrail (Behaviors.hpp), the effect script's renderer 0. A missing
 // record is refused with a diagnostic.
 namespace VS::Effects {
 struct BoneTrail;
 
 // func_800CDCBC (5BF94.c:4898): draws the trail's current segment.
+// Uses the current frame view and projection, not inherited registers.
 void LiveDrawTrailSegment(const BoneTrail* trail, int base_weight,
                           int tip_weight);
 // func_800CE174 (5BF94.c:4958): the trail renderer; false once the trail
