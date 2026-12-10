@@ -68,7 +68,7 @@ H0066,header,Native/Engine/src/Audio/StreamFormat.hpp,generated,no,pragma-once,0
 H0067,header,Native/Engine/src/Audio/Voices.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0068,header,Native/Engine/src/Core/Legacy.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0069,header,Native/Engine/src/Core/Math/FixedPoint.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
-H0070,header,Native/Engine/src/Core/Overlays.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
+H0070,header,Native/Engine/src/Core/Overlays.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,retired,Original slot table replaced by owned screen/menu/effect/module images (#488).
 H0071,header,Native/Engine/src/Core/Random.h,generated,yes,pragma-once,0,0,0,0,0,0,3,0,0,retired,merged into Core/RandomLive.hpp (#441)
 H0072,header,Native/Engine/src/Input/Buttons.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0073,header,Native/Engine/src/Input/Controllers.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
@@ -496,7 +496,7 @@ S0059,source,Native/Engine/src/Core/Math/FixedPoint.cpp,generated,yes,,0,,,,,,,,
 S0060,source,Native/Engine/src/Core/Memory/CopyLive.cpp,owned,no,,0,,,,,,,,,done,
 S0061,source,Native/Engine/src/Core/Memory/HeapLive.cpp,owned,no,,0,,,,,,,,,done,
 S0062,source,Native/Engine/src/Core/Memory/WordCopyLive.cpp,owned,no,,0,,,,,,,,,done,
-S0063,source,Native/Engine/src/Core/Overlays.cpp,generated,yes,,0,,,,,,,,,done,
+S0063,source,Native/Engine/src/Core/Overlays.cpp,generated,yes,,0,,,,,,,,,retired,Original slot table replaced by owned screen/menu/effect/module images (#488).
 S0064,source,Native/Engine/src/Core/Random.cpp,generated,yes,,0,,,,,,,,,done,
 S0065,source,Native/Engine/src/Core/RandomGenerator.cpp,owned,no,,0,,,,,,,,,done,
 S0066,source,Native/Engine/src/Core/RandomLive.cpp,owned,no,,0,,,,,,,,,done,

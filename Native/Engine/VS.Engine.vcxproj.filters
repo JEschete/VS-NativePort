@@ -444,12 +444,6 @@
     <ClCompile Include="src\Core\Memory\WordCopyLive.cpp">
       <Filter>src\Core\Memory</Filter>
     </ClCompile>
-    <ClCompile Include="src\Core\Overlays.cpp">
-      <Filter>src\Core</Filter>
-    </ClCompile>
-    <ClInclude Include="src\Core\Overlays.hpp">
-      <Filter>src\Core</Filter>
-    </ClInclude>
     <ClCompile Include="src\Core\PointerSort.cpp">
       <Filter>src\Core</Filter>
     </ClCompile>

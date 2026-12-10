@@ -132,7 +132,6 @@
 #include "Core/Math/FixedPoint.hpp"
 #include "Core/Memory/CopyLive.hpp"
 #include "Core/Memory/HeapLive.hpp"
-#include "Core/Overlays.hpp"
 #include "Core/RandomLive.hpp"
 #include "Core/Runtime.hpp"
 #include "Core/RuntimeLive.hpp"
@@ -1245,9 +1244,6 @@ const VS::Content::ModuleSymbol VS::Content::kModuleSymbols[] = {
      sizeof VS::Battle::Ai::orbitAngularVelocity, 1u, 1u},
     {"BATTLE/BATTLE.PRG", 0x800F591Cu, 4u, &VS::Battle::Ai::orbitHeightOffset,
      sizeof VS::Battle::Ai::orbitHeightOffset, 1u, 1u},
-    {"SLUS_010.40", 0x80010000u, 20u,
-     const_cast<void*>(static_cast<const void*>(&VS::Core::kOverlaySlots)),
-     sizeof VS::Core::kOverlaySlots, 0u, 0u},
     {"SLUS_010.40", 0x8002F544u, 4u, &VS::Audio::Driver::legacySpuEvent,
      sizeof VS::Audio::Driver::legacySpuEvent, 1u, 1u},
     {"SLUS_010.40", 0x8002F548u, 4u, &VS::Audio::Driver::recentTickCostTotal,

@@ -21,6 +21,7 @@
 #include "Content/DiscQueue.hpp"
 #include "Content/DiscReadLease.hpp"
 #include "Content/DiscReaderLive.hpp"
+#include "Content/ModuleData.hpp"
 #include "Content/OverlayWorkspaceLive.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Effects/EffectResourcesLive.hpp"
@@ -1264,6 +1265,12 @@ TEST_CASE("Live effect image cleanup preserves a reused request",
   CheckForeignImageRequest(*other, generation, bytes.data());
   Content::CancelLiveDiscRequest(other);
   Content::ReleaseLiveDiscRequest(other);
+}
+
+TEST_CASE("Retired overlay slots cannot be resolved as module data",
+          "[session][overlay-retirement]") {
+  CHECK(Content::ResolveModuleAddress(Content::ModuleSymbols(), "SLUS_010.40",
+                                      0x80010000U) == nullptr);
 }
 
 TEST_CASE("Live effect fallback abandonment stops its unpublished write",

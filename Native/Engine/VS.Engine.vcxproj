@@ -206,9 +206,6 @@
     <ClCompile Include="src\Core\Memory\HeapLive.cpp" />
     <ClCompile Include="src\Core\Memory\WordCopy.cpp" />
     <ClCompile Include="src\Core\Memory\WordCopyLive.cpp" />
-    <ClCompile Include="src\Core\Overlays.cpp">
-      <AdditionalIncludeDirectories>$(VSLegacyIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
-    </ClCompile>
     <ClCompile Include="src\Core\PointerSort.cpp" />
     <ClCompile Include="src\Core\Random.cpp">
       <AdditionalIncludeDirectories>$(VSLegacyIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
@@ -391,7 +388,6 @@
     <ClInclude Include="src\Audio\Voices.hpp" />
     <ClInclude Include="src\Core\Legacy.hpp" />
     <ClInclude Include="src\Core\Math\FixedPoint.hpp" />
-    <ClInclude Include="src\Core\Overlays.hpp" />
     <ClInclude Include="src\Input\Buttons.hpp" />
     <ClInclude Include="src\Input\Controllers.hpp" />
     <ClInclude Include="src\Input\Vibration.hpp" />

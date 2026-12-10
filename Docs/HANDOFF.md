@@ -3,8 +3,8 @@
 ## Current state
 
 Branch: `work/shp-production`. It is intentionally unmerged; the owner will
-authorize merging separately. CI-verified base of the current effect-image checkpoint:
-`80e42f7047e4550c336330bf3e356f4c86169977`.
+authorize merging separately. CI-verified base of the current arena-retirement checkpoint:
+`e642d9a77bd5270ce56272738d1748898dbd2436`.
 
 The [hit-resolution ownership work (#541)](https://github.com/JEschete/VS-NativePort/issues/541#issuecomment-7580666596)
 and [AI runtime ownership work (#540)](https://github.com/JEschete/VS-NativePort/issues/540#issuecomment-7589130629)
@@ -31,23 +31,27 @@ reads. Main and submenu images are separate; background reads are bounded.
 BATTLE and INITBTL reads own their transport bytes through completion or fiber
 unwind, without slot-number selection.
 
-The current effect-image checkpoint replaces the purge/plugin slot with owned
+The [effect-image checkpoint](https://github.com/JEschete/VS-NativePort/issues/488#issuecomment-7594436729)
+is published and CI-verified. It replaces the purge/plugin slot with owned
 storage and the mirrored loader globals with one authoritative typed state.
 `Content::DiscReadLease` shares request ownership between these loaders and
 `DiscImage`. Cleanup cancels matching generations and destination writes before
 freeing storage, including a fallback that has not returned a handle. Package
 allocations remain visible to abandonment while a blocking read yields.
-The [effect investigation](https://github.com/JEschete/VS-NativePort/issues/488#issuecomment-7593390593)
-records the reproduced failures.
+The verified retirement slice removes the audio arena fallback, slot-table export
+and overlay storage. The label importer keeps its original BATTLE address only
+as an import-format file-offset rule, not a runtime pointer map. Sequencer bounds
+retain owned heap allocations, registered actor/bank storage, menu sound effects
+and the idle program.
 
 ## Next step
 
-Finish verification and publication of the effect checkpoint, then continue #488
-with the audio sequence bounds and slot-table export. Trace legitimate audio
-producers before removing the arena fallback; picture equality alone does not
-establish audio correctness. Retire the arena and EC-05 rows only after their
-remaining consumers are gone. Full regression and broader effect/menu/room
-comparisons remain acceptance gates for the complete migration.
+Publish the arena retirement slice and confirm exact-revision CI, then post its
+final evidence and close #488. Debug/Release coverage, full regression, native
+audio PCM and effect/menu/room capture comparisons have passed. The live slot
+export regression was reproduced before removing the map; EC-05 now has no
+source consumers or ledger rows. Continue with the next tractable open issue
+without merging this branch.
 
 The separate `easy/closures` branch contains #558 and is not an ancestor here.
 This branch's Continue picker starts on slot 1, so its ending route retains

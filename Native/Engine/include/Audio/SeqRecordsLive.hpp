@@ -52,8 +52,7 @@ struct LiveProgramMemory {
 
 // The block of memory holding `address` that sequence programs live in: a
 // game heap block, a registered block (ProgramMemoryRegistration), the menu
-// sound effects, the idle program or the overlay arena. Empty for any other
-// address.
+// sound effects or the idle program. Empty for any other address.
 std::optional<LiveProgramMemory> LiveProgramRegion(std::uint8_t* address);
 
 // Memory the game owns outside its heap that sequence programs run from, such

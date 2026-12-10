@@ -28,7 +28,6 @@
 #include "Audio/SeqVoiceCommands.hpp"
 #include "Audio/SoundState.hpp"
 #include "Audio/VoiceOutput.hpp"
-#include "Core/Arena.hpp"
 #include "Core/Diagnostics.hpp"
 #include "Core/Memory/HeapLive.hpp"
 
@@ -668,9 +667,7 @@ std::optional<LiveProgramMemory> LiveProgramRegion(std::uint8_t* address) {
                              sizeof(VS::Audio::Seq::kIdleProgram))) {
     return idle;
   }
-  return Containing(address,
-                    reinterpret_cast<std::uint8_t*>(Core::overlayArena.data()),
-                    Core::overlayArena.size());
+  return std::nullopt;
 }
 
 std::uint8_t* LiveIdleProgram() {
