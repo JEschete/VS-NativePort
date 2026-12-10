@@ -7,10 +7,12 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <stdexcept>
 #include <type_traits>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
+#include <catch2/generators/catch_generators_range.hpp>
 
 #include "Actors/ActorMotionLive.hpp"
 #include "Actors/ActorRecord.hpp"
@@ -19,6 +21,7 @@
 #include "Battle/Actor.hpp"
 #include "Battle/Ai/ActorCleanupLive.hpp"
 #include "Battle/Ai/ActorState.hpp"
+#include "Battle/Ai/ActorStateStore.hpp"
 #include "Battle/Ai/AiState.hpp"
 #include "Battle/Ai/AiViews.hpp"
 #include "Battle/Ai/EngagementLive.hpp"
@@ -71,7 +74,6 @@ struct NavigationOverrideFixture {
   decltype(VS::Battle::Ai::tileFlagMap) saved_grid =
       VS::Battle::Ai::tileFlagMap;
   std::uint16_t grid[32][32]{};
-  VS::Battle::Ai::ActorAiState source{};
   VS::Battle::Ai::ActorAiState route{};
   VS::Battle::Ai::TilePosition tile{};
   VS::Actors::ActorRecord model{};
@@ -79,7 +81,6 @@ struct NavigationOverrideFixture {
   NavigationOverrideFixture() {
     std::fill_n(VS::Battle::Ai::actorAiStates.begin(), 16, nullptr);
     VS::Battle::Ai::tileFlagMap = grid;
-    source.native_pointer_18c = &route;
     route.native_pointer64 = &tile;
   }
 
@@ -106,8 +107,48 @@ struct NavigationOverrideFixture {
   }
 };
 
-struct ScriptedOverrideFixture : NavigationOverrideFixture {
+struct OwnedNavigationOverrideFixture : NavigationOverrideFixture {
   decltype(VS::Battle::actors) saved_actors = VS::Battle::actors;
+  std::array<VS::Battle::Actor, VS::Actors::kSpawnActorSlots> actors{};
+  VS::Actors::SpawnedActor identity = VS::Actors::SpawnedActor::kNone;
+  VS::Battle::Ai::ActorAiState& source;
+
+  explicit OwnedNavigationOverrideFixture(int actor_id = 1)
+      : source(InstallState(actor_id)) {
+    source.native_pointer_18c = &route;
+  }
+  ~OwnedNavigationOverrideFixture() {
+    VS::Actors::ResetLiveActorHandles();
+    VS::Battle::actors = saved_actors;
+  }
+
+  VS::Battle::Ai::ActorAiState& InstallState(int actor_id) {
+    VS::Actors::ResetLiveActorHandles();
+    VS::Battle::actors.fill(nullptr);
+    auto& actor = actors[static_cast<std::size_t>(actor_id)];
+    actor.id = static_cast<std::uint8_t>(actor_id);
+    actor.model = &model.instance;
+    identity = VS::Actors::InstallLiveActorInstance(
+        actor_id, &actor, VS::Actors::ActorShape::kEquipped);
+    REQUIRE(identity != VS::Actors::SpawnedActor::kNone);
+    const auto created = VS::Battle::Ai::LiveActorStateStore().Create(identity);
+    if (!created) throw std::runtime_error(created.error());
+    REQUIRE(VS::Actors::BindLiveActorAiState(identity, *created));
+    (*created)->actor_id = static_cast<std::uint8_t>(actor_id);
+    VS::Battle::Ai::actorAiStates[actor_id] = *created;
+    return **created;
+  }
+
+  void RetireSource() {
+    REQUIRE(VS::Actors::UnbindLiveActorAiState(identity, &source));
+    REQUIRE(VS::Battle::Ai::LiveActorStateStore()
+                .Retire(identity, &source)
+                .has_value());
+    VS::Battle::Ai::actorAiStates.fill(nullptr);
+  }
+};
+
+struct ScriptedOverrideFixture : OwnedNavigationOverrideFixture {
   decltype(VS::Battle::actorMarkers) saved_markers = VS::Battle::actorMarkers;
   VS::Battle::Ai::FrameContinuation saved_frame =
       VS::Battle::Ai::CaptureLiveFrameContinuation();
@@ -118,20 +159,15 @@ struct ScriptedOverrideFixture : NavigationOverrideFixture {
   alignas(VS::Core::Memory::kHeapUnitBytes)
       std::array<std::byte, VS::Core::Memory::kHeapUnitBytes * 3072> arena{};
   VS::Core::Memory::ScopedLiveGameHeap heap{arena};
-  std::array<VS::Battle::Actor, 2> actors{};
   VS::Actors::ActorRecord ashley_model{};
   VS::test_support::ScopedRoomAiState room_owner;
   VS::Battle::Ai::RoomAiState& room = room_owner.State();
   ScriptedOverrideFixture() {
-    VS::Actors::ResetLiveActorHandles();
-    std::fill_n(VS::Battle::actors.begin(), saved_actors.size(), nullptr);
     actors[0].model = &ashley_model.instance;
-    actors[1].model = &model.instance;
     REQUIRE(VS::Actors::InstallLiveActorInstance(
                 0, &actors[0], VS::Actors::ActorShape::kEquipped) !=
             VS::Actors::SpawnedActor::kNone);
-    actors[0].next = VS::Actors::InstallLiveActorInstance(
-        1, &actors[1], VS::Actors::ActorShape::kEquipped);
+    actors[0].next = identity;
     REQUIRE(actors[0].next != VS::Actors::SpawnedActor::kNone);
     actors[0].command_state = 0xC0;
     ashley_model.instance.position = {3000, -64, 3000, 0};
@@ -155,7 +191,6 @@ struct ScriptedOverrideFixture : NavigationOverrideFixture {
     source.run_step = 64;
     source.locomotion_flags = 0x42;
     VS::Battle::Ai::actorAiStates[1] = &source;
-    REQUIRE(VS::Actors::BindLiveActorAiState(actors[0].next, &source));
     VS::Battle::Ai::StoreEngagedMask(room, 0);
     room.engaged_count = 0;
     VS::Battle::Ai::savedMovementRandomState = 0x1234;
@@ -169,12 +204,13 @@ struct ScriptedOverrideFixture : NavigationOverrideFixture {
   }
 
   ~ScriptedOverrideFixture() {
-    if (source.native_pointer_18c != nullptr) {
-      VS::Battle::Ai::RetireLiveNavigationOverrideBinding(ActiveRoute());
-      source.native_pointer_18c = nullptr;
+    auto* state = VS::Battle::Ai::LiveActorStateStore().Find(identity);
+    if (state != nullptr && state->native_pointer_18c != nullptr) {
+      VS::Battle::Ai::RetireLiveNavigationOverrideBinding(
+          static_cast<VS::Battle::Ai::ActorAiState*>(
+              state->native_pointer_18c));
+      state->native_pointer_18c = nullptr;
     }
-    VS::Actors::ResetLiveActorHandles();
-    std::ranges::copy(saved_actors, VS::Battle::actors.begin());
     std::ranges::copy(saved_markers, VS::Battle::actorMarkers.begin());
     std::ranges::copy(saved_directions,
                       VS::Battle::Ai::directionDeltas.begin());
@@ -352,23 +388,21 @@ TEST_CASE(
     "[ai][navigation][override]") {
   const bool grid = GENERATE(false, true);
   const bool state = GENERATE(false, true);
-  NavigationOverrideFixture fixture;
+  const int actor_id = GENERATE(range(0, 16));
+  OwnedNavigationOverrideFixture fixture(actor_id);
   if (!grid) VS::Battle::Ai::tileFlagMap = nullptr;
   fixture.source.native_pointer_18c = nullptr;
-  for (int actor_id = 0; actor_id < 16; ++actor_id) {
-    VS::Battle::Ai::actorAiStates[actor_id] = state ? &fixture.source : nullptr;
-    CHECK(VS::Battle::Ai::HasLiveActorNavigationState(actor_id) ==
-          (grid && state));
-    CHECK(VS::Battle::Ai::LiveActorNavigationOverrideStatus(actor_id) == 2);
-  }
+  if (!state) fixture.RetireSource();
+  CHECK(VS::Battle::Ai::HasLiveActorNavigationState(actor_id) ==
+        (grid && state));
+  CHECK(VS::Battle::Ai::LiveActorNavigationOverrideStatus(actor_id) == 2);
 }
 
 TEST_CASE("Navigation override status compares only horizontal target bytes",
           "[ai][navigation][override]") {
   const unsigned ignored = GENERATE(0u, 0x12u, 0xFFu);
   const int actor_id = GENERATE(0, 7, 15);
-  NavigationOverrideFixture fixture;
-  VS::Battle::Ai::actorAiStates[actor_id] = &fixture.source;
+  OwnedNavigationOverrideFixture fixture(actor_id);
   fixture.tile.word = 0xABCD12EF;
   fixture.route.destination.word =
       (ignored << 24) | 0x00CD00EF | (ignored << 8);
@@ -385,7 +419,7 @@ TEST_CASE(
     "[ai][navigation][override]") {
   const int actor_id = GENERATE(0, 7, 15);
   const bool self = GENERATE(false, true);
-  NavigationOverrideFixture fixture;
+  OwnedNavigationOverrideFixture fixture(actor_id);
   SeedCopyState(fixture.source);
   fixture.source.native_pointer60 = &fixture.source;
   fixture.source.native_pointer64 = &fixture.tile;
@@ -400,7 +434,6 @@ TEST_CASE(
     std::uint64_t after = 0xFEDCBA9876543210;
   } guarded;
   auto* output = self ? &fixture.source : &guarded.state;
-  VS::Battle::Ai::actorAiStates[actor_id] = &fixture.source;
   VS::Battle::Ai::tileFlagMap = nullptr;
   VS::Battle::Ai::CopyLiveActorNavigationOverrideState(actor_id, output);
   CHECK(Snapshot(*output) == Snapshot(expected));
@@ -413,8 +446,7 @@ TEST_CASE(
     "Navigation override copies reset every entry rather than retaining old "
     "flags",
     "[ai][navigation][override]") {
-  NavigationOverrideFixture fixture;
-  VS::Battle::Ai::actorAiStates[4] = &fixture.source;
+  OwnedNavigationOverrideFixture fixture(4);
   SeedCopyState(fixture.source);
   VS::Battle::Ai::CopyLiveActorNavigationOverrideState(4, &fixture.route);
   fixture.route.navigation_flags = 0xFFFFFFFF;
@@ -425,6 +457,36 @@ TEST_CASE(
   SetExpectedOverrideFields(expected, 4);
   VS::Battle::Ai::CopyLiveActorNavigationOverrideState(4, &fixture.route);
   CHECK(Snapshot(fixture.route) == Snapshot(expected));
+}
+
+TEST_CASE("Navigation readers and copies ignore foreign AI slot aliases",
+          "[ai][navigation][override][ai-owned-navigation]") {
+  const int actor_id = GENERATE(0, 7, 15);
+  OwnedNavigationOverrideFixture fixture(actor_id);
+  fixture.route.destination.word = 1;
+  fixture.source.destination.word = 0x12345678;
+  VS::Battle::Ai::ActorAiState foreign{};
+  foreign.destination.word = 0x87654321;
+  const auto foreign_before = Snapshot(foreign);
+  VS::Battle::Ai::actorAiStates[actor_id] = &foreign;
+  CHECK(VS::Battle::Ai::HasLiveActorNavigationState(actor_id) == 1);
+  CHECK(VS::Battle::Ai::LiveActorNavigationOverrideStatus(actor_id) == 1);
+  auto expected = fixture.source;
+  SetExpectedOverrideFields(expected, actor_id);
+  VS::Battle::Ai::ActorAiState copied{};
+  VS::Battle::Ai::CopyLiveActorNavigationOverrideState(actor_id, &copied);
+  CHECK(Snapshot(copied) == Snapshot(expected));
+  CHECK(Snapshot(foreign) == foreign_before);
+}
+
+TEST_CASE("Navigation presence ignores a foreign alias after owner retirement",
+          "[ai][navigation][override][ai-owned-navigation]") {
+  OwnedNavigationOverrideFixture fixture;
+  fixture.RetireSource();
+  VS::Battle::Ai::ActorAiState foreign{};
+  VS::Battle::Ai::actorAiStates[1] = &foreign;
+  CHECK(VS::Battle::Ai::HasLiveActorNavigationState(1) == 0);
+  CHECK(VS::Battle::Ai::LiveActorNavigationOverrideStatus(1) == 2);
 }
 
 TEST_CASE("Dynamic navigation marking preserves every source flag word",
@@ -480,8 +542,7 @@ TEST_CASE(
     "bypass",
     "[ai][navigation][override]") {
   const int status = GENERATE(0, 1, 2);
-  NavigationOverrideFixture fixture;
-  VS::Battle::Ai::actorAiStates[7] = &fixture.source;
+  OwnedNavigationOverrideFixture fixture(7);
   VS::Actors::actorRecords[7] = &fixture.model;
   fixture.model.bypass_actor_collision = 1;
   fixture.model.ignored_by_collision = 1;
@@ -779,6 +840,25 @@ TEST_CASE("Production scripted path request allocates a complete native route",
   CHECK(VS::Field::LiveActorCollisionBypass(1) == 2);
 }
 
+TEST_CASE("Scripted navigation keeps owned routes across foreign AI aliases",
+          "[ai][scripted-override][ai-owned-navigation]") {
+  const bool foreign_alias = GENERATE(false, true);
+  ScriptedOverrideFixture fixture;
+  VS::Battle::Ai::ActorAiState foreign{};
+  const auto foreign_before = Snapshot(foreign);
+  VS::Battle::Ai::actorAiStates[1] = foreign_alias ? &foreign : nullptr;
+  VS::Battle::Ai::SetLiveActorNavigationOverride(1, 1200, 1300);
+  auto* route = fixture.ActiveRoute();
+  REQUIRE(route != nullptr);
+  CHECK(route->scripted_target_xz == (1200u | (1300u << 16)));
+  VS::Battle::Ai::SetLiveActorNavigationOverride(1, 1400, 1500);
+  CHECK(fixture.ActiveRoute() == route);
+  CHECK(fixture.source.scripted_target_xz == (1400u | (1500u << 16)));
+  VS::Battle::Ai::FreeLiveActorNavigationOverride(1);
+  CHECK(fixture.source.native_pointer_18c == nullptr);
+  CHECK(Snapshot(foreign) == foreign_before);
+}
+
 TEST_CASE(
     "Scripted route update completes a reached point and releases storage",
     "[ai][scripted-override][scripted-override-red]") {
@@ -915,9 +995,13 @@ TEST_CASE("Scripted path requests retain missing map and AI-state gates",
   VS::Battle::Ai::SetLiveActorNavigationOverride(1, 1200, 1300);
   CHECK(fixture.source.native_pointer_18c == nullptr);
   VS::Battle::Ai::tileFlagMap = fixture.room_owner.Flags().data();
-  VS::Battle::Ai::actorAiStates[1] = nullptr;
+  fixture.RetireSource();
+  VS::Battle::Ai::ActorAiState foreign{};
+  const auto foreign_before = Snapshot(foreign);
+  VS::Battle::Ai::actorAiStates[1] = &foreign;
   VS::Battle::Ai::SetLiveActorNavigationOverride(1, 1200, 1300);
-  CHECK(fixture.source.native_pointer_18c == nullptr);
+  CHECK_FALSE(VS::Battle::Ai::LiveActorStateStore().Find(fixture.identity));
+  CHECK(Snapshot(foreign) == foreign_before);
   CHECK(VS::Core::Memory::GameHeap().Empty());
   CHECK(static_cast<unsigned char>(VS::Battle::actorMarkers[1]) == 0x85);
 }
@@ -1054,8 +1138,8 @@ TEST_CASE("Active scripted routes require their native map",
           "[.override-missing-map]") {
   VS::Platform::InstallCrashHandler();
   ScriptedOverrideFixture fixture;
+  VS::Battle::Ai::BattleRoomAiRuntime().ReleaseRoomAiMap();
   fixture.AllocateCopiedRoute(1088u | (1088u << 16));
-  VS::Battle::Ai::tileFlagMap = nullptr;
   VS::Battle::Ai::UpdateLiveActorNavigationOverrides();
   FAIL("An active path without a native map was accepted");
 }

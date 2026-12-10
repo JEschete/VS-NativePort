@@ -4,7 +4,7 @@
 
 Branch: `work/shp-production`. It is intentionally unmerged; the owner will
 authorize merging separately. Latest CI-verified revision:
-`1faa295c4edba7999b36a5e42258300a3bfd94f3`.
+`e0257a5000e33e21c38ac5251e207b0f6aee80bb`.
 
 [#541](https://github.com/JEschete/VS-NativePort/issues/541#issuecomment-7580666596)
 is verified and closed. Hit resolution owns scratch and captured
@@ -45,11 +45,17 @@ identities use the supplied actor store; caller-managed actors use explicit
 frame records. Captured shapes survive source retirement without borrowing
 another owner's records.
 
-Vertical movement writes now resolve owned AI by current identity. Captured
+[Vertical movement writes](https://github.com/JEschete/VS-NativePort/issues/540#issuecomment-7585165028)
+are published and CI-verified, resolving owned AI by current identity. Captured
 planning and combat records share the same field-application helper; the
-signed maximum/byte-packing policy is unchanged. This slice awaits publication
-and CI. Combat presentation and the remaining AI-module readers/captures still
-need migration before retiring `actorAiStates` and running the integrated gates.
+signed maximum/byte-packing policy is unchanged.
+
+Navigation presence/status/copy/override adapters now receive the owned actor
+store. Canonical identities preserve the mismatched-actor refusal; foreign AI
+aliases cannot supply state or redirect routes. Native fixtures own their AI,
+and the missing-map refusal now removes the actual runtime map. This slice
+awaits publication and CI. Engagement, cleanup, combat presentation and frame
+actor/target captures still need migration before retiring `actorAiStates`.
 
 The [#556 assessment](https://github.com/JEschete/VS-NativePort/issues/556#issuecomment-7576637792)
 found that `FrameDrawList` still depends on ordering-table links and `PageSpace`.
@@ -58,7 +64,7 @@ native render-target/material submission path is prerequisite work.
 
 ## Next step
 
-Publish and confirm movement-write CI. Continue
+Publish and confirm navigation-reader CI. Continue
 #540 with explicit actor store-bound capture consumers and global retirement;
 run the shared regression/combat gates at that package boundary before closure.
 
