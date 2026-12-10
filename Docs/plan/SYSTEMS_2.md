@@ -127,7 +127,7 @@ lists the owners as built; `GameState` as one owned object (§6.8 `State`) is st
 | Lifetime | Lasts | Owners | Reset or load point |
 |---|---|---|---|
 | Persistent | across saves | `State::stateFlags` (typed `StateFlags`), read and written by id through `State::ScriptFlags` (`LiveScriptFlag`, `SetLiveScriptFlag`); `State::scoreData`, `artsStatus`, `roomVisitProgress`, `learnedActionFlags`, `playTime`, `recentRoomEnemyStates`; `Items::inventory` and `inventoryIndices` (the original's misnamed `Audio_Seq_unused*` storage); `Input::settings` | New Game (`Title::InitializeNewGameData`); `Game::Save::Capture` and its restore in `Save/RuntimeSnapshot.cpp` |
-| Session | from one title entry to the next | `Boot::SessionState`, `SoftResetState`, the save resume, and the workspaces that replaced the PS1 scratchpad: `Event::LiveEventCameraScratch()` (shake envelope and offsets), `Effects::EmitterWorkspace()` (emitter flags carried between emissions) and `Battle::LiveSphereWorkspace()` (sphere bases, sine samples, staged volumes) | `Boot::ResetLiveSessionState()`, called by every `ResetNativeSession` (`InitializeTitleSession`, `ResetToTitle`, the title transfer's preparation in `Boot::RunSession`, and the session's end); the jump into the game loop keeps them |
+| Session | one `Boot::RunSession`, with title-entry reset boundaries for gameplay work | `Boot::SessionState` owns entry mode, title visits, reset availability and gameplay-active state; the save resume and scratch workspaces are `Event::LiveEventCameraScratch()`, `Effects::EmitterWorkspace()` and `Battle::LiveSphereWorkspace()` | Boot flags reset on session entry/exit, including unwinding; title visits survive mode transfers. `Boot::ResetLiveSessionState()` clears the resume/workspaces at each title entry, reset and session exit; a game-loop jump keeps them. |
 | Scene | one room or battle | `Field::RoomVisitState`, `Event::cameraWorkspace`, `Battle::targetSphere`, the AI room state, its borrowed input bindings and values-only frame continuation | room load; the AI session invalidation (`Battle/Ai/RoomState.cpp`) |
 | Temporary | one frame or one call | `Render::FrameScratchpad()` (the frame setup rewrites it every frame), owned `Field::SegmentCollisionContext`, `Field::ActorCollisionContext` and `Battle::Ai::TargetPerceptionContext` inputs/work, `Battle::Ai::FrameContext` room/navigation inputs and explicit work, the AI `PlanningWorkspace` (one per call), `Render` model workspaces, event frame locals | none |
 
@@ -137,6 +137,15 @@ Rules:
 - A workspace that the original shared through the scratchpad gets its own typed struct with fixed capacity, so
   writers cannot reach each other's state. `Native\Tests\src\EventSessionTests.cpp` (`[session-reset][workspaces]`)
   checks that the workspaces survive the game-loop jump and are cleared at the title.
+
+The committed clear-save offer owns an immutable native save document, including
+the entry door and persistent progress. Title validates/copies that captured
+document rather than rereading mutable boot/state records. The offer is consumed
+once by title and retains its existing diagnostic lifetime after session exit;
+platform initialization discards it. Boot/title SLUS bindings and unused saved
+stack pointers are removed in [#557](https://github.com/JEschete/VS-NativePort/issues/557).
+Persistent `stateFlags`, `scoreData` and `savedEntryDoor` still serve other
+compatibility callers; this does not complete the `GameState` migration.
 
 Segment and movement/support queries own actor, platform and decoded-terrain inputs
 ([#57](https://github.com/JEschete/VS-NativePort/issues/57)). Movement, shadow, platform and gimmick callers pass

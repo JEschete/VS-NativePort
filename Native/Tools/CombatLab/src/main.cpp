@@ -15,7 +15,6 @@
 
 #include "Audio/AudioDevice.hpp"
 #include "Battle/Encounter.hpp"
-#include "Boot/GameLoop.hpp"
 #include "Boot/SessionLive.hpp"
 #include "CombatLab/Canvas.hpp"
 #include "CombatLab/Editor.hpp"
@@ -768,8 +767,8 @@ class LiveSession {
     const bool clear_save_offered = VS::Boot::LiveClearSaveOffer().has_value();
     if (scene_trial_->ExpectsAttractReturn()) {
       scene_trial_->ObserveAttractReturn(
-          VS::Boot::gameEntryMode, ending.credits_finished, clear_save_offered,
-          ticks_ - script_start_tick_);
+          VS::Boot::LiveSessionState().game_entry_mode, ending.credits_finished,
+          clear_save_offered, ticks_ - script_start_tick_);
     } else if (scene_trial_->ExpectsGameOverReturn()) {
       scene_trial_->ObserveGameOverReturn(ending.credits_finished,
                                           clear_save_offered,

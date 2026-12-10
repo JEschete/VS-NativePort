@@ -23,7 +23,7 @@
 #include <utility>
 
 #include "Audio/SfxLive.hpp"
-#include "Boot/GameLoop.hpp"
+#include "Boot/SessionLive.hpp"
 #include "Core/Log.hpp"
 #include "Field/ChestInteractionsLive.hpp"
 #include "Field/Gimmicks.hpp"
@@ -352,7 +352,7 @@ class LiveFileMenuHost final : public file_menu::FileMenuHost {
       const file_menu::FileMenu& menu) override;
 
   [[nodiscard]] bool GameplayActive() const override {
-    return VS::Boot::isGameplayActive != 0;
+    return VS::Boot::LiveSessionState().gameplay_active;
   }
   [[nodiscard]] bool SavePointEnabled() const override {
     return VS::Field::LiveCurrentSavePointId() != 0 &&

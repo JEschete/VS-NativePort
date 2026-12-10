@@ -18,8 +18,8 @@
 #include "Audio/SfxLive.hpp"
 #include "Audio/SoundBanksLive.hpp"
 #include "Audio/XaMixLive.hpp"
-#include "Boot/GameLoop.hpp"
 #include "Boot/PlayerSettings.hpp"
+#include "Boot/SessionLive.hpp"
 #include "Content/StringTables.hpp"
 #include "Core/Gte.hpp"
 #include "Core/Log.hpp"
@@ -54,7 +54,6 @@
 #include "Title/SaveFiles.hpp"
 #include "Title/TitleArt.hpp"
 #include "Title/TitleMenu.hpp"  // NOLINT(build/include): typed API
-#include "Title/TitleMenuLiveState.hpp"
 
 using VS::Core::Gte::SetGeomOffset;
 using VS::Core::Gte::SetGeomScreen;
@@ -71,9 +70,6 @@ using VS::Legacy::SetDispMask;
 using VS::Legacy::setRGB0;
 
 namespace mcman_text = VS::Content::text::mcman_bin;
-
-// decomp: vs_main_titleScreenCount (vs_main_titleScreenCount@SLUS_010.40)
-int VS::Title::titleScreenVisitCount = 0;
 
 namespace VS::Title {
 namespace {
@@ -293,8 +289,10 @@ class LiveHost final : public Host {
   bool IntroMoviePlaying() override { return VS::Movie::Intro::isPlaying != 0; }
   void ClearIntroMoviePlaying() override { VS::Movie::Intro::isPlaying = 0; }
 
-  int VisitCount() override { return titleScreenVisitCount; }
-  void SetVisitCount(int count) override { titleScreenVisitCount = count; }
+  int VisitCount() override { return Boot::LiveSessionState().title_visits; }
+  void SetVisitCount(int count) override {
+    Boot::LiveSessionState().title_visits = count;
+  }
   bool ClearSavePending() override { return clear_save_.has_value(); }
   void ClearPendingClearSave() override { clear_save_.reset(); }
   void StageClearGame() override {

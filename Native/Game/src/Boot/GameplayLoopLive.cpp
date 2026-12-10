@@ -42,7 +42,6 @@
 #include "Battle/StatusHelpersLive.hpp"
 #include "Battle/TargetingLive.hpp"
 #include "Battle/TargetingState.hpp"
-#include "Boot/GameLoop.hpp"
 #include "Boot/GameplayLoop.hpp"
 #include "Boot/SessionLive.hpp"
 #include "Content/ActorAssetsLive.hpp"
@@ -124,7 +123,7 @@ constexpr int kControllerSkippedFrame = -1;
 class LiveGameplayLoopHost final : public GameplayLoopHost {
  public:
   void InitializeGameplayOverlay() override {
-    InitializeGameplayOverlayLive(VS::Boot::gameEntryMode);
+    InitializeGameplayOverlayLive(LiveSessionState().game_entry_mode);
   }
   void FinishPendingZoneLoad() override {
     VS::Field::LiveFinishZoneLoad(
@@ -139,7 +138,7 @@ class LiveGameplayLoopHost final : public GameplayLoopHost {
   void ResetToTitle() override { ResetToTitleLive(); }
 
   [[nodiscard]] int GameEntryMode() const override {
-    return VS::Boot::gameEntryMode;
+    return LiveSessionState().game_entry_mode;
   }
   [[nodiscard]] FieldControlMode ControlMode() const override {
     return static_cast<FieldControlMode>(VS::Field::controlMode);

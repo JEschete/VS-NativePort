@@ -27,7 +27,7 @@
 #include "Battle/Ai/AiState.hpp"
 #include "Battle/Damage.hpp"
 #include "Battle/EncounterHooks.hpp"
-#include "Boot/GameLoop.hpp"
+#include "Boot/SessionLive.hpp"
 #include "CombatLab/Trace.hpp"
 #include "Content/RoomDefinition.hpp"
 #include "Content/RoomNavigation.hpp"
@@ -912,7 +912,7 @@ TEST_CASE("Detailed runs preserve previous evidence and report invalid output",
 namespace {
 struct GameplayInspectionFixture {
   VS::test_support::BattleCatalogRoot catalogs;
-  int saved_gameplay = VS::Boot::isGameplayActive;
+  bool saved_gameplay = VS::Boot::LiveSessionState().gameplay_active;
   decltype(VS::Field::controlMode) saved_control = VS::Field::controlMode;
   VS::Field::SphericalCamera saved_camera = VS::Field::sphericalCamera;
   decltype(VS::Battle::actionState) saved_action = VS::Battle::actionState;
@@ -937,7 +937,7 @@ struct GameplayInspectionFixture {
 
   GameplayInspectionFixture() {
     VS::Boot::ResetGameplayInspection();
-    VS::Boot::isGameplayActive = 1;
+    VS::Boot::LiveSessionState().gameplay_active = true;
     VS::Field::controlMode = 1;
     VS::Battle::actionState = nullptr;
     VS::Items::lootListHead = nullptr;
@@ -961,7 +961,7 @@ struct GameplayInspectionFixture {
 
   ~GameplayInspectionFixture() {
     VS::Boot::ResetGameplayInspection();
-    VS::Boot::isGameplayActive = saved_gameplay;
+    VS::Boot::LiveSessionState().gameplay_active = saved_gameplay;
     VS::Field::controlMode = saved_control;
     VS::Field::sphericalCamera = saved_camera;
     VS::Battle::actionState = saved_action;
@@ -1058,7 +1058,7 @@ TEST_CASE("Normal-game inspection observes scene models only in a ready field",
   const auto loading = VS::Game::InspectGameplay();
   CHECK_FALSE(loading.ready);
   CHECK_FALSE(VS::Game::InspectGameplayScene(loading).contains("models"));
-  VS::Boot::isGameplayActive = 0;
+  VS::Boot::LiveSessionState().gameplay_active = false;
   VS::Boot::EncounterPollStop();
   CHECK_FALSE(VS::Game::InspectGameplay().ready);
 }

@@ -46,7 +46,6 @@
 #include "Battle/HudStateLive.hpp"
 #include "Battle/StatusEffects.hpp"
 #include "Battle/StatusLifecycleLive.hpp"
-#include "Boot/GameLoop.hpp"
 #include "Boot/SessionLive.hpp"
 #include "Content/CdDriveLive.hpp"
 #include "Content/ConvertedRooms.hpp"
@@ -699,7 +698,7 @@ class LiveZoneLoadHost final
   }
 
   [[nodiscard]] int GameEntryMode() const override {
-    return VS::Boot::gameEntryMode;
+    return VS::Boot::LiveSessionState().game_entry_mode;
   }
 
   void ResetZoneScriptFlags(bool new_game) override {
@@ -889,10 +888,12 @@ class LiveRoomLoadHost final
   }
 
   [[nodiscard]] int GameEntryMode() const override {
-    return VS::Boot::gameEntryMode;
+    return VS::Boot::LiveSessionState().game_entry_mode;
   }
 
-  void SetGameEntryMode(int mode) override { VS::Boot::gameEntryMode = mode; }
+  void SetGameEntryMode(int mode) override {
+    VS::Boot::LiveSessionState().game_entry_mode = mode;
+  }
 
   void SnapActorsToSupport() override { SnapLiveRoomActorsToSupport(); }
 

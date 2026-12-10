@@ -3,9 +3,14 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 
 #include "Core/Math/ScalarMath.hpp"
+
+namespace VS::Game::Save {
+struct Document;
+}
 
 // Native runtime modes and sessions. The original left the current call stack
 // by restoring a stack pointer saved at boot and jumping to the title or the
@@ -26,17 +31,30 @@ enum class SessionRefusal : std::uint8_t {
   kNoSession,
 };
 
-// The clear save the title offers after a committed clear: the clear count the
-// ending committed, which the clear save must still find in the game's flags.
+// The committed clear and its immutable save inputs, retained through title.
 struct ClearSaveOffer {
   int clear_count = 0;
+  bool gameplay_active = false;
+  std::shared_ptr<const Game::Save::Document> inputs = nullptr;
   bool operator==(const ClearSaveOffer&) const = default;
+};
+
+struct SoftResetState {
+  bool enabled = false;
 };
 
 struct SessionState {
   bool active = false;
   // The running mode; meaningful only while active.
   Mode mode = Mode::kBoot;
+  // decomp: vs_main_startState (vs_main_startState@SLUS_010.40)
+  std::int32_t game_entry_mode = 0;
+  // decomp: vs_main_titleScreenCount (vs_main_titleScreenCount@SLUS_010.40)
+  int title_visits = 0;
+  // decomp: _resetEnabled (_resetEnabled@SLUS_010.40)
+  SoftResetState soft_reset{};
+  // decomp: _inGame (_inGame@SLUS_010.40)
+  bool gameplay_active = false;
   // Set by the ending once its clear is committed, taken by the next title
   // and discarded by platform initialization. It outlives the session that
   // set it, as the original's flag outlived the stack it jumped from.
@@ -162,10 +180,6 @@ class OverlayLoadHost {
 
 // SLUS_010.40 _loadBattlePrg (main.c:8002).
 void LoadBattleOverlays(OverlayLoadHost& host);
-
-struct SoftResetState {
-  bool enabled = false;
-};
 
 void SetSoftResetEnabled(SoftResetState& state, bool enabled) noexcept;
 

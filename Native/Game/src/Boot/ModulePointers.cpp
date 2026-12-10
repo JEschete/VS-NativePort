@@ -124,7 +124,6 @@
 #include "Battle/TargetingState.hpp"
 #include "Battle/TextBoxes.hpp"
 #include "Battle/ValueLabels.hpp"
-#include "Boot/GameLoop.hpp"
 #include "Boot/SessionLive.hpp"
 #include "Content/ActorAssetsLive.hpp"
 #include "Content/DiscQueue.hpp"
@@ -297,7 +296,6 @@
 #include "State/RoomMemory.hpp"
 #include "State/StateFlags.hpp"
 #include "State/Timers.hpp"
-#include "Title/TitleMenuLiveState.hpp"
 
 // Pointer tables in the module images and the symbol map that relocates them
 // (splat_symbols.csv).
@@ -1428,8 +1426,6 @@ const VS::Content::ModuleSymbol VS::Content::kModuleSymbols[] = {
     {"SLUS_010.40", 0x8004A504u, 24u,
      const_cast<void*>(static_cast<const void*>(&VS::Input::kVibrationPresets)),
      0u, 0u, 0u},
-    {"SLUS_010.40", 0x8004A528u, 4u, &VS::Title::titleScreenVisitCount,
-     sizeof VS::Title::titleScreenVisitCount, 0u, 0u},
     {"SLUS_010.40", 0x8004A52Cu, 4u, &VS::Render::isFrameStepPaused,
      sizeof VS::Render::isFrameStepPaused, 1u, 1u},
     {"SLUS_010.40", 0x8004B1B0u, 200u,
@@ -1464,22 +1460,14 @@ const VS::Content::ModuleSymbol VS::Content::kModuleSymbols[] = {
      sizeof VS::Content::discRequestCounts, 0u, 0u},
     {"SLUS_010.40", 0x80050468u, 8u, &VS::State::sceneTimer,
      sizeof VS::State::sceneTimer, 0u, 0u},
-    {"SLUS_010.40", 0x80050470u, 4u, &VS::Boot::gameEntryMode,
-     sizeof VS::Boot::gameEntryMode, 1u, 1u},
-    {"SLUS_010.40", 0x80050474u, 4u, &VS::Boot::titleReturnStackPointer,
-     sizeof VS::Boot::titleReturnStackPointer, 1u, 1u},
     {"SLUS_010.40", 0x80050478u, 22528u, &VS::Audio::menuSoundEffects,
      sizeof VS::Audio::menuSoundEffects, 1u, 1u},
     {"SLUS_010.40", 0x80055C80u, 8u, &VS::Render::legacyOrderingTables,
      sizeof VS::Render::legacyOrderingTables, 0u, 0u},
-    {"SLUS_010.40", 0x80055C88u, 4u, &VS::Boot::isSoftResetEnabled,
-     sizeof VS::Boot::isSoftResetEnabled, 1u, 1u},
     {"SLUS_010.40", 0x80055D10u, 28u, &VS::Content::discDriveState,
      sizeof VS::Content::discDriveState, 0u, 0u},
     {"SLUS_010.40", 0x80055D2Cu, 11u, &VS::Content::discControlResponseBytes,
      sizeof VS::Content::discControlResponseBytes, 1u, 1u},
-    {"SLUS_010.40", 0x8005DFD0u, 4u, &VS::Boot::battleReturnStackPointer,
-     sizeof VS::Boot::battleReturnStackPointer, 1u, 1u},
     {"SLUS_010.40", 0x8005E038u, 136u, &VS::Audio::soundState,
      sizeof VS::Audio::soundState, 0u, 0u},
     {"SLUS_010.40", 0x8005E0C0u, 8u, &VS::Render::legacyPrimitiveBuffers,
@@ -1492,8 +1480,6 @@ const VS::Content::ModuleSymbol VS::Content::kModuleSymbols[] = {
      sizeof VS::Render::legacyDisplayEnvironments, 1u, 1u},
     {"SLUS_010.40", 0x8005E210u, 4u, &VS::Render::frameBuf,
      sizeof VS::Render::frameBuf, 1u, 1u},
-    {"SLUS_010.40", 0x8005E240u, 4u, &VS::Boot::isGameplayActive,
-     sizeof VS::Boot::isGameplayActive, 1u, 1u},
     {"SLUS_010.40", 0x8005E248u, 4u, &VS::Render::projectionDistance,
      sizeof VS::Render::projectionDistance, 1u, 1u},
     {"SLUS_010.40", 0x8005E24Cu, 4u, &VS::State::tickSpeed,

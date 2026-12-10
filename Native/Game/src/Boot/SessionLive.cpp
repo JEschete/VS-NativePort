@@ -20,7 +20,6 @@
 #include "Battle/EncounterHooks.hpp"
 #include "Battle/SphereGeometryLive.hpp"
 #include "Battle/TargetingState.hpp"
-#include "Boot/GameLoop.hpp"
 #include "Content/ActorAssetsLive.hpp"
 #include "Content/CdDriveLive.hpp"
 #include "Content/DiscLayout.hpp"
@@ -59,6 +58,7 @@
 #include "Render/DisplayControlLive.hpp"
 #include "Render/ScreenOverlayLive.hpp"
 #include "Save/NativeResume.hpp"
+#include "Save/RuntimeSnapshot.hpp"
 #include "Save/SnapshotLive.hpp"
 #include "State/Ashley.hpp"
 #include "State/GameClockLive.hpp"
@@ -156,7 +156,6 @@ class LiveSessionHost final : public SessionHost {
 };
 
 LiveSessionHost liveHost;
-SoftResetState liveSoftResetState;
 
 class LiveLifecycleHost final : public OverlayLoadHost,
                                 public TransitionHost,
@@ -223,9 +222,9 @@ class LiveLifecycleHost final : public OverlayLoadHost,
     VS::Audio::Samples::LiveClearMusicBankIds();
   }
   void ShowLoadingScreen() override { VS::Render::ShowLiveLoadingScreen(); }
-  void SetGameEntryMode(int mode) override { VS::Boot::gameEntryMode = mode; }
+  void SetGameEntryMode(int mode) override { liveState.game_entry_mode = mode; }
   void SetGameplayActive(bool active) override {
-    VS::Boot::isGameplayActive = active ? 1 : 0;
+    liveState.gameplay_active = active;
   }
   void CaptureAshleySnapshot() override {
     VS::Save::CaptureLiveAshleySnapshot();
@@ -234,7 +233,13 @@ class LiveLifecycleHost final : public OverlayLoadHost,
     const std::optional<VS::Ending::ClearResults> results =
         VS::Ending::LiveRunStaffRoll();
     if (!results) return std::nullopt;
-    return ClearSaveOffer{.clear_count = results->clear_count};
+    const auto offer = Game::Save::PrepareClearSaveOffer(results->clear_count);
+    if (!offer) {
+      Core::Warnf("boot", "clear-save offer refused: %s",
+                  offer.error().c_str());
+      return std::nullopt;
+    }
+    return *offer;
   }
   void JumpToTitle() override { JumpToLiveTitle(); }
   void JumpToGameLoop() override { JumpToLiveGameLoop(); }
@@ -264,7 +269,7 @@ class LiveLifecycleHost final : public OverlayLoadHost,
     VS::Core::InitializeLiveRandomShuffleTable();
   }
   void StoreSoftResetEnabled(bool enabled) override {
-    VS::Boot::isSoftResetEnabled = enabled ? 1 : 0;
+    liveState.soft_reset.enabled = enabled;
   }
 
   void ClearFramebuffer() override {
@@ -298,7 +303,7 @@ LiveLifecycleHost liveLifecycleHost;
 // teardown once it returns.
 void RunLoadedGame() {
   VS::Boot::ResetGameplayInspection();
-  VS::Boot::isGameplayActive = 1;
+  liveState.gameplay_active = true;
   RunGameplayLoopLive();
   VS::Boot::ResetGameplayInspection();
   SetDispMask(0);
@@ -322,7 +327,7 @@ class LiveTitleSessionHost final : public TitleSessionHost {
   int RunTitle(std::optional<ClearSaveOffer> clear_save) override {
     return VS::Title::RunLive(clear_save);
   }
-  void SetGameEntryMode(int mode) override { VS::Boot::gameEntryMode = mode; }
+  void SetGameEntryMode(int mode) override { liveState.game_entry_mode = mode; }
   void ShowLoadingScreen() override { Render::ShowLiveLoadingScreen(); }
   void LoadBattleOverlays() override { LoadBattleOverlaysLive(); }
 };
@@ -463,6 +468,8 @@ int RunLiveSessionLoop(SessionEntry title, SessionEntry battle) {
   return modules.Result();
 }
 
+SessionState& LiveSessionState() noexcept { return liveState; }
+
 std::optional<Mode> LiveSessionMode() {
   if (!liveState.active) return std::nullopt;
   return liveState.mode;
@@ -485,15 +492,14 @@ void RunEndingAndReturnToTitleLive() {
 }
 
 void InitializePlatformServicesLive() {
-  liveSoftResetState.enabled = VS::Boot::isSoftResetEnabled != 0;
-  InitializePlatformServices(liveState, liveSoftResetState, liveLifecycleHost);
+  InitializePlatformServices(liveState, liveState.soft_reset,
+                             liveLifecycleHost);
 }
 
 void InitializeTitleSessionLive() { InitializeTitleSession(liveLifecycleHost); }
 
 void SetSoftResetEnabledLive(int enabled) {
-  SetSoftResetEnabled(liveSoftResetState, enabled != 0);
-  liveLifecycleHost.StoreSoftResetEnabled(liveSoftResetState.enabled);
+  SetSoftResetEnabled(liveState.soft_reset, enabled != 0);
 }
 
 void JumpToLiveTitle() { JumpToTitle(liveState, liveHost); }

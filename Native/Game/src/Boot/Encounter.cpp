@@ -41,7 +41,6 @@
 #include "Battle/StatusQueueLive.hpp"
 #include "Battle/TargetPages.hpp"
 #include "Battle/TargetVolume.hpp"
-#include "Boot/GameLoop.hpp"
 #include "Boot/PlayerSettings.hpp"
 #include "Boot/SessionLive.hpp"
 #include "Content/DataStore.hpp"
@@ -142,7 +141,7 @@ int pendingDoorZone = 0;
 int pendingDoorRoom = 0;
 
 int ResumeEncounter() {
-  VS::Boot::isGameplayActive = 1;
+  VS::Boot::LiveSessionState().gameplay_active = true;
   VS::Boot::RunGameplayLoopLive();
   return 0;
 }
@@ -167,14 +166,14 @@ int EnterOrFinishEncounter() {
   VS::State::savedEntryDoor.entry_facing = configuration.player.facing;
   VS::State::savedEntryDoor.tile_location.entry_surface =
       configuration.player.surface;
-  VS::Boot::gameEntryMode = 0;
+  VS::Boot::LiveSessionState().game_entry_mode = 0;
   RestoreBootEventSelector();
   if (configuration.attract_demo) {
     // VS::Title::Run's idle timeout: _setTitleExitFlags (TITLE.PRG 22C.c:4741)
     // sets the demo flags and door; its cause becomes vs_battle_exec's entry
     // mode (SLUS main.c:8344), which returns to title (146C.c:7558).
     VS::Title::PrepareLiveExit(*configuration.attract_demo);
-    VS::Boot::gameEntryMode = *configuration.attract_demo;
+    VS::Boot::LiveSessionState().game_entry_mode = *configuration.attract_demo;
   }
   VS::Boot::LoadBattleOverlaysLive();
   InitializeEncounterPlayerWeapon(configuration.weapon);
@@ -897,7 +896,8 @@ void InspectFloorTriggers(EncounterState& state) {
 
 EncounterState InspectGameplay() {
   EncounterState state;
-  state.ready = gameplayInspectionReady && VS::Boot::isGameplayActive != 0 &&
+  state.ready = gameplayInspectionReady &&
+                VS::Boot::LiveSessionState().gameplay_active &&
                 VS::Field::controlMode != 0;
   if (!state.ready) return state;
   state.zone = VS::Field::zoneContext.zone_id;
@@ -1000,10 +1000,11 @@ nlohmann::json InspectModels() {
 
 nlohmann::json InspectGameplayScene(const EncounterState& state) {
   const bool available = state.ready && gameplayInspectionReady &&
-                         VS::Boot::isGameplayActive != 0 &&
+                         VS::Boot::LiveSessionState().gameplay_active &&
                          VS::Field::controlMode != 0;
-  nlohmann::json scene{{"available", available},
-                       {"in_game", VS::Boot::isGameplayActive != 0}};
+  nlohmann::json scene{
+      {"available", available},
+      {"in_game", VS::Boot::LiveSessionState().gameplay_active}};
   // ENDING.PRG staff roll (Start skips it) and _renderCongratulationsScreen,
   // which holds until any pressed button once the credits have finished.
   const VS::Ending::EndingInspection ending =

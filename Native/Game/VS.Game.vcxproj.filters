@@ -1062,12 +1062,6 @@
     <ClCompile Include="src\Boot\GameApp.cpp">
       <Filter>src\Boot</Filter>
     </ClCompile>
-    <ClCompile Include="src\Boot\GameLoop.cpp">
-      <Filter>src\Boot</Filter>
-    </ClCompile>
-    <ClInclude Include="src\Boot\GameLoop.hpp">
-      <Filter>src\Boot</Filter>
-    </ClInclude>
     <ClCompile Include="src\Boot\GameplayLoop.cpp">
       <Filter>src\Boot</Filter>
     </ClCompile>
@@ -3138,9 +3132,6 @@
     <ClCompile Include="src\Title\TitleMenuLive.cpp">
       <Filter>src\Title</Filter>
     </ClCompile>
-    <ClInclude Include="src\Title\TitleMenuLiveState.hpp">
-      <Filter>src\Title</Filter>
-    </ClInclude>
     <ClInclude Include="include\Actors\ActorCommands.hpp">
       <Filter>include\Actors</Filter>
     </ClInclude>

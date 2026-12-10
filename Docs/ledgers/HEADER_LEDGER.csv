@@ -193,7 +193,7 @@ H0191,header,Native/Game/src/Battle/TargetVolume.hpp,generated,no,pragma-once,0,
 H0192,header,Native/Game/src/Battle/TargetingState.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0193,header,Native/Game/src/Battle/TextBoxes.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0194,header,Native/Game/src/Battle/ValueLabels.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
-H0195,header,Native/Game/src/Boot/GameLoop.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
+H0195,header,Native/Game/src/Boot/GameLoop.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,retired,#557: flags moved to Boot::SessionState; unused stack-pointer storage removed.
 H0196,header,Native/Game/src/Boot/GameplayInit.h,generated,yes,split,0,0,0,0,0,0,2,3,0,retired,deleted: G00245 G00257 are write-only (#347)
 H0197,header,Native/Game/src/Boot/OverlayReset.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,retired,"deleted: each menu program's state is restarted by EndProgramState through Menu/Framework/Program.hpp, so no Boot per-overlay reset remains (#60)"
 H0198,header,Native/Game/src/Boot/PlayerSettings.hpp,owned,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
@@ -412,7 +412,7 @@ H0410,header,Native/Game/src/Title/Credits.hpp,generated,no,pragma-once,0,0,0,0,
 H0411,header,Native/Game/src/Title/NewGame.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0412,header,Native/Game/src/Title/SaveCard.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,retired,"deleted (#62): the title's card directory, event descriptors and transfer error offset lost their last native consumer; the PS1 card adapter owns its workspace in Native/Game/src/Save/MemoryCard/GameFilesLive.cpp"
 H0413,header,Native/Game/src/Title/SaveFiles.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
-H0414,header,Native/Game/src/Title/TitleMenuLiveState.hpp,owned,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
+H0414,header,Native/Game/src/Title/TitleMenuLiveState.hpp,owned,no,pragma-once,0,0,0,0,0,0,0,0,0,retired,#557: title visits are owned by Boot::SessionState.
 H0415,header,Native/Game/src/Title/TitleScreen.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,retired,"the title background and copyright became converted title images, loaded by id through Title/TitleArt.hpp (image.title.background, image.title.menu-strip, image.title.copyright) (#62)"
 H0416,header,Native/Tests/include/Battle/HudOrchestrationLiveFixture.hpp,owned,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0417,header,Native/Tests/include/Battle/HudRenderingLiveFixture.hpp,owned,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
@@ -665,7 +665,7 @@ S0228,source,Native/Game/src/Battle/TargetingState.cpp,generated,no,,0,,,,,,,,,d
 S0229,source,Native/Game/src/Battle/TextBoxes.cpp,generated,yes,,0,,,,,,,,,done,
 S0230,source,Native/Game/src/Boot/Encounter.cpp,owned,no,,0,,,,,,,,,done,
 S0231,source,Native/Game/src/Boot/GameApp.cpp,owned,no,,0,,,,,,,,,done,
-S0232,source,Native/Game/src/Boot/GameLoop.cpp,generated,yes,,0,,,,,,,,,done,
+S0232,source,Native/Game/src/Boot/GameLoop.cpp,generated,yes,,0,,,,,,,,,retired,#557: flags moved to Boot::SessionState; unused stack-pointer storage removed.
 S0233,source,Native/Game/src/Boot/GameplayInit.cpp,generated,yes,,1,,,,,,,,,retired,deleted: G00245 G00257 are write-only (#347)
 S0234,source,Native/Game/src/Boot/GameplayLoopLive.cpp,owned,no,,0,,,,,,,,,done,
 S0235,source,Native/Game/src/Boot/GameplayOverlayLive.cpp,owned,no,,0,,,,,,,,,done,

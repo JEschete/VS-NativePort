@@ -10,7 +10,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-#include "Boot/GameLoop.hpp"
+#include "Boot/SessionLive.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/SaveScreenAssets.hpp"
 #include "Legacy/Psx.hpp"
@@ -315,7 +315,7 @@ class LiveAssetFixture {
     LoadImage(&image_, reinterpret_cast<std::uint32_t*>(saved_vram_.data()));
     VS::Menu::Files::textTable = saved_menu_text_;
     VS::Title::saveMenuText = saved_title_text_;
-    VS::Boot::isSoftResetEnabled = saved_soft_reset_;
+    VS::Boot::LiveSessionState().soft_reset.enabled = saved_soft_reset_;
   }
   LiveAssetFixture(const LiveAssetFixture&) = delete;
   LiveAssetFixture& operator=(const LiveAssetFixture&) = delete;
@@ -332,7 +332,7 @@ class LiveAssetFixture {
 
  private:
   VS::Render::TexturePageTable saved_pages_ = VS::Render::LiveTexturePages();
-  int saved_soft_reset_ = VS::Boot::isSoftResetEnabled;
+  bool saved_soft_reset_ = VS::Boot::LiveSessionState().soft_reset.enabled;
   std::uint16_t* saved_menu_text_ = VS::Menu::Files::textTable;
   std::uint16_t* saved_title_text_ = VS::Title::saveMenuText;
   RECT image_{};

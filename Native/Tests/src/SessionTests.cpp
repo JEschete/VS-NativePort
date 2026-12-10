@@ -6,6 +6,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -382,6 +383,39 @@ TEST_CASE("session refuses to start inside a running session", "[session]") {
   CHECK(host.calls == Session({"enter-gameplay"}));
 }
 
+namespace {
+auto SessionFlags(const SessionState& state) {
+  return std::tuple{state.game_entry_mode, state.title_visits,
+                    state.soft_reset.enabled, state.gameplay_active};
+}
+
+void RunFlagTransfer(SessionState& state, RecordingHost& host) {
+  ScriptedModules modules([&](Mode mode, int) -> std::optional<Mode> {
+    if (mode == Mode::kTitle) {
+      CHECK(SessionFlags(state) == std::tuple{0, 0, true, false});
+      state.game_entry_mode = 1;
+      state.title_visits = 3;
+      state.gameplay_active = true;
+      state.soft_reset.enabled = false;
+      return Mode::kGameplay;
+    }
+    CHECK(SessionFlags(state) == std::tuple{1, 3, false, true});
+    return std::nullopt;
+  });
+  CHECK(VS::Boot::RunSession(state, host, modules, Mode::kTitle));
+}
+}  // namespace
+
+TEST_CASE("Session flags are owned across transfers and reset on exit",
+          "[session][session-reset]") {
+  SessionState state;
+  RecordingHost host;
+  for (int run = 0; run < 2; ++run) {
+    RunFlagTransfer(state, host);
+    CHECK(SessionFlags(state) == std::tuple{0, 0, false, false});
+  }
+}
+
 TEST_CASE("title transfer unwinds the mode before resetting the save session",
           "[session]") {
   SessionState state;
@@ -450,11 +484,15 @@ TEST_CASE("an exception unwinds the mode and ends the session", "[session]") {
   RecordingHost host;
   ScriptedModules failing([&](Mode, int) -> std::optional<Mode> {
     const Frame frame(host.calls, "gameplay");
+    state.game_entry_mode = 2;
+    state.title_visits = 3;
+    state.gameplay_active = true;
     throw std::runtime_error("mode failed");
   });
   CHECK_THROWS_AS(VS::Boot::RunSession(state, host, failing, Mode::kGameplay),
                   std::runtime_error);
   CHECK_FALSE(state.active);
+  CHECK(SessionFlags(state) == std::tuple{0, 0, false, false});
   CHECK(host.calls == Session({"enter-gameplay", "unwind-gameplay"}));
 
   host.calls.clear();

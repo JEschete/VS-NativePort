@@ -4860,7 +4860,6 @@ VS::Core::Memory::CopyAlignedWords(s1, VS::Field::gimmickInstances[arg0->dataAdd
         boot = (root / "Native/Game/src/Boot/GameplayOverlayLive.cpp").read_text()
         self.assertIn("AllocateLiveFromHighEnd(sizeof(ActionState))", boot)
         self.assertNotIn("0x2C10", boot)
-        self.assertNotIn("0x2C10", (root / "Native/Game/src/Boot/GameLoop.cpp").read_text())
         # #276 row 31: the targeting is typed C++ (Battle/Targeting.cpp) bound by Battle/TargetingLive.cpp.
         api = (root / "Native/Game/include/Battle/Targeting.hpp").read_text(encoding="utf-8")
         self.assertIn("inline constexpr int kTargetPreviewCapacity = 255;", api)

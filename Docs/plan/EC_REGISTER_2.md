@@ -29,6 +29,12 @@ registrations rather than serialized function addresses. Separate disk layout fr
 precise errors. Ultimately the shipping game runs from versioned converted assets with the original disc unavailable and
 has no module-image copying, sector arithmetic or original-address relocation dependency.
 
+Boot entry mode, title visits, soft-reset availability and gameplay-active state
+are session-owned, with no SLUS bindings; unused saved stack-pointer bindings are
+removed ([#557](https://github.com/JEschete/VS-NativePort/issues/557)). Clear saves
+use the committed offer's owned snapshot. Persistent state/score/entry records
+remain bridged for their other consumers.
+
 **#47 status (first migrated slice):** `VS.Extract catalogs` imports `catalogs/assets.json` (a stable `asset.*` ID per
 raw extracted file, with LBA/path kept only as provenance) and `catalogs/audio.json` (music, SFX-bank, wave-bank and
 menu-sound tables read from the user's `SLUS_010.40`). `DataStore` validates both with precise `file: pointer: rule`

@@ -18,6 +18,7 @@
 #include <string_view>
 #include <system_error>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -42,8 +43,8 @@
 #include "Battle/Ai/FrameUpdateLive.hpp"
 #include "Battle/Ai/Movement.hpp"
 #include "Battle/Damage.hpp"
-#include "Boot/GameLoop.hpp"
 #include "Boot/Session.hpp"
+#include "Boot/SessionLive.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/FieldLocationCatalog.hpp"
 #include "Content/ModuleData.hpp"
@@ -293,7 +294,7 @@ struct RuntimeFixture {
   unsigned frame_random =
       VS::Battle::Ai::CaptureLiveFrameContinuation().work.randomState;
   int current_cache = VS::State::currentRoomStateSlot;
-  int gameplay = VS::Boot::isGameplayActive;
+  bool gameplay = VS::Boot::LiveSessionState().gameplay_active;
   // The offer the last ClearGame's committed clear made to the title.
   VS::Boot::ClearSaveOffer clear_offer;
   int near_clip = VS::Render::nearClip;
@@ -475,7 +476,7 @@ struct RuntimeFixture {
     VS::State::recentRoomEnemyStates[0].map_id = 0;
     VS::State::recentRoomEnemyStates[0].recency = 4;
     VS::State::recentRoomEnemyStates[0].next_slot = 7;
-    VS::Boot::isGameplayActive = 1;
+    VS::Boot::LiveSessionState().gameplay_active = true;
   }
 
   void SetStorage() {
@@ -640,8 +641,10 @@ struct RuntimeFixture {
     VS::Input::settings.mode_flags = 8;
     const auto clear = VS::Ending::LiveCommitClearProgress();
     if (!clear) throw std::runtime_error("the fixture's clear was refused");
-    clear_offer = {.clear_count = clear->clear_count};
-    VS::Boot::isGameplayActive = 0;
+    VS::Boot::LiveSessionState().gameplay_active = false;
+    const auto offer = Save::PrepareClearSaveOffer(clear->clear_count);
+    if (!offer) throw std::runtime_error(offer.error());
+    clear_offer = *offer;
     const auto document = Save::CaptureClearGame(clear_offer);
     INFO((document ? "" : document.error()));
     REQUIRE(document);
@@ -684,7 +687,7 @@ struct RuntimeFixture {
     continuation.work.randomState = frame_random;
     CHECK(VS::Battle::Ai::CommitLiveFrameContinuation(continuation));
     VS::State::currentRoomStateSlot = current_cache;
-    VS::Boot::isGameplayActive = gameplay;
+    VS::Boot::LiveSessionState().gameplay_active = gameplay;
     VS::Render::nearClip = near_clip;
     VS::Render::projectionDistance = projection;
     VS::Field::isFirstPersonViewEnabled = first_person;
@@ -1071,7 +1074,7 @@ void InvalidateLiveMotion(RuntimeFixture& fixture, int defect) {
 void InvalidateLiveFixture(RuntimeFixture& fixture, int defect) {
   InvalidateLiveMotion(fixture, defect);
   if (defect == 0) VS::Field::zoneContext.scene_id = 38;
-  if (defect == 1) VS::Boot::isGameplayActive = 0;
+  if (defect == 1) VS::Boot::LiveSessionState().gameplay_active = false;
   if (defect == 2) fixture.player_stats.weapon.index = 9;
   if (defect == 3) VS::Items::inventory.weapons[0].grip = 255;
   if (defect == 4) VS::State::currentRoomStateSlot = 4;
@@ -1722,7 +1725,7 @@ TEST_CASE("Wrong room or unfinished spawn cannot partially finish a resume",
   if (defect == 1) VS::Field::zoneContext.room_id = 1;
   if (defect == 2) VS::Field::zoneContext.scene_id = 38;
   if (defect == 3) VS::Field::ClearCurrentRoom();
-  if (defect == 4) VS::Boot::isGameplayActive = 0;
+  if (defect == 4) VS::Boot::LiveSessionState().gameplay_active = false;
   const auto before = LiveFingerprint(fixture);
   CHECK_FALSE(Save::FinishResume().has_value());
   CHECK(Save::ResumePending());
@@ -1789,12 +1792,55 @@ TEST_CASE("Ending component capture refuses an offer for another clear",
   RuntimeFixture fixture;
   static_cast<void>(fixture.ClearGame());
   const auto before = LiveFingerprint(fixture);
-  const VS::Boot::ClearSaveOffer stale{.clear_count =
-                                           fixture.clear_offer.clear_count - 1};
+  auto stale = fixture.clear_offer;
+  --stale.clear_count;
   const auto refused = Save::CaptureClearGame(stale);
   REQUIRE_FALSE(refused);
   CHECK(refused.error().find("is not the committed clear's") !=
         std::string::npos);
+  CHECK(LiveFingerprint(fixture) == before);
+}
+
+TEST_CASE("A committed clear offer does not reread later session state",
+          "[save][runtime-snapshot][save-clear][clear-offer-snapshot]") {
+  RuntimeFixture fixture;
+  const auto committed = fixture.ClearGame();
+  SECTION("Gameplay starts again") {
+    VS::Boot::LiveSessionState().gameplay_active = true;
+  }
+  SECTION("The entry door changes") {
+    VS::State::savedEntryDoor.destination_zone_id = 9;
+  }
+  SECTION("The live clear count changes") {
+    ++VS::State::stateFlags.clear_count;
+  }
+  SECTION("Persistent progress changes") {
+    VS::State::scoreData.completion_time_minutes = 0;
+    VS::Input::settings.cumulative_save_count = 0;
+  }
+  const auto captured = Save::CaptureClearGame(fixture.clear_offer);
+  if (!captured) FAIL(captured.error());
+  CHECK(Save::SameDocument(committed, *captured) == true);
+}
+
+TEST_CASE("Clear captures refuse invalid committed inputs",
+          "[save][runtime-snapshot][save-clear][clear-offer-snapshot]") {
+  RuntimeFixture fixture;
+  static_cast<void>(fixture.ClearGame());
+  auto offer = fixture.clear_offer;
+  SECTION("Gameplay was active at capture") { offer.gameplay_active = true; }
+  SECTION("No committed snapshot") { offer.inputs.reset(); }
+  SECTION("Wrong entry door") {
+    if (!offer.inputs) FAIL("no captured inputs");
+    auto changed = std::make_shared<Save::Document>(*offer.inputs);
+    if (!changed->new_game_entry) FAIL("no captured entry");
+    changed->new_game_entry->destination_room_id = 1;
+    offer.inputs = std::move(changed);
+  }
+  const auto before = LiveFingerprint(fixture);
+  const auto refused = Save::CaptureClearGame(offer);
+  REQUIRE_FALSE(refused);
+  CHECK(refused.error() == "no original ending clear-save inputs are pending");
   CHECK(LiveFingerprint(fixture) == before);
 }
 
@@ -1852,7 +1898,7 @@ TEST_CASE("Clear resume uses original spawn and is cancelable and repeatable",
   CheckResumeCancels(fixture, *decoded);
   REQUIRE(Save::PrepareResume(*decoded));
   CheckResumeRestoresAshley(fixture);
-  VS::Boot::isGameplayActive = 1;
+  VS::Boot::LiveSessionState().gameplay_active = true;
   VS::Field::zoneContext.zone_id = 1;
   VS::State::recentRoomEnemyStates[0].next_slot = 5;
   VS::State::playTime.frames = 8;
