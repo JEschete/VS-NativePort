@@ -11475,7 +11475,7 @@
    "kCancelPulse clears the mode at the first coloured entry",
    "live sprites link into the chain and advance the cursor",
    "magic spell rows reject unsupported capacity",
-   "overlay loading uses typed programs and original slots",
+   "overlay loading uses typed programs in startup order",
    "owned teleport update uses its screen state",
    "platform initialization enables reset after services start",
    "repeated transfers stay in one session",
