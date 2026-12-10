@@ -4,7 +4,7 @@
 
 Branch: `work/shp-production`. It is intentionally unmerged; the owner will
 authorize merging separately. CI-verified base of the current projection checkpoint:
-`b5b9e5bedcf428809469ae9d8af14adf387a8090`.
+`5f5b2fecb5ff2da57f5c81e0d9c0a7d11d0a5d64`.
 
 The [hit-resolution ownership work (#541)](https://github.com/JEschete/VS-NativePort/issues/541#issuecomment-7580666596)
 and [AI runtime ownership work (#540)](https://github.com/JEschete/VS-NativePort/issues/540#issuecomment-7589130629)
@@ -24,23 +24,19 @@ bounds fallback are gone. The importer retains only its file-offset rule.
 
 ## Work in progress
 
-The [effect-transform checkpoint of #495](https://github.com/JEschete/VS-NativePort/issues/495#issuecomment-7595526583)
-is published and CI-verified. Effect spline controls and camera attachments use
-their supplied transforms without shared register writes.
+The [moving-platform shadow checkpoint of #495](https://github.com/JEschete/VS-NativePort/issues/495#issuecomment-7596113461)
+is published and CI-verified, following the effect-transform and camera/dialog
+checkpoints.
 
-The [camera/dialog projection checkpoint](https://github.com/JEschete/VS-NativePort/issues/495#issuecomment-7595869894)
-is published and CI-verified. Field tracking and dialog anchors use explicit frame
-and tagged-bone transforms.
-
-The moving-platform shadow slice scoped in that checkpoint captures the frame
-view and projection and retains four-corner depth averaging without register
-writes. Local verification is complete; publication and exact-revision CI remain.
+The minimap slice scoped there passes an explicit view and per-draw projection
+instead of inheriting rotation and temporarily replacing the shared screen offset.
+Local verification is complete; publication and exact-revision CI remain.
 
 ## Next step
 
-Publish the verified shadow checkpoint, confirm exact-revision CI and post its
-evidence. Continue with the remaining #495 consumers, starting with the minimap's
-rotation and projection handoff. The particle emitter's
+Publish the verified minimap checkpoint, confirm exact-revision CI and post its
+evidence. Continue with the remaining #495 consumers, starting with weather
+projection. The particle emitter's
 rotation handoff needs a coordinated workspace and registered-spawn-entry migration,
 not an isolated register-write deletion. This slice alone does not retire EC-03.
 Do not merge this branch.

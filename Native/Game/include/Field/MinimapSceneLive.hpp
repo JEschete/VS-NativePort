@@ -1,12 +1,13 @@
 #pragma once
 // Hand-maintained (tools/port/owned.csv).
 // Binds the typed map scene to generated callers: the ARM scene buffers, the
-// current room instance's minimap records, GTE projection, the frame
+// current room instance's minimap records, explicit projection, the frame
 // primitive buffer and door state flags.
 
 #include <cstddef>
 #include <optional>
 
+#include "Core/Math/Projection.hpp"
 #include "Field/MinimapScene.hpp"
 
 namespace VS::Field {
@@ -17,10 +18,12 @@ namespace VS::Field {
 MapRoomName* ResolveLiveSceneRoomData(void* data, std::size_t size);
 
 // Draws the current room's minimap records, as far as they are visited, into
-// the current frame's ordering table. Throws std::runtime_error when no room
+// the current frame's ordering table through an independent view and
+// projection. Throws std::runtime_error when no room
 // is loaded, the room has no minimap, its records are malformed or the frame
 // is full.
-void DrawLiveMinimapScene();
+void DrawLiveMinimapScene(const Core::Math::Transform3& view,
+                          const Core::Math::PerspectiveProjection& projection);
 
 // The current room's minimap address; nothing when no room is loaded or the
 // room has no minimap.
