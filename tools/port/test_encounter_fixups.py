@@ -1165,11 +1165,15 @@ int func_800F9800(void) {
         source = (
             root / r"Native\Game\src\Battle\Ai\NavigationPrimitivesLive.cpp"
         ).read_text(encoding="utf-8")
-        self.assertIn("std::construct_at(storage)", source)
-        self.assertIn(
-            "VS::Core::Memory::AllocateLiveFromHighEnd(sizeof(VS::Battle::Ai::ActorAiState))",
-            "".join(source.split()),
-        )
+        storage = (
+            root / r"Native\Game\src\Battle\Ai\SceneStateStore.cpp"
+        ).read_text(encoding="utf-8")
+        self.assertIn("LiveSceneStateStore().CreateOverride(", source)
+        self.assertIn("std::optional<ActorAiState> source;", storage)
+        self.assertIn("std::make_unique<OverrideSlot>()", storage)
+        self.assertIn("return &available->source.emplace();", storage)
+        for text in (source, storage):
+            self.assertNotIn("AllocateLiveFromHighEnd", text)
         self.assertIn("auto* destination = state;", source)
         self.assertIn("destination->scripted_target_xz = target;", source)
         self.assertIn(

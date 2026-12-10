@@ -38,9 +38,11 @@ storage can be reused within a scene, but each use has a distinct generation;
 stale captures and retirement requests cannot reach its successor. Arena
 captures also retain a generation. Room replacement/release and resets retire
 scene storage without freeing borrowed actor records or reading reclaimed
-component links. The scene-owner slice passes focused Debug/Release tests;
-exact-revision CI remains to be confirmed. Explicit store-bound producers and
-global retirement remain open.
+component links. The scene-owner slice is published and passes focused
+Debug/Release tests. Its [CI allocation control](https://github.com/JEschete/VS-NativePort/issues/540#issuecomment-7582033815)
+still expected the retired heap path; that control now checks native record
+construction. Exact-revision CI for the correction remains to be confirmed.
+Explicit store-bound producers and global retirement remain open.
 
 The room teardown deliberately retains Ashley's AI state while releasing its
 navigation override. Preserve that distinction when giving room resources and
@@ -54,7 +56,7 @@ native render-target/material submission path is prerequisite work.
 
 ## Next step
 
-Publish the scene-owner slice and confirm exact-revision CI. Continue
+Confirm corrected scene-owner CI. Continue
 #540 with explicit store-bound capture consumers and global retirement;
 run the shared regression/combat gates at that package boundary before closure.
 
