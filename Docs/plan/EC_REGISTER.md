@@ -147,6 +147,9 @@ with their own view and a per-draw projection snapshot and load no register. The
 distance, depth cue, set through `SetGeomOffset`, `SetGeomScreen` and `SetDepthCue`) is the one remaining owned
 context. Open work: #495 (remaining register-bridge call sites).
 
+World SFX also use an explicit frame transform and per-request projection snapshot
+([#495](https://github.com/JEschete/VS-NativePort/issues/495)); the shared projection producers remain.
+
 **Issue:** renaming GTE operations does not remove hidden ordering/state dependencies. This also makes isolated tests
 and independent transform contexts harder to express.
 

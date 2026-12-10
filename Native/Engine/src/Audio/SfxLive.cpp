@@ -19,13 +19,12 @@
 #include "Audio/SoundState.hpp"
 #include "Core/Gte.hpp"
 #include "Core/Log.hpp"
+#include "Core/Math/MatrixLive.hpp"
+#include "Core/Math/Projection.hpp"
 #include "Core/Runtime.hpp"
 #include "Legacy/Psx.hpp"
 #include "Render/Render.hpp"
 
-using VS::Core::Gte::RotTransPers;
-using VS::Core::Gte::SetRotMatrix;
-using VS::Core::Gte::SetTransMatrix;
 using VS::Core::Gte::SVECTOR;
 
 namespace VS::Audio {
@@ -201,20 +200,14 @@ class LiveSfxHost final : public SfxHost {
     return {reinterpret_cast<const std::byte*>(from.base), from.size};
   }
 
-  // The original loads vs_scratch_t::viewMatrix at 0x1F800014; the native
-  // frame context keeps the field but not the PS1 offset.
   SfxProjection Project(const SfxPoint& point) override {
-    VS::Render::FrameScratch* const scratch = &VS::Render::FrameScratchpad();
-    SetRotMatrix(&scratch->view_matrix);
-    SetTransMatrix(&scratch->view_matrix);
-    SVECTOR vector{.vx = point.x, .vy = point.y, .vz = point.z, .pad = 0};
-    VS::Core::Gte::Word screen_xy = 0;
-    VS::Core::Gte::Word interpolation = 0;
-    VS::Core::Gte::Word flag = 0;
-    const VS::Core::Gte::Word depth =
-        RotTransPers(&vector, &screen_xy, &interpolation, &flag);
-    return {.screen_xy = static_cast<std::int32_t>(screen_xy),
-            .depth = static_cast<std::int32_t>(depth)};
+    const auto transform =
+        Core::Math::TransformOf(Render::FrameScratchpad().view_matrix);
+    const auto projection = Core::Gte::SharedProjection();
+    const auto projected = Core::Math::ProjectVertex(
+        transform, projection, {.x = point.x, .y = point.y, .z = point.z});
+    return {.screen_xy = projected.PackedScreen(),
+            .depth = projected.QuarterDepth()};
   }
 
   void Diagnose(std::uint32_t code) override {

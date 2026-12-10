@@ -30,11 +30,15 @@
 #include "Audio/SoundEffectPrograms.hpp"
 #include "Audio/SoundEffectProgramsLive.hpp"
 #include "Audio/SoundEffects/SoundEffects.hpp"
+#include "Audio/SoundPlayback.hpp"
 #include "Audio/SoundPlaybackLive.hpp"
 #include "Audio/SoundState.hpp"
+#include "Core/Gte.hpp"
 #include "Core/Log.hpp"
+#include "Core/Math/ScalarMath.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Legacy/Psx.hpp"
+#include "Render/Render.hpp"
 
 namespace {
 namespace Core = VS::Core;
@@ -176,7 +180,114 @@ void CheckFadeLengths(const VS::Audio::SeqChannel& channel, int operation,
   CHECK(channel.effect_pitch_scale_slide_length ==
         (operation == 2 ? duration : 0));
 }
+
+namespace Gte = VS::Core::Gte;
+
+struct WorldSfxFixture {
+  SfxSelectionFixture sound;
+  Gte::MATRIX saved_view = VS::Render::FrameScratchpad().view_matrix;
+  Core::Math::PerspectiveProjection saved_projection = Gte::SharedProjection();
+  VS::Audio::CommandHandler saved_handler =
+      VS::Audio::Mixer::kCommandHandlers[0x24];
+
+  WorldSfxFixture() {
+    sound.bank.program.reserved0 = VS::Audio::Playback::kAkaoMagic;
+    sound.bank.program.flags = 0;
+    VS::Audio::soundState.current_sfx_bank = 1;
+    VS::Audio::soundState.sfx_bank_data[0] = &sound.bank;
+    VS::Audio::Mixer::kCommandHandlers[0x24] = [](VS::Audio::CommandParams*) {};
+    Gte::Reset();
+    Gte::SetGeomOffset(160, 120);
+    VS::Render::FrameScratchpad().view_matrix = {
+        {{0, 0, 4096}, {0, 4096, 0}, {-4096, 0, 0}}, {100, -55, 0}};
+  }
+
+  ~WorldSfxFixture() {
+    VS::Audio::Mixer::kCommandHandlers[0x24] = saved_handler;
+    VS::Render::FrameScratchpad().view_matrix = saved_view;
+    Gte::Reset();
+    Gte::SetSharedProjection(saved_projection);
+  }
+  WorldSfxFixture(const WorldSfxFixture&) = delete;
+  WorldSfxFixture& operator=(const WorldSfxFixture&) = delete;
+  WorldSfxFixture(WorldSfxFixture&&) = delete;
+  WorldSfxFixture& operator=(WorldSfxFixture&&) = delete;
+
+  VS::Audio::SfxMix Play(Gte::SVECTOR point) {
+    auto& arguments = VS::Audio::Driver::commandArguments;
+    arguments.param3 = -1;
+    arguments.param4 = -1;
+    VS::Audio::LivePlayWorldSfx(VS::Audio::kSfxBankEffectTags, 0, &point);
+    return {.pan = arguments.param3, .volume = arguments.param4};
+  }
+};
+
+VS::Audio::SfxMix ReferenceWorldMix(Gte::SVECTOR point) {
+  const auto& view = VS::Render::FrameScratchpad().view_matrix;
+  Gte::SetRotMatrix(&view);
+  Gte::SetTransMatrix(&view);
+  Gte::Word screen = 0;
+  Gte::Word interpolation = 0;
+  Gte::Word flags = 0;
+  const auto depth = Gte::RotTransPers(&point, &screen, &interpolation, &flags);
+  return VS::Audio::SfxPanAndVolume({.screen_xy = screen, .depth = depth});
+}
 }  // namespace
+
+TEST_CASE("World SFX preserve frame projection mixes without register writes",
+          "[audio][sfx-selection][sfx-explicit-projection]") {
+  WorldSfxFixture fixture;
+  const auto distance = GENERATE(0L, 256L, 65535L);
+  const auto translation = GENERATE(-16L, 800L, 32767L, 2147483647L);
+  const auto point = GENERATE(Gte::SVECTOR{12, -30, 70, 0},
+                              Gte::SVECTOR{-32768, 32767, 32767, 0});
+  Gte::SetGeomScreen(distance);
+  VS::Render::FrameScratchpad().view_matrix.t[2] = translation;
+  const auto expected = ReferenceWorldMix(point);
+  const auto projection = Gte::SharedProjection();
+  const Gte::MATRIX unrelated{{{4096, 0, 0}, {0, 4096, 0}, {0, 0, 4096}},
+                              {27, 13, 400}};
+  Gte::SetRotMatrix(&unrelated);
+  Gte::SetTransMatrix(&unrelated);
+  Gte::SVECTOR probe{3, 5, 7, 0};
+  Gte::Word screen = 0;
+  Gte::Word interpolation = 0;
+  Gte::Word flags = 0;
+  Gte::RotTransPers(&probe, &screen, &interpolation, &flags);
+  const auto actual = fixture.Play(point);
+  CHECK(actual == (expected.volume > 0
+                       ? expected
+                       : VS::Audio::SfxMix{.pan = -1, .volume = -1}));
+  Gte::Word retained_screen = 0;
+  Gte::StoreSxy2(&retained_screen);
+  CHECK(retained_screen == screen);
+  Gte::VECTOR retained{};
+  const Core::Math::Vec3 expected_vector{30, 18, 407};
+  Gte::StoreLvnl(&retained);
+  CHECK(Core::Math::VectorOf(retained) == expected_vector);
+  Gte::RotTrans(&probe, &retained, &flags);
+  CHECK(Core::Math::VectorOf(retained) == expected_vector);
+  CHECK(Gte::SharedProjection() == projection);
+  CHECK(fixture.sound.messages.empty());
+}
+
+TEST_CASE("World SFX recapture camera changes between requests",
+          "[audio][sfx-selection][sfx-explicit-projection]") {
+  WorldSfxFixture fixture;
+  const Gte::SVECTOR point{12, -30, 70, 0};
+  Gte::SetGeomScreen(256);
+  auto& view = VS::Render::FrameScratchpad().view_matrix;
+  view.t[2] = 800;
+  const auto first = fixture.Play(point);
+  CHECK(first == ReferenceWorldMix(point));
+  view.t[0] = -500;
+  view.t[2] = 4096;
+  Gte::SetGeomOffset(-64, 120);
+  const auto second = fixture.Play(point);
+  CHECK(second == ReferenceWorldMix(point));
+  CHECK(second != first);
+  CHECK(fixture.sound.messages.empty());
+}
 
 TEST_CASE(
     "Selected private SFX banks retain serialized routing and channel rotation",
