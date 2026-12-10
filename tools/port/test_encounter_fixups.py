@@ -3563,6 +3563,9 @@ int func_800F9800(void) {
         self.assertIn("const Actors::ActorInstanceBinding& source", model)
         self.assertIn("result.actor = source.actor", model)
         self.assertIn("const auto identity = source.identity", model)
+        self.assertIn("result.ai = states.Find(identity)", model)
+        self.assertIn("result.ai = frame.Actor(slot)", model)
+        self.assertNotIn("actorAiStates", live)
         self.assertNotIn("VS::Battle::actors[slot]", model)
         self.assertIn("ModelInputs(*result.actor->model)", model)
         self.assertIn("GimmickModelInputs(*components.gimmick)", model)
@@ -3572,7 +3575,8 @@ int func_800F9800(void) {
         listed = live[live.index("TargetPerceptionInputs CaptureLiveTargetPerceptionInputs"):]
         listed = listed[:listed.index("// decomp: func_800D87E8")]
         self.assertIn("Actors::CaptureLiveActorInstanceBindings()", listed)
-        self.assertIn("CaptureSlot(slot, sources[slot], frame)", listed)
+        self.assertIn("const ActorStateStore& states", listed)
+        self.assertIn("CaptureSlot(slot, sources[slot], frame, states)", listed)
         self.assertIn("listed.position = model->position", listed)
         self.assertIn("Core::Math::PositionOf(actor.model->position)", listed)
         self.assertNotIn("VS::Actors::actorRecords", model + listed)
