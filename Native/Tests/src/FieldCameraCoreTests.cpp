@@ -7,7 +7,10 @@
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
+#include "Core/Gte.hpp"
+#include "Core/Math/MatrixLive.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Field/Camera.hpp"
 #include "Field/CameraLive.hpp"
@@ -22,6 +25,7 @@ using VS::Core::Gte::VECTOR;
 namespace {
 namespace fx = VS::Field;
 namespace actors = VS::Actors;
+namespace gte = VS::Core::Gte;
 using Calls = std::vector<std::string>;
 using VS::test_support::ChannelWarnings;
 
@@ -227,11 +231,15 @@ std::uint32_t LeaveFirstPerson(FakeCameraHost& host,
 }
 
 struct LiveCameraFixture {
-  VS::Render::Camera saved_camera = VS::Render::FrameScratchpad().camera;
+  VS::Render::FrameScratch saved_frame = VS::Render::FrameScratchpad();
   VS::Field::SphericalCamera saved_spherical = VS::Field::sphericalCamera;
+  VS::Core::Math::PerspectiveProjection saved_projection =
+      gte::SharedProjection();
   ~LiveCameraFixture() {
-    VS::Render::FrameScratchpad().camera = saved_camera;
+    VS::Render::FrameScratchpad() = saved_frame;
     VS::Field::sphericalCamera = saved_spherical;
+    gte::Reset();
+    gte::SetSharedProjection(saved_projection);
   }
   LiveCameraFixture() = default;
   LiveCameraFixture(const LiveCameraFixture&) = delete;
@@ -239,7 +247,52 @@ struct LiveCameraFixture {
   LiveCameraFixture(LiveCameraFixture&&) = delete;
   LiveCameraFixture& operator=(LiveCameraFixture&&) = delete;
 };
+
+std::int32_t CameraReferenceProjection(const gte::MATRIX& view,
+                                       gte::SVECTOR point) {
+  gte::SetRotMatrix(&view);
+  gte::SetTransMatrix(&view);
+  gte::Word screen = 0;
+  gte::Word cue = 0;
+  gte::Word flags = 0;
+  static_cast<void>(gte::RotTransPers(&point, &screen, &cue, &flags));
+  return static_cast<std::int32_t>(screen);
+}
 }  // namespace
+
+TEST_CASE("Live tracking projections preserve independent frame state",
+          "[field-camera][field-camera-core][camera-dialog-projection]") {
+  const LiveCameraFixture fixture;
+  fx::FieldCameraState state{};
+  fx::LiveCameraHost host(state);
+  const auto point = GENERATE(gte::SVECTOR{25, -40, 1000, 0},
+                              gte::SVECTOR{-32768, 32767, -32768, 0},
+                              gte::SVECTOR{32767, -32768, 32767, 0});
+  const auto distance = GENERATE(0, 256, 65535);
+  gte::SetGeomScreen(distance);
+  const gte::MATRIX other{{{4096, 0, 0}, {0, 4096, 0}, {0, 0, 4096}},
+                          {27, 13, 400}};
+  const gte::SVECTOR probe{3, 5, 7, 0};
+  for (const int translation : {-500, 1000}) {
+    auto& view = VS::Render::FrameScratchpad().view_matrix;
+    view = {{{0, 0, 4096}, {0, 4096, 0}, {-4096, 0, 0}},
+            {translation, -80, 2048}};
+    gte::SetGeomOffset(160 + translation / 10, 120);
+    const auto expected = CameraReferenceProjection(view, point);
+    const auto before = CameraReferenceProjection(other, probe);
+    CHECK(host.ProjectToScreen({point.vx, point.vy, point.vz, 0}) == expected);
+    gte::Word retained = 0;
+    gte::StoreSxy2(&retained);
+    CHECK(retained == before);
+    gte::VECTOR result{};
+    gte::StoreLvnl(&result);
+    const VS::Core::Math::Vec3 expected_mac{30, 18, 407};
+    CHECK(VS::Core::Math::VectorOf(result) == expected_mac);
+    gte::Rtv0Tr();
+    gte::StoreLvnl(&result);
+    CHECK(VS::Core::Math::VectorOf(result) == expected_mac);
+  }
+}
 
 TEST_CASE("Camera steps take the step or the remaining distance",
           "[field-camera][field-camera-core]") {

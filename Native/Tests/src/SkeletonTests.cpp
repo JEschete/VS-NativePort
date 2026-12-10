@@ -23,8 +23,11 @@
 #include "Actors/SkeletonLiveState.hpp"
 #include "Actors/WeaponModel.hpp"
 #include "Content/ModuleData.hpp"
+#include "Core/Gte.hpp"
 #include "Core/Math/Matrix.hpp"
+#include "Core/Math/MatrixLive.hpp"
 #include "Core/Math/ScalarMath.hpp"
+#include "Event/ScriptActorCommandsLive.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Render/ModelGeometryLive.hpp"
 #include "TestSupport/ChannelWarnings.hpp"
@@ -33,6 +36,7 @@ using VS::Core::Gte::MATRIX;
 using VS::Core::Gte::SVECTOR;
 
 namespace actors = VS::Actors;
+namespace gte = VS::Core::Gte;
 using actors::BoneLabels;
 using actors::BoneTagKind;
 using VS::Core::Math::Mat3;
@@ -98,6 +102,8 @@ struct LiveSkeletonState {
   decltype(VS::Field::gimmickInstances) saved_gimmicks =
       VS::Field::gimmickInstances;
   MATRIX saved_camera = VS::Actors::boneMatrixScratch;
+  VS::Core::Math::PerspectiveProjection saved_projection =
+      gte::SharedProjection();
   std::vector<std::unique_ptr<VS::Actors::ActorRecord>> records;
   std::vector<std::unique_ptr<VS::Field::GimmickInstance>> gimmicks;
   std::vector<std::unique_ptr<VS::Actors::WeaponModel>> weapons;
@@ -121,6 +127,8 @@ struct LiveSkeletonState {
     std::ranges::copy(saved_weapons, std::begin(VS::Actors::weaponModels));
     std::ranges::copy(saved_gimmicks, std::begin(VS::Field::gimmickInstances));
     VS::Actors::boneMatrixScratch = saved_camera;
+    gte::Reset();
+    gte::SetSharedProjection(saved_projection);
     for (const auto& model : models) {
       VS::Render::ForgetLiveModelExtent(model.get());
     }
@@ -180,7 +188,89 @@ VS::Actors::ActorRecord& AddPosedActor(LiveSkeletonState& state) {
   model.bones[2].length = 64;
   return actor;
 }
+
+gte::Word DialogReferenceScreen(const MATRIX& matrix, SVECTOR point) {
+  gte::SetRotMatrix(&matrix);
+  gte::SetTransMatrix(&matrix);
+  gte::Word screen = 0;
+  gte::Word cue = 0;
+  gte::Word flags = 0;
+  static_cast<void>(gte::RotTransPers(&point, &screen, &cue, &flags));
+  return screen;
+}
+
+SVECTOR ReferenceDialogAnchor(const MATRIX& matrix, int length) {
+  const auto screen = DialogReferenceScreen(matrix, {0, -1000, 0, 0});
+  SVECTOR anchor{};
+  REQUIRE(actors::ProjectLiveActorTaggedBone(2, 1, &anchor, length) == 0);
+  const auto x = static_cast<std::int16_t>(screen);
+  const auto y =
+      static_cast<std::int16_t>(static_cast<std::uint32_t>(screen) >> 16);
+  anchor.vz = static_cast<std::int16_t>(
+      VS::Core::Math::Arctangent2(y - anchor.vy, x - anchor.vx));
+  return anchor;
+}
+
+void CheckDialogProjectionState(gte::Word screen) {
+  gte::Word retained = 0;
+  gte::StoreSxy2(&retained);
+  CHECK(retained == screen);
+  gte::VECTOR result{};
+  gte::StoreLvnl(&result);
+  const Vec3 expected{30, 18, 407};
+  CHECK(VS::Core::Math::VectorOf(result) == expected);
+  gte::Rtv0Tr();
+  gte::StoreLvnl(&result);
+  CHECK(VS::Core::Math::VectorOf(result) == expected);
+}
 }  // namespace
+
+TEST_CASE("Live dialog anchors preserve independent projection state",
+          "[actors-animation-skeleton][event-script-actors]"
+          "[camera-dialog-projection]") {
+  LiveSkeletonState state;
+  TestModel& model = state.AddModel();
+  auto& actor = state.AddActor(2, model);
+  model.bones[0].length = 64;
+  const auto distance = GENERATE(0, 256, 65535);
+  gte::SetGeomScreen(distance);
+  const auto other = TranslationMatrix({27, 13, 400});
+  for (const int translation : {-500, 1000}) {
+    auto& bone = actor.bone_matrices[0];
+    bone = {{{0, -4096, 0}, {4096, 0, 0}, {0, 0, 4096}},
+            {translation, 70, 2048}};
+    gte::SetGeomOffset(160 + translation / 10, 120);
+    const auto expected = ReferenceDialogAnchor(bone, 64);
+    const auto before = DialogReferenceScreen(other, {3, 5, 7, 0});
+    SVECTOR anchor{};
+    CHECK(VS::Event::LiveActorDialogAnchor(2, &anchor) == expected.vz);
+    CHECK(PointOf(anchor) == PointOf(expected));
+    CHECK(anchor.pad == expected.pad);
+    CheckDialogProjectionState(before);
+  }
+}
+
+TEST_CASE("Live dialog projection refusals retain independent state",
+          "[actors-animation-skeleton][event-script-actors]"
+          "[camera-dialog-projection]") {
+  LiveSkeletonState state;
+  const bool missing_actor = GENERATE(false, true);
+  if (!missing_actor) {
+    auto& model = state.AddModel();
+    model.bones[0].tag = 0;
+    static_cast<void>(state.AddActor(2, model));
+  }
+  const auto other = TranslationMatrix({27, 13, 400});
+  const auto before = DialogReferenceScreen(other, {3, 5, 7, 0});
+  SVECTOR anchor{11, 22, 33, 44};
+  const auto heading =
+      static_cast<std::int16_t>(VS::Core::Math::Arctangent2(1000, 0));
+  CHECK(VS::Event::LiveActorDialogAnchor(2, &anchor) == heading);
+  CHECK(PointOf(anchor) == Vec3{0, -1000, heading});
+  CHECK(anchor.pad == 44);
+  CHECK(VS::Event::LiveActorDialogAnchor(2, nullptr) == 0);
+  CheckDialogProjectionState(before);
+}
 
 TEST_CASE("Bone tag searches match each label kind and the root at once",
           "[actors-animation-skeleton][actors]") {

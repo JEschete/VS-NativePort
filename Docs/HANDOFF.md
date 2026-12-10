@@ -3,8 +3,8 @@
 ## Current state
 
 Branch: `work/shp-production`. It is intentionally unmerged; the owner will
-authorize merging separately. CI-verified base of the current transform checkpoint:
-`3ff288ea9aff97cc5e816bd63b52dd108f5d8410`.
+authorize merging separately. CI-verified base of the current projection checkpoint:
+`5efc5b8d597a8d46d38a22fdac011d9d25efb2f9`.
 
 The [hit-resolution ownership work (#541)](https://github.com/JEschete/VS-NativePort/issues/541#issuecomment-7580666596)
 and [AI runtime ownership work (#540)](https://github.com/JEschete/VS-NativePort/issues/540#issuecomment-7589130629)
@@ -24,19 +24,22 @@ bounds fallback are gone. The importer retains only its file-offset rule.
 
 ## Work in progress
 
-The [next explicit-transform slice of #495](https://github.com/JEschete/VS-NativePort/issues/495#issuecomment-7595130689)
-replaces register writes in the live host used by effect spline controls and
-camera attachments. Supplied transforms now use native 44-bit fixed-point math
-with the same halfword narrowing, without changing unrelated transforms or
-intermediate results. Its local verification is complete; publication and
-exact-revision CI remain.
+The [effect-transform checkpoint of #495](https://github.com/JEschete/VS-NativePort/issues/495#issuecomment-7595526583)
+is published and CI-verified. Effect spline controls and camera attachments use
+their supplied transforms without shared register writes.
+
+The [camera/dialog projection slice](https://github.com/JEschete/VS-NativePort/issues/495#issuecomment-7595590161)
+uses explicit frame and tagged-bone transforms while preserving screen coordinates,
+dialog headings and refusal behavior. Local verification is complete; publication
+and exact-revision CI remain.
 
 ## Next step
 
-Publish the verified transform checkpoint, confirm exact-revision CI and post
-its evidence. Continue with the remaining #495 consumers, starting with the
-particle emitter's rotation handoff to spawn placement. This slice alone does
-not retire EC-03. Do not merge this branch.
+Publish the verified camera/dialog checkpoint, confirm exact-revision CI and post
+its evidence. Continue with the remaining #495 consumers. The particle emitter's
+rotation handoff needs a coordinated workspace and registered-spawn-entry migration,
+not an isolated register-write deletion. This slice alone does not retire EC-03.
+Do not merge this branch.
 
 The separate `easy/closures` branch contains #558 and is not an ancestor here.
 This branch's Continue picker starts on slot 1, so its ending route retains
