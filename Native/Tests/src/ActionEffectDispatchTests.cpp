@@ -300,12 +300,14 @@ TEST_CASE("F00506 live injuries use low HP only and the actual status queue",
 }
 TEST_CASE("F00507 live exemption ignores genuinely unused action and source",
           "[resource-dispatch][F00507]") {
+  VS::Battle::ResolutionContext resolution{};
   LiveFixture fixture;
   fixture.stats.actor_id = 128;
   fixture.hit.target.target_actor = 41;
   fixture.hit.target.hp = 32767;
   fixture.hit.hp_effect = 3;
-  battle::ApplyLiveActionHitEffect(nullptr, nullptr, &fixture.hit, 0, -1);
+  battle::ApplyLiveActionHitEffect(nullptr, nullptr, &fixture.hit, 0, -1,
+                                   resolution);
   CHECK(fixture.hit.target.hp == -31770);
   CHECK(fixture.hit.hp_effect == 1);
 }

@@ -415,21 +415,22 @@ TEST_CASE("Physical guards fallback type and only used PP categories",
 }
 TEST_CASE("Live calculators execute real gems with unsigned shield layout",
           "[damage-calculations][F00409][F00410][F00411][F00421][F00433]") {
+  VS::Battle::ResolutionContext resolution{};
   LiveFixture f;
   f.stats.at(0).weapon.gems[2].gem_effects = 3;
   f.stats.at(0).statuses = 2;
   CHECK(b::LiveCalculatePhysicalHitDamage(&f.action, &f.source, &f.target, 0, 0,
-                                          0) == 105);
+                                          0, resolution) == 105);
   CHECK(b::LivePhysicalDamageWithoutDebuffs(&f.action, &f.source, &f.target, 0,
-                                            0) == 105);
-  CHECK(b::LivePhysicalDamageWithDebuffs(&f.action, &f.source, &f.target, 0,
-                                         0) == 52);
+                                            0, resolution) == 105);
+  CHECK(b::LivePhysicalDamageWithDebuffs(&f.action, &f.source, &f.target, 0, 0,
+                                         resolution) == 52);
   f.action.type = 1;
   f.stats.at(0).weapon.gems[2].gem_effects = 4;
-  CHECK(b::LiveCalculateSpellHitDamage(&f.action, &f.source, &f.target, 0, 0) ==
-        105);
-  CHECK(b::LiveCalculateSpellHealing(&f.action, &f.source, &f.target, 0, 0) ==
-        105);
+  CHECK(b::LiveCalculateSpellHitDamage(&f.action, &f.source, &f.target, 0, 0,
+                                       resolution) == 105);
+  CHECK(b::LiveCalculateSpellHealing(&f.action, &f.source, &f.target, 0, 0,
+                                     resolution) == 105);
 }
 TEST_CASE(
     "Original healing definitions select only supported authored affinities",
@@ -524,6 +525,7 @@ TEST_CASE("Spell and healing guard used encoded affinity and type slots",
 TEST_CASE(
     "Authored healing actions run through live checked drawn and undrawn paths",
     "[damage-calculations][F00421]") {
+  VS::Battle::ResolutionContext resolution{};
   LiveFixture f;
   const auto image = Module("SLUS_010.40");
   const auto index = GENERATE(65, 96);
@@ -533,15 +535,16 @@ TEST_CASE(
               image.data() + kActionOffset + index * sizeof(f.action),
               sizeof(f.action));
   const auto expected = 100 + 10 * f.action.hits[0].stat_factor;
-  CHECK(b::LiveCalculateSpellHealing(&f.action, &f.source, &f.target, 0, 0) ==
-        expected);
+  CHECK(b::LiveCalculateSpellHealing(&f.action, &f.source, &f.target, 0, 0,
+                                     resolution) == expected);
   f.actors.at(0).weapon_drawn = 1;
-  CHECK(b::LiveCalculateSpellHealing(&f.action, &f.source, &f.target, 0, 0) ==
-        expected);
+  CHECK(b::LiveCalculateSpellHealing(&f.action, &f.source, &f.target, 0, 0,
+                                     resolution) == expected);
 }
 TEST_CASE(
     "Original D5 module addresses relocate to exact short callback bindings",
     "[damage-calculations][F00410][F00411][F00421][F00433]") {
+  b::ResolutionContext resolution{};
   LiveFixture f;
   const auto image = Module("BATTLE/BATTLE.PRG");
   const auto tables = VS::Content::ModulePointerTables();
@@ -556,7 +559,7 @@ TEST_CASE(
       b::LiveCalculateSpellHealing, b::LivePhysicalDamageWithDebuffs};
   for (const auto callback : callbacks) {
     CHECK(std::ranges::count(VS::Battle::statCalculators, callback) == 1);
-    CHECK(callback(&f.action, &f.source, &f.target, 0, 0) == 100);
+    CHECK(callback(&f.action, &f.source, &f.target, 0, 0, resolution) == 100);
   }
   CHECK(VS::Content::ResolveModuleAddress(symbols, "BATTLE/BATTLE.PRG",
                                           0x80081148) ==

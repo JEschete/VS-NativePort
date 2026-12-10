@@ -284,13 +284,13 @@ struct AbilityHit {
 };
 
 struct AbilityEffectFixture : AbilityFixture {
+  VS::Battle::ResolutionContext resolution{};
   decltype(VS::Battle::statCalculators) saved_calculators =
       VS::Battle::statCalculators;
   decltype(VS::Battle::limbArmorDpLoss) saved_limb_damage =
       VS::Battle::limbArmorDpLoss;
   std::array<VS::Battle::Ai::ActorAiState*, 2> saved_ai{
       VS::Battle::Ai::actorAiStates[0], VS::Battle::Ai::actorAiStates[1]};
-  std::uint32_t saved_last_value = VS::Battle::lastActionStatValue;
   int saved_critical = VS::Battle::criticalHitOccurred;
   VS::Battle::Ai::ActorAiState ai[2]{};
   VS::Battle::HitResult source{};
@@ -346,7 +346,6 @@ struct AbilityEffectFixture : AbilityFixture {
               VS::Battle::statCalculators.begin());
     std::copy(saved_limb_damage.begin(), saved_limb_damage.end(),
               VS::Battle::limbArmorDpLoss.begin());
-    VS::Battle::lastActionStatValue = saved_last_value;
     VS::Battle::criticalHitOccurred = saved_critical;
     for (int index = 0; index < 2; ++index) {
       VS::Battle::Ai::actorAiStates[index] = saved_ai[index];
@@ -379,7 +378,7 @@ struct AbilityEffectFixture : AbilityFixture {
     definition.hits[hit].stat_calculator_id = contract.calculator;
     definition.hits[hit].stat_factor = contract.factor;
     contract.apply(&definition, &source, contract.self ? &source : &target, hit,
-                   0);
+                   0, resolution);
   }
 
   void Commit() {
@@ -423,8 +422,6 @@ struct ArtResolutionFixture : AbilityEffectFixture {
       VS::Battle::attackPrerequisiteFunctions;
   decltype(VS::Battle::actionEffectMediators) saved_effects =
       VS::Battle::actionEffectMediators;
-  std::uint32_t saved_previous_hit = VS::Battle::previousHitResult;
-  std::uint32_t saved_prerequisite_result = VS::Battle::hitPrerequisiteResult;
 
   ArtResolutionFixture() {
     // BATTLE.PRG dispatch tables at file 0x7FA34, 0x7FA54 and 0x7FB78.
@@ -456,8 +453,6 @@ struct ArtResolutionFixture : AbilityEffectFixture {
               VS::Battle::attackPrerequisiteFunctions.begin());
     std::copy(saved_effects.begin(), saved_effects.end(),
               VS::Battle::actionEffectMediators.begin());
-    VS::Battle::previousHitResult = saved_previous_hit;
-    VS::Battle::hitPrerequisiteResult = saved_prerequisite_result;
   }
 
   ActionRequestRecord Resolve(int id) {
@@ -1517,7 +1512,7 @@ struct BreakArtKillFixture : AbilityUnlockFixture {
     VS::Battle::actionDefinitions[160].type = kActionTypeItem;
     VS::Battle::actionEffectMediators[0] =
         [](ActionDefinition*, VS::Battle::HitResult*, VS::Battle::HitResult*,
-           int, int) {};
+           int, int, VS::Battle::ResolutionContext&) {};
   }
 
   ~BreakArtKillFixture() {
@@ -1571,8 +1566,10 @@ struct BreakArtKillFixture : AbilityUnlockFixture {
   }
 
   void Resolve() {
+    VS::Battle::ResolutionContext resolution{};
     VS::Battle::ApplyLiveActionHitEffect(
-        &VS::Battle::actionDefinitions[action_id], &source, &target, apply, 0);
+        &VS::Battle::actionDefinitions[action_id], &source, &target, apply, 0,
+        resolution);
   }
 };
 
@@ -2369,7 +2366,7 @@ TEST_CASE("MP damage abilities cannot drain more MP than the target has",
       {id == 24 ? 4 : 11, id == 24 ? 3 : 2, VS::Battle::QueueLiveMpDrain});
   const int damage = std::min(mp, id == 24 ? 32 : 42);
   CHECK(fixture.target.target.mp == damage);
-  CHECK(VS::Battle::lastActionStatValue == static_cast<std::uint32_t>(damage));
+  CHECK(fixture.resolution.last_value == static_cast<std::uint32_t>(damage));
   fixture.Commit();
   fixture.CheckResources(600, 100, 800, mp - damage);
 }

@@ -234,16 +234,12 @@ class LiveWorld final : public ActionPreviewWorld {
                ? std::optional{std::bit_cast<ActionPoint>(impact)}
                : std::nullopt;
   }
-  void ResetHitState() override {
-    VS::Battle::lastActionStatValue = 0;
-    VS::Battle::previousHitResult = 0;
-    VS::Battle::hitPrerequisiteResult = 0;
-  }
+  void ResetHitState() override { resolution_ = {}; }
   void Prerequisite(std::uint32_t value) override {
-    VS::Battle::hitPrerequisiteResult = value;
+    resolution_.prerequisite = value;
   }
   void PreviousHit(std::uint32_t value) override {
-    VS::Battle::previousHitResult = value;
+    resolution_.previous = value;
   }
   std::optional<std::uint32_t> QueueIndex() override {
     if (frame_ != nullptr) {
@@ -266,15 +262,16 @@ class LiveWorld final : public ActionPreviewWorld {
                      ActionHit& target, int hit, int execute) override {
     Callback callback(*this);
     auto& owner = static_cast<LiveDefinition&>(definition);
-    return static_cast<std::uint32_t>(LiveRollActionHit(
-        &owner.definition, LiveHit(source), LiveHit(target), hit, execute));
+    return static_cast<std::uint32_t>(
+        LiveRollActionHit(&owner.definition, LiveHit(source), LiveHit(target),
+                          hit, execute, resolution_));
   }
   void Effect(ResolutionDefinition& definition, ActionHit& source,
               ActionHit& target, int execute, int hit) override {
     Callback callback(*this);
     auto& owner = static_cast<LiveDefinition&>(definition);
     ApplyLiveActionHitEffect(&owner.definition, LiveHit(source),
-                             LiveHit(target), execute, hit);
+                             LiveHit(target), execute, hit, resolution_);
   }
   void Injuries(ActionHit& target) override {
     Callback callback(*this);
@@ -399,6 +396,7 @@ class LiveWorld final : public ActionPreviewWorld {
   ActionRequestRecord* live_result_{};
   ActionRequestRecord* live_source_{};
   const VS::Battle::Ai::FrameContext* frame_{};
+  ResolutionContext resolution_{};
   std::array<std::optional<LiveDefinition>,
              std::size(VS::Battle::actionDefinitions)>
       definitions_{};

@@ -2,6 +2,8 @@
 
 #include <cstdint>
 
+#include "Battle/ResolutionContext.hpp"
+
 namespace VS::Battle {
 
 struct ActionDefinition;
@@ -22,11 +24,13 @@ void LiveDistributeLimbRecovery(VS::Battle::ActionDefinition* action,
                                 std::int16_t amount);
 std::int16_t LiveLastActionStatValue(VS::Battle::ActionDefinition*,
                                      VS::Battle::HitResult*,
-                                     VS::Battle::HitResult*, int, int);
-std::int16_t LiveScaleLastActionStatValue(VS::Battle::ActionDefinition*,
-                                          VS::Battle::HitResult*,
-                                          VS::Battle::HitResult*, int, int);
+                                     VS::Battle::HitResult*, int, int,
+                                     VS::Battle::ResolutionContext& resolution);
+std::int16_t LiveScaleLastActionStatValue(
+    VS::Battle::ActionDefinition*, VS::Battle::HitResult*,
+    VS::Battle::HitResult*, int, int,
+    VS::Battle::ResolutionContext& resolution);
 std::int16_t LiveTargetRisk(VS::Battle::ActionDefinition*,
                             VS::Battle::HitResult*, VS::Battle::HitResult*, int,
-                            int);
+                            int, VS::Battle::ResolutionContext& resolution);
 }  // namespace VS::Battle

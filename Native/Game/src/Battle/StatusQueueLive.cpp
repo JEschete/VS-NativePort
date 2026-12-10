@@ -112,148 +112,179 @@ int QueueLiveStatusRemovalMask(int status_id, VS::Battle::HitResult* target) {
 }
 
 void QueueLiveStrengthDown(ActionDefinition*, VS::Battle::HitResult*,
-                           VS::Battle::HitResult* target, int, int) {
+                           VS::Battle::HitResult* target, int, int,
+                           VS::Battle::ResolutionContext&) {
   QueueHandler(target, QueueStrengthDown);
 }
 void QueueLiveIntelligenceDown(ActionDefinition*, VS::Battle::HitResult*,
-                               VS::Battle::HitResult* target, int, int) {
+                               VS::Battle::HitResult* target, int, int,
+                               VS::Battle::ResolutionContext&) {
   QueueHandler(target, QueueIntelligenceDown);
 }
 void QueueLiveAgilityDown(ActionDefinition*, VS::Battle::HitResult*,
-                          VS::Battle::HitResult* target, int, int) {
+                          VS::Battle::HitResult* target, int, int,
+                          VS::Battle::ResolutionContext&) {
   QueueHandler(target, QueueAgilityDown);
 }
 void QueueLiveEquipmentDown(ActionDefinition*, VS::Battle::HitResult*,
-                            VS::Battle::HitResult* target, int, int) {
+                            VS::Battle::HitResult* target, int, int,
+                            VS::Battle::ResolutionContext&) {
   QueueHandler(target, QueueEquipmentDown);
 }
 void QueueLiveHalfMovement(ActionDefinition*, VS::Battle::HitResult*,
-                           VS::Battle::HitResult* target, int, int) {
+                           VS::Battle::HitResult* target, int, int,
+                           VS::Battle::ResolutionContext&) {
   QueueHandler(target, QueueHalfMovement);
 }
 void QueueLiveStrengthUp(ActionDefinition*, VS::Battle::HitResult*,
-                         VS::Battle::HitResult* target, int, int) {
+                         VS::Battle::HitResult* target, int, int,
+                         VS::Battle::ResolutionContext&) {
   QueueHandler(target, QueueStrengthUp);
 }
 
 // decomp: func_80083B78 (src/BATTLE/BATTLE.PRG/146C.c:12233).
 void QueueLiveIntelligenceUp(ActionDefinition*, VS::Battle::HitResult*,
-                             VS::Battle::HitResult* target, int, int) {
+                             VS::Battle::HitResult* target, int, int,
+                             VS::Battle::ResolutionContext&) {
   QueueHandler(target, QueueIntelligenceUp);
 }
 // decomp: func_80083BC8 (src/BATTLE/BATTLE.PRG/146C.c:12241).
 void QueueLiveAgilityUp(ActionDefinition*, VS::Battle::HitResult*,
-                        VS::Battle::HitResult* target, int, int) {
+                        VS::Battle::HitResult* target, int, int,
+                        VS::Battle::ResolutionContext&) {
   QueueHandler(target, QueueAgilityUp);
 }
 // decomp: func_80083C18 (src/BATTLE/BATTLE.PRG/146C.c:12249).
 void QueueLiveEquipmentUp(ActionDefinition*, VS::Battle::HitResult*,
-                          VS::Battle::HitResult* target, int, int) {
+                          VS::Battle::HitResult* target, int, int,
+                          VS::Battle::ResolutionContext&) {
   QueueHandler(target, QueueEquipmentUp);
 }
 // decomp: func_80083C68 (src/BATTLE/BATTLE.PRG/146C.c:12257).
 void QueueLiveQuicken(ActionDefinition*, VS::Battle::HitResult*,
-                      VS::Battle::HitResult* target, int, int) {
+                      VS::Battle::HitResult* target, int, int,
+                      VS::Battle::ResolutionContext&) {
   QueueHandler(target, QueueQuicken);
 }
 // decomp: func_80083CB8 (src/BATTLE/BATTLE.PRG/146C.c:12265).
 void QueueLiveSilence(ActionDefinition*, VS::Battle::HitResult*,
-                      VS::Battle::HitResult* target, int, int) {
+                      VS::Battle::HitResult* target, int, int,
+                      VS::Battle::ResolutionContext&) {
   QueueHandler(target, QueueSilence);
 }
 // decomp: func_80083D08 (src/BATTLE/BATTLE.PRG/146C.c:12273).
 void QueueLiveMagicWard(ActionDefinition*, VS::Battle::HitResult*,
-                        VS::Battle::HitResult* target, int, int) {
+                        VS::Battle::HitResult* target, int, int,
+                        VS::Battle::ResolutionContext&) {
   ApplyHandler(target, QueueMagicWard);
 }
 // decomp: func_80083D2C (src/BATTLE/BATTLE.PRG/146C.c:12279).
 void QueueLiveRegeneration(ActionDefinition*, VS::Battle::HitResult*,
-                           VS::Battle::HitResult* target, int, int) {
+                           VS::Battle::HitResult* target, int, int,
+                           VS::Battle::ResolutionContext&) {
   QueueHandler(target, QueueRegeneration);
 }
 // decomp: func_80083D7C (src/BATTLE/BATTLE.PRG/146C.c:12287).
 void QueueLiveBanish(ActionDefinition*, VS::Battle::HitResult*,
-                     VS::Battle::HitResult* target, int, int execute_action) {
+                     VS::Battle::HitResult* target, int, int execute_action,
+                     VS::Battle::ResolutionContext&) {
   const auto outcome = ApplyHandler(target, QueueBanish, execute_action != 0);
   if (outcome.analyze_requested) {
     StatsOf(HitOf(target)).is_analyzed = 1;
   }
 }
 void QueueLiveParalysis(ActionDefinition*, VS::Battle::HitResult*,
-                        VS::Battle::HitResult* target, int, int) {
+                        VS::Battle::HitResult* target, int, int,
+                        VS::Battle::ResolutionContext&) {
   QueueHandler(target, QueueParalysis);
 }
 void QueueLivePoison(ActionDefinition*, VS::Battle::HitResult*,
-                     VS::Battle::HitResult* target, int, int) {
+                     VS::Battle::HitResult* target, int, int,
+                     VS::Battle::ResolutionContext&) {
   QueueHandler(target, QueuePoison);
 }
 void QueueLiveNumbness(ActionDefinition*, VS::Battle::HitResult*,
-                       VS::Battle::HitResult* target, int, int) {
+                       VS::Battle::HitResult* target, int, int,
+                       VS::Battle::ResolutionContext&) {
   QueueHandler(target, QueueNumbness);
 }
 void QueueLiveCurse(ActionDefinition*, VS::Battle::HitResult*,
-                    VS::Battle::HitResult* target, int, int) {
+                    VS::Battle::HitResult* target, int, int,
+                    VS::Battle::ResolutionContext&) {
   QueueHandler(target, QueueCurse);
 }
 void QueueLiveAirAttackUp(ActionDefinition*, VS::Battle::HitResult*,
-                          VS::Battle::HitResult* target, int, int) {
+                          VS::Battle::HitResult* target, int, int,
+                          VS::Battle::ResolutionContext&) {
   ApplyHandler(target, QueueAirAttackUp);
 }
 void QueueLiveFireAttackUp(ActionDefinition*, VS::Battle::HitResult*,
-                           VS::Battle::HitResult* target, int, int) {
+                           VS::Battle::HitResult* target, int, int,
+                           VS::Battle::ResolutionContext&) {
   ApplyHandler(target, QueueFireAttackUp);
 }
 void QueueLiveEarthAttackUp(ActionDefinition*, VS::Battle::HitResult*,
-                            VS::Battle::HitResult* target, int, int) {
+                            VS::Battle::HitResult* target, int, int,
+                            VS::Battle::ResolutionContext&) {
   ApplyHandler(target, QueueEarthAttackUp);
 }
 void QueueLiveWaterAttackUp(ActionDefinition*, VS::Battle::HitResult*,
-                            VS::Battle::HitResult* target, int, int) {
+                            VS::Battle::HitResult* target, int, int,
+                            VS::Battle::ResolutionContext&) {
   ApplyHandler(target, QueueWaterAttackUp);
 }
 // decomp: func_80083FBC (src/BATTLE/BATTLE.PRG/146C.c:12352).
 void QueueLiveAirDefenseUp(ActionDefinition*, VS::Battle::HitResult*,
-                           VS::Battle::HitResult* target, int, int) {
+                           VS::Battle::HitResult* target, int, int,
+                           VS::Battle::ResolutionContext&) {
   ApplyHandler(target, QueueAirDefenseUp);
 }
 // decomp: func_80083FE0 (src/BATTLE/BATTLE.PRG/146C.c:12358).
 void QueueLiveFireDefenseUp(ActionDefinition*, VS::Battle::HitResult*,
-                            VS::Battle::HitResult* target, int, int) {
+                            VS::Battle::HitResult* target, int, int,
+                            VS::Battle::ResolutionContext&) {
   ApplyHandler(target, QueueFireDefenseUp);
 }
 // decomp: func_80084004 (src/BATTLE/BATTLE.PRG/146C.c:12364).
 void QueueLiveEarthDefenseUp(ActionDefinition*, VS::Battle::HitResult*,
-                             VS::Battle::HitResult* target, int, int) {
+                             VS::Battle::HitResult* target, int, int,
+                             VS::Battle::ResolutionContext&) {
   ApplyHandler(target, QueueEarthDefenseUp);
 }
 // decomp: func_80084028 (src/BATTLE/BATTLE.PRG/146C.c:12370).
 void QueueLiveWaterDefenseUp(ActionDefinition*, VS::Battle::HitResult*,
-                             VS::Battle::HitResult* target, int, int) {
+                             VS::Battle::HitResult* target, int, int,
+                             VS::Battle::ResolutionContext&) {
   ApplyHandler(target, QueueWaterDefenseUp);
 }
 // decomp: func_8008404C (src/BATTLE/BATTLE.PRG/146C.c:12376).
 void QueueLiveParalysisCure(ActionDefinition*, VS::Battle::HitResult*,
-                            VS::Battle::HitResult* target, int, int) {
+                            VS::Battle::HitResult* target, int, int,
+                            VS::Battle::ResolutionContext&) {
   QueueHandler(target, QueueParalysisCure);
 }
 // decomp: func_8008409C (src/BATTLE/BATTLE.PRG/146C.c:12384).
 void QueueLivePoisonCure(ActionDefinition*, VS::Battle::HitResult*,
-                         VS::Battle::HitResult* target, int, int) {
+                         VS::Battle::HitResult* target, int, int,
+                         VS::Battle::ResolutionContext&) {
   QueueHandler(target, QueuePoisonCure);
 }
 // decomp: func_800840EC (src/BATTLE/BATTLE.PRG/146C.c:12392).
 void QueueLiveCurseCure(ActionDefinition*, VS::Battle::HitResult*,
-                        VS::Battle::HitResult* target, int, int) {
+                        VS::Battle::HitResult* target, int, int,
+                        VS::Battle::ResolutionContext&) {
   QueueHandler(target, QueueCurseCure);
 }
 // decomp: func_8008413C (src/BATTLE/BATTLE.PRG/146C.c:12400).
 void QueueLiveNumbnessCure(ActionDefinition*, VS::Battle::HitResult*,
-                           VS::Battle::HitResult* target, int, int) {
+                           VS::Battle::HitResult* target, int, int,
+                           VS::Battle::ResolutionContext&) {
   QueueHandler(target, QueueNumbnessCure);
 }
 // decomp: func_8008418C (src/BATTLE/BATTLE.PRG/146C.c:12408).
 void QueueLiveDispel(ActionDefinition*, VS::Battle::HitResult*,
-                     VS::Battle::HitResult* target, int, int) {
+                     VS::Battle::HitResult* target, int, int,
+                     VS::Battle::ResolutionContext&) {
   auto& hit = HitOf(target);
   auto queued = Load(hit);
   QueueDispel(std::bit_cast<std::uint32_t>(StatsOf(hit).statuses), queued);
@@ -262,7 +293,8 @@ void QueueLiveDispel(ActionDefinition*, VS::Battle::HitResult*,
 
 // decomp: func_800841C8 (src/BATTLE/BATTLE.PRG/146C.c:12415).
 void QueueLiveNegativeStatusCure(ActionDefinition*, VS::Battle::HitResult*,
-                                 VS::Battle::HitResult* target, int, int) {
+                                 VS::Battle::HitResult* target, int, int,
+                                 VS::Battle::ResolutionContext&) {
   auto& hit = HitOf(target);
   auto queued = Load(hit);
   QueueNegativeStatusCure(std::bit_cast<std::uint32_t>(StatsOf(hit).statuses),

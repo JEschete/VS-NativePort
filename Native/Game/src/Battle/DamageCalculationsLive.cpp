@@ -164,7 +164,8 @@ std::int16_t LiveCalculatePhysicalHitDamage(ActionDefinition* action,
                                             VS::Battle::HitResult* source,
                                             VS::Battle::HitResult* target,
                                             int hit, int random,
-                                            int apply_statuses) {
+                                            int apply_statuses,
+                                            VS::Battle::ResolutionContext&) {
   LiveDamageWorld world(action, target);
   const auto from = Target(source), to = Target(target);
   return Checked(CalculatePhysicalHitDamage(
@@ -177,7 +178,8 @@ std::int16_t LiveCalculatePhysicalHitDamage(ActionDefinition* action,
 std::int16_t LivePhysicalDamageWithoutDebuffs(ActionDefinition* action,
                                               VS::Battle::HitResult* source,
                                               VS::Battle::HitResult* target,
-                                              int hit, int random) {
+                                              int hit, int random,
+                                              VS::Battle::ResolutionContext&) {
   return Calculate(PhysicalDamageWithoutDebuffs, action, source, target, hit,
                    random);
 }
@@ -186,7 +188,8 @@ std::int16_t LivePhysicalDamageWithoutDebuffs(ActionDefinition* action,
 std::int16_t LiveCalculateSpellHitDamage(ActionDefinition* action,
                                          VS::Battle::HitResult* source,
                                          VS::Battle::HitResult* target, int hit,
-                                         int random) {
+                                         int random,
+                                         VS::Battle::ResolutionContext&) {
   return Calculate(CalculateSpellHitDamage, action, source, target, hit,
                    random);
 }
@@ -195,7 +198,8 @@ std::int16_t LiveCalculateSpellHitDamage(ActionDefinition* action,
 std::int16_t LiveCalculateSpellHealing(ActionDefinition* action,
                                        VS::Battle::HitResult* source,
                                        VS::Battle::HitResult* target, int hit,
-                                       int random) {
+                                       int random,
+                                       VS::Battle::ResolutionContext&) {
   return Calculate(CalculateSpellHealing, action, source, target, hit, random);
 }
 // decomp: getPhysicalAttackDamageWithStatusModifiers
@@ -204,7 +208,8 @@ std::int16_t LiveCalculateSpellHealing(ActionDefinition* action,
 std::int16_t LivePhysicalDamageWithDebuffs(ActionDefinition* action,
                                            VS::Battle::HitResult* source,
                                            VS::Battle::HitResult* target,
-                                           int hit, int random) {
+                                           int hit, int random,
+                                           VS::Battle::ResolutionContext&) {
   return Calculate(PhysicalDamageWithDebuffs, action, source, target, hit,
                    random);
 }

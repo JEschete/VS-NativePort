@@ -1,12 +1,13 @@
 #pragma once
 // Action resolution's shared state: a hit's target word, the limb injury
-// statuses, the action effect mediator table and the hit results the
-// prerequisite and previous-hit checks keep. ActionResolution.cpp defines the
-// globals; the module image fills the tables at start-up.
+// statuses and the action effect mediator table. ActionResolution.cpp defines
+// the tables; the module image fills them at start-up.
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
+
+#include "Battle/ResolutionContext.hpp"
 
 namespace VS::Battle {
 
@@ -30,7 +31,7 @@ static_assert(sizeof(HitTargetWord) == kHitTargetWordBytes,
 // The table's entries return void, as upstream declares it, even where the
 // decomp's handlers declare int; a promoted mediator must match this type.
 using ActionEffectMediator = void (*)(VS::Battle::ActionDefinition*, HitResult*,
-                                      HitResult*, int, int);
+                                      HitResult*, int, int, ResolutionContext&);
 
 inline constexpr std::size_t kLimbInjuryStatusBytes = 20;
 inline constexpr std::size_t kActionEffectMediatorCount = 70;
@@ -47,9 +48,4 @@ extern std::array<std::uint8_t, kLimbInjuryStatusBytes> limbInjuryStatusIds;
 // decomp: _actionEffectMediators, upstream actionEffectMediators
 // (src/BATTLE/BATTLE.PRG/146C.c:302)
 extern ActionEffectMediatorTable actionEffectMediators;
-// decomp: D_800F1A00 (src/BATTLE/BATTLE.PRG/146C.c:338)
-extern std::uint32_t hitPrerequisiteResult;
-// decomp: D_800F1A04 (src/BATTLE/BATTLE.PRG/146C.c:339)
-extern std::uint32_t previousHitResult;
-
 }  // namespace VS::Battle

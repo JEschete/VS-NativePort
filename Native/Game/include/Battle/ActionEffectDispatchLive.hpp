@@ -1,4 +1,6 @@
 #pragma once
+
+#include "Battle/ResolutionContext.hpp"
 // Hand-maintained (tools/port/owned.csv).
 namespace VS::Battle {
 
@@ -11,5 +13,6 @@ void DeriveLiveLimbInjuryStatuses(VS::Battle::HitResult* hit);
 void ApplyLiveActionHitEffect(VS::Battle::ActionDefinition* action,
                               VS::Battle::HitResult* source,
                               VS::Battle::HitResult* target, int execute,
-                              int hit);
+                              int hit,
+                              VS::Battle::ResolutionContext& resolution);
 }  // namespace VS::Battle

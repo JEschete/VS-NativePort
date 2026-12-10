@@ -3,60 +3,60 @@
 ## Current state
 
 Branch: `work/shp-production`. It is intentionally unmerged; the owner will
-authorize merging separately. CI-verified baseline:
-`7a0a713f287d7727d85776e537ff7353bb1871a1`.
+authorize merging separately. CI-verified revision:
+`24698ca16c11457c23b1dc037f6b5bb75f2845b2`.
+
+Boot/title flags are session-owned and clear-save offers own immutable
+committed inputs. [#557](https://github.com/JEschete/VS-NativePort/issues/557#issuecomment-7576575387)
+is verified and closed. Its shared text-reader quality repair
+[#597](https://github.com/JEschete/VS-NativePort/issues/597#issuecomment-7576572651)
+and ending replay maintenance
+[#598](https://github.com/JEschete/VS-NativePort/issues/598#issuecomment-7576572606)
+are also closed.
 
 The adopted room-spawning path resolves typed archetype bodies, catalog-selected
 secondary geometry, texture sources, equipment and animation banks without
 rebuilding a ZUD. See the
 [#203 checkpoint](https://github.com/JEschete/VS-NativePort/issues/203#issuecomment-7571145819).
-
-The encounter projection cache is published and CI-verified; see the
-[#562 checkpoint](https://github.com/JEschete/VS-NativePort/issues/562#issuecomment-7574513949).
-Warm startup meets the requested stage budgets. First use or changed inputs
-still require full decoding. Static exports are preserved; manifests retain
-truthful revision/worktree provenance.
-
-Failed weapon attachments now remain absent typed indices, with one refusal
-at load completion and the existing valid-root behavior preserved. See the
-[#566 checkpoint](https://github.com/JEschete/VS-NativePort/issues/566#issuecomment-7574971775).
+The encounter projection cache and absent weapon-attachment state are published;
+their remaining acceptance limits are below.
 
 ## Work in progress
 
-[#557](https://github.com/JEschete/VS-NativePort/issues/557) moves boot/title flags
-into the session owner and gives clear-save offers immutable committed inputs.
-The obsolete SLUS bindings and saved stack-pointer storage are removed.
-Persistent state, score and entry records remain bridged for other consumers.
-The local controller replay matrix is verified; publication/CI gates remain
-before closure.
+[#541](https://github.com/JEschete/VS-NativePort/issues/541): hit/stat/effect
+dispatch now passes resolution-owned scratch and no longer exports the three
+shared values. The isolation regression exercises a nested compatibility
+preview during an active stat calculation. This first slice is locally verified
+and pending exact-revision CI. Selected-action inputs and preview stats still
+use live bindings; neither gate is claimed complete.
 
-The full quality scope exposed duplicated room/zone text reads
-([#597](https://github.com/JEschete/VS-NativePort/issues/597)); the ending helper
-still expected retired MPD reads
-([#598](https://github.com/JEschete/VS-NativePort/issues/598)).
-Their narrow repairs accompany this verification, without weakening checks.
-
-The separate `easy/closures` branch contains #558 and is not an ancestor here.
-This branch's Continue picker still opens on slot 1, so its ending route still
-needs Down. Reconcile that route when the owner authorizes integration; do not
-silently merge the branches.
+The [#556 assessment](https://github.com/JEschete/VS-NativePort/issues/556#issuecomment-7576637792)
+found that `FrameDrawList` still depends on ordering-table links and `PageSpace`.
+Using that bridge alone cannot satisfy the ending/title retirement gate; a
+native render-target/material submission path is prerequisite work.
 
 ## Next step
 
-Publish the scoped fixes after their remaining checks and confirm exact-head
-CI. Continue maintained-code work, assessing
-[#556](https://github.com/JEschete/VS-NativePort/issues/556)'s typed ending/title
-rendering before the broader equipment adoption handoff
-[#204](https://github.com/JEschete/VS-NativePort/issues/204).
+Publish the verified scratch slice, then capture selected-action inputs and bind
+preview actors to owned stats. Preserve explicit carry-over and frame captures.
+#541 closure requires its full Debug/Release regression and full-prologue combat
+evidence, not just scratch ownership.
+
+The separate `easy/closures` branch contains #558 and is not an ancestor here.
+This branch's Continue picker starts on slot 1, so its ending route retains
+Down. Reconcile the route only when integration is authorized.
 
 ## Open limits
 
-- #566 still needs matched-state MAP172 visibility/transform evidence. The
-  attachment-state repair does not establish the correct cutscene shot.
-- #562 stays open for cold rebuild cost and literal whole-manifest equality.
+- [#566](https://github.com/JEschete/VS-NativePort/issues/566#issuecomment-7574971775)
+  still needs matched-state MAP172 visibility/transform evidence. Its typed
+  attachment-state repair does not establish the correct shot.
+- [#562](https://github.com/JEschete/VS-NativePort/issues/562#issuecomment-7574513949)
+  stays open for cold rebuild cost and literal whole-manifest equality.
 - #203 remains open for semantic authoring, native edits beyond legacy limits,
   reference poses/attachments/targeting/shading, remaining compatibility callers
-  and the shared #205-#207 inspector/playback checkpoint.
+  and the shared #205-#207 inspector/playback checkpoint. #204 remains the next
+  broad equipment adoption handoff.
 - Borrowed textures still name an original numeric source. Secondary geometry
   is catalog-selected, but its compatibility model number is still
   `template.model_id + 1`.
@@ -64,5 +64,5 @@ rendering before the broader equipment adoption handoff
   definitions still encounter inherited live actor field/range limits.
 - Opening data validates the complete enemy graph per process. The CombatLab
   catalog still reads original ZND records as an import source.
-- Event music still resolves through `music_id` and the original wave-bank map;
-  the special-slot resolver still requires loaded module data.
+- Persistent state, score and entry records remain bridged for other consumers;
+  #557 does not complete the unified `GameState` migration.

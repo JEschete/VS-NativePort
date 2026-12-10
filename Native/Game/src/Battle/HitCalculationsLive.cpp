@@ -137,8 +137,12 @@ std::optional<CalculationTarget> ReadTarget(const VS::Battle::HitResult* hit) {
 class LiveCalculationWorld final : public ActionCalculationWorld {
  public:
   LiveCalculationWorld(ActionDefinition* action, VS::Battle::HitResult* source,
-                       VS::Battle::HitResult* target)
-      : action_(action), source_(source), target_(target) {}
+                       VS::Battle::HitResult* target,
+                       ResolutionContext& resolution)
+      : action_(action),
+        source_(source),
+        target_(target),
+        resolution_(resolution) {}
   std::optional<CalculationTarget> Target() override {
     return ReadTarget(target_);
   }
@@ -161,7 +165,8 @@ class LiveCalculationWorld final : public ActionCalculationWorld {
         hitFunctions[selector] == nullptr) {
       return std::nullopt;
     }
-    return hitFunctions[selector](action_, source_, target_, hit, execute);
+    return hitFunctions[selector](action_, source_, target_, hit, execute,
+                                  resolution_);
   }
   std::optional<std::int16_t> StatCalculator(int hit, int execute) override {
     if (!HasHit(hit)) return std::nullopt;
@@ -171,16 +176,14 @@ class LiveCalculationWorld final : public ActionCalculationWorld {
       return std::nullopt;
     }
     return VS::Battle::statCalculators[selector](action_, source_, target_, hit,
-                                                 execute);
+                                                 execute, resolution_);
   }
-  std::uint32_t Prerequisite() override {
-    return VS::Battle::hitPrerequisiteResult;
-  }
+  std::uint32_t Prerequisite() override { return resolution_.prerequisite; }
   void StoreThreshold(std::uint8_t threshold) override {
     target_->target.hit_threshold = threshold;
   }
   void StoreLastValue(std::uint32_t value) override {
-    VS::Battle::lastActionStatValue = value;
+    resolution_.last_value = value;
   }
   std::int32_t RandomBounded(int bound) override {
     return Core::NextLiveRandomBounded(bound);
@@ -194,6 +197,7 @@ class LiveCalculationWorld final : public ActionCalculationWorld {
   ActionDefinition* action_;
   VS::Battle::HitResult* source_;
   VS::Battle::HitResult* target_;
+  ResolutionContext& resolution_;
 };
 }  // namespace
 
@@ -201,7 +205,8 @@ class LiveCalculationWorld final : public ActionCalculationWorld {
 // _getAgilityDifference).
 int LiveAgilityHitChance(ActionDefinition* action,
                          VS::Battle::HitResult* source,
-                         VS::Battle::HitResult* target, int hit, int variance) {
+                         VS::Battle::HitResult* target, int hit, int variance,
+                         VS::Battle::ResolutionContext&) {
   return CalculateAttributes(AgilityHitChance, action, source, target, hit,
                              variance);
 }
@@ -210,7 +215,7 @@ int LiveAgilityHitChance(ActionDefinition* action,
 int LiveIntelligenceHitChance(ActionDefinition* action,
                               VS::Battle::HitResult* source,
                               VS::Battle::HitResult* target, int hit,
-                              int variance) {
+                              int variance, VS::Battle::ResolutionContext&) {
   return CalculateAttributes(IntelligenceHitChance, action, source, target, hit,
                              variance);
 }
@@ -219,39 +224,44 @@ int LiveIntelligenceHitChance(ActionDefinition* action,
 int LiveCostAdjustedAgilityHitChance(ActionDefinition* action,
                                      VS::Battle::HitResult* source,
                                      VS::Battle::HitResult* target, int hit,
-                                     int variance) {
+                                     int variance,
+                                     VS::Battle::ResolutionContext&) {
   return CalculateAttributes(CostAdjustedAgilityHitChance, action, source,
                              target, hit, variance);
 }
 // decomp: doesAttackHit (src/BATTLE/BATTLE.PRG/146C.c:10059; was
 // _doesAttackHit).
 int LiveRollActionHit(ActionDefinition* action, VS::Battle::HitResult* source,
-                      VS::Battle::HitResult* target, int hit, int execute) {
-  LiveCalculationWorld world(action, source, target);
+                      VS::Battle::HitResult* target, int hit, int execute,
+                      VS::Battle::ResolutionContext& resolution) {
+  LiveCalculationWorld world(action, source, target, resolution);
   return Checked(RollActionHit(hit, execute, world));
 }
 // decomp: calculateStatChange (src/BATTLE/BATTLE.PRG/146C.c:12162; was
 // _calculateStatChange).
-std::int16_t LiveCalculateActionStatChange(ActionDefinition* action,
-                                           VS::Battle::HitResult* source,
-                                           VS::Battle::HitResult* target,
-                                           int hit, int execute) {
-  LiveCalculationWorld world(action, source, target);
+std::int16_t LiveCalculateActionStatChange(
+    ActionDefinition* action, VS::Battle::HitResult* source,
+    VS::Battle::HitResult* target, int hit, int execute,
+    VS::Battle::ResolutionContext& resolution) {
+  LiveCalculationWorld world(action, source, target, resolution);
   return Checked(CalculateActionStatChange(hit, execute, world));
 }
 // Retired _invalidHitFunction (146C.c:9860); see #350 routing evidence.
 int RejectLiveHitSelector(ActionDefinition*, VS::Battle::HitResult*,
-                          VS::Battle::HitResult*, int, int) {
+                          VS::Battle::HitResult*, int, int,
+                          VS::Battle::ResolutionContext&) {
   Refuse();
 }
 // Retired _statCalculatorNop (146C.c:11230); see #350 routing evidence.
 std::int16_t RejectLiveStatSelector(ActionDefinition*, VS::Battle::HitResult*,
-                                    VS::Battle::HitResult*, int, int) {
+                                    VS::Battle::HitResult*, int, int,
+                                    VS::Battle::ResolutionContext&) {
   Refuse();
 }
 // Retired func_80083990 (146C.c:12265); effect table has a void contract.
 void RejectLiveEffectSelector(ActionDefinition*, VS::Battle::HitResult*,
-                              VS::Battle::HitResult*, int, int) {
+                              VS::Battle::HitResult*, int, int,
+                              VS::Battle::ResolutionContext&) {
   Refuse();
 }
 static_assert(std::is_same_v<decltype(hitFunctions[0]),

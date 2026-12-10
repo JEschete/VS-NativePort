@@ -107,9 +107,6 @@ struct ActionTraceFixture : SegmentFixture {
   ActionDefinition definition = VS::Battle::actionDefinitions[kAction];
   MATRIX bone_matrix = VS::Actors::boneMatrixScratch;
   VS::Render::ModelScratchpad workspace = *VS::Render::ModelWorkspace();
-  std::uint32_t previous_hit = VS::Battle::previousHitResult;
-  std::uint32_t prerequisite = VS::Battle::hitPrerequisiteResult;
-  std::uint32_t last_stat = VS::Battle::lastActionStatValue;
   ActionState* action_state = VS::Battle::actionState;
   std::unique_ptr<ActionState> owned_state = std::make_unique<ActionState>();
 
@@ -131,9 +128,6 @@ struct ActionTraceFixture : SegmentFixture {
     VS::Battle::actionDefinitions[kAction] = definition;
     VS::Actors::boneMatrixScratch = bone_matrix;
     *VS::Render::ModelWorkspace() = workspace;
-    VS::Battle::previousHitResult = previous_hit;
-    VS::Battle::hitPrerequisiteResult = prerequisite;
-    VS::Battle::lastActionStatValue = last_stat;
     VS::Core::Gte::Reset();
   }
 };

@@ -39,6 +39,8 @@
 #include "Battle/CombatActionLive.hpp"
 #include "Battle/CombatActionSession.hpp"
 #include "Battle/Damage.hpp"
+#include "Battle/DamagePoliciesLive.hpp"
+#include "Battle/HitCalculationsLive.hpp"
 #include "Battle/HitChance.hpp"
 #include "Battle/HitModifiers.hpp"
 #include "Battle/HitModifiersLive.hpp"
@@ -537,9 +539,6 @@ struct PreviewFixture {
   decltype(VS::Battle::actionEffectMediators) saved_effects =
       VS::Battle::actionEffectMediators;
   ActionState* saved_state = VS::Battle::actionState;
-  std::uint32_t saved_last = VS::Battle::lastActionStatValue;
-  std::uint32_t saved_prerequisite = VS::Battle::hitPrerequisiteResult;
-  std::uint32_t saved_previous = VS::Battle::previousHitResult;
   ActionState state{};
   std::array<VS::Battle::Actor, 2> actors{};
   std::array<VS::Battle::ActorStats, 2> stats{};
@@ -569,9 +568,6 @@ struct PreviewFixture {
     std::copy(saved_effects.begin(), saved_effects.end(),
               VS::Battle::actionEffectMediators.begin());
     VS::Battle::actionState = saved_state;
-    VS::Battle::lastActionStatValue = saved_last;
-    VS::Battle::hitPrerequisiteResult = saved_prerequisite;
-    VS::Battle::previousHitResult = saved_previous;
   }
   static std::vector<std::uint8_t> Module(const char* path) {
     std::ifstream stream(path, std::ios::binary);
@@ -611,6 +607,36 @@ struct PreviewFixture {
   }
 };
 }  // namespace
+TEST_CASE("Nested compatibility previews preserve active resolution scratch",
+          "[action-preview][resolution-context][issue-541]") {
+  VS::Battle::ResolutionContext resolution{};
+  PreviewFixture f;
+  f.OriginalDefinitions();
+  f.SelfRoute(23);
+  resolution.last_value = 0xFFFF8000U;
+  resolution.prerequisite = 31;
+  resolution.previous = 91;
+  b::statCalculators[26] =
+      +[](ActionDefinition*, b::HitResult*, b::HitResult*, int, int,
+          b::ResolutionContext& active) -> std::int16_t {
+    ActionRequestRecord output{};
+    REQUIRE(b::PreviewLiveActionAgainstLimb(23, 0, 1, 4, &output) ==
+            0x01000000);
+    CHECK(b::PreviousLiveHitSuccessThreshold(nullptr, nullptr, nullptr, 0, 0,
+                                             active) == 100);
+    return b::LiveLastActionStatValue(nullptr, nullptr, nullptr, 0, 0, active);
+  };
+  ActionDefinition action{};
+  action.hits[0].stat_calculator_id = 26;
+  b::HitResult source{}, target{};
+  target.target.target_actor = 1;
+  CHECK(b::LiveCalculateActionStatChange(&action, &source, &target, 0, 1,
+                                         resolution) == -32768);
+  CHECK(resolution.last_value == 0xFFFF8000U);
+  CHECK(resolution.prerequisite == 31);
+  CHECK(resolution.previous == 91);
+}
+
 TEST_CASE(
     "Original self route previews use limb zero through real chain helper",
     "[action-preview][F00515][F00516][issue-353]") {
@@ -671,7 +697,8 @@ TEST_CASE(
   VS::Battle::hitFunctions[7] = &b::LiveChainHitChance;
   VS::Battle::actionEffectMediators[1] =
       +[](ActionDefinition*, VS::Battle::HitResult*,
-          VS::Battle::HitResult* target, int, int) {
+          VS::Battle::HitResult* target, int, int,
+          VS::Battle::ResolutionContext&) {
         target->target.target_actor = 0;
         target->target.target_limb = 5;
         target->target.hp = 10;
@@ -949,9 +976,6 @@ struct PhysicalFixture {
     b::statCalculators.fill(nullptr);
     b::hitFunctions.fill(nullptr);
     b::actionEffectMediators.fill(nullptr);
-    b::lastActionStatValue = 0xABCDEF01U;
-    b::hitPrerequisiteResult = 31;
-    b::previousHitResult = 91;
     b::criticalHitOccurred = 97;
     b::limbArmorDpLoss.fill(79);
   }
@@ -1171,9 +1195,6 @@ TEST_CASE("Physical rules execute with no live actors state or calculators",
   CHECK(result.hits.front().changes.changes.front().amount > 0);
   CHECK(result.actors.front().damage.risk == 10);
   CHECK(f.actors.front().damage.risk == 0);
-  CHECK(b::lastActionStatValue == 0xABCDEF01U);
-  CHECK(b::hitPrerequisiteResult == 31);
-  CHECK(b::previousHitResult == 91);
   CHECK(b::criticalHitOccurred == 97);
   CHECK(b::limbArmorDpLoss.front() == 79);
 }

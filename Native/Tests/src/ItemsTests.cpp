@@ -2765,16 +2765,19 @@ TEST_CASE("Ashley's live armour and accessory follow the equip rules",
 
 TEST_CASE("The live item recovery reads the action's hit stat factor",
           "[items-slice][items]") {
+  VS::Battle::ResolutionContext resolution{};
   ItemsWarnings warnings;
   ActionDefinition action{};
   action.hits[0].stat_factor = 3;
   action.hits[1].stat_factor = 31;
-  CHECK(items::CalculateLiveItemRecovery(&action, nullptr, nullptr, 0, 0) ==
-        15);
-  CHECK(items::CalculateLiveItemRecovery(&action, nullptr, nullptr, 1, 0) ==
-        155);
-  CHECK(items::CalculateLiveItemRecovery(&action, nullptr, nullptr, 2, 0) == 0);
-  CHECK(items::CalculateLiveItemRecovery(nullptr, nullptr, nullptr, 0, 0) == 0);
+  CHECK(items::CalculateLiveItemRecovery(&action, nullptr, nullptr, 0, 0,
+                                         resolution) == 15);
+  CHECK(items::CalculateLiveItemRecovery(&action, nullptr, nullptr, 1, 0,
+                                         resolution) == 155);
+  CHECK(items::CalculateLiveItemRecovery(&action, nullptr, nullptr, 2, 0,
+                                         resolution) == 0);
+  CHECK(items::CalculateLiveItemRecovery(nullptr, nullptr, nullptr, 0, 0,
+                                         resolution) == 0);
   CHECK(warnings.messages ==
         std::vector<std::string>{
             Refused("CalculateItemRecovery",

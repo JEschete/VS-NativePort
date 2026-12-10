@@ -3654,6 +3654,9 @@
     <ClInclude Include="include\Battle\LearningLive.hpp">
       <Filter>include\Battle</Filter>
     </ClInclude>
+    <ClInclude Include="include\Battle\ResolutionContext.hpp">
+      <Filter>include\Battle</Filter>
+    </ClInclude>
     <ClInclude Include="include\Battle\RewardFlow.hpp">
       <Filter>include\Battle</Filter>
     </ClInclude>

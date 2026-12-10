@@ -113,15 +113,17 @@ std::int16_t DefenseLiveGemHitBonus(ActionDefinition* action,
 
 // decomp: func_8007E97C (src/BATTLE/BATTLE.PRG/146C.c:9855).
 int PreviousLiveHitSuccessThreshold(ActionDefinition*, VS::Battle::HitResult*,
-                                    VS::Battle::HitResult*, int, int) {
+                                    VS::Battle::HitResult*, int, int,
+                                    VS::Battle::ResolutionContext& resolution) {
   return PreviousHitSuccessThreshold(
-      std::bit_cast<std::int32_t>(VS::Battle::previousHitResult));
+      std::bit_cast<std::int32_t>(resolution.previous));
 }
 
 // decomp: getHitGemModifier (src/BATTLE/BATTLE.PRG/146C.c:9861; was
 // _getHitGemModifier).
 int LiveGemHitChance(ActionDefinition* action, VS::Battle::HitResult* source,
-                     VS::Battle::HitResult* target, int hit, int) {
+                     VS::Battle::HitResult* target, int hit, int,
+                     VS::Battle::ResolutionContext&) {
   LiveHitModifierWorld world(action);
   const auto from = ReadHit(source);
   const auto to = ReadHit(target);
@@ -131,7 +133,8 @@ int LiveGemHitChance(ActionDefinition* action, VS::Battle::HitResult* source,
 // decomp: getRiskModifier (src/BATTLE/BATTLE.PRG/146C.c:10031; was
 // _getRiskModifier).
 int LiveRiskHitChance(ActionDefinition*, VS::Battle::HitResult* source,
-                      VS::Battle::HitResult*, int, int) {
+                      VS::Battle::HitResult*, int, int,
+                      VS::Battle::ResolutionContext&) {
   LiveHitModifierWorld world;
   const auto from = ReadHit(source);
   return Checked(RiskHitChance(Pointer(from), world));
@@ -140,7 +143,8 @@ int LiveRiskHitChance(ActionDefinition*, VS::Battle::HitResult* source,
 // decomp: getChainEvasionModifier (src/BATTLE/BATTLE.PRG/146C.c:10042; was
 // _getChainEvasionModifier).
 int LiveChainHitChance(ActionDefinition*, VS::Battle::HitResult*,
-                       VS::Battle::HitResult* target, int, int) {
+                       VS::Battle::HitResult* target, int, int,
+                       VS::Battle::ResolutionContext&) {
   LiveHitModifierWorld world;
   const auto to = ReadHit(target);
   return Checked(ChainHitChance(Pointer(to), world));

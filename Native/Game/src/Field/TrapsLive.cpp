@@ -186,7 +186,7 @@ int RollLiveRiskLockBreak() {
 std::int16_t CalculateLiveTrapPanelDamage(
     ActionDefinition* action, VS::Battle::HitResult* /*attacker_result*/,
     VS::Battle::HitResult* target_result, int hit_index,
-    int add_random_variation) {
+    int add_random_variation, VS::Battle::ResolutionContext&) {
   return RunPanelRule("CalculateTrapPanelDamage", &CalculateTrapPanelDamage,
                       action, target_result, hit_index, add_random_variation);
 }
@@ -194,7 +194,7 @@ std::int16_t CalculateLiveTrapPanelDamage(
 std::int16_t CalculateLiveHealingPanelRecovery(
     ActionDefinition* action, VS::Battle::HitResult* /*attacker_result*/,
     VS::Battle::HitResult* target_result, int hit_index,
-    int add_random_variation) {
+    int add_random_variation, VS::Battle::ResolutionContext&) {
   return RunPanelRule("CalculateHealingPanelRecovery",
                       &CalculateHealingPanelRecovery, action, target_result,
                       hit_index, add_random_variation);

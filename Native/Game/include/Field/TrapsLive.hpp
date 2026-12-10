@@ -1,7 +1,10 @@
 #pragma once
+
 // Hand-maintained (tools/port/owned.csv).
 
 #include <cstdint>
+
+#include "Battle/ResolutionContext.hpp"
 
 namespace VS::Battle {
 
@@ -26,10 +29,10 @@ std::int16_t CalculateLiveTrapPanelDamage(
     VS::Battle::ActionDefinition* action,
     VS::Battle::HitResult* attacker_result,
     VS::Battle::HitResult* target_result, int hit_index,
-    int add_random_variation);
+    int add_random_variation, VS::Battle::ResolutionContext& resolution);
 std::int16_t CalculateLiveHealingPanelRecovery(
     VS::Battle::ActionDefinition* action,
     VS::Battle::HitResult* attacker_result,
     VS::Battle::HitResult* target_result, int hit_index,
-    int add_random_variation);
+    int add_random_variation, VS::Battle::ResolutionContext& resolution);
 }  // namespace VS::Field

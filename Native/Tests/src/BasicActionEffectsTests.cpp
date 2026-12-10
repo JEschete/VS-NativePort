@@ -83,6 +83,7 @@ struct LiveFixture {
 };
 
 void CheckSourceSuccess() {
+  battle::ResolutionContext resolution{};
   LiveFixture fixture;
   std::ranges::fill(VS::Battle::actors, nullptr);
   for (unsigned old = 0; old < 4; ++old) {
@@ -95,7 +96,7 @@ void CheckSourceSuccess() {
         fixture.hit);
     expected.at(7) = (expected.at(7) & ~kSourceMask) | kSourceSuccess;
     battle::MarkLiveSourceActionSuccess(nullptr, &fixture.hit, nullptr,
-                                        kUnusedIndex, -1);
+                                        kUnusedIndex, -1, resolution);
     CHECK(Bytes(fixture.hit) == Bytes(expected));
   }
 }
@@ -177,6 +178,7 @@ TEST_CASE("Instant death queues HP even when exempt or without active statuses",
 
 TEST_CASE("Live instant death preserves all other hit and stats fields",
           "[basic-action-effects][F00470]") {
+  VS::Battle::ResolutionContext resolution{};
   for (const auto identity : {0, 128, 255}) {
     for (const auto hp : {-65537, -1, 0, 32768, 65535, 65536}) {
       LiveFixture fixture;
@@ -198,7 +200,7 @@ TEST_CASE("Live instant death preserves all other hit and stats fields",
         expected.inflict_statuses |= 0x10;
       }
       battle::QueueLiveInstantDeath(nullptr, nullptr, &fixture.hit,
-                                    kUnusedIndex, 0);
+                                    kUnusedIndex, 0, resolution);
       CHECK(Bytes(fixture.hit) == Bytes(expected));
       CHECK(Bytes(fixture.stats) == stats);
     }
@@ -243,6 +245,7 @@ TEST_CASE("Armor wear refuses invalid signed limbs without partial writes",
 
 TEST_CASE("Live armor wear changes only selected DP and its two effect bits",
           "[basic-action-effects][F00471]") {
+  VS::Battle::ResolutionContext resolution{};
   LiveFixture fixture;
   std::ranges::fill(VS::Battle::actors, nullptr);
   fixture.hit.target.target_actor = 255;
@@ -257,7 +260,7 @@ TEST_CASE("Live armor wear changes only selected DP and its two effect bits",
       expected.limbs[limb].effects.armor_dp_change = doubled;
       expected.armor_dp_effect = 1;
       battle::QueueLiveDamageBasedArmorWear(nullptr, nullptr, &fixture.hit,
-                                            kUnusedIndex, -1);
+                                            kUnusedIndex, -1, resolution);
       CHECK(Bytes(fixture.hit) == Bytes(expected));
     }
   }
@@ -320,10 +323,11 @@ struct LiveFlags {
 };
 
 void CheckLiveFlag(Handler handler, int flag) {
+  battle::ResolutionContext resolution{};
   LiveFlags saved;
   for (const auto execute : {0, 1, -1, -2147483647}) {
     VS::State::SetLiveScriptFlag(flag, 0xA5);
-    handler(nullptr, nullptr, nullptr, kUnusedIndex, execute);
+    handler(nullptr, nullptr, nullptr, kUnusedIndex, execute, resolution);
     for (std::size_t index = 0; index < saved.saved.size(); ++index) {
       const auto expected = static_cast<int>(index) == flag
                                 ? (execute != 0 ? 1 : 0xA5)
@@ -391,11 +395,12 @@ Handler Relocated(std::uint32_t address, Handler expected) {
 }
 
 void CheckRelocatedSource(std::uint32_t address) {
+  battle::ResolutionContext resolution{};
   LiveFixture fixture;
   auto expected = fixture.hit;
   expected.source_result = 2;
   Relocated(address, battle::MarkLiveSourceActionSuccess)(
-      nullptr, &fixture.hit, nullptr, kUnusedIndex, 0);
+      nullptr, &fixture.hit, nullptr, kUnusedIndex, 0, resolution);
   CHECK(Bytes(fixture.hit) == Bytes(expected));
 }
 
@@ -414,19 +419,21 @@ TEST_CASE("F00475 original void mediator resolves the shared native alias",
 }
 TEST_CASE("Instant death original void mediator queues rather than kills",
           "[basic-action-effects][F00470]") {
+  battle::ResolutionContext resolution{};
   LiveFixture fixture;
   fixture.stats.current_hp = 997;
   Relocated(0x80084248, battle::QueueLiveInstantDeath)(
-      nullptr, nullptr, &fixture.hit, kUnusedIndex, 0);
+      nullptr, nullptr, &fixture.hit, kUnusedIndex, 0, resolution);
   CHECK(fixture.hit.target.hp == 997);
   CHECK(fixture.stats.current_hp == 997);
 }
 TEST_CASE("Armor wear original void mediator invokes the native policy",
           "[basic-action-effects][F00471]") {
+  battle::ResolutionContext resolution{};
   LiveFixture fixture;
   fixture.hit.target.hp = -7;
   Relocated(0x800842AC, battle::QueueLiveDamageBasedArmorWear)(
-      nullptr, nullptr, &fixture.hit, kUnusedIndex, 0);
+      nullptr, nullptr, &fixture.hit, kUnusedIndex, 0, resolution);
   CHECK(fixture.hit.armor_dp_change == -14);
   CHECK(fixture.hit.limbs[5].effects.armor_dp_change == -14);
 }
@@ -583,6 +590,7 @@ void SetPending(VS::Battle::HitResult& hit, const RandomEffect& effect,
 
 void CheckLiveRandomSample(Handler handler, const RandomEffect& effect,
                            RandomSample sample) {
+  battle::ResolutionContext resolution{};
   constexpr std::array kUnusedValues{0, 1, -1, std::numeric_limits<int>::min(),
                                      std::numeric_limits<int>::max()};
   for (const auto unused : kUnusedValues) {
@@ -598,7 +606,7 @@ void CheckLiveRandomSample(Handler handler, const RandomEffect& effect,
     auto expected_table = std::to_array(VS::Core::randomShuffleTable);
     expected_table.fill(0);
     expected_table.at(0) = expected_bios.Next();
-    handler(nullptr, nullptr, &hit, unused, unused);
+    handler(nullptr, nullptr, &hit, unused, unused, resolution);
     CHECK(Bytes(hit) == Bytes(expected));
     CHECK(VS::Core::BiosRand().State() == expected_bios.State());
     CHECK(VS::Core::randomShuffleIndex == 0);
@@ -851,7 +859,6 @@ struct RecoveryFixture : LiveFixture {
   decltype(VS::Battle::statCalculators) calculators =
       VS::Battle::statCalculators;
   decltype(VS::Battle::limbArmorDpLoss) armor = VS::Battle::limbArmorDpLoss;
-  std::uint32_t last = VS::Battle::lastActionStatValue;
   ActionDefinition input{};
   VS::Battle::ActorStats replacement_stats{};
   VS::Battle::Actor replacement{};
@@ -878,7 +885,6 @@ struct RecoveryFixture : LiveFixture {
   ~RecoveryFixture() {
     activeRecoveryFixture = nullptr;
     VS::Battle::actionState = saved_state;
-    VS::Battle::lastActionStatValue = last;
     std::ranges::copy(definitions, VS::Battle::actionDefinitions.data());
     std::ranges::copy(calculators, VS::Battle::statCalculators.begin());
     std::ranges::copy(armor, VS::Battle::limbArmorDpLoss.begin());
@@ -906,7 +912,7 @@ struct RecoveryFixture : LiveFixture {
 std::int16_t RecoveryCalculator(ActionDefinition* action,
                                 VS::Battle::HitResult* source,
                                 VS::Battle::HitResult* target, int index,
-                                int execute) {
+                                int execute, VS::Battle::ResolutionContext&) {
   auto& fixture = *activeRecoveryFixture;
   ++fixture.calls;
   fixture.arguments_match = action == &fixture.input &&
@@ -922,6 +928,7 @@ std::int16_t RecoveryCalculator(ActionDefinition* action,
 
 void CheckLiveRecoverySample(RecoveryFixture& fixture, Handler handler,
                              std::size_t function, int amount, int pending) {
+  battle::ResolutionContext resolution{};
   fixture.Prepare(function, amount, pending);
   auto expected = fixture.changed;
   expected.target.hp = RecoveryHalf(pending + amount);
@@ -932,13 +939,13 @@ void CheckLiveRecoverySample(RecoveryFixture& fixture, Handler handler,
   expected_armor.at(5) = RecoveryHalf(amount);
   const auto source = Bytes(fixture.source);
   handler(&fixture.input, fixture.expected_source, &fixture.hit, fixture.index,
-          fixture.execute);
+          fixture.execute, resolution);
   CHECK(fixture.arguments_match);
   CHECK(fixture.calls == 1);
   CHECK(Bytes(fixture.hit) == Bytes(expected));
   CHECK(Bytes(fixture.source) == source);
   CHECK(VS::Battle::limbArmorDpLoss == expected_armor);
-  CHECK(VS::Battle::lastActionStatValue ==
+  CHECK(resolution.last_value ==
         static_cast<std::uint32_t>(static_cast<std::int32_t>(fixture.amount)));
   CHECK(fixture.stats.current_hp == 123);
   CHECK(fixture.replacement_stats.current_hp == 321);
@@ -963,6 +970,7 @@ void CheckLiveRecovery(std::size_t function) {
 }
 
 void CheckLiveRecoveryMiss(std::size_t function) {
+  battle::ResolutionContext resolution{.last_value = 91};
   RecoveryFixture fixture;
   VS::Battle::statCalculators[1] = RecoveryCalculator;
   std::ranges::fill(VS::Battle::actors, nullptr);
@@ -973,9 +981,10 @@ void CheckLiveRecoveryMiss(std::size_t function) {
     fixture.state.selection.affinity = static_cast<char>(selected);
     if (RecoveryMatches(function, type, selected)) continue;
     kRecoveryEffects.at(function).live(nullptr, nullptr, nullptr,
-                                       std::numeric_limits<int>::min(), -1);
+                                       std::numeric_limits<int>::min(), -1,
+                                       resolution);
     CHECK(fixture.calls == 0);
-    CHECK(VS::Battle::lastActionStatValue == fixture.last);
+    CHECK(resolution.last_value == 91);
   }
 }
 
@@ -1103,6 +1112,7 @@ TEST_CASE("F00484 dark recovery reads current pending HP and always recovers",
 }
 TEST_CASE("F00485 primary damage mode gates independently of input identity",
           "[damage-recovery][F00485]") {
+  VS::Battle::ResolutionContext resolution{};
   RecoveryFixture fixture;
   for (std::uint8_t mode = 0; mode < 4; ++mode) {
     RecoveryQueue queue;
@@ -1117,7 +1127,7 @@ TEST_CASE("F00485 primary damage mode gates independently of input identity",
       CHECK(queue.target == before);
       fixture.state.selection.primary_target.hp_effect = mode;
       battle::QueueLiveDamageTriggeredRecovery(nullptr, nullptr, nullptr, -99,
-                                               -1);
+                                               -1, resolution);
       CHECK(fixture.calls == 0);
     }
   }
@@ -1175,7 +1185,7 @@ struct DamageFixture : RecoveryFixture {
 std::int16_t DamageCalculator(ActionDefinition* action,
                               VS::Battle::HitResult* source,
                               VS::Battle::HitResult* target, int hit,
-                              int execute) {
+                              int execute, VS::Battle::ResolutionContext&) {
   auto& fixture = *activeDamageFixture;
   ++fixture.calls;
   fixture.arguments_match =
@@ -1191,13 +1201,15 @@ std::int16_t DamageCalculator(ActionDefinition* action,
 }
 TEST_CASE("F00494 caches stats owners but distributes to the current hit actor",
           "[damage-recovery][F00494]") {
+  battle::ResolutionContext resolution{};
   DamageFixture fixture;
   VS::Battle::statCalculators[1] = DamageCalculator;
   VS::Battle::criticalHitOccurred = 123;
   fixture.execute = -1;
   fixture.changed.target.hp = 32767;
   Relocated(0x80084B70, battle::QueueLiveHitDamageAndEquipmentWear)(
-      &fixture.input, &fixture.source, &fixture.hit, 1, fixture.execute);
+      &fixture.input, &fixture.source, &fixture.hit, 1, fixture.execute,
+      resolution);
   CHECK(fixture.arguments_match);
   CHECK(fixture.critical_seen == 0);
   CHECK(fixture.hit.target.hp == RecoveryHalf(32767 + 30));
@@ -1210,6 +1222,7 @@ TEST_CASE("F00494 caches stats owners but distributes to the current hit actor",
 }
 TEST_CASE("F00494 preview removes damage status without consuming equipment",
           "[damage-recovery][F00494]") {
+  VS::Battle::ResolutionContext resolution{};
   DamageFixture fixture;
   VS::Battle::statCalculators[1] = DamageCalculator;
   fixture.execute = 0;
@@ -1218,89 +1231,96 @@ TEST_CASE("F00494 preview removes damage status without consuming equipment",
   fixture.hit.target.target_actor = 40;
   fixture.replacement_stats.statuses = 0x8000;
   battle::QueueLiveHitDamageAndEquipmentWear(&fixture.input, &fixture.source,
-                                             &fixture.hit, 1, 0);
+                                             &fixture.hit, 1, 0, resolution);
   CHECK(fixture.hit.inflict_statuses == 0x8010);
   CHECK(fixture.stats.weapon.current_dp == 100);
   CHECK(fixture.stats.current_hp == 123);
 }
 TEST_CASE("F00494 position damage permits unused null stats owners",
           "[damage-recovery][F00494]") {
+  VS::Battle::ResolutionContext resolution{};
   DamageFixture fixture;
   VS::Battle::statCalculators[1] = DamageCalculator;
   fixture.actor.stats = nullptr;
   fixture.hit.targets_position = 1;
   fixture.changed.targets_position = -1;
   battle::QueueLiveHitDamageAndEquipmentWear(&fixture.input, &fixture.source,
-                                             &fixture.hit, 1, 0);
+                                             &fixture.hit, 1, 0, resolution);
   CHECK(fixture.hit.hp_effect == 3);
   CHECK(fixture.hit.inflict_statuses == 0x10);
   CHECK(fixture.calls == 1);
 }
 TEST_CASE("F00495 caps against current MP of the cached owner without flooring",
           "[damage-recovery][F00495]") {
+  VS::Battle::ResolutionContext resolution{};
   DamageFixture fixture;
   VS::Battle::statCalculators[1] = DamageCalculator;
   fixture.changed.target.mp = -32768;
   Relocated(0x80084CAC, battle::QueueLiveMpDrain)(
-      &fixture.input, &fixture.source, &fixture.hit, 1, 0);
+      &fixture.input, &fixture.source, &fixture.hit, 1, 0, resolution);
   CHECK(fixture.hit.target.mp == 32749);
   CHECK(fixture.hit.mp_effect == 1);
-  CHECK(VS::Battle::lastActionStatValue == static_cast<std::uint32_t>(-19));
+  CHECK(resolution.last_value == static_cast<std::uint32_t>(-19));
   CHECK(fixture.stats.current_mp == -19);
   CHECK(fixture.replacement_stats.current_mp == 0);
 }
 TEST_CASE("F00495 uncapped negative amount leaves the calculator last value",
           "[damage-recovery][F00495]") {
+  VS::Battle::ResolutionContext resolution{};
   DamageFixture fixture;
   VS::Battle::statCalculators[1] = DamageCalculator;
   fixture.amount = -30;
   fixture.changed.target.mp = 7;
-  battle::QueueLiveMpDrain(&fixture.input, &fixture.source, &fixture.hit, 1, 0);
+  battle::QueueLiveMpDrain(&fixture.input, &fixture.source, &fixture.hit, 1, 0,
+                           resolution);
   CHECK(fixture.hit.target.mp == -23);
-  CHECK(VS::Battle::lastActionStatValue == static_cast<std::uint32_t>(-30));
+  CHECK(resolution.last_value == static_cast<std::uint32_t>(-30));
 }
 TEST_CASE(
     "F00496 queues unsigned current weapon PP and preserves no-blade state",
     "[damage-recovery][F00496]") {
+  battle::ResolutionContext resolution{};
   DamageFixture fixture;
   auto handler = Relocated(0x80084D44, battle::QueueLiveWeaponPpDrain);
   const auto before = Bytes(fixture.hit);
-  handler(nullptr, nullptr, &fixture.hit, -99, 0);
+  handler(nullptr, nullptr, &fixture.hit, -99, 0, resolution);
   CHECK(Bytes(fixture.hit) == before);
   fixture.stats.weapon.blade.id = 65535;
   fixture.stats.weapon.current_pp = 65535;
   auto expected = fixture.hit;
   expected.weapon_pp_change = RecoveryHalf(expected.weapon_pp_change - 1);
   expected.weapon_pp_effect = 1;
-  handler(nullptr, nullptr, &fixture.hit, -99, -1);
+  handler(nullptr, nullptr, &fixture.hit, -99, -1, resolution);
   CHECK(Bytes(fixture.hit) == Bytes(expected));
 }
 TEST_CASE(
     "F00497 shield gate permits unused null stats and preserves no shield",
     "[damage-recovery][F00497]") {
+  battle::ResolutionContext resolution{};
   DamageFixture fixture;
   auto handler = Relocated(0x80084DA8, battle::QueueLiveShieldPpDrain);
   const auto before = Bytes(fixture.hit);
   fixture.actor.stats = nullptr;
   for (auto mode : {0U, 2U}) {
     fixture.state.selection.primary_target.hp_effect = mode;
-    handler(nullptr, nullptr, &fixture.hit, -99, 0);
+    handler(nullptr, nullptr, &fixture.hit, -99, 0, resolution);
     CHECK(Bytes(fixture.hit) == before);
   }
   fixture.actor.stats = &fixture.stats;
   fixture.state.selection.primary_target.hp_effect = 3;
-  handler(nullptr, nullptr, &fixture.hit, -99, -1);
+  handler(nullptr, nullptr, &fixture.hit, -99, -1, resolution);
   CHECK(Bytes(fixture.hit) == before);
   fixture.stats.shield.base.id = 1;
   fixture.stats.shield.current_pp = 65535;
   auto expected = fixture.hit;
   expected.shield_pp_change = RecoveryHalf(expected.shield_pp_change - 1);
   expected.shield_pp_effect = 1;
-  handler(nullptr, nullptr, &fixture.hit, -99, 0);
+  handler(nullptr, nullptr, &fixture.hit, -99, 0, resolution);
   CHECK(Bytes(fixture.hit) == Bytes(expected));
 }
 TEST_CASE("F00498 post-calculation position controls real limb recovery",
           "[damage-recovery][F00498]") {
+  battle::ResolutionContext resolution{};
   RecoveryFixture fixture;
   VS::Battle::statCalculators[1] = RecoveryCalculator;
   const auto handler = Relocated(0x80084E28, battle::QueueLiveHpRecovery);
@@ -1309,12 +1329,13 @@ TEST_CASE("F00498 post-calculation position controls real limb recovery",
   fixture.Prepare(8, 0, -1);
   fixture.changed.targets_position = -1;
   const auto limbs = fixture.changed.limbs[5].effects.hp_change;
-  handler(&fixture.input, &fixture.source, &fixture.hit, 0, 0);
+  handler(&fixture.input, &fixture.source, &fixture.hit, 0, 0, resolution);
   CHECK(fixture.hit.limbs[5].effects.hp_change == limbs);
   CHECK(fixture.hit.hp_effect == 2);
 }
 TEST_CASE("F00499 MP recovery wraps current queue and preserves neighbors",
           "[damage-recovery][F00499]") {
+  battle::ResolutionContext resolution{};
   DamageFixture fixture;
   VS::Battle::statCalculators[1] = DamageCalculator;
   fixture.changed.target.mp = 32767;
@@ -1322,13 +1343,14 @@ TEST_CASE("F00499 MP recovery wraps current queue and preserves neighbors",
   expected.target.mp = RecoveryHalf(32767 + 30);
   expected.mp_effect = 2;
   Relocated(0x80084EA0, battle::QueueLiveMpRecovery)(
-      &fixture.input, &fixture.source, &fixture.hit, 1, 0);
+      &fixture.input, &fixture.source, &fixture.hit, 1, 0, resolution);
   CHECK(Bytes(fixture.hit) == Bytes(expected));
   CHECK(fixture.stats.current_mp == -19);
 }
 
 void CheckResourceRecoverySample(RecoveryFixture& fixture, Handler handler,
                                  unsigned resource, int amount, int pending) {
+  battle::ResolutionContext resolution{};
   constexpr std::size_t kUnusedSelection = 8;
   fixture.Prepare(kUnusedSelection, amount, pending);
   fixture.changed.weapon_pp_change = RecoveryHalf(pending);
@@ -1347,7 +1369,7 @@ void CheckResourceRecoverySample(RecoveryFixture& fixture, Handler handler,
     expected.risk_effect = 2;
   }
   handler(&fixture.input, fixture.expected_source, &fixture.hit, 1,
-          fixture.execute);
+          fixture.execute, resolution);
   CHECK(fixture.arguments_match);
   CHECK(fixture.calls == 1);
   CHECK(Bytes(fixture.hit) == Bytes(expected));

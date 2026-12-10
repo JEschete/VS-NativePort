@@ -44,12 +44,13 @@ class LiveTriggeredRecoveryQueue final : public TriggeredRecoveryQueue {
   LiveTriggeredRecoveryQueue(ActionDefinition* action,
                              VS::Battle::HitResult* source,
                              VS::Battle::HitResult* target, int hit,
-                             int execute)
+                             int execute, ResolutionContext& resolution)
       : action_(action),
         source_(source),
         target_(target),
         hit_(hit),
-        execute_(execute) {}
+        execute_(execute),
+        resolution_(resolution) {}
   std::uint8_t SelectedActionType() override {
     const auto id = Selection().action_id;
     Require(id < std::size(VS::Battle::actionDefinitions),
@@ -61,7 +62,7 @@ class LiveTriggeredRecoveryQueue final : public TriggeredRecoveryQueue {
   }
   std::int16_t Calculate() override {
     return LiveCalculateActionStatChange(action_, source_, target_, hit_,
-                                         execute_);
+                                         execute_, resolution_);
   }
   ActionResultChange ReadHp() override {
     const auto& target = HitOf(target_);
@@ -87,6 +88,7 @@ class LiveTriggeredRecoveryQueue final : public TriggeredRecoveryQueue {
   VS::Battle::HitResult* target_;
   int hit_;
   int execute_;
+  ResolutionContext& resolution_;
 };
 
 class LiveInstantDeathQueue final : public InstantDeathQueue {
@@ -229,18 +231,21 @@ static_assert(std::is_same_v<decltype(&SetLiveActionFlag32), Mediator>);
 void QueueLiveDarkAffinityRecovery(ActionDefinition* action,
                                    VS::Battle::HitResult* source,
                                    VS::Battle::HitResult* target, int hit,
-                                   int execute) {
-  LiveTriggeredRecoveryQueue queue(action, source, target, hit, execute);
+                                   int execute,
+                                   VS::Battle::ResolutionContext& resolution) {
+  LiveTriggeredRecoveryQueue queue(action, source, target, hit, execute,
+                                   resolution);
   QueueDarkAffinityRecovery(queue);
 }
 // decomp: func_80084870 (src/BATTLE/BATTLE.PRG/146C.c:12566).
-void QueueLiveDamageTriggeredRecovery(ActionDefinition* action,
-                                      VS::Battle::HitResult* source,
-                                      VS::Battle::HitResult* target, int hit,
-                                      int execute) {
+void QueueLiveDamageTriggeredRecovery(
+    ActionDefinition* action, VS::Battle::HitResult* source,
+    VS::Battle::HitResult* target, int hit, int execute,
+    VS::Battle::ResolutionContext& resolution) {
   Require(VS::Battle::actionState != nullptr,
           "Damage-triggered recovery requires selected action state");
-  LiveTriggeredRecoveryQueue queue(action, source, target, hit, execute);
+  LiveTriggeredRecoveryQueue queue(action, source, target, hit, execute,
+                                   resolution);
   QueueDamageTriggeredRecovery(
       static_cast<std::uint8_t>(
           VS::Battle::actionState->selection.primary_target.hp_effect),
@@ -248,74 +253,88 @@ void QueueLiveDamageTriggeredRecovery(ActionDefinition* action,
 }
 
 // decomp: func_80084390 (src/BATTLE/BATTLE.PRG/146C.c:12476).
-void QueueLiveSpellTriggeredRecovery(ActionDefinition* action,
-                                     VS::Battle::HitResult* source,
-                                     VS::Battle::HitResult* target, int hit,
-                                     int execute) {
-  LiveTriggeredRecoveryQueue queue(action, source, target, hit, execute);
+void QueueLiveSpellTriggeredRecovery(
+    ActionDefinition* action, VS::Battle::HitResult* source,
+    VS::Battle::HitResult* target, int hit, int execute,
+    VS::Battle::ResolutionContext& resolution) {
+  LiveTriggeredRecoveryQueue queue(action, source, target, hit, execute,
+                                   resolution);
   QueueSpellTriggeredRecovery(queue);
 }
 // decomp: func_80084440 (src/BATTLE/BATTLE.PRG/146C.c:12486).
-void QueueLiveNonSpellTriggeredRecovery(ActionDefinition* action,
-                                        VS::Battle::HitResult* source,
-                                        VS::Battle::HitResult* target, int hit,
-                                        int execute) {
-  LiveTriggeredRecoveryQueue queue(action, source, target, hit, execute);
+void QueueLiveNonSpellTriggeredRecovery(
+    ActionDefinition* action, VS::Battle::HitResult* source,
+    VS::Battle::HitResult* target, int hit, int execute,
+    VS::Battle::ResolutionContext& resolution) {
+  LiveTriggeredRecoveryQueue queue(action, source, target, hit, execute,
+                                   resolution);
   QueueNonSpellTriggeredRecovery(queue);
 }
 // decomp: func_800844F0 (src/BATTLE/BATTLE.PRG/146C.c:12496).
-void QueueLivePhysicalAffinityRecovery(ActionDefinition* action,
-                                       VS::Battle::HitResult* source,
-                                       VS::Battle::HitResult* target, int hit,
-                                       int execute) {
-  LiveTriggeredRecoveryQueue queue(action, source, target, hit, execute);
+void QueueLivePhysicalAffinityRecovery(
+    ActionDefinition* action, VS::Battle::HitResult* source,
+    VS::Battle::HitResult* target, int hit, int execute,
+    VS::Battle::ResolutionContext& resolution) {
+  LiveTriggeredRecoveryQueue queue(action, source, target, hit, execute,
+                                   resolution);
   QueuePhysicalAffinityRecovery(queue);
 }
 // decomp: func_80084570 (src/BATTLE/BATTLE.PRG/146C.c:12506).
 void QueueLiveAirAffinityRecovery(ActionDefinition* action,
                                   VS::Battle::HitResult* source,
                                   VS::Battle::HitResult* target, int hit,
-                                  int execute) {
-  LiveTriggeredRecoveryQueue queue(action, source, target, hit, execute);
+                                  int execute,
+                                  VS::Battle::ResolutionContext& resolution) {
+  LiveTriggeredRecoveryQueue queue(action, source, target, hit, execute,
+                                   resolution);
   QueueAirAffinityRecovery(queue);
 }
 // decomp: func_800845F0 (src/BATTLE/BATTLE.PRG/146C.c:12516).
 void QueueLiveFireAffinityRecovery(ActionDefinition* action,
                                    VS::Battle::HitResult* source,
                                    VS::Battle::HitResult* target, int hit,
-                                   int execute) {
-  LiveTriggeredRecoveryQueue queue(action, source, target, hit, execute);
+                                   int execute,
+                                   VS::Battle::ResolutionContext& resolution) {
+  LiveTriggeredRecoveryQueue queue(action, source, target, hit, execute,
+                                   resolution);
   QueueFireAffinityRecovery(queue);
 }
 // decomp: func_80084670 (src/BATTLE/BATTLE.PRG/146C.c:12526).
 void QueueLiveEarthAffinityRecovery(ActionDefinition* action,
                                     VS::Battle::HitResult* source,
                                     VS::Battle::HitResult* target, int hit,
-                                    int execute) {
-  LiveTriggeredRecoveryQueue queue(action, source, target, hit, execute);
+                                    int execute,
+                                    VS::Battle::ResolutionContext& resolution) {
+  LiveTriggeredRecoveryQueue queue(action, source, target, hit, execute,
+                                   resolution);
   QueueEarthAffinityRecovery(queue);
 }
 // decomp: func_800846F0 (src/BATTLE/BATTLE.PRG/146C.c:12536).
 void QueueLiveWaterAffinityRecovery(ActionDefinition* action,
                                     VS::Battle::HitResult* source,
                                     VS::Battle::HitResult* target, int hit,
-                                    int execute) {
-  LiveTriggeredRecoveryQueue queue(action, source, target, hit, execute);
+                                    int execute,
+                                    VS::Battle::ResolutionContext& resolution) {
+  LiveTriggeredRecoveryQueue queue(action, source, target, hit, execute,
+                                   resolution);
   QueueWaterAffinityRecovery(queue);
 }
 // decomp: func_80084770 (src/BATTLE/BATTLE.PRG/146C.c:12546).
 void QueueLiveLightAffinityRecovery(ActionDefinition* action,
                                     VS::Battle::HitResult* source,
                                     VS::Battle::HitResult* target, int hit,
-                                    int execute) {
-  LiveTriggeredRecoveryQueue queue(action, source, target, hit, execute);
+                                    int execute,
+                                    VS::Battle::ResolutionContext& resolution) {
+  LiveTriggeredRecoveryQueue queue(action, source, target, hit, execute,
+                                   resolution);
   QueueLightAffinityRecovery(queue);
 }
 
 // decomp: increaseStrengthRand (src/BATTLE/BATTLE.PRG/146C.c:12577; was
 // _increaseStrengthRand).
 void QueueLiveRandomStrengthIncrease(ActionDefinition*, VS::Battle::HitResult*,
-                                     VS::Battle::HitResult* target, int, int) {
+                                     VS::Battle::HitResult* target, int, int,
+                                     VS::Battle::ResolutionContext&) {
   LiveRandomStatQueue queue(HitOf(target));
   QueueRandomStrengthIncrease(queue);
 }
@@ -325,7 +344,7 @@ void QueueLiveRandomStrengthIncrease(ActionDefinition*, VS::Battle::HitResult*,
 void QueueLiveRandomIntelligenceIncrease(ActionDefinition*,
                                          VS::Battle::HitResult*,
                                          VS::Battle::HitResult* target, int,
-                                         int) {
+                                         int, VS::Battle::ResolutionContext&) {
   LiveRandomStatQueue queue(HitOf(target));
   QueueRandomIntelligenceIncrease(queue);
 }
@@ -333,7 +352,8 @@ void QueueLiveRandomIntelligenceIncrease(ActionDefinition*,
 // decomp: increaseAgilityRand (src/BATTLE/BATTLE.PRG/146C.c:12593; was
 // _increaseAgilityRand).
 void QueueLiveRandomAgilityIncrease(ActionDefinition*, VS::Battle::HitResult*,
-                                    VS::Battle::HitResult* target, int, int) {
+                                    VS::Battle::HitResult* target, int, int,
+                                    VS::Battle::ResolutionContext&) {
   LiveRandomStatQueue queue(HitOf(target));
   QueueRandomAgilityIncrease(queue);
 }
@@ -341,7 +361,8 @@ void QueueLiveRandomAgilityIncrease(ActionDefinition*, VS::Battle::HitResult*,
 // decomp: increaseMaxHpRand (src/BATTLE/BATTLE.PRG/146C.c:12601; was
 // _increaseMaxHpRand).
 void QueueLiveRandomMaxHpIncrease(ActionDefinition*, VS::Battle::HitResult*,
-                                  VS::Battle::HitResult* target, int, int) {
+                                  VS::Battle::HitResult* target, int, int,
+                                  VS::Battle::ResolutionContext&) {
   LiveRandomStatQueue queue(HitOf(target));
   QueueRandomMaxHpIncrease(queue);
 }
@@ -349,7 +370,8 @@ void QueueLiveRandomMaxHpIncrease(ActionDefinition*, VS::Battle::HitResult*,
 // decomp: increaseMaxMpRand (src/BATTLE/BATTLE.PRG/146C.c:12609; was
 // _increaseMaxMpRand).
 void QueueLiveRandomMaxMpIncrease(ActionDefinition*, VS::Battle::HitResult*,
-                                  VS::Battle::HitResult* target, int, int) {
+                                  VS::Battle::HitResult* target, int, int,
+                                  VS::Battle::ResolutionContext&) {
   LiveRandomStatQueue queue(HitOf(target));
   QueueRandomMaxMpIncrease(queue);
 }
@@ -357,7 +379,8 @@ void QueueLiveRandomMaxMpIncrease(ActionDefinition*, VS::Battle::HitResult*,
 // decomp: decreaseStrengthRand (src/BATTLE/BATTLE.PRG/146C.c:12617; was
 // _decreaseStrengthRand).
 void QueueLiveRandomStrengthDecrease(ActionDefinition*, VS::Battle::HitResult*,
-                                     VS::Battle::HitResult* target, int, int) {
+                                     VS::Battle::HitResult* target, int, int,
+                                     VS::Battle::ResolutionContext&) {
   LiveRandomStatQueue queue(HitOf(target));
   QueueRandomStrengthDecrease(queue);
 }
@@ -367,7 +390,7 @@ void QueueLiveRandomStrengthDecrease(ActionDefinition*, VS::Battle::HitResult*,
 void QueueLiveRandomIntelligenceDecrease(ActionDefinition*,
                                          VS::Battle::HitResult*,
                                          VS::Battle::HitResult* target, int,
-                                         int) {
+                                         int, VS::Battle::ResolutionContext&) {
   LiveRandomStatQueue queue(HitOf(target));
   QueueRandomIntelligenceDecrease(queue);
 }
@@ -375,7 +398,8 @@ void QueueLiveRandomIntelligenceDecrease(ActionDefinition*,
 // decomp: decreaseAglityRand (src/BATTLE/BATTLE.PRG/146C.c:12633; was
 // _decreaseAglityRand).
 void QueueLiveRandomAgilityDecrease(ActionDefinition*, VS::Battle::HitResult*,
-                                    VS::Battle::HitResult* target, int, int) {
+                                    VS::Battle::HitResult* target, int, int,
+                                    VS::Battle::ResolutionContext&) {
   LiveRandomStatQueue queue(HitOf(target));
   QueueRandomAgilityDecrease(queue);
 }
@@ -384,7 +408,8 @@ void QueueLiveRandomAgilityDecrease(ActionDefinition*, VS::Battle::HitResult*,
 // (src/BATTLE/BATTLE.PRG/146C.c:12470:12547/12572/12599).
 void MarkLiveSourceActionSuccess(ActionDefinition*,
                                  VS::Battle::HitResult* source,
-                                 VS::Battle::HitResult*, int, int) {
+                                 VS::Battle::HitResult*, int, int,
+                                 VS::Battle::ResolutionContext&) {
   auto& hit = HitOf(source);
   auto outcome = static_cast<SourceActionOutcome>(hit.source_result);
   MarkSourceActionSuccess(outcome);
@@ -393,14 +418,16 @@ void MarkLiveSourceActionSuccess(ActionDefinition*,
 
 // decomp: func_80084248 (src/BATTLE/BATTLE.PRG/146C.c:12432).
 void QueueLiveInstantDeath(ActionDefinition*, VS::Battle::HitResult*,
-                           VS::Battle::HitResult* target, int, int) {
+                           VS::Battle::HitResult* target, int, int,
+                           VS::Battle::ResolutionContext&) {
   LiveInstantDeathQueue queue(HitOf(target));
   QueueInstantDeath(queue);
 }
 
 // decomp: func_800842AC (src/BATTLE/BATTLE.PRG/146C.c:12440).
 void QueueLiveDamageBasedArmorWear(ActionDefinition*, VS::Battle::HitResult*,
-                                   VS::Battle::HitResult* target, int, int) {
+                                   VS::Battle::HitResult* target, int, int,
+                                   VS::Battle::ResolutionContext&) {
   auto& hit = HitOf(target);
   ActorActionResult queued{};
   queued.limb = std::bit_cast<std::int8_t>(hit.target.target_limb);
@@ -418,14 +445,16 @@ void QueueLiveDamageBasedArmorWear(ActionDefinition*, VS::Battle::HitResult*,
 
 // decomp: func_80084310 (src/BATTLE/BATTLE.PRG/146C.c:12454).
 void SetLiveActionFlag64(ActionDefinition*, VS::Battle::HitResult*,
-                         VS::Battle::HitResult*, int, int execute) {
+                         VS::Battle::HitResult*, int, int execute,
+                         VS::Battle::ResolutionContext&) {
   LiveActionScriptFlags flags;
   SetActionFlag64(execute != 0, flags);
 }
 
 // decomp: func_80084340 (src/BATTLE/BATTLE.PRG/146C.c:12462).
 void SetLiveActionFlag32(ActionDefinition*, VS::Battle::HitResult*,
-                         VS::Battle::HitResult*, int, int execute) {
+                         VS::Battle::HitResult*, int, int execute,
+                         VS::Battle::ResolutionContext&) {
   LiveActionScriptFlags flags;
   SetActionFlag32(execute != 0, flags);
 }

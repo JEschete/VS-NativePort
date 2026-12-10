@@ -1942,6 +1942,7 @@
     <ClInclude Include="include\Battle\HudStateLive.hpp" />
     <ClInclude Include="include\Battle\LabelScreenPoint.hpp" />
     <ClInclude Include="include\Battle\LearningLive.hpp" />
+    <ClInclude Include="include\Battle\ResolutionContext.hpp" />
     <ClInclude Include="include\Battle\RewardFlow.hpp" />
     <ClInclude Include="include\Battle\RewardFlowLive.hpp" />
     <ClInclude Include="include\Battle\SphereContainment.hpp" />

@@ -117,25 +117,26 @@ void LiveDistributeLimbRecovery(ActionDefinition*, VS::Battle::HitResult* hit,
   CommitAmounts(*hit, amounts);
 }
 // decomp: getLastValue (src/BATTLE/BATTLE.PRG/146C.c:11170; was _getLastValue).
-std::int16_t LiveLastActionStatValue(ActionDefinition*, VS::Battle::HitResult*,
-                                     VS::Battle::HitResult*, int, int) {
-  return LastActionStatValue(VS::Battle::lastActionStatValue);
+std::int16_t LiveLastActionStatValue(
+    ActionDefinition*, VS::Battle::HitResult*, VS::Battle::HitResult*, int, int,
+    VS::Battle::ResolutionContext& resolution) {
+  return LastActionStatValue(resolution.last_value);
 }
 // decomp: factorLastValue (src/BATTLE/BATTLE.PRG/146C.c:12144; was
 // _factorLastValue).
-std::int16_t LiveScaleLastActionStatValue(ActionDefinition* action,
-                                          VS::Battle::HitResult*,
-                                          VS::Battle::HitResult*, int hit,
-                                          int) {
+std::int16_t LiveScaleLastActionStatValue(
+    ActionDefinition* action, VS::Battle::HitResult*, VS::Battle::HitResult*,
+    int hit, int, VS::Battle::ResolutionContext& resolution) {
   Require(action != nullptr && hit >= 0 &&
           static_cast<std::size_t>(hit) < std::size(action->hits));
   return ScaleLastActionStatValue(
-      VS::Battle::lastActionStatValue,
+      resolution.last_value,
       static_cast<std::uint8_t>(action->hits[hit].stat_factor));
 }
 // decomp: getRisk (src/BATTLE/BATTLE.PRG/146C.c:12156; was _getRisk).
 std::int16_t LiveTargetRisk(ActionDefinition*, VS::Battle::HitResult*,
-                            VS::Battle::HitResult* target, int, int) {
+                            VS::Battle::HitResult* target, int, int,
+                            VS::Battle::ResolutionContext&) {
   const auto* stats = StatsOf(target);
   Require(stats != nullptr);
   return TargetRisk(stats->risk);

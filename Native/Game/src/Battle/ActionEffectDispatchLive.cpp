@@ -98,8 +98,11 @@ class LiveEffectWorld final : public ActionEffectWorld {
                       reason);
   }
   LiveEffectWorld(ActionDefinition* action, VS::Battle::HitResult* source,
-                  VS::Battle::HitResult& target)
-      : action_(action), source_(source), target_(target) {}
+                  VS::Battle::HitResult& target, ResolutionContext& resolution)
+      : action_(action),
+        source_(source),
+        target_(target),
+        resolution_(resolution) {}
   bool TargetPosition() override { return target_.targets_position != 0; }
   std::uint8_t TargetActorId() override { return StatsOf(target_).actor_id; }
   std::uint32_t TargetStatuses() override {
@@ -115,7 +118,7 @@ class LiveEffectWorld final : public ActionEffectWorld {
     target_.target.hp = std::bit_cast<std::int16_t>(
         static_cast<std::uint16_t>(target_.target.hp + kExemptDamage));
   }
-  void ClearLastValue() override { VS::Battle::lastActionStatValue = 0; }
+  void ClearLastValue() override { resolution_.last_value = 0; }
   void Dispatch(int hit, int execute) override {
     Require(action_ != nullptr && hit >= 0 &&
             static_cast<std::size_t>(hit) < std::size(action_->hits));
@@ -123,7 +126,7 @@ class LiveEffectWorld final : public ActionEffectWorld {
     Require(effect < std::size(VS::Battle::actionEffectMediators));
     const auto mediator = VS::Battle::actionEffectMediators[effect];
     Require(mediator != nullptr);
-    mediator(action_, source_, &target_, hit, execute);
+    mediator(action_, source_, &target_, hit, execute, resolution_);
   }
   void QueueStatusRemoval(std::uint32_t mask) override {
     target_.inflict_statuses = std::bit_cast<std::int32_t>(
@@ -167,6 +170,7 @@ class LiveEffectWorld final : public ActionEffectWorld {
   ActionDefinition* action_;
   VS::Battle::HitResult* source_;
   VS::Battle::HitResult& target_;
+  ResolutionContext& resolution_;
 };
 using Mediator = VS::Battle::ActionEffectMediator;
 static_assert(std::is_same_v<decltype(&ApplyLiveActionHitEffect), Mediator>);
@@ -181,8 +185,9 @@ void DeriveLiveLimbInjuryStatuses(VS::Battle::HitResult* hit) {
 void ApplyLiveActionHitEffect(ActionDefinition* action,
                               VS::Battle::HitResult* source,
                               VS::Battle::HitResult* target, int execute,
-                              int hit) {
-  LiveEffectWorld world(action, source, HitOf(target));
+                              int hit,
+                              VS::Battle::ResolutionContext& resolution) {
+  LiveEffectWorld world(action, source, HitOf(target), resolution);
   ApplyActionHitEffect(world, execute, hit);
 }
 }  // namespace VS::Battle

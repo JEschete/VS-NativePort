@@ -194,6 +194,7 @@ auto Bytes(const T& value) {
 
 void CheckRelocatedMediator(LiveHandler handler, int rule_id, unsigned feedback,
                             bool removal) {
+  battle::ResolutionContext resolution{};
   LiveFixture fixture;
   const auto mediator =
       std::ranges::find(VS::Battle::actionEffectMediators, handler);
@@ -218,11 +219,11 @@ void CheckRelocatedMediator(LiveHandler handler, int rule_id, unsigned feedback,
   expected_hit.stat_status_effect = feedback;
   auto expected_stats = fixture.stats;
   expected_stats.is_analyzed = rule_id == kBanishRule;
-  (*mediator)(nullptr, nullptr, &fixture.hit, -1, kNegativeExecute);
+  (*mediator)(nullptr, nullptr, &fixture.hit, -1, kNegativeExecute, resolution);
   CHECK(Bytes(fixture.hit) == Bytes(expected_hit));
   CHECK(Bytes(fixture.stats) == Bytes(expected_stats));
   fixture.stats.actor_id = kExemptActor;
-  (*mediator)(nullptr, nullptr, &fixture.hit, 0, 0);
+  (*mediator)(nullptr, nullptr, &fixture.hit, 0, 0, resolution);
   CHECK(Bytes(fixture.hit) == Bytes(expected_hit));
 }
 
@@ -496,6 +497,7 @@ TEST_CASE(
     "Status queue live callbacks preserve unused arguments and neighboring "
     "flags",
     "[status-queue][live]") {
+  battle::ResolutionContext resolution{};
   const std::array<LiveHandler, 6> handlers{
       battle::QueueLiveStrengthDown, battle::QueueLiveIntelligenceDown,
       battle::QueueLiveAgilityDown,  battle::QueueLiveEquipmentDown,
@@ -508,10 +510,10 @@ TEST_CASE(
     auto expected = fixture.hit;
     expected.remove_statuses = 0x40000000;
     expected.stat_status_effect = index == 5 ? 2 : 1;
-    handlers.at(index)(nullptr, nullptr, &fixture.hit, -1, 23);
+    handlers.at(index)(nullptr, nullptr, &fixture.hit, -1, 23, resolution);
     CHECK(Bytes(fixture.hit) == Bytes(expected));
     fixture.stats.actor_id = 128;
-    handlers.at(index)(nullptr, nullptr, &fixture.hit, 0, 0);
+    handlers.at(index)(nullptr, nullptr, &fixture.hit, 0, 0, resolution);
     CHECK(Bytes(fixture.hit) == Bytes(expected));
   }
 }
@@ -544,6 +546,7 @@ TEST_CASE(
 
 TEST_CASE("New status callbacks preserve all hit and stats neighbors",
           "[status-queue][live]") {
+  battle::ResolutionContext resolution{};
   const std::array<LiveHandler, 6> handlers{
       battle::QueueLiveIntelligenceUp, battle::QueueLiveAgilityUp,
       battle::QueueLiveEquipmentUp,    battle::QueueLiveQuicken,
@@ -560,19 +563,21 @@ TEST_CASE("New status callbacks preserve all hit and stats neighbors",
     auto expected = fixture.hit;
     expected.remove_statuses = 0x40000000;
     expected.stat_status_effect = index == kSilenceIndex ? 1 : 2;
-    handlers.at(index)(nullptr, nullptr, &fixture.hit, -1, kNegativeExecute);
+    handlers.at(index)(nullptr, nullptr, &fixture.hit, -1, kNegativeExecute,
+                       resolution);
     CHECK(Bytes(fixture.hit) == Bytes(expected));
     CHECK(Bytes(fixture.stats) == before_stats);
     fixture.catalog.definitions.rules[rules.at(index)].blocking = 1;
     fixture.catalog.Publish();
     fixture.stats.statuses = 1;
-    handlers.at(index)(nullptr, nullptr, &fixture.hit, 0, 0);
+    handlers.at(index)(nullptr, nullptr, &fixture.hit, 0, 0, resolution);
     CHECK(Bytes(fixture.hit) == Bytes(expected));
   }
 }
 
 TEST_CASE("Live magic ward preserves feedback and the complete stats record",
           "[status-queue][F00448][live]") {
+  VS::Battle::ResolutionContext resolution{};
   LiveFixture fixture;
   fixture.stats.action_recovery_timer = kRecoveryTimer;
   fixture.stats.cancels_hit_results = 1;
@@ -583,17 +588,18 @@ TEST_CASE("Live magic ward preserves feedback and the complete stats record",
   auto expected = fixture.hit;
   expected.remove_statuses = std::bit_cast<std::int32_t>(kHighStatus);
   battle::QueueLiveMagicWard(nullptr, nullptr, &fixture.hit, -1,
-                             kNegativeExecute);
+                             kNegativeExecute, resolution);
   CHECK(Bytes(fixture.hit) == Bytes(expected));
   CHECK(Bytes(fixture.stats) == before_stats);
   fixture.stats.actor_id = kExemptActor;
-  battle::QueueLiveMagicWard(nullptr, nullptr, &fixture.hit, 0, 1);
+  battle::QueueLiveMagicWard(nullptr, nullptr, &fixture.hit, 0, 1, resolution);
   CHECK(Bytes(fixture.hit) == Bytes(expected));
   CHECK(fixture.stats.is_analyzed == 0);
 }
 
 TEST_CASE("Live Banish preview queues status changes without analyzing",
           "[status-queue][F00450][live]") {
+  VS::Battle::ResolutionContext resolution{};
   for (const unsigned analyzed : {0U, 1U}) {
     LiveFixture fixture;
     fixture.stats.is_analyzed = static_cast<std::uint8_t>(analyzed);
@@ -605,7 +611,7 @@ TEST_CASE("Live Banish preview queues status changes without analyzing",
     const auto before_stats = Bytes(fixture.stats);
     auto expected = fixture.hit;
     expected.remove_statuses = std::bit_cast<std::int32_t>(kHighStatus);
-    battle::QueueLiveBanish(nullptr, nullptr, &fixture.hit, -1, 0);
+    battle::QueueLiveBanish(nullptr, nullptr, &fixture.hit, -1, 0, resolution);
     CHECK(Bytes(fixture.hit) == Bytes(expected));
     CHECK(Bytes(fixture.stats) == before_stats);
   }
@@ -615,6 +621,7 @@ TEST_CASE(
     "Live Banish nonzero execution changes only analysis and preserves stats "
     "neighbors",
     "[status-queue][F00450][live]") {
+  VS::Battle::ResolutionContext resolution{};
   for (const int execute :
        {1, kNegativeExecute, std::numeric_limits<int>::min()}) {
     LiveFixture fixture;
@@ -625,10 +632,12 @@ TEST_CASE(
     auto expected_stats = fixture.stats;
     expected_stats.is_analyzed = 1;
     const auto before_hit = Bytes(fixture.hit);
-    battle::QueueLiveBanish(nullptr, nullptr, &fixture.hit, -1, execute);
+    battle::QueueLiveBanish(nullptr, nullptr, &fixture.hit, -1, execute,
+                            resolution);
     CHECK(Bytes(fixture.hit) == before_hit);
     CHECK(Bytes(fixture.stats) == Bytes(expected_stats));
-    battle::QueueLiveBanish(nullptr, nullptr, &fixture.hit, 0, execute);
+    battle::QueueLiveBanish(nullptr, nullptr, &fixture.hit, 0, execute,
+                            resolution);
     CHECK(Bytes(fixture.stats) == Bytes(expected_stats));
   }
 }
@@ -637,12 +646,13 @@ TEST_CASE(
     "Live Banish analyzes exempt and blocked actors independently of table "
     "slots",
     "[status-queue][F00450][live]") {
+  VS::Battle::ResolutionContext resolution{};
   LiveFixture fixture;
   fixture.catalog.definitions.rules[kBanishRule].statuses = 2;
   fixture.catalog.Publish();
   fixture.stats.actor_id = kExemptActor;
   const auto before_hit = Bytes(fixture.hit);
-  battle::QueueLiveBanish(nullptr, nullptr, &fixture.hit, 0, 1);
+  battle::QueueLiveBanish(nullptr, nullptr, &fixture.hit, 0, 1, resolution);
   CHECK(Bytes(fixture.hit) == before_hit);
   CHECK(fixture.stats.is_analyzed == 1);
   fixture.stats.actor_id = 1;
@@ -650,13 +660,14 @@ TEST_CASE(
   fixture.stats.statuses = 4;
   fixture.catalog.definitions.rules[kBanishRule].blocking = 4;
   fixture.catalog.Publish();
-  battle::QueueLiveBanish(nullptr, nullptr, &fixture.hit, 0, kNegativeExecute);
+  battle::QueueLiveBanish(nullptr, nullptr, &fixture.hit, 0, kNegativeExecute,
+                          resolution);
   CHECK(Bytes(fixture.hit) == before_hit);
   CHECK(fixture.stats.is_analyzed == 1);
   VS::Battle::actors[0] = &fixture.actor;
   fixture.hit.target.target_actor = 0;
   fixture.stats.statuses = 0;
-  battle::QueueLiveBanish(nullptr, nullptr, &fixture.hit, 0, 0);
+  battle::QueueLiveBanish(nullptr, nullptr, &fixture.hit, 0, 0, resolution);
   CHECK(fixture.hit.remove_statuses == 2);
 }
 
@@ -725,6 +736,7 @@ TEST_CASE(
     "Original module status filters bypass exemption and immunity without "
     "altering stats",
     "[status-queue][F00467][F00468][live][module]") {
+  battle::ResolutionContext resolution{};
   constexpr std::array<LiveHandler, 2> kHandlers{
       battle::QueueLiveDispel, battle::QueueLiveNegativeStatusCure};
   constexpr std::array<std::uint32_t, 2> kAddresses{0x8008418C, 0x800841C8};
@@ -751,7 +763,8 @@ TEST_CASE(
     expected.inflict_statuses = static_cast<std::int32_t>(kMasks.at(index) | 1);
     if (index == 1) expected.stat_status_effect = 2;
     const auto before_stats = Bytes(fixture.stats);
-    (*mediator)(nullptr, nullptr, &fixture.hit, -1, kNegativeExecute);
+    (*mediator)(nullptr, nullptr, &fixture.hit, -1, kNegativeExecute,
+                resolution);
     CHECK(Bytes(fixture.hit) == Bytes(expected));
     CHECK(Bytes(fixture.stats) == before_stats);
   }

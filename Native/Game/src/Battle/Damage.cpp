@@ -17,9 +17,6 @@ std::array<StatCalculator, kStatCalculatorCount> statCalculators;
 // decomp: vs_battle_actors (vs_battle_actors@BATTLE/BATTLE.PRG)
 std::array<VS::Battle::Actor*, kBattleActorSlotCount> actors;
 
-// decomp: _lastValue (_lastValue@BATTLE/BATTLE.PRG)
-std::uint32_t lastActionStatValue;
-
 // decomp: D_800F1A0C (D_800F1A0C@BATTLE/BATTLE.PRG)
 std::int32_t criticalHitOccurred;
 
