@@ -14,7 +14,7 @@
       credits-decline-reset  unskipped credits to fin, results, clear save declined, Continue of slot 1: Title -> Game
       skip-accept-continue   Start skips the credits, results, clear save accepted into slot 2, Continue of that save
 
-    Every run uses --fixed-frame-ticks 7 and --scripted input. Each route copies the binaries from -BinRoot into
+    Every run uses --fixed-frame-ticks 7, --scripted input and debug-level logging. Each route copies the binaries from -BinRoot into
     <Out>\<route>\bin (so logs and saves stay per route), writes frame_<tick>.bmp captures and PNG copies named by
     checkpoint, and <Out>\summary.json. Debug builds also check log lines; Release has logging compiled out, so it
     is checked by captures, written saves and the exit code. Exits 1 when any expectation fails.
@@ -68,8 +68,8 @@ $dialogue = Repeat-Press 'Circle' 2610 16080 30
 function Shot([int]$tick, [string]$label, [switch]$Dark) {
     return [pscustomobject]@{ tick = $tick; label = $label; dark = [bool]$Dark }
 }
-$chain = @('debug\.jump: zone jump to zone 66 room 0 tile 4,2', 'disc read: MAP/MAP137\.MPD',
-           'disc read: MAP/MAP138\.MPD', 'disc read: MAP/MAP178\.MPD', 'boot: session mode: ending',
+$chain = @('debug\.jump: zone jump to zone 66 room 0 tile 4,2', 'field: room room\.untitled-137: converted records',
+           'field: room room\.untitled-138: converted records', 'field: room room\.untitled-178: converted records', 'boot: session mode: ending',
            'XA start: .*ENDING\.XA')
 $story = @((Shot 2000 'first-save-field'), (Shot 2400 'map137-opening'), (Shot 4500 'map137-dialogue'),
            (Shot 6300 'map137-sunrise'), (Shot 12900 'map178-town'), (Shot 15900 'epilogue-text' -Dark),
@@ -177,7 +177,7 @@ foreach ($r in $routes) {
     Copy-Item $FirstSave (Join-Path $saves 'slot00.vssave')
 
     $ticks = @($r.captures | ForEach-Object { $_.tick }) | Sort-Object -Unique
-    $argv = @('--scripted', '--fixed-frame-ticks', '7', '--speed', "$Speed", '--frames', "$($r.frames)",
+    $argv = @('--scripted', '--fixed-frame-ticks', '7', '--log-level', 'debug', '--speed', "$Speed", '--frames', "$($r.frames)",
               '--save-dir', "`"$saves`"", '--capture', "`"$frames`"", '--at', ($ticks -join ','),
               '--press', ($r.presses -join ','), '--debug-zone-jump', $jump)
     $started = Get-Date
