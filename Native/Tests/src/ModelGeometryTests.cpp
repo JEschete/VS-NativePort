@@ -1158,17 +1158,27 @@ TEST_CASE("Native body queue reports unsupported source components",
           "[native-body-queue]") {
   LiveBodyQueueWorld world;
   auto definition = LiveBodyQueueWorld::Model();
+  bool sound_program = false;
   SECTION("borrowed source texture") {
     definition->shp.texture.reset();
     definition->shp.lender = 9;
   }
   SECTION("model sound program bytes") {
     definition->shp.sound = {std::byte{1}};
+    sound_program = true;
   }
   SECTION("raw embedded sequence") {
     definition->shp.sequence = {std::byte{1}};
   }
   const auto ticket = world.Submit(definition);
+  if (sound_program) {
+    world.Complete(ticket);
+    const auto loaded =
+        VS::Content::LiveNativeActorModelDefinition(world.kFirstSlot);
+    REQUIRE(loaded != nullptr);
+    CHECK(loaded->shp.sound == std::vector{std::byte{1}});
+    return;
+  }
   VS::Content::UpdateLiveActorAssetQueue();
   CHECK(VS::Content::LiveActorAssetCompletion(ticket).outcome ==
         VS::Content::ActorAssetOutcome::kFailed);

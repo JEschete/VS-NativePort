@@ -1712,11 +1712,6 @@ bool ValidateNativeActorRequest(ActorAssetHost& host,
   }
   const bool reload =
       request.target_slot == 0 && request.model_id == kAshleyTextureModelId;
-  if (!reload && !shp.sound.empty()) {
-    host.Refuse("native model sound programs are not yet adopted",
-                request.target_slot);
-    return false;
-  }
   if (auto valid = ValidateShp(shp); !valid) {
     host.Refuse(valid.error().c_str(), request.target_slot);
     return false;
@@ -2358,15 +2353,20 @@ int ReleaseActorModel(ActorAssetHost& host, int slot,
       other_sound_user |= other != slot && summary.present &&
                           summary.model_id == actor.model_id;
     }
-    if (!other_sound_user && actor.model != AssetAddress::kNone) {
-      const std::span<const std::byte> header =
-          host.ReadBytes(actor.model, kSoundSectionAt + sizeof(std::uint32_t));
-      if (header.size() < kSoundSectionAt + sizeof(std::uint32_t)) {
-        host.Refuse("actor model header", slot);
+    if (!other_sound_user) {
+      if (actor.model != AssetAddress::kNone) {
+        const std::span<const std::byte> header = host.ReadBytes(
+            actor.model, kSoundSectionAt + sizeof(std::uint32_t));
+        if (header.size() < kSoundSectionAt + sizeof(std::uint32_t)) {
+          host.Refuse("actor model header", slot);
+        } else {
+          host.StopModelSounds(AdvanceAddress(
+              actor.model,
+              static_cast<std::ptrdiff_t>(
+                  ReadLittle(header, kSoundSectionAt, sizeof(std::uint32_t)))));
+        }
       } else {
-        host.StopModelSounds(AdvanceAddress(
-            actor.model, static_cast<std::ptrdiff_t>(ReadLittle(
-                             header, kSoundSectionAt, sizeof(std::uint32_t)))));
+        host.StopNativeModelSounds(slot);
       }
     }
     if (actor.model != AssetAddress::kNone) host.FreeLow(actor.model);

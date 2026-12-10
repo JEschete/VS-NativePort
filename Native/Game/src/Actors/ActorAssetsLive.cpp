@@ -1805,6 +1805,18 @@ class LiveActorAssetHost final : public ActorAssetHost {
     VS::Audio::LiveStopBankSfx(kModelSoundChannels, Pointer<int>(sound_bank),
                                0);
   }
+  void StopNativeModelSounds(int slot) override {
+    const auto definition = LiveNativeActorModelDefinition(slot);
+    if (!definition || definition->shp.sound.empty()) return;
+    const auto* current = ActorAt(actor_release_slot_);
+    if (actor_release_record_ != nullptr && current != nullptr &&
+        current != actor_release_record_ &&
+        current->model_id == actor_release_record_->model_id) {
+      return;
+    }
+    VS::Audio::LiveStopBankSfx(kModelSoundChannels,
+                               definition->shp.sound.data(), 0);
+  }
 
   // Shared sequence banks.
   [[nodiscard]] SharedSequenceBank LoadSequenceBank(int bank) const override {
@@ -2351,6 +2363,14 @@ ActorModelResourceRef LiveActorModelResource(int slot) {
     return {};
   }
   return binding.model;
+}
+
+std::shared_ptr<const ShpModelDocument> LiveNativeActorModelDefinition(
+    int slot) {
+  if (!InRange(slot, kActorRecordSlots)) return {};
+  const auto& binding = Resources().actors[slot];
+  if (binding.record != ActorAt(slot) || !binding.model) return {};
+  return binding.model->NativeDefinition();
 }
 
 WeaponModelResourceRef LiveWeaponModelResource(int slot) {

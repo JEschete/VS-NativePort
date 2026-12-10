@@ -464,6 +464,12 @@ class FakeAssetHost final : public Content::ActorAssetHost {
   void StopModelSounds(AssetAddress sound_bank) override {
     stopped_sounds.push_back(sound_bank);
   }
+  void StopNativeModelSounds(int slot) override {
+    const auto& resource = actor_resources.at(Index(slot));
+    if (resource && resource->NativeDefinition()) {
+      stopped_native_sounds.push_back(slot);
+    }
+  }
 
   SharedSequenceBank LoadSequenceBank(int bank) const override {
     return banks.at(Index(bank));
@@ -627,6 +633,7 @@ class FakeAssetHost final : public Content::ActorAssetHost {
   std::vector<int> attached_actors;
   std::vector<ActorPlacement> placements;
   std::vector<AssetAddress> stopped_sounds;
+  std::vector<int> stopped_native_sounds;
   std::int16_t room_scale = 0;
   int texture_layout_writes = 0;
   std::array<Content::ActorModelResourceRef, Content::kActorRecordSlots>
@@ -2965,6 +2972,27 @@ TEST_CASE("Actor model releases stop sounds and free files and texture slots",
   REQUIRE(host.retired_pages.size() == 1);
   CHECK(host.retired_pages[0].first == 31);
   CHECK(host.cleared_actors == std::vector{3});
+}
+
+TEST_CASE("Typed actor model release stops its native sound bank once",
+          "[content-slice][content][actor-assets]") {
+  const auto owner = std::make_unique<FakeAssetHost>();
+  FakeAssetHost& host = *owner;
+  ActorAssetRecord first = ActorWithModel(9);
+  ActorAssetRecord second = ActorWithModel(9);
+  auto definition = std::make_shared<Content::ShpModelDocument>();
+  definition->shp.sound = {std::byte{1}};
+  const auto resource =
+      std::make_shared<const Content::ActorModelResource>(first, definition);
+  host.actors[3] = first;
+  host.actors[4] = second;
+  host.actor_resources[3] = resource;
+  host.actor_resources[4] = resource;
+
+  CHECK(Content::ReleaseActorModel(host, 3) == 0);
+  CHECK(host.stopped_native_sounds.empty());
+  CHECK(Content::ReleaseActorModel(host, 4) == 0);
+  CHECK(host.stopped_native_sounds == std::vector{4});
 }
 
 TEST_CASE("Actor model releases refuse an empty or out of range slot",

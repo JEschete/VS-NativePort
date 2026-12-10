@@ -631,6 +631,7 @@ class ActorAssetHost {
                                 int mode) = 0;
   virtual void AttachActorToParentBone(int slot, int parent, int bone) = 0;
   virtual void StopModelSounds(AssetAddress sound_bank) = 0;
+  virtual void StopNativeModelSounds(int slot) = 0;
 
   // Shared sequence banks and buffers.
   virtual SharedSequenceBank LoadSequenceBank(int bank) const = 0;

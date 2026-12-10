@@ -20,7 +20,9 @@
 #include "Audio/SurfaceSounds.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/Damage.hpp"
+#include "Content/ActorAssetsLive.hpp"
 #include "Content/RoomNavigation.hpp"
+#include "Content/ShpModelFiles.hpp"
 #include "Core/RandomLive.hpp"
 #include "Effects/WeatherPoolLive.hpp"
 #include "Field/Collision.hpp"
@@ -113,9 +115,15 @@ BankBuffer SoundBank(const VS::Actors::ShpModel* shp) {
 }
 
 ActorModelSound ModelSound(const VS::Actors::ModelInstance& instance) {
-  return {.height = instance.position.vy,
-          .actor = instance.slot,
-          .bank = SoundBank(instance.model)};
+  BankBuffer bank = SoundBank(instance.model);
+  if (bank == BankBuffer::kNone) {
+    const auto definition =
+        Content::LiveNativeActorModelDefinition(instance.slot);
+    if (definition && !definition->shp.sound.empty()) {
+      bank = LiveBankBuffer(definition->shp.sound.data());
+    }
+  }
+  return {.height = instance.position.vy, .actor = instance.slot, .bank = bank};
 }
 
 VS::Actors::ActorRecord* Record(std::int32_t actor) {

@@ -76,12 +76,15 @@ converter `shp-gltf` version 5 (`Extract/ShpModelConversion.hpp`, `Content/ShpMo
   upgrades version 4 SHP outputs and version 4 `zud-json` body models to version 5. SHP migration wraps each owned
   SEQ animation with its stable ID and derives the battle/special slot references from `files.tsv` and the retained
   layout LBAs. Each entry and payload header must read back as the same values.
-- At runtime, `Content::LoadConvertedModel` (`Content/ConvertedModels.hpp`) serves the actor model read
-  (`ActorAssetsLive` `BeginFileRead`, `kActorModel`) and never reads the SHP from the disc. It matches the read's LBA
-  and sector-rounded size to the extracted SHP and rebuilds the bytes from that model's files. An edit is validated
-  and loaded, or refused with the file and member named. `RequireConversions` refuses to start without the
-  `shp-gltf` batch. The load completes in the same update that requests it (the original waited for the CD). An
-  edited model must still fit the original sector-rounded allocation; a larger one is refused.
+- `Content::LoadConvertedModel` (`Content/ConvertedModels.hpp`) serves the
+  `kActorModel` read in `ActorAssetsLive::BeginFileRead` without reading SHP
+  from disc. It matches LBA and rounded size, rebuilds bytes from model files,
+  and reports invalid edits with file/member. `RequireConversions` requires
+  the `shp-gltf` batch. Loads complete on the requesting update; larger-than-
+  original edits are refused.
+- Typed actors preserve and play `shp.sound`; release stops it when the last
+  same-ID actor unloads. Room spawning still supplies ZUD shape bytes, so
+  typed-SHP adoption is incomplete.
 - **Round-trip limits.** Tested geometry edits: move a vertex by moving every glTF corner that shares its
   `_VS_VERTEX` number. Positions round to whole units and must stay within -32768 to 32767 of the bone's origin on
   each axis. A corner moved alone is refused. UVs round to texels 0 to 255 each way; colours (coloured models only)

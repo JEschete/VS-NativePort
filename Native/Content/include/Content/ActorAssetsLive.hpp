@@ -4,6 +4,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <span>
 
@@ -33,6 +34,8 @@ struct WeaponModelData;
 // unowned ETM loader still reads its legacy phase and buffer (#207).
 namespace VS::Content {
 [[nodiscard]] ActorModelResourceRef LiveActorModelResource(int slot);
+[[nodiscard]] std::shared_ptr<const ShpModelDocument>
+LiveNativeActorModelDefinition(int slot);
 [[nodiscard]] WeaponModelResourceRef LiveWeaponModelResource(int slot);
 [[nodiscard]] ActorSequenceResources LiveActorSequenceResources(int slot);
 bool BindLiveActorSequenceResources(int slot,
