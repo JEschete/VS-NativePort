@@ -2809,6 +2809,24 @@ int CopySequence(ActorAssetHost& host, AssetAddress sequence,
 }
 }  // namespace
 
+std::optional<DiscFileExtent> ResolveMaterialSequenceSource(
+    ActorAssetHost& host, ActorAssetRequest& request) {
+  if (request.sub_kind != kMaterialSequence &&
+      request.sub_kind != kMaterialModelSequence &&
+      request.sub_kind != kSpecialSequence) {
+    host.Refuse("material sequence source kind", request.sub_kind);
+    return std::nullopt;
+  }
+  const auto file = SequenceFile(host, request);
+  if (file.result != kAssetPending) return std::nullopt;
+  if (file.sectors == 0) {
+    host.Refuse("material sequence without a source bank", request.material);
+    return std::nullopt;
+  }
+  return DiscFileExtent{
+      file.sector, static_cast<std::int32_t>(file.sectors << kSectorShift)};
+}
+
 // decomp: BATTLE.PRG func_8009BD90 (src/BATTLE/BATTLE.PRG/30DB0.c:1433)
 // decomp: BATTLE.PRG vs_battleFindSharedSequence
 // (src/BATTLE/BATTLE.PRG/30DB0.c:1454)
@@ -2885,12 +2903,26 @@ bool CopyWeaponSequence(ActorAssetHost& host, AssetAddress destination,
 }
 
 namespace {
-std::optional<ActorSequenceKind> NativeSequenceKind(
-    ActorAssetHost& host, const ActorAssetRequest& request) {
+bool ValidateNativeSequenceSource(ActorAssetHost& host,
+                                  const ActorAssetRequest& request) {
   const int target = TargetSlot(request);
   if (request.shared_sequence || request.data != AssetAddress::kNone ||
       request.model_id < 0 || request.model_id > kEmbeddedSequenceModel) {
     host.Refuse("native sequence request source", target);
+    return false;
+  }
+  const auto& file = request.native_sequence;
+  const auto valid = ValidateSeqBank(file->bank, file->bones);
+  if (!valid) {
+    host.Refuse(valid.error().c_str(), target);
+    return false;
+  }
+  return true;
+}
+
+std::optional<ActorSequenceKind> NativeSequenceKind(
+    ActorAssetHost& host, const ActorAssetRequest& request) {
+  if (!ValidateNativeSequenceSource(host, request)) {
     return std::nullopt;
   }
   ActorSequenceKind kind{};
@@ -2906,22 +2938,23 @@ std::optional<ActorSequenceKind> NativeSequenceKind(
     host.Refuse("native sequence request kind", request.sub_kind);
     return std::nullopt;
   }
-  const auto& file = request.native_sequence;
-  const auto valid = ValidateSeqBank(file->bank, file->bones);
-  if (!valid) {
-    host.Refuse(valid.error().c_str(), target);
-    return std::nullopt;
-  }
   return kind;
 }
 
 int ParseNativeSequence(ActorAssetHost& host,
                         const ActorAssetRequest& request) {
+  const auto& file = request.native_sequence;
+  if (request.sub_kind == kMaterialSequence) {
+    if (!ValidateNativeSequenceSource(host, request)) return kAssetRefused;
+    return host.BindNativeMaterialSequence(
+               std::shared_ptr<const SeqBank>(file, &file->bank))
+               ? kAssetDone
+               : kAssetRefused;
+  }
   const int target = TargetSlot(request);
   const auto actor = SequenceActor(host, target);
   const auto kind = NativeSequenceKind(host, request);
   if (!actor || !kind) return kAssetRefused;
-  const auto& file = request.native_sequence;
   if (*kind == ActorSequenceKind::kBattle && file->bones != 0 &&
       file->bones != actor->bone_count) {
     return kAssetDone;
@@ -2942,8 +2975,12 @@ int ParseNativeSequence(ActorAssetHost& host,
 int UpdateNativeSequenceLoad(ActorAssetHost& host, ActorAssetLoadState& state,
                              ActorAssetRequest& request) {
   if (state.model_phase == kPhaseStart) {
-    if (!SequenceActor(host, TargetSlot(request)) ||
-        !NativeSequenceKind(host, request)) {
+    const bool valid =
+        request.sub_kind == kMaterialSequence
+            ? ValidateNativeSequenceSource(host, request)
+            : SequenceActor(host, TargetSlot(request)).has_value() &&
+                  NativeSequenceKind(host, request).has_value();
+    if (!valid) {
       return kAssetRefused;
     }
     const bool resident = request.sub_kind == kBattleSequence &&

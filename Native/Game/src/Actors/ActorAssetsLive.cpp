@@ -928,6 +928,7 @@ struct LiveAssetResources {
   std::vector<std::weak_ptr<const WeaponModelResource>> weapon_models;
   std::vector<std::weak_ptr<const ActorSequenceResource>> sequences;
   std::vector<SequenceResourceKey> sequence_keys;
+  std::shared_ptr<const SeqBank> material_sequence;
   // Destroyed first: late external references cannot release a new session's
   // texture slots, or touch module storage during process teardown.
   std::shared_ptr<const AssetResourceEpoch> epoch =
@@ -1192,6 +1193,56 @@ bool ResolveNativeBodySequenceRequest(ActorAssetHost& host,
   return true;
 }
 
+bool ResolveNativeMaterialSequenceRequest(ActorAssetHost& host,
+                                          ActorAssetRequest& request) {
+  constexpr std::uint8_t kMaterialSequence = 3;
+  constexpr std::uint8_t kMaterialModelSequence = 4;
+  constexpr std::uint8_t kSpecialSequence = 5;
+  constexpr std::uint16_t kMaterialModelActorId = 2;
+  if (request.kind !=
+          static_cast<std::uint8_t>(ActorAssetKind::kSequenceLoad) ||
+      request.native_sequence || request.shared_sequence) {
+    return true;
+  }
+  const bool category_special =
+      request.sub_kind == kSpecialSequence && request.model_id != 0 &&
+      host.ActorSummary(request.target_slot).model_id == kMaterialModelActorId;
+  if (request.sub_kind != kMaterialSequence &&
+      request.sub_kind != kMaterialModelSequence && !category_special) {
+    return true;
+  }
+  const auto file = ResolveMaterialSequenceSource(host, request);
+  if (!file) return false;
+  const auto* store = DataStore::Get();
+  if (store == nullptr) {
+    host.Refuse("native material sequence without data store",
+                request.material);
+    return false;
+  }
+  const auto source = FindConvertedSource(
+      *store, {.lba = static_cast<std::uint32_t>(file->sector),
+               .rounded_size = static_cast<std::uint64_t>(file->bytes),
+               .extension = kSeqExtension,
+               .converter = kSeqAnimationConverterName});
+  if (!source) {
+    Core::LogError("content", "material sequence {}: {}", request.material,
+                   source.error());
+    return false;
+  }
+  auto definition =
+      LoadCharacterAnimationDefinition(*store, source->conversion->id);
+  if (!definition) {
+    Core::LogError("content", "animation {}: {}", source->conversion->id,
+                   definition.error());
+    return false;
+  }
+  const auto& bank = *definition;
+  request.native_sequence =
+      std::shared_ptr<const SeqFile>(bank, &bank->animation.file);
+  request.data = AssetAddress::kNone;
+  return true;
+}
+
 class LiveActorAssetHost final : public ActorAssetHost {
  public:
   LiveActorAssetHost() = default;
@@ -1298,7 +1349,8 @@ class LiveActorAssetHost final : public ActorAssetHost {
     }
     int result = ResolveNativeWeaponRequest(request) &&
                          ResolveNativeActorRequest(*this, request) &&
-                         ResolveNativeBodySequenceRequest(*this, request)
+                         ResolveNativeBodySequenceRequest(*this, request) &&
+                         ResolveNativeMaterialSequenceRequest(*this, request)
                      ? RunLoader(*this, state, request, kind)
                      : kAssetRefused;
     if (result == kAssetDone && !RetainLoadedResource(request)) {
@@ -2061,6 +2113,11 @@ class LiveActorAssetHost final : public ActorAssetHost {
                                std::shared_ptr<const SeqBank> bank) override {
     return Actors::BindLiveNativeSequence(target, kind, std::move(bank));
   }
+  bool BindNativeMaterialSequence(
+      std::shared_ptr<const SeqBank> bank) override {
+    Resources().material_sequence = std::move(bank);
+    return true;
+  }
   void ReleaseActorSequenceResource(int target,
                                     ActorSequenceKind kind) override {
     auto& binding = Resources().actors.at(static_cast<std::size_t>(target));
@@ -2627,6 +2684,7 @@ void ResetLiveActorAssetResources() {
   resources.weapon_models.clear();
   resources.sequences.clear();
   resources.sequence_keys.clear();
+  resources.material_sequence.reset();
   resources.epoch = std::make_shared<const AssetResourceEpoch>();
 }
 
@@ -2845,6 +2903,10 @@ NativeAnimationInstance* LiveNativeAnimation(const ActorRecord& actor) {
                  Content::ActorAt(static_cast<int>(slot)) == &actor
              ? binding.animation.get()
              : nullptr;
+}
+
+std::shared_ptr<const Content::SeqBank> LiveNativeMaterialSequence() {
+  return Content::Resources().material_sequence;
 }
 
 bool BindLiveNativeSequence(int slot, Content::ActorSequenceKind kind,

@@ -39,7 +39,7 @@ std::shared_ptr<const Content::SeqBank> NativeBank(
       kind = ActorSequenceKind::kSpecial;
       break;
     case AnimationBank::kWork:
-      return {};
+      return LiveNativeMaterialSequence();
   }
   return instance->banks.at(static_cast<std::size_t>(kind));
 }

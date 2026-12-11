@@ -778,6 +778,7 @@ class LiveModelSourceWorld : public LiveBodyQueueWorld {
     VS::Content::legacyShpDiscOffsets.fill(0);
     VS::Content::legacyShpSectorCounts.fill(0);
     Source(0, "OBJ/00.SHP");
+    Source(2, "OBJ/02.SHP");
     Source(6, "OBJ/06.SHP");
     Source(13, "OBJ/0D.SHP");
     Source(27, "OBJ/1B.SHP");
@@ -816,6 +817,59 @@ class LiveModelSourceWorld : public LiveBodyQueueWorld {
       VS::Content::legacyShpDiscOffsets;
   VS::Content::legacy_files::ShpSectors saved_sectors_ =
       VS::Content::legacyShpSectorCounts;
+};
+
+class LiveMaterialSourceWorld : public LiveModelSourceWorld {
+ public:
+  LiveMaterialSourceWorld() {
+    VS::Content::legacyMaterialSequenceDiscOffsets.fill(0);
+    VS::Content::legacyMaterialSequenceSectorCounts.fill(0);
+    for (auto& row : VS::Content::legacyMaterialModelSequenceDiscOffsets) {
+      row.fill(0);
+    }
+    for (auto& row : VS::Content::legacyMaterialModelSequenceSectorCounts) {
+      row.fill(0);
+    }
+    const auto work = Source("OBJ/00CCBT1.SEQ", 0x18043);
+    VS::Content::legacyMaterialSequenceDiscOffsets[1] = work.first;
+    VS::Content::legacyMaterialSequenceSectorCounts[1] = work.second;
+    const auto special = Source("OBJ/00BT2B00.SEQ", 0x1943E);
+    VS::Content::legacyMaterialModelSequenceDiscOffsets[2][0] = special.first;
+    VS::Content::legacyMaterialModelSequenceSectorCounts[2][0] = special.second;
+  }
+  ~LiveMaterialSourceWorld() {
+    VS::Content::legacyMaterialSequenceDiscOffsets = work_offsets_;
+    VS::Content::legacyMaterialSequenceSectorCounts = work_sectors_;
+    VS::Content::legacyMaterialModelSequenceDiscOffsets = model_offsets_;
+    VS::Content::legacyMaterialModelSequenceSectorCounts = model_sectors_;
+  }
+  LiveMaterialSourceWorld(const LiveMaterialSourceWorld&) = delete;
+  LiveMaterialSourceWorld& operator=(const LiveMaterialSourceWorld&) = delete;
+  LiveMaterialSourceWorld(LiveMaterialSourceWorld&&) = delete;
+  LiveMaterialSourceWorld& operator=(LiveMaterialSourceWorld&&) = delete;
+
+ private:
+  static std::pair<std::uint16_t, std::uint8_t> Source(
+      std::string_view path, std::uint32_t first_sector) {
+    const auto* store = VS::Content::DataStore::Get();
+    if (store == nullptr) throw std::logic_error("fixture needs a data store");
+    const auto* file = store->Find(path);
+    if (file == nullptr || file->lba < first_sector ||
+        !std::in_range<std::uint16_t>(file->lba - first_sector) ||
+        !std::in_range<std::uint8_t>(file->SectorCount())) {
+      throw std::logic_error("fixture material source is outside its table");
+    }
+    return {static_cast<std::uint16_t>(file->lba - first_sector),
+            static_cast<std::uint8_t>(file->SectorCount())};
+  }
+  VS::Content::legacy_files::MaterialOffsets work_offsets_ =
+      VS::Content::legacyMaterialSequenceDiscOffsets;
+  VS::Content::legacy_files::MaterialSectors work_sectors_ =
+      VS::Content::legacyMaterialSequenceSectorCounts;
+  VS::Content::legacy_files::ModelOffsets model_offsets_ =
+      VS::Content::legacyMaterialModelSequenceDiscOffsets;
+  VS::Content::legacy_files::ModelSectors model_sectors_ =
+      VS::Content::legacyMaterialModelSequenceSectorCounts;
 };
 
 void CheckQueuedBodyDrawing(LiveBodyQueueWorld& world) {
@@ -958,6 +1012,46 @@ TEST_CASE("Native body special slots retain banks when an absent slot refuses",
   CHECK(animation->banks[bank].get() ==
         &body->sequences[0].animation.file.bank);
   CHECK_FALSE(VS::Content::LiveActorAssetFileReadPending());
+}
+
+TEST_CASE("Ordinary material requests publish the native work bank",
+          "[native-material-sequence][native-model-source]") {
+  LiveMaterialSourceWorld world;
+  REQUIRE(VS::Content::QueueLiveActorAsset(
+              {.kind = static_cast<std::uint8_t>(
+                   VS::Content::ActorAssetKind::kSequenceLoad),
+               .sub_kind = 3,
+               .material = 1}) == 0);
+  VS::Content::UpdateLiveActorAssetQueue();
+  CHECK_FALSE(VS::Actors::LiveNativeMaterialSequence());
+  CHECK_FALSE(VS::Content::LiveActorAssetFileReadPending());
+  REQUIRE(VS::Content::UpdateLiveActorAssetQueue() == 1);
+  CHECK(VS::Actors::LiveNativeMaterialSequence());
+  CHECK(VS::Content::legacyActorAssetRequests[0].asset_kind == 0);
+}
+
+TEST_CASE("Category special requests retain the native fallback selection",
+          "[native-material-sequence][native-model-source]") {
+  LiveMaterialSourceWorld world;
+  world.Complete(world.Submit({}, -1, 2));
+  const auto kind = GENERATE(4U, 5U);
+  const auto ticket =
+      world.SubmitRequest({.kind = static_cast<std::uint8_t>(
+                               VS::Content::ActorAssetKind::kSequenceLoad),
+                           .target_slot = world.kFirstSlot,
+                           .model_id = 3,
+                           .sub_kind = static_cast<std::uint8_t>(kind),
+                           .material = 1});
+  VS::Content::UpdateLiveActorAssetQueue();
+  CHECK_FALSE(VS::Content::LiveActorAssetFileReadPending());
+  CHECK(VS::Content::legacyActorAssetRequests[0].material == 2);
+  CHECK(VS::Content::legacyActorAssetRequests[0].model_id == 0);
+  world.Complete(ticket);
+  const auto* animation = VS::Actors::LiveNativeAnimation(world.actors[0]);
+  if (animation == nullptr) FAIL("native animation instance is missing");
+  CHECK(animation->banks[static_cast<std::size_t>(
+      VS::Content::ActorSequenceKind::kSpecial)]);
+  CHECK(world.actors[0].shared_sequences[3] == nullptr);
 }
 
 TEST_CASE("Native body bank selection preserves empty and invalid slot policy",

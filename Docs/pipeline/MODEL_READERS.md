@@ -168,13 +168,21 @@ special loads retain staging. Ashley battle loads still queue their material
 work. Requests reject mixed native/byte sources and malformed banks before
 binding, and preserve the deliberate nonzero mismatched-battle-bone skip.
 Owned native requests recheck the target record before publication; cancellation
-releases the pending definition and resets staging. Shared ESQ and material work
-buffers explicitly refuse this actor-bank input rather than taking a byte fallback.
+releases the pending definition and resets staging. Shared ESQ banks still refuse
+this actor-bank input rather than taking a byte fallback.
 
-Room-enemy producers now submit typed common/battle banks through
-[native room assembly](MODEL_GEOMETRY.md#native-room-assembly). Other producers
-and shared ESQ/work banks remain byte-backed. The native map count is not narrowed to the old container
-byte, but existing animation-ID, clip-map and frame-clock domains remain.
+Ordinary material work and category-special requests now resolve the original
+selection to a registered native bank, preserving the category fallback and
+special-slot normalization ([#205](https://github.com/JEschete/VS-NativePort/issues/205)).
+The work bank is an immutable session resource, not a reconstructed scratch
+buffer. Playback keeps an actor-local snapshot through replacement; clearing a
+pending request preserves the published bank, and resource reset retires it.
+Both source resolution and validation must succeed before publication.
+
+Room-enemy producers submit typed common/battle banks through
+[native room assembly](MODEL_GEOMETRY.md#native-room-assembly). Shared ESQ and
+explicit compatibility paths remain byte-backed. The native map count is not
+narrowed to the old container byte, but existing animation-ID, clip-map and frame-clock domains remain.
 Native live fixtures beyond motion-offset and map-count capacity do not establish
 authored enemy combat or body adoption. The SEQ compatibility bridge remains open.
 

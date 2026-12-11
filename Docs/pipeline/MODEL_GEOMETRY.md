@@ -158,7 +158,8 @@ refuse before actor allocation. Queue failure, cancellation and failed installat
 use the same owned-part cleanup as other room enemies.
 
 Non-catalog compatibility templates still explicitly select the old ZUD path;
-failed native loading never selects it. Shared animation sets and material/overlay
+failed native loading never selects it. Material work/category-special banks
+also use [typed definitions](MODEL_READERS.md); shared animation sets and overlay
 work remain separate adoption gates.
 This production producer handoff does not complete the shared inspector,
 authoring, reference-pose or lighting acceptance of #203-#207.

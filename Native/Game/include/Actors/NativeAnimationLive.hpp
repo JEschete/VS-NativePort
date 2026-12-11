@@ -40,6 +40,8 @@ struct NativeAnimationInstance {
 [[nodiscard]] bool BindLiveNativeSequence(
     int slot, Content::ActorSequenceKind kind,
     std::shared_ptr<const Content::SeqBank> bank);
+[[nodiscard]] std::shared_ptr<const Content::SeqBank>
+LiveNativeMaterialSequence();
 
 [[nodiscard]] AnimationLookup LookupLiveActorAnimation(const ActorRecord& actor,
                                                        int animation);

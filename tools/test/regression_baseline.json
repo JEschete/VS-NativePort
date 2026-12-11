@@ -7373,7 +7373,7 @@
    "Native action buffers cover every supported actor limb",
    "Native action result clearing covers the entire native capacity",
    "Native action retirement leaves later work alive",
-   "Native actor banks cannot replace shared or material work buffers",
+   "Native actor banks cannot replace shared sequence banks",
    "Native actor components do not overlap body and equipment state",
    "Native actor discard refuses outstanding owned asset requests",
    "Native actor layout applies values without source bank addresses",

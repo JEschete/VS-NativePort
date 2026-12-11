@@ -669,6 +669,11 @@ class ActorAssetHost {
     Refuse("native sequence binding unavailable", target);
     return false;
   }
+  virtual bool BindNativeMaterialSequence(
+      std::shared_ptr<const SeqBank> /*bank*/) {
+    Refuse("native material sequence binding unavailable", 0);
+    return false;
+  }
   virtual void ReleaseActorSequenceResource(int target,
                                             ActorSequenceKind kind) = 0;
   virtual void ResetActorTextureFrames(int bank) = 0;
@@ -775,6 +780,10 @@ int ReleaseActorModel(ActorAssetHost& host, int slot,
                       bool release_attached_weapons = true);
 
 // SEQ and ETM files (30DB0.c:1433-2060).
+// Resolves material/work and category-special import identities, retaining
+// the existing category fallback and one-based special-slot normalization.
+std::optional<DiscFileExtent> ResolveMaterialSequenceSource(
+    ActorAssetHost& host, ActorAssetRequest& request);
 int FindSharedActorSequence(const ActorAssetHost& host,
                             ActorAssetRequest& request);
 int UpdateActorSequenceLoad(ActorAssetHost& host, ActorAssetLoadState& state,

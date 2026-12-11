@@ -190,7 +190,84 @@ std::shared_ptr<const VS::Content::SeqFile> LiveNativeFile() {
   return std::make_shared<const VS::Content::SeqFile>(
       VS::Content::SeqFile{.bones = 1, .bank = LiveNativeBank()});
 }
+
+void QueueNativeMaterial(std::shared_ptr<const VS::Content::SeqFile> file) {
+  REQUIRE(VS::Content::QueueLiveActorAsset(
+              {.kind = static_cast<std::uint8_t>(
+                   VS::Content::ActorAssetKind::kSequenceLoad),
+               .native_sequence = std::move(file),
+               .sub_kind = 3}) == 0);
+}
 }  // namespace
+
+TEST_CASE("Native material banks stage and play without a work buffer",
+          "[sequence][native-material-sequence][asset-ownership]") {
+  LiveNativeWorld world;
+  world.Bind(std::make_shared<const VS::Content::SeqBank>(LiveNativeBank()));
+  auto file = LiveNativeFile();
+  const std::weak_ptr<const VS::Content::SeqFile> retained = file;
+  QueueNativeMaterial(std::move(file));
+  VS::Content::UpdateLiveActorAssetQueue();
+  CHECK_FALSE(VS::Actors::LiveNativeMaterialSequence());
+  CHECK_FALSE(VS::Content::LiveActorAssetFileReadPending());
+  VS::Content::UpdateLiveActorAssetQueue();
+  REQUIRE(VS::Actors::PlayLiveActorAnimation(LiveNativeWorld::kSlot, 202, 0,
+                                             0) == 0);
+  CHECK(world.State().pose.bank == VS::Actors::LiveNativeMaterialSequence());
+  CHECK(world.actor.pose.bone_keys[kRootPoseKey].vx == 2);
+  CHECK_FALSE(retained.expired());
+  VS::Content::ResetLiveActorAssetResources();
+  CHECK_FALSE(VS::Actors::LiveNativeMaterialSequence());
+  CHECK(retained.expired());
+}
+
+TEST_CASE("Material replacement preserves the bound native pose snapshot",
+          "[sequence][native-material-sequence]") {
+  LiveNativeWorld world;
+  world.Bind(std::make_shared<const VS::Content::SeqBank>(LiveNativeBank()));
+  const auto original = LiveNativeFile();
+  QueueNativeMaterial(original);
+  VS::Content::UpdateLiveActorAssetQueue();
+  VS::Content::UpdateLiveActorAssetQueue();
+  REQUIRE(VS::Actors::PlayLiveActorAnimation(LiveNativeWorld::kSlot, 202, 0,
+                                             0) == 0);
+  auto replacement = std::make_shared<VS::Content::SeqFile>(*original);
+  replacement->bank.motion[1] =
+      VS::Content::SeqTrack{.start = VS::Content::SeqStart::kVector,
+                            .initial = {42, 4, 6},
+                            .commands = {{.frames = 7, .axes = {2, 0, 0}}}};
+  QueueNativeMaterial(replacement);
+  VS::Content::UpdateLiveActorAssetQueue();
+  VS::Content::UpdateLiveActorAssetQueue();
+  CHECK(world.State().pose.bank.get() == &original->bank);
+  CHECK(VS::Actors::LookupLiveActorAnimation(world.actor, 202)
+            .native_bank.get() == &replacement->bank);
+  REQUIRE(VS::Actors::PlayLiveActorAnimation(LiveNativeWorld::kSlot, 202, 0,
+                                             0) == 0);
+  CHECK(world.actor.pose.bone_keys[kRootPoseKey].vx == 42);
+}
+
+TEST_CASE(
+    "Material refusal and queue clearing retain the published native bank",
+    "[sequence][native-material-sequence][asset-ownership]") {
+  LiveNativeWorld world;
+  const auto original = LiveNativeFile();
+  QueueNativeMaterial(original);
+  VS::Content::UpdateLiveActorAssetQueue();
+  VS::Content::UpdateLiveActorAssetQueue();
+  auto invalid = std::make_shared<VS::Content::SeqFile>(*original);
+  invalid->bank.clips[0].root = VS::Content::SeqOwn{99};
+  QueueNativeMaterial(std::move(invalid));
+  CHECK(VS::Content::UpdateLiveActorAssetQueue() == -1);
+  CHECK(VS::Actors::LiveNativeMaterialSequence().get() == &original->bank);
+  auto pending = LiveNativeFile();
+  const std::weak_ptr<const VS::Content::SeqFile> retained = pending;
+  QueueNativeMaterial(std::move(pending));
+  VS::Content::UpdateLiveActorAssetQueue();
+  VS::Content::ClearLiveActorAssetQueue();
+  CHECK(retained.expired());
+  CHECK(VS::Actors::LiveNativeMaterialSequence().get() == &original->bank);
+}
 
 TEST_CASE(
     "Native sequence requests retain definitions through cold publication",
@@ -316,10 +393,10 @@ TEST_CASE("Native sequence refusal preserves the previously bound bank",
   CHECK_FALSE(VS::Content::LiveActorAssetFileReadPending());
 }
 
-TEST_CASE("Native actor banks cannot replace shared or material work buffers",
+TEST_CASE("Native actor banks cannot replace shared sequence banks",
           "[sequence][native-sequence-queue]") {
   LiveNativeWorld world;
-  const auto sub_kind = GENERATE(1U, 2U, 3U);
+  const auto sub_kind = GENERATE(1U, 2U);
   const auto file = LiveNativeFile();
   REQUIRE(VS::Content::QueueLiveActorAsset(
               {.kind = static_cast<std::uint8_t>(

@@ -2,11 +2,12 @@
 
 ## Current state
 
-Branch: `main`. Verified runtime revision:
-`0817f70d8d9c9fb594f928f96768106dd4b43609`
-(latest implementation `d68b40f83a8dca159838615b515ee69baf177ec6`).
+Branch: `main`. Current material-animation work is based on
+`fcc110999f347ed5e37842c55aad3d61a83b6c60`.
 Publication and exact-revision CI evidence belong on
-[#203](https://github.com/JEschete/VS-NativePort/issues/203) and the
+[#205](https://github.com/JEschete/VS-NativePort/issues/205), the
+[#203 actor checkpoint](https://github.com/JEschete/VS-NativePort/issues/203#issuecomment-7627572028)
+and the
 [#204 equipment checkpoint](https://github.com/JEschete/VS-NativePort/issues/204#issuecomment-7628487872).
 
 The owner merged `work/shp-production` in #601. Only the primary worktree
@@ -22,6 +23,12 @@ not a GTE register bridge. EC-05 overlay storage is also retired
 ([#488](https://github.com/JEschete/VS-NativePort/issues/488#issuecomment-7595156878)).
 
 ## Current asset milestone
+
+Material work and category-special requests resolve registered native banks,
+preserving source-table fallback and special-slot normalization. The work bank
+is an immutable session resource; each playing pose retains its own snapshot
+through replacement. No SEQ reconstruction or scratch-buffer copy lies between
+these producers and native playback.
 
 Actual equipment replacement now has controller-driven verification: one-handed
 and two-handed weapons, shield exclusion/restoration, material selection, field
@@ -44,11 +51,11 @@ compatibility hosts and file/parser paths remain separate migration debt.
 ## Next step
 
 Continue with [#205](https://github.com/JEschete/VS-NativePort/issues/205):
-trace the remaining material-model/shared bank selection paths against the
-retained native body and exact-tick playback contracts. Ordinary common/battle
-and special banks already use stable native references. Preserve real action
-timing and actor isolation while removing the remaining producers, and keep
-ESQ/ETM work in the shared integration checkpoint. Follow
+demonstrate a native motion edit and exact-tick action/event behavior, retaining
+the original simulation clock. Ordinary body-associated, material work and
+category-special banks now use typed definitions. Shared-set selection and
+skeletal/facial inspection depend on the #206/#207 handoffs; preserve actor
+isolation and keep those remaining gates explicit. Follow
 [#217](https://github.com/JEschete/VS-NativePort/issues/217)'s integration order;
 an adoption checkpoint is not whole-issue completion.
 
@@ -63,8 +70,9 @@ an adoption checkpoint is not whole-issue completion.
   Do not weaken validation or graft metadata onto changed topology as a shortcut.
   Authored palette previews also lack a native refresh operation; forced
   conversion reimports original data rather than refreshing authored edits.
-- Material-model selection, material/shared animation work, ESQ and ETM still
-  have compatibility paths. This milestone does not retire EC-04-T-SHP/SEQ.
+- Material/category source selection still resolves loaded import tables.
+  Explicit file/parser compatibility paths, shared ESQ and ETM remain.
+  This milestone does not retire EC-04-T-SHP/SEQ.
 - Borrowed textures still name an original numeric source. Secondary geometry
   is catalog-selected, but its compatibility model number remains
   `template.model_id + 1`.
