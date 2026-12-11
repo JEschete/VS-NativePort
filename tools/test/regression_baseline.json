@@ -10469,7 +10469,7 @@
    "The live save check decodes the workspace's incoming image",
    "The live scene map refuses a missing read or scene",
    "The live slot lookups read the published summaries and settings",
-   "The live spawn rotates through the loaded GTE matrix",
+   "The live spawn rotates by the emitter's rotation",
    "The live step refuses a program outside every recorded table",
    "The live step selects the frame of its texture table",
    "The live tiled background is the room instance's record",

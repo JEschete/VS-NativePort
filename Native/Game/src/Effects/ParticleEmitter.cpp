@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <limits>
 #include <new>
 #include <optional>
 #include <vector>
@@ -89,23 +88,6 @@ enum class SpawnShape : std::uint32_t {
           math::WrappingMultiply(value.y, kOne),
           math::WrappingMultiply(value.z, kOne)};
 }
-
-class SpawnRotation final : public ParticleRotation {
- public:
-  explicit SpawnRotation(const math::Mat3& matrix) : matrix_(matrix) {}
-  [[nodiscard]] Vec3 Rotate(ParticleOffset offset) override {
-    const auto value = math::RotateTranslate({matrix_, {}}, Wide(offset));
-    // ApplyRotMatrix stores saturated IRs, unlike the full-MAC RotTrans path.
-    constexpr std::int32_t kIrMin = std::numeric_limits<std::int16_t>::min();
-    constexpr std::int32_t kIrMax = std::numeric_limits<std::int16_t>::max();
-    return {std::clamp(value.x, kIrMin, kIrMax),
-            std::clamp(value.y, kIrMin, kIrMax),
-            std::clamp(value.z, kIrMin, kIrMax)};
-  }
-
- private:
-  const math::Mat3& matrix_;
-};
 
 struct EmissionBatch {
   std::optional<ParticleEmissionHandle> first{};
@@ -498,7 +480,7 @@ void Emitter::Place(EmittedParticle& particle) {
     default:
       return;
   }
-  SpawnRotation rotation(context_.transform.rotation);
+  MatrixParticleRotation rotation(context_.transform.rotation);
   const auto spawn = PlaceParticleSpawn(scratch_.flags, scratch_.offset,
                                         scratch_.position, rotation);
   scratch_.aim = spawn.aim;

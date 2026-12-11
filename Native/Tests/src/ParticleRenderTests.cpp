@@ -29,6 +29,7 @@
 #include "Effects/Package.hpp"
 #include "Effects/PackageExtents.hpp"
 #include "Effects/ParticleEmitterLive.hpp"
+#include "Effects/ParticleMotion.hpp"
 #include "Effects/ParticleMotionLive.hpp"
 #include "Effects/ParticleRender.hpp"
 #include "Effects/ParticleRenderLive.hpp"
@@ -1228,6 +1229,70 @@ TEST_CASE("Cone emission preserves original zero-height quotient and RNG",
   CHECK(actual_position == expected_position);
   CHECK(VS::Core::NextBiosRand() == expected.Next());
   VS::Core::SeedBiosRand(1);
+}
+
+namespace {
+struct RotationHandoffFixture : EmissionFixture {
+  VS::Effects::LiveParticleEmitterScratch saved_scratch =
+      VS::Effects::EmitterWorkspace();
+  VS::Core::Math::Mat3 saved_rotation = VS::Effects::EmitterRotation();
+
+  RotationHandoffFixture() {
+    // An unhandled direction mode leaves the transform's rotation loaded.
+    definitions.entries[0].flags = 0xA000;
+    VS::Core::Math::StoreMatrix(instance.transforms[0].world, kSwap);
+    VS::Effects::EmitterRotation() = kEarlier;
+  }
+  RotationHandoffFixture(const RotationHandoffFixture&) = delete;
+  RotationHandoffFixture(RotationHandoffFixture&&) = delete;
+  RotationHandoffFixture& operator=(const RotationHandoffFixture&) = delete;
+  RotationHandoffFixture& operator=(RotationHandoffFixture&&) = delete;
+  ~RotationHandoffFixture() {
+    VS::Effects::EmitterWorkspace() = saved_scratch;
+    VS::Effects::EmitterRotation() = saved_rotation;
+    VS::Core::SeedBiosRand(1);
+  }
+
+  static constexpr VS::Core::Math::Mat3 kSwap{
+      {{{0, 4096, 0}, {4096, 0, 0}, {0, 0, 4096}}}};
+  static constexpr VS::Core::Math::Mat3 kEarlier{
+      {{{4096, 0, 0}, {0, 0, 4096}, {0, -4096, 0}}}};
+};
+
+// The spawn entry's aim for offset (5, -6, 7) under the rotation flag.
+VS::Core::Math::Vec3 RotatedSpawnAim() {
+  VS::Effects::LiveParticleEmitterScratch scratch{};
+  scratch.flags = VS::Effects::kParticleRotateSpawnOffset;
+  scratch.vector = {5, -6, 7, 0};
+  VS::Effects::LiveParticle particle{};
+  VS::Effects::LiveSetParticleSpawnPosition(&scratch, &particle);
+  return VS::Core::Math::VectorOf(scratch.aim_point);
+}
+}  // namespace
+
+TEST_CASE("Particle emission leaves its rotation for the spawn entry",
+          "[effects][particle-emission][particle-handoff]") {
+  RotationHandoffFixture fixture;
+  const bool reaches_spawn = GENERATE(true, false);
+  CAPTURE(reaches_spawn);
+  if (!reaches_spawn) {
+    std::ranges::fill(fixture.definitions.entries[0].count_range,
+                      std::int16_t{0});
+  }
+  {
+    const ParticleProjectionProbe independent;
+    VS::Effects::EmitLiveParticleEvent(&fixture.instance, 0, 0, 0, nullptr);
+    independent.Check();
+  }
+  fixture.CheckEmissionPool(reaches_spawn);
+  const VS::Core::Math::Mat3 expected = reaches_spawn
+                                            ? RotationHandoffFixture::kSwap
+                                            : RotationHandoffFixture::kEarlier;
+  CHECK(VS::Effects::EmitterRotation() == expected);
+  const ParticleProjectionProbe independent;
+  CHECK(RotatedSpawnAim() == (reaches_spawn ? VS::Core::Math::Vec3{-6, 5, 7}
+                                            : VS::Core::Math::Vec3{5, 7, 6}));
+  independent.Check();
 }
 
 namespace {

@@ -23,6 +23,7 @@
 
 using VS::Core::Gte::MATRIX;
 using VS::Core::Gte::SetRotMatrix;
+using VS::Core::Gte::SVECTOR;
 using VS::Core::Gte::VECTOR;
 
 namespace {
@@ -247,14 +248,14 @@ TEST_CASE("A spawn rotates its offset under flag 0x40000",
              .z = 9 * 4096});
 }
 
-TEST_CASE("The live spawn rotates through the loaded GTE matrix",
-          "[particle-motion][F01514]") {
+TEST_CASE("The live spawn rotates by the emitter's rotation",
+          "[particle-motion][F01514][particle-handoff]") {
   const bool rotated = GENERATE(false, true);
-  MATRIX swap{};
-  swap.m[0][1] = 4096;  // x' = y
-  swap.m[1][0] = 4096;  // y' = x
-  swap.m[2][2] = 4096;
-  SetRotMatrix(&swap);
+  const VS::Core::Math::Mat3 saved = fx::EmitterRotation();
+  fx::EmitterRotation() = {{{{0, 4096, 0}, {4096, 0, 0}, {0, 0, 4096}}}};
+  // An independent rotation register load the entry must not read.
+  const MATRIX unrelated{{{4096, 0, 0}, {0, 0, -4096}, {0, 4096, 0}}, {}};
+  SetRotMatrix(&unrelated);
   VS::Effects::LiveParticleEmitterScratch scratch{};
   scratch.flags = rotated ? fx::kParticleRotateSpawnOffset : 0;
   scratch.vector = {5, -6, 7, 0};
@@ -270,7 +271,43 @@ TEST_CASE("The live spawn rotates through the loaded GTE matrix",
   CHECK(particle.motion.position.vy == 20 + aim[1] * 4096);
   CHECK(particle.motion.position.vz == 30 + aim[2] * 4096);
   fx::LiveSetParticleSpawnPosition(nullptr, &particle);
+  fx::EmitterRotation() = saved;
   VS::Core::Gte::Reset();
+}
+
+TEST_CASE("The live spawn saturates its rotated offset as ApplyRotMatrix did",
+          "[particle-motion][F01514][particle-handoff]") {
+  const VS::Core::Math::Mat3 matrix{
+      {{{32767, -32768, 4096}, {-32768, 32767, -1}, {1, 2, -3}}}};
+  const auto offset = GENERATE(std::array<std::int16_t, 3>{32767, 32767, -1},
+                               std::array<std::int16_t, 3>{32767, -32768, 7},
+                               std::array<std::int16_t, 3>{-32768, 1, 32767},
+                               std::array<std::int16_t, 3>{100, -200, 300});
+  CAPTURE(offset);
+  MATRIX loaded{};
+  for (std::size_t row = 0; row < 3; ++row) {
+    for (std::size_t column = 0; column < 3; ++column) {
+      loaded.m[row][column] = matrix.m.at(row).at(column);
+    }
+  }
+  SetRotMatrix(&loaded);
+  SVECTOR input{offset[0], offset[1], offset[2], 0};
+  VECTOR expected{};
+  VS::Core::Gte::ApplyRotMatrix(&input, &expected);
+  VS::Core::Gte::Reset();
+
+  const VS::Core::Math::Mat3 saved = fx::EmitterRotation();
+  fx::EmitterRotation() = matrix;
+  VS::Effects::LiveParticleEmitterScratch scratch{};
+  scratch.flags = fx::kParticleRotateSpawnOffset;
+  scratch.vector = input;
+  Particle particle{};
+  fx::LiveSetParticleSpawnPosition(&scratch, &particle);
+  fx::EmitterRotation() = saved;
+  CHECK(VS::Core::Math::VectorOf(scratch.aim_point) ==
+        VS::Core::Math::VectorOf(expected));
+  CHECK(particle.motion.position.vx ==
+        VS::Core::Math::WrappingMultiply(expected.vx, 4096));
 }
 
 TEST_CASE("A tick integrates and draws before ageing each particle",

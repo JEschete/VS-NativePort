@@ -3,7 +3,8 @@
 
 // Live binding for particle motion and ageing (ParticleMotion.hpp): the
 // LiveParticle records of an effect instance's list, the emitter scratch,
-// the forces ParticlePoolLive.hpp loads and the GTE rotation the emitter set.
+// the forces ParticlePoolLive.hpp loads and the rotation the emitter left
+// (EmitterRotation in Particles.hpp).
 // The entries keep the original signatures for the module pointers, the
 // emitter and the particle renderers. A missing record is refused with a
 // diagnostic.

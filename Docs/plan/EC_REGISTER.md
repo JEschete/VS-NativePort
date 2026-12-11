@@ -163,8 +163,10 @@ Ring/surface services and particle-set renderers own independent projection snap
 their actor transforms preserve scratch outputs without shared-register writes.
 Five- and nine-sample trail hosts capture their selected view and projection independently;
 their origin services capture world rotation and preserve saturated halfword results.
-Trail tick-event world positions use explicit raw-MAC transforms; child emitters
-retain their separate rotation/translation publication. Target-label canvases
+Trail tick-event world positions use explicit raw-MAC transforms. Particle emitters
+leave their spawn rotation as owned state for the spawn entry, which saturates
+halfwords as before, instead of loading the rotation and clearing the translation
+registers. Target-label canvases
 capture frame transforms and projections for selected-label anchors. Bone-trail
 ticks also capture their view and projection. The registered segment entry captures
 the current frame explicitly; segments retain the average of all four full clamped depths.

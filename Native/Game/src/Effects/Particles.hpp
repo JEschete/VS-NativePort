@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "Core/Math/ScalarMath.hpp"
 #include "Effects/EffectScript.hpp"
 #include "Legacy/Psx.hpp"
 
@@ -277,7 +278,12 @@ extern std::int32_t emissionCounter;
 // owns it (ParticleEmitterLive.cpp): saved_flags carries the previous
 // emission's definition flags, so it lives across frames and scenes.
 [[nodiscard]] LiveParticleEmitterScratch& EmitterWorkspace() noexcept;
-// Restores the cold-boot state (all zero) at a session boundary.
+// The rotation the last emission that reached its spawn phase left for the
+// spawn entry (func_800D2A38). The original left it in the GTE's rotation
+// register; the emitter's session owns it beside the workspace.
+[[nodiscard]] Core::Math::Mat3& EmitterRotation() noexcept;
+// Restores the workspace and the rotation to the cold-boot state (all zero) at
+// a session boundary.
 void ResetEmitterWorkspace() noexcept;
 // decomp: D_800EC330 (src/BATTLE/BATTLE.PRG/5BF94.c:402): the colour curves
 // of the paired definitions, by preset.
