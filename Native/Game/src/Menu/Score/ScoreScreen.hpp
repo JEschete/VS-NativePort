@@ -45,7 +45,6 @@ static_assert(sizeof(CursorMemory) == screen_layout::kCursorMemoryBytes);
 
 // The string tables' lengths in halfwords (ModuleData.cpp fills them).
 inline constexpr std::size_t kMenuTextWords = 34;
-inline constexpr std::size_t kRankTextWords = 192;
 inline constexpr std::size_t kGazetteRowCount = 32;
 
 // The score screen's statics, MENU9.PRG program state that its reload
@@ -100,6 +99,4 @@ struct ScoreScreenState {
 
 // decomp: _menuText (src/MENU/MENU9.PRG/238.c:1446)
 extern std::uint16_t menuText[kMenuTextWords];
-// decomp: _rankText (src/MENU/MENU9.PRG/238.c:584)
-extern std::uint16_t rankText[kRankTextWords];
 }  // namespace VS::Menu::Score

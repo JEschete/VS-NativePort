@@ -1,14 +1,14 @@
 #pragma once
 // The MENUF.PRG results screens' tables (src/MENU/MENUF.PRG/3B8.c): the
-// bonus-stat reels, the results atlas and the Riskbreaker rank names. The
-// screens' state is the framework-owned ResultsScreen (ResultsScreenLive.hpp).
+// bonus-stat reels and the results atlas. The Riskbreaker ranks are the ending
+// results catalog's (GameClearScore.hpp). The screens' state is the
+// framework-owned ResultsScreen (ResultsScreenLive.hpp).
 #include <array>
 #include <cstdint>
 
 #include "Menu/Results/GameClearLifecycle.hpp"
 #include "Menu/Results/GameClearScore.hpp"
 #include "Menu/Results/ResultsDrawingLive.hpp"
-#include "Menu/Score/ScoreRank.hpp"
 #include "Render/Images.hpp"
 
 namespace VS::Menu::Results {
@@ -86,7 +86,6 @@ enum class DisIndex : std::uint8_t {
 
 using BonusReels = std::array<BonusReel, kBonusReelCount>;
 using ResultsAtlas = std::array<Render::TextureRegion, kResultsAtlasEntries>;
-using RankTitles = std::array<RiskbreakerRankRow, Score::kRiskbreakerRankCount>;
 
 // decomp: _buffReels (_buffReels@src/MENU/MENUF.PRG/3B8.c): the three
 // bonus-stat reels of sixteen awards each. The original only reads them.
@@ -94,7 +93,4 @@ extern const BonusReels kBuffReels;
 // decomp: _disMap (_disMap@src/MENU/MENUF.PRG/3B8.c): where each results
 // image sits in the loaded DIS textures, indexed by DisIndex.
 extern const ResultsAtlas kDisMap;
-// decomp: _riskbreakerRanks (_riskbreakerRanks@src/MENU/MENUF.PRG/3B8.c): each
-// rank's word count and atlas entries.
-extern const RankTitles kRiskbreakerRanks;
 }  // namespace VS::Menu::Results

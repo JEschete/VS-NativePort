@@ -1,6 +1,7 @@
 // Hand-maintained (tools/port/owned.csv).
 // Binds the typed game-clear draws (GameClearScore.cpp) to the results atlas
-// (kDisMap), the results statics, the live atlas draws and the sound effects.
+// (kDisMap), the open ending results catalog's rank titles, the results
+// statics, the live atlas draws and the sound effects.
 #include "Menu/Results/GameClearScoreLive.hpp"
 
 #include <algorithm>
@@ -16,6 +17,7 @@
 #include "Menu/Results/Results.hpp"
 #include "Menu/Results/ResultsDrawing.hpp"
 #include "Menu/Results/ResultsDrawingLive.hpp"
+#include "Menu/Score/ScoreRankLive.hpp"
 #include "Render/Images.hpp"
 #include "Render/TextureRegionDrawLive.hpp"
 
@@ -116,9 +118,14 @@ void LiveDrawCountingMapCompletionWith(int x, int y, int timer,
 // _renderRiskbreakerRank)
 void LiveDrawRiskbreakerRankWith(int x, int y, int timer,
                                  std::int32_t rank_row) {
+  const auto* catalog = Score::LiveEndingResults();
+  if (catalog == nullptr) {
+    Report(ResultsDrawResult::kInvalidTexture);
+    return;
+  }
   LiveGameClearHost host;
   Report(DrawRiskbreakerRank(LiveResultsAtlas(), x, y, timer, rank_row,
-                             kRiskbreakerRanks, host));
+                             *catalog, host));
 }
 
 // decomp: MENUF.PRG renderCongratulations (src/MENU/MENUF.PRG/3B8.c:1345; was

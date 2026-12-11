@@ -23,7 +23,3 @@ ScoreScreenState& ScoreScreen() {
 // decomp: _menuText (_menuText@src/MENU/MENU9.PRG/238.c)
 // contents: disc string table (ModuleData.cpp)
 std::uint16_t VS::Menu::Score::menuText[VS::Menu::Score::kMenuTextWords];
-
-// decomp: _rankText (_rankText@src/MENU/MENU9.PRG/238.c)
-// contents: disc string table (ModuleData.cpp)
-std::uint16_t VS::Menu::Score::rankText[VS::Menu::Score::kRankTextWords];

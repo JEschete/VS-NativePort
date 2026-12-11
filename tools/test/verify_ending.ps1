@@ -69,8 +69,8 @@ function Shot([int]$tick, [string]$label, [switch]$Dark) {
     return [pscustomobject]@{ tick = $tick; label = $label; dark = [bool]$Dark }
 }
 $chain = @('debug\.jump: zone jump to zone 66 room 0 tile 4,2', 'field: room room\.untitled-137: converted records',
-           'field: room room\.untitled-138: converted records', 'field: room room\.untitled-178: converted records', 'boot: session mode: ending',
-           'XA start: .*ENDING\.XA')
+           'field: room room\.untitled-138: converted records', 'field: room room\.untitled-178: converted records',
+           'boot: session mode: ending', 'XA start: .*ENDING\.XA')
 $story = @((Shot 2000 'first-save-field'), (Shot 2400 'map137-opening'), (Shot 4500 'map137-dialogue'),
            (Shot 6300 'map137-sunrise'), (Shot 12900 'map178-town'), (Shot 15900 'epilogue-text' -Dark),
            (Shot 16500 'phantom-pain-ripple' -Dark), (Shot 16800 'credits-logo'),
@@ -100,17 +100,17 @@ $routes = @(
     [pscustomobject]@{
         name = 'skip-accept-continue'
         description = 'Start skips the credits, results, clear save accepted into slot 2 (Down, Circle, Up, ' +
-                      'Circle), Cross leaves, Start skips the boot movie, Continue (the cursor starts on slot 1), ' +
-                      'Down, loads slot 2 (the clear save).'
+                      'Circle), Cross leaves, Start skips the boot movie, Continue (the cursor starts on the ' +
+                      'newest save, slot 2), loads slot 2 (the clear save).'
         frames = 27000
         presses = $loadFirstSave + $dialogue + @('20000:Start', '21500:Circle', '22000:Down', '22100:Circle',
-                  '22300:Up', '22400:Circle', '22700:Cross', '23700:Start', '24100:Circle', '24300:Down', '24400:Circle',
+                  '22300:Up', '22400:Circle', '22700:Cross', '23700:Start', '24100:Circle', '24400:Circle',
                   '24600:Up', '24700:Circle')
         captures = $story + @((Shot 19950 'credits-before-skip'), (Shot 20400 'results-counting'),
                    (Shot 21400 'results'), (Shot 21800 'clear-save-list'), (Shot 22050 'slot2-selected'),
                    (Shot 22200 'overwrite-confirm-no'), (Shot 22350 'overwrite-confirm-yes'),
                    (Shot 22600 'save-complete'), (Shot 22900 'boot-publisher' -Dark), (Shot 23900 'title-continue'),
-                   (Shot 24250 'load-list-cursor-slot1'), (Shot 24350 'load-list-slot2'),
+                   (Shot 24250 'load-list-cursor-slot2'), (Shot 24500 'load-confirm-no'),
                    (Shot 24650 'load-confirm-yes'), (Shot 25000 'cleared-game-field'),
                    (Shot 26900 'cleared-game-field-late'))
         log = $chain + @('input: pressed Start', 'boot: session mode: title', 'save: Staged original ending clear save',

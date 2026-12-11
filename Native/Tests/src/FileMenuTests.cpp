@@ -42,6 +42,8 @@ class FakeFileHost final : public file_menu::FileMenuHost {
   }
 
   std::array<file_menu::FileSlot, file_menu::kFileSlotCount> slots{};
+  std::array<std::optional<std::uint32_t>, file_menu::kFileSlotCount>
+      generations{};
   std::vector<std::string> statuses;
   std::vector<FileMenuSound> sounds;
   std::vector<std::pair<std::string, std::string>> errors;
@@ -84,6 +86,9 @@ class FakeFileHost final : public file_menu::FileMenuHost {
     return {};
   }
   void ForgetPreviews() override { ++forgets; }
+  std::optional<std::uint32_t> SaveGeneration(int slot) override {
+    return generations.at(static_cast<std::size_t>(slot));
+  }
   [[nodiscard]] bool WindowCached(int) const override { return cached; }
   std::expected<file_menu::FileWindow, file_menu::FileMenuError> ReadWindow(
       int first_slot) override {
@@ -151,14 +156,16 @@ struct Picker {
 };
 }  // namespace
 
-TEST_CASE("File pickers open on the window around the last chosen slot",
+TEST_CASE("Save pickers open on the window around the last chosen slot",
           "[save-menu][file-menu]") {
   const auto [last, first, row] = GENERATE(
       std::tuple{0, 0, 0}, std::tuple{1, 0, 1}, std::tuple{50, 49, 1},
       std::tuple{99, 97, 2}, std::tuple{500, 97, 2}, std::tuple{-4, 0, 0});
   Picker picker;
   picker.session.last_slot = last;
-  picker.Open(file_menu::UpdateDataLoadMenu);
+  // The newest save does not move a save picker.
+  picker.host.generations.at(60) = 9;
+  picker.Open(file_menu::UpdateDataSaveMenu);
   CHECK(picker.host.begins == 1);
   CHECK(picker.session.menu.first_slot == first);
   CHECK(picker.session.menu.row == row);
@@ -167,6 +174,45 @@ TEST_CASE("File pickers open on the window around the last chosen slot",
   CHECK(picker.host.windows == std::vector<int>{first});
   CHECK(picker.host.statuses ==
         std::vector<std::string>{"text.save.reading", "text.save.select"});
+}
+
+TEST_CASE("Load pickers open on the save with the highest generation",
+          "[save-menu][file-menu]") {
+  const auto entry = GENERATE(as<Entry>{}, file_menu::UpdateDataLoadMenu,
+                              file_menu::UpdateLoadMenu);
+  // Generations of slots 0 and 1 and the slot the picker opens on.
+  const auto [first_generation, second_generation, newest] =
+      GENERATE(std::tuple{1U, 2U, 1}, std::tuple{2U, 1U, 0});
+  Picker picker;
+  picker.session.last_slot = 50;
+  picker.Store(0, SlotStatus::kValid);
+  picker.Store(1, SlotStatus::kValid);
+  picker.host.generations.at(0) = first_generation;
+  picker.host.generations.at(1) = second_generation;
+  picker.Open(entry);
+  CHECK(picker.session.menu.first_slot == 0);
+  CHECK(picker.session.menu.row == newest);
+  CHECK(picker.host.windows == std::vector<int>{0});
+}
+
+TEST_CASE("Load pickers keep the original's newest-save tie and empty rules",
+          "[save-menu][file-menu]") {
+  // Generations by slot and the slot the picker opens on: ties go to the
+  // first, a zero generation never wins, and no save opens on slot 0.
+  const auto [generations, newest, first] = GENERATE(
+      std::tuple{std::vector<std::pair<int, std::uint32_t>>{}, 0, 0},
+      std::tuple{std::vector<std::pair<int, std::uint32_t>>{{5, 0}}, 0, 0},
+      std::tuple{std::vector<std::pair<int, std::uint32_t>>{{70, 4}, {80, 4}},
+                 70, 69},
+      std::tuple{std::vector<std::pair<int, std::uint32_t>>{{99, 3}}, 99, 97});
+  Picker picker;
+  picker.session.last_slot = 30;
+  for (const auto& [slot, generation] : generations) {
+    picker.host.generations.at(static_cast<std::size_t>(slot)) = generation;
+  }
+  picker.Open(file_menu::UpdateLoadMenu);
+  CHECK(picker.session.menu.first_slot == first);
+  CHECK(picker.session.menu.first_slot + picker.session.menu.row == newest);
 }
 
 TEST_CASE("A failed resume is reported once and leaves the picker",

@@ -230,6 +230,7 @@ class LiveInit final : public GameClearInitHost {
           VS::State::roomVisitProgress.room_flags[index]);
     }
     world.countable_rooms = VS::Field::LiveCountableRooms();
+    world.ranks = Score::LiveRiskbreakerRanks();
     for (std::size_t index = 0; index < world.chests_opened.size(); ++index) {
       world.chests_opened.at(index) =
           static_cast<std::uint8_t>(VS::State::stateFlags.chests_opened[index]);

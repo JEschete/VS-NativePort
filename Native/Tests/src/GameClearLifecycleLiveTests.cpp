@@ -105,14 +105,18 @@ void CheckCommittedScore(const results::ResultsScreen& screen) {
   CHECK(VS::State::scoreData.heal_count == 0);
 }
 
-// The screen record receives F03061's score and F03060's rank row.
+// The screen record receives F03061's score and F03060's rank in the open
+// ending results catalog.
 void CheckRecordedRank(const results::ResultsScreen& screen) {
   const auto record = VS::Menu::Score::ReadLiveScoreRecord();
   const auto score = VS::Menu::Score::ScoreFromRecord(record, 1);
-  const auto rank = VS::Menu::Score::RiskbreakerRankIndex(record.titles, score);
+  const auto ranks = VS::Menu::Score::LiveRiskbreakerRanks();
+  REQUIRE_FALSE(ranks.empty());
+  const auto rank =
+      VS::Menu::Score::RiskbreakerRankIndex(ranks, record.titles, score);
   CHECK(screen.record.clear_count == 1);
   CHECK(screen.record.screen.score == score);
-  if (!rank.has_value()) FAIL("the resident score must select a rank row");
+  if (!rank.has_value()) FAIL("the resident score must select a rank");
   CHECK(screen.record.rank == static_cast<std::int32_t>(*rank));
 }
 
