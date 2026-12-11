@@ -200,7 +200,8 @@ class AnimationSetSchemaTests(SchemaChecks, unittest.TestCase):
 
     def edits(self) -> dict:
         return {
-            "a newer version": lambda d: d.update(schema_version=3),
+            "a newer version": lambda d: d.update(schema_version=4),
+            "an older version": lambda d: d.update(schema_version=2),
             "an uppercase hash": lambda d: d.update(
                 source_sha256=d["source_sha256"].upper()
             ),
@@ -214,6 +215,22 @@ class AnimationSetSchemaTests(SchemaChecks, unittest.TestCase):
                 "map"
             ].__setitem__(1, 255),
         }
+
+    def test_unavailable_source_mappings_have_checked_provenance(self) -> None:
+        document = copy.deepcopy(self.sample)
+        document["entries"][0]["bank"]["map"][1] = {"unavailable_source_clip": 3}
+        self.assertEqual(self.errors(document), [])
+        for mapping in (
+            {"unavailable_source_clip": 255},
+            {"unavailable_source_clip": -1},
+            {"unavailable_source_clip": None},
+            {"unavailable_source_clip": 1.5},
+            {"unavailable_source_clip": 3, "clip": 0},
+            {},
+        ):
+            with self.subTest(mapping=mapping):
+                document["entries"][0]["bank"]["map"][1] = mapping
+                self.assertNotEqual(self.errors(document), [])
 
 
 class ActorArchetypeSchemaTests(SchemaChecks, unittest.TestCase):
