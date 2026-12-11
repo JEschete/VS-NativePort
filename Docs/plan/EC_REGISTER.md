@@ -170,7 +170,9 @@ ticks also capture their view and projection. The registered segment entry captu
 the current frame explicitly; segments retain the average of all four full clamped depths.
 Target-volume wire canvases capture frame views and projections while retaining
 quarter-depth fading and ordering. Spell-elevation terrain canvases capture the
-frame view and shared projection on entry and keep quarter-depth ordering
+frame view and shared projection on entry and keep quarter-depth ordering. Sphere
+volume center depths and the position cursor project through captured frame views;
+the volume draw still loads its view for later frame consumers
 ([#495](https://github.com/JEschete/VS-NativePort/issues/495)). Shared projection producers
 and gameplay-loop register loads for remaining consumers are still migration debt.
 

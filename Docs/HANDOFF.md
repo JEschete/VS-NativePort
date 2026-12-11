@@ -28,12 +28,15 @@ bounds fallback are gone. The importer retains only its file-offset rule.
 
 ## Work in progress
 
-The spell-elevation terrain checkpoint of [#495](https://github.com/JEschete/VS-NativePort/issues/495)
-follows the [targeting-wire checkpoint](https://github.com/JEschete/VS-NativePort/issues/495#issuecomment-7606043831):
-the terrain canvas captures `FrameScratchpad().view_matrix` and the shared
-projection on entry instead of reading GTE registers. Earlier checkpoints cover
-bone trails, sphere labels, trails, Analyze grids, particle renders, weather,
-the minimap, platform shadows, effect transforms and camera/dialog anchors.
+The sphere-draw checkpoint of [#495](https://github.com/JEschete/VS-NativePort/issues/495)
+follows the [terrain checkpoint](https://github.com/JEschete/VS-NativePort/issues/495#issuecomment-7607140935):
+sphere volume center depths and the registered position cursor project through
+captured `FrameScratchpad().view_matrix` copies and the shared projection.
+No non-test source outside `Gte` now names `LoadV0`/`Rtps`/`StoreSxy2`/`StoreSz3Otz`.
+`DrawSphere` still loads the frame view into the GTE for later frame consumers.
+Earlier checkpoints cover target wires, bone trails, sphere labels, trails,
+Analyze grids, particle renders, weather, the minimap, platform shadows, effect
+transforms and camera/dialog anchors.
 
 [#600](https://github.com/JEschete/VS-NativePort/issues/600#issuecomment-7606954026)
 is verified and closed: terrain lines reserve through
@@ -41,12 +44,14 @@ is verified and closed: terrain lines reserve through
 
 ## Next step
 
-Continue #495 with `SphereDrawLive.cpp`, the last non-test consumer of
-`LoadV0`/`Rtps`/`StoreSxy2`/`StoreSz3Otz` outside `Gte`: sphere volume depths
-(after `LoadFrameView`) and the position cursor. Then the remaining effect and
-menu consumers. The particle emitter's rotation handoff needs a coordinated
-workspace and registered-spawn-entry migration, not an isolated register-write
-deletion. These slices alone do not retire EC-03. Do not merge this branch.
+Continue #495 with the remaining non-test consumers named by the EC-03 gate
+slices (`build\quality\gates.json`): `SpritesLive`, `TargetingLive`,
+`GameplayLoopLive`, `ParticleEmitterLive`/`ParticleMotionLive`,
+`Plg128CameraLive`, `EndingLive`, `RoomRenderingLive` and the map
+drawing/terminal menus, then the shared projection producers. The particle
+emitter's rotation handoff needs a coordinated workspace and registered
+spawn-entry migration, not an isolated register-write deletion. These slices
+alone do not retire EC-03. Do not merge this branch.
 
 ## Open limits
 

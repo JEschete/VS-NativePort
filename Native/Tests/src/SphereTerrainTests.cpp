@@ -16,6 +16,7 @@
 #include "Battle/ActionResolution.hpp"
 #include "Battle/Ai/PlanningWorkspaceLive.hpp"
 #include "Battle/Sphere.hpp"
+#include "Battle/SphereDraw.hpp"
 #include "Battle/SphereDrawLive.hpp"
 #include "Battle/SphereLifecycleLive.hpp"
 #include "Battle/SphereTerrain.hpp"
@@ -29,9 +30,11 @@
 #include "Field/Interactions.hpp"
 #include "Input/ControllerLiveState.hpp"
 #include "Legacy/Psx.hpp"
+#include "Menu/Framework/Menus.hpp"
 #include "Render/Display.hpp"
 #include "Render/Frame.hpp"
 #include "Render/Render.hpp"
+#include "Render/Sprites.hpp"
 #include "Render/Text/CompactFont.hpp"
 #include "Render/UiPrimitives.hpp"
 #include "TestSupport/ActionCategoryRoot.hpp"
@@ -353,6 +356,177 @@ void CheckSlicePackets(const SliceFixture& fixture,
   CHECK(VS::Render::FrameScratchpad().primitive_cursor == packet);
   CHECK(fixture.ordering == expected_ordering);
 }
+
+struct BridgeProjection {
+  VS::Core::Gte::Word screen{};
+  VS::Core::Gte::Word depth{};
+};
+
+// The libgte bridge's projection of `point` through the loaded frame view.
+BridgeProjection BridgeProject(const SVECTOR& point) {
+  const MATRIX& view = VS::Render::FrameScratchpad().view_matrix;
+  SetRotMatrix(&view);
+  SetTransMatrix(&view);
+  BridgeProjection result;
+  VS::Core::Gte::LoadV0(&point);
+  VS::Core::Gte::Rtps();
+  VS::Core::Gte::StoreSxy2(&result.screen);
+  VS::Core::Gte::StoreSz3Otz(&result.depth);
+  return result;
+}
+
+// Distinct cursor poses and blink brightness in the module tables the live
+// cursor reads, restored afterwards.
+struct CursorTableSeed {
+  VS::Battle::PositionCursorSpriteOffsetTable saved_offsets =
+      VS::Battle::positionCursorSpriteOffsets;
+  VS::Battle::PositionCursorSpriteSizeTable saved_sizes =
+      VS::Battle::positionCursorSpriteSizes;
+  VS::Battle::PositionCursorSpriteTexCoordTable saved_texcoords =
+      VS::Battle::positionCursorSpriteTexCoords;
+  std::array<std::uint8_t, VS::Battle::kSphereCursorBlinkFrames>
+      saved_brightness{};
+  std::uint8_t saved_blink = VS::Battle::positionCursorBlinkFrame;
+  VS::Battle::SphereCursorTables tables;
+
+  CursorTableSeed() {
+    std::copy_n(VS::Menu::Framework::cursorBrightnessAnimation,
+                saved_brightness.size(), saved_brightness.begin());
+    for (std::size_t pose = 0; pose < VS::Battle::kSphereCursorPoses; ++pose) {
+      const auto step = static_cast<std::int32_t>(pose);
+      tables.offsets[pose] = ((-6 - step) * 0x10000) + ((3 * step) - 7);
+      tables.sizes[pose] = ((16 + step) * 0x10000) + 8 + (2 * step);
+      tables.texcoords[pose] = 0x3C000000 + (step * 0x1010);
+      VS::Battle::positionCursorSpriteOffsets[pose] = tables.offsets[pose];
+      VS::Battle::positionCursorSpriteSizes[pose] = tables.sizes[pose];
+      VS::Battle::positionCursorSpriteTexCoords[pose] = tables.texcoords[pose];
+    }
+    for (std::size_t frame = 0; frame < tables.brightness.size(); ++frame) {
+      tables.brightness[frame] = static_cast<std::uint8_t>(0x90 + (frame * 7));
+      VS::Menu::Framework::cursorBrightnessAnimation[frame] =
+          tables.brightness[frame];
+    }
+  }
+
+  ~CursorTableSeed() {
+    VS::Battle::positionCursorSpriteOffsets = saved_offsets;
+    VS::Battle::positionCursorSpriteSizes = saved_sizes;
+    VS::Battle::positionCursorSpriteTexCoords = saved_texcoords;
+    std::copy(saved_brightness.begin(), saved_brightness.end(),
+              VS::Menu::Framework::cursorBrightnessAnimation);
+    VS::Battle::positionCursorBlinkFrame = saved_blink;
+  }
+
+  CursorTableSeed(const CursorTableSeed&) = delete;
+  CursorTableSeed& operator=(const CursorTableSeed&) = delete;
+};
+
+// The cursor packets from `start` as the live entry links them in front of the
+// ordering slot holding `link`: the pitch quads, then the three sprites.
+std::vector<std::uint32_t> CursorPackets(
+    const VS::Battle::SpherePositionCursorFrame& frame,
+    const std::uint32_t* start, std::uint32_t& link) {
+  std::vector<std::uint32_t> words;
+  if (frame.pitch_quads.has_value()) {
+    for (const VS::Battle::SphereCursorQuad& quad : *frame.pitch_quads) {
+      const std::size_t at = words.size();
+      words.push_back((link & 0xFFFFFF) | 0x09000000U);
+      words.insert(words.end(), quad.begin(), quad.end());
+      link = VS::Legacy::GpuHandle(start + at);
+    }
+  }
+  for (const VS::Battle::SphereCursorSprite& sprite : frame.sprites) {
+    VS::Render::SpritePacket packet = VS::Render::BuildSpritePacket(
+        {.draw_mode = VS::Render::kDefaultSpriteDrawMode,
+         .brightness_transparency = sprite.brightness,
+         .packed_position = static_cast<int>(sprite.xy),
+         .packed_size = static_cast<int>(sprite.wh)},
+        link);
+    packet[VS::Render::kSpriteTextureWord] = sprite.texcoord;
+    const std::size_t at = words.size();
+    words.insert(words.end(), packet.begin(), packet.end());
+    link = VS::Legacy::GpuHandle(start + at);
+  }
+  return words;
+}
+
+using SpherePosition = std::array<std::int16_t, 3>;
+
+std::array<SpherePosition, 3> SpherePositions() {
+  return {{{64, -64, 64}, {-300, 120, 900}, {1000, -500, -200}}};
+}
+
+// Draws the live cursor at `position` from blink frame `blink` and compares it
+// with the typed cursor at the bridge's screen point. Returns the next blink.
+std::uint8_t CheckLiveCursor(SphereLabelFixture& fixture,
+                             const VS::Battle::SphereCursorTables& tables,
+                             SVECTOR position, int lock_pitch,
+                             std::uint8_t blink) {
+  const auto frame = VS::Battle::DrawSpherePositionCursor(
+      static_cast<std::uint32_t>(BridgeProject(position).screen), lock_pitch,
+      blink, tables);
+  if (!frame.has_value()) {
+    FAIL("the typed cursor refused the pitch lock");
+    return blink;
+  }
+  ClearOTagR(fixture.ordering.data(),
+             static_cast<int>(fixture.ordering.size()));
+  std::fill(fixture.slice.packets.begin(), fixture.slice.packets.end(), kGuard);
+  std::uint32_t* const start = fixture.slice.packets.data() + 1;
+  VS::Render::FrameScratchpad().primitive_cursor = start;
+  std::uint32_t link = fixture.ordering[63];
+  const std::vector<std::uint32_t> expected =
+      CursorPackets(*frame, start, link);
+  VS::Battle::positionCursorBlinkFrame = blink;
+  const SliceRegisterProbe independent;
+  VS::Battle::LiveDrawSpherePositionCursor(&position, lock_pitch);
+  independent.Check();
+  CHECK(std::equal(expected.begin(), expected.end(), start));
+  CHECK(start[expected.size()] == kGuard);
+  CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
+        start + expected.size());
+  CHECK(fixture.ordering[63] == link);
+  CHECK(VS::Battle::positionCursorBlinkFrame == frame->blink);
+  return frame->blink;
+}
+
+// Draws the sphere with its volumes at `first` and `second`, then checks the
+// stored center depth and the registers the draw leaves for the frame.
+void CheckLiveCenterDepth(SphereLabelFixture& fixture,
+                          const SpherePosition& first,
+                          const SpherePosition& second) {
+  auto& sphere = fixture.slice.Sphere();
+  std::copy(first.begin(), first.end(), sphere.volumes[0].position.begin());
+  std::copy(second.begin(), second.end(), sphere.volumes[1].position.begin());
+  const SVECTOR last{second[0], second[1], second[2], 0};
+  const VS::Core::Gte::Word depth = BridgeProject(last).depth;
+  ClearOTagR(fixture.ordering.data(),
+             static_cast<int>(fixture.ordering.size()));
+  VS::Render::FrameScratchpad().primitive_cursor =
+      fixture.slice.packets.data() + 1;
+  const SliceRegisterProbe independent;
+  VS::Battle::LiveDrawSphere();
+  // The second volume's store is the last.
+  CHECK(sphere.depth == static_cast<std::int16_t>(depth));
+  CHECK(sphere.camera_yaw == 0);
+  VS::Core::Gte::Word current_screen{};
+  VS::Core::Gte::StoreSxy2(&current_screen);
+  CHECK(current_screen == independent.screen);
+  CHECK(VS::Core::Gte::SharedProjection() == independent.projection);
+  // The frame view stays loaded over the probe's untouched point.
+  const VS::Core::Math::Vec3 published =
+      VS::Core::Math::RotateTranslateVertex(
+          VS::Core::Math::TransformOf(
+              VS::Render::FrameScratchpad().view_matrix),
+          {2, 5, 9})
+          .mac;
+  VS::Core::Gte::Rtv0Tr();
+  VS::Core::Gte::VECTOR current{};
+  VS::Core::Gte::StoreLvnl(&current);
+  CHECK(current.vx == published.x);
+  CHECK(current.vy == published.y);
+  CHECK(current.vz == published.z);
+}
 }  // namespace
 
 TEST_CASE("Native action buffers cover every supported actor limb",
@@ -558,6 +732,58 @@ TEST_CASE("Live sphere position cursor links both pitch quads",
   CHECK(quads == 2);
   CHECK(sprites == 3);
   CHECK(fixture.slice.packets.front() == kGuard);
+}
+
+// #495: the registered cursor entry projects through the current frame view
+// and projection without the shared registers its caller may hold.
+TEST_CASE("Sphere position cursor captures the frame view and projection",
+          "[render][sphere][sphere-draw][sphere-draw-explicit]") {
+  const int distance = GENERATE(2048, 900, 10000);
+  const int offset_y = GENERATE(112, 0, 224);
+  const int screen = GENERATE(256, 512);
+  const int lock_pitch = GENERATE(0, 1);
+  SphereLabelFixture fixture;
+  const CursorTableSeed seed;
+  std::uint8_t blink = 14;
+  for (int yaw : {0, 1024, 2300}) {
+    for (const SpherePosition& position : SpherePositions()) {
+      CAPTURE(distance, offset_y, screen, lock_pitch, yaw, position);
+      fixture.slice.Camera(yaw);
+      VS::Render::FrameScratchpad().view_matrix.t[2] = distance;
+      SetGeomOffset(160, offset_y);
+      SetGeomScreen(screen);
+      blink = CheckLiveCursor(fixture, seed.tables,
+                              {position[0], position[1], position[2], 0},
+                              lock_pitch, blink);
+    }
+  }
+}
+
+// #495: each volume's center depth projects from the captured frame view,
+// while the view itself stays loaded for the rest of the frame.
+TEST_CASE("Sphere center depth captures the frame view and projection",
+          "[render][sphere][sphere-draw][sphere-draw-explicit]") {
+  const int distance = GENERATE(2048, 900, 10000);
+  const int screen = GENERATE(256, 512);
+  const int kind = GENERATE(0, 3);
+  SphereLabelFixture fixture;
+  for (auto& volume : fixture.slice.Sphere().volumes) {
+    volume.kind = static_cast<std::uint8_t>(kind);
+    volume.scale.extents[0] = volume.scale.extents[2] = 16;
+    volume.scale.extents[1] = 24;
+    volume.scale.extents[3] = 32;
+  }
+  const auto positions = SpherePositions();
+  for (int yaw : {0, 1024, 2300}) {
+    for (std::size_t index = 0; index < positions.size(); ++index) {
+      CAPTURE(distance, screen, kind, yaw, index);
+      fixture.slice.Camera(yaw);
+      VS::Render::FrameScratchpad().view_matrix.t[2] = distance;
+      SetGeomScreen(screen);
+      CheckLiveCenterDepth(fixture, positions.at(index),
+                           positions.at((index + 1) % positions.size()));
+    }
+  }
 }
 
 TEST_CASE("Spell elevation scanlines stop at the frame packet limit",
