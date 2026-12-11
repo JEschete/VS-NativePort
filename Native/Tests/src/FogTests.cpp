@@ -80,7 +80,7 @@ TEST_CASE("Map fog begins at its configured near plane without dimming it",
           "[render][fog]") {
   FogFixture fixture;
   Render::SetLiveFogNearDistance(768, 320);
-  VS::Core::Gte::SetFarColor(0, 0, 0);
+  VS::Render::SetLiveFarColor(0, 0, 0);
   SVECTOR vertex{0, 0, 768, 0};
   VS::Core::Gte::Word screen = 0;
   VS::Core::Gte::Word cue = -1;
@@ -273,7 +273,7 @@ TEST_CASE(
 TEST_CASE("Typed depth cue preserves every in-range factor and color code",
           "[render][fog]") {
   FogFixture fixture;
-  VS::Core::Gte::SetFarColor(24, 192, 96);
+  VS::Render::SetLiveFarColor(24, 192, 96);
   CVECTOR input{160, 80, 40, 0x3C};
   for (VS::Core::Gte::Word cue = 0; cue <= 4096; ++cue) {
     CVECTOR expected{
@@ -290,7 +290,7 @@ TEST_CASE("Typed depth cue preserves every in-range factor and color code",
 TEST_CASE("Typed depth cue supports an aliased color at the far endpoint",
           "[render][fog]") {
   FogFixture fixture;
-  VS::Core::Gte::SetFarColor(24, 192, 96);
+  VS::Render::SetLiveFarColor(24, 192, 96);
   CVECTOR color{160, 80, 40, 0x3C};
   Render::ApplyLiveDepthCueColor(&color, 4096, &color);
   CheckColor(color, CVECTOR{24, 192, 96, 0x3C});

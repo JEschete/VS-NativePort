@@ -28,28 +28,26 @@ bounds fallback are gone. The importer retains only its file-offset rule.
 
 ## Work in progress
 
-The frame-projection checkpoint of [#495](https://github.com/JEschete/VS-NativePort/issues/495)
-follows the [frame-view retirement](https://github.com/JEschete/VS-NativePort/issues/495#issuecomment-7611967740).
-The frame projection is now one typed `PerspectiveProjection` owned by Render
-(`Render::LiveFrameProjection()` in `Render/FrameProjection.hpp`). The field
-display, camera distance, projection offset, fog, title, ending and
-gameplay-loop producers set it, and every frame-space reader captures it.
-`Core::Gte::SharedProjection` and `SetSharedProjection` are gone. The bridge
-keeps its own projection only for test oracles: tests that compare against
-`RotTransPers`/`RotAverage4` load it with `LoadFrameProjectionIntoBridge()`.
-Non-test users of the projection bridge symbols are now only the GTE bridge's
-header and source. Earlier checkpoints retired the frame-view load and moved
-the map camera, particles, staff roll, sphere draws, terrain, target wires,
-bone trails, labels, trails, Analyze grids, weather, the minimap, shadows,
-effect transforms and camera/dialog anchors to captured typed state.
+The far-colour and shake-turn checkpoint of [#495](https://github.com/JEschete/VS-NativePort/issues/495)
+follows the [frame-projection checkpoint](https://github.com/JEschete/VS-NativePort/issues/495#issuecomment-7613711428).
+The far colour is typed Render state (`Render::LiveFarColor()` and
+`SetLiveFarColor` in `Render/DepthCueLive.hpp`): map loading and the map
+terminal set it black, and depth-cue colouring reads it. The bridge's
+`SetFarColor`, `GetFarColor` and far-colour state are deleted. The event camera
+turns its shake offsets with `Core::Math::ApplyMatrixLong` and builds the yaw
+with `BuildRotationXyz`. A comment-stripped survey of `Native` now finds no
+non-test code outside the bridge that calls a GTE bridge operation, either
+qualified, through a using-declaration or through argument-dependent lookup.
+The 69 non-test files that still include `Core/Gte.hpp` use it for the
+`SVECTOR`, `VECTOR`, `MATRIX`, `CVECTOR`, `DVECTOR` and `Word` records only.
+Only tests still call the bridge operations.
 
 ## Next step
 
-Move the far colour to typed Render state: `SetFarColor` is called from
-`MapLoadingLive` and `MapTerminalLive`, and `DepthCueLive` reads it back with
-`GetFarColor`. Replace the event camera's `ApplyMatrixLV`
-(`EventCameraFrameLive`) with `Core::Math`. Then evaluate EC-03 retirement
-against its gate. Do not merge this branch.
+Evaluate EC-03 retirement against its gate. Decide how the record types leave
+the bridge header and what replaces the test-only oracles (boundary-value
+cases on the typed `Core::Math` functions), then plan the remaining slices.
+Do not merge this branch.
 
 ## Open limits
 
@@ -64,8 +62,8 @@ against its gate. Do not merge this branch.
 - [#495](https://github.com/JEschete/VS-NativePort/issues/495) remains open after
   its [world-SFX](https://github.com/JEschete/VS-NativePort/issues/495#issuecomment-7589934149)
   and [feedback](https://github.com/JEschete/VS-NativePort/issues/495#issuecomment-7590446828)
-  checkpoints. The far colour and the event camera's `ApplyMatrixLV` still use
-  the GTE bridge; EC-03 is not retired.
+  checkpoints. EC-03 is not retired: the bridge header still carries the record
+  types for 69 non-test files, and its operations remain as test oracles.
 - [#556](https://github.com/JEschete/VS-NativePort/issues/556#issuecomment-7576637792)
   needs native render-target/material submission. `FrameDrawList` still depends
   on ordering-table links and `PageSpace`.

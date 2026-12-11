@@ -55,9 +55,6 @@ void SetTransVector(const VECTOR* v);
 void SetGeomOffset(Word ofx, Word ofy);
 void GetGeomOffset(Word* ofx, Word* ofy);
 void SetGeomScreen(Word h);
-void SetFarColor(Word r, Word g, Word b);
-// The far colour as held (each channel times 16), for VS::Render depth cueing.
-void GetFarColor(Word* r, Word* g, Word* b);
 // The projection cue's coefficient (DQA, stored as a halfword) and offset
 // (DQB); VS::Render::SetFogNearDistance computes them.
 void SetDepthCue(Word coefficient, Word offset);

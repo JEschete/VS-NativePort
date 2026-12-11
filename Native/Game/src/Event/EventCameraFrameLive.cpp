@@ -8,7 +8,7 @@
 #include "Core/Gte.hpp"
 #include "Core/Log.hpp"
 #include "Core/Math/Distance.hpp"
-#include "Core/Math/MatrixLive.hpp"
+#include "Core/Math/Matrix.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Event/Camera.hpp"
 #include "Event/EventCameraFrame.hpp"
@@ -23,9 +23,6 @@
 #include "Render/CameraViewLive.hpp"
 #include "Render/ScreenOverlayLive.hpp"
 
-using VS::Core::Gte::ApplyMatrixLV;
-using VS::Core::Gte::MATRIX;
-using VS::Core::Gte::SVECTOR;
 using VS::Core::Gte::VECTOR;
 
 namespace VS::Event {
@@ -111,7 +108,8 @@ EventCameraProgress LoadProgress(const CameraState& camera) {
                               camera.shake_oscillators.at(1).duration_frames}};
 }
 
-// The field camera, the renderer and the GTE. vs_battle_applyCameraState kept
+// The field camera and the renderer; the rotation and the turn are Core::Math
+// products (libgte RotMatrix, ApplyMatrixLV). vs_battle_applyCameraState kept
 // the look-at and eye shake vectors (0x1F800098, 0x1F8000A8), the yaw-only
 // rotation angles (0x1F8000D8) and its matrix (0x1F8000F8) in the scratchpad;
 // each is written before it is read within one call, so they are locals.
@@ -129,23 +127,16 @@ class LiveCameraOutput final : public EventCameraOutputPort {
   }
 
   Mat3 BuildRotation(Core::Math::Angles3 rotation) override {
-    SVECTOR angles{};
-    MATRIX matrix{};
-    angles.vx = static_cast<std::int16_t>(rotation.x);
-    angles.vy = static_cast<std::int16_t>(rotation.y);
-    angles.vz = static_cast<std::int16_t>(rotation.z);
-    Core::Math::BuildLiveRotationXyz(&angles, &matrix);
-    return Core::Math::MatrixOf(matrix);
+    // The original held the angles as halfwords.
+    return Core::Math::BuildRotationXyz(
+        {.x = static_cast<std::int16_t>(rotation.x),
+         .y = static_cast<std::int16_t>(rotation.y),
+         .z = static_cast<std::int16_t>(rotation.z)});
   }
 
   Vec3 ApplyMatrix(const Mat3& rotation, Vec3 vector,
                    EventShakeTarget /*target*/) override {
-    MATRIX matrix{};
-    VECTOR record{};
-    Core::Math::StoreMatrix(matrix, rotation);
-    StoreVector(record, vector);
-    ApplyMatrixLV(&matrix, &record, &record);
-    return VectorOf(record);
+    return Core::Math::ApplyMatrixLong(rotation, vector);
   }
 
   void SetLookAt(Vec3 look_at) override {

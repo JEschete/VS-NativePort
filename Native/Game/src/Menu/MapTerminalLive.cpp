@@ -39,6 +39,7 @@
 #include "Menu/MapNavigationLive.hpp"
 #include "Menu/MapSceneStorageLive.hpp"
 #include "Menu/TextBoxStateLive.hpp"
+#include "Render/DepthCueLive.hpp"
 #include "Render/Display.hpp"
 #include "Render/PageSpace.hpp"
 #include "Render/PaletteAnimationLive.hpp"
@@ -355,7 +356,7 @@ class LiveMapMenu final : public MapMenuHost {
         owns_state_(owns_state),
         context_(context) {}
 
-  void SetFarColorBlack() override { VS::Core::Gte::SetFarColor(0, 0, 0); }
+  void SetFarColorBlack() override { VS::Render::SetLiveFarColor(0, 0, 0); }
   void SetBackgroundPriority(std::int32_t slot,
                              std::int32_t brightness) override {
     if (context_ != nullptr) {

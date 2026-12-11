@@ -11,6 +11,7 @@
 
 #include "Content/DataStore.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
+#include "Render/DepthCueLive.hpp"
 #include "Render/FrameProjection.hpp"
 
 namespace {
@@ -72,8 +73,8 @@ class OwnedFrameBridgeCheck final : public Catch::EventListenerBase {
   std::uint64_t before_ = 0;
 };
 
-// Every run through a test case starts with the default frame projection, so
-// no test draws with the projection an earlier test left.
+// Every run through a test case starts with the default frame projection and a
+// black far colour, so no test draws with the state an earlier test left.
 class FrameProjectionIsolation final : public Catch::EventListenerBase {
  public:
   using Catch::EventListenerBase::EventListenerBase;
@@ -81,6 +82,7 @@ class FrameProjectionIsolation final : public Catch::EventListenerBase {
   void testCasePartialStarting(const Catch::TestCaseInfo&,
                                std::uint64_t) override {
     VS::Render::LiveFrameProjection() = {};
+    VS::Render::LiveFarColor() = {};
   }
 };
 }  // namespace

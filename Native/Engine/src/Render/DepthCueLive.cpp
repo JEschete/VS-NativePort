@@ -1,14 +1,14 @@
 // Hand-maintained (tools/port/owned.csv).
 // Live binding for depth cueing (DepthCue.cpp): the frame projection's cue and
-// the GTE far colour.
+// the frame far colour.
 #include "Render/DepthCueLive.hpp"
 
 #include <cstdint>
 
+#include "Core/Math/ScalarMath.hpp"
 #include "Render/FrameProjection.hpp"
 
 using VS::Core::Gte::CVECTOR;
-using VS::Core::Gte::GetFarColor;
 
 namespace VS::Render {
 namespace {
@@ -18,16 +18,21 @@ class LiveDepthCueRegisters final : public DepthCueRegisters {
     LiveFrameProjection().SetDepthCue(cue.coefficient, cue.offset);
   }
 };
-
-FarColor LiveFarColor() {
-  VS::Core::Gte::Word red = 0;
-  VS::Core::Gte::Word green = 0;
-  VS::Core::Gte::Word blue = 0;
-  GetFarColor(&red, &green, &blue);
-  return {static_cast<std::int32_t>(red), static_cast<std::int32_t>(green),
-          static_cast<std::int32_t>(blue)};
-}
 }  // namespace
+
+FarColor& LiveFarColor() noexcept {
+  static FarColor far_color{};
+  return far_color;
+}
+
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): SetFarColor's shape.
+void SetLiveFarColor(std::int32_t red, std::int32_t green,
+                     std::int32_t blue) noexcept {
+  constexpr std::int32_t kFarColorScale = 16;
+  LiveFarColor() = {Core::Math::WrappingMultiply(red, kFarColorScale),
+                    Core::Math::WrappingMultiply(green, kFarColorScale),
+                    Core::Math::WrappingMultiply(blue, kFarColorScale)};
+}
 
 void ApplyLiveDepthCueColor(const CVECTOR* color, VS::Core::Gte::Word cue,
                             CVECTOR* output) {

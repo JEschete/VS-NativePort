@@ -23,7 +23,6 @@ struct GteState {
       Math::Mat3{{{{4096, 0, 0}, {0, 4096, 0}, {0, 0, 4096}}}}, {}};
   Math::PerspectiveProjection projection;
   int16_t zsf4 = 0x400;
-  int32_t farColor[3] = {};
   Math::Position3 v0{};
   int16_t sx[3] = {}, sy[3] = {};
   uint16_t sz[4] = {};
@@ -136,22 +135,6 @@ void GetGeomOffset(Word* ofx, Word* ofy) {
 
 void SetGeomScreen(Word h) {
   g.projection.SetDistance(static_cast<int32_t>(h));
-}
-
-// SDK-compatible entry point; copied callers retain this parameter order.
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
-void SetFarColor(Word r, Word gg, Word b) {
-  g.farColor[0] = static_cast<int32_t>(r) * 16;
-  g.farColor[1] = static_cast<int32_t>(gg) * 16;
-  g.farColor[2] = static_cast<int32_t>(b) * 16;
-}
-
-// Mirrors SetFarColor's channel order.
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
-void GetFarColor(Word* r, Word* gg, Word* b) {
-  *r = g.farColor[0];
-  *gg = g.farColor[1];
-  *b = g.farColor[2];
 }
 
 // The DQA register holds a halfword, as ctc2 stores it.

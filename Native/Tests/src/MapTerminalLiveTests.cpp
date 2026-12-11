@@ -57,6 +57,7 @@
 #include "Menu/MenuSessionRestore.hpp"
 #include "Menu/OverlayLoadFixture.hpp"
 #include "Menu/TextBoxStateLive.hpp"
+#include "Render/DepthCueLive.hpp"
 #include "Render/PageSpace.hpp"
 #include "Render/RoomDrawLive.hpp"
 #include "Save/MenuAssetsLive.hpp"
@@ -912,6 +913,21 @@ TEST_CASE("Owned Map keeps its camera view out of the registers",
       instance.menu.view.camera_position);
   CHECK(instance.menu.view.camera_transform == expected_camera.transform);
   CHECK(TransformOrigin() == kUnrelatedOrigin);
+  CompleteOwnedScreen(world, instance);
+}
+
+TEST_CASE("Owned Map loading and menu frames set the frame far colour black",
+          "[map-terminal-integration][map-terminal-framework][fog][F04150]"
+          "[F04151]") {
+  LiveWorld world(true);
+  SetFieldView();
+  map::MapScreenInstance instance;
+  VS::Render::SetLiveFarColor(24, 192, 96);
+  REQUIRE(StartOwnedScreen(world, instance));
+  CHECK(VS::Render::LiveFarColor() == VS::Render::FarColor{});
+  VS::Render::SetLiveFarColor(24, 192, 96);
+  UpdateOwnedMenuFrame(world, instance);
+  CHECK(VS::Render::LiveFarColor() == VS::Render::FarColor{});
   CompleteOwnedScreen(world, instance);
 }
 

@@ -57,7 +57,7 @@ generator-managed output.
 | `strict_clean` | 3722 |
 | `behavior_evidence` | 3722 |
 
-Promotion records: 3722; derived `cpp=x`: 3722, `cpp=wip`: 0. Verification records: 545; `verified=x` markers: 1005.
+Promotion records: 3722; derived `cpp=x`: 3722, `cpp=wip`: 0. Verification records: 546; `verified=x` markers: 1005.
 
 <!-- gates:end -->
 

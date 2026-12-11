@@ -133,7 +133,7 @@ Target: VS.Core Math: Vec3/Mat3 fixed-point, Transform/Project, Camera; GTE ops 
 | [ ] | R | `gte_SetRotMatrix` | function | 13 | 7 | BATTLE.PRG (10), EFFECT (3) |
 | [ ] | R | `ApplyRotMatrix` | function | 11 | 4 | EFFECT (9), BATTLE.PRG (2) |
 | [M] | R | `SetGeomScreen` | function | 8 | 3 | BATTLE.PRG (5), ENDING.PRG (2), TITLE.PRG (1) |
-| [ ] | R | `ApplyMatrixLV` | function | 6 | 2 | BATTLE.PRG (6) |
+| [M] | R | `ApplyMatrixLV` | function | 6 | 2 | BATTLE.PRG (6) |
 | [ ] | R | `OuterProduct0` | function | 6 | 2 | BATTLE.PRG (6) |
 | [ ] | R | `ScaleMatrix` | function | 6 | 3 | BATTLE.PRG (6) |
 | [M] | R | `SetGeomOffset` | function | 6 | 3 | BATTLE.PRG (3), ENDING.PRG (2), TITLE.PRG (1) |
@@ -147,7 +147,7 @@ Target: VS.Core Math: Vec3/Mat3 fixed-point, Transform/Project, Camera; GTE ops 
 | [ ] | R | `NormalClip` | function | 2 | 1 | BATTLE.PRG (2) |
 | [ ] | R | `RotAverage4` | function | 2 | 2 | BATTLE.PRG (2) |
 | [ ] | R | `RotTransPers4` | function | 2 | 2 | BATTLE.PRG (1), ENDING.PRG (1) |
-| [ ] | R | `SetFarColor` | function | 2 | 1 | MENU5.PRG (2) |
+| [x] | R | `SetFarColor` | function | 2 | 1 | MENU5.PRG (2) |
 | [ ] | R | `VectorNormalSS` | function | 2 | 1 | BATTLE.PRG (2) |
 | [x] | D | `InitGeom` | function | 1 | 1 | SLUS_010.40 (1) |
 | [ ] | R | `MulMatrix` | function | 1 | 1 | BATTLE.PRG (1) |

@@ -397,7 +397,7 @@ class LiveSceneMap final : public SceneMapHost {
   }
   void SetFarColor(std::int32_t red, std::int32_t green,
                    std::int32_t blue) override {
-    VS::Core::Gte::SetFarColor(red, green, blue);
+    VS::Render::SetLiveFarColor(red, green, blue);
   }
   void ShowAreaName(std::int32_t scene, std::int32_t font_color) override {
     if (context_ != nullptr) {

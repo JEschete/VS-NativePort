@@ -271,7 +271,7 @@ TEST_CASE("Actual Map room triangles keep their color at the fog near plane",
           "[render][map][fog]") {
   MapFixture fixture;
   SetProjectionDistance(320);
-  VS::Core::Gte::SetFarColor(0, 0, 0);
+  VS::Render::SetLiveFarColor(0, 0, 0);
   VS::Menu::map::AreaMap().camera_transform =
       VS::Core::Math::TranslationTransform({0, 0, 768});
   const std::vector<std::uint32_t> room{3, 0,          0, 16, 0, 16 << 16, 0,
@@ -297,7 +297,7 @@ TEST_CASE("Map rooms project through the map camera, not the loaded view",
           "[render][map][map-camera]") {
   namespace math = VS::Core::Math;
   MapFixture fixture;
-  VS::Core::Gte::SetFarColor(0, 0, 0);
+  VS::Render::SetLiveFarColor(0, 0, 0);
   VS::Render::SetLiveFogNearDistance(256, 256);
   const math::Transform3 camera{
       .rotation = math::BuildRotationXyz({.x = 320, .y = -704, .z = 96}),

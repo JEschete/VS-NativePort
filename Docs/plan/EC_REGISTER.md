@@ -184,10 +184,12 @@ instead of the loaded registers. No non-test code outside the bridge reads the
 rotation or translation registers, so the gameplay loop, room and minimap draws
 and the camera plugin no longer load views into them, and the frame-view load
 (F04193) is retired with its last three callers
-([#495](https://github.com/JEschete/VS-NativePort/issues/495)). Non-test
-code still sets and reads the far colour through `SetFarColor` and
-`GetFarColor` (map loading, the map terminal and depth-cue colouring), and the
-event camera's shake applies `ApplyMatrixLV`; these remain migration debt.
+([#495](https://github.com/JEschete/VS-NativePort/issues/495)). The far colour is typed Render state (`LiveFarColor` in
+`Render/DepthCueLive.hpp`) that map loading and the map terminal set and
+depth-cue colouring reads; the bridge's far colour is deleted. The event
+camera turns its shake offsets with `Core::Math::ApplyMatrixLong`, so no
+non-test code outside the bridge calls its matrix-apply operations
+([#495](https://github.com/JEschete/VS-NativePort/issues/495)).
 
 **Issue:** renaming GTE operations does not remove hidden ordering/state dependencies. This also makes isolated tests
 and independent transform contexts harder to express.
