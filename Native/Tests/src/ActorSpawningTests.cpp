@@ -5,6 +5,7 @@
 #include <format>
 #include <memory>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -33,6 +34,7 @@
 #include "Battle/Ai/FrameUpdateLive.hpp"
 #include "Battle/Ai/Perception.hpp"
 #include "Battle/Damage.hpp"
+#include "Battle/Feedback.hpp"
 #include "Boot/SessionLive.hpp"
 #include "Content/ActorArchetype.hpp"
 #include "Content/ActorAssets.hpp"
@@ -2711,6 +2713,27 @@ TEST_CASE("Live spawn adapters report their refusals on the actors channel",
   actors::ResetLiveActorHandles();
   VS::Battle::actors[10] = saved_actor;
   VS::Battle::characterState = saved_character;
+}
+
+TEST_CASE("Resetting actor ownership clears old awareness markers",
+          "[actors][actors-spawning][actor-marker-reset]") {
+  const auto saved_markers = VS::Battle::actorMarkers;
+  const auto saved_hidden = VS::Battle::actorMarkersHidden;
+  const auto markers =
+      std::span(VS::Battle::actorMarkers).first<actors::kSpawnActorSlots>();
+  std::ranges::fill(markers, static_cast<std::int8_t>(0x84));
+  VS::Battle::actorMarkers[actors::kSpawnActorSlots] = 77;
+  VS::Battle::actorMarkersHidden = -123;
+  actors::ResetLiveActorHandles();
+  CHECK(std::ranges::all_of(markers, [](auto marker) { return marker == 0; }));
+  CHECK(VS::Battle::actorMarkers[actors::kSpawnActorSlots] == 77);
+  CHECK(VS::Battle::actorMarkersHidden == -123);
+
+  VS::Battle::actorMarkers[2] = 4;
+  actors::ResetLiveActorHandles();
+  CHECK(VS::Battle::actorMarkers[2] == 0);
+  VS::Battle::actorMarkers = saved_markers;
+  VS::Battle::actorMarkersHidden = saved_hidden;
 }
 
 TEST_CASE("Removing a live actor cancels only its own queued load",

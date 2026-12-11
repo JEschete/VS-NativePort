@@ -45,6 +45,7 @@
 #include "Battle/Ai/ActorStateStore.hpp"
 #include "Battle/Damage.hpp"
 #include "Battle/Hud.hpp"
+#include "Battle/HudOrchestrationLive.hpp"
 #include "Battle/HudStateLive.hpp"
 #include "Battle/StatusEffects.hpp"
 #include "Battle/StatusLifecycleLive.hpp"
@@ -1707,6 +1708,7 @@ void ResetLiveActorHandles() {
   LiveActorLoads().Settle(load_host);
   Battle::Ai::ResetLiveActorStateStore();
   LiveActorHandles().Reset();
+  Battle::SetLiveActorMarker(0, 0);
 }
 
 bool CancelLivePendingScriptedActorSpawn(std::size_t slot) {
