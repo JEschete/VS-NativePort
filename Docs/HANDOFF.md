@@ -2,10 +2,13 @@
 
 ## Current state
 
-Branch: `main`. Current material-animation work is based on
-`fcc110999f347ed5e37842c55aad3d61a83b6c60`.
-Publication and exact-revision CI evidence belong on
-[#205](https://github.com/JEschete/VS-NativePort/issues/205), the
+Branch: `main`. Current runtime revision:
+`101c52a29f1be3b6a0a9acf6c630a7f60f8999e0`.
+Publication and exact-revision CI evidence belong on the
+[#205 material-bank checkpoint](https://github.com/JEschete/VS-NativePort/issues/205#issuecomment-7629371807),
+the
+[#205 native-motion checkpoint](https://github.com/JEschete/VS-NativePort/issues/205#issuecomment-7629719313),
+the
 [#203 actor checkpoint](https://github.com/JEschete/VS-NativePort/issues/203#issuecomment-7627572028)
 and the
 [#204 equipment checkpoint](https://github.com/JEschete/VS-NativePort/issues/204#issuecomment-7628487872).
@@ -23,6 +26,13 @@ not a GTE register bridge. EC-05 overlay storage is also retired
 ([#488](https://github.com/JEschete/VS-NativePort/issues/488#issuecomment-7595156878)).
 
 ## Current asset milestone
+
+An isolated native idle root-pose edit plays in Desktop without SEQ repacking.
+The recorded simulation/event timing stays unchanged; Release renders the same
+authored poses as Debug. Actor travel remains separate and unmodified. The
+isolated data fixture is removed, original data is unchanged and evidence stays
+local. This demonstrates native motion authoring, not standard-tool interchange
+or whole-format completion.
 
 Material work and category-special requests resolve registered native banks,
 preserving source-table fallback and special-slot normalization. The work bank
@@ -50,12 +60,12 @@ compatibility hosts and file/parser paths remain separate migration debt.
 
 ## Next step
 
-Continue with [#205](https://github.com/JEschete/VS-NativePort/issues/205):
-demonstrate a native motion edit and exact-tick action/event behavior, retaining
-the original simulation clock. Ordinary body-associated, material work and
-category-special banks now use typed definitions. Shared-set selection and
-skeletal/facial inspection depend on the #206/#207 handoffs; preserve actor
-isolation and keep those remaining gates explicit. Follow
+Continue with [#206](https://github.com/JEschete/VS-NativePort/issues/206):
+trace shared-set selection, actor/skeleton/selector bindings and per-actor
+playback ownership, then replace the production reconstructed-ESQ path with
+typed definitions. Retain existing staging, event timing, cancellation/reset
+and texture isolation. Skeletal/facial inspection also needs the #207 handoff.
+Follow
 [#217](https://github.com/JEschete/VS-NativePort/issues/217)'s integration order;
 an adoption checkpoint is not whole-issue completion.
 
@@ -65,6 +75,9 @@ an adoption checkpoint is not whole-issue completion.
   limits, editor interoperability and matched-reference poses, attachments,
   targeting and shading. The shared #205-#207 inspector/playback checkpoint
   remains open.
+- #205 still needs standard animation interchange, semantic identities,
+  matched-reference bone/event evidence and shared-set/facial integration.
+  The idle root-pose edit does not establish authored combat or actor travel.
 - Blender re-export strips required weapon `asset.extras.vs` even with extras
   and custom attributes enabled; native validation correctly refuses it.
   Do not weaken validation or graft metadata onto changed topology as a shortcut.

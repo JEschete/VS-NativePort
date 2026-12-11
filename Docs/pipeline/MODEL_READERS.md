@@ -179,6 +179,13 @@ buffer. Playback keeps an actor-local snapshot through replacement; clearing a
 pending request preserves the published bank, and resource reset retires it.
 Both source resolution and validation must succeed before publication.
 
+An isolated native idle root-pose edit reaches Desktop in Debug and Release
+without SEQ repacking, while retaining the recorded animation clock, world state
+and event behavior
+([#205 authoring checkpoint](https://github.com/JEschete/VS-NativePort/issues/205#issuecomment-7629719313)).
+Root pose and actor travel remain separate tracks. This does not establish
+standard glTF animation interchange or matched-reference bone transforms.
+
 Room-enemy producers submit typed common/battle banks through
 [native room assembly](MODEL_GEOMETRY.md#native-room-assembly). Shared ESQ and
 explicit compatibility paths remain byte-backed. The native map count is not
