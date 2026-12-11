@@ -2,9 +2,13 @@
 
 ## Current state
 
-Branch: `work/shp-production`. It is intentionally unmerged; the owner will
-authorize merging separately. CI-verified base of the current projection checkpoint:
-`3583f1a09a2b7dac4e17683be2fb9cfcce52d3ad`.
+Branch: `work/shp-production`. It is intentionally not merged into `main`; the
+owner will authorize that separately. On owner request it now contains `main`
+through the [`easy/closures` merge](https://github.com/JEschete/VS-NativePort/issues/558#issuecomment-7605477443)
+(#558 with #552, #554, #570 and #588). Its ending route therefore opens Continue
+on the newest save and no longer presses Down. Ending results use
+`ending-results-csv` v2, so existing data needs
+`VS.Extract.exe ending-results Native\data --force` once.
 
 The [hit-resolution ownership work (#541)](https://github.com/JEschete/VS-NativePort/issues/541#issuecomment-7580666596)
 and [AI runtime ownership work (#540)](https://github.com/JEschete/VS-NativePort/issues/540#issuecomment-7589130629)
@@ -24,30 +28,24 @@ bounds fallback are gone. The importer retains only its file-offset rule.
 
 ## Work in progress
 
-The [bone-trail checkpoint of #495](https://github.com/JEschete/VS-NativePort/issues/495#issuecomment-7599731678)
-is published and CI-verified, following the sphere-label, trail-event, trail-origin, trail-template, shared-template, Analyze-grid,
-particle-render, weather, minimap, moving-platform shadow, effect-transform and
-camera/dialog checkpoints.
+The [targeting-wire checkpoint of #495](https://github.com/JEschete/VS-NativePort/issues/495#issuecomment-7606043831)
+is published and CI-verified. It follows the bone-trail, sphere-label, trail,
+Analyze-grid, particle-render, weather, minimap, platform-shadow, effect-transform
+and camera/dialog checkpoints.
 
-The targeting-wire slice captures frame transforms and projections without register
-writes. Quarter-depth fading, packet contents and ordering links retain their
-behavior through repeated views, clipping and exhausted buffers. Local verification
-is complete; publication and exact-revision CI remain.
+[#600](https://github.com/JEschete/VS-NativePort/issues/600): the spell elevation
+terrain canvas writes its line packets past the frame primitive buffer. A red
+`[sphere-terrain-capacity]` test reproduces the overrun; the fix reserves each
+line through `Render::ReserveLivePrimitiveWords` like the sphere wire lines.
 
 ## Next step
 
-Publish the verified targeting-wire checkpoint, confirm
-exact-revision CI and post its evidence. Continue with the remaining #495 effect
-and menu consumers. The particle emitter's
-rotation handoff needs a coordinated workspace and registered-spawn-entry migration,
-not an isolated register-write deletion. This slice alone does not retire EC-03.
-Do not merge this branch.
-
-`main` contains #558 (with #552, #554, #570 and #588) through the
-[`easy/closures` merge](https://github.com/JEschete/VS-NativePort/issues/558#issuecomment-7605477443);
-that branch is deleted. This branch does not contain it: its Continue picker
-starts on slot 1, so its ending route retains Down. Reconcile the route only
-when integration with `main` is authorized.
+Fix and close #600. Then continue #495 with the terrain canvas's projection
+(`LiveCanvas::Project` still loads and reads GTE registers) and the remaining
+effect and menu consumers. The particle emitter's rotation handoff needs a
+coordinated workspace and registered-spawn-entry migration, not an isolated
+register-write deletion. These slices alone do not retire EC-03. Do not merge
+this branch.
 
 ## Open limits
 
