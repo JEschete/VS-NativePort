@@ -6,6 +6,7 @@
 #include <optional>
 #include <span>
 
+#include "Content/EndingResultsCatalog.hpp"
 #include "Content/FieldLocationCatalog.hpp"
 #include "Menu/Results/GameClearScore.hpp"
 #include "Menu/Results/ResultsDrawing.hpp"
@@ -136,6 +137,8 @@ struct GameClearWorld {
   std::uint16_t heal_count = 0;
   std::array<std::uint32_t, Score::kRoomFlagWords> room_flags{};
   Content::CountableRooms countable_rooms{};
+  // The ending results catalog's Riskbreaker ranks, in check order.
+  std::span<const Content::RiskbreakerRank> ranks;
   std::array<std::uint8_t, Score::kChestFlagCount> chests_opened{};
   std::uint8_t clear_count = 0;
   std::int32_t strength = 0;

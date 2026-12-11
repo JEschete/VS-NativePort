@@ -342,6 +342,7 @@ class LiveFileMenuHost final : public file_menu::FileMenuHost {
   void ForgetPreviews() override {
     for (auto& preview : picker_.previews) preview.reset();
   }
+  std::optional<std::uint32_t> SaveGeneration(int slot) override;
   [[nodiscard]] bool WindowCached(int first_slot) const override {
     return std::all_of(Window(first_slot).begin(), Window(first_slot).end(),
                        [](const auto& preview) { return preview != nullptr; });
@@ -414,6 +415,18 @@ void LiveFileMenuHost::PlaySound(file_menu::FileMenuSound sound) {
                                      kFileOperationCompleteSound);
       break;
   }
+}
+
+// Reads the slot without keeping its preview, so browsing still reads each
+// window fresh and reports its errors.
+std::optional<std::uint32_t> LiveFileMenuHost::SaveGeneration(int slot) {
+  Require(slot >= 0 && slot < kFileSlotCount,
+          "Native save slot is outside the save slots");
+  const auto opened = OpenFiles();
+  if (!opened) return std::nullopt;
+  const auto info = (*opened)->Inspect(slot);
+  if (!info || !info->document) return std::nullopt;
+  return info->document->state.settings.save_file_generation;
 }
 
 std::expected<file_menu::FileWindow, FileMenuError>

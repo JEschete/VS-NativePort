@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <cstring>
 #include <limits>
+#include <optional>
 #include <span>
 #include <string>
 #include <type_traits>
@@ -256,84 +257,171 @@ TEST_CASE("Room group views use the frame camera and turn camera-facing groups",
   *frame = saved;
 }
 
-TEST_CASE("Room polygons preserve UV order and bound native frame packets",
-          "[render][room]") {
-  VS::Content::RoomGeometryGroup record = UvOrderGroup(false);
-  VS::Render::RoomGroupState state = VS::Render::InitialRoomGroupState(record);
+namespace {
+
+constexpr std::size_t kFrameBufferBytes = 0x20000;
+constexpr unsigned char kRoomBufferFill = 0xA5;
+
+// Points the live room path at a guarded frame buffer filled with
+// kRoomBufferFill and draws the UV-order group through it. It restores the
+// room clip, frame buffer, frame scratchpad and GTE when the test leaves,
+// even on a failed REQUIRE.
+class RoomDrawRig {
+ public:
+  RoomDrawRig() {
+    for (int axis = 0; axis < 3; ++axis) {
+      view_.rotation.m[axis][axis] = 4096;
+    }
+    view_.translation.z = 1024;
+    VS::Render::legacyPrimitiveBuffers[0] = buffer_;
+    VS::Render::frameBuf = 0;
+    frame_ = {};
+    frame_.primitive_cursor = buffer_;
+    frame_.ordering_table = ordering_.data();
+    VS::Core::Gte::Reset();
+    SetGeomOffset(160, 120);
+    SetGeomScreen(256);
+    ClearOTagR(ordering_.data(), static_cast<int>(ordering_.size()));
+    scene_.emplace(ordering_);
+    VS::Render::SetRoomPolygonNearClip(clip_, 8);
+    VS::Render::SetRoomTextureLodDepth(clip_, 512);
+  }
+  ~RoomDrawRig() {
+    clip_ = saved_clip_;
+    VS::Render::legacyPrimitiveBuffers[0] = saved_buffer_;
+    VS::Render::frameBuf = saved_frame_index_;
+    frame_ = saved_frame_;
+    VS::Core::Gte::Reset();
+  }
+  RoomDrawRig(const RoomDrawRig&) = delete;
+  RoomDrawRig& operator=(const RoomDrawRig&) = delete;
+  RoomDrawRig(RoomDrawRig&&) = delete;
+  RoomDrawRig& operator=(RoomDrawRig&&) = delete;
+
   // The state's precision, first-person subdivision and depth bias.
-  const auto set_state = [&](bool full_precision, bool subdivided, int bias) {
-    state.flags.full_precision = full_precision;
-    state.flags.subdivision = subdivided ? 3 : 0;
-    state.depth_bias = static_cast<std::int16_t>(bias);
-  };
-  VS::Render::RoomView view;
-  for (int axis = 0; axis < 3; ++axis) {
-    view.rotation.m[axis][axis] = 4096;
+  void SetState(bool full_precision, bool subdivided, int bias) {
+    state_.flags.full_precision = full_precision;
+    state_.flags.subdivision = subdivided ? 3 : 0;
+    state_.depth_bias = static_cast<std::int16_t>(bias);
   }
-  view.translation.z = 1024;
-  auto& room_clip = VS::Render::LiveRoomClipState();
-  const auto saved_clip = room_clip;
-  std::vector<unsigned char> memory(0x20000 + 16, 0xA5);
-  auto* buffer = memory.data() + 8;
-  std::array<std::uint32_t, 2048> ordering{};
-  auto* frame = &VS::Render::FrameScratchpad();
-  const auto saved = *frame;
-  void* saved_buffer = VS::Render::legacyPrimitiveBuffers[0];
-  const int saved_frame = VS::Render::frameBuf;
-  VS::Render::legacyPrimitiveBuffers[0] = buffer;
-  VS::Render::frameBuf = 0;
-  *frame = {};
-  frame->primitive_cursor = buffer;
-  frame->ordering_table = ordering.data();
-  VS::Core::Gte::Reset();
-  SetGeomOffset(160, 120);
-  SetGeomScreen(256);
-  ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
-  SceneListFrame scene(ordering);
+  void SetRecord(VS::Content::RoomGeometryGroup record) {
+    record_ = std::move(record);
+  }
   // Each draw is a new frame, so item 0 is the first polygon it queued.
-  const auto draw = [&](int mode) {
-    scene.Reopen();
-    return VS::Render::DrawLiveRoomGroup(record, state, view, mode);
-  };
-  const auto first = [] { return render_tests::ListedItemAt(0).polygon; };
-  constexpr VS::Render::DrawMaterial kRoomMaterial{
-      .gouraud = true, .textured = true, .page = {0x15}, .palette = {0x1234}};
-  VS::Render::SetRoomPolygonNearClip(room_clip, 8);
-  VS::Render::SetRoomTextureLodDepth(room_clip, 512);
-  const auto saved_tint = VS::Field::roomTint;
-  const auto saved_mode = VS::Field::roomGeometryDrawMode;
-  const auto saved_field_view = frame->view_matrix;
-  for (int axis = 0; axis < 3; ++axis) {
-    frame->view_matrix.m[axis][axis] = 4096;
+  void Draw(int mode) {
+    if (scene_.has_value()) {
+      scene_->Reopen();
+    } else {
+      FAIL("the rig opened no draw list frame");
+    }
+    static_cast<void>(
+        VS::Render::DrawLiveRoomGroup(record_, state_, view_, mode));
   }
-  frame->view_matrix.t[2] = 1024;
-  VS::Field::roomGeometryDrawMode = 0;
-  VS::Render::ColorCode tint{1, 2, 3, 0};
-  VS::Field::LiveSetRoomTint(&tint, 0);
+  void Rewind() { frame_.primitive_cursor = buffer_; }
+  void ClearAndRewind() {
+    ClearOTagR(ordering_.data(), static_cast<int>(ordering_.size()));
+    Rewind();
+  }
+  void SetCursor(unsigned char* cursor) { frame_.primitive_cursor = cursor; }
+
+  [[nodiscard]] const VS::Content::RoomGeometryGroup& Record() const {
+    return record_;
+  }
+  [[nodiscard]] VS::Render::RoomView& View() { return view_; }
+  [[nodiscard]] VS::Render::RoomClipState& Clip() { return clip_; }
+  [[nodiscard]] VS::Render::FrameScratch& Frame() { return frame_; }
+  [[nodiscard]] const void* Cursor() const { return frame_.primitive_cursor; }
+  [[nodiscard]] unsigned char* Buffer() const { return buffer_; }
+  [[nodiscard]] const std::vector<unsigned char>& Memory() const {
+    return memory_;
+  }
+
+ private:
+  VS::Content::RoomGeometryGroup record_ = UvOrderGroup(false);
+  VS::Render::RoomGroupState state_ =
+      VS::Render::InitialRoomGroupState(record_);
+  VS::Render::RoomView view_;
+  VS::Render::RoomClipState& clip_ = VS::Render::LiveRoomClipState();
+  VS::Render::RoomClipState saved_clip_ = clip_;
+  std::vector<unsigned char> memory_ =
+      std::vector<unsigned char>(kFrameBufferBytes + 16, kRoomBufferFill);
+  unsigned char* buffer_ = memory_.data() + 8;
+  std::array<std::uint32_t, 2048> ordering_{};
+  VS::Render::FrameScratch& frame_ = VS::Render::FrameScratchpad();
+  VS::Render::FrameScratch saved_frame_ = frame_;
+  void* saved_buffer_ = VS::Render::legacyPrimitiveBuffers[0];
+  int saved_frame_index_ = VS::Render::frameBuf;
+  std::optional<SceneListFrame> scene_;
+};
+
+// Sets the field's room tint, geometry draw mode and frame view for one field
+// room draw, and restores them when it leaves.
+class FieldTintScope {
+ public:
+  explicit FieldTintScope(VS::Render::FrameScratch& frame) : frame_(frame) {
+    for (int axis = 0; axis < 3; ++axis) {
+      frame_.view_matrix.m[axis][axis] = 4096;
+    }
+    frame_.view_matrix.t[2] = 1024;
+    VS::Field::roomGeometryDrawMode = 0;
+    VS::Render::ColorCode tint{1, 2, 3, 0};
+    VS::Field::LiveSetRoomTint(&tint, 0);
+  }
+  ~FieldTintScope() {
+    VS::Field::roomTint = saved_tint_;
+    VS::Field::roomGeometryDrawMode = saved_mode_;
+    frame_.view_matrix = saved_view_;
+  }
+  FieldTintScope(const FieldTintScope&) = delete;
+  FieldTintScope& operator=(const FieldTintScope&) = delete;
+  FieldTintScope(FieldTintScope&&) = delete;
+  FieldTintScope& operator=(FieldTintScope&&) = delete;
+
+ private:
+  VS::Render::FrameScratch& frame_;
+  VS::Field::RoomTintRecord saved_tint_ = VS::Field::roomTint;
+  int saved_mode_ = VS::Field::roomGeometryDrawMode;
+  MATRIX saved_view_ = frame_.view_matrix;
+};
+
+VS::Render::DrawPolygon FirstDrawn() {
+  return render_tests::ListedItemAt(0).polygon;
+}
+
+// The bytes one whole draw of the UV-order group writes.
+std::size_t FullDrawBytes(bool is_quad, int mode) {
+  return mode == 0 ? (is_quad ? sizeof(POLY_GT4) : sizeof(POLY_GT3))
+                   : (is_quad ? 4 * sizeof(POLY_GT4) + 4 * sizeof(POLY_GT3)
+                              : 7 * sizeof(POLY_GT3));
+}
+
+void CheckTintedFieldDraw(RoomDrawRig& rig) {
+  const FieldTintScope tint(rig.Frame());
   // An item another producer queued before the room keeps its colours.
   VS::Render::DrawPolygon earlier{.corner_count = 3};
   earlier.corners[0].red = 128;
   REQUIRE(VS::Render::GameFrameDrawList().Submit(earlier, 5).has_value());
   {
     VS::Content::RoomDefinition room;
-    room.geometry.groups = {record};
+    room.geometry.groups = {rig.Record()};
     const VS::test_support::ScopedRoomInstance instance(std::move(room));
     VS::Field::LiveDrawRoomGeometry();
   }
   CHECK(VS::Render::GameFrameDrawList().ItemCount() == 2);
   CHECK(render_tests::ListedItemAt(0).polygon == earlier);
   const VS::Render::DrawPolygon tinted = render_tests::ListedItemAt(1).polygon;
-  CHECK(frame->primitive_cursor == buffer + sizeof(POLY_GT3));
+  CHECK(rig.Cursor() == rig.Buffer() + sizeof(POLY_GT3));
   CHECK(tinted.corners[0].red == 132);
   CHECK(tinted.corners[1].green == 136);
   CHECK(tinted.corners[2].blue == 140);
-  VS::Field::roomTint = saved_tint;
-  VS::Field::roomGeometryDrawMode = saved_mode;
-  frame->view_matrix = saved_field_view;
-  ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
-  frame->primitive_cursor = buffer;
-  draw(0);
-  CHECK(frame->primitive_cursor == buffer + sizeof(POLY_GT3));
+}
+
+void CheckUvOrder(RoomDrawRig& rig) {
+  constexpr VS::Render::DrawMaterial kRoomMaterial{
+      .gouraud = true, .textured = true, .page = {0x15}, .palette = {0x1234}};
+  rig.ClearAndRewind();
+  rig.Draw(0);
+  CHECK(rig.Cursor() == rig.Buffer() + sizeof(POLY_GT3));
   const auto [triangle, slot] = render_tests::ListedItemAt(0);
   CHECK(slot == 256);
   CHECK(triangle.corner_count == 3);
@@ -342,12 +430,14 @@ TEST_CASE("Room polygons preserve UV order and bound native frame packets",
   CHECK(triangle.corners[1].v == 40);
   CHECK(triangle.corners[2].u == 50);
   CHECK(triangle.corners[2].v == 60);
+}
+
+void CheckPrecision(RoomDrawRig& rig) {
   for (bool full_precision : {false, true}) {
-    set_state(full_precision, false, 0);
-    ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
-    frame->primitive_cursor = buffer;
-    draw(0);
-    const auto drawn = first();
+    rig.SetState(full_precision, false, 0);
+    rig.ClearAndRewind();
+    rig.Draw(0);
+    const auto drawn = FirstDrawn();
     const std::array<std::int16_t, 6> coordinates{
         drawn.corners[0].x, drawn.corners[0].y, drawn.corners[1].x,
         drawn.corners[1].y, drawn.corners[2].x, drawn.corners[2].y};
@@ -357,47 +447,51 @@ TEST_CASE("Room polygons preserve UV order and bound native frame packets",
             : std::array<std::int16_t, 6>{144, 104, 398, 104, 144, 358};
     CHECK(coordinates == expected);
   }
-  VS::Render::SetRoomTextureLodDepth(room_clip, 256);
+}
+
+void CheckTextureLod(RoomDrawRig& rig) {
+  VS::Render::SetRoomTextureLodDepth(rig.Clip(), 256);
   for (int bias : {-1, 0, 1}) {
-    set_state(true, false, bias);
-    ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
-    frame->primitive_cursor = buffer;
-    draw(0);
-    CHECK(first().corners[2].u == (bias < 0 ? 50 : 25));
-    CHECK(first().material.page.word == (bias < 0 ? 0x15 : 0x14));
+    rig.SetState(true, false, bias);
+    rig.ClearAndRewind();
+    rig.Draw(0);
+    CHECK(FirstDrawn().corners[2].u == (bias < 0 ? 50 : 25));
+    CHECK(FirstDrawn().material.page.word == (bias < 0 ? 0x15 : 0x14));
   }
-  set_state(true, false, 0);
-  frame->primitive_cursor = buffer;
-  VS::Render::SetRoomTextureLodDepth(room_clip, 128);
-  draw(0);
-  CHECK(first().corners[2].u == 25);
-  CHECK(first().corners[2].v == 30);
-  CHECK(first().material.page.word == 0x14);
-  frame->primitive_cursor = buffer;
-  VS::Render::SetRoomTextureLodDepth(room_clip, 512);
-  set_state(true, true, 0);
-  draw(1);
-  CHECK(frame->primitive_cursor == buffer + 7 * sizeof(POLY_GT3));
+  rig.SetState(true, false, 0);
+  rig.Rewind();
+  VS::Render::SetRoomTextureLodDepth(rig.Clip(), 128);
+  rig.Draw(0);
+  CHECK(FirstDrawn().corners[2].u == 25);
+  CHECK(FirstDrawn().corners[2].v == 30);
+  CHECK(FirstDrawn().material.page.word == 0x14);
+}
+
+void CheckSubdividedTriangle(RoomDrawRig& rig) {
+  rig.Rewind();
+  VS::Render::SetRoomTextureLodDepth(rig.Clip(), 512);
+  rig.SetState(true, true, 0);
+  rig.Draw(1);
+  CHECK(rig.Cursor() == rig.Buffer() + 7 * sizeof(POLY_GT3));
   CHECK(VS::Render::GameFrameDrawList().ItemCount() == 7);
-  CHECK(first().corners[1].u == 20);
-  CHECK(first().corners[1].v == 30);
-  CHECK(first().corners[2].u == 30);
-  CHECK(first().corners[2].v == 40);
-  set_state(true, false, 0);
-  frame->primitive_cursor = buffer;
-  record = UvOrderGroup(true);
-  draw(0);
-  CHECK(frame->primitive_cursor == buffer + sizeof(POLY_GT4));
-  CHECK(first().corner_count == 4);
-  CHECK(first().corners[3].u == 70);
-  CHECK(first().corners[3].v == 80);
-  frame->primitive_cursor = buffer;
-  set_state(true, true, 0);
-  draw(1);
-  CHECK(frame->primitive_cursor ==
-        buffer + 4 * sizeof(POLY_GT4) + 4 * sizeof(POLY_GT3));
-  CHECK(VS::Render::GameFrameDrawList().ItemCount() == 8);
-  const auto quad = first();
+  CHECK(FirstDrawn().corners[1].u == 20);
+  CHECK(FirstDrawn().corners[1].v == 30);
+  CHECK(FirstDrawn().corners[2].u == 30);
+  CHECK(FirstDrawn().corners[2].v == 40);
+}
+
+void CheckQuad(RoomDrawRig& rig) {
+  rig.SetState(true, false, 0);
+  rig.Rewind();
+  rig.SetRecord(UvOrderGroup(true));
+  rig.Draw(0);
+  CHECK(rig.Cursor() == rig.Buffer() + sizeof(POLY_GT4));
+  CHECK(FirstDrawn().corner_count == 4);
+  CHECK(FirstDrawn().corners[3].u == 70);
+  CHECK(FirstDrawn().corners[3].v == 80);
+}
+
+void CheckSubdividedQuadCorners(const VS::Render::DrawPolygon& quad) {
   CHECK(quad.corner_count == 4);
   CHECK(quad.corners[1].u == 20);
   CHECK(quad.corners[1].v == 30);
@@ -405,10 +499,28 @@ TEST_CASE("Room polygons preserve UV order and bound native frame packets",
   CHECK(quad.corners[2].v == 40);
   CHECK(quad.corners[3].u == 40);
   CHECK(quad.corners[3].v == 50);
-  frame->primitive_cursor = buffer + 0x20000 - 4;
-  draw(0);
-  CHECK(frame->primitive_cursor == buffer + 0x20000 - 4);
+}
+
+void CheckSubdividedQuad(RoomDrawRig& rig) {
+  rig.Rewind();
+  rig.SetState(true, true, 0);
+  rig.Draw(1);
+  CHECK(rig.Cursor() ==
+        rig.Buffer() + 4 * sizeof(POLY_GT4) + 4 * sizeof(POLY_GT3));
+  CHECK(VS::Render::GameFrameDrawList().ItemCount() == 8);
+  CheckSubdividedQuadCorners(FirstDrawn());
+}
+
+// A draw that would pass the end of the frame buffer writes nothing.
+void CheckBufferOverflow(RoomDrawRig& rig) {
+  rig.SetCursor(rig.Buffer() + kFrameBufferBytes - 4);
+  rig.Draw(0);
+  CHECK(rig.Cursor() == rig.Buffer() + kFrameBufferBytes - 4);
   CHECK(VS::Render::GameFrameDrawList().ItemCount() == 0);
+}
+
+void CheckFarClipBias(RoomDrawRig& rig, std::size_t emitted, int mode,
+                      int bias) {
   struct FarDepthCase {
     int requested;
     int signed_halfword;
@@ -419,46 +531,45 @@ TEST_CASE("Room polygons preserve UV order and bound native frame packets",
       FarDepthCase{-1, -1},       FarDepthCase{0x10100, 256},
       FarDepthCase{0x10101, 257}, FarDepthCase{0x8000, -32768},
       FarDepthCase{32767, 32767}};
+  rig.SetState(true, mode != 0, bias);
+  for (const auto& cutoff : kFarDepths) {
+    rig.ClearAndRewind();
+    VS::Render::SetRoomPolygonFarClip(rig.Clip(), cutoff.requested);
+    rig.Draw(mode);
+    const std::size_t bytes = 256 + bias < cutoff.signed_halfword ? emitted : 0;
+    CHECK(rig.Cursor() == rig.Buffer() + bytes);
+  }
+}
+
+void CheckFarClip(RoomDrawRig& rig, bool is_quad, int mode) {
+  const std::size_t emitted = FullDrawBytes(is_quad, mode);
+  for (int bias : {-1, 0, 1}) {
+    CheckFarClipBias(rig, emitted, mode, bias);
+  }
+  rig.SetState(true, mode != 0, 2047);
+  rig.ClearAndRewind();
+  VS::Render::SetRoomPolygonFarClip(rig.Clip(), 32767);
+  rig.Draw(mode);
+  CHECK(rig.Cursor() == rig.Buffer());
+}
+
+// 480 units down, the group lies below the screen bounds and draws nothing.
+void CheckBelowScreen(RoomDrawRig& rig) {
+  VS::Render::SetRoomPolygonFarClip(rig.Clip(), 2047);
+  rig.View().translation.y = 480;
   for (bool is_quad : {false, true}) {
-    record = UvOrderGroup(is_quad);
+    rig.SetRecord(UvOrderGroup(is_quad));
     for (int mode : {0, 1}) {
-      const std::size_t emitted =
-          mode == 0 ? (is_quad ? sizeof(POLY_GT4) : sizeof(POLY_GT3))
-                    : (is_quad ? 4 * sizeof(POLY_GT4) + 4 * sizeof(POLY_GT3)
-                               : 7 * sizeof(POLY_GT3));
-      for (int bias : {-1, 0, 1}) {
-        set_state(true, mode != 0, bias);
-        for (const auto& cutoff : kFarDepths) {
-          ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
-          frame->primitive_cursor = buffer;
-          VS::Render::SetRoomPolygonFarClip(room_clip, cutoff.requested);
-          draw(mode);
-          const std::size_t bytes =
-              256 + bias < cutoff.signed_halfword ? emitted : 0;
-          CHECK(frame->primitive_cursor == buffer + bytes);
-        }
-      }
-      set_state(true, mode != 0, 2047);
-      ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
-      frame->primitive_cursor = buffer;
-      VS::Render::SetRoomPolygonFarClip(room_clip, 32767);
-      draw(mode);
-      CHECK(frame->primitive_cursor == buffer);
+      rig.SetState(true, mode != 0, 0);
+      rig.ClearAndRewind();
+      rig.Draw(mode);
+      CHECK(rig.Cursor() == rig.Buffer());
     }
   }
-  VS::Render::SetRoomPolygonFarClip(room_clip, 2047);
-  view.translation.y = 480;
-  for (bool is_quad : {false, true}) {
-    record = UvOrderGroup(is_quad);
-    for (int mode : {0, 1}) {
-      set_state(true, mode != 0, 0);
-      ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
-      frame->primitive_cursor = buffer;
-      draw(mode);
-      CHECK(frame->primitive_cursor == buffer);
-    }
-  }
-  view.translation.y = 0;
+  rig.View().translation.y = 0;
+}
+
+void CheckScreenBounds(RoomDrawRig& rig, bool is_quad, int mode) {
   enum class ClipResult { kHidden, kOverlap, kFull };
   struct ClipCase {
     int left;
@@ -482,61 +593,80 @@ TEST_CASE("Room polygons preserve UV order and bound native frame packets",
       ClipCase{0x8000, 0x8000, 32767, 32767, ClipResult::kFull},
       ClipCase{0, 0, 0x8000, 224, ClipResult::kHidden},
       ClipCase{0, 0, 320, 0x8000, ClipResult::kHidden}};
-  for (bool is_quad : {false, true}) {
-    record = UvOrderGroup(is_quad);
-    for (int mode : {0, 1}) {
-      set_state(true, mode != 0, 0);
-      const std::size_t full_bytes =
-          mode == 0 ? (is_quad ? sizeof(POLY_GT4) : sizeof(POLY_GT3))
-                    : (is_quad ? 4 * sizeof(POLY_GT4) + 4 * sizeof(POLY_GT3)
-                               : 7 * sizeof(POLY_GT3));
-      for (const auto& clip : kClipCases) {
-        VS::Render::SetRoomPolygonScreenBounds(
-            room_clip, {clip.left, clip.top, clip.right, clip.bottom});
-        ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
-        frame->primitive_cursor = buffer;
-        draw(mode);
-        if (clip.expected == ClipResult::kFull) {
-          CHECK(frame->primitive_cursor == buffer + full_bytes);
-        } else if (clip.expected == ClipResult::kHidden) {
-          CHECK(frame->primitive_cursor == buffer);
-        } else {
-          const auto* cursor =
-              static_cast<unsigned char*>(frame->primitive_cursor);
-          CHECK(cursor > buffer);
-          CHECK(cursor <= buffer + full_bytes);
-        }
-      }
-      view.translation.y = 480;
-      VS::Render::SetRoomPolygonScreenBounds(room_clip, {0, 0, 320, 240});
-      ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
-      frame->primitive_cursor = buffer;
-      draw(mode);
-      CHECK(frame->primitive_cursor != buffer);
-      view.translation.y = 0;
+  rig.SetState(true, mode != 0, 0);
+  const std::size_t full_bytes = FullDrawBytes(is_quad, mode);
+  for (const auto& clip : kClipCases) {
+    VS::Render::SetRoomPolygonScreenBounds(
+        rig.Clip(), {clip.left, clip.top, clip.right, clip.bottom});
+    rig.ClearAndRewind();
+    rig.Draw(mode);
+    if (clip.expected == ClipResult::kFull) {
+      CHECK(rig.Cursor() == rig.Buffer() + full_bytes);
+    } else if (clip.expected == ClipResult::kHidden) {
+      CHECK(rig.Cursor() == rig.Buffer());
+    } else {
+      const auto* cursor = static_cast<const unsigned char*>(rig.Cursor());
+      CHECK(cursor > rig.Buffer());
+      CHECK(cursor <= rig.Buffer() + full_bytes);
     }
   }
-  VS::Render::SetRoomPolygonScreenBounds(room_clip, {0, 0, 320, 224});
-  // No packet was written into the frame buffer.
-  CHECK(std::ranges::all_of(memory,
-                            [](unsigned char byte) { return byte == 0xA5; }));
-  room_clip = saved_clip;
-  VS::Render::legacyPrimitiveBuffers[0] = saved_buffer;
-  VS::Render::frameBuf = saved_frame;
-  *frame = saved;
-  VS::Core::Gte::Reset();
+  rig.View().translation.y = 480;
+  VS::Render::SetRoomPolygonScreenBounds(rig.Clip(), {0, 0, 320, 240});
+  rig.ClearAndRewind();
+  rig.Draw(mode);
+  CHECK(rig.Cursor() != rig.Buffer());
+  rig.View().translation.y = 0;
 }
 
-TEST_CASE("Sky background emits visible colored triangles behind room geometry",
+}  // namespace
+
+TEST_CASE("Room polygons preserve UV order and bound native frame packets",
           "[render][room]") {
-  struct SkyVertex {
-    SVECTOR position{};
-    unsigned color = 0;
-  };
-  struct {
-    SkyVertex vertices[34];
-    unsigned char triangles[64][4]{};
-  } sky{};
+  RoomDrawRig rig;
+  CheckTintedFieldDraw(rig);
+  CheckUvOrder(rig);
+  CheckPrecision(rig);
+  CheckTextureLod(rig);
+  CheckSubdividedTriangle(rig);
+  CheckQuad(rig);
+  CheckSubdividedQuad(rig);
+  CheckBufferOverflow(rig);
+  for (bool is_quad : {false, true}) {
+    rig.SetRecord(UvOrderGroup(is_quad));
+    for (int mode : {0, 1}) {
+      CheckFarClip(rig, is_quad, mode);
+    }
+  }
+  CheckBelowScreen(rig);
+  for (bool is_quad : {false, true}) {
+    rig.SetRecord(UvOrderGroup(is_quad));
+    for (int mode : {0, 1}) {
+      CheckScreenBounds(rig, is_quad, mode);
+    }
+  }
+  VS::Render::SetRoomPolygonScreenBounds(rig.Clip(), {0, 0, 320, 224});
+  // No packet was written into the frame buffer.
+  CHECK(std::ranges::all_of(rig.Memory(), [](unsigned char byte) {
+    return byte == kRoomBufferFill;
+  }));
+}
+
+namespace {
+
+struct SkyVertex {
+  SVECTOR position{};
+  unsigned color = 0;
+};
+struct SkyDome {
+  SkyVertex vertices[34];
+  unsigned char triangles[64][4]{};
+};
+static_assert(sizeof(SkyDome) == VS::Render::kSkyDomeBytes);
+
+// Vertices 0 to 2 form a blue, green and red triangle in front of the view;
+// every other face repeats vertex 3, behind it.
+SkyDome OneTriangleSky() {
+  SkyDome sky{};
   for (auto& vertex : sky.vertices) vertex.position.vz = -100;
   sky.vertices[0] = {{-20, -20, 100, 0}, 0x0000FF};
   sky.vertices[1] = {{20, -20, 100, 0}, 0x00FF00};
@@ -545,28 +675,49 @@ TEST_CASE("Sky background emits visible colored triangles behind room geometry",
   sky.triangles[0][0] = 0;
   sky.triangles[0][1] = 1;
   sky.triangles[0][2] = 2;
-  std::vector<unsigned char> buffer(0x20000);
-  std::array<std::uint32_t, 2048> ordering{};
-  auto* frame = &VS::Render::FrameScratchpad();
-  const auto saved = *frame;
-  void* saved_buffer = VS::Render::legacyPrimitiveBuffers[0];
-  const int saved_index = VS::Render::frameBuf;
-  VS::Render::frameBuf = 0;
-  VS::Render::legacyPrimitiveBuffers[0] = buffer.data();
-  frame->primitive_cursor = buffer.data();
-  frame->ordering_table = ordering.data();
-  ClearOTagR(ordering.data(), 2048);
-  const SceneListFrame scene(ordering);
-  VS::Core::Gte::Reset();
-  static_assert(sizeof sky == VS::Render::kSkyDomeBytes);
-  VS::Core::Gte::MATRIX view{};
-  view.m[0][0] = view.m[1][1] = view.m[2][2] = 4096;
-  CHECK(VS::Render::DrawLiveSkyDome(&sky, sizeof sky, view) ==
-        VS::Render::RoomDrawStatus::kDrawn);
-  CHECK(VS::Render::DrawLiveSkyDome(&sky, sizeof sky - 1, view) ==
-        VS::Render::RoomDrawStatus::kInvalidGeometry);
-  CHECK(frame->primitive_cursor == buffer.data() + sizeof(POLY_G3));
-  CHECK(VS::Render::GameFrameDrawList().ItemCount() == 1);
+  return sky;
+}
+
+// Points the frame at a zeroed frame buffer and an ordering table, and
+// restores the frame scratchpad and frame buffer when the test leaves.
+class SkyDrawRig {
+ public:
+  SkyDrawRig() {
+    VS::Render::frameBuf = 0;
+    VS::Render::legacyPrimitiveBuffers[0] = buffer_.data();
+    frame_.primitive_cursor = buffer_.data();
+    frame_.ordering_table = ordering_.data();
+    ClearOTagR(ordering_.data(), 2048);
+    scene_.emplace(ordering_);
+    VS::Core::Gte::Reset();
+  }
+  ~SkyDrawRig() {
+    frame_ = saved_frame_;
+    VS::Render::legacyPrimitiveBuffers[0] = saved_buffer_;
+    VS::Render::frameBuf = saved_frame_index_;
+  }
+  SkyDrawRig(const SkyDrawRig&) = delete;
+  SkyDrawRig& operator=(const SkyDrawRig&) = delete;
+  SkyDrawRig(SkyDrawRig&&) = delete;
+  SkyDrawRig& operator=(SkyDrawRig&&) = delete;
+
+  [[nodiscard]] const void* Cursor() const { return frame_.primitive_cursor; }
+  [[nodiscard]] const std::vector<unsigned char>& Buffer() const {
+    return buffer_;
+  }
+
+ private:
+  std::vector<unsigned char> buffer_ =
+      std::vector<unsigned char>(kFrameBufferBytes);
+  std::array<std::uint32_t, 2048> ordering_{};
+  VS::Render::FrameScratch& frame_ = VS::Render::FrameScratchpad();
+  VS::Render::FrameScratch saved_frame_ = frame_;
+  void* saved_buffer_ = VS::Render::legacyPrimitiveBuffers[0];
+  int saved_frame_index_ = VS::Render::frameBuf;
+  std::optional<SceneListFrame> scene_;
+};
+
+void CheckSkyTriangle() {
   const auto [triangle, slot] = render_tests::ListedItemAt(0);
   CHECK(slot == 2047);
   CHECK(triangle.material == VS::Render::DrawMaterial{.gouraud = true});
@@ -576,11 +727,25 @@ TEST_CASE("Sky background emits visible colored triangles behind room geometry",
   CHECK(triangle.corners[0].red == 255);
   CHECK(triangle.corners[1].green == 255);
   CHECK(triangle.corners[2].blue == 255);
-  CHECK(std::ranges::all_of(buffer,
+}
+
+}  // namespace
+
+TEST_CASE("Sky background emits visible colored triangles behind room geometry",
+          "[render][room]") {
+  const SkyDome sky = OneTriangleSky();
+  const SkyDrawRig rig;
+  VS::Core::Gte::MATRIX view{};
+  view.m[0][0] = view.m[1][1] = view.m[2][2] = 4096;
+  CHECK(VS::Render::DrawLiveSkyDome(&sky, sizeof sky, view) ==
+        VS::Render::RoomDrawStatus::kDrawn);
+  CHECK(VS::Render::DrawLiveSkyDome(&sky, sizeof sky - 1, view) ==
+        VS::Render::RoomDrawStatus::kInvalidGeometry);
+  CHECK(rig.Cursor() == rig.Buffer().data() + sizeof(POLY_G3));
+  CHECK(VS::Render::GameFrameDrawList().ItemCount() == 1);
+  CheckSkyTriangle();
+  CHECK(std::ranges::all_of(rig.Buffer(),
                             [](unsigned char byte) { return byte == 0; }));
-  *frame = saved;
-  VS::Render::legacyPrimitiveBuffers[0] = saved_buffer;
-  VS::Render::frameBuf = saved_index;
 }
 
 TEST_CASE("GPU frame byte counts reject invalid and overflowing dimensions",

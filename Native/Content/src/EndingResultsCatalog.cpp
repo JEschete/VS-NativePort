@@ -6,12 +6,16 @@
 #include <cstdint>
 #include <format>
 #include <functional>
+#include <iterator>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
+#include "Content/GameTextCodec.hpp"
 #include "Platform/Paths.hpp"
 
 namespace VS::Content {
@@ -77,6 +81,78 @@ constexpr std::array<std::string_view, kResultsColorCount> kColorNames{
     "rank-title-left",
     "rank-title-right",
 };
+using RegionNames = std::array<std::string_view, kOriginalResultsRegionCount>;
+constexpr RegionNames kOriginalRegionNames{
+    "digit-0",
+    "digit-1",
+    "digit-2",
+    "digit-3",
+    "digit-4",
+    "digit-5",
+    "digit-6",
+    "digit-7",
+    "digit-8",
+    "digit-9",
+    "thousands-separator",
+    "bonus",
+    "riskbreaker-rank",
+    "strength",
+    "agility",
+    "intelligence",
+    "hp",
+    "mp",
+    "score",
+    "percent",
+    "points",
+    "map-completed",
+    "mission-complete-1",
+    "mission-complete-2",
+    "plus",
+    "minus",
+    "colon",
+    "grand",
+    "master",
+    "breaker",
+    "paladin",
+    "gladiator",
+    "raging",
+    "berserker",
+    "radiant",
+    "courageous",
+    "adventurer",
+    "knight",
+    "berserker-2",
+    "archer",
+    "treasure",
+    "hunter",
+    "daredevil",
+    "wrestler",
+    "blade",
+    "fencer",
+    "swordsman",
+    "axeman",
+    "of",
+    "speed",
+    "beast",
+    "punisher",
+    "power",
+    "spearman",
+    "seeker",
+    "mystic",
+    "wanderer",
+    "destroyer",
+    "gladiator-2",
+    "spectrebane",
+    "normal",
+    "phantom",
+    "fighter",
+    "demon",
+    "eater",
+    "agent",
+    "dragon",
+    "slayer",
+    "cartographer",
+};
 constexpr std::string_view kRegionPrefix = "results-region.";
 constexpr std::string_view kColorPrefix = "results-color.";
 constexpr auto kPageColumns = static_cast<std::int64_t>(kResultsPageWidth);
@@ -133,6 +209,7 @@ enum RankColumn : std::uint8_t {
   kMinimumTitlesColumn,
   kMinimumScoreColumn,
   kBackgroundColumn,
+  kLabelColumn,
 };
 constexpr std::array kRankColumns{
     kId,
@@ -149,6 +226,15 @@ constexpr std::array kRankColumns{
                "The results image drawn behind the screen for this rank. A "
                "new background needs its image registered in "
                "Content/ResultImages."),
+    ColumnSpec{
+        .name = "label",
+        .type = ColumnType::kText,
+        .references = {},
+        .description =
+            "The Score screen's one-line rank label, as game-text markup: "
+            "ordinary characters, {level} for the level glyph, and controls "
+            "such as {font:base}. It must encode as game text.",
+    },
 };
 
 enum WordColumn : std::uint8_t {
@@ -193,7 +279,7 @@ constexpr TableSpec kRanksSpec = {
     .name = "riskbreaker-ranks",
     .description =
         "The Riskbreaker ranks a clear can be awarded, in check "
-        "order, and each one's results background.",
+        "order, and each one's results background and Score screen label.",
     .columns = kRankColumns,
     .key = kIdKey,
 };
@@ -272,7 +358,13 @@ std::expected<std::vector<RiskbreakerRank>, std::string> RanksFrom(
                                   row.values[kMinimumScoreColumn]),
                               .background = static_cast<std::uint8_t>(
                                   row.values[kBackgroundColumn]),
+                              .label = row.cells[kLabelColumn],
                               .words = {}});
+    if (const auto label = EncodeRiskbreakerRankLabel(ranks.back().second);
+        !label) {
+      return std::unexpected(
+          CellError(row.source, row.line, "label", label.error()));
+    }
   }
   if (ranks.empty()) {
     return std::unexpected(
@@ -417,6 +509,23 @@ std::string ResultsColorIdentity(ResultsColorRole role) {
   return std::string(kColorPrefix) +
          std::string(kColorNames.at(static_cast<std::size_t>(role)));
 }
+std::string OriginalResultsRegionIdentity(std::size_t region) {
+  return std::string(kRegionPrefix) +
+         std::string(kOriginalRegionNames.at(region));
+}
+std::optional<std::size_t> OriginalResultsRegionIndex(
+    std::string_view region_id) noexcept {
+  if (!region_id.starts_with(kRegionPrefix)) {
+    return std::nullopt;
+  }
+  region_id.remove_prefix(kRegionPrefix.size());
+  const auto name = std::ranges::find(kOriginalRegionNames, region_id);
+  if (name == kOriginalRegionNames.end()) {
+    return std::nullopt;
+  }
+  return static_cast<std::size_t>(
+      std::distance(kOriginalRegionNames.begin(), name));
+}
 const ResultsRegion& EndingResultsCatalog::Glyph(ResultsGlyph glyph) const {
   return regions.at(glyphs.at(static_cast<std::size_t>(glyph)));
 }
@@ -445,14 +554,15 @@ std::string FormatResultsRegions(const EndingResultsCatalog& catalog) {
   return FormatCsv(rows);
 }
 std::string FormatRiskbreakerRanks(const EndingResultsCatalog& catalog) {
-  std::vector<std::vector<std::string>> rows{{"id", "display_name",
-                                              "check_order", "minimum_titles",
-                                              "minimum_score", "background"}};
+  std::vector<std::vector<std::string>> rows{
+      {"id", "display_name", "check_order", "minimum_titles", "minimum_score",
+       "background", "label"}};
   for (const auto& rank : catalog.ranks) {
     rows.push_back({rank.id, Label(rank.id), std::to_string(rank.check_order),
                     std::to_string(rank.minimum_titles),
                     std::to_string(rank.minimum_score),
-                    std::string(kRankScreens.at(rank.background).name)});
+                    std::string(kRankScreens.at(rank.background).name),
+                    rank.label});
   }
   return FormatCsv(rows);
 }
@@ -500,5 +610,9 @@ std::expected<EndingResultsCatalog, std::string> LoadEndingResultsCatalog(
   auto colors = database.Read(kColorsSpec);
   if (!colors) return std::unexpected(colors.error());
   return FromRows({*regions, *ranks, *words, *colors});
+}
+std::expected<std::vector<std::byte>, std::string> EncodeRiskbreakerRankLabel(
+    const RiskbreakerRank& rank) {
+  return EncodeGameText(rank.label, rank.id);
 }
 }  // namespace VS::Content

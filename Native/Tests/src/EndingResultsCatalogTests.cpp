@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <iterator>
 #include <span>
@@ -16,6 +17,7 @@
 
 #include "Content/DataStore.hpp"
 #include "Content/EndingResultsCatalog.hpp"
+#include "Content/GameTextCodec.hpp"
 #include "Content/ResultImages.hpp"
 #include "Ending/ClearResultsCore.hpp"
 #include "Extract/ConverterBatch.hpp"
@@ -39,6 +41,10 @@ constexpr std::uint8_t kUnusedLabelByte = 0xEE;
 constexpr std::uint8_t kRegionSide = 8;
 constexpr std::size_t kRegionColumnStep = 3;
 constexpr std::size_t kRegionColumns = 200;
+constexpr std::byte kRankTextPad{0xEB};
+constexpr std::size_t kRankTextTableBytes{
+    2 * extract::kEndingResultsRankCount,
+};
 
 std::string ReadText(const std::filesystem::path& file) {
   std::ifstream stream(file, std::ios::binary);
@@ -49,7 +55,8 @@ std::string ReadText(const std::filesystem::path& file) {
 // An original-shaped source: region n is 8x8 at (3n mod 200, n) on atlas page
 // n mod 3; rank r needs 15 - r titles and (15 - r) * 1000 points and its label
 // names regions 27 + r and 28 + r, leaving its last byte unused; tint n is
-// (n, 2n, 3n) with pad n.
+// (n, 2n, 3n) with pad n. Rank r's Score screen label is "{level}<16 - r> Test
+// Rank", padded to a halfword with EB; zeros after the last fill the extent.
 extract::EndingResultsSource Original() {
   extract::EndingResultsSource source;
   for (std::size_t word = 0; word < source.countable_room_words.size();
@@ -83,20 +90,43 @@ extract::EndingResultsSource Original() {
                            .blue = static_cast<std::uint8_t>(value * 3),
                            .pad = value};
   }
+  std::size_t filled = kRankTextTableBytes;
+  for (std::size_t rank = 0; rank < source.rank_text.size(); ++rank) {
+    auto& text = source.rank_text[rank];
+    text.markup =
+        std::format("{{level}}{} Test Rank", source.rank_text.size() - rank);
+    const auto encoded = content::EncodeGameText(text.markup, "test");
+    REQUIRE(encoded);
+    if (encoded) filled += encoded->size();
+    if (filled % 2 != 0) {
+      text.padding = {std::to_integer<std::uint8_t>(kRankTextPad)};
+      ++filled;
+    }
+  }
+  auto& last = source.rank_text.back().padding;
+  last.resize(last.size() + extract::kEndingResultsRankTextBytes - filled);
   return source;
+}
+
+// MENU9.PRG's rank text extent for `source`.
+std::vector<std::byte> RankText(const extract::EndingResultsSource& source) {
+  auto text = extract::ReconstructEndingResultsRankText(source);
+  REQUIRE(text);
+  return text ? std::move(*text) : std::vector<std::byte>{};
 }
 
 // The error DecodeEndingResults gives for `source`; empty when it imports.
 std::string ImportRefusal(const extract::EndingResultsSource& source) {
   const auto imported = extract::DecodeEndingResults(
-      extract::ReconstructEndingResultsSource(source));
+      extract::ReconstructEndingResultsSource(source), RankText(source));
   return imported ? std::string{} : imported.error();
 }
 
 // The catalog DecodeEndingResults imports from Original().
 content::EndingResultsCatalog ImportedOriginal() {
+  const auto source = Original();
   auto imported = extract::DecodeEndingResults(
-      extract::ReconstructEndingResultsSource(Original()));
+      extract::ReconstructEndingResultsSource(source), RankText(source));
   REQUIRE(imported);
   if (!imported) return {};
   return std::move(imported->definitions);
@@ -141,13 +171,18 @@ std::string SampleRefusal(std::string CatalogTexts::* table,
 }
 
 void Source(VS::test_support::ScratchDataRoot& root, std::string_view prefix) {
-  const auto records = extract::ReconstructEndingResultsSource(Original());
+  const auto original = Original();
+  const auto records = extract::ReconstructEndingResultsSource(original);
   std::string bytes(extract::kEndingResultsSourceOffset, '\0');
   for (const auto byte : records) bytes += static_cast<char>(byte);
+  std::string menu(extract::kEndingResultsRankTextOffset, '\0');
+  for (const auto byte : RankText(original)) menu += static_cast<char>(byte);
   root.Write(std::string(prefix) + "/disc/ENDING/ENDING.PRG", bytes);
+  root.Write(std::string(prefix) + "/disc/MENU/MENU9.PRG", menu);
   root.Write(std::string(prefix) + "/files.tsv",
              "lba\tsize\tform\tpath\n24\t" + std::to_string(bytes.size()) +
-                 "\traw\tENDING/ENDING.PRG\n");
+                 "\traw\tENDING/ENDING.PRG\n30\t" +
+                 std::to_string(menu.size()) + "\traw\tMENU/MENU9.PRG\n");
 }
 
 // Writes the original source under `root`/source and converts it once.
@@ -160,19 +195,32 @@ std::filesystem::path ConvertedSource(VS::test_support::ScratchDataRoot& root) {
 
 std::filesystem::path ConfiguredData() { return {"Native\\data"}; }
 
-// The results tables of the configured extracted ENDING.PRG; empty when the
+// `size` bytes at `offset` in the configured extracted `file`; empty when the
 // disc is not extracted.
-std::vector<std::byte> ConfiguredSection() {
-  const auto path = ConfiguredData() / "disc" / "ENDING" / "ENDING.PRG";
+std::vector<std::byte> ConfiguredExtent(std::string_view file,
+                                        std::size_t offset, std::size_t size) {
+  const auto path = ConfiguredData() / "disc" / file;
   if (!std::filesystem::is_regular_file(path)) return {};
   const auto bytes = extract::ReadFileBytes(path);
-  if (!bytes || bytes->size() < extract::kEndingResultsSourceOffset +
-                                    extract::kEndingResultsSourceBytes) {
-    FAIL("configured ENDING.PRG is shorter than the results tables");
+  if (!bytes || bytes->size() < offset + size) {
+    FAIL("configured " << file << " is shorter than its imported extent");
   }
-  const auto section = std::span(*bytes).subspan(
-      extract::kEndingResultsSourceOffset, extract::kEndingResultsSourceBytes);
+  const auto section = std::span(*bytes).subspan(offset, size);
   return {section.begin(), section.end()};
+}
+
+// The results tables of the configured extracted ENDING.PRG.
+std::vector<std::byte> ConfiguredSection() {
+  return ConfiguredExtent("ENDING/ENDING.PRG",
+                          extract::kEndingResultsSourceOffset,
+                          extract::kEndingResultsSourceBytes);
+}
+
+// The rank text of the configured extracted MENU9.PRG.
+std::vector<std::byte> ConfiguredRankText() {
+  return ConfiguredExtent(extract::kEndingResultsRankTextSource,
+                          extract::kEndingResultsRankTextOffset,
+                          extract::kEndingResultsRankTextBytes);
 }
 
 // The countable room words BATTLE.PRG holds for the field (G00038), which
@@ -209,12 +257,15 @@ ending::ResultsTables SampleTables() {
                                    VS::test_support::CountableFromBits({0x3}));
 }
 
-// The configured ENDING.PRG's results import; skips when the disc is not
-// extracted.
+// The configured ENDING.PRG's results and MENU9.PRG's rank text import; skips
+// when the disc is not extracted.
 extract::ImportedEndingResults ConfiguredImport() {
   const auto section = ConfiguredSection();
-  if (section.empty()) SKIP("configured extracted ENDING.PRG is unavailable");
-  auto imported = extract::DecodeEndingResults(section);
+  const auto rank_text = ConfiguredRankText();
+  if (section.empty() || rank_text.empty()) {
+    SKIP("configured extracted ENDING.PRG or MENU9.PRG is unavailable");
+  }
+  auto imported = extract::DecodeEndingResults(section, rank_text);
   REQUIRE(imported);
   if (!imported) return {};
   return std::move(*imported);
@@ -249,6 +300,37 @@ void CheckDrawnRank(const ending::ResultsRank& drawn,
           FieldsOf(original.regions.at(label.at(word + 1))));
   }
 }
+
+// The provenance keeps what the tables drop: the countable rooms, texture
+// pages, CLUTs, label counts, unused label bytes, tint pads and the rank
+// text's padding. It restores `source` and rebuilds both of its extents.
+void CheckProvenanceRestores(const extract::EndingResultsSource& source,
+                             const std::vector<std::byte>& results,
+                             const std::vector<std::byte>& text) {
+  const std::string results_hash(64, 'a');
+  const std::string text_hash(64, 'b');
+  const auto provenance = extract::FormatEndingResultsProvenance(
+      source, {.results = results_hash, .rank_text = text_hash});
+  CHECK(provenance.contains("MENU/MENU9.PRG"));
+  const auto restored = extract::ParseEndingResultsProvenance(
+      std::as_bytes(std::span(provenance)));
+  REQUIRE(restored);
+  if (!restored) return;
+  CHECK(*restored == source);
+  CHECK(extract::ReconstructEndingResultsSource(*restored) == results);
+  CHECK(extract::ReconstructEndingResultsRankText(*restored) == text);
+}
+
+// The configured data's persisted provenance restores `original`.
+void CheckPersistedProvenance(const extract::EndingResultsSource& original) {
+  const auto provenance = extract::ReadFileBytes(
+      ConfiguredData() / extract::kEndingResultsImportPath);
+  REQUIRE(provenance);
+  if (!provenance) return;
+  const auto restored = extract::ParseEndingResultsProvenance(*provenance);
+  REQUIRE(restored);
+  if (restored) CHECK(*restored == original);
+}
 }  // namespace
 
 TEST_CASE(
@@ -256,21 +338,76 @@ TEST_CASE(
     "[ending-results-catalog]") {
   const auto source = Original();
   const auto bytes = extract::ReconstructEndingResultsSource(source);
+  const auto text = RankText(source);
   REQUIRE(bytes.size() == extract::kEndingResultsSourceBytes);
-  CHECK(extract::DecodeEndingResultsSource(bytes) == source);
+  REQUIRE(text.size() == extract::kEndingResultsRankTextBytes);
+  CHECK(extract::DecodeEndingResultsSource(bytes, text) == source);
   CHECK_FALSE(extract::DecodeEndingResultsSource(
-      std::span(bytes).first(bytes.size() - 1)));
-  // The provenance keeps what the tables drop: the countable rooms, texture
-  // pages, CLUTs, label counts, unused label bytes and tint pads.
-  const auto text =
-      extract::FormatEndingResultsProvenance(source, std::string(64, 'a'));
-  const auto restored =
-      extract::ParseEndingResultsProvenance(std::as_bytes(std::span(text)));
-  REQUIRE(restored);
-  if (!restored) return;
-  CHECK(*restored == source);
-  CHECK(extract::ReconstructEndingResultsSource(*restored) == bytes);
+      std::span(bytes).first(bytes.size() - 1), text));
+  CHECK_FALSE(extract::DecodeEndingResultsSource(
+      bytes, std::span(text).first(text.size() - 2)));
+  CheckProvenanceRestores(source, bytes, text);
   CHECK(ImportRefusal(source).empty());
+}
+
+TEST_CASE(
+    "Ending results rank text decodes labels that follow one another and "
+    "refuses overlaps and unterminated labels",
+    "[ending-results-catalog]") {
+  const auto source = Original();
+  const auto results = extract::ReconstructEndingResultsSource(source);
+  const auto text = RankText(source);
+  const auto refusal = [&results](const std::vector<std::byte>& edited) {
+    const auto decoded = extract::DecodeEndingResultsSource(results, edited);
+    return decoded ? std::string{} : decoded.error();
+  };
+  // The offsets count halfwords: the first label follows the 32-byte table
+  // and each original-shaped label takes 14 bytes.
+  CHECK(text[0] == std::byte{16});
+  CHECK(text[2] == std::byte{23});
+  CHECK(refusal(text).empty());
+  auto first = text;
+  first[0] = std::byte{17};
+  CHECK(refusal(first) ==
+        "ending results rank text 0: the label at byte 34 does not follow the "
+        "previous one and end where the next begins");
+  auto overlap = text;
+  overlap[10] = overlap[8];
+  overlap[11] = overlap[9];
+  CHECK(refusal(overlap) ==
+        "ending results rank text 4: the label at byte 88 does not follow the "
+        "previous one and end where the next begins");
+  auto unterminated = text;
+  REQUIRE(unterminated[73] == std::byte{0xE7});
+  unterminated[73] = std::byte{0};
+  CHECK(refusal(unterminated) ==
+        "ending results rank text: riskbreaker-rank.radiant-knight: text byte "
+        "14: missing E7 terminator");
+}
+
+TEST_CASE(
+    "Ending results rank text rebuilds only labels that encode and fill the "
+    "extent on halfwords",
+    "[ending-results-catalog]") {
+  const auto refusal = [](const extract::EndingResultsSource& source) {
+    const auto rebuilt = extract::ReconstructEndingResultsRankText(source);
+    return rebuilt ? std::string{} : rebuilt.error();
+  };
+  auto odd = Original();
+  odd.rank_text[3].markup += "s";
+  CHECK(refusal(odd) ==
+        "ending results rank text 4: the label at byte 89 does not start on a "
+        "halfword the offset table can name");
+  auto longer = Original();
+  longer.rank_text[3].markup += "ss";
+  CHECK(refusal(longer) ==
+        "ending results rank text: the labels fill 386 bytes; the extent "
+        "holds 384");
+  auto unclosed = Original();
+  unclosed.rank_text[0].markup = "{level";
+  CHECK(refusal(unclosed) ==
+        "ending results rank text: riskbreaker-rank.grand-master-breaker: text "
+        "byte 0: unclosed markup");
 }
 
 TEST_CASE(
@@ -331,6 +468,7 @@ TEST_CASE(
                                  .minimum_titles = 15,
                                  .minimum_score = 15000,
                                  .background = 0,
+                                 .label = "{level}16 Test Rank",
                                  .words = {27, 28}});
   CHECK(catalog.ranks[15].id == "riskbreaker-rank.normal-agent");
   CHECK(catalog.ranks[15].check_order == 160);
@@ -349,9 +487,10 @@ TEST_CASE("Ending results import formats tables that parse back to it",
       texts.regions.contains("\nresults-region.master,master,image.results."
                              "rank-titles-1,84,28,8,8\n"));
   CHECK(texts.ranks.starts_with(
-      "id,display_name,check_order,minimum_titles,minimum_score,background\n"
+      "id,display_name,check_order,minimum_titles,minimum_score,background,"
+      "label\n"
       "riskbreaker-rank.grand-master-breaker,grand master breaker,10,15,15000,"
-      "image.results.rank-screen-00\n"));
+      "image.results.rank-screen-00,{level}16 Test Rank\n"));
   CHECK(texts.words.starts_with(
       "rank,position,region\n"
       "riskbreaker-rank.grand-master-breaker,1,results-region.grand\n"
@@ -405,6 +544,27 @@ TEST_CASE("Ending results tables refuse what the screen cannot draw",
   CHECK_FALSE(
       SampleRefusal(&CatalogTexts::ranks, "rank-screen-15", "rank-screen-16")
           .empty());
+  CHECK(SampleRefusal(&CatalogTexts::ranks, "{level}1 Test Agent",
+                      "{level1 Test Agent")
+            .contains("riskbreaker-ranks.csv:3: column 'label': "
+                      "riskbreaker-rank.test-agent: text byte 0: unclosed "
+                      "markup"));
+}
+
+TEST_CASE("Ending results tables carry each rank's edited Score screen label",
+          "[ending-results-catalog]") {
+  CatalogTexts edited(VS::test_support::SampleEndingResults());
+  edited.ranks =
+      Replaced(edited.ranks, "{level}1 Test Agent", "{star}Edited Agent");
+  const auto parsed = content::ParseEndingResultsCatalog(edited.Texts());
+  REQUIRE(parsed);
+  if (!parsed) return;
+  REQUIRE(parsed->ranks.size() == 2);
+  CHECK(parsed->ranks[1].label == "{star}Edited Agent");
+  const auto encoded = content::EncodeRiskbreakerRankLabel(parsed->ranks[1]);
+  REQUIRE(encoded);
+  if (encoded) CHECK(encoded->size() == 14);
+  CHECK(CatalogTexts(*parsed).ranks == edited.ranks);
 }
 
 TEST_CASE("Ending results tables refuse rank words that name no row",
@@ -554,27 +714,79 @@ TEST_CASE(
 }
 
 TEST_CASE(
+    "Ending results converter refuses a stale or missing MENU9.PRG without "
+    "replacing authored labels",
+    "[ending-results-catalog]") {
+  VS::test_support::ScratchDataRoot root("test-ending-results");
+  const auto data = ConvertedSource(root);
+  const auto csv = data / content::kRiskbreakerRanksPath;
+  const auto original = ReadText(csv);
+  CHECK(original.contains(",{level}16 Test Rank\n"));
+  auto menu = ReadText(data / "disc/MENU/MENU9.PRG");
+  menu.front() = 'x';
+  root.Write("source/disc/MENU/MENU9.PRG", menu);
+  CHECK_FALSE(extract::ConvertDiscEndingResults(data, false));
+  CHECK(ReadText(csv) == original);
+  const auto forced = extract::ConvertDiscEndingResults(data, true);
+  REQUIRE(forced);
+  if (forced) CHECK(forced->converted == 1);
+  CHECK(ReadText(csv) == original);
+  Source(root, "partial");
+  const auto results = ReadText(root.Root() / "partial/disc/ENDING/ENDING.PRG");
+  root.Write("partial/files.tsv", "lba\tsize\tform\tpath\n24\t" +
+                                      std::to_string(results.size()) +
+                                      "\traw\tENDING/ENDING.PRG\n");
+  const auto partial =
+      extract::ConvertDiscEndingResults(root.Root() / "partial", false);
+  REQUIRE_FALSE(partial);
+  if (!partial) {
+    CHECK(partial.error() ==
+          "ending results import requires raw ENDING.PRG and MENU9.PRG");
+  }
+}
+
+TEST_CASE(
     "Ending results configured disc and persisted provenance reload the "
     "original tables exactly",
     "[ending-results-catalog][content-tables][extract]") {
   const auto section = ConfiguredSection();
-  if (section.empty()) SKIP("configured extracted ENDING.PRG is unavailable");
-  const auto imported = extract::DecodeEndingResults(section);
+  const auto rank_text = ConfiguredRankText();
+  if (section.empty() || rank_text.empty()) {
+    SKIP("configured extracted ENDING.PRG or MENU9.PRG is unavailable");
+  }
+  const auto imported = extract::DecodeEndingResults(section, rank_text);
   REQUIRE(imported);
   if (!imported) return;
   const auto& original = imported->original;
   CHECK(std::ranges::equal(extract::ReconstructEndingResultsSource(original),
                            section));
-  const auto provenance = extract::ReadFileBytes(
-      ConfiguredData() / extract::kEndingResultsImportPath);
-  REQUIRE(provenance);
-  if (!provenance) return;
-  const auto restored = extract::ParseEndingResultsProvenance(*provenance);
-  REQUIRE(restored);
-  if (restored) CHECK(*restored == original);
+  const auto rebuilt = extract::ReconstructEndingResultsRankText(original);
+  REQUIRE(rebuilt);
+  if (rebuilt) CHECK(std::ranges::equal(*rebuilt, rank_text));
+  CheckPersistedProvenance(original);
   // ENDING.PRG's countable rooms are the field's (BATTLE.PRG, G00038).
   CHECK(std::ranges::equal(original.countable_room_words,
                            ConfiguredCountableRooms()));
+}
+
+TEST_CASE(
+    "Ending results import gives each configured original rank its MENU9 "
+    "Score screen label",
+    "[ending-results-catalog][content-tables][extract]") {
+  const auto imported = ConfiguredImport();
+  const auto originals = VS::test_support::OriginalRankResults();
+  REQUIRE(imported.definitions.ranks.size() == originals.ranks.size());
+  for (std::size_t rank = 0; rank < originals.ranks.size(); ++rank) {
+    const auto& row = imported.definitions.ranks[rank];
+    INFO(row.id);
+    CHECK(row.id == originals.ranks[rank].id);
+    CHECK(row.label == originals.ranks[rank].label);
+    // Each label is padded to the next halfword with one EB.
+    const auto& padding = imported.original.rank_text.at(rank).padding;
+    CHECK(
+        (padding.empty() ||
+         padding == std::vector{std::to_integer<std::uint8_t>(kRankTextPad)}));
+  }
 }
 
 TEST_CASE(

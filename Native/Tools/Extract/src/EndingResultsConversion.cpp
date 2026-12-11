@@ -2,17 +2,25 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
+#include <cstdint>
 #include <format>
+#include <optional>
+#include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
+#include "Content/GameTextCodec.hpp"
 #include "Content/JsonText.hpp"
 #include "Extract/ConverterBatch.hpp"
 
 namespace VS::Extract {
 namespace {
 constexpr std::string_view kSchema = "vs.ending-results-import";
+// Version 2 adds MENU9.PRG's rank text.
+constexpr std::uint32_t kSchemaVersion = 2;
 constexpr std::string_view kRegionsSchema{
     "catalogs/ending/results-regions.schema.json",
 };
@@ -53,6 +61,10 @@ constexpr std::size_t kScoresOffset{
 };
 static_assert(kScoresOffset + (kEndingResultsScoreWords * kWordBytes) ==
               kEndingResultsSourceBytes);
+// MENU9.PRG's rank text starts with its offset table; offsets count halfwords.
+constexpr std::size_t kRankTextTableBytes{
+    kEndingResultsRankCount * kHalfBytes,
+};
 // Every original region is cut from one of the atlas pages ClearResultsCore
 // uploads at texture pages 0x1D-0x1F, drawn with its palette at (0x300, 0x1FF).
 constexpr std::uint16_t kFirstAtlasPage = 0x1D;
@@ -60,77 +72,6 @@ constexpr std::uint16_t kAtlasClut = 0x7FF0;
 // Ranks import ten apart, leaving room to insert ranks between them.
 constexpr std::uint32_t kCheckOrderStep = 10;
 
-constexpr std::array<std::string_view, kEndingResultsRegionCount> kRegionNames{
-    "digit-0",
-    "digit-1",
-    "digit-2",
-    "digit-3",
-    "digit-4",
-    "digit-5",
-    "digit-6",
-    "digit-7",
-    "digit-8",
-    "digit-9",
-    "thousands-separator",
-    "bonus",
-    "riskbreaker-rank",
-    "strength",
-    "agility",
-    "intelligence",
-    "hp",
-    "mp",
-    "score",
-    "percent",
-    "points",
-    "map-completed",
-    "mission-complete-1",
-    "mission-complete-2",
-    "plus",
-    "minus",
-    "colon",
-    "grand",
-    "master",
-    "breaker",
-    "paladin",
-    "gladiator",
-    "raging",
-    "berserker",
-    "radiant",
-    "courageous",
-    "adventurer",
-    "knight",
-    "berserker-2",
-    "archer",
-    "treasure",
-    "hunter",
-    "daredevil",
-    "wrestler",
-    "blade",
-    "fencer",
-    "swordsman",
-    "axeman",
-    "of",
-    "speed",
-    "beast",
-    "punisher",
-    "power",
-    "spearman",
-    "seeker",
-    "mystic",
-    "wanderer",
-    "destroyer",
-    "gladiator-2",
-    "spectrebane",
-    "normal",
-    "phantom",
-    "fighter",
-    "demon",
-    "eater",
-    "agent",
-    "dragon",
-    "slayer",
-    "cartographer",
-};
 constexpr std::array<std::string_view, kEndingResultsRankCount> kRankNames{
     "grand-master-breaker",
     "grand-paladin",
@@ -155,7 +96,8 @@ using source_bytes::Read;
 
 std::expected<void, std::string> Write(const std::filesystem::path& root,
                                        const ImportedEndingResults& imported,
-                                       std::string_view hash, bool preserve) {
+                                       const EndingResultsHashes& hashes,
+                                       bool preserve) {
   const auto& catalog = imported.definitions;
   const auto regions = Content::FormatResultsRegions(catalog);
   const auto ranks = Content::FormatRiskbreakerRanks(catalog);
@@ -170,7 +112,7 @@ std::expected<void, std::string> Write(const std::filesystem::path& root,
   const auto colors_schema =
       Content::FormatTableSchema(Content::ResultsColorsSpec());
   const auto provenance =
-      FormatEndingResultsProvenance(imported.original, hash);
+      FormatEndingResultsProvenance(imported.original, hashes);
   const auto bytes = [](const std::string& text) {
     return std::as_bytes(std::span(text));
   };
@@ -236,6 +178,7 @@ std::expected<Content::RiskbreakerRank, std::string> RankOf(
       .minimum_titles = static_cast<std::uint8_t>(titles),
       .minimum_score = source.score_thresholds[rank],
       .background = static_cast<std::uint8_t>(rank),
+      .label = source.rank_text[rank].markup,
       .words = {}};
   for (std::size_t word = 1; word <= count; ++word) {
     if (label[word] >= kEndingResultsRegionCount) {
@@ -345,17 +288,90 @@ bool ReadTints(const Content::JsonDocument& rows, EndingResultsSource& source) {
   }
   return true;
 }
+
+bool ReadRankText(const Content::JsonDocument& rows,
+                  EndingResultsSource& source) {
+  if (!rows.is_array() || rows.size() != kEndingResultsRankCount) return false;
+  for (std::size_t index = 0; index < rows.size(); ++index) {
+    const Content::JsonMembers row(
+        rows[index], std::format("ending results rank text {}", index));
+    auto ordinal = row.Unsigned("legacy_rank", rows.size() - 1);
+    auto id = row.String("id");
+    auto markup = row.String("markup");
+    auto padding = row.Get("padding");
+    if (!row.Only({"legacy_rank", "id", "markup", "padding"}) || !ordinal ||
+        *ordinal != index || !id || *id != EndingResultsRankIdentity(index) ||
+        !markup || !padding || !(*padding)->is_array() ||
+        (*padding)->size() >= kEndingResultsRankTextBytes) {
+      return false;
+    }
+    auto& text = source.rank_text[index];
+    text.markup = std::move(*markup);
+    text.padding.clear();
+    for (const auto& value : **padding) {
+      auto byte = WholeNumber(value, UINT8_MAX);
+      if (!byte) return false;
+      text.padding.push_back(static_cast<std::uint8_t>(*byte));
+    }
+  }
+  return true;
+}
+
+// The labels follow the offset table one after another in rank order, each
+// ending where the next begins (the last at the end of the extent).
+std::expected<void, std::string> DecodeRankText(
+    std::span<const std::byte> bytes, EndingResultsSource& source) {
+  if (bytes.size() != kEndingResultsRankTextBytes) {
+    return std::unexpected(
+        std::format("ending results rank text: expected {} bytes",
+                    kEndingResultsRankTextBytes));
+  }
+  const auto offset = [&](std::size_t rank) -> std::size_t {
+    return rank == kEndingResultsRankCount
+               ? bytes.size()
+               : Read(bytes, rank * kHalfBytes, kHalfBytes) * kHalfBytes;
+  };
+  for (std::size_t rank = 0; rank < kEndingResultsRankCount; ++rank) {
+    const auto at = offset(rank);
+    const auto end = offset(rank + 1);
+    if ((rank == 0 && at != kRankTextTableBytes) || end <= at ||
+        end > bytes.size()) {
+      return std::unexpected(std::format(
+          "ending results rank text {}: the label at byte {} does not follow "
+          "the previous one and end where the next begins",
+          rank, at));
+    }
+    const auto id = EndingResultsRankIdentity(rank);
+    auto decoded = Content::DecodeGameText(bytes.subspan(at, end - at), id);
+    if (!decoded) {
+      return std::unexpected("ending results rank text: " + decoded.error());
+    }
+    if (!decoded->ignored_font_bits.empty()) {
+      return std::unexpected(
+          std::format("ending results rank text {}: a move-down carries bits "
+                      "the label cannot hold",
+                      rank));
+    }
+    auto& text = source.rank_text[rank];
+    text.markup = std::move(decoded->markup);
+    text.padding.clear();
+    for (auto pad = at + decoded->consumed; pad < end; ++pad) {
+      text.padding.push_back(std::to_integer<std::uint8_t>(bytes[pad]));
+    }
+  }
+  return {};
+}
 }  // namespace
 
 std::string EndingResultsRegionIdentity(std::size_t region) {
-  return "results-region." + std::string(kRegionNames.at(region));
+  return Content::OriginalResultsRegionIdentity(region);
 }
 std::string EndingResultsRankIdentity(std::size_t rank) {
   return "riskbreaker-rank." + std::string(kRankNames.at(rank));
 }
 
 std::expected<EndingResultsSource, std::string> DecodeEndingResultsSource(
-    std::span<const std::byte> bytes) {
+    std::span<const std::byte> bytes, std::span<const std::byte> rank_text) {
   if (bytes.size() != kEndingResultsSourceBytes) {
     return std::unexpected(std::format(
         "ending results source: expected {} bytes", kEndingResultsSourceBytes));
@@ -401,6 +417,9 @@ std::expected<EndingResultsSource, std::string> DecodeEndingResultsSource(
     source.score_thresholds[index] =
         Read(bytes, kScoresOffset + (index * kWordBytes), kWordBytes);
   }
+  if (auto text = DecodeRankText(rank_text, source); !text) {
+    return std::unexpected(text.error());
+  }
   return source;
 }
 
@@ -434,9 +453,41 @@ std::vector<std::byte> ReconstructEndingResultsSource(
   return bytes;
 }
 
+std::expected<std::vector<std::byte>, std::string>
+ReconstructEndingResultsRankText(const EndingResultsSource& source) {
+  std::vector<std::byte> bytes;
+  std::vector<std::byte> labels;
+  for (std::size_t rank = 0; rank < source.rank_text.size(); ++rank) {
+    const auto at = kRankTextTableBytes + labels.size();
+    if (at % kHalfBytes != 0 || at / kHalfBytes > UINT16_MAX) {
+      return std::unexpected(std::format(
+          "ending results rank text {}: the label at byte {} does not start "
+          "on a halfword the offset table can name",
+          rank, at));
+    }
+    Append(bytes, static_cast<std::uint32_t>(at / kHalfBytes), kHalfBytes);
+    const auto& text = source.rank_text[rank];
+    auto encoded =
+        Content::EncodeGameText(text.markup, EndingResultsRankIdentity(rank));
+    if (!encoded) {
+      return std::unexpected("ending results rank text: " + encoded.error());
+    }
+    labels.insert(labels.end(), encoded->begin(), encoded->end());
+    for (const auto pad : text.padding) Append(labels, pad, 1);
+  }
+  bytes.insert(bytes.end(), labels.begin(), labels.end());
+  if (bytes.size() != kEndingResultsRankTextBytes) {
+    return std::unexpected(
+        std::format("ending results rank text: the labels fill {} bytes; the "
+                    "extent holds {}",
+                    bytes.size(), kEndingResultsRankTextBytes));
+  }
+  return bytes;
+}
+
 std::expected<ImportedEndingResults, std::string> DecodeEndingResults(
-    std::span<const std::byte> bytes) {
-  auto source = DecodeEndingResultsSource(bytes);
+    std::span<const std::byte> results, std::span<const std::byte> rank_text) {
+  auto source = DecodeEndingResultsSource(results, rank_text);
   if (!source) return std::unexpected(source.error());
   ImportedEndingResults imported{.original = *source, .definitions = {}};
   auto& catalog = imported.definitions;
@@ -468,7 +519,7 @@ std::expected<ImportedEndingResults, std::string> DecodeEndingResults(
 }
 
 std::string FormatEndingResultsProvenance(const EndingResultsSource& source,
-                                          std::string_view source_sha256) {
+                                          const EndingResultsHashes& hashes) {
   auto regions = Content::JsonDocument::array();
   for (std::size_t index = 0; index < source.regions.size(); ++index) {
     const auto& region = source.regions[index];
@@ -497,18 +548,30 @@ std::string FormatEndingResultsProvenance(const EndingResultsSource& source,
                      {"blue", tint.blue},
                      {"pad", tint.pad}});
   }
+  auto rank_text = Content::JsonDocument::array();
+  for (std::size_t rank = 0; rank < source.rank_text.size(); ++rank) {
+    const auto& text = source.rank_text[rank];
+    rank_text.push_back({{"legacy_rank", rank},
+                         {"id", EndingResultsRankIdentity(rank)},
+                         {"markup", text.markup},
+                         {"padding", text.padding}});
+  }
   return Content::FormatJsonText(
              {{"schema", kSchema},
-              {"schema_version", 1},
+              {"schema_version", kSchemaVersion},
               {"source", Content::kEndingResultsSource},
-              {"source_sha256", source_sha256},
+              {"source_sha256", hashes.results},
               {"byte_offset", kEndingResultsSourceOffset},
               {"countable_room_words", source.countable_room_words},
               {"regions", regions},
               {"rank_labels", labels},
               {"tints", tints},
               {"title_threshold_halfwords", source.title_thresholds},
-              {"score_threshold_words", source.score_thresholds}}) +
+              {"score_threshold_words", source.score_thresholds},
+              {"rank_text_source", kEndingResultsRankTextSource},
+              {"rank_text_sha256", hashes.rank_text},
+              {"rank_text_byte_offset", kEndingResultsRankTextOffset},
+              {"rank_text", rank_text}}) +
          "\n";
 }
 
@@ -521,13 +584,20 @@ std::expected<EndingResultsSource, std::string> ParseEndingResultsProvenance(
   auto only = members.Only(
       {"schema", "schema_version", "source", "source_sha256", "byte_offset",
        "countable_room_words", "regions", "rank_labels", "tints",
-       "title_threshold_halfwords", "score_threshold_words"});
+       "title_threshold_halfwords", "score_threshold_words", "rank_text_source",
+       "rank_text_sha256", "rank_text_byte_offset", "rank_text"});
   if (!only) return std::unexpected(only.error());
-  auto source =
-      Content::JsonSourceOf(members, kEndingResultsImportPath, kSchema, 1);
+  auto source = Content::JsonSourceOf(members, kEndingResultsImportPath,
+                                      kSchema, kSchemaVersion);
   auto offset = members.Unsigned("byte_offset", kEndingResultsSourceOffset);
+  auto text_source = members.String("rank_text_source");
+  auto text_hash = members.String("rank_text_sha256");
+  auto text_offset =
+      members.Unsigned("rank_text_byte_offset", kEndingResultsRankTextOffset);
   if (!source || source->source != Content::kEndingResultsSource || !offset ||
-      *offset != kEndingResultsSourceOffset) {
+      *offset != kEndingResultsSourceOffset || !text_source ||
+      *text_source != kEndingResultsRankTextSource || !text_hash ||
+      !text_offset || *text_offset != kEndingResultsRankTextOffset) {
     return std::unexpected(
         "ending results provenance: incompatible source extent");
   }
@@ -535,6 +605,7 @@ std::expected<EndingResultsSource, std::string> ParseEndingResultsProvenance(
   auto regions = members.Get("regions");
   auto labels = members.Get("rank_labels");
   auto tints = members.Get("tints");
+  auto rank_text = members.Get("rank_text");
   if (!ReadNumbers(members, "countable_room_words", UINT32_MAX,
                    original.countable_room_words) ||
       !regions || !ReadRegions(**regions, original) || !labels ||
@@ -543,7 +614,8 @@ std::expected<EndingResultsSource, std::string> ParseEndingResultsProvenance(
       !ReadNumbers(members, "title_threshold_halfwords", UINT16_MAX,
                    original.title_thresholds) ||
       !ReadNumbers(members, "score_threshold_words", UINT32_MAX,
-                   original.score_thresholds)) {
+                   original.score_thresholds) ||
+      !rank_text || !ReadRankText(**rank_text, original)) {
     return std::unexpected("ending results provenance: invalid source record");
   }
   return original;
@@ -556,33 +628,47 @@ std::expected<TableConversionReport, std::string> ConvertDiscEndingResults(
   auto batch =
       StartBatch(start->previous, Content::kEndingResultsConverter.name,
                  Content::kEndingResultsConverter.version, force);
-  const auto entry =
-      std::ranges::find(start->entries, Content::kEndingResultsSource,
-                        &Content::DataStore::Entry::path);
-  if (entry == start->entries.end()) return TableConversionReport{};
-  if (entry->form != "raw") {
-    return std::unexpected("ending results import requires raw ENDING.PRG");
+  const auto raw = [&](std::string_view path) {
+    const auto entry = std::ranges::find(start->entries, path,
+                                         &Content::DataStore::Entry::path);
+    return entry == start->entries.end() ? std::optional<bool>{}
+                                         : entry->form == "raw";
+  };
+  const auto results_raw = raw(Content::kEndingResultsSource);
+  if (!results_raw) return TableConversionReport{};
+  const auto text_raw = raw(kEndingResultsRankTextSource);
+  if (!*results_raw || !text_raw || !*text_raw) {
+    return std::unexpected(
+        "ending results import requires raw ENDING.PRG and MENU9.PRG");
   }
   auto source = ReadSource(root, Content::kEndingResultsSource);
   if (!source) return std::unexpected(source.error());
+  auto menu = ReadSource(root, kEndingResultsRankTextSource);
+  if (!menu) return std::unexpected(menu.error());
   if (source->bytes.size() <
-      kEndingResultsSourceOffset + kEndingResultsSourceBytes) {
+          kEndingResultsSourceOffset + kEndingResultsSourceBytes ||
+      menu->bytes.size() <
+          kEndingResultsRankTextOffset + kEndingResultsRankTextBytes) {
     return std::unexpected(
-        "ENDING.PRG is too short for the results tables at 0x72FD4");
+        "ENDING.PRG or MENU9.PRG is too short for the results tables at "
+        "0x72FD4 or the rank text at 0x5D64");
   }
+  const std::string text_hash = HashOf(*menu);
   Content::ConversionOutput output{
       .id = std::string(Content::kEndingResultsOutputId),
       .source = source->path,
       .source_sha256 = HashOf(*source),
       .converter = std::string(Content::kEndingResultsConverter.name),
       .files = {},
-      .dependencies = {},
+      .dependencies = {{.source = menu->path, .source_sha256 = text_hash}},
       .note =
-          "G00804-G00817 only: the 916-byte results tables at 0x72FD4. The "
-          "countable rooms duplicate BATTLE.PRG's (G00038); they, the region "
-          "texture pages and CLUTs, the label counts, unused label bytes, "
-          "tint pads and the twenty zero score words are preserved offline. "
-          "Not whole ENDING.PRG conversion.",
+          "G00804-G00817 and G01463 only: ENDING.PRG's 916-byte results "
+          "tables at 0x72FD4 and MENU9.PRG's 384-byte rank text at 0x5D64. "
+          "The countable rooms duplicate BATTLE.PRG's (G00038); they, the "
+          "region texture pages and CLUTs, the label counts, unused label "
+          "bytes, tint pads, the twenty zero score words and the rank text's "
+          "offsets and padding are preserved offline. Not whole ENDING.PRG or "
+          "MENU9.PRG conversion.",
       .alias_of = {}};
   if (batch.reuse && MatchingOutput(start->previous, root, output) != nullptr) {
     return TableConversionReport{.unchanged = 1};
@@ -590,10 +676,15 @@ std::expected<TableConversionReport, std::string> ConvertDiscEndingResults(
   auto original =
       std::span(source->bytes)
           .subspan(kEndingResultsSourceOffset, kEndingResultsSourceBytes);
-  auto imported = DecodeEndingResults(original);
+  auto original_text =
+      std::span(menu->bytes)
+          .subspan(kEndingResultsRankTextOffset, kEndingResultsRankTextBytes);
+  auto imported = DecodeEndingResults(original, original_text);
   if (!imported) return std::unexpected(imported.error());
+  auto rebuilt_text = ReconstructEndingResultsRankText(imported->original);
   if (!std::ranges::equal(ReconstructEndingResultsSource(imported->original),
-                          original)) {
+                          original) ||
+      !rebuilt_text || !std::ranges::equal(*rebuilt_text, original_text)) {
     return std::unexpected("ending results exact source preservation failed");
   }
   output.files = {std::string(Content::kResultsRegionsPath),
@@ -605,9 +696,11 @@ std::expected<TableConversionReport, std::string> ConvertDiscEndingResults(
                   std::string(kWordsSchema),
                   std::string(kColorsSchema),
                   std::string(kEndingResultsImportPath)};
+  const EndingResultsHashes hashes{.results = output.source_sha256,
+                                   .rank_text = text_hash};
   auto published = PublishAuthoredBatch(
       start->previous, root, batch, output, force,
-      [&] { return Write(root, *imported, output.source_sha256, !force); });
+      [&] { return Write(root, *imported, hashes, !force); });
   if (!published) return std::unexpected(published.error());
   return TableConversionReport{.converted = 1, .removed = *published};
 }

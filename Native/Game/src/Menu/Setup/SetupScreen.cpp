@@ -587,9 +587,8 @@ void OpenTopEntry(Context& context, int selected, std::uint8_t& step) {
 }
 
 void ChooseTopEntry(Context& context, std::uint8_t& step) {
-  context.host.UpdateInformationVisibility(context.host.HighlightedRow(),
-                                           context.host.ItemsListRow());
   const int selected = context.host.SelectedRow();
+  UpdateListInformation(context, selected);
   const int choice = selected + 1;
   if (choice == 0) {
     return;
@@ -990,6 +989,14 @@ void CreateCategoryRows(Context& context, CategoryState& menu, int row_info,
   context.host.CreateMenuRows(row_info, texts, row_types);
   context.host.SetCursorMemory(memory);
   menu.step = kCategoryChoose;
+}
+
+void UpdateListInformation(Context& context, int selected) {
+  if (selected < kNoRow) {
+    return;
+  }
+  context.host.UpdateInformationVisibility(context.host.HighlightedRow(),
+                                           context.host.ItemsListRow());
 }
 
 void ReturnToCategory(Context& context, CategoryState& menu, int subtitle_row,

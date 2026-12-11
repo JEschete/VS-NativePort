@@ -97,7 +97,8 @@ struct FileMenu {
   FileWindow rows{};
 };
 
-// The picker and the slot the next picker opens on.
+// The picker and the slot the next save or container picker opens on. Load
+// pickers open on the newest save instead.
 struct FileMenuSession {
   FileMenu menu;
   int last_slot = 0;
@@ -125,6 +126,9 @@ class FileMenuHost {
       const = 0;
 
   virtual void ForgetPreviews() = 0;
+  // The settings save generation of the slot's readable save; none for an
+  // empty, invalid or unreadable slot.
+  virtual std::optional<std::uint32_t> SaveGeneration(int slot) = 0;
   [[nodiscard]] virtual bool WindowCached(int first_slot) const = 0;
   virtual std::expected<FileWindow, FileMenuError> ReadWindow(
       int first_slot) = 0;

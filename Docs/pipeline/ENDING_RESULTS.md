@@ -4,15 +4,17 @@
 
 ### 4.8 Native ending results tables (#62)
 
-`VS.Extract ending-results <datadir>` imports the 916 bytes ENDING.PRG holds at `0x72FD4` (G00804-G00817). `extract`
-and `tables` run it too. Bundle `ending-results-csv` (`catalog.ending.results`) writes four tables under
-`catalogs\ending\`. Their schemas are committed in
-[schemas/catalogs/ending](../../Native/Content/schemas/catalogs/ending/), and each must equal the generated one.
+`VS.Extract ending-results <datadir>` imports the 916 bytes ENDING.PRG holds at `0x72FD4` (G00804-G00817) and the
+Score screen's 384-byte rank text MENU9.PRG holds at `0x5D64` (G01463, #554). `extract` and `tables` run it too.
+Bundle `ending-results-csv` (`catalog.ending.results`, version 2) writes four tables under `catalogs\ending\`. Their
+schemas are committed in [schemas/catalogs/ending](../../Native/Content/schemas/catalogs/ending/), and each must equal
+the generated one. Data extracted by version 1 has no `label` column; the store refuses it until
+`VS.Extract ending-results <datadir> --force` imports it again.
 
 | Table | Rows | Columns and rules |
 |---|---|---|
 | `results-regions.csv` | 69 `results-region.<slug>` | `image` (`image.results.labels`, `image.results.rank-titles-1` or `-2`, §6.4), `x`, `y`, `width`, `height`. A region must fit its page: x + width ≤ 256 and y + height ≤ 255, the rows the screen uploads. Nineteen IDs have fixed roles and are required: `digit-0` to `digit-9`, `thousands-separator`, `colon`, `score`, `points`, `map-completed`, `percent`, `riskbreaker-rank`, `mission-complete-1` and `-2`. Any other region is a word that rank titles can name. |
-| `riskbreaker-ranks.csv` | 16 `riskbreaker-rank.<slug>` | `check_order` (unique), `minimum_titles` (0-16, counted over title bits 0-15 of the clear record), `minimum_score` (0-999999999) and `background` (`image.results.rank-screen-00` to `-15`). A clear is awarded the first rank, by check order, whose two minimums it meets. The last rank checked must need 0 titles and score 0, so every clear has a rank. |
+| `riskbreaker-ranks.csv` | 16 `riskbreaker-rank.<slug>` | `check_order` (unique), `minimum_titles` (0-16, counted over title bits 0-15 of the clear record), `minimum_score` (0-999999999), `background` (`image.results.rank-screen-00` to `-15`) and `label`, the Score screen's one-line rank text as game-text markup that must encode (originally `{font:base}{glyph-cost:0}{level}16 Grand Master Breaker` to `{level}1 Normal Agent`). A clear is awarded the first rank, by check order, whose two minimums it meets. The last rank checked must need 0 titles and score 0, so every clear has a rank. |
 | `riskbreaker-rank-words.csv` | 27 (`rank`, `position`) | `region` names the word drawn at `position` (1-8) of the rank's title. Positions run from 1 without gaps, every rank needs at least one word, and the title is centred by its words' total width. |
 | `results-colors.csv` | 15 `results-color.<role>` | `red`, `green`, `blue`. Every role is required. Each draw blends its left color into its right one across its regions; the mission-complete heading blends left to middle over its first region and middle to right over its second. |
 
@@ -27,16 +29,24 @@ screens`). A new background or atlas page also needs its image registered in `Co
 - each region's texture page and CLUT halfwords, which must name an uploaded atlas page and the atlas palette;
 - the label word counts and unused label bytes;
 - the colors' command bytes;
-- the twenty zero words after the score thresholds.
+- the twenty zero words after the score thresholds;
+- each original rank label and the padding after it; the rank text's offsets rebuild from the labels' sizes.
 
-The importer refuses a source those rules do not hold for. Rebuilding the import gives the original bytes.
+The importer refuses a source those rules do not hold for, and rank text whose labels do not follow one another in
+rank order from the end of the offset table, each E7-terminated game text. Rebuilding the import gives the original
+bytes of both extents.
 
 `DataStore::EndingResults()` publishes the checked catalog. A raw ENDING.PRG without this conversion stops the store
 from opening. `Ending::ResultsTablesFrom` turns the catalog into the screen's regions, ranks and colors.
-`LiveCommitClearProgress` refuses a clear when no catalog is open. The ENDING.PRG module data entries and the Ending
-globals G00804-G00817 are removed.
+`LiveCommitClearProgress` refuses a clear when no catalog is open. The ENDING.PRG module data entries, the Ending
+globals G00804-G00817 and MENU9's rank text (G01463) are removed.
 
-The menu's Score screen and MENUF's game-clear results still rank from their own copy of the original rules (#554).
+The menu's Score screen and MENUF's game-clear results rank a clear through `Menu::Score::RiskbreakerRankIndex` over
+the same catalog ranks (#554). Without an open catalog neither awards a rank: each keeps its previous rank, the Score
+screen shows no rank label and MENUF refuses to draw a rank title. MENUF draws a title's words from its 69-entry
+atlas, which `ResultsAtlasEntry` maps from `results-region.<slug>`; a rank naming any other region is refused. The Score
+screen draws the awarded rank's `label` (`Menu::Score::LiveRiskbreakerRankText`), so an authored or edited rank shows
+its own text there.
 
 ### 4.8.1 Seeded ending-results cold read
 

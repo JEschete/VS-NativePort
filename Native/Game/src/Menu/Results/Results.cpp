@@ -2,7 +2,6 @@
 // (src/MENU/MENUF.PRG/3B8.c).
 #include "Menu/Results/Results.hpp"
 
-#include <concepts>
 #include <cstdint>
 #include <utility>
 
@@ -32,15 +31,6 @@ constexpr Render::TextureRegion Glyph(std::uint8_t u, std::uint8_t v,
       height,
       TexturePageBits(TextureDepth::k4Bit, BlendMode::kAverage, page_x, kPageY),
       PaletteBits(palette_x, kPaletteY)};
-}
-
-// A rank row stores its word count, then up to three atlas entries; unused
-// words stay kCommonZero.
-template <std::same_as<DisIndex>... Words>
-constexpr RiskbreakerRankRow RankRow(Words... words) noexcept {
-  static_assert(sizeof...(words) <= kRiskbreakerRankWords);
-  return {static_cast<std::uint8_t>(sizeof...(words)),
-          std::to_underlying(words)...};
 }
 
 constexpr auto kStrength = std::to_underlying(BonusReelStat::kStrength);
@@ -168,27 +158,6 @@ const ResultsAtlas kDisMap = {
     Glyph(8, 228, 194, 20, 896, 896),   Glyph(0, 0, 160, 24, 832, 864),
     Glyph(0, 24, 160, 24, 832, 864),    Glyph(0, 48, 160, 24, 832, 832),
     Glyph(0, 72, 160, 24, 832, 832),
-};
-
-// decomp: _riskbreakerRanks (_riskbreakerRanks@src/MENU/MENUF.PRG/3B8.c)
-const RankTitles kRiskbreakerRanks = {
-    RankRow(DisIndex::kRank1Grand, DisIndex::kRank1Master,
-            DisIndex::kRank1Breaker),
-    RankRow(DisIndex::kRank1Grand, DisIndex::kRank1Paladin),
-    RankRow(DisIndex::kRank1Radiant, DisIndex::kRank1Knight),
-    RankRow(DisIndex::kRank1Raging, DisIndex::kRank1Berserker),
-    RankRow(DisIndex::kRank2Dragon, DisIndex::kRank2Slayer),
-    RankRow(DisIndex::kRank1Couragous, DisIndex::kRank1Adventurer),
-    RankRow(DisIndex::kRank1Master, DisIndex::kRank1Gladiator),
-    RankRow(DisIndex::kRank1Blade, DisIndex::kRank1Master),
-    RankRow(DisIndex::kRank2Mystic, DisIndex::kRank2Wanderer),
-    RankRow(DisIndex::kRank1Paladin),
-    RankRow(DisIndex::kRank2Spectrebane),
-    RankRow(DisIndex::kRank2Destroyer),
-    RankRow(DisIndex::kRank1Berserker),
-    RankRow(DisIndex::kRank1DareDevil),
-    RankRow(DisIndex::kRank1Gladiator),
-    RankRow(DisIndex::kRank2Normal, DisIndex::kRank2Agent),
 };
 
 }  // namespace VS::Menu::Results

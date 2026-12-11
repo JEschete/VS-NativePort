@@ -5,13 +5,17 @@
 // rank (F03025-F03031). The draws turn atlas widths, a reveal timer and the
 // results values into tint-fade, flash-fade and wipe draws for a
 // GameClearDrawHost, which also plays the counting sound effects, so the cores
-// reach no global state.
+// reach no global state. The rank titles are the ending results catalog's
+// words (#554).
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
+#include <string_view>
 
+#include "Content/EndingResultsCatalog.hpp"
 #include "Menu/Results/ResultsDrawing.hpp"
 #include "Render/TextureRegionDraw.hpp"
 
@@ -42,11 +46,6 @@ inline constexpr std::size_t kGameClearMapDigits = 3;
 inline constexpr std::int32_t kGameClearSfxGroup = 0x7E;
 inline constexpr std::int32_t kGameClearCountingSfx = 0x72;
 inline constexpr std::int32_t kGameClearCountedSfx = 0x73;
-
-// A rank row: the entry count, then up to three atlas entries.
-inline constexpr std::size_t kRiskbreakerRankWords = 3;
-inline constexpr std::size_t kRiskbreakerRowBytes = kRiskbreakerRankWords + 1;
-using RiskbreakerRankRow = std::array<std::uint8_t, kRiskbreakerRowBytes>;
 
 // The left and right colors of one draw; the left color's step drives it.
 using GameClearColors = std::array<Render::RegionColor, 2>;
@@ -123,12 +122,19 @@ ResultsDrawResult DrawRiskbreakerRankHeading(
     std::span<const Render::TextureRegion> atlas, std::int32_t x,
     std::int32_t y, std::int32_t timer, GameClearDrawHost& host);
 
-// The words of rank `rank` from `ranks` flashed in side by side, centred on
-// `x`. A rank outside `ranks`, a row of more than three words or a word
-// outside the atlas refuses with kInvalidTexture before drawing; an empty row
-// is kHidden.
+// The words of rank `rank` from `catalog` flashed in side by side, centred on
+// `x`. Each word is drawn with the results atlas entry ResultsAtlasEntry names
+// for its region. A rank outside the catalog, a word outside its regions, a
+// region the atlas has no entry for or an entry outside `atlas` refuses with
+// kInvalidTexture before drawing; a title with no words is kHidden.
 ResultsDrawResult DrawRiskbreakerRank(
     std::span<const Render::TextureRegion> atlas, std::int32_t x,
     std::int32_t y, std::int32_t timer, std::int32_t rank,
-    std::span<const RiskbreakerRankRow> ranks, GameClearDrawHost& host);
+    const Content::EndingResultsCatalog& catalog, GameClearDrawHost& host);
+
+// MENUF's presentation of the ending results catalog's regions: the results
+// atlas entry (kDisMap, indexed by DisIndex) holding the image the region
+// `region_id` names, or nothing when MENUF has no such image.
+[[nodiscard]] std::optional<std::size_t> ResultsAtlasEntry(
+    std::string_view region_id) noexcept;
 }  // namespace VS::Menu::Results

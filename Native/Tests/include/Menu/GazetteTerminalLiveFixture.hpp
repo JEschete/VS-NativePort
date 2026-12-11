@@ -23,6 +23,7 @@
 #include "Content/DataStore.hpp"
 #include "Content/DiscQueue.hpp"
 #include "Content/DiscReaderLive.hpp"
+#include "Content/EndingResultsCatalog.hpp"
 #include "Core/Diagnostics.hpp"
 #include "Field/RoomRenderingLiveState.hpp"
 #include "Input/ControllerLiveState.hpp"
@@ -37,6 +38,7 @@
 #include "Menu/Score/GazetteRowsLive.hpp"
 #include "Menu/Score/GazetteTerminal.hpp"
 #include "Menu/Score/GazetteTerminalLive.hpp"
+#include "Menu/Score/ScoreRankLive.hpp"
 #include "Menu/Score/ScoreScreen.hpp"
 #include "Render/RoomDrawLive.hpp"
 #include "State/Progress.hpp"
@@ -148,7 +150,6 @@ class TerminalFixture
     }
     for (const auto owner : ControlOwners()) saved_.Keep(owner);
     ImportTable(score::menuText);
-    ImportTable(score::rankText);
     ImportTable(VS::Menu::menuStrings);
     const auto* root = std::getenv("VS_BESTIARY_DATA_ROOT");
     if (!content::DataStore::OpenShared(root != nullptr ? root
@@ -236,19 +237,20 @@ class TerminalFixture
     if (!score::ReleaseLiveGazetteEnemyData()) std::abort();
   }
 
+  // The rank text box's line, bounded by the open catalog's label of the
+  // screen's rank.
   static shared::EncodedText RankText() {
-    const auto address =
-        reinterpret_cast<std::uintptr_t>(VS::Menu::textBoxes[0].text);
-    const std::array<std::span<const std::byte>, 1> owners{
-        std::as_bytes(std::span(score::rankText))};
-    for (const auto owner : owners) {
-      const auto first = reinterpret_cast<std::uintptr_t>(owner.data());
-      if (address < first || address - first >= owner.size()) continue;
-      const auto bytes = owner.subspan(address - first);
-      return shared::TerminatedText(
-          {reinterpret_cast<const std::uint8_t*>(bytes.data()), bytes.size()});
+    const auto ranks = score::LiveRiskbreakerRanks();
+    const std::size_t rank = score::ScoreScreen().character_rank;
+    if (rank >= ranks.size()) {
+      throw std::runtime_error("rank text box has no catalog rank");
     }
-    throw std::runtime_error("rank text box left the original rank/MON owner");
+    const auto label = content::EncodeRiskbreakerRankLabel(ranks[rank]);
+    if (!label) throw std::runtime_error(label.error());
+    const std::span text(
+        reinterpret_cast<const std::uint8_t*>(VS::Menu::textBoxes[0].text),
+        label->size());
+    return shared::TerminatedText(text);
   }
 
   static void UnlockAll() {

@@ -22,8 +22,10 @@
 #include "Battle/StatusEffects.hpp"
 #include "Content/BestiaryCatalog.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/EndingResultsCatalog.hpp"
 #include "Core/Log.hpp"
 #include "Core/Math/MatrixLive.hpp"
+#include "Core/String/GameText.hpp"
 #include "Field/RoomRenderingLive.hpp"
 #include "Input/ControllerLiveState.hpp"
 #include "Menu/Framework/ActorPreviewLive.hpp"
@@ -59,8 +61,6 @@ namespace VS::Menu::Score {
 namespace {
 static_assert(kGazettePreviewFailed == kEnemyPreviewFailed,
               "the terminal's failed-preview result is the preview's");
-constexpr std::size_t kHalfwordBytes = 2;
-constexpr unsigned kByteBits = 8;
 constexpr int kControlsSlot = 6;
 constexpr int kIdentificationSlot = 7;
 constexpr std::size_t kPreviewActor = 1;
@@ -91,6 +91,9 @@ struct EnemySession {
 std::optional<GazetteRecordCursor> enemyCursor;
 std::uint64_t bestiaryGeneration = 0;
 std::uint64_t refusals = 0;
+// The rank line, encoded from the ranks catalog; the rank text box borrows it
+// until the next overview encodes another.
+std::vector<std::uint8_t> rankLabel;
 
 // The terminal's statics, MENU9.PRG program state: the enemy list's and
 // screen's animations, and the native bestiary snapshot, which its reload
@@ -118,30 +121,6 @@ void Refuse(std::string_view reason) {
     VS::Core::LogWarn("menu.score", "gazette terminal: {} ({} refusals)",
                       reason, refusals);
   }
-}
-
-std::uint16_t Halfword(std::span<const std::byte> bytes, std::size_t offset) {
-  return static_cast<std::uint16_t>(
-      std::to_integer<unsigned>(bytes[offset]) |
-      (std::to_integer<unsigned>(bytes[offset + 1]) << kByteBits));
-}
-
-GazetteText Text(std::span<const std::byte> bytes) {
-  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
-  return {reinterpret_cast<const std::uint8_t*>(bytes.data()), bytes.size()};
-}
-
-GazetteText Label(std::span<const std::byte> bytes, std::size_t index) {
-  if (index >= bytes.size() / kHalfwordBytes) return {};
-  const auto offset =
-      static_cast<std::size_t>(Halfword(bytes, index * kHalfwordBytes)) *
-      kHalfwordBytes;
-  return offset < bytes.size() ? Text(bytes.subspan(offset)) : GazetteText{};
-}
-
-template <std::size_t Size>
-GazetteText Label(const std::uint16_t (&table)[Size], std::size_t index) {
-  return Label(std::as_bytes(std::span(table)), index);
 }
 
 bool ReadEnemies(EnemyRows& rows) {
@@ -612,10 +591,7 @@ class LiveGazetteHost final : public GazetteHost {
         actor->menu_camera_distance,
         std::bit_cast<std::int16_t>(actor->collision_height)};
   }
-  GazetteText RankText() override {
-    if (ScoreScreen().character_rank >= kRiskbreakerRankCount) return {};
-    return Label(rankText, ScoreScreen().character_rank);
-  }
+  GazetteText RankText() override { return LiveRiskbreakerRankText(); }
   void InitializeRankBox(const GazetteRankBox& placement) override {
     Publish();
     Menu::InitLiveTextBox(0, 0, placement.x, placement.y, placement.columns,
@@ -624,7 +600,7 @@ class LiveGazetteHost final : public GazetteHost {
   }
   void SetRankText(GazetteText text) override {
     Publish();
-    // The rank span borrows the writable module text table.
+    // The rank span borrows the encoded rank line (LiveRiskbreakerRankText).
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
     Menu::SetLiveTextBoxText(
         0, reinterpret_cast<char*>(const_cast<std::uint8_t*>(text.data())));
@@ -939,6 +915,24 @@ class LiveScreenHost final : public GazetteScreenHost {
   Framework::Context* framework_;
 };
 }  // namespace
+
+GazetteText LiveRiskbreakerRankText() {
+  static constexpr std::array<std::uint8_t, 1> kNoLabel{
+      Core::String::kGameTextTerminator};
+  const auto ranks = LiveRiskbreakerRanks();
+  const std::size_t rank = ScoreScreen().character_rank;
+  if (rank >= ranks.size()) return kNoLabel;
+  const auto label = Content::EncodeRiskbreakerRankLabel(ranks[rank]);
+  if (!label) {
+    Refuse(label.error());
+    return kNoLabel;
+  }
+  rankLabel.assign(label->size(), 0);
+  std::ranges::transform(*label, rankLabel.begin(), [](std::byte byte) {
+    return std::to_integer<std::uint8_t>(byte);
+  });
+  return rankLabel;
+}
 
 // decomp: setEnemyDescription (src/MENU/MENU9.PRG/238.c:1419; was
 // _setEnemyDescription).

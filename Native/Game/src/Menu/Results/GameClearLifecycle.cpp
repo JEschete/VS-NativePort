@@ -5,6 +5,7 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <span>
 
@@ -257,9 +258,13 @@ void SetUpScore(GameClearState& game, GameClearWorld& world) {
       std::max(world.record.opened_chest_count, chests);
   game.screen.map_completion = world.countable_rooms.Percent(rooms);
   game.screen.score = Score::ScoreFromRecord(world.record, world.clear_count);
-  const auto rank =
-      Score::RiskbreakerRankIndex(world.record.titles, game.screen.score);
-  if (rank.has_value()) game.rank = static_cast<std::int32_t>(*rank);
+  const auto rank = Score::RiskbreakerRankIndex(
+      world.ranks, world.record.titles, game.screen.score);
+  if (rank.has_value() &&
+      *rank <=
+          static_cast<std::size_t>(std::numeric_limits<std::int32_t>::max())) {
+    game.rank = static_cast<std::int32_t>(*rank);
+  }
 }
 
 void DrawScreen(GameClearScreen& screen, bool closing,

@@ -1154,9 +1154,8 @@ void CreateCombinationRows(Context& context, CategoryState& menu) {
 }
 
 int ChooseCombination(Context& context, CategoryState& menu) {
-  context.host.UpdateInformationVisibility(context.host.HighlightedRow(),
-                                           context.host.ItemsListRow());
   const int selected = context.host.SelectedRow();
+  UpdateListInformation(context, selected);
   const int choice = selected + 1;
   if (choice == 0) {
     return 0;
