@@ -21,7 +21,7 @@ architecture changes rather than per-function work, so this ledger is what track
 | 7: #48 Content request ownership | 0 | 0 | 0 | 16 | 0 | 0 |
 | 8: #49 Bounded P-file and effect views | 0 | 0 | 0 | 2 | 0 | 0 |
 | 9: #51 Explicit transforms instead of global GTE state | 0 | 0 | 0 | 74 | 0 | 0 |
-| 10: #50 Render submission and frame ownership | 0 | 0 | 0 | 144 | 0 | 0 |
+| 10: #50 Render submission and frame ownership | 0 | 0 | 0 | 143 | 0 | 0 |
 | 14: #55 Actor identity and teardown | 0 | 0 | 0 | 233 | 0 | 0 |
 | 15: #58 Item definitions and instances | 0 | 0 | 0 | 83 | 0 | 0 |
 | 23: #57 AI, navigation and collision contexts | 0 | 0 | 0 | 236 | 0 | 0 |
@@ -33,11 +33,11 @@ architecture changes rather than per-function work, so this ledger is what track
 | 33: #53 Movie sessions and A/V clocks | 0 | 0 | 0 | 4 | 0 | 0 |
 | 34: #60 Menu screens and workspaces | 0 | 0 | 0 | 643 | 0 | 0 |
 | 39: #62 Title and ending progression | 0 | 0 | 0 | 73 | 0 | 0 |
-| **Total** | 0 | 0 | 0 | 3723 | 0 | 0 |
+| **Total** | 0 | 0 | 0 | 3722 | 0 | 0 |
 
 | Status | Functions |
 | --- | ---: |
-| done | 3,723 |
+| done | 3,722 |
 
 | Measured blocker, open functions | Owned | Generated |
 | --- | ---: | ---: |
@@ -47,7 +47,7 @@ architecture changes rather than per-function work, so this ledger is what track
 | Signature uses SDK integer types or `void*` | 0 | 0 |
 | Compiled with relaxed settings | 0 | 0 |
 
-Function bodies: 3,723 found, 0 macro aliases, 0 templates with 0 instances, 0 not located. 0 of 0 open owned functions have generated callers.
+Function bodies: 3,722 found, 0 macro aliases, 0 templates with 0 instances, 0 not located. 0 of 0 open owned functions have generated callers.
 
 SDK shim sites still recording `VS::Core::RecordUnported`: 27.
 

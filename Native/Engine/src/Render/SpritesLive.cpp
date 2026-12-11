@@ -1,6 +1,6 @@
 // Hand-maintained (tools/port/owned.csv).
 // Live binding for the sprite packets (Sprites.cpp): the current frame's
-// primitive buffer, ordering chains and GTE view matrix.
+// primitive buffer and ordering chains.
 #include "Render/SpritesLive.hpp"
 
 #include <algorithm>
@@ -11,14 +11,10 @@
 #include <cstdint>
 
 #include "Core/Diagnostics.hpp"
-#include "Core/Gte.hpp"
 #include "Render/Display.hpp"
 #include "Render/Frame.hpp"
 #include "Render/Render.hpp"
 #include "Render/UiPrimitives.hpp"
-
-using VS::Core::Gte::SetRotMatrix;
-using VS::Core::Gte::SetTransMatrix;
 
 using VS::Legacy::GpuHandle;
 
@@ -72,16 +68,6 @@ class LiveSpriteQueue final : public SpriteQueue {
   std::uint32_t* chain_;
   std::uint32_t* packet_ = nullptr;
 };
-
-class LiveFrameView final : public FrameViewTarget {
- public:
-  void LoadViewRotation() override {
-    SetRotMatrix(&FrameScratchpad().view_matrix);
-  }
-  void LoadViewTranslation() override {
-    SetTransMatrix(&FrameScratchpad().view_matrix);
-  }
-};
 }  // namespace
 
 std::uint32_t* ReserveLivePrimitiveWords(std::size_t words) {
@@ -117,11 +103,6 @@ std::uint32_t* QueueLiveSprite(int brightness_transparency, int xy, int wh,
   LiveSpriteQueue queue(next_prim);
   QueueSprite(queue, brightness_transparency, xy, wh);
   return queue.Packet();
-}
-
-void LoadLiveFrameViewMatrix() {
-  LiveFrameView target;
-  LoadFrameViewMatrix(target);
 }
 
 std::uint64_t DroppedLiveSpriteCount() { return droppedSprites; }

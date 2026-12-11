@@ -1,7 +1,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <string>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -26,13 +25,6 @@ class RecordingQueue final : public VS::Render::SpriteQueue {
 
   [[nodiscard]] std::uint32_t ChainLink() const override { return link; }
   void Emit(const SpritePacket& packet) override { packets.push_back(packet); }
-};
-
-class RecordingView final : public VS::Render::FrameViewTarget {
- public:
-  std::string calls;
-  void LoadViewRotation() override { calls += 'R'; }
-  void LoadViewTranslation() override { calls += 'T'; }
 };
 
 // One frame primitive buffer (0x20000 bytes) with a guard word on each side.
@@ -84,13 +76,6 @@ TEST_CASE("sprite packets keep the original layout", "[sprites]") {
   // The default sprite takes the size before the position.
   CHECK(queue.packets[2] == SpritePacket{0x05345678, 0xE100000C, 0x64808080,
                                          0x00300040, 0, 0x000C000C});
-}
-
-TEST_CASE("the frame view matrix loads rotation then translation",
-          "[sprites]") {
-  RecordingView view;
-  VS::Render::LoadFrameViewMatrix(view);
-  CHECK(view.calls == "RT");
 }
 
 TEST_CASE("live sprites link into the chain and advance the cursor",

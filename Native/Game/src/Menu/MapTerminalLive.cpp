@@ -694,7 +694,6 @@ class LiveScreen final : public MapScreenHost {
     resources.background = nullptr;
     Render::SetLiveProjectionScreenOffset(
         {resources.projection_x, resources.projection_y});
-    Render::LoadLiveFrameViewMatrix();
     return true;
   }
   void SetDestination(std::uint8_t menu) override {

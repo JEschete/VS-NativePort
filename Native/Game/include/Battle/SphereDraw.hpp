@@ -79,7 +79,8 @@ class SphereDrawPort {
   // The working copy of volume `slot` as read from the sphere.
   virtual void StageVolume(std::size_t slot,
                            const SphereDrawVolume& volume) = 0;
-  virtual void LoadFrameView() = 0;
+  // Captures the frame view and projection that the center depth uses.
+  virtual void CaptureFrameView() = 0;
   // The ordering depth (SZ3 / 4) of `position` under the frame view.
   [[nodiscard]] virtual std::int32_t ProjectCenterDepth(
       const TargetWorldPoint& position) = 0;

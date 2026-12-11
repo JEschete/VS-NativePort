@@ -48,7 +48,7 @@ class FakeDrawPort final : public battle::SphereDrawPort {
     calls.push_back("stage" + std::to_string(slot));
     staged.push_back(volume);
   }
-  void LoadFrameView() override { calls.emplace_back("view"); }
+  void CaptureFrameView() override { calls.emplace_back("view"); }
   std::int32_t ProjectCenterDepth(
       const battle::TargetWorldPoint& position) override {
     calls.emplace_back("project");

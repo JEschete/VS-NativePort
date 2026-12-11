@@ -173,18 +173,18 @@ the current frame explicitly; segments retain the average of all four full clamp
 Target-volume wire canvases capture frame views and projections while retaining
 quarter-depth fading and ordering. Spell-elevation terrain canvases capture the
 frame view and shared projection on entry and keep quarter-depth ordering. Sphere
-volume center depths and the position cursor project through captured frame views;
-the volume draw still loads its view for later frame consumers. The staff roll's
+volume center depths and the position cursor project through captured frame
+views. The staff roll's
 ripple captures an unrotated view at its depth and the shared projection, and
 projects its cells without the rotation and translation registers. The map
 terminal's camera step keeps the view it builds in the area map and the owned
 screen's view, and its rooms project through that view and the shared projection
 instead of the loaded registers. No non-test code outside the bridge reads the
 rotation or translation registers, so the gameplay loop, room and minimap draws
-and the camera plugin no longer load views into them
-([#495](https://github.com/JEschete/VS-NativePort/issues/495)). The frame-view
-load and its three callers and the shared projection producers are still
-migration debt.
+and the camera plugin no longer load views into them, and the frame-view load
+(F04193) is retired with its last three callers
+([#495](https://github.com/JEschete/VS-NativePort/issues/495)). The shared
+projection producers are still migration debt.
 
 **Issue:** renaming GTE operations does not remove hidden ordering/state dependencies. This also makes isolated tests
 and independent transform contexts harder to express.

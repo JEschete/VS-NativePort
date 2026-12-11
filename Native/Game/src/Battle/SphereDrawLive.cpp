@@ -132,10 +132,8 @@ class LiveSphereDrawPort final : public SphereDrawPort {
     }
   }
 
-  // The view stays loaded for the rest of the frame; the center depth
-  // projects from the copy captured with it.
-  void LoadFrameView() override {
-    VS::Render::LoadLiveFrameViewMatrix();
+  // The center depth projects from the view and projection captured here.
+  void CaptureFrameView() override {
     view_ = math::TransformOf(VS::Render::FrameScratchpad().view_matrix);
     projection_ = VS::Core::Gte::SharedProjection();
   }

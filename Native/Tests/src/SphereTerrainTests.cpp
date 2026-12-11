@@ -38,6 +38,7 @@
 #include "Render/Text/CompactFont.hpp"
 #include "Render/UiPrimitives.hpp"
 #include "TestSupport/ActionCategoryRoot.hpp"
+#include "TestSupport/LiveGteState.hpp"
 
 using VS::Core::Gte::MATRIX;
 using VS::Core::Gte::SetGeomOffset;
@@ -251,8 +252,8 @@ struct SliceLine {
   int depth = 0;
 };
 
-// Projects through the libgte bridge after loading the frame view, as the
-// targeting host's volume transform leaves the registers.
+// Projects through the libgte bridge with the frame view loaded, as an oracle
+// for the typed slice.
 class BridgeSliceCanvas final : public VS::Battle::SphereTerrainCanvas {
  public:
   std::vector<SliceLine> lines;
@@ -300,36 +301,8 @@ std::vector<SliceLine> BridgeSlice(SliceFixture& fixture, int scale) {
 
 // Independent register results that a slice draw must neither read nor
 // overwrite.
-struct SliceRegisterProbe {
-  VS::Core::Gte::Word screen{};
-  VS::Core::Math::PerspectiveProjection projection =
-      VS::Core::Gte::SharedProjection();
-
-  SliceRegisterProbe() {
-    const MATRIX transform{{{4096, 0, 0}, {0, 4096, 0}, {0, 0, 4096}},
-                           {12, 17, 641}};
-    const SVECTOR point{2, 5, 9, 0};
-    SetRotMatrix(&transform);
-    SetTransMatrix(&transform);
-    VS::Core::Gte::LoadV0(&point);
-    VS::Core::Gte::Rtps();
-    VS::Core::Gte::StoreSxy2(&screen);
-  }
-
-  void Check() const {
-    VS::Core::Gte::Word current_screen{};
-    VS::Core::Gte::StoreSxy2(&current_screen);
-    CHECK(current_screen == screen);
-    CHECK(VS::Core::Gte::SharedProjection() == projection);
-    for (int repeat = 0; repeat < 2; ++repeat) {
-      VS::Core::Gte::VECTOR current{};
-      VS::Core::Gte::StoreLvnl(&current);
-      CHECK(current.vx == 14);
-      CHECK(current.vy == 22);
-      CHECK(current.vz == 650);
-      VS::Core::Gte::Rtv0Tr();
-    }
-  }
+struct SliceRegisterProbe final : VS::test_support::GteRegisterProbe {
+  SliceRegisterProbe() : GteRegisterProbe({12, 17, 641}, {2, 5, 9}) {}
 };
 
 void CheckSlicePackets(const SliceFixture& fixture,
@@ -491,7 +464,7 @@ std::uint8_t CheckLiveCursor(SphereLabelFixture& fixture,
 }
 
 // Draws the sphere with its volumes at `first` and `second`, then checks the
-// stored center depth and the registers the draw leaves for the frame.
+// stored center depth and that the draw leaves the registers alone.
 void CheckLiveCenterDepth(SphereLabelFixture& fixture,
                           const SpherePosition& first,
                           const SpherePosition& second) {
@@ -509,23 +482,7 @@ void CheckLiveCenterDepth(SphereLabelFixture& fixture,
   // The second volume's store is the last.
   CHECK(sphere.depth == static_cast<std::int16_t>(depth));
   CHECK(sphere.camera_yaw == 0);
-  VS::Core::Gte::Word current_screen{};
-  VS::Core::Gte::StoreSxy2(&current_screen);
-  CHECK(current_screen == independent.screen);
-  CHECK(VS::Core::Gte::SharedProjection() == independent.projection);
-  // The frame view stays loaded over the probe's untouched point.
-  const VS::Core::Math::Vec3 published =
-      VS::Core::Math::RotateTranslateVertex(
-          VS::Core::Math::TransformOf(
-              VS::Render::FrameScratchpad().view_matrix),
-          {2, 5, 9})
-          .mac;
-  VS::Core::Gte::Rtv0Tr();
-  VS::Core::Gte::VECTOR current{};
-  VS::Core::Gte::StoreLvnl(&current);
-  CHECK(current.vx == published.x);
-  CHECK(current.vy == published.y);
-  CHECK(current.vz == published.z);
+  independent.Check();
 }
 }  // namespace
 
@@ -759,8 +716,8 @@ TEST_CASE("Sphere position cursor captures the frame view and projection",
   }
 }
 
-// #495: each volume's center depth projects from the captured frame view,
-// while the view itself stays loaded for the rest of the frame.
+// #495: each volume's center depth projects from the captured frame view
+// without loading it into the registers.
 TEST_CASE("Sphere center depth captures the frame view and projection",
           "[render][sphere][sphere-draw][sphere-draw-explicit]") {
   const int distance = GENERATE(2048, 900, 10000);
@@ -784,6 +741,31 @@ TEST_CASE("Sphere center depth captures the frame view and projection",
                            positions.at((index + 1) % positions.size()));
     }
   }
+}
+
+// #495: the cursor's volume transform leaves the rotation and translation
+// registers alone.
+TEST_CASE("Live sphere cursor update leaves the registers alone",
+          "[render][sphere][sphere-draw][sphere-draw-explicit]") {
+  SphereLabelFixture fixture;
+  auto& volume = fixture.slice.Sphere().volumes[0];
+  volume.scale.extents[0] = volume.scale.extents[2] = 16;
+  volume.scale.extents[1] = 24;
+  volume.scale.extents[3] = 32;
+  const void* const start = VS::Render::FrameScratchpad().primitive_cursor;
+  SVECTOR position = fixture.slice.center;
+  const SliceRegisterProbe independent;
+  CHECK(VS::Battle::LiveUpdateSphereTargetPosition(&position) == 0);
+  // The cursor quads are drawn after the volume transform.
+  CHECK(VS::Render::FrameScratchpad().primitive_cursor != start);
+  const SVECTOR point{2, 5, 9, 0};
+  VS::Core::Gte::LoadV0(&point);
+  VS::Core::Gte::Rtv0Tr();
+  VS::Core::Gte::VECTOR current{};
+  VS::Core::Gte::StoreLvnl(&current);
+  CHECK(current.vx == 14);
+  CHECK(current.vy == 22);
+  CHECK(current.vz == 650);
 }
 
 TEST_CASE("Spell elevation scanlines stop at the frame packet limit",

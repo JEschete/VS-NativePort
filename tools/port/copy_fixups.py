@@ -512,7 +512,7 @@ NATIVE_HELPER_HEADERS = {
     "VS::Effects::BindLiveEffectTextureTables": r"Native\Game\include\Effects\TextureBindings.hpp",
     **{name: r"Native\Engine\include\Render\SpritesLive.hpp"
        for name in ("VS::Render::QueueLiveDefaultSprite", "VS::Render::QueueLiveSpriteWithTexturePage",
-                    "VS::Render::QueueLiveSprite", "VS::Render::LoadLiveFrameViewMatrix")},
+                    "VS::Render::QueueLiveSprite")},
     **{f"VS::Render::{name}": r"Native\Engine\include\Render\ModelGeometryLive.hpp"
        for name in ("ProjectLiveGimmickModel", "DrawLiveGimmickGouraudPolygons",
                     "DrawLiveGimmickGouraudPolygonsWithOverrides", "ProjectLiveWeaponModel",
@@ -5754,8 +5754,6 @@ REGEX_FIXES: list[tuple[str, str, str, str]] = [
     (r"", r"\bVS::Boot::JumpToGameLoop\([^()]*\)", r"VS::Boot::JumpToLiveGameLoop()",
      "F04201 #46 typed promotion: the session binding owns the transition boundary and refuses transitions "
      "while a stack-bound scope is live (#266)"),
-    (r"", r"\bVS::Render::LoadFrameViewMatrix\(", r"VS::Render::LoadLiveFrameViewMatrix(",
-     "F04193 #46 typed promotion: the sprite binding bounds packets by the frame primitive buffer (#265)"),
     (r"", r"\bVS::Save::MemoryCard::InitializeMenuResourcesStep\(", r"VS::Save::MemoryCard::StepLiveMenuResources(",
      "F02737 #46 typed promotion: the memory-card asset binding keeps one explicit load state (#264)"),
     (r"", r"\bVS::Save::MemoryCard::ReleaseMenuResources\(", r"VS::Save::MemoryCard::ReleaseLiveMenuResources(",

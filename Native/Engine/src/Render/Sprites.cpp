@@ -58,9 +58,4 @@ void QueueSprite(SpriteQueue& queue, int brightness_transparency, int xy,
                 .packed_position = xy,
                 .packed_size = wh});
 }
-
-void LoadFrameViewMatrix(FrameViewTarget& target) {
-  target.LoadViewRotation();
-  target.LoadViewTranslation();
-}
 }  // namespace VS::Render

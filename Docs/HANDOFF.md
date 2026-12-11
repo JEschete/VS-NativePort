@@ -28,29 +28,28 @@ bounds fallback are gone. The importer retains only its file-offset rule.
 
 ## Work in progress
 
-The dead-register-write checkpoint of [#495](https://github.com/JEschete/VS-NativePort/issues/495)
-follows the [map camera checkpoint](https://github.com/JEschete/VS-NativePort/issues/495#issuecomment-7608848441),
-after which no non-test code outside the GTE bridge reads the rotation or
-translation registers. The gameplay loop's camera-view and actor-draw steps,
-the camera plugin's tick and the room renderer's scene, geometry and minimap
-steps no longer load views into those registers, and the room-rendering hosts
-lose their `LoadViewTransform` step. Earlier checkpoints cover the map camera,
-particle spawns, the staff roll, sphere draws, terrain, target wires, bone
-trails, sphere labels, trails, Analyze grids, particle renders, weather, the
-minimap, platform shadows, effect transforms and camera/dialog anchors.
+The frame-view retirement checkpoint of [#495](https://github.com/JEschete/VS-NativePort/issues/495)
+follows the [dead-register-write checkpoint](https://github.com/JEschete/VS-NativePort/issues/495#issuecomment-7609242922).
+On owner decision the frame-view load F04193 (`Render::LoadFrameViewMatrix`
+and its live binding) is retired: no non-test code reads the rotation or
+translation registers, so the map screen release and the sphere cursor update
+no longer load the view, and the sphere draw's hook becomes
+`CaptureFrameView`, which only captures the view and projection. Non-test
+users of `SetRotMatrix`, `SetTransMatrix` and `LoadLiveFrameViewMatrix` are now
+only the GTE bridge's header and source. Earlier checkpoints cover the map
+camera, particle spawns, the staff roll, sphere draws, terrain, target wires,
+bone trails, sphere labels, trails, Analyze grids, particle renders, weather,
+the minimap, platform shadows, effect transforms and camera/dialog anchors.
 
 ## Next step
 
-Ask the owner how to treat the frame-view load F04193
-(`Render::LoadFrameViewMatrix`, live binding `LoadLiveFrameViewMatrix`), whose
-remaining callers are `MapTerminalLive`'s `ReleaseBackground`, `SphereDrawLive`'s
-`LoadFrameView` hook and `TargetingLive`. Choices: keep the core and drop the
-live binding, retire the function or re-express it as a typed frame-view
-getter. Then replace the map tests' `TransformOrigin() == {77, 88, 99}` checks,
-which observe that write, with checks of the stored field view, and move the
-shared projection producers (`SetGeomOffset`, `SetGeomScreen`,
-`SetLiveProjectionScreenOffset`). These slices alone do not retire EC-03. Do
-not merge this branch.
+Move the shared projection producers to typed state. `SetGeomOffset` and
+`SetGeomScreen` are called from `GameplayLoopLive`, `DisplayControlLive`,
+`CameraViewLive`, `TitleMenuLive` and `EndingLive`;
+`SetLiveProjectionScreenOffset` from `MapTerminalLive`, `MapDrawingLive`,
+`GazetteTerminalLive` and `GazetteCameraLive`. Twenty-four live sources read
+them back through `Core::Gte::SharedProjection()`. These slices alone do
+not retire EC-03. Do not merge this branch.
 
 ## Open limits
 
@@ -65,8 +64,8 @@ not merge this branch.
 - [#495](https://github.com/JEschete/VS-NativePort/issues/495) remains open after
   its [world-SFX](https://github.com/JEschete/VS-NativePort/issues/495#issuecomment-7589934149)
   and [feedback](https://github.com/JEschete/VS-NativePort/issues/495#issuecomment-7590446828)
-  checkpoints. The frame-view load and projection publication through the shared
-  bridge remain; this is not EC-03 retirement.
+  checkpoints. Projection publication through the shared bridge remains; this
+  is not EC-03 retirement.
 - [#556](https://github.com/JEschete/VS-NativePort/issues/556#issuecomment-7576637792)
   needs native render-target/material submission. `FrameDrawList` still depends
   on ordering-table links and `PageSpace`.

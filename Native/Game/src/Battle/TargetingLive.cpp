@@ -78,7 +78,6 @@
 #include "Render/EncodedTextLive.hpp"
 #include "Render/Palette.hpp"
 #include "Render/PaletteAnimationLive.hpp"
-#include "Render/SpritesLive.hpp"
 
 using VS::Core::Gte::MATRIX;
 using VS::Core::Gte::SVECTOR;
@@ -945,7 +944,6 @@ class LiveTargetSelectionHost final : public battle::TargetSelectionHost {
     TargetVolume& volume = sphere_.volumes[0];
     const MATRIX* matrix = VS::Battle::BuildSphereVolumeTransformEntry(
         volume.scale.extents.data(), volume.angle);
-    VS::Render::LoadLiveFrameViewMatrix();
     if (matrix == nullptr) {
       VS::Core::LogError("battle.targeting",
                          "sphere volume transform is missing");

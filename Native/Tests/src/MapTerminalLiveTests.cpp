@@ -68,9 +68,12 @@ using VS::Content::disc::Locate;
 using VS::Content::disc::LocateAs;
 
 using VS::Core::Gte::LoadV0;
+using VS::Core::Gte::MATRIX;
 using VS::Core::Gte::Rtv0Tr;
 using VS::Core::Gte::SetGeomOffset;
 using VS::Core::Gte::SetGeomScreen;
+using VS::Core::Gte::SetRotMatrix;
+using VS::Core::Gte::SetTransMatrix;
 using VS::Core::Gte::StoreLvnl;
 using VS::Core::Gte::SVECTOR;
 using VS::Core::Gte::VECTOR;
@@ -634,15 +637,40 @@ std::array<std::int32_t, 3> TransformOrigin() {
   return {translated.vx, translated.vy, translated.vz};
 }
 
-void SetFieldView() {
-  VS::Render::FrameScratchpad().view_matrix = {};
+// Register contents unrelated to the field view, which the map must not load.
+constexpr std::array<std::int32_t, 3> kUnrelatedOrigin{5, 6, 7};
+
+MATRIX FieldView() {
+  MATRIX view{};
   for (int axis = 0; axis < 3; ++axis) {
-    VS::Render::FrameScratchpad().view_matrix.m[axis][axis] = 4096;
+    view.m[axis][axis] = 4096;
   }
-  VS::Render::FrameScratchpad().view_matrix.t[0] = 77;
-  VS::Render::FrameScratchpad().view_matrix.t[1] = 88;
-  VS::Render::FrameScratchpad().view_matrix.t[2] = 99;
+  view.t[0] = 77;
+  view.t[1] = 88;
+  view.t[2] = 99;
+  return view;
+}
+
+void SetFieldView() {
+  VS::Render::FrameScratchpad().view_matrix = FieldView();
   SetGeomOffset(171, 93);
+  MATRIX unrelated{};
+  for (int axis = 0; axis < 3; ++axis) {
+    unrelated.m[axis][axis] = 4096;
+  }
+  std::ranges::copy(kUnrelatedOrigin, std::begin(unrelated.t));
+  SetRotMatrix(&unrelated);
+  SetTransMatrix(&unrelated);
+}
+
+void CheckFieldViewKept() {
+  const MATRIX expected = FieldView();
+  const MATRIX& view = VS::Render::FrameScratchpad().view_matrix;
+  for (std::size_t axis = 0; axis < std::size(expected.m); ++axis) {
+    CHECK(std::ranges::equal(view.m[axis], expected.m[axis]));
+  }
+  CHECK(std::ranges::equal(view.t, expected.t));
+  CHECK(TransformOrigin() == kUnrelatedOrigin);
 }
 
 std::array<std::uint8_t, 30> OriginalPalingCaption() {
@@ -867,7 +895,7 @@ TEST_CASE("Owned F04149 screen releases capture and transition resources",
   CompleteOwnedScreen(world, instance);
   const auto projection = VS::Render::GetLiveProjectionScreenOffset();
   CHECK(std::pair<int, int>{projection.x, projection.y} == std::pair{171, 93});
-  CHECK(TransformOrigin() == std::array{77, 88, 99});
+  CheckFieldViewKept();
   CHECK(memory::GameHeap().Empty());
 }
 
@@ -882,7 +910,7 @@ TEST_CASE("Owned Map keeps its camera view out of the registers",
       instance.menu.view.camera_angles, instance.menu.view.camera_distance,
       instance.menu.view.camera_position);
   CHECK(instance.menu.view.camera_transform == expected_camera.transform);
-  CHECK(TransformOrigin() == std::array{0, 0, 0});
+  CHECK(TransformOrigin() == kUnrelatedOrigin);
   CompleteOwnedScreen(world, instance);
 }
 
@@ -1048,7 +1076,7 @@ TEST_CASE(
   framework::EndProgramState(framework::MenuProgram::kMenu5);
   const auto projection = VS::Render::GetLiveProjectionScreenOffset();
   CHECK(std::pair<int, int>{projection.x, projection.y} == std::pair{171, 93});
-  CHECK(TransformOrigin() == std::array{77, 88, 99});
+  CheckFieldViewKept();
   CheckRestoredDisplay();
   CHECK(map::LiveMapScreenState() == map::MapScreenState{});
   CHECK(memory::GameHeap().Empty());
@@ -1592,7 +1620,7 @@ TEST_CASE("Actual heap replacement drains a visible map and its pending swap",
   CHECK(VS::Battle::hudHidden == 0);
   const auto projection = VS::Render::GetLiveProjectionScreenOffset();
   CHECK(std::pair<int, int>{projection.x, projection.y} == std::pair{171, 93});
-  CHECK(TransformOrigin() == std::array{77, 88, 99});
+  CheckFieldViewKept();
 }
 
 TEST_CASE(
@@ -1655,5 +1683,5 @@ TEST_CASE("Normal map exit leaves the stored view for the next field draw",
   REQUIRE((world.room && world.room->Room().geometry.groups.empty()));
   world.ResetFrame();
   VS::Field::LiveDrawRoomGeometry();
-  CHECK(TransformOrigin() == std::array{77, 88, 99});
+  CheckFieldViewKept();
 }
