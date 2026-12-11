@@ -293,14 +293,14 @@ TEST_CASE(
   live::Fixture::Input(live::kCircle);
   REQUIRE(fixture.TickGazette(false) == 0);
   const auto preview = score::LiveEnemyPreviewState();
-  REQUIRE(preview.file != content::AssetAddress::kNone);
+  REQUIRE(preview.native_assets);
+  CHECK((preview.file == content::AssetAddress::kNone &&
+         preview.read == content::AssetAddress::kNone));
   REQUIRE(preview.model_buffer != content::AssetAddress::kNone);
   const ForeignOwner foreign;
   ResetAtBoundary(cold);
   owner.CheckReleased();
   CHECK(score::LiveEnemyPreviewState() == score::EnemyPreviewState{});
-  CHECK_FALSE(memory::LivePayloadCapacity(reinterpret_cast<void*>(preview.file))
-                  .has_value());
   CHECK_FALSE(
       memory::LivePayloadCapacity(reinterpret_cast<void*>(preview.model_buffer))
           .has_value());

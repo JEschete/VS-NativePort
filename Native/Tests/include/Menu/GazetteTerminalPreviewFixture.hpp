@@ -107,8 +107,7 @@ inline auto PreviewOwners() {
                     BytesOf(VS::Content::lastLoadPhaseSnapshot),
                     BytesOf(VS::Content::assetQueueFrameTicks),
                     BytesOf(VS::Content::lastAssetRequestType),
-                    BytesOf(VS::Content::objectDataLoadStep),
-                    BytesOf(score::LiveEnemyPreviewState())};
+                    BytesOf(VS::Content::objectDataLoadStep)};
 }
 
 // Pending file/asset sources must be drained before destruction: the existing
@@ -116,6 +115,7 @@ inline auto PreviewOwners() {
 class PreviewFixture : public TerminalFixture {
  private:
   SavedRegions saved_;
+  score::EnemyPreviewState saved_preview_ = score::LiveEnemyPreviewState();
   void* source_record_ = nullptr;
   std::byte* source_file_ = nullptr;
 
@@ -165,6 +165,7 @@ class PreviewFixture : public TerminalFixture {
     }
     score::LiveEnemyPreviewState() = {};
     saved_.Restore();
+    score::LiveEnemyPreviewState() = saved_preview_;
   }
   PreviewFixture(const PreviewFixture&) = delete;
   PreviewFixture& operator=(const PreviewFixture&) = delete;

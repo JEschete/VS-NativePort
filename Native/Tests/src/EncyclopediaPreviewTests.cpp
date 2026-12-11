@@ -3,8 +3,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <expected>
 #include <format>
 #include <map>
+#include <memory>
 #include <optional>
 #include <span>
 #include <stdexcept>
@@ -20,12 +22,15 @@
 #include "Actors/SkeletonLiveState.hpp"
 #include "Battle/TargetingState.hpp"
 #include "Boot/SessionLive.hpp"
+#include "Content/ActorArchetype.hpp"
 #include "Content/ActorAssets.hpp"
 #include "Content/ActorAssetsLive.hpp"
 #include "Content/CdDriveLive.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/DiscLayout.hpp"
 #include "Content/DiscQueue.hpp"
+#include "Content/ShpModelFiles.hpp"
+#include "Content/WepModelFiles.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Event/ScriptVmLiveState.hpp"
 #include "Legacy/Psx.hpp"
@@ -62,7 +67,7 @@ constexpr auto Ticket(std::uint32_t value) {
 bool HoldsNothing(const score::EnemyPreviewState& state) {
   return state.read == AssetAddress::kNone &&
          state.file == AssetAddress::kNone &&
-         state.model_buffer == AssetAddress::kNone &&
+         state.model_buffer == AssetAddress::kNone && !state.native_assets &&
          state.tickets == score::EnemyPreviewState{}.tickets;
 }
 
@@ -103,6 +108,7 @@ struct FakeHost final : score::EnemyPreviewHost {
   std::uint8_t step = 0;
   score::EnemyPreviewFile file{
       .sector = 900, .bytes = 0x200, .palette_flag = 3};
+  std::optional<std::string> file_error;
   bool disc_queue_full = false;
   bool read_records_full = false;
   bool heap_full = false;
@@ -121,8 +127,10 @@ struct FakeHost final : score::EnemyPreviewHost {
 
   [[nodiscard]] std::uint8_t LoadStep() const override { return step; }
   void SetLoadStep(std::uint8_t value) override { step = value; }
-  [[nodiscard]] score::EnemyPreviewFile File(int zud_id) const override {
+  [[nodiscard]] std::expected<score::EnemyPreviewFile, std::string> File(
+      int zud_id) const override {
     CHECK(zud_id >= 0);
+    if (file_error) return std::unexpected(*file_error);
     return file;
   }
   [[nodiscard]] AssetAddress AllocateRead(
@@ -590,8 +598,8 @@ TEST_CASE("Enemy preview abandons short files and missing buffers",
   CHECK(score::LoadEnemyModelParts(host, state) == score::kEnemyPreviewFailed);
   CHECK(host.queued.empty());
   CHECK(host.refusals.size() == 1);
-  CHECK(state.read == AssetAddress::kNone);
-  CHECK(state.file == AssetAddress::kNone);
+  CHECK(
+      (state.read == AssetAddress::kNone && state.file == AssetAddress::kNone));
   CHECK(state.model_buffer == AssetAddress::kNone);
   std::vector<std::string> expected{"ReleaseRead"};
   if (short_file) {
@@ -844,6 +852,161 @@ TEST_CASE("Ashley preview pose sets the encyclopedia animation",
 namespace {
 // Saves the live disc requests, asset queue, load step and preview state,
 // and swaps in a fresh game heap.
+std::shared_ptr<score::EnemyPreviewAssets> NativePreviewAssets() {
+  auto archetype = std::make_shared<VS::Content::ActorArchetypeDefinition>();
+  archetype->header = {.model_id = 13,
+                       .blade_item_id = 17,
+                       .weapon_category = 9,
+                       .weapon_material = 4,
+                       .shield = 27,
+                       .shield_material = 5,
+                       .movement_class = 6};
+  archetype->body = std::make_shared<VS::Content::ShpModelDocument>();
+  archetype->weapon = std::make_shared<VS::Content::WepModelDocument>();
+  archetype->shield = std::make_shared<VS::Content::WepModelDocument>();
+  archetype->battle_animation = std::make_shared<VS::Content::SeqFile>();
+  archetype->common_animation = std::make_shared<VS::Content::SeqFile>();
+  auto assets = std::make_shared<score::EnemyPreviewAssets>();
+  assets->archetype = archetype;
+  assets->companion = std::make_shared<VS::Content::ShpModelDocument>();
+  assets->body_texture = std::make_shared<VS::Content::ShpModelDocument>();
+  assets->companion_texture = std::make_shared<VS::Content::ShpModelDocument>();
+  return assets;
+}
+}  // namespace
+
+TEST_CASE("Native enemy previews queue owned definitions without a file read",
+          "[encyclopedia-preview][native-encyclopedia]") {
+  FakeHost host;
+  const auto assets = NativePreviewAssets();
+  host.file.native_assets = assets;
+  auto state = LoadedState(host, 7);
+  REQUIRE(score::LoadEnemyModelParts(host, state) == 1);
+  REQUIRE(host.queued.size() == 5);
+  CHECK(host.queued[0].native_model == assets->archetype->body);
+  CHECK(host.queued[0].native_texture == assets->body_texture);
+  CHECK(host.queued[1].native_weapon == assets->archetype->weapon);
+  CHECK(host.queued[2].native_weapon == assets->archetype->shield);
+  CHECK(host.queued[3].native_sequence == assets->archetype->battle_animation);
+  CHECK(host.queued[4].native_sequence == assets->archetype->common_animation);
+  CHECK(std::ranges::all_of(host.queued, [](const auto& request) {
+    return request.data == AssetAddress::kNone;
+  }));
+}
+
+TEST_CASE("Native preview companions retain their own body and texture",
+          "[encyclopedia-preview][native-encyclopedia]") {
+  FakeHost host;
+  const auto assets = NativePreviewAssets();
+  host.file.native_assets = assets;
+  auto state = LoadedState(host, 31);
+  REQUIRE(score::LoadEnemyModelParts(host, state) == 1);
+  REQUIRE(host.queued.size() == 4);
+  const auto& companion = host.queued[1];
+  CHECK(companion.native_model == assets->companion);
+  CHECK(companion.native_texture == assets->companion_texture);
+  CHECK(companion.model_id == 27);
+  CHECK(companion.variant == 0);
+  CHECK_FALSE(host.queued[2].native_model);
+  CHECK_FALSE(host.queued[2].native_texture);
+  CHECK_FALSE(host.queued[2].native_weapon);
+}
+
+TEST_CASE(
+    "Native previews release their definitions only after owned completion",
+    "[encyclopedia-preview][native-encyclopedia]") {
+  FakeHost host;
+  host.file.native_assets = NativePreviewAssets();
+  auto state = QueuedState(host, 7);
+  CHECK(
+      (state.read == AssetAddress::kNone && state.file == AssetAddress::kNone));
+  REQUIRE(score::LoadEnemyPreview(host, state, 7) == 1);
+  CHECK(state.native_assets);
+  host.LoadAll();
+  REQUIRE(score::LoadEnemyPreview(host, state, 7) == 1);
+  CHECK_FALSE(state.native_assets);
+  CHECK(state.tickets == score::EnemyPreviewState{}.tickets);
+  CHECK_FALSE(host.Called("FreeFile"));
+  REQUIRE(score::LoadEnemyPreview(host, state, 7) == 1);
+  CHECK(host.step == 2);
+}
+
+TEST_CASE("Native preview submission failure retains uncancellable resources",
+          "[encyclopedia-preview][native-encyclopedia]") {
+  FakeHost host;
+  host.file.native_assets = NativePreviewAssets();
+  host.asset_capacity = 2;
+  host.cancel_refused = true;
+  auto state = LoadedState(host, 7);
+  REQUIRE(score::LoadEnemyModelParts(host, state) ==
+          score::kEnemyPreviewFailed);
+  CHECK(state.native_assets);
+  CHECK(state.model_buffer == kEquippedBuffer);
+  CHECK(host.queued.size() == 2);
+  host.cancel_refused = false;
+  score::FreeEnemyPreview(host, state);
+  CHECK(HoldsNothing(state));
+  CHECK(host.outcomes.empty());
+  CHECK_FALSE(host.Called("FreeFile"));
+  host.queued.clear();
+  CHECK(score::QueueEnemyModelRead(host, state, 8));
+}
+
+TEST_CASE("Native preview sources refuse incomplete parts without publishing",
+          "[encyclopedia-preview][native-encyclopedia]") {
+  const int missing = GENERATE(0, 1, 2, 3);
+  FakeHost host;
+  auto assets = NativePreviewAssets();
+  if (missing == 3) {
+    assets->companion.reset();
+  } else {
+    auto archetype = std::make_shared<VS::Content::ActorArchetypeDefinition>(
+        *assets->archetype);
+    if (missing == 0) archetype->body.reset();
+    if (missing == 1) archetype->weapon.reset();
+    if (missing == 2) archetype->shield.reset();
+    assets->archetype = archetype;
+  }
+  host.file.native_assets = assets;
+  auto state = LoadedState(host, missing == 3 ? 31 : 7);
+  CHECK(score::LoadEnemyModelParts(host, state) == score::kEnemyPreviewFailed);
+  CHECK(host.queued.empty());
+  CHECK(HoldsNothing(state));
+  CHECK(host.refusals.size() == 1);
+}
+
+TEST_CASE("Native preview resolution errors do not fall back and permit retry",
+          "[encyclopedia-preview][native-encyclopedia]") {
+  FakeHost host;
+  host.file.native_assets = NativePreviewAssets();
+  host.file_error = "missing native preview body";
+  score::EnemyPreviewState state;
+  CHECK(score::LoadEnemyPreview(host, state, 7) == score::kEnemyPreviewFailed);
+  CHECK(HoldsNothing(state));
+  CHECK(host.calls.empty());
+  CHECK(host.refusals == std::vector<std::string>{*host.file_error});
+  host.file_error.reset();
+  REQUIRE(score::LoadEnemyPreview(host, state, 7) == 1);
+  CHECK(state.native_assets == host.file.native_assets);
+  CHECK(host.calls == std::vector<std::string>{"AllocateEquippedBuffer"});
+  score::FreeEnemyPreview(host, state);
+}
+
+TEST_CASE(
+    "Native preview cancellation before submission frees its model buffer",
+    "[encyclopedia-preview][native-encyclopedia]") {
+  FakeHost host;
+  host.file.native_assets = NativePreviewAssets();
+  score::EnemyPreviewState state;
+  REQUIRE(score::LoadEnemyPreview(host, state, 7) == 1);
+  CHECK(host.calls == std::vector<std::string>{"AllocateEquippedBuffer"});
+  score::FreeEnemyPreview(host, state);
+  CHECK(HoldsNothing(state));
+  CHECK(host.step == 0);
+  CHECK(host.queued.empty());
+}
+
+namespace {
 struct LivePreviewFixture {
   std::vector<std::byte> arena = std::vector<std::byte>(0x400000);
   VS::Core::Memory::ScopedLiveGameHeap heap{arena};
@@ -884,6 +1047,42 @@ struct LivePreviewFixture {
   LivePreviewFixture(LivePreviewFixture&&) = delete;
   LivePreviewFixture& operator=(LivePreviewFixture&&) = delete;
 };
+
+// Explicit byte-source fixture for the compatibility queue's ownership tests.
+bool QueueCompatibilityPreview(int zud_id) {
+  auto& state = score::LiveEnemyPreviewState();
+  const VS::Content::DiscFile file{score::zudLbas[zud_id],
+                                   score::zudSizes[zud_id]};
+  auto* read = VS::Content::AllocateLiveDiscRequest(&file);
+  auto* bytes = VS::Core::Memory::AllocateLiveFromHighEnd(file.size);
+  const auto variant = score::CompanionVariant(zud_id);
+  const auto size = variant != 0 ? 2 * sizeof(VS::Actors::ActorRecord)
+                                 : sizeof(VS::Actors::ActorRecord) +
+                                       2 * sizeof(VS::Actors::WeaponModel);
+  auto* model = VS::Core::Memory::AllocateLiveFromLowEnd(size);
+  REQUIRE(read != nullptr);
+  REQUIRE(bytes != nullptr);
+  REQUIRE(model != nullptr);
+  state = {
+      .zud_id = zud_id,
+      .read = At(reinterpret_cast<std::uintptr_t>(read)),
+      .file = At(reinterpret_cast<std::uintptr_t>(bytes)),
+      .file_bytes = static_cast<std::uint32_t>(file.size),
+      .model_buffer = At(reinterpret_cast<std::uintptr_t>(model)),
+      .variant = variant,
+      .palette_flag = static_cast<std::uint8_t>(score::paletteFlags[zud_id]),
+      .read_generation = VS::Content::LiveDiscRequestGeneration(read)};
+  VS::Content::EnqueueLivePriorityDiscRequest(read, bytes);
+  return true;
+}
+
+int StartCompatibilityPreview(int zud_id) {
+  if (!QueueCompatibilityPreview(zud_id)) {
+    throw std::runtime_error("compatibility preview fixture was refused");
+  }
+  VS::Content::objectDataLoadStep = 1;
+  return 1;
+}
 
 template <typename T = std::byte>
 T* Pointer(AssetAddress address) {
@@ -1053,7 +1252,7 @@ ActorAssetTicket StartPreviewSequenceRead(PreviewLifecycleFixture& fixture) {
 
 score::EnemyPreviewState QueuePreviewParts(bool companion,
                                            bool modelless = false) {
-  REQUIRE(score::LoadLiveEnemyPreview(companion ? 31 : 7) == 1);
+  REQUIRE(StartCompatibilityPreview(companion ? 31 : 7) == 1);
   const auto before = score::LiveEnemyPreviewState();
   auto bytes = ZudFile();
   if (modelless) bytes[0] = std::byte{0x7F};
@@ -1070,7 +1269,7 @@ score::EnemyPreviewState QueueOriginalPreview() {
       R"(Native\data\disc\MAP\Z031U00.ZUD)");
   REQUIRE(image.size() < 0x400000);
   score::zudSizes[7] = static_cast<int>(image.size());
-  REQUIRE(score::LoadLiveEnemyPreview(7) == 1);
+  REQUIRE(StartCompatibilityPreview(7) == 1);
   const auto before = score::LiveEnemyPreviewState();
   std::ranges::copy(image, Pointer<unsigned char>(before.file));
   Pointer<VS::Content::DiscQueueSlot>(before.read)->state =
@@ -1230,7 +1429,7 @@ void FillForeignPreviewQueue(std::span<std::byte> record) {
 TEST_CASE("Live enemy preview releases the read after queueing parts",
           "[encyclopedia-preview][encyclopedia-preview-live]") {
   LivePreviewFixture fixture;
-  REQUIRE(score::LoadLiveEnemyPreview(31) == 1);
+  REQUIRE(StartCompatibilityPreview(31) == 1);
   CHECK(VS::Content::objectDataLoadStep == 1);
   const score::EnemyPreviewState& state = score::LiveEnemyPreviewState();
   REQUIRE(state.read != AssetAddress::kNone);
@@ -1248,7 +1447,7 @@ TEST_CASE("Live enemy preview places parts at native record strides",
           "[encyclopedia-preview][encyclopedia-preview-live]") {
   const bool companion = GENERATE(true, false);
   LivePreviewFixture fixture;
-  REQUIRE(score::LoadLiveEnemyPreview(companion ? 31 : 7) == 1);
+  REQUIRE(StartCompatibilityPreview(companion ? 31 : 7) == 1);
   const score::EnemyPreviewState& state = score::LiveEnemyPreviewState();
   REQUIRE(state.read != AssetAddress::kNone);
   std::ranges::copy(ZudFile(), Pointer(state.file));
@@ -1273,7 +1472,7 @@ TEST_CASE("Live enemy preview places parts at native record strides",
 TEST_CASE("Live enemy preview abandons parts a queue reset drops",
           "[encyclopedia-preview][encyclopedia-preview-live]") {
   LivePreviewFixture fixture;
-  REQUIRE(score::QueueLiveEnemyModelRead(7));
+  REQUIRE(QueueCompatibilityPreview(7));
   score::EnemyPreviewState& state = score::LiveEnemyPreviewState();
   const score::EnemyPreviewState before = state;
   Pointer<VS::Content::DiscQueueSlot>(state.read)->state =
@@ -1297,13 +1496,13 @@ TEST_CASE("Live enemy preview abandons parts a queue reset drops",
 TEST_CASE("Live enemy preview abandons a failed ZUD read and loads again",
           "[encyclopedia-preview][encyclopedia-preview-live]") {
   LivePreviewFixture fixture;
-  REQUIRE(score::LoadLiveEnemyPreview(7) == 1);
+  REQUIRE(StartCompatibilityPreview(7) == 1);
   const score::EnemyPreviewState before = score::LiveEnemyPreviewState();
   Pointer<VS::Content::DiscQueueSlot>(before.read)->state =
       VS::Content::DiscRequestState::kError;
   CHECK(score::LoadLiveEnemyPreview(7) == score::kEnemyPreviewFailed);
   CheckLiveReadAbandoned(before);
-  REQUIRE(score::LoadLiveEnemyPreview(8) == 1);
+  REQUIRE(StartCompatibilityPreview(8) == 1);
   const score::EnemyPreviewState& state = score::LiveEnemyPreviewState();
   CHECK(VS::Content::objectDataLoadStep == 1);
   CHECK(state.zud_id == 8);
@@ -1332,7 +1531,7 @@ TEST_CASE("Actual cold session drains the pending enemy preview owner",
       VS::Menu::sceneNotificationTimer, VS::Menu::sceneNotificationTimed>
       saved_ui;
   LivePreviewFixture fixture;
-  REQUIRE(score::LoadLiveEnemyPreview(7) == 1);
+  REQUIRE(StartCompatibilityPreview(7) == 1);
   const auto before = score::LiveEnemyPreviewState();
   REQUIRE(before.read != AssetAddress::kNone);
   const auto generation = VS::Content::LiveDiscRequestGeneration(
@@ -1359,7 +1558,7 @@ TEST_CASE("Only completed MENU9 abandons a pending or loaded preview read",
           "[encyclopedia-preview][gazette-preview-lifecycle]") {
   const bool loaded = GENERATE(false, true);
   PreviewLifecycleFixture fixture;
-  REQUIRE(score::LoadLiveEnemyPreview(7) == 1);
+  REQUIRE(StartCompatibilityPreview(7) == 1);
   const auto before = score::LiveEnemyPreviewState();
   if (loaded) {
     Pointer<VS::Content::DiscQueueSlot>(before.read)->state =
@@ -1505,7 +1704,7 @@ TEST_CASE("A queued file read ignores another request in its module snapshot",
 TEST_CASE("Preview cleanup preserves reused disc slots and empty foreign loads",
           "[encyclopedia-preview][gazette-preview-lifecycle]") {
   PreviewLifecycleFixture fixture;
-  REQUIRE(score::LoadLiveEnemyPreview(7) == 1);
+  REQUIRE(StartCompatibilityPreview(7) == 1);
   const auto before = score::LiveEnemyPreviewState();
   auto* old = Pointer<VS::Content::DiscQueueSlot>(before.read);
   VS::Content::ReleaseLiveDiscRequest(old);
@@ -1588,7 +1787,7 @@ TEST_CASE(
 TEST_CASE("Preview cleanup refuses an invalid allocation before losing owners",
           "[encyclopedia-preview][gazette-preview-lifecycle]") {
   PreviewLifecycleFixture fixture;
-  REQUIRE(score::LoadLiveEnemyPreview(7) == 1);
+  REQUIRE(StartCompatibilityPreview(7) == 1);
   auto& state = score::LiveEnemyPreviewState();
   const auto before = state;
   const auto refused = score::LiveEnemyPreviewRefusals();

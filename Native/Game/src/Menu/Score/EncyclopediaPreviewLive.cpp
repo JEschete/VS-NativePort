@@ -8,8 +8,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <expected>
+#include <format>
+#include <memory>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 
 #include "Actors/ActorRecord.hpp"
@@ -18,10 +22,15 @@
 #include "Actors/AnimationPoseLive.hpp"
 #include "Actors/SkeletonLiveState.hpp"
 #include "Actors/WeaponModel.hpp"
+#include "Content/ActorArchetype.hpp"
 #include "Content/ActorAssets.hpp"
 #include "Content/ActorAssetsLive.hpp"
 #include "Content/CdDriveLive.hpp"
+#include "Content/ConvertedImages.hpp"
+#include "Content/ConvertedModels.hpp"
+#include "Content/DataStore.hpp"
 #include "Content/DiscQueue.hpp"
+#include "Content/ShpModelFiles.hpp"
 #include "Core/Log.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Legacy/Psx.hpp"
@@ -160,6 +169,65 @@ bool ReleaseWeapon(AssetAddress address, int slot) {
   return true;
 }
 
+std::expected<std::shared_ptr<const Content::ShpModelDocument>, std::string>
+CompanionDefinition(const Content::DataStore& store, std::uint8_t variant) {
+  const auto source = std::format("OBJ/{:02X}.SHP", kCompanionModels[variant]);
+  const auto* entry = store.Find(source);
+  if (entry == nullptr) {
+    return std::unexpected("missing preview companion source " + source);
+  }
+  const auto converted = Content::FindConvertedSource(
+      store, {.lba = entry->lba,
+              .rounded_size = static_cast<std::uint64_t>(entry->SectorCount()) *
+                              Content::DataStore::kDataSectorBytes,
+              .extension = ".SHP",
+              .converter = Content::kShpModelConverterName});
+  if (!converted) return std::unexpected(converted.error());
+  return Content::LoadCharacterModelDefinition(store,
+                                               converted->conversion->id);
+}
+
+std::expected<std::shared_ptr<const EnemyPreviewAssets>, std::string>
+PreviewAssets(const EnemyPreviewFile& file, std::uint8_t variant) {
+  const auto* store = Content::DataStore::Get();
+  if (store == nullptr) {
+    return std::unexpected("native preview requires an open data store");
+  }
+  if (file.sector < 0 || file.bytes < 0) {
+    return std::unexpected("negative preview source location or size");
+  }
+  const auto source = Content::FindConvertedSource(
+      *store, {.lba = static_cast<std::uint32_t>(file.sector),
+               .rounded_size = static_cast<std::uint64_t>(file.bytes),
+               .extension = ".ZUD",
+               .converter = Content::kZudArchetypeConverterName});
+  if (!source) return std::unexpected(source.error());
+  auto archetype =
+      Content::LoadActorArchetypeDefinition(*store, source->conversion->id);
+  if (!archetype) return std::unexpected(archetype.error());
+  if (!(*archetype)->body) {
+    return std::unexpected("native preview archetype has no body");
+  }
+  auto texture =
+      Content::LoadCharacterTextureDefinition(*store, *(*archetype)->body);
+  if (!texture) return std::unexpected(texture.error());
+  auto assets = std::make_shared<EnemyPreviewAssets>();
+  assets->archetype = *archetype;
+  assets->body_texture = *texture;
+  if (variant != 0) {
+    auto companion = CompanionDefinition(*store, variant);
+    if (!companion) return std::unexpected(companion.error());
+    auto companion_texture =
+        Content::LoadCharacterTextureDefinition(*store, **companion);
+    if (!companion_texture) {
+      return std::unexpected(companion_texture.error());
+    }
+    assets->companion = *companion;
+    assets->companion_texture = *companion_texture;
+  }
+  return assets;
+}
+
 class LiveEnemyPreviewHost final : public EnemyPreviewHost {
  public:
   [[nodiscard]] std::uint8_t LoadStep() const override {
@@ -170,12 +238,20 @@ class LiveEnemyPreviewHost final : public EnemyPreviewHost {
     VS::Content::objectDataLoadStep = step;
   }
 
-  [[nodiscard]] EnemyPreviewFile File(int zud_id) const override {
-    if (zud_id < 0 || zud_id >= kEnemyPreviewFiles) return {};
+  [[nodiscard]] std::expected<EnemyPreviewFile, std::string> File(
+      int zud_id) const override {
+    if (zud_id < 0 || zud_id >= kEnemyPreviewFiles) {
+      return std::unexpected("preview id past the file table");
+    }
     const auto index = static_cast<std::size_t>(zud_id);
-    return {.sector = zudLbas[index],
-            .bytes = zudSizes[index],
-            .palette_flag = static_cast<std::uint8_t>(paletteFlags[index])};
+    EnemyPreviewFile file{
+        .sector = zudLbas[index],
+        .bytes = zudSizes[index],
+        .palette_flag = static_cast<std::uint8_t>(paletteFlags[index])};
+    auto assets = PreviewAssets(file, CompanionVariant(zud_id));
+    if (!assets) return std::unexpected(assets.error());
+    file.native_assets = *assets;
+    return file;
   }
 
   [[nodiscard]] AssetAddress AllocateRead(
@@ -468,7 +544,8 @@ bool CleanupLiveEnemyPreviewOwnedState() {
   auto& preview = Preview();
   const bool owned = preview.read != AssetAddress::kNone ||
                      preview.file != AssetAddress::kNone ||
-                     preview.model_buffer != AssetAddress::kNone;
+                     preview.model_buffer != AssetAddress::kNone ||
+                     preview.native_assets;
   const auto file = PreviewAllocation(preview.file, preview.file_bytes);
   const auto model = PreviewAllocation(preview.model_buffer, kRecordBytes);
   if (!file || !model || !ValidatePreviewRecords(*model)) return false;

@@ -118,32 +118,6 @@ SlotResult BodySlot(const Content::ActorArchetypeDefinition& archetype,
   return EnemySpecialSlot{.animation = *bank_id, .refuse_animation = false};
 }
 
-std::expected<std::shared_ptr<const Content::ShpModelDocument>, std::string>
-BodyTexture(const Content::DataStore& store,
-            const Content::ShpModelDocument& model) {
-  if (model.shp.texture) return nullptr;
-  if (!model.shp.lender || store.Conversions() == nullptr) {
-    return std::unexpected(model.id + ": missing texture source");
-  }
-  const auto source = std::format("OBJ/{:02X}.SHP", *model.shp.lender);
-  const auto& outputs = store.Conversions()->outputs;
-  const auto found = std::ranges::find_if(
-      outputs, [&](const Content::ConversionOutput& output) {
-        return output.source == source &&
-               output.converter == Content::kShpModelConverterName;
-      });
-  if (found == outputs.end()) {
-    return std::unexpected(model.id + ": no converted texture source " +
-                           source);
-  }
-  auto texture = Content::LoadCharacterModelDefinition(store, found->id);
-  if (!texture) return std::unexpected(texture.error());
-  if (!(*texture)->shp.texture) {
-    return std::unexpected(model.id + ": texture source has no own texture");
-  }
-  return texture;
-}
-
 std::expected<NativeRoomEnemyAssets, std::string> LoadRoomAssets(
     const Content::DataStore& store, const Content::EnemyDefinition& enemy) {
   auto archetype =
@@ -152,7 +126,8 @@ std::expected<NativeRoomEnemyAssets, std::string> LoadRoomAssets(
   if (!(*archetype)->body) {
     return std::unexpected(enemy.id + ": archetype has no body");
   }
-  auto texture = BodyTexture(store, *(*archetype)->body);
+  auto texture =
+      Content::LoadCharacterTextureDefinition(store, *(*archetype)->body);
   if (!texture) return std::unexpected(texture.error());
   NativeRoomEnemyAssets result{.archetype = *archetype,
                                .body_texture = *texture};
@@ -160,7 +135,8 @@ std::expected<NativeRoomEnemyAssets, std::string> LoadRoomAssets(
     auto secondary = Content::LoadCharacterModelDefinition(
         store, *enemy.actor.secondary_body);
     if (!secondary) return std::unexpected(secondary.error());
-    auto secondary_texture = BodyTexture(store, **secondary);
+    auto secondary_texture =
+        Content::LoadCharacterTextureDefinition(store, **secondary);
     if (!secondary_texture) return std::unexpected(secondary_texture.error());
     result.secondary_body = *secondary;
     result.secondary_texture = *secondary_texture;

@@ -8,6 +8,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include "Content/ActorArchetype.hpp"
 #include "Content/BestiaryCatalog.hpp"
 #include "Content/DiscLayout.hpp"
 #include "Menu/GazetteTerminalLiveFixture.hpp"
@@ -240,6 +241,94 @@ TEST_CASE(
   CHECK_FALSE(fixture.Packets().empty());
   CHECK(VS::Render::GetLiveProjectionScreenOffset().x == projection.x);
   CHECK(VS::Render::GetLiveProjectionScreenOffset().y == projection.y);
+  CHECK(fixture.GuardsIntact());
+}
+
+void CheckNativePreviewEquipment(
+    const content::ActorArchetypeDefinition& archetype) {
+  const std::array equipment{archetype.weapon, archetype.shield};
+  for (std::size_t index = 0; index < equipment.size(); ++index) {
+    if (!equipment[index]) continue;
+    const auto weapon =
+        content::LiveWeaponModelResource(static_cast<int>(index) + 2);
+    if (!weapon) FAIL("preview equipment resource is missing");
+    CHECK(weapon->NativeDefinition() == equipment[index]);
+    CHECK(weapon->Geometry().empty());
+  }
+}
+
+void CheckNativePreviewResources(const score::EnemyPreviewAssets& assets) {
+  const auto body = content::LiveActorModelResource(1);
+  if (!body || !assets.archetype) FAIL("preview body resource is missing");
+  CHECK(body->NativeDefinition() == assets.archetype->body);
+  CHECK(body->Geometry().empty());
+  CHECK(body->NativeTextureDefinition() ==
+        (assets.body_texture ? assets.body_texture : assets.archetype->body));
+  if (assets.companion) {
+    const auto companion = content::LiveActorModelResource(16);
+    if (!companion) FAIL("preview companion resource is missing");
+    CHECK(companion->NativeDefinition() == assets.companion);
+    CHECK(companion->NativeTextureDefinition() ==
+          (assets.companion_texture ? assets.companion_texture
+                                    : assets.companion));
+  } else {
+    CheckNativePreviewEquipment(*assets.archetype);
+  }
+  if (assets.archetype->common_animation) {
+    CHECK(content::LiveActorSequenceResources(1).native_common != nullptr);
+  }
+}
+
+void CheckNativePreviewReleased() {
+  CHECK(score::LiveEnemyPreviewState() == score::EnemyPreviewState{});
+  CHECK(VS::Actors::actorRecords[1] == nullptr);
+  CHECK(VS::Actors::actorRecords[16] == nullptr);
+  CHECK(VS::Actors::weaponModels[2] == nullptr);
+  CHECK(VS::Actors::weaponModels[3] == nullptr);
+}
+
+void FinishPreviewWithoutDisc(live::PreviewFixture& fixture, int model) {
+  int loaded = 1;
+  for (std::size_t tick = 0; tick < live::kFrameBudget && loaded == 1; ++tick) {
+    loaded = fixture.TickEnemyPreview(model, false);
+    CHECK_FALSE(content::LiveActorAssetFileReadPending());
+  }
+  REQUIRE(loaded == 0);
+}
+
+TEST_CASE("Native live encyclopedia previews bind definitions without disc IO",
+          "[gazette-terminal-preview][native-encyclopedia]") {
+  const int model = GENERATE(7, 31, 33);
+  live::PreviewFixture fixture;
+  for (int repeat = 0; repeat < 2; ++repeat) {
+    CAPTURE(model, repeat);
+    REQUIRE(fixture.TickEnemyPreview(model, false) == 1);
+    const auto assets = score::LiveEnemyPreviewState().native_assets;
+    if (!assets) FAIL("live preview did not resolve native resources");
+    CHECK(score::LiveEnemyPreviewState().read == content::AssetAddress::kNone);
+    CHECK(score::LiveEnemyPreviewState().file == content::AssetAddress::kNone);
+    FinishPreviewWithoutDisc(fixture, model);
+    CheckNativePreviewResources(*assets);
+    REQUIRE(score::CleanupLiveEnemyPreviewOwnedState());
+    CheckNativePreviewReleased();
+    CHECK(fixture.GuardsIntact());
+  }
+}
+
+TEST_CASE(
+    "Native live preview refuses a missing store and retries after restore",
+    "[gazette-terminal-preview][native-encyclopedia]") {
+  live::PreviewFixture fixture;
+  {
+    const content::DataStore::ScopedOverride unavailable;
+    CHECK(fixture.TickEnemyPreview(7, false) == score::kEnemyPreviewFailed);
+    CHECK(score::LiveEnemyPreviewState() == score::EnemyPreviewState{});
+    CHECK(live::AssetsIdle());
+  }
+  REQUIRE(fixture.TickEnemyPreview(7, false) == 1);
+  CHECK(score::LiveEnemyPreviewState().native_assets);
+  CHECK(score::LiveEnemyPreviewState().read == content::AssetAddress::kNone);
+  REQUIRE(score::CleanupLiveEnemyPreviewOwnedState());
   CHECK(fixture.GuardsIntact());
 }
 

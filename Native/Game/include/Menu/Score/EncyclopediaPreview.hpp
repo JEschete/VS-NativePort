@@ -4,21 +4,26 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
+#include <memory>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 
 #include "Content/ActorAssets.hpp"
 
+namespace VS::Content {
+struct ActorArchetypeDefinition;
+struct ShpModelDocument;
+}  // namespace VS::Content
+
 // MENU9.PRG's encyclopedia preview (57BC.c:10-59, 592C.c:171-299): the
-// enemy model beside the encyclopedia entry. A ZUD file (the enemy's SHP, its
-// weapon and shield WEPs and its sequences) is read into a high-end heap
-// block; once read, its parts are queued to the battle asset queue into a
-// model buffer of the preview layout, and the file block is released after
-// every part has loaded. A failed read or part abandons the whole load (#48).
-// The functions reach the load step, the ZUD file
-// table, the disc queue, the game heap, the asset queue and the actor
-// systems through an EnemyPreviewHost (EncyclopediaPreviewLive.hpp binds it).
+// enemy model beside the encyclopedia entry. The live host resolves native
+// archetype, equipment, companion and animation definitions, then submits
+// owned requests into the preview's model buffer. Explicit compatibility
+// hosts can still supply a byte source. Both paths share ticket completion,
+// failure cleanup and record ownership.
 namespace VS::Menu::Score {  // NOLINT(readability-identifier-naming)
 using Content::AssetAddress;
 
@@ -65,11 +70,20 @@ enum class EnemyPreviewRead : std::uint8_t {
   kFailed,
 };
 
-// One entry of the ZUD file table.
+struct EnemyPreviewAssets {
+  std::shared_ptr<const Content::ActorArchetypeDefinition> archetype{};
+  std::shared_ptr<const Content::ShpModelDocument> body_texture{};
+  std::shared_ptr<const Content::ShpModelDocument> companion{};
+  std::shared_ptr<const Content::ShpModelDocument> companion_texture{};
+};
+
+// Native previews resolve their definitions before publishing any requests.
+// The byte source remains for explicit compatibility hosts.
 struct EnemyPreviewFile {
   std::int32_t sector = 0;
   std::int32_t bytes = 0;
   std::uint8_t palette_flag = 0;
+  std::shared_ptr<const EnemyPreviewAssets> native_assets{};
 
   friend bool operator==(const EnemyPreviewFile&,
                          const EnemyPreviewFile&) = default;
@@ -145,6 +159,8 @@ struct EnemyPreviewState {
   std::uint8_t palette_flag = 0;
   // Native queue identity; an address can be reused after a read is released.
   std::uint64_t read_generation = 0;
+  std::shared_ptr<const EnemyPreviewAssets> native_assets{};
+  bool native_parts_queued = false;
   // Native (#48): the tickets of the queued parts in submission order, kNone
   // past the last, until every part has loaded or the load is abandoned.
   std::array<Content::ActorAssetTicket, kEnemyPreviewParts> tickets{};
@@ -167,7 +183,8 @@ class EnemyPreviewHost {
   virtual void SetLoadStep(std::uint8_t step) = 0;
 
   // The ZUD file table entry of `zud_id` (below kEnemyPreviewFiles).
-  [[nodiscard]] virtual EnemyPreviewFile File(int zud_id) const = 0;
+  [[nodiscard]] virtual std::expected<EnemyPreviewFile, std::string> File(
+      int zud_id) const = 0;
 
   // The disc queue: a read request for `file` (kNone when the queue is
   // full), its priority enqueue into `destination`, the read of a refused

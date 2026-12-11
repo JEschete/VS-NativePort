@@ -8,6 +8,7 @@
 #include <optional>
 #include <span>
 
+#include "Content/ActorArchetype.hpp"
 #include "Content/ActorAssets.hpp"
 
 namespace VS::Menu::Score {
@@ -102,6 +103,89 @@ bool Submit(PartQueue& queue) {
   }
   *free = *ticket;
   return true;
+}
+
+bool QueueNativeAttachments(PartQueue& queue,
+                            const EnemyPreviewAssets& assets) {
+  auto& request = queue.request;
+  const auto& archetype = *assets.archetype;
+  const auto& header = archetype.header;
+  if (queue.state.variant != 0) {
+    request.kind = Kind(ActorAssetKind::kActorModelLoad);
+    request.target_slot = kEnemyPreviewCompanionSlot;
+    request.model_id = kCompanionModels[queue.state.variant];
+    request.sub_kind = kAttachmentSubKind;
+    request.texture_slot = kCompanionTextureSlot;
+    request.variant = 0;
+    request.native_model = assets.companion;
+    request.native_texture = assets.companion_texture;
+    if (!Submit(queue)) return false;
+  }
+  request.native_model.reset();
+  request.native_texture.reset();
+  if (queue.state.variant == 0) {
+    request.kind = Kind(ActorAssetKind::kWeaponModelParse);
+    request.sub_kind = kAttachmentSubKind;
+    if (header.blade_item_id != 0) {
+      request.target_slot = kEnemyPreviewWeaponSlot;
+      request.model_id = header.blade_item_id;
+      request.texture_slot = kWeaponTextureSlot;
+      request.material = header.weapon_material;
+      request.native_weapon = archetype.weapon;
+      if (!Submit(queue)) return false;
+    }
+    if (header.shield != 0) {
+      request.target_slot = kEnemyPreviewShieldSlot;
+      request.model_id = header.shield;
+      request.texture_slot = kShieldTextureSlot;
+      request.material = header.shield_material;
+      request.native_weapon = archetype.shield;
+      if (!Submit(queue)) return false;
+    }
+  }
+  request.native_weapon.reset();
+  return true;
+}
+
+bool QueueNativeEnemyParts(EnemyPreviewHost& host, EnemyPreviewState& state) {
+  const auto& assets = *state.native_assets;
+  if (!assets.archetype || !assets.archetype->body ||
+      state.model_buffer == AssetAddress::kNone) {
+    host.Refuse("native preview has no body or model buffer");
+    return false;
+  }
+  const auto& archetype = *assets.archetype;
+  const auto& header = archetype.header;
+  if (state.variant >= kCompanionModels.size() ||
+      (state.variant != 0 && !assets.companion)) {
+    host.Refuse("native preview has no companion definition");
+    return false;
+  }
+  if (state.variant == 0 && ((header.blade_item_id != 0 && !archetype.weapon) ||
+                             (header.shield != 0 && !archetype.shield))) {
+    host.Refuse("native preview has no equipped appearance definition");
+    return false;
+  }
+  PartQueue queue{.host = host, .state = state};
+  auto& request = queue.request;
+  request.kind = Kind(ActorAssetKind::kActorModelParse);
+  request.target_slot = kEnemyPreviewActorSlot;
+  request.model_id = header.model_id;
+  request.sub_kind = kEnemySubKind;
+  request.variant = state.palette_flag & 1U;
+  request.material = header.movement_class;
+  request.native_model = archetype.body;
+  request.native_texture = assets.body_texture;
+  if (!Submit(queue) || !QueueNativeAttachments(queue, assets)) return false;
+  request.kind = Kind(ActorAssetKind::kSequenceParse);
+  request.target_slot = kEnemyPreviewActorSlot;
+  request.sub_kind = kSequenceSubKind;
+  request.model_id = header.weapon_category;
+  request.native_sequence = archetype.battle_animation;
+  if (request.native_sequence && !Submit(queue)) return false;
+  request.model_id = 0;
+  request.native_sequence = archetype.common_animation;
+  return !request.native_sequence || Submit(queue);
 }
 
 // decomp: MENU9.PRG vs_menu9_parseZudFile (F02840,
@@ -281,6 +365,8 @@ void FreeFileBlock(EnemyPreviewHost& host, EnemyPreviewState& state) {
   if (state.file != AssetAddress::kNone) host.FreeFile(state.file);
   state.file = AssetAddress::kNone;
   state.file_bytes = 0;
+  state.native_assets.reset();
+  state.native_parts_queued = false;
 }
 
 // Native (#48): abandons a load whose read has settled. The parts are
@@ -337,7 +423,7 @@ int LoadEnemyPreview(EnemyPreviewHost& host, EnemyPreviewState& state,
       // (a disc write was still landing) keeps its blocks; the next load
       // retries the cancellation before reading.
       if (state.read == AssetAddress::kNone &&
-          state.file != AssetAddress::kNone) {
+          (state.file != AssetAddress::kNone || state.native_assets)) {
         static_cast<void>(AbandonEnemyPreview(host, state));
       }
       // Native (#48): the original advanced past a read it never queued.
@@ -378,7 +464,7 @@ void FreeEnemyPreview(EnemyPreviewHost& host, EnemyPreviewState& state) {
     host.Refuse("the preview's read is still in flight: nothing freed");
     return;
   }
-  const bool loading = state.file != AssetAddress::kNone;
+  const bool loading = state.file != AssetAddress::kNone || state.native_assets;
   if (!CancelParts(host, state) || !ReleaseParts(host, state)) return;
   FreeFileBlock(host, state);
   FreeEnemyModelBuffer(host, state);
@@ -407,17 +493,39 @@ bool QueueEnemyModelRead(EnemyPreviewHost& host, EnemyPreviewState& state,
   // The original overwrote the handles, leaking the earlier blocks and
   // request; the encyclopedia frees and consumes them before a new read.
   if (state.read != AssetAddress::kNone || state.file != AssetAddress::kNone ||
-      state.model_buffer != AssetAddress::kNone) {
+      state.model_buffer != AssetAddress::kNone || state.native_assets) {
     host.Refuse("an earlier preview still holds its read or blocks");
     return false;
   }
-  const EnemyPreviewFile file = host.File(zud_id);
+  const auto resolved = host.File(zud_id);
+  if (!resolved) {
+    host.Refuse(resolved.error());
+    return false;
+  }
+  const EnemyPreviewFile& file = *resolved;
   if (file.bytes < 0) {
     host.Refuse("negative ZUD file size: no read queued");
     return false;
   }
   const auto file_bytes = static_cast<std::uint32_t>(file.bytes);
   const std::uint8_t variant = CompanionVariant(zud_id);
+  if (file.native_assets) {
+    const auto buffer =
+        host.AllocateModelBuffer(variant != 0 ? EnemyPreviewLayout::kCompanion
+                                              : EnemyPreviewLayout::kEquipped);
+    if (buffer == AssetAddress::kNone) {
+      host.Refuse("no heap block for the native preview models");
+      return false;
+    }
+    state.zud_id = zud_id;
+    state.palette_flag = file.palette_flag;
+    state.variant = variant;
+    state.model_buffer = buffer;
+    state.native_assets = file.native_assets;
+    state.native_parts_queued = false;
+    state.tickets = {};
+    return true;
+  }
   AssetAddress read = host.AllocateRead(file);
   const AssetAddress data = host.AllocateFile(file_bytes);
   if (data == AssetAddress::kNone) {
@@ -463,6 +571,13 @@ bool QueueEnemyModelRead(EnemyPreviewHost& host, EnemyPreviewState& state,
 // decomp: MENU9.PRG vs_menu9_parseZudFile (F02840,
 // src/MENU/MENU9.PRG/592C.c:206-296, 0x8010823C-0x801084E0)
 int LoadEnemyModelParts(EnemyPreviewHost& host, EnemyPreviewState& state) {
+  if (state.native_assets && !state.native_parts_queued) {
+    state.native_parts_queued = true;
+    if (!QueueNativeEnemyParts(host, state)) {
+      return AbandonEnemyPreview(host, state);
+    }
+    return 1;
+  }
   if (state.read != AssetAddress::kNone) {
     const EnemyPreviewRead read = host.ReadStatus(state.read);
     if (read == EnemyPreviewRead::kPending) return 1;
@@ -476,7 +591,7 @@ int LoadEnemyModelParts(EnemyPreviewHost& host, EnemyPreviewState& state) {
     if (!QueueEnemyParts(host, state)) return AbandonEnemyPreview(host, state);
     return 1;
   }
-  if (state.file == AssetAddress::kNone) return 0;
+  if (state.file == AssetAddress::kNone && !state.native_assets) return 0;
   host.UpdateAssetQueue();
   // Native (#48): the original freed the file block once the whole queue
   // drained, whoever's requests filled it, and never saw a failed part. The

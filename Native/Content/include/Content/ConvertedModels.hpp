@@ -35,6 +35,12 @@ struct WepModelDocument;
 std::expected<std::shared_ptr<const ShpModelDocument>, std::string>
 LoadCharacterModelDefinition(const DataStore& store, std::string_view id);
 
+// Null for a model with its own texture; otherwise the validated lender.
+[[nodiscard]]
+std::expected<std::shared_ptr<const ShpModelDocument>, std::string>
+LoadCharacterTextureDefinition(const DataStore& store,
+                               const ShpModelDocument& model);
+
 [[nodiscard]]
 std::expected<std::shared_ptr<const ShpSequenceBankDocument>, std::string>
 LoadCharacterAnimationDefinition(const DataStore& store, std::string_view id);

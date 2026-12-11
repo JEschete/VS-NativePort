@@ -2,11 +2,15 @@
 
 ## Current state
 
-Branch: `work/shp-production`. It is intentionally not merged into `main`; the
-owner will authorize that separately. On owner request it now contains `main`
-through the [`easy/closures` merge](https://github.com/JEschete/VS-NativePort/issues/558#issuecomment-7605477443)
-(#558 with #552, #554, #570 and #588). Its ending route therefore opens Continue
-on the newest save and no longer presses Down. Ending results use
+Branch: `main`, based on `e333b6a810f6c3546895119a94625cab2f04efda`.
+The owner merged `work/shp-production` in #601. The obsolete worktrees are
+removed; their uncommitted sources and patches are retained locally in
+`D:\Dev\NativePort\worktree-recovery-20261211`, with unmerged heads kept under
+`refs/archive/worktrees/20261211/`. The current checkout's unrelated generated
+project edits remain untouched.
+
+The ending route opens Continue on the newest save and no longer presses Down.
+Ending results use
 `ending-results-csv` v2, so existing data needs
 `VS.Extract.exe ending-results Native\data --force` once.
 
@@ -26,7 +30,7 @@ are verified and closed. EC-05 is retired: module, menu, screen and effect image
 own their bytes and generation-checked reads; the arena, slot export and audio
 bounds fallback are gone. The importer retains only its file-offset rule.
 
-EC-03 is retired ([#495](https://github.com/JEschete/VS-NativePort/issues/495)):
+EC-03 is retired ([#495](https://github.com/JEschete/VS-NativePort/issues/495#issuecomment-7620279598)):
 `Core/Gte.hpp` and `Gte.cpp` are deleted. Callers pass explicit transforms and
 projections to `Core/Math/Projection.hpp`, and the frame projection lives in
 `Render::LiveFrameProjection`. Tests compute expected values through
@@ -35,16 +39,21 @@ consumers, and the libgte rows the bridge backed are `[x]` in the SDK ledger.
 
 ## Work in progress
 
-None. The bridge deletion is the last #495 slice; #495 closes once its CI run
-succeeds.
+[#203's encyclopedia-preview adoption](https://github.com/JEschete/VS-NativePort/issues/203#issuecomment-7624944208)
+is implemented. The live producer resolves typed archetype, companion, texture
+and animation definitions before publication; the existing owned queue binds
+them without rebuilding ZUD/SHP/WEP/SEQ bytes. The explicit compatibility-host
+path and its byte-source ownership fixtures remain. Focused verification is
+complete; the fixing commit and exact-revision CI checkpoint are being published
+on the issue.
 
 ## Next step
 
-Return to [#203](https://github.com/JEschete/VS-NativePort/issues/203#issuecomment-7571145819),
-the first open [#217](https://github.com/JEschete/VS-NativePort/issues/217)
-step: verify matched-state poses, attachments and targeting for the adopted
-room-spawning path, then retire the explicit non-catalog compatibility
-templates. Do not merge this branch.
+Continue the shared #203/#204 character/equipment adoption in
+[#217](https://github.com/JEschete/VS-NativePort/issues/217) order without treating
+an adoption checkpoint as whole-issue completion. Ordinary scripted SHP loads
+still resolve through `LoadConvertedModel`; trace their native resolution,
+shared-texture and load-staging contracts before the next bounded change.
 
 ## Open limits
 

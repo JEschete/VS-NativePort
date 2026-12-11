@@ -137,10 +137,19 @@ refuse before actor allocation. Queue failure, cancellation and failed installat
 use the same owned-part cleanup as other room enemies.
 
 Non-catalog compatibility templates still explicitly select the old ZUD path;
-failed native loading never selects it. Scripted model loads, preview paths,
+failed native loading never selects it. Scripted model loads, other preview paths,
 shared animation sets and material/overlay work remain separate adoption gates.
 This production producer handoff does not complete the shared inspector,
 authoring, reference-pose or lighting acceptance of #203-#207.
+
+The encyclopedia preview also resolves typed archetype parts and its historical
+companion selection before submitting owned requests
+([#203](https://github.com/JEschete/VS-NativePort/issues/203)). It allocates only
+the model-record buffer, retains definitions through ticket completion or
+cancellation, and never falls back to raw reads on native resolution failure.
+Room and preview producers share `LoadCharacterTextureDefinition` for borrowed
+textures. The explicit byte-source preview host remains for compatibility
+ownership tests; the production host does not select it.
 
 ## Owned live weapon geometry
 
@@ -168,6 +177,6 @@ instance's references. Session reset invalidates old resource-release callbacks.
 Empty geometry still releases its texture, rather than using bone count as its
 ownership test.
 
-Room equipment also uses the typed path above. Other ZUD-derived byte-parser
+Room and encyclopedia equipment also use the typed path above. Other ZUD-derived byte-parser
 requests, semantic production identities and controller-driven native enemy edits
 remain separate work; this does not retire their compatibility bridges.
