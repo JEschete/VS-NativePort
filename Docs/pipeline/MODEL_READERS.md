@@ -112,12 +112,27 @@ at the end. Legacy import/reconstruction still uses explicit source stride table
 including the additional skip for ignored-long events. There is no default table
 or runtime raw-data read hidden behind native validation.
 It retains the current typed field domains but imposes no serialized motion
-offset or container size. Map entries must name actual clips. The two historical
-ESQ entries whose maps name headers beyond the declared clips remain a
-[shared-set adoption blocker](https://github.com/JEschete/VS-NativePort/issues/206#issuecomment-7630214886).
-Their actual selection/header behavior must be established before native
-migration; the existing offline codec and its original mappings are unchanged.
+offset or container size. A numeric map entry must name an actual clip.
+`SeqUnavailable` explicitly retains an imported out-of-declaration source
+number as provenance, distinct from an intentional no-clip slot. It does not
+authorize playback: `ResolveSeqMapping` reports an error when selected, and live
+native lookup retains the native owner rather than falling back to packed bytes.
+Offline reconstruction restores the original map value. The original unused
+shared-set mappings and their consumers are tracked in
+[#602](https://github.com/JEschete/VS-NativePort/issues/602).
+If an authored bank grows until that source number overlaps a real clip, its
+native unavailable state remains valid, but offline encoding refuses the lossy
+representation rather than turning provenance into a playable reference.
 Archetype assembly uses this validator for inline and referenced banks.
+
+### Shared-set source mapping upgrade
+
+The version 2 to 3 shared-set upgrade retains other authored values. Before
+marking an out-of-declaration mapping unavailable, it verifies the original
+source hash and matches its selector, animation index and source clip. An
+authored missing reference that is not an original alias is refused, not repaired.
+Each file is replaced atomically; the converter version is published last so an
+interrupted run resumes. A second run leaves current files unchanged.
 
 ## Open adoption limits
 

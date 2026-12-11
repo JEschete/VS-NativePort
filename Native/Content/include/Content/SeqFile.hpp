@@ -157,12 +157,20 @@ struct SeqClip {
   bool operator==(const SeqClip&) const = default;
 };
 
+// An imported map entry that points beyond the declared clip headers.
+// The source number is retained for offline reconstruction, never playback.
+struct SeqUnavailable {
+  std::uint8_t source_clip = 0;
+
+  bool operator==(const SeqUnavailable&) const = default;
+};
+
+using SeqMapping = std::variant<std::optional<std::uint8_t>, SeqUnavailable>;
+
 struct SeqBank {
   std::vector<SeqClip> clips;
-  // Animation index to clip. The game reads the header of any clip number
-  // whose header lies inside the bank, so a number past the last clip reads
-  // the bytes after the headers as one (two original ESQ entries).
-  std::vector<std::optional<std::uint8_t>> map;
+  // Animation index to a clip, no clip, or an explicitly unavailable import.
+  std::vector<SeqMapping> map;
   std::vector<SeqElement> motion;
 
   bool operator==(const SeqBank&) const = default;
@@ -177,10 +185,15 @@ struct SeqFile {
 
 // Validate typed references, tracks, events and playback reach without
 // serializing or imposing legacy byte offsets/capacities. Map entries must
-// name actual clips, not headers interpreted from legacy padding.
+// name actual clips or explicitly unavailable imports, never interpret bytes
+// after the declared headers as playable clips.
 // Event operands follow SeqEventForms; ignored bytes are retained, not read.
 [[nodiscard]] std::expected<void, std::string> ValidateSeqBank(
     const SeqBank& bank, std::size_t bones);
+
+// Unavailable imports are errors, distinct from an intentional no-clip slot.
+[[nodiscard]] std::expected<std::optional<std::uint8_t>, std::string>
+ResolveSeqMapping(const SeqBank& bank, std::size_t animation);
 
 // Decodes a bank for `bones` bones. `event_lengths` is the game's event stride
 // table (kSeqEventLengthsAt in BATTLE.PRG).

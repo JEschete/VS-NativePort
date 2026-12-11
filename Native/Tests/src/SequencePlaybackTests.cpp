@@ -543,6 +543,25 @@ TEST_CASE("Native special animation maps are not narrowed to a byte count",
   CHECK(world.actor.shared_sequences[3] == nullptr);
 }
 
+TEST_CASE("Live native unavailable mappings refuse selection without fallback",
+          "[sequence][native-sequence][native-sequence-live][esq]") {
+  LiveNativeWorld world;
+  auto bank = LiveNativeBank();
+  bank.map.emplace_back(VS::Content::SeqUnavailable{.source_clip = 1});
+  const auto definition =
+      std::make_shared<const VS::Content::SeqBank>(std::move(bank));
+  world.Bind(definition);
+  const auto refused = VS::Actors::LookupLiveActorAnimation(world.actor, 101);
+  CHECK_FALSE(refused.has_entry);
+  CHECK(refused.length == 0);
+  CHECK(refused.native_bank == definition);
+  CHECK(VS::Actors::PlayLiveActorAnimation(LiveNativeWorld::kSlot, 101, 0, 0) ==
+        -1);
+  CHECK(world.State().pose.bank == definition);
+  CHECK(world.actor.pose.bone_keys[kRootPoseKey].vx == 2);
+  CHECK(VS::Actors::LookupLiveActorAnimation(world.actor, 100).has_entry);
+}
+
 TEST_CASE("Native pose snapshots outlive replacement and release on reset",
           "[sequence][native-sequence][native-sequence-live]") {
   LiveNativeWorld world;

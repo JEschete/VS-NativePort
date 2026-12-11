@@ -44,8 +44,21 @@
         "clips": { "type": "array", "items": { "$ref": "#/$defs/clip" } },
         "map": {
           "type": "array",
-          "description": "Animation index to clip number, or null where the index plays nothing.",
-          "items": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/clipNumber" }] }
+          "description": "Animation index to a clip, intentional no-clip slot, or unavailable import. Unavailable source clip numbers are provenance only; native selection reports an error.",
+          "items": {
+            "oneOf": [
+              { "type": "null" },
+              { "$ref": "#/$defs/clipNumber" },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["unavailable_source_clip"],
+                "properties": {
+                  "unavailable_source_clip": { "$ref": "#/$defs/clipNumber" }
+                }
+              }
+            ]
+          }
         },
         "motion": {
           "type": "array",

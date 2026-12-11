@@ -273,7 +273,9 @@ void UpdateRunAnimation(AnimationControlHost& host, AnimationActor& actor,
     }
     next = kRunTurnAnimation;
   }
-  if (!host.FindAnimationHeader(actor, next).has_entry) {
+  const auto found = host.FindAnimationHeader(actor, next);
+  if (found.refused) return;
+  if (!found.has_entry) {
     next = kNeutralAnimation;
   }
   PlayActorAnimation(host, actor.motion.slot, next, kRunBlend);
@@ -876,6 +878,7 @@ int PlayActorAnimation(AnimationControlHost& host, int actor_id, int animation,
   AnimationLookup found = host.FindAnimationHeader(*actor, animation);
   while ((found.bank == SequenceHandle::kNone && !found.native_bank) ||
          !found.has_entry) {
+    if (found.refused) return -1;
     motion.is_running = false;
     if (animation == 0) return 0;
     animation = 0;

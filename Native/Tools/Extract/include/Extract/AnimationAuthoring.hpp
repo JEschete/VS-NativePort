@@ -57,7 +57,8 @@ struct AnimationAuthoringReport {
 };
 
 // Rewrites the animation event scripts of existing character model, animation
-// set and archetype outputs in their named form (Content/SeqEventForms.hpp)
+// set and archetype outputs in their named form (Content/SeqEventForms.hpp),
+// and identifies unavailable set mappings against their hash-verified source,
 // without reconverting source assets or replacing authored values. Each
 // event is checked to read back as the same bytes; the converter versions are
 // published last, and a file whose documents are already current is left as

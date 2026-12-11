@@ -66,7 +66,16 @@ AnimationLookup LookupLiveActorAnimation(const ActorRecord& actor,
                      animation);
         return {};
       }
-      const auto clip = bank->map[index];
+      const auto mapping = Content::ResolveSeqMapping(*bank, index);
+      if (!mapping) {
+        Core::Errorf("actors.sequence", "native animation %d refused: %s",
+                     animation, mapping.error().c_str());
+        lastResolvedSequenceIndex = std::bit_cast<char>(std::uint8_t{kNoClip});
+        return {.resolved_set = kNoClip,
+                .native_bank = std::move(bank),
+                .refused = true};
+      }
+      const auto clip = *mapping;
       lastResolvedSequenceIndex = std::bit_cast<char>(clip.value_or(kNoClip));
       const auto length = clip ? bank->clips[*clip].length : 0;
       return {.has_entry = clip.has_value(),

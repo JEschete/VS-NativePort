@@ -16,7 +16,8 @@
 //                 flags, events (null or a motion element), root, travel (null
 //                 or a vector track), rotations (one per bone) and scales (null
 //                 or one per bone)
-//   bank.map      animation index to clip number, or null
+//   bank.map      animation index to a clip number, null, or an object naming
+//                 an unavailable_source_clip (import provenance, not playback)
 //   bank.motion   the element pool in layout order: a track is an object with
 //                 an optional initial key ("vector", "raw_scale" or
 //                 "packed_scale", three numbers), its "commands" as one flat

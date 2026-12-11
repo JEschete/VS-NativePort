@@ -428,16 +428,27 @@ Result<SeqClip> ClipOf(const Json& json, const std::string& where) {
   return clip;
 }
 
-Result<std::vector<std::optional<std::uint8_t>>> MapOf(
-    const JsonMembers& members) {
+Result<std::vector<SeqMapping>> MapOf(const JsonMembers& members) {
   auto list = ArrayMember(members, "map");
   if (!list) return std::unexpected(list.error());
-  std::vector<std::optional<std::uint8_t>> map;
+  std::vector<SeqMapping> map;
   const std::string where = members.Where("map");
   for (std::size_t index = 0; index < (*list)->size(); ++index) {
     const Json& entry = (**list)[index];
     if (entry.is_null()) {
       map.emplace_back();
+      continue;
+    }
+    if (entry.is_object()) {
+      const JsonMembers unavailable(entry, At(where, index));
+      if (auto only = unavailable.Only({"unavailable_source_clip"}); !only) {
+        return std::unexpected(only.error());
+      }
+      auto source =
+          unavailable.Integer("unavailable_source_clip", 0, kClipNumberMax);
+      if (!source) return std::unexpected(source.error());
+      map.emplace_back(
+          SeqUnavailable{.source_clip = static_cast<std::uint8_t>(*source)});
       continue;
     }
     auto clip = NumberIn(entry, {0, kClipNumberMax}, where, index);
@@ -478,8 +489,13 @@ JsonDocument SeqBankJson(const SeqBank& bank) {
   Json clips = Json::array();
   for (const SeqClip& clip : bank.clips) clips.push_back(ClipJson(clip));
   Json map = Json::array();
-  for (const std::optional<std::uint8_t>& clip : bank.map) {
-    map.push_back(OptionalJson(clip));
+  for (const SeqMapping& mapping : bank.map) {
+    if (const auto* unavailable = std::get_if<SeqUnavailable>(&mapping)) {
+      map.push_back({{"unavailable_source_clip", unavailable->source_clip}});
+    } else {
+      map.push_back(
+          OptionalJson(std::get<std::optional<std::uint8_t>>(mapping)));
+    }
   }
   Json motion = Json::array();
   for (const SeqElement& element : bank.motion) {

@@ -111,6 +111,8 @@ struct AnimationLookup {
   std::int16_t length = 0;
   std::uint8_t resolved_set = 0;
   std::shared_ptr<const Content::SeqBank> native_bank{};
+  // Invalid definitions are not ordinary missing clips eligible for fallback.
+  bool refused = false;
 };
 
 struct AnimationGimmick {

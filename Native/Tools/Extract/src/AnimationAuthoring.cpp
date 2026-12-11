@@ -1,5 +1,6 @@
 #include "Extract/AnimationAuthoring.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -50,6 +51,9 @@ constexpr std::array kConverters{
                 .to = Content::kSeqAnimationConverterVersion},
     VersionStep{.name = Content::kEsqAnimationSetConverterName,
                 .from = 1,
+                .to = Content::kEsqAnimationSetConverterVersion},
+    VersionStep{.name = Content::kEsqAnimationSetConverterName,
+                .from = 2,
                 .to = Content::kEsqAnimationSetConverterVersion},
     VersionStep{.name = Content::kZudArchetypeConverterName,
                 .from = 1,
@@ -105,9 +109,71 @@ Result<Content::SeqEvent> LegacyEventOf(const Json& json,
   return event;
 }
 
+Result<Content::EsqFile> ImportedSet(const fs::path& root,
+                                     const Content::AnimationSetDocument& set) {
+  auto source = ReadSource(root, set.source);
+  if (!source) return std::unexpected(source.error());
+  if (HashOf(*source) != set.source_sha256) {
+    return std::unexpected(set.source + ": source hash changed during upgrade");
+  }
+  auto program = ReadSource(root, "BATTLE/BATTLE.PRG");
+  if (!program) return std::unexpected(program.error());
+  constexpr auto kEnd =
+      Content::kSeqEventLengthsAt + Content::kSeqEventLengthCount;
+  if (program->bytes.size() < kEnd) {
+    return std::unexpected("BATTLE/BATTLE.PRG is shorter than its event table");
+  }
+  std::array<std::uint8_t, Content::kSeqEventLengthCount> lengths{};
+  const auto table = std::span(program->bytes)
+                         .subspan(Content::kSeqEventLengthsAt, lengths.size());
+  std::ranges::transform(table, lengths.begin(), [](std::byte byte) {
+    return std::to_integer<std::uint8_t>(byte);
+  });
+  return Content::DecodeEsqFile(source->bytes, lengths);
+}
+
+Result<void> UpgradeSetMappings(const fs::path& root, Json& json,
+                                const std::string& where) {
+  auto set = Content::AnimationSetOf(json, where);
+  if (!set) return std::unexpected(set.error());
+  std::optional<Content::EsqFile> original;
+  for (std::size_t index = 0; index < set->file.entries.size(); ++index) {
+    const auto& entry = set->file.entries[index];
+    const auto& bank = entry.animation.bank;
+    for (std::size_t animation = 0; animation < bank.map.size(); ++animation) {
+      const auto* clip =
+          std::get_if<std::optional<std::uint8_t>>(&bank.map[animation]);
+      if (clip == nullptr || !*clip || **clip < bank.clips.size()) continue;
+      if (!original) {
+        auto imported = ImportedSet(root, *set);
+        if (!imported) return std::unexpected(imported.error());
+        original = std::move(*imported);
+      }
+      const auto source = std::ranges::find(original->entries, entry.selector,
+                                            &Content::EsqEntry::selector);
+      const Content::SeqUnavailable* unavailable = nullptr;
+      if (source != original->entries.end() &&
+          animation < source->animation.bank.map.size()) {
+        unavailable = std::get_if<Content::SeqUnavailable>(
+            &source->animation.bank.map[animation]);
+      }
+      if (unavailable == nullptr || unavailable->source_clip != **clip) {
+        return std::unexpected(std::format(
+            "{}.entries[{}].bank.map[{}] names missing clip {}, not an "
+            "original unavailable mapping",
+            where, index, animation, **clip));
+      }
+      json["entries"][index]["bank"]["map"][animation] = {
+          {"unavailable_source_clip", **clip}};
+    }
+  }
+  return {};
+}
+
 class Upgrader {
  public:
-  explicit Upgrader(AnimationAuthoringReport& report) : report_(report) {}
+  Upgrader(const fs::path& root, AnimationAuthoringReport& report)
+      : root_(root), report_(report) {}
 
   // Moves every document under `node` still at its previous version to the
   // current one, naming the events of those documents' scripts.
@@ -121,7 +187,8 @@ class Upgrader {
       return {};
     }
     if (!node.is_object()) return {};
-    auto current = DocumentVersion(node, where);
+    bool upgrade_set = false;
+    auto current = DocumentVersion(node, where, upgrade_set);
     if (!current) return std::unexpected(current.error());
     if (*current) converting = !**current;
     for (auto member = node.begin(); member != node.end(); ++member) {
@@ -134,7 +201,8 @@ class Upgrader {
         return walked;
       }
     }
-    return {};
+    return upgrade_set ? UpgradeSetMappings(root_, node, where)
+                       : Result<void>{};
   }
 
  private:
@@ -142,7 +210,8 @@ class Upgrader {
   // when it is no document this migration knows; a previous version moves to
   // the current one.
   Result<std::optional<bool>> DocumentVersion(Json& node,
-                                              const std::string& where) {
+                                              const std::string& where,
+                                              bool& upgrade_set) {
     const auto schema = node.find("schema");
     if (schema == node.end() || !schema->is_string()) return std::nullopt;
     const VersionStep* step =
@@ -153,6 +222,12 @@ class Upgrader {
         version == node.end() ? std::nullopt
                               : Content::JsonWholeNumber(*version);
     if (number == step->to) return true;
+    upgrade_set = step->name == Content::kAnimationSetSchema;
+    if (upgrade_set && number == 2) {
+      *version = step->to;
+      ++report_.documents;
+      return true;
+    }
     if (number != step->from) {
       return std::unexpected(
           std::format("{}.schema_version must be {} or {} for {}", where,
@@ -181,6 +256,7 @@ class Upgrader {
     return {};
   }
 
+  const fs::path& root_;
   AnimationAuthoringReport& report_;
 };
 
@@ -292,7 +368,7 @@ std::expected<AnimationAuthoringReport, std::string> UpgradeAnimationAuthoring(
       root, kConverters, IsJsonFile,
       [&](const std::string& file, Json& json) -> Result<bool> {
         const std::size_t before = report.documents;
-        Upgrader upgrader(report);
+        Upgrader upgrader(root, report);
         if (auto walked = upgrader.Walk(json, false, file); !walked) {
           return std::unexpected(walked.error());
         }

@@ -20,14 +20,16 @@
 //                (ActorAnimation.hpp)
 // The reader checks each value's type and range and names the member at
 // fault, and refuses a selector an earlier entry already has (the game would
-// never reach the later one); EncodeEsqFile checks the banks.
+// never reach the later one). Unavailable source mappings are explicit
+// provenance, not native clip references. Native banks use ValidateSeqBank;
+// offline reconstruction uses EncodeEsqFile.
 namespace VS::Content {
 
 inline constexpr std::string_view kAnimationSetSchema = "vs.animation-set";
-inline constexpr std::uint32_t kAnimationSetSchemaVersion = 2;
+inline constexpr std::uint32_t kAnimationSetSchemaVersion = 3;
 // The esq-json converter writes each OBJ\E*.ESQ as <directory>/<STEM>.json.
 inline constexpr std::string_view kEsqAnimationSetConverterName = "esq-json";
-inline constexpr std::uint32_t kEsqAnimationSetConverterVersion = 2;
+inline constexpr std::uint32_t kEsqAnimationSetConverterVersion = 3;
 inline constexpr auto kAnimationSetDirectory = "models/animation-sets";
 
 // One animation set and where it came from.

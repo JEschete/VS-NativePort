@@ -145,6 +145,7 @@ class FakeAnimationHost final : public actors::AnimationControlHost {
   std::set<int> cannot_unwind;
   // The animations the actor's banks lack.
   std::set<int> missing;
+  std::set<int> refused;
   SoundPanVolume pan_volume{};
   std::vector<ActorAssetRequest> requests;
   Calls calls;
@@ -239,9 +240,11 @@ class FakeAnimationHost final : public actors::AnimationControlHost {
                                       int animation) override {
     Record("find", animation);
     return {.bank = kFoundBank,
-            .has_entry = !missing.contains(animation),
+            .has_entry =
+                !missing.contains(animation) && !refused.contains(animation),
             .length = kLength,
-            .resolved_set = static_cast<std::uint8_t>(animation)};
+            .resolved_set = static_cast<std::uint8_t>(animation),
+            .refused = refused.contains(animation)};
   }
   bool CanUnwindBoundAnimation(AnimationActor& actor) override {
     Record("can unwind", actor.motion.slot);
@@ -574,6 +577,23 @@ TEST_CASE("Animation starts keep the pose when animation 0 is missing too",
   CHECK(actors::PlayActorAnimation(host, kActor, kMissing, kBlend) == 0);
   CHECK(actor.animation_id == kWalk);
   CHECK(host.Count("initialize") == 0);
+}
+
+TEST_CASE("Animation starts distinguish refused definitions from missing clips",
+          "[actors][actors-animation-control][esq]") {
+  constexpr int kRequested = 0x30;
+  FakeAnimationHost host;
+  AnimationActor& actor = host.Add(kActor);
+  actor.animation_id = kWalk;
+  SECTION("requested definition is refused") { host.refused = {kRequested}; }
+  SECTION("ordinary fallback encounters a refused definition") {
+    host.missing = {kRequested};
+    host.refused = {0};
+  }
+  CHECK(actors::PlayActorAnimation(host, kActor, kRequested, kBlend) == -1);
+  CHECK(actor.animation_id == kWalk);
+  CHECK(host.Count("initialize") == 0);
+  CHECK(host.Called("find 0") == host.missing.contains(kRequested));
 }
 
 TEST_CASE("Animation starts initialize only changed poses or event poses",
@@ -1259,6 +1279,18 @@ TEST_CASE("Locomotion strides into fast moves or queues the next stride",
   CHECK(actor.queued_animation == kRun);
 }
 
+TEST_CASE("Run animation refusal does not select a neutral fallback",
+          "[actors][actors-animation-control][esq]") {
+  FakeAnimationHost host;
+  AnimationActor& actor = host.Add(kActor);
+  actor.motion.is_running = true;
+  actor.animation_id = kRun;
+  host.refused = {kRunStraight};
+  actors::UpdateActorLocomotionAnimation(host, actor, kRunSpeed);
+  CHECK(actor.animation_id == kRun);
+  CHECK(host.Count("find") == 1);
+  CHECK(host.Count("initialize") == 0);
+}
 TEST_CASE("Locomotion strides walks by heading",
           "[actors][actors-animation-control]") {
   FakeAnimationHost host;

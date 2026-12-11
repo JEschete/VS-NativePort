@@ -260,9 +260,9 @@ TEST_CASE("SEQ banks keep the original ESQ quirks the game tolerates",
   CheckContains(DecodeError(reached),
                 "has no terminator and its commands end at frame 3 of 4");
   content::SeqBank past_headers = SampleBank();
-  past_headers.map.at(1) = 3;
+  past_headers.map.at(1) = content::SeqUnavailable{.source_clip = 3};
   CheckDecodesAs(Encoded(past_headers), past_headers);
-  past_headers.map.at(1) = 9;
+  past_headers.map.at(1) = content::SeqUnavailable{.source_clip = 9};
   CheckContains(EncodeError(past_headers),
                 "the map names clip 9 of 3, whose header would end past the");
 }
@@ -280,6 +280,61 @@ TEST_CASE("Decoded SEQ tracks grow and shrink without breaking references",
   INFO(ErrorOf(decoded));
   REQUIRE(decoded.has_value());
   CHECK(*decoded == edited);
+}
+
+TEST_CASE("Unavailable imported mappings preserve provenance without playing",
+          "[content-models][seq][esq][native-seq-validation]") {
+  auto bank = SampleBank();
+  CHECK(VS::test_support::Required(content::ResolveSeqMapping(bank, 1)) ==
+        std::optional<std::uint8_t>{});
+  bank.map.at(1) = content::SeqUnavailable{.source_clip = 3};
+  CHECK(content::ValidateSeqBank(bank, kSampleBones).has_value());
+  CheckContains(
+      ErrorOf(content::ResolveSeqMapping(bank, 1)),
+      "map entry 1 is unavailable (source clip 3 is not a declared clip)");
+  CHECK(VS::test_support::Required(content::ResolveSeqMapping(bank, 0)) ==
+        std::optional<std::uint8_t>{0});
+  CheckContains(ErrorOf(content::ResolveSeqMapping(bank, bank.map.size())),
+                "map entry 4 is outside 4 entries");
+  CHECK(content::SeqBankOf(content::SeqBankJson(bank), "bank") == bank);
+  CheckDecodesAs(Encoded(bank), bank);
+}
+
+TEST_CASE("Unavailable imported mappings reject invalid source metadata",
+          "[content-models][seq][esq][native-seq-validation]") {
+  using content::JsonDocument;
+  auto bank = SampleBank();
+  bank.map.at(1) = content::SeqUnavailable{.source_clip = 255};
+  CheckContains(ErrorOf(content::ValidateSeqBank(bank, kSampleBones)),
+                "an unavailable source clip cannot be 255");
+  CheckContains(EncodeError(bank), "an unavailable source clip cannot be 255");
+  for (const JsonDocument& invalid :
+       {JsonDocument{{"unavailable_source_clip", 255}},
+        JsonDocument{{"unavailable_source_clip", -1}},
+        JsonDocument{{"unavailable_source_clip", nullptr}},
+        JsonDocument{{"unavailable_source_clip", 3}, {"clip", 0}},
+        JsonDocument::object()}) {
+    auto json = content::SeqBankJson(SampleBank());
+    json["map"][1] = invalid;
+    CHECK_FALSE(content::SeqBankOf(json, "bank").has_value());
+  }
+}
+
+TEST_CASE("Offline encoding does not change unavailable mapping semantics",
+          "[content-models][seq][esq][native-seq-validation]") {
+  auto bank = SampleBank();
+  SECTION("missing clip cannot become unavailable during encoding") {
+    bank.map.at(1) = 3;
+    CHECK_FALSE(content::ValidateSeqBank(bank, kSampleBones).has_value());
+  }
+  SECTION("source provenance cannot become a newly authored clip") {
+    bank.map.at(1) = content::SeqUnavailable{.source_clip = 3};
+    const auto added = bank.clips.front();
+    bank.clips.push_back(added);
+    CHECK(content::ValidateSeqBank(bank, kSampleBones).has_value());
+  }
+  CHECK_FALSE(
+      content::EncodeSeqBank(bank, kSampleBones, TestLengths()).has_value());
 }
 
 TEST_CASE("SEQ files carry the map length, bones and rounded size",
@@ -1192,6 +1247,110 @@ content::AnimationSetDocument SampleSetDocument() {
           .file = SampleSet()};
 }
 
+constexpr std::string_view kAliasSetFile = "models/animation-sets/SAMPLE.json";
+
+VS::Extract::SourceFile AliasSetSource() {
+  auto set = SampleSet();
+  set.entries.front().animation.bank.map[1] =
+      content::SeqUnavailable{.source_clip = 3};
+  return {.path = "OBJ/SAMPLE.ESQ", .bytes = EncodedSet(set)};
+}
+
+VS::Extract::SourceFile SetEventProgram() {
+  Bytes bytes(content::kSeqEventLengthsAt + content::kSeqEventLengthCount);
+  const auto lengths = TestLengths();
+  for (std::size_t index = 0; index < lengths.size(); ++index) {
+    bytes[content::kSeqEventLengthsAt + index] = std::byte{lengths[index]};
+  }
+  return {.path = "BATTLE/BATTLE.PRG", .bytes = std::move(bytes)};
+}
+
+content::JsonDocument PreviousAliasSet(const VS::Extract::SourceFile& source) {
+  auto document = SampleSetDocument();
+  document.source_sha256 = VS::Extract::HashOf(source);
+  auto json = content::AnimationSetJson(document);
+  json["schema_version"] = 2;
+  json["entries"][0]["bank"]["map"][1] = 3;
+  json["display_name"] = "Authored set";
+  json["entries"][0]["bank"]["clips"][0]["length"] = 19;
+  return json;
+}
+
+void WritePreviousAliasSet(const fs::path& root,
+                           const content::JsonDocument& json) {
+  const auto text = content::FormatJsonText(json);
+  const std::array outputs{VS::Extract::OutputBytes{
+      .name = kAliasSetFile, .bytes = std::as_bytes(std::span(text))}};
+  REQUIRE(VS::Extract::WriteOutputFiles(root, outputs));
+  content::ConversionManifest manifest;
+  manifest.converters = {
+      {std::string(content::kEsqAnimationSetConverterName), 2}};
+  manifest.outputs = {
+      {.id = "animation-set.sample",
+       .source = "OBJ/SAMPLE.ESQ",
+       .source_sha256 = json["source_sha256"].get<std::string>(),
+       .converter = std::string(content::kEsqAnimationSetConverterName),
+       .files = {std::string(kAliasSetFile)},
+       .dependencies = {},
+       .note = {},
+       .alias_of = {}}};
+  REQUIRE(VS::Extract::WriteConversionManifest(root, manifest));
+}
+
+TEST_CASE(
+    "Shared-set authoring upgrades only proven aliases and preserves edits",
+    "[content-models][esq][seq]") {
+  const auto source = AliasSetSource();
+  const VS::test_support::ModelRoot root({source, SetEventProgram()});
+  auto expected = PreviousAliasSet(source);
+  WritePreviousAliasSet(root.Root(), expected);
+  const auto report = VS::test_support::Required(
+      VS::Extract::UpgradeAnimationAuthoring(root.Root()));
+  CHECK(report.documents == 1);
+  CHECK(report.events == 0);
+  CHECK(report.written == 2);
+  expected["schema_version"] = content::kAnimationSetSchemaVersion;
+  expected["entries"][0]["bank"]["map"][1] = {{"unavailable_source_clip", 3}};
+  const auto path = root.Root() / kAliasSetFile;
+  const auto upgraded = VS::test_support::Required(
+      content::ParseJsonText(ReadModel(path), kAliasSetFile));
+  CHECK(upgraded == expected);
+  const auto first = ReadModel(path);
+  CHECK(VS::test_support::Required(
+            VS::Extract::UpgradeAnimationAuthoring(root.Root()))
+            .written == 0);
+  CHECK(ReadModel(path) == first);
+}
+
+TEST_CASE("Shared-set upgrades refuse unproven aliases without publishing",
+          "[content-models][esq][seq]") {
+  const auto source = AliasSetSource();
+  auto program = SetEventProgram();
+  auto json = PreviousAliasSet(source);
+  std::string_view error = "not an original unavailable mapping";
+  SECTION("different source number") {
+    json["entries"][0]["bank"]["map"][1] = 4;
+  }
+  SECTION("new missing reference") { json["entries"][0]["bank"]["map"][0] = 3; }
+  SECTION("changed source hash") {
+    json["source_sha256"] = std::string(64, 'b');
+    error = "source hash changed during upgrade";
+  }
+  SECTION("truncated event table") {
+    program.bytes.clear();
+    error = "shorter than its event table";
+  }
+  const VS::test_support::ModelRoot root({source, program});
+  WritePreviousAliasSet(root.Root(), json);
+  const auto path = root.Root() / kAliasSetFile;
+  const auto before = ReadModel(path);
+  const auto manifest = ReadModel(root.Root() / "manifest.json");
+  CheckContains(ErrorOf(VS::Extract::UpgradeAnimationAuthoring(root.Root())),
+                error);
+  CHECK(ReadModel(path) == before);
+  CHECK(ReadModel(root.Root() / "manifest.json") == manifest);
+}
+
 TEST_CASE("The animation-set form writes and reads the sample set",
           "[content-models][esq]") {
   const content::AnimationSetDocument document = SampleSetDocument();
@@ -1214,9 +1373,9 @@ TEST_CASE("The animation-set reader names the member at fault",
   };
   const std::vector<Edit> edits{
       {"/schema", "vs.actor-animation",
-       "s is vs.actor-animation version 2; this build reads "
-       "vs.animation-set version 2"},
-      {"/schema_version", 3, "s is vs.animation-set version 3; this build"},
+       "s is vs.actor-animation version 3; this build reads "
+       "vs.animation-set version 3"},
+      {"/schema_version", 4, "s is vs.animation-set version 4; this build"},
       {"/source_sha256", "ABC", "s.source_sha256 must be a lowercase SHA-256"},
       {"/extra", 1, "s has an unknown member"},
       {"/entries", "x", "s.entries must be an array of at most 15 entries"},
@@ -1250,9 +1409,14 @@ void CountSetEntry(const content::EsqEntry& entry, Tallies& tallies) {
   ++tallies["entries"];
   if (entry.texture_row) ++tallies["texture rows"];
   const content::SeqBank& bank = entry.animation.bank;
-  for (const auto& clip : bank.map) {
-    if (clip && *clip >= bank.clips.size()) ++tallies["clips past headers"];
+  for (const auto& mapping : bank.map) {
+    if (std::holds_alternative<content::SeqUnavailable>(mapping)) {
+      ++tallies["clips past headers"];
+    }
   }
+  const auto valid = content::ValidateSeqBank(bank, entry.animation.bones);
+  INFO(ErrorOf(valid));
+  CHECK(valid.has_value());
   Count(bank, tallies);
 }
 

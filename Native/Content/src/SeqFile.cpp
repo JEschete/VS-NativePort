@@ -136,6 +136,20 @@ bool HeaderInBank(std::size_t clip, std::size_t bones, std::size_t bank_bytes) {
   return kBankHeaderBytes + (clip + 1) * ClipHeaderBytes(bones) <= bank_bytes;
 }
 
+Status CheckMappings(const SeqBank& bank) {
+  for (std::size_t index = 0; index < bank.map.size(); ++index) {
+    if (const auto* unavailable =
+            std::get_if<SeqUnavailable>(&bank.map[index])) {
+      if (unavailable->source_clip == kNoClip) {
+        return std::unexpected("an unavailable source clip cannot be 255");
+      }
+    } else if (auto mapping = ResolveSeqMapping(bank, index); !mapping) {
+      return std::unexpected(mapping.error());
+    }
+  }
+  return {};
+}
+
 class Writer {
  public:
   void PutByte(std::uint8_t value) { bytes_.push_back(std::byte{value}); }
@@ -634,7 +648,7 @@ class Decoder {
   std::size_t report_base_;
   std::size_t motion_at_ = 0;
   Bytes motion_;
-  std::vector<std::optional<std::uint8_t>> map_;
+  std::vector<SeqMapping> map_;
   std::vector<RawClip> clips_;
   std::map<std::size_t, Kind> hard_;
   std::set<std::size_t> cursors_;
@@ -693,6 +707,8 @@ Status Decoder::ReadMap(std::size_t map_at, std::size_t clips) {
       return FailAt(at, std::format("the map names clip {} of {}, whose header "
                                     "would end past the {}-byte bank",
                                     clip, clips, bank_.size()));
+    } else if (clip >= clips) {
+      map_.emplace_back(SeqUnavailable{.source_clip = clip});
     } else {
       map_.emplace_back(clip);
     }
@@ -1557,6 +1573,9 @@ Result<std::vector<std::byte>> Encoder::Run() {
   if (auto clips = BankValidator(bank_, bones_).CheckClips(); !clips) {
     return std::unexpected(clips.error());
   }
+  if (auto mappings = CheckMappings(bank_); !mappings) {
+    return std::unexpected(mappings.error());
+  }
   for (std::size_t element = 0; element < bank_.motion.size(); ++element) {
     if (auto placed = Place(element); !placed) {
       return std::unexpected(placed.error());
@@ -1572,11 +1591,25 @@ Result<std::vector<std::byte>> Encoder::Run() {
       return std::unexpected(std::format("clip {}: {}", index, clip.error()));
     }
   }
-  for (const auto& clip : bank_.map) {
-    out.PutByte(clip.value_or(kNoClip));
+  for (const auto& mapping : bank_.map) {
+    if (const auto* unavailable = std::get_if<SeqUnavailable>(&mapping)) {
+      if (unavailable->source_clip < bank_.clips.size()) {
+        return std::unexpected(std::format(
+            "unavailable source clip {} overlaps the {} declared clips",
+            unavailable->source_clip, bank_.clips.size()));
+      }
+      out.PutByte(unavailable->source_clip);
+    } else {
+      out.PutByte(
+          std::get<std::optional<std::uint8_t>>(mapping).value_or(kNoClip));
+    }
   }
   out.Append(motion_.View());
-  for (const auto& clip : bank_.map) {
+  for (const auto& mapping : bank_.map) {
+    const auto clip =
+        std::holds_alternative<SeqUnavailable>(mapping)
+            ? std::optional{std::get<SeqUnavailable>(mapping).source_clip}
+            : std::get<std::optional<std::uint8_t>>(mapping);
     if (clip && !HeaderInBank(*clip, bones_, out.Size())) {
       return std::unexpected(
           std::format("the map names clip {} of {}, whose header would end "
@@ -1615,13 +1648,27 @@ std::expected<void, std::string> ValidateSeqBank(const SeqBank& bank,
   if (auto motion = CheckNativeMotion(bank); !motion) {
     return motion;
   }
-  for (std::size_t index = 0; index < bank.map.size(); ++index) {
-    if (bank.map[index] && *bank.map[index] >= bank.clips.size()) {
-      return std::unexpected(std::format("map entry {} names missing clip {}",
-                                         index, *bank.map[index]));
-    }
+  return CheckMappings(bank);
+}
+
+std::expected<std::optional<std::uint8_t>, std::string> ResolveSeqMapping(
+    const SeqBank& bank, std::size_t animation) {
+  if (animation >= bank.map.size()) {
+    return std::unexpected(std::format("map entry {} is outside {} entries",
+                                       animation, bank.map.size()));
   }
-  return {};
+  if (const auto* unavailable =
+          std::get_if<SeqUnavailable>(&bank.map[animation])) {
+    return std::unexpected(std::format(
+        "map entry {} is unavailable (source clip {} is not a declared clip)",
+        animation, unavailable->source_clip));
+  }
+  const auto clip = std::get<std::optional<std::uint8_t>>(bank.map[animation]);
+  if (clip && *clip >= bank.clips.size()) {
+    return std::unexpected(
+        std::format("map entry {} names missing clip {}", animation, *clip));
+  }
+  return clip;
 }
 
 std::expected<SeqBank, std::string> DecodeSeqBank(

@@ -3370,7 +3370,9 @@ TEST_CASE("Typed named banks exceed legacy map and motion-offset capacities",
   REQUIRE_FALSE(legacy.has_value());
   CHECK(legacy.error().contains(large_map ? "300 entries" : "motion offset"));
   CheckNamedBankRejectsMissingClip(root, store, expected);
-  CHECK(animation->animation.file.bank.map.front() == 0);
+  CHECK(VS::test_support::Required(
+            content::ResolveSeqMapping(animation->animation.file.bank, 0)) ==
+        std::optional<std::uint8_t>{0});
 }
 
 TEST_CASE("Typed archetypes read native banks beyond legacy motion offsets",
