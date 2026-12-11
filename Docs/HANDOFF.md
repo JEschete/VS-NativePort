@@ -2,7 +2,7 @@
 
 ## Current state
 
-Branch: `main`, based on `e333b6a810f6c3546895119a94625cab2f04efda`.
+Branch: `main`. Latest implementation: `2655a3778a40e39930e4946f5fbeb29f8962eb0d`.
 The owner merged `work/shp-production` in #601. The obsolete worktrees are
 removed; their uncommitted sources and patches are retained locally in
 `D:\Dev\NativePort\worktree-recovery-20261211`, with unmerged heads kept under
@@ -39,13 +39,13 @@ consumers, and the libgte rows the bridge backed are `[x]` in the SDK ledger.
 
 ## Work in progress
 
-[#203's encyclopedia-preview adoption](https://github.com/JEschete/VS-NativePort/issues/203#issuecomment-7624944208)
-is implemented. The live producer resolves typed archetype, companion, texture
+[#203's encyclopedia-preview adoption](https://github.com/JEschete/VS-NativePort/issues/203#issuecomment-7625908269)
+is published. The live producer resolves typed archetype, companion, texture
 and animation definitions before publication; the existing owned queue binds
 them without rebuilding ZUD/SHP/WEP/SEQ bytes. The explicit compatibility-host
-path and its byte-source ownership fixtures remain. Focused verification is
-complete; the fixing commit and exact-revision CI checkpoint are being published
-on the issue.
+path and its byte-source ownership fixtures remain. The issue checkpoint records
+the verification and exact-revision CI status, including the derived-summary
+correction. No broader format or bridge retirement is claimed.
 
 ## Next step
 
