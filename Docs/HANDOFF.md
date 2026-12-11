@@ -26,24 +26,25 @@ are verified and closed. EC-05 is retired: module, menu, screen and effect image
 own their bytes and generation-checked reads; the arena, slot export and audio
 bounds fallback are gone. The importer retains only its file-offset rule.
 
+EC-03 is retired ([#495](https://github.com/JEschete/VS-NativePort/issues/495)):
+`Core/Gte.hpp` and `Gte.cpp` are deleted. Callers pass explicit transforms and
+projections to `Core/Math/Projection.hpp`, and the frame projection lives in
+`Render::LiveFrameProjection`. Tests compute expected values through
+`TestSupport/LiveProjection.hpp`. All 25 EC-03 slices measure 0 old-bridge
+consumers, and the libgte rows the bridge backed are `[x]` in the SDK ledger.
+
 ## Work in progress
 
-The oracle checkpoint of [#495](https://github.com/JEschete/VS-NativePort/issues/495)
-follows the [records checkpoint](https://github.com/JEschete/VS-NativePort/issues/495#issuecomment-7617214487).
-The draw and camera tests compute expected values through explicit transforms
-and projections (`TestSupport/LiveProjection.hpp`, replacing
-`LiveGteState.hpp`) and check that draws leave the frame view and projection
-alone (`FrameViewProbe`). The `Gte::Reset` calls are gone. Only the bridge's
-own self-tests in `CoreTests.cpp` and `CoreMathTests.cpp` include
-`Core/Gte.hpp`, and the EC-03 slices re-record those counts.
+None. The bridge deletion is the last #495 slice; #495 closes once its CI run
+succeeds.
 
 ## Next step
 
-Delete `Gte.hpp` and `Gte.cpp`. Move the self-tests' literal boundary-value
-cases (saturation, near plane, winding, negative coordinates, overflow) to the
-typed `Core::Math` APIs. Remove the EC-03 rows from `EC_BRIDGES.csv`, the
-`RETIRING_NATIVE` entry in `quality.py` and the bridge from the header and SDK
-ledgers, and record EC-03 as retired, as EC-05 was. Do not merge this branch.
+Return to [#203](https://github.com/JEschete/VS-NativePort/issues/203#issuecomment-7571145819),
+the first open [#217](https://github.com/JEschete/VS-NativePort/issues/217)
+step: verify matched-state poses, attachments and targeting for the adopted
+room-spawning path, then retire the explicit non-catalog compatibility
+templates. Do not merge this branch.
 
 ## Open limits
 
@@ -55,10 +56,6 @@ ledgers, and record EC-03 as retired, as EC-05 was. Do not merge this branch.
   the external BIOS were not changed.
 - [#562](https://github.com/JEschete/VS-NativePort/issues/562#issuecomment-7574513949)
   stays open for cold rebuild cost and literal whole-manifest equality.
-- [#495](https://github.com/JEschete/VS-NativePort/issues/495) remains open after
-  its [world-SFX](https://github.com/JEschete/VS-NativePort/issues/495#issuecomment-7589934149)
-  and [feedback](https://github.com/JEschete/VS-NativePort/issues/495#issuecomment-7590446828)
-  checkpoints. EC-03 is not retired: the bridge and its self-tests remain.
 - [#556](https://github.com/JEschete/VS-NativePort/issues/556#issuecomment-7576637792)
   needs native render-target/material submission. `FrameDrawList` still depends
   on ordering-table links and `PageSpace`.

@@ -266,7 +266,7 @@ Result ValidateOrbitCamera(const Snapshot& state) {
 
 VECTOR OrbitPosition(const Snapshot& state) {
   // _computeSphericalOffset, 146C.c:8092. This helper and its scalar GTE math
-  // (Core/Gte.cpp VectorNormal/Sin/Cos) use only their arguments, not
+  // (Core::Math NormalizeVector, Sine, Cosine) use only their arguments, not
   // registers. ValidateOrbitCamera first excludes a zero cosine and unsafe
   // arithmetic.
   VECTOR look_at{state.camera.look_at[0], state.camera.look_at[1],

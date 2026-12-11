@@ -284,9 +284,8 @@ Catch2 function-size keys use `TEST_CASE` names across continuation lines,
 not `__COUNTER__`. Raw diagnostics remain in reports; different tests, paths,
 rules and additional occurrences stay distinct.
 
-Style-only debt in `Legacy` directories and the explicit EC-01/EC-02/EC-03/EC-05
-page-space, SPU-register reset, GTE-state and scratchpad replacements is reported separately in
-`deferred_replacement_style`. The exact paths are in `RETIRING_NATIVE`; owned C
+Style-only debt in `Legacy` directories and the explicit EC-01 page-space
+replacement is reported separately in `deferred_replacement_style`. The exact paths are in `RETIRING_NATIVE`; owned C
 gameplay code is not automatically a replacement exception. Safety and compiler
 diagnostics from replacement code remain checked. See the
 [EC register](plan/EC_REGISTER.md#15-emulation-compatibility-register).

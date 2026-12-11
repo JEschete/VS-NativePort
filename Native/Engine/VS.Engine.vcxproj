@@ -186,7 +186,6 @@
     <ClCompile Include="src\Core\Arena.cpp" />
     <ClCompile Include="src\Core\FrameClock.cpp" />
     <ClCompile Include="src\Core\FrameTiming.cpp" />
-    <ClCompile Include="src\Core\Gte.cpp" />
     <ClCompile Include="src\Core\Legacy.cpp">
       <AdditionalIncludeDirectories>$(VSLegacyIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
@@ -472,7 +471,6 @@
     <ClInclude Include="include\Core\Diagnostics.hpp" />
     <ClInclude Include="include\Core\FrameClock.hpp" />
     <ClInclude Include="include\Core\FrameTiming.hpp" />
-    <ClInclude Include="include\Core\Gte.hpp" />
     <ClInclude Include="include\Core\Handle.hpp" />
     <ClInclude Include="include\Core\Log.hpp" />
     <ClInclude Include="include\Core\Math\Distance.hpp" />

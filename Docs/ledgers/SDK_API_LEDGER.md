@@ -118,44 +118,44 @@ Target: VS.Core Math: Vec3/Mat3 fixed-point, Transform/Project, Camera; GTE ops 
 | [x] | R | `ONE` | constant | 636 | 22 | BATTLE.PRG (551), EFFECT (44), MENU5.PRG (19), MENU9.PRG (10), ENDING.PRG (8), MENU4.PRG (4) |
 | [ ] | R | `rsin` | function | 154 | 38 | BATTLE.PRG (74), EFFECT (35), MENU5.PRG (9), PLG077.BIN (4), PLG128.BIN (4), PLG300.BIN (4), MENU9.PRG (4), MENU4.PRG (3), MENUF.PRG (3), PLG162.BIN (2), PLG236.BIN (2), PLG263.BIN (2), ENDING.PRG (2), MENU (2), PLG005.BIN (1), SCREFF2.PRG (1), MENUC.PRG (1), MENUD.PRG (1) |
 | [ ] | R | `rcos` | function | 136 | 34 | BATTLE.PRG (63), EFFECT (35), MENU5.PRG (6), MENU9.PRG (5), PLG077.BIN (4), PLG128.BIN (4), PLG300.BIN (4), MENU4.PRG (4), PLG162.BIN (2), PLG236.BIN (2), PLG263.BIN (2), MENU (2), PLG005.BIN (1), ENDING.PRG (1), SCREFF2.PRG (1) |
-| [ ] | R | `SetRotMatrix` | function | 87 | 29 | EFFECT (34), BATTLE.PRG (25), PLG077.BIN (6), PLG300.BIN (6), PLG162.BIN (3), PLG236.BIN (3), PLG263.BIN (3), PLG005.BIN (2), SLUS_010.40 (2), PLG128.BIN (1), ENDING.PRG (1), MENU5.PRG (1) |
-| [ ] | R | `SetTransMatrix` | function | 81 | 28 | EFFECT (31), BATTLE.PRG (22), PLG077.BIN (6), PLG300.BIN (6), PLG162.BIN (3), PLG236.BIN (3), PLG263.BIN (3), PLG005.BIN (2), SLUS_010.40 (2), PLG128.BIN (1), ENDING.PRG (1), MENU5.PRG (1) |
+| [x] | R | `SetRotMatrix` | function | 87 | 29 | EFFECT (34), BATTLE.PRG (25), PLG077.BIN (6), PLG300.BIN (6), PLG162.BIN (3), PLG236.BIN (3), PLG263.BIN (3), PLG005.BIN (2), SLUS_010.40 (2), PLG128.BIN (1), ENDING.PRG (1), MENU5.PRG (1) |
+| [x] | R | `SetTransMatrix` | function | 81 | 28 | EFFECT (31), BATTLE.PRG (22), PLG077.BIN (6), PLG300.BIN (6), PLG162.BIN (3), PLG236.BIN (3), PLG263.BIN (3), PLG005.BIN (2), SLUS_010.40 (2), PLG128.BIN (1), ENDING.PRG (1), MENU5.PRG (1) |
 | [ ] | R | `ratan2` | function | 77 | 14 | BATTLE.PRG (73), EFFECT (3), SLUS_010.40 (1) |
-| [ ] | R | `gte_ldv0` | function | 54 | 24 | EFFECT (29), BATTLE.PRG (9), PLG077.BIN (4), PLG300.BIN (4), PLG162.BIN (2), PLG236.BIN (2), PLG263.BIN (2), PLG005.BIN (1), PLG128.BIN (1) |
-| [ ] | R | `gte_stlvnl` | function | 28 | 16 | EFFECT (12), BATTLE.PRG (8), PLG077.BIN (2), PLG300.BIN (2), PLG128.BIN (1), PLG162.BIN (1), PLG236.BIN (1), PLG263.BIN (1) |
-| [ ] | R | `gte_stsxy` | function | 26 | 19 | EFFECT (16), BATTLE.PRG (2), PLG077.BIN (2), PLG300.BIN (2), PLG005.BIN (1), PLG162.BIN (1), PLG236.BIN (1), PLG263.BIN (1) |
-| [ ] | R | `RotTrans` | function | 25 | 4 | BATTLE.PRG (25) |
-| [ ] | R | `gte_stszotz` | function | 25 | 19 | EFFECT (16), PLG077.BIN (2), PLG300.BIN (2), BATTLE.PRG (1), PLG005.BIN (1), PLG162.BIN (1), PLG236.BIN (1), PLG263.BIN (1) |
+| [x] | R | `gte_ldv0` | function | 54 | 24 | EFFECT (29), BATTLE.PRG (9), PLG077.BIN (4), PLG300.BIN (4), PLG162.BIN (2), PLG236.BIN (2), PLG263.BIN (2), PLG005.BIN (1), PLG128.BIN (1) |
+| [x] | R | `gte_stlvnl` | function | 28 | 16 | EFFECT (12), BATTLE.PRG (8), PLG077.BIN (2), PLG300.BIN (2), PLG128.BIN (1), PLG162.BIN (1), PLG236.BIN (1), PLG263.BIN (1) |
+| [x] | R | `gte_stsxy` | function | 26 | 19 | EFFECT (16), BATTLE.PRG (2), PLG077.BIN (2), PLG300.BIN (2), PLG005.BIN (1), PLG162.BIN (1), PLG236.BIN (1), PLG263.BIN (1) |
+| [x] | R | `RotTrans` | function | 25 | 4 | BATTLE.PRG (25) |
+| [x] | R | `gte_stszotz` | function | 25 | 19 | EFFECT (16), PLG077.BIN (2), PLG300.BIN (2), BATTLE.PRG (1), PLG005.BIN (1), PLG162.BIN (1), PLG236.BIN (1), PLG263.BIN (1) |
 | [ ] | R | `VectorNormal` | function | 18 | 3 | BATTLE.PRG (18) |
-| [ ] | R | `RotTransPers` | function | 15 | 6 | BATTLE.PRG (12), SLUS_010.40 (2), MENU5.PRG (1) |
+| [x] | R | `RotTransPers` | function | 15 | 6 | BATTLE.PRG (12), SLUS_010.40 (2), MENU5.PRG (1) |
 | [ ] | R | `RotMatrix_gte` | function | 14 | 6 | BATTLE.PRG (12), EFFECT (1), ENDING.PRG (1) |
 | [ ] | R | `DpqColor` | function | 13 | 1 | MENU5.PRG (13) |
-| [ ] | R | `gte_SetRotMatrix` | function | 13 | 7 | BATTLE.PRG (10), EFFECT (3) |
-| [ ] | R | `ApplyRotMatrix` | function | 11 | 4 | EFFECT (9), BATTLE.PRG (2) |
-| [M] | R | `SetGeomScreen` | function | 8 | 3 | BATTLE.PRG (5), ENDING.PRG (2), TITLE.PRG (1) |
-| [M] | R | `ApplyMatrixLV` | function | 6 | 2 | BATTLE.PRG (6) |
+| [x] | R | `gte_SetRotMatrix` | function | 13 | 7 | BATTLE.PRG (10), EFFECT (3) |
+| [x] | R | `ApplyRotMatrix` | function | 11 | 4 | EFFECT (9), BATTLE.PRG (2) |
+| [x] | R | `SetGeomScreen` | function | 8 | 3 | BATTLE.PRG (5), ENDING.PRG (2), TITLE.PRG (1) |
+| [x] | R | `ApplyMatrixLV` | function | 6 | 2 | BATTLE.PRG (6) |
 | [ ] | R | `OuterProduct0` | function | 6 | 2 | BATTLE.PRG (6) |
-| [ ] | R | `ScaleMatrix` | function | 6 | 3 | BATTLE.PRG (6) |
-| [M] | R | `SetGeomOffset` | function | 6 | 3 | BATTLE.PRG (3), ENDING.PRG (2), TITLE.PRG (1) |
-| [ ] | R | `gte_SetTransMatrix` | function | 6 | 3 | BATTLE.PRG (6) |
-| [ ] | R | `ApplyMatrixSV` | function | 5 | 2 | BATTLE.PRG (5) |
+| [x] | R | `ScaleMatrix` | function | 6 | 3 | BATTLE.PRG (6) |
+| [x] | R | `SetGeomOffset` | function | 6 | 3 | BATTLE.PRG (3), ENDING.PRG (2), TITLE.PRG (1) |
+| [x] | R | `gte_SetTransMatrix` | function | 6 | 3 | BATTLE.PRG (6) |
+| [x] | R | `ApplyMatrixSV` | function | 5 | 2 | BATTLE.PRG (5) |
 | [ ] | R | `RotMatrixYXZ_gte` | function | 4 | 4 | BATTLE.PRG (4) |
-| [ ] | R | `ApplyMatrix` | function | 3 | 3 | BATTLE.PRG (1), MENU5.PRG (1), MENU9.PRG (1) |
-| [ ] | R | `CompMatrix` | function | 3 | 1 | BATTLE.PRG (3) |
+| [x] | R | `ApplyMatrix` | function | 3 | 3 | BATTLE.PRG (1), MENU5.PRG (1), MENU9.PRG (1) |
+| [x] | R | `CompMatrix` | function | 3 | 1 | BATTLE.PRG (3) |
 | [ ] | R | `SquareRoot12` | function | 3 | 2 | BATTLE.PRG (3) |
-| [ ] | R | `TransMatrix` | function | 3 | 2 | BATTLE.PRG (3) |
-| [ ] | R | `NormalClip` | function | 2 | 1 | BATTLE.PRG (2) |
-| [ ] | R | `RotAverage4` | function | 2 | 2 | BATTLE.PRG (2) |
-| [ ] | R | `RotTransPers4` | function | 2 | 2 | BATTLE.PRG (1), ENDING.PRG (1) |
+| [x] | R | `TransMatrix` | function | 3 | 2 | BATTLE.PRG (3) |
+| [x] | R | `NormalClip` | function | 2 | 1 | BATTLE.PRG (2) |
+| [x] | R | `RotAverage4` | function | 2 | 2 | BATTLE.PRG (2) |
+| [x] | R | `RotTransPers4` | function | 2 | 2 | BATTLE.PRG (1), ENDING.PRG (1) |
 | [x] | R | `SetFarColor` | function | 2 | 1 | MENU5.PRG (2) |
 | [ ] | R | `VectorNormalSS` | function | 2 | 1 | BATTLE.PRG (2) |
 | [x] | D | `InitGeom` | function | 1 | 1 | SLUS_010.40 (1) |
-| [ ] | R | `MulMatrix` | function | 1 | 1 | BATTLE.PRG (1) |
+| [x] | R | `MulMatrix` | function | 1 | 1 | BATTLE.PRG (1) |
 | [ ] | R | `SetFogNear` | function | 1 | 1 | MENU5.PRG (1) |
-| [ ] | R | `gte_ldsxy3` | function | 1 | 1 | BATTLE.PRG (1) |
-| [ ] | R | `gte_stopz` | function | 1 | 1 | BATTLE.PRG (1) |
-| [ ] | R | `gte_stotz` | function | 1 | 1 | BATTLE.PRG (1) |
-| [ ] | R | `gte_stsv` | function | 1 | 1 | EFFECT (1) |
+| [x] | R | `gte_ldsxy3` | function | 1 | 1 | BATTLE.PRG (1) |
+| [x] | R | `gte_stopz` | function | 1 | 1 | BATTLE.PRG (1) |
+| [x] | R | `gte_stotz` | function | 1 | 1 | BATTLE.PRG (1) |
+| [x] | R | `gte_stsv` | function | 1 | 1 | EFFECT (1) |
 
 ## libpad → Input (25 symbols, 544 uses)
 

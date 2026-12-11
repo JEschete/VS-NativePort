@@ -79,8 +79,6 @@ FULL_SCAN_NAMES = {
 }
 PYTHON_FOLDERS = ("lint", "port", "scaffold", "ledger", "naming", "test")
 RETIRING_NATIVE = {
-    "Native/Engine/include/Core/Gte.hpp": "EC-03",
-    "Native/Engine/src/Core/Gte.cpp": "EC-03",
     "Native/Engine/include/Render/PageSpace.hpp": "EC-01",
     "Native/Engine/src/Render/PageSpace.cpp": "EC-01",
 }

@@ -65,7 +65,7 @@ format; deliberate gameplay limits must be distinguished from format limits.
 |---|---|---|---|---|
 | EC-01 | GPU packets, ordering tables and page image | Behavioral emulation | Engine/Render | M3, M4, M7, M10 |
 | EC-02 | SPU registers, sample memory and transfers | Native sample/noise/FM/reverb/effect/XA output connected; unused DMA and other device-shaped consumers remain | Engine/Audio | M5, M10 |
-| EC-03 | Stateful GTE-style math interface | Native arithmetic with coprocessor-style compatibility | Engine/Core, Render, Game/Actors | M4, M7, M10 |
+| EC-03 | Stateful GTE-style math interface | Retired (#495): explicit transforms, projections and results; the register bridge is deleted | Engine/Core, Render, Game/Actors | M4, M7, M10 |
 | EC-04 | Sector requests and module-address relocation | Storage adapter plus original data-layout coupling | Content, Game/Boot | M1, M4-M9, M10 |
 | EC-05 | Scratchpad and overlapping overlay storage | Memory-layout compatibility | Engine/Core, Game/Boot and resource owners | M1, M3, M7, M9, M10 |
 | EC-06 | VSync, callbacks and root-counter behavior | Retired (#44): logical-tick waits, sound timer, fiber cancellation, error transport and explicit session modes | Engine/Core, Platform, Game/Boot | M2, M3, M5, M10 |
@@ -134,19 +134,20 @@ are reported explicitly, not silently treated as working.
 
 #### EC-03: GTE-style implicit state
 
-**Evidence:** `Native/Engine/include/Core/Gte.hpp` and `Native/Engine/src/Core/Gte.cpp` (`GteState`, load/execute/store
-operations, MAC/IR values, screen/depth FIFOs and flags).
+**Native owners:** `Core/Math/Projection.hpp` (`RotateTranslateVertex`, `ProjectVertex`), `Core/Math/Records.hpp`
+and `Render/FrameProjection.hpp`.
 
-Arithmetic executes natively, but callers still rely on a persistent coprocessor-shaped state machine.
+**Retired ([#495](https://github.com/JEschete/VS-NativePort/issues/495)).** The register bridge (`Core/Gte.hpp`,
+`Core/Gte.cpp`: its `GteState`, load/execute/store operations, MAC/IR values, screen/depth FIFOs and flags) is deleted.
+Every caller passes its transform and projection and receives the results as values.
 
 **Status (#51, explicit transform slice):** `Core/Math/Projection.hpp` gives RTV0TR and RTPS as functions
 (`RotateTranslateVertex`, `ProjectVertex`) of a `Transform3`, a `PerspectiveProjection` and a vertex, returning MAC,
-IR, the screen point, depth, depth cue and FLAG with the 44-bit wrap and saturation flags; the bridge's `Rtps` and
-`Rtv0Tr` run the same functions. Room, sky, model, shadow, transition and effect transformers project through them
+IR, the screen point, depth, depth cue and FLAG with the 44-bit wrap and saturation flags. Room, sky, model,
+shadow, transition and effect transformers project through them
 with their own view and a per-draw projection snapshot and load no register. The frame projection (screen offset,
 distance, depth cue) is one typed `PerspectiveProjection` that Render owns (`Render/FrameProjection.hpp`); the display,
-camera, fog, title, ending and gameplay-loop producers set it and every frame-space reader captures it. Open work:
-#495 (deleting the bridge).
+camera, fog, title, ending and gameplay-loop producers set it and every frame-space reader captures it.
 
 World SFX, target-point anchors and talk markers also use explicit frame transforms
 and projection snapshots; floating-label passes capture those values at entry.
@@ -180,23 +181,16 @@ ripple captures an unrotated view at its depth and the frame projection, and
 projects its cells without the rotation and translation registers. The map
 terminal's camera step keeps the view it builds in the area map and the owned
 screen's view, and its rooms project through that view and the frame projection
-instead of the loaded registers. No non-test code outside the bridge reads the
-rotation or translation registers, so the gameplay loop, room and minimap draws
-and the camera plugin no longer load views into them, and the frame-view load
-(F04193) is retired with its last three callers
-([#495](https://github.com/JEschete/VS-NativePort/issues/495)). The far colour is typed Render state (`LiveFarColor` in
+instead of the loaded registers. The gameplay loop, room and minimap draws and
+the camera plugin load no view into shared state, and the frame-view load
+(F04193) is retired. The far colour is typed Render state (`LiveFarColor` in
 `Render/DepthCueLive.hpp`) that map loading and the map terminal set and
-depth-cue colouring reads; the bridge's far colour is deleted. The event
-camera turns its shake offsets with `Core::Math::ApplyMatrixLong`, so no
-non-test code outside the bridge calls its matrix-apply operations. The vector
-and matrix records live in `Core/Math/Records.hpp` (`VS::Core::Math`). The draw
-and camera tests compute their expected values through explicit transforms and
-projections (`TestSupport/LiveProjection.hpp`) and check that draws leave the
-frame view and projection alone, so only the bridge's own self-tests include
-`Core/Gte.hpp` ([#495](https://github.com/JEschete/VS-NativePort/issues/495)).
-
-**Issue:** renaming GTE operations does not remove hidden ordering/state dependencies. This also makes isolated tests
-and independent transform contexts harder to express.
+depth-cue colouring reads. The event camera turns its shake offsets with
+`Core::Math::ApplyMatrixLong`. The vector and matrix records live in
+`Core/Math/Records.hpp` (`VS::Core::Math`). The draw and camera tests compute
+their expected values through explicit transforms and projections
+(`TestSupport/LiveProjection.hpp`) and check that draws leave the frame view and
+projection alone.
 
 **Retain:** fixed-point rounding, saturation, clipping and projection rules proven necessary for gameplay/visual parity.
 **Replace:** implicit register transactions with explicit transform inputs and result values, or an explicitly owned

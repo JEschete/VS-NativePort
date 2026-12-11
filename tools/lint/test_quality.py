@@ -127,7 +127,7 @@ class BaselineTests(unittest.TestCase):
         style = quality.Finding(
             "tidy",
             "readability-magic-numbers",
-            "Native/Engine/src/Core/Gte.cpp",
+            "Native/Engine/src/Render/PageSpace.cpp",
             1,
             "legacy register mask",
             "registers &= 31;",
@@ -204,7 +204,7 @@ class BaselineTests(unittest.TestCase):
             ("Native/Engine/Legacy/Render/LibGpu.hpp", "legacy"),
             ("Native/Tests/src/LegacyGpuTests.cpp", "tests"),
             ("Native/Game/src/Battle/ActionResults.cpp", "native"),
-            ("Native/Engine/src/Core/Gte.cpp", "native"),
+            ("Native/Engine/src/Render/PageSpace.cpp", "native"),
             ("tools/port/copy_fixups.py", "tooling"),
             ("Native/Player/vs_player/controller.py", "tooling"),
         ):

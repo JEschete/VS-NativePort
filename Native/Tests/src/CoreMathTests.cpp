@@ -6,23 +6,19 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-#include "Core/Gte.hpp"
 #include "Core/Math/Interpolation.hpp"
 #include "Core/Math/InterpolationLive.hpp"
 #include "Core/Math/Matrix.hpp"
 #include "Core/Math/MatrixLive.hpp"
 #include "Core/Math/Projection.hpp"
+#include "Core/Math/Records.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Core/Math/Vector.hpp"
 #include "Core/Math/VectorLive.hpp"
 #include "Legacy/Psx.hpp"
+#include "Render/FrameProjection.hpp"
+#include "TestSupport/LiveProjection.hpp"
 
-using VS::Core::Gte::RotTransPers;
-using VS::Core::Gte::RotTransPers4;
-using VS::Core::Gte::SetGeomOffset;
-using VS::Core::Gte::SetGeomScreen;
-using VS::Core::Gte::SetRotMatrix;
-using VS::Core::Gte::SetTransMatrix;
 using VS::Core::Math::MATRIX;
 using VS::Core::Math::SVECTOR;
 using VS::Core::Math::VECTOR;
@@ -238,17 +234,6 @@ TEST_CASE("Timed interpolation with no duration stays defined",
 }
 
 namespace {
-struct ProjectionFixture {
-  ProjectionFixture() {
-    VS::Core::Gte::Reset();
-    SetGeomOffset(160, 120);
-    SetGeomScreen(256);
-  }
-  ProjectionFixture(const ProjectionFixture&) = delete;
-  ProjectionFixture& operator=(const ProjectionFixture&) = delete;
-  ~ProjectionFixture() { VS::Core::Gte::Reset(); }
-};
-
 struct ProjectionWitness {
   std::int16_t x;
   std::int16_t z;
@@ -299,7 +284,7 @@ constexpr std::array<ProjectionFlagCase, 4> kProjectionFlagCases{{
     {kIdentityTransform, {-4000, 4000, 300, 0}, 75, -1024, 1023, 0x80006000u},
 }};
 
-// The projection ProjectionFixture loads into the shared registers.
+// The SDK vectors' projection: origin 160,120 and H=256.
 Math::PerspectiveProjection FixtureProjection() {
   Math::PerspectiveProjection projection;
   projection.offset_x = Math::ScreenOffsetFixed(160);
@@ -344,63 +329,6 @@ TEST_CASE("Perspective gain keeps the SDK reciprocal precision",
     CAPTURE(projection, depth);
     CHECK(Math::DividePerspective(projection, depth) == gain);
     CHECK(Math::PerspectiveDivideOverflows(projection, depth) == overflows);
-  }
-}
-
-TEST_CASE("Single-point projection matches the SDK issue vectors",
-          "[core-math][projection-rounding]") {
-  for (const auto& [x, z, screen_x] : kProjectionWitnesses) {
-    CAPTURE(x, z);
-    ProjectionFixture fixture;
-    SVECTOR point{x, 0, z, 91};
-    VS::Core::Math::Word screen = -1;
-    VS::Core::Math::Word cue = -1;
-    VS::Core::Math::Word flags = -1;
-    CHECK(RotTransPers(&point, &screen, &cue, &flags) == z / 4);
-    CHECK(screen == PackScreen(screen_x, 120));
-    CHECK(cue == 0);
-    CHECK(flags == 0);
-    CHECK(point.vx == x);
-    CHECK(point.vz == z);
-    CHECK(point.pad == 91);
-  }
-}
-
-TEST_CASE("Four-point projection matches the SDK issue vectors",
-          "[core-math][projection-rounding]") {
-  for (const auto& [x, z, screen_x] : kProjectionWitnesses) {
-    CAPTURE(x, z);
-    ProjectionFixture fixture;
-    SVECTOR point{x, 0, z, 91};
-    VS::Core::Math::Word cue = -1;
-    VS::Core::Math::Word flags = -1;
-    const auto expected = PackScreen(screen_x, 120);
-    std::array<VS::Core::Math::Word, 4> screens{};
-    CHECK(RotTransPers4(&point, &point, &point, &point, &screens[0],
-                        &screens[1], &screens[2], &screens[3], &cue,
-                        &flags) == z / 4);
-    CHECK(screens == std::array<VS::Core::Math::Word, 4>{expected, expected,
-                                                         expected, expected});
-    CHECK(cue == 0);
-    CHECK(flags == 0);
-  }
-}
-
-TEST_CASE("Projection reports the SDK status flags and saturated results",
-          "[core-math][projection-rounding]") {
-  for (auto [transform, point, depth, screen_x, screen_y, flags] :
-       kProjectionFlagCases) {
-    CAPTURE(point.vx, point.vy, point.vz);
-    ProjectionFixture fixture;
-    SetRotMatrix(&transform);
-    SetTransMatrix(&transform);
-    VS::Core::Math::Word screen = -1;
-    VS::Core::Math::Word cue = -1;
-    VS::Core::Math::Word status = -1;
-    CHECK(RotTransPers(&point, &screen, &cue, &status) == depth);
-    CHECK(screen == PackScreen(screen_x, screen_y));
-    CHECK(cue == 0);
-    CHECK(static_cast<std::uint32_t>(status) == flags);
   }
 }
 
@@ -455,28 +383,28 @@ TEST_CASE("Explicit rotate-translate reports the RTV0TR saturation flags",
 
 TEST_CASE("Explicit projection and the shared registers do not interfere",
           "[core-math][projection-rounding]") {
-  ProjectionFixture fixture;
-  SVECTOR point{-47, 0, 188, 0};
-  VS::Core::Math::Word before = 0;
-  VS::Core::Math::Word cue = 0;
-  VS::Core::Math::Word flags = 0;
-  RotTransPers(&point, &before, &cue, &flags);
-  // A different explicit view and projection between two shared projections.
+  // Render's frame projection holds what the GTE control registers held.
+  VS::test_support::SetProjection(FixtureProjection());
+  const Math::Position3 point{-47, 0, 188};
+  const Math::PerspectiveVertex before =
+      VS::test_support::ProjectThrough(kIdentityTransform, point);
+  // A different explicit view and projection between two frame projections.
   Math::PerspectiveProjection other;
   other.distance = 1000;
   const Math::Transform3 moved{Math::IdentityRotation(), {500, -500, 4000}};
   const Math::PerspectiveVertex explicit_result =
-      Math::ProjectVertex(moved, other, {point.vx, point.vy, point.vz});
+      Math::ProjectVertex(moved, other, point);
   (void)Math::RotateTranslateVertex(moved, {1, 2, 3});
-  VS::Core::Math::Word after = 0;
-  RotTransPers(&point, &after, &cue, &flags);
-  CHECK(after == before);
-  CHECK(after == PackScreen(96, 120));
-  // Changing the shared registers leaves the explicit result unchanged.
-  SetGeomOffset(0, 0);
-  SetGeomScreen(77);
+  CHECK(VS::Render::LiveFrameProjection() == FixtureProjection());
+  const Math::PerspectiveVertex after =
+      VS::test_support::ProjectThrough(kIdentityTransform, point);
+  CHECK(after.PackedScreen() == before.PackedScreen());
+  CHECK(after.PackedScreen() == PackScreen(96, 120));
+  // Changing the frame projection leaves the explicit result unchanged.
+  VS::test_support::SetScreenOffset(0, 0);
+  VS::test_support::SetProjectionDistance(77);
   const Math::PerspectiveVertex repeated =
-      Math::ProjectVertex(moved, other, {point.vx, point.vy, point.vz});
+      Math::ProjectVertex(moved, other, point);
   CHECK(repeated.PackedScreen() == explicit_result.PackedScreen());
   CHECK(repeated.depth == explicit_result.depth);
   CHECK(repeated.flag == explicit_result.flag);

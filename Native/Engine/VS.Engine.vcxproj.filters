@@ -390,9 +390,6 @@
     <ClCompile Include="src\Core\FrameTiming.cpp">
       <Filter>src\Core</Filter>
     </ClCompile>
-    <ClCompile Include="src\Core\Gte.cpp">
-      <Filter>src\Core</Filter>
-    </ClCompile>
     <ClCompile Include="src\Core\Legacy.cpp">
       <Filter>src\Core</Filter>
     </ClCompile>
@@ -955,9 +952,6 @@
       <Filter>include\Core</Filter>
     </ClInclude>
     <ClInclude Include="include\Core\FrameTiming.hpp">
-      <Filter>include\Core</Filter>
-    </ClInclude>
-    <ClInclude Include="include\Core\Gte.hpp">
       <Filter>include\Core</Filter>
     </ClInclude>
     <ClInclude Include="include\Core\Handle.hpp">

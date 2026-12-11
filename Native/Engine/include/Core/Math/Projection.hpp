@@ -11,10 +11,10 @@
 // as functions of their inputs (MA-11, EC-03). The caller passes the
 // transform, the projection and the vertex and receives every result the
 // hardware left in its registers, so no shared register, FIFO or flag carries
-// state between calls and independent views cannot interfere. The libgte
-// bridge (Core/Gte.hpp) runs this same arithmetic on its shared state.
+// state between calls and independent views cannot interfere. They replace
+// the libgte register bridge, which EC-03 retired (#495).
 namespace VS::Core::Math {
-// The projection distance before any SetGeomScreen (the bridge's reset value).
+// The default projection distance, before any SetGeomScreen.
 inline constexpr std::uint16_t kDefaultProjectionDistance = 1000;
 // The screen offset registers hold whole pixels in their high halfword.
 inline constexpr unsigned kScreenOffsetShift = 16;
