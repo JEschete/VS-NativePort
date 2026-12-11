@@ -11,22 +11,23 @@
 #include "Battle/Sphere.hpp"
 #include "Battle/SphereTerrain.hpp"
 #include "Battle/TargetVolume.hpp"
+#include "Core/Gte.hpp"
 #include "Core/Log.hpp"
+#include "Core/Math/MatrixLive.hpp"
+#include "Core/Math/Projection.hpp"
 #include "Legacy/Psx.hpp"
 #include "Render/Render.hpp"
 #include "Render/SpritesLive.hpp"
 #include "Render/UiPrimitives.hpp"
 
-using VS::Core::Gte::LoadV0;
 using VS::Core::Gte::MATRIX;
-using VS::Core::Gte::Rtps;
-using VS::Core::Gte::StoreSxy2;
-using VS::Core::Gte::StoreSz3Otz;
 using VS::Core::Gte::SVECTOR;
 
 using VS::Legacy::GpuHandle;
 
 namespace {
+namespace math = VS::Core::Math;
+
 constexpr int kCoordinateBits = 16;
 
 std::uint32_t ScreenPosition(int x, int y) {
@@ -44,24 +45,18 @@ void Refuse(const char* what) {
   }
 }
 
-// Projects through the current GTE state and links translucent lines into the
-// frame ordering table at the slice depth.
+// Projects through the frame view and projection captured when the slice
+// starts and links translucent lines into the frame ordering table at the
+// slice depth.
 class LiveCanvas final : public VS::Battle::SphereTerrainCanvas {
  public:
   [[nodiscard]] VS::Battle::SphereScreenPoint Project(int x, int y,
                                                       int z) override {
-    const SVECTOR vertex{static_cast<std::int16_t>(x),
-                         static_cast<std::int16_t>(y),
-                         static_cast<std::int16_t>(z), 0};
-    VS::Core::Gte::Word xy = 0;
-    VS::Core::Gte::Word depth = 0;
-    LoadV0(&vertex);
-    Rtps();
-    StoreSxy2(&xy);
-    StoreSz3Otz(&depth);
-    return {static_cast<std::int16_t>(xy),
-            static_cast<std::int16_t>(xy >> kCoordinateBits),
-            static_cast<int>(depth)};
+    const math::PerspectiveVertex point = math::ProjectVertex(
+        transform_, projection_,
+        {static_cast<std::int16_t>(x), static_cast<std::int16_t>(y),
+         static_cast<std::int16_t>(z)});
+    return {point.screen_x, point.screen_y, point.QuarterDepth()};
   }
 
   void DrawLine(int y, int begin, int end, int depth) override {
@@ -88,6 +83,11 @@ class LiveCanvas final : public VS::Battle::SphereTerrainCanvas {
     *ordering = GpuHandle(packet);
     VS::Render::FrameScratchpad().primitive_cursor = packet + words.size();
   }
+
+ private:
+  math::Transform3 transform_ =
+      math::TransformOf(VS::Render::FrameScratchpad().view_matrix);
+  math::PerspectiveProjection projection_ = VS::Core::Gte::SharedProjection();
 };
 }  // namespace
 

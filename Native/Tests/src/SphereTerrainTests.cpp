@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <span>
 #include <type_traits>
 #include <vector>
 
@@ -17,11 +18,14 @@
 #include "Battle/Sphere.hpp"
 #include "Battle/SphereDrawLive.hpp"
 #include "Battle/SphereLifecycleLive.hpp"
+#include "Battle/SphereTerrain.hpp"
 #include "Battle/SphereTerrainLive.hpp"
 #include "Battle/TargetPages.hpp"
 #include "Battle/TargetingLive.hpp"
 #include "Battle/TargetingState.hpp"
+#include "Core/Gte.hpp"
 #include "Core/Math/MatrixLive.hpp"
+#include "Core/Math/Projection.hpp"
 #include "Field/Interactions.hpp"
 #include "Input/ControllerLiveState.hpp"
 #include "Legacy/Psx.hpp"
@@ -99,8 +103,7 @@ struct SliceFixture {
     VS::Core::Gte::Reset();
     VS::Core::Math::BuildLiveRotationXyz(&angles, &camera);
     camera.t[2] = 2048;
-    SetRotMatrix(&camera);
-    SetTransMatrix(&camera);
+    VS::Render::FrameScratchpad().view_matrix = camera;
     SetGeomOffset(160, 112);
     SetGeomScreen(256);
     Sphere().camera_yaw = static_cast<std::int16_t>(yaw);
@@ -236,6 +239,119 @@ int Coverage(const std::vector<std::uint32_t>& lines) {
               static_cast<std::int16_t>(lines[index]);
   }
   return pixels;
+}
+
+struct SliceLine {
+  int y = 0;
+  int begin = 0;
+  int end = 0;
+  int depth = 0;
+};
+
+// Projects through the libgte bridge after loading the frame view, as the
+// targeting host's volume transform leaves the registers.
+class BridgeSliceCanvas final : public VS::Battle::SphereTerrainCanvas {
+ public:
+  std::vector<SliceLine> lines;
+
+  VS::Battle::SphereScreenPoint Project(int x, int y, int z) override {
+    const SVECTOR vertex{static_cast<std::int16_t>(x),
+                         static_cast<std::int16_t>(y),
+                         static_cast<std::int16_t>(z), 0};
+    VS::Core::Gte::Word xy = 0;
+    VS::Core::Gte::Word depth = 0;
+    VS::Core::Gte::LoadV0(&vertex);
+    VS::Core::Gte::Rtps();
+    VS::Core::Gte::StoreSxy2(&xy);
+    VS::Core::Gte::StoreSz3Otz(&depth);
+    return {static_cast<std::int16_t>(xy), static_cast<std::int16_t>(xy >> 16),
+            static_cast<int>(depth)};
+  }
+  void DrawLine(int y, int begin, int end, int depth) override {
+    lines.push_back({y, begin, end, depth});
+  }
+};
+
+std::vector<SliceLine> BridgeSlice(SliceFixture& fixture, int scale) {
+  const MATRIX& view = VS::Render::FrameScratchpad().view_matrix;
+  SetRotMatrix(&view);
+  SetTransMatrix(&view);
+  auto& sphere = fixture.Sphere();
+  std::array<std::uint16_t, VS::Battle::kSphereWireEdges> edges{};
+  std::memcpy(edges.data(), sphere.wire_edges, sizeof edges);
+  const VS::Battle::SphereTerrainTables tables{
+      std::span<const int, VS::Battle::kSphereTerrainCells>(
+          sphere.terrain_heights),
+      edges,
+      std::span<const std::uint8_t, VS::Battle::kSphereTerrainCells>(
+          sphere.terrain_row_flags),
+      sphere.camera_yaw};
+  BridgeSliceCanvas canvas;
+  VS::Battle::DrawSphereTerrainIntersection(
+      {fixture.center.vx, fixture.center.vy, fixture.center.vz},
+      {fixture.shape.m[0][0], fixture.shape.m[2][0], fixture.shape.m[0][2],
+       fixture.shape.m[2][2]},
+      scale, tables, canvas);
+  return canvas.lines;
+}
+
+// Independent register results that a slice draw must neither read nor
+// overwrite.
+struct SliceRegisterProbe {
+  VS::Core::Gte::Word screen{};
+  VS::Core::Math::PerspectiveProjection projection =
+      VS::Core::Gte::SharedProjection();
+
+  SliceRegisterProbe() {
+    const MATRIX transform{{{4096, 0, 0}, {0, 4096, 0}, {0, 0, 4096}},
+                           {12, 17, 641}};
+    const SVECTOR point{2, 5, 9, 0};
+    SetRotMatrix(&transform);
+    SetTransMatrix(&transform);
+    VS::Core::Gte::LoadV0(&point);
+    VS::Core::Gte::Rtps();
+    VS::Core::Gte::StoreSxy2(&screen);
+  }
+
+  void Check() const {
+    VS::Core::Gte::Word current_screen{};
+    VS::Core::Gte::StoreSxy2(&current_screen);
+    CHECK(current_screen == screen);
+    CHECK(VS::Core::Gte::SharedProjection() == projection);
+    for (int repeat = 0; repeat < 2; ++repeat) {
+      VS::Core::Gte::VECTOR current{};
+      VS::Core::Gte::StoreLvnl(&current);
+      CHECK(current.vx == 14);
+      CHECK(current.vy == 22);
+      CHECK(current.vz == 650);
+      VS::Core::Gte::Rtv0Tr();
+    }
+  }
+};
+
+void CheckSlicePackets(const SliceFixture& fixture,
+                       const std::vector<SliceLine>& lines) {
+  constexpr std::size_t kLineWords = 5;
+  std::array<std::uint32_t, 2050> expected_ordering{};
+  expected_ordering.fill(0xFFFFFF);
+  expected_ordering.front() = expected_ordering.back() = kGuard;
+  const std::uint32_t* packet = fixture.packets.data() + 1;
+  for (const SliceLine& line : lines) {
+    std::uint32_t& link =
+        expected_ordering.at(static_cast<std::size_t>(line.depth) + 1);
+    const std::array<std::uint32_t, kLineWords> expected{
+        (link & 0xFFFFFF) | 0x04000000U, 0xE1000220U,
+        0x42000000U | (static_cast<unsigned>(line.y / 2) << 8),
+        static_cast<std::uint16_t>(line.begin) |
+            (static_cast<std::uint32_t>(line.y) << 16),
+        static_cast<std::uint16_t>(line.end) |
+            (static_cast<std::uint32_t>(line.y) << 16)};
+    CHECK(std::equal(expected.begin(), expected.end(), packet));
+    link = VS::Legacy::GpuHandle(packet);
+    packet += kLineWords;
+  }
+  CHECK(VS::Render::FrameScratchpad().primitive_cursor == packet);
+  CHECK(fixture.ordering == expected_ordering);
 }
 }  // namespace
 
@@ -469,6 +585,31 @@ TEST_CASE("Spell elevation scanlines stop at the frame packet limit",
   if (remaining < kLineWords) CHECK(fixture.ordering == original_ordering);
 }
 
+TEST_CASE("Spell elevation slice captures the frame view and projection",
+          "[render][sphere][terrain][sphere-terrain-explicit]") {
+  const int distance = GENERATE(2048, 900, 10000);
+  const int offset_y = GENERATE(112, 0, 224);
+  const int screen = GENERATE(256, 512);
+  SliceFixture fixture;
+  bool drew_lines = false;
+  for (int yaw : {0, 1024, 2300}) {
+    for (int scale : {4096, 2048}) {
+      CAPTURE(distance, offset_y, screen, yaw, scale);
+      fixture.Camera(yaw);
+      VS::Render::FrameScratchpad().view_matrix.t[2] = distance;
+      SetGeomOffset(160, offset_y);
+      SetGeomScreen(screen);
+      const auto expected = BridgeSlice(fixture, scale);
+      drew_lines = drew_lines || !expected.empty();
+      const SliceRegisterProbe independent;
+      fixture.Draw(scale);
+      independent.Check();
+      CheckSlicePackets(fixture, expected);
+    }
+  }
+  if (distance == 2048 && offset_y == 112) CHECK(drew_lines);
+}
+
 TEST_CASE("Spell elevation slice uses visible native-linked scanlines",
           "[render][sphere][terrain]") {
   SliceFixture fixture;
@@ -520,8 +661,7 @@ TEST_CASE("Spell elevation clipping stays within screen and depth bounds",
   SliceFixture fixture;
   MATRIX camera{{{4096, 0, 0}, {0, 2896, -2896}, {0, 2896, 2896}},
                 {0, 0, 2048}};
-  SetRotMatrix(&camera);
-  SetTransMatrix(&camera);
+  VS::Render::FrameScratchpad().view_matrix = camera;
   SetGeomOffset(160, -200);
   REQUIRE(fixture.Draw().empty());
   SetGeomOffset(160, 400);
@@ -531,7 +671,7 @@ TEST_CASE("Spell elevation clipping stays within screen and depth bounds",
   SetGeomOffset(160, 224);
   REQUIRE(!fixture.Draw().empty());
   camera.t[2] = 10000;
-  SetTransMatrix(&camera);
+  VS::Render::FrameScratchpad().view_matrix = camera;
   SetGeomOffset(160, 112);
   REQUIRE(fixture.Draw().empty());
 }
