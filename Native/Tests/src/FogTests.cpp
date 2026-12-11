@@ -12,12 +12,15 @@
 #include "Legacy/Psx.hpp"
 #include "Render/DepthCue.hpp"
 #include "Render/DepthCueLive.hpp"
+#include "Render/FrameProjection.hpp"
+#include "TestSupport/LiveGteState.hpp"
 
 using VS::Core::Gte::CVECTOR;
 using VS::Core::Gte::RotTransPers;
-using VS::Core::Gte::SetGeomScreen;
 using VS::Core::Gte::StoreOpz;
 using VS::Core::Gte::SVECTOR;
+using VS::test_support::LoadFrameProjectionIntoBridge;
+using VS::test_support::SetProjectionDistance;
 
 namespace {
 namespace Render = VS::Render;
@@ -25,7 +28,7 @@ namespace Render = VS::Render;
 struct FogFixture {
   FogFixture() {
     VS::Core::Gte::Reset();
-    SetGeomScreen(320);
+    SetProjectionDistance(320);
   }
 
   ~FogFixture() { VS::Core::Gte::Reset(); }
@@ -36,6 +39,7 @@ VS::Core::Gte::Word ProjectCue(std::int16_t depth) {
   VS::Core::Gte::Word screen = 0;
   VS::Core::Gte::Word cue = -1;
   VS::Core::Gte::Word flags = 0;
+  LoadFrameProjectionIntoBridge();
   RotTransPers(&vertex, &screen, &cue, &flags);
   return cue;
 }
@@ -59,7 +63,7 @@ VS::Core::Gte::Word ReferenceCue(VS::Core::Gte::Word near_distance,
 
 void CheckCue(VS::Core::Gte::Word near_distance, VS::Core::Gte::Word projection,
               std::int16_t depth) {
-  SetGeomScreen(projection);
+  SetProjectionDistance(projection);
   Render::SetLiveFogNearDistance(near_distance, projection);
   CHECK(ProjectCue(depth) == ReferenceCue(near_distance, projection, depth));
 }
@@ -81,6 +85,7 @@ TEST_CASE("Map fog begins at its configured near plane without dimming it",
   VS::Core::Gte::Word screen = 0;
   VS::Core::Gte::Word cue = -1;
   VS::Core::Gte::Word flags = 0;
+  LoadFrameProjectionIntoBridge();
   CHECK(RotTransPers(&vertex, &screen, &cue, &flags) == 192);
   CHECK(cue == 0);
   CVECTOR input{160, 80, 40, 0x3C};
@@ -178,6 +183,19 @@ TEST_CASE("Map fog reaches the source midpoint and far-color endpoints",
   CHECK(ProjectCue(8192) == 4096);
 }
 
+TEST_CASE("Live fog near distances leave the GTE projection alone",
+          "[render][fog][projection]") {
+  FogFixture fixture;
+  const VS::test_support::GteProjectionProbe probe;
+  Render::SetLiveFogNearDistance(768, 320);
+  const Render::DepthCue expected = Render::FogNearDepthCue(768, 320);
+  CHECK(Render::LiveFrameProjection().depth_cue_coefficient ==
+        expected.coefficient);
+  CHECK(Render::LiveFrameProjection().depth_cue_offset == expected.offset);
+  CHECK(Render::LiveFrameProjection().distance == 320);
+  probe.Check();
+}
+
 TEST_CASE("Native fog covers source-scaled projection and depth tuples",
           "[render][fog]") {
   FogFixture fixture;
@@ -212,12 +230,13 @@ TEST_CASE("Map fog depth cue saturates from the wide product",
                                               {128, 64, 1631604736}}};
   FogFixture fixture;
   for (const Fixture& entry : kFixtures) {
-    SetGeomScreen(entry.projection);
+    SetProjectionDistance(entry.projection);
     Render::SetLiveFogNearDistance(8192, entry.projection);
     SVECTOR vertex{0, 0, entry.depth, 91};
     VS::Core::Gte::Word screen = -1;
     VS::Core::Gte::Word cue = -1;
     VS::Core::Gte::Word flags = 0;
+    LoadFrameProjectionIntoBridge();
     CHECK(RotTransPers(&vertex, &screen, &cue, &flags) == entry.depth / 4);
     VS::Core::Gte::Word mac0 = 0;
     StoreOpz(&mac0);

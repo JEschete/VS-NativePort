@@ -40,6 +40,7 @@
 #include "Items/InventoryLive.hpp"
 #include "Items/LootLive.hpp"
 #include "Legacy/Psx.hpp"
+#include "Render/FrameProjection.hpp"
 #include "Render/Palette.hpp"
 #include "State/ScriptFlagsLive.hpp"
 
@@ -377,7 +378,7 @@ class LiveScriptActorHost final : public event::ScriptActorHost {
     }
     SVECTOR point = VS::Actors::LiveSvector(anchor);
     const auto projected = VS::Core::Math::ProjectVertex(
-        VS::Core::Math::TransformOf(bone), VS::Core::Gte::SharedProjection(),
+        VS::Core::Math::TransformOf(bone), VS::Render::LiveFrameProjection(),
         VS::Core::Math::PositionOf(point));
     VS::Actors::ProjectLiveActorTaggedBone(actor, kDialogAnchorTag, &point,
                                            static_cast<int>(bone_length));

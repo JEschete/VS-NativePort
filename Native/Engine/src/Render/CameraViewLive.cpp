@@ -9,6 +9,7 @@
 #include "Core/Math/MatrixLive.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Render/Camera.hpp"
+#include "Render/FrameProjection.hpp"
 #include "Render/ModelDraw.hpp"
 #include "Render/ModelWorkspace.hpp"
 #include "Render/Render.hpp"
@@ -17,7 +18,6 @@
 #include "Render/UiPrimitives.hpp"
 
 using VS::Core::Gte::MATRIX;
-using VS::Core::Gte::SetGeomScreen;
 
 namespace VS::Render {
 namespace {
@@ -31,7 +31,7 @@ class LiveCameraClip final : public CameraClipTarget {
     projectionDistance = distance;
   }
   void SetScreenDistance(std::int32_t distance) override {
-    SetGeomScreen(distance);
+    LiveFrameProjection().SetDistance(distance);
   }
   void RecordFarClip(std::int32_t far_clip) override {
     FrameScratchpad().camera.far_clip = far_clip;

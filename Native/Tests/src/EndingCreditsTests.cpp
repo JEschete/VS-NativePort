@@ -35,6 +35,7 @@
 #include "Extract/ConverterBatch.hpp"
 #include "Extract/CreditsFontConversion.hpp"
 #include "Extract/CreditsTimelineConversion.hpp"
+#include "Render/FrameProjection.hpp"
 #include "TestSupport/ChannelWarnings.hpp"
 #include "TestSupport/EndingDisplayRecorder.hpp"
 #include "TestSupport/LiveGteState.hpp"
@@ -1580,11 +1581,11 @@ TEST_CASE("Staff-roll ripple projection captures its view and the projection",
   const int offset_x = GENERATE(0xA0, 0, 320);
   const int offset_y = GENERATE(0x70, 240);
   const int depth = GENERATE(512, 0, 4096);
-  const Math::PerspectiveProjection saved = Gte::SharedProjection();
-  Gte::SetGeomOffset(offset_x, offset_y);
-  Gte::SetGeomScreen(distance);
+  const Math::PerspectiveProjection saved = VS::Render::LiveFrameProjection();
+  VS::test_support::SetScreenOffset(offset_x, offset_y);
+  VS::test_support::SetProjectionDistance(distance);
   for (const RippleQuad& quad : RippleQuads()) {
     CheckRippleQuad(depth, quad);
   }
-  Gte::SetSharedProjection(saved);
+  VS::test_support::SetProjection(saved);
 }

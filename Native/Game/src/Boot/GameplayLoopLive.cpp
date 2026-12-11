@@ -46,7 +46,6 @@
 #include "Boot/SessionLive.hpp"
 #include "Content/ActorAssetsLive.hpp"
 #include "Core/FrameTiming.hpp"
-#include "Core/Gte.hpp"
 #include "Effects/ActionEffectCallbacksLive.hpp"
 #include "Effects/EffectRuntimeLive.hpp"
 #include "Effects/PrimaryEffectLive.hpp"
@@ -89,6 +88,7 @@
 #include "Render/DisplayControlLive.hpp"
 #include "Render/DrawList.hpp"
 #include "Render/Frame.hpp"
+#include "Render/FrameProjection.hpp"
 #include "Render/GimImagesLive.hpp"
 #include "Render/PageSpace.hpp"
 #include "Render/PaletteAnimationLive.hpp"
@@ -97,8 +97,6 @@
 #include "Render/TexturePagesLive.hpp"
 #include "Render/UiPrimitives.hpp"
 #include "State/Timers.hpp"
-
-using VS::Core::Gte::SetGeomOffset;
 
 using VS::Legacy::AddPrim;
 using VS::Legacy::ClearOTagR;
@@ -508,7 +506,8 @@ class LiveGameplayLoopHost final : public GameplayLoopHost {
     VS::Field::LiveDrawRoomBackground(nullptr);
     VS::Field::LiveDrawRoomScene();
     VS::Field::LiveAdvanceRoomAnimationClock();
-    SetGeomOffset(kGeometryOffsetX, kGeometryOffsetY);
+    VS::Render::LiveFrameProjection().SetScreenOffset(kGeometryOffsetX,
+                                                      kGeometryOffsetY);
   }
   void DrawRoomActors() override {
     VS::Actors::UpdateAndDrawLiveRoomActors(

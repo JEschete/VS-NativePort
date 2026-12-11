@@ -14,8 +14,6 @@
 #include <cstddef>
 #include <cstdint>
 
-#include "Core/Math/Projection.hpp"
-
 namespace VS::Core::Gte {
 
 // Compatibility entry points require the Win32 long ABI for 32-bit words.
@@ -95,16 +93,5 @@ Word RotTransPers4(SVECTOR* v0, SVECTOR* v1, SVECTOR* v2, SVECTOR* v3,
 Word RotAverage4(SVECTOR* v0, SVECTOR* v1, SVECTOR* v2, SVECTOR* v3, Word* sxy0,
                  Word* sxy1, Word* sxy2, Word* sxy3, Word* p, Word* flag);
 Word NormalClip(Word sxy0, Word sxy1, Word sxy2);
-
-// ---- shared projection (MA-11, EC-03)
-// Migrated callers run Math::ProjectVertex and Math::RotateTranslateVertex
-// (Core/Math/Projection.hpp) with their own transform and leave the shared
-// registers alone. Until every projection producer is migrated, they take the
-// projection SetGeomOffset, SetGeomScreen and SetDepthCue left here once per
-// draw.
-[[nodiscard]] Math::PerspectiveProjection SharedProjection() noexcept;
-// Replaces the shared projection (the producer side of SharedProjection).
-void SetSharedProjection(
-    const Math::PerspectiveProjection& projection) noexcept;
 
 }  // namespace VS::Core::Gte

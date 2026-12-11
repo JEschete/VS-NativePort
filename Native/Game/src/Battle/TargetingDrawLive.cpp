@@ -19,6 +19,7 @@
 #include "Core/Math/MatrixLive.hpp"
 #include "Core/Math/Projection.hpp"
 #include "Legacy/Psx.hpp"
+#include "Render/FrameProjection.hpp"
 #include "Render/Render.hpp"
 
 using VS::Core::Gte::SVECTOR;
@@ -45,7 +46,7 @@ class LiveWireCanvas final : public TargetWireCanvas {
 
   void BeginProjection() override {
     transform_ = math::TransformOf(Render::FrameScratchpad().view_matrix);
-    projection_ = Core::Gte::SharedProjection();
+    projection_ = VS::Render::LiveFrameProjection();
   }
 
   TargetWirePoint Project(const TargetWorldPoint& world) override {

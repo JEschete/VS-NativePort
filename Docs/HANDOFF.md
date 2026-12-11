@@ -28,28 +28,28 @@ bounds fallback are gone. The importer retains only its file-offset rule.
 
 ## Work in progress
 
-The frame-view retirement checkpoint of [#495](https://github.com/JEschete/VS-NativePort/issues/495)
-follows the [dead-register-write checkpoint](https://github.com/JEschete/VS-NativePort/issues/495#issuecomment-7609242922).
-On owner decision the frame-view load F04193 (`Render::LoadFrameViewMatrix`
-and its live binding) is retired: no non-test code reads the rotation or
-translation registers, so the map screen release and the sphere cursor update
-no longer load the view, and the sphere draw's hook becomes
-`CaptureFrameView`, which only captures the view and projection. Non-test
-users of `SetRotMatrix`, `SetTransMatrix` and `LoadLiveFrameViewMatrix` are now
-only the GTE bridge's header and source. Earlier checkpoints cover the map
-camera, particle spawns, the staff roll, sphere draws, terrain, target wires,
-bone trails, sphere labels, trails, Analyze grids, particle renders, weather,
-the minimap, platform shadows, effect transforms and camera/dialog anchors.
+The frame-projection checkpoint of [#495](https://github.com/JEschete/VS-NativePort/issues/495)
+follows the [frame-view retirement](https://github.com/JEschete/VS-NativePort/issues/495#issuecomment-7611967740).
+The frame projection is now one typed `PerspectiveProjection` owned by Render
+(`Render::LiveFrameProjection()` in `Render/FrameProjection.hpp`). The field
+display, camera distance, projection offset, fog, title, ending and
+gameplay-loop producers set it, and every frame-space reader captures it.
+`Core::Gte::SharedProjection` and `SetSharedProjection` are gone. The bridge
+keeps its own projection only for test oracles: tests that compare against
+`RotTransPers`/`RotAverage4` load it with `LoadFrameProjectionIntoBridge()`.
+Non-test users of the projection bridge symbols are now only the GTE bridge's
+header and source. Earlier checkpoints retired the frame-view load and moved
+the map camera, particles, staff roll, sphere draws, terrain, target wires,
+bone trails, labels, trails, Analyze grids, weather, the minimap, shadows,
+effect transforms and camera/dialog anchors to captured typed state.
 
 ## Next step
 
-Move the shared projection producers to typed state. `SetGeomOffset` and
-`SetGeomScreen` are called from `GameplayLoopLive`, `DisplayControlLive`,
-`CameraViewLive`, `TitleMenuLive` and `EndingLive`;
-`SetLiveProjectionScreenOffset` from `MapTerminalLive`, `MapDrawingLive`,
-`GazetteTerminalLive` and `GazetteCameraLive`. Twenty-four live sources read
-them back through `Core::Gte::SharedProjection()`. These slices alone do
-not retire EC-03. Do not merge this branch.
+Move the far colour to typed Render state: `SetFarColor` is called from
+`MapLoadingLive` and `MapTerminalLive`, and `DepthCueLive` reads it back with
+`GetFarColor`. Replace the event camera's `ApplyMatrixLV`
+(`EventCameraFrameLive`) with `Core::Math`. Then evaluate EC-03 retirement
+against its gate. Do not merge this branch.
 
 ## Open limits
 
@@ -64,8 +64,8 @@ not retire EC-03. Do not merge this branch.
 - [#495](https://github.com/JEschete/VS-NativePort/issues/495) remains open after
   its [world-SFX](https://github.com/JEschete/VS-NativePort/issues/495#issuecomment-7589934149)
   and [feedback](https://github.com/JEschete/VS-NativePort/issues/495#issuecomment-7590446828)
-  checkpoints. Projection publication through the shared bridge remains; this
-  is not EC-03 retirement.
+  checkpoints. The far colour and the event camera's `ApplyMatrixLV` still use
+  the GTE bridge; EC-03 is not retired.
 - [#556](https://github.com/JEschete/VS-NativePort/issues/556#issuecomment-7576637792)
   needs native render-target/material submission. `FrameDrawList` still depends
   on ordering-table links and `PageSpace`.

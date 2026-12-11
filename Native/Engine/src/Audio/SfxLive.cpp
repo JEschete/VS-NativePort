@@ -23,6 +23,7 @@
 #include "Core/Math/Projection.hpp"
 #include "Core/Runtime.hpp"
 #include "Legacy/Psx.hpp"
+#include "Render/FrameProjection.hpp"
 #include "Render/Render.hpp"
 
 using VS::Core::Gte::SVECTOR;
@@ -203,7 +204,7 @@ class LiveSfxHost final : public SfxHost {
   SfxProjection Project(const SfxPoint& point) override {
     const auto transform =
         Core::Math::TransformOf(Render::FrameScratchpad().view_matrix);
-    const auto projection = Core::Gte::SharedProjection();
+    const auto projection = VS::Render::LiveFrameProjection();
     const auto projected = Core::Math::ProjectVertex(
         transform, projection, {.x = point.x, .y = point.y, .z = point.z});
     return {.screen_xy = projected.PackedScreen(),

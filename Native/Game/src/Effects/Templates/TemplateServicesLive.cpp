@@ -29,6 +29,7 @@
 #include "Effects/TransformsLiveState.hpp"
 #include "Legacy/Psx.hpp"
 #include "Render/Camera.hpp"
+#include "Render/FrameProjection.hpp"
 #include "Render/Render.hpp"
 #include "Render/SpritesLive.hpp"
 #include "Render/UiPacketsLive.hpp"
@@ -306,7 +307,7 @@ void LiveTemplateServices::BeginProjection(bool effect_view) {
       effect_view ? instance_->transforms[definition_->transform_index].view
                   : Render::FrameScratchpad().view_matrix;
   transform_ = math::TransformOf(view);
-  projection_ = Core::Gte::SharedProjection();
+  projection_ = VS::Render::LiveFrameProjection();
 }
 
 // The original stepped the animation and indexed the frame's texture

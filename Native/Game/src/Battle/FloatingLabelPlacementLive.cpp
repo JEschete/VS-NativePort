@@ -24,6 +24,7 @@
 #include "Field/RoomRenderingLiveState.hpp"
 #include "Input/ControllerLiveState.hpp"
 #include "Render/Frame.hpp"
+#include "Render/FrameProjection.hpp"
 #include "Render/Render.hpp"
 #include "Render/TextureRegionDraw.hpp"
 #include "State/Timers.hpp"
@@ -296,7 +297,7 @@ void DrawLeafEntry(FloatingLabelLeaf leaf, int x, int y,
 void LiveUpdateAndDrawFloatingLabels() {
   LiveUpdateWorld world(
       Core::Math::TransformOf(Render::FrameScratchpad().view_matrix),
-      Core::Gte::SharedProjection());
+      VS::Render::LiveFrameProjection());
   const FloatingLabelUpdateState state{
       .ability_cue_frames = VS::Battle::abilityTimingCueFrames,
       .status_step_timer = VS::Battle::statusLabelStepTimer,

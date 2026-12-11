@@ -41,11 +41,11 @@
 #include "TestSupport/LiveGteState.hpp"
 
 using VS::Core::Gte::MATRIX;
-using VS::Core::Gte::SetGeomOffset;
-using VS::Core::Gte::SetGeomScreen;
 using VS::Core::Gte::SetRotMatrix;
 using VS::Core::Gte::SetTransMatrix;
 using VS::Core::Gte::SVECTOR;
+using VS::test_support::SetProjectionDistance;
+using VS::test_support::SetScreenOffset;
 
 using VS::Battle::ActionRequestRecord;
 using VS::Battle::ActionState;
@@ -108,8 +108,8 @@ struct SliceFixture {
     VS::Core::Math::BuildLiveRotationXyz(&angles, &camera);
     camera.t[2] = 2048;
     VS::Render::FrameScratchpad().view_matrix = camera;
-    SetGeomOffset(160, 112);
-    SetGeomScreen(256);
+    SetScreenOffset(160, 112);
+    SetProjectionDistance(256);
     Sphere().camera_yaw = static_cast<std::int16_t>(yaw);
   }
 
@@ -707,8 +707,8 @@ TEST_CASE("Sphere position cursor captures the frame view and projection",
       CAPTURE(distance, offset_y, screen, lock_pitch, yaw, position);
       fixture.slice.Camera(yaw);
       VS::Render::FrameScratchpad().view_matrix.t[2] = distance;
-      SetGeomOffset(160, offset_y);
-      SetGeomScreen(screen);
+      SetScreenOffset(160, offset_y);
+      SetProjectionDistance(screen);
       blink = CheckLiveCursor(fixture, seed.tables,
                               {position[0], position[1], position[2], 0},
                               lock_pitch, blink);
@@ -736,7 +736,7 @@ TEST_CASE("Sphere center depth captures the frame view and projection",
       CAPTURE(distance, screen, kind, yaw, index);
       fixture.slice.Camera(yaw);
       VS::Render::FrameScratchpad().view_matrix.t[2] = distance;
-      SetGeomScreen(screen);
+      SetProjectionDistance(screen);
       CheckLiveCenterDepth(fixture, positions.at(index),
                            positions.at((index + 1) % positions.size()));
     }
@@ -805,8 +805,8 @@ TEST_CASE("Spell elevation slice captures the frame view and projection",
       CAPTURE(distance, offset_y, screen, yaw, scale);
       fixture.Camera(yaw);
       VS::Render::FrameScratchpad().view_matrix.t[2] = distance;
-      SetGeomOffset(160, offset_y);
-      SetGeomScreen(screen);
+      SetScreenOffset(160, offset_y);
+      SetProjectionDistance(screen);
       const auto expected = BridgeSlice(fixture, scale);
       drew_lines = drew_lines || !expected.empty();
       const SliceRegisterProbe independent;
@@ -870,17 +870,17 @@ TEST_CASE("Spell elevation clipping stays within screen and depth bounds",
   MATRIX camera{{{4096, 0, 0}, {0, 2896, -2896}, {0, 2896, 2896}},
                 {0, 0, 2048}};
   VS::Render::FrameScratchpad().view_matrix = camera;
-  SetGeomOffset(160, -200);
+  SetScreenOffset(160, -200);
   REQUIRE(fixture.Draw().empty());
-  SetGeomOffset(160, 400);
+  SetScreenOffset(160, 400);
   REQUIRE(fixture.Draw().empty());
-  SetGeomOffset(160, 0);
+  SetScreenOffset(160, 0);
   REQUIRE(!fixture.Draw().empty());
-  SetGeomOffset(160, 224);
+  SetScreenOffset(160, 224);
   REQUIRE(!fixture.Draw().empty());
   camera.t[2] = 10000;
   VS::Render::FrameScratchpad().view_matrix = camera;
-  SetGeomOffset(160, 112);
+  SetScreenOffset(160, 112);
   REQUIRE(fixture.Draw().empty());
 }
 

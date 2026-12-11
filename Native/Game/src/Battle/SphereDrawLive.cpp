@@ -32,6 +32,7 @@
 #include "Field/Gimmicks.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/Framework/Menus.hpp"
+#include "Render/FrameProjection.hpp"
 #include "Render/Render.hpp"
 #include "Render/SpritesLive.hpp"
 #include "Render/UiPrimitives.hpp"
@@ -135,7 +136,7 @@ class LiveSphereDrawPort final : public SphereDrawPort {
   // The center depth projects from the view and projection captured here.
   void CaptureFrameView() override {
     view_ = math::TransformOf(VS::Render::FrameScratchpad().view_matrix);
-    projection_ = VS::Core::Gte::SharedProjection();
+    projection_ = VS::Render::LiveFrameProjection();
   }
 
   std::int32_t ProjectCenterDepth(const TargetWorldPoint& position) override {
@@ -327,7 +328,7 @@ void LiveDrawSpherePositionCursor(SVECTOR* position, int lock_pitch) {
   // projection; its caller has loaded the same view.
   const math::PerspectiveVertex screen = math::ProjectVertex(
       math::TransformOf(VS::Render::FrameScratchpad().view_matrix),
-      VS::Core::Gte::SharedProjection(),
+      VS::Render::LiveFrameProjection(),
       {position->vx, position->vy, position->vz});
   const std::optional<SpherePositionCursorFrame> frame =
       DrawSpherePositionCursor(

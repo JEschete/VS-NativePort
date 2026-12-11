@@ -28,6 +28,7 @@
 #include "Effects/TransformsLiveState.hpp"
 #include "Render/Camera.hpp"
 #include "Render/Frame.hpp"
+#include "Render/FrameProjection.hpp"
 #include "Render/Render.hpp"
 #include "Render/SpritesLive.hpp"
 #include "Render/UiPacketsLive.hpp"
@@ -210,7 +211,7 @@ class LiveAnalyzeGridHost final : public AnalyzeGridHost {
         effect_view ? instance_->transforms[definition_->transform_index].view
                     : Render::FrameScratchpad().view_matrix;
     transform_ = math::TransformOf(view);
-    projection_ = Core::Gte::SharedProjection();
+    projection_ = VS::Render::LiveFrameProjection();
   }
   AnalyzeGridProjection Project(grid::RingPoint point) override {
     const auto projected = math::ProjectVertex(transform_, projection_,

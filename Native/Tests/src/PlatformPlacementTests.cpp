@@ -34,12 +34,14 @@
 #include "Legacy/Psx.hpp"
 #include "Render/Display.hpp"
 #include "Render/Frame.hpp"
+#include "Render/FrameProjection.hpp"
 #include "Render/PaletteAnimationLive.hpp"
 #include "Render/Render.hpp"
 #include "Render/RoomDraw.hpp"
 #include "Render/UiPacketsLive.hpp"
 #include "Render/UiPrimitives.hpp"
 #include "State/Timers.hpp"
+#include "TestSupport/LiveGteState.hpp"
 #include "TestSupport/RoomInstances.hpp"
 
 using VS::Core::Gte::SetRotMatrix;
@@ -338,7 +340,7 @@ struct PlatformMotionLiveFixture : PlatformPlacementFixture {
 struct PlatformShadowLiveFixture : PlatformPlacementFixture {
   VS::Render::FrameScratch saved_frame = VS::Render::FrameScratchpad();
   VS::Core::Math::PerspectiveProjection saved_projection =
-      gte::SharedProjection();
+      VS::Render::LiveFrameProjection();
   void* saved_buffer = VS::Render::legacyPrimitiveBuffers[0];
   void* saved_table = VS::Render::legacyOrderingTables[0];
   void* saved_overlay = VS::Render::legacyCurrentOrderingTable;
@@ -389,7 +391,7 @@ struct PlatformShadowLiveFixture : PlatformPlacementFixture {
     VS::Render::legacyCurrentOrderingTable = saved_overlay;
     VS::Render::frameBuf = saved_frame_buffer;
     gte::Reset();
-    gte::SetSharedProjection(saved_projection);
+    VS::test_support::SetProjection(saved_projection);
     SetRotMatrix(&saved_frame.view_matrix);
     SetTransMatrix(&saved_frame.view_matrix);
   }
@@ -1105,13 +1107,13 @@ TEST_CASE("Native platform shadows preserve independent frame projections",
   REQUIRE(shadow.has_value());
   if (!shadow) return;
   const auto distance = GENERATE(0, 256, 65535);
-  gte::SetGeomScreen(distance);
+  VS::test_support::SetProjectionDistance(distance);
   for (const int translation : {-70000, 4, 512, 2048, 70000}) {
     CAPTURE(distance, translation);
     auto& view = VS::Render::FrameScratchpad().view_matrix;
     view.t[0] = -translation / 4;
     view.t[2] = translation;
-    gte::SetGeomOffset(160 + translation / 1000, 120);
+    VS::test_support::SetScreenOffset(160 + translation / 1000, 120);
     const auto expected = ReferenceShadowProjection(view, *shadow);
     const auto before = SeedShadowIndependentTransform();
     VS::Render::FrameScratchpad().primitive_cursor = fixture.storage.data();

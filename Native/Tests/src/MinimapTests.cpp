@@ -32,16 +32,18 @@
 #include "Field/Transitions.hpp"
 #include "Render/Display.hpp"
 #include "Render/Frame.hpp"
+#include "Render/FrameProjection.hpp"
 #include "Render/Render.hpp"
 #include "Render/RoomDrawLive.hpp"
 #include "Render/UiPrimitives.hpp"
 #include "State/StateFlags.hpp"
+#include "TestSupport/LiveGteState.hpp"
 #include "TestSupport/ModelFixtures.hpp"
 #include "TestSupport/MpdRooms.hpp"
 #include "TestSupport/RoomInstances.hpp"
 
-using VS::Core::Gte::SetGeomOffset;
-using VS::Core::Gte::SetGeomScreen;
+using VS::test_support::SetProjectionDistance;
+using VS::test_support::SetScreenOffset;
 
 using VS::Legacy::ClearOTagR;
 using VS::Legacy::isendprim;
@@ -221,7 +223,8 @@ struct RecordingEntranceDoorHost final : VS::Field::EntranceDoorHost {
 
 struct RenderFixture {
   VS::Render::FrameScratch saved_frame = VS::Render::FrameScratchpad();
-  math::PerspectiveProjection saved_projection = gte::SharedProjection();
+  math::PerspectiveProjection saved_projection =
+      VS::Render::LiveFrameProjection();
   math::Transform3 view{math::IdentityRotation(), {0, 0, 256}};
   math::PerspectiveProjection projection{};
   std::array<void*, 2> saved_buffers{VS::Render::legacyPrimitiveBuffers[0],
@@ -235,9 +238,9 @@ struct RenderFixture {
 
   explicit RenderFixture(int framebuffer = 0) {
     VS::Core::Gte::Reset();
-    SetGeomScreen(256);
-    SetGeomOffset(264, 196);
-    projection = gte::SharedProjection();
+    SetProjectionDistance(256);
+    SetScreenOffset(264, 196);
+    projection = VS::Render::LiveFrameProjection();
     VS::Render::frameBuf = framebuffer;
     VS::Render::legacyPrimitiveBuffers[framebuffer] = packets.data();
     VS::Render::FrameScratchpad().primitive_cursor = packets.data();
@@ -256,7 +259,7 @@ struct RenderFixture {
     VS::Field::roomAnimationTicks = saved_ticks;
     VS::State::stateFlags = saved_flags;
     VS::Core::Gte::Reset();
-    gte::SetSharedProjection(saved_projection);
+    VS::test_support::SetProjection(saved_projection);
   }
 
   void DrawScene() const { VS::Field::DrawLiveMinimapScene(view, projection); }
@@ -281,7 +284,7 @@ VS::Field::MinimapScreenPoint ReferenceMinimapPoint(
   math::StoreTransform(matrix, view);
   gte::SetRotMatrix(&matrix);
   gte::SetTransMatrix(&matrix);
-  gte::SetSharedProjection(projection);
+  VS::test_support::SetProjection(projection);
   gte::SVECTOR vertex{point.x, point.y, point.z, 0};
   gte::Word screen = 0;
   gte::Word cue = 0;
@@ -294,7 +297,7 @@ VS::Field::MinimapScreenPoint ReferenceMinimapPoint(
 void CheckMinimapIndependentState(
     VS::Field::MinimapScreenPoint screen,
     const math::PerspectiveProjection& projection) {
-  CHECK(gte::SharedProjection() == projection);
+  CHECK(VS::Render::LiveFrameProjection() == projection);
   gte::Word retained = 0;
   gte::StoreSxy2(&retained);
   CHECK(static_cast<std::int16_t>(retained) == screen.x);
@@ -820,6 +823,18 @@ TEST_CASE("Projection centers preserve the original high-halfword semantics",
       VS::Render::GetLiveProjectionScreenOffset();
   CHECK(observed.x == static_cast<std::uint16_t>(offset.x));
   CHECK(observed.y == static_cast<std::uint16_t>(offset.y));
+  VS::Core::Gte::Reset();
+}
+
+TEST_CASE("Live projection offsets leave the GTE projection alone",
+          "[render][minimap][projection]") {
+  const VS::test_support::GteProjectionProbe probe;
+  VS::Render::SetLiveProjectionScreenOffset({264, 196});
+  const VS::Render::ScreenOffset observed =
+      VS::Render::GetLiveProjectionScreenOffset();
+  CHECK(observed.x == 264);
+  CHECK(observed.y == 196);
+  probe.Check();
   VS::Core::Gte::Reset();
 }
 

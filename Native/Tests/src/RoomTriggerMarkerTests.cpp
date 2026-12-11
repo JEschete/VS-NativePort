@@ -33,10 +33,11 @@
 #include "Render/RoomDrawLive.hpp"
 #include "State/StateFlags.hpp"
 #include "State/Timers.hpp"
+#include "TestSupport/LiveGteState.hpp"
 #include "TestSupport/RoomInstances.hpp"
 
-using VS::Core::Gte::SetGeomOffset;
-using VS::Core::Gte::SetGeomScreen;
+using VS::test_support::SetProjectionDistance;
+using VS::test_support::SetScreenOffset;
 
 using VS::Legacy::ClearOTagR;
 
@@ -145,8 +146,8 @@ struct TriggerMarkerFixture {
     VS::Render::FrameScratchpad().view_matrix.m[2][1] = 4096;
     VS::Render::FrameScratchpad().view_matrix.t[2] = 1024;
     VS::Core::Gte::Reset();
-    SetGeomOffset(160, 120);
-    SetGeomScreen(256);
+    SetScreenOffset(160, 120);
+    SetProjectionDistance(256);
     ResetPackets();
   }
 

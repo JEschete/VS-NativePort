@@ -600,6 +600,9 @@
     <ClCompile Include="src\Render\FrameCaptureLive.cpp">
       <Filter>src\Render</Filter>
     </ClCompile>
+    <ClCompile Include="src\Render\FrameProjection.cpp">
+      <Filter>src\Render</Filter>
+    </ClCompile>
     <ClCompile Include="src\Render\FrameWarp.cpp">
       <Filter>src\Render</Filter>
     </ClCompile>
@@ -1132,6 +1135,9 @@
       <Filter>include\Render</Filter>
     </ClInclude>
     <ClInclude Include="include\Render\FrameCaptureLive.hpp">
+      <Filter>include\Render</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Render\FrameProjection.hpp">
       <Filter>include\Render</Filter>
     </ClInclude>
     <ClInclude Include="include\Render\FrameWarp.hpp">

@@ -13,7 +13,6 @@
 #include "Battle/ActorMarkersLive.hpp"
 #include "Battle/Feedback.hpp"
 #include "Content/RoomNavigation.hpp"
-#include "Core/Gte.hpp"
 #include "Core/Log.hpp"
 #include "Field/CameraLiveState.hpp"
 #include "Field/EnvironmentLive.hpp"
@@ -35,6 +34,7 @@
 #include "Legacy/Psx.hpp"
 #include "Render/Display.hpp"
 #include "Render/DrawList.hpp"
+#include "Render/FrameProjection.hpp"
 #include "Render/Palette.hpp"
 #include "Render/PaletteAnimationLive.hpp"
 #include "Render/Render.hpp"
@@ -323,7 +323,7 @@ void LiveSceneHost::DrawMinimap(const MinimapLayout& layout) {
   const Core::Math::Transform3 view{
       .rotation = {.m = BuildMinimapRotation(layout.map_yaw)},
       .translation = {.z = kMinimapDepth}};
-  auto projection = Core::Gte::SharedProjection();
+  auto projection = VS::Render::LiveFrameProjection();
   projection.offset_x = Core::Math::ScreenOffsetFixed(layout.offset_x);
   projection.offset_y = Core::Math::ScreenOffsetFixed(layout.offset_y);
   LinkDrawArea(DrawnEnvironment().clip, "display draw area");

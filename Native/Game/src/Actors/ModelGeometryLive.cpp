@@ -32,6 +32,7 @@
 #include "Field/Gimmicks.hpp"
 #include "Render/Display.hpp"
 #include "Render/Frame.hpp"
+#include "Render/FrameProjection.hpp"
 #include "Render/ModelDraw.hpp"
 #include "Render/ModelWorkspace.hpp"
 #include "Render/Render.hpp"
@@ -99,7 +100,7 @@ template <typename Instance>
 class LiveModelTransformer final : public ModelTransformer {
  public:
   explicit LiveModelTransformer(std::span<const MATRIX> matrices = {})
-      : matrices_(matrices), projection_(VS::Core::Gte::SharedProjection()) {}
+      : matrices_(matrices), projection_(VS::Render::LiveFrameProjection()) {}
 
   void LoadBone(std::size_t bone) override {
     transform_ = Math::TransformOf(matrices_[bone]);

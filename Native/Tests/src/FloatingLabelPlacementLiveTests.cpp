@@ -17,8 +17,10 @@
 #include "Core/Math/MatrixLive.hpp"
 #include "Field/RoomRenderingLiveState.hpp"
 #include "Input/ControllerLiveState.hpp"
+#include "Render/FrameProjection.hpp"
 #include "State/Timers.hpp"
 #include "TestSupport/FloatingLabelRenderingLiveFixture.hpp"
+#include "TestSupport/LiveGteState.hpp"
 
 using VS::Core::Gte::DVECTOR;
 
@@ -178,7 +180,7 @@ struct WorldLabelFixture {
   f::ProductionTables tables;
   f::LiveFrame frame;
   VS::Core::Math::PerspectiveProjection saved_projection =
-      gte::SharedProjection();
+      VS::Render::LiveFrameProjection();
 
   WorldLabelFixture() {
     VS::State::tickSpeed = 2;
@@ -191,7 +193,7 @@ struct WorldLabelFixture {
   }
   ~WorldLabelFixture() {
     gte::Reset();
-    gte::SetSharedProjection(saved_projection);
+    VS::test_support::SetProjection(saved_projection);
   }
   WorldLabelFixture(const WorldLabelFixture&) = delete;
   WorldLabelFixture& operator=(const WorldLabelFixture&) = delete;
@@ -454,12 +456,12 @@ TEST_CASE("Live world labels use frame projection without changing results",
   const auto translation = GENERATE(-16L, 1024L, 32767L, 2147483647L);
   const auto point = GENERATE(gte::SVECTOR{12, -30, 70, 0},
                               gte::SVECTOR{-32768, 32767, 32767, 0});
-  gte::SetGeomScreen(distance);
+  VS::test_support::SetProjectionDistance(distance);
   auto& view = VS::Render::FrameScratchpad().view_matrix;
   view.t[2] = translation;
   for (const int offset : {0, 30}) {
     view.t[0] = 100 + offset;
-    gte::SetGeomOffset(160 + offset, 120);
+    VS::test_support::SetScreenOffset(160 + offset, 120);
     auto& label = fixture.frame.labels.front();
     label = {};
     label.key.bytes[0] = 3;

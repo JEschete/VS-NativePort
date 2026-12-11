@@ -71,10 +71,10 @@
 #include "nlohmann/json.hpp"
 
 using VS::Core::Gte::CVECTOR;
-using VS::Core::Gte::SetGeomOffset;
-using VS::Core::Gte::SetGeomScreen;
 using VS::Core::Gte::SVECTOR;
 using VS::Core::Gte::VECTOR;
+using VS::test_support::SetProjectionDistance;
+using VS::test_support::SetScreenOffset;
 
 using VS::Legacy::ClearOTagR;
 using VS::Legacy::DrawPrim;
@@ -189,8 +189,8 @@ struct ParticleFixture {
     ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
     VS::Render::nearClip = 0;
     VS::Render::projectionDistance = 256;
-    SetGeomOffset(160, 120);
-    SetGeomScreen(256);
+    SetScreenOffset(160, 120);
+    SetProjectionDistance(256);
   }
 
   ~ParticleFixture() {
@@ -362,8 +362,8 @@ TEST_CASE("Particle views preserve projection and lead without register writes",
   camera.t[1] = -17;
   transform.view.t[0] = 71;
   transform.view.t[1] = 29;
-  SetGeomScreen(distance);
-  VS::Core::Gte::SetDepthCue(-113, 0x12345678);
+  SetProjectionDistance(distance);
+  VS::test_support::SetProjectionDepthCue(-113, 0x12345678);
   auto& pages = VS::Render::GamePages();
   EffectTraceScope trace(pages);
   pages.ConfigureEffectPathTrace(VS::Render::EffectPathTraceRange{10, 10});
@@ -989,15 +989,15 @@ TEST_CASE("Template projection services retain independent repeated views",
     camera.t[2] = translation;
     view.t[2] = translation + 512;
     const templates::RingPoint point{-32768, 32767, 1024};
-    SetGeomScreen(distance);
+    SetProjectionDistance(distance);
     const auto expected_frame = ReferenceTemplateProjection(camera, point);
     const int attached_distance = distance == 0 ? 65535 : 0;
-    SetGeomScreen(attached_distance);
+    SetProjectionDistance(attached_distance);
     const auto expected_attached = ReferenceTemplateProjection(view, point);
     const ParticleProjectionProbe independent;
-    SetGeomScreen(distance);
+    SetProjectionDistance(distance);
     frame.BeginProjection(false);
-    SetGeomScreen(attached_distance);
+    SetProjectionDistance(attached_distance);
     attached.BeginProjection(true);
     const auto first = frame.Project(point);
     const auto second = attached.Project(point);

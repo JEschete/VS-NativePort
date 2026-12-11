@@ -33,6 +33,7 @@
 #include "Menu/MapSceneStorageLive.hpp"
 #include "Menu/TextBoxStateLive.hpp"
 #include "Render/DepthCueLive.hpp"
+#include "Render/FrameProjection.hpp"
 #include "Render/GameFontLive.hpp"
 #include "Render/Render.hpp"
 #include "Render/RoomDrawLive.hpp"
@@ -188,7 +189,7 @@ void StoreCompassBounds(const CompassCorners& corners) {
 class LiveRoomHost final : public RoomDrawHost {
  public:
   explicit LiveRoomHost(const Core::Math::Transform3& camera)
-      : camera_(camera), projection_(Core::Gte::SharedProjection()) {}
+      : camera_(camera), projection_(VS::Render::LiveFrameProjection()) {}
 
   Projection Project(const RoomVertex& vertex) override {
     const Core::Math::PerspectiveVertex projected = Core::Math::ProjectVertex(

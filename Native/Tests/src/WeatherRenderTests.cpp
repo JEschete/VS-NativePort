@@ -28,8 +28,10 @@
 #include "Legacy/Psx.hpp"
 #include "Render/Display.hpp"
 #include "Render/Frame.hpp"
+#include "Render/FrameProjection.hpp"
 #include "Render/Render.hpp"
 #include "State/Timers.hpp"
+#include "TestSupport/LiveGteState.hpp"
 #include "TestSupport/RoomInstances.hpp"
 
 namespace {
@@ -211,7 +213,8 @@ class ReferenceRenderHost final : public FakeRenderHost {
 
 struct LiveWeatherFixture {
   render::FrameScratch saved_frame = render::FrameScratchpad();
-  math::PerspectiveProjection saved_projection = gte::SharedProjection();
+  math::PerspectiveProjection saved_projection =
+      VS::Render::LiveFrameProjection();
   fx::WeatherPoolState saved_state = fx::weather_live::LoadState();
   field::WeatherParticleRecord* saved_particles = field::weatherParticles;
   fx::WeatherVelocity saved_velocity{field::weatherParameters[0],
@@ -250,8 +253,8 @@ struct LiveWeatherFixture {
     render::legacyCurrentOrderingTable = ordering.data();
     render::FrameScratchpad().ordering_table = ordering.data() + 18;
     gte::Reset();
-    gte::SetGeomScreen(256);
-    gte::SetGeomOffset(160, 120);
+    VS::test_support::SetProjectionDistance(256);
+    VS::test_support::SetScreenOffset(160, 120);
     const math::Transform3 view{math::BuildRotationXyz({512, 0, 0}),
                                 {0, 0, 512}};
     math::StoreTransform(render::FrameScratchpad().view_matrix, view);
@@ -273,7 +276,7 @@ struct LiveWeatherFixture {
     VS::State::tickSpeed = saved_ticks;
     VS::Core::BiosRand().Seed(saved_random);
     gte::Reset();
-    gte::SetSharedProjection(saved_projection);
+    VS::test_support::SetProjection(saved_projection);
   }
   void ResetDraw(bool landed) {
     particles.fill({});
@@ -421,7 +424,7 @@ TEST_CASE("Live weather draws preserve packets and independent transforms",
   const auto distance = GENERATE(0, 256, 65535);
   const bool landed = GENERATE(false, true);
   field::areRoomUpdatesPaused = GENERATE(0, 1);
-  gte::SetGeomScreen(distance);
+  VS::test_support::SetProjectionDistance(distance);
   for (const int translation : {512, 1536}) {
     CAPTURE(draw, distance, landed, translation);
     fixture.ResetDraw(landed);

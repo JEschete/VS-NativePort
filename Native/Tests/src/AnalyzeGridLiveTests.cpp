@@ -25,15 +25,17 @@
 #include "Render/Camera.hpp"
 #include "Render/Display.hpp"
 #include "Render/Frame.hpp"
+#include "Render/FrameProjection.hpp"
 #include "Render/Render.hpp"
 #include "Render/UiPrimitives.hpp"
 #include "TestSupport/EffectBehaviors.hpp"
+#include "TestSupport/LiveGteState.hpp"
 
 using VS::Core::Gte::MATRIX;
-using VS::Core::Gte::SetGeomOffset;
-using VS::Core::Gte::SetGeomScreen;
 using VS::test_support::ReleaseTestState;
 using VS::test_support::RunBehavior;
+using VS::test_support::SetProjectionDistance;
+using VS::test_support::SetScreenOffset;
 
 namespace {
 namespace effects = VS::Effects;
@@ -82,8 +84,8 @@ class LiveGrid {
     VS::Render::FrameScratchpad().view_matrix.t[2] = 400;
     ordering.fill(kInitialLink);
     VS::Core::Gte::Reset();
-    SetGeomScreen(256);
-    SetGeomOffset(160, 120);
+    SetProjectionDistance(256);
+    SetScreenOffset(160, 120);
   }
   ~LiveGrid() {
     ReleaseTestState(slot);
@@ -98,7 +100,7 @@ class LiveGrid {
     Emitter() = saved_emitter_;
     VS::Render::legacyPrimitiveBuffers[0] = saved_primitives_;
     VS::Render::legacyOrderingTables[0] = saved_ordering_;
-    gte::SetSharedProjection(saved_projection_);
+    VS::test_support::SetProjection(saved_projection_);
   }
   LiveGrid(const LiveGrid&) = delete;
   LiveGrid& operator=(const LiveGrid&) = delete;
@@ -136,7 +138,8 @@ class LiveGrid {
   VS::Effects::LiveParticleEmitterScratch saved_emitter_ = Emitter();
   void* saved_primitives_ = VS::Render::legacyPrimitiveBuffers[0];
   void* saved_ordering_ = VS::Render::legacyOrderingTables[0];
-  math::PerspectiveProjection saved_projection_ = gte::SharedProjection();
+  math::PerspectiveProjection saved_projection_ =
+      VS::Render::LiveFrameProjection();
 };
 
 void SeedIndependentGridView() {
@@ -365,7 +368,7 @@ TEST_CASE("Analyze grids preserve packets and independent projection state",
   auto& attached = live.instance.transforms[0].view;
   math::StoreMatrix(camera, math::BuildRotationXyz({.x = 512}));
   math::StoreMatrix(attached, math::BuildRotationXyz({.x = -256}));
-  SetGeomScreen(distance);
+  SetProjectionDistance(distance);
   VS::Render::nearClip = 12;
   for (const int translation : {0, 400, 9000}) {
     camera.t[2] = translation;

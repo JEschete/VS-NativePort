@@ -606,6 +606,8 @@ TEST_CASE("Terminal fixture leaves the GTE projection at its baseline",
       projection{VS::Render::projectionDistance};
   VS::Core::Gte::Reset();
   VS::Render::projectionDistance = 0;
+  const VS::Core::Math::PerspectiveProjection frame_projection =
+      VS::Render::LiveFrameProjection();
   SVECTOR point{256, 0, 1024, 0};
   VS::Core::Gte::Word before{};
   VS::Core::Gte::Word after{};
@@ -623,6 +625,7 @@ TEST_CASE("Terminal fixture leaves the GTE projection at its baseline",
   }
   RotTransPers(&point, &after, &cue, &flags);
   CHECK(after == before);
+  CHECK(VS::Render::LiveFrameProjection() == frame_projection);
   CHECK(VS::Render::projectionDistance == 0);
 }
 

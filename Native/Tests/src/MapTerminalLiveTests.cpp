@@ -62,6 +62,7 @@
 #include "Save/MenuAssetsLive.hpp"
 #include "State/Progress.hpp"
 #include "State/StateFlags.hpp"
+#include "TestSupport/LiveGteState.hpp"
 #include "TestSupport/RoomInstances.hpp"
 
 using VS::Content::disc::Locate;
@@ -70,13 +71,13 @@ using VS::Content::disc::LocateAs;
 using VS::Core::Gte::LoadV0;
 using VS::Core::Gte::MATRIX;
 using VS::Core::Gte::Rtv0Tr;
-using VS::Core::Gte::SetGeomOffset;
-using VS::Core::Gte::SetGeomScreen;
 using VS::Core::Gte::SetRotMatrix;
 using VS::Core::Gte::SetTransMatrix;
 using VS::Core::Gte::StoreLvnl;
 using VS::Core::Gte::SVECTOR;
 using VS::Core::Gte::VECTOR;
+using VS::test_support::SetProjectionDistance;
+using VS::test_support::SetScreenOffset;
 
 using VS::Legacy::ClearOTagR;
 using VS::Legacy::nextPrim;
@@ -205,8 +206,8 @@ struct LiveWorld {
     std::ranges::fill(VS::State::stateFlags.map_paling, 0);
     std::ranges::fill(VS::Menu::textBoxes, VS::Menu::TextBoxState{});
     VS::Core::Gte::Reset();
-    SetGeomScreen(256);
-    SetGeomOffset(160, 112);
+    SetProjectionDistance(256);
+    SetScreenOffset(160, 112);
     VS::Render::frameBuf = 0;
     for (int buffer = 0; buffer < 2; ++buffer) {
       VS::Render::legacyPrimitiveBuffers[buffer] = primitives.data() + 1;
@@ -653,7 +654,7 @@ MATRIX FieldView() {
 
 void SetFieldView() {
   VS::Render::FrameScratchpad().view_matrix = FieldView();
-  SetGeomOffset(171, 93);
+  SetScreenOffset(171, 93);
   MATRIX unrelated{};
   for (int axis = 0; axis < 3; ++axis) {
     unrelated.m[axis][axis] = 4096;
@@ -1072,7 +1073,7 @@ TEST_CASE(
   std::uint8_t step = 3;
   REQUIRE(map::LiveUpdateScreen(&step) == 0);
   REQUIRE(world.ReachInput(step));
-  SetGeomOffset(17, 19);
+  SetScreenOffset(17, 19);
   framework::EndProgramState(framework::MenuProgram::kMenu5);
   const auto projection = VS::Render::GetLiveProjectionScreenOffset();
   CHECK(std::pair<int, int>{projection.x, projection.y} == std::pair{171, 93});

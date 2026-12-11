@@ -67,14 +67,15 @@
 #include "Render/Render.hpp"
 #include "Render/TexturePagesLive.hpp"
 #include "Render/Textures.hpp"
+#include "TestSupport/LiveGteState.hpp"
 #include "TestSupport/ScriptOpcodes.hpp"
 
 using VS::Core::Gte::CVECTOR;
 using VS::Core::Gte::MATRIX;
-using VS::Core::Gte::SetGeomOffset;
-using VS::Core::Gte::SetGeomScreen;
 using VS::Core::Gte::SVECTOR;
 using VS::Core::Gte::VECTOR;
+using VS::test_support::SetProjectionDistance;
+using VS::test_support::SetScreenOffset;
 
 using VS::Battle::ActionState;
 using VS::Battle::TargetVolume;
@@ -536,8 +537,8 @@ int Tests_TargetSphereWireframe(void) {
   VS::Render::frameBuf = 0;
   VS::Render::legacyPrimitiveBuffers[0] = packets + 1;
   VS::Core::Gte::Reset();
-  SetGeomOffset(160, 120);
-  SetGeomScreen(256);
+  SetScreenOffset(160, 120);
+  SetProjectionDistance(256);
   *frame = VS::Render::FrameScratch{};
   for (unsigned axis = 0; axis < kSpatialDimensions; ++axis) {
     frame->view_matrix.m[axis][axis] = kFixedPointOne;
@@ -1241,8 +1242,8 @@ int Tests_ProjectedBoneEndpoints(void) {
   }
   actor.bone_matrices[0].t[2] = 1024;
   VS::Core::Gte::Reset();
-  SetGeomOffset(160, 120);
-  SetGeomScreen(256);
+  SetScreenOffset(160, 120);
+  SetProjectionDistance(256);
   int output[2] = {0};
   int passed = VS::Actors::ProjectLiveActorBoneEndpoint(0, 0, output, 0) == 0 &&
                output[0] == ((120 << 16) | 160) && output[1] == 1024;
@@ -1308,7 +1309,7 @@ int Tests_ActorPoseHierarchy(void) {
   group[1] = 1;
   setVector(&VS::Render::ModelWorkspace()->root_offset, 0, 0, 1024);
   VS::Core::Gte::Reset();
-  SetGeomScreen(256);
+  SetProjectionDistance(256);
   VS::Actors::DrawLiveActorModel(actor, camera, 0);
   passed = passed && actor.instance.was_drawn &&
            VS::Actors::modelRenderContext.projected_vertex_count == 1;
@@ -1629,8 +1630,8 @@ int Tests_ModelProjectionGroups(void) {
   }
   matrices[1].t[0] = 128;
   VS::Core::Gte::Reset();
-  SetGeomOffset(160, 120);
-  SetGeomScreen(256);
+  SetScreenOffset(160, 120);
+  SetProjectionDistance(256);
   static VS::Actors::ActorRecord actor;
   actor = {};
   actor.instance = instance;

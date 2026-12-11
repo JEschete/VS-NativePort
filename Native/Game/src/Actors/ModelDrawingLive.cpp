@@ -37,6 +37,7 @@
 #include "Field/RoomLightingLive.hpp"
 #include "Legacy/Psx.hpp"
 #include "Render/Camera.hpp"
+#include "Render/FrameProjection.hpp"
 #include "Render/ModelDraw.hpp"
 #include "Render/ModelGeometryLive.hpp"
 #include "Render/ModelWorkspace.hpp"
@@ -527,7 +528,7 @@ class LiveBoneProjection final : public BoneProjectionHost {
   ProjectedBonePoint Project(std::int16_t offset_x) override {
     const VS::Core::Math::PerspectiveVertex projected =
         VS::Core::Math::ProjectVertex(VS::Core::Math::TransformOf(*matrix_),
-                                      VS::Core::Gte::SharedProjection(),
+                                      VS::Render::LiveFrameProjection(),
                                       {offset_x, 0, 0});
     return {projected.PackedScreen(), projected.mac.z};
   }

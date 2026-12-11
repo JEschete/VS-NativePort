@@ -28,6 +28,7 @@
 #include "Field/RoomRenderingLiveState.hpp"
 #include "Legacy/Psx.hpp"
 #include "Render/Display.hpp"
+#include "Render/FrameProjection.hpp"
 #include "Render/PaletteAnimationLive.hpp"
 #include "Render/RoomDrawLive.hpp"
 #include "Render/UiPacketsLive.hpp"
@@ -201,7 +202,7 @@ class LivePlatformShadowHost final
   void BeginView() override {
     const auto camera = VS::Render::LiveRoomCamera();
     transform_ = {camera.view.rotation, camera.view.translation};
-    projection_ = VS::Core::Gte::SharedProjection();
+    projection_ = VS::Render::LiveFrameProjection();
   }
   VS::Field::MovingPlatformShadowSurface SurfaceFor(
       std::size_t index, const MovingPlatformPose& platform) override {

@@ -31,10 +31,11 @@
 #include "Render/Text/CompactFont.hpp"
 #include "Render/UiPrimitives.hpp"
 #include "State/StateFlags.hpp"
+#include "TestSupport/LiveGteState.hpp"
 
-using VS::Core::Gte::SetGeomOffset;
-using VS::Core::Gte::SetGeomScreen;
 using VS::Core::Gte::SVECTOR;
+using VS::test_support::SetProjectionDistance;
+using VS::test_support::SetScreenOffset;
 
 using VS::Legacy::ClearOTagR;
 using VS::Legacy::isendprim;
@@ -874,8 +875,8 @@ class LiveMap {
       saved_box_ = *box;
     }
     VS::Core::Gte::Reset();
-    SetGeomScreen(256);
-    SetGeomOffset(160, 112);
+    SetProjectionDistance(256);
+    SetScreenOffset(160, 112);
     map::AreaMap().camera_transform =
         VS::Core::Math::TranslationTransform({0, 0, 512});
     VS::Render::frameBuf = 0;

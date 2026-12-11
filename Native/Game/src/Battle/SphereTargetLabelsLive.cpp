@@ -18,13 +18,13 @@
 #include "Battle/TargetVolume.hpp"
 #include "Battle/Targeting.hpp"
 #include "Battle/TargetingState.hpp"
-#include "Core/Gte.hpp"
 #include "Core/Log.hpp"
 #include "Core/Math/MatrixLive.hpp"
 #include "Core/Math/Projection.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/Menus.hpp"
+#include "Render/FrameProjection.hpp"
 #include "Render/GameFontLive.hpp"
 #include "Render/Render.hpp"
 #include "Render/SpritesLive.hpp"
@@ -155,7 +155,7 @@ class LiveTargetLabelCanvas final : public SphereTargetLabelCanvas {
 
   void BeginProjection() override {
     transform_ = math::TransformOf(Render::FrameScratchpad().view_matrix);
-    projection_ = Core::Gte::SharedProjection();
+    projection_ = VS::Render::LiveFrameProjection();
   }
 
   LabelScreenPoint Project(const TargetWorldPoint& world) override {

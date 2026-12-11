@@ -13,6 +13,7 @@
 #include "Render/Display.hpp"
 #include "Render/DrawList.hpp"
 #include "Render/Frame.hpp"
+#include "Render/FrameProjection.hpp"
 #include "Render/Render.hpp"
 
 using VS::Core::Gte::MATRIX;
@@ -39,10 +40,10 @@ static_assert(sizeof(VS::Core::Gte::Word) == sizeof(std::int32_t));
   return matrix;
 }
 
-// A transformer over the projection the frame's producers left in the
-// shared GTE state; its view and results stay private to the draw.
+// A transformer over the projection the frame's producers left in the frame
+// projection; its view and results stay private to the draw.
 [[nodiscard]] PerspectiveRoomTransformer FrameTransformer() {
-  return PerspectiveRoomTransformer(VS::Core::Gte::SharedProjection());
+  return PerspectiveRoomTransformer(LiveFrameProjection());
 }
 
 [[nodiscard]] RoomView ViewFrom(const MATRIX& matrix) {
@@ -242,10 +243,10 @@ VS::Render::ScreenOffset GetLiveProjectionScreenOffset() {
   return {offset.x, offset.y};
 }
 
-// The shared offset stays the producer every other projection reads.
+// The frame projection's offset, which every other projection reads.
 void SetLiveProjectionScreenOffset(const VS::Render::ScreenOffset& offset) {
   PerspectiveRoomTransformer transformer = FrameTransformer();
   SetProjectionScreenOffset(transformer, {offset.x, offset.y});
-  VS::Core::Gte::SetSharedProjection(transformer.Projection());
+  LiveFrameProjection() = transformer.Projection();
 }
 }  // namespace VS::Render

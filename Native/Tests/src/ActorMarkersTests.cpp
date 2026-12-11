@@ -25,10 +25,11 @@
 #include "Render/Frame.hpp"
 #include "Render/Render.hpp"
 #include "Render/UiPrimitives.hpp"
+#include "TestSupport/LiveGteState.hpp"
 
-using VS::Core::Gte::SetGeomOffset;
-using VS::Core::Gte::SetGeomScreen;
 using VS::Core::Gte::SVECTOR;
+using VS::test_support::SetProjectionDistance;
+using VS::test_support::SetScreenOffset;
 
 using VS::Legacy::nextPrim;
 
@@ -482,8 +483,8 @@ struct LiveMarkerFixture {
     VS::Render::FrameScratchpad().primitive_cursor = storage.data();
     VS::Render::FrameScratchpad().ordering_table =
         ordering.data() + kLiveSceneHead;
-    SetGeomOffset(160, 120);
-    SetGeomScreen(256);
+    SetScreenOffset(160, 120);
+    SetProjectionDistance(256);
     VS::Battle::actorMarkerSides = 0;
     VS::Battle::actorMarkersHidden = 0;
   }
@@ -564,7 +565,7 @@ TEST_CASE("Live actor and talk markers preserve independent projection state",
   view = {{{0, 0, 4096}, {0, 4096, 0}, {-4096, 0, 0}}, {0, 20, 2048}};
   for (const int translation : {-100, 60}) {
     view.t[0] = translation;
-    SetGeomOffset(160 + translation / 10, 120);
+    SetScreenOffset(160 + translation / 10, 120);
     const auto projected = ReferenceMarkerPoint({0, -64, 512, 0});
     const auto expected =
         kind == 8

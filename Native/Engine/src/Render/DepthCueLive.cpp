@@ -1,9 +1,11 @@
 // Hand-maintained (tools/port/owned.csv).
-// Live binding for depth cueing (DepthCue.cpp): the GTE cue registers and far
-// colour.
+// Live binding for depth cueing (DepthCue.cpp): the frame projection's cue and
+// the GTE far colour.
 #include "Render/DepthCueLive.hpp"
 
 #include <cstdint>
+
+#include "Render/FrameProjection.hpp"
 
 using VS::Core::Gte::CVECTOR;
 using VS::Core::Gte::GetFarColor;
@@ -13,7 +15,7 @@ namespace {
 class LiveDepthCueRegisters final : public DepthCueRegisters {
  public:
   void SetDepthCue(const DepthCue& cue) override {
-    VS::Core::Gte::SetDepthCue(cue.coefficient, cue.offset);
+    LiveFrameProjection().SetDepthCue(cue.coefficient, cue.offset);
   }
 };
 

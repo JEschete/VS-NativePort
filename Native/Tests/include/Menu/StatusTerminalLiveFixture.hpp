@@ -32,6 +32,7 @@
 #include "Content/ActorAssets.hpp"
 #include "Content/ActorAssetsLive.hpp"
 #include "Content/OverlayWorkspaceLive.hpp"
+#include "Core/Math/Projection.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Field/RoomRenderingLiveState.hpp"
@@ -44,6 +45,7 @@
 #include "Menu/Status/LimbControllersLive.hpp"
 #include "Menu/Status/TerminalControllersLiveInternal.hpp"
 #include "Render/Camera.hpp"
+#include "Render/FrameProjection.hpp"
 #include "Render/ModelDraw.hpp"
 #include "Render/ModelGeometryLive.hpp"
 #include "Render/ModelWorkspace.hpp"
@@ -82,13 +84,14 @@ struct FrameRestore {
 };
 
 struct GeometryRestore {
-  VS::Core::Gte::Word offset_x = 0;
-  VS::Core::Gte::Word offset_y = 0;
+  VS::Core::Math::PerspectiveProjection saved =
+      VS::Render::LiveFrameProjection();
   GeometryRestore() {
-    VS::Core::Gte::GetGeomOffset(&offset_x, &offset_y);
-    VS::Core::Gte::SetGeomOffset(160, 112);
+    VS::Render::LiveFrameProjection().SetScreenOffset(160, 112);
   }
-  ~GeometryRestore() { VS::Core::Gte::SetGeomOffset(offset_x, offset_y); }
+  ~GeometryRestore() { VS::Render::LiveFrameProjection() = saved; }
+  GeometryRestore(const GeometryRestore&) = delete;
+  GeometryRestore& operator=(const GeometryRestore&) = delete;
 };
 
 struct MainMenuScope {

@@ -29,6 +29,7 @@
 #include "Render/Camera.hpp"
 #include "Render/Display.hpp"
 #include "Render/Frame.hpp"
+#include "Render/FrameProjection.hpp"
 #include "Render/PageSpace.hpp"
 #include "Render/Render.hpp"
 #include "Render/RoomDrawLive.hpp"
@@ -267,7 +268,7 @@ class LiveParticleRenderer final : public ParticleRenderer {
       return std::nullopt;
     }
     transform_ = Core::Math::TransformOf(*matrix);
-    projection_ = Core::Gte::SharedProjection();
+    projection_ = VS::Render::LiveFrameProjection();
     const auto result = Core::Math::ProjectVertex(
         transform_, projection_, Core::Math::PositionOf(point_));
     xy_ = result.PackedScreen();

@@ -25,14 +25,16 @@
 #include "Render/Frame.hpp"
 #include "Render/Render.hpp"
 #include "Render/UiPrimitives.hpp"
+#include "TestSupport/LiveGteState.hpp"
 
 using VS::Core::Gte::MATRIX;
 using VS::Core::Gte::RotTransPers;
-using VS::Core::Gte::SetGeomOffset;
-using VS::Core::Gte::SetGeomScreen;
 using VS::Core::Gte::SetRotMatrix;
 using VS::Core::Gte::SetTransMatrix;
 using VS::Core::Gte::SVECTOR;
+using VS::test_support::LoadFrameProjectionIntoBridge;
+using VS::test_support::SetProjectionDistance;
+using VS::test_support::SetScreenOffset;
 
 using VS::Legacy::ClearOTagR;
 using VS::Legacy::DR_MODE;
@@ -75,8 +77,8 @@ struct MapFixture {
 
   explicit MapFixture(int framebuffer = 0) {
     VS::Core::Gte::Reset();
-    SetGeomScreen(256);
-    SetGeomOffset(160, 112);
+    SetProjectionDistance(256);
+    SetScreenOffset(160, 112);
     VS::Menu::map::AreaMap().camera_transform =
         VS::Core::Math::TranslationTransform({0, 0, 512});
     VS::Render::frameBuf = framebuffer;
@@ -173,6 +175,7 @@ BridgeTriangle ProjectThroughBridge(const VS::Core::Math::Transform3& camera,
                                     MapCorners corners,
                                     const VS::Core::Gte::CVECTOR& fill) {
   LoadView(camera);
+  LoadFrameProjectionIntoBridge();
   BridgeTriangle result;
   for (std::size_t corner = 0; corner < corners.size(); ++corner) {
     VS::Core::Gte::Word screen = 0;
@@ -267,7 +270,7 @@ TEST_CASE("Full Map projection handles all byte-indexed vertices off scratch",
 TEST_CASE("Actual Map room triangles keep their color at the fog near plane",
           "[render][map][fog]") {
   MapFixture fixture;
-  SetGeomScreen(320);
+  SetProjectionDistance(320);
   VS::Core::Gte::SetFarColor(0, 0, 0);
   VS::Menu::map::AreaMap().camera_transform =
       VS::Core::Math::TranslationTransform({0, 0, 768});

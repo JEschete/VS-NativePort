@@ -50,6 +50,7 @@
 #include "Legacy/Psx.hpp"
 #include "Render/Camera.hpp"
 #include "Render/Frame.hpp"
+#include "Render/FrameProjection.hpp"
 #include "Render/LegacyPackets.hpp"
 #include "Render/Render.hpp"
 #include "Render/SpritesLive.hpp"
@@ -292,7 +293,7 @@ class LiveParticleHost final : public ParticleSetHost {
         effect_view ? instance_->transforms[definition_->transform_index].view
                     : Render::FrameScratchpad().view_matrix;
     transform_ = math::TransformOf(view);
-    projection_ = Core::Gte::SharedProjection();
+    projection_ = VS::Render::LiveFrameProjection();
   }
 
   [[nodiscard]] ParticleProjection Project(ParticlePoint point) override {

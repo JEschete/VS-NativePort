@@ -143,9 +143,10 @@ Arithmetic executes natively, but callers still rely on a persistent coprocessor
 (`RotateTranslateVertex`, `ProjectVertex`) of a `Transform3`, a `PerspectiveProjection` and a vertex, returning MAC,
 IR, the screen point, depth, depth cue and FLAG with the 44-bit wrap and saturation flags; the bridge's `Rtps` and
 `Rtv0Tr` run the same functions. Room, sky, model, shadow, transition and effect transformers project through them
-with their own view and a per-draw projection snapshot and load no register. The shared projection (screen offset,
-distance, depth cue, set through `SetGeomOffset`, `SetGeomScreen` and `SetDepthCue`) is the one remaining owned
-context. Open work: #495 (remaining register-bridge call sites).
+with their own view and a per-draw projection snapshot and load no register. The frame projection (screen offset,
+distance, depth cue) is one typed `PerspectiveProjection` that Render owns (`Render/FrameProjection.hpp`); the display,
+camera, fog, title, ending and gameplay-loop producers set it and every frame-space reader captures it. The bridge
+keeps its own projection only for test oracles. Open work: #495 (remaining register-bridge call sites).
 
 World SFX, target-point anchors and talk markers also use explicit frame transforms
 and projection snapshots; floating-label passes capture those values at entry.
@@ -154,7 +155,7 @@ transforms without changing shared registers. Field tracking, dialog anchors and
 moving-platform shadows project through explicit frame or tagged-bone transforms
 without register writes; shadows retain the average of all four clamped depths.
 The minimap receives a transform and per-draw projection rather than inheriting
-rotation and temporarily replacing the shared screen offset. Weather draws
+rotation and temporarily replacing the frame screen offset. Weather draws
 capture their view and projection and preserve the fourth corner's quarter-depth
 for splashes without changing shared registers. Particle centres and velocity
 leads share a captured per-particle view/projection, with explicit world transforms
@@ -172,19 +173,21 @@ ticks also capture their view and projection. The registered segment entry captu
 the current frame explicitly; segments retain the average of all four full clamped depths.
 Target-volume wire canvases capture frame views and projections while retaining
 quarter-depth fading and ordering. Spell-elevation terrain canvases capture the
-frame view and shared projection on entry and keep quarter-depth ordering. Sphere
+frame view and projection on entry and keep quarter-depth ordering. Sphere
 volume center depths and the position cursor project through captured frame
 views. The staff roll's
-ripple captures an unrotated view at its depth and the shared projection, and
+ripple captures an unrotated view at its depth and the frame projection, and
 projects its cells without the rotation and translation registers. The map
 terminal's camera step keeps the view it builds in the area map and the owned
-screen's view, and its rooms project through that view and the shared projection
+screen's view, and its rooms project through that view and the frame projection
 instead of the loaded registers. No non-test code outside the bridge reads the
 rotation or translation registers, so the gameplay loop, room and minimap draws
 and the camera plugin no longer load views into them, and the frame-view load
 (F04193) is retired with its last three callers
-([#495](https://github.com/JEschete/VS-NativePort/issues/495)). The shared
-projection producers are still migration debt.
+([#495](https://github.com/JEschete/VS-NativePort/issues/495)). Non-test
+code still sets and reads the far colour through `SetFarColor` and
+`GetFarColor` (map loading, the map terminal and depth-cue colouring), and the
+event camera's shake applies `ApplyMatrixLV`; these remain migration debt.
 
 **Issue:** renaming GTE operations does not remove hidden ordering/state dependencies. This also makes isolated tests
 and independent transform contexts harder to express.

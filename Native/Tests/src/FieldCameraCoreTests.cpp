@@ -16,9 +16,11 @@
 #include "Field/CameraLive.hpp"
 #include "Field/CameraLiveState.hpp"
 #include "Legacy/Psx.hpp"
+#include "Render/FrameProjection.hpp"
 #include "Render/Render.hpp"
 #include "Render/UiPrimitives.hpp"
 #include "TestSupport/ChannelWarnings.hpp"
+#include "TestSupport/LiveGteState.hpp"
 
 using VS::Core::Gte::VECTOR;
 
@@ -234,12 +236,12 @@ struct LiveCameraFixture {
   VS::Render::FrameScratch saved_frame = VS::Render::FrameScratchpad();
   VS::Field::SphericalCamera saved_spherical = VS::Field::sphericalCamera;
   VS::Core::Math::PerspectiveProjection saved_projection =
-      gte::SharedProjection();
+      VS::Render::LiveFrameProjection();
   ~LiveCameraFixture() {
     VS::Render::FrameScratchpad() = saved_frame;
     VS::Field::sphericalCamera = saved_spherical;
     gte::Reset();
-    gte::SetSharedProjection(saved_projection);
+    VS::test_support::SetProjection(saved_projection);
   }
   LiveCameraFixture() = default;
   LiveCameraFixture(const LiveCameraFixture&) = delete;
@@ -269,7 +271,7 @@ TEST_CASE("Live tracking projections preserve independent frame state",
                               gte::SVECTOR{-32768, 32767, -32768, 0},
                               gte::SVECTOR{32767, -32768, 32767, 0});
   const auto distance = GENERATE(0, 256, 65535);
-  gte::SetGeomScreen(distance);
+  VS::test_support::SetProjectionDistance(distance);
   const gte::MATRIX other{{{4096, 0, 0}, {0, 4096, 0}, {0, 0, 4096}},
                           {27, 13, 400}};
   const gte::SVECTOR probe{3, 5, 7, 0};
@@ -277,7 +279,7 @@ TEST_CASE("Live tracking projections preserve independent frame state",
     auto& view = VS::Render::FrameScratchpad().view_matrix;
     view = {{{0, 0, 4096}, {0, 4096, 0}, {-4096, 0, 0}},
             {translation, -80, 2048}};
-    gte::SetGeomOffset(160 + translation / 10, 120);
+    VS::test_support::SetScreenOffset(160 + translation / 10, 120);
     const auto expected = CameraReferenceProjection(view, point);
     const auto before = CameraReferenceProjection(other, probe);
     CHECK(host.ProjectToScreen({point.vx, point.vy, point.vz, 0}) == expected);

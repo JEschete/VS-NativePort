@@ -19,6 +19,7 @@
 #include "Field/GimmickPlacementLive.hpp"
 #include "Input/ControllerLiveState.hpp"
 #include "Render/Frame.hpp"
+#include "Render/FrameProjection.hpp"
 #include "Render/Render.hpp"
 #include "Render/Sprites.hpp"
 #include "Render/SpritesLive.hpp"
@@ -93,7 +94,7 @@ class LiveActorMarkerWorld final : public ActorMarkerWorld {
   MarkerScreenPoint ProjectThroughView(MarkerWorldPoint point) override {
     const auto transform =
         Core::Math::TransformOf(Render::FrameScratchpad().view_matrix);
-    const auto projection = Core::Gte::SharedProjection();
+    const auto projection = VS::Render::LiveFrameProjection();
     const auto projected = Core::Math::ProjectVertex(
         transform, projection, {.x = point.x, .y = point.y, .z = point.z});
     return {.x = projected.screen_x, .y = projected.screen_y};

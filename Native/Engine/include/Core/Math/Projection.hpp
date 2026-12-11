@@ -19,19 +19,6 @@ inline constexpr std::uint16_t kDefaultProjectionDistance = 1000;
 // The screen offset registers hold whole pixels in their high halfword.
 inline constexpr unsigned kScreenOffsetShift = 16;
 
-// The projection registers: the screen offset in 16.16 (OFX/OFY), the
-// projection distance (H) and the depth cue coefficient (DQA) and offset (DQB).
-struct PerspectiveProjection {
-  std::int32_t offset_x = 0;
-  std::int32_t offset_y = 0;
-  std::uint16_t distance = kDefaultProjectionDistance;
-  std::int16_t depth_cue_coefficient = 0;
-  std::int32_t depth_cue_offset = 0;
-
-  friend bool operator==(const PerspectiveProjection&,
-                         const PerspectiveProjection&) = default;
-};
-
 // SetGeomOffset's whole pixels as the 16.16 offset holds them (the low
 // halfword survives), and GetGeomOffset's conversion back.
 [[nodiscard]] constexpr std::int32_t ScreenOffsetFixed(
@@ -43,6 +30,36 @@ struct PerspectiveProjection {
     std::int32_t fixed) noexcept {
   return fixed >> kScreenOffsetShift;
 }
+
+// The projection registers: the screen offset in 16.16 (OFX/OFY), the
+// projection distance (H) and the depth cue coefficient (DQA) and offset (DQB).
+// The setters store their arguments as the registers held them.
+struct PerspectiveProjection {
+  std::int32_t offset_x = 0;
+  std::int32_t offset_y = 0;
+  std::uint16_t distance = kDefaultProjectionDistance;
+  std::int16_t depth_cue_coefficient = 0;
+  std::int32_t depth_cue_offset = 0;
+
+  // A screen offset in whole pixels.
+  constexpr void SetScreenOffset(std::int32_t x, std::int32_t y) noexcept {
+    offset_x = ScreenOffsetFixed(x);
+    offset_y = ScreenOffsetFixed(y);
+  }
+  // H keeps the distance's low halfword.
+  constexpr void SetDistance(std::int32_t value) noexcept {
+    distance = static_cast<std::uint16_t>(value);
+  }
+  // DQA keeps the coefficient's low halfword.
+  constexpr void SetDepthCue(std::int32_t coefficient,
+                             std::int32_t offset) noexcept {
+    depth_cue_coefficient = static_cast<std::int16_t>(coefficient);
+    depth_cue_offset = offset;
+  }
+
+  friend bool operator==(const PerspectiveProjection&,
+                         const PerspectiveProjection&) = default;
+};
 
 // RTV0TR's results: MAC1-3, IR1-3 (each MAC saturated to a signed halfword)
 // and FLAG.

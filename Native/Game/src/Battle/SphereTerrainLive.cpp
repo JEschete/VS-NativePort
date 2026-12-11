@@ -16,6 +16,7 @@
 #include "Core/Math/MatrixLive.hpp"
 #include "Core/Math/Projection.hpp"
 #include "Legacy/Psx.hpp"
+#include "Render/FrameProjection.hpp"
 #include "Render/Render.hpp"
 #include "Render/SpritesLive.hpp"
 #include "Render/UiPrimitives.hpp"
@@ -87,7 +88,7 @@ class LiveCanvas final : public VS::Battle::SphereTerrainCanvas {
  private:
   math::Transform3 transform_ =
       math::TransformOf(VS::Render::FrameScratchpad().view_matrix);
-  math::PerspectiveProjection projection_ = VS::Core::Gte::SharedProjection();
+  math::PerspectiveProjection projection_ = VS::Render::LiveFrameProjection();
 };
 }  // namespace
 

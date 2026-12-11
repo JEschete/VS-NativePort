@@ -31,13 +31,14 @@
 #include "Render/Render.hpp"
 #include "Render/RoomDraw.hpp"
 #include "Render/RoomDrawLive.hpp"
+#include "TestSupport/LiveGteState.hpp"
 #include "TestSupport/RoomInstances.hpp"
 
 using VS::Core::Gte::MATRIX;
-using VS::Core::Gte::SetGeomOffset;
-using VS::Core::Gte::SetGeomScreen;
 using VS::Core::Gte::SVECTOR;
 using VS::Core::Gte::VECTOR;
+using VS::test_support::SetProjectionDistance;
+using VS::test_support::SetScreenOffset;
 
 using VS::Legacy::addPrim;
 using VS::Legacy::ClearOTagR;
@@ -279,8 +280,8 @@ class RoomDrawRig {
     frame_.primitive_cursor = buffer_;
     frame_.ordering_table = ordering_.data();
     VS::Core::Gte::Reset();
-    SetGeomOffset(160, 120);
-    SetGeomScreen(256);
+    SetScreenOffset(160, 120);
+    SetProjectionDistance(256);
     ClearOTagR(ordering_.data(), static_cast<int>(ordering_.size()));
     scene_.emplace(ordering_);
     VS::Render::SetRoomPolygonNearClip(clip_, 8);

@@ -33,6 +33,7 @@
 #include "Field/Gimmicks.hpp"
 #include "Render/Display.hpp"
 #include "Render/Frame.hpp"
+#include "Render/FrameProjection.hpp"
 #include "Render/ModelDraw.hpp"
 #include "Render/ModelGeometry.hpp"
 #include "Render/ModelGeometryLive.hpp"
@@ -42,6 +43,7 @@
 #include "Render/PaletteAnimationLive.hpp"
 #include "Render/Render.hpp"
 #include "Render/Textures.hpp"
+#include "TestSupport/LiveGteState.hpp"
 #include "TestSupport/ModelFixtures.hpp"
 
 namespace {
@@ -532,8 +534,8 @@ class LiveBodyGeometryWorld {
     Render::legacyPrimitiveBuffers[0] = primitives.data();
     *Render::ModelWorkspace() = {};
     Render::ModelWorkspace()->root_offset.vz = 512;
-    VS::Core::Gte::SetGeomScreen(256);
-    VS::Core::Gte::SetGeomOffset(160, 120);
+    VS::test_support::SetProjectionDistance(256);
+    VS::test_support::SetScreenOffset(160, 120);
   }
   ~LiveBodyGeometryWorld() {
     VS::Content::ResetLiveActorAssetResources();
@@ -546,7 +548,7 @@ class LiveBodyGeometryWorld {
     *Render::ModelWorkspace() = saved_workspace_;
     VS::Actors::skeletonPose = saved_pose_;
     VS::Actors::boneMatrixScratch = saved_camera_;
-    VS::Core::Gte::SetSharedProjection(saved_projection_);
+    VS::test_support::SetProjection(saved_projection_);
   }
   LiveBodyGeometryWorld(const LiveBodyGeometryWorld&) = delete;
   LiveBodyGeometryWorld& operator=(const LiveBodyGeometryWorld&) = delete;
@@ -582,7 +584,7 @@ class LiveBodyGeometryWorld {
   VS::Actors::SkeletonPose saved_pose_ = VS::Actors::skeletonPose;
   VS::Core::Gte::MATRIX saved_camera_ = VS::Actors::boneMatrixScratch;
   VS::Core::Math::PerspectiveProjection saved_projection_ =
-      VS::Core::Gte::SharedProjection();
+      VS::Render::LiveFrameProjection();
 };
 
 class LiveBodyQueueWorld : public LiveBodyGeometryWorld {

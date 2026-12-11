@@ -10,7 +10,6 @@
 #include <span>
 
 #include "Core/Diagnostics.hpp"
-#include "Core/Gte.hpp"
 #include "Core/RandomLive.hpp"
 #include "Input/Buttons.hpp"
 #include "Input/ControllerLive.hpp"
@@ -18,15 +17,13 @@
 #include "Input/Controllers.hpp"
 #include "Platform/LogicalTicks.hpp"
 #include "Render/Display.hpp"
+#include "Render/FrameProjection.hpp"
 #include "Render/Loading.hpp"
 #include "Render/NativeTextDraw.hpp"
 #include "Render/PaletteAnimationLive.hpp"
 #include "State/GameClockLive.hpp"
 #include "State/PlayTime.hpp"
 #include "State/Timers.hpp"
-
-using VS::Core::Gte::SetGeomOffset;
-using VS::Core::Gte::SetGeomScreen;
 
 using VS::Legacy::ClearImage2;
 using VS::Legacy::DISPENV;
@@ -67,10 +64,10 @@ void PresentEnvironments(std::size_t index) {
 class LiveDisplayDevice final : public DisplayDevice {
  public:
   void SetGeometryOffset(std::int32_t x, std::int32_t y) override {
-    SetGeomOffset(x, y);
+    LiveFrameProjection().SetScreenOffset(x, y);
   }
   void SetProjectionDistance(std::int32_t distance) override {
-    SetGeomScreen(distance);
+    LiveFrameProjection().SetDistance(distance);
   }
   void ApplyFieldLayout(const FieldDisplayLayout& layout) override {
     for (std::size_t index = 0; index < kFrameBufferCount; ++index) {
@@ -128,7 +125,7 @@ class LiveFieldFrame final : public FieldFrameHost {
   void SelectFrameBuffer(int index) override { frameBuf = index; }
   void AdvanceRandom() override { VS::Core::NextLiveRandomBounded(0); }
   void SetGeometryOffset(std::int32_t x, std::int32_t y) override {
-    SetGeomOffset(x, y);
+    LiveFrameProjection().SetScreenOffset(x, y);
   }
   [[nodiscard]] std::int32_t TickSpeed() const override {
     return VS::State::tickSpeed;

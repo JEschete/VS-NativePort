@@ -100,13 +100,6 @@ void Multiply(const short a[3][3], const short b[3][3], short out[3][3]) {
 
 }  // namespace
 
-Math::PerspectiveProjection SharedProjection() noexcept { return g.projection; }
-
-void SetSharedProjection(
-    const Math::PerspectiveProjection& projection) noexcept {
-  g.projection = projection;
-}
-
 void Reset() { g = GteState{}; }
 
 void SetRotMatrix(const MATRIX* m) {
@@ -132,8 +125,8 @@ void SetTransVector(const VECTOR* v) {
 void ClearTranslation() { g.transform.translation = {}; }
 
 void SetGeomOffset(Word ofx, Word ofy) {
-  g.projection.offset_x = Math::ScreenOffsetFixed(static_cast<int32_t>(ofx));
-  g.projection.offset_y = Math::ScreenOffsetFixed(static_cast<int32_t>(ofy));
+  g.projection.SetScreenOffset(static_cast<int32_t>(ofx),
+                               static_cast<int32_t>(ofy));
 }
 
 void GetGeomOffset(Word* ofx, Word* ofy) {
@@ -141,7 +134,9 @@ void GetGeomOffset(Word* ofx, Word* ofy) {
   *ofy = Math::ScreenOffsetPixels(g.projection.offset_y);
 }
 
-void SetGeomScreen(Word h) { g.projection.distance = static_cast<uint16_t>(h); }
+void SetGeomScreen(Word h) {
+  g.projection.SetDistance(static_cast<int32_t>(h));
+}
 
 // SDK-compatible entry point; copied callers retain this parameter order.
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
@@ -161,8 +156,8 @@ void GetFarColor(Word* r, Word* gg, Word* b) {
 
 // The DQA register holds a halfword, as ctc2 stores it.
 void SetDepthCue(Word coefficient, Word offset) {
-  g.projection.depth_cue_coefficient = static_cast<int16_t>(coefficient);
-  g.projection.depth_cue_offset = static_cast<int32_t>(offset);
+  g.projection.SetDepthCue(static_cast<int32_t>(coefficient),
+                           static_cast<int32_t>(offset));
 }
 
 void LoadV0(const SVECTOR* v) { LoadVector(v); }

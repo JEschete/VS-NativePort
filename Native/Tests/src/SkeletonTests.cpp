@@ -29,8 +29,10 @@
 #include "Core/Math/ScalarMath.hpp"
 #include "Event/ScriptActorCommandsLive.hpp"
 #include "Field/Gimmicks.hpp"
+#include "Render/FrameProjection.hpp"
 #include "Render/ModelGeometryLive.hpp"
 #include "TestSupport/ChannelWarnings.hpp"
+#include "TestSupport/LiveGteState.hpp"
 
 using VS::Core::Gte::MATRIX;
 using VS::Core::Gte::SVECTOR;
@@ -103,7 +105,7 @@ struct LiveSkeletonState {
       VS::Field::gimmickInstances;
   MATRIX saved_camera = VS::Actors::boneMatrixScratch;
   VS::Core::Math::PerspectiveProjection saved_projection =
-      gte::SharedProjection();
+      VS::Render::LiveFrameProjection();
   std::vector<std::unique_ptr<VS::Actors::ActorRecord>> records;
   std::vector<std::unique_ptr<VS::Field::GimmickInstance>> gimmicks;
   std::vector<std::unique_ptr<VS::Actors::WeaponModel>> weapons;
@@ -128,7 +130,7 @@ struct LiveSkeletonState {
     std::ranges::copy(saved_gimmicks, std::begin(VS::Field::gimmickInstances));
     VS::Actors::boneMatrixScratch = saved_camera;
     gte::Reset();
-    gte::SetSharedProjection(saved_projection);
+    VS::test_support::SetProjection(saved_projection);
     for (const auto& model : models) {
       VS::Render::ForgetLiveModelExtent(model.get());
     }
@@ -233,13 +235,13 @@ TEST_CASE("Live dialog anchors preserve independent projection state",
   auto& actor = state.AddActor(2, model);
   model.bones[0].length = 64;
   const auto distance = GENERATE(0, 256, 65535);
-  gte::SetGeomScreen(distance);
+  VS::test_support::SetProjectionDistance(distance);
   const auto other = TranslationMatrix({27, 13, 400});
   for (const int translation : {-500, 1000}) {
     auto& bone = actor.bone_matrices[0];
     bone = {{{0, -4096, 0}, {4096, 0, 0}, {0, 0, 4096}},
             {translation, 70, 2048}};
-    gte::SetGeomOffset(160 + translation / 10, 120);
+    VS::test_support::SetScreenOffset(160 + translation / 10, 120);
     const auto expected = ReferenceDialogAnchor(bone, 64);
     const auto before = DialogReferenceScreen(other, {3, 5, 7, 0});
     SVECTOR anchor{};

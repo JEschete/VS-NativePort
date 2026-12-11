@@ -31,6 +31,7 @@
 #include "Legacy/Psx.hpp"
 #include "Render/Display.hpp"
 #include "Render/Frame.hpp"
+#include "Render/FrameProjection.hpp"
 #include "Render/LegacyPackets.hpp"
 #include "Render/Render.hpp"
 #include "Render/SpritesLive.hpp"
@@ -221,7 +222,7 @@ class LiveBoneTrailHost final : public BoneTrailHost {
   }
   void LoadView() override {
     transform_ = math::TransformOf(Render::FrameScratchpad().view_matrix);
-    projection_ = Core::Gte::SharedProjection();
+    projection_ = VS::Render::LiveFrameProjection();
   }
   void DrawSegment(const BoneTrail& trail,
                    TrailSegmentWeights weights) override {
@@ -287,7 +288,7 @@ void LiveDrawTrailSegment(const BoneTrail* trail, int base_weight,
   }
   DrawSegment(*trail, {.base = base_weight, .tip = tip_weight},
               math::TransformOf(Render::FrameScratchpad().view_matrix),
-              Core::Gte::SharedProjection());
+              VS::Render::LiveFrameProjection());
 }
 
 // decomp: BATTLE.PRG func_800CE174 (src/BATTLE/BATTLE.PRG/5BF94.c:4523).

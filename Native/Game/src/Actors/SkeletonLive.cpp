@@ -39,6 +39,7 @@
 #include "Legacy/Psx.hpp"
 #include "Render/CameraViewLive.hpp"
 #include "Render/Frame.hpp"
+#include "Render/FrameProjection.hpp"
 #include "Render/ModelGeometryLive.hpp"
 #include "Render/Render.hpp"
 #include "Render/UiPrimitives.hpp"
@@ -442,7 +443,7 @@ struct ProjectedPoint {
 
 [[nodiscard]] ProjectedPoint ProjectViewPoint(Vec3 point) {
   const auto transform = TransformOf(Render::FrameScratchpad().view_matrix);
-  const auto projection = Core::Gte::SharedProjection();
+  const auto projection = VS::Render::LiveFrameProjection();
   const auto projected =
       Core::Math::ProjectVertex(transform, projection,
                                 {.x = static_cast<std::int16_t>(point.x),

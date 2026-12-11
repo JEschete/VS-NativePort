@@ -27,6 +27,7 @@
 #include "Field/Weather.hpp"
 #include "Legacy/Psx.hpp"
 #include "Render/Frame.hpp"
+#include "Render/FrameProjection.hpp"
 #include "Render/LegacyPackets.hpp"
 #include "Render/Render.hpp"
 #include "Render/SpritesLive.hpp"
@@ -69,7 +70,7 @@ class LiveRenderHost final : public WeatherRenderHost {
  public:
   void BeginProjection() override {
     transform_ = Core::Math::TransformOf(Render::FrameScratchpad().view_matrix);
-    projection_ = Core::Gte::SharedProjection();
+    projection_ = VS::Render::LiveFrameProjection();
   }
 
   WeatherProjection Project(const WeatherPoint& point) override {

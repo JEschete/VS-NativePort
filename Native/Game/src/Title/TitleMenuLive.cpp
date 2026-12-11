@@ -21,7 +21,6 @@
 #include "Boot/PlayerSettings.hpp"
 #include "Boot/SessionLive.hpp"
 #include "Content/StringTables.hpp"
-#include "Core/Gte.hpp"
 #include "Core/Log.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Core/Memory/WordCopyLive.hpp"
@@ -36,6 +35,7 @@
 #include "Movie/IntroPlayerLive.hpp"
 #include "Platform/LogicalTicks.hpp"
 #include "Render/Display.hpp"
+#include "Render/FrameProjection.hpp"
 #include "Render/UiPacketsLive.hpp"
 #include "Save/FileMenuLive.hpp"
 #include "Save/MemoryCard/GameFilesLive.hpp"
@@ -54,9 +54,6 @@
 #include "Title/SaveFiles.hpp"
 #include "Title/TitleArt.hpp"
 #include "Title/TitleMenu.hpp"  // NOLINT(build/include): typed API
-
-using VS::Core::Gte::SetGeomOffset;
-using VS::Core::Gte::SetGeomScreen;
 
 using VS::Legacy::DISPENV;
 using VS::Legacy::DRAWENV;
@@ -229,8 +226,12 @@ class LiveHost final : public Host {
     PutDispEnv(&display);
     PutDrawEnv(&draw);
   }
-  void SetGeometryOffset(int x, int y) override { SetGeomOffset(x, y); }
-  void SetProjectionDistance(int distance) override { SetGeomScreen(distance); }
+  void SetGeometryOffset(int x, int y) override {
+    Render::LiveFrameProjection().SetScreenOffset(x, y);
+  }
+  void SetProjectionDistance(int distance) override {
+    Render::LiveFrameProjection().SetDistance(distance);
+  }
   void ApplyGameDisplay(const GameDisplayLayout& layout) override {
     for (std::size_t buffer = 0; buffer < Render::kFrameBufferCount; ++buffer) {
       DRAWENV& draw = VS::Render::legacyDrawEnvironments[buffer];

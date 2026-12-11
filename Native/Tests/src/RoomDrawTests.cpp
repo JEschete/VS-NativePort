@@ -21,15 +21,17 @@
 #include "Render/DrawPolygon.hpp"
 #include "Render/Frame.hpp"
 #include "Render/FrameDrawListProbe.hpp"
+#include "Render/FrameProjection.hpp"
 #include "Render/PageSpace.hpp"
 #include "Render/Render.hpp"
 #include "Render/RoomDraw.hpp"
 #include "Render/RoomDrawLive.hpp"
+#include "TestSupport/LiveGteState.hpp"
 
 using VS::Core::Gte::MATRIX;
-using VS::Core::Gte::SetGeomOffset;
-using VS::Core::Gte::SetGeomScreen;
 using VS::Core::Gte::SVECTOR;
+using VS::test_support::SetProjectionDistance;
+using VS::test_support::SetScreenOffset;
 
 using VS::Legacy::ClearOTagR;
 
@@ -570,8 +572,8 @@ struct LiveFrame {
     REQUIRE(Reopen());
     Render::LiveRoomClipState() = {};
     VS::Core::Gte::Reset();
-    SetGeomScreen(256);
-    SetGeomOffset(160, 120);
+    SetProjectionDistance(256);
+    SetScreenOffset(160, 120);
   }
   ~LiveFrame() {
     static_cast<void>(Render::GameFrameDrawList().Abandon());
@@ -1284,17 +1286,17 @@ TEST_CASE("Room transformers keep their views and projections to themselves",
 TEST_CASE("Room transformers neither record into nor read the GTE registers",
           "[render][room]") {
   VS::Core::Gte::Reset();
-  SetGeomOffset(1, 2);
-  SetGeomScreen(77);
-  const Math::PerspectiveProjection shared = VS::Core::Gte::SharedProjection();
+  SetScreenOffset(1, 2);
+  SetProjectionDistance(77);
+  const Math::PerspectiveProjection frame = VS::Render::LiveFrameProjection();
   auto transformer = TestTransformer();
   const Render::RoomPosition point{64, 0, 0};
   const Render::RoomProjectedPoint before = transformer.Project(point);
   transformer.SetScreenOffset({7, 9});
-  CHECK(VS::Core::Gte::SharedProjection() == shared);
+  CHECK(VS::Render::LiveFrameProjection() == frame);
   transformer.SetScreenOffset({160, 120});
-  SetGeomOffset(30, 40);
-  SetGeomScreen(1000);
+  SetScreenOffset(30, 40);
+  SetProjectionDistance(1000);
   const Render::RoomProjectedPoint after = transformer.Project(point);
   CHECK(after.screen == before.screen);
   CHECK(after.depth == before.depth);

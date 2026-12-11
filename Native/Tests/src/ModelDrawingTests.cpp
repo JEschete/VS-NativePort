@@ -21,9 +21,10 @@
 #include "Legacy/Psx.hpp"
 #include "Render/ModelDraw.hpp"
 #include "Render/ModelWorkspace.hpp"
+#include "TestSupport/LiveGteState.hpp"
 
 using VS::Core::Gte::MATRIX;
-using VS::Core::Gte::SetGeomScreen;
+using VS::test_support::SetProjectionDistance;
 
 using VS::Legacy::setVector;
 
@@ -427,7 +428,7 @@ struct BorrowedGeometryFixture {
     for (int axis = 0; axis < 3; ++axis) camera.m[axis][axis] = 4096;
     setVector(&VS::Render::ModelWorkspace()->root_offset, 0, 0, 1024);
     VS::Core::Gte::Reset();
-    SetGeomScreen(256);
+    SetProjectionDistance(256);
   }
   ~BorrowedGeometryFixture() {
     std::copy(saved_records.begin(), saved_records.end(),

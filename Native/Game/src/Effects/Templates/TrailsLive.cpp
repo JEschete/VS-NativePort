@@ -39,6 +39,7 @@
 #include "Legacy/Psx.hpp"
 #include "Render/Camera.hpp"
 #include "Render/Frame.hpp"
+#include "Render/FrameProjection.hpp"
 #include "Render/Render.hpp"
 #include "Render/SpritesLive.hpp"
 #include "Render/UiPacketsLive.hpp"
@@ -436,7 +437,7 @@ bool LiveTrailHost<History>::BeginProjection(bool effect_view) {
     view = &transform->view;
   }
   transform_ = math::TransformOf(*view);
-  projection_ = Core::Gte::SharedProjection();
+  projection_ = VS::Render::LiveFrameProjection();
   return true;
 }
 

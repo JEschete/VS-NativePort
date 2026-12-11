@@ -34,7 +34,6 @@
 #include "Content/DataStore.hpp"
 #include "Content/EndingArt.hpp"
 #include "Content/NativeImage.hpp"
-#include "Core/Gte.hpp"
 #include "Core/Log.hpp"
 #include "Core/Math/Matrix.hpp"
 #include "Core/Math/Projection.hpp"
@@ -49,6 +48,7 @@
 #include "Platform/LogicalTicks.hpp"
 #include "Render/Display.hpp"
 #include "Render/Frame.hpp"
+#include "Render/FrameProjection.hpp"
 #include "Render/Images.hpp"
 #include "Render/Render.hpp"
 #include "Render/UiPackets.hpp"
@@ -59,9 +59,6 @@
 #include "State/PlayTime.hpp"
 #include "State/Progress.hpp"
 #include "State/StateFlags.hpp"
-
-using VS::Core::Gte::SetGeomOffset;
-using VS::Core::Gte::SetGeomScreen;
 
 using VS::Battle::ActionDefinition;
 using VS::Legacy::ClearImage;
@@ -251,8 +248,12 @@ class LiveDisplay : public Host {
   void SetDisplayEnabled(bool enabled) override {
     SetDispMask(enabled ? 1 : 0);
   }
-  void SetGeometryOffset(int x, int y) override { SetGeomOffset(x, y); }
-  void SetProjectionDistance(int distance) override { SetGeomScreen(distance); }
+  void SetGeometryOffset(int x, int y) override {
+    Render::LiveFrameProjection().SetScreenOffset(x, y);
+  }
+  void SetProjectionDistance(int distance) override {
+    Render::LiveFrameProjection().SetDistance(distance);
+  }
 
   void ApplyDisplayLayout(const DisplayLayout& layout) override {
     for (std::size_t buffer = 0; buffer < kFrameBufferCount; ++buffer) {
@@ -731,7 +732,7 @@ void LiveDrawRankBackground(int fade_frame) {
 void LiveRippleProjection::Begin(int depth) {
   view_ = {.rotation = Core::Math::BuildRotationXyz({}),
            .translation = {0, 0, depth}};
-  projection_ = Core::Gte::SharedProjection();
+  projection_ = Render::LiveFrameProjection();
 }
 
 std::array<ScreenPoint, kQuadCorners> LiveRippleProjection::Project(

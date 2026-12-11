@@ -277,6 +277,7 @@
     <ClCompile Include="src\Render\FrameCaptureLive.cpp">
       <AdditionalIncludeDirectories>$(VSLegacyIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
+    <ClCompile Include="src\Render\FrameProjection.cpp" />
     <ClCompile Include="src\Render\FrameWarp.cpp" />
     <ClCompile Include="src\Render\FrameWarpLive.cpp">
       <AdditionalIncludeDirectories>$(VSLegacyIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
@@ -531,6 +532,7 @@
     <ClInclude Include="include\Render\EncodedTextLive.hpp" />
     <ClInclude Include="include\Render\FrameCapture.hpp" />
     <ClInclude Include="include\Render\FrameCaptureLive.hpp" />
+    <ClInclude Include="include\Render\FrameProjection.hpp" />
     <ClInclude Include="include\Render\FrameWarp.hpp" />
     <ClInclude Include="include\Render\FrameWarpLive.hpp" />
     <ClInclude Include="include\Render\GameFont.hpp" />

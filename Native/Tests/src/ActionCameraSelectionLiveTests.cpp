@@ -21,13 +21,15 @@
 #include "Field/RoomLoadingLiveState.hpp"
 #include "Render/Camera.hpp"
 #include "Render/CameraViewLive.hpp"
+#include "Render/FrameProjection.hpp"
 #include "Render/ModelGeometryLive.hpp"
 #include "Render/UiPrimitives.hpp"
+#include "TestSupport/LiveGteState.hpp"
 
 using VS::Core::Gte::MATRIX;
 using VS::Core::Gte::RotTransPers;
-using VS::Core::Gte::SetGeomScreen;
 using VS::Core::Gte::SVECTOR;
+using VS::test_support::SetProjectionDistance;
 
 using VS::Battle::ActionState;
 
@@ -249,7 +251,9 @@ TEST_CASE("Camera fixture leaves unused math projection unchanged",
           "[camera-selection][fixture-isolation]") {
   const ProjectionReset reset;
   VS::Core::Gte::Reset();
-  SetGeomScreen(333);
+  SetProjectionDistance(333);
+  const VS::Core::Math::PerspectiveProjection projection =
+      VS::Render::LiveFrameProjection();
   VS::Render::projectionDistance = 0;
   SVECTOR point{256, 0, 1024, 0};
   VS::Core::Gte::Word before{}, after{}, cue{}, flags{};
@@ -260,6 +264,7 @@ TEST_CASE("Camera fixture leaves unused math projection unchanged",
   }
   RotTransPers(&point, &after, &cue, &flags);
   CHECK(after == before);
+  CHECK(VS::Render::LiveFrameProjection() == projection);
   CHECK(VS::Render::projectionDistance == 0);
 }
 TEST_CASE("F00179 through F00186 module entries retain their actual call ABI",

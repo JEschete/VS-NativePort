@@ -12,12 +12,12 @@ namespace VS::Render {
 struct ScreenOffset;
 }  // namespace VS::Render
 
-// Live binding for the room geometry draw (RoomDraw.cpp): the GTE, the frame
-// camera and the gameplay frame's draw list (Render/DrawList.hpp). Room
-// polygons, read from the room's typed records, become typed items in the
-// scene table slots the frame's ordering pointer names, and the primitive
-// cursor advances by the size their packets had, bounded by the frame buffer
-// the draw started in.
+// Live binding for the room geometry draw (RoomDraw.cpp): the frame projection
+// (Render/FrameProjection.hpp), the frame camera and the gameplay frame's draw
+// list (Render/DrawList.hpp). Room polygons, read from the room's typed
+// records, become typed items in the scene table slots the frame's ordering
+// pointer names, and the primitive cursor advances by the size their packets
+// had, bounded by the frame buffer the draw started in.
 namespace VS::Render {
 // The clip and texture level-of-detail settings room polygons draw with,
 // owned here instead of in module statics.

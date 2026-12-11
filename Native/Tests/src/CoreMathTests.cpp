@@ -461,8 +461,6 @@ TEST_CASE("Explicit projection and the shared registers do not interfere",
   VS::Core::Gte::Word cue = 0;
   VS::Core::Gte::Word flags = 0;
   RotTransPers(&point, &before, &cue, &flags);
-  const Math::PerspectiveProjection shared = VS::Core::Gte::SharedProjection();
-  CHECK(shared == FixtureProjection());
   // A different explicit view and projection between two shared projections.
   Math::PerspectiveProjection other;
   other.distance = 1000;
@@ -474,7 +472,6 @@ TEST_CASE("Explicit projection and the shared registers do not interfere",
   RotTransPers(&point, &after, &cue, &flags);
   CHECK(after == before);
   CHECK(after == PackScreen(96, 120));
-  CHECK(VS::Core::Gte::SharedProjection() == shared);
   // Changing the shared registers leaves the explicit result unchanged.
   SetGeomOffset(0, 0);
   SetGeomScreen(77);

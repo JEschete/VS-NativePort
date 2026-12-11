@@ -45,6 +45,7 @@
 #include "Legacy/Psx.hpp"
 #include "Render/Camera.hpp"
 #include "Render/CameraViewLive.hpp"
+#include "Render/FrameProjection.hpp"
 #include "Render/Render.hpp"
 
 using VS::Core::Gte::SVECTOR;
@@ -393,7 +394,7 @@ std::optional<StickPosition> LiveCameraHost::AnalogRightStick() {
 std::int32_t LiveCameraHost::ProjectToScreen(
     const Actors::MotionVector& point) {
   return Math::ProjectVertex(Math::TransformOf(Scratch().view_matrix),
-                             Core::Gte::SharedProjection(),
+                             VS::Render::LiveFrameProjection(),
                              {.x = point.x, .y = point.y, .z = point.z})
       .PackedScreen();
 }

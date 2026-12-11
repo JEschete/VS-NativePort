@@ -132,11 +132,11 @@ Target: VS.Core Math: Vec3/Mat3 fixed-point, Transform/Project, Camera; GTE ops 
 | [ ] | R | `DpqColor` | function | 13 | 1 | MENU5.PRG (13) |
 | [ ] | R | `gte_SetRotMatrix` | function | 13 | 7 | BATTLE.PRG (10), EFFECT (3) |
 | [ ] | R | `ApplyRotMatrix` | function | 11 | 4 | EFFECT (9), BATTLE.PRG (2) |
-| [ ] | R | `SetGeomScreen` | function | 8 | 3 | BATTLE.PRG (5), ENDING.PRG (2), TITLE.PRG (1) |
+| [M] | R | `SetGeomScreen` | function | 8 | 3 | BATTLE.PRG (5), ENDING.PRG (2), TITLE.PRG (1) |
 | [ ] | R | `ApplyMatrixLV` | function | 6 | 2 | BATTLE.PRG (6) |
 | [ ] | R | `OuterProduct0` | function | 6 | 2 | BATTLE.PRG (6) |
 | [ ] | R | `ScaleMatrix` | function | 6 | 3 | BATTLE.PRG (6) |
-| [ ] | R | `SetGeomOffset` | function | 6 | 3 | BATTLE.PRG (3), ENDING.PRG (2), TITLE.PRG (1) |
+| [M] | R | `SetGeomOffset` | function | 6 | 3 | BATTLE.PRG (3), ENDING.PRG (2), TITLE.PRG (1) |
 | [ ] | R | `gte_SetTransMatrix` | function | 6 | 3 | BATTLE.PRG (6) |
 | [ ] | R | `ApplyMatrixSV` | function | 5 | 2 | BATTLE.PRG (5) |
 | [ ] | R | `RotMatrixYXZ_gte` | function | 4 | 4 | BATTLE.PRG (4) |
