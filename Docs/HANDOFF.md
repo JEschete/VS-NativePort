@@ -28,30 +28,28 @@ bounds fallback are gone. The importer retains only its file-offset rule.
 
 ## Work in progress
 
-The sphere-draw checkpoint of [#495](https://github.com/JEschete/VS-NativePort/issues/495)
-follows the [terrain checkpoint](https://github.com/JEschete/VS-NativePort/issues/495#issuecomment-7607140935):
-sphere volume center depths and the registered position cursor project through
-captured `FrameScratchpad().view_matrix` copies and the shared projection.
-No non-test source outside `Gte` now names `LoadV0`/`Rtps`/`StoreSxy2`/`StoreSz3Otz`.
-`DrawSphere` still loads the frame view into the GTE for later frame consumers.
-Earlier checkpoints cover target wires, bone trails, sphere labels, trails,
-Analyze grids, particle renders, weather, the minimap, platform shadows, effect
-transforms and camera/dialog anchors.
-
-[#600](https://github.com/JEschete/VS-NativePort/issues/600#issuecomment-7606954026)
-is verified and closed: terrain lines reserve through
-`Render::ReserveLivePrimitiveWords` and refuse lines that do not fit.
+The staff-roll ripple checkpoint of [#495](https://github.com/JEschete/VS-NativePort/issues/495)
+follows the [sphere-draw checkpoint](https://github.com/JEschete/VS-NativePort/issues/495#issuecomment-7607581878):
+`LiveRippleProjection` captures an unrotated view at the ripple depth and the
+shared projection when the ripple begins, then projects each cell's corners
+through `Core::Math::ProjectVertex`. `EndingLive` no longer names
+`SetRotMatrix`, `SetTransMatrix` or `RotTransPers4`; the staff roll still sets
+the shared projection's offset and distance. Earlier checkpoints cover sphere
+draws, terrain, target wires, bone trails, sphere labels, trails, Analyze grids,
+particle renders, weather, the minimap, platform shadows, effect transforms and
+camera/dialog anchors.
 
 ## Next step
 
 Continue #495 with the remaining non-test consumers named by the EC-03 gate
 slices (`build\quality\gates.json`): `SpritesLive`, `TargetingLive`,
 `GameplayLoopLive`, `ParticleEmitterLive`/`ParticleMotionLive`,
-`Plg128CameraLive`, `EndingLive`, `RoomRenderingLive` and the map
-drawing/terminal menus, then the shared projection producers. The particle
-emitter's rotation handoff needs a coordinated workspace and registered
-spawn-entry migration, not an isolated register-write deletion. These slices
-alone do not retire EC-03. Do not merge this branch.
+`Plg128CameraLive`, `RoomRenderingLive` and the map drawing/terminal menus,
+then the shared projection producers. The map room host projects through
+registers the terminal's camera loads, so it needs an owned camera transform on
+both its paths. The particle emitter's rotation handoff needs a coordinated
+workspace and registered spawn-entry migration, not an isolated register-write
+deletion. These slices alone do not retire EC-03. Do not merge this branch.
 
 ## Open limits
 

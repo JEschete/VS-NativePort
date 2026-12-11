@@ -172,7 +172,9 @@ Target-volume wire canvases capture frame views and projections while retaining
 quarter-depth fading and ordering. Spell-elevation terrain canvases capture the
 frame view and shared projection on entry and keep quarter-depth ordering. Sphere
 volume center depths and the position cursor project through captured frame views;
-the volume draw still loads its view for later frame consumers
+the volume draw still loads its view for later frame consumers. The staff roll's
+ripple captures an unrotated view at its depth and the shared projection, and
+projects its cells without the rotation and translation registers
 ([#495](https://github.com/JEschete/VS-NativePort/issues/495)). Shared projection producers
 and gameplay-loop register loads for remaining consumers are still migration debt.
 

@@ -16,6 +16,7 @@
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include "Content/ConvertedImages.hpp"
 #include "Content/CreditsFontCatalog.hpp"
@@ -24,9 +25,13 @@
 #include "Content/EndingArt.hpp"
 #include "Content/ModuleData.hpp"
 #include "Content/NativeImage.hpp"
+#include "Core/Gte.hpp"
 #include "Core/Math/Interpolation.hpp"
+#include "Core/Math/MatrixLive.hpp"
+#include "Core/Math/Projection.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Ending/Credits/StaffRollCore.hpp"
+#include "Ending/EndingLive.hpp"
 #include "Extract/ConverterBatch.hpp"
 #include "Extract/CreditsFontConversion.hpp"
 #include "Extract/CreditsTimelineConversion.hpp"
@@ -1499,4 +1504,113 @@ TEST_CASE("Promoted staff roll functions leave no module address bindings",
     CHECK(VS::Content::ResolveModuleAddress(symbols, "ENDING/ENDING.PRG",
                                             address) == nullptr);
   }
+}
+
+namespace {
+namespace Gte = VS::Core::Gte;
+using RippleQuad = std::array<Credits::ModelVertex, Ending::kQuadCorners>;
+using RippleCorners = std::array<Ending::ScreenPoint, Ending::kQuadCorners>;
+
+// The libgte bridge's ripple projection: the unrotated view `depth` in front
+// of the eye loaded into the registers, then RotTransPers4.
+RippleCorners BridgeRippleQuad(int depth, const RippleQuad& quad) {
+  const Gte::SVECTOR rotation{};
+  Gte::MATRIX matrix{};
+  Math::BuildLiveRotationXyz(&rotation, &matrix);
+  matrix.t[2] = depth;
+  Gte::SetRotMatrix(&matrix);
+  Gte::SetTransMatrix(&matrix);
+  std::array<Gte::SVECTOR, Ending::kQuadCorners> model{};
+  std::ranges::transform(quad, model.begin(),
+                         [](const Credits::ModelVertex& vertex) {
+                           return Gte::SVECTOR{vertex.x, vertex.y, vertex.z, 0};
+                         });
+  std::array<Gte::Word, Ending::kQuadCorners> screen{};
+  Gte::Word interpolation = 0;
+  Gte::Word flags = 0;
+  auto& [model0, model1, model2, model3] = model;
+  auto& [screen0, screen1, screen2, screen3] = screen;
+  static_cast<void>(Gte::RotTransPers4(&model0, &model1, &model2, &model3,
+                                       &screen0, &screen1, &screen2, &screen3,
+                                       &interpolation, &flags));
+  RippleCorners corners{};
+  std::ranges::transform(screen, corners.begin(), [](Gte::Word packed) {
+    const auto word = static_cast<std::uint32_t>(packed);
+    return Ending::ScreenPoint{static_cast<std::int16_t>(word & 0xFFFFU),
+                               static_cast<std::int16_t>(word >> 16U)};
+  });
+  return corners;
+}
+
+// Independent registers the ripple projection must neither read nor
+// overwrite.
+struct RippleRegisterProbe {
+  Gte::Word screen{};
+  Math::PerspectiveProjection projection = Gte::SharedProjection();
+
+  RippleRegisterProbe() {
+    const Gte::MATRIX transform{{{4096, 0, 0}, {0, 4096, 0}, {0, 0, 4096}},
+                                {12, 17, 641}};
+    const Gte::SVECTOR point{2, 5, 9, 0};
+    Gte::SetRotMatrix(&transform);
+    Gte::SetTransMatrix(&transform);
+    Gte::LoadV0(&point);
+    Gte::Rtps();
+    Gte::StoreSxy2(&screen);
+  }
+
+  void Check() const {
+    Gte::Word current_screen{};
+    Gte::StoreSxy2(&current_screen);
+    CHECK(current_screen == screen);
+    CHECK(Gte::SharedProjection() == projection);
+    for (int repeat = 0; repeat < 2; ++repeat) {
+      Gte::VECTOR current{};
+      Gte::StoreLvnl(&current);
+      CHECK(current.vx == 14);
+      CHECK(current.vy == 22);
+      CHECK(current.vz == 650);
+      Gte::Rtv0Tr();
+    }
+  }
+};
+
+// Ripple cells around the grid's corners, then halfword extremes and points
+// at, behind and far beyond the eye.
+std::vector<RippleQuad> RippleQuads() {
+  return {
+      {{{-72, -8, 0}, {-63, -8, 12}, {-72, -4, -7}, {-63, -4, 65}}},
+      {{{72, 8, -65}, {81, 8, 0}, {72, 12, 33}, {81, 12, -1}}},
+      {{{-32768, 32767, -32768},
+        {32767, -32768, 32767},
+        {0, 0, -512},
+        {1, 1, -511}}},
+      {{{0, 0, 0}, {-1, -1, -1}, {300, -200, -600}, {-300, 200, 4000}}},
+  };
+}
+
+void CheckRippleQuad(int depth, const RippleQuad& quad) {
+  const RippleCorners expected = BridgeRippleQuad(depth, quad);
+  const RippleRegisterProbe probe;
+  Ending::LiveRippleProjection ripple;
+  ripple.Begin(depth);
+  CHECK(ripple.Project(quad) == expected);
+  CHECK(ripple.Project(quad) == expected);
+  probe.Check();
+}
+}  // namespace
+
+TEST_CASE("Staff-roll ripple projection captures its view and the projection",
+          "[ending][ending-results-credits][ripple-explicit]") {
+  const int distance = GENERATE(0x200, 0x80, 10000);
+  const int offset_x = GENERATE(0xA0, 0, 320);
+  const int offset_y = GENERATE(0x70, 240);
+  const int depth = GENERATE(512, 0, 4096);
+  const Math::PerspectiveProjection saved = Gte::SharedProjection();
+  Gte::SetGeomOffset(offset_x, offset_y);
+  Gte::SetGeomScreen(distance);
+  for (const RippleQuad& quad : RippleQuads()) {
+    CheckRippleQuad(depth, quad);
+  }
+  Gte::SetSharedProjection(saved);
 }
