@@ -19,7 +19,7 @@
 #include "Menu/MapSceneStorageLive.hpp"
 #include "TestSupport/RoomInstances.hpp"
 
-using VS::Core::Gte::SVECTOR;
+using VS::Core::Math::SVECTOR;
 
 namespace {
 namespace nav = VS::Menu::map;

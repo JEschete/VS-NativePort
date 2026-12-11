@@ -2518,8 +2518,8 @@ const VS::Content::ModuleSymbol VS::Content::kModuleSymbols[] = {
      0u, 0u, 0u},
     {"BATTLE/BATTLE.PRG", 0x800863A4u, 0u,
      reinterpret_cast<void*>(
-         static_cast<int (*)(int, int, int, int, VS::Core::Gte::SVECTOR*,
-                             VS::Core::Gte::SVECTOR*,
+         static_cast<int (*)(int, int, int, int, VS::Core::Math::SVECTOR*,
+                             VS::Core::Math::SVECTOR*,
                              VS::Battle::ActionRequestRecord*)>(
              &VS::Battle::PreviewLiveActionAgainstActor)),
      0u, 0u, 0u},

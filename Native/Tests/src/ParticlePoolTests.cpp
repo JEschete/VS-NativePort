@@ -17,7 +17,7 @@
 #include "Effects/Particles.hpp"
 #include "Effects/Runtime.hpp"
 
-using VS::Core::Gte::VECTOR;
+using VS::Core::Math::VECTOR;
 
 namespace {
 namespace fx = VS::Effects;

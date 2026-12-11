@@ -36,15 +36,15 @@ RoomDrawStatus DrawLiveRoomGeometry(
 RoomDrawStatus DrawLiveRoomGroup(const Content::RoomGeometryGroup& group,
                                  const RoomGroupState& state,
                                  const RoomView& view, int mode);
-void BuildLiveRoomGeometryViewMatrix(const VS::Core::Gte::VECTOR& position,
-                                     const VS::Core::Gte::VECTOR& angles,
-                                     VS::Core::Gte::MATRIX& output);
-void BuildLiveScaleCompensatedRoomView(const VS::Core::Gte::VECTOR& position,
-                                       const VS::Core::Gte::VECTOR& angles,
-                                       VS::Core::Gte::MATRIX& output);
+void BuildLiveRoomGeometryViewMatrix(const VS::Core::Math::VECTOR& position,
+                                     const VS::Core::Math::VECTOR& angles,
+                                     VS::Core::Math::MATRIX& output);
+void BuildLiveScaleCompensatedRoomView(const VS::Core::Math::VECTOR& position,
+                                       const VS::Core::Math::VECTOR& angles,
+                                       VS::Core::Math::MATRIX& output);
 // Draws the sky rotated by `view` at the farthest ordering entry.
 RoomDrawStatus DrawLiveSkyDome(const void* sky, std::size_t bytes,
-                               const VS::Core::Gte::MATRIX& view);
+                               const VS::Core::Math::MATRIX& view);
 // Tints the scene draw items with indices in [first, end), the range a room
 // draw added; false (and logged) when the range is not in the open list.
 bool TintLiveRoomGeometry(std::size_t first, std::size_t end,

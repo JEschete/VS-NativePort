@@ -887,7 +887,7 @@ struct PosedPreviewTarget {
   } model;
   VS::Actors::ActorRecord body{};
   decltype(VS::Actors::actorRecords) saved_records = VS::Actors::actorRecords;
-  VS::Core::Gte::MATRIX saved_camera = VS::Actors::boneMatrixScratch;
+  VS::Core::Math::MATRIX saved_camera = VS::Actors::boneMatrixScratch;
 
   PosedPreviewTarget() {
     VS::Render::RecordLiveModelExtent(&model, sizeof(model));
@@ -911,8 +911,8 @@ struct PosedPreviewTarget {
     VS::Actors::boneMatrixScratch = saved_camera;
     VS::Render::ForgetLiveModelExtent(&model);
   }
-  static VS::Core::Gte::MATRIX At(std::int32_t x) {
-    VS::Core::Gte::MATRIX matrix{};
+  static VS::Core::Math::MATRIX At(std::int32_t x) {
+    VS::Core::Math::MATRIX matrix{};
     matrix.m[0][0] = matrix.m[1][1] = matrix.m[2][2] = 4096;
     matrix.t[0] = x;
     return matrix;
@@ -938,7 +938,7 @@ void DefineVolumeAction() {
 // the preview refuses or does not find exactly one target.
 std::optional<int> PreviewVolumeLimb(
     const VS::Battle::Ai::FrameContext* frame) {
-  VS::Core::Gte::SVECTOR origin{};
+  VS::Core::Math::SVECTOR origin{};
   ActionRequestRecord output{};
   const auto status =
       frame != nullptr
@@ -1703,7 +1703,7 @@ TEST_CASE("Camera and effect requests ignore rewritten combat projections",
   if (!resolved) FAIL(resolved.error());
   CHECK(b::CurrentLiveCombatAction() != b::CombatActionId::kNone);
   VS::Effects::LiveActionEffectRequest before{}, after{};
-  VS::Core::Gte::SVECTOR midpoint_before{}, midpoint_after{};
+  VS::Core::Math::SVECTOR midpoint_before{}, midpoint_after{};
   b::BuildLiveActionPresentationRequest(&projection, &before);
   b::LiveActionCameraMidpoint(&midpoint_before);
   projection.action_id = 60;

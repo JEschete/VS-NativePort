@@ -27,7 +27,7 @@
 #include "Render/UiPrimitives.hpp"
 #include "TestSupport/LiveGteState.hpp"
 
-using VS::Core::Gte::SVECTOR;
+using VS::Core::Math::SVECTOR;
 using VS::test_support::SetProjectionDistance;
 using VS::test_support::SetScreenOffset;
 

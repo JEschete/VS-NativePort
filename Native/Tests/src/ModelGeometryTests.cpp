@@ -508,7 +508,7 @@ class LiveBodyGeometryWorld {
  public:
   static constexpr int kFirstSlot = 2;
   std::array<VS::Actors::ActorRecord, 2> actors{};
-  VS::Core::Gte::MATRIX camera{};
+  VS::Core::Math::MATRIX camera{};
   std::vector<std::uint32_t> primitives =
       std::vector<std::uint32_t>(0x20000 / sizeof(std::uint32_t));
   std::array<std::uint32_t, 2048> ordering{};
@@ -582,7 +582,7 @@ class LiveBodyGeometryWorld {
   void* saved_buffer_ = Render::legacyPrimitiveBuffers[0];
   Render::ModelScratchpad saved_workspace_ = *Render::ModelWorkspace();
   VS::Actors::SkeletonPose saved_pose_ = VS::Actors::skeletonPose;
-  VS::Core::Gte::MATRIX saved_camera_ = VS::Actors::boneMatrixScratch;
+  VS::Core::Math::MATRIX saved_camera_ = VS::Actors::boneMatrixScratch;
   VS::Core::Math::PerspectiveProjection saved_projection_ =
       VS::Render::LiveFrameProjection();
 };
@@ -750,7 +750,7 @@ class LiveBodyQueueWorld : public LiveBodyGeometryWorld {
   std::vector<std::uint16_t> saved_pixels_{Render::GamePages().Pixels().begin(),
                                            Render::GamePages().Pixels().end()};
   std::vector<VS::Content::ActorAssetTicket> tickets_;
-  VS::Core::Gte::VECTOR saved_room_scale_ = VS::Actors::roomActorScale;
+  VS::Core::Math::VECTOR saved_room_scale_ = VS::Actors::roomActorScale;
 };
 
 void CheckQueuedBodyDrawing(LiveBodyQueueWorld& world) {

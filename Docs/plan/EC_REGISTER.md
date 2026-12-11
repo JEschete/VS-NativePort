@@ -188,7 +188,9 @@ and the camera plugin no longer load views into them, and the frame-view load
 `Render/DepthCueLive.hpp`) that map loading and the map terminal set and
 depth-cue colouring reads; the bridge's far colour is deleted. The event
 camera turns its shake offsets with `Core::Math::ApplyMatrixLong`, so no
-non-test code outside the bridge calls its matrix-apply operations
+non-test code outside the bridge calls its matrix-apply operations. The vector
+and matrix records live in `Core/Math/Records.hpp` (`VS::Core::Math`), so only
+tests include `Core/Gte.hpp`
 ([#495](https://github.com/JEschete/VS-NativePort/issues/495)).
 
 **Issue:** renaming GTE operations does not remove hidden ordering/state dependencies. This also makes isolated tests

@@ -23,8 +23,8 @@
 #include "Content/ModuleData.hpp"
 #include "Content/NativeImage.hpp"
 #include "Content/RoomGameplay.hpp"
-#include "Core/Gte.hpp"
 #include "Core/Log.hpp"
+#include "Core/Math/Records.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Field/BackgroundLiveState.hpp"
 #include "Field/CollisionSampling.hpp"
@@ -41,8 +41,8 @@
 #include "Render/TexturePagesLive.hpp"
 #include "Render/UiPacketsLive.hpp"
 
-using VS::Core::Gte::MATRIX;
-using VS::Core::Gte::VECTOR;
+using VS::Core::Math::MATRIX;
+using VS::Core::Math::VECTOR;
 
 using VS::Legacy::AddPrim;
 using VS::Legacy::POLY_FT4;

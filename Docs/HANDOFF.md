@@ -28,26 +28,24 @@ bounds fallback are gone. The importer retains only its file-offset rule.
 
 ## Work in progress
 
-The far-colour and shake-turn checkpoint of [#495](https://github.com/JEschete/VS-NativePort/issues/495)
-follows the [frame-projection checkpoint](https://github.com/JEschete/VS-NativePort/issues/495#issuecomment-7613711428).
-The far colour is typed Render state (`Render::LiveFarColor()` and
-`SetLiveFarColor` in `Render/DepthCueLive.hpp`): map loading and the map
-terminal set it black, and depth-cue colouring reads it. The bridge's
-`SetFarColor`, `GetFarColor` and far-colour state are deleted. The event camera
-turns its shake offsets with `Core::Math::ApplyMatrixLong` and builds the yaw
-with `BuildRotationXyz`. A comment-stripped survey of `Native` now finds no
-non-test code outside the bridge that calls a GTE bridge operation, either
-qualified, through a using-declaration or through argument-dependent lookup.
-The 69 non-test files that still include `Core/Gte.hpp` use it for the
-`SVECTOR`, `VECTOR`, `MATRIX`, `CVECTOR`, `DVECTOR` and `Word` records only.
-Only tests still call the bridge operations.
+The records checkpoint of [#495](https://github.com/JEschete/VS-NativePort/issues/495)
+follows the [far-colour checkpoint](https://github.com/JEschete/VS-NativePort/issues/495#issuecomment-7615199897).
+The original vector and matrix records (`SVECTOR`, `VECTOR`, `DVECTOR`,
+`CVECTOR`, `MATRIX` and `Word`) keep their layouts in `Core/Math/Records.hpp`
+(`VS::Core::Math`). `Legacy/Psx.hpp` and the non-test files that used them
+include it instead of `Core/Gte.hpp`, which re-exports them for the tests.
+`gates.py` now finds only test consumers of the bridge: 43 direct and 3
+transitive. Its operations remain as test oracles in 26 test files and
+`LiveGteState.hpp`; 15 more test files and `StatusTerminalLiveFixture.hpp`
+only call `Gte::Reset`.
 
 ## Next step
 
-Evaluate EC-03 retirement against its gate. Decide how the record types leave
-the bridge header and what replaces the test-only oracles (boundary-value
-cases on the typed `Core::Math` functions), then plan the remaining slices.
-Do not merge this branch.
+Convert the oracle tests to typed `Core::Math` expectations and drop the
+`Gte::Reset`-only uses, keeping literal boundary-value cases (saturation, near
+plane, winding, negative coordinates, overflow). Then delete `Gte.hpp` and
+`Gte.cpp`, remove the EC-03 rows from `EC_BRIDGES.csv` and record EC-03 as
+retired, as EC-05 was retired. Do not merge this branch.
 
 ## Open limits
 
@@ -62,8 +60,8 @@ Do not merge this branch.
 - [#495](https://github.com/JEschete/VS-NativePort/issues/495) remains open after
   its [world-SFX](https://github.com/JEschete/VS-NativePort/issues/495#issuecomment-7589934149)
   and [feedback](https://github.com/JEschete/VS-NativePort/issues/495#issuecomment-7590446828)
-  checkpoints. EC-03 is not retired: the bridge header still carries the record
-  types for 69 non-test files, and its operations remain as test oracles.
+  checkpoints. EC-03 is not retired: tests still include `Core/Gte.hpp` for its
+  operations, as oracles, and for `Gte::Reset`.
 - [#556](https://github.com/JEschete/VS-NativePort/issues/556#issuecomment-7576637792)
   needs native render-target/material submission. `FrameDrawList` still depends
   on ordering-table links and `PageSpace`.

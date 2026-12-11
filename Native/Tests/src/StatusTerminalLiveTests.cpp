@@ -11,10 +11,11 @@
 #include "Actors/AnimationControlLive.hpp"
 #include "Actors/AnimationPoseLive.hpp"
 #include "Content/ActorAssetResources.hpp"
+#include "Core/Gte.hpp"
 #include "Menu/StatusTerminalLiveFixture.hpp"
 
 using VS::Core::Gte::RotTransPers;
-using VS::Core::Gte::SVECTOR;
+using VS::Core::Math::SVECTOR;
 
 namespace {
 using status_terminal_live_tests::Fixture;
@@ -609,10 +610,10 @@ TEST_CASE("Terminal fixture leaves the GTE projection at its baseline",
   const VS::Core::Math::PerspectiveProjection frame_projection =
       VS::Render::LiveFrameProjection();
   SVECTOR point{256, 0, 1024, 0};
-  VS::Core::Gte::Word before{};
-  VS::Core::Gte::Word after{};
-  VS::Core::Gte::Word cue{};
-  VS::Core::Gte::Word flags{};
+  VS::Core::Math::Word before{};
+  VS::Core::Math::Word after{};
+  VS::Core::Math::Word cue{};
+  VS::Core::Math::Word flags{};
   RotTransPers(&point, &before, &cue, &flags);
   REQUIRE(before != 0);
   {

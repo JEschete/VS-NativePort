@@ -23,7 +23,7 @@
 #include "Render/ModelWorkspace.hpp"
 #include "TestSupport/LiveGteState.hpp"
 
-using VS::Core::Gte::MATRIX;
+using VS::Core::Math::MATRIX;
 using VS::test_support::SetProjectionDistance;
 
 using VS::Legacy::setVector;

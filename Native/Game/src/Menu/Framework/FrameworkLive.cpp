@@ -109,7 +109,7 @@
 
 using VS::Content::disc::Locate;
 
-using VS::Core::Gte::MATRIX;
+using VS::Core::Math::MATRIX;
 
 using VS::Legacy::RECT;
 

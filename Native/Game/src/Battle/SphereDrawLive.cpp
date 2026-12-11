@@ -20,10 +20,10 @@
 #include "Battle/TargetingDraw.hpp"
 #include "Battle/TargetingDrawLive.hpp"
 #include "Content/RoomNavigation.hpp"
-#include "Core/Gte.hpp"
 #include "Core/Log.hpp"
 #include "Core/Math/MatrixLive.hpp"
 #include "Core/Math/Projection.hpp"
+#include "Core/Math/Records.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Field/CameraLive.hpp"
 #include "Field/CollisionMapLive.hpp"
@@ -37,7 +37,7 @@
 #include "Render/SpritesLive.hpp"
 #include "Render/UiPrimitives.hpp"
 
-using VS::Core::Gte::SVECTOR;
+using VS::Core::Math::SVECTOR;
 
 using VS::Battle::TargetVolume;
 using VS::Legacy::GpuHandle;

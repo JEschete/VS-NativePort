@@ -7,45 +7,19 @@
 // the last vertex), and the copied code relies on it, so that state lives here
 // as math state, not as a device (EC-03). The rotate-translate and projection
 // arithmetic is Core/Math/Projection.hpp's; migrated callers use it directly.
-//
-// The vector/matrix types keep their libgte names and layouts; plan §6.1
-// replaces them with Core::Vec3s / Mat3x3s.
 
-#include <cstddef>
-#include <cstdint>
+#include "Core/Math/Records.hpp"
 
 namespace VS::Core::Gte {
 
-// Compatibility entry points require the Win32 long ABI for 32-bit words.
-using Word = long;
-
-struct SVECTOR {
-  std::int16_t vx, vy, vz, pad;
-};
-
-struct VECTOR {
-  Word vx, vy, vz, pad;
-};
-
-struct DVECTOR {
-  std::int16_t vx, vy;
-};
-
-struct CVECTOR {
-  std::uint8_t r, g, b, cd;
-};
-
-struct MATRIX {
-  std::int16_t m[3][3];
-  Word t[3];
-};
-
-static_assert(sizeof(Word) == 4);
-static_assert(sizeof(SVECTOR) == 8 && offsetof(SVECTOR, pad) == 6);
-static_assert(sizeof(VECTOR) == 16 && offsetof(VECTOR, pad) == 12);
-static_assert(sizeof(DVECTOR) == 4 && offsetof(DVECTOR, vy) == 2);
-static_assert(sizeof(CVECTOR) == 4 && offsetof(CVECTOR, cd) == 3);
-static_assert(sizeof(MATRIX) == 32 && offsetof(MATRIX, t) == 20);
+// The records live in Core/Math/Records.hpp; the bridge and its tests keep
+// their Gte spellings.
+using Math::CVECTOR;
+using Math::DVECTOR;
+using Math::MATRIX;
+using Math::SVECTOR;
+using Math::VECTOR;
+using Math::Word;
 
 // ---- state set by the game
 void Reset();

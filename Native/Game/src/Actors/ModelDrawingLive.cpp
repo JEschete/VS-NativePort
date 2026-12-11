@@ -27,9 +27,9 @@
 #include "Actors/WeaponModel.hpp"
 #include "Content/ActorAssetsLive.hpp"
 #include "Core/Diagnostics.hpp"
-#include "Core/Gte.hpp"
 #include "Core/Math/MatrixLive.hpp"
 #include "Core/Math/Projection.hpp"
+#include "Core/Math/Records.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Event/ScriptVmLive.hpp"
 #include "Field/GimmickLookup.hpp"
@@ -48,10 +48,10 @@
 #include "Render/UiPrimitives.hpp"
 #include "State/Timers.hpp"
 
-using VS::Core::Gte::CVECTOR;
-using VS::Core::Gte::MATRIX;
-using VS::Core::Gte::SVECTOR;
-using VS::Core::Gte::VECTOR;
+using VS::Core::Math::CVECTOR;
+using VS::Core::Math::MATRIX;
+using VS::Core::Math::SVECTOR;
+using VS::Core::Math::VECTOR;
 
 namespace VS::Actors {
 namespace {
@@ -138,7 +138,7 @@ static void TransformBonePosition(const MATRIX* parent, const SVECTOR* local,
     for (int axis = 0; axis < kSpatialDimensions; ++axis) {
       value += static_cast<int64_t>(parent->m[row][axis]) * coordinates[axis];
     }
-    output->t[row] = static_cast<VS::Core::Gte::Word>(
+    output->t[row] = static_cast<VS::Core::Math::Word>(
         (value >> kFixedFractionBits) + parent->t[row]);
   }
 }

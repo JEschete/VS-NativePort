@@ -37,7 +37,7 @@
 #include "Core/Math/Distance.hpp"
 #include "Field/Gimmicks.hpp"
 
-using VS::Core::Gte::SVECTOR;
+using VS::Core::Math::SVECTOR;
 
 using VS::Battle::ActionRequestRecord;
 

@@ -16,6 +16,7 @@
 #include <catch2/generators/catch_generators.hpp>
 
 #include "Content/ModuleData.hpp"
+#include "Core/Gte.hpp"
 #include "Core/Log.hpp"
 #include "Core/Math/MatrixLive.hpp"
 #include "Core/Math/ScalarMath.hpp"
@@ -70,9 +71,9 @@
 #include "TestSupport/LiveGteState.hpp"
 #include "nlohmann/json.hpp"
 
-using VS::Core::Gte::CVECTOR;
-using VS::Core::Gte::SVECTOR;
-using VS::Core::Gte::VECTOR;
+using VS::Core::Math::CVECTOR;
+using VS::Core::Math::SVECTOR;
+using VS::Core::Math::VECTOR;
 using VS::test_support::SetProjectionDistance;
 using VS::test_support::SetScreenOffset;
 
@@ -247,9 +248,9 @@ struct ParticleFixture {
 };
 
 struct ParticleProjectionReference {
-  VS::Core::Gte::Word screen = 0;
-  VS::Core::Gte::Word depth = 0;
-  VS::Core::Gte::Word flags = 0;
+  VS::Core::Math::Word screen = 0;
+  VS::Core::Math::Word depth = 0;
+  VS::Core::Math::Word flags = 0;
   std::int16_t rotation = 0;
   bool below_ground = false;
 };
@@ -702,12 +703,12 @@ struct TemplateProjectionFixture : EmissionFixture {
 };
 
 VS::Effects::Templates::RingProjection ReferenceTemplateProjection(
-    const VS::Core::Gte::MATRIX& view,
+    const VS::Core::Math::MATRIX& view,
     VS::Effects::Templates::RingPoint point) {
   VS::Core::Gte::SetRotMatrix(&view);
   VS::Core::Gte::SetTransMatrix(&view);
   SVECTOR input{point.x, point.y, point.z, 0};
-  VS::Core::Gte::Word screen = 0, cue = 0, flags = 0;
+  VS::Core::Math::Word screen = 0, cue = 0, flags = 0;
   const auto depth = VS::Core::Gte::RotTransPers(&input, &screen, &cue, &flags);
   return {static_cast<std::uint32_t>(screen), static_cast<std::int32_t>(depth)};
 }
@@ -1027,7 +1028,7 @@ TEST_CASE(
   VS::Core::Gte::SetTransMatrix(&world);
   SVECTOR input{point.x, point.y, point.z, 0};
   VECTOR expected{};
-  VS::Core::Gte::Word flags = 0;
+  VS::Core::Math::Word flags = 0;
   VS::Core::Gte::RotTrans(&input, &expected, &flags);
   auto& scratch = VS::Effects::EmitterWorkspace();
   scratch.vector.pad = 66;
@@ -1878,7 +1879,7 @@ TEST_CASE("PLG074 F01987 draws an eight-segment arc with continuous UVs",
 
 namespace {
 std::array<std::array<int, 3>, 8> ReferenceTrailBoxOrigins(
-    const VS::Core::Gte::MATRIX& world,
+    const VS::Core::Math::MATRIX& world,
     const std::array<std::int16_t, 3>& extent, const std::array<int, 3>& offset,
     bool rotate) {
   VS::Core::Gte::SetRotMatrix(&world);

@@ -79,11 +79,11 @@ struct AreaMapState {
   // decomp: uiAnimationState (src/MENU/MENU5.PRG/4D8.c:441)
   std::int16_t ui_animation_state = 0;
   // decomp: cameraAngles (src/MENU/MENU5.PRG/4D8.c:443)
-  VS::Core::Gte::SVECTOR camera_angles{};
+  VS::Core::Math::SVECTOR camera_angles{};
   // decomp: cameraPos (src/MENU/MENU5.PRG/4D8.c:444)
-  VS::Core::Gte::SVECTOR camera_pos{};
+  VS::Core::Math::SVECTOR camera_pos{};
   // decomp: centerPoint (src/MENU/MENU5.PRG/4D8.c:445)
-  VS::Core::Gte::SVECTOR center_point{};
+  VS::Core::Math::SVECTOR center_point{};
   // decomp: sceneCdQueueSlot (src/MENU/MENU5.PRG/4D8.c:446)
   VS::Content::DiscQueueSlot* scene_cd_queue_slot = nullptr;
   // decomp: armFileBuff (src/MENU/MENU5.PRG/4D8.c:447)

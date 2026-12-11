@@ -22,7 +22,7 @@
 #include "TestSupport/FloatingLabelRenderingLiveFixture.hpp"
 #include "TestSupport/LiveGteState.hpp"
 
-using VS::Core::Gte::DVECTOR;
+using VS::Core::Math::DVECTOR;
 
 // The generated F00719-F00742 bodies are retired. Each parity case runs the
 // Live entry over the inputs the generated body ran and compares a digest of

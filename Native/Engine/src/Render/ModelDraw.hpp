@@ -6,7 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 
-#include "Core/Gte.hpp"
+#include "Core/Math/Records.hpp"
 
 namespace VS::Actors {
 struct ShpModel;
@@ -33,13 +33,13 @@ struct ModelScratchpad {
   std::uint16_t angle_x;
   std::uint16_t angle_y;
   std::uint8_t reserved3e[layout::kModelScratchpadGapBytes];
-  VS::Core::Gte::SVECTOR position;
-  VS::Core::Gte::SVECTOR root_offset;
-  VS::Core::Gte::MATRIX* parent_bone_matrix;
+  VS::Core::Math::SVECTOR position;
+  VS::Core::Math::SVECTOR root_offset;
+  VS::Core::Math::MATRIX* parent_bone_matrix;
   std::int32_t reserved60;
-  VS::Core::Gte::MATRIX matrix;
-  VS::Core::Gte::SVECTOR rotation;
-  VS::Core::Gte::VECTOR scale;
+  VS::Core::Math::MATRIX matrix;
+  VS::Core::Math::SVECTOR rotation;
+  VS::Core::Math::VECTOR scale;
   VS::Actors::ShpModel* model;
 };
 
@@ -49,18 +49,18 @@ struct ModelScratchpadAnglesView {
   std::uint16_t angle_x;
   std::uint16_t angle_y;
   std::uint8_t reserved3e[layout::kAnglesViewGapBytes];
-  VS::Core::Gte::SVECTOR root_offset;
+  VS::Core::Math::SVECTOR root_offset;
   std::uint8_t reserved5c[layout::kViewRootGapBytes];
-  VS::Core::Gte::MATRIX matrix;
-  VS::Core::Gte::SVECTOR rotation;
+  VS::Core::Math::MATRIX matrix;
+  VS::Core::Math::SVECTOR rotation;
 };
 
 // decomp: cameraTransformScratch (src/BATTLE/BATTLE.PRG/44F14.c:82)
 struct ModelScratchpadCameraView {
   std::uint8_t reserved0[layout::kCameraViewLeadBytes];
-  VS::Core::Gte::MATRIX reserved64;
+  VS::Core::Math::MATRIX reserved64;
   std::uint8_t reserved84[layout::kCameraViewGapBytes];
-  VS::Core::Gte::VECTOR reserved8c;
+  VS::Core::Math::VECTOR reserved8c;
 };
 
 // decomp: frameScratch (src/BATTLE/BATTLE.PRG/44F14.c:137)
@@ -72,10 +72,10 @@ struct DrawDepthScratch {
 // decomp: func_800A1DE8_t (src/BATTLE/BATTLE.PRG/38C1C.c:16)
 struct ModelScratchpadBoneView {
   std::uint8_t reserved0[layout::kBoneViewLeadBytes];
-  VS::Core::Gte::SVECTOR position;
-  VS::Core::Gte::SVECTOR root_offset;
+  VS::Core::Math::SVECTOR position;
+  VS::Core::Math::SVECTOR root_offset;
   std::uint8_t reserved5c[layout::kViewRootGapBytes];
-  VS::Core::Gte::MATRIX matrix;
+  VS::Core::Math::MATRIX matrix;
 };
 
 namespace layout {

@@ -72,8 +72,8 @@
 #include "Render/TexturePagesLive.hpp"
 #include "Render/Textures.hpp"
 
-using VS::Core::Gte::CVECTOR;
-using VS::Core::Gte::SVECTOR;
+using VS::Core::Math::CVECTOR;
+using VS::Core::Math::SVECTOR;
 
 using VS::Legacy::LoadImage;
 using VS::Legacy::RECT;

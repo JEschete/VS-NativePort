@@ -60,7 +60,7 @@
 #include "Field/PlatformPlacementLive.hpp"
 #include "Render/Palette.hpp"
 
-using VS::Core::Gte::SVECTOR;
+using VS::Core::Math::SVECTOR;
 
 namespace VS::Actors {
 namespace {

@@ -23,7 +23,7 @@
 #include "Render/ScreenOverlayLive.hpp"
 #include "Render/ScreenTransition.hpp"
 
-using VS::Core::Gte::CVECTOR;
+using VS::Core::Math::CVECTOR;
 
 using VS::Legacy::ClearOTagR;
 using VS::Legacy::DR_MODE;

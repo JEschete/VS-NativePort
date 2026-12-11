@@ -14,10 +14,10 @@
 
 #include "Actors/ModelDrawing.hpp"
 #include "Actors/SkeletonLive.hpp"
-#include "Core/Gte.hpp"
 #include "Core/Log.hpp"
 #include "Core/Math/MatrixLive.hpp"
 #include "Core/Math/Projection.hpp"
+#include "Core/Math/Records.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Effects/ActionRequest.hpp"
 #include "Effects/BehaviorId.hpp"
@@ -38,8 +38,8 @@
 #include "Render/UiPacketsLive.hpp"
 #include "Render/UiPrimitives.hpp"
 
-using VS::Core::Gte::CVECTOR;
-using VS::Core::Gte::SVECTOR;
+using VS::Core::Math::CVECTOR;
+using VS::Core::Math::SVECTOR;
 
 using VS::Legacy::GpuHandle;
 

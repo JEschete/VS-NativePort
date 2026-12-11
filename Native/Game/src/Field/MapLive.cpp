@@ -16,7 +16,7 @@
 #include "Legacy/Psx.hpp"
 #include "State/Progress.hpp"
 
-using VS::Core::Gte::MATRIX;
+using VS::Core::Math::MATRIX;
 
 namespace {
 using VS::Field::RoomVisitFlags;

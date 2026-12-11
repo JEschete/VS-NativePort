@@ -26,7 +26,7 @@
 #include "Field/Gimmicks.hpp"
 #include "Field/InteractionTargetLive.hpp"
 
-using VS::Core::Gte::SVECTOR;
+using VS::Core::Math::SVECTOR;
 
 namespace {
 

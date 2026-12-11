@@ -16,6 +16,7 @@
 
 #include "Content/RoomDefinition.hpp"
 #include "Content/RoomGeometry.hpp"
+#include "Core/Gte.hpp"
 #include "Field/CameraLiveState.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Field/RoomRenderingLive.hpp"
@@ -34,9 +35,9 @@
 #include "TestSupport/LiveGteState.hpp"
 #include "TestSupport/RoomInstances.hpp"
 
-using VS::Core::Gte::MATRIX;
-using VS::Core::Gte::SVECTOR;
-using VS::Core::Gte::VECTOR;
+using VS::Core::Math::MATRIX;
+using VS::Core::Math::SVECTOR;
+using VS::Core::Math::VECTOR;
 using VS::test_support::SetProjectionDistance;
 using VS::test_support::SetScreenOffset;
 
@@ -736,7 +737,7 @@ TEST_CASE("Sky background emits visible colored triangles behind room geometry",
           "[render][room]") {
   const SkyDome sky = OneTriangleSky();
   const SkyDrawRig rig;
-  VS::Core::Gte::MATRIX view{};
+  VS::Core::Math::MATRIX view{};
   view.m[0][0] = view.m[1][1] = view.m[2][2] = 4096;
   CHECK(VS::Render::DrawLiveSkyDome(&sky, sizeof sky, view) ==
         VS::Render::RoomDrawStatus::kDrawn);

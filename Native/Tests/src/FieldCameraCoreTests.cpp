@@ -22,7 +22,7 @@
 #include "TestSupport/ChannelWarnings.hpp"
 #include "TestSupport/LiveGteState.hpp"
 
-using VS::Core::Gte::VECTOR;
+using VS::Core::Math::VECTOR;
 
 namespace {
 namespace fx = VS::Field;

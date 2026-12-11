@@ -50,7 +50,7 @@
 #include "Field/Gimmicks.hpp"
 #include "State/ScriptFlagsLive.hpp"
 
-using VS::Core::Gte::SVECTOR;
+using VS::Core::Math::SVECTOR;
 
 using VS::Battle::ActionDefinition;
 using VS::Battle::ActionRequestRecord;

@@ -19,7 +19,7 @@
 namespace VS::Menu::Score {  // NOLINT(readability-identifier-naming)
 // MENU9.PRG (238.c).
 void RestoreLiveCamera();
-void BuildLiveViewerCamera(VS::Core::Gte::MATRIX* camera_matrix);
+void BuildLiveViewerCamera(VS::Core::Math::MATRIX* camera_matrix);
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): the original order.
 void DrawLiveEnemyBanner(int x, int y, int width, int height, int gradient);
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): the original order.

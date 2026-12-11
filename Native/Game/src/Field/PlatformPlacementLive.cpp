@@ -13,9 +13,9 @@
 #include <tuple>
 #include <vector>
 
-#include "Core/Gte.hpp"
 #include "Core/Log.hpp"
 #include "Core/Math/Projection.hpp"
+#include "Core/Math/Records.hpp"
 #include "Field/ActorCollisionLive.hpp"
 #include "Field/CollisionMapLive.hpp"
 #include "Field/Doors.hpp"
@@ -34,7 +34,7 @@
 #include "Render/UiPacketsLive.hpp"
 #include "State/Timers.hpp"
 
-using VS::Core::Gte::SVECTOR;
+using VS::Core::Math::SVECTOR;
 
 namespace {
 using VS::Field::kMovingPlatformCapacity;

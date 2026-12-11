@@ -20,8 +20,8 @@
 #include "Content/CdDriveLive.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/DiscQueue.hpp"
-#include "Core/Gte.hpp"
 #include "Core/Log.hpp"
+#include "Core/Math/Records.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Core/Memory/WordCopyLive.hpp"
 #include "Field/MapLive.hpp"
@@ -50,7 +50,7 @@
 #include "Render/UiPrimitives.hpp"
 #include "State/StateFlags.hpp"
 
-using VS::Core::Gte::SVECTOR;
+using VS::Core::Math::SVECTOR;
 
 namespace VS::Menu::map {
 namespace {

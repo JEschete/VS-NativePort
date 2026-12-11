@@ -14,10 +14,10 @@
 #include <vector>
 
 #include "Battle/StatusEffects.hpp"
-#include "Core/Gte.hpp"
 #include "Core/Log.hpp"
 #include "Core/Math/Matrix.hpp"
 #include "Core/Math/Projection.hpp"
+#include "Core/Math/Records.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Field/Doors.hpp"
 #include "Field/Gimmicks.hpp"
@@ -42,7 +42,7 @@
 #include "Render/UiPrimitives.hpp"
 #include "State/StateFlags.hpp"
 
-using VS::Core::Gte::CVECTOR;
+using VS::Core::Math::CVECTOR;
 
 using VS::Legacy::AddPrim;
 using VS::Legacy::LINE_G2;

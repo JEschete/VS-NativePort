@@ -55,10 +55,10 @@
 #include "Render/UiPrimitives.hpp"
 #include "State/Timers.hpp"
 
-using VS::Core::Gte::CVECTOR;
-using VS::Core::Gte::MATRIX;
-using VS::Core::Gte::SVECTOR;
-using VS::Core::Gte::VECTOR;
+using VS::Core::Math::CVECTOR;
+using VS::Core::Math::MATRIX;
+using VS::Core::Math::SVECTOR;
+using VS::Core::Math::VECTOR;
 
 // decomp: D_800F2458 (D_800F2458@BATTLE/BATTLE.PRG)
 VS::Actors::ModelRenderContext VS::Actors::modelRenderContext;

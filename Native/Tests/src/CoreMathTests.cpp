@@ -17,15 +17,15 @@
 #include "Core/Math/VectorLive.hpp"
 #include "Legacy/Psx.hpp"
 
-using VS::Core::Gte::MATRIX;
 using VS::Core::Gte::RotTransPers;
 using VS::Core::Gte::RotTransPers4;
 using VS::Core::Gte::SetGeomOffset;
 using VS::Core::Gte::SetGeomScreen;
 using VS::Core::Gte::SetRotMatrix;
 using VS::Core::Gte::SetTransMatrix;
-using VS::Core::Gte::SVECTOR;
-using VS::Core::Gte::VECTOR;
+using VS::Core::Math::MATRIX;
+using VS::Core::Math::SVECTOR;
+using VS::Core::Math::VECTOR;
 
 // Contracts of the #276 slice A3 (#278) typed math kernels and their record
 // bindings: every input is defined, and adapters keep the original shapes.
@@ -274,7 +274,7 @@ constexpr std::array<ProjectionWitness, 10> kProjectionWitnesses{{
 struct ProjectionFlagCase {
   MATRIX transform;
   SVECTOR point;
-  VS::Core::Gte::Word depth;
+  VS::Core::Math::Word depth;
   std::int16_t screen_x;
   std::int16_t screen_y;
   std::uint32_t flags;
@@ -308,8 +308,8 @@ Math::PerspectiveProjection FixtureProjection() {
   return projection;
 }
 
-VS::Core::Gte::Word PackScreen(std::int16_t x, std::int16_t y) {
-  return static_cast<VS::Core::Gte::Word>(
+VS::Core::Math::Word PackScreen(std::int16_t x, std::int16_t y) {
+  return static_cast<VS::Core::Math::Word>(
       (static_cast<std::uint32_t>(static_cast<std::uint16_t>(y)) << 16) |
       static_cast<std::uint16_t>(x));
 }
@@ -353,9 +353,9 @@ TEST_CASE("Single-point projection matches the SDK issue vectors",
     CAPTURE(x, z);
     ProjectionFixture fixture;
     SVECTOR point{x, 0, z, 91};
-    VS::Core::Gte::Word screen = -1;
-    VS::Core::Gte::Word cue = -1;
-    VS::Core::Gte::Word flags = -1;
+    VS::Core::Math::Word screen = -1;
+    VS::Core::Math::Word cue = -1;
+    VS::Core::Math::Word flags = -1;
     CHECK(RotTransPers(&point, &screen, &cue, &flags) == z / 4);
     CHECK(screen == PackScreen(screen_x, 120));
     CHECK(cue == 0);
@@ -372,15 +372,15 @@ TEST_CASE("Four-point projection matches the SDK issue vectors",
     CAPTURE(x, z);
     ProjectionFixture fixture;
     SVECTOR point{x, 0, z, 91};
-    VS::Core::Gte::Word cue = -1;
-    VS::Core::Gte::Word flags = -1;
+    VS::Core::Math::Word cue = -1;
+    VS::Core::Math::Word flags = -1;
     const auto expected = PackScreen(screen_x, 120);
-    std::array<VS::Core::Gte::Word, 4> screens{};
+    std::array<VS::Core::Math::Word, 4> screens{};
     CHECK(RotTransPers4(&point, &point, &point, &point, &screens[0],
                         &screens[1], &screens[2], &screens[3], &cue,
                         &flags) == z / 4);
-    CHECK(screens == std::array<VS::Core::Gte::Word, 4>{expected, expected,
-                                                        expected, expected});
+    CHECK(screens == std::array<VS::Core::Math::Word, 4>{expected, expected,
+                                                         expected, expected});
     CHECK(cue == 0);
     CHECK(flags == 0);
   }
@@ -394,9 +394,9 @@ TEST_CASE("Projection reports the SDK status flags and saturated results",
     ProjectionFixture fixture;
     SetRotMatrix(&transform);
     SetTransMatrix(&transform);
-    VS::Core::Gte::Word screen = -1;
-    VS::Core::Gte::Word cue = -1;
-    VS::Core::Gte::Word status = -1;
+    VS::Core::Math::Word screen = -1;
+    VS::Core::Math::Word cue = -1;
+    VS::Core::Math::Word status = -1;
     CHECK(RotTransPers(&point, &screen, &cue, &status) == depth);
     CHECK(screen == PackScreen(screen_x, screen_y));
     CHECK(cue == 0);
@@ -457,9 +457,9 @@ TEST_CASE("Explicit projection and the shared registers do not interfere",
           "[core-math][projection-rounding]") {
   ProjectionFixture fixture;
   SVECTOR point{-47, 0, 188, 0};
-  VS::Core::Gte::Word before = 0;
-  VS::Core::Gte::Word cue = 0;
-  VS::Core::Gte::Word flags = 0;
+  VS::Core::Math::Word before = 0;
+  VS::Core::Math::Word cue = 0;
+  VS::Core::Math::Word flags = 0;
   RotTransPers(&point, &before, &cue, &flags);
   // A different explicit view and projection between two shared projections.
   Math::PerspectiveProjection other;
@@ -468,7 +468,7 @@ TEST_CASE("Explicit projection and the shared registers do not interfere",
   const Math::PerspectiveVertex explicit_result =
       Math::ProjectVertex(moved, other, {point.vx, point.vy, point.vz});
   (void)Math::RotateTranslateVertex(moved, {1, 2, 3});
-  VS::Core::Gte::Word after = 0;
+  VS::Core::Math::Word after = 0;
   RotTransPers(&point, &after, &cue, &flags);
   CHECK(after == before);
   CHECK(after == PackScreen(96, 120));

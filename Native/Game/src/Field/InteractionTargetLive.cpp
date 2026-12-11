@@ -14,7 +14,7 @@
 #include "Items/ItemRecords.hpp"
 #include "State/StateFlags.hpp"
 
-using VS::Core::Gte::SVECTOR;
+using VS::Core::Math::SVECTOR;
 
 namespace VS::Field {
 namespace {

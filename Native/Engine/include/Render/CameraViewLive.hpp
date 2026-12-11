@@ -14,5 +14,5 @@ void SetLiveCameraProjectionDistance(int distance);
 void SetLiveCameraFarClip(int far_clip, int preserve_texture_lod);
 // The actor model workspace and bone scratch matrices; the bone scratch keeps
 // `source`'s translation.
-void PrepareLiveActorCameraMatrices(const VS::Core::Gte::MATRIX* source);
+void PrepareLiveActorCameraMatrices(const VS::Core::Math::MATRIX* source);
 }  // namespace VS::Render

@@ -29,7 +29,7 @@
 #include "Field/PlatformPlacementLive.hpp"
 #include "Legacy/Psx.hpp"
 
-using VS::Core::Gte::SVECTOR;
+using VS::Core::Math::SVECTOR;
 
 namespace {
 using VS::Field::CollisionCellRef;

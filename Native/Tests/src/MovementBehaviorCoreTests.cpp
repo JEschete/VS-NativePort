@@ -23,7 +23,7 @@
 #include "Battle/Ai/MovementBehaviorLive.hpp"
 #include "Legacy/Psx.hpp"
 
-using VS::Core::Gte::SVECTOR;
+using VS::Core::Math::SVECTOR;
 
 namespace {
 namespace ai = VS::Battle::Ai;

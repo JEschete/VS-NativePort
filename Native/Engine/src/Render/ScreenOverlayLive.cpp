@@ -10,8 +10,8 @@
 #include <memory>
 
 #include "Core/Diagnostics.hpp"
-#include "Core/Gte.hpp"
 #include "Core/Math/Projection.hpp"
+#include "Core/Math/Records.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Field/TransitionsLiveState.hpp"
@@ -23,7 +23,7 @@
 #include "Render/ScreenTransition.hpp"
 #include "Render/UiPrimitives.hpp"
 
-using VS::Core::Gte::CVECTOR;
+using VS::Core::Math::CVECTOR;
 
 using VS::Legacy::AddPrim;
 using VS::Legacy::DR_MODE;

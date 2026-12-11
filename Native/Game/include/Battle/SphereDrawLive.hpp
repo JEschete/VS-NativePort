@@ -13,14 +13,14 @@
 // diagnostic instead of being dereferenced.
 namespace VS::Battle {
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): the original order.
-void LiveDrawSphereWireLine(VS::Core::Gte::SVECTOR* start,
-                            VS::Core::Gte::SVECTOR* end, std::uint32_t color,
+void LiveDrawSphereWireLine(VS::Core::Math::SVECTOR* start,
+                            VS::Core::Math::SVECTOR* end, std::uint32_t color,
                             int intensity);
 void LiveDrawSphere();
 // Returns the yaw basis rows (SphereWorkspace::camera_basis).
 void* LiveBuildSphereCameraBasis();
-void LiveDrawSpherePositionCursor(VS::Core::Gte::SVECTOR* position,
+void LiveDrawSpherePositionCursor(VS::Core::Math::SVECTOR* position,
                                   int lock_pitch);
-void LiveCacheSphereTerrainRow(VS::Core::Gte::SVECTOR* position,
+void LiveCacheSphereTerrainRow(VS::Core::Math::SVECTOR* position,
                                std::uint32_t row);
 }  // namespace VS::Battle

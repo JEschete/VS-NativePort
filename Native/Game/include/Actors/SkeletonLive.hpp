@@ -7,8 +7,8 @@
 #include <vector>
 
 #include "Actors/Skeleton.hpp"
-#include "Core/Gte.hpp"
 #include "Core/Math/Matrix.hpp"
+#include "Core/Math/Records.hpp"
 
 namespace VS::Actors {
 struct ActorRecord;
@@ -26,24 +26,24 @@ struct ActorRecord;
 namespace VS::Actors {
 // func_8009E228: the pitch from the actor towards `target`; 0 for no target.
 int LiveActorPitchToPoint(const VS::Actors::ActorRecord* actor,
-                          const VS::Core::Gte::SVECTOR* target);
+                          const VS::Core::Math::SVECTOR* target);
 // func_8009FC60: starts head tracking towards `target`; a null `aim` looks
 // along the actor's look angles and kHeadTrackingUsesRadiusStep picks the
 // actor's default turn step. kSkeletonNoOwner for no actor and
 // kSkeletonNoHeadBone for a model without the head's auxiliary tag.
 int SetLiveActorHeadTracking(int actor_id, int target,
-                             const VS::Core::Gte::SVECTOR* aim, int step);
+                             const VS::Core::Math::SVECTOR* aim, int step);
 // func_8009FD38: the actor's default head turn step.
 void ResetLiveActorHeadTrackingSpeed(VS::Actors::ActorRecord* actor);
 
 // func_800A1178: the stored matrix and length of the bone with `tag`.
 int LiveActorTaggedBoneMatrix(int actor_id, int tag,
-                              VS::Core::Gte::MATRIX* matrix_out,
+                              VS::Core::Math::MATRIX* matrix_out,
                               std::uint32_t* length_out);
 // func_800A11D8: the stored matrix and length of `bone`; nothing for an empty
 // slot.
 void LiveActorBoneMatrix(int actor_id, int bone,
-                         VS::Core::Gte::MATRIX* matrix_out,
+                         VS::Core::Math::MATRIX* matrix_out,
                          std::uint32_t* length_out);
 
 // func_800A1280: the screen position of the bone with `tag`. The target-point
@@ -51,7 +51,7 @@ void LiveActorBoneMatrix(int actor_id, int bone,
 // another tag packs the screen word and depth word of the bone endpoint into
 // the record's two words. An actor taking a reaction has no target point.
 int ProjectLiveActorTaggedBone(int actor_id, int tag,
-                               VS::Core::Gte::SVECTOR* screen_out,
+                               VS::Core::Math::SVECTOR* screen_out,
                                int endpoint);
 // func_800A13EC: the packed screen word and depth of a bone endpoint.
 int ProjectLiveActorBone(int actor_id, int bone, int* screen_out, int endpoint);
@@ -66,32 +66,32 @@ int LiveActorBoneTag(int actor_id, int bone, int kind);
 // func_800A1720: LiveActorBoneWorldMatrix; the ground-anchor selector reads
 // bone 0 lowered to the actor's ground height.
 int LiveActorAnchorMatrix(int actor_id, int selector,
-                          VS::Core::Gte::MATRIX* matrix_out, int* length_out);
+                          VS::Core::Math::MATRIX* matrix_out, int* length_out);
 // func_800A17BC: the camera-relative transform of the selected bone and its
 // length (0 for the root selector).
 int LiveActorBoneWorldMatrix(int actor_id, int selector,
-                             VS::Core::Gte::MATRIX* matrix_out,
+                             VS::Core::Math::MATRIX* matrix_out,
                              int* length_out);
 
 // func_800A190C: the camera-relative endpoint of the bone with `tag`, or the
 // target, ground or anchor point for those selectors.
 int LiveActorTaggedBonePosition(int actor_id, int tag,
-                                VS::Core::Gte::SVECTOR* position_out,
+                                VS::Core::Math::SVECTOR* position_out,
                                 int endpoint);
 // func_800A1AF8: the camera-relative endpoint of `bone`.
 int LiveActorBonePosition(int actor_id, int bone,
-                          VS::Core::Gte::SVECTOR* position_out, int endpoint);
+                          VS::Core::Math::SVECTOR* position_out, int endpoint);
 // func_800A1B28 and func_800A1B9C: the endpoint of the first bone of a limb
 // group, by the high or low limb nibble.
 int LiveActorHighGroupBonePosition(int actor_id, int limb,
-                                   VS::Core::Gte::SVECTOR* position_out,
+                                   VS::Core::Math::SVECTOR* position_out,
                                    int endpoint);
 int LiveActorLowGroupBonePosition(int actor_id, int limb,
-                                  VS::Core::Gte::SVECTOR* position_out,
+                                  VS::Core::Math::SVECTOR* position_out,
                                   int endpoint);
 // func_800A1C10: the camera-relative endpoint of the selected bone.
 int LiveActorBoneEndpointPosition(int actor_id, int selector,
-                                  VS::Core::Gte::SVECTOR* position_out,
+                                  VS::Core::Math::SVECTOR* position_out,
                                   int endpoint);
 // func_800A1DE8: the selected bone's transform seen from the bone camera; the
 // root selector gives the actor's root transform. None for an empty slot or a
@@ -100,7 +100,7 @@ int LiveActorBoneEndpointPosition(int actor_id, int selector,
     int actor_id, int selector);
 
 // func_800A4828: builds the actor's pose from `camera` without drawing it.
-void BuildLiveActorPoseAtMatrix(int actor_id, VS::Core::Gte::MATRIX* camera);
+void BuildLiveActorPoseAtMatrix(int actor_id, VS::Core::Math::MATRIX* camera);
 
 // The bone geometry of one skeleton id copied at capture: its readable bones,
 // bone transforms, root transform, first weapon and the bone camera. The

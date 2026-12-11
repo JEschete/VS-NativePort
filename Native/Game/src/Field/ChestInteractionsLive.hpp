@@ -17,9 +17,9 @@ struct ActorLocationQuery;
 namespace VS::Actors {
 struct ActorRecord;
 }
-namespace VS::Core::Gte {
+namespace VS::Core::Math {
 struct SVECTOR;
-}  // namespace VS::Core::Gte
+}  // namespace VS::Core::Math
 
 namespace VS::Effects {
 struct LiveActionEffectRequest;
@@ -31,7 +31,7 @@ int CurrentSavePointIdEntry();
 void RefreshAshleyInteractionTileEntry(VS::Actors::ActorRecord* record);
 void StoreEntranceDoorForReloadEntry();
 void ApplyUnlockEffectToRoomObjectEntry(
-    VS::Core::Gte::SVECTOR* target_position);
+    VS::Core::Math::SVECTOR* target_position);
 void SetEntranceDoorRecordEntry(char (*record)[kEntranceRecordBytes]);
 void FindEntranceDoorNearTileEntry(int tile_x, int tile_z, int layer);
 int CheckAshleyTileTriggersEntry(int actor, unsigned char* location);

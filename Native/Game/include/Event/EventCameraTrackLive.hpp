@@ -12,10 +12,10 @@
 #include "Core/Math/Distance.hpp"
 #include "Event/EventCameraTrack.hpp"
 
-namespace VS::Core::Gte {
+namespace VS::Core::Math {
 struct MATRIX;
 struct VECTOR;
-}  // namespace VS::Core::Gte
+}  // namespace VS::Core::Math
 
 namespace VS::Event {
 struct CameraState;
@@ -50,13 +50,13 @@ void UpdateEventCameraTrackEntry(CameraTrack* track, CameraTrack* other);
 void AdvanceTerrainCameraTrackEntry(CameraTrack* track);
 // decomp: BATTLE.PRG func_800BD2B8 (F01225, src/BATTLE/BATTLE.PRG/4DEA8.c:4206)
 // Reads the probe frame from the record; the GTE registers are untouched.
-int EventCameraGroundClearanceEntry(VS::Core::Gte::MATRIX* probe);
+int EventCameraGroundClearanceEntry(VS::Core::Math::MATRIX* probe);
 // decomp: BATTLE.PRG func_800BE53C (F01239, src/BATTLE/BATTLE.PRG/4DEA8.c:4723)
 void ScaleEventCameraTrackDurationEntry(CameraTrack* track);
 // decomp: BATTLE.PRG func_800BE5A4 (F01240, src/BATTLE/BATTLE.PRG/4DEA8.c:4731)
 void ScaleEventCameraDurationEntry(std::int16_t selector);
 // decomp: BATTLE.PRG setVectorImm (F01246, src/BATTLE/BATTLE.PRG/4DEA8.c:4797;
 // was _setVectorImm)
-VS::Core::Gte::VECTOR* ReadScriptFixedVectorEntry(
-    VS::Core::Gte::VECTOR* destination, std::uint8_t* operands);
+VS::Core::Math::VECTOR* ReadScriptFixedVectorEntry(
+    VS::Core::Math::VECTOR* destination, std::uint8_t* operands);
 }  // namespace VS::Event

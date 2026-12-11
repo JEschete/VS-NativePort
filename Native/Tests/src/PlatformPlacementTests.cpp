@@ -46,7 +46,7 @@
 
 using VS::Core::Gte::SetRotMatrix;
 using VS::Core::Gte::SetTransMatrix;
-using VS::Core::Gte::SVECTOR;
+using VS::Core::Math::SVECTOR;
 
 using VS::Core::Math::kQ12Unit;
 using VS::Legacy::ClearOTagR;

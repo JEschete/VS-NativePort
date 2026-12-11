@@ -8,7 +8,7 @@
 #include <vector>
 
 #include "Actors/ActorInstances.hpp"
-#include "Core/Gte.hpp"
+#include "Core/Math/Records.hpp"
 #include "Field/CollisionSampling.hpp"
 #include "Field/PlatformPlacement.hpp"
 #include "Field/SegmentCollision.hpp"
@@ -58,7 +58,7 @@ class SegmentCollisionContext final : public SegmentTraceWorld {
 
 // Live binding for the original BATTLE.PRG entry 0x800E6BA0: adapts guest
 // platform contacts to the typed predicate; returns 1 when outside.
-int IsLivePointOutsideSolidVolumes(const VS::Core::Gte::VECTOR* point,
+int IsLivePointOutsideSolidVolumes(const VS::Core::Math::VECTOR* point,
                                    const PlatformContact* volumes,
                                    std::size_t count);
 
@@ -66,8 +66,8 @@ int IsLivePointOutsideSolidVolumes(const VS::Core::Gte::VECTOR* point,
 // the live actor, Gimmick, platform and terrain state. On a hit, writes the
 // sample and actor id plus one (0 for terrain) to output and returns it;
 // otherwise returns nullptr and leaves output untouched. output may alias from.
-VS::Core::Gte::SVECTOR* TraceLiveActorAndTerrainCollision(
-    const VS::Core::Gte::SVECTOR* from, const VS::Core::Gte::SVECTOR* to,
-    VS::Core::Gte::SVECTOR* output, int ignored_actor);
+VS::Core::Math::SVECTOR* TraceLiveActorAndTerrainCollision(
+    const VS::Core::Math::SVECTOR* from, const VS::Core::Math::SVECTOR* to,
+    VS::Core::Math::SVECTOR* output, int ignored_actor);
 
 }  // namespace VS::Field

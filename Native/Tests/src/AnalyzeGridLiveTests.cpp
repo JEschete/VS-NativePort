@@ -31,7 +31,7 @@
 #include "TestSupport/EffectBehaviors.hpp"
 #include "TestSupport/LiveGteState.hpp"
 
-using VS::Core::Gte::MATRIX;
+using VS::Core::Math::MATRIX;
 using VS::test_support::ReleaseTestState;
 using VS::test_support::RunBehavior;
 using VS::test_support::SetProjectionDistance;

@@ -30,8 +30,8 @@
 #include "Render/PaletteAnimationLive.hpp"
 #include "State/Timers.hpp"
 
-using VS::Core::Gte::CVECTOR;
-using VS::Core::Gte::SVECTOR;
+using VS::Core::Math::CVECTOR;
+using VS::Core::Math::SVECTOR;
 
 namespace VS::Actors {
 namespace {

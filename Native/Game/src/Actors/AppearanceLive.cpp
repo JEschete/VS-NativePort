@@ -24,7 +24,7 @@
 #include "Render/Palette.hpp"
 #include "Render/PaletteAnimationLive.hpp"
 
-using VS::Core::Gte::VECTOR;
+using VS::Core::Math::VECTOR;
 
 // decomp: D_800F4438 (D_800F4438@BATTLE/BATTLE.PRG)
 VECTOR VS::Actors::roomActorScale;

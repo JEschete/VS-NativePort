@@ -79,8 +79,8 @@
 #include "Render/Palette.hpp"
 #include "Render/PaletteAnimationLive.hpp"
 
-using VS::Core::Gte::MATRIX;
-using VS::Core::Gte::SVECTOR;
+using VS::Core::Math::MATRIX;
+using VS::Core::Math::SVECTOR;
 
 using VS::Battle::ActionDefinition;
 using VS::Battle::ActionRequestRecord;

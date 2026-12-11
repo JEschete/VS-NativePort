@@ -45,7 +45,7 @@
 #include "Platform/CrashHandler.hpp"
 #include "TestSupport/RoomInstances.hpp"
 
-using VS::Core::Gte::SVECTOR;
+using VS::Core::Math::SVECTOR;
 
 static_assert(
     std::is_same_v<decltype(&VS::Battle::Ai::HasLiveActorNavigationState),

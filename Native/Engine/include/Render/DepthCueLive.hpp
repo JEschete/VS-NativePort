@@ -3,7 +3,7 @@
 
 #include <cstdint>
 
-#include "Core/Gte.hpp"
+#include "Core/Math/Records.hpp"
 #include "Render/DepthCue.hpp"
 
 // Live binding for depth cueing (DepthCue.cpp): the frame projection's cue and
@@ -16,9 +16,9 @@ namespace VS::Render {
 void SetLiveFarColor(std::int32_t red, std::int32_t green,
                      std::int32_t blue) noexcept;
 // DpqColor's call shape; `output` may alias `color`.
-void ApplyLiveDepthCueColor(const VS::Core::Gte::CVECTOR* color,
-                            VS::Core::Gte::Word cue,
-                            VS::Core::Gte::CVECTOR* output);
-void SetLiveFogNearDistance(VS::Core::Gte::Word near_distance,
-                            VS::Core::Gte::Word projection_distance);
+void ApplyLiveDepthCueColor(const VS::Core::Math::CVECTOR* color,
+                            VS::Core::Math::Word cue,
+                            VS::Core::Math::CVECTOR* output);
+void SetLiveFogNearDistance(VS::Core::Math::Word near_distance,
+                            VS::Core::Math::Word projection_distance);
 }  // namespace VS::Render

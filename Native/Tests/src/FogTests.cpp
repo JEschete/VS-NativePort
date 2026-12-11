@@ -15,10 +15,10 @@
 #include "Render/FrameProjection.hpp"
 #include "TestSupport/LiveGteState.hpp"
 
-using VS::Core::Gte::CVECTOR;
 using VS::Core::Gte::RotTransPers;
 using VS::Core::Gte::StoreOpz;
-using VS::Core::Gte::SVECTOR;
+using VS::Core::Math::CVECTOR;
+using VS::Core::Math::SVECTOR;
 using VS::test_support::LoadFrameProjectionIntoBridge;
 using VS::test_support::SetProjectionDistance;
 
@@ -34,35 +34,35 @@ struct FogFixture {
   ~FogFixture() { VS::Core::Gte::Reset(); }
 };
 
-VS::Core::Gte::Word ProjectCue(std::int16_t depth) {
+VS::Core::Math::Word ProjectCue(std::int16_t depth) {
   SVECTOR vertex{0, 0, depth, 0};
-  VS::Core::Gte::Word screen = 0;
-  VS::Core::Gte::Word cue = -1;
-  VS::Core::Gte::Word flags = 0;
+  VS::Core::Math::Word screen = 0;
+  VS::Core::Math::Word cue = -1;
+  VS::Core::Math::Word flags = 0;
   LoadFrameProjectionIntoBridge();
   RotTransPers(&vertex, &screen, &cue, &flags);
   return cue;
 }
 
-VS::Core::Gte::Word ReferenceCue(VS::Core::Gte::Word near_distance,
-                                 VS::Core::Gte::Word projection,
-                                 std::int16_t depth) {
-  const auto coefficient =
-      std::clamp<std::int64_t>(-std::int64_t{near_distance} * 320 /
-                                   std::max<VS::Core::Gte::Word>(projection, 1),
-                               -32768, 32767);
+VS::Core::Math::Word ReferenceCue(VS::Core::Math::Word near_distance,
+                                  VS::Core::Math::Word projection,
+                                  std::int16_t depth) {
+  const auto coefficient = std::clamp<std::int64_t>(
+      -std::int64_t{near_distance} * 320 /
+          std::max<VS::Core::Math::Word>(projection, 1),
+      -32768, 32767);
   // RTPS divides with the UNR reciprocal and saturates IR0 from the wide
   // MAC0 sum, not from its stored low word (#371).
   const auto quotient = std::int64_t{
       VS::Core::Math::DividePerspective(static_cast<std::uint16_t>(projection),
                                         static_cast<std::uint16_t>(depth))};
   const auto accumulator = quotient * coefficient + 20971520;
-  return static_cast<VS::Core::Gte::Word>(
+  return static_cast<VS::Core::Math::Word>(
       std::clamp<std::int64_t>(accumulator >> 12, 0, 4096));
 }
 
-void CheckCue(VS::Core::Gte::Word near_distance, VS::Core::Gte::Word projection,
-              std::int16_t depth) {
+void CheckCue(VS::Core::Math::Word near_distance,
+              VS::Core::Math::Word projection, std::int16_t depth) {
   SetProjectionDistance(projection);
   Render::SetLiveFogNearDistance(near_distance, projection);
   CHECK(ProjectCue(depth) == ReferenceCue(near_distance, projection, depth));
@@ -82,9 +82,9 @@ TEST_CASE("Map fog begins at its configured near plane without dimming it",
   Render::SetLiveFogNearDistance(768, 320);
   VS::Render::SetLiveFarColor(0, 0, 0);
   SVECTOR vertex{0, 0, 768, 0};
-  VS::Core::Gte::Word screen = 0;
-  VS::Core::Gte::Word cue = -1;
-  VS::Core::Gte::Word flags = 0;
+  VS::Core::Math::Word screen = 0;
+  VS::Core::Math::Word cue = -1;
+  VS::Core::Math::Word flags = 0;
   LoadFrameProjectionIntoBridge();
   CHECK(RotTransPers(&vertex, &screen, &cue, &flags) == 192);
   CHECK(cue == 0);
@@ -199,14 +199,14 @@ TEST_CASE("Live fog near distances leave the GTE projection alone",
 TEST_CASE("Native fog covers source-scaled projection and depth tuples",
           "[render][fog]") {
   FogFixture fixture;
-  constexpr std::array<VS::Core::Gte::Word, 8> kNear{1,   64,  127,  256,
-                                                     320, 768, 1024, 8192};
-  constexpr std::array<VS::Core::Gte::Word, 6> kProjection{64,  128, 256,
-                                                           320, 512, 1000};
+  constexpr std::array<VS::Core::Math::Word, 8> kNear{1,   64,  127,  256,
+                                                      320, 768, 1024, 8192};
+  constexpr std::array<VS::Core::Math::Word, 6> kProjection{64,  128, 256,
+                                                            320, 512, 1000};
   constexpr std::array<std::int16_t, 12> kDepth{
       1, 32, 64, 128, 320, 768, 1024, 1536, 3840, 8192, 16384, 32767};
-  for (VS::Core::Gte::Word near_distance : kNear) {
-    for (VS::Core::Gte::Word projection : kProjection) {
+  for (VS::Core::Math::Word near_distance : kNear) {
+    for (VS::Core::Math::Word projection : kProjection) {
       for (std::int16_t depth : kDepth) {
         CheckCue(near_distance, projection, depth);
       }
@@ -219,9 +219,9 @@ TEST_CASE("Map fog depth cue saturates from the wide product",
   // SDK RTPS fixtures from #371: the clipped gain times the saturated DQA
   // is negative beyond 32 bits, so IR0 is 0 while MAC0 keeps the low word.
   struct Fixture {
-    VS::Core::Gte::Word projection;
+    VS::Core::Math::Word projection;
     std::int16_t depth;
-    VS::Core::Gte::Word mac0;
+    VS::Core::Math::Word mac0;
   };
   constexpr std::array<Fixture, 5> kFixtures{{{64, 1, 21004288},
                                               {64, 32, 21004288},
@@ -233,12 +233,12 @@ TEST_CASE("Map fog depth cue saturates from the wide product",
     SetProjectionDistance(entry.projection);
     Render::SetLiveFogNearDistance(8192, entry.projection);
     SVECTOR vertex{0, 0, entry.depth, 91};
-    VS::Core::Gte::Word screen = -1;
-    VS::Core::Gte::Word cue = -1;
-    VS::Core::Gte::Word flags = 0;
+    VS::Core::Math::Word screen = -1;
+    VS::Core::Math::Word cue = -1;
+    VS::Core::Math::Word flags = 0;
     LoadFrameProjectionIntoBridge();
     CHECK(RotTransPers(&vertex, &screen, &cue, &flags) == entry.depth / 4);
-    VS::Core::Gte::Word mac0 = 0;
+    VS::Core::Math::Word mac0 = 0;
     StoreOpz(&mac0);
     CHECK(cue == 0);
     CHECK(mac0 == entry.mac0);
@@ -250,8 +250,8 @@ TEST_CASE(
     "Fog preserves disabled state across positive and nonpositive reentry",
     "[render][fog]") {
   FogFixture fixture;
-  constexpr std::array<VS::Core::Gte::Word, 3> kDisabled{0, -1, INT32_MIN};
-  for (VS::Core::Gte::Word near_distance : kDisabled) {
+  constexpr std::array<VS::Core::Math::Word, 3> kDisabled{0, -1, INT32_MIN};
+  for (VS::Core::Math::Word near_distance : kDisabled) {
     Render::SetLiveFogNearDistance(768, 320);
     REQUIRE(ProjectCue(1536) == 2560);
     Render::SetLiveFogNearDistance(near_distance, 0);
@@ -263,9 +263,9 @@ TEST_CASE(
     "Large native fog distances saturate without signed multiply overflow",
     "[render][fog]") {
   FogFixture fixture;
-  constexpr std::array<VS::Core::Gte::Word, 5> kNear{100000, 6710886, 7000000,
-                                                     10000000, INT32_MAX};
-  for (VS::Core::Gte::Word near_distance : kNear) {
+  constexpr std::array<VS::Core::Math::Word, 5> kNear{100000, 6710886, 7000000,
+                                                      10000000, INT32_MAX};
+  for (VS::Core::Math::Word near_distance : kNear) {
     CheckCue(near_distance, 512, 32767);
   }
 }
@@ -275,7 +275,7 @@ TEST_CASE("Typed depth cue preserves every in-range factor and color code",
   FogFixture fixture;
   VS::Render::SetLiveFarColor(24, 192, 96);
   CVECTOR input{160, 80, 40, 0x3C};
-  for (VS::Core::Gte::Word cue = 0; cue <= 4096; ++cue) {
+  for (VS::Core::Math::Word cue = 0; cue <= 4096; ++cue) {
     CVECTOR expected{
         static_cast<unsigned char>((160 * (4096 - cue) + 24 * cue) / 4096),
         static_cast<unsigned char>((80 * (4096 - cue) + 192 * cue) / 4096),

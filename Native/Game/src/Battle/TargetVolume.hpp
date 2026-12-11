@@ -8,7 +8,7 @@
 #include <cstdint>
 
 #include "Battle/BattleTypes.hpp"
-#include "Core/Gte.hpp"
+#include "Core/Math/Records.hpp"
 
 namespace VS::Battle {
 
@@ -47,7 +47,7 @@ struct SphereTargetLabelRecord {
   std::int16_t screen_x;
   std::uint8_t offset_y;
   char fade;
-  VS::Core::Gte::SVECTOR world_position;
+  VS::Core::Math::SVECTOR world_position;
   char* text;
 };
 

@@ -29,7 +29,7 @@ void SetLiveFramebufferEffectEnabled(int enabled);
 void SetLiveFramebufferEffectRotation(int roll_angle);
 void SetLiveFramebufferEffectScale(
     const VS::Render::FramebufferEffectTranslation* scale);
-void SetLiveFramebufferEffectTint(const VS::Core::Gte::CVECTOR* tint);
+void SetLiveFramebufferEffectTint(const VS::Core::Math::CVECTOR* tint);
 void SetLiveFramebufferEffectOffset(
     const VS::Render::FramebufferEffectTranslation* offset);
 void SetLiveFramebufferEffectBlendMode(int blend_mode);
@@ -39,7 +39,7 @@ void SetLiveFramebufferPreviousFrame(int use_previous_frame);
 void ReadLiveFramebufferEffectScale(
     VS::Render::FramebufferEffectTranslation* output);
 // Writes r, g and b; cd is left as it was.
-void ReadLiveFramebufferEffectTint(VS::Core::Gte::CVECTOR* output);
+void ReadLiveFramebufferEffectTint(VS::Core::Math::CVECTOR* output);
 // Writes x and y; the two reserved words are left as they were.
 void ReadLiveFramebufferEffectOffset(
     VS::Render::FramebufferEffectTranslation* output);

@@ -60,7 +60,7 @@
 #include "State/ScriptFlagsLive.hpp"
 #include "State/Timers.hpp"
 
-using VS::Core::Gte::SVECTOR;
+using VS::Core::Math::SVECTOR;
 
 using VS::Battle::ActionDefinition;
 using VS::Battle::ActionRequestRecord;

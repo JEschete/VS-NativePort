@@ -23,8 +23,8 @@
 #include "Render/Render.hpp"
 #include "Render/UiPrimitives.hpp"
 
-using VS::Core::Gte::MATRIX;
-using VS::Core::Gte::VECTOR;
+using VS::Core::Math::MATRIX;
+using VS::Core::Math::VECTOR;
 
 namespace VS::Effects {
 // decomp: D_800F54B8 (D_800F54B8@BATTLE/BATTLE.PRG)

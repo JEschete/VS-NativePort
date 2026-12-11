@@ -40,10 +40,10 @@
 #include "TestSupport/ActionCategoryRoot.hpp"
 #include "TestSupport/LiveGteState.hpp"
 
-using VS::Core::Gte::MATRIX;
 using VS::Core::Gte::SetRotMatrix;
 using VS::Core::Gte::SetTransMatrix;
-using VS::Core::Gte::SVECTOR;
+using VS::Core::Math::MATRIX;
+using VS::Core::Math::SVECTOR;
 using VS::test_support::SetProjectionDistance;
 using VS::test_support::SetScreenOffset;
 
@@ -262,8 +262,8 @@ class BridgeSliceCanvas final : public VS::Battle::SphereTerrainCanvas {
     const SVECTOR vertex{static_cast<std::int16_t>(x),
                          static_cast<std::int16_t>(y),
                          static_cast<std::int16_t>(z), 0};
-    VS::Core::Gte::Word xy = 0;
-    VS::Core::Gte::Word depth = 0;
+    VS::Core::Math::Word xy = 0;
+    VS::Core::Math::Word depth = 0;
     VS::Core::Gte::LoadV0(&vertex);
     VS::Core::Gte::Rtps();
     VS::Core::Gte::StoreSxy2(&xy);
@@ -331,8 +331,8 @@ void CheckSlicePackets(const SliceFixture& fixture,
 }
 
 struct BridgeProjection {
-  VS::Core::Gte::Word screen{};
-  VS::Core::Gte::Word depth{};
+  VS::Core::Math::Word screen{};
+  VS::Core::Math::Word depth{};
 };
 
 // The libgte bridge's projection of `point` through the loaded frame view.
@@ -472,7 +472,7 @@ void CheckLiveCenterDepth(SphereLabelFixture& fixture,
   std::copy(first.begin(), first.end(), sphere.volumes[0].position.begin());
   std::copy(second.begin(), second.end(), sphere.volumes[1].position.begin());
   const SVECTOR last{second[0], second[1], second[2], 0};
-  const VS::Core::Gte::Word depth = BridgeProject(last).depth;
+  const VS::Core::Math::Word depth = BridgeProject(last).depth;
   ClearOTagR(fixture.ordering.data(),
              static_cast<int>(fixture.ordering.size()));
   VS::Render::FrameScratchpad().primitive_cursor =
@@ -761,7 +761,7 @@ TEST_CASE("Live sphere cursor update leaves the registers alone",
   const SVECTOR point{2, 5, 9, 0};
   VS::Core::Gte::LoadV0(&point);
   VS::Core::Gte::Rtv0Tr();
-  VS::Core::Gte::VECTOR current{};
+  VS::Core::Math::VECTOR current{};
   VS::Core::Gte::StoreLvnl(&current);
   CHECK(current.vx == 14);
   CHECK(current.vy == 22);

@@ -6,7 +6,7 @@
 
 #include "Core/Arena.hpp"
 #include "Core/Diagnostics.hpp"
-#include "Core/Gte.hpp"
+#include "Core/Math/Records.hpp"
 #include "Core/RandomLive.hpp"
 #include "Legacy/Audio/LibSpu.hpp"
 #include "Legacy/Core/PsxTypes.hpp"

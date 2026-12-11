@@ -3,9 +3,9 @@
 
 #include <cstdint>
 
-namespace VS::Core::Gte {
+namespace VS::Core::Math {
 struct SVECTOR;
-}  // namespace VS::Core::Gte
+}  // namespace VS::Core::Math
 
 // Bindings from the event VM, screen and dialog callers to the typed actor
 // selection, activity and dialog-anchor helpers (ScriptActorCommands.hpp), in
@@ -25,5 +25,5 @@ void BuildLiveScriptActorSelection(std::uint16_t actor_selector,
 std::uint16_t NextLiveScriptSelectedActor(ActorSelection& selection);
 // decomp: getActorScreenPosition (src/BATTLE/BATTLE.PRG/4DEA8.c:3569; was
 // func_800BB7C4)
-int LiveActorDialogAnchor(int actor_id, VS::Core::Gte::SVECTOR* dialog_anchor);
+int LiveActorDialogAnchor(int actor_id, VS::Core::Math::SVECTOR* dialog_anchor);
 }  // namespace VS::Event

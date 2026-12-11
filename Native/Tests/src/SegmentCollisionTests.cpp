@@ -25,6 +25,7 @@
 #include "Battle/Damage.hpp"
 #include "Content/ModuleData.hpp"
 #include "Content/RoomNavigation.hpp"
+#include "Core/Gte.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Field/LoadedRoom.hpp"
 #include "Field/PlatformPlacement.hpp"
@@ -35,9 +36,9 @@
 #include "Render/ModelWorkspace.hpp"
 #include "TestSupport/RoomInstances.hpp"
 
-using VS::Core::Gte::MATRIX;
-using VS::Core::Gte::SVECTOR;
-using VS::Core::Gte::VECTOR;
+using VS::Core::Math::MATRIX;
+using VS::Core::Math::SVECTOR;
+using VS::Core::Math::VECTOR;
 
 using VS::Battle::ActionDefinition;
 using VS::Battle::ActionRequestRecord;

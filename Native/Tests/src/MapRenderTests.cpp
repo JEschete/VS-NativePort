@@ -27,11 +27,11 @@
 #include "Render/UiPrimitives.hpp"
 #include "TestSupport/LiveGteState.hpp"
 
-using VS::Core::Gte::MATRIX;
 using VS::Core::Gte::RotTransPers;
 using VS::Core::Gte::SetRotMatrix;
 using VS::Core::Gte::SetTransMatrix;
-using VS::Core::Gte::SVECTOR;
+using VS::Core::Math::MATRIX;
+using VS::Core::Math::SVECTOR;
 using VS::test_support::LoadFrameProjectionIntoBridge;
 using VS::test_support::SetProjectionDistance;
 using VS::test_support::SetScreenOffset;
@@ -173,14 +173,14 @@ struct BridgeTriangle {
 
 BridgeTriangle ProjectThroughBridge(const VS::Core::Math::Transform3& camera,
                                     MapCorners corners,
-                                    const VS::Core::Gte::CVECTOR& fill) {
+                                    const VS::Core::Math::CVECTOR& fill) {
   LoadView(camera);
   LoadFrameProjectionIntoBridge();
   BridgeTriangle result;
   for (std::size_t corner = 0; corner < corners.size(); ++corner) {
-    VS::Core::Gte::Word screen = 0;
-    VS::Core::Gte::Word cue = 0;
-    VS::Core::Gte::Word flag = 0;
+    VS::Core::Math::Word screen = 0;
+    VS::Core::Math::Word cue = 0;
+    VS::Core::Math::Word flag = 0;
     result.slot =
         std::max(result.slot, static_cast<std::int32_t>(RotTransPers(
                                   &corners.at(corner), &screen, &cue, &flag)));
@@ -188,7 +188,7 @@ BridgeTriangle ProjectThroughBridge(const VS::Core::Math::Transform3& camera,
     result.screen.at(corner * 2) = static_cast<std::int16_t>(packed);
     result.screen.at((corner * 2) + 1) =
         static_cast<std::int16_t>(packed >> 16);
-    VS::Core::Gte::CVECTOR cued{};
+    VS::Core::Math::CVECTOR cued{};
     VS::Render::ApplyLiveDepthCueColor(&fill, cue, &cued);
     result.rgb.at(corner * 3) = cued.r;
     result.rgb.at((corner * 3) + 1) = cued.g;

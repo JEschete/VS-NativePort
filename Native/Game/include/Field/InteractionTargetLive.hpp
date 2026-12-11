@@ -10,9 +10,9 @@ namespace VS::Field {
 struct FloorTrigger;
 struct LockTrigger;
 }  // namespace VS::Field
-namespace VS::Core::Gte {
+namespace VS::Core::Math {
 struct SVECTOR;
-}  // namespace VS::Core::Gte
+}  // namespace VS::Core::Math
 
 namespace VS::Field {
 
@@ -43,6 +43,6 @@ void InvalidateLiveInteractionTargets();
 VS::Field::FloorTrigger* RoomTriggerAtTileEntry(int x, int z, int layer);
 void SetRoomTriggerEnabledEntry(VS::Field::FloorTrigger* selected,
                                 int activation);
-void DisableTrapAtPositionEntry(VS::Core::Gte::SVECTOR* position);
+void DisableTrapAtPositionEntry(VS::Core::Math::SVECTOR* position);
 
 }  // namespace VS::Field

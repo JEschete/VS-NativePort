@@ -12,7 +12,7 @@
 #include "Battle/Sphere.hpp"
 #include "Core/Log.hpp"
 
-using VS::Core::Gte::MATRIX;
+using VS::Core::Math::MATRIX;
 
 using VS::Battle::ShapeVertex;
 using VS::Battle::TargetVolume;

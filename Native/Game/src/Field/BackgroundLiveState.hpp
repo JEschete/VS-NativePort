@@ -22,7 +22,7 @@ inline constexpr std::size_t kBackgroundTileCorners = 4;
 // file, its texture rectangle and its corner colours.
 struct BackgroundTileRecord {
   VS::Legacy::RECT texture_rect;
-  std::array<VS::Core::Gte::CVECTOR, kBackgroundTileCorners> corner_colors;
+  std::array<VS::Core::Math::CVECTOR, kBackgroundTileCorners> corner_colors;
 };
 
 // decomp: BackgroundLayout (BATTLE/BATTLE.PRG
@@ -36,7 +36,7 @@ struct BackgroundLayoutRecord {
 
 // decomp: D_800F1CE0 (BATTLE/BATTLE.PRG src/BATTLE/BATTLE.PRG/146C.h:55): zero
 // vectors; [0] is the sky dome's turn outside a room.
-extern VS::Core::Gte::VECTOR backgroundReferenceVectors[2];
+extern VS::Core::Math::VECTOR backgroundReferenceVectors[2];
 // decomp: D_800F1D78 (BATTLE/BATTLE.PRG src/BATTLE/BATTLE.PRG/146C.c:366): the
 // five gradient colours last spread over the sky dome.
 inline constexpr int kBackgroundGradientColorCount = 5;

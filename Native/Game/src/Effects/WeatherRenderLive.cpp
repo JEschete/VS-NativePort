@@ -12,10 +12,10 @@
 #include <vector>
 
 #include "Content/RoomNavigation.hpp"
-#include "Core/Gte.hpp"
 #include "Core/Log.hpp"
 #include "Core/Math/MatrixLive.hpp"
 #include "Core/Math/Projection.hpp"
+#include "Core/Math/Records.hpp"
 #include "Effects/WeatherPool.hpp"
 #include "Effects/WeatherPoolLiveSupport.hpp"
 #include "Effects/WeatherRender.hpp"
@@ -35,7 +35,7 @@
 #include "Render/UiPrimitives.hpp"
 #include "State/Timers.hpp"
 
-using VS::Core::Gte::VECTOR;
+using VS::Core::Math::VECTOR;
 
 using VS::Legacy::GpuHandle;
 

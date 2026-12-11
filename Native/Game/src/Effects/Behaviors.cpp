@@ -13,8 +13,8 @@
 #include <utility>
 #include <variant>
 
-#include "Core/Gte.hpp"
 #include "Core/Log.hpp"
+#include "Core/Math/Records.hpp"
 #include "Effects/AnalyzeGrid.hpp"
 #include "Effects/AnalyzeGridLive.hpp"
 #include "Effects/BehaviorId.hpp"
@@ -133,14 +133,14 @@ using RingPaletteEntries = std::array<RingPaletteEntry, kRingPaletteEntries>;
     const plugins::RingPalette& entries) {
   RingPaletteEntries palette{};
   for (std::size_t index = 0; index < palette.size(); ++index) {
-    const Core::Gte::CVECTOR& entry = entries[index];
+    const Core::Math::CVECTOR& entry = entries[index];
     palette.at(index).rows = {entry.r, entry.g, entry.b};
   }
   return palette;
 }
 
 static_assert(sizeof(plugins::SurfaceProfile) ==
-              kSurfaceProfilePoints * sizeof(Core::Gte::SVECTOR));
+              kSurfaceProfilePoints * sizeof(Core::Math::SVECTOR));
 
 using SurfaceProfilePoints = std::array<RingPoint, kSurfaceProfilePoints>;
 
@@ -150,7 +150,7 @@ using SurfaceProfilePoints = std::array<RingPoint, kSurfaceProfilePoints>;
   SurfaceProfilePoints profile{};
   std::size_t next = 0;
   for (const auto& row : rows) {
-    for (const Core::Gte::SVECTOR& point : row) {
+    for (const Core::Math::SVECTOR& point : row) {
       profile.at(next++) = {point.vx, point.vy, point.vz};
     }
   }
@@ -168,7 +168,7 @@ struct Mesh10Tables {
                                    const plugins::Mesh10FaceTable& faces) {
   Mesh10Tables model{};
   std::size_t next = 0;
-  for (const Core::Gte::SVECTOR& vertex : vertices) {
+  for (const Core::Math::SVECTOR& vertex : vertices) {
     model.vertices.at(next++) = {
         .point = {vertex.vx, vertex.vy, vertex.vz},
         .color = static_cast<std::uint16_t>(vertex.pad)};

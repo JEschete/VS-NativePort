@@ -46,7 +46,7 @@
 
 using VS::Content::disc::Locate;
 
-using VS::Core::Gte::VECTOR;
+using VS::Core::Math::VECTOR;
 
 static_assert(
     std::tuple_size_v<decltype(VS::Effects::LiveEffectPackage::curves)> ==

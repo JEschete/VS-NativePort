@@ -36,10 +36,10 @@
 #include "Platform/LogicalTicks.hpp"
 
 using VS::Core::Gte::ApplyMatrixLV;
-using VS::Core::Gte::MATRIX;
 using VS::Core::Gte::SetRotMatrix;
-using VS::Core::Gte::SVECTOR;
-using VS::Core::Gte::VECTOR;
+using VS::Core::Math::MATRIX;
+using VS::Core::Math::SVECTOR;
+using VS::Core::Math::VECTOR;
 
 using VS::i32;
 namespace Core = VS::Core;
@@ -427,17 +427,17 @@ TEST_CASE("ApplyRotMatrix saturates IR outputs while ApplyMatrix retains MACs",
 
   SetRotMatrix(&matrix);
   CHECK(VS::Core::Gte::ApplyRotMatrix(&input, &rotated) == &rotated);
-  const std::array<VS::Core::Gte::Word, 3> rotated_values{
+  const std::array<VS::Core::Math::Word, 3> rotated_values{
       rotated.vx, rotated.vy, rotated.vz};
-  constexpr std::array<VS::Core::Gte::Word, 3> kExpectedRotated{32767, -32768,
-                                                                0};
+  constexpr std::array<VS::Core::Math::Word, 3> kExpectedRotated{32767, -32768,
+                                                                 0};
   CHECK(rotated_values == kExpectedRotated);
   CHECK(rotated.pad == 73);
   CHECK(VS::Core::Gte::ApplyMatrix(&matrix, &input, &applied) == &applied);
-  const std::array<VS::Core::Gte::Word, 3> applied_values{
+  const std::array<VS::Core::Math::Word, 3> applied_values{
       applied.vx, applied.vy, applied.vz};
-  constexpr std::array<VS::Core::Gte::Word, 3> kExpectedApplied{65534, -65534,
-                                                                0};
+  constexpr std::array<VS::Core::Math::Word, 3> kExpectedApplied{65534, -65534,
+                                                                 0};
   CHECK(applied_values == kExpectedApplied);
   CHECK(applied.pad == 53);
 }

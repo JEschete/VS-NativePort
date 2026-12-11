@@ -21,6 +21,7 @@
 #include "Actors/SkeletonLiveState.hpp"
 #include "Content/ModuleData.hpp"
 #include "Content/RoomNavigation.hpp"
+#include "Core/Gte.hpp"
 #include "Field/ActorCollisionLive.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Legacy/Psx.hpp"
@@ -35,8 +36,8 @@
 #include "TestSupport/LiveGteState.hpp"
 #include "TestSupport/RoomInstances.hpp"
 
-using VS::Core::Gte::MATRIX;
-using VS::Core::Gte::SVECTOR;
+using VS::Core::Math::MATRIX;
+using VS::Core::Math::SVECTOR;
 using VS::test_support::SetProjectionDistance;
 using VS::test_support::SetScreenOffset;
 

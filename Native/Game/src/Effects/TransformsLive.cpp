@@ -13,10 +13,10 @@
 #include "Actors/ActorStateLive.hpp"
 #include "Actors/Location.hpp"
 #include "Actors/SkeletonLive.hpp"
-#include "Core/Gte.hpp"
 #include "Core/Log.hpp"
 #include "Core/Math/MatrixLive.hpp"
 #include "Core/Math/Projection.hpp"
+#include "Core/Math/Records.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Core/RandomLive.hpp"
 #include "Effects/ActionRequest.hpp"
@@ -31,8 +31,8 @@
 #include "Render/Render.hpp"
 #include "Render/UiPrimitives.hpp"
 
-using VS::Core::Gte::MATRIX;
-using VS::Core::Gte::SVECTOR;
+using VS::Core::Math::MATRIX;
+using VS::Core::Math::SVECTOR;
 
 static_assert(sizeof(VS::Effects::LiveTransformDefinition) ==
               VS::Effects::kTransformDefinitionBytes);

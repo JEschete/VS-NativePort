@@ -70,13 +70,13 @@ using VS::Content::disc::Locate;
 using VS::Content::disc::LocateAs;
 
 using VS::Core::Gte::LoadV0;
-using VS::Core::Gte::MATRIX;
 using VS::Core::Gte::Rtv0Tr;
 using VS::Core::Gte::SetRotMatrix;
 using VS::Core::Gte::SetTransMatrix;
 using VS::Core::Gte::StoreLvnl;
-using VS::Core::Gte::SVECTOR;
-using VS::Core::Gte::VECTOR;
+using VS::Core::Math::MATRIX;
+using VS::Core::Math::SVECTOR;
+using VS::Core::Math::VECTOR;
 using VS::test_support::SetProjectionDistance;
 using VS::test_support::SetScreenOffset;
 

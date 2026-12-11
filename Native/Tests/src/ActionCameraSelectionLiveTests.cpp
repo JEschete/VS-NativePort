@@ -26,9 +26,9 @@
 #include "Render/UiPrimitives.hpp"
 #include "TestSupport/LiveGteState.hpp"
 
-using VS::Core::Gte::MATRIX;
 using VS::Core::Gte::RotTransPers;
-using VS::Core::Gte::SVECTOR;
+using VS::Core::Math::MATRIX;
+using VS::Core::Math::SVECTOR;
 using VS::test_support::SetProjectionDistance;
 
 using VS::Battle::ActionState;
@@ -256,7 +256,7 @@ TEST_CASE("Camera fixture leaves unused math projection unchanged",
       VS::Render::LiveFrameProjection();
   VS::Render::projectionDistance = 0;
   SVECTOR point{256, 0, 1024, 0};
-  VS::Core::Gte::Word before{}, after{}, cue{}, flags{};
+  VS::Core::Math::Word before{}, after{}, cue{}, flags{};
   RotTransPers(&point, &before, &cue, &flags);
   REQUIRE(before != 0);
   {

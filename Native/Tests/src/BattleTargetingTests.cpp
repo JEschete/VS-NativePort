@@ -43,7 +43,7 @@
 #include "Legacy/Psx.hpp"
 #include "TestSupport/StatusRoot.hpp"
 
-using VS::Core::Gte::SVECTOR;
+using VS::Core::Math::SVECTOR;
 
 using VS::Battle::ActionDefinition;
 using VS::Battle::ActionRequestRecord;

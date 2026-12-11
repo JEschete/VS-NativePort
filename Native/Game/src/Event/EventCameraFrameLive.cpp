@@ -5,10 +5,10 @@
 #include <cstdint>
 #include <optional>
 
-#include "Core/Gte.hpp"
 #include "Core/Log.hpp"
 #include "Core/Math/Distance.hpp"
 #include "Core/Math/Matrix.hpp"
+#include "Core/Math/Records.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Event/Camera.hpp"
 #include "Event/EventCameraFrame.hpp"
@@ -23,7 +23,7 @@
 #include "Render/CameraViewLive.hpp"
 #include "Render/ScreenOverlayLive.hpp"
 
-using VS::Core::Gte::VECTOR;
+using VS::Core::Math::VECTOR;
 
 namespace VS::Event {
 namespace {

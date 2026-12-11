@@ -180,37 +180,37 @@ struct LiveParticleColorCurves {
 // carried between emissions (EmitterWorkspace).
 struct LiveParticleEmitterScratch {
   // RotMatrix_gte overlays the first eighteen bytes with the direction matrix.
-  VS::Core::Gte::VECTOR reserved_0;
-  VS::Core::Gte::VECTOR reserved_10;
+  VS::Core::Math::VECTOR reserved_0;
+  VS::Core::Math::VECTOR reserved_10;
   std::int32_t reserved_20;
   std::uint32_t flags;
   // The definition flags of the previous emission.
   std::uint16_t saved_flags;
   std::uint16_t reserved_2a;
   // The spawn offset from the aim point.
-  VS::Core::Gte::SVECTOR vector;
-  VS::Core::Gte::VECTOR aim_point;
-  VS::Core::Gte::VECTOR spawn_point;
+  VS::Core::Math::SVECTOR vector;
+  VS::Core::Math::VECTOR aim_point;
+  VS::Core::Math::VECTOR spawn_point;
   std::array<std::uint8_t, kParticleScratchMatrixGapBytes> reserved_54;
-  VS::Core::Gte::MATRIX aim_matrix;
+  VS::Core::Math::MATRIX aim_matrix;
   std::array<std::uint8_t, kParticleScratchTailGapBytes> reserved_84;
-  VS::Core::Gte::VECTOR position;
-  VS::Core::Gte::VECTOR extent;
-  VS::Core::Gte::VECTOR direction;
-  VS::Core::Gte::VECTOR direction_jitter;
-  VS::Core::Gte::VECTOR inner_extent;
-  VS::Core::Gte::VECTOR base_direction;
-  VS::Core::Gte::SVECTOR force_min;
-  VS::Core::Gte::SVECTOR force_max;
-  VS::Core::Gte::SVECTOR acceleration_min;
-  VS::Core::Gte::SVECTOR acceleration_max;
+  VS::Core::Math::VECTOR position;
+  VS::Core::Math::VECTOR extent;
+  VS::Core::Math::VECTOR direction;
+  VS::Core::Math::VECTOR direction_jitter;
+  VS::Core::Math::VECTOR inner_extent;
+  VS::Core::Math::VECTOR base_direction;
+  VS::Core::Math::SVECTOR force_min;
+  VS::Core::Math::SVECTOR force_max;
+  VS::Core::Math::SVECTOR acceleration_min;
+  VS::Core::Math::SVECTOR acceleration_max;
   std::array<std::int32_t, kParticleScalarRangeHalfwords> speed_range;
   std::int32_t speed;
   std::array<std::int32_t, kParticleScalarRangeHalfwords> mass_range;
   std::array<std::int32_t, kParticleScalarRangeHalfwords> gravity_scale_range;
   std::array<std::int32_t, kParticleScalarRangeHalfwords> lifetime_range;
-  VS::Core::Gte::SVECTOR attraction_offset;
-  VS::Core::Gte::SVECTOR attraction_jitter;
+  VS::Core::Math::SVECTOR attraction_offset;
+  VS::Core::Math::SVECTOR attraction_jitter;
   std::array<std::int32_t, kParticleScalarRangeHalfwords> attraction_range;
   LiveParticleColorCurves color_curves;
   std::array<std::uint8_t, kParticleScratchColorGapBytes> reserved_158;
@@ -233,7 +233,7 @@ struct LiveParticleQuadSet {
   std::uint8_t lifetime;
   std::uint8_t definition_index;
   std::int16_t count;
-  VS::Core::Gte::SVECTOR* control_points;
+  VS::Core::Math::SVECTOR* control_points;
   // Ticks until the set emits again.
   std::int32_t cooldown;
   std::int32_t age;
@@ -305,5 +305,5 @@ extern std::int32_t particlePoolReferences;
 extern std::int32_t particleDrag;
 // decomp: D_800F5620 (src/BATTLE/BATTLE.PRG/5BF94.c:452): the gravity on
 // every particle; pad is carried but unused.
-extern VS::Core::Gte::VECTOR particleGravity;
+extern VS::Core::Math::VECTOR particleGravity;
 }  // namespace VS::Effects

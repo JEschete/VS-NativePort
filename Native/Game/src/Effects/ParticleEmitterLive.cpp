@@ -12,10 +12,10 @@
 #include <utility>
 
 #include "Actors/SkeletonLive.hpp"
-#include "Core/Gte.hpp"
 #include "Core/Log.hpp"
 #include "Core/Math/InterpolationLive.hpp"
 #include "Core/Math/MatrixLive.hpp"
+#include "Core/Math/Records.hpp"
 #include "Core/RandomLive.hpp"
 #include "Effects/ActionRequest.hpp"
 #include "Effects/CurvesLive.hpp"
@@ -29,8 +29,8 @@
 #include "Effects/TransformsLiveState.hpp"
 #include "Legacy/Psx.hpp"
 
-using VS::Core::Gte::MATRIX;
-using VS::Core::Gte::SVECTOR;
+using VS::Core::Math::MATRIX;
+using VS::Core::Math::SVECTOR;
 
 namespace VS::Effects {
 // decomp: D_800EC328 (BATTLE.PRG); contents: module image (ModuleData.cpp).

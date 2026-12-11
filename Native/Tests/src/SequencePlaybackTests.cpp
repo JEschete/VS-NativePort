@@ -78,7 +78,7 @@ class LiveNativeWorld {
     VS::Actors::ShpModel header{};
     VS::Actors::ShpBone bone{};
     std::array<std::uint16_t, 2> group{0, 1};
-    VS::Core::Gte::SVECTOR vertex{10, 22, 33, 0};
+    VS::Core::Math::SVECTOR vertex{10, 22, 33, 0};
   } geometry;
   VS::Actors::ActorRecord actor{};
 

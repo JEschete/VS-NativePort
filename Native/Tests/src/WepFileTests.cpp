@@ -639,7 +639,7 @@ struct LiveWeaponFixture {
   void* saved_buffer = VS::Render::legacyPrimitiveBuffers[0];
   VS::Render::ModelScratchpad saved_workspace = *VS::Render::ModelWorkspace();
   VS::Actors::SkeletonPose saved_pose = VS::Actors::skeletonPose;
-  VS::Core::Gte::MATRIX saved_camera = VS::Actors::boneMatrixScratch;
+  VS::Core::Math::MATRIX saved_camera = VS::Actors::boneMatrixScratch;
   VS::Core::Math::PerspectiveProjection saved_projection =
       VS::Render::LiveFrameProjection();
   std::vector<std::uint32_t> primitives =
@@ -764,7 +764,7 @@ content::WepFile LargeNativeWeapon() {
 void CheckLiveWeaponProjection(LiveWeaponFixture& fixture,
                                VS::Actors::WeaponGeometryInstance& native) {
   auto& weapon = fixture.records[0];
-  VS::Core::Gte::MATRIX root_matrix{};
+  VS::Core::Math::MATRIX root_matrix{};
   root_matrix.m[0][0] = root_matrix.m[1][1] = root_matrix.m[2][2] = 4096;
   root_matrix.t[2] = 1024;
   VS::Actors::DrawLiveActorWeaponModel(&weapon, &root_matrix);

@@ -22,7 +22,7 @@
 #include "Core/Diagnostics.hpp"
 #include "Legacy/Psx.hpp"
 
-using VS::Core::Gte::SVECTOR;
+using VS::Core::Math::SVECTOR;
 
 namespace VS::Battle::Ai {
 namespace {

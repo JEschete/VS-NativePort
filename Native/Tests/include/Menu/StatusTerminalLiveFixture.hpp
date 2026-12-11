@@ -32,6 +32,7 @@
 #include "Content/ActorAssets.hpp"
 #include "Content/ActorAssetsLive.hpp"
 #include "Content/OverlayWorkspaceLive.hpp"
+#include "Core/Gte.hpp"
 #include "Core/Math/Projection.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Field/Gimmicks.hpp"
@@ -285,13 +286,13 @@ struct Fixture {
   ArrayRestore<VS::Actors::WeaponModel*, std::size(VS::Actors::weaponModels)>
       saved_weapons{VS::Actors::weaponModels};
   ValueRestore<void*> saved_primary_sequence{VS::Actors::primarySequenceBuffer};
-  ValueRestore<VS::Core::Gte::VECTOR> saved_scale{VS::Actors::roomActorScale};
+  ValueRestore<VS::Core::Math::VECTOR> saved_scale{VS::Actors::roomActorScale};
   ValueRestore<VS::Actors::SkeletonPose> saved_pose{VS::Actors::skeletonPose};
-  ValueRestore<VS::Core::Gte::MATRIX> saved_root_matrix{
+  ValueRestore<VS::Core::Math::MATRIX> saved_root_matrix{
       VS::Actors::skeletonRootMatrix};
-  ValueRestore<VS::Core::Gte::MATRIX> saved_bone_camera{
+  ValueRestore<VS::Core::Math::MATRIX> saved_bone_camera{
       VS::Actors::boneMatrixScratch};
-  ValueRestore<VS::Core::Gte::MATRIX> saved_camera_basis{
+  ValueRestore<VS::Core::Math::MATRIX> saved_camera_basis{
       VS::Render::cameraBasisMatrix};
   ValueRestore<VS::Actors::ModelRenderContext> saved_model_context{
       VS::Actors::modelRenderContext};

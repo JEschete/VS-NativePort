@@ -8,7 +8,7 @@
 #include "Core/Math/ScalarMath.hpp"
 #include "Render/FrameProjection.hpp"
 
-using VS::Core::Gte::CVECTOR;
+using VS::Core::Math::CVECTOR;
 
 namespace VS::Render {
 namespace {
@@ -34,7 +34,7 @@ void SetLiveFarColor(std::int32_t red, std::int32_t green,
                     Core::Math::WrappingMultiply(blue, kFarColorScale)};
 }
 
-void ApplyLiveDepthCueColor(const CVECTOR* color, VS::Core::Gte::Word cue,
+void ApplyLiveDepthCueColor(const CVECTOR* color, VS::Core::Math::Word cue,
                             CVECTOR* output) {
   if (color == nullptr || output == nullptr) {
     return;
@@ -50,8 +50,8 @@ void ApplyLiveDepthCueColor(const CVECTOR* color, VS::Core::Gte::Word cue,
 }
 
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): SetFogNear's shape.
-void SetLiveFogNearDistance(VS::Core::Gte::Word near_distance,
-                            VS::Core::Gte::Word projection_distance) {
+void SetLiveFogNearDistance(VS::Core::Math::Word near_distance,
+                            VS::Core::Math::Word projection_distance) {
   LiveDepthCueRegisters registers;
   SetFogNearDistance(registers, static_cast<std::int32_t>(near_distance),
                      static_cast<std::int32_t>(projection_distance));

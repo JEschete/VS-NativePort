@@ -14,7 +14,7 @@
 #include "Render/TextureRegionDrawLive.hpp"
 #include "Render/UiPrimitives.hpp"
 
-using VS::Core::Gte::CVECTOR;
+using VS::Core::Math::CVECTOR;
 
 using VS::Legacy::ClearOTagR;
 using VS::Legacy::nextPrim;

@@ -16,6 +16,7 @@
 #include "Content/RoomGeometry.hpp"
 #include "Content/RoomGeometryLayout.hpp"
 #include "Content/RoomNavigation.hpp"
+#include "Core/Gte.hpp"
 #include "Field/CameraLiveState.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Field/LoadedRoom.hpp"

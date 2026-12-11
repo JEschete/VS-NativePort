@@ -984,6 +984,9 @@
     <ClInclude Include="include\Core\Math\Projection.hpp">
       <Filter>include\Core\Math</Filter>
     </ClInclude>
+    <ClInclude Include="include\Core\Math\Records.hpp">
+      <Filter>include\Core\Math</Filter>
+    </ClInclude>
     <ClInclude Include="include\Core\Math\ScalarMath.hpp">
       <Filter>include\Core\Math</Filter>
     </ClInclude>

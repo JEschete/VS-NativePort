@@ -19,7 +19,7 @@
 #include "Field/CameraLive.hpp"
 #include "TestSupport/ScriptOpcodes.hpp"
 
-using VS::Core::Gte::VECTOR;
+using VS::Core::Math::VECTOR;
 
 namespace {
 namespace ev = VS::Event;

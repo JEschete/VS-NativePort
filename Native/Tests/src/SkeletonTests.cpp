@@ -34,8 +34,8 @@
 #include "TestSupport/ChannelWarnings.hpp"
 #include "TestSupport/LiveGteState.hpp"
 
-using VS::Core::Gte::MATRIX;
-using VS::Core::Gte::SVECTOR;
+using VS::Core::Math::MATRIX;
+using VS::Core::Math::SVECTOR;
 
 namespace actors = VS::Actors;
 namespace gte = VS::Core::Gte;

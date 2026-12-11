@@ -66,7 +66,7 @@
 #include "State/StateFlags.hpp"
 #include "State/Timers.hpp"
 
-using VS::Core::Gte::VECTOR;
+using VS::Core::Math::VECTOR;
 
 using VS::Core::Math::kQ12Unit;
 

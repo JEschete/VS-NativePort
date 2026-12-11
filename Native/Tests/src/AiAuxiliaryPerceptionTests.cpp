@@ -16,10 +16,11 @@
 #include "Battle/Ai/FrameUpdateLive.hpp"
 #include "Battle/Ai/Perception.hpp"
 #include "Battle/Damage.hpp"
+#include "Core/Gte.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Legacy/Psx.hpp"
 
-using VS::Core::Gte::SVECTOR;
+using VS::Core::Math::SVECTOR;
 
 namespace {
 static_assert(offsetof(VS::Actors::ModelInstance, position) ==

@@ -269,7 +269,7 @@ std::optional<T> CaptureLinkedValue(const void* source) {
 FrameActorGeometryInputs CaptureFrameActorGeometryInputs(
     const ActorAiState* source,
     std::optional<const Actors::ActorRecord*> expected_body) {
-  static_assert(sizeof(Actors::MotionVector) == sizeof(Core::Gte::SVECTOR));
+  static_assert(sizeof(Actors::MotionVector) == sizeof(Core::Math::SVECTOR));
   if (source == nullptr) return {};
   return {.model = CaptureAiModelInputs(source->model, expected_body),
           .position = CaptureLinkedValue<Actors::MotionVector>(

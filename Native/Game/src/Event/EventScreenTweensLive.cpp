@@ -21,7 +21,7 @@
 #include "Render/ScreenOverlayLive.hpp"
 #include "State/Timers.hpp"
 
-using VS::Core::Gte::CVECTOR;
+using VS::Core::Math::CVECTOR;
 
 namespace VS::Event {
 namespace {

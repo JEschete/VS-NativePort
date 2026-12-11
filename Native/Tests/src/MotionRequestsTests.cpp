@@ -10,7 +10,7 @@
 #include "Actors/MotionRequestsLive.hpp"
 #include "Battle/Actor.hpp"
 
-using VS::Core::Gte::SVECTOR;
+using VS::Core::Math::SVECTOR;
 
 namespace {
 static_assert(sizeof(SVECTOR) == 2 * sizeof(int));

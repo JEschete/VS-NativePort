@@ -81,7 +81,7 @@ struct LiveMesh10State {
   LiveParticleTextureAnimation texture;
   // Accumulated rotation; the sampled spin adds to it each tick
   // (meshes10.h:152-157).
-  VS::Core::Gte::SVECTOR rotation;
+  VS::Core::Math::SVECTOR rotation;
 };
 
 // decomp: VS_SURFACE_STATE_TYPE (src/EFFECT/surfaces.h:31): the surface

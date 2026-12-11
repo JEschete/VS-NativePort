@@ -5,7 +5,7 @@
 #include <optional>
 
 #include "Actors/AnimationPose.hpp"
-#include "Core/Gte.hpp"
+#include "Core/Math/Records.hpp"
 
 namespace VS::Actors {
 struct ActorRecord;
@@ -59,6 +59,6 @@ void UpdateLiveMotionAndLookAt(VS::Actors::ActorRecord* actor, int skip_tweens);
 // saved matrix `saved` (1 or 2), in the skeleton pose and the actor.
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): the original order.
 void ApplyLiveLockedBoneTransform(VS::Actors::ActorRecord* actor,
-                                  const VS::Core::Gte::MATRIX* parent, int bone,
-                                  int saved);
+                                  const VS::Core::Math::MATRIX* parent,
+                                  int bone, int saved);
 }  // namespace VS::Actors

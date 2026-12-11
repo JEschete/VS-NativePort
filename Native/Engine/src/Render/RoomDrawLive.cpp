@@ -8,7 +8,7 @@
 #include <span>
 
 #include "Core/Diagnostics.hpp"
-#include "Core/Gte.hpp"
+#include "Core/Math/Records.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Render/Display.hpp"
 #include "Render/DrawList.hpp"
@@ -16,8 +16,8 @@
 #include "Render/FrameProjection.hpp"
 #include "Render/Render.hpp"
 
-using VS::Core::Gte::MATRIX;
-using VS::Core::Gte::VECTOR;
+using VS::Core::Math::MATRIX;
+using VS::Core::Math::VECTOR;
 
 namespace VS::Render {
 namespace {
@@ -29,7 +29,7 @@ constexpr const char* kChannel = "render";
 constexpr std::size_t kPrimitiveBufferBytes = 0x20000;
 // One room draw writes at most this much of the frame buffer (2EA3C.s:10).
 constexpr std::size_t kRoomBatchBytes = 0x10000;
-static_assert(sizeof(VS::Core::Gte::Word) == sizeof(std::int32_t));
+static_assert(sizeof(VS::Core::Math::Word) == sizeof(std::int32_t));
 
 [[nodiscard]] MATRIX MatrixFrom(const RoomView& view) {
   MATRIX matrix{};

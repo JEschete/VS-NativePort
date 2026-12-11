@@ -12,10 +12,10 @@
 #include "Actors/SkeletonLive.hpp"
 #include "Battle/ActorMarkers.hpp"
 #include "Battle/Feedback.hpp"
-#include "Core/Gte.hpp"
 #include "Core/Log.hpp"
 #include "Core/Math/MatrixLive.hpp"
 #include "Core/Math/Projection.hpp"
+#include "Core/Math/Records.hpp"
 #include "Field/GimmickPlacementLive.hpp"
 #include "Input/ControllerLiveState.hpp"
 #include "Render/Frame.hpp"
@@ -25,7 +25,7 @@
 #include "Render/SpritesLive.hpp"
 #include "Render/UiPacketsLive.hpp"
 
-using VS::Core::Gte::SVECTOR;
+using VS::Core::Math::SVECTOR;
 
 namespace VS::Battle {
 namespace {

@@ -22,13 +22,14 @@ namespace VS::test_support {
 // projected through it.
 class GteRegisterProbe {
  public:
-  GteRegisterProbe(const std::array<Core::Gte::Word, 3>& translation,
+  GteRegisterProbe(const std::array<Core::Math::Word, 3>& translation,
                    const std::array<std::int16_t, 3>& point)
       : translated_{translation[0] + point[0], translation[1] + point[1],
                     translation[2] + point[2]} {
-    Core::Gte::MATRIX transform{{{4096, 0, 0}, {0, 4096, 0}, {0, 0, 4096}}, {}};
+    Core::Math::MATRIX transform{{{4096, 0, 0}, {0, 4096, 0}, {0, 0, 4096}},
+                                 {}};
     std::ranges::copy(translation, std::begin(transform.t));
-    const Core::Gte::SVECTOR vector{point[0], point[1], point[2], 0};
+    const Core::Math::SVECTOR vector{point[0], point[1], point[2], 0};
     Core::Gte::SetRotMatrix(&transform);
     Core::Gte::SetTransMatrix(&transform);
     Core::Gte::LoadV0(&vector);
@@ -39,7 +40,7 @@ class GteRegisterProbe {
   // The probe's screen word, the frame projection and the probe point's
   // rotate/translate result are still in place.
   void CheckResults() const {
-    Core::Gte::Word screen{};
+    Core::Math::Word screen{};
     Core::Gte::StoreSxy2(&screen);
     CHECK(screen == screen_);
     CHECK(Render::LiveFrameProjection() == projection_);
@@ -56,15 +57,15 @@ class GteRegisterProbe {
 
  private:
   void CheckTranslated() const {
-    Core::Gte::VECTOR current{};
+    Core::Math::VECTOR current{};
     Core::Gte::StoreLvnl(&current);
-    CHECK(std::array<Core::Gte::Word, 3>{current.vx, current.vy, current.vz} ==
+    CHECK(std::array<Core::Math::Word, 3>{current.vx, current.vy, current.vz} ==
           translated_);
   }
 
   Core::Math::PerspectiveProjection projection_ = Render::LiveFrameProjection();
-  std::array<Core::Gte::Word, 3> translated_;
-  Core::Gte::Word screen_{};
+  std::array<Core::Math::Word, 3> translated_;
+  Core::Math::Word screen_{};
 };
 
 // Gives the bridge `projection`, for expected values computed through its
@@ -119,18 +120,18 @@ class GteProjectionProbe {
   }
 
   void Check() const {
-    Core::Gte::Word x{};
-    Core::Gte::Word y{};
+    Core::Math::Word x{};
+    Core::Math::Word y{};
     Core::Gte::GetGeomOffset(&x, &y);
     CHECK(x == kOffsetX);
     CHECK(y == kOffsetY);
-    Core::Gte::MATRIX identity{{{4096, 0, 0}, {0, 4096, 0}, {0, 0, 4096}}, {}};
+    Core::Math::MATRIX identity{{{4096, 0, 0}, {0, 4096, 0}, {0, 0, 4096}}, {}};
     Core::Gte::SetRotMatrix(&identity);
     Core::Gte::SetTransMatrix(&identity);
-    Core::Gte::SVECTOR point{kPoint.x, kPoint.y, kPoint.z, 0};
-    Core::Gte::Word screen{};
-    Core::Gte::Word cue{};
-    Core::Gte::Word flag{};
+    Core::Math::SVECTOR point{kPoint.x, kPoint.y, kPoint.z, 0};
+    Core::Math::Word screen{};
+    Core::Math::Word cue{};
+    Core::Math::Word flag{};
     Core::Gte::RotTransPers(&point, &screen, &cue, &flag);
     const Core::Math::PerspectiveVertex expected = Core::Math::ProjectVertex(
         Core::Math::TranslationTransform({}),

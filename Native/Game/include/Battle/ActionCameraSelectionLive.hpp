@@ -1,13 +1,13 @@
 #pragma once
 // Hand-maintained (tools/port/owned.csv).
 
-#include "Core/Gte.hpp"
+#include "Core/Math/Records.hpp"
 
 namespace VS::Battle {
 void LiveActionTargetLimbPosition(int actor, int limb,
-                                  VS::Core::Gte::SVECTOR* output);
+                                  VS::Core::Math::SVECTOR* output);
 int LiveActionTargetDistance();
-void LiveActionCameraMidpoint(VS::Core::Gte::SVECTOR* output);
+void LiveActionCameraMidpoint(VS::Core::Math::SVECTOR* output);
 void LiveStepCameraTowardActionMidpoint(int execute);
 void LiveUpdateInitialTargetSelection();
 void LiveUpdateActionAreaSelection();

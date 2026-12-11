@@ -11,14 +11,14 @@
 
 using VS::Core::Gte::ApplyMatrixSV;
 using VS::Core::Gte::LoadV0;
-using VS::Core::Gte::MATRIX;
 using VS::Core::Gte::Rtps;
 using VS::Core::Gte::StoreIr;
 using VS::Core::Gte::StoreLvnl;
 using VS::Core::Gte::StoreOpz;
 using VS::Core::Gte::StoreSxy2;
-using VS::Core::Gte::SVECTOR;
-using VS::Core::Gte::VECTOR;
+using VS::Core::Math::MATRIX;
+using VS::Core::Math::SVECTOR;
+using VS::Core::Math::VECTOR;
 
 namespace {
 namespace b = VS::Battle;
@@ -27,9 +27,9 @@ namespace math = VS::Core::Math;
 
 struct Projection {
   std::array<std::int16_t, 3> ir{};
-  std::array<VS::Core::Gte::Word, 3> mac{};
-  VS::Core::Gte::Word winding{};
-  VS::Core::Gte::Word screen{};
+  std::array<VS::Core::Math::Word, 3> mac{};
+  VS::Core::Math::Word winding{};
+  VS::Core::Math::Word screen{};
 
   friend bool operator==(const Projection&, const Projection&) = default;
 };

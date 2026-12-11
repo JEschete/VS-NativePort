@@ -10,6 +10,6 @@ namespace VS::Actors {
 // decomp: D_800F4438 (BATTLE/BATTLE.PRG src/BATTLE/BATTLE.PRG/30DB0.c:107): Q12
 // x, y and z scales. New actors take x, truncated to a halfword, as their model
 // scale.
-extern VS::Core::Gte::VECTOR roomActorScale;
+extern VS::Core::Math::VECTOR roomActorScale;
 
 }  // namespace VS::Actors

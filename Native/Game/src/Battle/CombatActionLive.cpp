@@ -214,7 +214,7 @@ class Trajectory final : public ActionTrajectoryWorld {
     if (limb < -1 || limb >= static_cast<int>(kActionLimbCount)) {
       return std::nullopt;
     }
-    Core::Gte::SVECTOR position{};
+    Core::Math::SVECTOR position{};
     LiveActionTargetLimbPosition(slot, limb, &position);
     return std::bit_cast<ActionPoint>(position);
   }
@@ -231,7 +231,7 @@ class Trajectory final : public ActionTrajectoryWorld {
   }
   ActionPoint Origin(int slot) {
     ValidateModel(slot);
-    Core::Gte::SVECTOR position{};
+    Core::Math::SVECTOR position{};
     Require(Actors::LiveActorBonePosition(slot, 0, &position, 0) >= 0,
             "Combat trajectory source has no position");
     return std::bit_cast<ActionPoint>(position);

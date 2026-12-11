@@ -12,14 +12,14 @@
 namespace VS::Render {
 void DrawLiveTextureTintFade(std::span<const TextureRegion> atlas, int x, int y,
                              int region_id,
-                             std::span<const VS::Core::Gte::CVECTOR> colors);
+                             std::span<const VS::Core::Math::CVECTOR> colors);
 
 void DrawLiveTextureFlashFade(std::span<const TextureRegion> atlas, int x,
                               int y, int region_id,
-                              std::span<const VS::Core::Gte::CVECTOR> colors);
+                              std::span<const VS::Core::Math::CVECTOR> colors);
 
 void DrawLiveTextureWipe(std::span<const TextureRegion> atlas, int x, int y,
                          int region_id,
-                         std::span<const VS::Core::Gte::CVECTOR> colors,
+                         std::span<const VS::Core::Math::CVECTOR> colors,
                          int wipe_edge_x);
 }  // namespace VS::Render

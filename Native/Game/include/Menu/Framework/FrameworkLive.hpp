@@ -241,8 +241,8 @@ int LiveMiscSortValue(int stat, const VS::Items::InventoryMisc* misc);
 int LiveEquipmentSortValue(int stat, const VS::Items::EquipmentPart* equipment);
 void SetLiveMenuVisible(int display);
 void ClearLiveMenuExceptTitle();
-void BuildLiveYawMatrix(VS::Core::Gte::MATRIX* matrix, std::int16_t angle);
-void BuildLivePitchMatrix(VS::Core::Gte::MATRIX* matrix, std::int16_t angle);
+void BuildLiveYawMatrix(VS::Core::Math::MATRIX* matrix, std::int16_t angle);
+void BuildLivePitchMatrix(VS::Core::Math::MATRIX* matrix, std::int16_t angle);
 void ShowLiveSecondaryTitle(char* text);
 
 // Restores the MAINMENU.PRG statics a fresh load of the overlay brings back

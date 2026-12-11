@@ -14,10 +14,10 @@
 #include <utility>
 #include <vector>
 
-#include "Core/Gte.hpp"
 #include "Core/Log.hpp"
 #include "Core/Math/MatrixLive.hpp"
 #include "Core/Math/Projection.hpp"
+#include "Core/Math/Records.hpp"
 #include "Effects/CurvesLive.hpp"
 #include "Effects/Package.hpp"
 #include "Effects/ParticleRender.hpp"
@@ -36,8 +36,8 @@
 #include "Render/UiPrimitives.hpp"
 #include "nlohmann/json.hpp"
 
-using VS::Core::Gte::MATRIX;
-using VS::Core::Gte::SVECTOR;
+using VS::Core::Math::MATRIX;
+using VS::Core::Math::SVECTOR;
 
 using VS::Legacy::GpuHandle;
 
@@ -132,8 +132,8 @@ std::optional<std::uint32_t> ColorSample(unsigned curve, unsigned age) {
 }
 
 void TraceParticle(const LiveParticle& node, SVECTOR point,
-                   VS::Core::Gte::Word xy, VS::Core::Gte::Word depth,
-                   VS::Core::Gte::Word flags, std::string_view outcome,
+                   VS::Core::Math::Word xy, VS::Core::Math::Word depth,
+                   VS::Core::Math::Word flags, std::string_view outcome,
                    const std::uint32_t* first_quad = nullptr,
                    unsigned quad_count = 0) {
   if (!VS::Render::GamePages().IsEffectPathTraceEnabled() ||
@@ -273,7 +273,7 @@ class LiveParticleRenderer final : public ParticleRenderer {
         transform_, projection_, Core::Math::PositionOf(point_));
     xy_ = result.PackedScreen();
     depth_ = result.QuarterDepth();
-    flags_ = static_cast<Core::Gte::Word>(result.flag);
+    flags_ = static_cast<Core::Math::Word>(result.flag);
     return ParticleProjection{{result.screen_x, result.screen_y},
                               result.QuarterDepth()};
   }
@@ -404,9 +404,9 @@ class LiveParticleRenderer final : public ParticleRenderer {
   SVECTOR point_{};
   Core::Math::Transform3 transform_{};
   Core::Math::PerspectiveProjection projection_{};
-  VS::Core::Gte::Word xy_ = 0;
-  VS::Core::Gte::Word depth_ = 0;
-  VS::Core::Gte::Word flags_ = 0;
+  VS::Core::Math::Word xy_ = 0;
+  VS::Core::Math::Word depth_ = 0;
+  VS::Core::Math::Word flags_ = 0;
 };
 }  // namespace
 

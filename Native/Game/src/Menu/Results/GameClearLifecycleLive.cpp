@@ -37,7 +37,7 @@
 #include "State/Progress.hpp"
 #include "State/StateFlags.hpp"
 
-using VS::Core::Gte::CVECTOR;
+using VS::Core::Math::CVECTOR;
 
 using VS::Legacy::DR_AREA;
 using VS::Legacy::RECT;

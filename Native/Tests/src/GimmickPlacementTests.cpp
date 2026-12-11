@@ -82,8 +82,8 @@
 #include "TestSupport/RoomEvents.hpp"
 #include "TestSupport/RoomInstances.hpp"
 
-using VS::Core::Gte::MATRIX;
-using VS::Core::Gte::SVECTOR;
+using VS::Core::Math::MATRIX;
+using VS::Core::Math::SVECTOR;
 
 TEST_CASE(
     "Gimmick sharing keeps first slot signed exclusion and three-bit identity",

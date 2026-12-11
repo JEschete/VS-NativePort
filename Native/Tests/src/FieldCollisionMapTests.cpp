@@ -35,8 +35,8 @@
 #include "TestSupport/FieldLocationsRoot.hpp"
 #include "TestSupport/RoomInstances.hpp"
 
-using VS::Core::Gte::MATRIX;
-using VS::Core::Gte::SVECTOR;
+using VS::Core::Math::MATRIX;
+using VS::Core::Math::SVECTOR;
 
 using VS::Battle::ActionDefinition;
 
