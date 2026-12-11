@@ -662,7 +662,7 @@ void DrawLiveActorWeaponModel(VS::Actors::WeaponModel* weapon, MATRIX* source) {
 // decomp: INITBTL.PRG func_800FA7B0 (src/BATTLE/INITBTL.PRG/FB0.c:21)
 void InitializeLiveActorModelResources() {
   VS::Actors::forcedModelOverrides = 0;
-  VS::Content::ClearLiveActorAssetQueue();
+  if (!VS::Content::ClearLiveActorAssetQueue()) return;
   VS::Content::ResetLiveActorAssetResources();
   VS::Field::ResetLiveGimmickResources();
   for (std::size_t slot = 0; slot < kInitializedActorTextureSlots; ++slot) {

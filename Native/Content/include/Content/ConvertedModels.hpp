@@ -28,6 +28,7 @@ struct ShpModelDocument;
 struct ShpSequenceBankDocument;
 struct ActorArchetypeDefinition;
 struct WepModelDocument;
+struct AnimationSetDocument;
 
 // Stable-ID typed readers. Validate converter/source/dependency registration
 // and current authored inputs; immutable results outlive the store and cache.
@@ -44,6 +45,10 @@ LoadCharacterTextureDefinition(const DataStore& store,
 [[nodiscard]]
 std::expected<std::shared_ptr<const ShpSequenceBankDocument>, std::string>
 LoadCharacterAnimationDefinition(const DataStore& store, std::string_view id);
+
+[[nodiscard]]
+std::expected<std::shared_ptr<const AnimationSetDocument>, std::string>
+LoadAnimationSetDefinition(const DataStore& store, std::string_view id);
 
 [[nodiscard]]
 std::expected<std::shared_ptr<const WepModelDocument>, std::string>

@@ -125,14 +125,17 @@ native unavailable state remains valid, but offline encoding refuses the lossy
 representation rather than turning provenance into a playable reference.
 Archetype assembly uses this validator for inline and referenced banks.
 
+### Shared-set definitions and publication
+
+`LoadAnimationSetDefinition` returns immutable native sets without ESQ encoding.
+The [shared-set contract](SHARED_ANIMATION_SETS.md#shared-set-definitions-and-publication)
+defines binding order, skeleton checks, actor-local playback and transactional
+publication/retirement.
+
 ### Shared-set source mapping upgrade
 
-The version 2 to 3 shared-set upgrade retains other authored values. Before
-marking an out-of-declaration mapping unavailable, it verifies the original
-source hash and matches its selector, animation index and source clip. An
-authored missing reference that is not an original alias is refused, not repaired.
-Each file is replaced atomically; the converter version is published last so an
-interrupted run resumes. A second run leaves current files unchanged.
+The [source-verified upgrade](SHARED_ANIMATION_SETS.md#shared-set-source-mapping-upgrade)
+preserves authored edits and rejects unproven aliases.
 
 ## Open adoption limits
 

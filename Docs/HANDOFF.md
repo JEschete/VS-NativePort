@@ -3,73 +3,67 @@
 ## Current state
 
 Branch: `main`. Published baseline:
-`6a92ba2e392608801ffb9a38be84f3148c5d5835`.
-Current work is [#602](https://github.com/JEschete/VS-NativePort/issues/602),
-the imported shared-set mapping prerequisite for
-[#206](https://github.com/JEschete/VS-NativePort/issues/206).
-Fixing revision, CI and verification evidence belong on those issues.
+`799f8b023703ba6df905e0e2b55ab58a0dcbf473`.
+The current checkpoint adopts typed production shared animation sets for
+[#206](https://github.com/JEschete/VS-NativePort/issues/206) and repairs their
+transactional lifecycle under
+[#603](https://github.com/JEschete/VS-NativePort/issues/603).
+Publication/CI evidence belongs on those issues.
+The unavailable-mapping prerequisite
+[#602](https://github.com/JEschete/VS-NativePort/issues/602) is closed.
 
 The owner requires completing #206, not stopping at an adoption checkpoint.
-Define and complete prerequisites, then return to #206; only an actual owner
-decision requires a pause. Preserve the unrelated generated solution/tool-project
-edits. Only the primary worktree remains; recovered edits are under
-`D:\Dev\NativePort\worktree-recovery-20261211` and unmerged heads under
+Define and finish prerequisites, then return to #206; only an owner decision
+requires a pause. Preserve the unrelated solution/tool-project edits.
+Only the primary worktree remains; recovery is under
+`D:\Dev\NativePort\worktree-recovery-20261211`, with unmerged heads under
 `refs/archive/worktrees/20261211/`.
 
-## Current asset work
+## Current implementation
 
-Imported mappings outside declared clip headers are explicit unavailable
-definitions, not invented clips or silent empty slots. Their original values
-remain available for exact offline reconstruction. Native selection reports an
-error without a packed-bank fallback. Shared-set schema/converter version 3
-upgrades older outputs in place, checking ambiguous mappings against their
-hash-verified original and retaining authored values.
+Production shared requests load immutable typed sets without rebuilding ESQ.
+Animation and texture selectors remain independent; current and later actors
+check bone compatibility. Actor-local poses retain their bank owners. Native
+sets can exceed the original entry table.
 
-Ordinary actor, encyclopedia and equipment producers already consume retained
-native bodies, geometry and textures. Common/battle, material-work and
-category-special banks use immutable native definitions with independent pose
-state. The native idle-edit checkpoint and remaining animation limits are on
-[#205](https://github.com/JEschete/VS-NativePort/issues/205#issuecomment-7629719313);
-actor and equipment adoption evidence is on
-[#203](https://github.com/JEschete/VS-NativePort/issues/203#issuecomment-7627572028)
-and [#204](https://github.com/JEschete/VS-NativePort/issues/204#issuecomment-7628487872).
-These checkpoints do not complete the whole format issues.
+Paired effect reads stage until publication, release on cancellation/refusal,
+and do not acquire pages before validation. Shared retirement prechecks
+texture ownership and displaced-vertex unwind, preserving state on refusal.
+The focused live fixture covers actual converted ETM reads, cancellation,
+actor incompatibility, publication and retirement.
 
-## Next step
+Contracts and remaining authoring limits are in
+[shared animation sets](pipeline/SHARED_ANIMATION_SETS.md).
+Ordinary actor/equipment/material adoption remains partial progress on
+[#203](https://github.com/JEschete/VS-NativePort/issues/203),
+[#204](https://github.com/JEschete/VS-NativePort/issues/204) and
+[#205](https://github.com/JEschete/VS-NativePort/issues/205).
 
-Finish #602's exact-revision publication gates and close it. Then adopt typed
-shared sets in production, preserving separate animation/texture selector
-searches, actors created after publication, immutable actor-local poses,
-staging, interruption/reset and texture isolation. Normal shared ESQ slots
-still use the explicit compatibility path; the alias representation does not
-itself retire that path.
+## Next steps
 
-Complete #206's native authoring, semantic IDs, beyond-limit content, dependency
-and ownership checks, scene playback and repeat-entry evidence, shared
-skeletal/facial inspection and exports, and interoperability gates. Define and
-complete necessary #207/Workshop work rather than treating that handoff as an
-external waiting condition. Follow
-[#217](https://github.com/JEschete/VS-NativePort/issues/217)'s integration order
-without mistaking a partial adoption checkpoint for issue closure.
+Finish the current checkpoint's publication and exact-revision CI; close #603
+only after its evidence is posted. Continue #206's semantic set/actor/skeleton/
+clip identities, readable authoring, native binding edits, bank switches and
+scene repeat entry, shared skeletal/facial inspection and exports, and
+standard-tool/editor interoperability. The prologue comparison is not complete
+MAP145/MAP415 scene or interactive combat verification.
+
+Complete necessary #207/Workshop work rather than waiting on another issue.
+Keep all unmet #206 criteria open and follow
+[#217](https://github.com/JEschete/VS-NativePort/issues/217)'s integration order.
 
 ## Open limits
 
-- #203/#204 still need semantic authoring, beyond-legacy-limit edits,
-  interoperability and matched-reference presentation evidence. #205 still
-  needs standard animation interchange and matched-reference bone/event
-  evidence. The shared #205-#207 inspection/playback checkpoint remains open.
-- Blender re-export strips required weapon `asset.extras.vs`; validation must
-  refuse metadata loss, not graft it onto changed topology. Authored palette
-  previews still need a native refresh operation.
-- Shared ESQ/ETM production compatibility and source-table selection remain.
-  This work does not retire EC-04-T-SHP/SEQ. EC-03 and EC-05 are already retired
-  under #495 and #488; do not recreate their bridges.
-- Borrowed textures and secondary geometry retain compatibility source/model
-  numbers. #593 tracks inherited actor field/range limits.
+- ESQ request lookup/selectors retain source-table identities. Bone-count
+  matching is not a semantic skeleton contract. ETM still reconstructs its
+  import container; #206's shared inspector/interchange gates remain open.
+- #203-#205 retain semantic authoring, broader native edits and matched-reference
+  presentation/interchange work. Blender re-export strips required metadata;
+  validation must refuse loss rather than graft it onto changed topology.
+- Borrowed textures and secondary geometry retain source/model numbers;
+  #593 tracks inherited actor field/range limits.
 - #566 needs matched-state MAP172 visibility/transform evidence. #562 retains
-  cold-rebuild and whole-manifest equality work. #556 still needs native
-  render-target/material submission instead of ordering-table/PageSpace state.
-- Opening data still validates the complete enemy graph per process, and
-  CombatLab's catalog reads original ZND records as an import source.
-  Persistent state, score and entry bridges remain outside #557's completed
-  slice.
+  cold-rebuild and whole-manifest equality work. #556 retains native renderer
+  submission work. EC-03 and EC-05 are already retired; do not recreate them.
+- Opening data still validates the enemy graph per process, and CombatLab's
+  catalog reads original ZND records as an import source.

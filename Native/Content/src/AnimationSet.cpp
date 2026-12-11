@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <expected>
 #include <format>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -74,21 +75,20 @@ Result<EsqFile> EntriesOf(const JsonMembers& members) {
   auto list = members.Get("entries");
   if (!list) return std::unexpected(list.error());
   const std::string where = members.Where("entries");
-  if (!(*list)->is_array() || (*list)->size() > kEsqMaxEntries) {
-    return std::unexpected(std::format(
-        "{} must be an array of at most {} entries", where, kEsqMaxEntries));
+  if (!(*list)->is_array()) {
+    return std::unexpected(std::format("{} must be an array", where));
   }
   EsqFile file;
+  std::map<std::uint16_t, std::size_t> selectors;
   for (std::size_t index = 0; index < (*list)->size(); ++index) {
     const std::string at = std::format("{}[{}]", where, index);
     auto entry = EntryOf((**list)[index], at);
     if (!entry) return std::unexpected(entry.error());
-    for (std::size_t earlier = 0; earlier < file.entries.size(); ++earlier) {
-      if (file.entries[earlier].selector == entry->selector) {
-        return std::unexpected(std::format(
-            "{}.selector {} repeats {}[{}]'s, so the game would never use it",
-            at, entry->selector, where, earlier));
-      }
+    const auto [earlier, inserted] = selectors.emplace(entry->selector, index);
+    if (!inserted) {
+      return std::unexpected(std::format(
+          "{}.selector {} repeats {}[{}]'s, so the game would never use it", at,
+          entry->selector, where, earlier->second));
     }
     file.entries.push_back(std::move(*entry));
   }
@@ -129,6 +129,32 @@ std::expected<AnimationSetDocument, std::string> AnimationSetOf(
   if (!file) return std::unexpected(file.error());
   document.file = std::move(*file);
   return document;
+}
+
+std::expected<void, std::string> ValidateAnimationSetDefinition(
+    const AnimationSetDocument& document) {
+  std::map<std::uint16_t, std::size_t> selectors;
+  for (std::size_t index = 0; index < document.file.entries.size(); ++index) {
+    const auto& entry = document.file.entries[index];
+    const auto [earlier, inserted] = selectors.emplace(entry.selector, index);
+    if (!inserted) {
+      return std::unexpected(std::format(
+          "entries[{}].selector repeats entries[{}]", index, earlier->second));
+    }
+    if (entry.selector > kEsqMaxSelector ||
+        (entry.texture_row && *entry.texture_row > kEsqMaxTextureRow) ||
+        entry.animation.bones == 0 || entry.animation.bones > kSeqMaxBones) {
+      return std::unexpected(
+          std::format("entries[{}] has invalid binding metadata", index));
+    }
+    if (auto valid =
+            ValidateSeqBank(entry.animation.bank, entry.animation.bones);
+        !valid) {
+      return std::unexpected(
+          std::format("entries[{}].bank: {}", index, valid.error()));
+    }
+  }
+  return {};
 }
 
 }  // namespace VS::Content

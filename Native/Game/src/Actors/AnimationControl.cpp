@@ -123,7 +123,6 @@ constexpr std::uint8_t kRecoverActionState = 11;
 constexpr std::uint8_t kSteeringRequest = 1;
 constexpr std::uint8_t kTurnRequest = 6;
 constexpr std::uint8_t kActionTurnFrames = 0xA;
-constexpr std::uint8_t kNoAnimationSet = 0xFF;
 constexpr int kSkippedTextureFrames = 2;
 constexpr std::uint8_t kLocomotionCounterLimit = 250;
 constexpr std::uint8_t kTravelWalkAnimation = 0xD;
@@ -411,8 +410,10 @@ int UnloadSharedSequence(AnimationControlHost& host, int bank) {
   const auto bank_index = static_cast<std::size_t>(bank - 1);
   const auto posed_from_bank = [bank_index](const AnimationActor& actor) {
     const SequenceHandle sequence = actor.shared_sequences.at(bank_index);
-    return sequence != SequenceHandle::kNone &&
-           actor.animation_header == sequence;
+    const auto& native = actor.native_shared_sequences.at(bank_index);
+    return (native && actor.native_bank == native) ||
+           (sequence != SequenceHandle::kNone &&
+            actor.animation_header == sequence);
   };
   // Every override posed from the bank must unwind before any actor changes.
   for (int slot = 0; slot < kActorSlots; ++slot) {
@@ -428,6 +429,11 @@ int UnloadSharedSequence(AnimationControlHost& host, int bank) {
       return -1;
     }
   }
+  if (!host.CanReleaseSharedSequence(bank)) {
+    VS::Core::LogError("actors.sequence",
+                       "shared bank={} texture retirement is not ready", bank);
+    return Content::kAssetBusy;
+  }
   for (int slot = 0; slot < kActorSlots; ++slot) {
     AnimationActor* actor = host.Actor(slot);
     if (actor == nullptr || !posed_from_bank(*actor)) continue;
@@ -437,7 +443,7 @@ int UnloadSharedSequence(AnimationControlHost& host, int bank) {
     actor->vertices_displaced = false;
     actor->animation_header = SequenceHandle::kNone;
     actor->native_bank.reset();
-    actor->animation_set = kNoAnimationSet;
+    actor->animation_set = kNoSelectedAnimation;
     actor->pose = {.script = EventScriptHandle::kNone,
                    .next_event_frame = kNoEventFrame};
     actor->blend_pose = actor->pose;

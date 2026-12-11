@@ -103,8 +103,9 @@ void ForgetLiveActorAsset(ActorAssetTicket ticket);
 // Between queue updates, removes the owner's requests and abandons its head;
 // false, changing nothing, when the head cannot be abandoned.
 [[nodiscard]] bool CancelLiveActorAssetRequests(ActorAssetOwner owner);
-// The battle start-up's queue reset (INITBTL func_800FA7B0).
-void ClearLiveActorAssetQueue();
+// The battle start-up's queue reset. False preserves a head whose pending
+// native/owned read could not be cancelled.
+bool ClearLiveActorAssetQueue();
 // Adds the texture offsets to the UVs of `count` polygons in a game heap
 // block; polygons running past the block are refused.
 void OffsetLiveModelTextureCoordinates(void* polygons, int count, int colored,
@@ -121,6 +122,7 @@ int ReleaseLiveActorModel(int slot, bool release_attached_weapons = true);
 void DiscardLiveActorModel(int slot, Actors::ActorRecord* expected);
 void DiscardLiveWeaponModel(int slot, Actors::WeaponModel* expected);
 int ReleaseLiveSequenceEffectTexture(int bank);
+bool CanReleaseLiveSequenceEffectTexture(int bank);
 
 // Inputs the loaders refused since start-up.
 [[nodiscard]] std::uint64_t LiveActorAssetRefusals() noexcept;

@@ -1,10 +1,8 @@
 # Asset Pipeline: disc → `Native\data\`
 
-This index is the entry point to the contract between the extractor (`VS.Extract`) and the game's loaders
-(`VS.Content` and each system). It holds the principles and format decisions; each topic file under
-[`pipeline/`](pipeline/) holds the per-format contracts and keeps its original section numbers, so a citation such
-as "ASSET_PIPELINE §6.4" resolves through the section map below. Whenever a format changes, bump that converter's
-version (§8).
+This index defines extractor/runtime principles and format decisions. Topic files under
+[`pipeline/`](pipeline/) retain the original section numbers; resolve citations through the map below.
+Bump the converter version whenever a format changes (§8).
 
 Evidence and history removed in the 2026-11-24 split remain in Git: git show 215cdd4d9:Docs/ASSET_PIPELINE.md.
 
@@ -70,6 +68,7 @@ must still be usable; gameplay policy and file-format limits are different.
 | 6.1 | [FORMAT_MAP](pipeline/FORMAT_MAP.md#61-format-map) | Format map |
 | 6.2 | [CHARACTER_MODELS](pipeline/CHARACTER_MODELS.md#62-character-models-shp--seqesq--etm--gltf-matching-the-sydney-reference) | Character models (SHP + SEQ/ESQ + ETM → glTF), matching the Sydney reference |
 | 6.2.1 | [CHARACTER_MODELS](pipeline/CHARACTER_MODELS.md#621-container-schema-and-optional-extension) | Container, schema and optional extension |
+| 6.2.1, ESQ | [SHARED_ANIMATION_SETS](pipeline/SHARED_ANIMATION_SETS.md) | Shared-set import, typed publication, lifecycle and authoring limits |
 | 6.2.2 | [ACTOR_ANIMATION](pipeline/ACTOR_ANIMATION.md#622-event-and-facial-texture-animation-contract) | Event and facial texture animation contract |
 | 6.2.3 | [ACTOR_ANIMATION](pipeline/ACTOR_ANIMATION.md#623-bounded-implementation-packages) | Bounded implementation packages |
 | 6.2.4 | [WEAPONS_AND_ARCHETYPES](pipeline/WEAPONS_AND_ARCHETYPES.md#624-weapon-models-wep--gltf-204) | Weapon models (WEP → glTF, #204) |

@@ -24,8 +24,7 @@
     },
     "entries": {
       "type": "array",
-      "maxItems": 15,
-      "description": "The entries in the order the game searches them; the game holds at most 15.",
+      "description": "Entries in selection order. Native definitions have no legacy 15-entry limit; offline ESQ encoding retains that source-format limit.",
       "items": { "$ref": "#/$defs/entry" }
     }
   },

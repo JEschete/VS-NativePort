@@ -210,7 +210,7 @@ class AnimationSetSchemaTests(SchemaChecks, unittest.TestCase):
             "too many bones": lambda d: d["entries"][0].update(bones=42),
             "an unknown entry member": lambda d: d["entries"][0].update(extra=1),
             "a missing texture row": lambda d: d["entries"][0].pop("texture_row"),
-            "sixteen entries": lambda d: d.update(entries=d["entries"] * 8),
+            "entries not an array": lambda d: d.update(entries={}),
             "clip 255 in a bank's map": lambda d: d["entries"][1]["bank"][
                 "map"
             ].__setitem__(1, 255),
@@ -231,6 +231,14 @@ class AnimationSetSchemaTests(SchemaChecks, unittest.TestCase):
             with self.subTest(mapping=mapping):
                 document["entries"][0]["bank"]["map"][1] = mapping
                 self.assertNotEqual(self.errors(document), [])
+
+    def test_native_sets_can_exceed_the_legacy_entry_table(self) -> None:
+        document = copy.deepcopy(self.sample)
+        for selector in range(0x100, 0x114):
+            entry = copy.deepcopy(self.sample["entries"][0])
+            entry["selector"] = selector
+            document["entries"].append(entry)
+        self.assertEqual(self.errors(document), [])
 
 
 class ActorArchetypeSchemaTests(SchemaChecks, unittest.TestCase):

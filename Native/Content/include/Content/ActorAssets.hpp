@@ -99,6 +99,7 @@ struct ShpModelDocument;
 struct ShpLayout;
 struct SeqFile;
 struct SeqBank;
+struct AnimationSetDocument;
 enum class ActorSequenceKind : std::uint8_t;
 using ActorModelResourceRef = std::shared_ptr<const ActorModelResource>;
 using WeaponModelResourceRef = std::shared_ptr<const WeaponModelResource>;
@@ -125,6 +126,7 @@ struct ActorAssetRequest {
   std::shared_ptr<const WepModelDocument> native_weapon{};
   ActorSequenceResourceRef shared_sequence{};
   std::shared_ptr<const SeqFile> native_sequence{};
+  std::shared_ptr<const AnimationSetDocument> native_animation_set{};
   // The four placement bytes (tile X, surface, tile Z, facing).
   std::uint32_t placement = 0;
   std::uint8_t sub_kind = 0;
@@ -385,6 +387,8 @@ struct ActorAssetRecord {
   AssetAddress common_sequence = AssetAddress::kNone;
   AssetAddress battle_sequence = AssetAddress::kNone;
   std::array<AssetAddress, kActorSequenceRefs> shared_sequences{};
+  std::array<std::shared_ptr<const SeqBank>, kActorSequenceRefs>
+      native_shared_sequences{};
   std::array<ActorTextureScrollBounds, kActorTextureScrolls>
       texture_scroll_bounds{};
   std::uint16_t occupancy_radius = 0;
@@ -427,6 +431,7 @@ struct ActorAssetSummary {
 // animation ids, entry parameters and per-animation data, each list ended
 // by -1.
 struct SharedSequenceBank {
+  std::shared_ptr<const AnimationSetDocument> native_definition{};
   AssetAddress data = AssetAddress::kNone;
   std::array<std::int16_t, kSharedSequenceEntries> animation_ids{};
   std::array<std::int16_t, kSharedSequenceEntries> entry_params{};
@@ -496,6 +501,9 @@ class ActorAssetHost {
   // Abandons the head request's loader between frames
   // (AbandonActorAssetLoad); false, changing nothing, when it cannot.
   virtual bool AbandonHeadRequest(ActorAssetKind kind) = 0;
+  // Cancel adopted/owned staging before dropping queue storage. A refusal
+  // leaves the queued requests available for retry.
+  virtual bool PrepareQueueClear() = 0;
 
   // The game heap. Allocations return kNone when refused.
   virtual AssetAddress AllocateHigh(std::size_t bytes) = 0;
@@ -536,6 +544,8 @@ class ActorAssetHost {
   virtual std::span<const std::uint8_t> TextureSlotRowOffsets() const = 0;
   virtual int ReserveTexturePages(std::uint32_t first, std::uint32_t count) = 0;
   virtual int RetireTexturePages(std::uint32_t first, std::uint32_t count) = 0;
+  virtual bool CanRetireTexturePages(std::uint32_t first,
+                                     std::uint32_t count) const = 0;
   // `pixels` holds rect.w * rect.h 16-bit pixels.
   virtual void UploadImage(const VramRect& rect,
                            std::span<const std::byte> pixels) = 0;
@@ -720,7 +730,7 @@ void QueueAshleyWeaponSequence(ActorAssetHost& host, int sequence_id);
 bool CancelActorAssetRequests(ActorAssetHost& host, ActorAssetOwner owner);
 // Clears all 16 requests without abandoning the head, as the battle
 // start-up does (INITBTL func_800FA7B0), and cancels every pending ticket.
-void ClearActorAssetQueue(ActorAssetHost& host);
+bool ClearActorAssetQueue(ActorAssetHost& host);
 // The outcome of `ticket`. A pending ticket whose request left the queue
 // without completing (a raw reset of the request records) is cancelled
 // first, so no owner waits on a request that will never run.
@@ -784,6 +794,10 @@ int ReleaseActorModel(ActorAssetHost& host, int slot,
 // the existing category fallback and one-based special-slot normalization.
 std::optional<DiscFileExtent> ResolveMaterialSequenceSource(
     ActorAssetHost& host, ActorAssetRequest& request);
+
+[[nodiscard]]
+std::optional<DiscFileExtent> ResolveSharedAnimationSetSource(
+    ActorAssetHost& host, ActorAssetRequest& request);
 int FindSharedActorSequence(const ActorAssetHost& host,
                             ActorAssetRequest& request);
 int UpdateActorSequenceLoad(ActorAssetHost& host, ActorAssetLoadState& state,
@@ -799,6 +813,7 @@ bool BindSharedActorSequence(const SharedSequenceBank& bank, int bank_index,
                              ActorAssetRecord& actor);
 int ReleaseActorSequence(ActorAssetHost& host, int target, int kind);
 int ReleaseSequenceEffectTexture(ActorAssetHost& host, int bank);
+bool CanReleaseSequenceEffectTexture(const ActorAssetHost& host, int bank);
 int UpdateSequenceEffectTextureLoad(ActorAssetHost& host,
                                     ActorAssetLoadState& state,
                                     const ActorAssetRequest& request);

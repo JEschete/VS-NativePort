@@ -2,6 +2,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <filesystem>
 #include <memory>
 #include <optional>
 #include <span>
@@ -25,7 +26,12 @@
 #include "Actors/ShpModel.hpp"
 #include "Content/ActorAssetResources.hpp"
 #include "Content/ActorAssetsLive.hpp"
+#include "Content/AnimationSet.hpp"
+#include "Content/DataStore.hpp"
 #include "Content/SeqFile.hpp"
+#include "Core/Memory/HeapLive.hpp"
+#include "Render/TexturePagesLive.hpp"
+#include "TestSupport/ModelFixtures.hpp"
 
 namespace {
 
@@ -85,6 +91,7 @@ class LiveNativeWorld {
   explicit LiveNativeWorld(std::uint8_t slot = kSlot)
       : previous_(VS::Actors::actorRecords[slot]),
         resolved_(VS::Actors::lastResolvedSequenceIndex),
+        shared_bank_(VS::Actors::sharedSequenceBankIndex),
         previous_active_(active) {
     VS::Content::ClearLiveActorAssetQueue();
     active = this;
@@ -108,6 +115,9 @@ class LiveNativeWorld {
     VS::Content::ResetLiveActorAssetResources();
     VS::Actors::actorRecords[actor.instance.slot] = previous_;
     VS::Actors::lastResolvedSequenceIndex = resolved_;
+    VS::Actors::sharedSequenceBankIndex = shared_bank_;
+    VS::Actors::sharedSequenceBankTexturePages = bank_pages_;
+    VS::Render::LiveTexturePages() = texture_pages_;
     active = previous_active_;
   }
   LiveNativeWorld(const LiveNativeWorld&) = delete;
@@ -182,6 +192,10 @@ class LiveNativeWorld {
   inline static LiveNativeWorld* active = nullptr;
   VS::Actors::ActorRecord* previous_;
   char resolved_;
+  std::uint8_t shared_bank_;
+  decltype(VS::Actors::sharedSequenceBankTexturePages) bank_pages_ =
+      VS::Actors::sharedSequenceBankTexturePages;
+  VS::Render::TexturePageTable texture_pages_ = VS::Render::LiveTexturePages();
   LiveNativeWorld* previous_active_;
   std::vector<VS::Content::ActorAssetTicket> tickets_;
 };
@@ -198,7 +212,240 @@ void QueueNativeMaterial(std::shared_ptr<const VS::Content::SeqFile> file) {
                .native_sequence = std::move(file),
                .sub_kind = 3}) == 0);
 }
+
+std::shared_ptr<const VS::Content::AnimationSetDocument> LiveNativeSharedSet(
+    std::size_t entries = 20) {
+  auto definition = std::make_shared<VS::Content::AnimationSetDocument>();
+  for (std::size_t index = 0; index < entries; ++index) {
+    definition->file.entries.push_back(
+        {.selector = static_cast<std::uint16_t>(0x100 + index),
+         .texture_row = std::nullopt,
+         .animation = {.bones = 1, .bank = LiveNativeBank()}});
+  }
+  definition->file.entries.back().selector = 0;
+  return definition;
+}
+
+void QueueNativeSharedSet(
+    std::shared_ptr<const VS::Content::AnimationSetDocument> definition) {
+  REQUIRE(VS::Content::QueueLiveActorAsset(
+              {.kind = static_cast<std::uint8_t>(
+                   VS::Content::ActorAssetKind::kSequenceLoad),
+               .target_slot = 1,
+               .native_animation_set = std::move(definition),
+               .sub_kind = 1}) == 0);
+}
 }  // namespace
+
+TEST_CASE("Native shared sets stage and play entries beyond the ESQ table",
+          "[native-shared-set][native-sequence-live][esq]") {
+  LiveNativeWorld world;
+  world.UseNativeBody();
+  VS::Actors::sharedSequenceBankIndex = 0;
+  const auto definition = LiveNativeSharedSet();
+  QueueNativeSharedSet(definition);
+  VS::Content::UpdateLiveActorAssetQueue();
+  CHECK(VS::Actors::LiveNativeAnimation(world.actor) == nullptr);
+  CHECK_FALSE(VS::Content::LiveActorAssetFileReadPending());
+  VS::Content::UpdateLiveActorAssetQueue();
+  REQUIRE(VS::Actors::PlayLiveActorAnimation(LiveNativeWorld::kSlot, 220, 0,
+                                             0) == 0);
+  CHECK(world.State().pose.bank.get() ==
+        &definition->file.entries.at(19).animation.bank);
+  CHECK(world.actor.shared_sequences[0] == nullptr);
+  VS::Actors::AdvanceLiveSkeletalAnimation(world.actor, 0);
+  VS::Actors::AdvanceLiveSkeletalAnimation(world.actor, 0);
+  CHECK(world.actor.pose.bone_keys[kRootPoseKey].vx == 4);
+  CHECK_FALSE(VS::Content::EncodeEsqFile(definition->file, {}).has_value());
+}
+
+TEST_CASE("Shared native actors own independent playback cursors",
+          "[native-shared-set][native-sequence-live][esq]") {
+  LiveNativeWorld source;
+  LiveNativeWorld target(3);
+  source.UseNativeBody();
+  target.UseNativeBody();
+  VS::Actors::sharedSequenceBankIndex = 0;
+  QueueNativeSharedSet(LiveNativeSharedSet(1));
+  VS::Content::UpdateLiveActorAssetQueue();
+  VS::Content::UpdateLiveActorAssetQueue();
+  REQUIRE(VS::Actors::PlayLiveActorAnimation(LiveNativeWorld::kSlot, 220, 0,
+                                             0) == 0);
+  REQUIRE(VS::Actors::PlayLiveActorAnimation(3, 220, 0, 0) == 0);
+  VS::Actors::AdvanceLiveSkeletalAnimation(source.actor, 0);
+  VS::Actors::AdvanceLiveSkeletalAnimation(source.actor, 0);
+  CHECK(source.State().pose.bank == target.State().pose.bank);
+  CHECK(source.actor.pose.bone_keys[kRootPoseKey].vx == 4);
+  CHECK(target.actor.pose.bone_keys[kRootPoseKey].vx == 2);
+  CHECK(source.State().pose.tracks.rotations[kRootPoseKey].command == 1);
+  CHECK(target.State().pose.tracks.rotations[kRootPoseKey].command == 0);
+}
+
+TEST_CASE("Shared native retirement releases selected and blended snapshots",
+          "[native-shared-set][native-sequence-live][esq]") {
+  LiveNativeWorld world;
+  world.UseNativeBody();
+  VS::Actors::sharedSequenceBankIndex = 0;
+  auto definition = LiveNativeSharedSet(1);
+  const std::weak_ptr<const VS::Content::AnimationSetDocument> retained =
+      definition;
+  QueueNativeSharedSet(std::move(definition));
+  VS::Content::UpdateLiveActorAssetQueue();
+  VS::Content::UpdateLiveActorAssetQueue();
+  REQUIRE(VS::Actors::PlayLiveActorAnimation(LiveNativeWorld::kSlot, 220, 0,
+                                             0) == 0);
+  VS::Actors::CopyLiveActorPose(world.actor, world.actor.blend_pose,
+                                world.actor.pose);
+  REQUIRE(VS::Actors::UnloadLiveSharedSequence(1) == 0);
+  CHECK_FALSE(world.State().pose.bank);
+  CHECK_FALSE(world.State().blend_pose.bank);
+  CHECK_FALSE(world.State().shared_banks[0]);
+  CHECK(retained.expired());
+  CHECK_FALSE(VS::Actors::LookupLiveActorAnimation(world.actor, 220).has_entry);
+}
+
+TEST_CASE("Clearing a staged native shared set does not publish it",
+          "[native-shared-set][native-sequence-live][esq]") {
+  LiveNativeWorld world;
+  auto definition = LiveNativeSharedSet(1);
+  const std::weak_ptr<const VS::Content::AnimationSetDocument> retained =
+      definition;
+  QueueNativeSharedSet(std::move(definition));
+  VS::Content::UpdateLiveActorAssetQueue();
+  CHECK_FALSE(retained.expired());
+  VS::Content::ClearLiveActorAssetQueue();
+  CHECK(retained.expired());
+  CHECK(VS::Actors::LiveNativeAnimation(world.actor) == nullptr);
+}
+
+namespace {
+void DisplaceSharedActor(LiveNativeWorld& world) {
+  world.UseNativeBody();
+  VS::Actors::sharedSequenceBankIndex = 0;
+  auto definition = std::make_shared<VS::Content::AnimationSetDocument>(
+      *LiveNativeSharedSet(1));
+  definition->file.entries[0].animation.bank.motion[3] =
+      VS::Content::SeqEvents{{{0, 36, {2, 0}}, {6, 36, {2, 0}}, {8, 0, {}}}};
+  QueueNativeSharedSet(std::move(definition));
+  VS::Content::UpdateLiveActorAssetQueue();
+  VS::Content::UpdateLiveActorAssetQueue();
+  REQUIRE(VS::Actors::PlayLiveActorAnimation(LiveNativeWorld::kSlot, 220, 0,
+                                             0) == 0);
+  world.actor.pose.frame = 6;
+  VS::Actors::RunLiveAnimationEvents(world.actor, world.actor.pose, 0);
+  REQUIRE(world.VertexX() == 12);
+}
+
+enum class SharedEffectFinish { kCancel, kActorChanged, kPublish };
+
+struct LiveSharedEffectWorld {
+  LiveSharedEffectWorld() = default;
+  LiveSharedEffectWorld(const LiveSharedEffectWorld&) = delete;
+  LiveSharedEffectWorld& operator=(const LiveSharedEffectWorld&) = delete;
+  LiveSharedEffectWorld(LiveSharedEffectWorld&&) = delete;
+  LiveSharedEffectWorld& operator=(LiveSharedEffectWorld&&) = delete;
+  decltype(VS::Content::legacyEtmSectorCounts) sectors =
+      VS::Content::legacyEtmSectorCounts;
+  decltype(VS::Content::legacyEtmDiscOffsets) offsets =
+      VS::Content::legacyEtmDiscOffsets;
+  VS::Content::DataStore::ScopedOverride store;
+  std::vector<std::byte> arena = std::vector<std::byte>(65536);
+  VS::Core::Memory::ScopedLiveGameHeap heap{arena};
+  LiveNativeWorld world;
+
+  ~LiveSharedEffectWorld() {
+    VS::Content::ClearLiveActorAssetQueue();
+    VS::Content::legacyEtmSectorCounts = sectors;
+    VS::Content::legacyEtmDiscOffsets = offsets;
+  }
+
+  void Stage(const std::filesystem::path& root) {
+    REQUIRE(VS::Content::DataStore::OpenShared(root).has_value());
+    const auto* data = VS::Content::DataStore::Get();
+    if (data == nullptr) throw std::logic_error("missing shared-effect data");
+    const auto* entry = data->Find("OBJ/E001.ETM");
+    if (entry == nullptr) throw std::logic_error("missing E001 effect texture");
+    REQUIRE(std::in_range<std::uint8_t>(entry->SectorCount()));
+    REQUIRE(entry->lba >= 104351);
+    REQUIRE(std::in_range<std::uint16_t>(entry->lba - 104351));
+    VS::Content::legacyEtmSectorCounts[1] =
+        static_cast<std::uint8_t>(entry->SectorCount());
+    VS::Content::legacyEtmDiscOffsets[1] =
+        static_cast<std::uint16_t>(entry->lba - 104351);
+    VS::Actors::sharedSequenceBankTexturePages[0] = 0;
+    VS::Render::LiveTexturePages()[25] = {};
+    REQUIRE(VS::Content::QueueLiveActorAsset(
+                {.kind = static_cast<std::uint8_t>(
+                     VS::Content::ActorAssetKind::kSequenceLoad),
+                 .target_slot = 1,
+                 .model_id = 1,
+                 .native_animation_set = LiveNativeSharedSet(1),
+                 .sub_kind = 2,
+                 .texture_slot = 25}) == 0);
+    VS::Content::UpdateLiveActorAssetQueue();
+    VS::Content::UpdateLiveActorAssetQueue();
+  }
+
+  void Retire() {
+    CHECK(VS::Actors::sharedSequenceBankTexturePages[0] == 25);
+    CHECK(VS::Actors::UnloadLiveSharedSequence(1) == 0);
+  }
+};
+}  // namespace
+
+TEST_CASE("Live shared effect reads clean up cancellation and changed actors",
+          "[native-shared-effects-live][extract]") {
+  const auto models = VS::test_support::ExtractedModels();
+  if (!models) {
+    SKIP("extracted character models are unavailable");
+    return;
+  }
+  const auto finish =
+      GENERATE(SharedEffectFinish::kCancel, SharedEffectFinish::kActorChanged,
+               SharedEffectFinish::kPublish);
+  LiveSharedEffectWorld fixture;
+  fixture.Stage(models->parent_path().parent_path());
+  const auto* buffer = VS::Content::legacyEtmFileBuffer;
+  REQUIRE(VS::Core::Memory::LivePayloadCapacity(buffer).has_value());
+  CHECK(VS::Actors::sharedSequenceBankTexturePages[0] == 0);
+  if (finish == SharedEffectFinish::kCancel) {
+    CHECK(VS::Content::ClearLiveActorAssetQueue());
+  } else {
+    if (finish == SharedEffectFinish::kActorChanged) {
+      fixture.world.actor.instance.bone_count = 2;
+    }
+    VS::Content::UpdateLiveActorAssetQueue();
+  }
+  CHECK_FALSE(VS::Core::Memory::LivePayloadCapacity(buffer).has_value());
+  CHECK((VS::Actors::LiveNativeAnimation(fixture.world.actor) != nullptr) ==
+        (finish == SharedEffectFinish::kPublish));
+  if (finish == SharedEffectFinish::kPublish) {
+    fixture.Retire();
+  }
+  CHECK(VS::Actors::sharedSequenceBankTexturePages[0] == 0);
+}
+
+TEST_CASE("Native shared retirement preserves displaced vertices on refusal",
+          "[native-shared-set][native-sequence-live][shared-set-lifecycle]") {
+  LiveNativeWorld world;
+  DisplaceSharedActor(world);
+  const auto selected = world.State().pose.bank;
+  const bool busy_texture = GENERATE(false, true);
+  if (busy_texture) {
+    VS::Actors::sharedSequenceBankTexturePages[0] = 25;
+    VS::Render::LiveTexturePages()[25] = {};
+  } else {
+    world.State().pose.clip = 99;
+  }
+  CHECK(VS::Actors::UnloadLiveSharedSequence(1) < 0);
+  CHECK(world.VertexX() == 12);
+  CHECK(world.State().pose.bank == selected);
+  VS::Actors::sharedSequenceBankTexturePages[0] = 0;
+  world.State().pose.clip = 0;
+  CHECK(VS::Actors::UnloadLiveSharedSequence(1) == 0);
+  CHECK(world.VertexX() == 10);
+  CHECK_FALSE(world.State().pose.bank);
+}
 
 TEST_CASE("Native material banks stage and play without a work buffer",
           "[sequence][native-material-sequence][asset-ownership]") {

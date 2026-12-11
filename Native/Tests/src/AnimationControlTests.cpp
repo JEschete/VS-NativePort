@@ -207,6 +207,7 @@ class FakeAnimationHost final : public actors::AnimationControlHost {
     Record("release", bank);
     return release_status;
   }
+  bool CanReleaseSharedSequence(int) override { return release_status >= 0; }
   void ReleaseSequenceEffectTextures(int bank) override {
     Record("release textures", bank);
   }
@@ -377,6 +378,20 @@ TEST_CASE("Shared bank retirement refuses invalid banks and failed restarts",
   host.restart_status = -1;
   CHECK(actors::UnloadSharedSequence(host, kBank) == -1);
   CHECK(host.calls == Calls{"can unwind 3", "restart events 3"});
+}
+
+TEST_CASE("Busy shared texture retirement leaves selected poses untouched",
+          "[actors-animation-control][shared-set-lifecycle]") {
+  FakeAnimationHost host;
+  const auto& actor = PosedFromBank(host, kActor);
+  const auto before = actor;
+  host.release_status = VS::Content::kAssetBusy;
+  CHECK(actors::UnloadSharedSequence(host, kBank) == VS::Content::kAssetBusy);
+  CHECK(actor == before);
+  CHECK(host.calls == Calls{"can unwind 3"});
+  host.release_status = 0;
+  CHECK(actors::UnloadSharedSequence(host, kBank) == 0);
+  CheckRetired(actor);
 }
 
 TEST_CASE("Shared bank selection resets textures only for actors losing a row",

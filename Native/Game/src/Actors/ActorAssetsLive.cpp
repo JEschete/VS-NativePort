@@ -49,6 +49,7 @@
 #include "Audio/SeqRecordsLive.hpp"
 #include "Audio/SfxLive.hpp"
 #include "Content/ActorAssets.hpp"
+#include "Content/AnimationSet.hpp"
 #include "Content/CdDrive.hpp"
 #include "Content/CdDriveLive.hpp"
 #include "Content/ConversionManifest.hpp"
@@ -349,9 +350,8 @@ struct ConvertedRead {
   std::string_view what;
 };
 
-// Native (#205, #206): a sequence read naming an extracted OBJ\*.SEQ bank
-// loads from its owner's converted model, and one naming an OBJ\E*.ESQ shared
-// set from its animation-set JSON. Other sequence reads still read the disc.
+// Compatibility SEQ reads use the converted owner. Shared sets are resolved
+// as typed definitions before entering the file stream.
 std::optional<ConvertedRead> ConvertedSequenceRead(DiscFileExtent file) {
   const DataStore* const store = DataStore::Get();
   if (store == nullptr || file.sector <= 0) return std::nullopt;
@@ -361,10 +361,6 @@ std::optional<ConvertedRead> ConvertedSequenceRead(DiscFileExtent file) {
   if (entry->path.ends_with(kSeqExtension)) {
     return ConvertedRead{.load = LoadConvertedSequence,
                          .what = "animation bank"};
-  }
-  if (entry->path.ends_with(kEsqExtension)) {
-    return ConvertedRead{.load = LoadConvertedAnimationSet,
-                         .what = "animation set"};
   }
   return std::nullopt;
 }
@@ -929,6 +925,8 @@ struct LiveAssetResources {
   std::vector<std::weak_ptr<const ActorSequenceResource>> sequences;
   std::vector<SequenceResourceKey> sequence_keys;
   std::shared_ptr<const SeqBank> material_sequence;
+  std::array<std::shared_ptr<const AnimationSetDocument>, kSharedSequenceBanks>
+      shared_sets;
   // Destroyed first: late external references cannot release a new session's
   // texture slots, or touch module storage during process teardown.
   std::shared_ptr<const AssetResourceEpoch> epoch =
@@ -1243,6 +1241,45 @@ bool ResolveNativeMaterialSequenceRequest(ActorAssetHost& host,
   return true;
 }
 
+bool ResolveNativeSharedSetRequest(ActorAssetHost& host,
+                                   ActorAssetRequest& request) {
+  constexpr std::uint8_t kCommonBankSequence = 1;
+  constexpr std::uint8_t kEffectBankSequence = 2;
+  if (request.kind !=
+          static_cast<std::uint8_t>(ActorAssetKind::kSequenceLoad) ||
+      request.native_animation_set ||
+      (request.sub_kind != kCommonBankSequence &&
+       request.sub_kind != kEffectBankSequence)) {
+    return true;
+  }
+  const auto file = ResolveSharedAnimationSetSource(host, request);
+  if (!file) return false;
+  const auto* store = DataStore::Get();
+  if (store == nullptr) {
+    host.Refuse("native shared set without data store", request.model_id);
+    return false;
+  }
+  const auto source = FindConvertedSource(
+      *store, {.lba = static_cast<std::uint32_t>(file->sector),
+               .rounded_size = static_cast<std::uint64_t>(file->bytes),
+               .extension = kEsqExtension,
+               .converter = kEsqAnimationSetConverterName});
+  if (!source) {
+    Core::LogError("content", "shared set {}: {}", request.model_id,
+                   source.error());
+    return false;
+  }
+  auto definition = LoadAnimationSetDefinition(*store, source->conversion->id);
+  if (!definition) {
+    Core::LogError("content", "shared set {}: {}", source->conversion->id,
+                   definition.error());
+    return false;
+  }
+  request.native_animation_set = *std::move(definition);
+  request.data = AssetAddress::kNone;
+  return true;
+}
+
 class LiveActorAssetHost final : public ActorAssetHost {
  public:
   LiveActorAssetHost() = default;
@@ -1301,6 +1338,14 @@ class LiveActorAssetHost final : public ActorAssetHost {
     requestStates[slot] = {};
     if (slot == 0) PublishRequestSnapshot({});
   }
+  bool PrepareQueueClear() override {
+    const auto& request = requestStates[0].request;
+    if (!request || (!request->native_animation_set &&
+                     !IsOwnableActorAssetRequest(*request))) {
+      return true;
+    }
+    return AbandonHeadRequest(static_cast<ActorAssetKind>(request->kind));
+  }
   int ProcessHeadRequest(ActorAssetKind kind) override {
     LegacyActorAssetRequest& head = legacyActorAssetRequests[0];
     auto& input = requestStates[0].request;
@@ -1321,7 +1366,7 @@ class LiveActorAssetHost final : public ActorAssetHost {
         requestStates[0].native_model_record == nullptr) {
       requestStates[0].native_model_record = ActorAt(request.target_slot);
     }
-    if (IsOwnableActorAssetRequest(request) &&
+    if ((IsOwnableActorAssetRequest(request) || request.native_animation_set) &&
         std::ranges::any_of(requestStates[0].reads, ReadFailed)) {
       CountRefusal("asset file read failed or was replaced", request.kind);
       return AbandonHeadRequest(kind) ? kAssetRefused : kAssetPending;
@@ -1350,11 +1395,16 @@ class LiveActorAssetHost final : public ActorAssetHost {
     int result = ResolveNativeWeaponRequest(request) &&
                          ResolveNativeActorRequest(*this, request) &&
                          ResolveNativeBodySequenceRequest(*this, request) &&
-                         ResolveNativeMaterialSequenceRequest(*this, request)
+                         ResolveNativeMaterialSequenceRequest(*this, request) &&
+                         ResolveNativeSharedSetRequest(*this, request)
                      ? RunLoader(*this, state, request, kind)
                      : kAssetRefused;
     if (result == kAssetDone && !RetainLoadedResource(request)) {
       result = kAssetRefused;
+    }
+    if (result == kAssetRefused && request.native_animation_set &&
+        !AbandonHeadRequest(kind)) {
+      result = kAssetPending;
     }
     ReleaseIdleActorAssetCursors(state);
     PublishRequestSnapshot(requestStates[0]);
@@ -1487,6 +1537,12 @@ class LiveActorAssetHost final : public ActorAssetHost {
   }
   int RetireTexturePages(std::uint32_t first, std::uint32_t count) override {
     return Render::RetireLiveTexturePageRange(first, count, kLoaderPageOwner);
+  }
+  bool CanRetireTexturePages(std::uint32_t first,
+                             std::uint32_t count) const override {
+    return Render::CheckTexturePageRetirement(
+               Render::LiveTexturePages(), {.first = first, .count = count},
+               kLoaderPageOwner) == Render::TexturePageResult::kDone;
   }
   void UploadImage(const VramRect& rect,
                    std::span<const std::byte> pixels) override {
@@ -1704,6 +1760,9 @@ class LiveActorAssetHost final : public ActorAssetHost {
     LoadInstance(actor->instance, record);
     LoadActorFields(*actor, record);
     LoadActorTables(*actor, record);
+    if (const auto* animation = Actors::LiveNativeAnimation(*actor)) {
+      record.native_shared_sequences = animation->shared_banks;
+    }
     return record;
   }
   void StoreActor(int slot, const ActorAssetRecord& record) override {
@@ -1715,6 +1774,20 @@ class LiveActorAssetHost final : public ActorAssetHost {
     StoreInstance(record, actor->instance);
     StoreActorFields(record, *actor);
     StoreActorTables(record, *actor);
+    if (ActorAt(slot) != actor) return;
+    auto& binding = Resources().actors[slot];
+    const bool shared =
+        std::ranges::any_of(record.native_shared_sequences,
+                            [](const auto& bank) { return bank != nullptr; });
+    if (shared) {
+      if (binding.record != actor) binding = {.record = actor};
+      if (!binding.animation) {
+        binding.animation = std::make_unique<Actors::NativeAnimationInstance>();
+      }
+    }
+    if (binding.record == actor && binding.animation) {
+      binding.animation->shared_banks = record.native_shared_sequences;
+    }
   }
   ActorModelResourceRef FindActorResource(int model) const override {
     for (const auto& entry : std::views::reverse(Resources().models)) {
@@ -1995,6 +2068,7 @@ class LiveActorAssetHost final : public ActorAssetHost {
       return {};
     }
     SharedSequenceBank value;
+    value.native_definition = Resources().shared_sets[bank];
     value.data = Address(VS::Actors::sharedSequenceData[bank]);
     for (std::size_t i = 0; i < kSharedSequenceEntries; ++i) {
       value.animation_ids[i] = VS::Actors::sharedSequenceAnimationIds[bank][i];
@@ -2009,6 +2083,7 @@ class LiveActorAssetHost final : public ActorAssetHost {
       CountRefusal("sequence bank write", bank);
       return;
     }
+    Resources().shared_sets[bank] = value.native_definition;
     VS::Actors::sharedSequenceData[bank] = Pointer(value.data);
     for (std::size_t i = 0; i < kSharedSequenceEntries; ++i) {
       VS::Actors::sharedSequenceAnimationIds[bank][i] = value.animation_ids[i];
@@ -2499,11 +2574,20 @@ bool LiveActorAssetHost::AbandonHeadRequest(ActorAssetKind kind) {
   const ActorAssetRequest request = requestStates[0].request.value_or(
       LoadRequest(legacyActorAssetRequests[0]));
   if (request.kind != static_cast<std::uint8_t>(kind) ||
-      !IsOwnableActorAssetRequest(request)) {
+      (!IsOwnableActorAssetRequest(request) && !request.native_animation_set)) {
     CountRefusal("unsupported asset head cancellation", request.kind);
     return false;
   }
   ActorAssetLoadState& state = requestStates[0].loader;
+  if (request.native_animation_set &&
+      state.effect_texture_file != AssetAddress::kNone) {
+    if (!CancelFileRead(state.effect_texture_file,
+                        ReadState(AssetFileStream::kEffectTexture),
+                        "cancelled shared texture outside its allocation")) {
+      return false;
+    }
+    state.effect_texture_file = AssetAddress::kNone;
+  }
   if (kind == ActorAssetKind::kActorModelLoad && !CancelModelFile(state)) {
     return false;
   }
@@ -2685,6 +2769,7 @@ void ResetLiveActorAssetResources() {
   resources.sequences.clear();
   resources.sequence_keys.clear();
   resources.material_sequence.reset();
+  resources.shared_sets = {};
   resources.epoch = std::make_shared<const AssetResourceEpoch>();
 }
 
@@ -2742,9 +2827,9 @@ bool CancelLiveActorAssetRequests(ActorAssetOwner owner) {
   return CancelActorAssetRequests(host, owner);
 }
 
-void ClearLiveActorAssetQueue() {
+bool ClearLiveActorAssetQueue() {
   LiveActorAssetHost host;
-  ClearActorAssetQueue(host);
+  return ClearActorAssetQueue(host);
 }
 
 void OffsetLiveModelTextureCoordinates(void* polygons, int count, int colored,
@@ -2812,6 +2897,11 @@ void DiscardLiveWeaponModel(int slot, Actors::WeaponModel* expected) {
   }
   LiveActorAssetHost host(slot, expected);
   DiscardWeaponRecord(host, slot);
+}
+
+bool CanReleaseLiveSequenceEffectTexture(int bank) {
+  const LiveActorAssetHost host;
+  return CanReleaseSequenceEffectTexture(host, bank);
 }
 
 int ReleaseLiveSequenceEffectTexture(int bank) {
@@ -2944,6 +3034,7 @@ bool BindLiveNativeSequence(int slot, Content::ActorSequenceKind kind,
       break;
     case Content::ActorSequenceKind::kSpecial:
       actor->shared_sequences[kSpecialSharedSlot] = nullptr;
+      binding.animation->shared_banks[kSpecialSharedSlot].reset();
       break;
   }
   return true;

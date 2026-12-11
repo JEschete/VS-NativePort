@@ -20,6 +20,7 @@
 #include "Content/ActorAssetResources.hpp"
 #include "Content/ActorAssets.hpp"
 #include "Content/ActorAssetsLive.hpp"
+#include "Content/AnimationSet.hpp"
 #include "Content/ConvertedModels.hpp"
 #include "Content/ConvertedZones.hpp"
 #include "Content/ZndFile.hpp"
@@ -192,6 +193,15 @@ class FakeAssetHost final : public Content::ActorAssetHost {
     if (!abandon_head) return false;
     Content::AbandonActorAssetLoad(*this, load_state, requests.at(0));
     return true;
+  }
+  bool PrepareQueueClear() override {
+    const auto& request = requests[0];
+    return (!request.native_animation_set &&
+            !Content::IsOwnableActorAssetRequest(request)) ||
+           AbandonHeadRequest(static_cast<ActorAssetKind>(request.kind));
+  }
+  bool CanRetireTexturePages(std::uint32_t, std::uint32_t) const override {
+    return retire_result != 0;
   }
 
   AssetAddress AllocateHigh(std::size_t bytes) override {
@@ -1391,7 +1401,7 @@ TEST_CASE("Clearing the asset queue cancels every owned request",
   CHECK(std::ranges::all_of(host.requests, [](const ActorAssetRequest& slot) {
     return slot.kind == 0;
   }));
-  CHECK(host.abandoned.empty());
+  CHECK(host.abandoned == std::vector{ActorAssetKind::kWeaponModelParse});
   CHECK(Outcome(host, head) == Content::ActorAssetOutcome::kCancelled);
   CHECK(Outcome(host, tail) == Content::ActorAssetOutcome::kCancelled);
 }
@@ -3269,6 +3279,103 @@ TEST_CASE("Shared sequence binding prefers the kind's id and marks no row",
   CHECK(actor == before);
 }
 
+std::shared_ptr<Content::AnimationSetDocument> NativeSharedSet() {
+  auto set = std::make_shared<Content::AnimationSetDocument>();
+  set->file.entries = {{.selector = 7,
+                        .texture_row = std::nullopt,
+                        .animation = {.bones = 1, .bank = {}}},
+                       {.selector = 4,
+                        .texture_row = 17,
+                        .animation = {.bones = 1, .bank = {}}}};
+  return set;
+}
+
+ActorAssetRequest NativeSharedEffectRequest(FakeAssetHost& host) {
+  AddEffectTextureFile(host);
+  auto request = EffectTextureRequest();
+  request.kind = static_cast<std::uint8_t>(ActorAssetKind::kSequenceLoad);
+  request.sub_kind = 2;
+  request.native_animation_set = NativeSharedSet();
+  return request;
+}
+
+void StageNativeSharedSet(FakeAssetHost& host, ActorAssetLoadState& state,
+                          ActorAssetRequest& request) {
+  REQUIRE(Content::UpdateActorSequenceLoad(host, state, request) ==
+          kAssetPending);
+  REQUIRE(Content::UpdateActorSequenceLoad(host, state, request) ==
+          kAssetPending);
+}
+
+TEST_CASE("Native shared animation and texture selectors search independently",
+          "[actor-assets][native-shared-set][esq]") {
+  const auto definition = NativeSharedSet();
+  const SharedSequenceBank bank{.native_definition = definition};
+  const std::array<std::uint8_t, 8> ids_by_kind{0, 0, 0, 7, 7, 0, 0, 0};
+  ActorAssetRecord actor = ActorWithModel(4);
+  actor.bone_count = 1;
+  REQUIRE(Content::BindSharedActorSequence(bank, 2, ids_by_kind, actor));
+  CHECK(actor.native_shared_sequences[2].get() ==
+        &definition->file.entries.front().animation.bank);
+  CHECK(actor.shared_sequences[2] == AssetAddress::kNone);
+  CHECK(actor.texture_row_offsets[2] == 17);
+  actor.model_id = 3;
+  REQUIRE(Content::BindSharedActorSequence(bank, 2, ids_by_kind, actor));
+  CHECK(actor.native_shared_sequences[2].get() ==
+        &definition->file.entries.front().animation.bank);
+  CHECK(actor.texture_row_offsets[2] == 0xFF);
+}
+
+TEST_CASE("Native shared publication validates every actor before binding any",
+          "[actor-assets][native-shared-set][esq]") {
+  const auto owner = std::make_unique<FakeAssetHost>();
+  auto& host = *owner;
+  auto actor = ActorWithModel(4);
+  actor.bone_count = 1;
+  host.actors[1] = actor;
+  actor.bone_count = 2;
+  host.actors[4] = actor;
+  const auto before = host.actors;
+  ActorAssetLoadState state;
+  auto request = Request(ActorAssetKind::kSequenceLoad, 2, 0);
+  request.sub_kind = 1;
+  request.native_animation_set = NativeSharedSet();
+  CHECK(Content::UpdateActorSequenceLoad(host, state, request) ==
+        kAssetPending);
+  CHECK_FALSE(host.banks[1].native_definition);
+  CHECK(Content::UpdateActorSequenceLoad(host, state, request) ==
+        kAssetRefused);
+  CHECK(host.actors == before);
+  CHECK_FALSE(host.banks[1].native_definition);
+  CHECK(host.reads.empty());
+}
+
+TEST_CASE("Native shared requests refuse conflicting sources and special slots",
+          "[actor-assets][native-shared-set][esq]") {
+  const auto owner = std::make_unique<FakeAssetHost>();
+  auto& host = *owner;
+  auto request = Request(ActorAssetKind::kSequenceLoad, 1, 0);
+  request.sub_kind = 1;
+  request.native_animation_set = NativeSharedSet();
+  SECTION("body source") {
+    request.native_model = std::make_shared<Content::ShpModelDocument>();
+  }
+  SECTION("private bank source") {
+    request.native_sequence = std::make_shared<Content::SeqFile>();
+  }
+  SECTION("legacy source") { request.data = host.AddBlock(16); }
+  SECTION("actor-local special slot") { request.target_slot = 4; }
+  SECTION("wrong request kind") {
+    request.kind = static_cast<std::uint8_t>(ActorAssetKind::kActorModelLoad);
+  }
+  ActorAssetLoadState state;
+  CHECK(Content::UpdateActorSequenceLoad(host, state, request) ==
+        kAssetRefused);
+  CHECK_FALSE(host.banks[0].native_definition);
+  CHECK(host.reads.empty());
+  CHECK(host.low_blocks.empty());
+}
+
 TEST_CASE("Battle sequence releases free only sequences no peer shares",
           "[content-slice][content][actor-assets]") {
   const auto owner = std::make_unique<FakeAssetHost>();
@@ -3281,6 +3388,117 @@ TEST_CASE("Battle sequence releases free only sequences no peer shares",
   CHECK(released.battle_sequence == AssetAddress::kNone);
   CHECK(released.sequence_model_id == 0);
   CHECK(released.common_animation_count == 0);
+}
+
+TEST_CASE("Busy shared retirement preserves native actor bindings",
+          "[actor-assets][native-shared-set][shared-set-lifecycle]") {
+  const auto owner = std::make_unique<FakeAssetHost>();
+  auto& host = *owner;
+  host.banks[2].native_definition = NativeSharedSet();
+  auto actor = ActorWithModel(4);
+  actor.bone_count = 1;
+  REQUIRE(Content::BindSharedActorSequence(
+      host.banks[2], 2, host.SharedSequenceIdsByKind(), actor));
+  host.actors[0] = actor;
+  host.bank_pages[2] = 9;
+  host.retire_result = 0;
+  CHECK(Content::ReleaseActorSequence(host, 3, 2) == kAssetBusy);
+  CHECK(host.actors[0] == actor);
+  CHECK(host.banks[2].native_definition);
+  CHECK(host.bank_pages[2] == 9);
+  CHECK(host.texture_frame_resets.empty());
+}
+
+TEST_CASE("Malformed effect textures cannot publish native shared sets",
+          "[actor-assets][native-shared-set][shared-set-lifecycle]") {
+  const auto owner = std::make_unique<FakeAssetHost>();
+  auto& host = *owner;
+  AddEffectTextureFile(host);
+  std::vector<std::byte> malformed(kSectorBytes);
+  Put16(malformed, 2, 32768);
+  host.AddDiscFile(kEtmSector, std::move(malformed));
+  auto request = EffectTextureRequest();
+  request.kind = static_cast<std::uint8_t>(ActorAssetKind::kSequenceLoad);
+  request.sub_kind = 2;
+  request.native_animation_set = NativeSharedSet();
+  ActorAssetLoadState state;
+  int result = kAssetPending;
+  for (int step = 0; step < 3 && result == kAssetPending; ++step) {
+    result = Content::UpdateActorSequenceLoad(host, state, request);
+  }
+  CHECK(result == kAssetRefused);
+  CHECK_FALSE(host.banks[1].native_definition);
+  CHECK(host.bank_pages[1] == 0);
+  CHECK(host.images.empty());
+  CHECK(host.high_frees == host.high_blocks);
+}
+
+TEST_CASE("Clearing a shared set during its effect read releases staging",
+          "[actor-assets][native-shared-set][shared-set-lifecycle]") {
+  const auto owner = std::make_unique<FakeAssetHost>();
+  auto& host = *owner;
+  auto request = NativeSharedEffectRequest(host);
+  host.read_finished = false;
+  REQUIRE(Content::QueueActorAssetRequest(host, request) == 0);
+  StageNativeSharedSet(host, host.load_state, host.requests[0]);
+  REQUIRE(host.high_blocks.size() == 1);
+  host.abandon_head = false;
+  CHECK_FALSE(Content::ClearActorAssetQueue(host));
+  CHECK(host.requests[0] == request);
+  host.abandon_head = true;
+  CHECK(Content::ClearActorAssetQueue(host));
+  CHECK(host.high_frees == host.high_blocks);
+  CHECK(host.load_state.effect_texture_file == AssetAddress::kNone);
+  CHECK_FALSE(host.banks[1].native_definition);
+}
+
+TEST_CASE("Shared effect staging acquires its page only on publication",
+          "[actor-assets][native-shared-set][shared-set-lifecycle]") {
+  const auto owner = std::make_unique<FakeAssetHost>();
+  auto& host = *owner;
+  auto request = NativeSharedEffectRequest(host);
+  ActorAssetLoadState state;
+  StageNativeSharedSet(host, state, request);
+  CHECK(host.reserved_pages.empty());
+  CHECK(host.images.empty());
+  const bool cancel = GENERATE(false, true);
+  if (cancel) {
+    Content::AbandonActorAssetLoad(host, state, request);
+    CHECK_FALSE(host.banks[1].native_definition);
+  } else {
+    CHECK(Content::UpdateActorSequenceLoad(host, state, request) == kAssetDone);
+    CHECK(host.banks[1].native_definition == request.native_animation_set);
+    CHECK(host.images.size() == 1);
+    CHECK(host.bank_pages[1] == request.texture_slot);
+  }
+  CHECK(host.high_frees == host.high_blocks);
+}
+
+TEST_CASE("Later actor initialization checks published shared skeletons",
+          "[actor-assets][native-shared-set][shared-set-lifecycle]") {
+  const auto owner = std::make_unique<FakeAssetHost>();
+  auto& host = *owner;
+  AddShpFile(host, 0);
+  auto definition =
+      std::make_shared<Content::AnimationSetDocument>(*NativeSharedSet());
+  auto& entry = definition->file.entries[1];
+  entry.selector = kShpModel;
+  const bool compatible = GENERATE(false, true);
+  entry.animation.bones = compatible ? 0 : 1;
+  host.banks[0].native_definition = definition;
+  ActorAssetLoadState state;
+  auto request = ShpRequest(host, 3);
+  const int result = LoadActorModel(host, state, request);
+  CHECK(result == (compatible ? kAssetDone : kAssetRefused));
+  if (compatible) {
+    CHECK(Required(host.actors[3]).native_shared_sequences[0].get() ==
+          &entry.animation.bank);
+    CHECK(Required(host.actors[3]).shared_sequences[0] == AssetAddress::kNone);
+  } else {
+    CHECK_FALSE(host.actors[3]);
+    CHECK(host.low_frees == host.low_blocks);
+  }
+  CHECK(host.high_frees == host.high_blocks);
 }
 
 TEST_CASE("Battle sequence releases keep a sequence a peer shares",
@@ -3358,7 +3576,7 @@ TEST_CASE(
   host.retire_result = 0;
   CHECK(Content::ReleaseActorSequence(host, 3, 2) == kAssetBusy);
   CHECK(host.banks[2].data != AssetAddress::kNone);
-  CHECK(host.texture_frame_resets == std::vector{2});
+  CHECK(host.texture_frame_resets.empty());
   CHECK(Content::ReleaseActorSequence(host, 0, 1) == -1);
   CHECK(host.refusals == std::vector<std::string>{"shared sequence bank"});
 }

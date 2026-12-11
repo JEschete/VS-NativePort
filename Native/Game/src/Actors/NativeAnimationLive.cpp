@@ -35,6 +35,9 @@ std::shared_ptr<const Content::SeqBank> NativeBank(
       kind = ActorSequenceKind::kBattle;
       break;
     case AnimationBank::kShared:
+      if (const auto& shared = instance->shared_banks.at(entry.shared_slot)) {
+        return shared;
+      }
       if (entry.shared_slot != kSpecialSharedSlot) return {};
       kind = ActorSequenceKind::kSpecial;
       break;

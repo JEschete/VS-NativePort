@@ -82,22 +82,32 @@ std::expected<TexturePageRange, TexturePageResult> ReserveImageTexturePages(
   return std::unexpected(TexturePageResult::kOccupied);
 }
 
-TexturePageResult RetireTexturePages(TexturePageTable& pages,
-                                     TexturePageRange range, int owner) {
+TexturePageResult CheckTexturePageRetirement(const TexturePageTable& pages,
+                                             TexturePageRange range,
+                                             int owner) {
   if (!InLendableRange(range)) {
     return TexturePageResult::kOutOfRange;
   }
   if (!IsValidOwner(owner)) {
     return TexturePageResult::kInvalidOwner;
   }
-  const std::span<TexturePage> lent = PagesOf(pages, range);
+  const auto lent =
+      std::span<const TexturePage>(pages).subspan(range.first, range.count);
   const TexturePage held{.state = TexturePageState::kOwned,
                          .owner = static_cast<std::uint8_t>(owner)};
   if (!std::ranges::all_of(
           lent, [&held](const TexturePage& page) { return page == held; })) {
     return TexturePageResult::kOwnerMismatch;
   }
-  std::ranges::fill(lent, TexturePage{.state = TexturePageState::kRetiring});
+  return TexturePageResult::kDone;
+}
+
+TexturePageResult RetireTexturePages(TexturePageTable& pages,
+                                     TexturePageRange range, int owner) {
+  const auto result = CheckTexturePageRetirement(pages, range, owner);
+  if (result != TexturePageResult::kDone) return result;
+  std::ranges::fill(PagesOf(pages, range),
+                    TexturePage{.state = TexturePageState::kRetiring});
   return TexturePageResult::kDone;
 }
 }  // namespace VS::Render

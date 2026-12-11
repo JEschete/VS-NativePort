@@ -75,4 +75,6 @@ ReserveImageTexturePages(TexturePageTable& pages, TexturePageRange preferred,
 // owner holds every page of it; nothing changes otherwise.
 TexturePageResult RetireTexturePages(TexturePageTable& pages,
                                      TexturePageRange range, int owner);
+[[nodiscard]] TexturePageResult CheckTexturePageRetirement(
+    const TexturePageTable& pages, TexturePageRange range, int owner);
 }  // namespace VS::Render

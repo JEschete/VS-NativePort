@@ -674,6 +674,30 @@ LoadActorArchetypeDefinition(const DataStore& store, std::string_view id) {
   return ActorModelResourceScope(store).Archetype(id);
 }
 
+std::expected<std::shared_ptr<const AnimationSetDocument>, std::string>
+LoadAnimationSetDefinition(const DataStore& store, std::string_view id) {
+  auto source = FindNamedSource(
+      store, id,
+      {.extension = kEsqExtension, .converter = kEsqAnimationSetConverterName},
+      kEsqAnimationSetConverterVersion);
+  if (!source) return std::unexpected(source.error());
+  auto json = JsonFileOf(*source, "animation set");
+  if (!json) return std::unexpected(json.error());
+  auto parsed = ReadJsonFile(store, *json, source->entry->path);
+  if (!parsed) return std::unexpected(parsed.error());
+  auto document = AnimationSetOf(*parsed, *json);
+  if (!document) return std::unexpected(document.error());
+  if (document->source != source->conversion->source ||
+      document->source_sha256 != source->conversion->source_sha256) {
+    return std::unexpected(std::format(
+        "{} does not match its conversion manifest", source->entry->path));
+  }
+  if (auto valid = ValidateAnimationSetDefinition(*document); !valid) {
+    return std::unexpected(std::format("{}.{}", *json, valid.error()));
+  }
+  return std::make_shared<const AnimationSetDocument>(std::move(*document));
+}
+
 std::expected<std::shared_ptr<const ShpModelDocument>, std::string>
 LoadCharacterTextureDefinition(const DataStore& store,
                                const ShpModelDocument& model) {
@@ -814,19 +838,11 @@ std::expected<std::vector<std::byte>, std::string> LoadConvertedAnimationSet(
                                   .extension = kEsqExtension,
                                   .converter = kEsqAnimationSetConverterName});
   if (!set) return std::unexpected(set.error());
-  const std::string& path = set->entry->path;
   auto json = JsonFileOf(*set, "animation set");
   if (!json) return std::unexpected(json.error());
-  auto parsed = ReadJsonFile(store, *json, path);
-  if (!parsed) return std::unexpected(parsed.error());
-  auto document = AnimationSetOf(*parsed, *json);
+  auto document = LoadAnimationSetDefinition(store, set->conversion->id);
   if (!document) return std::unexpected(document.error());
-  if (document->source != set->conversion->source ||
-      document->source_sha256 != set->conversion->source_sha256) {
-    return std::unexpected(
-        std::format("{} does not match its conversion manifest", path));
-  }
-  auto bytes = EncodeEsqFile(document->file, read.event_lengths);
+  auto bytes = EncodeEsqFile((*document)->file, read.event_lengths);
   if (!bytes) {
     return std::unexpected(std::format("{}: {}", *json, bytes.error()));
   }

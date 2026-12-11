@@ -47,4 +47,7 @@ struct AnimationSetDocument {
 [[nodiscard]] std::expected<AnimationSetDocument, std::string> AnimationSetOf(
     const JsonDocument& json, std::string_view where);
 
+[[nodiscard]] std::expected<void, std::string> ValidateAnimationSetDefinition(
+    const AnimationSetDocument& document);
+
 }  // namespace VS::Content

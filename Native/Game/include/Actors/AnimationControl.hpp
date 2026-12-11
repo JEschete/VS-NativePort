@@ -48,6 +48,7 @@ struct SoundEffectSlot {
 };
 
 inline constexpr int kSharedSequenceBanks = 3;
+inline constexpr std::uint8_t kNoSelectedAnimation = 0xFF;
 inline constexpr int kBonePoseLocks = 2;
 
 // The actor-record fields the animation controls read and write; the fields
@@ -91,6 +92,8 @@ struct AnimationActor {
   std::array<std::uint8_t, kSharedSequenceBanks> texture_rows{};
   // read
   std::array<SequenceHandle, kSharedSequenceBanks> shared_sequences{};
+  std::array<std::shared_ptr<const Content::SeqBank>, kSharedSequenceBanks>
+      native_shared_sequences{};
   SoundEffectSlot sound_effect;
   SoundEffectSlot sound_effect_target;
   std::array<std::uint8_t, kBonePoseLocks> locked_bones{};
@@ -159,6 +162,7 @@ class AnimationControlHost {
       const Content::ActorAssetRequest& request) = 0;
   // Releases shared bank `bank`'s sequence; the release status.
   [[nodiscard]] virtual int ReleaseSharedSequence(int bank) = 0;
+  [[nodiscard]] virtual bool CanReleaseSharedSequence(int bank) = 0;
   virtual void ReleaseSequenceEffectTextures(int bank) = 0;
 
   virtual void BeginActorDeath(int id, int animate) = 0;

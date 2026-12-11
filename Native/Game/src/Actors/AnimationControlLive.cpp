@@ -115,6 +115,10 @@ AnimationActor LoadLiveAnimationActor(const VS::Actors::ActorRecord& live) {
   actor.animation_length = live.animation_length;
   if (const auto* native = LiveNativeAnimation(live)) {
     actor.native_bank = native->selected;
+    for (std::size_t bank = 0; bank < actor.native_shared_sequences.size();
+         ++bank) {
+      actor.native_shared_sequences[bank] = native->shared_banks[bank];
+    }
   }
   actor.queued_animation = live.queued_animation;
   actor.queued_blend_frames = live.queued_blend_frames;
@@ -170,6 +174,10 @@ void StoreLiveAnimationActor(const AnimationActor& actor,
   live.animation_length = actor.animation_length;
   if (auto* native = LiveNativeAnimation(live)) {
     native->selected = actor.native_bank;
+    if (!actor.native_bank && actor.animation_set == kNoSelectedAnimation) {
+      native->pose = {};
+      native->blend_pose = {};
+    }
   }
   live.queued_animation = actor.queued_animation;
   live.queued_blend_frames = actor.queued_blend_frames;
@@ -372,6 +380,9 @@ class LiveAnimationHost final : public AnimationControlHost {
   int ReleaseSharedSequence(int bank) override {
     const Synced synced(registry_);
     return Content::ReleaseLiveActorSequence(bank, 1);
+  }
+  bool CanReleaseSharedSequence(int bank) override {
+    return Content::CanReleaseLiveSequenceEffectTexture(bank);
   }
   void ReleaseSequenceEffectTextures(int bank) override {
     const Synced synced(registry_);

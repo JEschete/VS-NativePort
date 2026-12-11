@@ -1823,6 +1823,123 @@ TEST_CASE("ESQ sets convert to JSON that loads as their bytes, edits included",
   CheckRefusedSetLoads(root);
 }
 
+TEST_CASE("Typed shared-set snapshots retain their inputs after editing",
+          "[content-models][esq][model-definitions]") {
+  const auto original = [] {
+    const ModelRoot root(SetSources(EncodedSet(SampleSet())), kSetFirstSector);
+    REQUIRE(root.Convert().animation_sets.converted == 1);
+    content::DataStore::ScopedOverride restore;
+    REQUIRE(content::DataStore::Open(root.Root()).has_value());
+    const auto& store = *content::DataStore::Get();
+    auto first = VS::test_support::Required(
+        content::LoadAnimationSetDefinition(store, "animation-set.obj.e001"));
+    EditSet(root, [](content::JsonDocument& json) {
+      json["entries"].back()["texture_row"] = kEditedRow;
+    });
+    const auto changed = VS::test_support::Required(
+        content::LoadAnimationSetDefinition(store, "animation-set.obj.e001"));
+    CHECK(changed != first);
+    CHECK(changed->file.entries.back().texture_row == kEditedRow);
+    return first;
+  }();
+  const auto expected = VS::test_support::Required(
+      content::DecodeEsqFile(EncodedSet(SampleSet()), {}));
+  CHECK(original->file == expected);
+}
+
+TEST_CASE("Typed shared sets do not need a legacy-sized entry table",
+          "[content-models][esq][model-definitions]") {
+  constexpr std::size_t kNativeEntries = 20;
+  const ModelRoot root(SetSources(EncodedSet(SampleSet())), kSetFirstSector);
+  REQUIRE(root.Convert().animation_sets.converted == 1);
+  EditSet(root, [](content::JsonDocument& json) {
+    const auto entry = json["entries"].front();
+    for (std::size_t index = json["entries"].size(); index < kNativeEntries;
+         ++index) {
+      auto added = entry;
+      added["selector"] = 0x100 + index;
+      json["entries"].push_back(std::move(added));
+    }
+  });
+  content::DataStore::ScopedOverride restore;
+  REQUIRE(content::DataStore::Open(root.Root()).has_value());
+  const auto loaded =
+      VS::test_support::Required(content::LoadAnimationSetDefinition(
+          *content::DataStore::Get(), "animation-set.obj.e001"));
+  CHECK(loaded->file.entries.size() == kNativeEntries);
+  CHECK(loaded->file.entries.back().selector == 0x100 + kNativeEntries - 1);
+  CHECK_FALSE(content::EncodeEsqFile(loaded->file, {}).has_value());
+}
+
+TEST_CASE("Typed shared-set loads refuse bad identities and authored banks",
+          "[content-models][esq][model-definitions]") {
+  const ModelRoot root(SetSources(EncodedSet(SampleSet())), kSetFirstSector);
+  REQUIRE(root.Convert().animation_sets.converted == 1);
+  content::DataStore::ScopedOverride restore;
+  REQUIRE(content::DataStore::Open(root.Root()).has_value());
+  const auto& store = *content::DataStore::Get();
+  std::string_view id = "animation-set.obj.e001";
+  std::string_view error;
+  SECTION("missing identity") {
+    id = "animation-set.missing";
+    error = "not a registered esq-json output";
+  }
+  SECTION("wrong producer") {
+    id = "model.obj.4f";
+    error = "not a registered esq-json output";
+  }
+  SECTION("missing clip is not unavailable provenance") {
+    EditSet(root, [](content::JsonDocument& json) {
+      json["entries"][0]["bank"]["map"][0] = 10;
+    });
+    error = "entries[0].bank: map entry 0 names missing clip 10";
+  }
+  SECTION("ambiguous selector") {
+    EditSet(root, [](content::JsonDocument& json) {
+      json["entries"].back()["selector"] = kBorrowerKind;
+    });
+    error = "repeats";
+  }
+  SECTION("authored source identity mismatch") {
+    EditSet(root, [](content::JsonDocument& json) {
+      json["source_sha256"] = std::string(64, 'b');
+    });
+    error = "does not match its conversion manifest";
+  }
+  const auto loaded = content::LoadAnimationSetDefinition(store, id);
+  REQUIRE_FALSE(loaded.has_value());
+  CHECK(loaded.error().contains(error));
+}
+
+TEST_CASE(
+    "Shared-set dependencies invalidate new loads without changing owners",
+    "[content-models][esq][model-definitions]") {
+  const auto sources = SetSources(EncodedSet(SampleSet()));
+  const ModelRoot root(sources, kSetFirstSector);
+  REQUIRE(root.Convert().animation_sets.converted == 1);
+  content::DataStore::ScopedOverride restore;
+  REQUIRE(content::DataStore::Open(root.Root()).has_value());
+  const auto& store = *content::DataStore::Get();
+  const auto original = VS::test_support::Required(
+      content::LoadAnimationSetDefinition(store, "animation-set.obj.e001"));
+  const auto& dependency = sources.at(1);
+  const auto path = root.Root() / "disc" / dependency.path;
+  const bool removed = GENERATE(false, true);
+  if (removed) {
+    REQUIRE(std::filesystem::remove(path));
+  } else {
+    auto changed = dependency.bytes;
+    changed.front() ^= std::byte{1};
+    WriteFile(path, changed);
+  }
+  CHECK_FALSE(
+      content::LoadAnimationSetDefinition(store, "animation-set.obj.e001"));
+  WriteFile(path, dependency.bytes);
+  const auto restored = VS::test_support::Required(
+      content::LoadAnimationSetDefinition(store, "animation-set.obj.e001"));
+  CHECK(restored->file == original->file);
+}
+
 // Why the animation set converter refuses `sources`.
 std::string SetRefusal(const std::vector<extract::SourceFile>& sources) {
   const ModelRoot root(sources, kSetFirstSector);
