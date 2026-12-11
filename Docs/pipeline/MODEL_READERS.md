@@ -113,8 +113,10 @@ including the additional skip for ignored-long events. There is no default table
 or runtime raw-data read hidden behind native validation.
 It retains the current typed field domains but imposes no serialized motion
 offset or container size. Map entries must name actual clips. The two historical
-ESQ entries whose maps interpret padding as clip headers are not silently
-migrated to this stricter representation; the existing offline codec is unchanged.
+ESQ entries whose maps name headers beyond the declared clips remain a
+[shared-set adoption blocker](https://github.com/JEschete/VS-NativePort/issues/206#issuecomment-7630214886).
+Their actual selection/header behavior must be established before native
+migration; the existing offline codec and its original mappings are unchanged.
 Archetype assembly uses this validator for inline and referenced banks.
 
 ## Open adoption limits

@@ -2,7 +2,8 @@
 
 ## Current state
 
-Branch: `main`. Current runtime revision:
+Branch: `main`. Shared-set preflight is based on
+`65ed748f0f09359f85b00faaca5fe27833706d29`; current runtime revision:
 `101c52a29f1be3b6a0a9acf6c630a7f60f8999e0`.
 Publication and exact-revision CI evidence belong on the
 [#205 material-bank checkpoint](https://github.com/JEschete/VS-NativePort/issues/205#issuecomment-7629371807),
@@ -60,12 +61,18 @@ compatibility hosts and file/parser paths remain separate migration debt.
 
 ## Next step
 
-Continue with [#206](https://github.com/JEschete/VS-NativePort/issues/206):
-trace shared-set selection, actor/skeleton/selector bindings and per-actor
-playback ownership, then replace the production reconstructed-ESQ path with
-typed definitions. Retain existing staging, event timing, cancellation/reset
-and texture isolation. Skeletal/facial inspection also needs the #207 handoff.
-Follow
+Resolve the [#206 shared-set preflight blocker](https://github.com/JEschete/VS-NativePort/issues/206#issuecomment-7630214886)
+before switching every production shared-set request to typed definitions.
+Some imported maps name headers beyond declared clips and fail current native
+validation. Observe whether real actor/event consumers select those mappings
+and what the existing bounded header/track readers produce; represent proven
+behavior explicitly rather than dropping mappings, weakening validation or
+adding fallback. No shared-set runtime change has been made.
+
+The replacement must preserve separate animation/texture selector searches,
+actors created after bank publication, immutable actor-local poses, staging,
+interruption/reset and texture isolation. Skeletal/facial inspection also needs
+the #207 handoff. Follow
 [#217](https://github.com/JEschete/VS-NativePort/issues/217)'s integration order;
 an adoption checkpoint is not whole-issue completion.
 
