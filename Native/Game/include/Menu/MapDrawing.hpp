@@ -144,7 +144,7 @@ class RoomDrawHost {
   RoomDrawHost& operator=(RoomDrawHost&&) = delete;
   virtual ~RoomDrawHost() = default;
 
-  // RotTransPers through the map's loaded view.
+  // RotTransPers through the map camera's view.
   [[nodiscard]] virtual Projection Project(const RoomVertex& vertex) = 0;
   // DpqColor.
   [[nodiscard]] virtual Rgb DepthCue(const Rgb& color,

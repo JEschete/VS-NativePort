@@ -28,29 +28,29 @@ bounds fallback are gone. The importer retains only its file-offset rule.
 
 ## Work in progress
 
-The map camera checkpoint of [#495](https://github.com/JEschete/VS-NativePort/issues/495)
-follows the [particle spawn rotation checkpoint](https://github.com/JEschete/VS-NativePort/issues/495#issuecomment-7608347683):
-the terminal's camera step (`ApplyCameraView`, `LiveApplyCamera`) keeps the view
-it builds in `SceneMapView::camera_transform` and `AreaMapState::camera_transform`
-instead of loading the rotation and translation registers. `MapDrawingLive`'s
-room host projects each vertex through that view and the shared projection with
-`ProjectVertex`, for the owned screen, `LiveDrawVisitedRooms` and `LiveDrawRoom`.
-With it, no non-test code outside the GTE bridge reads the rotation or
-translation registers. Earlier checkpoints cover particle spawns, the staff roll,
-sphere draws, terrain, target wires, bone trails, sphere labels, trails, Analyze
-grids, particle renders, weather, the minimap, platform shadows, effect
-transforms and camera/dialog anchors.
+The dead-register-write checkpoint of [#495](https://github.com/JEschete/VS-NativePort/issues/495)
+follows the [map camera checkpoint](https://github.com/JEschete/VS-NativePort/issues/495#issuecomment-7608848441),
+after which no non-test code outside the GTE bridge reads the rotation or
+translation registers. The gameplay loop's camera-view and actor-draw steps,
+the camera plugin's tick and the room renderer's scene, geometry and minimap
+steps no longer load views into those registers, and the room-rendering hosts
+lose their `LoadViewTransform` step. Earlier checkpoints cover the map camera,
+particle spawns, the staff roll, sphere draws, terrain, target wires, bone
+trails, sphere labels, trails, Analyze grids, particle renders, weather, the
+minimap, platform shadows, effect transforms and camera/dialog anchors.
 
 ## Next step
 
-Continue #495 by removing the rotation/translation register writes that have no
-reader left: `GameplayLoopLive`, `RoomRenderingLive`, `Plg128CameraLive` and
-`SpritesLive`'s `LoadLiveFrameViewMatrix` with its callers in `MapTerminalLive`
-(`ReleaseBackground`), `SphereDrawLive` and `TargetingLive`. Replace the map
-tests' `TransformOrigin() == {77, 88, 99}` checks, which observe that dead
-write, with checks of the stored field view. Then move the shared projection
-producers (`SetGeomOffset`, `SetGeomScreen`, `SetLiveProjectionScreenOffset`).
-These slices alone do not retire EC-03. Do not merge this branch.
+Ask the owner how to treat the frame-view load F04193
+(`Render::LoadFrameViewMatrix`, live binding `LoadLiveFrameViewMatrix`), whose
+remaining callers are `MapTerminalLive`'s `ReleaseBackground`, `SphereDrawLive`'s
+`LoadFrameView` hook and `TargetingLive`. Choices: keep the core and drop the
+live binding, retire the function or re-express it as a typed frame-view
+getter. Then replace the map tests' `TransformOrigin() == {77, 88, 99}` checks,
+which observe that write, with checks of the stored field view, and move the
+shared projection producers (`SetGeomOffset`, `SetGeomScreen`,
+`SetLiveProjectionScreenOffset`). These slices alone do not retire EC-03. Do
+not merge this branch.
 
 ## Open limits
 
@@ -65,8 +65,8 @@ These slices alone do not retire EC-03. Do not merge this branch.
 - [#495](https://github.com/JEschete/VS-NativePort/issues/495) remains open after
   its [world-SFX](https://github.com/JEschete/VS-NativePort/issues/495#issuecomment-7589934149)
   and [feedback](https://github.com/JEschete/VS-NativePort/issues/495#issuecomment-7590446828)
-  checkpoints. Gameplay-loop register loads and projection publication through
-  the shared bridge remain; this is not EC-03 retirement.
+  checkpoints. The frame-view load and projection publication through the shared
+  bridge remain; this is not EC-03 retirement.
 - [#556](https://github.com/JEschete/VS-NativePort/issues/556#issuecomment-7576637792)
   needs native render-target/material submission. `FrameDrawList` still depends
   on ordering-table links and `PageSpace`.

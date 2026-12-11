@@ -56,7 +56,6 @@ class FakePaletteHost final : public fx::RoomPaletteHost {
 class FakeGeometryHost final : public fx::RoomGeometryHost {
  public:
   bool GeometryValid() override { return valid; }
-  void LoadViewTransform() override { calls.emplace_back("View"); }
   void DrawGroups() override { calls.emplace_back("Draw"); }
   void TintDrawnPrimitives(const VS::Render::RoomTint& tint) override {
     calls.push_back(std::format("Tint {} {} {} {}", tint.red, tint.green,
@@ -71,7 +70,6 @@ class FakeSceneHost final : public fx::RoomSceneHost {
  public:
   int TickSpeed() override { return tick_speed; }
   bool RoomUpdatesPaused() override { return paused; }
-  void LoadViewTransform() override { calls.emplace_back("View"); }
   void DrawTriggerMarkers() override { calls.emplace_back("Triggers"); }
   void DrawActorMarkers() override { calls.emplace_back("Actors"); }
   void UpdateGimmickAnimations() override { calls.emplace_back("Gimmicks"); }
@@ -270,12 +268,12 @@ TEST_CASE("Room geometry draws then tints when the tint is on",
 
   FakeGeometryHost plain;
   CHECK(fx::DrawRoomGeometry(tint, plain));
-  CHECK(plain.calls == Calls{"View", "Draw"});
+  CHECK(plain.calls == Calls{"Draw"});
 
   fx::SetRoomTint(tint, {.red = 4, .green = 5, .blue = 6}, 0x800);
   FakeGeometryHost tinted;
   CHECK(fx::DrawRoomGeometry(tint, tinted));
-  CHECK(tinted.calls == Calls{"View", "Draw", "Tint 4 5 6 2048"});
+  CHECK(tinted.calls == Calls{"Draw", "Tint 4 5 6 2048"});
 }
 
 TEST_CASE("The minimap slides in by one and out by two",
@@ -327,7 +325,7 @@ TEST_CASE("A room frame draws its passes, geometry and minimap in order",
   FakeSceneHost host;
   host.tick_speed = 5;
   fx::DrawRoomScene(host);
-  CHECK(host.calls == Calls{"View", "Triggers", "Actors", "Gimmicks", "Effects",
+  CHECK(host.calls == Calls{"Triggers", "Actors", "Gimmicks", "Effects",
                             "Effects", "Shadows", "Weather", "Facing 16",
                             "Geometry", "Minimap 216 376", "Frame 128"});
   CHECK(host.slide == 1);
@@ -341,7 +339,7 @@ TEST_CASE("A paused or hidden room frame skips its later passes",
   paused.shown = false;
   fx::DrawRoomScene(paused);
   CHECK(paused.calls ==
-        Calls{"View", "Triggers", "Actors", "Gimmicks", "Shadows", "Weather"});
+        Calls{"Triggers", "Actors", "Gimmicks", "Shadows", "Weather"});
 
   FakeSceneHost unframed;
   unframed.tick_speed = 1;

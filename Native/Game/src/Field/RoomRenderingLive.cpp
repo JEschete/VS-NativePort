@@ -43,9 +43,6 @@
 #include "Render/UiPacketsLive.hpp"
 #include "State/Timers.hpp"
 
-using VS::Core::Gte::SetRotMatrix;
-using VS::Core::Gte::SetTransMatrix;
-
 using VS::Legacy::AddPrim;
 using VS::Legacy::DR_AREA;
 using VS::Legacy::DR_MODE;
@@ -161,11 +158,6 @@ void StoreTint(const RoomTintState& tint) {
   roomTint.is_active = static_cast<std::int16_t>(tint.active ? 1 : 0);
 }
 
-void LoadViewTransform() {
-  SetRotMatrix(&Scratch().view_matrix);
-  SetTransMatrix(&Scratch().view_matrix);
-}
-
 [[nodiscard]] DRAWENV& DrawnEnvironment() {
   return VS::Render::legacyDrawEnvironments[(VS::Render::frameBuf + 1) &
                                             kDisplayBufferMask];
@@ -246,7 +238,6 @@ class LiveGeometryHost final : public RoomGeometryHost {
     return instance_ != nullptr && instance_->group_states.size() ==
                                        instance_->room.geometry.groups.size();
   }
-  void LoadViewTransform() override { Field::LoadViewTransform(); }
   void DrawGroups() override {
     if (instance_ == nullptr) return;
     first_draw_ = Render::GameFrameDrawList().ItemCount();
@@ -273,7 +264,6 @@ class LiveSceneHost final : public RoomSceneHost {
  public:
   int TickSpeed() override { return VS::State::tickSpeed; }
   bool RoomUpdatesPaused() override { return areRoomUpdatesPaused != 0; }
-  void LoadViewTransform() override { Field::LoadViewTransform(); }
   void DrawTriggerMarkers() override { DrawLiveRoomTriggerMarkers(); }
   void DrawActorMarkers() override { VS::Battle::LiveDrawActorMarkers(); }
   void UpdateGimmickAnimations() override {
@@ -338,7 +328,6 @@ void LiveSceneHost::DrawMinimap(const MinimapLayout& layout) {
   projection.offset_y = Core::Math::ScreenOffsetFixed(layout.offset_y);
   LinkDrawArea(DrawnEnvironment().clip, "display draw area");
   DrawLiveMinimapScene(view, projection);
-  Field::LoadViewTransform();
   LinkDrawArea(RECT{.x = layout.area.x,
                     .y = layout.area.y,
                     .w = layout.area.width,

@@ -99,8 +99,6 @@
 #include "State/Timers.hpp"
 
 using VS::Core::Gte::SetGeomOffset;
-using VS::Core::Gte::SetRotMatrix;
-using VS::Core::Gte::SetTransMatrix;
 
 using VS::Legacy::AddPrim;
 using VS::Legacy::ClearOTagR;
@@ -369,8 +367,6 @@ class LiveGameplayLoopHost final : public GameplayLoopHost {
   void BuildCameraView() override {
     VS::Field::LiveUpdateCameraFacingState();
     VS::Render::BuildLiveCameraViewMatrix();
-    SetRotMatrix(&VS::Render::FrameScratchpad().view_matrix);
-    SetTransMatrix(&VS::Render::FrameScratchpad().view_matrix);
   }
   void BeginFirstPersonView() override {
     VS::Field::LiveBeginFirstPersonView();
@@ -519,8 +515,6 @@ class LiveGameplayLoopHost final : public GameplayLoopHost {
         &VS::Render::FrameScratchpad().view_matrix);
     static_cast<void>(VS::Content::UpdateLiveActorAssetQueue());
     VS::Actors::SettleLiveActorLoads();
-    SetRotMatrix(&VS::Render::FrameScratchpad().view_matrix);
-    SetTransMatrix(&VS::Render::FrameScratchpad().view_matrix);
     Battle::LiveUpdateAndDrawFloatingLabels();
   }
   void UpdateEffectRuntime() override {

@@ -29,8 +29,6 @@
 #include "Effects/TransformsLiveState.hpp"
 
 using VS::Core::Gte::MATRIX;
-using VS::Core::Gte::SetRotMatrix;
-using VS::Core::Gte::SetTransMatrix;
 using VS::Core::Gte::SVECTOR;
 using VS::Core::Gte::VECTOR;
 
@@ -304,18 +302,11 @@ bool RunEffectCameraBehavior(LiveRendererSlot& slot, CameraCommand command,
   CameraEffectState state = StateOf(live);
   CameraScratch scratch = ScratchOf(live_scratch);
   LiveCameraEffectHost host(currentInstance);
-  const std::int32_t age = state.age;
   const bool alive =
       UpdateEffectCamera(host, state, scratch, std::to_underlying(command),
                          packed) != 0;
   StoreState(live, state);
   StoreScratch(live_scratch, scratch);
-  // Only a refused tick leaves the age alone.
-  if (command == CameraCommand::kTick && state.age != age) {
-    // The original left its view in the GTE's rotation and translation.
-    SetRotMatrix(&live.view);
-    SetTransMatrix(&live.view);
-  }
   return alive;
 }
 }  // namespace VS::Effects::Plg128
