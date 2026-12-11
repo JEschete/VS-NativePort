@@ -5,9 +5,9 @@ Implementation: [#206](https://github.com/JEschete/VS-NativePort/issues/206).
 
 ## Imported representation
 
-Converter `esq-json` version 3 writes each `OBJ\E*.ESQ` as
+Converter `esq-json` version 4 writes each `OBJ\E*.ESQ` as
 `models\animation-sets\<ESQ>.json`, registered as `animation-set.obj.<stem>`,
-in schema `vs.animation-set` version 3
+in schema `vs.animation-set` version 4
 ([AnimationSet.hpp](../../Native/Content/include/Content/AnimationSet.hpp),
 [animation-set.schema.json](../../Native/Content/schemas/animation-set.schema.json)).
 These source-derived identities/selectors remain compatibility debt, not
@@ -85,10 +85,18 @@ If an authored bank grows until an unavailable source number overlaps a real
 clip, the native unavailable state remains valid, but offline encoding refuses
 that lossy representation instead of turning provenance into a playable clip.
 
+The final authoring stage upgrades version 3 sets to named commands and scale
+flags without changing their values or bindings. Commands declare `frames`
+and `delta_per_frame` with explicit x/y/z axes; null retains that axis's previous
+delta. Flags name `initial_scales` and `scale_tracks`. The shared bank contract,
+units and cross-format upgrade stages are in
+[section 6.2.1](CHARACTER_MODELS.md#621-container-schema-and-optional-extension)
+([#607](https://github.com/JEschete/VS-NativePort/issues/607)).
+
 ## Remaining adoption
 
-Semantic set/actor/skeleton/clip identities, named authoring fields, expanded
-scene/timing and native-edit evidence, and the shared skeletal/facial inspector,
+Semantic set/actor/skeleton/clip identities, remaining authoring meanings and
+compatibility retirement, and the shared skeletal/facial inspector,
 exports and interchange gates remain open in #206. Conversion, typed loading
 or a passing preservation test does not establish those gates or retire all
 identity adapters.

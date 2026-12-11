@@ -828,7 +828,8 @@ void CheckUpgradedModel(const ModelRoot& root,
       VS::test_support::Required(extract::UpgradeModelAuthoring(root.Root()));
   CHECK(report.models == 1);
   CHECK(report.polygons == 4);
-  CHECK(report.written == 2);
+  CHECK(report.motion_documents == 1);
+  CHECK(report.written == 4);
   CHECK(ParseGltf(ReadModel(SampleGltf(root))) == named);
   CHECK(RecordedShpVersion(root.Root()) == content::kShpModelConverterVersion);
 }
@@ -1619,7 +1620,7 @@ void WriteLegacySequenceBanks(const ModelRoot& root) {
         auto& legacy = gltf["asset"]["extras"]["vs"];
         legacy["sequences"][0]["animation"]["bank"]["clips"][0]["length"] =
             1000;
-        legacy["schema_version"] = content::kShpModelSchemaVersion - 1;
+        legacy["schema_version"] = 4;
         content::JsonDocument sequences = content::JsonDocument::array();
         for (auto& bank : legacy["sequences"]) {
           sequences.push_back(std::move(bank["animation"]));
@@ -1627,7 +1628,7 @@ void WriteLegacySequenceBanks(const ModelRoot& root) {
         legacy["sequences"] = std::move(sequences);
         legacy.erase("sequence_bank_ids");
       });
-  RecordShpVersion(root.Root(), content::kShpModelConverterVersion - 1);
+  RecordShpVersion(root.Root(), 4);
 }
 
 void CheckModelAuthoringRerun(const ModelRoot& root) {
@@ -1655,7 +1656,7 @@ TEST_CASE("Authoring adds stable sequence-bank IDs to existing model files",
   REQUIRE(upgraded.has_value());
   CHECK(upgraded->models == 1);
   CHECK(upgraded->polygons == 0);
-  CHECK(upgraded->written == 2);
+  CHECK(upgraded->written == 4);
   CHECK(ParseGltf(ReadModel(SampleGltf(root))) == expected);
   CHECK(RecordedShpVersion(root.Root()) == content::kShpModelConverterVersion);
   CheckModelAuthoringRerun(root);

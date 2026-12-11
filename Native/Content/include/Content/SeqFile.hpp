@@ -63,8 +63,8 @@ struct SeqEventRange {
 // rotation or travel key), three raw scale bytes, or a packed scale vector.
 enum class SeqStart : std::uint8_t { kNone, kVector, kRawScale, kPackedScale };
 
-// Adds `axes` (x, y, z; an absent axis keeps its previous delta) to the delta
-// each of the next `frames` frames applies.
+// Replaces each present axis's per-frame delta for the next `frames` frames.
+// An absent axis keeps its previous delta.
 struct SeqCommand {
   std::uint16_t frames = 1;
   std::array<std::optional<std::int16_t>, kSeqAxes> axes{};
@@ -74,9 +74,10 @@ struct SeqCommand {
 
 struct SeqTrack {
   SeqStart start = SeqStart::kNone;
-  // A vector holds the game's key values (rotation units of 8192 to a turn,
-  // always even); a raw scale holds bytes; a packed scale holds the keys,
-  // -16384 to 16383, where 64 is the unit scale.
+  // Imported vectors double the stored words. Root keys use two units per
+  // model unit, rotations use 4096 per turn, and travel uses four per step.
+  // A raw scale holds bytes; packed scale keys range from -16384 to 16383.
+  // Both scale forms use 64 for unit scale.
   std::array<std::int16_t, kSeqAxes> initial{};
   std::vector<SeqCommand> commands;
   // Whether a zero byte follows the commands. A track without one runs into

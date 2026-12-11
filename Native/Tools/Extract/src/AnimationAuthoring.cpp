@@ -38,6 +38,9 @@ using Result = std::expected<T, std::string>;
 // A converter or schema version the named event form replaces.
 using VersionStep = AuthoringVersionStep;
 
+constexpr std::uint32_t kNamedEventsVersion = 2;
+constexpr std::uint32_t kMappedSetVersion = 3;
+
 // The versions that wrote events as [frame, op, arguments...] arrays. A
 // character model moves to the version that still numbers its polygons
 // (UpgradeModelAuthoring), and an archetype to the version that still numbers
@@ -48,13 +51,13 @@ constexpr std::array kConverters{
                 .to = kNumberedPolygonShpVersion},
     VersionStep{.name = Content::kSeqAnimationConverterName,
                 .from = 1,
-                .to = Content::kSeqAnimationConverterVersion},
+                .to = kNamedEventsVersion},
     VersionStep{.name = Content::kEsqAnimationSetConverterName,
                 .from = 1,
-                .to = Content::kEsqAnimationSetConverterVersion},
+                .to = kMappedSetVersion},
     VersionStep{.name = Content::kEsqAnimationSetConverterName,
                 .from = 2,
-                .to = Content::kEsqAnimationSetConverterVersion},
+                .to = kMappedSetVersion},
     VersionStep{.name = Content::kZudArchetypeConverterName,
                 .from = 1,
                 .to = kNumberedHeaderArchetypeVersion},
@@ -65,13 +68,33 @@ constexpr std::array kSchemas{
                 .to = kNumberedPolygonShpVersion},
     VersionStep{.name = Content::kActorAnimationSchema,
                 .from = 1,
-                .to = Content::kActorAnimationSchemaVersion},
+                .to = kNamedEventsVersion},
     VersionStep{.name = Content::kAnimationSetSchema,
                 .from = 1,
-                .to = Content::kAnimationSetSchemaVersion},
+                .to = kMappedSetVersion},
     VersionStep{.name = Content::kActorArchetypeSchema,
                 .from = 1,
                 .to = kNumberedHeaderArchetypeVersion},
+};
+
+constexpr std::array kMotionConverters{
+    VersionStep{Content::kSeqAnimationConverterName, kNamedEventsVersion,
+                Content::kSeqAnimationConverterVersion},
+    VersionStep{Content::kEsqAnimationSetConverterName, kMappedSetVersion,
+                Content::kEsqAnimationSetConverterVersion},
+    VersionStep{Content::kShpModelConverterName, 5,
+                Content::kShpModelConverterVersion},
+    VersionStep{Content::kZudArchetypeConverterName, 5,
+                Content::kZudArchetypeConverterVersion},
+};
+constexpr std::array kMotionSchemas{
+    VersionStep{Content::kActorAnimationSchema, kNamedEventsVersion,
+                Content::kActorAnimationSchemaVersion},
+    VersionStep{Content::kAnimationSetSchema, kMappedSetVersion,
+                Content::kAnimationSetSchemaVersion},
+    VersionStep{Content::kShpModelSchema, 5, Content::kShpModelSchemaVersion},
+    VersionStep{Content::kActorArchetypeSchema, kNamedHeaderArchetypeVersion,
+                Content::kActorArchetypeSchemaVersion},
 };
 
 constexpr std::int64_t kByteMax = std::numeric_limits<std::uint8_t>::max();
@@ -134,7 +157,11 @@ Result<Content::EsqFile> ImportedSet(const fs::path& root,
 
 Result<void> UpgradeSetMappings(const fs::path& root, Json& json,
                                 const std::string& where) {
-  auto set = Content::AnimationSetOf(json, where);
+  Json current = json;
+  if (auto named = UpgradeMotionDocument(current, where); !named) {
+    return std::unexpected(named.error());
+  }
+  auto set = Content::AnimationSetOf(current, where);
   if (!set) return std::unexpected(set.error());
   std::optional<Content::EsqFile> original;
   for (std::size_t index = 0; index < set->file.entries.size(); ++index) {
@@ -221,7 +248,11 @@ class Upgrader {
     const std::optional<std::int64_t> number =
         version == node.end() ? std::nullopt
                               : Content::JsonWholeNumber(*version);
-    if (number == step->to) return true;
+    const auto* final = FindStep(kMotionSchemas, step->name);
+    if (number == step->to || (final != nullptr && number &&
+                               *number > step->to && *number <= final->to)) {
+      return true;
+    }
     upgrade_set = step->name == Content::kAnimationSetSchema;
     if (upgrade_set && number == 2) {
       *version = step->to;
@@ -262,6 +293,152 @@ class Upgrader {
 
 bool IsJsonFile(std::string_view file) {
   return file.ends_with(".json") || file.ends_with(Content::kGltfSuffix);
+}
+
+Result<void> NameCommands(Json& commands, const std::string& where) {
+  if (!commands.is_array()) {
+    return std::unexpected(where + " must be an array");
+  }
+  if (commands.empty() || commands.front().is_object()) return {};
+  constexpr std::size_t kFields = 1 + Content::kSeqAxes;
+  constexpr std::size_t kZField = 3;
+  if (commands.size() % kFields != 0) {
+    return std::unexpected(where + " must hold frames, x, y, z groups");
+  }
+  Json named = Json::array();
+  for (std::size_t at = 0; at < commands.size(); at += kFields) {
+    named.push_back({{"frames", commands[at]},
+                     {"delta_per_frame",
+                      {{"x", commands[at + 1]},
+                       {"y", commands[at + 2]},
+                       {"z", commands[at + kZField]}}}});
+  }
+  commands = std::move(named);
+  return {};
+}
+
+Result<void> NameBankFields(Json& bank, const std::string& where) {
+  if (!bank.is_object() || !bank.contains("clips") ||
+      !bank.contains("motion") || !bank["clips"].is_array() ||
+      !bank["motion"].is_array()) {
+    return std::unexpected(where + " must hold clip and motion arrays");
+  }
+  for (std::size_t index = 0; index < bank["clips"].size(); ++index) {
+    auto& clip = bank["clips"][index];
+    if (!clip.is_object() || !clip.contains("flags")) {
+      return std::unexpected(
+          std::format("{}.clips[{}].flags is missing", where, index));
+    }
+    auto& flags = clip["flags"];
+    if (!flags.is_array()) {
+      auto bits = AuthoringNumber(
+          flags, Content::kSeqHasInitialScales | Content::kSeqHasScaleTracks,
+          std::format("{}.clips[{}].flags", where, index));
+      if (!bits) return std::unexpected(bits.error());
+      flags = Content::SeqClipFlagsJson(static_cast<std::uint8_t>(*bits));
+    }
+  }
+  for (std::size_t index = 0; index < bank["motion"].size(); ++index) {
+    auto& element = bank["motion"][index];
+    if (!element.is_object() || !element.contains("commands")) continue;
+    auto named =
+        NameCommands(element["commands"],
+                     std::format("{}.motion[{}].commands", where, index));
+    if (!named) return named;
+  }
+  return {};
+}
+
+enum class MotionForm { kOther, kLegacy, kNamed };
+
+Result<void> ValidateMotionDocument(const Json& node,
+                                    const std::string& where) {
+  const auto& schema = node["schema"].get_ref<const std::string&>();
+  if (schema == Content::kActorAnimationSchema) {
+    auto read = Content::ActorAnimationOf(node, where);
+    if (!read) return std::unexpected(read.error());
+  } else if (schema == Content::kAnimationSetSchema) {
+    auto read = Content::AnimationSetOf(node, where);
+    if (!read) return std::unexpected(read.error());
+  } else if (schema == Content::kActorArchetypeSchema) {
+    auto read = Content::ActorArchetypeOf(node, where);
+    if (!read) return std::unexpected(read.error());
+  } else if (schema == Content::kShpModelSchema) {
+    const Content::JsonMembers members(node, where);
+    Content::ShpModel model;
+    auto header = Content::ReadShpModelHeader(members, model);
+    if (!header) return std::unexpected(header.error());
+    auto embedded = members.Get("sequence");
+    if (!embedded) return std::unexpected(embedded.error());
+    auto owned = members.Get("sequences");
+    if (!owned) return std::unexpected(owned.error());
+    if (!(*owned)->is_array()) {
+      return std::unexpected(members.Where("sequences") + " must be an array");
+    }
+  }
+  return {};
+}
+
+Result<MotionForm> MotionDocumentVersion(Json& node, const std::string& where,
+                                         std::size_t& documents) {
+  const auto schema = node.find("schema");
+  if (schema == node.end() || !schema->is_string()) return MotionForm::kOther;
+  const auto* step =
+      FindStep(kMotionSchemas, schema->get_ref<const std::string&>());
+  if (step == nullptr) return MotionForm::kOther;
+  const auto version = node.find("schema_version");
+  const auto number =
+      version == node.end() ? std::nullopt : Content::JsonWholeNumber(*version);
+  if (number == step->to) return MotionForm::kNamed;
+  if (number == step->from) {
+    *version = step->to;
+    ++documents;
+    return MotionForm::kLegacy;
+  }
+  if (number && *number > 0 && *number < step->from) {
+    return MotionForm::kOther;
+  }
+  return std::unexpected(
+      std::format("{}.schema_version must be {} or {} for motion authoring",
+                  where, step->from, step->to));
+}
+
+Result<void> WalkMotion(Json& node, MotionForm form, const std::string& where,
+                        std::size_t& documents) {
+  if (node.is_array()) {
+    for (std::size_t index = 0; index < node.size(); ++index) {
+      auto walked = WalkMotion(node[index], form,
+                               std::format("{}[{}]", where, index), documents);
+      if (!walked) return walked;
+    }
+    return {};
+  }
+  if (!node.is_object()) return {};
+  if (node.contains("schema")) {
+    auto document = MotionDocumentVersion(node, where, documents);
+    if (!document) return std::unexpected(document.error());
+    form = *document;
+  }
+  for (auto member = node.begin(); member != node.end(); ++member) {
+    const auto at = std::format("{}.{}", where, member.key());
+    if (form != MotionForm::kOther &&
+        (member.key() == "bank" ||
+         (member.key() == "sequence" && !member->is_null()))) {
+      if (form == MotionForm::kLegacy) {
+        auto named = NameBankFields(*member, at);
+        if (!named) return named;
+      }
+      auto parsed = Content::SeqBankOf(*member, at);
+      if (!parsed) return std::unexpected(parsed.error());
+      continue;
+    }
+    auto walked = WalkMotion(*member, form, at, documents);
+    if (!walked) return walked;
+  }
+  if (node.contains("schema") && form != MotionForm::kOther) {
+    return ValidateMotionDocument(node, where);
+  }
+  return {};
 }
 
 // The files `takes` accepts of every output whose converter is at its step's
@@ -373,6 +550,34 @@ std::expected<AnimationAuthoringReport, std::string> UpgradeAnimationAuthoring(
           return std::unexpected(walked.error());
         }
         return report.documents != before;
+      });
+  if (!written) return std::unexpected(written.error());
+  report.written = *written;
+  auto motion = UpgradeMotionAuthoring(root);
+  if (!motion) return std::unexpected(motion.error());
+  report.documents += motion->documents;
+  report.written += motion->written;
+  return report;
+}
+
+std::expected<std::size_t, std::string> UpgradeMotionDocument(
+    Json& json, const std::string& where) {
+  std::size_t documents = 0;
+  auto walked = WalkMotion(json, MotionForm::kOther, where, documents);
+  if (!walked) return std::unexpected(walked.error());
+  return documents;
+}
+
+std::expected<AnimationAuthoringReport, std::string> UpgradeMotionAuthoring(
+    const fs::path& root) {
+  AnimationAuthoringReport report;
+  auto written = UpgradeConverterOutputs(
+      root, kMotionConverters, IsJsonFile,
+      [&](const std::string& file, Json& json) -> Result<bool> {
+        auto changed = UpgradeMotionDocument(json, file);
+        if (!changed) return std::unexpected(changed.error());
+        report.documents += *changed;
+        return *changed != 0;
       });
   if (!written) return std::unexpected(written.error());
   report.written = *written;

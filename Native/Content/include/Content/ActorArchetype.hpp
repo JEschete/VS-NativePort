@@ -37,11 +37,11 @@
 namespace VS::Content {
 
 inline constexpr std::string_view kActorArchetypeSchema = "vs.actor-archetype";
-inline constexpr std::uint32_t kActorArchetypeSchemaVersion = 3;
+inline constexpr std::uint32_t kActorArchetypeSchemaVersion = 4;
 // The zud-json converter writes each MAP\*.ZUD as <directory>/<ZUD>.json, and
 // a body no converted model matches as <directory>/<ZUD>.gltf.
 inline constexpr std::string_view kZudArchetypeConverterName = "zud-json";
-inline constexpr std::uint32_t kZudArchetypeConverterVersion = 5;
+inline constexpr std::uint32_t kZudArchetypeConverterVersion = 6;
 inline constexpr auto kArchetypeDirectory = "models/zud";
 
 // The equipped weapon category of an archetype without a blade

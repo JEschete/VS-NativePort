@@ -7,6 +7,7 @@
 #include <format>
 #include <limits>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -22,8 +23,11 @@ using Check = std::expected<void, std::string>;
 template <typename T>
 using Result = std::expected<T, std::string>;
 
-// Each command is its frames, then a delta or null per axis.
-constexpr std::size_t kCommandFields = 1 + kSeqAxes;
+constexpr std::array<std::string_view, kSeqAxes> kAxisNames{"x", "y", "z"};
+constexpr std::array<std::pair<std::string_view, std::uint8_t>, 2> kClipFlags{{
+    {"initial_scales", kSeqHasInitialScales},
+    {"scale_tracks", kSeqHasScaleTracks},
+}};
 constexpr std::int64_t kByteMax = std::numeric_limits<std::uint8_t>::max();
 constexpr std::int64_t kHalfwordMax = std::numeric_limits<std::uint16_t>::max();
 constexpr std::int64_t kInt16Min = std::numeric_limits<std::int16_t>::min();
@@ -91,14 +95,17 @@ Json OptionalJson(const std::optional<T>& value) {
 // --- Writing.
 
 Json CommandsJson(const std::vector<SeqCommand>& commands) {
-  Json flat = Json::array();
+  Json json = Json::array();
   for (const SeqCommand& command : commands) {
-    flat.push_back(command.frames);
-    for (const std::optional<std::int16_t>& axis : command.axes) {
-      flat.push_back(OptionalJson(axis));
+    Json axes = Json::object();
+    for (std::size_t axis = 0; axis < kSeqAxes; ++axis) {
+      axes[std::string(kAxisNames.at(axis))] =
+          OptionalJson(command.axes.at(axis));
     }
+    json.push_back(
+        {{"frames", command.frames}, {"delta_per_frame", std::move(axes)}});
   }
-  return flat;
+  return json;
 }
 
 Json TrackJson(const SeqTrack& track) {
@@ -168,7 +175,7 @@ Json ClipJson(const SeqClip& clip) {
   Json json = Json::object();
   json["length"] = clip.length;
   json["base"] = OptionalJson(clip.base);
-  json["flags"] = clip.flags;
+  json["flags"] = SeqClipFlagsJson(clip.flags);
   json["events"] = OptionalJson(clip.events);
   json["root"] = RefJson(clip.root);
   json["travel"] = OptionalJson(clip.travel);
@@ -179,31 +186,73 @@ Json ClipJson(const SeqClip& clip) {
 
 // --- Reading.
 
+Result<SeqCommand> CommandOf(const Json& json, const std::string& where) {
+  const JsonMembers members(json, where);
+  if (auto only = members.Only({"frames", "delta_per_frame"}); !only) {
+    return std::unexpected(only.error());
+  }
+  auto frames = members.Integer("frames", 1, kHalfwordMax);
+  if (!frames) return std::unexpected(frames.error());
+  auto delta = members.Get("delta_per_frame");
+  if (!delta) return std::unexpected(delta.error());
+  const JsonMembers axes(**delta, members.Where("delta_per_frame"));
+  if (auto only = axes.Only({"x", "y", "z"}); !only) {
+    return std::unexpected(only.error());
+  }
+  SeqCommand command{.frames = static_cast<std::uint16_t>(*frames), .axes = {}};
+  for (std::size_t axis = 0; axis < kSeqAxes; ++axis) {
+    const auto name = kAxisNames.at(axis);
+    auto value = axes.Get(name);
+    if (!value) return std::unexpected(value.error());
+    if (!(*value)->is_null()) {
+      auto number = NumberIn(**value, {kInt16Min, kInt16Max}, axes.Where(name));
+      if (!number) return std::unexpected(number.error());
+      command.axes.at(axis) = static_cast<std::int16_t>(*number);
+    }
+  }
+  return command;
+}
+
 Result<std::vector<SeqCommand>> CommandsOf(const JsonMembers& members) {
   auto value = ArrayMember(members, "commands");
   if (!value) return std::unexpected(value.error());
-  const Json& flat = **value;
-  const std::string where = members.Where("commands");
-  if (flat.size() % kCommandFields != 0) {
-    return std::unexpected(
-        std::format("{} must hold frames, x, y, z for each command", where));
-  }
-  std::vector<SeqCommand> commands(flat.size() / kCommandFields);
-  for (std::size_t index = 0; index < commands.size(); ++index) {
-    const std::size_t at = index * kCommandFields;
-    auto frames = NumberIn(flat[at], {1, kHalfwordMax}, where, at);
-    if (!frames) return std::unexpected(frames.error());
-    commands[index].frames = static_cast<std::uint16_t>(*frames);
-    for (std::size_t axis = 0; axis < kSeqAxes; ++axis) {
-      const Json& delta = flat[at + 1 + axis];
-      if (delta.is_null()) continue;
-      auto number =
-          NumberIn(delta, {kInt16Min, kInt16Max}, where, at + 1 + axis);
-      if (!number) return std::unexpected(number.error());
-      commands[index].axes.at(axis) = static_cast<std::int16_t>(*number);
-    }
+  std::vector<SeqCommand> commands;
+  commands.reserve((*value)->size());
+  for (std::size_t index = 0; index < (*value)->size(); ++index) {
+    auto command =
+        CommandOf((**value)[index], At(members.Where("commands"), index));
+    if (!command) return std::unexpected(command.error());
+    commands.push_back(*command);
   }
   return commands;
+}
+
+Result<std::uint8_t> FlagsOf(const JsonMembers& members) {
+  auto value = ArrayMember(members, "flags");
+  if (!value) return std::unexpected(value.error());
+  std::uint8_t flags = 0;
+  for (std::size_t index = 0; index < (*value)->size(); ++index) {
+    const auto& name = (**value)[index];
+    const auto where = At(members.Where("flags"), index);
+    if (!name.is_string()) {
+      return std::unexpected(where + " must be a clip flag name");
+    }
+    std::uint8_t bit = 0;
+    for (const auto& [known, mask] : kClipFlags) {
+      if (name.get_ref<const std::string&>() == known) bit = mask;
+    }
+    if (bit == 0) {
+      return std::unexpected(std::format("{} names unknown clip flag '{}'",
+                                         where,
+                                         name.get_ref<const std::string&>()));
+    }
+    if ((flags & bit) != 0) {
+      return std::unexpected(std::format("{} repeats clip flag '{}'", where,
+                                         name.get_ref<const std::string&>()));
+    }
+    flags = static_cast<std::uint8_t>(flags | bit);
+  }
+  return flags;
 }
 
 Check ReadInitial(const JsonMembers& members, const std::string& where_track,
@@ -384,7 +433,7 @@ Check ReadClipNumbers(const JsonMembers& members, SeqClip& clip) {
   auto base = NullOr(members, "base", {0, kClipNumberMax});
   if (!base) return std::unexpected(base.error());
   if (*base) clip.base = static_cast<std::uint8_t>(**base);
-  auto flags = members.Integer("flags", 0, kByteMax);
+  auto flags = FlagsOf(members);
   if (!flags) return std::unexpected(flags.error());
   clip.flags = static_cast<std::uint8_t>(*flags);
   auto events = NullOr(members, "events", {0, kHalfwordMax});
@@ -484,6 +533,19 @@ Check ReadMotion(const JsonMembers& members, SeqBank& bank) {
 }
 
 }  // namespace
+
+JsonDocument SeqClipFlagsJson(std::uint8_t flags) {
+  constexpr unsigned kKnown = kSeqHasInitialScales | kSeqHasScaleTracks;
+  if ((flags & ~kKnown) != 0) {
+    throw std::invalid_argument(
+        std::format("Cannot write unknown SEQ clip flag bits 0x{:X}", flags));
+  }
+  Json json = Json::array();
+  for (const auto& [name, bit] : kClipFlags) {
+    if ((flags & bit) != 0) json.push_back(name);
+  }
+  return json;
+}
 
 JsonDocument SeqBankJson(const SeqBank& bank) {
   Json clips = Json::array();

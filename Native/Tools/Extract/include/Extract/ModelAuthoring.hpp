@@ -18,6 +18,7 @@ struct ModelAuthoringReport {
   std::size_t models = 0;    // model payloads moved to the current version
   std::size_t polygons = 0;  // polygon entries rewritten in their named form
   std::size_t written = 0;   // files written, with the manifest
+  std::size_t motion_documents = 0;  // final named-motion schema transitions
 };
 
 // Rewrites the polygon entries, polygon counts, body part polygons and

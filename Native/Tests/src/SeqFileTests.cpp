@@ -10,6 +10,7 @@
 #include <map>
 #include <optional>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -677,7 +678,7 @@ TEST_CASE("The actor-animation reader names the member at fault",
     std::string_view error;
   };
   const std::vector<Edit> edits{
-      {"/schema_version", 3, "s is vs.actor-animation version 3; this build"},
+      {"/schema_version", 4, "s is vs.actor-animation version 4; this build"},
       {"/source_sha256", "ABC", "s.source_sha256 must be a lowercase SHA-256"},
       {"/bones", 42, "s.bones must be a whole number from 1 to 41"},
       {"/bank/map/1", 255,
@@ -701,14 +702,20 @@ TEST_CASE("The actor-animation reader names the member at fault",
       {"/bank/clips/2/scales", 1,
        "s.bank.clips[2].scales must be an array "
        "or null"},
-      {"/bank/motion/0/commands/4", 0,
-       "s.bank.motion[0].commands[4] must be "
+      {"/bank/motion/0/commands/1/frames", 0,
+       "s.bank.motion[0].commands[1].frames must be "
        "a whole number from 1 to 65535"},
-      {"/bank/motion/1/commands/1", 1.5,
-       "s.bank.motion[1].commands[1] must "
+      {"/bank/motion/1/commands/0/delta_per_frame/x", 1.5,
+       "s.bank.motion[1].commands[0].delta_per_frame.x must "
        "be a whole number"},
       {"/bank/motion/1/commands", JsonDocument::parse("[1, 300, null]"),
-       "s.bank.motion[1].commands must hold frames, x, y, z"},
+       "s.bank.motion[1].commands[0] must be an object"},
+      {"/bank/clips/0/flags", 3, "s.bank.clips[0].flags must be an array"},
+      {"/bank/clips/0/flags", JsonDocument::parse(R"(["unknown"])"),
+       "s.bank.clips[0].flags[0] names unknown clip flag"},
+      {"/bank/clips/0/flags",
+       JsonDocument::parse(R"(["scale_tracks","scale_tracks"])"),
+       "s.bank.clips[0].flags[1] repeats clip flag"},
       {"/bank/motion/1/raw_scale", JsonDocument::parse("[1, 2, 3]"),
        "s.bank.motion[1] has more than one initial key"},
       {"/bank/motion/3/packed_scale/2", -16385,
@@ -815,10 +822,38 @@ TEST_CASE("Every named event op reads back the bytes it writes",
   }
 }
 
+content::JsonDocument LegacyBankJson(const content::SeqBank& bank) {
+  auto json = content::SeqBankJson(bank);
+  for (std::size_t index = 0; index < bank.clips.size(); ++index) {
+    json["clips"][index]["flags"] = bank.clips[index].flags;
+  }
+  for (std::size_t index = 0; index < bank.motion.size(); ++index) {
+    const auto* track = std::get_if<content::SeqTrack>(&bank.motion[index]);
+    if (track == nullptr) continue;
+    auto commands = content::JsonDocument::array();
+    for (const auto& command : track->commands) {
+      commands.push_back(command.frames);
+      for (const auto& axis : command.axes) {
+        commands.push_back(axis ? content::JsonDocument(*axis)
+                                : content::JsonDocument(nullptr));
+      }
+    }
+    json["motion"][index]["commands"] = std::move(commands);
+  }
+  return json;
+}
+
+content::JsonDocument PreviousSampleJson() {
+  auto json = content::ActorAnimationJson(SampleDocument());
+  json["schema_version"] = 2;
+  json["bank"] = LegacyBankJson(SampleBank());
+  return json;
+}
+
 // The sample document as the previous converters wrote it: version 1, each
 // event a [frame, op, arguments...] array.
 content::JsonDocument LegacySampleJson() {
-  content::JsonDocument json = content::ActorAnimationJson(SampleDocument());
+  content::JsonDocument json = PreviousSampleJson();
   json["schema_version"] = 1;
   const auto motion = SampleMotion();
   const auto& script = std::get<content::SeqEvents>(motion.at(5));
@@ -838,10 +873,8 @@ content::JsonDocument LegacySampleJson() {
 
 constexpr std::string_view kLegacySampleFile = "models/characters/SAMPLE.json";
 
-// Writes the legacy sample under `root` with an author's label, recorded as a
-// version 1 SEQ conversion.
-void WriteLegacySample(const fs::path& root) {
-  content::JsonDocument legacy = LegacySampleJson();
+void WriteAnimationSample(const fs::path& root, content::JsonDocument legacy,
+                          std::uint32_t version) {
   legacy["display_name"] = "An author's label";
   fs::create_directories(root / "models" / "characters");
   {
@@ -850,7 +883,8 @@ void WriteLegacySample(const fs::path& root) {
     REQUIRE(output.good());
   }
   content::ConversionManifest manifest;
-  manifest.converters = {{std::string(content::kSeqAnimationConverterName), 1}};
+  manifest.converters = {
+      {std::string(content::kSeqAnimationConverterName), version}};
   manifest.outputs = {
       {.id = "sequence.sample",
        .source = "OBJ/SAMPLE.SEQ",
@@ -861,6 +895,29 @@ void WriteLegacySample(const fs::path& root) {
        .note = {},
        .alias_of = {}}};
   REQUIRE(VS::Extract::WriteConversionManifest(root, manifest));
+}
+
+void CopyAnimationSample(const fs::path& root, std::string_view file) {
+  fs::copy_file(root / kLegacySampleFile, root / file);
+  auto manifest =
+      VS::test_support::Required(content::LoadConversionManifest(root));
+  if (!manifest) {
+    FAIL("The fixture conversion manifest is missing");
+    return;
+  }
+  manifest->outputs[0].files.emplace_back(file);
+  REQUIRE(VS::Extract::WriteConversionManifest(root, *manifest));
+}
+
+void SetLegacySampleFrames(const fs::path& root, std::string_view file,
+                           std::uint16_t frames) {
+  static_cast<void>(VS::test_support::Required(VS::Extract::EditJsonOutput(
+      root, std::string(file),
+      [frames](
+          content::JsonDocument& json) -> std::expected<bool, std::string> {
+        json["bank"]["motion"][0]["commands"][0] = frames;
+        return true;
+      })));
 }
 
 // The SEQ animation converter version `root`'s manifest records.
@@ -876,13 +933,13 @@ std::optional<std::uint32_t> RecordedSeqVersion(const fs::path& root) {
 TEST_CASE("Authoring names existing event scripts in place",
           "[content-models][seq]") {
   const VS::test_support::ModelRoot root({});
-  WriteLegacySample(root.Root());
+  WriteAnimationSample(root.Root(), LegacySampleJson(), 1);
 
   const auto report = VS::test_support::Required(
       VS::Extract::UpgradeAnimationAuthoring(root.Root()));
-  CHECK(report.documents == 1);
+  CHECK(report.documents == 2);
   CHECK(report.events == 3);
-  CHECK(report.written == 2);
+  CHECK(report.written == 4);
   const auto upgraded = content::ParseJsonText(
       ReadModel(root.Root() / fs::path(kLegacySampleFile)), kLegacySampleFile);
   REQUIRE(upgraded.has_value());
@@ -895,6 +952,87 @@ TEST_CASE("Authoring names existing event scripts in place",
   const auto again = VS::test_support::Required(
       VS::Extract::UpgradeAnimationAuthoring(root.Root()));
   CHECK(again.written == 0);
+}
+
+TEST_CASE("Named motion upgrades retain authored deltas and flag policies",
+          "[content-models][seq][motion-authoring]") {
+  const VS::test_support::ModelRoot root({});
+  auto previous = PreviousSampleJson();
+  previous["bank"]["motion"][0]["commands"][1] = -9;
+  WriteAnimationSample(root.Root(), previous, 2);
+  const auto report = VS::test_support::Required(
+      VS::Extract::UpgradeAnimationAuthoring(root.Root()));
+  CHECK(report.documents == 1);
+  CHECK(report.written == 2);
+  auto expected = SampleDocument();
+  std::get<content::SeqTrack>(expected.file.bank.motion[0])
+      .commands[0]
+      .axes[0] = -9;
+  const auto json = VS::test_support::Required(content::ParseJsonText(
+      ReadModel(root.Root() / kLegacySampleFile), kLegacySampleFile));
+  CHECK(json["display_name"] == "An author's label");
+  const auto read =
+      VS::test_support::Required(content::ActorAnimationOf(json, "upgraded"));
+  CHECK(read == expected);
+  CHECK(Encoded(read.file.bank) == Encoded(expected.file.bank));
+  CHECK(VS::test_support::Required(
+            VS::Extract::UpgradeAnimationAuthoring(root.Root()))
+            .written == 0);
+}
+
+TEST_CASE("Named clip flags refuse unsupported bits rather than dropping them",
+          "[content-models][seq][motion-authoring]") {
+  CHECK_THROWS_AS(content::SeqClipFlagsJson(4), std::invalid_argument);
+}
+
+TEST_CASE("Malformed motion authoring never publishes an upgrade",
+          "[content-models][seq][motion-authoring]") {
+  const VS::test_support::ModelRoot root({});
+  auto previous = PreviousSampleJson();
+  SECTION("unknown flag bits") { previous["bank"]["clips"][0]["flags"] = 4; }
+  SECTION("truncated command") {
+    previous["bank"]["motion"][0]["commands"] =
+        content::JsonDocument::parse("[2,1,null]");
+  }
+  SECTION("invalid axis") {
+    previous["bank"]["motion"][0]["commands"][1] = 32768;
+  }
+  SECTION("missing map") { previous["bank"].erase("map"); }
+  SECTION("empty bank") { previous["bank"] = content::JsonDocument::object(); }
+  SECTION("missing bank") { previous.erase("bank"); }
+  WriteAnimationSample(root.Root(), previous, 2);
+  const auto path = root.Root() / kLegacySampleFile;
+  const auto before = ReadModel(path);
+  const auto manifest = ReadModel(root.Root() / "manifest.json");
+  const auto upgraded = VS::Extract::UpgradeAnimationAuthoring(root.Root());
+  CHECK_FALSE(upgraded.has_value());
+  CHECK(ReadModel(path) == before);
+  CHECK(ReadModel(root.Root() / "manifest.json") == manifest);
+}
+
+TEST_CASE(
+    "Motion authoring resumes mixed files without rewriting completed ones",
+    "[content-models][seq][motion-authoring]") {
+  const VS::test_support::ModelRoot root({});
+  WriteAnimationSample(root.Root(), PreviousSampleJson(), 2);
+  constexpr std::string_view kSecond = "models/characters/Z-SAMPLE.json";
+  CopyAnimationSample(root.Root(), kSecond);
+  SetLegacySampleFrames(root.Root(), kSecond, 0);
+  CHECK_FALSE(VS::Extract::UpgradeAnimationAuthoring(root.Root()).has_value());
+  CHECK(RecordedSeqVersion(root.Root()) == 2);
+  const auto first = ReadModel(root.Root() / kLegacySampleFile);
+  const auto current = VS::test_support::Required(
+      content::ParseJsonText(first, kLegacySampleFile));
+  CHECK(VS::test_support::Required(
+            content::ActorAnimationOf(current, "first")) == SampleDocument());
+  SetLegacySampleFrames(root.Root(), kSecond, 3);
+  const auto resumed = VS::test_support::Required(
+      VS::Extract::UpgradeAnimationAuthoring(root.Root()));
+  CHECK(resumed.documents == 1);
+  CHECK(resumed.written == 2);
+  CHECK(ReadModel(root.Root() / kLegacySampleFile) == first);
+  CHECK(RecordedSeqVersion(root.Root()) ==
+        content::kSeqAnimationConverterVersion);
 }
 
 void CountRef(const content::SeqRef& ref, Tallies& tallies) {
@@ -1270,6 +1408,10 @@ content::JsonDocument PreviousAliasSet(const VS::Extract::SourceFile& source) {
   document.source_sha256 = VS::Extract::HashOf(source);
   auto json = content::AnimationSetJson(document);
   json["schema_version"] = 2;
+  for (std::size_t index = 0; index < document.file.entries.size(); ++index) {
+    json["entries"][index]["bank"] =
+        LegacyBankJson(document.file.entries[index].animation.bank);
+  }
   json["entries"][0]["bank"]["map"][1] = 3;
   json["display_name"] = "Authored set";
   json["entries"][0]["bank"]["clips"][0]["length"] = 19;
@@ -1302,15 +1444,19 @@ TEST_CASE(
     "[content-models][esq][seq]") {
   const auto source = AliasSetSource();
   const VS::test_support::ModelRoot root({source, SetEventProgram()});
-  auto expected = PreviousAliasSet(source);
-  WritePreviousAliasSet(root.Root(), expected);
+  WritePreviousAliasSet(root.Root(), PreviousAliasSet(source));
   const auto report = VS::test_support::Required(
       VS::Extract::UpgradeAnimationAuthoring(root.Root()));
-  CHECK(report.documents == 1);
+  CHECK(report.documents == 2);
   CHECK(report.events == 0);
-  CHECK(report.written == 2);
-  expected["schema_version"] = content::kAnimationSetSchemaVersion;
-  expected["entries"][0]["bank"]["map"][1] = {{"unavailable_source_clip", 3}};
+  CHECK(report.written == 4);
+  auto document = SampleSetDocument();
+  document.source_sha256 = VS::Extract::HashOf(source);
+  document.file.entries[0].animation.bank.map[1] =
+      content::SeqUnavailable{.source_clip = 3};
+  document.file.entries[0].animation.bank.clips[0].length = 19;
+  auto expected = content::AnimationSetJson(document);
+  expected["display_name"] = "Authored set";
   const auto path = root.Root() / kAliasSetFile;
   const auto upgraded = VS::test_support::Required(
       content::ParseJsonText(ReadModel(path), kAliasSetFile));
@@ -1373,9 +1519,9 @@ TEST_CASE("The animation-set reader names the member at fault",
   };
   const std::vector<Edit> edits{
       {"/schema", "vs.actor-animation",
-       "s is vs.actor-animation version 3; this build reads "
-       "vs.animation-set version 3"},
-      {"/schema_version", 4, "s is vs.animation-set version 4; this build"},
+       "s is vs.actor-animation version 4; this build reads "
+       "vs.animation-set version 4"},
+      {"/schema_version", 5, "s is vs.animation-set version 5; this build"},
       {"/source_sha256", "ABC", "s.source_sha256 must be a lowercase SHA-256"},
       {"/extra", 1, "s has an unknown member"},
       {"/entries", "x", "s.entries must be an array"},

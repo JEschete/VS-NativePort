@@ -100,7 +100,7 @@ class ActorAnimationSchemaTests(SchemaChecks, unittest.TestCase):
             d["bank"]["motion"][5]["events"][0].pop("sound")
 
         return {
-            "a newer version": lambda d: d.update(schema_version=3),
+            "a newer version": lambda d: d.update(schema_version=4),
             "too many bones": lambda d: d.update(bones=42),
             "an uppercase hash": lambda d: d.update(
                 source_sha256=d["source_sha256"].upper()
@@ -135,9 +135,14 @@ class ActorAnimationSchemaTests(SchemaChecks, unittest.TestCase):
             "half an unread byte": lambda d: d["bank"]["motion"][8].update(
                 unread="abc"
             ),
-            "a fractional delta": lambda d: d["bank"]["motion"][1][
-                "commands"
-            ].__setitem__(1, 1.5),
+            "a fractional delta": lambda d: d["bank"]["motion"][1]["commands"][0][
+                "delta_per_frame"
+            ].update(x=1.5),
+            "a zero frame count": lambda d: d["bank"]["motion"][0]["commands"][0].update(frames=0),
+            "legacy numeric flags": lambda d: d["bank"]["clips"][0].update(flags=3),
+            "an unknown flag": lambda d: d["bank"]["clips"][0].update(flags=["unknown"]),
+            "a repeated flag": lambda d: d["bank"]["clips"][0].update(flags=["scale_tracks", "scale_tracks"]),
+            "a missing axis": lambda d: d["bank"]["motion"][0]["commands"][0]["delta_per_frame"].pop("x"),
         }
 
     def test_every_event_form_the_native_writer_uses_is_valid(self) -> None:
@@ -200,7 +205,7 @@ class AnimationSetSchemaTests(SchemaChecks, unittest.TestCase):
 
     def edits(self) -> dict:
         return {
-            "a newer version": lambda d: d.update(schema_version=4),
+            "a newer version": lambda d: d.update(schema_version=5),
             "an older version": lambda d: d.update(schema_version=2),
             "an uppercase hash": lambda d: d.update(
                 source_sha256=d["source_sha256"].upper()
@@ -252,7 +257,7 @@ class ActorArchetypeSchemaTests(SchemaChecks, unittest.TestCase):
 
     def edits(self) -> dict:
         return {
-            "a newer version": lambda d: d.update(schema_version=4),
+            "a newer version": lambda d: d.update(schema_version=5),
             "an uppercase hash": lambda d: d.update(
                 source_sha256=d["source_sha256"].upper()
             ),

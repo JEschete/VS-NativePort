@@ -51,10 +51,18 @@ struct AuthoringVersionStep {
     const Content::JsonDocument& numbered, Content::JsonDocument named);
 
 struct AnimationAuthoringReport {
-  std::size_t documents = 0;  // documents moved to the current schema version
+  std::size_t documents = 0;  // document schema transitions, across stages
   std::size_t events = 0;     // events rewritten in their named form
   std::size_t written = 0;    // files written, with the manifest
 };
+
+// The final authoring stage: names track commands and scale flags in current
+// event/header/polygon documents. Older stages call the document form on a
+// validation copy when the native reader requires the final schema.
+[[nodiscard]] std::expected<std::size_t, std::string> UpgradeMotionDocument(
+    Content::JsonDocument& json, const std::string& where);
+[[nodiscard]] std::expected<AnimationAuthoringReport, std::string>
+UpgradeMotionAuthoring(const std::filesystem::path& root);
 
 // Rewrites the animation event scripts of existing character model, animation
 // set and archetype outputs in their named form (Content/SeqEventForms.hpp),

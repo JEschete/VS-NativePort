@@ -603,7 +603,10 @@ Result<bool> NameHeader(Content::JsonDocument& json, const std::string& where) {
   const auto version = json.find("schema_version");
   const std::optional<std::int64_t> number =
       version == json.end() ? std::nullopt : Content::JsonWholeNumber(*version);
-  if (number == Content::kActorArchetypeSchemaVersion) return false;
+  if (number == kNamedHeaderArchetypeVersion ||
+      number == Content::kActorArchetypeSchemaVersion) {
+    return false;
+  }
   if (number != kNumberedHeaderArchetypeVersion) {
     return std::unexpected(std::format(
         "{}.schema_version must be {} or {} for {}", where,
@@ -612,9 +615,12 @@ Result<bool> NameHeader(Content::JsonDocument& json, const std::string& where) {
   }
   auto identity = NumberedIdentityOf(json, where);
   if (!identity) return std::unexpected(identity.error());
-  *version = Content::kActorArchetypeSchemaVersion;
+  *version = kNamedHeaderArchetypeVersion;
   json["header"] =
       Content::ArchetypeHeaderJson(Content::ArchetypeHeaderOf(*identity));
+  if (auto motion = UpgradeMotionDocument(json, where); !motion) {
+    return std::unexpected(motion.error());
+  }
   auto read = Content::ActorArchetypeOf(json, where);
   if (!read) return std::unexpected(read.error());
   if (Content::ZudIdentityOf(read->header) != *identity) {

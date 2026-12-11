@@ -26,7 +26,7 @@ Additions the reference does not have, required by P4 (lossless). The initial co
 - `extras.vs.seq` on each animation: the SEQ key data the game reads at runtime (frame count, per-key flags, sound/effect triggers, root-motion flags).
 - `asset.extras.vs.textureAnimation`: actor-local atlas bindings, overlay regions, frame definitions and palette data; animation-local texture/event tracks live with `extras.vs.seq` (§6.2.2).
 - Vertex colors and per-polygon flags (semi-transparency, double-sided, lighting mode) go in `COLOR_0` plus a per-primitive `extras.vs.polyFlags`. Group polygons by compatible flags rather than collapsing different states into one primitive.
-- **Which SEQ/ESQ clips and ETM regions belong to which SHP** comes from the decomp's loaders, event commands and ZUD bundles, not file-name guessing. A matching prefix/stem is a candidate association, not proof.
+- **Which SEQ/ESQ clips and ETM regions belong to which SHP** comes from the native loaders, event commands and imported ZUD associations, not file-name guessing. A matching prefix/stem is a candidate association, not proof.
 - **Scale:** positions are the SHP's integer units at scale 1 (there is no scale field), so the loader gets exact integer values back.
 
 **Runtime target:** typed `ModelDef` / `AnimationDef` consumers read glTF and native metadata directly. The current
@@ -37,7 +37,7 @@ fields survive; it does not require the production loader to emit SHP or SEQ byt
 **Also emitted** (optional, `--posed`): `<SHP>_posed.obj/.mtl/_0.png`, like the reference folder. This is for quick previews only; the game never reads it.
 
 **SHP conversion (#203, #205).** `VS.Extract models <datadir>` (and `extract`) converts every `OBJ\*.SHP` with
-converter `shp-gltf` version 5 (`Extract/ShpModelConversion.hpp`, `Content/ShpModelFiles.hpp`,
+converter `shp-gltf` version 6 (`Extract/ShpModelConversion.hpp`, `Content/ShpModelFiles.hpp`,
 `Content/ShpFile.hpp`), and carries every `OBJ\*.SEQ` bank in its owner model's glTF (§6.2.1):
 
 - Each model writes `models\characters\<NN>.gltf` + `<NN>.bin`; id `model.obj.<nn>`. A model with its own texture
@@ -55,7 +55,7 @@ converter `shp-gltf` version 5 (`Extract/ShpModelConversion.hpp`, `Content/ShpMo
   none), `semi_transparent` and `blend` (`average`, `add`, `subtract`, `add_quarter`). `unread` holds values the game
   never reads that differ from the disc's usual ones (a plain polygon's `flags`, a split quad's `depth_bits`,
   `extra`).
-- `asset.extras.vs` holds the payload (schema `vs.shp-model` version 5): source and hash, bones, `polygon_counts`
+- `asset.extras.vs` holds the payload (schema `vs.shp-model` version 6): source and hash, bones, `polygon_counts`
   (`triangles`, `quads`, `styled`), `body_part_polygons` (how many of each part's polygons, from its start, belong to
   each body part; one entry per body part that has any) and the 0xE8-byte layout block as named fields (e.g.
   editable `collision_radius`). A buffer view holds the sound bytes. `sequence` is the SHP's embedded bank.
@@ -73,9 +73,9 @@ converter `shp-gltf` version 5 (`Extract/ShpModelConversion.hpp`, `Content/ShpMo
 - `VS.Extract authoring <datadir>` (and a non-forced `models` run) rewrites version 3 polygon outputs (`shp-gltf` 3,
   `wep-gltf` 1, `zud-json` 3 own bodies), whose entries were `[order, corners, flags, extra]` and whose materials
   were `flags_<hex>`, in this form in place, keeping every other edit (`Extract/ModelAuthoring.hpp`). It also
-  upgrades version 4 SHP outputs and version 4 `zud-json` body models to version 5. SHP migration wraps each owned
+  upgrades version 4 SHP outputs and version 4 `zud-json` body models through the bank-reference form. SHP migration wraps each owned
   SEQ animation with its stable ID and derives the battle/special slot references from `files.tsv` and the retained
-  layout LBAs. Each entry and payload header must read back as the same values.
+  layout LBAs. The final stage names motion commands and flags below. Each entry and payload header must read back as the same values.
 - [Ordinary loads](MODEL_GEOMETRY.md#owned-live-actor-geometry) use native bodies,
   textures and stable bank references; menu clones retain their current texture
   snapshot. Neither path reconstructs SHP/SEQ bytes.
@@ -98,22 +98,25 @@ Weapons are §6.2.4 and ZUD enemy archetypes §6.2.5.
 #### 6.2.1 Container, schema and optional extension
 
 - **First delivery:** keep the existing `extras.vs` design and define its versioned contract in [actor-animation.schema.json](../../Native/Content/schemas/actor-animation.schema.json). VS.Content and Workshop must agree on IDs, units, track semantics and fixtures; do not build incompatible per-tool interpretations. CI checks the writer fixtures in `Native\Tests\data\animation\` against the schemas (`tools\test\test_content_schemas.py`).
-  - **SEQ banks (#205):** schema `vs.actor-animation` version 2 (`Content/ActorAnimation.hpp`) writes one bank as its source, source hash, bone count and bank.
-    - The bank lists its clips, the animation-to-clip map and the motion pool. Each pool element is a track (an optional initial key and its commands as one flat list of frames, x, y, z groups), an event script (one object per event: its frame, its op by name and the op's named fields, §6.2.2) or unread bytes (lowercase hex).
+  - **SEQ banks (#205):** schema `vs.actor-animation` version 3 (`Content/ActorAnimation.hpp`) writes one bank as its source, source hash, bone count and bank.
+    - The bank lists its clips, the animation-to-clip map and the motion pool. Each pool element is a track (an optional initial key and named commands), an event script (one object per event: its frame, its op by name and the op's named fields, §6.2.2) or unread bytes (lowercase hex).
+    - Commands are `{"frames":3,"delta_per_frame":{"x":1,"y":null,"z":-2}}`. Each present axis **replaces** its previous per-frame delta; null retains it. The delta is applied for the declared logical animation frames, not added to the previous delta. Clip `flags` is a unique list of `initial_scales` (an own clip initializes bone scales) and `scale_tracks` (advance their commands). Unknown/repeated names and unsupported bits are refused.
     - Clips name pool elements by number, so a track can be lengthened without recomputing offsets.
-    - Units (`SequencePlayback.cpp`, `ModelDrawingLive.cpp`): a rotation key (`root`, `rotations`) is in 4096ths of a
-      turn and wraps at two turns; `vector` is the stored value doubled, so it is even. Each command adds its x, y, z
-      to the key every frame of its run. Each update moves the actor's position by the travel key divided by 4. A
+    - Units (`SequencePlayback.cpp`, `AnimationPose.cpp`, `ModelRendering.cpp`): bone `rotations` use 4096 units per
+      turn and wrap at two turns. `root` is a linear model offset, not a rotation: at unit instance/actor scales,
+      `ActorRootOffset` halves its keys. Imported `vector` keys double the stored words. Each update moves the
+      actor's position by the `travel` key divided by 4. Deltas use their track's key units per logical frame. A
       scale key (`raw_scale`, `packed_scale`) is 64 for the bone's own size, and a bone's scale multiplies its
       parent's. `move-vertex` events move the SHP vertex in model units.
-    - The JSON Schema checks types and ranges. The native reader also checks references, clip flags and event lengths (`EncodeSeqBank`). Banks read back from JSON must rebuild their exact bytes.
+    - The JSON Schema checks types and ranges. Native validation checks references, clip flags and event lengths (`ValidateSeqBank`); `EncodeSeqBank` is the offline exact-preservation path, not a native authoring prerequisite.
     - Version 1 wrote each event as `[frame, op, arguments...]`. `VS.Extract authoring <datadir>`, or the next `models` run without `--force`, rewrites such outputs (`shp-gltf` 2, `seq-gltf` 1, `esq-json` 1, `zud-json` 1) in place with named events and keeps every other edit (`Extract/AnimationAuthoring.hpp`).
+    - The final motion stage upgrades flat commands/numeric flags in actor-animation 2, animation-set 3, SHP 5 and archetype 3. Converter versions are `seq-gltf` 3, `esq-json` 4, `shp-gltf` 6 and `zud-json` 6. Files replace atomically and each stage publishes the manifest last; retry accepts already upgraded files without rewriting them. Earlier event/header/polygon stages remain explicit intermediate versions. Native readers accept only the current named form ([#607](https://github.com/JEschete/VS-NativePort/issues/607)).
   - **SEQ banks in their models (#205):** each bank is stored once, in `asset.extras.vs.sequences` of the one model that loads it.
     - Ownership comes from what the game reads, not from file names. A model owns the banks its layout block names (`battle_sequence_lbas`/`_sizes` and `special_sequence_lbas`/`_sizes`, LBA and size in bytes, a whole number of 2048-byte sectors). `OBJ\00.SHP` and `OBJ\02.SHP` also own the material and material-model banks that `BATTLE.PRG`'s tables name (`ShpModelConversion.cpp` `BankOwners`).
     - The extractor refuses a bank that no model or two models load, and a layout entry that names no listed SEQ.
     - Every bank gets a `seq-gltf` output (id `animation.obj.<bank>`) that lists its owner's `.gltf` and `.bin`. Its dependencies are `BATTLE\BATTLE.PRG` (the event lengths) and the owner SHP at the hash the model output records. A bank with a changed source or owner reconverts its owner.
     - Production actor, material and category-special requests use [stable-ID typed readers](MODEL_READERS.md), which validate current authored snapshots without encoding. Explicit `LoadConvertedSequence` compatibility calls retain reconstruction and sector-size limits; they are not the native authoring path. Startup requires current `seq-gltf` outputs.
-  - **ESQ shared animation sets (#206):** [shared-set contracts](SHARED_ANIMATION_SETS.md) cover `esq-json`/`vs.animation-set` version 3, imported selector/track preservation, source-verified upgrades and typed production loading. Native banks share immutable definitions but own actor-local playback; native entry counts are not limited by ESQ's 15-entry table. Semantic identities and shared inspection/interchange remain open.
+  - **ESQ shared animation sets (#206):** [shared-set contracts](SHARED_ANIMATION_SETS.md) cover `esq-json`/`vs.animation-set` version 4, imported selector/track preservation, source-verified upgrades and typed production loading. Native banks share immutable definitions but own actor-local playback; native entry counts are not limited by ESQ's 15-entry table. Semantic identities and shared inspection/interchange remain open.
   - **ETM actor texture sheets (#207, #515):** converter `etm-png` writes each `OBJ\E*.ETM` as one indexed PNG plus `.image.json` (§6.4) per model it textures, `textures\actors\<ETM>\<MODEL>.png` (output id `actor-texture.obj.<stem>`, image id `image.obj.<stem>.<model>`; `Content/EtmFile.hpp`, `Extract/EtmConversion.hpp`).
     - A sheet is a 4-byte header (marker and height) and lines of 64 halfwords that the game uploads below the actor textures. Which lines belong to which model comes from the ESQ set `BATTLE.PRG`'s tables pair with the sheet: each entry with a texture row starts a model's region, which runs to the next entry's row or the end of the sheet. The game binds a model to the first entry whose selector is its model number, so a texture row's selector is that number.
     - A region's depth is its model's SHP texture depth, and its preview palette is the model's own palette; a model that borrows another's texture uses the lender's. The sidecar names the palette's source, and the indices are authoritative.

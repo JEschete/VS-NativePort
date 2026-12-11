@@ -2,13 +2,13 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/JEschete/VS-NativePort/blob/main/Native/Content/schemas/actor-animation.schema.json",
   "title": "vs.actor-animation",
-  "description": "One SEQ animation bank as editable numbers and lists (Docs/ASSET_PIPELINE.md §6.2.1, Content/ActorAnimation.hpp). The native reader also checks what a schema cannot: element references, clip flags against the tracks they read, and event lengths against the game's stride table.",
+  "description": "One SEQ animation bank with named motion commands and scale flags (Docs/ASSET_PIPELINE.md §6.2.1, Content/ActorAnimation.hpp). The native reader also checks what a schema cannot: element references, clip flags against the tracks they read, and event lengths against the game's stride table.",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema", "schema_version", "source", "source_sha256", "bones", "bank"],
   "properties": {
     "schema": { "const": "vs.actor-animation" },
-    "schema_version": { "const": 2 },
+    "schema_version": { "const": 3 },
     "source": {
       "type": "string",
       "description": "The disc file the bank came from, e.g. OBJ/6F_BT2.SEQ."
@@ -77,19 +77,27 @@
           "description": "Null for a clip with its own initial keys, or the own clip whose keys it starts from.",
           "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/clipNumber" }]
         },
-        "flags": { "$ref": "#/$defs/byte", "description": "1: own clip with initial scales; 2: clip with scale tracks." },
+        "flags": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "enum": ["initial_scales", "scale_tracks"] },
+          "description": "initial_scales: an own clip starts each bone's scale from its scale track. scale_tracks: play the scale tracks' commands."
+        },
         "events": {
           "description": "Null, or the motion element of the clip's event script.",
           "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/halfword" }]
         },
-        "root": { "$ref": "#/$defs/ref" },
+        "root": {
+          "$ref": "#/$defs/ref",
+          "description": "Linear model-offset track: two key units per model unit at unit instance/actor scales, not a rotation."
+        },
         "travel": {
-          "description": "Null, or the vector track that moves the actor (root motion).",
+          "description": "Null, or the vector track that moves the actor: its key divided by four is added to position each update.",
           "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/halfword" }]
         },
         "rotations": {
           "type": "array",
-          "description": "One track reference per bone.",
+          "description": "One rotation track reference per bone; 4096 key units per turn, wrapping at two turns.",
           "items": { "$ref": "#/$defs/ref" }
         },
         "scales": {
@@ -129,30 +137,30 @@
       "description": "An optional initial key, then keyframe commands.",
       "properties": {
         "vector": {
-          "description": "A rotation, root or travel key: x, y, z (even values).",
+          "description": "Initial x/y/z in the referenced track's key units. Imported vector keys double the stored words.",
           "type": "array",
           "minItems": 3,
           "maxItems": 3,
           "items": { "$ref": "#/$defs/int16" }
         },
         "raw_scale": {
-          "description": "Three scale bytes.",
+          "description": "Initial x/y/z scale bytes; 64 is unit scale.",
           "type": "array",
           "minItems": 3,
           "maxItems": 3,
           "items": { "$ref": "#/$defs/byte" }
         },
         "packed_scale": {
-          "description": "Three halved scale keys.",
+          "description": "Initial x/y/z scale keys; 64 is unit scale. Imported packed words are halved.",
           "type": "array",
           "minItems": 3,
           "maxItems": 3,
           "items": { "type": "integer", "minimum": -16384, "maximum": 16383 }
         },
         "commands": {
-          "description": "Groups of four: frames (1 to 65535), then an x, y and z delta each frame adds, or null to keep that axis's previous delta.",
+          "description": "Commands in playback order; each present axis replaces its per-frame delta, and null retains the previous delta.",
           "type": "array",
-          "items": { "oneOf": [{ "type": "null" }, { "type": "integer", "minimum": -32768, "maximum": 65535 }] }
+          "items": { "$ref": "#/$defs/command" }
         },
         "terminated": {
           "description": "Written only as false: no zero byte ends the commands, which run on into the next element.",
@@ -166,6 +174,33 @@
           { "required": ["raw_scale", "packed_scale"] }
         ]
       }
+    },
+    "command": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["frames", "delta_per_frame"],
+      "properties": {
+        "frames": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535,
+          "description": "Logical animation frames using these deltas."
+        },
+        "delta_per_frame": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["x", "y", "z"],
+          "properties": {
+            "x": { "$ref": "#/$defs/axisDelta" },
+            "y": { "$ref": "#/$defs/axisDelta" },
+            "z": { "$ref": "#/$defs/axisDelta" }
+          }
+        }
+      }
+    },
+    "axisDelta": {
+      "description": "Replacement per-frame delta in the track's native units, or null to retain the previous delta.",
+      "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/int16" }]
     },
     "int8": { "type": "integer", "minimum": -128, "maximum": 127 },
     "vertex": {

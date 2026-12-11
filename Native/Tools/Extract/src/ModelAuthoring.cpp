@@ -35,6 +35,7 @@ template <typename T>
 using Result = std::expected<T, std::string>;
 
 using VersionStep = AuthoringVersionStep;
+constexpr std::uint32_t kBankReferenceVersion = 5;
 
 // The converters whose outputs hold numbered polygon entries. A ZUD's own
 // body is a character model; the archetype moves on from the version that
@@ -42,19 +43,19 @@ using VersionStep = AuthoringVersionStep;
 constexpr std::array kConverters{
     VersionStep{.name = Content::kShpModelConverterName,
                 .from = kNumberedPolygonShpVersion,
-                .to = Content::kShpModelConverterVersion},
+                .to = kBankReferenceVersion},
     VersionStep{.name = Content::kShpModelConverterName,
-                .from = Content::kShpModelConverterVersion - 1,
-                .to = Content::kShpModelConverterVersion},
+                .from = kBankReferenceVersion - 1,
+                .to = kBankReferenceVersion},
     VersionStep{.name = Content::kWepModelConverterName,
                 .from = kNumberedPolygonWepVersion,
                 .to = Content::kWepModelConverterVersion},
     VersionStep{.name = Content::kZudArchetypeConverterName,
                 .from = kNamedHeaderArchetypeVersion,
-                .to = Content::kZudArchetypeConverterVersion},
+                .to = kBankReferenceVersion},
     VersionStep{.name = Content::kZudArchetypeConverterName,
-                .from = Content::kZudArchetypeConverterVersion - 1,
-                .to = Content::kZudArchetypeConverterVersion},
+                .from = kBankReferenceVersion - 1,
+                .to = kBankReferenceVersion},
 };
 
 struct SchemaStep {
@@ -65,7 +66,7 @@ struct SchemaStep {
 constexpr std::array kSchemas{
     SchemaStep{.version = {.name = Content::kShpModelSchema,
                            .from = kNumberedPolygonShpVersion,
-                           .to = Content::kShpModelSchemaVersion},
+                           .to = kBankReferenceVersion},
                .weapon = false},
     SchemaStep{.version = {.name = Content::kWepModelSchema,
                            .from = kNumberedPolygonWepVersion,
@@ -159,7 +160,11 @@ Result<PayloadUpgrade> UpgradePayload(Json& payload, const std::string& where) {
   const bool numbered = number == step->version.from;
   const bool previous_named = step->version.name == Content::kShpModelSchema &&
                               number == step->version.to - 1;
-  if (number == step->version.to) return PayloadUpgrade{};
+  if (number == step->version.to ||
+      (step->version.name == Content::kShpModelSchema &&
+       number == Content::kShpModelSchemaVersion)) {
+    return PayloadUpgrade{};
+  }
   if (!numbered && !previous_named) {
     if (step->version.name == Content::kShpModelSchema) {
       return std::unexpected(
@@ -533,6 +538,10 @@ std::expected<ModelAuthoringReport, std::string> UpgradeModelAuthoring(
       });
   if (!written) return std::unexpected(written.error());
   report.written = *written;
+  auto motion = UpgradeMotionAuthoring(root);
+  if (!motion) return std::unexpected(motion.error());
+  report.motion_documents = motion->documents;
+  report.written += motion->written;
   return report;
 }
 

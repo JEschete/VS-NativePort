@@ -1,6 +1,6 @@
 {
   "schema": "vs.animation-set",
-  "schema_version": 3,
+  "schema_version": 4,
   "source": "OBJ/SAMPLE.ESQ",
   "source_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
   "entries": [
@@ -13,7 +13,7 @@
           {
             "length": 50,
             "base": null,
-            "flags": 3,
+            "flags": ["initial_scales", "scale_tracks"],
             "events": 5,
             "root": 0,
             "travel": 6,
@@ -23,7 +23,7 @@
           {
             "length": 4,
             "base": 0,
-            "flags": 0,
+            "flags": [],
             "events": null,
             "root": {
               "track": 7,
@@ -44,7 +44,7 @@
           {
             "length": 1,
             "base": 0,
-            "flags": 2,
+            "flags": ["scale_tracks"],
             "events": null,
             "root": {
               "track": 2,
@@ -77,11 +77,11 @@
         "motion": [
           {
             "vector": [0, -4, 8190],
-            "commands": [3, 1, null, -2, 40, null, 7, null]
+            "commands": [{"frames": 3, "delta_per_frame": {"x": 1, "y": null, "z": -2}}, {"frames": 40, "delta_per_frame": {"x": null, "y": 7, "z": null}}]
           },
           {
             "vector": [2, 0, 0],
-            "commands": [1, 300, null, null]
+            "commands": [{"frames": 1, "delta_per_frame": {"x": 300, "y": null, "z": null}}]
           },
           {
             "vector": [-8192, 0, 16382],
@@ -89,7 +89,7 @@
           },
           {
             "packed_scale": [64, 64, -16384],
-            "commands": [2, 1, 1, 1]
+            "commands": [{"frames": 2, "delta_per_frame": {"x": 1, "y": 1, "z": 1}}]
           },
           {
             "raw_scale": [64, 0, 255],
@@ -115,10 +115,10 @@
           },
           {
             "vector": [10, 20, 30],
-            "commands": [2, null, null, null]
+            "commands": [{"frames": 2, "delta_per_frame": {"x": null, "y": null, "z": null}}]
           },
           {
-            "commands": [2, -1, null, null, 1, null, 4000, null]
+            "commands": [{"frames": 2, "delta_per_frame": {"x": -1, "y": null, "z": null}}, {"frames": 1, "delta_per_frame": {"x": null, "y": 4000, "z": null}}]
           },
           {
             "unread": "abcd"
@@ -135,7 +135,7 @@
           {
             "length": 50,
             "base": null,
-            "flags": 3,
+            "flags": ["initial_scales", "scale_tracks"],
             "events": 5,
             "root": 0,
             "travel": 6,
@@ -145,7 +145,7 @@
           {
             "length": 4,
             "base": 0,
-            "flags": 0,
+            "flags": [],
             "events": null,
             "root": {
               "track": 7,
@@ -166,7 +166,7 @@
           {
             "length": 1,
             "base": 0,
-            "flags": 2,
+            "flags": ["scale_tracks"],
             "events": null,
             "root": {
               "track": 2,
@@ -199,11 +199,11 @@
         "motion": [
           {
             "vector": [0, -4, 8190],
-            "commands": [3, 1, null, -2, 40, null, 7, null]
+            "commands": [{"frames": 3, "delta_per_frame": {"x": 1, "y": null, "z": -2}}, {"frames": 40, "delta_per_frame": {"x": null, "y": 7, "z": null}}]
           },
           {
             "vector": [2, 0, 0],
-            "commands": [1, 300, null, null]
+            "commands": [{"frames": 1, "delta_per_frame": {"x": 300, "y": null, "z": null}}]
           },
           {
             "vector": [-8192, 0, 16382],
@@ -211,7 +211,7 @@
           },
           {
             "packed_scale": [64, 64, -16384],
-            "commands": [2, 1, 1, 1]
+            "commands": [{"frames": 2, "delta_per_frame": {"x": 1, "y": 1, "z": 1}}]
           },
           {
             "raw_scale": [64, 0, 255],
@@ -237,10 +237,10 @@
           },
           {
             "vector": [10, 20, 30],
-            "commands": [2, null, null, null]
+            "commands": [{"frames": 2, "delta_per_frame": {"x": null, "y": null, "z": null}}]
           },
           {
-            "commands": [2, -1, null, null, 1, null, 4000, null]
+            "commands": [{"frames": 2, "delta_per_frame": {"x": -1, "y": null, "z": null}}, {"frames": 1, "delta_per_frame": {"x": null, "y": 4000, "z": null}}]
           },
           {
             "unread": "abcd"
