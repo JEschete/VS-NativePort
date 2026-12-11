@@ -14,7 +14,6 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
-#include "Core/Gte.hpp"
 #include "Core/Math/MatrixLive.hpp"
 #include "Core/RandomLive.hpp"
 #include "Effects/WeatherPool.hpp"
@@ -31,12 +30,11 @@
 #include "Render/FrameProjection.hpp"
 #include "Render/Render.hpp"
 #include "State/Timers.hpp"
-#include "TestSupport/LiveGteState.hpp"
+#include "TestSupport/LiveProjection.hpp"
 #include "TestSupport/RoomInstances.hpp"
 
 namespace {
 namespace fx = VS::Effects;
-namespace gte = VS::Core::Gte;
 namespace math = VS::Core::Math;
 namespace field = VS::Field;
 namespace render = VS::Render;
@@ -163,7 +161,7 @@ constexpr fx::WeatherFrame Running(std::int32_t tick_speed,
 constexpr fx::WeatherFrame kPaused{.paused = true, .tick_speed = 4};
 Words RainPage() { return {0xE1000260, 0}; }
 
-fx::WeatherScreenPoint WeatherScreen(gte::Word screen) {
+fx::WeatherScreenPoint WeatherScreen(std::int32_t screen) {
   return {static_cast<std::int16_t>(screen),
           static_cast<std::int16_t>(static_cast<std::uint32_t>(screen) >> 16)};
 }
@@ -173,42 +171,37 @@ class ReferenceRenderHost final : public FakeRenderHost {
   using FakeRenderHost::FakeRenderHost;
 
   void BeginProjection() override {
-    gte::SetRotMatrix(&render::FrameScratchpad().view_matrix);
-    gte::SetTransMatrix(&render::FrameScratchpad().view_matrix);
+    view_ = render::FrameScratchpad().view_matrix;
   }
   fx::WeatherProjection Project(const fx::WeatherPoint& point) override {
-    gte::SVECTOR vertex{point.x, point.y, point.z, 0};
-    gte::Word screen = 0;
-    gte::Word cue = 0;
-    gte::Word flags = 0;
-    const auto depth = gte::RotTransPers(&vertex, &screen, &cue, &flags);
-    return {WeatherScreen(screen), depth};
+    const auto vertex =
+        VS::test_support::ProjectThrough(view_, {point.x, point.y, point.z});
+    return {WeatherScreen(vertex.PackedScreen()), vertex.QuarterDepth()};
   }
   fx::WeatherQuadProjection ProjectQuad(
       const std::array<fx::WeatherPoint, fx::kWeatherQuadCorners>& corners)
       override {
-    std::array<gte::SVECTOR, fx::kWeatherQuadCorners> vertices{};
-    for (std::size_t index = 0; index < corners.size(); ++index) {
-      const auto& point = corners[index];
-      vertices[index] = {point.x, point.y, point.z, 0};
-    }
-    std::array<gte::Word, fx::kWeatherQuadCorners> screens{};
-    gte::Word cue = 0;
-    gte::Word flags = 0;
+    std::array<math::Position3, fx::kWeatherQuadCorners> vertices{};
+    std::ranges::transform(corners, vertices.begin(),
+                           [](const fx::WeatherPoint& point) {
+                             return math::Position3{point.x, point.y, point.z};
+                           });
+    const auto projected =
+        VS::test_support::ProjectQuadThrough(view_, vertices);
     fx::WeatherQuadProjection result;
-    result.depth = gte::RotTransPers4(
-        &vertices[0], &vertices[1], &vertices[2], &vertices.back(), &screens[0],
-        &screens[1], &screens[2], &screens.back(), &cue, &flags);
-    std::ranges::transform(screens, result.screens.begin(), WeatherScreen);
+    result.depth = projected.last_quarter_depth;
+    std::ranges::transform(projected.screens, result.screens.begin(),
+                           WeatherScreen);
     return result;
   }
   fx::WeatherTransform Transform(const fx::WeatherPoint& point) override {
-    gte::SVECTOR vertex{point.x, point.y, point.z, 0};
-    gte::VECTOR transformed{};
-    gte::Word flags = 0;
-    gte::RotTrans(&vertex, &transformed, &flags);
-    return {transformed.vx, transformed.vy, transformed.vz};
+    const auto transformed = VS::test_support::RotateTranslateThrough(
+        view_, {point.x, point.y, point.z});
+    return {transformed.x, transformed.y, transformed.z};
   }
+
+ private:
+  math::MATRIX view_{};
 };
 
 struct LiveWeatherFixture {
@@ -220,7 +213,7 @@ struct LiveWeatherFixture {
   fx::WeatherVelocity saved_velocity{field::weatherParameters[0],
                                      field::weatherParameters[1],
                                      field::weatherParameters[2]};
-  gte::VECTOR saved_reference = field::backgroundReferenceVectors[0];
+  math::VECTOR saved_reference = field::backgroundReferenceVectors[0];
   decltype(field::areRoomUpdatesPaused) saved_pause =
       field::areRoomUpdatesPaused;
   decltype(VS::State::tickSpeed) saved_ticks = VS::State::tickSpeed;
@@ -252,7 +245,6 @@ struct LiveWeatherFixture {
     render::legacyOrderingTables[0] = ordering.data();
     render::legacyCurrentOrderingTable = ordering.data();
     render::FrameScratchpad().ordering_table = ordering.data() + 18;
-    gte::Reset();
     VS::test_support::SetProjectionDistance(256);
     VS::test_support::SetScreenOffset(160, 120);
     const math::Transform3 view{math::BuildRotationXyz({512, 0, 0}),
@@ -275,7 +267,6 @@ struct LiveWeatherFixture {
     field::areRoomUpdatesPaused = saved_pause;
     VS::State::tickSpeed = saved_ticks;
     VS::Core::BiosRand().Seed(saved_random);
-    gte::Reset();
     VS::test_support::SetProjection(saved_projection);
   }
   void ResetDraw(bool landed) {
@@ -352,32 +343,6 @@ void DrawLiveWeather(WeatherDraw draw) {
   }
 }
 
-gte::Word SeedWeatherIndependentTransform() {
-  const gte::MATRIX other{{{4096, 0, 0}, {0, 4096, 0}, {0, 0, 4096}},
-                          {27, 13, 400}};
-  gte::SetRotMatrix(&other);
-  gte::SetTransMatrix(&other);
-  gte::SVECTOR point{3, 5, 7, 0};
-  gte::Word screen = 0;
-  gte::Word cue = 0;
-  gte::Word flags = 0;
-  static_cast<void>(gte::RotTransPers(&point, &screen, &cue, &flags));
-  return screen;
-}
-
-void CheckWeatherIndependentTransform(gte::Word screen) {
-  gte::Word retained = 0;
-  gte::StoreSxy2(&retained);
-  CHECK(retained == screen);
-  gte::VECTOR result{};
-  gte::StoreLvnl(&result);
-  const math::Vec3 expected{30, 18, 407};
-  CHECK(math::VectorOf(result) == expected);
-  gte::Rtv0Tr();
-  gte::StoreLvnl(&result);
-  CHECK(math::VectorOf(result) == expected);
-}
-
 void CheckWeatherPackets(const LiveWeatherFixture& fixture,
                          const std::vector<Submitted>& submitted) {
   std::size_t offset = 0;
@@ -406,13 +371,13 @@ void CheckLiveWeatherDraw(WeatherDraw draw, LiveWeatherFixture& fixture) {
   REQUIRE(DrawReferenceWeather(draw, fixture, reference, state, particles));
   const auto expected_random = VS::Core::BiosRand().State();
   VS::Core::BiosRand().Seed(495);
-  const auto before = SeedWeatherIndependentTransform();
+  const VS::test_support::FrameViewProbe independent;
   DrawLiveWeather(draw);
   CHECK(fx::weather_live::LoadParticles(fixture.particles) == particles);
   CHECK(fx::weather_live::LoadState() == state);
   CHECK(VS::Core::BiosRand().State() == expected_random);
   CheckWeatherPackets(fixture, reference.submitted);
-  CheckWeatherIndependentTransform(before);
+  independent.Check();
 }
 }  // namespace
 
@@ -447,7 +412,7 @@ TEST_CASE("Live weather refusals preserve independent transforms",
     render::FrameScratchpad().primitive_cursor =
         fixture.storage.data() + fixture.storage.size();
   }
-  const auto before = SeedWeatherIndependentTransform();
+  const VS::test_support::FrameViewProbe independent;
   const auto cursor = render::FrameScratchpad().primitive_cursor;
   const auto storage = fixture.storage;
   const auto ordering = fixture.ordering;
@@ -456,7 +421,7 @@ TEST_CASE("Live weather refusals preserve independent transforms",
   CHECK(render::FrameScratchpad().primitive_cursor == cursor);
   CHECK(fixture.storage == storage);
   CHECK(fixture.ordering == ordering);
-  CheckWeatherIndependentTransform(before);
+  independent.Check();
 }
 
 TEST_CASE("Rain draws a streak back along the velocity after its ticks",

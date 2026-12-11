@@ -15,21 +15,16 @@
 #include "Actors/ModelRendering.hpp"
 #include "Actors/ModelRenderingLive.hpp"
 #include "Actors/WeaponModel.hpp"
-#include "Core/Gte.hpp"
+#include "Core/Math/Distance.hpp"
 #include "Core/Math/Matrix.hpp"
+#include "Core/Math/Projection.hpp"
+#include "Core/Math/Records.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Legacy/Psx.hpp"
 #include "TestSupport/ChannelWarnings.hpp"
 
-using VS::Core::Gte::LoadV0;
-using VS::Core::Gte::Rtv0Tr;
-using VS::Core::Gte::SetRotMatrix;
-using VS::Core::Gte::SetTransMatrix;
-using VS::Core::Gte::StoreLvnl;
 using VS::Core::Math::MATRIX;
-using VS::Core::Math::SVECTOR;
-using VS::Core::Math::VECTOR;
 
 using VS::Legacy::GetClut;
 using VS::Legacy::GetTPage;
@@ -68,28 +63,13 @@ constexpr std::int16_t kOne = 4096;
 
 [[nodiscard]] Mat3 Identity() { return Diagonal({kOne, kOne, kOne}); }
 
+// RTV0TR's MAC for `point`, whose components the GTE reads as halfwords.
 [[nodiscard]] Vec3 GteRotateTranslate(const Transform3& transform, Vec3 point) {
-  MATRIX matrix{};
-  for (std::size_t row = 0; row < 3; ++row) {
-    for (std::size_t column = 0; column < 3; ++column) {
-      matrix.m[row][column] = transform.rotation.m[row][column];
-    }
-  }
-  matrix.t[0] = transform.translation.x;
-  matrix.t[1] = transform.translation.y;
-  matrix.t[2] = transform.translation.z;
-  const SVECTOR vertex{static_cast<std::int16_t>(point.x),
-                       static_cast<std::int16_t>(point.y),
-                       static_cast<std::int16_t>(point.z), 0};
-  SetRotMatrix(&matrix);
-  SetTransMatrix(&matrix);
-  LoadV0(&vertex);
-  Rtv0Tr();
-  VECTOR result{};
-  StoreLvnl(&result);
-  return Vec3{static_cast<std::int32_t>(result.vx),
-              static_cast<std::int32_t>(result.vy),
-              static_cast<std::int32_t>(result.vz)};
+  return math::RotateTranslateVertex(
+             transform, math::Position3{static_cast<std::int16_t>(point.x),
+                                        static_cast<std::int16_t>(point.y),
+                                        static_cast<std::int16_t>(point.z)})
+      .mac;
 }
 
 TEST_CASE("RotateTranslate matches the GTE's RTV0TR",
@@ -108,7 +88,6 @@ TEST_CASE("RotateTranslate matches the GTE's RTV0TR",
             GteRotateTranslate(transform, point));
     }
   }
-  VS::Core::Gte::Reset();
 }
 
 constexpr std::uint32_t kVramColumns = 1024;

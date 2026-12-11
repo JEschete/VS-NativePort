@@ -21,7 +21,6 @@
 #include "Actors/SkeletonLiveState.hpp"
 #include "Content/ModuleData.hpp"
 #include "Content/RoomNavigation.hpp"
-#include "Core/Gte.hpp"
 #include "Field/ActorCollisionLive.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Legacy/Psx.hpp"
@@ -33,7 +32,7 @@
 #include "Render/ModelWorkspace.hpp"
 #include "Render/Render.hpp"
 #include "Render/UiPrimitives.hpp"
-#include "TestSupport/LiveGteState.hpp"
+#include "TestSupport/LiveProjection.hpp"
 #include "TestSupport/RoomInstances.hpp"
 
 using VS::Core::Math::MATRIX;
@@ -100,7 +99,6 @@ struct ActorShadowFixture {
     const std::array<std::uint16_t, 2> group{0, 1};
     std::memcpy(reinterpret_cast<unsigned char*>(model) + 96, group.data(),
                 sizeof group);
-    VS::Core::Gte::Reset();
     SetScreenOffset(160, 120);
     SetProjectionDistance(256);
     ResetPackets();
@@ -119,7 +117,6 @@ struct ActorShadowFixture {
     VS::Actors::skeletonPose = saved_pose;
     VS::Render::frameBuf = saved_framebuffer;
     VS::Render::legacyPrimitiveBuffers[0] = saved_buffer;
-    VS::Core::Gte::Reset();
   }
 
   static void SetMesh() {

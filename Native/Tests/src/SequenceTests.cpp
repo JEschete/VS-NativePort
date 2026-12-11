@@ -42,7 +42,6 @@
 #include "Battle/TargetingDrawLive.hpp"
 #include "Content/ActorAssetsLive.hpp"
 #include "Content/DiscQueue.hpp"
-#include "Core/Gte.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Effects/CameraLiveState.hpp"
 #include "Effects/Runtime.hpp"
@@ -68,7 +67,7 @@
 #include "Render/Render.hpp"
 #include "Render/TexturePagesLive.hpp"
 #include "Render/Textures.hpp"
-#include "TestSupport/LiveGteState.hpp"
+#include "TestSupport/LiveProjection.hpp"
 #include "TestSupport/ScriptOpcodes.hpp"
 
 using VS::Core::Math::CVECTOR;
@@ -470,7 +469,6 @@ int Tests_ActionCameraRecovery(void) {
   VS::Render::projectionDistance = saved_projection;
   VS::Battle::cameraEaseMode = saved_ease;
   VS::Battle::settledCameraDistance = saved_distance;
-  VS::Core::Gte::Reset();
   return passed;
 }
 
@@ -537,7 +535,6 @@ int Tests_TargetSphereWireframe(void) {
   // buffer.
   VS::Render::frameBuf = 0;
   VS::Render::legacyPrimitiveBuffers[0] = packets + 1;
-  VS::Core::Gte::Reset();
   SetScreenOffset(160, 120);
   SetProjectionDistance(256);
   *frame = VS::Render::FrameScratch{};
@@ -574,7 +571,6 @@ int Tests_TargetSphereWireframe(void) {
   VS::Render::legacyPrimitiveBuffers[0] = saved_primitives;
   VS::Render::frameBuf = saved_frame_buffer;
   *frame = saved_frame;
-  VS::Core::Gte::Reset();
   return passed;
 }
 
@@ -636,7 +632,6 @@ int Tests_GimmickRoomScale(void) {
   VS::Actors::skeletonPose = saved_pose;
   VS::Actors::skeletonRootMatrix = saved_root;
   VS::Actors::roomActorScale = saved_scale;
-  VS::Core::Gte::Reset();
   return passed;
 }
 
@@ -1192,7 +1187,6 @@ int TestBoneEndpointOwner(int owner, int endpoint) {
     actor.bone_matrices[0].t[axis] = (axis + 1) * 110;
     object.matrices[0].t[axis] = actor.bone_matrices[0].t[axis] + 100;
   }
-  VS::Core::Gte::Reset();
   SVECTOR result = {1, 2, 3, 77};
   const int status =
       VS::Actors::LiveActorBoneEndpointPosition(slot, 0, &result, endpoint);
@@ -1223,7 +1217,6 @@ int TestBoneEndpointOwner(int owner, int endpoint) {
   VS::Render::ForgetLiveModelExtent(model);
   VS::Actors::boneMatrixScratch = saved_matrix;
   *VS::Render::ModelWorkspace() = saved_workspace;
-  VS::Core::Gte::Reset();
   return passed && result.pad == 77;
 }
 
@@ -1242,7 +1235,6 @@ int Tests_ProjectedBoneEndpoints(void) {
     actor.bone_matrices[0].m[axis][axis] = kFixedPointOne;
   }
   actor.bone_matrices[0].t[2] = 1024;
-  VS::Core::Gte::Reset();
   SetScreenOffset(160, 120);
   SetProjectionDistance(256);
   int output[2] = {0};
@@ -1258,7 +1250,6 @@ int Tests_ProjectedBoneEndpoints(void) {
            VS::Actors::ProjectLiveActorBoneEndpoint(0, 1, output, 0) == -4 &&
            VS::Actors::ProjectLiveActorBoneEndpoint(-1, 0, output, 0) == -1;
   VS::Actors::actorRecords[0] = saved;
-  VS::Core::Gte::Reset();
   return passed;
 }
 
@@ -1309,7 +1300,6 @@ int Tests_ActorPoseHierarchy(void) {
   group[0] = 0;
   group[1] = 1;
   setVector(&VS::Render::ModelWorkspace()->root_offset, 0, 0, 1024);
-  VS::Core::Gte::Reset();
   SetProjectionDistance(256);
   VS::Actors::DrawLiveActorModel(actor, camera, 0);
   passed = passed && actor.instance.was_drawn &&
@@ -1331,7 +1321,6 @@ int Tests_ActorPoseHierarchy(void) {
   VS::Actors::skeletonPose = saved_pose;
   VS::Actors::modelRenderContext = saved_context;
   *VS::Render::ModelWorkspace() = saved_workspace;
-  VS::Core::Gte::Reset();
   return passed;
 }
 
@@ -1630,7 +1619,6 @@ int Tests_ModelProjectionGroups(void) {
     matrices[bone].t[2] = 1024;
   }
   matrices[1].t[0] = 128;
-  VS::Core::Gte::Reset();
   SetScreenOffset(160, 120);
   SetProjectionDistance(256);
   static VS::Actors::ActorRecord actor;
@@ -1655,7 +1643,6 @@ int Tests_ModelProjectionGroups(void) {
   groups[3] = 769;
   passed = passed && !VS::Render::ProjectLiveActorModel(actor, matrices);
   VS::Actors::modelRenderContext = saved;
-  VS::Core::Gte::Reset();
   return passed;
 }
 
@@ -1706,7 +1693,6 @@ int Tests_ModelWorkspaceIsolation(void) {
   *workspace = saved_workspace;
   VS::Render::cameraBasisMatrix = saved_basis;
   VS::Actors::boneMatrixScratch = saved_inverse;
-  VS::Core::Gte::Reset();
   return passed;
 }
 

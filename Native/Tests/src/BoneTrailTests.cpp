@@ -13,7 +13,8 @@
 #include "Actors/ModelDrawing.hpp"
 #include "Actors/ShpModel.hpp"
 #include "Actors/SkeletonLiveState.hpp"
-#include "Core/Gte.hpp"
+#include "Core/Math/Distance.hpp"
+#include "Core/Math/Records.hpp"
 #include "Effects/BehaviorId.hpp"
 #include "Effects/Behaviors.hpp"
 #include "Effects/BoneTrail.hpp"
@@ -29,7 +30,7 @@
 #include "Render/ModelGeometryLive.hpp"
 #include "Render/Render.hpp"
 #include "TestSupport/EffectBehaviors.hpp"
-#include "TestSupport/LiveGteState.hpp"
+#include "TestSupport/LiveProjection.hpp"
 
 namespace {
 namespace fx = VS::Effects;
@@ -246,7 +247,7 @@ class TestChains final : public fx::BoneTrailChains {
   }
 };
 
-namespace gte = VS::Core::Gte;
+namespace math = VS::Core::Math;
 
 struct LiveTrailFrame {
   VS::Render::FrameScratch saved_frame = VS::Render::FrameScratchpad();
@@ -267,7 +268,7 @@ struct LiveTrailFrame {
     VS::Render::FrameScratchpad().ordering_table = ordering.data() + 16;
     const auto palettes = TestPalettes();
     const auto color = [](RingColor value) {
-      return gte::CVECTOR{value.r, value.g, value.b, 0};
+      return math::CVECTOR{value.r, value.g, value.b, 0};
     };
     std::ranges::transform(palettes.additive, fx::trailAdditiveColors.begin(),
                            color);
@@ -280,7 +281,6 @@ struct LiveTrailFrame {
     VS::Render::frameBuf = saved_framebuffer;
     fx::trailAdditiveColors = saved_additive;
     fx::trailColors = saved_distortion;
-    gte::Reset();
   }
   LiveTrailFrame(const LiveTrailFrame&) = delete;
   LiveTrailFrame& operator=(const LiveTrailFrame&) = delete;
@@ -323,33 +323,22 @@ struct LiveTrailFrame {
   }
 };
 
-// Register contents unrelated to the trail draw.
-struct TrailRegisterProbe final : VS::test_support::GteRegisterProbe {
-  TrailRegisterProbe() : GteRegisterProbe({31, 47, 693}, {9, 13, 7}) {}
-};
-
 std::vector<SubmittedQuad> ReferenceTrailSegment(
     const fx::BoneTrail& trail, fx::TrailSegmentWeights weights) {
   const std::array<fx::TrailPoint, 4> corners{
       trail.previous.base, trail.current.base, trail.previous.tip,
       trail.current.tip};
-  std::array<gte::SVECTOR, 4> points{};
+  std::array<math::Position3, 4> points{};
   std::ranges::transform(corners, points.begin(), [](fx::TrailPoint point) {
-    return gte::SVECTOR{point.x, point.y, point.z, 0};
+    return math::Position3{point.x, point.y, point.z};
   });
-  const auto& view = VS::Render::FrameScratchpad().view_matrix;
-  gte::SetRotMatrix(&view);
-  gte::SetTransMatrix(&view);
-  std::array<gte::Word, 4> screens{};
-  gte::Word interpolation{};
-  gte::Word flags{};
+  const auto projected = VS::test_support::ProjectQuadThrough(
+      VS::Render::FrameScratchpad().view_matrix, points);
   TestSegmentHost host;
-  host.projection.depth = gte::RotAverage4(
-      &points[0], &points[1], &points[2], &points[3], &screens[0], &screens[1],
-      &screens[2], &screens[3], &interpolation, &flags);
+  host.projection.depth = projected.average_depth;
   std::ranges::transform(
-      screens, host.projection.screens.begin(),
-      [](gte::Word value) { return static_cast<std::uint32_t>(value); });
+      projected.screens, host.projection.screens.begin(),
+      [](std::int32_t value) { return static_cast<std::uint32_t>(value); });
   static_cast<void>(fx::DrawTrailSegment(trail, weights, host));
   return host.submitted;
 }
@@ -362,7 +351,7 @@ struct LiveTrailActor {
   static_assert(offsetof(Model, bone) == sizeof(VS::Actors::ShpModel));
   VS::Actors::ActorRecord actor{};
   VS::Actors::ActorRecord* saved_actor = VS::Actors::actorRecords[1];
-  gte::MATRIX saved_camera = VS::Actors::boneMatrixScratch;
+  math::MATRIX saved_camera = VS::Actors::boneMatrixScratch;
 
   LiveTrailActor() {
     model.bone.length = 100;
@@ -414,7 +403,7 @@ TEST_CASE("Live bone trail segments capture frame projection and full depth",
   for (int draw = 0; draw < 2; ++draw) {
     frame.BeginDraw(draw, depth, exhausted);
     const auto expected = ReferenceTrailSegment(trail, {5, 3});
-    const TrailRegisterProbe independent;
+    const VS::test_support::FrameProjectionProbe independent;
     fx::LiveDrawTrailSegment(&trail, 5, 3);
     independent.Check();
     frame.CheckPackets(expected, exhausted);
@@ -446,7 +435,7 @@ TEST_CASE("Live bone trail ticks retain frame views and independent results",
       const auto quads = ReferenceTrailSegment(projected, segment.weights);
       expected.insert(expected.end(), quads.begin(), quads.end());
     }
-    const TrailRegisterProbe independent;
+    const VS::test_support::FrameProjectionProbe independent;
     REQUIRE(fx::RunBoneTrailBehavior(slot, RendererCommand::kUpdate, 0));
     independent.Check();
     CHECK(trail == ReadTrail(reference));
@@ -862,7 +851,7 @@ TEST_CASE("The live fade commands only the secondary bone trails",
 TEST_CASE("The live renderer refuses a missing trail or command",
           "[bone-trail][F01418]") {
   using VS::test_support::RunBehavior;
-  const TrailRegisterProbe independent;
+  const VS::test_support::FrameProjectionProbe independent;
   fx::LiveRendererSlot slot{};
   slot.behavior = kBoneTrail;
   CHECK_FALSE(RunBehavior("BATTLE.BoneTrail", slot, 2, 0));

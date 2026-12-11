@@ -16,7 +16,6 @@
 #include "Battle/ActorMarkers.hpp"
 #include "Battle/ActorMarkersLive.hpp"
 #include "Battle/Feedback.hpp"
-#include "Core/Gte.hpp"
 #include "Core/Math/MatrixLive.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Input/ControllerLiveState.hpp"
@@ -25,7 +24,7 @@
 #include "Render/Frame.hpp"
 #include "Render/Render.hpp"
 #include "Render/UiPrimitives.hpp"
-#include "TestSupport/LiveGteState.hpp"
+#include "TestSupport/LiveProjection.hpp"
 
 using VS::Core::Math::SVECTOR;
 using VS::test_support::SetProjectionDistance;
@@ -35,7 +34,6 @@ using VS::Legacy::nextPrim;
 
 namespace {
 namespace b = VS::Battle;
-namespace gte = VS::Core::Gte;
 using b::MarkerScreenPoint;
 
 class FakeWorld final : public b::ActorMarkerWorld {
@@ -448,7 +446,7 @@ struct LiveMarkerFixture {
   decltype(VS::Input::settings) saved_settings = VS::Input::settings;
   decltype(VS::Field::gimmickInstances) saved_gimmicks =
       VS::Field::gimmickInstances;
-  gte::MATRIX saved_bone_camera = VS::Actors::boneMatrixScratch;
+  VS::Core::Math::MATRIX saved_bone_camera = VS::Actors::boneMatrixScratch;
   VS::Actors::ActorRecord player{};
   VS::Actors::ActorRecord enemy{};
   VS::Field::GimmickInstance speaker{};
@@ -504,7 +502,6 @@ struct LiveMarkerFixture {
     VS::Battle::abilityTimingCueFrames = saved_frames;
     VS::Battle::abilityTimingCuePosition = saved_cue;
     VS::Input::settings = saved_settings;
-    VS::Core::Gte::Reset();
   }
   LiveMarkerFixture(const LiveMarkerFixture&) = delete;
   LiveMarkerFixture& operator=(const LiveMarkerFixture&) = delete;
@@ -525,15 +522,12 @@ SVECTOR LiveAnchor(int actor) {
   return projected;
 }
 
-MarkerScreenPoint ReferenceMarkerPoint(SVECTOR point) {
-  const auto& view = VS::Render::FrameScratchpad().view_matrix;
-  gte::SetRotMatrix(&view);
-  gte::SetTransMatrix(&view);
-  gte::Word screen = 0;
-  gte::Word cue = 0;
-  gte::Word flags = 0;
-  gte::RotTransPers(&point, &screen, &cue, &flags);
-  return b::UnpackMarkerPoint(static_cast<std::uint32_t>(screen));
+MarkerScreenPoint ReferenceMarkerPoint(const SVECTOR& point) {
+  const auto projected = VS::test_support::ProjectThrough(
+      VS::Render::FrameScratchpad().view_matrix,
+      VS::Core::Math::PositionOf(point));
+  return b::UnpackMarkerPoint(
+      static_cast<std::uint32_t>(projected.PackedScreen()));
 }
 
 void CheckMarkerDraw(LiveMarkerFixture& fixture, int kind, bool absent,
@@ -572,23 +566,9 @@ TEST_CASE("Live actor and talk markers preserve independent projection state",
             ? b::PackMarkerPoint({static_cast<std::int16_t>(projected.x - 8),
                                   static_cast<std::int16_t>(projected.y - 8)})
             : b::PackMarkerPoint(projected) + 0xFFF0FFFEU;
-    const gte::MATRIX other{{{4096, 0, 0}, {0, 4096, 0}, {0, 0, 4096}},
-                            {27, 13, 400}};
-    gte::SetRotMatrix(&other);
-    gte::SetTransMatrix(&other);
-    SVECTOR probe{3, 5, 7, 0};
-    gte::Word before = 0;
-    gte::Word cue = 0;
-    gte::Word flags = 0;
-    gte::RotTransPers(&probe, &before, &cue, &flags);
+    const VS::test_support::FrameViewProbe independent;
     CheckMarkerDraw(fixture, kind, absent, expected);
-    gte::Word retained = 0;
-    gte::StoreSxy2(&retained);
-    CHECK(retained == before);
-    gte::VECTOR transformed{};
-    gte::RotTrans(&probe, &transformed, &flags);
-    const VS::Core::Math::Vec3 expected_probe{30, 18, 407};
-    CHECK(VS::Core::Math::VectorOf(transformed) == expected_probe);
+    independent.Check();
   }
 }
 

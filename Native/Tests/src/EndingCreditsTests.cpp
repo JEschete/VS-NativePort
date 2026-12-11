@@ -25,7 +25,7 @@
 #include "Content/EndingArt.hpp"
 #include "Content/ModuleData.hpp"
 #include "Content/NativeImage.hpp"
-#include "Core/Gte.hpp"
+#include "Core/Math/Distance.hpp"
 #include "Core/Math/Interpolation.hpp"
 #include "Core/Math/MatrixLive.hpp"
 #include "Core/Math/Projection.hpp"
@@ -38,7 +38,7 @@
 #include "Render/FrameProjection.hpp"
 #include "TestSupport/ChannelWarnings.hpp"
 #include "TestSupport/EndingDisplayRecorder.hpp"
-#include "TestSupport/LiveGteState.hpp"
+#include "TestSupport/LiveProjection.hpp"
 #include "TestSupport/StaffRollImages.hpp"
 
 namespace {
@@ -1509,46 +1509,31 @@ TEST_CASE("Promoted staff roll functions leave no module address bindings",
 }
 
 namespace {
-namespace Gte = VS::Core::Gte;
 using RippleQuad = std::array<Credits::ModelVertex, Ending::kQuadCorners>;
 using RippleCorners = std::array<Ending::ScreenPoint, Ending::kQuadCorners>;
 
-// The libgte bridge's ripple projection: the unrotated view `depth` in front
-// of the eye loaded into the registers, then RotTransPers4.
-RippleCorners BridgeRippleQuad(int depth, const RippleQuad& quad) {
-  const Gte::SVECTOR rotation{};
-  Gte::MATRIX matrix{};
+// The reference ripple projection: the unrotated view `depth` in front of the
+// eye, through which each corner is projected with the frame projection.
+RippleCorners ReferenceRippleQuad(int depth, const RippleQuad& quad) {
+  const Math::SVECTOR rotation{};
+  Math::MATRIX matrix{};
   Math::BuildLiveRotationXyz(&rotation, &matrix);
   matrix.t[2] = depth;
-  Gte::SetRotMatrix(&matrix);
-  Gte::SetTransMatrix(&matrix);
-  std::array<Gte::SVECTOR, Ending::kQuadCorners> model{};
+  std::array<Math::Position3, Ending::kQuadCorners> model{};
   std::ranges::transform(quad, model.begin(),
                          [](const Credits::ModelVertex& vertex) {
-                           return Gte::SVECTOR{vertex.x, vertex.y, vertex.z, 0};
+                           return Math::Position3{vertex.x, vertex.y, vertex.z};
                          });
-  std::array<Gte::Word, Ending::kQuadCorners> screen{};
-  Gte::Word interpolation = 0;
-  Gte::Word flags = 0;
-  auto& [model0, model1, model2, model3] = model;
-  auto& [screen0, screen1, screen2, screen3] = screen;
-  static_cast<void>(Gte::RotTransPers4(&model0, &model1, &model2, &model3,
-                                       &screen0, &screen1, &screen2, &screen3,
-                                       &interpolation, &flags));
+  const auto projected = VS::test_support::ProjectQuadThrough(matrix, model);
   RippleCorners corners{};
-  std::ranges::transform(screen, corners.begin(), [](Gte::Word packed) {
-    const auto word = static_cast<std::uint32_t>(packed);
-    return Ending::ScreenPoint{static_cast<std::int16_t>(word & 0xFFFFU),
-                               static_cast<std::int16_t>(word >> 16U)};
-  });
+  std::ranges::transform(
+      projected.screens, corners.begin(), [](std::int32_t packed) {
+        const auto word = static_cast<std::uint32_t>(packed);
+        return Ending::ScreenPoint{static_cast<std::int16_t>(word & 0xFFFFU),
+                                   static_cast<std::int16_t>(word >> 16U)};
+      });
   return corners;
 }
-
-// Independent registers the ripple projection must neither read nor
-// overwrite.
-struct RippleRegisterProbe final : VS::test_support::GteRegisterProbe {
-  RippleRegisterProbe() : GteRegisterProbe({12, 17, 641}, {2, 5, 9}) {}
-};
 
 // Ripple cells around the grid's corners, then halfword extremes and points
 // at, behind and far beyond the eye.
@@ -1565,8 +1550,8 @@ std::vector<RippleQuad> RippleQuads() {
 }
 
 void CheckRippleQuad(int depth, const RippleQuad& quad) {
-  const RippleCorners expected = BridgeRippleQuad(depth, quad);
-  const RippleRegisterProbe probe;
+  const RippleCorners expected = ReferenceRippleQuad(depth, quad);
+  const VS::test_support::FrameProjectionProbe probe;
   Ending::LiveRippleProjection ripple;
   ripple.Begin(depth);
   CHECK(ripple.Project(quad) == expected);

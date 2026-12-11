@@ -10,9 +10,10 @@
 #include <catch2/generators/catch_generators.hpp>
 
 #include "Battle/StatusEffects.hpp"
-#include "Core/Gte.hpp"
+#include "Core/Math/Distance.hpp"
 #include "Core/Math/Matrix.hpp"
 #include "Core/Math/MatrixLive.hpp"
+#include "Core/Math/Records.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Field/MinimapScene.hpp"
 #include "Field/MinimapSceneLive.hpp"
@@ -25,14 +26,10 @@
 #include "Render/Frame.hpp"
 #include "Render/Render.hpp"
 #include "Render/UiPrimitives.hpp"
-#include "TestSupport/LiveGteState.hpp"
+#include "TestSupport/LiveProjection.hpp"
 
-using VS::Core::Gte::RotTransPers;
-using VS::Core::Gte::SetRotMatrix;
-using VS::Core::Gte::SetTransMatrix;
 using VS::Core::Math::MATRIX;
 using VS::Core::Math::SVECTOR;
-using VS::test_support::LoadFrameProjectionIntoBridge;
 using VS::test_support::SetProjectionDistance;
 using VS::test_support::SetScreenOffset;
 
@@ -76,7 +73,6 @@ struct MapFixture {
   std::array<std::uint32_t, 2084> ordering{};
 
   explicit MapFixture(int framebuffer = 0) {
-    VS::Core::Gte::Reset();
     SetProjectionDistance(256);
     SetScreenOffset(160, 112);
     VS::Menu::map::AreaMap().camera_transform =
@@ -104,7 +100,6 @@ struct MapFixture {
     VS::Render::frameBuf = saved_framebuffer;
     VS::Menu::map::AreaMap().current_room_index = saved_room;
     VS::Menu::map::AreaMap().camera_transform = saved_camera;
-    VS::Core::Gte::Reset();
   }
 
   // Loads scene as the menu's map scene, the buffer room data must lie in.
@@ -157,39 +152,33 @@ std::array<unsigned char, 9> TriangleRgb(const POLY_G3& triangle) {
 
 using MapCorners = std::array<SVECTOR, 3>;
 
-void LoadView(const VS::Core::Math::Transform3& view) {
-  MATRIX loaded{};
-  VS::Core::Math::StoreTransform(loaded, view);
-  SetRotMatrix(&loaded);
-  SetTransMatrix(&loaded);
+// Stores `view` as the frame view a field draw would read.
+void LoadFrameView(const VS::Core::Math::Transform3& view) {
+  VS::Core::Math::StoreTransform(VS::Render::FrameScratchpad().view_matrix,
+                                 view);
 }
 
-// The room triangle the libgte bridge oracle draws with `camera` loaded.
-struct BridgeTriangle {
+// The room triangle drawn through `camera` and the frame projection.
+struct ReferenceTriangle {
   std::array<std::int16_t, 6> screen{};
   std::array<unsigned char, 9> rgb{};
   std::int32_t slot = 0;
 };
 
-BridgeTriangle ProjectThroughBridge(const VS::Core::Math::Transform3& camera,
-                                    MapCorners corners,
-                                    const VS::Core::Math::CVECTOR& fill) {
-  LoadView(camera);
-  LoadFrameProjectionIntoBridge();
-  BridgeTriangle result;
+ReferenceTriangle ProjectTriangle(const VS::Core::Math::Transform3& camera,
+                                  const MapCorners& corners,
+                                  const VS::Core::Math::CVECTOR& fill) {
+  MATRIX view{};
+  VS::Core::Math::StoreTransform(view, camera);
+  ReferenceTriangle result;
   for (std::size_t corner = 0; corner < corners.size(); ++corner) {
-    VS::Core::Math::Word screen = 0;
-    VS::Core::Math::Word cue = 0;
-    VS::Core::Math::Word flag = 0;
-    result.slot =
-        std::max(result.slot, static_cast<std::int32_t>(RotTransPers(
-                                  &corners.at(corner), &screen, &cue, &flag)));
-    const auto packed = static_cast<std::uint32_t>(screen);
-    result.screen.at(corner * 2) = static_cast<std::int16_t>(packed);
-    result.screen.at((corner * 2) + 1) =
-        static_cast<std::int16_t>(packed >> 16);
+    const auto projected = VS::test_support::ProjectThrough(
+        view, VS::Core::Math::PositionOf(corners.at(corner)));
+    result.slot = std::max(result.slot, projected.QuarterDepth());
+    result.screen.at(corner * 2) = projected.screen_x;
+    result.screen.at((corner * 2) + 1) = projected.screen_y;
     VS::Core::Math::CVECTOR cued{};
-    VS::Render::ApplyLiveDepthCueColor(&fill, cue, &cued);
+    VS::Render::ApplyLiveDepthCueColor(&fill, projected.ir0, &cued);
     result.rgb.at(corner * 3) = cued.r;
     result.rgb.at((corner * 3) + 1) = cued.g;
     result.rgb.at((corner * 3) + 2) = cued.b;
@@ -303,11 +292,11 @@ TEST_CASE("Map rooms project through the map camera, not the loaded view",
       .rotation = math::BuildRotationXyz({.x = 320, .y = -704, .z = 96}),
       .translation = {.x = 24, .y = -40, .z = 640}};
   const MapCorners corners{{{0, 0, 0, 0}, {48, -16, 24, 0}, {-8, 40, -32, 0}}};
-  const BridgeTriangle expected = ProjectThroughBridge(
-      camera, corners, {.r = 0, .g = 64, .b = 128, .cd = 0});
+  const ReferenceTriangle expected =
+      ProjectTriangle(camera, corners, {.r = 0, .g = 64, .b = 128, .cd = 0});
   REQUIRE(expected.rgb !=
           (std::array<unsigned char, 9>{0, 64, 128, 0, 64, 128, 0, 64, 128}));
-  LoadView(math::TranslationTransform({.x = 300, .y = 200, .z = 2000}));
+  LoadFrameView(math::TranslationTransform({.x = 300, .y = 200, .z = 2000}));
   VS::Menu::map::AreaMap().camera_transform = camera;
   std::vector<std::uint32_t> scene =
       MapFixture::LoadRoomScene(TriangleRoom(corners));

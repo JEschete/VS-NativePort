@@ -13,7 +13,6 @@
 
 #include "Content/ModuleData.hpp"
 #include "Content/RoomGeometry.hpp"
-#include "Core/Gte.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Legacy/Psx.hpp"
 #include "Render/Display.hpp"
@@ -26,7 +25,7 @@
 #include "Render/Render.hpp"
 #include "Render/RoomDraw.hpp"
 #include "Render/RoomDrawLive.hpp"
-#include "TestSupport/LiveGteState.hpp"
+#include "TestSupport/LiveProjection.hpp"
 
 using VS::Core::Math::MATRIX;
 using VS::Core::Math::SVECTOR;
@@ -571,7 +570,6 @@ struct LiveFrame {
     cleared = ordering;
     REQUIRE(Reopen());
     Render::LiveRoomClipState() = {};
-    VS::Core::Gte::Reset();
     SetProjectionDistance(256);
     SetScreenOffset(160, 120);
   }
@@ -581,7 +579,6 @@ struct LiveFrame {
     VS::Render::frameBuf = saved_framebuffer;
     VS::Render::legacyPrimitiveBuffers[0] = saved_buffer;
     Render::LiveRoomClipState() = saved_clip;
-    VS::Core::Gte::Reset();
   }
   LiveFrame(const LiveFrame&) = delete;
   LiveFrame& operator=(const LiveFrame&) = delete;
@@ -1285,7 +1282,6 @@ TEST_CASE("Room transformers keep their views and projections to themselves",
 
 TEST_CASE("Room transformers neither record into nor read the GTE registers",
           "[render][room]") {
-  VS::Core::Gte::Reset();
   SetScreenOffset(1, 2);
   SetProjectionDistance(77);
   const Math::PerspectiveProjection frame = VS::Render::LiveFrameProjection();
@@ -1300,7 +1296,6 @@ TEST_CASE("Room transformers neither record into nor read the GTE registers",
   const Render::RoomProjectedPoint after = transformer.Project(point);
   CHECK(after.screen == before.screen);
   CHECK(after.depth == before.depth);
-  VS::Core::Gte::Reset();
 }
 
 TEST_CASE("Sky dome refuses truncated, out-of-range and unqueued faces",

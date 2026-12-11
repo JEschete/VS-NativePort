@@ -16,9 +16,10 @@
 #include <catch2/generators/catch_generators.hpp>
 
 #include "Content/ModuleData.hpp"
-#include "Core/Gte.hpp"
 #include "Core/Log.hpp"
+#include "Core/Math/Distance.hpp"
 #include "Core/Math/MatrixLive.hpp"
+#include "Core/Math/Records.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Core/Random.hpp"
@@ -68,7 +69,7 @@
 #include "Render/Render.hpp"
 #include "Render/UiPrimitives.hpp"
 #include "TestSupport/EffectBehaviors.hpp"
-#include "TestSupport/LiveGteState.hpp"
+#include "TestSupport/LiveProjection.hpp"
 #include "nlohmann/json.hpp"
 
 using VS::Core::Math::CVECTOR;
@@ -209,7 +210,6 @@ struct ParticleFixture {
     VS::Effects::particleCapacity = saved_capacity;
     VS::Effects::usedParticleCount = saved_used;
     VS::Effects::freeParticles = saved_free;
-    VS::Core::Gte::Reset();
   }
 
   void CheckEmissionPool(bool occupied) const {
@@ -248,8 +248,8 @@ struct ParticleFixture {
 };
 
 struct ParticleProjectionReference {
-  VS::Core::Math::Word screen = 0;
-  VS::Core::Math::Word depth = 0;
+  std::int32_t screen = 0;
+  std::int32_t depth = 0;
   VS::Core::Math::Word flags = 0;
   std::int16_t rotation = 0;
   bool below_ground = false;
@@ -257,42 +257,40 @@ struct ParticleProjectionReference {
 
 ParticleProjectionReference ReferenceParticleProjection(
     const VS::Effects::LiveParticle& node, const ParticleFixture& fixture) {
-  namespace gte = VS::Core::Gte;
+  using VS::test_support::ProjectThrough;
   const auto half = [](int value) {
     return VS::Core::Math::WrapSigned16(static_cast<std::uint32_t>(value));
   };
-  SVECTOR point{half((node.motion.position.vx >> 12) +
-                     node.texture_animation.frame_offset_x),
-                half((node.motion.position.vy >> 12) +
-                     node.texture_animation.frame_offset_y),
-                half(node.motion.position.vz >> 12), 0};
+  const VS::Core::Math::Position3 point{
+      half((node.motion.position.vx >> 12) +
+           node.texture_animation.frame_offset_x),
+      half((node.motion.position.vy >> 12) +
+           node.texture_animation.frame_offset_y),
+      half(node.motion.position.vz >> 12)};
   ParticleProjectionReference result;
   result.rotation = node.texture_animation.rotation;
   const auto* view = &VS::Render::FrameScratchpad().view_matrix;
   if ((node.emit_flags & 0x20000) != 0) {
     const auto& transform = fixture.instance.transforms[node.transform_index];
-    gte::SetRotMatrix(&transform.world);
-    gte::SetTransMatrix(&transform.world);
-    VECTOR world{};
-    gte::Word flags = 0;
-    gte::RotTrans(&point, &world, &flags);
-    result.below_ground = (node.emit_flags & 0x80000) != 0 && world.vy > 0;
+    const auto world =
+        VS::test_support::RotateTranslateThrough(transform.world, point);
+    result.below_ground = (node.emit_flags & 0x80000) != 0 && world.y > 0;
     view = &transform.view;
   } else {
-    result.below_ground = (node.emit_flags & 0x80000) != 0 && point.vy > 0;
+    result.below_ground = (node.emit_flags & 0x80000) != 0 && point.y > 0;
   }
   if (result.below_ground) return result;
-  gte::SetRotMatrix(view);
-  gte::SetTransMatrix(view);
-  gte::Word cue = 0;
-  result.depth = gte::RotTransPers(&point, &result.screen, &cue, &result.flags);
+  const auto projected = ProjectThrough(*view, point);
+  result.screen = projected.PackedScreen();
+  result.depth = projected.QuarterDepth();
+  result.flags = static_cast<VS::Core::Math::Word>(projected.flag);
   if ((node.emit_flags & 0x10000) != 0 && result.depth > 0 &&
       result.depth < VS::Effects::kParticleMaximumDepth) {
-    SVECTOR lead{half(point.vx + (node.motion.velocity.vx >> 5)),
-                 half(point.vy + (node.motion.velocity.vy >> 5)),
-                 half(point.vz + (node.motion.velocity.vz >> 5)), 0};
-    gte::Word screen = 0, flags = 0;
-    static_cast<void>(gte::RotTransPers(&lead, &screen, &cue, &flags));
+    const VS::Core::Math::Position3 lead{
+        half(point.x + (node.motion.velocity.vx >> 5)),
+        half(point.y + (node.motion.velocity.vy >> 5)),
+        half(point.z + (node.motion.velocity.vz >> 5))};
+    const std::int32_t screen = ProjectThrough(*view, lead).PackedScreen();
     const int dx = half(result.screen) - half(screen);
     const int dy = half(result.screen >> 16) - half(screen >> 16);
     result.rotation =
@@ -301,10 +299,8 @@ ParticleProjectionReference ReferenceParticleProjection(
   return result;
 }
 
-// Register contents unrelated to the particle draw.
-struct ParticleProjectionProbe final : VS::test_support::GteRegisterProbe {
-  ParticleProjectionProbe() : GteRegisterProbe({31, 47, 693}, {9, 13, 7}) {}
-};
+// The frame projection the particle draw must leave alone.
+using ParticleProjectionProbe = VS::test_support::FrameProjectionProbe;
 
 void CheckParticleProjection(const VS::Effects::LiveParticle& node,
                              const ParticleProjectionReference& expected,
@@ -705,12 +701,10 @@ struct TemplateProjectionFixture : EmissionFixture {
 VS::Effects::Templates::RingProjection ReferenceTemplateProjection(
     const VS::Core::Math::MATRIX& view,
     VS::Effects::Templates::RingPoint point) {
-  VS::Core::Gte::SetRotMatrix(&view);
-  VS::Core::Gte::SetTransMatrix(&view);
-  SVECTOR input{point.x, point.y, point.z, 0};
-  VS::Core::Math::Word screen = 0, cue = 0, flags = 0;
-  const auto depth = VS::Core::Gte::RotTransPers(&input, &screen, &cue, &flags);
-  return {static_cast<std::uint32_t>(screen), static_cast<std::int32_t>(depth)};
+  const auto projected =
+      VS::test_support::ProjectThrough(view, {point.x, point.y, point.z});
+  return {static_cast<std::uint32_t>(projected.PackedScreen()),
+          projected.QuarterDepth()};
 }
 
 enum class ChildTrigger { kTick, kLifetimeEnd, kTextureEnd };
@@ -1024,18 +1018,14 @@ TEST_CASE(
   world.t[1] = -9;
   world.t[2] = 1900;
   const templates::RingPoint point{-32768, 32767, 16384};
-  VS::Core::Gte::SetRotMatrix(&world);
-  VS::Core::Gte::SetTransMatrix(&world);
-  SVECTOR input{point.x, point.y, point.z, 0};
-  VECTOR expected{};
-  VS::Core::Math::Word flags = 0;
-  VS::Core::Gte::RotTrans(&input, &expected, &flags);
+  const math::Vec3 expected = VS::test_support::RotateTranslateThrough(
+      world, {point.x, point.y, point.z});
   auto& scratch = VS::Effects::EmitterWorkspace();
   scratch.vector.pad = 66;
   scratch.aim_point.pad = 77;
   const ParticleProjectionProbe independent;
-  CHECK(services.TransformByActor(point) == math::VectorOf(expected));
-  CHECK(math::VectorOf(scratch.aim_point) == math::VectorOf(expected));
+  CHECK(services.TransformByActor(point) == expected);
+  CHECK(math::VectorOf(scratch.aim_point) == expected);
   CHECK(math::PositionOf(scratch.vector) ==
         math::Position3{point.x, point.y, point.z});
   CHECK(scratch.vector.pad == 66);
@@ -1882,19 +1872,24 @@ std::array<std::array<int, 3>, 8> ReferenceTrailBoxOrigins(
     const VS::Core::Math::MATRIX& world,
     const std::array<std::int16_t, 3>& extent, const std::array<int, 3>& offset,
     bool rotate) {
-  VS::Core::Gte::SetRotMatrix(&world);
+  const VS::Core::Math::Transform3 rotation{VS::Core::Math::MatrixOf(world),
+                                            {}};
   std::array<std::array<int, 3>, 8> expected{};
   for (std::size_t index = 0; index < expected.size(); ++index) {
     const auto corner = index + 1;
-    SVECTOR input{
+    const VS::Core::Math::Position3 input{
         static_cast<std::int16_t>(corner & 1 ? extent[0] : -extent[0]),
         static_cast<std::int16_t>(corner & 2 ? extent[1] : -extent[1]),
-        static_cast<std::int16_t>(corner & 4 ? extent[2] : -extent[2]), 0};
-    VECTOR output{input.vx, input.vy, input.vz, 0};
-    if (rotate) VS::Core::Gte::ApplyRotMatrix(&input, &output);
-    expected[index] = {VS::Core::Math::WrapSigned16(output.vx + offset[0]),
-                       VS::Core::Math::WrapSigned16(output.vy + offset[1]),
-                       VS::Core::Math::WrapSigned16(output.vz + offset[2])};
+        static_cast<std::int16_t>(corner & 4 ? extent[2] : -extent[2])};
+    std::array<int, 3> output{input.x, input.y, input.z};
+    if (rotate) {
+      const auto rotated =
+          VS::Core::Math::RotateTranslateVertex(rotation, input).ir;
+      output = {rotated[0], rotated[1], rotated[2]};
+    }
+    expected[index] = {VS::Core::Math::WrapSigned16(output[0] + offset[0]),
+                       VS::Core::Math::WrapSigned16(output[1] + offset[1]),
+                       VS::Core::Math::WrapSigned16(output[2] + offset[2])};
   }
   return expected;
 }
@@ -2361,11 +2356,9 @@ void CheckTrailEventPosition(const TrailTickEventFixture& fixture,
   VECTOR point{sample.vx, sample.vy, sample.vz, 0};
   if (world_events) {
     const auto& world = fixture.instance.transforms[0].world;
-    VS::Core::Gte::SetRotMatrix(&world);
-    VS::Core::Gte::SetTransMatrix(&world);
-    VS::Core::Gte::LoadV0(&sample);
-    VS::Core::Gte::Rtv0Tr();
-    VS::Core::Gte::StoreLvnl(&point);
+    const auto moved = VS::test_support::RotateTranslateThrough(
+        world, VS::Core::Math::PositionOf(sample));
+    point = {moved.x, moved.y, moved.z, 0};
   }
   const auto expected =
       VS::Effects::TrailEventPosition({point.vx, point.vy, point.vz});
@@ -2406,8 +2399,7 @@ void CheckTrailTickEvent(bool world_events, std::int32_t translation,
   for (int tick = 0; tick < 2; ++tick) {
     const ParticleProjectionProbe independent;
     CHECK(RunBehavior(behavior, slot, 2, 0));
-    // The child emitter still publishes its own rotation/translation.
-    independent.CheckResults();
+    independent.Check();
     CheckTrailEventChildren(fixture, state->trails[0], world_events,
                             exhausted ? 0 : tick + 1);
   }

@@ -43,7 +43,7 @@
 #include "Render/PaletteAnimationLive.hpp"
 #include "Render/Render.hpp"
 #include "Render/Textures.hpp"
-#include "TestSupport/LiveGteState.hpp"
+#include "TestSupport/LiveProjection.hpp"
 #include "TestSupport/ModelFixtures.hpp"
 
 namespace {

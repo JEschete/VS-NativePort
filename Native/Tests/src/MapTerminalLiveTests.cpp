@@ -26,8 +26,8 @@
 #include "Content/DiscQueue.hpp"
 #include "Content/DiscReaderLive.hpp"
 #include "Content/RoomGameplay.hpp"
-#include "Core/Gte.hpp"
 #include "Core/Math/Matrix.hpp"
+#include "Core/Math/Records.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Event/ScriptVmLiveState.hpp"
 #include "Field/BackgroundLive.hpp"
@@ -63,20 +63,13 @@
 #include "Save/MenuAssetsLive.hpp"
 #include "State/Progress.hpp"
 #include "State/StateFlags.hpp"
-#include "TestSupport/LiveGteState.hpp"
+#include "TestSupport/LiveProjection.hpp"
 #include "TestSupport/RoomInstances.hpp"
 
 using VS::Content::disc::Locate;
 using VS::Content::disc::LocateAs;
 
-using VS::Core::Gte::LoadV0;
-using VS::Core::Gte::Rtv0Tr;
-using VS::Core::Gte::SetRotMatrix;
-using VS::Core::Gte::SetTransMatrix;
-using VS::Core::Gte::StoreLvnl;
 using VS::Core::Math::MATRIX;
-using VS::Core::Math::SVECTOR;
-using VS::Core::Math::VECTOR;
 using VS::test_support::SetProjectionDistance;
 using VS::test_support::SetScreenOffset;
 
@@ -206,7 +199,6 @@ struct LiveWorld {
     sound_offsets.fill(std::numeric_limits<std::uint32_t>::max());
     std::ranges::fill(VS::State::stateFlags.map_paling, 0);
     std::ranges::fill(VS::Menu::textBoxes, VS::Menu::TextBoxState{});
-    VS::Core::Gte::Reset();
     SetProjectionDistance(256);
     SetScreenOffset(160, 112);
     VS::Render::frameBuf = 0;
@@ -236,7 +228,6 @@ struct LiveWorld {
     framework::ResetLiveMainMenuStatics();
     content::ResetLiveDiscDrive();
     content::InitializeLiveDiscQueue();
-    VS::Core::Gte::Reset();
   }
 
   void ResetFrame() {
@@ -630,18 +621,6 @@ VS::Content::DiscQueueSlot* RecycleRequest(VS::Content::DiscQueueSlot* request,
   return replacement;
 }
 
-std::array<std::int32_t, 3> TransformOrigin() {
-  const SVECTOR origin{};
-  VECTOR translated{};
-  LoadV0(&origin);
-  Rtv0Tr();
-  StoreLvnl(&translated);
-  return {translated.vx, translated.vy, translated.vz};
-}
-
-// Register contents unrelated to the field view, which the map must not load.
-constexpr std::array<std::int32_t, 3> kUnrelatedOrigin{5, 6, 7};
-
 MATRIX FieldView() {
   MATRIX view{};
   for (int axis = 0; axis < 3; ++axis) {
@@ -656,13 +635,6 @@ MATRIX FieldView() {
 void SetFieldView() {
   VS::Render::FrameScratchpad().view_matrix = FieldView();
   SetScreenOffset(171, 93);
-  MATRIX unrelated{};
-  for (int axis = 0; axis < 3; ++axis) {
-    unrelated.m[axis][axis] = 4096;
-  }
-  std::ranges::copy(kUnrelatedOrigin, std::begin(unrelated.t));
-  SetRotMatrix(&unrelated);
-  SetTransMatrix(&unrelated);
 }
 
 void CheckFieldViewKept() {
@@ -672,7 +644,6 @@ void CheckFieldViewKept() {
     CHECK(std::ranges::equal(view.m[axis], expected.m[axis]));
   }
   CHECK(std::ranges::equal(view.t, expected.t));
-  CHECK(TransformOrigin() == kUnrelatedOrigin);
 }
 
 std::array<std::uint8_t, 30> OriginalPalingCaption() {
@@ -811,7 +782,6 @@ TEST_CASE(
                            VS::Render::FrameScratchpad().view_matrix.t));
   CHECK(map::AreaMap().camera_transform.translation ==
         VS::Core::Math::Vec3{.x = 0, .y = 0, .z = 768});
-  CHECK(TransformOrigin() == std::array{0, 0, 0});
   const auto offset = VS::Render::GetLiveProjectionScreenOffset();
   CHECK(std::pair<int, int>{offset.x, offset.y} == std::pair{160, 112});
 }
@@ -912,7 +882,7 @@ TEST_CASE("Owned Map keeps its camera view out of the registers",
       instance.menu.view.camera_angles, instance.menu.view.camera_distance,
       instance.menu.view.camera_position);
   CHECK(instance.menu.view.camera_transform == expected_camera.transform);
-  CHECK(TransformOrigin() == kUnrelatedOrigin);
+  CheckFieldViewKept();
   CompleteOwnedScreen(world, instance);
 }
 
@@ -1380,8 +1350,10 @@ TEST_CASE("Owned Map rooms project through the screen camera, not registers",
 
   const auto view = screen.menu.view;
   const auto first = draw(view);
-  const VECTOR unrelated{300, 200, 2000, 0};
-  VS::Core::Gte::SetTransVector(&unrelated);
+  auto& unrelated = VS::Render::FrameScratchpad().view_matrix.t;
+  unrelated[0] = 300;
+  unrelated[1] = 200;
+  unrelated[2] = 2000;
   const auto loaded_elsewhere = draw(view);
   auto farther = view;
   farther.camera_transform.translation.z += 256;

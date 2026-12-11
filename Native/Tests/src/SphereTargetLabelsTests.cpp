@@ -14,14 +14,13 @@
 #include "Battle/TargetVolume.hpp"
 #include "Battle/Targeting.hpp"
 #include "Battle/TargetingState.hpp"
-#include "Core/Gte.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Menu/Framework/Menus.hpp"
 #include "Render/Display.hpp"
 #include "Render/Frame.hpp"
 #include "Render/Render.hpp"
 #include "Render/UiPackets.hpp"
-#include "TestSupport/LiveGteState.hpp"
+#include "TestSupport/LiveProjection.hpp"
 
 using VS::Battle::TargetLabelLine;
 
@@ -211,8 +210,6 @@ struct SpherePointerRestorer {
       steps = std::to_array(VS::Menu::Framework::rowAnimationSteps);
 };
 
-namespace gte = VS::Core::Gte;
-
 struct LiveLabelFrame {
   VS::Render::FrameScratch saved_frame = VS::Render::FrameScratchpad();
   void* saved_buffer = VS::Render::legacyPrimitiveBuffers[0];
@@ -239,7 +236,6 @@ struct LiveLabelFrame {
     VS::Render::legacyOrderingTables[0] = saved_ordering;
     VS::Render::frameBuf = saved_framebuffer;
     battle::targetColumnTopOffset = saved_top;
-    gte::Reset();
   }
   LiveLabelFrame(const LiveLabelFrame&) = delete;
   LiveLabelFrame& operator=(const LiveLabelFrame&) = delete;
@@ -274,24 +270,12 @@ struct LiveLabelFrame {
   }
 };
 
-// Register contents unrelated to the label draw.
-struct LabelProjectionProbe final : VS::test_support::GteRegisterProbe {
-  LabelProjectionProbe() : GteRegisterProbe({31, 47, 693}, {9, 13, 7}) {}
-};
-
 LabelScreenPoint ReferenceLabelProjection(
     const battle::TargetWorldPoint& world) {
-  const auto& view = VS::Render::FrameScratchpad().view_matrix;
-  gte::SetRotMatrix(&view);
-  gte::SetTransMatrix(&view);
-  const gte::SVECTOR point = {world[0], world[1], world[2], 0};
-  gte::LoadV0(&point);
-  gte::Rtps();
-  gte::Word screen = 0;
-  gte::StoreSxy2(&screen);
-  return {.x = VS::Core::Math::WrapSigned16(screen),
-          .y = VS::Core::Math::WrapSigned16(
-              static_cast<std::uint32_t>(screen) >> 16)};
+  const auto vertex = VS::test_support::ProjectThrough(
+      VS::Render::FrameScratchpad().view_matrix,
+      {world[0], world[1], world[2]});
+  return {.x = vertex.screen_x, .y = vertex.screen_y};
 }
 
 battle::SphereTargetLabelRecord LiveLabel(const SphereTargetLabel& label) {
@@ -328,7 +312,7 @@ void CheckLiveLabel(LiveLabelFrame& frame, SphereTargetLabel label, bool batch,
   expected.projection = ReferenceLabelProjection(label.world_position);
   auto live = LiveLabel(label);
   battle::DrawSphereTargetLabel(label, battle::targetColumnTopOffset, expected);
-  LabelProjectionProbe independent;
+  const VS::test_support::FrameProjectionProbe independent;
   auto* const cursor = VS::Render::FrameScratchpad().primitive_cursor;
   DrawLiveLabel(live, batch);
   independent.Check();

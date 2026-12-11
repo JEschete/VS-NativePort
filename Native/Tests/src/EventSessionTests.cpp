@@ -16,7 +16,6 @@
 #include "Battle/TargetingState.hpp"
 #include "Boot/SessionLive.hpp"
 #include "Content/ModuleData.hpp"
-#include "Core/Gte.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Effects/Particles.hpp"
 #include "Event/Camera.hpp"
@@ -88,7 +87,6 @@ struct EventCameraFixture {
     VS::Event::LiveEventCameraScratch() = scratch;
     VS::Event::cameraWorkspace = saved_camera;
     VS::State::tickSpeed = saved_speed;
-    VS::Core::Gte::Reset();
   }
 
   void CheckStarted() const {

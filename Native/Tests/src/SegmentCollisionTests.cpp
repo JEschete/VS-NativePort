@@ -25,7 +25,6 @@
 #include "Battle/Damage.hpp"
 #include "Content/ModuleData.hpp"
 #include "Content/RoomNavigation.hpp"
-#include "Core/Gte.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Field/LoadedRoom.hpp"
 #include "Field/PlatformPlacement.hpp"
@@ -121,7 +120,6 @@ struct ActionTraceFixture : SegmentFixture {
       VS::Actors::boneMatrixScratch.m[axis][axis] = 4096;
       models[0].bone_matrices[0].m[axis][axis] = 4096;
     }
-    VS::Core::Gte::Reset();
   }
 
   ~ActionTraceFixture() {
@@ -129,7 +127,6 @@ struct ActionTraceFixture : SegmentFixture {
     VS::Battle::actionDefinitions[kAction] = definition;
     VS::Actors::boneMatrixScratch = bone_matrix;
     *VS::Render::ModelWorkspace() = workspace;
-    VS::Core::Gte::Reset();
   }
 };
 

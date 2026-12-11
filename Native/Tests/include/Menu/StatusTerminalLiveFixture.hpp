@@ -32,7 +32,6 @@
 #include "Content/ActorAssets.hpp"
 #include "Content/ActorAssetsLive.hpp"
 #include "Content/OverlayWorkspaceLive.hpp"
-#include "Core/Gte.hpp"
 #include "Core/Math/Projection.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Field/Gimmicks.hpp"
@@ -352,14 +351,7 @@ struct Fixture {
     BindPreview();
     BindFrame();
   }
-  ~Fixture() {
-    fw::EndProgramState(fw::MenuProgram::kMenu4);
-    // The preview draw sets the GTE screen distance.
-    // VS::Render::projectionDistance is not that distance's previous value (0
-    // versus 1000 at start-up), so reset the GTE; saved_projection and geometry
-    // restore their own state.
-    VS::Core::Gte::Reset();
-  }
+  ~Fixture() { fw::EndProgramState(fw::MenuProgram::kMenu4); }
 
   static VS::Content::AssetAddress Address(const void* pointer) {
     return static_cast<VS::Content::AssetAddress>(

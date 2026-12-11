@@ -16,7 +16,6 @@
 #include "Battle/ActionCameraSelectionLive.hpp"
 #include "Battle/ActionFlow.hpp"
 #include "Content/ModuleData.hpp"
-#include "Core/Gte.hpp"
 #include "Field/CameraLiveState.hpp"
 #include "Field/RoomLoadingLiveState.hpp"
 #include "Render/Camera.hpp"
@@ -24,9 +23,8 @@
 #include "Render/FrameProjection.hpp"
 #include "Render/ModelGeometryLive.hpp"
 #include "Render/UiPrimitives.hpp"
-#include "TestSupport/LiveGteState.hpp"
+#include "TestSupport/LiveProjection.hpp"
 
-using VS::Core::Gte::RotTransPers;
 using VS::Core::Math::MATRIX;
 using VS::Core::Math::SVECTOR;
 using VS::test_support::SetProjectionDistance;
@@ -104,11 +102,13 @@ struct LiveFixture {
 };
 struct ProjectionReset {
   int saved_projection = VS::Render::projectionDistance;
+  VS::Core::Math::PerspectiveProjection saved_frame_projection =
+      VS::Render::LiveFrameProjection();
   ProjectionReset() = default;
   ProjectionReset(const ProjectionReset&) = delete;
   ProjectionReset& operator=(const ProjectionReset&) = delete;
   ~ProjectionReset() {
-    VS::Core::Gte::Reset();
+    VS::Render::LiveFrameProjection() = saved_frame_projection;
     VS::Render::projectionDistance = saved_projection;
   }
 };
@@ -250,20 +250,13 @@ TEST_CASE(
 TEST_CASE("Camera fixture leaves unused math projection unchanged",
           "[camera-selection][fixture-isolation]") {
   const ProjectionReset reset;
-  VS::Core::Gte::Reset();
   SetProjectionDistance(333);
   const VS::Core::Math::PerspectiveProjection projection =
       VS::Render::LiveFrameProjection();
   VS::Render::projectionDistance = 0;
-  SVECTOR point{256, 0, 1024, 0};
-  VS::Core::Math::Word before{}, after{}, cue{}, flags{};
-  RotTransPers(&point, &before, &cue, &flags);
-  REQUIRE(before != 0);
   {
     auto fixture = std::make_unique<LiveFixture>();
   }
-  RotTransPers(&point, &after, &cue, &flags);
-  CHECK(after == before);
   CHECK(VS::Render::LiveFrameProjection() == projection);
   CHECK(VS::Render::projectionDistance == 0);
 }

@@ -24,9 +24,9 @@
 #include "Battle/TargetPages.hpp"
 #include "Battle/TargetingLive.hpp"
 #include "Battle/TargetingState.hpp"
-#include "Core/Gte.hpp"
 #include "Core/Math/MatrixLive.hpp"
 #include "Core/Math/Projection.hpp"
+#include "Core/Math/Records.hpp"
 #include "Field/Interactions.hpp"
 #include "Input/ControllerLiveState.hpp"
 #include "Legacy/Psx.hpp"
@@ -38,10 +38,8 @@
 #include "Render/Text/CompactFont.hpp"
 #include "Render/UiPrimitives.hpp"
 #include "TestSupport/ActionCategoryRoot.hpp"
-#include "TestSupport/LiveGteState.hpp"
+#include "TestSupport/LiveProjection.hpp"
 
-using VS::Core::Gte::SetRotMatrix;
-using VS::Core::Gte::SetTransMatrix;
 using VS::Core::Math::MATRIX;
 using VS::Core::Math::SVECTOR;
 using VS::test_support::SetProjectionDistance;
@@ -86,7 +84,6 @@ struct SliceFixture {
     VS::Field::controlMode = saved_control;
     VS::Battle::actionFlowMode = saved_action_mode;
     VS::Render::legacyPrimitiveBuffers[VS::Render::frameBuf & 1] = saved_buffer;
-    VS::Core::Gte::Reset();
   }
 
   static int Terrain(int floor, int ceiling) {
@@ -104,7 +101,6 @@ struct SliceFixture {
   void Camera(int yaw) {
     SVECTOR angles{512, static_cast<std::int16_t>(yaw), 0, 0};
     MATRIX camera{};
-    VS::Core::Gte::Reset();
     VS::Core::Math::BuildLiveRotationXyz(&angles, &camera);
     camera.t[2] = 2048;
     VS::Render::FrameScratchpad().view_matrix = camera;
@@ -252,34 +248,29 @@ struct SliceLine {
   int depth = 0;
 };
 
-// Projects through the libgte bridge with the frame view loaded, as an oracle
-// for the typed slice.
-class BridgeSliceCanvas final : public VS::Battle::SphereTerrainCanvas {
+// Projects through the frame view and projection, as an oracle for the typed
+// slice.
+class ReferenceSliceCanvas final : public VS::Battle::SphereTerrainCanvas {
  public:
+  explicit ReferenceSliceCanvas(const MATRIX& view) : view_(view) {}
+
   std::vector<SliceLine> lines;
 
   VS::Battle::SphereScreenPoint Project(int x, int y, int z) override {
-    const SVECTOR vertex{static_cast<std::int16_t>(x),
-                         static_cast<std::int16_t>(y),
-                         static_cast<std::int16_t>(z), 0};
-    VS::Core::Math::Word xy = 0;
-    VS::Core::Math::Word depth = 0;
-    VS::Core::Gte::LoadV0(&vertex);
-    VS::Core::Gte::Rtps();
-    VS::Core::Gte::StoreSxy2(&xy);
-    VS::Core::Gte::StoreSz3Otz(&depth);
-    return {static_cast<std::int16_t>(xy), static_cast<std::int16_t>(xy >> 16),
-            static_cast<int>(depth)};
+    const auto vertex = VS::test_support::ProjectThrough(
+        view_, {static_cast<std::int16_t>(x), static_cast<std::int16_t>(y),
+                static_cast<std::int16_t>(z)});
+    return {vertex.screen_x, vertex.screen_y, vertex.QuarterDepth()};
   }
   void DrawLine(int y, int begin, int end, int depth) override {
     lines.push_back({y, begin, end, depth});
   }
+
+ private:
+  MATRIX view_;
 };
 
-std::vector<SliceLine> BridgeSlice(SliceFixture& fixture, int scale) {
-  const MATRIX& view = VS::Render::FrameScratchpad().view_matrix;
-  SetRotMatrix(&view);
-  SetTransMatrix(&view);
+std::vector<SliceLine> ReferenceSlice(SliceFixture& fixture, int scale) {
   auto& sphere = fixture.Sphere();
   std::array<std::uint16_t, VS::Battle::kSphereWireEdges> edges{};
   std::memcpy(edges.data(), sphere.wire_edges, sizeof edges);
@@ -290,7 +281,7 @@ std::vector<SliceLine> BridgeSlice(SliceFixture& fixture, int scale) {
       std::span<const std::uint8_t, VS::Battle::kSphereTerrainCells>(
           sphere.terrain_row_flags),
       sphere.camera_yaw};
-  BridgeSliceCanvas canvas;
+  ReferenceSliceCanvas canvas(VS::Render::FrameScratchpad().view_matrix);
   VS::Battle::DrawSphereTerrainIntersection(
       {fixture.center.vx, fixture.center.vy, fixture.center.vz},
       {fixture.shape.m[0][0], fixture.shape.m[2][0], fixture.shape.m[0][2],
@@ -298,12 +289,6 @@ std::vector<SliceLine> BridgeSlice(SliceFixture& fixture, int scale) {
       scale, tables, canvas);
   return canvas.lines;
 }
-
-// Independent register results that a slice draw must neither read nor
-// overwrite.
-struct SliceRegisterProbe final : VS::test_support::GteRegisterProbe {
-  SliceRegisterProbe() : GteRegisterProbe({12, 17, 641}, {2, 5, 9}) {}
-};
 
 void CheckSlicePackets(const SliceFixture& fixture,
                        const std::vector<SliceLine>& lines) {
@@ -330,22 +315,11 @@ void CheckSlicePackets(const SliceFixture& fixture,
   CHECK(fixture.ordering == expected_ordering);
 }
 
-struct BridgeProjection {
-  VS::Core::Math::Word screen{};
-  VS::Core::Math::Word depth{};
-};
-
-// The libgte bridge's projection of `point` through the loaded frame view.
-BridgeProjection BridgeProject(const SVECTOR& point) {
-  const MATRIX& view = VS::Render::FrameScratchpad().view_matrix;
-  SetRotMatrix(&view);
-  SetTransMatrix(&view);
-  BridgeProjection result;
-  VS::Core::Gte::LoadV0(&point);
-  VS::Core::Gte::Rtps();
-  VS::Core::Gte::StoreSxy2(&result.screen);
-  VS::Core::Gte::StoreSz3Otz(&result.depth);
-  return result;
+// The projection of `point` through the frame view and projection.
+VS::Core::Math::PerspectiveVertex ReferenceProject(const SVECTOR& point) {
+  return VS::test_support::ProjectThrough(
+      VS::Render::FrameScratchpad().view_matrix,
+      VS::Core::Math::PositionOf(point));
 }
 
 // Distinct cursor poses and blink brightness in the module tables the live
@@ -430,14 +404,14 @@ std::array<SpherePosition, 3> SpherePositions() {
 }
 
 // Draws the live cursor at `position` from blink frame `blink` and compares it
-// with the typed cursor at the bridge's screen point. Returns the next blink.
+// with the typed cursor at the reference screen point. Returns the next blink.
 std::uint8_t CheckLiveCursor(SphereLabelFixture& fixture,
                              const VS::Battle::SphereCursorTables& tables,
                              SVECTOR position, int lock_pitch,
                              std::uint8_t blink) {
   const auto frame = VS::Battle::DrawSpherePositionCursor(
-      static_cast<std::uint32_t>(BridgeProject(position).screen), lock_pitch,
-      blink, tables);
+      static_cast<std::uint32_t>(ReferenceProject(position).PackedScreen()),
+      lock_pitch, blink, tables);
   if (!frame.has_value()) {
     FAIL("the typed cursor refused the pitch lock");
     return blink;
@@ -451,7 +425,7 @@ std::uint8_t CheckLiveCursor(SphereLabelFixture& fixture,
   const std::vector<std::uint32_t> expected =
       CursorPackets(*frame, start, link);
   VS::Battle::positionCursorBlinkFrame = blink;
-  const SliceRegisterProbe independent;
+  const VS::test_support::FrameProjectionProbe independent;
   VS::Battle::LiveDrawSpherePositionCursor(&position, lock_pitch);
   independent.Check();
   CHECK(std::equal(expected.begin(), expected.end(), start));
@@ -464,7 +438,7 @@ std::uint8_t CheckLiveCursor(SphereLabelFixture& fixture,
 }
 
 // Draws the sphere with its volumes at `first` and `second`, then checks the
-// stored center depth and that the draw leaves the registers alone.
+// stored center depth and that the draw leaves the frame projection alone.
 void CheckLiveCenterDepth(SphereLabelFixture& fixture,
                           const SpherePosition& first,
                           const SpherePosition& second) {
@@ -472,12 +446,12 @@ void CheckLiveCenterDepth(SphereLabelFixture& fixture,
   std::copy(first.begin(), first.end(), sphere.volumes[0].position.begin());
   std::copy(second.begin(), second.end(), sphere.volumes[1].position.begin());
   const SVECTOR last{second[0], second[1], second[2], 0};
-  const VS::Core::Math::Word depth = BridgeProject(last).depth;
+  const std::int32_t depth = ReferenceProject(last).QuarterDepth();
   ClearOTagR(fixture.ordering.data(),
              static_cast<int>(fixture.ordering.size()));
   VS::Render::FrameScratchpad().primitive_cursor =
       fixture.slice.packets.data() + 1;
-  const SliceRegisterProbe independent;
+  const VS::test_support::FrameProjectionProbe independent;
   VS::Battle::LiveDrawSphere();
   // The second volume's store is the last.
   CHECK(sphere.depth == static_cast<std::int16_t>(depth));
@@ -743,8 +717,8 @@ TEST_CASE("Sphere center depth captures the frame view and projection",
   }
 }
 
-// #495: the cursor's volume transform leaves the rotation and translation
-// registers alone.
+// #495: the cursor's volume transform leaves the frame view and projection
+// alone.
 TEST_CASE("Live sphere cursor update leaves the registers alone",
           "[render][sphere][sphere-draw][sphere-draw-explicit]") {
   SphereLabelFixture fixture;
@@ -754,18 +728,15 @@ TEST_CASE("Live sphere cursor update leaves the registers alone",
   volume.scale.extents[3] = 32;
   const void* const start = VS::Render::FrameScratchpad().primitive_cursor;
   SVECTOR position = fixture.slice.center;
-  const SliceRegisterProbe independent;
+  const VS::Core::Math::Transform3 view =
+      VS::Core::Math::TransformOf(VS::Render::FrameScratchpad().view_matrix);
+  const VS::test_support::FrameProjectionProbe independent;
   CHECK(VS::Battle::LiveUpdateSphereTargetPosition(&position) == 0);
   // The cursor quads are drawn after the volume transform.
   CHECK(VS::Render::FrameScratchpad().primitive_cursor != start);
-  const SVECTOR point{2, 5, 9, 0};
-  VS::Core::Gte::LoadV0(&point);
-  VS::Core::Gte::Rtv0Tr();
-  VS::Core::Math::VECTOR current{};
-  VS::Core::Gte::StoreLvnl(&current);
-  CHECK(current.vx == 14);
-  CHECK(current.vy == 22);
-  CHECK(current.vz == 650);
+  CHECK(VS::Core::Math::TransformOf(
+            VS::Render::FrameScratchpad().view_matrix) == view);
+  independent.Check();
 }
 
 TEST_CASE("Spell elevation scanlines stop at the frame packet limit",
@@ -807,9 +778,9 @@ TEST_CASE("Spell elevation slice captures the frame view and projection",
       VS::Render::FrameScratchpad().view_matrix.t[2] = distance;
       SetScreenOffset(160, offset_y);
       SetProjectionDistance(screen);
-      const auto expected = BridgeSlice(fixture, scale);
+      const auto expected = ReferenceSlice(fixture, scale);
       drew_lines = drew_lines || !expected.empty();
-      const SliceRegisterProbe independent;
+      const VS::test_support::FrameProjectionProbe independent;
       fixture.Draw(scale);
       independent.Check();
       CheckSlicePackets(fixture, expected);

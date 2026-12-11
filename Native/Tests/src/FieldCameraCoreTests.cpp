@@ -9,8 +9,9 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
-#include "Core/Gte.hpp"
+#include "Core/Math/Distance.hpp"
 #include "Core/Math/MatrixLive.hpp"
+#include "Core/Math/Records.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Field/Camera.hpp"
 #include "Field/CameraLive.hpp"
@@ -20,14 +21,13 @@
 #include "Render/Render.hpp"
 #include "Render/UiPrimitives.hpp"
 #include "TestSupport/ChannelWarnings.hpp"
-#include "TestSupport/LiveGteState.hpp"
+#include "TestSupport/LiveProjection.hpp"
 
 using VS::Core::Math::VECTOR;
 
 namespace {
 namespace fx = VS::Field;
 namespace actors = VS::Actors;
-namespace gte = VS::Core::Gte;
 using Calls = std::vector<std::string>;
 using VS::test_support::ChannelWarnings;
 
@@ -240,7 +240,6 @@ struct LiveCameraFixture {
   ~LiveCameraFixture() {
     VS::Render::FrameScratchpad() = saved_frame;
     VS::Field::sphericalCamera = saved_spherical;
-    gte::Reset();
     VS::test_support::SetProjection(saved_projection);
   }
   LiveCameraFixture() = default;
@@ -250,15 +249,11 @@ struct LiveCameraFixture {
   LiveCameraFixture& operator=(LiveCameraFixture&&) = delete;
 };
 
-std::int32_t CameraReferenceProjection(const gte::MATRIX& view,
-                                       gte::SVECTOR point) {
-  gte::SetRotMatrix(&view);
-  gte::SetTransMatrix(&view);
-  gte::Word screen = 0;
-  gte::Word cue = 0;
-  gte::Word flags = 0;
-  static_cast<void>(gte::RotTransPers(&point, &screen, &cue, &flags));
-  return static_cast<std::int32_t>(screen);
+std::int32_t CameraReferenceProjection(const VS::Core::Math::MATRIX& view,
+                                       const VS::Core::Math::SVECTOR& point) {
+  return VS::test_support::ProjectThrough(view,
+                                          VS::Core::Math::PositionOf(point))
+      .PackedScreen();
 }
 }  // namespace
 
@@ -267,32 +262,21 @@ TEST_CASE("Live tracking projections preserve independent frame state",
   const LiveCameraFixture fixture;
   fx::FieldCameraState state{};
   fx::LiveCameraHost host(state);
-  const auto point = GENERATE(gte::SVECTOR{25, -40, 1000, 0},
-                              gte::SVECTOR{-32768, 32767, -32768, 0},
-                              gte::SVECTOR{32767, -32768, 32767, 0});
+  using VS::Core::Math::SVECTOR;
+  const auto point =
+      GENERATE(SVECTOR{25, -40, 1000, 0}, SVECTOR{-32768, 32767, -32768, 0},
+               SVECTOR{32767, -32768, 32767, 0});
   const auto distance = GENERATE(0, 256, 65535);
   VS::test_support::SetProjectionDistance(distance);
-  const gte::MATRIX other{{{4096, 0, 0}, {0, 4096, 0}, {0, 0, 4096}},
-                          {27, 13, 400}};
-  const gte::SVECTOR probe{3, 5, 7, 0};
   for (const int translation : {-500, 1000}) {
     auto& view = VS::Render::FrameScratchpad().view_matrix;
     view = {{{0, 0, 4096}, {0, 4096, 0}, {-4096, 0, 0}},
             {translation, -80, 2048}};
     VS::test_support::SetScreenOffset(160 + translation / 10, 120);
     const auto expected = CameraReferenceProjection(view, point);
-    const auto before = CameraReferenceProjection(other, probe);
+    const VS::test_support::FrameViewProbe before;
     CHECK(host.ProjectToScreen({point.vx, point.vy, point.vz, 0}) == expected);
-    gte::Word retained = 0;
-    gte::StoreSxy2(&retained);
-    CHECK(retained == before);
-    gte::VECTOR result{};
-    gte::StoreLvnl(&result);
-    const VS::Core::Math::Vec3 expected_mac{30, 18, 407};
-    CHECK(VS::Core::Math::VectorOf(result) == expected_mac);
-    gte::Rtv0Tr();
-    gte::StoreLvnl(&result);
-    CHECK(VS::Core::Math::VectorOf(result) == expected_mac);
+    before.Check();
   }
 }
 

@@ -8,7 +8,6 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-#include "Core/Gte.hpp"
 #include "Core/Math/MatrixLive.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Core/RandomLive.hpp"
@@ -90,7 +89,6 @@ class LiveEmission {
     definition.interval_range[0] = 1;
     definition.interval_range[1] = 1;
     VS::Core::BiosRand().Seed(1);
-    VS::Core::Gte::Reset();
     Scratch() = {};
   }
   LiveEmission(const LiveEmission&) = delete;
@@ -110,7 +108,6 @@ class LiveEmission {
     Scratch() = saved_scratch_;
     VS::Render::FrameScratchpad() = saved_frame_;
     VS::Core::BiosRand().Seed(saved_random_);
-    VS::Core::Gte::Reset();
   }
   void Emit() {
     effects::EmitLiveParticleEvent(instance.get(), 0, 0, 0, nullptr);

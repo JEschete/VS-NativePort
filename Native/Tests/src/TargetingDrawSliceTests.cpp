@@ -15,12 +15,12 @@
 #include "Battle/SphereGeometryLive.hpp"
 #include "Battle/TargetingDraw.hpp"
 #include "Battle/TargetingDrawLive.hpp"
-#include "Core/Gte.hpp"
+#include "Core/Math/Records.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Render/Display.hpp"
 #include "Render/Frame.hpp"
 #include "Render/Render.hpp"
-#include "TestSupport/LiveGteState.hpp"
+#include "TestSupport/LiveProjection.hpp"
 
 namespace {
 namespace battle = VS::Battle;
@@ -81,8 +81,6 @@ battle::TargetWireVolume Volume() {
   return {.extents = {4, 4, 4, 0}, .angle = 0, .position = {10, 20, 30}};
 }
 
-namespace gte = VS::Core::Gte;
-
 class ReferenceWireCanvas final : public RecordingCanvas {
  public:
   math::Mat3 VolumeTransform(const battle::TargetVolumeExtents& scale,
@@ -90,23 +88,19 @@ class ReferenceWireCanvas final : public RecordingCanvas {
     return battle::BuildSphereVolumeTransform(scale, tilt);
   }
   void BeginProjection() override {
-    const auto& view = VS::Render::FrameScratchpad().view_matrix;
-    gte::SetRotMatrix(&view);
-    gte::SetTransMatrix(&view);
+    view_ = VS::Render::FrameScratchpad().view_matrix;
   }
   battle::TargetWirePoint Project(
       const battle::TargetWorldPoint& world) override {
-    const gte::SVECTOR point = {world[0], world[1], world[2], 0};
-    gte::LoadV0(&point);
-    gte::Rtps();
-    gte::Word screen{};
-    gte::Word depth{};
-    gte::StoreSxy2(&screen);
-    gte::StoreSz3Otz(&depth);
-    return {.x = math::WrapSigned16(screen),
-            .y = math::WrapSigned16(static_cast<std::uint32_t>(screen) >> 16),
-            .depth = math::WrapSigned16(depth)};
+    const auto vertex =
+        VS::test_support::ProjectThrough(view_, {world[0], world[1], world[2]});
+    return {.x = vertex.screen_x,
+            .y = vertex.screen_y,
+            .depth = math::WrapSigned16(vertex.QuarterDepth())};
   }
+
+ private:
+  math::MATRIX view_{};
 };
 
 struct LiveWireFrame {
@@ -114,7 +108,7 @@ struct LiveWireFrame {
   void* saved_buffer = VS::Render::legacyPrimitiveBuffers[0];
   int saved_framebuffer = VS::Render::frameBuf;
   battle::TargetSphereSetupView* saved_sphere = battle::targetSphere;
-  gte::MATRIX saved_transform = battle::LiveSphereWorkspace().volume_transform;
+  math::MATRIX saved_transform = battle::LiveSphereWorkspace().volume_transform;
   battle::TargetSphereRecord sphere{};
   battle::TargetVolume shape{};
   std::vector<std::uint32_t> storage =
@@ -135,7 +129,6 @@ struct LiveWireFrame {
     VS::Render::frameBuf = saved_framebuffer;
     battle::targetSphere = saved_sphere;
     battle::LiveSphereWorkspace().volume_transform = saved_transform;
-    gte::Reset();
   }
   LiveWireFrame(const LiveWireFrame&) = delete;
   LiveWireFrame& operator=(const LiveWireFrame&) = delete;
@@ -175,11 +168,6 @@ struct LiveWireFrame {
     CHECK(storage.front() == 0xDEADBEEF);
     CHECK(storage.back() == 0xDEADBEEF);
   }
-};
-
-// Register contents unrelated to the wire draw.
-struct WireRegisterProbe final : VS::test_support::GteRegisterProbe {
-  WireRegisterProbe() : GteRegisterProbe({12, 17, 641}, {2, 5, 9}) {}
 };
 
 constexpr std::array<battle::TargetWireVertex, 4> kLiveVertices{{
@@ -233,7 +221,7 @@ TEST_CASE("Live target wires preserve packets and independent projection",
   for (int draw = 0; draw < 2; ++draw) {
     frame.BeginDraw(draw, depth, exhausted);
     const auto expected = PrepareWire(frame, skip, draw);
-    const WireRegisterProbe independent;
+    const VS::test_support::FrameProjectionProbe independent;
     battle::DrawLiveSphereVolumeWireframe(&frame.shape,
                                           static_cast<int>(kColor));
     independent.Check();

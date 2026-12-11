@@ -28,24 +28,22 @@ bounds fallback are gone. The importer retains only its file-offset rule.
 
 ## Work in progress
 
-The records checkpoint of [#495](https://github.com/JEschete/VS-NativePort/issues/495)
-follows the [far-colour checkpoint](https://github.com/JEschete/VS-NativePort/issues/495#issuecomment-7615199897).
-The original vector and matrix records (`SVECTOR`, `VECTOR`, `DVECTOR`,
-`CVECTOR`, `MATRIX` and `Word`) keep their layouts in `Core/Math/Records.hpp`
-(`VS::Core::Math`). `Legacy/Psx.hpp` and the non-test files that used them
-include it instead of `Core/Gte.hpp`, which re-exports them for the tests.
-`gates.py` now finds only test consumers of the bridge: 43 direct and 3
-transitive. Its operations remain as test oracles in 26 test files and
-`LiveGteState.hpp`; 15 more test files and `StatusTerminalLiveFixture.hpp`
-only call `Gte::Reset`.
+The oracle checkpoint of [#495](https://github.com/JEschete/VS-NativePort/issues/495)
+follows the [records checkpoint](https://github.com/JEschete/VS-NativePort/issues/495#issuecomment-7617214487).
+The draw and camera tests compute expected values through explicit transforms
+and projections (`TestSupport/LiveProjection.hpp`, replacing
+`LiveGteState.hpp`) and check that draws leave the frame view and projection
+alone (`FrameViewProbe`). The `Gte::Reset` calls are gone. Only the bridge's
+own self-tests in `CoreTests.cpp` and `CoreMathTests.cpp` include
+`Core/Gte.hpp`, and the EC-03 slices re-record those counts.
 
 ## Next step
 
-Convert the oracle tests to typed `Core::Math` expectations and drop the
-`Gte::Reset`-only uses, keeping literal boundary-value cases (saturation, near
-plane, winding, negative coordinates, overflow). Then delete `Gte.hpp` and
-`Gte.cpp`, remove the EC-03 rows from `EC_BRIDGES.csv` and record EC-03 as
-retired, as EC-05 was retired. Do not merge this branch.
+Delete `Gte.hpp` and `Gte.cpp`. Move the self-tests' literal boundary-value
+cases (saturation, near plane, winding, negative coordinates, overflow) to the
+typed `Core::Math` APIs. Remove the EC-03 rows from `EC_BRIDGES.csv`, the
+`RETIRING_NATIVE` entry in `quality.py` and the bridge from the header and SDK
+ledgers, and record EC-03 as retired, as EC-05 was. Do not merge this branch.
 
 ## Open limits
 
@@ -60,8 +58,7 @@ retired, as EC-05 was retired. Do not merge this branch.
 - [#495](https://github.com/JEschete/VS-NativePort/issues/495) remains open after
   its [world-SFX](https://github.com/JEschete/VS-NativePort/issues/495#issuecomment-7589934149)
   and [feedback](https://github.com/JEschete/VS-NativePort/issues/495#issuecomment-7590446828)
-  checkpoints. EC-03 is not retired: tests still include `Core/Gte.hpp` for its
-  operations, as oracles, and for `Gte::Reset`.
+  checkpoints. EC-03 is not retired: the bridge and its self-tests remain.
 - [#556](https://github.com/JEschete/VS-NativePort/issues/556#issuecomment-7576637792)
   needs native render-target/material submission. `FrameDrawList` still depends
   on ordering-table links and `PageSpace`.

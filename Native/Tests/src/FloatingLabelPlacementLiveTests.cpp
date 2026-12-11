@@ -13,14 +13,13 @@
 #include <catch2/generators/catch_generators.hpp>
 
 #include "Battle/FloatingLabelPlacementLive.hpp"
-#include "Core/Gte.hpp"
 #include "Core/Math/MatrixLive.hpp"
 #include "Field/RoomRenderingLiveState.hpp"
 #include "Input/ControllerLiveState.hpp"
 #include "Render/FrameProjection.hpp"
 #include "State/Timers.hpp"
 #include "TestSupport/FloatingLabelRenderingLiveFixture.hpp"
-#include "TestSupport/LiveGteState.hpp"
+#include "TestSupport/LiveProjection.hpp"
 
 using VS::Core::Math::DVECTOR;
 
@@ -30,7 +29,6 @@ using VS::Core::Math::DVECTOR;
 namespace {
 namespace b = VS::Battle;
 namespace f = VS::test_support::floating_label_rendering;
-namespace gte = VS::Core::Gte;
 constexpr int kX = 100;
 constexpr int kY = 100;
 constexpr std::size_t kEquipmentBucket = f::kSceneHead + 2;
@@ -187,14 +185,10 @@ struct WorldLabelFixture {
     VS::Field::areRoomUpdatesPaused = 0;
     b::abilityTimingCueFrames = 0;
     b::statusLabelStepTimer = 0;
-    gte::Reset();
     VS::Render::FrameScratchpad().view_matrix = {
         {{0, 0, 4096}, {0, 4096, 0}, {-4096, 0, 0}}, {100, -55, 1024}};
   }
-  ~WorldLabelFixture() {
-    gte::Reset();
-    VS::test_support::SetProjection(saved_projection);
-  }
+  ~WorldLabelFixture() { VS::test_support::SetProjection(saved_projection); }
   WorldLabelFixture(const WorldLabelFixture&) = delete;
   WorldLabelFixture& operator=(const WorldLabelFixture&) = delete;
   WorldLabelFixture(WorldLabelFixture&&) = delete;
@@ -208,17 +202,14 @@ struct WorldLabelExpected {
 
 WorldLabelExpected ReferenceWorldLabel(f::LiveFrame& frame) {
   auto& label = frame.labels.front();
-  const auto& view = VS::Render::FrameScratchpad().view_matrix;
-  gte::SetRotMatrix(&view);
-  gte::SetTransMatrix(&view);
-  gte::Word packed = 0;
-  gte::Word cue = 0;
-  gte::Word flags = 0;
-  const auto depth = gte::RotTransPers(&label.position, &packed, &cue, &flags);
-  const auto screen = std::bit_cast<DVECTOR>(packed);
+  const auto projected = VS::test_support::ProjectThrough(
+      VS::Render::FrameScratchpad().view_matrix,
+      VS::Core::Math::PositionOf(label.position));
+  const auto depth = projected.QuarterDepth();
   auto draws = Run(frame, [&] {
     if (depth > 0) {
-      b::DrawLiveLockedFloatingLabel(screen.vx, screen.vy, &label);
+      b::DrawLiveLockedFloatingLabel(projected.screen_x, projected.screen_y,
+                                     &label);
     }
   });
   return {.draws = std::move(draws), .visible = depth > 0};
@@ -454,8 +445,8 @@ TEST_CASE("Live world labels use frame projection without changing results",
   WorldLabelFixture fixture;
   const auto distance = GENERATE(0L, 256L, 65535L);
   const auto translation = GENERATE(-16L, 1024L, 32767L, 2147483647L);
-  const auto point = GENERATE(gte::SVECTOR{12, -30, 70, 0},
-                              gte::SVECTOR{-32768, 32767, 32767, 0});
+  const auto point = GENERATE(VS::Core::Math::SVECTOR{12, -30, 70, 0},
+                              VS::Core::Math::SVECTOR{-32768, 32767, 32767, 0});
   VS::test_support::SetProjectionDistance(distance);
   auto& view = VS::Render::FrameScratchpad().view_matrix;
   view.t[2] = translation;
@@ -469,23 +460,9 @@ TEST_CASE("Live world labels use frame projection without changing results",
     label.position = point;
     b::floatingLabelCount = 1;
     const auto expected = ReferenceWorldLabel(fixture.frame);
-    const gte::MATRIX other{{{4096, 0, 0}, {0, 4096, 0}, {0, 0, 4096}},
-                            {27, 13, 400}};
-    gte::SetRotMatrix(&other);
-    gte::SetTransMatrix(&other);
-    gte::SVECTOR probe{3, 5, 7, 0};
-    gte::Word screen = 0;
-    gte::Word cue = 0;
-    gte::Word flags = 0;
-    gte::RotTransPers(&probe, &screen, &cue, &flags);
+    const VS::test_support::FrameViewProbe independent;
     CheckWorldLabelDraw(fixture.frame, expected);
-    gte::Word retained_screen = 0;
-    gte::StoreSxy2(&retained_screen);
-    CHECK(retained_screen == screen);
-    gte::VECTOR retained{};
-    gte::StoreLvnl(&retained);
-    const VS::Core::Math::Vec3 expected_mac{30, 18, 407};
-    CHECK(VS::Core::Math::VectorOf(retained) == expected_mac);
+    independent.Check();
   }
 }
 

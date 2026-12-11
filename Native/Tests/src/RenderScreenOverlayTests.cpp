@@ -10,7 +10,6 @@
 #include <catch2/generators/catch_generators.hpp>
 
 #include "Content/ModuleData.hpp"
-#include "Core/Gte.hpp"
 #include "Core/Math/Matrix.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Core/Memory/HeapLive.hpp"
@@ -142,7 +141,6 @@ class LiveOverlayGuard {
     VS::Field::screenTransitionWipeAngle = angle_;
     VS::Field::screenTransitionSpeed = speed_;
     VS::Render::frameBuf = frame_buffer_;
-    VS::Core::Gte::Reset();
   }
 
  private:

@@ -33,14 +33,13 @@
 #include "Audio/SoundPlayback.hpp"
 #include "Audio/SoundPlaybackLive.hpp"
 #include "Audio/SoundState.hpp"
-#include "Core/Gte.hpp"
 #include "Core/Log.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Legacy/Psx.hpp"
 #include "Render/FrameProjection.hpp"
 #include "Render/Render.hpp"
-#include "TestSupport/LiveGteState.hpp"
+#include "TestSupport/LiveProjection.hpp"
 
 namespace {
 namespace Core = VS::Core;
@@ -183,11 +182,9 @@ void CheckFadeLengths(const VS::Audio::SeqChannel& channel, int operation,
         (operation == 2 ? duration : 0));
 }
 
-namespace Gte = VS::Core::Gte;
-
 struct WorldSfxFixture {
   SfxSelectionFixture sound;
-  Gte::MATRIX saved_view = VS::Render::FrameScratchpad().view_matrix;
+  Core::Math::MATRIX saved_view = VS::Render::FrameScratchpad().view_matrix;
   Core::Math::PerspectiveProjection saved_projection =
       VS::Render::LiveFrameProjection();
   VS::Audio::CommandHandler saved_handler =
@@ -199,7 +196,6 @@ struct WorldSfxFixture {
     VS::Audio::soundState.current_sfx_bank = 1;
     VS::Audio::soundState.sfx_bank_data[0] = &sound.bank;
     VS::Audio::Mixer::kCommandHandlers[0x24] = [](VS::Audio::CommandParams*) {};
-    Gte::Reset();
     VS::test_support::SetScreenOffset(160, 120);
     VS::Render::FrameScratchpad().view_matrix = {
         {{0, 0, 4096}, {0, 4096, 0}, {-4096, 0, 0}}, {100, -55, 0}};
@@ -208,7 +204,6 @@ struct WorldSfxFixture {
   ~WorldSfxFixture() {
     VS::Audio::Mixer::kCommandHandlers[0x24] = saved_handler;
     VS::Render::FrameScratchpad().view_matrix = saved_view;
-    Gte::Reset();
     VS::test_support::SetProjection(saved_projection);
   }
   WorldSfxFixture(const WorldSfxFixture&) = delete;
@@ -216,7 +211,7 @@ struct WorldSfxFixture {
   WorldSfxFixture(WorldSfxFixture&&) = delete;
   WorldSfxFixture& operator=(WorldSfxFixture&&) = delete;
 
-  VS::Audio::SfxMix Play(Gte::SVECTOR point) {
+  VS::Audio::SfxMix Play(Core::Math::SVECTOR point) {
     auto& arguments = VS::Audio::Driver::commandArguments;
     arguments.param3 = -1;
     arguments.param4 = -1;
@@ -225,15 +220,11 @@ struct WorldSfxFixture {
   }
 };
 
-VS::Audio::SfxMix ReferenceWorldMix(Gte::SVECTOR point) {
-  const auto& view = VS::Render::FrameScratchpad().view_matrix;
-  Gte::SetRotMatrix(&view);
-  Gte::SetTransMatrix(&view);
-  Gte::Word screen = 0;
-  Gte::Word interpolation = 0;
-  Gte::Word flags = 0;
-  const auto depth = Gte::RotTransPers(&point, &screen, &interpolation, &flags);
-  return VS::Audio::SfxPanAndVolume({.screen_xy = screen, .depth = depth});
+VS::Audio::SfxMix ReferenceWorldMix(const Core::Math::SVECTOR& point) {
+  const auto projected = VS::test_support::ProjectThrough(
+      VS::Render::FrameScratchpad().view_matrix, Core::Math::PositionOf(point));
+  return VS::Audio::SfxPanAndVolume({.screen_xy = projected.PackedScreen(),
+                                     .depth = projected.QuarterDepth()});
 }
 }  // namespace
 
@@ -242,34 +233,16 @@ TEST_CASE("World SFX preserve frame projection mixes without register writes",
   WorldSfxFixture fixture;
   const auto distance = GENERATE(0L, 256L, 65535L);
   const auto translation = GENERATE(-16L, 800L, 32767L, 2147483647L);
-  const auto point = GENERATE(Gte::SVECTOR{12, -30, 70, 0},
-                              Gte::SVECTOR{-32768, 32767, 32767, 0});
+  const auto point = GENERATE(Core::Math::SVECTOR{12, -30, 70, 0},
+                              Core::Math::SVECTOR{-32768, 32767, 32767, 0});
   VS::test_support::SetProjectionDistance(distance);
   VS::Render::FrameScratchpad().view_matrix.t[2] = translation;
   const auto expected = ReferenceWorldMix(point);
   const auto projection = VS::Render::LiveFrameProjection();
-  const Gte::MATRIX unrelated{{{4096, 0, 0}, {0, 4096, 0}, {0, 0, 4096}},
-                              {27, 13, 400}};
-  Gte::SetRotMatrix(&unrelated);
-  Gte::SetTransMatrix(&unrelated);
-  Gte::SVECTOR probe{3, 5, 7, 0};
-  Gte::Word screen = 0;
-  Gte::Word interpolation = 0;
-  Gte::Word flags = 0;
-  Gte::RotTransPers(&probe, &screen, &interpolation, &flags);
   const auto actual = fixture.Play(point);
   CHECK(actual == (expected.volume > 0
                        ? expected
                        : VS::Audio::SfxMix{.pan = -1, .volume = -1}));
-  Gte::Word retained_screen = 0;
-  Gte::StoreSxy2(&retained_screen);
-  CHECK(retained_screen == screen);
-  Gte::VECTOR retained{};
-  const Core::Math::Vec3 expected_vector{30, 18, 407};
-  Gte::StoreLvnl(&retained);
-  CHECK(Core::Math::VectorOf(retained) == expected_vector);
-  Gte::RotTrans(&probe, &retained, &flags);
-  CHECK(Core::Math::VectorOf(retained) == expected_vector);
   CHECK(VS::Render::LiveFrameProjection() == projection);
   CHECK(fixture.sound.messages.empty());
 }
@@ -277,7 +250,7 @@ TEST_CASE("World SFX preserve frame projection mixes without register writes",
 TEST_CASE("World SFX recapture camera changes between requests",
           "[audio][sfx-selection][sfx-explicit-projection]") {
   WorldSfxFixture fixture;
-  const Gte::SVECTOR point{12, -30, 70, 0};
+  const Core::Math::SVECTOR point{12, -30, 70, 0};
   VS::test_support::SetProjectionDistance(256);
   auto& view = VS::Render::FrameScratchpad().view_matrix;
   view.t[2] = 800;

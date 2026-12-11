@@ -19,12 +19,13 @@
 #include "Battle/Damage.hpp"
 #include "Content/ActorAssetsLive.hpp"
 #include "Content/ModuleData.hpp"
-#include "Core/Gte.hpp"
+#include "Core/Math/Projection.hpp"
 #include "Effects/Runtime.hpp"
 #include "Field/CameraLiveState.hpp"
 #include "Menu/TextBox.hpp"
 #include "Render/Camera.hpp"
 #include "Render/CameraViewLive.hpp"
+#include "Render/FrameProjection.hpp"
 #include "TestSupport/RoomInstances.hpp"
 
 using VS::Battle::ActionState;
@@ -87,10 +88,12 @@ struct LiveFixture {
   }
 };
 struct ProjectionReset {
+  VS::Core::Math::PerspectiveProjection saved =
+      VS::Render::LiveFrameProjection();
   ProjectionReset() = default;
   ProjectionReset(const ProjectionReset&) = delete;
   ProjectionReset& operator=(const ProjectionReset&) = delete;
-  ~ProjectionReset() { VS::Core::Gte::Reset(); }
+  ~ProjectionReset() { VS::Render::LiveFrameProjection() = saved; }
 };
 
 TEST_CASE("Action sequence bindings retain five original VOID0 module ABIs",

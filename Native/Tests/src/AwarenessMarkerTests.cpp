@@ -10,13 +10,12 @@
 #include "Actors/SkeletonLive.hpp"
 #include "Battle/ActorMarkersLive.hpp"
 #include "Battle/Feedback.hpp"
-#include "Core/Gte.hpp"
 #include "Legacy/Psx.hpp"
 #include "Render/Display.hpp"
 #include "Render/Frame.hpp"
 #include "Render/Render.hpp"
 #include "Render/UiPrimitives.hpp"
-#include "TestSupport/LiveGteState.hpp"
+#include "TestSupport/LiveProjection.hpp"
 
 using VS::Core::Math::SVECTOR;
 using VS::test_support::SetProjectionDistance;
@@ -72,7 +71,6 @@ struct MarkerFixture {
     VS::Render::legacyOrderingTables[0] = saved_ordering;
     VS::Render::frameBuf = saved_framebuffer;
     VS::Battle::actorMarkerSides = saved_sides;
-    VS::Core::Gte::Reset();
   }
 
   void CheckChain(int icons) const {

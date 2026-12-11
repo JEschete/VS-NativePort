@@ -13,7 +13,6 @@
 #include <catch2/generators/catch_generators.hpp>
 
 #include "Battle/StatusEffects.hpp"
-#include "Core/Gte.hpp"
 #include "Core/Math/Matrix.hpp"
 #include "Field/Doors.hpp"
 #include "Field/Gimmicks.hpp"
@@ -31,7 +30,7 @@
 #include "Render/Text/CompactFont.hpp"
 #include "Render/UiPrimitives.hpp"
 #include "State/StateFlags.hpp"
-#include "TestSupport/LiveGteState.hpp"
+#include "TestSupport/LiveProjection.hpp"
 
 using VS::Core::Math::SVECTOR;
 using VS::test_support::SetProjectionDistance;
@@ -874,7 +873,6 @@ class LiveMap {
         box != nullptr) {
       saved_box_ = *box;
     }
-    VS::Core::Gte::Reset();
     SetProjectionDistance(256);
     SetScreenOffset(160, 112);
     map::AreaMap().camera_transform =
@@ -911,7 +909,6 @@ class LiveMap {
     }
     map::ResetMapDrawingLive();
     map::ForgetLiveMapScene(VS::Battle::sceneBuffer);
-    VS::Core::Gte::Reset();
   }
 
   // Empties the frame: the cursor at the buffer's start and every ordering

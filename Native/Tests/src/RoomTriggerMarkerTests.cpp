@@ -16,7 +16,6 @@
 #include "Content/RoomGeometry.hpp"
 #include "Content/RoomGeometryLayout.hpp"
 #include "Content/RoomNavigation.hpp"
-#include "Core/Gte.hpp"
 #include "Field/CameraLiveState.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Field/LoadedRoom.hpp"
@@ -34,7 +33,7 @@
 #include "Render/RoomDrawLive.hpp"
 #include "State/StateFlags.hpp"
 #include "State/Timers.hpp"
-#include "TestSupport/LiveGteState.hpp"
+#include "TestSupport/LiveProjection.hpp"
 #include "TestSupport/RoomInstances.hpp"
 
 using VS::test_support::SetProjectionDistance;
@@ -146,7 +145,6 @@ struct TriggerMarkerFixture {
     VS::Render::FrameScratchpad().view_matrix.m[1][2] = -4096;
     VS::Render::FrameScratchpad().view_matrix.m[2][1] = 4096;
     VS::Render::FrameScratchpad().view_matrix.t[2] = 1024;
-    VS::Core::Gte::Reset();
     SetScreenOffset(160, 120);
     SetProjectionDistance(256);
     ResetPackets();
@@ -166,7 +164,6 @@ struct TriggerMarkerFixture {
     VS::Render::FrameScratchpad() = saved_frame;
     VS::Render::legacyPrimitiveBuffers[0] = saved_buffer;
     VS::Render::frameBuf = saved_framebuffer;
-    VS::Core::Gte::Reset();
   }
 
   void StoreDefinition() {

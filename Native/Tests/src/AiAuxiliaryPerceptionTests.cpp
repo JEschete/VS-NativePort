@@ -16,7 +16,6 @@
 #include "Battle/Ai/FrameUpdateLive.hpp"
 #include "Battle/Ai/Perception.hpp"
 #include "Battle/Damage.hpp"
-#include "Core/Gte.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Legacy/Psx.hpp"
 
@@ -108,7 +107,6 @@ struct AuxiliaryPerceptionFixture {
               VS::Actors::actorRecords.begin());
     std::copy(saved_gimmicks.begin(), saved_gimmicks.end(),
               VS::Field::gimmickInstances.begin());
-    VS::Core::Gte::Reset();
   }
 
   VS::Battle::Ai::PerceptionView& View() {

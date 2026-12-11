@@ -145,8 +145,8 @@ IR, the screen point, depth, depth cue and FLAG with the 44-bit wrap and saturat
 `Rtv0Tr` run the same functions. Room, sky, model, shadow, transition and effect transformers project through them
 with their own view and a per-draw projection snapshot and load no register. The frame projection (screen offset,
 distance, depth cue) is one typed `PerspectiveProjection` that Render owns (`Render/FrameProjection.hpp`); the display,
-camera, fog, title, ending and gameplay-loop producers set it and every frame-space reader captures it. The bridge
-keeps its own projection only for test oracles. Open work: #495 (remaining register-bridge call sites).
+camera, fog, title, ending and gameplay-loop producers set it and every frame-space reader captures it. Open work:
+#495 (deleting the bridge).
 
 World SFX, target-point anchors and talk markers also use explicit frame transforms
 and projection snapshots; floating-label passes capture those values at entry.
@@ -189,9 +189,11 @@ and the camera plugin no longer load views into them, and the frame-view load
 depth-cue colouring reads; the bridge's far colour is deleted. The event
 camera turns its shake offsets with `Core::Math::ApplyMatrixLong`, so no
 non-test code outside the bridge calls its matrix-apply operations. The vector
-and matrix records live in `Core/Math/Records.hpp` (`VS::Core::Math`), so only
-tests include `Core/Gte.hpp`
-([#495](https://github.com/JEschete/VS-NativePort/issues/495)).
+and matrix records live in `Core/Math/Records.hpp` (`VS::Core::Math`). The draw
+and camera tests compute their expected values through explicit transforms and
+projections (`TestSupport/LiveProjection.hpp`) and check that draws leave the
+frame view and projection alone, so only the bridge's own self-tests include
+`Core/Gte.hpp` ([#495](https://github.com/JEschete/VS-NativePort/issues/495)).
 
 **Issue:** renaming GTE operations does not remove hidden ordering/state dependencies. This also makes isolated tests
 and independent transform contexts harder to express.

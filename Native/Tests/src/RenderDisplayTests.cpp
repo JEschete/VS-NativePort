@@ -10,7 +10,6 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-#include "Core/Gte.hpp"
 #include "Core/Math/Projection.hpp"
 #include "Legacy/Psx.hpp"
 #include "Render/Camera.hpp"
@@ -28,7 +27,7 @@
 #include "Render/UiPackets.hpp"
 #include "Render/UiPacketsLive.hpp"
 #include "Render/UiPrimitives.hpp"
-#include "TestSupport/LiveGteState.hpp"
+#include "TestSupport/LiveProjection.hpp"
 
 using VS::Legacy::ClearOTagR;
 using VS::Legacy::DISPENV;
@@ -580,13 +579,15 @@ TEST_CASE("Live far clips keep the room texture LOD when asked (#279)",
 TEST_CASE("Live camera projection distances leave the GTE projection alone",
           "[render-display][projection]") {
   const int saved_distance = VS::Render::projectionDistance;
-  const VS::test_support::GteProjectionProbe probe;
+  const Math::PerspectiveProjection saved = VS::Render::LiveFrameProjection();
+  Math::PerspectiveProjection expected = saved;
+  expected.SetDistance(577);
   VS::Render::SetLiveCameraProjectionDistance(577);
   CHECK(VS::Render::projectionDistance == 577);
-  CHECK(VS::Render::LiveFrameProjection().distance == 577);
-  probe.Check();
+  // Only the distance changes; the offset and depth cue stay as they were.
+  CHECK(VS::Render::LiveFrameProjection() == expected);
   VS::Render::projectionDistance = saved_distance;
-  VS::Core::Gte::Reset();
+  VS::test_support::SetProjection(saved);
 }
 
 // --- Display -------------------------------------------------------------
@@ -705,7 +706,6 @@ TEST_CASE("Live field display configures both environments",
   const auto saved_top = VS::Render::legacyViewportTop;
   const auto saved_width = VS::Render::viewportWidth;
   const auto saved_height = VS::Render::viewportHeight;
-  const VS::test_support::GteProjectionProbe probe;
 
   VS::Render::ConfigureLiveFieldDisplay(320, 240, 512, 1, 2, 3);
 
@@ -713,7 +713,6 @@ TEST_CASE("Live field display configures both environments",
   expected.SetScreenOffset(160, 128);
   expected.SetDistance(512);
   CHECK(VS::Render::LiveFrameProjection() == expected);
-  probe.Check();
   for (int index = 0; index < 2; ++index) {
     CheckLiveDrawEnvironment(index);
     CheckLiveDisplayEnvironment(index);
@@ -729,7 +728,6 @@ TEST_CASE("Live field display configures both environments",
   VS::Render::legacyViewportTop = saved_top;
   VS::Render::viewportWidth = saved_width;
   VS::Render::viewportHeight = saved_height;
-  VS::Core::Gte::Reset();
 }
 
 class FakeFrame final : public Render::FieldFrameHost {

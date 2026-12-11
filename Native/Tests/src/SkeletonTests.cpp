@@ -23,7 +23,7 @@
 #include "Actors/SkeletonLiveState.hpp"
 #include "Actors/WeaponModel.hpp"
 #include "Content/ModuleData.hpp"
-#include "Core/Gte.hpp"
+#include "Core/Math/Distance.hpp"
 #include "Core/Math/Matrix.hpp"
 #include "Core/Math/MatrixLive.hpp"
 #include "Core/Math/ScalarMath.hpp"
@@ -32,13 +32,12 @@
 #include "Render/FrameProjection.hpp"
 #include "Render/ModelGeometryLive.hpp"
 #include "TestSupport/ChannelWarnings.hpp"
-#include "TestSupport/LiveGteState.hpp"
+#include "TestSupport/LiveProjection.hpp"
 
 using VS::Core::Math::MATRIX;
 using VS::Core::Math::SVECTOR;
 
 namespace actors = VS::Actors;
-namespace gte = VS::Core::Gte;
 using actors::BoneLabels;
 using actors::BoneTagKind;
 using VS::Core::Math::Mat3;
@@ -129,7 +128,6 @@ struct LiveSkeletonState {
     std::ranges::copy(saved_weapons, std::begin(VS::Actors::weaponModels));
     std::ranges::copy(saved_gimmicks, std::begin(VS::Field::gimmickInstances));
     VS::Actors::boneMatrixScratch = saved_camera;
-    gte::Reset();
     VS::test_support::SetProjection(saved_projection);
     for (const auto& model : models) {
       VS::Render::ForgetLiveModelExtent(model.get());
@@ -191,39 +189,14 @@ VS::Actors::ActorRecord& AddPosedActor(LiveSkeletonState& state) {
   return actor;
 }
 
-gte::Word DialogReferenceScreen(const MATRIX& matrix, SVECTOR point) {
-  gte::SetRotMatrix(&matrix);
-  gte::SetTransMatrix(&matrix);
-  gte::Word screen = 0;
-  gte::Word cue = 0;
-  gte::Word flags = 0;
-  static_cast<void>(gte::RotTransPers(&point, &screen, &cue, &flags));
-  return screen;
-}
-
 SVECTOR ReferenceDialogAnchor(const MATRIX& matrix, int length) {
-  const auto screen = DialogReferenceScreen(matrix, {0, -1000, 0, 0});
+  const auto screen = VS::test_support::ProjectThrough(
+      matrix, VS::Core::Math::Position3{0, -1000, 0});
   SVECTOR anchor{};
   REQUIRE(actors::ProjectLiveActorTaggedBone(2, 1, &anchor, length) == 0);
-  const auto x = static_cast<std::int16_t>(screen);
-  const auto y =
-      static_cast<std::int16_t>(static_cast<std::uint32_t>(screen) >> 16);
-  anchor.vz = static_cast<std::int16_t>(
-      VS::Core::Math::Arctangent2(y - anchor.vy, x - anchor.vx));
+  anchor.vz = static_cast<std::int16_t>(VS::Core::Math::Arctangent2(
+      screen.screen_y - anchor.vy, screen.screen_x - anchor.vx));
   return anchor;
-}
-
-void CheckDialogProjectionState(gte::Word screen) {
-  gte::Word retained = 0;
-  gte::StoreSxy2(&retained);
-  CHECK(retained == screen);
-  gte::VECTOR result{};
-  gte::StoreLvnl(&result);
-  const Vec3 expected{30, 18, 407};
-  CHECK(VS::Core::Math::VectorOf(result) == expected);
-  gte::Rtv0Tr();
-  gte::StoreLvnl(&result);
-  CHECK(VS::Core::Math::VectorOf(result) == expected);
 }
 }  // namespace
 
@@ -236,19 +209,18 @@ TEST_CASE("Live dialog anchors preserve independent projection state",
   model.bones[0].length = 64;
   const auto distance = GENERATE(0, 256, 65535);
   VS::test_support::SetProjectionDistance(distance);
-  const auto other = TranslationMatrix({27, 13, 400});
   for (const int translation : {-500, 1000}) {
     auto& bone = actor.bone_matrices[0];
     bone = {{{0, -4096, 0}, {4096, 0, 0}, {0, 0, 4096}},
             {translation, 70, 2048}};
     VS::test_support::SetScreenOffset(160 + translation / 10, 120);
     const auto expected = ReferenceDialogAnchor(bone, 64);
-    const auto before = DialogReferenceScreen(other, {3, 5, 7, 0});
+    const VS::test_support::FrameViewProbe before;
     SVECTOR anchor{};
     CHECK(VS::Event::LiveActorDialogAnchor(2, &anchor) == expected.vz);
     CHECK(PointOf(anchor) == PointOf(expected));
     CHECK(anchor.pad == expected.pad);
-    CheckDialogProjectionState(before);
+    before.Check();
   }
 }
 
@@ -262,8 +234,7 @@ TEST_CASE("Live dialog projection refusals retain independent state",
     model.bones[0].tag = 0;
     static_cast<void>(state.AddActor(2, model));
   }
-  const auto other = TranslationMatrix({27, 13, 400});
-  const auto before = DialogReferenceScreen(other, {3, 5, 7, 0});
+  const VS::test_support::FrameViewProbe before;
   SVECTOR anchor{11, 22, 33, 44};
   const auto heading =
       static_cast<std::int16_t>(VS::Core::Math::Arctangent2(1000, 0));
@@ -271,7 +242,7 @@ TEST_CASE("Live dialog projection refusals retain independent state",
   CHECK(PointOf(anchor) == Vec3{0, -1000, heading});
   CHECK(anchor.pad == 44);
   CHECK(VS::Event::LiveActorDialogAnchor(2, nullptr) == 0);
-  CheckDialogProjectionState(before);
+  before.Check();
 }
 
 TEST_CASE("Bone tag searches match each label kind and the root at once",

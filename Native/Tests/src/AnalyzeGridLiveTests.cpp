@@ -11,7 +11,6 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
-#include "Core/Gte.hpp"
 #include "Core/Math/MatrixLive.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Effects/AnalyzeGrid.hpp"
@@ -29,7 +28,7 @@
 #include "Render/Render.hpp"
 #include "Render/UiPrimitives.hpp"
 #include "TestSupport/EffectBehaviors.hpp"
-#include "TestSupport/LiveGteState.hpp"
+#include "TestSupport/LiveProjection.hpp"
 
 using VS::Core::Math::MATRIX;
 using VS::test_support::ReleaseTestState;
@@ -41,7 +40,6 @@ namespace {
 namespace effects = VS::Effects;
 namespace memory = VS::Core::Memory;
 namespace math = VS::Core::Math;
-namespace gte = VS::Core::Gte;
 namespace grid = effects::Templates;
 constexpr std::size_t kPrimitiveWords = 0x20000 / sizeof(std::uint32_t);
 constexpr std::size_t kOrderingWords = 0x2088 / sizeof(std::uint32_t);
@@ -83,7 +81,6 @@ class LiveGrid {
     }
     VS::Render::FrameScratchpad().view_matrix.t[2] = 400;
     ordering.fill(kInitialLink);
-    VS::Core::Gte::Reset();
     SetProjectionDistance(256);
     SetScreenOffset(160, 120);
   }
@@ -142,44 +139,19 @@ class LiveGrid {
       VS::Render::LiveFrameProjection();
 };
 
-void SeedIndependentGridView() {
-  MATRIX matrix{};
-  math::StoreTransform(matrix, math::TranslationTransform({19, 23, 123}));
-  gte::SetRotMatrix(&matrix);
-  gte::SetTransMatrix(&matrix);
-  const gte::SVECTOR input{2, 3, 7, 0};
-  gte::LoadV0(&input);
-  gte::Rtps();
-}
-
-void CheckIndependentGridView() {
-  gte::Word depth = 0;
-  gte::StoreSz3Otz(&depth);
-  CHECK(depth == 32);
-  gte::SVECTOR ir{};
-  gte::StoreIr(&ir);
-  CHECK(math::PositionOf(ir) == math::Position3{21, 26, 130});
-  gte::Rtv0Tr();
-  gte::VECTOR mac{};
-  gte::StoreLvnl(&mac);
-  CHECK(math::VectorOf(mac) == math::Vec3{21, 26, 130});
-}
-
 std::array<grid::RingProjection, grid::kGridPoints> ReferenceGridPoints(
     const MATRIX& view) {
-  gte::SetRotMatrix(&view);
-  gte::SetTransMatrix(&view);
   std::array<grid::RingProjection, grid::kGridPoints> points{};
   for (std::size_t row = 0; row < grid::kGridLines; ++row) {
     for (std::size_t column = 0; column < grid::kGridLines; ++column) {
-      gte::SVECTOR point{
+      const math::Position3 point{
           static_cast<std::int16_t>(23 + 10 * (static_cast<int>(column) - 4)),
-          -17, static_cast<std::int16_t>(31 + 20 * (static_cast<int>(row) - 4)),
-          0};
-      gte::Word screen = 0, cue = 0, flags = 0;
-      const auto depth = gte::RotTransPers(&point, &screen, &cue, &flags);
+          -17,
+          static_cast<std::int16_t>(31 + 20 * (static_cast<int>(row) - 4))};
+      const auto projected = VS::test_support::ProjectThrough(view, point);
       points[row * grid::kGridLines + column] = {
-          static_cast<std::uint32_t>(screen), static_cast<std::int32_t>(depth)};
+          static_cast<std::uint32_t>(projected.PackedScreen()),
+          projected.QuarterDepth()};
     }
   }
   return points;
@@ -284,9 +256,9 @@ void CheckLiveRefusals(std::string_view entry) {
   } else {
     effects::ForgetLivePackageExtents();
   }
-  SeedIndependentGridView();
+  const VS::test_support::FrameProjectionProbe independent;
   CHECK_FALSE(RunBehavior(entry, live.slot, 2, 0));
-  CheckIndependentGridView();
+  independent.Check();
   CHECK(live.State() == before);
   CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
         live.primitives.data());
@@ -333,9 +305,9 @@ void CheckLiveDrawCapacity(std::string_view entry) {
     VS::Render::legacyOrderingTables[0] = nullptr;
   }
   void* before = VS::Render::FrameScratchpad().primitive_cursor;
-  SeedIndependentGridView();
+  const VS::test_support::FrameProjectionProbe independent;
   REQUIRE(RunBehavior(entry, live.slot, 2, 0));
-  CheckIndependentGridView();
+  independent.Check();
   CHECK(live.State().age == 1);
   if (capacity != 0) {
     CHECK(VS::Render::FrameScratchpad().primitive_cursor == before);
@@ -376,9 +348,9 @@ TEST_CASE("Analyze grids preserve packets and independent projection state",
     VS::Render::FrameScratchpad().primitive_cursor = live.primitives.data();
     live.ordering.fill(kInitialLink);
     const auto expected = ReferenceGridPoints(effect_view ? attached : camera);
-    SeedIndependentGridView();
+    const VS::test_support::FrameProjectionProbe independent;
     REQUIRE(RunBehavior(entry, live.slot, 2, 0));
-    CheckIndependentGridView();
+    independent.Check();
     CheckGridPackets(live, expected);
   }
 }

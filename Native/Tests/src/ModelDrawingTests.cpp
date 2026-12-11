@@ -17,11 +17,10 @@
 #include "Actors/ModelRenderingLiveState.hpp"
 #include "Actors/ShpModel.hpp"
 #include "Actors/SkeletonLiveState.hpp"
-#include "Core/Gte.hpp"
 #include "Legacy/Psx.hpp"
 #include "Render/ModelDraw.hpp"
 #include "Render/ModelWorkspace.hpp"
-#include "TestSupport/LiveGteState.hpp"
+#include "TestSupport/LiveProjection.hpp"
 
 using VS::Core::Math::MATRIX;
 using VS::test_support::SetProjectionDistance;
@@ -359,7 +358,6 @@ TEST_CASE("Live bone projection bounds the bone by the pose and bone table",
   auto* model = reinterpret_cast<VS::Actors::ShpModel*>(model_bytes.data());
   VS::Actors::actorRecords[0] = &actor;
   actor.instance.model = model;
-  VS::Core::Gte::Reset();
   int output[2] = {33, 44};
 
   // #263: a bone count and bone table beyond the 42 pose matrices still
@@ -385,7 +383,6 @@ TEST_CASE("Live bone projection bounds the bone by the pose and bone table",
         VS::Actors::kBoneProjectionMissing);
 
   std::copy(saved.begin(), saved.end(), std::begin(VS::Actors::actorRecords));
-  VS::Core::Gte::Reset();
 }
 
 namespace {
@@ -427,7 +424,6 @@ struct BorrowedGeometryFixture {
     VS::Actors::actorRecords[kGeometrySlot] = &geometry;
     for (int axis = 0; axis < 3; ++axis) camera.m[axis][axis] = 4096;
     setVector(&VS::Render::ModelWorkspace()->root_offset, 0, 0, 1024);
-    VS::Core::Gte::Reset();
     SetProjectionDistance(256);
   }
   ~BorrowedGeometryFixture() {
@@ -436,7 +432,6 @@ struct BorrowedGeometryFixture {
     VS::Actors::skeletonPose = saved_pose;
     VS::Actors::modelRenderContext = saved_context;
     *VS::Render::ModelWorkspace() = saved_workspace;
-    VS::Core::Gte::Reset();
   }
   BorrowedGeometryFixture(const BorrowedGeometryFixture&) = delete;
   BorrowedGeometryFixture& operator=(const BorrowedGeometryFixture&) = delete;

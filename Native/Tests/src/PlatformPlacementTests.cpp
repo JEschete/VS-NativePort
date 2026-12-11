@@ -19,7 +19,6 @@
 #include "Content/ModuleData.hpp"
 #include "Content/RoomGameplay.hpp"
 #include "Content/RoomGeometry.hpp"
-#include "Core/Gte.hpp"
 #include "Core/Log.hpp"
 #include "Core/Math/MatrixLive.hpp"
 #include "Core/Math/ScalarMath.hpp"
@@ -41,18 +40,15 @@
 #include "Render/UiPacketsLive.hpp"
 #include "Render/UiPrimitives.hpp"
 #include "State/Timers.hpp"
-#include "TestSupport/LiveGteState.hpp"
+#include "TestSupport/LiveProjection.hpp"
 #include "TestSupport/RoomInstances.hpp"
 
-using VS::Core::Gte::SetRotMatrix;
-using VS::Core::Gte::SetTransMatrix;
 using VS::Core::Math::SVECTOR;
 
 using VS::Core::Math::kQ12Unit;
 using VS::Legacy::ClearOTagR;
 
 namespace {
-namespace gte = VS::Core::Gte;
 using VS::Field::MovingPlatform;
 using VS::Render::RoomGroupState;
 using VS::test_support::ZeroPlatforms;
@@ -350,8 +346,8 @@ struct PlatformShadowLiveFixture : PlatformPlacementFixture {
   std::vector<std::uint32_t> ordering =
       std::vector<std::uint32_t>(0x2088 / sizeof(std::uint32_t));
   PlatformShadowLiveFixture() {
-    // Project with the GTE's own screen distance, not one a prior test left.
-    VS::Core::Gte::Reset();
+    // Project with the default projection, not one a prior test left.
+    VS::test_support::SetProjection({});
     VS::Render::frameBuf = 0;
     VS::Render::legacyPrimitiveBuffers[0] = storage.data();
     VS::Render::legacyOrderingTables[0] = ordering.data();
@@ -390,61 +386,26 @@ struct PlatformShadowLiveFixture : PlatformPlacementFixture {
     VS::Render::legacyOrderingTables[0] = saved_table;
     VS::Render::legacyCurrentOrderingTable = saved_overlay;
     VS::Render::frameBuf = saved_frame_buffer;
-    gte::Reset();
     VS::test_support::SetProjection(saved_projection);
-    SetRotMatrix(&saved_frame.view_matrix);
-    SetTransMatrix(&saved_frame.view_matrix);
   }
 };
 
 struct ShadowProjection {
-  std::array<gte::Word, VS::Field::kPlatformShadowCornerCount> screen{};
-  gte::Word depth = 0;
+  std::array<std::int32_t, VS::Field::kPlatformShadowCornerCount> screen{};
+  std::int32_t depth = 0;
 };
 
 ShadowProjection ReferenceShadowProjection(
-    const gte::MATRIX& view, const VS::Field::MovingPlatformShadow& shadow) {
-  SetRotMatrix(&view);
-  SetTransMatrix(&view);
-  std::array<SVECTOR, VS::Field::kPlatformShadowCornerCount> vertices{};
+    const VS::Core::Math::MATRIX& view,
+    const VS::Field::MovingPlatformShadow& shadow) {
+  std::array<VS::Core::Math::Position3, VS::Field::kPlatformShadowCornerCount>
+      vertices{};
   for (std::size_t index = 0; index < vertices.size(); ++index) {
     const auto& vertex = shadow.vertices[index];
-    vertices[index] = {vertex.x, vertex.y, vertex.z, 0};
+    vertices[index] = {vertex.x, vertex.y, vertex.z};
   }
-  ShadowProjection result;
-  gte::Word cue = 0;
-  gte::Word flags = 0;
-  result.depth =
-      gte::RotAverage4(&vertices[0], &vertices[1], &vertices[2],
-                       &vertices.back(), &result.screen[0], &result.screen[1],
-                       &result.screen[2], &result.screen.back(), &cue, &flags);
-  return result;
-}
-
-gte::Word SeedShadowIndependentTransform() {
-  const gte::MATRIX other{{{4096, 0, 0}, {0, 4096, 0}, {0, 0, 4096}},
-                          {27, 13, 400}};
-  SetRotMatrix(&other);
-  SetTransMatrix(&other);
-  SVECTOR probe{3, 5, 7, 0};
-  gte::Word screen = 0;
-  gte::Word cue = 0;
-  gte::Word flags = 0;
-  static_cast<void>(gte::RotTransPers(&probe, &screen, &cue, &flags));
-  return screen;
-}
-
-void CheckShadowIndependentTransform(gte::Word screen) {
-  gte::Word retained = 0;
-  gte::StoreSxy2(&retained);
-  CHECK(retained == screen);
-  gte::VECTOR result{};
-  gte::StoreLvnl(&result);
-  const VS::Core::Math::Vec3 expected{30, 18, 407};
-  CHECK(VS::Core::Math::VectorOf(result) == expected);
-  gte::Rtv0Tr();
-  gte::StoreLvnl(&result);
-  CHECK(VS::Core::Math::VectorOf(result) == expected);
+  const auto projected = VS::test_support::ProjectQuadThrough(view, vertices);
+  return {.screen = projected.screens, .depth = projected.average_depth};
 }
 
 void CheckShadowPackets(const PlatformShadowLiveFixture& fixture,
@@ -1115,7 +1076,7 @@ TEST_CASE("Native platform shadows preserve independent frame projections",
     view.t[2] = translation;
     VS::test_support::SetScreenOffset(160 + translation / 1000, 120);
     const auto expected = ReferenceShadowProjection(view, *shadow);
-    const auto before = SeedShadowIndependentTransform();
+    const VS::test_support::FrameViewProbe independent;
     VS::Render::FrameScratchpad().primitive_cursor = fixture.storage.data();
     std::ranges::fill(fixture.storage, 0);
     ClearOTagR(fixture.ordering.data(),
@@ -1123,7 +1084,7 @@ TEST_CASE("Native platform shadows preserve independent frame projections",
     const auto ordering = fixture.ordering;
     VS::Field::DrawMovingPlatformShadowsEntry();
     CheckShadowPackets(fixture, expected, ordering);
-    CheckShadowIndependentTransform(before);
+    independent.Check();
   }
 }
 
@@ -1139,7 +1100,7 @@ TEST_CASE("Native platform shadow refusals preserve independent transforms",
     VS::Render::FrameScratchpad().primitive_cursor =
         fixture.storage.data() + fixture.storage.size();
   }
-  const auto before = SeedShadowIndependentTransform();
+  const VS::test_support::FrameViewProbe independent;
   const auto cursor = VS::Render::FrameScratchpad().primitive_cursor;
   const auto storage = fixture.storage;
   const auto ordering = fixture.ordering;
@@ -1147,7 +1108,7 @@ TEST_CASE("Native platform shadow refusals preserve independent transforms",
   CHECK(VS::Render::FrameScratchpad().primitive_cursor == cursor);
   CHECK(fixture.storage == storage);
   CHECK(fixture.ordering == ordering);
-  CheckShadowIndependentTransform(before);
+  independent.Check();
 }
 
 TEST_CASE("Native platform shadows refuse a full primitive buffer",

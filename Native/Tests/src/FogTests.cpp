@@ -7,41 +7,36 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "Content/ModuleData.hpp"
-#include "Core/Gte.hpp"
+#include "Core/Math/Distance.hpp"
+#include "Core/Math/Matrix.hpp"
+#include "Core/Math/Projection.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Legacy/Psx.hpp"
 #include "Render/DepthCue.hpp"
 #include "Render/DepthCueLive.hpp"
 #include "Render/FrameProjection.hpp"
-#include "TestSupport/LiveGteState.hpp"
+#include "TestSupport/LiveProjection.hpp"
 
-using VS::Core::Gte::RotTransPers;
-using VS::Core::Gte::StoreOpz;
 using VS::Core::Math::CVECTOR;
-using VS::Core::Math::SVECTOR;
-using VS::test_support::LoadFrameProjectionIntoBridge;
 using VS::test_support::SetProjectionDistance;
 
 namespace {
 namespace Render = VS::Render;
 
 struct FogFixture {
-  FogFixture() {
-    VS::Core::Gte::Reset();
-    SetProjectionDistance(320);
-  }
-
-  ~FogFixture() { VS::Core::Gte::Reset(); }
+  FogFixture() { SetProjectionDistance(320); }
 };
 
+// RTPS of the point `depth` ahead of an unmoved, unrotated view through the
+// frame projection the fog writes.
+VS::Core::Math::PerspectiveVertex ProjectAhead(std::int16_t depth) {
+  return VS::Core::Math::ProjectVertex({VS::Core::Math::IdentityRotation(), {}},
+                                       VS::Render::LiveFrameProjection(),
+                                       {0, 0, depth});
+}
+
 VS::Core::Math::Word ProjectCue(std::int16_t depth) {
-  SVECTOR vertex{0, 0, depth, 0};
-  VS::Core::Math::Word screen = 0;
-  VS::Core::Math::Word cue = -1;
-  VS::Core::Math::Word flags = 0;
-  LoadFrameProjectionIntoBridge();
-  RotTransPers(&vertex, &screen, &cue, &flags);
-  return cue;
+  return ProjectAhead(depth).ir0;
 }
 
 VS::Core::Math::Word ReferenceCue(VS::Core::Math::Word near_distance,
@@ -81,12 +76,9 @@ TEST_CASE("Map fog begins at its configured near plane without dimming it",
   FogFixture fixture;
   Render::SetLiveFogNearDistance(768, 320);
   VS::Render::SetLiveFarColor(0, 0, 0);
-  SVECTOR vertex{0, 0, 768, 0};
-  VS::Core::Math::Word screen = 0;
-  VS::Core::Math::Word cue = -1;
-  VS::Core::Math::Word flags = 0;
-  LoadFrameProjectionIntoBridge();
-  CHECK(RotTransPers(&vertex, &screen, &cue, &flags) == 192);
+  const auto projected = ProjectAhead(768);
+  CHECK(projected.QuarterDepth() == 192);
+  const VS::Core::Math::Word cue = projected.ir0;
   CHECK(cue == 0);
   CVECTOR input{160, 80, 40, 0x3C};
   CVECTOR output{};
@@ -186,14 +178,15 @@ TEST_CASE("Map fog reaches the source midpoint and far-color endpoints",
 TEST_CASE("Live fog near distances leave the GTE projection alone",
           "[render][fog][projection]") {
   FogFixture fixture;
-  const VS::test_support::GteProjectionProbe probe;
+  const VS::Core::Math::PerspectiveProjection saved =
+      Render::LiveFrameProjection();
   Render::SetLiveFogNearDistance(768, 320);
-  const Render::DepthCue expected = Render::FogNearDepthCue(768, 320);
-  CHECK(Render::LiveFrameProjection().depth_cue_coefficient ==
-        expected.coefficient);
-  CHECK(Render::LiveFrameProjection().depth_cue_offset == expected.offset);
+  const Render::DepthCue cue = Render::FogNearDepthCue(768, 320);
+  VS::Core::Math::PerspectiveProjection expected = saved;
+  expected.SetDepthCue(cue.coefficient, cue.offset);
+  // Only the depth cue changes; the offset and distance stay as they were.
+  CHECK(Render::LiveFrameProjection() == expected);
   CHECK(Render::LiveFrameProjection().distance == 320);
-  probe.Check();
 }
 
 TEST_CASE("Native fog covers source-scaled projection and depth tuples",
@@ -232,17 +225,11 @@ TEST_CASE("Map fog depth cue saturates from the wide product",
   for (const Fixture& entry : kFixtures) {
     SetProjectionDistance(entry.projection);
     Render::SetLiveFogNearDistance(8192, entry.projection);
-    SVECTOR vertex{0, 0, entry.depth, 91};
-    VS::Core::Math::Word screen = -1;
-    VS::Core::Math::Word cue = -1;
-    VS::Core::Math::Word flags = 0;
-    LoadFrameProjectionIntoBridge();
-    CHECK(RotTransPers(&vertex, &screen, &cue, &flags) == entry.depth / 4);
-    VS::Core::Math::Word mac0 = 0;
-    StoreOpz(&mac0);
-    CHECK(cue == 0);
-    CHECK(mac0 == entry.mac0);
-    CHECK(static_cast<std::uint32_t>(flags) == 0x80029000u);
+    const auto projected = ProjectAhead(entry.depth);
+    CHECK(projected.QuarterDepth() == entry.depth / 4);
+    CHECK(projected.ir0 == 0);
+    CHECK(projected.mac0 == entry.mac0);
+    CHECK(projected.flag == 0x80029000u);
   }
 }
 

@@ -5,46 +5,23 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "Battle/SphereContainmentLive.hpp"
-#include "Core/Gte.hpp"
+#include "Core/Math/Distance.hpp"
+#include "Core/Math/Matrix.hpp"
+#include "Core/Math/Projection.hpp"
 #include "Core/Math/ScalarMath.hpp"
+#include "TestSupport/LiveProjection.hpp"
 #include "TestSupport/SphereContainmentLiveFixture.hpp"
-
-using VS::Core::Gte::ApplyMatrixSV;
-using VS::Core::Gte::LoadV0;
-using VS::Core::Gte::Rtps;
-using VS::Core::Gte::StoreIr;
-using VS::Core::Gte::StoreLvnl;
-using VS::Core::Gte::StoreOpz;
-using VS::Core::Gte::StoreSxy2;
-using VS::Core::Math::MATRIX;
-using VS::Core::Math::SVECTOR;
-using VS::Core::Math::VECTOR;
 
 namespace {
 namespace b = VS::Battle;
 namespace f = VS::test_support::sphere_containment;
 namespace math = VS::Core::Math;
 
-struct Projection {
-  std::array<std::int16_t, 3> ir{};
-  std::array<VS::Core::Math::Word, 3> mac{};
-  VS::Core::Math::Word winding{};
-  VS::Core::Math::Word screen{};
-
-  friend bool operator==(const Projection&, const Projection&) = default;
-};
-
-Projection CurrentProjection() {
-  SVECTOR ir{};
-  VECTOR mac{};
-  Projection projection;
-  StoreIr(&ir);
-  StoreLvnl(&mac);
-  StoreOpz(&projection.winding);
-  StoreSxy2(&projection.screen);
-  projection.ir = {ir.vx, ir.vy, ir.vz};
-  projection.mac = {mac.vx, mac.vy, mac.vz};
-  return projection;
+// RTV0TR's saturated IR of `point` rotated by `rotation` alone.
+math::Position3 SaturatedRotation(const math::Mat3& rotation,
+                                  math::Position3 point) {
+  const auto ir = math::RotateTranslateVertex({rotation, {}}, point).ir;
+  return {ir[0], ir[1], ir[2]};
 }
 }  // namespace
 
@@ -69,20 +46,14 @@ TEST_CASE(
   auto volume = f::Volume(1, {255, 255, 255, 0});
   volume.angle = -512;
   const auto transform = b::BuildLiveTargetVolumeTestTransform(&volume);
-  MATRIX matrix{};
-  math::StoreMatrix(matrix, transform.rotation);
-  SVECTOR input{32767, 0, 32767, 0};
-  SVECTOR output{};
-  CHECK(ApplyMatrixSV(&matrix, &input, &output) == &output);
-  CHECK(transform.LocalPoint({input.vx, input.vy, input.vz}) ==
-        math::Position3{output.vx, output.vy, output.vz});
-  CHECK(output.vx == 32767);
-  input = {-32768, 0, -32768, 0};
-  ApplyMatrixSV(&matrix, &input, &output);
-  CHECK(transform.LocalPoint({input.vx, input.vy, input.vz}) ==
-        math::Position3{output.vx, output.vy, output.vz});
-  CHECK(output.vx == -32768);
-  VS::Core::Gte::Reset();
+  math::Position3 input{32767, 0, 32767};
+  math::Position3 output = SaturatedRotation(transform.rotation, input);
+  CHECK(transform.LocalPoint(input) == output);
+  CHECK(output.x == 32767);
+  input = {-32768, 0, -32768};
+  output = SaturatedRotation(transform.rotation, input);
+  CHECK(transform.LocalPoint(input) == output);
+  CHECK(output.x == -32768);
 }
 
 TEST_CASE("F01291 Live point reads ignore a fourth supplied component",
@@ -167,15 +138,10 @@ TEST_CASE("Current-sphere containment resolves a rebound owner on every query",
 
 TEST_CASE("Containment no longer publishes unconsumed projection scratch state",
           "[sphere-containment-live][F01291][F01294]") {
-  VS::Core::Gte::Reset();
-  SVECTOR position{17, -31, 1000, 0};
-  LoadV0(&position);
-  Rtps();
-  const auto before = CurrentProjection();
+  const VS::test_support::FrameViewProbe before;
   auto volume = f::Volume(6);
   CHECK(b::IsLivePointInTargetVolume(&volume, f::Point{}) == 1);
   volume.kind = 1;
   CHECK(b::IsLivePointInTargetVolume(&volume, f::Point{}) == 1);
-  CHECK(CurrentProjection() == before);
-  VS::Core::Gte::Reset();
+  before.Check();
 }

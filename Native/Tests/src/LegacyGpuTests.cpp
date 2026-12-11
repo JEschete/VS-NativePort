@@ -16,7 +16,6 @@
 
 #include "Content/RoomDefinition.hpp"
 #include "Content/RoomGeometry.hpp"
-#include "Core/Gte.hpp"
 #include "Field/CameraLiveState.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Field/RoomRenderingLive.hpp"
@@ -32,7 +31,7 @@
 #include "Render/Render.hpp"
 #include "Render/RoomDraw.hpp"
 #include "Render/RoomDrawLive.hpp"
-#include "TestSupport/LiveGteState.hpp"
+#include "TestSupport/LiveProjection.hpp"
 #include "TestSupport/RoomInstances.hpp"
 
 using VS::Core::Math::MATRIX;
@@ -280,7 +279,6 @@ class RoomDrawRig {
     frame_ = {};
     frame_.primitive_cursor = buffer_;
     frame_.ordering_table = ordering_.data();
-    VS::Core::Gte::Reset();
     SetScreenOffset(160, 120);
     SetProjectionDistance(256);
     ClearOTagR(ordering_.data(), static_cast<int>(ordering_.size()));
@@ -293,7 +291,6 @@ class RoomDrawRig {
     VS::Render::legacyPrimitiveBuffers[0] = saved_buffer_;
     VS::Render::frameBuf = saved_frame_index_;
     frame_ = saved_frame_;
-    VS::Core::Gte::Reset();
   }
   RoomDrawRig(const RoomDrawRig&) = delete;
   RoomDrawRig& operator=(const RoomDrawRig&) = delete;
@@ -691,7 +688,6 @@ class SkyDrawRig {
     frame_.ordering_table = ordering_.data();
     ClearOTagR(ordering_.data(), 2048);
     scene_.emplace(ordering_);
-    VS::Core::Gte::Reset();
   }
   ~SkyDrawRig() {
     frame_ = saved_frame_;
