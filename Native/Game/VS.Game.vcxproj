@@ -233,6 +233,7 @@
     </ClCompile>
     <ClCompile Include="src\Battle\Ai\ActorState.cpp" />
     <ClCompile Include="src\Battle\Ai\ActorStateHelpers.cpp" />
+    <ClCompile Include="src\Battle\Ai\ActorStateStore.cpp" />
     <ClCompile Include="src\Battle\Ai\AreaRoute.cpp" />
     <ClCompile Include="src\Battle\Ai\AreaRouteLive.cpp">
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
@@ -316,6 +317,7 @@
     <ClCompile Include="src\Battle\Ai\RoomState.cpp">
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
+    <ClCompile Include="src\Battle\Ai\SceneStateStore.cpp" />
     <ClCompile Include="src\Battle\Ai\SpecialTerrain.cpp" />
     <ClCompile Include="src\Battle\Ai\SpecialTerrainLive.cpp">
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
@@ -406,6 +408,7 @@
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <ClCompile Include="src\Battle\LearningLive.cpp" />
+    <ClCompile Include="src\Battle\ResolutionContext.cpp" />
     <ClCompile Include="src\Battle\RewardFlow.cpp" />
     <ClCompile Include="src\Battle\RewardFlowLive.cpp">
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
@@ -479,9 +482,6 @@
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <ClCompile Include="src\Boot\GameApp.cpp" />
-    <ClCompile Include="src\Boot\GameLoop.cpp">
-      <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
-    </ClCompile>
     <ClCompile Include="src\Boot\GameplayLoop.cpp" />
     <ClCompile Include="src\Boot\GameplayLoopLive.cpp">
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
@@ -979,6 +979,7 @@
     <ClCompile Include="src\Field\EncounterCatalog.cpp">
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
+    <ClCompile Include="src\Field\EncounterCatalogCache.cpp" />
     <ClCompile Include="src\Field\Environment.cpp" />
     <ClCompile Include="src\Field\EnvironmentLive.cpp">
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
@@ -1589,13 +1590,11 @@
     <ClInclude Include="src\Battle\TargetVolume.hpp" />
     <ClInclude Include="src\Battle\TextBoxes.hpp" />
     <ClInclude Include="src\Battle\ValueLabels.hpp" />
-    <ClInclude Include="src\Boot\GameLoop.hpp" />
     <ClInclude Include="src\Boot\PlayerSettings.hpp" />
     <ClInclude Include="src\Effects\ActionRequest.hpp" />
     <ClInclude Include="src\Effects\Behaviors.hpp" />
     <ClInclude Include="src\Effects\BoneTrailLiveState.hpp" />
     <ClInclude Include="src\Effects\CameraLiveState.hpp" />
-    <ClInclude Include="src\Effects\EffectResourcesLiveState.hpp" />
     <ClInclude Include="src\Effects\Instance.hpp" />
     <ClInclude Include="src\Effects\Package.hpp" />
     <ClInclude Include="src\Effects\Particles.hpp" />
@@ -1701,6 +1700,7 @@
     <ClInclude Include="src\Field\Collision.hpp" />
     <ClInclude Include="src\Field\DoorMatchList.hpp" />
     <ClInclude Include="src\Field\Doors.hpp" />
+    <ClInclude Include="src\Field\EncounterCatalogCache.hpp" />
     <ClInclude Include="src\Field\EncounterSpawnProfile.hpp" />
     <ClInclude Include="src\Field\EnvironmentLiveState.hpp" />
     <ClInclude Include="src\Field\GameModeLiveState.hpp" />
@@ -1770,7 +1770,6 @@
     <ClInclude Include="src\State\Timers.hpp" />
     <ClInclude Include="src\Title\NewGame.hpp" />
     <ClInclude Include="src\Title\SaveFiles.hpp" />
-    <ClInclude Include="src\Title\TitleMenuLiveState.hpp" />
     <ClInclude Include="include\Actors\ActorCommands.hpp" />
     <ClInclude Include="include\Actors\ActorCommandsLive.hpp" />
     <ClInclude Include="include\Actors\ActorFlags.hpp" />
@@ -1862,6 +1861,7 @@
     <ClInclude Include="include\Battle\Ai\ActorPerceptionLive.hpp" />
     <ClInclude Include="include\Battle\Ai\ActorSettings.hpp" />
     <ClInclude Include="include\Battle\Ai\ActorSettingsLive.hpp" />
+    <ClInclude Include="include\Battle\Ai\ActorStateStore.hpp" />
     <ClInclude Include="include\Battle\Ai\AreaRoute.hpp" />
     <ClInclude Include="include\Battle\Ai\AreaRouteLive.hpp" />
     <ClInclude Include="include\Battle\Ai\BlockedMovement.hpp" />
@@ -1899,6 +1899,7 @@
     <ClInclude Include="include\Battle\Ai\RelationsLive.hpp" />
     <ClInclude Include="include\Battle\Ai\RoomAiMap.hpp" />
     <ClInclude Include="include\Battle\Ai\RoomAiMapLive.hpp" />
+    <ClInclude Include="include\Battle\Ai\SceneStateStore.hpp" />
     <ClInclude Include="include\Battle\Ai\SpecialTerrain.hpp" />
     <ClInclude Include="include\Battle\Ai\SpecialTerrainLive.hpp" />
     <ClInclude Include="include\Battle\Ai\TargetApproach.hpp" />
@@ -1945,6 +1946,7 @@
     <ClInclude Include="include\Battle\HudStateLive.hpp" />
     <ClInclude Include="include\Battle\LabelScreenPoint.hpp" />
     <ClInclude Include="include\Battle\LearningLive.hpp" />
+    <ClInclude Include="include\Battle\ResolutionContext.hpp" />
     <ClInclude Include="include\Battle\RewardFlow.hpp" />
     <ClInclude Include="include\Battle\RewardFlowLive.hpp" />
     <ClInclude Include="include\Battle\SphereContainment.hpp" />

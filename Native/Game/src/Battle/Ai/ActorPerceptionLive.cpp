@@ -20,6 +20,7 @@
 #include "Battle/Ai/ActorCleanupLive.hpp"
 #include "Battle/Ai/ActorPerception.hpp"
 #include "Battle/Ai/ActorState.hpp"
+#include "Battle/Ai/ActorStateStore.hpp"
 #include "Battle/Ai/AiViews.hpp"
 #include "Battle/Ai/EngagementLive.hpp"
 #include "Battle/Ai/FrameUpdateLive.hpp"
@@ -48,7 +49,7 @@ constexpr int kHalfShift = 16;
 constexpr int kTopByteShift = 24;
 constexpr std::uint32_t kHalfMask = 0xFFFF;
 
-static_assert(std::size(VS::Battle::Ai::actorAiStates) == kPerceptionSlots);
+static_assert(Actors::kSpawnActorSlots == kPerceptionSlots);
 static_assert(std::size(VS::Field::gimmickInstances) == kPerceptionSlots);
 static_assert(kFrameActorSlots == kPerceptionSlots);
 static_assert(std::size(VS::Actors::actorRecords) == kPerceptionRecordSlots);
@@ -217,15 +218,16 @@ struct CapturedPerceptionSlot {
 
 CapturedPerceptionSlot CaptureSlot(std::size_t slot,
                                    const Actors::ActorInstanceBinding& source,
-                                   const FrameContext& frame) {
+                                   const FrameContext& frame,
+                                   const ActorStateStore& states) {
   CapturedPerceptionSlot result;
   result.actor = source.actor;
   const auto identity = source.identity;
   result.owned = identity != VS::Actors::SpawnedActor::kNone;
   if (!result.owned) {
     result.gimmick = VS::Field::gimmickInstances[slot] != nullptr;
-    result.ai = VS::Battle::Ai::actorAiStates[slot];
-    result.frame_ai = frame.Actor(slot);
+    result.ai = frame.Actor(slot);
+    result.frame_ai = result.ai;
     if (result.actor != nullptr && result.actor->model != nullptr) {
       result.model = ModelInputs(*result.actor->model);
     }
@@ -248,14 +250,15 @@ CapturedPerceptionSlot CaptureSlot(std::size_t slot,
   } else if (resources.model && components.body != nullptr) {
     result.model = ModelInputs(components.body->instance);
   }
-  result.ai = VS::Actors::LiveActorAiState(identity);
+  result.ai = states.Find(identity);
   result.frame_ai = result.ai;
   return result;
 }
 
 bool TryUpdateLiveTargetPerception(VS::Battle::Ai::FrameContext& frame,
                                    ObserverView& view, int target) {
-  TargetPerceptionContext world(CaptureLiveTargetPerceptionInputs(frame, view));
+  TargetPerceptionContext world(
+      CaptureLiveTargetPerceptionInputs(frame, view, LiveActorStateStore()));
   PerceivingObserver observer = LoadObserver(view);
   const bool updated = UpdateTargetPerception(world, observer, target);
   StoreObserver(observer, view);
@@ -525,7 +528,7 @@ class LiveActorPerceptionWorld final
       PerceivingActor& actor) override {
     int ready = 0;
     Run(actor, [&] {
-      RefreshLiveFrameTargetAi(Frame());
+      RefreshLiveFrameTargetAi(Frame(), LiveActorStateStore());
       ready = Required(RefreshLiveActionCandidateReadiness(Frame(), State()),
                        "AI perception requires valid candidate readiness")
                   ? 1
@@ -573,7 +576,8 @@ void UpdateListedActor(FrameContext& frame, std::size_t slot,
 }  // namespace
 
 TargetPerceptionInputs CaptureLiveTargetPerceptionInputs(
-    VS::Battle::Ai::FrameContext& frame, const PerceptionView& observer) {
+    VS::Battle::Ai::FrameContext& frame, const PerceptionView& observer,
+    const ActorStateStore& states) {
   TargetPerceptionInputs inputs;
   inputs.tile_flags = frame.tileFlags;
   inputs.terrain = frame.heightMap;
@@ -581,7 +585,7 @@ TargetPerceptionInputs CaptureLiveTargetPerceptionInputs(
   std::array<CapturedPerceptionSlot, kPerceptionSlots> slots{};
   for (std::size_t slot = 0; slot < slots.size(); ++slot) {
     auto& captured = slots[slot];
-    captured = CaptureSlot(slot, sources[slot], frame);
+    captured = CaptureSlot(slot, sources[slot], frame, states);
     if (captured.model) inputs.models[slot] = captured.model->model;
     if (captured.ai != nullptr) inputs.ai_shapes[slot] = ShapeOf(*captured.ai);
     if (captured.frame_ai != nullptr) {

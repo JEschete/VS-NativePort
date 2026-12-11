@@ -18,6 +18,7 @@
 #include "Battle/Ai/FrameUpdateLive.hpp"
 #include "Battle/Ai/LiveRequire.hpp"
 #include "Battle/Ai/NavigationPrimitivesLive.hpp"
+#include "Battle/Ai/RoomAiMap.hpp"
 #include "Battle/Damage.hpp"
 #include "Core/Diagnostics.hpp"
 #include "Field/TerrainHeight.hpp"
@@ -125,10 +126,12 @@ class LiveActorCommandRoom final : public LiveFrameWorld<ActorCommandRoom> {
   }
 
   void ReserveTile(int x, int z) override {
-    Require(Frame().RoomBindingIsCurrent(),
+    const auto& room = BattleRoomAiRuntime();
+    Require(Frame().RoomBindingIsCurrent() && (Frame().room_source == nullptr ||
+                                               Frame().room_source == &room),
             "AI tile reservation requires the captured room");
     ReserveLiveAiDestinationTile(x, z);
-    RefreshLiveFrameTileFlags(Frame());
+    RefreshFrameTileFlags(Frame(), room);
   }
 
  private:

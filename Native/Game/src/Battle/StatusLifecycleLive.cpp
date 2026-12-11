@@ -10,7 +10,6 @@
 #include <type_traits>
 
 #include "Battle/Actor.hpp"
-#include "Battle/Ai/ActorState.hpp"
 #include "Battle/Ai/FrameUpdateLive.hpp"
 #include "Battle/Feedback.hpp"
 #include "Battle/FloatingLabelPlacementLive.hpp"
@@ -111,7 +110,7 @@ class LiveStatusWorld final : public StatusLifecycleWorld {
     return Call(state, [&] { return Core::NextLiveRandomAveraged(bound); });
   }
   void UpdateMovement(StatusLifecycleState& state) override {
-    Require(state.actor_id < std::size(VS::Battle::Ai::actorAiStates),
+    Require(state.actor_id < Ai::kFrameActorSlots,
             "Status movement requires a valid AI slot");
     Call(state, [&] {
       Ai::SetLiveActorVerticalMovementSteps(

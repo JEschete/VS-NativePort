@@ -10,7 +10,7 @@
 
 #include "Battle/FloatingLabelPlacement.hpp"
 #include "Battle/ValueLabels.hpp"
-#include "Core/Gte.hpp"
+#include "Core/Math/Records.hpp"
 #include "Legacy/Psx.hpp"
 
 namespace VS::Battle {
@@ -56,7 +56,7 @@ extern std::array<VS::Legacy::RECT, kLockedLabelPieceCount> lockedLabelPieces;
 // decomp: D_800F1BAC (src/BATTLE/BATTLE.PRG/146C.h:61)
 extern FloatingLabelSlots* floatingLabels;
 // decomp: D_800F1CBC (src/BATTLE/BATTLE.PRG/146C.h:51)
-extern VS::Core::Gte::DVECTOR* placedLabelPositions;
+extern VS::Core::Math::DVECTOR* placedLabelPositions;
 // decomp: D_800F2260 (src/BATTLE/BATTLE.PRG/2842C.c:239)
 extern std::array<std::int8_t, kActorMarkerBytes> actorMarkers;
 // decomp: D_800F2270 (src/BATTLE/BATTLE.PRG/2842C.c:240)
@@ -74,7 +74,7 @@ extern std::int16_t placedLabelCount;
 // decomp: D_800F227E (src/BATTLE/BATTLE.PRG/2842C.c:246)
 extern std::int16_t floatingLabelCount;
 // decomp: D_800F2280 (src/BATTLE/BATTLE.PRG/2842C.c:247)
-extern VS::Core::Gte::SVECTOR abilityTimingCuePosition;
+extern VS::Core::Math::SVECTOR abilityTimingCuePosition;
 
 // decomp: D_80068F04 (src/BATTLE/BATTLE.PRG/2842C.c:1477)
 extern const MarkerFrameCornerTable kMarkerFrameCorners;
@@ -88,7 +88,7 @@ extern const std::array<VS::Legacy::RECT, kLabelCaptionRectCount>
 // decomp: D_800690B4 (src/BATTLE/BATTLE.PRG/2842C.c:1505-1518)
 extern const StatusLabelLayoutTable kStatusLabelLayouts;
 // decomp: D_80069134 (src/BATTLE/BATTLE.PRG/2842C.c:1520)
-extern const std::array<VS::Core::Gte::CVECTOR, kStatusLabelColorCount>
+extern const std::array<VS::Core::Math::CVECTOR, kStatusLabelColorCount>
     kStatusLabelColors;  // NOLINT(whitespace/indent_namespace)
 // decomp: D_80069144 (src/BATTLE/BATTLE.PRG/2842C.c:1523)
 extern const StatChangeFirstWordRectTable kStatChangeFirstWordRects;

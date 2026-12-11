@@ -24,7 +24,7 @@
 #include "Render/Palette.hpp"
 #include "Render/PaletteAnimationLive.hpp"
 
-using VS::Core::Gte::VECTOR;
+using VS::Core::Math::VECTOR;
 
 // decomp: D_800F4438 (D_800F4438@BATTLE/BATTLE.PRG)
 VECTOR VS::Actors::roomActorScale;
@@ -142,7 +142,7 @@ class LiveTransitionActors final : public AppearanceTransitionActors {
 
 WeaponAppearance LoadLiveWeaponAppearance(
     const VS::Actors::WeaponModel& weapon) {
-  return {.attached = weapon.attachment_bone != 0,
+  return {.attached = weapon.attachment_bone && *weapon.attachment_bone != 0,
           .shown = weapon.shown != 0,
           .brightness_override = weapon.brightness_override != 0,
           .brightness = weapon.brightness,

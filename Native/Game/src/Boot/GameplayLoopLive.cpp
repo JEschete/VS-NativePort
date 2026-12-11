@@ -42,12 +42,10 @@
 #include "Battle/StatusHelpersLive.hpp"
 #include "Battle/TargetingLive.hpp"
 #include "Battle/TargetingState.hpp"
-#include "Boot/GameLoop.hpp"
 #include "Boot/GameplayLoop.hpp"
 #include "Boot/SessionLive.hpp"
 #include "Content/ActorAssetsLive.hpp"
 #include "Core/FrameTiming.hpp"
-#include "Core/Gte.hpp"
 #include "Effects/ActionEffectCallbacksLive.hpp"
 #include "Effects/EffectRuntimeLive.hpp"
 #include "Effects/PrimaryEffectLive.hpp"
@@ -90,6 +88,7 @@
 #include "Render/DisplayControlLive.hpp"
 #include "Render/DrawList.hpp"
 #include "Render/Frame.hpp"
+#include "Render/FrameProjection.hpp"
 #include "Render/GimImagesLive.hpp"
 #include "Render/PageSpace.hpp"
 #include "Render/PaletteAnimationLive.hpp"
@@ -98,10 +97,6 @@
 #include "Render/TexturePagesLive.hpp"
 #include "Render/UiPrimitives.hpp"
 #include "State/Timers.hpp"
-
-using VS::Core::Gte::SetGeomOffset;
-using VS::Core::Gte::SetRotMatrix;
-using VS::Core::Gte::SetTransMatrix;
 
 using VS::Legacy::AddPrim;
 using VS::Legacy::ClearOTagR;
@@ -124,7 +119,7 @@ constexpr int kControllerSkippedFrame = -1;
 class LiveGameplayLoopHost final : public GameplayLoopHost {
  public:
   void InitializeGameplayOverlay() override {
-    InitializeGameplayOverlayLive(VS::Boot::gameEntryMode);
+    InitializeGameplayOverlayLive(LiveSessionState().game_entry_mode);
   }
   void FinishPendingZoneLoad() override {
     VS::Field::LiveFinishZoneLoad(
@@ -139,7 +134,7 @@ class LiveGameplayLoopHost final : public GameplayLoopHost {
   void ResetToTitle() override { ResetToTitleLive(); }
 
   [[nodiscard]] int GameEntryMode() const override {
-    return VS::Boot::gameEntryMode;
+    return LiveSessionState().game_entry_mode;
   }
   [[nodiscard]] FieldControlMode ControlMode() const override {
     return static_cast<FieldControlMode>(VS::Field::controlMode);
@@ -370,8 +365,6 @@ class LiveGameplayLoopHost final : public GameplayLoopHost {
   void BuildCameraView() override {
     VS::Field::LiveUpdateCameraFacingState();
     VS::Render::BuildLiveCameraViewMatrix();
-    SetRotMatrix(&VS::Render::FrameScratchpad().view_matrix);
-    SetTransMatrix(&VS::Render::FrameScratchpad().view_matrix);
   }
   void BeginFirstPersonView() override {
     VS::Field::LiveBeginFirstPersonView();
@@ -513,15 +506,14 @@ class LiveGameplayLoopHost final : public GameplayLoopHost {
     VS::Field::LiveDrawRoomBackground(nullptr);
     VS::Field::LiveDrawRoomScene();
     VS::Field::LiveAdvanceRoomAnimationClock();
-    SetGeomOffset(kGeometryOffsetX, kGeometryOffsetY);
+    VS::Render::LiveFrameProjection().SetScreenOffset(kGeometryOffsetX,
+                                                      kGeometryOffsetY);
   }
   void DrawRoomActors() override {
     VS::Actors::UpdateAndDrawLiveRoomActors(
         &VS::Render::FrameScratchpad().view_matrix);
     static_cast<void>(VS::Content::UpdateLiveActorAssetQueue());
     VS::Actors::SettleLiveActorLoads();
-    SetRotMatrix(&VS::Render::FrameScratchpad().view_matrix);
-    SetTransMatrix(&VS::Render::FrameScratchpad().view_matrix);
     Battle::LiveUpdateAndDrawFloatingLabels();
   }
   void UpdateEffectRuntime() override {

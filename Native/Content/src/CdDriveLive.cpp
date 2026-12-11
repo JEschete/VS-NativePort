@@ -374,6 +374,14 @@ std::uint64_t LiveDiscRequestGeneration(const DiscQueueSlot* request) {
   return 0;
 }
 
+DiscRequestState LiveDiscRequestStatus(const DiscQueueSlot* request) {
+  if (IndexOf(request) || FindRefusedRecord(request) != nullptr) {
+    return request->state;
+  }
+  WarnForeignRequest("DiscRequestStatus", request);
+  return DiscRequestState::kError;
+}
+
 void ReleaseLiveDiscRequest(DiscQueueSlot* request) {
   // A refused request (#282) holds nothing to free.
   if (request == nullptr) return;

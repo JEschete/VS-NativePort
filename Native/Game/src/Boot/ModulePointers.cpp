@@ -124,7 +124,6 @@
 #include "Battle/TargetingState.hpp"
 #include "Battle/TextBoxes.hpp"
 #include "Battle/ValueLabels.hpp"
-#include "Boot/GameLoop.hpp"
 #include "Boot/SessionLive.hpp"
 #include "Content/ActorAssetsLive.hpp"
 #include "Content/DiscQueue.hpp"
@@ -133,7 +132,6 @@
 #include "Core/Math/FixedPoint.hpp"
 #include "Core/Memory/CopyLive.hpp"
 #include "Core/Memory/HeapLive.hpp"
-#include "Core/Overlays.hpp"
 #include "Core/RandomLive.hpp"
 #include "Core/Runtime.hpp"
 #include "Core/RuntimeLive.hpp"
@@ -142,7 +140,6 @@
 #include "Effects/BoneTrailLiveState.hpp"
 #include "Effects/CameraLiveState.hpp"
 #include "Effects/EffectInstancesLive.hpp"
-#include "Effects/EffectResourcesLiveState.hpp"
 #include "Effects/EffectRuntimeLive.hpp"
 #include "Effects/EffectScriptLive.hpp"
 #include "Effects/ParticleEmitterLive.hpp"
@@ -297,7 +294,6 @@
 #include "State/RoomMemory.hpp"
 #include "State/StateFlags.hpp"
 #include "State/Timers.hpp"
-#include "Title/TitleMenuLiveState.hpp"
 
 // Pointer tables in the module images and the symbol map that relocates them
 // (splat_symbols.csv).
@@ -826,12 +822,6 @@ const VS::Content::ModuleSymbol VS::Content::kModuleSymbols[] = {
     {"BATTLE/BATTLE.PRG", 0x800F19FCu, 4u,
      static_cast<void*>(&VS::Battle::characterState),
      sizeof(decltype(VS::Battle::characterState)), 0u, 0u},
-    {"BATTLE/BATTLE.PRG", 0x800F1A00u, 4u, &VS::Battle::hitPrerequisiteResult,
-     sizeof VS::Battle::hitPrerequisiteResult, 1u, 1u},
-    {"BATTLE/BATTLE.PRG", 0x800F1A04u, 4u, &VS::Battle::previousHitResult,
-     sizeof VS::Battle::previousHitResult, 1u, 1u},
-    {"BATTLE/BATTLE.PRG", 0x800F1A08u, 4u, &VS::Battle::lastActionStatValue,
-     sizeof VS::Battle::lastActionStatValue, 1u, 1u},
     {"BATTLE/BATTLE.PRG", 0x800F1A0Cu, 4u, &VS::Battle::criticalHitOccurred,
      sizeof VS::Battle::criticalHitOccurred, 1u, 1u},
     {"BATTLE/BATTLE.PRG", 0x800F1A10u, 16u, &VS::Battle::limbArmorDpLoss,
@@ -1220,53 +1210,21 @@ const VS::Content::ModuleSymbol VS::Content::kModuleSymbols[] = {
      sizeof VS::Effects::particleDrag, 1u, 1u},
     {"BATTLE/BATTLE.PRG", 0x800F5620u, 16u, &VS::Effects::particleGravity,
      sizeof VS::Effects::particleGravity, 1u, 1u},
-    {"BATTLE/BATTLE.PRG", 0x800F5630u, 4u, &VS::Effects::textureLoadIndex,
-     sizeof VS::Effects::textureLoadIndex, 0u, 0u},
-    {"BATTLE/BATTLE.PRG", 0x800F5638u, 68u, &VS::Effects::textureLoads,
-     sizeof VS::Effects::textureLoads, 0u, 0u},
-    {"BATTLE/BATTLE.PRG", 0x800F567Cu, 4u,
-     static_cast<void*>(&VS::Effects::packageBuffer),
-     sizeof VS::Effects::packageBuffer, 0u, 0u},
-    {"BATTLE/BATTLE.PRG", 0x800F5680u, 4u, &VS::Effects::textureLoadState,
-     sizeof VS::Effects::textureLoadState, 0u, 0u},
-    {"BATTLE/BATTLE.PRG", 0x800F5684u, 4u, &VS::Effects::purgeOverlayLoaded,
-     sizeof VS::Effects::purgeOverlayLoaded, 0u, 0u},
-    {"BATTLE/BATTLE.PRG", 0x800F5688u, 4u, &VS::Effects::packageFile,
-     sizeof VS::Effects::packageFile, 0u, 0u},
-    {"BATTLE/BATTLE.PRG", 0x800F568Cu, 4u,
-     static_cast<void*>(&VS::Effects::resourceReadSlot),
-     sizeof(decltype(VS::Effects::resourceReadSlot)), 0u, 0u},
-    {"BATTLE/BATTLE.PRG", 0x800F5690u, 4u, &VS::Effects::pluginLoadState,
-     sizeof VS::Effects::pluginLoadState, 0u, 0u},
-    {"BATTLE/BATTLE.PRG", 0x800F5694u, 4u, &VS::Effects::pluginFile,
-     sizeof VS::Effects::pluginFile, 0u, 0u},
     {"BATTLE/BATTLE.PRG", 0x800F5698u, 4u,
      static_cast<void*>(&VS::Effects::savedPackage),
      sizeof(decltype(VS::Effects::savedPackage)), 0u, 0u},
     {"BATTLE/BATTLE.PRG", 0x800F569Cu, 4u,
      static_cast<void*>(&VS::Effects::package),
      sizeof(decltype(VS::Effects::package)), 0u, 0u},
-    {"BATTLE/BATTLE.PRG", 0x800F56A0u, 4u,
-     static_cast<void*>(&VS::Effects::textureLoadBuffer),
-     sizeof VS::Effects::textureLoadBuffer, 0u, 0u},
-    {"BATTLE/BATTLE.PRG", 0x800F56A4u, 4u, &VS::Effects::pluginEntryPointCount,
-     sizeof VS::Effects::pluginEntryPointCount, 0u, 0u},
     {"BATTLE/BATTLE.PRG", 0x800F56A8u, 4u, &VS::Effects::effectRenderers,
      sizeof VS::Effects::effectRenderers, 0u, 0u},
     {"BATTLE/BATTLE.PRG", 0x800F56C8u, 212u, &VS::Effects::actionPackage,
      sizeof VS::Effects::actionPackage, 0u, 0u},
     {"BATTLE/BATTLE.PRG", 0x800F57A0u, 212u, &VS::Effects::secondaryPackage,
      sizeof VS::Effects::secondaryPackage, 0u, 0u},
-    {"BATTLE/BATTLE.PRG", 0x800F5874u, 4u, &VS::Effects::loadedTextureSlots,
-     sizeof VS::Effects::loadedTextureSlots, 0u, 0u},
-    {"BATTLE/BATTLE.PRG", 0x800F5878u, 4u, &VS::Battle::Ai::actorAiStates,
-     sizeof VS::Battle::Ai::actorAiStates, 0u, 0u},
     {"BATTLE/BATTLE.PRG", 0x800F58B8u, 4u,
      static_cast<void*>(&VS::Battle::Ai::tileFlagMap),
      sizeof(decltype(VS::Battle::Ai::tileFlagMap)), 0u, 0u},
-    {"BATTLE/BATTLE.PRG", 0x800F58BCu, 4u,
-     static_cast<void*>(&VS::Battle::Ai::roomAiState),
-     sizeof(decltype(VS::Battle::Ai::roomAiState)), 0u, 0u},
     {"BATTLE/BATTLE.PRG", 0x800F58C4u, 4u,
      &VS::Battle::Ai::savedMovementRandomState,
      sizeof VS::Battle::Ai::savedMovementRandomState, 1u, 1u},
@@ -1286,12 +1244,6 @@ const VS::Content::ModuleSymbol VS::Content::kModuleSymbols[] = {
      sizeof VS::Battle::Ai::orbitAngularVelocity, 1u, 1u},
     {"BATTLE/BATTLE.PRG", 0x800F591Cu, 4u, &VS::Battle::Ai::orbitHeightOffset,
      sizeof VS::Battle::Ai::orbitHeightOffset, 1u, 1u},
-    {"BATTLE/BATTLE.PRG", 0x800F5920u, 4u,
-     static_cast<void*>(&VS::Battle::Ai::arenaOrbit),
-     sizeof(decltype(VS::Battle::Ai::arenaOrbit)), 0u, 0u},
-    {"SLUS_010.40", 0x80010000u, 20u,
-     const_cast<void*>(static_cast<const void*>(&VS::Core::kOverlaySlots)),
-     sizeof VS::Core::kOverlaySlots, 0u, 0u},
     {"SLUS_010.40", 0x8002F544u, 4u, &VS::Audio::Driver::legacySpuEvent,
      sizeof VS::Audio::Driver::legacySpuEvent, 1u, 1u},
     {"SLUS_010.40", 0x8002F548u, 4u, &VS::Audio::Driver::recentTickCostTotal,
@@ -1428,8 +1380,6 @@ const VS::Content::ModuleSymbol VS::Content::kModuleSymbols[] = {
     {"SLUS_010.40", 0x8004A504u, 24u,
      const_cast<void*>(static_cast<const void*>(&VS::Input::kVibrationPresets)),
      0u, 0u, 0u},
-    {"SLUS_010.40", 0x8004A528u, 4u, &VS::Title::titleScreenVisitCount,
-     sizeof VS::Title::titleScreenVisitCount, 0u, 0u},
     {"SLUS_010.40", 0x8004A52Cu, 4u, &VS::Render::isFrameStepPaused,
      sizeof VS::Render::isFrameStepPaused, 1u, 1u},
     {"SLUS_010.40", 0x8004B1B0u, 200u,
@@ -1464,22 +1414,14 @@ const VS::Content::ModuleSymbol VS::Content::kModuleSymbols[] = {
      sizeof VS::Content::discRequestCounts, 0u, 0u},
     {"SLUS_010.40", 0x80050468u, 8u, &VS::State::sceneTimer,
      sizeof VS::State::sceneTimer, 0u, 0u},
-    {"SLUS_010.40", 0x80050470u, 4u, &VS::Boot::gameEntryMode,
-     sizeof VS::Boot::gameEntryMode, 1u, 1u},
-    {"SLUS_010.40", 0x80050474u, 4u, &VS::Boot::titleReturnStackPointer,
-     sizeof VS::Boot::titleReturnStackPointer, 1u, 1u},
     {"SLUS_010.40", 0x80050478u, 22528u, &VS::Audio::menuSoundEffects,
      sizeof VS::Audio::menuSoundEffects, 1u, 1u},
     {"SLUS_010.40", 0x80055C80u, 8u, &VS::Render::legacyOrderingTables,
      sizeof VS::Render::legacyOrderingTables, 0u, 0u},
-    {"SLUS_010.40", 0x80055C88u, 4u, &VS::Boot::isSoftResetEnabled,
-     sizeof VS::Boot::isSoftResetEnabled, 1u, 1u},
     {"SLUS_010.40", 0x80055D10u, 28u, &VS::Content::discDriveState,
      sizeof VS::Content::discDriveState, 0u, 0u},
     {"SLUS_010.40", 0x80055D2Cu, 11u, &VS::Content::discControlResponseBytes,
      sizeof VS::Content::discControlResponseBytes, 1u, 1u},
-    {"SLUS_010.40", 0x8005DFD0u, 4u, &VS::Boot::battleReturnStackPointer,
-     sizeof VS::Boot::battleReturnStackPointer, 1u, 1u},
     {"SLUS_010.40", 0x8005E038u, 136u, &VS::Audio::soundState,
      sizeof VS::Audio::soundState, 0u, 0u},
     {"SLUS_010.40", 0x8005E0C0u, 8u, &VS::Render::legacyPrimitiveBuffers,
@@ -1492,8 +1434,6 @@ const VS::Content::ModuleSymbol VS::Content::kModuleSymbols[] = {
      sizeof VS::Render::legacyDisplayEnvironments, 1u, 1u},
     {"SLUS_010.40", 0x8005E210u, 4u, &VS::Render::frameBuf,
      sizeof VS::Render::frameBuf, 1u, 1u},
-    {"SLUS_010.40", 0x8005E240u, 4u, &VS::Boot::isGameplayActive,
-     sizeof VS::Boot::isGameplayActive, 1u, 1u},
     {"SLUS_010.40", 0x8005E248u, 4u, &VS::Render::projectionDistance,
      sizeof VS::Render::projectionDistance, 1u, 1u},
     {"SLUS_010.40", 0x8005E24Cu, 4u, &VS::State::tickSpeed,
@@ -2578,8 +2518,8 @@ const VS::Content::ModuleSymbol VS::Content::kModuleSymbols[] = {
      0u, 0u, 0u},
     {"BATTLE/BATTLE.PRG", 0x800863A4u, 0u,
      reinterpret_cast<void*>(
-         static_cast<int (*)(int, int, int, int, VS::Core::Gte::SVECTOR*,
-                             VS::Core::Gte::SVECTOR*,
+         static_cast<int (*)(int, int, int, int, VS::Core::Math::SVECTOR*,
+                             VS::Core::Math::SVECTOR*,
                              VS::Battle::ActionRequestRecord*)>(
              &VS::Battle::PreviewLiveActionAgainstActor)),
      0u, 0u, 0u},

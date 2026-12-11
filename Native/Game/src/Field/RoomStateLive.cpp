@@ -34,7 +34,7 @@
 #include "Menu/Score/ScoreScreen.hpp"
 #include "State/Progress.hpp"
 
-using VS::Core::Gte::DVECTOR;
+using VS::Core::Math::DVECTOR;
 
 // decomp: D_800F19A0 (D_800F19A0@BATTLE/BATTLE.PRG)
 int VS::Field::isRoomVisitPending;

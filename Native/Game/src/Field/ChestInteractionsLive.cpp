@@ -68,7 +68,7 @@
 #include "State/StateFlags.hpp"
 #include "State/Timers.hpp"
 
-using VS::Core::Gte::SVECTOR;
+using VS::Core::Math::SVECTOR;
 
 namespace {
 

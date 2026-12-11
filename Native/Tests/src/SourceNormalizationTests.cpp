@@ -11,8 +11,8 @@
 #include "Core/Math/VectorLive.hpp"
 #include "Legacy/Psx.hpp"
 
-using VS::Core::Gte::SVECTOR;
-using VS::Core::Gte::VECTOR;
+using VS::Core::Math::SVECTOR;
+using VS::Core::Math::VECTOR;
 
 namespace {
 namespace Math = VS::Core::Math;

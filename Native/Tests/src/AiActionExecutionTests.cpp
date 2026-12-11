@@ -19,12 +19,14 @@
 #include "Battle/Ai/ActionExecution.hpp"
 #include "Battle/Ai/ActionExecutionLive.hpp"
 #include "Battle/Ai/ActorState.hpp"
+#include "Battle/Ai/ActorStateStore.hpp"
 #include "Battle/Ai/AiState.hpp"
 #include "Battle/Ai/FrameUpdateLive.hpp"
 #include "Battle/Ai/Perception.hpp"
 #include "Battle/Damage.hpp"
 #include "Content/ModuleData.hpp"
 #include "Field/Gimmicks.hpp"
+#include "TestSupport/RoomInstances.hpp"
 
 namespace {
 namespace ai = VS::Battle::Ai;
@@ -181,7 +183,6 @@ class Decisions final : public ai::DecisionUpdateWorld {
 struct LiveDecisionFixture {
   VS::Battle::Ai::FrameContext frame{};
   decltype(VS::Battle::actors) old_actors = VS::Battle::actors;
-  VS::Battle::Ai::ActorAiState* old_player = VS::Battle::Ai::actorAiStates[0];
   VS::Actors::ActorRecord* old_record = VS::Actors::actorRecords[0];
   int old_budget = VS::Battle::Ai::frameTickBudget;
   VS::Battle::Actor head{}, actor{};
@@ -201,8 +202,8 @@ struct LiveDecisionFixture {
     head.next = VS::Actors::InstallLiveActorInstance(
         1, &actor, VS::Actors::ActorShape::kEquipped);
     REQUIRE(head.next != VS::Actors::SpawnedActor::kNone);
+    frame.actors[0] = &player;
     frame.actors[1] = &state;
-    VS::Battle::Ai::actorAiStates[0] = &player;
     VS::Actors::actorRecords[0] = &record;
     VS::Battle::Ai::frameTickBudget = std::numeric_limits<int>::max();
     frame.frame_tick_budget = VS::Battle::Ai::frameTickBudget;
@@ -210,7 +211,6 @@ struct LiveDecisionFixture {
   ~LiveDecisionFixture() {
     VS::Actors::ResetLiveActorHandles();
     VS::Battle::actors = old_actors;
-    VS::Battle::Ai::actorAiStates[0] = old_player;
     VS::Actors::actorRecords[0] = old_record;
     VS::Battle::Ai::frameTickBudget = old_budget;
   }
@@ -218,30 +218,27 @@ struct LiveDecisionFixture {
   bool UpdateDecisions() {
     // This synthetic context intentionally supplies a distinct slot model.
     frame.models[0] = ai::CaptureFrameModelInputs(VS::Actors::actorRecords[0]);
-    frame.actor_inputs[0] =
-        ai::CaptureFrameActorInputs(VS::Battle::Ai::actorAiStates[0]);
+    frame.actor_inputs[0] = ai::CaptureFrameActorInputs(frame.Actor(0));
     frame.player_battle_position = ai::CaptureLivePlayerBattlePosition();
-    frame.roster = ai::CaptureLiveFrameRoster();
+    frame.roster = ai::CaptureLiveFrameRoster(frame, ai::LiveActorStateStore());
     return ai::UpdateCheckedLiveActorDecisions(frame);
   }
 };
 
 struct LiveSpecialTargetFixture : LiveDecisionFixture {
-  ai::RoomAiState* saved_room = ai::roomAiState;
   VS::Field::GimmickInstance* saved_gimmick = VS::Field::gimmickInstances[1];
-  ai::RoomAiState room{};
+  VS::test_support::ScopedRoomAiState room_owner;
+  ai::RoomAiState& room = room_owner.State();
   VS::Field::GimmickInstance gimmick{};
 
   LiveSpecialTargetFixture() {
-    ai::roomAiState = &room;
     room.special_actors[0] = VS::Actors::LiveActorIdentity(&actor);
-    frame.room = ai::CaptureFrameRoomInputs(&room);
+    ai::CaptureFrameRoomBinding(frame, ai::BattleRoomAiRuntime());
     VS::Field::gimmickInstances[1] = &gimmick;
     state.current_choice.action = 42;
     state.current_choice.target_id = 12;
   }
   ~LiveSpecialTargetFixture() {
-    ai::roomAiState = saved_room;
     VS::Field::gimmickInstances[1] = saved_gimmick;
   }
 };
@@ -562,7 +559,7 @@ TEST_CASE("Live partial decisions keep player record and battle model distinct",
   fixture.record.instance.position.vy = 0;
   CHECK(fixture.UpdateDecisions());
   CHECK(fixture.state.distances_squared[0] == 20309);
-  VS::Battle::Ai::actorAiStates[0] = nullptr;
+  fixture.frame.actors[0] = nullptr;
   VS::Actors::actorRecords[0] = nullptr;
   CHECK(fixture.UpdateDecisions());
   CHECK(fixture.state.distances_squared[0] == 12836);
@@ -575,31 +572,33 @@ TEST_CASE(
   VS::Actors::InvalidateLiveActorHandle(0, &fixture.head);
   VS::Battle::actors[0] = &fixture.head;
   fixture.state.actor_id = 1;
-  REQUIRE(VS::Actors::BindLiveActorAiState(fixture.head.next, &fixture.state));
+  const auto created = ai::LiveActorStateStore().Create(fixture.head.next);
+  if (!created) throw std::runtime_error(created.error());
+  auto& state = **created;
+  state = fixture.state;
+  REQUIRE(VS::Actors::BindLiveActorAiState(fixture.head.next, &state));
   fixture.model.position = {100, 20, 30, 0};
   fixture.record.instance.position = {900, 100, 800, 0};
   fixture.record.instance.locomotion_state = 1;
   fixture.player.body_height = 30;
   fixture.player.point_height = 77;
-  ai::FrameContext first{};
-  ai::CaptureLiveActorAiQueryInputs(first);
+  auto first = fixture.frame;
+  ai::CaptureLiveActorAiQueryInputs(first, ai::LiveActorStateStore());
   CHECK(ai::UpdateCheckedLiveActorDecisions(first));
-  CHECK(fixture.state.distances_squared[0] == 11000);
+  CHECK(state.distances_squared[0] == 11000);
 
   fixture.model.position.vx = 400;
   fixture.record.instance.position.vy = 0;
-  ai::FrameContext second{};
-  ai::CaptureLiveActorAiQueryInputs(second);
+  auto second = fixture.frame;
+  ai::CaptureLiveActorAiQueryInputs(second, ai::LiveActorStateStore());
   VS::Battle::actors[0] = nullptr;
   VS::Actors::actorRecords[0] = nullptr;
-  ai::actorAiStates[0] = nullptr;
   for (auto* captured : {&first, &second, &first}) {
-    fixture.state.distances_squared[0] = 7;
+    state.distances_squared[0] = 7;
     CHECK(ai::UpdateCheckedLiveActorDecisions(*captured));
-    CHECK(fixture.state.distances_squared[0] ==
-          (captured == &first ? 11000 : 170309));
+    CHECK(state.distances_squared[0] == (captured == &first ? 11000 : 170309));
   }
-  CHECK(VS::Actors::UnbindLiveActorAiState(fixture.head.next, &fixture.state));
+  CHECK(VS::Actors::UnbindLiveActorAiState(fixture.head.next, &state));
 }
 
 TEST_CASE(

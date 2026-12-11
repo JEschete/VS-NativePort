@@ -1,9 +1,12 @@
 // Hand-maintained (tools/port/owned.csv).
 #include "Effects/ParticleMotion.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdlib>
+#include <limits>
 
+#include "Core/Math/Matrix.hpp"
 #include "Core/Math/ScalarMath.hpp"
 
 namespace VS::Effects {
@@ -116,6 +119,16 @@ std::uint32_t StepScreenPointToward(std::uint32_t point,
     y = StepHalfword(y, dy < 0 ? 1 : -1);
   }
   return x | (y << kHalfwordBits);
+}
+
+Vec3 MatrixParticleRotation::Rotate(ParticleOffset offset) {
+  const Vec3 value = Core::Math::RotateTranslate(
+      {matrix_, {}}, {.x = offset.x, .y = offset.y, .z = offset.z});
+  constexpr std::int32_t kIrMin = std::numeric_limits<std::int16_t>::min();
+  constexpr std::int32_t kIrMax = std::numeric_limits<std::int16_t>::max();
+  return {.x = std::clamp(value.x, kIrMin, kIrMax),
+          .y = std::clamp(value.y, kIrMin, kIrMax),
+          .z = std::clamp(value.z, kIrMin, kIrMax)};
 }
 
 // decomp: BATTLE.PRG func_800D2A38 (src/BATTLE/BATTLE.PRG/5BF94.c:6483)

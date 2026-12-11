@@ -11,6 +11,8 @@
 
 #include "Content/DataStore.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
+#include "Render/DepthCueLive.hpp"
+#include "Render/FrameProjection.hpp"
 
 namespace {
 char runningTest[256];
@@ -70,12 +72,27 @@ class OwnedFrameBridgeCheck final : public Catch::EventListenerBase {
  private:
   std::uint64_t before_ = 0;
 };
+
+// Every run through a test case starts with the default frame projection and a
+// black far colour, so no test draws with the state an earlier test left.
+class FrameProjectionIsolation final : public Catch::EventListenerBase {
+ public:
+  using Catch::EventListenerBase::EventListenerBase;
+
+  void testCasePartialStarting(const Catch::TestCaseInfo&,
+                               std::uint64_t) override {
+    VS::Render::LiveFrameProjection() = {};
+    VS::Render::LiveFarColor() = {};
+  }
+};
 }  // namespace
 
 // NOLINTNEXTLINE(bugprone-throwing-static-initialization): Catch2 registrar.
 CATCH_REGISTER_LISTENER(DataStoreIsolation)
 // NOLINTNEXTLINE(bugprone-throwing-static-initialization): Catch2 registrar.
 CATCH_REGISTER_LISTENER(OwnedFrameBridgeCheck)
+// NOLINTNEXTLINE(bugprone-throwing-static-initialization): Catch2 registrar.
+CATCH_REGISTER_LISTENER(FrameProjectionIsolation)
 
 int main(int argc, char** argv) {
   const int result = Catch::Session().run(argc, argv);

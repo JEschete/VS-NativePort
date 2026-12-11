@@ -18,6 +18,7 @@
 
 #include "Actors/ActorMotionLive.hpp"
 #include "Actors/ActorRecord.hpp"
+#include "Actors/ActorSpawningLive.hpp"
 #include "Actors/ActorStateLive.hpp"
 #include "Actors/Location.hpp"
 #include "Actors/ShpModel.hpp"
@@ -31,6 +32,7 @@
 #include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/Ai/ActorState.hpp"
+#include "Battle/Ai/ActorStateStore.hpp"
 #include "Battle/Ai/AiState.hpp"
 #include "Battle/Damage.hpp"
 #include "Battle/EncounterHooks.hpp"
@@ -41,7 +43,6 @@
 #include "Battle/StatusQueueLive.hpp"
 #include "Battle/TargetPages.hpp"
 #include "Battle/TargetVolume.hpp"
-#include "Boot/GameLoop.hpp"
 #include "Boot/PlayerSettings.hpp"
 #include "Boot/SessionLive.hpp"
 #include "Content/DataStore.hpp"
@@ -142,7 +143,7 @@ int pendingDoorZone = 0;
 int pendingDoorRoom = 0;
 
 int ResumeEncounter() {
-  VS::Boot::isGameplayActive = 1;
+  VS::Boot::LiveSessionState().gameplay_active = true;
   VS::Boot::RunGameplayLoopLive();
   return 0;
 }
@@ -167,14 +168,14 @@ int EnterOrFinishEncounter() {
   VS::State::savedEntryDoor.entry_facing = configuration.player.facing;
   VS::State::savedEntryDoor.tile_location.entry_surface =
       configuration.player.surface;
-  VS::Boot::gameEntryMode = 0;
+  VS::Boot::LiveSessionState().game_entry_mode = 0;
   RestoreBootEventSelector();
   if (configuration.attract_demo) {
     // VS::Title::Run's idle timeout: _setTitleExitFlags (TITLE.PRG 22C.c:4741)
     // sets the demo flags and door; its cause becomes vs_battle_exec's entry
     // mode (SLUS main.c:8344), which returns to title (146C.c:7558).
     VS::Title::PrepareLiveExit(*configuration.attract_demo);
-    VS::Boot::gameEntryMode = *configuration.attract_demo;
+    VS::Boot::LiveSessionState().game_entry_mode = *configuration.attract_demo;
   }
   VS::Boot::LoadBattleOverlaysLive();
   InitializeEncounterPlayerWeapon(configuration.weapon);
@@ -236,7 +237,9 @@ int EnterOrFinishEncounter() {
   return ResumeEncounter();
 }
 
-EncounterActorState InspectActor(int slot, const VS::Battle::Actor& actor) {
+EncounterActorState InspectActor(
+    int slot, const VS::Battle::Actor& actor,
+    const VS::Battle::Ai::ActorStateStore& ai_states) {
   const auto& stats = *actor.stats;
   EncounterActorState snapshot;
   snapshot.slot = slot;
@@ -276,7 +279,7 @@ EncounterActorState InspectActor(int slot, const VS::Battle::Actor& actor) {
   snapshot.defeated = actor.defeated != 0;
   snapshot.awareness_marker =
       static_cast<unsigned char>(VS::Battle::actorMarkers[slot]);
-  const auto* ai = VS::Battle::Ai::actorAiStates[slot];
+  const auto* ai = ai_states.Find(VS::Actors::LiveActorIdentity(&actor));
   if (ai != nullptr) {
     snapshot.ai_present = true;
     snapshot.ai_candidates = ai->candidate_count;
@@ -454,7 +457,9 @@ std::expected<void, std::string> ApplyAdjustment(
   }
   VS::Battle::HitResult hit{};
   hit.target.target_actor = 0;
-  if (VS::Battle::QueueLiveApplicableStatusChanges(parameter, &hit) == 0) {
+  VS::Battle::ResolutionContext resolution{};
+  if (VS::Battle::QueueLiveApplicableStatusChanges(parameter, &hit,
+                                                   resolution) == 0) {
     return std::unexpected("STATUS ALREADY ACTIVE, BLOCKED OR IMMUNE");
   }
   // These original hit-result names are inverted: inflict_statuses cures;
@@ -829,12 +834,13 @@ std::expected<EncounterAdjustmentResult, std::string> AdjustEncounterPlayer(
       actor->stats->current_hp <= 0 || VS::State::stateFlags.game_over) {
     return reject("ASHLEY IS NOT ALIVE AND READY");
   }
-  EncounterAdjustmentResult result{InspectActor(0, *actor), {}};
+  const auto& ai_states = VS::Battle::Ai::LiveActorStateStore();
+  EncounterAdjustmentResult result{InspectActor(0, *actor, ai_states), {}};
   if (const auto applied = ApplyAdjustment(adjustment, *actor->stats);
       !applied) {
     return reject(applied.error().c_str());
   }
-  result.after = InspectActor(0, *actor);
+  result.after = InspectActor(0, *actor, ai_states);
   VS::Core::LogInfo("encounter.adjust", "applied: {}",
                     EncounterAdjustmentName(adjustment));
   return result;
@@ -897,7 +903,8 @@ void InspectFloorTriggers(EncounterState& state) {
 
 EncounterState InspectGameplay() {
   EncounterState state;
-  state.ready = gameplayInspectionReady && VS::Boot::isGameplayActive != 0 &&
+  state.ready = gameplayInspectionReady &&
+                VS::Boot::LiveSessionState().gameplay_active &&
                 VS::Field::controlMode != 0;
   if (!state.ready) return state;
   state.zone = VS::Field::zoneContext.zone_id;
@@ -932,7 +939,8 @@ EncounterState InspectGameplay() {
   for (int slot = 0; slot < EncounterLimits::kActorSlots; ++slot) {
     const auto* actor = VS::Battle::actors[slot];
     if (actor == nullptr || actor->stats == nullptr) continue;
-    state.actors.push_back(InspectActor(slot, *actor));
+    state.actors.push_back(
+        InspectActor(slot, *actor, VS::Battle::Ai::LiveActorStateStore()));
   }
   InspectInventory(state);
   InspectPendingLoot(state);
@@ -1000,10 +1008,11 @@ nlohmann::json InspectModels() {
 
 nlohmann::json InspectGameplayScene(const EncounterState& state) {
   const bool available = state.ready && gameplayInspectionReady &&
-                         VS::Boot::isGameplayActive != 0 &&
+                         VS::Boot::LiveSessionState().gameplay_active &&
                          VS::Field::controlMode != 0;
-  nlohmann::json scene{{"available", available},
-                       {"in_game", VS::Boot::isGameplayActive != 0}};
+  nlohmann::json scene{
+      {"available", available},
+      {"in_game", VS::Boot::LiveSessionState().gameplay_active}};
   // ENDING.PRG staff roll (Start skips it) and _renderCongratulationsScreen,
   // which holds until any pressed button once the credits have finished.
   const VS::Ending::EndingInspection ending =

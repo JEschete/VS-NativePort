@@ -226,7 +226,7 @@ struct RoomWeaponState {
   // shown: the weapon is drawn in the room.
   bool shown = false;
   std::uint8_t owner = 0;
-  std::uint8_t attachment_bone = 0;
+  std::optional<std::uint32_t> attachment_bone = std::nullopt;
 };
 
 struct RoomGimmickState {

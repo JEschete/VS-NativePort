@@ -21,7 +21,7 @@
 #include "Effects/SecondaryEffectRequestsLive.hpp"
 #include "Field/PlatformPlacementLive.hpp"
 
-using VS::Core::Gte::SVECTOR;
+using VS::Core::Math::SVECTOR;
 
 namespace VS::Battle {
 namespace {

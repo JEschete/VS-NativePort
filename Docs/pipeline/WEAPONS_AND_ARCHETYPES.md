@@ -19,6 +19,14 @@ A WEP is the SHP magic and counts, a model section laid out as an SHP's (flat po
 
 Standalone capacity/lifecycle progress is recorded under [#199](https://github.com/JEschete/VS-NativePort/issues/199); remaining #204 gates include the other production consumers and a Blender re-export through the validator. ZUD bundles name their weapons and shields (both WEP files) by these outputs (§6.2.5).
 
+Weapon instances retain a failed owner/tag lookup as an empty optional attachment,
+not a narrowed bone index. Loading reports the failure once with the weapon,
+owner, tag and lookup status; room rendering and menu previews skip it without
+inventing a transform. A valid root-bone index remains distinct: the room and
+fade paths retain their existing root suppression, while previews may draw it.
+The matched-shot visual gate remains open in
+[#566](https://github.com/JEschete/VS-NativePort/issues/566).
+
 #### 6.2.5 Enemy archetypes (ZUD → JSON, #200, #516)
 
 A ZUD is the enemy bundle a room spawn reads (`Content/ZudFile.hpp`). It has a 0x30-byte header and then five sections packed in order with no gaps: body (an SHP), weapon (a WEP), shield (a WEP), common animation and battle animation (SEQ banks). The header holds 8 identity bytes (model id, blade item id, weapon category, blade material, shield item id less 31, shield material, movement class, and a zero pad) and then one offset and size per section. `VS.Extract models <datadir>` (and `extract`) converts every `MAP\*.ZUD` with converter `zud-json` version 5 (`Extract/ZudConversion.hpp`; version 4 writes own bodies in the §6.2 named polygon form, and version 5 names their sequence banks by id):

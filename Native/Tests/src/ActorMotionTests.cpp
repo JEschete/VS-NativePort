@@ -20,7 +20,7 @@
 #include "TestSupport/ActorRecordTableScope.hpp"
 #include "TestSupport/ChannelWarnings.hpp"
 
-using VS::Core::Gte::SVECTOR;
+using VS::Core::Math::SVECTOR;
 
 namespace actors = VS::Actors;
 using actors::ActorMotion;

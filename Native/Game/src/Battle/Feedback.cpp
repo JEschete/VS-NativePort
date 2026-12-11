@@ -3,9 +3,9 @@
 
 #include "Render/UiPackets.hpp"
 
-using VS::Core::Gte::CVECTOR;
-using VS::Core::Gte::DVECTOR;
-using VS::Core::Gte::SVECTOR;
+using VS::Core::Math::CVECTOR;
+using VS::Core::Math::DVECTOR;
+using VS::Core::Math::SVECTOR;
 
 using VS::Legacy::RECT;
 

@@ -23,14 +23,19 @@
 #include "Actors/SkeletonLiveState.hpp"
 #include "Actors/WeaponModel.hpp"
 #include "Content/ModuleData.hpp"
+#include "Core/Math/Distance.hpp"
 #include "Core/Math/Matrix.hpp"
+#include "Core/Math/MatrixLive.hpp"
 #include "Core/Math/ScalarMath.hpp"
+#include "Event/ScriptActorCommandsLive.hpp"
 #include "Field/Gimmicks.hpp"
+#include "Render/FrameProjection.hpp"
 #include "Render/ModelGeometryLive.hpp"
 #include "TestSupport/ChannelWarnings.hpp"
+#include "TestSupport/LiveProjection.hpp"
 
-using VS::Core::Gte::MATRIX;
-using VS::Core::Gte::SVECTOR;
+using VS::Core::Math::MATRIX;
+using VS::Core::Math::SVECTOR;
 
 namespace actors = VS::Actors;
 using actors::BoneLabels;
@@ -98,6 +103,8 @@ struct LiveSkeletonState {
   decltype(VS::Field::gimmickInstances) saved_gimmicks =
       VS::Field::gimmickInstances;
   MATRIX saved_camera = VS::Actors::boneMatrixScratch;
+  VS::Core::Math::PerspectiveProjection saved_projection =
+      VS::Render::LiveFrameProjection();
   std::vector<std::unique_ptr<VS::Actors::ActorRecord>> records;
   std::vector<std::unique_ptr<VS::Field::GimmickInstance>> gimmicks;
   std::vector<std::unique_ptr<VS::Actors::WeaponModel>> weapons;
@@ -121,6 +128,7 @@ struct LiveSkeletonState {
     std::ranges::copy(saved_weapons, std::begin(VS::Actors::weaponModels));
     std::ranges::copy(saved_gimmicks, std::begin(VS::Field::gimmickInstances));
     VS::Actors::boneMatrixScratch = saved_camera;
+    VS::test_support::SetProjection(saved_projection);
     for (const auto& model : models) {
       VS::Render::ForgetLiveModelExtent(model.get());
     }
@@ -180,7 +188,62 @@ VS::Actors::ActorRecord& AddPosedActor(LiveSkeletonState& state) {
   model.bones[2].length = 64;
   return actor;
 }
+
+SVECTOR ReferenceDialogAnchor(const MATRIX& matrix, int length) {
+  const auto screen = VS::test_support::ProjectThrough(
+      matrix, VS::Core::Math::Position3{0, -1000, 0});
+  SVECTOR anchor{};
+  REQUIRE(actors::ProjectLiveActorTaggedBone(2, 1, &anchor, length) == 0);
+  anchor.vz = static_cast<std::int16_t>(VS::Core::Math::Arctangent2(
+      screen.screen_y - anchor.vy, screen.screen_x - anchor.vx));
+  return anchor;
+}
 }  // namespace
+
+TEST_CASE("Live dialog anchors preserve independent projection state",
+          "[actors-animation-skeleton][event-script-actors]"
+          "[camera-dialog-projection]") {
+  LiveSkeletonState state;
+  TestModel& model = state.AddModel();
+  auto& actor = state.AddActor(2, model);
+  model.bones[0].length = 64;
+  const auto distance = GENERATE(0, 256, 65535);
+  VS::test_support::SetProjectionDistance(distance);
+  for (const int translation : {-500, 1000}) {
+    auto& bone = actor.bone_matrices[0];
+    bone = {{{0, -4096, 0}, {4096, 0, 0}, {0, 0, 4096}},
+            {translation, 70, 2048}};
+    VS::test_support::SetScreenOffset(160 + translation / 10, 120);
+    const auto expected = ReferenceDialogAnchor(bone, 64);
+    const VS::test_support::FrameViewProbe before;
+    SVECTOR anchor{};
+    CHECK(VS::Event::LiveActorDialogAnchor(2, &anchor) == expected.vz);
+    CHECK(PointOf(anchor) == PointOf(expected));
+    CHECK(anchor.pad == expected.pad);
+    before.Check();
+  }
+}
+
+TEST_CASE("Live dialog projection refusals retain independent state",
+          "[actors-animation-skeleton][event-script-actors]"
+          "[camera-dialog-projection]") {
+  LiveSkeletonState state;
+  const bool missing_actor = GENERATE(false, true);
+  if (!missing_actor) {
+    auto& model = state.AddModel();
+    model.bones[0].tag = 0;
+    static_cast<void>(state.AddActor(2, model));
+  }
+  const VS::test_support::FrameViewProbe before;
+  SVECTOR anchor{11, 22, 33, 44};
+  const auto heading =
+      static_cast<std::int16_t>(VS::Core::Math::Arctangent2(1000, 0));
+  CHECK(VS::Event::LiveActorDialogAnchor(2, &anchor) == heading);
+  CHECK(PointOf(anchor) == Vec3{0, -1000, heading});
+  CHECK(anchor.pad == 44);
+  CHECK(VS::Event::LiveActorDialogAnchor(2, nullptr) == 0);
+  before.Check();
+}
 
 TEST_CASE("Bone tag searches match each label kind and the root at once",
           "[actors-animation-skeleton][actors]") {

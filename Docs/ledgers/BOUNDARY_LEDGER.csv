@@ -52,7 +52,7 @@ B0050,Native/Engine/src/Audio/MusicLive.cpp,Engine.Audio,Native/Game/include/Sta
 B0051,Native/Engine/src/Audio/MusicLive.cpp,Engine.Audio,Native/Game/src/Field/RoomLoadingLiveState.hpp,Game,remaining,
 B0052,Native/Engine/src/Audio/SoundBanksLive.cpp,Engine.Audio,Native/Game/include/State/GameClockLive.hpp,Game,remaining,
 B0053,Native/Engine/src/Input/ControllerLive.cpp,Engine.Input,Native/Game/include/Boot/SessionLive.hpp,Game,remaining,
-B0054,Native/Engine/src/Input/ControllerLive.cpp,Engine.Input,Native/Game/src/Boot/GameLoop.hpp,Game,remaining,
+B0054,Native/Engine/src/Input/ControllerLive.cpp,Engine.Input,Native/Game/src/Boot/GameLoop.hpp,Game,resolved,
 B0055,Native/Engine/src/Input/ControllerLive.cpp,Engine.Input,Native/Game/src/State/Timers.hpp,Game,remaining,
 B0056,Native/Engine/src/Render/CameraViewLive.cpp,Engine.Render,Native/Game/src/Actors/SkeletonLiveState.hpp,Game,remaining,
 B0057,Native/Engine/src/Render/DisplayControlLive.cpp,Engine.Render,Native/Game/include/State/GameClockLive.hpp,Game,remaining,

@@ -34,11 +34,11 @@ std::int16_t LowHalf(int value) {
   return std::bit_cast<std::int16_t>(static_cast<std::uint16_t>(value));
 }
 struct Fixture {
+  b::ResolutionContext resolution{};
   decltype(VS::Battle::actors) saved = VS::Battle::actors;
   Loss saved_loss = VS::Battle::limbArmorDpLoss;
   decltype(VS::Battle::statCalculators) saved_callbacks =
       VS::Battle::statCalculators;
-  std::uint32_t saved_last = VS::Battle::lastActionStatValue;
   ActionState* saved_state = VS::Battle::actionState;
   VS::Battle::Actor actor{};
   VS::Battle::ActorStats stats{};
@@ -64,7 +64,6 @@ struct Fixture {
               VS::Battle::limbArmorDpLoss.begin());
     std::copy(saved_callbacks.begin(), saved_callbacks.end(),
               VS::Battle::statCalculators.begin());
-    VS::Battle::lastActionStatValue = saved_last;
     VS::Battle::actionState = saved_state;
   }
 };
@@ -214,7 +213,7 @@ TEST_CASE("F00396 live unused stats stay null and neighboring DP stays intact",
   const bool selected =
       category == 6 || category == 8 || category == 11 || category == 12;
   f.hit.target.target_limb = selected ? 5 : -128;
-  b::LiveDistributeHitLimbDamage(&f.action, &f.hit, 2);
+  b::LiveDistributeHitLimbDamage(&f.action, &f.hit, 2, f.resolution);
   for (int i = 0; i < 6; ++i) {
     CHECK(f.hit.limbs[i].packed ==
           (selected && i == 5 ? 0xCAFE8001U : 0xCAFE7FFFU));
@@ -232,7 +231,7 @@ TEST_CASE("F00396 live splash selects each unsigned row ignoring position",
   f.action.category = 14;
   f.hit.target.target_limb = static_cast<signed char>(limb);
   f.stats.dp_splash[limb][2] = static_cast<char>(255);
-  b::LiveDistributeHitLimbDamage(&f.action, &f.hit, 32767);
+  b::LiveDistributeHitLimbDamage(&f.action, &f.hit, 32767, f.resolution);
   CHECK(VS::Battle::limbArmorDpLoss[2] == 18019);
   CHECK(f.hit.limbs[2].packed == 0xCAFEC662U);
   CHECK(VS::Battle::limbArmorDpLoss[7] == 207);
@@ -244,7 +243,7 @@ TEST_CASE("F00396 live even shares count signed maxima and ignore limb",
   f.hit.target.target_limb = -128;
   f.stats.limbs[0].max_hp = -100;
   f.stats.limbs[4].max_hp = 100;
-  b::LiveDistributeHitLimbDamage(&f.action, &f.hit, 101);
+  b::LiveDistributeHitLimbDamage(&f.action, &f.hit, 101, f.resolution);
   CHECK(VS::Battle::limbArmorDpLoss[0] == 50);
   CHECK(VS::Battle::limbArmorDpLoss[4] == 50);
   CHECK(VS::Battle::limbArmorDpLoss[2] == 0);
@@ -252,7 +251,7 @@ TEST_CASE("F00396 live even shares count signed maxima and ignore limb",
   CHECK(f.hit.limbs[2].packed == 0xCAFE7FFFU);
   f.stats.limbs[0].max_hp = 0;
   f.stats.limbs[4].max_hp = 0;
-  b::LiveDistributeHitLimbDamage(&f.action, &f.hit, 101);
+  b::LiveDistributeHitLimbDamage(&f.action, &f.hit, 101, f.resolution);
   CHECK(VS::Battle::limbArmorDpLoss[0] == 0);
   CHECK(f.hit.limbs[0].packed == 0xCAFE8031U);
 }
@@ -303,7 +302,7 @@ TEST_CASE("F00397 live ignores action and preserves inactive hit neighbors",
   f.hit.target.target_limb = -128;
   f.stats.limbs[2].max_hp = 100;
   f.stats.limbs[2].hp = 50;
-  b::LiveDistributeLimbRecovery(nullptr, &f.hit, 32767);
+  b::LiveDistributeLimbRecovery(nullptr, &f.hit, 32767, f.resolution);
   CHECK(VS::Battle::limbArmorDpLoss[2] == 32767);
   CHECK(VS::Battle::limbArmorDpLoss[0] == 200);
   CHECK(VS::Battle::limbArmorDpLoss[7] == 207);
@@ -322,7 +321,7 @@ TEST_CASE("F00396 equipment wear consumes only the current first six DP losses",
   for (auto& limb : f.stats.limbs) limb.armor.current_dp = 500;
   f.action.category = 6;
   f.hit.target.target_limb = 2;
-  b::LiveDistributeHitLimbDamage(&f.action, &f.hit, 100);
+  b::LiveDistributeHitLimbDamage(&f.action, &f.hit, 100, f.resolution);
   VS::Items::ConsumeLiveHitEquipmentDp(&f.action, &f.stats, &f.stats, 100);
   CHECK(f.stats.weapon.current_dp == 900);
   CHECK(f.stats.shield.current_dp == 400);
@@ -339,9 +338,9 @@ TEST_CASE(
   for (auto& limb : f.stats.limbs) limb.armor.current_dp = 500;
   f.action.category = 6;
   f.hit.target.target_limb = 2;
-  b::LiveDistributeHitLimbDamage(&f.action, &f.hit, 100);
+  b::LiveDistributeHitLimbDamage(&f.action, &f.hit, 100, f.resolution);
   f.stats.limbs[0].max_hp = 100;
-  b::LiveDistributeLimbRecovery(nullptr, &f.hit, 25);
+  b::LiveDistributeLimbRecovery(nullptr, &f.hit, 25, f.resolution);
   VS::Items::ConsumeLiveHitEquipmentDp(&f.action, &f.stats, &f.stats, 0);
   CHECK(f.stats.limbs[0].armor.current_dp == 475);
   CHECK(f.stats.limbs[2].armor.current_dp == 400);
@@ -351,45 +350,49 @@ TEST_CASE(
 
 TEST_CASE("F00408 last value ignores high word and every callback argument",
           "[damage-policies][F00408]") {
+  VS::Battle::ResolutionContext resolution{};
   Fixture f;
   const auto high = GENERATE(0U, 0x12340000U, 0xFFFF0000U);
   const auto low = GENERATE(0U, 1U, 0x7FFFU, 0x8000U, 0xFFFFU);
-  VS::Battle::lastActionStatValue = high | low;
+  resolution.last_value = high | low;
   CHECK(b::LastActionStatValue(high | low) == LowHalf(low));
-  CHECK(b::LiveLastActionStatValue(nullptr, nullptr, nullptr, -1, -1) ==
-        LowHalf(low));
+  CHECK(b::LiveLastActionStatValue(nullptr, nullptr, nullptr, -1, -1,
+                                   resolution) == LowHalf(low));
   CheckBinding(0x80081138, reinterpret_cast<void*>(b::LiveLastActionStatValue));
 }
 TEST_CASE("F00432 full unsigned last value wraps product before division",
           "[damage-policies][F00432]") {
+  VS::Battle::ResolutionContext resolution{};
   Fixture f;
-  VS::Battle::lastActionStatValue = 0x80000001U;
+  resolution.last_value = 0x80000001U;
   f.action.hits[0].stat_factor = 2;
   f.action.hits[1].stat_factor = 31;
   CHECK(b::ScaleLastActionStatValue(0x80000001U, 2) == 0);
   CHECK(b::ScaleLastActionStatValue(0xFFFFFFFFU, 31) == -26218);
-  CHECK(b::LiveScaleLastActionStatValue(&f.action, nullptr, nullptr, 0, -1) ==
-        0);
-  CHECK(b::LiveScaleLastActionStatValue(&f.action, nullptr, nullptr, 1, -1) ==
-        -13105);
+  CHECK(b::LiveScaleLastActionStatValue(&f.action, nullptr, nullptr, 0, -1,
+                                        resolution) == 0);
+  CHECK(b::LiveScaleLastActionStatValue(&f.action, nullptr, nullptr, 1, -1,
+                                        resolution) == -13105);
   CheckBinding(0x8008384C,
                reinterpret_cast<void*>(b::LiveScaleLastActionStatValue));
 }
 TEST_CASE(
     "F00432 each five bit factor scales both live hit slots independently",
     "[damage-policies][F00432]") {
+  VS::Battle::ResolutionContext resolution{};
   Fixture f;
   const auto factor = GENERATE(Catch::Generators::range(0, 32));
   const auto slot = GENERATE(0, 1);
   f.action.hits[slot].stat_factor = factor;
   f.action.hits[1 - slot].stat_factor = 31 - factor;
-  VS::Battle::lastActionStatValue = 0xFFFF8000U;
+  resolution.last_value = 0xFFFF8000U;
   const std::uint32_t product = 0xFFFF8000U * factor;
-  CHECK(b::LiveScaleLastActionStatValue(&f.action, nullptr, nullptr, slot, 0) ==
-        LowHalf(product / 10));
+  CHECK(b::LiveScaleLastActionStatValue(&f.action, nullptr, nullptr, slot, 0,
+                                        resolution) == LowHalf(product / 10));
 }
 TEST_CASE("F00434 risk uses target slot and signed half without caps or gates",
           "[damage-policies][F00434]") {
+  VS::Battle::ResolutionContext resolution{};
   Fixture f;
   const auto risk = GENERATE(0, 100, 255, 256, 32767, 32768, 65535);
   f.stats.risk = static_cast<std::uint16_t>(risk);
@@ -397,17 +400,19 @@ TEST_CASE("F00434 risk uses target slot and signed half without caps or gates",
   VS::Battle::HitResult source{};
   source.target.target_actor = 255;
   CHECK(b::TargetRisk(risk) == LowHalf(risk));
-  CHECK(b::LiveTargetRisk(nullptr, &source, &f.hit, -1, -1) == LowHalf(risk));
+  CHECK(b::LiveTargetRisk(nullptr, &source, &f.hit, -1, -1, resolution) ==
+        LowHalf(risk));
   CheckBinding(0x800838BC, reinterpret_cast<void*>(b::LiveTargetRisk));
 }
 TEST_CASE("C6 stat callbacks retain actual SHORT ABI in relocated table",
           "[damage-policies][F00408][F00432][F00434]") {
+  VS::Battle::ResolutionContext resolution{};
   Fixture f;
   RelocateTable();
   const std::array callbacks{b::LiveLastActionStatValue,
                              b::LiveScaleLastActionStatValue,
                              b::LiveTargetRisk};
-  VS::Battle::lastActionStatValue = 0xFFFF8000U;
+  resolution.last_value = 0xFFFF8000U;
   f.action.hits[1].stat_factor = 3;
   f.stats.risk = 65535;
   constexpr std::array kExpected{-32768, 29491, -1};
@@ -416,6 +421,7 @@ TEST_CASE("C6 stat callbacks retain actual SHORT ABI in relocated table",
         std::find(std::begin(VS::Battle::statCalculators),
                   std::end(VS::Battle::statCalculators), callbacks.at(i));
     REQUIRE(slot != std::end(VS::Battle::statCalculators));
-    CHECK((*slot)(&f.action, nullptr, &f.hit, 1, -1) == kExpected.at(i));
+    CHECK((*slot)(&f.action, nullptr, &f.hit, 1, -1, resolution) ==
+          kExpected.at(i));
   }
 }

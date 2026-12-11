@@ -12,10 +12,10 @@
 #include <utility>
 
 #include "Actors/SkeletonLive.hpp"
-#include "Core/Gte.hpp"
 #include "Core/Log.hpp"
 #include "Core/Math/InterpolationLive.hpp"
 #include "Core/Math/MatrixLive.hpp"
+#include "Core/Math/Records.hpp"
 #include "Core/RandomLive.hpp"
 #include "Effects/ActionRequest.hpp"
 #include "Effects/CurvesLive.hpp"
@@ -29,10 +29,8 @@
 #include "Effects/TransformsLiveState.hpp"
 #include "Legacy/Psx.hpp"
 
-using VS::Core::Gte::ClearTranslation;
-using VS::Core::Gte::MATRIX;
-using VS::Core::Gte::SetRotMatrix;
-using VS::Core::Gte::SVECTOR;
+using VS::Core::Math::MATRIX;
+using VS::Core::Math::SVECTOR;
 
 namespace VS::Effects {
 // decomp: D_800EC328 (BATTLE.PRG); contents: module image (ModuleData.cpp).
@@ -42,13 +40,19 @@ namespace {
 // decomp: func_800FA098_arg1 at scratchpad 0x1F8001D0. Zero, as a cold boot
 // leaves it.
 LiveParticleEmitterScratch emitterWorkspace{};
+Core::Math::Mat3 emitterRotation{};
 }  // namespace
 
 LiveParticleEmitterScratch& EmitterWorkspace() noexcept {
   return emitterWorkspace;
 }
 
-void ResetEmitterWorkspace() noexcept { emitterWorkspace = {}; }
+Core::Math::Mat3& EmitterRotation() noexcept { return emitterRotation; }
+
+void ResetEmitterWorkspace() noexcept {
+  emitterWorkspace = {};
+  emitterRotation = {};
+}
 
 namespace {
 namespace math = Core::Math;
@@ -444,12 +448,9 @@ void EmitLiveParticleEvent(LiveEffectInstance* instance, int event,
   const auto result = EmitParticleEvent(
       definition, *context, scratch, emissionCounter, Core::BiosRand(), host);
   StoreScratch(live_scratch, scratch);
-  if (result.clear_translation) ClearTranslation();
-  if (result.rotation) {
-    MATRIX rotation{};
-    math::StoreMatrix(rotation, *result.rotation);
-    SetRotMatrix(&rotation);
-  }
+  // The original left the rotation in the GTE and cleared its translation;
+  // the spawn entry reads the owned rotation instead.
+  if (result.rotation) emitterRotation = *result.rotation;
   if (result.status >= ParticleEmissionStatus::kMissingSamples) {
     Refuse("checked emission core declined its inputs or allocation");
   }

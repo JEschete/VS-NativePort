@@ -66,7 +66,6 @@ std::int32_t WrappingAdd(std::int32_t left, std::int32_t right) {
 FrameColor Red(int shade) { return {.red = static_cast<std::uint8_t>(shade)}; }
 
 void DrawScenePasses(RoomSceneHost& host) {
-  host.LoadViewTransform();
   host.DrawTriggerMarkers();
   host.DrawActorMarkers();
   host.UpdateGimmickAnimations();
@@ -230,7 +229,6 @@ bool DrawRoomGeometry(const RoomTintState& tint, RoomGeometryHost& host) {
     VS::Core::LogDebug("render", "Invalid room geometry extent");
     return false;
   }
-  host.LoadViewTransform();
   host.DrawGroups();
   if (tint.active) {
     host.TintDrawnPrimitives(tint.parameters);

@@ -31,7 +31,6 @@
 #include "Audio/SoundPlaybackLive.hpp"
 #include "Audio/Stream.hpp"
 #include "Battle/ActionTable.hpp"
-#include "Boot/GameLoop.hpp"
 #include "Boot/Session.hpp"
 #include "Boot/SessionLive.hpp"
 #include "Content/CreditsFontCatalog.hpp"
@@ -101,7 +100,7 @@ void CountSound(VS::Audio::CommandParams* parameters) {
 struct MenuFixture {
   fs::path root;
   VS::Input::Settings settings = VS::Input::settings;
-  int active = VS::Boot::isGameplayActive;
+  bool active = VS::Boot::LiveSessionState().gameplay_active;
   decltype(VS::Input::buttonsPressed) pressed = VS::Input::buttonsPressed;
   int repeat = VS::Input::buttonRepeat;
   std::array<std::uint32_t, 12> sound_offsets{};
@@ -129,7 +128,7 @@ struct MenuFixture {
     fs::create_directories(root.parent_path());
     REQUIRE(fs::create_directory(root));
     Save::ConfigureDirectory(root);
-    VS::Boot::isGameplayActive = 0;
+    VS::Boot::LiveSessionState().gameplay_active = false;
     VS::Input::buttonsPressed = 0;
     VS::Input::buttonRepeat = 0;
     sound_selectors.fill(0x8000);
@@ -142,7 +141,7 @@ struct MenuFixture {
     try {
       Save::ShutdownFileMenus();
       VS::Input::settings = settings;
-      VS::Boot::isGameplayActive = active;
+      VS::Boot::LiveSessionState().gameplay_active = active;
       VS::Input::buttonsPressed = pressed;
       VS::Input::buttonRepeat = repeat;
       VS::Audio::Mixer::kCommandHandlers[0x20] = sound_handler;
@@ -868,7 +867,9 @@ struct ClearInputsFixture {
     }
     const auto clear = VS::Ending::LiveCommitClearProgress();
     if (!clear) throw std::runtime_error("the fixture's clear was refused");
-    VS::Game::Save::StageClearGame({.clear_count = clear->clear_count});
+    const auto offer = Save::PrepareClearSaveOffer(clear->clear_count);
+    if (!offer) throw std::runtime_error(offer.error());
+    Save::StageClearGame(*offer);
   }
 
   // The records of a game that reaches the ending.
@@ -1525,7 +1526,7 @@ struct FlowAudioFixture {
 struct FlowStateGuard {
   VS::State::ArtsStatus arts = VS::State::artsStatus;
   VS::Battle::ActionDefinitionTable actions = VS::Battle::actionDefinitions;
-  std::int32_t entry_mode = VS::Boot::gameEntryMode;
+  std::int32_t entry_mode = VS::Boot::LiveSessionState().game_entry_mode;
   char not_saved = VS::Menu::Files::dataNotSaved;
 
   ~FlowStateGuard() {
@@ -1533,7 +1534,7 @@ struct FlowStateGuard {
     Save::ResetFileMenuSession();
     VS::State::artsStatus = arts;
     VS::Battle::actionDefinitions = actions;
-    VS::Boot::gameEntryMode = entry_mode;
+    VS::Boot::LiveSessionState().game_entry_mode = entry_mode;
     VS::Menu::Files::dataNotSaved = not_saved;
   }
 };
@@ -1828,7 +1829,7 @@ class FlowSession final : public VS::Boot::SessionHost,
     return static_cast<int>(plan.entry);
   }
   void SetGameEntryMode(int mode) override {
-    VS::Boot::gameEntryMode = mode;
+    VS::Boot::LiveSessionState().game_entry_mode = mode;
     entry_modes.push_back(mode);
   }
   void ShowLoadingScreen() override {}
@@ -1845,7 +1846,7 @@ class FlowSession final : public VS::Boot::SessionHost,
   void InvalidateSavedMusicId() override {}
   void ClearMusicBankIds() override {}
   void SetGameplayActive(bool active) override {
-    VS::Boot::isGameplayActive = active ? 1 : 0;
+    VS::Boot::LiveSessionState().gameplay_active = active;
   }
   void CaptureAshleySnapshot() override {}
   // SessionLive's RunStaffRoll over the staff roll's core.
@@ -1867,7 +1868,9 @@ class FlowSession final : public VS::Boot::SessionHost,
     if (!shown || !host.committed) {
       return std::nullopt;
     }
-    return ClearSaveOffer{.clear_count = host.committed->clear_count};
+    const auto offer = Save::PrepareClearSaveOffer(host.committed->clear_count);
+    if (!offer) throw std::runtime_error(offer.error());
+    return *offer;
   }
   void JumpToTitle() override { VS::Boot::JumpToTitle(state, *this); }
   void JumpToGameLoop() override { VS::Boot::JumpToGameLoop(state, *this); }
@@ -2065,6 +2068,13 @@ void CheckTitleClean(const TitleRecord& title) {
   CHECK(VS::State::stateFlags.clear_count == 0);
 }
 
+void CheckClearOffer(const std::optional<ClearSaveOffer>& offer, int count) {
+  if (!offer) FAIL("the committed clear was not offered");
+  CHECK(offer->clear_count == count);
+  CHECK_FALSE(offer->gameplay_active);
+  CHECK(offer->inputs != nullptr);
+}
+
 // A first run's ending accepted at the next title, then Continue.
 void RunAcceptedClear(FlowSession& session) {
   session.titles = {{}, {.entry = MenuItemId::kContinue}};
@@ -2143,7 +2153,7 @@ void RunFailedNoSave(FlowSession& session) {
 
 void CheckFailedWriteEnd(const FlowSession& session) {
   CheckTitleClean(session.title_records[1]);
-  CHECK(session.title_records[1].offered == ClearSaveOffer{.clear_count = 1});
+  CheckClearOffer(session.title_records[1].offered, 1);
 }
 
 // A soft reset during the first staff roll, then a full ending declined.
@@ -2189,7 +2199,7 @@ TEST_CASE("Accepted clear save continues with the committed clear",
   CheckResumedRecords(Engaged(title.loaded), session.endings[0]);
   CheckResumedStart(Engaged(title.loaded));
   CHECK(session.entry_modes == std::vector<int>{0, 1});
-  CHECK(VS::Boot::gameEntryMode == 1);
+  CHECK(VS::Boot::LiveSessionState().game_entry_mode == 1);
   CHECK_FALSE(session.state.clear_save);
 }
 
@@ -2201,7 +2211,7 @@ TEST_CASE("Accepted clear save writes the committed clear once",
   const TitleRecord& title = session.title_records[1];
   CheckCommittedOnce(session.endings[0]);
   CHECK_FALSE(session.title_records[0].offered);
-  CHECK(title.offered == ClearSaveOffer{.clear_count = 1});
+  CheckClearOffer(title.offered, 1);
   CHECK(title.save_status == "text.save.complete");
   CHECK(title.save_result == 1);
   REQUIRE(title.saved.has_value());
@@ -2217,7 +2227,7 @@ TEST_CASE("Declined clear save writes nothing and Continue keeps the old save",
   const std::string original = RunDeclinedOverSave(fixture);
   const FlowSession& session = fixture.session;
   const TitleRecord& title = session.title_records[1];
-  CHECK(title.offered == ClearSaveOffer{.clear_count = 1});
+  CheckClearOffer(title.offered, 1);
   CHECK(title.save_result == -1);
   CHECK(title.cumulative_after_save == 19);
   CHECK(title.entries_after_save == std::vector<std::string>{"slot00.vssave"});
@@ -2251,7 +2261,7 @@ TEST_CASE("Declined clear save with no save writes no file",
   REQUIRE(session.Run());
   REQUIRE(session.title_records.size() == 2);
   const TitleRecord& title = session.title_records[1];
-  CHECK(title.offered == ClearSaveOffer{.clear_count = 1});
+  CheckClearOffer(title.offered, 1);
   CHECK(title.save_result == -1);
   CHECK(title.entries_after_save.empty());
   CHECK(title.selection == 0);
@@ -2270,8 +2280,7 @@ TEST_CASE("Credits skip on the first or last frame commits the clear once",
     CheckCommittedOnce(endings[run]);
     CHECK(endings[run].results == endings[0].results);
     CHECK(SameBytes(endings[run].flags, endings[0].flags));
-    CHECK(session.title_records[run + 1].offered ==
-          ClearSaveOffer{.clear_count = 1});
+    CheckClearOffer(session.title_records[run + 1].offered, 1);
     CheckTitleClean(session.title_records[run + 1]);
   }
   CHECK(session.staff_rolls == 3);
@@ -2335,8 +2344,7 @@ TEST_CASE("Repeated title and ending cycles start each run over",
     CheckCommittedOnce(session.endings[run]);
     CHECK(session.endings[run].results == session.endings[0].results);
     CHECK(SameBytes(session.endings[run].flags, session.endings[0].flags));
-    CHECK(session.title_records[run + 1].offered ==
-          ClearSaveOffer{.clear_count = 1});
+    CheckClearOffer(session.title_records[run + 1].offered, 1);
     CheckTitleClean(session.title_records[run + 1]);
     CHECK_FALSE(session.title_records[run + 1].resume_pending);
     CHECK_FALSE(session.offers_in_game[run]);
@@ -2471,7 +2479,7 @@ TEST_CASE("A soft reset during the staff roll commits only the next ending",
   CheckCommittedOnce(session.endings[0]);
   CHECK(session.endings[0].elapsed_frames == kCreditsFrames);
   REQUIRE(session.title_records.size() == 3);
-  CHECK(session.title_records[2].offered == ClearSaveOffer{.clear_count = 1});
+  CheckClearOffer(session.title_records[2].offered, 1);
   CHECK_FALSE(session.offers_in_game[1]);
 }
 

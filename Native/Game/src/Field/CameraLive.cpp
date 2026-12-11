@@ -24,8 +24,10 @@
 #include "Battle/TargetPages.hpp"
 #include "Battle/TargetingState.hpp"
 #include "Content/RoomNavigation.hpp"
-#include "Core/Gte.hpp"
 #include "Core/Log.hpp"
+#include "Core/Math/MatrixLive.hpp"
+#include "Core/Math/Projection.hpp"
+#include "Core/Math/Records.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Field/CameraLiveState.hpp"
@@ -43,13 +45,11 @@
 #include "Legacy/Psx.hpp"
 #include "Render/Camera.hpp"
 #include "Render/CameraViewLive.hpp"
+#include "Render/FrameProjection.hpp"
 #include "Render/Render.hpp"
 
-using VS::Core::Gte::RotTransPers;
-using VS::Core::Gte::SetRotMatrix;
-using VS::Core::Gte::SetTransMatrix;
-using VS::Core::Gte::SVECTOR;
-using VS::Core::Gte::VECTOR;
+using VS::Core::Math::SVECTOR;
+using VS::Core::Math::VECTOR;
 
 using VS::Battle::ActionState;
 
@@ -391,19 +391,12 @@ std::optional<StickPosition> LiveCameraHost::AnalogRightStick() {
   return StickPosition{.x = port.right_stick_x, .y = port.right_stick_y};
 }
 
-// The original loads vs_scratch_t::viewMatrix at 0x1F800014; the native
-// scratch keeps the field but not the PS1 offset.
 std::int32_t LiveCameraHost::ProjectToScreen(
     const Actors::MotionVector& point) {
-  VS::Render::FrameScratch& scratch = Scratch();
-  SetRotMatrix(&scratch.view_matrix);
-  SetTransMatrix(&scratch.view_matrix);
-  SVECTOR vector{.vx = point.x, .vy = point.y, .vz = point.z, .pad = 0};
-  VS::Core::Gte::Word screen_xy = 0;
-  VS::Core::Gte::Word interpolation = 0;
-  VS::Core::Gte::Word flag = 0;
-  static_cast<void>(RotTransPers(&vector, &screen_xy, &interpolation, &flag));
-  return static_cast<std::int32_t>(screen_xy);
+  return Math::ProjectVertex(Math::TransformOf(Scratch().view_matrix),
+                             VS::Render::LiveFrameProjection(),
+                             {.x = point.x, .y = point.y, .z = point.z})
+      .PackedScreen();
 }
 
 std::int32_t LiveCameraHost::NearClip() { return VS::Render::nearClip; }

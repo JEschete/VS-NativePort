@@ -10,6 +10,7 @@
 #include <functional>
 #include <limits>
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <string>
@@ -32,7 +33,7 @@
 #include "Battle/Ai/FrameUpdateLive.hpp"
 #include "Battle/Ai/Movement.hpp"
 #include "Battle/Damage.hpp"
-#include "Boot/GameLoop.hpp"
+#include "Boot/SessionLive.hpp"
 #include "Content/ConvertedRooms.hpp"
 #include "Content/ConvertedZones.hpp"
 #include "Content/DataStore.hpp"
@@ -65,7 +66,7 @@
 #include "State/StateFlags.hpp"
 #include "State/Timers.hpp"
 
-using VS::Core::Gte::VECTOR;
+using VS::Core::Math::VECTOR;
 
 using VS::Core::Math::kQ12Unit;
 
@@ -265,7 +266,7 @@ Result ValidateOrbitCamera(const Snapshot& state) {
 
 VECTOR OrbitPosition(const Snapshot& state) {
   // _computeSphericalOffset, 146C.c:8092. This helper and its scalar GTE math
-  // (Core/Gte.cpp VectorNormal/Sin/Cos) use only their arguments, not
+  // (Core::Math NormalizeVector, Sine, Cosine) use only their arguments, not
   // registers. ValidateOrbitCamera first excludes a zero cosine and unsafe
   // arithmetic.
   VECTOR look_at{state.camera.look_at[0], state.camera.look_at[1],
@@ -989,19 +990,31 @@ std::expected<void, std::string> ValidateContent(const Document& document) {
   return ValidateContentImpl(state, &entry);
 }
 
-std::expected<Document, std::string> CaptureClearGame(
-    const VS::Boot::ClearSaveOffer& offer) {
-  if (pending || VS::Boot::isGameplayActive ||
-      VS::State::savedEntryDoor.destination_zone_id != 1 ||
-      VS::State::savedEntryDoor.destination_room_id != 0 ||
-      VS::State::stateFlags.clear_count <= 0) {
+namespace {
+Result ValidateClearSaveOffer(const VS::Boot::ClearSaveOffer& offer) {
+  if (pending || offer.gameplay_active || !offer.inputs ||
+      !offer.inputs->new_game_entry) {
     return std::unexpected("no original ending clear-save inputs are pending");
   }
-  if (int{VS::State::stateFlags.clear_count} != offer.clear_count) {
+  const auto& document = *offer.inputs;
+  const auto& entry = *document.new_game_entry;
+  const int clear_count =
+      document.state.script_flags[offsetof(VS::State::StateFlags, clear_count)];
+  if (entry.destination_zone_id != 1 || entry.destination_room_id != 0 ||
+      clear_count <= 0) {
+    return std::unexpected("no original ending clear-save inputs are pending");
+  }
+  if (clear_count != offer.clear_count) {
     return std::unexpected(
         std::format("the clear count {} is not the committed clear's {}",
-                    int{VS::State::stateFlags.clear_count}, offer.clear_count));
+                    clear_count, offer.clear_count));
   }
+  return ValidateContent(document);
+}
+}  // namespace
+
+std::expected<VS::Boot::ClearSaveOffer, std::string> PrepareClearSaveOffer(
+    int committed_clear_count) {
   Document document;
   document.generation = 1;
   document.new_game_entry = VS::State::savedEntryDoor;
@@ -1025,16 +1038,30 @@ std::expected<Document, std::string> CaptureClearGame(
   if (!carried) return std::unexpected(carried.error());
   state.inventory = std::move(*carried);
   state.location.zone = 1;
-  const auto valid = ValidateContent(document);
+  VS::Boot::ClearSaveOffer offer{
+      .clear_count = committed_clear_count,
+      .gameplay_active = VS::Boot::LiveSessionState().gameplay_active,
+      .inputs = std::make_shared<const Document>(std::move(document))};
+  const auto valid = ValidateClearSaveOffer(offer);
   if (!valid) return std::unexpected(valid.error());
-  return document;
+  return offer;
+}
+
+std::expected<Document, std::string> CaptureClearGame(
+    const VS::Boot::ClearSaveOffer& offer) {
+  if (!offer.inputs) {
+    return std::unexpected("no original ending clear-save inputs are pending");
+  }
+  const auto valid = ValidateClearSaveOffer(offer);
+  if (!valid) return std::unexpected(valid.error());
+  return *offer.inputs;
 }
 
 std::expected<Snapshot, std::string> Capture(
     const VS::Items::ContainerData& storage) {
   const auto identity = VS::Actors::LiveActorIdentityAt(0);
   const auto components = VS::Actors::LiveActorComponents(identity);
-  if (pending || !VS::Boot::isGameplayActive ||
+  if (pending || !VS::Boot::LiveSessionState().gameplay_active ||
       VS::Battle::characterState == nullptr ||
       VS::Battle::characterState !=
           VS::Actors::ResolveLiveActorInstance(identity) ||
@@ -1232,7 +1259,8 @@ std::expected<void, std::string> FinishResume() {
   const auto identity = VS::Actors::LiveActorIdentityAt(0);
   const auto components = VS::Actors::LiveActorComponents(identity);
   const auto& environment = VS::Field::CurrentRoomEnvironment();
-  if (!VS::Boot::isGameplayActive || VS::Battle::characterState == nullptr ||
+  if (!VS::Boot::LiveSessionState().gameplay_active ||
+      VS::Battle::characterState == nullptr ||
       VS::Battle::characterState !=
           VS::Actors::ResolveLiveActorInstance(identity) ||
       !components.has_value() || components->stats == nullptr ||

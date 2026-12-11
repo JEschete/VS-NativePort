@@ -29,8 +29,8 @@
 #include "Render/UiPacketsLive.hpp"
 #include "Render/UiPrimitives.hpp"
 
-using VS::Core::Gte::MATRIX;
-using VS::Core::Gte::VECTOR;
+using VS::Core::Math::MATRIX;
+using VS::Core::Math::VECTOR;
 
 namespace VS::Menu::Score {
 namespace {

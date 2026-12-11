@@ -33,7 +33,7 @@
 #include "Legacy/Psx.hpp"
 #include "TestSupport/ChannelWarnings.hpp"
 
-using VS::Core::Gte::SVECTOR;
+using VS::Core::Math::SVECTOR;
 
 namespace {
 namespace actors = VS::Actors;

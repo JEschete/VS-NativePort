@@ -684,6 +684,22 @@ TEST_CASE("Actor preview draw refuses a weapon past the bone matrices",
   CHECK(host.calls.back() == "DrawWeapon(3,0,0,0,0,41)(1)");
 }
 
+TEST_CASE("Actor previews distinguish missing attachments from the root bone",
+          "[menu][menu-actor-preview][weapon-attachment]") {
+  FakePreview host;
+  host.actors[1] = DrawnActor();
+  host.weapons[2] = fw::PreviewWeapon{.attached = true};
+  host.weapons[3] = fw::PreviewWeapon{.attachment_bone = 0, .attached = true};
+  for (int frame = 0; frame < 3; ++frame) {
+    CHECK(fw::DrawActorPreview(host) == fw::PreviewDrawResult::kDrawn);
+    CHECK(host.calls.back() == "DrawWeapon(3,0,0,0,0,0)(1)");
+  }
+  CHECK(std::ranges::none_of(host.calls, [](const std::string& call) {
+    return call.starts_with("DrawWeapon(2,");
+  }));
+  CHECK(host.refusals.empty());
+}
+
 TEST_CASE("Actor preview draw moves the model for its companion pass",
           "[menu][menu-rows-details][menu-actor-preview]") {
   constexpr VS::Actors::CompanionOffset kBefore{

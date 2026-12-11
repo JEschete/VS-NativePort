@@ -1,7 +1,9 @@
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <map>
 #include <span>
 #include <stdexcept>
 #include <string_view>
@@ -9,7 +11,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
-#include "Core/Gte.hpp"
+#include "Core/Math/MatrixLive.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Effects/AnalyzeGrid.hpp"
 #include "Effects/AnalyzeGridLive.hpp"
@@ -18,22 +20,27 @@
 #include "Effects/Particles.hpp"
 #include "Effects/PurgeTables.hpp"
 #include "Effects/Runtime.hpp"
+#include "Legacy/Psx.hpp"
 #include "Render/Camera.hpp"
 #include "Render/Display.hpp"
 #include "Render/Frame.hpp"
+#include "Render/FrameProjection.hpp"
 #include "Render/Render.hpp"
 #include "Render/UiPrimitives.hpp"
 #include "TestSupport/EffectBehaviors.hpp"
+#include "TestSupport/LiveProjection.hpp"
 
-using VS::Core::Gte::MATRIX;
-using VS::Core::Gte::SetGeomOffset;
-using VS::Core::Gte::SetGeomScreen;
+using VS::Core::Math::MATRIX;
 using VS::test_support::ReleaseTestState;
 using VS::test_support::RunBehavior;
+using VS::test_support::SetProjectionDistance;
+using VS::test_support::SetScreenOffset;
 
 namespace {
 namespace effects = VS::Effects;
 namespace memory = VS::Core::Memory;
+namespace math = VS::Core::Math;
+namespace grid = effects::Templates;
 constexpr std::size_t kPrimitiveWords = 0x20000 / sizeof(std::uint32_t);
 constexpr std::size_t kOrderingWords = 0x2088 / sizeof(std::uint32_t);
 constexpr std::size_t kSceneOffset = 32;
@@ -74,9 +81,8 @@ class LiveGrid {
     }
     VS::Render::FrameScratchpad().view_matrix.t[2] = 400;
     ordering.fill(kInitialLink);
-    VS::Core::Gte::Reset();
-    SetGeomScreen(256);
-    SetGeomOffset(160, 120);
+    SetProjectionDistance(256);
+    SetScreenOffset(160, 120);
   }
   ~LiveGrid() {
     ReleaseTestState(slot);
@@ -91,6 +97,7 @@ class LiveGrid {
     Emitter() = saved_emitter_;
     VS::Render::legacyPrimitiveBuffers[0] = saved_primitives_;
     VS::Render::legacyOrderingTables[0] = saved_ordering_;
+    VS::test_support::SetProjection(saved_projection_);
   }
   LiveGrid(const LiveGrid&) = delete;
   LiveGrid& operator=(const LiveGrid&) = delete;
@@ -128,7 +135,68 @@ class LiveGrid {
   VS::Effects::LiveParticleEmitterScratch saved_emitter_ = Emitter();
   void* saved_primitives_ = VS::Render::legacyPrimitiveBuffers[0];
   void* saved_ordering_ = VS::Render::legacyOrderingTables[0];
+  math::PerspectiveProjection saved_projection_ =
+      VS::Render::LiveFrameProjection();
 };
+
+std::array<grid::RingProjection, grid::kGridPoints> ReferenceGridPoints(
+    const MATRIX& view) {
+  std::array<grid::RingProjection, grid::kGridPoints> points{};
+  for (std::size_t row = 0; row < grid::kGridLines; ++row) {
+    for (std::size_t column = 0; column < grid::kGridLines; ++column) {
+      const math::Position3 point{
+          static_cast<std::int16_t>(23 + 10 * (static_cast<int>(column) - 4)),
+          -17,
+          static_cast<std::int16_t>(31 + 20 * (static_cast<int>(row) - 4))};
+      const auto projected = VS::test_support::ProjectThrough(view, point);
+      points[row * grid::kGridLines + column] = {
+          static_cast<std::uint32_t>(projected.PackedScreen()),
+          projected.QuarterDepth()};
+    }
+  }
+  return points;
+}
+
+void CheckGridPackets(
+    LiveGrid& live,
+    const std::array<grid::RingProjection, grid::kGridPoints>& points) {
+  std::size_t offset = 0;
+  std::map<int, const void*> last;
+  for (std::size_t row = 0; row < 8; ++row) {
+    for (std::size_t column = 0; column < 8; ++column) {
+      const std::size_t first = row * grid::kGridLines + column;
+      const std::array corners{first, first + 1, first + grid::kGridLines,
+                               first + grid::kGridLines + 1};
+      grid::GridQuad quad{.color = {128, 128, 128},
+                          .clut = live.State().clut,
+                          .tpage = live.State().tpage};
+      int total = 0;
+      for (std::size_t corner = 0; corner < corners.size(); ++corner) {
+        const auto& point = points[corners[corner]];
+        quad.screens[corner] = point.screen;
+        total += point.depth;
+        quad.uvs[corner] = {
+            static_cast<std::uint8_t>((column + (corner & 1)) * 8),
+            static_cast<std::uint8_t>((row + (corner >> 1)) * 4)};
+      }
+      const int depth = total / 4 - 3;
+      if (!grid::SurfaceDepthVisible(depth, 12)) continue;
+      const auto expected = grid::EncodeGridPacket(quad);
+      const auto actual =
+          std::span(live.primitives).subspan(offset, expected.size());
+      CHECK(std::ranges::equal(actual.subspan(1),
+                               std::span(expected).subspan(1)));
+      last[depth] = live.primitives.data() + offset;
+      offset += expected.size();
+    }
+  }
+  CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
+        live.primitives.data() + offset);
+  for (const auto& [depth, packet] : last) {
+    CHECK(VS::Legacy::nextPrim(live.ordering.data() + kSceneOffset + depth) ==
+          packet);
+  }
+}
 
 void CheckLiveLifecycle(std::string_view entry) {
   LiveGrid live;
@@ -188,7 +256,9 @@ void CheckLiveRefusals(std::string_view entry) {
   } else {
     effects::ForgetLivePackageExtents();
   }
+  const VS::test_support::FrameProjectionProbe independent;
   CHECK_FALSE(RunBehavior(entry, live.slot, 2, 0));
+  independent.Check();
   CHECK(live.State() == before);
   CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
         live.primitives.data());
@@ -235,7 +305,9 @@ void CheckLiveDrawCapacity(std::string_view entry) {
     VS::Render::legacyOrderingTables[0] = nullptr;
   }
   void* before = VS::Render::FrameScratchpad().primitive_cursor;
+  const VS::test_support::FrameProjectionProbe independent;
   REQUIRE(RunBehavior(entry, live.slot, 2, 0));
+  independent.Check();
   CHECK(live.State().age == 1);
   if (capacity != 0) {
     CHECK(VS::Render::FrameScratchpad().primitive_cursor == before);
@@ -249,6 +321,39 @@ void CheckLiveDrawCapacity(std::string_view entry) {
   }
 }
 }  // namespace
+
+TEST_CASE("Analyze grids preserve packets and independent projection state",
+          "[effects-analyze-grid][analyze-grid-explicit-projection]") {
+  const auto* entry = GENERATE("PLG005.AnalyzeGrid", "PLG054.AnalyzeGrid",
+                               "PLG055.AnalyzeGrid", "PLG074.AnalyzeGrid");
+  const bool effect_view = GENERATE(false, true);
+  const int distance = GENERATE(0, 256, 65535);
+  LiveGrid live;
+  auto& definition = live.definitions.entries[0];
+  definition.flags = effect_view ? grid::kRingEffectView : 0;
+  definition.position_range = {23, 23, -17, -17, 31, 31};
+  definition.extent_range = {10, 10, 20, 20, -3, -3};
+  definition.pair_ranges[0][0] = 64;
+  definition.pair_ranges[0][2] = 32;
+  REQUIRE(RunBehavior(entry, live.slot, 1, 0));
+  auto& camera = VS::Render::FrameScratchpad().view_matrix;
+  auto& attached = live.instance.transforms[0].view;
+  math::StoreMatrix(camera, math::BuildRotationXyz({.x = 512}));
+  math::StoreMatrix(attached, math::BuildRotationXyz({.x = -256}));
+  SetProjectionDistance(distance);
+  VS::Render::nearClip = 12;
+  for (const int translation : {0, 400, 9000}) {
+    camera.t[2] = translation;
+    attached.t[2] = translation + 64;
+    VS::Render::FrameScratchpad().primitive_cursor = live.primitives.data();
+    live.ordering.fill(kInitialLink);
+    const auto expected = ReferenceGridPoints(effect_view ? attached : camera);
+    const VS::test_support::FrameProjectionProbe independent;
+    REQUIRE(RunBehavior(entry, live.slot, 2, 0));
+    independent.Check();
+    CheckGridPackets(live, expected);
+  }
+}
 
 TEST_CASE("F01893 Live Analyze resets and expires its own slot",
           "[effects-analyze-grid][F01893][live]") {

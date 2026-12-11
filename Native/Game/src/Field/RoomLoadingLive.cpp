@@ -46,7 +46,6 @@
 #include "Battle/HudStateLive.hpp"
 #include "Battle/StatusEffects.hpp"
 #include "Battle/StatusLifecycleLive.hpp"
-#include "Boot/GameLoop.hpp"
 #include "Boot/SessionLive.hpp"
 #include "Content/CdDriveLive.hpp"
 #include "Content/ConvertedRooms.hpp"
@@ -110,8 +109,8 @@
 #include "State/StateFlags.hpp"
 #include "State/Timers.hpp"
 
-using VS::Core::Gte::SVECTOR;
-using VS::Core::Gte::VECTOR;
+using VS::Core::Math::SVECTOR;
+using VS::Core::Math::VECTOR;
 
 using VS::Core::Math::kQ12Unit;
 using VS::Legacy::ClearOTagR;
@@ -504,7 +503,7 @@ class LiveSpawning : public Host {
   }
 
   // The template is built from the placement's enemy definition, which names
-  // the archetype whose ZUD it loads.
+  // the archetype whose native resources it loads.
   void SpawnEnemy(int slot, std::size_t placement_index,
                   const Content::RoomEnemyPlacement& enemy,
                   int flags) override {
@@ -699,7 +698,7 @@ class LiveZoneLoadHost final
   }
 
   [[nodiscard]] int GameEntryMode() const override {
-    return VS::Boot::gameEntryMode;
+    return VS::Boot::LiveSessionState().game_entry_mode;
   }
 
   void ResetZoneScriptFlags(bool new_game) override {
@@ -889,10 +888,12 @@ class LiveRoomLoadHost final
   }
 
   [[nodiscard]] int GameEntryMode() const override {
-    return VS::Boot::gameEntryMode;
+    return VS::Boot::LiveSessionState().game_entry_mode;
   }
 
-  void SetGameEntryMode(int mode) override { VS::Boot::gameEntryMode = mode; }
+  void SetGameEntryMode(int mode) override {
+    VS::Boot::LiveSessionState().game_entry_mode = mode;
+  }
 
   void SnapActorsToSupport() override { SnapLiveRoomActorsToSupport(); }
 

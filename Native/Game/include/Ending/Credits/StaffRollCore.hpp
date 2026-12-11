@@ -117,9 +117,10 @@ struct DisplaySettings {
 
 class StaffRollHost : public DisplayHost {
  public:
-  // Loads the identity rotation and a translation `depth` along z.
+  // Captures an unrotated view `depth` along z and the current projection.
   virtual void BeginRippleProjection(int depth) = 0;
-  // RotTransPers4 under the current projection.
+  // Projects a quad through the view and projection BeginRippleProjection
+  // captured.
   [[nodiscard]] virtual std::array<ScreenPoint, kQuadCorners> ProjectQuad(
       const std::array<ModelVertex, kQuadCorners>& vertices) = 0;
   // Starts the converted XA track music names (kEndingMusic); a track that

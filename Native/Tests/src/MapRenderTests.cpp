@@ -10,6 +10,10 @@
 #include <catch2/generators/catch_generators.hpp>
 
 #include "Battle/StatusEffects.hpp"
+#include "Core/Math/Distance.hpp"
+#include "Core/Math/Matrix.hpp"
+#include "Core/Math/MatrixLive.hpp"
+#include "Core/Math/Records.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Field/MinimapScene.hpp"
 #include "Field/MinimapSceneLive.hpp"
@@ -22,11 +26,12 @@
 #include "Render/Frame.hpp"
 #include "Render/Render.hpp"
 #include "Render/UiPrimitives.hpp"
+#include "TestSupport/LiveProjection.hpp"
 
-using VS::Core::Gte::SetGeomOffset;
-using VS::Core::Gte::SetGeomScreen;
-using VS::Core::Gte::SetTransVector;
-using VS::Core::Gte::VECTOR;
+using VS::Core::Math::MATRIX;
+using VS::Core::Math::SVECTOR;
+using VS::test_support::SetProjectionDistance;
+using VS::test_support::SetScreenOffset;
 
 using VS::Legacy::ClearOTagR;
 using VS::Legacy::DR_MODE;
@@ -61,16 +66,17 @@ struct MapFixture {
   void* saved_scene_buffer = VS::Battle::sceneBuffer;
   int saved_framebuffer = VS::Render::frameBuf;
   int saved_room = VS::Menu::map::AreaMap().current_room_index;
+  VS::Core::Math::Transform3 saved_camera =
+      VS::Menu::map::AreaMap().camera_transform;
   std::vector<std::uint32_t> storage = std::vector<std::uint32_t>(
       0x20000 / sizeof(std::uint32_t) + 2, 0xDEADBEEF);
   std::array<std::uint32_t, 2084> ordering{};
 
   explicit MapFixture(int framebuffer = 0) {
-    VS::Core::Gte::Reset();
-    SetGeomScreen(256);
-    SetGeomOffset(160, 112);
-    const VECTOR translation{0, 0, 512, 0};
-    SetTransVector(&translation);
+    SetProjectionDistance(256);
+    SetScreenOffset(160, 112);
+    VS::Menu::map::AreaMap().camera_transform =
+        VS::Core::Math::TranslationTransform({0, 0, 512});
     VS::Render::frameBuf = framebuffer;
     VS::Render::legacyPrimitiveBuffers[framebuffer] = storage.data() + 1;
     VS::Render::legacyOrderingTables[framebuffer] = ordering.data();
@@ -93,7 +99,7 @@ struct MapFixture {
     VS::Menu::map::ResetMapDrawingLive();
     VS::Render::frameBuf = saved_framebuffer;
     VS::Menu::map::AreaMap().current_room_index = saved_room;
-    VS::Core::Gte::Reset();
+    VS::Menu::map::AreaMap().camera_transform = saved_camera;
   }
 
   // Loads scene as the menu's map scene, the buffer room data must lie in.
@@ -142,6 +148,56 @@ struct MapFixture {
 std::array<unsigned char, 9> TriangleRgb(const POLY_G3& triangle) {
   return {triangle.r0, triangle.g0, triangle.b0, triangle.r1, triangle.g1,
           triangle.b1, triangle.r2, triangle.g2, triangle.b2};
+}
+
+using MapCorners = std::array<SVECTOR, 3>;
+
+// Stores `view` as the frame view a field draw would read.
+void LoadFrameView(const VS::Core::Math::Transform3& view) {
+  VS::Core::Math::StoreTransform(VS::Render::FrameScratchpad().view_matrix,
+                                 view);
+}
+
+// The room triangle drawn through `camera` and the frame projection.
+struct ReferenceTriangle {
+  std::array<std::int16_t, 6> screen{};
+  std::array<unsigned char, 9> rgb{};
+  std::int32_t slot = 0;
+};
+
+ReferenceTriangle ProjectTriangle(const VS::Core::Math::Transform3& camera,
+                                  const MapCorners& corners,
+                                  const VS::Core::Math::CVECTOR& fill) {
+  MATRIX view{};
+  VS::Core::Math::StoreTransform(view, camera);
+  ReferenceTriangle result;
+  for (std::size_t corner = 0; corner < corners.size(); ++corner) {
+    const auto projected = VS::test_support::ProjectThrough(
+        view, VS::Core::Math::PositionOf(corners.at(corner)));
+    result.slot = std::max(result.slot, projected.QuarterDepth());
+    result.screen.at(corner * 2) = projected.screen_x;
+    result.screen.at((corner * 2) + 1) = projected.screen_y;
+    VS::Core::Math::CVECTOR cued{};
+    VS::Render::ApplyLiveDepthCueColor(&fill, projected.ir0, &cued);
+    result.rgb.at(corner * 3) = cued.r;
+    result.rgb.at((corner * 3) + 1) = cued.g;
+    result.rgb.at((corner * 3) + 2) = cued.b;
+  }
+  return result;
+}
+
+// A room holding one triangle over `corners`.
+std::vector<std::uint32_t> TriangleRoom(const MapCorners& corners) {
+  std::vector<std::uint32_t> room{3};
+  for (const SVECTOR& corner : corners) {
+    room.push_back(
+        static_cast<std::uint32_t>(static_cast<std::uint16_t>(corner.vx)) |
+        (static_cast<std::uint32_t>(static_cast<std::uint16_t>(corner.vy))
+         << 16));
+    room.push_back(static_cast<std::uint16_t>(corner.vz));
+  }
+  room.insert(room.end(), {1, 0x00020100, 0, 0, 0, 0});
+  return room;
 }
 }  // namespace
 
@@ -203,10 +259,10 @@ TEST_CASE("Full Map projection handles all byte-indexed vertices off scratch",
 TEST_CASE("Actual Map room triangles keep their color at the fog near plane",
           "[render][map][fog]") {
   MapFixture fixture;
-  SetGeomScreen(320);
-  VS::Core::Gte::SetFarColor(0, 0, 0);
-  const VECTOR translation{0, 0, 768, 0};
-  SetTransVector(&translation);
+  SetProjectionDistance(320);
+  VS::Render::SetLiveFarColor(0, 0, 0);
+  VS::Menu::map::AreaMap().camera_transform =
+      VS::Core::Math::TranslationTransform({0, 0, 768});
   const std::vector<std::uint32_t> room{3, 0,          0, 16, 0, 16 << 16, 0,
                                         1, 0x00020100, 0, 0,  0, 0};
   std::vector<std::uint32_t> scene = MapFixture::LoadRoomScene(room);
@@ -223,5 +279,35 @@ TEST_CASE("Actual Map room triangles keep their color at the fog near plane",
       VS::Render::FrameScratchpad().primitive_cursor);
   REQUIRE(VS::Menu::map::LiveDrawRoom(1, data, 1, 1) == 1);
   CHECK(TriangleRgb(*fogged) == kExpected);
+  CHECK(fixture.CompleteChain());
+}
+
+TEST_CASE("Map rooms project through the map camera, not the loaded view",
+          "[render][map][map-camera]") {
+  namespace math = VS::Core::Math;
+  MapFixture fixture;
+  VS::Render::SetLiveFarColor(0, 0, 0);
+  VS::Render::SetLiveFogNearDistance(256, 256);
+  const math::Transform3 camera{
+      .rotation = math::BuildRotationXyz({.x = 320, .y = -704, .z = 96}),
+      .translation = {.x = 24, .y = -40, .z = 640}};
+  const MapCorners corners{{{0, 0, 0, 0}, {48, -16, 24, 0}, {-8, 40, -32, 0}}};
+  const ReferenceTriangle expected =
+      ProjectTriangle(camera, corners, {.r = 0, .g = 64, .b = 128, .cd = 0});
+  REQUIRE(expected.rgb !=
+          (std::array<unsigned char, 9>{0, 64, 128, 0, 64, 128, 0, 64, 128}));
+  LoadFrameView(math::TranslationTransform({.x = 300, .y = 200, .z = 2000}));
+  VS::Menu::map::AreaMap().camera_transform = camera;
+  std::vector<std::uint32_t> scene =
+      MapFixture::LoadRoomScene(TriangleRoom(corners));
+  auto* const triangle = reinterpret_cast<POLY_G3*>(
+      VS::Render::FrameScratchpad().primitive_cursor);
+  REQUIRE(VS::Menu::map::LiveDrawRoom(1, FirstRoomData(scene), 1, 1) == 1);
+  const std::array<std::int16_t, 6> screen{triangle->x0, triangle->y0,
+                                           triangle->x1, triangle->y1,
+                                           triangle->x2, triangle->y2};
+  CHECK(screen == expected.screen);
+  CHECK(TriangleRgb(*triangle) == expected.rgb);
+  CHECK(nextPrim(fixture.ordering.data() + 18 + expected.slot) == triangle);
   CHECK(fixture.CompleteChain());
 }

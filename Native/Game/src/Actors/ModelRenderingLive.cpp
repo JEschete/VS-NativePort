@@ -55,10 +55,10 @@
 #include "Render/UiPrimitives.hpp"
 #include "State/Timers.hpp"
 
-using VS::Core::Gte::CVECTOR;
-using VS::Core::Gte::MATRIX;
-using VS::Core::Gte::SVECTOR;
-using VS::Core::Gte::VECTOR;
+using VS::Core::Math::CVECTOR;
+using VS::Core::Math::MATRIX;
+using VS::Core::Math::SVECTOR;
+using VS::Core::Math::VECTOR;
 
 // decomp: D_800F2458 (D_800F2458@BATTLE/BATTLE.PRG)
 VS::Actors::ModelRenderContext VS::Actors::modelRenderContext;
@@ -291,16 +291,16 @@ class LiveRoomModelPass final : public RoomModelPassHost {
   void DrawWeapon(std::size_t index) override {
     VS::Actors::WeaponModel* weapon = weaponModels[index];
     if (weapon == nullptr) return;
+    const auto bone = weapon->attachment_bone;
+    if (!bone) return;
     VS::Actors::ActorRecord* owner = RoomActor(weapon->actor_id);
     if (owner == nullptr) return;
-    if (weapon->attachment_bone >= std::size(owner->bone_matrices)) {
+    if (*bone >= std::size(owner->bone_matrices)) {
       VS::Core::Warnf("actors", "%s refused: weapon %zu attaches to bone %u",
-                      kRoomPass, index,
-                      static_cast<unsigned>(weapon->attachment_bone));
+                      kRoomPass, index, static_cast<unsigned>(*bone));
       return;
     }
-    DrawLiveActorWeaponModel(weapon,
-                             &owner->bone_matrices[weapon->attachment_bone]);
+    DrawLiveActorWeaponModel(weapon, &owner->bone_matrices[*bone]);
   }
 
   [[nodiscard]] std::optional<RoomGimmickState> Gimmick(

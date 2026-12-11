@@ -3,7 +3,6 @@
 #include <cstddef>
 #include <expected>
 #include <functional>
-#include <map>
 #include <memory>
 #include <set>
 #include <string>
@@ -12,6 +11,7 @@
 #include <vector>
 
 #include "Content/ConversionManifest.hpp"
+#include "Content/ConvertedModels.hpp"
 #include "Content/EnemyCatalog.hpp"
 
 namespace VS::Content {
@@ -26,7 +26,8 @@ struct WepModelDocument;
 // creates a new scope so changed or deleted resources are validated again.
 class EnemyCatalogResourceScope final {
  public:
-  explicit EnemyCatalogResourceScope(const DataStore& store) : store_(store) {}
+  explicit EnemyCatalogResourceScope(const DataStore& store)
+      : resources_(store) {}
 
   [[nodiscard]]
   std::expected<std::shared_ptr<const ActorArchetypeDefinition>, std::string>
@@ -41,15 +42,7 @@ class EnemyCatalogResourceScope final {
       std::string_view model, std::string_view material);
 
  private:
-  template <typename Definition>
-  using Definitions =
-      std::map<std::string, std::shared_ptr<const Definition>, std::less<>>;
-
-  const DataStore& store_;
-  Definitions<ActorArchetypeDefinition> archetypes_;
-  Definitions<ShpSequenceBankDocument> animations_;
-  Definitions<ShpModelDocument> characters_;
-  Definitions<WepModelDocument> weapons_;
+  ActorModelResourceScope resources_;
   std::set<std::pair<std::string, std::string>> animation_bindings_;
 };
 

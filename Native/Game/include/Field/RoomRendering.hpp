@@ -139,8 +139,6 @@ class RoomGeometryHost {
 
   // A room is loaded with one state per geometry group.
   [[nodiscard]] virtual bool GeometryValid() = 0;
-  // Loads the frame's view matrix as the rotation and translation.
-  virtual void LoadViewTransform() = 0;
   // Draws the groups, each through its view from the frame camera, and
   // records the primitives the draw wrote.
   virtual void DrawGroups() = 0;
@@ -236,7 +234,6 @@ class RoomSceneHost {
 
   [[nodiscard]] virtual int TickSpeed() = 0;
   [[nodiscard]] virtual bool RoomUpdatesPaused() = 0;
-  virtual void LoadViewTransform() = 0;
   // The passes ahead of the room geometry, in the original's order.
   virtual void DrawTriggerMarkers() = 0;
   virtual void DrawActorMarkers() = 0;

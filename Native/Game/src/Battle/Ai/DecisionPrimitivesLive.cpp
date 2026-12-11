@@ -23,6 +23,7 @@
 #include "Battle/Ai/LiveRequire.hpp"
 #include "Battle/Ai/PlanningPrimitivesLive.hpp"
 #include "Battle/Ai/PlanningWorkspaceLive.hpp"
+#include "Battle/Ai/RoomAiMap.hpp"
 #include "Battle/Damage.hpp"
 #include "Core/Diagnostics.hpp"
 #include "Core/RandomLive.hpp"
@@ -370,8 +371,7 @@ bool CanApproachLiveEngagedTarget(
     const VS::Battle::Ai::ActorAiState* state,
     const VS::Battle::Ai::ActionCandidateRecord* candidate) {
   VS::Battle::Ai::FrameContext frame;
-  frame.room =
-      VS::Battle::Ai::CaptureFrameRoomInputs(VS::Battle::Ai::roomAiState);
+  CaptureFrameRoomBinding(frame, BattleRoomAiRuntime());
   return CanApproachLiveEngagedTarget(frame, state, candidate);
 }
 }  // namespace VS::Battle::Ai

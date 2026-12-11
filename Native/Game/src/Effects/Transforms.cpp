@@ -181,8 +181,8 @@ using DefinitionRecord = std::span<const std::byte, kTransformDefinitionBytes>;
       static_cast<std::uint32_t>((sum >> kFractionBits) + offset.at(row)));
 }
 
-// libgte CompMatrix as Gte.cpp models it: the rotation product and the right
-// translation through the left transform, wrapping like the 32-bit words.
+// libgte CompMatrix: the rotation product and the right translation through
+// the left transform, wrapping like the 32-bit words.
 [[nodiscard]] Math::Transform3 Compose(const Math::Transform3& left,
                                        const Math::Transform3& right) noexcept {
   return {.rotation = MultiplyWrapping(left.rotation, right.rotation),

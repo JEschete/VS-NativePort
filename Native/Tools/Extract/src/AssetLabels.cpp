@@ -31,7 +31,6 @@
 #include "Content/TitleImages.hpp"
 #include "Content/WorkshopRecipes.hpp"
 #include "Content/ZoneTables.hpp"
-#include "Core/Arena.hpp"
 #include "Extract/ConverterBatch.hpp"
 #include "Extract/RoomNaming.hpp"
 #include "Extract/ShpModelConversion.hpp"
@@ -49,9 +48,10 @@ using NameMap = std::map<std::string, Names, std::less<>>;
 constexpr std::size_t kNameBytes = 24;
 constexpr std::string_view kItemNames = "MENU/ITEMNAME.BIN";
 constexpr std::string_view kKinds = "enemy-kinds";
-// BATTLE.PRG's limb names: pointers into the module, which the game loads at
-// Core::kOverlayBase, to the target labels' texts. Each text starts with a
-// '#' the labels can skip (TargetingLive.cpp SetLabelText); name 0 is empty.
+constexpr std::uint32_t kBattleLoadAddress = 0x80068800u;
+// BATTLE.PRG's limb names: original addresses decoded as file offsets. Each
+// text starts with a '#' the labels can skip (TargetingLive.cpp SetLabelText);
+// name 0 is empty.
 // decomp: vs_battle_limbNames (src/BATTLE/BATTLE.PRG/battleUi.h:269)
 constexpr std::size_t kLimbNamesAt = 0x81E20;
 constexpr std::size_t kLimbNameCount = 20;
@@ -781,8 +781,8 @@ std::expected<std::vector<std::string>, std::string> ReadLimbDisplayNames(
   for (std::size_t index = 0; index < kLimbNameCount; ++index) {
     const std::uint32_t address =
         ReadPointer(program, kLimbNamesAt + (index * kPointerBytes));
-    const std::uint64_t at = std::uint64_t{address} - Core::kOverlayBase;
-    if (address < Core::kOverlayBase || at >= program.size()) {
+    const std::uint64_t at = std::uint64_t{address} - kBattleLoadAddress;
+    if (address < kBattleLoadAddress || at >= program.size()) {
       return std::unexpected(
           std::format("{}: limb name {} at {:08X} is outside "
                       "the module",

@@ -60,7 +60,6 @@ auto Bytes(const T& value) {
 struct LiveFixture {
   decltype(VS::Battle::actors) saved = VS::Battle::actors;
   decltype(VS::Battle::hitFunctions) callbacks = VS::Battle::hitFunctions;
-  std::uint32_t previous = VS::Battle::previousHitResult;
   std::array<VS::Battle::Actor, 3> actors{};
   std::array<VS::Battle::ActorStats, 2> stats{};
   ActionDefinition action{};
@@ -84,7 +83,6 @@ struct LiveFixture {
     std::copy(saved.begin(), saved.end(), VS::Battle::actors.begin());
     std::copy(callbacks.begin(), callbacks.end(),
               VS::Battle::hitFunctions.begin());
-    VS::Battle::previousHitResult = previous;
   }
 };
 
@@ -362,86 +360,100 @@ TEST_CASE("Chain modifier refuses signed invalid limbs and missing target",
 
 TEST_CASE("Live attack gems use stats owner and ignore absent equipment IDs",
           "[hit-modifiers][F00339][live]") {
+  battle::ResolutionContext resolution{};
   LiveFixture f;
   const auto slot = GENERATE(0, 1, 2);
   f.stats.at(0).weapon.gems[slot].gem_effects = 1;
-  CHECK(battle::AttackLiveGemHitBonus(&f.action, &f.stats.at(0)) == 20);
+  CHECK(battle::AttackLiveGemHitBonus(&f.action, &f.stats.at(0), resolution) ==
+        20);
   f.actors.at(2).weapon_drawn = 2;
-  CHECK(battle::AttackLiveGemHitBonus(nullptr, &f.stats.at(0)) == 0);
+  CHECK(battle::AttackLiveGemHitBonus(nullptr, &f.stats.at(0), resolution) ==
+        0);
 }
 
 TEST_CASE(
     "Live defense gems stop before a fourth candidate and ignore equipment IDs",
     "[hit-modifiers][F00340][live]") {
+  battle::ResolutionContext resolution{};
   LiveFixture f;
   f.action.hits[1].effect_id = 17;
   // A fourth 0x30-stride gem probe would read the low byte of baseAgility.
   f.stats.at(1).shield.attributes.base_agility = 21;
-  CHECK(battle::DefenseLiveGemHitBonus(&f.action, &f.stats.at(1), 1) == 0);
+  CHECK(battle::DefenseLiveGemHitBonus(&f.action, &f.stats.at(1), 1,
+                                       resolution) == 0);
   f.stats.at(1).shield.gems[2].gem_effects = 21;
   f.stats.at(1).shield.gems[0].gem_effects = 5;
-  CHECK(battle::DefenseLiveGemHitBonus(&f.action, &f.stats.at(1), 1) == 40);
+  CHECK(battle::DefenseLiveGemHitBonus(&f.action, &f.stats.at(1), 1,
+                                       resolution) == 40);
   f.actors.at(2).weapon_drawn = 0;
-  CHECK(battle::DefenseLiveGemHitBonus(nullptr, &f.stats.at(1), -1) == 0);
+  CHECK(battle::DefenseLiveGemHitBonus(nullptr, &f.stats.at(1), -1,
+                                       resolution) == 0);
 }
 
 TEST_CASE("Live previous hit threshold ignores every callback argument",
           "[hit-modifiers][F00342][live]") {
+  VS::Battle::ResolutionContext resolution{};
   LiveFixture f;
-  VS::Battle::previousHitResult =
-      GENERATE(0, 1, -1, std::numeric_limits<int>::min());
+  resolution.previous = GENERATE(0, 1, -1, std::numeric_limits<int>::min());
   CHECK(battle::PreviousLiveHitSuccessThreshold(nullptr, nullptr, nullptr, -1,
-                                                -1) ==
-        (VS::Battle::previousHitResult == 0 ? 255 : 100));
+                                                -1, resolution) ==
+        (resolution.previous == 0 ? 255 : 100));
 }
 
 TEST_CASE("Live gem chance preserves aliased state and ignores inactive actors",
           "[hit-modifiers][F00343][live]") {
+  VS::Battle::ResolutionContext resolution{};
   LiveFixture f;
   f.stats.at(0).weapon.gems[0].gem_effects = 1;
   f.stats.at(0).shield.gems[0].gem_effects = 5;
   f.stats.at(0).shield.gems[1].gem_effects = 11;
   f.action.hits[0].effect_id = 1;
   const auto before = Bytes(f.stats);
-  CHECK(battle::LiveGemHitChance(&f.action, &f.source, &f.source, 0, -1) == 80);
+  CHECK(battle::LiveGemHitChance(&f.action, &f.source, &f.source, 0, -1,
+                                 resolution) == 80);
   CHECK(Bytes(f.stats) == before);
   f.target.target.target_actor = 255;
   f.target.targets_position = -1;
-  CHECK(battle::LiveGemHitChance(nullptr, &f.target, &f.target, -1, 0) == 100);
+  CHECK(battle::LiveGemHitChance(nullptr, &f.target, &f.target, -1, 0,
+                                 resolution) == 100);
 }
 
 TEST_CASE("Live risk uses hit slot rather than stats actor identity",
           "[hit-modifiers][F00347][live]") {
+  VS::Battle::ResolutionContext resolution{};
   LiveFixture f;
   constexpr std::array<unsigned, 7> kRisk{0, 502, 503, 504, 505, 506, 65535};
   constexpr std::array<int, 7> kRates{58, 254, 254, 254, 254, 256, 25658};
   f.source.targets_position = 1;
   for (std::size_t i = 0; i < kRisk.size(); ++i) {
     f.stats.at(0).risk = static_cast<std::uint16_t>(kRisk.at(i));
-    CHECK(battle::LiveRiskHitChance(nullptr, &f.source, nullptr, -1, -1) ==
-          kRates.at(i));
+    CHECK(battle::LiveRiskHitChance(nullptr, &f.source, nullptr, -1, -1,
+                                    resolution) == kRates.at(i));
   }
 }
 
 TEST_CASE("Live chain reads unsigned byte independently of char signedness",
           "[hit-modifiers][F00348][live]") {
+  VS::Battle::ResolutionContext resolution{};
   LiveFixture f;
   f.target.target.target_limb = 5;
   f.target.targets_position = -1;
   for (unsigned evasion = 0; evasion < 256; ++evasion) {
     f.stats.at(1).limbs[5].chain_evasion = static_cast<char>(evasion);
-    CHECK(battle::LiveChainHitChance(nullptr, nullptr, &f.target, -1, -1) ==
+    CHECK(battle::LiveChainHitChance(nullptr, nullptr, &f.target, -1, -1,
+                                     resolution) ==
           static_cast<int>((255 - evasion) * 100 / 255));
   }
 }
 
 TEST_CASE("Original hit table dispatches all four typed callbacks",
           "[hit-modifiers][F00342][F00343][F00347][F00348][live][module]") {
+  VS::Battle::ResolutionContext resolution{};
   VS::Content::DataStore::ScopedOverride store;
   const auto image = ReadOriginalBattleModule();
   LiveFixture f;
   RelocateHits(image);
-  VS::Battle::previousHitResult = -1;
+  resolution.previous = -1;
   f.stats.at(0).weapon.gems[0].gem_effects = 1;
   f.stats.at(1).shield.gems[0].gem_effects = 5;
   f.stats.at(0).risk = 506;
@@ -452,16 +464,19 @@ TEST_CASE("Original hit table dispatches all four typed callbacks",
   CHECK(VS::Battle::hitFunctions[2] == &battle::LiveGemHitChance);
   CHECK(VS::Battle::hitFunctions[6] == &battle::LiveRiskHitChance);
   CHECK(VS::Battle::hitFunctions[7] == &battle::LiveChainHitChance);
-  CHECK(VS::Battle::hitFunctions[1](nullptr, nullptr, nullptr, -1, -1) == 100);
-  CHECK(VS::Battle::hitFunctions[2](&f.action, &f.source, &f.target, 0, 0) ==
-        100);
-  CHECK(VS::Battle::hitFunctions[6](nullptr, &f.source, nullptr, -1, -1) ==
-        256);
-  CHECK(VS::Battle::hitFunctions[7](nullptr, nullptr, &f.target, -1, -1) == 49);
+  CHECK(VS::Battle::hitFunctions[1](nullptr, nullptr, nullptr, -1, -1,
+                                    resolution) == 100);
+  CHECK(VS::Battle::hitFunctions[2](&f.action, &f.source, &f.target, 0, 0,
+                                    resolution) == 100);
+  CHECK(VS::Battle::hitFunctions[6](nullptr, &f.source, nullptr, -1, -1,
+                                    resolution) == 256);
+  CHECK(VS::Battle::hitFunctions[7](nullptr, nullptr, &f.target, -1, -1,
+                                    resolution) == 49);
 }
 
 TEST_CASE("Original gem helper symbols dispatch short-return bindings",
           "[hit-modifiers][F00339][F00340][live][module]") {
+  battle::ResolutionContext resolution{};
   LiveFixture f;
   const auto symbols = VS::Content::ModuleSymbols();
   const auto attack = VS::Content::ResolveModuleAddress(
@@ -474,7 +489,7 @@ TEST_CASE("Original gem helper symbols dispatch short-return bindings",
   f.stats.at(0).shield.gems[2].gem_effects = 6;
   f.action.type = 1;
   CHECK(reinterpret_cast<decltype(&battle::AttackLiveGemHitBonus)>(attack)(
-            &f.action, &f.stats.at(0)) == 20);
+            &f.action, &f.stats.at(0), resolution) == 20);
   CHECK(reinterpret_cast<decltype(&battle::DefenseLiveGemHitBonus)>(defense)(
-            &f.action, &f.stats.at(0), 1) == 20);
+            &f.action, &f.stats.at(0), 1, resolution) == 20);
 }

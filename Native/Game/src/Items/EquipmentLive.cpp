@@ -473,7 +473,7 @@ void GrowLiveAttackerWeaponRatings(const ActionDefinition* action,
 std::int16_t CalculateLiveItemRecovery(
     ActionDefinition* action, VS::Battle::HitResult* /*attacker_result*/,
     VS::Battle::HitResult* /*target_result*/, int hit_index,
-    int add_random_variation) {
+    int add_random_variation, VS::Battle::ResolutionContext&) {
   if (action == nullptr) {
     WarnNullRecord("CalculateItemRecovery");
     return 0;

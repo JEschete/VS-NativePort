@@ -2,48 +2,73 @@
 
 ## Current state
 
-Latest CI-verified revision: `389c0aa746f0413331f795174e89c3623500aad7`
-([Source Quality CI](https://github.com/JEschete/VS-NativePort/actions/runs/48437468142)).
+Branch: `work/shp-production`. It is intentionally not merged into `main`; the
+owner will authorize that separately. On owner request it now contains `main`
+through the [`easy/closures` merge](https://github.com/JEschete/VS-NativePort/issues/558#issuecomment-7605477443)
+(#558 with #552, #554, #570 and #588). Its ending route therefore opens Continue
+on the newest save and no longer presses Down. Ending results use
+`ending-results-csv` v2, so existing data needs
+`VS.Extract.exe ending-results Native\data --force` once.
 
-[#199](https://github.com/JEschete/VS-NativePort/issues/199) (step 22 of
-[#217](https://github.com/JEschete/VS-NativePort/issues/217)) is closed; its
-acceptance map and evidence are in the
-[closing comment](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7569313946).
+The [hit-resolution ownership work (#541)](https://github.com/JEschete/VS-NativePort/issues/541#issuecomment-7580666596)
+and [AI runtime ownership work (#540)](https://github.com/JEschete/VS-NativePort/issues/540#issuecomment-7589130629)
+are verified and closed. Explicit historical snapshot/copy policies remain
+separate from live ownership.
 
-Work continues on step 16, [#203](https://github.com/JEschete/VS-NativePort/issues/203).
-Blender 5.1 re-export drops required `asset.extras.vs`; the native reader
-refuses the result. Typed actor resources now retain and play `shp.sound`, with
-release stopping the bank after the last same-ID actor. Evidence is in the
-[#203 progress comments](https://github.com/JEschete/VS-NativePort/issues/203#issuecomment-7570236829)
-and [metadata checkpoint](https://github.com/JEschete/VS-NativePort/issues/203#issuecomment-7569830263).
+The adopted room-spawning path resolves typed archetype bodies, catalog-selected
+secondary geometry, textures, equipment and animation banks without rebuilding a
+ZUD. See the
+[#203 checkpoint](https://github.com/JEschete/VS-NativePort/issues/203#issuecomment-7571145819).
+
+The [overlay storage retirement (#488)](https://github.com/JEschete/VS-NativePort/issues/488#issuecomment-7595156878)
+and its [pending-read prerequisite (#599)](https://github.com/JEschete/VS-NativePort/issues/599#issuecomment-7590915654)
+are verified and closed. EC-05 is retired: module, menu, screen and effect images
+own their bytes and generation-checked reads; the arena, slot export and audio
+bounds fallback are gone. The importer retains only its file-offset rule.
+
+EC-03 is retired ([#495](https://github.com/JEschete/VS-NativePort/issues/495)):
+`Core/Gte.hpp` and `Gte.cpp` are deleted. Callers pass explicit transforms and
+projections to `Core/Math/Projection.hpp`, and the frame projection lives in
+`Render::LiveFrameProjection`. Tests compute expected values through
+`TestSupport/LiveProjection.hpp`. All 25 EC-03 slices measure 0 old-bridge
+consumers, and the libgte rows the bridge backed are `[x]` in the SDK ledger.
+
+## Work in progress
+
+None. The bridge deletion is the last #495 slice; #495 closes once its CI run
+succeeds.
 
 ## Next step
 
-Wire archetype body and secondary-body stable IDs into production actor
-requests, replacing the ZUD shape-byte request. Resolve borrowed-texture
-identity and resident-resource ownership without silent legacy fallback.
-Then verify production poses, attachments, targeting and actor isolation;
-coordinate the shared inspector/playback checkpoint across steps 18-20
-(#205-#207).
-
-Steps 17-21 (#204-#207, #200) remain open. After step 22, steps 23-26 are
-closed; the next open step is 27, [#202](https://github.com/JEschete/VS-NativePort/issues/202).
+Return to [#203](https://github.com/JEschete/VS-NativePort/issues/203#issuecomment-7571145819),
+the first open [#217](https://github.com/JEschete/VS-NativePort/issues/217)
+step: verify matched-state poses, attachments and targeting for the adopted
+room-spawning path, then retire the explicit non-catalog compatibility
+templates. Do not merge this branch.
 
 ## Open limits
 
-- Room spawning still submits `kActorModelParse` with the ZUD shape section;
-  `BuildLiveEnemyTemplate` does not supply the typed body document. Borrowed
-  textures require a currently registered native lender resource. Secondary
-  bodies have stable catalog references but are still requested as
-  `model_id + 1`.
-- [#593](https://github.com/JEschete/VS-NativePort/issues/593): the enemy
-  catalog accepts values the live actor refuses at spawn (16-bit HP/MP, byte
-  stats, 6 parts, 4 actions per part, 24-byte names, drops drawn out of 255).
-- [#592](https://github.com/JEschete/VS-NativePort/issues/592): every process
-  that opens data with the enemy catalog revalidates the whole graph.
-- The CombatLab listing (`Field/EncounterCatalog.cpp`) still reads the
-  original ZND (`ZoneFileHeader`, raw `CharacterInit`) as its import source.
-- The event-music script command (`CommandLoadEventMusic`) reloads zone music
-  through `music_id` and the original's wave-bank map, not the zone row's assets.
-- The live special-slot resolver needs module data loaded
-  (`content::LoadModuleData`).
+- [#566](https://github.com/JEschete/VS-NativePort/issues/566#issuecomment-7589602345)
+  still needs matched-state MAP172 visibility/transform evidence. The extended
+  controller route yielded D'tok shots, not the target shot. The isolated
+  DuckStation file dialog could not be observed through the UI engine; that
+  process was stopped, with no reference game started. Installed settings and
+  the external BIOS were not changed.
+- [#562](https://github.com/JEschete/VS-NativePort/issues/562#issuecomment-7574513949)
+  stays open for cold rebuild cost and literal whole-manifest equality.
+- [#556](https://github.com/JEschete/VS-NativePort/issues/556#issuecomment-7576637792)
+  needs native render-target/material submission. `FrameDrawList` still depends
+  on ordering-table links and `PageSpace`.
+- #203 remains open for semantic authoring, native edits beyond legacy limits,
+  reference poses/attachments/targeting/shading, compatibility callers and the
+  shared #205-#207 inspector/playback checkpoint. #204 is the next broad equipment
+  adoption handoff.
+- Borrowed textures still name an original numeric source. Secondary geometry
+  is catalog-selected, but its compatibility model number remains
+  `template.model_id + 1`.
+- [#593](https://github.com/JEschete/VS-NativePort/issues/593): native enemy
+  definitions still encounter inherited live actor field/range limits.
+- Opening data validates the complete enemy graph per process. The CombatLab
+  catalog still reads original ZND records as an import source.
+- Persistent state, score and entry records remain bridged for other consumers;
+  #557 does not complete the unified `GameState` migration.

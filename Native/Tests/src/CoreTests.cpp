@@ -18,11 +18,13 @@
 #include "Audio/TickTimer.hpp"
 #include "Core/FrameClock.hpp"
 #include "Core/FrameTiming.hpp"
-#include "Core/Gte.hpp"
 #include "Core/Log.hpp"
 #include "Core/Math/Distance.hpp"
 #include "Core/Math/InterpolationLive.hpp"
+#include "Core/Math/Matrix.hpp"
 #include "Core/Math/MatrixLive.hpp"
+#include "Core/Math/Projection.hpp"
+#include "Core/Math/Records.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Core/Math/VectorLive.hpp"
 #include "Core/Random.hpp"
@@ -35,11 +37,9 @@
 #include "Legacy/Psx.hpp"
 #include "Platform/LogicalTicks.hpp"
 
-using VS::Core::Gte::ApplyMatrixLV;
-using VS::Core::Gte::MATRIX;
-using VS::Core::Gte::SetRotMatrix;
-using VS::Core::Gte::SVECTOR;
-using VS::Core::Gte::VECTOR;
+using VS::Core::Math::MATRIX;
+using VS::Core::Math::SVECTOR;
+using VS::Core::Math::VECTOR;
 
 using VS::i32;
 namespace Core = VS::Core;
@@ -390,56 +390,41 @@ TEST_CASE("Short and wide matrix inputs share signed and alias-safe arithmetic",
   constexpr std::int16_t kFixedOne = 4096;
   constexpr std::int16_t kFixedHalf = 2048;
   constexpr std::int16_t kFixedQuarter = 1024;
-  constexpr SVECTOR kInput{-7, 3, 12, 99};
-  constexpr VECTOR kExpected{-6, 10, 10, 53};
-  constexpr VECTOR kWideExpected{kExpected.vx, kExpected.vy, kExpected.vz, 71};
-  MATRIX matrix{};
-  matrix.m[0][0] = kFixedOne;
-  matrix.m[0][1] = kFixedHalf;
-  matrix.m[1][0] = -kFixedOne;
-  matrix.m[1][2] = kFixedQuarter;
-  matrix.m[2][1] = -kFixedHalf;
-  matrix.m[2][2] = kFixedOne;
-  SVECTOR narrow = kInput;
-  VECTOR wide{narrow.vx, narrow.vy, narrow.vz, kWideExpected.pad};
-  VECTOR result{0, 0, 0, kExpected.pad};
-  constexpr std::array kExpectedValues{kExpected.vx, kExpected.vy, kExpected.vz,
-                                       kExpected.pad};
-  constexpr std::array kWideExpectedValues{kWideExpected.vx, kWideExpected.vy,
-                                           kWideExpected.vz, kWideExpected.pad};
-  CHECK(VS::Core::Gte::ApplyMatrix(&matrix, &narrow, &result) == &result);
-  const std::array values{result.vx, result.vy, result.vz, result.pad};
-  CHECK(values == kExpectedValues);
-  CHECK(ApplyMatrixLV(&matrix, &wide, &wide) == &wide);
-  const std::array wide_values{wide.vx, wide.vy, wide.vz, wide.pad};
-  CHECK(wide_values == kWideExpectedValues);
+  constexpr std::int16_t kInputX = -7;
+  constexpr Core::Math::Vec3 kExpected{-6, 10, 10};
+  Core::Math::Mat3 rotation{};
+  rotation.m[0][0] = kFixedOne;
+  rotation.m[0][1] = kFixedHalf;
+  rotation.m[1][0] = -kFixedOne;
+  rotation.m[1][2] = kFixedQuarter;
+  rotation.m[2][1] = -kFixedHalf;
+  rotation.m[2][2] = kFixedOne;
+  const Core::Math::Transform3 rotate_only{rotation, {}};
+  // Negative products floor, and a short input is the signed halfword V0
+  // holds, so its high bits drop; the wide input keeps the same result.
+  CHECK(Core::Math::RotateTranslate(rotate_only, {kInputX, 3, 12}) ==
+        kExpected);
+  CHECK(Core::Math::RotateTranslate(rotate_only, {0x10000 + kInputX, 3, 12}) ==
+        kExpected);
+  CHECK(Core::Math::ApplyMatrixLong(rotation, {kInputX, 3, 12}) == kExpected);
+  // Inputs and results are values, so a caller may store the result over
+  // its input.
+  Core::Math::Vec3 in_place{kInputX, 3, 12};
+  in_place = Core::Math::ApplyMatrixLong(rotation, in_place);
+  CHECK(in_place == kExpected);
 }
 
-TEST_CASE("ApplyRotMatrix saturates IR outputs while ApplyMatrix retains MACs",
+TEST_CASE("RTV0TR saturates the IR outputs while the MACs keep the product",
           "[core][math][gte]") {
-  struct ResetGte {
-    ~ResetGte() { VS::Core::Gte::Reset(); }
-  } reset;
-  MATRIX matrix{{{4096, 4096, 0}, {-4096, -4096, 0}, {0, 0, 4096}}, {0, 0, 0}};
-  SVECTOR input{32767, 32767, 0, 91};
-  VECTOR rotated{0, 0, 0, 73};
-  VECTOR applied{0, 0, 0, 53};
-
-  SetRotMatrix(&matrix);
-  CHECK(VS::Core::Gte::ApplyRotMatrix(&input, &rotated) == &rotated);
-  const std::array<VS::Core::Gte::Word, 3> rotated_values{
-      rotated.vx, rotated.vy, rotated.vz};
-  constexpr std::array<VS::Core::Gte::Word, 3> kExpectedRotated{32767, -32768,
-                                                                0};
-  CHECK(rotated_values == kExpectedRotated);
-  CHECK(rotated.pad == 73);
-  CHECK(VS::Core::Gte::ApplyMatrix(&matrix, &input, &applied) == &applied);
-  const std::array<VS::Core::Gte::Word, 3> applied_values{
-      applied.vx, applied.vy, applied.vz};
-  constexpr std::array<VS::Core::Gte::Word, 3> kExpectedApplied{65534, -65534,
-                                                                0};
-  CHECK(applied_values == kExpectedApplied);
-  CHECK(applied.pad == 53);
+  const Core::Math::Transform3 transform{
+      Core::Math::Mat3{{{{4096, 4096, 0}, {-4096, -4096, 0}, {0, 0, 4096}}}},
+      {}};
+  const Core::Math::RotatedVertex vertex =
+      Core::Math::RotateTranslateVertex(transform, {32767, 32767, 0});
+  CHECK(vertex.ir == std::array<std::int16_t, 3>{32767, -32768, 0});
+  CHECK(vertex.mac == Core::Math::Vec3{65534, -65534, 0});
+  // IR1 and IR2 saturation (bits 24 and 23) with the error summary bit.
+  CHECK(vertex.flag == 0x81800000u);
 }
 
 TEST_CASE("Shuffle RNG preserves 32-bit product wrap at range boundaries",

@@ -4,12 +4,11 @@
 #include <cstdint>
 
 #include "Boot/SessionLive.hpp"
-#include "Content/CdDriveLive.hpp"
+#include "Content/DiscImage.hpp"
 #include "Content/DiscLayout.hpp"
 #include "Content/DiscQueue.hpp"
 #include "Content/OverlayWorkspaceLive.hpp"
 #include "Core/Log.hpp"
-#include "Core/Overlays.hpp"
 #include "Effects/ScreenDistortion/RadialWarpLive.hpp"
 #include "Effects/ScreenDistortion/ScreenOverlayLifetime.hpp"
 #include "Effects/ScreenDistortion/ScreenOverlays.hpp"
@@ -115,44 +114,38 @@ void DrawLiveVignette() {
 }
 
 namespace {
+Content::DiscImage& ScreenOverlayImage() {
+  static Content::DiscImage image;
+  return image;
+}
+
 class LiveScreenOverlayLoader final : public ScreenOverlayLoader {
  public:
   void AcquireWorkspace(int owner_tag) override {
     static_cast<void>(Content::AcquireLiveOverlayWorkspace(owner_tag));
   }
   void ReleaseWorkspace(int owner_tag) override {
+    ScreenOverlayImage().Reset();
     static_cast<void>(Content::ReleaseLiveOverlayWorkspace(owner_tag));
   }
   VS::Content::DiscQueueSlot* AllocateOverlayRead() override {
-    const VS::Content::DiscFile file = OverlayFile();
-    return Content::AllocateLiveDiscRequest(&file);
+    const auto file = Locate("GIM/SCREFF2.PRG");
+    return ScreenOverlayImage().Allocate(
+        {.sector = file.lba, .bytes = file.size});
   }
   void EnqueueOverlayRead(VS::Content::DiscQueueSlot* read) override {
-    Content::EnqueueLiveDiscRequest(read, VS::Core::kOverlaySlots[1]);
+    static_cast<void>(ScreenOverlayImage().Enqueue(read));
   }
   VS::Content::DiscQueueSlot* CompleteRefusedOverlayRead() override {
-    const VS::Content::DiscFile file = OverlayFile();
-    return Content::CompleteLiveRefusedDiscRequest(&file,
-                                                   VS::Core::kOverlaySlots[1]);
+    return ScreenOverlayImage().CompleteRefused();
   }
   bool OverlayReadLoaded(const VS::Content::DiscQueueSlot* read) override {
-    if (read == nullptr) {
-      VS::Core::LogError("effects",
-                         "screen overlay load poll: no read request");
-      return false;
-    }
-    return read->state == VS::Content::DiscRequestState::kLoaded;
+    return ScreenOverlayImage().Loaded(read);
   }
   void ReleaseOverlayRead(VS::Content::DiscQueueSlot* read) override {
-    Content::ReleaseLiveDiscRequest(read);
+    static_cast<void>(ScreenOverlayImage().ReleaseRead(read));
   }
   void WaitForOverlayReady() override { Boot::WaitForOverlayReadyLive(); }
-
- private:
-  static VS::Content::DiscFile OverlayFile() {
-    return {.lba = Locate("GIM/SCREFF2.PRG").lba,
-            .size = Locate("GIM/SCREFF2.PRG").size};
-  }
 };
 
 class LiveScreenOverlayPainter final : public ScreenOverlayPainter {
@@ -204,6 +197,7 @@ void UpdateLiveLifetime(Update update) {
 }  // namespace
 
 void ResetLiveScreenOverlay() {
+  ScreenOverlayImage().Reset();
   UpdateLiveLifetime(
       [](ScreenOverlayLifetime& lifetime) { ResetScreenOverlay(lifetime); });
 }

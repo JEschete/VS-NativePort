@@ -16,7 +16,6 @@
 #include <optional>
 #include <span>
 
-#include "Boot/GameLoop.hpp"
 #include "Boot/SessionLive.hpp"
 #include "Core/Diagnostics.hpp"
 #include "Input/Controller.hpp"
@@ -325,7 +324,7 @@ ControllerFrame PollLiveControllers() {
   DeviceSettings device = LiveDeviceSettings();
   const ControllerFrameOptions options{
       .tick_speed = static_cast<std::uint32_t>(VS::State::tickSpeed),
-      .soft_reset_enabled = VS::Boot::isSoftResetEnabled != 0,
+      .soft_reset_enabled = VS::Boot::LiveSessionState().soft_reset.enabled,
   };
   LivePadHost host;
   const ControllerFrame frame = UpdateControllers(state, device, host, options);

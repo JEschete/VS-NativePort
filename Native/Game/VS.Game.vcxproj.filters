@@ -591,6 +591,9 @@
     <ClCompile Include="src\Battle\Ai\ActorStateHelpers.cpp">
       <Filter>src\Battle\Ai</Filter>
     </ClCompile>
+    <ClCompile Include="src\Battle\Ai\ActorStateStore.cpp">
+      <Filter>src\Battle\Ai</Filter>
+    </ClCompile>
     <ClInclude Include="src\Battle\Ai\AiState.hpp">
       <Filter>src\Battle\Ai</Filter>
     </ClInclude>
@@ -750,6 +753,9 @@
     <ClInclude Include="src\Battle\Ai\RoomState.hpp">
       <Filter>src\Battle\Ai</Filter>
     </ClInclude>
+    <ClCompile Include="src\Battle\Ai\SceneStateStore.cpp">
+      <Filter>src\Battle\Ai</Filter>
+    </ClCompile>
     <ClCompile Include="src\Battle\Ai\SpecialTerrain.cpp">
       <Filter>src\Battle\Ai</Filter>
     </ClCompile>
@@ -924,6 +930,9 @@
     <ClCompile Include="src\Battle\LearningLive.cpp">
       <Filter>src\Battle</Filter>
     </ClCompile>
+    <ClCompile Include="src\Battle\ResolutionContext.cpp">
+      <Filter>src\Battle</Filter>
+    </ClCompile>
     <ClCompile Include="src\Battle\RewardFlow.cpp">
       <Filter>src\Battle</Filter>
     </ClCompile>
@@ -1062,12 +1071,6 @@
     <ClCompile Include="src\Boot\GameApp.cpp">
       <Filter>src\Boot</Filter>
     </ClCompile>
-    <ClCompile Include="src\Boot\GameLoop.cpp">
-      <Filter>src\Boot</Filter>
-    </ClCompile>
-    <ClInclude Include="src\Boot\GameLoop.hpp">
-      <Filter>src\Boot</Filter>
-    </ClInclude>
     <ClCompile Include="src\Boot\GameplayLoop.cpp">
       <Filter>src\Boot</Filter>
     </ClCompile>
@@ -1161,9 +1164,6 @@
     <ClCompile Include="src\Effects\EffectResourcesLive.cpp">
       <Filter>src\Effects</Filter>
     </ClCompile>
-    <ClInclude Include="src\Effects\EffectResourcesLiveState.hpp">
-      <Filter>src\Effects</Filter>
-    </ClInclude>
     <ClCompile Include="src\Effects\EffectRuntime.cpp">
       <Filter>src\Effects</Filter>
     </ClCompile>
@@ -2100,6 +2100,12 @@
     <ClCompile Include="src\Field\EncounterCatalog.cpp">
       <Filter>src\Field</Filter>
     </ClCompile>
+    <ClCompile Include="src\Field\EncounterCatalogCache.cpp">
+      <Filter>src\Field</Filter>
+    </ClCompile>
+    <ClInclude Include="src\Field\EncounterCatalogCache.hpp">
+      <Filter>src\Field</Filter>
+    </ClInclude>
     <ClInclude Include="src\Field\EncounterSpawnProfile.hpp">
       <Filter>src\Field</Filter>
     </ClInclude>
@@ -3132,9 +3138,6 @@
     <ClCompile Include="src\Title\TitleMenuLive.cpp">
       <Filter>src\Title</Filter>
     </ClCompile>
-    <ClInclude Include="src\Title\TitleMenuLiveState.hpp">
-      <Filter>src\Title</Filter>
-    </ClInclude>
     <ClInclude Include="include\Actors\ActorCommands.hpp">
       <Filter>include\Actors</Filter>
     </ClInclude>
@@ -3408,6 +3411,9 @@
     <ClInclude Include="include\Battle\Ai\ActorSettingsLive.hpp">
       <Filter>include\Battle\Ai</Filter>
     </ClInclude>
+    <ClInclude Include="include\Battle\Ai\ActorStateStore.hpp">
+      <Filter>include\Battle\Ai</Filter>
+    </ClInclude>
     <ClInclude Include="include\Battle\Ai\AreaRoute.hpp">
       <Filter>include\Battle\Ai</Filter>
     </ClInclude>
@@ -3517,6 +3523,9 @@
       <Filter>include\Battle\Ai</Filter>
     </ClInclude>
     <ClInclude Include="include\Battle\Ai\RoomAiMapLive.hpp">
+      <Filter>include\Battle\Ai</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Battle\Ai\SceneStateStore.hpp">
       <Filter>include\Battle\Ai</Filter>
     </ClInclude>
     <ClInclude Include="include\Battle\Ai\SpecialTerrain.hpp">
@@ -3655,6 +3664,9 @@
       <Filter>include\Battle</Filter>
     </ClInclude>
     <ClInclude Include="include\Battle\LearningLive.hpp">
+      <Filter>include\Battle</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Battle\ResolutionContext.hpp">
       <Filter>include\Battle</Filter>
     </ClInclude>
     <ClInclude Include="include\Battle\RewardFlow.hpp">

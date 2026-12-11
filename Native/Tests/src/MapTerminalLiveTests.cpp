@@ -26,7 +26,8 @@
 #include "Content/DiscQueue.hpp"
 #include "Content/DiscReaderLive.hpp"
 #include "Content/RoomGameplay.hpp"
-#include "Core/Gte.hpp"
+#include "Core/Math/Matrix.hpp"
+#include "Core/Math/Records.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Event/ScriptVmLiveState.hpp"
 #include "Field/BackgroundLive.hpp"
@@ -56,23 +57,21 @@
 #include "Menu/MenuSessionRestore.hpp"
 #include "Menu/OverlayLoadFixture.hpp"
 #include "Menu/TextBoxStateLive.hpp"
+#include "Render/DepthCueLive.hpp"
 #include "Render/PageSpace.hpp"
 #include "Render/RoomDrawLive.hpp"
 #include "Save/MenuAssetsLive.hpp"
 #include "State/Progress.hpp"
 #include "State/StateFlags.hpp"
+#include "TestSupport/LiveProjection.hpp"
 #include "TestSupport/RoomInstances.hpp"
 
 using VS::Content::disc::Locate;
 using VS::Content::disc::LocateAs;
 
-using VS::Core::Gte::LoadV0;
-using VS::Core::Gte::Rtv0Tr;
-using VS::Core::Gte::SetGeomOffset;
-using VS::Core::Gte::SetGeomScreen;
-using VS::Core::Gte::StoreLvnl;
-using VS::Core::Gte::SVECTOR;
-using VS::Core::Gte::VECTOR;
+using VS::Core::Math::MATRIX;
+using VS::test_support::SetProjectionDistance;
+using VS::test_support::SetScreenOffset;
 
 using VS::Legacy::ClearOTagR;
 using VS::Legacy::nextPrim;
@@ -200,9 +199,8 @@ struct LiveWorld {
     sound_offsets.fill(std::numeric_limits<std::uint32_t>::max());
     std::ranges::fill(VS::State::stateFlags.map_paling, 0);
     std::ranges::fill(VS::Menu::textBoxes, VS::Menu::TextBoxState{});
-    VS::Core::Gte::Reset();
-    SetGeomScreen(256);
-    SetGeomOffset(160, 112);
+    SetProjectionDistance(256);
+    SetScreenOffset(160, 112);
     VS::Render::frameBuf = 0;
     for (int buffer = 0; buffer < 2; ++buffer) {
       VS::Render::legacyPrimitiveBuffers[buffer] = primitives.data() + 1;
@@ -230,7 +228,6 @@ struct LiveWorld {
     framework::ResetLiveMainMenuStatics();
     content::ResetLiveDiscDrive();
     content::InitializeLiveDiscQueue();
-    VS::Core::Gte::Reset();
   }
 
   void ResetFrame() {
@@ -624,24 +621,29 @@ VS::Content::DiscQueueSlot* RecycleRequest(VS::Content::DiscQueueSlot* request,
   return replacement;
 }
 
-std::array<std::int32_t, 3> TransformOrigin() {
-  const SVECTOR origin{};
-  VECTOR translated{};
-  LoadV0(&origin);
-  Rtv0Tr();
-  StoreLvnl(&translated);
-  return {translated.vx, translated.vy, translated.vz};
+MATRIX FieldView() {
+  MATRIX view{};
+  for (int axis = 0; axis < 3; ++axis) {
+    view.m[axis][axis] = 4096;
+  }
+  view.t[0] = 77;
+  view.t[1] = 88;
+  view.t[2] = 99;
+  return view;
 }
 
 void SetFieldView() {
-  VS::Render::FrameScratchpad().view_matrix = {};
-  for (int axis = 0; axis < 3; ++axis) {
-    VS::Render::FrameScratchpad().view_matrix.m[axis][axis] = 4096;
+  VS::Render::FrameScratchpad().view_matrix = FieldView();
+  SetScreenOffset(171, 93);
+}
+
+void CheckFieldViewKept() {
+  const MATRIX expected = FieldView();
+  const MATRIX& view = VS::Render::FrameScratchpad().view_matrix;
+  for (std::size_t axis = 0; axis < std::size(expected.m); ++axis) {
+    CHECK(std::ranges::equal(view.m[axis], expected.m[axis]));
   }
-  VS::Render::FrameScratchpad().view_matrix.t[0] = 77;
-  VS::Render::FrameScratchpad().view_matrix.t[1] = 88;
-  VS::Render::FrameScratchpad().view_matrix.t[2] = 99;
-  SetGeomOffset(171, 93);
+  CHECK(std::ranges::equal(view.t, expected.t));
 }
 
 std::array<std::uint8_t, 30> OriginalPalingCaption() {
@@ -778,7 +780,8 @@ TEST_CASE(
   }
   CHECK(std::ranges::equal(frame_view.t,
                            VS::Render::FrameScratchpad().view_matrix.t));
-  CHECK(TransformOrigin() == std::array{0, 0, 768});
+  CHECK(map::AreaMap().camera_transform.translation ==
+        VS::Core::Math::Vec3{.x = 0, .y = 0, .z = 768});
   const auto offset = VS::Render::GetLiveProjectionScreenOffset();
   CHECK(std::pair<int, int>{offset.x, offset.y} == std::pair{160, 112});
 }
@@ -864,8 +867,38 @@ TEST_CASE("Owned F04149 screen releases capture and transition resources",
   CompleteOwnedScreen(world, instance);
   const auto projection = VS::Render::GetLiveProjectionScreenOffset();
   CHECK(std::pair<int, int>{projection.x, projection.y} == std::pair{171, 93});
-  CHECK(TransformOrigin() == std::array{77, 88, 99});
+  CheckFieldViewKept();
   CHECK(memory::GameHeap().Empty());
+}
+
+TEST_CASE("Owned Map keeps its camera view out of the registers",
+          "[map-terminal-integration][map-terminal-framework][map-camera]") {
+  LiveWorld world(true);
+  SetFieldView();
+  map::MapScreenInstance instance;
+  REQUIRE(StartOwnedScreen(world, instance));
+  UpdateOwnedMenuFrame(world, instance);
+  const auto expected_camera = map::ApplyCamera(
+      instance.menu.view.camera_angles, instance.menu.view.camera_distance,
+      instance.menu.view.camera_position);
+  CHECK(instance.menu.view.camera_transform == expected_camera.transform);
+  CheckFieldViewKept();
+  CompleteOwnedScreen(world, instance);
+}
+
+TEST_CASE("Owned Map loading and menu frames set the frame far colour black",
+          "[map-terminal-integration][map-terminal-framework][fog][F04150]"
+          "[F04151]") {
+  LiveWorld world(true);
+  SetFieldView();
+  map::MapScreenInstance instance;
+  VS::Render::SetLiveFarColor(24, 192, 96);
+  REQUIRE(StartOwnedScreen(world, instance));
+  CHECK(VS::Render::LiveFarColor() == VS::Render::FarColor{});
+  VS::Render::SetLiveFarColor(24, 192, 96);
+  UpdateOwnedMenuFrame(world, instance);
+  CHECK(VS::Render::LiveFarColor() == VS::Render::FarColor{});
+  CompleteOwnedScreen(world, instance);
 }
 
 TEST_CASE("Owned Map controls keep slide offsets on each screen view",
@@ -1026,11 +1059,11 @@ TEST_CASE(
   std::uint8_t step = 3;
   REQUIRE(map::LiveUpdateScreen(&step) == 0);
   REQUIRE(world.ReachInput(step));
-  SetGeomOffset(17, 19);
+  SetScreenOffset(17, 19);
   framework::EndProgramState(framework::MenuProgram::kMenu5);
   const auto projection = VS::Render::GetLiveProjectionScreenOffset();
   CHECK(std::pair<int, int>{projection.x, projection.y} == std::pair{171, 93});
-  CHECK(TransformOrigin() == std::array{77, 88, 99});
+  CheckFieldViewKept();
   CheckRestoredDisplay();
   CHECK(map::LiveMapScreenState() == map::MapScreenState{});
   CHECK(memory::GameHeap().Empty());
@@ -1222,7 +1255,8 @@ TEST_CASE("Original map drawing entries execute the native frame and camera",
   map::AreaMap().camera_angles = {0, 1024, 0, 0};
   map::AreaMap().camera_distance = 768;
   MapModuleEntry(0x80104384, &map::LiveApplyCamera)();
-  CHECK(TransformOrigin() == std::array{0, 0, 768});
+  CHECK(map::AreaMap().camera_transform.translation ==
+        VS::Core::Math::Vec3{.x = 0, .y = 0, .z = 768});
 }
 
 TEST_CASE("Original map controller entries consume native loading and input",
@@ -1289,6 +1323,44 @@ TEST_CASE("Owned Map room drawing uses its screen geometry offsets",
   REQUIRE_FALSE(first.empty());
   CHECK(same_view == first);
   CHECK(moved_view != first);
+  CompleteOwnedScreen(world, screen);
+}
+
+TEST_CASE("Owned Map rooms project through the screen camera, not registers",
+          "[map-terminal-integration][map-terminal-framework]"
+          "[map-drawing-live][map-camera]") {
+  LiveWorld world(true);
+  map::MapScreenInstance screen;
+  REQUIRE(StartOwnedScreen(world, screen));
+  auto* const scene = static_cast<VS::Field::MapScene*>(screen.scene_buffer);
+  REQUIRE(scene != nullptr);
+  map::LiveMarkAllRoomsVisited(static_cast<int*>(screen.scene_buffer));
+  const auto draw = [&](const map::SceneMapView& view) {
+    world.ResetFrame();
+    auto* const legacy_scene_buffer = VS::Battle::sceneBuffer;
+    std::array<std::byte, 8> unrelated_scene{};
+    VS::Battle::sceneBuffer = unrelated_scene.data();
+    map::LiveDrawVisitedRoomsOwned(scene, view);
+    VS::Battle::sceneBuffer = legacy_scene_buffer;
+    const auto* const begin = world.primitives.data() + 1;
+    const auto* const end = static_cast<const std::uint32_t*>(
+        VS::Render::FrameScratchpad().primitive_cursor);
+    return std::vector<std::uint32_t>(begin, end);
+  };
+
+  const auto view = screen.menu.view;
+  const auto first = draw(view);
+  auto& unrelated = VS::Render::FrameScratchpad().view_matrix.t;
+  unrelated[0] = 300;
+  unrelated[1] = 200;
+  unrelated[2] = 2000;
+  const auto loaded_elsewhere = draw(view);
+  auto farther = view;
+  farther.camera_transform.translation.z += 256;
+  const auto farther_view = draw(farther);
+  REQUIRE_FALSE(first.empty());
+  CHECK(loaded_elsewhere == first);
+  CHECK(farther_view != first);
   CompleteOwnedScreen(world, screen);
 }
 
@@ -1537,7 +1609,7 @@ TEST_CASE("Actual heap replacement drains a visible map and its pending swap",
   CHECK(VS::Battle::hudHidden == 0);
   const auto projection = VS::Render::GetLiveProjectionScreenOffset();
   CHECK(std::pair<int, int>{projection.x, projection.y} == std::pair{171, 93});
-  CHECK(TransformOrigin() == std::array{77, 88, 99});
+  CheckFieldViewKept();
 }
 
 TEST_CASE(
@@ -1600,5 +1672,5 @@ TEST_CASE("Normal map exit leaves the stored view for the next field draw",
   REQUIRE((world.room && world.room->Room().geometry.groups.empty()));
   world.ResetFrame();
   VS::Field::LiveDrawRoomGeometry();
-  CHECK(TransformOrigin() == std::array{77, 88, 99});
+  CheckFieldViewKept();
 }

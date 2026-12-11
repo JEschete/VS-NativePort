@@ -172,7 +172,7 @@ actor and room:
   records; guarded tests cover AI storage and pointer round trips. This is not a generic ABI or bounds proof.
   Allocate the full canonical AI state, never `sizeof` its partial creation view. `layout_check.py` separates
   these explicitly rebased runtime records from fixed file layouts. The AI-state table has 16 slots (the
-  next symbol is `tileFlagMap`, not `roomAiState`); generator fixups must reach extern-only globals too.
+  next original symbol is `tileFlagMap`); generator fixups must reach extern-only globals too.
 - **Native record strides.** Effect timelines allocate `sizeof(header) + count * sizeof(track)` and index their
   `tracks` array. The PS1 stride was 16 bytes; native tracks are 24. A two-track regression catches
   incorrect playback strides; allocation is also exercised by the attract run.

@@ -27,7 +27,9 @@
 #include "Battle/StatusLifecycleLive.hpp"
 #include "Content/ActorAssetsLive.hpp"
 #include "Core/Diagnostics.hpp"
-#include "Core/Gte.hpp"
+#include "Core/Math/MatrixLive.hpp"
+#include "Core/Math/Projection.hpp"
+#include "Core/Math/Records.hpp"
 #include "Event/Actors.hpp"
 #include "Event/ScriptActorCommands.hpp"
 #include "Event/ScriptActorOpcodes.hpp"
@@ -38,14 +40,12 @@
 #include "Items/InventoryLive.hpp"
 #include "Items/LootLive.hpp"
 #include "Legacy/Psx.hpp"
+#include "Render/FrameProjection.hpp"
 #include "Render/Palette.hpp"
 #include "State/ScriptFlagsLive.hpp"
 
-using VS::Core::Gte::MATRIX;
-using VS::Core::Gte::RotTransPers;
-using VS::Core::Gte::SetRotMatrix;
-using VS::Core::Gte::SetTransMatrix;
-using VS::Core::Gte::SVECTOR;
+using VS::Core::Math::MATRIX;
+using VS::Core::Math::SVECTOR;
 
 namespace {
 namespace event = VS::Event;
@@ -58,8 +58,6 @@ static_assert(sizeof(VS::Render::ColorCode) == sizeof(VS::Render::ColorCode));
 
 // The tagged bone the dialog anchor projects through.
 constexpr int kDialogAnchorTag = 1;
-constexpr unsigned kHalfBits = 16;
-constexpr std::uint32_t kLowHalf = 0xFFFF;
 
 void Require(bool valid, const char* message) {
   if (!valid) {
@@ -378,19 +376,15 @@ class LiveScriptActorHost final : public event::ScriptActorHost {
       VS::Core::Warnf("event", "Actor %d has no dialog anchor bone", actor);
       return {.anchor = anchor};
     }
-    SetRotMatrix(&bone);
-    SetTransMatrix(&bone);
     SVECTOR point = VS::Actors::LiveSvector(anchor);
-    VS::Core::Gte::Word screen = 0;
-    VS::Core::Gte::Word depth = 0;
-    VS::Core::Gte::Word flags = 0;
-    RotTransPers(&point, &screen, &depth, &flags);
+    const auto projected = VS::Core::Math::ProjectVertex(
+        VS::Core::Math::TransformOf(bone), VS::Render::LiveFrameProjection(),
+        VS::Core::Math::PositionOf(point));
     VS::Actors::ProjectLiveActorTaggedBone(actor, kDialogAnchorTag, &point,
                                            static_cast<int>(bone_length));
-    const auto word = static_cast<std::uint32_t>(screen);
     return {.anchor = VS::Actors::LiveMotionVector(point),
-            .screen_x = static_cast<std::int16_t>(word & kLowHalf),
-            .screen_y = static_cast<std::int16_t>(word >> kHalfBits)};
+            .screen_x = projected.screen_x,
+            .screen_y = projected.screen_y};
   }
 };
 

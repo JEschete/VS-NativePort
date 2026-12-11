@@ -8,9 +8,9 @@
 namespace VS::Actors {
 struct ActorRecord;
 }
-namespace VS::Core::Gte {
+namespace VS::Core::Math {
 struct SVECTOR;
-}  // namespace VS::Core::Gte
+}  // namespace VS::Core::Math
 
 // Binding from the movement scripts' actor table and request arguments to the
 // typed motion requests. Each entry aborts with a diagnostic on an actor id
@@ -25,10 +25,10 @@ void BeginLiveNavigationJump(int actor_id, int* target, int speed, int facing);
 void BeginLiveTeleport(int actor_id, int* target, int facing);
 void BeginLiveTileTravel(int actor_id, int* target, int facing);
 void BeginLiveTimedTravel(int actor_id, int* target, int facing);
-void QueueLiveGroundOffset(int actor_id, VS::Core::Gte::SVECTOR* step);
-void QueueLiveMovementVector(int actor_id, VS::Core::Gte::SVECTOR* step,
+void QueueLiveGroundOffset(int actor_id, VS::Core::Math::SVECTOR* step);
+void QueueLiveMovementVector(int actor_id, VS::Core::Math::SVECTOR* step,
                              int facing);
-void QueueLiveFlightMovement(int actor_id, VS::Core::Gte::SVECTOR* step,
+void QueueLiveFlightMovement(int actor_id, VS::Core::Math::SVECTOR* step,
                              int speed, int facing);
 // Typed entries for hand callers; they check only the actor.
 void BeginLiveTileJump(int actor_id, PackedTile target, int speed, int facing);

@@ -24,9 +24,7 @@ std::array<WordPair, kStepHeightCount> stepHeights;
 // (ModuleData.cpp)
 std::array<std::uint8_t, kFacingDelayScaleCount> facingDelayScales;
 // decomp: D_800F5878 (D_800F5878@BATTLE/BATTLE.PRG)
-std::array<VS::Battle::Ai::ActorAiState*, kActorAiStateSlots> actorAiStates;
 // decomp: D_800F58BC (D_800F58BC@BATTLE/BATTLE.PRG)
-VS::Battle::Ai::RoomAiState* roomAiState;
 // decomp: D_800F590C (D_800F590C@BATTLE/BATTLE.PRG)
 std::int32_t attributeActorMask;
 // decomp: D_80069C08 (D_80069C08@BATTLE/BATTLE.PRG)

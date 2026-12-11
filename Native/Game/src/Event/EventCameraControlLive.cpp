@@ -18,7 +18,7 @@
 #include "Field/CameraLive.hpp"
 #include "State/ScriptFlagsLive.hpp"
 
-using VS::Core::Gte::VECTOR;
+using VS::Core::Math::VECTOR;
 
 namespace VS::Event {
 namespace {

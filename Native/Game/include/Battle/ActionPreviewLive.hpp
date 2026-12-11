@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Battle/ActionPreview.hpp"
-#include "Core/Gte.hpp"
+#include "Core/Math/Records.hpp"
 
 namespace VS::Field {
 struct SegmentHit;
@@ -39,12 +39,12 @@ int PreviewLiveActionAgainstLimb(const VS::Battle::Ai::FrameContext& frame,
                                  int action, int source, int target, int limb,
                                  void* result);
 int PreviewLiveActionAgainstActor(int action, int source, int target, int limb,
-                                  VS::Core::Gte::SVECTOR* source_position,
-                                  VS::Core::Gte::SVECTOR* target_position,
+                                  VS::Core::Math::SVECTOR* source_position,
+                                  VS::Core::Math::SVECTOR* target_position,
                                   VS::Battle::ActionRequestRecord* result);
 int PreviewLiveActionAgainstActor(const VS::Battle::Ai::FrameContext& frame,
                                   int action, int source, int target, int limb,
-                                  VS::Core::Gte::SVECTOR* source_position,
-                                  VS::Core::Gte::SVECTOR* target_position,
+                                  VS::Core::Math::SVECTOR* source_position,
+                                  VS::Core::Math::SVECTOR* target_position,
                                   VS::Battle::ActionRequestRecord* result);
 }  // namespace VS::Battle

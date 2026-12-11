@@ -33,10 +33,10 @@ struct ParticleOffset {
                          const ParticleOffset&) = default;
 };
 
-// Emitter scratch flag 18: turn spawn offsets by the GTE rotation.
+// Emitter scratch flag 18: turn spawn offsets by the emitter's rotation.
 inline constexpr std::uint32_t kParticleRotateSpawnOffset = 0x40000;
 
-// The GTE rotation the emitter loaded.
+// The rotation the emitter turns spawn offsets by.
 class ParticleRotation {
  public:
   virtual ~ParticleRotation() = default;
@@ -48,6 +48,18 @@ class ParticleRotation {
   ParticleRotation& operator=(const ParticleRotation&) = default;
   ParticleRotation(ParticleRotation&&) = default;
   ParticleRotation& operator=(ParticleRotation&&) = default;
+};
+
+// ApplyRotMatrix (func_80041508) with `matrix`: the offset turned by it, each
+// component saturated to a signed halfword as the GTE's IRs are.
+class MatrixParticleRotation final : public ParticleRotation {
+ public:
+  explicit MatrixParticleRotation(const Core::Math::Mat3& matrix) noexcept
+      : matrix_(matrix) {}
+  [[nodiscard]] Core::Math::Vec3 Rotate(ParticleOffset offset) override;
+
+ private:
+  Core::Math::Mat3 matrix_;
 };
 
 // Where func_800D2A38 places a particle: the aim point it leaves in the

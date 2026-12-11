@@ -32,7 +32,7 @@
 #include "Render/SpritesLive.hpp"
 #include "Render/UiPrimitives.hpp"
 
-using VS::Core::Gte::MATRIX;
+using VS::Core::Math::MATRIX;
 
 // NOLINTNEXTLINE(readability-identifier-naming): the catalog's component.
 namespace VS::Menu::Status::terminal_live {

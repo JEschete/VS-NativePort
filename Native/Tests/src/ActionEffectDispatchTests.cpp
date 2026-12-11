@@ -282,6 +282,7 @@ struct LiveFixture {
 };
 TEST_CASE("F00506 live injuries use low HP only and the actual status queue",
           "[resource-dispatch][F00506]") {
+  battle::ResolutionContext resolution{};
   LiveFixture fixture;
   fixture.stats.mobility_limb0 = 4;
   fixture.stats.mobility_limb1 = 5;
@@ -290,22 +291,24 @@ TEST_CASE("F00506 live injuries use low HP only and the actual status queue",
   fixture.hit.target.target_actor = 41;
   fixture.hit.hp_effect = 2;
   for (auto& limb : fixture.hit.limbs) limb.effects.armor_dp_change = -1;
-  battle::DeriveLiveLimbInjuryStatuses(&fixture.hit);
+  battle::DeriveLiveLimbInjuryStatuses(&fixture.hit, resolution);
   CHECK(fixture.hit.remove_statuses == 0x10);
   CHECK(fixture.stats.statuses == 0);
   fixture.stats.statuses = 0x10;
   fixture.stats.limbs[5].hp = 2;
-  battle::DeriveLiveLimbInjuryStatuses(&fixture.hit);
+  battle::DeriveLiveLimbInjuryStatuses(&fixture.hit, resolution);
   CHECK(fixture.hit.inflict_statuses == 0x10);
 }
 TEST_CASE("F00507 live exemption ignores genuinely unused action and source",
           "[resource-dispatch][F00507]") {
+  VS::Battle::ResolutionContext resolution{};
   LiveFixture fixture;
   fixture.stats.actor_id = 128;
   fixture.hit.target.target_actor = 41;
   fixture.hit.target.hp = 32767;
   fixture.hit.hp_effect = 3;
-  battle::ApplyLiveActionHitEffect(nullptr, nullptr, &fixture.hit, 0, -1);
+  battle::ApplyLiveActionHitEffect(nullptr, nullptr, &fixture.hit, 0, -1,
+                                   resolution);
   CHECK(fixture.hit.target.hp == -31770);
   CHECK(fixture.hit.hp_effect == 1);
 }

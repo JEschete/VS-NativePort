@@ -18,6 +18,7 @@
 #include "Battle/Actor.hpp"
 #include "Battle/Ai/ActorCleanupLive.hpp"
 #include "Battle/Ai/ActorState.hpp"
+#include "Battle/Ai/ActorStateStore.hpp"
 #include "Battle/Ai/AiViews.hpp"
 #include "Battle/Ai/DecisionPrimitivesLive.hpp"
 #include "Battle/Ai/DecisionsLive.hpp"
@@ -28,6 +29,7 @@
 #include "Battle/Ai/MovementBehaviorLive.hpp"
 #include "Battle/Ai/OrbitingBoss.hpp"
 #include "Battle/Ai/Perception.hpp"
+#include "Battle/Ai/SceneStateStore.hpp"
 #include "Battle/CombatActionLive.hpp"
 #include "Battle/Damage.hpp"
 #include "Core/Diagnostics.hpp"
@@ -38,8 +40,19 @@ using VS::Battle::ActionRequestRecord;
 
 namespace VS::Battle::Ai {
 namespace {
-static_assert(std::size(VS::Battle::Ai::actorAiStates) == kRelationActorSlots);
+static_assert(Actors::kSpawnActorSlots == kRelationActorSlots);
 constexpr unsigned kPreservedRelationFlag = 8;
+
+void RequireSlot(int actor) {
+  Require(actor >= 0 && actor < kRelationActorSlots,
+          "AI reactions require an actor inside the AI slots");
+}
+
+ActorAiState* FindState(const ActorStateStore& states, int actor) {
+  RequireSlot(actor);
+  return states.Find(
+      Actors::LiveActorIdentityAt(static_cast<std::size_t>(actor)));
+}
 
 // The room actor IDs in battle actor list order.
 class RoomActorList {
@@ -64,15 +77,16 @@ class RoomActorList {
   std::size_t count_ = 0;
 };
 
-VS::Battle::Ai::ActorAiState& TableState(int actor) {
-  VS::Battle::Ai::ActorAiState* state =
-      VS::Battle::Ai::actorAiStates[static_cast<std::size_t>(actor)];
+ActorAiState& TableState(const ActorStateStore& states, int actor) {
+  ActorAiState* state = FindState(states, actor);
   Require(state != nullptr, "AI relations require every room actor's state");
   return *state;
 }
 
 class LiveRelationTable final : public ActorRelationTable {
  public:
+  explicit LiveRelationTable(const ActorStateStore& states) : states_(states) {}
+
   [[nodiscard]] std::span<const std::uint8_t> RoomActors() const override {
     return actors_.Ids();
   }
@@ -87,31 +101,34 @@ class LiveRelationTable final : public ActorRelationTable {
   }
 
  private:
-  [[nodiscard]] static VS::Battle::Ai::ActorAiState& State(int actor) {
-    return TableState(actor);
+  [[nodiscard]] ActorAiState& State(int actor) const {
+    return TableState(states_, actor);
   }
 
+  const ActorStateStore& states_;
   RoomActorList actors_;
 };
 
 // The original reads the source through `state` and every target through the
 // table; requiring the registration makes both the same state.
-void InitializeRelations(VS::Battle::Ai::ActorAiState& state) {
+void InitializeRelations(ActorAiState& state, const ActorStateStore& states) {
   Require(state.actor_id < kRelationActorSlots &&
-              VS::Battle::Ai::actorAiStates[state.actor_id] == &state,
+              FindState(states, state.actor_id) == &state,
           "AI relations require a registered actor state");
-  LiveRelationTable table;
+  LiveRelationTable table(states);
   Require(InitializeActorAiRelations(table, state.actor_id),
           "AI relations require a valid relation category");
 }
 
 class LiveAllianceActor final : public LiveFrameWorld<AshleyAllianceActor> {
  public:
-  LiveAllianceActor(FrameContext& frame, VS::Battle::Ai::ReactionView& reaction)
+  LiveAllianceActor(FrameContext& frame, VS::Battle::Ai::ReactionView& reaction,
+                    const ActorStateStore& states)
       : LiveFrameWorld(frame),
         reaction_(reaction),
         settings_(*reinterpret_cast<VS::Battle::Ai::SettingsView*>(&reaction)),
-        state_(*reinterpret_cast<VS::Battle::Ai::ActorAiState*>(&reaction)) {}
+        state_(*reinterpret_cast<VS::Battle::Ai::ActorAiState*>(&reaction)),
+        states_(states) {}
 
   [[nodiscard]] std::uint8_t ReactionCount() const override {
     return reaction_.alliance_reaction_count;
@@ -128,7 +145,7 @@ class LiveAllianceActor final : public LiveFrameWorld<AshleyAllianceActor> {
   void SetAwarenessIndicator(int marker) override {
     SetLiveActorAwarenessIndicator(reaction_.actor_id, marker);
   }
-  void RecomputeRelations() override { InitializeRelations(state_); }
+  void RecomputeRelations() override { InitializeRelations(state_, states_); }
   void SaveDecisionAndApproach() override {
     settings_.saved_decision_callback = settings_.decision_callback;
     settings_.decision_callback = UpdateLiveEngagementApproachBehavior;
@@ -157,6 +174,7 @@ class LiveAllianceActor final : public LiveFrameWorld<AshleyAllianceActor> {
   VS::Battle::Ai::ReactionView& reaction_;
   VS::Battle::Ai::SettingsView& settings_;
   VS::Battle::Ai::ActorAiState& state_;
+  const ActorStateStore& states_;
 };
 
 VS::Battle::Ai::ReactionView& RequireAllianceState(
@@ -169,17 +187,19 @@ VS::Battle::Ai::ReactionView& RequireAllianceState(
 class LiveSavedRelationActors final
     : public LiveFrameWorld<SavedRelationActors> {
  public:
-  using LiveFrameWorld::LiveFrameWorld;
+  LiveSavedRelationActors(FrameContext& frame, const ActorStateStore& states)
+      : LiveFrameWorld(frame), states_(states) {}
 
   [[nodiscard]] std::span<const std::uint8_t> RoomActors() const override {
     return Frame().RosterInputs().order.Ids();
   }
   [[nodiscard]] std::int16_t SavedOptions(int actor) const override {
-    return TableState(actor).saved_relation_options;
+    return TableState(states_, actor).saved_relation_options;
   }
   void RestoreAshleyRelation(int actor,
                              const SavedAshleyRelation& saved) override {
-    VS::Battle::Ai::RelationWord& relation = TableState(actor).relations[0];
+    VS::Battle::Ai::RelationWord& relation =
+        TableState(states_, actor).relations[0];
     relation.active = 0;
     relation.perception_flags &= kPreservedRelationFlag;
     relation.previous_classification = saved.previous_classification;
@@ -187,17 +207,22 @@ class LiveSavedRelationActors final
     relation.classification_timer = saved.classification_timer;
   }
   void BeginForcedAlliance(int actor) override {
-    LiveAllianceActor alliance(
-        Frame(),
-        *reinterpret_cast<VS::Battle::Ai::ReactionView*>(&TableState(actor)));
+    LiveAllianceActor alliance(Frame(),
+                               *reinterpret_cast<VS::Battle::Ai::ReactionView*>(
+                                   &TableState(states_, actor)),
+                               states_);
     TryBeginAshleyAlliance(alliance, true);
   }
+
+ private:
+  const ActorStateStore& states_;
 };
 
 // The actors after Ashley with their AI group fields, in list order.
 class LiveLinkedActorTable final : public LinkedActorTable {
  public:
-  LiveLinkedActorTable() {
+  explicit LiveLinkedActorTable(const ActorStateStore& states)
+      : states_(states) {
     const VS::Battle::Actor* head = VS::Battle::actors[0];
     Require(head != nullptr,
             "AI linked actors require Ashley at the battle actor list head");
@@ -221,16 +246,17 @@ class LiveLinkedActorTable final : public LinkedActorTable {
     return std::span(actors_).first(count_);
   }
   [[nodiscard]] std::optional<int> LinkedActor(int actor_id) const override {
-    const VS::Battle::Ai::ActorAiState* state =
-        VS::Battle::Ai::actorAiStates[static_cast<std::size_t>(actor_id)];
+    const ActorAiState* state = FindState(states_, actor_id);
     if (state == nullptr) return std::nullopt;
     return state->linked_actor;
   }
   void SetLinkedActor(int actor_id, int linked) override {
-    TableState(actor_id).linked_actor = static_cast<signed char>(linked);
+    TableState(states_, actor_id).linked_actor =
+        static_cast<signed char>(linked);
   }
 
  private:
+  const ActorStateStore& states_;
   std::array<LinkGroupActor, kRelationActorSlots> actors_{};
   std::size_t count_ = 0;
 };
@@ -243,11 +269,6 @@ static_assert(sizeof(VS::Battle::Ai::RelationWordView) ==
 using ActionTargets = decltype(ActionRequestRecord::targets);
 constexpr std::size_t kMaxActionHits = std::tuple_size_v<ActionTargets>;
 
-void RequireSlot(int actor) {
-  Require(actor >= 0 && actor < kRelationActorSlots,
-          "AI reactions require an actor inside the AI slots");
-}
-
 ReactionSettings ReadSettings(const VS::Battle::Ai::ReactionView& view) {
   return {.allied_with_ashley = view.temporary_ashley_alliance != 0,
           .settings_bit25 = view.hostile_on_harm != 0,
@@ -257,16 +278,17 @@ ReactionSettings ReadSettings(const VS::Battle::Ai::ReactionView& view) {
           .category = view.relation_category};
 }
 
-VS::Battle::Ai::ReactionView* PeerView(int actor) {
-  RequireSlot(actor);
+VS::Battle::Ai::ReactionView* PeerView(const ActorStateStore& states,
+                                       int actor) {
   return reinterpret_cast<VS::Battle::Ai::ReactionView*>(
-      VS::Battle::Ai::actorAiStates[static_cast<std::size_t>(actor)]);
+      FindState(states, actor));
 }
 
 class LiveActorReaction final : public LiveFrameWorld<ActorReactionHost> {
  public:
-  LiveActorReaction(FrameContext& frame, VS::Battle::Ai::ReactionView& state)
-      : LiveFrameWorld(frame), state_(state) {}
+  LiveActorReaction(FrameContext& frame, VS::Battle::Ai::ReactionView& state,
+                    const SceneStateStore& scene, const ActorStateStore& states)
+      : LiveFrameWorld(frame), state_(state), scene_(scene), states_(states) {}
 
   [[nodiscard]] int ActorId() const override { return state_.actor_id; }
   [[nodiscard]] std::uint8_t BehaviorMode() const override {
@@ -286,18 +308,18 @@ class LiveActorReaction final : public LiveFrameWorld<ActorReactionHost> {
   }
   [[nodiscard]] std::optional<ReactionSettings> PeerSettings(
       int actor) const override {
-    const VS::Battle::Ai::ReactionView* peer = PeerView(actor);
+    const VS::Battle::Ai::ReactionView* peer = PeerView(states_, actor);
     if (peer == nullptr) return std::nullopt;
     return ReadSettings(*peer);
   }
   [[nodiscard]] std::optional<std::uint32_t> PeerRelation(
       int actor, int target) const override {
-    VS::Battle::Ai::ReactionView* peer = PeerView(actor);
+    VS::Battle::Ai::ReactionView* peer = PeerView(states_, actor);
     if (peer == nullptr) return std::nullopt;
     return Word(*peer, target);
   }
   void SetPeerRelation(int actor, int target, std::uint32_t word) override {
-    VS::Battle::Ai::ReactionView* peer = PeerView(actor);
+    VS::Battle::Ai::ReactionView* peer = PeerView(states_, actor);
     Require(peer != nullptr, "AI reactions require the peer's state");
     Word(*peer, target) = word;
   }
@@ -308,19 +330,19 @@ class LiveActorReaction final : public LiveFrameWorld<ActorReactionHost> {
     return IsLiveActionHarmfulToActor(Frame(), action, state_.actor_id) != 0;
   }
   void TryBeginAlliance() override {
-    LiveAllianceActor actor(Frame(), state_);
+    LiveAllianceActor actor(Frame(), state_, states_);
     TryBeginAshleyAlliance(actor, false);
   }
   void EndAlliance() override {
-    LiveAllianceActor actor(Frame(), state_);
+    LiveAllianceActor actor(Frame(), state_, states_);
     EndAshleyAlliance(actor);
   }
   void MakeHostile(int target) override {
     MakeLiveTargetHostile(Frame(), &state_, target);
   }
   void StopArenaOrbit() override {
-    if (VS::Battle::Ai::arenaOrbit != nullptr) {
-      VS::Battle::Ai::arenaOrbit->attacks_after_retreat = 0;
+    if (auto* arena = scene_.Arena()) {
+      arena->attacks_after_retreat = 0;
     }
   }
 
@@ -331,6 +353,8 @@ class LiveActorReaction final : public LiveFrameWorld<ActorReactionHost> {
   }
 
   VS::Battle::Ai::ReactionView& state_;
+  const SceneStateStore& scene_;
+  const ActorStateStore& states_;
 };
 
 ReactionHit ReadHit(const VS::Battle::HitResult& hit) {
@@ -393,12 +417,12 @@ class LiveAppliedAction {
 class LiveActionNotification final
     : public LiveFrameWorld<ActionNotificationHost> {
  public:
-  LiveActionNotification(FrameContext& frame, ActionRequestRecord& request)
-      : LiveFrameWorld(frame), request_(request) {}
+  LiveActionNotification(FrameContext& frame, ActionRequestRecord& request,
+                         const ActorStateStore& states)
+      : LiveFrameWorld(frame), request_(request), states_(states) {}
 
   void ClearReengagementGrace(int actor) override {
-    VS::Battle::Ai::ActorAiState* state =
-        VS::Battle::Ai::actorAiStates[static_cast<std::size_t>(actor)];
+    ActorAiState* state = FindState(states_, actor);
     if (state != nullptr) state->reengagement_grace_frames = 0;
   }
   void ApplyRelationshipChanges() override {
@@ -409,35 +433,38 @@ class LiveActionNotification final
 
  private:
   ActionRequestRecord& request_;
+  const ActorStateStore& states_;
 };
 }  // namespace
 
 void InitializeLiveActorAiRelations(VS::Battle::Ai::AiCreationView* state) {
   auto* initial = reinterpret_cast<VS::Battle::Ai::ActorAiState*>(state);
   Require(initial != nullptr, "AI relations require a valid actor state");
-  InitializeRelations(*initial);
+  InitializeRelations(*initial, LiveActorStateStore());
 }
 
 void ApplyLiveSavedActorAiRelations(VS::Battle::Ai::FrameContext& frame) {
-  LiveSavedRelationActors actors(frame);
+  LiveSavedRelationActors actors(frame, LiveActorStateStore());
   ApplySavedActorAiRelations(actors);
 }
 
 void EndLiveAshleyAlliance(VS::Battle::Ai::FrameContext& frame,
                            VS::Battle::Ai::ReactionView* state) {
-  LiveAllianceActor actor(frame, RequireAllianceState(state));
+  LiveAllianceActor actor(frame, RequireAllianceState(state),
+                          LiveActorStateStore());
   EndAshleyAlliance(actor);
 }
 
 void TryBeginLiveAshleyAlliance(VS::Battle::Ai::FrameContext& frame,
                                 VS::Battle::Ai::ReactionView* state,
                                 int forced) {
-  LiveAllianceActor actor(frame, RequireAllianceState(state));
+  LiveAllianceActor actor(frame, RequireAllianceState(state),
+                          LiveActorStateStore());
   TryBeginAshleyAlliance(actor, forced != 0);
 }
 
 void ResolveLiveAiLinkedActors() {
-  LiveLinkedActorTable actors;
+  LiveLinkedActorTable actors(LiveActorStateStore());
   Require(ResolveAiLinkedActors(actors),
           "AI linked actors require every listed actor's state");
 }
@@ -448,7 +475,8 @@ void ApplyLiveActorActionReaction(VS::Battle::Ai::FrameContext& frame,
   if (request == nullptr) return;
   Require(state != nullptr, "AI action reaction requires a valid actor state");
   const LiveAppliedAction applied(*request);
-  LiveActorReaction host(frame, *state);
+  LiveActorReaction host(frame, *state, LiveSceneStateStore(),
+                         LiveActorStateStore());
   Require(ApplyActorActionReaction(host, applied.Action()),
           "AI action reaction requires a valid action and acting actor");
 }
@@ -458,7 +486,8 @@ void ApplyLiveCombatActorReaction(VS::Battle::Ai::FrameContext& frame,
                                   const CombatActionResult& result) {
   Require(state != nullptr, "AI combat reaction requires a valid actor state");
   const LiveAppliedAction applied(result);
-  LiveActorReaction host(frame, *state);
+  LiveActorReaction host(frame, *state, LiveSceneStateStore(),
+                         LiveActorStateStore());
   Require(ApplyActorActionReaction(host, applied.Action()),
           "AI combat reaction requires a valid action and acting actor");
 }
@@ -467,7 +496,8 @@ void PropagateLiveActorRelationships(VS::Battle::Ai::FrameContext& frame,
                                      VS::Battle::Ai::ReactionView* state) {
   Require(state != nullptr,
           "AI relationship propagation requires a valid actor state");
-  LiveActorReaction host(frame, *state);
+  LiveActorReaction host(frame, *state, LiveSceneStateStore(),
+                         LiveActorStateStore());
   const ReactionSettings settings = host.Settings();
   if (!settings.allied_with_ashley && !settings.shares_ally_hostility) return;
   Require(PropagateActorRelationships(host, frame.RosterInputs().order.Ids()),
@@ -477,8 +507,8 @@ void PropagateLiveActorRelationships(VS::Battle::Ai::FrameContext& frame,
 void NotifyLiveActionRelationshipChanges(ActionRequestRecord* request) {
   if (request == nullptr) return;
   LiveFrameOperation frame;
-  CaptureLiveActorAiQueryInputs(frame);
-  LiveActionNotification host(frame, *request);
+  CaptureLiveActorAiQueryInputs(frame, LiveActorStateStore());
+  LiveActionNotification host(frame, *request, LiveActorStateStore());
   Require(
       NotifyActionRelationshipChanges(host, ReadHit(request->primary_target)),
       "AI action notification actor is outside the AI slots");

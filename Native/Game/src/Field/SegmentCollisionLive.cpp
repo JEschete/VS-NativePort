@@ -21,8 +21,8 @@
 #include "Field/PlatformPlacementLive.hpp"
 #include "Field/SegmentCollision.hpp"
 
-using VS::Core::Gte::SVECTOR;
-using VS::Core::Gte::VECTOR;
+using VS::Core::Math::SVECTOR;
+using VS::Core::Math::VECTOR;
 
 namespace VS::Field {
 namespace {

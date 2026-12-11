@@ -1,15 +1,18 @@
 #include <algorithm>
 #include <array>
+#include <stdexcept>
 
 #include <catch2/catch_test_macros.hpp>
 
 #include "Actors/ActorRecord.hpp"
+#include "Actors/ActorSpawningLive.hpp"
 #include "Battle/ActionCostsLive.hpp"
 #include "Battle/ActionFlow.hpp"
 #include "Battle/ActionResolution.hpp"
 #include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/Ai/ActorState.hpp"
+#include "Battle/Ai/ActorStateStore.hpp"
 #include "Battle/Ai/AiState.hpp"
 #include "Battle/Damage.hpp"
 #include "Battle/Feedback.hpp"
@@ -26,9 +29,8 @@ using VS::Battle::kActionTypeSpell;
 
 namespace {
 struct ConditionFixture {
-  VS::Battle::Actor* saved_actor = VS::Battle::actors[0];
+  decltype(VS::Battle::actors) saved_actors = VS::Battle::actors;
   VS::Actors::ActorRecord* saved_record = VS::Actors::actorRecords[0];
-  VS::Battle::Ai::ActorAiState* saved_ai = VS::Battle::Ai::actorAiStates[0];
   ActionState* saved_action = VS::Battle::actionState;
   decltype(VS::Battle::floatingLabels) saved_labels =
       VS::Battle::floatingLabels;
@@ -43,16 +45,26 @@ struct ConditionFixture {
   VS::Battle::ActorStats stats{};
   VS::Battle::Actor actor{};
   VS::Actors::ActorRecord record{};
-  VS::Battle::Ai::ActorAiState ai{};
+  VS::Battle::Ai::ActorAiState& ai = InstallAi();
   ActionState action{};
   VS::Battle::FloatingLabelSlots labels{};
 
-  ConditionFixture() {
-    VS::Battle::actors[0] = &actor;
+  VS::Battle::Ai::ActorAiState& InstallAi() {
+    VS::Actors::ResetLiveActorHandles();
+    VS::Battle::actors.fill(nullptr);
     actor.stats = &stats;
-    actor.weapon_drawn = 1;
     VS::Actors::actorRecords[0] = &record;
-    VS::Battle::Ai::actorAiStates[0] = &ai;
+    const auto identity = VS::Actors::InstallLiveActorInstance(
+        0, &actor, VS::Actors::ActorShape::kEquipped);
+    REQUIRE(identity != VS::Actors::SpawnedActor::kNone);
+    const auto created = VS::Battle::Ai::LiveActorStateStore().Create(identity);
+    if (!created) throw std::runtime_error(created.error());
+    REQUIRE(VS::Actors::BindLiveActorAiState(identity, *created));
+    return **created;
+  }
+
+  ConditionFixture() {
+    actor.weapon_drawn = 1;
     VS::Battle::actionState = &action;
     VS::Battle::floatingLabels = &labels;
     VS::Battle::floatingLabelCount = 0;
@@ -63,9 +75,9 @@ struct ConditionFixture {
   }
 
   ~ConditionFixture() {
-    VS::Battle::actors[0] = saved_actor;
+    VS::Actors::ResetLiveActorHandles();
+    VS::Battle::actors = saved_actors;
     VS::Actors::actorRecords[0] = saved_record;
-    VS::Battle::Ai::actorAiStates[0] = saved_ai;
     VS::Battle::actionState = saved_action;
     VS::Battle::floatingLabels = saved_labels;
     VS::Battle::floatingLabelCount = saved_label_count;
@@ -114,8 +126,10 @@ struct ConditionFixture {
   }
 
   bool Apply(int effect) {
+    VS::Battle::ResolutionContext resolution{};
     VS::Battle::HitResult hit{};
-    if (VS::Battle::QueueLiveApplicableStatusChanges(effect, &hit) == 0) {
+    if (VS::Battle::QueueLiveApplicableStatusChanges(effect, &hit,
+                                                     resolution) == 0) {
       return false;
     }
     VS::Battle::RemoveLiveActorStatuses(hit.inflict_statuses, &stats);
@@ -124,8 +138,10 @@ struct ConditionFixture {
   }
 
   void Cure(int effect) {
+    VS::Battle::ResolutionContext resolution{};
     VS::Battle::HitResult hit{};
-    REQUIRE(VS::Battle::QueueLiveStatusRemovalMask(effect, &hit) != 0);
+    REQUIRE(VS::Battle::QueueLiveStatusRemovalMask(effect, &hit, resolution) !=
+            0);
     VS::Battle::RemoveLiveActorStatuses(hit.inflict_statuses, &stats);
   }
 

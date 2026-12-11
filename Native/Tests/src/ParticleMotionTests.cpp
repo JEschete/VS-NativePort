@@ -9,7 +9,9 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
-#include "Core/Gte.hpp"
+#include "Core/Math/Distance.hpp"
+#include "Core/Math/Projection.hpp"
+#include "Core/Math/Records.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Effects/Package.hpp"
 #include "Effects/PackageExtents.hpp"
@@ -21,9 +23,8 @@
 #include "Effects/Runtime.hpp"
 #include "Legacy/Psx.hpp"
 
-using VS::Core::Gte::MATRIX;
-using VS::Core::Gte::SetRotMatrix;
-using VS::Core::Gte::VECTOR;
+using VS::Core::Math::SVECTOR;
+using VS::Core::Math::VECTOR;
 
 namespace {
 namespace fx = VS::Effects;
@@ -247,14 +248,11 @@ TEST_CASE("A spawn rotates its offset under flag 0x40000",
              .z = 9 * 4096});
 }
 
-TEST_CASE("The live spawn rotates through the loaded GTE matrix",
-          "[particle-motion][F01514]") {
+TEST_CASE("The live spawn rotates by the emitter's rotation",
+          "[particle-motion][F01514][particle-handoff]") {
   const bool rotated = GENERATE(false, true);
-  MATRIX swap{};
-  swap.m[0][1] = 4096;  // x' = y
-  swap.m[1][0] = 4096;  // y' = x
-  swap.m[2][2] = 4096;
-  SetRotMatrix(&swap);
+  const VS::Core::Math::Mat3 saved = fx::EmitterRotation();
+  fx::EmitterRotation() = {{{{0, 4096, 0}, {4096, 0, 0}, {0, 0, 4096}}}};
   VS::Effects::LiveParticleEmitterScratch scratch{};
   scratch.flags = rotated ? fx::kParticleRotateSpawnOffset : 0;
   scratch.vector = {5, -6, 7, 0};
@@ -270,7 +268,36 @@ TEST_CASE("The live spawn rotates through the loaded GTE matrix",
   CHECK(particle.motion.position.vy == 20 + aim[1] * 4096);
   CHECK(particle.motion.position.vz == 30 + aim[2] * 4096);
   fx::LiveSetParticleSpawnPosition(nullptr, &particle);
-  VS::Core::Gte::Reset();
+  fx::EmitterRotation() = saved;
+}
+
+TEST_CASE("The live spawn saturates its rotated offset as ApplyRotMatrix did",
+          "[particle-motion][F01514][particle-handoff]") {
+  const VS::Core::Math::Mat3 matrix{
+      {{{32767, -32768, 4096}, {-32768, 32767, -1}, {1, 2, -3}}}};
+  const auto offset = GENERATE(std::array<std::int16_t, 3>{32767, 32767, -1},
+                               std::array<std::int16_t, 3>{32767, -32768, 7},
+                               std::array<std::int16_t, 3>{-32768, 1, 32767},
+                               std::array<std::int16_t, 3>{100, -200, 300});
+  CAPTURE(offset);
+  const SVECTOR input{offset[0], offset[1], offset[2], 0};
+  // ApplyRotMatrix gave RTV0TR's saturated IR without the translation.
+  const auto ir = VS::Core::Math::RotateTranslateVertex(
+                      {matrix, {}}, VS::Core::Math::PositionOf(input))
+                      .ir;
+  const Vec3 expected{ir[0], ir[1], ir[2]};
+
+  const VS::Core::Math::Mat3 saved = fx::EmitterRotation();
+  fx::EmitterRotation() = matrix;
+  VS::Effects::LiveParticleEmitterScratch scratch{};
+  scratch.flags = fx::kParticleRotateSpawnOffset;
+  scratch.vector = input;
+  Particle particle{};
+  fx::LiveSetParticleSpawnPosition(&scratch, &particle);
+  fx::EmitterRotation() = saved;
+  CHECK(VS::Core::Math::VectorOf(scratch.aim_point) == expected);
+  CHECK(particle.motion.position.vx ==
+        VS::Core::Math::WrappingMultiply(expected.x, 4096));
 }
 
 TEST_CASE("A tick integrates and draws before ageing each particle",

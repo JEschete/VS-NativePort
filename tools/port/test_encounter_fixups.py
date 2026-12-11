@@ -640,10 +640,8 @@ int func_800F9800(void) {
         source = (copy_to_native.REPO / r"Native\Game\src\Battle\Ai\PlanningWorkspace.cpp").read_text(
             encoding="utf-8")
         self.assertIn("std::array<int, kActionPlanPassCount> selected{};", source)
-        self.assertLess(source.index("selected{};"), source.index("if (!host.SnapshotStats())"))
-        # #57: the workspace owns the stats snapshot, so a refused capture refuses the plan instead of taking the
-        # original's failed-allocation enumeration.
-        self.assertIn('RefusePlan("Action plan requires its projected stats capture")', source)
+        self.assertLess(source.index("selected{};"), source.index("if (!host.ValidateActors())"))
+        self.assertIn('RefusePlan("Action plan requires its captured actor stats")', source)
         self.assertNotIn("host.Enumerate(0);", source)
         self.assertNotIn("F01716", copy_fixups.FIXES)
 
@@ -1167,11 +1165,15 @@ int func_800F9800(void) {
         source = (
             root / r"Native\Game\src\Battle\Ai\NavigationPrimitivesLive.cpp"
         ).read_text(encoding="utf-8")
-        self.assertIn("std::construct_at(storage)", source)
-        self.assertIn(
-            "VS::Core::Memory::AllocateLiveFromHighEnd(sizeof(VS::Battle::Ai::ActorAiState))",
-            "".join(source.split()),
-        )
+        storage = (
+            root / r"Native\Game\src\Battle\Ai\SceneStateStore.cpp"
+        ).read_text(encoding="utf-8")
+        self.assertIn("LiveSceneStateStore().CreateOverride(", source)
+        self.assertIn("std::optional<ActorAiState> source;", storage)
+        self.assertIn("std::make_unique<OverrideSlot>()", storage)
+        self.assertIn("return &available->source.emplace();", storage)
+        for text in (source, storage):
+            self.assertNotIn("AllocateLiveFromHighEnd", text)
         self.assertIn("auto* destination = state;", source)
         self.assertIn("destination->scripted_target_xz = target;", source)
         self.assertIn(
@@ -1742,8 +1744,7 @@ int func_800F9800(void) {
         loop = (root / r"Native\Game\src\Boot\GameplayLoopLive.cpp").read_text(encoding="utf-8")
         self.assertIn("VS::Battle::Ai::RunLiveActorAiUpdateStages();", loop)
         self.assertNotIn("Battle_Ai_RunActorAiUpdateStages", loop)
-        generated = (root / r"Native\Game\src\Boot\GameLoop.cpp").read_text(encoding="utf-8")
-        self.assertNotIn("Battle_Ai_RunActorAiUpdateStages", generated)
+        self.assertFalse((root / r"Native\Game\src\Boot\GameLoop.cpp").exists())
 
     def test_segment_trace_owns_typed_geometry_and_the_live_boolean_consumer(self):
         root = Path(__file__).resolve().parents[2]
@@ -2415,7 +2416,7 @@ int func_800F9800(void) {
         self.assertIn("SelectLiveFallbackAction(&plan);", workspace)
         self.assertNotIn("Battle_Ai_SelectFallbackAction(", workspace)
 
-    def test_planning_stats_lifecycle_uses_owned_policies_and_workspace_snapshot(self):
+    def test_planning_stats_policies_are_not_the_preview_restore_mechanism(self):
         owned = self.owned_items()
         root = Path(__file__).resolve().parents[2]
         planning = (root / r"Native\Game\src\Battle\Ai\ActionPlanning.cpp").read_text(
@@ -2443,14 +2444,12 @@ int func_800F9800(void) {
                     copy_fixups.NATIVE_HELPER_HEADERS[live],
                     r"Native\Game\include\Battle\Ai\PlanningPrimitivesLive.hpp",
                 )
-                self.assertIn(
-                    f"{operation}LivePlanningActorStats(Frame(), workspace_.stats_snapshot)", host)
+                self.assertNotIn(f"{operation}LivePlanningActorStats(", host)
                 self.assertNotIn(f"Battle_Ai_{operation}PlanningActorStats", planning + header)
-        # #57: each planning workspace owns its typed snapshot; no game-heap block or session reset hook remains.
         workspace = (root / r"Native\Game\include\Battle\Ai\PlanningWorkspaceLive.hpp").read_text(
             encoding="utf-8"
         )
-        self.assertIn("std::optional<PlanningStatsSnapshot> stats_snapshot;", workspace)
+        self.assertNotIn("stats_snapshot", workspace)
         reset = (root / r"Native\Game\src\Battle\Ai\RoomState.cpp").read_text(
             encoding="utf-8"
         )
@@ -3564,6 +3563,9 @@ int func_800F9800(void) {
         self.assertIn("const Actors::ActorInstanceBinding& source", model)
         self.assertIn("result.actor = source.actor", model)
         self.assertIn("const auto identity = source.identity", model)
+        self.assertIn("result.ai = states.Find(identity)", model)
+        self.assertIn("result.ai = frame.Actor(slot)", model)
+        self.assertNotIn("actorAiStates", live)
         self.assertNotIn("VS::Battle::actors[slot]", model)
         self.assertIn("ModelInputs(*result.actor->model)", model)
         self.assertIn("GimmickModelInputs(*components.gimmick)", model)
@@ -3573,7 +3575,8 @@ int func_800F9800(void) {
         listed = live[live.index("TargetPerceptionInputs CaptureLiveTargetPerceptionInputs"):]
         listed = listed[:listed.index("// decomp: func_800D87E8")]
         self.assertIn("Actors::CaptureLiveActorInstanceBindings()", listed)
-        self.assertIn("CaptureSlot(slot, sources[slot], frame)", listed)
+        self.assertIn("const ActorStateStore& states", listed)
+        self.assertIn("CaptureSlot(slot, sources[slot], frame, states)", listed)
         self.assertIn("listed.position = model->position", listed)
         self.assertIn("Core::Math::PositionOf(actor.model->position)", listed)
         self.assertNotIn("VS::Actors::actorRecords", model + listed)
@@ -3847,7 +3850,9 @@ int func_800F9800(void) {
             (root / r"Native\Game\src\Effects\ScreenDistortion\ScreenOverlaysLive.cpp")
             .read_text(encoding="utf-8").split()
         )
-        self.assertIn("Content::CompleteLiveRefusedDiscRequest(&file,VS::Core::kOverlaySlots[1]);", overlay_live)
+        self.assertIn(
+            "returnScreenOverlayImage().CompleteRefused();", overlay_live
+        )
         runtime = "".join((root / r"Native\Game\src\Effects\EffectRuntime.cpp").read_text(encoding="utf-8").split())
         self.assertIn("if(slot!=nullptr){runtime.EnqueueMenuReload(*slot);}", runtime)
         runtime_tests = (root / r"Native\Tests\src\EffectRuntimeTests.cpp").read_text(encoding="utf-8")
@@ -3958,7 +3963,9 @@ int func_800F9800(void) {
         effects = "".join((root / r"Native\Game\src\Effects\EffectResources.cpp").read_text(encoding="utf-8").split())
         self.assertIn("}else{state.read=host.CompleteRefusedRead(read,destination.id);}", effects)
         effects_live = (root / r"Native\Game\src\Effects\EffectResourcesLive.cpp").read_text(encoding="utf-8")
-        self.assertIn("Content::CompleteLiveRefusedDiscRequest(", effects_live)
+        self.assertIn("Resources().read.CompleteRefused(*bytes)", effects_live)
+        lease = (root / r"Native\Content\src\DiscReadLease.cpp").read_text(encoding="utf-8")
+        self.assertIn("CompleteLiveRefusedDiscRequest(file_, destination_.data())", lease)
         effects_tests = (root / r"Native\Tests\src\EffectResourcesTransformsTests.cpp").read_text(encoding="utf-8")
         self.assertIn("Effect resource reads complete a read the queue refuses", effects_tests)
         core = (root / r"Native\Engine\src\Audio\SoundBanksCore.cpp").read_text(encoding="utf-8")
@@ -4028,15 +4035,16 @@ int func_800F9800(void) {
         sites += len(migrated_guarded)
         self.assertGreaterEqual(sites, 6)
         session = "".join((root / r"Native\Game\src\Boot\SessionLive.cpp").read_text(encoding="utf-8").split())
-        self.assertIn("if(slot!=nullptr){VS::Content::EnqueueLivePriorityDiscRequest(", session)
-        self.assertIn("}else{slot=VS::Content::CompleteLiveRefusedDiscRequest(", session)
+        self.assertIn("slot=image.Allocate(file);"
+                      "if(slot!=nullptr){if(!image.Enqueue(slot,true)){", session)
+        self.assertIn("}else{slot=image.CompleteRefused();}", session)
         menu = (root / r"Native\Game\src\Menu\Framework\FrameworkLive.cpp").read_text(encoding="utf-8")
         menu = "".join(menu.split())
-        self.assertIn("VS::Content::DiscQueueSlot*&request=overlayRequest;", menu)
         self.assertNotIn("LiveCallOut", menu)
-        self.assertIn("request=VS::Content::AllocateLiveDiscRequest(&file);"
-                      "if(request!=nullptr){VS::Content::EnqueueLiveDiscRequest(request,", menu)
-        self.assertIn("}else{request=VS::Content::CompleteLiveRefusedDiscRequest(", menu)
+        self.assertIn("overlayRequest=next->Allocate(file);"
+                      "if(overlayRequest!=nullptr){if(!next->Enqueue(overlayRequest)){", menu)
+        self.assertIn("}else{overlayRequest=next->CompleteRefused();}", menu)
+        self.assertIn("images.failed=overlayRequest==nullptr;", menu)
         files = "".join((root / r"Native\Game\src\Menu\FilesLive.cpp").read_text(encoding="utf-8").split())
         self.assertIn("if(game_over_resources_->request!=nullptr){Content::EnqueueLiveDiscRequest(game_over_resources_->request,", files)
         self.assertIn("}else{game_over_resources_->request=Content::CompleteLiveRefusedDiscRequest(&file,", files)
@@ -4860,7 +4868,6 @@ VS::Core::Memory::CopyAlignedWords(s1, VS::Field::gimmickInstances[arg0->dataAdd
         boot = (root / "Native/Game/src/Boot/GameplayOverlayLive.cpp").read_text()
         self.assertIn("AllocateLiveFromHighEnd(sizeof(ActionState))", boot)
         self.assertNotIn("0x2C10", boot)
-        self.assertNotIn("0x2C10", (root / "Native/Game/src/Boot/GameLoop.cpp").read_text())
         # #276 row 31: the targeting is typed C++ (Battle/Targeting.cpp) bound by Battle/TargetingLive.cpp.
         api = (root / "Native/Game/include/Battle/Targeting.hpp").read_text(encoding="utf-8")
         self.assertIn("inline constexpr int kTargetPreviewCapacity = 255;", api)

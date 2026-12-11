@@ -22,7 +22,7 @@
 #include "Core/Diagnostics.hpp"
 #include "Legacy/Psx.hpp"
 
-using VS::Core::Gte::SVECTOR;
+using VS::Core::Math::SVECTOR;
 
 namespace VS::Battle::Ai {
 namespace {
@@ -135,7 +135,9 @@ class LiveBlockedMovementWorld final
     return LiveDirectionCodes(Frame());
   }
   [[nodiscard]] bool HasArenaOrbit() const override {
-    return VS::Battle::Ai::arenaOrbit != nullptr;
+    Require(Frame().arena_orbit.has_value(),
+            "AI blocked movement requires captured arena inputs");
+    return Frame().ArenaForMutation() != nullptr;
   }
   [[nodiscard]] int NextRandomMasked(int range) override {
     return NextLiveActorRandomMasked(Frame(), range);

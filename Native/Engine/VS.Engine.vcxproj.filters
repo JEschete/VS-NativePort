@@ -390,9 +390,6 @@
     <ClCompile Include="src\Core\FrameTiming.cpp">
       <Filter>src\Core</Filter>
     </ClCompile>
-    <ClCompile Include="src\Core\Gte.cpp">
-      <Filter>src\Core</Filter>
-    </ClCompile>
     <ClCompile Include="src\Core\Legacy.cpp">
       <Filter>src\Core</Filter>
     </ClCompile>
@@ -444,12 +441,6 @@
     <ClCompile Include="src\Core\Memory\WordCopyLive.cpp">
       <Filter>src\Core\Memory</Filter>
     </ClCompile>
-    <ClCompile Include="src\Core\Overlays.cpp">
-      <Filter>src\Core</Filter>
-    </ClCompile>
-    <ClInclude Include="src\Core\Overlays.hpp">
-      <Filter>src\Core</Filter>
-    </ClInclude>
     <ClCompile Include="src\Core\PointerSort.cpp">
       <Filter>src\Core</Filter>
     </ClCompile>
@@ -604,6 +595,9 @@
       <Filter>src\Render</Filter>
     </ClCompile>
     <ClCompile Include="src\Render\FrameCaptureLive.cpp">
+      <Filter>src\Render</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Render\FrameProjection.cpp">
       <Filter>src\Render</Filter>
     </ClCompile>
     <ClCompile Include="src\Render\FrameWarp.cpp">
@@ -960,9 +954,6 @@
     <ClInclude Include="include\Core\FrameTiming.hpp">
       <Filter>include\Core</Filter>
     </ClInclude>
-    <ClInclude Include="include\Core\Gte.hpp">
-      <Filter>include\Core</Filter>
-    </ClInclude>
     <ClInclude Include="include\Core\Handle.hpp">
       <Filter>include\Core</Filter>
     </ClInclude>
@@ -985,6 +976,9 @@
       <Filter>include\Core\Math</Filter>
     </ClInclude>
     <ClInclude Include="include\Core\Math\Projection.hpp">
+      <Filter>include\Core\Math</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Core\Math\Records.hpp">
       <Filter>include\Core\Math</Filter>
     </ClInclude>
     <ClInclude Include="include\Core\Math\ScalarMath.hpp">
@@ -1138,6 +1132,9 @@
       <Filter>include\Render</Filter>
     </ClInclude>
     <ClInclude Include="include\Render\FrameCaptureLive.hpp">
+      <Filter>include\Render</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Render\FrameProjection.hpp">
       <Filter>include\Render</Filter>
     </ClInclude>
     <ClInclude Include="include\Render\FrameWarp.hpp">

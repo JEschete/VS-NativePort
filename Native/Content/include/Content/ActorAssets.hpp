@@ -120,6 +120,7 @@ struct ActorAssetRequest {
   ActorModelResourceRef shared_model{};
   std::shared_ptr<const ShpModelDocument> native_model{};
   ActorModelResourceRef native_texture_lender{};
+  std::shared_ptr<const ShpModelDocument> native_texture{};
   WeaponModelResourceRef shared_weapon{};
   std::shared_ptr<const WepModelDocument> native_weapon{};
   ActorSequenceResourceRef shared_sequence{};
@@ -134,6 +135,9 @@ struct ActorAssetRequest {
   friend bool operator==(const ActorAssetRequest&,
                          const ActorAssetRequest&) = default;
 };
+
+[[nodiscard]] const std::shared_ptr<const ShpModelDocument>&
+NativeActorTextureDefinition(const ActorAssetRequest& request);
 
 // The record tables the loaders bind.
 enum class ActorRecordTable : std::uint8_t {
@@ -273,7 +277,7 @@ struct WeaponAssetRecord {
   std::uint8_t material = 0;  // 4 bits
   std::uint8_t palette_color_count = 0;
   std::uint8_t attachment_slot = 0;
-  std::uint8_t attachment_bone = 0;
+  std::optional<std::uint32_t> attachment_bone = std::nullopt;
   std::uint8_t model_id = 0;
   std::uint8_t texture_slot = 0;
   std::uint8_t palette_slot_offset = 0;
@@ -586,6 +590,10 @@ class ActorAssetHost {
   virtual bool IsCurrentNativeActorResource(
       const ActorModelResourceRef& /*resource*/) const {
     return false;
+  }
+  virtual ActorModelResourceRef FindNativeActorTextureResource(
+      const std::shared_ptr<const ShpModelDocument>& /*texture*/) const {
+    return {};
   }
   virtual bool BindNativeActorGeometry(
       int target, std::shared_ptr<const ShpModelDocument> definition,

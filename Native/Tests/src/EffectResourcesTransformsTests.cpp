@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <cstring>
 #include <initializer_list>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <span>
@@ -21,6 +22,9 @@
 #include "Content/ImageFiles.hpp"
 #include "Content/ModuleData.hpp"
 #include "Core/Math/Matrix.hpp"
+#include "Core/Math/MatrixLive.hpp"
+#include "Core/Math/Projection.hpp"
+#include "Core/Math/Records.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Effects/Camera.hpp"
@@ -45,7 +49,9 @@
 #include "Extract/ImageConversion.hpp"
 #include "Render/DrawPolygon.hpp"
 #include "Render/PageSpace.hpp"
+#include "Render/Render.hpp"
 #include "TestSupport/EffectProgramScope.hpp"
+#include "TestSupport/LiveProjection.hpp"
 
 namespace {
 namespace Effects = VS::Effects;
@@ -208,6 +214,16 @@ class FakeTransformHost final : public Effects::TransformHost {
   }
 };
 
+Math::Vec3 ReferenceEffectTransform(const Math::Transform3& transform,
+                                    Math::Vec3 point) {
+  Math::MATRIX matrix{};
+  Math::StoreTransform(matrix, transform);
+  return VS::test_support::RotateTranslateThrough(
+      matrix,
+      {static_cast<std::int16_t>(point.x), static_cast<std::int16_t>(point.y),
+       static_cast<std::int16_t>(point.z)});
+}
+
 // ------------------------------------------------------------- resources --
 
 // The ids name only kNone; the fakes hand out opaque values for the rest.
@@ -237,11 +253,14 @@ class FakeResourceHost final : public Effects::EffectResourceHost {
   int refused_completions = 0;
   bool loaded = false;
   bool failed = false;
+  bool start_failed = false;
   std::vector<Effects::DiscReadId> cancelled;
   std::vector<Effects::DiscReadId> released;
   std::vector<std::size_t> allocations;
   std::vector<Effects::EffectBufferId> freed;
   int overlay_acquired = 0;
+  int overlay_released = 0;
+  std::vector<std::size_t> overlay_allocations;
   Effects::EffectBuffer overlay{.id = BufferId(0x500), .capacity = 0x10000};
   std::vector<std::uint32_t> reserved;
   std::vector<std::uint32_t> retired;
@@ -277,23 +296,27 @@ class FakeResourceHost final : public Effects::EffectResourceHost {
     if (queue_full) return Effects::DiscReadId::kNone;
     return ReadId(next_id++);
   }
-  void EnqueueRead(Effects::DiscReadId read,
+  bool EnqueueRead(Effects::DiscReadId read,
                    Effects::EffectBufferId destination) override {
     enqueued.emplace_back(read, destination);
+    return !start_failed;
   }
   Effects::DiscReadId CompleteRefusedRead(
       Effects::DiscRead /*read*/,
       Effects::EffectBufferId /*destination*/) override {
     ++refused_completions;
-    return ReadId(0x900);
+    return start_failed ? Effects::DiscReadId::kNone : ReadId(0x900);
   }
   Effects::DiscReadStatus ReadStatus(Effects::DiscReadId /*read*/) override {
     if (failed) return Effects::DiscReadStatus::kFailed;
     return loaded ? Effects::DiscReadStatus::kLoaded
                   : Effects::DiscReadStatus::kPending;
   }
-  void CancelRead(Effects::DiscReadId read) override {
-    cancelled.push_back(read);
+  void AbandonRead(Effects::DiscReadId read) override {
+    if (read != Effects::DiscReadId::kNone) {
+      cancelled.push_back(read);
+      released.push_back(read);
+    }
   }
   void ReleaseRead(Effects::DiscReadId read) override {
     released.push_back(read);
@@ -306,7 +329,11 @@ class FakeResourceHost final : public Effects::EffectResourceHost {
     freed.push_back(buffer);
   }
   void AcquirePurgeOverlayWorkspace() override { ++overlay_acquired; }
-  Effects::EffectBuffer PurgeOverlayBuffer() override { return overlay; }
+  void ReleasePurgeOverlayWorkspace() override { ++overlay_released; }
+  Effects::EffectBuffer AllocatePurgeBuffer(std::size_t bytes) override {
+    overlay_allocations.push_back(bytes);
+    return overlay;
+  }
   void ReserveTexturePage(std::uint32_t page) override {
     reserved.push_back(page);
   }
@@ -1103,6 +1130,96 @@ TEST_CASE("Transform attachments keep the attachment for other ids",
         Math::Vec3{.x = 100, .y = 200, .z = 300});
 }
 
+TEST_CASE(
+    "Live effect transforms preserve arithmetic without register writes",
+    "[effects][effects-resources-transforms][effect-transform-explicit]") {
+  constexpr auto kLow = std::numeric_limits<std::int32_t>::min();
+  constexpr auto kHigh = std::numeric_limits<std::int32_t>::max();
+  const auto point = GENERATE(Math::Vec3{}, Math::Vec3{32767, -32768, 17},
+                              Math::Vec3{32768, -32769, 65535},
+                              Math::Vec3{65536, kLow, kHigh});
+  const std::array transforms{
+      Math::Transform3{.rotation = Math::IdentityRotation(),
+                       .translation = {100, -200, 300}},
+      Math::Transform3{
+          .rotation = {.m = {{{0, 0, 4096}, {0, 4096, 0}, {-4096, 0, 0}}}},
+          .translation = {-900, 17, -300}},
+      Math::Transform3{.rotation = {.m = {{{32767, 32767, 32767},
+                                           {-32768, -32768, -32768},
+                                           {32767, -32768, 32767}}}},
+                       .translation = {kHigh, kLow, kHigh}}};
+  for (const auto& transform : transforms) {
+    const auto expected = ReferenceEffectTransform(transform, point);
+    const VS::test_support::FrameViewProbe independent;
+    CHECK(Effects::LiveTransformHost().RotateTranslate(transform, point) ==
+          expected);
+    independent.Check();
+  }
+}
+
+TEST_CASE(
+    "Live camera attachments preserve independent transform state",
+    "[effects][effects-resources-transforms][effect-transform-explicit]") {
+  auto& camera = VS::Render::FrameScratchpad().camera;
+  const auto saved = camera;
+  const Math::Vec3 start{100, 200, 300};
+  const auto distance = Math::SquareRootInteger(2000 * 2000);
+  for (const auto end :
+       {Math::Vec3{100, 200, 2300}, Math::Vec3{2100, 200, 300}}) {
+    Math::StoreVector(camera.look_at, {100 * 4096, 200 * 4096, 300 * 4096});
+    Math::StoreVector(camera.position,
+                      {end.x * 4096, end.y * 4096, end.z * 4096});
+    const Math::Transform3 frame{
+        .rotation = Math::BuildLookAtOrientation(start, end),
+        .translation = start};
+    const auto expected =
+        ReferenceEffectTransform(frame, {0, 0, distance - 1536});
+    Effects::TransformState state{};
+    state.actor = Effects::kCameraOffsetAttachment;
+    const VS::test_support::FrameViewProbe independent;
+    CHECK(Effects::ResolveTransformAttachment(state,
+                                              Effects::LiveTransformHost()) ==
+          Effects::TransformStatus::kApplied);
+    CHECK(state.attachment.translation == expected);
+    CHECK(state.attachment.rotation == frame.rotation);
+    independent.Check();
+  }
+  camera = saved;
+}
+
+TEST_CASE(
+    "Live spline controls preserve independent transform state",
+    "[effects][effects-resources-transforms][effect-transform-explicit]") {
+  const bool reverse = GENERATE(false, true);
+  Effects::TransformDefinition definition{};
+  definition.mode = reverse ? kFromSavedTarget : 0;
+  definition.radius = 3;
+  definition.shape = 0xC400;
+  Effects::TransformState state{};
+  state.world.translation = {100, 200, 300};
+  state.saved = {.x = 100, .y = 200, .z = 2300};
+  const Math::Vec3 saved{100, 200, 2300};
+  const auto start = reverse ? saved : state.world.translation;
+  const auto end = reverse ? state.world.translation : saved;
+  const Math::Transform3 frame{
+      .rotation = Math::BuildLookAtOrientation(start, end),
+      .translation = start};
+  const auto distance = Math::SquareRootInteger(2000 * 2000);
+  const auto first = ReferenceEffectTransform(frame, {96, 0, -distance / 2});
+  const auto second =
+      ReferenceEffectTransform(frame, {96, 0, distance + distance / 2});
+  const VS::test_support::FrameViewProbe independent;
+  Effects::BuildTransformSplineControls(definition, state,
+                                        Effects::LiveTransformHost());
+  const Math::Vec3 first_point{state.control0.x, state.control0.y,
+                               state.control0.z};
+  const Math::Vec3 second_point{state.control1.x, state.control1.y,
+                                state.control1.z};
+  CHECK(first_point == first);
+  CHECK(second_point == second);
+  independent.Check();
+}
+
 TEST_CASE("Effect transform updates skip a frame for a curve past the samples",
           "[effects][effects-resources-transforms]") {
   FakeTransformHost host;
@@ -1457,6 +1574,20 @@ TEST_CASE("Effect resource reads release and refuse a failed read",
   CHECK(Effects::ProgressOf(poll) == Effects::LoadProgress::kFailed);
   CHECK(host.released == std::vector{issued});
   CHECK(state.read == Effects::DiscReadId::kNone);
+}
+
+TEST_CASE("Effect resource reads report a failed enqueue or fallback",
+          "[effects][effects-resources-transforms][effect-overlay-images]") {
+  Effects::EffectResourceState state{};
+  FakeResourceHost host;
+  host.queue_full = GENERATE(false, true);
+  host.start_failed = true;
+  const auto poll = Effects::PollEffectResourceRead(state, host, kResourceRead,
+                                                    ReadDestination());
+  CHECK(Effects::ProgressOf(poll) == Effects::LoadProgress::kFailed);
+  CHECK(poll.refusal == Effects::ResourceRefusal::kReadFailed);
+  CHECK(state.read == Effects::DiscReadId::kNone);
+  CHECK(host.released.size() == (host.queue_full ? 0 : 1));
 }
 
 TEST_CASE("Effect load progress fails only on a missing buffer or read",
@@ -2250,7 +2381,7 @@ TEST_CASE("Effect textures refuse an asset index or state they lack",
   CHECK(unknown.refusal == Effects::ResourceRefusal::kUnknownState);
 }
 
-TEST_CASE("Effect plugins load into the purge overlay slot",
+TEST_CASE("Effect plugins load into owned purge storage",
           "[effects][effects-resources-transforms]") {
   Effects::EffectResourceState state{};
   FakeResourceHost host;
@@ -2264,6 +2395,7 @@ TEST_CASE("Effect plugins load into the purge overlay slot",
         std::vector{Effects::DiscRead{.lba = 1009, .size = 0x400}});
   REQUIRE(host.enqueued.size() == 1);
   CHECK(host.enqueued[0].second == host.overlay.id);
+  CHECK(host.overlay_allocations == std::vector<std::size_t>{0x400});
 }
 
 TEST_CASE("Effect plugins finish loading once and refuse unknown states",
@@ -3063,8 +3195,9 @@ TEST_CASE("Loaded effect packages keep the resident package's blocks recorded",
       kProgramBytes);
 }
 
-TEST_CASE("Live effect camera and transforms refuse a missing instance",
-          "[effects][effects-resources-transforms]") {
+TEST_CASE(
+    "Live effect camera and transforms refuse a missing instance",
+    "[effects][effects-resources-transforms][effect-transform-explicit]") {
   const Effects::EffectCameraState saved = Effects::LoadLiveEffectCameraState();
   Effects::LiveFocusCameraOnEffectTransform(nullptr, 0, 4);
   static VS::Effects::LiveEffectInstance storage{};
@@ -3073,8 +3206,10 @@ TEST_CASE("Live effect camera and transforms refuse a missing instance",
   Effects::LiveFocusCameraOnEffectTransform(instance, 16, 4);
   CHECK(Effects::LoadLiveEffectCameraState() == saved);
   Effects::LiveCaptureEffectCamera(nullptr);
+  const VS::test_support::FrameViewProbe independent;
   Effects::LiveInitializeTransformStates(nullptr);
   Effects::LiveUpdateEffectTransforms(nullptr);
+  independent.Check();
 
   instance->transforms[3].world.t[0] = 1;
   instance->transforms[3].world.t[1] = 2;

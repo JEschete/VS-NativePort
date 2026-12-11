@@ -17,6 +17,9 @@
 
 #include "Content/ModuleData.hpp"
 #include "Core/Log.hpp"
+#include "Core/Math/Distance.hpp"
+#include "Core/Math/MatrixLive.hpp"
+#include "Core/Math/Records.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Core/Random.hpp"
@@ -28,7 +31,9 @@
 #include "Effects/Package.hpp"
 #include "Effects/PackageExtents.hpp"
 #include "Effects/ParticleEmitterLive.hpp"
+#include "Effects/ParticleMotion.hpp"
 #include "Effects/ParticleMotionLive.hpp"
+#include "Effects/ParticleRender.hpp"
 #include "Effects/ParticleRenderLive.hpp"
 #include "Effects/ParticleTextureAnimationLive.hpp"
 #include "Effects/Particles.hpp"
@@ -44,6 +49,7 @@
 #include "Effects/Templates/RingsLive.hpp"
 #include "Effects/Templates/SurfacesLive.hpp"
 #include "Effects/Templates/TemplateLiveState.hpp"
+#include "Effects/Templates/TemplateServicesLive.hpp"
 #include "Effects/Templates/TrailControl.hpp"
 #include "Effects/Templates/TrailInit.hpp"
 #include "Effects/Templates/TrailRender.hpp"
@@ -63,13 +69,14 @@
 #include "Render/Render.hpp"
 #include "Render/UiPrimitives.hpp"
 #include "TestSupport/EffectBehaviors.hpp"
+#include "TestSupport/LiveProjection.hpp"
 #include "nlohmann/json.hpp"
 
-using VS::Core::Gte::CVECTOR;
-using VS::Core::Gte::SetGeomOffset;
-using VS::Core::Gte::SetGeomScreen;
-using VS::Core::Gte::SVECTOR;
-using VS::Core::Gte::VECTOR;
+using VS::Core::Math::CVECTOR;
+using VS::Core::Math::SVECTOR;
+using VS::Core::Math::VECTOR;
+using VS::test_support::SetProjectionDistance;
+using VS::test_support::SetScreenOffset;
 
 using VS::Legacy::ClearOTagR;
 using VS::Legacy::DrawPrim;
@@ -184,8 +191,8 @@ struct ParticleFixture {
     ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
     VS::Render::nearClip = 0;
     VS::Render::projectionDistance = 256;
-    SetGeomOffset(160, 120);
-    SetGeomScreen(256);
+    SetScreenOffset(160, 120);
+    SetProjectionDistance(256);
   }
 
   ~ParticleFixture() {
@@ -203,7 +210,6 @@ struct ParticleFixture {
     VS::Effects::particleCapacity = saved_capacity;
     VS::Effects::usedParticleCount = saved_used;
     VS::Effects::freeParticles = saved_free;
-    VS::Core::Gte::Reset();
   }
 
   void CheckEmissionPool(bool occupied) const {
@@ -240,7 +246,159 @@ struct ParticleFixture {
     CHECK(record.at("outcome") == "draw");
   }
 };
+
+struct ParticleProjectionReference {
+  std::int32_t screen = 0;
+  std::int32_t depth = 0;
+  VS::Core::Math::Word flags = 0;
+  std::int16_t rotation = 0;
+  bool below_ground = false;
+};
+
+ParticleProjectionReference ReferenceParticleProjection(
+    const VS::Effects::LiveParticle& node, const ParticleFixture& fixture) {
+  using VS::test_support::ProjectThrough;
+  const auto half = [](int value) {
+    return VS::Core::Math::WrapSigned16(static_cast<std::uint32_t>(value));
+  };
+  const VS::Core::Math::Position3 point{
+      half((node.motion.position.vx >> 12) +
+           node.texture_animation.frame_offset_x),
+      half((node.motion.position.vy >> 12) +
+           node.texture_animation.frame_offset_y),
+      half(node.motion.position.vz >> 12)};
+  ParticleProjectionReference result;
+  result.rotation = node.texture_animation.rotation;
+  const auto* view = &VS::Render::FrameScratchpad().view_matrix;
+  if ((node.emit_flags & 0x20000) != 0) {
+    const auto& transform = fixture.instance.transforms[node.transform_index];
+    const auto world =
+        VS::test_support::RotateTranslateThrough(transform.world, point);
+    result.below_ground = (node.emit_flags & 0x80000) != 0 && world.y > 0;
+    view = &transform.view;
+  } else {
+    result.below_ground = (node.emit_flags & 0x80000) != 0 && point.y > 0;
+  }
+  if (result.below_ground) return result;
+  const auto projected = ProjectThrough(*view, point);
+  result.screen = projected.PackedScreen();
+  result.depth = projected.QuarterDepth();
+  result.flags = static_cast<VS::Core::Math::Word>(projected.flag);
+  if ((node.emit_flags & 0x10000) != 0 && result.depth > 0 &&
+      result.depth < VS::Effects::kParticleMaximumDepth) {
+    const VS::Core::Math::Position3 lead{
+        half(point.x + (node.motion.velocity.vx >> 5)),
+        half(point.y + (node.motion.velocity.vy >> 5)),
+        half(point.z + (node.motion.velocity.vz >> 5))};
+    const std::int32_t screen = ProjectThrough(*view, lead).PackedScreen();
+    const int dx = half(result.screen) - half(screen);
+    const int dy = half(result.screen >> 16) - half(screen >> 16);
+    result.rotation =
+        dx == 0 && dy == 0 ? 0 : half(VS::Core::Math::Arctangent2(dy, dx));
+  }
+  return result;
+}
+
+// The frame projection the particle draw must leave alone.
+using ParticleProjectionProbe = VS::test_support::FrameProjectionProbe;
+
+void CheckParticleProjection(const VS::Effects::LiveParticle& node,
+                             const ParticleProjectionReference& expected,
+                             const nlohmann::json& record) {
+  CHECK(record.at("depth") == expected.depth);
+  CHECK(record.at("projection_flags") == expected.flags);
+  CHECK(node.texture_animation.rotation == expected.rotation);
+  if (expected.below_ground || expected.depth <= 0 ||
+      expected.depth >= VS::Effects::kParticleMaximumDepth) {
+    CHECK(record.at("outcome") ==
+          (expected.below_ground ? "below-ground" : "depth-clip"));
+    CHECK(record.at("command_addresses").empty());
+    return;
+  }
+  CHECK(record.at("outcome") == "draw");
+  CHECK(record.at("screen") ==
+        nlohmann::json::array(
+            {VS::Core::Math::WrapSigned16(
+                 static_cast<std::uint32_t>(expected.screen)),
+             VS::Core::Math::WrapSigned16(
+                 static_cast<std::uint32_t>(expected.screen >> 16))}));
+  CHECK(record.at("command_addresses").size() == 1);
+}
 }  // namespace
+
+TEST_CASE("Particle views preserve projection and lead without register writes",
+          "[effects][particle-render][particle-explicit-projection]") {
+  const int flags = GENERATE(0, 0x10000, 0x30000, 0x80000, 0xB0000);
+  const int distance = GENERATE(0, 256, 65535);
+  const int depth = GENERATE(-1024, 1024);
+  ParticleFixture fixture;
+  std::array<VS::Effects::LiveParticle, 2> particles{fixture.particle,
+                                                     fixture.particle};
+  VS::Effects::particlePool = particles.data();
+  VS::Effects::particleCapacity = static_cast<int>(particles.size());
+  particles[0].next = &particles[1];
+  for (std::size_t index = 0; index < particles.size(); ++index) {
+    auto& node = particles[index];
+    node.emit_flags = flags ^ (index == 0 ? 0 : 0x20000);
+    node.motion.position = {index == 0 ? 64 * 4096 : 32760 * 4096, -16 * 4096,
+                            depth * 4096};
+    node.motion.velocity = {65520, -512, 96};
+    node.texture_animation.texture_info = &fixture.info;
+    node.texture_animation.frame_timer = 8;
+    node.texture_animation.frame_offset_x = 11;
+    node.texture_animation.frame_offset_y = -7;
+    node.texture_animation.rotation = 128;
+  }
+  namespace math = VS::Core::Math;
+  auto& camera = VS::Render::FrameScratchpad().view_matrix;
+  auto& transform = fixture.instance.transforms[0];
+  math::StoreMatrix(camera, math::BuildRotationXyz({.z = 256}));
+  math::StoreMatrix(transform.view, math::BuildRotationXyz({.z = -512}));
+  math::StoreMatrix(transform.world, math::BuildRotationXyz({.z = 512}));
+  camera.t[0] = 13;
+  camera.t[1] = -17;
+  transform.view.t[0] = 71;
+  transform.view.t[1] = 29;
+  SetProjectionDistance(distance);
+  VS::test_support::SetProjectionDepthCue(-113, 0x12345678);
+  auto& pages = VS::Render::GamePages();
+  EffectTraceScope trace(pages);
+  pages.ConfigureEffectPathTrace(VS::Render::EffectPathTraceRange{10, 10});
+  VS::Core::SetLogTick(10);
+  pages.SetEffectPathTraceTick(10);
+  for (const int translation : {0, 512}) {
+    camera.t[2] = translation;
+    transform.view.t[2] = translation + 128;
+    transform.world.t[1] = translation == 0 ? 64 : -64;
+    const std::array expected{
+        ReferenceParticleProjection(particles[0], fixture),
+        ReferenceParticleProjection(particles[1], fixture)};
+    const ParticleProjectionProbe independent;
+    trace.records.clear();
+    VS::Effects::DrawLiveEffectParticleList(particles.data());
+    independent.Check();
+    std::vector<nlohmann::json> records;
+    for (const auto& entry : trace.records) {
+      auto record = nlohmann::json::parse(entry.second);
+      if (record.at("kind") == "particle") records.push_back(std::move(record));
+    }
+    REQUIRE(records.size() == particles.size());
+    for (std::size_t index = 0; index < particles.size(); ++index) {
+      CheckParticleProjection(particles[index], expected[index],
+                              records[index]);
+    }
+  }
+}
+
+TEST_CASE("An empty particle draw preserves an independent projection",
+          "[effects][particle-render][particle-explicit-projection]") {
+  ParticleFixture fixture;
+  const ParticleProjectionProbe independent;
+  VS::Effects::DrawLiveAnimatedSpriteParticles(nullptr);
+  independent.Check();
+  CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
+        fixture.storage.data() + 1);
+}
 
 TEST_CASE("Effect path intervals reject missing reversed and unbounded ticks",
           "[effects][effect-path]") {
@@ -534,6 +692,21 @@ struct EmissionFixture : ParticleFixture {
   }
 };
 
+struct TemplateProjectionFixture : EmissionFixture {
+  VS::Effects::LiveParticleEmitterScratch saved =
+      VS::Effects::EmitterWorkspace();
+  ~TemplateProjectionFixture() { VS::Effects::EmitterWorkspace() = saved; }
+};
+
+VS::Effects::Templates::RingProjection ReferenceTemplateProjection(
+    const VS::Core::Math::MATRIX& view,
+    VS::Effects::Templates::RingPoint point) {
+  const auto projected =
+      VS::test_support::ProjectThrough(view, {point.x, point.y, point.z});
+  return {static_cast<std::uint32_t>(projected.PackedScreen()),
+          projected.QuarterDepth()};
+}
+
 enum class ChildTrigger { kTick, kLifetimeEnd, kTextureEnd };
 
 struct ChildEmissionFixture : EmissionFixture {
@@ -761,7 +934,8 @@ void CheckLiveSegmentPacket(const std::uint32_t* packet,
 }  // namespace
 
 TEST_CASE("Live particle ticks link every ribbon segment into the scene table",
-          "[effects][particle-dispatch][effects-particles]") {
+          "[effects][particle-dispatch][effects-particles][template-explicit-"
+          "projection]") {
   const auto live =
       GENERATE(LiveParticleCase{"PLG045.ParticleDispatch", 15, 0x3E,
                                 &VS::Effects::Plg045::particleEmissionCounter},
@@ -777,7 +951,9 @@ TEST_CASE("Live particle ticks link every ribbon segment into the scene table",
   PrepareLiveCornerSet(fixture);
   VS::Effects::LiveRendererSlot renderer{};
   REQUIRE(RunBehavior(live.dispatch, renderer, 1, 0));
+  const ParticleProjectionProbe independent;
   REQUIRE(RunBehavior(live.dispatch, renderer, 2, 0));
+  independent.Check();
   const auto* state = renderer.state.As<VS::Effects::LiveParticleQuadSet>();
   REQUIRE(state != nullptr);
   if (state == nullptr) {
@@ -789,6 +965,72 @@ TEST_CASE("Live particle ticks link every ribbon segment into the scene table",
   CHECK_FALSE(RunBehavior(live.dispatch, renderer, 4, 0));
   renderer.state.Release();
   CHECK(VS::Core::Memory::GameHeap().Empty());
+}
+
+TEST_CASE("Template projection services retain independent repeated views",
+          "[effects][template-explicit-projection]") {
+  namespace templates = VS::Effects::Templates;
+  namespace math = VS::Core::Math;
+  const int distance = GENERATE(0, 256, 65535);
+  TemplateProjectionFixture fixture;
+  templates::LiveTemplateServices frame("frame"), attached("attached");
+  REQUIRE(frame.BeginTick(0).has_value());
+  REQUIRE(attached.BeginTick(0).has_value());
+  auto& camera = VS::Render::FrameScratchpad().view_matrix;
+  auto& view = fixture.instance.transforms[0].view;
+  math::StoreMatrix(camera, math::BuildRotationXyz({.z = 512}));
+  math::StoreMatrix(view, math::BuildRotationXyz({.y = -512}));
+  for (const int translation : {-512, 400, 9000}) {
+    camera.t[2] = translation;
+    view.t[2] = translation + 512;
+    const templates::RingPoint point{-32768, 32767, 1024};
+    SetProjectionDistance(distance);
+    const auto expected_frame = ReferenceTemplateProjection(camera, point);
+    const int attached_distance = distance == 0 ? 65535 : 0;
+    SetProjectionDistance(attached_distance);
+    const auto expected_attached = ReferenceTemplateProjection(view, point);
+    const ParticleProjectionProbe independent;
+    SetProjectionDistance(distance);
+    frame.BeginProjection(false);
+    SetProjectionDistance(attached_distance);
+    attached.BeginProjection(true);
+    const auto first = frame.Project(point);
+    const auto second = attached.Project(point);
+    CHECK(first.screen == expected_frame.screen);
+    CHECK(first.depth == expected_frame.depth);
+    CHECK(second.screen == expected_attached.screen);
+    CHECK(second.depth == expected_attached.depth);
+    independent.Check();
+  }
+}
+
+TEST_CASE(
+    "Template actor transforms retain scratch fields without register writes",
+    "[effects][template-explicit-projection]") {
+  namespace templates = VS::Effects::Templates;
+  namespace math = VS::Core::Math;
+  TemplateProjectionFixture fixture;
+  templates::LiveTemplateServices services("actor");
+  REQUIRE(services.BeginTick(0).has_value());
+  auto& world = fixture.instance.transforms[0].world;
+  math::StoreMatrix(world, math::BuildRotationXyz({.y = 768}));
+  world.t[0] = 0x7FFFFFFF;
+  world.t[1] = -9;
+  world.t[2] = 1900;
+  const templates::RingPoint point{-32768, 32767, 16384};
+  const math::Vec3 expected = VS::test_support::RotateTranslateThrough(
+      world, {point.x, point.y, point.z});
+  auto& scratch = VS::Effects::EmitterWorkspace();
+  scratch.vector.pad = 66;
+  scratch.aim_point.pad = 77;
+  const ParticleProjectionProbe independent;
+  CHECK(services.TransformByActor(point) == expected);
+  CHECK(math::VectorOf(scratch.aim_point) == expected);
+  CHECK(math::PositionOf(scratch.vector) ==
+        math::Position3{point.x, point.y, point.z});
+  CHECK(scratch.vector.pad == 66);
+  CHECK(scratch.aim_point.pad == 77);
+  independent.Check();
 }
 
 TEST_CASE("Particle emission respects empty bursts and exhausted capacity",
@@ -946,6 +1188,70 @@ TEST_CASE("Cone emission preserves original zero-height quotient and RNG",
   CHECK(actual_position == expected_position);
   CHECK(VS::Core::NextBiosRand() == expected.Next());
   VS::Core::SeedBiosRand(1);
+}
+
+namespace {
+struct RotationHandoffFixture : EmissionFixture {
+  VS::Effects::LiveParticleEmitterScratch saved_scratch =
+      VS::Effects::EmitterWorkspace();
+  VS::Core::Math::Mat3 saved_rotation = VS::Effects::EmitterRotation();
+
+  RotationHandoffFixture() {
+    // An unhandled direction mode leaves the transform's rotation loaded.
+    definitions.entries[0].flags = 0xA000;
+    VS::Core::Math::StoreMatrix(instance.transforms[0].world, kSwap);
+    VS::Effects::EmitterRotation() = kEarlier;
+  }
+  RotationHandoffFixture(const RotationHandoffFixture&) = delete;
+  RotationHandoffFixture(RotationHandoffFixture&&) = delete;
+  RotationHandoffFixture& operator=(const RotationHandoffFixture&) = delete;
+  RotationHandoffFixture& operator=(RotationHandoffFixture&&) = delete;
+  ~RotationHandoffFixture() {
+    VS::Effects::EmitterWorkspace() = saved_scratch;
+    VS::Effects::EmitterRotation() = saved_rotation;
+    VS::Core::SeedBiosRand(1);
+  }
+
+  static constexpr VS::Core::Math::Mat3 kSwap{
+      {{{0, 4096, 0}, {4096, 0, 0}, {0, 0, 4096}}}};
+  static constexpr VS::Core::Math::Mat3 kEarlier{
+      {{{4096, 0, 0}, {0, 0, 4096}, {0, -4096, 0}}}};
+};
+
+// The spawn entry's aim for offset (5, -6, 7) under the rotation flag.
+VS::Core::Math::Vec3 RotatedSpawnAim() {
+  VS::Effects::LiveParticleEmitterScratch scratch{};
+  scratch.flags = VS::Effects::kParticleRotateSpawnOffset;
+  scratch.vector = {5, -6, 7, 0};
+  VS::Effects::LiveParticle particle{};
+  VS::Effects::LiveSetParticleSpawnPosition(&scratch, &particle);
+  return VS::Core::Math::VectorOf(scratch.aim_point);
+}
+}  // namespace
+
+TEST_CASE("Particle emission leaves its rotation for the spawn entry",
+          "[effects][particle-emission][particle-handoff]") {
+  RotationHandoffFixture fixture;
+  const bool reaches_spawn = GENERATE(true, false);
+  CAPTURE(reaches_spawn);
+  if (!reaches_spawn) {
+    std::ranges::fill(fixture.definitions.entries[0].count_range,
+                      std::int16_t{0});
+  }
+  {
+    const ParticleProjectionProbe independent;
+    VS::Effects::EmitLiveParticleEvent(&fixture.instance, 0, 0, 0, nullptr);
+    independent.Check();
+  }
+  fixture.CheckEmissionPool(reaches_spawn);
+  const VS::Core::Math::Mat3 expected = reaches_spawn
+                                            ? RotationHandoffFixture::kSwap
+                                            : RotationHandoffFixture::kEarlier;
+  CHECK(VS::Effects::EmitterRotation() == expected);
+  const ParticleProjectionProbe independent;
+  CHECK(RotatedSpawnAim() == (reaches_spawn ? VS::Core::Math::Vec3{-6, 5, 7}
+                                            : VS::Core::Math::Vec3{5, 7, 6}));
+  independent.Check();
 }
 
 namespace {
@@ -1209,12 +1515,20 @@ void InitializeTrailRenderHistory(std::array<Trail, 2>& trails,
 
 void CheckTrailReferenceRenderState(
     const VS::Effects::LiveParticleTextureAnimation& animation,
-    const ParticleFixture& fixture, const std::uint32_t* end) {
+    const ParticleFixture& fixture, const std::uint32_t* end,
+    int frame_timer = 8) {
   CHECK(animation.cursor == 4);
-  CHECK(animation.frame_timer == 8);
+  CHECK(animation.frame_timer == frame_timer);
   CHECK(VS::Render::FrameScratchpad().primitive_cursor == end);
   CHECK(fixture.storage.front() == 0xDEADBEEF);
   CHECK(fixture.storage.back() == 0xDEADBEEF);
+}
+
+void CheckTrailRefusedRenderState(
+    const VS::Effects::LiveParticleTextureAnimation& animation,
+    const std::uint32_t* begin) {
+  CHECK(animation.cursor == 0);
+  CHECK(VS::Render::FrameScratchpad().primitive_cursor == begin);
 }
 
 template <class Trail, class Packet, class ReadQuad>
@@ -1248,6 +1562,7 @@ void CheckTrailReferenceRendering(
   const bool attached = GENERATE(false, true);
   const bool clipped = GENERATE(false, true);
   const bool at_boundary = GENERATE(false, true);
+  const bool invalid_view = GENERATE(false, true);
   const auto count = GENERATE_COPY(std::size_t{1}, std::size_t{2}, kSamples);
   const auto current = GENERATE_COPY(std::size_t{0}, kSamples - 1);
   ParticleFixture fixture;
@@ -1261,7 +1576,7 @@ void CheckTrailReferenceRendering(
   }
   VS::Effects::LiveParticleDefinition definition{};
   definition.vector_ranges[4][0] = definition.vector_ranges[4][1] = 8;
-  definition.transform_index = 1;
+  definition.transform_index = invalid_view ? 16 : 1;
   VS::Effects::LiveParticleEmitterScratch scratch{};
   scratch.flags = attached ? 0x20000 : 0;
   VS::Render::FrameScratchpad().view_matrix.t[0] = -64;
@@ -1274,7 +1589,13 @@ void CheckTrailReferenceRendering(
   auto* begin = fixture.storage.data() + 1;
   if (at_boundary) begin += 0x8000 - packets * kPacketWords;
   VS::Render::FrameScratchpad().primitive_cursor = begin;
+  const ParticleProjectionProbe independent;
   render(&definition, &scratch, &fixture.instance, &state);
+  independent.Check();
+  if (attached && invalid_view) {
+    CheckTrailRefusedRenderState(animation, begin);
+    return;
+  }
   CheckTrailReferenceRenderState(
       animation, fixture, begin + (clipped ? 0 : packets * kPacketWords));
   if (clipped || count == 1) return;
@@ -1286,11 +1607,24 @@ void CheckTrailReferenceRendering(
   const auto* last = begin + (packets - 1) * kPacketWords;
   CHECK((fixture.ordering[16 + 256] & 0xFFFFFF) ==
         (GpuHandle(last) & 0xFFFFFF));
+  VS::Render::FrameScratchpad().view_matrix.t[0] = -128;
+  fixture.instance.transforms[1].view.t[0] = 256;
+  VS::Render::FrameScratchpad().primitive_cursor = begin;
+  ClearOTagR(fixture.ordering.data(),
+             static_cast<int>(fixture.ordering.size()));
+  const ParticleProjectionProbe repeated;
+  render(&definition, &scratch, &fixture.instance, &state);
+  repeated.Check();
+  CheckTrailReferenceRenderState(animation, fixture,
+                                 begin + packets * kPacketWords, 6);
+  CheckTrailReferencePackets<Trail, Packet>(begin, trails.size(), count,
+                                            attached ? 224 : 128, read_quad);
 }
 }  // namespace
 
-TEST_CASE("Five-sample trail ribbons retain source geometry and render spaces",
-          "[effects][trails][reference][trail-render]") {
+TEST_CASE(
+    "Five-sample trail ribbons retain source geometry and render spaces",
+    "[effects][trails][reference][trail-render][trail-explicit-projection]") {
   VS::Effects::LiveTrailState state{};
   state.trail_count = 2;
   CheckTrailReferenceRendering<VS::Effects::LiveTrail,
@@ -1300,8 +1634,9 @@ TEST_CASE("Five-sample trail ribbons retain source geometry and render spaces",
       [](const auto& packet) -> const POLY_GT4& { return packet.opaque4; });
 }
 
-TEST_CASE("Nine-sample trail ribbons retain source geometry and render spaces",
-          "[effects][trails][reference][trail-render]") {
+TEST_CASE(
+    "Nine-sample trail ribbons retain source geometry and render spaces",
+    "[effects][trails][reference][trail-render][trail-explicit-projection]") {
   VS::Effects::LiveTrailNineState state{};
   state.trail_count = 2;
   CheckTrailReferenceRendering<VS::Effects::LiveTrail9,
@@ -1487,14 +1822,16 @@ void CheckGravityRingMaterial(const VS::Render::ClosedRingPacket* packets) {
 }  // namespace
 
 TEST_CASE("PLG074 F01986 draws tiled rings through the production slot",
-          "[effects][plg074][f01986]") {
+          "[effects][plg074][f01986][template-explicit-projection]") {
   const auto entry = Plg074Entry(87, "PLG073.TiledRing");
   Plg074Fixture fixture;
   fixture.ConfigureRing();
   DispatchHeap heap;
   VS::Effects::LiveRendererSlot slot{};
   REQUIRE(RunBehavior(entry, slot, 1, 2));
+  const ParticleProjectionProbe independent;
   REQUIRE(RunBehavior(entry, slot, 2, 0));
+  independent.Check();
   const auto* packets = reinterpret_cast<const VS::Render::TiledRingPacket*>(
       fixture.storage.data() + 1);
   CHECK(VS::Render::FrameScratchpad().primitive_cursor == packets + 32);
@@ -1530,28 +1867,70 @@ TEST_CASE("PLG074 F01987 draws an eight-segment arc with continuous UVs",
   CheckPlg074RingLifecycle<VS::Effects::LiveRingState>(entry, fixture);
 }
 
+namespace {
+std::array<std::array<int, 3>, 8> ReferenceTrailBoxOrigins(
+    const VS::Core::Math::MATRIX& world,
+    const std::array<std::int16_t, 3>& extent, const std::array<int, 3>& offset,
+    bool rotate) {
+  const VS::Core::Math::Transform3 rotation{VS::Core::Math::MatrixOf(world),
+                                            {}};
+  std::array<std::array<int, 3>, 8> expected{};
+  for (std::size_t index = 0; index < expected.size(); ++index) {
+    const auto corner = index + 1;
+    const VS::Core::Math::Position3 input{
+        static_cast<std::int16_t>(corner & 1 ? extent[0] : -extent[0]),
+        static_cast<std::int16_t>(corner & 2 ? extent[1] : -extent[1]),
+        static_cast<std::int16_t>(corner & 4 ? extent[2] : -extent[2])};
+    std::array<int, 3> output{input.x, input.y, input.z};
+    if (rotate) {
+      const auto rotated =
+          VS::Core::Math::RotateTranslateVertex(rotation, input).ir;
+      output = {rotated[0], rotated[1], rotated[2]};
+    }
+    expected[index] = {VS::Core::Math::WrapSigned16(output[0] + offset[0]),
+                       VS::Core::Math::WrapSigned16(output[1] + offset[1]),
+                       VS::Core::Math::WrapSigned16(output[2] + offset[2])};
+  }
+  return expected;
+}
+}  // namespace
+
 TEST_CASE("PLG074 F01988 cycles all box corners in each anchor space",
-          "[effects][plg074][f01988]") {
+          "[effects][plg074][f01988][trail-origin-explicit]") {
   const int anchor = GENERATE(0, 1, 2);
+  const bool rotate = GENERATE(false, true);
+  const bool large = GENERATE(false, true);
   Plg074Fixture fixture;
   VS::Effects::actionRequest.position = {100, -200, 300, 0};
   auto& definition = fixture.Definition();
-  std::ranges::copy(std::array<std::int16_t, 6>{10, 10, 20, 20, 30, 30},
+  const std::array<std::int16_t, 3> extent =
+      large ? std::array<std::int16_t, 3>{30000, 30000, 30000}
+            : std::array<std::int16_t, 3>{10, 20, 30};
+  std::ranges::copy(std::array{extent[0], extent[0], extent[1], extent[1],
+                               extent[2], extent[2]},
                     definition.extent_range.begin());
-  fixture.scratch.flags = 0x1008 | anchor;
+  fixture.scratch.flags = 0x1008u | static_cast<std::uint32_t>(anchor);
+  if (rotate) fixture.scratch.flags |= VS::Effects::kTrailRotateOrigins;
+  fixture.scratch.aim_point.pad = 77;
   VS::Effects::Plg073::trailEmissionCounter = 5;
   const std::array offsets{std::array{0, 0, 0}, std::array{100, -200, 300},
                            std::array{700, -800, 900}};
   for (int cycle = 0; cycle < 2; ++cycle) {
+    auto& world = fixture.instance.transforms[0].world;
+    world.m[0][0] = cycle == 0 ? 8192 : -8192;
+    world.m[1][1] = 32767;
+    world.m[2][2] = -32768;
+    const auto expected =
+        ReferenceTrailBoxOrigins(world, extent, offsets[anchor], rotate);
+    const ParticleProjectionProbe independent;
     VS::Effects::GenerateLivePlg074TrailOrigins(
         definition, fixture.scratch, fixture.instance, fixture.trail_state);
-    for (int index = 0; index < 8; ++index) {
+    independent.Check();
+    for (std::size_t index = 0; index < expected.size(); ++index) {
       const auto& point = fixture.trails[index].spline_points[0];
-      const int corner = index + 1;
-      CHECK(point.vx == offsets[anchor][0] + (corner & 1 ? 10 : -10));
-      CHECK(point.vy == offsets[anchor][1] + (corner & 2 ? 20 : -20));
-      CHECK(point.vz == offsets[anchor][2] + (corner & 4 ? 30 : -30));
+      CHECK(Coordinates(point) == expected[index]);
     }
+    CHECK(fixture.scratch.aim_point.pad == 77);
     CHECK(VS::Content::plg074TrailEmissionCounter[0] == 0);
     CHECK(VS::Effects::Plg073::trailEmissionCounter == 5);
     CHECK(fixture.trails[8].spline_points[0].vx == 0);
@@ -1695,7 +2074,7 @@ void StopPlg074Emitter(std::string_view entry,
 
 void CheckPlg074SurfacePackets(
     const VS::Render::RotatingSurfacePacket* packets) {
-  for (std::size_t row = 0; row < 4; ++row) {
+  for (std::ptrdiff_t row = 0; row < 4; ++row) {
     const auto& quad = packets[row * 16].poly;
     CHECK(quad.x0 == 192);
     CHECK(quad.y0 == 120 + row * 16);
@@ -1926,6 +2305,110 @@ TEST_CASE("PLG074 trail tick events stay within the package's definitions",
 
 namespace {
 
+struct TrailTickEventFixture : Plg074Fixture {
+  struct EventDefinitions {
+    int reserved{};
+    VS::Effects::LiveParticleDefinition entries[2]{};
+  } events;
+  std::array<VS::Effects::LiveParticle, 2> children{};
+  VS::Effects::LiveParticleEmitterScratch saved_scratch =
+      VS::Effects::EmitterWorkspace();
+  int saved_nine_corner = VS::Effects::Plg049::trailEmissionCounter;
+
+  TrailTickEventFixture(bool world_events, std::int32_t translation) {
+    events.entries[0] = events.entries[1] = Definition();
+    auto& parent = events.entries[0];
+    parent.flags = world_events ? VS::Effects::kTrailWorldEvents : 0;
+    parent.tick_event = 2;
+    std::ranges::copy(
+        std::array<std::int16_t, 6>{30000, 30000, -30000, -30000, 16000, 16000},
+        parent.position_range.begin());
+    std::ranges::fill(parent.pair_ranges[4], 12);
+    auto& child = events.entries[1];
+    child.flags = 4;
+    std::ranges::fill(child.pair_ranges[0], 1);
+    std::ranges::fill(child.pair_ranges[4], 10);
+    package.particle_definitions =
+        reinterpret_cast<VS::Effects::LiveParticleDefinitionTable*>(&events);
+    VS::Effects::RecordLiveParticleDefinitions(
+        std::as_bytes(std::span(&events, 1)));
+    instance.transforms[0].world.m[0][0] = 8192;
+    instance.transforms[0].world.t[0] = translation;
+    instance.particles = nullptr;
+    instance.particle_count = 0;
+    children[0].next = &children[1];
+    VS::Effects::particlePool = children.data();
+    VS::Effects::particleCapacity = static_cast<int>(children.size());
+    VS::Effects::freeParticles = &children[0];
+  }
+
+  ~TrailTickEventFixture() {
+    VS::Effects::EmitterWorkspace() = saved_scratch;
+    VS::Effects::Plg049::trailEmissionCounter = saved_nine_corner;
+  }
+};
+
+template <typename Trail>
+void CheckTrailEventPosition(const TrailTickEventFixture& fixture,
+                             const Trail& trail, bool world_events,
+                             const VS::Effects::LiveParticle& child) {
+  const auto& sample = trail.spline_samples[trail.current_spline_sample];
+  VECTOR point{sample.vx, sample.vy, sample.vz, 0};
+  if (world_events) {
+    const auto& world = fixture.instance.transforms[0].world;
+    const auto moved = VS::test_support::RotateTranslateThrough(
+        world, VS::Core::Math::PositionOf(sample));
+    point = {moved.x, moved.y, moved.z, 0};
+  }
+  const auto expected =
+      VS::Effects::TrailEventPosition({point.vx, point.vy, point.vz});
+  const VS::Core::Math::Vec3 position{expected.x, expected.y, expected.z};
+  CHECK(VS::Core::Math::VectorOf(child.motion.position) == position);
+}
+
+template <typename Trail>
+void CheckTrailEventChildren(const TrailTickEventFixture& fixture,
+                             const Trail& trail, bool world_events,
+                             int expected_count) {
+  CHECK(fixture.instance.particle_count == expected_count);
+  const auto* child = fixture.instance.particles;
+  if (expected_count == 0) {
+    CHECK(child == nullptr);
+  } else {
+    REQUIRE(child != nullptr);
+    if (child != nullptr) {
+      CheckTrailEventPosition(fixture, trail, world_events, *child);
+    }
+  }
+}
+
+template <typename State>
+void CheckTrailTickEvent(bool world_events, std::int32_t translation,
+                         std::string_view behavior, bool exhausted) {
+  TrailTickEventFixture fixture(world_events, translation);
+  if (exhausted) {
+    VS::Effects::particleCapacity = 0;
+    VS::Effects::freeParticles = nullptr;
+  }
+  DispatchHeap heap;
+  LogCapture log;
+  VS::Effects::LiveRendererSlot slot{};
+  REQUIRE(RunBehavior(behavior, slot, 1, 0));
+  auto* state = SlotState<State>(slot);
+  REQUIRE(state->trail_count == 1);
+  for (int tick = 0; tick < 2; ++tick) {
+    const ParticleProjectionProbe independent;
+    CHECK(RunBehavior(behavior, slot, 2, 0));
+    independent.Check();
+    CheckTrailEventChildren(fixture, state->trails[0], world_events,
+                            exhausted ? 0 : tick + 1);
+  }
+  CHECK_FALSE(RunBehavior(behavior, slot, 4, 0));
+  slot.state.Release();
+  CHECK_FALSE(log.Contains("particle emission refused"));
+  CHECK(VS::Core::Memory::GameHeap().Empty());
+}
+
 // Binds the three-curve package and leaves a curve an earlier package bound
 // in the slot just past it, so only the bound check keeps it out.
 struct StaleCurveBlock {
@@ -1965,6 +2448,22 @@ std::array<int, 5> RotatingSurfaceRows(Plg074Fixture& fixture,
 
 }  // namespace
 
+TEST_CASE(
+    "Trail tick events retain child positions without overwriting results",
+    "[effects][trail-emitter][trail-event-explicit]") {
+  const bool world_events = GENERATE(false, true);
+  const std::int32_t translation = GENERATE(700, 0x7FFFFFFF);
+  const bool nine = GENERATE(false, true);
+  const bool exhausted = GENERATE(false, true);
+  if (nine) {
+    CheckTrailTickEvent<VS::Effects::LiveTrailNineState>(
+        world_events, translation, "PLG049.TrailNine", exhausted);
+  } else {
+    CheckTrailTickEvent<VS::Effects::LiveTrailState>(world_events, translation,
+                                                     "PLG074.Trail", exhausted);
+  }
+}
+
 TEST_CASE("Nine-sample trail transparency reads only the package's curves",
           "[effects][trail-emitter][trail-surface-refusals]") {
   Plg074Fixture fixture;
@@ -2002,8 +2501,9 @@ void CheckFirstTickNineSampleTrail(const VS::Effects::LiveTrail9& trail) {
 
 // trails9.h:745-751: the first tick places each trail's origin, then its
 // target, then the controls between them, before the trail starts.
-TEST_CASE("Nine-sample emitters aim and spread their trails on the first tick",
-          "[effects][trail-emitter][trail-nine-stages]") {
+TEST_CASE(
+    "Nine-sample emitters aim and spread their trails on the first tick",
+    "[effects][trail-emitter][trail-nine-stages][trail-origin-explicit]") {
   Plg074Fixture fixture;
   DispatchHeap heap;
   const std::int32_t saved_corner = VS::Effects::Plg049::trailEmissionCounter;
@@ -2019,7 +2519,9 @@ TEST_CASE("Nine-sample emitters aim and spread their trails on the first tick",
   REQUIRE(RunBehavior("PLG049.TrailNine", slot, 1, 0));
   auto* state = SlotState<VS::Effects::LiveTrailNineState>(slot);
   REQUIRE(state->trail_count == 3);
+  const ParticleProjectionProbe independent;
   CHECK(RunBehavior("PLG049.TrailNine", slot, 2, 0));
+  independent.Check();
   CHECK(state->initialized == 1);
   for (const VS::Effects::LiveTrail9& trail :
        std::span(state->trails, state->trail_count)) {
@@ -2148,7 +2650,7 @@ TEST_CASE("EFFPURGE's update sweep reaches no renderer state without a slot",
 }
 
 TEST_CASE("PLG074 F01995 draws five accelerating surface rows",
-          "[effects][plg074][f01995]") {
+          "[effects][plg074][f01995][template-explicit-projection]") {
   const auto entry = Plg074Entry(90, "PLG073.RotatingSurface");
   Plg074Fixture fixture;
   fixture.ConfigureRing();
@@ -2156,7 +2658,9 @@ TEST_CASE("PLG074 F01995 draws five accelerating surface rows",
   DispatchHeap heap;
   VS::Effects::LiveRendererSlot slot{};
   REQUIRE(RunBehavior(entry, slot, 1, 2));
+  const ParticleProjectionProbe independent;
   REQUIRE(RunBehavior(entry, slot, 2, 0));
+  independent.Check();
   const auto* packets =
       reinterpret_cast<const VS::Render::RotatingSurfacePacket*>(
           fixture.storage.data() + 1);

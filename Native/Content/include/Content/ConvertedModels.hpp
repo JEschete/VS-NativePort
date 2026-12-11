@@ -3,6 +3,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <functional>
+#include <map>
 #include <memory>
 #include <span>
 #include <string>
@@ -45,6 +47,37 @@ LoadWeaponModelDefinition(const DataStore& store, std::string_view id);
 [[nodiscard]]
 std::expected<std::shared_ptr<const ActorArchetypeDefinition>, std::string>
 LoadActorArchetypeDefinition(const DataStore& store, std::string_view id);
+
+// Resolve each resource, including nested archetype references, once within
+// one immutable read. A new scope rechecks current files and registration.
+class ActorModelResourceScope final {
+ public:
+  explicit ActorModelResourceScope(const DataStore& store) : store_(store) {}
+
+  [[nodiscard]]
+  std::expected<std::shared_ptr<const ActorArchetypeDefinition>, std::string>
+  Archetype(std::string_view id);
+  [[nodiscard]]
+  std::expected<std::shared_ptr<const ShpModelDocument>, std::string> Character(
+      std::string_view id);
+  [[nodiscard]]
+  std::expected<std::shared_ptr<const ShpSequenceBankDocument>, std::string>
+  Animation(std::string_view id);
+  [[nodiscard]]
+  std::expected<std::shared_ptr<const WepModelDocument>, std::string> Weapon(
+      std::string_view id);
+
+ private:
+  template <typename Definition>
+  using Definitions =
+      std::map<std::string, std::shared_ptr<const Definition>, std::less<>>;
+
+  const DataStore& store_;
+  Definitions<ActorArchetypeDefinition> archetypes_;
+  Definitions<ShpModelDocument> characters_;
+  Definitions<ShpSequenceBankDocument> animations_;
+  Definitions<WepModelDocument> weapons_;
+};
 
 // What a read of a model file names: its first sector and its size rounded
 // up to whole sectors, as the disc read requested it.

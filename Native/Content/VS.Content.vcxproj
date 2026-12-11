@@ -72,6 +72,7 @@
     <ClCompile Include="src\CreditsTimeline.cpp" />
     <ClCompile Include="src\DataStore.cpp" />
     <ClCompile Include="src\Disc.cpp" />
+    <ClCompile Include="src\DiscImage.cpp" />
     <ClCompile Include="src\DiscQueue.cpp">
       <AdditionalIncludeDirectories>$(VSLegacyIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
@@ -79,6 +80,7 @@
     <ClCompile Include="src\DiscReaderLive.cpp">
       <AdditionalIncludeDirectories>$(VSLegacyIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
+    <ClCompile Include="src\DiscReadLease.cpp" />
     <ClCompile Include="src\EndingArt.cpp" />
     <ClCompile Include="src\EndingResultsCatalog.cpp" />
     <ClCompile Include="src\EnemyCatalog.cpp" />
@@ -136,6 +138,7 @@
     <ClCompile Include="src\RoomNavigationJsonReader.cpp" />
     <ClCompile Include="src\RoomNavigationPlatforms.cpp" />
     <ClCompile Include="src\RoomNavigationTriggers.cpp" />
+    <ClCompile Include="src\RoomRecordsSnapshots.cpp" />
     <ClCompile Include="src\RoomReferences.cpp" />
     <ClCompile Include="src\SaveScreenAssets.cpp" />
     <ClCompile Include="src\SeqEventForms.cpp" />
@@ -149,6 +152,7 @@
     <ClCompile Include="src\SystemResourcesLive.cpp">
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
+    <ClCompile Include="src\TextFile.cpp" />
     <ClCompile Include="src\TimFile.cpp" />
     <ClCompile Include="src\TitleImages.cpp" />
     <ClCompile Include="src\WeaponComponentCatalog.cpp" />
@@ -199,10 +203,12 @@
     <ClInclude Include="include\Content\DataAccess.hpp" />
     <ClInclude Include="include\Content\DataStore.hpp" />
     <ClInclude Include="include\Content\Disc.hpp" />
+    <ClInclude Include="include\Content\DiscImage.hpp" />
     <ClInclude Include="include\Content\DiscLayout.hpp" />
     <ClInclude Include="include\Content\DiscQueue.hpp" />
     <ClInclude Include="include\Content\DiscReader.hpp" />
     <ClInclude Include="include\Content\DiscReaderLive.hpp" />
+    <ClInclude Include="include\Content\DiscReadLease.hpp" />
     <ClInclude Include="include\Content\EffectPackages.hpp" />
     <ClInclude Include="include\Content\EndingArt.hpp" />
     <ClInclude Include="include\Content\EndingResultsCatalog.hpp" />
@@ -260,6 +266,7 @@
     <ClInclude Include="include\Content\SystemResources.hpp" />
     <ClInclude Include="include\Content\SystemResourcesLive.hpp" />
     <ClInclude Include="include\Content\TextCatalogRegistration.hpp" />
+    <ClInclude Include="include\Content\TextFile.hpp" />
     <ClInclude Include="include\Content\TimFile.hpp" />
     <ClInclude Include="include\Content\TitleImages.hpp" />
     <ClInclude Include="include\Content\WeaponComponentCatalog.hpp" />

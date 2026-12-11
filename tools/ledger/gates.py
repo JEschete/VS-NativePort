@@ -258,7 +258,10 @@ def find_definitions(text: str) -> list[Definition]:
 
     while index < len(source):
         character = source[index]
-        if character == ";":
+        if character == "(":
+            # Defaults and noexcept expressions may contain braces or semicolons.
+            index = closing_parenthesis(source, index)
+        elif character == ";":
             buffer_start = index + 1
         elif character == "}":
             if scopes:

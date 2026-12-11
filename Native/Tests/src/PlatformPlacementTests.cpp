@@ -10,6 +10,7 @@
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include "Actors/ActorMovementLive.hpp"
 #include "Actors/ActorRecord.hpp"
@@ -32,17 +33,17 @@
 #include "Legacy/Psx.hpp"
 #include "Render/Display.hpp"
 #include "Render/Frame.hpp"
+#include "Render/FrameProjection.hpp"
 #include "Render/PaletteAnimationLive.hpp"
 #include "Render/Render.hpp"
 #include "Render/RoomDraw.hpp"
 #include "Render/UiPacketsLive.hpp"
 #include "Render/UiPrimitives.hpp"
 #include "State/Timers.hpp"
+#include "TestSupport/LiveProjection.hpp"
 #include "TestSupport/RoomInstances.hpp"
 
-using VS::Core::Gte::SetRotMatrix;
-using VS::Core::Gte::SetTransMatrix;
-using VS::Core::Gte::SVECTOR;
+using VS::Core::Math::SVECTOR;
 
 using VS::Core::Math::kQ12Unit;
 using VS::Legacy::ClearOTagR;
@@ -334,6 +335,8 @@ struct PlatformMotionLiveFixture : PlatformPlacementFixture {
 
 struct PlatformShadowLiveFixture : PlatformPlacementFixture {
   VS::Render::FrameScratch saved_frame = VS::Render::FrameScratchpad();
+  VS::Core::Math::PerspectiveProjection saved_projection =
+      VS::Render::LiveFrameProjection();
   void* saved_buffer = VS::Render::legacyPrimitiveBuffers[0];
   void* saved_table = VS::Render::legacyOrderingTables[0];
   void* saved_overlay = VS::Render::legacyCurrentOrderingTable;
@@ -343,8 +346,8 @@ struct PlatformShadowLiveFixture : PlatformPlacementFixture {
   std::vector<std::uint32_t> ordering =
       std::vector<std::uint32_t>(0x2088 / sizeof(std::uint32_t));
   PlatformShadowLiveFixture() {
-    // Project with the GTE's own screen distance, not one a prior test left.
-    VS::Core::Gte::Reset();
+    // Project with the default projection, not one a prior test left.
+    VS::test_support::SetProjection({});
     VS::Render::frameBuf = 0;
     VS::Render::legacyPrimitiveBuffers[0] = storage.data();
     VS::Render::legacyOrderingTables[0] = ordering.data();
@@ -383,10 +386,46 @@ struct PlatformShadowLiveFixture : PlatformPlacementFixture {
     VS::Render::legacyOrderingTables[0] = saved_table;
     VS::Render::legacyCurrentOrderingTable = saved_overlay;
     VS::Render::frameBuf = saved_frame_buffer;
-    SetRotMatrix(&saved_frame.view_matrix);
-    SetTransMatrix(&saved_frame.view_matrix);
+    VS::test_support::SetProjection(saved_projection);
   }
 };
+
+struct ShadowProjection {
+  std::array<std::int32_t, VS::Field::kPlatformShadowCornerCount> screen{};
+  std::int32_t depth = 0;
+};
+
+ShadowProjection ReferenceShadowProjection(
+    const VS::Core::Math::MATRIX& view,
+    const VS::Field::MovingPlatformShadow& shadow) {
+  std::array<VS::Core::Math::Position3, VS::Field::kPlatformShadowCornerCount>
+      vertices{};
+  for (std::size_t index = 0; index < vertices.size(); ++index) {
+    const auto& vertex = shadow.vertices[index];
+    vertices[index] = {vertex.x, vertex.y, vertex.z};
+  }
+  const auto projected = VS::test_support::ProjectQuadThrough(view, vertices);
+  return {.screen = projected.screens, .depth = projected.average_depth};
+}
+
+void CheckShadowPackets(const PlatformShadowLiveFixture& fixture,
+                        const ShadowProjection& expected,
+                        const std::vector<std::uint32_t>& ordering) {
+  if (expected.depth > 4 && expected.depth < 2048) {
+    CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
+          fixture.storage.data() + 8);
+    for (std::size_t index = 0; index < expected.screen.size(); ++index) {
+      CHECK(fixture.storage[index + 2] ==
+            static_cast<std::uint32_t>(expected.screen[index]));
+    }
+    CHECK(VS::Legacy::nextPrim(fixture.ordering.data() + 18 + expected.depth) ==
+          fixture.storage.data() + 6);
+  } else {
+    CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
+          fixture.storage.data());
+    CHECK(fixture.ordering == ordering);
+  }
+}
 
 struct PlatformAppearanceLiveFixture : PlatformPlacementFixture {
   VS::Render::PaletteAnimation saved_palette =
@@ -1019,6 +1058,57 @@ TEST_CASE("Native platform shadows project a nondegenerate shaded footprint",
   VS::Field::DrawMovingPlatformShadowsEntry();
   CHECK(fixture.ProjectedArea() != 0);
   CHECK(fixture.storage[1] == 0x2A767676);
+}
+
+TEST_CASE("Native platform shadows preserve independent frame projections",
+          "[platform-shadow-live][platform-shadow-projection][field]") {
+  PlatformShadowLiveFixture fixture;
+  const auto shadow = VS::Field::BuildMovingPlatformShadow(
+      {.y = 100 * kQ12Unit}, {.geometry_present = true});
+  REQUIRE(shadow.has_value());
+  if (!shadow) return;
+  const auto distance = GENERATE(0, 256, 65535);
+  VS::test_support::SetProjectionDistance(distance);
+  for (const int translation : {-70000, 4, 512, 2048, 70000}) {
+    CAPTURE(distance, translation);
+    auto& view = VS::Render::FrameScratchpad().view_matrix;
+    view.t[0] = -translation / 4;
+    view.t[2] = translation;
+    VS::test_support::SetScreenOffset(160 + translation / 1000, 120);
+    const auto expected = ReferenceShadowProjection(view, *shadow);
+    const VS::test_support::FrameViewProbe independent;
+    VS::Render::FrameScratchpad().primitive_cursor = fixture.storage.data();
+    std::ranges::fill(fixture.storage, 0);
+    ClearOTagR(fixture.ordering.data(),
+               static_cast<int>(fixture.ordering.size()));
+    const auto ordering = fixture.ordering;
+    VS::Field::DrawMovingPlatformShadowsEntry();
+    CheckShadowPackets(fixture, expected, ordering);
+    independent.Check();
+  }
+}
+
+TEST_CASE("Native platform shadow refusals preserve independent transforms",
+          "[platform-shadow-live][platform-shadow-projection][field]") {
+  enum class Refusal { kHidden, kEmpty, kFull };
+  PlatformShadowLiveFixture fixture;
+  const auto refusal =
+      GENERATE(Refusal::kHidden, Refusal::kEmpty, Refusal::kFull);
+  if (refusal == Refusal::kHidden) fixture.platforms[0].path.hidden = true;
+  if (refusal == Refusal::kEmpty) fixture.platforms.clear();
+  if (refusal == Refusal::kFull) {
+    VS::Render::FrameScratchpad().primitive_cursor =
+        fixture.storage.data() + fixture.storage.size();
+  }
+  const VS::test_support::FrameViewProbe independent;
+  const auto cursor = VS::Render::FrameScratchpad().primitive_cursor;
+  const auto storage = fixture.storage;
+  const auto ordering = fixture.ordering;
+  VS::Field::DrawMovingPlatformShadowsEntry();
+  CHECK(VS::Render::FrameScratchpad().primitive_cursor == cursor);
+  CHECK(fixture.storage == storage);
+  CHECK(fixture.ordering == ordering);
+  independent.Check();
 }
 
 TEST_CASE("Native platform shadows refuse a full primitive buffer",

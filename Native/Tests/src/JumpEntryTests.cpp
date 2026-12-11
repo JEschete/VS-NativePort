@@ -25,7 +25,7 @@
 #include "Field/Gimmicks.hpp"
 #include "TestSupport/RoomInstances.hpp"
 
-using VS::Core::Gte::SVECTOR;
+using VS::Core::Math::SVECTOR;
 
 namespace {
 using JumpEntry = void (*)(int, int*, int, int);

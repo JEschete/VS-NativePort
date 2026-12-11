@@ -21,7 +21,6 @@ std::uint32_t* QueueLiveSpriteWithTexturePage(int brightness_transparency,
                                               std::uint32_t* next_prim);
 std::uint32_t* QueueLiveSprite(int brightness_transparency, int xy, int wh,
                                std::uint32_t* next_prim);
-void LoadLiveFrameViewMatrix();
 // Sprites refused since start-up.
 [[nodiscard]] std::uint64_t DroppedLiveSpriteCount();
 }  // namespace VS::Render

@@ -15,12 +15,14 @@
 #include "Battle/Ai/Waypoints.hpp"
 #include "Content/RoomNavigation.hpp"
 #include "Core/Math/Distance.hpp"
+#include "Field/TerrainHeight.hpp"
 
 // The room AI map: per-tile movement flags and navigation heights built from a
 // room's collision data, plus the room's AI settings and navigation tables.
 // Building is a pure function of an explicit room source; the battle runtime
 // publishes the result.
 namespace VS::Battle::Ai {
+struct RoomAiState;
 inline constexpr int kRoomGridSide = 32;
 inline constexpr std::uint8_t kDefaultActionDelay = 150;
 inline constexpr std::uint16_t kBlockedTileFlag = 0x8000;
@@ -107,8 +109,15 @@ class RoomAiRuntime {
  public:
   virtual ~RoomAiRuntime() = default;
   [[nodiscard]] virtual RoomAiSource CurrentRoom() const = 0;
-  // Stores and publishes the map; aborts if storage cannot be allocated.
+  // Stores a complete map before publishing its bindings, retiring scene AI.
   virtual void PublishRoomAiMap(const RoomAiGrid& grid) = 0;
+  // Owned room inputs; borrowed pointers last only for this room generation.
+  [[nodiscard]] virtual RoomAiState* PublishedState() const = 0;
+  [[nodiscard]] virtual Field::TerrainCells* TileFlags() const = 0;
+  [[nodiscard]] virtual Field::TerrainCells* TerrainHeights() const = 0;
+  [[nodiscard]] virtual const RoomAiTables* NavigationTables() const = 0;
+  // Advances on publication and release; captured operations retain the owner.
+  [[nodiscard]] virtual std::uint64_t RoomGeneration() const = 0;
   // Settings of the published map, absent while none is published.
   [[nodiscard]] virtual std::optional<RoomAiSettings> PublishedSettings()
       const = 0;
@@ -116,7 +125,7 @@ class RoomAiRuntime {
   // terrain heights and route gate availability.
   virtual void RefreshDerivedRoomState() = 0;
   virtual void FreeActorAiStates() = 0;
-  // Frees the published map and clears every binding to it.
+  // Frees the published map and scene AI, clearing their bindings.
   virtual void ReleaseRoomAiMap() = 0;
 };
 

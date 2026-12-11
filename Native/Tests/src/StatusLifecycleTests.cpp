@@ -4,14 +4,18 @@
 #include <cstdint>
 #include <functional>
 #include <span>
+#include <stdexcept>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "Actors/ActorSpawningLive.hpp"
 #include "Battle/AbilityState.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/Ai/ActorState.hpp"
+#include "Battle/Ai/ActorStateStore.hpp"
 #include "Battle/Ai/AiState.hpp"
+#include "Battle/Damage.hpp"
 #include "Battle/StatusEffects.hpp"
 #include "Battle/StatusLifecycle.hpp"
 #include "Battle/StatusLifecycleLive.hpp"
@@ -117,15 +121,27 @@ State Actor() {
 
 struct LiveFixture {
   VS::Battle::Actor* saved_player = VS::Battle::characterState;
-  VS::Battle::Ai::ActorAiState* saved_ai = VS::Battle::Ai::actorAiStates[0];
+  decltype(VS::Battle::actors) saved_actors = VS::Battle::actors;
   VS::test_support::StatusRoot catalog;
   VS::Battle::Actor player{};
   VS::Battle::ActorStats stats{};
-  VS::Battle::Ai::ActorAiState ai{};
-  LiveFixture() {
+  VS::Battle::Ai::ActorAiState& ai = InstallAi();
+
+  VS::Battle::Ai::ActorAiState& InstallAi() {
+    VS::Actors::ResetLiveActorHandles();
+    VS::Battle::actors.fill(nullptr);
     player.stats = &stats;
+    const auto identity = VS::Actors::InstallLiveActorInstance(
+        0, &player, VS::Actors::ActorShape::kEquipped);
+    REQUIRE(identity != VS::Actors::SpawnedActor::kNone);
+    const auto created = VS::Battle::Ai::LiveActorStateStore().Create(identity);
+    if (!created) throw std::runtime_error(created.error());
+    REQUIRE(VS::Actors::BindLiveActorAiState(identity, *created));
+    return **created;
+  }
+
+  LiveFixture() {
     VS::Battle::characterState = &player;
-    VS::Battle::Ai::actorAiStates[0] = &ai;
     stats.current_hp = -32768;
     stats.current_mp = -123;
     stats.risk = 65535;
@@ -149,8 +165,9 @@ struct LiveFixture {
     catalog.Publish();
   }
   ~LiveFixture() {
+    VS::Actors::ResetLiveActorHandles();
     VS::Battle::characterState = saved_player;
-    VS::Battle::Ai::actorAiStates[0] = saved_ai;
+    VS::Battle::actors = saved_actors;
   }
 };
 }  // namespace

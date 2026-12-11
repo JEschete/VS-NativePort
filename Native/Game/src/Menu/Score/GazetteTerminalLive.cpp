@@ -55,7 +55,7 @@
 #include "Render/UiPacketsLive.hpp"
 #include "State/Progress.hpp"
 
-using VS::Core::Gte::MATRIX;
+using VS::Core::Math::MATRIX;
 
 namespace VS::Menu::Score {
 namespace {

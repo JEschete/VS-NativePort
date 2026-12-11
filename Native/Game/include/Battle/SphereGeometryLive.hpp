@@ -26,7 +26,7 @@ inline constexpr std::size_t kSphereBasisHalfwords = 12;
 struct SphereWorkspace {
   // decomp: 0x1F800350, func_800C085C (src/BATTLE/BATTLE.PRG/57B1C.c:175):
   // the volume's scale-and-tilt matrix.
-  VS::Core::Gte::MATRIX volume_transform;
+  VS::Core::Math::MATRIX volume_transform;
   // decomp: 0x1F800350, func_800C282C (src/BATTLE/BATTLE.PRG/58578.c:914):
   // the yaw rows (cosine, sine; -sine, cosine at halfwords 0, 2, 8 and 10).
   // The original wrote them over the volume transform; its only caller
@@ -60,7 +60,7 @@ BuildLiveSphereWireframe(VS::Battle::TargetSphereSetupView* sphere,
 
 [[nodiscard]] int AppendSphereArcVerticesEntry(int phase, int segments,
                                                int index);
-[[nodiscard]] VS::Core::Gte::MATRIX* BuildSphereVolumeTransformEntry(
+[[nodiscard]] VS::Core::Math::MATRIX* BuildSphereVolumeTransformEntry(
     std::uint8_t* scale, int angle);
 [[nodiscard]] int AppendSphereCircleVerticesEntry(int angle, int index);
 [[nodiscard]] int AppendSphereConeVerticesEntry(int step, int radius,

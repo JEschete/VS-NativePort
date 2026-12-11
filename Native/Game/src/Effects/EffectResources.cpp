@@ -190,6 +190,7 @@ void InitializeEffectResources(EffectResourceState& state,
   state.read = DiscReadId::kNone;
   state.package_buffer = {};
   state.texture_buffer = {};
+  state.purge_buffer = {};
   state.loaded_texture_pages = 0;
   state.purge_overlay_loaded = false;
   host.ResetPackageRequests();
@@ -483,9 +484,15 @@ ResourcePoll PollEffectResourceRead(EffectResourceState& state,
     }
     state.read = host.AllocateRead(read);
     if (state.read != DiscReadId::kNone) {
-      host.EnqueueRead(state.read, destination.id);
+      if (!host.EnqueueRead(state.read, destination.id)) {
+        host.ReleaseRead(state.read);
+        state.read = DiscReadId::kNone;
+      }
     } else {
       state.read = host.CompleteRefusedRead(read, destination.id);
+    }
+    if (state.read == DiscReadId::kNone) {
+      return {.pending = false, .refusal = ResourceRefusal::kReadFailed};
     }
     return {.pending = true};
   }
@@ -504,6 +511,20 @@ ResourcePoll PollEffectResourceRead(EffectResourceState& state,
   return {.pending = true};
 }
 
+namespace {
+ResourcePoll PollPurgeRead(EffectResourceState& state, EffectResourceHost& host,
+                           DiscRead read) {
+  if (read.size < 0) {
+    return {.pending = false, .refusal = ResourceRefusal::kReadTooLarge};
+  }
+  if (state.read == DiscReadId::kNone) {
+    state.purge_buffer =
+        host.AllocatePurgeBuffer(static_cast<std::size_t>(read.size));
+  }
+  return PollEffectResourceRead(state, host, read, state.purge_buffer);
+}
+}  // namespace
+
 // decomp: BATTLE.PRG loadEffPurge (src/BATTLE/BATTLE.PRG/6E4CC.c:199; was
 // vs_battle_loadEffPurge)
 ResourcePoll LoadEffectPurgeOverlay(EffectResourceState& state,
@@ -512,8 +533,7 @@ ResourcePoll LoadEffectPurgeOverlay(EffectResourceState& state,
     host.AcquirePurgeOverlayWorkspace();
     state.purge_overlay_loaded = true;
   }
-  return PollEffectResourceRead(state, host, host.DiscLayout().purge_overlay,
-                                host.PurgeOverlayBuffer());
+  return PollPurgeRead(state, host, host.DiscLayout().purge_overlay);
 }
 
 // decomp: BATTLE.PRG func_800D7BF8 (src/BATTLE/BATTLE.PRG/6E4CC.c:209)
@@ -546,11 +566,8 @@ void ReleaseEffectPackageResources(EffectResourceState& state,
 
 void AbandonEffectResourceLoads(EffectResourceState& state,
                                 EffectResourceHost& host) {
-  if (state.read != DiscReadId::kNone) {
-    host.CancelRead(state.read);
-    host.ReleaseRead(state.read);
-    state.read = DiscReadId::kNone;
-  }
+  host.AbandonRead(state.read);
+  state.read = DiscReadId::kNone;
   if (state.texture_buffer.id != EffectBufferId::kNone) {
     host.FreeBuffer(state.texture_buffer.id);
     state.texture_buffer = {};
@@ -559,6 +576,11 @@ void AbandonEffectResourceLoads(EffectResourceState& state,
   SetEffectTextureLoadState(state, TextureLoadState::kIdle);
   SetEffectPluginLoadState(state, PluginLoadState::kIdle);
   ReleaseEffectPackageResources(state, host);
+  if (state.purge_overlay_loaded) {
+    host.ReleasePurgeOverlayWorkspace();
+    state.purge_overlay_loaded = false;
+  }
+  state.purge_buffer = {};
 }
 
 // decomp: BATTLE.PRG func_800D7CFC (src/BATTLE/BATTLE.PRG/6E4CC.c:241)
@@ -598,8 +620,7 @@ ResourcePoll UpdateEffectPluginLoading(EffectResourceState& state,
       const DiscRead read{
           .lba = state.plugin_file.lba + host.DiscLayout().package_base_lba,
           .size = state.plugin_file.size};
-      const auto poll =
-          PollEffectResourceRead(state, host, read, host.PurgeOverlayBuffer());
+      const auto poll = PollPurgeRead(state, host, read);
       if (!poll.pending) {
         if (ProgressOf(poll) == LoadProgress::kFailed) {
           RefusePluginLoad(state);

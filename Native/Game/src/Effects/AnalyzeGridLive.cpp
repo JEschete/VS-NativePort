@@ -11,9 +11,11 @@
 #include <string_view>
 #include <type_traits>
 
-#include "Core/Gte.hpp"
 #include "Core/Log.hpp"
 #include "Core/Math/InterpolationLive.hpp"
+#include "Core/Math/MatrixLive.hpp"
+#include "Core/Math/Projection.hpp"
+#include "Core/Math/Records.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Effects/AnalyzeGrid.hpp"
@@ -25,15 +27,15 @@
 #include "Effects/Templates/TemplateServicesLive.hpp"
 #include "Effects/TransformsLiveState.hpp"
 #include "Render/Camera.hpp"
+#include "Render/Frame.hpp"
+#include "Render/FrameProjection.hpp"
 #include "Render/Render.hpp"
 #include "Render/SpritesLive.hpp"
 #include "Render/UiPacketsLive.hpp"
 #include "Render/UiPrimitives.hpp"
 
-using VS::Core::Gte::MATRIX;
-using VS::Core::Gte::SetRotMatrix;
-using VS::Core::Gte::SetTransMatrix;
-using VS::Core::Gte::SVECTOR;
+using VS::Core::Math::MATRIX;
+using VS::Core::Math::SVECTOR;
 
 using VS::Legacy::GpuHandle;
 
@@ -205,20 +207,16 @@ class LiveAnalyzeGridHost final : public AnalyzeGridHost {
     grid::PublishSurfaceScratch(values);
   }
   void BeginProjection(bool effect_view) override {
-    if (effect_view) {
-      const MATRIX& view =
-          instance_->transforms[definition_->transform_index].view;
-      SetRotMatrix(&view);
-      SetTransMatrix(&view);
-    } else {
-      Render::LoadLiveFrameViewMatrix();
-    }
+    const MATRIX& view =
+        effect_view ? instance_->transforms[definition_->transform_index].view
+                    : Render::FrameScratchpad().view_matrix;
+    transform_ = math::TransformOf(view);
+    projection_ = VS::Render::LiveFrameProjection();
   }
   AnalyzeGridProjection Project(grid::RingPoint point) override {
-    const grid::RingProjection projected = grid::ProjectPoint(point);
-    const std::uint32_t xy = projected.screen;
-    return {{math::WrapSigned16(xy), math::WrapSigned16(xy >> kHalfwordBits)},
-            projected.depth};
+    const auto projected = math::ProjectVertex(transform_, projection_,
+                                               {point.x, point.y, point.z});
+    return {{projected.screen_x, projected.screen_y}, projected.QuarterDepth()};
   }
   void Draw(const AnalyzeGridQuad& quad) override;
 
@@ -238,6 +236,8 @@ class LiveAnalyzeGridHost final : public AnalyzeGridHost {
   LiveRendererSlot& slot_;
   const LiveParticleDefinition* definition_ = nullptr;
   const LiveEffectInstance* instance_ = nullptr;
+  math::Transform3 transform_{};
+  math::PerspectiveProjection projection_{};
 };
 
 void LiveAnalyzeGridHost::Draw(const AnalyzeGridQuad& quad) {

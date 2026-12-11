@@ -20,8 +20,10 @@
 #include "Battle/TargetingDraw.hpp"
 #include "Battle/TargetingDrawLive.hpp"
 #include "Content/RoomNavigation.hpp"
-#include "Core/Gte.hpp"
 #include "Core/Log.hpp"
+#include "Core/Math/MatrixLive.hpp"
+#include "Core/Math/Projection.hpp"
+#include "Core/Math/Records.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Field/CameraLive.hpp"
 #include "Field/CollisionMapLive.hpp"
@@ -30,15 +32,12 @@
 #include "Field/Gimmicks.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/Framework/Menus.hpp"
+#include "Render/FrameProjection.hpp"
 #include "Render/Render.hpp"
 #include "Render/SpritesLive.hpp"
 #include "Render/UiPrimitives.hpp"
 
-using VS::Core::Gte::LoadV0;
-using VS::Core::Gte::Rtps;
-using VS::Core::Gte::StoreSxy2;
-using VS::Core::Gte::StoreSz3Otz;
-using VS::Core::Gte::SVECTOR;
+using VS::Core::Math::SVECTOR;
 
 using VS::Battle::TargetVolume;
 using VS::Legacy::GpuHandle;
@@ -134,15 +133,16 @@ class LiveSphereDrawPort final : public SphereDrawPort {
     }
   }
 
-  void LoadFrameView() override { VS::Render::LoadLiveFrameViewMatrix(); }
+  // The center depth projects from the view and projection captured here.
+  void CaptureFrameView() override {
+    view_ = math::TransformOf(VS::Render::FrameScratchpad().view_matrix);
+    projection_ = VS::Render::LiveFrameProjection();
+  }
 
   std::int32_t ProjectCenterDepth(const TargetWorldPoint& position) override {
-    const SVECTOR point = {position[0], position[1], position[2], 0};
-    VS::Core::Gte::Word depth = 0;
-    LoadV0(&point);
-    Rtps();
-    StoreSz3Otz(&depth);
-    return static_cast<std::int32_t>(depth);
+    return math::ProjectVertex(view_, projection_,
+                               {position[0], position[1], position[2]})
+        .QuarterDepth();
   }
 
   // The original's word store also clears the camera yaw halfword.
@@ -180,6 +180,8 @@ class LiveSphereDrawPort final : public SphereDrawPort {
 
  private:
   VS::Battle::TargetSphereRecord& sphere_;
+  math::Transform3 view_{};
+  math::PerspectiveProjection projection_{};
 };
 
 [[nodiscard]] SphereCursorTables LiveCursorTables() {
@@ -322,14 +324,16 @@ void LiveDrawSpherePositionCursor(SVECTOR* position, int lock_pitch) {
     Refuse("position cursor without an ordering table");
     return;
   }
-  VS::Core::Gte::Word screen = 0;
-  LoadV0(position);
-  Rtps();
-  StoreSxy2(&screen);
+  // The registered entry projects through the current frame view and
+  // projection; its caller has loaded the same view.
+  const math::PerspectiveVertex screen = math::ProjectVertex(
+      math::TransformOf(VS::Render::FrameScratchpad().view_matrix),
+      VS::Render::LiveFrameProjection(),
+      {position->vx, position->vy, position->vz});
   const std::optional<SpherePositionCursorFrame> frame =
-      DrawSpherePositionCursor(static_cast<std::uint32_t>(screen), lock_pitch,
-                               VS::Battle::positionCursorBlinkFrame,
-                               LiveCursorTables());
+      DrawSpherePositionCursor(
+          static_cast<std::uint32_t>(screen.PackedScreen()), lock_pitch,
+          VS::Battle::positionCursorBlinkFrame, LiveCursorTables());
   if (!frame.has_value()) {
     Refuse("position cursor with an unknown pitch lock");
     return;

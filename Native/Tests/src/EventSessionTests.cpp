@@ -87,7 +87,6 @@ struct EventCameraFixture {
     VS::Event::LiveEventCameraScratch() = scratch;
     VS::Event::cameraWorkspace = saved_camera;
     VS::State::tickSpeed = saved_speed;
-    VS::Core::Gte::Reset();
   }
 
   void CheckStarted() const {

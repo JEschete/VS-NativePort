@@ -10,10 +10,10 @@
 #include <string_view>
 #include <utility>
 
-#include "Core/Gte.hpp"
 #include "Core/Log.hpp"
 #include "Core/Math/InterpolationLive.hpp"
 #include "Core/Math/MatrixLive.hpp"
+#include "Core/Math/Records.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Effects/CurvesLive.hpp"
@@ -29,21 +29,13 @@
 #include "Effects/TransformsLiveState.hpp"
 #include "Legacy/Psx.hpp"
 #include "Render/Camera.hpp"
+#include "Render/FrameProjection.hpp"
 #include "Render/Render.hpp"
 #include "Render/SpritesLive.hpp"
 #include "Render/UiPacketsLive.hpp"
 
-using VS::Core::Gte::LoadV0;
-using VS::Core::Gte::MATRIX;
-using VS::Core::Gte::Rtps;
-using VS::Core::Gte::Rtv0Tr;
-using VS::Core::Gte::SetRotMatrix;
-using VS::Core::Gte::SetTransMatrix;
-using VS::Core::Gte::StoreLvnl;
-using VS::Core::Gte::StoreSxy2;
-using VS::Core::Gte::StoreSz3Otz;
-using VS::Core::Gte::SVECTOR;
-using VS::Core::Gte::VECTOR;
+using VS::Core::Math::MATRIX;
+using VS::Core::Math::SVECTOR;
 
 using VS::Legacy::GpuHandle;
 
@@ -78,12 +70,6 @@ static_assert(sizeof(LiveParticleDefinition) == kParticleDefinitionBytes);
 std::uint64_t refusedCurves = 0;
 std::uint64_t refusedTextures = 0;
 std::uint64_t droppedPrimitives = 0;
-
-[[nodiscard]] Vec3 Wide(const VECTOR& value) {
-  return {static_cast<std::int32_t>(value.vx),
-          static_cast<std::int32_t>(value.vy),
-          static_cast<std::int32_t>(value.vz)};
-}
 
 [[nodiscard]] SurfaceCurves TypedCurves(
     const LiveParticleDefinition& definition) {
@@ -165,16 +151,11 @@ SurfaceDefinition SurfaceDefinitionOf(
           .grid_height = mass[kSecondStart]};
 }
 
-RingProjection ProjectPoint(RingPoint point) {
-  const SVECTOR vertex{point.x, point.y, point.z, 0};
-  LoadV0(&vertex);
-  Rtps();
-  VS::Core::Gte::Word screen = 0;
-  VS::Core::Gte::Word depth = 0;
-  StoreSxy2(&screen);
-  StoreSz3Otz(&depth);
-  return {.screen = static_cast<std::uint32_t>(screen),
-          .depth = static_cast<std::int32_t>(depth)};
+RingProjection LiveTemplateServices::Project(RingPoint point) const {
+  const auto projected =
+      math::ProjectVertex(transform_, projection_, {point.x, point.y, point.z});
+  return {.screen = static_cast<std::uint32_t>(projected.PackedScreen()),
+          .depth = projected.QuarterDepth()};
 }
 
 void PublishSurfaceScratch(const SurfaceScratch& values) {
@@ -321,14 +302,12 @@ std::int32_t LiveTemplateServices::SampleCurve(std::int32_t curve,
   return VS::Effects::LiveSampleEffectCurve(curve, distance);
 }
 
-void LiveTemplateServices::BeginProjection(bool effect_view) const {
-  if (!effect_view) {
-    Render::LoadLiveFrameViewMatrix();
-    return;
-  }
-  const MATRIX& view = instance_->transforms[definition_->transform_index].view;
-  SetRotMatrix(&view);
-  SetTransMatrix(&view);
+void LiveTemplateServices::BeginProjection(bool effect_view) {
+  const MATRIX& view =
+      effect_view ? instance_->transforms[definition_->transform_index].view
+                  : Render::FrameScratchpad().view_matrix;
+  transform_ = math::TransformOf(view);
+  projection_ = VS::Render::LiveFrameProjection();
 }
 
 // The original stepped the animation and indexed the frame's texture
@@ -399,16 +378,14 @@ void LiveTemplateServices::Submit(std::span<const std::uint32_t> words,
 Vec3 LiveTemplateServices::TransformByActor(RingPoint point) const {
   const MATRIX& world =
       instance_->transforms[definition_->transform_index].world;
-  SetRotMatrix(&world);
-  SetTransMatrix(&world);
   LiveParticleEmitterScratch& scratch = EmitterWorkspace();
   scratch.vector.vx = point.x;
   scratch.vector.vy = point.y;
   scratch.vector.vz = point.z;
-  LoadV0(&scratch.vector);
-  Rtv0Tr();
-  StoreLvnl(&scratch.aim_point);
-  return Wide(scratch.aim_point);
+  const auto result = math::RotateTranslateVertex(
+      math::TransformOf(world), math::PositionOf(scratch.vector));
+  math::StoreVector(scratch.aim_point, result.mac);
+  return result.mac;
 }
 
 void LiveTemplateServices::EmitParticleEvent(std::uint8_t event,

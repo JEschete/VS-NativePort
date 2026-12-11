@@ -10,9 +10,9 @@
 namespace VS::Effects {
 // decomp: D_800EC2E8 (src/BATTLE/BATTLE.PRG/5BF94.c:398): the colours a
 // textured trail adds or subtracts, by colour number.
-extern std::array<VS::Core::Gte::CVECTOR, kAdditiveTrailColors>
+extern std::array<VS::Core::Math::CVECTOR, kAdditiveTrailColors>
     trailAdditiveColors;  // NOLINT(whitespace/indent_namespace)
 // decomp: D_800EC308 (src/BATTLE/BATTLE.PRG/5BF94.c:399): the colours of a
 // distortion trail, by colour number.
-extern std::array<VS::Core::Gte::CVECTOR, kDistortionTrailColors> trailColors;
+extern std::array<VS::Core::Math::CVECTOR, kDistortionTrailColors> trailColors;
 }  // namespace VS::Effects

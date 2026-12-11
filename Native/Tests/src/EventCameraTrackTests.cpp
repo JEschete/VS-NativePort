@@ -23,7 +23,7 @@
 #include "State/Timers.hpp"
 #include "TestSupport/ScriptOpcodes.hpp"
 
-using VS::Core::Gte::VECTOR;
+using VS::Core::Math::VECTOR;
 
 namespace {
 namespace event = VS::Event;

@@ -76,24 +76,21 @@ class LiveDamageOwner final : public DamageOwner {
 };
 class LiveDamageWorld final : public DamageWorld {
  public:
-  LiveDamageWorld(ActionDefinition* action, VS::Battle::HitResult* target)
-      : action_(action), target_(target) {}
+  LiveDamageWorld(ActionDefinition* action, VS::Battle::HitResult* target,
+                  ResolutionContext& resolution)
+      : action_(action), target_(target), resolution_(resolution) {}
   DamageOwner* Stats(std::uint8_t slot) override {
-    if (slot >= std::size(VS::Battle::actors) ||
-        VS::Battle::actors[slot] == nullptr ||
-        VS::Battle::actors[slot]->stats == nullptr ||
-        count_ >= owners_.size()) {
+    auto* stats = resolution_.StatsAt(slot);
+    if (stats == nullptr || count_ >= owners_.size()) {
       return nullptr;
     }
-    return &owners_.at(count_++).emplace(*VS::Battle::actors[slot]->stats,
-                                         action_);
+    return &owners_.at(count_++).emplace(*stats, action_);
   }
   std::optional<std::uint32_t> WeaponDrawn(std::uint8_t slot) override {
-    if (slot >= std::size(VS::Battle::actors) ||
-        VS::Battle::actors[slot] == nullptr) {
-      return std::nullopt;
-    }
-    return static_cast<std::uint32_t>(VS::Battle::actors[slot]->weapon_drawn);
+    const auto* actor = resolution_.ActorAt(slot);
+    return actor
+               ? std::optional{static_cast<std::uint32_t>(actor->weapon_drawn)}
+               : std::nullopt;
   }
   std::optional<DamageHit> Hit(int hit) override {
     if (action_ == nullptr || hit < 0 ||
@@ -129,6 +126,7 @@ class LiveDamageWorld final : public DamageWorld {
  private:
   ActionDefinition* action_;
   VS::Battle::HitResult* target_;
+  ResolutionContext& resolution_;
   std::array<std::optional<LiveDamageOwner>, 2> owners_{};
   std::size_t count_{};
 };
@@ -151,8 +149,9 @@ std::int16_t Checked(std::optional<std::int16_t> value) {
 using Calculator = decltype(&CalculateSpellHitDamage);
 std::int16_t Calculate(Calculator function, ActionDefinition* action,
                        VS::Battle::HitResult* source,
-                       VS::Battle::HitResult* target, int hit, int random) {
-  LiveDamageWorld world(action, target);
+                       VS::Battle::HitResult* target, int hit, int random,
+                       ResolutionContext& resolution) {
+  LiveDamageWorld world(action, target, resolution);
   const auto from = Target(source), to = Target(target);
   return Checked(function(from ? &from.value() : nullptr,
                           to ? &to.value() : nullptr, hit, random, world));
@@ -160,12 +159,11 @@ std::int16_t Calculate(Calculator function, ActionDefinition* action,
 }  // namespace
 // decomp: getPhysicalAttackDamage (src/BATTLE/BATTLE.PRG/146C.c:11202; was
 // _getPhysicalAttackDamage).
-std::int16_t LiveCalculatePhysicalHitDamage(ActionDefinition* action,
-                                            VS::Battle::HitResult* source,
-                                            VS::Battle::HitResult* target,
-                                            int hit, int random,
-                                            int apply_statuses) {
-  LiveDamageWorld world(action, target);
+std::int16_t LiveCalculatePhysicalHitDamage(
+    ActionDefinition* action, VS::Battle::HitResult* source,
+    VS::Battle::HitResult* target, int hit, int random, int apply_statuses,
+    VS::Battle::ResolutionContext& resolution) {
+  LiveDamageWorld world(action, target, resolution);
   const auto from = Target(source), to = Target(target);
   return Checked(CalculatePhysicalHitDamage(
       from ? &from.value() : nullptr, to ? &to.value() : nullptr, hit, random,
@@ -174,39 +172,40 @@ std::int16_t LiveCalculatePhysicalHitDamage(ActionDefinition* action,
 // decomp: getPhysicalAttackDamageWithoutStatusModifiers
 // (src/BATTLE/BATTLE.PRG/146C.c:11398; was
 // _getPhysicalAttackDamageWithoutStatusModifiers).
-std::int16_t LivePhysicalDamageWithoutDebuffs(ActionDefinition* action,
-                                              VS::Battle::HitResult* source,
-                                              VS::Battle::HitResult* target,
-                                              int hit, int random) {
+std::int16_t LivePhysicalDamageWithoutDebuffs(
+    ActionDefinition* action, VS::Battle::HitResult* source,
+    VS::Battle::HitResult* target, int hit, int random,
+    VS::Battle::ResolutionContext& resolution) {
   return Calculate(PhysicalDamageWithoutDebuffs, action, source, target, hit,
-                   random);
+                   random, resolution);
 }
 // decomp: getMagicAttackDamage (src/BATTLE/BATTLE.PRG/146C.c:11404; was
 // _getMagicAttackDamage).
-std::int16_t LiveCalculateSpellHitDamage(ActionDefinition* action,
-                                         VS::Battle::HitResult* source,
-                                         VS::Battle::HitResult* target, int hit,
-                                         int random) {
-  return Calculate(CalculateSpellHitDamage, action, source, target, hit,
-                   random);
+std::int16_t LiveCalculateSpellHitDamage(
+    ActionDefinition* action, VS::Battle::HitResult* source,
+    VS::Battle::HitResult* target, int hit, int random,
+    VS::Battle::ResolutionContext& resolution) {
+  return Calculate(CalculateSpellHitDamage, action, source, target, hit, random,
+                   resolution);
 }
 // decomp: calculateHpHealed (src/BATTLE/BATTLE.PRG/146C.c:11774; was
 // _hpHealed).
-std::int16_t LiveCalculateSpellHealing(ActionDefinition* action,
-                                       VS::Battle::HitResult* source,
-                                       VS::Battle::HitResult* target, int hit,
-                                       int random) {
-  return Calculate(CalculateSpellHealing, action, source, target, hit, random);
+std::int16_t LiveCalculateSpellHealing(
+    ActionDefinition* action, VS::Battle::HitResult* source,
+    VS::Battle::HitResult* target, int hit, int random,
+    VS::Battle::ResolutionContext& resolution) {
+  return Calculate(CalculateSpellHealing, action, source, target, hit, random,
+                   resolution);
 }
 // decomp: getPhysicalAttackDamageWithStatusModifiers
 // (src/BATTLE/BATTLE.PRG/146C.c:12150; was
 // _getPhysicalAttackDamageWithStatusModifiers).
-std::int16_t LivePhysicalDamageWithDebuffs(ActionDefinition* action,
-                                           VS::Battle::HitResult* source,
-                                           VS::Battle::HitResult* target,
-                                           int hit, int random) {
+std::int16_t LivePhysicalDamageWithDebuffs(
+    ActionDefinition* action, VS::Battle::HitResult* source,
+    VS::Battle::HitResult* target, int hit, int random,
+    VS::Battle::ResolutionContext& resolution) {
   return Calculate(PhysicalDamageWithDebuffs, action, source, target, hit,
-                   random);
+                   random, resolution);
 }
 static_assert(std::is_same_v<decltype(VS::Battle::statCalculators[0]),
                              decltype(&LivePhysicalDamageWithoutDebuffs)&>);

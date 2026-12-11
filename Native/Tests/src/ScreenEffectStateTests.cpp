@@ -12,7 +12,6 @@
 #include "Content/DiscQueue.hpp"
 #include "Content/ModuleData.hpp"
 #include "Content/OverlayWorkspaceLive.hpp"
-#include "Core/Overlays.hpp"
 #include "Effects/ScreenDistortion/ScreenOverlaysLive.hpp"
 #include "Effects/ScreenEffectState.hpp"
 #include "Field/DoorMatchList.hpp"
@@ -40,6 +39,8 @@ struct ScreenStateFixture {
   }
 
   ~ScreenStateFixture() {
+    VS::Effects::screenEffectOverlay = nullptr;
+    VS::Effects::ScreenDistortion::ResetLiveScreenOverlay();
     VS::Effects::screenEffectDefaults = defaults;
     VS::Effects::screenEffectOverlay = active;
     std::copy(requests.begin(), requests.end(),
@@ -66,7 +67,7 @@ void CheckQueuedRequest(const VS::Content::DiscQueueSlot* request,
   CHECK(request->state == VS::Content::DiscRequestState::kEnqueued);
   CHECK(request->file.lba == Locate("GIM/SCREFF2.PRG").lba);
   CHECK(request->file.size == Locate("GIM/SCREFF2.PRG").size);
-  CHECK(request->destination == VS::Core::kOverlaySlots[1]);
+  CHECK(request->destination != nullptr);
   CHECK(VS::Content::discRequestCounts.waiting == waiting);
 }
 }  // namespace
@@ -104,15 +105,17 @@ TEST_CASE("Screen-effect acquisition and reentry use one typed native state",
     VS::Effects::ScreenDistortion::AcquireLiveScreenOverlay();
     REQUIRE(VS::Effects::screenEffectOverlay ==
             &VS::Effects::screenEffectDefaults);
-    auto* request = &VS::Content::discRequestSlots[cycle];
+    auto* request = &VS::Content::discRequestSlots[0];
     CHECK(VS::Effects::screenEffectDefaults.slot == request);
-    CheckQueuedRequest(request, cycle + 1);
+    CheckQueuedRequest(request, 1);
     VS::Effects::ScreenDistortion::AcquireLiveScreenOverlay();
     CHECK(VS::Effects::screenEffectDefaults.slot == request);
-    CHECK(VS::Content::discRequestCounts.waiting == cycle + 1);
+    CHECK(VS::Content::discRequestCounts.waiting == 1);
     VS::Effects::ScreenDistortion::ReleaseLiveScreenOverlay();
     CHECK(VS::Effects::screenEffectOverlay == nullptr);
     CHECK(VS::Content::overlayWorkspaceOwner == 0);
+    CHECK(VS::Content::discRequestCounts.waiting == 0);
+    CHECK(request->state == VS::Content::DiscRequestState::kFree);
     CheckDefaultState();
   }
 }

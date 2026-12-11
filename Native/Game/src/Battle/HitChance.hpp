@@ -6,6 +6,8 @@
 #include <array>
 #include <cstddef>
 
+#include "Battle/ResolutionContext.hpp"
+
 namespace VS::Battle {
 
 struct ActionDefinition;
@@ -16,7 +18,7 @@ namespace VS::Battle {
 
 using HitFunction = int (*)(VS::Battle::ActionDefinition*,
                             VS::Battle::HitResult*, VS::Battle::HitResult*, int,
-                            int);
+                            int, ResolutionContext&);
 
 inline constexpr std::size_t kHitFunctionCount = 8;
 

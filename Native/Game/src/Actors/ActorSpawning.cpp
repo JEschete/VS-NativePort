@@ -11,6 +11,7 @@
 
 #include "Actors/ActorRoster.hpp"
 #include "Actors/BattleActorState.hpp"
+#include "Content/ActorArchetype.hpp"
 #include "Content/ActorAssets.hpp"
 #include "Content/CdDrive.hpp"
 
@@ -525,6 +526,8 @@ const char* SpawnRefusalText(SpawnRefusal refusal) {
       return "Ashley's actor could not be created";
     case SpawnRefusal::kNoCharacter:
       return "no character actor to restore";
+    case SpawnRefusal::kNativeAssets:
+      return "room enemy has incomplete native archetype resources";
   }
   return "unknown refusal";
 }
@@ -932,6 +935,37 @@ struct RoomEnemyParts {
   bool common_animation = false;
 };
 
+bool LoadRoomEnemySource(ActorSpawnHost& host,
+                         const CharacterTemplate& character, ZudBlock& block,
+                         ZudLayout& layout) {
+  if (character.native_assets) {
+    const auto& native = *character.native_assets;
+    if (!native.archetype || !native.archetype->body ||
+        (character.model_id != kBareModel && !native.secondary_body &&
+         ((character.blade_model != 0 && !native.archetype->weapon) ||
+          (character.shield_model != 0 && !native.archetype->shield)))) {
+      host.Refuse(SpawnRefusal::kNativeAssets);
+      return false;
+    }
+    return true;
+  }
+  const auto zud = host.ZudFile(character.archetype);
+  if (!zud) {
+    host.Refuse(SpawnRefusal::kZudArchetype);
+    return false;
+  }
+  const auto loaded = LoadZud(host, *zud);
+  if (!loaded) return false;
+  const auto parsed = ParseZudHeader(loaded->bytes);
+  if (!parsed) {
+    host.Refuse(SpawnRefusal::kZudSection);
+    return false;
+  }
+  block = *loaded;
+  layout = *parsed;
+  return true;
+}
+
 [[nodiscard]] bool RoomEnemySectionsFit(const ZudLayout& layout,
                                         const RoomEnemyParts& parts,
                                         std::size_t file_bytes) {
@@ -952,18 +986,29 @@ struct RoomEnemyParts {
     const CharacterTemplate& character, const RoomEnemyParts& parts,
     std::uint8_t body_model, std::uint8_t category) {
   const auto slot_byte = static_cast<std::uint8_t>(slot);
+  const auto& native = character.native_assets;
+  request.native_model.reset();
+  request.native_texture.reset();
   if (parts.second_body) {
     request.kind = static_cast<std::uint8_t>(ActorAssetKind::kActorModelLoad);
     request.model_id = static_cast<std::int16_t>(body_model + 1);
     request.sub_kind = slot_byte;
     request.texture_slot = kSecondBodyTextureSlot;
     request.variant = 0;
+    if (native) {
+      request.native_model = native->secondary_body;
+      request.native_texture = native->secondary_texture;
+    }
     if (!assets.Submit(ActorRecordPart::kSecondBody, request)) return false;
+    request.native_model.reset();
+    request.native_texture.reset();
   } else {
     if (parts.weapon) {
       request.kind =
           static_cast<std::uint8_t>(ActorAssetKind::kWeaponModelParse);
-      request.data = SectionAddress(block, layout.weapon);
+      request.data = native ? Content::AssetAddress::kNone
+                            : SectionAddress(block, layout.weapon);
+      request.native_weapon = native ? native->archetype->weapon : nullptr;
       request.model_id = character.blade_model;
       request.sub_kind = slot_byte;
       request.texture_slot = kWeaponTextureSlot;
@@ -973,7 +1018,9 @@ struct RoomEnemyParts {
     if (parts.shield) {
       request.kind =
           static_cast<std::uint8_t>(ActorAssetKind::kWeaponModelParse);
-      request.data = SectionAddress(block, layout.shield);
+      request.data = native ? Content::AssetAddress::kNone
+                            : SectionAddress(block, layout.shield);
+      request.native_weapon = native ? native->archetype->shield : nullptr;
       request.model_id = character.shield_model;
       request.sub_kind = slot_byte;
       request.texture_slot = kShieldTextureSlot;
@@ -981,16 +1028,23 @@ struct RoomEnemyParts {
       if (!assets.Submit(ActorRecordPart::kShield, request)) return false;
     }
   }
+  request.native_weapon.reset();
   if (parts.battle_animation) {
     request.kind = static_cast<std::uint8_t>(ActorAssetKind::kSequenceParse);
-    request.data = SectionAddress(block, layout.battle_animation);
+    request.data = native ? Content::AssetAddress::kNone
+                          : SectionAddress(block, layout.battle_animation);
+    request.native_sequence =
+        native ? native->archetype->battle_animation : nullptr;
     request.sub_kind = 0;
     request.model_id = category;
     if (!assets.SubmitSequence(request)) return false;
   }
   if (parts.common_animation) {
     request.kind = static_cast<std::uint8_t>(ActorAssetKind::kSequenceParse);
-    request.data = SectionAddress(block, layout.common_animation);
+    request.data = native ? Content::AssetAddress::kNone
+                          : SectionAddress(block, layout.common_animation);
+    request.native_sequence =
+        native ? native->archetype->common_animation : nullptr;
     request.sub_kind = 0;
     request.model_id = 0;
     if (!assets.SubmitSequence(request)) return false;
@@ -1082,37 +1136,29 @@ SpawnedActor SpawnRoomEnemy(ActorSpawnHost& host, int actor_id,
   if (!LeaderLinkAllowed(host, slot, flags, false)) {
     return SpawnedActor::kNone;
   }
-  // Native (#199): the enemy's archetype names its ZUD file; the original
-  // took the zone's file at the template's ZUD index.
-  const std::optional<Content::DiscFileExtent> zud =
-      host.ZudFile(character.archetype);
-  if (!zud) {
-    host.Refuse(SpawnRefusal::kZudArchetype);
+  ZudBlock block{};
+  ZudLayout layout{};
+  if (!LoadRoomEnemySource(host, character, block, layout)) {
     return SpawnedActor::kNone;
   }
+  const auto& native = character.native_assets;
   RoomEnemyParts parts;
-  parts.second_body = host.UsesSecondaryBodyModel(character.model_id);
+  parts.second_body = native ? native->secondary_body != nullptr
+                             : host.UsesSecondaryBodyModel(character.model_id);
   parts.bare = character.model_id == kBareModel;
-
-  const std::optional<ZudBlock> block = LoadZud(host, *zud);
-  if (!block) {
-    return SpawnedActor::kNone;
-  }
-  const std::optional<ZudLayout> layout = ParseZudHeader(block->bytes);
-  if (!layout) {
-    host.Refuse(SpawnRefusal::kZudSection);
-    return SpawnedActor::kNone;
-  }
   parts.battle_animation =
       !parts.bare &&
       (slot < 2 || (flags & kSpawnFlagKindMask) == kSpawnFlagDrawn) &&
-      layout->battle_animation.size != 0;
-  parts.common_animation = !parts.bare && layout->common_animation.size != 0;
+      (native ? native->archetype->battle_animation != nullptr
+              : layout.battle_animation.size != 0);
+  parts.common_animation =
+      !parts.bare && (native ? native->archetype->common_animation != nullptr
+                             : layout.common_animation.size != 0);
   parts.weapon =
       !parts.bare && !parts.second_body && character.blade_model != 0;
   parts.shield =
       !parts.bare && !parts.second_body && character.shield_model != 0;
-  if (!RoomEnemySectionsFit(*layout, parts, block->bytes.size())) {
+  if (!native && !RoomEnemySectionsFit(layout, parts, block.bytes.size())) {
     host.Refuse(SpawnRefusal::kZudSection);
     return SpawnedActor::kNone;
   }
@@ -1140,7 +1186,12 @@ SpawnedActor SpawnRoomEnemy(ActorSpawnHost& host, int actor_id,
   // the original's stack record was.
   ActorAssetRequest request{};
   request.kind = static_cast<std::uint8_t>(ActorAssetKind::kActorModelParse);
-  request.data = SectionAddress(*block, layout->shape);
+  request.data = native ? Content::AssetAddress::kNone
+                        : SectionAddress(block, layout.shape);
+  if (native && !parts.bare) {
+    request.native_model = native->archetype->body;
+    request.native_texture = native->body_texture;
+  }
   request.model_id = body_model;
   request.placement = PackPlacement(RoomEnemyPlacement(spawn, remembered));
   request.sub_kind = kDefaultSubKind;
@@ -1149,7 +1200,7 @@ SpawnedActor SpawnRoomEnemy(ActorSpawnHost& host, int actor_id,
   OwnedSpawnAssets assets(host, actor, slot);
   if (!assets.Submit(ActorRecordPart::kBody, request) ||
       (!parts.bare &&
-       !QueueRoomEnemyParts(assets, request, slot, *block, *layout, character,
+       !QueueRoomEnemyParts(assets, request, slot, block, layout, character,
                             parts, body_model, category))) {
     host.Refuse(SpawnRefusal::kAssetQueue);
     if (!assets.CancelOrFinish()) return SpawnedActor::kNone;

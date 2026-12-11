@@ -443,15 +443,12 @@ Check `manifest.json` and `encounter-N.json` for the revision, profile, override
 
 ## Startup feedback and timing
 
-The Lab shows a readable loading screen before it reads the encounter catalog, opens audio and controllers, and
-records the run configuration. All of this stays on the main thread. `--scripted` runs do not open gamepads.
-`startup.stage`, `startup.first_present` and `startup.interactive_present` records carry `elapsed_us` timestamps.
-They separate the first loading frame from the first editor or encounter frame and show slow device, catalog or
-renderer startup. A failed step still logs its error and stops startup.
+See [startup timing and the encounter cache](COMBAT_LAB_STARTUP.md) for loading feedback, stage timestamps,
+cache invalidation and cold/warm measurement rules.
 
 ## Production contracts and current limits
 
-- Rooms and enemy stats come from the extracted ZND and MPD data. Each enemy needs a hostile MPD placement in its
+- The catalog reads converted room records and original ZND enemy stats. Each enemy needs a hostile placement in its
   zone; AI, hostility, drops and variants are kept. Unavailable entries carry a reason in `catalog.json`. Being listed
   is not a claim that an enemy works.
 - Enemies are same-zone only. Cross-zone model loading and script-dependent actors are not supported. Guildenstern's

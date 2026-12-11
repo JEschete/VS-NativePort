@@ -15,7 +15,7 @@
 #include "Render/TextureRegionDraw.hpp"
 #include "Render/UiPrimitives.hpp"
 
-using VS::Core::Gte::CVECTOR;
+using VS::Core::Math::CVECTOR;
 
 using VS::Legacy::AddPrim;
 using VS::Legacy::POLY_GT4;

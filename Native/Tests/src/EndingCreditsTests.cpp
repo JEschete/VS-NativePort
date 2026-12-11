@@ -16,6 +16,7 @@
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include "Content/ConvertedImages.hpp"
 #include "Content/CreditsFontCatalog.hpp"
@@ -24,14 +25,20 @@
 #include "Content/EndingArt.hpp"
 #include "Content/ModuleData.hpp"
 #include "Content/NativeImage.hpp"
+#include "Core/Math/Distance.hpp"
 #include "Core/Math/Interpolation.hpp"
+#include "Core/Math/MatrixLive.hpp"
+#include "Core/Math/Projection.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Ending/Credits/StaffRollCore.hpp"
+#include "Ending/EndingLive.hpp"
 #include "Extract/ConverterBatch.hpp"
 #include "Extract/CreditsFontConversion.hpp"
 #include "Extract/CreditsTimelineConversion.hpp"
+#include "Render/FrameProjection.hpp"
 #include "TestSupport/ChannelWarnings.hpp"
 #include "TestSupport/EndingDisplayRecorder.hpp"
+#include "TestSupport/LiveProjection.hpp"
 #include "TestSupport/StaffRollImages.hpp"
 
 namespace {
@@ -1499,4 +1506,71 @@ TEST_CASE("Promoted staff roll functions leave no module address bindings",
     CHECK(VS::Content::ResolveModuleAddress(symbols, "ENDING/ENDING.PRG",
                                             address) == nullptr);
   }
+}
+
+namespace {
+using RippleQuad = std::array<Credits::ModelVertex, Ending::kQuadCorners>;
+using RippleCorners = std::array<Ending::ScreenPoint, Ending::kQuadCorners>;
+
+// The reference ripple projection: the unrotated view `depth` in front of the
+// eye, through which each corner is projected with the frame projection.
+RippleCorners ReferenceRippleQuad(int depth, const RippleQuad& quad) {
+  const Math::SVECTOR rotation{};
+  Math::MATRIX matrix{};
+  Math::BuildLiveRotationXyz(&rotation, &matrix);
+  matrix.t[2] = depth;
+  std::array<Math::Position3, Ending::kQuadCorners> model{};
+  std::ranges::transform(quad, model.begin(),
+                         [](const Credits::ModelVertex& vertex) {
+                           return Math::Position3{vertex.x, vertex.y, vertex.z};
+                         });
+  const auto projected = VS::test_support::ProjectQuadThrough(matrix, model);
+  RippleCorners corners{};
+  std::ranges::transform(
+      projected.screens, corners.begin(), [](std::int32_t packed) {
+        const auto word = static_cast<std::uint32_t>(packed);
+        return Ending::ScreenPoint{static_cast<std::int16_t>(word & 0xFFFFU),
+                                   static_cast<std::int16_t>(word >> 16U)};
+      });
+  return corners;
+}
+
+// Ripple cells around the grid's corners, then halfword extremes and points
+// at, behind and far beyond the eye.
+std::vector<RippleQuad> RippleQuads() {
+  return {
+      {{{-72, -8, 0}, {-63, -8, 12}, {-72, -4, -7}, {-63, -4, 65}}},
+      {{{72, 8, -65}, {81, 8, 0}, {72, 12, 33}, {81, 12, -1}}},
+      {{{-32768, 32767, -32768},
+        {32767, -32768, 32767},
+        {0, 0, -512},
+        {1, 1, -511}}},
+      {{{0, 0, 0}, {-1, -1, -1}, {300, -200, -600}, {-300, 200, 4000}}},
+  };
+}
+
+void CheckRippleQuad(int depth, const RippleQuad& quad) {
+  const RippleCorners expected = ReferenceRippleQuad(depth, quad);
+  const VS::test_support::FrameProjectionProbe probe;
+  Ending::LiveRippleProjection ripple;
+  ripple.Begin(depth);
+  CHECK(ripple.Project(quad) == expected);
+  CHECK(ripple.Project(quad) == expected);
+  probe.Check();
+}
+}  // namespace
+
+TEST_CASE("Staff-roll ripple projection captures its view and the projection",
+          "[ending][ending-results-credits][ripple-explicit]") {
+  const int distance = GENERATE(0x200, 0x80, 10000);
+  const int offset_x = GENERATE(0xA0, 0, 320);
+  const int offset_y = GENERATE(0x70, 240);
+  const int depth = GENERATE(512, 0, 4096);
+  const Math::PerspectiveProjection saved = VS::Render::LiveFrameProjection();
+  VS::test_support::SetScreenOffset(offset_x, offset_y);
+  VS::test_support::SetProjectionDistance(distance);
+  for (const RippleQuad& quad : RippleQuads()) {
+    CheckRippleQuad(depth, quad);
+  }
+  VS::test_support::SetProjection(saved);
 }

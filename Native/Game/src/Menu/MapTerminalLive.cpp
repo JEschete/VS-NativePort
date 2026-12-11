@@ -20,9 +20,8 @@
 #include "Content/CdDriveLive.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/DiscQueue.hpp"
-#include "Core/Gte.hpp"
 #include "Core/Log.hpp"
-#include "Core/Math/MatrixLive.hpp"
+#include "Core/Math/Records.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Core/Memory/WordCopyLive.hpp"
 #include "Field/MapLive.hpp"
@@ -40,6 +39,7 @@
 #include "Menu/MapNavigationLive.hpp"
 #include "Menu/MapSceneStorageLive.hpp"
 #include "Menu/TextBoxStateLive.hpp"
+#include "Render/DepthCueLive.hpp"
 #include "Render/Display.hpp"
 #include "Render/PageSpace.hpp"
 #include "Render/PaletteAnimationLive.hpp"
@@ -50,10 +50,7 @@
 #include "Render/UiPrimitives.hpp"
 #include "State/StateFlags.hpp"
 
-using VS::Core::Gte::MATRIX;
-using VS::Core::Gte::SetRotMatrix;
-using VS::Core::Gte::SetTransMatrix;
-using VS::Core::Gte::SVECTOR;
+using VS::Core::Math::SVECTOR;
 
 namespace VS::Menu::map {
 namespace {
@@ -283,10 +280,7 @@ void ApplyCameraView(SceneMapView& view) {
   const auto camera = ApplyCamera(view.camera_angles, view.camera_distance,
                                   view.camera_position);
   view.camera_position = camera.position;
-  MATRIX matrix{};
-  Core::Math::StoreTransform(matrix, camera.transform);
-  SetRotMatrix(&matrix);
-  SetTransMatrix(&matrix);
+  view.camera_transform = camera.transform;
 }
 
 class LiveFrame final : public MapFrameHost {
@@ -362,7 +356,7 @@ class LiveMapMenu final : public MapMenuHost {
         owns_state_(owns_state),
         context_(context) {}
 
-  void SetFarColorBlack() override { VS::Core::Gte::SetFarColor(0, 0, 0); }
+  void SetFarColorBlack() override { VS::Render::SetLiveFarColor(0, 0, 0); }
   void SetBackgroundPriority(std::int32_t slot,
                              std::int32_t brightness) override {
     if (context_ != nullptr) {
@@ -701,7 +695,6 @@ class LiveScreen final : public MapScreenHost {
     resources.background = nullptr;
     Render::SetLiveProjectionScreenOffset(
         {resources.projection_x, resources.projection_y});
-    Render::LoadLiveFrameViewMatrix();
     return true;
   }
   void SetDestination(std::uint8_t menu) override {
@@ -844,10 +837,7 @@ void LiveApplyCamera() {
       ApplyCamera(AnglesOf(area.camera_angles), area.camera_distance,
                   AnglesOf(area.camera_pos));
   StoreAngles(area.camera_pos, camera.position);
-  MATRIX matrix{};
-  Core::Math::StoreTransform(matrix, camera.transform);
-  SetRotMatrix(&matrix);
-  SetTransMatrix(&matrix);
+  area.camera_transform = camera.transform;
 }
 
 // F02699: _darkenBackground, src/MENU/MENU5.PRG/4D8.c:1788.

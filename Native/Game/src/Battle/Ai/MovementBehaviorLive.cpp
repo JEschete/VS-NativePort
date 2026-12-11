@@ -37,13 +37,12 @@
 #include "Core/Math/Distance.hpp"
 #include "Field/Gimmicks.hpp"
 
-using VS::Core::Gte::SVECTOR;
+using VS::Core::Math::SVECTOR;
 
 using VS::Battle::ActionRequestRecord;
 
 namespace VS::Battle::Ai {
 namespace {
-static_assert(std::size(VS::Battle::Ai::actorAiStates) == kMovementActorSlots);
 static_assert(std::extent_v<decltype(FrameContext::actors)> ==
               kMovementActorSlots);
 static_assert(std::size(VS::Actors::actorRecords) >= kMovementActorSlots);

@@ -9,9 +9,11 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "Actors/ActorSpawningLive.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/Ai/ActionPlanning.hpp"
 #include "Battle/Ai/ActorState.hpp"
+#include "Battle/Ai/ActorStateStore.hpp"
 #include "Battle/Ai/BlockedMovementLive.hpp"
 #include "Battle/Ai/DecisionPrimitivesLive.hpp"
 #include "Battle/Ai/FrameUpdateLive.hpp"
@@ -22,7 +24,9 @@
 #include "Battle/Ai/RoomAiMap.hpp"
 #include "Battle/Ai/RoomAiMapLive.hpp"
 #include "Battle/Ai/RoomState.hpp"
+#include "Battle/Ai/SceneStateStore.hpp"
 #include "Battle/Damage.hpp"
+#include "Content/ModuleData.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Legacy/Psx.hpp"
 
@@ -35,19 +39,15 @@ Pointer InvalidatedBinding() {
 
 struct SessionBindingSnapshot {
   decltype(VS::Battle::actors) battle_actors = VS::Battle::actors;
-  decltype(VS::Battle::Ai::actorAiStates) actors =
-      VS::Battle::Ai::actorAiStates;
   decltype(VS::Battle::Ai::decisionCallbacks) callbacks =
       VS::Battle::Ai::decisionCallbacks;
   VS::Battle::Ai::FrameContinuation continuation =
       VS::Battle::Ai::CaptureLiveFrameContinuation();
-  decltype(VS::Battle::Ai::roomAiState) room = VS::Battle::Ai::roomAiState;
   decltype(VS::Battle::Ai::tileFlagMap) flags = VS::Battle::Ai::tileFlagMap;
   decltype(VS::Battle::Ai::specialTerrainHeights) heights =
       VS::Battle::Ai::specialTerrainHeights;
   std::optional<VS::Battle::Ai::RoomAiTables> tables =
       VS::Battle::Ai::LiveRoomAiTables();
-  decltype(VS::Battle::Ai::arenaOrbit) orbit = VS::Battle::Ai::arenaOrbit;
   int mask = VS::Battle::Ai::attributeActorMask;
   int target = VS::Battle::Ai::secondPerceptionTarget;
   int engaged = VS::Battle::Ai::candidateEngagedThisUpdate;
@@ -56,18 +56,14 @@ struct SessionBindingSnapshot {
   ~SessionBindingSnapshot() {
     std::copy(battle_actors.begin(), battle_actors.end(),
               VS::Battle::actors.begin());
-    std::copy(actors.begin(), actors.end(),
-              VS::Battle::Ai::actorAiStates.begin());
     std::copy(callbacks.begin(), callbacks.end(),
               VS::Battle::Ai::decisionCallbacks.begin());
     continuation.room_generation =
         VS::Battle::Ai::CaptureLiveFrameContinuation().room_generation;
     CHECK(VS::Battle::Ai::CommitLiveFrameContinuation(continuation));
-    VS::Battle::Ai::roomAiState = room;
     VS::Battle::Ai::tileFlagMap = flags;
     VS::Battle::Ai::specialTerrainHeights = heights;
     VS::Battle::Ai::LiveRoomAiTables() = std::move(tables);
-    VS::Battle::Ai::arenaOrbit = orbit;
     VS::Battle::Ai::attributeActorMask = mask;
     VS::Battle::Ai::secondPerceptionTarget = target;
     VS::Battle::Ai::candidateEngagedThisUpdate = engaged;
@@ -75,9 +71,54 @@ struct SessionBindingSnapshot {
   }
 };
 
+struct PublishedRoomScope {
+  VS::Battle::Ai::RoomAiRuntime& runtime =
+      VS::Battle::Ai::BattleRoomAiRuntime();
+  ~PublishedRoomScope() { runtime.ReleaseRoomAiMap(); }
+};
+
+struct ActorHandleScope {
+  ActorHandleScope() { VS::Actors::ResetLiveActorHandles(); }
+  ~ActorHandleScope() { VS::Actors::ResetLiveActorHandles(); }
+};
+
+VS::Battle::Ai::FrameContext CaptureOwnedActor(VS::Battle::Actor& actor) {
+  const auto owner = VS::Actors::InstallLiveActorInstance(
+      0, &actor, VS::Actors::ActorShape::kEquipped);
+  REQUIRE(owner != VS::Actors::SpawnedActor::kNone);
+  const auto allocated = VS::Battle::Ai::LiveActorStateStore().Create(owner);
+  REQUIRE(allocated.has_value());
+  if (!allocated) return {};
+  auto* state = *allocated;
+  REQUIRE(VS::Actors::BindLiveActorAiState(owner, state));
+  VS::Battle::Ai::FrameContext frame;
+  frame.actors[0] = state;
+  frame.actor_bindings[0] = VS::Actors::CaptureLiveActorAiBinding(owner);
+  return frame;
+}
+
+VS::Battle::Ai::NavigationOverrideBinding CreateOwnedRoute(
+    VS::Battle::Ai::ActorAiState& parent) {
+  auto& scene = VS::Battle::Ai::LiveSceneStateStore();
+  const auto route = scene.CreateOverride(
+      parent, VS::Actors::CaptureLiveActorAiBindingForState(&parent));
+  REQUIRE(route.has_value());
+  if (!route) return {};
+  parent.native_pointer_18c = *route;
+  const auto binding = scene.CaptureOverride(*route);
+  REQUIRE(binding.has_value());
+  if (!binding) return {};
+  return *binding;
+}
+
+VS::Battle::Ai::FrameContext CapturePublishedRoom() {
+  VS::Battle::Ai::FrameContext frame;
+  VS::Battle::Ai::CaptureFrameRoomBinding(
+      frame, VS::Battle::Ai::BattleRoomAiRuntime());
+  return frame;
+}
+
 void SeedInvalidatedRoomBindings() {
-  VS::Battle::Ai::roomAiState =
-      InvalidatedBinding<decltype(VS::Battle::Ai::roomAiState)>();
   VS::Battle::Ai::tileFlagMap =
       InvalidatedBinding<decltype(VS::Battle::Ai::tileFlagMap)>();
   VS::Battle::Ai::specialTerrainHeights =
@@ -89,9 +130,8 @@ void SeedInvalidatedRoomBindings() {
   tables.blocked_directions.assign(1, 0xAB);
 }
 
-void SeedInvalidatedPlanningBindings() {
-  VS::Battle::Ai::arenaOrbit =
-      InvalidatedBinding<decltype(VS::Battle::Ai::arenaOrbit)>();
+void SeedScenePlanningState() {
+  (void)VS::Battle::Ai::LiveSceneStateStore().PublishArena(900);
 }
 
 void SeedInvalidatedFrameBindings(VS::Battle::Ai::FrameContext& frame) {
@@ -113,20 +153,17 @@ void SeedInvalidatedFrameBindings(VS::Battle::Ai::FrameContext& frame) {
 }
 
 void CheckInvalidatedRoomBindings() {
-  CHECK(VS::Battle::Ai::roomAiState == nullptr);
+  CHECK(VS::Battle::Ai::BattleRoomAiRuntime().PublishedState() == nullptr);
   CHECK(VS::Battle::Ai::tileFlagMap == nullptr);
   CHECK(VS::Battle::Ai::specialTerrainHeights == nullptr);
   CHECK_FALSE(VS::Battle::Ai::LiveRoomAiTables().has_value());
 }
 
 void CheckInvalidatedPlanningBindings() {
-  CHECK(VS::Battle::Ai::arenaOrbit == nullptr);
+  CHECK(VS::Battle::Ai::LiveSceneStateStore().Arena() == nullptr);
 }
 
 void CheckInvalidatedMembership(const VS::Battle::Ai::FrameContext& frame) {
-  CHECK(
-      std::ranges::all_of(VS::Battle::Ai::actorAiStates,
-                          [](const auto* state) { return state == nullptr; }));
   for (std::size_t slot = 0; slot < VS::Battle::Ai::kFrameActorSlots; ++slot) {
     CHECK(frame.Actor(slot) == nullptr);
   }
@@ -145,6 +182,105 @@ void CheckInvalidatedFrameBindings(const VS::Battle::Ai::FrameContext& frame) {
       {.work = frame, .room_generation = frame.room_generation}));
 }
 }  // namespace
+
+TEST_CASE("Room AI maps own their storage outside the game heap",
+          "[ai][room][room-owner][issue-540]") {
+  SessionBindingSnapshot saved;
+  std::vector<std::byte> arena(0x10000);
+  const VS::Core::Memory::ScopedLiveGameHeap heap(arena);
+  PublishedRoomScope room;
+  VS::Battle::Ai::RoomAiGrid grid{};
+  grid.settings.flight_ceiling = 512;
+  grid.flags[2][3] = 0x1234;
+  grid.heights[2][3] = 321;
+  room.runtime.PublishRoomAiMap(grid);
+  const auto* state = room.runtime.PublishedState();
+  REQUIRE(state != nullptr);
+  CHECK(VS::Core::Memory::GameHeap().Empty());
+  CHECK_FALSE(VS::Core::Memory::LivePayloadContaining(state).has_value());
+  CHECK(state->flight_ceiling == 512);
+  CHECK(VS::Battle::Ai::tileFlagMap[2][3] == 0x1234);
+  CHECK(VS::Battle::Ai::specialTerrainHeights[2][3] == 321);
+}
+
+TEST_CASE("Room AI replacement clears prior state and retires captures",
+          "[ai][room][room-owner][issue-540]") {
+  SessionBindingSnapshot saved;
+  std::vector<std::byte> arena(0x10000);
+  const VS::Core::Memory::ScopedLiveGameHeap heap(arena);
+  PublishedRoomScope room;
+  VS::Battle::Ai::RoomAiGrid grid{};
+  grid.navigation.emplace().routes[0] = 0x1234;
+  room.runtime.PublishRoomAiMap(grid);
+  auto* state = room.runtime.PublishedState();
+  REQUIRE(state != nullptr);
+  state->readiness_level = 9;
+  const auto retired = CapturePublishedRoom();
+  grid.navigation.reset();
+  grid.flags[0][0] = 7;
+  room.runtime.PublishRoomAiMap(grid);
+  CHECK(retired.RoomForMutation() == nullptr);
+  REQUIRE(room.runtime.PublishedState() != nullptr);
+  CHECK(room.runtime.PublishedState()->readiness_level == 0);
+  CHECK(VS::Battle::Ai::tileFlagMap[0][0] == 7);
+  CHECK_FALSE(VS::Battle::Ai::LiveRoomAiTables());
+  CHECK(VS::Core::Memory::GameHeap().Empty());
+}
+
+TEST_CASE("Retired AI storage exports no longer resolve module addresses",
+          "[ai][session-reset][issue-540]") {
+  const auto symbols = VS::Content::ModuleSymbols();
+  for (const auto address : {0x800F5878u, 0x800F58BCu, 0x800F5920u}) {
+    CAPTURE(address);
+    CHECK(VS::Content::ResolveModuleAddress(symbols, "BATTLE/BATTLE.PRG",
+                                            address) == nullptr);
+  }
+}
+
+TEST_CASE("Room AI map release preserves retained actor state",
+          "[ai][room][room-owner][issue-540]") {
+  SessionBindingSnapshot saved;
+  std::vector<std::byte> arena(0x10000);
+  const VS::Core::Memory::ScopedLiveGameHeap heap(arena);
+  PublishedRoomScope room;
+  ActorHandleScope handles;
+  VS::Battle::actors.fill(nullptr);
+  VS::Battle::Actor actor{};
+  const auto retained = CaptureOwnedActor(actor);
+  const auto* state = retained.Actor(0);
+  REQUIRE(state != nullptr);
+  room.runtime.PublishRoomAiMap({});
+  const auto retired = CapturePublishedRoom();
+  room.runtime.ReleaseRoomAiMap();
+  CheckInvalidatedRoomBindings();
+  CHECK(retained.Actor(0) == state);
+  CHECK(VS::Battle::Ai::LiveActorStateStore().Owns(state));
+  CHECK_FALSE(retired.RoomBindingIsCurrent());
+  CHECK_FALSE(room.runtime.PublishedSettings());
+  CHECK(VS::Core::Memory::GameHeap().Empty());
+}
+
+TEST_CASE("Room AI storage resets after the game heap is reclaimed",
+          "[ai][room][room-owner][session-reset][issue-540]") {
+  SessionBindingSnapshot saved;
+  std::vector<std::byte> arena(0x10000);
+  const VS::Core::Memory::ScopedLiveGameHeap heap(arena);
+  PublishedRoomScope room;
+  room.runtime.PublishRoomAiMap({});
+  const auto retired = CapturePublishedRoom();
+  std::ranges::fill(arena, std::byte{0xEE});
+  VS::Core::Memory::InitializeLiveHeapAt(
+      arena.data(), static_cast<std::uint32_t>(arena.size()));
+  const auto refused = VS::Core::Memory::RefusedLiveHeapRequestCount();
+  VS::Battle::Ai::InvalidateSessionBindings();
+  CheckInvalidatedRoomBindings();
+  VS::Battle::Ai::InvalidateSessionBindings();
+  room.runtime.PublishRoomAiMap({});
+  CHECK(retired.RoomForMutation() == nullptr);
+  room.runtime.ReleaseRoomAiMap();
+  CHECK(VS::Core::Memory::RefusedLiveHeapRequestCount() == refused);
+  CHECK(VS::Core::Memory::GameHeap().Empty());
+}
 
 TEST_CASE("AI planner stats capture is independent of the game heap",
           "[ai][planning][session-reset][stats-lifecycle-live][issue-57]") {
@@ -182,15 +318,84 @@ TEST_CASE("AI planner stats capture is independent of the game heap",
   CHECK_FALSE(capture.has_value());
 }
 
+TEST_CASE("Room transitions retire scene storage and retain owned actor AI",
+          "[ai][scene-ai-owner][room-owner][issue-540]") {
+  SessionBindingSnapshot saved;
+  ActorHandleScope actors;
+  PublishedRoomScope room;
+  room.runtime.PublishRoomAiMap({});
+  VS::Battle::Actor actor{};
+  const auto frame = CaptureOwnedActor(actor);
+  auto* state = frame.Actor(0);
+  REQUIRE(state != nullptr);
+  const auto route = CreateOwnedRoute(*state);
+  auto& scene = VS::Battle::Ai::LiveSceneStateStore();
+  (void)scene.PublishArena(900);
+  SECTION("replacement") { room.runtime.PublishRoomAiMap({}); }
+  SECTION("release") { room.runtime.ReleaseRoomAiMap(); }
+  CHECK(VS::Battle::Ai::LiveActorStateStore().Find(
+            VS::Actors::LiveActorIdentity(&actor)) == state);
+  CHECK(state->native_pointer_18c == nullptr);
+  CHECK_FALSE(scene.ResolveOverride(route));
+  CHECK(scene.Arena() == nullptr);
+}
+
+TEST_CASE("Scene AI storage resets without reading reclaimed parent links",
+          "[ai][scene-ai-owner][session-reset][issue-540]") {
+  SessionBindingSnapshot saved;
+  ActorHandleScope actors;
+  VS::Battle::Actor actor{};
+  std::vector<std::byte> arena(0x10000);
+  const VS::Core::Memory::ScopedLiveGameHeap heap(arena);
+  const auto frame = CaptureOwnedActor(actor);
+  auto* state = frame.Actor(0);
+  REQUIRE(state != nullptr);
+  const auto route = CreateOwnedRoute(*state);
+  auto& scene = VS::Battle::Ai::LiveSceneStateStore();
+  (void)scene.PublishArena(900);
+  state->native_pointer64 =
+      InvalidatedBinding<decltype(state->native_pointer64)>();
+  std::ranges::fill(arena, std::byte{0xEE});
+  VS::Core::Memory::InitializeLiveHeapAt(
+      arena.data(), static_cast<std::uint32_t>(arena.size()));
+  const auto refused = VS::Core::Memory::RefusedLiveHeapRequestCount();
+  VS::Battle::Ai::InvalidateSessionBindings();
+  CHECK_FALSE(scene.ResolveOverride(route));
+  CHECK(scene.Arena() == nullptr);
+  CHECK(frame.Actor(0) == nullptr);
+  CHECK(VS::Core::Memory::RefusedLiveHeapRequestCount() == refused);
+  CHECK(VS::Core::Memory::GameHeap().Empty());
+}
+
+TEST_CASE("Actor AI storage resets after the game heap is reclaimed",
+          "[ai][actor-ai-owner][session-reset][issue-540]") {
+  SessionBindingSnapshot saved;
+  ActorHandleScope actors;
+  VS::Battle::Actor actor{};
+  std::vector<std::byte> arena(0x10000);
+  const VS::Core::Memory::ScopedLiveGameHeap heap(arena);
+  const auto retired = CaptureOwnedActor(actor);
+  const auto owner = VS::Actors::LiveActorIdentity(&actor);
+  std::ranges::fill(arena, std::byte{0xEE});
+  VS::Core::Memory::InitializeLiveHeapAt(
+      arena.data(), static_cast<std::uint32_t>(arena.size()));
+  const auto refused = VS::Core::Memory::RefusedLiveHeapRequestCount();
+  VS::Battle::Ai::InvalidateSessionBindings();
+  CHECK(VS::Battle::Ai::LiveActorStateStore().Find(owner) == nullptr);
+  CHECK(VS::Actors::LiveActorAiState(owner) == nullptr);
+  CHECK(retired.Actor(0) == nullptr);
+  VS::Battle::Ai::InvalidateSessionBindings();
+  CHECK(VS::Core::Memory::RefusedLiveHeapRequestCount() == refused);
+  CHECK(VS::Core::Memory::GameHeap().Empty());
+}
+
 TEST_CASE("AI session invalidation never touches reclaimed allocation storage",
           "[ai][session-reset]") {
   SessionBindingSnapshot saved;
   VS::Battle::Ai::FrameContext frame;
   SeedInvalidatedRoomBindings();
-  SeedInvalidatedPlanningBindings();
+  SeedScenePlanningState();
   SeedInvalidatedFrameBindings(frame);
-  auto* dead = InvalidatedBinding<VS::Battle::Ai::ActorAiState*>();
-  std::fill_n(VS::Battle::Ai::actorAiStates.begin(), saved.actors.size(), dead);
   VS::Battle::Ai::attributeActorMask = 0x1D;
   VS::Battle::Ai::secondPerceptionTarget = 4;
   VS::Battle::Ai::candidateEngagedThisUpdate = 1;

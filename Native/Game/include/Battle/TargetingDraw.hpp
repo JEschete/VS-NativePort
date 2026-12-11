@@ -63,7 +63,7 @@ class TargetWireCanvas {
   // The volume's scale-and-tilt matrix (func_800C085C).
   [[nodiscard]] virtual Core::Math::Mat3 VolumeTransform(
       const TargetVolumeExtents& extents, std::int16_t angle) = 0;
-  // Loads the frame view for the projections that follow.
+  // Captures the frame view and projection for the points that follow.
   virtual void BeginProjection() = 0;
   // Projects a world point to the screen and its ordering depth.
   [[nodiscard]] virtual TargetWirePoint Project(

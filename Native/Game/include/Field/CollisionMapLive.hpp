@@ -8,9 +8,9 @@
 #include "Field/CollisionMap.hpp"
 #include "Field/PlatformPlacement.hpp"
 
-namespace VS::Core::Gte {
+namespace VS::Core::Math {
 struct SVECTOR;
-}  // namespace VS::Core::Gte
+}  // namespace VS::Core::Math
 
 // Binds the typed room collision map rules (CollisionMap.hpp) to the current
 // room instance (its tile cells and height samples, LoadedRoom.hpp) and the
@@ -36,7 +36,7 @@ const Content::RoomTileCell* LiveCollisionCellOrAbsent(unsigned int tile_x,
 // Returns 1 when a cell was changed; a cell outside the tables is refused.
 int SetLiveCollisionCellBlocked(int tile_x, int tile_z, int layer, int blocked);
 Content::RoomTileCell* FindLiveCollisionCellAtPosition(
-    const VS::Core::Gte::SVECTOR* position, int layer);
+    const VS::Core::Math::SVECTOR* position, int layer);
 
 std::int16_t LiveInterpolatedFloorHeight(int world_x, int world_z);
 std::int16_t LiveFloorHeightAt(int world_x, int world_z);
@@ -51,7 +51,7 @@ int LiveGimmickSupportHeight(int tile_x, int tile_z);
 int LiveGimmickSupportHeightBelow(int tile_x, int tile_z, int reference_height);
 
 int LiveIsPointOnMovingPlatform(int platform_layer,
-                                const VS::Core::Gte::SVECTOR* position);
+                                const VS::Core::Math::SVECTOR* position);
 // The room's authored platforms; 0 when the section is absent or malformed.
 int LiveMovingPlatformCount();
 

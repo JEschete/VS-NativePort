@@ -28,6 +28,7 @@
 #include "Battle/Actor.hpp"
 #include "Battle/Ai/ActionPlanning.hpp"
 #include "Battle/Ai/ActorState.hpp"
+#include "Battle/Ai/ActorStateStore.hpp"
 #include "Battle/Ai/AiViews.hpp"
 #include "Battle/Ai/ConditionSnapshotBinding.hpp"
 #include "Battle/Ai/DecisionPrimitivesLive.hpp"
@@ -37,6 +38,7 @@
 #include "Battle/Ai/OrbitingBoss.hpp"
 #include "Battle/Ai/PlanningWorkspace.hpp"
 #include "Battle/Ai/PlanningWorkspaceLive.hpp"
+#include "Battle/Ai/RoomAiMap.hpp"
 #include "Battle/CombatActionLive.hpp"
 #include "Battle/Damage.hpp"
 #include "Battle/StatusCatalogLive.hpp"
@@ -48,7 +50,7 @@
 #include "Field/Gimmicks.hpp"
 #include "State/ScriptFlagsLive.hpp"
 
-using VS::Core::Gte::SVECTOR;
+using VS::Core::Math::SVECTOR;
 
 using VS::Battle::ActionDefinition;
 using VS::Battle::ActionRequestRecord;
@@ -72,8 +74,7 @@ static_assert(offsetof(VS::Battle::ActorStats, statuses) ==
               kSnapshotStatuses.offset);
 static_assert(std::size(VS::Battle::actionDefinitions) ==
               kActionDefinitionCount);
-static_assert(std::size(VS::Battle::Ai::actorAiStates) ==
-              kCandidateTargetSlots);
+static_assert(kFrameActorSlots == kCandidateTargetSlots);
 static_assert(
     std::tuple_size_v<decltype(VS::Battle::Ai::ActorAiState::candidates)> ==
     kCandidateCapacity);
@@ -597,11 +598,9 @@ class LiveActorActionPlan final : public LiveFrameWorld<ActorActionPlanHost> {
     return true;
   }
   std::uint8_t ActorId() const override { return state_.actor_id; }
-  bool SnapshotStats() override {
-    return SnapshotLivePlanningActorStats(Frame(), workspace_.stats_snapshot);
-  }
-  void RestoreStats() noexcept override {
-    RestoreLivePlanningActorStats(Frame(), workspace_.stats_snapshot);
+  bool ValidateActors() override {
+    const auto actors = ReadPlanningStatsRows(Frame());
+    return actors && actors->retired == 0;
   }
   void ResetReadiness() noexcept override {
     auto* room = Frame().RoomForMutation();
@@ -619,7 +618,8 @@ class LiveActorActionPlan final : public LiveFrameWorld<ActorActionPlanHost> {
     AdvanceLivePlanningSimulation(Frame(), step, workspace_);
   }
   void Enumerate(std::uint16_t threshold) override {
-    Frame().roster = VS::Battle::Ai::CaptureLiveFrameRoster();
+    Frame().roster = VS::Battle::Ai::CaptureLiveFrameRoster(
+        Frame(), VS::Battle::Ai::LiveActorStateStore());
     EnumerateLiveActionCandidates(Frame(), &state_, threshold, workspace_);
   }
   void Sort() override { SortLiveActionCandidates(PlanView()); }
@@ -949,8 +949,9 @@ class FrameActionUsability final : public ActionUsabilityHost {
 
 class LiveActionMetadata final : public ActionMetadataHost {
  public:
-  explicit LiveActionMetadata(VS::Battle::Ai::ActorAiState& state)
-      : state_(state) {}
+  LiveActionMetadata(VS::Battle::Ai::ActorAiState& state,
+                     const RoomAiRuntime& room)
+      : state_(state), room_(room) {}
 
   [[nodiscard]] unsigned ActorId() const override { return state_.actor_id; }
   [[nodiscard]] unsigned SlotAction(int row, int column) const override {
@@ -973,9 +974,10 @@ class LiveActionMetadata final : public ActionMetadataHost {
                                         maximum_reach);
   }
   [[nodiscard]] bool RoomAllowsNonSpellActions() const override {
-    Require(ReadablePlanningRecord(VS::Battle::Ai::roomAiState),
+    const auto* room = room_.PublishedState();
+    Require(ReadablePlanningRecord(room),
             "AI action metadata requires the room AI state");
-    return VS::Battle::Ai::roomAiState->allows_non_spell_actions != 0;
+    return room->allows_non_spell_actions != 0;
   }
   [[nodiscard]] ActionSlotMetadata Slot(int row, int column) const override {
     const VS::Battle::Ai::ActionSlotMetadataRecord& slot =
@@ -1016,6 +1018,7 @@ class LiveActionMetadata final : public ActionMetadataHost {
   }
 
   VS::Battle::Ai::ActorAiState& state_;
+  const RoomAiRuntime& room_;
 };
 class LiveFallbackActionSelection final : public FallbackActionHost {
  public:
@@ -1847,7 +1850,7 @@ void RefreshLiveAiResourceRestrictions(VS::Battle::Ai::ActorAiState* state) {
 void BuildLiveAiActionMetadata(VS::Battle::Ai::ActorAiState* state) {
   Require(ReadablePlanningRecord(state),
           "AI action metadata requires an actor state");
-  LiveActionMetadata host(*state);
+  LiveActionMetadata host(*state, BattleRoomAiRuntime());
   Require(BuildAiActionMetadata(host),
           "AI action metadata requires slot actions in the action table");
 }
@@ -1856,7 +1859,7 @@ void BuildLiveAiActionMetadata(VS::Battle::Ai::ActorAiState* state) {
 int VS::Battle::Ai::RefreshActionCandidateReadinessEntry(
     VS::Battle::Ai::CandidateReadinessView* state) {
   LiveFrameOperation frame;
-  CaptureLiveActorAiQueryInputs(frame);
+  CaptureLiveActorAiQueryInputs(frame, LiveActorStateStore());
   return VS::Battle::Ai::RefreshLiveActionCandidateReadiness(
              frame, reinterpret_cast<VS::Battle::Ai::ActorAiState*>(state))
       .value_or(false);
@@ -1870,7 +1873,7 @@ void VS::Battle::Ai::SelectFallbackActionEntry(
 void VS::Battle::Ai::ReconcileCompletedActionPlanEntry(
     VS::Battle::Ai::ReactionRecord* completed_action) {
   LiveFrameOperation frame;
-  CaptureLiveActorAiQueryInputs(frame);
+  CaptureLiveActorAiQueryInputs(frame, LiveActorStateStore());
   VS::Battle::Ai::ReconcileLiveCompletedActionPlan(
       frame, reinterpret_cast<const ActionRequestRecord*>(completed_action));
 }

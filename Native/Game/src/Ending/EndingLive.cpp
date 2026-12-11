@@ -1,10 +1,10 @@
 // Hand-maintained (tools/port/owned.csv).
 // Live binding for ENDING.PRG's staff roll (Credits/StaffRollCore.cpp) and
 // clear results (ClearResultsCore.cpp): the frame's primitive buffer and
-// ordering tables, the display environments, the GTE projection, the XA
-// stream, the staff roll's and the results' converted images, the results'
-// catalog, the progress records a clear commits
-// and the field's countable rooms. A clear is resolved
+// ordering tables, the display environments, the shared projection and the
+// ripple's captured view, the XA stream, the staff roll's and the results'
+// converted images, the results' catalog, the progress records a clear
+// commits and the field's countable rooms. A clear is resolved
 // from a snapshot of the game's records and written back by ApplyClear alone;
 // the run's progress is published to liveRun at every frame yield, where the
 // session and test harnesses read it (LiveEndingInspection).
@@ -35,7 +35,8 @@
 #include "Content/EndingArt.hpp"
 #include "Content/NativeImage.hpp"
 #include "Core/Log.hpp"
-#include "Core/Math/MatrixLive.hpp"
+#include "Core/Math/Matrix.hpp"
+#include "Core/Math/Projection.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Ending/ClearResultsCore.hpp"
 #include "Ending/Credits/StaffRollCore.hpp"
@@ -47,6 +48,7 @@
 #include "Platform/LogicalTicks.hpp"
 #include "Render/Display.hpp"
 #include "Render/Frame.hpp"
+#include "Render/FrameProjection.hpp"
 #include "Render/Images.hpp"
 #include "Render/Render.hpp"
 #include "Render/UiPackets.hpp"
@@ -57,14 +59,6 @@
 #include "State/PlayTime.hpp"
 #include "State/Progress.hpp"
 #include "State/StateFlags.hpp"
-
-using VS::Core::Gte::MATRIX;
-using VS::Core::Gte::RotTransPers4;
-using VS::Core::Gte::SetGeomOffset;
-using VS::Core::Gte::SetGeomScreen;
-using VS::Core::Gte::SetRotMatrix;
-using VS::Core::Gte::SetTransMatrix;
-using VS::Core::Gte::SVECTOR;
 
 using VS::Battle::ActionDefinition;
 using VS::Legacy::ClearImage;
@@ -112,9 +106,6 @@ constexpr std::int64_t kOrderingTableEntries = 0x822;
 // (renderTextures.h: `p[1] - 0x1C`).
 constexpr int kRegionQuadSlot = -7;
 constexpr int kSoundGroup = 0x7E;
-// RotTransPers4 packs a screen point as x in the low halfword, y in the high.
-constexpr std::uint32_t kHalfwordMask = 0xFFFF;
-constexpr unsigned kHalfwordShift = 16;
 // The playthrough flags after the clear count, difficulty and normal-mode
 // clear's block are cleared by a clear.
 constexpr std::size_t kRetainedFlagBytes = 0x10;
@@ -257,8 +248,12 @@ class LiveDisplay : public Host {
   void SetDisplayEnabled(bool enabled) override {
     SetDispMask(enabled ? 1 : 0);
   }
-  void SetGeometryOffset(int x, int y) override { SetGeomOffset(x, y); }
-  void SetProjectionDistance(int distance) override { SetGeomScreen(distance); }
+  void SetGeometryOffset(int x, int y) override {
+    Render::LiveFrameProjection().SetScreenOffset(x, y);
+  }
+  void SetProjectionDistance(int distance) override {
+    Render::LiveFrameProjection().SetDistance(distance);
+  }
 
   void ApplyDisplayLayout(const DisplayLayout& layout) override {
     for (std::size_t buffer = 0; buffer < kFrameBufferCount; ++buffer) {
@@ -612,39 +607,11 @@ class LiveCreditsHost final : public LiveDisplay<Credits::StaffRollHost> {
 
   void PublishState() override;
 
-  void BeginRippleProjection(int depth) override {
-    const SVECTOR rotation{};
-    MATRIX matrix{};
-    Core::Math::BuildLiveRotationXyz(&rotation, &matrix);
-    matrix.t[0] = 0;
-    matrix.t[1] = 0;
-    matrix.t[2] = depth;
-    SetRotMatrix(&matrix);
-    SetTransMatrix(&matrix);
-  }
+  void BeginRippleProjection(int depth) override { ripple_.Begin(depth); }
 
   [[nodiscard]] std::array<ScreenPoint, kQuadCorners> ProjectQuad(
       const std::array<Credits::ModelVertex, kQuadCorners>& vertices) override {
-    std::array<SVECTOR, kQuadCorners> model{};
-    std::ranges::transform(vertices, model.begin(),
-                           [](const Credits::ModelVertex& vertex) {
-                             return SVECTOR{vertex.x, vertex.y, vertex.z, 0};
-                           });
-    std::array<VS::Core::Gte::Word, kQuadCorners> screen{};
-    VS::Core::Gte::Word depth = 0;
-    VS::Core::Gte::Word flags = 0;
-    auto& [model0, model1, model2, model3] = model;
-    auto& [screen0, screen1, screen2, screen3] = screen;
-    RotTransPers4(&model0, &model1, &model2, &model3, &screen0, &screen1,
-                  &screen2, &screen3, &depth, &flags);
-    std::array<ScreenPoint, kQuadCorners> points{};
-    std::ranges::transform(
-        screen, points.begin(), [](VS::Core::Gte::Word packed) {
-          const auto word = static_cast<std::uint32_t>(packed);
-          return ScreenPoint{static_cast<std::int16_t>(word & kHalfwordMask),
-                             static_cast<std::int16_t>(word >> kHalfwordShift)};
-        });
-    return points;
+    return ripple_.Project(vertices);
   }
 
   void StartEndingMusic(const Audio::XaStreamRequest& music) override {
@@ -689,6 +656,7 @@ class LiveCreditsHost final : public LiveDisplay<Credits::StaffRollHost> {
   Credits::State& state_;
   std::map<std::string, VS::Content::NativeImage, std::less<>> images_;
   std::optional<ClearResults> results_;
+  LiveRippleProjection ripple_;
 };
 
 void LiveCreditsHost::PublishState() {
@@ -759,5 +727,23 @@ std::optional<ClearResults> LiveCommitClearProgress() {
 void LiveDrawRankBackground(int fade_frame) {
   LiveFrameHost host;
   DrawRankBackground(fade_frame, host);
+}
+
+void LiveRippleProjection::Begin(int depth) {
+  view_ = {.rotation = Core::Math::BuildRotationXyz({}),
+           .translation = {0, 0, depth}};
+  projection_ = Render::LiveFrameProjection();
+}
+
+std::array<ScreenPoint, kQuadCorners> LiveRippleProjection::Project(
+    const std::array<Credits::ModelVertex, kQuadCorners>& vertices) const {
+  std::array<ScreenPoint, kQuadCorners> points{};
+  std::ranges::transform(
+      vertices, points.begin(), [this](const Credits::ModelVertex& vertex) {
+        const auto projected = Core::Math::ProjectVertex(
+            view_, projection_, {vertex.x, vertex.y, vertex.z});
+        return ScreenPoint{projected.screen_x, projected.screen_y};
+      });
+  return points;
 }
 }  // namespace VS::Ending

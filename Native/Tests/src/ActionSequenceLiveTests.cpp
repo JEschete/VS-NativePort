@@ -19,12 +19,14 @@
 #include "Battle/Damage.hpp"
 #include "Content/ActorAssetsLive.hpp"
 #include "Content/ModuleData.hpp"
-#include "Core/Gte.hpp"
+#include "Core/Math/Projection.hpp"
 #include "Effects/Runtime.hpp"
 #include "Field/CameraLiveState.hpp"
 #include "Menu/TextBox.hpp"
 #include "Render/Camera.hpp"
 #include "Render/CameraViewLive.hpp"
+#include "Render/FrameProjection.hpp"
+#include "TestSupport/RoomInstances.hpp"
 
 using VS::Battle::ActionState;
 
@@ -34,8 +36,6 @@ struct LiveFixture {
   decltype(VS::Actors::actorRecords) saved_records = VS::Actors::actorRecords;
   decltype(VS::Battle::actors) saved_actors = VS::Battle::actors;
   ActionState* saved_state = VS::Battle::actionState;
-  decltype(VS::Battle::Ai::roomAiState) saved_room =
-      VS::Battle::Ai::roomAiState;
   decltype(VS::Effects::secondaryInstances) saved_trails =
       VS::Effects::secondaryInstances;
   decltype(VS::Menu::sceneNotificationBuffer) saved_notification =
@@ -55,14 +55,14 @@ struct LiveFixture {
   int saved_distance_alias = VS::Battle::settledCameraDistance;
   unsigned saved_phase = VS::Battle::actionFlowMode;
   ActionState state{};
-  VS::Battle::Ai::RoomAiState room{};
+  VS::test_support::ScopedRoomAiState room_owner;
+  VS::Battle::Ai::RoomAiState& room = room_owner.State();
   VS::Actors::ActorRecord record{};
   VS::Battle::Actor actor{};
   LiveFixture() {
     std::ranges::fill(VS::Actors::actorRecords, nullptr);
     std::ranges::fill(VS::Battle::actors, nullptr);
     VS::Battle::actionState = &state;
-    VS::Battle::Ai::roomAiState = &room;
     VS::Effects::secondaryInstances = nullptr;
     VS::Menu::sceneNotificationBuffer = nullptr;
   }
@@ -72,7 +72,6 @@ struct LiveFixture {
     std::ranges::copy(saved_records, std::begin(VS::Actors::actorRecords));
     std::ranges::copy(saved_actors, std::begin(VS::Battle::actors));
     VS::Battle::actionState = saved_state;
-    VS::Battle::Ai::roomAiState = saved_room;
     VS::Effects::secondaryInstances = saved_trails;
     VS::Menu::sceneNotificationBuffer = saved_notification;
     VS::Field::sphericalCamera = saved_camera;
@@ -89,10 +88,12 @@ struct LiveFixture {
   }
 };
 struct ProjectionReset {
+  VS::Core::Math::PerspectiveProjection saved =
+      VS::Render::LiveFrameProjection();
   ProjectionReset() = default;
   ProjectionReset(const ProjectionReset&) = delete;
   ProjectionReset& operator=(const ProjectionReset&) = delete;
-  ~ProjectionReset() { VS::Core::Gte::Reset(); }
+  ~ProjectionReset() { VS::Render::LiveFrameProjection() = saved; }
 };
 
 TEST_CASE("Action sequence bindings retain five original VOID0 module ABIs",

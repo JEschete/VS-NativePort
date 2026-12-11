@@ -48,8 +48,8 @@
 #include "Render/ModelGeometryLive.hpp"
 #include "Render/ModelWorkspace.hpp"
 
-using VS::Core::Gte::MATRIX;
-using VS::Core::Gte::SVECTOR;
+using VS::Core::Math::MATRIX;
+using VS::Core::Math::SVECTOR;
 
 namespace VS::Actors {
 namespace {
@@ -491,7 +491,8 @@ class LiveEventHost final : public AnimationEventHost {
   void FadeAttachedWeapons(const WeaponFade& fade, bool show) override {
     for (VS::Actors::WeaponModel* weapon : weaponModels) {
       if (weapon == nullptr || weapon->bone_count == 0 ||
-          weapon->attachment_bone == 0 || weapon->actor_id != id_) {
+          !weapon->attachment_bone || *weapon->attachment_bone == 0 ||
+          weapon->actor_id != id_) {
         continue;
       }
       if (show) {

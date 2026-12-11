@@ -59,15 +59,4 @@ void QueueSpriteWithTexturePage(SpriteQueue& queue, int brightness_transparency,
 // BATTLE.PRG vs_battle_setSprite (573B8.c:281): no draw-mode change.
 void QueueSprite(SpriteQueue& queue, int brightness_transparency, int xy,
                  int wh);
-
-class FrameViewTarget {
- public:
-  virtual ~FrameViewTarget() = default;
-  virtual void LoadViewRotation() = 0;
-  virtual void LoadViewTranslation() = 0;
-};
-
-// BATTLE.PRG func_800C02A8 (573B8.c:315): the frame's view matrix becomes the
-// GTE rotation and translation.
-void LoadFrameViewMatrix(FrameViewTarget& target);
 }  // namespace VS::Render

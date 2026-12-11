@@ -5,7 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 
-#include "Core/Gte.hpp"
+#include "Core/Math/Records.hpp"
 
 namespace VS::Render {
 // decomp: vs_dithering (src/include/gpu.h:15)
@@ -35,9 +35,9 @@ struct ScreenOffset {
 
 // decomp: vs_Camera (src/include/scratch.h:6-11; was vs_camera_t)
 struct Camera {
-  VS::Core::Gte::VECTOR position;
-  VS::Core::Gte::VECTOR look_at;
-  VS::Core::Gte::VECTOR angles;
+  VS::Core::Math::VECTOR position;
+  VS::Core::Math::VECTOR look_at;
+  VS::Core::Math::VECTOR angles;
   std::int32_t far_clip;
 };
 
@@ -49,7 +49,7 @@ struct FrameScratch {
   void* overlay_ordering_table;
   void* reserved0c;
   std::uint32_t first_person_view_facing;
-  VS::Core::Gte::MATRIX view_matrix;
+  VS::Core::Math::MATRIX view_matrix;
   Camera camera;
 };
 

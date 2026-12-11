@@ -39,8 +39,7 @@ static_assert(sizeof(VS::Battle::Ai::ActionCandidateRecord) ==
 static_assert(offsetof(State, should_flee) == kClearedHeaderBytes);
 static_assert(std::is_same_v<decltype(State::current_candidate),
                              VS::Battle::Ai::ActionCandidateRecord*>);
-static_assert(std::size(VS::Battle::Ai::actorAiStates) ==
-              kCandidateTargetSlots);
+static_assert(kFrameActorSlots == kCandidateTargetSlots);
 
 class LiveExecution final : public LiveFrameWorld<ActionExecutionWorld> {
  public:

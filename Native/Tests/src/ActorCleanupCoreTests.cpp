@@ -15,18 +15,38 @@
 #include <catch2/generators/catch_generators.hpp>
 #include <catch2/generators/catch_generators_range.hpp>
 
+#include "Actors/ActorSpawningLive.hpp"
+#include "Battle/Actor.hpp"
 #include "Battle/Ai/ActorCleanup.hpp"
 #include "Battle/Ai/ActorCleanupLive.hpp"
 #include "Battle/Ai/ActorState.hpp"
+#include "Battle/Ai/ActorStateStore.hpp"
 #include "Battle/Ai/AiState.hpp"
 #include "Battle/Ai/FrameUpdateLive.hpp"
 #include "Battle/Ai/Navigation.hpp"
+#include "Battle/Damage.hpp"
 #include "Legacy/Psx.hpp"
+#include "TestSupport/RoomInstances.hpp"
 
 namespace {
 namespace ai = VS::Battle::Ai;
 using Events = std::vector<std::string>;
 constexpr std::size_t kGridCells = std::size_t{32} * 32;
+
+struct LivePersistenceFixture {
+  decltype(VS::Battle::actors) saved_actors = VS::Battle::actors;
+  VS::Battle::Actor actor{};
+
+  LivePersistenceFixture() {
+    VS::Actors::ResetLiveActorHandles();
+    VS::Battle::actors.fill(nullptr);
+    actor.id = 4;
+  }
+  ~LivePersistenceFixture() {
+    VS::Actors::ResetLiveActorHandles();
+    VS::Battle::actors = saved_actors;
+  }
+};
 
 constexpr std::uint32_t Tile(unsigned x, unsigned contact, unsigned z) {
   return x | (contact << 8) | (z << 16) | (0x99u << 24);
@@ -768,12 +788,12 @@ TEST_CASE("Live reservation release reads the room's tile range bytes",
                                                 {7, 12, true},
                                                 {7, 13, false}}));
   const auto saved_flags = VS::Battle::Ai::tileFlagMap;
-  VS::Battle::Ai::RoomAiState* const saved_room = VS::Battle::Ai::roomAiState;
   std::uint16_t flags[32][32]{};
   for (auto& row : flags) {
     for (std::uint16_t& cell : row) cell = 0xFFFF;
   }
-  VS::Battle::Ai::RoomAiState room{};
+  VS::test_support::ScopedRoomAiState room_owner;
+  auto& room = room_owner.State();
   room.max_tile_x = 10;
   room.max_tile_z = 12;
   room.min_tile_x = 4;
@@ -782,27 +802,30 @@ TEST_CASE("Live reservation release reads the room's tile range bytes",
   state->on_moving_platform = 1;
   state->next_tile.word = static_cast<std::uint32_t>(x | (z << 16));
   VS::Battle::Ai::tileFlagMap = flags;
-  VS::Battle::Ai::roomAiState = &room;
   ai::FrameContext frame;
-  frame.room = ai::CaptureFrameRoomInputs(&room);
+  ai::CaptureFrameRoomBinding(frame, ai::BattleRoomAiRuntime());
   frame.tileFlags = VS::Field::CaptureTerrainCells(flags);
   ai::ReleaseLiveActorAiReservations(frame, state.get());
   VS::Battle::Ai::tileFlagMap = saved_flags;
-  VS::Battle::Ai::roomAiState = saved_room;
   CHECK(flags[z][x] == (released ? 0xFF7F : 0xFFFF));
   CHECK(state->on_moving_platform == 0);
 }
 
-TEST_CASE("Live persistence flags read the AI state table", "[ai][cleanup]") {
-  VS::Battle::Ai::ActorAiState* const saved = VS::Battle::Ai::actorAiStates[4];
-  auto state = std::make_unique<VS::Battle::Ai::ActorAiState>();
+TEST_CASE("Live persistence flags read owned AI without a slot alias",
+          "[ai][cleanup]") {
+  LivePersistenceFixture fixture;
+  const auto identity = VS::Actors::InstallLiveActorInstance(
+      4, &fixture.actor, VS::Actors::ActorShape::kEquipped);
+  REQUIRE(identity != VS::Actors::SpawnedActor::kNone);
+  CHECK(ai::PackLiveActorAiPersistenceFlags(4) == -1);
+  const auto created = ai::LiveActorStateStore().Create(identity);
+  if (!created) throw std::runtime_error(created.error());
+  auto* state = *created;
+  REQUIRE(VS::Actors::BindLiveActorAiState(identity, state));
+  state->actor_id = 4;
   state->temporary_ashley_alliance = 1;
   state->behavior_mode = 0;
   const std::uint32_t relation = 0x37F00080u;
   std::memcpy(&state->relations[0], &relation, sizeof(relation));
-  VS::Battle::Ai::actorAiStates[4] = nullptr;
-  CHECK(ai::PackLiveActorAiPersistenceFlags(4) == -1);
-  VS::Battle::Ai::actorAiStates[4] = state.get();
   CHECK(ai::PackLiveActorAiPersistenceFlags(4) == 0x1FFD);
-  VS::Battle::Ai::actorAiStates[4] = saved;
 }

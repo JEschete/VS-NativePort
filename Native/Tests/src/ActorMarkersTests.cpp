@@ -12,20 +12,23 @@
 
 #include "Actors/ActorRecord.hpp"
 #include "Actors/SkeletonLive.hpp"
+#include "Actors/SkeletonLiveState.hpp"
 #include "Battle/ActorMarkers.hpp"
 #include "Battle/ActorMarkersLive.hpp"
 #include "Battle/Feedback.hpp"
-#include "Core/Gte.hpp"
+#include "Core/Math/MatrixLive.hpp"
+#include "Field/Gimmicks.hpp"
 #include "Input/ControllerLiveState.hpp"
 #include "Legacy/Psx.hpp"
 #include "Render/Display.hpp"
 #include "Render/Frame.hpp"
 #include "Render/Render.hpp"
 #include "Render/UiPrimitives.hpp"
+#include "TestSupport/LiveProjection.hpp"
 
-using VS::Core::Gte::SetGeomOffset;
-using VS::Core::Gte::SetGeomScreen;
-using VS::Core::Gte::SVECTOR;
+using VS::Core::Math::SVECTOR;
+using VS::test_support::SetProjectionDistance;
+using VS::test_support::SetScreenOffset;
 
 using VS::Legacy::nextPrim;
 
@@ -441,13 +444,18 @@ struct LiveMarkerFixture {
   SVECTOR saved_cue = VS::Battle::abilityTimingCuePosition;
   std::array<char, 40> saved_markers{};
   decltype(VS::Input::settings) saved_settings = VS::Input::settings;
+  decltype(VS::Field::gimmickInstances) saved_gimmicks =
+      VS::Field::gimmickInstances;
+  VS::Core::Math::MATRIX saved_bone_camera = VS::Actors::boneMatrixScratch;
   VS::Actors::ActorRecord player{};
   VS::Actors::ActorRecord enemy{};
+  VS::Field::GimmickInstance speaker{};
   std::vector<std::uint32_t> storage =
       std::vector<std::uint32_t>(kLivePrimitiveWords, 0);
   std::array<std::uint32_t, kLiveOrderingWords> ordering{};
 
   LiveMarkerFixture() {
+    VS::Field::gimmickInstances.fill(nullptr);
     std::ranges::copy(VS::Battle::actorMarkers, saved_markers.begin());
     std::ranges::fill(VS::Battle::actorMarkers, char{0});
     VS::Actors::actorRecords[0] = &player;
@@ -455,6 +463,12 @@ struct LiveMarkerFixture {
     player.instance.position.vx = -256;
     player.instance.position.vz = enemy.instance.position.vz = 512;
     player.target_point_height = enemy.target_point_height = 64;
+    VS::Actors::boneMatrixScratch = {{{4096, 0, 0}, {0, 4096, 0}, {0, 0, 4096}},
+                                     {0, 0, 0}};
+    enemy.bone_matrices[0] = VS::Actors::boneMatrixScratch;
+    enemy.bone_matrices[0].t[2] = 512;
+    player.bone_matrices[0] = enemy.bone_matrices[0];
+    player.bone_matrices[0].t[0] = -256;
     ordering.fill(kLiveEnd);
     VS::Render::frameBuf = 0;
     VS::Render::legacyOrderingTables[0] = ordering.data();
@@ -467,13 +481,15 @@ struct LiveMarkerFixture {
     VS::Render::FrameScratchpad().primitive_cursor = storage.data();
     VS::Render::FrameScratchpad().ordering_table =
         ordering.data() + kLiveSceneHead;
-    SetGeomOffset(160, 120);
-    SetGeomScreen(256);
+    SetScreenOffset(160, 120);
+    SetProjectionDistance(256);
     VS::Battle::actorMarkerSides = 0;
     VS::Battle::actorMarkersHidden = 0;
   }
 
   ~LiveMarkerFixture() {
+    VS::Field::gimmickInstances = saved_gimmicks;
+    VS::Actors::boneMatrixScratch = saved_bone_camera;
     std::ranges::copy(saved_markers, std::begin(VS::Battle::actorMarkers));
     VS::Actors::actorRecords[0] = saved_player;
     VS::Actors::actorRecords[2] = saved_enemy;
@@ -486,7 +502,6 @@ struct LiveMarkerFixture {
     VS::Battle::abilityTimingCueFrames = saved_frames;
     VS::Battle::abilityTimingCuePosition = saved_cue;
     VS::Input::settings = saved_settings;
-    VS::Core::Gte::Reset();
   }
   LiveMarkerFixture(const LiveMarkerFixture&) = delete;
   LiveMarkerFixture& operator=(const LiveMarkerFixture&) = delete;
@@ -506,7 +521,56 @@ SVECTOR LiveAnchor(int actor) {
           0);
   return projected;
 }
+
+MarkerScreenPoint ReferenceMarkerPoint(const SVECTOR& point) {
+  const auto projected = VS::test_support::ProjectThrough(
+      VS::Render::FrameScratchpad().view_matrix,
+      VS::Core::Math::PositionOf(point));
+  return b::UnpackMarkerPoint(
+      static_cast<std::uint32_t>(projected.PackedScreen()));
+}
+
+void CheckMarkerDraw(LiveMarkerFixture& fixture, int kind, bool absent,
+                     std::uint32_t expected) {
+  fixture.ordering.fill(kLiveEnd);
+  VS::Render::FrameScratchpad().primitive_cursor = fixture.storage.data();
+  VS::Battle::actorMarkers[2] = static_cast<char>(kind);
+  VS::Battle::LiveDrawActorMarker(2, kind);
+  if (absent) {
+    CHECK(fixture.UsedWords() == 0);
+    if (kind == 8) CHECK(VS::Battle::actorMarkers[2] == 0);
+  } else {
+    REQUIRE(fixture.UsedWords() == (kind == 8 ? 6 : 16));
+    CHECK(fixture.storage[3] == expected);
+  }
+}
 }  // namespace
+
+TEST_CASE("Live actor and talk markers preserve independent projection state",
+          "[actor-markers-live][feedback-explicit-projection]") {
+  LiveMarkerFixture fixture;
+  const int kind = GENERATE(1, 8);
+  const bool absent = GENERATE(false, true);
+  fixture.speaker.object_info.object_id = 1;
+  fixture.speaker.object_info.subtype = 1;
+  VS::Field::gimmickInstances[2] = absent ? nullptr : &fixture.speaker;
+  fixture.enemy.instance.reaction_state = absent ? 1 : 0;
+  auto& view = VS::Render::FrameScratchpad().view_matrix;
+  view = {{{0, 0, 4096}, {0, 4096, 0}, {-4096, 0, 0}}, {0, 20, 2048}};
+  for (const int translation : {-100, 60}) {
+    view.t[0] = translation;
+    SetScreenOffset(160 + translation / 10, 120);
+    const auto projected = ReferenceMarkerPoint({0, -64, 512, 0});
+    const auto expected =
+        kind == 8
+            ? b::PackMarkerPoint({static_cast<std::int16_t>(projected.x - 8),
+                                  static_cast<std::int16_t>(projected.y - 8)})
+            : b::PackMarkerPoint(projected) + 0xFFF0FFFEU;
+    const VS::test_support::FrameViewProbe independent;
+    CheckMarkerDraw(fixture, kind, absent, expected);
+    independent.Check();
+  }
+}
 
 TEST_CASE("Live actor marker links its dot then its frame at the depth slot",
           "[actor-markers-live]") {

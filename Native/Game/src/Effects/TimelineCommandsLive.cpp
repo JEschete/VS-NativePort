@@ -15,8 +15,8 @@
 #include "Battle/ActionOutcomesLive.hpp"
 #include "Battle/ActionResultsLive.hpp"
 #include "Battle/CombatActionLive.hpp"
-#include "Core/Gte.hpp"
 #include "Core/Log.hpp"
+#include "Core/Math/Records.hpp"
 #include "Core/RandomLive.hpp"
 #include "Effects/ActionEffectCallbacksLive.hpp"
 #include "Effects/ActionRequest.hpp"
@@ -35,7 +35,7 @@
 #include "Field/PlatformPlacementLive.hpp"
 #include "Legacy/Psx.hpp"
 
-using VS::Core::Gte::SVECTOR;
+using VS::Core::Math::SVECTOR;
 
 namespace VS::Effects {
 namespace {

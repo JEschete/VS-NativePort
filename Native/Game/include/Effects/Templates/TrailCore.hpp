@@ -164,7 +164,7 @@ class TrailServices {
   // when the effect instance lacks it.
   [[nodiscard]] virtual std::optional<Core::Math::Vec3>
   AttractionTranslation() = 0;
-  // Loads the effect transform's view (true) or the frame's view matrix;
+  // Captures the effect transform's view (true) or the frame's view matrix;
   // false when the effect instance lacks the transform.
   [[nodiscard]] virtual bool BeginProjection(bool effect_view) = 0;
   [[nodiscard]] virtual RingProjection Project(TrailPoint point) = 0;

@@ -3,6 +3,7 @@
 #include <bit>
 #include <cstdint>
 #include <cstring>
+#include <stdexcept>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
@@ -14,6 +15,7 @@
 #include "Battle/Ai/ActionPlanning.hpp"
 #include "Battle/Ai/ActorPerceptionLive.hpp"
 #include "Battle/Ai/ActorState.hpp"
+#include "Battle/Ai/ActorStateStore.hpp"
 #include "Battle/Ai/AiViews.hpp"
 #include "Battle/Ai/DecisionPrimitivesLive.hpp"
 #include "Battle/Ai/FrameUpdateLive.hpp"
@@ -26,13 +28,12 @@
 #include "Core/Random.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Legacy/Psx.hpp"
+#include "TestSupport/RoomInstances.hpp"
 
 using VS::Battle::ActionDefinition;
 
 namespace {
 struct DecisionFixture {
-  decltype(VS::Battle::Ai::roomAiState) saved_room =
-      VS::Battle::Ai::roomAiState;
   ActionDefinition saved_action = VS::Battle::actionDefinitions[42];
   decltype(VS::Battle::actors) saved_actors = VS::Battle::actors;
   std::array<VS::Actors::ActorRecord*, 17> saved_records =
@@ -40,7 +41,8 @@ struct DecisionFixture {
   std::array<VS::Field::GimmickInstance*, 16> saved_gimmicks =
       VS::Field::gimmickInstances;
   VS::Battle::Ai::FrameContext frame{};
-  VS::Battle::Ai::RoomAiState room{};
+  VS::test_support::ScopedRoomAiState room_owner;
+  VS::Battle::Ai::RoomAiState& room = room_owner.State();
   VS::Battle::Ai::ActorAiState state{};
   std::array<VS::Battle::Actor, 3> actors{};
   std::array<VS::Battle::ActorStats, 3> stats{};
@@ -69,7 +71,6 @@ struct DecisionFixture {
     for (std::size_t index = 1; index < actors.size(); ++index) {
       actors[index - 1].next = VS::Actors::LiveActorIdentity(&actors[index]);
     }
-    VS::Battle::Ai::roomAiState = &room;
     state.actor_id = 2;
     state.distances_squared[3] = 25;
     state.relations[3] =
@@ -80,15 +81,16 @@ struct DecisionFixture {
     candidate.weight = 40;
     candidate.threshold = 5;
     candidate.distance_squared = 25;
-    frame.room = VS::Battle::Ai::CaptureFrameRoomInputs(&room);
+    VS::Battle::Ai::CaptureFrameRoomBinding(
+        frame, VS::Battle::Ai::BattleRoomAiRuntime());
     frame.models = VS::Battle::Ai::CaptureLiveFrameModelInputs();
     frame.gimmicks = VS::Battle::Ai::CaptureLiveFrameGimmickInputs();
-    frame.roster = VS::Battle::Ai::CaptureLiveFrameRoster();
+    frame.roster = VS::Battle::Ai::CaptureLiveFrameRoster(
+        frame, VS::Battle::Ai::LiveActorStateStore());
   }
 
   ~DecisionFixture() {
     VS::Actors::ResetLiveActorHandles();
-    VS::Battle::Ai::roomAiState = saved_room;
     VS::Battle::actionDefinitions[42] = saved_action;
     std::copy(saved_actors.begin(), saved_actors.end(),
               VS::Battle::actors.begin());
@@ -96,6 +98,39 @@ struct DecisionFixture {
               VS::Actors::actorRecords.begin());
     std::copy(saved_gimmicks.begin(), saved_gimmicks.end(),
               VS::Field::gimmickInstances.begin());
+  }
+};
+
+struct ReactionDelayFixture {
+  decltype(VS::Battle::actors) saved_actors = VS::Battle::actors;
+  std::array<VS::Battle::Actor, VS::Actors::kSpawnActorSlots> actors{};
+  std::array<VS::Battle::Ai::ActorAiState*, VS::Actors::kSpawnActorSlots>
+      states{};
+
+  ReactionDelayFixture() {
+    VS::Actors::ResetLiveActorHandles();
+    VS::Battle::actors.fill(nullptr);
+    for (std::size_t slot = 0; slot < actors.size(); ++slot) {
+      actors[slot].id = static_cast<std::int16_t>(slot);
+      const auto identity = VS::Actors::InstallLiveActorInstance(
+          slot, &actors[slot], VS::Actors::ActorShape::kEquipped);
+      REQUIRE(identity != VS::Actors::SpawnedActor::kNone);
+      if (slot == 3) continue;
+      const auto created =
+          VS::Battle::Ai::LiveActorStateStore().Create(identity);
+      REQUIRE(created.has_value());
+      if (!created) throw std::runtime_error(created.error());
+      auto& state = **created;
+      state.actor_id = static_cast<std::uint8_t>(slot);
+      state.min_action_delay = static_cast<std::uint8_t>(slot + 1);
+      states[slot] = &state;
+      REQUIRE(VS::Actors::BindLiveActorAiState(identity, &state));
+    }
+  }
+
+  ~ReactionDelayFixture() {
+    VS::Actors::ResetLiveActorHandles();
+    VS::Battle::actors = saved_actors;
   }
 };
 }  // namespace
@@ -124,32 +159,15 @@ TEST_CASE(
 }
 
 TEST_CASE("AI reaction-delay reset updates only existing non-player states",
-          "[ai][decisions]") {
-  const auto saved_states = VS::Battle::Ai::actorAiStates;
-  std::array<VS::Battle::Ai::ActorAiState, 16> states{};
-  std::fill_n(VS::Battle::Ai::actorAiStates.begin(), saved_states.size(),
-              nullptr);
-  for (std::size_t id = 0; id < states.size(); ++id) {
-    states[id].min_action_delay = static_cast<std::uint8_t>(id + 1);
-    VS::Battle::Ai::actorAiStates[id] = &states[id];
-  }
-  VS::Battle::Ai::actorAiStates[3] = nullptr;
-
-  VS::Battle::Ai::ResetActorAiReactionDelay(
-      VS::Battle::Ai::BattleActorReactionDelays(), 0);
-  CHECK(states[0].min_action_delay == 1);
-  for (int id = 1; id < 16; ++id) {
+          "[ai][decisions][ai-owned-reaction-delay][issue-540]") {
+  ReactionDelayFixture fixture;
+  for (std::size_t id = 0; id < fixture.states.size(); ++id) {
     VS::Battle::Ai::ResetActorAiReactionDelay(
-        VS::Battle::Ai::BattleActorReactionDelays(), id);
-    if (id == 3) {
-      CHECK(states[id].min_action_delay == id + 1);
-    } else {
-      CHECK(states[id].min_action_delay == 30);
+        VS::Battle::Ai::BattleActorReactionDelays(), static_cast<int>(id));
+    if (const auto* state = fixture.states[id]) {
+      CHECK(state->min_action_delay == (id == 0 ? 1 : 30));
     }
   }
-
-  std::copy(saved_states.begin(), saved_states.end(),
-            VS::Battle::Ai::actorAiStates.begin());
 }
 
 TEST_CASE("AI condition scoring uses the source's signed-halfword weights",
@@ -180,7 +198,8 @@ TEST_CASE("AI target action flags preserve the special class-two inversion",
   VS::Battle::actionDefinitions[action_id].ai_flags =
       std::bit_cast<VS::Battle::ActionAiFlags>(flags);
   fixture.stats[2].enemy_class = actor_class;
-  fixture.frame.roster = VS::Battle::Ai::CaptureLiveFrameRoster();
+  fixture.frame.roster = VS::Battle::Ai::CaptureLiveFrameRoster(
+      fixture.frame, VS::Battle::Ai::LiveActorStateStore());
   const bool special = action_id == 96 && actor_class == 2;
   const int harmful = special ? ((flags >> 15) ^ 1) : ((flags >> 15) & 1);
   const int beneficial = special ? ((flags >> 14) ^ 1) : ((flags >> 14) & 1);
@@ -301,7 +320,8 @@ TEST_CASE(
     default:
       break;
   }
-  fixture.frame.room = VS::Battle::Ai::CaptureFrameRoomInputs(&fixture.room);
+  VS::Battle::Ai::CaptureFrameRoomBinding(
+      fixture.frame, VS::Battle::Ai::BattleRoomAiRuntime());
   CHECK(VS::Battle::Ai::CanExecuteLiveActionCandidate(
             fixture.frame, &fixture.state, &fixture.candidate) ==
         (condition == 0 || condition == 7));
@@ -315,7 +335,8 @@ TEST_CASE("AI execution uses captured room readiness",
   fixture.room.readiness_level = 4;
   CHECK(VS::Battle::Ai::CanExecuteLiveActionCandidate(
       fixture.frame, &fixture.state, &fixture.candidate));
-  fixture.frame.room = VS::Battle::Ai::CaptureFrameRoomInputs(&fixture.room);
+  VS::Battle::Ai::CaptureFrameRoomBinding(
+      fixture.frame, VS::Battle::Ai::BattleRoomAiRuntime());
   CHECK_FALSE(VS::Battle::Ai::CanExecuteLiveActionCandidate(
       fixture.frame, &fixture.state, &fixture.candidate));
 }
@@ -436,45 +457,42 @@ TEST_CASE(
 
 namespace {
 struct PerceptionFixture : DecisionFixture {
-  decltype(VS::Battle::Ai::actorAiStates) saved_states =
-      VS::Battle::Ai::actorAiStates;
-  VS::Battle::Ai::ActorAiState player{};
+  VS::Battle::Ai::ActorAiState& player = CreateState(actors[0]);
+  VS::Battle::Ai::ActorAiState& perception = CreateState(actors[1]);
   VS::Field::TerrainCells& flags = frame.tileFlags.emplace();
 
   PerceptionFixture() {
-    std::fill_n(VS::Battle::Ai::actorAiStates.begin(), saved_states.size(),
-                nullptr);
+    perception = state;
     std::fill_n(frame.actors, VS::Battle::Ai::kFrameActorSlots, nullptr);
-    frame.actors[0] = VS::Battle::Ai::actorAiStates[0] = &player;
-    frame.actors[2] = VS::Battle::Ai::actorAiStates[2] = &state;
-    REQUIRE(VS::Actors::BindLiveActorAiState(
-        VS::Actors::LiveActorIdentity(&actors[0]), &player));
-    REQUIRE(VS::Actors::BindLiveActorAiState(
-        VS::Actors::LiveActorIdentity(&actors[1]), &state));
+    frame.actors[0] = &player;
+    frame.actors[2] = &perception;
     actors[1].next = VS::Actors::SpawnedActor::kNone;
-    state.model = reinterpret_cast<VS::Battle::Ai::ModelStatePrefix*>(
+    perception.model = reinterpret_cast<VS::Battle::Ai::ModelStatePrefix*>(
         &records[1].instance);
-    state.position = records[1].instance.position = {64, 0, 96, 0};
+    perception.position = records[1].instance.position = {64, 0, 96, 0};
     records[0].instance.position = {64, 0, 32, 0};
     View().near_distance_squared = View().far_distance_squared = 768 * 768;
     View().view_cosine = 3850;
-    state.relations[0].classification = 3;
+    perception.relations[0].classification = 3;
     candidate.target_id = 0;
     candidate.distance_squared = 192 * 192;
   }
 
-  ~PerceptionFixture() {
-    std::copy(saved_states.begin(), saved_states.end(),
-              VS::Battle::Ai::actorAiStates.begin());
+  static VS::Battle::Ai::ActorAiState& CreateState(VS::Battle::Actor& actor) {
+    const auto identity = VS::Actors::LiveActorIdentity(&actor);
+    const auto created = VS::Battle::Ai::LiveActorStateStore().Create(identity);
+    if (!created) throw std::runtime_error(created.error());
+    REQUIRE(VS::Actors::BindLiveActorAiState(identity, *created));
+    return **created;
   }
 
   VS::Battle::Ai::PerceptionView& View() {
-    return *reinterpret_cast<VS::Battle::Ai::PerceptionView*>(&state);
+    return *reinterpret_cast<VS::Battle::Ai::PerceptionView*>(&perception);
   }
 
   VS::Battle::Ai::TargetRelationWord Relation() const {
     return std::bit_cast<VS::Battle::Ai::TargetRelationWord>(
-        state.relations[0]);
+        perception.relations[0]);
   }
 
   void Update() {
@@ -482,7 +500,7 @@ struct PerceptionFixture : DecisionFixture {
   }
 
   int CanExecute() {
-    return VS::Battle::Ai::CanExecuteLiveActionCandidate(frame, &state,
+    return VS::Battle::Ai::CanExecuteLiveActionCandidate(frame, &perception,
                                                          &candidate);
   }
 };
@@ -495,7 +513,7 @@ TEST_CASE("AI perception connects the original narrow FOV to execution",
   fixture.records[1].instance.facing = static_cast<int16_t>(heading);
   fixture.Update();
   const bool in_view = heading <= 227;
-  CHECK(fixture.state.distances_squared[0] == 64 * 64);
+  CHECK(fixture.perception.distances_squared[0] == 64 * 64);
   CHECK(fixture.Relation().bits.in_view == in_view);
   CHECK(fixture.Relation().bits.active == in_view);
   CHECK(fixture.Relation().bits.visible == 1);
@@ -511,7 +529,7 @@ TEST_CASE("AI marked tiles and awareness timers retain original readiness",
   fixture.flags[0][0] = marked ? 0x2000 : 0;
   auto relation = fixture.Relation();
   relation.bits.timer = 1;
-  fixture.state.relations[0] =
+  fixture.perception.relations[0] =
       std::bit_cast<VS::Battle::Ai::RelationWord>(relation);
   fixture.Update();
   CHECK((std::array<int, 5>{

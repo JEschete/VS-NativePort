@@ -30,7 +30,7 @@
 #include "TestSupport/EndingResultsRoot.hpp"
 #include "TestSupport/FieldLocationsRoot.hpp"
 
-using VS::Core::Gte::CVECTOR;
+using VS::Core::Math::CVECTOR;
 
 using VS::Legacy::ClearOTagR;
 

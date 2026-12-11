@@ -18,7 +18,7 @@
 #include "Actors/Movement.hpp"
 #include "Core/Diagnostics.hpp"
 
-using VS::Core::Gte::SVECTOR;
+using VS::Core::Math::SVECTOR;
 
 namespace VS::Actors {
 namespace {

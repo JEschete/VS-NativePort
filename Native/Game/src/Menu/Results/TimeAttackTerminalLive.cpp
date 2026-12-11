@@ -31,7 +31,7 @@
 #include "State/SceneTimerLive.hpp"
 #include "State/StateFlags.hpp"
 
-using VS::Core::Gte::CVECTOR;
+using VS::Core::Math::CVECTOR;
 
 namespace VS::Menu::Results {
 namespace {

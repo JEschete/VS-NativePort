@@ -26,8 +26,7 @@ class ActorActionPlanHost {
   virtual void ResetFallbackCache() = 0;
   virtual bool ClearConfiguredExclusions() = 0;
   virtual std::uint8_t ActorId() const = 0;
-  virtual bool SnapshotStats() = 0;
-  virtual void RestoreStats() noexcept = 0;
+  virtual bool ValidateActors() = 0;
   virtual void ResetReadiness() noexcept = 0;
   virtual std::optional<ActionPlanTiming> Timing() const = 0;
   virtual void AdvanceSimulation(int step) = 0;

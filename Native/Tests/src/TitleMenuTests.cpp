@@ -18,6 +18,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include "Boot/SessionLive.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/ModuleData.hpp"
 #include "Content/NativeImage.hpp"
@@ -39,7 +40,6 @@
 #include "Title/TitleArt.hpp"
 #include "Title/TitleMenu.hpp"
 #include "Title/TitleMenuLive.hpp"
-#include "Title/TitleMenuLiveState.hpp"
 
 using VS::Legacy::DISPENV;
 using VS::Legacy::DRAWENV;
@@ -677,7 +677,7 @@ class LiveHostGuard {
   LiveHostGuard& operator=(LiveHostGuard&&) = delete;
   ~LiveHostGuard() {
     VS::Input::settings = settings_;
-    VS::Title::titleScreenVisitCount = visits_;
+    VS::Boot::LiveSessionState().title_visits = visits_;
     std::ranges::copy(draw_, std::begin(VS::Render::legacyDrawEnvironments));
     std::ranges::copy(display_,
                       std::begin(VS::Render::legacyDisplayEnvironments));
@@ -685,7 +685,7 @@ class LiveHostGuard {
 
  private:
   VS::Input::Settings settings_ = VS::Input::settings;
-  int visits_ = VS::Title::titleScreenVisitCount;
+  int visits_ = VS::Boot::LiveSessionState().title_visits;
   std::array<DRAWENV, 2> draw_{};
   std::array<DISPENV, 2> display_{};
 };
@@ -1887,7 +1887,7 @@ TEST_CASE("Title live host binds settings and visits", "[title][title-menu]") {
   CHECK(host.Settings() == DeviceSettings{.sound_output = SoundOutput::kMono,
                                           .vibration = Vibration::kOff});
   host.SetVisitCount(5);
-  CHECK(VS::Title::titleScreenVisitCount == 5);
+  CHECK(VS::Boot::LiveSessionState().title_visits == 5);
   CHECK(host.VisitCount() == 5);
 }
 

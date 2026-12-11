@@ -20,7 +20,9 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
+#include "Actors/Spawning.hpp"
 #include "Audio/SoundEffectBank.hpp"
+#include "Battle/Encounter.hpp"
 #include "Content/ActionCatalog.hpp"
 #include "Content/CatalogTable.hpp"
 #include "Content/ConversionManifest.hpp"
@@ -744,6 +746,285 @@ TEST_CASE("A trap names its action by id and depends on the action table",
   CHECK_THAT(ErrorOf(content::LoadConvertedRoom(store, kRoomId)),
              ContainsSubstring("action.move-ab is action 1, not one of the "
                                "trap actions 6 to 21"));
+}
+
+TEST_CASE("Room action snapshots notice same-size same-timestamp edits",
+          "[content-tables][mpd][room][room-action-cache]") {
+  const ModelRoot root(TrapSources());
+  ConvertAll(root);
+  content::DataStore::ScopedOverride restore;
+  const auto& store = OpenStore(root);
+  auto original = Required(content::RoomRecordsReader::Open(store));
+  REQUIRE(original.Load(kRoomId).has_value());
+  const auto path = root.Root() / content::kActionsPath;
+  const auto written = fs::last_write_time(path);
+  std::string text = ReadTestFile(path);
+  const auto at = text.find("action.rend");
+  if (at == std::string::npos) FAIL("missing fixture trap action");
+  text.replace(at, std::string_view("action.rend").size(), "action.bend");
+  VS::test_support::WriteTestFile(root.Root(), content::kActionsPath, text);
+  fs::last_write_time(path, written);
+  auto changed = Required(content::RoomRecordsReader::Open(store));
+  const auto refused = changed.Load(kRoomId);
+  CHECK_FALSE(refused.has_value());
+  if (!refused) {
+    CHECK_THAT(refused.error(), ContainsSubstring("action.rend"));
+  }
+  CHECK_THAT(ErrorOf(content::LoadConvertedRoom(store, kRoomId)),
+             ContainsSubstring("action.rend"));
+  CHECK(original.Load(kRoomId).has_value());
+}
+
+TEST_CASE("Room action snapshots refuse invalid reloads and recover",
+          "[content-tables][mpd][room][room-action-cache]") {
+  const ModelRoot root(TrapSources());
+  ConvertAll(root);
+  content::DataStore::ScopedOverride restore;
+  const auto& store = OpenStore(root);
+  auto original = Required(content::RoomRecordsReader::Open(store));
+  const auto path = root.Root() / content::kActionsPath;
+  const auto written = fs::last_write_time(path);
+  const std::string text = ReadTestFile(path);
+  SECTION("Malformed same-size same-timestamp table") {
+    std::string edited = text;
+    edited.at(0) = '?';
+    VS::test_support::WriteTestFile(root.Root(), content::kActionsPath, edited);
+    fs::last_write_time(path, written);
+    CHECK_FALSE(content::RoomRecordsReader::Open(store).has_value());
+  }
+  SECTION("Missing table cannot resolve a trap") {
+    fs::remove(path);
+    auto empty = Required(content::RoomRecordsReader::Open(store));
+    CHECK_FALSE(empty.Load(kRoomId).has_value());
+  }
+  VS::test_support::WriteTestFile(root.Root(), content::kActionsPath, text);
+  fs::last_write_time(path, written);
+  auto recovered = Required(content::RoomRecordsReader::Open(store));
+  CHECK(recovered.Load(kRoomId).has_value());
+  CHECK(original.Load(kRoomId).has_value());
+}
+
+TEST_CASE("Captured room inputs are immutable and fingerprint current bytes",
+          "[content-tables][mpd][room][room-input-snapshot]") {
+  const ModelRoot root(TrapSources());
+  ConvertAll(root);
+  content::DataStore::ScopedOverride restore;
+  const auto& store = OpenStore(root);
+  auto original = Required(content::RoomRecordsReader::Open(store));
+  const auto first = Required(original.Capture());
+  REQUIRE(original.Load(kRoomId).has_value());
+  auto same = Required(content::RoomRecordsReader::Open(store));
+  CHECK(Required(same.Capture()) == first);
+  std::string name;
+  SECTION("Room JSON") { name = "room.json"; }
+  SECTION("Collision image") { name = "collision.floor.png"; }
+  const std::string relative = std::string(kRoomDirectory) + "/" + name;
+  const auto path = root.Root() / relative;
+  const auto written = fs::last_write_time(path);
+  std::string text = ReadTestFile(path);
+  text.at(0) = '?';
+  VS::test_support::WriteTestFile(root.Root(), relative, text);
+  fs::last_write_time(path, written);
+  auto changed = Required(content::RoomRecordsReader::Open(store));
+  CHECK(Required(changed.Capture()) != first);
+  CHECK_FALSE(changed.Load(kRoomId).has_value());
+  CHECK(original.Load(kRoomId).has_value());
+}
+
+TEST_CASE("Captured room identity includes its effective action references",
+          "[content-tables][mpd][room][room-input-snapshot]") {
+  const ModelRoot root(TrapSources());
+  ConvertAll(root);
+  content::DataStore::ScopedOverride restore;
+  const auto& store = OpenStore(root);
+  auto original = Required(content::RoomRecordsReader::Open(store));
+  const auto first = Required(original.Capture());
+  const auto path = root.Root() / content::kActionsPath;
+  const auto written = fs::last_write_time(path);
+  std::string text = ReadTestFile(path);
+  const auto at = text.find("action.rend");
+  if (at == std::string::npos) FAIL("missing fixture trap action");
+  text.replace(at, std::string_view("action.rend").size(), "action.bend");
+  VS::test_support::WriteTestFile(root.Root(), content::kActionsPath, text);
+  fs::last_write_time(path, written);
+  auto changed = Required(content::RoomRecordsReader::Open(store));
+  CHECK(Required(changed.Capture()) != first);
+  CHECK_FALSE(changed.Load(kRoomId).has_value());
+  CHECK(original.Load(kRoomId).has_value());
+}
+
+TEST_CASE("A missing captured room does not reuse previous contents",
+          "[content-tables][mpd][room][room-input-snapshot]") {
+  const ModelRoot root(Sources(SampleZone()));
+  ConvertAll(root);
+  content::DataStore::ScopedOverride restore;
+  const auto& store = OpenStore(root);
+  auto original = Required(content::RoomRecordsReader::Open(store));
+  const auto first = Required(original.Capture());
+  fs::remove(root.Root() / kRoomDirectory / content::kRoomFile);
+  auto changed = Required(content::RoomRecordsReader::Open(store));
+  CHECK(Required(changed.Capture()) != first);
+  CHECK_FALSE(changed.Load(kRoomId).has_value());
+  CHECK(original.Load(kRoomId).has_value());
+}
+
+namespace {
+void CheckEncounterInputEdit(const ModelRoot& root, std::string_view relative,
+                             const std::optional<std::string>& edited) {
+  const auto first = Required(VS::Game::ReadEncounterCatalog(true));
+  CHECK(first.at(0).rooms.at(0).unavailable_reason.empty());
+  CHECK(Required(VS::Game::ReadEncounterCatalog(true)) == first);
+  const auto path = root.Root() / relative;
+  const auto written = fs::last_write_time(path);
+  const auto original = ReadTestFile(path);
+  if (edited) {
+    VS::test_support::WriteTestFile(root.Root(), relative, *edited);
+    fs::last_write_time(path, written);
+  } else {
+    fs::remove(path);
+  }
+  const auto changed = Required(VS::Game::ReadEncounterCatalog(true));
+  CHECK_FALSE(changed.at(0).rooms.at(0).unavailable_reason.empty());
+  CHECK(changed != first);
+  VS::test_support::WriteTestFile(root.Root(), relative, original);
+  fs::last_write_time(path, written);
+  CHECK(Required(VS::Game::ReadEncounterCatalog(true)) == first);
+}
+}  // namespace
+
+TEST_CASE("Warm encounter catalogs refuse changed native inputs and recover",
+          "[combat-lab][encounter-cache]") {
+  const ModelRoot root(TrapSources());
+  ConvertAll(root);
+  content::DataStore::ScopedOverride restore;
+  OpenStore(root);
+  std::string relative;
+  bool action = false;
+  bool missing = false;
+  SECTION("Room JSON") {
+    relative = std::string(kRoomDirectory) + "/room.json";
+  }
+  SECTION("Collision PNG") {
+    relative = std::string(kRoomDirectory) + "/collision.floor.png";
+  }
+  SECTION("Effective action references") {
+    relative = content::kActionsPath;
+    action = true;
+  }
+  SECTION("Missing room") {
+    relative = std::string(kRoomDirectory) + "/room.json";
+    missing = true;
+  }
+  std::string edited = ReadTestFile(root.Root() / relative);
+  if (action) {
+    edited =
+        VS::test_support::ReplacedOnce(edited, "action.rend", "action.bend");
+  } else {
+    edited.at(0) = '?';
+  }
+  if (missing) {
+    CheckEncounterInputEdit(root, relative, std::nullopt);
+  } else {
+    CheckEncounterInputEdit(root, relative, edited);
+  }
+}
+
+TEST_CASE("Encounter catalogs refresh changed ZND bytes without MPD payloads",
+          "[combat-lab][encounter-cache]") {
+  const ModelRoot root(TrapSources());
+  ConvertAll(root);
+  content::DataStore::ScopedOverride restore;
+  OpenStore(root);
+  const auto first = Required(VS::Game::ReadEncounterCatalog(true));
+  const auto path = root.Root() / "disc/MAP/ZONE001.ZND";
+  const auto written = fs::last_write_time(path);
+  auto zone = Required(content::DecodeZndFile(ReadModel(path)));
+  zone.music_id = 9;
+  Write(root, "disc/MAP/ZONE001.ZND", Required(content::EncodeZndFile(zone)));
+  fs::last_write_time(path, written);
+  fs::remove(root.Root() / "disc/MAP/MAP001.MPD");
+  const auto changed = Required(VS::Game::ReadEncounterCatalog(true));
+  CHECK(changed.at(0).music == 9);
+  CHECK(changed.at(0).rooms == first.at(0).rooms);
+  CHECK(Required(VS::Game::ReadEncounterCatalog(true)) == changed);
+}
+
+TEST_CASE(
+    "Encounter catalogs rebuild damaged caches and tolerate write failures",
+    "[combat-lab][encounter-cache]") {
+  const ModelRoot root(TrapSources());
+  ConvertAll(root);
+  content::DataStore::ScopedOverride restore;
+  OpenStore(root);
+  const auto first = Required(VS::Game::ReadEncounterCatalog(true));
+  const auto path = root.Root() / ".cache/encounter-catalog.bin";
+  SECTION("Damaged payload") {
+    auto bytes = ReadTestFile(path);
+    bytes.back() ^= 1;
+    VS::test_support::WriteTestFile(root.Root(), ".cache/encounter-catalog.bin",
+                                    bytes);
+    CHECK(Required(VS::Game::ReadEncounterCatalog(true)) == first);
+    CHECK(ReadTestFile(path) != bytes);
+  }
+  SECTION("Cache path is not writable as a file") {
+    fs::remove(path);
+    fs::create_directory(path);
+    CHECK(Required(VS::Game::ReadEncounterCatalog(true)) == first);
+    fs::remove(path);
+  }
+  CHECK(Required(VS::Game::ReadEncounterCatalog(true)) == first);
+}
+
+TEST_CASE("Failed zones do not replace a complete encounter cache",
+          "[combat-lab][encounter-cache]") {
+  auto sources = TrapSources();
+  sources.push_back({.path = "MAP/ZONE002.ZND",
+                     .bytes = Required(content::EncodeZndFile({}))});
+  const ModelRoot root(sources);
+  ConvertAll(root);
+  content::DataStore::ScopedOverride restore;
+  OpenStore(root);
+  const auto first = Required(VS::Game::ReadEncounterCatalog(true));
+  REQUIRE(first.size() == 2);
+  const auto cache = root.Root() / ".cache/encounter-catalog.bin";
+  const auto before = ReadTestFile(cache);
+  const auto zone = root.Root() / "disc/MAP/ZONE002.ZND";
+  const auto original = ReadTestFile(zone);
+  SECTION("Missing source") { fs::remove(zone); }
+  SECTION("Invalid source sections") {
+    std::string broken = original;
+    broken.at(4) = '\x7f';
+    VS::test_support::WriteTestFile(root.Root(), "disc/MAP/ZONE002.ZND",
+                                    broken);
+  }
+  CHECK(Required(VS::Game::ReadEncounterCatalog(false)).size() == 1);
+  CHECK_FALSE(VS::Game::ReadEncounterCatalog(true).has_value());
+  CHECK(ReadTestFile(cache) == before);
+  VS::test_support::WriteTestFile(root.Root(), "disc/MAP/ZONE002.ZND",
+                                  original);
+  CHECK(Required(VS::Game::ReadEncounterCatalog(true)) == first);
+}
+
+TEST_CASE("Encounter cache identity follows runtime secondary-body policy",
+          "[combat-lab][encounter-cache]") {
+  struct PolicyScope {
+    decltype(VS::Actors::usesSecondaryBodyModel) saved =
+        VS::Actors::usesSecondaryBodyModel;
+    ~PolicyScope() { VS::Actors::usesSecondaryBodyModel = saved; }
+  } policy;
+  const ModelRoot root(TrapSources());
+  ConvertAll(root);
+  content::DataStore::ScopedOverride restore;
+  OpenStore(root);
+  const auto first = Required(VS::Game::ReadEncounterCatalog(true));
+  const auto path = root.Root() / ".cache/encounter-catalog.bin";
+  const auto original = ReadTestFile(path);
+  VS::Actors::usesSecondaryBodyModel.at(0) ^= 1;
+  CHECK(Required(VS::Game::ReadEncounterCatalog(true)) == first);
+  CHECK(ReadTestFile(path) != original);
+  VS::Actors::usesSecondaryBodyModel = policy.saved;
+  CHECK(Required(VS::Game::ReadEncounterCatalog(true)) == first);
+  CHECK(ReadTestFile(path) == original);
 }
 
 TEST_CASE("Converted room loads refuse missing or mismatched room files",

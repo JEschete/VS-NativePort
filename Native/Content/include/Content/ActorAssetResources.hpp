@@ -106,7 +106,7 @@ class WeaponModelResource final {
     definition_.geometry = AssetAddress::kNone;
     definition_.actor_id = 0;
     definition_.attachment_slot = 0;
-    definition_.attachment_bone = 0;
+    definition_.attachment_bone.reset();
   }
 
   WeaponModelResource(WeaponAssetRecord definition,

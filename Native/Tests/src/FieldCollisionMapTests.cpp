@@ -35,8 +35,8 @@
 #include "TestSupport/FieldLocationsRoot.hpp"
 #include "TestSupport/RoomInstances.hpp"
 
-using VS::Core::Gte::MATRIX;
-using VS::Core::Gte::SVECTOR;
+using VS::Core::Math::MATRIX;
+using VS::Core::Math::SVECTOR;
 
 using VS::Battle::ActionDefinition;
 
@@ -873,28 +873,30 @@ TEST_CASE("The live map binding marks visits while counting completion",
 
 TEST_CASE("The live trap binding reads the struck actor's limb",
           "[field-collision-map][field]") {
+  VS::Battle::ResolutionContext resolution{};
   LiveTrap trap;
-  CHECK(VS::Field::CalculateLiveTrapPanelDamage(&trap.action, nullptr,
-                                                &trap.struck, 1, 0) == 119);
+  CHECK(VS::Field::CalculateLiveTrapPanelDamage(
+            &trap.action, nullptr, &trap.struck, 1, 0, resolution) == 119);
   CHECK(VS::Field::CalculateLiveHealingPanelRecovery(
-            &trap.action, nullptr, &trap.struck, 1, 0) == 120);
+            &trap.action, nullptr, &trap.struck, 1, 0, resolution) == 120);
 }
 
 TEST_CASE("The live trap binding refuses actions, hits, limbs and actors",
           "[field-collision-map][field]") {
+  VS::Battle::ResolutionContext resolution{};
   LiveTrap trap;
   // Defined refusals: no action, a third hit, a limb past six, an empty slot.
   CHECK(VS::Field::CalculateLiveTrapPanelDamage(nullptr, nullptr, &trap.struck,
-                                                1, 0) == 0);
-  CHECK(VS::Field::CalculateLiveTrapPanelDamage(&trap.action, nullptr,
-                                                &trap.struck, 2, 0) == 0);
+                                                1, 0, resolution) == 0);
+  CHECK(VS::Field::CalculateLiveTrapPanelDamage(
+            &trap.action, nullptr, &trap.struck, 2, 0, resolution) == 0);
   trap.struck.target.target_limb = 6;
-  CHECK(VS::Field::CalculateLiveTrapPanelDamage(&trap.action, nullptr,
-                                                &trap.struck, 1, 0) == 0);
+  CHECK(VS::Field::CalculateLiveTrapPanelDamage(
+            &trap.action, nullptr, &trap.struck, 1, 0, resolution) == 0);
   trap.struck.target.target_limb = 1;
   trap.struck.target.target_actor = 3;
-  CHECK(VS::Field::CalculateLiveHealingPanelRecovery(&trap.action, nullptr,
-                                                     &trap.struck, 1, 0) == 0);
+  CHECK(VS::Field::CalculateLiveHealingPanelRecovery(
+            &trap.action, nullptr, &trap.struck, 1, 0, resolution) == 0);
 }
 
 TEST_CASE("Row 23 module entries keep only the trap stat calculators",

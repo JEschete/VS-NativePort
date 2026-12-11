@@ -11,10 +11,11 @@
 #include <type_traits>
 #include <utility>
 
-#include "Core/Gte.hpp"
 #include "Core/Log.hpp"
 #include "Core/Math/InterpolationLive.hpp"
 #include "Core/Math/MatrixLive.hpp"
+#include "Core/Math/Projection.hpp"
+#include "Core/Math/Records.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Core/RandomLive.hpp"
@@ -49,16 +50,15 @@
 #include "Legacy/Psx.hpp"
 #include "Render/Camera.hpp"
 #include "Render/Frame.hpp"
+#include "Render/FrameProjection.hpp"
 #include "Render/LegacyPackets.hpp"
 #include "Render/Render.hpp"
 #include "Render/SpritesLive.hpp"
 #include "Render/UiPacketsLive.hpp"
 #include "Render/UiPrimitives.hpp"
 
-using VS::Core::Gte::MATRIX;
-using VS::Core::Gte::SetRotMatrix;
-using VS::Core::Gte::SetTransMatrix;
-using VS::Core::Gte::SVECTOR;
+using VS::Core::Math::MATRIX;
+using VS::Core::Math::SVECTOR;
 
 using VS::Legacy::GpuHandle;
 
@@ -289,20 +289,18 @@ class LiveParticleHost final : public ParticleSetHost {
   }
 
   void BeginProjection(bool effect_view) override {
-    if (!effect_view) {
-      Render::LoadLiveFrameViewMatrix();
-      return;
-    }
     const MATRIX& view =
-        instance_->transforms[definition_->transform_index].view;
-    SetRotMatrix(&view);
-    SetTransMatrix(&view);
+        effect_view ? instance_->transforms[definition_->transform_index].view
+                    : Render::FrameScratchpad().view_matrix;
+    transform_ = math::TransformOf(view);
+    projection_ = VS::Render::LiveFrameProjection();
   }
 
   [[nodiscard]] ParticleProjection Project(ParticlePoint point) override {
-    const RingProjection projected =
-        ProjectPoint({.x = point.x, .y = point.y, .z = point.z});
-    return {.screen = projected.screen, .depth = projected.depth};
+    const auto projected = math::ProjectVertex(transform_, projection_,
+                                               {point.x, point.y, point.z});
+    return {.screen = static_cast<std::uint32_t>(projected.PackedScreen()),
+            .depth = projected.QuarterDepth()};
   }
 
   [[nodiscard]] std::optional<ParticleTexture> AdvanceTexture() override;
@@ -325,6 +323,8 @@ class LiveParticleHost final : public ParticleSetHost {
   LiveRendererSlot& slot_;
   const LiveParticleDefinition* definition_ = nullptr;
   LiveEffectInstance* instance_ = nullptr;
+  math::Transform3 transform_{};
+  math::PerspectiveProjection projection_{};
 };
 
 std::optional<ParticleSetDefinition> LiveParticleHost::Definition(

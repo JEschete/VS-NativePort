@@ -22,8 +22,8 @@
 #include "Content/ModuleData.hpp"
 #include "Render/ModelGeometryLive.hpp"
 
-using VS::Core::Gte::MATRIX;
-using VS::Core::Gte::SVECTOR;
+using VS::Core::Math::MATRIX;
+using VS::Core::Math::SVECTOR;
 
 using VS::Battle::ActionState;
 

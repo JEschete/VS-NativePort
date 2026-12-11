@@ -199,7 +199,7 @@ class LiveSurfaceHost final : public SurfaceRecordHost<Record> {
     services_.BeginProjection(effect_view);
   }
   [[nodiscard]] RingProjection Project(RingPoint point) override {
-    return ProjectPoint(point);
+    return services_.Project(point);
   }
   [[nodiscard]] std::optional<RingTexture> AdvanceTexture() override {
     if constexpr (AnimatedRecord<Live>) {

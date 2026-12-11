@@ -6,15 +6,26 @@
 #include <functional>
 #include <optional>
 #include <span>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
+#include "Boot/SessionLive.hpp"
 #include "Content/CdDrive.hpp"
 #include "Content/CdDriveLive.hpp"
+#include "Content/DiscImage.hpp"
+#include "Content/DiscLayout.hpp"
 #include "Content/DiscQueue.hpp"
+#include "Content/DiscReadLease.hpp"
 #include "Content/DiscReaderLive.hpp"
+#include "Content/ModuleData.hpp"
+#include "Content/OverlayWorkspaceLive.hpp"
+#include "Core/Memory/HeapLive.hpp"
+#include "Effects/EffectResourcesLive.hpp"
+#include "Platform/GameFiber.hpp"
 #include "State/PlayTime.hpp"
 
 namespace {
@@ -1092,6 +1103,547 @@ TEST_CASE("Live fallback records distinguish failure from completion",
   REQUIRE(completed != nullptr);
   CHECK(completed->state == VS::Content::DiscRequestState::kLoaded);
   Content::ReleaseLiveDiscRequest(completed);
+}
+
+namespace {
+Content::DiscQueueSlot* QueueImage(Content::DiscImage& image, int bytes) {
+  auto* request = image.Allocate({.sector = 0, .bytes = bytes});
+  REQUIRE(request != nullptr);
+  REQUIRE(image.Enqueue(request));
+  return request;
+}
+
+void CompleteImage(Content::DiscImage& image, int bytes, std::byte value) {
+  auto* request = QueueImage(image, bytes);
+  REQUIRE(image.Bytes().size() == static_cast<std::size_t>(bytes));
+  std::fill_n(static_cast<std::byte*>(request->destination), bytes, value);
+  request->state = DiscRequestState::kLoaded;
+  --Content::discRequestCounts.waiting;
+  REQUIRE(image.Loaded(request));
+  REQUIRE(image.ReleaseRead(request));
+}
+
+void ArmImageWrite(Content::DiscQueueSlot& request) {
+  REQUIRE(Content::BeginLiveDiscRead(
+      request.file.lba, static_cast<std::uint32_t>(request.file.size),
+      request.destination));
+  request.state = DiscRequestState::kReading;
+  --Content::discRequestCounts.waiting;
+  ++Content::discRequestCounts.reading;
+}
+
+void CheckForeignImageRequest(const Content::DiscQueueSlot& request,
+                              std::uint64_t generation,
+                              const void* destination) {
+  CHECK(request.state == DiscRequestState::kEnqueued);
+  CHECK(request.destination == destination);
+  CHECK(Content::LiveDiscRequestGeneration(&request) == generation);
+  CHECK(Content::discRequestCounts.waiting == 1);
+  CHECK(Content::discRequestCounts.reading == 0);
+  CHECK(Content::LiveDiscState() == DiscDriveState::kIdle);
+  CHECK(Content::discDriveState.destination == nullptr);
+}
+
+std::array<std::uint64_t, Content::kDiscRequestCapacity>
+ReserveImageForeignRequests() {
+  std::array<std::uint64_t, Content::kDiscRequestCapacity> generations{};
+  const Content::DiscFile file{.lba = 0, .size = 8};
+  for (auto& generation : generations) {
+    auto* request = Content::AllocateLiveDiscRequest(&file);
+    REQUIRE(request != nullptr);
+    generation = Content::LiveDiscRequestGeneration(request);
+  }
+  return generations;
+}
+
+void ReleaseImageForeignRequests(std::span<const std::uint64_t> generations) {
+  for (std::size_t index = 0; index < generations.size(); ++index) {
+    auto* request = &Content::discRequestSlots[index];
+    CHECK(request->state == DiscRequestState::kAllocated);
+    CHECK(Content::LiveDiscRequestGeneration(request) == generations[index]);
+    Content::ReleaseLiveDiscRequest(request);
+  }
+}
+
+Content::DiscQueueSlot* CurrentModuleImage(Content::disc::FileExtent file) {
+  const auto found = std::ranges::find_if(
+      Content::discRequestSlots, [](const Content::DiscQueueSlot& request) {
+        return request.state != DiscRequestState::kFree;
+      });
+  REQUIRE(found != Content::discRequestSlots.end());
+  CHECK(found->file.lba == file.lba);
+  CHECK(found->file.size == file.size);
+  REQUIRE(found->destination != nullptr);
+  return &*found;
+}
+
+void CompleteModuleImage(Content::DiscQueueSlot& request) {
+  Content::CancelLiveDiscRequest(&request);
+  request.state = DiscRequestState::kLoaded;
+}
+
+Content::DiscQueueSlot* BeginModuleImage(VS::Platform::GameFiber& fiber,
+                                         bool initialization) {
+  REQUIRE(fiber.Resume());
+  auto* request =
+      CurrentModuleImage(Content::disc::Locate("BATTLE/BATTLE.PRG"));
+  if (initialization) {
+    CompleteModuleImage(*request);
+    REQUIRE(fiber.Resume());
+    request = CurrentModuleImage(Content::disc::Locate("BATTLE/INITBTL.PRG"));
+  }
+  return request;
+}
+
+void CheckCancelledModuleImage(const Content::DiscQueueSlot& request,
+                               bool reading) {
+  CHECK(Content::discRequestCounts.waiting == 0);
+  CHECK(Content::discRequestCounts.reading == 0);
+  CHECK(Content::LiveDiscRequestGeneration(&request) == 0);
+  if (reading) {
+    CHECK(Content::LiveDiscState() == DiscDriveState::kIdle);
+    CHECK(Content::discDriveState.destination == nullptr);
+  }
+}
+
+struct LiveEffectImageFixture {
+  LiveDiscQueueFixture disc;
+  VS::Effects::EffectResourceState saved =
+      VS::Effects::LoadLiveEffectResourceState();
+  char owner = Content::overlayWorkspaceOwner;
+
+  LiveEffectImageFixture() {
+    REQUIRE(saved.read == VS::Effects::DiscReadId::kNone);
+    REQUIRE(saved.package_buffer.id == VS::Effects::EffectBufferId::kNone);
+    REQUIRE(saved.texture_buffer.id == VS::Effects::EffectBufferId::kNone);
+    REQUIRE(saved.purge_buffer.id == VS::Effects::EffectBufferId::kNone);
+    VS::Effects::StoreLiveEffectResourceState({});
+    Content::overlayWorkspaceOwner = 0;
+  }
+  ~LiveEffectImageFixture() {
+    VS::Effects::LiveAbandonEffectResourceLoads();
+    if (Content::discDriveState.destination != nullptr) {
+      Content::CancelLiveDiscRead(Content::discDriveState.destination);
+    }
+    VS::Effects::StoreLiveEffectResourceState(saved);
+    Content::overlayWorkspaceOwner = owner;
+  }
+};
+
+Content::DiscQueueSlot* BeginPurgeImage() {
+  REQUIRE(VS::Effects::LiveLoadEffectPurgeOverlay() ==
+          VS::Effects::LoadProgress::kPending);
+  return CurrentModuleImage(Content::disc::Locate("EFFECT/EFFPURGE.BIN"));
+}
+
+Content::DiscQueueSlot* CurrentEffectImage() {
+  const auto token =
+      std::to_underlying(VS::Effects::LoadLiveEffectResourceState().read);
+  REQUIRE(token != 0);
+  const auto found = std::ranges::find_if(
+      Content::discRequestSlots, [token](const auto& request) {
+        return Content::LiveDiscRequestGeneration(&request) == token;
+      });
+  REQUIRE(found != Content::discRequestSlots.end());
+  return &*found;
+}
+}  // namespace
+
+TEST_CASE("Live effect image cleanup preserves a reused request",
+          "[effect-overlay-images]") {
+  const LiveEffectImageFixture fixture;
+  auto* previous = BeginPurgeImage();
+  ArmImageWrite(*previous);
+  Content::ReleaseLiveDiscRequest(previous);
+  const Content::DiscFile file{.lba = 0, .size = 8};
+  auto* other = Content::AllocateLiveDiscRequest(&file);
+  REQUIRE(other == previous);
+  std::array<std::byte, 8> bytes{};
+  Content::EnqueueLiveDiscRequest(other, bytes.data());
+  const auto generation = Content::LiveDiscRequestGeneration(other);
+  VS::Effects::LiveAbandonEffectResourceLoads();
+  CheckForeignImageRequest(*other, generation, bytes.data());
+  Content::CancelLiveDiscRequest(other);
+  Content::ReleaseLiveDiscRequest(other);
+}
+
+TEST_CASE("Retired overlay slots cannot be resolved as module data",
+          "[session][overlay-retirement]") {
+  CHECK(Content::ResolveModuleAddress(Content::ModuleSymbols(), "SLUS_010.40",
+                                      0x80010000U) == nullptr);
+}
+
+TEST_CASE("Live effect fallback abandonment stops its unpublished write",
+          "[effect-overlay-images]") {
+  const LiveEffectImageFixture fixture;
+  const auto generations = ReserveImageForeignRequests();
+  VS::Platform::GameFiber fiber(
+      [] { static_cast<void>(VS::Effects::LiveLoadEffectPurgeOverlay()); });
+  REQUIRE(fiber.Resume());
+  CHECK(Content::LiveDiscState() == DiscDriveState::kReadInit);
+  CHECK(Content::discDriveState.destination != nullptr);
+  fiber.Cancel();
+  CHECK(VS::Effects::LoadLiveEffectResourceState().purge_overlay_loaded);
+  VS::Effects::LiveAbandonEffectResourceLoads();
+  CHECK(Content::LiveDiscState() == DiscDriveState::kIdle);
+  CHECK(Content::discDriveState.destination == nullptr);
+  CHECK_FALSE(VS::Effects::LoadLiveEffectResourceState().purge_overlay_loaded);
+  CHECK(Content::overlayWorkspaceOwner == 0);
+  ReleaseImageForeignRequests(generations);
+}
+
+TEST_CASE("Live effect polling refuses a reused completion",
+          "[effect-overlay-images]") {
+  const LiveEffectImageFixture fixture;
+  auto* previous = BeginPurgeImage();
+  ArmImageWrite(*previous);
+  Content::ReleaseLiveDiscRequest(previous);
+  const Content::DiscFile file{.lba = 0, .size = 8};
+  auto* other = Content::AllocateLiveDiscRequest(&file);
+  REQUIRE(other == previous);
+  std::array<std::byte, 8> bytes{};
+  Content::EnqueueLiveDiscRequest(other, bytes.data());
+  const auto generation = Content::LiveDiscRequestGeneration(other);
+  CompleteModuleImage(*other);
+  CHECK(VS::Effects::LiveLoadEffectPurgeOverlay() ==
+        VS::Effects::LoadProgress::kFailed);
+  CHECK(other->state == DiscRequestState::kLoaded);
+  CHECK(Content::LiveDiscRequestGeneration(other) == generation);
+  CHECK(Content::discDriveState.destination == nullptr);
+  Content::ReleaseLiveDiscRequest(other);
+}
+
+TEST_CASE("Live effect abandonment releases an unpublished package allocation",
+          "[effect-overlay-images]") {
+  std::array<std::byte, 4096> arena{};
+  const VS::Core::Memory::ScopedLiveGameHeap heap(arena);
+  const LiveEffectImageFixture fixture;
+  auto state = VS::Effects::LoadLiveEffectResourceState();
+  state.package_file = {.lba = 1, .size = 128};
+  VS::Effects::StoreLiveEffectResourceState(state);
+  const auto generations = ReserveImageForeignRequests();
+  VS::Platform::GameFiber fiber(
+      [] { static_cast<void>(VS::Effects::LiveLoadEffectPackage()); });
+  REQUIRE(fiber.Resume());
+  CHECK_FALSE(VS::Core::Memory::GameHeap().Empty());
+  CHECK(VS::Effects::LoadLiveEffectResourceState().package_buffer.id !=
+        VS::Effects::EffectBufferId::kNone);
+  fiber.Cancel();
+  VS::Effects::LiveAbandonEffectResourceLoads();
+  CHECK(VS::Core::Memory::GameHeap().Empty());
+  CHECK(Content::LiveDiscState() == DiscDriveState::kIdle);
+  CHECK(Content::discDriveState.destination == nullptr);
+  ReleaseImageForeignRequests(generations);
+}
+
+TEST_CASE("Live effect images cancel queued and active reads on reentry",
+          "[effect-overlay-images]") {
+  const bool reading = GENERATE(false, true);
+  const LiveEffectImageFixture fixture;
+  for (int visit = 0; visit < 2; ++visit) {
+    auto* request = BeginPurgeImage();
+    if (reading) ArmImageWrite(*request);
+    VS::Effects::LiveAbandonEffectResourceLoads();
+    CHECK(Content::LiveDiscRequestGeneration(request) == 0);
+    CHECK(Content::discRequestCounts.waiting == 0);
+    CHECK(Content::discRequestCounts.reading == 0);
+    CHECK(Content::discDriveState.destination == nullptr);
+    CHECK(VS::Effects::LoadLiveEffectResourceState().purge_buffer ==
+          VS::Effects::EffectBuffer{});
+    CHECK(Content::overlayWorkspaceOwner == 0);
+  }
+}
+
+TEST_CASE("Live plugins replace purge bytes with a file-sized image",
+          "[effect-overlay-images]") {
+  const auto size = GENERATE(std::uint16_t{0}, std::uint16_t{8},
+                             std::uint16_t{32768}, std::uint16_t{65535});
+  const LiveEffectImageFixture fixture;
+  auto* purge = BeginPurgeImage();
+  CompleteModuleImage(*purge);
+  REQUIRE(VS::Effects::LiveLoadEffectPurgeOverlay() ==
+          VS::Effects::LoadProgress::kDone);
+  auto state = VS::Effects::LoadLiveEffectResourceState();
+  VS::Effects::ConfigureEffectPluginLoad(state, {.lba = 1, .size = size}, 2);
+  VS::Effects::SetEffectPluginLoadState(
+      state, VS::Effects::PluginLoadState::kAcquireOverlay);
+  VS::Effects::StoreLiveEffectResourceState(state);
+  REQUIRE(VS::Effects::LiveUpdateEffectPluginLoading() ==
+          VS::Effects::LoadProgress::kPending);
+  auto* plugin = CurrentEffectImage();
+  CHECK(plugin->file.size == size);
+  CHECK(VS::Effects::LoadLiveEffectResourceState().purge_buffer.capacity ==
+        size);
+  CompleteModuleImage(*plugin);
+  CHECK(VS::Effects::LiveUpdateEffectPluginLoading() ==
+        VS::Effects::LoadProgress::kDone);
+  CHECK(VS::Effects::LoadLiveEffectResourceState().plugin_state ==
+        VS::Effects::PluginLoadState::kLoaded);
+}
+
+TEST_CASE("Live module writes preserve the completed effect image",
+          "[effect-overlay-images][module-images]") {
+  const LiveEffectImageFixture fixture;
+  auto* purge = BeginPurgeImage();
+  const std::span bytes{static_cast<std::byte*>(purge->destination),
+                        static_cast<std::size_t>(purge->file.size)};
+  std::ranges::fill(bytes, std::byte{0x53});
+  CompleteModuleImage(*purge);
+  REQUIRE(VS::Effects::LiveLoadEffectPurgeOverlay() ==
+          VS::Effects::LoadProgress::kDone);
+  VS::Platform::GameFiber fiber(VS::Boot::LoadBattleOverlaysLive);
+  auto* module = BeginModuleImage(fiber, true);
+  std::fill_n(static_cast<std::byte*>(module->destination), module->file.size,
+              std::byte{0x27});
+  CHECK(std::ranges::all_of(
+      bytes, [](std::byte value) { return value == std::byte{0x53}; }));
+  CompleteModuleImage(*module);
+  CHECK_FALSE(fiber.Resume());
+}
+
+TEST_CASE("Live module image cancellation retires queued and active writes",
+          "[session][module-images]") {
+  const bool initialization = GENERATE(false, true);
+  const bool reading = GENERATE(false, true);
+  const LiveDiscQueueFixture fixture;
+  VS::Platform::GameFiber fiber(VS::Boot::LoadBattleOverlaysLive);
+  auto* request = BeginModuleImage(fiber, initialization);
+  if (reading) ArmImageWrite(*request);
+  fiber.Cancel();
+  CHECK(fiber.Cancelled());
+  CheckCancelledModuleImage(*request, reading);
+  Content::CancelLiveDiscRequest(request);
+  Content::ReleaseLiveDiscRequest(request);
+}
+
+TEST_CASE("Live module image reads complete in order on repeated entry",
+          "[session][module-images]") {
+  const LiveDiscQueueFixture fixture;
+  for (int visit = 0; visit < 2; ++visit) {
+    VS::Platform::GameFiber fiber(VS::Boot::LoadBattleOverlaysLive);
+    auto* request = BeginModuleImage(fiber, true);
+    CompleteModuleImage(*request);
+    CHECK_FALSE(fiber.Resume());
+    CHECK(fiber.Finished());
+    CheckCancelledModuleImage(*request, false);
+  }
+}
+
+TEST_CASE("Live module image cancellation preserves a reused request",
+          "[session][module-images]") {
+  const bool initialization = GENERATE(false, true);
+  const LiveDiscQueueFixture fixture;
+  VS::Platform::GameFiber fiber(VS::Boot::LoadBattleOverlaysLive);
+  auto* previous = BeginModuleImage(fiber, initialization);
+  ArmImageWrite(*previous);
+  Content::ReleaseLiveDiscRequest(previous);
+  const Content::DiscFile file{.lba = 0, .size = 8};
+  auto* other = Content::AllocateLiveDiscRequest(&file);
+  REQUIRE(other == previous);
+  std::array<std::byte, 8> bytes{};
+  Content::EnqueueLiveDiscRequest(other, bytes.data());
+  const auto generation = Content::LiveDiscRequestGeneration(other);
+  fiber.Cancel();
+  CheckForeignImageRequest(*other, generation, bytes.data());
+  Content::CancelLiveDiscRequest(other);
+  Content::ReleaseLiveDiscRequest(other);
+  if (Content::discDriveState.destination != nullptr) {
+    Content::CancelLiveDiscRead(Content::discDriveState.destination);
+  }
+}
+
+TEST_CASE("Live module images reject a reused loaded request",
+          "[session][module-images]") {
+  const bool initialization = GENERATE(false, true);
+  const LiveDiscQueueFixture fixture;
+  VS::Platform::GameFiber fiber(VS::Boot::LoadBattleOverlaysLive);
+  auto* previous = BeginModuleImage(fiber, initialization);
+  Content::CancelLiveDiscRequest(previous);
+  Content::ReleaseLiveDiscRequest(previous);
+  const Content::DiscFile file{.lba = 0, .size = 8};
+  auto* other = Content::AllocateLiveDiscRequest(&file);
+  REQUIRE(other == previous);
+  other->state = DiscRequestState::kLoaded;
+  const auto generation = Content::LiveDiscRequestGeneration(other);
+  CHECK_THROWS_AS(fiber.Resume(), std::runtime_error);
+  CHECK(Content::LiveDiscRequestGeneration(other) == generation);
+  CHECK(other->state == DiscRequestState::kLoaded);
+  fiber.Cancel();
+  Content::CancelLiveDiscRequest(other);
+  Content::ReleaseLiveDiscRequest(other);
+}
+
+TEST_CASE("Live module read failures unwind the owned request",
+          "[session][module-images]") {
+  const bool initialization = GENERATE(false, true);
+  const LiveDiscQueueFixture fixture;
+  VS::Platform::GameFiber fiber(VS::Boot::LoadBattleOverlaysLive);
+  auto* request = BeginModuleImage(fiber, initialization);
+  Content::CancelLiveDiscRequest(request);
+  CHECK_THROWS_AS(fiber.Resume(), std::runtime_error);
+  CHECK(fiber.Finished());
+  CheckCancelledModuleImage(*request, false);
+}
+
+TEST_CASE("Live module fallback cancellation preserves the full queue",
+          "[session][module-images]") {
+  const LiveDiscQueueFixture fixture;
+  const auto generations = ReserveImageForeignRequests();
+  const auto records = Content::LiveRefusedDiscRecordsInUse();
+  VS::Platform::GameFiber fiber(VS::Boot::LoadBattleOverlaysLive);
+  REQUIRE(fiber.Resume());
+  CHECK(Content::LiveDiscState() == DiscDriveState::kReadInit);
+  CHECK(Content::discDriveState.destination != nullptr);
+  fiber.Cancel();
+  CHECK(Content::LiveDiscState() == DiscDriveState::kIdle);
+  CHECK(Content::discDriveState.destination == nullptr);
+  CHECK(Content::LiveRefusedDiscRecordsInUse() == records);
+  ReleaseImageForeignRequests(generations);
+  Content::ClearLiveDiscReadError();
+}
+
+TEST_CASE("Disc images retain independent completed bytes",
+          "[content][disc-image]") {
+  const LiveDiscQueueFixture fixture;
+  Content::DiscImage first;
+  Content::DiscImage second;
+  CompleteImage(first, 8, std::byte{0x23});
+  CompleteImage(second, 16, std::byte{0x55});
+  CHECK(std::ranges::all_of(
+      first.Bytes(), [](std::byte value) { return value == std::byte{0x23}; }));
+  first.Reset();
+  CHECK(first.Bytes().empty());
+  CHECK(second.Bytes().size() == 16);
+  CHECK(std::ranges::all_of(second.Bytes(), [](std::byte value) {
+    return value == std::byte{0x55};
+  }));
+  CHECK(Content::discRequestCounts.waiting == 0);
+}
+
+TEST_CASE("Disc read tokens reject a replaced lease",
+          "[content][disc-image][disc-read-lease]") {
+  const LiveDiscQueueFixture fixture;
+  std::array<std::byte, 8> first{};
+  std::array<std::byte, 8> second{};
+  Content::DiscReadLease read;
+  const auto previous = read.Allocate({.bytes = 8});
+  REQUIRE(read.Enqueue(previous, first));
+  auto* request = read.Request();
+  REQUIRE(request != nullptr);
+  ArmImageWrite(*request);
+  const auto current = read.Allocate({.bytes = 8});
+  REQUIRE(current > previous);
+  REQUIRE(read.Enqueue(current, second));
+  CHECK(read.Status(previous) == DiscRequestState::kError);
+  CHECK_FALSE(read.Release(previous));
+  CHECK(read.Status(current) == DiscRequestState::kEnqueued);
+  CHECK(Content::discRequestCounts.waiting == 1);
+}
+
+TEST_CASE("Disc read leases reject undersized destinations before writes",
+          "[content][disc-image][disc-read-lease]") {
+  const LiveDiscQueueFixture fixture;
+  Content::DiscReadLease read;
+  std::array<std::byte, 4> bytes{};
+  SECTION("queued") {
+    const auto token = read.Allocate({.bytes = 8});
+    REQUIRE(token != 0);
+    CHECK_FALSE(read.Enqueue(token, bytes));
+    CHECK(read.Status(token) == DiscRequestState::kAllocated);
+  }
+  SECTION("full queue") {
+    const auto generations = ReserveImageForeignRequests();
+    REQUIRE(read.Allocate({.bytes = 8}) == 0);
+    CHECK(read.CompleteRefused(bytes) == 0);
+    ReleaseImageForeignRequests(generations);
+  }
+  CHECK(Content::discRequestCounts.waiting == 0);
+  CHECK(Content::LiveDiscState() == DiscDriveState::kIdle);
+}
+
+TEST_CASE("Disc image replacement stops a deferred write before resizing",
+          "[content][disc-image]") {
+  const LiveDiscQueueFixture fixture;
+  Content::DiscImage image;
+  auto* previous = QueueImage(image, 8);
+  const auto generation = Content::LiveDiscRequestGeneration(previous);
+  ArmImageWrite(*previous);
+  auto* next = image.Allocate({.sector = 0, .bytes = 64});
+  REQUIRE(next != nullptr);
+  CHECK(Content::LiveDiscRequestGeneration(next) > generation);
+  CHECK(image.Bytes().size() == 64);
+  CHECK(Content::LiveDiscState() == DiscDriveState::kIdle);
+  CHECK(Content::discDriveState.destination == nullptr);
+  CHECK(Content::discRequestCounts.reading == 0);
+  CHECK(Content::discRequestCounts.waiting == 0);
+  REQUIRE(image.Enqueue(next, true));
+  CHECK(Content::discRequestCounts.waiting == 1);
+}
+
+TEST_CASE("Disc image cleanup stops its write without releasing a reused slot",
+          "[content][disc-image]") {
+  const LiveDiscQueueFixture fixture;
+  Content::DiscImage image;
+  auto* previous = QueueImage(image, 8);
+  ArmImageWrite(*previous);
+  Content::ReleaseLiveDiscRequest(previous);
+  const Content::DiscFile file{.lba = 0, .size = 8};
+  auto* other = Content::AllocateLiveDiscRequest(&file);
+  REQUIRE(other != nullptr);
+  REQUIRE(other == previous);
+  const auto generation = Content::LiveDiscRequestGeneration(other);
+  std::array<std::byte, 8> destination{};
+  Content::EnqueueLiveDiscRequest(other, destination.data());
+  CHECK_FALSE(image.Loaded(previous));
+  CHECK_FALSE(image.ReleaseRead(previous));
+  image.Reset();
+  CheckForeignImageRequest(*other, generation, destination.data());
+  Content::CancelLiveDiscRequest(other);
+  Content::ReleaseLiveDiscRequest(other);
+}
+
+TEST_CASE("Disc images refuse invalid extents without queueing a write",
+          "[content][disc-image]") {
+  const LiveDiscQueueFixture fixture;
+  Content::DiscImage image;
+  for (const DiscFileExtent file : {DiscFileExtent{.bytes = -1},
+                                    DiscFileExtent{.sector = -1, .bytes = 8}}) {
+    CHECK(image.Allocate(file) == nullptr);
+    CHECK(image.Bytes().empty());
+    CHECK(Content::discRequestCounts.waiting == 0);
+    CHECK(image.CompleteRefused() == nullptr);
+  }
+}
+
+TEST_CASE("Disc images preserve empty module read completion",
+          "[content][disc-image]") {
+  const LiveDiscQueueFixture fixture;
+  Content::DiscImage image;
+  auto* request = QueueImage(image, 0);
+  Content::UpdateLiveDiscQueue();
+  Content::UpdateLiveDiscQueue();
+  CHECK(image.Loaded(request));
+  CHECK(image.Bytes().empty());
+  CHECK(image.ReleaseRead(request));
+  CHECK(Content::discRequestCounts.waiting == 0);
+  CHECK(Content::discRequestCounts.reading == 0);
+}
+
+TEST_CASE("Disc image refusal records retire without freeing full queue slots",
+          "[content][disc-image]") {
+  const LiveDiscQueueFixture fixture;
+  const auto generations = ReserveImageForeignRequests();
+  const auto records = Content::LiveRefusedDiscRecordsInUse();
+  Content::DiscImage image;
+  REQUIRE(image.Allocate({.sector = 0, .bytes = 0}) == nullptr);
+  auto* refused = image.CompleteRefused();
+  REQUIRE(refused != nullptr);
+  CHECK(image.Loaded(refused));
+  CHECK(Content::LiveRefusedDiscRecordsInUse() == records + 1);
+  image.Reset();
+  CHECK(Content::LiveRefusedDiscRecordsInUse() == records);
+  ReleaseImageForeignRequests(generations);
+  Content::ClearLiveDiscReadError();
 }
 
 TEST_CASE("Live cancellation leaves another deferred destination armed",

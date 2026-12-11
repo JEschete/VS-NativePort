@@ -225,7 +225,7 @@ class LiveFrame {
   decltype(VS::Battle::floatingLabels) saved_labels_ =
       VS::Battle::floatingLabels;
   std::int16_t saved_count_ = VS::Battle::floatingLabelCount;
-  VS::Core::Gte::SVECTOR saved_cue_ = VS::Battle::abilityTimingCuePosition;
+  VS::Core::Math::SVECTOR saved_cue_ = VS::Battle::abilityTimingCuePosition;
   std::array<std::int16_t, kTimerFields> saved_timers_{
       VS::Battle::abilityTimingCueFrames, VS::Battle::statusLabelStepTimer,
       VS::Battle::placedLabelCount};

@@ -17,7 +17,7 @@
 #include "Field/TerrainHeight.hpp"
 #include "Legacy/Psx.hpp"
 
-using VS::Core::Gte::SVECTOR;
+using VS::Core::Math::SVECTOR;
 
 namespace {
 struct TerrainFixture {

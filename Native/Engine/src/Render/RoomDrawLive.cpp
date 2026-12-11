@@ -8,15 +8,16 @@
 #include <span>
 
 #include "Core/Diagnostics.hpp"
-#include "Core/Gte.hpp"
+#include "Core/Math/Records.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Render/Display.hpp"
 #include "Render/DrawList.hpp"
 #include "Render/Frame.hpp"
+#include "Render/FrameProjection.hpp"
 #include "Render/Render.hpp"
 
-using VS::Core::Gte::MATRIX;
-using VS::Core::Gte::VECTOR;
+using VS::Core::Math::MATRIX;
+using VS::Core::Math::VECTOR;
 
 namespace VS::Render {
 namespace {
@@ -28,7 +29,7 @@ constexpr const char* kChannel = "render";
 constexpr std::size_t kPrimitiveBufferBytes = 0x20000;
 // One room draw writes at most this much of the frame buffer (2EA3C.s:10).
 constexpr std::size_t kRoomBatchBytes = 0x10000;
-static_assert(sizeof(VS::Core::Gte::Word) == sizeof(std::int32_t));
+static_assert(sizeof(VS::Core::Math::Word) == sizeof(std::int32_t));
 
 [[nodiscard]] MATRIX MatrixFrom(const RoomView& view) {
   MATRIX matrix{};
@@ -39,10 +40,10 @@ static_assert(sizeof(VS::Core::Gte::Word) == sizeof(std::int32_t));
   return matrix;
 }
 
-// A transformer over the projection the frame's producers left in the
-// shared GTE state; its view and results stay private to the draw.
+// A transformer over the projection the frame's producers left in the frame
+// projection; its view and results stay private to the draw.
 [[nodiscard]] PerspectiveRoomTransformer FrameTransformer() {
-  return PerspectiveRoomTransformer(VS::Core::Gte::SharedProjection());
+  return PerspectiveRoomTransformer(LiveFrameProjection());
 }
 
 [[nodiscard]] RoomView ViewFrom(const MATRIX& matrix) {
@@ -242,10 +243,10 @@ VS::Render::ScreenOffset GetLiveProjectionScreenOffset() {
   return {offset.x, offset.y};
 }
 
-// The shared offset stays the producer every other projection reads.
+// The frame projection's offset, which every other projection reads.
 void SetLiveProjectionScreenOffset(const VS::Render::ScreenOffset& offset) {
   PerspectiveRoomTransformer transformer = FrameTransformer();
   SetProjectionScreenOffset(transformer, {offset.x, offset.y});
-  VS::Core::Gte::SetSharedProjection(transformer.Projection());
+  LiveFrameProjection() = transformer.Projection();
 }
 }  // namespace VS::Render

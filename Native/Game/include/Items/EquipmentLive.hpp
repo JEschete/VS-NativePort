@@ -1,7 +1,9 @@
 #pragma once
+
 // Hand-maintained (tools/port/owned.csv).
 #include <cstdint>
 
+#include "Battle/ResolutionContext.hpp"
 #include "Items/ItemRecords.hpp"
 
 namespace VS::Battle {
@@ -96,8 +98,9 @@ void GrowLiveAttackerWeaponRatings(const VS::Battle::ActionDefinition* action,
 // BATTLE.PRG stores this address in its stat calculator table
 // (VS::Battle::statCalculators[15]), so it keeps the table's signature. A hit
 // index outside the action's hits recovers nothing.
-std::int16_t CalculateLiveItemRecovery(VS::Battle::ActionDefinition* action,
-                                       VS::Battle::HitResult* attacker_result,
-                                       VS::Battle::HitResult* target_result,
-                                       int hit_index, int add_random_variation);
+std::int16_t CalculateLiveItemRecovery(
+    VS::Battle::ActionDefinition* action,
+    VS::Battle::HitResult* attacker_result,
+    VS::Battle::HitResult* target_result, int hit_index,
+    int add_random_variation, VS::Battle::ResolutionContext& resolution);
 }  // namespace VS::Items

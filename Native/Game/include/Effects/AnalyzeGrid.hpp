@@ -50,6 +50,7 @@ class AnalyzeGridHost {
   [[nodiscard]] virtual std::int32_t SampleCurve(std::uint8_t curve,
                                                  std::int32_t age) = 0;
   virtual void PublishScratch(const Templates::SurfaceScratch& values) = 0;
+  // Capture the selected view and projection without changing shared registers.
   virtual void BeginProjection(bool effect_view) = 0;
   [[nodiscard]] virtual AnalyzeGridProjection Project(
       Templates::RingPoint point) = 0;

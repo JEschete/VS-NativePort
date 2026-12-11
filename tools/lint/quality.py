@@ -79,8 +79,6 @@ FULL_SCAN_NAMES = {
 }
 PYTHON_FOLDERS = ("lint", "port", "scaffold", "ledger", "naming", "test")
 RETIRING_NATIVE = {
-    "Native/Engine/include/Core/Gte.hpp": "EC-03",
-    "Native/Engine/src/Core/Gte.cpp": "EC-03",
     "Native/Engine/include/Render/PageSpace.hpp": "EC-01",
     "Native/Engine/src/Render/PageSpace.cpp": "EC-01",
 }
@@ -109,7 +107,12 @@ class Finding:
 
     @property
     def key(self) -> str:
-        identity = [self.tool, self.rule, self.path, self.message, self.context]
+        message = self.message
+        if (self.tool == "tidy" and self.rule == "readability-function-size"
+                and self.context.startswith("TEST_CASE(")):
+            message = re.sub(r"\bfunction 'dummyFunction\d+'", "function 'dummyFunction'",
+                             message, count=1)
+        identity = [self.tool, self.rule, self.path, message, self.context]
         return hashlib.sha256(json.dumps(identity).encode()).hexdigest()
 
 
@@ -289,6 +292,14 @@ def github_base() -> tuple[str | None, str]:
 def finding(tool: str, rule: str, path: str, line: int, message: str) -> Finding:
     lines = (ROOT / path).read_text(encoding="utf-8-sig", errors="replace").splitlines()
     context = lines[line - 1].strip() if 0 < line <= len(lines) else ""
+    if (tool == "tidy" and rule == "readability-function-size"
+            and re.match(r"function 'dummyFunction\d+' ", message) and context):
+        literal = r'"(?:\\.|[^"\\])*"'
+        test = re.match(rf"\s*TEST_CASE\s*\(\s*((?:{literal}\s*)+),",
+                        "\n".join(lines[line - 1:]))
+        if test:
+            name = "".join(re.findall(literal, test[1]))
+            context = f"TEST_CASE({name})"
     return Finding(tool, rule, path, line, message, context)
 
 

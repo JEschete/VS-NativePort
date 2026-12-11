@@ -28,8 +28,6 @@ struct PlanningWorkspace {
   VS::Battle::Ai::CandidateEntryView fallback[kCandidates]{};
   std::int32_t fallback_candidate_count = 0;
   std::int32_t fallback_slot_mask = 0;
-  // Holds a value only while a rebuild projects candidates.
-  std::optional<PlanningStatsSnapshot> stats_snapshot;
   std::array<PlanningSimulationStats, kActors> simulated_stats{};
   std::array<std::uint8_t, kActors> simulated_actor_ids{};
   std::array<bool, kActors> simulated_stats_initialized{};

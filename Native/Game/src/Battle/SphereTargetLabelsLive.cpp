@@ -18,19 +18,17 @@
 #include "Battle/TargetVolume.hpp"
 #include "Battle/Targeting.hpp"
 #include "Battle/TargetingState.hpp"
-#include "Core/Gte.hpp"
 #include "Core/Log.hpp"
+#include "Core/Math/MatrixLive.hpp"
+#include "Core/Math/Projection.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/Menus.hpp"
+#include "Render/FrameProjection.hpp"
 #include "Render/GameFontLive.hpp"
+#include "Render/Render.hpp"
 #include "Render/SpritesLive.hpp"
 #include "Render/UiPacketsLive.hpp"
-
-using VS::Core::Gte::LoadV0;
-using VS::Core::Gte::Rtps;
-using VS::Core::Gte::StoreSxy2;
-using VS::Core::Gte::SVECTOR;
 
 using VS::Battle::TargetLabelLine;
 
@@ -155,19 +153,21 @@ class LiveTargetLabelCanvas final : public SphereTargetLabelCanvas {
     queue.Emit(BuildTargetLabelBoxPacket(box, queue.ChainLink()));
   }
 
-  void BeginProjection() override { Render::LoadLiveFrameViewMatrix(); }
+  void BeginProjection() override {
+    transform_ = math::TransformOf(Render::FrameScratchpad().view_matrix);
+    projection_ = VS::Render::LiveFrameProjection();
+  }
 
   LabelScreenPoint Project(const TargetWorldPoint& world) override {
-    SVECTOR point = {world[0], world[1], world[2], 0};
-    VS::Core::Gte::Word screen = 0;
-    LoadV0(&point);
-    Rtps();
-    StoreSxy2(&screen);
-    return UnpackPoint(static_cast<int>(screen));
+    const auto point = math::ProjectVertex(transform_, projection_,
+                                           {world[0], world[1], world[2]});
+    return {.x = point.screen_x, .y = point.screen_y};
   }
 
  private:
   const char* text_;
+  math::Transform3 transform_{};
+  math::PerspectiveProjection projection_{};
 };
 
 void DrawLiveLabel(VS::Battle::SphereTargetLabelRecord& live) {

@@ -40,6 +40,9 @@ struct ModelStatePrefix;
 struct RoomAiState;
 struct PerceptionUpdateView;
 struct AiCreationView;
+class SceneStateStore;
+class RoomAiRuntime;
+class ActorStateStore;
 }  // namespace VS::Battle::Ai
 
 // Query work is passed through the native calls and relocated callbacks.
@@ -224,8 +227,14 @@ struct FrameEngagedListInputs {
 };
 
 using FrameRosterCapture = std::expected<FrameRosterSnapshot, std::string>;
-[[nodiscard]] FrameRosterCapture CaptureLiveFrameRoster();
-void CaptureLiveFrameActorBindings(FrameContext& frame);
+// Bound AI must belong to the supplied store and retain its captured
+// generation. Unbound frame entries are explicit caller-managed query records.
+[[nodiscard]] FrameRosterCapture CaptureLiveFrameRoster(
+    const FrameContext& frame, const ActorStateStore& states);
+// Keeps explicit unbound records, but clears entries whose native owner
+// retired.
+void CaptureLiveFrameActorBindings(FrameContext& frame,
+                                   const ActorStateStore& states);
 
 struct FrameWork {
   int movementResult = 0;
@@ -290,11 +299,16 @@ struct FrameContext : FrameWork {
       action_queue{std::unexpect, "action queue was not captured"};
   // The orbiting boss's arena state; an engaged nullptr is a room without one.
   std::optional<ArenaOrbitState*> arena_orbit;
+  // The scene owner must outlive the frame.
+  const SceneStateStore* arena_source = nullptr;
+  std::uint64_t arena_generation = 0;
   FrameActors actor_inputs{};
   FrameGeometries actor_geometry{};
   FrameRosterCapture roster{std::unexpect, "roster was not captured"};
   std::uint32_t roomBounds = 0;
   std::uint8_t directions[kNavigationDirections]{};
+  // The room owner must outlive the frame.
+  const RoomAiRuntime* room_source = nullptr;
   std::uint64_t room_generation = 0;
 
   [[nodiscard]] bool RoomBindingIsCurrent() const;
@@ -330,6 +344,7 @@ class FrameBattleActorBinding {
 
  private:
   Actors::ActorInstanceBinding source_;
+  const RoomAiRuntime* room_source_;
   std::uint64_t room_generation_;
   std::size_t slot_;
 };
@@ -362,6 +377,7 @@ class FrameActorBinding {
   [[nodiscard]] std::optional<const Actors::ActorRecord*> ExpectedBody() const;
   [[nodiscard]] const ModelStatePrefix* ModelForCapture() const;
 
+  const RoomAiRuntime* room_source_;
   std::uint64_t room_generation_;
   ActorAiState* source_;
   ActorAiState* owner_source_;
@@ -386,16 +402,24 @@ class LiveFrameOperation final : public FrameContext {
 
 // Captures actor bindings and owned room/navigation inputs; returns packed
 // bounds. An auxiliary section shorter than the region header is refused.
-int CacheLiveActorAiWorkingState(FrameContext& frame);
+int CacheLiveActorAiWorkingState(FrameContext& frame,
+                                 const ActorStateStore& states);
 // Captures bindings without restarting the movement random stream.
-int CaptureLiveActorAiQueryInputs(FrameContext& frame);
+int CaptureLiveActorAiQueryInputs(FrameContext& frame,
+                                  const ActorStateStore& states);
+void CaptureFrameRoomBinding(FrameContext& frame, const RoomAiRuntime& room);
+// Captures the owner's room, maps and navigation tables; returns packed bounds.
+int CaptureFrameRoomNavigationInputs(FrameContext& frame,
+                                     const RoomAiRuntime& room);
+void CaptureFrameArenaInputs(FrameContext& frame, const SceneStateStore& scene);
 // Refreshes only the flags changed by a live reservation producer.
-void RefreshLiveFrameTileFlags(FrameContext& frame);
+void RefreshFrameTileFlags(FrameContext& frame, const RoomAiRuntime& room);
 // Refreshes room values after a checked live producer, not terrain or work.
 void RefreshLiveFrameRoomInputs(FrameContext& frame);
 // Refreshes the roster's per-actor AI flags after perception changed them,
 // keeping its order, bindings and actor conditions.
-void RefreshLiveFrameTargetAi(FrameContext& frame);
+void RefreshLiveFrameTargetAi(FrameContext& frame,
+                              const ActorStateStore& states);
 // Refreshes one captured actor after a producer, without rebinding its owner.
 void RefreshLiveFrameActorInputs(FrameContext& frame, std::size_t slot);
 void RestoreLiveMovementRandomState(std::uint32_t state);
@@ -404,7 +428,9 @@ void RestoreLiveMovementRandomState(std::uint32_t state);
 void RunLiveActorAiUpdateStages();
 void TickLiveActorDecisionTimers(VS::Battle::Ai::PerceptionUpdateView* view);
 void InitializeLiveActorLocomotionMode(VS::Battle::Ai::AiCreationView* view);
-// An actor ID outside the AI table aborts; an empty slot is left alone.
+void SetActorAiVerticalMovementSteps(ActorAiState& state, int walk_step,
+                                     int run_step);
+// An invalid actor ID aborts; an identity without owned AI is left alone.
 void SetLiveActorVerticalMovementSteps(int actor_id, int walk_step,
                                        int run_step);
 // The room's direction codes cached in the frame context.

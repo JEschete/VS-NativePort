@@ -1,12 +1,26 @@
+#include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdint>
+#include <iterator>
+#include <span>
 #include <string>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
+#include "Battle/Sphere.hpp"
+#include "Battle/SphereDraw.hpp"
+#include "Battle/SphereGeometryLive.hpp"
 #include "Battle/TargetingDraw.hpp"
+#include "Battle/TargetingDrawLive.hpp"
+#include "Core/Math/Records.hpp"
 #include "Core/Math/ScalarMath.hpp"
+#include "Render/Display.hpp"
+#include "Render/Frame.hpp"
+#include "Render/Render.hpp"
+#include "TestSupport/LiveProjection.hpp"
 
 namespace {
 namespace battle = VS::Battle;
@@ -34,7 +48,7 @@ struct DrawnLine {
 
 // Projects a world point onto itself so the expected screen coordinates are
 // the world coordinates.
-class RecordingCanvas final : public battle::TargetWireCanvas {
+class RecordingCanvas : public battle::TargetWireCanvas {
  public:
   math::Mat3 transform = Identity();
   std::vector<std::string> calls;
@@ -66,7 +80,154 @@ class RecordingCanvas final : public battle::TargetWireCanvas {
 battle::TargetWireVolume Volume() {
   return {.extents = {4, 4, 4, 0}, .angle = 0, .position = {10, 20, 30}};
 }
+
+class ReferenceWireCanvas final : public RecordingCanvas {
+ public:
+  math::Mat3 VolumeTransform(const battle::TargetVolumeExtents& scale,
+                             std::int16_t tilt) override {
+    return battle::BuildSphereVolumeTransform(scale, tilt);
+  }
+  void BeginProjection() override {
+    view_ = VS::Render::FrameScratchpad().view_matrix;
+  }
+  battle::TargetWirePoint Project(
+      const battle::TargetWorldPoint& world) override {
+    const auto vertex =
+        VS::test_support::ProjectThrough(view_, {world[0], world[1], world[2]});
+    return {.x = vertex.screen_x,
+            .y = vertex.screen_y,
+            .depth = math::WrapSigned16(vertex.QuarterDepth())};
+  }
+
+ private:
+  math::MATRIX view_{};
+};
+
+struct LiveWireFrame {
+  VS::Render::FrameScratch saved_frame = VS::Render::FrameScratchpad();
+  void* saved_buffer = VS::Render::legacyPrimitiveBuffers[0];
+  int saved_framebuffer = VS::Render::frameBuf;
+  battle::TargetSphereSetupView* saved_sphere = battle::targetSphere;
+  math::MATRIX saved_transform = battle::LiveSphereWorkspace().volume_transform;
+  battle::TargetSphereRecord sphere{};
+  battle::TargetVolume shape{};
+  std::vector<std::uint32_t> storage =
+      std::vector<std::uint32_t>(0x8002, 0xDEADBEEF);
+  std::array<std::uint32_t, 2064> ordering{};
+
+  LiveWireFrame() {
+    VS::Render::frameBuf = 0;
+    VS::Render::legacyPrimitiveBuffers[0] = storage.data() + 1;
+    VS::Render::FrameScratchpad() = {};
+    VS::Render::FrameScratchpad().ordering_table = ordering.data() + 16;
+    battle::targetSphere =
+        reinterpret_cast<battle::TargetSphereSetupView*>(&sphere);
+  }
+  ~LiveWireFrame() {
+    VS::Render::FrameScratchpad() = saved_frame;
+    VS::Render::legacyPrimitiveBuffers[0] = saved_buffer;
+    VS::Render::frameBuf = saved_framebuffer;
+    battle::targetSphere = saved_sphere;
+    battle::LiveSphereWorkspace().volume_transform = saved_transform;
+  }
+  LiveWireFrame(const LiveWireFrame&) = delete;
+  LiveWireFrame& operator=(const LiveWireFrame&) = delete;
+  LiveWireFrame(LiveWireFrame&&) = delete;
+  LiveWireFrame& operator=(LiveWireFrame&&) = delete;
+
+  void BeginDraw(int draw, int depth, bool exhausted) {
+    VS::test_support::BeginPacketDraw(storage, ordering, draw, depth,
+                                      exhausted);
+  }
+
+  void CheckPackets(const std::vector<DrawnLine>& lines, bool exhausted) {
+    std::array<std::uint32_t, 2064> expected_ordering{};
+    expected_ordering.fill(0xFFFFFF);
+    auto* const begin = storage.data() + 1;
+    auto* packet = begin;
+    for (const auto& source : lines) {
+      const auto line = battle::DrawSphereWireLine(
+          source.start, source.end, source.command_color, source.intensity);
+      if (!line.has_value() || exhausted) continue;
+      auto& link = expected_ordering.at(line->slot + 16);
+      const std::array<std::uint32_t, 5> expected{
+          (link & 0xFFFFFF) | 0x04000000, line->mode, line->color,
+          line->start_xy, line->end_xy};
+      CHECK(std::equal(expected.begin(), expected.end(), packet));
+      link = VS::Legacy::GpuHandle(packet);
+      packet += expected.size();
+    }
+    if (exhausted) {
+      CHECK(VS::Render::FrameScratchpad().primitive_cursor == begin + 0x8000);
+      CHECK(std::ranges::all_of(
+          storage, [](std::uint32_t word) { return word == 0xDEADBEEF; }));
+    } else {
+      CHECK(VS::Render::FrameScratchpad().primitive_cursor == packet);
+    }
+    CHECK(ordering == expected_ordering);
+    CHECK(storage.front() == 0xDEADBEEF);
+    CHECK(storage.back() == 0xDEADBEEF);
+  }
+};
+
+constexpr std::array<battle::TargetWireVertex, 4> kLiveVertices{{
+    {.position = {-64, 32, -128}, .segment = 0},
+    {.position = {64, -32, 128}, .segment = 1},
+    {.position = {-32768, 32767, 0}, .segment = 0},
+    {.position = {32767, -32768, 32}, .segment = 2},
+}};
+
+std::vector<DrawnLine> PrepareWire(LiveWireFrame& frame, int skip, int draw) {
+  auto volume = Volume();
+  if (skip == 1) volume.extents = {0, 9, 0, 0};
+  volume.angle = 192;
+  const battle::TargetWireState wire{
+      .phase_a = 128,
+      .phase_b = -64,
+      .phase_c = 32,
+      .pulse = static_cast<std::int16_t>(draw == 0 ? 7 : 16),
+      .depth = 512,
+      .vertices = std::span(kLiveVertices).first(skip == 2 ? 1 : 4)};
+  std::copy(volume.extents.begin(), volume.extents.end(),
+            std::begin(frame.shape.scale.extents));
+  std::copy(volume.position.begin(), volume.position.end(),
+            std::begin(frame.shape.position));
+  frame.shape.angle = volume.angle;
+  frame.sphere.wire_phase_a = wire.phase_a;
+  frame.sphere.wire_phase_b = wire.phase_b;
+  frame.sphere.wire_phase_c = wire.phase_c;
+  frame.sphere.wire_shape = wire.pulse;
+  frame.sphere.depth = wire.depth;
+  frame.sphere.vertex_count = static_cast<std::int16_t>(wire.vertices.size());
+  for (std::size_t index = 0; index < wire.vertices.size(); ++index) {
+    const auto& vertex = wire.vertices[index];
+    auto& live = frame.sphere.wire_vertices[index];
+    std::copy(vertex.position.begin(), vertex.position.end(),
+              std::begin(live.xyz));
+    live.segment = vertex.segment;
+  }
+  ReferenceWireCanvas expected;
+  battle::DrawSphereVolumeWireframe(wire, volume, kColor, expected);
+  return expected.lines;
+}
 }  // namespace
+
+TEST_CASE("Live target wires preserve packets and independent projection",
+          "[battle][targeting][target-wire-explicit]") {
+  const bool exhausted = GENERATE(false, true);
+  const int skip = GENERATE(0, 1, 2);
+  const int depth = GENERATE(-1024, 0, 2048, 8191, 65535);
+  LiveWireFrame frame;
+  for (int draw = 0; draw < 2; ++draw) {
+    frame.BeginDraw(draw, depth, exhausted);
+    const auto expected = PrepareWire(frame, skip, draw);
+    const VS::test_support::FrameProjectionProbe independent;
+    battle::DrawLiveSphereVolumeWireframe(&frame.shape,
+                                          static_cast<int>(kColor));
+    independent.Check();
+    frame.CheckPackets(expected, exhausted);
+  }
+}
 
 TEST_CASE("Typed sphere wireframe draws nothing for too few vertices",
           "[battle][targeting][typed]") {

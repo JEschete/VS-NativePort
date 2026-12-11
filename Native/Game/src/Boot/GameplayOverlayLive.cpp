@@ -47,7 +47,7 @@
 #include "State/SceneTimerLive.hpp"
 #include "State/Timers.hpp"
 
-using VS::Core::Gte::VECTOR;
+using VS::Core::Math::VECTOR;
 
 using VS::Battle::ActionState;
 using VS::Legacy::SetDrawStp;

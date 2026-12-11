@@ -2,6 +2,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -10,6 +11,8 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "Battle/Actor.hpp"
+#include "Battle/Ai/FrameUpdateLive.hpp"
 #include "Battle/Ai/RoomAiMap.hpp"
 #include "Battle/Ai/TileHeightSampling.hpp"
 #include "Content/RoomNavigation.hpp"
@@ -68,6 +71,34 @@ class RecordingRuntime final : public VS::Battle::Ai::RoomAiRuntime {
   void PublishRoomAiMap(const RoomAiGrid& grid) override {
     calls.emplace_back("publish");
     published = grid;
+    state_ = std::make_unique<VS::Battle::Ai::RoomAiState>();
+    state_->collision_extent[0] =
+        static_cast<char>(grid.settings.collision_extent[0]);
+    state_->collision_extent[1] =
+        static_cast<char>(grid.settings.collision_extent[1]);
+    for (std::size_t z = 0; z < grid.flags.size(); ++z) {
+      std::copy(grid.flags[z].begin(), grid.flags[z].end(), flags_[z]);
+      std::copy(grid.heights[z].begin(), grid.heights[z].end(), heights_[z]);
+    }
+    ++generation_;
+  }
+  [[nodiscard]] VS::Battle::Ai::RoomAiState* PublishedState() const override {
+    return state_.get();
+  }
+  [[nodiscard]] VS::Field::TerrainCells* TileFlags() const override {
+    return published ? &flags_ : nullptr;
+  }
+  [[nodiscard]] VS::Field::TerrainCells* TerrainHeights() const override {
+    return published ? &heights_ : nullptr;
+  }
+  [[nodiscard]] const VS::Battle::Ai::RoomAiTables* NavigationTables()
+      const override {
+    if (!published) return nullptr;
+    const auto& tables = published->navigation;
+    return tables ? &*tables : nullptr;
+  }
+  [[nodiscard]] std::uint64_t RoomGeneration() const override {
+    return generation_;
   }
   [[nodiscard]] std::optional<VS::Battle::Ai::RoomAiSettings>
   PublishedSettings() const override {
@@ -79,6 +110,8 @@ class RecordingRuntime final : public VS::Battle::Ai::RoomAiRuntime {
   void ReleaseRoomAiMap() override {
     calls.emplace_back("release");
     published.reset();
+    state_.reset();
+    ++generation_;
   }
 
   std::vector<std::string> calls;
@@ -86,8 +119,114 @@ class RecordingRuntime final : public VS::Battle::Ai::RoomAiRuntime {
 
  private:
   RoomAiSource source_;
+  std::unique_ptr<VS::Battle::Ai::RoomAiState> state_;
+  mutable VS::Field::TerrainCells flags_{};
+  mutable VS::Field::TerrainCells heights_{};
+  std::uint64_t generation_ = 1;
 };
+
+void CheckNavigationCapture(const VS::Battle::Ai::FrameContext& frame,
+                            std::uint16_t flags, std::uint16_t height,
+                            std::array<std::uint16_t, 2> route,
+                            std::uint8_t region) {
+  CHECK(frame.roomBounds == 0x0302);
+  CHECK(Required(frame.tileFlags)[1][1] == flags);
+  CHECK(Required(frame.heightMap)[1][1] == height);
+  CHECK(Required(frame.area_routes)[0] == route);
+  CHECK(Required(frame.terrainRegions)[0] == region);
+}
+
+void CheckEmptyNavigationCapture(const VS::Battle::Ai::FrameContext& frame) {
+  CHECK_FALSE(frame.tileFlags);
+  CHECK_FALSE(frame.heightMap);
+  CHECK_FALSE(frame.area_routes);
+  CHECK_FALSE(frame.terrainRegions);
+  CHECK(frame.roomBounds == 0);
+}
 }  // namespace
+
+TEST_CASE("Room captures resolve only through their supplied owner",
+          "[ai][room][room-owner-capture][issue-540]") {
+  RecordingRuntime first({});
+  RecordingRuntime second({});
+  first.PublishRoomAiMap({});
+  second.PublishRoomAiMap({});
+  auto* first_state = first.PublishedState();
+  auto* second_state = second.PublishedState();
+  VS::Battle::Ai::FrameContext first_frame;
+  VS::Battle::Ai::FrameContext second_frame;
+  VS::Battle::Ai::CaptureFrameRoomBinding(first_frame, first);
+  VS::Battle::Ai::CaptureFrameRoomBinding(second_frame, second);
+  CHECK(first_frame.RoomForMutation() == first_state);
+  CHECK(second_frame.RoomForMutation() == second_state);
+  first.ReleaseRoomAiMap();
+  CHECK_FALSE(first_frame.RoomBindingIsCurrent());
+  CHECK(first_frame.RoomForMutation() == nullptr);
+  CHECK(second_frame.RoomForMutation() == second_state);
+}
+
+TEST_CASE("Actor mutation bindings retain the captured room owner",
+          "[ai][room][room-owner-bindings][issue-540]") {
+  RecordingRuntime room({});
+  room.PublishRoomAiMap({});
+  VS::Battle::Ai::FrameContext frame;
+  VS::Battle::Ai::CaptureFrameRoomBinding(frame, room);
+  VS::Battle::Actor actor{};
+  VS::Battle::Ai::ActorAiState state{};
+  VS::Battle::Ai::FrameRosterSnapshot roster;
+  roster.bindings[0].actor = &actor;
+  frame.roster = roster;
+  const VS::Battle::Ai::FrameActorBinding ai_binding(frame, &state);
+  const VS::Battle::Ai::FrameBattleActorBinding actor_binding(frame, 0);
+  CHECK(ai_binding.Get() == &state);
+  CHECK(actor_binding.Get() == &actor);
+  room.ReleaseRoomAiMap();
+  CHECK(ai_binding.Get() == nullptr);
+  CHECK(actor_binding.Get() == nullptr);
+}
+
+TEST_CASE("Room navigation captures read the supplied owner's maps and tables",
+          "[ai][room][room-navigation-owner][issue-540]") {
+  RecordingRuntime first({});
+  RecordingRuntime second({});
+  RoomAiGrid grid;
+  grid.settings.collision_extent = {2, 3};
+  grid.flags[1][1] = 0x24;
+  grid.heights[1][1] = 3;
+  auto& navigation = grid.navigation.emplace();
+  navigation.routes[0] = 0x12345678;
+  navigation.blocked_directions = {1, 2, 3, 4, 5, 6};
+  first.PublishRoomAiMap(grid);
+  grid.flags[1][1] = 0x81;
+  grid.heights[1][1] = 7;
+  navigation.routes[0] = 0xABCD9876;
+  navigation.blocked_directions[0] = 9;
+  second.PublishRoomAiMap(grid);
+
+  VS::Battle::Ai::FrameContext first_frame;
+  VS::Battle::Ai::FrameContext second_frame;
+  VS::Battle::Ai::CaptureFrameRoomNavigationInputs(first_frame, first);
+  VS::Battle::Ai::CaptureFrameRoomNavigationInputs(second_frame, second);
+  CheckNavigationCapture(first_frame, 0x24, 3, {0x5678, 0x1234}, 1);
+  CheckNavigationCapture(second_frame, 0x81, 7, {0x9876, 0xABCD}, 9);
+
+  if (auto* flags = second.TileFlags()) {
+    (*flags)[1][1] = 0x42;
+  } else {
+    FAIL("The second owner lost its published map");
+  }
+  CHECK(Required(second_frame.tileFlags)[1][1] == 0x81);
+  VS::Battle::Ai::RefreshFrameTileFlags(second_frame, second);
+  CHECK(Required(second_frame.tileFlags)[1][1] == 0x42);
+  CHECK(Required(second_frame.heightMap)[1][1] == 7);
+
+  first.ReleaseRoomAiMap();
+  CHECK_FALSE(first_frame.RoomBindingIsCurrent());
+  CheckNavigationCapture(first_frame, 0x24, 3, {0x5678, 0x1234}, 1);
+  CHECK(second_frame.RoomBindingIsCurrent());
+  VS::Battle::Ai::CaptureFrameRoomNavigationInputs(first_frame, first);
+  CheckEmptyNavigationCapture(first_frame);
+}
 
 TEST_CASE("Room AI collision flags gather the original bit fields",
           "[ai][room]") {

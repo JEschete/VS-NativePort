@@ -22,8 +22,8 @@
 #include "Render/FramebufferEffects.hpp"
 #include "Render/ScreenOverlayLive.hpp"
 
-using VS::Core::Gte::CVECTOR;
-using VS::Core::Gte::VECTOR;
+using VS::Core::Math::CVECTOR;
+using VS::Core::Math::VECTOR;
 
 namespace VS::Event {
 namespace {

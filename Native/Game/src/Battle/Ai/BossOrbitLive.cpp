@@ -135,10 +135,11 @@ void StoreOrbit(const ArenaOrbit& orbit,
   VS::Battle::Ai::orbitHeightOffset = orbit.height_offset;
 }
 
-VS::Battle::Ai::ArenaOrbitState& LiveOrbit() {
-  Require(VS::Battle::Ai::arenaOrbit != nullptr,
-          "AI orbiting boss requires the arena orbit");
-  return *VS::Battle::Ai::arenaOrbit;
+VS::Battle::Ai::ArenaOrbitState& LiveOrbit(const FrameContext& frame) {
+  auto* orbit = frame.ArenaForMutation();
+  Require(orbit != nullptr,
+          "AI orbiting boss requires its captured arena orbit");
+  return *orbit;
 }
 
 // The retreat path, the player's record, the plan, the battle actor and the
@@ -260,10 +261,10 @@ class LiveBossOrbitWorld final : public LiveFrameWorld<BossOrbitWorld> {
   template <typename Call>
   void Run(OrbitingBoss& boss, Call&& call) {
     StoreBoss(boss);
-    if (orbit_ != nullptr) StoreOrbit(*orbit_, LiveOrbit());
+    if (orbit_ != nullptr) StoreOrbit(*orbit_, LiveOrbit(Frame()));
     call();
     boss = CaptureBoss();
-    if (orbit_ != nullptr) *orbit_ = LoadOrbit(LiveOrbit());
+    if (orbit_ != nullptr) *orbit_ = LoadOrbit(LiveOrbit(Frame()));
   }
 
   AiState& state_;
@@ -282,12 +283,12 @@ AiState& StateOf(void* state) {
 template <typename Routine>
 bool UpdateWithOrbit(FrameContext& frame, AiState& state, const char* refusal,
                      Routine routine) {
-  ArenaOrbit orbit = LoadOrbit(LiveOrbit());
+  ArenaOrbit orbit = LoadOrbit(LiveOrbit(frame));
   LiveBossOrbitWorld world(frame, state, &orbit);
   OrbitingBoss boss = world.CaptureBoss();
   const std::optional<bool> result = routine(world, boss, orbit);
   world.StoreBoss(boss);
-  StoreOrbit(orbit, LiveOrbit());
+  StoreOrbit(orbit, LiveOrbit(frame));
   Require(result.has_value(), refusal);
   return result.value_or(false);
 }

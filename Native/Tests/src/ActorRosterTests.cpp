@@ -503,8 +503,6 @@ struct LiveRosterFixture {
   decltype(VS::Battle::actors) saved_actors = VS::Battle::actors;
   VS::Battle::Actor* saved_selected = VS::Battle::characterState;
   decltype(VS::Actors::actorRecords) saved_records = VS::Actors::actorRecords;
-  decltype(VS::Battle::Ai::actorAiStates) saved_ai =
-      VS::Battle::Ai::actorAiStates;
   decltype(std::to_array(VS::Actors::weaponModels)) saved_weapons =
       std::to_array(VS::Actors::weaponModels);
   decltype(VS::Battle::actorMarkers) saved_markers = VS::Battle::actorMarkers;
@@ -517,8 +515,6 @@ struct LiveRosterFixture {
     VS::Battle::characterState = nullptr;
     std::fill_n(VS::Battle::actors.begin(), saved_actors.size(), nullptr);
     std::fill_n(VS::Actors::actorRecords.begin(), saved_records.size(),
-                nullptr);
-    std::fill_n(VS::Battle::Ai::actorAiStates.begin(), saved_ai.size(),
                 nullptr);
     std::fill_n(VS::Actors::weaponModels, saved_weapons.size(), nullptr);
     std::fill_n(VS::Battle::actorMarkers.begin(), saved_markers.size(), 0);
@@ -535,7 +531,6 @@ struct LiveRosterFixture {
     VS::Battle::characterState = saved_selected;
     std::ranges::copy(saved_actors, VS::Battle::actors.begin());
     std::ranges::copy(saved_records, VS::Actors::actorRecords.begin());
-    std::ranges::copy(saved_ai, VS::Battle::Ai::actorAiStates.begin());
     std::ranges::copy(saved_weapons, VS::Actors::weaponModels);
     std::ranges::copy(saved_markers, VS::Battle::actorMarkers.begin());
     std::ranges::copy(saved_rooms, VS::State::recentRoomEnemyStates);

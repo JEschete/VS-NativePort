@@ -6,17 +6,22 @@
 #include <functional>
 #include <span>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include "Battle/FloatingLabelPlacementLive.hpp"
+#include "Core/Math/MatrixLive.hpp"
 #include "Field/RoomRenderingLiveState.hpp"
 #include "Input/ControllerLiveState.hpp"
+#include "Render/FrameProjection.hpp"
 #include "State/Timers.hpp"
 #include "TestSupport/FloatingLabelRenderingLiveFixture.hpp"
+#include "TestSupport/LiveProjection.hpp"
 
-using VS::Core::Gte::DVECTOR;
+using VS::Core::Math::DVECTOR;
 
 // The generated F00719-F00742 bodies are retired. Each parity case runs the
 // Live entry over the inputs the generated body ran and compares a digest of
@@ -47,6 +52,7 @@ struct Capture {
   std::vector<f::Packet> text;
   std::vector<f::Packet> equipment;
   std::size_t used = 0;
+  bool operator==(const Capture&) const = default;
 };
 
 struct Placement {
@@ -166,6 +172,56 @@ class SavedState {
   int tick_ = VS::State::tickSpeed;
   VS::Input::Settings settings_ = VS::Input::settings;
 };
+
+struct WorldLabelFixture {
+  SavedState saved;
+  f::ProductionTables tables;
+  f::LiveFrame frame;
+  VS::Core::Math::PerspectiveProjection saved_projection =
+      VS::Render::LiveFrameProjection();
+
+  WorldLabelFixture() {
+    VS::State::tickSpeed = 2;
+    VS::Field::areRoomUpdatesPaused = 0;
+    b::abilityTimingCueFrames = 0;
+    b::statusLabelStepTimer = 0;
+    VS::Render::FrameScratchpad().view_matrix = {
+        {{0, 0, 4096}, {0, 4096, 0}, {-4096, 0, 0}}, {100, -55, 1024}};
+  }
+  ~WorldLabelFixture() { VS::test_support::SetProjection(saved_projection); }
+  WorldLabelFixture(const WorldLabelFixture&) = delete;
+  WorldLabelFixture& operator=(const WorldLabelFixture&) = delete;
+  WorldLabelFixture(WorldLabelFixture&&) = delete;
+  WorldLabelFixture& operator=(WorldLabelFixture&&) = delete;
+};
+
+struct WorldLabelExpected {
+  Capture draws;
+  bool visible = false;
+};
+
+WorldLabelExpected ReferenceWorldLabel(f::LiveFrame& frame) {
+  auto& label = frame.labels.front();
+  const auto projected = VS::test_support::ProjectThrough(
+      VS::Render::FrameScratchpad().view_matrix,
+      VS::Core::Math::PositionOf(label.position));
+  const auto depth = projected.QuarterDepth();
+  auto draws = Run(frame, [&] {
+    if (depth > 0) {
+      b::DrawLiveLockedFloatingLabel(projected.screen_x, projected.screen_y,
+                                     &label);
+    }
+  });
+  return {.draws = std::move(draws), .visible = depth > 0};
+}
+
+void CheckWorldLabelDraw(f::LiveFrame& frame,
+                         const WorldLabelExpected& expected) {
+  const auto actual = Run(frame, b::LiveUpdateAndDrawFloatingLabels);
+  CHECK(actual == expected.draws);
+  CHECK(b::floatingLabelCount == (expected.visible ? 1 : 0));
+  if (expected.visible) CHECK(frame.labels.front().frame == 5);
+}
 
 using LabelDraw = void (*)(int, int, VS::Battle::FloatingLabel*);
 
@@ -383,6 +439,32 @@ std::uint64_t UpdateDigest(Commit update) {
   return digest.Value();
 }
 }  // namespace
+
+TEST_CASE("Live world labels use frame projection without changing results",
+          "[floating-placement-live][feedback-explicit-projection]") {
+  WorldLabelFixture fixture;
+  const auto distance = GENERATE(0L, 256L, 65535L);
+  const auto translation = GENERATE(-16L, 1024L, 32767L, 2147483647L);
+  const auto point = GENERATE(VS::Core::Math::SVECTOR{12, -30, 70, 0},
+                              VS::Core::Math::SVECTOR{-32768, 32767, 32767, 0});
+  VS::test_support::SetProjectionDistance(distance);
+  auto& view = VS::Render::FrameScratchpad().view_matrix;
+  view.t[2] = translation;
+  for (const int offset : {0, 30}) {
+    view.t[0] = 100 + offset;
+    VS::test_support::SetScreenOffset(160 + offset, 120);
+    auto& label = fixture.frame.labels.front();
+    label = {};
+    label.key.bytes[0] = 3;
+    label.frame = 4;
+    label.position = point;
+    b::floatingLabelCount = 1;
+    const auto expected = ReferenceWorldLabel(fixture.frame);
+    const VS::test_support::FrameViewProbe independent;
+    CheckWorldLabelDraw(fixture.frame, expected);
+    independent.Check();
+  }
+}
 
 TEST_CASE("F00722 Live matches the generated value digits digest",
           "[floating-placement-live][F00722]") {

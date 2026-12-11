@@ -20,8 +20,8 @@
 #include "Render/ScreenOverlayLive.hpp"
 #include "TestSupport/ScriptOpcodes.hpp"
 
-using VS::Core::Gte::CVECTOR;
-using VS::Core::Gte::VECTOR;
+using VS::Core::Math::CVECTOR;
+using VS::Core::Math::VECTOR;
 
 namespace {
 namespace event = VS::Event;

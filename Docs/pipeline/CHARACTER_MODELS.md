@@ -82,9 +82,8 @@ converter `shp-gltf` version 5 (`Extract/ShpModelConversion.hpp`, `Content/ShpMo
   and reports invalid edits with file/member. `RequireConversions` requires
   the `shp-gltf` batch. Loads complete on the requesting update; larger-than-
   original edits are refused.
-- Typed actors preserve and play `shp.sound`; release stops it when the last
-  same-ID actor unloads. Room spawning still supplies ZUD shape bytes, so
-  typed-SHP adoption is incomplete.
+- [Typed room assembly](MODEL_GEOMETRY.md#native-room-assembly) loads bodies,
+  equipment and banks without a ZUD reconstruction. Other SHP paths remain open.
 - **Round-trip limits.** Tested geometry edits: move a vertex by moving every glTF corner that shares its
   `_VS_VERTEX` number. Positions round to whole units and must stay within -32768 to 32767 of the bone's origin on
   each axis. A corner moved alone is refused. UVs round to texels 0 to 255 each way; colours (coloured models only)

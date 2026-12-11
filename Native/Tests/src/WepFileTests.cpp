@@ -45,11 +45,13 @@
 #include "Extract/WepModelConversion.hpp"
 #include "Render/Display.hpp"
 #include "Render/Frame.hpp"
+#include "Render/FrameProjection.hpp"
 #include "Render/ModelDraw.hpp"
 #include "Render/ModelGeometryLive.hpp"
 #include "Render/ModelWorkspace.hpp"
 #include "Render/Render.hpp"
 #include "Render/Textures.hpp"
+#include "TestSupport/LiveProjection.hpp"
 #include "TestSupport/ModelFixtures.hpp"
 
 namespace {
@@ -637,9 +639,9 @@ struct LiveWeaponFixture {
   void* saved_buffer = VS::Render::legacyPrimitiveBuffers[0];
   VS::Render::ModelScratchpad saved_workspace = *VS::Render::ModelWorkspace();
   VS::Actors::SkeletonPose saved_pose = VS::Actors::skeletonPose;
-  VS::Core::Gte::MATRIX saved_camera = VS::Actors::boneMatrixScratch;
+  VS::Core::Math::MATRIX saved_camera = VS::Actors::boneMatrixScratch;
   VS::Core::Math::PerspectiveProjection saved_projection =
-      VS::Core::Gte::SharedProjection();
+      VS::Render::LiveFrameProjection();
   std::vector<std::uint32_t> primitives =
       std::vector<std::uint32_t>(0x20000 / sizeof(std::uint32_t));
   std::array<std::uint32_t, 2048> ordering{};
@@ -658,8 +660,8 @@ struct LiveWeaponFixture {
     VS::Render::FrameScratchpad().ordering_table = ordering.data();
     VS::Render::frameBuf = 0;
     VS::Render::legacyPrimitiveBuffers[0] = primitives.data();
-    VS::Core::Gte::SetGeomScreen(256);
-    VS::Core::Gte::SetGeomOffset(160, 120);
+    VS::test_support::SetProjectionDistance(256);
+    VS::test_support::SetScreenOffset(160, 120);
     auto& camera = VS::Actors::boneMatrixScratch;
     camera = {};
     camera.m[0][0] = camera.m[1][1] = camera.m[2][2] = 4096;
@@ -680,7 +682,7 @@ struct LiveWeaponFixture {
     *VS::Render::ModelWorkspace() = saved_workspace;
     VS::Actors::skeletonPose = saved_pose;
     VS::Actors::boneMatrixScratch = saved_camera;
-    VS::Core::Gte::SetSharedProjection(saved_projection);
+    VS::test_support::SetProjection(saved_projection);
     active = nullptr;
   }
   LiveWeaponFixture(const LiveWeaponFixture&) = delete;
@@ -762,7 +764,7 @@ content::WepFile LargeNativeWeapon() {
 void CheckLiveWeaponProjection(LiveWeaponFixture& fixture,
                                VS::Actors::WeaponGeometryInstance& native) {
   auto& weapon = fixture.records[0];
-  VS::Core::Gte::MATRIX root_matrix{};
+  VS::Core::Math::MATRIX root_matrix{};
   root_matrix.m[0][0] = root_matrix.m[1][1] = root_matrix.m[2][2] = 4096;
   root_matrix.t[2] = 1024;
   VS::Actors::DrawLiveActorWeaponModel(&weapon, &root_matrix);

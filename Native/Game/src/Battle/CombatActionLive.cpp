@@ -21,11 +21,12 @@
 #include "Battle/ActionFlow.hpp"
 #include "Battle/ActionPreviewLive.hpp"
 #include "Battle/ActionResolution.hpp"
+#include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/ActorVitalsLive.hpp"
-#include "Battle/Ai/ActorState.hpp"
+#include "Battle/Ai/ActorStateStore.hpp"
 #include "Battle/Ai/AiState.hpp"
-#include "Battle/Ai/FrameUpdate.hpp"
+#include "Battle/Ai/FrameUpdateLive.hpp"
 #include "Battle/Damage.hpp"
 #include "Battle/DamageCalculationsLive.hpp"
 #include "Battle/FloatingLabelPlacementLive.hpp"
@@ -213,7 +214,7 @@ class Trajectory final : public ActionTrajectoryWorld {
     if (limb < -1 || limb >= static_cast<int>(kActionLimbCount)) {
       return std::nullopt;
     }
-    Core::Gte::SVECTOR position{};
+    Core::Math::SVECTOR position{};
     LiveActionTargetLimbPosition(slot, limb, &position);
     return std::bit_cast<ActionPoint>(position);
   }
@@ -230,7 +231,7 @@ class Trajectory final : public ActionTrajectoryWorld {
   }
   ActionPoint Origin(int slot) {
     ValidateModel(slot);
-    Core::Gte::SVECTOR position{};
+    Core::Math::SVECTOR position{};
     Require(Actors::LiveActorBonePosition(slot, 0, &position, 0) >= 0,
             "Combat trajectory source has no position");
     return std::bit_cast<ActionPoint>(position);
@@ -372,8 +373,23 @@ std::expected<LiveCombatResolution, std::string> ResolveLiveCombatAction(
 
 std::optional<ActionQueueInputs> CaptureLiveActionQueueInputs() {
   if (actionState == nullptr) return std::nullopt;
+  const auto& source = actionState->selection;
+  // Previous-hit factors read slot zero even when target_count is zero.
+  ActionSelectionInputs selection{
+      .previous = {source.targets[0].target.hp, source.targets[0].target.mp},
+      .primary = {source.primary_target.target.hp,
+                  source.primary_target.target.mp},
+      .primary_hp_effect =
+          static_cast<std::uint8_t>(source.primary_target.hp_effect),
+      .affinity = static_cast<std::uint8_t>(source.affinity)};
+  if (source.action_id < actionDefinitions.size()) {
+    const auto& definition = actionDefinitions[source.action_id];
+    selection.definition = {.type = static_cast<std::uint8_t>(definition.type),
+                            .cost = definition.cost};
+  }
   return ActionQueueInputs{.queue_index = actionState->queue_index,
-                           .chain_step = actionState->chain_step};
+                           .chain_step = actionState->chain_step,
+                           .selection = selection};
 }
 
 std::expected<std::optional<std::uint32_t>, std::string>
@@ -469,7 +485,8 @@ std::optional<std::uint8_t> LiveCombatPresentationSlot(
       components->stats == nullptr || actor->stats != components->stats ||
       Actors::actorRecords[*slot] != components->body ||
       Field::gimmickInstances[*slot] != components->gimmick ||
-      Ai::actorAiStates[*slot] != Actors::LiveActorAiState(identity)) {
+      Ai::LiveActorStateStore().Find(identity) !=
+          Actors::LiveActorAiState(identity)) {
     Core::LogWarn("combat", "Presentation refused a retired or rebound actor");
     return std::nullopt;
   }
@@ -539,11 +556,7 @@ std::expected<CombatImpactResult, std::string> CommitLiveCombatImpact(
     for (const auto& event : applied->events) {
       const auto* movement = std::get_if<CombatMovementChange>(&event);
       if (ai == nullptr || movement == nullptr) continue;
-      Ai::VerticalMovementSteps steps;
-      Ai::SetActorVerticalMovementSteps(steps, movement->walk, movement->run);
-      ai->walk_step = steps.walk_step;
-      ai->run_step = steps.run_step;
-      ai->max_range = steps.max_range;
+      Ai::SetActorAiVerticalMovementSteps(*ai, movement->walk, movement->run);
     }
     return applied;
   } catch (const InputRefusal& error) {

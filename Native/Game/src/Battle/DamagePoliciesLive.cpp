@@ -27,12 +27,12 @@ void Require(bool valid) {
     std::abort();
   }
 }
-const VS::Battle::ActorStats* StatsOf(const VS::Battle::HitResult* hit) {
+const VS::Battle::ActorStats* StatsOf(const VS::Battle::HitResult* hit,
+                                      ResolutionContext& resolution) {
   Require(hit != nullptr);
-  const auto slot = hit->target.target_actor;
-  Require(slot < std::size(VS::Battle::actors) &&
-          VS::Battle::actors[slot] != nullptr);
-  return VS::Battle::actors[slot]->stats;
+  const auto* actor = resolution.ActorAt(hit->target.target_actor);
+  Require(actor != nullptr);
+  return resolution.BindStats(actor->stats);
 }
 auto HitAmounts(const VS::Battle::HitResult& hit) {
   std::array<std::int16_t, Items::kLimbCount> result{};
@@ -73,11 +73,12 @@ std::int16_t LiveApplyDamageGemMultiplier(ActionDefinition* action,
 // decomp: func_80080000 (src/BATTLE/BATTLE.PRG/146C.c:10547).
 void LiveDistributeHitLimbDamage(ActionDefinition* action,
                                  VS::Battle::HitResult* hit,
-                                 std::int16_t amount) {
+                                 std::int16_t amount,
+                                 ResolutionContext& resolution) {
   // The original clears before resolving any required actor/action input.
   ClearHitLimbArmorLoss(VS::Battle::limbArmorDpLoss);
   Require(action != nullptr);
-  const auto* stats = StatsOf(hit);
+  const auto* stats = StatsOf(hit, resolution);
   const auto category = static_cast<std::uint8_t>(action->category);
   const auto kind = DamageDistribution(category);
   std::array<StatFactorVital, Items::kLimbCount> vitals{};
@@ -108,8 +109,9 @@ void LiveDistributeHitLimbDamage(ActionDefinition* action,
 
 // decomp: func_800801E0 (src/BATTLE/BATTLE.PRG/146C.c:10599).
 void LiveDistributeLimbRecovery(ActionDefinition*, VS::Battle::HitResult* hit,
-                                std::int16_t amount) {
-  const auto* stats = StatsOf(hit);
+                                std::int16_t amount,
+                                ResolutionContext& resolution) {
+  const auto* stats = StatsOf(hit, resolution);
   Require(stats != nullptr);
   const auto vitals = Vitals(*stats);
   auto amounts = HitAmounts(*hit);
@@ -117,26 +119,27 @@ void LiveDistributeLimbRecovery(ActionDefinition*, VS::Battle::HitResult* hit,
   CommitAmounts(*hit, amounts);
 }
 // decomp: getLastValue (src/BATTLE/BATTLE.PRG/146C.c:11170; was _getLastValue).
-std::int16_t LiveLastActionStatValue(ActionDefinition*, VS::Battle::HitResult*,
-                                     VS::Battle::HitResult*, int, int) {
-  return LastActionStatValue(VS::Battle::lastActionStatValue);
+std::int16_t LiveLastActionStatValue(
+    ActionDefinition*, VS::Battle::HitResult*, VS::Battle::HitResult*, int, int,
+    VS::Battle::ResolutionContext& resolution) {
+  return LastActionStatValue(resolution.last_value);
 }
 // decomp: factorLastValue (src/BATTLE/BATTLE.PRG/146C.c:12144; was
 // _factorLastValue).
-std::int16_t LiveScaleLastActionStatValue(ActionDefinition* action,
-                                          VS::Battle::HitResult*,
-                                          VS::Battle::HitResult*, int hit,
-                                          int) {
+std::int16_t LiveScaleLastActionStatValue(
+    ActionDefinition* action, VS::Battle::HitResult*, VS::Battle::HitResult*,
+    int hit, int, VS::Battle::ResolutionContext& resolution) {
   Require(action != nullptr && hit >= 0 &&
           static_cast<std::size_t>(hit) < std::size(action->hits));
   return ScaleLastActionStatValue(
-      VS::Battle::lastActionStatValue,
+      resolution.last_value,
       static_cast<std::uint8_t>(action->hits[hit].stat_factor));
 }
 // decomp: getRisk (src/BATTLE/BATTLE.PRG/146C.c:12156; was _getRisk).
 std::int16_t LiveTargetRisk(ActionDefinition*, VS::Battle::HitResult*,
-                            VS::Battle::HitResult* target, int, int) {
-  const auto* stats = StatsOf(target);
+                            VS::Battle::HitResult* target, int, int,
+                            VS::Battle::ResolutionContext& resolution) {
+  const auto* stats = StatsOf(target, resolution);
   Require(stats != nullptr);
   return TargetRisk(stats->risk);
 }

@@ -30,6 +30,7 @@
 #include "Battle/Ai/ActorCreationLive.hpp"
 #include "Battle/Ai/ActorSettings.hpp"
 #include "Battle/Ai/ActorState.hpp"
+#include "Battle/Ai/ActorStateStore.hpp"
 #include "Battle/Ai/AiState.hpp"
 #include "Battle/Ai/FrameUpdateLive.hpp"
 #include "Battle/Ai/Navigation.hpp"
@@ -629,10 +630,7 @@ static_assert(offsetof(CreationTestModel, bones) ==
 // and restored around one test, with a private heap.
 struct LiveCreationFixture {
   decltype(VS::Battle::actors) saved_actors = VS::Battle::actors;
-  decltype(VS::Battle::Ai::actorAiStates) saved_states =
-      VS::Battle::Ai::actorAiStates;
   decltype(VS::Actors::actorRecords) saved_records = VS::Actors::actorRecords;
-  VS::Battle::Ai::RoomAiState* saved_room = VS::Battle::Ai::roomAiState;
   decltype(VS::Battle::Ai::tileFlagMap) saved_flags =
       VS::Battle::Ai::tileFlagMap;
   VS::test_support::ScopedRoomAiTables no_tables{std::nullopt};
@@ -642,7 +640,8 @@ struct LiveCreationFixture {
   alignas(VS::Core::Memory::kHeapUnitBytes)
       std::array<std::byte, VS::Core::Memory::kHeapUnitBytes * 3072> arena{};
   VS::Core::Memory::ScopedLiveGameHeap heap{arena};
-  VS::Battle::Ai::RoomAiState room{};
+  VS::test_support::ScopedRoomAiState room_owner;
+  VS::Battle::Ai::RoomAiState& room = room_owner.State();
   std::uint16_t flags[32][32]{};
   VS::Battle::Actor actor{};
   VS::Battle::ActorStats stats{};
@@ -652,11 +651,8 @@ struct LiveCreationFixture {
   LiveCreationFixture() {
     std::fill_n(VS::Battle::actors.begin(), saved_actors.size(), nullptr);
     VS::Actors::ResetLiveActorHandles();
-    std::fill_n(VS::Battle::Ai::actorAiStates.begin(), saved_states.size(),
-                nullptr);
     std::fill(std::begin(VS::Actors::actorRecords),
               std::end(VS::Actors::actorRecords), nullptr);
-    VS::Battle::Ai::roomAiState = &room;
     VS::Battle::Ai::tileFlagMap = flags;
     VS::Battle::Ai::attributeActorMask = 0;
     model.bones[1].auxiliary_tag = 2;
@@ -670,9 +666,7 @@ struct LiveCreationFixture {
     VS::Render::ForgetLiveModelExtent(&model);
     VS::Actors::ResetLiveActorHandles();
     std::ranges::copy(saved_actors, std::begin(VS::Battle::actors));
-    std::ranges::copy(saved_states, std::begin(VS::Battle::Ai::actorAiStates));
     std::ranges::copy(saved_records, std::begin(VS::Actors::actorRecords));
-    VS::Battle::Ai::roomAiState = saved_room;
     VS::Battle::Ai::tileFlagMap = saved_flags;
     saved_frame.room_generation =
         VS::Battle::Ai::CaptureLiveFrameContinuation().room_generation;
@@ -730,12 +724,11 @@ struct LiveCreationFixture {
   }
 };
 
-// Ashley's state points at her actor, model, stats and position in the heap.
+// The native state keeps borrowed links to the actor's components.
 void CheckLiveStateLinks(const VS::Battle::Ai::ActorAiState& state,
                          const LiveCreationFixture& fixture) {
-  const auto* address = reinterpret_cast<const std::byte*>(&state);
-  CHECK(address >= fixture.arena.data());
-  CHECK(address < fixture.arena.data() + fixture.arena.size());
+  CHECK_FALSE(VS::Core::Memory::LivePayloadContaining(&state).has_value());
+  CHECK(VS::Core::Memory::GameHeap().Empty());
   CHECK(state.actor_id == 0);
   CHECK(state.actor == reinterpret_cast<const VS::Battle::Ai::EngagementData*>(
                            &fixture.actor));
@@ -775,6 +768,19 @@ void CheckLiveStatePlacement(const VS::Battle::Ai::ActorAiState& state) {
   CHECK(state.patrol_direction == 1);
   CHECK(state.reserved124 == 0);
 }
+
+VS::Battle::Ai::FrameContext CaptureCreatedAshley(
+    LiveCreationFixture& fixture) {
+  fixture.PrepareAshley();
+  REQUIRE(VS::Battle::Ai::CreateLiveActorAiState(&fixture.actor, -1) == 0);
+  VS::Battle::Ai::FrameContext frame;
+  frame.actors[0] = VS::Battle::Ai::LiveActorStateStore().Find(
+      VS::Actors::LiveActorIdentity(&fixture.actor));
+  REQUIRE(frame.actors[0] != nullptr);
+  frame.actor_bindings[0] = VS::Actors::CaptureLiveActorAiBinding(
+      VS::Actors::LiveActorIdentity(&fixture.actor));
+  return frame;
+}
 }  // namespace
 
 TEST_CASE("Live AI creation builds Ashley's state from her actor record",
@@ -786,7 +792,8 @@ TEST_CASE("Live AI creation builds Ashley's state from her actor record",
   const int idle =
       VS::Battle::Ai::CreateLiveActorAiState(&fixture.actor, options);
   CHECK(idle == (options == 0x20 ? 1 : 0));
-  const VS::Battle::Ai::ActorAiState* state = VS::Battle::Ai::actorAiStates[0];
+  const auto* state = VS::Battle::Ai::LiveActorStateStore().Find(
+      VS::Actors::LiveActorIdentity(&fixture.actor));
   REQUIRE(state != nullptr);
   CHECK(VS::Battle::Ai::attributeActorMask == 1);
   CheckLiveStateLinks(*state, fixture);
@@ -798,6 +805,62 @@ TEST_CASE("Live AI creation builds Ashley's state from her actor record",
   CHECK(state->behavior_mode == 0);
   CHECK(fixture.actor.command_opcode == 0);
   CHECK(fixture.actor.command_flags == 0xA0);
+}
+
+TEST_CASE("AI creation binds its owned native state",
+          "[ai][actor-creation][creation-live][ai-owned-creation]") {
+  LiveCreationFixture fixture;
+  fixture.PrepareAshley();
+  REQUIRE(VS::Battle::Ai::CreateLiveActorAiState(&fixture.actor, -1) == 0);
+  const auto identity = VS::Actors::LiveActorIdentity(&fixture.actor);
+  auto& store = VS::Battle::Ai::LiveActorStateStore();
+  const auto* state = store.Find(identity);
+  REQUIRE(state != nullptr);
+  CHECK(VS::Actors::LiveActorAiState(identity) == state);
+  CHECK(state->walk_step == 6);
+}
+
+TEST_CASE("Actor AI storage refuses duplicate ownership and foreign retirement",
+          "[ai][actor-creation][actor-ai-owner][issue-540]") {
+  LiveCreationFixture fixture;
+  const auto frame = CaptureCreatedAshley(fixture);
+  const auto owner = VS::Actors::LiveActorIdentity(&fixture.actor);
+  auto& store = VS::Battle::Ai::LiveActorStateStore();
+  VS::Battle::Ai::ActorAiState foreign{};
+  CHECK_FALSE(store.Create(VS::Actors::SpawnedActor::kNone));
+  CHECK_FALSE(store.Create(owner));
+  CHECK_FALSE(store.Retire(owner, &foreign));
+  CHECK(store.Find(owner) == frame.Actor(0));
+  CHECK_FALSE(store.Owns(&foreign));
+}
+
+TEST_CASE("Actor handle reset releases native AI and invalidates captures",
+          "[ai][actor-creation][actor-ai-owner][issue-540]") {
+  LiveCreationFixture fixture;
+  const auto frame = CaptureCreatedAshley(fixture);
+  const auto owner = VS::Actors::LiveActorIdentity(&fixture.actor);
+  VS::Actors::ResetLiveActorHandles();
+  CHECK(VS::Battle::Ai::LiveActorStateStore().Find(owner) == nullptr);
+  CHECK(frame.Actor(0) == nullptr);
+  CHECK(VS::Actors::LiveActorAiState(owner) == nullptr);
+}
+
+TEST_CASE("Actor identity reuse cannot reach or retire its previous AI owner",
+          "[ai][actor-creation][actor-ai-owner][issue-540]") {
+  LiveCreationFixture fixture;
+  const auto retired = CaptureCreatedAshley(fixture);
+  const auto old_owner = VS::Actors::LiveActorIdentity(&fixture.actor);
+  VS::Actors::InvalidateLiveActorHandle(0, &fixture.actor);
+  VS::Battle::actors[0] = nullptr;
+  auto& store = VS::Battle::Ai::LiveActorStateStore();
+  CHECK(store.Find(old_owner) == nullptr);
+  CHECK(retired.Actor(0) == nullptr);
+  const auto current = CaptureCreatedAshley(fixture);
+  const auto owner = VS::Actors::LiveActorIdentity(&fixture.actor);
+  CHECK(owner != old_owner);
+  CHECK_FALSE(store.Retire(old_owner, current.Actor(0)));
+  CHECK(store.Find(owner) == current.Actor(0));
+  CHECK(retired.Actor(0) == nullptr);
 }
 
 TEST_CASE("Live AI creation registers an auxiliary special actor",
@@ -824,7 +887,8 @@ TEST_CASE("Live AI creation registers an auxiliary special actor",
         VS::Actors::SpawnedActor::kNone);
   if (!stale_holder) CHECK(fixture.room.special_actors[0] == holder_id);
   CHECK(VS::Battle::Ai::attributeActorMask == (1 << 6));
-  CHECK(VS::Battle::Ai::actorAiStates[6] == nullptr);
+  CHECK(VS::Battle::Ai::LiveActorStateStore().Find(
+            VS::Actors::LiveActorIdentity(&fixture.actor)) == nullptr);
 }
 
 TEST_CASE("AI creation retains its original module address",
@@ -866,11 +930,9 @@ TEST_CASE("Planning invariant termination child",
           "[.planning-uncaught-child]") {
   VS::Platform::InstallCrashHandler();
   VS::Battle::Actor actor{};
-  VS::Battle::Ai::RoomAiState room{};
+  VS::test_support::ScopedRoomAiState room_owner;
   actor.id = 0;
-  VS::Battle::Ai::roomAiState = &room;
   VS::Battle::actors[0] = &actor;
-  VS::Battle::Ai::actorAiStates[0] = nullptr;
   try {
     VS::Battle::Ai::RebuildLiveActorActionPlans(nullptr);
   } catch (...) {

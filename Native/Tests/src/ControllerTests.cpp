@@ -13,7 +13,7 @@
 #include <catch2/generators/catch_generators.hpp>
 #include <catch2/generators/catch_generators_range.hpp>
 
-#include "Boot/GameLoop.hpp"
+#include "Boot/SessionLive.hpp"
 #include "Content/ModuleData.hpp"
 #include "Core/Log.hpp"
 #include "Input/Actions.hpp"
@@ -229,7 +229,7 @@ struct LiveControllerGlobals {
   int held = VS::Input::buttonsState;
   VS::Input::Settings settings = VS::Input::settings;
   int tick_speed = VS::State::tickSpeed;
-  int soft_reset = VS::Boot::isSoftResetEnabled;
+  bool soft_reset = VS::Boot::LiveSessionState().soft_reset.enabled;
 
   LiveControllerGlobals(const LiveControllerGlobals&) = delete;
   LiveControllerGlobals& operator=(const LiveControllerGlobals&) = delete;
@@ -250,14 +250,14 @@ struct LiveControllerGlobals {
     VS::Input::buttonsState = held;
     VS::Input::settings = settings;
     VS::State::tickSpeed = tick_speed;
-    VS::Boot::isSoftResetEnabled = soft_reset;
+    VS::Boot::LiveSessionState().soft_reset.enabled = soft_reset;
   }
 };
 
 // Runs live frames at normal speed from a cleared button history.
 void PrepareLiveControllers() {
   VS::State::tickSpeed = 1;
-  VS::Boot::isSoftResetEnabled = 0;
+  VS::Boot::LiveSessionState().soft_reset.enabled = false;
   VS::Input::previousButtons = 0;
   std::ranges::fill(VS::Input::buttonHeldFrames, 0U);
   Input::ResetLivePadLinks();

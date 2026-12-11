@@ -30,11 +30,16 @@
 #include "Audio/SoundEffectPrograms.hpp"
 #include "Audio/SoundEffectProgramsLive.hpp"
 #include "Audio/SoundEffects/SoundEffects.hpp"
+#include "Audio/SoundPlayback.hpp"
 #include "Audio/SoundPlaybackLive.hpp"
 #include "Audio/SoundState.hpp"
 #include "Core/Log.hpp"
+#include "Core/Math/ScalarMath.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Legacy/Psx.hpp"
+#include "Render/FrameProjection.hpp"
+#include "Render/Render.hpp"
+#include "TestSupport/LiveProjection.hpp"
 
 namespace {
 namespace Core = VS::Core;
@@ -176,7 +181,89 @@ void CheckFadeLengths(const VS::Audio::SeqChannel& channel, int operation,
   CHECK(channel.effect_pitch_scale_slide_length ==
         (operation == 2 ? duration : 0));
 }
+
+struct WorldSfxFixture {
+  SfxSelectionFixture sound;
+  Core::Math::MATRIX saved_view = VS::Render::FrameScratchpad().view_matrix;
+  Core::Math::PerspectiveProjection saved_projection =
+      VS::Render::LiveFrameProjection();
+  VS::Audio::CommandHandler saved_handler =
+      VS::Audio::Mixer::kCommandHandlers[0x24];
+
+  WorldSfxFixture() {
+    sound.bank.program.reserved0 = VS::Audio::Playback::kAkaoMagic;
+    sound.bank.program.flags = 0;
+    VS::Audio::soundState.current_sfx_bank = 1;
+    VS::Audio::soundState.sfx_bank_data[0] = &sound.bank;
+    VS::Audio::Mixer::kCommandHandlers[0x24] = [](VS::Audio::CommandParams*) {};
+    VS::test_support::SetScreenOffset(160, 120);
+    VS::Render::FrameScratchpad().view_matrix = {
+        {{0, 0, 4096}, {0, 4096, 0}, {-4096, 0, 0}}, {100, -55, 0}};
+  }
+
+  ~WorldSfxFixture() {
+    VS::Audio::Mixer::kCommandHandlers[0x24] = saved_handler;
+    VS::Render::FrameScratchpad().view_matrix = saved_view;
+    VS::test_support::SetProjection(saved_projection);
+  }
+  WorldSfxFixture(const WorldSfxFixture&) = delete;
+  WorldSfxFixture& operator=(const WorldSfxFixture&) = delete;
+  WorldSfxFixture(WorldSfxFixture&&) = delete;
+  WorldSfxFixture& operator=(WorldSfxFixture&&) = delete;
+
+  VS::Audio::SfxMix Play(Core::Math::SVECTOR point) {
+    auto& arguments = VS::Audio::Driver::commandArguments;
+    arguments.param3 = -1;
+    arguments.param4 = -1;
+    VS::Audio::LivePlayWorldSfx(VS::Audio::kSfxBankEffectTags, 0, &point);
+    return {.pan = arguments.param3, .volume = arguments.param4};
+  }
+};
+
+VS::Audio::SfxMix ReferenceWorldMix(const Core::Math::SVECTOR& point) {
+  const auto projected = VS::test_support::ProjectThrough(
+      VS::Render::FrameScratchpad().view_matrix, Core::Math::PositionOf(point));
+  return VS::Audio::SfxPanAndVolume({.screen_xy = projected.PackedScreen(),
+                                     .depth = projected.QuarterDepth()});
+}
 }  // namespace
+
+TEST_CASE("World SFX preserve frame projection mixes without register writes",
+          "[audio][sfx-selection][sfx-explicit-projection]") {
+  WorldSfxFixture fixture;
+  const auto distance = GENERATE(0L, 256L, 65535L);
+  const auto translation = GENERATE(-16L, 800L, 32767L, 2147483647L);
+  const auto point = GENERATE(Core::Math::SVECTOR{12, -30, 70, 0},
+                              Core::Math::SVECTOR{-32768, 32767, 32767, 0});
+  VS::test_support::SetProjectionDistance(distance);
+  VS::Render::FrameScratchpad().view_matrix.t[2] = translation;
+  const auto expected = ReferenceWorldMix(point);
+  const auto projection = VS::Render::LiveFrameProjection();
+  const auto actual = fixture.Play(point);
+  CHECK(actual == (expected.volume > 0
+                       ? expected
+                       : VS::Audio::SfxMix{.pan = -1, .volume = -1}));
+  CHECK(VS::Render::LiveFrameProjection() == projection);
+  CHECK(fixture.sound.messages.empty());
+}
+
+TEST_CASE("World SFX recapture camera changes between requests",
+          "[audio][sfx-selection][sfx-explicit-projection]") {
+  WorldSfxFixture fixture;
+  const Core::Math::SVECTOR point{12, -30, 70, 0};
+  VS::test_support::SetProjectionDistance(256);
+  auto& view = VS::Render::FrameScratchpad().view_matrix;
+  view.t[2] = 800;
+  const auto first = fixture.Play(point);
+  CHECK(first == ReferenceWorldMix(point));
+  view.t[0] = -500;
+  view.t[2] = 4096;
+  VS::test_support::SetScreenOffset(-64, 120);
+  const auto second = fixture.Play(point);
+  CHECK(second == ReferenceWorldMix(point));
+  CHECK(second != first);
+  CHECK(fixture.sound.messages.empty());
+}
 
 TEST_CASE(
     "Selected private SFX banks retain serialized routing and channel rotation",

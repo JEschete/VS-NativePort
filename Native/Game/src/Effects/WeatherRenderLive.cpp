@@ -12,8 +12,10 @@
 #include <vector>
 
 #include "Content/RoomNavigation.hpp"
-#include "Core/Gte.hpp"
 #include "Core/Log.hpp"
+#include "Core/Math/MatrixLive.hpp"
+#include "Core/Math/Projection.hpp"
+#include "Core/Math/Records.hpp"
 #include "Effects/WeatherPool.hpp"
 #include "Effects/WeatherPoolLiveSupport.hpp"
 #include "Effects/WeatherRender.hpp"
@@ -25,6 +27,7 @@
 #include "Field/Weather.hpp"
 #include "Legacy/Psx.hpp"
 #include "Render/Frame.hpp"
+#include "Render/FrameProjection.hpp"
 #include "Render/LegacyPackets.hpp"
 #include "Render/Render.hpp"
 #include "Render/SpritesLive.hpp"
@@ -32,11 +35,7 @@
 #include "Render/UiPrimitives.hpp"
 #include "State/Timers.hpp"
 
-using VS::Core::Gte::RotTrans;
-using VS::Core::Gte::RotTransPers;
-using VS::Core::Gte::RotTransPers4;
-using VS::Core::Gte::SVECTOR;
-using VS::Core::Gte::VECTOR;
+using VS::Core::Math::VECTOR;
 
 using VS::Legacy::GpuHandle;
 
@@ -67,55 +66,36 @@ void Refuse(std::string_view call, std::string_view reason) {
   }
 }
 
-[[nodiscard]] SVECTOR VectorOf(const WeatherPoint& point) noexcept {
-  return {.vx = point.x, .vy = point.y, .vz = point.z, .pad = 0};
-}
-
-[[nodiscard]] WeatherScreenPoint ScreenOf(VS::Core::Gte::Word sxy) noexcept {
-  const auto word = static_cast<std::uint32_t>(sxy);
-  return {.x = static_cast<std::int16_t>(static_cast<std::uint16_t>(word)),
-          .y = static_cast<std::int16_t>(
-              static_cast<std::uint16_t>(word >> kHighHalfShift))};
-}
-
 class LiveRenderHost final : public WeatherRenderHost {
  public:
-  void BeginProjection() override { Render::LoadLiveFrameViewMatrix(); }
+  void BeginProjection() override {
+    transform_ = Core::Math::TransformOf(Render::FrameScratchpad().view_matrix);
+    projection_ = VS::Render::LiveFrameProjection();
+  }
 
   WeatherProjection Project(const WeatherPoint& point) override {
-    SVECTOR vertex = VectorOf(point);
-    VS::Core::Gte::Word screen = 0;
-    VS::Core::Gte::Word interpolation = 0;
-    VS::Core::Gte::Word flags = 0;
-    const VS::Core::Gte::Word depth =
-        RotTransPers(&vertex, &screen, &interpolation, &flags);
-    return {.screen = ScreenOf(screen),
-            .depth = static_cast<std::int32_t>(depth)};
+    const auto vertex = Core::Math::ProjectVertex(transform_, projection_,
+                                                  {point.x, point.y, point.z});
+    return {.screen = {vertex.screen_x, vertex.screen_y},
+            .depth = vertex.QuarterDepth()};
   }
 
   WeatherQuadProjection ProjectQuad(
       const std::array<WeatherPoint, kWeatherQuadCorners>& corners) override {
-    std::array<SVECTOR, kWeatherQuadCorners> vertices{};
-    std::ranges::transform(corners, vertices.begin(), VectorOf);
-    std::array<VS::Core::Gte::Word, kWeatherQuadCorners> screens{};
-    VS::Core::Gte::Word interpolation = 0;
-    VS::Core::Gte::Word flags = 0;
-    const VS::Core::Gte::Word depth = RotTransPers4(
-        &vertices[0], &vertices[1], &vertices[2], &vertices.back(), &screens[0],
-        &screens[1], &screens[2], &screens.back(), &interpolation, &flags);
-    WeatherQuadProjection projection{.depth = static_cast<std::int32_t>(depth)};
-    std::ranges::transform(screens, projection.screens.begin(), ScreenOf);
-    return projection;
+    WeatherQuadProjection result;
+    for (std::size_t index = 0; index < corners.size(); ++index) {
+      const auto vertex = Project(corners[index]);
+      result.screens[index] = vertex.screen;
+      result.depth = vertex.depth;
+    }
+    return result;
   }
 
   WeatherTransform Transform(const WeatherPoint& point) override {
-    SVECTOR vertex = VectorOf(point);
-    VECTOR result{};
-    VS::Core::Gte::Word flags = 0;
-    RotTrans(&vertex, &result, &flags);
-    return {.x = static_cast<std::int32_t>(result.vx),
-            .y = static_cast<std::int32_t>(result.vy),
-            .z = static_cast<std::int32_t>(result.vz)};
+    const auto result = Core::Math::RotateTranslateVertex(
+                            transform_, {point.x, point.y, point.z})
+                            .mac;
+    return {.x = result.x, .y = result.y, .z = result.z};
   }
 
   std::optional<std::uint8_t> CollisionSurface(std::int32_t tile_x,
@@ -155,6 +135,10 @@ class LiveRenderHost final : public WeatherRenderHost {
     *entry = (link & ~kLinkMask) | (GpuHandle(tag) & kLinkMask);
     VS::Render::FrameScratchpad().primitive_cursor = tag + words;
   }
+
+ private:
+  Core::Math::Transform3 transform_{};
+  Core::Math::PerspectiveProjection projection_{};
 };
 
 [[nodiscard]] WeatherFrame LiveFrame() {

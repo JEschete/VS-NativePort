@@ -25,8 +25,8 @@
 #include "Render/Camera.hpp"
 #include "Render/CameraViewLive.hpp"
 
-using VS::Core::Gte::SVECTOR;
-using VS::Core::Gte::VECTOR;
+using VS::Core::Math::SVECTOR;
+using VS::Core::Math::VECTOR;
 
 using VS::Battle::ActionRequestRecord;
 using VS::Battle::ActionState;

@@ -6,6 +6,7 @@
 #include <cstring>
 #include <exception>
 #include <format>
+#include <future>
 #include <optional>
 #include <set>
 #include <span>
@@ -28,13 +29,16 @@
 #include "Content/RoomNavigation.hpp"
 #include "Content/ZoneTables.hpp"
 #include "Core/Log.hpp"
+#include "Core/Sha256.hpp"
 #include "Field/CollisionSampling.hpp"
 #include "Field/DoorRecord.hpp"
+#include "Field/EncounterCatalogCache.hpp"
 #include "Field/EncounterSpawnProfile.hpp"
 #include "Field/LoadedRoom.hpp"
 #include "Field/Mpd.hpp"
 #include "Field/RoomLoading.hpp"
 #include "Legacy/Psx.hpp"
+#include "Platform/Sha256.hpp"
 
 namespace VS::Game {
 namespace {
@@ -183,17 +187,16 @@ EncounterRoom ReadRoom(const Content::DataStore& store,
 
 EncounterZone ReadZone(const Content::DataStore& store,
                        Content::RoomRecordsReader& reader,
-                       const Content::DataStore::Entry& entry, int id) {
+                       const Content::DataStore::Entry& entry, int id,
+                       Bytes bytes, Bytes secondary_models) {
   EncounterZone zone;
   zone.id = id;
   zone.asset = entry.path;
   std::vector<SpawnProfile> profiles;
-  const auto bytes = store.ReadAll(entry);
-  if (!bytes) throw std::runtime_error(bytes.error());
-  const auto header = Read<VS::Field::ZoneFileHeader>(*bytes);
+  const auto header = Read<VS::Field::ZoneFileHeader>(bytes);
   zone.music = header.music_id;
   const auto rooms =
-      Section(*bytes, header.room_files_offset, header.room_files_size);
+      Section(bytes, header.room_files_offset, header.room_files_size);
   constexpr std::size_t kFileRecordBytes = 8;
   if (rooms.size() % kFileRecordBytes != 0) {
     throw std::runtime_error("invalid zone room table stride");
@@ -211,7 +214,7 @@ EncounterZone ReadZone(const Content::DataStore& store,
   });
   if (header.enemies_size == 0) return zone;
   const auto enemies =
-      Section(*bytes, header.enemies_offset, header.enemies_size);
+      Section(bytes, header.enemies_offset, header.enemies_size);
   const auto count = Read<std::uint32_t>(enemies);
   const std::uint64_t records_offset =
       sizeof(count) + count * std::uint64_t{kFileRecordBytes};
@@ -230,7 +233,7 @@ EncounterZone ReadZone(const Content::DataStore& store,
     if (index >= EncounterLimits::kEnemyIdEnd || definition.hp <= 0) {
       enemy.unavailable_reason = "not a supported combat actor definition";
     } else {
-      enemy.secondary_model = VS::Actors::usesSecondaryBodyModel[kind] != 0;
+      enemy.secondary_model = secondary_models[kind] != 0;
     }
     const auto* asset = store.FindBySector(
         Read<std::uint32_t>(enemies, sizeof(count) + index * kFileRecordBytes));
@@ -268,9 +271,57 @@ EncounterZone ReadZone(const Content::DataStore& store,
 struct ZoneRead {
   const Content::DataStore::Entry* entry;
   int id;
+  std::vector<std::uint8_t> bytes;
   std::optional<EncounterZone> zone;
   std::exception_ptr error;
 };
+
+std::expected<Core::Sha256Digest, std::string> CaptureZones(
+    const Content::DataStore& store, std::span<ZoneRead> reads) {
+  std::vector<std::uint8_t> identity;
+  std::optional<std::string> failure;
+  for (auto& read : reads) {
+    auto bytes = store.ReadAll(*read.entry);
+    if (!bytes) {
+      read.error = std::make_exception_ptr(std::runtime_error(bytes.error()));
+      failure = bytes.error();
+      continue;
+    }
+    read.bytes = *std::move(bytes);
+    auto digest = Platform::Sha256Of(std::as_bytes(std::span(read.bytes)));
+    if (!digest) {
+      failure = digest.error();
+      continue;
+    }
+    identity.insert(identity.end(), digest->begin(), digest->end());
+  }
+  if (failure) return std::unexpected(*failure);
+  return Platform::Sha256Of(std::as_bytes(std::span(identity)));
+}
+
+std::optional<Core::Sha256Digest> CaptureCatalog(
+    const Content::DataStore& store, Content::RoomRecordsReader& reader,
+    std::span<ZoneRead> reads, Bytes secondary_models) {
+  auto zones = std::async(std::launch::async,
+                          [&] { return CaptureZones(store, reads); });
+  const auto rooms = reader.Capture();
+  const auto zone_identity = zones.get();
+  if (!rooms || !zone_identity) {
+    Core::LogWarn("encounter.catalog", "uncached inputs: {}",
+                  !rooms ? rooms.error() : zone_identity.error());
+    return std::nullopt;
+  }
+  std::vector<std::uint8_t> identity(rooms->begin(), rooms->end());
+  identity.insert(identity.end(), zone_identity->begin(), zone_identity->end());
+  identity.insert(identity.end(), secondary_models.begin(),
+                  secondary_models.end());
+  const auto digest = Platform::Sha256Of(std::as_bytes(std::span(identity)));
+  if (!digest) {
+    Core::LogWarn("encounter.catalog", "uncached inputs: {}", digest.error());
+    return std::nullopt;
+  }
+  return *digest;
+}
 
 // The zone a catalog lists for `path`: MAP/ZONEnnn.ZND, zones 1..kLastZone.
 std::optional<int> CatalogZoneId(std::string_view path) {
@@ -296,7 +347,7 @@ std::optional<int> CatalogZoneId(std::string_view path) {
 // zones on worker threads.
 void ReadZones(const Content::DataStore& store,
                const Content::RoomRecordsReader& reader,
-               std::span<ZoneRead> reads) {
+               std::span<ZoneRead> reads, Bytes secondary_models) {
 #ifdef _DEBUG
   // The debug CRT's heap and checked iterators take process-wide locks, so
   // workers there read slower than one thread.
@@ -305,11 +356,14 @@ void ReadZones(const Content::DataStore& store,
   constexpr bool kWorkerThreads = true;
 #endif
   std::atomic<std::size_t> next{0};
-  const auto work = [&store, &next, reads](Content::RoomRecordsReader own) {
+  const auto work = [&store, &next, reads,
+                     secondary_models](Content::RoomRecordsReader own) {
     for (std::size_t at = next++; at < reads.size(); at = next++) {
       ZoneRead& read = reads[at];
+      if (read.error) continue;
       try {
-        read.zone = ReadZone(store, own, *read.entry, read.id);
+        read.zone = ReadZone(store, own, *read.entry, read.id, read.bytes,
+                             secondary_models);
       } catch (...) {
         read.error = std::current_exception();
       }
@@ -480,10 +534,25 @@ std::expected<std::vector<EncounterZone>, std::string> ReadEncounterCatalog(
   std::vector<ZoneRead> reads;
   for (const auto& entry : store->Entries()) {
     if (const auto id = CatalogZoneId(entry.path)) {
-      reads.push_back({.entry = &entry, .id = *id, .zone = {}, .error = {}});
+      reads.push_back(
+          {.entry = &entry, .id = *id, .bytes = {}, .zone = {}, .error = {}});
     }
   }
-  ReadZones(*store, *reader, reads);
+  const auto secondary_models = VS::Actors::usesSecondaryBodyModel;
+  const auto identity =
+      CaptureCatalog(*store, *reader, reads, secondary_models);
+  const auto path = store->Root() / ".cache" / "encounter-catalog.bin";
+  if (identity) {
+    auto cached = encounter_cache::Read(path, *identity);
+    if (!cached) {
+      Core::LogWarn("encounter.catalog", "rebuilding cache: {}",
+                    cached.error());
+    } else if (*cached) {
+      Core::LogInfo("encounter.catalog", "content cache hit");
+      return **std::move(cached);
+    }
+  }
+  ReadZones(*store, *reader, reads, secondary_models);
   std::vector<EncounterZone> zones;
   for (ZoneRead& read : reads) {
     try {
@@ -499,6 +568,17 @@ std::expected<std::vector<EncounterZone>, std::string> ReadEncounterCatalog(
   }
   std::ranges::sort(zones, {}, &EncounterZone::id);
   if (zones.empty()) return std::unexpected("no readable room catalogs found");
+  const bool complete = std::ranges::none_of(
+      reads, [](const auto& read) { return read.error != nullptr; });
+  if (identity && complete) {
+    if (auto written = encounter_cache::Write(path, *identity, zones);
+        !written) {
+      Core::LogWarn("encounter.catalog", "cannot publish cache: {}",
+                    written.error());
+    } else {
+      Core::LogInfo("encounter.catalog", "content cache rebuilt");
+    }
+  }
   return zones;
 }
 

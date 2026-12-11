@@ -27,7 +27,7 @@
 #include "State/ScriptFlagsLive.hpp"
 #include "State/StateFlags.hpp"
 
-using VS::Core::Gte::SVECTOR;
+using VS::Core::Math::SVECTOR;
 
 namespace {
 namespace event = VS::Event;

@@ -19,11 +19,6 @@
 #include "Render/UiPrimitives.hpp"
 #include "State/StateFlags.hpp"
 
-using VS::Core::Gte::RotTransPers;
-using VS::Core::Gte::SetTransVector;
-using VS::Core::Gte::SVECTOR;
-using VS::Core::Gte::VECTOR;
-
 using VS::Legacy::AddPrim;
 using VS::Legacy::DR_MODE;
 using VS::Legacy::getTPage;
@@ -50,7 +45,6 @@ constexpr std::size_t kPrimitiveBufferBytes = 0x20000;
 constexpr std::size_t kGeometrySlot = 5;
 constexpr std::size_t kMarkerSlot = 4;
 constexpr auto kDoorStateBase = offsetof(State::StateFlags, door_lock_states);
-constexpr int kMinimapDepth = 256;
 constexpr int kDoorPulseMask = 0x20;
 constexpr int kMarkerClut = 0x37F8;
 constexpr int kMarkerU = 216;
@@ -58,7 +52,6 @@ constexpr int kMarkerV = 152;
 constexpr int kMarkerIntensity = 128;
 constexpr int kDoorCrossLength = 3;
 constexpr int kMinimapTextureX = 768;
-constexpr unsigned kScreenYShift = 16;
 static_assert(kDoorStateBase + UINT8_MAX < sizeof(VS::State::StateFlags));
 
 class Packets {
@@ -106,24 +99,21 @@ void SetPoint(std::int16_t& x, std::int16_t& y, MinimapScreenPoint point) {
 
 class LiveMinimapRenderer final : public MinimapRenderer {
  public:
+  LiveMinimapRenderer(const Core::Math::Transform3& view,
+                      const Core::Math::PerspectiveProjection& projection)
+      : view_(view), projection_(projection) {}
+
   void Begin(const MinimapPrimitiveCounts& counts) override {
     packets_.emplace(2 * sizeof(DR_MODE) + counts.triangles * sizeof(POLY_F3) +
                      counts.quads * sizeof(POLY_F4) +
                      counts.lines * sizeof(LINE_F2) +
                      counts.doors * 2 * sizeof(TILE));
-    const VECTOR translation{0, 0, kMinimapDepth, 0};
-    SetTransVector(&translation);
   }
 
   MinimapScreenPoint Project(const MinimapVertex& vertex) override {
-    SVECTOR point{vertex.x, vertex.y, vertex.z, 0};
-    VS::Core::Gte::Word xy = 0;
-    VS::Core::Gte::Word depth = 0;
-    VS::Core::Gte::Word flags = 0;
-    RotTransPers(&point, &xy, &depth, &flags);
-    const auto packed = static_cast<std::uint32_t>(xy);
-    return {static_cast<std::int16_t>(packed & UINT16_MAX),
-            static_cast<std::int16_t>(packed >> kScreenYShift)};
+    const auto projected = Core::Math::ProjectVertex(
+        view_, projection_, {vertex.x, vertex.y, vertex.z});
+    return {projected.screen_x, projected.screen_y};
   }
 
   bool IsDoorGateLocked(std::uint8_t gate) override {
@@ -211,6 +201,8 @@ class LiveMinimapRenderer final : public MinimapRenderer {
     return *packets_;
   }
 
+  const Core::Math::Transform3 view_;
+  const Core::Math::PerspectiveProjection projection_;
   std::optional<Packets> packets_;
 };
 
@@ -226,13 +218,14 @@ MapRoomName* ResolveLiveSceneRoomData(void* data, std::size_t size) {
   return reinterpret_cast<MapRoomName*>(bytes + names);
 }
 
-void DrawLiveMinimapScene() {
+void DrawLiveMinimapScene(const Core::Math::Transform3& view,
+                          const Core::Math::PerspectiveProjection& projection) {
   const RoomInstance* instance = CurrentRoomInstance();
   if (instance == nullptr || instance->room.gameplay.minimap.empty()) {
     VS::Core::LogError("minimap", "No room minimap to draw");
     throw std::runtime_error("Missing minimap scene");
   }
-  LiveMinimapRenderer renderer;
+  LiveMinimapRenderer renderer(view, projection);
   DrawMinimapScene(instance->room.gameplay.minimap, instance->minimap_visited,
                    (VS::Field::roomAnimationTicks & kDoorPulseMask) != 0,
                    renderer);

@@ -8,9 +8,9 @@
 namespace VS::Battle {
 struct CombatActionResult;
 }
-namespace VS::Core::Gte {
+namespace VS::Core::Math {
 struct SVECTOR;
-}  // namespace VS::Core::Gte
+}  // namespace VS::Core::Math
 namespace VS::Battle::Ai {
 struct FrameContext;
 struct ActorAiState;
@@ -65,8 +65,8 @@ int FindLiveActorByRelationship(VS::Battle::Ai::FrameContext& frame,
 int FindLiveActorByRelationship(VS::Battle::Ai::FrameContext& frame,
                                 VS::Battle::Ai::ActorAiState* state,
                                 std::uint32_t* tile, int relation);
-[[nodiscard]] int LiveTargetFacingCosine(const VS::Core::Gte::SVECTOR* from,
-                                         const VS::Core::Gte::SVECTOR* to,
+[[nodiscard]] int LiveTargetFacingCosine(const VS::Core::Math::SVECTOR* from,
+                                         const VS::Core::Math::SVECTOR* to,
                                          int angle, std::uint32_t distance);
 void SelectLiveActionMovementMode(
     VS::Battle::Ai::FrameContext& frame,

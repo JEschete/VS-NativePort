@@ -156,8 +156,8 @@ class TransformHost {
                                                 std::int32_t distance) = 0;
   // The BIOS rand() draw (0..0x7FFF).
   [[nodiscard]] virtual std::int32_t Random() = 0;
-  // The GTE RTV0TR of `point` (halfwords) through `transform`; the live host
-  // leaves the GTE registers as the original's RotTrans does.
+  // Rotates and translates `point`, reduced to signed halfwords, with the
+  // native 44-bit fixed-point arithmetic and no shared register state.
   [[nodiscard]] virtual Core::Math::Vec3 RotateTranslate(
       const Core::Math::Transform3& transform, Core::Math::Vec3 point) = 0;
 

@@ -24,7 +24,7 @@
 #include "Menu/MapNavigation.hpp"
 #include "Menu/MapSceneStorageLive.hpp"
 
-using VS::Core::Gte::SVECTOR;
+using VS::Core::Math::SVECTOR;
 
 namespace VS::Menu::map {
 namespace {

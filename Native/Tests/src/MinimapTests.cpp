@@ -21,24 +21,32 @@
 #include "Content/MpdFile.hpp"
 #include "Content/RoomDefinition.hpp"
 #include "Content/RoomGameplay.hpp"
+#include "Core/Math/Distance.hpp"
+#include "Core/Math/Matrix.hpp"
+#include "Core/Math/MatrixLive.hpp"
+#include "Core/Math/Projection.hpp"
+#include "Core/Math/Records.hpp"
 #include "Field/ChestInteractionsLive.hpp"
 #include "Field/Doors.hpp"
 #include "Field/Gimmicks.hpp"
+#include "Field/Map.hpp"
 #include "Field/MinimapScene.hpp"
 #include "Field/MinimapSceneLive.hpp"
 #include "Field/Transitions.hpp"
 #include "Render/Display.hpp"
 #include "Render/Frame.hpp"
+#include "Render/FrameProjection.hpp"
 #include "Render/Render.hpp"
 #include "Render/RoomDrawLive.hpp"
 #include "Render/UiPrimitives.hpp"
 #include "State/StateFlags.hpp"
+#include "TestSupport/LiveProjection.hpp"
 #include "TestSupport/ModelFixtures.hpp"
 #include "TestSupport/MpdRooms.hpp"
 #include "TestSupport/RoomInstances.hpp"
 
-using VS::Core::Gte::SetGeomOffset;
-using VS::Core::Gte::SetGeomScreen;
+using VS::test_support::SetProjectionDistance;
+using VS::test_support::SetScreenOffset;
 
 using VS::Legacy::ClearOTagR;
 using VS::Legacy::isendprim;
@@ -47,6 +55,7 @@ using VS::Legacy::P_TAG;
 using VS::Legacy::POLY_F4;
 
 namespace {
+namespace math = VS::Core::Math;
 std::span<const std::byte> SceneBytes(const void* data, size_t size) {
   return {static_cast<const std::byte*>(data), size};
 }
@@ -216,6 +225,10 @@ struct RecordingEntranceDoorHost final : VS::Field::EntranceDoorHost {
 
 struct RenderFixture {
   VS::Render::FrameScratch saved_frame = VS::Render::FrameScratchpad();
+  math::PerspectiveProjection saved_projection =
+      VS::Render::LiveFrameProjection();
+  math::Transform3 view{math::IdentityRotation(), {0, 0, 256}};
+  math::PerspectiveProjection projection{};
   std::array<void*, 2> saved_buffers{VS::Render::legacyPrimitiveBuffers[0],
                                      VS::Render::legacyPrimitiveBuffers[1]};
   int saved_framebuffer = VS::Render::frameBuf;
@@ -226,9 +239,9 @@ struct RenderFixture {
   std::array<std::uint32_t, 16> ordering{};
 
   explicit RenderFixture(int framebuffer = 0) {
-    VS::Core::Gte::Reset();
-    SetGeomScreen(256);
-    SetGeomOffset(264, 196);
+    SetProjectionDistance(256);
+    SetScreenOffset(264, 196);
+    projection = VS::Render::LiveFrameProjection();
     VS::Render::frameBuf = framebuffer;
     VS::Render::legacyPrimitiveBuffers[framebuffer] = packets.data();
     VS::Render::FrameScratchpad().primitive_cursor = packets.data();
@@ -246,8 +259,10 @@ struct RenderFixture {
     VS::Render::frameBuf = saved_framebuffer;
     VS::Field::roomAnimationTicks = saved_ticks;
     VS::State::stateFlags = saved_flags;
-    VS::Core::Gte::Reset();
+    VS::test_support::SetProjection(saved_projection);
   }
+
+  void DrawScene() const { VS::Field::DrawLiveMinimapScene(view, projection); }
 
   std::vector<const P_TAG*> Commands() {
     std::vector<const P_TAG*> result;
@@ -261,6 +276,37 @@ struct RenderFixture {
     return result;
   }
 };
+
+VS::Field::MinimapScreenPoint ReferenceMinimapPoint(
+    const math::Transform3& view, const math::PerspectiveProjection& projection,
+    math::Position3 point) {
+  math::MATRIX matrix{};
+  math::StoreTransform(matrix, view);
+  const auto projected =
+      VS::test_support::ProjectThrough(matrix, projection, point);
+  return {projected.screen_x, projected.screen_y};
+}
+
+VS::Field::MinimapQuad ReferenceMinimapQuad(const RenderFixture& fixture) {
+  const std::array<math::Position3, 4> corners{
+      math::Position3{-16, -16, 0}, {16, -16, 0}, {-16, 16, 0}, {16, 16, 0}};
+  VS::Field::MinimapQuad expected{};
+  for (std::size_t index = 0; index < corners.size(); ++index) {
+    expected[index] =
+        ReferenceMinimapPoint(fixture.view, fixture.projection, corners[index]);
+  }
+  return expected;
+}
+
+VS::Field::MinimapQuad DrawnMinimapQuad(RenderFixture& fixture) {
+  const auto packets = fixture.Commands();
+  REQUIRE(packets.size() == 9);
+  const auto* quad = reinterpret_cast<const POLY_F4*>(packets[4]);
+  return {VS::Field::MinimapScreenPoint{quad->x0, quad->y0},
+          {quad->x1, quad->y1},
+          {quad->x2, quad->y2},
+          {quad->x3, quad->y3}};
+}
 }  // namespace
 
 TEST_CASE(
@@ -614,7 +660,7 @@ TEST_CASE("Minimap geometry, visited connections and markers use native links",
           "[render][minimap]") {
   RenderFixture fixture(GENERATE(0, 1));
   const SceneDoorFixture scene;
-  VS::Field::DrawLiveMinimapScene();
+  fixture.DrawScene();
   const auto packets = fixture.Commands();
   REQUIRE(packets.size() == 9);
   const std::array<int, 9> commands{0xE1, 0x42, 0x42, 0x42, 0x2A,
@@ -650,7 +696,7 @@ TEST_CASE(
   if (door == Door::kGated) scene.Door().gate = 1;
   VS::Field::roomAnimationTicks = ticks;
   VS::State::stateFlags.door_lock_states[1] = gate;
-  VS::Field::DrawLiveMinimapScene();
+  fixture.DrawScene();
   const auto packets = fixture.Commands();
   const bool locked = door == Door::kGated && gate == 0;
   const bool hidden = door == Door::kEntered && ticks == 0;
@@ -660,6 +706,31 @@ TEST_CASE(
   if (!hidden) CHECK(packets.back()->code == (locked ? 0x74 : 0x60));
 }
 
+TEST_CASE("Minimap draws use independent transforms and projections",
+          "[render][minimap][minimap-explicit-projection]") {
+  RenderFixture fixture;
+  const SceneDoorFixture scene;
+  const auto distance = GENERATE(0, 256, 65535);
+  fixture.projection.distance = static_cast<std::uint16_t>(distance);
+  const math::PerspectiveProjection independent{
+      .offset_x = 12345, .offset_y = -6789, .distance = 1000};
+  for (const int yaw : {0, 1024}) {
+    CAPTURE(distance, yaw);
+    fixture.view.rotation.m = VS::Field::BuildMinimapRotation(yaw);
+    fixture.view.translation.x = -yaw / 4;
+    fixture.projection.offset_x = math::ScreenOffsetFixed(264 + yaw / 16);
+    const auto expected = ReferenceMinimapQuad(fixture);
+    VS::test_support::SetProjection(independent);
+    const VS::test_support::FrameViewProbe before;
+    VS::Render::FrameScratchpad().primitive_cursor = fixture.packets.data();
+    ClearOTagR(fixture.ordering.data(),
+               static_cast<int>(fixture.ordering.size()));
+    fixture.DrawScene();
+    CHECK(DrawnMinimapQuad(fixture) == expected);
+    before.Check();
+  }
+}
+
 TEST_CASE("Minimap capacity errors do not overwrite packets or ordering links",
           "[render][minimap][bounds]") {
   RenderFixture fixture;
@@ -667,28 +738,32 @@ TEST_CASE("Minimap capacity errors do not overwrite packets or ordering links",
   VS::Render::FrameScratchpad().primitive_cursor =
       fixture.packets.data() + 0x20000 / 4 - 1;
   const auto saved = fixture.ordering;
-  CHECK_THROWS_AS(VS::Field::DrawLiveMinimapScene(), std::runtime_error);
+  const VS::test_support::FrameViewProbe before;
+  CHECK_THROWS_AS(fixture.DrawScene(), std::runtime_error);
   CHECK(fixture.ordering == saved);
   CHECK(fixture.packets.back() == 0xDEADBEEF);
+  before.Check();
 }
 
 TEST_CASE("Live minimap draws refuse a missing room or minimap before drawing",
           "[render][minimap][bounds]") {
   RenderFixture fixture;
   const auto saved = fixture.ordering;
-  CHECK_THROWS_AS(VS::Field::DrawLiveMinimapScene(), std::runtime_error);
+  const VS::test_support::FrameViewProbe before;
+  CHECK_THROWS_AS(fixture.DrawScene(), std::runtime_error);
   {
     const VS::test_support::ScopedRoomInstance instance;
-    CHECK_THROWS_AS(VS::Field::DrawLiveMinimapScene(), std::runtime_error);
+    CHECK_THROWS_AS(fixture.DrawScene(), std::runtime_error);
   }
   {
     const SceneDoorFixture scene;
     scene.instance.MinimapVisited().pop_back();
-    CHECK_THROWS_AS(VS::Field::DrawLiveMinimapScene(), std::runtime_error);
+    CHECK_THROWS_AS(fixture.DrawScene(), std::runtime_error);
   }
   CHECK(fixture.ordering == saved);
   CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
         fixture.packets.data());
+  before.Check();
 }
 
 TEST_CASE(
@@ -709,7 +784,6 @@ TEST_CASE(
   observed = VS::Render::GetLiveProjectionScreenOffset();
   CHECK(observed.x == 160);
   CHECK(observed.y == 112);
-  VS::Core::Gte::Reset();
 }
 
 TEST_CASE("Projection centers preserve the original high-halfword semantics",
@@ -721,7 +795,21 @@ TEST_CASE("Projection centers preserve the original high-halfword semantics",
       VS::Render::GetLiveProjectionScreenOffset();
   CHECK(observed.x == static_cast<std::uint16_t>(offset.x));
   CHECK(observed.y == static_cast<std::uint16_t>(offset.y));
-  VS::Core::Gte::Reset();
+}
+
+TEST_CASE("Live projection offsets leave the GTE projection alone",
+          "[render][minimap][projection]") {
+  const math::PerspectiveProjection saved = VS::Render::LiveFrameProjection();
+  math::PerspectiveProjection expected = saved;
+  expected.SetScreenOffset(264, 196);
+  VS::Render::SetLiveProjectionScreenOffset({264, 196});
+  const VS::Render::ScreenOffset observed =
+      VS::Render::GetLiveProjectionScreenOffset();
+  CHECK(observed.x == 264);
+  CHECK(observed.y == 196);
+  // Only the offset changes; the distance and depth cue stay as they were.
+  CHECK(VS::Render::LiveFrameProjection() == expected);
+  VS::test_support::SetProjection(saved);
 }
 
 TEST_CASE("Every extracted ARM scene decodes packed rooms and its name table",
@@ -771,7 +859,7 @@ TEST_CASE("Every extracted room's minimap records draw within packet bounds",
     if (room.gameplay.minimap.empty()) continue;
     RenderFixture fixture;
     const SceneDoorFixture scene(std::move(room.gameplay.minimap));
-    VS::Field::DrawLiveMinimapScene();
+    fixture.DrawScene();
     CHECK(fixture.packets.back() == 0xDEADBEEF);
     ++scene_count;
   }

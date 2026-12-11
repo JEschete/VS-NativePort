@@ -33,7 +33,7 @@
 #include "Legacy/Psx.hpp"
 #include "TestSupport/RoomInstances.hpp"
 
-using VS::Core::Gte::SVECTOR;
+using VS::Core::Math::SVECTOR;
 
 namespace {
 using VS::Field::ActorCollisionHost;

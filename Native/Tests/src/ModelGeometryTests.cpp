@@ -26,12 +26,14 @@
 #include "Actors/SkeletonLiveState.hpp"
 #include "Actors/Textures.hpp"
 #include "Actors/WeaponModel.hpp"
+#include "Audio/SeqRecordsLive.hpp"
 #include "Content/ActorArchetype.hpp"
 #include "Content/ActorAssetsLive.hpp"
 #include "Content/ConvertedModels.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Render/Display.hpp"
 #include "Render/Frame.hpp"
+#include "Render/FrameProjection.hpp"
 #include "Render/ModelDraw.hpp"
 #include "Render/ModelGeometry.hpp"
 #include "Render/ModelGeometryLive.hpp"
@@ -41,6 +43,7 @@
 #include "Render/PaletteAnimationLive.hpp"
 #include "Render/Render.hpp"
 #include "Render/Textures.hpp"
+#include "TestSupport/LiveProjection.hpp"
 #include "TestSupport/ModelFixtures.hpp"
 
 namespace {
@@ -505,7 +508,7 @@ class LiveBodyGeometryWorld {
  public:
   static constexpr int kFirstSlot = 2;
   std::array<VS::Actors::ActorRecord, 2> actors{};
-  VS::Core::Gte::MATRIX camera{};
+  VS::Core::Math::MATRIX camera{};
   std::vector<std::uint32_t> primitives =
       std::vector<std::uint32_t>(0x20000 / sizeof(std::uint32_t));
   std::array<std::uint32_t, 2048> ordering{};
@@ -531,8 +534,8 @@ class LiveBodyGeometryWorld {
     Render::legacyPrimitiveBuffers[0] = primitives.data();
     *Render::ModelWorkspace() = {};
     Render::ModelWorkspace()->root_offset.vz = 512;
-    VS::Core::Gte::SetGeomScreen(256);
-    VS::Core::Gte::SetGeomOffset(160, 120);
+    VS::test_support::SetProjectionDistance(256);
+    VS::test_support::SetScreenOffset(160, 120);
   }
   ~LiveBodyGeometryWorld() {
     VS::Content::ResetLiveActorAssetResources();
@@ -545,7 +548,7 @@ class LiveBodyGeometryWorld {
     *Render::ModelWorkspace() = saved_workspace_;
     VS::Actors::skeletonPose = saved_pose_;
     VS::Actors::boneMatrixScratch = saved_camera_;
-    VS::Core::Gte::SetSharedProjection(saved_projection_);
+    VS::test_support::SetProjection(saved_projection_);
   }
   LiveBodyGeometryWorld(const LiveBodyGeometryWorld&) = delete;
   LiveBodyGeometryWorld& operator=(const LiveBodyGeometryWorld&) = delete;
@@ -579,9 +582,9 @@ class LiveBodyGeometryWorld {
   void* saved_buffer_ = Render::legacyPrimitiveBuffers[0];
   Render::ModelScratchpad saved_workspace_ = *Render::ModelWorkspace();
   VS::Actors::SkeletonPose saved_pose_ = VS::Actors::skeletonPose;
-  VS::Core::Gte::MATRIX saved_camera_ = VS::Actors::boneMatrixScratch;
+  VS::Core::Math::MATRIX saved_camera_ = VS::Actors::boneMatrixScratch;
   VS::Core::Math::PerspectiveProjection saved_projection_ =
-      VS::Core::Gte::SharedProjection();
+      VS::Render::LiveFrameProjection();
 };
 
 class LiveBodyQueueWorld : public LiveBodyGeometryWorld {
@@ -650,8 +653,8 @@ class LiveBodyQueueWorld : public LiveBodyGeometryWorld {
   VS::Content::ActorAssetTicket Submit(
       std::shared_ptr<const VS::Content::ShpModelDocument> definition,
       std::int8_t slot = -1, std::int16_t model = 9,
-      VS::Content::ActorModelResourceRef lender = {},
-      std::uint8_t variant = 0) {
+      VS::Content::ActorModelResourceRef lender = {}, std::uint8_t variant = 0,
+      std::shared_ptr<const VS::Content::ShpModelDocument> texture = {}) {
     const VS::Content::ActorAssetRequest request{
         .kind = static_cast<std::uint8_t>(
             VS::Content::ActorAssetKind::kActorModelLoad),
@@ -660,6 +663,7 @@ class LiveBodyQueueWorld : public LiveBodyGeometryWorld {
         .model_id = model,
         .native_model = std::move(definition),
         .native_texture_lender = std::move(lender),
+        .native_texture = std::move(texture),
         .variant = variant};
     const auto ticket =
         VS::Content::SubmitLiveActorAsset(request, kOwner, &Memory);
@@ -746,7 +750,7 @@ class LiveBodyQueueWorld : public LiveBodyGeometryWorld {
   std::vector<std::uint16_t> saved_pixels_{Render::GamePages().Pixels().begin(),
                                            Render::GamePages().Pixels().end()};
   std::vector<VS::Content::ActorAssetTicket> tickets_;
-  VS::Core::Gte::VECTOR saved_room_scale_ = VS::Actors::roomActorScale;
+  VS::Core::Math::VECTOR saved_room_scale_ = VS::Actors::roomActorScale;
 };
 
 void CheckQueuedBodyDrawing(LiveBodyQueueWorld& world) {
@@ -945,6 +949,97 @@ TEST_CASE("Native borrowers retain the lender's indexed texture depth",
   world.Complete(world.Submit(borrower, world.kFirstSlot, 14,
                               VS::Content::LiveActorModelResource(3)));
   CHECK(world.actors[0].is_8bit_texture == (four_bit ? 0 : 1));
+}
+
+TEST_CASE("Native borrowers load a texture without a lender actor",
+          "[native-body-queue][native-body-textures][asset-ownership]") {
+  LiveBodyQueueWorld world;
+  const auto texture = LiveBodyQueueWorld::Model();
+  auto first = LiveBodyQueueWorld::Borrower(*texture);
+  auto second = LiveBodyQueueWorld::Borrower(*texture);
+  second->shp.layout.collision_radius = 99;
+  const auto first_ticket =
+      world.Submit(first, world.kFirstSlot, 13, {}, 0, texture);
+  const auto second_ticket =
+      world.Submit(second, world.kFirstSlot + 1, 14, {}, 0, texture);
+  world.Complete(first_ticket);
+  world.Complete(second_ticket);
+  const auto slot = world.actors[0].texture_slot;
+  CHECK(world.actors[1].texture_slot == slot);
+  CHECK(VS::Content::LiveActorModelResource(world.kFirstSlot + 1)
+            ->NativeTextureDefinition() == texture);
+  CHECK(Render::legacyActorTextureSlots[slot].reference_count == 4);
+  REQUIRE(VS::Content::ReleaseLiveActorModel(world.kFirstSlot, false) == 0);
+  CHECK(Render::legacyActorTextureSlots[slot].reference_count == 2);
+  REQUIRE(VS::Content::ReleaseLiveActorModel(world.kFirstSlot + 1, false) == 0);
+  CHECK(Render::legacyActorTextureSlots[slot].reference_count == 0);
+  world.Complete(world.Submit(first, world.kFirstSlot, 13, {}, 0, texture));
+  CHECK(world.actors[0].texture_slot == slot);
+}
+
+TEST_CASE("Standalone native texture sources reject invalid bindings",
+          "[native-body-queue][native-body-textures]") {
+  LiveBodyQueueWorld world;
+  auto texture = LiveBodyQueueWorld::Model();
+  auto borrower = LiveBodyQueueWorld::Borrower(*texture);
+  SECTION("missing source") { texture.reset(); }
+  SECTION("dimensions") {
+    borrower->lender_texture = VS::Content::ShpTextureSize{1, 1};
+  }
+  SECTION("invalid pixels") {
+    if (!texture->shp.texture) FAIL("fixture texture is missing");
+    texture->shp.texture->pixels.clear();
+  }
+  SECTION("own texture conflict") { borrower = LiveBodyQueueWorld::Model(); }
+  const auto ticket =
+      world.Submit(borrower, world.kFirstSlot, 13, {}, 0, texture);
+  VS::Content::UpdateLiveActorAssetQueue();
+  CHECK(VS::Content::LiveActorAssetCompletion(ticket).outcome ==
+        VS::Content::ActorAssetOutcome::kFailed);
+  CHECK(VS::Actors::actorRecords[world.kFirstSlot] == nullptr);
+  CHECK(Render::legacyActorTextureSlots[0].reference_count == 0);
+}
+
+TEST_CASE("Edited standalone texture snapshots do not reuse resident pixels",
+          "[native-body-queue][native-body-textures]") {
+  LiveBodyQueueWorld world;
+  const auto texture = LiveBodyQueueWorld::Model();
+  const auto borrower = LiveBodyQueueWorld::Borrower(*texture);
+  world.Complete(world.Submit(borrower, world.kFirstSlot, 13, {}, 0, texture));
+  auto edited = std::make_shared<VS::Content::ShpModelDocument>(*texture);
+  if (!edited->shp.texture) FAIL("fixture texture is missing");
+  edited->shp.texture->palettes[0] = 0x1234;
+  edited->shp.texture->pixels[0] = 2;
+  world.Complete(
+      world.Submit(borrower, world.kFirstSlot + 1, 13, {}, 0, edited));
+  CHECK(world.actors[0].texture_slot != world.actors[1].texture_slot);
+  const auto first = VS::Content::LiveActorModelResource(world.kFirstSlot);
+  const auto second = VS::Content::LiveActorModelResource(world.kFirstSlot + 1);
+  REQUIRE(first != nullptr);
+  REQUIRE(second != nullptr);
+  CHECK(first->NativeTextureDefinition() == texture);
+  CHECK(second->NativeTextureDefinition() == edited);
+  CHECK(first != second);
+}
+
+TEST_CASE("Cancelling a standalone borrowed texture releases its slots",
+          "[native-body-queue][native-body-textures][asset-ownership]") {
+  LiveBodyQueueWorld world;
+  const auto texture = LiveBodyQueueWorld::Model();
+  const auto borrower = LiveBodyQueueWorld::Borrower(*texture);
+  const auto ticket =
+      world.Submit(borrower, world.kFirstSlot, 13, {}, 0, texture);
+  VS::Content::UpdateLiveActorAssetQueue();
+  VS::Content::UpdateLiveActorAssetQueue();
+  const auto slot = world.actors[0].texture_slot;
+  CHECK(Render::legacyActorTextureSlots[slot].reference_count == 1);
+  REQUIRE(VS::Content::CancelLiveActorAssetRequests(world.kOwner));
+  CHECK(VS::Content::LiveActorAssetCompletion(ticket).outcome ==
+        VS::Content::ActorAssetOutcome::kCancelled);
+  CHECK(Render::legacyActorTextureSlots[slot].reference_count == 0);
+  CHECK(VS::Actors::actorRecords[world.kFirstSlot] == nullptr);
+  world.Complete(world.Submit(borrower, world.kFirstSlot, 13, {}, 0, texture));
+  CHECK(world.actors[0].texture_slot == slot);
 }
 
 TEST_CASE("Cold native borrowers reserve instance and resource references",
@@ -1163,6 +1258,7 @@ TEST_CASE("Native body queue reports unsupported source components",
     definition->shp.texture.reset();
     definition->shp.lender = 9;
   }
+
   SECTION("model sound program bytes") {
     definition->shp.sound = {std::byte{1}};
     sound_program = true;
@@ -1183,6 +1279,39 @@ TEST_CASE("Native body queue reports unsupported source components",
   CHECK(VS::Content::LiveActorAssetCompletion(ticket).outcome ==
         VS::Content::ActorAssetOutcome::kFailed);
   CHECK(VS::Actors::actorRecords[world.kFirstSlot] == nullptr);
+}
+
+TEST_CASE("Native actor sounds remain readable while another actor shares them",
+          "[native-body-queue][audio][asset-ownership]") {
+  LiveBodyQueueWorld world;
+  auto definition = LiveBodyQueueWorld::Model();
+  definition->shp.sound.resize(16);
+  auto* start = reinterpret_cast<std::uint8_t*>(definition->shp.sound.data());
+  CHECK_FALSE(VS::Audio::Seq::LiveProgramRegion(start).has_value());
+  world.Complete(world.Submit(definition));
+  world.Complete(world.Submit(definition, world.kFirstSlot + 1));
+  const auto region = VS::Audio::Seq::LiveProgramRegion(start);
+  REQUIRE((region && region->size == definition->shp.sound.size()));
+  REQUIRE(VS::Content::ReleaseLiveActorModel(world.kFirstSlot, false) == 0);
+  CHECK(VS::Audio::Seq::LiveProgramRegion(start).has_value());
+  REQUIRE(VS::Content::ReleaseLiveActorModel(world.kFirstSlot + 1, false) == 0);
+  CHECK_FALSE(VS::Audio::Seq::LiveProgramRegion(start).has_value());
+}
+
+TEST_CASE("Retained actor sound resources stay readable across reset",
+          "[native-body-queue][audio][asset-ownership]") {
+  LiveBodyQueueWorld world;
+  auto definition = LiveBodyQueueWorld::Model();
+  definition->shp.sound.resize(16);
+  auto* start = reinterpret_cast<std::uint8_t*>(definition->shp.sound.data());
+  world.Complete(world.Submit(definition));
+  auto retained = VS::Content::LiveActorModelResource(world.kFirstSlot);
+  REQUIRE(retained != nullptr);
+  REQUIRE(VS::Content::ReleaseLiveActorModel(world.kFirstSlot, false) == 0);
+  VS::Content::ResetLiveActorAssetResources();
+  CHECK(VS::Audio::Seq::LiveProgramRegion(start).has_value());
+  retained.reset();
+  CHECK_FALSE(VS::Audio::Seq::LiveProgramRegion(start).has_value());
 }
 
 TEST_CASE("Native body reuse retains template identity and observes edits",

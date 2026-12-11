@@ -7,17 +7,23 @@
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
+#include "Core/Math/Distance.hpp"
+#include "Core/Math/MatrixLive.hpp"
+#include "Core/Math/Records.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Field/Camera.hpp"
 #include "Field/CameraLive.hpp"
 #include "Field/CameraLiveState.hpp"
 #include "Legacy/Psx.hpp"
+#include "Render/FrameProjection.hpp"
 #include "Render/Render.hpp"
 #include "Render/UiPrimitives.hpp"
 #include "TestSupport/ChannelWarnings.hpp"
+#include "TestSupport/LiveProjection.hpp"
 
-using VS::Core::Gte::VECTOR;
+using VS::Core::Math::VECTOR;
 
 namespace {
 namespace fx = VS::Field;
@@ -227,11 +233,14 @@ std::uint32_t LeaveFirstPerson(FakeCameraHost& host,
 }
 
 struct LiveCameraFixture {
-  VS::Render::Camera saved_camera = VS::Render::FrameScratchpad().camera;
+  VS::Render::FrameScratch saved_frame = VS::Render::FrameScratchpad();
   VS::Field::SphericalCamera saved_spherical = VS::Field::sphericalCamera;
+  VS::Core::Math::PerspectiveProjection saved_projection =
+      VS::Render::LiveFrameProjection();
   ~LiveCameraFixture() {
-    VS::Render::FrameScratchpad().camera = saved_camera;
+    VS::Render::FrameScratchpad() = saved_frame;
     VS::Field::sphericalCamera = saved_spherical;
+    VS::test_support::SetProjection(saved_projection);
   }
   LiveCameraFixture() = default;
   LiveCameraFixture(const LiveCameraFixture&) = delete;
@@ -239,7 +248,37 @@ struct LiveCameraFixture {
   LiveCameraFixture(LiveCameraFixture&&) = delete;
   LiveCameraFixture& operator=(LiveCameraFixture&&) = delete;
 };
+
+std::int32_t CameraReferenceProjection(const VS::Core::Math::MATRIX& view,
+                                       const VS::Core::Math::SVECTOR& point) {
+  return VS::test_support::ProjectThrough(view,
+                                          VS::Core::Math::PositionOf(point))
+      .PackedScreen();
+}
 }  // namespace
+
+TEST_CASE("Live tracking projections preserve independent frame state",
+          "[field-camera][field-camera-core][camera-dialog-projection]") {
+  const LiveCameraFixture fixture;
+  fx::FieldCameraState state{};
+  fx::LiveCameraHost host(state);
+  using VS::Core::Math::SVECTOR;
+  const auto point =
+      GENERATE(SVECTOR{25, -40, 1000, 0}, SVECTOR{-32768, 32767, -32768, 0},
+               SVECTOR{32767, -32768, 32767, 0});
+  const auto distance = GENERATE(0, 256, 65535);
+  VS::test_support::SetProjectionDistance(distance);
+  for (const int translation : {-500, 1000}) {
+    auto& view = VS::Render::FrameScratchpad().view_matrix;
+    view = {{{0, 0, 4096}, {0, 4096, 0}, {-4096, 0, 0}},
+            {translation, -80, 2048}};
+    VS::test_support::SetScreenOffset(160 + translation / 10, 120);
+    const auto expected = CameraReferenceProjection(view, point);
+    const VS::test_support::FrameViewProbe before;
+    CHECK(host.ProjectToScreen({point.vx, point.vy, point.vz, 0}) == expected);
+    before.Check();
+  }
+}
 
 TEST_CASE("Camera steps take the step or the remaining distance",
           "[field-camera][field-camera-core]") {

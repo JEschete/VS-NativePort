@@ -8,6 +8,7 @@
 #include "Battle/Actor.hpp"
 #include "Battle/Ai/ActionPlanning.hpp"
 #include "Battle/Ai/ActorState.hpp"
+#include "Battle/Ai/ActorStateStore.hpp"
 #include "Battle/Ai/AiViews.hpp"
 #include "Battle/Ai/EngagementLive.hpp"
 #include "Battle/Ai/FrameUpdateLive.hpp"
@@ -106,8 +107,8 @@ class LiveActionPlanningRoom final : public LiveFrameWorld<ActionPlanningRoom> {
     plan.recovery_frames = 0;
     // The original loads both speeds with lbu.
     const auto& stats = StatsOf(ActorOf(actor.slot));
-    VS::Battle::Ai::SetLiveActorVerticalMovementSteps(
-        actor.actor_id, static_cast<unsigned char>(stats.walk_speed),
+    SetActorAiVerticalMovementSteps(
+        plan, static_cast<unsigned char>(stats.walk_speed),
         static_cast<unsigned char>(stats.run_speed));
     RefreshLiveFrameActorInputs(Frame(), actor.actor_id);
     SelectLiveFallbackAction(&plan);
@@ -178,7 +179,7 @@ PlanningRequest PlanningRequestOf(const ActionRequestRecord& request) {
 
 int RebuildLiveActorActionPlans(ActionRequestRecord* request) {
   LiveFrameOperation frame;
-  CaptureLiveActorAiQueryInputs(frame);
+  CaptureLiveActorAiQueryInputs(frame, LiveActorStateStore());
   PlanningWorkspace workspace;
   LiveActionPlanningRoom room(frame, request, workspace);
   std::optional<PlanningRequest> planning;
@@ -191,7 +192,7 @@ int RebuildLiveActorActionPlans(ActionRequestRecord* request) {
 
 int RebuildLiveCombatActionPlans(const CombatActionResult& result) {
   LiveFrameOperation frame;
-  CaptureLiveActorAiQueryInputs(frame);
+  CaptureLiveActorAiQueryInputs(frame, LiveActorStateStore());
   PlanningWorkspace workspace;
   LiveActionPlanningRoom room(frame, result, workspace);
   const auto source = LiveCombatTarget(result.source);

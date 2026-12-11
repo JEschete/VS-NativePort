@@ -112,16 +112,16 @@ VS::Actors::ActorRecord* LiveFindActorOccupyingTile(
     ActorCollisionContext& context, int tile_x, int tile_z, int minimum_height,
     int mode);
 int LiveCheckPlatformActorObstruction(ActorCollisionContext& context, int layer,
-                                      VS::Core::Gte::SVECTOR* point);
+                                      VS::Core::Math::SVECTOR* point);
 int LiveCanActorHangFromLedge(ActorCollisionContext& context,
                               VS::Actors::ActorRecord* actor,
-                              VS::Core::Gte::SVECTOR* offset,
-                              VS::Core::Gte::SVECTOR* motion);
+                              VS::Core::Math::SVECTOR* offset,
+                              VS::Core::Math::SVECTOR* motion);
 int LiveHasActorLedgeSideSupport(ActorCollisionContext& context,
                                  VS::Actors::ActorRecord* actor);
 // Modes outside 0 to 4 sample as mode 1, as in the original.
 int LiveSampleActorSupportHeight(ActorCollisionContext& context,
-                                 const VS::Core::Gte::SVECTOR* origin,
+                                 const VS::Core::Math::SVECTOR* origin,
                                  int offset_x, int offset_z, int mode);
 // The same sample from a position held as three halfwords (a gimmick's).
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): the original order.
@@ -132,13 +132,13 @@ void LiveSampleActorCollisionPerimeter(ActorCollisionContext& context,
                                        int diagonal);
 void LiveApplyActorWallRepulsion(ActorCollisionContext& context,
                                  VS::Actors::ActorRecord* actor,
-                                 VS::Core::Gte::SVECTOR* motion);
+                                 VS::Core::Math::SVECTOR* motion);
 // Writes `result` only when the motion reached a probe.
 int LiveResolveActorTerrainMotion(ActorCollisionContext& context,
                                   VS::Actors::ActorRecord* actor,
-                                  VS::Core::Gte::SVECTOR* motion, int* result,
+                                  VS::Core::Math::SVECTOR* motion, int* result,
                                   int probe_only);
 int LiveCalcActorLedgeOffset(ActorCollisionContext& context,
                              VS::Actors::ActorRecord* actor,
-                             VS::Core::Gte::SVECTOR* offset);
+                             VS::Core::Math::SVECTOR* offset);
 }  // namespace VS::Field

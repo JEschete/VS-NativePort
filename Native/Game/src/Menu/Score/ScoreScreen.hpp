@@ -5,7 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 
-#include "Core/Gte.hpp"
+#include "Core/Math/Records.hpp"
 
 namespace VS::Menu::Score {  // NOLINT(readability-identifier-naming)
 // decomp: GazetteRow (src/MENU/MENU9.PRG/238.c:361-370; was _gazetteRow): one
@@ -71,7 +71,7 @@ struct ScoreScreenState {
   // decomp: _zoomColor (src/MENU/MENU9.PRG/238.c:1128)
   std::int32_t zoom_color = 0;
   // decomp: _cameraAngles (src/MENU/MENU9.PRG/238.c:579)
-  VS::Core::Gte::SVECTOR camera_angles{};
+  VS::Core::Math::SVECTOR camera_angles{};
   // decomp: _cameraDistance (src/MENU/MENU9.PRG/238.c:576)
   std::int32_t camera_distance = 0;
   // decomp: _cameraHeightOffset (src/MENU/MENU9.PRG/238.c:577)
@@ -79,9 +79,9 @@ struct ScoreScreenState {
   // decomp: _initCameraDistance (src/MENU/MENU9.PRG/238.c:578)
   std::uint16_t init_camera_distance = 0;
   // decomp: _cameraPositionBackup (src/MENU/MENU9.PRG/238.c:463)
-  VS::Core::Gte::VECTOR camera_position_backup{};
+  VS::Core::Math::VECTOR camera_position_backup{};
   // decomp: _cameraAnglesBackup (src/MENU/MENU9.PRG/238.c:466)
-  VS::Core::Gte::VECTOR camera_angles_backup{};
+  VS::Core::Math::VECTOR camera_angles_backup{};
   // decomp: _mapCompletion (src/MENU/MENU9.PRG/238.c:434)
   std::uint16_t map_completion = 0;
   // decomp: _openedChestCount (src/MENU/MENU9.PRG/238.c:446)

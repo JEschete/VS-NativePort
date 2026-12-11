@@ -30,10 +30,12 @@ std::expected<VS::Items::InventoryState, std::string> StorageState(
 std::expected<VS::Items::ContainerData, std::string> StorageRecords(
     const VS::Items::InventoryState& storage);
 
-// TITLE 22C.c:616, after ENDING D4.c:1502 and the original Ashley capture.
-// Uses only persistent values; never follows actors left by the ending overlay.
-// Storage ownership remains per native file. No campaign completion is forged.
-// Refused unless the game's clear count is still the one `offer` committed.
+// Snapshot the ending's committed persistent inputs before title can change
+// them. Never follows actors left by the ending; storage remains per file.
+std::expected<VS::Boot::ClearSaveOffer, std::string> PrepareClearSaveOffer(
+    int committed_clear_count);
+// Validate and copy only the offer's captured inputs, not live boot/state
+// records. A mismatched clear, active gameplay or wrong entry is refused.
 std::expected<Document, std::string> CaptureClearGame(
     const VS::Boot::ClearSaveOffer& offer);
 

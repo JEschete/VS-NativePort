@@ -8,7 +8,7 @@
 
 #include "Actors/ModelRendering.hpp"
 #include "Content/WepModelFiles.hpp"
-#include "Core/Gte.hpp"
+#include "Core/Math/Records.hpp"
 #include "Render/ModelGeometry.hpp"
 
 namespace VS::Actors {
@@ -24,7 +24,7 @@ struct WeaponGeometryResource {
 struct WeaponGeometryInstance {
   std::shared_ptr<const WeaponGeometryResource> resource;
   std::vector<Core::Math::Transform3> pose;
-  std::vector<Core::Gte::MATRIX> matrices;
+  std::vector<Core::Math::MATRIX> matrices;
   std::vector<std::int32_t> screens;
   std::vector<std::int32_t> depths;
   bool projected = false;

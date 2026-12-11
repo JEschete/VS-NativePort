@@ -11,11 +11,11 @@
 #include <string_view>
 #include <utility>
 
-#include "Actors/Spawning.hpp"
 #include "Battle/Ai/ActorSettingsLive.hpp"
 #include "Content/ActorArchetype.hpp"
 #include "Content/ActorAssetsLive.hpp"
 #include "Content/ConversionManifest.hpp"
+#include "Content/ConvertedModels.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/EnemyCatalog.hpp"
 #include "Content/EnemyCatalogLoading.hpp"
@@ -118,6 +118,56 @@ SlotResult BodySlot(const Content::ActorArchetypeDefinition& archetype,
   return EnemySpecialSlot{.animation = *bank_id, .refuse_animation = false};
 }
 
+std::expected<std::shared_ptr<const Content::ShpModelDocument>, std::string>
+BodyTexture(const Content::DataStore& store,
+            const Content::ShpModelDocument& model) {
+  if (model.shp.texture) return nullptr;
+  if (!model.shp.lender || store.Conversions() == nullptr) {
+    return std::unexpected(model.id + ": missing texture source");
+  }
+  const auto source = std::format("OBJ/{:02X}.SHP", *model.shp.lender);
+  const auto& outputs = store.Conversions()->outputs;
+  const auto found = std::ranges::find_if(
+      outputs, [&](const Content::ConversionOutput& output) {
+        return output.source == source &&
+               output.converter == Content::kShpModelConverterName;
+      });
+  if (found == outputs.end()) {
+    return std::unexpected(model.id + ": no converted texture source " +
+                           source);
+  }
+  auto texture = Content::LoadCharacterModelDefinition(store, found->id);
+  if (!texture) return std::unexpected(texture.error());
+  if (!(*texture)->shp.texture) {
+    return std::unexpected(model.id + ": texture source has no own texture");
+  }
+  return texture;
+}
+
+std::expected<NativeRoomEnemyAssets, std::string> LoadRoomAssets(
+    const Content::DataStore& store, const Content::EnemyDefinition& enemy) {
+  auto archetype =
+      Content::LoadActorArchetypeDefinition(store, enemy.archetype);
+  if (!archetype) return std::unexpected(archetype.error());
+  if (!(*archetype)->body) {
+    return std::unexpected(enemy.id + ": archetype has no body");
+  }
+  auto texture = BodyTexture(store, *(*archetype)->body);
+  if (!texture) return std::unexpected(texture.error());
+  NativeRoomEnemyAssets result{.archetype = *archetype,
+                               .body_texture = *texture};
+  if (enemy.actor.secondary_body) {
+    auto secondary = Content::LoadCharacterModelDefinition(
+        store, *enemy.actor.secondary_body);
+    if (!secondary) return std::unexpected(secondary.error());
+    auto secondary_texture = BodyTexture(store, **secondary);
+    if (!secondary_texture) return std::unexpected(secondary_texture.error());
+    result.secondary_body = *secondary;
+    result.secondary_texture = *secondary_texture;
+  }
+  return result;
+}
+
 }  // namespace
 
 EnemySpecialSlotResolver LiveEnemySpecialSlots(
@@ -154,7 +204,16 @@ std::expected<CharacterTemplate, std::string> BuildLiveEnemyTemplate(
       .text = store->SaveText()->catalog,
       .ai_tables = tables,
       .special_slots = LiveEnemySpecialSlots(*store)};
-  return BuildEnemyTemplate(sources, *ref);
+  auto character = BuildEnemyTemplate(sources, *ref);
+  if (!character) return character;
+  const auto* enemy = enemies->Get(*ref);
+  if (enemy == nullptr) {
+    return std::unexpected("enemy catalog reference was retired");
+  }
+  auto assets = LoadRoomAssets(*store, *enemy);
+  if (!assets) return std::unexpected(assets.error());
+  character->native_assets = std::move(*assets);
+  return character;
 }
 
 bool LiveEnemyUsesSecondaryBody(std::string_view enemy_id) {
@@ -163,8 +222,7 @@ bool LiveEnemyUsesSecondaryBody(std::string_view enemy_id) {
       store != nullptr ? store->Enemies() : nullptr;
   const auto ref = enemies != nullptr ? enemies->Find(enemy_id) : std::nullopt;
   const Content::EnemyDefinition* enemy = ref ? enemies->Get(*ref) : nullptr;
-  if (enemy == nullptr || !enemy->actor.legacy_model_id) return false;
-  return usesSecondaryBodyModel.at(*enemy->actor.legacy_model_id) != 0;
+  return enemy != nullptr && enemy->actor.secondary_body.has_value();
 }
 
 }  // namespace VS::Actors

@@ -31,13 +31,14 @@
 #include "Render/Render.hpp"
 #include "Render/RoomDraw.hpp"
 #include "Render/RoomDrawLive.hpp"
+#include "TestSupport/LiveProjection.hpp"
 #include "TestSupport/RoomInstances.hpp"
 
-using VS::Core::Gte::MATRIX;
-using VS::Core::Gte::SetGeomOffset;
-using VS::Core::Gte::SetGeomScreen;
-using VS::Core::Gte::SVECTOR;
-using VS::Core::Gte::VECTOR;
+using VS::Core::Math::MATRIX;
+using VS::Core::Math::SVECTOR;
+using VS::Core::Math::VECTOR;
+using VS::test_support::SetProjectionDistance;
+using VS::test_support::SetScreenOffset;
 
 using VS::Legacy::addPrim;
 using VS::Legacy::ClearOTagR;
@@ -278,9 +279,8 @@ class RoomDrawRig {
     frame_ = {};
     frame_.primitive_cursor = buffer_;
     frame_.ordering_table = ordering_.data();
-    VS::Core::Gte::Reset();
-    SetGeomOffset(160, 120);
-    SetGeomScreen(256);
+    SetScreenOffset(160, 120);
+    SetProjectionDistance(256);
     ClearOTagR(ordering_.data(), static_cast<int>(ordering_.size()));
     scene_.emplace(ordering_);
     VS::Render::SetRoomPolygonNearClip(clip_, 8);
@@ -291,7 +291,6 @@ class RoomDrawRig {
     VS::Render::legacyPrimitiveBuffers[0] = saved_buffer_;
     VS::Render::frameBuf = saved_frame_index_;
     frame_ = saved_frame_;
-    VS::Core::Gte::Reset();
   }
   RoomDrawRig(const RoomDrawRig&) = delete;
   RoomDrawRig& operator=(const RoomDrawRig&) = delete;
@@ -689,7 +688,6 @@ class SkyDrawRig {
     frame_.ordering_table = ordering_.data();
     ClearOTagR(ordering_.data(), 2048);
     scene_.emplace(ordering_);
-    VS::Core::Gte::Reset();
   }
   ~SkyDrawRig() {
     frame_ = saved_frame_;
@@ -735,7 +733,7 @@ TEST_CASE("Sky background emits visible colored triangles behind room geometry",
           "[render][room]") {
   const SkyDome sky = OneTriangleSky();
   const SkyDrawRig rig;
-  VS::Core::Gte::MATRIX view{};
+  VS::Core::Math::MATRIX view{};
   view.m[0][0] = view.m[1][1] = view.m[2][2] = 4096;
   CHECK(VS::Render::DrawLiveSkyDome(&sky, sizeof sky, view) ==
         VS::Render::RoomDrawStatus::kDrawn);

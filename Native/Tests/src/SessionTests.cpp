@@ -6,6 +6,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -184,9 +185,8 @@ class RecordingLifecycleHost final : public VS::Boot::OverlayLoadHost,
   // The session whose offer the jump to the title reports, if any.
   const SessionState* session = nullptr;
 
-  void Load(VS::Boot::OverlayRequest request) override {
-    calls.emplace_back(std::string("load-") + ProgramName(request.program) +
-                       "-" + std::to_string(static_cast<int>(request.slot)));
+  void Load(VS::Boot::OverlayProgram program) override {
+    calls.emplace_back(std::string("load-") + ProgramName(program));
   }
   void ResetNativeSession() override { calls.emplace_back("reset-session"); }
   void HideDisplay() override { calls.emplace_back("hide"); }
@@ -382,6 +382,39 @@ TEST_CASE("session refuses to start inside a running session", "[session]") {
   CHECK(host.calls == Session({"enter-gameplay"}));
 }
 
+namespace {
+auto SessionFlags(const SessionState& state) {
+  return std::tuple{state.game_entry_mode, state.title_visits,
+                    state.soft_reset.enabled, state.gameplay_active};
+}
+
+void RunFlagTransfer(SessionState& state, RecordingHost& host) {
+  ScriptedModules modules([&](Mode mode, int) -> std::optional<Mode> {
+    if (mode == Mode::kTitle) {
+      CHECK(SessionFlags(state) == std::tuple{0, 0, true, false});
+      state.game_entry_mode = 1;
+      state.title_visits = 3;
+      state.gameplay_active = true;
+      state.soft_reset.enabled = false;
+      return Mode::kGameplay;
+    }
+    CHECK(SessionFlags(state) == std::tuple{1, 3, false, true});
+    return std::nullopt;
+  });
+  CHECK(VS::Boot::RunSession(state, host, modules, Mode::kTitle));
+}
+}  // namespace
+
+TEST_CASE("Session flags are owned across transfers and reset on exit",
+          "[session][session-reset]") {
+  SessionState state;
+  RecordingHost host;
+  for (int run = 0; run < 2; ++run) {
+    RunFlagTransfer(state, host);
+    CHECK(SessionFlags(state) == std::tuple{0, 0, false, false});
+  }
+}
+
 TEST_CASE("title transfer unwinds the mode before resetting the save session",
           "[session]") {
   SessionState state;
@@ -450,11 +483,15 @@ TEST_CASE("an exception unwinds the mode and ends the session", "[session]") {
   RecordingHost host;
   ScriptedModules failing([&](Mode, int) -> std::optional<Mode> {
     const Frame frame(host.calls, "gameplay");
+    state.game_entry_mode = 2;
+    state.title_visits = 3;
+    state.gameplay_active = true;
     throw std::runtime_error("mode failed");
   });
   CHECK_THROWS_AS(VS::Boot::RunSession(state, host, failing, Mode::kGameplay),
                   std::runtime_error);
   CHECK_FALSE(state.active);
+  CHECK(SessionFlags(state) == std::tuple{0, 0, false, false});
   CHECK(host.calls == Session({"enter-gameplay", "unwind-gameplay"}));
 
   host.calls.clear();
@@ -523,12 +560,11 @@ TEST_CASE("the title takes the clear-save offer once", "[session]") {
   CHECK_FALSE(again.offered);
 }
 
-TEST_CASE("overlay loading uses typed programs and original slots",
-          "[session]") {
+TEST_CASE("overlay loading uses typed programs in startup order", "[session]") {
   RecordingLifecycleHost host;
   VS::Boot::LoadBattleOverlays(host);
   CHECK(host.calls ==
-        std::vector<std::string>{"load-battle-0", "load-battle-init-1"});
+        std::vector<std::string>{"load-battle", "load-battle-init"});
 }
 
 TEST_CASE("title reset preserves teardown order", "[session]") {
@@ -547,8 +583,8 @@ TEST_CASE("battle entry loads overlays before requesting the game loop",
   CHECK(host.calls == std::vector<std::string>{
                           "hide", "stop-motors", "refresh-input", "stop-music",
                           "stop-scene-sfx", "invalidate-music",
-                          "clear-music-banks", "loading", "load-battle-0",
-                          "load-battle-init-1", "entry-1", "jump-game"});
+                          "clear-music-banks", "loading", "load-battle",
+                          "load-battle-init", "entry-1", "jump-game"});
 }
 
 TEST_CASE("ending leaves the game loop and returns to title after staff roll",

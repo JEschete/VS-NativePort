@@ -18,12 +18,14 @@
 #include "Actors/CharacterInit.hpp"
 #include "Actors/EnemyTemplates.hpp"
 #include "Actors/EnemyTemplatesLive.hpp"
+#include "Actors/Spawning.hpp"
 #include "Content/ActorArchetype.hpp"
 #include "Content/DataAccess.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/EnemyCatalog.hpp"
 #include "Content/EnemyCatalogLoading.hpp"
 #include "Content/NativeText.hpp"
+#include "Content/ShpModelFiles.hpp"
 #include "Content/ZndFile.hpp"
 #include "Content/ZoneTables.hpp"
 #include "Extract/ConverterBatch.hpp"
@@ -182,6 +184,26 @@ void CheckArchetypeZud(const content::DataStore& store,
         Required(VS::Extract::ReadSource(store.Root(), named)).bytes);
 }
 
+void CheckNativeAssets(const actors::CharacterTemplate& character,
+                       const content::EnemyDefinition& enemy) {
+  if (!character.native_assets) FAIL("live template has no native assets");
+  const auto& assets = *character.native_assets;
+  REQUIRE(assets.archetype != nullptr);
+  CHECK(assets.archetype->id == enemy.archetype);
+  CHECK((assets.secondary_body != nullptr) ==
+        enemy.actor.secondary_body.has_value());
+  CHECK(actors::LiveEnemyUsesSecondaryBody(enemy.id) ==
+        (actors::usesSecondaryBodyModel.at(character.model_id) != 0));
+  REQUIRE(assets.archetype->body != nullptr);
+  CHECK((assets.body_texture != nullptr) ==
+        assets.archetype->body->shp.lender.has_value());
+  if (assets.secondary_body && enemy.actor.secondary_body) {
+    CHECK(assets.secondary_body->id == *enemy.actor.secondary_body);
+    CHECK((assets.secondary_texture != nullptr) ==
+          assets.secondary_body->shp.lender.has_value());
+  }
+}
+
 // Every import of `enemy` rebuilds; returns how many it has.
 std::size_t CheckImports(const actors::EnemyTemplateSources& sources,
                          const content::EnemyDefinition& enemy,
@@ -202,8 +224,10 @@ std::size_t CheckImports(const actors::EnemyTemplateSources& sources,
     auto expected = Expected(init, enemy, sources.special_slots);
     const auto built = actors::BuildEnemyTemplate(sources, *ref);
     if (!built) FAIL(built.error());
-    const auto live = actors::BuildLiveEnemyTemplate(enemy.id);
+    auto live = actors::BuildLiveEnemyTemplate(enemy.id);
     if (!live) FAIL(live.error());
+    CheckNativeAssets(*live, enemy);
+    live->native_assets.reset();
     CHECK(*live == *built);
     CheckTemplate(*built, std::move(expected), battle);
   }

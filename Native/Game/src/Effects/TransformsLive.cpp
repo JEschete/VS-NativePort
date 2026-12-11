@@ -13,9 +13,10 @@
 #include "Actors/ActorStateLive.hpp"
 #include "Actors/Location.hpp"
 #include "Actors/SkeletonLive.hpp"
-#include "Core/Gte.hpp"
 #include "Core/Log.hpp"
 #include "Core/Math/MatrixLive.hpp"
+#include "Core/Math/Projection.hpp"
+#include "Core/Math/Records.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Core/RandomLive.hpp"
 #include "Effects/ActionRequest.hpp"
@@ -30,12 +31,8 @@
 #include "Render/Render.hpp"
 #include "Render/UiPrimitives.hpp"
 
-using VS::Core::Gte::MATRIX;
-using VS::Core::Gte::RotTrans;
-using VS::Core::Gte::SetRotMatrix;
-using VS::Core::Gte::SetTransMatrix;
-using VS::Core::Gte::SVECTOR;
-using VS::Core::Gte::VECTOR;
+using VS::Core::Math::MATRIX;
+using VS::Core::Math::SVECTOR;
 
 static_assert(sizeof(VS::Effects::LiveTransformDefinition) ==
               VS::Effects::kTransformDefinitionBytes);
@@ -177,17 +174,11 @@ class LiveTransformHostImpl final : public TransformHost {
 
   Math::Vec3 RotateTranslate(const Math::Transform3& transform,
                              Math::Vec3 point) override {
-    MATRIX matrix{};
-    Math::StoreTransform(matrix, transform);
-    SVECTOR input = {static_cast<std::int16_t>(point.x),
-                     static_cast<std::int16_t>(point.y),
-                     static_cast<std::int16_t>(point.z), 0};
-    VECTOR output{};
-    VS::Core::Gte::Word flags = 0;
-    SetRotMatrix(&matrix);
-    SetTransMatrix(&matrix);
-    RotTrans(&input, &output, &flags);
-    return Math::VectorOf(output);
+    return Math::RotateTranslateVertex(
+               transform, {.x = static_cast<std::int16_t>(point.x),
+                           .y = static_cast<std::int16_t>(point.y),
+                           .z = static_cast<std::int16_t>(point.z)})
+        .mac;
   }
 };
 

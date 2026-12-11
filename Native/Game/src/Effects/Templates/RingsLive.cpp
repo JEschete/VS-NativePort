@@ -134,7 +134,7 @@ class LiveRingHost final : public RingHost {
   }
 
   [[nodiscard]] RingProjection Project(RingPoint point) override {
-    return ProjectPoint(point);
+    return services_.Project(point);
   }
 
   [[nodiscard]] std::optional<RingTexture> AdvanceTexture() override {

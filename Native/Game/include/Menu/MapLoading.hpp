@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <span>
 
+#include "Core/Math/Matrix.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/MapNavigation.hpp"
 
@@ -265,6 +266,8 @@ struct SceneMapView {
   std::int16_t ui_animation_state = 0;
   std::int32_t legend_offset = 0;
   std::int32_t is_paling = 0;
+  // The view the frame's camera step built; the rooms project through it.
+  Core::Math::Transform3 camera_transform{};
 
   friend bool operator==(const SceneMapView&, const SceneMapView&) = default;
 };

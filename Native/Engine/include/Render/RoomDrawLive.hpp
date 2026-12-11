@@ -12,12 +12,12 @@ namespace VS::Render {
 struct ScreenOffset;
 }  // namespace VS::Render
 
-// Live binding for the room geometry draw (RoomDraw.cpp): the GTE, the frame
-// camera and the gameplay frame's draw list (Render/DrawList.hpp). Room
-// polygons, read from the room's typed records, become typed items in the
-// scene table slots the frame's ordering pointer names, and the primitive
-// cursor advances by the size their packets had, bounded by the frame buffer
-// the draw started in.
+// Live binding for the room geometry draw (RoomDraw.cpp): the frame projection
+// (Render/FrameProjection.hpp), the frame camera and the gameplay frame's draw
+// list (Render/DrawList.hpp). Room polygons, read from the room's typed
+// records, become typed items in the scene table slots the frame's ordering
+// pointer names, and the primitive cursor advances by the size their packets
+// had, bounded by the frame buffer the draw started in.
 namespace VS::Render {
 // The clip and texture level-of-detail settings room polygons draw with,
 // owned here instead of in module statics.
@@ -36,15 +36,15 @@ RoomDrawStatus DrawLiveRoomGeometry(
 RoomDrawStatus DrawLiveRoomGroup(const Content::RoomGeometryGroup& group,
                                  const RoomGroupState& state,
                                  const RoomView& view, int mode);
-void BuildLiveRoomGeometryViewMatrix(const VS::Core::Gte::VECTOR& position,
-                                     const VS::Core::Gte::VECTOR& angles,
-                                     VS::Core::Gte::MATRIX& output);
-void BuildLiveScaleCompensatedRoomView(const VS::Core::Gte::VECTOR& position,
-                                       const VS::Core::Gte::VECTOR& angles,
-                                       VS::Core::Gte::MATRIX& output);
+void BuildLiveRoomGeometryViewMatrix(const VS::Core::Math::VECTOR& position,
+                                     const VS::Core::Math::VECTOR& angles,
+                                     VS::Core::Math::MATRIX& output);
+void BuildLiveScaleCompensatedRoomView(const VS::Core::Math::VECTOR& position,
+                                       const VS::Core::Math::VECTOR& angles,
+                                       VS::Core::Math::MATRIX& output);
 // Draws the sky rotated by `view` at the farthest ordering entry.
 RoomDrawStatus DrawLiveSkyDome(const void* sky, std::size_t bytes,
-                               const VS::Core::Gte::MATRIX& view);
+                               const VS::Core::Math::MATRIX& view);
 // Tints the scene draw items with indices in [first, end), the range a room
 // draw added; false (and logged) when the range is not in the open list.
 bool TintLiveRoomGeometry(std::size_t first, std::size_t end,

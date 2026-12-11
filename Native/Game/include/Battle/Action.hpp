@@ -9,8 +9,9 @@
 #include <cstdint>
 
 #include "Battle/Hit.hpp"
+#include "Battle/ResolutionContext.hpp"
 #include "Battle/TargetingState.hpp"
-#include "Core/Gte.hpp"
+#include "Core/Math/Records.hpp"
 
 namespace VS::Battle {
 
@@ -65,7 +66,7 @@ struct ActionRequestRecord {
   std::uint16_t target_redirected;
   std::uint16_t target_count;
   std::array<HitResult, kActionRequestTargetCount> targets;
-  VS::Core::Gte::SVECTOR focus_position;
+  VS::Core::Math::SVECTOR focus_position;
 };
 
 inline constexpr std::size_t kActionQueueCount = 4;
@@ -86,8 +87,8 @@ struct ActionState {
   std::uint8_t camera_preview;
   std::int8_t selection_frames;
   std::int8_t reserved_298f;
-  VS::Core::Gte::SVECTOR saved_area_center;
-  VS::Core::Gte::SVECTOR area_center;
+  VS::Core::Math::SVECTOR saved_area_center;
+  VS::Core::Math::SVECTOR area_center;
   std::int8_t range_shape;
   std::int8_t range_kind;
   std::int16_t range_facing;
@@ -95,7 +96,7 @@ struct ActionState {
   std::int8_t range_y;
   std::int8_t range_z;
   std::int8_t range_angle;
-  VS::Core::Gte::SVECTOR range_origin;
+  VS::Core::Math::SVECTOR range_origin;
   std::int8_t area_shape;
   std::int8_t area_kind;
   std::int16_t area_facing;
@@ -103,7 +104,7 @@ struct ActionState {
   std::int8_t area_y;
   std::int8_t area_z;
   std::int8_t area_angle;
-  VS::Core::Gte::SVECTOR area_origin;
+  VS::Core::Math::SVECTOR area_origin;
   std::array<TargetPreview, kActionPreviewCount> previews;
   std::array<std::int32_t, kActionStateReservedWords> reserved_2be8;
   std::uint16_t preview_count;
@@ -117,13 +118,6 @@ struct ActionState {
   std::uint16_t ability_window;
   std::int16_t preferred_camera_distance;
   std::int16_t camera_zoom_state;
-};
-
-// The action-state inputs a target preview reads, copied when an AI frame is
-// captured so planning previews never consult the live action state.
-struct ActionQueueInputs {
-  std::uint32_t queue_index = 0;
-  std::uint32_t chain_step = 0;
 };
 
 // The AI's view of an action: how rarely it is chosen and whether its area

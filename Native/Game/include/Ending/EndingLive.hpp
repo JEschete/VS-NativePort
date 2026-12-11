@@ -1,9 +1,13 @@
 // Hand-maintained (tools/port/owned.csv).
 #pragma once
 
+#include <array>
 #include <optional>
 
+#include "Core/Math/Projection.hpp"
 #include "Ending/ClearResultsCore.hpp"
+#include "Ending/Credits/StaffRollCore.hpp"
+#include "Ending/DisplayHost.hpp"
 
 // Live binding for ENDING.PRG's staff roll (Credits/StaffRollCore.hpp) and
 // clear results (ClearResultsCore.hpp): the game's score, playthrough and room
@@ -33,4 +37,18 @@ struct EndingInspection {
 // func_8006C3CC: the rank screen's panels at `fade_frame`, queued into the
 // current frame's ordering table.
 void LiveDrawRankBackground(int fade_frame);
+
+// The staff roll's ripple projection: Begin captures an unrotated view
+// `depth` in front of the eye and the shared projection; Project applies
+// them to a quad's corners.
+class LiveRippleProjection {
+ public:
+  void Begin(int depth);
+  [[nodiscard]] std::array<ScreenPoint, kQuadCorners> Project(
+      const std::array<Credits::ModelVertex, kQuadCorners>& vertices) const;
+
+ private:
+  Core::Math::Transform3 view_{};
+  Core::Math::PerspectiveProjection projection_{};
+};
 }  // namespace VS::Ending

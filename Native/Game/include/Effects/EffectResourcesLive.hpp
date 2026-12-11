@@ -13,11 +13,11 @@
 
 // Live binding for the effect resources (EffectResources.hpp) over the
 // battle's package records (VS::Effects::package, VS::Effects::actionPackage,
-// VS::Effects::secondaryPackage, VS::Effects::savedPackage), the loader state
-// (EffectResourcesLiveState.hpp), the renderer table
-// (VS::Effects::effectRenderers) and the EFFPURGE.BIN purge tables. The host
-// reads and uploads through the disc queue, the high heap, the overlay arena,
-// VRAM and the texture pages; sound blocks bind through the room sound banks.
+// VS::Effects::secondaryPackage, VS::Effects::savedPackage), owned loader
+// state, the renderer table (VS::Effects::effectRenderers) and the EFFPURGE.BIN
+// purge tables. The host reads and uploads through generation-owned disc
+// requests, file-sized images, the high heap, VRAM and the texture pages; sound
+// blocks bind through the room sound banks.
 //
 // The block walk keeps each package's typed block views alongside the legacy
 // pointers it publishes, so the typed readers (curves, transforms, gravity)
@@ -37,7 +37,8 @@ namespace VS::Effects {
 // (refused) without a current package.
 std::optional<PackageWalk> BindLiveEffectPackage(std::span<std::byte> package);
 
-// The loader state and the package context mirrored from the globals.
+// Loader snapshots borrow buffer identities; storing one does not transfer
+// ownership. Package context still mirrors the battle's package records.
 [[nodiscard]] EffectResourceState LoadLiveEffectResourceState();
 void StoreLiveEffectResourceState(const EffectResourceState& state);
 [[nodiscard]] EffectResourceContext LoadLiveEffectResourceContext();
@@ -76,6 +77,7 @@ void LiveUpdateParticleGravityAndDrag();
 void LiveReleaseEffectPackageResources();
 // AbandonEffectResourceLoads over the live loader state.
 void LiveAbandonEffectResourceLoads();
+void LiveReleaseEffectPurgeOverlay();
 // func_800D7CFC (6F014.c:612).
 [[nodiscard]] LoadProgress LiveUpdateEffectTextureLoading();
 // func_800D7EF4 (6F014.c:681).

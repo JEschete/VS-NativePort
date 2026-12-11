@@ -43,7 +43,7 @@
 #include "Input/Actions.hpp"
 #include "Input/ControllerLiveState.hpp"
 
-using VS::Core::Gte::SVECTOR;
+using VS::Core::Math::SVECTOR;
 
 // decomp: D_800F1A50 (D_800F1A50@BATTLE/BATTLE.PRG)
 int VS::Actors::ashleyMoveInput[VS::Actors::kAshleyMoveInputWords];

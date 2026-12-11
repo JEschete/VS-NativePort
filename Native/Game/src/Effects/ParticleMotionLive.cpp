@@ -5,7 +5,6 @@
 #include <cstdint>
 #include <string_view>
 
-#include "Core/Gte.hpp"
 #include "Core/Log.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Effects/ParticleEmitterLive.hpp"
@@ -15,9 +14,6 @@
 #include "Effects/Particles.hpp"
 #include "Effects/Runtime.hpp"
 #include "Legacy/Psx.hpp"
-
-using VS::Core::Gte::SVECTOR;
-using VS::Core::Gte::VECTOR;
 
 using VS::Legacy::LINE_F2;
 
@@ -57,17 +53,6 @@ void StoreWide(Vector& vector, Vec3 value) {
   vector.vy = value.y;
   vector.vz = value.z;
 }
-
-// The GTE rotation the emitter loaded (func_80041508, ApplyRotMatrix).
-class LiveRotation final : public ParticleRotation {
- public:
-  Vec3 Rotate(ParticleOffset offset) override {
-    SVECTOR input{offset.x, offset.y, offset.z, 0};
-    VECTOR output{};
-    VS::Core::Gte::ApplyRotMatrix(&input, &output);
-    return Wide(output);
-  }
-};
 
 class LiveMotionRecords final : public ParticleMotionRecords {
  public:
@@ -149,7 +134,9 @@ void LiveSetParticleSpawnPosition(LiveParticleEmitterScratch* scratch,
     Refuse("spawn position", "no emitter scratch or particle");
     return;
   }
-  LiveRotation rotation;
+  // The original turned the offset by the GTE rotation its caller, the
+  // emitter, had loaded; the emitter leaves that rotation in EmitterRotation.
+  MatrixParticleRotation rotation(EmitterRotation());
   const ParticleSpawn spawn =
       PlaceParticleSpawn(scratch->flags,
                          {.x = scratch->vector.vx,

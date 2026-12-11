@@ -5,8 +5,7 @@ EC-04: [EC_REGISTER_2.md](EC_REGISTER_2.md)
 
 #### EC-05: Scratchpad and overlay-offset preservation
 
-**Evidence:** `Native/Engine/include/Core/Arena.hpp` (`VS::Core::overlayArena`, `VS::Core::OverlayAddress`) and
-`Native/Engine/src/Core/Overlays.cpp`.
+**Native owners:** `Content::DiscImage`, `Content::DiscReadLease` and the effect loader's `ResourceStorage`.
 
 **Scratchpad: retired (#45).** The shared 1 KiB block (`Core/Scratch.hpp`, `ScratchBase`) is deleted. Its users
 now own typed workspaces with explicit lifetimes ([§6.8.2](SYSTEMS_2.md#682-state-ownership-and-reset-boundaries-45)):
@@ -18,12 +17,18 @@ offsets.
 (`Menu/Framework/Program.hpp`); `EndProgramState` restarts it when that program's overlay reloads or the session
 resets, so no Boot reset fan-out remains.
 
-**Remaining: overlay storage.** Overlay slots retain original relative addresses and overlaps inside native storage.
-The modules execute as native code, but their original loading/memory relationships still influence behavior.
-Open work: #488.
+**Overlay storage retired ([#488](https://github.com/JEschete/VS-NativePort/issues/488)).**
+Screen-effect and menu images own file-sized bytes and generation-checked reads; reset cancels writes before
+freeing storage. Main and submenu images are separate, with a bounded background view into the compound main
+image. Module reads own their transport bytes for the loading call and unwind them on cancellation or failure;
+program selection no longer names original slots. Effect purge and plugin images also own file-sized bytes;
+their authoritative resource state and generation-owned requests retain cleanup ownership even when a blocking
+fallback unwinds before returning a handle. The mirrored effect globals and their module exports are retired.
+Audio accepts only allocated heap payloads, explicitly registered program storage, menu sound effects and the
+idle program. The slot table, its module export, the overlay arena and the original-address accessor are removed.
+The label importer retains the disc format's BATTLE load address solely to decode file offsets.
 
-**Issue:** overlay storage lifetimes and aliasing remain implicit. A native arena itself is not emulation; preserving
-PS1 slot offsets so original assumptions keep working is the compatibility layer.
+The remaining `Core::GameHeapArena` is native heap capacity, not an overlay address map.
 
 **Retain:** only intentional state reset and resource lifetime behavior. Do not blindly clear every static on module entry.
 **Replace:** scratch offsets with typed workspaces, shared slot ownership with explicit buffers, and overlay entry with

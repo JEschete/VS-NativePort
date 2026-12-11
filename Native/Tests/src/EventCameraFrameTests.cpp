@@ -8,6 +8,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "Core/Math/Distance.hpp"
+#include "Core/Math/Matrix.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Event/Camera.hpp"
 #include "Event/EventCameraFrame.hpp"
@@ -18,7 +19,7 @@
 #include "Field/CameraLive.hpp"
 #include "TestSupport/ScriptOpcodes.hpp"
 
-using VS::Core::Gte::VECTOR;
+using VS::Core::Math::VECTOR;
 
 namespace {
 namespace ev = VS::Event;
@@ -28,6 +29,12 @@ using VS::Core::Math::Vec3;
 std::string Text(Vec3 vector) {
   return std::to_string(vector.x) + " " + std::to_string(vector.y) + " " +
          std::to_string(vector.z);
+}
+
+std::string RecordText(const VECTOR& record) {
+  return Text(Vec3{.x = static_cast<std::int32_t>(record.vx),
+                   .y = static_cast<std::int32_t>(record.vy),
+                   .z = static_cast<std::int32_t>(record.vz)});
 }
 
 // Records every port call in order as text. The field camera, the angle, the
@@ -352,6 +359,56 @@ TEST_CASE("Live camera entries keep the workspace layout",
   VS::Field::LiveSetCameraLookAt(&saved_look_at);
   VS::Field::LiveSetCameraPosition(&saved_position);
   VS::Field::LiveSetCameraRoll(saved_roll);
+  VS::Event::skipNextFieldCameraRestore = saved_skip;
+  VS::Event::cameraWorkspace = saved;
+}
+
+TEST_CASE("Live camera state turns the widest shake offsets by the view yaw",
+          "[event][camera][camera-frame]") {
+  VS::Event::CameraState* const saved = VS::Event::cameraWorkspace;
+  const std::uint8_t saved_skip = VS::Event::skipNextFieldCameraRestore;
+  VECTOR saved_look_at{};
+  VECTOR saved_position{};
+  VS::Field::LiveCameraLookAt(&saved_look_at);
+  VS::Field::LiveCameraPosition(&saved_position);
+  VS::Event::CameraState camera{};
+  VS::Event::cameraWorkspace = &camera;
+  VS::Event::skipNextFieldCameraRestore = 0;
+  camera.look_at.current_position = {
+      .vx = 0x1000, .vy = 0x2000, .vz = 0x3000, .pad = 0};
+  camera.eye.current_position = {.vx = -0x1000, .vy = 0, .vz = 0x500, .pad = 0};
+  camera.shake_active_count = 1;
+  camera.shake_look_at_offset = {.x = 0x7FFF, .y = -0x8000, .z = 3};
+  camera.shake_eye_offset = {.x = -0x8000, .y = 0x10, .z = 0x7FFF};
+  ev::ApplyEventCameraStateEntry();
+  const auto yaw = static_cast<std::int16_t>(
+      VS::Core::Math::FixedAtan2(0x2000, 0x3000 - 0x500));
+  const Mat3 rotation =
+      VS::Core::Math::BuildRotationXyz({.x = 0, .y = yaw, .z = 0});
+  // A shake offset widens to whole units of 4096, so the turn is exact.
+  const auto moved = [&rotation](Vec3 base, VS::Core::Math::Position3 offset) {
+    const std::array<std::int64_t, 3> units{offset.x, offset.y, offset.z};
+    std::array<std::int64_t, 3> sum{};
+    for (std::size_t row = 0; row < sum.size(); ++row) {
+      for (std::size_t column = 0; column < units.size(); ++column) {
+        sum.at(row) += rotation.m.at(row).at(column) * units.at(column);
+      }
+    }
+    return Vec3{.x = static_cast<std::int32_t>(base.x + sum[0]),
+                .y = static_cast<std::int32_t>(base.y + sum[1]),
+                .z = static_cast<std::int32_t>(base.z + sum[2])};
+  };
+  VECTOR look_at{};
+  VECTOR position{};
+  VS::Field::LiveCameraLookAt(&look_at);
+  VS::Field::LiveCameraPosition(&position);
+  CHECK(RecordText(look_at) ==
+        Text(moved({.x = 0x1000, .y = 0x2000, .z = 0x3000},
+                   camera.shake_look_at_offset)));
+  CHECK(RecordText(position) == Text(moved({.x = -0x1000, .y = 0, .z = 0x500},
+                                           camera.shake_eye_offset)));
+  VS::Field::LiveSetCameraLookAt(&saved_look_at);
+  VS::Field::LiveSetCameraPosition(&saved_position);
   VS::Event::skipNextFieldCameraRestore = saved_skip;
   VS::Event::cameraWorkspace = saved;
 }

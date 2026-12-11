@@ -6,6 +6,7 @@
 #include <cstring>
 #include <optional>
 #include <span>
+#include <stdexcept>
 #include <type_traits>
 #include <utility>
 
@@ -19,6 +20,7 @@
 #include "Battle/Ai/ActorCleanupLive.hpp"
 #include "Battle/Ai/ActorSettingsLive.hpp"
 #include "Battle/Ai/ActorState.hpp"
+#include "Battle/Ai/ActorStateStore.hpp"
 #include "Battle/Ai/AiViews.hpp"
 #include "Battle/Ai/DecisionsLive.hpp"
 #include "Battle/Ai/FrameUpdateLive.hpp"
@@ -47,17 +49,7 @@ static_assert(
 
 namespace {
 struct AiLifecycleFixture {
-  decltype(VS::Battle::Ai::actorAiStates) saved = VS::Battle::Ai::actorAiStates;
   VS::Battle::Ai::ActorAiState state{};
-
-  AiLifecycleFixture() {
-    std::fill_n(VS::Battle::Ai::actorAiStates.begin(), saved.size(), nullptr);
-  }
-
-  ~AiLifecycleFixture() {
-    std::copy(saved.begin(), saved.end(),
-              VS::Battle::Ai::actorAiStates.begin());
-  }
 };
 
 struct HostilityFixture {
@@ -117,30 +109,81 @@ void RegisterActorRoster(std::array<VS::Battle::Actor, Size>& actors,
   }
 }
 
+VS::Battle::Ai::ActorAiState& CreateOwnedAi(VS::Actors::SpawnedActor identity) {
+  const auto created = VS::Battle::Ai::LiveActorStateStore().Create(identity);
+  REQUIRE(created.has_value());
+  if (!created) throw std::runtime_error(created.error());
+  REQUIRE(VS::Actors::BindLiveActorAiState(identity, *created));
+  return **created;
+}
+
+struct OwnedLifecycleFixture : AiLifecycleFixture {
+  decltype(VS::Battle::actors) saved_actors = VS::Battle::actors;
+  VS::Battle::Actor actor{};
+  VS::Battle::Ai::ActorAiState* owned = nullptr;
+
+  explicit OwnedLifecycleFixture(int slot, bool present = true) {
+    VS::Actors::ResetLiveActorHandles();
+    VS::Battle::actors.fill(nullptr);
+    actor.id = slot;
+    const auto identity = VS::Actors::InstallLiveActorInstance(
+        slot, &actor, VS::Actors::ActorShape::kEquipped);
+    REQUIRE(identity != VS::Actors::SpawnedActor::kNone);
+    if (present) owned = &CreateOwnedAi(identity);
+  }
+
+  ~OwnedLifecycleFixture() {
+    VS::Actors::ResetLiveActorHandles();
+    VS::Battle::actors = saved_actors;
+  }
+
+  VS::Battle::Ai::ActorAiState& State() {
+    // Missing-owner cases keep a caller-owned canary, never a bound AI record.
+    return owned != nullptr ? *owned : state;
+  }
+};
+
+struct LinkedActorFixture {
+  static constexpr std::array<int, 4> kIds{0, 2, 5, 9};
+  decltype(VS::Battle::actors) saved_actors = VS::Battle::actors;
+  std::array<VS::Battle::Actor, kIds.size()> actors{};
+  std::array<VS::Battle::Ai::ActorAiState*, kIds.size()> states{};
+
+  LinkedActorFixture() {
+    VS::Actors::ResetLiveActorHandles();
+    VS::Battle::actors.fill(nullptr);
+    RegisterActorRoster(actors, kIds);
+    for (std::size_t index = 0; index < kIds.size(); ++index) {
+      auto& state =
+          CreateOwnedAi(VS::Actors::LiveActorIdentity(&actors[index]));
+      std::memset(&state, 0xA5, sizeof(state));
+      state.linked_actor = 16;
+      states[index] = &state;
+    }
+  }
+  ~LinkedActorFixture() {
+    VS::Actors::ResetLiveActorHandles();
+    VS::Battle::actors = saved_actors;
+  }
+};
+
 struct AshleyAllianceFixture {
-  decltype(VS::Battle::Ai::actorAiStates) saved_ai_states =
-      VS::Battle::Ai::actorAiStates;
   VS::Battle::Ai::FrameContext frame{};
   unsigned saved_random = VS::Core::BiosRand().State();
   VS::Battle::Actor* saved_actor0 = VS::Battle::actors[0];
   VS::Battle::Actor* saved_actor1 = VS::Battle::actors[1];
   char saved_marker1 = VS::Battle::actorMarkers[1];
-  VS::Battle::Ai::ActorAiState state{};
-  VS::Battle::Ai::ActorAiState other_state{};
   VS::Battle::ActorStats stats{};
   VS::Battle::Actor actors[2]{};
+  std::array<VS::Battle::Ai::ActorAiState*, 2> states = InstallStates();
+  VS::Battle::Ai::ActorAiState& state = *states[1];
+  VS::Battle::Ai::ActorAiState& other_state = *states[0];
 
-  AshleyAllianceFixture() {
+  std::array<VS::Battle::Ai::ActorAiState*, 2> InstallStates() {
     VS::Actors::ResetLiveActorHandles();
-    std::fill_n(VS::Battle::Ai::actorAiStates.begin(), saved_ai_states.size(),
-                nullptr);
-    state.actor_id = 1;
-    other_state.actor_id = 0;
     actors[0].id = 0;
     actors[1].id = 1;
     actors[1].stats = &stats;
-    VS::Battle::Ai::actorAiStates[0] = &other_state;
-    VS::Battle::Ai::actorAiStates[1] = &state;
     VS::Battle::actors[0] = VS::Battle::actors[1] = nullptr;
     REQUIRE(VS::Actors::InstallLiveActorInstance(
                 0, &actors[0], VS::Actors::ActorShape::kEquipped) !=
@@ -148,12 +191,14 @@ struct AshleyAllianceFixture {
     actors[0].next = VS::Actors::InstallLiveActorInstance(
         1, &actors[1], VS::Actors::ActorShape::kEquipped);
     REQUIRE(actors[0].next != VS::Actors::SpawnedActor::kNone);
+    auto& ashley = CreateOwnedAi(VS::Actors::LiveActorIdentity(&actors[0]));
+    auto& enemy = CreateOwnedAi(actors[0].next);
+    enemy.actor_id = 1;
+    return {&ashley, &enemy};
   }
 
   ~AshleyAllianceFixture() {
     VS::Actors::ResetLiveActorHandles();
-    std::copy(saved_ai_states.begin(), saved_ai_states.end(),
-              VS::Battle::Ai::actorAiStates.begin());
     VS::Core::SeedBiosRand(saved_random);
     VS::Battle::actors[0] = saved_actor0;
     VS::Battle::actors[1] = saved_actor1;
@@ -248,7 +293,10 @@ struct AshleyActionFixture : AshleyAllianceFixture {
     request.primary_target.target.target_actor = 0;
     request.target_count = 1;
     request.targets[0].target.target_actor = 1;
-    frame.roster = VS::Battle::Ai::CaptureLiveFrameRoster();
+    VS::Battle::Ai::CaptureLiveFrameActorBindings(
+        frame, VS::Battle::Ai::LiveActorStateStore());
+    frame.roster = VS::Battle::Ai::CaptureLiveFrameRoster(
+        frame, VS::Battle::Ai::LiveActorStateStore());
   }
 
   ~AshleyActionFixture() { VS::Battle::actionDefinitions[42] = saved_action; }
@@ -295,32 +343,31 @@ TEST_CASE("AI persistence packs every original bit without mutating live state",
           "[ai][lifecycle-leaves]") {
   const int slot = GENERATE(0, 1, 15);
   const unsigned noise = GENERATE(0u, 0xC80FFF3Fu);
-  AiLifecycleFixture fixture;
-  VS::Battle::Ai::actorAiStates[slot] = &fixture.state;
-  fixture.state.actor_id = 7;
-  fixture.state.on_moving_platform = 0xA5;
+  OwnedLifecycleFixture fixture(slot);
+  auto& state = fixture.State();
+  state.actor_id = 7;
+  state.on_moving_platform = 0xA5;
   for (unsigned expected = 0; expected < 8192; ++expected) {
     const std::uint32_t relation = noise | (((expected >> 1) & 3) << 6) |
                                    (((expected >> 3) & 3) << 28) |
                                    (((expected >> 6) & 127) << 20);
-    std::memcpy(&fixture.state.relations[0], &relation, sizeof(relation));
-    fixture.state.temporary_ashley_alliance =
-        static_cast<std::uint8_t>(expected & 1);
-    fixture.state.behavior_mode = (expected & 32) ? 0 : 0xA5;
-    const auto before = StateBytes(fixture.state);
+    std::memcpy(&state.relations[0], &relation, sizeof(relation));
+    state.temporary_ashley_alliance = static_cast<std::uint8_t>(expected & 1);
+    state.behavior_mode = (expected & 32) ? 0 : 0xA5;
+    const auto before = StateBytes(state);
     REQUIRE(VS::Battle::Ai::PackLiveActorAiPersistenceFlags(slot) ==
             static_cast<int>(expected));
-    CHECK(StateBytes(fixture.state) == before);
+    CHECK(StateBytes(state) == before);
   }
 }
 
 TEST_CASE("AI persistence preserves the complete original delay byte",
           "[ai][lifecycle-leaves]") {
-  AiLifecycleFixture fixture;
-  VS::Battle::Ai::actorAiStates[4] = &fixture.state;
-  fixture.state.behavior_mode = 1;
+  OwnedLifecycleFixture fixture(4);
+  auto& state = fixture.State();
+  state.behavior_mode = 1;
   for (unsigned delay = 0; delay < 256; ++delay) {
-    fixture.state.temporary_ashley_alliance = static_cast<std::uint8_t>(delay);
+    state.temporary_ashley_alliance = static_cast<std::uint8_t>(delay);
     CHECK(VS::Battle::Ai::PackLiveActorAiPersistenceFlags(4) ==
           static_cast<int>(delay));
   }
@@ -330,34 +377,34 @@ TEST_CASE(
     "The original empty AI extension hook preserves state without reporting a "
     "gap",
     "[ai][lifecycle-leaves]") {
-  AiLifecycleFixture fixture;
-  fixture.state.on_moving_platform = 0xA5;
-  VS::Battle::Ai::actorAiStates[3] = &fixture.state;
-  const auto state = StateBytes(fixture.state);
+  OwnedLifecycleFixture fixture(3);
+  auto& owned = fixture.State();
+  owned.on_moving_platform = 0xA5;
+  const auto state = StateBytes(owned);
   const auto hits = ExtensionHookHits();
   VS::Battle::Ai::InitializeLiveActorAiExtensionHook();
   VS::Battle::Ai::InitializeLiveActorAiExtensionHook();
-  CHECK(StateBytes(fixture.state) == state);
-  CHECK(VS::Battle::Ai::actorAiStates[3] == &fixture.state);
+  CHECK(StateBytes(owned) == state);
+  CHECK(VS::Battle::Ai::LiveActorStateStore().Owns(&owned));
   CHECK(ExtensionHookHits() == hits);
 }
 
 TEST_CASE("AI navigation reset clears only the original hold byte",
           "[ai][lifecycle-leaves]") {
   const bool present = GENERATE(false, true);
-  AiLifecycleFixture fixture;
   for (int slot = 0; slot < 16; ++slot) {
-    fixture.state.on_moving_platform = 0xA5;
-    fixture.state.actor_id = 7;
-    fixture.state.behavior_mode = 0x5A;
-    VS::Battle::Ai::actorAiStates[slot] = present ? &fixture.state : nullptr;
-    auto expected = StateBytes(fixture.state);
+    OwnedLifecycleFixture fixture(slot, present);
+    auto& state = fixture.State();
+    state.on_moving_platform = 0xA5;
+    state.actor_id = 7;
+    state.behavior_mode = 0x5A;
+    auto expected = StateBytes(state);
     if (present) {
       expected[offsetof(VS::Battle::Ai::ActorAiState, on_moving_platform)] =
           std::byte{0};
     }
     VS::Battle::Ai::ClearLiveActorAiNavigationReset(slot);
-    CHECK(StateBytes(fixture.state) == expected);
+    CHECK(StateBytes(state) == expected);
   }
 }
 
@@ -607,7 +654,8 @@ TEST_CASE(
 TEST_CASE("AI saved relations force Ashley alliance without consuming BIOS RNG",
           "[ai][ashley-alliance][alliance-persistence]") {
   AshleyActionFixture fixture;
-  fixture.frame.roster = VS::Battle::Ai::CaptureLiveFrameRoster();
+  fixture.frame.roster = VS::Battle::Ai::CaptureLiveFrameRoster(
+      fixture.frame, VS::Battle::Ai::LiveActorStateStore());
   const auto random = VS::Core::BiosRand().State();
   for (int cycle = 0; cycle < 2; ++cycle) {
     fixture.state.saved_relation_options = 0x1235;
@@ -623,6 +671,34 @@ TEST_CASE("AI saved relations force Ashley alliance without consuming BIOS RNG",
     VS::Battle::Ai::EndLiveAshleyAlliance(fixture.frame, fixture.Reaction());
     CHECK(fixture.Settings()->decision_callback == AshleyAllianceTestCallback);
   }
+}
+
+TEST_CASE("AI harm settles the owned peer grievance",
+          "[ai][relations][ai-owned-relations][issue-540]") {
+  AshleyActionFixture fixture;
+  fixture.state.settings_bit27 = 0;
+  fixture.state.relations[0].classification = 1;
+  auto& held =
+      reinterpret_cast<VS::Battle::Ai::ReactionView*>(&fixture.other_state)
+          ->relations[1]
+          .reaction_bits;
+  held.classification = 3;
+  held.previous_classification = 2;
+  held.counter = 7;
+  fixture.Apply(1u << 15);
+  CHECK(held.counter == 0);
+  CHECK(held.classification == 2);
+  CHECK(fixture.state.relations[0].timer == 28);
+}
+
+TEST_CASE("AI action notification clears the owned actor grace period",
+          "[ai][relations][ai-owned-relations][issue-540]") {
+  AshleyActionFixture fixture;
+  fixture.other_state.reengagement_grace_frames = 25;
+  fixture.state.reengagement_grace_frames = 17;
+  VS::Battle::Ai::NotifyLiveActionRelationshipChanges(&fixture.request);
+  CHECK(fixture.other_state.reengagement_grace_frames == 0);
+  CHECK(fixture.state.reengagement_grace_frames == 17);
 }
 
 TEST_CASE("Inactive Ashley alliance exit only resets the favorable counter",
@@ -682,28 +758,10 @@ TEST_CASE("Ashley alliance recovery preserves callback and native busy gates",
 }
 
 TEST_CASE("AI linked actors resolve through the live battle actor list",
-          "[ai][relations][linked-actors]") {
-  struct ListFixture {
-    AiLifecycleFixture table;
-    decltype(VS::Battle::actors) saved_actors = VS::Battle::actors;
-    ListFixture() {
-      VS::Actors::ResetLiveActorHandles();
-      VS::Battle::actors.fill(nullptr);
-    }
-    ~ListFixture() {
-      VS::Actors::ResetLiveActorHandles();
-      VS::Battle::actors = saved_actors;
-    }
-  } fixture;
-  constexpr std::array<int, 4> kIds{0, 2, 5, 9};
-  std::array<VS::Battle::Actor, kIds.size()> actors{};
-  std::array<VS::Battle::Ai::ActorAiState, kIds.size()> states{};
-  for (std::size_t index = 0; index < kIds.size(); ++index) {
-    std::memset(&states[index], 0xA5, sizeof(states[index]));
-    states[index].linked_actor = 16;
-    VS::Battle::Ai::actorAiStates[kIds[index]] = &states[index];
-  }
-  RegisterActorRoster(actors, kIds);
+          "[ai][relations][linked-actors][ai-owned-relations][issue-540]") {
+  LinkedActorFixture fixture;
+  auto& actors = fixture.actors;
+  auto& states = fixture.states;
   // Ashley heads the list: it shares group 3 and is never examined or matched.
   actors[0].ai_group = 3;
   actors[0].ai_linked_group = 3;
@@ -714,19 +772,23 @@ TEST_CASE("AI linked actors resolve through the live battle actor list",
   actors[3].ai_group = 4;
   actors[3].ai_linked_group = 4;
   actors[3].reserved30_bit4 = 0x1F;
-  states[3].linked_actor = 7;
-  auto expected = states;
+  states[3]->linked_actor = 7;
+  std::array<VS::Battle::Ai::ActorAiState, LinkedActorFixture::kIds.size()>
+      expected{};
+  for (std::size_t index = 0; index < states.size(); ++index) {
+    expected[index] = *states[index];
+  }
   expected[1].linked_actor = 5;
   expected[2].linked_actor = 2;
   VS::Battle::actors[0] = actors.data();
   VS::Battle::Ai::ResolveLiveAiLinkedActors();
-  for (std::size_t index = 0; index < kIds.size(); ++index) {
-    CHECK(StateBytes(states[index]) == StateBytes(expected[index]));
+  for (std::size_t index = 0; index < states.size(); ++index) {
+    CHECK(StateBytes(*states[index]) == StateBytes(expected[index]));
   }
-  CHECK(states[0].linked_actor == 16);
-  CHECK(states[1].linked_actor == 5);
-  CHECK(states[2].linked_actor == 2);
-  CHECK(states[3].linked_actor == 7);
+  CHECK(states[0]->linked_actor == 16);
+  CHECK(states[1]->linked_actor == 5);
+  CHECK(states[2]->linked_actor == 2);
+  CHECK(states[3]->linked_actor == 7);
 }
 
 TEST_CASE("AI saved settings flags apply through the actor-state creation view",
@@ -758,11 +820,10 @@ namespace {
 // Ashley heads the list with the state under test; actors 2 and 5 follow in
 // linked groups so the trailing link resolution has work to do.
 struct ActorSettingsFixture {
-  AiLifecycleFixture table;
   decltype(VS::Battle::actors) saved_actors = VS::Battle::actors;
   VS::test_support::ScopedRoomAiTables room_tables{std::nullopt};
   std::array<VS::Battle::Actor, 3> actors{};
-  std::array<VS::Battle::Ai::ActorAiState, 3> states{};
+  std::array<VS::Battle::Ai::ActorAiState*, 3> states{};
 
   ActorSettingsFixture() {
     VS::Actors::ResetLiveActorHandles();
@@ -770,20 +831,28 @@ struct ActorSettingsFixture {
     constexpr std::array<int, 3> kIds{0, 2, 5};
     RegisterActorRoster(actors, kIds);
     for (std::size_t index = 0; index < states.size(); ++index) {
-      VS::Battle::Ai::actorAiStates[kIds[index]] = &states[index];
+      states[index] =
+          &CreateOwnedAi(VS::Actors::LiveActorIdentity(&actors[index]));
+      states[index]->actor_id = kIds[index];
     }
     actors[1].ai_group = 3;
     actors[1].ai_linked_group = 4;
     actors[2].ai_group = 4;
     actors[2].ai_linked_group = 3;
-    states[1].linked_actor = 16;
-    states[2].linked_actor = 16;
+    State(1).linked_actor = 16;
+    State(2).linked_actor = 16;
     VS::Battle::actors[0] = actors.data();
   }
 
   ~ActorSettingsFixture() {
     VS::Actors::ResetLiveActorHandles();
     VS::Battle::actors = saved_actors;
+  }
+
+  VS::Battle::Ai::ActorAiState& State(std::size_t index) const {
+    auto* state = states.at(index);
+    if (state == nullptr) throw std::logic_error("Missing actor settings AI");
+    return *state;
   }
 
   // A room with AI navigation whose room waypoint 5 is the tile or empty.
@@ -810,7 +879,7 @@ struct ActorSettingsFixture {
     actor.reserved31_bit6 = 2u | (0x2Au << 2) | (0x15u << 8) | (0x1Bu << 13);
     // Spawn flags: mode bits 12-13 both set and patrol rate bit 14.
     actor.spawn_ai_settings = 0x7FFF;
-    VS::Battle::Ai::ActorAiState& state = states[0];
+    VS::Battle::Ai::ActorAiState& state = State(0);
     std::memset(&state, 0xA5, sizeof(state));
     state.actor_id = 0;
     state.linked_actor = 7;
@@ -891,7 +960,7 @@ TEST_CASE("AI settings apply every decoded field through the live view",
   }
   VS::Battle::Ai::SettingsView& view =
       fixture.PrepareLeader(behaviour, movement_flags);
-  const VS::Battle::Ai::ActorAiState& state = fixture.states[0];
+  const VS::Battle::Ai::ActorAiState& state = fixture.State(0);
   VS::Battle::Ai::ActorAiState expected;
   std::memcpy(&expected, &state, sizeof(state));
   ExpectLiveSettings(expected, waypoints, movement_flags, behaviour);
@@ -906,8 +975,8 @@ TEST_CASE("AI settings apply every decoded field through the live view",
   CHECK(view.settings_bits30_value == want.settings_bits30_value);
   CHECK(view.action_movement_mask == want.action_movement_mask);
   CHECK(StateBytes(state) == StateBytes(expected));
-  CHECK(fixture.states[1].linked_actor == 5);
-  CHECK(fixture.states[2].linked_actor == 2);
+  CHECK(fixture.State(1).linked_actor == 5);
+  CHECK(fixture.State(2).linked_actor == 2);
 }
 
 TEST_CASE("AI settings retain their original module address",

@@ -8,8 +8,6 @@
 #include <expected>
 #include <filesystem>
 #include <format>
-#include <fstream>
-#include <iterator>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -27,6 +25,7 @@
 #include "Content/ImageFiles.hpp"
 #include "Content/NativeImage.hpp"
 #include "Content/RoomDefinition.hpp"
+#include "Content/TextFile.hpp"
 #include "Content/TimFile.hpp"
 #include "Content/ZndFile.hpp"
 #include "Content/ZoneTables.hpp"
@@ -92,20 +91,6 @@ std::expected<TimBlock, std::string> TextureBlock(const DataStore& store,
   return std::move(tim->image);
 }
 
-std::expected<std::string, std::string> ReadText(const fs::path& path) {
-  std::ifstream file(path, std::ios::binary);
-  if (!file) {
-    return std::unexpected(
-        std::format("cannot read {}", Platform::PathText(path)));
-  }
-  std::string text(std::istreambuf_iterator<char>(file), {});
-  if (file.bad()) {
-    return std::unexpected(
-        std::format("cannot read {}", Platform::PathText(path)));
-  }
-  return text;
-}
-
 // The published zone tables' text, in kPublishedZoneTables order.
 struct TableSnapshot {
   std::array<std::string, kPublishedZoneTables.size()> tables;
@@ -128,7 +113,7 @@ std::expected<TableSnapshot, std::string> SnapshotOf(const fs::path& root) {
   for (std::size_t at = 0; at < kPublishedZoneTables.size(); ++at) {
     const fs::path path =
         root / Platform::Utf8Path(ZoneTablePath(kPublishedZoneTables.at(at)));
-    auto text = ReadText(path);
+    auto text = ReadTextFile(path);
     if (!text) return std::unexpected(text.error());
     snapshot.tables.at(at) = *std::move(text);
   }

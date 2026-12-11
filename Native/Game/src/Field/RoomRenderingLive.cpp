@@ -13,7 +13,6 @@
 #include "Battle/ActorMarkersLive.hpp"
 #include "Battle/Feedback.hpp"
 #include "Content/RoomNavigation.hpp"
-#include "Core/Gte.hpp"
 #include "Core/Log.hpp"
 #include "Field/CameraLiveState.hpp"
 #include "Field/EnvironmentLive.hpp"
@@ -21,7 +20,7 @@
 #include "Field/GimmickResourcesLive.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Field/LoadedRoom.hpp"
-#include "Field/MapLive.hpp"
+#include "Field/Map.hpp"
 #include "Field/Minimap.hpp"
 #include "Field/MinimapSceneLive.hpp"
 #include "Field/Mpd.hpp"
@@ -35,6 +34,7 @@
 #include "Legacy/Psx.hpp"
 #include "Render/Display.hpp"
 #include "Render/DrawList.hpp"
+#include "Render/FrameProjection.hpp"
 #include "Render/Palette.hpp"
 #include "Render/PaletteAnimationLive.hpp"
 #include "Render/Render.hpp"
@@ -42,10 +42,6 @@
 #include "Render/SpritesLive.hpp"
 #include "Render/UiPacketsLive.hpp"
 #include "State/Timers.hpp"
-
-using VS::Core::Gte::MATRIX;
-using VS::Core::Gte::SetRotMatrix;
-using VS::Core::Gte::SetTransMatrix;
 
 using VS::Legacy::AddPrim;
 using VS::Legacy::DR_AREA;
@@ -88,6 +84,7 @@ constexpr const char* kChannel = "field";
 // The minimap, its frame and their draw areas link at scene entry 5
 // (146C.c:15791 orderingTable + 5).
 constexpr int kMinimapOrderingSlot = 5;
+constexpr int kMinimapDepth = 256;
 // The frame's corners and left edge on the near display buffer.
 constexpr int kFrameLeft = 215;
 constexpr int kFrameTop = 155;
@@ -159,11 +156,6 @@ void StoreTint(const RoomTintState& tint) {
   roomTint.blue = tint.parameters.blue;
   roomTint.strength = tint.parameters.strength;
   roomTint.is_active = static_cast<std::int16_t>(tint.active ? 1 : 0);
-}
-
-void LoadViewTransform() {
-  SetRotMatrix(&Scratch().view_matrix);
-  SetTransMatrix(&Scratch().view_matrix);
 }
 
 [[nodiscard]] DRAWENV& DrawnEnvironment() {
@@ -246,7 +238,6 @@ class LiveGeometryHost final : public RoomGeometryHost {
     return instance_ != nullptr && instance_->group_states.size() ==
                                        instance_->room.geometry.groups.size();
   }
-  void LoadViewTransform() override { Field::LoadViewTransform(); }
   void DrawGroups() override {
     if (instance_ == nullptr) return;
     first_draw_ = Render::GameFrameDrawList().ItemCount();
@@ -273,7 +264,6 @@ class LiveSceneHost final : public RoomSceneHost {
  public:
   int TickSpeed() override { return VS::State::tickSpeed; }
   bool RoomUpdatesPaused() override { return areRoomUpdatesPaused != 0; }
-  void LoadViewTransform() override { Field::LoadViewTransform(); }
   void DrawTriggerMarkers() override { DrawLiveRoomTriggerMarkers(); }
   void DrawActorMarkers() override { VS::Battle::LiveDrawActorMarkers(); }
   void UpdateGimmickAnimations() override {
@@ -329,35 +319,15 @@ class LiveSceneHost final : public RoomSceneHost {
   }
 };
 
-// Restores the projection centre the minimap moved, also when the scene
-// draw throws.
-class ProjectionOffsetScope {
- public:
-  explicit ProjectionOffsetScope(const VS::Render::ScreenOffset& offset)
-      : saved_(Render::GetLiveProjectionScreenOffset()) {
-    Render::SetLiveProjectionScreenOffset(offset);
-  }
-  ProjectionOffsetScope(const ProjectionOffsetScope&) = delete;
-  ProjectionOffsetScope& operator=(const ProjectionOffsetScope&) = delete;
-  ProjectionOffsetScope(ProjectionOffsetScope&&) = delete;
-  ProjectionOffsetScope& operator=(ProjectionOffsetScope&&) = delete;
-  ~ProjectionOffsetScope() { Render::SetLiveProjectionScreenOffset(saved_); }
-
- private:
-  VS::Render::ScreenOffset saved_;
-};
-
 void LiveSceneHost::DrawMinimap(const MinimapLayout& layout) {
-  MATRIX rotation{};
-  BuildLiveMinimapRotation(&rotation, layout.map_yaw);
-  SetRotMatrix(&rotation);
+  const Core::Math::Transform3 view{
+      .rotation = {.m = BuildMinimapRotation(layout.map_yaw)},
+      .translation = {.z = kMinimapDepth}};
+  auto projection = VS::Render::LiveFrameProjection();
+  projection.offset_x = Core::Math::ScreenOffsetFixed(layout.offset_x);
+  projection.offset_y = Core::Math::ScreenOffsetFixed(layout.offset_y);
   LinkDrawArea(DrawnEnvironment().clip, "display draw area");
-  {
-    const ProjectionOffsetScope scope(
-        VS::Render::ScreenOffset{.x = layout.offset_x, .y = layout.offset_y});
-    DrawLiveMinimapScene();
-  }
-  Field::LoadViewTransform();
+  DrawLiveMinimapScene(view, projection);
   LinkDrawArea(RECT{.x = layout.area.x,
                     .y = layout.area.y,
                     .w = layout.area.width,

@@ -121,22 +121,26 @@ checks the layouts they rely on.
 
 ### 6.8.2 State ownership and reset boundaries (#45)
 
-Every piece of game state has one of four lifetimes, and it is reset only at that lifetime's boundary. The table
-lists the owners as built; `GameState` as one owned object (§6.8 `State`) is still the target.
+State resets at its owner's lifetime boundary. These are current owners; a unified `GameState` remains the target.
 
 | Lifetime | Lasts | Owners | Reset or load point |
 |---|---|---|---|
 | Persistent | across saves | `State::stateFlags` (typed `StateFlags`), read and written by id through `State::ScriptFlags` (`LiveScriptFlag`, `SetLiveScriptFlag`); `State::scoreData`, `artsStatus`, `roomVisitProgress`, `learnedActionFlags`, `playTime`, `recentRoomEnemyStates`; `Items::inventory` and `inventoryIndices` (the original's misnamed `Audio_Seq_unused*` storage); `Input::settings` | New Game (`Title::InitializeNewGameData`); `Game::Save::Capture` and its restore in `Save/RuntimeSnapshot.cpp` |
-| Session | from one title entry to the next | `Boot::SessionState`, `SoftResetState`, the save resume, and the workspaces that replaced the PS1 scratchpad: `Event::LiveEventCameraScratch()` (shake envelope and offsets), `Effects::EmitterWorkspace()` (emitter flags carried between emissions) and `Battle::LiveSphereWorkspace()` (sphere bases, sine samples, staged volumes) | `Boot::ResetLiveSessionState()`, called by every `ResetNativeSession` (`InitializeTitleSession`, `ResetToTitle`, the title transfer's preparation in `Boot::RunSession`, and the session's end); the jump into the game loop keeps them |
+| Session | one `Boot::RunSession`; title-entry cleanup | `Boot::SessionState` (entry mode, title visits, reset availability, gameplay-active); save resume; `Event::LiveEventCameraScratch()`, `Effects::EmitterWorkspace()`, `Battle::LiveSphereWorkspace()` | Flags reset on entry/exit/unwind; title visits survive mode transfers. `Boot::ResetLiveSessionState()` clears resume/workspaces at title entry, reset and exit; game-loop jumps retain them. |
 | Scene | one room or battle | `Field::RoomVisitState`, `Event::cameraWorkspace`, `Battle::targetSphere`, the AI room state, its borrowed input bindings and values-only frame continuation | room load; the AI session invalidation (`Battle/Ai/RoomState.cpp`) |
 | Temporary | one frame or one call | `Render::FrameScratchpad()` (the frame setup rewrites it every frame), owned `Field::SegmentCollisionContext`, `Field::ActorCollisionContext` and `Battle::Ai::TargetPerceptionContext` inputs/work, `Battle::Ai::FrameContext` room/navigation inputs and explicit work, the AI `PlanningWorkspace` (one per call), `Render` model workspaces, event frame locals | none |
 
 Rules:
-- A soft reset must not leak session state into the next run. The PS1 kept scratchpad values across a soft reset
-  only because nothing cleared them, and the title overlay overwrote them anyway; native code clears them at the title.
-- A workspace that the original shared through the scratchpad gets its own typed struct with fixed capacity, so
-  writers cannot reach each other's state. `Native\Tests\src\EventSessionTests.cpp` (`[session-reset][workspaces]`)
-  checks that the workspaces survive the game-loop jump and are cleared at the title.
+- Soft reset clears session scratch at title entry.
+- Separate fixed-capacity structs isolate workspace writers. `Native\Tests\src\EventSessionTests.cpp`
+  (`[session-reset][workspaces]`) checks title cleanup and game-loop retention.
+
+Clear-save offers own immutable save documents (entry door and progress):
+title validates/copies the offer, not mutable globals. Offers survive session
+exit until title consumes them; platform initialization discards them.
+Boot/title SLUS bindings and unused stack storage are retired
+([#557](https://github.com/JEschete/VS-NativePort/issues/557)); persistent
+state/score/entry records remain bridged for other callers.
 
 Segment and movement/support queries own actor, platform and decoded-terrain inputs
 ([#57](https://github.com/JEschete/VS-NativePort/issues/57)). Movement, shadow, platform and gimmick callers pass
@@ -178,8 +182,11 @@ Partial decisions retain player battle position independently of slot-model heig
 links. Command, planner-preparation and perception/decision producers refresh affected actors without rebinding
 owners, changing other frames or resetting work. Contacts merge room writes and refresh their own projection;
 reservation release refreshes that frame's flags. Height-filtered directions stay local; derived room refresh keeps RNG.
-The planner's passes, caches, exclusions, projected stats and stats capture are workspace-owned. Framed action previews
-read captured actor bindings, skeleton poses and action-queue inputs, and trace through an owned collision context
-([#57](https://github.com/JEschete/VS-NativePort/issues/57)). Open work: #540 (AI states, room AI storage and the arena
-orbit still live in the game heap behind slot-indexed globals), #541 (hit-resolution scratch and the calculators' live
-action-state and stat bindings), #488 (the overlay arena keeps the original's overlapping slot offsets, EC-05).
+Planning workspaces own passes, caches, exclusions and projected stats. Framed previews use captured
+actor bindings, poses and queue inputs plus owned collision
+([#57](https://github.com/JEschete/VS-NativePort/issues/57)). Hit/stat/effect callbacks share owned scratch,
+captured action inputs and lazy preview-stat copies. Copies preserve aliases and cached owners across rebinding;
+execution keeps live owners. Planning validates captures without restoring live stats
+([#541](https://github.com/JEschete/VS-NativePort/issues/541)).
+AI storage captures use owners; actor/room/arena globals and exports are retired
+[#540](https://github.com/JEschete/VS-NativePort/issues/540). Overlay slot overlaps remain #488 (EC-05).

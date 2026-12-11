@@ -12,7 +12,7 @@
 #include "Actors/Animation.hpp"
 #include "Actors/ModelInstance.hpp"
 #include "Actors/Shadow.hpp"
-#include "Core/Gte.hpp"
+#include "Core/Math/Records.hpp"
 #include "Field/InteractionTarget.hpp"
 #include "Field/Mpd.hpp"
 #include "Items/ItemRecords.hpp"
@@ -155,8 +155,8 @@ struct GimmickInstance {
   std::int32_t saved_tile;
   VS::Actors::ModelEffectSlot palette_pulse;
   VS::Actors::ShpModel* model;
-  std::array<VS::Core::Gte::MATRIX, kGimmickBoneMatrixCount> matrices;
-  VS::Core::Gte::SVECTOR rotation_offset;
+  std::array<VS::Core::Math::MATRIX, kGimmickBoneMatrixCount> matrices;
+  VS::Core::Math::SVECTOR rotation_offset;
   std::array<std::uint8_t, kGimmickInstanceReserved114Bytes> reserved114;
   std::array<std::uint16_t, kGimmickPaletteColorCount> base_palette;
   std::array<std::uint16_t, kGimmickPaletteColorCount> pulsed_palette;
@@ -300,7 +300,7 @@ struct GimmickPhysicsView {
   std::int32_t reserved14;
   std::int16_t rotation_ticks;
   std::int16_t mode;
-  VS::Core::Gte::SVECTOR position;
+  VS::Core::Math::SVECTOR position;
   std::int16_t rotation_x;
   std::int16_t rotation_y;
   std::int16_t rotation_z;

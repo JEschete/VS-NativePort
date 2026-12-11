@@ -13,6 +13,11 @@
 #include "Legacy/Psx.hpp"
 #include "Menu/Framework/Prompts.hpp"
 
+namespace VS::Content {
+struct DiscFileExtent;
+struct DiscQueueSlot;
+}  // namespace VS::Content
+
 // Binds the menu framework (Framework.hpp) to its variables
 // (FrameworkLiveState.hpp), the frame ordering tables, the disc queue, the text
 // boxes, the battle interface and the submenus, in the shapes the copied
@@ -27,6 +32,12 @@ struct MenuRow;
 struct RowPlacement;
 struct RowText;
 struct SortStats;
+
+enum class MenuImageKind { kMainMenu, kSubmenu };
+
+// Begins an owned image read; the returned queue record is a borrowed view.
+[[nodiscard]] Content::DiscQueueSlot* BeginLiveMenuImageRead(
+    MenuImageKind kind, Content::DiscFileExtent file);
 
 // The live pad state (Input/ControllerLiveState.hpp) in the menus' shape.
 [[nodiscard]] Buttons LiveButtons();
@@ -230,8 +241,8 @@ int LiveMiscSortValue(int stat, const VS::Items::InventoryMisc* misc);
 int LiveEquipmentSortValue(int stat, const VS::Items::EquipmentPart* equipment);
 void SetLiveMenuVisible(int display);
 void ClearLiveMenuExceptTitle();
-void BuildLiveYawMatrix(VS::Core::Gte::MATRIX* matrix, std::int16_t angle);
-void BuildLivePitchMatrix(VS::Core::Gte::MATRIX* matrix, std::int16_t angle);
+void BuildLiveYawMatrix(VS::Core::Math::MATRIX* matrix, std::int16_t angle);
+void BuildLivePitchMatrix(VS::Core::Math::MATRIX* matrix, std::int16_t angle);
 void ShowLiveSecondaryTitle(char* text);
 
 // Restores the MAINMENU.PRG statics a fresh load of the overlay brings back

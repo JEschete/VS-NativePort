@@ -19,10 +19,10 @@
 #include "Actors/NativeAnimationLive.hpp"
 #include "Actors/Shadow.hpp"
 #include "Core/Diagnostics.hpp"
-#include "Core/Gte.hpp"
+#include "Core/Math/Records.hpp"
 #include "Core/Math/ScalarMath.hpp"
 
-using VS::Core::Gte::SVECTOR;
+using VS::Core::Math::SVECTOR;
 
 namespace VS::Actors {
 namespace {

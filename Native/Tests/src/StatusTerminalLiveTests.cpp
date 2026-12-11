@@ -13,9 +13,6 @@
 #include "Content/ActorAssetResources.hpp"
 #include "Menu/StatusTerminalLiveFixture.hpp"
 
-using VS::Core::Gte::RotTransPers;
-using VS::Core::Gte::SVECTOR;
-
 namespace {
 using status_terminal_live_tests::Fixture;
 constexpr VS::Content::ActorAssetOwner kResourceTestOwner{3};
@@ -604,15 +601,9 @@ TEST_CASE("Terminal fixture leaves the GTE projection at its baseline",
           "[status-terminal][status-terminal-live][fixture-isolation]") {
   equipment_detail_tests::ValueRestore<decltype(VS::Render::projectionDistance)>
       projection{VS::Render::projectionDistance};
-  VS::Core::Gte::Reset();
   VS::Render::projectionDistance = 0;
-  SVECTOR point{256, 0, 1024, 0};
-  VS::Core::Gte::Word before{};
-  VS::Core::Gte::Word after{};
-  VS::Core::Gte::Word cue{};
-  VS::Core::Gte::Word flags{};
-  RotTransPers(&point, &before, &cue, &flags);
-  REQUIRE(before != 0);
+  const VS::Core::Math::PerspectiveProjection frame_projection =
+      VS::Render::LiveFrameProjection();
   {
     equipment_detail_tests::ValueRestore<
         decltype(st::StatusScreen().delay_screen_update)>
@@ -621,8 +612,7 @@ TEST_CASE("Terminal fixture leaves the GTE projection at its baseline",
     st::StatusScreen().delay_screen_update = 2;
     st::LiveDrawFrame();
   }
-  RotTransPers(&point, &after, &cue, &flags);
-  CHECK(after == before);
+  CHECK(VS::Render::LiveFrameProjection() == frame_projection);
   CHECK(VS::Render::projectionDistance == 0);
 }
 

@@ -261,7 +261,7 @@ void DrawSphere(const std::optional<SphereDrawVolumes>& volumes,
   for (std::size_t slot = 0; slot < kSphereDrawVolumes; ++slot) {
     SphereDrawVolume volume = (*volumes)[slot];
     port.StageVolume(slot, volume);
-    port.LoadFrameView();
+    port.CaptureFrameView();
     port.StoreCenterDepth(port.ProjectCenterDepth(volume.position));
     if (const std::optional<std::int32_t> type = PrepareVolume(volume, port)) {
       port.BuildWireframe(*type);

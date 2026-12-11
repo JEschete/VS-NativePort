@@ -32,6 +32,7 @@
 #include "Content/ActorAssets.hpp"
 #include "Content/ActorAssetsLive.hpp"
 #include "Content/OverlayWorkspaceLive.hpp"
+#include "Core/Math/Projection.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Field/RoomRenderingLiveState.hpp"
@@ -44,6 +45,7 @@
 #include "Menu/Status/LimbControllersLive.hpp"
 #include "Menu/Status/TerminalControllersLiveInternal.hpp"
 #include "Render/Camera.hpp"
+#include "Render/FrameProjection.hpp"
 #include "Render/ModelDraw.hpp"
 #include "Render/ModelGeometryLive.hpp"
 #include "Render/ModelWorkspace.hpp"
@@ -82,13 +84,14 @@ struct FrameRestore {
 };
 
 struct GeometryRestore {
-  VS::Core::Gte::Word offset_x = 0;
-  VS::Core::Gte::Word offset_y = 0;
+  VS::Core::Math::PerspectiveProjection saved =
+      VS::Render::LiveFrameProjection();
   GeometryRestore() {
-    VS::Core::Gte::GetGeomOffset(&offset_x, &offset_y);
-    VS::Core::Gte::SetGeomOffset(160, 112);
+    VS::Render::LiveFrameProjection().SetScreenOffset(160, 112);
   }
-  ~GeometryRestore() { VS::Core::Gte::SetGeomOffset(offset_x, offset_y); }
+  ~GeometryRestore() { VS::Render::LiveFrameProjection() = saved; }
+  GeometryRestore(const GeometryRestore&) = delete;
+  GeometryRestore& operator=(const GeometryRestore&) = delete;
 };
 
 struct MainMenuScope {
@@ -282,13 +285,13 @@ struct Fixture {
   ArrayRestore<VS::Actors::WeaponModel*, std::size(VS::Actors::weaponModels)>
       saved_weapons{VS::Actors::weaponModels};
   ValueRestore<void*> saved_primary_sequence{VS::Actors::primarySequenceBuffer};
-  ValueRestore<VS::Core::Gte::VECTOR> saved_scale{VS::Actors::roomActorScale};
+  ValueRestore<VS::Core::Math::VECTOR> saved_scale{VS::Actors::roomActorScale};
   ValueRestore<VS::Actors::SkeletonPose> saved_pose{VS::Actors::skeletonPose};
-  ValueRestore<VS::Core::Gte::MATRIX> saved_root_matrix{
+  ValueRestore<VS::Core::Math::MATRIX> saved_root_matrix{
       VS::Actors::skeletonRootMatrix};
-  ValueRestore<VS::Core::Gte::MATRIX> saved_bone_camera{
+  ValueRestore<VS::Core::Math::MATRIX> saved_bone_camera{
       VS::Actors::boneMatrixScratch};
-  ValueRestore<VS::Core::Gte::MATRIX> saved_camera_basis{
+  ValueRestore<VS::Core::Math::MATRIX> saved_camera_basis{
       VS::Render::cameraBasisMatrix};
   ValueRestore<VS::Actors::ModelRenderContext> saved_model_context{
       VS::Actors::modelRenderContext};
@@ -348,14 +351,7 @@ struct Fixture {
     BindPreview();
     BindFrame();
   }
-  ~Fixture() {
-    fw::EndProgramState(fw::MenuProgram::kMenu4);
-    // The preview draw sets the GTE screen distance.
-    // VS::Render::projectionDistance is not that distance's previous value (0
-    // versus 1000 at start-up), so reset the GTE; saved_projection and geometry
-    // restore their own state.
-    VS::Core::Gte::Reset();
-  }
+  ~Fixture() { fw::EndProgramState(fw::MenuProgram::kMenu4); }
 
   static VS::Content::AssetAddress Address(const void* pointer) {
     return static_cast<VS::Content::AssetAddress>(

@@ -2,11 +2,12 @@
 
 #include "Content/DiscQueue.hpp"
 #include "Menu/Framework/Framework.hpp"
+#include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
 
 namespace menu_session_tests {
 
-// Restores the session's menu control and its menu overlay read.
+// Restores the session's menu control and borrowed request view.
 class SavedMenuControl {
  public:
   SavedMenuControl() = default;
@@ -24,7 +25,7 @@ class SavedMenuControl {
       VS::Menu::Framework::MenuOverlayRequest();
 };
 
-// Restores the session's State and its menu overlay read.
+// Restores the session's State and borrowed request view.
 class SavedMenuState {
  public:
   SavedMenuState() = default;
@@ -44,7 +45,8 @@ class SavedMenuState {
 // Closes the session's menu control and forgets its menu overlay read.
 inline void ClearMenuControl() {
   VS::Menu::Framework::SessionState().control = {};
-  VS::Menu::Framework::MenuOverlayRequest() = nullptr;
+  VS::Menu::Framework::WithLiveContext(
+      [](VS::Menu::Framework::Context& ctx) { ctx.host.ForgetOverlayLoad(); });
 }
 
 // Restores the session's presentation workspace: the row, string, row-type and

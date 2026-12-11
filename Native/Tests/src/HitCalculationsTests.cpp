@@ -146,8 +146,6 @@ struct LiveFixture {
   decltype(VS::Battle::statCalculators) stats = VS::Battle::statCalculators;
   decltype(VS::Battle::actionEffectMediators) effects =
       VS::Battle::actionEffectMediators;
-  std::uint32_t last = VS::Battle::lastActionStatValue;
-  std::uint32_t prerequisite = VS::Battle::hitPrerequisiteResult;
   std::array<VS::Battle::Actor, 2> actors{};
   std::array<VS::Battle::ActorStats, 2> owners{};
   ActionDefinition action{};
@@ -163,7 +161,6 @@ struct LiveFixture {
       owners.at(i).max_hp = 1;
     }
     target.target.target_actor = 1;
-    VS::Battle::hitPrerequisiteResult = 1;
   }
   ~LiveFixture() {
     std::copy(saved.begin(), saved.end(), VS::Battle::actors.begin());
@@ -171,8 +168,6 @@ struct LiveFixture {
     std::copy(stats.begin(), stats.end(), VS::Battle::statCalculators.begin());
     std::copy(effects.begin(), effects.end(),
               VS::Battle::actionEffectMediators.begin());
-    VS::Battle::lastActionStatValue = last;
-    VS::Battle::hitPrerequisiteResult = prerequisite;
   }
 };
 std::vector<std::uint8_t> ReadModule(const char* name) {
@@ -507,18 +502,19 @@ TEST_CASE(
 }
 TEST_CASE("Live attributes use existing gear fields and real gem helpers",
           "[hit-calculations][F00344][F00345][F00346]") {
+  VS::Battle::ResolutionContext resolution{.prerequisite = 1};
   LiveFixture f;
   f.owners.at(0).agility = 180;
   f.owners.at(0).intelligence = 180;
   f.owners.at(0).weapon.gems[2].gem_effects = 1;
   f.actors.at(0).weapon_drawn = 1;
   f.action.cost = 30;
-  CHECK(battle::LiveAgilityHitChance(&f.action, &f.source, &f.target, 0, 0) ==
-        300);
-  CHECK(battle::LiveIntelligenceHitChance(&f.action, &f.source, &f.target, 0,
-                                          0) == 200);
-  CHECK(battle::LiveCostAdjustedAgilityHitChance(&f.action, &f.source,
-                                                 &f.target, 0, 0) == 300);
+  CHECK(battle::LiveAgilityHitChance(&f.action, &f.source, &f.target, 0, 0,
+                                     resolution) == 300);
+  CHECK(battle::LiveIntelligenceHitChance(&f.action, &f.source, &f.target, 0, 0,
+                                          resolution) == 200);
+  CHECK(battle::LiveCostAdjustedAgilityHitChance(
+            &f.action, &f.source, &f.target, 0, 0, resolution) == 300);
 }
 TEST_CASE("Original tables relocate active calculators and distinct sentinels",
           "[hit-calculations][sentinel-retirement]") {
@@ -539,32 +535,37 @@ TEST_CASE("Original tables relocate active calculators and distinct sentinels",
 }
 TEST_CASE("Live stat dispatch invokes actual short table ABI",
           "[hit-calculations][F00435][battle][action][typed]") {
+  VS::Battle::ResolutionContext resolution{.prerequisite = 1};
   LiveFixture f;
   VS::Battle::statCalculators[26] =
       +[](ActionDefinition*, VS::Battle::HitResult*, VS::Battle::HitResult*,
-          int hit, int execute) -> std::int16_t {
-    VS::Battle::lastActionStatValue = 123;
+          int hit, int execute,
+          VS::Battle::ResolutionContext& resolution) -> std::int16_t {
+    resolution.last_value = 123;
     return static_cast<std::int16_t>(hit + execute);
   };
   f.action.hits[1].stat_calculator_id = 26;
   CHECK(battle::LiveCalculateActionStatChange(&f.action, nullptr, &f.target, 1,
-                                              -32769) == -32768);
-  CHECK(VS::Battle::lastActionStatValue == 0xFFFF8000U);
+                                              -32769, resolution) == -32768);
+  CHECK(resolution.last_value == 0xFFFF8000U);
   f.owners.at(1).actor_id = 128;
   CHECK(battle::LiveCalculateActionStatChange(nullptr, nullptr, &f.target, -1,
-                                              -1) == 999);
+                                              -1, resolution) == 999);
 }
 TEST_CASE("Live roll invokes actual int table ABI and lazy exemption",
           "[hit-calculations][F00349][battle][action][typed]") {
+  VS::Battle::ResolutionContext resolution{.prerequisite = 1};
   LiveFixture f;
   VS::Battle::hitFunctions[7] =
       +[](ActionDefinition*, VS::Battle::HitResult*, VS::Battle::HitResult*,
-          int, int) -> int { return 255; };
+          int, int, VS::Battle::ResolutionContext&) -> int { return 255; };
   f.action.hits[0].hit_function_id = 7;
-  CHECK(battle::LiveRollActionHit(&f.action, nullptr, &f.target, 0, 0) == 0);
+  CHECK(battle::LiveRollActionHit(&f.action, nullptr, &f.target, 0, 0,
+                                  resolution) == 0);
   CHECK(f.target.target.hit_threshold == 255);
   f.owners.at(1).actor_id = 128;
-  CHECK(battle::LiveRollActionHit(nullptr, &f.source, &f.target, -1, -1) == 1);
+  CHECK(battle::LiveRollActionHit(nullptr, &f.source, &f.target, -1, -1,
+                                  resolution) == 1);
 }
 
 TEST_CASE("Original action table never routes to retired selectors",

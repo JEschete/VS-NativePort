@@ -24,22 +24,23 @@
 #include "Actors/WeaponModel.hpp"
 #include "Content/ModuleData.hpp"
 #include "Core/Diagnostics.hpp"
-#include "Core/Gte.hpp"
 #include "Core/Math/MatrixLive.hpp"
 #include "Core/Math/Projection.hpp"
+#include "Core/Math/Records.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Field/ActorCollisionLive.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Render/Display.hpp"
 #include "Render/Frame.hpp"
+#include "Render/FrameProjection.hpp"
 #include "Render/ModelDraw.hpp"
 #include "Render/ModelWorkspace.hpp"
 #include "Render/Render.hpp"
 #include "Render/UiPrimitives.hpp"
 
-using VS::Core::Gte::CVECTOR;
-using VS::Core::Gte::MATRIX;
-using VS::Core::Gte::SVECTOR;
+using VS::Core::Math::CVECTOR;
+using VS::Core::Math::MATRIX;
+using VS::Core::Math::SVECTOR;
 
 using VS::Legacy::AddPrim;
 using VS::Legacy::setlen;
@@ -99,7 +100,7 @@ template <typename Instance>
 class LiveModelTransformer final : public ModelTransformer {
  public:
   explicit LiveModelTransformer(std::span<const MATRIX> matrices = {})
-      : matrices_(matrices), projection_(VS::Core::Gte::SharedProjection()) {}
+      : matrices_(matrices), projection_(VS::Render::LiveFrameProjection()) {}
 
   void LoadBone(std::size_t bone) override {
     transform_ = Math::TransformOf(matrices_[bone]);

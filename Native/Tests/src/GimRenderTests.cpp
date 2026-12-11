@@ -27,6 +27,7 @@
 #include "Menu/Framework/Program.hpp"
 #include "Menu/Inventory/Inventory.hpp"
 #include "Menu/MenuSessionRestore.hpp"
+#include "Menu/OverlayLoadFixture.hpp"
 #include "Menu/Status/ActorStatus.hpp"
 #include "Menu/Status/LimbControllersLive.hpp"
 #include "Menu/Status/TerminalControllersLive.hpp"
@@ -492,10 +493,6 @@ int CheckMenuReloadClosingDelay(void) {
   const std::uint8_t saved_without_main =
       VS::Menu::Framework::SessionState().opened_without_main_menu;
   VS::Menu::Framework::MenuRow rows[kRows] = {};
-  // The overlay read is a queue slot, as the menu's own reads are.
-  VS::Content::DiscQueueSlot* const request =
-      &VS::Content::discRequestSlots[31];
-  const VS::Content::DiscQueueSlot saved_slot = *request;
   int passed = 1;
   VS::Menu::Framework::EndProgramState(
       VS::Menu::Framework::MenuProgram::kMainMenu);
@@ -505,15 +502,12 @@ int CheckMenuReloadClosingDelay(void) {
   VS::Menu::Framework::SessionState().loaded_sub_menu = 0;
   VS::Menu::Framework::SessionState().shortcut_invoked = 0;
   VS::Menu::Framework::SessionState().opened_without_main_menu = 1;
-  VS::Menu::Framework::MenuOverlayRequest() = request;
 
   for (int visit = 0; visit < kVisits; ++visit) {
-    request->state = VS::Content::DiscRequestState::kLoaded;
-    request->file = {Locate("MENU/MAINMENU.PRG").lba,
-                     Locate("MENU/MAINMENU.PRG").size};
-    VS::Menu::Framework::SessionState().control.loading = 1;
-    passed &= VS::Menu::Framework::LoadLiveMenuOverlay(0) == 1 &&
-              request->state == VS::Content::DiscRequestState::kFree &&
+    menu_overlay_tests::Load load(
+        0, {Locate("MENU/MAINMENU.PRG").lba, Locate("MENU/MAINMENU.PRG").size});
+    passed &= load.Complete() == 1 &&
+              load.request->state == VS::Content::DiscRequestState::kFree &&
               VS::Menu::Framework::SessionState().control.loading == 0;
     for (int tick = 1; tick <= kClosingTicks; ++tick) {
       passed &= VS::Menu::Framework::LoadLiveMenuOverlay(0) == 1;
@@ -530,7 +524,6 @@ int CheckMenuReloadClosingDelay(void) {
   VS::Menu::Framework::SessionState().shortcut_invoked = saved_shortcut;
   VS::Menu::Framework::SessionState().opened_without_main_menu =
       saved_without_main;
-  *request = saved_slot;
   return passed;
 }
 

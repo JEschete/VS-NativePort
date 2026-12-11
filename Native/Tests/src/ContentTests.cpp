@@ -100,7 +100,7 @@
 
 using VS::Content::disc::Locate;
 
-using VS::Core::Gte::SVECTOR;
+using VS::Core::Math::SVECTOR;
 
 using VS::u16;
 using VS::u32;

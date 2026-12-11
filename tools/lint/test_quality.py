@@ -127,7 +127,7 @@ class BaselineTests(unittest.TestCase):
         style = quality.Finding(
             "tidy",
             "readability-magic-numbers",
-            "Native/Engine/src/Core/Gte.cpp",
+            "Native/Engine/src/Render/PageSpace.cpp",
             1,
             "legacy register mask",
             "registers &= 31;",
@@ -204,7 +204,7 @@ class BaselineTests(unittest.TestCase):
             ("Native/Engine/Legacy/Render/LibGpu.hpp", "legacy"),
             ("Native/Tests/src/LegacyGpuTests.cpp", "tests"),
             ("Native/Game/src/Battle/ActionResults.cpp", "native"),
-            ("Native/Engine/src/Core/Gte.cpp", "native"),
+            ("Native/Engine/src/Render/PageSpace.cpp", "native"),
             ("tools/port/copy_fixups.py", "tooling"),
             ("Native/Player/vs_player/controller.py", "tooling"),
         ):
@@ -226,6 +226,54 @@ class BaselineTests(unittest.TestCase):
             "tidy", "rule", "Native/example.cc", 4, "message", "code"
         )
         self.assertEqual(quality.new_findings([item, item], {item.key: 1}), [item])
+
+    def test_catch_test_counter_changes_preserve_only_the_same_finding(self) -> None:
+        original = quality.Finding(
+            "tidy", "readability-function-size", "Native/Tests/src/Example.cpp", 4,
+            "function 'dummyFunction13' exceeds recommended size/complexity thresholds",
+            'TEST_CASE("same test")',
+        )
+        moved = quality.Finding(
+            original.tool, original.rule, original.path, 24,
+            original.message.replace("dummyFunction13", "dummyFunction15"),
+            original.context,
+        )
+        self.assertEqual(quality.new_findings([moved], {original.key: 1}), [])
+        self.assertEqual(quality.new_findings([moved, moved], {original.key: 1}), [moved])
+        for context in ('TEST_CASE("different test")', "void dummyFunction15() {"):
+            changed = quality.Finding(
+                moved.tool, moved.rule, moved.path, moved.line, moved.message, context,
+            )
+            self.assertEqual(quality.new_findings([changed], {original.key: 1}), [changed])
+        for tool, rule, context in (
+            ("tidy", original.rule, "void dummyFunction13() {"),
+            ("tidy", "other-rule", original.context),
+            ("other-tool", original.rule, original.context),
+        ):
+            first = quality.Finding(tool, rule, original.path, 4, original.message, context)
+            second = quality.Finding(tool, rule, original.path, 24, moved.message, context)
+            self.assertNotEqual(first.key, second.key)
+
+    def test_catch_finding_uses_the_name_across_macro_line_breaks(self) -> None:
+        message = "function 'dummyFunction13' exceeds recommended size/complexity thresholds"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "example.cpp"
+            source.write_text(
+                'TEST_CASE(\n    "first \\"quoted\\" test", "[tag]") {}\n'
+                'TEST_CASE(\n    "second " "test", "[tag]") {}\n',
+            )
+            with patch.object(quality, "ROOT", root):
+                first = quality.finding(
+                    "tidy", "readability-function-size", "example.cpp", 1, message,
+                )
+                second = quality.finding(
+                    first.tool, first.rule, first.path, 3, message,
+                )
+        self.assertNotEqual(first.key, second.key)
+        self.assertEqual(first.context, 'TEST_CASE("first \\"quoted\\" test")')
+        self.assertEqual(second.context, 'TEST_CASE("second ""test")')
+        self.assertEqual(first.message, message)
 
     def test_distinct_clone_occurrences_are_not_deduplicated(self) -> None:
         clone = quality.Finding(

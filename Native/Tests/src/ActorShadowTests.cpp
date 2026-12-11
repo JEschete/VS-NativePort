@@ -32,12 +32,13 @@
 #include "Render/ModelWorkspace.hpp"
 #include "Render/Render.hpp"
 #include "Render/UiPrimitives.hpp"
+#include "TestSupport/LiveProjection.hpp"
 #include "TestSupport/RoomInstances.hpp"
 
-using VS::Core::Gte::MATRIX;
-using VS::Core::Gte::SetGeomOffset;
-using VS::Core::Gte::SetGeomScreen;
-using VS::Core::Gte::SVECTOR;
+using VS::Core::Math::MATRIX;
+using VS::Core::Math::SVECTOR;
+using VS::test_support::SetProjectionDistance;
+using VS::test_support::SetScreenOffset;
 
 static_assert(std::is_same_v<decltype(&VS::Render::DrawLiveActorGroundShadow),
                              void (*)(VS::Actors::ActorRecord&, const MATRIX&,
@@ -98,9 +99,8 @@ struct ActorShadowFixture {
     const std::array<std::uint16_t, 2> group{0, 1};
     std::memcpy(reinterpret_cast<unsigned char*>(model) + 96, group.data(),
                 sizeof group);
-    VS::Core::Gte::Reset();
-    SetGeomOffset(160, 120);
-    SetGeomScreen(256);
+    SetScreenOffset(160, 120);
+    SetProjectionDistance(256);
     ResetPackets();
   }
 
@@ -117,7 +117,6 @@ struct ActorShadowFixture {
     VS::Actors::skeletonPose = saved_pose;
     VS::Render::frameBuf = saved_framebuffer;
     VS::Render::legacyPrimitiveBuffers[0] = saved_buffer;
-    VS::Core::Gte::Reset();
   }
 
   static void SetMesh() {

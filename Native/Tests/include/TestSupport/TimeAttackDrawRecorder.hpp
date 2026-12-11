@@ -165,7 +165,7 @@ struct LiveTimeAttackFixture {
   }
 };
 
-inline std::array<VS::Core::Gte::CVECTOR, 2> Cvectors(
+inline std::array<VS::Core::Math::CVECTOR, 2> Cvectors(
     const results::TimeAttackColors& colors) {
   return {{{colors[0].r, colors[0].g, colors[0].b, colors[0].step},
            {colors[1].r, colors[1].g, colors[1].b, colors[1].step}}};

@@ -10,7 +10,7 @@ enum class CombatActionId : std::uint64_t;
 // Live binding for the effect runtime and the primary effect's action
 // lifecycle (EffectRuntime.hpp) over Runtime.cpp's globals, the current
 // effect package (VS::Effects::package), the loader state
-// (EffectResourcesLiveState.hpp) and the effect cameras (CameraLiveState.hpp).
+// (EffectResourcesLive.hpp) and the effect cameras (CameraLiveState.hpp).
 // The entries keep the original signatures for the battle, event and menu
 // callers and the module's function pointers. A missing action request,
 // package, package block or renderer is refused with a diagnostic, as is a

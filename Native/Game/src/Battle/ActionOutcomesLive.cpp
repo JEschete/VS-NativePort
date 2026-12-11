@@ -32,7 +32,7 @@
 #include "State/KillScoreLive.hpp"
 #include "State/Progress.hpp"
 
-using VS::Core::Gte::SVECTOR;
+using VS::Core::Math::SVECTOR;
 
 using VS::Battle::ActionRequestRecord;
 using VS::Battle::ActionState;

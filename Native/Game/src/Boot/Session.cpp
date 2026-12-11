@@ -7,6 +7,13 @@ namespace VS::Boot {
 namespace {
 constexpr int kSoftResetWaitTicks = 10;
 
+void ResetSessionFlags(SessionState& state) {
+  state.game_entry_mode = 0;
+  state.title_visits = 0;
+  state.soft_reset = {};
+  state.gameplay_active = false;
+}
+
 // The session's extent: ends it on every exit from RunSession, including an
 // exception or a fiber cancellation unwinding through it.
 class SessionScope {
@@ -14,12 +21,15 @@ class SessionScope {
   SessionScope(SessionState& state, SessionHost& host)
       : state_(state), host_(host) {
     host_.InvalidateSceneUi();
+    ResetSessionFlags(state_);
+    state_.soft_reset.enabled = true;
     state_.active = true;
     host_.ResetGameplayInspection();
   }
   ~SessionScope() {
     host_.InvalidateSceneUi();
     host_.ResetNativeSession();
+    ResetSessionFlags(state_);
     state_.active = false;
     host_.ResetGameplayInspection();
   }
@@ -133,10 +143,8 @@ void DelayAfterOverlayLoad() {}
 void WaitForOverlayReady() { DelayAfterOverlayLoad(); }
 
 void LoadBattleOverlays(OverlayLoadHost& host) {
-  host.Load(
-      {.program = OverlayProgram::kBattle, .slot = OverlaySlot::kPrimary});
-  host.Load({.program = OverlayProgram::kBattleInitialization,
-             .slot = OverlaySlot::kSecondary});
+  host.Load(OverlayProgram::kBattle);
+  host.Load(OverlayProgram::kBattleInitialization);
   DelayAfterOverlayLoad();
 }
 

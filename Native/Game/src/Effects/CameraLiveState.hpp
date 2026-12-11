@@ -30,8 +30,8 @@ struct LiveCameraShakeChannel {
 // effect camera in its PS1 layout; EffectCameraPose (Camera.hpp) is its typed
 // value.
 struct LiveEffectCamera {
-  VS::Core::Gte::VECTOR position;
-  VS::Core::Gte::VECTOR look_at;
+  VS::Core::Math::VECTOR position;
+  VS::Core::Math::VECTOR look_at;
   std::int32_t shake_lateral;
   std::int32_t shake_vertical;
   std::int32_t shake_depth;

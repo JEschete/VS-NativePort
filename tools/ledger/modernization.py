@@ -77,7 +77,6 @@ ROADMAP = {
     "Native\\Content\\src\\CdDrive": ("48", "7"),
     "Native\\Content\\src\\Disc": ("48", "7"),
     "Native\\Content\\src\\PFile": ("49", "8"),
-    "Native\\Engine\\src\\Core\\Gte": ("51", "9"),
     "Native\\Engine\\src\\Core\\Math": ("51", "9"),
     "Native\\Engine\\src\\Render": ("50", "10"),
     "Native\\Game\\src\\Actors": ("55", "14"),

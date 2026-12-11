@@ -29,7 +29,7 @@ H0027,header,Native/Engine/include/Audio/XaPlayback.hpp,owned,no,pragma-once,0,0
 H0028,header,Native/Engine/include/Core/Arena.hpp,owned,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0029,header,Native/Engine/include/Core/BiosRand.h,owned,no,pragma-once,0,0,0,0,0,0,3,0,0,retired,merged into Core/RandomLive.hpp (#441)
 H0030,header,Native/Engine/include/Core/Diagnostics.hpp,owned,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
-H0031,header,Native/Engine/include/Core/Gte.hpp,owned,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
+H0031,header,Native/Engine/include/Core/Gte.hpp,owned,no,pragma-once,0,0,0,0,0,0,0,0,0,retired,Register bridge replaced by explicit Core::Math transforms and Render::LiveFrameProjection (#495).
 H0032,header,Native/Engine/include/Core/IntPair.h,generated,yes,pragma-once,0,0,0,0,0,0,1,0,0,retired,deleted: Core_IntPair had no native users; TYPE T00544 retired (#441)
 H0033,header,Native/Engine/include/Core/Log.hpp,owned,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0034,header,Native/Engine/include/Core/Memory/HeapLive.hpp,owned,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
@@ -68,7 +68,7 @@ H0066,header,Native/Engine/src/Audio/StreamFormat.hpp,generated,no,pragma-once,0
 H0067,header,Native/Engine/src/Audio/Voices.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0068,header,Native/Engine/src/Core/Legacy.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0069,header,Native/Engine/src/Core/Math/FixedPoint.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
-H0070,header,Native/Engine/src/Core/Overlays.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
+H0070,header,Native/Engine/src/Core/Overlays.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,retired,Original slot table replaced by owned screen/menu/effect/module images (#488).
 H0071,header,Native/Engine/src/Core/Random.h,generated,yes,pragma-once,0,0,0,0,0,0,3,0,0,retired,merged into Core/RandomLive.hpp (#441)
 H0072,header,Native/Engine/src/Input/Buttons.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0073,header,Native/Engine/src/Input/Controllers.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
@@ -193,13 +193,13 @@ H0191,header,Native/Game/src/Battle/TargetVolume.hpp,generated,no,pragma-once,0,
 H0192,header,Native/Game/src/Battle/TargetingState.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0193,header,Native/Game/src/Battle/TextBoxes.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0194,header,Native/Game/src/Battle/ValueLabels.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
-H0195,header,Native/Game/src/Boot/GameLoop.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
+H0195,header,Native/Game/src/Boot/GameLoop.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,retired,#557: flags moved to Boot::SessionState; unused stack-pointer storage removed.
 H0196,header,Native/Game/src/Boot/GameplayInit.h,generated,yes,split,0,0,0,0,0,0,2,3,0,retired,deleted: G00245 G00257 are write-only (#347)
 H0197,header,Native/Game/src/Boot/OverlayReset.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,retired,"deleted: each menu program's state is restarted by EndProgramState through Menu/Framework/Program.hpp, so no Boot per-overlay reset remains (#60)"
 H0198,header,Native/Game/src/Boot/PlayerSettings.hpp,owned,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0199,header,Native/Game/src/Effects/Camera.h,generated,yes,pragma-once,0,0,0,0,0,0,2,0,0,retired,merged into Native/Game/src/Effects/CameraLiveState.hpp (#441)
 H0200,header,Native/Game/src/Effects/CameraLiveState.hpp,owned,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
-H0201,header,Native/Game/src/Effects/EffectResourcesLiveState.hpp,owned,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
+H0201,header,Native/Game/src/Effects/EffectResourcesLiveState.hpp,owned,no,pragma-once,0,0,0,0,0,0,0,0,0,retired,Replaced by authoritative EffectResourceState and owned image/read storage in EffectResourcesLive.cpp (#488).
 H0202,header,Native/Game/src/Effects/Loading.h,generated,yes,pragma-once,0,0,0,0,0,0,2,0,0,retired,merged into Native/Game/src/Effects/EffectResourcesLiveState.hpp and Native/Game/include/Effects/EffectResources.hpp (#441)
 H0203,header,Native/Game/src/Effects/Package.h,generated,yes,pragma-once,0,0,0,0,0,0,10,0,0,retired,replaced by Native/Game/src/Effects/Package.hpp (#441)
 H0204,header,Native/Game/src/Effects/Particles.h,generated,yes,pragma-once,0,0,0,0,0,0,24,0,0,retired,replaced by Native/Game/src/Effects/Particles.hpp (#441)
@@ -412,7 +412,7 @@ H0410,header,Native/Game/src/Title/Credits.hpp,generated,no,pragma-once,0,0,0,0,
 H0411,header,Native/Game/src/Title/NewGame.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0412,header,Native/Game/src/Title/SaveCard.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,retired,"deleted (#62): the title's card directory, event descriptors and transfer error offset lost their last native consumer; the PS1 card adapter owns its workspace in Native/Game/src/Save/MemoryCard/GameFilesLive.cpp"
 H0413,header,Native/Game/src/Title/SaveFiles.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
-H0414,header,Native/Game/src/Title/TitleMenuLiveState.hpp,owned,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
+H0414,header,Native/Game/src/Title/TitleMenuLiveState.hpp,owned,no,pragma-once,0,0,0,0,0,0,0,0,0,retired,#557: title visits are owned by Boot::SessionState.
 H0415,header,Native/Game/src/Title/TitleScreen.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,retired,"the title background and copyright became converted title images, loaded by id through Title/TitleArt.hpp (image.title.background, image.title.menu-strip, image.title.copyright) (#62)"
 H0416,header,Native/Tests/include/Battle/HudOrchestrationLiveFixture.hpp,owned,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0417,header,Native/Tests/include/Battle/HudRenderingLiveFixture.hpp,owned,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
@@ -490,13 +490,13 @@ S0053,source,Native/Engine/src/Audio/SoundSlotsLive.cpp,owned,no,,0,,,,,,,,,done
 S0054,source,Native/Engine/src/Audio/StreamLive.cpp,owned,no,,0,,,,,,,,,done,
 S0055,source,Native/Engine/src/Audio/XaPlayback.cpp,owned,no,,0,,,,,,,,,done,
 S0056,source,Native/Engine/src/Core/Arena.cpp,owned,no,,0,,,,,,,,,done,
-S0057,source,Native/Engine/src/Core/Gte.cpp,owned,no,,0,,,,,,,,,done,
+S0057,source,Native/Engine/src/Core/Gte.cpp,owned,no,,0,,,,,,,,,retired,Register bridge replaced by explicit Core::Math transforms and Render::LiveFrameProjection (#495).
 S0058,source,Native/Engine/src/Core/Legacy.cpp,generated,yes,,0,,,,,,,,,done,
 S0059,source,Native/Engine/src/Core/Math/FixedPoint.cpp,generated,yes,,0,,,,,,,,,done,
 S0060,source,Native/Engine/src/Core/Memory/CopyLive.cpp,owned,no,,0,,,,,,,,,done,
 S0061,source,Native/Engine/src/Core/Memory/HeapLive.cpp,owned,no,,0,,,,,,,,,done,
 S0062,source,Native/Engine/src/Core/Memory/WordCopyLive.cpp,owned,no,,0,,,,,,,,,done,
-S0063,source,Native/Engine/src/Core/Overlays.cpp,generated,yes,,0,,,,,,,,,done,
+S0063,source,Native/Engine/src/Core/Overlays.cpp,generated,yes,,0,,,,,,,,,retired,Original slot table replaced by owned screen/menu/effect/module images (#488).
 S0064,source,Native/Engine/src/Core/Random.cpp,generated,yes,,0,,,,,,,,,done,
 S0065,source,Native/Engine/src/Core/RandomGenerator.cpp,owned,no,,0,,,,,,,,,done,
 S0066,source,Native/Engine/src/Core/RandomLive.cpp,owned,no,,0,,,,,,,,,done,
@@ -665,7 +665,7 @@ S0228,source,Native/Game/src/Battle/TargetingState.cpp,generated,no,,0,,,,,,,,,d
 S0229,source,Native/Game/src/Battle/TextBoxes.cpp,generated,yes,,0,,,,,,,,,done,
 S0230,source,Native/Game/src/Boot/Encounter.cpp,owned,no,,0,,,,,,,,,done,
 S0231,source,Native/Game/src/Boot/GameApp.cpp,owned,no,,0,,,,,,,,,done,
-S0232,source,Native/Game/src/Boot/GameLoop.cpp,generated,yes,,0,,,,,,,,,done,
+S0232,source,Native/Game/src/Boot/GameLoop.cpp,generated,yes,,0,,,,,,,,,retired,#557: flags moved to Boot::SessionState; unused stack-pointer storage removed.
 S0233,source,Native/Game/src/Boot/GameplayInit.cpp,generated,yes,,1,,,,,,,,,retired,deleted: G00245 G00257 are write-only (#347)
 S0234,source,Native/Game/src/Boot/GameplayLoopLive.cpp,owned,no,,0,,,,,,,,,done,
 S0235,source,Native/Game/src/Boot/GameplayOverlayLive.cpp,owned,no,,0,,,,,,,,,done,

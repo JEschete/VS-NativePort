@@ -36,7 +36,7 @@
 #include "Effects/TimelineTracksLive.hpp"
 #include "Input/ControllerLive.hpp"
 
-using VS::Core::Gte::SVECTOR;
+using VS::Core::Math::SVECTOR;
 
 namespace VS::Effects {
 namespace {

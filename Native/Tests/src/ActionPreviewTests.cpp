@@ -8,6 +8,7 @@
 #include <iterator>
 #include <optional>
 #include <span>
+#include <stdexcept>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -30,6 +31,7 @@
 #include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/Ai/ActorState.hpp"
+#include "Battle/Ai/ActorStateStore.hpp"
 #include "Battle/Ai/AiState.hpp"
 #include "Battle/Ai/AiViews.hpp"
 #include "Battle/Ai/FrameUpdateLive.hpp"
@@ -39,9 +41,12 @@
 #include "Battle/CombatActionLive.hpp"
 #include "Battle/CombatActionSession.hpp"
 #include "Battle/Damage.hpp"
+#include "Battle/DamagePoliciesLive.hpp"
+#include "Battle/HitCalculationsLive.hpp"
 #include "Battle/HitChance.hpp"
 #include "Battle/HitModifiers.hpp"
 #include "Battle/HitModifiersLive.hpp"
+#include "Battle/StatFactorsLive.hpp"
 #include "Content/ModuleData.hpp"
 #include "Core/Random.hpp"
 #include "Core/RandomLive.hpp"
@@ -537,9 +542,6 @@ struct PreviewFixture {
   decltype(VS::Battle::actionEffectMediators) saved_effects =
       VS::Battle::actionEffectMediators;
   ActionState* saved_state = VS::Battle::actionState;
-  std::uint32_t saved_last = VS::Battle::lastActionStatValue;
-  std::uint32_t saved_prerequisite = VS::Battle::hitPrerequisiteResult;
-  std::uint32_t saved_previous = VS::Battle::previousHitResult;
   ActionState state{};
   std::array<VS::Battle::Actor, 2> actors{};
   std::array<VS::Battle::ActorStats, 2> stats{};
@@ -569,9 +571,6 @@ struct PreviewFixture {
     std::copy(saved_effects.begin(), saved_effects.end(),
               VS::Battle::actionEffectMediators.begin());
     VS::Battle::actionState = saved_state;
-    VS::Battle::lastActionStatValue = saved_last;
-    VS::Battle::hitPrerequisiteResult = saved_prerequisite;
-    VS::Battle::previousHitResult = saved_previous;
   }
   static std::vector<std::uint8_t> Module(const char* path) {
     std::ifstream stream(path, std::ios::binary);
@@ -610,7 +609,115 @@ struct PreviewFixture {
     REQUIRE(VS::Battle::hitFunctions[7] == &b::LiveChainHitChance);
   }
 };
+
+// Captures battle actors 0 and 1, their poses and the action queue as the
+// AI frame capture does.
+void CapturePlanningFrame(VS::Battle::Ai::FrameContext& frame,
+                          PreviewFixture& f) {
+  frame.room_generation =
+      VS::Battle::Ai::CaptureLiveFrameContinuation().room_generation;
+  VS::Battle::Ai::FramePlanningActors captured{};
+  for (const std::uint8_t id : {0, 1}) {
+    captured.entries.at(id) = {
+        .binding = {.actor = &f.actors.at(id)},
+        .actor_id = id,
+        .skeleton = VS::Actors::SkeletonSnapshot::CaptureLive(id)};
+  }
+  captured.count = 2;
+  frame.planning_actors = captured;
+  frame.action_queue = b::CaptureLiveActionQueueInputs();
+}
 }  // namespace
+TEST_CASE("Nested compatibility previews preserve active resolution scratch",
+          "[action-preview][resolution-context][issue-541]") {
+  VS::Battle::ResolutionContext resolution{};
+  PreviewFixture f;
+  f.OriginalDefinitions();
+  f.SelfRoute(23);
+  resolution.last_value = 0xFFFF8000U;
+  resolution.prerequisite = 31;
+  resolution.previous = 91;
+  b::statCalculators[26] =
+      +[](ActionDefinition*, b::HitResult*, b::HitResult*, int, int,
+          b::ResolutionContext& active) -> std::int16_t {
+    ActionRequestRecord output{};
+    REQUIRE(b::PreviewLiveActionAgainstLimb(23, 0, 1, 4, &output) ==
+            0x01000000);
+    CHECK(b::PreviousLiveHitSuccessThreshold(nullptr, nullptr, nullptr, 0, 0,
+                                             active) == 100);
+    return b::LiveLastActionStatValue(nullptr, nullptr, nullptr, 0, 0, active);
+  };
+  ActionDefinition action{};
+  action.hits[0].stat_calculator_id = 26;
+  b::HitResult source{}, target{};
+  target.target.target_actor = 1;
+  CHECK(b::LiveCalculateActionStatChange(&action, &source, &target, 0, 1,
+                                         resolution) == -32768);
+  CHECK(resolution.last_value == 0xFFFF8000U);
+  CHECK(resolution.prerequisite == 31);
+  CHECK(resolution.previous == 91);
+}
+
+TEST_CASE("Preview calculators and cost share owned aliased stats",
+          "[action-preview][resolution-stats][issue-541]") {
+  PreviewFixture f;
+  f.OriginalDefinitions();
+  f.SelfRoute(23);
+  f.actors[0].id = 0;
+  f.actors[1].id = 1;
+  f.actors[1].stats = &f.stats[0];
+  f.state.queue_index = 1;
+  auto& definition = b::actionDefinitions[23];
+  definition.type = b::kActionTypeSpell;
+  definition.cost = 7;
+  definition.hits[0].effect_id = 58;
+  definition.hits[0].stat_calculator_id = 26;
+  definition.hits[0].stat_factor = 3;
+  definition.hits[1] = {};
+  using StatsBytes = std::array<std::byte, sizeof(f.stats)>;
+  const auto before = std::bit_cast<StatsBytes>(f.stats);
+  b::statCalculators[26] =
+      +[](ActionDefinition* action, b::HitResult* source, b::HitResult* target,
+          int hit, int execute, b::ResolutionContext& active) -> std::int16_t {
+    auto* stats = active.StatsAt(source->target.target_actor);
+    REQUIRE(stats != nullptr);
+    stats->current_hp = 50;
+    stats->current_mp = 0;
+    const auto* alias = active.StatsAt(1);
+    REQUIRE(alias != nullptr);
+    CHECK(alias->current_hp == 50);
+    return b::LiveScaleSourceMissingHp(action, source, target, hit, execute,
+                                       active);
+  };
+  b::Ai::FrameContext frame;
+  CapturePlanningFrame(frame, f);
+  ActionRequestRecord result{};
+  const auto available =
+      GENERATE(false, true)
+          ? b::PreviewLiveActionAgainstLimb(frame, 23, 0, 1, 4, &result)
+          : b::PreviewLiveActionAgainstLimb(23, 0, 1, 4, &result);
+  CHECK(available == 0);
+  CHECK(result.primary_target.target.hp == 15);
+  CHECK((std::bit_cast<StatsBytes>(f.stats) == before));
+}
+
+TEST_CASE("Resolution stats preserve cached owners and follow rebound aliases",
+          "[action-preview][resolution-stats][issue-541]") {
+  PreviewFixture f;
+  b::ResolutionContext resolution{.preview = GENERATE(false, true)};
+  auto* cached = resolution.StatsAt(0);
+  REQUIRE(cached != nullptr);
+  cached->current_hp = 80;
+  f.actors[0].stats = &f.stats[1];
+  auto* rebound = resolution.StatsAt(0);
+  REQUIRE(rebound != nullptr);
+  rebound->current_hp = 25;
+  CHECK(cached->current_hp == 80);
+  CHECK(resolution.StatsAt(1) == rebound);
+  CHECK(f.stats[0].current_hp == (resolution.preview ? 100 : 80));
+  CHECK(f.stats[1].current_hp == (resolution.preview ? 100 : 25));
+}
+
 TEST_CASE(
     "Original self route previews use limb zero through real chain helper",
     "[action-preview][F00515][F00516][issue-353]") {
@@ -671,7 +778,8 @@ TEST_CASE(
   VS::Battle::hitFunctions[7] = &b::LiveChainHitChance;
   VS::Battle::actionEffectMediators[1] =
       +[](ActionDefinition*, VS::Battle::HitResult*,
-          VS::Battle::HitResult* target, int, int) {
+          VS::Battle::HitResult* target, int, int,
+          VS::Battle::ResolutionContext&) {
         target->target.target_actor = 0;
         target->target.target_limb = 5;
         target->target.hp = 10;
@@ -708,26 +816,6 @@ TEST_CASE("Live previews preserve unused null stats and real no-resource cost",
   CHECK(result.target_count == 0);
 }
 
-namespace {
-// Captures battle actors 0 and 1, their poses and the action queue as the
-// AI frame capture does.
-void CapturePlanningFrame(VS::Battle::Ai::FrameContext& frame,
-                          PreviewFixture& f) {
-  frame.room_generation =
-      VS::Battle::Ai::CaptureLiveFrameContinuation().room_generation;
-  VS::Battle::Ai::FramePlanningActors captured{};
-  for (const std::uint8_t id : {0, 1}) {
-    captured.entries.at(id) = {
-        .binding = {.actor = &f.actors.at(id)},
-        .actor_id = id,
-        .skeleton = VS::Actors::SkeletonSnapshot::CaptureLive(id)};
-  }
-  captured.count = 2;
-  frame.planning_actors = captured;
-  frame.action_queue = b::CaptureLiveActionQueueInputs();
-}
-}  // namespace
-
 TEST_CASE("Framed action previews resolve captured battle actors",
           "[action-preview][issue-57]") {
   PreviewFixture f;
@@ -747,6 +835,47 @@ TEST_CASE("Framed action previews resolve captured battle actors",
   CHECK(aimed.target_count == 0);
 }
 
+TEST_CASE("Framed hit calculators retain captured queue and selected action",
+          "[action-preview][resolution-inputs][issue-541]") {
+  PreviewFixture f;
+  f.OriginalDefinitions();
+  f.SelfRoute(23);
+  const auto [calculator, expected] =
+      GENERATE(std::pair{4, 32}, std::pair{9, 36}, std::pair{21, 7});
+  f.actors[0].id = 0;
+  f.actors[1].id = 1;
+  auto& definition = b::actionDefinitions[23];
+  definition.hits[0].effect_id = 58;
+  definition.hits[0].stat_calculator_id = calculator;
+  definition.hits[0].stat_factor = 3;
+  definition.hits[1] = {};
+  f.state.queue_index = 3;
+  f.state.selection.action_id = 99;
+  f.state.selection.primary_target.hp_effect = 1;
+  f.state.selection.primary_target.target.hp = 100;
+  f.state.selection.primary_target.target.mp = 20;
+  f.state.selection.targets[0].target.hp = 80;
+  f.state.selection.targets[0].target.mp = 20;
+  b::actionDefinitions[99].type = 1;
+  b::actionDefinitions[99].cost = 25;
+  b::Ai::FrameContext frame;
+  CapturePlanningFrame(frame, f);
+  ActionRequestRecord before{}, after{};
+  REQUIRE(b::PreviewLiveActionAgainstLimb(frame, 23, 0, 1, 4, &before) ==
+          0x01000000);
+  CHECK(before.primary_target.target.hp == expected);
+  f.state.queue_index = 20;
+  f.state.selection.primary_target.hp_effect = 2;
+  f.state.selection.primary_target.target.hp = 777;
+  f.state.selection.targets[0].target.hp = 1000;
+  b::actionDefinitions[99].type = 7;
+  b::actionDefinitions[99].cost = 99;
+  if (GENERATE(false, true)) b::actionState = nullptr;
+  REQUIRE(b::PreviewLiveActionAgainstLimb(frame, 23, 0, 1, 4, &after) ==
+          0x01000000);
+  CHECK(after.primary_target.target.hp == expected);
+}
+
 namespace {
 // Battle actor 1's body seen from a bone camera at the origin: bone 0 is in
 // low limb group 0 and bone 1 in group 1.
@@ -758,7 +887,7 @@ struct PosedPreviewTarget {
   } model;
   VS::Actors::ActorRecord body{};
   decltype(VS::Actors::actorRecords) saved_records = VS::Actors::actorRecords;
-  VS::Core::Gte::MATRIX saved_camera = VS::Actors::boneMatrixScratch;
+  VS::Core::Math::MATRIX saved_camera = VS::Actors::boneMatrixScratch;
 
   PosedPreviewTarget() {
     VS::Render::RecordLiveModelExtent(&model, sizeof(model));
@@ -782,8 +911,8 @@ struct PosedPreviewTarget {
     VS::Actors::boneMatrixScratch = saved_camera;
     VS::Render::ForgetLiveModelExtent(&model);
   }
-  static VS::Core::Gte::MATRIX At(std::int32_t x) {
-    VS::Core::Gte::MATRIX matrix{};
+  static VS::Core::Math::MATRIX At(std::int32_t x) {
+    VS::Core::Math::MATRIX matrix{};
     matrix.m[0][0] = matrix.m[1][1] = matrix.m[2][2] = 4096;
     matrix.t[0] = x;
     return matrix;
@@ -809,7 +938,7 @@ void DefineVolumeAction() {
 // the preview refuses or does not find exactly one target.
 std::optional<int> PreviewVolumeLimb(
     const VS::Battle::Ai::FrameContext* frame) {
-  VS::Core::Gte::SVECTOR origin{};
+  VS::Core::Math::SVECTOR origin{};
   ActionRequestRecord output{};
   const auto status =
       frame != nullptr
@@ -949,9 +1078,6 @@ struct PhysicalFixture {
     b::statCalculators.fill(nullptr);
     b::hitFunctions.fill(nullptr);
     b::actionEffectMediators.fill(nullptr);
-    b::lastActionStatValue = 0xABCDEF01U;
-    b::hitPrerequisiteResult = 31;
-    b::previousHitResult = 91;
     b::criticalHitOccurred = 97;
     b::limbArmorDpLoss.fill(79);
   }
@@ -1027,7 +1153,6 @@ void CheckPhysicalActor(const b::CombatActorState& actual,
 
 struct NativeCombatFixture {
   PhysicalFixture base;
-  decltype(b::Ai::actorAiStates) saved_ai = b::Ai::actorAiStates;
   decltype(VS::Actors::actorRecords) saved_models = VS::Actors::actorRecords;
   decltype(VS::Field::gimmickInstances) saved_gimmicks =
       VS::Field::gimmickInstances;
@@ -1041,7 +1166,6 @@ struct NativeCombatFixture {
     VS::Actors::ResetLiveActorHandles();
     VS::Actors::actorRecords.fill(nullptr);
     VS::Field::gimmickInstances.fill(nullptr);
-    b::Ai::actorAiStates.fill(nullptr);
     base.RestoreLegacyActors();
     for (std::size_t slot = 0; slot < base.actors.size(); ++slot) {
       Register(slot);
@@ -1066,7 +1190,6 @@ struct NativeCombatFixture {
     }
     VS::Actors::actorRecords = saved_models;
     VS::Field::gimmickInstances = saved_gimmicks;
-    b::Ai::actorAiStates = saved_ai;
     VS::State::scoreData = saved_score;
     VS::State::artsStatus = saved_arts;
   }
@@ -1083,26 +1206,42 @@ struct NativeCombatFixture {
 };
 
 struct NativeCombatAiFixture : NativeCombatFixture {
-  std::array<b::Ai::ActorAiState, 2> states{};
   NativeCombatAiFixture() {
-    for (std::size_t slot = 0; slot < states.size(); ++slot) {
-      auto& state = states.at(slot);
-      state.actor_id = static_cast<std::uint8_t>(slot);
-      state.actor = reinterpret_cast<b::Ai::EngagementData*>(
-          &base.legacy.actors.at(slot));
-      state.stats = &base.legacy.stats.at(slot);
-      b::Ai::actorAiStates[slot] = &state;
-      REQUIRE(VS::Actors::BindLiveActorAiState(base.actors.at(slot).identity,
-                                               &state));
+    for (std::size_t slot = 0; slot < base.actors.size(); ++slot) {
+      InstallState(slot);
     }
   }
-  ~NativeCombatAiFixture() {
-    for (std::size_t slot = 0; slot < states.size(); ++slot) {
-      const auto id = base.actors.at(slot).identity;
-      if (VS::Actors::LiveActorAiState(id) == &states.at(slot)) {
-        CHECK(VS::Actors::UnbindLiveActorAiState(id, &states.at(slot)));
-      }
-    }
+  ~NativeCombatAiFixture() { b::Ai::ResetLiveActorStateStore(); }
+
+  void InstallState(std::size_t slot) {
+    const auto identity = base.actors.at(slot).identity;
+    const auto created = b::Ai::LiveActorStateStore().Create(identity);
+    if (!created) throw std::runtime_error(created.error());
+    auto& state = **created;
+    state.actor_id = static_cast<std::uint8_t>(slot);
+    state.actor =
+        reinterpret_cast<b::Ai::EngagementData*>(&base.legacy.actors.at(slot));
+    state.stats = &base.legacy.stats.at(slot);
+    REQUIRE(VS::Actors::BindLiveActorAiState(identity, &state));
+  }
+
+  b::Ai::ActorAiState& State(std::size_t slot) const {
+    auto* state =
+        b::Ai::LiveActorStateStore().Find(base.actors.at(slot).identity);
+    if (state == nullptr) throw std::logic_error("Missing native combat AI");
+    return *state;
+  }
+
+  void PrepareCompletedPlan() {
+    base.legacy.actors.back().command_opcode = 24;
+    auto& state = State(1);
+    state.candidate_count = 1;
+    state.candidates[0].action = 1;
+    state.candidates[0].target_id = 0;
+    state.candidate_order[0] = &state.candidates[0];
+    state.target_memory_disabled = 1;
+    state.previous_tile = 45;
+    state.detour_target = 13;
   }
 };
 
@@ -1171,9 +1310,6 @@ TEST_CASE("Physical rules execute with no live actors state or calculators",
   CHECK(result.hits.front().changes.changes.front().amount > 0);
   CHECK(result.actors.front().damage.risk == 10);
   CHECK(f.actors.front().damage.risk == 0);
-  CHECK(b::lastActionStatValue == 0xABCDEF01U);
-  CHECK(b::hitPrerequisiteResult == 31);
-  CHECK(b::previousHitResult == 91);
   CHECK(b::criticalHitOccurred == 97);
   CHECK(b::limbArmorDpLoss.front() == 79);
 }
@@ -1480,10 +1616,9 @@ TEST_CASE("Completed native actions use owned hits for AI reactions",
   b::Ai::FrameContext frame;
   NativeCombatAiFixture f;
   const auto resolved = f.Execute();
-  auto& target = f.states.back();
-  frame.roster = b::Ai::CaptureLiveFrameRoster();
-  target.settings_bit25 = 1;
-  target.relations[0].classification = 1;
+  b::Ai::CaptureLiveFrameActorBindings(frame, b::Ai::LiveActorStateStore());
+  frame.roster =
+      b::Ai::CaptureLiveFrameRoster(frame, b::Ai::LiveActorStateStore());
   b::actionDefinitions[1].ai_flags =
       std::bit_cast<b::ActionAiFlags>(std::uint16_t{1u << 15});
   b::actionDefinitions[1].hits[0].prerequisite_function_id = 3;
@@ -1492,7 +1627,11 @@ TEST_CASE("Completed native actions use owned hits for AI reactions",
     const auto slot = static_cast<std::size_t>(retired);
     VS::Actors::InvalidateLiveActorHandle(slot, &f.base.legacy.actors.at(slot));
     f.Register(slot);
+    f.InstallState(slot);
   }
+  auto& target = f.State(1);
+  target.settings_bit25 = 1;
+  target.relations[0].classification = 1;
   b::Ai::ApplyLiveCombatActorReaction(
       frame, reinterpret_cast<b::Ai::ReactionView*>(&target), resolved.result);
   CHECK(target.relations[0].classification == (retired < 0 ? 3 : 1));
@@ -1503,17 +1642,9 @@ TEST_CASE("Native completed plans forget retired targets without rebinding",
           "[combat-live][ai][completed-plan][issue-56]") {
   NativeCombatAiFixture f;
   const auto resolved = f.Execute(1);
-  auto& state = f.states.back();
-  f.base.legacy.actors.back().command_opcode = 24;
-  state.candidate_count = 1;
-  state.candidates[0].action = 1;
-  state.candidates[0].target_id = 0;
-  state.candidate_order[0] = &state.candidates[0];
-  state.target_memory_disabled = 1;
-  state.previous_tile = 45;
-  state.detour_target = 13;
+  f.PrepareCompletedPlan();
   b::Ai::FrameContext frame;
-  b::Ai::CaptureLiveFrameActorBindings(frame);
+  b::Ai::CaptureLiveFrameActorBindings(frame, b::Ai::LiveActorStateStore());
   frame.models = b::Ai::CaptureLiveFrameModelInputs();
   frame.gimmicks = b::Ai::CaptureLiveFrameGimmickInputs();
   const int retired = GENERATE(-1, 0, 1);
@@ -1521,18 +1652,34 @@ TEST_CASE("Native completed plans forget retired targets without rebinding",
     const auto slot = static_cast<std::size_t>(retired);
     VS::Actors::InvalidateLiveActorHandle(slot, &f.base.legacy.actors.at(slot));
     f.Register(slot);
+    f.InstallState(slot);
+    if (slot == 1) f.PrepareCompletedPlan();
   }
   b::Ai::ReconcileLiveCompletedCombatAction(frame, resolved.result);
-  CHECK(state.detour_target == (retired == 1 ? 13 : 0));
-  CHECK(state.previous_tile == (retired == 1 ? 45 : -1));
+  CHECK(f.State(1).detour_target == (retired == 1 ? 13 : 0));
+  CHECK(f.State(1).previous_tile == (retired == 1 ? 45 : -1));
+}
+
+TEST_CASE("Combat presentation resolves native AI ownership",
+          "[combat-live][ai-owned-presentation]") {
+  NativeCombatAiFixture f;
+  const auto resolved = f.Execute();
+  CHECK(b::LiveCombatPresentationAvailable(resolved.id));
+  CHECK_FALSE(
+      b::LiveCombatTarget(resolved.result.hits.front()).targets_position);
 }
 
 TEST_CASE("Combat presentation refuses rebound AI and model views",
           "[combat-live][issue-56]") {
   NativeCombatAiFixture f;
   const auto resolved = f.Execute();
+  b::Ai::ActorAiState rebound{};
   CHECK(b::LiveCombatPresentationAvailable(resolved.id));
-  SECTION("rebound AI") { b::Ai::actorAiStates[1] = &f.states.front(); }
+  SECTION("rebound AI") {
+    const auto identity = f.base.actors.back().identity;
+    REQUIRE(VS::Actors::UnbindLiveActorAiState(identity, &f.State(1)));
+    REQUIRE(VS::Actors::BindLiveActorAiState(identity, &rebound));
+  }
   SECTION("rebound model") {
     VS::Actors::ActorRecord other{};
     VS::Actors::actorRecords[1] = &other;
@@ -1556,7 +1703,7 @@ TEST_CASE("Camera and effect requests ignore rewritten combat projections",
   if (!resolved) FAIL(resolved.error());
   CHECK(b::CurrentLiveCombatAction() != b::CombatActionId::kNone);
   VS::Effects::LiveActionEffectRequest before{}, after{};
-  VS::Core::Gte::SVECTOR midpoint_before{}, midpoint_after{};
+  VS::Core::Math::SVECTOR midpoint_before{}, midpoint_after{};
   b::BuildLiveActionPresentationRequest(&projection, &before);
   b::LiveActionCameraMidpoint(&midpoint_before);
   projection.action_id = 60;

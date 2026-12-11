@@ -19,7 +19,7 @@
 #include "Field/ActorCollisionLive.hpp"
 #include "Field/CollisionMapLive.hpp"
 
-using VS::Core::Gte::SVECTOR;
+using VS::Core::Math::SVECTOR;
 
 static_assert(sizeof(VS::Actors::TileTarget) == sizeof(VS::Actors::PackedTile));
 static_assert(sizeof(SVECTOR) == sizeof(VS::Actors::MotionVector));

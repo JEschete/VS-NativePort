@@ -692,7 +692,7 @@ void CheckInitialPlatform(const content::RoomMovingPlatform& platform,
   REQUIRE(waypoints >= 1U);
   REQUIRE(waypoints <= runtime.waypoints.size());
   const std::size_t segments = 2U * (waypoints - 1U);
-  const auto slot = [](const VS::Core::Gte::VECTOR& vector) {
+  const auto slot = [](const VS::Core::Math::VECTOR& vector) {
     return VS::Field::MovingPlatformWaypoint{.x = vector.vx,
                                              .y = vector.vy,
                                              .z = vector.vz,
@@ -700,7 +700,7 @@ void CheckInitialPlatform(const content::RoomMovingPlatform& platform,
   };
   const auto path_slots =
       [&slot](std::span<const VS::Field::MovingPlatformWaypoint> runtime_slots,
-              std::span<const VS::Core::Gte::VECTOR> file_slots,
+              std::span<const VS::Core::Math::VECTOR> file_slots,
               std::size_t used) {
         CHECK(std::ranges::equal(
             runtime_slots.first(used), file_slots.first(used),
