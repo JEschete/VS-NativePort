@@ -33,17 +33,17 @@ is published and CI-verified. It follows the bone-trail, sphere-label, trail,
 Analyze-grid, particle-render, weather, minimap, platform-shadow, effect-transform
 and camera/dialog checkpoints.
 
-[#600](https://github.com/JEschete/VS-NativePort/issues/600): the spell elevation
-terrain canvas writes its line packets past the frame primitive buffer. A red
-`[sphere-terrain-capacity]` test reproduces the overrun; the fix reserves each
-line through `Render::ReserveLivePrimitiveWords` like the sphere wire lines.
+[#600](https://github.com/JEschete/VS-NativePort/issues/600) is fixed: the spell
+elevation terrain canvas reserves each line through
+`Render::ReserveLivePrimitiveWords`, like the sphere wire lines, and refuses lines
+that do not fit with a throttled `battle.sphere` warning.
 
 ## Next step
 
-Fix and close #600. Then continue #495 with the terrain canvas's projection
-(`LiveCanvas::Project` still loads and reads GTE registers) and the remaining
-effect and menu consumers. The particle emitter's rotation handoff needs a
-coordinated workspace and registered-spawn-entry migration, not an isolated
+Continue #495 with the terrain canvas's projection (`LiveCanvas::Project` still
+loads and reads GTE registers), following the targeting-wire pattern. Then the
+remaining effect and menu consumers. The particle emitter's rotation handoff needs
+a coordinated workspace and registered-spawn-entry migration, not an isolated
 register-write deletion. These slices alone do not retire EC-03. Do not merge
 this branch.
 

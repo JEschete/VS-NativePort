@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -13,6 +14,7 @@
 #include "Core/Log.hpp"
 #include "Legacy/Psx.hpp"
 #include "Render/Render.hpp"
+#include "Render/SpritesLive.hpp"
 #include "Render/UiPrimitives.hpp"
 
 using VS::Core::Gte::LoadV0;
@@ -30,6 +32,16 @@ constexpr int kCoordinateBits = 16;
 std::uint32_t ScreenPosition(int x, int y) {
   return static_cast<std::uint16_t>(x) |
          (static_cast<std::uint32_t>(y) << kCoordinateBits);
+}
+
+std::uint64_t refusals = 0;
+
+void Refuse(const char* what) {
+  if (std::has_single_bit(++refusals)) {
+    VS::Core::LogWarn("battle.sphere",
+                      "Sphere drawing refused: {} ({} refusals)", what,
+                      refusals);
+  }
 }
 
 // Projects through the current GTE state and links translucent lines into the
@@ -59,8 +71,12 @@ class LiveCanvas final : public VS::Battle::SphereTerrainCanvas {
     constexpr std::uint32_t kLinkMask = 0xFFFFFF;
     constexpr int kGreenShift = 8;
     constexpr std::size_t kLinePacketWords = 5;
-    auto* packet = static_cast<std::uint32_t*>(
-        VS::Render::FrameScratchpad().primitive_cursor);
+    std::uint32_t* packet =
+        VS::Render::ReserveLivePrimitiveWords(kLinePacketWords);
+    if (packet == nullptr) {
+      Refuse("terrain line with a full primitive buffer");
+      return;
+    }
     auto* ordering = static_cast<std::uint32_t*>(
                          VS::Render::FrameScratchpad().ordering_table) +
                      depth;

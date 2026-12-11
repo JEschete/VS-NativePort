@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <type_traits>
@@ -53,6 +54,8 @@ struct SliceFixture {
   VS::Render::FrameScratch saved_frame = VS::Render::FrameScratchpad();
   std::uint32_t saved_control = VS::Field::controlMode;
   std::uint32_t saved_action_mode = VS::Battle::actionFlowMode;
+  void* saved_buffer =
+      VS::Render::legacyPrimitiveBuffers[VS::Render::frameBuf & 1];
   std::array<std::uint32_t, 2050> ordering{};
   std::vector<std::uint32_t> packets =
       std::vector<std::uint32_t>(65538, kGuard);
@@ -60,6 +63,8 @@ struct SliceFixture {
   MATRIX shape{{{256, 0, 0}, {0, 256, 0}, {0, 0, 256}}, {0, 0, 0}};
 
   SliceFixture() {
+    VS::Render::legacyPrimitiveBuffers[VS::Render::frameBuf & 1] =
+        packets.data() + 1;
     VS::Battle::targetSphere = &storage;
     VS::Battle::InitializeSphereEntry();
     for (int& value : Sphere().terrain_heights) value = Terrain(0, -1024);
@@ -72,6 +77,7 @@ struct SliceFixture {
     VS::Render::FrameScratchpad() = saved_frame;
     VS::Field::controlMode = saved_control;
     VS::Battle::actionFlowMode = saved_action_mode;
+    VS::Render::legacyPrimitiveBuffers[VS::Render::frameBuf & 1] = saved_buffer;
     VS::Core::Gte::Reset();
   }
 
@@ -436,6 +442,31 @@ TEST_CASE("Live sphere position cursor links both pitch quads",
   CHECK(quads == 2);
   CHECK(sprites == 3);
   CHECK(fixture.slice.packets.front() == kGuard);
+}
+
+TEST_CASE("Spell elevation scanlines stop at the frame packet limit",
+          "[render][sphere][terrain][sphere-terrain-capacity]") {
+  constexpr std::ptrdiff_t kLineWords = 5;
+  constexpr std::ptrdiff_t kFrameBufferWords = 0x8000;
+  const std::ptrdiff_t remaining = GENERATE(0, 4, 5);
+  SliceFixture fixture;
+  REQUIRE(Coverage(fixture.Draw()) > 300);
+  std::fill(fixture.packets.begin(), fixture.packets.end(), kGuard);
+  fixture.ordering.fill(0xFFFFFF);
+  fixture.ordering.front() = fixture.ordering.back() = kGuard;
+  const auto original_ordering = fixture.ordering;
+  auto* const limit = fixture.packets.data() + 1 + kFrameBufferWords;
+  auto* const start = limit - remaining;
+  VS::Render::FrameScratchpad().primitive_cursor = start;
+  VS::Battle::DrawLiveSphereTerrainIntersection(fixture.center, fixture.shape,
+                                                4096);
+  const auto* cursor = static_cast<const std::uint32_t*>(
+      VS::Render::FrameScratchpad().primitive_cursor);
+  CAPTURE(remaining);
+  CHECK(cursor - start == (remaining / kLineWords) * kLineWords);
+  CHECK(std::all_of(limit, fixture.packets.data() + fixture.packets.size(),
+                    [](std::uint32_t word) { return word == kGuard; }));
+  if (remaining < kLineWords) CHECK(fixture.ordering == original_ordering);
 }
 
 TEST_CASE("Spell elevation slice uses visible native-linked scanlines",
