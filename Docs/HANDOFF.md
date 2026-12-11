@@ -28,29 +28,29 @@ bounds fallback are gone. The importer retains only its file-offset rule.
 
 ## Work in progress
 
-The particle spawn rotation checkpoint of [#495](https://github.com/JEschete/VS-NativePort/issues/495)
-follows the [staff-roll ripple checkpoint](https://github.com/JEschete/VS-NativePort/issues/495#issuecomment-7607905241):
-the live emitter keeps the rotation its last emission left in `EmitterRotation()`
-(`Particles.hpp`), reset with its workspace. The spawn entry turns offsets by it
-through `MatrixParticleRotation`, the halfword-saturating rotation the checked
-emitter core also uses. `ParticleEmitterLive` and `ParticleMotionLive` no longer
-name `SetRotMatrix`, `ClearTranslation` or `ApplyRotMatrix`. The core keeps its
-`clear_translation` result, but the live emitter no longer applies it. Earlier
-checkpoints cover the staff roll, sphere draws, terrain, target wires, bone
-trails, sphere labels, trails, Analyze grids, particle renders, weather, the
-minimap, platform shadows, effect transforms and camera/dialog anchors.
+The map camera checkpoint of [#495](https://github.com/JEschete/VS-NativePort/issues/495)
+follows the [particle spawn rotation checkpoint](https://github.com/JEschete/VS-NativePort/issues/495#issuecomment-7608347683):
+the terminal's camera step (`ApplyCameraView`, `LiveApplyCamera`) keeps the view
+it builds in `SceneMapView::camera_transform` and `AreaMapState::camera_transform`
+instead of loading the rotation and translation registers. `MapDrawingLive`'s
+room host projects each vertex through that view and the shared projection with
+`ProjectVertex`, for the owned screen, `LiveDrawVisitedRooms` and `LiveDrawRoom`.
+With it, no non-test code outside the GTE bridge reads the rotation or
+translation registers. Earlier checkpoints cover particle spawns, the staff roll,
+sphere draws, terrain, target wires, bone trails, sphere labels, trails, Analyze
+grids, particle renders, weather, the minimap, platform shadows, effect
+transforms and camera/dialog anchors.
 
 ## Next step
 
-Continue #495 with the map room host's owned camera transform: `MapDrawingLive`
-projects rooms through `RotTransPers`, using the registers that the terminal's
-`ApplyCameraView`/`LiveApplyCamera` and `ReleaseBackground`'s
-`LoadLiveFrameViewMatrix` load, and `LiveDrawRoom` has the same dependency. Then
-remove the register writes that no longer have readers from `GameplayLoopLive`,
-`RoomRenderingLive`, `SpritesLive`, `Plg128CameraLive`, `TargetingLive`,
-`SphereDrawLive` and `MapTerminalLive` (see `build\quality\gates.json`). After
-that, move the shared projection producers. These slices alone do not retire
-EC-03. Do not merge this branch.
+Continue #495 by removing the rotation/translation register writes that have no
+reader left: `GameplayLoopLive`, `RoomRenderingLive`, `Plg128CameraLive` and
+`SpritesLive`'s `LoadLiveFrameViewMatrix` with its callers in `MapTerminalLive`
+(`ReleaseBackground`), `SphereDrawLive` and `TargetingLive`. Replace the map
+tests' `TransformOrigin() == {77, 88, 99}` checks, which observe that dead
+write, with checks of the stored field view. Then move the shared projection
+producers (`SetGeomOffset`, `SetGeomScreen`, `SetLiveProjectionScreenOffset`).
+These slices alone do not retire EC-03. Do not merge this branch.
 
 ## Open limits
 

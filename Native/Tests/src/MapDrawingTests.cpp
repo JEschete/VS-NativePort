@@ -14,6 +14,7 @@
 
 #include "Battle/StatusEffects.hpp"
 #include "Core/Gte.hpp"
+#include "Core/Math/Matrix.hpp"
 #include "Field/Doors.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Field/MinimapScene.hpp"
@@ -33,9 +34,7 @@
 
 using VS::Core::Gte::SetGeomOffset;
 using VS::Core::Gte::SetGeomScreen;
-using VS::Core::Gte::SetTransVector;
 using VS::Core::Gte::SVECTOR;
-using VS::Core::Gte::VECTOR;
 
 using VS::Legacy::ClearOTagR;
 using VS::Legacy::isendprim;
@@ -877,8 +876,8 @@ class LiveMap {
     VS::Core::Gte::Reset();
     SetGeomScreen(256);
     SetGeomOffset(160, 112);
-    const VECTOR translation{0, 0, 512, 0};
-    SetTransVector(&translation);
+    map::AreaMap().camera_transform =
+        VS::Core::Math::TranslationTransform({0, 0, 512});
     VS::Render::frameBuf = 0;
     VS::Render::legacyOrderingTables[0] = ordering.data();
     VS::Render::legacyPrimitiveBuffers[0] = primitives.data();

@@ -8,6 +8,7 @@
 #include <cstdint>
 
 #include "Content/DiscQueue.hpp"
+#include "Core/Math/Matrix.hpp"
 #include "Field/MinimapScene.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/MapDrawing.hpp"
@@ -102,6 +103,8 @@ struct AreaMapState {
   std::int32_t map_label_count = 0;
   // The legend's slide offset (uiXOffset), which _drawUIControls moves.
   std::int32_t legend_offset = 0;
+  // The view _setCamera last built, which the rooms project through.
+  Core::Math::Transform3 camera_transform{};
 };
 [[nodiscard]] AreaMapState& AreaMap();
 

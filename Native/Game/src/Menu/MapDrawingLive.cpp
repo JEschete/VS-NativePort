@@ -16,6 +16,8 @@
 #include "Battle/StatusEffects.hpp"
 #include "Core/Gte.hpp"
 #include "Core/Log.hpp"
+#include "Core/Math/Matrix.hpp"
+#include "Core/Math/Projection.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Field/Doors.hpp"
 #include "Field/Gimmicks.hpp"
@@ -40,8 +42,6 @@
 #include "State/StateFlags.hpp"
 
 using VS::Core::Gte::CVECTOR;
-using VS::Core::Gte::RotTransPers;
-using VS::Core::Gte::SVECTOR;
 
 using VS::Legacy::AddPrim;
 using VS::Legacy::LINE_G2;
@@ -183,21 +183,19 @@ void StoreCompassBounds(const CompassCorners& corners) {
   return bytes->subspan(offset);
 }
 
+// Projects through the map's own camera and the shared projection, which the
+// rooms' host centres before they are drawn.
 class LiveRoomHost final : public RoomDrawHost {
  public:
+  explicit LiveRoomHost(const Core::Math::Transform3& camera)
+      : camera_(camera), projection_(Core::Gte::SharedProjection()) {}
+
   Projection Project(const RoomVertex& vertex) override {
-    SVECTOR input{.vx = vertex.x, .vy = vertex.y, .vz = vertex.z, .pad = 0};
-    VS::Core::Gte::Word screen = 0;
-    VS::Core::Gte::Word interpolation = 0;
-    VS::Core::Gte::Word flag = 0;
-    const VS::Core::Gte::Word depth =
-        RotTransPers(&input, &screen, &interpolation, &flag);
-    const auto packed = static_cast<std::uint32_t>(screen);
-    constexpr std::uint32_t kHalfShift = 16;
-    return {.screen = {.x = Core::Math::WrapSigned16(packed),
-                       .y = Core::Math::WrapSigned16(packed >> kHalfShift)},
-            .depth = static_cast<std::int32_t>(depth),
-            .interpolation = static_cast<std::int32_t>(interpolation)};
+    const Core::Math::PerspectiveVertex projected = Core::Math::ProjectVertex(
+        camera_, projection_, {.x = vertex.x, .y = vertex.y, .z = vertex.z});
+    return {.screen = {.x = projected.screen_x, .y = projected.screen_y},
+            .depth = projected.QuarterDepth(),
+            .interpolation = projected.ir0};
   }
 
   Rgb DepthCue(const Rgb& color, std::int32_t interpolation) override {
@@ -290,12 +288,15 @@ class LiveRoomHost final : public RoomDrawHost {
 
  private:
   static constexpr std::string_view kCall = "DrawRoom";
+  Core::Math::Transform3 camera_;
+  Core::Math::PerspectiveProjection projection_;
 };
 
 struct RoomDrawingState {
   std::int32_t current_room;
   std::int32_t scene_room;
   std::int32_t frame_counter;
+  Core::Math::Transform3 camera;
 };
 
 [[nodiscard]] int DrawRoomBytes(std::span<const std::byte> room, int room_index,
@@ -309,7 +310,7 @@ struct RoomDrawingState {
                             .zone_id = zone_id,
                             .map_id = map_id,
                             .brightness = std::span{kAshleyIconBrightness}};
-  LiveRoomHost host;
+  LiveRoomHost host(state.camera);
   switch (DrawRoom(host, room, context, roomWorkspace)) {
     case RoomDrawResult::kDrawn:
       return 1;
@@ -596,7 +597,8 @@ void LiveDrawVisitedRooms(Field::MapScene* scene) {
   DrawVisitedScene(scene, AreaMap().geom_offset_x, AreaMap().geom_offset_y,
                    {.current_room = AreaMap().current_room_index,
                     .scene_room = AreaMap().is_current_scene,
-                    .frame_counter = AreaMap().menu_frames_counter});
+                    .frame_counter = AreaMap().menu_frames_counter,
+                    .camera = AreaMap().camera_transform});
 }
 
 void LiveDrawVisitedRoomsOwned(Field::MapScene* scene, const SceneMapView& view,
@@ -604,7 +606,8 @@ void LiveDrawVisitedRoomsOwned(Field::MapScene* scene, const SceneMapView& view,
   DrawVisitedScene(scene, view.geometry_offset_x, view.geometry_offset_y,
                    {.current_room = view.current_room,
                     .scene_room = view.current_scene_room,
-                    .frame_counter = view.menu_frames},
+                    .frame_counter = view.menu_frames,
+                    .camera = view.camera_transform},
                    context);
 }
 
@@ -619,7 +622,8 @@ int LiveDrawRoom(int room_index, void* room_data, int zone_id, int map_id) {
   return DrawRoomBytes(*room, room_index, zone_id, map_id,
                        {.current_room = AreaMap().current_room_index,
                         .scene_room = AreaMap().is_current_scene,
-                        .frame_counter = AreaMap().menu_frames_counter});
+                        .frame_counter = AreaMap().menu_frames_counter,
+                        .camera = AreaMap().camera_transform});
 }
 
 // decomp: MENU5.PRG drawUIControlsBackground (src/MENU/MENU5.PRG/4D8.c:1970;

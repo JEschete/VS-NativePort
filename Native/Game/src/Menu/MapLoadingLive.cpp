@@ -453,7 +453,8 @@ class LiveSceneMap final : public SceneMapHost {
           .camera_distance = area.camera_distance,
           .menu_commands_state = area.menu_commands_state,
           .ui_animation_state = area.ui_animation_state,
-          .is_paling = area.is_paling};
+          .is_paling = area.is_paling,
+          .camera_transform = area.camera_transform};
 }
 
 void StoreView(const SceneMapView& view) {
@@ -485,6 +486,7 @@ void StoreView(const SceneMapView& view) {
   area.menu_commands_state = view.menu_commands_state;
   area.ui_animation_state = view.ui_animation_state;
   area.is_paling = view.is_paling;
+  area.camera_transform = view.camera_transform;
 }
 
 int LoadSceneMapLive(Framework::Context* context,

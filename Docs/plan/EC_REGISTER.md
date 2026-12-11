@@ -176,9 +176,14 @@ frame view and shared projection on entry and keep quarter-depth ordering. Spher
 volume center depths and the position cursor project through captured frame views;
 the volume draw still loads its view for later frame consumers. The staff roll's
 ripple captures an unrotated view at its depth and the shared projection, and
-projects its cells without the rotation and translation registers
-([#495](https://github.com/JEschete/VS-NativePort/issues/495)). Shared projection producers
-and gameplay-loop register loads for remaining consumers are still migration debt.
+projects its cells without the rotation and translation registers. The map
+terminal's camera step keeps the view it builds in the area map and the owned
+screen's view, and its rooms project through that view and the shared projection
+instead of the loaded registers
+([#495](https://github.com/JEschete/VS-NativePort/issues/495)). No non-test code
+outside the bridge now reads the rotation or translation registers; their
+remaining writes, the shared projection producers and gameplay-loop register
+loads are still migration debt.
 
 **Issue:** renaming GTE operations does not remove hidden ordering/state dependencies. This also makes isolated tests
 and independent transform contexts harder to express.
