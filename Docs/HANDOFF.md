@@ -43,9 +43,11 @@ rotation handoff needs a coordinated workspace and registered-spawn-entry migrat
 not an isolated register-write deletion. This slice alone does not retire EC-03.
 Do not merge this branch.
 
-The separate `easy/closures` branch contains #558 and is not an ancestor here.
-This branch's Continue picker starts on slot 1, so its ending route retains
-Down. Reconcile the route only when integration is authorized.
+`main` contains #558 (with #552, #554, #570 and #588) through the
+[`easy/closures` merge](https://github.com/JEschete/VS-NativePort/issues/558#issuecomment-7605477443);
+that branch is deleted. This branch does not contain it: its Continue picker
+starts on slot 1, so its ending route retains Down. Reconcile the route only
+when integration with `main` is authorized.
 
 ## Open limits
 
