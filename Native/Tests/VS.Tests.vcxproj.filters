@@ -1716,6 +1716,9 @@
     <ClInclude Include="include\TestSupport\LearningRoot.hpp">
       <Filter>include\TestSupport</Filter>
     </ClInclude>
+    <ClInclude Include="include\TestSupport\LiveGteState.hpp">
+      <Filter>include\TestSupport</Filter>
+    </ClInclude>
     <ClInclude Include="include\TestSupport\ModelFixtures.hpp">
       <Filter>include\TestSupport</Filter>
     </ClInclude>

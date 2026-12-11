@@ -662,6 +662,7 @@
     <ClInclude Include="include\TestSupport\FloatingLabelRenderingLiveFixture.hpp" />
     <ClInclude Include="include\TestSupport\ItemCatalogRoot.hpp" />
     <ClInclude Include="include\TestSupport\LearningRoot.hpp" />
+    <ClInclude Include="include\TestSupport\LiveGteState.hpp" />
     <ClInclude Include="include\TestSupport\ModelFixtures.hpp" />
     <ClInclude Include="include\TestSupport\MpdRooms.hpp" />
     <ClInclude Include="include\TestSupport\RoomEvents.hpp" />

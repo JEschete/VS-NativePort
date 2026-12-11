@@ -37,6 +37,7 @@
 #include "Extract/CreditsTimelineConversion.hpp"
 #include "TestSupport/ChannelWarnings.hpp"
 #include "TestSupport/EndingDisplayRecorder.hpp"
+#include "TestSupport/LiveGteState.hpp"
 #include "TestSupport/StaffRollImages.hpp"
 
 namespace {
@@ -1544,35 +1545,8 @@ RippleCorners BridgeRippleQuad(int depth, const RippleQuad& quad) {
 
 // Independent registers the ripple projection must neither read nor
 // overwrite.
-struct RippleRegisterProbe {
-  Gte::Word screen{};
-  Math::PerspectiveProjection projection = Gte::SharedProjection();
-
-  RippleRegisterProbe() {
-    const Gte::MATRIX transform{{{4096, 0, 0}, {0, 4096, 0}, {0, 0, 4096}},
-                                {12, 17, 641}};
-    const Gte::SVECTOR point{2, 5, 9, 0};
-    Gte::SetRotMatrix(&transform);
-    Gte::SetTransMatrix(&transform);
-    Gte::LoadV0(&point);
-    Gte::Rtps();
-    Gte::StoreSxy2(&screen);
-  }
-
-  void Check() const {
-    Gte::Word current_screen{};
-    Gte::StoreSxy2(&current_screen);
-    CHECK(current_screen == screen);
-    CHECK(Gte::SharedProjection() == projection);
-    for (int repeat = 0; repeat < 2; ++repeat) {
-      Gte::VECTOR current{};
-      Gte::StoreLvnl(&current);
-      CHECK(current.vx == 14);
-      CHECK(current.vy == 22);
-      CHECK(current.vz == 650);
-      Gte::Rtv0Tr();
-    }
-  }
+struct RippleRegisterProbe final : VS::test_support::GteRegisterProbe {
+  RippleRegisterProbe() : GteRegisterProbe({12, 17, 641}, {2, 5, 9}) {}
 };
 
 // Ripple cells around the grid's corners, then halfword extremes and points

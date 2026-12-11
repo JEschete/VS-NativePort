@@ -29,6 +29,7 @@
 #include "Render/ModelGeometryLive.hpp"
 #include "Render/Render.hpp"
 #include "TestSupport/EffectBehaviors.hpp"
+#include "TestSupport/LiveGteState.hpp"
 
 namespace {
 namespace fx = VS::Effects;
@@ -287,14 +288,8 @@ struct LiveTrailFrame {
   LiveTrailFrame& operator=(LiveTrailFrame&&) = delete;
 
   void BeginDraw(int draw, int depth, bool exhausted) {
-    std::ranges::fill(storage, 0xDEADBEEF);
-    ordering.fill(0xFFFFFF);
-    auto& frame = VS::Render::FrameScratchpad();
-    frame.primitive_cursor = storage.data() + (exhausted ? 0x8001 : 1);
-    frame.view_matrix = {{{4096, 1024, 0}, {0, 4096, 0}, {0, 0, 4096}},
-                         {draw == 0 ? 32 : -128, -16, depth}};
-    gte::SetGeomOffset(draw == 0 ? 160 : -90, 120);
-    gte::SetGeomScreen(draw == 0 ? 256 : 65535);
+    VS::test_support::BeginPacketDraw(storage, ordering, draw, depth,
+                                      exhausted);
   }
 
   void CheckPackets(const std::vector<SubmittedQuad>& quads, bool exhausted) {
@@ -328,34 +323,9 @@ struct LiveTrailFrame {
   }
 };
 
-struct TrailRegisterProbe {
-  gte::Word screen{};
-  VS::Core::Math::PerspectiveProjection projection = gte::SharedProjection();
-
-  TrailRegisterProbe() {
-    const gte::MATRIX transform = {{{4096, 0, 0}, {0, 4096, 0}, {0, 0, 4096}},
-                                   {31, 47, 693}};
-    const gte::SVECTOR point = {9, 13, 7, 0};
-    gte::SetRotMatrix(&transform);
-    gte::SetTransMatrix(&transform);
-    gte::LoadV0(&point);
-    gte::Rtps();
-    gte::StoreSxy2(&screen);
-  }
-  void Check() const {
-    gte::Word current_screen{};
-    gte::StoreSxy2(&current_screen);
-    CHECK(current_screen == screen);
-    CHECK(gte::SharedProjection() == projection);
-    for (int repeat = 0; repeat < 2; ++repeat) {
-      gte::VECTOR current{};
-      gte::StoreLvnl(&current);
-      CHECK(current.vx == 40);
-      CHECK(current.vy == 60);
-      CHECK(current.vz == 700);
-      gte::Rtv0Tr();
-    }
-  }
+// Register contents unrelated to the trail draw.
+struct TrailRegisterProbe final : VS::test_support::GteRegisterProbe {
+  TrailRegisterProbe() : GteRegisterProbe({31, 47, 693}, {9, 13, 7}) {}
 };
 
 std::vector<SubmittedQuad> ReferenceTrailSegment(

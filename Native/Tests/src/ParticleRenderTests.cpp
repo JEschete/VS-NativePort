@@ -67,6 +67,7 @@
 #include "Render/Render.hpp"
 #include "Render/UiPrimitives.hpp"
 #include "TestSupport/EffectBehaviors.hpp"
+#include "TestSupport/LiveGteState.hpp"
 #include "nlohmann/json.hpp"
 
 using VS::Core::Gte::CVECTOR;
@@ -299,42 +300,9 @@ ParticleProjectionReference ReferenceParticleProjection(
   return result;
 }
 
-struct ParticleProjectionProbe {
-  VS::Core::Gte::Word screen = 0;
-  VS::Core::Math::PerspectiveProjection projection =
-      VS::Core::Gte::SharedProjection();
-
-  ParticleProjectionProbe() {
-    const VS::Core::Gte::MATRIX other{
-        {{4096, 0, 0}, {0, 4096, 0}, {0, 0, 4096}}, {31, 47, 693}};
-    const SVECTOR input{9, 13, 7, 0};
-    VS::Core::Gte::SetRotMatrix(&other);
-    VS::Core::Gte::SetTransMatrix(&other);
-    VS::Core::Gte::LoadV0(&input);
-    VS::Core::Gte::Rtps();
-    VS::Core::Gte::StoreSxy2(&screen);
-  }
-
-  void CheckMac() const {
-    VECTOR mac{};
-    VS::Core::Gte::StoreLvnl(&mac);
-    const VS::Core::Math::Vec3 expected{40, 60, 700};
-    CHECK(VS::Core::Math::VectorOf(mac) == expected);
-  }
-
-  void CheckResults() const {
-    VS::Core::Gte::Word retained_screen = 0;
-    VS::Core::Gte::StoreSxy2(&retained_screen);
-    CHECK(retained_screen == screen);
-    CHECK(VS::Core::Gte::SharedProjection() == projection);
-    CheckMac();
-  }
-
-  void Check() const {
-    CheckResults();
-    VS::Core::Gte::Rtv0Tr();
-    CheckMac();
-  }
+// Register contents unrelated to the particle draw.
+struct ParticleProjectionProbe final : VS::test_support::GteRegisterProbe {
+  ParticleProjectionProbe() : GteRegisterProbe({31, 47, 693}, {9, 13, 7}) {}
 };
 
 void CheckParticleProjection(const VS::Effects::LiveParticle& node,

@@ -21,6 +21,7 @@
 #include "Render/Frame.hpp"
 #include "Render/Render.hpp"
 #include "Render/UiPackets.hpp"
+#include "TestSupport/LiveGteState.hpp"
 
 using VS::Battle::TargetLabelLine;
 
@@ -273,37 +274,9 @@ struct LiveLabelFrame {
   }
 };
 
-struct LabelProjectionProbe {
-  gte::Word screen = 0;
-  gte::VECTOR mac{};
-  VS::Core::Math::PerspectiveProjection projection = gte::SharedProjection();
-
-  LabelProjectionProbe() {
-    const gte::MATRIX other = {{{4096, 0, 0}, {0, 4096, 0}, {0, 0, 4096}},
-                               {31, 47, 693}};
-    const gte::SVECTOR point = {9, 13, 7, 0};
-    gte::SetRotMatrix(&other);
-    gte::SetTransMatrix(&other);
-    gte::LoadV0(&point);
-    gte::Rtps();
-    gte::StoreSxy2(&screen);
-    gte::StoreLvnl(&mac);
-  }
-
-  void Check() const {
-    gte::Word current_screen = 0;
-    gte::StoreSxy2(&current_screen);
-    CHECK(current_screen == screen);
-    CHECK(gte::SharedProjection() == projection);
-    for (int repeat = 0; repeat < 2; ++repeat) {
-      gte::VECTOR current{};
-      gte::StoreLvnl(&current);
-      CHECK(current.vx == mac.vx);
-      CHECK(current.vy == mac.vy);
-      CHECK(current.vz == mac.vz);
-      gte::Rtv0Tr();
-    }
-  }
+// Register contents unrelated to the label draw.
+struct LabelProjectionProbe final : VS::test_support::GteRegisterProbe {
+  LabelProjectionProbe() : GteRegisterProbe({31, 47, 693}, {9, 13, 7}) {}
 };
 
 LabelScreenPoint ReferenceLabelProjection(
@@ -399,11 +372,7 @@ TEST_CASE("Live target label anchors preserve an independent projection",
   label.world_position = world;
   for (int draw = 0; draw < 2; ++draw) {
     frame.BeginDraw();
-    VS::Render::FrameScratchpad().view_matrix = {
-        {{4096, 1024, 0}, {0, 4096, 0}, {0, 0, 4096}},
-        {draw == 0 ? 32 : -128, -16, depth}};
-    gte::SetGeomOffset(draw == 0 ? 160 : -90, 120);
-    gte::SetGeomScreen(draw == 0 ? 256 : 65535);
+    VS::test_support::LoadAlternatingDrawView(draw, depth);
     if (exhausted) {
       VS::Render::FrameScratchpad().primitive_cursor =
           frame.storage.data() + 0x8001;
