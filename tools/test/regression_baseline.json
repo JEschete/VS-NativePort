@@ -8458,7 +8458,7 @@
    "Preset directories outside their data are refused",
    "Presets start in a free slot owned by the preset player",
    "Preview category is reread after building the cached volume",
-   "Preview cleanup frees the companion's pending model file",
+   "Preview cleanup cancels the companion's pending native model",
    "Preview cleanup of the companion's model leaves foreign reads",
    "Preview cleanup preserves a foreign pending model load",
    "Preview cleanup preserves foreign actors queue order and tail",

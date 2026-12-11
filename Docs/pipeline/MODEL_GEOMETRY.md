@@ -66,14 +66,29 @@ locations/sizes rather than publishing provenance as native resource selectors.
 Invalid reserved-field domains leave the record unchanged. This supplied-input
 operation does not initialize animation/joint state or acquire textures.
 
-The existing live asset queue also accepts supplied
-`ActorAssetRequest::native_model` documents. It binds an empty owned actor slot,
+Ordinary live model-load requests resolve their registered SHP source into a
+typed definition and borrowed texture before entering the asset queue's native
+path ([#203](https://github.com/JEschete/VS-NativePort/issues/203)). The compatibility
+source table still supplies identity, including its zero-sector model-zero
+policy; missing or invalid native data refuses without byte reconstruction.
+Modelless actors remain explicit.
+
+The queue also accepts supplied `ActorAssetRequest::native_model` documents.
+It binds an empty owned actor slot,
 applies the named layout and tagged-joint defaults, retains the embedded native
 bank and acquires/uploads its own texture. A cold own-texture load stages, binds
 and finishes on separate updates; an identical resident definition reuses its
 resource in one update. Native mesh counts stay in owned geometry, not narrowed source
 mirrors. Shared definitions retain independent pose/vertex state and the
 request's template identity.
+
+Ordinary common/battle and body-selected special sequence requests resolve the
+retained body's stable bank references. The request owns an alias into that
+immutable snapshot, not a restored source address. Native sequence staging,
+resident reuse and Ashley's material-bank follow-up remain intact. An empty
+common/battle slot plays nothing; an absent requested special slot refuses and
+preserves the prior bank. Material-model selection and shared work banks remain
+separate compatibility paths.
 
 Borrowers supply a resolved `native_texture` document, or an explicit
 `native_texture_lender` resource from the current resource epoch. A document
@@ -93,7 +108,7 @@ references; an exhausted backend counter refuses without wrapping.
 Texture allocation requires an entirely free aligned run, including both slots
 of a small two-slot texture ([#584](https://github.com/JEschete/VS-NativePort/issues/584)).
 
-Supplied target-zero/model-six requests reload only the resident native texture.
+Target-zero/model-six requests reload only the resident native texture.
 The replacement must match its dimensions, index depth, palette size and color
 layout. Unchanged definitions reuse their resource; changed textures reuse the
 slot only when the actor exclusively owns both the resource and texture leases.
@@ -103,6 +118,12 @@ The body definition, template identity and layout remain intact; palette variant
 zero is restored. Old borrowers and retained snapshots keep their original
 pixels and leases. Failed commits release only new reservations, and staging
 cancellation or displacement never discards the resident actor.
+
+An explicit shared native model resource also supplies its body and current
+texture snapshot to parse/clone requests. Menu previews therefore retain
+texture-only reloads without reading a legacy model or mutating the source
+instance. Reuse requires a current resource epoch; numeric model identity alone
+does not select a native resource.
 
 The existing resource registry owns the immutable document and its texture
 lease; each instance also holds its own texture references. Cancellation and
@@ -137,8 +158,8 @@ refuse before actor allocation. Queue failure, cancellation and failed installat
 use the same owned-part cleanup as other room enemies.
 
 Non-catalog compatibility templates still explicitly select the old ZUD path;
-failed native loading never selects it. Scripted model loads, other preview paths,
-shared animation sets and material/overlay work remain separate adoption gates.
+failed native loading never selects it. Shared animation sets and material/overlay
+work remain separate adoption gates.
 This production producer handoff does not complete the shared inspector,
 authoring, reference-pose or lighting acceptance of #203-#207.
 

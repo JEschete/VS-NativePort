@@ -1305,28 +1305,15 @@ bool ReadActorPalettes(FileCursor& cursor, ActorAssetRecord& actor,
 
 int StartActorModelFileRead(ActorAssetHost& host, ActorAssetLoadState& state,
                             ActorAssetRequest& request) {
-  std::optional<std::uint32_t> sectors = host.FileTableEntry(
-      AssetFileTable::kShpSectors, static_cast<std::size_t>(request.model_id));
-  if (sectors && *sectors == 0) {
-    request.model_id = 0;
-    sectors = host.FileTableEntry(AssetFileTable::kShpSectors, 0);
-  }
-  const std::optional<std::uint32_t> offset = host.FileTableEntry(
-      AssetFileTable::kShpOffsets, static_cast<std::size_t>(request.model_id));
-  if (!sectors || !offset) {
-    return RefuseActor(host, "actor model file table", request.model_id);
-  }
-  const auto bytes = static_cast<std::int32_t>(*sectors << kSectorShift);
-  state.model_file = host.AllocateHigh(static_cast<std::size_t>(bytes));
+  const auto file = ResolveActorModelSource(host, request);
+  if (!file) return kAssetRefused;
+  state.model_file = host.AllocateHigh(static_cast<std::size_t>(file->bytes));
   request.data = state.model_file;
   if (state.model_file == AssetAddress::kNone) {
     return kAssetRefused;
   }
   state.model_phase = kPhaseReading;
-  if (!StartFileRead(
-          host, AssetFileStream::kActorModel,
-          {static_cast<std::int32_t>(*offset) + kShpFirstSector, bytes},
-          request.data)) {
+  if (!StartFileRead(host, AssetFileStream::kActorModel, *file, request.data)) {
     host.FreeHigh(state.model_file);
     state.model_file = request.data = AssetAddress::kNone;
     state.model_file_allocated = false;
@@ -1681,12 +1668,37 @@ int CopySharedActorModel(ActorAssetHost& host, ActorAssetLoadState& state,
 }  // namespace
 
 namespace {
+void ResolveSharedNativeActorRequest(ActorAssetRequest& request) {
+  if (request.native_model || !request.shared_model ||
+      !request.shared_model->NativeDefinition()) {
+    return;
+  }
+  request.native_model = request.shared_model->NativeDefinition();
+  const auto& texture = request.shared_model->NativeTextureDefinition();
+  if (!request.native_texture && !request.native_texture_lender &&
+      texture != request.native_model) {
+    request.native_texture = texture;
+  }
+}
+
+bool HasCurrentNativeActorResource(const ActorAssetHost& host,
+                                   const ActorAssetRequest& request) {
+  return request.shared_model &&
+         host.IsCurrentNativeActorResource(request.shared_model) &&
+         request.shared_model->NativeDefinition() == request.native_model &&
+         request.shared_model->NativeTextureDefinition() ==
+             NativeActorTextureDefinition(request);
+}
+
 bool ValidateNativeTextureLender(ActorAssetHost& host,
                                  ActorAssetRequest& request) {
   const auto& model = *request.native_model;
   auto& lender = request.native_texture_lender;
   if (model.shp.texture) {
-    if (!lender && !request.native_texture) return true;
+    if (!lender && (!request.native_texture ||
+                    HasCurrentNativeActorResource(host, request))) {
+      return true;
+    }
     host.Refuse("native actor with own texture names a lender",
                 request.target_slot);
     return false;
@@ -2194,6 +2206,25 @@ int ParseActorModelFile(ActorAssetHost& host, ActorAssetLoadState& state,
 }
 }  // namespace
 
+std::optional<DiscFileExtent> ResolveActorModelSource(
+    ActorAssetHost& host, ActorAssetRequest& request) {
+  auto sectors = host.FileTableEntry(
+      AssetFileTable::kShpSectors, static_cast<std::size_t>(request.model_id));
+  if (sectors && *sectors == 0) {
+    request.model_id = 0;
+    sectors = host.FileTableEntry(AssetFileTable::kShpSectors, 0);
+  }
+  const auto offset = host.FileTableEntry(
+      AssetFileTable::kShpOffsets, static_cast<std::size_t>(request.model_id));
+  if (!sectors || !offset) {
+    host.Refuse("actor model file table", request.model_id);
+    return std::nullopt;
+  }
+  return DiscFileExtent{
+      .sector = static_cast<std::int32_t>(*offset) + kShpFirstSector,
+      .bytes = static_cast<std::int32_t>(*sectors << kSectorShift)};
+}
+
 const std::shared_ptr<const ShpModelDocument>& NativeActorTextureDefinition(
     const ActorAssetRequest& request) {
   if (request.native_texture) return request.native_texture;
@@ -2207,9 +2238,7 @@ int FindSharedActorModel(const ActorAssetHost& host,
                          ActorAssetRequest& request) {
   if (request.native_model) {
     const auto& texture = NativeActorTextureDefinition(request);
-    if (!request.shared_model ||
-        request.shared_model->NativeDefinition() != request.native_model ||
-        request.shared_model->NativeTextureDefinition() != texture) {
+    if (!HasCurrentNativeActorResource(host, request)) {
       request.shared_model =
           host.FindNativeActorResource(request.native_model, texture);
     }
@@ -2229,6 +2258,7 @@ int FindSharedActorModel(const ActorAssetHost& host,
 // decomp: BATTLE.PRG loadShp (src/BATTLE/BATTLE.PRG/30DB0.c:932; was _loadShp)
 int UpdateActorModelLoad(ActorAssetHost& host, ActorAssetLoadState& state,
                          ActorAssetRequest& request) {
+  ResolveSharedNativeActorRequest(request);
   if ((request.native_texture_lender || request.native_texture) &&
       !request.native_model) {
     return RefuseActor(host, "texture lender requires a native body",
@@ -2328,6 +2358,7 @@ int ParseBoundActorModel(ActorAssetHost& host, ActorAssetLoadState& state,
 // _parseShp)
 int ParseActorModel(ActorAssetHost& host, ActorAssetLoadState& state,
                     ActorAssetRequest& request) {
+  ResolveSharedNativeActorRequest(request);
   const int target = TargetSlot(request);
   if ((request.native_texture_lender || request.native_texture) &&
       !request.native_model) {

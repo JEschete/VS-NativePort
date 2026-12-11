@@ -1281,9 +1281,9 @@ score::EnemyPreviewState QueueOriginalPreview() {
 // The model loader's phase once its file has loaded and its parse is pending.
 constexpr std::uint8_t kModelParsePending = 2;
 
-// Start a real converted read, without opening the store during the fixture's
-// separately injected ZUD read.
-int ReadQueuedConvertedModel(std::uint16_t model) {
+// Resolve the real native model without opening the store during the fixture's
+// separately injected compatibility ZUD read.
+int ResolveQueuedNativeModel(std::uint16_t model) {
   constexpr std::uint32_t kFirstShpSector = 95000;
   game_clear_live_tests::SavedGlobals<VS::Actors::animationEventLengths>
       saved_lengths;
@@ -1322,10 +1322,9 @@ void CheckFailedReadThenNext(ActorAssetTicket failed, ActorAssetTicket next) {
         ActorAssetOutcome::kLoaded);
 }
 
-// The companion's converted model loads at once (#203), so the update that
-// starts its read leaves the file held, the parse pending and no disc request.
-score::EnemyPreviewState StartCompanionRead() {
-  const auto before = QueuePreviewParts(true, true);
+score::EnemyPreviewState StartCompanionLoad() {
+  auto before = QueuePreviewParts(true, true);
+  before.tickets = score::LiveEnemyPreviewState().tickets;
   const auto model = static_cast<std::uint16_t>(
       VS::Content::legacyActorAssetRequests[1].model_id);
   REQUIRE(model < std::size(VS::Content::legacyShpDiscOffsets));
@@ -1334,10 +1333,13 @@ score::EnemyPreviewState StartCompanionRead() {
   }
   REQUIRE(VS::Content::UpdateLiveActorAssetQueue() == 1);
   REQUIRE(VS::Content::legacyActorAssetRequests[0].target_slot == 16);
-  REQUIRE(ReadQueuedConvertedModel(model) == 1);
+  REQUIRE(ResolveQueuedNativeModel(model) == 1);
   REQUIRE(VS::Content::legacyModelLoadPhase == kModelParsePending);
-  REQUIRE(VS::Content::legacyShpAllocated == 1);
-  REQUIRE(VS::Content::legacyShpDiscRequest == nullptr);
+  REQUIRE((VS::Content::legacyShpAllocated == 0 &&
+           VS::Content::legacyShpFileBuffer == nullptr &&
+           VS::Content::legacyShpDiscRequest == nullptr));
+  REQUIRE(VS::Content::LiveActorAssetCompletion(before.tickets[1]).outcome ==
+          ActorAssetOutcome::kPending);
   return before;
 }
 
@@ -1361,15 +1363,16 @@ std::span<std::byte> StartForeignModelLoad() {
   request.model_id = 20;
   request.destination = At(reinterpret_cast<std::uintptr_t>(foreign));
   REQUIRE(VS::Content::QueueLiveActorAsset(request) == 0);
-  REQUIRE(ReadQueuedConvertedModel(20) == 1);
+  REQUIRE(ResolveQueuedNativeModel(20) == 1);
   return {foreign, sizeof(VS::Actors::ActorRecord)};
 }
 
-void CheckForeignModelLoad(const void* file) {
+void CheckForeignModelLoad(const void* record) {
   CHECK(VS::Content::legacyModelLoadPhase == kModelParsePending);
-  CHECK(VS::Content::legacyShpFileBuffer == file);
+  CHECK(VS::Content::legacyShpFileBuffer == nullptr);
   CHECK(VS::Content::FindLiveFreeActorAssetRequest() == 1);
-  CHECK(VS::Core::Memory::LivePayloadCapacity(file).has_value());
+  CHECK(VS::Content::legacyActorAssetRequests[0].destination == record);
+  CHECK(VS::Core::Memory::LivePayloadCapacity(record).has_value());
 }
 
 const void* BeginPreviewParser() {
@@ -1596,29 +1599,28 @@ TEST_CASE("Preview cleanup preserves a foreign pending model load",
           "[encyclopedia-preview][gazette-preview-lifecycle]") {
   PreviewLifecycleFixture fixture;
   const auto foreign = StartForeignModelLoad();
-  const auto* file = VS::Content::legacyShpFileBuffer;
   const auto before = QueuePreviewParts(false);
   REQUIRE(score::CleanupLiveEnemyPreviewOwnedState());
   CheckColdPreviewRelease(before);
-  CheckForeignModelLoad(file);
+  CheckForeignModelLoad(foreign.data());
   // The foreign request is unowned, so nothing cancels it but a reset; the
   // fixture restores the loader state it leaves.
   VS::Content::ClearLiveActorAssetQueue();
   VS::Core::Memory::FreeLiveFromLowEnd(foreign.data());
 }
 
-TEST_CASE("Preview cleanup frees the companion's pending model file",
+TEST_CASE("Preview cleanup cancels the companion's pending native model",
           "[encyclopedia-preview][gazette-preview-lifecycle]") {
   PreviewLifecycleFixture fixture;
-  const auto before = StartCompanionRead();
-  const auto* file = VS::Content::legacyShpFileBuffer;
+  const auto before = StartCompanionLoad();
   REQUIRE(score::CleanupLiveEnemyPreviewOwnedState());
   CheckColdPreviewRelease(before);
   CheckEmptyPreviewQueue();
-  CHECK_FALSE(VS::Core::Memory::LivePayloadCapacity(file).has_value());
   CHECK(VS::Content::legacyModelLoadPhase == 0);
   CHECK(VS::Content::legacyShpAllocated == 0);
   CHECK(VS::Actors::actorRecords[1] == nullptr);
+  CHECK(VS::Actors::actorRecords[16] == nullptr);
+  CHECK(LiveTicketsForgotten(before.tickets));
 }
 
 TEST_CASE("Preview cleanup releases partial and completed original model parts",
@@ -1828,8 +1830,7 @@ TEST_CASE("Preview cleanup preserves foreign actors queue order and tail",
 TEST_CASE("Preview cleanup of the companion's model leaves foreign reads",
           "[encyclopedia-preview][gazette-preview-lifecycle]") {
   PreviewLifecycleFixture fixture;
-  const auto before = StartCompanionRead();
-  const auto* file = VS::Content::legacyShpFileBuffer;
+  const auto before = StartCompanionLoad();
   const VS::Content::DiscFile location{1, 16};
   auto* foreign = VS::Content::AllocateLiveDiscRequest(&location);
   REQUIRE(foreign != nullptr);
@@ -1840,7 +1841,7 @@ TEST_CASE("Preview cleanup of the companion's model leaves foreign reads",
                   ? generation
                   : 0);
   CHECK(VS::Content::LiveDiscRequestGeneration(foreign) == generation);
-  CHECK_FALSE(VS::Core::Memory::LivePayloadCapacity(file).has_value());
   CHECK(VS::Content::legacyShpAllocated == 0);
+  CHECK(VS::Actors::actorRecords[16] == nullptr);
   VS::Content::ReleaseLiveDiscRequest(foreign);
 }

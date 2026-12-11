@@ -7,6 +7,8 @@
 #include <optional>
 #include <span>
 #include <stdexcept>
+#include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -30,6 +32,7 @@
 #include "Content/ActorArchetype.hpp"
 #include "Content/ActorAssetsLive.hpp"
 #include "Content/ConvertedModels.hpp"
+#include "Content/DataStore.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Render/Display.hpp"
 #include "Render/Frame.hpp"
@@ -665,9 +668,22 @@ class LiveBodyQueueWorld : public LiveBodyGeometryWorld {
         .native_texture_lender = std::move(lender),
         .native_texture = std::move(texture),
         .variant = variant};
+    return SubmitRequest(request);
+  }
+  VS::Content::ActorAssetTicket SubmitSequence(std::int8_t slot,
+                                               std::int16_t model,
+                                               std::uint8_t kind = 0) {
+    return SubmitRequest({.kind = static_cast<std::uint8_t>(
+                              VS::Content::ActorAssetKind::kSequenceLoad),
+                          .target_slot = slot,
+                          .model_id = model,
+                          .sub_kind = kind});
+  }
+  VS::Content::ActorAssetTicket SubmitRequest(
+      const VS::Content::ActorAssetRequest& request) {
     const auto ticket =
         VS::Content::SubmitLiveActorAsset(request, kOwner, &Memory);
-    if (!ticket) throw std::logic_error("native body request refused");
+    if (!ticket) throw std::logic_error("native body asset request refused");
     tickets_.push_back(*ticket);
     return *ticket;
   }
@@ -753,6 +769,55 @@ class LiveBodyQueueWorld : public LiveBodyGeometryWorld {
   VS::Core::Math::VECTOR saved_room_scale_ = VS::Actors::roomActorScale;
 };
 
+class LiveModelSourceWorld : public LiveBodyQueueWorld {
+ public:
+  explicit LiveModelSourceWorld(int slot = kFirstSlot)
+      : LiveBodyQueueWorld(slot) {
+    const auto opened = VS::Content::DataStore::OpenShared(R"(Native\data)");
+    if (!opened) throw std::runtime_error(opened.error());
+    VS::Content::legacyShpDiscOffsets.fill(0);
+    VS::Content::legacyShpSectorCounts.fill(0);
+    Source(0, "OBJ/00.SHP");
+    Source(6, "OBJ/06.SHP");
+    Source(13, "OBJ/0D.SHP");
+    Source(27, "OBJ/1B.SHP");
+  }
+  ~LiveModelSourceWorld() {
+    VS::Content::legacyShpDiscOffsets = saved_offsets_;
+    VS::Content::legacyShpSectorCounts = saved_sectors_;
+  }
+  LiveModelSourceWorld(const LiveModelSourceWorld&) = delete;
+  LiveModelSourceWorld& operator=(const LiveModelSourceWorld&) = delete;
+  LiveModelSourceWorld(LiveModelSourceWorld&&) = delete;
+  LiveModelSourceWorld& operator=(LiveModelSourceWorld&&) = delete;
+
+ private:
+  static void Source(std::size_t model, std::string_view path) {
+    const auto* store = VS::Content::DataStore::Get();
+    if (store == nullptr) throw std::logic_error("fixture needs a data store");
+    const auto* file = store->Find(path);
+    const auto* base = store->Find("OBJ/00.SHP");
+    if (file == nullptr || base == nullptr) {
+      throw std::logic_error("fixture SHP source is missing");
+    }
+    const auto offset = file->lba - base->lba;
+    const auto sectors = file->SectorCount();
+    if (!std::in_range<std::uint16_t>(offset) ||
+        !std::in_range<std::uint8_t>(sectors)) {
+      throw std::logic_error("fixture SHP source is outside the import table");
+    }
+    VS::Content::legacyShpDiscOffsets.at(model) =
+        static_cast<std::uint16_t>(offset);
+    VS::Content::legacyShpSectorCounts.at(model) =
+        static_cast<std::uint8_t>(sectors);
+  }
+  VS::Content::DataStore::ScopedOverride store_;
+  VS::Content::legacy_files::ShpOffsets saved_offsets_ =
+      VS::Content::legacyShpDiscOffsets;
+  VS::Content::legacy_files::ShpSectors saved_sectors_ =
+      VS::Content::legacyShpSectorCounts;
+};
+
 void CheckQueuedBodyDrawing(LiveBodyQueueWorld& world) {
   auto& actor = world.actors[0];
   CHECK(actor.pose.bone_keys[VS::Actors::kRootPoseKey].vx == 2);
@@ -766,6 +831,151 @@ void CheckQueuedBodyDrawing(LiveBodyQueueWorld& world) {
       std::ptrdiff_t{257} * 8);
 }
 }  // namespace
+
+TEST_CASE("Ordinary live SHP requests resolve native geometry without file IO",
+          "[native-body-queue][native-model-source]") {
+  const int model = GENERATE(0, 13, 27, 254);
+  LiveModelSourceWorld world;
+  const auto ticket = world.Submit({}, -1, static_cast<std::int16_t>(model));
+  VS::Content::UpdateLiveActorAssetQueue();
+  CHECK(VS::Actors::actorRecords[world.kFirstSlot] == nullptr);
+  CHECK_FALSE(VS::Content::LiveActorAssetFileReadPending());
+  world.Complete(ticket);
+  const auto resource = VS::Content::LiveActorModelResource(world.kFirstSlot);
+  if (!resource) FAIL("ordinary model load did not publish a resource");
+  CHECK(resource->NativeDefinition() != nullptr);
+  CHECK(resource->Geometry().empty());
+  CHECK(world.actors[0].instance.model == nullptr);
+  CHECK(world.actors[0].model_id == (model == 254 ? 0 : model));
+  CHECK_FALSE(VS::Content::LiveActorAssetFileReadPending());
+}
+
+TEST_CASE(
+    "Ordinary SHP resolution fails without fallback and remains retryable",
+    "[native-body-queue][native-model-source]") {
+  LiveModelSourceWorld world;
+  {
+    const VS::Content::DataStore::ScopedOverride missing_store;
+    const auto refused = world.Submit({}, -1, 13);
+    VS::Content::UpdateLiveActorAssetQueue();
+    CHECK(VS::Content::LiveActorAssetCompletion(refused).outcome ==
+          VS::Content::ActorAssetOutcome::kFailed);
+    CHECK(VS::Actors::actorRecords[world.kFirstSlot] == nullptr);
+    CHECK_FALSE(VS::Content::LiveActorAssetFileReadPending());
+  }
+  world.Complete(world.Submit({}, -1, 13));
+  CHECK(VS::Content::LiveNativeActorModelDefinition(world.kFirstSlot) !=
+        nullptr);
+}
+
+TEST_CASE("Ordinary SHP source mismatches refuse before binding records",
+          "[native-body-queue][native-model-source]") {
+  LiveModelSourceWorld world;
+  ++VS::Content::legacyShpDiscOffsets[13];
+  const auto ticket = world.Submit({}, -1, 13);
+  VS::Content::UpdateLiveActorAssetQueue();
+  CHECK(VS::Content::LiveActorAssetCompletion(ticket).outcome ==
+        VS::Content::ActorAssetOutcome::kFailed);
+  CHECK(VS::Actors::actorRecords[world.kFirstSlot] == nullptr);
+  CHECK_FALSE(VS::Content::LiveActorAssetFileReadPending());
+}
+
+TEST_CASE("Ordinary Ashley texture loads preserve the native body instance",
+          "[native-body-queue][native-model-source][native-texture-reload]") {
+  LiveModelSourceWorld world(0);
+  world.Complete(world.Submit({}, 0, 0));
+  auto* geometry = VS::Actors::LiveActorGeometry(world.actors[0]);
+  if (geometry == nullptr) FAIL("initial Ashley geometry is missing");
+  const auto body = VS::Content::LiveNativeActorModelDefinition(0);
+  world.Complete(world.Submit({}, 0, VS::Content::kAshleyTextureModelId));
+  CHECK(VS::Actors::LiveActorGeometry(world.actors[0]) == geometry);
+  CHECK(VS::Content::LiveNativeActorModelDefinition(0) == body);
+  CHECK_FALSE(VS::Content::LiveActorAssetFileReadPending());
+}
+
+TEST_CASE("Ordinary common banks load from the resident native body",
+          "[native-body-queue][native-model-source]") {
+  LiveModelSourceWorld world;
+  world.Complete(world.Submit({}, -1, 0));
+  const auto ticket = world.SubmitSequence(world.kFirstSlot, 0);
+  VS::Content::UpdateLiveActorAssetQueue();
+  CHECK(VS::Content::LiveActorAssetCompletion(ticket).outcome ==
+        VS::Content::ActorAssetOutcome::kPending);
+  CHECK_FALSE(VS::Content::LiveActorAssetFileReadPending());
+  CHECK_FALSE(
+      VS::Content::LiveActorSequenceResources(world.kFirstSlot).native_common);
+  VS::Content::UpdateLiveActorAssetQueue();
+  CHECK(VS::Content::LiveActorAssetCompletion(ticket).outcome ==
+        VS::Content::ActorAssetOutcome::kLoaded);
+  CHECK(
+      VS::Content::LiveActorSequenceResources(world.kFirstSlot).native_common);
+  CHECK(world.actors[0].common_sequence == nullptr);
+}
+
+TEST_CASE("Ordinary native battle banks preserve Ashley material follow-up",
+          "[native-body-queue][native-model-source]") {
+  LiveModelSourceWorld world(0);
+  world.Complete(world.Submit({}, 0, 0));
+  const auto ticket = world.SubmitSequence(0, 9);
+  VS::Content::UpdateLiveActorAssetQueue();
+  CHECK(VS::Content::LiveActorAssetCompletion(ticket).outcome ==
+        VS::Content::ActorAssetOutcome::kPending);
+  CHECK_FALSE(VS::Content::LiveActorAssetFileReadPending());
+  VS::Content::UpdateLiveActorAssetQueue();
+  CHECK(VS::Content::LiveActorAssetCompletion(ticket).outcome ==
+        VS::Content::ActorAssetOutcome::kLoaded);
+  CHECK(VS::Content::LiveActorSequenceResources(0).native_battle);
+  CHECK(world.actors[0].sequence_model_id == 9);
+  CHECK(VS::Content::legacyActorAssetRequests[0].asset_kind ==
+        static_cast<std::uint8_t>(VS::Content::ActorAssetKind::kSequenceLoad));
+  CHECK(VS::Content::legacyActorAssetRequests[0].sub_kind == 3);
+  CHECK(VS::Content::legacyActorAssetRequests[0].material == 9);
+}
+
+TEST_CASE("Native body special slots retain banks when an absent slot refuses",
+          "[native-body-queue][native-model-source]") {
+  LiveBodyQueueWorld world;
+  auto body = LiveBodyQueueWorld::AnimatedModel();
+  if (!body->embedded_sequence) FAIL("fixture needs an animation bank");
+  body->sequence_bank_ids.special[2] = "animation.special";
+  body->sequences.push_back(
+      {.id = "animation.special",
+       .animation = {.source = {},
+                     .source_sha256 = {},
+                     .file = {.bones = 2, .bank = *body->embedded_sequence}}});
+  world.Complete(world.Submit(body));
+  world.Complete(world.SubmitSequence(world.kFirstSlot, 3, 5));
+  const auto* animation = VS::Actors::LiveNativeAnimation(world.actors[0]);
+  if (animation == nullptr) FAIL("native animation instance is missing");
+  const auto bank =
+      static_cast<std::size_t>(VS::Content::ActorSequenceKind::kSpecial);
+  CHECK(animation->banks[bank].get() ==
+        &body->sequences[0].animation.file.bank);
+  const auto missing = world.SubmitSequence(world.kFirstSlot, 1, 5);
+  VS::Content::UpdateLiveActorAssetQueue();
+  CHECK(VS::Content::LiveActorAssetCompletion(missing).outcome ==
+        VS::Content::ActorAssetOutcome::kFailed);
+  CHECK(animation->banks[bank].get() ==
+        &body->sequences[0].animation.file.bank);
+  CHECK_FALSE(VS::Content::LiveActorAssetFileReadPending());
+}
+
+TEST_CASE("Native body bank selection preserves empty and invalid slot policy",
+          "[native-body-queue][native-model-source]") {
+  const auto [kind, slot, expected] =
+      GENERATE(std::tuple{0, 0, VS::Content::ActorAssetOutcome::kLoaded},
+               std::tuple{5, 0, VS::Content::ActorAssetOutcome::kLoaded},
+               std::tuple{0, 12, VS::Content::ActorAssetOutcome::kFailed},
+               std::tuple{5, 5, VS::Content::ActorAssetOutcome::kFailed});
+  LiveBodyQueueWorld world;
+  world.Complete(world.Submit(LiveBodyQueueWorld::Model()));
+  const auto ticket =
+      world.SubmitSequence(world.kFirstSlot, static_cast<std::int16_t>(slot),
+                           static_cast<std::uint8_t>(kind));
+  VS::Content::UpdateLiveActorAssetQueue();
+  CHECK(VS::Content::LiveActorAssetCompletion(ticket).outcome == expected);
+  CHECK_FALSE(VS::Content::LiveActorAssetFileReadPending());
+}
 
 TEST_CASE("Native body queues publish geometry layout and tagged joints",
           "[native-body-queue]") {
@@ -807,6 +1017,50 @@ TEST_CASE("Native body queue resources share leases but not mutable geometry",
   CHECK(Render::legacyActorTextureSlots[texture].reference_count == 2);
   REQUIRE(VS::Content::ReleaseLiveActorModel(world.kFirstSlot + 1, false) == 0);
   CHECK(Render::legacyActorTextureSlots[texture].reference_count == 0);
+}
+
+TEST_CASE("Shared native body resources clone without a legacy parse source",
+          "[native-body-queue][native-model-source][menu-actor-preview]") {
+  LiveBodyQueueWorld world;
+  world.Complete(world.Submit(LiveBodyQueueWorld::Model()));
+  const auto resource = VS::Content::LiveActorModelResource(world.kFirstSlot);
+  const auto clone =
+      world.SubmitRequest({.kind = static_cast<std::uint8_t>(
+                               VS::Content::ActorAssetKind::kActorModelParse),
+                           .target_slot = world.kFirstSlot + 1,
+                           .model_id = 14,
+                           .shared_model = resource,
+                           .sub_kind = 0xFF});
+  world.Complete(clone);
+  CHECK(VS::Content::LiveActorModelResource(world.kFirstSlot + 1) == resource);
+  CHECK(world.actors[1].model_id == 14);
+  CHECK(world.State().resource == world.State(1).resource);
+  world.State().vertices[0].x += 1;
+  CHECK(world.State().vertices[0].x != world.State(1).vertices[0].x);
+  CHECK_FALSE(VS::Content::LiveActorAssetFileReadPending());
+}
+
+TEST_CASE("Shared Ashley clones retain a texture-only reload snapshot",
+          "[native-body-queue][native-model-source][menu-actor-preview]") {
+  LiveBodyQueueWorld world(0);
+  const auto body = LiveBodyQueueWorld::Model();
+  const auto texture = LiveBodyQueueWorld::ReloadTexture();
+  world.Complete(world.Submit(body, 0, 0));
+  world.Complete(world.Submit(texture, 0, VS::Content::kAshleyTextureModelId));
+  const auto resource = VS::Content::LiveActorModelResource(0);
+  world.Complete(
+      world.SubmitRequest({.kind = static_cast<std::uint8_t>(
+                               VS::Content::ActorAssetKind::kActorModelParse),
+                           .target_slot = world.kFirstSlot + 1,
+                           .model_id = 0,
+                           .shared_model = resource,
+                           .sub_kind = 0xFF}));
+  const auto clone = VS::Content::LiveActorModelResource(world.kFirstSlot + 1);
+  if (!clone) FAIL("native clone resource is missing");
+  CHECK(clone == resource);
+  CHECK(clone->NativeDefinition() == body);
+  CHECK(clone->NativeTextureDefinition() == texture);
+  CHECK(world.actors[1].texture_slot == world.actors[0].texture_slot);
 }
 
 TEST_CASE("Native actor textures reserve an entirely free slot run",
@@ -1989,11 +2243,12 @@ TEST_CASE(
     ++count;
   }
   REQUIRE(count > 0);
-  CHECK(count == std::ranges::count_if(store->Entries(), [](const auto& entry) {
-          return entry.form == "raw" &&
-                 (entry.path.ends_with(".SHP") ||
-                  entry.path.ends_with(".WEP") || entry.path.ends_with(".ZUD"));
-        }));
+  CHECK(std::cmp_equal(
+      count, std::ranges::count_if(store->Entries(), [](const auto& entry) {
+        return entry.form == "raw" &&
+               (entry.path.ends_with(".SHP") || entry.path.ends_with(".WEP") ||
+                entry.path.ends_with(".ZUD"));
+      })));
 }
 
 namespace {

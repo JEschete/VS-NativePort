@@ -52,6 +52,7 @@
 #include "Content/CdDrive.hpp"
 #include "Content/CdDriveLive.hpp"
 #include "Content/ConversionManifest.hpp"
+#include "Content/ConvertedImages.hpp"
 #include "Content/ConvertedModels.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/DiscQueue.hpp"
@@ -1098,6 +1099,99 @@ bool ResolveNativeWeaponRequest(ActorAssetRequest& request) {
   return true;
 }
 
+bool ResolveNativeActorRequest(ActorAssetHost& host,
+                               ActorAssetRequest& request) {
+  if (request.kind !=
+          static_cast<std::uint8_t>(ActorAssetKind::kActorModelLoad) ||
+      request.native_model || request.shared_model || request.native_texture ||
+      request.native_texture_lender || request.model_id == kModellessActorId) {
+    return true;
+  }
+  const auto file = ResolveActorModelSource(host, request);
+  if (!file) return false;
+  const auto* store = DataStore::Get();
+  if (store == nullptr) {
+    host.Refuse("native actor request without data store", request.model_id);
+    return false;
+  }
+  const auto source = FindConvertedSource(
+      *store, {.lba = static_cast<std::uint32_t>(file->sector),
+               .rounded_size = static_cast<std::uint64_t>(file->bytes),
+               .extension = ".SHP",
+               .converter = kShpModelConverterName});
+  if (!source) {
+    Core::LogError("content", "actor {}: {}", request.model_id, source.error());
+    return false;
+  }
+  auto definition =
+      LoadCharacterModelDefinition(*store, source->conversion->id);
+  if (!definition) {
+    Core::LogError("content", "actor {}: {}", source->conversion->id,
+                   definition.error());
+    return false;
+  }
+  auto texture = LoadCharacterTextureDefinition(*store, **definition);
+  if (!texture) {
+    Core::LogError("content", "actor {}: {}", source->conversion->id,
+                   texture.error());
+    return false;
+  }
+  request.native_model = *std::move(definition);
+  request.native_texture = *std::move(texture);
+  request.data = AssetAddress::kNone;
+  return true;
+}
+
+bool ResolveNativeBodySequenceRequest(ActorAssetHost& host,
+                                      ActorAssetRequest& request) {
+  constexpr std::uint8_t kBattleSequence = 0;
+  constexpr std::uint8_t kSpecialSequence = 5;
+  constexpr std::uint16_t kMaterialModelActorId = 2;
+  if (request.kind !=
+          static_cast<std::uint8_t>(ActorAssetKind::kSequenceLoad) ||
+      request.native_sequence || request.shared_sequence ||
+      (request.sub_kind != kBattleSequence &&
+       request.sub_kind != kSpecialSequence)) {
+    return true;
+  }
+  const auto body = LiveNativeActorModelDefinition(request.target_slot);
+  if (!body) return true;
+  const bool special = request.sub_kind == kSpecialSequence;
+  if (special && (request.model_id == 0 ||
+                  host.ActorSummary(request.target_slot).model_id ==
+                      kMaterialModelActorId)) {
+    return true;
+  }
+  const auto slots = special ? std::span(body->sequence_bank_ids.special)
+                             : std::span<const std::optional<std::string>>(
+                                   body->sequence_bank_ids.battle);
+  const int index = request.model_id - (special ? 1 : 0);
+  if (index < 0 || static_cast<std::size_t>(index) >= slots.size()) {
+    host.Refuse(special ? "special sequence" : "battle sequence", index);
+    return false;
+  }
+  const auto& id = slots[static_cast<std::size_t>(index)];
+  if (!id) {
+    if (special) {
+      host.Refuse("special sequence slot with no source bank",
+                  request.model_id);
+    }
+    return !special;
+  }
+  const auto bank =
+      std::ranges::find(body->sequences, *id, &ShpSequenceBankDocument::id);
+  if (bank == body->sequences.end()) {
+    Core::LogError("content", "actor {}: missing sequence bank {}", body->id,
+                   *id);
+    return false;
+  }
+  request.native_sequence =
+      std::shared_ptr<const SeqFile>(body, &bank->animation.file);
+  request.data = AssetAddress::kNone;
+  request.model_id = static_cast<std::int16_t>(index);
+  return true;
+}
+
 class LiveActorAssetHost final : public ActorAssetHost {
  public:
   LiveActorAssetHost() = default;
@@ -1202,7 +1296,9 @@ class LiveActorAssetHost final : public ActorAssetHost {
                             : 0};
       requestStates[0].loader_state_initialized = true;
     }
-    int result = ResolveNativeWeaponRequest(request)
+    int result = ResolveNativeWeaponRequest(request) &&
+                         ResolveNativeActorRequest(*this, request) &&
+                         ResolveNativeBodySequenceRequest(*this, request)
                      ? RunLoader(*this, state, request, kind)
                      : kAssetRefused;
     if (result == kAssetDone && !RetainLoadedResource(request)) {

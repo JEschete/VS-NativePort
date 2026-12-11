@@ -76,14 +76,14 @@ converter `shp-gltf` version 5 (`Extract/ShpModelConversion.hpp`, `Content/ShpMo
   upgrades version 4 SHP outputs and version 4 `zud-json` body models to version 5. SHP migration wraps each owned
   SEQ animation with its stable ID and derives the battle/special slot references from `files.tsv` and the retained
   layout LBAs. Each entry and payload header must read back as the same values.
-- `Content::LoadConvertedModel` (`Content/ConvertedModels.hpp`) serves the
-  `kActorModel` read in `ActorAssetsLive::BeginFileRead` without reading SHP
-  from disc. It matches LBA and rounded size, rebuilds bytes from model files,
-  and reports invalid edits with file/member. `RequireConversions` requires
-  the `shp-gltf` batch. Loads complete on the requesting update; larger-than-
-  original edits are refused.
-- [Typed room assembly](MODEL_GEOMETRY.md#native-room-assembly) loads bodies,
-  equipment and banks without a ZUD reconstruction. Other SHP paths remain open.
+- [Ordinary loads](MODEL_GEOMETRY.md#owned-live-actor-geometry) use native bodies,
+  textures and stable bank references; menu clones retain their current texture
+  snapshot. Neither path reconstructs SHP/SEQ bytes.
+- `Content::LoadConvertedModel` remains the explicit compatibility file reader.
+  It matches LBA and rounded size, reports invalid edits with file/member and
+  refuses larger-than-original reconstruction.
+- [Typed room assembly](MODEL_GEOMETRY.md#native-room-assembly) and encyclopedia
+  previews load bodies, equipment and banks without a ZUD reconstruction.
 - **Round-trip limits.** Tested geometry edits: move a vertex by moving every glTF corner that shares its
   `_VS_VERTEX` number. Positions round to whole units and must stay within -32768 to 32767 of the bone's origin on
   each axis. A corner moved alone is refused. UVs round to texels 0 to 255 each way; colours (coloured models only)

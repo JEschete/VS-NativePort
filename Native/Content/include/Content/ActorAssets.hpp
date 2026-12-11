@@ -761,6 +761,10 @@ int ReleaseWeaponModel(ActorAssetHost& host, int slot);
 void DiscardWeaponRecord(ActorAssetHost& host, int slot);
 
 // SHP files (30DB0.c:930-1432).
+// Resolves the compatibility table identity, including its zero-sector model-0
+// policy, without allocating or reading a file.
+std::optional<DiscFileExtent> ResolveActorModelSource(
+    ActorAssetHost& host, ActorAssetRequest& request);
 int FindSharedActorModel(const ActorAssetHost& host,
                          ActorAssetRequest& request);
 int UpdateActorModelLoad(ActorAssetHost& host, ActorAssetLoadState& state,
