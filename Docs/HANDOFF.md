@@ -3,7 +3,7 @@
 ## Current state
 
 Branch: `main`. Published baseline:
-`799f8b023703ba6df905e0e2b55ab58a0dcbf473`.
+`20f4e9d73f29533479e0e1b98d04d2339a3ea277`.
 The current checkpoint adopts typed production shared animation sets for
 [#206](https://github.com/JEschete/VS-NativePort/issues/206) and repairs their
 transactional lifecycle under
@@ -41,8 +41,7 @@ Ordinary actor/equipment/material adoption remains partial progress on
 
 ## Next steps
 
-Finish the current checkpoint's publication and exact-revision CI; close #603
-only after its evidence is posted. Continue #206's semantic set/actor/skeleton/
+Continue #206's semantic set/actor/skeleton/
 clip identities, readable authoring, native binding edits, bank switches and
 scene repeat entry, shared skeletal/facial inspection and exports, and
 standard-tool/editor interoperability. The prologue comparison is not complete

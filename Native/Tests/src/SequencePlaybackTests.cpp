@@ -318,6 +318,29 @@ TEST_CASE("Clearing a staged native shared set does not publish it",
   CHECK(VS::Actors::LiveNativeAnimation(world.actor) == nullptr);
 }
 
+TEST_CASE("Native shared sets reenter after cancellation and retirement",
+          "[native-shared-set][native-sequence-live][shared-set-lifecycle]") {
+  LiveNativeWorld world;
+  world.UseNativeBody();
+  VS::Actors::sharedSequenceBankIndex = 0;
+  const auto definition = LiveNativeSharedSet(1);
+  QueueNativeSharedSet(definition);
+  VS::Content::UpdateLiveActorAssetQueue();
+  REQUIRE(VS::Content::ClearLiveActorAssetQueue());
+  for (int entry = 0; entry < 2; ++entry) {
+    QueueNativeSharedSet(definition);
+    VS::Content::UpdateLiveActorAssetQueue();
+    VS::Content::UpdateLiveActorAssetQueue();
+    REQUIRE(VS::Actors::PlayLiveActorAnimation(LiveNativeWorld::kSlot, 220, 0,
+                                               0) == 0);
+    VS::Actors::AdvanceLiveSkeletalAnimation(world.actor, 0);
+    VS::Actors::AdvanceLiveSkeletalAnimation(world.actor, 0);
+    CHECK(world.actor.pose.bone_keys[kRootPoseKey].vx == 4);
+    REQUIRE(VS::Actors::UnloadLiveSharedSequence(1) == 0);
+    CHECK_FALSE(world.State().pose.bank);
+  }
+}
+
 namespace {
 void DisplaceSharedActor(LiveNativeWorld& world) {
   world.UseNativeBody();
