@@ -259,6 +259,7 @@ void ReportDraw(ModelDrawStatus status) {
     case ModelDrawStatus::kNoVertices:
     case ModelDrawStatus::kInvalidVertexIndex:
     case ModelDrawStatus::kBufferFull:
+    case ModelDrawStatus::kInvalidMaterial:
       return;
   }
 }
@@ -363,9 +364,11 @@ void DrawActorLive(PolygonKind kind, const VS::Actors::ActorRecord& geometry,
     const auto limit = PrimitiveLimit();
     if (!native->projected || limit == 0) return;
     LivePacketQueue queue(limit);
+    auto surface = WorkspaceSurface();
+    surface.texture_v = native->resource->texture_v;
     ReportDraw(DrawModelMesh(
         {native->resource->mesh, {native->screens, native->depths}},
-        TintOf(tint), WorkspaceSurface(), overrides, queue));
+        TintOf(tint), surface, overrides, queue));
     return;
   }
   DrawLive(kind, CountsOf(geometry.instance), ActorModelBytes(geometry),

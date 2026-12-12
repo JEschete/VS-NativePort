@@ -45,6 +45,7 @@
 #include "Render/PageSpace.hpp"
 #include "Render/PaletteAnimationLive.hpp"
 #include "Render/Render.hpp"
+#include "Render/TextureInstance.hpp"
 #include "Render/Textures.hpp"
 #include "TestSupport/LiveProjection.hpp"
 #include "TestSupport/ModelFixtures.hpp"
@@ -131,6 +132,41 @@ class FakeQueue final : public Render::ModelPacketQueue {
   std::vector<std::vector<std::uint32_t>> packets;
   std::vector<std::uint32_t> depths;
 };
+
+class NativePolygonQueue final : public Render::ModelPolygonQueue {
+ public:
+  bool Emit(const Render::DrawPolygon& polygon, std::uint32_t depth) override {
+    if (!accept) return false;
+    polygons.push_back(polygon);
+    depths.push_back(depth);
+    return true;
+  }
+
+  bool accept = true;
+  std::vector<Render::DrawPolygon> polygons;
+  std::vector<std::uint32_t> depths;
+};
+
+std::shared_ptr<const Render::TextureInstance> NativeModelTexture() {
+  auto image = std::make_shared<VS::Content::NativeImage>();
+  image->depth = VS::Content::ImageDepth::kIndexed8;
+  image->width = 32;
+  image->height = 16;
+  image->indices.resize(std::size_t{image->width} * image->height);
+  image->palettes.resize(4, std::vector<std::uint16_t>(256));
+  constexpr std::array<std::uint16_t, 5> kColors{0, 0x8000, 0x001F, 0x83E0,
+                                                 0x7C00};
+  constexpr std::array<std::uint8_t, 5> kIndices{0, 1, 2, 128, 255};
+  for (std::size_t i = 0; i < kIndices.size(); ++i) {
+    image->palettes[1][kIndices[i]] = kColors[i];
+    image->palettes[3][kIndices[i]] = kColors[(i + 1) % kColors.size()];
+  }
+  for (std::size_t i = 0; i < image->indices.size(); ++i) {
+    image->indices[i] = kIndices[i % kIndices.size()];
+  }
+  return std::make_shared<Render::TextureInstance>(
+      VS::test_support::Required(Render::TextureInstance::Create(image)));
+}
 
 class FlatGround final : public Render::ShadowGround {
  public:
@@ -2081,9 +2117,27 @@ TEST_CASE(
   const auto& first = world.State();
   const auto& second = world.State(1);
   CHECK((first.resource == second.resource) == (!edited && texture_v == 0));
-  CHECK(second.resource->mesh.parts.front().front().uvs.front() ==
-        (texture_v == 0 ? 0x0101 : 0xC101));
+  CHECK(second.resource->mesh.parts.front().front().uvs.front() == 0x0101);
   CHECK(second.vertices.front().x == (edited ? 25 : 10));
+}
+
+TEST_CASE("Live body atlas placement leaves native mesh UVs image-local",
+          "[model-geometry][native-actor-geometry-live][native-model-draw]") {
+  LiveBodyGeometryWorld world;
+  const auto definition = LiveBodyGeometryWorld::Definition();
+  auto& uv = definition->shp.parts.front().front().uvs[1];
+  uv = 0xFE01;
+  auto& actor = world.actors.front();
+  const std::uint8_t texture_v = GENERATE(0, 32, 192);
+  REQUIRE(VS::Actors::BindLiveActorGeometry(actor.instance.slot, definition,
+                                            texture_v));
+  REQUIRE(VS::Actors::BuildLiveActorModelPose(actor, world.camera));
+  REQUIRE(Render::ProjectLiveActorModel(actor, actor.bone_matrices));
+  Render::DrawLiveActorFlatPolygons(actor, {128, 128, 128, 0});
+  CHECK(world.State().resource->mesh.parts.front().front().uvs.front() ==
+        0xFE01);
+  CHECK((world.primitives[3] & 0xFFFF) ==
+        static_cast<std::uint16_t>(0xFE01U + (std::uint32_t{texture_v} << 8)));
 }
 
 TEST_CASE(
@@ -2142,7 +2196,7 @@ TEST_CASE(
 
 TEST_CASE(
     "Native polygon preflight rejects a late invalid face without packets",
-    "[render][model-geometry][native-model-rendering]") {
+    "[render][model-geometry][native-model-rendering][native-model-draw]") {
   auto mesh = CompileMesh(NativeTriangleModel(2));
   auto& invalid = mesh.parts.front().back();
   Render::ModelDrawStatus expected{};
@@ -2165,7 +2219,192 @@ TEST_CASE(
                               Render::kNeutralModelTint, {},
                               {.pulse_mask = 0x80}, queue) == expected);
   CHECK(queue.packets.empty());
+  NativePolygonQueue native;
+  CHECK(Render::DrawNativeModelMesh(
+            {mesh, {screens, depths}}, Render::kNeutralModelTint,
+            {.texture = {.texture = NativeModelTexture(), .palette_row = 1},
+             .pulsed_palette_row = 3},
+            {.pulse_mask = 0x80}, native) == expected);
+  CHECK(native.polygons.empty());
 }
+
+namespace {
+
+std::vector<std::uint16_t> ModelDrawPixels(const Render::PageSpace& pages) {
+  std::vector<std::uint16_t> pixels(std::size_t{64} * 64);
+  pages.Download({0, 0, 64, 64}, pixels.data());
+  return pixels;
+}
+
+void CompareNativeModelDrawing(const FakeQueue& packets,
+                               const NativePolygonQueue& native,
+                               const Render::NativeModelSurface& surface,
+                               std::uint8_t texture_v) {
+  CHECK(native.depths == packets.depths);
+  REQUIRE(native.polygons.size() == packets.packets.size());
+  REQUIRE_FALSE(native.polygons.empty());
+  Render::PageSpace reference;
+  Render::PageSpace actual;
+  for (auto* pages : {&reference, &actual}) {
+    pages->Fill({0, 0, 64, 64}, 0x30, 0x60, 0x90);
+    pages->SetDither(true);
+  }
+  const auto unchanged = ModelDrawPixels(actual);
+  const auto& image = surface.texture.texture->Image();
+  const auto words = VS::Content::PackedWords(image);
+  reference.Upload({640, 256 + texture_v, 16, 16}, words.data());
+  reference.Upload({768, 2, 256, 1}, image.palettes[1].data());
+  reference.Upload({768, 20, 256, 1}, image.palettes[3].data());
+  for (std::size_t i = 0; i < packets.packets.size(); ++i) {
+    const auto command = std::span(packets.packets[i]).subspan(1);
+    REQUIRE(reference.Execute(command) == command.size());
+    REQUIRE(actual.Draw(native.polygons[i]));
+  }
+  CHECK(
+      std::ranges::equal(ModelDrawPixels(actual), ModelDrawPixels(reference)));
+  CHECK_FALSE(std::ranges::equal(ModelDrawPixels(actual), unchanged));
+}
+
+Render::ModelMesh StyledNativeMesh(bool colored, bool quad,
+                                   std::uint32_t flags) {
+  auto mesh = CompileMesh(NativeTriangleModel());
+  mesh.colored = colored;
+  auto face = mesh.parts.front().front();
+  mesh.parts.front().clear();
+  face.flags = flags;
+  face.colors = {0x102030, 0x405060, 0x708090, 0xA0B0C0};
+  if (quad) {
+    mesh.vertices.push_back({50, 50, 100});
+    mesh.groups.front().end = 4;
+    face.corners = 4;
+    face.vertices.back() = 3;
+    face.uvs.back() = 0x404;
+  }
+  mesh.parts.back().push_back(face);
+  mesh.limb_ranges.back().front() = 1;
+  return mesh;
+}
+
+}  // namespace
+
+TEST_CASE("Owned model materials preserve styles splitting depth and raster",
+          "[render][model-geometry][native-model-draw]") {
+  const bool colored = GENERATE(false, true);
+  const bool quad = GENERATE(false, true);
+  const std::uint32_t flags = GENERATE(0U, 1U, 3U, 0x71U);
+  const std::uint32_t appearance = GENERATE(0U, 1U, 7U);
+  const std::uint32_t pulse = GENERATE(0U, 0x80U);
+  const std::uint8_t texture_v = GENERATE(0, 192);
+  const auto blend =
+      GENERATE(Render::BlendMode::kAverage, Render::BlendMode::kAdd);
+  CAPTURE(colored, quad, flags, appearance, pulse, texture_v, blend);
+  const auto mesh = StyledNativeMesh(colored, quad, flags);
+  const std::array screens{Pack(10, 10), Pack(50, 10), Pack(10, 50),
+                           Pack(50, 50)};
+  const std::array depths{100, 100, 100, 110};
+  const Render::ModelOverrides overrides{.pulse_mask = pulse,
+                                         .appearance_state = appearance};
+  const Render::NativeModelSurface surface{
+      .texture = {.texture = NativeModelTexture(),
+                  .palette_row = 1,
+                  .blend = blend},
+      .pulsed_palette_row = 3};
+  FakeQueue reference;
+  NativePolygonQueue native;
+  REQUIRE(Render::DrawModelMesh(
+              {mesh, {screens, depths}}, 0x908070,
+              {.palette = 0xB0,
+               .texture_page = 0x9A | (static_cast<std::uint32_t>(blend) << 5),
+               .texture_v = texture_v},
+              overrides, reference) == Render::ModelDrawStatus::kDrawn);
+  REQUIRE(Render::DrawNativeModelMesh({mesh, {screens, depths}}, 0x908070,
+                                      surface, overrides, native) ==
+          Render::ModelDrawStatus::kDrawn);
+  CompareNativeModelDrawing(reference, native, surface, texture_v);
+}
+
+TEST_CASE("Owned model material failures publish no polygons",
+          "[render][model-geometry][native-model-draw]") {
+  const auto mesh = CompileMesh(NativeTriangleModel());
+  const std::array screens{Pack(10, 10), Pack(50, 10), Pack(10, 50)};
+  const std::array depths{100, 100, 100};
+  Render::NativeModelSurface surface{
+      .texture = {.texture = NativeModelTexture(), .palette_row = 1},
+      .pulsed_palette_row = 3};
+  SECTION("missing owner") { surface.texture.texture.reset(); }
+  SECTION("missing base palette") { surface.texture.palette_row = 4; }
+  SECTION("missing pulse palette") { surface.pulsed_palette_row = 4; }
+  NativePolygonQueue queue;
+  CHECK(Render::DrawNativeModelMesh({mesh, {screens, depths}},
+                                    Render::kNeutralModelTint, surface,
+                                    {.pulse_mask = 0x80}, queue) ==
+        Render::ModelDrawStatus::kInvalidMaterial);
+  CHECK(queue.polygons.empty());
+}
+
+TEST_CASE("Owned model submission preserves culling and queue refusal",
+          "[render][model-geometry][native-model-draw]") {
+  auto mesh = CompileMesh(NativeTriangleModel());
+  std::array screens{Pack(10, 10), Pack(50, 10), Pack(10, 50)};
+  std::array depths{100, 100, 100};
+  NativePolygonQueue queue;
+  auto expected = Render::ModelDrawStatus::kDrawn;
+  SECTION("backface") { std::swap(screens[1], screens[2]); }
+  SECTION("outside viewport") { screens.fill(Pack(320, 240)); }
+  SECTION("near depth") { depths.fill(0); }
+  SECTION("far depth") { depths.fill(65535); }
+  SECTION("full queue") {
+    queue.accept = false;
+    expected = Render::ModelDrawStatus::kBufferFull;
+  }
+  CHECK(Render::DrawNativeModelMesh(
+            {mesh, {screens, depths}}, Render::kNeutralModelTint,
+            {.texture = {.texture = NativeModelTexture()}}, {},
+            queue) == expected);
+  CHECK(queue.polygons.empty());
+}
+
+TEST_CASE("Owned model pulse selection leaves unowned tail faces unchanged",
+          "[render][model-geometry][native-model-draw]") {
+  auto mesh = CompileMesh(NativeTriangleModel(3));
+  mesh.limb_ranges.front()[0] = 1;
+  mesh.limb_ranges.front()[1] = 1;
+  std::vector<std::int32_t> screens(mesh.vertices.size());
+  std::vector<std::int32_t> depths(mesh.vertices.size());
+  FakeTransformer transformer;
+  REQUIRE(Render::ProjectModelMesh(mesh, 2, transformer, screens, depths)
+              .has_value());
+  NativePolygonQueue queue;
+  REQUIRE(Render::DrawNativeModelMesh(
+              {mesh, {screens, depths}}, Render::kNeutralModelTint,
+              {.texture = {.texture = NativeModelTexture(), .palette_row = 1},
+               .pulsed_palette_row = 3},
+              {.pulse_mask = 0x40}, queue) == Render::ModelDrawStatus::kDrawn);
+  std::vector<std::uint32_t> rows;
+  for (const auto& polygon : queue.polygons) {
+    if (!polygon.material.native_texture) FAIL("owned material is missing");
+    rows.push_back(polygon.material.native_texture->palette_row);
+  }
+  CHECK(rows == std::vector<std::uint32_t>{1, 3, 1});
+}
+
+namespace {
+
+void CheckNativeAdaptiveMesh(const Render::ModelMesh& mesh,
+                             Render::ModelProjectionView projection,
+                             const FakeQueue& reference, int far_depth) {
+  NativePolygonQueue queue;
+  REQUIRE(Render::DrawNativeModelMesh(
+              {mesh, projection}, Render::kNeutralModelTint,
+              {.texture = {.texture = NativeModelTexture()}}, {},
+              queue) == Render::ModelDrawStatus::kDrawn);
+  CHECK(queue.depths == reference.depths);
+  REQUIRE(queue.polygons.size() == 2);
+  CHECK(queue.polygons[0].corners[2].u == (far_depth > 100 ? 3 : 4));
+  CHECK(queue.polygons[1].corners[1].u == 4);
+}
+
+}  // namespace
 
 TEST_CASE("Typed Gouraud packets retain corner colours and UVs",
           "[render][model-geometry][native-model-rendering]") {
@@ -2191,8 +2430,9 @@ TEST_CASE("Typed Gouraud packets retain corner colours and UVs",
                               queue) == Render::ModelDrawStatus::kBufferFull);
 }
 
-TEST_CASE("Adaptive native quads retain wide vertex indices on both diagonals",
-          "[render][model-geometry][native-model-rendering]") {
+TEST_CASE(
+    "Adaptive native quads retain wide vertex indices on both diagonals",
+    "[render][model-geometry][native-model-rendering][native-model-draw]") {
   const auto far_depth = GENERATE(90, 110);
   auto model = NativeTriangleModel();
   model.vertices.resize(20001);
@@ -2219,6 +2459,7 @@ TEST_CASE("Adaptive native quads retain wide vertex indices on both diagonals",
   CHECK(queue.packets[0].at(7) == (far_depth > 100 ? 0x303 : 0x404));
   CHECK(queue.packets[1].at(4) == static_cast<std::uint32_t>(Pack(50, 50)));
   CHECK(queue.packets[1].at(5) == 0x404);
+  CheckNativeAdaptiveMesh(mesh, {screens, depths}, queue, far_depth);
 }
 
 TEST_CASE("Native mesh compilation rejects invalid limb ownership",

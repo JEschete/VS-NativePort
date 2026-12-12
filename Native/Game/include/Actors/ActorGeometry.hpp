@@ -18,6 +18,7 @@ struct ActorRecord;
 struct ActorGeometryResource {
   std::shared_ptr<const Content::ShpModelDocument> definition;
   Render::ModelMesh mesh;
+  // Packet-backend atlas placement; mesh UVs remain image-local.
   std::uint8_t texture_v = 0;
 };
 
@@ -33,8 +34,8 @@ struct ActorGeometryInstance {
       std::shared_ptr<const ActorGeometryResource> definition);
 };
 
-// Compiles geometry for an already assigned texture row; it takes no texture
-// lease and does not initialize an actor or replace its animations.
+// Compiles image-local geometry, retaining its compatibility texture row
+// separately. Takes no lease and does not initialize an actor or animations.
 [[nodiscard]]
 std::expected<std::shared_ptr<const ActorGeometryResource>, std::string>
 BuildActorGeometry(std::shared_ptr<const Content::ShpModelDocument> definition,

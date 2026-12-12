@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "Core/Math/ScalarMath.hpp"
+#include "Render/DrawPolygon.hpp"
 
 // SHP model projection, polygon packets and the actor ground shadow. Every
 // read of model data stays inside the byte span the caller supplies, every
@@ -171,10 +172,11 @@ struct ModelPolygonSource {
   ModelProjectionView projection;
 };
 
-// The workspace texture page and palette the packets use.
+// Compatibility texture page, palette and atlas placement for packet output.
 struct ModelSurface {
   std::uint32_t palette = 0;
   std::uint32_t texture_page = 0;
+  std::uint8_t texture_v = 0;
 };
 
 class ModelPacketQueue {
@@ -194,6 +196,7 @@ enum class ModelDrawStatus : std::uint8_t {
   kInvalidPolygon,
   kInvalidVertexIndex,
   kBufferFull,
+  kInvalidMaterial,
 };
 
 // The page flags an appearance state forces on every polygon (0 for none):
@@ -228,6 +231,26 @@ ModelDrawStatus DrawModelMesh(const ModelMeshSource& source, std::uint32_t tint,
                               const ModelSurface& surface,
                               const ModelOverrides& overrides,
                               ModelPacketQueue& queue);
+
+struct NativeModelSurface {
+  NativeTextureMaterial texture{};
+  std::uint32_t pulsed_palette_row = 0;
+};
+
+class ModelPolygonQueue {
+ public:
+  virtual ~ModelPolygonQueue() = default;
+  virtual bool Emit(const DrawPolygon& polygon, std::uint32_t depth) = 0;
+};
+
+// Mesh UVs address the owned image, without an atlas-placement offset.
+// Shares culling, depth, adaptive splitting and appearance policy with the
+// packet compatibility path. Invalid materials log the specific refusal.
+ModelDrawStatus DrawNativeModelMesh(const ModelMeshSource& source,
+                                    std::uint32_t tint,
+                                    const NativeModelSurface& surface,
+                                    const ModelOverrides& overrides,
+                                    ModelPolygonQueue& queue);
 
 // BATTLE.PRG func_800B516C (4B16C.s:1646): weapon packets with the pulsed
 // limb palettes and the owner's appearance material.

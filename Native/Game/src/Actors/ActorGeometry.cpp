@@ -58,17 +58,6 @@ BuildActorGeometry(std::shared_ptr<const Content::ShpModelDocument> definition,
   if (!mesh) {
     return std::unexpected(std::format("{}: {}", definition->id, mesh.error()));
   }
-  constexpr unsigned kByteMask = 255;
-  constexpr unsigned kUvByteBits = 8;
-  for (auto& part : mesh->parts) {
-    for (auto& polygon : part) {
-      for (std::size_t corner = 0; corner < polygon.corners; ++corner) {
-        auto& uv = polygon.uvs[corner];
-        const unsigned v = ((uv >> kUvByteBits) + texture_v) & kByteMask;
-        uv = static_cast<std::uint16_t>((uv & kByteMask) | (v << kUvByteBits));
-      }
-    }
-  }
   auto resource = std::make_shared<ActorGeometryResource>();
   resource->definition = std::move(definition);
   resource->mesh = *std::move(mesh);

@@ -25,11 +25,16 @@ output capacity before touching the workspace or transformer. Its capacity comes
 from the supplied spans, not the legacy 768-vertex scratchpad or byte group count.
 An optional instance-position span must match the immutable mesh's vertex count;
 it permits animation displacement without copying polygons or group metadata.
-`DrawModelMesh` preflights all referenced vertices and polygon topology before
-emitting packets, and validates limb ranges when a pulse selects them.
-It uses the same packet writer, culling, depth, palette and appearance rules as
-the legacy entry points. Adaptive quads split typed corner data, without packing
-temporary legacy triangles or narrowing their vertex indices.
+Model drawing preflights all referenced vertices and polygon topology, and
+validates limb ranges when a pulse selects them. Both output paths share culling,
+depth, limb selection and appearance policy. Adaptive quads split typed corner
+data without packing temporary triangles or narrowing vertex indices.
+`DrawModelMesh` retains the packet compatibility output.
+`DrawNativeModelMesh` submits owned-image polygons through `ModelPolygonQueue`,
+with explicit base/pulsed palette rows and image-local UVs; it does not serialize
+or decode packets. Invalid native materials log a specific refusal before
+submission. The remaining production texture/palette and deferred-update
+bindings are tracked by [#207](https://github.com/JEschete/VS-NativePort/issues/207).
 
 `Actors::PoseWeaponBones` writes into caller-owned transform spans instead of a
 four-bone array. It retains the attachment root even for an empty skeleton and
@@ -38,18 +43,18 @@ translation, fixed-point rotation and angle wrapping use the existing weapon
 math. The compatibility chain wrapper still supplies its original four-bone
 capacity; the owned weapon path below uses the caller-sized API.
 
-The existing byte entry points now decode into that shared typed polygon writer.
-This is the D21 renderer-boundary handoff, not complete production actor-resource
-adoption. Final GPU packets remain the existing rendering backend's contract;
-they are not source-model reconstruction.
+Existing byte entry points decode into the shared polygon policy and use its
+compatibility output. That output is not source-model reconstruction; it also
+does not establish complete owned-material adoption.
 
 ## Owned live actor geometry
 
 Game's `ActorGeometryResource` retains an immutable SHP document and compiled
 mesh. The existing exact-record asset binding owns each `ActorGeometryInstance`:
 independent displaced positions, bone pose-lock slots and projection arrays.
-Resource reuse compares the entire definition and assigned texture V origin;
-changed documents or row placement cannot reuse stale compiled geometry.
+Resource reuse compares the entire definition and assigned compatibility texture
+V origin. Mesh UVs stay image-local; only packet output adds the atlas placement,
+including its existing byte wrapping. Placement changes do not rewrite UVs.
 The pose capacity remains a deliberate current Game constraint.
 
 `BindLiveActorGeometry` installs this geometry component after validating the
@@ -112,8 +117,9 @@ Target-zero/model-six requests reload only the resident native texture.
 The replacement must match its dimensions, index depth, palette size and color
 layout. Unchanged definitions reuse their resource; changed textures reuse the
 slot only when the actor exclusively owns both the resource and texture leases.
-Otherwise the reload acquires a separate texture and updates the geometry's UV
-origin without replacing mutable vertices, pose locks, pose or animation banks.
+Otherwise the reload acquires a separate texture and updates the geometry's
+compatibility placement without replacing mutable vertices, pose locks, pose
+or animation banks.
 The body definition, template identity and layout remain intact; palette variant
 zero is restored. Old borrowers and retained snapshots keep their original
 pixels and leases. Failed commits release only new reservations, and staging
