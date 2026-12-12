@@ -27,6 +27,7 @@
 #include "Core/Math/MatrixLive.hpp"
 #include "Core/String/GameText.hpp"
 #include "Field/RoomRenderingLive.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Input/ControllerLiveState.hpp"
 #include "Menu/Framework/ActorPreviewLive.hpp"
 #include "Menu/Framework/Framework.hpp"
@@ -781,15 +782,13 @@ std::int32_t RunGazette(Framework::Context& framework, GazetteState& state,
                         GazetteRecordAnimation& animation, bool publish_state) {
   auto cursor = ReadCursor();
   LiveGazetteHost host(framework, state, cursor, animation, publish_state);
-  const GazetteInput input{
-      static_cast<std::uint32_t>(VS::Input::buttonsPressed),
-      static_cast<std::uint32_t>(VS::Input::buttonRepeat),
-      static_cast<std::uint32_t>(VS::Input::previousButtons),
-      static_cast<std::uint32_t>(VS::Input::releasedButtons),
-      VS::Input::stickPosBuf.l_stick_x,
-      VS::Input::stickPosBuf.l_stick_y,
-      VS::Input::stickPosBuf.r_stick_x,
-      VS::Input::stickPosBuf.r_stick_y};
+  const auto buttons = VS::Input::LiveButtons();
+  const auto sticks = VS::Input::LiveSticks();
+  // GazetteInput's left fields hold the legacy l fields: the physical right
+  // stick.
+  const GazetteInput input{buttons.pressed,  buttons.repeat, buttons.previous,
+                           buttons.released, sticks.right.x, sticks.right.y,
+                           sticks.left.x,    sticks.left.y};
   const auto result = UpdateGazette(state, cursor, input, host);
   host.Publish();
   return result.value_or(0);

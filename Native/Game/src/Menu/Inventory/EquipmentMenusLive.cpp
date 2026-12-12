@@ -16,7 +16,7 @@
 #include "Battle/Actor.hpp"
 #include "Core/Log.hpp"
 #include "Input/Actions.hpp"
-#include "Input/ControllerLiveState.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Items/EquipmentLive.hpp"
 #include "Items/InventoryLive.hpp"
 #include "Legacy/Psx.hpp"
@@ -335,7 +335,7 @@ class LiveEquipmentMenusHost final : public EquipmentMenusHost {
         Framework::LegacyRowTexts(text_.data(), kEquipmentTopRows), flags);
   }
   bool SquarePressed() override {
-    return (VS::Input::buttonsPressed & VS::Input::Square) != 0;
+    return (VS::Input::LiveButtons().pressed & VS::Input::Square) != 0;
   }
   void PlayInvalidSound() override { Menu::PlayInvalidSound(); }
   std::int32_t SelectedRow() override {

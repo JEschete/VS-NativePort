@@ -1127,3 +1127,35 @@ TEST_CASE("Live controller updates publish the legacy stick and port state",
   CHECK(VS::Input::controllerPorts[0].connected == 1);
   CHECK(VS::Input::controllerPorts[0].right_stick_x == 200);
 }
+
+TEST_CASE("Live buttons and sticks report the last update by physical side",
+          "[input-controller][input]") {
+  const LiveControllerGlobals saved;
+  PrepareLiveControllers();
+  FeedLivePad(kButtonCross);
+  CHECK(Input::UpdateLiveControllers() == 1);
+  const auto buttons = Input::LiveButtons();
+  CHECK(buttons.held == kButtonCross);
+  CHECK(buttons.pressed == kButtonCross);
+  CHECK(buttons.repeat == kButtonCross);
+  CHECK(buttons.previous == kButtonCross);
+  CHECK(buttons.released == 0U);
+  CHECK(buttons.held_ticks[6] == 1U);
+  const auto sticks = Input::LiveSticks();
+  CHECK(sticks.left == Input::AnalogStick{.x = 200, .y = 100});
+  CHECK(sticks.right == Input::AnalogStick{});
+}
+
+TEST_CASE("Live buttons report a release on the next update",
+          "[input-controller][input]") {
+  const LiveControllerGlobals saved;
+  PrepareLiveControllers();
+  FeedLivePad(kButtonCross);
+  CHECK(Input::UpdateLiveControllers() == 1);
+  FeedLivePad(0);
+  CHECK(Input::UpdateLiveControllers() == 1);
+  const auto buttons = Input::LiveButtons();
+  CHECK(buttons.held == 0U);
+  CHECK(buttons.released == kButtonCross);
+  CHECK(buttons.held_ticks[6] == 0U);
+}

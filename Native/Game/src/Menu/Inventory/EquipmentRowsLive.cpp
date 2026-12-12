@@ -26,7 +26,7 @@
 #include "Core/Log.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Core/Memory/WordCopyLive.hpp"
-#include "Input/ControllerLiveState.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Items/EquipmentLive.hpp"
 #include "Items/InventoryLive.hpp"
 #include "Items/ItemRecords.hpp"
@@ -388,9 +388,8 @@ void UpdateOwnedEquipmentChoices(Framework::Context& framework, int has_sfx) {
     return;
   }
   LiveRowsHost host(framework);
-  const EquipmentChoiceInput input{
-      VS::Input::buttonsPressed,
-      static_cast<std::uint32_t>(VS::Input::buttonRepeat)};
+  const auto buttons = VS::Input::LiveButtons();
+  const EquipmentChoiceInput input{buttons.pressed, buttons.repeat};
   if (!UpdateEquipmentChoices(*state, host, input, has_sfx)) {
     Refuse("a list step, cursor or scroll position outside the list");
     return;

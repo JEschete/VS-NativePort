@@ -6,6 +6,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -147,6 +148,11 @@ ImageFileReader SnapshotReader(std::shared_ptr<const Files> files) {
 
 }  // namespace
 
+struct RoomRecordsReader::Captured {
+  Core::Sha256Digest context{};
+  std::shared_ptr<const Files> files;
+};
+
 std::expected<Core::Sha256Digest, std::string> RoomRecordsReader::Capture() {
   auto inputs = RoomFilesOf(*store_);
   if (!inputs) return std::unexpected(inputs.error());
@@ -169,10 +175,37 @@ std::expected<Core::Sha256Digest, std::string> RoomRecordsReader::Capture() {
       return std::unexpected(status.error());
     }
   }
-  auto identity = Fingerprint(std::move(context_text), *files);
+  auto identity = Fingerprint(context_text, *files);
   if (!identity) return std::unexpected(identity.error());
+  auto context_digest =
+      Platform::Sha256Of(std::as_bytes(std::span(context_text)));
+  if (!context_digest) return std::unexpected(context_digest.error());
+  captured_ = std::make_shared<const Captured>(
+      Captured{.context = *context_digest, .files = files});
   files_ = SnapshotReader(std::move(files));
   return *identity;
+}
+
+std::optional<Core::Sha256Digest> RoomRecordsReader::CapturedContext() const {
+  if (!captured_) return std::nullopt;
+  return captured_->context;
+}
+
+std::expected<Core::Sha256Digest, std::string>
+RoomRecordsReader::CapturedRoomInputs(std::string_view room_id) const {
+  if (!captured_) return std::unexpected("room snapshot: not captured");
+  auto directory = RoomDirectoryOf(room_id);
+  if (!directory) return std::unexpected(directory.error());
+  // Captured loads read only files of the room's directory (ReadRoomJson).
+  const std::string prefix = *directory + "/";
+  const auto& files = *captured_->files;
+  Files room;
+  for (auto at =
+           std::ranges::lower_bound(files, prefix, {}, &CapturedFile::path);
+       at != files.end() && at->path.starts_with(prefix); ++at) {
+    room.push_back({.path = at->path, .bytes = {}, .digest = at->digest});
+  }
+  return Fingerprint(prefix, room);
 }
 
 }  // namespace VS::Content

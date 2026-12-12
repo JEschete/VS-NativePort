@@ -43,6 +43,7 @@
 #include "Content/TimFile.hpp"
 #include "Content/ZndFile.hpp"
 #include "Content/ZoneTables.hpp"
+#include "Core/Log.hpp"
 #include "Extract/ConversionManifestWriter.hpp"
 #include "Extract/ConverterBatch.hpp"
 #include "Extract/RoomConversion.hpp"
@@ -1003,6 +1004,63 @@ TEST_CASE("Failed zones do not replace a complete encounter cache",
   VS::test_support::WriteTestFile(root.Root(), "disc/MAP/ZONE002.ZND",
                                   original);
   CHECK(Required(VS::Game::ReadEncounterCatalog(true)) == first);
+}
+
+namespace {
+struct EncounterCatalogLog {
+  std::vector<std::string> messages;
+  VS::Core::LogObserver previous;
+
+  EncounterCatalogLog()
+      : previous(
+            VS::Core::SetLogObserver([this](const VS::Core::LogRecord& record) {
+              if (record.channel == "encounter.catalog") {
+                messages.emplace_back(record.message);
+              }
+            })) {}
+  EncounterCatalogLog(const EncounterCatalogLog&) = delete;
+  EncounterCatalogLog& operator=(const EncounterCatalogLog&) = delete;
+  EncounterCatalogLog(EncounterCatalogLog&&) = delete;
+  EncounterCatalogLog& operator=(EncounterCatalogLog&&) = delete;
+  ~EncounterCatalogLog() { VS::Core::SetLogObserver(std::move(previous)); }
+};
+}  // namespace
+
+TEST_CASE("Encounter catalogs reread only the zones an edit changes",
+          "[combat-lab][encounter-cache]") {
+  auto sources = TrapSources();
+  sources.push_back({.path = "MAP/ZONE002.ZND",
+                     .bytes = Required(content::EncodeZndFile({}))});
+  const ModelRoot root(sources);
+  ConvertAll(root);
+  content::DataStore::ScopedOverride restore;
+  OpenStore(root);
+  const auto first = Required(VS::Game::ReadEncounterCatalog(true));
+  REQUIRE(first.size() == 2);
+  SECTION("A room of the first zone") {
+    const std::string relative = std::string(kRoomDirectory) + "/room.json";
+    std::string edited = ReadTestFile(root.Root() / relative);
+    edited.at(0) = '?';
+    VS::test_support::WriteTestFile(root.Root(), relative, edited);
+  }
+  SECTION("The second zone's file") {
+    const auto path = root.Root() / "disc/MAP/ZONE002.ZND";
+    auto zone = Required(content::DecodeZndFile(ReadModel(path)));
+    zone.music_id = 9;
+    Write(root, "disc/MAP/ZONE002.ZND", Required(content::EncodeZndFile(zone)));
+  }
+  std::vector<VS::Game::EncounterZone> changed;
+  {
+    const EncounterCatalogLog log;
+    changed = Required(VS::Game::ReadEncounterCatalog(true));
+    CHECK(std::ranges::count(log.messages,
+                             "content cache rebuilt (1 of 2 zones reused)") ==
+          1);
+  }
+  CHECK(changed != first);
+  // A reused zone is the one a read without any cache gives.
+  fs::remove(root.Root() / ".cache/encounter-catalog.bin");
+  CHECK(Required(VS::Game::ReadEncounterCatalog(true)) == changed);
 }
 
 TEST_CASE("Encounter cache identity follows runtime secondary-body policy",

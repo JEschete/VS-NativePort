@@ -4,7 +4,7 @@
 #include <cstdlib>
 
 #include "Core/Diagnostics.hpp"
-#include "Input/ControllerLiveState.hpp"
+#include "Input/Actions.hpp"
 #include "Input/Pad.hpp"
 #include "Items/InventoryLive.hpp"
 #include "Items/ItemRecords.hpp"

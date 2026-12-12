@@ -10,7 +10,6 @@
 
 #include "Battle/Actor.hpp"
 #include "Core/Diagnostics.hpp"
-#include "Input/ControllerLiveState.hpp"
 #include "Items/InventoryLive.hpp"
 #include "Items/ItemRecords.hpp"
 #include "Items/ItemRecordsLive.hpp"
