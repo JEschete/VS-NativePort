@@ -114,6 +114,65 @@ TEST_CASE(
   CHECK_FALSE(trial.Result().contains("control_probe"));
 }
 
+namespace {
+SceneTrial InterruptedTrial(std::uint64_t tick) {
+  auto value = ExpectedScene();
+  value["interrupt_tick"] = tick;
+  return SceneTrial(VS::combat_lab::DecodeSceneExpectation(value));
+}
+}  // namespace
+
+TEST_CASE("Scene interruptions are positive ticks on room-return scenes",
+          "[scenes][playback][scene-interrupt]") {
+  auto value = ExpectedScene();
+  SECTION("valid") {
+    value["interrupt_tick"] = 3000;
+    const auto decoded = VS::combat_lab::DecodeSceneExpectation(value);
+    CHECK(decoded.interrupt_tick == 3000U);
+  }
+  SECTION("invalid") {
+    SECTION("zero") { value["interrupt_tick"] = 0; }
+    SECTION("negative") { value["interrupt_tick"] = -1; }
+    SECTION("boolean") { value["interrupt_tick"] = true; }
+    SECTION("terminal scene") {
+      value = ExpectedEnding();
+      value["interrupt_tick"] = 3000;
+    }
+    CHECK_THROWS_AS(VS::combat_lab::DecodeSceneExpectation(value),
+                    std::runtime_error);
+  }
+}
+
+TEST_CASE("Scheduled interruptions stop a started scene",
+          "[scenes][playback][scene-interrupt]") {
+  auto trial = InterruptedTrial(10);
+  PlayExpectedEvents(trial);
+  CHECK_FALSE(trial.Finished());
+  trial.Observe(ReadyState(), Event(81, 0), 10);
+  const auto result = trial.Result();
+  CHECK(result.at("status") == "interrupted");
+  CHECK(result.at("interrupted_tick") == 10);
+  CHECK(result.at("coverage") == "scene_playback_interruption");
+  CHECK(trial.Input(11) == 0);
+}
+
+TEST_CASE("Scheduled interruptions never pass a scene outside its playback",
+          "[scenes][playback][scene-interrupt]") {
+  SECTION("before the starting event") {
+    auto trial = InterruptedTrial(2);
+    trial.Observe(ReadyState(), Event(80, 3), 2);
+    CHECK(trial.Result().at("status") == "failed");
+  }
+  SECTION("after the scene completed") {
+    auto trial = InterruptedTrial(500);
+    PlayExpectedEvents(trial);
+    trial.Observe(ReadyState(), Event(81, 0), 4);
+    trial.Observe(ReadyState(), Event(81, 0), 124);
+    CHECK(trial.Result().at("status") == "failed");
+    CHECK(trial.Result().at("interrupted_tick").is_null());
+  }
+}
+
 TEST_CASE("Scene endings accept only an explicit terminal contract",
           "[scenes][playback][ending-goal]") {
   auto value = ExpectedEnding();

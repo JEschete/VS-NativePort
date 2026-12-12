@@ -2180,6 +2180,79 @@ TEST_CASE("Stable-ID model producers preserve the complete extracted corpus",
             }));
 }
 
+// Checks that each set entry the production reader returns has its skeleton
+// contract and the registered actor models it animates; returns how many it
+// binds.
+std::size_t CheckTypedSetBindings(const content::ConversionManifest& manifest,
+                                  const content::AnimationSetDocument& set) {
+  std::size_t bound = 0;
+  for (const content::EsqEntry& entry : set.file.entries) {
+    CAPTURE(entry.selector);
+    const auto skeleton = set.skeletons.find(entry.selector);
+    CHECK((skeleton != set.skeletons.end() &&
+           skeleton->second.size() == entry.animation.bones));
+    const auto models = set.actor_models.find(entry.selector);
+    if (models == set.actor_models.end() || models->second.empty()) {
+      FAIL_CHECK("entry animates no actor model");
+      continue;
+    }
+    for (const content::AnimationSetActorModel& model : models->second) {
+      CAPTURE(model.model_id);
+      CHECK(manifest.Find(model.model_id) != nullptr);
+      CHECK(content::FindAnimationSetEntry(set, model.legacy_model_id) ==
+            &entry);
+      ++bound;
+    }
+  }
+  CHECK(set.skeletons.size() == set.file.entries.size());
+  CHECK(set.actor_models.size() == set.file.entries.size());
+  return bound;
+}
+
+// Checks one converted set against its source file; returns how many actor
+// models it binds.
+std::size_t CheckTypedSetOutput(const content::DataStore& store,
+                                const content::ConversionOutput& output,
+                                std::span<const std::uint8_t> events) {
+  CAPTURE(output.id);
+  const auto* entry = store.Find(output.source);
+  if (entry == nullptr) FAIL("missing source entry");
+  const auto bytes = VS::test_support::Required(store.ReadAll(*entry));
+  const auto set = VS::test_support::Required(
+      content::LoadAnimationSetDefinition(store, output.id));
+  CHECK(set->source == output.source);
+  CHECK(set->file == VS::test_support::Required(content::DecodeEsqFile(
+                         std::as_bytes(std::span(bytes)), events)));
+  return CheckTypedSetBindings(*store.Conversions(), *set);
+}
+
+TEST_CASE("Typed shared sets preserve every extracted ESQ association",
+          "[content-models][esq][model-definitions][extract]") {
+  constexpr std::size_t kExtractedSets = 97;
+  const auto models = ExtractedModels();
+  if (!models) SKIP("Extracted Native/data is unavailable");
+  content::DataStore::ScopedOverride restore;
+  REQUIRE(content::DataStore::OpenShared(models->parent_path().parent_path())
+              .has_value());
+  const auto* store = content::DataStore::Get();
+  if (store == nullptr || store->Conversions() == nullptr) {
+    FAIL("missing set conversion manifest");
+  }
+  const auto events = VS::test_support::ExtractedEventLengths(*models);
+  std::size_t sets = 0;
+  std::size_t bound = 0;
+  for (const auto& output : store->Conversions()->outputs) {
+    if (output.converter != content::kEsqAnimationSetConverterName ||
+        !output.alias_of.empty()) {
+      continue;
+    }
+    bound += CheckTypedSetOutput(*store, output, events);
+    ++sets;
+  }
+  CHECK(sets == kExtractedSets);
+  CHECK(bound >= sets);
+}
+
 // --- ETM actor effect texture sheets.
 
 constexpr std::string_view kSheetPath = "OBJ/E001.ETM";

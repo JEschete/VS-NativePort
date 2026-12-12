@@ -770,6 +770,33 @@ TEST_CASE("Combat Lab sequences reject malformed or unfinished script inputs",
   }
 }
 
+TEST_CASE("Combat Lab scene interruptions must fall inside the frame budget",
+          "[combat][encounter][sequence][scene-interrupt]") {
+  TraceScope scope;
+  VS::Game::EncounterSetup setup;
+  setup.room_policy = VS::Game::EncounterRoomPolicy::kOriginalRoom;
+  scope.Write("room.json", VS::combat_lab::EncodeSetup(setup));
+  nlohmann::json scene{{"events", {0}},
+                       {"event_source", 1},
+                       {"return_zone", 0},
+                       {"return_room", 0},
+                       {"preconditions", "Production room entry"},
+                       {"interrupt_tick", 59}};
+  const auto write = [&] {
+    return scope.Write(
+        "interrupt.json",
+        {{"version", 1},
+         {"scripts",
+          {{{"scenario", "room.json"}, {"frames", 60}, {"scene", scene}}}}});
+  };
+  const auto scripts = VS::combat_lab::ReadScriptSequence(write());
+  REQUIRE(scripts.size() == 1);
+  const auto& expectation = scripts[0].scene;
+  CHECK((expectation.has_value() && expectation->interrupt_tick == 59U));
+  scene["interrupt_tick"] = 60;
+  CHECK_THROWS(VS::combat_lab::ReadScriptSequence(write()));
+}
+
 TEST_CASE(
     "Combat Lab sequence traces separate scripts and preserve error counts",
     "[combat][encounter][sequence][trace]") {

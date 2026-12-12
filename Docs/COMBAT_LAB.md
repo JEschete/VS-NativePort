@@ -1,9 +1,9 @@
 # Standalone Combat Lab
 
 `VS.CombatLab.exe` is a live, native-window encounter tool. It links the production Engine, Content and Game libraries,
-so encounters run through the production gameplay code. It does not launch `VS.Desktop`, enter the title or prologue,
-or add an option to the game menu. The optional production encounter hooks it uses are inactive in normal game
-sessions. Removing the host project (`Native/Tools/CombatLab`) does not remove any gameplay implementation.
+so encounters run through production gameplay code. It does not launch `VS.Desktop`, enter the title or prologue, or
+add a game-menu option. Its production encounter hooks are inactive in normal sessions, and removing the host
+project (`Native/Tools/CombatLab`) removes no gameplay code.
 
 The Lab is part of [#16](https://github.com/JEschete/VS-NativePort/issues/16). It is not completion of that issue, M8
 or the ordered gameplay work in [#4](https://github.com/JEschete/VS-NativePort/issues/4).
@@ -305,6 +305,7 @@ Add a `scene` object to a script to check that original events actually play and
 | `event_zone`, `event_room` | Optional pair. Only count events while in this room. |
 | `preconditions` | Required, nonempty text describing the source or save state the fixture relies on. |
 | `confirm_dialogue` | Default false. When true, presses Circle at visible dialogue waits (never Start). |
+| `interrupt_tick` | Optional room-return teardown tick, below `frames`. |
 
 - The preset must match the scene: an `external_event` equal to the first event, or production room events. A
   `room_local_event` needs `event_source` 2. Scenes cannot use Start presses.
@@ -314,15 +315,16 @@ Add a `scene` object to a script to check that original events actually play and
   `failed`. Defeat, skips and engine errors never pass. Results keep the observed IDs, matched count, control
   interval, inputs and last state. A scene assertion does not start an ending or set game state, and a pass is
   component playback, not story progression.
-- Rooms with hostile production enemies: once the hold has started in field control, an action by any actor other
-  than Ashley (control mode 2, or its post-action movement wait 12) does not reset it, because enemy turns are not
-  player control. After one, the hold cannot pass until a control probe proves Ashley still responds. The probe
-  waits until Ashley stands still on two unpressed field-control ticks, so knockback cannot count. It then holds
-  Up, Right, Down and Left for 10 ticks each and passes when her position changes. The scene fails if she does not
-  move within 40 pressed ticks. Each enemy action before she moves restarts the probe, and directions are only
-  pressed in field control. Everything else still resets the hold: an event or chained event, a room change, a
-  transition, dialogue, Ashley's own action or any other control mode. Defeat still fails. When this path is used,
-  results add `control_probe`: the non-player action ticks, presses, origin, `moved_tick` and `moved_to`.
+- `interrupt_tick` ends the script there through the ordinary teardown. Status is `interrupted` (coverage
+  `scene_playback_interruption`) once the first event has started, otherwise or after a pass `failed`. It tests
+  re-entry and never passes the scene.
+- With hostile production enemies, another actor's action (control mode 2, or its post-action movement wait 12)
+  after the hold starts in field control does not reset it, but the hold then needs a control probe. Once Ashley
+  stands still on two unpressed field-control ticks (so knockback cannot count), the probe holds Up, Right, Down and
+  Left for 10 ticks each and passes when she moves, failing after 40 pressed ticks. An enemy action before she moves
+  restarts it; directions are pressed only in field control. Anything else resets the hold: an event or chained
+  event, room change, transition, dialogue, Ashley's own action or another control mode. Results then add
+  `control_probe`: the non-player action ticks, presses, origin, `moved_tick` and `moved_to`.
 
 ## Directed-door tests
 

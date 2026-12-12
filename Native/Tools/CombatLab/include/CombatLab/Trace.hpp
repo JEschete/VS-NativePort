@@ -47,6 +47,9 @@ struct SceneExpectation {
   // script opens the MENU7 game-over screen, whose Title choice resets
   // through vs_overlay_jumpToTitle (MENU7 260.c:3603).
   bool game_over_to_title = false;
+  // Script tick at which a running room-return scene is deliberately torn
+  // down, after its first expected event has started executing.
+  std::optional<std::uint64_t> interrupt_tick;
 };
 
 SceneExpectation DecodeSceneExpectation(const nlohmann::json& value);
@@ -85,6 +88,7 @@ class SceneTrial {
   void ResetControlHold();
   void ObserveControlProbe(const Game::EncounterState& state,
                            std::uint64_t tick);
+  void Interrupt(std::uint64_t tick);
 
   SceneExpectation expected_;
   std::size_t next_event_ = 0;
@@ -92,6 +96,7 @@ class SceneTrial {
   std::string status_ = "running";
   std::string reason_;
   std::optional<std::uint64_t> control_tick_;
+  std::optional<std::uint64_t> interrupted_tick_;
   std::uint64_t passed_tick_ = 0;
   bool dialogue_waiting_ = false;
   bool dialogue_pulse_ = false;

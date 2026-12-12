@@ -855,7 +855,8 @@ class LiveSession {
     const bool complete =
         script_initialized_ && errors == 0 &&
         (door_trial_    ? door_result.at("status") == "passed"
-         : scene_trial_ ? scene_result.at("status") == "passed"
+         : scene_trial_ ? scene_result.at("status") == "passed" ||
+                              scene_result.at("status") == "interrupted"
                         : script_stop_reason_ == "frame_budget");
     auto& result = results_[script_index_];
     result["status"] =

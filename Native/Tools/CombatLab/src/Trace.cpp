@@ -10,6 +10,7 @@
 #include <ranges>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -81,19 +82,36 @@ Game::EncounterStatOverrides DecodeStats(const nlohmann::json& json) {
   }
   return stats;
 }
+
+void RejectUnknownSceneFields(const nlohmann::json& value) {
+  static constexpr std::array<std::string_view, 10> kFields{
+      "events",        "event_source",     "return_zone", "return_room",
+      "preconditions", "confirm_dialogue", "terminal",    "event_zone",
+      "event_room",    "interrupt_tick"};
+  for (const auto& [key, unused] : value.items()) {
+    (void)unused;
+    if (std::ranges::find(kFields, key) == kFields.end()) {
+      throw std::runtime_error("unknown scene field: " + key);
+    }
+  }
+}
+
+void DecodeInterruptTick(const nlohmann::json& value,
+                         SceneExpectation& expected) {
+  if (!value.contains("interrupt_tick")) return;
+  const auto& tick = value.at("interrupt_tick");
+  if (!tick.is_number_integer() || tick <= 0 || expected.ending_to_title ||
+      expected.attract_to_title || expected.game_over_to_title) {
+    throw std::runtime_error(
+        "scene interrupt_tick must be a positive tick on a room-return scene");
+  }
+  expected.interrupt_tick = tick.get<std::uint64_t>();
+}
 }  // namespace
 
 SceneExpectation DecodeSceneExpectation(const nlohmann::json& value) {
   if (!value.is_object()) throw std::runtime_error("scene must be an object");
-  for (const auto& [key, unused] : value.items()) {
-    (void)unused;
-    if (key != "events" && key != "event_source" && key != "return_zone" &&
-        key != "return_room" && key != "preconditions" &&
-        key != "confirm_dialogue" && key != "terminal" && key != "event_zone" &&
-        key != "event_room") {
-      throw std::runtime_error("unknown scene field: " + key);
-    }
-  }
+  RejectUnknownSceneFields(value);
   const auto& events = value.at("events");
   if (!events.is_array() || events.empty()) {
     throw std::runtime_error("scene requires a nonempty ordered event list");
@@ -164,6 +182,7 @@ SceneExpectation DecodeSceneExpectation(const nlohmann::json& value) {
   }
   expected.preconditions = value.at("preconditions").get<std::string>();
   expected.confirm_dialogue = value.value("confirm_dialogue", false);
+  DecodeInterruptTick(value, expected);
   if (expected.attract_to_title && expected.confirm_dialogue) {
     // Any button ends the original demo; it must not be confirmed.
     throw std::runtime_error("attract_to_title scenes cannot confirm dialogue");
@@ -197,6 +216,10 @@ void SceneTrial::Observe(const Game::EncounterState& state,
            {"transition", state.transition},
            {"event", event},
            {"tick", tick}};
+  if (expected_.interrupt_tick && tick >= *expected_.interrupt_tick) {
+    Interrupt(tick);
+    return;
+  }
   const bool text_waiting =
       available &&
       std::ranges::any_of(event.at("dialogue_waits"), [](const auto& wait) {
@@ -308,9 +331,22 @@ void SceneTrial::ObserveControlHold(const Game::EncounterState& state,
   }
   if (tick - *control_tick_ >= DoorTrial::kObservationTicks &&
       (non_player_action_ticks_ == 0 || probe_moved_tick_)) {
-    status_ = "passed";
-    passed_tick_ = tick;
+    if (expected_.interrupt_tick) {
+      Fail("scene completed before its scheduled interruption");
+    } else {
+      status_ = "passed";
+      passed_tick_ = tick;
+    }
   }
+}
+
+void SceneTrial::Interrupt(std::uint64_t tick) {
+  if (next_event_ == 0) {
+    Fail("scheduled interruption preceded the starting event");
+    return;
+  }
+  status_ = "interrupted";
+  interrupted_tick_ = tick;
 }
 
 void SceneTrial::ResetControlHold() {
@@ -520,6 +556,13 @@ nlohmann::json SceneTrial::Result() const {
     result["event_zone"] = expected_.event_zone;
     result["event_room"] = expected_.event_room;
   }
+  if (expected_.interrupt_tick) {
+    result["coverage"] = "scene_playback_interruption";
+    result["interrupt_tick"] = *expected_.interrupt_tick;
+    result["interrupted_tick"] = interrupted_tick_
+                                     ? nlohmann::json(*interrupted_tick_)
+                                     : nlohmann::json{};
+  }
   return result;
 }
 
@@ -617,6 +660,11 @@ std::vector<EncounterScript> ReadScriptSequence(
     script.setup = DecodeSetup(nlohmann::json::parse(preset));
     if (entry.contains("scene")) {
       script.scene = DecodeSceneExpectation(entry.at("scene"));
+      if (script.scene->interrupt_tick &&
+          *script.scene->interrupt_tick >= script.frames) {
+        throw std::runtime_error(
+            "scene interrupt_tick lies outside its frame budget");
+      }
       if ((!script.setup.external_event &&
            script.setup.room_policy !=
                Game::EncounterRoomPolicy::kOriginalRoom) ||
