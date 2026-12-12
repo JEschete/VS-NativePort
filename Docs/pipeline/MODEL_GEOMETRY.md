@@ -190,7 +190,12 @@ the pre-scene bucket's exit only when the walk visited that bucket; repeated
 walks replay the operations. Clearing/rebinding the bucket, starting its next
 frame, closing or abandoning the list discards queued ownership.
 
-Owned actors' scrolling now queues image-local self-copies, retaining the full
+Keyed frames, scripted overlays and scrolling share image-local copy
+calculations; only compatibility placement adds page, bank-row and slot
+coordinates. Frame origins and widths retain independent horizontal
+quantization, including unaligned imported cells.
+
+Owned actors' scrolling queues image-local self-copies, retaining the full
 actor texture owner. Layer order, timer/carry rules, bouncing and the imported
 4-/8-bit controller's horizontal copy quantum remain unchanged. Native copies
 do not depend on a compatibility texture slot. Compatibility copies continue

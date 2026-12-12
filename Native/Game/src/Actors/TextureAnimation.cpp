@@ -35,16 +35,15 @@ constexpr int kChannel1TicksPerActor = 10;
           .height = static_cast<std::int16_t>(height)};
 }
 
-[[nodiscard]] TextureMove SheetCellMove(int source_x, int source_y,
-                                        const TextureOverlay& overlay,
-                                        const ActorTextureLayout& layout) {
+[[nodiscard]] TextureMove PlaceSheetPixels(const TexturePixelMove& move,
+                                           const ActorTextureLayout& layout) {
   const int divisor = TexelsPerHalfword(layout.depth);
-  return {.source = SheetRect((layout.sheet_page * kPageColumns) + source_x,
-                              source_y + kSheetLines, overlay.width / divisor,
-                              overlay.height),
-          .x = (overlay.x / divisor) + (layout.slot_x * kPageColumns),
-          .y = (layout.slot_y * kPageLines) + (layout.slot_row * kRowLines) +
-               overlay.y};
+  auto placed = TextureScrollMove(move, layout);
+  placed.source =
+      SheetRect((layout.sheet_page * kPageColumns) + move.source_x / divisor,
+                move.source_y + layout.sheet_row + kSheetLines,
+                placed.source.width, placed.source.height);
+  return placed;
 }
 
 // Steps a playing channel one tick. False when the due key has no frame.
@@ -162,16 +161,21 @@ std::optional<TextureCellSheet> ChannelCellSheet(
       .columns = origin.columns};
 }
 
+TexturePixelMove TextureFramePixels(const TextureCellSheet& sheet,
+                                    const TextureOverlay& overlay,
+                                    TextureDepth depth, int frame) {
+  auto move =
+      TextureOverlayPixels(sheet.source_x, sheet.source_y, overlay, depth);
+  move.source_x += (frame % sheet.columns) * move.width;
+  move.source_y += (frame / sheet.columns) * move.height;
+  return move;
+}
+
 TextureMove TextureFrameMove(const TextureCellSheet& sheet,
                              const TextureOverlay& overlay,
                              const ActorTextureLayout& layout, int frame) {
-  const int divisor = TexelsPerHalfword(layout.depth);
-  const int source_x = (sheet.source_x / divisor) +
-                       ((frame % sheet.columns) * (overlay.width / divisor));
-  const int source_y = sheet.source_y +
-                       ((frame / sheet.columns) * overlay.height) +
-                       layout.sheet_row;
-  return SheetCellMove(source_x, source_y, overlay, layout);
+  return PlaceSheetPixels(
+      TextureFramePixels(sheet, overlay, layout.depth, frame), layout);
 }
 
 bool RestartsTextureFrames(int bank_index, int shared_bank,
@@ -182,14 +186,25 @@ bool RestartsTextureFrames(int bank_index, int shared_bank,
 TextureMove TextureOverlayMove(int source_x, int source_y,
                                const TextureOverlay& overlay,
                                const ActorTextureLayout& layout) {
-  return SheetCellMove(source_x / TexelsPerHalfword(layout.depth),
-                       source_y + layout.sheet_row, overlay, layout);
+  return PlaceSheetPixels(
+      TextureOverlayPixels(source_x, source_y, overlay, layout.depth), layout);
+}
+
+TexturePixelMove TextureOverlayPixels(int source_x, int source_y,
+                                      const TextureOverlay& overlay,
+                                      TextureDepth depth) {
+  const int divisor = TexelsPerHalfword(depth);
+  return {.source_x = (source_x / divisor) * divisor,
+          .source_y = source_y,
+          .target_x = (overlay.x / divisor) * divisor,
+          .target_y = overlay.y,
+          .width = (overlay.width / divisor) * divisor,
+          .height = overlay.height};
 }
 
 ScrollPixelMoves StepTextureScrollingPixels(TextureScrolling& scrolling,
                                             TextureDepth depth, int tick_speed,
                                             int carried_height) {
-  const int divisor = TexelsPerHalfword(depth);
   ScrollPixelMoves moves;
   for (std::size_t layer = 0; layer < moves.size(); ++layer) {
     const TextureScrollBounds& bounds = scrolling.bounds.at(layer);
@@ -213,13 +228,7 @@ ScrollPixelMoves StepTextureScrollingPixels(TextureScrolling& scrolling,
                                  bounds.y, bounds.height, bounds.bounces);
     state.x = static_cast<std::uint8_t>(x);
     state.y = static_cast<std::uint8_t>(y);
-    moves.at(layer) =
-        TexturePixelMove{.source_x = (x / divisor) * divisor,
-                         .source_y = y,
-                         .target_x = (overlay.x / divisor) * divisor,
-                         .target_y = overlay.y,
-                         .width = (overlay.width / divisor) * divisor,
-                         .height = overlay.height};
+    moves.at(layer) = TextureOverlayPixels(x, y, overlay, depth);
   }
   return moves;
 }

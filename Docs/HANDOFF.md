@@ -3,12 +3,13 @@
 ## Current state
 
 Branch: `main`. Published baseline:
-`4e07841d899c2b172a86c5a6816c3fd9dec0b6ce`.
+`12f284cd980b8cb0b9d94447627317ef5744f670`.
 The actor-texture prerequisite on
-[#207](https://github.com/JEschete/VS-NativePort/issues/207#issuecomment-7645283052)
+[#207](https://github.com/JEschete/VS-NativePort/issues/207#issuecomment-7645703295)
 now publishes actual emitted palette colors and has a frame-owned deferred
-texture-copy consumer. Current work adopts image-local scrolling for owned
-actors; keyed facial and scripted overlay producers remain to migrate.
+texture-copy consumer with owned actor scrolling. Current work separates
+keyed facial and scripted copy coordinates from compatibility placement;
+their producers still need retained native region bindings.
 Parent progress is on
 [#206](https://github.com/JEschete/VS-NativePort/issues/206#issuecomment-7644897888).
 
@@ -58,6 +59,10 @@ scrolling in layer order, preserving the controller's timer/carry/bounce rules
 and horizontal copy quantum. Their native copies do not need a compatibility
 slot and retain their actor texture owners through retirement. Compatibility
 copies remain for the current renderer. This is not facial-playback acceptance.
+Keyed frames, scripted overlays and scrolling now share image-local coordinate
+calculations. Compatibility placement alone adds the source page/bank row and
+destination slot. Frame origins and cell strides retain independent horizontal
+quantization; both keyed channels still use their existing fallback origins.
 
 Model drawing has native and compatibility outputs sharing culling, splitting,
 appearance, limb selection and depth policy. Native UVs are image-local.

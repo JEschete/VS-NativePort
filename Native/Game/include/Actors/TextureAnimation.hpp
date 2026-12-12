@@ -11,7 +11,7 @@
 // An actor's animated texture cells (BATTLE.PRG 40564.c). Two keyed channels
 // copy one cell of the actor's texture sheet over a region of its drawn
 // texture, scripts copy single cells, and four regions scroll inside their
-// bounds. Scrolling produces image-local pixel copies; compatibility placement
+// bounds. Updates produce image-local pixel copies; compatibility placement
 // remains separate. TextureAnimationLive.cpp binds records and queues updates.
 namespace VS::Actors {
 inline constexpr int kTextureAnimationChannels = 2;
@@ -130,6 +130,28 @@ static_assert(kFallbackSheetOverlays.size() == kTextureAnimationChannels);
 // Texels per VRAM halfword: four for 4-bit textures, two for 8-bit ones.
 enum class TextureDepth : std::uint8_t { k4Bit, k8Bit };
 
+struct TexturePixelMove {
+  std::int32_t source_x = 0;
+  std::int32_t source_y = 0;
+  std::int32_t target_x = 0;
+  std::int32_t target_y = 0;
+  std::int32_t width = 0;
+  std::int32_t height = 0;
+
+  friend bool operator==(const TexturePixelMove&,
+                         const TexturePixelMove&) = default;
+};
+
+// Source positions are local to the actor's region, not its shared sheet.
+// As with TextureFrameMove, the resolved sheet must have columns.
+[[nodiscard]] TexturePixelMove TextureFramePixels(const TextureCellSheet& sheet,
+                                                  const TextureOverlay& overlay,
+                                                  TextureDepth depth,
+                                                  int frame);
+[[nodiscard]] TexturePixelMove TextureOverlayPixels(
+    int source_x, int source_y, const TextureOverlay& overlay,
+    TextureDepth depth);
+
 // Where the actor's texture lives in VRAM.
 struct ActorTextureLayout {
   TextureDepth depth = TextureDepth::k4Bit;
@@ -216,18 +238,6 @@ struct TextureScrolling {
 inline constexpr int kNoCarriedScrollHeight = -1;
 
 using TextureScrollMoves = OptionalEach<TextureMove, kTextureScrollLayers>;
-
-struct TexturePixelMove {
-  std::int32_t source_x = 0;
-  std::int32_t source_y = 0;
-  std::int32_t target_x = 0;
-  std::int32_t target_y = 0;
-  std::int32_t width = 0;
-  std::int32_t height = 0;
-
-  friend bool operator==(const TexturePixelMove&,
-                         const TexturePixelMove&) = default;
-};
 
 using ScrollPixelMoves = OptionalEach<TexturePixelMove, kTextureScrollLayers>;
 

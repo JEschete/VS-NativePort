@@ -416,6 +416,45 @@ TEST_CASE("Reloading the shared bank restarts actors with a sheet row",
   CHECK_FALSE(actors::RestartsTextureFrames(0, 1, 0));
 }
 
+TEST_CASE("Native facial cells quantize their origin and stride independently",
+          "[actors-appearance-rendering][native-texture-cells]") {
+  const auto depth = GENERATE(TextureDepth::k4Bit, TextureDepth::k8Bit);
+  const actors::TextureCellSheet sheet{
+      .overlay = 1, .source_x = 7, .source_y = 9, .columns = 3};
+  const actors::TextureOverlay overlay{
+      .x = 13, .y = 17, .width = 7, .height = 5};
+  const bool eight_bit = depth == TextureDepth::k8Bit;
+  CHECK(actors::TextureFramePixels(sheet, overlay, depth, 5) ==
+        actors::TexturePixelMove{.source_x = eight_bit ? 18 : 12,
+                                 .source_y = 14,
+                                 .target_x = 12,
+                                 .target_y = 17,
+                                 .width = eight_bit ? 6 : 4,
+                                 .height = 5});
+  CHECK(actors::TextureOverlayPixels(7, 9, overlay, depth) ==
+        actors::TexturePixelMove{.source_x = eight_bit ? 6 : 4,
+                                 .source_y = 9,
+                                 .target_x = 12,
+                                 .target_y = 17,
+                                 .width = eight_bit ? 6 : 4,
+                                 .height = 5});
+  const actors::ActorTextureLayout layout{.depth = depth,
+                                          .sheet_page = 3,
+                                          .sheet_row = 23,
+                                          .slot_x = 4,
+                                          .slot_y = 1,
+                                          .slot_row = 2};
+  TextureMove packed{.source = {.x = 195, .y = 293, .width = 1, .height = 5},
+                     .x = 259,
+                     .y = 401};
+  if (eight_bit) {
+    packed.source.x = 201;
+    packed.source.width = 3;
+    packed.x = 262;
+  }
+  CHECK(actors::TextureFrameMove(sheet, overlay, layout, 5) == packed);
+}
+
 TEST_CASE("Scripted texture copies take the cell at their own position",
           "[actors-appearance-rendering][actors]") {
   const actors::TextureOverlay overlay{
