@@ -212,6 +212,9 @@ class LiveGameplayLoopHost final : public GameplayLoopHost {
     VS::Render::BeginLegacyFrame(
         static_cast<std::size_t>(VS::Render::frameBuf));
     ClearOTagR(ordering_table_, kOrderingTableLength);
+    static_cast<void>(VS::Render::GameFrameTextureCopies().Open(
+        ordering_table_ + kPresentSlot,
+        VS::Legacy::GpuHandle(ordering_table_ + kPresentSlot - 1)));
     // Typed scene items draw into the whole page space; feedback packets
     // still narrow them through the draw area, as they narrow packets.
     static_cast<void>(VS::Render::GameFrameDrawList().Open(
@@ -545,6 +548,7 @@ class LiveGameplayLoopHost final : public GameplayLoopHost {
     static_cast<void>(VS::Core::ElapsedFrameCounterTicks());
     VS::Render::PresentLiveFieldFrame(ordering_table_ + kPresentSlot);
     static_cast<void>(VS::Render::GameFrameDrawList().Close());
+    static_cast<void>(VS::Render::GameFrameTextureCopies().Close());
     VS::Render::AdvanceLiveTexturePageRetirements();
   }
 

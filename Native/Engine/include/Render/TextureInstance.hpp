@@ -14,7 +14,7 @@
 namespace VS::Render {
 
 struct TexturePatch {
-  std::shared_ptr<const Content::NativeImage> source;
+  std::shared_ptr<const Content::NativeImage> source{};
   std::uint32_t source_x = 0;
   std::uint32_t source_y = 0;
   std::uint32_t width = 0;
@@ -63,6 +63,12 @@ class TextureInstance {
   // A complete replacement restores old footprints; failure changes nothing.
   [[nodiscard]] std::expected<void, std::string> ReplacePatches(
       std::span<const TexturePatch> patches);
+  // Copies onto current pixels, preserving other rectangles and palettes.
+  // An overlapping source observes the image before this copy.
+  [[nodiscard]] std::expected<void, std::string> ValidateCopy(
+      const TexturePatch& patch) const;
+  [[nodiscard]] std::expected<void, std::string> CopyPixels(
+      const TexturePatch& patch);
   // Restores base pixels while retaining current palette animation.
   void Restore();
 

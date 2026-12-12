@@ -132,6 +132,23 @@ std::expected<void, std::string> TextureInstance::ReplacePalettes(
   return {};
 }
 
+std::expected<void, std::string> TextureInstance::ValidateCopy(
+    const TexturePatch& patch) const {
+  return ValidatePatch(image_, patch);
+}
+
+std::expected<void, std::string> TextureInstance::CopyPixels(
+    const TexturePatch& patch) {
+  if (const auto valid = ValidateCopy(patch); !valid) {
+    return valid;
+  }
+  auto replacement = image_;
+  CopyPatch(replacement, patch);
+  image_ = std::move(replacement);
+  RefreshUsedIndices();
+  return {};
+}
+
 std::expected<void, std::string> TextureInstance::ResetPalettes(
     std::size_t rows) {
   if (!Content::IsIndexed(image_.depth) || rows == 0) {

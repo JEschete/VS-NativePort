@@ -3,14 +3,17 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <span>
+#include <string>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
 #include "Render/DrawPolygon.hpp"
 #include "Render/PageSpace.hpp"
+#include "Render/TextureInstance.hpp"
 
 namespace VS::Render {
 
@@ -144,5 +147,52 @@ class FrameDrawList {
 // The list the gameplay frame (Boot GameplayLoopLive) opens over its scene
 // table and the libgpu walk draws from.
 FrameDrawList& GameFrameDrawList();
+
+struct TextureCopy {
+  std::shared_ptr<TextureInstance> target;
+  TexturePatch patch;
+  // Exactly one of patch.source and source_instance supplies pixels. A live
+  // instance is read at execution, after earlier copies, including self-copy.
+  std::shared_ptr<const TextureInstance> source_instance{};
+};
+
+// FIFO texture copies at an ordering-table bucket's exit, before scene draws.
+// Ownership lasts until Close/Abandon or clearing/releasing the bucket entry.
+// A walk must visit that entry and follow its exit link; repeated walks replay
+// the copies, while walks through an unrelated table do not execute them.
+class FrameTextureCopies {
+ public:
+  static constexpr std::size_t kCapacity = 8192;
+
+  bool Open(const std::uint32_t* entry, std::uint32_t exit_link);
+  bool Submit(const TextureCopy& copy);
+  std::size_t Close();
+  std::size_t Abandon();
+  void CopyBefore(std::uint32_t link,
+                  const std::unordered_set<const void*>& walked);
+  std::size_t DiscardEntries(const std::uint32_t* first, std::size_t count);
+
+  [[nodiscard]] std::size_t Count() const noexcept { return items_.size(); }
+  std::size_t DiscardMemory(std::span<const std::byte> memory);
+  [[nodiscard]] std::size_t RefusedCount() const noexcept { return refused_; }
+
+ private:
+  static constexpr std::uint32_t kLinkMask = 0xFFFFFF;
+
+  struct Item {
+    TextureCopy copy;
+    bool applied = false;
+  };
+
+  void Refuse(const std::string& reason);
+  void Reset();
+
+  const std::uint32_t* entry_ = nullptr;
+  std::uint32_t exit_link_ = 0;
+  std::vector<Item> items_;
+  std::size_t refused_ = 0;
+};
+
+FrameTextureCopies& GameFrameTextureCopies();
 
 }  // namespace VS::Render

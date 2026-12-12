@@ -1,6 +1,8 @@
 #include "Render/DrawList.hpp"
 
 #include <functional>
+#include <memory>
+#include <string>
 #include <unordered_set>
 
 #include "Core/Log.hpp"
@@ -149,6 +151,135 @@ std::size_t FrameDrawList::DiscardEntries(const std::uint32_t* first,
 FrameDrawList& GameFrameDrawList() {
   static FrameDrawList list;
   return list;
+}
+
+namespace {
+std::expected<TexturePatch, std::string> ResolveCopy(const TextureCopy& copy) {
+  if (!copy.target) return std::unexpected("no target texture");
+  if (static_cast<bool>(copy.patch.source) ==
+      static_cast<bool>(copy.source_instance)) {
+    return std::unexpected("a texture copy needs exactly one source");
+  }
+  TexturePatch patch = copy.patch;
+  if (copy.source_instance) {
+    patch.source = std::shared_ptr<const Content::NativeImage>(
+        copy.source_instance, &copy.source_instance->Image());
+  }
+  return patch;
+}
+}  // namespace
+
+void FrameTextureCopies::Reset() {
+  entry_ = nullptr;
+  exit_link_ = 0;
+  items_.clear();
+  refused_ = 0;
+}
+
+void FrameTextureCopies::Refuse(const std::string& reason) {
+  if (refused_++ == 0) {
+    VS::Core::LogWarn("render", "frame texture copy refused: {}", reason);
+  }
+}
+
+bool FrameTextureCopies::Open(const std::uint32_t* entry,
+                              std::uint32_t exit_link) {
+  if (entry_ != nullptr && !items_.empty()) {
+    VS::Core::LogWarn("render", "texture copies reopened with {} queued items",
+                      items_.size());
+  }
+  Reset();
+  if (entry == nullptr) {
+    Refuse("no ordering-table entry");
+    return false;
+  }
+  entry_ = entry;
+  exit_link_ = exit_link & kLinkMask;
+  return true;
+}
+
+bool FrameTextureCopies::Submit(const TextureCopy& copy) {
+  if (entry_ == nullptr) {
+    Refuse("no frame is open");
+    return false;
+  }
+  if (items_.size() >= kCapacity) {
+    Refuse("list full");
+    return false;
+  }
+  const auto patch = ResolveCopy(copy);
+  if (!patch) {
+    Refuse(patch.error());
+    return false;
+  }
+  if (const auto valid = copy.target->ValidateCopy(*patch); !valid) {
+    Refuse(valid.error());
+    return false;
+  }
+  items_.push_back({.copy = copy});
+  return true;
+}
+
+void FrameTextureCopies::CopyBefore(
+    std::uint32_t link, const std::unordered_set<const void*>& walked) {
+  if (entry_ == nullptr || (link & kLinkMask) != exit_link_ ||
+      !walked.contains(entry_)) {
+    return;
+  }
+  for (Item& item : items_) {
+    const auto patch = ResolveCopy(item.copy);
+    if (!patch) {
+      Refuse(patch.error());
+      continue;
+    }
+    if (const auto copied = item.copy.target->CopyPixels(*patch); !copied) {
+      Refuse(copied.error());
+      continue;
+    }
+    item.applied = true;
+  }
+}
+
+std::size_t FrameTextureCopies::Close() {
+  std::size_t unapplied = 0;
+  for (const Item& item : items_) {
+    if (!item.applied) ++unapplied;
+  }
+  if (unapplied != 0 || refused_ != 0) {
+    VS::Core::LogWarn("render",
+                      "texture copies closed with {} unapplied, {} refused",
+                      unapplied, refused_);
+  }
+  Reset();
+  return unapplied;
+}
+
+std::size_t FrameTextureCopies::Abandon() {
+  const auto discarded = items_.size();
+  Reset();
+  return discarded;
+}
+
+std::size_t FrameTextureCopies::DiscardEntries(const std::uint32_t* first,
+                                               std::size_t count) {
+  if (first == nullptr) return 0;
+  return DiscardMemory(std::as_bytes(std::span(first, count)));
+}
+
+std::size_t FrameTextureCopies::DiscardMemory(
+    std::span<const std::byte> memory) {
+  if (entry_ == nullptr || memory.empty()) return 0;
+  const std::less<const void*> before;
+  if (before(entry_, memory.data()) ||
+      !before(entry_, memory.data() + memory.size())) {
+    return 0;
+  }
+  return Abandon();
+}
+
+FrameTextureCopies& GameFrameTextureCopies() {
+  static FrameTextureCopies copies;
+  return copies;
 }
 
 }  // namespace VS::Render

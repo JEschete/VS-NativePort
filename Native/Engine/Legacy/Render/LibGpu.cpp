@@ -223,6 +223,8 @@ bool BindGpuLinkRegion(GpuLinkRegion region, std::span<std::byte> memory) {
     return false;
   }
   FrameLinkRegion& bound = regions.at(index);
+  VS::Render::GameFrameTextureCopies().DiscardMemory(
+      std::span(bound.base, bound.bytes));
   AdvanceGeneration(bound);
   bound.base = nullptr;
   bound.bytes = 0;
@@ -259,6 +261,10 @@ void BeginGpuLinkFrame(std::size_t buffer) {
     return;
   }
   auto& regions = FrameRegions();
+  const auto& table = regions.at(
+      static_cast<std::size_t>(GpuLinkRegion::kOrderingTable0) + buffer);
+  VS::Render::GameFrameTextureCopies().DiscardMemory(
+      std::span(table.base, table.bytes));
   AdvanceGeneration(regions.at(
       static_cast<std::size_t>(GpuLinkRegion::kPrimitives0) + buffer));
   AdvanceGeneration(regions.at(
@@ -298,6 +304,7 @@ int GpuWalkList(const void* p) {
     ++count;
     previous = tag;
     const std::uint32_t link = tag->addr;
+    VS::Render::GameFrameTextureCopies().CopyBefore(link, visited);
     items.DrawBefore(link, visited);
     if (link == kGpuLinkEnd) {
       break;
@@ -405,6 +412,8 @@ std::uint32_t* ClearOTag(std::uint32_t* ot, int n) {
   // forward list: each entry links to the next, the last ends the list
   if (n > 0) {
     VS::Render::GameFrameDrawList().DiscardEntries(ot, static_cast<usize>(n));
+    VS::Render::GameFrameTextureCopies().DiscardEntries(ot,
+                                                        static_cast<usize>(n));
   }
   for (int i = 0; i < n; ++i) {
     ot[i] = 0;
@@ -422,6 +431,8 @@ std::uint32_t* ClearOTagR(std::uint32_t* ot, int n) {
   // drawing starts at ot[n - 1]
   if (n > 0) {
     VS::Render::GameFrameDrawList().DiscardEntries(ot, static_cast<usize>(n));
+    VS::Render::GameFrameTextureCopies().DiscardEntries(ot,
+                                                        static_cast<usize>(n));
   }
   for (int i = 0; i < n; ++i) {
     ot[i] = 0;

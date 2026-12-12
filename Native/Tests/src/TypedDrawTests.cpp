@@ -803,3 +803,216 @@ TEST_CASE("Owned texture patches change only their bound draw",
   const auto after = DrawTexturePair(first, second);
   CHECK(std::ranges::equal(DrawAreaPixels(before), DrawAreaPixels(after)));
 }
+
+namespace {
+using VS::Render::GameFrameTextureCopies;
+using VS::Render::TextureCopy;
+
+struct TextureCopyFrame {
+  DrawListGuard draw_guard;
+  SceneTable scene{3};
+
+  TextureCopyFrame() {
+    const auto bucket = scene.Entries(2);
+    REQUIRE(GameFrameTextureCopies().Open(bucket.data(), bucket[0]));
+  }
+  ~TextureCopyFrame() { static_cast<void>(GameFrameTextureCopies().Abandon()); }
+  TextureCopyFrame(const TextureCopyFrame&) = delete;
+  TextureCopyFrame& operator=(const TextureCopyFrame&) = delete;
+};
+
+std::shared_ptr<NativeImage> CopyRow(ImageDepth depth) {
+  auto image = NativeDrawImage(depth);
+  image->width = 4;
+  image->height = 1;
+  if (depth == ImageDepth::kDirect16) {
+    image->texels = {1, 2, 3, 4};
+  } else {
+    image->indices = {1, 2, 3, 4};
+  }
+  return image;
+}
+
+std::vector<u16> PixelValues(const NativeImage& image) {
+  if (image.depth == ImageDepth::kDirect16) return image.texels;
+  return {image.indices.begin(), image.indices.end()};
+}
+}  // namespace
+
+TEST_CASE("Deferred texture copies observe FIFO writes and snapshot self-copy",
+          "[render][native-texture-copy]") {
+  const auto depth = GENERATE(ImageDepth::kIndexed4, ImageDepth::kIndexed8,
+                              ImageDepth::kDirect16);
+  TextureCopyFrame frame;
+  const auto base = CopyRow(depth);
+  const auto target = OwnedTexture(base);
+  const auto independent = OwnedTexture(base);
+  auto& copies = GameFrameTextureCopies();
+  REQUIRE(copies.Submit(
+      {.target = target,
+       .patch = {.source = base, .source_x = 3, .width = 1, .height = 1}}));
+  REQUIRE(copies.Submit({.target = target,
+                         .patch = {.width = 3, .height = 1, .target_x = 1},
+                         .source_instance = target}));
+  CHECK(PixelValues(target->Image()) == std::vector<u16>{1, 2, 3, 4});
+  static_cast<void>(frame.scene.Walk());
+  CHECK(PixelValues(target->Image()) == std::vector<u16>{4, 4, 2, 3});
+  CHECK(independent->Image() == *base);
+  static_cast<void>(frame.scene.Walk());
+  CHECK(PixelValues(target->Image()) == std::vector<u16>{4, 4, 4, 2});
+  CHECK(copies.Close() == 0);
+}
+
+TEST_CASE("Texture copies require their bucket and its exit in the actual walk",
+          "[render][native-texture-copy]") {
+  TextureCopyFrame frame;
+  const auto target = OwnedTexture(CopyRow(ImageDepth::kDirect16));
+  REQUIRE(GameFrameTextureCopies().Submit(
+      {.target = target,
+       .patch = {.source_x = 3, .width = 1, .height = 1},
+       .source_instance = target}));
+  SceneTable unrelated(3);
+  unrelated.Entries(2)[0] = frame.scene.Entries(2)[0];
+  static_cast<void>(unrelated.Walk());
+  static_cast<void>(frame.scene.Walk(1));
+  CHECK(PixelValues(target->Image()) == std::vector<u16>{1, 2, 3, 4});
+  static_cast<void>(frame.scene.AddPacket(2, {0xE1000000}));
+  static_cast<void>(frame.scene.Walk());
+  CHECK(PixelValues(target->Image()) == std::vector<u16>{4, 2, 3, 4});
+}
+
+TEST_CASE("Deferred texture copies execute before native scene drawing",
+          "[render][native-texture-copy][native-texture-draw]") {
+  TextureCopyFrame frame;
+  const auto base = NativeDrawImage(ImageDepth::kIndexed4);
+  const auto target = OwnedTexture(base);
+  const auto other = OwnedTexture(base);
+  const auto source = NativeDrawImage(ImageDepth::kIndexed4);
+  std::ranges::fill(source->indices, 2);
+  const auto expected = DrawTexturePair(OwnedTexture(source), other);
+  ResetGamePages();
+  auto& draws = GameFrameDrawList();
+  REQUIRE(draws.Open(frame.scene.Entries(0), {.surface = &GamePages()}));
+  auto polygon = Typed(0x2D);
+  polygon.material.native_texture = NativeTextureMaterial{.texture = target};
+  REQUIRE(draws.Submit(polygon, 0));
+  polygon = Typed(0x2D, 80);
+  polygon.material.native_texture = NativeTextureMaterial{.texture = other};
+  REQUIRE(draws.Submit(polygon, 0));
+  REQUIRE(GameFrameTextureCopies().Submit(
+      {.target = target,
+       .patch = {.source = source, .width = 32, .height = 16}}));
+  static_cast<void>(frame.scene.Walk());
+  CHECK(std::ranges::equal(DrawAreaPixels(GamePages()),
+                           DrawAreaPixels(expected)));
+  CHECK(other->Image() == *base);
+  CHECK(draws.Close() == 0);
+}
+
+TEST_CASE("Discarded texture frames release both owners without copying",
+          "[render][native-texture-copy]") {
+  TextureCopyFrame frame;
+  auto target = OwnedTexture(CopyRow(ImageDepth::kDirect16));
+  auto source = CopyRow(ImageDepth::kDirect16);
+  const std::weak_ptr<TextureInstance> held_target = target;
+  const std::weak_ptr<NativeImage> held_source = source;
+  auto& copies = GameFrameTextureCopies();
+  REQUIRE(copies.Submit(
+      {.target = target,
+       .patch = {.source = source, .source_x = 3, .width = 1, .height = 1}}));
+  target.reset();
+  source.reset();
+  CHECK_FALSE(held_target.expired());
+  CHECK_FALSE(held_source.expired());
+  SECTION("close without presentation") { static_cast<void>(copies.Close()); }
+  SECTION("explicit abandonment") { static_cast<void>(copies.Abandon()); }
+  SECTION("table reinitialization") { frame.scene.Clear(); }
+  SECTION("another open") {
+    const auto bucket = frame.scene.Entries(2);
+    REQUIRE(copies.Open(bucket.data(), bucket[0]));
+  }
+  CHECK(held_target.expired());
+  CHECK(held_source.expired());
+}
+
+TEST_CASE("Invalid deferred copies refuse atomically before publication",
+          "[render][native-texture-copy]") {
+  TextureCopyFrame frame;
+  const auto target = OwnedTexture(CopyRow(ImageDepth::kIndexed4));
+  const auto original = target->Image();
+  TextureCopy copy{
+      .target = target,
+      .patch = {
+          .source = CopyRow(ImageDepth::kIndexed4), .width = 1, .height = 1}};
+  SECTION("missing target") { copy.target.reset(); }
+  SECTION("missing source") { copy.patch.source.reset(); }
+  SECTION("two sources") { copy.source_instance = target; }
+  SECTION("wrong depth") { copy.patch.source = CopyRow(ImageDepth::kDirect16); }
+  SECTION("outside source") { copy.patch.source_x = 4; }
+  SECTION("outside target") { copy.patch.target_x = 4; }
+  SECTION("empty rectangle") { copy.patch.width = 0; }
+  auto& copies = GameFrameTextureCopies();
+  CHECK_FALSE(copies.Submit(copy));
+  CHECK(copies.Count() == 0);
+  CHECK(copies.RefusedCount() == 1);
+  CHECK(target->Image() == original);
+}
+
+TEST_CASE("Deferred copies recheck sources at execution without partial writes",
+          "[render][native-texture-copy]") {
+  TextureCopyFrame frame;
+  const auto target = OwnedTexture(CopyRow(ImageDepth::kIndexed4));
+  const auto original = target->Image();
+  auto source = CopyRow(ImageDepth::kIndexed4);
+  auto& copies = GameFrameTextureCopies();
+  REQUIRE(
+      copies.Submit({.target = target,
+                     .patch = {.source = source, .width = 4, .height = 1}}));
+  source->indices.pop_back();
+  static_cast<void>(frame.scene.Walk());
+  CHECK(target->Image() == original);
+  CHECK(copies.RefusedCount() == 1);
+  CHECK(copies.Close() == 1);
+}
+
+TEST_CASE("Deferred pixel copies do not supply missing palette entries",
+          "[render][native-texture-copy]") {
+  TextureCopyFrame frame;
+  auto base = CopyRow(ImageDepth::kIndexed4);
+  std::ranges::fill(base->indices, 0);
+  const auto target = OwnedTexture(base);
+  REQUIRE(target->ResetPalettes(1));
+  REQUIRE(target->UpdatePalette(0, 0, std::array<u16, 1>{0x1234}));
+  REQUIRE(target->ValidatePalette(0));
+  REQUIRE(GameFrameTextureCopies().Submit(
+      {.target = target,
+       .patch = {.source = CopyRow(ImageDepth::kIndexed4),
+                 .width = 4,
+                 .height = 1}}));
+  static_cast<void>(frame.scene.Walk());
+  CHECK_FALSE(target->ValidatePalette(0));
+  CHECK(target->Image().palettes[0][0] == 0x1234);
+  target->Restore();
+  CHECK(target->ValidatePalette(0));
+  CHECK(target->Image().palettes[0][0] == 0x1234);
+}
+
+TEST_CASE(
+    "Texture copy capacity refuses overflow without evicting accepted work",
+    "[render][native-texture-copy]") {
+  TextureCopyFrame frame;
+  auto& copies = GameFrameTextureCopies();
+  const auto target = OwnedTexture(CopyRow(ImageDepth::kDirect16));
+  const TextureCopy copy{.target = target,
+                         .patch = {.source_x = 3, .width = 1, .height = 1},
+                         .source_instance = target};
+  for (std::size_t index = 0; index < VS::Render::FrameTextureCopies::kCapacity;
+       ++index) {
+    REQUIRE(copies.Submit(copy));
+  }
+  CHECK_FALSE(copies.Submit(copy));
+  CHECK(copies.RefusedCount() == 1);
+  static_cast<void>(frame.scene.Walk());
+  CHECK(PixelValues(target->Image()) == std::vector<u16>{4, 2, 3, 4});
+  CHECK(copies.Close() == 0);
+}

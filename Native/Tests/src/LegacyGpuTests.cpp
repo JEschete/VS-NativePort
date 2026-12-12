@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <cstring>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -1037,6 +1038,43 @@ TEST_CASE("Frame links stay valid only for the frame that issued them",
   const std::uint32_t renewed = GpuHandle(packet);
   CHECK(renewed != link);
   CHECK(GpuPointer(renewed) == packet);
+}
+
+TEST_CASE("Frame texture copies retire with their own ordering-table memory",
+          "[render][gpu][frame-links][native-texture-copy]") {
+  const FrameMemoryScope scope;
+  std::array<std::uint32_t, 2> table{};
+  BindFrameMemory(FrameMemory::kOrderingTable, 1, table);
+  ClearOTagR(table.data(), static_cast<int>(table.size()));
+  auto& copies = VS::Render::GameFrameTextureCopies();
+  REQUIRE(copies.Open(&table[1], table[1]));
+  auto base = std::make_shared<VS::Content::NativeImage>();
+  base->depth = VS::Content::ImageDepth::kDirect16;
+  base->width = 2;
+  base->height = 1;
+  base->texels = {1, 2};
+  auto instance = VS::Render::TextureInstance::Create(base);
+  REQUIRE(instance.has_value());
+  if (!instance) return;
+  auto target =
+      std::make_shared<VS::Render::TextureInstance>(std::move(*instance));
+  const std::weak_ptr<VS::Render::TextureInstance> held = target;
+  REQUIRE(copies.Submit({.target = target,
+                         .patch = {.width = 1, .height = 1, .target_x = 1},
+                         .source_instance = target}));
+  target.reset();
+  VS::Render::BeginLegacyFrame(0);
+  CHECK_FALSE(held.expired());
+  SECTION("next frame") { VS::Render::BeginLegacyFrame(1); }
+  SECTION("released memory") {
+    VS::Render::SetLegacyFrameMemory(FrameMemory::kOrderingTable, 1, nullptr,
+                                     0);
+  }
+  SECTION("rebound memory") {
+    BindFrameMemory(FrameMemory::kOrderingTable, 1, table);
+  }
+  CHECK(held.expired());
+  CHECK(copies.Count() == 0);
 }
 
 TEST_CASE("Released frame memory leaves its links stale",

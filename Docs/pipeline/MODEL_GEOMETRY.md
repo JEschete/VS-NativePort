@@ -182,16 +182,26 @@ colors; those colors authorize bindings only when a later block emits them.
 Unbound padding stays unbound, and retired images do not receive later updates.
 Actor 9's normal/pulsed sources retain their scene-effect/gimmick sharing.
 
-The initial asset loader still reaches these sources through the existing
-compatibility palette adapter. Deferred texture updates and production native
-actor drawing remain [#207](https://github.com/JEschete/VS-NativePort/issues/207)
-integration work; palette bindings alone do not establish facial playback.
+`FrameTextureCopies` retains each destination and either an immutable image or
+a live texture source. Copies use image-local pixel rectangles, execute FIFO,
+and preserve untouched pixels and palette bindings. A self-copy snapshots its
+source at execution, after earlier queued writes. The frame bridge executes at
+the pre-scene bucket's exit only when the walk visited that bucket; repeated
+walks replay the operations. Clearing/rebinding the bucket, starting its next
+frame, closing or abandoning the list discards queued ownership.
+
+The initial asset loader still reaches palette sources through the existing
+compatibility adapter. Production facial/scroll producers have not yet adopted
+the native copy list, and production native actor drawing remains
+[#207](https://github.com/JEschete/VS-NativePort/issues/207) integration work;
+palette bindings and a deferred-copy consumer alone do not establish facial playback.
 
 `Render::AnimatedPalette` owns individual palette transition state without a
 scene row or upload destination. It shares the scene animator's load, transform,
 delta-table tick and reset implementation, including locked writes, STP and pulse
-legs. Consumers publish its changed colors; live actor producer adoption remains
-part of [#207](https://github.com/JEschete/VS-NativePort/issues/207).
+legs. The Game binding publishes its changed colors to native actor textures;
+retiring the initial asset palette adapter remains part of
+[#207](https://github.com/JEschete/VS-NativePort/issues/207).
 The scene animator owns these same palette objects. Its compatibility commit
 assembles the packed row block only at the output boundary; native producers
 can update an individual owned palette without a second transition state.
