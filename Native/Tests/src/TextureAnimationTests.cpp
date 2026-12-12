@@ -478,6 +478,29 @@ TEST_CASE("Texture scroll windows snap back or bounce at their bounds",
         actors::TextureScrollState{.x = 5, .y = 9, .step_x = -3, .step_y = 4});
 }
 
+TEST_CASE("Native scroll rectangles keep pixel coordinates and copy cadence",
+          "[actors-appearance-rendering][native-texture-scroll]") {
+  const auto depth = GENERATE(TextureDepth::k4Bit, TextureDepth::k8Bit);
+  actors::TextureScrolling scrolling;
+  scrolling.bounds[0] = {.width = 16, .height = 16};
+  scrolling.states[0] = {.x = 5, .y = 2, .step_x = 1, .interval = 1};
+  scrolling.overlays[0] = {.x = 7, .y = 8, .width = 7, .height = 3};
+  CHECK(actors::StepTextureScrollingPixels(scrolling, depth, 2, -1) ==
+        actors::ScrollPixelMoves{});
+  const auto moves =
+      actors::StepTextureScrollingPixels(scrolling, depth, 2, -1);
+  const bool eight_bit = depth == TextureDepth::k8Bit;
+  CHECK(moves == actors::ScrollPixelMoves{
+                     actors::TexturePixelMove{.source_x = eight_bit ? 6 : 4,
+                                              .source_y = 2,
+                                              .target_x = eight_bit ? 6 : 4,
+                                              .target_y = 8,
+                                              .width = eight_bit ? 6 : 4,
+                                              .height = 3}});
+  CHECK(scrolling.states[0].x == 6);
+  CHECK(scrolling.states[0].timer == 0);
+}
+
 TEST_CASE(
     "Texture scrolling skips a due layer whose width is the carried height",
     "[actors-appearance-rendering][actors]") {

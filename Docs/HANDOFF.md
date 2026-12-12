@@ -3,12 +3,13 @@
 ## Current state
 
 Branch: `main`. Published baseline:
-`b7f6f561381c1c7517260116968cd87a743a1222`.
+`4e07841d899c2b172a86c5a6816c3fd9dec0b6ce`.
 The actor-texture prerequisite on
-[#207](https://github.com/JEschete/VS-NativePort/issues/207#issuecomment-7644889716)
-now publishes actual emitted palette colors. Current work adds the
-frame-owned deferred texture-copy consumer; Game facial/scroll producers have
-not yet adopted it. Parent progress is on
+[#207](https://github.com/JEschete/VS-NativePort/issues/207#issuecomment-7645283052)
+now publishes actual emitted palette colors and has a frame-owned deferred
+texture-copy consumer. Current work adopts image-local scrolling for owned
+actors; keyed facial and scripted overlay producers remain to migrate.
+Parent progress is on
 [#206](https://github.com/JEschete/VS-NativePort/issues/206#issuecomment-7644897888).
 
 The owner requires completing #206, not stopping at an adoption checkpoint.
@@ -52,8 +53,11 @@ The deferred-copy consumer retains immutable images or live instances and their
 destinations, copies FIFO at the pre-scene bucket exit, and snapshots self-copy
 sources after earlier writes. Unrelated walks do not execute it; repeated walks
 replay it. Bucket clears, memory release/rebind, next-frame generation, closure
-and abandonment drop queued ownership. Production producers still queue legacy
-rectangle moves; wiring the native consumer is not facial-playback acceptance.
+and abandonment drop queued ownership. Owned actors now queue image-local
+scrolling in layer order, preserving the controller's timer/carry/bounce rules
+and horizontal copy quantum. Their native copies do not need a compatibility
+slot and retain their actor texture owners through retirement. Compatibility
+copies remain for the current renderer. This is not facial-playback acceptance.
 
 Model drawing has native and compatibility outputs sharing culling, splitting,
 appearance, limb selection and depth policy. Native UVs are image-local.
@@ -66,8 +70,8 @@ closed; their verified prerequisites do not close #206.
 
 ## Next steps
 
-Adopt actor-local scrolling and retained native texture-region definitions in
-the Game producers. Replace paired-set ETM reconstruction, preserve both keyed
+Adopt retained native texture-region definitions in the Game producers.
+Replace paired-set ETM reconstruction, preserve both keyed
 channels and scripted overlays, FIFO ordering, reset/cancellation and restoration.
 Then enable native actor submission for world and menu/preview contexts,
 establishing actual slot-16 pulse use from native drawing rather than guessing.

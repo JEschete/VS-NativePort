@@ -53,6 +53,10 @@ class ActorTextureInstance {
   [[nodiscard]] static std::expected<ActorTextureInstance, std::string> Create(
       std::shared_ptr<const ActorTextureResource> resource);
 
+  [[nodiscard]]
+  static std::expected<std::shared_ptr<Render::TextureInstance>, std::string>
+  BindUpdateTarget(const std::shared_ptr<ActorTextureInstance>& instance);
+
   [[nodiscard]] const ActorTextureResource& Resource() const noexcept {
     return *resource_;
   }

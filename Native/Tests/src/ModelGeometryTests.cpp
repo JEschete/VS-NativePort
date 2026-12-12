@@ -30,6 +30,8 @@
 #include "Actors/SequencePlayback.hpp"
 #include "Actors/SkeletonLive.hpp"
 #include "Actors/SkeletonLiveState.hpp"
+#include "Actors/TextureAnimation.hpp"
+#include "Actors/TextureAnimationLive.hpp"
 #include "Actors/Textures.hpp"
 #include "Actors/WeaponModel.hpp"
 #include "Audio/SeqRecordsLive.hpp"
@@ -39,6 +41,7 @@
 #include "Content/DataStore.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Render/Display.hpp"
+#include "Render/DrawList.hpp"
 #include "Render/Frame.hpp"
 #include "Render/FrameProjection.hpp"
 #include "Render/ModelDraw.hpp"
@@ -51,6 +54,7 @@
 #include "Render/Render.hpp"
 #include "Render/TextureInstance.hpp"
 #include "Render/Textures.hpp"
+#include "State/Timers.hpp"
 #include "TestSupport/LiveProjection.hpp"
 #include "TestSupport/ModelFixtures.hpp"
 
@@ -1990,6 +1994,218 @@ TEST_CASE("Cancelled texture reload preserves the native texture instance",
         VS::Content::ActorAssetOutcome::kCancelled);
   CHECK(world.Texture() == retained);
   CHECK(retained->Texture().Image() == before);
+}
+
+namespace {
+class LiveNativeScrollWorld : public LiveBodyQueueWorld {
+ public:
+  LiveNativeScrollWorld() {
+    Render::legacyCurrentOrderingTable = table_.data();
+    VS::State::tickSpeed = 2;
+    VS::Legacy::ClearOTagR(table_.data(), static_cast<int>(table_.size()));
+    REQUIRE(
+        Render::GameFrameTextureCopies().Open(&table_.back(), table_.back()));
+    const auto body = Model();
+    if (!body->shp.texture) throw std::logic_error("scroll fixture texture");
+    for (std::size_t index = 0; index < kRowWidth; ++index) {
+      body->shp.texture->pixels[index] = static_cast<std::uint8_t>(index + 1);
+    }
+    Complete(Submit(body));
+    Complete(Submit(body, kFirstSlot + 1));
+    auto& actor = actors[0];
+    for (std::size_t layer = 0; layer < 2; ++layer) {
+      actor.texture_scroll_bounds[layer] = {};
+      actor.texture_scroll_bounds[layer].width = kRowWidth;
+      actor.texture_scroll_bounds[layer].height = 64;
+      actor.texture_scroll[layer] = {};
+    }
+    actor.texture_overlays[0] = {.x = 4, .y = 0, .width = 4, .height = 1};
+    actor.texture_overlays[1] = {.x = 2, .y = 0, .width = 2, .height = 1};
+    actor.texture_scroll[1].x = 4;
+  }
+  ~LiveNativeScrollWorld() {
+    static_cast<void>(Render::GameFrameTextureCopies().Abandon());
+    Render::legacyCurrentOrderingTable = saved_table_;
+    VS::State::tickSpeed = saved_speed_;
+  }
+  LiveNativeScrollWorld(const LiveNativeScrollWorld&) = delete;
+  LiveNativeScrollWorld& operator=(const LiveNativeScrollWorld&) = delete;
+  LiveNativeScrollWorld(LiveNativeScrollWorld&&) = delete;
+  LiveNativeScrollWorld& operator=(LiveNativeScrollWorld&&) = delete;
+
+  void Present() { static_cast<void>(VS::Legacy::GpuWalkList(&table_.back())); }
+
+  std::vector<std::uint8_t> Pixels(std::size_t actor = 0) const {
+    const auto& pixels = Texture(actor)->Texture().Image().indices;
+    return {pixels.begin(), pixels.begin() + kRowWidth};
+  }
+
+ private:
+  static constexpr std::uint8_t kRowWidth = 8;
+  std::array<std::uint32_t, 0x822> table_{};
+  void* saved_table_ = Render::legacyCurrentOrderingTable;
+  decltype(VS::State::tickSpeed) saved_speed_ = VS::State::tickSpeed;
+};
+}  // namespace
+
+TEST_CASE("Live scrolling queues isolated native copies in layer order",
+          "[actor-texture-binding][native-texture-scroll]") {
+  const bool no_legacy_slot = GENERATE(false, true);
+  LiveNativeScrollWorld world;
+  if (no_legacy_slot) world.actors[0].texture_slot = 0xFF;
+  const auto original = world.Pixels();
+  const auto palettes = world.Texture()->Texture().Image().palettes;
+  VS::Actors::UpdateLiveActorTextureScrolling(&world.actors[0]);
+  CHECK(Render::GameFrameTextureCopies().Count() == 2);
+  CHECK(world.Pixels() == original);
+  world.Present();
+  CHECK(world.Pixels() == std::vector<std::uint8_t>{1, 2, 1, 2, 1, 2, 3, 4});
+  CHECK(world.Pixels(1) == original);
+  CHECK(world.Texture()->Texture().Image().palettes == palettes);
+}
+
+TEST_CASE("Abandoning native scrolling drops copies but not controller time",
+          "[actor-texture-binding][native-texture-scroll]") {
+  LiveNativeScrollWorld world;
+  const auto original = world.Pixels();
+  world.actors[0].texture_scroll[0].step_x = 1;
+  VS::Actors::UpdateLiveActorTextureScrolling(&world.actors[0]);
+  CHECK(world.actors[0].texture_scroll[0].x == 1);
+  CHECK(Render::GameFrameTextureCopies().Abandon() == 2);
+  world.Present();
+  CHECK(world.Pixels() == original);
+}
+
+TEST_CASE("Queued native scrolling retains a retired actor texture owner",
+          "[actor-texture-binding][native-texture-scroll]") {
+  LiveNativeScrollWorld world;
+  const auto texture = world.Texture();
+  VS::Actors::UpdateLiveActorTextureScrolling(&world.actors[0]);
+  VS::Content::ResetLiveActorAssetResources();
+  CHECK_FALSE(VS::Actors::LiveActorTexture(world.actors[0]));
+  world.Present();
+  const auto& pixels = texture->Texture().Image().indices;
+  CHECK(std::vector<std::uint8_t>(pixels.begin(), pixels.begin() + 8) ==
+        std::vector<std::uint8_t>{1, 2, 1, 2, 1, 2, 3, 4});
+}
+
+TEST_CASE("Live native scrolling refuses a rectangle outside its own image",
+          "[actor-texture-binding][native-texture-scroll]") {
+  LiveNativeScrollWorld world;
+  world.actors[0].texture_overlays[0].x = 7;
+  world.actors[0].texture_scroll_bounds[1].width = 0;
+  const auto original = world.Pixels();
+  VS::Actors::UpdateLiveActorTextureScrolling(&world.actors[0]);
+  CHECK(Render::GameFrameTextureCopies().Count() == 0);
+  CHECK(Render::GameFrameTextureCopies().RefusedCount() == 1);
+  world.Present();
+  CHECK(world.Pixels() == original);
+  CHECK(world.Pixels(1) == original);
+}
+
+namespace {
+VS::Actors::TextureScrolling ModelScrolling(
+    const VS::Content::ShpModelDocument& model) {
+  VS::Actors::TextureScrolling scrolling;
+  for (std::size_t layer = 0; layer < scrolling.bounds.size(); ++layer) {
+    const auto& bounds = model.shp.layout.texture_scroll_bounds[layer];
+    const auto& overlay = model.shp.layout.texture_overlays[layer];
+    scrolling.bounds[layer] = {.x = bounds.x,
+                               .y = bounds.y,
+                               .width = bounds.width,
+                               .height = bounds.height,
+                               .bounces = bounds.bounces};
+    scrolling.states[layer] = {
+        .x = bounds.x,
+        .y = bounds.y,
+        .step_x = static_cast<std::int8_t>(bounds.initial_step_x),
+        .step_y = static_cast<std::int8_t>(bounds.initial_step_y),
+        .interval = bounds.interval};
+    scrolling.overlays[layer] = {.x = overlay.x,
+                                 .y = overlay.y,
+                                 .width = overlay.width,
+                                 .height = overlay.height};
+  }
+  return scrolling;
+}
+
+void CompareNativeScrollPixels(
+    const VS::Content::ShpModelDocument& model,
+    const std::shared_ptr<const VS::Actors::ActorTextureResource>& resource) {
+  const auto texture =
+      std::make_shared<Render::TextureInstance>(VS::test_support::Required(
+          Render::TextureInstance::Create(resource->image)));
+  const auto source = std::shared_ptr<const VS::Content::NativeImage>(
+      texture, &texture->Image());
+  const auto depth = source->depth == VS::Content::ImageDepth::kIndexed8
+                         ? VS::Actors::TextureDepth::k8Bit
+                         : VS::Actors::TextureDepth::k4Bit;
+  auto native_state = ModelScrolling(model);
+  auto legacy_state = native_state;
+  const Render::PageSpace::Rect area{
+      0, 0,
+      static_cast<int>(source->width /
+                       VS::Content::PixelsPerHalfword(source->depth)),
+      static_cast<int>(source->height)};
+  Render::PageSpace reference;
+  auto words = VS::Content::PackedWords(*source);
+  reference.Upload(area, words.data());
+  std::size_t applied = 0;
+  for (int tick = 0; tick < 512; ++tick) {
+    CAPTURE(tick);
+    const auto legacy =
+        VS::Actors::StepTextureScrolling(legacy_state, {.depth = depth}, 2, -1);
+    for (const auto& move : legacy) {
+      if (!move) continue;
+      reference.Copy({move->source.x, move->source.y, move->source.width,
+                      move->source.height},
+                     move->x, move->y);
+    }
+    const auto native =
+        VS::Actors::StepTextureScrollingPixels(native_state, depth, 2, -1);
+    for (const auto& move : native) {
+      if (!move) continue;
+      REQUIRE(texture->CopyPixels(
+          {.source = source,
+           .source_x = static_cast<std::uint32_t>(move->source_x),
+           .source_y = static_cast<std::uint32_t>(move->source_y),
+           .width = static_cast<std::uint32_t>(move->width),
+           .height = static_cast<std::uint32_t>(move->height),
+           .target_x = static_cast<std::uint32_t>(move->target_x),
+           .target_y = static_cast<std::uint32_t>(move->target_y)}));
+      ++applied;
+    }
+    reference.Download(area, words.data());
+    CHECK(
+        std::ranges::equal(VS::Content::PackedWords(texture->Image()), words));
+  }
+  CHECK(applied > 0);
+}
+}  // namespace
+
+TEST_CASE("Native scrolling matches page-space pixels for scrolling characters",
+          "[extract][native-texture-scroll-data]") {
+  namespace Content = VS::Content;
+  const auto models = VS::test_support::ExtractedModels();
+  if (!models) {
+    SKIP("Extracted Native/data is unavailable");
+    return;
+  }
+  Content::DataStore::ScopedOverride restore;
+  REQUIRE(Content::DataStore::OpenShared(models->parent_path().parent_path()));
+  const auto* store = Content::DataStore::Get();
+  REQUIRE(store != nullptr);
+  if (store == nullptr) return;
+  const auto id = GENERATE("model.obj.1b", "model.obj.27", "model.obj.2b",
+                           "model.obj.2c", "model.obj.48");
+  CAPTURE(id);
+  const auto model = VS::test_support::Required(
+      Content::LoadCharacterModelDefinition(*store, id));
+  const auto lender = VS::test_support::Required(
+      Content::LoadCharacterTextureDefinition(*store, *model));
+  const auto resource = VS::test_support::Required(
+      VS::Actors::BuildActorTexture(lender ? lender : model));
+  CompareNativeScrollPixels(*model, resource);
 }
 
 TEST_CASE("Native actor palette writes publish at the presentation boundary",

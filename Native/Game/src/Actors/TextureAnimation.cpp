@@ -186,14 +186,11 @@ TextureMove TextureOverlayMove(int source_x, int source_y,
                        source_y + layout.sheet_row, overlay, layout);
 }
 
-TextureScrollMoves StepTextureScrolling(TextureScrolling& scrolling,
-                                        const ActorTextureLayout& layout,
-                                        int tick_speed, int carried_height) {
-  const int divisor = TexelsPerHalfword(layout.depth);
-  const int origin_x = layout.slot_x * kPageColumns;
-  const int origin_y =
-      (layout.slot_y * kPageLines) + (layout.slot_row * kRowLines);
-  TextureScrollMoves moves;
+ScrollPixelMoves StepTextureScrollingPixels(TextureScrolling& scrolling,
+                                            TextureDepth depth, int tick_speed,
+                                            int carried_height) {
+  const int divisor = TexelsPerHalfword(depth);
+  ScrollPixelMoves moves;
   for (std::size_t layer = 0; layer < moves.size(); ++layer) {
     const TextureScrollBounds& bounds = scrolling.bounds.at(layer);
     TextureScrollState& state = scrolling.states.at(layer);
@@ -216,11 +213,38 @@ TextureScrollMoves StepTextureScrolling(TextureScrolling& scrolling,
                                  bounds.y, bounds.height, bounds.bounces);
     state.x = static_cast<std::uint8_t>(x);
     state.y = static_cast<std::uint8_t>(y);
-    moves.at(layer) = TextureMove{
-        .source = SheetRect(origin_x + (x / divisor), origin_y + y,
-                            overlay.width / divisor, overlay.height),
-        .x = origin_x + (overlay.x / divisor),
-        .y = origin_y + overlay.y};
+    moves.at(layer) =
+        TexturePixelMove{.source_x = (x / divisor) * divisor,
+                         .source_y = y,
+                         .target_x = (overlay.x / divisor) * divisor,
+                         .target_y = overlay.y,
+                         .width = (overlay.width / divisor) * divisor,
+                         .height = overlay.height};
+  }
+  return moves;
+}
+
+TextureMove TextureScrollMove(const TexturePixelMove& move,
+                              const ActorTextureLayout& layout) {
+  const int divisor = TexelsPerHalfword(layout.depth);
+  const int origin_x = layout.slot_x * kPageColumns;
+  const int origin_y =
+      (layout.slot_y * kPageLines) + (layout.slot_row * kRowLines);
+  return {.source = SheetRect(origin_x + move.source_x / divisor,
+                              origin_y + move.source_y, move.width / divisor,
+                              move.height),
+          .x = origin_x + move.target_x / divisor,
+          .y = origin_y + move.target_y};
+}
+
+TextureScrollMoves StepTextureScrolling(TextureScrolling& scrolling,
+                                        const ActorTextureLayout& layout,
+                                        int tick_speed, int carried_height) {
+  const auto pixels = StepTextureScrollingPixels(scrolling, layout.depth,
+                                                 tick_speed, carried_height);
+  TextureScrollMoves moves;
+  for (std::size_t layer = 0; layer < moves.size(); ++layer) {
+    if (pixels[layer]) moves[layer] = TextureScrollMove(*pixels[layer], layout);
   }
   return moves;
 }

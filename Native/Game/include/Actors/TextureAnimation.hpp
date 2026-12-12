@@ -11,8 +11,8 @@
 // An actor's animated texture cells (BATTLE.PRG 40564.c). Two keyed channels
 // copy one cell of the actor's texture sheet over a region of its drawn
 // texture, scripts copy single cells, and four regions scroll inside their
-// bounds. The core turns the actor's texture state into VRAM rectangle moves;
-// TextureAnimationLive.cpp binds the actor records and queues the moves.
+// bounds. Scrolling produces image-local pixel copies; compatibility placement
+// remains separate. TextureAnimationLive.cpp binds records and queues updates.
 namespace VS::Actors {
 inline constexpr int kTextureAnimationChannels = 2;
 inline constexpr int kTextureScrollLayers = 4;
@@ -216,6 +216,28 @@ struct TextureScrolling {
 inline constexpr int kNoCarriedScrollHeight = -1;
 
 using TextureScrollMoves = OptionalEach<TextureMove, kTextureScrollLayers>;
+
+struct TexturePixelMove {
+  std::int32_t source_x = 0;
+  std::int32_t source_y = 0;
+  std::int32_t target_x = 0;
+  std::int32_t target_y = 0;
+  std::int32_t width = 0;
+  std::int32_t height = 0;
+
+  friend bool operator==(const TexturePixelMove&,
+                         const TexturePixelMove&) = default;
+};
+
+using ScrollPixelMoves = OptionalEach<TexturePixelMove, kTextureScrollLayers>;
+
+// Image-local copies preserve the imported controller's horizontal copy
+// quantum, but have no texture slot, page or row destination.
+[[nodiscard]] ScrollPixelMoves StepTextureScrollingPixels(
+    TextureScrolling& scrolling, TextureDepth depth, int tick_speed,
+    int carried_height);
+[[nodiscard]] TextureMove TextureScrollMove(const TexturePixelMove& move,
+                                            const ActorTextureLayout& layout);
 
 // BATTLE.PRG func_800AB4F0 (40564.c:1552). Advances each layer's timer by half
 // the tick speed; a layer past its interval steps its window and copies it

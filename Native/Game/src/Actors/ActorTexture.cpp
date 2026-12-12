@@ -62,6 +62,16 @@ ActorTextureInstance::ActorTextureInstance(
     Render::TextureInstance texture)
     : resource_(std::move(resource)), texture_(std::move(texture)) {}
 
+std::expected<std::shared_ptr<Render::TextureInstance>, std::string>
+ActorTextureInstance::BindUpdateTarget(
+    const std::shared_ptr<ActorTextureInstance>& instance) {
+  if (!instance) {
+    return std::unexpected("actor texture update needs an owned instance");
+  }
+  return std::shared_ptr<Render::TextureInstance>(instance,
+                                                  &instance->texture_);
+}
+
 std::expected<void, std::string> ActorTextureInstance::UpdatePalette(
     ActorTexturePalette palette, std::size_t first,
     std::span<const std::uint16_t> colors) {

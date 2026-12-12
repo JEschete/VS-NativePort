@@ -9,15 +9,18 @@
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
+#include <memory>
 #include <optional>
 
 #include "Actors/ActorRecord.hpp"
 #include "Actors/ActorTableLive.hpp"
+#include "Actors/ActorTexture.hpp"
 #include "Actors/Animation.hpp"
 #include "Actors/TextureAnimation.hpp"
 #include "Actors/TextureAnimationRecords.hpp"
 #include "Actors/Textures.hpp"
 #include "Core/Diagnostics.hpp"
+#include "Render/DrawList.hpp"
 #include "Render/UiPacketsLive.hpp"
 #include "State/Timers.hpp"
 
@@ -178,6 +181,35 @@ void WarnSlotRefused(const VS::Actors::ActorRecord& actor,
 
 void QueueMove(const TextureMove& move) {
   Render::QueueLiveTextureRectangleMove(move.source, move.x, move.y);
+}
+
+void QueueNativeScroll(const ActorRecord& actor,
+                       const std::shared_ptr<ActorTextureInstance>& texture,
+                       const TexturePixelMove& move) {
+  constexpr const char* kOperation = "UpdateActorTextureScrolling";
+  if (move.source_x < 0 || move.source_y < 0 || move.target_x < 0 ||
+      move.target_y < 0 || move.width <= 0 || move.height <= 0) {
+    WarnActorRefused(kOperation,
+                     "native scroll rectangle is empty or negative");
+    return;
+  }
+  const auto target = ActorTextureInstance::BindUpdateTarget(texture);
+  if (!target) {
+    WarnActorRefused(kOperation, target.error().c_str());
+    return;
+  }
+  if (!Render::GameFrameTextureCopies().Submit(
+          {.target = *target,
+           .patch = {.source_x = static_cast<std::uint32_t>(move.source_x),
+                     .source_y = static_cast<std::uint32_t>(move.source_y),
+                     .width = static_cast<std::uint32_t>(move.width),
+                     .height = static_cast<std::uint32_t>(move.height),
+                     .target_x = static_cast<std::uint32_t>(move.target_x),
+                     .target_y = static_cast<std::uint32_t>(move.target_y)},
+           .source_instance = *target})) {
+    VS::Core::Warnf("actors", "%s refused: actor %u native texture copy failed",
+                    kOperation, static_cast<unsigned>(actor.instance.slot));
+  }
 }
 
 [[nodiscard]] TextureScrolling ScrollingOf(
@@ -378,19 +410,22 @@ void UpdateLiveActorTextureScrolling(VS::Actors::ActorRecord* actor,
   // The timers run for an actor with no usable slot; only its copies, which
   // would read past the slot tables, are refused.
   const std::optional<ActorTextureLayout> layout = SlotLayout(*actor);
+  const auto texture = LiveActorTexture(*actor);
+  const auto depth =
+      actor->is_8bit_texture != 0 ? TextureDepth::k8Bit : TextureDepth::k4Bit;
   TextureScrolling scrolling = ScrollingOf(*actor);
-  const TextureScrollMoves moves =
-      StepTextureScrolling(scrolling, layout.value_or(ActorTextureLayout{}),
-                           VS::State::tickSpeed, carried_height);
+  const auto moves = StepTextureScrollingPixels(
+      scrolling, depth, VS::State::tickSpeed, carried_height);
   StoreScrolling(scrolling, *actor);
   bool refused = false;
-  for (const std::optional<TextureMove>& move : moves) {
+  for (const auto& move : moves) {
     if (!move.has_value()) continue;
+    if (texture) QueueNativeScroll(*actor, texture, *move);
     if (!layout.has_value()) {
       refused = true;
       continue;
     }
-    QueueMove(*move);
+    QueueMove(TextureScrollMove(*move, *layout));
   }
   if (refused) WarnSlotRefused(*actor, kOperation);
 }

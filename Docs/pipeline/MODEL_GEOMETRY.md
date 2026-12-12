@@ -190,9 +190,15 @@ the pre-scene bucket's exit only when the walk visited that bucket; repeated
 walks replay the operations. Clearing/rebinding the bucket, starting its next
 frame, closing or abandoning the list discards queued ownership.
 
+Owned actors' scrolling now queues image-local self-copies, retaining the full
+actor texture owner. Layer order, timer/carry rules, bouncing and the imported
+4-/8-bit controller's horizontal copy quantum remain unchanged. Native copies
+do not depend on a compatibility texture slot. Compatibility copies continue
+for the current renderer; missing native components do not create new ones.
+
 The initial asset loader still reaches palette sources through the existing
-compatibility adapter. Production facial/scroll producers have not yet adopted
-the native copy list, and production native actor drawing remains
+compatibility adapter. Keyed facial and scripted overlay producers have not yet
+adopted the native copy list, and production native actor drawing remains
 [#207](https://github.com/JEschete/VS-NativePort/issues/207) integration work;
 palette bindings and a deferred-copy consumer alone do not establish facial playback.
 
