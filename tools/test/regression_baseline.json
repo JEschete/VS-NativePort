@@ -9647,7 +9647,7 @@
    "Shared bank retirement preserves unrelated and failed borrowers",
    "Shared bank retirement refuses invalid banks and failed restarts",
    "Shared bank retirement unwinds and clears every posed actor",
-   "Shared bank selection resets textures only for actors losing a row",
+   "Shared bank selection resets actors losing a texture source",
    "Shared bank texture resets refuse an out-of-range bank index",
    "Shared composite source changes require all affected owners",
    "Shared enemy definitions retain every source record in stable order",
