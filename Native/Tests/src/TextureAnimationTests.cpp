@@ -15,6 +15,7 @@
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include "Actors/ActorRecord.hpp"
 #include "Actors/Animation.hpp"
@@ -894,4 +895,74 @@ TEST_CASE("Native direct texture patches preserve color words and ownership",
         std::vector<std::uint16_t>{0x8000, 0x0000, 0x8000, 0xFFFF});
   instance->Restore();
   CHECK(instance->Image() == original);
+  CHECK_FALSE(instance->ReplacePalettes(
+      std::array{std::vector<std::uint16_t>{0x001F, 0x8000, 0xFFFF, 0}}));
+}
+
+TEST_CASE("Native palette replacement owns exact actor-local color words",
+          "[texture-instance][native-actor-textures][native-palette-state]") {
+  const auto depth = GENERATE(ImageDepth::kIndexed4, ImageDepth::kIndexed8);
+  const auto base = TextureBase(depth);
+  const auto original = *base;
+  auto first = TextureInstance::Create(base);
+  auto second = TextureInstance::Create(base);
+  REQUIRE(first.has_value());
+  REQUIRE(second.has_value());
+  if (!first || !second) return;
+  auto palettes = original.palettes;
+  palettes[0] = {0x8000, 0, 0xFFFF, 0x001F};
+  palettes.push_back({0x83E0, 0x7C00, 0x8000, 0});
+  auto expected = original;
+  expected.palettes = palettes;
+  REQUIRE(first->ReplacePalettes(palettes));
+  palettes[0][0] = 0x7FFF;
+  REQUIRE(first->ReplacePalettes(first->Image().palettes));
+  CHECK(first->Image() == expected);
+  CHECK(second->Image() == original);
+  CHECK(*base == original);
+}
+
+TEST_CASE("Pixel replacement and restoration retain animated palettes",
+          "[texture-instance][native-actor-textures][native-palette-state]") {
+  const auto base = TextureBase(ImageDepth::kIndexed8);
+  auto instance = TextureInstance::Create(base);
+  REQUIRE(instance.has_value());
+  if (!instance) return;
+  auto expected = *base;
+  expected.palettes = {{0x8000, 0, 0x001F, 0xFFFF}};
+  const auto patch = FirstPatch(TextureSource(ImageDepth::kIndexed8));
+  REQUIRE(instance->ReplacePatches(std::span(&patch, 1)));
+  REQUIRE(instance->ReplacePalettes(expected.palettes));
+  auto moved = patch;
+  moved.target_x = 5;
+  REQUIRE(instance->ReplacePatches(std::span(&moved, 1)));
+  CheckTexturePixels(*instance, expected,
+                     {0, 1, 2, 3, 0, 3, 3, 3, 0, 1, 2, 3, 0, 1, 2, 3});
+  SECTION("removing patches") { REQUIRE(instance->ReplacePatches({})); }
+  SECTION("restoring repeatedly") {
+    instance->Restore();
+    instance->Restore();
+  }
+  CHECK(instance->Image() == expected);
+}
+
+TEST_CASE("Palette replacement validates every row before publication",
+          "[texture-instance][native-actor-textures][native-palette-state]") {
+  const auto base = TextureBase(ImageDepth::kIndexed4);
+  auto instance = TextureInstance::Create(base);
+  REQUIRE(instance.has_value());
+  if (!instance) return;
+  const auto patch = FirstPatch(TextureSource(ImageDepth::kIndexed4));
+  REQUIRE(instance->ReplacePatches(std::span(&patch, 1)));
+  const auto before = instance->Image();
+  auto palettes = before.palettes;
+  palettes[0][0] = 0x7FFF;
+  SECTION("no rows") { palettes.clear(); }
+  SECTION("short late row") { palettes.back().pop_back(); }
+  SECTION("long late row") { palettes.back().push_back(0x001F); }
+  const auto result = instance->ReplacePalettes(palettes);
+  REQUIRE_FALSE(result.has_value());
+  if (result) return;
+  CHECK(result.error().starts_with("texture palette"));
+  CHECK(instance->Image() == before);
 }

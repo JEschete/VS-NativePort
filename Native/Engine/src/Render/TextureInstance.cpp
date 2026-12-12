@@ -6,6 +6,7 @@
 #include <memory>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "Render/DrawPolygon.hpp"
 
@@ -94,12 +95,38 @@ std::expected<void, std::string> TextureInstance::ReplacePatches(
     }
   }
   auto replacement = *base_;
+  replacement.palettes = image_.palettes;
   for (const auto& patch : patches) CopyPatch(replacement, patch);
   image_ = std::move(replacement);
   return {};
 }
 
-void TextureInstance::Restore() { image_ = *base_; }
+std::expected<void, std::string> TextureInstance::ReplacePalettes(
+    std::span<const std::vector<std::uint16_t>> palettes) {
+  if (!Content::IsIndexed(image_.depth)) {
+    return std::unexpected("a direct texture cannot replace palette rows");
+  }
+  if (palettes.empty()) {
+    return std::unexpected("texture palettes require at least one row");
+  }
+  const auto entries = base_->PaletteEntries();
+  for (std::size_t row = 0; row < palettes.size(); ++row) {
+    if (palettes[row].size() != entries) {
+      return std::unexpected(
+          std::format("texture palette {} has {} entries; expected {}", row,
+                      palettes[row].size(), entries));
+    }
+  }
+  std::vector<std::vector<std::uint16_t>> replacement(palettes.begin(),
+                                                      palettes.end());
+  image_.palettes = std::move(replacement);
+  return {};
+}
+
+void TextureInstance::Restore() {
+  image_.indices = base_->indices;
+  image_.texels = base_->texels;
+}
 
 std::expected<void, std::string> NativeTextureMaterial::Validate() const {
   if (!texture) return std::unexpected("native material has no texture");

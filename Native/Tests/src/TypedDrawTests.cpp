@@ -674,6 +674,25 @@ TEST_CASE("Owned native texture coordinates outside the image are transparent",
   CHECK(std::ranges::equal(DrawAreaPixels(pages), before));
 }
 
+TEST_CASE("Owned palette animation changes only its actor and survives restore",
+          "[render][typed-draw][native-texture-draw][native-palette-state]") {
+  const auto base = NativeDrawImage(ImageDepth::kIndexed8);
+  const auto first = OwnedTexture(base);
+  const auto second = OwnedTexture(base);
+  const auto before = DrawTexturePair(first, second);
+  auto palettes = base->palettes;
+  std::swap(palettes[0], palettes[1]);
+  REQUIRE(first->ReplacePalettes(palettes));
+  const auto changed = DrawTexturePair(first, second);
+  CHECK_FALSE(
+      std::ranges::equal(DrawAreaPixels(changed), DrawAreaPixels(before)));
+  CHECK(std::ranges::equal(SecondTexturePixels(changed),
+                           SecondTexturePixels(before)));
+  first->Restore();
+  CHECK(std::ranges::equal(DrawAreaPixels(DrawTexturePair(first, second)),
+                           DrawAreaPixels(changed)));
+}
+
 TEST_CASE("A typed frame retains native texture owners until it closes",
           "[render][typed-draw][native-texture-draw]") {
   const DrawListGuard guard;

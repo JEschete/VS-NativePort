@@ -127,9 +127,10 @@ Weapons are §6.2.4 and ZUD enemy archetypes §6.2.5.
       including current lenders. It validates current dependencies, depth and unique image/model bindings.
       Snapshots survive edits and store teardown. Region dimensions are independent; ETM packing and sheet limits
       apply only to the explicit reconstruction reader, which uses this API. Production still reconstructs ETM.
-    - `Render::TextureInstance` shares an immutable base but owns current pixels. Replacing ordered patches restores
-      old footprints and preserves base palettes/color words; invalid source/depth/rectangle/palette bindings
-      change nothing. Coordinates are pixels, not packed words; later patches win overlaps.
+    - `Render::TextureInstance` shares an immutable base but owns current pixels and palettes. Palette replacement
+      owns complete rows at the base's entry capacity; direct textures refuse it. Pixel patch replacement/restoration
+      retains these animated palettes. Invalid bindings change nothing. Patch coordinates are pixels, not packed
+      words; replacing patches restores old footprints, and later patches win overlaps.
     - `NativeTextureMaterial` binds owned images to typed polygons with explicit palette/blend selection and
       image-local UVs (transparent border), without source page uploads or CLUT lookup. Frames retain owners;
       packet encoding refuses native materials. Production actor drawing, deferred updates, complete actor/equipment

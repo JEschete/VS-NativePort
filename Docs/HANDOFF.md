@@ -3,7 +3,7 @@
 ## Current state
 
 Branch: `main`. Published baseline:
-`93ed8bc4b9ad4106008c25994895d66882eac003`.
+`93eb0957ca46e7d6ef081b147fd02eb3f291c4dc`.
 [#602](https://github.com/JEschete/VS-NativePort/issues/602),
 [#603](https://github.com/JEschete/VS-NativePort/issues/603),
 [#606](https://github.com/JEschete/VS-NativePort/issues/606),
@@ -13,9 +13,9 @@ are closed.
 Production shared-scene playback and a native binding edit are recorded on
 [#206](https://github.com/JEschete/VS-NativePort/issues/206#issuecomment-7637763739).
 Current work is the actor-texture prerequisite on
-[#207](https://github.com/JEschete/VS-NativePort/issues/207#issuecomment-7641539622):
-direct native model submission and image-local actor geometry, followed by
-production texture/palette ownership and deferred updates.
+[#207](https://github.com/JEschete/VS-NativePort/issues/207#issuecomment-7641930351):
+dynamic palette ownership, followed by production actor texture bindings and
+deferred updates.
 
 The owner requires completing #206, not stopping at an adoption checkpoint.
 Define and finish prerequisites, then return to #206; only an owner decision
@@ -38,7 +38,9 @@ Actor texture definitions resolve independent indexed regions and current
 model/base-palette owners. Snapshots survive edits and store teardown;
 the live effect stream still uses the explicit ETM reconstruction reader.
 Native texture instances own current pixels and atomically replace ordered
-patches, restoring old footprints without changing the shared base or palettes.
+patches, restoring old footprints without changing the shared base.
+They can replace complete palette rows at fixed entry capacity; pixel updates
+and restoration preserve current palette animation.
 Typed materials render those images with explicit palette/blend selection and
 frame-held ownership, without source page uploads.
 

@@ -5,6 +5,7 @@
 #include <memory>
 #include <span>
 #include <string>
+#include <vector>
 
 #include "Content/NativeImage.hpp"
 
@@ -29,11 +30,17 @@ class TextureInstance {
     return image_;
   }
 
+  // Replaces owned palette rows without changing pixels or entry capacity.
+  // Indexed images require at least one complete row; failure changes nothing.
+  [[nodiscard]] std::expected<void, std::string> ReplacePalettes(
+      std::span<const std::vector<std::uint16_t>> palettes);
+
   // Rectangles use pixels, not packed words. Patches replace pixels/indices,
-  // never the base palettes. Later patches win where their rectangles overlap.
+  // retaining current palettes. Later patches win where rectangles overlap.
   // A complete replacement restores old footprints; failure changes nothing.
   [[nodiscard]] std::expected<void, std::string> ReplacePatches(
       std::span<const TexturePatch> patches);
+  // Restores base pixels while retaining current palette animation.
   void Restore();
 
  private:
