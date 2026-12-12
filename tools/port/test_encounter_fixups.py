@@ -730,7 +730,9 @@ int func_800F9800(void) {
         self.assertIn("FindLiveBoundClip(actor)", restart)
         self.assertIn("EventRestart::kUnavailable", restart)
         self.assertIn("return -1;", restart)
-        self.assertIn("BankHandle(actor.shared_sequences[slot]) == actor.animation_header", live)
+        # #206: shared clips unwind only from the bound native pose; the live record keeps no packed shared bank.
+        self.assertIn("animation >= kFirstSharedAnimation &&", live)
+        self.assertNotIn("shared_sequences", live)
         # #276 slice 20b: shared-bank retirement is owned; the Live host asks whether the bound clip has events.
         control = (root / r"Native\Game\src\Actors\AnimationControlLive.cpp").read_text(encoding="utf-8")
         self.assertIn("BoundLiveAnimationClip(record)", control)

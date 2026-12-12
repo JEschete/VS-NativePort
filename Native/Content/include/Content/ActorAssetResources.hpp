@@ -81,7 +81,7 @@ class ActorModelResource final {
     definition_.owned_sequence = AssetAddress::kNone;
     definition_.common_sequence = AssetAddress::kNone;
     definition_.battle_sequence = AssetAddress::kNone;
-    definition_.shared_sequences.fill(AssetAddress::kNone);
+    definition_.special_sequence = AssetAddress::kNone;
     definition_.native_shared_sequences.fill(nullptr);
     definition_.slot = 0;
     definition_.companion_slot = 0;

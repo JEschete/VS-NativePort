@@ -115,7 +115,6 @@ class LiveNativeWorld {
     VS::Actors::actorRecords[actor.instance.slot] = previous_;
     VS::Actors::lastResolvedSequenceIndex = resolved_;
     VS::Actors::sharedSequenceBankIndex = shared_bank_;
-    VS::Actors::sharedSequenceBankTexturePages = bank_pages_;
     VS::Render::LiveTexturePages() = texture_pages_;
     active = previous_active_;
   }
@@ -192,8 +191,6 @@ class LiveNativeWorld {
   VS::Actors::ActorRecord* previous_;
   char resolved_;
   std::uint8_t shared_bank_;
-  decltype(VS::Actors::sharedSequenceBankTexturePages) bank_pages_ =
-      VS::Actors::sharedSequenceBankTexturePages;
   VS::Render::TexturePageTable texture_pages_ = VS::Render::LiveTexturePages();
   LiveNativeWorld* previous_active_;
   std::vector<VS::Content::ActorAssetTicket> tickets_;
@@ -233,11 +230,12 @@ std::shared_ptr<const VS::Content::AnimationSetDocument> LiveNativeSharedSet(
 }
 
 void QueueNativeSharedSet(
-    std::shared_ptr<const VS::Content::AnimationSetDocument> definition) {
+    std::shared_ptr<const VS::Content::AnimationSetDocument> definition,
+    std::int8_t bank = 1) {
   REQUIRE(VS::Content::QueueLiveActorAsset(
               {.kind = static_cast<std::uint8_t>(
                    VS::Content::ActorAssetKind::kSequenceLoad),
-               .target_slot = 1,
+               .target_slot = bank,
                .native_animation_set = std::move(definition),
                .sub_kind = 1}) == 0);
 }
@@ -258,7 +256,6 @@ TEST_CASE("Native shared sets stage and play entries beyond the ESQ table",
                                              0) == 0);
   CHECK(world.State().pose.bank.get() ==
         &definition->file.entries.at(19).animation.bank);
-  CHECK(world.actor.shared_sequences[0] == nullptr);
   VS::Actors::AdvanceLiveSkeletalAnimation(world.actor, 0);
   VS::Actors::AdvanceLiveSkeletalAnimation(world.actor, 0);
   CHECK(world.actor.pose.bone_keys[kRootPoseKey].vx == 4);
@@ -381,7 +378,6 @@ struct LiveSharedEffectWorld {
 
   void Stage() {
     world.UseNativeBody();
-    VS::Actors::sharedSequenceBankTexturePages[0] = 0;
     VS::Render::LiveTexturePages()[25] = {};
     REQUIRE(VS::Content::QueueLiveActorAsset(
                 {.kind = static_cast<std::uint8_t>(
@@ -395,10 +391,7 @@ struct LiveSharedEffectWorld {
     VS::Content::UpdateLiveActorAssetQueue();
   }
 
-  void Retire() {
-    CHECK(VS::Actors::sharedSequenceBankTexturePages[0] == 0);
-    CHECK(VS::Actors::UnloadLiveSharedSequence(1) == 0);
-  }
+  void Retire() { CHECK(VS::Actors::UnloadLiveSharedSequence(1) == 0); }
 };
 }  // namespace
 
@@ -409,7 +402,6 @@ TEST_CASE("Live shared effect reads clean up cancellation and changed actors",
                SharedEffectFinish::kPublish);
   LiveSharedEffectWorld fixture;
   fixture.Stage();
-  CHECK(VS::Actors::sharedSequenceBankTexturePages[0] == 0);
   if (finish == SharedEffectFinish::kCancel) {
     CHECK(VS::Content::ClearLiveActorAssetQueue());
   } else {
@@ -423,7 +415,6 @@ TEST_CASE("Live shared effect reads clean up cancellation and changed actors",
   if (finish == SharedEffectFinish::kPublish) {
     fixture.Retire();
   }
-  CHECK(VS::Actors::sharedSequenceBankTexturePages[0] == 0);
 }
 
 TEST_CASE("Native shared retirement preserves displaced vertices on refusal",
@@ -431,21 +422,43 @@ TEST_CASE("Native shared retirement preserves displaced vertices on refusal",
   LiveNativeWorld world;
   DisplaceSharedActor(world);
   const auto selected = world.State().pose.bank;
-  const bool busy_texture = GENERATE(false, true);
-  if (busy_texture) {
-    VS::Actors::sharedSequenceBankTexturePages[0] = 25;
-    VS::Render::LiveTexturePages()[25] = {};
-  } else {
-    world.State().pose.clip = 99;
-  }
+  world.State().pose.clip = 99;
   CHECK(VS::Actors::UnloadLiveSharedSequence(1) < 0);
   CHECK(world.VertexX() == 12);
   CHECK(world.State().pose.bank == selected);
-  VS::Actors::sharedSequenceBankTexturePages[0] = 0;
   world.State().pose.clip = 0;
   CHECK(VS::Actors::UnloadLiveSharedSequence(1) == 0);
   CHECK(world.VertexX() == 10);
   CHECK_FALSE(world.State().pose.bank);
+}
+
+TEST_CASE("Native shared retirement unwinds the bound bank after reselection",
+          "[native-shared-set][native-sequence-live][shared-set-lifecycle]") {
+  LiveNativeWorld world;
+  DisplaceSharedActor(world);
+  VS::Actors::sharedSequenceBankIndex = 1;
+  CHECK(VS::Actors::UnloadLiveSharedSequence(1) == 0);
+  CHECK(world.VertexX() == 10);
+  CHECK_FALSE(world.State().pose.bank);
+}
+
+TEST_CASE("Native shared retirement keeps actors posed from another bank",
+          "[native-shared-set][native-sequence-live][shared-set-lifecycle]") {
+  LiveNativeWorld world;
+  LiveNativeWorld other(3);
+  other.UseNativeBody();
+  DisplaceSharedActor(world);
+  VS::Actors::sharedSequenceBankIndex = 1;
+  QueueNativeSharedSet(LiveNativeSharedSet(1), 2);
+  VS::Content::UpdateLiveActorAssetQueue();
+  VS::Content::UpdateLiveActorAssetQueue();
+  REQUIRE(VS::Actors::PlayLiveActorAnimation(3, 220, 0, 0) == 0);
+  const auto other_bank = other.State().pose.bank;
+  REQUIRE(other_bank);
+  CHECK(VS::Actors::UnloadLiveSharedSequence(1) == 0);
+  CHECK(world.VertexX() == 10);
+  CHECK(other.State().pose.bank == other_bank);
+  CHECK(other.State().shared_banks[1]);
 }
 
 TEST_CASE("Native material banks stage and play without a work buffer",
@@ -788,7 +801,7 @@ TEST_CASE("Native special animation maps are not narrowed to a byte count",
   CHECK(VS::Actors::PlayLiveActorAnimation(LiveNativeWorld::kSlot, 254, 0, 0) ==
         0);
   CHECK(world.actor.pose.bone_keys[kRootPoseKey].vx == 2);
-  CHECK(world.actor.shared_sequences[3] == nullptr);
+  CHECK(world.actor.special_sequence == nullptr);
 }
 
 TEST_CASE("Live native unavailable mappings refuse selection without fallback",

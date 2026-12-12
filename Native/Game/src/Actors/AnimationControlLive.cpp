@@ -147,12 +147,8 @@ AnimationActor LoadLiveAnimationActor(const VS::Actors::ActorRecord& live) {
         live.texture_animation_slots[channel].current_frame;
   }
   for (std::size_t bank = 0; bank < kSharedSequenceBanks; ++bank) {
-    // Only legacy records read row 2, which aliases momentum_distance.
     actor.shared_texture_sources.at(bank) =
-        native != nullptr ? native->shared_textures.at(bank) != nullptr
-                          : live.texture_row_offsets[bank] != kNoTextureRow;
-    actor.shared_sequences.at(bank) =
-        HandleOf<SequenceHandle>(live.shared_sequences[bank]);
+        native != nullptr && native->shared_textures.at(bank) != nullptr;
   }
   actor.sound_effect = LoadSlot(live.sound_effect);
   actor.sound_effect_target = LoadSlot(live.sound_effect_target);

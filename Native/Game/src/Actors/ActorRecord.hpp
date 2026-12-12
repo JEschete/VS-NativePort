@@ -39,7 +39,8 @@ static_assert(sizeof(CompanionOffsetRecord) ==
 // record holds 42 bone matrices where the original holds 8 and its scratch.
 struct ActorRecord {
   static constexpr std::size_t kBoneMatrices = 42;
-  static constexpr std::size_t kSharedSequenceSlots = 4;
+  // The original's shared bank pointers ahead of the special sequence.
+  static constexpr std::size_t kReservedSharedSequences = 3;
   static constexpr std::size_t kTextureOverlays = 8;
   static constexpr std::size_t kTextureCellOrigins = 2;
   static constexpr std::size_t kTextureScrollLayers = 4;
@@ -49,7 +50,6 @@ struct ActorRecord {
   static constexpr std::size_t kBasePaletteColors = 0x140;
   static constexpr std::size_t kCurrentPaletteColors = 0xA0;
   static constexpr std::size_t kTextureAnimationChannels = 2;
-  static constexpr std::size_t kTextureRowBanks = 3;
   static constexpr std::size_t kJointSlotBytes = 0x10;
   static constexpr std::size_t kLockedBones = 2;
   static constexpr std::size_t kReserved6bcWords = 4;
@@ -115,7 +115,10 @@ struct ActorRecord {
   void* owned_sequence;
   void* common_sequence;
   void* battle_sequence;
-  void* shared_sequences[kSharedSequenceSlots];
+  // Shared banks bind only native sets (#206); their pointer slots stay
+  // reserved so the layout keeps its offsets.
+  void* reserved_shared_sequences[kReservedSharedSequences];
+  void* special_sequence;
   VS::Core::Math::SVECTOR route_target;
   TextureOverlayRect texture_overlays[kTextureOverlays];
   TextureCellOriginRecord texture_cell_origins[kTextureCellOrigins];
@@ -190,13 +193,9 @@ struct ActorRecord {
   std::int16_t destination_mode;
   TextureScrollStateRecord texture_scroll[kTextureScrollLayers];
   std::int16_t scale;
-  union {
-    std::uint8_t texture_row_offsets[kTextureRowBanks];
-    struct {
-      std::uint8_t reserved_texture_rows[2];
-      std::int16_t momentum_distance;
-    };
-  };
+  // The original's per-bank texture sheet rows; shared textures bind natively.
+  std::uint8_t reserved_texture_rows[2];
+  std::int16_t momentum_distance;
   std::int16_t momentum_direction;
   std::int16_t reserved1844;
   std::uint8_t run_frames;

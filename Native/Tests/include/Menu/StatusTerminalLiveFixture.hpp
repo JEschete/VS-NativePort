@@ -181,8 +181,6 @@ struct AssetStateRestore {
   ArrayRestore<VS::Field::GimmickInstance*,
                std::size(VS::Field::gimmickInstances)>
       gimmicks{VS::Field::gimmickInstances.data()};
-  ValueRestore<decltype(VS::Actors::sharedSequenceBankTexturePages)> bank_pages{
-      VS::Actors::sharedSequenceBankTexturePages};
   ValueRestore<char> forced_overrides{VS::Actors::forcedModelOverrides};
   ValueRestore<std::uint8_t> bank_index{VS::Actors::sharedSequenceBankIndex};
   ValueRestore<char> update_complete{VS::Actors::isActorUpdateComplete};

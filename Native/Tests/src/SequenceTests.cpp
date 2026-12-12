@@ -25,8 +25,6 @@
 #include "Actors/ShpModel.hpp"
 #include "Actors/SkeletonLive.hpp"
 #include "Actors/SkeletonLiveState.hpp"
-#include "Actors/TextureAnimationLive.hpp"
-#include "Actors/TextureAnimationRecords.hpp"
 #include "Actors/Textures.hpp"
 #include "Battle/Action.hpp"
 #include "Battle/ActionAnimation.hpp"
@@ -40,7 +38,6 @@
 #include "Battle/SphereTargetLabelsLive.hpp"
 #include "Battle/TargetVolume.hpp"
 #include "Battle/TargetingDrawLive.hpp"
-#include "Content/ActorAssetsLive.hpp"
 #include "Content/DiscQueue.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Effects/CameraLiveState.hpp"
@@ -65,7 +62,6 @@
 #include "Render/ModelGeometryLive.hpp"
 #include "Render/ModelWorkspace.hpp"
 #include "Render/Render.hpp"
-#include "Render/TexturePagesLive.hpp"
 #include "Render/Textures.hpp"
 #include "TestSupport/LiveProjection.hpp"
 #include "TestSupport/ScriptOpcodes.hpp"
@@ -80,24 +76,11 @@ using VS::test_support::SetScreenOffset;
 using VS::Battle::ActionState;
 using VS::Battle::TargetVolume;
 using VS::Legacy::ClearOTagR;
-using VS::Legacy::DR_MOVE;
 using VS::Legacy::GpuHandle;
-using VS::Legacy::GpuWalkList;
-using VS::Legacy::LoadImage;
 using VS::Legacy::nextPrim;
-using VS::Legacy::RECT;
 using VS::Legacy::setVector;
-using VS::Legacy::StoreImage;
 
-enum {
-  kSpatialDimensions = 3,
-  kFixedPointOne = 4096,
-  kFacialImageHeaderWords = 2,
-  kFacialImageWidth = 64,
-  kFacialImageHeight = 2,
-  kFacialUploadWidth = 4,
-  kFacialFirstPixel = 0x100
-};
+enum { kSpatialDimensions = 3, kFixedPointOne = 4096 };
 
 int TestBattleAnimationHeaderOutputs(int consumer, int mode, int available) {
   enum { kActorId = 2, kMapOffset = 32, kMapEntries = 256 };
@@ -119,7 +102,7 @@ int TestBattleAnimationHeaderOutputs(int consumer, int mode, int available) {
   actor.battle_animation_count = 64;
   actor.common_sequence = bank;
   actor.battle_sequence = bank;
-  actor.shared_sequences[3] = bank;
+  actor.special_sequence = bank;
   actor.animation_id = 0xC6;
   VS::Actors::actorRecords[kActorId] = &actor;
   VS::Battle::specialActionPitch = 2;
@@ -196,7 +179,6 @@ static void InitializeMorphAnimation(MorphAnimationFixture* fixture,
   fixture->actor.animation_header = reinterpret_cast<intptr_t>(bank);
   fixture->actor.common_entry_count = 64;
   fixture->actor.common_sequence = bank;
-  fixture->actor.shared_sequences[2] = bank;
   fixture->actor.pose.event_script =
       reinterpret_cast<std::uint8_t*>(bank) + bank->animation_data + 2;
   fixture->actor.blend_pose.event_script = fixture->actor.pose.event_script;
@@ -206,127 +188,6 @@ static void InitializeMorphAnimation(MorphAnimationFixture* fixture,
 
 static void ForgetMorphAnimation(MorphAnimationFixture* fixture) {
   VS::Actors::ForgetSequenceBanks(fixture->sequence, sizeof fixture->sequence);
-}
-
-struct MorphBindingScope {
-  VS::Actors::ActorRecord* actors[17];
-  int bank;
-  std::uint8_t length;
-  std::uint8_t page;
-  char resolved;
-  VS::Event::CutsceneSkip skip;
-};
-
-static void BeginMorphBindings(MorphBindingScope* scope) {
-  scope->bank = VS::Actors::sharedSequenceBankIndex;
-  scope->length = VS::Actors::animationEventLengths[36];
-  scope->page = VS::Actors::sharedSequenceBankTexturePages[2];
-  scope->resolved = VS::Actors::lastResolvedSequenceIndex;
-  scope->skip = VS::Event::LiveScriptExecution().skip;
-  for (int i = 0; i < 17; ++i) {
-    scope->actors[i] = VS::Actors::actorRecords[i];
-    VS::Actors::actorRecords[i] = nullptr;
-  }
-  VS::Actors::sharedSequenceBankIndex = 2;
-  VS::Actors::animationEventLengths[36] = 3;
-  VS::Actors::sharedSequenceBankTexturePages[2] = 0;
-  VS::Event::LiveScriptExecution().skip = VS::Event::CutsceneSkip::kNone;
-}
-
-static void EndMorphBindings(const MorphBindingScope* scope) {
-  for (int i = 0; i < 17; ++i) {
-    VS::Actors::actorRecords[i] = scope->actors[i];
-  }
-  VS::Actors::sharedSequenceBankIndex = scope->bank;
-  VS::Actors::animationEventLengths[36] = scope->length;
-  VS::Actors::sharedSequenceBankTexturePages[2] = scope->page;
-  VS::Actors::lastResolvedSequenceIndex = scope->resolved;
-  VS::Event::LiveScriptExecution().skip = scope->skip;
-}
-
-static int MorphIsRetired(const MorphAnimationFixture* fixture) {
-  const SVECTOR* vertex = FirstModelVertex(fixture->actor.instance.model);
-  return vertex->vx == 10 && vertex->vy == 22 && vertex->vz == 33 &&
-         vertex->pad == 44 && !fixture->actor.vertices_displaced &&
-         fixture->actor.animation_header == 0 &&
-         fixture->actor.shared_sequences[2] == nullptr &&
-         fixture->actor.pose.event_script == nullptr &&
-         fixture->actor.blend_pose.event_script == nullptr &&
-         fixture->actor.pose.next_event_frame == 0xFFFF &&
-         fixture->actor.blend_pose.next_event_frame == 0xFFFF &&
-         fixture->actor.pose.bone_keys[0].vx == 101 &&
-         fixture->actor.pose.bone_keys[0].vy == 202 &&
-         fixture->actor.pose.bone_keys[0].vz == 303;
-}
-
-int TestSharedSequenceRetirement(void) {
-  enum { kBank = 2 };
-  MorphAnimationFixture fixture;
-  InitializeMorphAnimation(&fixture, 222);
-  MorphBindingScope scope;
-  BeginMorphBindings(&scope);
-  VS::Actors::actorRecords[3] = &fixture.actor;
-  VS::Actors::UnloadLiveSharedSequence(kBank + 1);
-  const int passed = MorphIsRetired(&fixture) &&
-                     VS::Actors::LiveAnimationBattleWindowFrame(3) == 0;
-  EndMorphBindings(&scope);
-  ForgetMorphAnimation(&fixture);
-  return passed;
-}
-
-int TestSharedSequenceRetirementControl(int scenario) {
-  MorphAnimationFixture first;
-  MorphAnimationFixture second;
-  MorphBindingScope scope;
-  InitializeMorphAnimation(&first, 222);
-  InitializeMorphAnimation(&second, 222);
-  second.actor.instance.slot = 4;
-  BeginMorphBindings(&scope);
-  VS::Actors::actorRecords[3] = &first.actor;
-  VS::Actors::actorRecords[4] = &second.actor;
-  if (scenario == 1) {
-    first.actor.animation_header = reinterpret_cast<intptr_t>(second.sequence);
-    first.actor.pose.event_script = second.actor.pose.event_script;
-    first.actor.blend_pose.event_script = second.actor.blend_pose.event_script;
-    VS::Actors::actorRecords[4] = nullptr;
-  }
-  if (scenario == 4 || scenario == 5) {
-    MorphAnimationFixture* invalid = scenario == 4 ? &first : &second;
-    VS::Actors::SeqAnimationBank* bank =
-        reinterpret_cast<VS::Actors::SeqAnimationBank*>(invalid->sequence);
-    (reinterpret_cast<std::uint8_t*>(bank))[bank->animation_map + 2] = 0xFF;
-  }
-  const intptr_t expected_header = first.actor.animation_header;
-  if (scenario == 6) VS::Actors::SelectLiveSharedSequenceBank(2);
-  int status;
-  if (scenario == 4) {
-    std::uint8_t instruction[] = {0x82, 3};
-    status = VS::test_support::RunLiveOpcode(
-        VS::Event::ScriptReleaseObjectModelOpcode, instruction);
-  } else {
-    status = VS::Actors::UnloadLiveSharedSequence(scenario == 3 ? 0 : 3);
-  }
-  const SVECTOR* vertex = FirstModelVertex(first.actor.instance.model);
-  int passed;
-  if (scenario >= 3 && scenario <= 5) {
-    passed = status == (scenario == 4 ? 1 : -1) && vertex->vx == 11 &&
-             first.actor.vertices_displaced &&
-             first.actor.animation_header == expected_header &&
-             first.actor.shared_sequences[2] != nullptr &&
-             first.actor.pose.event_script != nullptr;
-  } else if (scenario == 1) {
-    passed = status == 0 && vertex->vx == 11 &&
-             first.actor.vertices_displaced &&
-             first.actor.animation_header == expected_header &&
-             first.actor.pose.event_script == second.actor.pose.event_script &&
-             first.actor.shared_sequences[2] == nullptr;
-  } else {
-    passed = status == 0 && MorphIsRetired(&first) && MorphIsRetired(&second);
-  }
-  EndMorphBindings(&scope);
-  ForgetMorphAnimation(&first);
-  ForgetMorphAnimation(&second);
-  return passed;
 }
 
 static void ArrangeUnwindScenario(MorphAnimationFixture* fixture, int scenario,
@@ -342,15 +203,15 @@ static void ArrangeUnwindScenario(MorphAnimationFixture* fixture, int scenario,
     wide->headers[static_cast<size_t>(5) * 200 + 2] = 1;
     fixture->actor.animation_header = reinterpret_cast<intptr_t>(wide);
     fixture->actor.animation_set = 200;
-    fixture->actor.shared_sequences[2] = wide;
+    fixture->actor.common_sequence = wide;
     VS::Actors::RegisterSequenceBank(wide, sizeof fixture->sequence * 8);
   }
-  if (scenario == 2 || (scenario >= 6 && scenario <= 10)) {
+  if (scenario == 2 || scenario == 6 || scenario == 7) {
     fixture->actor.common_sequence = nullptr;
   }
   // Finished steps, falls and reactions leave this "reinitialize on next play"
   // sentinel; it says nothing about which clip's pose is still bound (#252).
-  if (scenario >= 11 && scenario <= 13) fixture->actor.animation_set = 0xFF;
+  if (scenario == 11 || scenario == 13) fixture->actor.animation_set = 0xFF;
   if (scenario == 14) fixture->actor.animation_set = 5;
   if (scenario == 3) {
     (reinterpret_cast<std::uint8_t*>(bank))[bank->animation_map + 1] = 0xFF;
@@ -367,14 +228,10 @@ static int UnwindScenarioPassed(const MorphAnimationFixture& fixture,
     return result != -1 && fixture.actor.animation_set == 0;
   }
   const SVECTOR* vertex = FirstModelVertex(fixture.actor.instance.model);
-  const int successful = scenario < 2 || scenario == 8 || scenario == 9 ||
-                         scenario == 10 || scenario == 11 || scenario == 12;
+  const int successful = scenario == 0 || scenario == 10 || scenario == 11;
   int passed = vertex->vx == (successful ? 10 : 11);
   if (successful) {
     passed &= result == 0 && fixture.actor.blend_pose.next_event_frame == 510;
-    if (scenario == 8 || scenario == 9 || scenario == 10) {
-      passed &= VS::Actors::sharedSequenceBankIndex == 1;
-    }
     if (scenario == 10) {
       passed &= static_cast<std::uint8_t>(
                     VS::Actors::lastResolvedSequenceIndex) == 200;
@@ -389,32 +246,20 @@ static int UnwindScenarioPassed(const MorphAnimationFixture& fixture,
   return passed;
 }
 
+// Scenario 1 is a shared clip with no native pose: shared banks bind only
+// native sets, so there is no packed bank to unwind it from.
 int TestAnimationEventUnwind(int scenario) {
   enum { kMorphOpcode = 36, kSlot = 3, kUnchangedFrame = 77 };
   MorphAnimationFixture fixture;
-  MorphAnimationFixture selected;
   unsigned wide_sequence[1024] = {0};
-  InitializeMorphAnimation(&fixture, scenario == 1 || scenario == 8 ||
-                                             scenario == 9 || scenario == 10 ||
-                                             scenario == 12
-                                         ? 222
-                                         : 1);
-  if (scenario == 9) {
-    InitializeMorphAnimation(&selected, 222);
-    (reinterpret_cast<VS::Actors::SeqAnimationBank*>(selected.sequence))
-        ->headers[2] = 0;
-    fixture.actor.shared_sequences[1] = selected.sequence;
-  }
+  InitializeMorphAnimation(&fixture, scenario == 1    ? 222
+                                     : scenario == 10 ? 2
+                                                      : 1);
   VS::Actors::ActorRecord* saved_actor = VS::Actors::actorRecords[kSlot];
-  const int saved_bank = VS::Actors::sharedSequenceBankIndex;
   const std::uint8_t saved_length =
       VS::Actors::animationEventLengths[kMorphOpcode];
   const char saved_resolved = VS::Actors::lastResolvedSequenceIndex;
   VS::Actors::actorRecords[kSlot] = &fixture.actor;
-  VS::Actors::sharedSequenceBankIndex = 2;
-  if (scenario == 8 || scenario == 9 || scenario == 10) {
-    VS::Actors::SelectLiveSharedSequenceBank(2);
-  }
   VS::Actors::animationEventLengths[kMorphOpcode] = 3;
   fixture.actor.blend_pose.next_event_frame = kUnchangedFrame;
   fixture.actor.pose.frame = 9;
@@ -432,13 +277,9 @@ int TestAnimationEventUnwind(int scenario) {
   const int passed = UnwindScenarioPassed(fixture, scenario, result,
                                           expected_script, kUnchangedFrame);
   VS::Actors::actorRecords[kSlot] = saved_actor;
-  VS::Actors::sharedSequenceBankIndex = saved_bank;
   VS::Actors::animationEventLengths[kMorphOpcode] = saved_length;
   VS::Actors::lastResolvedSequenceIndex = saved_resolved;
   ForgetMorphAnimation(&fixture);
-  if (scenario == 9) {
-    ForgetMorphAnimation(&selected);
-  }
   VS::Actors::ForgetSequenceBanks(wide_sequence, sizeof wide_sequence);
   return passed;
 }
@@ -628,214 +469,6 @@ int Tests_GimmickRoomScale(void) {
   VS::Actors::skeletonPose = saved_pose;
   VS::Actors::skeletonRootMatrix = saved_root;
   VS::Actors::roomActorScale = saved_scale;
-  return passed;
-}
-
-static int FacialTexturePixelsMatch(RECT* destination, const uint16_t* image,
-                                    unsigned source_column) {
-  uint16_t pixels[kFacialUploadWidth * kFacialImageHeight];
-  StoreImage(destination, reinterpret_cast<std::uint32_t*>(pixels));
-  for (unsigned row = 0; row < kFacialImageHeight; ++row) {
-    for (unsigned column = 0; column < kFacialUploadWidth; ++column) {
-      if (pixels[row * kFacialUploadWidth + column] !=
-          image[kFacialImageHeaderWords + row * kFacialImageWidth +
-                source_column + column]) {
-        return 0;
-      }
-    }
-  }
-  return 1;
-}
-
-int Tests_FacialTextureBankHandoff(void) {
-  enum { kFirstFrameColumn = 8, kSharedFrameColumn = 4 };
-  uint16_t image[kFacialImageHeaderWords +
-                 kFacialImageWidth * kFacialImageHeight] = {kFacialImageWidth,
-                                                            kFacialImageHeight};
-  for (unsigned index = 0; index < kFacialImageWidth * kFacialImageHeight;
-       ++index) {
-    image[index + kFacialImageHeaderWords] =
-        static_cast<uint16_t>(kFacialFirstPixel + index);
-  }
-  RECT source = {640, 256, 64, 2}, destination = {264, 84, 4, 2};
-  uint16_t saved_source[kFacialImageWidth * kFacialImageHeight];
-  uint16_t saved_destination[kFacialUploadWidth * kFacialImageHeight];
-  StoreImage(&source, reinterpret_cast<std::uint32_t*>(saved_source));
-  StoreImage(&destination, reinterpret_cast<std::uint32_t*>(saved_destination));
-  const VS::Render::FrameScratch saved_frame = VS::Render::FrameScratchpad();
-  void* saved_ordering = VS::Render::legacyCurrentOrderingTable;
-  const unsigned char saved_page =
-      VS::Actors::sharedSequenceBankTexturePages[0];
-  const unsigned char saved_legacy_page =
-      VS::Actors::sequenceTexturePagesOneBased[1];
-  const VS::Render::TexturePage saved_reservation =
-      VS::Render::LiveTexturePages()[26];
-  void* saved_primitives =
-      VS::Render::legacyPrimitiveBuffers[VS::Render::frameBuf & 1];
-  const unsigned char saved_bank = VS::Actors::sharedSequenceBankIndex;
-  const unsigned char saved_row = VS::Actors::textureSlotRowOffsets[0];
-  VS::Actors::ActorRecord* saved_actors[17];
-  std::ranges::copy(VS::Actors::actorRecords, saved_actors);
-  unsigned char saved_origins[4];
-  memcpy(saved_origins, VS::Actors::textureSlotOrigins.data(),
-         sizeof saved_origins);
-  const VS::Actors::TextureAnimationKeyRecord saved_key =
-      VS::Actors::secondarySlotSequences[1][0];
-  // Only legacy records consume this imported surface; native loads own images.
-  LoadImage(&source,
-            reinterpret_cast<std::uint32_t*>(image + kFacialImageHeaderWords));
-  VS::Actors::sharedSequenceBankTexturePages[0] = 26;
-  VS::Actors::sequenceTexturePagesOneBased[1] = 26;
-  VS::Render::LiveTexturePages()[26] = {
-      .state = VS::Render::TexturePageState::kOwned, .owner = 4};
-  int passed = 1;
-  VS::Actors::ActorRecord actor = {};
-  actor.is_8bit_texture = 1;
-  actor.texture_overlays[6] = VS::Actors::TextureOverlayRect{16, 20, 8, 2};
-  actor.texture_animation_frames[1] =
-      VS::Actors::TextureAnimationFrame{7, 8, 0, 2};
-  actor.texture_animation_slots[1].timeline = 1;
-  actor.texture_animation_slots[1].mode = 1;
-  VS::Actors::secondarySlotSequences[1][0] =
-      VS::Actors::TextureAnimationKeyRecord{2, 5};
-  VS::Actors::sharedSequenceBankIndex = 0;
-  const int16_t origin[2] = {4, 0};
-  memcpy(VS::Actors::textureSlotOrigins.data(), origin, sizeof origin);
-  VS::Actors::textureSlotRowOffsets[0] = 1;
-  std::uint32_t ordering[0x822];
-  DR_MOVE packet = {};
-  // The texture move is bounded to the frame's primitive buffer.
-  VS::Render::legacyPrimitiveBuffers[VS::Render::frameBuf & 1] = &packet;
-  ClearOTagR(ordering, 0x822);
-  VS::Render::legacyCurrentOrderingTable = ordering;
-  (&VS::Render::FrameScratchpad())->primitive_cursor = &packet;
-  VS::Actors::UpdateLiveActorTextureAnimations(&actor);
-  passed = passed &&
-           (&VS::Render::FrameScratchpad())->primitive_cursor == &packet + 1;
-  GpuWalkList(&ordering[0x821]);
-  passed = FacialTexturePixelsMatch(&destination, image, kFirstFrameColumn) &&
-           passed;
-  std::ranges::fill(VS::Actors::actorRecords, nullptr);
-  VS::Actors::actorRecords[1] = &actor;
-  actor.texture_row_offsets[1] = 0xFF;
-  actor.momentum_distance = 0x12FF;
-  passed = passed && actor.texture_row_offsets[2] == 0xFF &&
-           offsetof(VS::Actors::ActorRecord, momentum_distance) ==
-               offsetof(VS::Actors::ActorRecord, texture_row_offsets) + 2;
-  for (unsigned selected = 2; selected <= 3; ++selected) {
-    VS::Actors::sharedSequenceBankIndex = 0;
-    ClearOTagR(ordering, 0x822);
-    (&VS::Render::FrameScratchpad())->primitive_cursor = &packet;
-    const int switched = VS::Actors::SelectLiveSharedSequenceBank(selected);
-    passed = passed && switched == 0 &&
-             VS::Actors::sharedSequenceBankIndex == selected - 1 &&
-             (&VS::Render::FrameScratchpad())->primitive_cursor == &packet + 1;
-    GpuWalkList(&ordering[0x821]);
-    passed =
-        FacialTexturePixelsMatch(&destination, image, kSharedFrameColumn) &&
-        passed;
-  }
-  VS::Actors::sharedSequenceBankIndex = 0;
-  ClearOTagR(ordering, 0x822);
-  (&VS::Render::FrameScratchpad())->primitive_cursor = &packet;
-  const int released = VS::Content::ReleaseLiveSequenceEffectTexture(1);
-  passed = passed && released == 0 &&
-           VS::Actors::sharedSequenceBankTexturePages[0] == 0 &&
-           VS::Render::LiveTexturePages()[26].state ==
-               VS::Render::TexturePageState::kRetiring &&
-           (&VS::Render::FrameScratchpad())->primitive_cursor == &packet + 1;
-  GpuWalkList(&ordering[0x821]);
-  passed = FacialTexturePixelsMatch(&destination, image, kSharedFrameColumn) &&
-           passed;
-  passed = passed && VS::Content::ReleaseLiveSequenceEffectTexture(0) == -1 &&
-           VS::Content::ReleaseLiveSequenceEffectTexture(4) == -1;
-  LoadImage(&source, reinterpret_cast<std::uint32_t*>(saved_source));
-  LoadImage(&destination, reinterpret_cast<std::uint32_t*>(saved_destination));
-  VS::Render::FrameScratchpad() = saved_frame;
-  VS::Render::legacyCurrentOrderingTable = saved_ordering;
-  VS::Actors::sharedSequenceBankTexturePages[0] = saved_page;
-  VS::Actors::sequenceTexturePagesOneBased[1] = saved_legacy_page;
-  VS::Render::LiveTexturePages()[26] = saved_reservation;
-  VS::Render::legacyPrimitiveBuffers[VS::Render::frameBuf & 1] =
-      saved_primitives;
-  VS::Actors::sharedSequenceBankIndex = saved_bank;
-  VS::Actors::textureSlotRowOffsets[0] = saved_row;
-  std::ranges::copy(saved_actors, VS::Actors::actorRecords.begin());
-  memcpy(VS::Actors::textureSlotOrigins.data(), saved_origins,
-         sizeof saved_origins);
-  VS::Actors::secondarySlotSequences[1][0] = saved_key;
-  return passed;
-}
-
-int Tests_ActorTextureFrameRectangles(int wide, int fallback,
-                                      unsigned* command) {
-  VS::Actors::ActorRecord actor = {};
-  const VS::Render::FrameScratch saved_frame = VS::Render::FrameScratchpad();
-  void* saved_ordering = VS::Render::legacyCurrentOrderingTable;
-  void* saved_primitives =
-      VS::Render::legacyPrimitiveBuffers[VS::Render::frameBuf & 1];
-  unsigned char saved_origins[4];
-  memcpy(saved_origins, VS::Actors::textureSlotOrigins.data(),
-         sizeof saved_origins);
-  const unsigned char saved_row = VS::Actors::textureSlotRowOffsets[0];
-  const unsigned char saved_bank = VS::Actors::sharedSequenceBankIndex;
-  const unsigned char saved_page =
-      VS::Actors::sharedSequenceBankTexturePages[0];
-  struct {
-    unsigned before;
-    DR_MOVE packet;
-    unsigned after;
-  } guarded;
-  memset(&guarded, 0xA5, sizeof guarded);
-  std::uint32_t ordering[0x822];
-  ClearOTagR(ordering, 0x822);
-  VS::Render::legacyCurrentOrderingTable = ordering;
-  VS::Render::legacyPrimitiveBuffers[VS::Render::frameBuf & 1] =
-      &guarded.packet;
-  (&VS::Render::FrameScratchpad())->primitive_cursor = &guarded.packet;
-  VS::Actors::sharedSequenceBankIndex = 0;
-  VS::Actors::sharedSequenceBankTexturePages[0] = 0x1A;
-  const int16_t origin[2] = {4, 0};
-  memcpy(VS::Actors::textureSlotOrigins.data(), origin, sizeof origin);
-  VS::Actors::textureSlotRowOffsets[0] = 1;
-  actor.is_8bit_texture = wide;
-  actor.texture_slot = 0;
-  actor.texture_row_offsets[0] = 7;
-  const VS::Actors::TextureOverlayRect rectangle = {16, 20, 32, 12};
-  actor.texture_overlays[0] = rectangle;
-  actor.texture_overlays[6] = rectangle;
-  actor.texture_animation_frames[0] =
-      VS::Actors::TextureAnimationFrame{1, 32, 5, 2};
-  actor.texture_cell_origins[1] =
-      VS::Actors::TextureCellOriginRecord{32, 5, 2, 0};
-  VS::Actors::UploadLiveActorTextureFrame(&actor, fallback ? 1 : 0, 3);
-  const unsigned divisor = wide ? 2 : 4;
-  const unsigned expectedSource =
-      (280u << 16) | (640 + 32 / divisor + 32 / divisor);
-  const unsigned expectedDestination = (84u << 16) | (256 + 16 / divisor);
-  const unsigned expectedSize = (12u << 16) | (32 / divisor);
-  int passed = guarded.before == 0xA5A5A5A5 && guarded.after == 0xA5A5A5A5 &&
-               guarded.packet.code[1] == 0x80000000 &&
-               guarded.packet.code[2] == expectedSource &&
-               guarded.packet.code[3] == expectedDestination &&
-               guarded.packet.code[4] == expectedSize &&
-               nextPrim(&ordering[0x821]) == &guarded.packet;
-  if (command != nullptr) {
-    for (size_t index = 0;
-         index < sizeof guarded.packet.code / sizeof guarded.packet.code[0];
-         ++index) {
-      command[index] = guarded.packet.code[index];
-    }
-  }
-  VS::Render::FrameScratchpad() = saved_frame;
-  VS::Render::legacyCurrentOrderingTable = saved_ordering;
-  VS::Render::legacyPrimitiveBuffers[VS::Render::frameBuf & 1] =
-      saved_primitives;
-  memcpy(VS::Actors::textureSlotOrigins.data(), saved_origins,
-         sizeof saved_origins);
-  VS::Actors::textureSlotRowOffsets[0] = saved_row;
-  VS::Actors::sharedSequenceBankIndex = saved_bank;
-  VS::Actors::sharedSequenceBankTexturePages[0] = saved_page;
   return passed;
 }
 

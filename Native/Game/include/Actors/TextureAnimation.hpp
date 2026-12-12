@@ -142,12 +142,15 @@ struct TexturePixelMove {
                          const TexturePixelMove&) = default;
 };
 
-// Source positions are local to the actor's region, not its shared sheet.
-// As with TextureFrameMove, the resolved sheet must have columns.
+// BATTLE.PRG func_800AB098 (40564.c:1417). Frame `frame` of the sheet copied
+// over its overlay. Source positions are local to the bound native shared
+// texture, not a packed sheet. The resolved sheet must have columns.
 [[nodiscard]] TexturePixelMove TextureFramePixels(const TextureCellSheet& sheet,
                                                   const TextureOverlay& overlay,
                                                   TextureDepth depth,
                                                   int frame);
+// BATTLE.PRG func_800AB358 (40564.c:1502). The cell at (source_x, source_y)
+// copied over the overlay.
 [[nodiscard]] TexturePixelMove TextureOverlayPixels(
     int source_x, int source_y, const TextureOverlay& overlay,
     TextureDepth depth);
@@ -155,10 +158,6 @@ struct TexturePixelMove {
 // Where the actor's texture lives in VRAM.
 struct ActorTextureLayout {
   TextureDepth depth = TextureDepth::k4Bit;
-  // The sheet's texture page column (the shared bank's page & 15) and its row
-  // offset in the actor's bank.
-  int sheet_page = 0;
-  int sheet_row = 0;
   // The drawn texture's slot: 64-halfword columns, 256-line pages and 64-line
   // rows.
   int slot_x = 0;
@@ -175,22 +174,12 @@ struct TextureMove {
   friend bool operator==(const TextureMove&, const TextureMove&) = default;
 };
 
-// BATTLE.PRG func_800AB098 (40564.c:1417). Frame `frame` of the sheet copied
-// over its overlay. The sheet must have columns.
-[[nodiscard]] TextureMove TextureFrameMove(const TextureCellSheet& sheet,
-                                           const TextureOverlay& overlay,
-                                           const ActorTextureLayout& layout,
-                                           int frame);
-
-// An actor's sheet row in a sequence bank it has no row in.
-inline constexpr std::uint8_t kNoTextureRow = 0xFF;
-
 // BATTLE.PRG func_800AB2AC (40564.c:1486). Whether reloading sequence bank
-// `bank_index` restarts an actor's two channels at frame 0 (TextureFrameMove
-// of frame 0): only reloading the shared bank does, and only for an actor with
-// a sheet row in it.
+// `bank_index` restarts an actor's two channels at frame 0
+// (TextureFramePixels of frame 0): only reloading the shared bank does, and
+// only for an actor bound to a texture source in it.
 [[nodiscard]] bool RestartsTextureFrames(int bank_index, int shared_bank,
-                                         std::uint8_t row) noexcept;
+                                         bool has_texture_source) noexcept;
 
 // A scripted cell copy: the 0-based overlay and the cell's texel position.
 struct TextureOverlayCopy {
@@ -198,12 +187,6 @@ struct TextureOverlayCopy {
   std::uint8_t source_x = 0;
   std::uint8_t source_y = 0;
 };
-
-// BATTLE.PRG func_800AB358 (40564.c:1502). The cell at (source_x, source_y)
-// copied over the overlay.
-[[nodiscard]] TextureMove TextureOverlayMove(int source_x, int source_y,
-                                             const TextureOverlay& overlay,
-                                             const ActorTextureLayout& layout);
 
 struct TextureScrollBounds {
   std::uint8_t x = 0;

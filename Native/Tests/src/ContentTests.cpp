@@ -1454,15 +1454,10 @@ struct ActorAssetState {
   decltype(VS::Actors::actorRecords) saved_records = VS::Actors::actorRecords;
   decltype(VS::Content::legacyActorAssetRequests) saved_requests =
       VS::Content::legacyActorAssetRequests;
-  std::array<unsigned char, 3> saved_pages{};
   std::array<VS::Actors::ActorRecord, 4> records{};
   VS::Content::SequenceBuffer sequence{};
 
   ActorAssetState() {
-    std::copy_n(VS::Actors::sharedSequenceBankTexturePages.begin(),
-                saved_pages.size(), saved_pages.begin());
-    std::fill_n(VS::Actors::sharedSequenceBankTexturePages.begin(),
-                saved_pages.size(), 0);
     std::fill_n(VS::Actors::actorRecords.begin(), saved_records.size(),
                 nullptr);
     VS::Content::legacyActorAssetRequests.fill({});
@@ -1476,8 +1471,6 @@ struct ActorAssetState {
     std::copy(saved_records.begin(), saved_records.end(),
               VS::Actors::actorRecords.begin());
     VS::Content::legacyActorAssetRequests = saved_requests;
-    std::copy(saved_pages.begin(), saved_pages.end(),
-              VS::Actors::sharedSequenceBankTexturePages.begin());
   }
 };
 
@@ -1585,9 +1578,10 @@ TEST_CASE("Sequence release distinguishes actor slots from one-based banks",
   state.records[0].battle_sequence = &state.sequence;
   CHECK(Content::ReleaseLiveActorSequence(0, 0) == 0);
   CHECK(state.records[0].battle_sequence == nullptr);
-  state.records[2].shared_sequences[0] = &state.sequence;
+  // Kind 1 names shared bank 1, not actor slot 1.
+  state.records[1].battle_sequence = &state.sequence;
   CHECK(Content::ReleaseLiveActorSequence(1, 1) == 0);
-  CHECK(state.records[2].shared_sequences[0] == nullptr);
+  CHECK(state.records[1].battle_sequence == &state.sequence);
   CHECK(Content::ReleaseLiveActorSequence(1, 1) == 0);
 }
 

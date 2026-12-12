@@ -75,7 +75,7 @@ struct LiveFixture {
     actor.common_sequence = Bank();
     actor.battle_sequence = Bank();
     actor.owned_sequence = Bank();
-    actor.shared_sequences[3] = Bank();
+    actor.special_sequence = Bank();
     auto* bank = Bank();
     bank->animation_map = 1024;
     bank->animation_data = 1536;

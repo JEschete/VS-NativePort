@@ -409,11 +409,8 @@ int UnloadSharedSequence(AnimationControlHost& host, int bank) {
   }
   const auto bank_index = static_cast<std::size_t>(bank - 1);
   const auto posed_from_bank = [bank_index](const AnimationActor& actor) {
-    const SequenceHandle sequence = actor.shared_sequences.at(bank_index);
     const auto& native = actor.native_shared_sequences.at(bank_index);
-    return (native && actor.native_bank == native) ||
-           (sequence != SequenceHandle::kNone &&
-            actor.animation_header == sequence);
+    return native && actor.native_bank == native;
   };
   // Every override posed from the bank must unwind before any actor changes.
   for (int slot = 0; slot < kActorSlots; ++slot) {

@@ -45,8 +45,6 @@ inline constexpr std::size_t kActorTextureLayoutBytes = 0xE8;
 
 // The array extents of the actor record (D_800F4538_t).
 inline constexpr std::size_t kActorSequenceRefs = 4;
-// The shared_sequences entry a special-action sequence occupies.
-inline constexpr std::size_t kSpecialSequenceRef = 3;
 inline constexpr std::size_t kActorTextureScrolls = 4;
 inline constexpr std::size_t kActorBattleSequences = 12;
 inline constexpr std::size_t kActorSpecialSequences = 4;
@@ -54,7 +52,6 @@ inline constexpr std::size_t kActorPaletteBytes = 0x280;
 inline constexpr std::size_t kActorBasePaletteColors = 0x140;
 inline constexpr std::size_t kActorCurrentPaletteColors = 0xA0;
 inline constexpr std::size_t kActorJointSlots = 8;
-inline constexpr std::size_t kActorTextureRowOffsets = 4;
 // The array extents of the weapon record.
 inline constexpr std::size_t kWeaponPaletteSets = 7;
 inline constexpr std::size_t kWeaponPaletteColors = 64;
@@ -385,7 +382,8 @@ struct ActorAssetRecord {
   AssetAddress owned_sequence = AssetAddress::kNone;
   AssetAddress common_sequence = AssetAddress::kNone;
   AssetAddress battle_sequence = AssetAddress::kNone;
-  std::array<AssetAddress, kActorSequenceRefs> shared_sequences{};
+  // The special-action sequence; shared banks bind only native sets.
+  AssetAddress special_sequence = AssetAddress::kNone;
   std::array<std::shared_ptr<const SeqBank>, kActorSequenceRefs>
       native_shared_sequences{};
   std::array<std::shared_ptr<const AnimationSetTextureSource>,
@@ -413,9 +411,6 @@ struct ActorAssetRecord {
   std::array<std::uint16_t, kActorJointSlots> joint_slots{};
   std::array<ActorTextureScroll, kActorTextureScrolls> texture_scroll{};
   std::int16_t scale = 0;
-  // texture_row_offsets[3] and the byte past it (momentum_distance's high
-  // byte), which bank 3 writes.
-  std::array<std::uint8_t, kActorTextureRowOffsets> texture_row_offsets{};
   std::uint32_t model_data_size = 0;
 
   friend bool operator==(const ActorAssetRecord&,
@@ -656,8 +651,6 @@ class ActorAssetHost {
   // Shared sequence banks and buffers.
   virtual SharedSequenceBank LoadSequenceBank(int bank) const = 0;
   virtual void StoreSequenceBank(int bank, const SharedSequenceBank& value) = 0;
-  virtual std::uint8_t BankTexturePage(int bank) const = 0;
-  virtual void SetBankTexturePage(int bank, std::uint8_t page) = 0;
   virtual AssetAddress PrimarySequenceBuffer() const = 0;
   virtual AssetAddress SequenceWorkBuffer() const = 0;
   virtual std::optional<std::size_t> SequenceBankSize(
@@ -810,7 +803,8 @@ bool BindSharedActorSequence(const SharedSequenceBank& bank, int bank_index,
                              ActorAssetRecord& actor);
 int ReleaseActorSequence(ActorAssetHost& host, int target, int kind);
 int ReleaseSequenceEffectTexture(ActorAssetHost& host, int bank);
-bool CanReleaseSequenceEffectTexture(const ActorAssetHost& host, int bank);
+// A native effect bank (1..3) holds no texture pages, so it always releases.
+bool CanReleaseSequenceEffectTexture(int bank);
 int UpdateSequenceEffectTextureLoad(ActorAssetHost& host,
                                     ActorAssetLoadState& state,
                                     const ActorAssetRequest& request);

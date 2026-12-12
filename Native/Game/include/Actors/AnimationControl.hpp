@@ -90,7 +90,6 @@ struct AnimationActor {
   std::array<std::uint8_t, kTextureAnimationChannels> texture_current_frame{};
   std::array<bool, kSharedSequenceBanks> shared_texture_sources{};
   // read
-  std::array<SequenceHandle, kSharedSequenceBanks> shared_sequences{};
   std::array<std::shared_ptr<const Content::SeqBank>, kSharedSequenceBanks>
       native_shared_sequences{};
   SoundEffectSlot sound_effect;

@@ -101,13 +101,16 @@ image-local native copies in the existing presentation FIFO. Motion reset and
 initialization check each actor's native source, not a compatibility page. Bank
 switches restore through the outgoing source only when the incoming binding is
 absent, preserving the channel's frame threshold. The typed control state carries
-source availability rather than original rows; raw placement adapters remain only
-for records without a native animation owner
+source availability rather than original rows
 ([#611](https://github.com/JEschete/VS-NativePort/issues/611)).
-Native sources do not require an original row or page.
-Shared definitions do not share destination
-pixels or palette state. An absent scripted source is reported rather than
-inferred from an unset original row. Production actor drawing consumes the owned
+Shared banks bind only native sets: the actor record keeps the original's
+three shared-bank pointers and its texture-row bytes as reserved layout, and
+the slot-3 pointer is the actor's `special_sequence`. Shared-bank lookups and
+facial frame, overlay, reset and update paths read only native sources, and
+the per-bank texture-page globals (G00397, G00398) are retired. A record
+without a native source copies nothing; a frame request for a bank without
+native shared textures is refused. Shared definitions do not share destination
+pixels or palette state. Production actor drawing consumes the owned
 texture directly, without parallel compatibility copies. Texture retirement
 queues outgoing restoration before clearing bank and actor source owners;
 queued operations retain the retired source through presentation

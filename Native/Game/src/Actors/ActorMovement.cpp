@@ -1440,7 +1440,8 @@ void UpdateActorTeleportTransition(MovementHost& host, MovementActor& actor) {
 }
 
 // decomp: BATTLE.PRG func_800A2C48 (src/BATTLE/BATTLE.PRG/3A1A0.c:126)
-// The route target is the original's shared_sequences[4] alias.
+// The original read the route target as a fifth shared sequence slot, one
+// past the special sequence.
 void CancelActorTeleportTransition(MovementHost& host, MovementActor& actor) {
   std::array<bool, kActorSlots> cancelled{};
   MovementActor* current = &actor;

@@ -14,8 +14,6 @@ namespace {
 constexpr int kPageColumns = 64;
 constexpr int kPageLines = 256;
 constexpr int kRowLines = 64;
-// The sheets sit in the texture pages' lower half.
-constexpr int kSheetLines = 256;
 // Texels in one VRAM halfword at each depth.
 constexpr int k8BitTexelsPerHalfword = 2;
 constexpr int k4BitTexelsPerHalfword = 4;
@@ -33,17 +31,6 @@ constexpr int kChannel1TicksPerActor = 10;
           .y = static_cast<std::int16_t>(y),
           .width = static_cast<std::int16_t>(width),
           .height = static_cast<std::int16_t>(height)};
-}
-
-[[nodiscard]] TextureMove PlaceSheetPixels(const TexturePixelMove& move,
-                                           const ActorTextureLayout& layout) {
-  const int divisor = TexelsPerHalfword(layout.depth);
-  auto placed = TextureScrollMove(move, layout);
-  placed.source =
-      SheetRect((layout.sheet_page * kPageColumns) + move.source_x / divisor,
-                move.source_y + layout.sheet_row + kSheetLines,
-                placed.source.width, placed.source.height);
-  return placed;
 }
 
 // Steps a playing channel one tick. False when the due key has no frame.
@@ -171,23 +158,9 @@ TexturePixelMove TextureFramePixels(const TextureCellSheet& sheet,
   return move;
 }
 
-TextureMove TextureFrameMove(const TextureCellSheet& sheet,
-                             const TextureOverlay& overlay,
-                             const ActorTextureLayout& layout, int frame) {
-  return PlaceSheetPixels(
-      TextureFramePixels(sheet, overlay, layout.depth, frame), layout);
-}
-
 bool RestartsTextureFrames(int bank_index, int shared_bank,
-                           std::uint8_t row) noexcept {
-  return bank_index == shared_bank && row != kNoTextureRow;
-}
-
-TextureMove TextureOverlayMove(int source_x, int source_y,
-                               const TextureOverlay& overlay,
-                               const ActorTextureLayout& layout) {
-  return PlaceSheetPixels(
-      TextureOverlayPixels(source_x, source_y, overlay, layout.depth), layout);
+                           bool has_texture_source) noexcept {
+  return bank_index == shared_bank && has_texture_source;
 }
 
 TexturePixelMove TextureOverlayPixels(int source_x, int source_y,

@@ -61,8 +61,6 @@ inline constexpr std::size_t kDrawnAnimationBasesBytes = 3232;
 inline constexpr std::size_t kSheathedAnimationBasesBytes = 3220;
 inline constexpr std::size_t kAnimationEventLengthsBytes = 2712;
 inline constexpr std::size_t kDrawnWeaponSoundIdsBytes = 2644;
-inline constexpr std::size_t kTexturePagesOneBasedBytes = 8425;
-inline constexpr std::size_t kBankTexturePagesBytes = 8424;
 inline constexpr std::size_t kAnimationEventPointEntries = 97;
 inline constexpr std::size_t kAnimationEventPointsPerEntry = 4;
 using AnimationEventPointRow =  // NOLINTNEXTLINE(whitespace/indent_namespace)
@@ -90,10 +88,6 @@ extern ByteTable<kAnimationEventLengthsBytes> animationEventLengths;
 extern ByteTable<kDrawnWeaponSoundIdsBytes> drawnWeaponSoundIds;
 // decomp: D_800E9A28 (src/BATTLE/BATTLE.PRG/44F14.c:59)
 extern AnimationEventPoints animationEventPoints;
-// decomp: D_800F244F (src/BATTLE/BATTLE.PRG/30DB0.c:106)
-extern ByteTable<kTexturePagesOneBasedBytes> sequenceTexturePagesOneBased;
-// decomp: D_800F2450 (src/BATTLE/BATTLE.PRG/30DB0.c:119)
-extern ByteTable<kBankTexturePagesBytes> sharedSequenceBankTexturePages;
 // decomp: D_800F4768 (src/BATTLE/BATTLE.PRG/30DB0.h:44)
 extern void* sequenceWorkBuffer;
 // decomp: D_800F4930 (src/BATTLE/BATTLE.PRG/30DB0.h:45)

@@ -15,8 +15,6 @@ ByteTable<kAnimationEventLengthsBytes> animationEventLengths;
 ByteTable<kDrawnWeaponSoundIdsBytes> drawnWeaponSoundIds;
 AnimationEventPoints animationEventPoints;
 
-ByteTable<kTexturePagesOneBasedBytes> sequenceTexturePagesOneBased;
-ByteTable<kBankTexturePagesBytes> sharedSequenceBankTexturePages;
 void* sequenceWorkBuffer;
 void* primarySequenceBuffer;
 char lastResolvedSequenceIndex;

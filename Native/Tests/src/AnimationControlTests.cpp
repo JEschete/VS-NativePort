@@ -15,6 +15,7 @@
 #include "Actors/ActorRecord.hpp"
 #include "Actors/AnimationControl.hpp"
 #include "Actors/AnimationControlLive.hpp"
+#include "Content/SeqFile.hpp"
 #include "TestSupport/ChannelWarnings.hpp"
 
 namespace actors = VS::Actors;
@@ -141,6 +142,11 @@ class FakeAnimationHost final : public actors::AnimationControlHost {
   int release_status = 0;
   int restart_status = 0;
   int window_frame = 0;
+  // The native set bound in shared bank kBank and a bank posed elsewhere.
+  std::shared_ptr<const VS::Content::SeqBank> shared_bank =
+      std::make_shared<const VS::Content::SeqBank>();
+  std::shared_ptr<const VS::Content::SeqBank> other_bank =
+      std::make_shared<const VS::Content::SeqBank>();
   std::set<int> cannot_unwind;
   // The animations the actor's banks lack.
   std::set<int> missing;
@@ -288,7 +294,8 @@ class FakeAnimationHost final : public actors::AnimationControlHost {
 // An actor whose pose comes from shared bank kBank, with an override bound.
 AnimationActor& PosedFromBank(FakeAnimationHost& host, int id) {
   AnimationActor& actor = host.Add(id);
-  actor.shared_sequences.at(kBank - 1) = kBankSequence;
+  actor.native_shared_sequences.at(kBank - 1) = host.shared_bank;
+  actor.native_bank = host.shared_bank;
   actor.animation_header = kBankSequence;
   actor.vertices_displaced = true;
   actor.animation_set = kRow;
@@ -325,7 +332,8 @@ TEST_CASE("Shared bank retirement checks every posed actor before changing one",
   const AnimationActor& first = PosedFromBank(host, kAshley);
   const AnimationActor& second = PosedFromBank(host, kActor);
   AnimationActor& elsewhere = host.Add(kOther);
-  elsewhere.shared_sequences.at(kBank - 1) = kBankSequence;
+  elsewhere.native_shared_sequences.at(kBank - 1) = host.shared_bank;
+  elsewhere.native_bank = host.other_bank;
   elsewhere.animation_header = kOtherSequence;
   elsewhere.vertices_displaced = true;
   host.cannot_unwind.insert(kActor);
@@ -342,6 +350,7 @@ TEST_CASE("Shared bank retirement checks every posed actor before changing one",
 void CheckRetired(const AnimationActor& actor) {
   CHECK_FALSE(actor.vertices_displaced);
   CHECK(actor.animation_header == SequenceHandle::kNone);
+  CHECK_FALSE(actor.native_bank);
   CHECK(actor.animation_set == kNoSet);
   CHECK(actor.pose == ClearedCursor());
   CHECK(actor.blend_pose == ClearedCursor());

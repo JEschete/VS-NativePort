@@ -28,16 +28,11 @@ int Tests_ActorPoseHierarchy(void);
 int Tests_ProjectedBoneEndpoints(void);
 int TestBoneEndpointOwner(int owner, int endpoint);
 int TestScriptedEffectTargetBinding(int scenario);
-int TestSharedSequenceRetirement(void);
-int TestSharedSequenceRetirementControl(int scenario);
 int TestAnimationEventUnwind(int scenario);
 int TestOptionalActorScriptSlide(int present, int rate, int skip);
 int TestOptionalMovementWrapper(int operation, int rate);
 int TestGimmickStackTop(int scenario);
 int Tests_RoomSpawnCountGuard(void);
-int Tests_ActorTextureFrameRectangles(int wide, int fallback,
-                                      unsigned* command);
-int Tests_FacialTextureBankHandoff(void);
 int Tests_GimmickRoomScale(void);
 int Tests_DirectMovementCommand(void);
 int Tests_TargetSphereWireframe(void);
@@ -84,21 +79,6 @@ TEST_CASE(
     "storage",
     "[gimmick][model]") {
   REQUIRE(Tests_GimmickRoomScale() == 1);
-}
-
-TEST_CASE("ETM load, bank switching, and release preserve facial copies",
-          "[actors][texture]") {
-  REQUIRE(Tests_FacialTextureBankHandoff() == 1);
-}
-
-TEST_CASE("Actor facial texture frames retain 4-bit and 8-bit copy geometry",
-          "[actors][texture]") {
-  for (int wide : {0, 1}) {
-    for (int fallback : {0, 1}) {
-      CAPTURE(wide, fallback);
-      CHECK(Tests_ActorTextureFrameRectangles(wide, fallback, nullptr) == 1);
-    }
-  }
 }
 
 TEST_CASE(
@@ -306,11 +286,6 @@ TEST_CASE("Original weapon override address has no C entry after promotion",
                                           0x800B516Cu) == nullptr);
 }
 
-TEST_CASE("Shared sequence retirement unwinds vertex edits before detaching",
-          "[actors][animation][sequence-retirement]") {
-  CHECK(TestSharedSequenceRetirement() == 1);
-}
-
 TEST_CASE("Animation event unwind preserves unavailable pose obligations",
           "[actors][animation][sequence-retirement]") {
   for (int scenario = 0; scenario < 8; ++scenario) {
@@ -319,22 +294,9 @@ TEST_CASE("Animation event unwind preserves unavailable pose obligations",
   }
 }
 
-TEST_CASE(
-    "Pose unwind retains its bound shared clip after selecting another bank",
-    "[actors][animation][sequence-retirement]") {
-  CHECK(TestAnimationEventUnwind(8) == 1);
-  CHECK(TestAnimationEventUnwind(9) == 1);
-}
-
-TEST_CASE("Shared-bank retirement retains borrowers across selector changes",
-          "[actors][animation][sequence-retirement]") {
-  CHECK(TestSharedSequenceRetirementControl(6) == 1);
-}
-
 TEST_CASE("Pose unwind accepts the reinitialize sentinel on a bound clip",
           "[actors][animation][sequence-retirement]") {
   CHECK(TestAnimationEventUnwind(11) == 1);
-  CHECK(TestAnimationEventUnwind(12) == 1);
 }
 
 TEST_CASE("A new animation replaces the reinitialize sentinel while carrying",
@@ -347,17 +309,9 @@ TEST_CASE("Pose unwind still rejects a clip bound to another sequence",
   CHECK(TestAnimationEventUnwind(14) == 1);
 }
 
-TEST_CASE("Bound shared clips preserve the full native physical-index byte",
+TEST_CASE("Bound clips preserve the full native physical-index byte",
           "[actors][animation][sequence-retirement]") {
   CHECK(TestAnimationEventUnwind(10) == 1);
-}
-
-TEST_CASE("Shared bank retirement preserves unrelated and failed borrowers",
-          "[actors][animation][sequence-retirement]") {
-  for (int scenario = 1; scenario < 6; ++scenario) {
-    CAPTURE(scenario);
-    CHECK(TestSharedSequenceRetirementControl(scenario) == 1);
-  }
 }
 
 TEST_CASE(

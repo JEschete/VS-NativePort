@@ -2,8 +2,8 @@
 
 ## Current revision and work
 
-Branch: `main`. This checkpoint follows `0f9fcf83b` (shared-set request
-catalog) and retires the packed shared-bank and ETM load path.
+Branch: `main`. This checkpoint follows `8bf673703` (packed shared-bank and
+ETM load retirement) and retires the playback-side packed fields.
 Fixing revisions, commands and exact-revision CI belong on
 [#206](https://github.com/JEschete/VS-NativePort/issues/206) and
 [#207](https://github.com/JEschete/VS-NativePort/issues/207), not in this document.
@@ -18,6 +18,13 @@ G00393-G00395, G00404, G00414, G00418, G00421) are gone: a common or effect
 bank or effect texture without a native definition is refused. Local
 `Native\data` has the 97-row table; older roots need
 `build\Release\VS.Extract.exe authoring`.
+
+Shared playback is native-only. `ActorRecord` keeps the original's three
+shared-bank pointers and texture-row bytes as reserved layout; slot 3 is
+`special_sequence`. Shared lookups and facial frame, overlay, reset and update
+paths read only native sources, the page globals (G00397, G00398) are retired,
+and shared retirement only unwinds actors bound to the retiring native bank.
+The texture-row union no longer aliases `momentum_distance`.
 
 Animation-set schema/converter 7 lists each entry's actor models (registered
 `model.obj.<xx>` ID, original model number and texture region). Native binding
@@ -71,10 +78,9 @@ Contracts: [shared animation sets](pipeline/SHARED_ANIMATION_SETS.md),
 
 ## Next step
 
-Complete semantic set/clip identities (legacy names as aliases), then retire
-the playback-side packed fields (`actor.shared_sequences`,
-`texture_row_offsets`) that native shared playback no longer needs.
-Preserve proven distinctions and do not invent anatomical or clip meanings.
+Complete semantic set/clip identities (legacy names as aliases); set
+associations come from bound actors and event requests, the latter needing the
+event-script decoder (#202). Preserve proven distinctions and do not invent anatomical or clip meanings.
 Seeded cold reads and NativePort/Workshop/standard-tool interoperability remain
 required. Keep compound acceptance open until every constituent gate is met.
 

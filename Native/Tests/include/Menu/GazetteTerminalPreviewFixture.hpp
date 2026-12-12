@@ -60,7 +60,6 @@ inline auto PreviewOwners() {
                     BytesOf(VS::Content::legacyWeaponModelBuffers),
                     BytesOf(VS::Render::legacyActorTextureSlots),
                     BytesOf(VS::Render::legacyWeaponTextureSlots),
-                    BytesOf(VS::Actors::sharedSequenceBankTexturePages),
                     BytesOf(VS::Actors::sharedSequenceBankIndex),
                     BytesOf(VS::Actors::lastResolvedSequenceIndex),
                     BytesOf(VS::Actors::roomActorScale),

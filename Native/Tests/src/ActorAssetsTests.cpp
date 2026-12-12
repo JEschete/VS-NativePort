@@ -488,12 +488,6 @@ class FakeAssetHost final : public Content::ActorAssetHost {
   void StoreSequenceBank(int bank, const SharedSequenceBank& value) override {
     banks.at(Index(bank)) = value;
   }
-  std::uint8_t BankTexturePage(int bank) const override {
-    return bank_pages.at(Index(bank));
-  }
-  void SetBankTexturePage(int bank, std::uint8_t page) override {
-    bank_pages.at(Index(bank)) = page;
-  }
   AssetAddress PrimarySequenceBuffer() const override {
     return primary_sequence;
   }
@@ -545,9 +539,8 @@ class FakeAssetHost final : public Content::ActorAssetHost {
     const auto address =
         kind == Content::ActorSequenceKind::kEmbedded ? actor.owned_sequence
         : kind == Content::ActorSequenceKind::kCommon ? actor.common_sequence
-        : kind == Content::ActorSequenceKind::kBattle
-            ? actor.battle_sequence
-            : actor.shared_sequences[3];
+        : kind == Content::ActorSequenceKind::kBattle ? actor.battle_sequence
+                                                      : actor.special_sequence;
     if (address != AssetAddress::kNone && address != primary_sequence) {
       FreeLow(address);
     }
@@ -655,7 +648,6 @@ class FakeAssetHost final : public Content::ActorAssetHost {
       immutable_sequences;
 
   std::array<SharedSequenceBank, Content::kSharedSequenceBanks> banks{};
-  std::array<std::uint8_t, Content::kSharedSequenceBanks> bank_pages{};
   std::vector<int> texture_frame_resets;
   AssetAddress primary_sequence = AssetAddress::kNone;
   AssetAddress work_sequence = AssetAddress::kNone;
@@ -3261,8 +3253,6 @@ const Content::SeqBank* BoundSharedBank(const SharedSequenceBank& bank,
                                         std::uint16_t model) {
   actor.model_id = model;
   REQUIRE(Content::BindSharedActorSequence(bank, 2, actor));
-  CHECK(actor.shared_sequences[2] == AssetAddress::kNone);
-  CHECK(actor.texture_row_offsets[2] == 0xFF);
   return actor.native_shared_sequences[2].get();
 }
 
@@ -3319,14 +3309,10 @@ TEST_CASE("Shared publication and retirement retain native texture owners",
   const auto source = Required(host.actors[0]).native_shared_textures[1];
   REQUIRE(source);
   CHECK(source->image == request.native_shared_textures->bindings.at(4).image);
-  const bool busy = GENERATE(false, true);
-  host.bank_pages[1] = 9;
-  host.retire_result = busy ? 0 : 1;
-  CHECK(Content::ReleaseActorSequence(host, 2, 2) == (busy ? kAssetBusy : 0));
-  CHECK(Required(host.actors[0]).native_shared_textures[1] ==
-        (busy ? source : nullptr));
-  CHECK(host.banks[1].native_textures ==
-        (busy ? request.native_shared_textures : nullptr));
+  CHECK(Content::ReleaseActorSequence(host, 2, 2) == 0);
+  CHECK_FALSE(Required(host.actors[0]).native_shared_textures[1]);
+  CHECK_FALSE(host.banks[1].native_textures);
+  CHECK(host.texture_frame_resets == std::vector{1});
 }
 
 TEST_CASE("Native shared publication validates every actor before binding any",
@@ -3432,23 +3418,6 @@ TEST_CASE("Battle sequence releases free only sequences no peer shares",
   CHECK(released.common_animation_count == 0);
 }
 
-TEST_CASE("Busy shared retirement preserves native actor bindings",
-          "[actor-assets][native-shared-set][shared-set-lifecycle]") {
-  const auto owner = std::make_unique<FakeAssetHost>();
-  auto& host = *owner;
-  host.banks[2].native_definition = NativeSharedSet();
-  auto actor = NativeSharedActor(4);
-  REQUIRE(Content::BindSharedActorSequence(host.banks[2], 2, actor));
-  host.actors[0] = actor;
-  host.bank_pages[2] = 9;
-  host.retire_result = 0;
-  CHECK(Content::ReleaseActorSequence(host, 3, 2) == kAssetBusy);
-  CHECK(host.actors[0] == actor);
-  CHECK(host.banks[2].native_definition);
-  CHECK(host.bank_pages[2] == 9);
-  CHECK(host.texture_frame_resets.empty());
-}
-
 TEST_CASE("Malformed effect textures cannot publish native shared sets",
           "[actor-assets][native-shared-set][shared-set-lifecycle]") {
   const auto owner = std::make_unique<FakeAssetHost>();
@@ -3473,7 +3442,6 @@ TEST_CASE("Malformed effect textures cannot publish native shared sets",
   }
   CHECK(result == kAssetRefused);
   CHECK_FALSE(host.banks[1].native_definition);
-  CHECK(host.bank_pages[1] == 0);
   CHECK(host.images.empty());
   CHECK(host.reads.empty());
 }
@@ -3511,7 +3479,6 @@ TEST_CASE("Shared effect staging acquires its page only on publication",
   } else {
     CHECK(Content::UpdateActorSequenceLoad(host, state, request) == kAssetDone);
     CHECK(host.banks[1].native_definition == request.native_animation_set);
-    CHECK(host.bank_pages[1] == 0);
   }
   CHECK(host.high_frees == host.high_blocks);
   CheckNativeEffectOwnership(host);
@@ -3620,27 +3587,27 @@ TEST_CASE("Shared sequence bank releases clear every actor and free the bank",
   const auto owner = std::make_unique<FakeAssetHost>();
   FakeAssetHost& host = *owner;
   host.banks[1].native_definition = NativeSharedSet();
-  ActorAssetRecord actor;
-  actor.shared_sequences[1] = Address(0x5000);
+  ActorAssetRecord actor = NativeSharedActor(4);
+  REQUIRE(Content::BindSharedActorSequence(host.banks[1], 1, actor));
+  REQUIRE(actor.native_shared_sequences[1]);
   host.actors[0] = actor;
   host.actors[5] = actor;
   CHECK(Content::ReleaseActorSequence(host, 2, 1) == 0);
-  CHECK(Required(host.actors[0]).shared_sequences[1] == AssetAddress::kNone);
-  CHECK(Required(host.actors[5]).shared_sequences[1] == AssetAddress::kNone);
+  CHECK_FALSE(Required(host.actors[0]).native_shared_sequences[1]);
+  CHECK_FALSE(Required(host.actors[5]).native_shared_sequences[1]);
   CHECK(host.low_frees.empty());
   CHECK_FALSE(host.banks[1].native_definition);
 }
 
-TEST_CASE(
-    "Shared sequence bank releases wait on a busy page and refuse bank zero",
-    "[content-slice][content][actor-assets]") {
+TEST_CASE("Shared sequence bank releases never wait and refuse bank zero",
+          "[content-slice][content][actor-assets]") {
   const auto owner = std::make_unique<FakeAssetHost>();
   FakeAssetHost& host = *owner;
   host.banks[2].native_definition = NativeSharedSet();
-  host.bank_pages[2] = 9;
   host.retire_result = 0;
-  CHECK(Content::ReleaseActorSequence(host, 3, 2) == kAssetBusy);
-  CHECK(host.banks[2].native_definition);
+  CHECK(Content::ReleaseActorSequence(host, 3, 2) == 0);
+  CHECK_FALSE(host.banks[2].native_definition);
+  CHECK(host.retired_pages.empty());
   CHECK(host.texture_frame_resets.empty());
   CHECK(Content::ReleaseActorSequence(host, 0, 1) == -1);
   CHECK(host.refusals == std::vector<std::string>{"shared sequence bank"});
@@ -3651,13 +3618,13 @@ TEST_CASE("Special sequence releases free the actor's work sequence",
   const auto owner = std::make_unique<FakeAssetHost>();
   FakeAssetHost& host = *owner;
   ActorAssetRecord actor;
-  actor.shared_sequences[3] = host.AddBlock(8);
+  actor.special_sequence = host.AddBlock(8);
   actor.battle_animation_count = 4;
   host.actors[5] = actor;
   CHECK(Content::ReleaseActorSequence(host, 5, 4) == 0);
-  CHECK(host.low_frees == std::vector{actor.shared_sequences[3]});
+  CHECK(host.low_frees == std::vector{actor.special_sequence});
   const ActorAssetRecord& released = Required(host.actors[5]);
-  CHECK(released.shared_sequences[3] == AssetAddress::kNone);
+  CHECK(released.special_sequence == AssetAddress::kNone);
   CHECK(released.battle_animation_count == 0);
   CHECK(Content::ReleaseActorSequence(host, 5, 3) == 0);
   CHECK(Content::ReleaseActorSequence(host, 6, 5) == -1);
@@ -3674,19 +3641,6 @@ TEST_CASE(
   CHECK(Content::ReleaseSequenceEffectTexture(host, 1) == 0);
   CHECK(host.retired_pages.empty());
   CHECK(host.texture_frame_resets.empty());
-}
-
-TEST_CASE("Effect texture releases retire the bank's page",
-          "[content-slice][content][actor-assets]") {
-  const auto owner = std::make_unique<FakeAssetHost>();
-  FakeAssetHost& host = *owner;
-  host.bank_pages[2] = 12;
-  CHECK(Content::ReleaseSequenceEffectTexture(host, 3) == 0);
-  REQUIRE(host.retired_pages.size() == 1);
-  CHECK(host.retired_pages[0].first == 12);
-  CHECK(host.retired_pages[0].count == 1);
-  CHECK(host.bank_pages[2] == 0);
-  CHECK(host.texture_frame_resets == std::vector{2});
 }
 
 TEST_CASE("Effect texture loads need a native definition and an effect bank",
@@ -3706,7 +3660,6 @@ TEST_CASE("Effect texture loads need a native definition and an effect bank",
   CHECK(host.high_blocks.empty());
   CHECK(host.reserved_pages.empty());
   CHECK(host.images.empty());
-  CHECK(host.bank_pages[1] == 0);
   CHECK(state == ActorAssetLoadState{});
   CHECK(host.refusals ==
         std::vector<std::string>{"effect texture needs a native definition"});

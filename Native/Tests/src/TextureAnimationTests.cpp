@@ -146,11 +146,10 @@ struct LiveFrame {
 
 // The actor table, the shared bank, the slot tables, the key tables and the
 // tick speed, set for one test and then restored. Slot 0 sits at column 4,
-// page 0, row 1; the shared bank is 0 with sheet page 0x1A.
+// page 0, row 1; the shared bank is 0.
 struct LiveTextureState {
   decltype(VS::Actors::actorRecords) saved_actors = VS::Actors::actorRecords;
   std::uint8_t saved_bank = VS::Actors::sharedSequenceBankIndex;
-  std::array<std::uint8_t, 4> saved_pages{};
   decltype(VS::Actors::textureSlotOrigins) saved_origins =
       VS::Actors::textureSlotOrigins;
   decltype(VS::Actors::textureSlotRowOffsets) saved_rows =
@@ -163,12 +162,9 @@ struct LiveTextureState {
   std::vector<std::unique_ptr<VS::Actors::ActorRecord>> records;
 
   LiveTextureState() {
-    std::copy_n(std::begin(VS::Actors::sharedSequenceBankTexturePages),
-                saved_pages.size(), saved_pages.begin());
     std::fill(std::begin(VS::Actors::actorRecords),
               std::end(VS::Actors::actorRecords), nullptr);
     VS::Actors::sharedSequenceBankIndex = 0;
-    VS::Actors::sharedSequenceBankTexturePages[0] = 0x1A;
     const std::array<std::uint8_t, 4> origin{4, 0, 0, 0};
     std::ranges::copy(origin, std::begin(VS::Actors::textureSlotOrigins));
     VS::Actors::textureSlotRowOffsets[0] = 1;
@@ -180,8 +176,6 @@ struct LiveTextureState {
   ~LiveTextureState() {
     std::ranges::copy(saved_actors, std::begin(VS::Actors::actorRecords));
     VS::Actors::sharedSequenceBankIndex = saved_bank;
-    std::ranges::copy(saved_pages,
-                      std::begin(VS::Actors::sharedSequenceBankTexturePages));
     std::ranges::copy(saved_origins,
                       std::begin(VS::Actors::textureSlotOrigins));
     std::ranges::copy(saved_rows,
@@ -193,14 +187,14 @@ struct LiveTextureState {
     VS::State::tickSpeed = saved_tick_speed;
   }
 
-  // A 4-bit actor in slot 0 with bank 0's row 7 and overlay 0 at (16, 20),
-  // 32x12, whose channels copy cells of two columns from (32, 5) over it.
+  // A 4-bit actor in slot 0 with overlay 0 at (16, 20), 32x12, whose channels
+  // copy cells of two columns from (32, 5) over it. It has no native shared
+  // texture source.
   VS::Actors::ActorRecord& AddActor(int actor_id) {
     records.push_back(std::make_unique<VS::Actors::ActorRecord>());
     VS::Actors::ActorRecord& actor = *records.back();
     actor.instance.slot = static_cast<std::uint8_t>(actor_id);
     actor.texture_slot = 0;
-    actor.texture_row_offsets[0] = 7;
     actor.texture_overlays[0] = {.x = 16, .y = 20, .width = 32, .height = 12};
     for (VS::Actors::TextureAnimationFrame& frames :
          actor.texture_animation_frames) {
@@ -211,14 +205,6 @@ struct LiveTextureState {
     return actor;
   }
 };
-
-// The move of the 4-bit cell `frame` of LiveTextureState::AddActor's sheet.
-[[nodiscard]] LiveFrame::Move ActorFrameMove(std::uint32_t frame) {
-  return {.source = Packed(640 + 8 + ((frame % 2) * 8),
-                           256 + 5 + 7 + ((frame / 2) * 12)),
-          .destination = Packed(256 + 4, 64 + 20),
-          .size = Packed(8, 12)};
-}
 }  // namespace
 
 TEST_CASE("Texture animation play starts a timeline at its first key",
@@ -377,43 +363,14 @@ TEST_CASE("A channel without sheet columns falls back on its cell origin",
   CHECK_FALSE(actors::ChannelCellSheet({}, {}, 0).has_value());
 }
 
-TEST_CASE("Texture frames copy the sheet cell over the overlay",
+TEST_CASE("Reloading the shared bank restarts actors with a texture source",
           "[actors-appearance-rendering][actors]") {
-  const actors::TextureCellSheet sheet{
-      .overlay = 1, .source_x = 32, .source_y = 5, .columns = 2};
-  const actors::TextureOverlay overlay{
-      .x = 16, .y = 20, .width = 32, .height = 12};
-  actors::ActorTextureLayout layout{.depth = TextureDepth::k8Bit,
-                                    .sheet_page = 10,
-                                    .sheet_row = 7,
-                                    .slot_x = 4,
-                                    .slot_row = 1};
-  // Frame 3 is column 1 of sheet row 1, in halfwords of two texels.
-  CHECK(actors::TextureFrameMove(sheet, overlay, layout, 3) ==
-        TextureMove{.source = {.x = 640 + 16 + 16,
-                               .y = 256 + 5 + 12 + 7,
-                               .width = 16,
-                               .height = 12},
-                    .x = 256 + 8,
-                    .y = 64 + 20});
-  layout.depth = TextureDepth::k4Bit;
-  CHECK(actors::TextureFrameMove(sheet, overlay, layout, 3) ==
-        TextureMove{.source = {.x = 640 + 8 + 8,
-                               .y = 256 + 5 + 12 + 7,
-                               .width = 8,
-                               .height = 12},
-                    .x = 256 + 4,
-                    .y = 64 + 20});
-}
-
-TEST_CASE("Reloading the shared bank restarts actors with a sheet row",
-          "[actors-appearance-rendering][actors]") {
-  CHECK(actors::RestartsTextureFrames(1, 1, 0));
-  CHECK(actors::RestartsTextureFrames(2, 2, 0xFE));
-  // No row in the bank.
-  CHECK_FALSE(actors::RestartsTextureFrames(1, 1, actors::kNoTextureRow));
+  CHECK(actors::RestartsTextureFrames(1, 1, true));
+  CHECK(actors::RestartsTextureFrames(2, 2, true));
+  // No native texture source in the bank.
+  CHECK_FALSE(actors::RestartsTextureFrames(1, 1, false));
   // Another bank is not the shared one.
-  CHECK_FALSE(actors::RestartsTextureFrames(0, 1, 0));
+  CHECK_FALSE(actors::RestartsTextureFrames(0, 1, true));
 }
 
 TEST_CASE("Native facial cells quantize their origin and stride independently",
@@ -438,35 +395,6 @@ TEST_CASE("Native facial cells quantize their origin and stride independently",
                                  .target_y = 17,
                                  .width = eight_bit ? 6 : 4,
                                  .height = 5});
-  const actors::ActorTextureLayout layout{.depth = depth,
-                                          .sheet_page = 3,
-                                          .sheet_row = 23,
-                                          .slot_x = 4,
-                                          .slot_y = 1,
-                                          .slot_row = 2};
-  TextureMove packed{.source = {.x = 195, .y = 293, .width = 1, .height = 5},
-                     .x = 259,
-                     .y = 401};
-  if (eight_bit) {
-    packed.source.x = 201;
-    packed.source.width = 3;
-    packed.x = 262;
-  }
-  CHECK(actors::TextureFrameMove(sheet, overlay, layout, 5) == packed);
-}
-
-TEST_CASE("Scripted texture copies take the cell at their own position",
-          "[actors-appearance-rendering][actors]") {
-  const actors::TextureOverlay overlay{
-      .x = 8, .y = 4, .width = 16, .height = 8};
-  const actors::ActorTextureLayout layout{
-      .sheet_page = 2, .sheet_row = 5, .slot_x = 1, .slot_y = 1, .slot_row = 2};
-  CHECK(
-      actors::TextureOverlayMove(40, 3, overlay, layout) ==
-      TextureMove{
-          .source = {.x = 128 + 10, .y = 256 + 3 + 5, .width = 4, .height = 8},
-          .x = 64 + 2,
-          .y = 256 + 128 + 4});
 }
 
 TEST_CASE("Texture scrolling steps a layer once its timer passes the interval",
@@ -622,15 +550,16 @@ TEST_CASE("Live texture animation commands refuse a negative channel or id",
             Refused(operation, "actor id 17 is outside the actor table")});
 }
 
-TEST_CASE("Live texture animation updates copy both channels' key frames",
+TEST_CASE("Live texture animations hold without a native texture source",
           "[actors-appearance-rendering][actors]") {
   LiveTextureState state;
   LiveFrame frame;
+  ChannelWarnings warnings{"actors"};
   VS::Actors::ActorRecord& actor = state.AddActor(1);
+  state.AddActor(5).is_8bit_texture = 1;
   // Timeline 2: channel 0 keys sit 28 apart, channel 1 keys 8 apart.
   constexpr std::size_t kChannel0Key = std::size_t{2} * 28 * 2;
   VS::Actors::sheathedWeaponAnimationBases[kChannel0Key] = 3;
-  VS::Actors::sheathedWeaponAnimationBases[kChannel0Key + 1] = 4;
   VS::Actors::secondarySlotSequences[2][0] = {.frame = 2, .duration = 4};
   for (VS::Actors::TextureAnimationSlotRecord& slot :
        actor.texture_animation_slots) {
@@ -638,32 +567,19 @@ TEST_CASE("Live texture animation updates copy both channels' key frames",
     slot.mode = 1;
   }
 
+  // Shared banks bind only native sets: a record without a native shared
+  // texture source neither steps nor copies, and nothing is refused.
   actors::UpdateLiveActorTextureAnimations(&actor);
-  CHECK(frame.Moves() ==
-        std::vector<LiveFrame::Move>{ActorFrameMove(2), ActorFrameMove(1)});
-  CHECK(actor.texture_animation_slots[0].current_frame == 3);
-  CHECK(actor.texture_animation_slots[1].current_frame == 2);
-  CHECK(actor.texture_animation_slots[1].ticks == 1);
-
-  // Without a sheet page nothing steps.
-  VS::Actors::sharedSequenceBankTexturePages[0] = 0;
-  actors::UpdateLiveActorTextureAnimations(&actor);
-  CHECK(frame.Moves().size() == 2);
-  CHECK(actor.texture_animation_slots[1].ticks == 1);
-}
-
-TEST_CASE("Live texture frames copy the sheet cell unless the row is unset",
-          "[actors-appearance-rendering][actors]") {
-  LiveTextureState state;
-  LiveFrame frame;
-  VS::Actors::ActorRecord& actor = state.AddActor(1);
-
   actors::UploadLiveActorTextureFrame(&actor, 0, 3);
-  CHECK(frame.Moves() == std::vector<LiveFrame::Move>{ActorFrameMove(3)});
-  // An unset row copies nothing, as in the original.
-  actor.texture_row_offsets[0] = 0xFF;
-  actors::UploadLiveActorTextureFrame(&actor, 0, 3);
-  CHECK(frame.Moves().size() == 1);
+  actors::ResetLiveActorTextureFrames(0);
+  actors::UploadLiveActorTextureOverlay(
+      1, {.overlay = 0, .source_x = 40, .source_y = 3});
+  actors::UploadLiveActorTextureOverlay(4, {});
+  actors::UploadLiveActorTextureOverlay(17, {});
+  CHECK(frame.Moves().empty());
+  CHECK(actor.texture_animation_slots[0].current_frame == 0);
+  CHECK(actor.texture_animation_slots[1].ticks == 0);
+  CHECK(warnings.messages.empty());
 }
 
 TEST_CASE("Live texture frames are refused outside the record's tables",
@@ -673,11 +589,6 @@ TEST_CASE("Live texture frames are refused outside the record's tables",
   ChannelWarnings warnings{"actors"};
   VS::Actors::ActorRecord& actor = state.AddActor(1);
 
-  actor.texture_animation_frames[0].overlay_index = 9;
-  actors::UploadLiveActorTextureFrame(&actor, 0, 3);
-  actor.texture_animation_frames[0].overlay_index = 1;
-  actor.texture_slot = 38;
-  actors::UploadLiveActorTextureFrame(&actor, 0, 3);
   VS::Actors::sharedSequenceBankIndex = 3;
   actors::UploadLiveActorTextureFrame(&actor, 0, 3);
   actors::UploadLiveActorTextureFrame(&actor, 2, 3);
@@ -686,60 +597,9 @@ TEST_CASE("Live texture frames are refused outside the record's tables",
   const std::string operation = "UploadActorTextureFrame";
   CHECK(warnings.messages ==
         std::vector<std::string>{
-            Refused(operation, "sheet overlay 9 is outside 1..8"),
-            Refused(operation, "texture slot 38 is outside the slot tables"),
-            Refused(operation, "sequence bank 3 has no texture row"),
+            Refused(operation, "sequence bank 3 has no shared textures"),
             Refused(operation, "channel 2 is outside the channels"),
             Refused(operation, "null actor")});
-}
-
-TEST_CASE("Live texture frame resets copy frame 0 for the shared bank's actors",
-          "[actors-appearance-rendering][actors]") {
-  LiveTextureState state;
-  LiveFrame frame;
-  state.AddActor(1);
-  state.AddActor(5).texture_row_offsets[0] = 0xFF;
-  VS::Actors::ActorRecord& eight_bit = state.AddActor(9);
-  eight_bit.is_8bit_texture = 1;
-
-  // Another bank is not the shared one.
-  actors::ResetLiveActorTextureFrames(1);
-  CHECK(frame.Moves().empty());
-  actors::ResetLiveActorTextureFrames(0);
-  const LiveFrame::Move wide{.source = Packed(640 + 16, 256 + 5 + 7),
-                             .destination = Packed(256 + 8, 64 + 20),
-                             .size = Packed(16, 12)};
-  CHECK(frame.Moves() == std::vector<LiveFrame::Move>{
-                             ActorFrameMove(0), ActorFrameMove(0), wide, wide});
-}
-
-TEST_CASE("Live scripted texture copies take the actor's overlay",
-          "[actors-appearance-rendering][actors]") {
-  LiveTextureState state;
-  LiveFrame frame;
-  ChannelWarnings warnings{"actors"};
-  VS::Actors::ActorRecord& actor = state.AddActor(3);
-  // A scripted copy adds even an unset row.
-  actor.texture_row_offsets[0] = 0xFF;
-
-  actors::UploadLiveActorTextureOverlay(
-      3, {.overlay = 0, .source_x = 40, .source_y = 3});
-  CHECK(frame.Moves() ==
-        std::vector<LiveFrame::Move>{{.source = Packed(640 + 10, 256 + 3 + 255),
-                                      .destination = Packed(256 + 4, 64 + 20),
-                                      .size = Packed(8, 12)}});
-  actors::UploadLiveActorTextureOverlay(3, {.overlay = 8});
-  actors::UploadLiveActorTextureOverlay(4, {});
-  actors::UploadLiveActorTextureOverlay(17, {});
-  VS::Actors::sharedSequenceBankTexturePages[0] = 0;
-  actors::UploadLiveActorTextureOverlay(17, {});
-  CHECK(frame.Moves().size() == 1);
-  const std::string operation = "UploadActorTextureOverlay";
-  CHECK(warnings.messages ==
-        std::vector<std::string>{
-            Refused(operation, "overlay 8 is outside 0..7"),
-            Refused(operation, "empty actor slot"),
-            Refused(operation, "actor id 17 is outside the actor table")});
 }
 
 TEST_CASE("Live texture scrolling runs its timers without a usable slot",

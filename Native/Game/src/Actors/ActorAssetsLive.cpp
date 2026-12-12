@@ -215,10 +215,6 @@ static_assert(sizeof(VS::Render::ColorCode) == sizeof(std::uint32_t));
 static_assert(offsetof(VS::Actors::ActorRecord, reserved6f3) + 1 ==
               offsetof(VS::Actors::ActorRecord, fade_blue) +
                   sizeof(std::uint32_t));
-// texture_row_offsets shares four bytes with momentum_distance.
-static_assert(offsetof(VS::Actors::ActorRecord, momentum_direction) ==
-              offsetof(VS::Actors::ActorRecord, texture_row_offsets) +
-                  kActorTextureRowOffsets);
 static_assert(sizeof(VS::Actors::ActorRecord::palettes) ==
               sizeof(ActorAssetRecord::palettes));
 static_assert(sizeof(VS::Actors::ActorRecord::base_palette) ==
@@ -239,9 +235,6 @@ static_assert(
 static_assert(
     std::extent_v<decltype(VS::Actors::ActorRecord::special_sequence_sizes)> ==
     std::tuple_size_v<decltype(ActorAssetRecord::special_sequence_sizes)>);
-static_assert(
-    std::extent_v<decltype(VS::Actors::ActorRecord::shared_sequences)> ==
-    std::tuple_size_v<decltype(ActorAssetRecord::shared_sequences)>);
 static_assert(
     std::extent_v<decltype(VS::Actors::ActorRecord::texture_scroll_bounds)> ==
     std::tuple_size_v<decltype(ActorAssetRecord::texture_scroll_bounds)>);
@@ -637,9 +630,7 @@ void LoadActorFields(const VS::Actors::ActorRecord& in, ActorAssetRecord& out) {
   out.owned_sequence = Address(in.owned_sequence);
   out.common_sequence = Address(in.common_sequence);
   out.battle_sequence = Address(in.battle_sequence);
-  for (std::size_t i = 0; i < out.shared_sequences.size(); ++i) {
-    out.shared_sequences[i] = Address(in.shared_sequences[i]);
-  }
+  out.special_sequence = Address(in.special_sequence);
   out.occupancy_radius = in.occupancy_radius;
   out.occupancy_height = in.occupancy_height;
   out.reserved648 = in.reserved648;
@@ -654,9 +645,6 @@ void LoadActorFields(const VS::Actors::ActorRecord& in, ActorAssetRecord& out) {
                    .z = in.companion_state.offset_z,
                    .depth_bias = in.companion_state.depth_bias};
   out.scale = in.scale;
-  const std::uint32_t rows =
-      WordAt(in, offsetof(VS::Actors::ActorRecord, texture_row_offsets));
-  std::memcpy(out.texture_row_offsets.data(), &rows, sizeof rows);
   out.model_data_size = in.model_data_size;
 }
 
@@ -681,9 +669,7 @@ void StoreActorFields(const ActorAssetRecord& in,
   out.owned_sequence = Pointer(in.owned_sequence);
   out.common_sequence = Pointer(in.common_sequence);
   out.battle_sequence = Pointer(in.battle_sequence);
-  for (std::size_t i = 0; i < in.shared_sequences.size(); ++i) {
-    out.shared_sequences[i] = Pointer(in.shared_sequences[i]);
-  }
+  out.special_sequence = Pointer(in.special_sequence);
   out.occupancy_radius = in.occupancy_radius;
   out.occupancy_height = in.occupancy_height;
   out.reserved648 = in.reserved648;
@@ -698,9 +684,6 @@ void StoreActorFields(const ActorAssetRecord& in,
   out.companion_state.offset_z = in.companion.z;
   out.companion_state.depth_bias = in.companion.depth_bias;
   out.scale = in.scale;
-  std::uint32_t rows = 0;
-  std::memcpy(&rows, in.texture_row_offsets.data(), sizeof rows);
-  SetWordAt(out, offsetof(VS::Actors::ActorRecord, texture_row_offsets), rows);
   out.model_data_size = in.model_data_size;
 }
 
@@ -2220,20 +2203,6 @@ class LiveActorAssetHost final : public ActorAssetHost {
     Resources().shared_sets[bank] = value.native_definition;
     Resources().shared_textures[bank] = value.native_textures;
   }
-  [[nodiscard]] std::uint8_t BankTexturePage(int bank) const override {
-    if (!InRange(bank, kSharedSequenceBanks)) {
-      CountRefusal("sequence bank page read", bank);
-      return 0;
-    }
-    return VS::Actors::sharedSequenceBankTexturePages[bank];
-  }
-  void SetBankTexturePage(int bank, std::uint8_t page) override {
-    if (!InRange(bank, kSharedSequenceBanks)) {
-      CountRefusal("sequence bank page write", bank);
-      return;
-    }
-    VS::Actors::sharedSequenceBankTexturePages[bank] = page;
-  }
   [[nodiscard]] AssetAddress PrimarySequenceBuffer() const override {
     return Address(VS::Actors::primarySequenceBuffer);
   }
@@ -2332,9 +2301,8 @@ class LiveActorAssetHost final : public ActorAssetHost {
     const auto address =
         kind == ActorSequenceKind::kEmbedded ? actor.owned_sequence
         : kind == ActorSequenceKind::kCommon ? actor.common_sequence
-        : kind == ActorSequenceKind::kBattle
-            ? actor.battle_sequence
-            : actor.shared_sequences[kSpecialSequenceRef];
+        : kind == ActorSequenceKind::kBattle ? actor.battle_sequence
+                                             : actor.special_sequence;
     if (address != AssetAddress::kNone && address != PrimarySequenceBuffer()) {
       const auto bytes = SequenceBankSize(address);
       if (bytes) Actors::ForgetSequenceBanks(Pointer(address), *bytes);
@@ -2894,7 +2862,7 @@ void ResetLiveActorAssetResources() {
     }
     if (binding
             .sequences[static_cast<std::size_t>(ActorSequenceKind::kSpecial)]) {
-      actor->shared_sequences[kSpecialSequenceRef] = nullptr;
+      actor->special_sequence = nullptr;
     }
   }
   resources.actors = {};
@@ -3037,8 +3005,7 @@ void DiscardLiveWeaponModel(int slot, Actors::WeaponModel* expected) {
 }
 
 bool CanReleaseLiveSequenceEffectTexture(int bank) {
-  const LiveActorAssetHost host;
-  return CanReleaseSequenceEffectTexture(host, bank);
+  return CanReleaseSequenceEffectTexture(bank);
 }
 
 int ReleaseLiveSequenceEffectTexture(int bank) {
@@ -3209,7 +3176,7 @@ bool BindLiveNativeSequence(int slot, Content::ActorSequenceKind kind,
       actor->battle_sequence = nullptr;
       break;
     case Content::ActorSequenceKind::kSpecial:
-      actor->shared_sequences[kSpecialSharedSlot] = nullptr;
+      actor->special_sequence = nullptr;
       binding.animation->shared_banks[kSpecialSharedSlot].reset();
       break;
   }

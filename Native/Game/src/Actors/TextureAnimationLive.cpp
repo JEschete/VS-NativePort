@@ -1,7 +1,7 @@
 // Hand-maintained (tools/port/owned.csv).
 // Live binding for the actor texture animation (TextureAnimation.hpp): the
-// actor records, the shared sequence bank's texture page and rows, the
-// texture slot tables and the timeline key tables.
+// actor records, their native shared texture sources, the texture slot tables
+// and the timeline key tables.
 #include "Actors/TextureAnimationLive.hpp"
 
 #include <array>
@@ -30,9 +30,8 @@
 
 namespace VS::Actors {
 namespace {
+// The shared banks a texture source can bind to.
 constexpr std::size_t kTextureBanks = 3;
-static_assert(sizeof(VS::Actors::ActorRecord::texture_row_offsets) ==
-              kTextureBanks);
 // Each slot origin is a halfword column and a halfword page.
 constexpr std::size_t kSlotOriginBytes = 4;
 constexpr unsigned kByteBits = 8;
@@ -40,7 +39,6 @@ constexpr std::size_t kTextureSlots = 38;
 static_assert(sizeof VS::Actors::textureSlotOrigins ==
               kTextureSlots * kSlotOriginBytes);
 static_assert(sizeof VS::Actors::textureSlotRowOffsets >= kTextureSlots);
-constexpr unsigned kSheetPageMask = 0xF;
 // BATTLE.PRG 40564.c D_800E909C[][28] (this port's
 // VS::Actors::sheathedWeaponAnimationBases) holds channel 0's timelines and
 // D_800E916C[][8] (VS::Actors::secondarySlotSequences) channel 1's.
@@ -131,7 +129,6 @@ void StoreSlot(const TextureAnimationSlot& slot,
 }
 
 // Where the actor's drawn texture lives, or none for a slot past the tables.
-// The sheet's page and row are left for the bank.
 [[nodiscard]] std::optional<ActorTextureLayout> SlotLayout(
     const VS::Actors::ActorRecord& actor) {
   const std::size_t slot = actor.texture_slot;
@@ -157,30 +154,11 @@ void WarnSlotRefused(const VS::Actors::ActorRecord& actor,
   const std::size_t bank = VS::Actors::sharedSequenceBankIndex;
   if (bank >= kTextureBanks) {
     VS::Core::Warnf("actors",
-                    "%s refused: sequence bank %zu has no texture row",
+                    "%s refused: sequence bank %zu has no shared textures",
                     operation, bank);
     return std::nullopt;
   }
   return bank;
-}
-
-[[nodiscard]] unsigned SheetPage() {
-  return VS::Actors::sharedSequenceBankTexturePages
-      [VS::Actors::sharedSequenceBankIndex];
-}
-
-// The actor's layout for copying from the shared bank's sheet.
-[[nodiscard]] std::optional<ActorTextureLayout> SheetLayout(
-    const VS::Actors::ActorRecord& actor, std::size_t bank,
-    const char* operation) {
-  std::optional<ActorTextureLayout> layout = SlotLayout(actor);
-  if (!layout.has_value()) {
-    WarnSlotRefused(actor, operation);
-    return std::nullopt;
-  }
-  layout->sheet_page = static_cast<int>(SheetPage() & kSheetPageMask);
-  layout->sheet_row = actor.texture_row_offsets[bank];
-  return layout;
 }
 
 void QueueMove(const TextureMove& move) {
@@ -307,7 +285,7 @@ void UpdateLiveActorTextureAnimations(VS::Actors::ActorRecord* actor) {
   }
   const auto bank = LiveBank("UpdateActorTextureAnimations");
   if (!bank) return;
-  if (SheetPage() == 0 && !NativeTextureSource(*actor, *bank)) return;
+  if (!NativeTextureSource(*actor, *bank)) return;
   std::array<TextureAnimationSlot, kTextureAnimationChannels> slots{
       SlotOf(actor->texture_animation_slots[0]),
       SlotOf(actor->texture_animation_slots[1])};
@@ -340,10 +318,9 @@ void UploadLiveActorTextureFrame(VS::Actors::ActorRecord* actor, int channel,
   }
   const std::optional<std::size_t> bank = LiveBank(kOperation);
   if (!bank.has_value()) return;
+  // Only a native shared texture source has cells to copy.
   const auto native_source = NativeTextureSource(*actor, *bank);
-  if (!native_source && actor->texture_row_offsets[*bank] == kNoTextureRow) {
-    return;
-  }
+  if (!native_source) return;
   const VS::Actors::TextureAnimationFrame& frames =
       actor->texture_animation_frames[channel];
   const VS::Actors::TextureCellOriginRecord& origin =
@@ -363,31 +340,11 @@ void UploadLiveActorTextureFrame(VS::Actors::ActorRecord* actor, int channel,
     return;
   }
   const auto overlay = OverlayOf(actor->texture_overlays[sheet.overlay - 1]);
-  if (native_source) {
-    const auto depth =
-        actor->is_8bit_texture != 0 ? TextureDepth::k8Bit : TextureDepth::k4Bit;
-    QueueNativeMove(*actor, LiveActorTexture(*actor),
-                    TextureFramePixels(sheet, overlay, depth, frame),
-                    kOperation, native_source);
-    return;
-  }
-  if (actor->texture_row_offsets[*bank] == kNoTextureRow) return;
-  const std::optional<ActorTextureLayout> layout =
-      SheetLayout(*actor, *bank, kOperation);
-  if (!layout.has_value()) return;
-  const TextureMove move = TextureFrameMove(sheet, overlay, *layout, frame);
-  VS::Core::Debugf(
-      "texture",
-      "actor=%u model=%u bank=%u slot=%u clut=%u channel=%d frame=%d "
-      "overlay=%u row=%u src=(%d,%d) dst=(%d,%d) size=(%d,%d)",
-      static_cast<unsigned>(actor->instance.slot),
-      static_cast<unsigned>(actor->model_id), static_cast<unsigned>(*bank),
-      static_cast<unsigned>(actor->texture_slot),
-      static_cast<unsigned>(actor->clut_a), channel, frame,
-      static_cast<unsigned>(sheet.overlay),
-      static_cast<unsigned>(layout->sheet_row), move.source.x, move.source.y,
-      move.x, move.y, move.source.width, move.source.height);
-  QueueMove(move);
+  const auto depth =
+      actor->is_8bit_texture != 0 ? TextureDepth::k8Bit : TextureDepth::k4Bit;
+  QueueNativeMove(*actor, LiveActorTexture(*actor),
+                  TextureFramePixels(sheet, overlay, depth, frame), kOperation,
+                  native_source);
 }
 
 // decomp: BATTLE.PRG func_800AB2AC (src/BATTLE/BATTLE.PRG/40564.c:1421)
@@ -399,9 +356,8 @@ void ResetLiveActorTextureFrames(int bank_index) {
   if (!bank.has_value()) return;
   for (VS::Actors::ActorRecord* actor : VS::Actors::actorRecords) {
     if (actor != nullptr &&
-        (NativeTextureSource(*actor, *bank) ||
-         RestartsTextureFrames(bank_index, shared_bank,
-                               actor->texture_row_offsets[*bank]))) {
+        RestartsTextureFrames(bank_index, shared_bank,
+                              NativeTextureSource(*actor, *bank) != nullptr)) {
       UploadLiveActorTextureFrame(actor, 0, 0);
       UploadLiveActorTextureFrame(actor, 1, 0);
     }
@@ -413,48 +369,27 @@ void UploadLiveActorTextureOverlay(int actor_id, TextureOverlayCopy copy) {
   constexpr const char* kOperation = "UploadActorTextureOverlay";
   const std::optional<std::size_t> bank = LiveBank(kOperation);
   if (!bank.has_value()) return;
-  if (SheetPage() == 0) {
-    const auto* candidate =
-        IsActorTableId(actor_id) ? actorRecords[actor_id] : nullptr;
-    if (candidate == nullptr || !NativeTextureSource(*candidate, *bank)) return;
-  }
+  // Only an actor bound to a native shared texture source has cells to copy.
+  const auto* candidate =
+      IsActorTableId(actor_id) ? actorRecords[actor_id] : nullptr;
+  if (candidate == nullptr) return;
+  const auto native_source = NativeTextureSource(*candidate, *bank);
+  if (!native_source) return;
   VS::Actors::ActorRecord* actor = LiveActorRecord(actor_id, kOperation);
-  if (actor == nullptr) {
-    // The original read through the empty slot.
-    if (IsActorTableId(actor_id)) {
-      WarnActorRefused(kOperation, "empty actor slot");
-    }
-    return;
-  }
-  const auto native_source = NativeTextureSource(*actor, *bank);
-  if (SheetPage() == 0 && !native_source) return;
+  if (actor == nullptr) return;
   if (copy.overlay >= kTextureOverlayCount) {
     VS::Core::Warnf("actors", "%s refused: overlay %u is outside 0..%d",
                     kOperation, static_cast<unsigned>(copy.overlay),
                     kTextureOverlayCount - 1);
     return;
   }
-  if (native_source) {
-    const auto depth =
-        actor->is_8bit_texture != 0 ? TextureDepth::k8Bit : TextureDepth::k4Bit;
-    QueueNativeMove(
-        *actor, LiveActorTexture(*actor),
-        TextureOverlayPixels(copy.source_x, copy.source_y,
-                             OverlayOf(actor->texture_overlays[copy.overlay]),
-                             depth),
-        kOperation, native_source);
-    return;
-  } else if (LiveActorTexture(*actor)) {
-    WarnActorRefused(kOperation, "no native shared texture binding");
-  }
-  if (SheetPage() == 0) return;
-  const std::optional<ActorTextureLayout> layout =
-      SheetLayout(*actor, *bank, kOperation);
-  if (!layout.has_value()) return;
-  // Unlike the keyed frames, a scripted copy adds even an unset (0xFF) row.
-  QueueMove(TextureOverlayMove(copy.source_x, copy.source_y,
-                               OverlayOf(actor->texture_overlays[copy.overlay]),
-                               *layout));
+  const auto depth =
+      actor->is_8bit_texture != 0 ? TextureDepth::k8Bit : TextureDepth::k4Bit;
+  QueueNativeMove(*actor, LiveActorTexture(*actor),
+                  TextureOverlayPixels(
+                      copy.source_x, copy.source_y,
+                      OverlayOf(actor->texture_overlays[copy.overlay]), depth),
+                  kOperation, native_source);
 }
 
 // decomp: BATTLE.PRG func_800AB4F0 (src/BATTLE/BATTLE.PRG/40564.c:1552)

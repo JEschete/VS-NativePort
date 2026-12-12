@@ -64,8 +64,6 @@ constexpr const char* kCompanionOperation = "FinishCompanionAction";
 // special clips of shared slot 3.
 constexpr int kFirstSharedAnimation = 220;
 constexpr int kFirstSpecialAnimation = 254;
-// The shared slots a displayed clip can be bound from.
-constexpr std::size_t kBoundSharedSlots = 3;
 // Finished steps, falls and reactions store this to reinitialize the next
 // clip. The old pose stays bound, so it must still unwind (#252).
 constexpr std::uint8_t kReinitializeSet = 0xFF;
@@ -138,14 +136,15 @@ class LiveAnimationBanks final : public AnimationBankSource {
     }
     return nullptr;
   }
+  // Shared banks 0..2 bind only native sets, which the live record holds no
+  // address for; slot 3 is the special-action sequence.
   [[nodiscard]] void* SharedBank(int slot) const {
-    if (slot < 0 ||
-        static_cast<std::size_t>(slot) >= std::size(actor_.shared_sequences)) {
+    if (slot == kSpecialSharedSlot) return actor_.special_sequence;
+    if (slot < 0 || slot > kSpecialSharedSlot) {
       VS::Core::Errorf(kChannel, "actor=%u shared SEQ slot %d refused",
                        static_cast<unsigned>(actor_.instance.slot), slot);
-      return nullptr;
     }
-    return actor_.shared_sequences[slot];
+    return nullptr;
   }
 
   const VS::Actors::ActorRecord& actor_;
@@ -186,79 +185,28 @@ struct LiveBoundClip {
   std::uint8_t* address = nullptr;
 };
 
-void ReportBoundLookup(const void* bank, int animation,
-                       const ClipLookup& lookup, bool registered) {
-  if (!registered) {
-    ReportLiveAnimationHeader(bank, animation,
-                              AnimationHeaderStatus::kUnregisteredBank);
-    return;
-  }
-  switch (lookup.status) {
-    case ClipLookupStatus::kMapOutsideBank:
-      ReportLiveAnimationHeader(bank, animation,
-                                AnimationHeaderStatus::kMapOutsideBank);
-      return;
-    case ClipLookupStatus::kHeaderOutsideBank:
-      ReportLiveAnimationHeader(bank, animation,
-                                AnimationHeaderStatus::kHeaderOutsideBank);
-      return;
-    case ClipLookupStatus::kFound:
-    case ClipLookupStatus::kNoClip:
-      return;
-  }
-}
-
-// The shared bank (slots 0..2) the record's animation header names.
-std::uint8_t* BoundSharedBank(const VS::Actors::ActorRecord& actor) {
-  if (actor.animation_header == 0) {
-    return nullptr;
-  }
-  for (std::size_t slot = 0; slot < kBoundSharedSlots; ++slot) {
-    if (BankHandle(actor.shared_sequences[slot]) == actor.animation_header) {
-      return static_cast<std::uint8_t*>(actor.shared_sequences[slot]);
-    }
-  }
-  return nullptr;
-}
-
 // F00998/44F14.c:610 and F00279/146C.c:9008 must undo the bound old pose.
 // The selector used for new clips can change before either consumer runs, so
-// a shared clip is looked up in the bank the record bound, not the selected
-// shared slot.
+// a shared clip (220..253) unwinds from the native bank the actor's pose
+// bound, never from the selected shared slot; the live record holds no packed
+// shared bank to look it up in.
 std::optional<LiveBoundClip> FindLiveBoundClip(
     const VS::Actors::ActorRecord& actor) {
   const int animation = actor.animation_id;
-  const int bones = actor.instance.bone_count;
-  if (animation < kFirstSharedAnimation ||
-      animation >= kFirstSpecialAnimation) {
-    const LiveHeader found = FindLiveHeader(actor, animation);
-    if (found.header.status != AnimationHeaderStatus::kFound ||
-        BankHandle(found.address) != actor.animation_header ||
-        !MatchesBoundSet(found.header.clip, actor.animation_set)) {
-      return std::nullopt;
-    }
-    return LiveBoundClip{.clip = {.bank = found.header.bank,
-                                  .header_offset = found.header.header_offset,
-                                  .bones = bones},
-                         .address = found.address};
-  }
-  std::uint8_t* bound = BoundSharedBank(actor);
-  if (bound == nullptr) {
+  if (animation >= kFirstSharedAnimation &&
+      animation < kFirstSpecialAnimation) {
     return std::nullopt;
   }
-  const std::span<const std::uint8_t> bank = SequenceBankBytes(bound);
-  const ClipLookup lookup =
-      LookupAnimationClip(bank, animation - kFirstSharedAnimation, bones);
-  ReportBoundLookup(bound, animation, lookup, !bank.empty());
-  if (lookup.status != ClipLookupStatus::kFound ||
-      !MatchesBoundSet(lookup.clip, actor.animation_set)) {
+  const LiveHeader found = FindLiveHeader(actor, animation);
+  if (found.header.status != AnimationHeaderStatus::kFound ||
+      BankHandle(found.address) != actor.animation_header ||
+      !MatchesBoundSet(found.header.clip, actor.animation_set)) {
     return std::nullopt;
   }
-  SetLastResolvedClip(lookup.clip);
-  return LiveBoundClip{.clip = {.bank = bank,
-                                .header_offset = lookup.header_offset,
-                                .bones = bones},
-                       .address = bound};
+  return LiveBoundClip{.clip = {.bank = found.header.bank,
+                                .header_offset = found.header.header_offset,
+                                .bones = actor.instance.bone_count},
+                       .address = found.address};
 }
 
 const char* Describe(AnimationEventStatus status) {

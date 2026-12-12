@@ -1121,7 +1121,7 @@ TEST_CASE("Category special requests retain the native fallback selection",
   if (animation == nullptr) FAIL("native animation instance is missing");
   CHECK(animation->banks[static_cast<std::size_t>(
       VS::Content::ActorSequenceKind::kSpecial)]);
-  CHECK(world.actors[0].shared_sequences[3] == nullptr);
+  CHECK(world.actors[0].special_sequence == nullptr);
 }
 
 TEST_CASE("Native body bank selection preserves empty and invalid slot policy",
@@ -2172,7 +2172,6 @@ class LiveNativeFaceWorld : public LiveNativeScrollWorld {
       std::shared_ptr<VS::Content::ShpModelDocument> body = Model())
       : LiveNativeScrollWorld(std::move(body)) {
     VS::Actors::sharedSequenceBankIndex = 0;
-    VS::Actors::sharedSequenceBankTexturePages[0] = 0;
     VS::Actors::sheathedWeaponAnimationBases[56] = 2;
     VS::Actors::sheathedWeaponAnimationBases[57] = 9;
     // Module data loaded by an earlier test would key the second channel.
@@ -2190,7 +2189,6 @@ class LiveNativeFaceWorld : public LiveNativeScrollWorld {
       auto* animation = VS::Actors::LiveNativeAnimation(actor);
       if (!animation) throw std::logic_error("missing face test animation");
       animation->shared_textures[0] = source;
-      actor.texture_row_offsets[0] = 0xFF;
       actor.texture_animation_frames[0] = {
           .overlay_index = 1, .source_x = 0, .source_y = 0, .columns = 2};
       actor.texture_animation_frames[1] = {
@@ -2201,7 +2199,6 @@ class LiveNativeFaceWorld : public LiveNativeScrollWorld {
   }
   ~LiveNativeFaceWorld() {
     VS::Actors::sharedSequenceBankIndex = saved_bank_;
-    VS::Actors::sharedSequenceBankTexturePages[0] = saved_page_;
     VS::Actors::sheathedWeaponAnimationBases[56] = saved_key_[0];
     VS::Actors::sheathedWeaponAnimationBases[57] = saved_key_[1];
     VS::Actors::secondarySlotSequences = saved_secondary_;
@@ -2216,7 +2213,6 @@ class LiveNativeFaceWorld : public LiveNativeScrollWorld {
  private:
   decltype(VS::Actors::sharedSequenceBankIndex) saved_bank_ =
       VS::Actors::sharedSequenceBankIndex;
-  std::uint8_t saved_page_ = VS::Actors::sharedSequenceBankTexturePages[0];
   std::array<std::uint8_t, 2> saved_key_{
       VS::Actors::sheathedWeaponAnimationBases[56],
       VS::Actors::sheathedWeaponAnimationBases[57]};
@@ -2507,7 +2503,6 @@ TEST_CASE(
                .sub_kind = 1}) == 0);
   VS::Content::UpdateLiveActorAssetQueue();
   VS::Content::UpdateLiveActorAssetQueue();
-  VS::Actors::sharedSequenceBankTexturePages[0] = GENERATE(0, 1);
   VS::Content::DiscardLiveActorModel(world.kFirstSlot + 1, &world.actors[1]);
   world.Complete(world.Submit(model, world.kFirstSlot + 1));
   CHECK(Render::GameFrameTextureCopies().Count() == 2);
