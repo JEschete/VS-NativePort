@@ -41,7 +41,7 @@ inline constexpr std::string_view kAnimationSetRequestsSchemaPath{
 struct AnimationSetRequest {
   // The number a request names, a compatibility mapping, not an identity.
   std::uint16_t legacy_request = 0;
-  std::string animation_set;   // animation-set.obj.e058
+  std::string animation_set;   // animation-set.entrance-to-darkness
   std::string effect_texture;  // actor-texture.obj.e058, or empty for none
 
   bool operator==(const AnimationSetRequest&) const = default;

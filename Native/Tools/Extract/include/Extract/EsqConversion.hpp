@@ -4,12 +4,14 @@
 #include <expected>
 #include <filesystem>
 #include <map>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "Content/AnimationSet.hpp"
 #include "Content/ConversionManifest.hpp"
+#include "Content/DataStore.hpp"
 #include "Extract/AnimationAuthoring.hpp"
 #include "Extract/ConverterBatch.hpp"
 #include "Extract/ShpModelConversion.hpp"
@@ -27,13 +29,22 @@
 // or entry order. It checks that every set is one the tables name, and that
 // every entry binds a model files.tsv lists with the bones the entry animates.
 // The output records BATTLE.PRG (the tables and the event stride table) and
-// the models each set binds as dependencies.
+// the models each set binds as dependencies. Each set takes its semantic id
+// (AnimationSetNaming.hpp); the id its disc file suggests stays an alias.
 namespace VS::Extract {
 
-// animation-set.<directories>.<stem>, lowercase
-// (OBJ/E001.ESQ -> animation-set.obj.e001).
-[[nodiscard]] std::expected<std::string, std::string> AnimationSetIdForDiscPath(
+// The id a set's disc file suggests, animation-set.<directories>.<stem>,
+// lowercase (OBJ/E001.ESQ -> animation-set.obj.e001): the set's id before
+// semantic naming, now a compatibility alias in manifest.json.
+[[nodiscard]] std::expected<std::string, std::string> LegacyAnimationSetId(
     std::string_view disc_path);
+
+// The set file each set number of BATTLE.PRG `program`'s set file tables
+// loads, for every number with sectors. Each must be a raw .ESQ of `entries`
+// at that sector with that many sectors.
+[[nodiscard]] std::expected<std::map<std::uint32_t, std::string>, std::string>
+SharedSetFiles(const SourceFile& program,
+               std::span<const Content::DataStore::Entry> entries);
 
 // The game's event stride table (kSeqEventLengthsAt), read from BATTLE.PRG
 // `program`, which must be long enough to hold it.
@@ -43,6 +54,7 @@ namespace VS::Extract {
 // NOLINTNEXTLINE(bugprone-exception-escape): std::map's noexcept move.
 struct EsqConversion {
   SourceFile set;
+  std::string id;  // animation-set.entrance-to-darkness
   SeqEventTable events;
   // BATTLE.PRG and the models the set binds, sorted by source.
   std::vector<Content::SourceDependency> dependencies;
@@ -56,6 +68,12 @@ struct EsqConversion {
 // are kept, and a set the sources do not verify fails without writing.
 [[nodiscard]] std::expected<AnimationAuthoringReport, std::string>
 UpgradeAnimationSetBindings(const std::filesystem::path& root);
+
+// Moves version 7 sets to their semantic ids: renames each file, keeps the
+// id its disc file suggests as an alias and rewrites the request table's set
+// ids. Edits are kept; a run interrupted after moving files resumes.
+[[nodiscard]] std::expected<AnimationAuthoringReport, std::string>
+UpgradeAnimationSetIds(const std::filesystem::path& root);
 
 // One set's JSON file and manifest entry. The ESQ must decode strictly, and
 // the file must read back to the same document and rebuild the exact source

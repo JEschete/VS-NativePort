@@ -204,12 +204,20 @@ Result<RoomIdentities> NameRooms(std::span<const std::string> rooms,
     const auto name = by_slot.find({placement->zone, placement->slot});
     if (name != by_slot.end()) named.try_emplace(placement->room, name->second);
   }
-  std::vector<std::string_view> paths(rooms.begin(), rooms.end());
-  std::ranges::sort(paths);
-  RoomIdentities identities;
+  return NamePaths(rooms, named, Content::kRoomIdPrefix, UntitledSlug);
+}
+
+Result<PathIdentities> NamePaths(
+    std::span<const std::string> paths,
+    const std::map<std::string_view, std::string_view>& named,
+    std::string_view prefix,
+    const std::function<Result<std::string>(std::string_view)>& untitled) {
+  std::vector<std::string_view> ordered(paths.begin(), paths.end());
+  std::ranges::sort(ordered);
+  PathIdentities identities;
   std::set<std::string, std::less<>> taken;
-  for (const std::string_view path : paths) {
-    RoomIdentity identity;
+  for (const std::string_view path : ordered) {
+    PathIdentity identity;
     std::string slug;
     if (const auto name = named.find(path); name != named.end()) {
       auto named_slug = SemanticSlug(name->second);
@@ -220,16 +228,16 @@ Result<RoomIdentities> NameRooms(std::span<const std::string> rooms,
       slug = *std::move(named_slug);
       identity.display_name = name->second;
     } else {
-      auto untitled = UntitledSlug(path);
-      if (!untitled) return std::unexpected(untitled.error());
-      slug = *std::move(untitled);
+      auto untitled_slug = untitled(path);
+      if (!untitled_slug) return std::unexpected(untitled_slug.error());
+      slug = *std::move(untitled_slug);
     }
     std::string unique = slug;
     for (std::size_t suffix = 2; taken.contains(unique); ++suffix) {
       unique = std::format("{}-{}", slug, suffix);
     }
     taken.insert(unique);
-    identity.id = std::string(Content::kRoomIdPrefix) + unique;
+    identity.id = std::string(prefix) + unique;
     if (!identities.try_emplace(std::string(path), std::move(identity))
              .second) {
       return std::unexpected(std::format("{} is listed twice", path));

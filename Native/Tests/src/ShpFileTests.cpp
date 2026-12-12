@@ -1712,7 +1712,10 @@ TEST_CASE("Every SEQ bank needs the one model that loads it",
 // --- ESQ shared animation sets.
 
 constexpr std::string_view kSetPath = "OBJ/E001.ESQ";
-constexpr std::string_view kSetFile = "E001.json";
+// No room loads the sample set, so it is untitled after its number.
+constexpr std::string_view kSetId = "animation-set.untitled-001";
+constexpr std::string_view kLegacySetId = "animation-set.obj.e001";
+constexpr std::string_view kSetFile = "untitled-001.json";
 // BATTLE.PRG's set tables (EsqConversion.cpp): the kind of each model number,
 // then each set's first sector (from kSetFirstSector) and sector count.
 constexpr std::size_t kKindTableAt = 0x80160;
@@ -1770,6 +1773,16 @@ auto LoadSet(const fs::path& root, const content::ConvertedModelRead& read) {
   return LoadModel(root, read, content::LoadConvertedAnimationSet);
 }
 
+// The id the disc file suggests stays an alias without files.
+void CheckSetAlias(const std::vector<content::ConversionOutput>& outputs) {
+  const auto alias =
+      std::ranges::find(outputs, kLegacySetId, &content::ConversionOutput::id);
+  REQUIRE(alias != outputs.end());
+  CHECK(alias->alias_of == kSetId);
+  CHECK(alias->source == kSetPath);
+  CHECK(alias->files.empty());
+}
+
 // The set's output: its JSON file, depending on BATTLE.PRG and both models.
 void CheckSetOutput(const ModelRoot& root) {
   const auto manifest = content::LoadConversionManifest(root.Root());
@@ -1780,18 +1793,22 @@ void CheckSetOutput(const ModelRoot& root) {
   }
   const std::vector<content::ConversionOutput>& outputs = (*manifest)->outputs;
   const auto output =
-      std::ranges::find(outputs, kSetPath, &content::ConversionOutput::source);
+      std::ranges::find(outputs, kSetId, &content::ConversionOutput::id);
   REQUIRE(output != outputs.end());
-  CHECK(output->id == "animation-set.obj.e001");
+  CHECK(output->source == kSetPath);
   CHECK(output->files ==
-        std::vector<std::string>{"models/animation-sets/E001.json"});
+        std::vector<std::string>{"models/animation-sets/untitled-001.json"});
+  CheckSetAlias(outputs);
   std::vector<std::string> dependencies;
   for (const content::SourceDependency& dependency : output->dependencies) {
     dependencies.push_back(dependency.source);
   }
   CHECK(dependencies == std::vector<std::string>{"BATTLE/BATTLE.PRG",
                                                  "OBJ/4F.SHP", "OBJ/50.SHP"});
-  // The converter records the kind table's binding as explicit actor models.
+}
+
+// The converter records the kind table's binding as explicit actor models.
+void CheckSetActorModels(const ModelRoot& root) {
   const auto json = VS::test_support::Required(content::ParseJsonText(
       ReadModel(root.Root() / content::kAnimationSetDirectory / kSetFile),
       kSetFile));
@@ -1857,6 +1874,7 @@ TEST_CASE("ESQ sets convert to JSON that loads as their bytes, edits included",
   const ModelRoot root(SetSources(set), kSetFirstSector);
   CHECK(root.Convert().animation_sets.converted == 1);
   CheckSetOutput(root);
+  CheckSetActorModels(root);
   CHECK(LoadSet(root.Root(), root.Read(0)) == set);
   CHECK(root.Convert().animation_sets.unchanged == 1);
   CheckEditedSetLoads(root);
@@ -1905,12 +1923,12 @@ TEST_CASE("Typed shared-set snapshots retain their inputs after editing",
     REQUIRE(content::DataStore::Open(root.Root()).has_value());
     const auto& store = *content::DataStore::Get();
     auto first = VS::test_support::Required(
-        content::LoadAnimationSetDefinition(store, "animation-set.obj.e001"));
+        content::LoadAnimationSetDefinition(store, kSetId));
     EditSet(root, [](content::JsonDocument& json) {
       json["entries"].back()["source_texture_row"] = kEditedRow;
     });
     const auto changed = VS::test_support::Required(
-        content::LoadAnimationSetDefinition(store, "animation-set.obj.e001"));
+        content::LoadAnimationSetDefinition(store, kSetId));
     CHECK(changed != first);
     CHECK(changed->file.entries.back().texture_row == kEditedRow);
     return first;
@@ -1939,9 +1957,8 @@ TEST_CASE("Typed shared sets do not need a legacy-sized entry table",
   });
   content::DataStore::ScopedOverride restore;
   REQUIRE(content::DataStore::Open(root.Root()).has_value());
-  const auto loaded =
-      VS::test_support::Required(content::LoadAnimationSetDefinition(
-          *content::DataStore::Get(), "animation-set.obj.e001"));
+  const auto loaded = VS::test_support::Required(
+      content::LoadAnimationSetDefinition(*content::DataStore::Get(), kSetId));
   CHECK(loaded->file.entries.size() == kNativeEntries);
   CHECK(loaded->file.entries.back().selector == 0x100 + kNativeEntries - 1);
   CHECK_FALSE(content::EncodeEsqFile(loaded->file, {}).has_value());
@@ -1954,11 +1971,17 @@ TEST_CASE("Typed shared-set loads refuse bad identities and authored banks",
   content::DataStore::ScopedOverride restore;
   REQUIRE(content::DataStore::Open(root.Root()).has_value());
   const auto& store = *content::DataStore::Get();
-  std::string_view id = "animation-set.obj.e001";
+  std::string_view id = kSetId;
   std::string_view error;
   SECTION("missing identity") {
     id = "animation-set.missing";
     error = "not a registered esq-json output";
+  }
+  SECTION("compatibility alias") {
+    id = kLegacySetId;
+    error =
+        "animation-set.obj.e001 is a compatibility alias of "
+        "animation-set.untitled-001";
   }
   SECTION("wrong producer") {
     id = "model.obj.4f";
@@ -1997,7 +2020,7 @@ TEST_CASE(
   REQUIRE(content::DataStore::Open(root.Root()).has_value());
   const auto& store = *content::DataStore::Get();
   const auto original = VS::test_support::Required(
-      content::LoadAnimationSetDefinition(store, "animation-set.obj.e001"));
+      content::LoadAnimationSetDefinition(store, kSetId));
   const auto& dependency = sources.at(1);
   const auto path = root.Root() / "disc" / dependency.path;
   const bool removed = GENERATE(false, true);
@@ -2008,11 +2031,10 @@ TEST_CASE(
     changed.front() ^= std::byte{1};
     WriteFile(path, changed);
   }
-  CHECK_FALSE(
-      content::LoadAnimationSetDefinition(store, "animation-set.obj.e001"));
+  CHECK_FALSE(content::LoadAnimationSetDefinition(store, kSetId));
   WriteFile(path, dependency.bytes);
   const auto restored = VS::test_support::Required(
-      content::LoadAnimationSetDefinition(store, "animation-set.obj.e001"));
+      content::LoadAnimationSetDefinition(store, kSetId));
   CHECK(restored->file == original->file);
 }
 
@@ -2783,7 +2805,7 @@ std::string RequestRefusal(const ModelRoot& root,
 // The request the sample sources convert to.
 content::AnimationSetRequests SampleRequests() {
   return {.requests = {{.legacy_request = kSampleSet,
-                        .animation_set = "animation-set.obj.e001",
+                        .animation_set = std::string(kSetId),
                         .effect_texture = "actor-texture.obj.e001"}}};
 }
 
@@ -2795,7 +2817,7 @@ TEST_CASE(
   const ModelRoot root(SheetSources(EncodedSheet(SampleSheet())),
                        kSheetFirstSector);
   CHECK(ErrorOf(extract::ConvertDiscAnimationSetRequests(root.Root(), false))
-            .contains("needs the esq-json output animation-set.obj.e001; "
+            .contains("needs the esq-json output animation-set.untitled-001; "
                       "convert the models first"));
   CHECK(root.Convert().animation_set_requests.converted == 1);
   const content::AnimationSetRequests converted = SampleRequests();
@@ -2832,9 +2854,12 @@ TEST_CASE(
               "animation-set.obj.e0ff is not a registered esq-json output"},
       Refused{"actor-texture.obj.e001", "",
               "actor-texture.obj.e001 is not a registered esq-json output"},
-      Refused{"animation-set.obj.e001", "animation-set.obj.e001",
-              "'effect_texture': animation-set.obj.e001 is not a registered "
-              "etm-png output"},
+      Refused{kSetId, kSetId,
+              "'effect_texture': animation-set.untitled-001 is not a "
+              "registered etm-png output"},
+      Refused{kLegacySetId, "",
+              "animation-set.obj.e001 is a compatibility alias of "
+              "animation-set.untitled-001"},
   };
   for (const Refused& refused : refusals) {
     content::AnimationSetRequests table = converted;
@@ -2895,7 +2920,7 @@ void CheckPairedNativeTextures(const content::DataStore& store,
   const auto registered =
       std::ranges::find_if(manifest.outputs, [&](const auto& entry) {
         return entry.converter == content::kEsqAnimationSetConverterName &&
-               entry.source == dependency->source;
+               entry.alias_of.empty() && entry.source == dependency->source;
       });
   if (registered == manifest.outputs.end()) FAIL("missing registered set");
   const auto set = VS::test_support::Required(
@@ -2938,6 +2963,28 @@ TEST_CASE("All paired native shared textures preserve imported source regions",
   CHECK(sheets == kExtractedSheetCount);
 }
 
+// Checks that each request names its set's semantic id, not the alias its
+// file suggests, and its effect texture; how many name a texture.
+std::size_t CheckExtractedRequestIds(
+    const content::ConversionManifest& manifest,
+    const content::AnimationSetRequests& requests) {
+  std::size_t textures = 0;
+  for (const content::AnimationSetRequest& request : requests.requests) {
+    CAPTURE(request.legacy_request);
+    const content::ConversionOutput* const set =
+        manifest.Find(request.animation_set);
+    if (set == nullptr) FAIL("unregistered set " << request.animation_set);
+    CHECK(set->alias_of.empty());
+    CHECK(set->source ==
+          std::format("OBJ/E0{:02X}.ESQ", request.legacy_request));
+    if (request.effect_texture.empty()) continue;
+    CHECK(request.effect_texture ==
+          std::format("actor-texture.obj.e0{:02x}", request.legacy_request));
+    ++textures;
+  }
+  return textures;
+}
+
 TEST_CASE(
     "Extracted shared set requests name each set and effect texture by id",
     "[content-models][animation-set-requests][extract]") {
@@ -2948,21 +2995,20 @@ TEST_CASE(
   REQUIRE(content::DataStore::OpenShared(models->parent_path().parent_path())
               .has_value());
   const auto* store = content::DataStore::Get();
-  if (store == nullptr) FAIL("no extracted store");
+  if (store == nullptr || store->Conversions() == nullptr) {
+    FAIL("no extracted store");
+  }
+  const content::ConversionManifest& manifest = *store->Conversions();
   const auto requests =
       VS::test_support::Required(content::LoadAnimationSetRequests(*store));
   CHECK(requests->requests.size() == kExtractedRequests);
-  std::size_t textures = 0;
-  for (const content::AnimationSetRequest& request : requests->requests) {
-    CAPTURE(request.legacy_request);
-    CHECK(request.animation_set ==
-          std::format("animation-set.obj.e0{:02x}", request.legacy_request));
-    if (request.effect_texture.empty()) continue;
-    CHECK(request.effect_texture ==
-          std::format("actor-texture.obj.e0{:02x}", request.legacy_request));
-    ++textures;
-  }
-  CHECK(textures == kExtractedSheetCount);
+  CHECK(CheckExtractedRequestIds(manifest, *requests) == kExtractedSheetCount);
+  // The first room that loads E010 is the Entrance to Darkness.
+  constexpr std::int32_t kEntranceSet = 0x10;
+  const content::AnimationSetRequest* const entrance =
+      requests->Find(kEntranceSet);
+  if (entrance == nullptr) FAIL("no request for set 0x10");
+  CHECK(entrance->animation_set == "animation-set.entrance-to-darkness");
 }
 
 // --- ZUD enemy bundles.

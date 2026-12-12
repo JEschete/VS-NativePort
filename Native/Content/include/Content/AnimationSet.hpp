@@ -37,9 +37,11 @@ namespace VS::Content {
 
 inline constexpr std::string_view kAnimationSetSchema = "vs.animation-set";
 inline constexpr std::uint32_t kAnimationSetSchemaVersion = 7;
-// The esq-json converter writes each OBJ\E*.ESQ as <directory>/<STEM>.json.
+// The esq-json converter writes each OBJ\E*.ESQ as <directory>/<slug>.json
+// under its semantic id animation-set.<slug> (Extract/AnimationSetNaming.hpp);
+// version 8 named the sets.
 inline constexpr std::string_view kEsqAnimationSetConverterName = "esq-json";
-inline constexpr std::uint32_t kEsqAnimationSetConverterVersion = 7;
+inline constexpr std::uint32_t kEsqAnimationSetConverterVersion = 8;
 inline constexpr auto kAnimationSetDirectory = "models/animation-sets";
 
 struct AnimationSetTextureBinding {

@@ -246,6 +246,9 @@
     <ClCompile Include="src\AnimationPoseTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\AnimationSetNamingTests.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\AppearanceTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -1771,6 +1774,9 @@
       <Filter>include\TestSupport</Filter>
     </ClInclude>
     <ClCompile Include="..\Tools\Extract\src\AnimationAuthoring.cpp">
+      <Filter>..\Tools\Extract\src</Filter>
+    </ClCompile>
+    <ClCompile Include="..\Tools\Extract\src\AnimationSetNaming.cpp">
       <Filter>..\Tools\Extract\src</Filter>
     </ClCompile>
     <ClCompile Include="..\Tools\Extract\src\AssetLabels.cpp">

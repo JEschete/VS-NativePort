@@ -23,6 +23,7 @@
 
 #include "Content/ActorAnimation.hpp"
 #include "Content/AnimationSet.hpp"
+#include "Content/AnimationSetRequests.hpp"
 #include "Content/ConversionManifest.hpp"
 #include "Content/ConvertedModels.hpp"
 #include "Content/EsqFile.hpp"
@@ -1431,6 +1432,11 @@ content::JsonDocument LegacySetJson(
 }
 
 constexpr std::string_view kAliasSetFile = "models/animation-sets/SAMPLE.json";
+// Where the set moves once it is named: no room loads it, and its stem is no
+// set number.
+constexpr std::string_view kNamedSetFile =
+    // NOLINTNEXTLINE(whitespace/indent_namespace): wrapped constant.
+    "models/animation-sets/untitled-sample.json";
 
 VS::Extract::SourceFile AliasSetSource() {
   auto set = SampleSet();
@@ -1518,6 +1524,29 @@ void WritePreviousAliasSet(const fs::path& root,
   REQUIRE(written);
 }
 
+// The upgraded manifest names the sample set after no room and keeps its
+// disc-file id as an alias.
+void CheckNamedSampleManifest(const fs::path& root) {
+  const auto loaded = content::LoadConversionManifest(root);
+  if (!loaded || !*loaded) {
+    FAIL("no manifest.json");
+    return;
+  }
+  const content::ConversionManifest& manifest = **loaded;
+  const content::ConversionOutput* const named =
+      manifest.Find("animation-set.untitled-sample");
+  if (named == nullptr) FAIL("the set is not named");
+  CHECK(named->files == std::vector<std::string>{std::string(kNamedSetFile)});
+  const content::ConversionOutput* const alias =
+      manifest.Find("animation-set.obj.sample");
+  if (alias == nullptr) FAIL("the set has no alias");
+  CHECK(alias->alias_of == named->id);
+  CHECK(manifest.Find("animation-set.sample") == nullptr);
+  CHECK(manifest.converters.at(
+            std::string(content::kEsqAnimationSetConverterName)) ==
+        content::kEsqAnimationSetConverterVersion);
+}
+
 TEST_CASE(
     "Shared-set authoring upgrades only proven aliases and preserves edits",
     "[content-models][esq][seq]") {
@@ -1530,7 +1559,7 @@ TEST_CASE(
       VS::Extract::UpgradeAnimationAuthoring(root.Root()));
   CHECK(report.documents == 4);
   CHECK(report.events == 0);
-  CHECK(report.written == 8);
+  CHECK(report.written == 10);
   auto document = SampleSetDocument();
   document.source_sha256 = VS::Extract::HashOf(source);
   document.file.entries[0].animation.bank.map[1] =
@@ -1538,15 +1567,112 @@ TEST_CASE(
   document.file.entries[0].animation.bank.clips[0].length = 19;
   auto expected = content::AnimationSetJson(document);
   expected["display_name"] = "Authored set";
-  const auto path = root.Root() / kAliasSetFile;
+  const auto path = root.Root() / kNamedSetFile;
   const auto upgraded = VS::test_support::Required(
-      content::ParseJsonText(ReadModel(path), kAliasSetFile));
+      content::ParseJsonText(ReadModel(path), kNamedSetFile));
   CHECK(upgraded == expected);
+  CHECK_FALSE(fs::exists(root.Root() / kAliasSetFile));
+  CheckNamedSampleManifest(root.Root());
   const auto first = ReadModel(path);
   CHECK(VS::test_support::Required(
             VS::Extract::UpgradeAnimationAuthoring(root.Root()))
             .written == 0);
   CHECK(ReadModel(path) == first);
+}
+
+// A version-7 root: the sample set under its old id with an authored label,
+// and a request table naming it and another set.
+struct NamingRoot {
+  VS::Extract::SourceFile source = AliasSetSource();
+  VS::test_support::ModelRoot root{{source, SetEventProgram(),
+                                    SetSkeletonSource("OBJ/00.SHP"),
+                                    SetSkeletonSource("OBJ/3A.SHP")}};
+
+  NamingRoot() {
+    auto document = SampleSetDocument();
+    document.source_sha256 = VS::Extract::HashOf(source);
+    auto json = content::AnimationSetJson(document);
+    json["display_name"] = "Authored set";
+    WritePreviousAliasSet(root.Root(), json, 7);
+    WriteRequests("animation-set.sample");
+  }
+  void WriteRequests(std::string_view set) const {
+    const std::string text = RequestTable(set);
+    const std::array files{
+        VS::Extract::OutputBytes{.name = content::kAnimationSetRequestsPath,
+                                 .bytes = std::as_bytes(std::span(text))}};
+    REQUIRE(VS::Extract::WriteOutputFiles(root.Root(), files));
+  }
+  static std::string RequestTable(std::string_view set) {
+    return std::format(
+        "legacy_request,animation_set,effect_texture\n1,{},\n"
+        "2,animation-set.other,actor-texture.other\n",
+        set);
+  }
+  [[nodiscard]] Bytes Requests() const {
+    return ReadModel(root.Root() /
+                     fs::path(content::kAnimationSetRequestsPath));
+  }
+};
+
+Bytes TextBytes(std::string_view text) {
+  const auto bytes = std::as_bytes(std::span(text));
+  return {bytes.begin(), bytes.end()};
+}
+
+TEST_CASE("Shared-set naming moves files, keeps aliases and resumes",
+          "[content-models][esq][animation-set-naming]") {
+  const NamingRoot named;
+  const fs::path& root = named.root.Root();
+  const Bytes authored = ReadModel(root / kAliasSetFile);
+  const bool interrupted = GENERATE(false, true);
+  if (interrupted) {
+    // A run that moved the file but published nothing else.
+    fs::rename(root / kAliasSetFile, root / kNamedSetFile);
+  }
+  const auto report =
+      VS::test_support::Required(VS::Extract::UpgradeAnimationAuthoring(root));
+  CHECK(report.documents == 0);
+  CHECK(report.written == 3);  // the set, the request table, the manifest
+  CHECK(ReadModel(root / kNamedSetFile) == authored);
+  CHECK_FALSE(fs::exists(root / kAliasSetFile));
+  CHECK(named.Requests() ==
+        TextBytes(NamingRoot::RequestTable("animation-set.untitled-sample")));
+  const auto manifest = ReadModel(root / "manifest.json");
+  CHECK(VS::test_support::Required(VS::Extract::UpgradeAnimationAuthoring(root))
+            .written == 0);
+  CHECK(ReadModel(root / "manifest.json") == manifest);
+}
+
+TEST_CASE("Shared-set naming renames request rows that keep an alias",
+          "[content-models][esq][animation-set-naming]") {
+  const NamingRoot named;
+  const fs::path& root = named.root.Root();
+  REQUIRE(VS::Extract::UpgradeAnimationAuthoring(root));
+  const auto manifest = ReadModel(root / "manifest.json");
+  named.WriteRequests("animation-set.obj.sample");
+  CHECK(VS::test_support::Required(VS::Extract::UpgradeAnimationAuthoring(root))
+            .written == 1);
+  CHECK(named.Requests() ==
+        TextBytes(NamingRoot::RequestTable("animation-set.untitled-sample")));
+  CHECK(ReadModel(root / "manifest.json") == manifest);
+}
+
+TEST_CASE("Shared-set naming refuses to move over another file",
+          "[content-models][esq][animation-set-naming]") {
+  const NamingRoot named;
+  const fs::path& root = named.root.Root();
+  const std::string other = "{}\n";
+  const std::array files{VS::Extract::OutputBytes{
+      .name = kNamedSetFile, .bytes = std::as_bytes(std::span(other))}};
+  REQUIRE(VS::Extract::WriteOutputFiles(root, files));
+  const auto manifest = ReadModel(root / "manifest.json");
+  CheckContains(ErrorOf(VS::Extract::UpgradeAnimationAuthoring(root)),
+                "cannot move models/animation-sets/SAMPLE.json to "
+                "models/animation-sets/untitled-sample.json, which exists");
+  CHECK(ReadModel(root / "manifest.json") == manifest);
+  CHECK(named.Requests() ==
+        TextBytes(NamingRoot::RequestTable("animation-set.sample")));
 }
 
 TEST_CASE("Shared-set upgrades refuse unproven aliases without publishing",
@@ -1610,9 +1736,9 @@ TEST_CASE("Version-6 sets upgrade to explicit actor models and keep labels",
   auto expected = content::AnimationSetJson(document);
   expected["entries"][0]["display_name"] = "Shared body";
   expected["display_name"] = "Authored set";
-  const auto path = root.Root() / kAliasSetFile;
+  const auto path = root.Root() / kNamedSetFile;
   CHECK(VS::test_support::Required(content::ParseJsonText(
-            ReadModel(path), kAliasSetFile)) == expected);
+            ReadModel(path), kNamedSetFile)) == expected);
   const auto first = ReadModel(path);
   CHECK(VS::test_support::Required(
             VS::Extract::UpgradeAnimationAuthoring(root.Root()))
@@ -1642,9 +1768,9 @@ TEST_CASE("Shared texture upgrades preserve authored offsets and current IDs",
                                           .origin_y = 9};
   auto expected = content::AnimationSetJson(document);
   expected["entries"][1]["display_name"] = "Authored binding";
-  const auto path = root.Root() / kAliasSetFile;
+  const auto path = root.Root() / kNamedSetFile;
   const auto upgraded = VS::test_support::Required(
-      content::ParseJsonText(ReadModel(path), kAliasSetFile));
+      content::ParseJsonText(ReadModel(path), kNamedSetFile));
   CHECK(upgraded == expected);
 }
 
@@ -1696,7 +1822,9 @@ TEST_CASE("Interrupted shared texture upgrades retain current files on retry",
   const auto retry = VS::test_support::Required(
       VS::Extract::UpgradeAnimationAuthoring(root.Root()));
   CHECK(retry.documents == 0);
-  CHECK(retry.written == 2);
+  // The texture, binding and naming steps each write the manifest; the set
+  // keeps its id and file, since no extracted file names it.
+  CHECK(retry.written == 3);
   CHECK(ReadModel(path) == before);
   const auto manifest = ReadModel(root.Root() / "manifest.json");
   CHECK(VS::test_support::Required(

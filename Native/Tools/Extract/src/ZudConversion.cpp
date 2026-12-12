@@ -756,6 +756,7 @@ std::expected<ModelConversionReport, std::string> ConvertDiscArchetypes(
     if (!expected) return std::unexpected(expected.error());
     jobs.push_back({.expected = std::move(*expected),
                     .companions = {},
+                    .aliases = {},
                     .convert = [conversion = std::move(*conversion)] {
                       return ConvertZudArchetype(conversion);
                     }});

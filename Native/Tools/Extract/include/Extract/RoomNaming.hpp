@@ -53,13 +53,28 @@ struct RoomPlacement {
   std::uint32_t slot = 0;
 };
 
-struct RoomIdentity {
+// A file's semantic id and the display name it came from.
+struct PathIdentity {
   std::string id;            // room.entrance-to-darkness
   std::string display_name;  // Entrance to Darkness; empty when untitled
-  bool operator==(const RoomIdentity&) const = default;
+  bool operator==(const PathIdentity&) const = default;
 };
-// By room file path.
-using RoomIdentities = std::map<std::string, RoomIdentity, std::less<>>;
+// By file path.
+using PathIdentities = std::map<std::string, PathIdentity, std::less<>>;
+
+// Names every file in `paths` with an id starting with `prefix`: a file
+// `named` names takes its name's slug and keeps the name, any other the slug
+// `untitled` gives for its path. A repeated slug takes the next free -2, -3
+// suffix in path order.
+[[nodiscard]] std::expected<PathIdentities, std::string> NamePaths(
+    std::span<const std::string> paths,
+    const std::map<std::string_view, std::string_view>& named,
+    std::string_view prefix,
+    const std::function<
+        std::expected<std::string, std::string>(std::string_view)>& untitled);
+
+using RoomIdentity = PathIdentity;
+using RoomIdentities = PathIdentities;
 
 // Names every room in `rooms` (disc paths): by the first of its placements,
 // in zone and slot order, that an entry of `names` names (the first of

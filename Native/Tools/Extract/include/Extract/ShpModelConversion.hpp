@@ -102,8 +102,15 @@ struct ModelJob {
   Content::ConversionOutput expected;
   // The companion outputs it makes, without files.
   std::vector<Content::ConversionOutput> companions;
+  // Compatibility ids recorded as aliases of its output (AliasOutputOf).
+  std::vector<std::string> aliases;
   std::function<std::expected<ConvertedModel, std::string>()> convert;
 };
+
+// The manifest entry recording `id` as a compatibility alias of `canonical`:
+// its source and converter, no files.
+[[nodiscard]] Content::ConversionOutput AliasOutputOf(
+    const Content::ConversionOutput& canonical, std::string id);
 
 // A converter whose outputs live in another converter's files.
 struct ModelCompanionConverter {

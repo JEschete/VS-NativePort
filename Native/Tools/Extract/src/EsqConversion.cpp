@@ -13,6 +13,7 @@
 #include <iterator>
 #include <map>
 #include <optional>
+#include <ranges>
 #include <set>
 #include <span>
 #include <string>
@@ -22,6 +23,8 @@
 #include <vector>
 
 #include "Content/AnimationSet.hpp"
+#include "Content/AnimationSetRequests.hpp"
+#include "Content/CatalogTable.hpp"
 #include "Content/ConversionManifest.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/EsqFile.hpp"
@@ -30,8 +33,11 @@
 #include "Content/SeqFile.hpp"
 #include "Content/ShpFile.hpp"
 #include "Extract/AnimationAuthoring.hpp"
+#include "Extract/AnimationSetNaming.hpp"
+#include "Extract/ConversionManifestWriter.hpp"
 #include "Extract/ImageConversion.hpp"
 #include "Extract/ShpModelConversion.hpp"
+#include "Platform/Paths.hpp"
 
 namespace VS::Extract {
 using Content::AnimationSetDocument;
@@ -51,8 +57,6 @@ template <typename T>
 using Result = std::expected<T, std::string>;
 
 constexpr std::string_view kRawForm = "raw";
-constexpr std::string_view kAnimationSetIdPrefix = "animation-set";
-constexpr std::string_view kJsonSuffix = ".json";
 constexpr std::uint32_t kByteBits = 8;
 constexpr int kHexBase = 16;
 
@@ -85,7 +89,6 @@ struct SetModel {
 // NOLINTNEXTLINE(bugprone-exception-escape): std::map's noexcept move.
 struct SetSources {
   std::vector<SourceFile> sets;
-  std::map<std::uint32_t, DataStore::Entry> set_sectors;  // by LBA
   std::optional<SourceFile> program;
   std::map<std::int32_t, SetModel> models;
 };
@@ -126,7 +129,6 @@ Result<SetSources> ReadSetSources(
     auto source = ReadSource(root, entry.path);
     if (!source) return std::unexpected(source.error());
     if (set) {
-      sources.set_sectors.emplace(entry.lba, entry);
       sources.sets.push_back(std::move(*source));
     } else {
       sources.program = std::move(*source);
@@ -153,26 +155,12 @@ std::uint32_t ProgramHalfword(const SourceFile& program, std::size_t at) {
   return ProgramByte(program, at) | (ProgramByte(program, at + 1) << kByteBits);
 }
 
-// Every set table entry with sectors names a set files.tsv lists, and every
-// set has one.
-Check CheckSetTables(const SourceFile& program, const SetSources& sources) {
-  std::set<std::string, std::less<>> named;
-  for (std::size_t set = 0; set < kSetCount; ++set) {
-    const std::uint32_t sectors = ProgramByte(program, kSetSectorsAt + set);
-    if (sectors == 0) continue;
-    const std::uint32_t lba =
-        kSetFirstSector +
-        ProgramHalfword(program, kSetOffsetsAt + (set * sizeof(std::uint16_t)));
-    const auto found = sources.set_sectors.find(lba);
-    if (found == sources.set_sectors.end() ||
-        found->second.SectorCount() != sectors) {
-      return std::unexpected(
-          std::format("{}: set {} names {} sectors at LBA {}, which is no ESQ "
-                      "files.tsv lists",
-                      program.path, set, sectors, lba));
-    }
-    named.insert(found->second.path);
-  }
+// Every set has a set table entry (SharedSetFiles checks the entries).
+Check CheckSetTables(const SourceFile& program,
+                     const std::map<std::uint32_t, std::string>& set_files,
+                     const SetSources& sources) {
+  std::set<std::string_view> named;
+  for (const auto& [number, path] : set_files) named.insert(path);
   for (const SourceFile& set : sources.sets) {
     if (!named.contains(set.path)) {
       return std::unexpected(
@@ -330,7 +318,7 @@ Result<AnimationSetDocument> DocumentOf(
   return document;
 }
 
-Result<EsqConversion> PlanConversion(const SourceFile& set,
+Result<EsqConversion> PlanConversion(const SourceFile& set, std::string id,
                                      const SourceFile& program,
                                      const SetSources& sources,
                                      const SeqEventTable& events) {
@@ -342,6 +330,7 @@ Result<EsqConversion> PlanConversion(const SourceFile& set,
   auto dependencies = SetDependencies(set, document->file, program, sources);
   if (!dependencies) return std::unexpected(dependencies.error());
   return EsqConversion{.set = set,
+                       .id = std::move(id),
                        .events = events,
                        .dependencies = std::move(dependencies->dependencies),
                        .skeletons = std::move(dependencies->skeletons),
@@ -349,11 +338,9 @@ Result<EsqConversion> PlanConversion(const SourceFile& set,
 }
 
 // The manifest entry `conversion` makes, without its file.
-Result<ConversionOutput> SetOutputOf(const EsqConversion& conversion) {
-  auto id = AnimationSetIdForDiscPath(conversion.set.path);
-  if (!id) return std::unexpected(id.error());
+ConversionOutput SetOutputOf(const EsqConversion& conversion) {
   return ConversionOutput{
-      .id = std::move(*id),
+      .id = conversion.id,
       .source = conversion.set.path,
       .source_sha256 = HashOf(conversion.set),
       .converter = std::string(Content::kEsqAnimationSetConverterName),
@@ -518,6 +505,149 @@ Result<bool> UpgradeBindingDocument(Content::JsonDocument& json,
   return true;
 }
 
+// The version that wrote explicit actor models under ids the disc files
+// suggest (animation-set.obj.e001); UpgradeAnimationSetIds names them next.
+constexpr std::uint32_t kBindingVersion = 7;
+
+// Moves `from` to `to` under `root`; already done when only `to` exists, so an
+// interrupted upgrade resumes.
+Check MoveSetFile(const fs::path& root, const std::string& from,
+                  const std::string& to) {
+  const fs::path source = root / Platform::Utf8Path(from);
+  const fs::path target = root / Platform::Utf8Path(to);
+  std::error_code error;
+  const bool has_source = fs::exists(source, error);
+  if (error) {
+    return std::unexpected(Platform::PathText(source) + ": " + error.message());
+  }
+  const bool has_target = fs::exists(target, error);
+  if (error) {
+    return std::unexpected(Platform::PathText(target) + ": " + error.message());
+  }
+  if (!has_source) {
+    if (has_target) return {};
+    return std::unexpected(std::format("{} is missing", from));
+  }
+  if (has_target) {
+    return std::unexpected(
+        std::format("cannot move {} to {}, which exists", from, to));
+  }
+  fs::rename(source, target, error);
+  if (error) {
+    return std::unexpected(
+        std::format("cannot move {} to {}: {}", from, to, error.message()));
+  }
+  return {};
+}
+
+// The request table `text` with every set id `renamed` maps replaced in its
+// animation_set column; nothing when no row names one.
+Result<std::optional<std::string>> RenameRequestSets(
+    std::string_view text,
+    const std::map<std::string, std::string, std::less<>>& renamed) {
+  auto records = Content::ParseCsv(text, Content::kAnimationSetRequestsPath);
+  if (!records) return std::unexpected(records.error());
+  if (records->empty()) return std::nullopt;
+  const std::vector<std::string>& header = records->front().fields;
+  const auto column = std::ranges::find(header, "animation_set");
+  if (column == header.end()) return std::nullopt;
+  const auto at = static_cast<std::size_t>(column - header.begin());
+  bool changed = false;
+  for (Content::CsvRecord& record : *records | std::views::drop(1)) {
+    if (record.fields.size() <= at) continue;
+    const auto found = renamed.find(record.fields[at]);
+    if (found == renamed.end()) continue;
+    record.fields[at] = found->second;
+    changed = true;
+  }
+  if (!changed) return std::nullopt;
+  std::vector<std::vector<std::string>> fields;
+  fields.reserve(records->size());
+  for (Content::CsvRecord& record : *records) {
+    fields.push_back(std::move(record.fields));
+  }
+  return Content::FormatCsv(fields);
+}
+
+// Rewrites the request table's set ids; whether it changed.
+Result<bool> RenameRequestTable(
+    const fs::path& root,
+    const std::map<std::string, std::string, std::less<>>& renamed) {
+  const fs::path path =
+      root / Platform::Utf8Path(Content::kAnimationSetRequestsPath);
+  std::error_code error;
+  if (!fs::exists(path, error)) {
+    if (error) {
+      return std::unexpected(Platform::PathText(path) + ": " + error.message());
+    }
+    return false;
+  }
+  auto bytes = ReadFileBytes(path);
+  if (!bytes) return std::unexpected(bytes.error());
+  const std::string text(reinterpret_cast<const char*>(bytes->data()),
+                         bytes->size());
+  auto renamed_text = RenameRequestSets(text, renamed);
+  if (!renamed_text) return std::unexpected(renamed_text.error());
+  if (!*renamed_text) return false;
+  const std::array files{
+      OutputBytes{.name = Content::kAnimationSetRequestsPath,
+                  .bytes = std::as_bytes(std::span(**renamed_text))}};
+  if (auto written = WriteOutputFiles(root, files); !written) {
+    return std::unexpected(written.error());
+  }
+  return true;
+}
+
+// Names a version 8 manifest's request table rows that still use set aliases;
+// a request table kept from before the sets were named (the request converter
+// keeps an existing file) still names them.
+Result<bool> RenameAliasRequests(const fs::path& root,
+                                 const Content::ConversionManifest& manifest) {
+  std::map<std::string, std::string, std::less<>> renamed;
+  for (const ConversionOutput& output : manifest.outputs) {
+    if (output.converter == Content::kEsqAnimationSetConverterName &&
+        !output.alias_of.empty()) {
+      renamed.emplace(output.id, output.alias_of);
+    }
+  }
+  return RenameRequestTable(root, renamed);
+}
+
+// Gives one version 7 set output its semantic id, moving its file and
+// recording its old ids in `renamed` and its legacy alias in `aliases`;
+// how many files it moved.
+Result<std::size_t> NameSetOutput(
+    const fs::path& root, ConversionOutput& output, const std::string& id,
+    std::map<std::string, std::string, std::less<>>& renamed,
+    std::vector<ConversionOutput>& aliases) {
+  std::size_t moved = 0;
+  if (output.id != id) {
+    if (output.files.size() != 1) {
+      return std::unexpected(
+          std::format("{} lists {} files, not its one set file", output.id,
+                      output.files.size()));
+    }
+    const std::string file = std::format(
+        "{}/{}", Content::kAnimationSetDirectory, AnimationSetFileName(id));
+    if (output.files.front() != file) {
+      if (auto move = MoveSetFile(root, output.files.front(), file); !move) {
+        return std::unexpected(move.error());
+      }
+      ++moved;
+      output.files = {file};
+    }
+    renamed.emplace(output.id, id);
+    output.id = id;
+  }
+  auto legacy = LegacyAnimationSetId(output.source);
+  if (!legacy) return std::unexpected(legacy.error());
+  renamed.emplace(*legacy, id);
+  if (*legacy != id) {
+    aliases.push_back(AliasOutputOf(output, *std::move(legacy)));
+  }
+  return moved;
+}
+
 }  // namespace
 
 std::expected<AnimationAuthoringReport, std::string>
@@ -526,11 +656,9 @@ UpgradeAnimationSetBindings(const fs::path& root) {
   constexpr std::uint32_t kSkeletonVersion = 6;
   constexpr std::array kSteps{
       AuthoringVersionStep{Content::kEsqAnimationSetConverterName,
-                           kTextureRegionVersion,
-                           Content::kEsqAnimationSetConverterVersion},
+                           kTextureRegionVersion, kBindingVersion},
       AuthoringVersionStep{Content::kEsqAnimationSetConverterName,
-                           kSkeletonVersion,
-                           Content::kEsqAnimationSetConverterVersion}};
+                           kSkeletonVersion, kBindingVersion}};
   std::optional<BindingUpgradeSources> context;
   AnimationAuthoringReport report;
   auto written = UpgradeConverterOutputs(
@@ -581,7 +709,95 @@ std::expected<SeqEventTable, std::string> ProgramEventTable(
   return events;
 }
 
-std::expected<std::string, std::string> AnimationSetIdForDiscPath(
+std::expected<AnimationAuthoringReport, std::string> UpgradeAnimationSetIds(
+    const fs::path& root) {
+  auto loaded = Content::LoadConversionManifest(root);
+  if (!loaded) return std::unexpected(loaded.error());
+  AnimationAuthoringReport report;
+  if (!*loaded) return report;
+  Content::ConversionManifest& manifest = **loaded;
+  const auto version =
+      manifest.converters.find(Content::kEsqAnimationSetConverterName);
+  if (version == manifest.converters.end()) return report;
+  if (version->second == Content::kEsqAnimationSetConverterVersion) {
+    auto table = RenameAliasRequests(root, manifest);
+    if (!table) return std::unexpected(table.error());
+    if (*table) ++report.written;
+    return report;
+  }
+  if (version->second != kBindingVersion) return report;
+  auto start = StartRun(root);
+  if (!start) return std::unexpected(start.error());
+  auto identities = ReadAnimationSetIdentities(root, start->entries);
+  if (!identities) return std::unexpected(identities.error());
+  std::map<std::string, std::string, std::less<>> renamed;
+  std::vector<ConversionOutput> outputs;
+  std::vector<ConversionOutput> aliases;
+  for (ConversionOutput& output : manifest.outputs) {
+    if (output.converter != Content::kEsqAnimationSetConverterName) {
+      outputs.push_back(std::move(output));
+      continue;
+    }
+    // Earlier aliases are made again from their sets' new ids.
+    if (!output.alias_of.empty()) continue;
+    const auto identity = identities->find(output.source);
+    if (identity == identities->end()) {
+      // No extracted set to name it after; the converter drops it.
+      outputs.push_back(std::move(output));
+      continue;
+    }
+    auto moved =
+        NameSetOutput(root, output, identity->second.id, renamed, aliases);
+    if (!moved) return std::unexpected(moved.error());
+    report.written += *moved;
+    outputs.push_back(std::move(output));
+  }
+  std::ranges::move(aliases, std::back_inserter(outputs));
+  manifest.outputs = std::move(outputs);
+  auto table = RenameRequestTable(root, renamed);
+  if (!table) return std::unexpected(table.error());
+  if (*table) ++report.written;
+  version->second = Content::kEsqAnimationSetConverterVersion;
+  if (auto written = WriteConversionManifest(root, manifest); !written) {
+    return std::unexpected(written.error());
+  }
+  ++report.written;
+  return report;
+}
+
+std::expected<std::map<std::uint32_t, std::string>, std::string> SharedSetFiles(
+    const SourceFile& program, std::span<const DataStore::Entry> entries) {
+  if (program.bytes.size() < kSetSectorsAt + kSetCount) {
+    return std::unexpected(
+        std::format("{} is too short for its set file tables", program.path));
+  }
+  std::map<std::uint32_t, const DataStore::Entry*> by_sector;
+  for (const DataStore::Entry& entry : entries) {
+    if (entry.form == kRawForm &&
+        entry.path.ends_with(Content::kEsqExtension)) {
+      by_sector.emplace(entry.lba, &entry);
+    }
+  }
+  std::map<std::uint32_t, std::string> files;
+  for (std::size_t set = 0; set < kSetCount; ++set) {
+    const std::uint32_t sectors = ProgramByte(program, kSetSectorsAt + set);
+    if (sectors == 0) continue;
+    const std::uint32_t lba =
+        kSetFirstSector +
+        ProgramHalfword(program, kSetOffsetsAt + (set * sizeof(std::uint16_t)));
+    const auto found = by_sector.find(lba);
+    if (found == by_sector.end() || found->second->SectorCount() != sectors) {
+      return std::unexpected(
+          std::format("{}: set {} names {} sectors at LBA {}, which is no ESQ "
+                      "files.tsv lists",
+                      program.path, set, sectors, lba));
+    }
+    files.emplace(static_cast<std::uint32_t>(set), found->second->path);
+  }
+  return files;
+}
+
+std::expected<std::string, std::string> LegacyAnimationSetId(
     std::string_view disc_path) {
   if (!DiscStemOf(disc_path, Content::kEsqExtension)) {
     return std::unexpected(
@@ -592,7 +808,7 @@ std::expected<std::string, std::string> AnimationSetIdForDiscPath(
   // image.<directories>.<stem> -> animation-set.<directories>.<stem>
   std::string id =
       std::format("{}{}", kAnimationSetIdPrefix,
-                  std::string_view(*image).substr(image->find('.')));
+                  std::string_view(*image).substr(image->find('.') + 1));
   if (!Content::IsContentId(id)) {
     return std::unexpected(
         std::format("'{}' gives the animation set id '{}', which is not valid",
@@ -610,24 +826,22 @@ std::expected<ConvertedModel, std::string> ConvertEsqAnimationSet(
   if (auto valid = Content::ValidateAnimationSetDefinition(*document); !valid) {
     return std::unexpected(conversion.set.path + ": " + valid.error());
   }
-  const auto stem = DiscStemOf(conversion.set.path, Content::kEsqExtension);
-  if (!stem) {
-    return std::unexpected(
-        std::format("'{}' is not an ESQ animation set", conversion.set.path));
+  if (!conversion.id.starts_with(kAnimationSetIdPrefix) ||
+      !Content::IsContentId(conversion.id)) {
+    return std::unexpected(std::format("{}: '{}' is not an animation set id",
+                                       conversion.set.path, conversion.id));
   }
   const std::string text =
       Content::FormatJsonText(Content::AnimationSetJson(*document)) + "\n";
   const auto bytes = std::as_bytes(std::span(text));
-  ImageFile file{.name = std::format("{}{}", *stem, kJsonSuffix),
+  ImageFile file{.name = AnimationSetFileName(conversion.id),
                  .bytes = {bytes.begin(), bytes.end()}};
   if (auto verified = VerifySet(*document, file, conversion); !verified) {
     return std::unexpected(verified.error());
   }
-  auto output = SetOutputOf(conversion);
-  if (!output) return std::unexpected(output.error());
   std::vector<ImageFile> files;
   files.push_back(std::move(file));
-  return ConvertedModelOf(std::move(*output), std::move(files),
+  return ConvertedModelOf(SetOutputOf(conversion), std::move(files),
                           Content::kAnimationSetDirectory);
 }
 
@@ -653,16 +867,26 @@ std::expected<ModelConversionReport, std::string> ConvertDiscAnimationSets(
     const SourceFile& program = *sources->program;
     auto events = ProgramEventTable(program);
     if (!events) return std::unexpected(events.error());
-    if (auto named = CheckSetTables(program, *sources); !named) {
+    auto set_files = SharedSetFiles(program, start->entries);
+    if (!set_files) return std::unexpected(set_files.error());
+    if (auto named = CheckSetTables(program, *set_files, *sources); !named) {
       return std::unexpected(named.error());
     }
+    auto identities = ReadAnimationSetIdentities(root, start->entries);
+    if (!identities) return std::unexpected(identities.error());
     for (const SourceFile& set : sources->sets) {
-      auto conversion = PlanConversion(set, program, *sources, *events);
+      const auto identity = identities->find(set.path);
+      if (identity == identities->end()) {
+        return std::unexpected(std::format("{} has no set id", set.path));
+      }
+      auto legacy = LegacyAnimationSetId(set.path);
+      if (!legacy) return std::unexpected(legacy.error());
+      auto conversion =
+          PlanConversion(set, identity->second.id, program, *sources, *events);
       if (!conversion) return std::unexpected(conversion.error());
-      auto expected = SetOutputOf(*conversion);
-      if (!expected) return std::unexpected(expected.error());
-      jobs.push_back({.expected = std::move(*expected),
+      jobs.push_back({.expected = SetOutputOf(*conversion),
                       .companions = {},
+                      .aliases = {*std::move(legacy)},
                       // NOLINTNEXTLINE(bugprone-exception-escape): map move.
                       .convert = [conversion = std::move(*conversion)] {
                         return ConvertEsqAnimationSet(conversion);

@@ -1283,6 +1283,17 @@ ConvertedModel ConvertedModelOf(ConversionOutput output,
       .output = std::move(output), .files = std::move(files), .companions = {}};
 }
 
+ConversionOutput AliasOutputOf(const ConversionOutput& canonical,
+                               std::string id) {
+  ConversionOutput alias = canonical;
+  alias.id = std::move(id);
+  alias.files.clear();
+  alias.unreferenced = false;
+  alias.note = "Compatibility alias of " + canonical.id;
+  alias.alias_of = canonical.id;
+  return alias;
+}
+
 std::expected<ModelConversionReport, std::string> RunModelConverter(
     const fs::path& root, const RunStart& start, const ModelConverterSpec& spec,
     std::span<const ModelJob> jobs) {
@@ -1302,6 +1313,14 @@ std::expected<ModelConversionReport, std::string> RunModelConverter(
   };
   ModelConversionReport report;
   std::vector<ConvertedModel> converted;
+  const auto add_aliases = [&models](const ModelJob& job,
+                                     const ConversionOutput& canonical) {
+    for (const std::string& alias : job.aliases) {
+      if (alias != canonical.id) {
+        models.outputs.push_back(AliasOutputOf(canonical, alias));
+      }
+    }
+  };
   for (const ModelJob& job : jobs) {
     if (!job.companions.empty() && !spec.companion) {
       return unrecorded(job.expected.id);
@@ -1321,6 +1340,7 @@ std::expected<ModelConversionReport, std::string> RunModelConverter(
     }
     if (kept != nullptr) {
       models.outputs.push_back(*kept);
+      add_aliases(job, *kept);
       for (const ConversionOutput* companion : kept_companions) {
         batches.back().outputs.push_back(*companion);
       }
@@ -1333,6 +1353,7 @@ std::expected<ModelConversionReport, std::string> RunModelConverter(
       return unrecorded(model->output.id);
     }
     models.outputs.push_back(model->output);
+    add_aliases(job, model->output);
     std::ranges::copy(model->companions,
                       std::back_inserter(batches.back().outputs));
     converted.push_back(std::move(*model));
@@ -1376,6 +1397,7 @@ std::expected<ModelConversionReport, std::string> ConvertDiscModels(
     if (!companions) return std::unexpected(companions.error());
     jobs.push_back({.expected = std::move(*expected),
                     .companions = std::move(*companions),
+                    .aliases = {},
                     .convert = [conversion = std::move(*conversion)] {
                       return ConvertShpModel(conversion);
                     }});

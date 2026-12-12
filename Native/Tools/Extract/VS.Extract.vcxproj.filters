@@ -21,6 +21,9 @@
     <ClCompile Include="src\AnimationAuthoring.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\AnimationSetNaming.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\AssetLabels.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -166,6 +169,9 @@
       <Filter>include\Extract</Filter>
     </ClInclude>
     <ClInclude Include="include\Extract\AnimationAuthoring.hpp">
+      <Filter>include\Extract</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Extract\AnimationSetNaming.hpp">
       <Filter>include\Extract</Filter>
     </ClInclude>
     <ClInclude Include="include\Extract\AssetLabels.hpp">

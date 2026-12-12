@@ -34,7 +34,7 @@ std::string Rerun(const DataStore& store) {
                      Platform::PathText(store.Root()));
 }
 
-// Whether `id` is a registered output of `converter`.
+// Whether `id` is a registered output of `converter`, not an alias.
 std::expected<void, std::string> CheckReference(
     const ConversionManifest& manifest, const AnimationSetRequest& request,
     std::string_view column, std::string_view id, std::string_view converter) {
@@ -44,6 +44,13 @@ std::expected<void, std::string> CheckReference(
         "{}: request {} column '{}': {} is not a registered {} output",
         kAnimationSetRequestsPath, request.legacy_request, column, id,
         converter));
+  }
+  if (!output->alias_of.empty()) {
+    return std::unexpected(
+        std::format("{}: request {} column '{}': {} is a compatibility alias "
+                    "of {}",
+                    kAnimationSetRequestsPath, request.legacy_request, column,
+                    id, output->alias_of));
   }
   return {};
 }

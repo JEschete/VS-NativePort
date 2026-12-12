@@ -31,6 +31,7 @@
 #include "Content/TitleImages.hpp"
 #include "Content/WorkshopRecipes.hpp"
 #include "Content/ZoneTables.hpp"
+#include "Extract/AnimationSetNaming.hpp"
 #include "Extract/ConverterBatch.hpp"
 #include "Extract/RoomNaming.hpp"
 #include "Extract/ShpModelConversion.hpp"
@@ -282,6 +283,13 @@ Check IndexWorld(const fs::path& root, const RunStart& run, LabelIndex& names) {
   for (auto& [number, zone] : *zones) {
     if (!zone.display_name.empty()) {
       names.zones.emplace(std::move(zone.id), std::move(zone.display_name));
+    }
+  }
+  auto sets = ReadAnimationSetIdentities(root, run.entries);
+  if (!sets) return std::unexpected(sets.error());
+  for (const auto& [file, set] : *sets) {
+    if (!set.display_name.empty()) {
+      names.sources[file].insert("Shared animations: " + set.display_name);
     }
   }
   return {};

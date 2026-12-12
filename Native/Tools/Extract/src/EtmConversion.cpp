@@ -29,6 +29,7 @@
 #include "Content/NativeImage.hpp"
 #include "Content/SeqFile.hpp"
 #include "Content/ShpFile.hpp"
+#include "Extract/AnimationSetNaming.hpp"
 #include "Extract/ConverterBatch.hpp"
 #include "Extract/EsqConversion.hpp"
 #include "Extract/ImageConversion.hpp"
@@ -629,6 +630,7 @@ std::expected<ModelConversionReport, std::string> ConvertDiscActorTextures(
       if (!expected) return std::unexpected(expected.error());
       jobs.push_back({.expected = std::move(*expected),
                       .companions = {},
+                      .aliases = {},
                       .convert = [plan = std::move(*conversion)] {
                         return ConvertSheet(plan);
                       }});
@@ -647,9 +649,9 @@ namespace {
 
 // The request each table entry that names a set gives: the set's id and the
 // id of the sheet the same entry names, if any.
-Result<Content::AnimationSetRequests> RequestsOf(const SourceFile& program,
-                                                 const SectorFiles& sets,
-                                                 const SectorFiles& sheets) {
+Result<Content::AnimationSetRequests> RequestsOf(
+    const SourceFile& program, const SectorFiles& sets,
+    const SectorFiles& sheets, const AnimationSetIdentities& identities) {
   Content::AnimationSetRequests table;
   for (std::size_t index = 0; index < kTableEntries; ++index) {
     auto set = TableFileOf(program, kSetTable, index, sets);
@@ -664,8 +666,13 @@ Result<Content::AnimationSetRequests> RequestsOf(const SourceFile& program,
       }
       continue;
     }
-    auto set_id = AnimationSetIdForDiscPath((*set)->path);
-    if (!set_id) return std::unexpected(set_id.error());
+    const auto identity = identities.find((*set)->path);
+    if (identity == identities.end()) {
+      return std::unexpected(
+          std::format("{}: entry {} names {}, which has no "
+                      "set id",
+                      program.path, index, (*set)->path));
+    }
     std::string texture;
     if (*sheet != nullptr) {
       auto texture_id = ActorTextureIdForDiscPath((*sheet)->path);
@@ -674,7 +681,7 @@ Result<Content::AnimationSetRequests> RequestsOf(const SourceFile& program,
     }
     table.requests.push_back(
         {.legacy_request = static_cast<std::uint16_t>(index),
-         .animation_set = *std::move(set_id),
+         .animation_set = identity->second.id,
          .effect_texture = std::move(texture)});
   }
   return table;
@@ -690,6 +697,11 @@ Check CheckRequestOutputs(const Content::ConversionManifest& manifest,
       return std::unexpected(
           std::format("{} needs the {} output {}; convert the models first",
                       Content::kAnimationSetRequestsOutputId, converter, id));
+    }
+    if (!output->alias_of.empty()) {
+      return std::unexpected(std::format(
+          "{} names {}, a compatibility alias of {}; convert the models first",
+          Content::kAnimationSetRequestsOutputId, id, output->alias_of));
     }
     return {};
   };
@@ -776,7 +788,9 @@ ConvertDiscAnimationSetRequests(const fs::path& root, bool force) {
   if (batch.reuse && MatchingOutput(start->previous, root, output) != nullptr) {
     return TableConversionReport{.unchanged = 1};
   }
-  auto table = RequestsOf(*program, sets, sheets);
+  auto identities = ReadAnimationSetIdentities(root, start->entries);
+  if (!identities) return std::unexpected(identities.error());
+  auto table = RequestsOf(*program, sets, sheets, *identities);
   if (!table) return std::unexpected(table.error());
   if (auto valid = CheckRequestOutputs(start->previous, *table); !valid) {
     return std::unexpected(valid.error());

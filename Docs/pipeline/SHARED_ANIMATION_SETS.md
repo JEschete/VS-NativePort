@@ -5,14 +5,36 @@ Implementation: [#206](https://github.com/JEschete/VS-NativePort/issues/206).
 
 ## Imported representation
 
-Converter `esq-json` version 7 writes each `OBJ\E*.ESQ` as
-`models\animation-sets\<ESQ>.json`, registered as `animation-set.obj.<stem>`,
-in schema `vs.animation-set` version 7
+Converter `esq-json` version 8 writes each `OBJ\E*.ESQ` as
+`models\animation-sets\<slug>.json`, registered under its
+[semantic ID](#semantic-set-ids), in schema `vs.animation-set` version 7
 ([AnimationSet.hpp](../../Native/Content/include/Content/AnimationSet.hpp),
 [animation-set.schema.json](../../Native/Content/schemas/animation-set.schema.json)).
-Set and clip identities are still source-derived compatibility debt, not
-completed semantic authoring. Requests resolve through the
+Clip identities are still source-derived. Requests resolve through the
 [request catalog](#shared-set-request-catalog).
+
+### Semantic set IDs
+
+Plan D26 names sets after the content that uses them
+([AnimationSetNaming.hpp](../../Native/Tools/Extract/include/Extract/AnimationSetNaming.hpp)).
+A set is `animation-set.<slug>` after the first room, in room file path order,
+that has an area-map name and loads it: its entry or door scripts, an event file
+its triggers run, or an event those scripts chain to (opcode 0xF7), load the set
+with opcode 0x3A in a set-loading mode. `OBJ\E010.ESQ` is
+`animation-set.entrance-to-darkness`. A set that no named room loads is
+`animation-set.untitled-<nnn>`, the number the game requests it by
+(`OBJ\E05A.ESQ` is `untitled-090`). A repeated slug takes `-2`, `-3` in set path
+order. The IDs follow from the extracted files alone, so the set and request
+converters agree. The source-derived ID (`animation-set.obj.e010`) stays in
+`manifest.json` as a compatibility alias; native loading and the request table
+refuse aliases.
+
+`authoring` and non-forced `models` runs upgrade version 7 roots: each set file
+moves to its new name, its manifest output takes the new ID with the old one as
+an alias, and request rows naming an old ID are renamed. File contents and
+labels are unchanged. An existing file at the new name is refused; a run
+interrupted after moving files resumes, and the manifest publishes last. Later
+runs rename request rows that still name an alias.
 
 A set contains ordered entries: `source_selector` (the original model number or
 model kind, kept as provenance), `source_texture_row` (original placement or
@@ -207,8 +229,8 @@ establish earned combat/campaign progression
 ## Remaining adoption
 
 The [production inspector and exact texture exports](../CHARACTER_INSPECTION.md)
-use the shared native playback state. Semantic set/actor/skeleton/clip
-identities, remaining authoring meanings, compatibility retirement and
-interchange gates remain open in #206. Conversion, typed loading
+use the shared native playback state. Semantic actor/skeleton/clip identities,
+remaining authoring meanings, compatibility retirement and interchange gates
+remain open in #206. Conversion, typed loading
 or a passing preservation test does not establish those gates or retire all
 identity adapters.

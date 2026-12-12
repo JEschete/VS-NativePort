@@ -284,6 +284,7 @@ std::expected<ModelConversionReport, std::string> ConvertDiscWeapons(
     if (!expected) return std::unexpected(expected.error());
     jobs.push_back({.expected = std::move(*expected),
                     .companions = {},
+                    .aliases = {},
                     .convert = [source = std::move(*source)] {
                       return ConvertWepModel(source);
                     }});

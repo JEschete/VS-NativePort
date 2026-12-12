@@ -745,6 +745,11 @@ LoadAnimationSetDefinition(const DataStore& store, std::string_view id) {
       {.extension = kEsqExtension, .converter = kEsqAnimationSetConverterName},
       kEsqAnimationSetConverterVersion);
   if (!source) return std::unexpected(source.error());
+  // A set's id before it was named stays only for old references.
+  if (!source->conversion->alias_of.empty()) {
+    return std::unexpected(std::format("{} is a compatibility alias of {}", id,
+                                       source->conversion->alias_of));
+  }
   auto json = JsonFileOf(*source, "animation set");
   if (!json) return std::unexpected(json.error());
   auto parsed = ReadJsonFile(store, *json, source->entry->path);

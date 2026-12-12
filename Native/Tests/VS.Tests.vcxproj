@@ -114,6 +114,7 @@
     <ClCompile Include="src\AnalyzeGridTests.cpp" />
     <ClCompile Include="src\AnimationControlTests.cpp" />
     <ClCompile Include="src\AnimationPoseTests.cpp" />
+    <ClCompile Include="src\AnimationSetNamingTests.cpp" />
     <ClCompile Include="src\AppearanceTests.cpp" />
     <ClCompile Include="src\AppearanceTransitionTests.cpp" />
     <ClCompile Include="src\AssetCatalogTests.cpp" />
@@ -530,6 +531,7 @@
     <ClCompile Include="src\ZoneTableTests.cpp" />
     <ClCompile Include="src\ZudFileTests.cpp" />
     <ClCompile Include="..\Tools\Extract\src\AnimationAuthoring.cpp" />
+    <ClCompile Include="..\Tools\Extract\src\AnimationSetNaming.cpp" />
     <ClCompile Include="..\Tools\Extract\src\AssetLabels.cpp" />
     <ClCompile Include="..\Tools\Extract\src\BackgroundAuthoring.cpp" />
     <ClCompile Include="..\Tools\Extract\src\AudioBankConversion.cpp" />

@@ -732,6 +732,9 @@ std::expected<AnimationAuthoringReport, std::string> UpgradeAnimationAuthoring(
   if (!bindings) return std::unexpected(bindings.error());
   report.documents += bindings->documents;
   report.written += bindings->written;
+  auto ids = UpgradeAnimationSetIds(root);
+  if (!ids) return std::unexpected(ids.error());
+  report.written += ids->written;
   return report;
 }
 
