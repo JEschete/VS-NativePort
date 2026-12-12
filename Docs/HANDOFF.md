@@ -3,16 +3,18 @@
 ## Current state
 
 Branch: `main`. Published baseline:
-`15f7a1bfe60af60de305a7ef10eb9d01809fb7d8`.
+`a05cb32130c69266977d83b0a3fddf52943b0f4c`.
 [#602](https://github.com/JEschete/VS-NativePort/issues/602),
-[#603](https://github.com/JEschete/VS-NativePort/issues/603) and
-[#606](https://github.com/JEschete/VS-NativePort/issues/606) are closed.
+[#603](https://github.com/JEschete/VS-NativePort/issues/603),
+[#606](https://github.com/JEschete/VS-NativePort/issues/606) and
+[#607](https://github.com/JEschete/VS-NativePort/issues/607#issuecomment-7639371756)
+are closed.
 Production shared-scene playback and a native binding edit are recorded on
 [#206](https://github.com/JEschete/VS-NativePort/issues/206#issuecomment-7637763739).
-The named command/scale-flag authoring slice
-[#607](https://github.com/JEschete/VS-NativePort/issues/607) is at publication.
-The next prerequisite is the missing actor context in the E087 component fixture,
+Current work is the E087 component fixture's original actor context,
 [#608](https://github.com/JEschete/VS-NativePort/issues/608).
+Its original-room prerequisite is established; complete cross-configuration
+verification and the publication gate before closure.
 
 The owner requires completing #206, not stopping at an adoption checkpoint.
 Define and finish prerequisites, then return to #206; only an owner decision
@@ -46,8 +48,8 @@ Ordinary actor/equipment/material adoption remains partial progress on
 
 ## Next steps
 
-Finish #607's publication/CI gate, then resolve #608 using proven original
-placements and event prerequisites, not substituted actors or suppressed warnings.
+Finish #608 using the original-room fixture and its actual actor/camera state,
+not substituted actors or suppressed warnings.
 Continue #206's semantic set/actor/skeleton/clip identities, explicit
 skeleton compatibility, shared skeletal/facial inspection and exports, and
 standard-tool/editor interoperability.
@@ -63,8 +65,9 @@ Keep all unmet #206 criteria open and follow
   import container; #206's shared inspector/interchange gates remain open.
 - E087's original predecessor chain supplies MAP415's required SFX bank;
   direct MAP415 is an invalid fresh-scene fixture. Actor-point warnings in the
-  predecessor chain come from the isolated fixture's absent actor 2; #608
-  must establish the correct entry context. Scene playback is not earned
+  predecessor chain came from the isolated fixture's absent actor 2. Keep
+  MAP101's original entry events and placements as specified by #608.
+  Scene playback is not earned
   campaign progression or interactive combat verification.
 - #203-#205 retain semantic authoring, broader native edits and matched-reference
   presentation/interchange work. Blender re-export strips required metadata;

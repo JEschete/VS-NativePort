@@ -93,6 +93,20 @@ units and cross-format upgrade stages are in
 [section 6.2.1](CHARACTER_MODELS.md#621-container-schema-and-optional-extension)
 ([#607](https://github.com/JEschete/VS-NativePort/issues/607)).
 
+## Original scene prerequisites
+
+An external event does not necessarily create every actor it uses. The E087
+component in MAP101 (zone 27, room 0) requires the original room's actor 2 for
+its initial ground-point camera queries. Keep `room_events: "production"`:
+the room's entry events and placements run before the external request at the
+first free-control frame. An isolated empty-placement fixture removes that
+actor; starting E087 alone only restores original placements in later rooms.
+
+Use the original E087 -> MAP415 -> E089 chain, including its sound-bank setup,
+not direct MAP415 or a substituted actor/bank. A component request does not
+establish earned combat/campaign progression
+([#608](https://github.com/JEschete/VS-NativePort/issues/608)).
+
 ## Remaining adoption
 
 Semantic set/actor/skeleton/clip identities, remaining authoring meanings and
