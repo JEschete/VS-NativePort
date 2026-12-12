@@ -1210,3 +1210,37 @@ TEST_CASE("Reset palette binding state is independent of pixel restoration",
   CHECK_FALSE(instance->ResetPalettes(0));
   CHECK(instance->Image() == before);
 }
+
+TEST_CASE("Palette presentation refreshes bindings without authorizing padding",
+          "[texture-instance][actor-texture-binding]") {
+  const auto instance =
+      ActorTextureFor(ActorTextureResourceFor(ImageDepth::kIndexed8));
+  REQUIRE(instance->UpdatePalette(kNormalPalette, 0, kActorColors));
+  std::array<std::uint16_t, 256> presented{};
+  presented.fill(0x1234);
+  REQUIRE(instance->RefreshPalette(kNormalPalette, {presented, {}}));
+  CHECK(instance->Texture().Image().palettes[0][1] == 0x1234);
+  const auto patch = ExtraIndexPatch(ImageDepth::kIndexed8);
+  REQUIRE(instance->ReplacePatches(std::span(&patch, 1)));
+  CHECK_FALSE(instance->ValidatePalette(kNormalPalette));
+  TextureInstance::IndexMask supplied;
+  supplied.set(255);
+  presented[255] = 0;
+  REQUIRE(instance->RefreshPalette(kNormalPalette, {presented, supplied}));
+  CHECK(instance->ValidatePalette(kNormalPalette));
+  CHECK(instance->Texture().Image().palettes[0][255] == 0);
+}
+
+TEST_CASE("Palette presentation rejects incomplete sources without changes",
+          "[texture-instance][actor-texture-binding]") {
+  const auto instance =
+      ActorTextureFor(ActorTextureResourceFor(ImageDepth::kIndexed4));
+  REQUIRE(instance->UpdatePalette(kNormalPalette, 0, kActorColors));
+  const auto before = instance->Texture().Image();
+  TextureInstance::IndexMask supplied;
+  supplied.set();
+  CHECK_FALSE(
+      instance->RefreshPalette(kNormalPalette, {kActorColors, supplied}));
+  CHECK(instance->Texture().Image() == before);
+  CHECK_FALSE(instance->ValidatePalette(kPulsedPalette));
+}

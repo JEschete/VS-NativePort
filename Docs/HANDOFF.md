@@ -3,7 +3,7 @@
 ## Current state
 
 Branch: `main`. Published baseline:
-`d0d5c3ef65b4e4a4564fcd383d6aa56f9cd2b7e1`.
+`8cd5b536ad29e5fdd0687f17bd5335038ff173b4`.
 [#602](https://github.com/JEschete/VS-NativePort/issues/602),
 [#603](https://github.com/JEschete/VS-NativePort/issues/603),
 [#606](https://github.com/JEschete/VS-NativePort/issues/606),
@@ -13,9 +13,9 @@ are closed.
 Production shared-scene playback and a native binding edit are recorded on
 [#206](https://github.com/JEschete/VS-NativePort/issues/206#issuecomment-7637763739).
 Current work is the actor-texture prerequisite on
-[#207](https://github.com/JEschete/VS-NativePort/issues/207#issuecomment-7643828970):
-complete production palette producers and deferred updates, following verified
-exact-record texture ownership and explicit palette bindings.
+[#207](https://github.com/JEschete/VS-NativePort/issues/207#issuecomment-7644184505):
+complete actor palette presentation and deferred updates, following verified
+scene palette ownership and the Game-owned live binding.
 
 The owner requires completing #206, not stopping at an adoption checkpoint.
 Define and finish prerequisites, then return to #206; only an owner decision
@@ -51,10 +51,8 @@ Borrowing/cloning share immutable definitions; texture-only reload stages
 a replacement and cancellation preserves the old instance. Exact-record lookup,
 unload and reset retire bindings without invalidating retained images. Initial
 slot-16 loading preserves its slot-1 pulse-palette alias; its own pulsed binding
-is not inferred. Slots 12-15 also select shared palette sources, not their own
-body colors; these stay unbound pending producer integration.
-These are initial source palette snapshots, not complete
-presentation palette adoption.
+is not inferred. Slots 12-15 inherit slot 1's normal/pulsed bindings instead of
+their own body colors. Missing sources remain unbound.
 
 An independently owned `AnimatedPalette` uses the scene animator's same native
 load/transform/tick/reset kernel. It has no scene-row or upload destination and
@@ -63,7 +61,15 @@ The scene animator now owns these individual palette objects and derives
 pending output and refused-step totals from them. Compatibility presentation
 assembles its packed block at the output boundary. Game owns the live binding
 and room/actor policy; the reusable kernel remains in Engine.
-Connecting actor texture producers to these owned states is still in progress.
+Actor textures now refresh from emitted palette colors at presentation, not
+raw actor-record buffers. Normal/pulse/equipment writes authorize exact spans;
+scene transitions refresh existing bindings without authorizing padding.
+Locked writes are ignored. Staged animated loads become bindings only when
+their output block is emitted, including after initialization deferred it.
+Retired images retain their colors when subsequent source writes occur.
+Texture-only reload inherits the same actor's sparse external palette bindings
+before applying the replacement body's colors.
+The initial asset loader still uses its compatibility palette adapter.
 
 Model drawing now has direct native and compatibility packet outputs sharing
 culling, adaptive splitting, appearance, limb selection and depth policy.
@@ -86,11 +92,11 @@ Ordinary actor/equipment/material adoption remains partial on
 
 ## Next steps
 
-Finish palette producer integration before switching model submission. Resolve
-appearance/equipment updates, scene palette transitions and locked rows, and
-the complete companion palette semantics. `LoadClutColors` can ignore a locked
-normal row; copying actor-record colors alone would not preserve that behavior.
-The scene-effect/gimmick palette also overlaps actor 9's normal selector.
+Finish palette integration validation, then adopt deferred native texture
+updates before switching model submission. Preserve the distinction between
+accepted loads, staged animated colors and actual output. Actor 9 shares
+normal/pulsed sources with scene effects/gimmicks; slot 16 selects slot 1's
+pulse source for normal drawing, and its pulsed source remains unresolved.
 Keep these producer relationships explicit in the Game-owned palette binding.
 Preserve queued FIFO updates at the pre-scene presentation boundary,
 their owners, cancellation, repeat entry and restoration; do not replace queued

@@ -25,6 +25,9 @@ struct TexturePatch {
 
 class TextureInstance {
  public:
+  using IndexMask =
+      std::bitset<Content::PaletteCapacity(Content::ImageDepth::kIndexed8)>;
+
   [[nodiscard]] static std::expected<TextureInstance, std::string> Create(
       std::shared_ptr<const Content::NativeImage> base);
 
@@ -47,6 +50,11 @@ class TextureInstance {
   // Copies only bound entries in the common index range, never preview padding.
   [[nodiscard]] std::expected<void, std::string> MergePalette(
       std::size_t row, const TextureInstance& source, std::size_t source_row);
+  // Refreshes existing bindings from the authoritative colors, authorizing
+  // only entries explicitly supplied since the previous presentation.
+  [[nodiscard]] std::expected<void, std::string> RefreshPalette(
+      std::size_t row, std::span<const std::uint16_t> colors,
+      const IndexMask& supplied = {});
   [[nodiscard]] std::expected<void, std::string> ValidatePalette(
       std::size_t row) const;
 
@@ -59,8 +67,6 @@ class TextureInstance {
   void Restore();
 
  private:
-  using IndexMask =
-      std::bitset<Content::PaletteCapacity(Content::ImageDepth::kIndexed8)>;
   explicit TextureInstance(std::shared_ptr<const Content::NativeImage> base);
   void RefreshUsedIndices();
 

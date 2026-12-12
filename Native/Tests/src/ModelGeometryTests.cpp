@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <span>
@@ -20,7 +21,9 @@
 #include "Actors/ActorTexture.hpp"
 #include "Actors/AnimationControlLive.hpp"
 #include "Actors/AnimationPoseLive.hpp"
+#include "Actors/AppearanceLive.hpp"
 #include "Actors/AppearanceLiveState.hpp"
+#include "Actors/AppearanceTransitionLive.hpp"
 #include "Actors/ModelDrawingLive.hpp"
 #include "Actors/ModelRenderingLiveState.hpp"
 #include "Actors/NativeAnimationLive.hpp"
@@ -1967,6 +1970,11 @@ TEST_CASE("Actor texture bindings retire without invalidating retained images",
   CHECK(retained->Texture().Image() == before);
   CHECK(VS::Actors::BindActorTextureSurface(retained, true,
                                             Render::BlendMode::kAverage));
+  const std::array<std::uint16_t, 1> colors{0x1234};
+  REQUIRE(VS::Actors::LoadLiveActorPalette(
+      {0, VS::Actors::ActorTexturePalette::kNormal}, 0, colors));
+  Render::CommitLiveClutRows();
+  CHECK(retained->Texture().Image() == before);
 }
 
 TEST_CASE("Cancelled texture reload preserves the native texture instance",
@@ -1982,6 +1990,231 @@ TEST_CASE("Cancelled texture reload preserves the native texture instance",
         VS::Content::ActorAssetOutcome::kCancelled);
   CHECK(world.Texture() == retained);
   CHECK(retained->Texture().Image() == before);
+}
+
+TEST_CASE("Native actor palette writes publish at the presentation boundary",
+          "[actor-texture-binding][actor-palette-producers]") {
+  const auto palette = GENERATE(VS::Actors::ActorTexturePalette::kNormal,
+                                VS::Actors::ActorTexturePalette::kPulsed);
+  const int slot = GENERATE(0, 9, 10, 11);
+  LiveBodyQueueWorld world(slot);
+  world.Complete(world.Submit(LiveBodyQueueWorld::Model(),
+                              static_cast<std::int8_t>(slot)));
+  Render::CommitLiveClutRows();
+  const auto texture = world.Texture();
+  const std::size_t row =
+      palette == VS::Actors::ActorTexturePalette::kNormal ? 0 : 1;
+  const std::array<std::uint16_t, 1> colors{0x1234};
+  REQUIRE(VS::Actors::LoadLiveActorPalette({slot, palette}, 0, colors));
+  CHECK(texture->Texture().Image().palettes[row][0] == 0x7FFF);
+  Render::CommitLiveClutRows();
+  CHECK(texture->Texture().Image().palettes[row][0] == 0x1234);
+  const auto native = VS::Actors::LiveActorPalette({slot, palette});
+  REQUIRE(native.has_value());
+  if (!native) return;
+  CHECK(native->supplied.none());
+}
+
+TEST_CASE("Scene palette transforms reach only the selected owned actor",
+          "[actor-texture-binding][actor-palette-producers]") {
+  LiveBodyQueueWorld world(0, 3);
+  const auto body = LiveBodyQueueWorld::Model();
+  world.Complete(world.Submit(body, 0));
+  world.Complete(world.Submit(body, 3));
+  Render::CommitLiveClutRows();
+  Render::TransformLiveActorColors(
+      static_cast<int>(Render::ColorTransform::kOffsetCurrent), 0, 0, -8, 0, 0);
+  Render::CommitLiveClutRows();
+  CHECK(world.Texture()->Texture().Image().palettes[0][0] == 0x7FF7);
+  CHECK(world.Texture()->Texture().Image().palettes[1][0] == 0x7FFF);
+  CHECK(world.Texture(1)->Texture().Image().palettes[0][0] == 0x7FFF);
+  CHECK(Render::GamePages().At(Render::kClutVramX, Render::kClutVramY + 4) ==
+        0x7FF7);
+}
+
+TEST_CASE("Locked actor palette loads cannot change or authorize colors",
+          "[actor-texture-binding][actor-palette-producers]") {
+  LiveBodyQueueWorld world(0);
+  const auto body = LiveBodyQueueWorld::Model();
+  if (!body->shp.texture) throw std::logic_error("fixture needs a texture");
+  body->shp.texture->pixels[0] = 200;
+  world.Complete(world.Submit(body, 0));
+  Render::CommitLiveClutRows();
+  auto& animation =
+      const_cast<Render::PaletteAnimation&>(Render::LivePaletteAnimation());
+  animation.palettes[4].state.locked = true;
+  const std::array<std::uint16_t, 1> colors{0x1234};
+  REQUIRE(VS::Actors::LoadLiveActorPalette(
+      {0, VS::Actors::ActorTexturePalette::kNormal}, 200, colors));
+  Render::CommitLiveClutRows();
+  CHECK_FALSE(world.Texture()->ValidatePalette(
+      VS::Actors::ActorTexturePalette::kNormal));
+  CHECK(world.Texture()->Texture().Image().palettes[0][0] == 0x7FFF);
+}
+
+TEST_CASE("Palette initialization delays staged native colors until upload",
+          "[actor-texture-binding][actor-palette-producers]") {
+  LiveBodyQueueWorld world(0, 3);
+  const auto body = LiveBodyQueueWorld::Model();
+  if (!body->shp.texture) throw std::logic_error("fixture needs a texture");
+  body->shp.texture->pixels[0] = 200;
+  world.Complete(world.Submit(body, 0));
+  Render::CommitLiveClutRows();
+  const std::array<std::uint16_t, 1> colors{0x1234};
+  REQUIRE(VS::Actors::LoadLiveActorPalette(
+      {0, VS::Actors::ActorTexturePalette::kNormal}, 200, colors));
+  Render::InitializeLiveClutAnimation();
+  Render::CommitLiveClutRows();
+  CHECK_FALSE(world.Texture()->ValidatePalette(
+      VS::Actors::ActorTexturePalette::kNormal));
+  REQUIRE(VS::Actors::LoadLiveActorPalette(
+      {3, VS::Actors::ActorTexturePalette::kNormal}, 0, colors));
+  Render::CommitLiveClutRows();
+  CHECK(world.Texture()->ValidatePalette(
+      VS::Actors::ActorTexturePalette::kNormal));
+  CHECK(world.Texture()->Texture().Image().palettes[0][200] == 0x1234);
+}
+
+TEST_CASE("Shared actor selectors use the primary actor's palette sources",
+          "[actor-texture-binding][actor-palette-producers]") {
+  const int shared_slot = GENERATE(12, 13, 14, 15);
+  LiveBodyQueueWorld world(1, shared_slot);
+  const auto shared = LiveBodyQueueWorld::Model();
+  if (!shared->shp.texture) throw std::logic_error("fixture needs a texture");
+  std::ranges::fill(shared->shp.texture->palettes, 0x1234);
+  world.Complete(world.Submit(LiveBodyQueueWorld::Model(), 1));
+  Render::CommitLiveClutRows();
+  world.Complete(world.Submit(shared, static_cast<std::int8_t>(shared_slot)));
+  Render::CommitLiveClutRows();
+  CHECK(world.Texture(1)->Texture().Image().palettes[0][0] == 0x7FFF);
+  CHECK(world.Texture(1)->Texture().Image().palettes[1][0] == 0x7FFF);
+  CHECK(world.Texture(1)->ValidatePalette(
+      VS::Actors::ActorTexturePalette::kNormal));
+}
+
+TEST_CASE("Companion normal colors follow the primary pulse producer",
+          "[actor-texture-binding][actor-palette-producers]") {
+  LiveBodyQueueWorld world(1, 16);
+  world.Complete(world.Submit(LiveBodyQueueWorld::Model(), 1));
+  world.Complete(world.Submit(LiveBodyQueueWorld::Model(), 16));
+  Render::CommitLiveClutRows();
+  const std::array<std::uint16_t, 1> colors{0x1234};
+  REQUIRE(VS::Actors::LoadLiveActorPalette(
+      {1, VS::Actors::ActorTexturePalette::kPulsed}, 0, colors));
+  Render::CommitLiveClutRows();
+  CHECK(world.Texture()->Texture().Image().palettes[1][0] == 0x1234);
+  CHECK(world.Texture(1)->Texture().Image().palettes[0][0] == 0x1234);
+  CHECK(world.Texture()->Texture().Image().palettes[0][0] == 0x7FFF);
+  CHECK_FALSE(world.Texture(1)->ValidatePalette(
+      VS::Actors::ActorTexturePalette::kPulsed));
+}
+
+TEST_CASE("Live pulse restart restores only the owned pulse palette",
+          "[actor-texture-binding][actor-palette-producers]") {
+  LiveBodyQueueWorld world(0);
+  world.Complete(world.Submit(LiveBodyQueueWorld::Model(), 0));
+  Render::CommitLiveClutRows();
+  world.actors[0].base_palette[0] = 0x1234;
+  REQUIRE(VS::Actors::EnableLiveModelPalettePulse(0, 0, 0) == 0);
+  CHECK(world.Texture()->Texture().Image().palettes[1][0] == 0x7FFF);
+  Render::CommitLiveClutRows();
+  CHECK(world.Texture()->Texture().Image().palettes[1][0] == 0x1234);
+  CHECK(world.Texture()->Texture().Image().palettes[0][0] == 0x7FFF);
+}
+
+TEST_CASE("Live pulse updates reach owned colors at presentation",
+          "[actor-texture-binding][actor-palette-producers]") {
+  LiveBodyQueueWorld world(0);
+  world.Complete(world.Submit(LiveBodyQueueWorld::Model(), 0));
+  Render::CommitLiveClutRows();
+  auto& actor = world.actors[0];
+  actor.base_palette[0] = 0x1234;
+  actor.instance.palette_pulse.level = 16;
+  VS::Actors::UpdateLiveActorPalettePulse(actor);
+  CHECK(actor.current_palette[0] != actor.base_palette[0]);
+  CHECK(world.Texture()->Texture().Image().palettes[1][0] == 0x7FFF);
+  Render::CommitLiveClutRows();
+  CHECK(world.Texture()->Texture().Image().palettes[1][0] ==
+        actor.current_palette[0]);
+  CHECK(world.Texture()->Texture().Image().palettes[0][0] == 0x7FFF);
+}
+
+TEST_CASE("Shared gimmick palette writes bind only their supplied actor colors",
+          "[actor-texture-binding][actor-palette-producers]") {
+  const bool pulsed = GENERATE(false, true);
+  LiveBodyQueueWorld world(9);
+  const auto body = LiveBodyQueueWorld::Model();
+  if (!body->shp.texture) throw std::logic_error("fixture needs a texture");
+  body->shp.texture->pixels[0] = 32;
+  world.Complete(world.Submit(body, 9));
+  Render::CommitLiveClutRows();
+  const auto palette = pulsed ? VS::Actors::ActorTexturePalette::kPulsed
+                              : VS::Actors::ActorTexturePalette::kNormal;
+  CHECK_FALSE(world.Texture()->ValidatePalette(palette));
+  const std::array<std::uint16_t, 1> colors{0};
+  REQUIRE(Render::LoadLiveClutRow(pulsed ? 31 : 13, 32, colors));
+  Render::CommitLiveClutRows();
+  CHECK(world.Texture()->ValidatePalette(palette));
+  CHECK_FALSE(world.Texture()->ValidatePalette(
+      pulsed ? VS::Actors::ActorTexturePalette::kNormal
+             : VS::Actors::ActorTexturePalette::kPulsed));
+}
+
+TEST_CASE("Actor palette producers reject invalid identities and wide offsets",
+          "[actor-texture-binding][actor-palette-producers]") {
+  const std::array<std::uint16_t, 1> colors{0x1234};
+  const auto normal = VS::Actors::ActorTexturePalette::kNormal;
+  // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange)
+  const auto invalid = static_cast<VS::Actors::ActorTexturePalette>(2);
+  const auto refused = Render::RefusedLivePaletteRequestCount();
+  CHECK_FALSE(VS::Actors::LoadLiveActorPalette({-1, normal}, 0, colors));
+  CHECK_FALSE(VS::Actors::LoadLiveActorPalette({17, normal}, 0, colors));
+  CHECK_FALSE(VS::Actors::LoadLiveActorPalette({0, invalid}, 0, colors));
+  CHECK_FALSE(VS::Actors::LoadLiveActorPalette(
+      {0, normal}, std::numeric_limits<std::size_t>::max(), colors));
+  CHECK(Render::RefusedLivePaletteRequestCount() == refused + 4);
+  CHECK_FALSE(VS::Actors::LiveActorPalette({17, normal}));
+}
+
+TEST_CASE("Native texture reload retains supplied external palette bindings",
+          "[actor-texture-binding][actor-palette-producers]"
+          "[native-texture-reload]") {
+  LiveBodyQueueWorld world(0);
+  world.Complete(world.Submit(LiveBodyQueueWorld::Model(), 0, 0));
+  const std::array<std::uint16_t, 1> colors{0x4567};
+  REQUIRE(VS::Actors::LoadLiveActorPalette(
+      {0, VS::Actors::ActorTexturePalette::kNormal}, 200, colors));
+  Render::CommitLiveClutRows();
+  const auto previous = world.Texture();
+  const auto replacement = LiveBodyQueueWorld::ReloadTexture();
+  if (!replacement->shp.texture) {
+    throw std::logic_error("fixture needs a texture");
+  }
+  replacement->shp.texture->pixels[0] = 200;
+  world.Complete(world.Submit(replacement, 0, 6));
+  Render::CommitLiveClutRows();
+  CHECK(world.Texture()->ValidatePalette(
+      VS::Actors::ActorTexturePalette::kNormal));
+  CHECK(world.Texture()->Texture().Image().palettes[0][0] == 0x1234);
+  CHECK(world.Texture()->Texture().Image().palettes[0][200] == 0x4567);
+  CHECK(Render::GamePages().At(Render::kClutVramX + 200,
+                               Render::kClutVramY + 4) == 0x4567);
+  CHECK(previous->Texture().Image().palettes[0][0] == 0x7FFF);
+}
+
+TEST_CASE("Actor palette publication ignores a foreign table alias",
+          "[actor-texture-binding][actor-palette-producers]") {
+  LiveBodyQueueWorld world(0, 3);
+  world.Complete(world.Submit(LiveBodyQueueWorld::Model(), 0));
+  VS::Actors::actorRecords[3] = &world.actors[0];
+  const std::array<std::uint16_t, 1> own{0x1234};
+  const std::array<std::uint16_t, 1> foreign{0x4567};
+  REQUIRE(VS::Actors::LoadLiveActorPalette(
+      {0, VS::Actors::ActorTexturePalette::kNormal}, 0, own));
+  REQUIRE(VS::Actors::LoadLiveActorPalette(
+      {3, VS::Actors::ActorTexturePalette::kNormal}, 0, foreign));
+  Render::CommitLiveClutRows();
+  CHECK(world.Texture()->Texture().Image().palettes[0][0] == 0x1234);
 }
 
 TEST_CASE("Retained native snapshots survive texture reload and unload",

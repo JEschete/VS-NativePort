@@ -14,6 +14,7 @@
 
 #include "Actors/ActorMovementLive.hpp"
 #include "Actors/ActorRecord.hpp"
+#include "Actors/ActorTexture.hpp"
 #include "Actors/Animation.hpp"
 #include "Actors/AnimationControlLive.hpp"
 #include "Actors/AnimationPoseLive.hpp"
@@ -37,8 +38,6 @@ namespace VS::Actors {
 namespace {
 constexpr std::size_t kEquipmentPerActor = 2;
 constexpr int kGimmickClutRow = 31;
-constexpr int kActorClutRowBase = 4;
-constexpr int kPulseActorClutRowBase = 22;
 constexpr int kEquipmentClutStride = 48;
 constexpr int kCarryFirstBone = 0xF0;
 constexpr int kCarrySecondBone = 0xF1;
@@ -173,18 +172,20 @@ class LiveActorAppearance final : public ActorAppearance {
   }
 
   void UploadPalettes(int state) override {
-    const int row = actor_.instance.slot + kActorClutRowBase;
-    UploadClut(std::span<const std::uint16_t>(actor_.base_palette)
-                   .subspan(kActorPaletteColors, Count()),
-               row, 0);
+    const ActorPaletteSource source{actor_.instance.slot,
+                                    ActorTexturePalette::kNormal};
+    (void)LoadLiveActorPalette(
+        source, 0,
+        std::span<const std::uint16_t>(actor_.base_palette)
+            .subspan(kActorPaletteColors, Count()));
     const Equipment equipment = EquipmentFor(actor_.instance.slot);
     for (std::size_t index = 0; index < equipment.size(); ++index) {
       VS::Actors::WeaponModel* weapon = equipment[index];
       if (weapon != nullptr) {
         weapon->owner_motion_state = StateBits(state);
-        UploadClut(EquipmentPalette(weapon->upload_palette, *weapon), row,
-                   kActorPaletteColors +
-                       kEquipmentClutStride * static_cast<int>(index));
+        (void)LoadLiveActorPalette(
+            source, kActorPaletteColors + kEquipmentClutStride * index,
+            EquipmentPalette(weapon->upload_palette, *weapon));
       }
     }
   }
@@ -299,7 +300,8 @@ void UpdateLiveActorPalettePulse(VS::Actors::ActorRecord& actor) {
       destination);
   actor.instance.palette_pulse.level = pulse.level;
   actor.instance.palette_pulse.flags = pulse.flags;
-  UploadClut(destination, actor.instance.slot + kPulseActorClutRowBase, 0);
+  (void)LoadLiveActorPalette(
+      {actor.instance.slot, ActorTexturePalette::kPulsed}, 0, destination);
 }
 
 // func_800AB788 (BATTLE.PRG 40564.c:1651) for a gimmick's 16-color palette.

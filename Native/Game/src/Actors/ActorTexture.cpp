@@ -96,6 +96,13 @@ std::expected<void, std::string> ActorTextureInstance::ReplacePatches(
   return texture_.ReplacePatches(patches);
 }
 
+std::expected<void, std::string> ActorTextureInstance::RefreshPalette(
+    ActorTexturePalette palette, const ActorPaletteView& source) {
+  const auto row = PaletteRow(palette);
+  if (!row) return std::unexpected(row.error());
+  return texture_.RefreshPalette(*row, source.colors, source.supplied);
+}
+
 void ActorTextureInstance::Restore() { texture_.Restore(); }
 
 std::expected<Render::NativeModelSurface, std::string> BindActorTextureSurface(

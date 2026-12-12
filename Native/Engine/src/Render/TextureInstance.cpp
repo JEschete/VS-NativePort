@@ -210,6 +210,30 @@ void TextureInstance::Restore() {
   RefreshUsedIndices();
 }
 
+std::expected<void, std::string> TextureInstance::RefreshPalette(
+    std::size_t row, std::span<const std::uint16_t> colors,
+    const IndexMask& supplied) {
+  if (row >= image_.palettes.size()) {
+    return std::unexpected("texture palette refresh names no row");
+  }
+  auto replacement = image_.palettes[row];
+  if (colors.size() < replacement.size()) {
+    return std::unexpected("texture palette refresh has incomplete colors");
+  }
+  auto bindings = supplied;
+  if (palette_bindings_.empty()) {
+    bindings.set();
+  } else {
+    bindings |= palette_bindings_[row];
+  }
+  for (std::size_t index = 0; index < replacement.size(); ++index) {
+    if (bindings.test(index)) replacement[index] = colors[index];
+  }
+  image_.palettes[row] = std::move(replacement);
+  if (!palette_bindings_.empty()) palette_bindings_[row] = bindings;
+  return {};
+}
+
 std::expected<void, std::string> NativeTextureMaterial::Validate() const {
   if (!texture) return std::unexpected("native material has no texture");
   const auto& image = texture->Image();

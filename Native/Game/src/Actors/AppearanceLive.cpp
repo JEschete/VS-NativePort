@@ -12,6 +12,7 @@
 
 #include "Actors/ActorRecord.hpp"
 #include "Actors/ActorTableLive.hpp"
+#include "Actors/ActorTexture.hpp"
 #include "Actors/Appearance.hpp"
 #include "Actors/AppearanceLiveState.hpp"
 #include "Actors/SequencePlaybackLive.hpp"
@@ -38,8 +39,6 @@ static_assert(std::size(VS::Actors::actorRecords) == kActorTableSize);
 static_assert(std::size(weaponModels) % kWeaponsPerActor == 0);
 static_assert(sizeof(VS::Render::ColorCode) == sizeof(Render::ColorCode));
 
-// The actor CLUT rows start at this row plus the actor's slot.
-constexpr unsigned kActorClutRowBase = 0x16;
 // Gimmick palettes are 16-color runs of this row, one per gimmick slot.
 constexpr unsigned kGimmickClutRow = 0x1F;
 constexpr unsigned kWeaponTableSize = std::size(weaponModels);
@@ -105,9 +104,9 @@ struct LivePulseModel {
 
   void ReloadBasePalettes() const {
     if (actor != nullptr) {
-      Render::LoadLiveClutColors(actor->base_palette,
-                                 actor->instance.slot + kActorClutRowBase, 0,
-                                 kActorPaletteColors);
+      (void)LoadLiveActorPalette(
+          {actor->instance.slot, ActorTexturePalette::kPulsed}, 0,
+          std::span(actor->base_palette).first(kActorPaletteColors));
     } else {
       Render::LoadLiveClutColors(gimmick->base_palette.data(), kGimmickClutRow,
                                  gimmick->slot * kSmallPaletteColors,

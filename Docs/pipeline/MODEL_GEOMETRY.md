@@ -163,17 +163,29 @@ The queue validates and retains the texture image before actor publication or
 uploads; the exact-record binding installs its instance after body palette setup.
 Resident reuse, borrowing and cloning share the immutable texture,
 not mutable pixels or colors. Texture-only reload stages a replacement before
-publication; cancellation keeps the old component. Record replacement, unload
+publication and retains that actor's supplied palette bindings before applying
+the new body's colors; cancellation keeps the old component. Record replacement, unload
 and resource reset retire the binding, while retained materials keep their
 image and definition owners without retaining compatibility texture leases.
 
 Initial native loading preserves slot 16's normal-palette relationship to slot 1's
 pulsed palette in either load order. It does not infer a pulsed binding for
-slot 16, or self-owned colors for slots 12-15, whose shared palette sources
-remain unbound. Complete appearance, equipment, scene palette transitions/locks and
-deferred texture updates remain [#207](https://github.com/JEschete/VS-NativePort/issues/207)
-integration work. Production actor drawing still uses the compatibility output;
-initial palette snapshots alone do not establish presentation fidelity.
+slot 16. Slots 12-15 inherit slot 1's normal/pulsed bindings, not their own
+body colors; absent sources stay unbound.
+
+Palette presentation refreshes live, exact-record texture bindings from emitted
+colors, including appearance/equipment writes, pulse updates/restarts and scene
+transitions. Accepted writes authorize only their supplied entries. Locked loads
+do not authorize entries, and an animated load does not publish until its packed
+block is emitted. Initialization can cancel pending output while retaining staged
+colors; those colors authorize bindings only when a later block emits them.
+Unbound padding stays unbound, and retired images do not receive later updates.
+Actor 9's normal/pulsed sources retain their scene-effect/gimmick sharing.
+
+The initial asset loader still reaches these sources through the existing
+compatibility palette adapter. Deferred texture updates and production native
+actor drawing remain [#207](https://github.com/JEschete/VS-NativePort/issues/207)
+integration work; palette bindings alone do not establish facial playback.
 
 `Render::AnimatedPalette` owns individual palette transition state without a
 scene row or upload destination. It shares the scene animator's load, transform,

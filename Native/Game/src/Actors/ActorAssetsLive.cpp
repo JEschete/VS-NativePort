@@ -984,7 +984,8 @@ bool StageActorTextureResource(const ActorAssetRequest& request) {
 
 std::expected<std::shared_ptr<Actors::ActorTextureInstance>, std::string>
 CreateActorTexture(const ActorAssetRecord& actor,
-                   std::shared_ptr<const ShpModelDocument> definition) {
+                   std::shared_ptr<const ShpModelDocument> definition,
+                   const Actors::ActorTextureInstance* retained = nullptr) {
   auto resource = ActorTextureResourceFor(std::move(definition));
   if (!resource) return std::unexpected(resource.error());
   const auto& source = (*resource)->definition->shp.texture;
@@ -995,11 +996,33 @@ CreateActorTexture(const ActorAssetRecord& actor,
   if (!created) return std::unexpected(created.error());
   auto instance =
       std::make_shared<Actors::ActorTextureInstance>(std::move(*created));
-  if (source->palette_words == 0 ||
-      (actor.slot >= Actors::kOwnActorPaletteSlots &&
-       actor.slot != kActorRecordSlots - 1)) {
+  if (retained != nullptr) {
+    for (const auto palette : {Actors::ActorTexturePalette::kNormal,
+                               Actors::ActorTexturePalette::kPulsed}) {
+      if (auto bound = instance->MergePalette(palette, *retained, palette);
+          !bound) {
+        return std::unexpected(bound.error());
+      }
+    }
+  }
+  if (actor.slot >= Actors::kOwnActorPaletteSlots &&
+      actor.slot != kActorRecordSlots - 1) {
+    const auto* peer = ActorAt(1);
+    const auto shared = peer != nullptr && peer->instance.slot == 1
+                            ? Actors::LiveActorTexture(*peer)
+                            : nullptr;
+    if (shared) {
+      for (const auto palette : {Actors::ActorTexturePalette::kNormal,
+                                 Actors::ActorTexturePalette::kPulsed}) {
+        if (auto bound = instance->MergePalette(palette, *shared, palette);
+            !bound) {
+          return std::unexpected(bound.error());
+        }
+      }
+    }
     return instance;
   }
+  if (source->palette_words == 0) return instance;
   const auto colors =
       std::span(actor.base_palette).first(source->palette_words);
   if (auto bound = instance->UpdatePalette(Actors::ActorTexturePalette::kNormal,
@@ -2031,7 +2054,7 @@ class LiveActorAssetHost final : public ActorAssetHost {
       }
       geometry = *std::move(replacement);
     }
-    auto instance = CreateActorTexture(record, texture);
+    auto instance = CreateActorTexture(record, texture, binding.texture.get());
     if (!instance) {
       Core::Errorf("actors.texture", "actor=%d texture reload refused: %s",
                    target, instance.error().c_str());
@@ -2854,6 +2877,7 @@ bool BindLiveActorSequenceResources(int slot,
 }
 
 void ResetLiveActorAssetResources() {
+  Actors::DiscardLiveActorPaletteUpdates();
   auto& resources = Resources();
   resources.epoch.reset();
   for (const auto& entry : resources.models) {
@@ -3092,6 +3116,33 @@ std::shared_ptr<ActorTextureInstance> LiveActorTexture(
                  Content::ActorAt(static_cast<int>(slot)) == &actor
              ? binding.texture
              : nullptr;
+}
+
+void RefreshLiveActorTexturePalettes() {
+  for (int slot = 0; slot < Content::kActorRecordSlots; ++slot) {
+    const auto* actor = Content::ActorAt(slot);
+    if (actor == nullptr || actor->instance.slot != slot) continue;
+    const auto texture = LiveActorTexture(*actor);
+    if (!texture) continue;
+    for (const auto palette :
+         {ActorTexturePalette::kNormal, ActorTexturePalette::kPulsed}) {
+      const bool secondary = slot == Content::kActorRecordSlots - 1;
+      if (secondary && palette == ActorTexturePalette::kPulsed) continue;
+      const ActorPaletteSource source{
+          static_cast<std::size_t>(slot) < kOwnActorPaletteSlots ? slot : 1,
+          secondary ? ActorTexturePalette::kPulsed : palette};
+      const auto view = LiveActorPalette(source);
+      if (!view) {
+        Core::Errorf("actors.texture", "actor=%d palette source refused: %s",
+                     slot, view.error().c_str());
+        continue;
+      }
+      if (auto updated = texture->RefreshPalette(palette, *view); !updated) {
+        Core::Errorf("actors.texture", "actor=%d palette refresh refused: %s",
+                     slot, updated.error().c_str());
+      }
+    }
+  }
 }
 
 bool BindLiveActorGeometry(

@@ -18,6 +18,26 @@ struct ActorRecord;
 
 enum class ActorTexturePalette : std::uint8_t { kNormal, kPulsed };
 
+struct ActorPaletteSource {
+  int actor_slot = 0;
+  ActorTexturePalette palette = ActorTexturePalette::kNormal;
+};
+
+// Emitted colors and new bindings not yet consumed by texture presentation.
+struct ActorPaletteView {
+  std::span<const std::uint16_t> colors;
+  Render::TextureInstance::IndexMask supplied{};
+};
+
+// Producer identities; shared/companion selectors are resolved by the binding.
+[[nodiscard]] std::expected<ActorPaletteView, std::string> LiveActorPalette(
+    ActorPaletteSource source);
+[[nodiscard]] bool LoadLiveActorPalette(ActorPaletteSource source,
+                                        std::size_t first,
+                                        std::span<const std::uint16_t> colors);
+void RefreshLiveActorTexturePalettes();
+void DiscardLiveActorPaletteUpdates();
+
 struct ActorTextureResource {
   // The resolved texture lender, which need not be the geometry's definition.
   std::shared_ptr<const Content::ShpModelDocument> definition;
@@ -47,6 +67,8 @@ class ActorTextureInstance {
   [[nodiscard]] std::expected<void, std::string> MergePalette(
       ActorTexturePalette palette, const ActorTextureInstance& source,
       ActorTexturePalette source_palette);
+  [[nodiscard]] std::expected<void, std::string> RefreshPalette(
+      ActorTexturePalette palette, const ActorPaletteView& source);
   [[nodiscard]] std::expected<void, std::string> ValidatePalette(
       ActorTexturePalette palette) const;
 
