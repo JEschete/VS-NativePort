@@ -28,7 +28,7 @@
 #include "Field/MinimapScene.hpp"
 #include "Field/MinimapSceneLive.hpp"
 #include "Field/RoomRenderingLive.hpp"
-#include "Input/ControllerLiveState.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
@@ -775,16 +775,19 @@ int UpdateMapMenuLive(MapScreenInstance& screen, bool owns_menu_state,
     }
     MapMenuState& state = screen.menu;
     LiveMapMenu host(state, screen, owns_menu_state, context);
-    const MapInput input{
-        .pressed = VS::Input::buttonsPressed,
-        .held = static_cast<std::uint32_t>(VS::Input::previousButtons),
-        .repeated = static_cast<std::uint32_t>(VS::Input::buttonRepeat),
-        .left_x = static_cast<std::uint8_t>(VS::Input::stickPosBuf.l_stick_x),
-        .left_y = static_cast<std::uint8_t>(VS::Input::stickPosBuf.l_stick_y),
-        .right_x = static_cast<std::uint8_t>(VS::Input::stickPosBuf.r_stick_x),
-        .right_y = static_cast<std::uint8_t>(VS::Input::stickPosBuf.r_stick_y),
-        .field_yaw = static_cast<std::uint16_t>(
-            VS::Render::FrameScratchpad().camera.angles.vy)};
+    const auto buttons = VS::Input::LiveButtons();
+    const auto sticks = VS::Input::LiveSticks();
+    // MapInput's left fields hold the legacy l fields: the physical right
+    // stick.
+    const MapInput input{.pressed = buttons.pressed,
+                         .held = buttons.previous,
+                         .repeated = buttons.repeat,
+                         .left_x = sticks.right.x,
+                         .left_y = sticks.right.y,
+                         .right_x = sticks.left.x,
+                         .right_y = sticks.left.y,
+                         .field_yaw = static_cast<std::uint16_t>(
+                             VS::Render::FrameScratchpad().camera.angles.vy)};
     std::array<DiscFileRange, kSceneCount> files{};
     for (std::size_t index = 0; index < files.size(); ++index) {
       files[index] = {kSceneArmFiles[index].lba, kSceneArmFiles[index].size};

@@ -8,7 +8,7 @@
 #include <string_view>
 
 #include "Core/Log.hpp"
-#include "Input/ControllerLiveState.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Items/ItemRecordsLive.hpp"
 #include "Menu/Framework/EquipmentDetailsLive.hpp"
 #include "Menu/Framework/EquipmentDetailsLiveState.hpp"
@@ -123,7 +123,7 @@ int NavigateLiveDetailElements(unsigned int selected, int flags) {
   const auto result = NavigateDetailElements(
       {.selected = selected,
        .flags = static_cast<std::uint32_t>(flags),
-       .repeat = static_cast<std::uint32_t>(VS::Input::buttonRepeat),
+       .repeat = VS::Input::LiveButtons().repeat,
        .stat_page = VS::Menu::Framework::SessionEquipmentDetails().page,
        .links = links});
   if (!result) {

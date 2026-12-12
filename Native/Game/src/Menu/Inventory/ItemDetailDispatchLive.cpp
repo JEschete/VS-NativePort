@@ -10,7 +10,7 @@
 #include "Battle/Actor.hpp"
 #include "Core/Diagnostics.hpp"
 #include "Core/Math/ScalarMath.hpp"
-#include "Input/ControllerLiveState.hpp"
+#include "Input/Actions.hpp"
 #include "Input/Pad.hpp"
 #include "Items/InventoryLive.hpp"
 #include "Items/ItemRecordsLive.hpp"

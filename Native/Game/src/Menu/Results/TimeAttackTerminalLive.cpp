@@ -13,7 +13,7 @@
 #include "Audio/SfxLive.hpp"
 #include "Battle/StatusEffects.hpp"
 #include "Core/Diagnostics.hpp"
-#include "Input/ControllerLiveState.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Results/CubePuzzleLifecycleLive.hpp"
@@ -438,7 +438,7 @@ int LiveUpdateTimeAttackResultsFor(ResultsScreen& screen) {
   if (state.phase <= kResultsClosingPhase && !ValidCourse()) return 0;
   LiveScreen host(state, TimeAttackAsset::kResults, screen);
   const auto step = UpdateTimeAttackResults(
-      state, (VS::Input::buttonsPressed & kConfirmMask) != 0, host);
+      state, (VS::Input::LiveButtons().pressed & kConfirmMask) != 0, host);
   StoreState(state, screen.record);
   return Return(step);
 }
@@ -450,7 +450,7 @@ int LiveUpdateTimeAttackStartFor(ResultsScreen& screen) {
   if (state.phase < kResultsClosingPhase && !ValidCourse()) return 0;
   LiveScreen host(state, TimeAttackAsset::kStart, screen);
   const auto step = UpdateTimeAttackStart(
-      state, (VS::Input::buttonsPressed & kConfirmMask) != 0, host);
+      state, (VS::Input::LiveButtons().pressed & kConfirmMask) != 0, host);
   StoreState(state, screen.record);
   return Return(step);
 }

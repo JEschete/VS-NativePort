@@ -18,7 +18,7 @@
 #include "Core/RandomLive.hpp"
 #include "Field/LocationCatalogLive.hpp"
 #include "Input/Actions.hpp"
-#include "Input/ControllerLiveState.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Results/GameClearLifecycle.hpp"
@@ -389,7 +389,8 @@ int LiveUpdateGameClearFor(ResultsScreen& screen) {
     Refuse("award without a valid reel and character stats");
     return 0;
   }
-  const bool confirm = (VS::Input::buttonsPressed & VS::Input::Circle) != 0;
+  const bool confirm =
+      (VS::Input::LiveButtons().pressed & VS::Input::Circle) != 0;
   LiveScreen host(game, screen.resources.game_clear);
   const auto step = UpdateGameClear(game.screen, kBuffReels, confirm, host);
   StoreState(game, screen.record);

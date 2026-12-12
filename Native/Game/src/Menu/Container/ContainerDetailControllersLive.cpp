@@ -12,7 +12,7 @@
 
 #include "Battle/Actor.hpp"
 #include "Core/Diagnostics.hpp"
-#include "Input/ControllerLiveState.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Input/Pad.hpp"
 #include "Items/ItemRecordsLive.hpp"
 #include "Menu/Container/ContainerDetailControllers.hpp"
@@ -215,7 +215,9 @@ class LiveControllerWorld final : public ControllerWorld {
     RequireRows();
     return Framework::AreMenuRowsIdle(framework_) ? 1 : 0;
   }
-  std::uint32_t PressedButtons() override { return VS::Input::buttonsPressed; }
+  std::uint32_t PressedButtons() override {
+    return VS::Input::LiveButtons().pressed;
+  }
   void BeginTransition(DetailRow row) override {
     BeginOwnedDetailsTransition(framework_, row.index);
   }

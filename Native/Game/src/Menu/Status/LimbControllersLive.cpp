@@ -17,7 +17,7 @@
 #include "Battle/TargetingState.hpp"
 #include "Content/StringTables.hpp"
 #include "Core/Diagnostics.hpp"
-#include "Input/ControllerLiveState.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Menu/Framework/EquipmentDetailsLive.hpp"
 #include "Menu/Framework/EquipmentDetailsLiveState.hpp"
 #include "Menu/Framework/Framework.hpp"
@@ -315,16 +315,18 @@ class LiveSelection final : public SelectedLimbHost {
 
 [[nodiscard]] StatusEffectNavigationFrame NavigationFrame() {
   const StatusScreenState& screen = StatusScreen();
+  const auto buttons = VS::Input::LiveButtons();
+  const auto stick = VS::Input::LiveSticks().left;
   return {.selected_element = screen.selected_element,
           .cursor_color =
               VS::Menu::Framework::SessionState().main_menu.cursor_color,
           .yaw = screen.screen_x_pos,
           .pitch = screen.screen_y_pos,
-          .pressed = VS::Input::buttonsPressed,
-          .held = static_cast<std::uint32_t>(VS::Input::buttonsState),
-          .repeat = static_cast<std::uint32_t>(VS::Input::buttonRepeat),
-          .stick_x = VS::Input::stickPosBuf.r_stick_x,
-          .stick_y = VS::Input::stickPosBuf.r_stick_y};
+          .pressed = buttons.pressed,
+          .held = buttons.held,
+          .repeat = buttons.repeat,
+          .stick_x = stick.x,
+          .stick_y = stick.y};
 }
 void StoreNavigationFrame(const StatusEffectNavigationFrame& frame) {
   StatusScreenState& screen = StatusScreen();

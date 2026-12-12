@@ -23,7 +23,7 @@
 #include "Field/MinimapScene.hpp"
 #include "Field/MinimapSceneLive.hpp"
 #include "Input/Actions.hpp"
-#include "Input/ControllerLiveState.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/Results/CubePuzzleLifecycle.hpp"
 #include "Menu/Results/CubePuzzleText.hpp"
@@ -283,7 +283,7 @@ void StoreRating(CubePuzzleRating rating, ResultsScreenState& record) {
 }
 
 [[nodiscard]] bool LiveConfirmPressed() {
-  return (VS::Input::buttonsPressed & VS::Input::Circle) != 0;
+  return (VS::Input::LiveButtons().pressed & VS::Input::Circle) != 0;
 }
 
 [[nodiscard]] int Finished(CubePuzzleLoad load) {

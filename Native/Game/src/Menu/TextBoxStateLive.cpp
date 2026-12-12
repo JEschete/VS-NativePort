@@ -12,7 +12,7 @@
 
 #include "Actors/TextureAnimationLive.hpp"
 #include "Core/Diagnostics.hpp"
-#include "Input/ControllerLiveState.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Menu/Sounds.hpp"
 #include "Menu/TextBox.hpp"
 #include "State/StateFlags.hpp"
@@ -163,7 +163,7 @@ int SelectLiveTextBoxChoice(std::uint8_t box_mask) {
   LiveTextBoxes boxes = ReadLiveTextBoxes();
   TextBoxSelector selector = ReadLiveTextBoxSelector();
   const TextBoxSelectionInput input{
-      .pressed = static_cast<std::uint32_t>(VS::Input::buttonsPressed),
+      .pressed = VS::Input::LiveButtons().pressed,
       .default_choice = static_cast<std::uint8_t>(
           VS::State::stateFlags.text_box_default_choice),
   };

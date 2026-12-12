@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <span>
 
-#include "Input/ControllerLiveState.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Menu/Framework/EquipmentDetails.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
@@ -22,7 +22,9 @@ class LiveDetailWorld : public World {
     require_rows_();
     return Framework::AreMenuRowsIdle(framework_) ? 1 : 0;
   }
-  std::uint32_t PressedButtons() override { return VS::Input::buttonsPressed; }
+  std::uint32_t PressedButtons() override {
+    return VS::Input::LiveButtons().pressed;
+  }
   void BeginTransition(DetailRowId row) override {
     BeginOwnedDetailsTransition(framework_, row.index);
   }

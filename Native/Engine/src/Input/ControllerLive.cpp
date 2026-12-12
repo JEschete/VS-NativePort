@@ -342,6 +342,23 @@ ActionState LiveActions() noexcept {
       .pressed = ActionSet::FromPadWord(buttonsPressed)};
 }
 
+ButtonState LiveButtons() noexcept {
+  ButtonState buttons = LoadButtons();
+  buttons.held = static_cast<std::uint32_t>(buttonsState);
+  buttons.pressed = buttonsPressed;
+  buttons.released = static_cast<std::uint32_t>(releasedButtons);
+  buttons.repeat = static_cast<std::uint32_t>(buttonRepeat);
+  return buttons;
+}
+
+StickPositions LiveSticks() noexcept {
+  // The legacy r fields are the physical left stick (ControllerLiveState.hpp).
+  return {.left = {.x = static_cast<std::uint8_t>(stickPosBuf.r_stick_x),
+                   .y = static_cast<std::uint8_t>(stickPosBuf.r_stick_y)},
+          .right = {.x = static_cast<std::uint8_t>(stickPosBuf.l_stick_x),
+                    .y = static_cast<std::uint8_t>(stickPosBuf.l_stick_y)}};
+}
+
 DeviceSettings LiveDeviceSettings() {
   const DecodedDeviceSettings decoded =
       DecodeDeviceSettings(VS::Input::settings);

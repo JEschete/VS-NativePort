@@ -13,7 +13,7 @@
 #include "Battle/TargetingState.hpp"
 #include "Core/Diagnostics.hpp"
 #include "Input/Buttons.hpp"
-#include "Input/ControllerLiveState.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Input/Pad.hpp"
 #include "Menu/Framework/TextBoxes.hpp"
 #include "Menu/TextBox.hpp"
@@ -113,7 +113,7 @@ void DrawLiveProgressiveTextBoxText(TextBoxState* box) {
   Render::TextBoxText view = ViewOf(*box);
   const Render::TextBoxInput input{
       .confirm_pressed =
-          VS::Input::LowButtonByte(VS::Input::buttonsPressed) != 0,
+          VS::Input::LowButtonByte(VS::Input::LiveButtons().pressed) != 0,
       .tick_speed = VS::State::tickSpeed};
   const std::optional<Render::ProgressiveTextResult> drawn =
       Render::DrawLiveProgressiveText(
@@ -163,7 +163,8 @@ void BlendLiveTextBoxIntoFramebuffer(TextBoxState* box, int glyph_alpha) {
   }
   Render::TextBoxText view = ViewOf(*box);
   Render::BlendLiveTextIntoFramebuffer(
-      view, glyph_alpha, (VS::Input::buttonsPressed & VS::Input::Circle) != 0);
+      view, glyph_alpha,
+      (VS::Input::LiveButtons().pressed & VS::Input::Circle) != 0);
   box->speed = view.speed;
 }
 }  // namespace VS::Menu

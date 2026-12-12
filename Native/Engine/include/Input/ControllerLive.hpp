@@ -32,6 +32,11 @@ void ResetLivePadLinks();
 
 // Player 1's actions from the last controller update (UpdateLiveControllers).
 [[nodiscard]] ActionState LiveActions() noexcept;
+// Both players' buttons from the last controller update, in the pad word's
+// layout: held, previous, pressed, released, auto-repeat and held ticks.
+[[nodiscard]] ButtonState LiveButtons() noexcept;
+// Both sticks from the last controller update, named by physical side.
+[[nodiscard]] StickPositions LiveSticks() noexcept;
 
 // The sound output and vibration in the settings record. A byte other than 0
 // or 1 is read as the devices applied it (Settings.hpp) and reported once.

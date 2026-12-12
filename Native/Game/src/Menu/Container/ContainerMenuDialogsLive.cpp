@@ -12,7 +12,7 @@
 #include "Audio/SfxLive.hpp"
 #include "Core/Diagnostics.hpp"
 #include "Core/Math/ScalarMath.hpp"
-#include "Input/ControllerLiveState.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Items/ContainerIndexingLive.hpp"
 #include "Menu/Container/ContainerDetailHelpersLive.hpp"
 #include "Menu/Container/ContainerMenuDialogs.hpp"
@@ -187,8 +187,12 @@ class LiveMenuDialogWorld final : public MenuDialogWorld,
                ? Framework::SetMenuItemText(*framework_, placement, text)
                : Framework::SetLiveMenuItemText(placement, text);
   }
-  std::uint32_t PressedButtons() override { return VS::Input::buttonsPressed; }
-  std::uint32_t RepeatedButtons() override { return VS::Input::buttonRepeat; }
+  std::uint32_t PressedButtons() override {
+    return VS::Input::LiveButtons().pressed;
+  }
+  std::uint32_t RepeatedButtons() override {
+    return VS::Input::LiveButtons().repeat;
+  }
   void SetQuantityFont() override {
     Render::SetLiveMenuFontStyle(kQuantityFont);
   }
