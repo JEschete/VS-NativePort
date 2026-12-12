@@ -403,6 +403,12 @@ Result<void> ValidateMotionDocument(const Json& node,
     auto read = Content::ActorAnimationOf(node, where);
     if (!read) return std::unexpected(read.error());
   } else if (schema == Content::kAnimationSetSchema) {
+    if (Content::JsonWholeNumber(node.at("schema_version")) ==
+        std::int64_t{Content::kAnimationSetSchemaVersion}) {
+      auto read = Content::AnimationSetOf(node, where);
+      if (!read) return std::unexpected(read.error());
+      return {};
+    }
     auto form = SetValidationForm(node, where);
     if (!form) return std::unexpected(form.error());
     auto read = Content::AnimationSetUpgradeSourceOf(*form, where);
@@ -544,7 +550,7 @@ Result<bool> UpgradeTextureBindings(const fs::path& root, Json& json,
     if (!current) return std::unexpected(current.error());
     return false;
   }
-  if (*version == kTextureRegionSetVersion) {
+  if (*version > kNamedMotionSetVersion) {
     auto current = Content::AnimationSetUpgradeSourceOf(json, where);
     if (!current) return std::unexpected(current.error());
     return false;
@@ -722,10 +728,10 @@ std::expected<AnimationAuthoringReport, std::string> UpgradeAnimationAuthoring(
   if (!textures) return std::unexpected(textures.error());
   report.documents += textures->documents;
   report.written += textures->written;
-  auto skeletons = UpgradeAnimationSetSkeletons(root);
-  if (!skeletons) return std::unexpected(skeletons.error());
-  report.documents += skeletons->documents;
-  report.written += skeletons->written;
+  auto bindings = UpgradeAnimationSetBindings(root);
+  if (!bindings) return std::unexpected(bindings.error());
+  report.documents += bindings->documents;
+  report.written += bindings->written;
   return report;
 }
 

@@ -3263,35 +3263,33 @@ int FinishBankEffectTexture(ActorAssetHost& host, ActorAssetLoadState& state,
   return kAssetDone;
 }
 
+// A native set binds the entry that lists the actor's model; no kind table
+// or entry order takes part.
 bool BindNativeSharedSequence(const AnimationSetDocument& definition,
                               const SharedSequenceBank& bank,
-                              std::size_t bank_index, int by_kind,
-                              ActorAssetRecord& actor) {
+                              std::size_t bank_index, ActorAssetRecord& actor) {
   std::shared_ptr<const SeqBank> animation;
-  for (const auto& entry : definition.file.entries) {
-    if (entry.selector != actor.model_id && entry.selector != by_kind) {
-      continue;
-    }
-    if (entry.animation.bones != actor.bone_count) {
+  if (const EsqEntry* entry = FindAnimationSetEntry(definition, actor.model_id);
+      entry != nullptr) {
+    if (entry->animation.bones != actor.bone_count) {
       Core::LogError(
           "content",
-          "shared set {} selector {} has {} bones, actor {} requires {}",
-          definition.source, entry.selector, entry.animation.bones,
+          "shared set {} entry {} has {} bones, actor model {} requires {}",
+          definition.source, entry->selector, entry->animation.bones,
           actor.model_id, actor.bone_count);
       return false;
     }
-    const auto skeleton = definition.skeletons.find(entry.selector);
+    const auto skeleton = definition.skeletons.find(entry->selector);
     if (!actor.native_model || skeleton == definition.skeletons.end() ||
         skeleton->second !=
             AnimationSkeletonOf(actor.native_model->shp.bones)) {
       Core::LogError("content",
-                     "shared set {} selector {} actor {} skeleton mismatch",
-                     definition.source, entry.selector, actor.model_id);
+                     "shared set {} entry {} actor model {} skeleton mismatch",
+                     definition.source, entry->selector, actor.model_id);
       return false;
     }
     animation = std::shared_ptr<const SeqBank>(bank.native_definition,
-                                               &entry.animation.bank);
-    break;
+                                               &entry->animation.bank);
   }
   std::shared_ptr<const AnimationSetTextureSource> texture;
   if (bank.native_textures) {
@@ -3445,14 +3443,14 @@ bool BindSharedActorSequence(const SharedSequenceBank& bank, int bank_index,
     return false;
   }
   const auto index = static_cast<std::size_t>(bank_index);
+  if (bank.native_definition) {
+    return BindNativeSharedSequence(*bank.native_definition, bank, index,
+                                    actor);
+  }
   const int model = actor.model_id;
   const int by_kind = model < static_cast<int>(ids_by_kind.size())
                           ? int{ids_by_kind[static_cast<std::size_t>(model)]}
                           : -1;
-  if (bank.native_definition) {
-    return BindNativeSharedSequence(*bank.native_definition, bank, index,
-                                    by_kind, actor);
-  }
   actor.native_shared_sequences[index].reset();
   actor.native_shared_textures[index].reset();
   for (std::size_t i = 0; i < bank.animation_ids.size(); ++i) {

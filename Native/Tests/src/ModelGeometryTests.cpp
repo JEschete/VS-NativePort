@@ -1708,6 +1708,7 @@ TEST_CASE("Later native actors must match the published shared hierarchy",
   set->file.entries = {{.selector = 9,
                         .texture_row = std::nullopt,
                         .animation = {.bones = 3, .bank = {}}}};
+  set->actor_models[9] = {{.model_id = "model.nine", .legacy_model_id = 9}};
   set->skeletons[9] = VS::Content::AnimationSkeletonOf(model->shp.bones);
   REQUIRE(VS::Content::QueueLiveActorAsset(
               {.kind = static_cast<std::uint8_t>(
@@ -2484,6 +2485,7 @@ TEST_CASE(
        .texture_row = std::nullopt,
        .animation = {.bones = world.actors[0].instance.bone_count,
                      .bank = {}}}};
+  set->actor_models[9] = {{.model_id = model->id, .legacy_model_id = 9}};
   set->texture_bindings[9] = {.model_id = model->id, .origin_y = 1};
   set->skeletons[9] = VS::Content::AnimationSkeletonOf(model->shp.bones);
   auto texture = std::make_shared<VS::Content::ActorTextureDefinition>();

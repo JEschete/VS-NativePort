@@ -823,7 +823,8 @@ bool CopyWeaponSequence(ActorAssetHost& host, AssetAddress destination,
 int ParseActorSequence(ActorAssetHost& host, ActorAssetLoadState& state,
                        ActorAssetRequest& request);
 // Points the actor at its animation in `bank` (func_8009CAEC); false when
-// the bank index is outside the banks.
+// the bank index is outside the banks. A native set binds the entry that
+// lists the actor's model; only a packed bank searches `ids_by_kind`.
 bool BindSharedActorSequence(const SharedSequenceBank& bank, int bank_index,
                              std::span<const std::uint8_t> ids_by_kind,
                              ActorAssetRecord& actor);

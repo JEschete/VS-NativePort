@@ -1789,6 +1789,21 @@ void CheckSetOutput(const ModelRoot& root) {
   }
   CHECK(dependencies == std::vector<std::string>{"BATTLE/BATTLE.PRG",
                                                  "OBJ/4F.SHP", "OBJ/50.SHP"});
+  // The converter records the kind table's binding as explicit actor models.
+  const auto json = VS::test_support::Required(content::ParseJsonText(
+      ReadModel(root.Root() / content::kAnimationSetDirectory / kSetFile),
+      kSetFile));
+  using content::JsonDocument;
+  CHECK(json["entries"][0]["actor_models"] ==
+        JsonDocument::array({{{"model", "model.obj.50"},
+                              {"legacy_model_id", kSampleBorrower},
+                              {"texture_region", nullptr}}}));
+  CHECK(
+      json["entries"][1]["actor_models"] ==
+      JsonDocument::array({{{"model", "model.obj.4f"},
+                            {"legacy_model_id", kSampleLender},
+                            {"texture_region",
+                             {{"model", "model.obj.4f"}, {"origin_y", 0}}}}}));
 }
 
 // Applies `edit` to the set's converted JSON file.
@@ -1820,11 +1835,11 @@ void CheckEditedSetLoads(const ModelRoot& root) {
 // matches are refused.
 void CheckRefusedSetLoads(const ModelRoot& root) {
   EditSet(root, [](content::JsonDocument& json) {
-    json.at("entries").front().at("selector") = kSampleLender;
+    json.at("entries").front().at("source_selector") = kSampleLender;
   });
   CHECK(ErrorOf(LoadSet(root.Root(), root.Read(0))).contains("repeats"));
   EditSet(root, [](content::JsonDocument& json) {
-    json.at("entries").front().at("selector") = kBorrowerKind;
+    json.at("entries").front().at("source_selector") = kBorrowerKind;
     json.at("source_sha256") = std::string(64, 'a');
   });
   CHECK(ErrorOf(LoadSet(root.Root(), root.Read(0))) ==
@@ -1913,7 +1928,10 @@ TEST_CASE("Typed shared sets do not need a legacy-sized entry table",
     for (std::size_t index = json["entries"].size(); index < kNativeEntries;
          ++index) {
       auto added = entry;
-      added["selector"] = 0x100 + index;
+      added["source_selector"] = 0x100 + index;
+      added["actor_models"] = {{{"model", std::format("model.test.{}", index)},
+                                {"legacy_model_id", 0x100 + index},
+                                {"texture_region", nullptr}}};
       json["entries"].push_back(std::move(added));
     }
   });
@@ -1952,7 +1970,7 @@ TEST_CASE("Typed shared-set loads refuse bad identities and authored banks",
   }
   SECTION("ambiguous selector") {
     EditSet(root, [](content::JsonDocument& json) {
-      json["entries"].back()["selector"] = kBorrowerKind;
+      json["entries"].back()["source_selector"] = kBorrowerKind;
     });
     error = "repeats";
   }

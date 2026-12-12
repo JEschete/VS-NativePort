@@ -1386,22 +1386,44 @@ content::AnimationSetDocument SampleSetDocument() {
           .file = SampleSet(),
           .texture_bindings = {{kSetModel, {.model_id = "model.obj.3a"}}},
           .skeletons = {{kSetKind, {std::nullopt, 0}},
-                        {kSetModel, {std::nullopt, 0}}}};
+                        {kSetModel, {std::nullopt, 0}}},
+          // The kind table sends model 0 to the kind-129 entry.
+          .actor_models = {
+              {kSetKind, {{.model_id = "model.obj.00", .legacy_model_id = 0}}},
+              {kSetModel,
+               {{.model_id = "model.obj.3a", .legacy_model_id = kSetModel}}}}};
 }
 
+// `document` as an older version writes it: before version 7 an entry has a
+// selector and the texture region of the model it names; before version 6,
+// no skeleton; before version 5, a texture row and no texture region.
 content::JsonDocument LegacySetJson(
     const content::AnimationSetDocument& document, std::uint32_t version) {
   auto json = content::AnimationSetJson(document);
   json["schema_version"] = version;
   for (auto& entry : json["entries"]) {
-    entry.erase("skeleton");
-    if (version >= 5) continue;
+    auto texture = content::JsonDocument(nullptr);
+    for (const auto& model : entry["actor_models"]) {
+      if (model["legacy_model_id"] == entry["source_selector"]) {
+        texture = model["texture_region"];
+      }
+    }
     auto legacy = content::JsonDocument::object();
     for (auto member = entry.begin(); member != entry.end(); ++member) {
-      if (member.key() == "texture_region") continue;
-      legacy[member.key() == "source_texture_row" ? "texture_row"
-                                                  : member.key()] =
-          member.value();
+      const std::string& key = member.key();
+      if (key == "actor_models" || (key == "skeleton" && version < 6)) {
+        continue;
+      }
+      if (key == "source_selector") {
+        legacy["selector"] = member.value();
+      } else if (key == "source_texture_row" && version < 5) {
+        legacy["texture_row"] = member.value();
+      } else {
+        legacy[key] = member.value();
+      }
+      if (key == "source_texture_row" && version >= 5) {
+        legacy["texture_region"] = texture;
+      }
     }
     entry = std::move(legacy);
   }
@@ -1568,6 +1590,36 @@ TEST_CASE("The animation-set form writes and reads the sample set",
   CHECK(*read == document);
 }
 
+TEST_CASE("Version-6 sets upgrade to explicit actor models and keep labels",
+          "[content-models][esq][shared-skeleton]") {
+  const auto source = AliasSetSource();
+  auto document = SampleSetDocument();
+  document.source_sha256 = VS::Extract::HashOf(source);
+  document.texture_bindings[kSetModel] = {.model_id = "model.authored",
+                                          .origin_y = 3};
+  auto json = LegacySetJson(document, 6);
+  json["entries"][0]["display_name"] = "Shared body";
+  json["display_name"] = "Authored set";
+  const VS::test_support::ModelRoot root({source, SetEventProgram(),
+                                          SetSkeletonSource("OBJ/00.SHP"),
+                                          SetSkeletonSource("OBJ/3A.SHP")});
+  WritePreviousAliasSet(root.Root(), json, 6);
+  const auto report = VS::test_support::Required(
+      VS::Extract::UpgradeAnimationAuthoring(root.Root()));
+  CHECK(report.documents == 1);
+  auto expected = content::AnimationSetJson(document);
+  expected["entries"][0]["display_name"] = "Shared body";
+  expected["display_name"] = "Authored set";
+  const auto path = root.Root() / kAliasSetFile;
+  CHECK(VS::test_support::Required(content::ParseJsonText(
+            ReadModel(path), kAliasSetFile)) == expected);
+  const auto first = ReadModel(path);
+  CHECK(VS::test_support::Required(
+            VS::Extract::UpgradeAnimationAuthoring(root.Root()))
+            .written == 0);
+  CHECK(ReadModel(path) == first);
+}
+
 TEST_CASE("Shared texture upgrades preserve authored offsets and current IDs",
           "[content-models][esq][native-set-textures]") {
   const auto source = AliasSetSource();
@@ -1675,7 +1727,7 @@ TEST_CASE("Shared skeleton upgrades refuse unverified bindings atomically",
   std::string_view error;
   SECTION("changed model dependency") {
     model.bytes.back() ^= std::byte{1};
-    error = "changed or missing skeleton dependency OBJ/00.SHP";
+    error = "changed or missing binding dependency OBJ/00.SHP";
   }
   SECTION("unresolved authored selector") {
     json["entries"][0]["selector"] = 999;
@@ -1683,7 +1735,7 @@ TEST_CASE("Shared skeleton upgrades refuse unverified bindings atomically",
   }
   SECTION("unverified original source") {
     json["source_sha256"] = std::string(64, 'b');
-    error = "shared skeleton source is not verified";
+    error = "shared binding source is not verified";
   }
   SECTION("conflicting new field") {
     json["entries"][0]["skeleton"] = {{"parent_joints", {nullptr, 0}}};
@@ -1728,17 +1780,37 @@ TEST_CASE("Shared skeleton contracts reject missing and malformed hierarchies",
   CheckContains(ErrorOf(content::AnimationSetOf(json, "set")), error);
 }
 
-TEST_CASE("Native texture binding maps cannot silently drop invalid entries",
+TEST_CASE("Native set bindings cannot drop, repeat or orphan actor models",
           "[content-models][esq][native-set-textures]") {
   auto document = SampleSetDocument();
   std::string error;
-  SECTION("orphan selector") {
+  SECTION("texture for an unlisted model") {
     document.texture_bindings[600] = {.model_id = "model.authored"};
-    error = "texture binding selector 600 has no entry";
+    error = "texture binding for legacy model 600 has no actor model";
   }
-  SECTION("empty model ID") {
+  SECTION("empty texture model ID") {
     document.texture_bindings[kSetModel].model_id.clear();
-    error = "texture binding selector 58 has an empty model ID";
+    error = "texture binding for legacy model 58 has an empty model ID";
+  }
+  SECTION("entry without actor models") {
+    document.actor_models.erase(kSetKind);
+    error = "entries[0].actor_models must list at least one actor model";
+  }
+  SECTION("legacy identity bound by two entries") {
+    document.actor_models[kSetKind].push_back(
+        {.model_id = "model.obj.3b", .legacy_model_id = kSetModel});
+    error =
+        "entries[1].actor_models[0] binds legacy model 58, which entries[0] "
+        "already binds";
+  }
+  SECTION("model bound by two entries") {
+    document.actor_models[kSetKind].front().model_id = "model.obj.3a";
+    error = "entries[1].actor_models[0] binds model.obj.3a, which entries[0]";
+  }
+  SECTION("actor models without an entry") {
+    document.actor_models[600] = {
+        {.model_id = "model.orphan", .legacy_model_id = 600}};
+    error = "actor models for selector 600 have no entry";
   }
   CheckContains(ErrorOf(content::ValidateAnimationSetDefinition(document)),
                 error);
@@ -1827,28 +1899,41 @@ TEST_CASE("The animation-set reader names the member at fault",
   };
   const std::vector<Edit> edits{
       {"/schema", "vs.actor-animation",
-       "s is vs.actor-animation version 6; this build reads "
-       "vs.animation-set version 6"},
-      {"/schema_version", 7, "s is vs.animation-set version 7; this build"},
+       "s is vs.actor-animation version 7; this build reads "
+       "vs.animation-set version 7"},
+      {"/schema_version", 8, "s is vs.animation-set version 8; this build"},
       {"/source_sha256", "ABC", "s.source_sha256 must be a lowercase SHA-256"},
       {"/extra", 1, "s has an unknown member"},
       {"/entries", "x", "s.entries must be an array"},
-      {"/entries/0/selector", 65535,
-       "s.entries[0].selector must be a whole number from 0 to 65534"},
+      {"/entries/0/source_selector", 65535,
+       "s.entries[0].source_selector must be a whole number from 0 to 65534"},
       {"/entries/0/source_texture_row", 255,
        "s.entries[0].source_texture_row must be null or a whole number from 0 "
        "to "
        "254"},
       {"/entries/1/source_texture_row", "1",
        "s.entries[1].source_texture_row must be null or a whole number"},
-      {"/entries/1/texture_region/model", "",
-       "s.entries[1].texture_region.model must not be empty"},
-      {"/entries/1/texture_region/origin_y", -1,
-       "s.entries[1].texture_region.origin_y"},
-      {"/entries/1/texture_region/origin_y", std::uint64_t{1} << 32,
-       "s.entries[1].texture_region.origin_y"},
-      {"/entries/1/selector", kSetKind,
-       "s.entries[1].selector 129 repeats s.entries[0]'s"},
+      {"/entries/1/actor_models/0/texture_region/model", "",
+       "s.entries[1].actor_models[0].texture_region.model must not be empty"},
+      {"/entries/1/actor_models/0/texture_region/origin_y", -1,
+       "s.entries[1].actor_models[0].texture_region.origin_y"},
+      {"/entries/1/actor_models/0/texture_region/origin_y",
+       std::uint64_t{1} << 32,
+       "s.entries[1].actor_models[0].texture_region.origin_y"},
+      {"/entries/1/source_selector", kSetKind,
+       "s.entries[1].source_selector 129 repeats s.entries[0]'s"},
+      {"/entries/0/actor_models", JsonDocument::array(),
+       "s.entries[0].actor_models must be an array of at least one model"},
+      {"/entries/0/actor_models/0/model", "Not An ID",
+       "s.entries[0].actor_models[0].model must be a content ID"},
+      {"/entries/0/actor_models/0/legacy_model_id", 65536,
+       "s.entries[0].actor_models[0].legacy_model_id"},
+      {"/entries/1/actor_models/0/legacy_model_id", 0,
+       "s: entries[1].actor_models[0] binds legacy model 0, which entries[0] "
+       "already binds"},
+      {"/entries/0/actor_models/0/extra", 1,
+       "s.entries[0].actor_models[0] has an unknown member"},
+      {"/entries/0/selector", kSetKind, "s.entries[0] has an unknown member"},
       {"/entries/0/extra", 1, "s.entries[0] has an unknown member"},
       {"/entries/1/bones", 0,
        "s.entries[1].bones must be a whole number from 1 to 41"},
@@ -1901,6 +1986,9 @@ void CheckSetRebuilds(const Bytes& bytes, const Lengths& lengths,
     content::AnimationSkeleton skeleton(entry.animation.bones, 0);
     skeleton.front() = std::nullopt;
     document.skeletons.emplace(entry.selector, std::move(skeleton));
+    document.actor_models[entry.selector] = {
+        {.model_id = std::format("model.test.{:x}", entry.selector),
+         .legacy_model_id = entry.selector}};
   }
   CHECK(content::AnimationSetOf(Reparsed(content::AnimationSetJson(document)),
                                 "set") == document);

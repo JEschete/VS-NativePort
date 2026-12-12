@@ -2,6 +2,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <format>
 #include <memory>
 #include <optional>
 #include <span>
@@ -224,6 +225,9 @@ std::shared_ptr<const VS::Content::AnimationSetDocument> LiveNativeSharedSet(
   for (const auto& entry : definition->file.entries) {
     definition->skeletons.emplace(entry.selector,
                                   VS::Content::AnimationSkeleton{std::nullopt});
+    definition->actor_models[entry.selector] = {
+        {.model_id = std::format("model.test.{:x}", entry.selector),
+         .legacy_model_id = entry.selector}};
   }
   return definition;
 }
@@ -376,6 +380,7 @@ struct LiveSharedEffectWorld {
   ~LiveSharedEffectWorld() { VS::Content::ClearLiveActorAssetQueue(); }
 
   void Stage() {
+    world.UseNativeBody();
     VS::Actors::sharedSequenceBankTexturePages[0] = 0;
     VS::Render::LiveTexturePages()[25] = {};
     REQUIRE(VS::Content::QueueLiveActorAsset(

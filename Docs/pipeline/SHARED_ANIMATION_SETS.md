@@ -5,19 +5,21 @@ Implementation: [#206](https://github.com/JEschete/VS-NativePort/issues/206).
 
 ## Imported representation
 
-Converter `esq-json` version 6 writes each `OBJ\E*.ESQ` as
+Converter `esq-json` version 7 writes each `OBJ\E*.ESQ` as
 `models\animation-sets\<ESQ>.json`, registered as `animation-set.obj.<stem>`,
-in schema `vs.animation-set` version 6
+in schema `vs.animation-set` version 7
 ([AnimationSet.hpp](../../Native/Content/include/Content/AnimationSet.hpp),
 [animation-set.schema.json](../../Native/Content/schemas/animation-set.schema.json)).
-These source-derived identities/selectors remain compatibility debt, not
-completed semantic authoring.
+Set, clip and request identities are still source-derived compatibility debt,
+not completed semantic authoring.
 
-A set contains ordered entries: a selector (model number or model kind),
-`source_texture_row` (original placement or `null`), `texture_region`
-(`null` or `{"model": "<native model ID>", "origin_y": <pixel row>}`),
-a bone count, `skeleton.parent_joints` and a bank in the `vs.actor-animation`
-form. The skeleton lists each joint's parent by zero-based joint index: the
+A set contains ordered entries: `source_selector` (the original model number or
+model kind, kept as provenance), `source_texture_row` (original placement or
+`null`), `actor_models`, a bone count, `skeleton.parent_joints` and a bank in
+the `vs.actor-animation` form. Each `actor_models` item names a registered
+native model (`model.obj.<xx>`), its original `legacy_model_id` and a
+`texture_region` (`null` or `{"model": "<native model ID>", "origin_y": <pixel
+row>}`). The skeleton lists each joint's parent by zero-based joint index: the
 root is `null`, and every other parent precedes its child. Its length equals
 the bone count. Original root-parent bytes remain in SHP import provenance;
 they are unused by native hierarchy evaluation. The region model ID
@@ -28,14 +30,21 @@ It lives separately because multiple models play it. Native definitions
 have no 15-entry ceiling; only offline ESQ encoding retains that original limit.
 
 Associations come from `BATTLE.PRG` tables, not filenames (`EsqConversion.cpp`).
-A model plays the first entry whose selector matches its number or kind.
-Texture selection independently uses the first exact-model match. The set
-tables identify source extents. Conversion rejects:
+The original game plays the first entry whose selector matches a model's number
+or kind; conversion records that result as each entry's explicit
+`actor_models`. Native binding selects the entry that lists the actor's model
+and that model's texture region. It never consults the kind table or selectors;
+an unlisted model binds no shared animation. The set tables identify source
+extents. Conversion rejects:
 
 - An entry no listed model plays, or bound models with different bone counts
   or joint-parent layouts.
 - A texture row whose selector is not a listed model number.
 - Duplicate selectors, an unlisted set or a table entry with no listed set.
+
+Definitions also reject an entry without actor models, a model ID or legacy
+model number that two entries bind, a non-ID model reference and texture
+regions for an unlisted model.
 
 Each output depends on `BATTLE.PRG` and every bound model; changing a dependency
 invalidates conversion. Banks preserve their word-alignment padding.
@@ -60,9 +69,8 @@ outputs, changed dependencies, provenance mismatches, duplicate selectors and
 invalid bank references fail explicitly. Earlier owners survive edits and
 store teardown. `ValidateAnimationSetDefinition` never invokes an encoder.
 
-Production stages and validates the set before binding any actor. The ordered
-animation search and independent exact-model texture search remain unchanged.
-Every matching actor must have the declared bone count and exact normalized
+Production stages and validates the set before binding any actor. Every bound
+actor must have the declared bone count and exact normalized
 joint-parent layout from its owned native model, including actors initialized
 after publication. Different lengths are allowed; different hierarchies are not.
 Aliasing immutable bank owners retain the set;
@@ -140,8 +148,17 @@ models. It caches source inputs for the batch, verifies the original ESQ and
 every recorded dependency, and refuses unresolved bindings or models with
 conflicting hierarchies. Only the schema version and skeleton contracts change;
 labels, authored motion, entry order and native texture references survive.
-Current files validate without rewriting on interrupted retries. Native readers
-require version 6; missing contracts never fall back to bone-count-only binding.
+Current files validate without rewriting on interrupted retries. Missing
+contracts never fall back to bone-count-only binding.
+
+The version 7 stage upgrades version 5 and 6 sets to explicit actor models. It
+verifies the original ESQ, `BATTLE.PRG` and every recorded model dependency,
+derives each entry's models with the original first-match rule and resolves
+their registered IDs. `selector` becomes `source_selector`, and each authored
+texture region moves to the actor model whose number was the old selector.
+Labels, authored motion, version 6 skeletons and entry order survive; version 5
+sets gain skeletons in the same pass. The result must read back as the derived
+definition. Native readers require version 7.
 
 ## Original scene prerequisites
 

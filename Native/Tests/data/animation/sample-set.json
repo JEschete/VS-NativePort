@@ -1,13 +1,15 @@
 {
   "schema": "vs.animation-set",
-  "schema_version": 6,
+  "schema_version": 7,
   "source": "OBJ/SAMPLE.ESQ",
   "source_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
   "entries": [
     {
-      "selector": 129,
+      "source_selector": 129,
+      "actor_models": [
+        {"model": "model.obj.00", "legacy_model_id": 0, "texture_region": null}
+      ],
       "source_texture_row": null,
-      "texture_region": null,
       "bones": 2,
       "skeleton": {"parent_joints": [null, 0]},
       "bank": {
@@ -129,12 +131,15 @@
       }
     },
     {
-      "selector": 58,
+      "source_selector": 58,
+      "actor_models": [
+        {
+          "model": "model.obj.3a",
+          "legacy_model_id": 58,
+          "texture_region": {"model": "model.obj.3a", "origin_y": 0}
+        }
+      ],
       "source_texture_row": 64,
-      "texture_region": {
-        "model": "model.obj.3a",
-        "origin_y": 0
-      },
       "bones": 2,
       "skeleton": {"parent_joints": [null, 0]},
       "bank": {

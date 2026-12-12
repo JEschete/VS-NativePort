@@ -3287,6 +3287,10 @@ std::shared_ptr<Content::AnimationSetDocument> NativeSharedSet() {
                        {.selector = 4,
                         .texture_row = 17,
                         .animation = {.bones = 1, .bank = {}}}};
+  set->actor_models = {{7,
+                        {{.model_id = "model.seven", .legacy_model_id = 7},
+                         {.model_id = "model.three", .legacy_model_id = 3}}},
+                       {4, {{.model_id = "model.four", .legacy_model_id = 4}}}};
   set->skeletons = {{7, {std::nullopt}}, {4, {std::nullopt}}};
   return set;
 }
@@ -3342,25 +3346,35 @@ void CheckNativeEffectOwnership(const FakeAssetHost& host) {
   CHECK(host.high_blocks.empty());
 }
 
-TEST_CASE("Native shared animation and texture selectors search independently",
+// The bank `actor` binds in shared slot 2 once its model is `model`.
+const Content::SeqBank* BoundSharedBank(const SharedSequenceBank& bank,
+                                        ActorAssetRecord& actor,
+                                        std::uint16_t model) {
+  // The kind table sends models 3 and 4 to entry 7; a native set ignores it.
+  constexpr std::array<std::uint8_t, 8> kIdsByKind{0, 0, 0, 7, 7, 0, 0, 0};
+  actor.model_id = model;
+  REQUIRE(Content::BindSharedActorSequence(bank, 2, kIdsByKind, actor));
+  CHECK(actor.shared_sequences[2] == AssetAddress::kNone);
+  CHECK(actor.texture_row_offsets[2] == 0xFF);
+  return actor.native_shared_sequences[2].get();
+}
+
+TEST_CASE("Native shared sets bind the entry that lists the actor model",
           "[actor-assets][native-shared-set][esq]") {
   const auto definition = NativeSharedSet();
   const SharedSequenceBank bank{.native_definition = definition};
-  const std::array<std::uint8_t, 8> ids_by_kind{0, 0, 0, 7, 7, 0, 0, 0};
   ActorAssetRecord actor = NativeSharedActor(4);
-  REQUIRE(Content::BindSharedActorSequence(bank, 2, ids_by_kind, actor));
-  CHECK(actor.native_shared_sequences[2].get() ==
+  CHECK(BoundSharedBank(bank, actor, 4) ==
+        &definition->file.entries.back().animation.bank);
+  CHECK(BoundSharedBank(bank, actor, 3) ==
         &definition->file.entries.front().animation.bank);
-  CHECK(actor.shared_sequences[2] == AssetAddress::kNone);
-  CHECK(actor.texture_row_offsets[2] == 0xFF);
-  actor.model_id = 3;
-  REQUIRE(Content::BindSharedActorSequence(bank, 2, ids_by_kind, actor));
-  CHECK(actor.native_shared_sequences[2].get() ==
+  CHECK(BoundSharedBank(bank, actor, 5) == nullptr);
+  std::ranges::reverse(definition->file.entries);
+  CHECK(BoundSharedBank(bank, actor, 4) ==
         &definition->file.entries.front().animation.bank);
-  CHECK(actor.texture_row_offsets[2] == 0xFF);
 }
 
-TEST_CASE("Native shared textures bind independently and check actor depth",
+TEST_CASE("Native shared textures bind through the actor model and its depth",
           "[actor-assets][native-shared-set][native-set-textures]") {
   const auto definition = NativeSharedSet();
   const SharedSequenceBank bank{
@@ -3370,7 +3384,7 @@ TEST_CASE("Native shared textures bind independently and check actor depth",
   ActorAssetRecord actor = NativeSharedActor(4);
   REQUIRE(Content::BindSharedActorSequence(bank, 0, kinds, actor));
   CHECK(actor.native_shared_sequences[0].get() ==
-        &definition->file.entries.front().animation.bank);
+        &definition->file.entries.back().animation.bank);
   REQUIRE(actor.native_shared_textures[0]);
   CHECK(actor.native_shared_textures[0]->origin_y == 1);
   actor.is_8bit_texture = true;
@@ -3636,6 +3650,9 @@ TEST_CASE("Later legacy actor initialization refuses unproven shared skeletons",
   entry.animation.bones = 0;
   definition->skeletons.erase(4);
   definition->skeletons[kShpModel] = {};
+  definition->actor_models.erase(4);
+  definition->actor_models[kShpModel] = {
+      {.model_id = "model.nine", .legacy_model_id = kShpModel}};
   host.banks[0].native_definition = definition;
   ActorAssetLoadState state;
   auto request = ShpRequest(host, 3);

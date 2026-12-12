@@ -3,21 +3,22 @@
 ## Current revision and work
 
 Branch: `main`. This checkpoint is based on
-`3d59793db96812c2ce2af5bfbbf7d7203ec235ab`, including the shared skeleton
-contracts and native mapping-edit evidence. Fixing revisions, commands and
+`eaf6e4a61`, plus explicit actor-model bindings (animation-set version 7). Fixing revisions, commands and
 exact-revision CI belong on [#206](https://github.com/JEschete/VS-NativePort/issues/206) and
 [#207](https://github.com/JEschete/VS-NativePort/issues/207), not in this document.
 
-Animation-set schema/converter 6 requires one normalized parent hierarchy per
-entry. Current and later actors match it through their owned native model;
-equal bone counts alone do not authorize playback. Root-parent source bytes
-remain offline provenance; bone lengths may differ. This is structural
-compatibility, not semantic joint identity or retargeting.
+Animation-set schema/converter 7 lists each entry's actor models (registered
+`model.obj.<xx>` ID, original model number and texture region). Native binding
+selects the entry listing the actor's model; the kind table and selectors are
+no longer consulted, and an unlisted model binds nothing. `source_selector`
+remains provenance. Each entry also declares one normalized parent hierarchy
+that bound actors must match through their owned native model; this is
+structural compatibility, not semantic joint identity or retargeting.
 
-The source-verified version-5 upgrade preserves authored values, checks
-dependencies and unresolved bindings, validates interrupted current files and
-publishes the manifest last. Local `Native\data` uses version 6; older copied
-roots may still need `VS.Extract authoring`.
+The source-verified version 5/6-to-7 upgrade derives actor models with the
+original first-match rule, preserves labels, motion edits, skeletons and
+authored regions, and publishes the manifest last. Local `Native\data` uses
+version 7; older copied roots need `build\Release\VS.Extract.exe authoring`.
 
 A native slot-to-clip edit now has
 [production timing and separate-entry actor isolation evidence](https://github.com/JEschete/VS-NativePort/issues/206#issuecomment-7649524580),
@@ -40,8 +41,8 @@ worktree remains; recovery is under
 ## Integrated behavior
 
 - Shared sets and paired textures load typed immutable definitions without
-  reconstructing ESQ or ETM. Animation-kind and exact-model texture searches
-  remain independent. Playback cursors and destination pixels are actor-local.
+  reconstructing ESQ or ETM. Explicit actor models select each actor's entry
+  and texture region. Playback cursors and destination pixels are actor-local.
 - Publication preflights every actor. Cancellation, refusal, retirement and
   queued restoration retain the appropriate immutable owners. Native entry
   counts are not constrained by the original ESQ table.
@@ -58,8 +59,9 @@ Contracts: [shared animation sets](pipeline/SHARED_ANIMATION_SETS.md),
 
 ## Next step
 
-Complete semantic set/actor/skeleton/clip identities and retire original-table
-identity adapters.
+Replace the request boundary's original set-table/LBA translation with a
+registered request catalog (with #207's paired textures), then complete
+semantic set/clip identities and retire the remaining identity adapters.
 Preserve proven distinctions and do not invent anatomical or clip meanings.
 Seeded cold reads and NativePort/Workshop/standard-tool interoperability remain
 required. Keep compound acceptance open until every constituent gate is met.

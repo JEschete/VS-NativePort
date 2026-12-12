@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/JEschete/VS-NativePort/blob/main/Native/Content/schemas/animation-set.schema.json",
   "title": "vs.animation-set",
-  "description": "One ESQ shared animation set as editable numbers and lists (Docs/ASSET_PIPELINE.md §6.2.2, Content/AnimationSet.hpp). The game binds each actor to the first entry whose selector is its model's kind or its model number. Each bank is written as vs.actor-animation writes it; the native reader also checks what a schema cannot: element references, clip flags, event lengths and repeated selectors.",
+  "description": "One ESQ shared animation set as editable numbers and lists (Docs/ASSET_PIPELINE.md §6.2.2, Content/AnimationSet.hpp). Each actor binds the one entry that lists its model in actor_models; no entry order, selector or model-kind table takes part. Each bank is written as vs.actor-animation writes it; the native reader also checks what a schema cannot: element references, clip flags, event lengths, repeated source selectors and actor models listed twice.",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema", "schema_version", "source", "source_sha256", "entries"],
@@ -12,7 +12,7 @@
       "description": "Optional informational name, not an identity or gameplay field."
     },
     "schema": { "const": "vs.animation-set" },
-    "schema_version": { "const": 6 },
+    "schema_version": { "const": 7 },
     "source": {
       "type": "string",
       "description": "The disc file the set came from, e.g. OBJ/E001.ESQ."
@@ -24,28 +24,33 @@
     },
     "entries": {
       "type": "array",
-      "description": "Entries in selection order. Native definitions have no legacy 15-entry limit; offline ESQ encoding retains that source-format limit.",
+      "description": "Entries in source order. Native definitions have no legacy 15-entry limit; offline ESQ encoding retains that source-format limit.",
       "items": { "$ref": "#/$defs/entry" }
     }
   },
   "$defs": {
-    "entry": {
+    "actor_model": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["selector", "source_texture_row", "texture_region", "bones", "skeleton", "bank"],
+      "required": ["model", "legacy_model_id", "texture_region"],
       "properties": {
-        "selector": {
+        "display_name": {
+          "type": "string",
+          "description": "Optional informational name, not an identity or gameplay field."
+        },
+        "model": {
+          "type": "string",
+          "pattern": "^[a-z0-9._-]+$",
+          "description": "The actor model's registration, e.g. model.obj.3a."
+        },
+        "legacy_model_id": {
           "type": "integer",
           "minimum": 0,
-          "maximum": 65534,
-          "description": "The model number or model kind the entry is for; 65535 would end the game's list."
-        },
-        "source_texture_row": {
-          "description": "Imported row retained for offline reconstruction and temporary compatibility placement, not the native region identity; null for none (255 in the file).",
-          "oneOf": [{ "type": "null" }, { "type": "integer", "minimum": 0, "maximum": 254 }]
+          "maximum": 65535,
+          "description": "The numeric model identity live actors carry for this model; an explicit compatibility mapping until actors carry model registrations."
         },
         "texture_region": {
-          "description": "Native region selected independently of animation-kind matching. The model ID names a region in the paired actor-texture definition, not the actor's geometry or palette lender.",
+          "description": "The native region this actor model uses, or null for none. The model ID names a region in the paired actor-texture definition, not the actor's geometry or palette lender.",
           "oneOf": [
             { "type": "null" },
             {
@@ -63,6 +68,33 @@
               }
             }
           ]
+        }
+      }
+    },
+    "entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source_selector", "actor_models", "source_texture_row", "bones", "skeleton", "bank"],
+      "properties": {
+        "display_name": {
+          "type": "string",
+          "description": "Optional informational name, not an identity or gameplay field."
+        },
+        "source_selector": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65534,
+          "description": "The imported selector (a model number or model kind), unique within the set and kept for offline ESQ reconstruction; not a runtime identity."
+        },
+        "actor_models": {
+          "type": "array",
+          "minItems": 1,
+          "description": "The actor models this entry animates. Each model and legacy identity may appear once per set.",
+          "items": { "$ref": "#/$defs/actor_model" }
+        },
+        "source_texture_row": {
+          "description": "Imported row retained for offline reconstruction and temporary compatibility placement, not the native region identity; null for none (255 in the file).",
+          "oneOf": [{ "type": "null" }, { "type": "integer", "minimum": 0, "maximum": 254 }]
         },
         "bones": {
           "type": "integer",

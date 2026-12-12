@@ -2,14 +2,17 @@
 #include "Content/AnimationSet.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <format>
+#include <functional>
 #include <limits>
 #include <map>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -18,6 +21,7 @@
 #include <vector>
 
 #include "Content/ActorAnimation.hpp"
+#include "Content/ConversionManifest.hpp"
 #include "Content/ConvertedModels.hpp"
 #include "Content/EsqFile.hpp"
 #include "Content/ImageFiles.hpp"
@@ -31,21 +35,82 @@ using Json = JsonDocument;
 template <typename T>
 using Result = std::expected<T, std::string>;
 
-Result<void> ValidateTextureBindings(const AnimationSetDocument& document) {
-  for (const auto& [selector, binding] : document.texture_bindings) {
-    if (std::ranges::find(document.file.entries, selector,
-                          &EsqEntry::selector) == document.file.entries.end()) {
+// What a document holds: version 5 binds by selector and has no skeleton
+// contracts, version 6 adds them, and the current version binds explicit
+// actor models.
+enum class SetForm : std::uint8_t { kTextureRegions, kSkeletons, kCurrent };
+constexpr std::uint32_t kTextureRegionVersion = 5;
+constexpr std::uint32_t kSkeletonVersion = 6;
+
+std::uint32_t VersionOf(SetForm form) {
+  switch (form) {
+    case SetForm::kTextureRegions:
+      return kTextureRegionVersion;
+    case SetForm::kSkeletons:
+      return kSkeletonVersion;
+    case SetForm::kCurrent:
+      break;
+  }
+  return kAnimationSetSchemaVersion;
+}
+
+// Each entry lists at least one actor model; no model or legacy identity is
+// listed twice, so no binding depends on entry order; and each texture
+// binding is for a listed model.
+Result<void> ValidateActorModels(const AnimationSetDocument& document) {
+  const auto& entries = document.file.entries;
+  std::map<std::uint16_t, std::size_t> legacy;
+  std::map<std::string, std::size_t, std::less<>> models;
+  for (std::size_t index = 0; index < entries.size(); ++index) {
+    const auto found = document.actor_models.find(entries[index].selector);
+    if (found == document.actor_models.end() || found->second.empty()) {
+      return std::unexpected(std::format(
+          "entries[{}].actor_models must list at least one actor model",
+          index));
+    }
+    for (std::size_t at = 0; at < found->second.size(); ++at) {
+      const auto& model = found->second[at];
+      const auto where = std::format("entries[{}].actor_models[{}]", index, at);
+      if (!IsContentId(model.model_id)) {
+        return std::unexpected(where + ".model must be a content ID");
+      }
+      if (const auto [earlier, inserted] =
+              legacy.emplace(model.legacy_model_id, index);
+          !inserted) {
+        return std::unexpected(std::format(
+            "{} binds legacy model {}, which entries[{}] already binds", where,
+            model.legacy_model_id, earlier->second));
+      }
+      if (const auto [earlier, inserted] =
+              models.emplace(model.model_id, index);
+          !inserted) {
+        return std::unexpected(
+            std::format("{} binds {}, which entries[{}] already binds", where,
+                        model.model_id, earlier->second));
+      }
+    }
+  }
+  for (const auto& selector : document.actor_models | std::views::keys) {
+    if (std::ranges::find(entries, selector, &EsqEntry::selector) ==
+        entries.end()) {
       return std::unexpected(
-          std::format("texture binding selector {} has no entry", selector));
+          std::format("actor models for selector {} have no entry", selector));
+    }
+  }
+  for (const auto& [legacy_model, binding] : document.texture_bindings) {
+    if (!legacy.contains(legacy_model)) {
+      return std::unexpected(
+          std::format("texture binding for legacy model {} has no actor model",
+                      legacy_model));
     }
     if (binding.model_id.empty()) {
       return std::unexpected(std::format(
-          "texture binding selector {} has an empty model ID", selector));
+          "texture binding for legacy model {} has an empty model ID",
+          legacy_model));
     }
   }
   return {};
 }
-
 Result<void> ValidateSkeleton(const AnimationSkeleton& skeleton,
                               std::size_t bones, const std::string& where) {
   if (skeleton.size() != bones || skeleton.empty()) {
@@ -124,15 +189,19 @@ Result<AnimationSkeleton> SkeletonOf(const JsonMembers& entry,
   return skeleton;
 }
 
-Json EntryJson(const EsqEntry& entry, const AnimationSetTextureBinding* texture,
+Json TextureRegionJson(const AnimationSetTextureBinding* texture) {
+  return texture ? Json{{"model", texture->model_id},
+                        {"origin_y", texture->origin_y}}
+                 : Json(nullptr);
+}
+
+Json EntryJson(const EsqEntry& entry, Json actor_models,
                const AnimationSkeleton& skeleton) {
   Json json = Json::object();
-  json["selector"] = entry.selector;
+  json["source_selector"] = entry.selector;
+  json["actor_models"] = std::move(actor_models);
   json["source_texture_row"] =
       entry.texture_row ? Json(*entry.texture_row) : Json(nullptr);
-  json["texture_region"] = texture ? Json{{"model", texture->model_id},
-                                          {"origin_y", texture->origin_y}}
-                                   : Json(nullptr);
   json["bones"] = entry.animation.bones;
   json["skeleton"] = SkeletonJson(skeleton);
   json["bank"] = SeqBankJson(entry.animation.bank);
@@ -175,19 +244,78 @@ Result<std::optional<AnimationSetTextureBinding>> TextureBindingOf(
       .origin_y = static_cast<std::uint32_t>(*origin)};
 }
 
-Result<EsqEntry> EntryOf(const Json& json, const std::string& where,
-                         bool current) {
-  const JsonMembers members(json, where);
-  if (auto only = members.Only({"selector", "source_texture_row",
-                                "texture_region", "bones", "bank", "skeleton"});
-      !only) {
-    return std::unexpected(only.error());
+// The actor models `entry` lists, adding their texture regions to
+// `textures`.
+Result<std::vector<AnimationSetActorModel>> ActorModelsOf(
+    const JsonMembers& entry,
+    std::map<std::uint16_t, AnimationSetTextureBinding>& textures) {
+  const auto list = entry.Get("actor_models");
+  if (!list) return std::unexpected(list.error());
+  const std::string where = entry.Where("actor_models");
+  if (!(*list)->is_array() || (*list)->empty()) {
+    return std::unexpected(where + " must be an array of at least one model");
   }
-  if (!current && json.contains("skeleton")) {
+  std::vector<AnimationSetActorModel> models;
+  for (std::size_t index = 0; index < (*list)->size(); ++index) {
+    const JsonMembers members((**list)[index],
+                              std::format("{}[{}]", where, index));
+    if (auto only =
+            members.Only({"model", "legacy_model_id", "texture_region"});
+        !only) {
+      return std::unexpected(only.error());
+    }
+    auto model = members.String("model");
+    if (!model) return std::unexpected(model.error());
+    if (!IsContentId(*model)) {
+      return std::unexpected(members.Where("model") + " must be a content ID");
+    }
+    const auto legacy = members.Integer(
+        "legacy_model_id", 0, std::numeric_limits<std::uint16_t>::max());
+    if (!legacy) return std::unexpected(legacy.error());
+    auto texture = TextureBindingOf(members);
+    if (!texture) return std::unexpected(texture.error());
+    const auto legacy_model = static_cast<std::uint16_t>(*legacy);
+    if (*texture) textures.emplace(legacy_model, std::move(**texture));
+    models.push_back(
+        {.model_id = std::move(*model), .legacy_model_id = legacy_model});
+  }
+  return models;
+}
+
+constexpr std::array<std::string_view, 6> kCurrentEntryMembers{
+    "source_selector", "actor_models", "source_texture_row",
+    "bones",           "skeleton",     "bank",
+};
+constexpr std::array<std::string_view, 6> kSkeletonEntryMembers{
+    "selector", "source_texture_row", "texture_region",
+    "bones",    "skeleton",           "bank",
+};
+constexpr std::array<std::string_view, 5> kTextureRegionEntryMembers{
+    "selector", "source_texture_row", "texture_region", "bones", "bank",
+};
+
+std::string_view SelectorKey(SetForm form) {
+  return form == SetForm::kCurrent ? "source_selector" : "selector";
+}
+
+Result<EsqEntry> EntryOf(const Json& json, const std::string& where,
+                         SetForm form) {
+  const JsonMembers members(json, where);
+  if (form == SetForm::kTextureRegions && json.is_object() &&
+      json.contains("skeleton")) {
     return std::unexpected(where + ".skeleton is not a version-5 member");
   }
+  const std::span<const std::string_view> keys =
+      form == SetForm::kCurrent
+          ? std::span<const std::string_view>(kCurrentEntryMembers)
+      : form == SetForm::kSkeletons
+          ? std::span<const std::string_view>(kSkeletonEntryMembers)
+          : std::span<const std::string_view>(kTextureRegionEntryMembers);
+  if (auto only = members.Only(keys); !only) {
+    return std::unexpected(only.error());
+  }
   EsqEntry entry;
-  auto selector = members.Integer("selector", 0, kEsqMaxSelector);
+  auto selector = members.Integer(SelectorKey(form), 0, kEsqMaxSelector);
   if (!selector) return std::unexpected(selector.error());
   entry.selector = static_cast<std::uint16_t>(*selector);
   auto row = TextureRowOf(members);
@@ -205,8 +333,31 @@ Result<EsqEntry> EntryOf(const Json& json, const std::string& where,
   return entry;
 }
 
+// The rest of entry `members` holds in `form`: its texture region or actor
+// models, and its skeleton.
+Result<void> EntryBindingsOf(const JsonMembers& members, const EsqEntry& entry,
+                             SetForm form, AnimationSetDocument& document) {
+  if (form == SetForm::kCurrent) {
+    auto models = ActorModelsOf(members, document.texture_bindings);
+    if (!models) return std::unexpected(models.error());
+    document.actor_models.emplace(entry.selector, std::move(*models));
+  } else {
+    auto texture = TextureBindingOf(members);
+    if (!texture) return std::unexpected(texture.error());
+    if (*texture) {
+      document.texture_bindings.emplace(entry.selector, std::move(**texture));
+    }
+  }
+  if (form != SetForm::kTextureRegions) {
+    auto skeleton = SkeletonOf(members, entry.animation.bones);
+    if (!skeleton) return std::unexpected(skeleton.error());
+    document.skeletons.emplace(entry.selector, std::move(*skeleton));
+  }
+  return {};
+}
+
 Result<void> EntriesOf(const JsonMembers& members,
-                       AnimationSetDocument& document, bool current) {
+                       AnimationSetDocument& document, SetForm form) {
   auto list = members.Get("entries");
   if (!list) return std::unexpected(list.error());
   const std::string where = members.Where("entries");
@@ -216,24 +367,18 @@ Result<void> EntriesOf(const JsonMembers& members,
   std::map<std::uint16_t, std::size_t> selectors;
   for (std::size_t index = 0; index < (*list)->size(); ++index) {
     const std::string at = std::format("{}[{}]", where, index);
-    auto entry = EntryOf((**list)[index], at, current);
+    auto entry = EntryOf((**list)[index], at, form);
     if (!entry) return std::unexpected(entry.error());
     const auto [earlier, inserted] = selectors.emplace(entry->selector, index);
     if (!inserted) {
-      return std::unexpected(std::format(
-          "{}.selector {} repeats {}[{}]'s, so the game would never use it", at,
-          entry->selector, where, earlier->second));
+      return std::unexpected(std::format("{}.{} {} repeats {}[{}]'s", at,
+                                         SelectorKey(form), entry->selector,
+                                         where, earlier->second));
     }
-    auto texture = TextureBindingOf(JsonMembers((**list)[index], at));
-    if (!texture) return std::unexpected(texture.error());
-    if (*texture) {
-      document.texture_bindings.emplace(entry->selector, std::move(**texture));
-    }
-    if (current) {
-      auto skeleton =
-          SkeletonOf(JsonMembers((**list)[index], at), entry->animation.bones);
-      if (!skeleton) return std::unexpected(skeleton.error());
-      document.skeletons.emplace(entry->selector, std::move(*skeleton));
+    if (auto bindings = EntryBindingsOf(JsonMembers((**list)[index], at),
+                                        *entry, form, document);
+        !bindings) {
+      return std::unexpected(bindings.error());
     }
     document.file.entries.push_back(std::move(*entry));
   }
@@ -241,27 +386,29 @@ Result<void> EntriesOf(const JsonMembers& members,
 }
 
 Result<AnimationSetDocument> ReadSet(const Json& json, std::string_view where,
-                                     bool current) {
+                                     SetForm form) {
   const JsonMembers members(json, std::string(where));
   if (auto only = members.Only(
           {"schema", "schema_version", "source", "source_sha256", "entries"});
       !only) {
     return std::unexpected(only.error());
   }
-  constexpr std::uint32_t kBeforeSkeletonVersion = 5;
-  auto source = JsonSourceOf(
-      members, where, kAnimationSetSchema,
-      current ? kAnimationSetSchemaVersion : kBeforeSkeletonVersion);
+  auto source =
+      JsonSourceOf(members, where, kAnimationSetSchema, VersionOf(form));
   if (!source) return std::unexpected(source.error());
   AnimationSetDocument document;
   document.source = std::move(source->source);
   document.source_sha256 = std::move(source->source_sha256);
-  if (auto entries = EntriesOf(members, document, current); !entries) {
+  if (auto entries = EntriesOf(members, document, form); !entries) {
     return std::unexpected(entries.error());
+  }
+  if (form == SetForm::kCurrent) {
+    if (auto valid = ValidateActorModels(document); !valid) {
+      return std::unexpected(std::format("{}: {}", where, valid.error()));
+    }
   }
   return document;
 }
-
 }  // namespace
 
 AnimationSkeleton AnimationSkeletonOf(std::span<const ShpBone> bones) {
@@ -282,13 +429,13 @@ ResolveAnimationSetTextures(
   if (!animation_set || !texture) {
     return std::unexpected("shared texture binding needs both definitions");
   }
-  if (auto valid = ValidateTextureBindings(*animation_set); !valid) {
+  if (auto valid = ValidateActorModels(*animation_set); !valid) {
     return std::unexpected(valid.error());
   }
   auto resolved = std::make_shared<AnimationSetTextures>();
   resolved->animation_set = std::move(animation_set);
   resolved->texture = std::move(texture);
-  for (const auto& [selector, binding] :
+  for (const auto& [legacy_model, binding] :
        resolved->animation_set->texture_bindings) {
     const ActorTextureRegionDefinition* found = nullptr;
     for (const auto& region : resolved->texture->regions) {
@@ -316,7 +463,7 @@ ResolveAnimationSetTextures(
                              ": shared texture origin_y is outside its image");
     }
     resolved->bindings.emplace(
-        selector,
+        legacy_model,
         AnimationSetTextureSource{.image = std::shared_ptr<const ImageDocument>(
                                       resolved->texture, found->image.get()),
                                   .origin_y = binding.origin_y});
@@ -325,7 +472,7 @@ ResolveAnimationSetTextures(
 }
 
 JsonDocument AnimationSetJson(const AnimationSetDocument& document) {
-  if (auto valid = ValidateTextureBindings(document); !valid) {
+  if (auto valid = ValidateActorModels(document); !valid) {
     throw std::invalid_argument(valid.error());
   }
   if (auto valid = ValidateSkeletons(document); !valid) {
@@ -333,11 +480,20 @@ JsonDocument AnimationSetJson(const AnimationSetDocument& document) {
   }
   Json entries = Json::array();
   for (const EsqEntry& entry : document.file.entries) {
-    const auto texture = document.texture_bindings.find(entry.selector);
-    entries.push_back(EntryJson(
-        entry,
-        texture == document.texture_bindings.end() ? nullptr : &texture->second,
-        document.skeletons.at(entry.selector)));
+    Json models = Json::array();
+    for (const auto& model : document.actor_models.at(entry.selector)) {
+      const auto texture =
+          document.texture_bindings.find(model.legacy_model_id);
+      models.push_back(
+          Json{{"model", model.model_id},
+               {"legacy_model_id", model.legacy_model_id},
+               {"texture_region",
+                TextureRegionJson(texture == document.texture_bindings.end()
+                                      ? nullptr
+                                      : &texture->second)}});
+    }
+    entries.push_back(EntryJson(entry, std::move(models),
+                                document.skeletons.at(entry.selector)));
   }
   Json json = Json::object();
   json["schema"] = kAnimationSetSchema;
@@ -350,22 +506,36 @@ JsonDocument AnimationSetJson(const AnimationSetDocument& document) {
 
 std::expected<AnimationSetDocument, std::string> AnimationSetOf(
     const JsonDocument& json, std::string_view where) {
-  return ReadSet(json, where, true);
+  return ReadSet(json, where, SetForm::kCurrent);
 }
 
 std::expected<AnimationSetDocument, std::string> AnimationSetUpgradeSourceOf(
     const JsonDocument& json, std::string_view where) {
-  return ReadSet(json, where, false);
+  const auto version = json.find("schema_version");
+  const auto number =
+      version == json.end() ? std::nullopt : JsonWholeNumber(*version);
+  return ReadSet(json, where,
+                 number == std::int64_t{kSkeletonVersion}
+                     ? SetForm::kSkeletons
+                     : SetForm::kTextureRegions);
+}
+
+const EsqEntry* FindAnimationSetEntry(const AnimationSetDocument& document,
+                                      std::uint16_t legacy_model_id) {
+  for (const EsqEntry& entry : document.file.entries) {
+    const auto models = document.actor_models.find(entry.selector);
+    if (models != document.actor_models.end() &&
+        std::ranges::find(models->second, legacy_model_id,
+                          &AnimationSetActorModel::legacy_model_id) !=
+            models->second.end()) {
+      return &entry;
+    }
+  }
+  return nullptr;
 }
 
 std::expected<void, std::string> ValidateAnimationSetDefinition(
     const AnimationSetDocument& document) {
-  if (auto valid = ValidateTextureBindings(document); !valid) {
-    return valid;
-  }
-  if (auto valid = ValidateSkeletons(document); !valid) {
-    return valid;
-  }
   std::map<std::uint16_t, std::size_t> selectors;
   for (std::size_t index = 0; index < document.file.entries.size(); ++index) {
     const auto& entry = document.file.entries[index];
@@ -374,6 +544,15 @@ std::expected<void, std::string> ValidateAnimationSetDefinition(
       return std::unexpected(std::format(
           "entries[{}].selector repeats entries[{}]", index, earlier->second));
     }
+  }
+  if (auto valid = ValidateActorModels(document); !valid) {
+    return valid;
+  }
+  if (auto valid = ValidateSkeletons(document); !valid) {
+    return valid;
+  }
+  for (std::size_t index = 0; index < document.file.entries.size(); ++index) {
+    const auto& entry = document.file.entries[index];
     if (entry.selector > kEsqMaxSelector ||
         (entry.texture_row && *entry.texture_row > kEsqMaxTextureRow) ||
         entry.animation.bones == 0 || entry.animation.bones > kSeqMaxBones) {

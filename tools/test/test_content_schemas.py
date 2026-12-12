@@ -212,7 +212,12 @@ class AnimationSetSchemaTests(SchemaChecks, unittest.TestCase):
             "an uppercase hash": lambda d: d.update(
                 source_sha256=d["source_sha256"].upper()
             ),
-            "selector 65535": lambda d: d["entries"][0].update(selector=65535),
+            "selector 65535": lambda d: d["entries"][0].update(
+                source_selector=65535
+            ),
+            "a legacy selector member": lambda d: d["entries"][0].update(
+                selector=129
+            ),
             "texture row 255": lambda d: d["entries"][1].update(
                 source_texture_row=255
             ),
@@ -231,18 +236,31 @@ class AnimationSetSchemaTests(SchemaChecks, unittest.TestCase):
             "a missing texture row": lambda d: d["entries"][0].pop(
                 "source_texture_row"
             ),
-            "a missing texture binding": lambda d: d["entries"][0].pop(
-                "texture_region"
+            "a missing actor model list": lambda d: d["entries"][0].pop(
+                "actor_models"
             ),
-            "an empty region model": lambda d: d["entries"][1][
+            "no actor models": lambda d: d["entries"][0].update(actor_models=[]),
+            "an entry texture region": lambda d: d["entries"][0].update(
+                texture_region=None
+            ),
+            "a missing texture binding": lambda d: d["entries"][0][
+                "actor_models"
+            ][0].pop("texture_region"),
+            "a non-ID actor model": lambda d: d["entries"][0]["actor_models"][
+                0
+            ].update(model="Not An ID"),
+            "a wide legacy model": lambda d: d["entries"][0]["actor_models"][
+                0
+            ].update(legacy_model_id=65536),
+            "an empty region model": lambda d: d["entries"][1]["actor_models"][0][
                 "texture_region"
             ].update(model=""),
-            "a negative region origin": lambda d: d["entries"][1][
-                "texture_region"
-            ].update(origin_y=-1),
+            "a negative region origin": lambda d: d["entries"][1]["actor_models"][
+                0
+            ]["texture_region"].update(origin_y=-1),
             "an excessive region origin": lambda d: d["entries"][1][
-                "texture_region"
-            ].update(origin_y=4294967296),
+                "actor_models"
+            ][0]["texture_region"].update(origin_y=4294967296),
             "entries not an array": lambda d: d.update(entries={}),
             "clip 255 in a bank's map": lambda d: d["entries"][1]["bank"][
                 "map"
@@ -269,14 +287,21 @@ class AnimationSetSchemaTests(SchemaChecks, unittest.TestCase):
         document = copy.deepcopy(self.sample)
         for selector in range(0x100, 0x114):
             entry = copy.deepcopy(self.sample["entries"][0])
-            entry["selector"] = selector
+            entry["source_selector"] = selector
+            entry["actor_models"] = [
+                {
+                    "model": f"model.test.{selector:x}",
+                    "legacy_model_id": selector,
+                    "texture_region": None,
+                }
+            ]
             document["entries"].append(entry)
         self.assertEqual(self.errors(document), [])
 
     def test_native_texture_regions_do_not_require_legacy_row_placement(self) -> None:
         document = copy.deepcopy(self.sample)
         document["entries"][1]["source_texture_row"] = None
-        document["entries"][1]["texture_region"] = {
+        document["entries"][1]["actor_models"][0]["texture_region"] = {
             "model": "model.authored",
             "origin_y": 512,
         }

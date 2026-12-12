@@ -21,11 +21,13 @@
 //
 // The game loads a set by its number through BATTLE.PRG's set file tables
 // and binds each actor to the first entry whose selector is its model's kind
-// (BATTLE.PRG's kind table) or its model number. The converter checks that
-// every set is one the tables name, and that every entry binds a model
-// files.tsv lists with the bones the entry animates. The output records
-// BATTLE.PRG (the tables and the event stride table) and the models each set
-// binds as dependencies.
+// (BATTLE.PRG's kind table) or its model number. The converter resolves that
+// search once, offline: each entry records the actor models it binds
+// (registration and legacy model number), so native loads use no kind table
+// or entry order. It checks that every set is one the tables name, and that
+// every entry binds a model files.tsv lists with the bones the entry animates.
+// The output records BATTLE.PRG (the tables and the event stride table) and
+// the models each set binds as dependencies.
 namespace VS::Extract {
 
 // animation-set.<directories>.<stem>, lowercase
@@ -45,10 +47,15 @@ struct EsqConversion {
   // BATTLE.PRG and the models the set binds, sorted by source.
   std::vector<Content::SourceDependency> dependencies;
   std::map<std::uint16_t, Content::AnimationSkeleton> skeletons{};
+  std::map<std::uint16_t, std::vector<Content::AnimationSetActorModel>>
+      actor_models{};
 };
 
+// Moves version 5 and 6 sets to explicit actor models (and version 5 sets to
+// skeleton contracts), derived from their verified sources; edits and labels
+// are kept, and a set the sources do not verify fails without writing.
 [[nodiscard]] std::expected<AnimationAuthoringReport, std::string>
-UpgradeAnimationSetSkeletons(const std::filesystem::path& root);
+UpgradeAnimationSetBindings(const std::filesystem::path& root);
 
 // One set's JSON file and manifest entry. The ESQ must decode strictly, and
 // the file must read back to the same document and rebuild the exact source
