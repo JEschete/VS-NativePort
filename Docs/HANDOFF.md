@@ -3,8 +3,8 @@
 ## Current revision and work
 
 Branch: `main`. This checkpoint is based on
-`faf4030221ef825c74d178c963caf147ef8a06d4`, including the shared skeleton
-contracts and their CI-control corrections. Fixing revisions, commands and
+`3d59793db96812c2ce2af5bfbbf7d7203ec235ab`, including the shared skeleton
+contracts and native mapping-edit evidence. Fixing revisions, commands and
 exact-revision CI belong on [#206](https://github.com/JEschete/VS-NativePort/issues/206) and
 [#207](https://github.com/JEschete/VS-NativePort/issues/207), not in this document.
 
@@ -21,8 +21,13 @@ roots may still need `VS.Extract authoring`.
 
 A native slot-to-clip edit now has
 [production timing and separate-entry actor isolation evidence](https://github.com/JEschete/VS-NativePort/issues/206#issuecomment-7649524580),
-without legacy repacking or changes to the original data. This does not yet
-complete the same-entry/shared-clip-bank production cohort gate.
+without legacy repacking or changes to the original data.
+
+The original prologue's simultaneous actors now demonstrate exact-entry bank
+sharing, independent clip/cursor timing and distinct mutable texture instances.
+The inspector distinguishes a shared entry from separate entries with a common
+set owner, and exports frozen peer observations. This cohort has no facial source;
+it does not add facial-animation or interactive-combat evidence.
 
 The owner requires completing #206 rather than stopping at checkpoints.
 Define and finish prerequisites, then return to #206. Assemble coherent changes
@@ -53,9 +58,8 @@ Contracts: [shared animation sets](pipeline/SHARED_ANIMATION_SETS.md),
 
 ## Next step
 
-Locate an original production scene with simultaneous actors sharing one entry
-bank, retaining its real room/event context. Then complete semantic
-set/actor/skeleton/clip identities and retire original-table identity adapters.
+Complete semantic set/actor/skeleton/clip identities and retire original-table
+identity adapters.
 Preserve proven distinctions and do not invent anatomical or clip meanings.
 Seeded cold reads and NativePort/Workshop/standard-tool interoperability remain
 required. Keep compound acceptance open until every constituent gate is met.

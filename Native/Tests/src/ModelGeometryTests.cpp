@@ -2217,6 +2217,16 @@ class LiveNativeFaceWorld : public LiveNativeScrollWorld {
       VS::Actors::sheathedWeaponAnimationBases[56],
       VS::Actors::sheathedWeaponAnimationBases[57]};
 };
+
+void CheckBankPeerSnapshot(const VS::Game::CharacterBankPeer& peer,
+                           int actor_slot, bool playing) {
+  CHECK(peer.actor_slot == actor_slot);
+  CHECK(peer.shared_slots == std::vector<std::size_t>{1});
+  CHECK(peer.playing == playing);
+  CHECK(peer.clip == (playing ? std::optional<std::size_t>{1} : std::nullopt));
+  CHECK(peer.pose_frame == (playing ? std::optional<int>{7} : std::nullopt));
+  CHECK(peer.shares_texture_instance == std::optional<bool>{false});
+}
 }  // namespace
 
 TEST_CASE(
@@ -2252,6 +2262,57 @@ TEST_CASE("Character inspection exposes retained unresolved bank associations",
   CHECK(snapshot.shared_banks.front().source.empty());
   CHECK_FALSE(snapshot.shared_banks.front().source_selector);
   CHECK(snapshot.shared_banks.front().playing);
+}
+
+TEST_CASE("Character inspection distinguishes shared banks from shared owners",
+          "[character-inspection][native-set-textures]") {
+  const std::string_view mode = GENERATE(
+      "shared entry", "same owner", "equal values", "inactive", "unloaded");
+  CAPTURE(mode);
+  LiveNativeFaceWorld world;
+  auto* first = VS::Actors::LiveNativeAnimation(world.actors[0]);
+  auto* second = VS::Actors::LiveNativeAnimation(world.actors[1]);
+  if (first == nullptr || second == nullptr) {
+    throw std::logic_error("missing peer inspection animation");
+  }
+  auto owner = std::make_shared<std::array<VS::Content::SeqBank, 2>>();
+  owner->front().clips.resize(2);
+  const auto bank =
+      std::shared_ptr<const VS::Content::SeqBank>(owner, &owner->front());
+  const auto other =
+      std::shared_ptr<const VS::Content::SeqBank>(owner, &owner->back());
+  first->shared_banks[0] = bank;
+  first->pose.bank = bank;
+  first->pose.clip = 0;
+  world.actors[0].pose.frame = 3;
+  second->shared_banks[1] = bank;
+  second->pose.bank = bank;
+  second->pose.clip = 1;
+  world.actors[1].pose.frame = 7;
+  bool expected_peer = true;
+  bool expected_playing = true;
+  if (mode == "same owner") {
+    second->shared_banks[1] = other;
+    expected_peer = false;
+  } else if (mode == "equal values") {
+    second->shared_banks[1] = std::make_shared<VS::Content::SeqBank>(*bank);
+    expected_peer = false;
+  } else if (mode == "inactive") {
+    second->pose.bank = other;
+    expected_playing = false;
+  } else if (mode == "unloaded") {
+    VS::Actors::actorRecords[world.actors[1].instance.slot] = nullptr;
+    expected_peer = false;
+  }
+  const auto snapshot = VS::test_support::Required(
+      VS::Game::InspectLiveCharacter(world.actors[0].instance.slot));
+  REQUIRE(snapshot.shared_banks.size() == 1);
+  const auto& peers = snapshot.shared_banks.front().peers;
+  REQUIRE(peers.size() == (expected_peer ? 1 : 0));
+  if (expected_peer) {
+    CheckBankPeerSnapshot(peers.front(), world.actors[1].instance.slot,
+                          expected_playing);
+  }
 }
 
 TEST_CASE("Character expression inspection refuses bounds and unbound colors",

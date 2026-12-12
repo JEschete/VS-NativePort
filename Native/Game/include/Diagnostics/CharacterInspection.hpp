@@ -15,11 +15,21 @@
 
 namespace VS::Game {
 
+struct CharacterBankPeer {
+  int actor_slot = 0;
+  std::vector<std::size_t> shared_slots{};
+  bool playing = false;
+  std::optional<std::size_t> clip{};
+  std::optional<int> pose_frame{};
+  std::optional<bool> shares_texture_instance{};
+};
+
 struct CharacterBankInspection {
   std::size_t slot = 0;
   std::string source{};
   std::optional<std::uint16_t> source_selector{};
   bool playing = false;
+  std::vector<CharacterBankPeer> peers{};
 };
 
 struct CharacterChannelInspection {

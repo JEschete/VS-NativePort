@@ -6,6 +6,7 @@
 #include <memory>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "Actors/ActorGeometry.hpp"
 #include "Actors/ActorRecord.hpp"
@@ -49,15 +50,51 @@ std::expected<CharacterChannelInspection, std::string> InspectChannel(
   return result;
 }
 
-void InspectSharedBanks(const Actors::NativeAnimationInstance& animation,
-                        CharacterInspection& result) {
+std::vector<CharacterBankPeer> InspectBankPeers(
+    const std::shared_ptr<const Content::SeqBank>& bank,
+    const std::shared_ptr<Actors::ActorTextureInstance>& texture,
+    int selected_actor) {
+  std::vector<CharacterBankPeer> peers;
+  for (std::size_t slot = 0; slot < Actors::actorRecords.size(); ++slot) {
+    const auto* actor = Actors::actorRecords[slot];
+    if (static_cast<int>(slot) == selected_actor || actor == nullptr) continue;
+    const auto* animation = Actors::LiveNativeAnimation(*actor);
+    if (animation == nullptr) continue;
+    CharacterBankPeer peer{.actor_slot = static_cast<int>(slot)};
+    for (std::size_t shared = 0; shared < animation->shared_banks.size();
+         ++shared) {
+      // Different entries can alias the same set owner, but not the same bank.
+      if (animation->shared_banks[shared] == bank) {
+        peer.shared_slots.push_back(shared);
+      }
+    }
+    if (peer.shared_slots.empty()) continue;
+    peer.playing = animation->pose.bank == bank;
+    if (peer.playing) {
+      peer.clip = animation->pose.clip;
+      peer.pose_frame = actor->pose.frame;
+    }
+    if (const auto other_texture = Actors::LiveActorTexture(*actor)) {
+      peer.shares_texture_instance = other_texture == texture;
+    }
+    peers.push_back(std::move(peer));
+  }
+  return peers;
+}
+
+void InspectSharedBanks(
+    const Actors::NativeAnimationInstance& animation,
+    const std::shared_ptr<Actors::ActorTextureInstance>& texture,
+    CharacterInspection& result) {
   for (std::size_t slot = 0; slot < animation.shared_banks.size(); ++slot) {
     const auto definition =
         Content::LiveSharedAnimationSet(static_cast<int>(slot));
     if (!animation.shared_banks[slot]) continue;
     CharacterBankInspection bank{
         .slot = slot,
-        .playing = animation.pose.bank == animation.shared_banks[slot]};
+        .playing = animation.pose.bank == animation.shared_banks[slot],
+        .peers = InspectBankPeers(animation.shared_banks[slot], texture,
+                                  result.actor_slot)};
     if (definition) {
       for (const auto& entry : definition->file.entries) {
         if (&entry.animation.bank == animation.shared_banks[slot].get()) {
@@ -121,7 +158,7 @@ std::expected<CharacterInspection, std::string> InspectLiveCharacter(int slot) {
   const auto* animation = Actors::LiveNativeAnimation(*actor);
   if (animation != nullptr) {
     if (animation->pose.bank) result.clip = animation->pose.clip;
-    InspectSharedBanks(*animation, result);
+    InspectSharedBanks(*animation, texture, result);
   }
   if (result.selected_shared_slot >= Content::kActorSequenceRefs) {
     return std::unexpected(

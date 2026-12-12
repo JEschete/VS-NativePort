@@ -116,6 +116,41 @@ TEST_CASE(
   CHECK_FALSE(std::filesystem::exists(world.directory));
 }
 
+TEST_CASE("Character export preserves peer playback and unknown ownership",
+          "[character-inspection][combat-lab]") {
+  CharacterExportWorld world;
+  auto character = Character();
+  character.shared_banks.push_back(
+      {.slot = 0,
+       .source = "fixture-set",
+       .source_selector = 4,
+       .playing = true,
+       .peers = {{.actor_slot = 5,
+                  .shared_slots = {0, 1},
+                  .playing = true,
+                  .clip = 1,
+                  .pose_frame = 7,
+                  .shares_texture_instance = false},
+                 {.actor_slot = 6, .shared_slots = {0}}}});
+  REQUIRE(VS::combat_lab::ExportCharacterInspection(character, 0, 37,
+                                                    world.directory));
+  const auto peers =
+      Metadata(world.directory).at("shared_banks").front().at("peers");
+  CHECK(peers ==
+        nlohmann::json::array({{{"actor_slot", 5},
+                                {"shared_slots", {0, 1}},
+                                {"playing", true},
+                                {"clip", 1},
+                                {"pose_frame", 7},
+                                {"shares_texture_instance", false}},
+                               {{"actor_slot", 6},
+                                {"shared_slots", {0}},
+                                {"playing", false},
+                                {"clip", nullptr},
+                                {"pose_frame", nullptr},
+                                {"shares_texture_instance", nullptr}}}));
+}
+
 TEST_CASE("Character export never overwrites an existing capture",
           "[character-inspection][combat-lab]") {
   CharacterExportWorld world;

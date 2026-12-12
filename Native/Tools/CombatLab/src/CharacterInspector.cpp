@@ -81,13 +81,27 @@ Json CaptureMetadata(const Game::CharacterInspection& character,
                      std::size_t palette, std::uint64_t tick) {
   Json banks = Json::array();
   for (const auto& bank : character.shared_banks) {
+    Json peers = Json::array();
+    for (const auto& peer : bank.peers) {
+      peers.push_back(
+          {{"actor_slot", peer.actor_slot},
+           {"shared_slots", peer.shared_slots},
+           {"playing", peer.playing},
+           {"clip", peer.clip ? Json(*peer.clip) : Json(nullptr)},
+           {"pose_frame",
+            peer.pose_frame ? Json(*peer.pose_frame) : Json(nullptr)},
+           {"shares_texture_instance", peer.shares_texture_instance
+                                           ? Json(*peer.shares_texture_instance)
+                                           : Json(nullptr)}});
+    }
     banks.push_back(
         {{"slot", bank.slot},
          {"source", bank.source.empty() ? Json(nullptr) : Json(bank.source)},
          {"association_verified", bank.source_selector.has_value()},
          {"source_selector",
           bank.source_selector ? Json(*bank.source_selector) : Json(nullptr)},
-         {"playing", bank.playing}});
+         {"playing", bank.playing},
+         {"peers", std::move(peers)}});
   }
   const auto& image = character.texture.Image();
   return {{"purpose", "read-only production presentation capture"},
@@ -229,6 +243,19 @@ void DrawCharacterInspector(Canvas& canvas, int actor, std::size_t palette,
   }
   canvas.Text(kRight, kPaletteTop,
               std::format("PALETTE: {}", kPaletteNames.at(palette)));
+  std::size_t peers = 0;
+  std::size_t shared_textures = 0;
+  std::size_t unknown_textures = 0;
+  if (bank != character->shared_banks.end()) {
+    peers = bank->peers.size();
+    for (const auto& peer : bank->peers) {
+      if (!peer.shares_texture_instance) {
+        ++unknown_textures;
+      } else if (*peer.shares_texture_instance) {
+        ++shared_textures;
+      }
+    }
+  }
   const auto lines = std::to_array<std::string>(
       {std::format("MODEL: {}  TEXTURE: {}", character->model_source,
                    character->texture_source),
@@ -238,6 +265,8 @@ void DrawCharacterInspector(Canvas& canvas, int actor, std::size_t palette,
                    character->pose_frame),
        std::format("SHARED SLOT {}: {}", character->selected_shared_slot,
                    bank_source),
+       std::format("SAME ENTRY PEERS {}  SHARED TEXTURE {}  UNKNOWN {}", peers,
+                   shared_textures, unknown_textures),
        std::format("CHANNEL FRAMES {} / {}  F6 PAUSE  F7 STEP",
                    character->channels[0].playback.current_frame,
                    character->channels[1].playback.current_frame),

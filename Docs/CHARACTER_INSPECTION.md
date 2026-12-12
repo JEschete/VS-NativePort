@@ -9,6 +9,16 @@ An unloaded actor or missing palette binding is reported, not replaced by a gues
 bank whose original association cannot be resolved against the published set is labeled `UNRESOLVED`; its capture
 has a null source/selector and `association_verified: false`.
 
+Shared-bank inspection also identifies other live actors bound to the exact same
+entry bank, including bindings in different shared slots. Sharing a set or
+identical bank values does not establish this relationship. The display counts
+these peers and reports shared or unresolved mutable texture ownership; the
+export records each peer's slots and current clip/frame when playing that bank.
+`shares_texture_instance: false` means distinct mutable texture instances, not
+different immutable image resources. A null value means the peer has no resolved
+native texture owner and does not establish isolation. Peer observations are
+frozen with the selected actor's snapshot.
+
 ## Controls
 
 | Key | Action |
