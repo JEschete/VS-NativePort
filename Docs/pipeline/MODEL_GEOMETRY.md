@@ -147,6 +147,34 @@ semantic lender authoring and the remaining SHP compatibility callers are still
 open under [#203](https://github.com/JEschete/VS-NativePort/issues/203).
 Supplied native-body tests are not authored-enemy gameplay acceptance.
 
+### Owned texture bindings
+
+`ActorTextureResource` retains the resolved texture definition separately from
+the geometry definition and compiles an immutable indexed image at its full
+index capacity. `ActorTextureInstance` owns independent pixels and normal/pulsed
+palette state. Its palettes start unbound: preview padding is not a gameplay
+color source. Partial updates bind exact color words; materials refuse any used
+index without a binding, including after queued submission. Pixel restoration
+removes patch-only dependencies without resetting palette animation.
+Palette merges copy only supplied entries in the common index range, preserving
+the other participant's colors without authorizing padding.
+
+The queue validates and retains the texture image before actor publication or
+uploads; the exact-record binding installs its instance after body palette setup.
+Resident reuse, borrowing and cloning share the immutable texture,
+not mutable pixels or colors. Texture-only reload stages a replacement before
+publication; cancellation keeps the old component. Record replacement, unload
+and resource reset retire the binding, while retained materials keep their
+image and definition owners without retaining compatibility texture leases.
+
+Initial native loading preserves slot 16's normal-palette relationship to slot 1's
+pulsed palette in either load order. It does not infer a pulsed binding for
+slot 16, or self-owned colors for slots 12-15, whose shared palette sources
+remain unbound. Complete appearance, equipment, scene palette transitions/locks and
+deferred texture updates remain [#207](https://github.com/JEschete/VS-NativePort/issues/207)
+integration work. Production actor drawing still uses the compatibility output;
+initial palette snapshots alone do not establish presentation fidelity.
+
 ## Native room assembly
 
 `BuildLiveEnemyTemplate` resolves the enemy's archetype and catalog secondary-body

@@ -693,6 +693,33 @@ TEST_CASE("Owned palette animation changes only its actor and survives restore",
                            DrawAreaPixels(changed)));
 }
 
+TEST_CASE("Drawing rechecks palette bindings after material submission",
+          "[render][typed-draw][native-texture-draw][actor-texture-binding]") {
+  const bool complete = GENERATE(false, true);
+  const DrawListGuard guard;
+  FrameDrawList& list = GameFrameDrawList();
+  SceneTable scene(2);
+  ResetGamePages();
+  auto& pages = GamePages();
+  const auto image = NativeDrawImage(ImageDepth::kIndexed4);
+  const auto owner = OwnedTexture(image);
+  auto polygon = Typed(0x2D);
+  polygon.material.native_texture = NativeTextureMaterial{.texture = owner};
+  pages.Fill({0, 0, 160, 120}, 0x30, 0x60, 0x90);
+  const auto before = DrawAreaPixels(pages);
+  REQUIRE(list.Open(scene.Entries(0), {.surface = &pages}));
+  REQUIRE(list.Submit(polygon, 0).has_value());
+  REQUIRE(owner->ResetPalettes(1));
+  REQUIRE(owner->UpdatePalette(0, 0, std::span(image->palettes[0]).first(4)));
+  if (complete) {
+    REQUIRE(owner->UpdatePalette(0, 4,
+                                 std::span(image->palettes[0]).subspan(4, 1)));
+  }
+  static_cast<void>(scene.Walk());
+  CHECK(std::ranges::equal(DrawAreaPixels(pages), before) == !complete);
+  CHECK(list.Close() == 0);
+}
+
 TEST_CASE("A typed frame retains native texture owners until it closes",
           "[render][typed-draw][native-texture-draw]") {
   const DrawListGuard guard;

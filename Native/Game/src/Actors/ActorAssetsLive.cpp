@@ -32,10 +32,12 @@
 #include "Actors/ActorRecord.hpp"
 #include "Actors/ActorSpawning.hpp"
 #include "Actors/ActorStateLive.hpp"
+#include "Actors/ActorTexture.hpp"
 #include "Actors/Animation.hpp"
 #include "Actors/AppearanceLive.hpp"
 #include "Actors/AppearanceLiveState.hpp"
 #include "Actors/ModelInstance.hpp"
+#include "Actors/ModelRendering.hpp"
 #include "Actors/NativeAnimationLive.hpp"
 #include "Actors/SequencePlaybackLive.hpp"
 #include "Actors/ShpModel.hpp"
@@ -839,6 +841,7 @@ struct QueuedAssetState {
   std::optional<ActorAssetRequest> request;
   ActorAssetLoadState loader;
   std::array<FileReadState, kAssetFileStreamCount> reads;
+  std::shared_ptr<const Actors::ActorTextureResource> texture_resource{};
   bool loader_state_initialized = false;
   bool target_validated = false;
   Actors::ActorRecord* native_model_record = nullptr;
@@ -899,6 +902,7 @@ struct ActorResourceBinding {
   const Actors::ActorRecord* record = nullptr;
   ActorModelResourceRef model{};
   std::unique_ptr<Actors::ActorGeometryInstance> geometry{};
+  std::shared_ptr<Actors::ActorTextureInstance> texture{};
   std::array<ActorSequenceResourceRef, kActorSequenceKindCount> sequences{};
   std::unique_ptr<Actors::NativeAnimationInstance> animation{};
 };
@@ -921,6 +925,7 @@ struct LiveAssetResources {
   std::array<ActorResourceBinding, kActorRecordSlots> actors;
   std::array<WeaponResourceBinding, kWeaponModelSlots> weapons;
   std::vector<std::weak_ptr<const ActorModelResource>> models;
+  std::vector<std::weak_ptr<const Actors::ActorTextureResource>> actor_textures;
   std::vector<std::weak_ptr<const WeaponModelResource>> weapon_models;
   std::vector<std::weak_ptr<const ActorSequenceResource>> sequences;
   std::vector<SequenceResourceKey> sequence_keys;
@@ -936,6 +941,107 @@ struct LiveAssetResources {
 LiveAssetResources& Resources() {
   static LiveAssetResources resources;
   return resources;
+}
+
+std::expected<std::shared_ptr<const Actors::ActorTextureResource>, std::string>
+ActorTextureResourceFor(std::shared_ptr<const ShpModelDocument> definition) {
+  if (definition) {
+    for (const auto& entry : Resources().actor_textures) {
+      const auto resource = entry.lock();
+      if (resource && *resource->definition == *definition) return resource;
+    }
+  }
+  auto resource = Actors::BuildActorTexture(std::move(definition));
+  if (!resource) return std::unexpected(resource.error());
+  std::erase_if(Resources().actor_textures,
+                [](const auto& entry) { return entry.expired(); });
+  Resources().actor_textures.emplace_back(*resource);
+  return resource;
+}
+
+bool StageActorTextureResource(const ActorAssetRequest& request) {
+  if (request.kind !=
+          static_cast<std::uint8_t>(ActorAssetKind::kActorModelLoad) &&
+      request.kind !=
+          static_cast<std::uint8_t>(ActorAssetKind::kActorModelParse)) {
+    return true;
+  }
+  if (!request.native_model &&
+      (!request.shared_model || !request.shared_model->NativeDefinition())) {
+    return true;
+  }
+  auto resource = ActorTextureResourceFor(
+      request.native_model ? NativeActorTextureDefinition(request)
+                           : request.shared_model->NativeTextureDefinition());
+  if (!resource) {
+    Core::Errorf("actors.texture", "actor=%d texture staging refused: %s",
+                 request.target_slot, resource.error().c_str());
+    return false;
+  }
+  requestStates[0].texture_resource = *std::move(resource);
+  return true;
+}
+
+std::expected<std::shared_ptr<Actors::ActorTextureInstance>, std::string>
+CreateActorTexture(const ActorAssetRecord& actor,
+                   std::shared_ptr<const ShpModelDocument> definition) {
+  auto resource = ActorTextureResourceFor(std::move(definition));
+  if (!resource) return std::unexpected(resource.error());
+  const auto& source = (*resource)->definition->shp.texture;
+  if (!source || source->palette_words > actor.current_palette.size()) {
+    return std::unexpected("actor texture exceeds the body palette capacity");
+  }
+  auto created = Actors::ActorTextureInstance::Create(*resource);
+  if (!created) return std::unexpected(created.error());
+  auto instance =
+      std::make_shared<Actors::ActorTextureInstance>(std::move(*created));
+  if (source->palette_words == 0 ||
+      (actor.slot >= Actors::kOwnActorPaletteSlots &&
+       actor.slot != kActorRecordSlots - 1)) {
+    return instance;
+  }
+  const auto colors =
+      std::span(actor.base_palette).first(source->palette_words);
+  if (auto bound = instance->UpdatePalette(Actors::ActorTexturePalette::kNormal,
+                                           0, colors);
+      !bound) {
+    return std::unexpected(bound.error());
+  }
+  if (actor.slot != kActorRecordSlots - 1) {
+    if (auto bound = instance->UpdatePalette(
+            Actors::ActorTexturePalette::kPulsed, 0, colors);
+        !bound) {
+      return std::unexpected(bound.error());
+    }
+  }
+  return instance;
+}
+
+bool PublishLoadedCompanionPalette(int slot,
+                                   Actors::ActorTextureInstance& source) {
+  constexpr int kCompanionSlot = 1;
+  constexpr int kSecondarySlot = kActorRecordSlots - 1;
+  if (slot != kCompanionSlot && slot != kSecondarySlot) return true;
+  const auto* peer =
+      ActorAt(slot == kCompanionSlot ? kSecondarySlot : kCompanionSlot);
+  const auto target =
+      peer != nullptr ? Actors::LiveActorTexture(*peer) : nullptr;
+  if (!target) return true;
+  constexpr auto kNormal = Actors::ActorTexturePalette::kNormal;
+  constexpr auto kPulsed = Actors::ActorTexturePalette::kPulsed;
+  const auto from = slot == kCompanionSlot ? kPulsed : kNormal;
+  const auto to = slot == kCompanionSlot ? kNormal : kPulsed;
+  if (auto updated = target->MergePalette(to, source, from); !updated) {
+    Core::Errorf("actors.texture", "actor=%d companion palette refused: %s",
+                 slot, updated.error().c_str());
+    return false;
+  }
+  if (auto updated = source.MergePalette(from, *target, to); !updated) {
+    Core::Errorf("actors.texture", "actor=%d companion binding refused: %s",
+                 slot, updated.error().c_str());
+    return false;
+  }
+  return true;
 }
 
 bool AdjustResourceTextures(AssetTextureTable table, int first, int count,
@@ -1396,7 +1502,8 @@ class LiveActorAssetHost final : public ActorAssetHost {
                          ResolveNativeActorRequest(*this, request) &&
                          ResolveNativeBodySequenceRequest(*this, request) &&
                          ResolveNativeMaterialSequenceRequest(*this, request) &&
-                         ResolveNativeSharedSetRequest(*this, request)
+                         ResolveNativeSharedSetRequest(*this, request) &&
+                         StageActorTextureResource(request)
                      ? RunLoader(*this, state, request, kind)
                      : kAssetRefused;
     if (result == kAssetDone && !RetainLoadedResource(request)) {
@@ -1924,6 +2031,12 @@ class LiveActorAssetHost final : public ActorAssetHost {
       }
       geometry = *std::move(replacement);
     }
+    auto instance = CreateActorTexture(record, texture);
+    if (!instance) {
+      Core::Errorf("actors.texture", "actor=%d texture reload refused: %s",
+                   target, instance.error().c_str());
+      return false;
+    }
     auto resource = binding.model;
     if (!same_slot || *resource->NativeTextureDefinition() != *texture) {
       resource =
@@ -1935,6 +2048,7 @@ class LiveActorAssetHost final : public ActorAssetHost {
     binding.geometry->resource = std::move(geometry);
     binding.geometry->projected = false;
     binding.model = std::move(resource);
+    binding.texture = *std::move(instance);
     return true;
   }
   bool BindNativeActorResource(int target,
@@ -1997,6 +2111,7 @@ class LiveActorAssetHost final : public ActorAssetHost {
     binding.record = record;
     binding.model = resource;
     binding.geometry.reset();
+    binding.texture.reset();
     return true;
   }
   void WriteActorTextureLayout(int slot,
@@ -2253,11 +2368,12 @@ class LiveActorAssetHost final : public ActorAssetHost {
     if (kind == ActorAssetKind::kActorModelLoad ||
         kind == ActorAssetKind::kActorModelParse) {
       if (request.model_id == kModellessActorId) return true;
-      if (CaptureActorResource(slot,
-                               slot == 0 &&
-                                   request.model_id == kAshleyTextureModelId &&
-                                   !request.native_model,
-                               NativeActorTextureDefinition(request))) {
+      const auto resource = CaptureActorResource(
+          slot,
+          slot == 0 && request.model_id == kAshleyTextureModelId &&
+              !request.native_model,
+          NativeActorTextureDefinition(request));
+      if (resource && BindLoadedActorTexture(slot, resource)) {
         return true;
       }
       static_cast<void>(ReleaseActorModel(*this, slot, false));
@@ -2290,6 +2406,21 @@ class LiveActorAssetHost final : public ActorAssetHost {
         keys.push_back({ActorAt(slot)->model_id, request.model_id, resource});
       }
     }
+    return true;
+  }
+
+  bool BindLoadedActorTexture(int slot, const ActorModelResourceRef& resource) {
+    auto& binding = Resources().actors[slot];
+    if (!resource->NativeDefinition() || binding.texture) return true;
+    auto instance = CreateActorTexture(LoadActor(slot),
+                                       resource->NativeTextureDefinition());
+    if (!instance) {
+      Core::Errorf("actors.texture", "actor=%d texture binding refused: %s",
+                   slot, instance.error().c_str());
+      return false;
+    }
+    if (!PublishLoadedCompanionPalette(slot, **instance)) return false;
+    binding.texture = *std::move(instance);
     return true;
   }
 
@@ -2765,6 +2896,7 @@ void ResetLiveActorAssetResources() {
   resources.actors = {};
   resources.weapons = {};
   resources.models.clear();
+  resources.actor_textures.clear();
   resources.weapon_models.clear();
   resources.sequences.clear();
   resources.sequence_keys.clear();
@@ -2951,6 +3083,17 @@ ActorGeometryInstance* LiveActorGeometry(const ActorRecord& actor) {
              : nullptr;
 }
 
+std::shared_ptr<ActorTextureInstance> LiveActorTexture(
+    const ActorRecord& actor) {
+  const auto slot = static_cast<std::size_t>(actor.instance.slot);
+  if (slot >= Content::Resources().actors.size()) return {};
+  const auto& binding = Content::Resources().actors[slot];
+  return binding.record == &actor &&
+                 Content::ActorAt(static_cast<int>(slot)) == &actor
+             ? binding.texture
+             : nullptr;
+}
+
 bool BindLiveActorGeometry(
     int slot, std::shared_ptr<const Content::ShpModelDocument> definition,
     std::uint8_t texture_v) {
@@ -2982,6 +3125,7 @@ bool BindLiveActorGeometry(
   auto& binding = Content::Resources().actors[slot];
   if (binding.record != actor) binding = {.record = actor};
   binding.geometry = std::move(instance);
+  binding.texture.reset();
   return true;
 }
 

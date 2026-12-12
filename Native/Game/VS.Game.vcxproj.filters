@@ -243,6 +243,9 @@
     <ClCompile Include="src\Actors\ActorTableLive.cpp">
       <Filter>src\Actors</Filter>
     </ClCompile>
+    <ClCompile Include="src\Actors\ActorTexture.cpp">
+      <Filter>src\Actors</Filter>
+    </ClCompile>
     <ClCompile Include="src\Actors\Animation.cpp">
       <Filter>src\Actors</Filter>
     </ClCompile>
@@ -3193,6 +3196,9 @@
       <Filter>include\Actors</Filter>
     </ClInclude>
     <ClInclude Include="include\Actors\ActorTableLive.hpp">
+      <Filter>include\Actors</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Actors\ActorTexture.hpp">
       <Filter>include\Actors</Filter>
     </ClInclude>
     <ClInclude Include="include\Actors\AnimationControl.hpp">

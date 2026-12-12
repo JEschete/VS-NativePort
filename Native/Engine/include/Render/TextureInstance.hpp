@@ -1,5 +1,7 @@
 #pragma once
 
+#include <bitset>
+#include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <memory>
@@ -35,6 +37,19 @@ class TextureInstance {
   [[nodiscard]] std::expected<void, std::string> ReplacePalettes(
       std::span<const std::vector<std::uint16_t>> palettes);
 
+  // Starts rows with no bound colors. Materials refuse used, unbound entries;
+  // partial source uploads can bind them without inventing missing colors.
+  [[nodiscard]] std::expected<void, std::string> ResetPalettes(
+      std::size_t rows);
+  [[nodiscard]] std::expected<void, std::string> UpdatePalette(
+      std::size_t row, std::size_t first,
+      std::span<const std::uint16_t> colors);
+  // Copies only bound entries in the common index range, never preview padding.
+  [[nodiscard]] std::expected<void, std::string> MergePalette(
+      std::size_t row, const TextureInstance& source, std::size_t source_row);
+  [[nodiscard]] std::expected<void, std::string> ValidatePalette(
+      std::size_t row) const;
+
   // Rectangles use pixels, not packed words. Patches replace pixels/indices,
   // retaining current palettes. Later patches win where rectangles overlap.
   // A complete replacement restores old footprints; failure changes nothing.
@@ -44,10 +59,16 @@ class TextureInstance {
   void Restore();
 
  private:
+  using IndexMask =
+      std::bitset<Content::PaletteCapacity(Content::ImageDepth::kIndexed8)>;
   explicit TextureInstance(std::shared_ptr<const Content::NativeImage> base);
+  void RefreshUsedIndices();
 
   std::shared_ptr<const Content::NativeImage> base_;
   Content::NativeImage image_;
+  IndexMask used_indices_{};
+  // Empty means every entry was supplied by a complete image/palette source.
+  std::vector<IndexMask> palette_bindings_;
 };
 
 }  // namespace VS::Render

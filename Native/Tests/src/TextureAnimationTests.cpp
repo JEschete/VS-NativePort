@@ -9,6 +9,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -18,6 +19,7 @@
 #include <catch2/generators/catch_generators.hpp>
 
 #include "Actors/ActorRecord.hpp"
+#include "Actors/ActorTexture.hpp"
 #include "Actors/Animation.hpp"
 #include "Actors/TextureAnimation.hpp"
 #include "Actors/TextureAnimationLive.hpp"
@@ -25,6 +27,8 @@
 #include "Actors/Textures.hpp"
 #include "Content/ModuleData.hpp"
 #include "Content/NativeImage.hpp"
+#include "Content/ShpFile.hpp"
+#include "Content/ShpModelFiles.hpp"
 #include "Legacy/Psx.hpp"
 #include "Render/Display.hpp"
 #include "Render/Frame.hpp"
@@ -752,6 +756,14 @@ TexturePatch FirstPatch(std::shared_ptr<const NativeImage> source) {
           .target_x = 1};
 }
 
+TexturePatch ExtraIndexPatch(ImageDepth depth) {
+  const auto source = TextureSource(depth);
+  const auto entries = VS::Content::PaletteCapacity(depth);
+  source->indices[0] = static_cast<std::uint8_t>(entries - 1);
+  for (auto& palette : source->palettes) palette.resize(entries);
+  return {.source = source, .width = 1, .height = 1};
+}
+
 void CheckTexturePixels(const TextureInstance& instance,
                         const NativeImage& base,
                         std::vector<std::uint8_t> indices) {
@@ -759,6 +771,44 @@ void CheckTexturePixels(const TextureInstance& instance,
   expected.indices = std::move(indices);
   CHECK(instance.Image() == expected);
 }
+
+std::shared_ptr<VS::Content::ShpModelDocument> TextureModel(ImageDepth depth) {
+  auto definition = std::make_shared<VS::Content::ShpModelDocument>();
+  definition->id = "model.test.texture";
+  definition->shp.colored = depth == ImageDepth::kIndexed4;
+  VS::Content::ShpTexture texture;
+  texture.flags = definition->shp.colored ? VS::Content::kShp4BitTexture
+                                          : VS::Content::kShp8BitTexture;
+  texture.width_byte = definition->shp.colored ? 2 : 4;
+  texture.height_byte = 1;
+  texture.palette_words = 2;
+  texture.palettes = {0, 0x8000, 0xFFFF, 0x001F};
+  texture.pixels = definition->shp.colored
+                       ? std::vector<std::uint8_t>{0x10, 0x32, 0x10, 0x32,
+                                                   0x10, 0x32, 0x10, 0x32}
+                       : TextureBase(depth)->indices;
+  definition->shp.texture = std::move(texture);
+  return definition;
+}
+
+std::shared_ptr<const actors::ActorTextureResource> ActorTextureResourceFor(
+    ImageDepth depth) {
+  auto resource = actors::BuildActorTexture(TextureModel(depth));
+  if (!resource) throw std::logic_error(resource.error());
+  return std::move(*resource);
+}
+
+std::shared_ptr<actors::ActorTextureInstance> ActorTextureFor(
+    std::shared_ptr<const actors::ActorTextureResource> resource) {
+  auto instance = actors::ActorTextureInstance::Create(std::move(resource));
+  if (!instance) throw std::logic_error(instance.error());
+  return std::make_shared<actors::ActorTextureInstance>(std::move(*instance));
+}
+
+constexpr std::array<std::uint16_t, 4> kActorColors{0, 0x8000, 0x001F, 0x83E0};
+constexpr auto kNormalPalette = actors::ActorTexturePalette::kNormal;
+constexpr auto kPulsedPalette = actors::ActorTexturePalette::kPulsed;
+constexpr auto kActorBlend = VS::Render::BlendMode::kAverage;
 }  // namespace
 
 TEST_CASE("Native texture patches isolate actors sharing the same base",
@@ -897,6 +947,7 @@ TEST_CASE("Native direct texture patches preserve color words and ownership",
   CHECK(instance->Image() == original);
   CHECK_FALSE(instance->ReplacePalettes(
       std::array{std::vector<std::uint16_t>{0x001F, 0x8000, 0xFFFF, 0}}));
+  CHECK_FALSE(instance->ResetPalettes(1));
 }
 
 TEST_CASE("Native palette replacement owns exact actor-local color words",
@@ -964,5 +1015,198 @@ TEST_CASE("Palette replacement validates every row before publication",
   REQUIRE_FALSE(result.has_value());
   if (result) return;
   CHECK(result.error().starts_with("texture palette"));
+  CHECK(instance->Image() == before);
+}
+
+TEST_CASE("Actor texture resources refuse incomplete definitions",
+          "[actor-texture-binding][native-actor-textures]") {
+  auto definition = TextureModel(ImageDepth::kIndexed8);
+  SECTION("missing definition") { definition.reset(); }
+  SECTION("unresolved lender") { definition->shp.texture.reset(); }
+  SECTION("truncated palette") {
+    if (!definition->shp.texture) return;
+    definition->shp.texture->palettes.pop_back();
+  }
+  SECTION("truncated pixels") {
+    if (!definition->shp.texture) return;
+    definition->shp.texture->pixels.pop_back();
+  }
+  const auto result = actors::BuildActorTexture(definition);
+  REQUIRE_FALSE(result.has_value());
+  if (result) return;
+  CHECK_FALSE(result.error().empty());
+}
+
+TEST_CASE("Actor texture palettes never authorize imported preview padding",
+          "[actor-texture-binding][native-actor-textures]") {
+  const auto depth = GENERATE(ImageDepth::kIndexed4, ImageDepth::kIndexed8);
+  const auto instance = ActorTextureFor(ActorTextureResourceFor(depth));
+  REQUIRE_FALSE(actors::BindActorTextureSurface(instance, false, kActorBlend));
+  REQUIRE(instance->UpdatePalette(kNormalPalette, 0,
+                                  std::span(kActorColors).first(2)));
+  const auto missing =
+      actors::BindActorTextureSurface(instance, false, kActorBlend);
+  REQUIRE_FALSE(missing.has_value());
+  if (missing) return;
+  CHECK(
+      missing.error() ==
+      "actor model.test.texture: texture palette 0 has no binding for index 2");
+  REQUIRE(instance->UpdatePalette(kNormalPalette, 2,
+                                  std::span(kActorColors).subspan(2)));
+  CHECK(actors::BindActorTextureSurface(instance, false, kActorBlend));
+}
+
+TEST_CASE("Actor texture pulse colors have an independent binding",
+          "[actor-texture-binding][native-actor-textures]") {
+  const auto instance =
+      ActorTextureFor(ActorTextureResourceFor(ImageDepth::kIndexed8));
+  REQUIRE(instance->UpdatePalette(kNormalPalette, 0, kActorColors));
+  REQUIRE(actors::BindActorTextureSurface(instance, false, kActorBlend));
+  REQUIRE_FALSE(actors::BindActorTextureSurface(instance, true, kActorBlend));
+  const std::array<std::uint16_t, 4> pulse{0x8000, 0xFFFF, 0, 0x7C00};
+  REQUIRE(instance->UpdatePalette(kPulsedPalette, 0, pulse));
+  const auto surface =
+      actors::BindActorTextureSurface(instance, true, kActorBlend);
+  REQUIRE(surface.has_value());
+  if (!surface) return;
+  const auto& palettes = surface->texture.texture->Image().palettes;
+  CHECK(std::ranges::equal(std::span(palettes[0]).first(4), kActorColors));
+  CHECK(std::ranges::equal(
+      std::span(palettes[surface->pulsed_palette_row]).first(4), pulse));
+}
+
+TEST_CASE("Actor palette updates are bounded and transactional",
+          "[actor-texture-binding][native-actor-textures]") {
+  const auto instance =
+      ActorTextureFor(ActorTextureResourceFor(ImageDepth::kIndexed4));
+  REQUIRE(instance->UpdatePalette(kNormalPalette, 0, kActorColors));
+  const auto before = instance->Texture().Image();
+  std::size_t first = 0;
+  auto row = kNormalPalette;
+  std::span<const std::uint16_t> colors(kActorColors);
+  SECTION("range overrun") { first = 15; }
+  SECTION("arithmetic overflow") {
+    first = std::numeric_limits<std::size_t>::max();
+  }
+  SECTION("empty update") { colors = {}; }
+  SECTION("unknown role") {
+    row = std::bit_cast<actors::ActorTexturePalette>(std::uint8_t{2});
+  }
+  CHECK_FALSE(instance->UpdatePalette(row, first, colors));
+  CHECK(instance->Texture().Image() == before);
+  CHECK(actors::BindActorTextureSurface(instance, false, kActorBlend));
+}
+
+TEST_CASE("Actor palette snapshots isolate shared resources and own updates",
+          "[actor-texture-binding][native-actor-textures]") {
+  const auto resource = ActorTextureResourceFor(ImageDepth::kIndexed8);
+  const auto first = ActorTextureFor(resource);
+  const auto second = ActorTextureFor(resource);
+  const auto original = *resource->image;
+  REQUIRE(first->UpdatePalette(kNormalPalette, 0, kActorColors));
+  const auto colors = std::span(first->Texture().Image().palettes[0]).first(3);
+  REQUIRE(first->UpdatePalette(kNormalPalette, 1, colors));
+  const std::array<std::uint16_t, 4> shifted{0, 0, 0x8000, 0x001F};
+  CHECK(std::ranges::equal(
+      std::span(first->Texture().Image().palettes[0]).first(4), shifted));
+  CHECK_FALSE(actors::BindActorTextureSurface(second, false, kActorBlend));
+  REQUIRE(second->UpdatePalette(kNormalPalette, 0, kActorColors));
+  CHECK(std::ranges::equal(
+      std::span(second->Texture().Image().palettes[0]).first(4), kActorColors));
+  CHECK(*resource->image == original);
+}
+
+TEST_CASE("Retained actor materials revalidate new patch palette dependencies",
+          "[actor-texture-binding][native-actor-textures]") {
+  const auto depth = GENERATE(ImageDepth::kIndexed4, ImageDepth::kIndexed8);
+  const auto instance = ActorTextureFor(ActorTextureResourceFor(depth));
+  REQUIRE(instance->UpdatePalette(kNormalPalette, 0, kActorColors));
+  const auto surface =
+      actors::BindActorTextureSurface(instance, false, kActorBlend);
+  REQUIRE(surface.has_value());
+  if (!surface) return;
+  const auto entries = VS::Content::PaletteCapacity(depth);
+  const auto patch = ExtraIndexPatch(depth);
+  REQUIRE(instance->ReplacePatches(std::span(&patch, 1)));
+  CHECK_FALSE(surface->texture.Validate());
+  REQUIRE(instance->UpdatePalette(kNormalPalette, entries - 1,
+                                  std::span(kActorColors).last(1)));
+  CHECK(surface->texture.Validate());
+}
+
+TEST_CASE("Restoring actor pixels removes patch-only palette dependencies",
+          "[actor-texture-binding][native-actor-textures]") {
+  const auto instance =
+      ActorTextureFor(ActorTextureResourceFor(ImageDepth::kIndexed8));
+  REQUIRE(instance->UpdatePalette(kNormalPalette, 0, kActorColors));
+  const auto patch = ExtraIndexPatch(ImageDepth::kIndexed8);
+  REQUIRE(instance->ReplacePatches(std::span(&patch, 1)));
+  CHECK_FALSE(instance->ValidatePalette(kNormalPalette));
+  instance->Restore();
+  CHECK(instance->ValidatePalette(kNormalPalette));
+  CHECK(instance->Texture().Image().indices ==
+        TextureBase(ImageDepth::kIndexed8)->indices);
+}
+
+TEST_CASE("Actor material owners survive binding release",
+          "[actor-texture-binding][native-actor-textures]") {
+  auto instance =
+      ActorTextureFor(ActorTextureResourceFor(ImageDepth::kIndexed4));
+  const std::weak_ptr<actors::ActorTextureInstance> retained = instance;
+  REQUIRE(instance->UpdatePalette(kNormalPalette, 0, kActorColors));
+  auto surface = actors::BindActorTextureSurface(instance, false, kActorBlend);
+  REQUIRE(surface.has_value());
+  if (!surface) return;
+  instance.reset();
+  CHECK_FALSE(retained.expired());
+  CHECK(surface->texture.Validate());
+  surface->texture.texture.reset();
+  CHECK(retained.expired());
+}
+
+TEST_CASE("Palette merging preserves colors absent from the source binding",
+          "[actor-texture-binding][native-actor-textures]") {
+  const auto resource = ActorTextureResourceFor(ImageDepth::kIndexed8);
+  const auto source = ActorTextureFor(resource);
+  const auto target = ActorTextureFor(resource);
+  REQUIRE(source->UpdatePalette(kPulsedPalette, 0,
+                                std::span(kActorColors).first(2)));
+  REQUIRE(target->UpdatePalette(kNormalPalette, 2,
+                                std::span(kActorColors).subspan(2)));
+  REQUIRE(target->MergePalette(kNormalPalette, *source, kPulsedPalette));
+  CHECK(target->ValidatePalette(kNormalPalette));
+  CHECK(std::ranges::equal(
+      std::span(target->Texture().Image().palettes[0]).first(4), kActorColors));
+}
+
+TEST_CASE("Palette merging does not authorize unbound source padding",
+          "[actor-texture-binding][native-actor-textures]") {
+  const auto resource = ActorTextureResourceFor(ImageDepth::kIndexed8);
+  const auto source = ActorTextureFor(resource);
+  const auto target = ActorTextureFor(resource);
+  REQUIRE(source->UpdatePalette(kNormalPalette, 0, kActorColors));
+  REQUIRE(target->MergePalette(kNormalPalette, *source, kNormalPalette));
+  const auto patch = ExtraIndexPatch(ImageDepth::kIndexed8);
+  REQUIRE(target->ReplacePatches(std::span(&patch, 1)));
+  CHECK_FALSE(target->ValidatePalette(kNormalPalette));
+  const std::array<std::uint16_t, 1> transparent{0};
+  REQUIRE(source->UpdatePalette(kNormalPalette, 255, transparent));
+  REQUIRE(target->MergePalette(kNormalPalette, *source, kNormalPalette));
+  CHECK(target->ValidatePalette(kNormalPalette));
+}
+
+TEST_CASE("Reset palette binding state is independent of pixel restoration",
+          "[texture-instance][actor-texture-binding]") {
+  auto instance = TextureInstance::Create(TextureBase(ImageDepth::kIndexed4));
+  REQUIRE(instance.has_value());
+  if (!instance) return;
+  REQUIRE(instance->ResetPalettes(1));
+  instance->Restore();
+  CHECK_FALSE(instance->ValidatePalette(0));
+  REQUIRE(
+      instance->ReplacePalettes(TextureBase(ImageDepth::kIndexed4)->palettes));
+  CHECK(instance->ValidatePalette(0));
+  const auto before = instance->Image();
+  CHECK_FALSE(instance->ResetPalettes(0));
   CHECK(instance->Image() == before);
 }

@@ -73,6 +73,7 @@
     <ClCompile Include="src\Actors\ActorTableLive.cpp">
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
+    <ClCompile Include="src\Actors\ActorTexture.cpp" />
     <ClCompile Include="src\Actors\Animation.cpp" />
     <ClCompile Include="src\Actors\AnimationControl.cpp" />
     <ClCompile Include="src\Actors\AnimationControlLive.cpp">
@@ -1789,6 +1790,7 @@
     <ClInclude Include="include\Actors\ActorStateLive.hpp" />
     <ClInclude Include="include\Actors\ActorStateRecord.hpp" />
     <ClInclude Include="include\Actors\ActorTableLive.hpp" />
+    <ClInclude Include="include\Actors\ActorTexture.hpp" />
     <ClInclude Include="include\Actors\AnimationControl.hpp" />
     <ClInclude Include="include\Actors\AnimationControlLive.hpp" />
     <ClInclude Include="include\Actors\AnimationEvents.hpp" />

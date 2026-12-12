@@ -17,6 +17,7 @@
 
 #include "Actors/ActorGeometry.hpp"
 #include "Actors/ActorRecord.hpp"
+#include "Actors/ActorTexture.hpp"
 #include "Actors/AnimationControlLive.hpp"
 #include "Actors/AnimationPoseLive.hpp"
 #include "Actors/AppearanceLiveState.hpp"
@@ -629,9 +630,12 @@ class LiveBodyGeometryWorld {
 class LiveBodyQueueWorld : public LiveBodyGeometryWorld {
  public:
   static constexpr VS::Content::ActorAssetOwner kOwner{.value = 199};
-  explicit LiveBodyQueueWorld(int first_slot = kFirstSlot)
+  explicit LiveBodyQueueWorld(int first_slot = kFirstSlot,
+                              int second_slot = kFirstSlot + 1)
       : first_slot_(first_slot),
-        saved_first_(VS::Actors::actorRecords[first_slot]) {
+        second_slot_(second_slot),
+        saved_first_(VS::Actors::actorRecords[first_slot]),
+        saved_second_(VS::Actors::actorRecords[second_slot]) {
     VS::Content::ClearLiveActorAssetQueue();
     VS::Content::ResetLiveActorAssetResources();
     active = this;
@@ -639,6 +643,7 @@ class LiveBodyQueueWorld : public LiveBodyGeometryWorld {
       VS::Actors::actorRecords[kFirstSlot + index] = nullptr;
     }
     VS::Actors::actorRecords[first_slot_] = nullptr;
+    VS::Actors::actorRecords[second_slot_] = nullptr;
     std::ranges::fill(Render::legacyActorTextureSlots, Render::TextureSlot{});
     VS::Actors::textureSlotOrigins.fill(0);
     Render::InitializeLiveClutAnimation();
@@ -655,9 +660,10 @@ class LiveBodyQueueWorld : public LiveBodyGeometryWorld {
     }
     for (std::size_t index = 0; index < actors.size(); ++index) {
       VS::Content::DiscardLiveActorModel(
-          index == 0 ? first_slot_ : kFirstSlot + 1, &actors[index]);
+          index == 0 ? first_slot_ : second_slot_, &actors[index]);
     }
     VS::Actors::actorRecords[first_slot_] = saved_first_;
+    VS::Actors::actorRecords[second_slot_] = saved_second_;
     VS::Content::ResetLiveActorAssetResources();
     std::ranges::copy(saved_textures_, Render::legacyActorTextureSlots);
     VS::Actors::textureSlotRowOffsets = saved_rows_;
@@ -681,9 +687,9 @@ class LiveBodyQueueWorld : public LiveBodyGeometryWorld {
         table != VS::Content::ActorRecordTable::kActor) {
       return VS::Content::AssetAddress::kNone;
     }
-    const int index = slot == active->first_slot_ ? 0
-                      : slot == kFirstSlot + 1    ? 1
-                                                  : -1;
+    const int index = slot == active->first_slot_    ? 0
+                      : slot == active->second_slot_ ? 1
+                                                     : -1;
     if (index < 0) return VS::Content::AssetAddress::kNone;
     // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange)
     return static_cast<VS::Content::AssetAddress>(
@@ -729,6 +735,12 @@ class LiveBodyQueueWorld : public LiveBodyGeometryWorld {
     }
     REQUIRE(VS::Content::LiveActorAssetCompletion(ticket).outcome ==
             VS::Content::ActorAssetOutcome::kLoaded);
+  }
+  std::shared_ptr<VS::Actors::ActorTextureInstance> Texture(
+      std::size_t index = 0) const {
+    auto texture = VS::Actors::LiveActorTexture(actors.at(index));
+    if (!texture) throw std::logic_error("fixture actor has no native texture");
+    return texture;
   }
   static std::shared_ptr<VS::Content::ShpModelDocument> Model() {
     auto definition = Definition(257);
@@ -793,7 +805,9 @@ class LiveBodyQueueWorld : public LiveBodyGeometryWorld {
  private:
   static inline LiveBodyQueueWorld* active = nullptr;
   int first_slot_ = kFirstSlot;
+  int second_slot_ = kFirstSlot + 1;
   VS::Actors::ActorRecord* saved_first_ = nullptr;
+  VS::Actors::ActorRecord* saved_second_ = nullptr;
   std::array<Render::TextureSlot, VS::Content::kActorTextureSlots>
       saved_textures_ = std::to_array(Render::legacyActorTextureSlots);
   VS::Actors::TextureSlotRows saved_rows_ = VS::Actors::textureSlotRowOffsets;
@@ -1793,6 +1807,181 @@ TEST_CASE("Native texture reload does not overwrite borrowed textures",
   CHECK(Render::legacyActorTextureSlots[new_slot].reference_count == 2);
   CHECK(world.State().resource->texture_v != old_v);
   CHECK(world.State().vertices[0].x == 42);
+}
+
+TEST_CASE("Loaded actor textures share definitions but retain palette variants",
+          "[native-body-queue][actor-texture-binding]") {
+  LiveBodyQueueWorld world;
+  const auto body = LiveBodyQueueWorld::Model();
+  if (!body->shp.texture) throw std::logic_error("fixture needs a texture");
+  body->shp.texture->palette_words = 160;
+  body->shp.texture->palettes.resize(320, 0x7FFF);
+  std::fill(body->shp.texture->palettes.begin() + 160,
+            body->shp.texture->palettes.end(), 0x1234);
+  world.Complete(world.Submit(body));
+  world.Complete(world.Submit(body, 3, 9, {}, 1));
+  const auto first = world.Texture();
+  const auto second = world.Texture(1);
+  CHECK(&first->Resource() == &second->Resource());
+  CHECK(first->Texture().Image().palettes[0][0] == 0x7FFF);
+  CHECK(second->Texture().Image().palettes[0][0] == 0x1234);
+  const std::array<std::uint16_t, 1> changed{0x8000};
+  REQUIRE(first->UpdatePalette(VS::Actors::ActorTexturePalette::kNormal, 0,
+                               changed));
+  CHECK(second->Texture().Image().palettes[0][0] == 0x1234);
+  CHECK(body->shp.texture->palettes[0] == 0x7FFF);
+}
+
+TEST_CASE("Companion texture initialization preserves its shared pulse palette",
+          "[native-body-queue][actor-texture-binding]") {
+  const bool secondary_first = GENERATE(false, true);
+  LiveBodyQueueWorld world(1, 16);
+  const auto primary = LiveBodyQueueWorld::Model();
+  const auto secondary = LiveBodyQueueWorld::Model();
+  if (!primary->shp.texture || !secondary->shp.texture) {
+    throw std::logic_error("fixture needs a texture");
+  }
+  primary->shp.texture->palette_words = 160;
+  primary->shp.texture->palettes.resize(320, 0x7FFF);
+  secondary->shp.colored = true;
+  secondary->shp.texture->flags = VS::Content::kShp4BitTexture;
+  secondary->shp.texture->palettes[0] = 0x1234;
+  world.Complete(world.Submit(secondary_first ? secondary : primary,
+                              secondary_first ? 16 : 1));
+  world.Complete(world.Submit(secondary_first ? primary : secondary,
+                              secondary_first ? 1 : 16));
+  const auto first = world.Texture();
+  const auto second = world.Texture(1);
+  const auto color = secondary_first ? 0x7FFF : 0x1234;
+  CHECK(first->Texture().Image().palettes[1][0] == color);
+  CHECK(second->Texture().Image().palettes[0][0] == color);
+  CHECK(first->Texture().Image().palettes[0][0] == 0x7FFF);
+  CHECK_FALSE(
+      second->ValidatePalette(VS::Actors::ActorTexturePalette::kPulsed));
+}
+
+TEST_CASE("Native texture reload replaces only its exact actor image",
+          "[native-body-queue][native-texture-reload][actor-texture-binding]") {
+  LiveBodyQueueWorld world(0);
+  const auto body = LiveBodyQueueWorld::Model();
+  world.Complete(world.Submit(body, 0, 0));
+  world.Complete(world.Submit(LiveBodyQueueWorld::Borrower(*body), 3, 13,
+                              VS::Content::LiveActorModelResource(0)));
+  const auto retained = world.Texture();
+  const auto borrower = world.Texture(1);
+  world.Complete(world.Submit(LiveBodyQueueWorld::ReloadTexture(), 0, 6));
+  const auto replacement = world.Texture();
+  CHECK(replacement != retained);
+  CHECK(replacement->Texture().Image().indices[0] == 2);
+  CHECK(replacement->Texture().Image().palettes[0][0] == 0x1234);
+  CHECK(retained->Texture().Image().indices[0] == 1);
+  CHECK(retained->Texture().Image().palettes[0][0] == 0x7FFF);
+  CHECK(world.Texture(1) == borrower);
+  CHECK(&borrower->Resource() == &retained->Resource());
+}
+
+TEST_CASE("Companion textures retain palette entries supplied by their peer",
+          "[native-body-queue][actor-texture-binding]") {
+  LiveBodyQueueWorld world(1, 16);
+  const auto primary = LiveBodyQueueWorld::Model();
+  const auto secondary = LiveBodyQueueWorld::Model();
+  if (!primary->shp.texture || !secondary->shp.texture) {
+    throw std::logic_error("fixture needs a texture");
+  }
+  primary->shp.texture->palette_words = 160;
+  primary->shp.texture->palettes.resize(320, 0x7FFF);
+  primary->shp.texture->palettes[100] = 0x83E0;
+  secondary->shp.texture->pixels[0] = 100;
+  world.Complete(world.Submit(primary, 1));
+  world.Complete(world.Submit(secondary, 16));
+  const auto texture = world.Texture(1);
+  CHECK(texture->Texture().Image().palettes[0][100] == 0x83E0);
+  CHECK(texture->Texture().Image().palettes[0][100] ==
+        Render::GamePages().At(Render::kClutVramX + 100,
+                               Render::kClutVramY + 23));
+  CHECK(texture->ValidatePalette(VS::Actors::ActorTexturePalette::kNormal));
+}
+
+TEST_CASE("An empty body palette stays unbound instead of inventing colors",
+          "[native-body-queue][actor-texture-binding]") {
+  LiveBodyQueueWorld world;
+  const auto body = LiveBodyQueueWorld::Model();
+  if (!body->shp.texture) throw std::logic_error("fixture needs a texture");
+  body->shp.texture->palette_words = 0;
+  body->shp.texture->palettes.clear();
+  world.Complete(world.Submit(body));
+  CHECK_FALSE(VS::Actors::BindActorTextureSurface(world.Texture(), false,
+                                                  Render::BlendMode::kAverage));
+}
+
+TEST_CASE("Shared-palette actor slots do not assume their own body colors",
+          "[native-body-queue][actor-texture-binding]") {
+  LiveBodyQueueWorld world(12);
+  world.Complete(world.Submit(LiveBodyQueueWorld::Model(), 12));
+  const auto texture = world.Texture();
+  CHECK_FALSE(
+      texture->ValidatePalette(VS::Actors::ActorTexturePalette::kNormal));
+  CHECK_FALSE(
+      texture->ValidatePalette(VS::Actors::ActorTexturePalette::kPulsed));
+}
+
+TEST_CASE("Malformed native image bindings refuse before actor publication",
+          "[native-body-queue][actor-texture-binding]") {
+  LiveBodyQueueWorld world(16);
+  const auto body = LiveBodyQueueWorld::Model();
+  if (!body->shp.texture) throw std::logic_error("fixture needs a texture");
+  body->shp.colored = true;
+  body->shp.texture->flags = VS::Content::kShp4BitTexture;
+  body->shp.texture->palette_words = 32;
+  body->shp.texture->palettes.resize(64, 0x1234);
+  const auto before =
+      Render::GamePages().At(Render::kClutVramX, Render::kClutVramY + 23);
+  const auto ticket = world.Submit(body, 16);
+  for (int tick = 0; tick < 4; ++tick) {
+    VS::Content::UpdateLiveActorAssetQueue();
+  }
+  CHECK(VS::Content::LiveActorAssetCompletion(ticket).outcome ==
+        VS::Content::ActorAssetOutcome::kFailed);
+  CHECK(VS::Actors::actorRecords[16] == nullptr);
+  CHECK(Render::GamePages().At(Render::kClutVramX, Render::kClutVramY + 23) ==
+        before);
+}
+
+TEST_CASE("Actor texture bindings retire without invalidating retained images",
+          "[native-body-queue][actor-texture-binding][asset-ownership]") {
+  VS::Actors::ActorRecord replacement{};
+  LiveBodyQueueWorld world(0);
+  world.Complete(world.Submit(LiveBodyQueueWorld::Model(), 0, 0));
+  const auto retained = world.Texture();
+  const auto before = retained->Texture().Image();
+  SECTION("exact record replacement") {
+    replacement.instance.slot = 0;
+    VS::Actors::actorRecords[0] = &replacement;
+    CHECK_FALSE(VS::Actors::LiveActorTexture(replacement));
+  }
+  SECTION("resource reset") { VS::Content::ResetLiveActorAssetResources(); }
+  SECTION("actor release") {
+    REQUIRE(VS::Content::ReleaseLiveActorModel(0, false) == 0);
+  }
+  CHECK_FALSE(VS::Actors::LiveActorTexture(world.actors[0]));
+  CHECK(retained->Texture().Image() == before);
+  CHECK(VS::Actors::BindActorTextureSurface(retained, true,
+                                            Render::BlendMode::kAverage));
+}
+
+TEST_CASE("Cancelled texture reload preserves the native texture instance",
+          "[native-body-queue][native-texture-reload][actor-texture-binding]") {
+  LiveBodyQueueWorld world(0);
+  world.Complete(world.Submit(LiveBodyQueueWorld::Model(), 0, 0));
+  const auto retained = world.Texture();
+  const auto before = retained->Texture().Image();
+  const auto ticket = world.Submit(LiveBodyQueueWorld::ReloadTexture(), 0, 6);
+  VS::Content::UpdateLiveActorAssetQueue();
+  REQUIRE(VS::Content::CancelLiveActorAssetRequests(world.kOwner));
+  CHECK(VS::Content::LiveActorAssetCompletion(ticket).outcome ==
+        VS::Content::ActorAssetOutcome::kCancelled);
+  CHECK(world.Texture() == retained);
+  CHECK(retained->Texture().Image() == before);
 }
 
 TEST_CASE("Retained native snapshots survive texture reload and unload",

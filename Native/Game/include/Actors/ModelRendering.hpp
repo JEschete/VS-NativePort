@@ -29,6 +29,7 @@ inline constexpr std::size_t kRoomGimmickSlots = 16;
 inline constexpr std::size_t kWeaponBoneLimit = 4;
 // The texture slots the setup initializes, of each table.
 inline constexpr std::size_t kInitializedActorTextureSlots = 24;
+inline constexpr std::size_t kOwnActorPaletteSlots = 12;
 inline constexpr std::size_t kWeaponTextureSlots = 20;
 
 // A VRAM position in 16-bit columns and rows.

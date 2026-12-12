@@ -48,7 +48,6 @@ constexpr std::uint32_t kNoBlend = 0;
 // Actor palettes are 16-color runs of column 768; slots below 12 have rows
 // 228 and 246 onwards, the rest share rows 229 and 247.
 constexpr std::uint32_t kActorPaletteColumn = 768;
-constexpr std::size_t kOwnPaletteSlots = 12;
 constexpr std::uint32_t kActorPaletteRow = 228;
 constexpr std::uint32_t kActorAlternatePaletteRow = 246;
 constexpr std::uint32_t kSharedPaletteRow = 229;
@@ -268,7 +267,7 @@ TextureSlotIds ActorTextureSlotIds(std::size_t slot, std::int16_t origin_column,
       VramPosition{static_cast<std::uint32_t>(origin_column)
                        << kPageColumnShift,
                    static_cast<std::uint32_t>(origin_page) << kOriginRowShift});
-  if (slot < kOwnPaletteSlots) {
+  if (slot < kOwnActorPaletteSlots) {
     const auto row = static_cast<std::uint32_t>(slot);
     ids.palette = ClutId({kActorPaletteColumn, kActorPaletteRow + row});
     ids.alternate_palette =

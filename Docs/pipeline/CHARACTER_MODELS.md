@@ -127,14 +127,15 @@ Weapons are §6.2.4 and ZUD enemy archetypes §6.2.5.
       including current lenders. It validates current dependencies, depth and unique image/model bindings.
       Snapshots survive edits and store teardown. Region dimensions are independent; ETM packing and sheet limits
       apply only to the explicit reconstruction reader, which uses this API. Production still reconstructs ETM.
-    - `Render::TextureInstance` shares an immutable base but owns current pixels and palettes. Palette replacement
-      owns complete rows at the base's entry capacity; direct textures refuse it. Pixel patch replacement/restoration
-      retains these animated palettes. Invalid bindings change nothing. Patch coordinates are pixels, not packed
-      words; replacing patches restores old footprints, and later patches win overlaps.
+    - `Render::TextureInstance` owns current pixels/palettes over an immutable base. Complete rows or partial
+      bindings use the base's entry capacity; direct images refuse palette replacement. Materials recheck unbound
+      used entries at drawing. Pixel patches/restoration retain palettes; invalid updates change nothing.
+      Coordinates are pixels, replacing patches restores old footprints, and later patches win overlaps.
     - `NativeTextureMaterial` binds owned images to typed polygons with explicit palette/blend selection and
       image-local UVs (transparent border), without source page uploads or CLUT lookup. Frames retain owners;
-      packet encoding refuses native materials. Production actor drawing, deferred updates, complete actor/equipment
-      palettes and retirement remain [#207](https://github.com/JEschete/VS-NativePort/issues/207) work.
+      packet encoding refuses native materials. [Actor texture bindings](MODEL_GEOMETRY.md#owned-texture-bindings)
+      retain initial palette snapshots; production drawing, deferred updates and complete palettes remain
+      [#207](https://github.com/JEschete/VS-NativePort/issues/207) work.
 - **Extension adoption gate:** once the payload is exercised by both consumers, assess packaging it as one documented optional vendor extension. Choose a project/vendor namespace, publish its schema and fallback behavior, and test both readers before switching the writer. Do not invent a `KHR_` or `EXT_` standard. The extension must be in `extensionsUsed`, but not `extensionsRequired`, only while the asset has a valid standard preview without it. See the [glTF extension rules](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#specifying-extensions) and [extension registry guidance](https://github.com/KhronosGroup/glTF/tree/main/extensions).
 - There is **one authoritative VS payload** per asset. A packaging change requires a schema/converter-version change and an explicit migration; do not emit independently editable copies in both `extras` and an extension. A native loader rejects missing required VS data or unsupported versions with an actionable error, even when a generic viewer can still show the baseline.
 - Ordinary viewers need not execute facial tracks, event commands or VS rendering rules. Ignoring custom data is not a promise to preserve it on re-export. Before accepting an edited model, validate the VS payload and references; missing or altered metadata must be reported, not silently defaulted.

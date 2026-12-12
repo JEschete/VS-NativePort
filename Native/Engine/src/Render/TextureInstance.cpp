@@ -75,7 +75,14 @@ void CopyPatch(Content::NativeImage& target, const TexturePatch& patch) {
 
 TextureInstance::TextureInstance(
     std::shared_ptr<const Content::NativeImage> base)
-    : base_(std::move(base)), image_(*base_) {}
+    : base_(std::move(base)), image_(*base_) {
+  RefreshUsedIndices();
+}
+
+void TextureInstance::RefreshUsedIndices() {
+  used_indices_.reset();
+  for (const auto index : image_.indices) used_indices_.set(index);
+}
 
 std::expected<TextureInstance, std::string> TextureInstance::Create(
     std::shared_ptr<const Content::NativeImage> base) {
@@ -98,6 +105,7 @@ std::expected<void, std::string> TextureInstance::ReplacePatches(
   replacement.palettes = image_.palettes;
   for (const auto& patch : patches) CopyPatch(replacement, patch);
   image_ = std::move(replacement);
+  RefreshUsedIndices();
   return {};
 }
 
@@ -120,12 +128,86 @@ std::expected<void, std::string> TextureInstance::ReplacePalettes(
   std::vector<std::vector<std::uint16_t>> replacement(palettes.begin(),
                                                       palettes.end());
   image_.palettes = std::move(replacement);
+  palette_bindings_.clear();
+  return {};
+}
+
+std::expected<void, std::string> TextureInstance::ResetPalettes(
+    std::size_t rows) {
+  if (!Content::IsIndexed(image_.depth) || rows == 0) {
+    return std::unexpected("unbound palettes need an indexed image and rows");
+  }
+  std::vector palettes(rows,
+                       std::vector<std::uint16_t>(base_->PaletteEntries()));
+  std::vector<IndexMask> bindings(rows);
+  image_.palettes = std::move(palettes);
+  palette_bindings_ = std::move(bindings);
+  return {};
+}
+
+std::expected<void, std::string> TextureInstance::UpdatePalette(
+    std::size_t row, std::size_t first, std::span<const std::uint16_t> colors) {
+  if (row >= image_.palettes.size()) {
+    return std::unexpected("texture palette update names no row");
+  }
+  const auto entries = image_.PaletteEntries();
+  if (colors.empty() || first > entries || colors.size() > entries - first) {
+    return std::unexpected("texture palette update is empty or out of bounds");
+  }
+  auto replacement = image_.palettes[row];
+  std::ranges::copy(colors, std::span(replacement).subspan(first).begin());
+  image_.palettes[row] = std::move(replacement);
+  if (!palette_bindings_.empty()) {
+    for (std::size_t index = first; index < first + colors.size(); ++index) {
+      palette_bindings_[row].set(index);
+    }
+  }
+  return {};
+}
+
+std::expected<void, std::string> TextureInstance::ValidatePalette(
+    std::size_t row) const {
+  if (row >= image_.palettes.size()) {
+    return std::unexpected("texture palette binding names no row");
+  }
+  if (palette_bindings_.empty()) return {};
+  const auto missing = used_indices_ & ~palette_bindings_[row];
+  if (missing.none()) return {};
+  for (std::size_t index = 0; index < missing.size(); ++index) {
+    if (missing.test(index)) {
+      return std::unexpected(std::format(
+          "texture palette {} has no binding for index {}", row, index));
+    }
+  }
+  return {};
+}
+
+std::expected<void, std::string> TextureInstance::MergePalette(
+    std::size_t row, const TextureInstance& source, std::size_t source_row) {
+  if (row >= image_.palettes.size() ||
+      source_row >= source.image_.palettes.size()) {
+    return std::unexpected("texture palette merge names no row");
+  }
+  auto replacement = image_.palettes[row];
+  IndexMask copied;
+  const auto& colors = source.image_.palettes[source_row];
+  const auto count = std::min(replacement.size(), colors.size());
+  for (std::size_t index = 0; index < count; ++index) {
+    if (source.palette_bindings_.empty() ||
+        source.palette_bindings_[source_row].test(index)) {
+      replacement[index] = colors[index];
+      copied.set(index);
+    }
+  }
+  image_.palettes[row] = std::move(replacement);
+  if (!palette_bindings_.empty()) palette_bindings_[row] |= copied;
   return {};
 }
 
 void TextureInstance::Restore() {
   image_.indices = base_->indices;
   image_.texels = base_->texels;
+  RefreshUsedIndices();
 }
 
 std::expected<void, std::string> NativeTextureMaterial::Validate() const {
@@ -136,6 +218,9 @@ std::expected<void, std::string> NativeTextureMaterial::Validate() const {
       return std::unexpected(std::format(
           "native material palette row {} exceeds its {} palette rows",
           palette_row, image.palettes.size()));
+    }
+    if (auto valid = texture->ValidatePalette(palette_row); !valid) {
+      return valid;
     }
   } else if (palette_row != 0) {
     return std::unexpected("a direct native texture has no palette rows");
