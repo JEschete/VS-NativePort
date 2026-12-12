@@ -76,6 +76,10 @@ Source quirks stay explicit:
 - A final track command may be cut off by its bank/next element. The original
   clips end before that cut. Preserve the cut bytes as unread data, but reject
   an authored clip that would play into them.
+- Bytes between the pieces clips reference are unread pool elements too (239
+  across the corpus, cut commands included). They keep file order for exact
+  offline reconstruction; native validation refuses a reference to one, so
+  playback never reads them.
 - Unused mappings beyond the declared clip headers are
   `{"unavailable_source_clip": n}`, distinct from a valid clip or intentional
   `null` slot. The number is provenance for exact offline reconstruction, not
@@ -229,8 +233,9 @@ establish earned combat/campaign progression
 ## Remaining adoption
 
 The [production inspector and exact texture exports](../CHARACTER_INSPECTION.md)
-use the shared native playback state. Semantic actor/skeleton/clip identities,
-remaining authoring meanings, compatibility retirement and interchange gates
-remain open in #206. Conversion, typed loading
-or a passing preservation test does not establish those gates or retire all
-identity adapters.
+use the shared native playback state. The [seeded cold read](ANIMATION_SETS_COLD_READ.md)
+read ten binding and motion records and checked an edit of each through
+production binding and playback. Clip identities stay source positions. Interchange,
+the remaining semantic identities and compatibility retirement remain open in #206.
+Conversion, typed loading or a passing preservation test does not establish those
+gates or retire all identity adapters.

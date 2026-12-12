@@ -1499,5 +1499,103 @@ class EnemyColdReadTests(unittest.TestCase):
                     self.assertNotEqual(edit["from"], edit["to"])
 
 
+EXTRACTED_SETS = ROOT / "Native" / "data" / "models" / "animation-sets"
+SET_COLD_READ_FAMILIES = ("binding", "motion")
+
+
+def set_cold_read_pools(sets: Path) -> dict[str, dict[str, list[tuple[str, str]]]]:
+    """Each family's records by kind, as (set id, JSON pointer).
+
+    An event script's closing `end` belongs to its script, not a record, and
+    unread pool bytes hold nothing to read.
+    """
+    pools: dict[str, dict[str, list[tuple[str, str]]]] = {
+        family: {} for family in SET_COLD_READ_FAMILIES
+    }
+
+    def add(family: str, kind: str, set_id: str, pointer: str) -> None:
+        pools[family].setdefault(kind, []).append((set_id, pointer))
+
+    for path in sorted(sets.glob("*.json")):
+        set_id = f"animation-set.{path.stem}"
+        for index, entry in enumerate(load(path)["entries"]):
+            at = f"/entries/{index}"
+            add("binding", "entry", set_id, at)
+            for model in range(len(entry["actor_models"])):
+                add("binding", "actor_model", set_id, f"{at}/actor_models/{model}")
+            bank = entry["bank"]
+            for slot in range(len(bank["map"])):
+                add("binding", "mapping", set_id, f"{at}/bank/map/{slot}")
+            for clip in range(len(bank["clips"])):
+                add("motion", "clip", set_id, f"{at}/bank/clips/{clip}")
+            for element, value in enumerate(bank["motion"]):
+                pointer = f"{at}/bank/motion/{element}"
+                if "vector" in value or "scale" in value or "commands" in value:
+                    add("motion", "track", set_id, pointer)
+                for event, step in enumerate(value.get("events", [])):
+                    if step["op"] != "end":
+                        add("motion", "event", set_id, f"{pointer}/events/{event}")
+    return pools
+
+
+def set_cold_read_sample(
+    family: str, kinds: dict[str, list[tuple[str, str]]]
+) -> list[tuple[str, str, str]]:
+    """Five records: the kinds in a seeded order, a seeded record of each."""
+    rng = random.Random(f"206:animation-set-{family}:1")
+    order = rng.sample(sorted(kinds), len(kinds))
+    picked = []
+    for index in range(5):
+        kind = order[index % len(order)]
+        picked.append((kind, *rng.choice(kinds[kind])))
+    return picked
+
+
+class AnimationSetColdReadTests(unittest.TestCase):
+    """The seeded shared animation set cold read (#206, ANIMATION_SETS_COLD_READ.md).
+
+    AnimationSetColdReadTests.cpp loads, writes back and encodes the same edits.
+    """
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        if not EXTRACTED_SETS.is_dir():
+            raise unittest.SkipTest("Extracted Native/data is unavailable")
+        cls.fixture = load(FIXTURES / "animation" / "cold-read-edits.json")
+        cls.validator = schema_validator(
+            "animation-set.schema.json", ("actor-animation.schema.json",)
+        )
+
+    def test_the_seed_selects_the_recorded_records(self) -> None:
+        pools = set_cold_read_pools(EXTRACTED_SETS)
+        sampled = [
+            (family, *record)
+            for family in SET_COLD_READ_FAMILIES
+            for record in set_cold_read_sample(family, pools[family])
+        ]
+        recorded = [
+            (each["family"], each["kind"], each["set"], each["record"])
+            for each in self.fixture["records"]
+        ]
+        self.assertEqual(recorded, sampled)
+
+    def test_each_edit_changes_its_record_and_stays_valid(self) -> None:
+        for record in self.fixture["records"]:
+            with self.subTest(record["set"], record=record["record"]):
+                path = EXTRACTED_SETS / (
+                    record["set"].removeprefix("animation-set.") + ".json"
+                )
+                document = load(path)
+                owner = record["record"]
+                before = copy.deepcopy(at_pointer(document, owner))
+                for edit in record["edits"]:
+                    self.assertTrue(edit["pointer"].startswith(owner))
+                    self.assertEqual(at_pointer(document, edit["pointer"]), edit["from"])
+                    set_at_pointer(document, edit["pointer"], edit["to"])
+                self.assertNotEqual(at_pointer(document, owner), before)
+                errors = self.validator.iter_errors(document)
+                self.assertEqual([error.message for error in errors], [])
+
+
 if __name__ == "__main__":
     unittest.main()

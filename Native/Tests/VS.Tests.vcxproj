@@ -114,6 +114,7 @@
     <ClCompile Include="src\AnalyzeGridTests.cpp" />
     <ClCompile Include="src\AnimationControlTests.cpp" />
     <ClCompile Include="src\AnimationPoseTests.cpp" />
+    <ClCompile Include="src\AnimationSetColdReadTests.cpp" />
     <ClCompile Include="src\AnimationSetNamingTests.cpp" />
     <ClCompile Include="src\AppearanceTests.cpp" />
     <ClCompile Include="src\AppearanceTransitionTests.cpp" />

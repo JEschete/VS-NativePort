@@ -1,0 +1,120 @@
+{
+  "seed": "206:animation-set-<family>:1",
+  "records": [
+    {
+      "family": "binding",
+      "kind": "actor_model",
+      "set": "animation-set.torture-without-end",
+      "entry": 2,
+      "record": "/entries/2/actor_models/0",
+      "edits": [
+        {"pointer": "/entries/2/actor_models/0/model", "from": "model.obj.41", "to": "model.obj.42"},
+        {"pointer": "/entries/2/actor_models/0/legacy_model_id", "from": 65, "to": 66}
+      ]
+    },
+    {
+      "family": "binding",
+      "kind": "mapping",
+      "set": "animation-set.truth-and-lies",
+      "entry": 0,
+      "record": "/entries/0/bank/map/1",
+      "animation": 1,
+      "edits": [
+        {"pointer": "/entries/0/bank/map/1", "from": 1, "to": 0}
+      ]
+    },
+    {
+      "family": "binding",
+      "kind": "entry",
+      "set": "animation-set.starvation",
+      "entry": 4,
+      "record": "/entries/4",
+      "edits": [
+        {
+          "pointer": "/entries/4/actor_models",
+          "from": [{"model": "model.obj.67", "legacy_model_id": 103, "texture_region": null}],
+          "to": [
+            {"model": "model.obj.67", "legacy_model_id": 103, "texture_region": null},
+            {"model": "model.obj.38", "legacy_model_id": 56, "texture_region": null}
+          ]
+        }
+      ]
+    },
+    {
+      "family": "binding",
+      "kind": "actor_model",
+      "set": "animation-set.untitled-073",
+      "entry": 4,
+      "record": "/entries/4/actor_models/0",
+      "edits": [
+        {"pointer": "/entries/4/actor_models/0/texture_region", "from": {"model": "model.obj.83", "origin_y": 0}, "to": null}
+      ]
+    },
+    {
+      "family": "binding",
+      "kind": "mapping",
+      "set": "animation-set.untitled-032",
+      "entry": 2,
+      "record": "/entries/2/bank/map/1",
+      "animation": 1,
+      "edits": [
+        {"pointer": "/entries/2/bank/map/1", "from": 0, "to": 1}
+      ]
+    },
+    {
+      "family": "motion",
+      "kind": "track",
+      "set": "animation-set.untitled-018",
+      "entry": 1,
+      "record": "/entries/1/bank/motion/31",
+      "clip": 1,
+      "edits": [
+        {"pointer": "/entries/1/bank/motion/31/vector/2", "from": 1858, "to": 2882}
+      ]
+    },
+    {
+      "family": "motion",
+      "kind": "clip",
+      "set": "animation-set.untitled-089",
+      "entry": 0,
+      "record": "/entries/0/bank/clips/2",
+      "clip": 2,
+      "edits": [
+        {"pointer": "/entries/0/bank/clips/2/base", "from": 0, "to": 1}
+      ]
+    },
+    {
+      "family": "motion",
+      "kind": "event",
+      "set": "animation-set.chamber-of-reason-2",
+      "entry": 4,
+      "record": "/entries/4/bank/motion/120/events/3",
+      "clip": 4,
+      "edits": [
+        {"pointer": "/entries/4/bank/motion/120/events/3/frame", "from": 171, "to": 160}
+      ]
+    },
+    {
+      "family": "motion",
+      "kind": "track",
+      "set": "animation-set.the-withered-spring",
+      "entry": 1,
+      "record": "/entries/1/bank/motion/28",
+      "clip": 0,
+      "edits": [
+        {"pointer": "/entries/1/bank/motion/28/commands/0/delta_per_frame/y", "from": 7, "to": 10}
+      ]
+    },
+    {
+      "family": "motion",
+      "kind": "clip",
+      "set": "animation-set.hewn-from-nature",
+      "entry": 2,
+      "record": "/entries/2/bank/clips/1",
+      "clip": 1,
+      "edits": [
+        {"pointer": "/entries/2/bank/clips/1/events", "from": 36, "to": null}
+      ]
+    }
+  ]
+}

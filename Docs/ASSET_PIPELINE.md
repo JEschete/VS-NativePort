@@ -68,7 +68,7 @@ must still be usable; gameplay policy and file-format limits are different.
 | 6.1 | [FORMAT_MAP](pipeline/FORMAT_MAP.md#61-format-map) | Format map |
 | 6.2 | [CHARACTER_MODELS](pipeline/CHARACTER_MODELS.md#62-character-models-shp--seqesq--etm--gltf-matching-the-sydney-reference) | Character models (SHP + SEQ/ESQ + ETM → glTF), matching the Sydney reference |
 | 6.2.1 | [CHARACTER_MODELS](pipeline/CHARACTER_MODELS.md#621-container-schema-and-optional-extension) | Container, schema and optional extension |
-| 6.2.1, ESQ | [SHARED_ANIMATION_SETS](pipeline/SHARED_ANIMATION_SETS.md) | Shared-set import, typed publication, lifecycle and authoring limits |
+| 6.2.1, ESQ | [SHARED_ANIMATION_SETS](pipeline/SHARED_ANIMATION_SETS.md), [cold read](pipeline/ANIMATION_SETS_COLD_READ.md) | Shared-set import, typed publication, lifecycle, limits; cold read |
 | 6.2.2 | [ACTOR_ANIMATION](pipeline/ACTOR_ANIMATION.md#622-event-and-facial-texture-animation-contract) | Event and facial texture animation contract |
 | 6.2.3 | [ACTOR_ANIMATION](pipeline/ACTOR_ANIMATION.md#623-bounded-implementation-packages) | Bounded implementation packages |
 | 6.2.4 | [WEAPONS_AND_ARCHETYPES](pipeline/WEAPONS_AND_ARCHETYPES.md#624-weapon-models-wep--gltf-204) | Weapon models (WEP → glTF, #204) |
