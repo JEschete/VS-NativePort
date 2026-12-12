@@ -115,7 +115,16 @@ class RoomRecordsReader {
   // source-registration metadata. Does not validate room contents.
   [[nodiscard]] std::expected<Core::Sha256Digest, std::string> Capture();
 
+  // After Capture, the two parts a room's loaded records depend on: the
+  // reference domains and source registrations shared by every room, and the
+  // captured bytes of `room_id`'s own files. Empty before Capture.
+  [[nodiscard]] std::optional<Core::Sha256Digest> CapturedContext() const;
+  [[nodiscard]] std::expected<Core::Sha256Digest, std::string>
+  CapturedRoomInputs(std::string_view room_id) const;
+
  private:
+  struct Captured;
+
   RoomRecordsReader(const DataStore& store, SharedZoneRecords zones,
                     std::vector<RoomBackgroundId> backgrounds,
                     std::shared_ptr<const ActionIds> actions)
@@ -131,6 +140,7 @@ class RoomRecordsReader {
   std::shared_ptr<const EnemyCatalog> enemies_;
   std::vector<RoomEnemyImport> enemy_imports_;  // enemies_'s
   ImageFileReader files_;
+  std::shared_ptr<const Captured> captured_;
   // RoomReferencesOf by the id of the zone holding the room ("" for none).
   std::map<std::string, RoomReferences, std::less<>> references_;
 };

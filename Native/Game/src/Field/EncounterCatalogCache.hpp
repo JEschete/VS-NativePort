@@ -12,12 +12,27 @@
 
 namespace VS::Game::encounter_cache {
 
-// Missing, obsolete and differently keyed caches are misses. Damaged caches
-// return errors; the caller reports them and rebuilds from captured inputs.
-std::expected<std::optional<std::vector<EncounterZone>>, std::string> Read(
+// One zone's projection and the digest of every input it was read from.
+struct CachedZone {
+  Core::Sha256Digest key{};
+  EncounterZone zone;
+
+  bool operator==(const CachedZone&) const = default;
+};
+
+struct Contents {
+  bool current = false;  // written for the requested whole-catalog identity
+  std::vector<CachedZone> zones;
+};
+
+// Missing and obsolete caches are misses. A cache for another whole-catalog
+// identity still returns its zones, for reuse by matching zone keys. Damaged
+// caches return errors; the caller reports them and rebuilds from captured
+// inputs.
+std::expected<std::optional<Contents>, std::string> Read(
     const std::filesystem::path& path, const Core::Sha256Digest& identity);
 std::expected<void, std::string> Write(const std::filesystem::path& path,
                                        const Core::Sha256Digest& identity,
-                                       std::span<const EncounterZone> zones);
+                                       std::span<const CachedZone> zones);
 
 }  // namespace VS::Game::encounter_cache

@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstring>
 #include <exception>
+#include <filesystem>
 #include <format>
 #include <future>
 #include <optional>
@@ -46,6 +47,8 @@ using Bytes = std::span<const std::uint8_t>;
 constexpr int kFirstEnemySlot = 2;
 constexpr int kEnemySlotEnd = 10;
 constexpr int kSecondarySlotOffset = 4;
+// A zone file's room and enemy model tables: one sector and size per record.
+constexpr std::size_t kFileRecordBytes = 8;
 
 struct SpawnProfile {
   std::string asset;
@@ -154,15 +157,41 @@ void ReadRoomRecords(EncounterRoom& room,
   }
 }
 
+// The room asset ReadZone's room table names at `sector`, if it is one.
+const Content::DataStore::Entry* RoomEntryAt(const Content::DataStore& store,
+                                             std::uint32_t sector) {
+  const auto* entry = store.FindBySector(sector);
+  if (entry == nullptr || entry->lba != sector ||
+      !entry->path.ends_with(Content::kRoomExtension)) {
+    return nullptr;
+  }
+  return entry;
+}
+
+// The sectors of a zone file's room table, in table order.
+std::vector<std::uint32_t> RoomSectors(Bytes bytes) {
+  const auto header = Read<VS::Field::ZoneFileHeader>(bytes);
+  const auto rooms =
+      Section(bytes, header.room_files_offset, header.room_files_size);
+  if (rooms.size() % kFileRecordBytes != 0) {
+    throw std::runtime_error("invalid zone room table stride");
+  }
+  std::vector<std::uint32_t> sectors;
+  for (std::size_t offset = 0; offset < rooms.size();
+       offset += kFileRecordBytes) {
+    sectors.push_back(Read<std::uint32_t>(rooms, offset));
+  }
+  return sectors;
+}
+
 EncounterRoom ReadRoom(const Content::DataStore& store,
                        Content::RoomRecordsReader& reader, int index,
                        std::uint32_t sector,
                        std::vector<SpawnProfile>& profiles) {
   EncounterRoom room;
   room.index = index;
-  const auto* entry = store.FindBySector(sector);
-  if (entry == nullptr || entry->lba != sector ||
-      !entry->path.ends_with(Content::kRoomExtension)) {
+  const auto* entry = RoomEntryAt(store, sector);
+  if (entry == nullptr) {
     room.unavailable_reason = "room asset is missing";
     return room;
   }
@@ -195,17 +224,10 @@ EncounterZone ReadZone(const Content::DataStore& store,
   std::vector<SpawnProfile> profiles;
   const auto header = Read<VS::Field::ZoneFileHeader>(bytes);
   zone.music = header.music_id;
-  const auto rooms =
-      Section(bytes, header.room_files_offset, header.room_files_size);
-  constexpr std::size_t kFileRecordBytes = 8;
-  if (rooms.size() % kFileRecordBytes != 0) {
-    throw std::runtime_error("invalid zone room table stride");
-  }
-  for (std::size_t offset = 0; offset < rooms.size();
-       offset += kFileRecordBytes) {
-    zone.rooms.push_back(
-        ReadRoom(store, reader, static_cast<int>(offset / kFileRecordBytes),
-                 Read<std::uint32_t>(rooms, offset), profiles));
+  const auto sectors = RoomSectors(bytes);
+  for (std::size_t index = 0; index < sectors.size(); ++index) {
+    zone.rooms.push_back(ReadRoom(store, reader, static_cast<int>(index),
+                                  sectors[index], profiles));
   }
   // Preserve the profile choice for already supported enemies; retained boss
   // records are a fallback when no ordinary hostile placement exists.
@@ -272,6 +294,7 @@ struct ZoneRead {
   const Content::DataStore::Entry* entry;
   int id;
   std::vector<std::uint8_t> bytes;
+  Core::Sha256Digest digest;  // of bytes
   std::optional<EncounterZone> zone;
   std::exception_ptr error;
 };
@@ -293,10 +316,64 @@ std::expected<Core::Sha256Digest, std::string> CaptureZones(
       failure = digest.error();
       continue;
     }
+    read.digest = *digest;
     identity.insert(identity.end(), digest->begin(), digest->end());
   }
   if (failure) return std::unexpected(*failure);
   return Platform::Sha256Of(std::as_bytes(std::span(identity)));
+}
+
+// The digest of everything ReadZone reads for `read`: the captured reference
+// context, the secondary-body policy, the zone file and the captured files of
+// the rooms its table names. Empty when the room table cannot be read, which
+// fails ReadZone as well.
+std::optional<Core::Sha256Digest> ZoneKey(
+    const Content::DataStore& store, const Content::RoomRecordsReader& reader,
+    const ZoneRead& read, Bytes secondary_models) {
+  const auto context = reader.CapturedContext();
+  if (read.error || !context) return std::nullopt;
+  std::vector<std::uint8_t> identity(context->begin(), context->end());
+  identity.insert(identity.end(), secondary_models.begin(),
+                  secondary_models.end());
+  identity.insert(identity.end(), read.digest.begin(), read.digest.end());
+  const auto append = [&identity](char kind, std::string_view text) {
+    constexpr std::size_t kBitsPerByte = 8;
+    identity.push_back(static_cast<std::uint8_t>(kind));
+    const auto size = static_cast<std::uint32_t>(text.size());
+    for (std::size_t at = 0; at < sizeof(size); ++at) {
+      identity.push_back(
+          static_cast<std::uint8_t>(size >> (at * kBitsPerByte)));
+    }
+    identity.insert(identity.end(), text.begin(), text.end());
+  };
+  std::vector<std::uint32_t> sectors;
+  try {
+    sectors = RoomSectors(read.bytes);
+  } catch (const std::runtime_error&) {
+    return std::nullopt;
+  }
+  for (const auto sector : sectors) {
+    const auto* entry = RoomEntryAt(store, sector);
+    if (entry == nullptr) {
+      append('-', {});
+      continue;
+    }
+    const auto id = Content::ConvertedRoomIdOf(store, *entry);
+    if (!id) {
+      append('!', id.error());
+      continue;
+    }
+    const auto inputs = reader.CapturedRoomInputs(*id);
+    if (!inputs) {
+      append('?', inputs.error());
+      continue;
+    }
+    append('r', *id);
+    identity.insert(identity.end(), inputs->begin(), inputs->end());
+  }
+  const auto digest = Platform::Sha256Of(std::as_bytes(std::span(identity)));
+  if (!digest) return std::nullopt;
+  return *digest;
 }
 
 std::optional<Core::Sha256Digest> CaptureCatalog(
@@ -342,9 +419,9 @@ std::optional<int> CatalogZoneId(std::string_view path) {
   return id;
 }
 
-// Reads every zone of `reads`, each whole through one copy of `reader`, so
-// each zone's result is the one a sequential read gives. Release builds read
-// zones on worker threads.
+// Reads every zone of `reads` not already read, each whole through one copy
+// of `reader`, so each zone's result is the one a sequential read gives.
+// Release builds read zones on worker threads.
 void ReadZones(const Content::DataStore& store,
                const Content::RoomRecordsReader& reader,
                std::span<ZoneRead> reads, Bytes secondary_models) {
@@ -360,7 +437,7 @@ void ReadZones(const Content::DataStore& store,
                      secondary_models](Content::RoomRecordsReader own) {
     for (std::size_t at = next++; at < reads.size(); at = next++) {
       ZoneRead& read = reads[at];
-      if (read.error) continue;
+      if (read.error || read.zone) continue;
       try {
         read.zone = ReadZone(store, own, *read.entry, read.id, read.bytes,
                              secondary_models);
@@ -382,6 +459,74 @@ void ReadZones(const Content::DataStore& store,
   for (std::size_t worker = 0; worker < workers; ++worker) {
     threads.emplace_back(work, reader);
   }
+}
+
+// The cached catalog when the cache holds `identity`. A cache for other inputs
+// leaves its zones in `previous` instead.
+std::optional<std::vector<EncounterZone>> CachedCatalog(
+    const std::filesystem::path& path, const Core::Sha256Digest& identity,
+    std::vector<encounter_cache::CachedZone>& previous) {
+  auto cached = encounter_cache::Read(path, identity);
+  if (!cached) {
+    Core::LogWarn("encounter.catalog", "rebuilding cache: {}", cached.error());
+    return std::nullopt;
+  }
+  if (!*cached) return std::nullopt;
+  if (!(*cached)->current) {
+    previous = std::move((*cached)->zones);
+    return std::nullopt;
+  }
+  Core::LogInfo("encounter.catalog", "content cache hit");
+  std::vector<EncounterZone> zones;
+  zones.reserve((*cached)->zones.size());
+  for (auto& cached_zone : (*cached)->zones) {
+    zones.push_back(std::move(cached_zone.zone));
+  }
+  return zones;
+}
+
+struct ZoneReuse {
+  std::vector<std::optional<Core::Sha256Digest>> keys;  // one per read
+  std::size_t reused = 0;
+};
+
+// Keys every read and moves in the zone `previous` holds under the same key,
+// so an edit rereads only the zones whose own inputs it changes.
+ZoneReuse ReuseZones(const Content::DataStore& store,
+                     const Content::RoomRecordsReader& reader,
+                     std::span<ZoneRead> reads,
+                     std::vector<encounter_cache::CachedZone>& previous,
+                     Bytes secondary_models) {
+  ZoneReuse reuse;
+  reuse.keys.reserve(reads.size());
+  for (ZoneRead& read : reads) {
+    const auto& key =
+        reuse.keys.emplace_back(ZoneKey(store, reader, read, secondary_models));
+    const auto match = std::ranges::find_if(previous, [&](const auto& zone) {
+      return key && zone.key == *key && zone.zone.id == read.id;
+    });
+    if (match != previous.end()) {
+      read.zone = std::move(match->zone);
+      ++reuse.reused;
+    }
+  }
+  return reuse;
+}
+
+void PublishZones(const std::filesystem::path& path,
+                  const Core::Sha256Digest& identity,
+                  std::vector<encounter_cache::CachedZone> zones,
+                  std::size_t reused) {
+  std::ranges::sort(zones, {},
+                    [](const auto& cached) { return cached.zone.id; });
+  if (auto written = encounter_cache::Write(path, identity, zones); !written) {
+    Core::LogWarn("encounter.catalog", "cannot publish cache: {}",
+                  written.error());
+    return;
+  }
+  Core::LogInfo("encounter.catalog",
+                "content cache rebuilt ({} of {} zones reused)", reused,
+                zones.size());
 }
 
 EncounterFloor ClassifyFloor(const VS::Field::CollisionHeightMap& collision,
@@ -534,30 +679,37 @@ std::expected<std::vector<EncounterZone>, std::string> ReadEncounterCatalog(
   std::vector<ZoneRead> reads;
   for (const auto& entry : store->Entries()) {
     if (const auto id = CatalogZoneId(entry.path)) {
-      reads.push_back(
-          {.entry = &entry, .id = *id, .bytes = {}, .zone = {}, .error = {}});
+      reads.push_back({.entry = &entry,
+                       .id = *id,
+                       .bytes = {},
+                       .digest = {},
+                       .zone = {},
+                       .error = {}});
     }
   }
   const auto secondary_models = VS::Actors::usesSecondaryBodyModel;
   const auto identity =
       CaptureCatalog(*store, *reader, reads, secondary_models);
   const auto path = store->Root() / ".cache" / "encounter-catalog.bin";
+  ZoneReuse reuse;
   if (identity) {
-    auto cached = encounter_cache::Read(path, *identity);
-    if (!cached) {
-      Core::LogWarn("encounter.catalog", "rebuilding cache: {}",
-                    cached.error());
-    } else if (*cached) {
-      Core::LogInfo("encounter.catalog", "content cache hit");
-      return **std::move(cached);
-    }
+    std::vector<encounter_cache::CachedZone> previous;
+    if (auto zones = CachedCatalog(path, *identity, previous)) return *zones;
+    reuse = ReuseZones(*store, *reader, reads, previous, secondary_models);
   }
   ReadZones(*store, *reader, reads, secondary_models);
   std::vector<EncounterZone> zones;
-  for (ZoneRead& read : reads) {
+  std::vector<encounter_cache::CachedZone> published;
+  for (std::size_t at = 0; at < reads.size(); ++at) {
+    ZoneRead& read = reads[at];
     try {
       if (read.error) std::rethrow_exception(read.error);
-      if (read.zone) zones.push_back(*std::move(read.zone));
+      if (read.zone) {
+        if (at < reuse.keys.size() && reuse.keys[at]) {
+          published.push_back({.key = *reuse.keys[at], .zone = *read.zone});
+        }
+        zones.push_back(*std::move(read.zone));
+      }
     } catch (const std::exception& error) {
       if (strict) {
         return std::unexpected(read.entry->path + ": " + error.what());
@@ -568,16 +720,12 @@ std::expected<std::vector<EncounterZone>, std::string> ReadEncounterCatalog(
   }
   std::ranges::sort(zones, {}, &EncounterZone::id);
   if (zones.empty()) return std::unexpected("no readable room catalogs found");
-  const bool complete = std::ranges::none_of(
-      reads, [](const auto& read) { return read.error != nullptr; });
+  const bool complete =
+      std::ranges::none_of(
+          reads, [](const auto& read) { return read.error != nullptr; }) &&
+      published.size() == reads.size();
   if (identity && complete) {
-    if (auto written = encounter_cache::Write(path, *identity, zones);
-        !written) {
-      Core::LogWarn("encounter.catalog", "cannot publish cache: {}",
-                    written.error());
-    } else {
-      Core::LogInfo("encounter.catalog", "content cache rebuilt");
-    }
+    PublishZones(path, *identity, std::move(published), reuse.reused);
   }
   return zones;
 }

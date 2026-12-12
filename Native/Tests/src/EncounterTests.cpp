@@ -155,7 +155,8 @@ struct CacheFixture {
   VS::test_support::ScratchDataRoot root{"encounter-cache"};
   std::filesystem::path path = root.Root() / ".cache" / "encounter-catalog.bin";
   VS::Core::Sha256Digest identity{};
-  std::vector<EncounterZone> zones = CacheCatalog();
+  std::vector<cache::CachedZone> zones = {
+      {.key = {1, 2, 3}, .zone = CacheCatalog().front()}};
 
   void Write() const {
     const auto written = cache::Write(path, identity, zones);
@@ -165,6 +166,14 @@ struct CacheFixture {
   void Replace(std::string_view bytes) const {
     root.Write(".cache/encounter-catalog.bin", bytes);
   }
+
+  // The zones read for `identity`, if the cache was written for it.
+  [[nodiscard]] std::optional<std::vector<cache::CachedZone>> Current() const {
+    auto loaded = cache::Read(path, identity);
+    if (!loaded) FAIL(loaded.error());
+    if (!loaded || !*loaded || !(*loaded)->current) return std::nullopt;
+    return std::move((*loaded)->zones);
+  }
 };
 }  // namespace
 
@@ -173,27 +182,18 @@ TEST_CASE(
     "[combat-lab][encounter-cache]") {
   CacheFixture fixture;
   fixture.Write();
-  auto loaded = cache::Read(fixture.path, fixture.identity);
-  REQUIRE(loaded.has_value());
-  REQUIRE(loaded->has_value());
-  if (loaded && *loaded) CHECK(**loaded == fixture.zones);
-  fixture.zones.front().rooms.front().entrance.surface = 4;
-  fixture.zones.front().enemies.front().hp = -10;
+  CHECK(fixture.Current() == fixture.zones);
+  fixture.zones.front().zone.rooms.front().entrance.surface = 4;
+  fixture.zones.front().zone.enemies.front().hp = -10;
+  fixture.zones.front().key.back() = 9;
   fixture.Write();
-  loaded = cache::Read(fixture.path, fixture.identity);
-  REQUIRE(loaded.has_value());
-  REQUIRE(loaded->has_value());
-  if (loaded && *loaded) CHECK(**loaded == fixture.zones);
+  CHECK(fixture.Current() == fixture.zones);
 }
 
 TEST_CASE("Encounter cache misses never reuse a different input identity",
           "[combat-lab][encounter-cache]") {
   CacheFixture fixture;
   SECTION("Missing cache") {}
-  SECTION("Changed input contents") {
-    fixture.Write();
-    fixture.identity.back() = 1;
-  }
   SECTION("Old projection version") {
     fixture.Write();
     auto bytes = VS::test_support::ReadTestFile(fixture.path);
@@ -203,6 +203,21 @@ TEST_CASE("Encounter cache misses never reuse a different input identity",
   const auto loaded = cache::Read(fixture.path, fixture.identity);
   REQUIRE(loaded.has_value());
   if (loaded) CHECK_FALSE(loaded->has_value());
+}
+
+TEST_CASE("Encounter caches for other inputs offer only their keyed zones",
+          "[combat-lab][encounter-cache]") {
+  CacheFixture fixture;
+  fixture.Write();
+  fixture.identity.back() = 1;
+  CHECK_FALSE(fixture.Current().has_value());
+  const auto loaded = cache::Read(fixture.path, fixture.identity);
+  REQUIRE(loaded.has_value());
+  REQUIRE(loaded->has_value());
+  if (loaded && *loaded) {
+    CHECK_FALSE((*loaded)->current);
+    CHECK((*loaded)->zones == fixture.zones);
+  }
 }
 
 TEST_CASE("Encounter cache corruption is explicit and a rebuild recovers",
@@ -228,10 +243,7 @@ TEST_CASE("Encounter cache corruption is explicit and a rebuild recovers",
   fixture.Replace(bytes);
   CHECK_FALSE(cache::Read(fixture.path, fixture.identity).has_value());
   fixture.Write();
-  const auto loaded = cache::Read(fixture.path, fixture.identity);
-  REQUIRE(loaded.has_value());
-  REQUIRE(loaded->has_value());
-  if (loaded && *loaded) CHECK(**loaded == fixture.zones);
+  CHECK(fixture.Current() == fixture.zones);
 }
 
 TEST_CASE("Encounter validation reserves real primary and auxiliary slots",

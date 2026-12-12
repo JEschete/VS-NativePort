@@ -1,5 +1,6 @@
 #include "Field/EncounterCatalogCache.hpp"
 
+#include <algorithm>
 #include <bit>
 #include <cstdint>
 #include <fstream>
@@ -20,7 +21,8 @@ namespace {
 
 constexpr std::string_view kMagic = "VSEC";
 // Bump when projection or source-validation semantics change, not just layout.
-constexpr std::uint32_t kVersion = 1;
+// 2: each zone carries the key of its own inputs.
+constexpr std::uint32_t kVersion = 2;
 constexpr std::size_t kMaxCacheBytes = std::size_t{64} * 1024 * 1024;
 constexpr std::size_t kBitsPerByte = 8;
 constexpr std::size_t kPrefixBytes = kMagic.size() + sizeof(kVersion);
@@ -48,6 +50,8 @@ auto Fields(T& value) {
     return std::tie(value.index, value.asset, value.width, value.depth,
                     value.entrance, value.unavailable_reason, value.floor,
                     value.doors);
+  } else if constexpr (std::is_same_v<Plain, CachedZone>) {
+    return std::tie(value.key, value.zone);
   } else {
     static_assert(std::is_same_v<Plain, EncounterZone>);
     return std::tie(value.id, value.asset, value.music, value.rooms,
@@ -71,6 +75,7 @@ class Encoder {
     }
     bytes.push_back(static_cast<char>(value));
   }
+  void Put(const Core::Sha256Digest& value) { bytes.append(DigestText(value)); }
   void Put(const std::string& value) {
     Count(value.size());
     bytes.append(value);
@@ -135,6 +140,12 @@ class Decoder {
     }
     value = static_cast<EncounterFloor>(byte);
   }
+  void Get(Core::Sha256Digest& value) {
+    const auto bytes = Take(value.size());
+    std::ranges::transform(bytes, value.begin(), [](char byte) {
+      return static_cast<std::uint8_t>(byte);
+    });
+  }
   void Get(std::string& value) { value = Take(Unsigned()); }
   template <typename T>
   void Get(std::vector<T>& values) {
@@ -183,7 +194,7 @@ std::expected<std::string, std::string> ReadBytes(
 
 }  // namespace
 
-std::expected<std::optional<std::vector<EncounterZone>>, std::string> Read(
+std::expected<std::optional<Contents>, std::string> Read(
     const std::filesystem::path& path, const Core::Sha256Digest& identity) {
   std::error_code error;
   const bool exists = std::filesystem::exists(path, error);
@@ -197,7 +208,7 @@ std::expected<std::optional<std::vector<EncounterZone>>, std::string> Read(
       return std::unexpected("invalid encounter cache signature");
     }
     if (file.Unsigned() != kVersion) return std::nullopt;
-    if (file.Take(identity.size()) != DigestText(identity)) return std::nullopt;
+    const bool current = file.Take(identity.size()) == DigestText(identity);
     const auto expected = file.Take(Core::kSha256DigestBytes);
     const std::string_view payload =
         std::string_view(*bytes).substr(kHeaderBytes);
@@ -207,11 +218,13 @@ std::expected<std::optional<std::vector<EncounterZone>>, std::string> Read(
       return std::unexpected("encounter cache checksum mismatch");
     }
     Decoder records(payload);
-    std::vector<EncounterZone> zones;
-    records.Get(zones);
+    Contents contents{.current = current, .zones = {}};
+    records.Get(contents.zones);
     records.Finish();
-    if (zones.empty()) return std::unexpected("empty encounter cache");
-    return zones;
+    if (contents.zones.empty()) {
+      return std::unexpected("empty encounter cache");
+    }
+    return contents;
   } catch (const std::runtime_error& error) {
     return std::unexpected(error.what());
   }
@@ -219,7 +232,7 @@ std::expected<std::optional<std::vector<EncounterZone>>, std::string> Read(
 
 std::expected<void, std::string> Write(const std::filesystem::path& path,
                                        const Core::Sha256Digest& identity,
-                                       std::span<const EncounterZone> zones) {
+                                       std::span<const CachedZone> zones) {
   try {
     Encoder payload;
     payload.Put(zones);
