@@ -131,10 +131,11 @@ struct Animator {
     }
   }
   [[nodiscard]] RowSnapshot Row(std::size_t row) const {
-    return {.first = state->colors[row][0],
-            .second = state->colors[row][1],
-            .active = state->rows[row].timer.active,
-            .mode = state->rows[row].timer.mode};
+    const auto& palette = state->palettes[row];
+    return {.first = palette.colors[0],
+            .second = palette.colors[1],
+            .active = palette.state.timer.active,
+            .mode = palette.state.timer.mode};
   }
   // The row after each of `legs` runs of `frames` updates.
   std::vector<RowSnapshot> RowLegs(std::size_t row, int frames, int legs) {
@@ -192,8 +193,8 @@ std::array<std::uint16_t, Render::kAnimatedClutRowCount> FirstColors(
     const PaletteAnimation& animation) {
   std::array<std::uint16_t, Render::kAnimatedClutRowCount> colors{};
   std::ranges::transform(
-      animation.colors, colors.begin(),
-      [](const Render::ClutRowColors& row) { return row[0]; });
+      animation.palettes, colors.begin(),
+      [](const Render::AnimatedPalette& palette) { return palette.colors[0]; });
   return colors;
 }
 
@@ -215,9 +216,9 @@ struct BaseSnapshot {
 };
 
 BaseSnapshot SnapshotBase(const PaletteAnimation& animation, std::size_t row) {
-  const Render::ClutRowAnimation& clut = animation.rows[row];
+  const Render::ClutRowAnimation& clut = animation.palettes[row].state;
   return {.base = {clut.base[0], clut.base[1], clut.base[2]},
-          .color = animation.colors[row][1],
+          .color = animation.palettes[row].colors[1],
           .rgb = clut.colors[1].rgb};
 }
 
@@ -419,22 +420,22 @@ TEST_CASE("CLUT row transforms reach each mode's original target",
   Animator animator;
   PaletteAnimation& animation = animator.Get();
   REQUIRE(animator.Load(0, 0, {0, Pack(10, 20, 30, 1)}));
-  animation.rows[0].base[1] = Pack(4, 8, 12);
-  animation.upload_pending = false;
+  animation.palettes[0].state.base[1] = Pack(4, 8, 12);
+  animation.palettes[0].upload_pending = false;
 
   REQUIRE(
       Render::ApplyClutRowTransform(animation, target.mode, 0, 0, {1, -2, 3}));
 
-  const Render::ClutColorFade& entry = animation.rows[0].colors[1];
+  const Render::ClutColorFade& entry = animation.palettes[0].state.colors[1];
   CHECK(entry.rgb == RgbBytes{static_cast<std::uint8_t>(target.red),
                               static_cast<std::uint8_t>(target.green),
                               static_cast<std::uint8_t>(target.blue)});
-  CHECK(animation.colors[0][1] ==
+  CHECK(animation.palettes[0].colors[1] ==
         Pack(target.red, target.green, target.blue, 1));
-  CHECK(animation.colors[0][0] == 0);
-  CHECK(animation.rows[0].colors[0].rgb == RgbBytes{});
-  CHECK(animation.upload_pending);
-  CHECK_FALSE(animation.rows[0].timer.active);
+  CHECK(animation.palettes[0].colors[0] == 0);
+  CHECK(animation.palettes[0].state.colors[0].rgb == RgbBytes{});
+  CHECK(animation.UploadPending());
+  CHECK_FALSE(animation.palettes[0].state.timer.active);
 }
 
 TEST_CASE("CLUT transforms clamp halfword channels and keep black blue",
@@ -448,7 +449,7 @@ TEST_CASE("CLUT transforms clamp halfword channels and keep black blue",
   for (const ColorOffset& offset : offsets) {
     Render::ApplyClutRowTransform(animation, ColorTransform::kOffsetCurrent, 0,
                                   1, offset);
-    results.push_back(animation.colors[1][1]);
+    results.push_back(animation.palettes[1].colors[1]);
   }
   // 31 + 0x7FFF wraps negative in the original's halfword, so it clamps to 0.
   CHECK(results == std::vector<std::uint16_t>{Pack(0, 0, 1), Pack(31, 3, 1),
@@ -460,7 +461,7 @@ TEST_CASE("kCancelPulse clears the mode at the first coloured entry",
   Animator animator;
   PaletteAnimation& animation = animator.Get();
   REQUIRE(animator.Load(1, 0, {0, Pack(10, 20, 30)}));
-  Render::ClutRowAnimation& row = animation.rows[1];
+  Render::ClutRowAnimation& row = animation.palettes[1].state;
   row.timer.active = true;
   row.timer.mode = ColorTransform::kPulse;
   row.colors[0].step_rows = {5, 5, 5};
@@ -490,8 +491,8 @@ TEST_CASE("Timed CLUT transitions step through the original delta tables",
                                       static_cast<std::int16_t>(duration), 3,
                                       RowOf(Pack(31, 0, 17))));
   // Row 31 + d moves a channel by d; the black colour holds.
-  CHECK(std::pair(animation.rows[3].colors[0].step_rows,
-                  animation.rows[3].colors[1].step_rows) ==
+  CHECK(std::pair(animation.palettes[3].state.colors[0].step_rows,
+                  animation.palettes[3].state.colors[1].step_rows) ==
         std::pair{RgbBytes{61, 30, 47}, RgbBytes{31, 31, 31}});
 
   const RowSnapshot before_end = animator.RowLegs(3, frames - 1, 1).front();
@@ -499,7 +500,7 @@ TEST_CASE("Timed CLUT transitions step through the original delta tables",
   CHECK(before_end.first != Pack(31, 0, 17));
   CHECK(animator.RowLegs(3, 1, 1).front() ==
         RowSnapshot{Pack(31, 0, 17), 0, false, ColorTransform::kOffsetCurrent});
-  CHECK(animation.refused_steps == 0);
+  CHECK(animation.RefusedSteps() == 0);
 }
 
 TEST_CASE("CommitClutRows uploads the animated rows once per change",
@@ -507,16 +508,16 @@ TEST_CASE("CommitClutRows uploads the animated rows once per change",
   Animator animator;
   PaletteAnimation& animation = animator.Get();
   REQUIRE(animator.Load(3, 0, {Pack(31, 0, 17)}));
-  REQUIRE(animation.upload_pending);
+  REQUIRE(animation.UploadPending());
   Render::CommitClutRows(animation, animator.host);
   CHECK(animator.host.uploaded_rows[3][0] == Pack(31, 0, 17));
-  CHECK_FALSE(animation.upload_pending);
+  CHECK_FALSE(animation.UploadPending());
   Render::CommitClutRows(animation, animator.host);
   CHECK(animator.host.row_uploads == 1);
 
   // A running transition marks the rows every frame.
   REQUIRE(Render::BuildClutTransition(animation, 8, 3, RowOf(Pack(1, 1, 1))));
-  animation.upload_pending = false;
+  animation.palettes[3].upload_pending = false;
   animator.UpdateRows(1);
   Render::CommitClutRows(animation, animator.host);
   CHECK(animator.host.row_uploads == 2);
@@ -529,7 +530,8 @@ TEST_CASE("CLUT pulses alternate between the full and half offsets",
   REQUIRE(animator.Load(5, 0, {Pack(10, 10, 10)}));
   Render::ApplyClutRowTransform(animation, ColorTransform::kPulse, 2, 5,
                                 {4, 4, 4});
-  CHECK(animation.rows[5].pulse == std::array<std::int8_t, 3>{4, 4, 4});
+  CHECK(animation.palettes[5].state.pulse ==
+        std::array<std::int8_t, 3>{4, 4, 4});
 
   std::vector<RowSnapshot> legs = animator.RowLegs(5, 4, 3);
   // Cancelling ends the pulse after the leg already running.
@@ -544,6 +546,25 @@ TEST_CASE("CLUT pulses alternate between the full and half offsets",
             {Pack(14, 14, 14), 0, true, ColorTransform::kPulseReturn},
             {Pack(14, 14, 14), 0, true, ColorTransform::kOffsetCurrent},
             {Pack(12, 12, 12), 0, false, ColorTransform::kOffsetCurrent}});
+}
+
+TEST_CASE("Scene presentation commits edits made through owned palette APIs",
+          "[render-palette][owned-palette]") {
+  Animator animator;
+  auto& animation = animator.Get();
+  auto& palette = animation.palettes[5];
+  REQUIRE(Render::LoadAnimatedPaletteColors(palette, 0,
+                                            std::array{Pack(10, 10, 10, 1)}));
+  REQUIRE(animator.Load(6, 0, {Pack(2, 3, 4)}));
+  Render::TransformAnimatedPalette(palette, ColorTransform::kOffsetBase, 2,
+                                   {4, 4, 4});
+  animator.UpdateRows(4);
+  Render::CommitClutRows(animation, animator.host);
+  CHECK(animator.host.uploaded_rows[5][0] == Pack(14, 14, 14, 1));
+  CHECK(animator.host.uploaded_rows[6][0] == Pack(2, 3, 4));
+  CHECK_FALSE(animation.UploadPending());
+  Render::CommitClutRows(animation, animator.host);
+  CHECK(animator.host.row_uploads == 1);
 }
 
 TEST_CASE("CLUT fade-then-restore finishes on the row base",
@@ -616,35 +637,35 @@ TEST_CASE("Delta-table rows and frames outside their table hold",
   PaletteAnimation& animation = animator.Get();
   REQUIRE(animator.Load(2, 0, {Pack(5, 5, 5)}));
   REQUIRE(Render::BuildClutTransition(animation, 8, 2, RowOf(Pack(6, 6, 6))));
-  animation.rows[2].colors[0].step_rows[1] = 200;
+  animation.palettes[2].state.colors[0].step_rows[1] = 200;
   animator.UpdateRows(16);
-  CHECK(animation.refused_steps == 16);
-  CHECK(animation.rows[2].colors[0].rgb == RgbBytes{6, 5, 6});
+  CHECK(animation.RefusedSteps() == 16);
+  CHECK(animation.palettes[2].state.colors[0].rgb == RgbBytes{6, 5, 6});
 
   REQUIRE(Render::BuildClutTransition(animation, 8, 2, RowOf(Pack(6, 6, 6))));
-  animation.rows[2].timer.frame = 16;
+  animation.palettes[2].state.timer.frame = 16;
   animator.UpdateRows(1);
-  CHECK(animation.refused_steps == 17);
-  CHECK_FALSE(animation.rows[2].timer.active);
+  CHECK(animation.RefusedSteps() == 17);
+  CHECK_FALSE(animation.palettes[2].state.timer.active);
 }
 
 TEST_CASE("LoadClutColors fills an animated row and stops its transition",
           "[render-palette]") {
   Animator animator;
   PaletteAnimation& animation = animator.Get();
-  const Render::ClutRowAnimation& row = animation.rows[4];
+  const Render::ClutRowAnimation& row = animation.palettes[4].state;
   REQUIRE(Render::BuildClutTransition(animation, 8, 4, RowOf(Pack(9, 9, 9))));
   REQUIRE(row.timer.active);
 
   REQUIRE(animator.Load(4, 16, {Pack(1, 2, 3, 1), Pack(31, 0, 0)}));
   CHECK_FALSE(row.timer.active);
-  CHECK(std::to_array({animation.colors[4][16], row.base[16], row.base[17],
-                       row.base[18]}) ==
+  CHECK(std::to_array({animation.palettes[4].colors[16], row.base[16],
+                       row.base[17], row.base[18]}) ==
         std::array{Pack(1, 2, 3, 1), Pack(1, 2, 3, 1), Pack(31, 0, 0),
                    std::uint16_t{0}});
   CHECK(std::pair(row.colors[16].rgb, row.colors[16].mask) ==
         std::pair{RgbBytes{1, 2, 3}, std::uint8_t{1}});
-  CHECK(animation.upload_pending);
+  CHECK(animation.UploadPending());
   CHECK(animator.host.uploads.empty());
 }
 
@@ -652,7 +673,7 @@ TEST_CASE("Locked rows ignore LoadClutColors and other rows go to VRAM",
           "[render-palette]") {
   Animator animator;
   PaletteAnimation& animation = animator.Get();
-  animation.rows[7].locked = true;
+  animation.palettes[7].state.locked = true;
   const auto before = std::make_unique<PaletteAnimation>(animation);
   CHECK(animator.Load(7, 0, {Pack(3, 3, 3)}));
   CHECK(animation == *before);
@@ -675,7 +696,7 @@ TEST_CASE("CLUT base transforms keep zero colours zero and black blue",
         BaseSnapshot{{0, Pack(4, 9, 14, 1), Pack(0, 0, 1)},
                      Pack(4, 9, 14, 1),
                      {4, 9, 14}});
-  CHECK(animation.upload_pending);
+  CHECK(animation.UploadPending());
 }
 
 TEST_CASE("CLUT base offsets leave a running transition's channels",
@@ -685,10 +706,10 @@ TEST_CASE("CLUT base offsets leave a running transition's channels",
   const auto source = BaseSource();
   REQUIRE(Render::TransformClutBase(animation, ColorTransform::kHalveBase,
                                     source, 1, {-1, -1, -1}, true));
-  animation.rows[1].timer.active = true;
+  animation.palettes[1].state.timer.active = true;
   REQUIRE(Render::OffsetClutBase(animation, source, 1, {1, 1, 1}, true));
   const BaseSnapshot running = SnapshotBase(animation, 1);
-  animation.upload_pending = false;
+  animation.palettes[1].upload_pending = false;
   REQUIRE(Render::OffsetClutBase(animation, source, 1, {2, 2, 2}, false));
 
   CHECK(running == BaseSnapshot{{0, Pack(11, 21, 31, 1), Pack(2, 2, 2)},
@@ -698,7 +719,7 @@ TEST_CASE("CLUT base offsets leave a running transition's channels",
         BaseSnapshot{{0, Pack(12, 22, 31, 1), Pack(3, 3, 3)},
                      Pack(11, 21, 31, 1),
                      {4, 9, 14}});
-  CHECK(animation.upload_pending);
+  CHECK(animation.UploadPending());
   CHECK_FALSE(Render::OffsetClutBase(animation, source,
                                      Render::kAnimatedClutRowCount, {}, true));
 }
@@ -892,8 +913,9 @@ TEST_CASE("The unused room transition reads every row at clut_offset",
       animation, 0, std::span(source).first(783), 1));
   // The original dropped clut_offset for rows 1 and 2.
   REQUIRE(Render::StartRoomPaletteTransition(animation, 0, source, 1));
-  CHECK(std::to_array({animation.colors[0][0], animation.colors[1][0],
-                       animation.colors[2][255]}) ==
+  CHECK(std::to_array({animation.palettes[0].colors[0],
+                       animation.palettes[1].colors[0],
+                       animation.palettes[2].colors[255]}) ==
         std::array{source[16], source[272], source[783]});
 }
 
@@ -905,10 +927,11 @@ TEST_CASE("Shared and based CLUT transitions read their sources",
   CHECK_FALSE(
       Render::StartSharedPaletteTransition(animation, 0, 10, source, 0));
   REQUIRE(Render::StartSharedPaletteTransition(animation, 0, 9, source, 2));
-  CHECK(animation.colors[13][0] == source[32]);
+  CHECK(animation.palettes[13].colors[0] == source[32]);
   // The base comes from the source's start, not from clut_offset.
   REQUIRE(Render::StartClutTransitionWithBase(animation, 0, 12, source, 2));
-  CHECK(std::pair(animation.colors[12][0], animation.rows[12].base[0]) ==
+  CHECK(std::pair(animation.palettes[12].colors[0],
+                  animation.palettes[12].state.base[0]) ==
         std::pair{source[32], source[0]});
 }
 
@@ -996,9 +1019,10 @@ TEST_CASE("Live room palettes keep the red offset's low 16 bits",
   REQUIRE(Render::LoadLiveClutRow(
       0, 0, std::array<std::uint16_t, 1>{Pack(10, 10, 10)}));
   Render::TransformLiveRoomPalettes(0, 0, 0x10001, 0, 0);
-  CHECK(Render::LivePaletteAnimation().colors[0][0] == Pack(11, 10, 10));
+  CHECK(Render::LivePaletteAnimation().palettes[0].colors[0] ==
+        Pack(11, 10, 10));
   Render::CommitLiveClutRows();
-  CHECK_FALSE(Render::LivePaletteAnimation().upload_pending);
+  CHECK_FALSE(Render::LivePaletteAnimation().UploadPending());
   CHECK(ReadVram({768, 224, 1, 1}) ==
         std::vector<std::uint16_t>{Pack(11, 10, 10)});
 }

@@ -8193,8 +8193,8 @@ TEST_CASE(
   auto& record = fixture.instances[0];
   fixture.CheckModelGeometry();
   CHECK(record.base_palette[0] == 0x3535);
-  CHECK(VS::Render::LivePaletteAnimation().colors[13][32] == 0x3535);
-  CHECK(VS::Render::LivePaletteAnimation().colors[13][47] == 0x3535);
+  CHECK(VS::Render::LivePaletteAnimation().palettes[13].colors[32] == 0x3535);
+  CHECK(VS::Render::LivePaletteAnimation().palettes[13].colors[47] == 0x3535);
   CHECK(record.slot == 2);
   REQUIRE(VS::Field::ReleaseGimmickInstanceEntry(2) == 0);
 }

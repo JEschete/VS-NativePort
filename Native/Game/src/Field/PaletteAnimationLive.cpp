@@ -44,7 +44,7 @@ void ReportRefusal(const char* what) {
 // The animator holds a channel whose delta-table row or frame is outside its
 // table instead of reading past it; each such step counts as a refusal.
 void ReportHeldSteps() {
-  while (reportedSteps < liveAnimation.refused_steps) {
+  while (reportedSteps < liveAnimation.RefusedSteps()) {
     ++reportedSteps;
     ReportRefusal("delta-table step outside its table");
   }

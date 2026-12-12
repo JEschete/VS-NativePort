@@ -654,9 +654,6 @@
     <ClCompile Include="src\Render\PaletteAnimation.cpp">
       <Filter>src\Render</Filter>
     </ClCompile>
-    <ClCompile Include="src\Render\PaletteAnimationLive.cpp">
-      <Filter>src\Render</Filter>
-    </ClCompile>
     <ClCompile Include="src\Render\PolygonPackets.cpp">
       <Filter>src\Render</Filter>
     </ClCompile>

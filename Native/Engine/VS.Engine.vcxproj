@@ -300,9 +300,6 @@
     <ClCompile Include="src\Render\NativeTextQueue.cpp" />
     <ClCompile Include="src\Render\PageSpace.cpp" />
     <ClCompile Include="src\Render\PaletteAnimation.cpp" />
-    <ClCompile Include="src\Render\PaletteAnimationLive.cpp">
-      <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
-    </ClCompile>
     <ClCompile Include="src\Render\PolygonPackets.cpp" />
     <ClCompile Include="src\Render\RoomDraw.cpp" />
     <ClCompile Include="src\Render\RoomDrawLive.cpp">

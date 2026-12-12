@@ -1214,9 +1214,9 @@ TEST_CASE(
       0x0010, 0x0001, 0x0865, 0x0C66, 0x0869, 0x0CA9, 0x088D, 0x10AD,
       0x0CB1, 0x14D1, 0x0CD5, 0x14F5, 0x0CF9, 0x113A, 0x199B, 0x21FC};
   REQUIRE(VS::Field::SetLivePlatformFreezeAppearance(1));
-  CHECK(
-      std::equal(expected.begin(), expected.end(),
-                 VS::Render::LivePaletteAnimation().colors[2].begin() + 0x30));
+  CHECK(std::equal(
+      expected.begin(), expected.end(),
+      VS::Render::LivePaletteAnimation().palettes[2].colors.begin() + 0x30));
   CHECK(fixture.Corner().r == 0x34);
   CHECK(fixture.Corner().g == 0x12);
   CHECK(fixture.Corner().b == 0x56);
@@ -1229,7 +1229,7 @@ TEST_CASE("Native freeze appearance restores room palette and group colors",
   PlatformAppearanceLiveFixture fixture;
   REQUIRE(VS::Field::SetLivePlatformFreezeAppearance(1));
   REQUIRE(VS::Field::SetLivePlatformFreezeAppearance(0));
-  CHECK(VS::Render::LivePaletteAnimation().colors[2][0x30] == 0x1234);
+  CHECK(VS::Render::LivePaletteAnimation().palettes[2].colors[0x30] == 0x1234);
   CHECK(fixture.Corner().r == 0x12);
   CHECK(fixture.Corner().g == 0x34);
   CHECK(VS::Field::isPlatformFreezeTintActive == 0);

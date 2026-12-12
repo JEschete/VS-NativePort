@@ -215,9 +215,10 @@ TEST_CASE("F04123 live pause drives the production room and palette services",
   CHECK(VS::Field::areRoomUpdatesPaused == 1);
   CHECK(VS::Field::isMinimapVisible == 0);
   CHECK_FALSE(render::LivePaletteAnimation().enabled);
-  CHECK(render::LivePaletteAnimation().rows.at(0).timer.mode ==
+  CHECK(render::LivePaletteAnimation().palettes.at(0).state.timer.mode ==
         render::ColorTransform::kThreeQuarterBase);
-  CHECK_FALSE(render::LivePaletteAnimation().rows.at(13).timer.active);
+  CHECK_FALSE(
+      render::LivePaletteAnimation().palettes.at(13).state.timer.active);
 }
 
 TEST_CASE("F04124 live restoration includes scene colors but leaves the map",
@@ -229,7 +230,7 @@ TEST_CASE("F04124 live restoration includes scene colors but leaves the map",
   CHECK(VS::Field::areRoomUpdatesPaused == 0);
   CHECK(VS::Field::isMinimapVisible == 1);
   CHECK(render::LivePaletteAnimation().enabled);
-  CHECK(render::LivePaletteAnimation().rows.at(13).timer.mode ==
+  CHECK(render::LivePaletteAnimation().palettes.at(13).state.timer.mode ==
         render::ColorTransform::kRestoreBase);
   CHECK(render::LivePaletteAnimation().tints.at(0).timer.active);
 }

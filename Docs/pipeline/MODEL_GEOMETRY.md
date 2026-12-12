@@ -180,6 +180,11 @@ scene row or upload destination. It shares the scene animator's load, transform,
 delta-table tick and reset implementation, including locked writes, STP and pulse
 legs. Consumers publish its changed colors; live actor producer adoption remains
 part of [#207](https://github.com/JEschete/VS-NativePort/issues/207).
+The scene animator owns these same palette objects. Its compatibility commit
+assembles the packed row block only at the output boundary; native producers
+can update an individual owned palette without a second transition state.
+Game owns the live scene binding and its room/actor policy; Engine retains
+the reusable palette animation kernel.
 
 ## Native room assembly
 

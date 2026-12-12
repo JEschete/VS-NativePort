@@ -2235,6 +2235,9 @@
     <ClInclude Include="src\Field\Mpd.hpp">
       <Filter>src\Field</Filter>
     </ClInclude>
+    <ClCompile Include="src\Field\PaletteAnimationLive.cpp">
+      <Filter>src\Field</Filter>
+    </ClCompile>
     <ClCompile Include="src\Field\PlatformPlacement.cpp">
       <Filter>src\Field</Filter>
     </ClCompile>

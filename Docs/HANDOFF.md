@@ -3,7 +3,7 @@
 ## Current state
 
 Branch: `main`. Published baseline:
-`500d32abc798ca6162ada7274d2d89bf8aa10971`.
+`d0d5c3ef65b4e4a4564fcd383d6aa56f9cd2b7e1`.
 [#602](https://github.com/JEschete/VS-NativePort/issues/602),
 [#603](https://github.com/JEschete/VS-NativePort/issues/603),
 [#606](https://github.com/JEschete/VS-NativePort/issues/606),
@@ -13,7 +13,7 @@ are closed.
 Production shared-scene playback and a native binding edit are recorded on
 [#206](https://github.com/JEschete/VS-NativePort/issues/206#issuecomment-7637763739).
 Current work is the actor-texture prerequisite on
-[#207](https://github.com/JEschete/VS-NativePort/issues/207#issuecomment-7643342885):
+[#207](https://github.com/JEschete/VS-NativePort/issues/207#issuecomment-7643828970):
 complete production palette producers and deferred updates, following verified
 exact-record texture ownership and explicit palette bindings.
 
@@ -59,7 +59,11 @@ presentation palette adoption.
 An independently owned `AnimatedPalette` uses the scene animator's same native
 load/transform/tick/reset kernel. It has no scene-row or upload destination and
 preserves the existing timer, pulse, STP, locked-load and reset behavior.
-Connecting production producers to these owned states is still in progress.
+The scene animator now owns these individual palette objects and derives
+pending output and refused-step totals from them. Compatibility presentation
+assembles its packed block at the output boundary. Game owns the live binding
+and room/actor policy; the reusable kernel remains in Engine.
+Connecting actor texture producers to these owned states is still in progress.
 
 Model drawing now has direct native and compatibility packet outputs sharing
 culling, adaptive splitting, appearance, limb selection and depth policy.
@@ -87,8 +91,7 @@ appearance/equipment updates, scene palette transitions and locked rows, and
 the complete companion palette semantics. `LoadClutColors` can ignore a locked
 normal row; copying actor-record colors alone would not preserve that behavior.
 The scene-effect/gimmick palette also overlaps actor 9's normal selector.
-Keep these producer relationships explicit. Do not add Engine-to-Game includes
-to the existing palette live binding; Game must supply domain decisions.
+Keep these producer relationships explicit in the Game-owned palette binding.
 Preserve queued FIFO updates at the pre-scene presentation boundary,
 their owners, cancellation, repeat entry and restoration; do not replace queued
 copies with immediate uploads. Replace paired-set ETM reconstruction with

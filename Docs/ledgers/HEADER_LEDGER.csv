@@ -522,7 +522,7 @@ S0085,source,Native/Engine/src/Render/GimImagesLive.cpp,owned,no,,0,,,,,,,,,done
 S0086,source,Native/Engine/src/Render/Loading.cpp,generated,yes,,0,,,,,,,,,done,
 S0087,source,Native/Game/src/Actors/ModelGeometryLive.cpp,owned,no,,0,,,,,,,,,done,
 S0088,source,Native/Engine/src/Render/ModelWorkspace.cpp,owned,no,,0,,,,,,,,,done,
-S0089,source,Native/Engine/src/Render/PaletteAnimationLive.cpp,owned,no,,0,,,,,,,,,done,
+S0089,source,Native/Game/src/Field/PaletteAnimationLive.cpp,owned,no,,0,,,,,,,,,done,
 S0090,source,Native/Engine/src/Render/ResultAtlas.cpp,generated,yes,,1,,,,,,,,,retired,deleted: phantom G00806; ENDING and MENUF each own their disMap (#347)
 S0091,source,Native/Engine/src/Render/RoomDrawLive.cpp,owned,no,,0,,,,,,,,,done,
 S0092,source,Native/Engine/src/Render/ScreenOverlayLive.cpp,owned,no,,0,,,,,,,,,done,

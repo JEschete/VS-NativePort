@@ -954,7 +954,8 @@ struct LiveGimFixture {
   decltype(VS::Content::discRequestSlots) saved_slots =
       VS::Content::discRequestSlots;
   VS::Content::DiscRequestCounts saved_counts = VS::Content::discRequestCounts;
-  Render::ClutRowColors saved_clut = Render::LivePaletteAnimation().colors[3];
+  Render::ClutRowColors saved_clut =
+      Render::LivePaletteAnimation().palettes[3].colors;
   VS::Render::FrameScratch saved_frame = VS::Render::FrameScratchpad();
   void* saved_buffer = VS::Render::legacyPrimitiveBuffers[0];
   void* saved_table = VS::Render::legacyOrderingTables[0];
@@ -1101,7 +1102,7 @@ TEST_CASE("Live GIM images upload once their read is loaded", "[render-gim]") {
   CHECK(Render::LiveTexturePages()[25] ==
         Render::TexturePage{.state = Render::TexturePageState::kOwned,
                             .owner = Render::kGimTextureOwner});
-  CHECK(Render::LivePaletteAnimation().colors[3][0] == 0x4040);
+  CHECK(Render::LivePaletteAnimation().palettes[3].colors[0] == 0x4040);
   Render::UpdateLiveGimImages();
   CHECK(Render::LiveGimImageLoading() == 0);
   CHECK(VS::Render::FrameScratchpad().primitive_cursor == live.storage.data());

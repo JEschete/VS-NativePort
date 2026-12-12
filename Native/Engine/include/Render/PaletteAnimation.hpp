@@ -179,16 +179,13 @@ struct ModelTintFade {
 // Zero-initialised like the original's .bss block: disabled until
 // InitializeClutAnimation.
 struct PaletteAnimation {
-  bool upload_pending = false;
   bool enabled = false;
-  std::array<ClutRowAnimation, kAnimatedClutRowCount> rows{};
-  // The packed colours the animated rows upload.
-  std::array<ClutRowColors, kAnimatedClutRowCount> colors{};
+  std::array<AnimatedPalette, kAnimatedClutRowCount> palettes{};
   BackgroundGradient background{};
   std::array<ModelTintFade, kModelTintCount> tints{};
-  // Delta-table rows or frames outside their table, which the original would
-  // have read past it; such a channel holds instead.
-  std::uint32_t refused_steps = 0;
+
+  [[nodiscard]] bool UploadPending() const noexcept;
+  [[nodiscard]] std::uint32_t RefusedSteps() const noexcept;
 
   friend bool operator==(const PaletteAnimation&,
                          const PaletteAnimation&) = default;

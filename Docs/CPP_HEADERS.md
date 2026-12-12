@@ -113,8 +113,8 @@ compile settings, is part of #248.
 | Project | Headers done | Headers remaining | Sources done | Sources remaining |
 | --- | ---: | ---: | ---: | ---: |
 | Content | 5 | 0 | 8 | 0 |
-| Engine | 66 | 0 | 80 | 0 |
-| Game | 244 | 0 | 414 | 0 |
+| Engine | 66 | 0 | 79 | 0 |
+| Game | 244 | 0 | 415 | 0 |
 | Tests | 20 | 0 | 269 | 0 |
 | Tools | 0 | 0 | 3 | 0 |
 
