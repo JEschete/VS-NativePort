@@ -331,6 +331,7 @@
       <AdditionalIncludeDirectories>$(VSLegacyIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <ClCompile Include="src\Render\TextBoxText.cpp" />
+    <ClCompile Include="src\Render\TextureInstance.cpp" />
     <ClCompile Include="src\Render\TexturePages.cpp" />
     <ClCompile Include="src\Render\TexturePagesLive.cpp">
       <AdditionalIncludeDirectories>$(VSLegacyIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
@@ -560,6 +561,7 @@
     <ClInclude Include="include\Render\Sprites.hpp" />
     <ClInclude Include="include\Render\SpritesLive.hpp" />
     <ClInclude Include="include\Render\TextBoxText.hpp" />
+    <ClInclude Include="include\Render\TextureInstance.hpp" />
     <ClInclude Include="include\Render\TexturePages.hpp" />
     <ClInclude Include="include\Render\TexturePagesLive.hpp" />
     <ClInclude Include="include\Render\TextureRegionDraw.hpp" />

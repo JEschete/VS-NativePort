@@ -1,0 +1,102 @@
+#include "Render/TextureInstance.hpp"
+
+#include <algorithm>
+#include <cstddef>
+#include <format>
+#include <memory>
+#include <string>
+#include <utility>
+
+namespace VS::Render {
+namespace {
+
+bool Fits(const Content::NativeImage& image, std::uint32_t x, std::uint32_t y,
+          const TexturePatch& patch) {
+  return x <= image.width && y <= image.height &&
+         patch.width <= image.width - x && patch.height <= image.height - y;
+}
+
+std::expected<void, std::string> ValidatePatch(
+    const Content::NativeImage& target, const TexturePatch& patch) {
+  if (!patch.source) return std::unexpected("patch has no source image");
+  const auto& source = *patch.source;
+  if (const auto valid = Content::ValidateImage(source); !valid) {
+    return std::unexpected("patch source: " + valid.error());
+  }
+  if (source.depth != target.depth) {
+    return std::unexpected("patch depth differs from the base texture");
+  }
+  if (patch.width == 0 || patch.height == 0) {
+    return std::unexpected("patch rectangle must contain pixels");
+  }
+  if (!Fits(source, patch.source_x, patch.source_y, patch)) {
+    return std::unexpected("patch rectangle exceeds the source image");
+  }
+  if (!Fits(target, patch.target_x, patch.target_y, patch)) {
+    return std::unexpected("patch rectangle exceeds the target image");
+  }
+  if (Content::IsIndexed(source.depth)) {
+    for (std::uint32_t row = 0; row < patch.height; ++row) {
+      const auto first =
+          (std::size_t{patch.source_y} + row) * source.width + patch.source_x;
+      const auto indices =
+          std::span(source.indices).subspan(first, patch.width);
+      if (std::ranges::any_of(indices, [&](std::uint8_t index) {
+            return index >= target.PaletteEntries();
+          })) {
+        return std::unexpected("patch index has no entry in the base palette");
+      }
+    }
+  }
+  return {};
+}
+
+void CopyPatch(Content::NativeImage& target, const TexturePatch& patch) {
+  const auto& source = *patch.source;
+  for (std::uint32_t row = 0; row < patch.height; ++row) {
+    const auto from =
+        (std::size_t{patch.source_y} + row) * source.width + patch.source_x;
+    const auto to =
+        (std::size_t{patch.target_y} + row) * target.width + patch.target_x;
+    if (Content::IsIndexed(source.depth)) {
+      std::copy_n(source.indices.data() + from, patch.width,
+                  target.indices.data() + to);
+    } else {
+      std::copy_n(source.texels.data() + from, patch.width,
+                  target.texels.data() + to);
+    }
+  }
+}
+
+}  // namespace
+
+TextureInstance::TextureInstance(
+    std::shared_ptr<const Content::NativeImage> base)
+    : base_(std::move(base)), image_(*base_) {}
+
+std::expected<TextureInstance, std::string> TextureInstance::Create(
+    std::shared_ptr<const Content::NativeImage> base) {
+  if (!base) return std::unexpected("texture instance has no base image");
+  if (const auto valid = Content::ValidateImage(*base); !valid) {
+    return std::unexpected("texture instance base: " + valid.error());
+  }
+  return TextureInstance(std::move(base));
+}
+
+std::expected<void, std::string> TextureInstance::ReplacePatches(
+    std::span<const TexturePatch> patches) {
+  for (std::size_t index = 0; index < patches.size(); ++index) {
+    if (const auto valid = ValidatePatch(*base_, patches[index]); !valid) {
+      return std::unexpected(
+          std::format("texture patch {}: {}", index, valid.error()));
+    }
+  }
+  auto replacement = *base_;
+  for (const auto& patch : patches) CopyPatch(replacement, patch);
+  image_ = std::move(replacement);
+  return {};
+}
+
+void TextureInstance::Restore() { image_ = *base_; }
+
+}  // namespace VS::Render

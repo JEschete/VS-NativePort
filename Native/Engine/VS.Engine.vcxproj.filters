@@ -714,6 +714,9 @@
     <ClCompile Include="src\Render\TextBoxText.cpp">
       <Filter>src\Render</Filter>
     </ClCompile>
+    <ClCompile Include="src\Render\TextureInstance.cpp">
+      <Filter>src\Render</Filter>
+    </ClCompile>
     <ClCompile Include="src\Render\TexturePages.cpp">
       <Filter>src\Render</Filter>
     </ClCompile>
@@ -1219,6 +1222,9 @@
       <Filter>include\Render</Filter>
     </ClInclude>
     <ClInclude Include="include\Render\TextBoxText.hpp">
+      <Filter>include\Render</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Render\TextureInstance.hpp">
       <Filter>include\Render</Filter>
     </ClInclude>
     <ClInclude Include="include\Render\TexturePages.hpp">

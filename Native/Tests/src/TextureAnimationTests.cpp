@@ -5,11 +5,13 @@
 #include <cstdint>
 #include <cstring>
 #include <iterator>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <span>
 #include <string>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -21,10 +23,12 @@
 #include "Actors/TextureAnimationRecords.hpp"
 #include "Actors/Textures.hpp"
 #include "Content/ModuleData.hpp"
+#include "Content/NativeImage.hpp"
 #include "Legacy/Psx.hpp"
 #include "Render/Display.hpp"
 #include "Render/Frame.hpp"
 #include "Render/Render.hpp"
+#include "Render/TextureInstance.hpp"
 #include "Render/UiPackets.hpp"
 #include "Render/UiPrimitives.hpp"
 #include "State/Timers.hpp"
@@ -714,4 +718,180 @@ TEST_CASE("Texture animation bindings retire the module entries they replace",
     CHECK(VS::Content::ResolveModuleAddress(symbols, "BATTLE/BATTLE.PRG",
                                             address) == nullptr);
   }
+}
+
+namespace {
+using VS::Content::ImageDepth;
+using VS::Content::NativeImage;
+using VS::Render::TextureInstance;
+using VS::Render::TexturePatch;
+
+std::shared_ptr<NativeImage> TextureBase(ImageDepth depth) {
+  auto image = std::make_shared<NativeImage>();
+  image->depth = depth;
+  image->width = 8;
+  image->height = 2;
+  image->indices = {0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3};
+  image->palettes = {{0, 0x8000, 0x001F, 0x83E0}, {0, 0x8000, 0x7C00, 0xFFFF}};
+  return image;
+}
+
+std::shared_ptr<NativeImage> TextureSource(ImageDepth depth) {
+  auto image = TextureBase(depth);
+  image->indices = {3, 3, 3, 3, 2, 2, 2, 2, 1, 1, 1, 1, 0, 0, 0, 0};
+  image->palettes[0][3] = 0x7FFF;
+  return image;
+}
+
+TexturePatch FirstPatch(std::shared_ptr<const NativeImage> source) {
+  return {.source = std::move(source),
+          .source_x = 1,
+          .width = 3,
+          .height = 1,
+          .target_x = 1};
+}
+
+void CheckTexturePixels(const TextureInstance& instance,
+                        const NativeImage& base,
+                        std::vector<std::uint8_t> indices) {
+  auto expected = base;
+  expected.indices = std::move(indices);
+  CHECK(instance.Image() == expected);
+}
+}  // namespace
+
+TEST_CASE("Native texture patches isolate actors sharing the same base",
+          "[texture-instance][native-actor-textures]") {
+  for (const auto depth : {ImageDepth::kIndexed4, ImageDepth::kIndexed8}) {
+    DYNAMIC_SECTION("depth " << static_cast<int>(depth)) {
+      const auto base = TextureBase(depth);
+      const auto original = *base;
+      auto first = TextureInstance::Create(base);
+      auto second = TextureInstance::Create(base);
+      REQUIRE(first.has_value());
+      REQUIRE(second.has_value());
+      if (!first || !second) return;
+      const auto source = TextureSource(depth);
+      const auto patch = FirstPatch(source);
+      const TexturePatch other{.source = source,
+                               .source_x = 4,
+                               .source_y = 1,
+                               .width = 3,
+                               .height = 1,
+                               .target_x = 5,
+                               .target_y = 1};
+      REQUIRE(first->ReplacePatches(std::span(&patch, 1)));
+      REQUIRE(second->ReplacePatches(std::span(&other, 1)));
+      CheckTexturePixels(*first, original,
+                         {0, 3, 3, 3, 0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3});
+      CheckTexturePixels(*second, original,
+                         {0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3, 0, 0, 0, 0});
+      CHECK(*base == original);
+    }
+  }
+}
+
+TEST_CASE("Replacing native texture patches restores old footprints",
+          "[texture-instance][native-actor-textures]") {
+  const auto base = TextureBase(ImageDepth::kIndexed4);
+  auto instance = TextureInstance::Create(base);
+  REQUIRE(instance.has_value());
+  if (!instance) return;
+  auto patch = FirstPatch(TextureSource(ImageDepth::kIndexed4));
+  auto overlap = patch;
+  overlap.source_x = 0;
+  overlap.source_y = 1;
+  overlap.width = 1;
+  overlap.target_x = 2;
+  REQUIRE(instance->ReplacePatches(std::array{patch, overlap}));
+  CheckTexturePixels(*instance, *base,
+                     {0, 3, 1, 3, 0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3});
+  patch.target_x = 5;
+  patch.target_y = 1;
+  REQUIRE(instance->ReplacePatches(std::span(&patch, 1)));
+  CheckTexturePixels(*instance, *base,
+                     {0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3, 0, 3, 3, 3});
+  SECTION("removing all patches") { REQUIRE(instance->ReplacePatches({})); }
+  SECTION("repeated restoration") {
+    instance->Restore();
+    instance->Restore();
+  }
+  CHECK(instance->Image() == *base);
+}
+
+TEST_CASE("Native texture patch bounds refuse overflow without partial writes",
+          "[texture-instance][native-actor-textures]") {
+  auto instance = TextureInstance::Create(TextureBase(ImageDepth::kIndexed8));
+  REQUIRE(instance.has_value());
+  if (!instance) return;
+  const auto patch = FirstPatch(TextureSource(ImageDepth::kIndexed8));
+  REQUIRE(instance->ReplacePatches(std::span(&patch, 1)));
+  const auto before = instance->Image();
+  for (const auto member : {&TexturePatch::source_x, &TexturePatch::source_y,
+                            &TexturePatch::target_x, &TexturePatch::target_y,
+                            &TexturePatch::width, &TexturePatch::height}) {
+    auto invalid = patch;
+    invalid.*member = std::numeric_limits<std::uint32_t>::max();
+    const auto result = instance->ReplacePatches(std::array{
+        TexturePatch{.source = patch.source, .width = 1, .height = 1},
+        invalid});
+    REQUIRE_FALSE(result.has_value());
+    if (result) return;
+    CHECK(result.error().starts_with("texture patch 1:"));
+    CHECK(instance->Image() == before);
+  }
+}
+
+TEST_CASE("Native texture patches validate image and palette bindings",
+          "[texture-instance][native-actor-textures]") {
+  auto instance = TextureInstance::Create(TextureBase(ImageDepth::kIndexed4));
+  REQUIRE(instance.has_value());
+  if (!instance) return;
+  const auto source = TextureSource(ImageDepth::kIndexed4);
+  auto patch = FirstPatch(source);
+  REQUIRE(instance->ReplacePatches(std::span(&patch, 1)));
+  const auto before = instance->Image();
+  SECTION("missing source") { patch.source.reset(); }
+  SECTION("incompatible depth") { source->depth = ImageDepth::kIndexed8; }
+  SECTION("truncated upload") { source->indices.pop_back(); }
+  SECTION("empty width") { patch.width = 0; }
+  SECTION("empty height") { patch.height = 0; }
+  SECTION("unbound palette index") {
+    for (auto& row : source->palettes) row.push_back(0x0010);
+    source->indices[1] = 4;
+  }
+  CHECK_FALSE(instance->ReplacePatches(std::span(&patch, 1)));
+  CHECK(instance->Image() == before);
+}
+
+TEST_CASE("Native texture creation rejects missing and incomplete bases",
+          "[texture-instance][native-actor-textures]") {
+  CHECK_FALSE(TextureInstance::Create(nullptr));
+  const auto base = TextureBase(ImageDepth::kIndexed4);
+  base->indices.pop_back();
+  CHECK_FALSE(TextureInstance::Create(base));
+}
+
+TEST_CASE("Native direct texture patches preserve color words and ownership",
+          "[texture-instance][native-actor-textures]") {
+  auto base = std::make_shared<NativeImage>();
+  base->depth = ImageDepth::kDirect16;
+  base->width = 4;
+  base->height = 1;
+  base->texels = {0x8000, 0x001F, 0x03E0, 0x7C00};
+  const auto original = *base;
+  auto instance = TextureInstance::Create(base);
+  REQUIRE(instance.has_value());
+  if (!instance) return;
+  auto source = std::make_shared<NativeImage>(*base);
+  source->texels = {0x0000, 0x8000, 0xFFFF, 0x1234};
+  const TexturePatch patch{
+      .source = source, .width = 3, .height = 1, .target_x = 1};
+  base.reset();
+  source.reset();
+  REQUIRE(instance->ReplacePatches(std::span(&patch, 1)));
+  CHECK(instance->Image().texels ==
+        std::vector<std::uint16_t>{0x8000, 0x0000, 0x8000, 0xFFFF});
+  instance->Restore();
+  CHECK(instance->Image() == original);
 }
