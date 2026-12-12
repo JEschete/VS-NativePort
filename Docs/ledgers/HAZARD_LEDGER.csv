@@ -1,5 +1,5 @@
 key,class,confidence,evidence,function,symbol,path,line,detail,issue,imp_step,status,notes
-cc6311a4708e,CAPACITY,medium,pattern,,legacyWeaponModelBuffers,Native/Content/include/Content/ActorAssetsLive.hpp,261,legacyWeaponModelBuffers[kWeaponModelBuffers],47,6,open,
+cc6311a4708e,CAPACITY,medium,pattern,,legacyWeaponModelBuffers,Native/Content/include/Content/ActorAssetsLive.hpp,263,legacyWeaponModelBuffers[kWeaponModelBuffers],47,6,open,
 cd16e365a329,CAPACITY,medium,pattern,,voiceOwners,Native/Engine/src/Audio/Mixer/VoiceMixer.hpp,107,voiceOwners[kVoiceCount],253,30A,open,
 59ecebc9dfec,CAPACITY,medium,pattern,,AshleyInventory,Native/Game/include/Actors/ActorSpawning.hpp,645,AshleyInventory.weapons[kInventoryWeapons],55,14,open,
 f2c96369ce13,CAPACITY,medium,pattern,,AshleyInventory,Native/Game/include/Actors/ActorSpawning.hpp,647,AshleyInventory.blades[kInventoryBlades],55,14,open,
@@ -88,7 +88,7 @@ a8d3fd050cf6,CAPACITY,medium,pattern,,actors,Native/Game/src/Battle/Damage.hpp,3
 99a9739f33e9,CAPACITY,medium,pattern,,previewWeaponModelAliases,Native/Game/src/Battle/StatusEffects.hpp,38,previewWeaponModelAliases[1],56,24,open,
 dcf910f6416b,CAPACITY,medium,pattern,,gimmickInstances,Native/Game/src/Field/Gimmicks.hpp,396,gimmickInstances[kGimmickInstanceCount],45,3,open,
 7515fc1e8e03,CAPACITY,medium,pattern,,InventoryStorage,Native/Game/src/Menu/Container/Storage.hpp,26,InventoryStorage.items_to_transfer[kPendingTransferSlots],60,34,open,
-f286f867bb37,DIV-ZERO,medium,pattern,,ParseActorTexture,Native/Content/src/ActorAssets.cpp,2063,static_cast,47,6,open,
+f286f867bb37,DIV-ZERO,medium,pattern,,ParseActorTexture,Native/Content/src/ActorAssets.cpp,2088,static_cast,47,6,open,
 db231c069227,DIV-ZERO,medium,pattern,,BindInstruments,Native/Content/src/AudioBankLoading.cpp,65,Platform,47,6,false-positive,store.Root() and Platform::Utf8Path return std::filesystem::path; operator/ joins paths and performs no arithmetic division.
 a8828e4c93ef,DIV-ZERO,medium,pattern,,ReadAudioStreamHeader,Native/Content/src/AudioStream.cpp,113,PsxAdpcmDecoder,48,7,open,
 137073879d3c,DIV-ZERO,medium,pattern,,ReadAudioStreamHeader,Native/Content/src/AudioStream.cpp,129,PsxAdpcmDecoder,48,7,open,
@@ -102,7 +102,7 @@ ef88ea80574d,DIV-ZERO,medium,pattern,,AudioStreamHeaderOf,Native/Content/src/Aud
 80d59d31d807,DIV-ZERO,medium,pattern,,InputFingerprint,Native/Content/src/CatalogDatabase.cpp,599,table,47,6,false-positive,inputs.root and table are std::filesystem::path values; operator/ concatenates paths
 92372f9ff159,DIV-ZERO,medium,pattern,,InputFingerprint,Native/Content/src/CatalogDatabase.cpp,603,schema,47,6,false-positive,inputs.root and schema are std::filesystem::path values; operator/ concatenates paths
 ba8c710664d3,DIV-ZERO,medium,pattern,,InputFingerprint,Native/Content/src/CatalogDatabase.cpp,615,relative,47,6,false-positive,layer and relative are std::filesystem::path values; operator/ concatenates paths
-90ecabd60bf4,DIV-ZERO,medium,pattern,,LoadArchetypeDocument,Native/Content/src/ConvertedModels.cpp,425,Platform,47,6,false-positive,store.Root() and Platform::Utf8Path(file) are std::filesystem::path values; operator/ concatenates paths
+90ecabd60bf4,DIV-ZERO,medium,pattern,,LoadArchetypeDocument,Native/Content/src/ConvertedModels.cpp,489,Platform,47,6,false-positive,store.Root() and Platform::Utf8Path(file) are std::filesystem::path values; operator/ concatenates paths
 91dcdfd863d7,DIV-ZERO,medium,pattern,,ReadRoomJson,Native/Content/src/ConvertedRooms.cpp,238,Platform,47,6,false-positive,"store.Root() / Platform::Utf8Path(location->directory) is std::filesystem::path concatenation, not arithmetic division"
 778a03cd52a1,DIV-ZERO,medium,pattern,,CheckedZoneTexture,Native/Content/src/ConvertedZones.cpp,241,Platform,47,6,false-positive,"store.Root() / Platform::Utf8Path(location->directory) is std::filesystem::path concatenation, not arithmetic division"
 3c37761904cc,DIV-ZERO,medium,pattern,,RequireCatalog,Native/Content/src/DataStore.cpp,98,Platform,47,6,false-positive,"root / Platform::Utf8Path(kCatalogDirectory) is std::filesystem::path concatenation, not arithmetic division"
@@ -117,7 +117,7 @@ c037e6b11261,DIV-ZERO,medium,pattern,,StpMask,Native/Content/src/ImageFiles.cpp,
 db9dd7cd1329,DIV-ZERO,medium,pattern,,ValidateImage,Native/Content/src/NativeImage.cpp,112,image.width,47,6,guarded,"divisor is the image width on the bad-index error path, which needs width x height pixels after ValidateImageSize rejected a zero width; NativeImageTests ""Image conversion rejects what it cannot keep"" covers the pixel (3, 0) error"
 43165d411bbb,DIV-ZERO,medium,pattern,,PackedWords,Native/Content/src/NativeImage.cpp,122,per_halfword,47,6,guarded,"divisor is PixelsPerHalfword(depth), 4, 2 or 1 for every depth value because BitsPerPixel counts an unknown depth as 16; NativeImageTests ""An image of an unknown depth is rejected, not divided by"" checks the unknown case"
 76ab692b974a,DIV-ZERO,medium,pattern,,TimFromImage,Native/Content/src/NativeImage.cpp,158,PixelsPerHalfword(image.depth),47,6,guarded,"divisor is PixelsPerHalfword(depth), 4, 2 or 1 for every depth value because BitsPerPixel counts an unknown depth as 16, and ValidateImage rejects an unknown depth before the division; NativeImageTests round-trips every depth through TimFromImage"
-7502769398ff,DIV-ZERO,medium,pattern,,ReadLayout,Native/Content/src/SeqFile.cpp,662,header_bytes,47,6,false-positive,"divisor is ClipHeaderBytes(bones_), kClipFixedBytes (10) plus 4 bytes per bone, so it is at least 10 for every bone count"
+7502769398ff,DIV-ZERO,medium,pattern,,ReadLayout,Native/Content/src/SeqFile.cpp,676,header_bytes,47,6,false-positive,"divisor is ClipHeaderBytes(bones_), kClipFixedBytes (10) plus 4 bytes per bone, so it is at least 10 for every bone count"
 308612fd6071,DIV-ZERO,medium,pattern,,PlaceAccessor,Native/Content/src/ShpModelFiles.cpp,1196,component,47,6,guarded,"divisor is ComponentBytes(layout.component_type), which returns 1, 2 or 4 for every input (the default case is 4 bytes); ShpFileTests round-trips every accessor"
 7fcea28132d7,DIV-ZERO,medium,pattern,,ShpTextureOf,Native/Content/src/ShpModelFiles.cpp,2347,per_unit,47,6,guarded,"divisor per_unit is k8BitPixelsPerUnit or k4BitPixelsPerUnit, both nonzero constants chosen by the image depth"
 f0bf7958c037,DIV-ZERO,medium,pattern,,PixelHalfwords,Native/Content/src/TitleImages.cpp,157,PixelsPerHalfword(identity.depth),47,6,guarded,"divisor is PixelsPerHalfword(depth), 4, 2 or 1 for every depth value because BitsPerPixel counts an unknown depth as 16; every TitleImageIdentity names a 4-bit or 8-bit depth (#62)"
@@ -137,21 +137,21 @@ d1211083e39c,DIV-ZERO,medium,pattern,,RoundDown,Native/Engine/src/Core/Memory/Wo
 19e3bd768ad4,DIV-ZERO,medium,pattern,,FogNearDepthCue,Native/Engine/src/Render/DepthCue.cpp,35,divisor,50,10,open,
 ab940c410a2c,DIV-ZERO,medium,pattern,,NextDivisor,Native/Engine/src/Render/EncodedText.cpp,38,static_cast,50,10,open,
 2d94a0471d95,DIV-ZERO,medium,pattern,,Digit,Native/Engine/src/Render/EncodedText.cpp,49,static_cast,50,10,open,
-0976c121a0e4,DIV-ZERO,medium,pattern,,Triangle,Native/Engine/src/Render/PageSpace.cpp,570,sarea,50,10,open,
-27f2b8dc6273,DIV-ZERO,low,pattern,,FixedStep,Native/Engine/src/Render/PaletteAnimation.cpp,477,(std::int32_t{duration} * 2),50,10,guarded,"divisor is the fade duration; FixedStep's only caller StoreFixedTargets divides only when duration != 0 and sets the channels directly otherwise (main.c:10780-10830, 10997-11060); RenderPaletteTests ""The background gradient offsets and clamps the room colours"" covers the zero-duration path"
-8f98ff1619a7,DIV-ZERO,low,pattern,F04175,TransformModelTint,Native/Engine/src/Render/PaletteAnimation.cpp,889,(std::int32_t{duration} * 2),50,10,guarded,"divisor is the fade duration inside the duration != 0 branch; a zero duration sets the blend directly (main.c:11055-11220); RenderPaletteTests ""The grey tint modes move the room tint's blend"" covers the zero-duration path"
+0976c121a0e4,DIV-ZERO,medium,pattern,,Triangle,Native/Engine/src/Render/PageSpace.cpp,615,sarea,50,10,open,
+27f2b8dc6273,DIV-ZERO,low,pattern,,FixedStep,Native/Engine/src/Render/PaletteAnimation.cpp,569,(std::int32_t{duration} * 2),50,10,guarded,"divisor is the fade duration; FixedStep's only caller StoreFixedTargets divides only when duration != 0 and sets the channels directly otherwise (main.c:10780-10830, 10997-11060); RenderPaletteTests ""The background gradient offsets and clamps the room colours"" covers the zero-duration path"
+8f98ff1619a7,DIV-ZERO,low,pattern,F04175,TransformModelTint,Native/Engine/src/Render/PaletteAnimation.cpp,986,(std::int32_t{duration} * 2),50,10,guarded,"divisor is the fade duration inside the duration != 0 branch; a zero duration sets the blend directly (main.c:11055-11220); RenderPaletteTests ""The grey tint modes move the room tint's blend"" covers the zero-duration path"
 b82fd24e6700,DIV-ZERO,medium,pattern,,BuildRoomView,Native/Engine/src/Render/RoomDraw.cpp,111,camera.scale,50,10,open,
 cc3c38c87b36,DIV-ZERO,medium,pattern,F00768,InterpolateRoomLightTriangle,Native/Engine/src/Render/RoomLighting.cpp,56,static_cast,50,10,open,
 32424de85ec7,DIV-ZERO,medium,pattern,,Scaled,Native/Engine/src/Render/TextureRegionDraw.cpp,27,divisor,54,25,open,
 5885e403062f,DIV-ZERO,medium,pattern,,Scaled,Native/Engine/src/Render/TextureRegionDraw.cpp,27,divisor,54,25,open,
 f6eae4424af7,DIV-ZERO,medium,pattern,,Scaled,Native/Engine/src/Render/TextureRegionDraw.cpp,27,divisor,54,25,open,
-451f6dfd2db2,DIV-ZERO,medium,pattern,,FlatTableEntry,Native/Game/src/Actors/ActorAssetsLive.cpp,823,Columns,55,14,open,
-f2407616171a,DIV-ZERO,medium,pattern,,FlatTableEntry,Native/Game/src/Actors/ActorAssetsLive.cpp,823,Columns,55,14,open,
+451f6dfd2db2,DIV-ZERO,medium,pattern,,FlatTableEntry,Native/Game/src/Actors/ActorAssetsLive.cpp,822,Columns,55,14,open,
+f2407616171a,DIV-ZERO,medium,pattern,,FlatTableEntry,Native/Game/src/Actors/ActorAssetsLive.cpp,822,Columns,55,14,open,
 6101855d0173,DIV-ZERO,medium,pattern,F00889,BeginActorJumpToTile,Native/Game/src/Actors/ActorMovement.cpp,1288,speed,55,14,open,
-b8490b29c432,DIV-ZERO,low,pattern,,RequestQuadrant,Native/Game/src/Actors/AnimationControl.cpp,163,(2 * kQuadrantCount),55,14,open,
-a4eef206d27a,DIV-ZERO,low,pattern,,RequestQuadrant,Native/Game/src/Actors/AnimationControl.cpp,165,(kAngleOne / kQuadrantCount),55,14,open,
-6b3132db69c4,DIV-ZERO,low,pattern,,ReleaseReactionTile,Native/Game/src/Actors/AnimationControl.cpp,215,(2 * kQuadrantCount),55,14,open,
-ec770d28d21b,DIV-ZERO,low,pattern,,ReleaseReactionTile,Native/Game/src/Actors/AnimationControl.cpp,215,(kAngleOne / kQuadrantCount),55,14,open,
+b8490b29c432,DIV-ZERO,low,pattern,,RequestQuadrant,Native/Game/src/Actors/AnimationControl.cpp,162,(2 * kQuadrantCount),55,14,open,
+a4eef206d27a,DIV-ZERO,low,pattern,,RequestQuadrant,Native/Game/src/Actors/AnimationControl.cpp,164,(kAngleOne / kQuadrantCount),55,14,open,
+6b3132db69c4,DIV-ZERO,low,pattern,,ReleaseReactionTile,Native/Game/src/Actors/AnimationControl.cpp,214,(2 * kQuadrantCount),55,14,open,
+ec770d28d21b,DIV-ZERO,low,pattern,,ReleaseReactionTile,Native/Game/src/Actors/AnimationControl.cpp,214,(kAngleOne / kQuadrantCount),55,14,open,
 78f5a04a6529,DIV-ZERO,medium,pattern,,StepTween,Native/Game/src/Actors/AnimationPose.cpp,327,frames,55,14,open,
 ec37d0b7c31b,DIV-ZERO,medium,pattern,,StepTurn,Native/Game/src/Actors/AnimationPose.cpp,333,frames,55,14,open,
 a556862c69af,DIV-ZERO,medium,pattern,,SheetCellMove,Native/Game/src/Actors/TextureAnimation.cpp,43,divisor,55,14,open,
@@ -161,9 +161,12 @@ e43aef6d64e7,DIV-ZERO,medium,pattern,,SheetCellMove,Native/Game/src/Actors/Textu
 380e36ec2e26,DIV-ZERO,medium,pattern,F00975,TextureFrameMove,Native/Game/src/Actors/TextureAnimation.cpp,170,sheet.columns,55,14,open,
 a2ded4e3b5a5,DIV-ZERO,medium,pattern,F00975,TextureFrameMove,Native/Game/src/Actors/TextureAnimation.cpp,172,sheet.columns,55,14,open,
 0f9e322bdcbb,DIV-ZERO,medium,pattern,F00977,TextureOverlayMove,Native/Game/src/Actors/TextureAnimation.cpp,185,TexelsPerHalfword(layout.depth),55,14,open,
-35f96c805934,DIV-ZERO,medium,pattern,F00978,StepTextureScrolling,Native/Game/src/Actors/TextureAnimation.cpp,220,divisor,55,14,open,
-ee7619420d42,DIV-ZERO,medium,pattern,F00978,StepTextureScrolling,Native/Game/src/Actors/TextureAnimation.cpp,220,divisor,55,14,open,
-f1ad57ef26e4,DIV-ZERO,medium,pattern,F00978,StepTextureScrolling,Native/Game/src/Actors/TextureAnimation.cpp,220,divisor,55,14,open,
+6b6f5e8e650f,DIV-ZERO,medium,pattern,,StepTextureScrollingPixels,Native/Game/src/Actors/TextureAnimation.cpp,217,divisor,55,14,open,
+b35024f63ebc,DIV-ZERO,medium,pattern,,StepTextureScrollingPixels,Native/Game/src/Actors/TextureAnimation.cpp,217,divisor,55,14,open,
+e1984b61b987,DIV-ZERO,medium,pattern,,StepTextureScrollingPixels,Native/Game/src/Actors/TextureAnimation.cpp,217,divisor,55,14,open,
+0d4ca8600af8,DIV-ZERO,medium,pattern,,TextureScrollMove,Native/Game/src/Actors/TextureAnimation.cpp,233,divisor,55,14,open,
+9c64177e2f8e,DIV-ZERO,medium,pattern,,TextureScrollMove,Native/Game/src/Actors/TextureAnimation.cpp,233,divisor,55,14,open,
+a2853bdb5cb8,DIV-ZERO,medium,pattern,,TextureScrollMove,Native/Game/src/Actors/TextureAnimation.cpp,233,divisor,55,14,open,
 f8da63549b09,DIV-ZERO,medium,pattern,F01851,ApplyLearnedActionUnlocks,Native/Game/src/Battle/ActionOutcomes.cpp,100,Save,56,24,open,
 79ae3dfcb24b,DIV-ZERO,medium,pattern,F01851,ApplyLearnedActionUnlocks,Native/Game/src/Battle/ActionOutcomes.cpp,101,Save,56,24,open,
 237b8d3f6d5a,DIV-ZERO,low,pattern,,Regenerate,Native/Game/src/Battle/ActorVitals.cpp,63,(drawn ? kDrawnMpInterval : kStatusInterval),56,24,open,
@@ -185,9 +188,9 @@ f1001b5e0eea,DIV-ZERO,medium,pattern,,MoveSphereCursorAcross,Native/Game/src/Bat
 0dbef81e71ab,DIV-ZERO,medium,pattern,,InspectNavigation,Native/Game/src/Diagnostics/PlayerObservation.cpp,646,result.spacing,none,,open,
 f5ccef9ecb90,DIV-ZERO,medium,pattern,,InspectNavigation,Native/Game/src/Diagnostics/PlayerObservation.cpp,646,result.spacing,none,,open,
 d2f84bfba13e,DIV-ZERO,medium,pattern,F01473,SampleEffectCurve,Native/Game/src/Effects/Curves.cpp,106,static_cast,61,31,open,
-3b16545a1f1a,DIV-ZERO,medium,pattern,,PackageRecordFor,Native/Game/src/Effects/EffectResourcesLive.cpp,137,packageRecords.size(),61,31,open,
+3b16545a1f1a,DIV-ZERO,medium,pattern,,PackageRecordFor,Native/Game/src/Effects/EffectResourcesLive.cpp,131,packageRecords.size(),61,31,open,
 a8e81ea7325a,DIV-ZERO,medium,pattern,,FindOrAdd,Native/Game/src/Effects/PackageExtentsLive.cpp,116,records.size(),61,31,open,
-12bc3e7f9768,DIV-ZERO,medium,pattern,,PrepareShape,Native/Game/src/Effects/ParticleEmitter.cpp,323,scratch_.ring_segments,61,31,open,
+12bc3e7f9768,DIV-ZERO,medium,pattern,,PrepareShape,Native/Game/src/Effects/ParticleEmitter.cpp,305,scratch_.ring_segments,61,31,open,
 0748f6b9e8d1,DIV-ZERO,medium,pattern,F01594,DrawAnimatedSpriteParticles,Native/Game/src/Effects/ParticleRender.cpp,171,projection->depth,61,31,open,
 03ed5990f044,DIV-ZERO,medium,pattern,,SurfaceRemainder,Native/Game/src/Effects/Templates/SurfaceCore.cpp,52,divisor,61,31,open,
 9fbd8a104aed,DIV-ZERO,medium,pattern,,SheetFactors,Native/Game/src/Effects/Templates/SurfaceCore.cpp,142,steps,61,31,open,
@@ -227,10 +230,10 @@ c57b48071396,DIV-ZERO,medium,pattern,,HeapRows,Native/Game/src/Menu/Inventory/It
 84f613685d2f,DIV-ZERO,medium,pattern,,UploadGrid,Native/Game/src/Menu/ManualIllustration.cpp,158,image_words,60,34,open,
 105c12eb9076,DIV-ZERO,medium,pattern,,LivePayloadTail,Native/Game/src/Menu/ManualIllustrationLive.cpp,56,alignof(T),60,34,open,
 18c1b3ccf34f,DIV-ZERO,medium,pattern,,SectionAt,Native/Game/src/Menu/MapDrawing.cpp,138,entry_bytes,60,34,open,
-3c417e819b20,DIV-ZERO,medium,pattern,,DrawVisitedScene,Native/Game/src/Menu/MapDrawingLive.cpp,382,Field,60,34,open,
+3c417e819b20,DIV-ZERO,medium,pattern,,DrawVisitedScene,Native/Game/src/Menu/MapDrawingLive.cpp,384,Field,60,34,open,
 3cbff8e2eb49,DIV-ZERO,medium,pattern,,RoomCountOf,Native/Game/src/Menu/MapNavigationLive.cpp,100,Field,60,34,open,
 836427038c3e,DIV-ZERO,medium,pattern,,LiveSelectAdjacentVisitedRoomOwned,Native/Game/src/Menu/MapNavigationLive.cpp,382,Field,60,34,open,
-8703302a24c3,DIV-ZERO,medium,pattern,,ShowRoomText,Native/Game/src/Menu/MapTerminalLive.cpp,205,Field,60,34,open,
+8703302a24c3,DIV-ZERO,medium,pattern,,ShowRoomText,Native/Game/src/Menu/MapTerminalLive.cpp,202,Field,60,34,open,
 0091338182d4,DIV-ZERO,medium,pattern,F02647,FormatBladeDescription,Native/Game/src/Menu/Status/ComponentDescriptions.cpp,200,Framework,60,34,open,
 88465dfd39ee,DIV-ZERO,medium,pattern,,DrawOutline,Native/Game/src/Menu/TextBoxFrames.cpp,122,frame.base_vertices,60,34,open,
 3a18e2a82364,DIV-ZERO,low,pattern,F01414,DrawInformationBoxBackdrop,Native/Game/src/Menu/TextBoxFrames.cpp,239,(count + 1),60,34,open,
