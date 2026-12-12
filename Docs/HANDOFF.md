@@ -3,7 +3,7 @@
 ## Current state
 
 Branch: `main`. Published baseline:
-`565d88468a8088110287320b1f6b3064b89e3158`.
+`500d32abc798ca6162ada7274d2d89bf8aa10971`.
 [#602](https://github.com/JEschete/VS-NativePort/issues/602),
 [#603](https://github.com/JEschete/VS-NativePort/issues/603),
 [#606](https://github.com/JEschete/VS-NativePort/issues/606),
@@ -13,9 +13,9 @@ are closed.
 Production shared-scene playback and a native binding edit are recorded on
 [#206](https://github.com/JEschete/VS-NativePort/issues/206#issuecomment-7637763739).
 Current work is the actor-texture prerequisite on
-[#207](https://github.com/JEschete/VS-NativePort/issues/207#issuecomment-7642097646):
-exact-record texture ownership and explicit palette bindings, followed by
-complete production palette producers and deferred updates.
+[#207](https://github.com/JEschete/VS-NativePort/issues/207#issuecomment-7643342885):
+complete production palette producers and deferred updates, following verified
+exact-record texture ownership and explicit palette bindings.
 
 The owner requires completing #206, not stopping at an adoption checkpoint.
 Define and finish prerequisites, then return to #206; only an owner decision
@@ -56,6 +56,11 @@ body colors; these stay unbound pending producer integration.
 These are initial source palette snapshots, not complete
 presentation palette adoption.
 
+An independently owned `AnimatedPalette` uses the scene animator's same native
+load/transform/tick/reset kernel. It has no scene-row or upload destination and
+preserves the existing timer, pulse, STP, locked-load and reset behavior.
+Connecting production producers to these owned states is still in progress.
+
 Model drawing now has direct native and compatibility packet outputs sharing
 culling, adaptive splitting, appearance, limb selection and depth policy.
 Actor mesh UVs remain image-local; atlas placement belongs only to packet output.
@@ -81,6 +86,9 @@ Finish palette producer integration before switching model submission. Resolve
 appearance/equipment updates, scene palette transitions and locked rows, and
 the complete companion palette semantics. `LoadClutColors` can ignore a locked
 normal row; copying actor-record colors alone would not preserve that behavior.
+The scene-effect/gimmick palette also overlaps actor 9's normal selector.
+Keep these producer relationships explicit. Do not add Engine-to-Game includes
+to the existing palette live binding; Game must supply domain decisions.
 Preserve queued FIFO updates at the pre-scene presentation boundary,
 their owners, cancellation, repeat entry and restoration; do not replace queued
 copies with immediate uploads. Replace paired-set ETM reconstruction with

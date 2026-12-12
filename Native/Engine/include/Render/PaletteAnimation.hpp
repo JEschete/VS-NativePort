@@ -120,6 +120,30 @@ struct ClutRowAnimation {
                          const ClutRowAnimation&) = default;
 };
 
+// An independently owned palette, without a scene row or upload destination.
+// The consumer publishes changed colors and clears upload_pending afterwards.
+struct AnimatedPalette {
+  ClutRowAnimation state{};
+  ClutRowColors colors{};
+  bool upload_pending = false;
+  std::uint32_t refused_steps = 0;
+
+  friend bool operator==(const AnimatedPalette&,
+                         const AnimatedPalette&) = default;
+};
+
+// Locked palettes accept but ignore loads. Invalid ranges change nothing.
+[[nodiscard]] bool LoadAnimatedPaletteColors(
+    AnimatedPalette& palette, std::size_t first_color,
+    std::span<const std::uint16_t> colors) noexcept;
+void TransformAnimatedPalette(AnimatedPalette& palette, ColorTransform mode,
+                              std::int16_t duration,
+                              const ColorOffset& offset) noexcept;
+// One logical tick, including the original delta-table cadence and pulse legs.
+void UpdateAnimatedPalette(AnimatedPalette& palette) noexcept;
+// Stops transitions and unlocks loading; current/base colors are retained.
+void InitializeAnimatedPalette(AnimatedPalette& palette) noexcept;
+
 // A 16.16 channel and its per-frame step.
 struct FixedChannel {
   std::int32_t value = 0;

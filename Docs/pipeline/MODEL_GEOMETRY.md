@@ -175,6 +175,12 @@ deferred texture updates remain [#207](https://github.com/JEschete/VS-NativePort
 integration work. Production actor drawing still uses the compatibility output;
 initial palette snapshots alone do not establish presentation fidelity.
 
+`Render::AnimatedPalette` owns individual palette transition state without a
+scene row or upload destination. It shares the scene animator's load, transform,
+delta-table tick and reset implementation, including locked writes, STP and pulse
+legs. Consumers publish its changed colors; live actor producer adoption remains
+part of [#207](https://github.com/JEschete/VS-NativePort/issues/207).
+
 ## Native room assembly
 
 `BuildLiveEnemyTemplate` resolves the enemy's archetype and catalog secondary-body

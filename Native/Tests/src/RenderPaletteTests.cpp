@@ -2,6 +2,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <numeric>
 #include <span>
@@ -278,7 +279,111 @@ std::uint64_t RefusalsOf(const Request& request) {
   request();
   return Render::RefusedLivePaletteRequestCount() - before;
 }
+
+void UpdateOwnedPalette(Render::AnimatedPalette& palette, int ticks) {
+  for (int tick = 0; tick < ticks; ++tick) {
+    Render::UpdateAnimatedPalette(palette);
+  }
+}
 }  // namespace
+
+TEST_CASE("Owned palettes keep pulse colors and copies independent",
+          "[render-palette][owned-palette]") {
+  Render::AnimatedPalette original;
+  REQUIRE(Render::LoadAnimatedPaletteColors(
+      original, 0, std::array<std::uint16_t, 2>{0, Pack(10, 10, 10, 1)}));
+  const auto before = original;
+  auto palette = original;
+  Render::TransformAnimatedPalette(palette, ColorTransform::kPulse, 2,
+                                   {4, 4, 4});
+  std::array<std::uint16_t, 3> legs{};
+  for (auto& color : legs) {
+    UpdateOwnedPalette(palette, 4);
+    color = palette.colors[1];
+  }
+  CHECK(legs == std::array{Pack(14, 14, 14, 1), Pack(12, 12, 12, 1),
+                           Pack(14, 14, 14, 1)});
+  CHECK(palette.colors[0] == 0);
+  CHECK(original == before);
+  Render::TransformAnimatedPalette(palette, ColorTransform::kCancelPulse, 0,
+                                   {});
+  UpdateOwnedPalette(palette, 4);
+  CHECK(palette.colors[1] == Pack(12, 12, 12, 1));
+  CHECK_FALSE(palette.state.timer.active);
+}
+
+TEST_CASE("Owned palette transitions retain the production tick cadence",
+          "[render-palette][owned-palette]") {
+  const auto [duration, ticks] =
+      GENERATE(std::pair{1, 2}, std::pair{2, 4}, std::pair{3, 4},
+               std::pair{4, 8}, std::pair{8, 16}, std::pair{16, 32});
+  Render::AnimatedPalette palette;
+  REQUIRE(Render::LoadAnimatedPaletteColors(palette, 0,
+                                            std::array{Pack(1, 1, 1, 1)}));
+  palette.upload_pending = false;
+  Render::TransformAnimatedPalette(palette, ColorTransform::kOffsetBase,
+                                   static_cast<std::int16_t>(duration),
+                                   {30, -1, 16});
+  Render::UpdateAnimatedPalette(palette);
+  CHECK(palette.upload_pending);
+  if (duration == 16) CHECK(palette.colors[0] == Pack(1, 1, 1, 1));
+  UpdateOwnedPalette(palette, ticks - 2);
+  CHECK(palette.state.timer.active);
+  CHECK(palette.colors[0] != Pack(31, 0, 17, 1));
+  Render::UpdateAnimatedPalette(palette);
+  CHECK(palette.colors[0] == Pack(31, 0, 17, 1));
+  CHECK_FALSE(palette.state.timer.active);
+}
+
+TEST_CASE("Owned palette loads honor locks and refuse invalid ranges unchanged",
+          "[render-palette][owned-palette]") {
+  Render::AnimatedPalette palette;
+  const std::array colors{Pack(10, 20, 30, 1)};
+  REQUIRE(Render::LoadAnimatedPaletteColors(palette, 255, colors));
+  Render::TransformAnimatedPalette(palette, ColorTransform::kPulse, 2,
+                                   {1, 1, 1});
+  palette.state.locked = true;
+  const auto before = palette;
+  CHECK(Render::LoadAnimatedPaletteColors(palette, 0, colors));
+  CHECK(palette == before);
+  CHECK_FALSE(Render::LoadAnimatedPaletteColors(palette, 256, colors));
+  CHECK_FALSE(Render::LoadAnimatedPaletteColors(
+      palette, std::numeric_limits<std::size_t>::max(), colors));
+  CHECK(palette == before);
+  Render::InitializeAnimatedPalette(palette);
+  CHECK(palette.colors == before.colors);
+  CHECK(palette.state.base == before.state.base);
+  CHECK_FALSE((palette.state.locked || palette.state.timer.active ||
+               palette.upload_pending));
+}
+
+TEST_CASE("Owned palette loads snapshot overlapping current and base colors",
+          "[render-palette][owned-palette]") {
+  const bool from_base = GENERATE(false, true);
+  Render::AnimatedPalette palette;
+  REQUIRE(Render::LoadAnimatedPaletteColors(
+      palette, 0, std::array<std::uint16_t, 4>{1, 2, 3, 4}));
+  const auto& source = from_base ? palette.state.base : palette.colors;
+  REQUIRE(Render::LoadAnimatedPaletteColors(palette, 1,
+                                            std::span(source).first(4)));
+  CHECK(std::vector(palette.colors.begin(), palette.colors.begin() + 5) ==
+        std::vector<std::uint16_t>{1, 1, 2, 3, 4});
+  CHECK(palette.state.base == palette.colors);
+}
+
+TEST_CASE("Owned palettes report held invalid delta-table steps",
+          "[render-palette][owned-palette]") {
+  Render::AnimatedPalette palette;
+  REQUIRE(Render::LoadAnimatedPaletteColors(palette, 0,
+                                            std::array{Pack(1, 1, 1, 1)}));
+  Render::TransformAnimatedPalette(palette, ColorTransform::kOffsetBase, 2,
+                                   {4, 4, 4});
+  palette.state.colors[0].step_rows[0] = 255;
+  Render::UpdateAnimatedPalette(palette);
+  CHECK(palette.refused_steps == 1);
+  CHECK(palette.state.colors[0].rgb[0] == 1);
+  CHECK(palette.upload_pending);
+}
 
 TEST_CASE("Palette helpers keep the original channel arithmetic",
           "[render-palette]") {

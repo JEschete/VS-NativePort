@@ -1,6 +1,7 @@
 // Hand-maintained (tools/port/owned.csv).
 #include "Render/PaletteAnimation.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -358,21 +359,95 @@ void StartTimer(ColorTransitionTimer& timer, std::int16_t duration) noexcept {
 }
 
 // The colours from first_color on stay within a 256-colour row.
-[[nodiscard]] constexpr bool SpanFitsRow(std::uint32_t first_color,
+[[nodiscard]] constexpr bool SpanFitsRow(std::size_t first_color,
                                          std::size_t count) noexcept {
   return first_color <= kClutColorCount &&
          count <= kClutColorCount - first_color;
 }
 
+struct PaletteTarget {
+  ClutRowAnimation& state;
+  ClutRowColors& colors;
+  bool& upload_pending;
+  std::uint32_t& refused_steps;
+};
+
+PaletteTarget TargetFor(AnimatedPalette& palette) noexcept {
+  return {palette.state, palette.colors, palette.upload_pending,
+          palette.refused_steps};
+}
+
+PaletteTarget TargetFor(PaletteAnimation& animation, std::size_t row) noexcept {
+  return {animation.rows[row], animation.colors[row], animation.upload_pending,
+          animation.refused_steps};
+}
+
+bool LoadPaletteColors(PaletteTarget target, std::size_t first_color,
+                       std::span<const std::uint16_t> colors) noexcept {
+  if (!SpanFitsRow(first_color, colors.size())) return false;
+  auto& clut = target.state;
+  if (clut.locked) return true;
+  ClutRowColors source{};
+  std::ranges::copy(colors, source.begin());
+  clut.timer.active = false;
+  for (std::size_t index = 0; index < colors.size(); ++index) {
+    const std::uint16_t color = source[index];
+    const std::size_t destination = first_color + index;
+    const Channels channels = ChannelsOf(color);
+    target.colors[destination] = color;
+    clut.base[destination] = color;
+    clut.colors[destination].rgb = {static_cast<std::uint8_t>(channels[0]),
+                                    static_cast<std::uint8_t>(channels[1]),
+                                    static_cast<std::uint8_t>(channels[2])};
+    clut.colors[destination].mask =
+        static_cast<std::uint8_t>(color >> kMaskShift);
+  }
+  target.upload_pending = true;
+  return true;
+}
+
+void ApplyPaletteTransform(PaletteTarget target, ColorTransform mode,
+                           std::int16_t duration,
+                           const ColorOffset& offset) noexcept {
+  ClutRowAnimation& clut = target.state;
+  for (std::size_t index = 0; index < kClutColorCount; ++index) {
+    ClutColorFade& entry = clut.colors[index];
+    if (entry.rgb[0] + entry.rgb[1] + entry.rgb[2] + entry.mask == 0) {
+      entry.step_rows = {kHoldStepRow, kHoldStepRow, kHoldStepRow};
+      continue;
+    }
+    // The original returned from inside its colour loop, so entries before
+    // the first non-black one still hold.
+    if (mode == ColorTransform::kCancelPulse) {
+      clut.timer.mode = ColorTransform::kOffsetCurrent;
+      return;
+    }
+    StoreClutTarget(entry, target.colors[index],
+                    ClutTarget(mode, entry, clut.base[index], offset),
+                    duration != 0);
+  }
+  if (duration != 0) {
+    RestartTimer(clut.timer, duration, mode);
+    if (mode == ColorTransform::kPulse) {
+      clut.pulse = {static_cast<std::int8_t>(offset[0]),
+                    static_cast<std::int8_t>(offset[1]),
+                    static_cast<std::int8_t>(offset[2])};
+    }
+  } else {
+    clut.timer.active = false;
+    target.upload_pending = true;
+  }
+}
+
 // func_800483FC's step (main.c:11357-11440) of one row with one table; the
 // returned column count ends the leg.
 template <std::size_t Columns>
-std::size_t StepClutRow(PaletteAnimation& animation, std::size_t row,
+std::size_t StepPalette(PaletteTarget target,
                         const DeltaTable<Columns>& deltas) noexcept {
-  ClutRowAnimation& clut = animation.rows[row];
+  ClutRowAnimation& clut = target.state;
   const std::size_t column = clut.timer.frame;
   if (column >= Columns) {
-    ++animation.refused_steps;
+    ++target.refused_steps;
     return Columns;
   }
   for (std::size_t index = 0; index < kClutColorCount; ++index) {
@@ -387,7 +462,7 @@ std::size_t StepClutRow(PaletteAnimation& animation, std::size_t row,
       if (step_row < kStepRowCount) {
         delta = deltas[step_row][column];
       } else {
-        ++animation.refused_steps;
+        ++target.refused_steps;
       }
       next[channel] = static_cast<std::uint16_t>(entry.rgb[channel] + delta);
     }
@@ -397,53 +472,71 @@ std::size_t StepClutRow(PaletteAnimation& animation, std::size_t row,
     for (std::size_t channel = 0; channel < kRgbChannelCount; ++channel) {
       entry.rgb[channel] = static_cast<std::uint8_t>(next[channel]);
     }
-    animation.colors[row][index] =
-        PackColor(next[0], next[1], next[2], entry.mask);
+    target.colors[index] = PackColor(next[0], next[1], next[2], entry.mask);
   }
   return Columns;
 }
 
-std::size_t StepClutRow(PaletteAnimation& animation, std::size_t row) noexcept {
-  const std::uint8_t speed = animation.rows[row].timer.speed;
+std::size_t StepPalette(PaletteTarget target) noexcept {
+  const std::uint8_t speed = target.state.timer.speed;
   if (speed >= kSixteenColumnSpeed) {
-    return StepClutRow(animation, row, kSixteenFrameDeltas);
+    return StepPalette(target, kSixteenFrameDeltas);
   }
   if (speed >= kEightColumnSpeed) {
-    return StepClutRow(animation, row, kEightFrameDeltas);
+    return StepPalette(target, kEightFrameDeltas);
   }
   if (speed >= kFourColumnSpeed) {
-    return StepClutRow(animation, row, kFourFrameDeltas);
+    return StepPalette(target, kFourFrameDeltas);
   }
-  return StepClutRow(animation, row, kTwoFrameDeltas);
+  return StepPalette(target, kTwoFrameDeltas);
 }
 
 // func_800483FC's leg end (main.c:11442-11461): a pulse alternates between
 // the base plus its offset and plus half of it; kFadeThenRestore restores the
 // base.
-void FinishClutLeg(PaletteAnimation& animation, std::size_t row) noexcept {
-  ClutRowAnimation& clut = animation.rows[row];
+void FinishPaletteLeg(PaletteTarget target) noexcept {
+  ClutRowAnimation& clut = target.state;
   const std::int16_t speed = clut.timer.speed;
   const ColorOffset pulse{clut.pulse[0], clut.pulse[1], clut.pulse[2]};
   switch (clut.timer.mode) {
     case ColorTransform::kPulse:
-      ApplyClutRowTransform(animation, ColorTransform::kOffsetBase, speed, row,
+      ApplyPaletteTransform(target, ColorTransform::kOffsetBase, speed,
                             HalfOffset(pulse));
       clut.timer.mode = ColorTransform::kPulseReturn;
       break;
     case ColorTransform::kPulseReturn:
-      ApplyClutRowTransform(animation, ColorTransform::kPulse, speed, row,
-                            pulse);
+      ApplyPaletteTransform(target, ColorTransform::kPulse, speed, pulse);
       clut.timer.mode = ColorTransform::kPulse;
       break;
     case ColorTransform::kFadeThenRestore:
-      ApplyClutRowTransform(animation, ColorTransform::kRestoreBaseFinal, speed,
-                            row, {});
+      ApplyPaletteTransform(target, ColorTransform::kRestoreBaseFinal, speed,
+                            {});
       clut.timer.mode = ColorTransform::kRestoreBaseFinal;
       break;
     default:
       clut.timer.active = false;
       break;
   }
+}
+
+void AdvancePalette(PaletteTarget target) noexcept {
+  ColorTransitionTimer& timer = target.state.timer;
+  if (!timer.active) return;
+  ++timer.tick;
+  if (timer.tick >= timer.speed / kTicksPerSpeedStep) {
+    timer.tick = 0;
+    const std::size_t columns = StepPalette(target);
+    ++timer.frame;
+    if (timer.frame >= columns) FinishPaletteLeg(target);
+  }
+  // Every running row re-uploads each frame, stepped or not.
+  target.upload_pending = true;
+}
+
+void InitializePaletteState(ClutRowAnimation& clut) noexcept {
+  clut.locked = false;
+  clut.timer.active = false;
+  clut.timer.mode = ColorTransform::kOffsetCurrent;
 }
 
 // _weightedLuminance's 16.16 form over the current channels, wrapping like the
@@ -637,6 +730,27 @@ void FinishModelTintLeg(PaletteAnimation& animation, PaletteHost& host,
 
 }  // namespace
 
+bool LoadAnimatedPaletteColors(AnimatedPalette& palette,
+                               std::size_t first_color,
+                               std::span<const std::uint16_t> colors) noexcept {
+  return LoadPaletteColors(TargetFor(palette), first_color, colors);
+}
+
+void TransformAnimatedPalette(AnimatedPalette& palette, ColorTransform mode,
+                              std::int16_t duration,
+                              const ColorOffset& offset) noexcept {
+  ApplyPaletteTransform(TargetFor(palette), mode, duration, offset);
+}
+
+void UpdateAnimatedPalette(AnimatedPalette& palette) noexcept {
+  AdvancePalette(TargetFor(palette));
+}
+
+void InitializeAnimatedPalette(AnimatedPalette& palette) noexcept {
+  palette.upload_pending = false;
+  InitializePaletteState(palette.state);
+}
+
 std::int32_t ToFixed16(std::int32_t value) noexcept {
   constexpr unsigned kFractionBits = 16;
   return static_cast<std::int32_t>(static_cast<std::uint32_t>(value)
@@ -726,34 +840,7 @@ bool ApplyClutRowTransform(PaletteAnimation& animation, ColorTransform mode,
   if (!RowFits(row)) {
     return false;
   }
-  ClutRowAnimation& clut = animation.rows[row];
-  for (std::size_t index = 0; index < kClutColorCount; ++index) {
-    ClutColorFade& entry = clut.colors[index];
-    if (entry.rgb[0] + entry.rgb[1] + entry.rgb[2] + entry.mask == 0) {
-      entry.step_rows = {kHoldStepRow, kHoldStepRow, kHoldStepRow};
-      continue;
-    }
-    // The original returned from inside its colour loop, so entries before
-    // the first non-black one still hold.
-    if (mode == ColorTransform::kCancelPulse) {
-      clut.timer.mode = ColorTransform::kOffsetCurrent;
-      return true;
-    }
-    StoreClutTarget(entry, animation.colors[row][index],
-                    ClutTarget(mode, entry, clut.base[index], offset),
-                    duration != 0);
-  }
-  if (duration != 0) {
-    RestartTimer(clut.timer, duration, mode);
-    if (mode == ColorTransform::kPulse) {
-      clut.pulse = {static_cast<std::int8_t>(offset[0]),
-                    static_cast<std::int8_t>(offset[1]),
-                    static_cast<std::int8_t>(offset[2])};
-    }
-  } else {
-    clut.timer.active = false;
-    animation.upload_pending = true;
-  }
+  ApplyPaletteTransform(TargetFor(animation, row), mode, duration, offset);
   return true;
 }
 
@@ -965,21 +1052,7 @@ void UpdateModelTintTransitions(PaletteAnimation& animation,
 
 void UpdateClutTransitions(PaletteAnimation& animation) noexcept {
   for (std::size_t row = 0; row < kAnimatedClutRowCount; ++row) {
-    ColorTransitionTimer& timer = animation.rows[row].timer;
-    if (!timer.active) {
-      continue;
-    }
-    ++timer.tick;
-    if (timer.tick >= timer.speed / kTicksPerSpeedStep) {
-      timer.tick = 0;
-      const std::size_t columns = StepClutRow(animation, row);
-      ++timer.frame;
-      if (timer.frame >= columns) {
-        FinishClutLeg(animation, row);
-      }
-    }
-    // Every running row re-uploads each frame, stepped or not.
-    animation.upload_pending = true;
+    AdvancePalette(TargetFor(animation, row));
   }
 }
 
@@ -994,33 +1067,14 @@ bool StopClutTransition(PaletteAnimation& animation, std::size_t row) noexcept {
 bool LoadClutColors(PaletteAnimation& animation, PaletteHost& host,
                     std::uint32_t row, std::uint32_t first_color,
                     std::span<const std::uint16_t> colors) {
-  if (!SpanFitsRow(first_color, colors.size())) {
+  if (RowFits(row)) {
+    return LoadPaletteColors(TargetFor(animation, row), first_color, colors);
+  }
+  if (!SpanFitsRow(first_color, colors.size()) ||
+      row >= kVramHeight - kClutVramY) {
     return false;
   }
-  if (!RowFits(row)) {
-    if (row >= kVramHeight - kClutVramY) {
-      return false;
-    }
-    host.UploadClutColors(row, first_color, colors);
-    return true;
-  }
-  ClutRowAnimation& clut = animation.rows[row];
-  if (clut.locked) {
-    return true;
-  }
-  clut.timer.active = false;
-  for (std::size_t index = 0; index < colors.size(); ++index) {
-    const std::uint16_t color = colors[index];
-    const std::size_t target = first_color + index;
-    const Channels channels = ChannelsOf(color);
-    animation.colors[row][target] = color;
-    clut.base[target] = color;
-    clut.colors[target].rgb = {static_cast<std::uint8_t>(channels[0]),
-                               static_cast<std::uint8_t>(channels[1]),
-                               static_cast<std::uint8_t>(channels[2])};
-    clut.colors[target].mask = static_cast<std::uint8_t>(color >> kMaskShift);
-  }
-  animation.upload_pending = true;
+  host.UploadClutColors(row, first_color, colors);
   return true;
 }
 
@@ -1095,9 +1149,7 @@ void InitializeClutAnimation(PaletteAnimation& animation) noexcept {
   animation.upload_pending = false;
   animation.enabled = true;
   for (ClutRowAnimation& clut : animation.rows) {
-    clut.locked = false;
-    clut.timer.active = false;
-    clut.timer.mode = ColorTransform::kOffsetCurrent;
+    InitializePaletteState(clut);
   }
   animation.background.timer.active = false;
   animation.background.timer.mode = ColorTransform::kOffsetCurrent;
