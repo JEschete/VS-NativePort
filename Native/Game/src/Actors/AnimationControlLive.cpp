@@ -113,7 +113,8 @@ AnimationActor LoadLiveAnimationActor(const VS::Actors::ActorRecord& live) {
   actor.animation_header = static_cast<SequenceHandle>(
       static_cast<std::uintptr_t>(live.animation_header));
   actor.animation_length = live.animation_length;
-  if (const auto* native = LiveNativeAnimation(live)) {
+  const auto* native = LiveNativeAnimation(live);
+  if (native != nullptr) {
     actor.native_bank = native->selected;
     for (std::size_t bank = 0; bank < actor.native_shared_sequences.size();
          ++bank) {
@@ -146,8 +147,10 @@ AnimationActor LoadLiveAnimationActor(const VS::Actors::ActorRecord& live) {
         live.texture_animation_slots[channel].current_frame;
   }
   for (std::size_t bank = 0; bank < kSharedSequenceBanks; ++bank) {
-    // texture_row_offsets[2] aliases the low byte of momentum_distance.
-    actor.texture_rows.at(bank) = live.texture_row_offsets[bank];
+    // Only legacy records read row 2, which aliases momentum_distance.
+    actor.shared_texture_sources.at(bank) =
+        native != nullptr ? native->shared_textures.at(bank) != nullptr
+                          : live.texture_row_offsets[bank] != kNoTextureRow;
     actor.shared_sequences.at(bank) =
         HandleOf<SequenceHandle>(live.shared_sequences[bank]);
   }

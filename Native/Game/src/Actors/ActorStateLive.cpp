@@ -445,9 +445,20 @@ class LiveActorStateHost final : public ActorStateHost {
     }
   }
 
-  bool SharedBankHasTexturePages() override {
-    return VS::Actors::sharedSequenceBankTexturePages
-               [VS::Actors::sharedSequenceBankIndex] != 0;
+  bool HasSharedTextureSource(int id) override {
+    const auto* record = LiveActorRecord(id, operation_);
+    if (record == nullptr) return false;
+    const auto bank =
+        static_cast<std::size_t>(VS::Actors::sharedSequenceBankIndex);
+    if (bank >= std::size(record->shared_sequences)) {
+      WarnActorRefused(operation_,
+                       "shared texture bank is outside the bindings");
+      return false;
+    }
+    if (const auto* native = LiveNativeAnimation(*record)) {
+      return native->shared_textures.at(bank) != nullptr;
+    }
+    return VS::Actors::sharedSequenceBankTexturePages[bank] != 0;
   }
   void ResetHeadTrackingSpeed(int id) override {
     VS::Actors::ActorRecord* record = LiveActorRecord(id, operation_);

@@ -59,7 +59,6 @@ constexpr SequenceHandle kFoundBank{11};
 constexpr EventScriptHandle kScript{13};
 constexpr std::uint16_t kEventFrame = 5;
 constexpr std::uint8_t kNoSet = 0xFF;
-constexpr std::uint8_t kNoRow = 0xFF;
 constexpr std::uint8_t kRow = 3;
 constexpr std::uint8_t kSkippedFrames = 2;
 PoseEventCursor ClearedCursor() {
@@ -394,17 +393,17 @@ TEST_CASE("Busy shared texture retirement leaves selected poses untouched",
   CheckRetired(actor);
 }
 
-TEST_CASE("Shared bank selection resets textures only for actors losing a row",
+TEST_CASE("Shared bank selection resets actors losing a texture source",
           "[actors][actors-animation-control]") {
   FakeAnimationHost host;
   AnimationActor& losing = host.Add(kAshley);
-  losing.texture_rows = {kRow, kNoRow, kNoRow};
+  losing.shared_texture_sources = {true, false, false};
   losing.texture_current_frame = {kSkippedFrames, 1};
   AnimationActor& keeping = host.Add(kActor);
-  keeping.texture_rows = {kRow, kRow, kNoRow};
+  keeping.shared_texture_sources = {true, true, false};
   keeping.texture_current_frame = {kSkippedFrames, kSkippedFrames};
   AnimationActor& rowless = host.Add(kOther);
-  rowless.texture_rows = {kNoRow, kNoRow, kNoRow};
+  rowless.shared_texture_sources = {false, false, false};
   rowless.texture_current_frame = {kSkippedFrames, kSkippedFrames};
 
   CHECK(actors::SelectSharedSequenceBank(host, kBank) == 0);

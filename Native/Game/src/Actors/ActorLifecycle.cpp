@@ -163,7 +163,7 @@ void ResetActorMotionState(ActorStateHost& host, int id) {
   if (record == nullptr) return;
   ClearTweens(*record);
   host.ResetHeadTrackingSpeed(id);
-  if (host.SharedBankHasTexturePages()) {
+  if (host.HasSharedTextureSource(id)) {
     host.UploadTextureFrame(id, 0, 0);
     host.UploadTextureFrame(id, 1, 0);
   }

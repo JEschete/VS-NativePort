@@ -18,6 +18,7 @@
 
 #include "Actors/ActorGeometry.hpp"
 #include "Actors/ActorRecord.hpp"
+#include "Actors/ActorStateLive.hpp"
 #include "Actors/ActorTexture.hpp"
 #include "Actors/AnimationControlLive.hpp"
 #include "Actors/AnimationPoseLive.hpp"
@@ -2221,6 +2222,40 @@ TEST_CASE("Native facial clocks advance without compatibility page placement",
   CHECK(world.Pixels()[0] == 9);
 }
 
+TEST_CASE("Motion reset restores native faces without compatibility pages",
+          "[actor-texture-binding][native-set-textures][native-face-reset]") {
+  LiveNativeFaceWorld world;
+  const auto before = world.Pixels();
+  VS::Actors::ResetLiveActorMotionState(world.actors[0].instance.slot, 0);
+  CHECK(Render::GameFrameTextureCopies().Count() == 2);
+  CHECK(world.Pixels() == before);
+  world.Present();
+  CHECK(world.Pixels() == std::vector<std::uint8_t>(8, 7));
+  CHECK(world.Pixels(1) == before);
+}
+
+TEST_CASE("Shared bank switches restore only disappearing native face sources",
+          "[actor-texture-binding][native-set-textures][native-face-reset]") {
+  LiveNativeFaceWorld world;
+  const bool keep_source = GENERATE(false, true);
+  auto& actor = world.actors[0];
+  auto* animation = VS::Actors::LiveNativeAnimation(actor);
+  if (animation == nullptr) FAIL("missing native face animation");
+  if (keep_source) animation->shared_textures[1] = world.source;
+  actor.texture_animation_slots[0].current_frame = 2;
+  actor.texture_animation_slots[1].current_frame = 1;
+  const auto before = world.Pixels();
+  auto expected = before;
+  if (!keep_source) std::fill_n(expected.begin(), 4, 7);
+  CHECK(VS::Actors::SelectLiveSharedSequenceBank(2) == 0);
+  CHECK(Render::GameFrameTextureCopies().Count() == (keep_source ? 0 : 1));
+  CHECK(world.Pixels() == before);
+  world.Present();
+  CHECK(world.Pixels() == expected);
+  CHECK(world.Pixels(1) == before);
+  CHECK(VS::Actors::sharedSequenceBankIndex == 1);
+}
+
 TEST_CASE(
     "Actor initialization queues native facial resets after target binding",
     "[actor-texture-binding][native-set-textures][native-face-init]") {
@@ -2255,7 +2290,7 @@ TEST_CASE(
                .sub_kind = 1}) == 0);
   VS::Content::UpdateLiveActorAssetQueue();
   VS::Content::UpdateLiveActorAssetQueue();
-  VS::Actors::sharedSequenceBankTexturePages[0] = 1;
+  VS::Actors::sharedSequenceBankTexturePages[0] = GENERATE(0, 1);
   VS::Content::DiscardLiveActorModel(world.kFirstSlot + 1, &world.actors[1]);
   world.Complete(world.Submit(model, world.kFirstSlot + 1));
   CHECK(Render::GameFrameTextureCopies().Count() == 2);

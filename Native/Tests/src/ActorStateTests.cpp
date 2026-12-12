@@ -109,7 +109,7 @@ class FakeStateHost final : public actors::ActorStateHost {
     if (weapons.contains(index)) weapons[index] = shown;
     calls.push_back(std::format("weapon {} {}", index, shown));
   }
-  bool SharedBankHasTexturePages() override { return texture_pages; }
+  bool HasSharedTextureSource(int) override { return texture_pages; }
   void ResetHeadTrackingSpeed(int id) override {
     calls.push_back(std::format("head {}", id));
   }

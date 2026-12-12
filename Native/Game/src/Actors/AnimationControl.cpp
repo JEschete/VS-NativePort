@@ -522,8 +522,8 @@ int SelectSharedSequenceBank(AnimationControlHost& host, int bank) {
     const auto to = static_cast<std::size_t>(bank - 1);
     for (int slot = 0; slot < kActorSlots; ++slot) {
       AnimationActor* actor = host.Actor(slot);
-      if (actor == nullptr || actor->texture_rows.at(from) == kNoTextureRow ||
-          actor->texture_rows.at(to) != kNoTextureRow) {
+      if (actor == nullptr || !actor->shared_texture_sources.at(from) ||
+          actor->shared_texture_sources.at(to)) {
         continue;
       }
       for (int channel = 0; channel < kTextureAnimationChannels; ++channel) {

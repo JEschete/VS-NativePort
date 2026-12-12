@@ -79,8 +79,15 @@ Production shared loading does not reconstruct ESQ or require its encoder.
 `RequireConversions` requires current `esq-json` outputs at startup.
 The request boundary still translates original set tables into registered IDs;
 Both keyed facial channels, scripted overlays and frame-zero resets queue
-image-local native copies in the existing presentation FIFO. Native sources do
-not require an original row or page. Shared definitions do not share destination
+image-local native copies in the existing presentation FIFO. Motion reset and
+initialization check each actor's native source, not a compatibility page. Bank
+switches restore through the outgoing source only when the incoming binding is
+absent, preserving the channel's frame threshold. The typed control state carries
+source availability rather than original rows; raw placement adapters remain only
+for records without a native animation owner
+([#611](https://github.com/JEschete/VS-NativePort/issues/611)).
+Native sources do not require an original row or page.
+Shared definitions do not share destination
 pixels or palette state. An absent scripted source is reported rather than
 inferred from an unset original row. ETM reconstruction still supplies the
 parallel compatibility rendering path; native drawing cutover remains a separate

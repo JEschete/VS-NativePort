@@ -180,8 +180,7 @@ class ActorStateHost {
   [[nodiscard]] virtual std::optional<bool> WeaponModelShown(int index) = 0;
   virtual void SetWeaponModelShown(int index, bool shown) = 0;
 
-  // Whether the current shared sequence bank has texture pages.
-  [[nodiscard]] virtual bool SharedBankHasTexturePages() = 0;
+  [[nodiscard]] virtual bool HasSharedTextureSource(int id) = 0;
   virtual void ResetHeadTrackingSpeed(int id) = 0;
   virtual void UploadTextureFrame(int id, int channel, int frame) = 0;
   // Returns the actor to its own colour.

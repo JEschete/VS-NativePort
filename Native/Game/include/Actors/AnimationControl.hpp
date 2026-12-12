@@ -88,8 +88,7 @@ struct AnimationActor {
   std::array<std::uint8_t, kTextureAnimationChannels> texture_overlay_index{};
   // read
   std::array<std::uint8_t, kTextureAnimationChannels> texture_current_frame{};
-  // The texture row each shared bank gives the actor, 0xFF for none; read.
-  std::array<std::uint8_t, kSharedSequenceBanks> texture_rows{};
+  std::array<bool, kSharedSequenceBanks> shared_texture_sources{};
   // read
   std::array<SequenceHandle, kSharedSequenceBanks> shared_sequences{};
   std::array<std::shared_ptr<const Content::SeqBank>, kSharedSequenceBanks>
