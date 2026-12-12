@@ -2,10 +2,19 @@
 
 ## Current revision and work
 
-Branch: `main`. This checkpoint is based on
-`eaf6e4a61`, plus explicit actor-model bindings (animation-set version 7). Fixing revisions, commands and
-exact-revision CI belong on [#206](https://github.com/JEschete/VS-NativePort/issues/206) and
+Branch: `main`. This checkpoint is based on `09b07c11b` (explicit actor-model
+bindings, animation-set version 7), plus the shared-set request catalog.
+Fixing revisions, commands and exact-revision CI belong on
+[#206](https://github.com/JEschete/VS-NativePort/issues/206) and
 [#207](https://github.com/JEschete/VS-NativePort/issues/207), not in this document.
+
+Native shared-set requests resolve through
+`catalogs\actors\animation-set-requests.csv` (converter
+`animation-set-requests-csv` 1): each legacy request number names a registered
+set and effect texture ID. The production request path no longer translates
+`BATTLE.PRG` file tables or sectors; a missing row is refused. Local
+`Native\data` has the 97-row table; older roots need
+`build\Release\VS.Extract.exe authoring`.
 
 Animation-set schema/converter 7 lists each entry's actor models (registered
 `model.obj.<xx>` ID, original model number and texture region). Native binding
@@ -59,9 +68,10 @@ Contracts: [shared animation sets](pipeline/SHARED_ANIMATION_SETS.md),
 
 ## Next step
 
-Replace the request boundary's original set-table/LBA translation with a
-registered request catalog (with #207's paired textures), then complete
-semantic set/clip identities and retire the remaining identity adapters.
+Complete semantic set/clip identities (legacy names as aliases), then retire
+the packed compatibility reads that still use G00052-G00055
+(`TableSequenceFile` for common/effect banks, `StartEffectTextureRead`) and
+their module tables.
 Preserve proven distinctions and do not invent anatomical or clip meanings.
 Seeded cold reads and NativePort/Workshop/standard-tool interoperability remain
 required. Keep compound acceptance open until every constituent gate is met.

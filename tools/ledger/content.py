@@ -98,6 +98,12 @@ SECTION_CONVERTERS = {
         "the model and special-sequence bank tables G00049-G00050 at 0x7FE60 and G00061-G00062 at 0x806A8, and the "
         "20 limb names G00138 at 0x81E20",
     ),
+    "animation-set-requests-csv": (
+        "BATTLE/BATTLE.PRG", "catalog.actors.animation-set-requests",
+        "G00052-G00055, the shared set and effect texture file tables at 0x80260, 0x80340, 0x803B0 and 0x80490; "
+        "112 entries, 97 naming a set and 80 an effect texture, resolved to stable ids; the sector extents stay "
+        "in the program",
+    ),
 }
 # Converters that import several images from one section of a program file: (source, id prefix, count, extent).
 SECTION_IMAGE_CONVERTERS = {

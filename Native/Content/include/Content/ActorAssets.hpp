@@ -809,9 +809,6 @@ int ReleaseActorModel(ActorAssetHost& host, int slot,
 std::optional<DiscFileExtent> ResolveMaterialSequenceSource(
     ActorAssetHost& host, ActorAssetRequest& request);
 
-[[nodiscard]]
-std::optional<DiscFileExtent> ResolveSharedAnimationSetSource(
-    ActorAssetHost& host, ActorAssetRequest& request);
 [[nodiscard]] std::optional<DiscFileExtent> ResolveSharedTextureSource(
     ActorAssetHost& host, const ActorAssetRequest& request);
 int FindSharedActorSequence(const ActorAssetHost& host,

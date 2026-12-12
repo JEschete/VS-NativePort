@@ -2,6 +2,7 @@
 #include "Extract/EtmConversion.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -18,6 +19,8 @@
 #include <utility>
 #include <vector>
 
+#include "Content/AnimationSetRequests.hpp"
+#include "Content/CatalogTable.hpp"
 #include "Content/ConversionManifest.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/EsqFile.hpp"
@@ -82,6 +85,18 @@ constexpr std::uint32_t kSheetFirstSector = 104351;
 constexpr std::uint32_t kSetFirstSector = 0x19797;
 constexpr std::size_t kTableEntries = 112;
 static_assert(kSheetSectorsAt + kTableEntries <= Content::kSeqEventLengthsAt);
+constexpr FileTable kSheetTable = {
+    .offsets_at = kSheetOffsetsAt,
+    .sectors_at = kSheetSectorsAt,
+    .first_sector = kSheetFirstSector,
+    .kind = Content::kEtmExtension,
+};
+constexpr FileTable kSetTable = {
+    .offsets_at = kSetOffsetsAt,
+    .sectors_at = kSetSectorsAt,
+    .first_sector = kSetFirstSector,
+    .kind = Content::kEsqExtension,
+};
 
 using SectorFiles = std::map<std::uint32_t, const DataStore::Entry*>;
 
@@ -176,14 +191,6 @@ Result<const DataStore::Entry*> TableFileOf(const SourceFile& program,
 // named by one entry, and that entry must name a set.
 Result<std::map<std::string, std::string, std::less<>>> SheetSets(
     const SourceFile& program, const SheetSources& sources) {
-  constexpr FileTable kSheetTable{.offsets_at = kSheetOffsetsAt,
-                                  .sectors_at = kSheetSectorsAt,
-                                  .first_sector = kSheetFirstSector,
-                                  .kind = Content::kEtmExtension};
-  constexpr FileTable kSetTable{.offsets_at = kSetOffsetsAt,
-                                .sectors_at = kSetSectorsAt,
-                                .first_sector = kSetFirstSector,
-                                .kind = Content::kEsqExtension};
   std::map<std::string, std::string, std::less<>> sets;
   for (std::size_t index = 0; index < kTableEntries; ++index) {
     auto sheet =
@@ -635,6 +642,159 @@ std::expected<ModelConversionReport, std::string> ConvertDiscActorTextures(
                             .force = force,
                             .companion = std::nullopt},
                            jobs);
+}
+
+namespace {
+
+// The request each table entry that names a set gives: the set's id and the
+// id of the sheet the same entry names, if any.
+Result<Content::AnimationSetRequests> RequestsOf(const SourceFile& program,
+                                                 const SectorFiles& sets,
+                                                 const SectorFiles& sheets) {
+  Content::AnimationSetRequests table;
+  for (std::size_t index = 0; index < kTableEntries; ++index) {
+    auto set = TableFileOf(program, kSetTable, index, sets);
+    if (!set) return std::unexpected(set.error());
+    auto sheet = TableFileOf(program, kSheetTable, index, sheets);
+    if (!sheet) return std::unexpected(sheet.error());
+    if (*set == nullptr) {
+      if (*sheet != nullptr) {
+        return std::unexpected(
+            std::format("{}: entry {} names the sheet {} but no set",
+                        program.path, index, (*sheet)->path));
+      }
+      continue;
+    }
+    auto set_id = AnimationSetIdForDiscPath((*set)->path);
+    if (!set_id) return std::unexpected(set_id.error());
+    std::string texture;
+    if (*sheet != nullptr) {
+      auto texture_id = ActorTextureIdForDiscPath((*sheet)->path);
+      if (!texture_id) return std::unexpected(texture_id.error());
+      texture = *std::move(texture_id);
+    }
+    table.requests.push_back(
+        {.legacy_request = static_cast<std::uint16_t>(index),
+         .animation_set = *std::move(set_id),
+         .effect_texture = std::move(texture)});
+  }
+  return table;
+}
+
+// Every id the table names is the registered output of its converter.
+Check CheckRequestOutputs(const Content::ConversionManifest& manifest,
+                          const Content::AnimationSetRequests& table) {
+  const auto check = [&](std::string_view id,
+                         std::string_view converter) -> Check {
+    const ConversionOutput* const output = manifest.Find(id);
+    if (output == nullptr || output->converter != converter) {
+      return std::unexpected(
+          std::format("{} needs the {} output {}; convert the models first",
+                      Content::kAnimationSetRequestsOutputId, converter, id));
+    }
+    return {};
+  };
+  for (const Content::AnimationSetRequest& request : table.requests) {
+    if (auto valid = check(request.animation_set,
+                           Content::kEsqAnimationSetConverterName);
+        !valid) {
+      return valid;
+    }
+    if (request.effect_texture.empty()) continue;
+    if (auto valid =
+            check(request.effect_texture, Content::kEtmTextureConverterName);
+        !valid) {
+      return valid;
+    }
+  }
+  return {};
+}
+
+// Writes the table and its schema; an existing file is kept when `preserve`.
+Check WriteRequests(const fs::path& root,
+                    const Content::AnimationSetRequests& table, bool preserve) {
+  const std::string text = Content::FormatAnimationSetRequests(table);
+  const std::string schema =
+      Content::FormatTableSchema(Content::AnimationSetRequestsSpec());
+  const std::array files{OutputBytes{Content::kAnimationSetRequestsPath,
+                                     std::as_bytes(std::span(text))},
+                         OutputBytes{Content::kAnimationSetRequestsSchemaPath,
+                                     std::as_bytes(std::span(schema))}};
+  std::vector<OutputBytes> pending;
+  for (const OutputBytes& file : files) {
+    if (!preserve || !fs::exists(root / fs::path(file.name))) {
+      pending.push_back(file);
+    }
+  }
+  if (pending.empty()) return {};
+  return WriteOutputFiles(root, pending);
+}
+
+}  // namespace
+
+std::expected<TableConversionReport, std::string>
+ConvertDiscAnimationSetRequests(const fs::path& root, bool force) {
+  auto start = StartRun(root);
+  if (!start) return std::unexpected(start.error());
+  auto batch =
+      StartBatch(start->previous, Content::kAnimationSetRequestsConverter.name,
+                 Content::kAnimationSetRequestsConverter.version, force);
+  SectorFiles sets;
+  SectorFiles sheets;
+  bool listed = false;
+  for (const DataStore::Entry& entry : start->entries) {
+    if (entry.form != kRawForm) continue;
+    if (entry.path.ends_with(Content::kEsqExtension)) {
+      sets.emplace(entry.lba, &entry);
+    } else if (entry.path.ends_with(Content::kEtmExtension)) {
+      sheets.emplace(entry.lba, &entry);
+    } else if (entry.path == Content::kAnimationSetRequestsSource) {
+      listed = true;
+    }
+  }
+  if (sets.empty() || !listed) return TableConversionReport{};
+  auto program = ReadSource(root, Content::kAnimationSetRequestsSource);
+  if (!program) return std::unexpected(program.error());
+  if (program->bytes.size() < kSheetSectorsAt + kTableEntries) {
+    return std::unexpected(std::format(
+        "{} is too short for its set and sheet file tables", program->path));
+  }
+  ConversionOutput output{
+      .id = std::string(Content::kAnimationSetRequestsOutputId),
+      .source = program->path,
+      .source_sha256 = HashOf(*program),
+      .converter = std::string(Content::kAnimationSetRequestsConverter.name),
+      .files = {},
+      .dependencies = {},
+      .note =
+          "G00052-G00055 only: the set file tables at 0x80260 and "
+          "0x80340 and the effect texture file tables at 0x803B0 and "
+          "0x80490, 112 entries each. Each entry that names a set is a "
+          "request row naming the set and texture by stable id; the "
+          "sector extents stay in the program. Not whole BATTLE.PRG "
+          "conversion.",
+      .alias_of = {}};
+  if (batch.reuse && MatchingOutput(start->previous, root, output) != nullptr) {
+    return TableConversionReport{.unchanged = 1};
+  }
+  auto table = RequestsOf(*program, sets, sheets);
+  if (!table) return std::unexpected(table.error());
+  if (auto valid = CheckRequestOutputs(start->previous, *table); !valid) {
+    return std::unexpected(valid.error());
+  }
+  auto read = Content::ParseAnimationSetRequests(
+      Content::FormatAnimationSetRequests(*table));
+  if (!read || *read != *table) {
+    return std::unexpected(std::format("{} does not read back as written",
+                                       Content::kAnimationSetRequestsPath));
+  }
+  output.files = {std::string(Content::kAnimationSetRequestsPath),
+                  std::string(Content::kAnimationSetRequestsSchemaPath)};
+  auto published =
+      PublishAuthoredBatch(start->previous, root, batch, output, force,
+                           [&] { return WriteRequests(root, *table, !force); });
+  if (!published) return std::unexpected(published.error());
+  return TableConversionReport{.converted = 1, .removed = *published};
 }
 
 }  // namespace VS::Extract

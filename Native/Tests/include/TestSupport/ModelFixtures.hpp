@@ -228,6 +228,7 @@ struct ModelReports {
   Extract::ModelConversionReport weapons;
   Extract::ModelConversionReport animation_sets;
   Extract::ModelConversionReport actor_textures;
+  Extract::TableConversionReport animation_set_requests;
   Extract::ModelConversionReport archetypes;
   Extract::ZoneConversionReport zones;
 };
@@ -302,6 +303,8 @@ class ModelRoot {
     auto weapons = Required(Extract::ConvertDiscWeapons(root_, false));
     auto sets = Required(Extract::ConvertDiscAnimationSets(root_, false));
     auto textures = Required(Extract::ConvertDiscActorTextures(root_, false));
+    auto requests =
+        Required(Extract::ConvertDiscAnimationSetRequests(root_, false));
     auto archetypes = Required(Extract::ConvertDiscArchetypes(root_, false));
     // The zones name the archetypes, so they convert after them.
     auto zones = Required(Extract::ConvertDiscZones(root_, false));
@@ -312,6 +315,7 @@ class ModelRoot {
             .weapons = std::move(weapons),
             .animation_sets = std::move(sets),
             .actor_textures = std::move(textures),
+            .animation_set_requests = requests,
             .archetypes = std::move(archetypes),
             .zones = zones};
   }

@@ -6,6 +6,7 @@
 #include <string_view>
 
 #include "Extract/ShpModelConversion.hpp"
+#include "Extract/WorkshopRecipeConversion.hpp"
 
 // The etm-png converter (ASSET_PIPELINE.md §6.2.3, #207): each OBJ\E*.ETM
 // effect texture sheet becomes one indexed PNG with an .image.json sidecar
@@ -37,5 +38,14 @@ namespace VS::Extract {
 // sheet converts before anything is written.
 [[nodiscard]] std::expected<ModelConversionReport, std::string>
 ConvertDiscActorTextures(const std::filesystem::path& root, bool force);
+
+// Imports catalogs/actors/animation-set-requests.csv (Content/
+// AnimationSetRequests.hpp) from the same BATTLE.PRG tables: one row per
+// entry naming a set, with the sheet the entry names. Needs the sets' and
+// sheets' outputs, so it runs after both converters. An existing table is
+// kept (authored edits survive) unless `force`; nothing is done without
+// BATTLE.PRG and a set.
+[[nodiscard]] std::expected<TableConversionReport, std::string>
+ConvertDiscAnimationSetRequests(const std::filesystem::path& root, bool force);
 
 }  // namespace VS::Extract

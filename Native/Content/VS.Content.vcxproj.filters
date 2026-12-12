@@ -33,6 +33,9 @@
     <ClCompile Include="src\AnimationSet.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\AnimationSetRequests.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\ArmorTemplateCatalog.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -376,6 +379,9 @@
       <Filter>include\Content</Filter>
     </ClInclude>
     <ClInclude Include="include\Content\AnimationSet.hpp">
+      <Filter>include\Content</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Content\AnimationSetRequests.hpp">
       <Filter>include\Content</Filter>
     </ClInclude>
     <ClInclude Include="include\Content\ArmorTemplateCatalog.hpp">

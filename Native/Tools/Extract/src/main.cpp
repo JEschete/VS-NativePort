@@ -182,8 +182,26 @@ int WithLabels(int result, const fs::path& root) {
   return result == 0 ? LabelAssets(root) : result;
 }
 
+// The shared animation set request table (after the sets and their effect
+// textures, whose ids it names).
+int LogRequestConversion(const fs::path& root, bool force) {
+  const auto requests = Extract::ConvertDiscAnimationSetRequests(root, force);
+  if (!requests) {
+    VS::Core::LogError("extract", "animation set requests: {}",
+                       requests.error());
+    return 1;
+  }
+  VS::Core::LogInfo("extract",
+                    "animation set requests: {} converted, {} unchanged, {} "
+                    "stale files removed",
+                    requests->converted, requests->unchanged,
+                    requests->removed);
+  return 0;
+}
+
 // The zone, background, animation, archetype, model, sound bank and effect
-// stream upgrades `authoring` runs last.
+// stream upgrades `authoring` runs last, then the shared animation set request
+// table that older roots lack.
 int UpgradeAssetAuthoring(const fs::path& root) {
   const auto zones = Extract::UpgradeZoneAuthoring(root);
   if (!zones) {
@@ -252,7 +270,7 @@ int UpgradeAssetAuthoring(const fs::path& root) {
   }
   VS::Core::LogInfo("extract", "stream authoring: {} streams, {} files updated",
                     streams->streams, streams->written);
-  return 0;
+  return LogRequestConversion(root, false);
 }
 
 int UpgradeAuthoring(const fs::path& root) {
@@ -883,6 +901,7 @@ int ConvertModels(const fs::path& root, bool force) {
                     "files removed",
                     textures->converted, textures->unchanged,
                     textures->removed);
+  if (LogRequestConversion(root, force) != 0) return 1;
   const auto archetypes = Extract::ConvertDiscArchetypes(root, force);
   if (!archetypes) {
     VS::Core::LogError("extract", "{}", archetypes.error());

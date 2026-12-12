@@ -52,6 +52,7 @@
 #include "Audio/SfxLive.hpp"
 #include "Content/ActorAssets.hpp"
 #include "Content/AnimationSet.hpp"
+#include "Content/AnimationSetRequests.hpp"
 #include "Content/CdDrive.hpp"
 #include "Content/CdDriveLive.hpp"
 #include "Content/ConversionManifest.hpp"
@@ -59,8 +60,6 @@
 #include "Content/ConvertedModels.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/DiscQueue.hpp"
-#include "Content/EsqFile.hpp"
-#include "Content/EtmFile.hpp"
 #include "Content/SeqFile.hpp"
 #include "Content/ShpModelFiles.hpp"
 #include "Content/WepModelFiles.hpp"
@@ -1390,6 +1389,17 @@ bool ResolveNativeSharedSetRequest(ActorAssetHost& host,
     host.Refuse("native shared set without data store", request.model_id);
     return false;
   }
+  const auto requests = LoadAnimationSetRequests(*store);
+  if (!requests) {
+    Core::LogError("content", "shared set {}: {}", request.model_id,
+                   requests.error());
+    return false;
+  }
+  const AnimationSetRequest* const row = (*requests)->Find(request.model_id);
+  if (row == nullptr) {
+    host.Refuse("shared set without a source", request.model_id);
+    return false;
+  }
   std::shared_ptr<const AnimationSetDocument> definition;
   if (texture_only) {
     if (request.target_slot < 1 ||
@@ -1405,45 +1415,23 @@ bool ResolveNativeSharedSetRequest(ActorAssetHost& host,
       return false;
     }
   } else {
-    const auto file = ResolveSharedAnimationSetSource(host, request);
-    if (!file) return false;
-    const auto source = FindConvertedSource(
-        *store, {.lba = static_cast<std::uint32_t>(file->sector),
-                 .rounded_size = static_cast<std::uint64_t>(file->bytes),
-                 .extension = kEsqExtension,
-                 .converter = kEsqAnimationSetConverterName});
-    if (!source) {
-      Core::LogError("content", "shared set {}: {}", request.model_id,
-                     source.error());
-      return false;
-    }
-    auto loaded = LoadAnimationSetDefinition(*store, source->conversion->id);
+    auto loaded = LoadAnimationSetDefinition(*store, row->animation_set);
     if (!loaded) {
-      Core::LogError("content", "shared set {}: {}", source->conversion->id,
+      Core::LogError("content", "shared set {}: {}", row->animation_set,
                      loaded.error());
       return false;
     }
     definition = *std::move(loaded);
   }
   if (texture_only || request.sub_kind == kEffectBankSequence) {
-    const auto texture_file = ResolveSharedTextureSource(host, request);
-    if (!texture_file) return false;
-    const auto texture_source = FindConvertedSource(
-        *store,
-        {.lba = static_cast<std::uint32_t>(texture_file->sector),
-         .rounded_size = static_cast<std::uint64_t>(texture_file->bytes),
-         .extension = kEtmExtension,
-         .converter = kEtmTextureConverterName});
-    if (!texture_source) {
-      Core::LogError("content", "shared texture {}: {}", request.model_id,
-                     texture_source.error());
+    if (row->effect_texture.empty()) {
+      host.Refuse("effect texture file table", request.model_id);
       return false;
     }
-    auto texture =
-        LoadActorTextureDefinition(*store, texture_source->conversion->id);
+    auto texture = LoadActorTextureDefinition(*store, row->effect_texture);
     if (!texture) {
-      Core::LogError("content", "shared texture {}: {}",
-                     texture_source->conversion->id, texture.error());
+      Core::LogError("content", "shared texture {}: {}", row->effect_texture,
+                     texture.error());
       return false;
     }
     auto bindings = ResolveAnimationSetTextures(definition, *texture);

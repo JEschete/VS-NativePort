@@ -45,6 +45,7 @@
     <ClCompile Include="src\ActorArchetype.cpp" />
     <ClCompile Include="src\ActorAssets.cpp" />
     <ClCompile Include="src\AnimationSet.cpp" />
+    <ClCompile Include="src\AnimationSetRequests.cpp" />
     <ClCompile Include="src\ArmorTemplateCatalog.cpp" />
     <ClCompile Include="src\AssetCatalog.cpp" />
     <ClCompile Include="src\AssetCatalogImport.cpp" />
@@ -175,6 +176,7 @@
     <ClInclude Include="include\Content\ActorAssets.hpp" />
     <ClInclude Include="include\Content\ActorAssetsLive.hpp" />
     <ClInclude Include="include\Content\AnimationSet.hpp" />
+    <ClInclude Include="include\Content\AnimationSetRequests.hpp" />
     <ClInclude Include="include\Content\ArmorTemplateCatalog.hpp" />
     <ClInclude Include="include\Content\AssetCatalog.hpp" />
     <ClInclude Include="include\Content\AssetCatalogImport.hpp" />

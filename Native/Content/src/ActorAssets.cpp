@@ -2857,22 +2857,6 @@ std::optional<DiscFileExtent> ResolveMaterialSequenceSource(
       file.sector, static_cast<std::int32_t>(file.sectors << kSectorShift)};
 }
 
-std::optional<DiscFileExtent> ResolveSharedAnimationSetSource(
-    ActorAssetHost& host, ActorAssetRequest& request) {
-  if (request.sub_kind != kCommonBankSequence &&
-      request.sub_kind != kEffectBankSequence) {
-    host.Refuse("shared set source kind", request.sub_kind);
-    return std::nullopt;
-  }
-  const auto file = SequenceFile(host, request);
-  if (file.result != kAssetPending) {
-    host.Refuse("shared set without a source", request.model_id);
-    return std::nullopt;
-  }
-  return DiscFileExtent{
-      file.sector, static_cast<std::int32_t>(file.sectors << kSectorShift)};
-}
-
 std::optional<DiscFileExtent> ResolveSharedTextureSource(
     ActorAssetHost& host, const ActorAssetRequest& request) {
   const auto model =

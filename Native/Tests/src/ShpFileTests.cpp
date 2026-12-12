@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <expected>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -25,6 +26,7 @@
 #include "Content/ActorArchetype.hpp"
 #include "Content/ActorAssetsLive.hpp"
 #include "Content/AnimationSet.hpp"
+#include "Content/AnimationSetRequests.hpp"
 #include "Content/BodyPlanCatalog.hpp"
 #include "Content/CdDrive.hpp"
 #include "Content/ConversionManifest.hpp"
@@ -2751,6 +2753,108 @@ TEST_CASE("Every ETM sheet needs its table entry, its set and its models",
   }
 }
 
+using RequestsPtr = std::shared_ptr<const content::AnimationSetRequests>;
+using RequestsResult = std::expected<RequestsPtr, std::string>;
+
+// The request table of the store at `root`, opened afresh.
+RequestsResult OpenRequests(const ModelRoot& root) {
+  if (auto opened = content::DataStore::Open(root.Root()); !opened) {
+    return std::unexpected(opened.error());
+  }
+  const auto* store = content::DataStore::Get();
+  if (store == nullptr) return std::unexpected("no request test store");
+  return content::LoadAnimationSetRequests(*store);
+}
+
+void WriteRequests(const ModelRoot& root,
+                   const content::AnimationSetRequests& table) {
+  const std::string text = content::FormatAnimationSetRequests(table);
+  WriteFile(root.Root() / fs::path(content::kAnimationSetRequestsPath),
+            std::as_bytes(std::span(text)));
+}
+
+// Why the request table refuses `table`.
+std::string RequestRefusal(const ModelRoot& root,
+                           const content::AnimationSetRequests& table) {
+  WriteRequests(root, table);
+  return ErrorOf(OpenRequests(root));
+}
+
+// The request the sample sources convert to.
+content::AnimationSetRequests SampleRequests() {
+  return {.requests = {{.legacy_request = kSampleSet,
+                        .animation_set = "animation-set.obj.e001",
+                        .effect_texture = "actor-texture.obj.e001"}}};
+}
+
+TEST_CASE(
+    "Shared set requests name their set and effect texture by stable id, "
+    "edits included",
+    "[content-models][etm][animation-set-requests]") {
+  content::DataStore::ScopedOverride restore;
+  const ModelRoot root(SheetSources(EncodedSheet(SampleSheet())),
+                       kSheetFirstSector);
+  CHECK(ErrorOf(extract::ConvertDiscAnimationSetRequests(root.Root(), false))
+            .contains("needs the esq-json output animation-set.obj.e001; "
+                      "convert the models first"));
+  CHECK(root.Convert().animation_set_requests.converted == 1);
+  const content::AnimationSetRequests converted = SampleRequests();
+  const auto requests = VS::test_support::Required(OpenRequests(root));
+  CHECK(*requests == converted);
+  CHECK(requests->Find(static_cast<std::int32_t>(kSampleSet)) ==
+        requests->requests.data());
+  CHECK(requests->Find(0) == nullptr);
+  CHECK(requests->Find(-1) == nullptr);
+  CHECK(root.Convert().animation_set_requests.unchanged == 1);
+  content::AnimationSetRequests edited = converted;
+  edited.requests.front().effect_texture.clear();
+  WriteRequests(root, edited);
+  CHECK(root.Convert().animation_set_requests.unchanged == 1);
+  CHECK(*VS::test_support::Required(OpenRequests(root)) == edited);
+}
+
+TEST_CASE(
+    "Shared set requests refuse unregistered outputs and a stale battle "
+    "program",
+    "[content-models][etm][animation-set-requests]") {
+  content::DataStore::ScopedOverride restore;
+  const ModelRoot root(SheetSources(EncodedSheet(SampleSheet())),
+                       kSheetFirstSector);
+  CHECK(root.Convert().animation_set_requests.converted == 1);
+  const content::AnimationSetRequests converted = SampleRequests();
+  struct Refused {
+    std::string_view set;
+    std::string_view texture;
+    std::string_view error;
+  };
+  const std::array refusals{
+      Refused{"animation-set.obj.e0ff", "",
+              "animation-set.obj.e0ff is not a registered esq-json output"},
+      Refused{"actor-texture.obj.e001", "",
+              "actor-texture.obj.e001 is not a registered esq-json output"},
+      Refused{"animation-set.obj.e001", "animation-set.obj.e001",
+              "'effect_texture': animation-set.obj.e001 is not a registered "
+              "etm-png output"},
+  };
+  for (const Refused& refused : refusals) {
+    content::AnimationSetRequests table = converted;
+    table.requests.front().animation_set = refused.set;
+    table.requests.front().effect_texture = refused.texture;
+    const std::string error = RequestRefusal(root, table);
+    INFO(error);
+    CHECK(error.contains(refused.error));
+  }
+  WriteRequests(root, converted);
+  const fs::path program =
+      root.Root() / "disc" / fs::path(extract::kBattleProgramPath);
+  Bytes changed = ReadModel(program);
+  changed.back() ^= std::byte{1};
+  WriteFile(program, changed);
+  const std::string stale = ErrorOf(OpenRequests(root));
+  INFO(stale);
+  CHECK(stale.contains(extract::kBattleProgramPath));
+}
+
 TEST_CASE("Extracted ETM files decode and rebuild their exact bytes",
           "[content-models][etm][extract]") {
   const auto models = ExtractedModels();
@@ -2832,6 +2936,33 @@ TEST_CASE("All paired native shared textures preserve imported source regions",
     ++sheets;
   }
   CHECK(sheets == kExtractedSheetCount);
+}
+
+TEST_CASE(
+    "Extracted shared set requests name each set and effect texture by id",
+    "[content-models][animation-set-requests][extract]") {
+  constexpr std::size_t kExtractedRequests = 97;
+  const auto models = ExtractedModels();
+  if (!models) SKIP("Extracted Native/data is unavailable");
+  content::DataStore::ScopedOverride restore;
+  REQUIRE(content::DataStore::OpenShared(models->parent_path().parent_path())
+              .has_value());
+  const auto* store = content::DataStore::Get();
+  if (store == nullptr) FAIL("no extracted store");
+  const auto requests =
+      VS::test_support::Required(content::LoadAnimationSetRequests(*store));
+  CHECK(requests->requests.size() == kExtractedRequests);
+  std::size_t textures = 0;
+  for (const content::AnimationSetRequest& request : requests->requests) {
+    CAPTURE(request.legacy_request);
+    CHECK(request.animation_set ==
+          std::format("animation-set.obj.e0{:02x}", request.legacy_request));
+    if (request.effect_texture.empty()) continue;
+    CHECK(request.effect_texture ==
+          std::format("actor-texture.obj.e0{:02x}", request.legacy_request));
+    ++textures;
+  }
+  CHECK(textures == kExtractedSheetCount);
 }
 
 // --- ZUD enemy bundles.

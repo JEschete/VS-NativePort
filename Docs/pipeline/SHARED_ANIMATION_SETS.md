@@ -10,8 +10,9 @@ Converter `esq-json` version 7 writes each `OBJ\E*.ESQ` as
 in schema `vs.animation-set` version 7
 ([AnimationSet.hpp](../../Native/Content/include/Content/AnimationSet.hpp),
 [animation-set.schema.json](../../Native/Content/schemas/animation-set.schema.json)).
-Set, clip and request identities are still source-derived compatibility debt,
-not completed semantic authoring.
+Set and clip identities are still source-derived compatibility debt, not
+completed semantic authoring. Requests resolve through the
+[request catalog](#shared-set-request-catalog).
 
 A set contains ordered entries: `source_selector` (the original model number or
 model kind, kept as provenance), `source_texture_row` (original placement or
@@ -95,7 +96,6 @@ Production shared loading reconstructs neither ESQ nor ETM and requires neither
 encoder. `LoadConvertedAnimationSet` and `LoadConvertedActorTexture` remain
 explicit offline reconstruction APIs.
 `RequireConversions` requires current `esq-json` outputs at startup.
-The request boundary still translates original set tables into registered IDs.
 Both keyed facial channels, scripted overlays and frame-zero resets queue
 image-local native copies in the existing presentation FIFO. Motion reset and
 initialization check each actor's native source, not a compatibility page. Bank
@@ -112,6 +112,31 @@ texture directly, without parallel compatibility copies. Texture retirement
 queues outgoing restoration before clearing bank and actor source owners;
 queued operations retain the retired source through presentation
 ([#207](https://github.com/JEschete/VS-NativePort/issues/207)).
+
+## Shared-set request catalog
+
+Battle scripts and actor setup request a shared bank by number. Converter
+`animation-set-requests-csv` version 1 writes
+`catalogs\actors\animation-set-requests.csv` with its schema, registered as
+`catalog.actors.animation-set-requests`
+([AnimationSetRequests.hpp](../../Native/Content/include/Content/AnimationSetRequests.hpp)).
+Each row maps a `legacy_request` number to a registered `animation_set` and an
+`effect_texture`, or an empty cell for none. The number is a compatibility key,
+not a set identity.
+
+Rows are imported once from the `BATTLE.PRG` set and sheet file tables
+(G00052-G00055), after models and actor textures; a table entry whose set or
+texture has no registered output refuses conversion. The table depends on
+`BATTLE.PRG`. Non-forced `models` and `authoring` runs keep authored rows.
+`LoadAnimationSetRequests` requires a current output and rejects a set that is
+not an `esq-json` output or a texture that is not an `etm-png` output.
+
+Production resolves native requests only through the catalog. A request
+without a row, or a paired texture request whose row has no texture, is
+refused; nothing falls back to file-table or sector translation. Texture-only
+replacement keeps the loaded set. Packed compatibility reads
+(`TableSequenceFile` for common and effect banks, `StartEffectTextureRead`)
+still use G00052-G00055 until those adapters retire.
 
 ## Shared-set source mapping upgrade
 
