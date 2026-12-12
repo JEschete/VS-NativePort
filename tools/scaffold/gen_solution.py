@@ -127,6 +127,7 @@ PROJECTS = [
                 r"Tools\Launcher\src\DiscValidation.cpp",
                 r"Tools\Launcher\src\Updates.cpp",
                 r"Tools\CombatLab\src\Canvas.cpp",
+                r"Tools\CombatLab\src\CharacterInspector.cpp",
                 r"Tools\CombatLab\src\DoorTests.cpp",
                 r"Tools\CombatLab\src\Editor.cpp",
                 r"Tools\CombatLab\src\SceneCatalog.cpp",

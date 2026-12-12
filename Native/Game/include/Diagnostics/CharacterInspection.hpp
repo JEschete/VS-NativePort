@@ -1,0 +1,64 @@
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <expected>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "Actors/TextureAnimation.hpp"
+#include "Content/AnimationSet.hpp"
+#include "Render/TextureInstance.hpp"
+
+namespace VS::Game {
+
+struct CharacterBankInspection {
+  std::size_t slot = 0;
+  std::string source{};
+  std::optional<std::uint16_t> source_selector{};
+  bool playing = false;
+};
+
+struct CharacterChannelInspection {
+  Actors::TextureAnimationSlot playback{};
+  std::optional<Actors::TextureCellSheet> sheet{};
+  Actors::TextureOverlay overlay{};
+  std::shared_ptr<const Content::AnimationSetTextureSource> source{};
+};
+
+// A presentation-time snapshot, not a second animation player or authoring
+// format.
+struct CharacterInspection {
+  Render::TextureInstance texture;
+  int actor_slot = 0;
+  int source_model = 0;
+  std::string model_source{};
+  std::string texture_source{};
+  std::size_t bones = 0;
+  int animation = 0;
+  int pose_frame = 0;
+  std::optional<std::size_t> clip{};
+  std::size_t selected_shared_slot = 0;
+  std::vector<CharacterBankInspection> shared_banks{};
+  std::array<CharacterChannelInspection, Actors::kTextureAnimationChannels>
+      channels{};
+};
+
+[[nodiscard]] std::expected<CharacterInspection, std::string>
+InspectLiveCharacter(int slot);
+
+struct CharacterExpressionFrame {
+  std::size_t channel = 0;
+  std::size_t frame = 0;
+};
+
+// Uses the production frame rectangle and current actor palette bindings.
+[[nodiscard]] std::expected<Content::NativeImage, std::string>
+InspectCharacterExpression(const CharacterInspection& character,
+                           CharacterExpressionFrame expression,
+                           std::size_t palette);
+
+}  // namespace VS::Game

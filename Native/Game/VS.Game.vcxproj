@@ -503,6 +503,7 @@
     <ClCompile Include="src\Boot\SessionLive.cpp">
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
+    <ClCompile Include="src\Diagnostics\CharacterInspection.cpp" />
     <ClCompile Include="src\Diagnostics\GameplayTrace.cpp" />
     <ClCompile Include="src\Diagnostics\PlayerObservation.cpp">
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
@@ -1986,6 +1987,7 @@
     <ClInclude Include="include\Boot\GameplayLoop.hpp" />
     <ClInclude Include="include\Boot\Session.hpp" />
     <ClInclude Include="include\Boot\SessionLive.hpp" />
+    <ClInclude Include="include\Diagnostics\CharacterInspection.hpp" />
     <ClInclude Include="include\Diagnostics\GameplayTrace.hpp" />
     <ClInclude Include="include\Diagnostics\PlayerObservation.hpp" />
     <ClInclude Include="include\Diagnostics\SceneTrace.hpp" />

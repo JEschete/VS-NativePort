@@ -1,0 +1,203 @@
+#include "Diagnostics/CharacterInspection.hpp"
+
+#include <algorithm>
+#include <format>
+#include <limits>
+#include <memory>
+#include <string>
+#include <utility>
+
+#include "Actors/ActorGeometry.hpp"
+#include "Actors/ActorRecord.hpp"
+#include "Actors/ActorTexture.hpp"
+#include "Actors/NativeAnimationLive.hpp"
+#include "Content/ActorAssetsLive.hpp"
+#include "Content/ImageFiles.hpp"
+
+namespace VS::Game {
+namespace {
+
+std::expected<CharacterChannelInspection, std::string> InspectChannel(
+    const Actors::ActorRecord& actor, std::size_t channel,
+    std::shared_ptr<const Content::AnimationSetTextureSource> source) {
+  const auto& slot = actor.texture_animation_slots[channel];
+  const auto& frames = actor.texture_animation_frames[channel];
+  const auto& origin = actor.texture_cell_origins[channel];
+  CharacterChannelInspection result{
+      .playback = {.timeline = slot.timeline,
+                   .mode = static_cast<Actors::TextureAnimationMode>(slot.mode),
+                   .current_frame = slot.current_frame,
+                   .key_index = slot.key_index,
+                   .ticks = slot.ticks},
+      .sheet = Actors::ChannelCellSheet(
+          {.overlay = frames.overlay_index,
+           .source_x = frames.source_x,
+           .source_y = frames.source_y,
+           .columns = frames.columns},
+          {.x = origin.x, .y = origin.y, .columns = origin.columns},
+          static_cast<int>(channel)),
+      .source = std::move(source)};
+  if (result.sheet) {
+    const auto overlay = result.sheet->overlay;
+    if (overlay == 0 || overlay > Actors::kTextureOverlayCount) {
+      return std::unexpected(
+          std::format("channel {}: invalid overlay {}", channel, overlay));
+    }
+    const auto& stored = actor.texture_overlays[overlay - 1];
+    result.overlay = {stored.x, stored.y, stored.width, stored.height};
+  }
+  return result;
+}
+
+void InspectSharedBanks(const Actors::NativeAnimationInstance& animation,
+                        CharacterInspection& result) {
+  for (std::size_t slot = 0; slot < animation.shared_banks.size(); ++slot) {
+    const auto definition =
+        Content::LiveSharedAnimationSet(static_cast<int>(slot));
+    if (!animation.shared_banks[slot]) continue;
+    CharacterBankInspection bank{
+        .slot = slot,
+        .playing = animation.pose.bank == animation.shared_banks[slot]};
+    if (definition) {
+      for (const auto& entry : definition->file.entries) {
+        if (&entry.animation.bank == animation.shared_banks[slot].get()) {
+          bank.source = definition->source;
+          bank.source_selector = entry.selector;
+          break;
+        }
+      }
+    }
+    result.shared_banks.push_back(std::move(bank));
+  }
+}
+
+Content::NativeImage CropImage(const Content::NativeImage& image,
+                               const Render::TexturePatch& patch,
+                               std::size_t palette) {
+  Content::NativeImage result{.depth = image.depth,
+                              .width = patch.width,
+                              .height = patch.height,
+                              .indices = {},
+                              .texels = {},
+                              .palettes = {image.palettes[palette]}};
+  result.indices.reserve(std::size_t{patch.width} * patch.height);
+  for (std::uint32_t row = 0; row < patch.height; ++row) {
+    const auto begin = image.indices.begin() +
+                       (std::ptrdiff_t{patch.target_y} + row) * image.width +
+                       patch.target_x;
+    result.indices.insert(result.indices.end(), begin, begin + patch.width);
+  }
+  return result;
+}
+
+}  // namespace
+
+std::expected<CharacterInspection, std::string> InspectLiveCharacter(int slot) {
+  if (slot < 0 ||
+      static_cast<std::size_t>(slot) >= Actors::actorRecords.size()) {
+    return std::unexpected(
+        std::format("actor slot {} is outside the table", slot));
+  }
+  const auto* actor = Actors::actorRecords[slot];
+  if (actor == nullptr) {
+    return std::unexpected(std::format("actor slot {} is not loaded", slot));
+  }
+  const auto* geometry = Actors::LiveActorGeometry(*actor);
+  const auto texture = Actors::LiveActorTexture(*actor);
+  if (geometry == nullptr || !texture) {
+    return std::unexpected(
+        std::format("actor {} has no owned native model/texture", slot));
+  }
+  CharacterInspection result{
+      .texture = texture->Texture(),
+      .actor_slot = slot,
+      .source_model = actor->model_id,
+      .model_source = geometry->resource->definition->source,
+      .texture_source = texture->Resource().definition->source,
+      .bones = geometry->resource->definition->shp.bones.size(),
+      .animation = actor->pose.animation_id,
+      .pose_frame = actor->pose.frame,
+      .selected_shared_slot = Actors::sharedSequenceBankIndex};
+  const auto* animation = Actors::LiveNativeAnimation(*actor);
+  if (animation != nullptr) {
+    if (animation->pose.bank) result.clip = animation->pose.clip;
+    InspectSharedBanks(*animation, result);
+  }
+  if (result.selected_shared_slot >= Content::kActorSequenceRefs) {
+    return std::unexpected(
+        "selected shared bank is outside the native bindings");
+  }
+  for (std::size_t channel = 0; channel < result.channels.size(); ++channel) {
+    auto inspected = InspectChannel(
+        *actor, channel,
+        animation != nullptr
+            ? animation->shared_textures[result.selected_shared_slot]
+            : nullptr);
+    if (!inspected) return std::unexpected(inspected.error());
+    result.channels[channel] = *std::move(inspected);
+  }
+  return result;
+}
+
+std::expected<Content::NativeImage, std::string> InspectCharacterExpression(
+    const CharacterInspection& character, CharacterExpressionFrame expression,
+    std::size_t palette) {
+  const auto channel = expression.channel;
+  const auto frame = expression.frame;
+  if (channel >= character.channels.size()) {
+    return std::unexpected(
+        "expression channel is outside the actor's channels");
+  }
+  const auto& binding = character.channels[channel];
+  if (!binding.source || !binding.source->image || !binding.sheet) {
+    return std::unexpected(
+        "expression channel has no native source/sheet binding");
+  }
+  const auto& sheet = *binding.sheet;
+  const auto& overlay = binding.overlay;
+  if (sheet.columns == 0 || overlay.width == 0 || overlay.height == 0 ||
+      frame > static_cast<std::size_t>(std::numeric_limits<int>::max() -
+                                       sheet.source_y) /
+                  overlay.height) {
+    return std::unexpected(
+        "expression frame has an empty or overflowing rectangle");
+  }
+  if (!Content::IsIndexed(character.texture.Image().depth)) {
+    return std::unexpected("actor expressions require an indexed texture");
+  }
+  const auto depth =
+      character.texture.Image().depth == Content::ImageDepth::kIndexed8
+          ? Actors::TextureDepth::k8Bit
+          : Actors::TextureDepth::k4Bit;
+  const auto move = Actors::TextureFramePixels(sheet, overlay, depth,
+                                               static_cast<int>(frame));
+  if (move.source_x < 0 || move.source_y < 0 || move.width <= 0 ||
+      move.height <= 0) {
+    return std::unexpected("expression frame has an invalid copy rectangle");
+  }
+  const auto source_y = std::uint64_t{binding.source->origin_y} +
+                        static_cast<std::uint32_t>(move.source_y);
+  if (!std::in_range<std::uint32_t>(source_y)) {
+    return std::unexpected(
+        "expression source row overflows the image coordinates");
+  }
+  const Render::TexturePatch patch{
+      .source = std::shared_ptr<const Content::NativeImage>(
+          binding.source->image, &binding.source->image->image),
+      .source_x = static_cast<std::uint32_t>(move.source_x),
+      .source_y = static_cast<std::uint32_t>(source_y),
+      .width = static_cast<std::uint32_t>(move.width),
+      .height = static_cast<std::uint32_t>(move.height),
+      .target_x = static_cast<std::uint32_t>(move.target_x),
+      .target_y = static_cast<std::uint32_t>(move.target_y)};
+  auto texture = character.texture;
+  if (const auto copied = texture.CopyPixels(patch); !copied) {
+    return std::unexpected(copied.error());
+  }
+  if (const auto bound = texture.ValidatePalette(palette); !bound) {
+    return std::unexpected(bound.error());
+  }
+  return CropImage(texture.Image(), patch, palette);
+}
+
+}  // namespace VS::Game

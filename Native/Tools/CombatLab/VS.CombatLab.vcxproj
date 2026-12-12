@@ -50,6 +50,9 @@
     <ClCompile Include="src\Canvas.cpp">
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
+    <ClCompile Include="src\CharacterInspector.cpp">
+      <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
     <ClCompile Include="src\DoorTests.cpp">
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
@@ -68,6 +71,7 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="include\CombatLab\Canvas.hpp" />
+    <ClInclude Include="include\CombatLab\CharacterInspector.hpp" />
     <ClInclude Include="include\CombatLab\DoorTests.hpp" />
     <ClInclude Include="include\CombatLab\Editor.hpp" />
     <ClInclude Include="include\CombatLab\SceneCatalog.hpp" />

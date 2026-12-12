@@ -30,12 +30,13 @@ struct WeaponModelData;
 // read the disc queue refuses (#282) is read before the loader returns.
 // Actor, weapon and sequence parser state belongs to each queue entry and
 // moves or clears with its identity and record-memory resolver. The legacy
-// parser globals below are output-only diagnostic snapshots; only the
-// unowned ETM loader still reads its legacy phase and buffer (#207).
+// parser globals below are output-only diagnostic snapshots.
 namespace VS::Content {
 [[nodiscard]] ActorModelResourceRef LiveActorModelResource(int slot);
 [[nodiscard]] std::shared_ptr<const ShpModelDocument>
 LiveNativeActorModelDefinition(int slot);
+[[nodiscard]] std::shared_ptr<const AnimationSetDocument>
+LiveSharedAnimationSet(int bank);
 [[nodiscard]] WeaponModelResourceRef LiveWeaponModelResource(int slot);
 [[nodiscard]] ActorSequenceResources LiveActorSequenceResources(int slot);
 bool BindLiveActorSequenceResources(int slot,

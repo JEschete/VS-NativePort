@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <expected>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -17,9 +18,11 @@
 #include "Battle/Encounter.hpp"
 #include "Boot/SessionLive.hpp"
 #include "CombatLab/Canvas.hpp"
+#include "CombatLab/CharacterInspector.hpp"
 #include "CombatLab/Editor.hpp"
 #include "CombatLab/SceneCatalog.hpp"
 #include "CombatLab/Trace.hpp"
+#include "Content/ActorAssets.hpp"
 #include "Content/DataAccess.hpp"
 #include "Content/DataStore.hpp"
 #include "Core/FrameClock.hpp"
@@ -82,6 +85,9 @@ struct Options {
   std::vector<ScriptPress> presses;
   std::optional<Render::EffectPathTraceRange> effect_paths;
   int frame_tick_step = 0;
+  std::optional<int> inspect_actor;
+  std::size_t inspect_palette = 0;
+  fs::path character_export;
 };
 
 struct PhaseTiming {
@@ -127,6 +133,31 @@ fs::path FindData() {
     path = parent;
   }
   throw std::runtime_error("extracted data not found; pass --data <directory>");
+}
+
+bool ParseCharacterOption(Options& options, std::string_view argument,
+                          std::string_view value) {
+  if (argument == "--inspect-actor") {
+    const auto slot = ParseTick(value);
+    if (slot >= Content::kActorRecordSlots) {
+      throw std::runtime_error("--inspect-actor is outside the actor table");
+    }
+    options.inspect_actor = static_cast<int>(slot);
+  } else if (argument == "--inspect-palette") {
+    if (value != "normal" && value != "pulsed") {
+      throw std::runtime_error("--inspect-palette must be normal or pulsed");
+    }
+    options.inspect_palette = value == "pulsed" ? 1 : 0;
+  } else if (argument == "--export-character") {
+    if (value.empty() || value.starts_with("--")) {
+      throw std::runtime_error("--export-character requires a new directory");
+    }
+    options.character_export =
+        fs::path(std::u8string(value.begin(), value.end()));
+  } else {
+    return false;
+  }
+  return true;
 }
 
 void ParseValue(Options& options, std::string_view argument,
@@ -189,12 +220,19 @@ void ParseValue(Options& options, std::string_view argument,
     const auto range = Render::EffectPathTraceRange::Parse(value);
     if (!range) throw std::runtime_error(range.error());
     options.effect_paths = *range;
-  } else {
+  } else if (!ParseCharacterOption(options, argument, value)) {
     throw std::runtime_error("unknown option: " + std::string(argument));
   }
 }
 
 void ValidateOptions(Options& options) {
+  if (!options.character_export.empty() &&
+      (!options.inspect_actor || options.frames == 0 ||
+       !options.sequence.empty())) {
+    throw std::runtime_error(
+        "--export-character requires --inspect-actor and a bounded --frames "
+        "run");
+  }
   if (options.scene_catalog && !options.catalog_only) {
     throw std::runtime_error("--scene-catalog requires --catalog-only");
   }
@@ -623,6 +661,10 @@ class LiveSession {
       CancelSequence("window_closed");
       while (fiber_) Tick();
     }
+    if (!options_.character_export.empty() &&
+        !ExportCharacter(options_.character_export)) {
+      throw std::runtime_error(character_message_);
+    }
     Capture(options_.capture, pixels_, width_, height_);
     trace_.Event("performance.summary",
                  {{"simulation", simulation_timing_.Summary()},
@@ -686,6 +728,10 @@ class LiveSession {
   PhaseTiming presentation_timing_;
   PhaseTiming frame_interval_timing_;
   std::uint64_t previous_presentation_ = 0;
+  bool inspecting_ = options_.inspect_actor.has_value();
+  int character_slot_ = options_.inspect_actor.value_or(0);
+  std::size_t character_palette_ = options_.inspect_palette;
+  std::string character_message_ = "READ ONLY - THE SCENE OWNS PLAYBACK";
 
   void UpdateWindowTitle() {
     if (!scripts_.empty() && !sequence_done_ && window_ != nullptr) {
@@ -922,7 +968,7 @@ class LiveSession {
       return;
     }
     if (!fiber_ && event.key.key == SDLK_RETURN) confirm_ = true;
-    if (fiber_ && HandleLabKey(event.key.key)) return;
+    if (fiber_ && HandleLabKey(event.key.key, event.key.mod)) return;
     if (fiber_ && event.key.key == SDLK_F10) {
       trace_.Event("control.stop", {}, ticks_);
       Game::RequestEncounterStop();
@@ -957,7 +1003,65 @@ class LiveSession {
     trace_.Event("control.adjust", details, ticks_);
   }
 
-  bool HandleLabKey(SDL_Keycode key) {
+  void SelectCharacter(int direction) {
+    for (int offset = 1; offset <= Content::kActorRecordSlots; ++offset) {
+      const int slot =
+          (character_slot_ + direction * offset + Content::kActorRecordSlots) %
+          Content::kActorRecordSlots;
+      if (Game::InspectLiveCharacter(slot)) {
+        character_slot_ = slot;
+        character_message_ = "READ ONLY - THE SCENE OWNS PLAYBACK";
+        return;
+      }
+    }
+    character_message_ = "NO LOADED NATIVE ACTOR TEXTURES";
+  }
+
+  bool ExportCharacter(const fs::path& directory) {
+    const auto character = Game::InspectLiveCharacter(character_slot_);
+    const auto result =
+        character ? ExportCharacterInspection(*character, character_palette_,
+                                              ticks_, directory)
+                  : std::expected<void, std::string>(
+                        std::unexpected(character.error()));
+    character_message_ =
+        result ? "EXPORTED: " + Platform::PathText(directory.filename())
+               : "EXPORT REFUSED: " + result.error();
+    trace_.Event("character.export",
+                 {{"actor", character_slot_},
+                  {"palette", character_palette_},
+                  {"directory", Platform::PathText(directory)},
+                  {"exported", result.has_value()},
+                  {"message", character_message_}},
+                 ticks_);
+    return result.has_value();
+  }
+
+  bool HandleLabKey(SDL_Keycode key, SDL_Keymod modifiers) {
+    if (key == SDLK_F9) {
+      if (help_) {
+        help_ = false;
+        paused_ = paused_before_help_;
+      }
+      inspecting_ = !inspecting_;
+      trace_.Event("character.inspect", {{"visible", inspecting_}}, ticks_);
+      return true;
+    }
+    if (inspecting_ && (key == SDLK_PAGEUP || key == SDLK_PAGEDOWN)) {
+      SelectCharacter(key == SDLK_PAGEUP ? -1 : 1);
+      return true;
+    }
+    if (inspecting_ && key == SDLK_F12) {
+      if ((modifiers & SDL_KMOD_SHIFT) != 0) {
+        character_palette_ = 1 - character_palette_;
+      } else {
+        ExportCharacter(trace_.Directory() / "characters" /
+                        std::format("actor-{}-tick-{}-palette-{}",
+                                    character_slot_, ticks_,
+                                    character_palette_));
+      }
+      return true;
+    }
     if ((options_.door_transitions || scene_trial_) &&
         (key == SDLK_F1 || key == SDLK_F2 || key == SDLK_F3 || key == SDLK_F4 ||
          key == SDLK_F5 || key == SDLK_F8)) {
@@ -969,6 +1073,7 @@ class LiveSession {
       return true;
     }
     if (key == SDLK_F11) {
+      inspecting_ = false;
       help_ = !help_;
       if (help_) {
         paused_before_help_ = paused_;
@@ -1161,6 +1266,7 @@ class LiveSession {
              Game::EncounterAdjustmentName(kTestConditions[condition_])),
          "F5  APPLY SELECTED CONDITION", "F8  RESTORE MP TO CURRENT MAXIMUM",
          "F6  PAUSE / RESUME    F7  SINGLE TICK (CLOSE HELP FIRST)",
+         "F9  NATIVE CHARACTER / TEXTURE INSPECTOR",
          scripts_.empty() ? "F10 RETURN TO ENCOUNTER BUILDER"
                           : "F10 CANCEL SCRIPT SEQUENCE",
          "ADJUSTMENTS REQUIRE LIVING ASHLEY IN IDLE FIELD.",
@@ -1177,6 +1283,16 @@ class LiveSession {
     const auto presentation_start = SDL_GetTicksNS();
     if (fiber_ && !help_) {
       if (Render::GamePages().Present(pixels_, width_, height_)) {
+        if (inspecting_) {
+          DrawCharacterInspector(canvas_, character_slot_, character_palette_,
+                                 ticks_, pixels_, width_, height_,
+                                 character_message_);
+          width_ = Canvas::kWidth;
+          height_ = Canvas::kHeight;
+          pixels_.assign(canvas_.Pixels(),
+                         canvas_.Pixels() +
+                             std::ptrdiff_t{Canvas::kWidth} * Canvas::kHeight);
+        }
         gpu.PresentImage(pixels_.data(), width_, height_);
       } else {
         gpu.PresentClear({0.0f, 0.0f, 0.0f, 1.0f});
@@ -1229,9 +1345,11 @@ void ConfigureSession(const Options& options) {
 void LoadInputBindings(Input::InputSystem& input, const fs::path& path,
                        Trace& trace) {
   constexpr std::array kLabKeys{
-      SDL_SCANCODE_F1,  SDL_SCANCODE_F2,  SDL_SCANCODE_F3, SDL_SCANCODE_F4,
-      SDL_SCANCODE_F5,  SDL_SCANCODE_F6,  SDL_SCANCODE_F7, SDL_SCANCODE_F8,
-      SDL_SCANCODE_F10, SDL_SCANCODE_F11,
+      SDL_SCANCODE_F1,     SDL_SCANCODE_F2,       SDL_SCANCODE_F3,
+      SDL_SCANCODE_F4,     SDL_SCANCODE_F5,       SDL_SCANCODE_F6,
+      SDL_SCANCODE_F7,     SDL_SCANCODE_F8,       SDL_SCANCODE_F10,
+      SDL_SCANCODE_F11,    SDL_SCANCODE_F9,       SDL_SCANCODE_F12,
+      SDL_SCANCODE_PAGEUP, SDL_SCANCODE_PAGEDOWN,
   };
   std::array<Input::Key, kLabKeys.size()> reserved{};
   std::ranges::transform(kLabKeys, reserved.begin(), [](SDL_Scancode key) {

@@ -16,8 +16,7 @@
 // model written as JSON: one object per entry, in the order the game searches
 // them, with
 //   selector     the model number or model kind the entry is for
-//   source_texture_row  the imported row, retained for reconstruction and
-//                       temporary compatibility placement, or null
+//   source_texture_row  the imported row for offline reconstruction, or null
 //   texture_region      a native region's model ID and image-local origin_y,
 //                       or null to bind no texture
 //   bones, bank  the entry's animation bank, as vs.actor-animation writes it

@@ -65,7 +65,7 @@ Ticks are logical game ticks (1/60 s). Unknown options and invalid values are er
 | `--scripted` | Ignore keyboard and gamepad game input so nobody can disturb the run. Host F-keys still work. |
 | `--capture <file.bmp>` | Write the last presented frame to a BMP file on exit. |
 | `--save-dir <dir>` | Use this folder for native saves instead of the local `combat-lab\saves`. |
-| `--input-config <file>` | Read key and gamepad bindings from this file instead of the `config\input.json` the game also uses. F1-F8, F10 and F11 stay reserved for the Lab. See [BUILDING.md](BUILDING.md#controls). |
+| `--input-config <file>` | Read key and gamepad bindings from this file instead of the `config\input.json` the game also uses. F1-F12 and PageUp/PageDown stay reserved for the Lab. See [BUILDING.md](BUILDING.md#controls). |
 | `--sequence <manifest.json>` | Run several presets in one window. See [Script sequences](#script-sequences). |
 | `--catalog-only` | Load data, write `catalog.json` to the run folder and exit without opening a window. |
 | `--scene-catalog` | With `--catalog-only`, also write `scene-inventory.json`. |
@@ -147,6 +147,7 @@ Gameplay keyboard bindings: arrows move, X = Cross, C = Circle, Z = Square, S = 
 | F1 / F2 / F3 | Ashley HP -50 (minimum 1) / MP -25 (minimum 0) / Risk +25 (maximum 100). |
 | F4 / F5 | Choose / apply a condition (Poison, Paralysis, Numbness, Curse, Silence, Strength Down, Intelligence Down, Agility Down, Equipment Down) with the real status policy and timers. |
 | F8 | Restore MP to Ashley's current maximum. |
+| F9 | Show or hide the read-only character inspector without changing pause state. |
 
 F1-F5 and F8 set up item tests. They work only for a living Ashley in idle field control, not while loading, in
 menus or resolving actions, and are rejected in door and scene fixtures. Every request is logged as
@@ -156,6 +157,11 @@ F10 and then START ENCOUNTER gives a fresh player and world.
 Example, four Silver Wolves: zone 9, room 0, Ashley X=4 / Z=9, facing 0, enemy definition 4, quantity 4, group
 offset X -2 / Z +3, spacing 1. This places the wolves at (2,12), (3,12), (4,12) and (5,12). The same setup (with the
 post-prologue profile) is in [silver_wolves.json](../tools/test/scenarios/silver_wolves.json).
+
+## Character inspection
+
+Use F9 for read-only skeletal/facial inspection. [Character inspection](CHARACTER_INSPECTION.md) documents
+its controls, command-line options, PNG/exact-index exports and authoring limits.
 
 ## Presets
 

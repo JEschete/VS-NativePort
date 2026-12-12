@@ -154,4 +154,27 @@ void Canvas::Text(int x, int y, std::string_view text, std::uint32_t color) {
   }
 }
 
+void Canvas::Image(std::span<const std::uint32_t> pixels, int source_width,
+                   int source_height, const CanvasImageRect& target) {
+  if (source_width <= 0 || source_height <= 0 || target.width <= 0 ||
+      target.height <= 0 ||
+      pixels.size() != static_cast<std::size_t>(source_width) * source_height) {
+    throw std::invalid_argument("invalid canvas image dimensions");
+  }
+  for (int row = 0; row < kHeight; ++row) {
+    const auto dy = std::int64_t{row} - target.y;
+    if (dy < 0 || dy >= target.height) continue;
+    const auto source_row =
+        static_cast<std::size_t>(dy * source_height / target.height);
+    for (int column = 0; column < kWidth; ++column) {
+      const auto dx = std::int64_t{column} - target.x;
+      if (dx < 0 || dx >= target.width) continue;
+      const auto source_column =
+          static_cast<std::size_t>(dx * source_width / target.width);
+      pixels_[static_cast<std::size_t>(row) * kWidth + column] =
+          pixels[source_row * source_width + source_column];
+    }
+  }
+}
+
 }  // namespace VS::combat_lab

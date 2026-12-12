@@ -1101,6 +1101,9 @@
     <ClCompile Include="src\Boot\SessionLive.cpp">
       <Filter>src\Boot</Filter>
     </ClCompile>
+    <ClCompile Include="src\Diagnostics\CharacterInspection.cpp">
+      <Filter>src\Diagnostics</Filter>
+    </ClCompile>
     <ClCompile Include="src\Diagnostics\GameplayTrace.cpp">
       <Filter>src\Diagnostics</Filter>
     </ClCompile>
@@ -3779,6 +3782,9 @@
     </ClInclude>
     <ClInclude Include="include\Boot\SessionLive.hpp">
       <Filter>include\Boot</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Diagnostics\CharacterInspection.hpp">
+      <Filter>include\Diagnostics</Filter>
     </ClInclude>
     <ClInclude Include="include\Diagnostics\GameplayTrace.hpp">
       <Filter>include\Diagnostics</Filter>

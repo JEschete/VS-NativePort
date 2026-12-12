@@ -41,6 +41,7 @@
 #include "Content/AnimationSet.hpp"
 #include "Content/ConvertedModels.hpp"
 #include "Content/DataStore.hpp"
+#include "Diagnostics/CharacterInspection.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Render/Display.hpp"
 #include "Render/DrawList.hpp"
@@ -2176,6 +2177,60 @@ class LiveNativeFaceWorld : public LiveNativeScrollWorld {
       VS::Actors::sheathedWeaponAnimationBases[57]};
 };
 }  // namespace
+
+TEST_CASE(
+    "Character inspection freezes pixels while retaining expression sources",
+    "[character-inspection][native-set-textures]") {
+  LiveNativeFaceWorld world;
+  const auto snapshot = VS::test_support::Required(
+      VS::Game::InspectLiveCharacter(world.actors[0].instance.slot));
+  const auto before = snapshot.texture.Image();
+  VS::Actors::UploadLiveActorTextureFrame(&world.actors[0], 0, 1);
+  world.Present();
+  CHECK(world.Pixels()[0] == 9);
+  CHECK(snapshot.texture.Image() == before);
+  VS::Content::ResetLiveActorAssetResources();
+  world.source.reset();
+  const auto expression =
+      VS::test_support::Required(VS::Game::InspectCharacterExpression(
+          snapshot, {.channel = 0, .frame = 1}, 0));
+  CHECK(expression.indices == std::vector<std::uint8_t>{9, 7, 7, 7});
+  CHECK_FALSE(VS::Game::InspectLiveCharacter(world.actors[0].instance.slot));
+}
+
+TEST_CASE("Character inspection exposes retained unresolved bank associations",
+          "[character-inspection][native-set-textures]") {
+  LiveNativeFaceWorld world;
+  auto* animation = VS::Actors::LiveNativeAnimation(world.actors[0]);
+  if (!animation) throw std::logic_error("missing inspection test animation");
+  animation->shared_banks[0] = std::make_shared<VS::Content::SeqBank>();
+  animation->pose.bank = animation->shared_banks[0];
+  const auto snapshot = VS::test_support::Required(
+      VS::Game::InspectLiveCharacter(world.actors[0].instance.slot));
+  REQUIRE(snapshot.shared_banks.size() == 1);
+  CHECK(snapshot.shared_banks.front().source.empty());
+  CHECK_FALSE(snapshot.shared_banks.front().source_selector);
+  CHECK(snapshot.shared_banks.front().playing);
+}
+
+TEST_CASE("Character expression inspection refuses bounds and unbound colors",
+          "[character-inspection][native-set-textures]") {
+  LiveNativeFaceWorld world;
+  auto snapshot = VS::test_support::Required(
+      VS::Game::InspectLiveCharacter(world.actors[0].instance.slot));
+  REQUIRE(snapshot.texture.ResetPalettes(2));
+  std::array<std::uint16_t, 9> colors{};
+  colors.fill(0x1F);
+  REQUIRE(snapshot.texture.UpdatePalette(0, 0, colors));
+  REQUIRE(snapshot.texture.ValidatePalette(0));
+  CHECK_FALSE(VS::Game::InspectCharacterExpression(
+      snapshot, {.channel = 0, .frame = 1}, 0));
+  CHECK_FALSE(VS::Game::InspectCharacterExpression(
+      snapshot, {.channel = 0, .frame = SIZE_MAX}, 0));
+  CHECK_FALSE(VS::Game::InspectCharacterExpression(
+      snapshot, {.channel = 2, .frame = 0}, 0));
+  CHECK_FALSE(VS::Game::InspectLiveCharacter(-1));
+}
 
 TEST_CASE("Both native facial channels present isolated retained source pixels",
           "[actor-texture-binding][native-set-textures]") {

@@ -2,15 +2,16 @@
 
 ## Current state
 
-Branch: `main`. Base revision for the native presentation checkpoint:
-`20509c4dbd155413b7d3da8a0e4aeb02074921cb`.
-This checkpoint adopts owned-texture actor drawing and removes production ETM
-reconstruction for [#207](https://github.com/JEschete/VS-NativePort/issues/207),
+Branch: `main`. Native presentation base:
+`e59856018aa9fcb1b7b9e143287dd3f0186cae25`.
+The current checkpoint adds production-state character inspection and labeled
+PNG/index exports to the owned-texture actor drawing and production ETM
+retirement for [#207](https://github.com/JEschete/VS-NativePort/issues/207),
 a prerequisite of [#206](https://github.com/JEschete/VS-NativePort/issues/206).
 [#610](https://github.com/JEschete/VS-NativePort/issues/610),
 [#611](https://github.com/JEschete/VS-NativePort/issues/611) and
 [#612](https://github.com/JEschete/VS-NativePort/issues/612) are closed.
-Evidence belongs on those issues, not in this document.
+Evidence and exact-revision CI are maintained on #207, not duplicated here.
 
 The owner requires completing #206, not stopping at adoption checkpoints.
 Define and finish prerequisites, then return to #206; only an owner decision
@@ -74,15 +75,20 @@ preflights all actors. Retirement queues outgoing restoration before clearing
 source owners. Original ETM reconstruction remains offline-only; initial palette
 publication and request-table identities remain compatibility adapters.
 
-Contracts: [shared animation sets](pipeline/SHARED_ANIMATION_SETS.md) and
-[model geometry](pipeline/MODEL_GEOMETRY.md).
+CombatLab's read-only character inspector selects live actors and exposes the
+actual model/texture sources, shared-set association, skeletal pose and facial
+channels. Pause/step uses the production clock. Palette-selected PNG exports
+retain exact indices and label their derivative status; the snapshot does not
+mutate live state. Unresolved retained bank associations are explicitly labeled,
+not attributed to the current replacement set.
+
+Contracts: [shared animation sets](pipeline/SHARED_ANIMATION_SETS.md),
+[model geometry](pipeline/MODEL_GEOMETRY.md) and
+[character inspection](COMBAT_LAB.md#character-inspection).
 
 ## Next steps
 
-Publish this native presentation checkpoint with exact-revision CI and its issue
-evidence. Then integrate shared skeletal/facial inspection and labeled exports
-using production definitions and the logical clock. Establish semantic
-set/actor/skeleton/clip identities and explicit skeleton compatibility before
+Establish semantic set/actor/skeleton/clip identities and explicit skeleton compatibility before
 assigning unproven names. Complete native binding/frame edits, seeded cold reads
 and NativePort/Workshop/standard-tool interoperability. Keep compound acceptance
 open until all its behavior, authoring and lifecycle requirements are established.
@@ -97,4 +103,5 @@ open until all its behavior, authoring and lifecycle requirements are establishe
 - Campaign progression and interactive combat completion are not established by
   those event-component replays.
 - Slot 16's pulsed palette policy is unresolved; do not invent a binding.
-- Shared inspection/interchange and full #206 acceptance remain open.
+- Live inspection is not an arbitrary-character/clip authoring player. Shared
+  Workshop/glTF interchange and full #206 acceptance remain open.

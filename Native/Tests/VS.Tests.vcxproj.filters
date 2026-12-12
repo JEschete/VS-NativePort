@@ -321,6 +321,9 @@
     <ClCompile Include="src\CdDriveTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\CharacterInspectorTests.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\CollisionSamplingTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -1921,6 +1924,9 @@
       <Filter>..\Tools\Launcher\src</Filter>
     </ClCompile>
     <ClCompile Include="..\Tools\CombatLab\src\Canvas.cpp">
+      <Filter>..\Tools\CombatLab\src</Filter>
+    </ClCompile>
+    <ClCompile Include="..\Tools\CombatLab\src\CharacterInspector.cpp">
       <Filter>..\Tools\CombatLab\src</Filter>
     </ClCompile>
     <ClCompile Include="..\Tools\CombatLab\src\DoorTests.cpp">

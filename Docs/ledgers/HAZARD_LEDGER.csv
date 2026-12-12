@@ -1,5 +1,5 @@
 key,class,confidence,evidence,function,symbol,path,line,detail,issue,imp_step,status,notes
-cc6311a4708e,CAPACITY,medium,pattern,,legacyWeaponModelBuffers,Native/Content/include/Content/ActorAssetsLive.hpp,263,legacyWeaponModelBuffers[kWeaponModelBuffers],47,6,open,
+cc6311a4708e,CAPACITY,medium,pattern,,legacyWeaponModelBuffers,Native/Content/include/Content/ActorAssetsLive.hpp,264,legacyWeaponModelBuffers[kWeaponModelBuffers],47,6,open,
 cd16e365a329,CAPACITY,medium,pattern,,voiceOwners,Native/Engine/src/Audio/Mixer/VoiceMixer.hpp,107,voiceOwners[kVoiceCount],253,30A,open,
 59ecebc9dfec,CAPACITY,medium,pattern,,AshleyInventory,Native/Game/include/Actors/ActorSpawning.hpp,645,AshleyInventory.weapons[kInventoryWeapons],55,14,open,
 f2c96369ce13,CAPACITY,medium,pattern,,AshleyInventory,Native/Game/include/Actors/ActorSpawning.hpp,647,AshleyInventory.blades[kInventoryBlades],55,14,open,

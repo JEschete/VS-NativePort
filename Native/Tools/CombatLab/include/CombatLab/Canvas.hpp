@@ -8,6 +8,13 @@
 
 namespace VS::combat_lab {
 
+struct CanvasImageRect {
+  int x = 0;
+  int y = 0;
+  int width = 0;
+  int height = 0;
+};
+
 class Canvas {
  public:
   static constexpr int kWidth = 640;
@@ -19,6 +26,8 @@ class Canvas {
   void Rectangle(int x, int y, int width, int height, std::uint32_t color);
   void Text(int x, int y, std::string_view text,
             std::uint32_t color = kTextColor);
+  void Image(std::span<const std::uint32_t> pixels, int source_width,
+             int source_height, const CanvasImageRect& target);
   const std::uint32_t* Pixels() const { return pixels_.data(); }
 
  private:

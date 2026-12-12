@@ -139,3 +139,17 @@ TEST_CASE("Combat Lab rejects truncated or invalid font assets",
   }
   CHECK_THROWS_AS(Canvas{bytes}, std::runtime_error);
 }
+
+TEST_CASE("Combat Lab inspection images scale and clip at canvas boundaries",
+          "[combat-lab][character-inspection]") {
+  Canvas canvas(FontData());
+  canvas.Clear();
+  const std::array<std::uint32_t, 4> pixels{1, 2, 3, 4};
+  canvas.Image(pixels, 2, 2, {.x = -1, .y = -1, .width = 4, .height = 4});
+  CHECK(canvas.Pixels()[0] == 1);
+  CHECK(canvas.Pixels()[1] == 2);
+  CHECK(canvas.Pixels()[Canvas::kWidth] == 3);
+  CHECK(canvas.Pixels()[Canvas::kWidth + 1] == 4);
+  CHECK_THROWS_AS(canvas.Image(pixels, 0, 2, {.width = 4, .height = 4}),
+                  std::invalid_argument);
+}
