@@ -37,6 +37,7 @@
 #include "Audio/SeqRecordsLive.hpp"
 #include "Content/ActorArchetype.hpp"
 #include "Content/ActorAssetsLive.hpp"
+#include "Content/AnimationSet.hpp"
 #include "Content/ConvertedModels.hpp"
 #include "Content/DataStore.hpp"
 #include "Field/Gimmicks.hpp"
@@ -2101,6 +2102,165 @@ TEST_CASE("Live native scrolling refuses a rectangle outside its own image",
   world.Present();
   CHECK(world.Pixels() == original);
   CHECK(world.Pixels(1) == original);
+}
+
+namespace {
+class LiveNativeFaceWorld : public LiveNativeScrollWorld {
+ public:
+  LiveNativeFaceWorld() {
+    VS::Actors::sharedSequenceBankIndex = 0;
+    VS::Actors::sharedSequenceBankTexturePages[0] = 0;
+    VS::Actors::sheathedWeaponAnimationBases[56] = 2;
+    VS::Actors::sheathedWeaponAnimationBases[57] = 9;
+    auto image = std::make_shared<VS::Content::ImageDocument>();
+    image->image = Texture()->Texture().Image();
+    std::ranges::fill(image->image.indices, 7);
+    image->image.indices[image->image.width + 4] = 9;
+    source = std::make_shared<VS::Content::AnimationSetTextureSource>(
+        VS::Content::AnimationSetTextureSource{.image = image, .origin_y = 1});
+    for (auto& actor : actors) {
+      REQUIRE(VS::Actors::BindLiveNativeSequence(
+          actor.instance.slot, VS::Content::ActorSequenceKind::kCommon,
+          std::make_shared<VS::Content::SeqBank>()));
+      auto* animation = VS::Actors::LiveNativeAnimation(actor);
+      if (!animation) throw std::logic_error("missing face test animation");
+      animation->shared_textures[0] = source;
+      actor.texture_row_offsets[0] = 0xFF;
+      actor.texture_animation_frames[0] = {
+          .overlay_index = 1, .source_x = 0, .source_y = 0, .columns = 2};
+      actor.texture_animation_frames[1] = {
+          .overlay_index = 2, .source_x = 0, .source_y = 0, .columns = 2};
+      actor.texture_overlays[0] = {.x = 0, .y = 0, .width = 4, .height = 1};
+      actor.texture_overlays[1] = {.x = 4, .y = 0, .width = 4, .height = 1};
+    }
+  }
+  ~LiveNativeFaceWorld() {
+    VS::Actors::sharedSequenceBankIndex = saved_bank_;
+    VS::Actors::sharedSequenceBankTexturePages[0] = saved_page_;
+    VS::Actors::sheathedWeaponAnimationBases[56] = saved_key_[0];
+    VS::Actors::sheathedWeaponAnimationBases[57] = saved_key_[1];
+  }
+  LiveNativeFaceWorld(const LiveNativeFaceWorld&) = delete;
+  LiveNativeFaceWorld& operator=(const LiveNativeFaceWorld&) = delete;
+  LiveNativeFaceWorld(LiveNativeFaceWorld&&) = delete;
+  LiveNativeFaceWorld& operator=(LiveNativeFaceWorld&&) = delete;
+
+  std::shared_ptr<const VS::Content::AnimationSetTextureSource> source;
+
+ private:
+  decltype(VS::Actors::sharedSequenceBankIndex) saved_bank_ =
+      VS::Actors::sharedSequenceBankIndex;
+  std::uint8_t saved_page_ = VS::Actors::sharedSequenceBankTexturePages[0];
+  std::array<std::uint8_t, 2> saved_key_{
+      VS::Actors::sheathedWeaponAnimationBases[56],
+      VS::Actors::sheathedWeaponAnimationBases[57]};
+};
+}  // namespace
+
+TEST_CASE("Both native facial channels present isolated retained source pixels",
+          "[actor-texture-binding][native-set-textures]") {
+  LiveNativeFaceWorld world;
+  world.actors[0].texture_slot = 0xFF;
+  const auto before = world.Pixels();
+  const auto palettes = world.Texture()->Texture().Image().palettes;
+  VS::Actors::UploadLiveActorTextureFrame(&world.actors[0], 0, 1);
+  VS::Actors::UploadLiveActorTextureFrame(&world.actors[0], 1, 0);
+  CHECK(Render::GameFrameTextureCopies().Count() == 2);
+  CHECK(world.Pixels() == before);
+  world.Present();
+  CHECK(world.Pixels() == std::vector<std::uint8_t>{9, 7, 7, 7, 7, 7, 7, 7});
+  CHECK(world.Pixels(1) == before);
+  CHECK(world.Texture()->Texture().Image().palettes == palettes);
+}
+
+TEST_CASE("Native scripted copies and resets share frame FIFO ordering",
+          "[actor-texture-binding][native-set-textures]") {
+  LiveNativeFaceWorld world;
+  VS::Actors::UploadLiveActorTextureOverlay(
+      world.actors[0].instance.slot,
+      {.overlay = 0, .source_x = 4, .source_y = 0});
+  VS::Actors::ResetLiveActorTextureFrames(1);
+  CHECK(Render::GameFrameTextureCopies().Count() == 1);
+  world.Present();
+  CHECK(world.Pixels()[0] == 9);
+  VS::Actors::ResetLiveActorTextureFrames(0);
+  CHECK(Render::GameFrameTextureCopies().Count() == 5);
+  world.Present();
+  CHECK(world.Pixels() == std::vector<std::uint8_t>(8, 7));
+  CHECK(world.Pixels(1) == world.Pixels());
+}
+
+TEST_CASE("Queued facial sources survive resource retirement until abandonment",
+          "[actor-texture-binding][native-set-textures]") {
+  LiveNativeFaceWorld world;
+  const auto texture = world.Texture();
+  const std::weak_ptr source = world.source;
+  VS::Actors::UploadLiveActorTextureFrame(&world.actors[0], 0, 1);
+  world.source.reset();
+  VS::Content::ResetLiveActorAssetResources();
+  CHECK_FALSE(source.expired());
+  world.Present();
+  CHECK(texture->Texture().Image().indices[0] == 9);
+  CHECK(Render::GameFrameTextureCopies().Abandon() == 1);
+  CHECK(source.expired());
+}
+
+TEST_CASE("Native facial clocks advance without compatibility page placement",
+          "[actor-texture-binding][native-set-textures]") {
+  LiveNativeFaceWorld world;
+  auto& slot = world.actors[0].texture_animation_slots[0];
+  slot.timeline = 1;
+  slot.mode =
+      static_cast<std::uint8_t>(VS::Actors::TextureAnimationMode::kPlaying);
+  slot.ticks = 0;
+  VS::Actors::UpdateLiveActorTextureAnimations(&world.actors[0]);
+  CHECK(slot.ticks == 1);
+  CHECK(world.actors[1].texture_animation_slots[0].ticks == 0);
+  CHECK(Render::GameFrameTextureCopies().Count() == 1);
+  world.Present();
+  CHECK(world.Pixels()[0] == 9);
+}
+
+TEST_CASE(
+    "Actor initialization queues native facial resets after target binding",
+    "[actor-texture-binding][native-set-textures][native-face-init]") {
+  LiveNativeFaceWorld world;
+  auto model = LiveBodyQueueWorld::Model();
+  model->shp.layout.texture_cell_origins[0].columns = 1;
+  model->shp.layout.texture_cell_origins[1].columns = 1;
+  model->shp.layout
+      .texture_overlays[VS::Actors::kFallbackSheetOverlays[0] - 1] = {
+      .x = 0, .y = 0, .width = 4, .height = 1};
+  model->shp.layout
+      .texture_overlays[VS::Actors::kFallbackSheetOverlays[1] - 1] = {
+      .x = 4, .y = 0, .width = 4, .height = 1};
+  auto set = std::make_shared<VS::Content::AnimationSetDocument>();
+  set->file.entries = {
+      {.selector = 9,
+       .texture_row = std::nullopt,
+       .animation = {.bones = world.actors[0].instance.bone_count,
+                     .bank = {}}}};
+  set->texture_bindings[9] = {.model_id = model->id, .origin_y = 1};
+  auto texture = std::make_shared<VS::Content::ActorTextureDefinition>();
+  texture->regions = {
+      {.model = model, .texture = model, .image = world.source->image}};
+  const auto bound = VS::test_support::Required(
+      VS::Content::ResolveAnimationSetTextures(set, texture));
+  REQUIRE(VS::Content::QueueLiveActorAsset(
+              {.kind = static_cast<std::uint8_t>(
+                   VS::Content::ActorAssetKind::kSequenceLoad),
+               .target_slot = 1,
+               .native_animation_set = set,
+               .native_shared_textures = bound,
+               .sub_kind = 1}) == 0);
+  VS::Content::UpdateLiveActorAssetQueue();
+  VS::Content::UpdateLiveActorAssetQueue();
+  VS::Actors::sharedSequenceBankTexturePages[0] = 1;
+  VS::Content::DiscardLiveActorModel(world.kFirstSlot + 1, &world.actors[1]);
+  world.Complete(world.Submit(model, world.kFirstSlot + 1));
+  CHECK(Render::GameFrameTextureCopies().Count() == 2);
+  world.Present();
+  CHECK(world.Pixels(1) == std::vector<std::uint8_t>(8, 7));
 }
 
 namespace {

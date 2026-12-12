@@ -1,12 +1,13 @@
 {
   "schema": "vs.animation-set",
-  "schema_version": 4,
+  "schema_version": 5,
   "source": "OBJ/SAMPLE.ESQ",
   "source_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
   "entries": [
     {
       "selector": 129,
-      "texture_row": null,
+      "source_texture_row": null,
+      "texture_region": null,
       "bones": 2,
       "bank": {
         "clips": [
@@ -128,7 +129,11 @@
     },
     {
       "selector": 58,
-      "texture_row": 64,
+      "source_texture_row": 64,
+      "texture_region": {
+        "model": "model.obj.3a",
+        "origin_y": 0
+      },
       "bones": 2,
       "bank": {
         "clips": [

@@ -31,6 +31,9 @@ struct NativeAnimationInstance {
   std::array<std::shared_ptr<const Content::SeqBank>,
              Content::kActorSequenceRefs>
       shared_banks;
+  std::array<std::shared_ptr<const Content::AnimationSetTextureSource>,
+             Content::kActorSequenceRefs>
+      shared_textures;
   std::shared_ptr<const Content::SeqBank> selected;
   NativePosePlayback pose;
   NativePosePlayback blend_pose;

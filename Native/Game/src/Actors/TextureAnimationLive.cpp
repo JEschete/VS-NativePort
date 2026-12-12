@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
+#include <limits>
 #include <memory>
 #include <optional>
 
@@ -16,9 +17,12 @@
 #include "Actors/ActorTableLive.hpp"
 #include "Actors/ActorTexture.hpp"
 #include "Actors/Animation.hpp"
+#include "Actors/NativeAnimationLive.hpp"
 #include "Actors/TextureAnimation.hpp"
 #include "Actors/TextureAnimationRecords.hpp"
 #include "Actors/Textures.hpp"
+#include "Content/AnimationSet.hpp"
+#include "Content/ImageFiles.hpp"
 #include "Core/Diagnostics.hpp"
 #include "Render/DrawList.hpp"
 #include "Render/UiPacketsLive.hpp"
@@ -183,32 +187,52 @@ void QueueMove(const TextureMove& move) {
   Render::QueueLiveTextureRectangleMove(move.source, move.x, move.y);
 }
 
-void QueueNativeScroll(const ActorRecord& actor,
-                       const std::shared_ptr<ActorTextureInstance>& texture,
-                       const TexturePixelMove& move) {
-  constexpr const char* kOperation = "UpdateActorTextureScrolling";
+std::shared_ptr<const Content::AnimationSetTextureSource> NativeTextureSource(
+    const ActorRecord& actor, std::size_t bank) {
+  const auto* animation = LiveNativeAnimation(actor);
+  return animation != nullptr ? animation->shared_textures.at(bank) : nullptr;
+}
+
+void QueueNativeMove(
+    const ActorRecord& actor,
+    const std::shared_ptr<ActorTextureInstance>& texture,
+    const TexturePixelMove& move, const char* operation,
+    const std::shared_ptr<const Content::AnimationSetTextureSource>& source =
+        {}) {
   if (move.source_x < 0 || move.source_y < 0 || move.target_x < 0 ||
       move.target_y < 0 || move.width <= 0 || move.height <= 0) {
-    WarnActorRefused(kOperation,
-                     "native scroll rectangle is empty or negative");
+    WarnActorRefused(operation, "native copy rectangle is empty or negative");
     return;
   }
   const auto target = ActorTextureInstance::BindUpdateTarget(texture);
   if (!target) {
-    WarnActorRefused(kOperation, target.error().c_str());
+    WarnActorRefused(operation, target.error().c_str());
     return;
   }
-  if (!Render::GameFrameTextureCopies().Submit(
-          {.target = *target,
-           .patch = {.source_x = static_cast<std::uint32_t>(move.source_x),
-                     .source_y = static_cast<std::uint32_t>(move.source_y),
-                     .width = static_cast<std::uint32_t>(move.width),
-                     .height = static_cast<std::uint32_t>(move.height),
-                     .target_x = static_cast<std::uint32_t>(move.target_x),
-                     .target_y = static_cast<std::uint32_t>(move.target_y)},
-           .source_instance = *target})) {
+  Render::TextureCopy copy{
+      .target = *target,
+      .patch = {.source_x = static_cast<std::uint32_t>(move.source_x),
+                .source_y = static_cast<std::uint32_t>(move.source_y),
+                .width = static_cast<std::uint32_t>(move.width),
+                .height = static_cast<std::uint32_t>(move.height),
+                .target_x = static_cast<std::uint32_t>(move.target_x),
+                .target_y = static_cast<std::uint32_t>(move.target_y)}};
+  if (source) {
+    if (!source->image ||
+        source->origin_y >
+            std::numeric_limits<std::uint32_t>::max() - copy.patch.source_y) {
+      WarnActorRefused(operation, "invalid native shared texture source");
+      return;
+    }
+    copy.patch.source = std::shared_ptr<const Content::NativeImage>(
+        source, &source->image->image);
+    copy.patch.source_y += source->origin_y;
+  } else {
+    copy.source_instance = *target;
+  }
+  if (!Render::GameFrameTextureCopies().Submit(copy)) {
     VS::Core::Warnf("actors", "%s refused: actor %u native texture copy failed",
-                    kOperation, static_cast<unsigned>(actor.instance.slot));
+                    operation, static_cast<unsigned>(actor.instance.slot));
   }
 }
 
@@ -281,7 +305,9 @@ void UpdateLiveActorTextureAnimations(VS::Actors::ActorRecord* actor) {
     WarnActorRefused("UpdateActorTextureAnimations", "null actor");
     return;
   }
-  if (SheetPage() == 0) return;
+  const auto bank = LiveBank("UpdateActorTextureAnimations");
+  if (!bank) return;
+  if (SheetPage() == 0 && !NativeTextureSource(*actor, *bank)) return;
   std::array<TextureAnimationSlot, kTextureAnimationChannels> slots{
       SlotOf(actor->texture_animation_slots[0]),
       SlotOf(actor->texture_animation_slots[1])};
@@ -314,7 +340,10 @@ void UploadLiveActorTextureFrame(VS::Actors::ActorRecord* actor, int channel,
   }
   const std::optional<std::size_t> bank = LiveBank(kOperation);
   if (!bank.has_value()) return;
-  if (actor->texture_row_offsets[*bank] == kNoTextureRow) return;
+  const auto native_source = NativeTextureSource(*actor, *bank);
+  if (!native_source && actor->texture_row_offsets[*bank] == kNoTextureRow) {
+    return;
+  }
   const VS::Actors::TextureAnimationFrame& frames =
       actor->texture_animation_frames[channel];
   const VS::Actors::TextureCellOriginRecord& origin =
@@ -333,12 +362,19 @@ void UploadLiveActorTextureFrame(VS::Actors::ActorRecord* actor, int channel,
                     kTextureOverlayCount);
     return;
   }
+  const auto overlay = OverlayOf(actor->texture_overlays[sheet.overlay - 1]);
+  if (native_source) {
+    const auto depth =
+        actor->is_8bit_texture != 0 ? TextureDepth::k8Bit : TextureDepth::k4Bit;
+    QueueNativeMove(*actor, LiveActorTexture(*actor),
+                    TextureFramePixels(sheet, overlay, depth, frame),
+                    kOperation, native_source);
+  }
+  if (actor->texture_row_offsets[*bank] == kNoTextureRow) return;
   const std::optional<ActorTextureLayout> layout =
       SheetLayout(*actor, *bank, kOperation);
   if (!layout.has_value()) return;
-  const TextureMove move = TextureFrameMove(
-      sheet, OverlayOf(actor->texture_overlays[sheet.overlay - 1]), *layout,
-      frame);
+  const TextureMove move = TextureFrameMove(sheet, overlay, *layout, frame);
   VS::Core::Debugf(
       "texture",
       "actor=%u model=%u bank=%u slot=%u clut=%u channel=%d frame=%d "
@@ -362,8 +398,9 @@ void ResetLiveActorTextureFrames(int bank_index) {
   if (!bank.has_value()) return;
   for (VS::Actors::ActorRecord* actor : VS::Actors::actorRecords) {
     if (actor != nullptr &&
-        RestartsTextureFrames(bank_index, shared_bank,
-                              actor->texture_row_offsets[*bank])) {
+        (NativeTextureSource(*actor, *bank) ||
+         RestartsTextureFrames(bank_index, shared_bank,
+                               actor->texture_row_offsets[*bank]))) {
       UploadLiveActorTextureFrame(actor, 0, 0);
       UploadLiveActorTextureFrame(actor, 1, 0);
     }
@@ -373,7 +410,13 @@ void ResetLiveActorTextureFrames(int bank_index) {
 // decomp: BATTLE.PRG func_800AB358 (src/BATTLE/BATTLE.PRG/40564.c:1437)
 void UploadLiveActorTextureOverlay(int actor_id, TextureOverlayCopy copy) {
   constexpr const char* kOperation = "UploadActorTextureOverlay";
-  if (SheetPage() == 0) return;
+  const std::optional<std::size_t> bank = LiveBank(kOperation);
+  if (!bank.has_value()) return;
+  if (SheetPage() == 0) {
+    const auto* candidate =
+        IsActorTableId(actor_id) ? actorRecords[actor_id] : nullptr;
+    if (candidate == nullptr || !NativeTextureSource(*candidate, *bank)) return;
+  }
   VS::Actors::ActorRecord* actor = LiveActorRecord(actor_id, kOperation);
   if (actor == nullptr) {
     // The original read through the empty slot.
@@ -382,14 +425,27 @@ void UploadLiveActorTextureOverlay(int actor_id, TextureOverlayCopy copy) {
     }
     return;
   }
+  const auto native_source = NativeTextureSource(*actor, *bank);
+  if (SheetPage() == 0 && !native_source) return;
   if (copy.overlay >= kTextureOverlayCount) {
     VS::Core::Warnf("actors", "%s refused: overlay %u is outside 0..%d",
                     kOperation, static_cast<unsigned>(copy.overlay),
                     kTextureOverlayCount - 1);
     return;
   }
-  const std::optional<std::size_t> bank = LiveBank(kOperation);
-  if (!bank.has_value()) return;
+  if (native_source) {
+    const auto depth =
+        actor->is_8bit_texture != 0 ? TextureDepth::k8Bit : TextureDepth::k4Bit;
+    QueueNativeMove(
+        *actor, LiveActorTexture(*actor),
+        TextureOverlayPixels(copy.source_x, copy.source_y,
+                             OverlayOf(actor->texture_overlays[copy.overlay]),
+                             depth),
+        kOperation, native_source);
+  } else if (LiveActorTexture(*actor)) {
+    WarnActorRefused(kOperation, "no native shared texture binding");
+  }
+  if (SheetPage() == 0) return;
   const std::optional<ActorTextureLayout> layout =
       SheetLayout(*actor, *bank, kOperation);
   if (!layout.has_value()) return;
@@ -420,7 +476,7 @@ void UpdateLiveActorTextureScrolling(VS::Actors::ActorRecord* actor,
   bool refused = false;
   for (const auto& move : moves) {
     if (!move.has_value()) continue;
-    if (texture) QueueNativeScroll(*actor, texture, *move);
+    if (texture) QueueNativeMove(*actor, texture, *move, kOperation);
     if (!layout.has_value()) {
       refused = true;
       continue;

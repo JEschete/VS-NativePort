@@ -1787,7 +1787,7 @@ void EditSet(const ModelRoot& root,
 // as.
 void CheckEditedSetLoads(const ModelRoot& root) {
   EditSet(root, [](content::JsonDocument& json) {
-    json.at("entries").back().at("texture_row") = kEditedRow;
+    json.at("entries").back().at("source_texture_row") = kEditedRow;
   });
   CHECK(root.Convert().animation_sets.unchanged == 1);
   content::EsqFile edited = SampleSet();
@@ -1836,7 +1836,7 @@ TEST_CASE("Typed shared-set snapshots retain their inputs after editing",
     auto first = VS::test_support::Required(
         content::LoadAnimationSetDefinition(store, "animation-set.obj.e001"));
     EditSet(root, [](content::JsonDocument& json) {
-      json["entries"].back()["texture_row"] = kEditedRow;
+      json["entries"].back()["source_texture_row"] = kEditedRow;
     });
     const auto changed = VS::test_support::Required(
         content::LoadAnimationSetDefinition(store, "animation-set.obj.e001"));
@@ -2705,6 +2705,61 @@ TEST_CASE("Extracted ETM sheets load from their region images as exact bytes",
             *models, content::kEtmExtension, content::LoadConvertedActorTexture,
             VS::test_support::ExtractedEventLengths(*models)) ==
         kExtractedSheetCount);
+}
+
+void CheckPairedNativeTextures(const content::DataStore& store,
+                               const content::ConversionManifest& manifest,
+                               const content::ConversionOutput& output) {
+  CAPTURE(output.id);
+  const auto dependency =
+      std::ranges::find_if(output.dependencies, [](const auto& source) {
+        return source.source.ends_with(content::kEsqExtension);
+      });
+  if (dependency == output.dependencies.end()) FAIL("missing set dependency");
+  const auto registered =
+      std::ranges::find_if(manifest.outputs, [&](const auto& entry) {
+        return entry.converter == content::kEsqAnimationSetConverterName &&
+               entry.source == dependency->source;
+      });
+  if (registered == manifest.outputs.end()) FAIL("missing registered set");
+  const auto set = VS::test_support::Required(
+      content::LoadAnimationSetDefinition(store, registered->id));
+  const auto texture = VS::test_support::Required(
+      content::LoadActorTextureDefinition(store, output.id));
+  const auto bound = VS::test_support::Required(
+      content::ResolveAnimationSetTextures(set, texture));
+  for (const auto& entry : set->file.entries) {
+    if (!entry.texture_row) {
+      CHECK_FALSE(bound->bindings.contains(entry.selector));
+      continue;
+    }
+    const auto& source = bound->bindings.at(entry.selector);
+    CHECK(source.origin_y == 0);
+    CHECK(source.image->provenance.offset ==
+          content::kEtmHeaderBytes +
+              std::size_t{*entry.texture_row} * content::kEtmLineBytes);
+  }
+}
+
+TEST_CASE("All paired native shared textures preserve imported source regions",
+          "[content-models][native-set-textures-data][extract]") {
+  const auto models = ExtractedModels();
+  if (!models) SKIP("Extracted Native/data is unavailable");
+  content::DataStore::ScopedOverride restore;
+  REQUIRE(content::DataStore::OpenShared(models->parent_path().parent_path())
+              .has_value());
+  const auto* store = content::DataStore::Get();
+  if (store == nullptr || store->Conversions() == nullptr) {
+    FAIL("missing texture conversion manifest");
+  }
+  const auto& manifest = *store->Conversions();
+  std::size_t sheets = 0;
+  for (const auto& output : manifest.outputs) {
+    if (output.converter != content::kEtmTextureConverterName) continue;
+    CheckPairedNativeTextures(*store, manifest, output);
+    ++sheets;
+  }
+  CHECK(sheets == kExtractedSheetCount);
 }
 
 // --- ZUD enemy bundles.

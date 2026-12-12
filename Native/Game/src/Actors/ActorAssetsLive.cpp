@@ -60,6 +60,7 @@
 #include "Content/DataStore.hpp"
 #include "Content/DiscQueue.hpp"
 #include "Content/EsqFile.hpp"
+#include "Content/EtmFile.hpp"
 #include "Content/SeqFile.hpp"
 #include "Content/ShpModelFiles.hpp"
 #include "Content/WepModelFiles.hpp"
@@ -932,6 +933,8 @@ struct LiveAssetResources {
   std::shared_ptr<const SeqBank> material_sequence;
   std::array<std::shared_ptr<const AnimationSetDocument>, kSharedSequenceBanks>
       shared_sets;
+  std::array<std::shared_ptr<const AnimationSetTextures>, kSharedSequenceBanks>
+      shared_textures;
   // Destroyed first: late external references cannot release a new session's
   // texture slots, or touch module storage during process teardown.
   std::shared_ptr<const AssetResourceEpoch> epoch =
@@ -1403,6 +1406,35 @@ bool ResolveNativeSharedSetRequest(ActorAssetHost& host,
     Core::LogError("content", "shared set {}: {}", source->conversion->id,
                    definition.error());
     return false;
+  }
+  if (request.sub_kind == kEffectBankSequence) {
+    const auto texture_file = ResolveSharedTextureSource(host, request);
+    if (!texture_file) return false;
+    const auto texture_source = FindConvertedSource(
+        *store,
+        {.lba = static_cast<std::uint32_t>(texture_file->sector),
+         .rounded_size = static_cast<std::uint64_t>(texture_file->bytes),
+         .extension = kEtmExtension,
+         .converter = kEtmTextureConverterName});
+    if (!texture_source) {
+      Core::LogError("content", "shared texture {}: {}", request.model_id,
+                     texture_source.error());
+      return false;
+    }
+    auto texture =
+        LoadActorTextureDefinition(*store, texture_source->conversion->id);
+    if (!texture) {
+      Core::LogError("content", "shared texture {}: {}",
+                     texture_source->conversion->id, texture.error());
+      return false;
+    }
+    auto bindings = ResolveAnimationSetTextures(*definition, *texture);
+    if (!bindings) {
+      Core::LogError("content", "shared texture {}: {}", source->conversion->id,
+                     bindings.error());
+      return false;
+    }
+    request.native_shared_textures = *std::move(bindings);
   }
   request.native_animation_set = *std::move(definition);
   request.data = AssetAddress::kNone;
@@ -1892,6 +1924,7 @@ class LiveActorAssetHost final : public ActorAssetHost {
     LoadActorTables(*actor, record);
     if (const auto* animation = Actors::LiveNativeAnimation(*actor)) {
       record.native_shared_sequences = animation->shared_banks;
+      record.native_shared_textures = animation->shared_textures;
     }
     return record;
   }
@@ -1908,7 +1941,10 @@ class LiveActorAssetHost final : public ActorAssetHost {
     auto& binding = Resources().actors[slot];
     const bool shared =
         std::ranges::any_of(record.native_shared_sequences,
-                            [](const auto& bank) { return bank != nullptr; });
+                            [](const auto& bank) { return bank != nullptr; }) ||
+        std::ranges::any_of(
+            record.native_shared_textures,
+            [](const auto& source) { return source != nullptr; });
     if (shared) {
       if (binding.record != actor) binding = {.record = actor};
       if (!binding.animation) {
@@ -1917,6 +1953,7 @@ class LiveActorAssetHost final : public ActorAssetHost {
     }
     if (binding.record == actor && binding.animation) {
       binding.animation->shared_banks = record.native_shared_sequences;
+      binding.animation->shared_textures = record.native_shared_textures;
     }
   }
   ActorModelResourceRef FindActorResource(int model) const override {
@@ -2207,6 +2244,7 @@ class LiveActorAssetHost final : public ActorAssetHost {
     }
     SharedSequenceBank value;
     value.native_definition = Resources().shared_sets[bank];
+    value.native_textures = Resources().shared_textures[bank];
     value.data = Address(VS::Actors::sharedSequenceData[bank]);
     for (std::size_t i = 0; i < kSharedSequenceEntries; ++i) {
       value.animation_ids[i] = VS::Actors::sharedSequenceAnimationIds[bank][i];
@@ -2222,6 +2260,7 @@ class LiveActorAssetHost final : public ActorAssetHost {
       return;
     }
     Resources().shared_sets[bank] = value.native_definition;
+    Resources().shared_textures[bank] = value.native_textures;
     VS::Actors::sharedSequenceData[bank] = Pointer(value.data);
     for (std::size_t i = 0; i < kSharedSequenceEntries; ++i) {
       VS::Actors::sharedSequenceAnimationIds[bank][i] = value.animation_ids[i];
@@ -2396,7 +2435,9 @@ class LiveActorAssetHost final : public ActorAssetHost {
           slot == 0 && request.model_id == kAshleyTextureModelId &&
               !request.native_model,
           NativeActorTextureDefinition(request));
-      if (resource && BindLoadedActorTexture(slot, resource)) {
+      if (resource &&
+          (!resource->NativeDefinition() ||
+           BindNativeActorTexture(slot, resource->NativeTextureDefinition()))) {
         return true;
       }
       static_cast<void>(ReleaseActorModel(*this, slot, false));
@@ -2432,11 +2473,15 @@ class LiveActorAssetHost final : public ActorAssetHost {
     return true;
   }
 
-  bool BindLoadedActorTexture(int slot, const ActorModelResourceRef& resource) {
+  bool BindNativeActorTexture(
+      int slot, std::shared_ptr<const ShpModelDocument> texture) override {
     auto& binding = Resources().actors[slot];
-    if (!resource->NativeDefinition() || binding.texture) return true;
-    auto instance = CreateActorTexture(LoadActor(slot),
-                                       resource->NativeTextureDefinition());
+    if (binding.record != ActorAt(slot) || !binding.geometry) {
+      CountRefusal("native actor texture without exact geometry owner", slot);
+      return false;
+    }
+    if (binding.texture) return true;
+    auto instance = CreateActorTexture(LoadActor(slot), std::move(texture));
     if (!instance) {
       Core::Errorf("actors.texture", "actor=%d texture binding refused: %s",
                    slot, instance.error().c_str());
@@ -2926,6 +2971,7 @@ void ResetLiveActorAssetResources() {
   resources.sequence_keys.clear();
   resources.material_sequence.reset();
   resources.shared_sets = {};
+  resources.shared_textures = {};
   resources.epoch = std::make_shared<const AssetResourceEpoch>();
 }
 

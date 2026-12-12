@@ -202,10 +202,16 @@ do not depend on a compatibility texture slot. Compatibility copies continue
 for the current renderer; missing native components do not create new ones.
 
 The initial asset loader still reaches palette sources through the existing
-compatibility adapter. Keyed facial and scripted overlay producers have not yet
-adopted the native copy list, and production native actor drawing remains
+compatibility adapter. Both keyed facial channels, scripted overlays and
+frame-zero resets now queue copies from retained, explicitly bound native
+regions. The native branch does not require a compatibility row/page, and queued
+copies retain the source and destination across retirement. Initial native
+targets bind after palette/record preparation but before motion-reset callbacks
+can request the first facial frames
+([#610](https://github.com/JEschete/VS-NativePort/issues/610)). Production native
+actor drawing and retirement of parallel ETM reconstruction remain
 [#207](https://github.com/JEschete/VS-NativePort/issues/207) integration work;
-palette bindings and a deferred-copy consumer alone do not establish facial playback.
+producer tests alone do not establish scene facial playback.
 
 `Render::AnimatedPalette` owns individual palette transition state without a
 scene row or upload destination. It shares the scene animator's load, transform,

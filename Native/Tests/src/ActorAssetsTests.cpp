@@ -3290,6 +3290,24 @@ std::shared_ptr<Content::AnimationSetDocument> NativeSharedSet() {
   return set;
 }
 
+std::shared_ptr<const Content::AnimationSetTextures> NativeSharedTextures(
+    const std::shared_ptr<Content::AnimationSetDocument>& set) {
+  set->texture_bindings[4] = {.model_id = "model.shared", .origin_y = 1};
+  auto model = std::make_shared<Content::ShpModelDocument>();
+  model->id = "model.shared";
+  auto image = std::make_shared<Content::ImageDocument>();
+  image->image = {.depth = Content::ImageDepth::kIndexed4,
+                  .width = 8,
+                  .height = 8,
+                  .indices = std::vector<std::uint8_t>(64, 1),
+                  .texels = {},
+                  .palettes = {std::vector<std::uint16_t>(16)}};
+  auto texture = std::make_shared<Content::ActorTextureDefinition>();
+  texture->regions = {{.model = model, .texture = model, .image = image}};
+  return VS::test_support::Required(
+      Content::ResolveAnimationSetTextures(set, texture));
+}
+
 ActorAssetRequest NativeSharedEffectRequest(FakeAssetHost& host) {
   AddEffectTextureFile(host);
   auto request = EffectTextureRequest();
@@ -3324,6 +3342,56 @@ TEST_CASE("Native shared animation and texture selectors search independently",
   CHECK(actor.native_shared_sequences[2].get() ==
         &definition->file.entries.front().animation.bank);
   CHECK(actor.texture_row_offsets[2] == 0xFF);
+}
+
+TEST_CASE("Native shared textures bind independently and check actor depth",
+          "[actor-assets][native-shared-set][native-set-textures]") {
+  const auto definition = NativeSharedSet();
+  const SharedSequenceBank bank{
+      .native_definition = definition,
+      .native_textures = NativeSharedTextures(definition)};
+  const std::array<std::uint8_t, 8> kinds{0, 0, 0, 7, 7, 0, 0, 0};
+  ActorAssetRecord actor = ActorWithModel(4);
+  actor.bone_count = 1;
+  REQUIRE(Content::BindSharedActorSequence(bank, 0, kinds, actor));
+  CHECK(actor.native_shared_sequences[0].get() ==
+        &definition->file.entries.front().animation.bank);
+  REQUIRE(actor.native_shared_textures[0]);
+  CHECK(actor.native_shared_textures[0]->origin_y == 1);
+  actor.is_8bit_texture = true;
+  const auto before = actor;
+  CHECK_FALSE(Content::BindSharedActorSequence(bank, 0, kinds, actor));
+  CHECK(actor == before);
+  actor.model_id = 3;
+  REQUIRE(Content::BindSharedActorSequence(bank, 0, kinds, actor));
+  CHECK_FALSE(actor.native_shared_textures[0]);
+}
+
+TEST_CASE("Shared publication and retirement retain native texture owners",
+          "[actor-assets][native-shared-set][native-set-textures]") {
+  const auto owner = std::make_unique<FakeAssetHost>();
+  auto& host = *owner;
+  auto request = NativeSharedEffectRequest(host);
+  const auto definition = NativeSharedSet();
+  request.native_animation_set = definition;
+  request.native_shared_textures = NativeSharedTextures(definition);
+  auto actor = ActorWithModel(4);
+  actor.bone_count = 1;
+  host.actors[0] = actor;
+  ActorAssetLoadState state;
+  StageNativeSharedSet(host, state, request);
+  CHECK_FALSE(Required(host.actors[0]).native_shared_textures[1]);
+  REQUIRE(Content::UpdateActorSequenceLoad(host, state, request) == kAssetDone);
+  const auto source = Required(host.actors[0]).native_shared_textures[1];
+  REQUIRE(source);
+  CHECK(source->image == request.native_shared_textures->bindings.at(4).image);
+  const bool busy = GENERATE(false, true);
+  host.retire_result = busy ? 0 : 1;
+  CHECK(Content::ReleaseActorSequence(host, 2, 2) == (busy ? kAssetBusy : 0));
+  CHECK(Required(host.actors[0]).native_shared_textures[1] ==
+        (busy ? source : nullptr));
+  CHECK(host.banks[1].native_textures ==
+        (busy ? request.native_shared_textures : nullptr));
 }
 
 TEST_CASE("Native shared publication validates every actor before binding any",
@@ -3362,6 +3430,16 @@ TEST_CASE("Native shared requests refuse conflicting sources and special slots",
   }
   SECTION("private bank source") {
     request.native_sequence = std::make_shared<Content::SeqFile>();
+  }
+  SECTION("missing paired texture") {
+    request.sub_kind = 2;
+    auto set = NativeSharedSet();
+    set->texture_bindings[4] = {.model_id = "model.shared"};
+    request.native_animation_set = set;
+  }
+  SECTION("texture from another set") {
+    request.sub_kind = 2;
+    request.native_shared_textures = NativeSharedTextures(NativeSharedSet());
   }
   SECTION("legacy source") { request.data = host.AddBlock(16); }
   SECTION("actor-local special slot") { request.target_slot = 4; }

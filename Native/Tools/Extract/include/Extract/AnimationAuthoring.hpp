@@ -56,7 +56,7 @@ struct AnimationAuthoringReport {
   std::size_t written = 0;    // files written, with the manifest
 };
 
-// The final authoring stage: names track commands and scale flags in current
+// Names track commands and scale flags in current
 // event/header/polygon documents. Older stages call the document form on a
 // validation copy when the native reader requires the final schema.
 [[nodiscard]] std::expected<std::size_t, std::string> UpgradeMotionDocument(
@@ -67,6 +67,8 @@ UpgradeMotionAuthoring(const std::filesystem::path& root);
 // Rewrites the animation event scripts of existing character model, animation
 // set and archetype outputs in their named form (Content/SeqEventForms.hpp),
 // and identifies unavailable set mappings against their hash-verified source,
+// then binds shared texture regions through current native model IDs while
+// retaining authored offsets relative to the hash-verified source regions,
 // without reconverting source assets or replacing authored values. Each
 // event is checked to read back as the same bytes; the converter versions are
 // published last, and a file whose documents are already current is left as

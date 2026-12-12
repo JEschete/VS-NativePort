@@ -1469,6 +1469,11 @@ int InitializeActorRecord(ActorAssetHost& host, ActorAssetLoadState& state,
   ActorAssetRecord actor = host.LoadActor(target);
   if (!ResetActorRecordFields(host, actor, request)) return kAssetRefused;
   host.StoreActor(target, actor);
+  if (request.native_model &&
+      !host.BindNativeActorTexture(target,
+                                   NativeActorTextureDefinition(request))) {
+    return kAssetRefused;
+  }
   host.ClearActorPaletteFade(target);
   host.ResetActorMotion(target);
   actor = host.LoadActor(target);
@@ -1755,7 +1760,8 @@ bool ValidateNativeActorRequest(ActorAssetHost& host,
   if (request.data != AssetAddress::kNone || !shp.sequence.empty() ||
       request.model_id < 0 || request.native_weapon ||
       request.native_sequence || request.shared_weapon ||
-      request.shared_sequence || request.native_animation_set) {
+      request.shared_sequence || request.native_animation_set ||
+      request.native_shared_textures) {
     host.Refuse("native actor request source", request.target_slot);
     return false;
   }
@@ -2866,6 +2872,26 @@ std::optional<DiscFileExtent> ResolveSharedAnimationSetSource(
       file.sector, static_cast<std::int32_t>(file.sectors << kSectorShift)};
 }
 
+std::optional<DiscFileExtent> ResolveSharedTextureSource(
+    ActorAssetHost& host, const ActorAssetRequest& request) {
+  const auto model =
+      static_cast<std::size_t>(static_cast<std::uint16_t>(request.model_id));
+  const auto sectors =
+      request.model_id < 0
+          ? std::nullopt
+          : host.FileTableEntry(AssetFileTable::kEtmSectors, model);
+  const auto offset =
+      request.model_id < 0
+          ? std::nullopt
+          : host.FileTableEntry(AssetFileTable::kEtmOffsets, model);
+  if (!sectors || !offset || *sectors == 0) {
+    host.Refuse("effect texture file table", request.model_id);
+    return std::nullopt;
+  }
+  return DiscFileExtent{static_cast<std::int32_t>(*offset) + kEtmFirstSector,
+                        static_cast<std::int32_t>(*sectors << kSectorShift)};
+}
+
 // decomp: BATTLE.PRG func_8009BD90 (src/BATTLE/BATTLE.PRG/30DB0.c:1433)
 // decomp: BATTLE.PRG vs_battleFindSharedSequence
 // (src/BATTLE/BATTLE.PRG/30DB0.c:1454)
@@ -3264,7 +3290,24 @@ bool BindNativeSharedSequence(const AnimationSetDocument& definition,
       break;
     }
   }
+  std::shared_ptr<const AnimationSetTextureSource> texture;
+  if (bank.native_textures) {
+    const auto found = bank.native_textures->bindings.find(actor.model_id);
+    if (found != bank.native_textures->bindings.end()) {
+      const auto depth =
+          actor.is_8bit_texture ? ImageDepth::kIndexed8 : ImageDepth::kIndexed4;
+      if (!found->second.image || found->second.image->image.depth != depth) {
+        Core::LogError("content",
+                       "shared set {} actor {} texture depth mismatch",
+                       definition.source, actor.model_id);
+        return false;
+      }
+      texture = std::shared_ptr<const AnimationSetTextureSource>(
+          bank.native_textures, &found->second);
+    }
+  }
   actor.native_shared_sequences[bank_index] = std::move(animation);
+  actor.native_shared_textures[bank_index] = std::move(texture);
   actor.shared_sequences[bank_index] = AssetAddress::kNone;
   actor.texture_row_offsets[bank_index] = texture_row;
   return true;
@@ -3277,8 +3320,9 @@ int UpdateNativeSetEffectTexture(ActorAssetHost& host,
 int ParseNativeAnimationSet(ActorAssetHost& host, ActorAssetLoadState& state,
                             const ActorAssetRequest& request) {
   const int bank = request.target_slot - 1;
-  const SharedSequenceBank definition{.native_definition =
-                                          request.native_animation_set};
+  const SharedSequenceBank definition{
+      .native_definition = request.native_animation_set,
+      .native_textures = request.native_shared_textures};
   std::vector<std::pair<int, ActorAssetRecord>> actors;
   for (int slot = 0; slot < kActorRecordSlots; ++slot) {
     if (!host.ActorSummary(slot).present) continue;
@@ -3316,6 +3360,17 @@ int UpdateNativeAnimationSetLoad(ActorAssetHost& host,
       request.native_weapon || request.shared_weapon ||
       request.native_texture || request.native_texture_lender) {
     return RefuseActor(host, "native shared set request", request.target_slot);
+  }
+  if (request.native_shared_textures &&
+      request.native_shared_textures->animation_set !=
+          request.native_animation_set) {
+    return RefuseActor(host, "native shared texture binding", request.model_id);
+  }
+  if (request.sub_kind == kEffectBankSequence &&
+      !request.native_animation_set->texture_bindings.empty() &&
+      !request.native_shared_textures) {
+    return RefuseActor(host, "native shared texture source missing",
+                       request.model_id);
   }
   const auto previous = host.LoadSequenceBank(bank);
   if (previous.data != AssetAddress::kNone || previous.native_definition ||
@@ -3396,6 +3451,7 @@ bool BindSharedActorSequence(const SharedSequenceBank& bank, int bank_index,
                                     by_kind, actor);
   }
   actor.native_shared_sequences[index].reset();
+  actor.native_shared_textures[index].reset();
   for (std::size_t i = 0; i < bank.animation_ids.size(); ++i) {
     const int id = bank.animation_ids[i];
     if (id == kEndOfBank) {
@@ -3454,6 +3510,7 @@ int ReleaseSequenceBank(ActorAssetHost& host, int target) {
       actor.shared_sequences[static_cast<std::size_t>(bank)] =
           AssetAddress::kNone;
       actor.native_shared_sequences[static_cast<std::size_t>(bank)].reset();
+      actor.native_shared_textures[static_cast<std::size_t>(bank)].reset();
       host.StoreActor(i, actor);
     }
   }
@@ -3463,6 +3520,7 @@ int ReleaseSequenceBank(ActorAssetHost& host, int target) {
   }
   value.data = AssetAddress::kNone;
   value.native_definition.reset();
+  value.native_textures.reset();
   host.StoreSequenceBank(bank, value);
   return 0;
 }
@@ -3513,9 +3571,11 @@ int ReleaseSequenceEffectTexture(ActorAssetHost& host, int bank) {
     if (host.RetireTexturePages(page, 1) == 0) {
       return kAssetBusy;
     }
-    host.ResetActorTextureFrames(bank - 1);
-    host.SetBankTexturePage(bank - 1, 0);
   }
+  if (page != 0 || host.LoadSequenceBank(bank - 1).native_textures) {
+    host.ResetActorTextureFrames(bank - 1);
+  }
+  if (page != 0) host.SetBankTexturePage(bank - 1, 0);
   return 0;
 }
 
@@ -3523,33 +3583,18 @@ namespace {
 int StartEffectTextureRead(ActorAssetHost& host, ActorAssetLoadState& state,
                            const ActorAssetRequest& request) {
   state.effect_texture_phase = kPhaseReading;
-  const auto model =
-      static_cast<std::size_t>(static_cast<std::uint16_t>(request.model_id));
-  const std::optional<std::uint32_t> sectors =
-      request.model_id < 0
-          ? std::nullopt
-          : host.FileTableEntry(AssetFileTable::kEtmSectors, model);
-  const std::optional<std::uint32_t> offset =
-      request.model_id < 0
-          ? std::nullopt
-          : host.FileTableEntry(AssetFileTable::kEtmOffsets, model);
-  if (!sectors || !offset) {
-    state.effect_texture_phase = kPhaseStart;
-    return RefuseActor(host, "effect texture file table", request.model_id);
-  }
-  if (*sectors == 0) {
+  const auto file = ResolveSharedTextureSource(host, request);
+  if (!file) {
     state.effect_texture_phase = kPhaseStart;
     return kAssetRefused;
   }
-  const std::uint32_t bytes = *sectors << kSectorShift;
+  const auto bytes = static_cast<std::uint32_t>(file->bytes);
   state.effect_texture_file = host.AllocateHigh(bytes);
   if (state.effect_texture_file == AssetAddress::kNone) {
     // The original leaves the phase at 1 with no read started.
     return kAssetRefused;
   }
-  if (!StartFileRead(host, AssetFileStream::kEffectTexture,
-                     {static_cast<std::int32_t>(*offset) + kEtmFirstSector,
-                      static_cast<std::int32_t>(bytes)},
+  if (!StartFileRead(host, AssetFileStream::kEffectTexture, *file,
                      state.effect_texture_file)) {
     host.FreeHigh(state.effect_texture_file);
     state.effect_texture_file = AssetAddress::kNone;

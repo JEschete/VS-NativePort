@@ -205,16 +205,32 @@ class AnimationSetSchemaTests(SchemaChecks, unittest.TestCase):
 
     def edits(self) -> dict:
         return {
-            "a newer version": lambda d: d.update(schema_version=5),
+            "a newer version": lambda d: d.update(schema_version=6),
             "an older version": lambda d: d.update(schema_version=2),
             "an uppercase hash": lambda d: d.update(
                 source_sha256=d["source_sha256"].upper()
             ),
             "selector 65535": lambda d: d["entries"][0].update(selector=65535),
-            "texture row 255": lambda d: d["entries"][1].update(texture_row=255),
+            "texture row 255": lambda d: d["entries"][1].update(
+                source_texture_row=255
+            ),
             "too many bones": lambda d: d["entries"][0].update(bones=42),
             "an unknown entry member": lambda d: d["entries"][0].update(extra=1),
-            "a missing texture row": lambda d: d["entries"][0].pop("texture_row"),
+            "a missing texture row": lambda d: d["entries"][0].pop(
+                "source_texture_row"
+            ),
+            "a missing texture binding": lambda d: d["entries"][0].pop(
+                "texture_region"
+            ),
+            "an empty region model": lambda d: d["entries"][1][
+                "texture_region"
+            ].update(model=""),
+            "a negative region origin": lambda d: d["entries"][1][
+                "texture_region"
+            ].update(origin_y=-1),
+            "an excessive region origin": lambda d: d["entries"][1][
+                "texture_region"
+            ].update(origin_y=4294967296),
             "entries not an array": lambda d: d.update(entries={}),
             "clip 255 in a bank's map": lambda d: d["entries"][1]["bank"][
                 "map"
@@ -243,6 +259,15 @@ class AnimationSetSchemaTests(SchemaChecks, unittest.TestCase):
             entry = copy.deepcopy(self.sample["entries"][0])
             entry["selector"] = selector
             document["entries"].append(entry)
+        self.assertEqual(self.errors(document), [])
+
+    def test_native_texture_regions_do_not_require_legacy_row_placement(self) -> None:
+        document = copy.deepcopy(self.sample)
+        document["entries"][1]["source_texture_row"] = None
+        document["entries"][1]["texture_region"] = {
+            "model": "model.authored",
+            "origin_y": 512,
+        }
         self.assertEqual(self.errors(document), [])
 
 

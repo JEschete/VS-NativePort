@@ -2,6 +2,8 @@
 
 #include <cstdint>
 #include <expected>
+#include <map>
+#include <memory>
 #include <string>
 #include <string_view>
 
@@ -14,8 +16,10 @@
 // model written as JSON: one object per entry, in the order the game searches
 // them, with
 //   selector     the model number or model kind the entry is for
-//   texture_row  the effect texture row a model selected by its number uses,
-//                or null
+//   source_texture_row  the imported row, retained for reconstruction and
+//                       temporary compatibility placement, or null
+//   texture_region      a native region's model ID and image-local origin_y,
+//                       or null to bind no texture
 //   bones, bank  the entry's animation bank, as vs.actor-animation writes it
 //                (ActorAnimation.hpp)
 // The reader checks each value's type and range and names the member at
@@ -26,20 +30,51 @@
 namespace VS::Content {
 
 inline constexpr std::string_view kAnimationSetSchema = "vs.animation-set";
-inline constexpr std::uint32_t kAnimationSetSchemaVersion = 4;
+inline constexpr std::uint32_t kAnimationSetSchemaVersion = 5;
 // The esq-json converter writes each OBJ\E*.ESQ as <directory>/<STEM>.json.
 inline constexpr std::string_view kEsqAnimationSetConverterName = "esq-json";
-inline constexpr std::uint32_t kEsqAnimationSetConverterVersion = 4;
+inline constexpr std::uint32_t kEsqAnimationSetConverterVersion = 5;
 inline constexpr auto kAnimationSetDirectory = "models/animation-sets";
 
+struct AnimationSetTextureBinding {
+  std::string model_id;
+  std::uint32_t origin_y = 0;
+
+  bool operator==(const AnimationSetTextureBinding&) const = default;
+};
+
 // One animation set and where it came from.
+// NOLINTNEXTLINE(bugprone-exception-escape): std::map's noexcept move.
 struct AnimationSetDocument {
   std::string source;  // the disc path, e.g. OBJ/E001.ESQ
   std::string source_sha256;
   EsqFile file;
+  // Exact-model selectors bind textures independently of animation-kind
+  // selection. The model ID selects a region, not the actor's geometry/lender.
+  std::map<std::uint16_t, AnimationSetTextureBinding> texture_bindings{};
 
   bool operator==(const AnimationSetDocument&) const = default;
 };
+
+struct ActorTextureDefinition;
+struct ImageDocument;
+
+struct AnimationSetTextureSource {
+  std::shared_ptr<const ImageDocument> image;
+  std::uint32_t origin_y = 0;
+};
+
+struct AnimationSetTextures {
+  std::shared_ptr<const AnimationSetDocument> animation_set;
+  std::shared_ptr<const ActorTextureDefinition> texture;
+  std::map<std::uint16_t, AnimationSetTextureSource> bindings;
+};
+
+[[nodiscard]]
+std::expected<std::shared_ptr<const AnimationSetTextures>, std::string>
+ResolveAnimationSetTextures(
+    std::shared_ptr<const AnimationSetDocument> animation_set,
+    std::shared_ptr<const ActorTextureDefinition> texture);
 
 [[nodiscard]] JsonDocument AnimationSetJson(
     const AnimationSetDocument& document);

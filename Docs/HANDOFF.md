@@ -3,15 +3,13 @@
 ## Current state
 
 Branch: `main`. Published baseline:
-`12f284cd980b8cb0b9d94447627317ef5744f670`.
-The actor-texture prerequisite on
-[#207](https://github.com/JEschete/VS-NativePort/issues/207#issuecomment-7645703295)
-now publishes actual emitted palette colors and has a frame-owned deferred
-texture-copy consumer with owned actor scrolling. Current work separates
-keyed facial and scripted copy coordinates from compatibility placement;
-their producers still need retained native region bindings.
-Parent progress is on
-[#206](https://github.com/JEschete/VS-NativePort/issues/206#issuecomment-7644897888).
+`6efd20cffea2c533bb8043f3ad811fcb6fde6f95`.
+Current work integrates explicit native shared-texture sources and facial-copy
+producers for [#207](https://github.com/JEschete/VS-NativePort/issues/207), a
+prerequisite of [#206](https://github.com/JEschete/VS-NativePort/issues/206).
+The initialization-order prerequisite is
+[#610](https://github.com/JEschete/VS-NativePort/issues/610).
+Evidence belongs on those issues, not in this document.
 
 The owner requires completing #206, not stopping at an adoption checkpoint.
 Define and finish prerequisites, then return to #206; only an owner decision
@@ -23,90 +21,80 @@ Only the primary worktree remains; recovery is under
 ## Current implementation
 
 Production shared requests load immutable typed sets without rebuilding ESQ.
-Animation and texture selectors remain independent; current and later actors
-check bone counts. Actor-local poses retain their bank owners, and native sets
-can exceed the original entry table. Paired effect reads stage until publication;
-shared retirement prechecks ownership and displaced-vertex unwind.
+Animation-kind and exact-model texture selection remain independent. Actor-local
+poses retain their bank owners; native sets can exceed the original entry table.
+Bone counts are checked for current and later actors, but are not semantic
+skeleton identities.
 
-SHP/SEQ/ESQ/ZUD banks author named commands and scale flags. Staged upgrades
-retain authored values and labels; current readers have no legacy-form fallback.
-Actor texture definitions resolve independent indexed regions and current
-model/base-palette owners. The live effect stream still uses the explicit ETM
-reconstruction reader.
+Animation-set schema/converter 5 names `texture_region` by native region-model ID
+and image-local `origin_y`. `source_texture_row` remains reconstruction and
+temporary placement provenance. Staged upgrades resolve current manifest IDs
+against hash-verified original regions without replacing labels or motion edits.
+Local `Native\data` has been upgraded; other copied data roots may still be v4.
+Current readers do not fall back to older schemas.
+
+Paired native texture definitions resolve all explicit references before
+publication, checking unique regions, image validity and origin bounds. Recipient
+binding checks indexed depth. Requests, banks, exact-record actors and queued
+copies retain the relevant immutable owners. Both keyed channels, scripted
+overlays and frame-zero resets queue native image-local copies independently of
+compatibility placement. Missing scripted sources are not inferred from unset
+original rows.
+
+Initial body texture instances now bind after palette/record preparation and
+before motion-reset callbacks. Resource completion reuses that exact-record
+instance. Texture-only replacement remains staged; cancellation and refused
+loads must retain the existing cleanup contract. #610 tracks the production
+initial-frame regression and its acceptance.
 
 Native texture instances own independent pixels and sparse normal/pulsed palette
-bindings. Body queues preflight images before loader side effects; exact-record
-bindings install after palette setup. Borrowing/cloning share immutable
-definitions. Texture-only reload stages a replacement and retains the same
-actor's supplied palette entries before applying new body colors. Cancellation
-keeps the old component; unload/reset do not invalidate frame-held images.
+bindings. Palette presentation consumes actual emitted colors; locked writes do
+not authorize colors, and accepted animated writes remain staged until emission.
+Slot 16's normal source is slot 1's pulse source; its pulsed source is unresolved.
+Slots 12-15 use slot 1's sources; actor 9 shares scene-effect/gimmick sources.
+Initial palette writes still use the compatibility adapter.
 
-The Game-owned palette binding publishes emitted colors at presentation.
-Accepted normal/pulse/equipment writes authorize exact spans; scene transforms
-refresh existing entries without authorizing padding. Locked writes do not
-authorize colors. Animated writes remain staged until actually emitted, even
-when initialization deferred their output. Slot 16's normal source is slot 1's
-pulse source; its pulsed source remains unresolved. Slots 12-15 use slot 1's
-sources, and actor 9 shares scene-effect/gimmick sources. Initial asset writes
-still use the compatibility palette adapter.
-
-The deferred-copy consumer retains immutable images or live instances and their
-destinations, copies FIFO at the pre-scene bucket exit, and snapshots self-copy
-sources after earlier writes. Unrelated walks do not execute it; repeated walks
-replay it. Bucket clears, memory release/rebind, next-frame generation, closure
-and abandonment drop queued ownership. Owned actors now queue image-local
-scrolling in layer order, preserving the controller's timer/carry/bounce rules
-and horizontal copy quantum. Their native copies do not need a compatibility
-slot and retain their actor texture owners through retirement. Compatibility
-copies remain for the current renderer. This is not facial-playback acceptance.
-Keyed frames, scripted overlays and scrolling now share image-local coordinate
-calculations. Compatibility placement alone adds the source page/bank row and
-destination slot. Frame origins and cell strides retain independent horizontal
-quantization; both keyed channels still use their existing fallback origins.
+Deferred texture copies execute FIFO at the visited pre-scene bucket's exit,
+retain source/target ownership, and preserve palettes and untouched pixels.
+Self-copies snapshot after preceding writes. Clears, rebinds, next-frame
+generation, close and abandonment discard queued ownership. Scrolling retains
+the full actor texture owner and the original quantization/timer/bounce policy.
 
 Model drawing has native and compatibility outputs sharing culling, splitting,
 appearance, limb selection and depth policy. Native UVs are image-local.
-Production actors still use compatibility output until texture updates,
-bindings, restoration and lifetime are fully integrated.
+Production drawing still uses compatibility output, and the paired effect stream
+still reconstructs ETM for that parallel path. Neither bridge is retired.
 
-Contracts are in [shared animation sets](pipeline/SHARED_ANIMATION_SETS.md) and
-[model geometry](pipeline/MODEL_GEOMETRY.md). #602, #603, #606, #607 and #608 are
-closed; their verified prerequisites do not close #206.
+Contracts: [shared animation sets](pipeline/SHARED_ANIMATION_SETS.md) and
+[model geometry](pipeline/MODEL_GEOMETRY.md). #602, #603, #606, #607, #608 and #609
+are closed; their prerequisites do not close #206.
 
 ## Next steps
 
-Adopt retained native texture-region definitions in the Game producers.
-Replace paired-set ETM reconstruction, preserve both keyed
-channels and scripted overlays, FIFO ordering, reset/cancellation and restoration.
-Then enable native actor submission for world and menu/preview contexts,
-establishing actual slot-16 pulse use from native drawing rather than guessing.
-Verify changed and untouched pixels, palette effects, interruption/re-entry,
-independent actors sharing a base and production native edits without repacking.
+Publish the verified native-region and #610 initialization milestone, confirm
+exact-revision CI and close #610. Then retire production ETM reconstruction and remaining
+page-dependent callback gates, without imposing original packed-sheet bounds on
+native images. Enable native world and menu/preview drawing only after the full
+binding/update/restoration lifecycle is verified. Establish actual slot-16 pulse
+use from native drawing rather than guessing.
 
+Verify actual native facial presentation, frame/binding edits without repacking,
+untouched pixels, palette effects, interruption/re-entry and simultaneous actors.
 Integrate shared skeletal/facial inspection and labeled exports using production
 definitions and the logical clock. Establish semantic set/actor/skeleton/clip
 identities and explicit skeleton compatibility before assigning unproven names.
 Complete seeded cold reads and NativePort/Workshop/standard-tool interoperability.
-Finish necessary prerequisites rather than waiting on another issue; keep unmet
-#206 criteria open and follow #217's integration handoffs.
 
 ## Open limits
 
-- ESQ lookup/selectors retain source-table identities. Equal bone counts do not
-  establish skeleton compatibility. ETM reconstruction and shared inspection/
-  interchange gates remain open.
-- E087's predecessor chain supplies MAP415's SFX bank; direct MAP415 is an invalid
-  fresh-scene fixture. Keep MAP101's original events/placements as specified by
-  [#608](https://github.com/JEschete/VS-NativePort/issues/608#issuecomment-7639919106).
-  Its isolated fixture omitted actor 2. Scene playback is not earned campaign
-  progression or interactive combat verification.
-- #203-#205 retain semantic authoring, native edits and matched-reference/
-  interchange work. Refuse Blender re-export metadata loss rather than grafting
-  metadata onto changed topology.
-- Borrowed textures and secondary geometry retain source/model numbers; #593
-  tracks inherited actor field/range limits.
-- #566 needs matched-state MAP172 visibility/transform evidence. #562 retains
-  cold-rebuild and whole-manifest equality work. #556 retains production native
-  renderer submission. EC-03 and EC-05 are retired; do not recreate them.
-- Opening data validates the enemy graph per process; CombatLab's catalog reads
-  original ZND records as an import source.
+- Original set tables and selectors remain identity adapters. ESQ reconstruction
+  is offline-only, but production ETM reconstruction and original page gates
+  remain.
+- The initial E087 integration run's successful scene result did not prove its
+  missing native frame-zero copies; #610 records that distinction.
+- E087 needs MAP101's original room events/placements and predecessor sound-bank
+  setup. Use the original E087 -> MAP415 -> E089 chain, not direct MAP415
+  ([#608](https://github.com/JEschete/VS-NativePort/issues/608)).
+- Campaign progression and interactive combat completion are not established by
+  those event-component replays.
+- Shared inspection/interchange and full #206 acceptance remain open.

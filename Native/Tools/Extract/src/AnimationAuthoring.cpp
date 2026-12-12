@@ -25,6 +25,7 @@
 #include "Extract/ConversionManifestWriter.hpp"
 #include "Extract/ConverterBatch.hpp"
 #include "Extract/ModelAuthoring.hpp"
+#include "Extract/ShpModelConversion.hpp"
 #include "Extract/ZudConversion.hpp"
 #include "Platform/Paths.hpp"
 
@@ -40,6 +41,7 @@ using VersionStep = AuthoringVersionStep;
 
 constexpr std::uint32_t kNamedEventsVersion = 2;
 constexpr std::uint32_t kMappedSetVersion = 3;
+constexpr std::uint32_t kNamedMotionSetVersion = 4;
 
 // The versions that wrote events as [frame, op, arguments...] arrays. A
 // character model moves to the version that still numbers its polygons
@@ -81,7 +83,7 @@ constexpr std::array kMotionConverters{
     VersionStep{Content::kSeqAnimationConverterName, kNamedEventsVersion,
                 Content::kSeqAnimationConverterVersion},
     VersionStep{Content::kEsqAnimationSetConverterName, kMappedSetVersion,
-                Content::kEsqAnimationSetConverterVersion},
+                kNamedMotionSetVersion},
     VersionStep{Content::kShpModelConverterName, 5,
                 Content::kShpModelConverterVersion},
     VersionStep{Content::kZudArchetypeConverterName, 5,
@@ -91,7 +93,7 @@ constexpr std::array kMotionSchemas{
     VersionStep{Content::kActorAnimationSchema, kNamedEventsVersion,
                 Content::kActorAnimationSchemaVersion},
     VersionStep{Content::kAnimationSetSchema, kMappedSetVersion,
-                Content::kAnimationSetSchemaVersion},
+                kNamedMotionSetVersion},
     VersionStep{Content::kShpModelSchema, 5, Content::kShpModelSchemaVersion},
     VersionStep{Content::kActorArchetypeSchema, kNamedHeaderArchetypeVersion,
                 Content::kActorArchetypeSchemaVersion},
@@ -155,13 +157,50 @@ Result<Content::EsqFile> ImportedSet(const fs::path& root,
   return Content::DecodeEsqFile(source->bytes, lengths);
 }
 
+Result<Json> SetValidationForm(const Json& node, const std::string& where) {
+  Json current = node;
+  if (current.value("schema_version", 0) != kNamedMotionSetVersion) {
+    return current;
+  }
+  current["schema_version"] = Content::kAnimationSetSchemaVersion;
+  const auto entries = current.find("entries");
+  if (entries != current.end() && entries->is_array()) {
+    for (std::size_t index = 0; index < entries->size(); ++index) {
+      auto& entry = (*entries)[index];
+      if (!entry.is_object()) continue;
+      const Content::JsonMembers members(
+          entry, std::format("{}.entries[{}]", where, index));
+      if (auto only =
+              members.Only({"selector", "texture_row", "bones", "bank"});
+          !only) {
+        return std::unexpected(only.error());
+      }
+      auto row = members.Get("texture_row");
+      if (!row) return std::unexpected(row.error());
+      Json named = Json::object();
+      for (auto member = entry.begin(); member != entry.end(); ++member) {
+        if (member.key() == "texture_row") {
+          named["source_texture_row"] = member.value();
+          named["texture_region"] = nullptr;
+        } else {
+          named[member.key()] = member.value();
+        }
+      }
+      entry = std::move(named);
+    }
+  }
+  return current;
+}
+
 Result<void> UpgradeSetMappings(const fs::path& root, Json& json,
                                 const std::string& where) {
   Json current = json;
   if (auto named = UpgradeMotionDocument(current, where); !named) {
     return std::unexpected(named.error());
   }
-  auto set = Content::AnimationSetOf(current, where);
+  auto form = SetValidationForm(current, where);
+  if (!form) return std::unexpected(form.error());
+  auto set = Content::AnimationSetOf(*form, where);
   if (!set) return std::unexpected(set.error());
   std::optional<Content::EsqFile> original;
   for (std::size_t index = 0; index < set->file.entries.size(); ++index) {
@@ -249,8 +288,11 @@ class Upgrader {
         version == node.end() ? std::nullopt
                               : Content::JsonWholeNumber(*version);
     const auto* final = FindStep(kMotionSchemas, step->name);
-    if (number == step->to || (final != nullptr && number &&
-                               *number > step->to && *number <= final->to)) {
+    if ((step->name == Content::kAnimationSetSchema &&
+         number == Content::kAnimationSetSchemaVersion) ||
+        number == step->to ||
+        (final != nullptr && number && *number > step->to &&
+         *number <= final->to)) {
       return true;
     }
     upgrade_set = step->name == Content::kAnimationSetSchema;
@@ -358,7 +400,9 @@ Result<void> ValidateMotionDocument(const Json& node,
     auto read = Content::ActorAnimationOf(node, where);
     if (!read) return std::unexpected(read.error());
   } else if (schema == Content::kAnimationSetSchema) {
-    auto read = Content::AnimationSetOf(node, where);
+    auto form = SetValidationForm(node, where);
+    if (!form) return std::unexpected(form.error());
+    auto read = Content::AnimationSetOf(*form, where);
     if (!read) return std::unexpected(read.error());
   } else if (schema == Content::kActorArchetypeSchema) {
     auto read = Content::ActorArchetypeOf(node, where);
@@ -389,7 +433,10 @@ Result<MotionForm> MotionDocumentVersion(Json& node, const std::string& where,
   const auto version = node.find("schema_version");
   const auto number =
       version == node.end() ? std::nullopt : Content::JsonWholeNumber(*version);
-  if (number == step->to) return MotionForm::kNamed;
+  if (number == step->to || (step->name == Content::kAnimationSetSchema &&
+                             number == Content::kAnimationSetSchemaVersion)) {
+    return MotionForm::kNamed;
+  }
   if (number == step->from) {
     *version = step->to;
     ++documents;
@@ -439,6 +486,110 @@ Result<void> WalkMotion(Json& node, MotionForm form, const std::string& where,
     return ValidateMotionDocument(node, where);
   }
   return {};
+}
+
+Result<Content::AnimationSetTextureBinding> ImportedTextureBinding(
+    const Content::EsqFile& original, std::uint8_t row,
+    const Content::ConversionManifest& manifest, const std::string& where) {
+  const Content::EsqEntry* region = nullptr;
+  std::uint8_t first_row = 0;
+  for (const auto& entry : original.entries) {
+    if (!entry.texture_row || *entry.texture_row > row) continue;
+    if (region == nullptr || *entry.texture_row > first_row) {
+      region = &entry;
+      first_row = *entry.texture_row;
+    } else if (*entry.texture_row == first_row) {
+      return std::unexpected(where + ": ambiguous original texture regions");
+    }
+  }
+  if (region == nullptr) {
+    return std::unexpected(where +
+                           ": row precedes every original texture region");
+  }
+  const auto source =
+      ShpLenderPath(static_cast<std::int16_t>(region->selector));
+  const Content::ConversionOutput* model = nullptr;
+  for (const auto& output : manifest.outputs) {
+    if (output.source != source ||
+        output.converter != Content::kShpModelConverterName) {
+      continue;
+    }
+    if (model != nullptr) {
+      return std::unexpected(where + ": ambiguous native model " + source);
+    }
+    model = &output;
+  }
+  if (model == nullptr || model->id.empty()) {
+    return std::unexpected(where + ": missing native model registration for " +
+                           source);
+  }
+  return Content::AnimationSetTextureBinding{
+      .model_id = model->id,
+      .origin_y = static_cast<std::uint32_t>(row - first_row)};
+}
+
+Result<bool> UpgradeTextureBindings(const fs::path& root, Json& json,
+                                    const Content::ConversionManifest& manifest,
+                                    const std::string& where) {
+  const Content::JsonMembers members(json, where);
+  const auto version =
+      members.Unsigned("schema_version", Content::kAnimationSetSchemaVersion);
+  if (!version) return std::unexpected(version.error());
+  if (*version == Content::kAnimationSetSchemaVersion) {
+    auto current = Content::AnimationSetOf(json, where);
+    if (!current) return std::unexpected(current.error());
+    return false;
+  }
+  if (*version != kNamedMotionSetVersion) {
+    return std::unexpected(where + ": texture bindings need a version 4 set");
+  }
+  auto current = SetValidationForm(json, where);
+  if (!current) return std::unexpected(current.error());
+  auto document = Content::AnimationSetOf(*current, where);
+  if (!document) return std::unexpected(document.error());
+  std::optional<Content::EsqFile> original;
+  for (std::size_t index = 0; index < document->file.entries.size(); ++index) {
+    const auto& entry = document->file.entries[index];
+    if (!entry.texture_row) continue;
+    if (!original) {
+      auto imported = ImportedSet(root, *document);
+      if (!imported) return std::unexpected(imported.error());
+      original = std::move(*imported);
+    }
+    const auto binding = ImportedTextureBinding(
+        *original, *entry.texture_row, manifest,
+        std::format("{}.entries[{}].texture_row", where, index));
+    if (!binding) return std::unexpected(binding.error());
+    (*current)["entries"][index]["texture_region"] =
+        Json{{"model", binding->model_id}, {"origin_y", binding->origin_y}};
+  }
+  if (auto valid = Content::AnimationSetOf(*current, where); !valid) {
+    return std::unexpected(valid.error());
+  }
+  json = std::move(*current);
+  return true;
+}
+
+Result<AnimationAuthoringReport> UpgradeSharedTextureAuthoring(
+    const fs::path& root) {
+  const auto manifest = Content::LoadConversionManifest(root);
+  if (!manifest) return std::unexpected(manifest.error());
+  if (!*manifest) return AnimationAuthoringReport{};
+  constexpr std::array kSteps{VersionStep{
+      Content::kEsqAnimationSetConverterName, kNamedMotionSetVersion,
+      Content::kEsqAnimationSetConverterVersion}};
+  AnimationAuthoringReport report;
+  auto written = UpgradeConverterOutputs(
+      root, kSteps, IsJsonFile,
+      [&](const std::string& file, Json& json) -> Result<bool> {
+        auto changed = UpgradeTextureBindings(root, json, **manifest, file);
+        if (!changed) return std::unexpected(changed.error());
+        if (*changed) ++report.documents;
+        return changed;
+      });
+  if (!written) return std::unexpected(written.error());
+  report.written = *written;
+  return report;
 }
 
 // The files `takes` accepts of every output whose converter is at its step's
@@ -557,6 +708,10 @@ std::expected<AnimationAuthoringReport, std::string> UpgradeAnimationAuthoring(
   if (!motion) return std::unexpected(motion.error());
   report.documents += motion->documents;
   report.written += motion->written;
+  auto textures = UpgradeSharedTextureAuthoring(root);
+  if (!textures) return std::unexpected(textures.error());
+  report.documents += textures->documents;
+  report.written += textures->written;
   return report;
 }
 

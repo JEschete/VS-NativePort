@@ -1,20 +1,27 @@
 // The vs.animation-set JSON form of an ESQ animation set (AnimationSet.hpp).
 #include "Content/AnimationSet.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <format>
+#include <limits>
 #include <map>
+#include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
 
 #include "Content/ActorAnimation.hpp"
+#include "Content/ConvertedModels.hpp"
 #include "Content/EsqFile.hpp"
+#include "Content/ImageFiles.hpp"
 #include "Content/JsonText.hpp"
 #include "Content/SeqFile.hpp"
+#include "Content/ShpModelFiles.hpp"
 
 namespace VS::Content {
 namespace {
@@ -22,33 +29,75 @@ using Json = JsonDocument;
 template <typename T>
 using Result = std::expected<T, std::string>;
 
-Json EntryJson(const EsqEntry& entry) {
+Result<void> ValidateTextureBindings(const AnimationSetDocument& document) {
+  for (const auto& [selector, binding] : document.texture_bindings) {
+    if (std::ranges::find(document.file.entries, selector,
+                          &EsqEntry::selector) == document.file.entries.end()) {
+      return std::unexpected(
+          std::format("texture binding selector {} has no entry", selector));
+    }
+    if (binding.model_id.empty()) {
+      return std::unexpected(std::format(
+          "texture binding selector {} has an empty model ID", selector));
+    }
+  }
+  return {};
+}
+
+Json EntryJson(const EsqEntry& entry,
+               const AnimationSetTextureBinding* texture) {
   Json json = Json::object();
   json["selector"] = entry.selector;
-  json["texture_row"] =
+  json["source_texture_row"] =
       entry.texture_row ? Json(*entry.texture_row) : Json(nullptr);
+  json["texture_region"] = texture ? Json{{"model", texture->model_id},
+                                          {"origin_y", texture->origin_y}}
+                                   : Json(nullptr);
   json["bones"] = entry.animation.bones;
   json["bank"] = SeqBankJson(entry.animation.bank);
   return json;
 }
 
 Result<std::optional<std::uint8_t>> TextureRowOf(const JsonMembers& members) {
-  auto value = members.Get("texture_row");
+  auto value = members.Get("source_texture_row");
   if (!value) return std::unexpected(value.error());
   if ((*value)->is_null()) return std::nullopt;
-  auto row = members.Integer("texture_row", 0, kEsqMaxTextureRow);
+  auto row = members.Integer("source_texture_row", 0, kEsqMaxTextureRow);
   if (!row) {
     return std::unexpected(
         std::format("{} must be null or a whole number "
                     "from 0 to {}",
-                    members.Where("texture_row"), kEsqMaxTextureRow));
+                    members.Where("source_texture_row"), kEsqMaxTextureRow));
   }
   return static_cast<std::uint8_t>(*row);
 }
 
+Result<std::optional<AnimationSetTextureBinding>> TextureBindingOf(
+    const JsonMembers& members) {
+  const auto value = members.Get("texture_region");
+  if (!value) return std::unexpected(value.error());
+  if ((*value)->is_null()) return std::nullopt;
+  const JsonMembers binding(**value, members.Where("texture_region"));
+  if (const auto only = binding.Only({"model", "origin_y"}); !only) {
+    return std::unexpected(only.error());
+  }
+  auto model = binding.String("model");
+  if (!model) return std::unexpected(model.error());
+  if (model->empty()) {
+    return std::unexpected(binding.Where("model") + " must not be empty");
+  }
+  const auto origin =
+      binding.Unsigned("origin_y", std::numeric_limits<std::uint32_t>::max());
+  if (!origin) return std::unexpected(origin.error());
+  return AnimationSetTextureBinding{
+      .model_id = std::move(*model),
+      .origin_y = static_cast<std::uint32_t>(*origin)};
+}
+
 Result<EsqEntry> EntryOf(const Json& json, const std::string& where) {
   const JsonMembers members(json, where);
-  if (auto only = members.Only({"selector", "texture_row", "bones", "bank"});
+  if (auto only = members.Only({"selector", "source_texture_row",
+                                "texture_region", "bones", "bank"});
       !only) {
     return std::unexpected(only.error());
   }
@@ -71,14 +120,14 @@ Result<EsqEntry> EntryOf(const Json& json, const std::string& where) {
   return entry;
 }
 
-Result<EsqFile> EntriesOf(const JsonMembers& members) {
+Result<void> EntriesOf(const JsonMembers& members,
+                       AnimationSetDocument& document) {
   auto list = members.Get("entries");
   if (!list) return std::unexpected(list.error());
   const std::string where = members.Where("entries");
   if (!(*list)->is_array()) {
     return std::unexpected(std::format("{} must be an array", where));
   }
-  EsqFile file;
   std::map<std::uint16_t, std::size_t> selectors;
   for (std::size_t index = 0; index < (*list)->size(); ++index) {
     const std::string at = std::format("{}[{}]", where, index);
@@ -90,17 +139,77 @@ Result<EsqFile> EntriesOf(const JsonMembers& members) {
           "{}.selector {} repeats {}[{}]'s, so the game would never use it", at,
           entry->selector, where, earlier->second));
     }
-    file.entries.push_back(std::move(*entry));
+    auto texture = TextureBindingOf(JsonMembers((**list)[index], at));
+    if (!texture) return std::unexpected(texture.error());
+    if (*texture) {
+      document.texture_bindings.emplace(entry->selector, std::move(**texture));
+    }
+    document.file.entries.push_back(std::move(*entry));
   }
-  return file;
+  return {};
 }
 
 }  // namespace
 
+std::expected<std::shared_ptr<const AnimationSetTextures>, std::string>
+ResolveAnimationSetTextures(
+    std::shared_ptr<const AnimationSetDocument> animation_set,
+    std::shared_ptr<const ActorTextureDefinition> texture) {
+  if (!animation_set || !texture) {
+    return std::unexpected("shared texture binding needs both definitions");
+  }
+  if (auto valid = ValidateTextureBindings(*animation_set); !valid) {
+    return std::unexpected(valid.error());
+  }
+  auto resolved = std::make_shared<AnimationSetTextures>();
+  resolved->animation_set = std::move(animation_set);
+  resolved->texture = std::move(texture);
+  for (const auto& [selector, binding] :
+       resolved->animation_set->texture_bindings) {
+    const ActorTextureRegionDefinition* found = nullptr;
+    for (const auto& region : resolved->texture->regions) {
+      if (!region.model || region.model->id != binding.model_id) continue;
+      if (found != nullptr) {
+        return std::unexpected("ambiguous shared texture region " +
+                               binding.model_id);
+      }
+      found = &region;
+    }
+    if (found == nullptr || !found->image) {
+      return std::unexpected("missing shared texture region " +
+                             binding.model_id);
+    }
+    const auto& image = found->image->image;
+    if (!IsIndexed(image.depth)) {
+      return std::unexpected(binding.model_id +
+                             ": shared texture region must be indexed");
+    }
+    if (auto valid = ValidateImage(image); !valid) {
+      return std::unexpected(binding.model_id + ": " + valid.error());
+    }
+    if (binding.origin_y >= image.height) {
+      return std::unexpected(binding.model_id +
+                             ": shared texture origin_y is outside its image");
+    }
+    resolved->bindings.emplace(
+        selector,
+        AnimationSetTextureSource{.image = std::shared_ptr<const ImageDocument>(
+                                      resolved->texture, found->image.get()),
+                                  .origin_y = binding.origin_y});
+  }
+  return resolved;
+}
+
 JsonDocument AnimationSetJson(const AnimationSetDocument& document) {
+  if (auto valid = ValidateTextureBindings(document); !valid) {
+    throw std::invalid_argument(valid.error());
+  }
   Json entries = Json::array();
   for (const EsqEntry& entry : document.file.entries) {
-    entries.push_back(EntryJson(entry));
+    const auto texture = document.texture_bindings.find(entry.selector);
+    entries.push_back(EntryJson(
+        entry, texture == document.texture_bindings.end() ? nullptr
+                                                          : &texture->second));
   }
   Json json = Json::object();
   json["schema"] = kAnimationSetSchema;
@@ -125,14 +234,17 @@ std::expected<AnimationSetDocument, std::string> AnimationSetOf(
   AnimationSetDocument document;
   document.source = std::move(source->source);
   document.source_sha256 = std::move(source->source_sha256);
-  auto file = EntriesOf(members);
-  if (!file) return std::unexpected(file.error());
-  document.file = std::move(*file);
+  if (auto entries = EntriesOf(members, document); !entries) {
+    return std::unexpected(entries.error());
+  }
   return document;
 }
 
 std::expected<void, std::string> ValidateAnimationSetDefinition(
     const AnimationSetDocument& document) {
+  if (auto valid = ValidateTextureBindings(document); !valid) {
+    return valid;
+  }
   std::map<std::uint16_t, std::size_t> selectors;
   for (std::size_t index = 0; index < document.file.entries.size(); ++index) {
     const auto& entry = document.file.entries[index];

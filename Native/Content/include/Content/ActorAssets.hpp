@@ -100,6 +100,8 @@ struct ShpLayout;
 struct SeqFile;
 struct SeqBank;
 struct AnimationSetDocument;
+struct AnimationSetTextures;
+struct AnimationSetTextureSource;
 enum class ActorSequenceKind : std::uint8_t;
 using ActorModelResourceRef = std::shared_ptr<const ActorModelResource>;
 using WeaponModelResourceRef = std::shared_ptr<const WeaponModelResource>;
@@ -127,6 +129,7 @@ struct ActorAssetRequest {
   ActorSequenceResourceRef shared_sequence{};
   std::shared_ptr<const SeqFile> native_sequence{};
   std::shared_ptr<const AnimationSetDocument> native_animation_set{};
+  std::shared_ptr<const AnimationSetTextures> native_shared_textures{};
   // The four placement bytes (tile X, surface, tile Z, facing).
   std::uint32_t placement = 0;
   std::uint8_t sub_kind = 0;
@@ -389,6 +392,9 @@ struct ActorAssetRecord {
   std::array<AssetAddress, kActorSequenceRefs> shared_sequences{};
   std::array<std::shared_ptr<const SeqBank>, kActorSequenceRefs>
       native_shared_sequences{};
+  std::array<std::shared_ptr<const AnimationSetTextureSource>,
+             kActorSequenceRefs>
+      native_shared_textures{};
   std::array<ActorTextureScrollBounds, kActorTextureScrolls>
       texture_scroll_bounds{};
   std::uint16_t occupancy_radius = 0;
@@ -432,6 +438,7 @@ struct ActorAssetSummary {
 // by -1.
 struct SharedSequenceBank {
   std::shared_ptr<const AnimationSetDocument> native_definition{};
+  std::shared_ptr<const AnimationSetTextures> native_textures{};
   AssetAddress data = AssetAddress::kNone;
   std::array<std::int16_t, kSharedSequenceEntries> animation_ids{};
   std::array<std::int16_t, kSharedSequenceEntries> entry_params{};
@@ -618,6 +625,12 @@ class ActorAssetHost {
     Refuse("native actor layout is unsupported", target);
     return false;
   }
+  // Palette and record metadata are ready; reset callbacks may queue pixels.
+  virtual bool BindNativeActorTexture(
+      int target, std::shared_ptr<const ShpModelDocument> /*texture*/) {
+    Refuse("native actor texture binding is unsupported", target);
+    return false;
+  }
   virtual bool CanReloadNativeActorTexture(int target,
                                            const ShpModelDocument& texture) {
     static_cast<void>(texture);
@@ -798,6 +811,8 @@ std::optional<DiscFileExtent> ResolveMaterialSequenceSource(
 [[nodiscard]]
 std::optional<DiscFileExtent> ResolveSharedAnimationSetSource(
     ActorAssetHost& host, ActorAssetRequest& request);
+[[nodiscard]] std::optional<DiscFileExtent> ResolveSharedTextureSource(
+    ActorAssetHost& host, const ActorAssetRequest& request);
 int FindSharedActorSequence(const ActorAssetHost& host,
                             ActorAssetRequest& request);
 int UpdateActorSequenceLoad(ActorAssetHost& host, ActorAssetLoadState& state,

@@ -30,6 +30,7 @@
 #include "Content/ShpFile.hpp"
 #include "Extract/AnimationAuthoring.hpp"
 #include "Extract/ImageConversion.hpp"
+#include "Extract/ShpModelConversion.hpp"
 
 namespace VS::Extract {
 using Content::AnimationSetDocument;
@@ -273,9 +274,18 @@ Result<AnimationSetDocument> DocumentOf(
   if (!file) {
     return std::unexpected(std::format("{}: {}", set.path, file.error()));
   }
-  return AnimationSetDocument{.source = set.path,
-                              .source_sha256 = HashOf(set),
-                              .file = std::move(*file)};
+  AnimationSetDocument document{.source = set.path,
+                                .source_sha256 = HashOf(set),
+                                .file = std::move(*file)};
+  for (const auto& entry : document.file.entries) {
+    if (!entry.texture_row) continue;
+    auto model = ShpModelIdForDiscPath(ShpLenderPath(SelectorOf(entry)));
+    if (!model) return std::unexpected(model.error());
+    document.texture_bindings.emplace(
+        entry.selector,
+        Content::AnimationSetTextureBinding{.model_id = std::move(*model)});
+  }
+  return document;
 }
 
 Result<EsqConversion> PlanConversion(const SourceFile& set,
