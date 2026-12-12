@@ -69,6 +69,17 @@ int LoadCatalogBackedGlobals(const DataStore& store);
 
 bool CopyModuleDataEntry(const ModuleDataEntry& entry,
                          std::span<const unsigned char> image);
+
+// Reading a module file again on the PS1 wrote its bytes back over every
+// global in the module's image. LoadModuleData captures the bytes of every
+// data symbol's native global once it has filled them, and
+// RestoreModuleImageState writes them back over `module`'s globals that have
+// changed since. A symbol's global must be trivially copyable unless it is in
+// `typed_state`, which the caller resets by type. Returns how many globals
+// were written; none until a capture.
+std::size_t CaptureModuleImageState();
+std::size_t RestoreModuleImageState(std::string_view module,
+                                    std::span<const void* const> typed_state);
 void* ResolveModuleAddress(std::span<const ModuleSymbol> symbols,
                            std::string_view module, unsigned address);
 bool RelocateModulePointerTable(const ModulePointerTable& table,

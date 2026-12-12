@@ -29,6 +29,9 @@ namespace Content = VS::Content;
 
 constexpr std::string_view kResidentModule = "SLUS_010.40";
 
+// Every data symbol's native bytes at the last capture, by symbol index.
+std::vector<std::vector<u8>> capturedImageState;
+
 // Module files read once per start-up.
 class Modules {
  public:
@@ -309,6 +312,44 @@ bool CopyModuleDataEntry(const ModuleDataEntry& entry,
   return true;
 }
 
+std::size_t CaptureModuleImageState() {
+  const std::span<const ModuleSymbol> symbols = ModuleSymbols();
+  capturedImageState.assign(symbols.size(), {});
+  std::size_t bytes = 0;
+  for (std::size_t index = 0; index < symbols.size(); ++index) {
+    const ModuleSymbol& symbol = symbols[index];
+    if (symbol.size == 0 || symbol.target == nullptr) continue;
+    const std::span<const u8> global(static_cast<const u8*>(symbol.target),
+                                     symbol.nativeSize);
+    capturedImageState[index].assign(global.begin(), global.end());
+    bytes += global.size();
+  }
+  return bytes;
+}
+
+std::size_t RestoreModuleImageState(std::string_view module,
+                                    std::span<const void* const> typed_state) {
+  const std::span<const ModuleSymbol> symbols = ModuleSymbols();
+  if (capturedImageState.size() != symbols.size()) return 0;
+  std::size_t restored = 0;
+  for (std::size_t index = 0; index < symbols.size(); ++index) {
+    const ModuleSymbol& symbol = symbols[index];
+    const std::vector<u8>& bytes = capturedImageState[index];
+    if (bytes.empty() || symbol.module == nullptr || symbol.module != module ||
+        std::ranges::find(typed_state, symbol.target) != typed_state.end()) {
+      continue;
+    }
+    const std::span<u8> global(static_cast<u8*>(symbol.target), bytes.size());
+    // Unchanged globals, constant data among them, are left untouched.
+    if (std::ranges::equal(bytes, global)) continue;
+    std::ranges::copy(bytes, global.begin());
+    VS::Core::LogTrace("content", "module image {}: restored 0x{:08X}", module,
+                       symbol.address);
+    ++restored;
+  }
+  return restored;
+}
+
 void* ResolveModuleAddress(std::span<const ModuleSymbol> symbols,
                            std::string_view module, unsigned address) {
   return SymbolMap(symbols).Resolve(module, address);
@@ -332,12 +373,13 @@ int VS::Content::LoadModuleData(void) {
   Modules modules(*store);
   const int data_failed = LoadData(modules) + LoadCatalogBackedGlobals(*store);
   const int pointers_failed = RelocatePointers(modules);
+  const std::size_t captured = VS::Content::CaptureModuleImageState();
   VS::Core::LogInfo(
       "content",
       "module data: {} globals, {} pointer tables ({} symbols) from {} "
-      "modules; {} failed",
+      "modules; {} failed; {} image state bytes captured",
       VS::Content::kModuleDataCount, VS::Content::kModulePointerCount,
       VS::Content::kModuleSymbolCount, modules.Count(),
-      data_failed + pointers_failed);
+      data_failed + pointers_failed, captured);
   return data_failed + pointers_failed;
 }

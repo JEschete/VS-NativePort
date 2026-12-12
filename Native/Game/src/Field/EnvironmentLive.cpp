@@ -1,6 +1,7 @@
 // Hand-maintained (tools/port/owned.csv).
 #include "Field/EnvironmentLive.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -121,6 +122,12 @@ void StoreLiveRoomWeatherState(const RoomWeatherState& state) {
   roomWeatherKind = static_cast<char>(state.kind);
   isWeatherVariationEnabled = static_cast<char>(state.variation_enabled);
   weatherParticles = ParticlesOf(state.particles);
+}
+
+void ResetLiveRoomWeatherImage() {
+  std::ranges::fill(weatherParameters, std::int16_t{0});
+  StoreLiveRoomWeatherState({});
+  screenWeatherFade = 0;
 }
 
 template <typename Call>

@@ -20,6 +20,10 @@ namespace VS::Field {
 // original's D_800F1D98[6]: the store writes the intensity scale to both.
 [[nodiscard]] RoomWeatherState LoadLiveRoomWeatherState();
 void StoreLiveRoomWeatherState(const RoomWeatherState& state);
+// BATTLE.PRG's reload overwrites the weather globals (D_800F1D98..D_800F1DD4)
+// with its zero file bytes. The particle buffer is dropped, not freed: the
+// gameplay overlay's heap reset that follows reclaims it (#615).
+void ResetLiveRoomWeatherImage();
 
 class LiveWeatherHost final : public WeatherHost {
  public:

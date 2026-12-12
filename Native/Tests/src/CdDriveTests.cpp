@@ -25,6 +25,12 @@
 #include "Content/OverlayWorkspaceLive.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Effects/EffectResourcesLive.hpp"
+#include "Event/ScriptActors.hpp"
+#include "Event/ScriptEffectCommandsLive.hpp"
+#include "Field/DoorMatchList.hpp"
+#include "Field/EnvironmentLive.hpp"
+#include "Field/EnvironmentLiveState.hpp"
+#include "Field/Gimmicks.hpp"
 #include "Platform/GameFiber.hpp"
 #include "State/PlayTime.hpp"
 
@@ -1247,6 +1253,50 @@ Content::DiscQueueSlot* CurrentEffectImage() {
   REQUIRE(found != Content::discRequestSlots.end());
   return &*found;
 }
+
+// Dirties every BATTLE.PRG-image weather owner the reload restores (#615).
+void DirtyBattleProgramWeather(VS::Field::WeatherParticleRecord& particles) {
+  VS::Event::StoreLiveWeatherTween({.elapsed = 3,
+                                    .duration = 40,
+                                    .wind_direction = 111,
+                                    .wind_strength = -111,
+                                    .intensity = 15,
+                                    .start_intensity = 4,
+                                    .delta_intensity = 11});
+  VS::Event::SetLiveSplashTween(
+      5, {.easing_mode = 1, .elapsed = 2, .duration = 9, .start_x = 7});
+  std::ranges::fill(VS::Field::weatherParameters, std::int16_t{-20});
+  VS::Field::StoreLiveRoomWeatherState({.wind_strength = 111,
+                                        .intensity_scale = 8,
+                                        .ambient_sound_id = -2,
+                                        .particle_count = 120,
+                                        .particle_capacity = 128,
+                                        .intensity = 15,
+                                        .kind = 1,
+                                        .variation_enabled = 1});
+  VS::Field::weatherParticles = &particles;
+  VS::Field::screenWeatherFade = 0x40;
+}
+
+void CheckEventWeatherTweensRestored() {
+  const VS::Event::WeatherTween tween = VS::Event::LiveWeatherTween();
+  CHECK(tween.duration == 0);
+  CHECK(tween.wind_direction == 0);
+  CHECK(tween.wind_strength == 0);
+  CHECK(tween.intensity == 0);
+  CHECK(tween.start_intensity == 0);
+  CHECK(tween.delta_intensity == 0);
+  CHECK(VS::Event::LiveSplashTween(5).duration == 0);
+  CHECK(VS::Event::LiveSplashTween(5).start_x == 0);
+}
+
+void CheckRoomWeatherRestored() {
+  CHECK(std::ranges::all_of(VS::Field::weatherParameters,
+                            [](std::int16_t word) { return word == 0; }));
+  CHECK(VS::Field::LoadLiveRoomWeatherState() == VS::Field::RoomWeatherState{});
+  CHECK(VS::Field::weatherParticles == nullptr);
+  CHECK(VS::Field::screenWeatherFade == 0);
+}
 }  // namespace
 
 TEST_CASE("Live effect image cleanup preserves a reused request",
@@ -1399,6 +1449,55 @@ TEST_CASE("Live module writes preserve the completed effect image",
       bytes, [](std::byte value) { return value == std::byte{0x53}; }));
   CompleteModuleImage(*module);
   CHECK_FALSE(fiber.Resume());
+}
+
+TEST_CASE("Live BATTLE.PRG reload restores its zero weather state",
+          "[session][module-images][battle-image]") {
+  const LiveDiscQueueFixture fixture;
+  VS::Field::WeatherParticleRecord particles{};
+  DirtyBattleProgramWeather(particles);
+  VS::Platform::GameFiber fiber(VS::Boot::LoadBattleOverlaysLive);
+  auto* battle = BeginModuleImage(fiber, false);
+  // The original's state changes only when the read lands.
+  CHECK(VS::Event::LiveWeatherTween().intensity == 15);
+  CHECK(VS::Field::weatherParticles == &particles);
+  CompleteModuleImage(*battle);
+  REQUIRE(fiber.Resume());
+  auto* initialization =
+      CurrentModuleImage(Content::disc::Locate("BATTLE/INITBTL.PRG"));
+  CheckEventWeatherTweensRestored();
+  CheckRoomWeatherRestored();
+  CompleteModuleImage(*initialization);
+  CHECK_FALSE(fiber.Resume());
+  CHECK(fiber.Finished());
+}
+
+TEST_CASE("Live BATTLE.PRG load restores the captured image state",
+          "[session][module-images][battle-image]") {
+  const LiveDiscQueueFixture fixture;
+  VS::Field::roomAnimationTicks = 0;
+  std::ranges::fill(VS::Event::scriptControlledActors, char{0});
+  VS::Field::matchingDoorRecords.doors.clear();
+  REQUIRE(Content::CaptureModuleImageState() > 0);
+  // State a previous session left: the weather drift clock, script-held
+  // actors and a door match.
+  VS::Field::roomAnimationTicks = 0x53E;
+  VS::Event::scriptControlledActors[2] = 1;
+  VS::Field::matchingDoorRecords.doors.emplace_back();
+  VS::Platform::GameFiber fiber(VS::Boot::LoadBattleOverlaysLive);
+  auto* battle = BeginModuleImage(fiber, false);
+  CHECK(VS::Field::roomAnimationTicks == 0x53E);
+  CompleteModuleImage(*battle);
+  REQUIRE(fiber.Resume());
+  auto* initialization =
+      CurrentModuleImage(Content::disc::Locate("BATTLE/INITBTL.PRG"));
+  CHECK(VS::Field::roomAnimationTicks == 0);
+  CHECK(std::ranges::all_of(VS::Event::scriptControlledActors,
+                            [](char held) { return held == 0; }));
+  CHECK(VS::Field::matchingDoorRecords.doors.empty());
+  CompleteModuleImage(*initialization);
+  CHECK_FALSE(fiber.Resume());
+  CHECK(fiber.Finished());
 }
 
 TEST_CASE("Live module image cancellation retires queued and active writes",

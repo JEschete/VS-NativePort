@@ -188,6 +188,9 @@ class RecordingLifecycleHost final : public VS::Boot::OverlayLoadHost,
   void Load(VS::Boot::OverlayProgram program) override {
     calls.emplace_back(std::string("load-") + ProgramName(program));
   }
+  void RestoreBattleProgramState() override {
+    calls.emplace_back("restore-battle");
+  }
   void ResetNativeSession() override { calls.emplace_back("reset-session"); }
   void HideDisplay() override { calls.emplace_back("hide"); }
   void StopControllerMotors() override { calls.emplace_back("stop-motors"); }
@@ -563,8 +566,8 @@ TEST_CASE("the title takes the clear-save offer once", "[session]") {
 TEST_CASE("overlay loading uses typed programs in startup order", "[session]") {
   RecordingLifecycleHost host;
   VS::Boot::LoadBattleOverlays(host);
-  CHECK(host.calls ==
-        std::vector<std::string>{"load-battle", "load-battle-init"});
+  CHECK(host.calls == std::vector<std::string>{"load-battle", "restore-battle",
+                                               "load-battle-init"});
 }
 
 TEST_CASE("title reset preserves teardown order", "[session]") {
@@ -580,11 +583,12 @@ TEST_CASE("battle entry loads overlays before requesting the game loop",
           "[session]") {
   RecordingLifecycleHost host;
   VS::Boot::EnterBattle(host, host);
-  CHECK(host.calls == std::vector<std::string>{
-                          "hide", "stop-motors", "refresh-input", "stop-music",
-                          "stop-scene-sfx", "invalidate-music",
-                          "clear-music-banks", "loading", "load-battle",
-                          "load-battle-init", "entry-1", "jump-game"});
+  CHECK(host.calls ==
+        std::vector<std::string>{"hide", "stop-motors", "refresh-input",
+                                 "stop-music", "stop-scene-sfx",
+                                 "invalidate-music", "clear-music-banks",
+                                 "loading", "load-battle", "restore-battle",
+                                 "load-battle-init", "entry-1", "jump-game"});
 }
 
 TEST_CASE("ending leaves the game loop and returns to title after staff roll",

@@ -144,6 +144,7 @@ void WaitForOverlayReady() { DelayAfterOverlayLoad(); }
 
 void LoadBattleOverlays(OverlayLoadHost& host) {
   host.Load(OverlayProgram::kBattle);
+  host.RestoreBattleProgramState();
   host.Load(OverlayProgram::kBattleInitialization);
   DelayAfterOverlayLoad();
 }

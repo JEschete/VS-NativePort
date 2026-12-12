@@ -169,6 +169,9 @@ class OverlayLoadHost {
   virtual ~OverlayLoadHost() = default;
   // Loads one module image and releases its read and bytes before returning.
   virtual void Load(OverlayProgram program) = 0;
+  // The original's BATTLE.PRG read wrote its file bytes over the module's
+  // state; this returns the native owners of that state to them (#615).
+  virtual void RestoreBattleProgramState() = 0;
 };
 
 // SLUS_010.40 _loadBattlePrg (main.c:8002).

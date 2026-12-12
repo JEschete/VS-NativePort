@@ -379,6 +379,11 @@ void StoreLiveWeatherTween(const WeatherTween& tween) {
   weatherTween.delta_intensity = tween.delta_intensity;
 }
 
+void ResetLiveEventImageTweens() {
+  weatherTween = {};
+  for (SplashTweenRecord& record : splashTweens) record = {};
+}
+
 }  // namespace VS::Event
 
 // decomp: vs_battle_script_A0 (src/BATTLE/BATTLE.PRG/4DEA8.c:3102; was

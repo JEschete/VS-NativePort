@@ -3,6 +3,8 @@
 #include "Boot/SessionLive.hpp"
 
 #include <algorithm>
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -27,7 +29,9 @@
 #include "Content/DiscLayout.hpp"
 #include "Content/DiscQueue.hpp"
 #include "Content/DiscReaderLive.hpp"
+#include "Content/ModuleData.hpp"
 #include "Core/Diagnostics.hpp"
+#include "Core/Log.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Core/RandomLive.hpp"
 #include "Effects/EffectRuntimeLive.hpp"
@@ -35,9 +39,12 @@
 #include "Ending/EndingLive.hpp"
 #include "Event/EventCameraLensLive.hpp"
 #include "Event/ScriptDialogCommandsLive.hpp"
+#include "Event/ScriptEffectCommandsLive.hpp"
 #include "Event/ScriptVmLive.hpp"
 #include "Event/ScriptVmLiveState.hpp"
 #include "Field/BackgroundLive.hpp"
+#include "Field/DoorMatchList.hpp"
+#include "Field/EnvironmentLive.hpp"
 #include "Field/GimmickResourcesLive.hpp"
 #include "Input/ControllerLive.hpp"
 #include "Input/ControllerLiveState.hpp"
@@ -200,6 +207,20 @@ class LiveLifecycleHost final : public OverlayLoadHost,
       }
       VS::State::UpdateLivePlayTimeAndLoading();
     }
+  }
+
+  void RestoreBattleProgramState() override {
+    // The door list owns its records; it is emptied by type.
+    static constexpr std::array<const void*, 1> kTypedState{
+        &Field::matchingDoorRecords};
+    const std::size_t restored =
+        Content::RestoreModuleImageState("BATTLE/BATTLE.PRG", kTypedState);
+    Field::matchingDoorRecords.doors.clear();
+    // Image state the symbol map does not hold.
+    Event::ResetLiveEventImageTweens();
+    Field::ResetLiveRoomWeatherImage();
+    Core::LogDebug("boot", "BATTLE.PRG load restored {} image globals",
+                   restored);
   }
 
   void ResetNativeSession() override { ResetLiveSessionState(); }

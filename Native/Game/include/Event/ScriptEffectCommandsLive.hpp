@@ -25,4 +25,7 @@ void SetLiveSplashTween(int layer, const SplashTween& tween);
 // store leaves the record's two reserved bytes alone.
 [[nodiscard]] WeatherTween LiveWeatherTween();
 void StoreLiveWeatherTween(const WeatherTween& tween);
+// BATTLE.PRG's reload overwrites the splash and weather tween records
+// (D_800F4B30..D_800F4B9E) with its zero file bytes (#615).
+void ResetLiveEventImageTweens();
 }  // namespace VS::Event
