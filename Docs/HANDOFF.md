@@ -3,23 +3,26 @@
 ## Current revision and work
 
 Branch: `main`. This checkpoint is based on
-`5a1a4144c67c346d8135716fe2d859aba25298d1`, the shared skeleton-contract
-milestone. Fixing revisions, commands and exact-revision
-CI belong on [#206](https://github.com/JEschete/VS-NativePort/issues/206) and
+`faf4030221ef825c74d178c963caf147ef8a06d4`, including the shared skeleton
+contracts and their CI-control corrections. Fixing revisions, commands and
+exact-revision CI belong on [#206](https://github.com/JEschete/VS-NativePort/issues/206) and
 [#207](https://github.com/JEschete/VS-NativePort/issues/207), not in this document.
 
-The current batch establishes explicit shared-set joint-parent compatibility.
 Animation-set schema/converter 6 requires one normalized parent hierarchy per
-entry. Current and later actors must match it through their owned native model;
-equal bone counts alone no longer authorize playback. Root-parent source bytes
-remain offline provenance. Bone lengths may differ. This is not semantic joint
-identity or retargeting.
+entry. Current and later actors match it through their owned native model;
+equal bone counts alone do not authorize playback. Root-parent source bytes
+remain offline provenance; bone lengths may differ. This is structural
+compatibility, not semantic joint identity or retargeting.
 
-The source-verified version-5 upgrade caches original inputs, checks recorded
-dependencies and refuses unresolved or incompatible bindings. It preserves
-authored values and labels, validates interrupted current files, and publishes
-the manifest last. Local `Native\data` now uses version 6; copied roots may
-still need `VS.Extract authoring`.
+The source-verified version-5 upgrade preserves authored values, checks
+dependencies and unresolved bindings, validates interrupted current files and
+publishes the manifest last. Local `Native\data` uses version 6; older copied
+roots may still need `VS.Extract authoring`.
+
+A native slot-to-clip edit now has
+[production timing and separate-entry actor isolation evidence](https://github.com/JEschete/VS-NativePort/issues/206#issuecomment-7649524580),
+without legacy repacking or changes to the original data. This does not yet
+complete the same-entry/shared-clip-bank production cohort gate.
 
 The owner requires completing #206 rather than stopping at checkpoints.
 Define and finish prerequisites, then return to #206. Assemble coherent changes
@@ -50,11 +53,12 @@ Contracts: [shared animation sets](pipeline/SHARED_ANIMATION_SETS.md),
 
 ## Next step
 
-Complete semantic set/actor/skeleton/clip identities and retire the original
-table/selector identity adapters. Preserve proven distinctions and do not invent
-anatomical or clip meanings. Continue native binding/frame edits, seeded cold
-reads and NativePort/Workshop/standard-tool interoperability. Keep compound
-acceptance open until its behavior, authoring and lifecycle gates are complete.
+Locate an original production scene with simultaneous actors sharing one entry
+bank, retaining its real room/event context. Then complete semantic
+set/actor/skeleton/clip identities and retire original-table identity adapters.
+Preserve proven distinctions and do not invent anatomical or clip meanings.
+Seeded cold reads and NativePort/Workshop/standard-tool interoperability remain
+required. Keep compound acceptance open until every constituent gate is met.
 
 ## Open limits
 
