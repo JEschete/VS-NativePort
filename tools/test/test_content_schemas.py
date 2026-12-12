@@ -205,7 +205,9 @@ class AnimationSetSchemaTests(SchemaChecks, unittest.TestCase):
 
     def edits(self) -> dict:
         return {
-            "a newer version": lambda d: d.update(schema_version=6),
+            "a newer version": lambda d: d.update(
+                schema_version=d["schema_version"] + 1
+            ),
             "an older version": lambda d: d.update(schema_version=2),
             "an uppercase hash": lambda d: d.update(
                 source_sha256=d["source_sha256"].upper()
@@ -215,6 +217,16 @@ class AnimationSetSchemaTests(SchemaChecks, unittest.TestCase):
                 source_texture_row=255
             ),
             "too many bones": lambda d: d["entries"][0].update(bones=42),
+            "a missing skeleton": lambda d: d["entries"][0].pop("skeleton"),
+            "a missing parent list": lambda d: d["entries"][0]["skeleton"].pop(
+                "parent_joints"
+            ),
+            "a parent for the root": lambda d: d["entries"][0]["skeleton"].update(
+                parent_joints=[0, 0]
+            ),
+            "a negative parent": lambda d: d["entries"][0]["skeleton"].update(
+                parent_joints=[None, -1]
+            ),
             "an unknown entry member": lambda d: d["entries"][0].update(extra=1),
             "a missing texture row": lambda d: d["entries"][0].pop(
                 "source_texture_row"

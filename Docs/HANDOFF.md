@@ -3,8 +3,8 @@
 ## Current revision and work
 
 Branch: `main`. This checkpoint is based on
-`20a249a40df23b1169db888cb96f41f577e4a934`, the production character-inspection
-and exact-texture-export milestone. Fixing revisions, commands and exact-revision
+`5a1a4144c67c346d8135716fe2d859aba25298d1`, the shared skeleton-contract
+milestone. Fixing revisions, commands and exact-revision
 CI belong on [#206](https://github.com/JEschete/VS-NativePort/issues/206) and
 [#207](https://github.com/JEschete/VS-NativePort/issues/207), not in this document.
 
