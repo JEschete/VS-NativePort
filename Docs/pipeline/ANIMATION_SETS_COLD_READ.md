@@ -85,5 +85,5 @@ change that moves the sampled records fails it, and the records are read again.
   playback cannot reach them.
 - Four of the ten records are in `untitled-*` sets, which no named room loads. Models `model.obj.82` and `model.obj.7c`
   carry only their file labels ("Actor model OBJ/82.SHP"). The readings identify them by what they play, not by name.
-- No controller run has used these cold-read edits. The production native-edit demonstration on #206 played an
-  edited set in game.
+- No controller run has used these cold-read edits; the production native-edit demonstration on #206 played an edited
+  set in game. The owner covers runtime behaviour by playtesting.

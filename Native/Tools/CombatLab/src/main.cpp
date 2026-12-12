@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdio>
 #include <expected>
 #include <filesystem>
 #include <format>
@@ -88,6 +89,10 @@ struct Options {
   std::optional<int> inspect_actor;
   std::size_t inspect_palette = 0;
   fs::path character_export;
+  fs::path preview_export;
+  fs::path preview_check;
+  std::string preview_model;
+  std::string preview_animation;
 };
 
 struct PhaseTiming {
@@ -154,6 +159,19 @@ bool ParseCharacterOption(Options& options, std::string_view argument,
     }
     options.character_export =
         fs::path(std::u8string(value.begin(), value.end()));
+  } else if (argument == "--export-animation-preview" ||
+             argument == "--check-animation-preview") {
+    if (value.empty() || value.starts_with("--")) {
+      throw std::runtime_error(
+          std::format("{} requires a .glb file", argument));
+    }
+    (argument == "--export-animation-preview" ? options.preview_export
+                                              : options.preview_check) =
+        fs::path(std::u8string(value.begin(), value.end()));
+  } else if (argument == "--preview-model") {
+    options.preview_model = value;
+  } else if (argument == "--preview-animation") {
+    options.preview_animation = value;
   } else {
     return false;
   }
@@ -226,6 +244,17 @@ void ParseValue(Options& options, std::string_view argument,
 }
 
 void ValidateOptions(Options& options) {
+  const bool preview =
+      !options.preview_export.empty() || !options.preview_check.empty();
+  if (preview != (!options.preview_model.empty() &&
+                  !options.preview_animation.empty()) ||
+      (preview && (!options.sequence.empty() || !options.scenario.empty() ||
+                   options.catalog_only || options.door_transitions))) {
+    throw std::runtime_error(
+        "--export-animation-preview and --check-animation-preview need "
+        "--preview-model and --preview-animation and no scenario, sequence, "
+        "catalog or door run");
+  }
   if (!options.character_export.empty() &&
       (!options.inspect_actor || options.frames == 0 ||
        !options.sequence.empty())) {
@@ -576,6 +605,26 @@ int RunCatalogOnly(const Options& options, Trace& trace) {
   }
   if (options.scene_catalog) WriteSceneInventory(options, trace, catalog);
   return trace.Failed() ? 1 : 0;
+}
+
+// Prints the export's fidelity or the check's report to standard output; a
+// failed check exits 1.
+int RunAnimationPreview(const Options& options) {
+  if (!options.preview_export.empty()) {
+    const auto fidelity =
+        ExportAnimationPreview(options.preview_model, options.preview_animation,
+                               options.preview_export);
+    if (!fidelity) throw std::runtime_error(fidelity.error());
+    std::fwrite(fidelity->data(), 1, fidelity->size(), stdout);
+    std::fputc('\n', stdout);
+  }
+  if (options.preview_check.empty()) return 0;
+  const auto check = CheckAnimationPreviewFile(
+      options.preview_model, options.preview_animation, options.preview_check);
+  if (!check) throw std::runtime_error(check.error());
+  std::fwrite(check->first.data(), 1, check->first.size(), stdout);
+  std::fputc('\n', stdout);
+  return check->second ? 0 : 1;
 }
 
 void ValidateScripts(const std::vector<EncounterScript>& scripts,
@@ -1386,6 +1435,9 @@ int Run(int argc, char** argv) {
     trace.Event("startup.stage", {{"stage", "data.begin"}});
     LoadData(options);
     trace.Event("startup.stage", {{"stage", "data.end"}});
+    if (!options.preview_export.empty() || !options.preview_check.empty()) {
+      return RunAnimationPreview(options);
+    }
     if (options.catalog_only) {
       return RunCatalogOnly(options, trace);
     }
@@ -1462,7 +1514,10 @@ int main(int argc, char** argv) try {
   const bool noninteractive =
       std::any_of(argv + 1, argv + argc, [](std::string_view argument) {
         return argument == "--sequence" || argument == "--scripted" ||
-               argument == "--catalog-only" || argument == "--door-transitions";
+               argument == "--catalog-only" ||
+               argument == "--door-transitions" ||
+               argument == "--export-animation-preview" ||
+               argument == "--check-animation-preview";
       });
   if (!noninteractive) {
     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Combat Lab", error.what(),

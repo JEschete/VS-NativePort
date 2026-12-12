@@ -54,6 +54,9 @@ RGBA PNGs are convenience derivatives: STP material blending is not baked in, an
 palette bindings. Existing destinations are never overwritten. A failed write is reported and has no completed
 `capture.json` marker; partial files are not a completed capture.
 
-This is live-state inspection, not an arbitrary-character/clip authoring player. Native semantic identities and
-shared Workshop/glTF interoperability remain tracked by [#206](https://github.com/JEschete/VS-NativePort/issues/206)
-and [#207](https://github.com/JEschete/VS-NativePort/issues/207).
+This is live-state inspection, not an arbitrary-character/clip authoring player. For any model with one of its
+own SEQ banks or its bound shared set, `--export-animation-preview <glb>` and `--check-animation-preview <glb>`
+(with `--preview-model <id> --preview-animation <id>`) write and check a
+[glTF animation preview](pipeline/ANIMATION_PREVIEWS.md) for standard tools. Native semantic identities remain
+tracked by [#206](https://github.com/JEschete/VS-NativePort/issues/206) and
+[#207](https://github.com/JEschete/VS-NativePort/issues/207).

@@ -4,8 +4,10 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdint>
 #include <format>
 #include <fstream>
+#include <iterator>
 #include <optional>
 #include <string>
 #include <system_error>
@@ -13,8 +15,11 @@
 #include <vector>
 
 #include "CombatLab/Canvas.hpp"
+#include "Content/DataStore.hpp"
 #include "Content/ImageFiles.hpp"
+#include "Content/JsonText.hpp"
 #include "Content/NativeImage.hpp"
+#include "Diagnostics/AnimationPreview.hpp"
 #include "Platform/Paths.hpp"
 #include "nlohmann/json.hpp"
 
@@ -325,6 +330,89 @@ std::expected<void, std::string> ExportCharacterInspection(
   return WriteBytes(
       directory / "capture.json",
       {reinterpret_cast<const unsigned char*>(text.data()), text.size()});
+}
+
+namespace {
+
+std::expected<std::vector<std::uint8_t>, std::string> ReadFileBytes(
+    const std::filesystem::path& path) {
+  std::ifstream input(path, std::ios::binary);
+  if (!input) {
+    return std::unexpected(
+        std::format("cannot read {}", Platform::PathText(path)));
+  }
+  return std::vector<std::uint8_t>(std::istreambuf_iterator<char>(input), {});
+}
+
+std::expected<std::vector<std::uint8_t>, std::string> PreviewBytes(
+    const Game::AnimationPreview& preview) {
+  const Content::DataStore* const store = Content::DataStore::Get();
+  if (store == nullptr) return std::unexpected("no data store is open");
+  return Game::WriteAnimationPreviewGlb(*store, preview);
+}
+
+std::expected<Game::AnimationPreview, std::string> SamplePreview(
+    std::string_view model, std::string_view animation) {
+  const Content::DataStore* const store = Content::DataStore::Get();
+  if (store == nullptr) return std::unexpected("no data store is open");
+  return Game::SampleAnimationPreview(
+      *store,
+      {.model = std::string(model), .animation = std::string(animation)});
+}
+
+}  // namespace
+
+std::expected<std::string, std::string> ExportAnimationPreview(
+    std::string_view model, std::string_view animation,
+    const std::filesystem::path& glb) {
+  const auto preview = SamplePreview(model, animation);
+  if (!preview) return std::unexpected(preview.error());
+  const auto bytes = PreviewBytes(*preview);
+  if (!bytes) return std::unexpected(bytes.error());
+  const auto joints = Game::AnimationPreviewJoints(*bytes);
+  if (!joints) return std::unexpected(joints.error());
+  auto fidelity = Game::AnimationPreviewFidelity(*preview, *bytes);
+  if (!fidelity) return std::unexpected(fidelity.error());
+  Content::JsonDocument unplayable = Content::JsonDocument::array();
+  for (const auto& clip : preview->unplayable) {
+    Content::JsonDocument item = Content::JsonDocument::object();
+    item["clip"] = clip.clip;
+    item["reason"] = clip.reason;
+    unplayable.push_back(std::move(item));
+  }
+  (*fidelity)["clips"] = preview->clips.size();
+  (*fidelity)["unplayable"] = std::move(unplayable);
+  std::error_code error;
+  if (!glb.parent_path().empty()) {
+    std::filesystem::create_directories(glb.parent_path(), error);
+  }
+  if (const auto saved = WriteBytes(glb, *bytes); !saved) {
+    return std::unexpected(saved.error());
+  }
+  const auto text = joints->dump() + "\n";
+  auto sidecar = glb;
+  sidecar += ".joints.json";
+  if (const auto saved = WriteBytes(
+          sidecar,
+          {reinterpret_cast<const unsigned char*>(text.data()), text.size()});
+      !saved) {
+    return std::unexpected(saved.error());
+  }
+  return fidelity->dump(2);
+}
+
+std::expected<std::pair<std::string, bool>, std::string>
+CheckAnimationPreviewFile(std::string_view model, std::string_view animation,
+                          const std::filesystem::path& glb) {
+  const auto candidate = ReadFileBytes(glb);
+  if (!candidate) return std::unexpected(candidate.error());
+  const auto preview = SamplePreview(model, animation);
+  if (!preview) return std::unexpected(preview.error());
+  const auto reference = PreviewBytes(*preview);
+  if (!reference) return std::unexpected(reference.error());
+  const auto check = Game::CheckAnimationPreview(*reference, *candidate);
+  if (!check) return std::unexpected(check.error());
+  return std::pair{check->report.dump(2), check->passed};
 }
 
 }  // namespace VS::combat_lab

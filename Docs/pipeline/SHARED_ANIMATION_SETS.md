@@ -235,7 +235,9 @@ establish earned combat/campaign progression
 The [production inspector and exact texture exports](../CHARACTER_INSPECTION.md)
 use the shared native playback state. The [seeded cold read](ANIMATION_SETS_COLD_READ.md)
 read ten binding and motion records and checked an edit of each through
-production binding and playback. Clip identities stay source positions. Interchange,
-the remaining semantic identities and compatibility retirement remain open in #206.
+production binding and playback. [glTF animation previews](ANIMATION_PREVIEWS.md)
+show a model playing a set's bound entry in standard tools and check edited re-exports.
+Clip identities stay source positions. The remaining semantic identities and
+compatibility retirement remain open in #206.
 Conversion, typed loading or a passing preservation test does not establish those
 gates or retire all identity adapters.

@@ -66,14 +66,15 @@ must still be usable; gameplay policy and file-format limits are different.
 | 5.2 | [TEXT](pipeline/TEXT.md#52-shared-catalog-ownership-and-encyclopedia-text) | Shared catalog ownership and encyclopedia text |
 | 6 | [FORMAT_MAP](pipeline/FORMAT_MAP.md#6-tier-3-disc-assets--modern-formats) | Tier 3: disc assets → modern formats |
 | 6.1 | [FORMAT_MAP](pipeline/FORMAT_MAP.md#61-format-map) | Format map |
-| 6.2 | [CHARACTER_MODELS](pipeline/CHARACTER_MODELS.md#62-character-models-shp--seqesq--etm--gltf-matching-the-sydney-reference) | Character models (SHP + SEQ/ESQ + ETM → glTF), matching the Sydney reference |
+| 6.2 | [CHARACTER_MODELS](pipeline/CHARACTER_MODELS.md#62-character-models-shp--seqesq--etm--gltf-matching-the-sydney-reference) | Character models (SHP + SEQ/ESQ + ETM → glTF) |
 | 6.2.1 | [CHARACTER_MODELS](pipeline/CHARACTER_MODELS.md#621-container-schema-and-optional-extension) | Container, schema and optional extension |
-| 6.2.1, ESQ | [SHARED_ANIMATION_SETS](pipeline/SHARED_ANIMATION_SETS.md), [cold read](pipeline/ANIMATION_SETS_COLD_READ.md) | Shared-set import, typed publication, lifecycle, limits; cold read |
+| 6.2.1, ESQ | [SHARED_ANIMATION_SETS](pipeline/SHARED_ANIMATION_SETS.md), [cold read](pipeline/ANIMATION_SETS_COLD_READ.md) | Shared ESQ sets; cold read |
 | 6.2.2 | [ACTOR_ANIMATION](pipeline/ACTOR_ANIMATION.md#622-event-and-facial-texture-animation-contract) | Event and facial texture animation contract |
 | 6.2.3 | [ACTOR_ANIMATION](pipeline/ACTOR_ANIMATION.md#623-bounded-implementation-packages) | Bounded implementation packages |
 | 6.2.4 | [WEAPONS_AND_ARCHETYPES](pipeline/WEAPONS_AND_ARCHETYPES.md#624-weapon-models-wep--gltf-204) | Weapon models (WEP → glTF, #204) |
 | 6.2.5 | [WEAPONS_AND_ARCHETYPES](pipeline/WEAPONS_AND_ARCHETYPES.md#625-enemy-archetypes-zud--json-200-516) | Enemy archetypes (ZUD → JSON, #200, #516) |
 | 6.2.6 | [SHP_FIELDS](pipeline/SHP_FIELDS.md#626-shp-layout-and-bone-fields-520) | SHP layout and bone fields (#520) |
+| 6.2.7 | [ANIMATION_PREVIEWS](pipeline/ANIMATION_PREVIEWS.md) | glTF animation previews |
 | 6.3 | [ROOMS](pipeline/ROOMS.md#63-rooms-mpd--room-json--gltf-198) | Rooms (MPD → room JSON + glTF, #198) |
 | 6.3.1 | [ROOMS_COLD_READ](pipeline/ROOMS_COLD_READ.md#631-seeded-room-cold-read) | Seeded room cold read (#198) |
 | 6.4 | [IMAGES](pipeline/IMAGES.md#64-textures-and-images-timgimfbtfbcbin-art--png--imagejson) | Textures and images (TIM/GIM/FBT/FBC/BIN art → PNG + `.image.json`) |
