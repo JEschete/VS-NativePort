@@ -1,6 +1,6 @@
 {
   "schema": "vs.animation-set",
-  "schema_version": 5,
+  "schema_version": 6,
   "source": "OBJ/SAMPLE.ESQ",
   "source_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
   "entries": [
@@ -9,6 +9,7 @@
       "source_texture_row": null,
       "texture_region": null,
       "bones": 2,
+      "skeleton": {"parent_joints": [null, 0]},
       "bank": {
         "clips": [
           {
@@ -135,6 +136,7 @@
         "origin_y": 0
       },
       "bones": 2,
+      "skeleton": {"parent_joints": [null, 0]},
       "bank": {
         "clips": [
           {

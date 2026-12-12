@@ -189,6 +189,8 @@ struct ShpTextureSource {
 // The magic and counts at the start of `data`.
 [[nodiscard]] std::expected<ShpModelCounts, std::string> DecodeShpCounts(
     std::span<const std::byte> data);
+[[nodiscard]] std::expected<std::vector<ShpBone>, std::string> DecodeShpBones(
+    std::span<const std::byte> data);
 // The model section `model` (exactly its bytes) that `counts` describe, in the
 // polygon layout `colored`. Error offsets count from the section's start.
 [[nodiscard]] std::expected<ShpModel, std::string> DecodeShpModel(

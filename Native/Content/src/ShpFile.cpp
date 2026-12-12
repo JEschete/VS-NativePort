@@ -816,6 +816,23 @@ std::expected<ShpModelCounts, std::string> DecodeShpCounts(Bytes data) {
                                   ReadLe<std::uint16_t>(data, kStyledCountAt)}};
 }
 
+std::expected<std::vector<ShpBone>, std::string> DecodeShpBones(Bytes data) {
+  const auto counts = DecodeShpCounts(data);
+  if (!counts) return std::unexpected(counts.error());
+  const auto required =
+      kShpModelOffset + kModelHeaderBytes + counts->bones * kBoneBytes;
+  if (data.size() < required) {
+    return Fail(kShpModelOffset, "the skeleton extends beyond the file");
+  }
+  if (std::cmp_less(ReadLe<std::int32_t>(data, kModelSizeAt),
+                    required - kShpModelOffset)) {
+    return Fail(kModelSizeAt, "the skeleton extends beyond the model section");
+  }
+  ShpModel model;
+  DecodeBones(data.subspan(kShpModelOffset), counts->bones, model);
+  return std::move(model.bones);
+}
+
 std::expected<ShpModel, std::string> DecodeShpModel(
     Bytes model, const ShpModelCounts& counts, bool colored) {
   ShpModel decoded;

@@ -10,10 +10,12 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "Content/ActorAnimation.hpp"
 #include "Content/ConvertedModels.hpp"
@@ -44,8 +46,86 @@ Result<void> ValidateTextureBindings(const AnimationSetDocument& document) {
   return {};
 }
 
-Json EntryJson(const EsqEntry& entry,
-               const AnimationSetTextureBinding* texture) {
+Result<void> ValidateSkeleton(const AnimationSkeleton& skeleton,
+                              std::size_t bones, const std::string& where) {
+  if (skeleton.size() != bones || skeleton.empty()) {
+    return std::unexpected(
+        std::format("{} must describe exactly {} joints", where, bones));
+  }
+  for (std::size_t joint = 0; joint < skeleton.size(); ++joint) {
+    const auto parent = skeleton[joint];
+    if (joint == 0 ? parent.has_value() : !parent || *parent >= joint) {
+      return std::unexpected(
+          std::format("{}.parent_joints[{}] must be {}", where, joint,
+                      joint == 0 ? "null for the root" : "an earlier joint"));
+    }
+  }
+  return {};
+}
+
+Result<void> ValidateSkeletons(const AnimationSetDocument& document) {
+  if (document.skeletons.size() != document.file.entries.size()) {
+    return std::unexpected("each shared entry needs one skeleton contract");
+  }
+  for (const auto& entry : document.file.entries) {
+    const auto skeleton = document.skeletons.find(entry.selector);
+    const auto where = std::format("selector {}.skeleton", entry.selector);
+    if (skeleton == document.skeletons.end()) {
+      return std::unexpected(where + " is missing");
+    }
+    if (auto valid =
+            ValidateSkeleton(skeleton->second, entry.animation.bones, where);
+        !valid) {
+      return valid;
+    }
+  }
+  return {};
+}
+
+Json SkeletonJson(const AnimationSkeleton& skeleton) {
+  Json parents = Json::array();
+  for (const auto parent : skeleton) {
+    parents.push_back(parent ? Json(*parent) : Json(nullptr));
+  }
+  return Json{{"parent_joints", std::move(parents)}};
+}
+
+Result<AnimationSkeleton> SkeletonOf(const JsonMembers& entry,
+                                     std::size_t bones) {
+  const auto value = entry.Get("skeleton");
+  if (!value) return std::unexpected(value.error());
+  const JsonMembers members(**value, entry.Where("skeleton"));
+  if (auto only = members.Only({"parent_joints"}); !only) {
+    return std::unexpected(only.error());
+  }
+  const auto parents = members.Get("parent_joints");
+  if (!parents) return std::unexpected(parents.error());
+  if (!(*parents)->is_array()) {
+    return std::unexpected(members.Where("parent_joints") +
+                           " must be an array");
+  }
+  AnimationSkeleton skeleton;
+  for (const auto& parent : **parents) {
+    if (parent.is_null()) {
+      skeleton.emplace_back(std::nullopt);
+      continue;
+    }
+    const auto number = JsonWholeNumber(parent);
+    if (!number || !std::in_range<std::uint16_t>(*number)) {
+      return std::unexpected(members.Where("parent_joints") +
+                             " contains an invalid joint index");
+    }
+    skeleton.emplace_back(static_cast<std::uint16_t>(*number));
+  }
+  if (auto valid = ValidateSkeleton(skeleton, bones, entry.Where("skeleton"));
+      !valid) {
+    return std::unexpected(valid.error());
+  }
+  return skeleton;
+}
+
+Json EntryJson(const EsqEntry& entry, const AnimationSetTextureBinding* texture,
+               const AnimationSkeleton& skeleton) {
   Json json = Json::object();
   json["selector"] = entry.selector;
   json["source_texture_row"] =
@@ -54,6 +134,7 @@ Json EntryJson(const EsqEntry& entry,
                                           {"origin_y", texture->origin_y}}
                                    : Json(nullptr);
   json["bones"] = entry.animation.bones;
+  json["skeleton"] = SkeletonJson(skeleton);
   json["bank"] = SeqBankJson(entry.animation.bank);
   return json;
 }
@@ -94,12 +175,16 @@ Result<std::optional<AnimationSetTextureBinding>> TextureBindingOf(
       .origin_y = static_cast<std::uint32_t>(*origin)};
 }
 
-Result<EsqEntry> EntryOf(const Json& json, const std::string& where) {
+Result<EsqEntry> EntryOf(const Json& json, const std::string& where,
+                         bool current) {
   const JsonMembers members(json, where);
   if (auto only = members.Only({"selector", "source_texture_row",
-                                "texture_region", "bones", "bank"});
+                                "texture_region", "bones", "bank", "skeleton"});
       !only) {
     return std::unexpected(only.error());
+  }
+  if (!current && json.contains("skeleton")) {
+    return std::unexpected(where + ".skeleton is not a version-5 member");
   }
   EsqEntry entry;
   auto selector = members.Integer("selector", 0, kEsqMaxSelector);
@@ -121,7 +206,7 @@ Result<EsqEntry> EntryOf(const Json& json, const std::string& where) {
 }
 
 Result<void> EntriesOf(const JsonMembers& members,
-                       AnimationSetDocument& document) {
+                       AnimationSetDocument& document, bool current) {
   auto list = members.Get("entries");
   if (!list) return std::unexpected(list.error());
   const std::string where = members.Where("entries");
@@ -131,7 +216,7 @@ Result<void> EntriesOf(const JsonMembers& members,
   std::map<std::uint16_t, std::size_t> selectors;
   for (std::size_t index = 0; index < (*list)->size(); ++index) {
     const std::string at = std::format("{}[{}]", where, index);
-    auto entry = EntryOf((**list)[index], at);
+    auto entry = EntryOf((**list)[index], at, current);
     if (!entry) return std::unexpected(entry.error());
     const auto [earlier, inserted] = selectors.emplace(entry->selector, index);
     if (!inserted) {
@@ -144,12 +229,51 @@ Result<void> EntriesOf(const JsonMembers& members,
     if (*texture) {
       document.texture_bindings.emplace(entry->selector, std::move(**texture));
     }
+    if (current) {
+      auto skeleton =
+          SkeletonOf(JsonMembers((**list)[index], at), entry->animation.bones);
+      if (!skeleton) return std::unexpected(skeleton.error());
+      document.skeletons.emplace(entry->selector, std::move(*skeleton));
+    }
     document.file.entries.push_back(std::move(*entry));
   }
   return {};
 }
 
+Result<AnimationSetDocument> ReadSet(const Json& json, std::string_view where,
+                                     bool current) {
+  const JsonMembers members(json, std::string(where));
+  if (auto only = members.Only(
+          {"schema", "schema_version", "source", "source_sha256", "entries"});
+      !only) {
+    return std::unexpected(only.error());
+  }
+  constexpr std::uint32_t kBeforeSkeletonVersion = 5;
+  auto source = JsonSourceOf(
+      members, where, kAnimationSetSchema,
+      current ? kAnimationSetSchemaVersion : kBeforeSkeletonVersion);
+  if (!source) return std::unexpected(source.error());
+  AnimationSetDocument document;
+  document.source = std::move(source->source);
+  document.source_sha256 = std::move(source->source_sha256);
+  if (auto entries = EntriesOf(members, document, current); !entries) {
+    return std::unexpected(entries.error());
+  }
+  return document;
+}
+
 }  // namespace
+
+AnimationSkeleton AnimationSkeletonOf(std::span<const ShpBone> bones) {
+  AnimationSkeleton skeleton;
+  skeleton.reserve(bones.size());
+  for (std::size_t joint = 0; joint < bones.size(); ++joint) {
+    skeleton.push_back(joint == 0
+                           ? std::nullopt
+                           : std::optional<std::uint16_t>(bones[joint].parent));
+  }
+  return skeleton;
+}
 
 std::expected<std::shared_ptr<const AnimationSetTextures>, std::string>
 ResolveAnimationSetTextures(
@@ -204,12 +328,16 @@ JsonDocument AnimationSetJson(const AnimationSetDocument& document) {
   if (auto valid = ValidateTextureBindings(document); !valid) {
     throw std::invalid_argument(valid.error());
   }
+  if (auto valid = ValidateSkeletons(document); !valid) {
+    throw std::invalid_argument(valid.error());
+  }
   Json entries = Json::array();
   for (const EsqEntry& entry : document.file.entries) {
     const auto texture = document.texture_bindings.find(entry.selector);
     entries.push_back(EntryJson(
-        entry, texture == document.texture_bindings.end() ? nullptr
-                                                          : &texture->second));
+        entry,
+        texture == document.texture_bindings.end() ? nullptr : &texture->second,
+        document.skeletons.at(entry.selector)));
   }
   Json json = Json::object();
   json["schema"] = kAnimationSetSchema;
@@ -222,27 +350,20 @@ JsonDocument AnimationSetJson(const AnimationSetDocument& document) {
 
 std::expected<AnimationSetDocument, std::string> AnimationSetOf(
     const JsonDocument& json, std::string_view where) {
-  const JsonMembers members(json, std::string(where));
-  if (auto only = members.Only(
-          {"schema", "schema_version", "source", "source_sha256", "entries"});
-      !only) {
-    return std::unexpected(only.error());
-  }
-  auto source = JsonSourceOf(members, where, kAnimationSetSchema,
-                             kAnimationSetSchemaVersion);
-  if (!source) return std::unexpected(source.error());
-  AnimationSetDocument document;
-  document.source = std::move(source->source);
-  document.source_sha256 = std::move(source->source_sha256);
-  if (auto entries = EntriesOf(members, document); !entries) {
-    return std::unexpected(entries.error());
-  }
-  return document;
+  return ReadSet(json, where, true);
+}
+
+std::expected<AnimationSetDocument, std::string> AnimationSetUpgradeSourceOf(
+    const JsonDocument& json, std::string_view where) {
+  return ReadSet(json, where, false);
 }
 
 std::expected<void, std::string> ValidateAnimationSetDefinition(
     const AnimationSetDocument& document) {
   if (auto valid = ValidateTextureBindings(document); !valid) {
+    return valid;
+  }
+  if (auto valid = ValidateSkeletons(document); !valid) {
     return valid;
   }
   std::map<std::uint16_t, std::size_t> selectors;

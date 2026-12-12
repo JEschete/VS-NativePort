@@ -1,12 +1,16 @@
 #pragma once
 
+#include <cstdint>
 #include <expected>
 #include <filesystem>
+#include <map>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "Content/AnimationSet.hpp"
 #include "Content/ConversionManifest.hpp"
+#include "Extract/AnimationAuthoring.hpp"
 #include "Extract/ConverterBatch.hpp"
 #include "Extract/ShpModelConversion.hpp"
 
@@ -34,12 +38,17 @@ namespace VS::Extract {
 [[nodiscard]] std::expected<SeqEventTable, std::string> ProgramEventTable(
     const SourceFile& program);
 
+// NOLINTNEXTLINE(bugprone-exception-escape): std::map's noexcept move.
 struct EsqConversion {
   SourceFile set;
   SeqEventTable events;
   // BATTLE.PRG and the models the set binds, sorted by source.
   std::vector<Content::SourceDependency> dependencies;
+  std::map<std::uint16_t, Content::AnimationSkeleton> skeletons{};
 };
+
+[[nodiscard]] std::expected<AnimationAuthoringReport, std::string>
+UpgradeAnimationSetSkeletons(const std::filesystem::path& root);
 
 // One set's JSON file and manifest entry. The ESQ must decode strictly, and
 // the file must read back to the same document and rebuild the exact source

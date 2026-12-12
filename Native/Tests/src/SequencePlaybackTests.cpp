@@ -221,6 +221,10 @@ std::shared_ptr<const VS::Content::AnimationSetDocument> LiveNativeSharedSet(
          .animation = {.bones = 1, .bank = LiveNativeBank()}});
   }
   definition->file.entries.back().selector = 0;
+  for (const auto& entry : definition->file.entries) {
+    definition->skeletons.emplace(entry.selector,
+                                  VS::Content::AnimationSkeleton{std::nullopt});
+  }
   return definition;
 }
 

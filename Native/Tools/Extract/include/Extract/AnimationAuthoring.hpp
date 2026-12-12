@@ -69,6 +69,7 @@ UpgradeMotionAuthoring(const std::filesystem::path& root);
 // and identifies unavailable set mappings against their hash-verified source,
 // then binds shared texture regions through current native model IDs while
 // retaining authored offsets relative to the hash-verified source regions,
+// and declares shared joint-parent contracts from verified model dependencies,
 // without reconverting source assets or replacing authored values. Each
 // event is checked to read back as the same bytes; the converter versions are
 // published last, and a file whose documents are already current is left as

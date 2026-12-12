@@ -2,6 +2,7 @@
 #include "Extract/EsqConversion.hpp"
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <cstddef>
 #include <cstdint>
@@ -76,7 +77,7 @@ static_assert(kKindTableAt + kKindTableBytes <= kSeqEventLengthsAt);
 struct SetModel {
   std::string path;
   std::string source_sha256;
-  std::size_t bones = 0;
+  Content::AnimationSkeleton skeleton;
 };
 
 // What the sets convert from: every ESQ files.tsv lists, with BATTLE.PRG and
@@ -84,7 +85,7 @@ struct SetModel {
 // NOLINTNEXTLINE(bugprone-exception-escape): std::map's noexcept move.
 struct SetSources {
   std::vector<SourceFile> sets;
-  std::map<std::uint32_t, const DataStore::Entry*> set_sectors;  // by LBA
+  std::map<std::uint32_t, DataStore::Entry> set_sectors;  // by LBA
   std::optional<SourceFile> program;
   std::map<std::int32_t, SetModel> models;
 };
@@ -105,13 +106,13 @@ std::optional<std::int32_t> ModelNumberOf(std::string_view path) {
 }
 
 Result<SetModel> ModelOf(const SourceFile& source) {
-  auto counts = Content::DecodeShpCounts(source.bytes);
-  if (!counts) {
-    return std::unexpected(std::format("{}: {}", source.path, counts.error()));
+  auto bones = Content::DecodeShpBones(source.bytes);
+  if (!bones) {
+    return std::unexpected(std::format("{}: {}", source.path, bones.error()));
   }
   return SetModel{.path = source.path,
                   .source_sha256 = HashOf(source),
-                  .bones = counts->bones};
+                  .skeleton = Content::AnimationSkeletonOf(*bones)};
 }
 
 // Reads the models only when there are sets to bind them.
@@ -125,7 +126,7 @@ Result<SetSources> ReadSetSources(
     auto source = ReadSource(root, entry.path);
     if (!source) return std::unexpected(source.error());
     if (set) {
-      sources.set_sectors.emplace(entry.lba, &entry);
+      sources.set_sectors.emplace(entry.lba, entry);
       sources.sets.push_back(std::move(*source));
     } else {
       sources.program = std::move(*source);
@@ -164,13 +165,13 @@ Check CheckSetTables(const SourceFile& program, const SetSources& sources) {
         ProgramHalfword(program, kSetOffsetsAt + (set * sizeof(std::uint16_t)));
     const auto found = sources.set_sectors.find(lba);
     if (found == sources.set_sectors.end() ||
-        found->second->SectorCount() != sectors) {
+        found->second.SectorCount() != sectors) {
       return std::unexpected(
           std::format("{}: set {} names {} sectors at LBA {}, which is no ESQ "
                       "files.tsv lists",
                       program.path, set, sectors, lba));
     }
-    named.insert(found->second->path);
+    named.insert(found->second.path);
   }
   for (const SourceFile& set : sources.sets) {
     if (!named.contains(set.path)) {
@@ -233,11 +234,18 @@ std::vector<std::vector<const SetModel*>> BoundModels(
 
 // BATTLE.PRG and the models the set binds, sorted by source. Every entry binds
 // a model with its bones, and a texture row is for a model number.
-Result<std::vector<SourceDependency>> SetDependencies(
-    const SourceFile& set, const EsqFile& file, const SourceFile& program,
-    const SetSources& sources) {
-  std::vector<SourceDependency> dependencies{
-      {.source = program.path, .source_sha256 = HashOf(program)}};
+// NOLINTNEXTLINE(bugprone-exception-escape): std::map's noexcept move.
+struct SetBindings {
+  std::vector<SourceDependency> dependencies{};
+  std::map<std::uint16_t, Content::AnimationSkeleton> skeletons{};
+};
+
+Result<SetBindings> SetDependencies(const SourceFile& set, const EsqFile& file,
+                                    const SourceFile& program,
+                                    const SetSources& sources) {
+  SetBindings bindings;
+  bindings.dependencies.push_back(
+      {.source = program.path, .source_sha256 = HashOf(program)});
   const auto bound = BoundModels(file, program, sources);
   for (std::size_t index = 0; index < file.entries.size(); ++index) {
     const EsqEntry& entry = file.entries[index];
@@ -248,13 +256,20 @@ Result<std::vector<SourceDependency>> SetDependencies(
                       set.path, index, entry.selector));
     }
     for (const SetModel* model : bound[index]) {
-      if (model->bones != entry.animation.bones) {
+      if (model->skeleton.size() != entry.animation.bones) {
         return std::unexpected(std::format(
             "{}: entry {} (selector {}) animates {} bones, but {} has {}",
             set.path, index, entry.selector, entry.animation.bones, model->path,
-            model->bones));
+            model->skeleton.size()));
       }
-      dependencies.push_back(
+      const auto [expected, inserted] =
+          bindings.skeletons.emplace(entry.selector, model->skeleton);
+      if (!inserted && expected->second != model->skeleton) {
+        return std::unexpected(
+            std::format("{}: selector {} binds incompatible joint hierarchies",
+                        set.path, entry.selector));
+      }
+      bindings.dependencies.push_back(
           {.source = model->path, .source_sha256 = model->source_sha256});
     }
     if (entry.texture_row && !sources.models.contains(SelectorOf(entry))) {
@@ -264,8 +279,8 @@ Result<std::vector<SourceDependency>> SetDependencies(
                       set.path, index, *entry.texture_row, entry.selector));
     }
   }
-  std::ranges::sort(dependencies, {}, &SourceDependency::source);
-  return dependencies;
+  std::ranges::sort(bindings.dependencies, {}, &SourceDependency::source);
+  return bindings;
 }
 
 Result<AnimationSetDocument> DocumentOf(
@@ -299,8 +314,10 @@ Result<EsqConversion> PlanConversion(const SourceFile& set,
   }
   auto dependencies = SetDependencies(set, document->file, program, sources);
   if (!dependencies) return std::unexpected(dependencies.error());
-  return EsqConversion{
-      .set = set, .events = events, .dependencies = std::move(*dependencies)};
+  return EsqConversion{.set = set,
+                       .events = events,
+                       .dependencies = std::move(dependencies->dependencies),
+                       .skeletons = std::move(dependencies->skeletons)};
 }
 
 // The manifest entry `conversion` makes, without its file.
@@ -345,7 +362,148 @@ Check VerifySet(const AnimationSetDocument& document, const ImageFile& file,
   return {};
 }
 
+// NOLINTNEXTLINE(bugprone-exception-escape): std::map's noexcept move.
+struct SkeletonUpgradeSources {
+  SetSources sources;
+  Content::ConversionManifest manifest;
+};
+
+Result<SkeletonUpgradeSources> ReadSkeletonUpgradeSources(
+    const fs::path& root) {
+  auto start = StartRun(root);
+  if (!start) return std::unexpected(start.error());
+  auto sources = ReadSetSources(root, start->entries);
+  if (!sources) return std::unexpected(sources.error());
+  if (!sources->program) {
+    return std::unexpected("shared skeleton upgrade needs BATTLE/BATTLE.PRG");
+  }
+  if (auto events = ProgramEventTable(*sources->program); !events) {
+    return std::unexpected(events.error());
+  }
+  return SkeletonUpgradeSources{.sources = std::move(*sources),
+                                .manifest = std::move(start->previous)};
+}
+
+Check VerifySkeletonDependencies(const ConversionOutput& output,
+                                 const SetBindings& bindings,
+                                 const SetSources& sources,
+                                 const std::string& where) {
+  std::map<std::string, std::string, std::less<>> hashes;
+  if (sources.program) {
+    hashes.emplace(sources.program->path, HashOf(*sources.program));
+  }
+  for (const auto& [number, model] : sources.models) {
+    hashes.emplace(model.path, model.source_sha256);
+  }
+  for (const auto& dependency : output.dependencies) {
+    const auto source = hashes.find(dependency.source);
+    if (source == hashes.end() || source->second != dependency.source_sha256) {
+      return std::unexpected(where +
+                             ": changed or missing skeleton dependency " +
+                             dependency.source);
+    }
+  }
+  for (const auto& dependency : bindings.dependencies) {
+    const auto recorded = std::ranges::find(
+        output.dependencies, dependency.source, &SourceDependency::source);
+    if (recorded == output.dependencies.end() ||
+        recorded->source_sha256 != dependency.source_sha256) {
+      return std::unexpected(where + ": unverified skeleton dependency " +
+                             dependency.source);
+    }
+  }
+  return {};
+}
+
+Result<bool> UpgradeSkeletonDocument(Content::JsonDocument& json,
+                                     const SkeletonUpgradeSources& context,
+                                     const std::string& where) {
+  auto document = Content::AnimationSetUpgradeSourceOf(json, where);
+  if (!document) return std::unexpected(document.error());
+  const auto source = std::ranges::find(context.sources.sets, document->source,
+                                        &SourceFile::path);
+  const auto output = std::ranges::find(
+      context.manifest.outputs, document->source, &ConversionOutput::source);
+  if (source == context.sources.sets.end() ||
+      output == context.manifest.outputs.end() ||
+      output->converter != Content::kEsqAnimationSetConverterName ||
+      source->path != output->source ||
+      HashOf(*source) != document->source_sha256 ||
+      output->source_sha256 != document->source_sha256) {
+    return std::unexpected(where + ": shared skeleton source is not verified");
+  }
+  if (!context.sources.program) {
+    return std::unexpected(where + ": missing shared skeleton program source");
+  }
+  auto bindings = SetDependencies(*source, document->file,
+                                  *context.sources.program, context.sources);
+  if (!bindings) return std::unexpected(bindings.error());
+  if (auto verified = VerifySkeletonDependencies(*output, *bindings,
+                                                 context.sources, where);
+      !verified) {
+    return std::unexpected(verified.error());
+  }
+  document->skeletons = std::move(bindings->skeletons);
+  if (auto valid = Content::ValidateAnimationSetDefinition(*document); !valid) {
+    return std::unexpected(where + ": " + valid.error());
+  }
+  const auto current = Content::AnimationSetJson(*document);
+  for (std::size_t entry = 0; entry < document->file.entries.size(); ++entry) {
+    auto named = Content::JsonDocument::object();
+    const auto& previous = json["entries"][entry];
+    for (auto member = previous.begin(); member != previous.end(); ++member) {
+      if (member.key() == "bank") {
+        named["skeleton"] = current["entries"][entry]["skeleton"];
+      }
+      named[member.key()] = member.value();
+    }
+    json["entries"][entry] = std::move(named);
+  }
+  json["schema_version"] = Content::kAnimationSetSchemaVersion;
+  return true;
+}
+
 }  // namespace
+
+std::expected<AnimationAuthoringReport, std::string>
+UpgradeAnimationSetSkeletons(const fs::path& root) {
+  constexpr std::uint32_t kBeforeSkeletonVersion = 5;
+  constexpr std::array kSteps{AuthoringVersionStep{
+      Content::kEsqAnimationSetConverterName, kBeforeSkeletonVersion,
+      Content::kEsqAnimationSetConverterVersion}};
+  std::optional<SkeletonUpgradeSources> context;
+  AnimationAuthoringReport report;
+  auto written = UpgradeConverterOutputs(
+      root, kSteps,
+      [](std::string_view file) { return file.ends_with(".json"); },
+      [&](const std::string& file,
+          Content::JsonDocument& json) -> Result<bool> {
+        const Content::JsonMembers members(json, file);
+        const auto version = members.Unsigned(
+            "schema_version", Content::kAnimationSetSchemaVersion);
+        if (!version) return std::unexpected(version.error());
+        if (*version == Content::kAnimationSetSchemaVersion) {
+          const auto current = Content::AnimationSetOf(json, file);
+          if (!current) return std::unexpected(current.error());
+          if (auto valid = Content::ValidateAnimationSetDefinition(*current);
+              !valid) {
+            return std::unexpected(file + ": " + valid.error());
+          }
+          return false;
+        }
+        if (!context) {
+          auto sources = ReadSkeletonUpgradeSources(root);
+          if (!sources) return std::unexpected(sources.error());
+          context = std::move(*sources);
+        }
+        auto changed = UpgradeSkeletonDocument(json, *context, file);
+        if (changed && *changed) ++report.documents;
+        return changed;
+      });
+  if (!written) return std::unexpected(written.error());
+  report.written = *written;
+  return report;
+}
 
 std::expected<SeqEventTable, std::string> ProgramEventTable(
     const SourceFile& program) {
@@ -388,6 +546,10 @@ std::expected<ConvertedModel, std::string> ConvertEsqAnimationSet(
     const EsqConversion& conversion) {
   auto document = DocumentOf(conversion.set, conversion.events.lengths);
   if (!document) return std::unexpected(document.error());
+  document->skeletons = conversion.skeletons;
+  if (auto valid = Content::ValidateAnimationSetDefinition(*document); !valid) {
+    return std::unexpected(conversion.set.path + ": " + valid.error());
+  }
   const auto stem = DiscStemOf(conversion.set.path, Content::kEsqExtension);
   if (!stem) {
     return std::unexpected(
@@ -441,6 +603,7 @@ std::expected<ModelConversionReport, std::string> ConvertDiscAnimationSets(
       if (!expected) return std::unexpected(expected.error());
       jobs.push_back({.expected = std::move(*expected),
                       .companions = {},
+                      // NOLINTNEXTLINE(bugprone-exception-escape): map move.
                       .convert = [conversion = std::move(*conversion)] {
                         return ConvertEsqAnimationSet(conversion);
                       }});

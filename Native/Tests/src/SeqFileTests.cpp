@@ -1384,7 +1384,9 @@ content::AnimationSetDocument SampleSetDocument() {
   return {.source = "OBJ/SAMPLE.ESQ",
           .source_sha256 = SampleDocument().source_sha256,
           .file = SampleSet(),
-          .texture_bindings = {{kSetModel, {.model_id = "model.obj.3a"}}}};
+          .texture_bindings = {{kSetModel, {.model_id = "model.obj.3a"}}},
+          .skeletons = {{kSetKind, {std::nullopt, 0}},
+                        {kSetModel, {std::nullopt, 0}}}};
 }
 
 content::JsonDocument LegacySetJson(
@@ -1392,6 +1394,8 @@ content::JsonDocument LegacySetJson(
   auto json = content::AnimationSetJson(document);
   json["schema_version"] = version;
   for (auto& entry : json["entries"]) {
+    entry.erase("skeleton");
+    if (version >= 5) continue;
     auto legacy = content::JsonDocument::object();
     for (auto member = entry.begin(); member != entry.end(); ++member) {
       if (member.key() == "texture_region") continue;
@@ -1415,11 +1419,21 @@ VS::Extract::SourceFile AliasSetSource() {
 
 VS::Extract::SourceFile SetEventProgram() {
   Bytes bytes(content::kSeqEventLengthsAt + content::kSeqEventLengthCount);
+  constexpr std::size_t kKindTableAt = 0x80160;
+  bytes[kKindTableAt] = std::byte{kSetKind};
   const auto lengths = TestLengths();
   for (std::size_t index = 0; index < lengths.size(); ++index) {
     bytes[content::kSeqEventLengthsAt + index] = std::byte{lengths[index]};
   }
   return {.path = "BATTLE/BATTLE.PRG", .bytes = std::move(bytes)};
+}
+
+VS::Extract::SourceFile SetSkeletonSource(std::string path) {
+  content::ShpFile model;
+  model.bones = {{.parent = 47}, {.parent = 0}};
+  model.lender = kSetModel;
+  return {.path = std::move(path),
+          .bytes = VS::test_support::Required(content::EncodeShp(model))};
 }
 
 content::JsonDocument PreviousAliasSet(const VS::Extract::SourceFile& source) {
@@ -1455,14 +1469,22 @@ void WritePreviousAliasSet(const fs::path& root,
        .source_sha256 = json["source_sha256"].get<std::string>(),
        .converter = std::string(content::kEsqAnimationSetConverterName),
        .files = {std::string(kAliasSetFile)},
-       .dependencies = {},
+       .dependencies = {{.source = "BATTLE/BATTLE.PRG",
+                         .source_sha256 =
+                             VS::Extract::HashOf(SetEventProgram())},
+                        {.source = "OBJ/00.SHP",
+                         .source_sha256 = VS::Extract::HashOf(
+                             SetSkeletonSource("OBJ/00.SHP"))},
+                        {.source = "OBJ/3A.SHP",
+                         .source_sha256 = VS::Extract::HashOf(
+                             SetSkeletonSource("OBJ/3A.SHP"))}},
        .note = {},
        .alias_of = {}}};
   if (!model_id.empty()) {
     manifest.outputs.push_back(
         {.id = std::string(model_id),
          .source = "OBJ/3A.SHP",
-         .source_sha256 = std::string(64, 'a'),
+         .source_sha256 = VS::Extract::HashOf(SetSkeletonSource("OBJ/3A.SHP")),
          .converter = std::string(content::kShpModelConverterName),
          .files = {"models/characters/3A/model.json"},
          .dependencies = {},
@@ -1478,13 +1500,15 @@ TEST_CASE(
     "Shared-set authoring upgrades only proven aliases and preserves edits",
     "[content-models][esq][seq]") {
   const auto source = AliasSetSource();
-  const VS::test_support::ModelRoot root({source, SetEventProgram()});
+  const VS::test_support::ModelRoot root({source, SetEventProgram(),
+                                          SetSkeletonSource("OBJ/00.SHP"),
+                                          SetSkeletonSource("OBJ/3A.SHP")});
   WritePreviousAliasSet(root.Root(), PreviousAliasSet(source));
   const auto report = VS::test_support::Required(
       VS::Extract::UpgradeAnimationAuthoring(root.Root()));
-  CHECK(report.documents == 3);
+  CHECK(report.documents == 4);
   CHECK(report.events == 0);
-  CHECK(report.written == 6);
+  CHECK(report.written == 8);
   auto document = SampleSetDocument();
   document.source_sha256 = VS::Extract::HashOf(source);
   document.file.entries[0].animation.bank.map[1] =
@@ -1553,11 +1577,13 @@ TEST_CASE("Shared texture upgrades preserve authored offsets and current IDs",
   json["entries"][1]["texture_row"] = 73;
   json["entries"][1]["bank"]["clips"][0]["length"] = 19;
   json["entries"][1]["display_name"] = "Authored binding";
-  const VS::test_support::ModelRoot root({source, SetEventProgram()});
+  const VS::test_support::ModelRoot root({source, SetEventProgram(),
+                                          SetSkeletonSource("OBJ/00.SHP"),
+                                          SetSkeletonSource("OBJ/3A.SHP")});
   WritePreviousAliasSet(root.Root(), json, 4, "model.renamed");
   const auto report = VS::test_support::Required(
       VS::Extract::UpgradeAnimationAuthoring(root.Root()));
-  CHECK(report.documents == 1);
+  CHECK(report.documents == 2);
   document.file.entries[1].texture_row = 73;
   document.file.entries[1].animation.bank.clips[0].length = 19;
   document.texture_bindings[kSetModel] = {.model_id = "model.renamed",
@@ -1618,7 +1644,7 @@ TEST_CASE("Interrupted shared texture upgrades retain current files on retry",
   const auto retry = VS::test_support::Required(
       VS::Extract::UpgradeAnimationAuthoring(root.Root()));
   CHECK(retry.documents == 0);
-  CHECK(retry.written == 1);
+  CHECK(retry.written == 2);
   CHECK(ReadModel(path) == before);
   const auto manifest = ReadModel(root.Root() / "manifest.json");
   CHECK(VS::test_support::Required(
@@ -1637,6 +1663,69 @@ TEST_CASE("Native texture bindings are independent of original row placement",
   CHECK(content::ValidateAnimationSetDefinition(document));
   CHECK(content::AnimationSetOf(Reparsed(content::AnimationSetJson(document)),
                                 "set") == document);
+}
+
+TEST_CASE("Shared skeleton upgrades refuse unverified bindings atomically",
+          "[content-models][esq][shared-skeleton]") {
+  const auto source = AliasSetSource();
+  auto model = SetSkeletonSource("OBJ/00.SHP");
+  auto document = SampleSetDocument();
+  document.source_sha256 = VS::Extract::HashOf(source);
+  auto json = LegacySetJson(document, 5);
+  std::string_view error;
+  SECTION("changed model dependency") {
+    model.bytes.back() ^= std::byte{1};
+    error = "changed or missing skeleton dependency OBJ/00.SHP";
+  }
+  SECTION("unresolved authored selector") {
+    json["entries"][0]["selector"] = 999;
+    error = "binds no model";
+  }
+  SECTION("unverified original source") {
+    json["source_sha256"] = std::string(64, 'b');
+    error = "shared skeleton source is not verified";
+  }
+  SECTION("conflicting new field") {
+    json["entries"][0]["skeleton"] = {{"parent_joints", {nullptr, 0}}};
+    error = "not a version-5 member";
+  }
+  const VS::test_support::ModelRoot root(
+      {source, SetEventProgram(), model, SetSkeletonSource("OBJ/3A.SHP")});
+  WritePreviousAliasSet(root.Root(), json, 5);
+  const auto before = ReadModel(root.Root() / kAliasSetFile);
+  const auto manifest = ReadModel(root.Root() / "manifest.json");
+  CheckContains(ErrorOf(VS::Extract::UpgradeAnimationAuthoring(root.Root())),
+                error);
+  CHECK(ReadModel(root.Root() / kAliasSetFile) == before);
+  CHECK(ReadModel(root.Root() / "manifest.json") == manifest);
+}
+
+TEST_CASE("Shared skeleton contracts reject missing and malformed hierarchies",
+          "[content-models][esq][shared-skeleton]") {
+  auto json = content::AnimationSetJson(SampleSetDocument());
+  std::string_view error = "skeleton";
+  SECTION("absent contract") { json["entries"][0].erase("skeleton"); }
+  SECTION("different joint count") {
+    json["entries"][0]["skeleton"]["parent_joints"] = {nullptr};
+    error = "exactly 2 joints";
+  }
+  SECTION("root parent") {
+    json["entries"][0]["skeleton"]["parent_joints"][0] = 0;
+    error = "null for the root";
+  }
+  SECTION("self parent") {
+    json["entries"][0]["skeleton"]["parent_joints"][1] = 1;
+    error = "an earlier joint";
+  }
+  SECTION("second root") {
+    json["entries"][0]["skeleton"]["parent_joints"][1] = nullptr;
+    error = "an earlier joint";
+  }
+  SECTION("old schema is not a runtime fallback") {
+    json = LegacySetJson(SampleSetDocument(), 5);
+    error = "vs.animation-set version 5; this build reads";
+  }
+  CheckContains(ErrorOf(content::AnimationSetOf(json, "set")), error);
 }
 
 TEST_CASE("Native texture binding maps cannot silently drop invalid entries",
@@ -1738,9 +1827,9 @@ TEST_CASE("The animation-set reader names the member at fault",
   };
   const std::vector<Edit> edits{
       {"/schema", "vs.actor-animation",
-       "s is vs.actor-animation version 5; this build reads "
-       "vs.animation-set version 5"},
-      {"/schema_version", 6, "s is vs.animation-set version 6; this build"},
+       "s is vs.actor-animation version 6; this build reads "
+       "vs.animation-set version 6"},
+      {"/schema_version", 7, "s is vs.animation-set version 7; this build"},
       {"/source_sha256", "ABC", "s.source_sha256 must be a lowercase SHA-256"},
       {"/extra", 1, "s has an unknown member"},
       {"/entries", "x", "s.entries must be an array"},
@@ -1802,10 +1891,17 @@ void CheckSetRebuilds(const Bytes& bytes, const Lengths& lengths,
     return;
   }
   CHECK(content::EncodeEsqFile(*decoded, lengths) == bytes);
-  const content::AnimationSetDocument document{
+  content::AnimationSetDocument document{
       .source = "set",
       .source_sha256 = SampleDocument().source_sha256,
       .file = *decoded};
+  // ESQ stores no hierarchy; this codec-only round trip declares a synthetic
+  // root with direct children. Source-model contracts are tested by conversion.
+  for (const auto& entry : decoded->entries) {
+    content::AnimationSkeleton skeleton(entry.animation.bones, 0);
+    skeleton.front() = std::nullopt;
+    document.skeletons.emplace(entry.selector, std::move(skeleton));
+  }
   CHECK(content::AnimationSetOf(Reparsed(content::AnimationSetJson(document)),
                                 "set") == document);
   ++tallies["files"];

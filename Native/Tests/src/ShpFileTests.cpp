@@ -347,6 +347,27 @@ TEST_CASE("A borrowed SHP texture needs its lender's layout",
   CHECK(*decoded == shp);
 }
 
+TEST_CASE("Skeleton-only SHP reads preserve bones and check their extent",
+          "[content-models][shp][shared-skeleton]") {
+  const auto model = SampleShp(false);
+  auto bytes = Encoded(model);
+  CHECK(content::DecodeShpBones(bytes) == model.bones);
+  constexpr std::size_t kModelHeaderBytes = 0x40;
+  constexpr std::size_t kBoneBytes = 16;
+  bytes.resize(content::kShpModelOffset + kModelHeaderBytes +
+               model.bones.size() * kBoneBytes);
+  CHECK(content::DecodeShpBones(bytes) == model.bones);
+  auto short_model = bytes;
+  constexpr auto kSizeBytes = sizeof(std::int32_t);
+  std::fill_n(short_model.begin() + content::kShpModelOffset - kSizeBytes,
+              kSizeBytes, std::byte{0});
+  CHECK(ErrorOf(content::DecodeShpBones(short_model))
+            .contains("the skeleton extends beyond the model section"));
+  bytes.pop_back();
+  CHECK(ErrorOf(content::DecodeShpBones(bytes))
+            .contains("the skeleton extends beyond the file"));
+}
+
 TEST_CASE("SHP decoding names the bytes it rejects", "[content-models][shp]") {
   const Bytes flat = Encoded(SampleShp(false));
   SECTION("magic") {
@@ -1823,6 +1844,39 @@ TEST_CASE("ESQ sets convert to JSON that loads as their bytes, edits included",
   CHECK(root.Convert().animation_sets.unchanged == 1);
   CheckEditedSetLoads(root);
   CheckRefusedSetLoads(root);
+}
+
+TEST_CASE("Shared conversion requires matching parent layouts, not lengths",
+          "[content-models][esq][shared-skeleton]") {
+  const content::EsqFile set{
+      .entries = {{.selector = kBorrowerKind,
+                   .texture_row = std::nullopt,
+                   .animation = {.bones = 3, .bank = {}}}}};
+  auto program = SetProgram();
+  program[kKindTableAt + kSampleLender] = std::byte{kBorrowerKind};
+  auto sources = SetSources(EncodedSet(set), std::move(program));
+  auto first = SampleShp(false);
+  first.bones.resize(3);
+  auto second = first;
+  const bool compatible = GENERATE(false, true);
+  second.bones[0].parent = 99;
+  second.bones[1].length = 27;
+  second.bones[2].parent = compatible ? 0 : 1;
+  sources[1].bytes = Encoded(first);
+  sources[2].bytes = Encoded(second);
+  const ModelRoot root(sources, kSetFirstSector);
+  const auto result = extract::ConvertDiscAnimationSets(root.Root(), false);
+  if (compatible) {
+    REQUIRE(result.has_value());
+    const auto json = VS::test_support::Required(content::ParseJsonText(
+        ReadModel(root.Root() / content::kAnimationSetDirectory / kSetFile),
+        kSetFile));
+    CHECK(json["entries"][0]["skeleton"]["parent_joints"] ==
+          content::JsonDocument{nullptr, 0, 0});
+  } else {
+    CHECK(ErrorOf(result).contains("binds incompatible joint hierarchies"));
+    CHECK_FALSE(fs::exists(root.Root() / "manifest.json"));
+  }
 }
 
 TEST_CASE("Typed shared-set snapshots retain their inputs after editing",

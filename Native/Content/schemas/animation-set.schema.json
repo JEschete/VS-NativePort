@@ -12,7 +12,7 @@
       "description": "Optional informational name, not an identity or gameplay field."
     },
     "schema": { "const": "vs.animation-set" },
-    "schema_version": { "const": 5 },
+    "schema_version": { "const": 6 },
     "source": {
       "type": "string",
       "description": "The disc file the set came from, e.g. OBJ/E001.ESQ."
@@ -32,7 +32,7 @@
     "entry": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["selector", "source_texture_row", "texture_region", "bones", "bank"],
+      "required": ["selector", "source_texture_row", "texture_region", "bones", "skeleton", "bank"],
       "properties": {
         "selector": {
           "type": "integer",
@@ -69,6 +69,26 @@
           "minimum": 1,
           "maximum": 41,
           "description": "The bones each clip animates; it must match the models the entry binds."
+        },
+        "skeleton": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["parent_joints"],
+          "description": "Expected joint hierarchy in animation track order, checked against each native actor. Bone lengths may differ; a matching count alone is not compatibility.",
+          "properties": {
+            "parent_joints": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 41,
+              "prefixItems": [{ "type": "null" }],
+              "items": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 40
+              },
+              "description": "One parent joint index per animated joint. Joint 0 is the root (null); every later parent must precede its child. The native reader checks count and ordering."
+            }
+          }
         },
         "bank": { "$ref": "actor-animation.schema.json#/$defs/bank" }
       }

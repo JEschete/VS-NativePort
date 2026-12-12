@@ -5,9 +5,9 @@ Implementation: [#206](https://github.com/JEschete/VS-NativePort/issues/206).
 
 ## Imported representation
 
-Converter `esq-json` version 5 writes each `OBJ\E*.ESQ` as
+Converter `esq-json` version 6 writes each `OBJ\E*.ESQ` as
 `models\animation-sets\<ESQ>.json`, registered as `animation-set.obj.<stem>`,
-in schema `vs.animation-set` version 5
+in schema `vs.animation-set` version 6
 ([AnimationSet.hpp](../../Native/Content/include/Content/AnimationSet.hpp),
 [animation-set.schema.json](../../Native/Content/schemas/animation-set.schema.json)).
 These source-derived identities/selectors remain compatibility debt, not
@@ -16,7 +16,11 @@ completed semantic authoring.
 A set contains ordered entries: a selector (model number or model kind),
 `source_texture_row` (original placement or `null`), `texture_region`
 (`null` or `{"model": "<native model ID>", "origin_y": <pixel row>}`),
-a bone count and a bank in the `vs.actor-animation` form. The region model ID
+a bone count, `skeleton.parent_joints` and a bank in the `vs.actor-animation`
+form. The skeleton lists each joint's parent by zero-based joint index: the
+root is `null`, and every other parent precedes its child. Its length equals
+the bone count. Original root-parent bytes remain in SHP import provenance;
+they are unused by native hierarchy evaluation. The region model ID
 selects the paired native texture definition's region, not the actor's geometry
 or palette-lender identity. Native origins are independent of source rows and
 validated against their resolved image, not the original 256-row sheet.
@@ -28,7 +32,8 @@ A model plays the first entry whose selector matches its number or kind.
 Texture selection independently uses the first exact-model match. The set
 tables identify source extents. Conversion rejects:
 
-- An entry no listed model plays, or a model with a different bone count.
+- An entry no listed model plays, or bound models with different bone counts
+  or joint-parent layouts.
 - A texture row whose selector is not a listed model number.
 - Duplicate selectors, an unlisted set or a table entry with no listed set.
 
@@ -57,9 +62,11 @@ store teardown. `ValidateAnimationSetDefinition` never invokes an encoder.
 
 Production stages and validates the set before binding any actor. The ordered
 animation search and independent exact-model texture search remain unchanged.
-Every matching actor must have the declared bone count, including actors
-initialized after publication. Aliasing immutable bank owners retain the set;
-pose/event cursors stay actor-local. This count check is not a semantic
+Every matching actor must have the declared bone count and exact normalized
+joint-parent layout from its owned native model, including actors initialized
+after publication. Different lengths are allowed; different hierarchies are not.
+Aliasing immutable bank owners retain the set;
+pose/event cursors stay actor-local. This layout check is not a semantic
 skeleton identity or retargeting contract. Paired requests retain native texture
 definitions and resolve every explicit region before publication. Exact-model
 texture binding checks the recipient's indexed depth; missing/ambiguous regions,
@@ -128,6 +135,14 @@ publishing the affected file. Already-current files survive interrupted retries,
 and the converter manifest publishes last. Original rows remain available only
 for offline reconstruction; native actor bindings leave placement rows unset.
 
+The version 5-to-6 stage declares each entry's skeleton from its bound original
+models. It caches source inputs for the batch, verifies the original ESQ and
+every recorded dependency, and refuses unresolved bindings or models with
+conflicting hierarchies. Only the schema version and skeleton contracts change;
+labels, authored motion, entry order and native texture references survive.
+Current files validate without rewriting on interrupted retries. Native readers
+require version 6; missing contracts never fall back to bone-count-only binding.
+
 ## Original scene prerequisites
 
 An external event does not necessarily create every actor it uses. The E087
@@ -144,8 +159,9 @@ establish earned combat/campaign progression
 
 ## Remaining adoption
 
-Semantic set/actor/skeleton/clip identities, remaining authoring meanings and
-compatibility retirement, and the shared skeletal/facial inspector,
-exports and interchange gates remain open in #206. Conversion, typed loading
+The [production inspector and exact texture exports](../CHARACTER_INSPECTION.md)
+use the shared native playback state. Semantic set/actor/skeleton/clip
+identities, remaining authoring meanings, compatibility retirement and
+interchange gates remain open in #206. Conversion, typed loading
 or a passing preservation test does not establish those gates or retire all
 identity adapters.

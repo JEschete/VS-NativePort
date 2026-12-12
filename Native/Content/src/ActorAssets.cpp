@@ -1368,6 +1368,7 @@ void ResetActorJoints(ActorAssetHost& host, ActorAssetRecord& actor,
 bool ResetActorRecordFields(ActorAssetHost& host, ActorAssetRecord& actor,
                             const ActorAssetRequest& request) {
   actor.slot = static_cast<std::uint8_t>(request.target_slot);
+  actor.native_model = request.native_model;
   actor.variant = request.variant;
   actor.is_parsed = true;
   actor.action_animation_state = 0;
@@ -3277,6 +3278,15 @@ bool BindNativeSharedSequence(const AnimationSetDocument& definition,
           "shared set {} selector {} has {} bones, actor {} requires {}",
           definition.source, entry.selector, entry.animation.bones,
           actor.model_id, actor.bone_count);
+      return false;
+    }
+    const auto skeleton = definition.skeletons.find(entry.selector);
+    if (!actor.native_model || skeleton == definition.skeletons.end() ||
+        skeleton->second !=
+            AnimationSkeletonOf(actor.native_model->shp.bones)) {
+      Core::LogError("content",
+                     "shared set {} selector {} actor {} skeleton mismatch",
+                     definition.source, entry.selector, actor.model_id);
       return false;
     }
     animation = std::shared_ptr<const SeqBank>(bank.native_definition,

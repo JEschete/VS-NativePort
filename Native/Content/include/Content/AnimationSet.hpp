@@ -4,8 +4,11 @@
 #include <expected>
 #include <map>
 #include <memory>
+#include <optional>
+#include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "Content/EsqFile.hpp"
 #include "Content/JsonText.hpp"
@@ -29,10 +32,10 @@
 namespace VS::Content {
 
 inline constexpr std::string_view kAnimationSetSchema = "vs.animation-set";
-inline constexpr std::uint32_t kAnimationSetSchemaVersion = 5;
+inline constexpr std::uint32_t kAnimationSetSchemaVersion = 6;
 // The esq-json converter writes each OBJ\E*.ESQ as <directory>/<STEM>.json.
 inline constexpr std::string_view kEsqAnimationSetConverterName = "esq-json";
-inline constexpr std::uint32_t kEsqAnimationSetConverterVersion = 5;
+inline constexpr std::uint32_t kEsqAnimationSetConverterVersion = 6;
 inline constexpr auto kAnimationSetDirectory = "models/animation-sets";
 
 struct AnimationSetTextureBinding {
@@ -41,6 +44,12 @@ struct AnimationSetTextureBinding {
 
   bool operator==(const AnimationSetTextureBinding&) const = default;
 };
+
+struct ShpBone;
+using AnimationSkeleton = std::vector<std::optional<std::uint16_t>>;
+
+[[nodiscard]] AnimationSkeleton AnimationSkeletonOf(
+    std::span<const ShpBone> bones);
 
 // One animation set and where it came from.
 // NOLINTNEXTLINE(bugprone-exception-escape): std::map's noexcept move.
@@ -51,6 +60,7 @@ struct AnimationSetDocument {
   // Exact-model selectors bind textures independently of animation-kind
   // selection. The model ID selects a region, not the actor's geometry/lender.
   std::map<std::uint16_t, AnimationSetTextureBinding> texture_bindings{};
+  std::map<std::uint16_t, AnimationSkeleton> skeletons{};
 
   bool operator==(const AnimationSetDocument&) const = default;
 };
@@ -80,6 +90,11 @@ ResolveAnimationSetTextures(
 // The set `json` holds; errors name the member at fault under `where`.
 [[nodiscard]] std::expected<AnimationSetDocument, std::string> AnimationSetOf(
     const JsonDocument& json, std::string_view where);
+
+// Strict version-5 input for the source-verified authoring upgrade only.
+// Its missing skeleton contracts prevent native publication.
+[[nodiscard]] std::expected<AnimationSetDocument, std::string>
+AnimationSetUpgradeSourceOf(const JsonDocument& json, std::string_view where);
 
 [[nodiscard]] std::expected<void, std::string> ValidateAnimationSetDefinition(
     const AnimationSetDocument& document);

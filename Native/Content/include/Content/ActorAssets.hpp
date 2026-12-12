@@ -341,6 +341,7 @@ struct ActorCompanionOffset {
 
 // The D_800F4538_t (actor record) fields the loaders use.
 struct ActorAssetRecord {
+  std::shared_ptr<const ShpModelDocument> native_model{};
   // The model instance header.
   std::uint8_t bone_count = 0;
   std::uint8_t vertex_group_count = 0;

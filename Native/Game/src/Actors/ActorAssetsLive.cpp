@@ -1928,6 +1928,10 @@ class LiveActorAssetHost final : public ActorAssetHost {
       return {};
     }
     ActorAssetRecord record;
+    const auto& binding = Resources().actors[slot];
+    if (binding.record == actor && binding.geometry) {
+      record.native_model = binding.geometry->resource->definition;
+    }
     LoadInstance(actor->instance, record);
     LoadActorFields(*actor, record);
     LoadActorTables(*actor, record);

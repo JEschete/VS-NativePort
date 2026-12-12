@@ -1699,6 +1699,47 @@ TEST_CASE("Native body queue reports unsupported source components",
   CHECK(VS::Actors::actorRecords[world.kFirstSlot] == nullptr);
 }
 
+TEST_CASE("Later native actors must match the published shared hierarchy",
+          "[native-body-queue][native-shared-set][shared-skeleton]") {
+  LiveBodyQueueWorld world;
+  auto model = LiveBodyQueueWorld::Model();
+  model->shp.bones.resize(3);
+  auto set = std::make_shared<VS::Content::AnimationSetDocument>();
+  set->file.entries = {{.selector = 9,
+                        .texture_row = std::nullopt,
+                        .animation = {.bones = 3, .bank = {}}}};
+  set->skeletons[9] = VS::Content::AnimationSkeletonOf(model->shp.bones);
+  REQUIRE(VS::Content::QueueLiveActorAsset(
+              {.kind = static_cast<std::uint8_t>(
+                   VS::Content::ActorAssetKind::kSequenceLoad),
+               .target_slot = 1,
+               .native_animation_set = set,
+               .sub_kind = 1}) == 0);
+  VS::Content::UpdateLiveActorAssetQueue();
+  VS::Content::UpdateLiveActorAssetQueue();
+  const bool compatible = GENERATE(false, true);
+  model->shp.bones[0].parent = 47;
+  model->shp.bones[2].parent = compatible ? 0 : 1;
+  const auto ticket = world.Submit(model);
+  for (int tick = 0; tick < 4; ++tick) {
+    VS::Content::UpdateLiveActorAssetQueue();
+  }
+  CHECK(VS::Content::LiveActorAssetCompletion(ticket).outcome ==
+        (compatible ? VS::Content::ActorAssetOutcome::kLoaded
+                    : VS::Content::ActorAssetOutcome::kFailed));
+  const auto* animation = VS::Actors::LiveNativeAnimation(world.actors[0]);
+  if (compatible) {
+    REQUIRE(animation != nullptr);
+    if (animation != nullptr) {
+      CHECK(animation->shared_banks[0].get() ==
+            &set->file.entries[0].animation.bank);
+    }
+  } else {
+    CHECK(VS::Actors::actorRecords[world.kFirstSlot] == nullptr);
+    CHECK(animation == nullptr);
+  }
+}
+
 TEST_CASE("Native actor sounds remain readable while another actor shares them",
           "[native-body-queue][audio][asset-ownership]") {
   LiveBodyQueueWorld world;
@@ -2383,6 +2424,7 @@ TEST_CASE(
        .animation = {.bones = world.actors[0].instance.bone_count,
                      .bank = {}}}};
   set->texture_bindings[9] = {.model_id = model->id, .origin_y = 1};
+  set->skeletons[9] = VS::Content::AnimationSkeletonOf(model->shp.bones);
   auto texture = std::make_shared<VS::Content::ActorTextureDefinition>();
   texture->regions = {
       {.model = model, .texture = model, .image = world.source->image}};
