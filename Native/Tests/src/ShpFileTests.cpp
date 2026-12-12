@@ -1881,6 +1881,49 @@ TEST_CASE("ESQ sets convert to JSON that loads as their bytes, edits included",
   CheckRefusedSetLoads(root);
 }
 
+// The manifest and set file of `first` and `second` are the same bytes.
+bool SameSetOutputs(const ModelRoot& first, const ModelRoot& second) {
+  const fs::path set = fs::path(content::kAnimationSetDirectory) / kSetFile;
+  return ReadModel(first.Root() / "manifest.json") ==
+             ReadModel(second.Root() / "manifest.json") &&
+         ReadModel(first.Root() / set) == ReadModel(second.Root() / set);
+}
+
+// Writes `bytes` as the root's set program: the set's load is refused until
+// the ESQ converter alone reconverts it.
+void ReconvertWithProgram(const ModelRoot& root,
+                          const extract::SourceFile& program,
+                          const Bytes& bytes) {
+  WriteFile(root.Root() / "disc" / fs::path(program.path), bytes);
+  CHECK_FALSE(LoadSet(root.Root(), root.Read(0)).has_value());
+  const auto report = extract::ConvertDiscAnimationSets(root.Root(), false);
+  INFO(ErrorOf(report));
+  REQUIRE(report.has_value());
+  CHECK(report->converted == 1);
+}
+
+TEST_CASE("ESQ conversion writes identical bytes and follows its dependencies",
+          "[content-models][esq]") {
+  const auto sources = SetSources(EncodedSet(SampleSet()));
+  const ModelRoot first(sources, kSetFirstSector);
+  const ModelRoot second(sources, kSetFirstSector);
+  REQUIRE(first.Convert().animation_sets.converted == 1);
+  REQUIRE(second.Convert().animation_sets.converted == 1);
+  CHECK(SameSetOutputs(first, second));
+  CHECK(first.Convert().animation_sets.unchanged == 1);
+  CHECK(SameSetOutputs(first, second));
+  // A byte no table reads still changes the program the set depends on, and
+  // the set reconverts each time it changes.
+  const extract::SourceFile& program = sources.back();
+  Bytes changed = program.bytes;
+  changed.front() ^= std::byte{1};
+  ReconvertWithProgram(first, program, changed);
+  CHECK_FALSE(SameSetOutputs(first, second));
+  ReconvertWithProgram(first, program, program.bytes);
+  CHECK(SameSetOutputs(first, second));
+  CHECK(LoadSet(first.Root(), first.Read(0)) == EncodedSet(SampleSet()));
+}
+
 TEST_CASE("Shared conversion requires matching parent layouts, not lengths",
           "[content-models][esq][shared-skeleton]") {
   const content::EsqFile set{

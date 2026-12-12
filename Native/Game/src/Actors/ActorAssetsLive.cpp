@@ -349,10 +349,10 @@ std::optional<ConvertedRead> ConvertedReadOf(AssetFileStream stream,
   return std::nullopt;
 }
 
-// Native (#203-#207): fills `destination` with the converted actor model,
-// weapon model, animation bank, animation set or effect texture sheet in
-// place of the disc read, and whether it loaded. A file that does not load or
-// fit leaves zeros and fails the read; those bytes must not be parsed.
+// Native (#203-#205): fills `destination` with the converted actor model,
+// weapon model or animation bank in place of the disc read, and whether it
+// loaded. A file that does not load or fit leaves zeros and fails the read;
+// those bytes must not be parsed.
 bool ReadConvertedModel(const ConvertedRead& read, DiscFileExtent file,
                         std::span<std::byte> destination) {
   std::ranges::fill(destination, std::byte{0});
