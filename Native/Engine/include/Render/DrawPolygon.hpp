@@ -3,11 +3,29 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
+#include <memory>
+#include <optional>
+#include <string>
+
+#include "Render/BlendMode.hpp"
 
 // A typed polygon draw: what a GP0 polygon packet expressed, without the
 // packet. PageSpace rasterizes it directly and FrameDrawList (DrawList.hpp)
 // orders it among the frame's remaining packets.
 namespace VS::Render {
+
+class TextureInstance;
+
+struct NativeTextureMaterial {
+  std::shared_ptr<const TextureInstance> texture{};
+  std::uint32_t palette_row = 0;
+  BlendMode blend = BlendMode::kAverage;
+
+  [[nodiscard]] std::expected<void, std::string> Validate() const;
+  friend bool operator==(const NativeTextureMaterial&,
+                         const NativeTextureMaterial&) = default;
+};
 
 // A texture page in the page space, as the GPU addresses it: the page x in
 // 64-pixel units (bits 0-3), y 256 (bit 4), the semi-transparency mode (bits
@@ -38,6 +56,9 @@ struct DrawMaterial {
   bool raw_texture = false;
   TexturePageId page{};
   PaletteId palette{};
+  // Owned sources use image-local UVs and a transparent border, not page-space
+  // coordinates, CLUTs or the legacy texture window. Blend is explicit.
+  std::optional<NativeTextureMaterial> native_texture = std::nullopt;
 
   friend bool operator==(const DrawMaterial&, const DrawMaterial&) = default;
 };

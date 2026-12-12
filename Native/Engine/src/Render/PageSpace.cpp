@@ -6,6 +6,7 @@
 #include <stdexcept>
 
 #include "Core/Log.hpp"
+#include "Render/TextureInstance.hpp"
 
 namespace VS::Render {
 
@@ -25,6 +26,19 @@ u32 Expand(u16 c) {
   const u32 r = c & 31, g = (c >> 5) & 31, b = (c >> 10) & 31;
   return 0xFF000000u | ((b << 3 | b >> 2) << 16) | ((g << 3 | g >> 2) << 8) |
          (r << 3 | r >> 2);
+}
+
+u16 NativeTexel(const NativeTextureMaterial& material, i32 u, i32 v) {
+  const auto& image = material.texture->Image();
+  if (u < 0 || v < 0 || static_cast<u32>(u) >= image.width ||
+      static_cast<u32>(v) >= image.height) {
+    return Content::kTransparentWord;
+  }
+  const auto index = static_cast<usize>(v) * image.width + static_cast<u32>(u);
+  if (Content::IsIndexed(image.depth)) {
+    return image.palettes[material.palette_row][image.indices[index]];
+  }
+  return image.texels[index];
 }
 
 }  // namespace
@@ -84,6 +98,23 @@ void PageSpace::TracePrimitive(std::uintptr_t command_address, u32 opcode,
         "\"uv\":[{},{}],\"rgb\":[{},{},{}]}}",
         vertex.x - m_offX, vertex.y - m_offY, vertex.x, vertex.y, vertex.u,
         vertex.v, vertex.r, vertex.g, vertex.b);
+  }
+  if (primitive.native_texture != nullptr) {
+    const auto& material = *primitive.native_texture;
+    const auto& image = material.texture->Image();
+    VS::Core::LogTrace(
+        "effect-path",
+        "{{\"kind\":\"primitive\",\"command_address\":{},\"opcode\":{},"
+        "\"textured\":{},\"raw\":{},\"native_texture\":true,"
+        "\"dimensions\":[{},{}],\"palette_row\":{},"
+        "\"texture_depth_bits\":{},\"blend\":{},\"dither\":{},"
+        "\"draw_offset\":[{},{}],\"draw_area\":[{},{},{},{}],"
+        "\"vertices\":[{}]}}",
+        command_address, opcode, primitive.textured, primitive.raw, image.width,
+        image.height, material.palette_row, Content::BitsPerPixel(image.depth),
+        static_cast<int>(material.blend), m_dither, m_offX, m_offY, m_areaX1,
+        m_areaY1, m_areaX2, m_areaY2, points);
+    return;
   }
   VS::Core::LogTrace(
       "effect-path",
@@ -395,8 +426,17 @@ bool PageSpace::DrawAt(const DrawPolygon& polygon,
   p.semi = material.semi_transparent;
   p.raw = material.raw_texture;
   if (p.textured) {
-    p.clut = material.palette.word;
-    SetTexturePage(material.page.word);
+    if (material.native_texture) {
+      if (const auto valid = material.native_texture->Validate(); !valid) {
+        Core::LogError("render", "native texture draw refused: {}",
+                       valid.error());
+        return false;
+      }
+      p.native_texture = &*material.native_texture;
+    } else {
+      p.clut = material.palette.word;
+      SetTexturePage(material.page.word);
+    }
   }
   const usize n = polygon.corner_count;
   std::array<Vertex, kDrawQuadCorners> v{};
@@ -478,7 +518,9 @@ void PageSpace::Plot(i32 x, i32 y, i32 r, i32 g, i32 b, i32 u, i32 v,
   bool blend = p.semi;
   u16 top = 0;
   if (p.textured) {
-    const u16 t = Texel(u, v, p.clut);
+    const u16 t = p.native_texture != nullptr
+                      ? NativeTexel(*p.native_texture, u, v)
+                      : Texel(u, v, p.clut);
     if (t == 0) {
       return;  // fully transparent texel
     }
@@ -502,7 +544,10 @@ void PageSpace::Plot(i32 x, i32 y, i32 r, i32 g, i32 b, i32 u, i32 v,
   bb = Clamp(bb, 0, 255) >> 3;
   if (blend) {
     const i32 dr = d & 31, dg = (d >> 5) & 31, db = (d >> 10) & 31;
-    switch (m_semiMode) {
+    const int mode = p.native_texture != nullptr
+                         ? static_cast<int>(p.native_texture->blend)
+                         : m_semiMode;
+    switch (mode) {
       case 0:
         rr = (dr + rr) >> 1, gg = (dg + gg) >> 1, bb = (db + bb) >> 1;
         break;

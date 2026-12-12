@@ -416,7 +416,7 @@ void CheckTintedFieldDraw(RoomDrawRig& rig) {
 }
 
 void CheckUvOrder(RoomDrawRig& rig) {
-  constexpr VS::Render::DrawMaterial kRoomMaterial{
+  const VS::Render::DrawMaterial room_material{
       .gouraud = true, .textured = true, .page = {0x15}, .palette = {0x1234}};
   rig.ClearAndRewind();
   rig.Draw(0);
@@ -424,7 +424,7 @@ void CheckUvOrder(RoomDrawRig& rig) {
   const auto [triangle, slot] = render_tests::ListedItemAt(0);
   CHECK(slot == 256);
   CHECK(triangle.corner_count == 3);
-  CHECK(triangle.material == kRoomMaterial);
+  CHECK(triangle.material == room_material);
   CHECK(triangle.corners[0].u == 10);
   CHECK(triangle.corners[1].v == 40);
   CHECK(triangle.corners[2].u == 50);

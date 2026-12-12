@@ -123,18 +123,17 @@ Weapons are §6.2.4 and ZUD enemy archetypes §6.2.5.
     - Indices past the model's palette are drawn at run time from the rest of the model's CLUT row (a weapon's palette shares the row from column 160); the preview shows them transparent and the sidecar's note says so.
     - The extractor refuses a sheet entry that names no listed ETM or the wrong sector count, a sheet named by no entry or by two, an entry naming a sheet but no set, a set whose texture rows give no model line 0, repeat a model or a line or pass the sheet's end, and a region whose model is not a listed SHP. The output depends on `BATTLE.PRG`, the set and each region's model and lender; a change to any of them reconverts the sheet. A rerun leaves unchanged sheets and their edits alone; `--force` rewrites them.
     - At runtime, `Content::LoadConvertedActorTexture` serves the effect texture read (`ActorAssetsLive` `BeginFileRead`, `kEffectTexture`) and never reads the sheet from the disc. It rebuilds the sheet from the region images, which must be the sheet's indexed images, one line wide and in contiguous lines, each at the depth its model (named by the sidecar's `texture` dependency and loaded from its own glTF) draws its texture at. An edit that breaks this is refused with the image named; a rebuilt sheet larger than the original read is refused and uploads nothing. `RequireConversions` refuses to start without the `etm-png` batch.
-    - `Content::LoadActorTextureDefinition` resolves a registered set to immutable region images and model definitions.
-      It rechecks current files, dependency hashes, model depth and unique image/model bindings, retaining current
-      base-palette owners including texture lenders. Snapshots survive edits and store teardown.
-      Native regions can change dimensions independently. ETM packing, contiguous
-      source offsets and its sheet-height limit belong only to the explicit reconstruction reader, which delegates
-      image/model loading to this API. The live stream still reconstructs ETM; direct actor-local application and
-      restoration remain required work on [#207](https://github.com/JEschete/VS-NativePort/issues/207).
-    - `Render::TextureInstance` shares an immutable base image but owns its current pixels. Replacing a complete
-      ordered patch list restores old footprints, preserves base palettes and exact color words, and publishes
-      nothing on invalid source/depth/rectangle/palette bindings. Patch coordinates are pixels, with no packed-word
-      alignment requirement; later patches win overlaps. This core is not yet connected to production drawing,
-      queued animation updates or shared-set retirement.
+    - `Content::LoadActorTextureDefinition` resolves stable IDs to immutable images and model/base-palette owners,
+      including current lenders. It validates current dependencies, depth and unique image/model bindings.
+      Snapshots survive edits and store teardown. Region dimensions are independent; ETM packing and sheet limits
+      apply only to the explicit reconstruction reader, which uses this API. Production still reconstructs ETM.
+    - `Render::TextureInstance` shares an immutable base but owns current pixels. Replacing ordered patches restores
+      old footprints and preserves base palettes/color words; invalid source/depth/rectangle/palette bindings
+      change nothing. Coordinates are pixels, not packed words; later patches win overlaps.
+    - `NativeTextureMaterial` binds owned images to typed polygons with explicit palette/blend selection and
+      image-local UVs (transparent border), without source page uploads or CLUT lookup. Frames retain owners;
+      packet encoding refuses native materials. Production actor drawing, deferred updates, complete actor/equipment
+      palettes and retirement remain [#207](https://github.com/JEschete/VS-NativePort/issues/207) work.
 - **Extension adoption gate:** once the payload is exercised by both consumers, assess packaging it as one documented optional vendor extension. Choose a project/vendor namespace, publish its schema and fallback behavior, and test both readers before switching the writer. Do not invent a `KHR_` or `EXT_` standard. The extension must be in `extensionsUsed`, but not `extensionsRequired`, only while the asset has a valid standard preview without it. See the [glTF extension rules](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#specifying-extensions) and [extension registry guidance](https://github.com/KhronosGroup/glTF/tree/main/extensions).
 - There is **one authoritative VS payload** per asset. A packaging change requires a schema/converter-version change and an explicit migration; do not emit independently editable copies in both `extras` and an extension. A native loader rejects missing required VS data or unsupported versions with an actionable error, even when a generic viewer can still show the baseline.
 - Ordinary viewers need not execute facial tracks, event commands or VS rendering rules. Ignoring custom data is not a promise to preserve it on re-export. Before accepting an edited model, validate the VS payload and references; missing or altered metadata must be reported, not silently defaulted.

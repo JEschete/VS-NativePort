@@ -611,8 +611,7 @@ struct LiveFrame {
 using render_tests::ListedItems;
 // The frame buffer budget's measure is the size of the GP0 packet the original
 // wrote for each room polygon shape.
-[[nodiscard]] constexpr std::size_t PacketWordsOf(bool textured,
-                                                  std::size_t corners) {
+[[nodiscard]] std::size_t PacketWordsOf(bool textured, std::size_t corners) {
   Render::DrawPolygon polygon{};
   polygon.material.gouraud = true;
   polygon.material.textured = textured;
@@ -623,12 +622,12 @@ using render_tests::ListedItems;
 
 TEST_CASE("Room packet-equivalent words are the original's packet sizes",
           "[render][room]") {
-  STATIC_REQUIRE(PacketWordsOf(true, Render::kDrawTriangleCorners) ==
-                 Render::kRoomTrianglePacketWords);
-  STATIC_REQUIRE(PacketWordsOf(true, Render::kDrawQuadCorners) ==
-                 Render::kRoomQuadPacketWords);
-  STATIC_REQUIRE(PacketWordsOf(false, Render::kDrawTriangleCorners) ==
-                 Render::kSkyDomePacketWords);
+  CHECK(PacketWordsOf(true, Render::kDrawTriangleCorners) ==
+        Render::kRoomTrianglePacketWords);
+  CHECK(PacketWordsOf(true, Render::kDrawQuadCorners) ==
+        Render::kRoomQuadPacketWords);
+  CHECK(PacketWordsOf(false, Render::kDrawTriangleCorners) ==
+        Render::kSkyDomePacketWords);
 }
 
 TEST_CASE("Room group views follow the camera and face camera-facing groups",

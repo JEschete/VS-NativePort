@@ -3,7 +3,7 @@
 ## Current state
 
 Branch: `main`. Published baseline:
-`54c0a72dff24c389770c06c8129d56cbc1407006`.
+`a789893b8b9e7bf8e5675f0c402eb6e510862cc7`.
 [#602](https://github.com/JEschete/VS-NativePort/issues/602),
 [#603](https://github.com/JEschete/VS-NativePort/issues/603),
 [#606](https://github.com/JEschete/VS-NativePort/issues/606),
@@ -13,7 +13,7 @@ are closed.
 Production shared-scene playback and a native binding edit are recorded on
 [#206](https://github.com/JEschete/VS-NativePort/issues/206#issuecomment-7637763739).
 Current work is the typed actor-texture prerequisite on
-[#207](https://github.com/JEschete/VS-NativePort/issues/207#issuecomment-7640553862).
+[#207](https://github.com/JEschete/VS-NativePort/issues/207#issuecomment-7640868304).
 Use production definitions and playback to build the shared inspector before
 assigning unproven semantic names to the remaining shared clips.
 
@@ -39,7 +39,9 @@ model/base-palette owners. Retained snapshots survive edits and store teardown;
 the live effect stream still uses the explicit ETM reconstruction reader.
 Native texture instances own their current pixels, atomically replace ordered
 patches and restore earlier footprints without changing a shared base or its
-palettes. This core still needs the production drawing and lifecycle bindings.
+palettes. Typed polygon materials can render those owned images with explicit
+palette/blend selection and frame-held ownership, without source page uploads.
+Production actors still need the drawing and lifecycle bindings.
 
 Paired effect reads stage until publication, release on cancellation/refusal,
 and do not acquire pages before validation. Shared retirement prechecks

@@ -130,7 +130,7 @@ constexpr std::uint8_t kRimBlack = 0;
 using Render::DrawMaterial;
 using Render::DrawModeSetting;
 constexpr DrawModeSetting kRimDrawMode{.page = {.word = 0x20}, .dither = true};
-constexpr DrawMaterial kShadedBlend{.gouraud = true, .semi_transparent = true};
+const DrawMaterial kShadedBlend{.gouraud = true, .semi_transparent = true};
 struct VignetteCorner {
   std::uint32_t xy;
   std::int32_t first_step;

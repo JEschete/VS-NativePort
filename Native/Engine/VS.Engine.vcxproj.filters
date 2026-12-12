@@ -1098,6 +1098,9 @@
     <ClInclude Include="include\Platform\Sha256.hpp">
       <Filter>include\Platform</Filter>
     </ClInclude>
+    <ClInclude Include="include\Render\BlendMode.hpp">
+      <Filter>include\Render</Filter>
+    </ClInclude>
     <ClInclude Include="include\Render\CameraView.hpp">
       <Filter>include\Render</Filter>
     </ClInclude>

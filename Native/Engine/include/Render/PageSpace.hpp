@@ -74,8 +74,9 @@ class PageSpace {
   // Draws a typed polygon with the current draw state, as the equivalent
   // polygon packet would: corners are offset by the draw offset and clipped
   // to the draw area, and a textured polygon makes its page and
-  // semi-transparency mode current. False, drawing nothing, when the corner
-  // count is not three or four.
+  // semi-transparency mode current. Owned texture materials instead sample
+  // their image and explicit palette/blend without changing the legacy page.
+  // False, drawing nothing, for an invalid corner count or native material.
   bool Draw(const DrawPolygon& polygon);
   // As above, additionally confined to `target` (pixels outside it are not
   // written); the texture page still becomes current when nothing is drawn.
@@ -106,6 +107,7 @@ class PageSpace {
   struct Prim {
     bool textured = false, gouraud = false, semi = false, raw = false;
     u16 clut = 0;
+    const NativeTextureMaterial* native_texture = nullptr;
   };
 
   void Triangle(const Vertex& a, const Vertex& b, const Vertex& c,

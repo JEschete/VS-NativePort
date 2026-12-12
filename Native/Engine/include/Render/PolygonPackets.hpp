@@ -23,7 +23,8 @@ struct DrawModeSetting {
 
 // Links the polygon's packet, after the draw-mode command when one is given,
 // in front of the queue's chain. False, queueing nothing, for an invalid
-// corner count; false when the queue dropped the packet.
+// corner count or an owned native texture material; false when the queue
+// dropped the packet. Native texture materials require FrameDrawList.
 bool QueuePolygon(PacketQueue& queue, const DrawPolygon& polygon,
                   const std::optional<DrawModeSetting>& mode);
 }  // namespace VS::Render

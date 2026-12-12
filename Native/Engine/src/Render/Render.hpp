@@ -6,18 +6,11 @@
 #include <cstdint>
 
 #include "Core/Math/Records.hpp"
+#include "Render/BlendMode.hpp"
 
 namespace VS::Render {
 // decomp: vs_dithering (src/include/gpu.h:15)
 enum class Dithering : std::uint8_t { kOff = 0, kOn = 1 };
-
-// decomp: vs_semiTransparencyRate (src/include/gpu.h:8)
-enum class BlendMode : std::uint8_t {
-  kAverage = 0,
-  kAdd = 1,
-  kSubtract = 2,
-  kAddQuarter = 3
-};
 
 // decomp: vs_texMode (src/include/gpu.h:6)
 enum class TextureFormat : std::uint8_t {

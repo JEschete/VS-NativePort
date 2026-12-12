@@ -7,6 +7,8 @@
 #include <string>
 #include <utility>
 
+#include "Render/DrawPolygon.hpp"
+
 namespace VS::Render {
 namespace {
 
@@ -98,5 +100,23 @@ std::expected<void, std::string> TextureInstance::ReplacePatches(
 }
 
 void TextureInstance::Restore() { image_ = *base_; }
+
+std::expected<void, std::string> NativeTextureMaterial::Validate() const {
+  if (!texture) return std::unexpected("native material has no texture");
+  const auto& image = texture->Image();
+  if (Content::IsIndexed(image.depth)) {
+    if (palette_row >= image.palettes.size()) {
+      return std::unexpected(std::format(
+          "native material palette row {} exceeds its {} palette rows",
+          palette_row, image.palettes.size()));
+    }
+  } else if (palette_row != 0) {
+    return std::unexpected("a direct native texture has no palette rows");
+  }
+  if (blend > BlendMode::kAddQuarter) {
+    return std::unexpected("native material has an invalid blend mode");
+  }
+  return {};
+}
 
 }  // namespace VS::Render

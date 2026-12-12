@@ -7,6 +7,8 @@
 #include <optional>
 #include <span>
 
+#include "Core/Log.hpp"
+
 namespace VS::Render {
 namespace {
 constexpr std::uint32_t kPolygonCommand = 0x20;
@@ -58,6 +60,12 @@ std::uint32_t TextureWord(const DrawPolygon& polygon, std::size_t corner) {
 bool QueuePolygon(PacketQueue& queue, const DrawPolygon& polygon,
                   const std::optional<DrawModeSetting>& mode) {
   if (!polygon.HasValidCornerCount()) return false;
+  if (polygon.material.native_texture) {
+    Core::LogError("render",
+                   "polygon packet refused: native textures require typed "
+                   "drawing");
+    return false;
+  }
   std::array<std::uint32_t, kMaxPolygonPacketWords> packet{};
   std::size_t words = 1;
   if (mode) {

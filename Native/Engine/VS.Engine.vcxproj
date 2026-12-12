@@ -519,6 +519,7 @@
     <ClInclude Include="include\Platform\LogicalTicks.hpp" />
     <ClInclude Include="include\Platform\Paths.hpp" />
     <ClInclude Include="include\Platform\Sha256.hpp" />
+    <ClInclude Include="include\Render\BlendMode.hpp" />
     <ClInclude Include="include\Render\CameraView.hpp" />
     <ClInclude Include="include\Render\CameraViewLive.hpp" />
     <ClInclude Include="include\Render\DepthCue.hpp" />

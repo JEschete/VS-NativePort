@@ -97,6 +97,13 @@ std::optional<std::size_t> FrameDrawList::Submit(const DrawPolygon& polygon,
     Refuse("invalid corner count", slot);
     return std::nullopt;
   }
+  if (polygon.material.textured && polygon.material.native_texture) {
+    if (const auto valid = polygon.material.native_texture->Validate();
+        !valid) {
+      Refuse(valid.error().c_str(), slot);
+      return std::nullopt;
+    }
+  }
   if (items_.size() >= kCapacity) {
     Refuse("list full", slot);
     return std::nullopt;

@@ -1,8 +1,10 @@
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
+#include <memory>
 #include <optional>
 #include <span>
 #include <utility>
@@ -12,6 +14,7 @@
 #include <catch2/generators/catch_generators.hpp>
 #include <catch2/generators/catch_generators_range.hpp>
 
+#include "Content/NativeImage.hpp"
 #include "Legacy/Render/LibGpu.hpp"
 #include "Render/DisplayControl.hpp"
 #include "Render/DrawList.hpp"
@@ -19,6 +22,7 @@
 #include "Render/FrameWarp.hpp"
 #include "Render/PageSpace.hpp"
 #include "Render/PolygonPackets.hpp"
+#include "Render/TextureInstance.hpp"
 #include "Render/UiPackets.hpp"
 
 namespace {
@@ -526,4 +530,230 @@ TEST_CASE("The frame draw list holds a bounded number of items",
   CHECK(list.Submit(polygon, 0).has_value());
   CHECK(list.Abandon() == 1);
   CHECK_FALSE(list.IsOpen());
+}
+
+namespace {
+using VS::Content::ImageDepth;
+using VS::Content::NativeImage;
+using VS::Render::BlendMode;
+using VS::Render::NativeTextureMaterial;
+using VS::Render::TextureInstance;
+
+std::shared_ptr<NativeImage> NativeDrawImage(ImageDepth depth) {
+  constexpr std::array<u16, 5> kColors{0, 0x8000, 0x001F, 0x83E0, 0x7C00};
+  constexpr std::array<u16, 5> kAlternate{0, 0x8000, 0x7C00, 0xFC00, 0x03E0};
+  auto image = std::make_shared<NativeImage>();
+  image->depth = depth;
+  image->width = 32;
+  image->height = 16;
+  const std::size_t size = std::size_t{image->width} * image->height;
+  if (depth == ImageDepth::kDirect16) {
+    image->texels.resize(size);
+    for (std::size_t i = 0; i < size; ++i) {
+      image->texels[i] = kColors[i % kColors.size()];
+    }
+    return image;
+  }
+  const std::array<std::uint8_t, 5> indices =
+      depth == ImageDepth::kIndexed8
+          ? std::array<std::uint8_t, 5>{0, 1, 2, 128, 255}
+          : std::array<std::uint8_t, 5>{0, 1, 2, 3, 4};
+  image->palettes.resize(2,
+                         std::vector<u16>(VS::Content::PaletteCapacity(depth)));
+  for (std::size_t i = 0; i < indices.size(); ++i) {
+    image->palettes[0][indices[i]] = kColors[i];
+    image->palettes[1][indices[i]] = kAlternate[i];
+  }
+  image->indices.resize(size);
+  for (std::size_t i = 0; i < size; ++i) {
+    image->indices[i] = indices[i % indices.size()];
+  }
+  return image;
+}
+
+std::shared_ptr<TextureInstance> OwnedTexture(
+    std::shared_ptr<const NativeImage> image) {
+  auto instance = TextureInstance::Create(std::move(image));
+  REQUIRE(instance.has_value());
+  if (!instance) return nullptr;
+  return std::make_shared<TextureInstance>(std::move(*instance));
+}
+
+u16 UploadReferenceTexture(PageSpace& pages, const NativeImage& image,
+                           std::uint32_t palette, BlendMode blend) {
+  const auto words = VS::Content::PackedWords(image);
+  pages.Upload({640, 256,
+                static_cast<int>(image.width /
+                                 VS::Content::PixelsPerHalfword(image.depth)),
+                static_cast<int>(image.height)},
+               words.data());
+  if (VS::Content::IsIndexed(image.depth)) {
+    pages.Upload({768, 0, static_cast<int>(image.PaletteEntries()), 1},
+                 image.palettes[palette].data());
+  }
+  const int depth = image.depth == ImageDepth::kIndexed4
+                        ? 0
+                        : (image.depth == ImageDepth::kIndexed8 ? 1 : 2);
+  return static_cast<u16>(
+      VS::Legacy::getTPage(depth, static_cast<int>(blend), 640, 256));
+}
+
+std::vector<u16> DrawAreaPixels(const PageSpace& pages) {
+  std::vector<u16> pixels(std::size_t{160} * 120);
+  pages.Download({0, 0, 160, 120}, pixels.data());
+  return pixels;
+}
+
+PageSpace DrawTexturePair(const std::shared_ptr<TextureInstance>& first,
+                          const std::shared_ptr<TextureInstance>& second) {
+  PageSpace pages;
+  pages.Fill({0, 0, 160, 120}, 0x30, 0x60, 0x90);
+  auto polygon = Typed(0x2D);
+  polygon.material.native_texture = NativeTextureMaterial{.texture = first};
+  REQUIRE(pages.Draw(polygon));
+  polygon = Typed(0x2D, 80);
+  polygon.material.native_texture = NativeTextureMaterial{.texture = second};
+  REQUIRE(pages.Draw(polygon));
+  return pages;
+}
+
+std::vector<u16> SecondTexturePixels(const PageSpace& pages) {
+  std::vector<u16> pixels(std::size_t{80} * 120);
+  pages.Download({80, 0, 80, 120}, pixels.data());
+  return pixels;
+}
+}  // namespace
+
+TEST_CASE("Owned native textures match indexed and direct page-space drawing",
+          "[render][typed-draw][native-texture-draw]") {
+  const auto depth = GENERATE(ImageDepth::kIndexed4, ImageDepth::kIndexed8,
+                              ImageDepth::kDirect16);
+  const auto blend = GENERATE(BlendMode::kAverage, BlendMode::kAdd,
+                              BlendMode::kSubtract, BlendMode::kAddQuarter);
+  const auto command =
+      GENERATE(0x24u, 0x25u, 0x26u, 0x27u, 0x2Cu, 0x2Du, 0x2Eu, 0x2Fu, 0x34u,
+               0x35u, 0x36u, 0x37u, 0x3Cu, 0x3Du, 0x3Eu, 0x3Fu);
+  const bool dither = GENERATE(false, true);
+  CAPTURE(depth, blend, command, dither);
+  const auto image = NativeDrawImage(depth);
+  const std::uint32_t row = depth == ImageDepth::kIndexed8 ? 1 : 0;
+  PageSpace reference;
+  PageSpace native;
+  for (auto* surface : {&reference, &native}) {
+    surface->Fill({0, 0, 160, 120}, 0x30, 0x60, 0x90);
+    surface->SetDrawOffset(5, 3);
+    surface->SetDither(dither);
+  }
+  auto polygon = Typed(command);
+  polygon.material.page.word =
+      UploadReferenceTexture(reference, *image, row, blend);
+  REQUIRE(reference.Draw(polygon));
+  native.SetTexturePage(0x123);
+  native.SetTextureWindow(0xFFFFF);
+  polygon.material.native_texture = NativeTextureMaterial{
+      .texture = OwnedTexture(image), .palette_row = row, .blend = blend};
+  REQUIRE(native.Draw(polygon));
+  CHECK(std::ranges::equal(DrawAreaPixels(native), DrawAreaPixels(reference)));
+  CHECK(native.At(640, 256) == 0);
+  CHECK(native.At(768, 0) == 0);
+}
+
+TEST_CASE("Owned native texture coordinates outside the image are transparent",
+          "[render][typed-draw][native-texture-draw]") {
+  PageSpace pages;
+  pages.Fill({0, 0, 160, 120}, 0x30, 0x60, 0x90);
+  const auto before = DrawAreaPixels(pages);
+  auto polygon = Typed(0x2D);
+  polygon.material.native_texture = NativeTextureMaterial{
+      .texture = OwnedTexture(NativeDrawImage(ImageDepth::kIndexed4))};
+  for (auto& corner : polygon.corners) {
+    corner.u = 255;
+    corner.v = 255;
+  }
+  REQUIRE(pages.Draw(polygon));
+  CHECK(std::ranges::equal(DrawAreaPixels(pages), before));
+}
+
+TEST_CASE("A typed frame retains native texture owners until it closes",
+          "[render][typed-draw][native-texture-draw]") {
+  const DrawListGuard guard;
+  FrameDrawList& list = GameFrameDrawList();
+  SceneTable scene(2);
+  PageSpace reference;
+  ResetGamePages();
+  Prepare(reference, false);
+  auto owner = OwnedTexture(NativeDrawImage(ImageDepth::kIndexed4));
+  const std::weak_ptr<TextureInstance> retained = owner;
+  auto polygon = Typed(0x2D);
+  polygon.material.native_texture = NativeTextureMaterial{.texture = owner};
+  REQUIRE(reference.Draw(polygon));
+  REQUIRE(list.Open(scene.Entries(0), {.surface = &GamePages()}));
+  REQUIRE(list.Submit(polygon, 0).has_value());
+  polygon.material.native_texture.reset();
+  owner.reset();
+  CHECK_FALSE(retained.expired());
+  static_cast<void>(scene.Walk());
+  CHECK(std::ranges::equal(DrawAreaPixels(GamePages()),
+                           DrawAreaPixels(reference)));
+  CHECK(list.Close() == 0);
+  CHECK(retained.expired());
+}
+
+TEST_CASE("Invalid native texture materials publish and draw nothing",
+          "[render][typed-draw][native-texture-draw]") {
+  auto polygon = Typed(0x2D);
+  NativeTextureMaterial material{
+      .texture = OwnedTexture(NativeDrawImage(ImageDepth::kIndexed4))};
+  SECTION("missing owner") { material.texture.reset(); }
+  SECTION("missing palette row") { material.palette_row = 2; }
+  SECTION("a direct image has no selectable palettes") {
+    material.texture = OwnedTexture(NativeDrawImage(ImageDepth::kDirect16));
+    material.palette_row = 1;
+  }
+  SECTION("unknown blending") {
+    material.blend = std::bit_cast<BlendMode>(std::uint8_t{4});
+  }
+  polygon.material.native_texture = material;
+  PageSpace pages;
+  pages.Fill({0, 0, 160, 120}, 0x30, 0x60, 0x90);
+  const auto before = DrawAreaPixels(pages);
+  CHECK_FALSE(pages.Draw(polygon));
+  CHECK(std::ranges::equal(DrawAreaPixels(pages), before));
+  FrameDrawList list;
+  SceneTable scene(2);
+  REQUIRE(list.Open(scene.Entries(0), {.surface = &pages}));
+  CHECK_FALSE(list.Submit(polygon, 0));
+  CHECK(list.ItemCount() == 0);
+  CHECK(list.Close() == 0);
+}
+
+TEST_CASE("Native texture materials cannot silently become legacy packets",
+          "[render][typed-draw][native-texture-draw]") {
+  auto polygon = Typed(0x2D);
+  polygon.material.native_texture = NativeTextureMaterial{
+      .texture = OwnedTexture(NativeDrawImage(ImageDepth::kIndexed4))};
+  CapturedPackets packets;
+  CHECK_FALSE(VS::Render::QueuePolygon(packets, polygon, std::nullopt));
+  CHECK(packets.packets.empty());
+}
+
+TEST_CASE("Owned texture patches change only their bound draw",
+          "[render][typed-draw][native-texture-draw]") {
+  const auto base = NativeDrawImage(ImageDepth::kIndexed8);
+  const auto first = OwnedTexture(base);
+  const auto second = OwnedTexture(base);
+  const auto before = DrawTexturePair(first, second);
+  auto source = NativeDrawImage(ImageDepth::kIndexed8);
+  std::ranges::fill(source->indices, 128);
+  const VS::Render::TexturePatch patch{
+      .source = source, .width = 32, .height = 16};
+  REQUIRE(first->ReplacePatches(std::span(&patch, 1)));
+  const auto during = DrawTexturePair(first, second);
+  CHECK_FALSE(
+      std::ranges::equal(DrawAreaPixels(before), DrawAreaPixels(during)));
+  CHECK(std::ranges::equal(SecondTexturePixels(before),
+                           SecondTexturePixels(during)));
+  first->Restore();
+  const auto after = DrawTexturePair(first, second);
+  CHECK(std::ranges::equal(DrawAreaPixels(before), DrawAreaPixels(after)));
 }
