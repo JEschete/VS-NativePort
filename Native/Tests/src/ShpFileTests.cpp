@@ -1367,9 +1367,10 @@ TEST_CASE("Stable-ID model and animation readers share immutable definitions",
 }
 
 void WriteCharacterGeometry(const ModelRoot& root,
-                            const content::ShpModelDocument& document) {
+                            const content::ShpModelDocument& document,
+                            std::string_view stem = "4F") {
   const extract::ModelGltfSpec spec{
-      .stem = "4F",
+      .stem = stem,
       .image_uri = "4F.png",
       .generator = "native model fixture",
       .uv_scale =
@@ -2394,6 +2395,223 @@ TEST_CASE(
   CHECK(root.Convert().actor_textures.unchanged == 1);
   CheckEditedSheetLoads(root);
   CheckRefusedSheetLoads(root);
+}
+
+const content::DataStore& OpenTextureStore(const ModelRoot& root) {
+  REQUIRE(root.Convert().actor_textures.converted == 1);
+  REQUIRE(content::DataStore::Open(root.Root()).has_value());
+  const auto* store = content::DataStore::Get();
+  if (store == nullptr) throw std::logic_error("no texture test store");
+  return *store;
+}
+
+const content::ActorTextureRegionDefinition& TextureRegion(
+    const content::ActorTextureDefinition& definition, std::string_view id) {
+  const auto found = std::ranges::find_if(
+      definition.regions,
+      [&](const auto& region) { return region.image->id == id; });
+  if (found == definition.regions.end()) {
+    throw std::logic_error("missing texture test region");
+  }
+  return *found;
+}
+
+void AuthorFourBitLender(const ModelRoot& root,
+                         const content::DataStore& store) {
+  auto lender = *VS::test_support::Required(
+      content::LoadCharacterModelDefinition(store, "model.obj.4f"));
+  lender.shp = SampleShp(true);
+  lender.shp.sequence.clear();
+  WriteCharacterGeometry(root, lender);
+  auto borrower = *VS::test_support::Required(
+      content::LoadCharacterModelDefinition(store, "model.obj.50"));
+  borrower.shp = lender.shp;
+  borrower.shp.texture.reset();
+  borrower.shp.lender = kSampleLender;
+  borrower.lender_texture = content::ShpUvScale(lender);
+  WriteCharacterGeometry(root, borrower, "50");
+  const auto directory = root.Root() / content::kShpModelDirectory;
+  auto image =
+      VS::test_support::Required(content::LoadImageFiles(directory, "4F"));
+  image.image.depth = content::ImageDepth::kIndexed4;
+  if (!borrower.lender_texture) {
+    throw std::logic_error("no test lender dimensions");
+  }
+  image.image.width = borrower.lender_texture->width;
+  image.image.height = borrower.lender_texture->height;
+  image.image.indices.assign(
+      std::size_t{image.image.width} * image.image.height, 1);
+  const auto files =
+      VS::test_support::Required(extract::EncodeImageFiles(image, "4F"));
+  REQUIRE(extract::WriteImageFiles(directory, files).has_value());
+  for (const auto* model : {"4F", "50"}) {
+    EditRegion(root, model, [](content::ImageDocument& region) {
+      region.image.depth = content::ImageDepth::kIndexed4;
+      region.image.width *= 2;
+      region.image.indices.assign(
+          std::size_t{region.image.width} * region.image.height, 1);
+    });
+  }
+}
+
+TEST_CASE("Native actor regions use their current borrowed texture depth",
+          "[content-models][etm][native-actor-textures]") {
+  const ModelRoot root(SheetSources(EncodedSheet(SampleSheet())),
+                       kSheetFirstSector);
+  content::DataStore::ScopedOverride restore;
+  const auto& store = OpenTextureStore(root);
+  AuthorFourBitLender(root, store);
+  const auto loaded = VS::test_support::Required(
+      content::LoadActorTextureDefinition(store, "actor-texture.obj.e001"));
+  const auto& borrower = TextureRegion(*loaded, "image.obj.e001.50");
+  CHECK(borrower.model->id == "model.obj.50");
+  CHECK(borrower.texture->id == "model.obj.4f");
+  CHECK(borrower.image->image.depth == content::ImageDepth::kIndexed4);
+  if (!borrower.texture->shp.texture) {
+    FAIL("no resolved test texture");
+    return;
+  }
+  CHECK_FALSE(borrower.texture->shp.texture->Is8Bit());
+}
+
+TEST_CASE("Native actor texture snapshots accept independent region edits",
+          "[content-models][etm][native-actor-textures]") {
+  const ModelRoot root(SheetSources(EncodedSheet(SampleSheet())),
+                       kSheetFirstSector);
+  std::shared_ptr<const content::ActorTextureDefinition> original;
+  {
+    content::DataStore::ScopedOverride restore;
+    const auto& store = OpenTextureStore(root);
+    original = VS::test_support::Required(
+        content::LoadActorTextureDefinition(store, "actor-texture.obj.e001"));
+    CHECK(TextureRegion(*original, "image.obj.e001.4f").model->id ==
+          "model.obj.4f");
+    EditRegion(root, "4F", [](content::ImageDocument& document) {
+      document.image.height = content::kEtmMaxHeight + 1;
+      document.image.indices.assign(
+          std::size_t{document.image.width} * document.image.height, 1);
+    });
+    const auto edited = VS::test_support::Required(
+        content::LoadActorTextureDefinition(store, "actor-texture.obj.e001"));
+    const auto& image = TextureRegion(*edited, "image.obj.e001.4f").image;
+    CHECK(image->image.height == content::kEtmMaxHeight + 1);
+    CHECK(image->image.indices.back() == 1);
+    CHECK_FALSE(LoadSheet(root.Root(), root.Read(0)).has_value());
+  }
+  REQUIRE(original);
+  const auto& image = TextureRegion(*original, "image.obj.e001.4f").image;
+  CHECK(image->image.height == kFourBitRow);
+  CHECK(image->image.indices.front() == 0);
+}
+
+TEST_CASE("Native actor textures refuse invalid region identities and depth",
+          "[content-models][etm][native-actor-textures]") {
+  const ModelRoot root(SheetSources(EncodedSheet(SampleSheet())),
+                       kSheetFirstSector);
+  content::DataStore::ScopedOverride restore;
+  const auto& store = OpenTextureStore(root);
+  std::string_view id = "actor-texture.obj.e001";
+  std::string_view error;
+  SECTION("missing registration") {
+    id = "actor-texture.missing";
+    error = "not a registered etm-png output";
+  }
+  SECTION("source mismatch") {
+    EditRegion(root, "4F", [](content::ImageDocument& image) {
+      image.provenance.source_sha256 = std::string(64, 'b');
+    });
+    error = "does not match its conversion manifest";
+  }
+  SECTION("duplicate region identity") {
+    EditRegion(root, "51", [](content::ImageDocument& image) {
+      image.id = "image.obj.e001.4f";
+    });
+    error = "repeats region image.obj.e001.4f";
+  }
+  SECTION("incompatible model depth") {
+    EditRegion(root, "51", [](content::ImageDocument& image) {
+      image.image.depth = content::ImageDepth::kIndexed8;
+      image.image.width /= 2;
+      image.image.indices.resize(image.image.width);
+    });
+    error = "its model draws its texture at 4 bits";
+  }
+  const auto loaded = content::LoadActorTextureDefinition(store, id);
+  REQUIRE_FALSE(loaded.has_value());
+  CHECK(loaded.error().contains(error));
+}
+
+TEST_CASE("Native actor textures refuse unresolved or ambiguous models",
+          "[content-models][etm][native-actor-textures]") {
+  const ModelRoot root(SheetSources(EncodedSheet(SampleSheet())),
+                       kSheetFirstSector);
+  content::DataStore::ScopedOverride restore;
+  const auto& store = OpenTextureStore(root);
+  const auto lender = LoadRegion(root, "4F");
+  const auto dependency = std::ranges::find(lender.provenance.dependencies,
+                                            content::kEtmRegionModelRole,
+                                            &content::ImageDependency::role);
+  if (dependency == lender.provenance.dependencies.end()) {
+    FAIL("no test model dependency");
+    return;
+  }
+  std::string_view error;
+  SECTION("missing model") {
+    EditRegion(root, "50", [](content::ImageDocument& image) {
+      std::erase_if(image.provenance.dependencies, [](const auto& item) {
+        return item.role == content::kEtmRegionModelRole;
+      });
+    });
+    error = "names no model";
+  }
+  SECTION("unregistered dependency hash") {
+    EditRegion(root, "50", [](content::ImageDocument& image) {
+      for (auto& item : image.provenance.dependencies) {
+        if (item.role == content::kEtmRegionModelRole) {
+          item.source_sha256 = std::string(64, 'b');
+        }
+      }
+    });
+    error = "not registered at its source hash";
+  }
+  SECTION("two regions bind the same model") {
+    EditRegion(root, "50", [&](content::ImageDocument& image) {
+      for (auto& item : image.provenance.dependencies) {
+        if (item.role == content::kEtmRegionModelRole) item = *dependency;
+      }
+    });
+    error = "ambiguous regions for model model.obj.4f";
+  }
+  const auto loaded =
+      content::LoadActorTextureDefinition(store, "actor-texture.obj.e001");
+  REQUIRE_FALSE(loaded.has_value());
+  CHECK(loaded.error().contains(error));
+}
+
+TEST_CASE("Native actor texture dependencies invalidate only future reads",
+          "[content-models][etm][native-actor-textures]") {
+  const auto sources = SheetSources(EncodedSheet(SampleSheet()));
+  const ModelRoot root(sources, kSheetFirstSector);
+  content::DataStore::ScopedOverride restore;
+  const auto& store = OpenTextureStore(root);
+  const auto original = VS::test_support::Required(
+      content::LoadActorTextureDefinition(store, "actor-texture.obj.e001"));
+  const auto& dependency = sources.at(1);
+  const auto path = root.Root() / "disc" / dependency.path;
+  if (GENERATE(false, true)) {
+    REQUIRE(fs::remove(path));
+  } else {
+    auto changed = dependency.bytes;
+    changed.front() ^= std::byte{1};
+    WriteFile(path, changed);
+  }
+  CHECK_FALSE(
+      content::LoadActorTextureDefinition(store, "actor-texture.obj.e001"));
+  WriteFile(path, dependency.bytes);
+  const auto restored = VS::test_support::Required(
+      content::LoadActorTextureDefinition(store, "actor-texture.obj.e001"));
+  CHECK(*TextureRegion(*original, "image.obj.e001.50").image ==
+        *TextureRegion(*restored, "image.obj.e001.50").image);
 }
 
 // Why the actor texture converter refuses `sources`.

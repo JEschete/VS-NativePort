@@ -12,6 +12,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -337,13 +338,8 @@ LoadSequenceDocument(const DataStore& store, const ConvertedSource& bank,
   return std::shared_ptr<const ShpSequenceBankDocument>(*document, &*found);
 }
 
-// The depth the model `region` names draws its texture at: a model that
-// borrows a texture draws it at 8 bits (ActorAssets.cpp BorrowActorTexture),
-// one with its own at that texture's depth. The model loads from its glTF, so
-// an edit to the model counts.
-std::expected<ImageDepth, std::string> RegionModelDepth(
-    const DataStore& store, const ConvertedModelRead& read,
-    const ImageDocument& region) {
+std::expected<std::shared_ptr<const ShpModelDocument>, std::string>
+RegionModelDefinition(const DataStore& store, const ImageDocument& region) {
   const auto named = [](const ImageDependency& dependency) {
     return dependency.role == kEtmRegionModelRole;
   };
@@ -362,21 +358,89 @@ std::expected<ImageDepth, std::string> RegionModelDepth(
         std::format("{}: its model {} is not in the extracted data", region.id,
                     model->source));
   }
-  auto found = FindModel(
-      store,
-      {.lba = entry->lba,
-       .rounded_size =
-           std::uint64_t{entry->SectorCount()} * DataStore::kDataSectorBytes,
-       .event_lengths = read.event_lengths},
-      {.extension = kShpExtension, .converter = kShpModelConverterName});
+  auto found = FindConvertedSource(
+      store, {.lba = entry->lba,
+              .rounded_size = std::uint64_t{entry->SectorCount()} *
+                              DataStore::kDataSectorBytes,
+              .extension = kShpExtension,
+              .converter = kShpModelConverterName});
   if (!found) return std::unexpected(found.error());
-  auto document = LoadShpModel(store, found->source, found->location);
-  if (!document) return std::unexpected(document.error());
-  const ShpFile& shp = (*document)->shp;
-  return shp.lender.has_value() ||
-                 (shp.texture.has_value() && shp.texture->Is8Bit())
-             ? ImageDepth::kIndexed8
-             : ImageDepth::kIndexed4;
+  if (model->source_sha256 != found->conversion->source_sha256) {
+    return std::unexpected(
+        std::format("{}: its model {} has a different source hash", region.id,
+                    model->source));
+  }
+  return LoadCharacterModelDefinition(store, found->conversion->id);
+}
+
+std::expected<std::shared_ptr<const ShpModelDocument>, std::string>
+RegionTextureDefinition(const DataStore& store, const ShpModelDocument& model,
+                        const ImageDocument& region) {
+  auto texture = LoadCharacterTextureDefinition(store, model);
+  if (!texture) return std::unexpected(texture.error());
+  const auto& owner = *texture ? **texture : model;
+  if (!owner.shp.texture) {
+    return std::unexpected(region.id + ": its model has no texture");
+  }
+  const auto& image = *owner.shp.texture;
+  if (*texture &&
+      (!model.lender_texture || model.lender_texture->width != image.Width() ||
+       model.lender_texture->height != image.Height() ||
+       model.shp.colored != owner.shp.colored)) {
+    return std::unexpected(
+        region.id +
+        ": its texture lender has incompatible dimensions or layout");
+  }
+  const auto depth =
+      image.Is8Bit() ? ImageDepth::kIndexed8 : ImageDepth::kIndexed4;
+  if (region.image.depth != depth) {
+    return std::unexpected(std::format(
+        "{} is {} bits deep, but its model draws its texture at {} bits",
+        region.id, BitsPerPixel(region.image.depth), BitsPerPixel(depth)));
+  }
+  return texture;
+}
+
+std::expected<ActorTextureRegionDefinition, std::string> LoadTextureRegion(
+    const DataStore& store, const ConversionOutput& files,
+    const std::string& file) {
+  const fs::path stem = Platform::Utf8Path(std::string_view(file).substr(
+      0, file.size() - kImageSidecarSuffix.size()));
+  const std::string png =
+      file.substr(0, file.size() - kImageSidecarSuffix.size()) +
+      std::string(kImagePngSuffix);
+  if (std::ranges::find(files.files, png) == files.files.end()) {
+    return std::unexpected(file + ": its PNG is not registered");
+  }
+  auto image =
+      DecodeImageFiles(stem.filename().string(),
+                       DirectoryFileReader(store.Root() / stem.parent_path()));
+  if (!image) return std::unexpected(image.error());
+  if (image->provenance.source != files.source ||
+      image->provenance.source_sha256 != files.source_sha256) {
+    return std::unexpected(
+        std::format("{} does not match its conversion manifest", files.source));
+  }
+  for (const auto& dependency : image->provenance.dependencies) {
+    const bool registered = std::ranges::any_of(
+        files.dependencies, [&](const SourceDependency& source) {
+          return source.source == dependency.source &&
+                 source.source_sha256 == dependency.source_sha256;
+        });
+    if (!registered) {
+      return std::unexpected(
+          std::format("{}: dependency {} is not registered at its source hash",
+                      image->id, dependency.source));
+    }
+  }
+  auto model = RegionModelDefinition(store, *image);
+  if (!model) return std::unexpected(model.error());
+  auto texture = RegionTextureDefinition(store, **model, *image);
+  if (!texture) return std::unexpected(texture.error());
+  return ActorTextureRegionDefinition{
+      .model = *model,
+      .texture = *texture ? *std::move(texture) : *model,
+      .image = std::make_shared<const ImageDocument>(*std::move(image))};
 }
 
 // The one JSON file `source` lists besides image sidecars, which holds its
@@ -698,6 +762,40 @@ LoadAnimationSetDefinition(const DataStore& store, std::string_view id) {
   return std::make_shared<const AnimationSetDocument>(std::move(*document));
 }
 
+std::expected<std::shared_ptr<const ActorTextureDefinition>, std::string>
+LoadActorTextureDefinition(const DataStore& store, std::string_view id) {
+  auto source = FindNamedSource(
+      store, id,
+      {.extension = kEtmExtension, .converter = kEtmTextureConverterName},
+      kEtmTextureConverterVersion);
+  if (!source) return std::unexpected(source.error());
+  const auto& files = *source->files;
+  ActorTextureDefinition definition{.id = files.id,
+                                    .source = files.source,
+                                    .source_sha256 = files.source_sha256,
+                                    .regions = {}};
+  std::set<std::string> images;
+  std::set<std::string> models;
+  for (const auto& file : files.files) {
+    if (!file.ends_with(kImageSidecarSuffix)) continue;
+    auto region = LoadTextureRegion(store, files, file);
+    if (!region) return std::unexpected(region.error());
+    if (!images.insert(region->image->id).second) {
+      return std::unexpected(
+          std::format("{} repeats region {}", id, region->image->id));
+    }
+    if (!models.insert(region->model->id).second) {
+      return std::unexpected(std::format(
+          "{} has ambiguous regions for model {}", id, region->model->id));
+    }
+    definition.regions.push_back(*std::move(region));
+  }
+  if (definition.regions.empty()) {
+    return std::unexpected(std::format("{} has no region images", id));
+  }
+  return std::make_shared<const ActorTextureDefinition>(std::move(definition));
+}
+
 std::expected<std::shared_ptr<const ShpModelDocument>, std::string>
 LoadCharacterTextureDefinition(const DataStore& store,
                                const ShpModelDocument& model) {
@@ -857,32 +955,13 @@ std::expected<std::vector<std::byte>, std::string> LoadConvertedActorTexture(
                                   .extension = kEtmExtension,
                                   .converter = kEtmTextureConverterName});
   if (!sheet) return std::unexpected(sheet.error());
-  const ConversionOutput& files = *sheet->files;
+  auto definition = LoadActorTextureDefinition(store, sheet->conversion->id);
+  if (!definition) return std::unexpected(definition.error());
   std::vector<ImageDocument> regions;
-  for (const std::string& file : files.files) {
-    if (!file.ends_with(kImageSidecarSuffix)) continue;
-    // Each region's files are <directory>/<sheet>/<model>.*; the image reader
-    // takes the leaf stem in its own directory.
-    const std::filesystem::path stem(std::string_view(file).substr(
-        0, file.size() - kImageSidecarSuffix.size()));
-    auto region = DecodeImageFiles(
-        stem.filename().string(),
-        DirectoryFileReader(store.Root() / stem.parent_path()));
-    if (!region) return std::unexpected(region.error());
-    if (region->provenance.source_sha256 != files.source_sha256) {
-      return std::unexpected(std::format(
-          "{} does not match its conversion manifest", sheet->entry->path));
-    }
-    auto depth = RegionModelDepth(store, read, *region);
-    if (!depth) return std::unexpected(depth.error());
-    if (region->image.depth != *depth) {
-      return std::unexpected(std::format(
-          "{} is {} bits deep, but its model draws its texture at {} bits",
-          region->id, BitsPerPixel(region->image.depth), BitsPerPixel(*depth)));
-    }
-    regions.push_back(std::move(*region));
+  for (const auto& region : (*definition)->regions) {
+    regions.push_back(*region.image);
   }
-  auto rebuilt = EtmSheetOfImages(regions, files.source);
+  auto rebuilt = EtmSheetOfImages(regions, (*definition)->source);
   if (!rebuilt) return std::unexpected(rebuilt.error());
   auto bytes = EncodeEtmFile(*rebuilt);
   if (!bytes) {

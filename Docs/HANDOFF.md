@@ -3,18 +3,19 @@
 ## Current state
 
 Branch: `main`. Published baseline:
-`a05cb32130c69266977d83b0a3fddf52943b0f4c`.
+`34e8e159efb42ebb582e5b22b12e0cbed9d2f112`.
 [#602](https://github.com/JEschete/VS-NativePort/issues/602),
 [#603](https://github.com/JEschete/VS-NativePort/issues/603),
-[#606](https://github.com/JEschete/VS-NativePort/issues/606) and
+[#606](https://github.com/JEschete/VS-NativePort/issues/606),
 [#607](https://github.com/JEschete/VS-NativePort/issues/607#issuecomment-7639371756)
+and [#608](https://github.com/JEschete/VS-NativePort/issues/608#issuecomment-7639919106)
 are closed.
 Production shared-scene playback and a native binding edit are recorded on
 [#206](https://github.com/JEschete/VS-NativePort/issues/206#issuecomment-7637763739).
-Current work is the E087 component fixture's original actor context,
-[#608](https://github.com/JEschete/VS-NativePort/issues/608).
-Its original-room prerequisite is established; complete cross-configuration
-verification and the publication gate before closure.
+Current work is the typed actor-texture prerequisite on
+[#207](https://github.com/JEschete/VS-NativePort/issues/207#issuecomment-7639977286).
+Use production definitions and playback to build the shared inspector before
+assigning unproven semantic names to the remaining shared clips.
 
 The owner requires completing #206, not stopping at an adoption checkpoint.
 Define and finish prerequisites, then return to #206; only an owner decision
@@ -27,11 +28,15 @@ Only the primary worktree remains; recovery is under
 
 Production shared requests load immutable typed sets without rebuilding ESQ.
 Animation and texture selectors remain independent; current and later actors
-check bone compatibility. Actor-local poses retain their bank owners. Native
+check bone counts. Actor-local poses retain their bank owners. Native
 sets can exceed the original entry table.
 
 SHP/SEQ/ESQ/ZUD banks now author named commands and scale flags. Staged upgrades
 retain authored values and labels; current readers have no legacy-form fallback.
+
+Actor texture definitions resolve independent indexed regions and their current
+model/base-palette owners. Retained snapshots survive edits and store teardown;
+the live effect stream still uses the explicit ETM reconstruction reader.
 
 Paired effect reads stage until publication, release on cancellation/refusal,
 and do not acquire pages before validation. Shared retirement prechecks
@@ -48,11 +53,12 @@ Ordinary actor/equipment/material adoption remains partial progress on
 
 ## Next steps
 
-Finish #608 using the original-room fixture and its actual actor/camera state,
-not substituted actors or suppressed warnings.
-Continue #206's semantic set/actor/skeleton/clip identities, explicit
-skeleton compatibility, shared skeletal/facial inspection and exports, and
-standard-tool/editor interoperability.
+Replace paired-set ETM reconstruction with native texture definitions and
+actor-local application/restoration under #207. Integrate shared skeletal/facial
+inspection and exports using the production definitions and clock.
+Continue #206's semantic set/actor/skeleton/clip identities and explicit
+skeleton compatibility with proven meanings, then standard-tool/editor
+interoperability.
 
 Complete necessary #207/Workshop work rather than waiting on another issue.
 Keep all unmet #206 criteria open and follow
@@ -67,8 +73,8 @@ Keep all unmet #206 criteria open and follow
   direct MAP415 is an invalid fresh-scene fixture. Actor-point warnings in the
   predecessor chain came from the isolated fixture's absent actor 2. Keep
   MAP101's original entry events and placements as specified by #608.
-  Scene playback is not earned
-  campaign progression or interactive combat verification.
+  Scene playback is not earned campaign progression or interactive combat
+  verification.
 - #203-#205 retain semantic authoring, broader native edits and matched-reference
   presentation/interchange work. Blender re-export strips required metadata;
   validation must refuse loss rather than graft it onto changed topology.
