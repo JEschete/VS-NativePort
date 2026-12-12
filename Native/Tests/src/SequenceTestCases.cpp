@@ -11,7 +11,6 @@
 #include "Content/ModuleData.hpp"
 #include "Legacy/Psx.hpp"
 
-int Tests_SharedSequenceOffsets(void);
 int Tests_AdvanceSequenceWithoutScratch(void);
 int Tests_BlendSequencePose(int mode);
 int Tests_ModelWorkspaceIsolation(void);
@@ -139,13 +138,6 @@ TEST_CASE(
     "camera pointee",
     "[actors][model]") {
   REQUIRE(Tests_ModelWorkspaceIsolation() == 1);
-}
-
-TEST_CASE(
-    "Shared SEQ tables decode adjacent 32-bit offsets into native animation "
-    "banks",
-    "[content][actors][sequence]") {
-  REQUIRE(Tests_SharedSequenceOffsets() == 1);
 }
 
 TEST_CASE("Animation tracks retain delta cursors across frame ranges",

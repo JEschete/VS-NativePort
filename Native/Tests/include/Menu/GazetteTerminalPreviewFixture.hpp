@@ -61,10 +61,6 @@ inline auto PreviewOwners() {
                     BytesOf(VS::Render::legacyActorTextureSlots),
                     BytesOf(VS::Render::legacyWeaponTextureSlots),
                     BytesOf(VS::Actors::sharedSequenceBankTexturePages),
-                    BytesOf(VS::Actors::sharedSequenceData),
-                    BytesOf(VS::Actors::sharedSequenceAnimationIds),
-                    BytesOf(VS::Actors::sharedSequenceEntryParams),
-                    BytesOf(VS::Actors::sharedSequenceAnimationData),
                     BytesOf(VS::Actors::sharedSequenceBankIndex),
                     BytesOf(VS::Actors::lastResolvedSequenceIndex),
                     BytesOf(VS::Actors::roomActorScale),
@@ -77,7 +73,6 @@ inline auto PreviewOwners() {
                     BytesOf(*VS::Render::ModelWorkspace()),
                     BytesOf(VS::Content::legacyActorAssetRequests),
                     BytesOf(VS::Content::legacyModelLoadPhase),
-                    BytesOf(VS::Content::legacySequenceParsePhase),
                     BytesOf(VS::Content::legacyEtmLoadPhase),
                     BytesOf(VS::Content::legacyWeaponFileBuffer),
                     BytesOf(VS::Content::legacyWeaponFileLoaded),
@@ -98,9 +93,6 @@ inline auto PreviewOwners() {
                     BytesOf(VS::Content::legacySequenceFileLocation),
                     BytesOf(VS::Content::legacySequenceDiscRequest),
                     BytesOf(VS::Content::legacySequenceParseData),
-                    BytesOf(VS::Content::legacyEtmFileBuffer),
-                    BytesOf(VS::Content::legacyEtmFileLocation),
-                    BytesOf(VS::Content::legacyEtmDiscRequest),
                     BytesOf(VS::Content::modelParseResetFlag),
                     BytesOf(VS::Content::modelParseBoundRecord),
                     BytesOf(VS::Content::assetQueuePeakUsage),
@@ -135,7 +127,6 @@ class PreviewFixture : public TerminalFixture {
     ImportTable(VS::Actors::drawnWeaponAnimationBases);
     ImportTable(VS::Actors::animationEventLengths);
     ImportTable(VS::Actors::animationEventPoints);
-    ImportTable(VS::Actors::sharedSequenceIdsByKind);
     VS::Actors::InitializeLiveActorModelResources();
     score::LiveEnemyPreviewState() = {};
   }
@@ -234,8 +225,7 @@ class PreviewFixture : public TerminalFixture {
     DrainAssets();
     // A drained queue leaves no parse in progress over the source file.
     if (VS::Content::modelParseResetFlag != 0 ||
-        VS::Content::modelParseBoundRecord ||
-        VS::Content::legacySequenceParsePhase != 0) {
+        VS::Content::modelParseBoundRecord) {
       throw std::runtime_error("terminal source parser did not finish");
     }
     memory::FreeLiveFromHighEnd(source_file_);

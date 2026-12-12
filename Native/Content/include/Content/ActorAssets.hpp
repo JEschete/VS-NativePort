@@ -27,7 +27,6 @@ inline constexpr int kActorAssetRequestCount = 16;
 inline constexpr int kWeaponModelSlots = 20;
 inline constexpr int kActorRecordSlots = 17;
 inline constexpr int kSharedSequenceBanks = 4;
-inline constexpr int kSharedSequenceEntries = 16;
 inline constexpr int kActorTextureSlots = 25;
 inline constexpr int kWeaponTextureSlots = 20;
 inline constexpr std::uint8_t kNoAssetTextureSlot = 0xFF;
@@ -228,10 +227,6 @@ class ActorAssetCompletions {
 enum class AssetFileTable : std::uint8_t {
   kShpOffsets,
   kShpSectors,
-  kSequenceOffsets,
-  kSequenceSectors,
-  kEtmOffsets,
-  kEtmSectors,
   kWepOffsets,
   kWepSectors,
   kMaterialSequenceOffsets,
@@ -240,12 +235,12 @@ enum class AssetFileTable : std::uint8_t {
   kMaterialModelSequenceSectors,
 };
 
-// The four loaders each own one disc request.
+// The three loaders that read files each own one disc request; shared sets
+// and their effect textures load from native definitions (#206).
 enum class AssetFileStream : std::uint8_t {
   kWeapon,
   kActorModel,
   kSequence,
-  kEffectTexture,
 };
 
 enum class AssetFileReadStart : std::uint8_t {
@@ -434,16 +429,12 @@ struct ActorAssetSummary {
   AssetAddress common_sequence = AssetAddress::kNone;
 };
 
-// One shared sequence bank (D_800F4588 .. D_800F45E0): the file, its
-// animation ids, entry parameters and per-animation data, each list ended
-// by -1.
+// One shared sequence bank: the native animation set and the effect texture
+// bindings published with it (#206). The packed bank the original parsed into
+// D_800F4528 and its id, parameter and data tables is retired.
 struct SharedSequenceBank {
   std::shared_ptr<const AnimationSetDocument> native_definition{};
   std::shared_ptr<const AnimationSetTextures> native_textures{};
-  AssetAddress data = AssetAddress::kNone;
-  std::array<std::int16_t, kSharedSequenceEntries> animation_ids{};
-  std::array<std::int16_t, kSharedSequenceEntries> entry_params{};
-  std::array<AssetAddress, kSharedSequenceEntries> animation_data{};
 
   friend bool operator==(const SharedSequenceBank&,
                          const SharedSequenceBank&) = default;
@@ -454,7 +445,6 @@ struct SharedSequenceBank {
 struct ActorAssetLoadState {
   std::uint8_t model_phase = 0;
   std::uint8_t parse_phase = 0;
-  std::uint8_t sequence_parse_phase = 0;
   std::uint8_t effect_texture_phase = 0;
   bool weapon_file_loaded = false;
   bool model_file_allocated = false;
@@ -462,8 +452,6 @@ struct ActorAssetLoadState {
   AssetAddress weapon_file = AssetAddress::kNone;
   AssetAddress model_file = AssetAddress::kNone;
   AssetAddress sequence_file = AssetAddress::kNone;
-  // The ETM cursor: the file plus 4 once the image is uploaded.
-  AssetAddress effect_texture_file = AssetAddress::kNone;
   AssetAddress weapon_cursor = AssetAddress::kNone;
   AssetAddress model_cursor = AssetAddress::kNone;
   AssetAddress sequence_cursor = AssetAddress::kNone;
@@ -670,8 +658,6 @@ class ActorAssetHost {
   virtual void StoreSequenceBank(int bank, const SharedSequenceBank& value) = 0;
   virtual std::uint8_t BankTexturePage(int bank) const = 0;
   virtual void SetBankTexturePage(int bank, std::uint8_t page) = 0;
-  // D_800EB6D4: the shared animation id each model kind uses.
-  virtual std::span<const std::uint8_t> SharedSequenceIdsByKind() const = 0;
   virtual AssetAddress PrimarySequenceBuffer() const = 0;
   virtual AssetAddress SequenceWorkBuffer() const = 0;
   virtual std::optional<std::size_t> SequenceBankSize(
@@ -708,7 +694,6 @@ class ActorAssetHost {
                                std::size_t bytes) = 0;
   virtual void ForgetModelGeometry(AssetAddress model) = 0;
   virtual void RecordSequenceBank(AssetAddress bank, std::size_t bytes) = 0;
-  virtual void RecordEmbeddedSequenceBank(AssetAddress file) = 0;
   virtual void RecordSequenceCopy(AssetAddress destination, AssetAddress source,
                                   std::size_t bytes) = 0;
   // A refused input or a truncated copy.
@@ -809,8 +794,6 @@ int ReleaseActorModel(ActorAssetHost& host, int slot,
 std::optional<DiscFileExtent> ResolveMaterialSequenceSource(
     ActorAssetHost& host, ActorAssetRequest& request);
 
-[[nodiscard]] std::optional<DiscFileExtent> ResolveSharedTextureSource(
-    ActorAssetHost& host, const ActorAssetRequest& request);
 int FindSharedActorSequence(const ActorAssetHost& host,
                             ActorAssetRequest& request);
 int UpdateActorSequenceLoad(ActorAssetHost& host, ActorAssetLoadState& state,
@@ -819,11 +802,11 @@ bool CopyWeaponSequence(ActorAssetHost& host, AssetAddress destination,
                         AssetAddress source);
 int ParseActorSequence(ActorAssetHost& host, ActorAssetLoadState& state,
                        ActorAssetRequest& request);
-// Points the actor at its animation in `bank` (func_8009CAEC); false when
-// the bank index is outside the banks. A native set binds the entry that
-// lists the actor's model; only a packed bank searches `ids_by_kind`.
+// Points the actor at its animation in `bank` (func_8009CAEC): the native
+// set's entry that lists the actor's model. False when the bank index is
+// outside the banks, the bank has no native set or the entry does not fit the
+// actor.
 bool BindSharedActorSequence(const SharedSequenceBank& bank, int bank_index,
-                             std::span<const std::uint8_t> ids_by_kind,
                              ActorAssetRecord& actor);
 int ReleaseActorSequence(ActorAssetHost& host, int target, int kind);
 int ReleaseSequenceEffectTexture(ActorAssetHost& host, int bank);

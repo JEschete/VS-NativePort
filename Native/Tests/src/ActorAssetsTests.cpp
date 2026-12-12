@@ -494,9 +494,6 @@ class FakeAssetHost final : public Content::ActorAssetHost {
   void SetBankTexturePage(int bank, std::uint8_t page) override {
     bank_pages.at(Index(bank)) = page;
   }
-  std::span<const std::uint8_t> SharedSequenceIdsByKind() const override {
-    return ids_by_kind;
-  }
   AssetAddress PrimarySequenceBuffer() const override {
     return primary_sequence;
   }
@@ -571,9 +568,6 @@ class FakeAssetHost final : public Content::ActorAssetHost {
   }
   void RecordSequenceBank(AssetAddress bank, std::size_t bytes) override {
     sequence_banks.push_back({bank, AssetAddress::kNone, bytes});
-  }
-  void RecordEmbeddedSequenceBank(AssetAddress file) override {
-    embedded_banks.push_back(file);
   }
   void RecordSequenceCopy(AssetAddress destination, AssetAddress source,
                           std::size_t bytes) override {
@@ -663,7 +657,6 @@ class FakeAssetHost final : public Content::ActorAssetHost {
   std::array<SharedSequenceBank, Content::kSharedSequenceBanks> banks{};
   std::array<std::uint8_t, Content::kSharedSequenceBanks> bank_pages{};
   std::vector<int> texture_frame_resets;
-  std::vector<std::uint8_t> ids_by_kind;
   AssetAddress primary_sequence = AssetAddress::kNone;
   AssetAddress work_sequence = AssetAddress::kNone;
 
@@ -672,7 +665,6 @@ class FakeAssetHost final : public Content::ActorAssetHost {
   std::vector<BlockRecord> sequence_banks;
   std::vector<BlockRecord> sequence_copies;
   std::vector<AssetAddress> forgotten_geometry;
-  std::vector<AssetAddress> embedded_banks;
   std::vector<std::string> refusals;
 
  private:
@@ -773,36 +765,10 @@ ActorAssetRequest WeaponRequest(FakeAssetHost& host) {
   return request;
 }
 
-// An ETM file: the image height at +2 and the pixels after the header.
-constexpr std::int32_t kEtmSector = 6 + 104351;
-
-void AddEffectTextureFile(FakeAssetHost& host) {
-  host.SetTable(AssetFileTable::kEtmSectors, 4, 1);
-  host.SetTable(AssetFileTable::kEtmOffsets, 4, 6);
-  std::vector<std::byte> file(kSectorBytes);
-  file[2] = std::byte{8};
-  file[4] = std::byte{0x5A};
-  host.AddDiscFile(kEtmSector, std::move(file));
-}
-
 ActorAssetRequest EffectTextureRequest() {
   ActorAssetRequest request = Request(ActorAssetKind::kEffectTextureLoad, 2, 4);
   request.texture_slot = 0x13;
   return request;
-}
-
-// A shared sequence bank file with two entries: ids 10 and 9, parameters
-// 0x30 and 0x41, animations at offsets 0 and 0x10 past the offset table.
-AssetAddress AddSequenceBankFile(FakeAssetHost& host, std::uint32_t count) {
-  const AssetAddress file = host.AddBlock(64);
-  const std::span<std::byte> bytes = host.Block(file);
-  Put32(bytes, 0, count);
-  Put16(bytes, 4, 10);
-  Put16(bytes, 8, 9);
-  Put16(bytes, 12, 0x30);
-  Put16(bytes, 16, 0x41);
-  Put32(bytes, 24, 0x10);
-  return file;
 }
 
 ActorAssetRecord ActorWithModel(std::uint16_t model) {
@@ -846,15 +812,6 @@ void StepWeaponLoad(FakeAssetHost& host, ActorAssetLoadState& state,
                     ActorAssetRequest& request, int steps) {
   for (int i = 0; i < steps; ++i) {
     static_cast<void>(Content::UpdateWeaponModelLoad(host, state, request));
-  }
-}
-
-void StepEffectTextureLoad(FakeAssetHost& host, ActorAssetLoadState& state,
-                           const ActorAssetRequest& request, int steps) {
-  for (int i = 0; i < steps; ++i) {
-    static_cast<void>(
-        Content::UpdateSequenceEffectTextureLoad(host, state, request));
-    host.read_finished = true;
   }
 }
 
@@ -982,8 +939,6 @@ void AddBattleSequenceActor(FakeAssetHost& host) {
 }
 
 void AddSequenceTables(FakeAssetHost& host) {
-  host.SetTable(AssetFileTable::kSequenceSectors, 5, 2);
-  host.SetTable(AssetFileTable::kSequenceOffsets, 5, 10);
   host.SetTable(AssetFileTable::kMaterialSequenceSectors, 6, 1);
   host.SetTable(AssetFileTable::kMaterialSequenceOffsets, 6, 20);
   host.SetTable(AssetFileTable::kMaterialModelSequenceSectors, 7, 0);
@@ -1019,22 +974,6 @@ AssetAddress OwnCommonSequenceFile(FakeAssetHost& host) {
   host.Block(file)[0] = std::byte{7};
   Put32(host.Block(file), 4, 6);
   host.Block(file)[15] = std::byte{0xC7};
-  return file;
-}
-
-// Parses a two-entry bank into shared bank 1 with actors 1 (model 9) and 4
-// (model 10) present.
-AssetAddress ParseSequenceBank(FakeAssetHost& host) {
-  host.actors[1] = ActorWithModel(9);
-  host.actors[4] = ActorWithModel(10);
-  host.ids_by_kind.assign(16, 0);
-  host.ids_by_kind[9] = 77;
-  const AssetAddress file = AddSequenceBankFile(host, 2);
-  ActorAssetLoadState state;
-  ActorAssetRequest request = Request(ActorAssetKind::kSequenceParse, 2, 0);
-  request.sub_kind = 1;
-  request.data = file;
-  REQUIRE(Content::ParseActorSequence(host, state, request) == kAssetDone);
   return file;
 }
 
@@ -1586,14 +1525,15 @@ TEST_CASE("Abandoning an actor model load frees its file block",
   CHECK(state.model_phase == 0);
   CHECK(state.model_file == AssetAddress::kNone);
   CHECK_FALSE(host.actors[3].has_value());
-  // Unownable requests leave the loader alone: an effect bank still waits on
-  // its texture.
+  // Unownable requests leave the loader alone.
   ActorAssetLoadState sequence_state;
-  sequence_state.sequence_parse_phase = 1;
+  sequence_state.effect_texture_phase = 1;
+  sequence_state.sequence_cursor = Address(0x300);
   ActorAssetRequest effect_bank = Request(ActorAssetKind::kSequenceLoad, 1, 1);
   effect_bank.sub_kind = 2;
   Content::AbandonActorAssetLoad(host, sequence_state, effect_bank);
-  CHECK(sequence_state.sequence_parse_phase == 1);
+  CHECK(sequence_state.effect_texture_phase == 1);
+  CHECK(sequence_state.sequence_cursor == Address(0x300));
 }
 
 TEST_CASE("Idle loaders release their parse cursors",
@@ -1603,12 +1543,14 @@ TEST_CASE("Idle loaders release their parse cursors",
   state.model_cursor = Address(0x200);
   state.sequence_cursor = Address(0x300);
   state.parse_phase = 1;
-  state.sequence_parse_phase = 2;
+  // A sequence parse finishes in its step, so only a model parse keeps its
+  // cursors.
   ActorAssetLoadState busy = state;
   Content::ReleaseIdleActorAssetCursors(busy);
-  CHECK(busy == state);
+  CHECK(busy.weapon_cursor == state.weapon_cursor);
+  CHECK(busy.model_cursor == state.model_cursor);
+  CHECK(busy.sequence_cursor == AssetAddress::kNone);
   state.parse_phase = 0;
-  state.sequence_parse_phase = 0;
   Content::ReleaseIdleActorAssetCursors(state);
   CHECK(state.weapon_cursor == AssetAddress::kNone);
   CHECK(state.model_cursor == AssetAddress::kNone);
@@ -3112,9 +3054,6 @@ TEST_CASE("Sequence files come from the table of each request sub kind",
   const auto owner = std::make_unique<FakeAssetHost>();
   FakeAssetHost& host = *owner;
   AddSequenceTables(host);
-  ActorAssetRequest bank = Request(ActorAssetKind::kSequenceLoad, 2, 5);
-  bank.sub_kind = 1;
-  CHECK(StartSequenceLoad(host, bank) == kAssetPending);
   ActorAssetRequest material = Request(ActorAssetKind::kSequenceLoad, 0, 0);
   material.sub_kind = 3;
   material.material = 6;
@@ -3124,8 +3063,8 @@ TEST_CASE("Sequence files come from the table of each request sub kind",
   pair.material = 1;
   CHECK(StartSequenceLoad(host, pair) == kAssetPending);
   CHECK(ReadSectors(host) ==
-        std::vector<std::int32_t>{10 + 0x19797, 20 + 0x18043, 30 + 0x1943E});
-  CHECK(host.low_blocks.size() == 1);
+        std::vector<std::int32_t>{20 + 0x18043, 30 + 0x1943E});
+  CHECK(host.low_blocks.empty());
   CHECK(host.high_blocks.size() == 2);
 }
 
@@ -3209,74 +3148,30 @@ TEST_CASE("Common sequences copy an actor's own sequence file",
   CHECK(host.sequence_banks[1].bytes == 8);
 }
 
-TEST_CASE("Shared sequence banks parse their entries",
-          "[content-slice][content][actor-assets]") {
+TEST_CASE("Packed shared sequence banks are refused without a definition",
+          "[content-slice][content][actor-assets][native-shared-set]") {
+  // #206: a shared set loads and binds only from its converted definition.
   const auto owner = std::make_unique<FakeAssetHost>();
   FakeAssetHost& host = *owner;
-  const AssetAddress file = ParseSequenceBank(host);
-  const SharedSequenceBank& bank = host.banks[1];
-  CHECK(bank.data == file);
-  CHECK(bank.animation_ids[1] == 9);
-  CHECK(bank.animation_ids[2] == -1);
-  CHECK(bank.entry_params[1] == 0x41);
-  CHECK(bank.animation_data[0] == Offset(file, 28));
-  CHECK(bank.animation_data[1] == Offset(file, 44));
-  CHECK(host.embedded_banks.size() == 2);
-}
-
-TEST_CASE("Shared sequence banks bind every present actor",
-          "[content-slice][content][actor-assets]") {
-  const auto owner = std::make_unique<FakeAssetHost>();
-  FakeAssetHost& host = *owner;
-  const AssetAddress file = ParseSequenceBank(host);
-  const ActorAssetRecord& first = Required(host.actors[1]);
-  const ActorAssetRecord& second = Required(host.actors[4]);
-  CHECK(first.shared_sequences[1] == Offset(file, 52));
-  CHECK(first.texture_row_offsets[1] == 0x41);
-  CHECK(second.shared_sequences[1] == Offset(file, 36));
-  CHECK(second.texture_row_offsets[1] == 0x30);
-}
-
-TEST_CASE("Shared sequence banks refuse a loaded bank, a bad count or bank",
-          "[content-slice][content][actor-assets]") {
-  const auto owner = std::make_unique<FakeAssetHost>();
-  FakeAssetHost& host = *owner;
-  ActorAssetLoadState state;
-  ActorAssetRequest request = Request(ActorAssetKind::kSequenceParse, 2, 0);
-  request.sub_kind = 1;
-  request.data = AddSequenceBankFile(host, 2);
-  host.banks[1].data = host.AddBlock(4);
-  CHECK(Content::ParseActorSequence(host, state, request) == kAssetRefused);
-  CHECK(host.refusals.empty());
-  host.banks[1] = SharedSequenceBank{};
-  request.data = AddSequenceBankFile(host, 16);
-  CHECK(Content::ParseActorSequence(host, state, request) == kAssetRefused);
-  CHECK(host.banks[1].data == AssetAddress::kNone);
-  request.target_slot = 5;
-  CHECK(Content::ParseActorSequence(host, state, request) == kAssetRefused);
-  CHECK(host.refusals == std::vector<std::string>{"shared sequence count",
-                                                  "shared sequence bank"});
-}
-
-TEST_CASE("Shared sequence binding prefers the kind's id and marks no row",
-          "[content-slice][content][actor-assets]") {
-  SharedSequenceBank bank;
-  bank.animation_ids = {4, 7, -1};
-  bank.entry_params = {0x11, 0x22};
-  bank.animation_data[0] = Address(0x1000);
-  bank.animation_data[1] = Address(0x2000);
-  const std::array<std::uint8_t, 8> ids_by_kind{0, 0, 0, 7, 0, 0, 0, 0};
-  ActorAssetRecord actor = ActorWithModel(3);
-  CHECK(Content::BindSharedActorSequence(bank, 2, ids_by_kind, actor));
-  CHECK(actor.shared_sequences[2] == Address(0x2008));
-  CHECK(actor.texture_row_offsets[2] == 0xFF);
-  actor.model_id = 4;
-  CHECK(Content::BindSharedActorSequence(bank, 0, ids_by_kind, actor));
-  CHECK(actor.shared_sequences[0] == Address(0x1008));
-  CHECK(actor.texture_row_offsets[0] == 0x11);
-  const ActorAssetRecord before = actor;
-  CHECK_FALSE(Content::BindSharedActorSequence(bank, 4, ids_by_kind, actor));
-  CHECK(actor == before);
+  AddSequenceTables(host);
+  host.actors[1] = ActorWithModel(9);
+  const ActorAssetRecord before = Required(host.actors[1]);
+  for (const std::uint8_t sub_kind : {1, 2}) {
+    ActorAssetRequest load = Request(ActorAssetKind::kSequenceLoad, 2, 5);
+    load.sub_kind = sub_kind;
+    CHECK(StartSequenceLoad(host, load) == kAssetRefused);
+    ActorAssetLoadState state;
+    ActorAssetRequest parse = Request(ActorAssetKind::kSequenceParse, 2, 0);
+    parse.sub_kind = sub_kind;
+    parse.data = host.AddBlock(64);
+    CHECK(Content::ParseActorSequence(host, state, parse) == kAssetRefused);
+  }
+  CHECK(host.reads.empty());
+  CHECK(host.low_blocks.empty());
+  CHECK_FALSE(host.banks[1].native_definition);
+  CHECK(Required(host.actors[1]) == before);
+  CHECK(host.refusals ==
+        std::vector<std::string>(4, "shared set needs a native definition"));
 }
 
 std::shared_ptr<Content::AnimationSetDocument> NativeSharedSet() {
@@ -3304,6 +3199,20 @@ ActorAssetRecord NativeSharedActor(int model_id) {
   return actor;
 }
 
+TEST_CASE("Shared sequence binding needs a definition and a valid bank",
+          "[content-slice][content][actor-assets][native-shared-set]") {
+  SharedSequenceBank bank;
+  ActorAssetRecord actor = NativeSharedActor(4);
+  const ActorAssetRecord before = actor;
+  CHECK_FALSE(Content::BindSharedActorSequence(bank, 0, actor));
+  bank.native_definition = NativeSharedSet();
+  CHECK_FALSE(Content::BindSharedActorSequence(bank, 4, actor));
+  CHECK_FALSE(Content::BindSharedActorSequence(bank, -1, actor));
+  CHECK(actor == before);
+  CHECK(Content::BindSharedActorSequence(bank, 0, actor));
+  CHECK(actor.native_shared_sequences[0]);
+}
+
 std::shared_ptr<const Content::AnimationSetTextures> NativeSharedTextures(
     const std::shared_ptr<Content::AnimationSetDocument>& set) {
   set->texture_bindings[4] = {.model_id = "model.shared", .origin_y = 1};
@@ -3323,7 +3232,7 @@ std::shared_ptr<const Content::AnimationSetTextures> NativeSharedTextures(
 }
 
 ActorAssetRequest NativeSharedEffectRequest(FakeAssetHost& host) {
-  AddEffectTextureFile(host);
+  host.read_finished = true;
   auto request = EffectTextureRequest();
   request.kind = static_cast<std::uint8_t>(ActorAssetKind::kSequenceLoad);
   request.sub_kind = 2;
@@ -3350,10 +3259,8 @@ void CheckNativeEffectOwnership(const FakeAssetHost& host) {
 const Content::SeqBank* BoundSharedBank(const SharedSequenceBank& bank,
                                         ActorAssetRecord& actor,
                                         std::uint16_t model) {
-  // The kind table sends models 3 and 4 to entry 7; a native set ignores it.
-  constexpr std::array<std::uint8_t, 8> kIdsByKind{0, 0, 0, 7, 7, 0, 0, 0};
   actor.model_id = model;
-  REQUIRE(Content::BindSharedActorSequence(bank, 2, kIdsByKind, actor));
+  REQUIRE(Content::BindSharedActorSequence(bank, 2, actor));
   CHECK(actor.shared_sequences[2] == AssetAddress::kNone);
   CHECK(actor.texture_row_offsets[2] == 0xFF);
   return actor.native_shared_sequences[2].get();
@@ -3380,19 +3287,18 @@ TEST_CASE("Native shared textures bind through the actor model and its depth",
   const SharedSequenceBank bank{
       .native_definition = definition,
       .native_textures = NativeSharedTextures(definition)};
-  const std::array<std::uint8_t, 8> kinds{0, 0, 0, 7, 7, 0, 0, 0};
   ActorAssetRecord actor = NativeSharedActor(4);
-  REQUIRE(Content::BindSharedActorSequence(bank, 0, kinds, actor));
+  REQUIRE(Content::BindSharedActorSequence(bank, 0, actor));
   CHECK(actor.native_shared_sequences[0].get() ==
         &definition->file.entries.back().animation.bank);
   REQUIRE(actor.native_shared_textures[0]);
   CHECK(actor.native_shared_textures[0]->origin_y == 1);
   actor.is_8bit_texture = true;
   const auto before = actor;
-  CHECK_FALSE(Content::BindSharedActorSequence(bank, 0, kinds, actor));
+  CHECK_FALSE(Content::BindSharedActorSequence(bank, 0, actor));
   CHECK(actor == before);
   actor.model_id = 3;
-  REQUIRE(Content::BindSharedActorSequence(bank, 0, kinds, actor));
+  REQUIRE(Content::BindSharedActorSequence(bank, 0, actor));
   CHECK_FALSE(actor.native_shared_textures[0]);
 }
 
@@ -3532,8 +3438,7 @@ TEST_CASE("Busy shared retirement preserves native actor bindings",
   auto& host = *owner;
   host.banks[2].native_definition = NativeSharedSet();
   auto actor = NativeSharedActor(4);
-  REQUIRE(Content::BindSharedActorSequence(
-      host.banks[2], 2, host.SharedSequenceIdsByKind(), actor));
+  REQUIRE(Content::BindSharedActorSequence(host.banks[2], 2, actor));
   host.actors[0] = actor;
   host.bank_pages[2] = 9;
   host.retire_result = 0;
@@ -3588,7 +3493,6 @@ TEST_CASE("Clearing a shared set during its effect read releases staging",
   host.abandon_head = true;
   CHECK(Content::ClearActorAssetQueue(host));
   CHECK(host.high_frees == host.high_blocks);
-  CHECK(host.load_state.effect_texture_file == AssetAddress::kNone);
   CHECK_FALSE(host.banks[1].native_definition);
 }
 
@@ -3715,8 +3619,7 @@ TEST_CASE("Shared sequence bank releases clear every actor and free the bank",
           "[content-slice][content][actor-assets]") {
   const auto owner = std::make_unique<FakeAssetHost>();
   FakeAssetHost& host = *owner;
-  const AssetAddress data = host.AddBlock(8);
-  host.banks[1].data = data;
+  host.banks[1].native_definition = NativeSharedSet();
   ActorAssetRecord actor;
   actor.shared_sequences[1] = Address(0x5000);
   host.actors[0] = actor;
@@ -3724,8 +3627,8 @@ TEST_CASE("Shared sequence bank releases clear every actor and free the bank",
   CHECK(Content::ReleaseActorSequence(host, 2, 1) == 0);
   CHECK(Required(host.actors[0]).shared_sequences[1] == AssetAddress::kNone);
   CHECK(Required(host.actors[5]).shared_sequences[1] == AssetAddress::kNone);
-  CHECK(host.low_frees == std::vector{data});
-  CHECK(host.banks[1].data == AssetAddress::kNone);
+  CHECK(host.low_frees.empty());
+  CHECK_FALSE(host.banks[1].native_definition);
 }
 
 TEST_CASE(
@@ -3733,11 +3636,11 @@ TEST_CASE(
     "[content-slice][content][actor-assets]") {
   const auto owner = std::make_unique<FakeAssetHost>();
   FakeAssetHost& host = *owner;
-  host.banks[2].data = host.AddBlock(8);
+  host.banks[2].native_definition = NativeSharedSet();
   host.bank_pages[2] = 9;
   host.retire_result = 0;
   CHECK(Content::ReleaseActorSequence(host, 3, 2) == kAssetBusy);
-  CHECK(host.banks[2].data != AssetAddress::kNone);
+  CHECK(host.banks[2].native_definition);
   CHECK(host.texture_frame_resets.empty());
   CHECK(Content::ReleaseActorSequence(host, 0, 1) == -1);
   CHECK(host.refusals == std::vector<std::string>{"shared sequence bank"});
@@ -3786,78 +3689,27 @@ TEST_CASE("Effect texture releases retire the bank's page",
   CHECK(host.texture_frame_resets == std::vector{2});
 }
 
-TEST_CASE("Effect texture loads read the ETM file at the table's disc sector",
-          "[content-slice][content][actor-assets]") {
+TEST_CASE("Effect texture loads need a native definition and an effect bank",
+          "[content-slice][content][actor-assets][native-shared-set]") {
+  // #206: the packed ETM read is retired; the page publishes from the set.
   const auto owner = std::make_unique<FakeAssetHost>();
   FakeAssetHost& host = *owner;
-  AddEffectTextureFile(host);
-  host.read_finished = false;
   ActorAssetLoadState state;
   const ActorAssetRequest request = EffectTextureRequest();
   CHECK(Content::UpdateSequenceEffectTextureLoad(host, state, request) ==
-        kAssetPending);
-  REQUIRE(host.reads.size() == 1);
-  CHECK(host.reads[0].stream == AssetFileStream::kEffectTexture);
-  CHECK(host.reads[0].file.sector == kEtmSector);
-  CHECK(host.images.empty());
-}
-
-TEST_CASE("Effect texture loads upload the ETM image into the bank's page",
-          "[content-slice][content][actor-assets]") {
-  const auto owner = std::make_unique<FakeAssetHost>();
-  FakeAssetHost& host = *owner;
-  AddEffectTextureFile(host);
-  host.read_finished = false;
-  ActorAssetLoadState state;
-  const ActorAssetRequest request = EffectTextureRequest();
-  StepEffectTextureLoad(host, state, request, 1);
-  CHECK(Content::UpdateSequenceEffectTextureLoad(host, state, request) ==
-        kAssetPending);
-  CHECK(host.bank_pages[1] == 0x13);
-  REQUIRE(host.images.size() == 1);
-  CHECK(SameRect(host.images[0].rect, {.x = 192, .y = 256, .w = 64, .h = 8}));
-  CHECK(host.images[0].first == std::byte{0x5A});
-}
-
-TEST_CASE("Effect texture loads free the ETM file when they finish",
-          "[content-slice][content][actor-assets]") {
-  const auto owner = std::make_unique<FakeAssetHost>();
-  FakeAssetHost& host = *owner;
-  AddEffectTextureFile(host);
-  host.read_finished = false;
-  ActorAssetLoadState state;
-  const ActorAssetRequest request = EffectTextureRequest();
-  StepEffectTextureLoad(host, state, request, 2);
-  CHECK(Content::UpdateSequenceEffectTextureLoad(host, state, request) ==
-        kAssetDone);
-  CHECK(host.high_frees == host.high_blocks);
-  CHECK(state.effect_texture_phase == 0);
-}
-
-TEST_CASE("Effect texture loads refuse a busy page, full VRAM or a bad bank",
-          "[content-slice][content][actor-assets]") {
-  const auto owner = std::make_unique<FakeAssetHost>();
-  FakeAssetHost& host = *owner;
-  AddEffectTextureFile(host);
-  host.bank_pages[1] = 7;
-  host.retire_result = 0;
-  const ActorAssetRequest request = EffectTextureRequest();
-  ActorAssetLoadState busy;
-  CHECK(Content::UpdateSequenceEffectTextureLoad(host, busy, request) ==
-        kAssetBusy);
-  host.retire_result = 1;
-  host.reserve_result = 0;
-  ActorAssetLoadState full;
-  CHECK(Content::UpdateSequenceEffectTextureLoad(host, full, request) ==
         kAssetRefused);
-  CHECK(host.bank_pages[1] == 0);
-  CHECK(host.images.empty());
   ActorAssetRequest outside = request;
   outside.target_slot = 0;
-  ActorAssetLoadState unused;
-  CHECK(Content::UpdateSequenceEffectTextureLoad(host, unused, outside) ==
+  CHECK(Content::UpdateSequenceEffectTextureLoad(host, state, outside) ==
         kAssetRefused);
-  CHECK(host.reads.size() == 2);
+  CHECK(host.reads.empty());
+  CHECK(host.high_blocks.empty());
+  CHECK(host.reserved_pages.empty());
+  CHECK(host.images.empty());
+  CHECK(host.bank_pages[1] == 0);
+  CHECK(state == ActorAssetLoadState{});
+  CHECK(host.refusals ==
+        std::vector<std::string>{"effect texture needs a native definition"});
 }
 
 TEST_CASE("Weapon sequence copies move the fixed block into the destination",
@@ -3977,18 +3829,15 @@ TEST_CASE("Failed actor reads leave no file or partially bound record",
   CHECK(LoadActorModel(host, state, request) == kAssetDone);
 }
 
-TEST_CASE("Failed sequence reads release high and low files without binding",
+TEST_CASE("Failed sequence reads release their file without binding",
           "[content][actor-assets][asset-read-failure]") {
-  const bool bank = GENERATE(false, true);
   const auto owner = std::make_unique<FakeAssetHost>();
   FakeAssetHost& host = *owner;
   AddBattleSequenceActor(host);
   AddSequenceTables(host);
   host.fail_reads = true;
   ActorAssetLoadState state;
-  ActorAssetRequest request =
-      Request(ActorAssetKind::kSequenceLoad, bank ? 2 : 3, bank ? 5 : 2);
-  request.sub_kind = bank ? 1 : 0;
+  ActorAssetRequest request = Request(ActorAssetKind::kSequenceLoad, 3, 2);
   CHECK(Content::UpdateActorSequenceLoad(host, state, request) ==
         kAssetRefused);
   CHECK(host.high_frees == host.high_blocks);
@@ -3997,26 +3846,6 @@ TEST_CASE("Failed sequence reads release high and low files without binding",
   CHECK(host.sequence_banks.empty());
   CHECK(host.queued.empty());
   CHECK(host.refused_reads.empty());
-}
-
-TEST_CASE("Failed effect texture reads neither reserve nor upload a page",
-          "[content][actor-assets][asset-read-failure]") {
-  const auto owner = std::make_unique<FakeAssetHost>();
-  FakeAssetHost& host = *owner;
-  AddEffectTextureFile(host);
-  host.fail_reads = true;
-  ActorAssetLoadState state;
-  const ActorAssetRequest request = EffectTextureRequest();
-  CHECK(Content::UpdateSequenceEffectTextureLoad(host, state, request) ==
-        kAssetRefused);
-  CHECK(host.high_frees == host.high_blocks);
-  CHECK(host.reserved_pages.empty());
-  CHECK(host.images.empty());
-  CHECK(state == ActorAssetLoadState{});
-  host.fail_reads = false;
-  StepEffectTextureLoad(host, state, request, 2);
-  CHECK(host.images.size() == 1);
-  CHECK(host.high_frees == host.high_blocks);
 }
 
 TEST_CASE("Live battle asset entry points refuse bad slots",

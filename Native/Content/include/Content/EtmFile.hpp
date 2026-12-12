@@ -11,11 +11,12 @@
 #include "Content/ImageFiles.hpp"
 
 // The OBJ\E*.ETM actor effect texture sheets, decoded strictly for the asset
-// pipeline (ASSET_PIPELINE.md §6.2.3, #207). The game loads the sheet whose
-// table entry is the model's set number (ActorAssets.cpp UploadEffectTexture)
-// into the 64-halfword-wide column of the actor's texture slot, from VRAM row
-// 256, and each model the paired ESQ set gives a texture row samples its
-// region from that row at its own texture depth.
+// pipeline (ASSET_PIPELINE.md §6.2.3, #207). The original loaded the sheet
+// whose table entry is the request's set number into the 64-halfword-wide
+// column of the actor's texture slot, from VRAM row 256, and each model the
+// paired ESQ set gives a texture row samples its region from that row at its
+// own texture depth. The game binds converted sheets
+// (AnimationSetRequests.hpp) instead.
 //
 // A file is a marker halfword ("E0", which the game never reads), the height
 // in lines, then the lines of 64 halfwords each, with nothing after them.

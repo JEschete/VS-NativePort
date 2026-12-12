@@ -152,8 +152,6 @@ struct AssetStateRestore {
   ValueRestore<std::uint8_t> model_phase{VS::Content::legacyModelLoadPhase};
   ValueRestore<unsigned char> parse_phase{VS::Content::modelParseResetFlag};
   ValueRestore<bool> parse_bound{VS::Content::modelParseBoundRecord};
-  ValueRestore<std::uint8_t> sequence_phase{
-      VS::Content::legacySequenceParsePhase};
   ValueRestore<std::uint8_t> effect_phase{VS::Content::legacyEtmLoadPhase};
   ValueRestore<std::uint8_t*> model_cursor{VS::Content::legacyShpParseCursor};
   ValueRestore<std::uint8_t*> sequence_cursor{
@@ -185,8 +183,6 @@ struct AssetStateRestore {
       gimmicks{VS::Field::gimmickInstances.data()};
   ValueRestore<decltype(VS::Actors::sharedSequenceBankTexturePages)> bank_pages{
       VS::Actors::sharedSequenceBankTexturePages};
-  ValueRestore<decltype(VS::Actors::sharedSequenceData)> shared_sequences{
-      VS::Actors::sharedSequenceData};
   ValueRestore<char> forced_overrides{VS::Actors::forcedModelOverrides};
   ValueRestore<std::uint8_t> bank_index{VS::Actors::sharedSequenceBankIndex};
   ValueRestore<char> update_complete{VS::Actors::isActorUpdateComplete};
@@ -407,8 +403,7 @@ struct Fixture {
             [](const auto& request) { return request.asset_kind != 0; }) ||
         VS::Content::legacyModelLoadPhase != 0 ||
         VS::Content::modelParseResetFlag != 0 ||
-        VS::Content::modelParseBoundRecord ||
-        VS::Content::legacySequenceParsePhase != 0) {
+        VS::Content::modelParseBoundRecord) {
       throw std::runtime_error("terminal fixture requires an idle asset queue");
     }
     LoadTextureOrigins();

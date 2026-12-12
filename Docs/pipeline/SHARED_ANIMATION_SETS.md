@@ -134,9 +134,11 @@ not an `esq-json` output or a texture that is not an `etm-png` output.
 Production resolves native requests only through the catalog. A request
 without a row, or a paired texture request whose row has no texture, is
 refused; nothing falls back to file-table or sector translation. Texture-only
-replacement keeps the loaded set. Packed compatibility reads
-(`TableSequenceFile` for common and effect banks, `StartEffectTextureRead`)
-still use G00052-G00055 until those adapters retire.
+replacement keeps the loaded set. The packed bank parse, the ETM read and
+upload, and their module state (G00051-G00055, G00066, G00393-G00395, G00404,
+G00414, G00418, G00421) are retired: a common or effect bank request without a
+native definition is refused
+([#206](https://github.com/JEschete/VS-NativePort/issues/206)).
 
 ## Shared-set source mapping upgrade
 

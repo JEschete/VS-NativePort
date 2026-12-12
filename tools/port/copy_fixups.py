@@ -562,8 +562,7 @@ NATIVE_HELPER_HEADERS = {
     "VS::Menu::Files::UpdateLiveContainerSave": r"Native\Game\include\Save\NativeContainerLive.hpp",
     **{name: r"Native\Game\include\Actors\SequencePlaybackLive.hpp"
        for name in ("VS::Actors::AdvanceLiveSkeletalAnimation", "VS::Actors::BlendLiveActorPose",
-                    "VS::Actors::RegisterSequenceBank", "VS::Actors::RegisterSequenceBankCopy",
-                    "VS::Actors::RegisterEmbeddedSequenceBank")},
+                    "VS::Actors::RegisterSequenceBank", "VS::Actors::RegisterSequenceBankCopy")},
     **{name: r"Native\Game\include\Save\MenuAssetsLive.hpp"
        for name in ("VS::Save::MemoryCard::StepLiveMenuResources", "VS::Save::MemoryCard::ReleaseLiveMenuResources",
                     "VS::Save::MemoryCard::StepLiveTitleResources", "VS::Save::MemoryCard::ReleaseLiveTitleResources")},

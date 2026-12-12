@@ -12,10 +12,11 @@
 #include "Content/SeqFile.hpp"
 
 // The OBJ\E*.ESQ shared animation sets, decoded strictly for the asset
-// pipeline (ASSET_PIPELINE.md §6.2.2, #206). The game loads one into a shared
-// sequence bank (ActorAssets.cpp ParseSequenceBank) and binds each actor to
-// the first entry whose selector is its model's kind or its model number;
-// only an entry selected by the model number gives the actor its texture row.
+// pipeline (ASSET_PIPELINE.md §6.2.2, #206). The original loaded one into a
+// shared sequence bank and bound each actor to the first entry whose selector
+// is its model's kind or its model number; only an entry selected by the model
+// number gave the actor its texture row. The game binds converted sets
+// (AnimationSet.hpp) instead.
 //
 // A file is a count, then per entry a selector halfword and a zero halfword,
 // then per entry a texture-row halfword and a zero halfword, then per entry a
@@ -25,8 +26,8 @@
 namespace VS::Content {
 
 inline constexpr std::string_view kEsqExtension = ".ESQ";
-// The game refuses 16 or more entries (ActorAssets.hpp
-// kSharedSequenceEntries keeps one slot for the end marker).
+// The original refused 16 or more entries (its 16-slot tables keep one slot
+// for the end marker).
 inline constexpr std::size_t kEsqMaxEntries = 15;
 // The game reads selectors as signed halfwords and stops at -1.
 inline constexpr std::uint16_t kEsqMaxSelector = 0xFFFE;

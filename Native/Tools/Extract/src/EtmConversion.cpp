@@ -63,10 +63,9 @@ constexpr std::string_view kPreviewPaletteRole = "preview palette";
 constexpr std::uint32_t kByteBits = 8;
 constexpr std::size_t kHalfwordBytes = 2;
 
-// BATTLE.PRG's sheet and set file tables, by set number (ActorAssets.cpp
-// StartEffectTextureRead and SequenceFile, which index both by the request's
-// model): each file's first sector (a halfword from the first sector of its
-// kind) and its sector count (a byte).
+// BATTLE.PRG's sheet and set file tables, by set number (the original's
+// loaders indexed both by the request's model): each file's first sector (a
+// halfword from the first sector of its kind) and its sector count (a byte).
 struct FileTable {
   std::size_t offsets_at = 0;
   std::size_t sectors_at = 0;

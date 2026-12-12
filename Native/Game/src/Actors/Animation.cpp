@@ -6,7 +6,6 @@ namespace VS::Actors {
 
 // Contents: module image (ModuleData.cpp) for every table down to
 // animationEventPoints.
-ByteTable<kSharedSequenceIdsByKindBytes> sharedSequenceIdsByKind;
 std::uint8_t sharedSequenceBankIndex;
 char forcedModelOverrides;
 ByteTable<kDrawnAnimationBasesBytes> drawnWeaponAnimationBases;
@@ -18,12 +17,8 @@ AnimationEventPoints animationEventPoints;
 
 ByteTable<kTexturePagesOneBasedBytes> sequenceTexturePagesOneBased;
 ByteTable<kBankTexturePagesBytes> sharedSequenceBankTexturePages;
-std::array<void*, kSharedSequenceBankSlots> sharedSequenceData;
-SharedSequenceTable<std::int16_t> sharedSequenceAnimationIds;
 void* sequenceWorkBuffer;
-SharedSequenceTable<char*> sharedSequenceAnimationData;
 void* primarySequenceBuffer;
-SharedSequenceTable<std::int16_t> sharedSequenceEntryParams;
 char lastResolvedSequenceIndex;
 
 }  // namespace VS::Actors

@@ -694,11 +694,8 @@ void InitializeLiveActorModelResources() {
   std::fill(std::begin(VS::Field::gimmickInstances),
             std::end(VS::Field::gimmickInstances), nullptr);
   constexpr std::size_t kClearedBankPages = 3;
-  constexpr std::size_t kClearedSequenceBanks = 3;
   std::fill_n(std::begin(VS::Actors::sharedSequenceBankTexturePages),
               kClearedBankPages, std::uint8_t{0});
-  std::fill_n(std::begin(VS::Actors::sharedSequenceData), kClearedSequenceBanks,
-              nullptr);
   VS::Content::objectDataLoadStep = 0;
   VS::Actors::sharedSequenceBankIndex = 0;
   VECTOR unit_room_scale{};

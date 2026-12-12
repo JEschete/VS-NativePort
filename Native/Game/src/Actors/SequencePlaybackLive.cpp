@@ -251,18 +251,6 @@ void RegisterSequenceBankCopy(const void* destination, const void* source,
   RegisterSequenceBank(destination, std::min(copied.size(), capacity));
 }
 
-void RegisterEmbeddedSequenceBank(const void* file) {
-  constexpr std::size_t kSizeWord = 4;
-  constexpr std::size_t kBankStart = 8;
-  if (file == nullptr) {
-    return;
-  }
-  const auto* bytes = static_cast<const std::uint8_t*>(file);
-  std::uint32_t size = 0;
-  std::memcpy(&size, bytes + kSizeWord, sizeof size);
-  RegisterSequenceBank(bytes + kBankStart, size);
-}
-
 std::span<const std::uint8_t> SequenceBankBytes(const void* bank) {
   const auto begin = reinterpret_cast<std::uintptr_t>(bank);
   const auto found = std::ranges::find(Banks(), begin, &BankExtent::begin);

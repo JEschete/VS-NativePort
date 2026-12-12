@@ -409,7 +409,6 @@ TEST_CASE("Live shared effect reads clean up cancellation and changed actors",
                SharedEffectFinish::kPublish);
   LiveSharedEffectWorld fixture;
   fixture.Stage();
-  CHECK(VS::Content::legacyEtmFileBuffer == nullptr);
   CHECK(VS::Actors::sharedSequenceBankTexturePages[0] == 0);
   if (finish == SharedEffectFinish::kCancel) {
     CHECK(VS::Content::ClearLiveActorAssetQueue());
@@ -419,7 +418,6 @@ TEST_CASE("Live shared effect reads clean up cancellation and changed actors",
     }
     VS::Content::UpdateLiveActorAssetQueue();
   }
-  CHECK(VS::Content::legacyEtmFileBuffer == nullptr);
   CHECK((VS::Actors::LiveNativeAnimation(fixture.world.actor) != nullptr) ==
         (finish == SharedEffectFinish::kPublish));
   if (finish == SharedEffectFinish::kPublish) {
@@ -1108,14 +1106,6 @@ TEST_CASE("SEQ bank copies keep the source extent within their capacity",
   VS::Actors::ForgetSequenceBanks(copy, 16);
   VS::Actors::RegisterSequenceBankCopy(copy, memory.bytes, 16);
   CHECK(VS::Actors::SequenceBankBytes(copy).empty());
-}
-
-TEST_CASE("Embedded SEQ files carry their bank extent at file+4",
-          "[actors][sequence][bounds]") {
-  RegistryMemory memory;
-  memory.words[1] = 96;
-  VS::Actors::RegisterEmbeddedSequenceBank(memory.bytes);
-  CHECK(VS::Actors::SequenceBankBytes(memory.bytes + 8).size() == 96);
 }
 
 namespace {

@@ -44,17 +44,10 @@ inline constexpr std::size_t kSeqAnimationBankHeaderBytes = 0x8;
 static_assert(sizeof(SeqAnimationBank) == kSeqAnimationBankHeaderBytes,
               "SeqAnimationBank must keep its PS1 layout");
 
-inline constexpr int kSharedSequenceBankSlots = 4;
-inline constexpr int kSharedSequenceEntrySlots = 16;
 inline constexpr int kSecondarySlotTimelines = 188;
 inline constexpr int kSecondarySlotKeys = 8;
 
 // clang-format's alias continuations disagree with cpplint.
-template <typename T>
-using SharedSequenceRow = std::array<T, kSharedSequenceEntrySlots>;
-template <typename T>
-using SharedSequenceTable =  // NOLINTNEXTLINE(whitespace/indent_namespace)
-    std::array<SharedSequenceRow<T>, kSharedSequenceBankSlots>;
 using SecondarySlotTimeline =  // NOLINTNEXTLINE(whitespace/indent_namespace)
     std::array<TextureAnimationKeyRecord, kSecondarySlotKeys>;
 using SecondarySlotTimelines =  // NOLINTNEXTLINE(whitespace/indent_namespace)
@@ -64,7 +57,6 @@ using SecondarySlotTimelines =  // NOLINTNEXTLINE(whitespace/indent_namespace)
 // module image, not capacities.
 template <std::size_t Size>
 using ByteTable = std::array<std::uint8_t, Size>;
-inline constexpr std::size_t kSharedSequenceIdsByKindBytes = 592;
 inline constexpr std::size_t kDrawnAnimationBasesBytes = 3232;
 inline constexpr std::size_t kSheathedAnimationBasesBytes = 3220;
 inline constexpr std::size_t kAnimationEventLengthsBytes = 2712;
@@ -78,8 +70,6 @@ using AnimationEventPointRow =  // NOLINTNEXTLINE(whitespace/indent_namespace)
 using AnimationEventPoints =  // NOLINTNEXTLINE(whitespace/indent_namespace)
     std::array<AnimationEventPointRow, kAnimationEventPointEntries>;
 
-// decomp: D_800E8960 (src/BATTLE/BATTLE.PRG/30DB0.c:61)
-extern ByteTable<kSharedSequenceIdsByKindBytes> sharedSequenceIdsByKind;
 // decomp: D_800E8F2C (src/BATTLE/BATTLE.PRG/30DB0.c:122)
 extern std::uint8_t sharedSequenceBankIndex;
 // decomp: D_800E8FC0 (src/BATTLE/BATTLE.PRG/30DB0.h:43). Nonzero while the
@@ -104,18 +94,10 @@ extern AnimationEventPoints animationEventPoints;
 extern ByteTable<kTexturePagesOneBasedBytes> sequenceTexturePagesOneBased;
 // decomp: D_800F2450 (src/BATTLE/BATTLE.PRG/30DB0.c:119)
 extern ByteTable<kBankTexturePagesBytes> sharedSequenceBankTexturePages;
-// decomp: D_800F4528 (src/BATTLE/BATTLE.PRG/30DB0.c:109)
-extern std::array<void*, kSharedSequenceBankSlots> sharedSequenceData;
-// decomp: D_800F4628 (src/BATTLE/BATTLE.PRG/30DB0.c:113)
-extern SharedSequenceTable<std::int16_t> sharedSequenceAnimationIds;
 // decomp: D_800F4768 (src/BATTLE/BATTLE.PRG/30DB0.h:44)
 extern void* sequenceWorkBuffer;
-// decomp: D_800F4810 (src/BATTLE/BATTLE.PRG/30DB0.c:114)
-extern SharedSequenceTable<char*> sharedSequenceAnimationData;
 // decomp: D_800F4930 (src/BATTLE/BATTLE.PRG/30DB0.h:45)
 extern void* primarySequenceBuffer;
-// decomp: D_800F4938 (src/BATTLE/BATTLE.PRG/30DB0.c:115)
-extern SharedSequenceTable<std::int16_t> sharedSequenceEntryParams;
 // decomp: D_800F49DC (src/BATTLE/BATTLE.PRG/battleUnk.h:36)
 extern char lastResolvedSequenceIndex;
 

@@ -29,9 +29,6 @@ void RegisterSequenceBank(const void* bank, std::size_t bytes);
 // to the `capacity` bytes the copy holds.
 void RegisterSequenceBankCopy(const void* destination, const void* source,
                               std::size_t capacity);
-// Records the bank of a SEQ file held in place: the size word at file+4 is
-// the extent of the bank that starts at file+8.
-void RegisterEmbeddedSequenceBank(const void* file);
 // Drops every registration overlapping the `bytes` bytes at `memory`, for
 // owners releasing memory that held a bank.
 void ForgetSequenceBanks(const void* memory, std::size_t bytes);

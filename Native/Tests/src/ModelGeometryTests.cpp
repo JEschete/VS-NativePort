@@ -2175,6 +2175,8 @@ class LiveNativeFaceWorld : public LiveNativeScrollWorld {
     VS::Actors::sharedSequenceBankTexturePages[0] = 0;
     VS::Actors::sheathedWeaponAnimationBases[56] = 2;
     VS::Actors::sheathedWeaponAnimationBases[57] = 9;
+    // Module data loaded by an earlier test would key the second channel.
+    VS::Actors::secondarySlotSequences = {};
     auto image = std::make_shared<VS::Content::ImageDocument>();
     image->image = Texture()->Texture().Image();
     std::ranges::fill(image->image.indices, 7);
@@ -2202,6 +2204,7 @@ class LiveNativeFaceWorld : public LiveNativeScrollWorld {
     VS::Actors::sharedSequenceBankTexturePages[0] = saved_page_;
     VS::Actors::sheathedWeaponAnimationBases[56] = saved_key_[0];
     VS::Actors::sheathedWeaponAnimationBases[57] = saved_key_[1];
+    VS::Actors::secondarySlotSequences = saved_secondary_;
   }
   LiveNativeFaceWorld(const LiveNativeFaceWorld&) = delete;
   LiveNativeFaceWorld& operator=(const LiveNativeFaceWorld&) = delete;
@@ -2217,6 +2220,8 @@ class LiveNativeFaceWorld : public LiveNativeScrollWorld {
   std::array<std::uint8_t, 2> saved_key_{
       VS::Actors::sheathedWeaponAnimationBases[56],
       VS::Actors::sheathedWeaponAnimationBases[57]};
+  VS::Actors::SecondarySlotTimelines saved_secondary_ =
+      VS::Actors::secondarySlotSequences;
 };
 
 void CheckBankPeerSnapshot(const VS::Game::CharacterBankPeer& peer,

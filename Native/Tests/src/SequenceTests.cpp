@@ -213,7 +213,6 @@ struct MorphBindingScope {
   int bank;
   std::uint8_t length;
   std::uint8_t page;
-  void* data;
   char resolved;
   VS::Event::CutsceneSkip skip;
 };
@@ -222,7 +221,6 @@ static void BeginMorphBindings(MorphBindingScope* scope) {
   scope->bank = VS::Actors::sharedSequenceBankIndex;
   scope->length = VS::Actors::animationEventLengths[36];
   scope->page = VS::Actors::sharedSequenceBankTexturePages[2];
-  scope->data = VS::Actors::sharedSequenceData[2];
   scope->resolved = VS::Actors::lastResolvedSequenceIndex;
   scope->skip = VS::Event::LiveScriptExecution().skip;
   for (int i = 0; i < 17; ++i) {
@@ -232,7 +230,6 @@ static void BeginMorphBindings(MorphBindingScope* scope) {
   VS::Actors::sharedSequenceBankIndex = 2;
   VS::Actors::animationEventLengths[36] = 3;
   VS::Actors::sharedSequenceBankTexturePages[2] = 0;
-  VS::Actors::sharedSequenceData[2] = nullptr;
   VS::Event::LiveScriptExecution().skip = VS::Event::CutsceneSkip::kNone;
 }
 
@@ -243,7 +240,6 @@ static void EndMorphBindings(const MorphBindingScope* scope) {
   VS::Actors::sharedSequenceBankIndex = scope->bank;
   VS::Actors::animationEventLengths[36] = scope->length;
   VS::Actors::sharedSequenceBankTexturePages[2] = scope->page;
-  VS::Actors::sharedSequenceData[2] = scope->data;
   VS::Actors::lastResolvedSequenceIndex = scope->resolved;
   VS::Event::LiveScriptExecution().skip = scope->skip;
 }
@@ -1660,108 +1656,6 @@ int Tests_ModelWorkspaceIsolation(void) {
   *workspace = saved_workspace;
   VS::Render::cameraBasisMatrix = saved_basis;
   VS::Actors::boneMatrixScratch = saved_inverse;
-  return passed;
-}
-
-// _loadSeq, BATTLE/30DB0.c:1748-1779: adjacent four-byte offsets must not
-// become one native pointer.
-int Tests_SharedSequenceOffsets(void) {
-  std::uint32_t source[128] = {2, 101, 102, 5, 6, 32, 144};
-  std::uint8_t* payload =
-      reinterpret_cast<std::uint8_t*>(source) + 7 * sizeof(std::uint32_t);
-  VS::Actors::SeqAnimationBank* first =
-      reinterpret_cast<VS::Actors::SeqAnimationBank*>((payload + 32 + 8));
-  VS::Actors::SeqAnimationBank* second =
-      reinterpret_cast<VS::Actors::SeqAnimationBank*>((payload + 144 + 8));
-  VS::Actors::ActorRecord actor = {};
-  VS::Content::LegacyActorAssetRequest request{};
-  const auto saved_requests = VS::Content::legacyActorAssetRequests;
-  VS::Actors::ActorRecord* saved_actors[17];
-  void* saved_data = VS::Actors::sharedSequenceData[0];
-  int16_t saved_ids[16];
-  int16_t saved_params[16];
-  char* saved_entries[16];
-  std::uint8_t saved_page = VS::Actors::sharedSequenceBankTexturePages[0];
-  std::uint8_t saved_bank = VS::Actors::sharedSequenceBankIndex;
-  char saved_resolved = VS::Actors::lastResolvedSequenceIndex;
-  std::uint8_t saved_phase = VS::Content::legacySequenceParsePhase;
-  std::uint8_t* saved_parse_data = VS::Content::legacySequenceParseData;
-  std::uint16_t* header = nullptr;
-  int passed;
-
-  std::ranges::copy(VS::Actors::actorRecords, saved_actors);
-  memcpy(saved_ids, VS::Actors::sharedSequenceAnimationIds[0].data(),
-         sizeof saved_ids);
-  memcpy(saved_params, VS::Actors::sharedSequenceEntryParams[0].data(),
-         sizeof saved_params);
-  std::ranges::copy(VS::Actors::sharedSequenceAnimationData[0], saved_entries);
-  std::ranges::fill(VS::Actors::actorRecords, nullptr);
-  VS::Actors::actorRecords[0] = &actor;
-  VS::Actors::sharedSequenceData[0] = nullptr;
-  VS::Actors::sharedSequenceBankIndex = 0;
-  VS::Content::legacySequenceParsePhase = 0;
-
-  actor.model_id = 101;
-  actor.instance.bone_count = 2;
-  first->animation_map = second->animation_map = 64;
-  // Each embedded file's size word bounds the bank the parse registers.
-  const std::uint32_t first_bytes = 144 - 32 - 8;
-  const std::uint32_t second_bytes = static_cast<std::uint32_t>(
-      sizeof source - (7 * sizeof(std::uint32_t) + 144 + 8));
-  memcpy(payload + 32 + 4, &first_bytes, sizeof first_bytes);
-  memcpy(payload + 144 + 4, &second_bytes, sizeof second_bytes);
-  (reinterpret_cast<std::uint8_t*>(first))[64] = 1;
-  (reinterpret_cast<std::uint8_t*>(second))[64] = 0;
-  request.asset_kind = 8;
-  request.target_slot = 1;
-  request.sub_kind = 1;
-  request.data_address = reinterpret_cast<uintptr_t>(source);
-  VS::Content::legacyActorAssetRequests[0] = request;
-
-  // A finished parse returns 1 and shifts the queue.
-  passed = VS::Content::UpdateLiveActorAssetQueue() == 1 &&
-           VS::Actors::sharedSequenceAnimationData[0][0] ==
-               reinterpret_cast<char*>(payload) + 32 &&
-           VS::Actors::sharedSequenceAnimationData[0][1] ==
-               reinterpret_cast<char*>(payload) + 144 &&
-           VS::Actors::sharedSequenceAnimationIds[0][2] == -1 &&
-           actor.shared_sequences[0] == first &&
-           actor.texture_row_offsets[0] == 5;
-  if (passed) {
-    passed = VS::Actors::FindLiveActorAnimationHeader(&actor, 220, &header) ==
-                 reinterpret_cast<intptr_t>(first) &&
-             header == first->headers + 9 &&
-             VS::Actors::lastResolvedSequenceIndex == 1;
-  }
-  // Reparsing the bank rebinds every actor (func_8009CAEC).
-  actor.model_id = 102;
-  VS::Actors::sharedSequenceData[0] = nullptr;
-  VS::Content::legacyActorAssetRequests[0] = request;
-  passed = passed && VS::Content::UpdateLiveActorAssetQueue() == 1;
-  passed = passed && actor.shared_sequences[0] == second &&
-           actor.texture_row_offsets[0] == 6;
-  if (passed) {
-    passed = VS::Actors::FindLiveActorAnimationHeader(&actor, 220, &header) ==
-                 reinterpret_cast<intptr_t>(second) &&
-             header == second->headers &&
-             VS::Actors::lastResolvedSequenceIndex == 0;
-  }
-
-  std::ranges::copy(saved_actors, VS::Actors::actorRecords.begin());
-  memcpy(VS::Actors::sharedSequenceAnimationIds[0].data(), saved_ids,
-         sizeof saved_ids);
-  memcpy(VS::Actors::sharedSequenceEntryParams[0].data(), saved_params,
-         sizeof saved_params);
-  std::ranges::copy(saved_entries,
-                    VS::Actors::sharedSequenceAnimationData[0].begin());
-  VS::Actors::sharedSequenceData[0] = saved_data;
-  VS::Actors::sharedSequenceBankTexturePages[0] = saved_page;
-  VS::Actors::sharedSequenceBankIndex = saved_bank;
-  VS::Actors::lastResolvedSequenceIndex = saved_resolved;
-  VS::Content::legacySequenceParsePhase = saved_phase;
-  VS::Content::legacySequenceParseData = saved_parse_data;
-  VS::Content::legacyActorAssetRequests = saved_requests;
-  VS::Actors::ForgetSequenceBanks(source, sizeof source);
   return passed;
 }
 

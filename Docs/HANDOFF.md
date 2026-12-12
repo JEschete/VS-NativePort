@@ -2,8 +2,8 @@
 
 ## Current revision and work
 
-Branch: `main`. This checkpoint is based on `09b07c11b` (explicit actor-model
-bindings, animation-set version 7), plus the shared-set request catalog.
+Branch: `main`. This checkpoint follows `0f9fcf83b` (shared-set request
+catalog) and retires the packed shared-bank and ETM load path.
 Fixing revisions, commands and exact-revision CI belong on
 [#206](https://github.com/JEschete/VS-NativePort/issues/206) and
 [#207](https://github.com/JEschete/VS-NativePort/issues/207), not in this document.
@@ -12,7 +12,10 @@ Native shared-set requests resolve through
 `catalogs\actors\animation-set-requests.csv` (converter
 `animation-set-requests-csv` 1): each legacy request number names a registered
 set and effect texture ID. The production request path no longer translates
-`BATTLE.PRG` file tables or sectors; a missing row is refused. Local
+`BATTLE.PRG` file tables or sectors; a missing row is refused. The packed
+bank parse, ETM read/upload and their module state (G00051-G00055, G00066,
+G00393-G00395, G00404, G00414, G00418, G00421) are gone: a common or effect
+bank or effect texture without a native definition is refused. Local
 `Native\data` has the 97-row table; older roots need
 `build\Release\VS.Extract.exe authoring`.
 
@@ -69,9 +72,8 @@ Contracts: [shared animation sets](pipeline/SHARED_ANIMATION_SETS.md),
 ## Next step
 
 Complete semantic set/clip identities (legacy names as aliases), then retire
-the packed compatibility reads that still use G00052-G00055
-(`TableSequenceFile` for common/effect banks, `StartEffectTextureRead`) and
-their module tables.
+the playback-side packed fields (`actor.shared_sequences`,
+`texture_row_offsets`) that native shared playback no longer needs.
 Preserve proven distinctions and do not invent anatomical or clip meanings.
 Seeded cold reads and NativePort/Workshop/standard-tool interoperability remain
 required. Keep compound acceptance open until every constituent gate is met.

@@ -1454,8 +1454,6 @@ struct ActorAssetState {
   decltype(VS::Actors::actorRecords) saved_records = VS::Actors::actorRecords;
   decltype(VS::Content::legacyActorAssetRequests) saved_requests =
       VS::Content::legacyActorAssetRequests;
-  decltype(VS::Actors::sharedSequenceData) saved_banks =
-      VS::Actors::sharedSequenceData;
   std::array<unsigned char, 3> saved_pages{};
   std::array<VS::Actors::ActorRecord, 4> records{};
   VS::Content::SequenceBuffer sequence{};
@@ -1465,7 +1463,6 @@ struct ActorAssetState {
                 saved_pages.size(), saved_pages.begin());
     std::fill_n(VS::Actors::sharedSequenceBankTexturePages.begin(),
                 saved_pages.size(), 0);
-    VS::Actors::sharedSequenceData.fill(nullptr);
     std::fill_n(VS::Actors::actorRecords.begin(), saved_records.size(),
                 nullptr);
     VS::Content::legacyActorAssetRequests.fill({});
@@ -1479,7 +1476,6 @@ struct ActorAssetState {
     std::copy(saved_records.begin(), saved_records.end(),
               VS::Actors::actorRecords.begin());
     VS::Content::legacyActorAssetRequests = saved_requests;
-    VS::Actors::sharedSequenceData = saved_banks;
     std::copy(saved_pages.begin(), saved_pages.end(),
               VS::Actors::sharedSequenceBankTexturePages.begin());
   }

@@ -163,14 +163,12 @@ extern int lastAssetRequestType;
 
 // The loaders' legacy snapshots (BATTLE.PRG 30DB0.c,
 // declared upstream at src/BATTLE/BATTLE.PRG/30DB0.c:73-105). The module image
-// fills the three phases (ModuleData.cpp) and its symbol table names the
+// fills the two phases (ModuleData.cpp) and its symbol table names the
 // rest (ModulePointers.cpp). Submitted requests own their file locations and
 // generation-checked reads; these symbols only mirror the active entry.
 
 // decomp: _loadShpState, upstream loadShpState
 extern std::uint8_t legacyModelLoadPhase;
-// decomp: D_800E8F2B
-extern std::uint8_t legacySequenceParsePhase;
 // decomp: _loadEtmState, upstream loadEtmState
 extern std::uint8_t legacyEtmLoadPhase;
 // decomp: _wepFileData, upstream wepFileData
@@ -211,12 +209,6 @@ extern DiscFile legacySequenceFileLocation;
 extern DiscQueueSlot* legacySequenceDiscRequest;
 // decomp: D_800F22E4
 extern std::uint8_t* legacySequenceParseData;
-// decomp: _etmData, upstream etmData
-extern std::uint16_t* legacyEtmFileBuffer;
-// decomp: _etmFile, upstream etmFile
-extern DiscFile legacyEtmFileLocation;
-// decomp: _etmFileCdSlot, upstream etmFileCdSlot
-extern DiscQueueSlot* legacyEtmDiscRequest;
 
 // The record arrays and disc file tables of BATTLE.PRG (upstream
 // src/BATTLE/BATTLE.PRG/30DB0.c:59-72): per-model disc offsets and sector
@@ -225,10 +217,6 @@ extern DiscQueueSlot* legacyEtmDiscRequest;
 namespace legacy_files {
 inline constexpr std::size_t kShpOffsets = 256;
 inline constexpr std::size_t kShpSectors = 848;
-inline constexpr std::size_t kSequenceOffsets = 168;
-inline constexpr std::size_t kSequenceSectors = 112;
-inline constexpr std::size_t kEtmOffsets = 112;
-inline constexpr std::size_t kEtmSectors = 368;
 inline constexpr std::size_t kWepOffsets = 128;
 inline constexpr std::size_t kWepSectors = 296;
 inline constexpr std::size_t kMaterialSequenceOffsets = 77;
@@ -243,10 +231,6 @@ using Requests = std::array<LegacyActorAssetRequest, kActorAssetRequestCount>;
 using WeaponModels = std::array<Actors::WeaponModelData*, kWeaponModelBuffers>;
 using ShpOffsets = std::array<std::uint16_t, kShpOffsets>;
 using ShpSectors = std::array<std::uint8_t, kShpSectors>;
-using SequenceOffsets = std::array<std::uint16_t, kSequenceOffsets>;
-using SequenceSectors = std::array<std::uint8_t, kSequenceSectors>;
-using EtmOffsets = std::array<std::uint16_t, kEtmOffsets>;
-using EtmSectors = std::array<std::uint8_t, kEtmSectors>;
 using WepOffsets = std::array<std::uint16_t, kWepOffsets>;
 using WepSectors = std::array<std::uint8_t, kWepSectors>;
 using MaterialOffsets = std::array<std::uint16_t, kMaterialSequenceOffsets>;
@@ -267,14 +251,6 @@ extern legacy_files::WeaponModels legacyWeaponModelBuffers;
 extern legacy_files::ShpOffsets legacyShpDiscOffsets;
 // decomp: _shpFileSectorSizes, upstream shpFileSectorSizes
 extern legacy_files::ShpSectors legacyShpSectorCounts;
-// decomp: D_800E8A60
-extern legacy_files::SequenceOffsets legacySequenceDiscOffsets;
-// decomp: D_800E8B40
-extern legacy_files::SequenceSectors legacySequenceSectorCounts;
-// decomp: _etmLbaOffsets, upstream etmLbaOffsets
-extern legacy_files::EtmOffsets legacyEtmDiscOffsets;
-// decomp: _etmFileSectorSizes, upstream etmFileSectorSizes
-extern legacy_files::EtmSectors legacyEtmSectorCounts;
 // decomp: D_800E8D00
 extern legacy_files::WepOffsets legacyWepDiscOffsets;
 // decomp: _wepFileSectorOffsets, upstream wepFileSectorOffsets

@@ -252,23 +252,6 @@ const VS::Content::ModuleDataEntry VS::Content::kModuleData[] = {
     {"BATTLE/BATTLE.PRG", 0x80060, sizeof VS::Content::legacyShpSectorCounts,
      &VS::Content::legacyShpSectorCounts,
      sizeof VS::Content::legacyShpSectorCounts},  // G00050 _shpFileSectorSizes
-    {"BATTLE/BATTLE.PRG", 0x80160, sizeof VS::Actors::sharedSequenceIdsByKind,
-     &VS::Actors::sharedSequenceIdsByKind,
-     sizeof VS::Actors::sharedSequenceIdsByKind},  // G00051 D_800E8960
-    {"BATTLE/BATTLE.PRG", 0x80260,
-     sizeof VS::Content::legacySequenceDiscOffsets,
-     &VS::Content::legacySequenceDiscOffsets,
-     sizeof VS::Content::legacySequenceDiscOffsets},  // G00052 D_800E8A60
-    {"BATTLE/BATTLE.PRG", 0x80340,
-     sizeof VS::Content::legacySequenceSectorCounts,
-     &VS::Content::legacySequenceSectorCounts,
-     sizeof VS::Content::legacySequenceSectorCounts},  // G00053 D_800E8B40
-    {"BATTLE/BATTLE.PRG", 0x803B0, sizeof VS::Content::legacyEtmDiscOffsets,
-     &VS::Content::legacyEtmDiscOffsets,
-     sizeof VS::Content::legacyEtmDiscOffsets},  // G00054 _etmLbaOffsets
-    {"BATTLE/BATTLE.PRG", 0x80490, sizeof VS::Content::legacyEtmSectorCounts,
-     &VS::Content::legacyEtmSectorCounts,
-     sizeof VS::Content::legacyEtmSectorCounts},  // G00055 _etmFileSectorSizes
     {"BATTLE/BATTLE.PRG", 0x80500, sizeof VS::Content::legacyWepDiscOffsets,
      &VS::Content::legacyWepDiscOffsets,
      sizeof VS::Content::legacyWepDiscOffsets},  // G00056 D_800E8D00
@@ -308,9 +291,6 @@ const VS::Content::ModuleDataEntry VS::Content::kModuleData[] = {
     {"BATTLE/BATTLE.PRG", 0x8072A, sizeof VS::Content::legacyModelLoadPhase,
      &VS::Content::legacyModelLoadPhase,
      sizeof VS::Content::legacyModelLoadPhase},  // G00065 _loadShpState
-    {"BATTLE/BATTLE.PRG", 0x8072B, sizeof VS::Content::legacySequenceParsePhase,
-     &VS::Content::legacySequenceParsePhase,
-     sizeof VS::Content::legacySequenceParsePhase},  // G00066 D_800E8F2B
     {"BATTLE/BATTLE.PRG", 0x8072C, sizeof VS::Actors::sharedSequenceBankIndex,
      &VS::Actors::sharedSequenceBankIndex,
      sizeof VS::Actors::sharedSequenceBankIndex},  // G00067 D_800E8F2C

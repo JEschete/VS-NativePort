@@ -104,8 +104,6 @@ namespace VS::Content {
 
 // decomp: _loadShpState (_loadShpState@BATTLE/BATTLE.PRG)
 std::uint8_t legacyModelLoadPhase;
-// decomp: D_800E8F2B (D_800E8F2B@BATTLE/BATTLE.PRG)
-std::uint8_t legacySequenceParsePhase;
 // decomp: _loadEtmState (_loadEtmState@BATTLE/BATTLE.PRG)
 std::uint8_t legacyEtmLoadPhase;
 // decomp: _wepFileData (_wepFileData@BATTLE/BATTLE.PRG)
@@ -146,12 +144,6 @@ DiscFile legacySequenceFileLocation;
 DiscQueueSlot* legacySequenceDiscRequest;
 // decomp: D_800F22E4 (D_800F22E4@BATTLE/BATTLE.PRG)
 std::uint8_t* legacySequenceParseData;
-// decomp: _etmData (_etmData@BATTLE/BATTLE.PRG)
-std::uint16_t* legacyEtmFileBuffer;
-// decomp: _etmFile (_etmFile@BATTLE/BATTLE.PRG)
-DiscFile legacyEtmFileLocation;
-// decomp: _etmFileCdSlot (_etmFileCdSlot@BATTLE/BATTLE.PRG)
-DiscQueueSlot* legacyEtmDiscRequest;
 // decomp: vs_battle_objectDataSlots
 // (vs_battle_objectDataSlots@BATTLE/BATTLE.PRG)
 legacy_files::Requests legacyActorAssetRequests;
@@ -165,14 +157,6 @@ legacy_files::WeaponModels legacyWeaponModelBuffers;
 legacy_files::ShpOffsets legacyShpDiscOffsets;
 // decomp: _shpFileSectorSizes (_shpFileSectorSizes@BATTLE/BATTLE.PRG)
 legacy_files::ShpSectors legacyShpSectorCounts;
-// decomp: D_800E8A60 (D_800E8A60@BATTLE/BATTLE.PRG)
-legacy_files::SequenceOffsets legacySequenceDiscOffsets;
-// decomp: D_800E8B40 (D_800E8B40@BATTLE/BATTLE.PRG)
-legacy_files::SequenceSectors legacySequenceSectorCounts;
-// decomp: _etmLbaOffsets (_etmLbaOffsets@BATTLE/BATTLE.PRG)
-legacy_files::EtmOffsets legacyEtmDiscOffsets;
-// decomp: _etmFileSectorSizes (_etmFileSectorSizes@BATTLE/BATTLE.PRG)
-legacy_files::EtmSectors legacyEtmSectorCounts;
 // decomp: D_800E8D00 (D_800E8D00@BATTLE/BATTLE.PRG)
 legacy_files::WepOffsets legacyWepDiscOffsets;
 // decomp: _wepFileSectorOffsets (_wepFileSectorOffsets@BATTLE/BATTLE.PRG)
@@ -196,16 +180,6 @@ static_assert(std::size(VS::Render::legacyActorTextureSlots) ==
               kActorTextureSlots);
 static_assert(std::size(VS::Render::legacyWeaponTextureSlots) ==
               kWeaponTextureSlots);
-static_assert(std::size(VS::Actors::sharedSequenceData) ==
-              kSharedSequenceBanks);
-static_assert(std::size(VS::Actors::sharedSequenceAnimationIds) ==
-              kSharedSequenceBanks);
-static_assert(std::size(VS::Actors::sharedSequenceAnimationIds[0]) ==
-              kSharedSequenceEntries);
-static_assert(std::size(VS::Actors::sharedSequenceEntryParams[0]) ==
-              kSharedSequenceEntries);
-static_assert(std::size(VS::Actors::sharedSequenceAnimationData[0]) ==
-              kSharedSequenceEntries);
 
 static_assert(offsetof(LegacyActorAssetRequest, asset_kind) == 0);
 static_assert(offsetof(LegacyActorAssetRequest, target_slot) == 1);
@@ -378,8 +352,6 @@ std::optional<ConvertedRead> ConvertedReadOf(AssetFileStream stream,
       return ConvertedRead{.load = LoadConvertedWeapon, .what = "weapon model"};
     case AssetFileStream::kSequence:
       return ConvertedSequenceRead(file);
-    case AssetFileStream::kEffectTexture:
-      return std::nullopt;
   }
   return std::nullopt;
 }
@@ -487,7 +459,6 @@ void StoreRequestFields(const ActorAssetRequest& in,
 void PublishLoaderSnapshot(const ActorAssetLoadState& state) {
   legacyModelLoadPhase = state.model_phase;
   modelParseResetFlag = state.parse_phase;
-  legacySequenceParsePhase = state.sequence_parse_phase;
   legacyEtmLoadPhase = state.effect_texture_phase;
   legacyWeaponFileLoaded = state.weapon_file_loaded ? 1 : 0;
   legacyShpAllocated = state.model_file_allocated ? 1 : 0;
@@ -495,7 +466,6 @@ void PublishLoaderSnapshot(const ActorAssetLoadState& state) {
   legacyWeaponFileBuffer = Pointer(state.weapon_file);
   legacyShpFileBuffer = Pointer(state.model_file);
   legacySequenceFileBuffer = Pointer(state.sequence_file);
-  legacyEtmFileBuffer = Pointer<std::uint16_t>(state.effect_texture_file);
   legacyWeaponParseCursor = Pointer(state.weapon_cursor);
   legacyShpParseCursor = Pointer<std::uint8_t>(state.model_cursor);
   legacySequenceParseData = Pointer<std::uint8_t>(state.sequence_cursor);
@@ -832,7 +802,7 @@ struct FileReadState {
   std::uint64_t generation = 0;
 };
 
-constexpr std::size_t kAssetFileStreamCount = 4;
+constexpr std::size_t kAssetFileStreamCount = 3;
 
 struct QueuedAssetState {
   ActorAssetIdentity identity;
@@ -855,10 +825,8 @@ LiveFileStream SnapshotStream(AssetFileStream stream) {
     case AssetFileStream::kActorModel:
       return {&legacyShpFileLocation, &legacyShpDiscRequest};
     case AssetFileStream::kSequence:
-      return {&legacySequenceFileLocation, &legacySequenceDiscRequest};
-    case AssetFileStream::kEffectTexture:
     default:
-      return {&legacyEtmFileLocation, &legacyEtmDiscRequest};
+      return {&legacySequenceFileLocation, &legacySequenceDiscRequest};
   }
 }
 
@@ -874,9 +842,9 @@ bool ReadFailed(const FileReadState& read) {
 
 void PublishRequestSnapshot(const QueuedAssetState& state) {
   PublishLoaderSnapshot(state.loader);
-  constexpr std::array kStreams{
-      AssetFileStream::kWeapon, AssetFileStream::kActorModel,
-      AssetFileStream::kSequence, AssetFileStream::kEffectTexture};
+  constexpr std::array kStreams{AssetFileStream::kWeapon,
+                                AssetFileStream::kActorModel,
+                                AssetFileStream::kSequence};
   for (const AssetFileStream stream : kStreams) {
     const FileReadState& read = state.reads[static_cast<std::size_t>(stream)];
     const LiveFileStream snapshot = SnapshotStream(stream);
@@ -1613,10 +1581,6 @@ class LiveActorAssetHost final : public ActorAssetHost {
   }
   AssetFileReadStart BeginFileRead(AssetFileStream stream, DiscFileExtent file,
                                    AssetAddress destination) override {
-    if (stream == AssetFileStream::kEffectTexture) {
-      CountRefusal("packed actor effect texture is offline-only", file.sector);
-      return AssetFileReadStart::kFailed;
-    }
     FileReadState& read = ReadState(stream);
     read = {.file = file};
     if (const std::optional<ConvertedRead> converted =
@@ -2246,13 +2210,6 @@ class LiveActorAssetHost final : public ActorAssetHost {
     SharedSequenceBank value;
     value.native_definition = Resources().shared_sets[bank];
     value.native_textures = Resources().shared_textures[bank];
-    value.data = Address(VS::Actors::sharedSequenceData[bank]);
-    for (std::size_t i = 0; i < kSharedSequenceEntries; ++i) {
-      value.animation_ids[i] = VS::Actors::sharedSequenceAnimationIds[bank][i];
-      value.entry_params[i] = VS::Actors::sharedSequenceEntryParams[bank][i];
-      value.animation_data[i] =
-          Address(VS::Actors::sharedSequenceAnimationData[bank][i]);
-    }
     return value;
   }
   void StoreSequenceBank(int bank, const SharedSequenceBank& value) override {
@@ -2262,13 +2219,6 @@ class LiveActorAssetHost final : public ActorAssetHost {
     }
     Resources().shared_sets[bank] = value.native_definition;
     Resources().shared_textures[bank] = value.native_textures;
-    VS::Actors::sharedSequenceData[bank] = Pointer(value.data);
-    for (std::size_t i = 0; i < kSharedSequenceEntries; ++i) {
-      VS::Actors::sharedSequenceAnimationIds[bank][i] = value.animation_ids[i];
-      VS::Actors::sharedSequenceEntryParams[bank][i] = value.entry_params[i];
-      VS::Actors::sharedSequenceAnimationData[bank][i] =
-          Pointer<char>(value.animation_data[i]);
-    }
   }
   [[nodiscard]] std::uint8_t BankTexturePage(int bank) const override {
     if (!InRange(bank, kSharedSequenceBanks)) {
@@ -2283,10 +2233,6 @@ class LiveActorAssetHost final : public ActorAssetHost {
       return;
     }
     VS::Actors::sharedSequenceBankTexturePages[bank] = page;
-  }
-  [[nodiscard]] std::span<const std::uint8_t> SharedSequenceIdsByKind()
-      const override {
-    return VS::Actors::sharedSequenceIdsByKind;
   }
   [[nodiscard]] AssetAddress PrimarySequenceBuffer() const override {
     return Address(VS::Actors::primarySequenceBuffer);
@@ -2412,9 +2358,6 @@ class LiveActorAssetHost final : public ActorAssetHost {
   }
   void RecordSequenceBank(AssetAddress bank, std::size_t bytes) override {
     Actors::RegisterSequenceBank(Pointer(bank), bytes);
-  }
-  void RecordEmbeddedSequenceBank(AssetAddress file) override {
-    Actors::RegisterEmbeddedSequenceBank(Pointer(file));
   }
   void RecordSequenceCopy(AssetAddress destination, AssetAddress source,
                           std::size_t bytes) override {
@@ -2621,14 +2564,6 @@ class LiveActorAssetHost final : public ActorAssetHost {
         return TableEntry(legacyShpDiscOffsets, index);
       case AssetFileTable::kShpSectors:
         return TableEntry(legacyShpSectorCounts, index);
-      case AssetFileTable::kSequenceOffsets:
-        return TableEntry(legacySequenceDiscOffsets, index);
-      case AssetFileTable::kSequenceSectors:
-        return TableEntry(legacySequenceSectorCounts, index);
-      case AssetFileTable::kEtmOffsets:
-        return TableEntry(legacyEtmDiscOffsets, index);
-      case AssetFileTable::kEtmSectors:
-        return TableEntry(legacyEtmSectorCounts, index);
       case AssetFileTable::kWepOffsets:
         return TableEntry(legacyWepDiscOffsets, index);
       case AssetFileTable::kWepSectors:
@@ -2779,15 +2714,6 @@ bool LiveActorAssetHost::AbandonHeadRequest(ActorAssetKind kind) {
     return false;
   }
   ActorAssetLoadState& state = requestStates[0].loader;
-  if (request.native_animation_set &&
-      state.effect_texture_file != AssetAddress::kNone) {
-    if (!CancelFileRead(state.effect_texture_file,
-                        ReadState(AssetFileStream::kEffectTexture),
-                        "cancelled shared texture outside its allocation")) {
-      return false;
-    }
-    state.effect_texture_file = AssetAddress::kNone;
-  }
   if (kind == ActorAssetKind::kActorModelLoad && !CancelModelFile(state)) {
     return false;
   }
