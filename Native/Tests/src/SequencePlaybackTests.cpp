@@ -2,7 +2,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <filesystem>
 #include <memory>
 #include <optional>
 #include <span>
@@ -27,7 +26,6 @@
 #include "Content/ActorAssetResources.hpp"
 #include "Content/ActorAssetsLive.hpp"
 #include "Content/AnimationSet.hpp"
-#include "Content/DataStore.hpp"
 #include "Content/SeqFile.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Render/TexturePagesLive.hpp"
@@ -367,34 +365,13 @@ struct LiveSharedEffectWorld {
   LiveSharedEffectWorld& operator=(const LiveSharedEffectWorld&) = delete;
   LiveSharedEffectWorld(LiveSharedEffectWorld&&) = delete;
   LiveSharedEffectWorld& operator=(LiveSharedEffectWorld&&) = delete;
-  decltype(VS::Content::legacyEtmSectorCounts) sectors =
-      VS::Content::legacyEtmSectorCounts;
-  decltype(VS::Content::legacyEtmDiscOffsets) offsets =
-      VS::Content::legacyEtmDiscOffsets;
-  VS::Content::DataStore::ScopedOverride store;
   std::vector<std::byte> arena = std::vector<std::byte>(65536);
   VS::Core::Memory::ScopedLiveGameHeap heap{arena};
   LiveNativeWorld world;
 
-  ~LiveSharedEffectWorld() {
-    VS::Content::ClearLiveActorAssetQueue();
-    VS::Content::legacyEtmSectorCounts = sectors;
-    VS::Content::legacyEtmDiscOffsets = offsets;
-  }
+  ~LiveSharedEffectWorld() { VS::Content::ClearLiveActorAssetQueue(); }
 
-  void Stage(const std::filesystem::path& root) {
-    REQUIRE(VS::Content::DataStore::OpenShared(root).has_value());
-    const auto* data = VS::Content::DataStore::Get();
-    if (data == nullptr) throw std::logic_error("missing shared-effect data");
-    const auto* entry = data->Find("OBJ/E001.ETM");
-    if (entry == nullptr) throw std::logic_error("missing E001 effect texture");
-    REQUIRE(std::in_range<std::uint8_t>(entry->SectorCount()));
-    REQUIRE(entry->lba >= 104351);
-    REQUIRE(std::in_range<std::uint16_t>(entry->lba - 104351));
-    VS::Content::legacyEtmSectorCounts[1] =
-        static_cast<std::uint8_t>(entry->SectorCount());
-    VS::Content::legacyEtmDiscOffsets[1] =
-        static_cast<std::uint16_t>(entry->lba - 104351);
+  void Stage() {
     VS::Actors::sharedSequenceBankTexturePages[0] = 0;
     VS::Render::LiveTexturePages()[25] = {};
     REQUIRE(VS::Content::QueueLiveActorAsset(
@@ -410,26 +387,20 @@ struct LiveSharedEffectWorld {
   }
 
   void Retire() {
-    CHECK(VS::Actors::sharedSequenceBankTexturePages[0] == 25);
+    CHECK(VS::Actors::sharedSequenceBankTexturePages[0] == 0);
     CHECK(VS::Actors::UnloadLiveSharedSequence(1) == 0);
   }
 };
 }  // namespace
 
 TEST_CASE("Live shared effect reads clean up cancellation and changed actors",
-          "[native-shared-effects-live][extract]") {
-  const auto models = VS::test_support::ExtractedModels();
-  if (!models) {
-    SKIP("extracted character models are unavailable");
-    return;
-  }
+          "[native-shared-effects-live][native-shared-set]") {
   const auto finish =
       GENERATE(SharedEffectFinish::kCancel, SharedEffectFinish::kActorChanged,
                SharedEffectFinish::kPublish);
   LiveSharedEffectWorld fixture;
-  fixture.Stage(models->parent_path().parent_path());
-  const auto* buffer = VS::Content::legacyEtmFileBuffer;
-  REQUIRE(VS::Core::Memory::LivePayloadCapacity(buffer).has_value());
+  fixture.Stage();
+  CHECK(VS::Content::legacyEtmFileBuffer == nullptr);
   CHECK(VS::Actors::sharedSequenceBankTexturePages[0] == 0);
   if (finish == SharedEffectFinish::kCancel) {
     CHECK(VS::Content::ClearLiveActorAssetQueue());
@@ -439,7 +410,7 @@ TEST_CASE("Live shared effect reads clean up cancellation and changed actors",
     }
     VS::Content::UpdateLiveActorAssetQueue();
   }
-  CHECK_FALSE(VS::Core::Memory::LivePayloadCapacity(buffer).has_value());
+  CHECK(VS::Content::legacyEtmFileBuffer == nullptr);
   CHECK((VS::Actors::LiveNativeAnimation(fixture.world.actor) != nullptr) ==
         (finish == SharedEffectFinish::kPublish));
   if (finish == SharedEffectFinish::kPublish) {

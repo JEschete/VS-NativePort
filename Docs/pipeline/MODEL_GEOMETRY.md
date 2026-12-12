@@ -198,8 +198,9 @@ quantization, including unaligned imported cells.
 Owned actors' scrolling queues image-local self-copies, retaining the full
 actor texture owner. Layer order, timer/carry rules, bouncing and the imported
 4-/8-bit controller's horizontal copy quantum remain unchanged. Native copies
-do not depend on a compatibility texture slot. Compatibility copies continue
-for the current renderer; missing native components do not create new ones.
+do not depend on a compatibility texture slot. Same-model actors each advance
+their own texture instance; only legacy shared textures suppress duplicate
+scrolling. Native copies do not also write the compatibility surface.
 
 The initial asset loader still reaches palette sources through the existing
 compatibility adapter. Both keyed facial channels, scripted overlays and
@@ -208,10 +209,17 @@ regions. The native branch does not require a compatibility row/page, and queued
 copies retain the source and destination across retirement. Initial native
 targets bind after palette/record preparation but before motion-reset callbacks
 can request the first facial frames
-([#610](https://github.com/JEschete/VS-NativePort/issues/610)). Production native
-actor drawing and retirement of parallel ETM reconstruction remain
-[#207](https://github.com/JEschete/VS-NativePort/issues/207) integration work;
-producer tests alone do not establish scene facial playback.
+([#610](https://github.com/JEschete/VS-NativePort/issues/610)).
+
+World actors and menu previews submit native polygons with their exact-record
+owned texture and normal/pulsed palette bindings. The queue respects the current
+ordering-table offset and the existing equivalent primitive-buffer budget.
+Deferred texture updates precede scene polygons; submitted materials retain their
+texture even if the actor is retired before the table walk. Missing native
+materials are reported, not replaced by compatibility packets. Production paired
+loading no longer reconstructs ETM. Legacy-only geometry, weapons and gimmicks
+retain their existing output paths
+([#207](https://github.com/JEschete/VS-NativePort/issues/207)).
 
 `Render::AnimatedPalette` owns individual palette transition state without a
 scene row or upload destination. It shares the scene animator's load, transform,

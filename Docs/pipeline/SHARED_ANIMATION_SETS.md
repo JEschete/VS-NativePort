@@ -56,7 +56,7 @@ invalid bank references fail explicitly. Earlier owners survive edits and
 store teardown. `ValidateAnimationSetDefinition` never invokes an encoder.
 
 Production stages and validates the set before binding any actor. The ordered
-animation search and independent texture-row search above remain unchanged.
+animation search and independent exact-model texture search remain unchanged.
 Every matching actor must have the declared bone count, including actors
 initialized after publication. Aliasing immutable bank owners retain the set;
 pose/event cursors stay actor-local. This count check is not a semantic
@@ -67,17 +67,20 @@ invalid images and out-of-bounds origins fail explicitly. Actor bindings and
 queued image copies retain their immutable sources through retirement.
 
 The three ordinary shared slots are separate from the actor-local special slot
-and require retirement before replacement. Paired effect reads stage without
-acquiring a texture page until dimensions/pixels and every actor binding are
-valid. Cancellation releases the read and buffer; invalid input never publishes
-the set. Retirement prechecks displaced-vertex unwind and texture ownership
+and require retirement before replacement. Paired requests retain their
+publication tick without reading a packed ETM, allocating a staging buffer or
+reserving a texture page. Texture-only replacement requires the currently loaded
+native set and preflights every actor before retiring the outgoing source.
+Cancellation discards staged owners; invalid input never publishes the set.
+Retirement prechecks displaced-vertex unwind and texture ownership
 before changing actors. Busy/refused retirement preserves bindings and selected
 poses for retry ([#603](https://github.com/JEschete/VS-NativePort/issues/603)).
 
-Production shared loading does not reconstruct ESQ or require its encoder.
-`LoadConvertedAnimationSet` remains explicit offline reconstruction.
+Production shared loading reconstructs neither ESQ nor ETM and requires neither
+encoder. `LoadConvertedAnimationSet` and `LoadConvertedActorTexture` remain
+explicit offline reconstruction APIs.
 `RequireConversions` requires current `esq-json` outputs at startup.
-The request boundary still translates original set tables into registered IDs;
+The request boundary still translates original set tables into registered IDs.
 Both keyed facial channels, scripted overlays and frame-zero resets queue
 image-local native copies in the existing presentation FIFO. Motion reset and
 initialization check each actor's native source, not a compatibility page. Bank
@@ -89,9 +92,11 @@ for records without a native animation owner
 Native sources do not require an original row or page.
 Shared definitions do not share destination
 pixels or palette state. An absent scripted source is reported rather than
-inferred from an unset original row. ETM reconstruction still supplies the
-parallel compatibility rendering path; native drawing cutover remains a separate
-[#207](https://github.com/JEschete/VS-NativePort/issues/207) bridge.
+inferred from an unset original row. Production actor drawing consumes the owned
+texture directly, without parallel compatibility copies. Texture retirement
+queues outgoing restoration before clearing bank and actor source owners;
+queued operations retain the retired source through presentation
+([#207](https://github.com/JEschete/VS-NativePort/issues/207)).
 
 ## Shared-set source mapping upgrade
 
@@ -121,7 +126,7 @@ retains the relative row as `origin_y`. It preserves labels and motion edits;
 missing/ambiguous registrations and conflicting new fields are refused without
 publishing the affected file. Already-current files survive interrupted retries,
 and the converter manifest publishes last. Original rows remain available only
-for offline reconstruction and temporary compatibility placement.
+for offline reconstruction; native actor bindings leave placement rows unset.
 
 ## Original scene prerequisites
 

@@ -2,19 +2,21 @@
 
 ## Current state
 
-Branch: `main`. Published baseline:
-`d8d3b18ca468d1684371959bef2c39b6301054f0`.
-Native shared-region bindings and facial producers are published for
-[#207](https://github.com/JEschete/VS-NativePort/issues/207), a prerequisite of
-[#206](https://github.com/JEschete/VS-NativePort/issues/206).
-[#610](https://github.com/JEschete/VS-NativePort/issues/610) is closed.
-The current integration removes placement-dependent reset gates under
-[#611](https://github.com/JEschete/VS-NativePort/issues/611).
+Branch: `main`. Base revision for the native presentation checkpoint:
+`20509c4dbd155413b7d3da8a0e4aeb02074921cb`.
+This checkpoint adopts owned-texture actor drawing and removes production ETM
+reconstruction for [#207](https://github.com/JEschete/VS-NativePort/issues/207),
+a prerequisite of [#206](https://github.com/JEschete/VS-NativePort/issues/206).
+[#610](https://github.com/JEschete/VS-NativePort/issues/610),
+[#611](https://github.com/JEschete/VS-NativePort/issues/611) and
+[#612](https://github.com/JEschete/VS-NativePort/issues/612) are closed.
 Evidence belongs on those issues, not in this document.
 
 The owner requires completing #206, not stopping at adoption checkpoints.
 Define and finish prerequisites, then return to #206; only an owner decision
-requires a pause. Preserve the seven unrelated solution/tool-project edits.
+requires a pause. Assemble coherent implementation batches before their focused
+validation; do not repeat broad checks after individual edits. Preserve the seven
+unrelated solution/tool-project edits.
 Only the primary worktree remains; recovery is under
 `D:\Dev\NativePort\worktree-recovery-20261211`, with unmerged heads under
 `refs/archive/worktrees/20261211/`.
@@ -28,8 +30,8 @@ Bone counts are checked for current and later actors, but are not semantic
 skeleton identities.
 
 Animation-set schema/converter 5 names `texture_region` by native region-model ID
-and image-local `origin_y`. `source_texture_row` remains reconstruction and
-temporary placement provenance. Source-verified staged upgrades preserve labels
+and image-local `origin_y`. `source_texture_row` remains offline reconstruction
+provenance. Source-verified staged upgrades preserve labels
 and motion edits. Local `Native\data` is upgraded; other copied roots may still
 be v4. Current readers do not fall back to older schemas.
 
@@ -58,37 +60,41 @@ snapshot after earlier writes. Clear, rebind, next-frame generation, close and
 abandonment discard queued ownership. Scrolling retains original quantization,
 timer and bounce policy.
 
-Model drawing has native and compatibility outputs sharing culling, splitting,
-appearance, limb selection and depth policy. Native UVs are image-local.
-Production still uses compatibility output and reconstructs paired ETM for it.
-Neither bridge is retired.
+World actors and menu previews draw native polygons using exact-record owned
+textures, image-local UVs and normal/pulsed materials. Culling, splitting,
+appearance, limb selection, ordering offsets and equivalent primitive budgets
+remain shared with the legacy output. Native keyed, scripted and scrolling
+updates no longer duplicate compatibility writes; same-model owned textures each
+advance independently. Weapons, gimmicks and legacy-only actor geometry retain
+their existing outputs.
+
+Paired requests preserve their staging tick but read, allocate and upload no
+packed ETM. Texture-only replacement requires the current native set and
+preflights all actors. Retirement queues outgoing restoration before clearing
+source owners. Original ETM reconstruction remains offline-only; initial palette
+publication and request-table identities remain compatibility adapters.
 
 Contracts: [shared animation sets](pipeline/SHARED_ANIMATION_SETS.md) and
 [model geometry](pipeline/MODEL_GEOMETRY.md).
 
 ## Next steps
 
-Publish #611 with exact-revision CI and its verified reset/scene evidence, then
-close it. Continue native world and menu/preview drawing with the complete
-binding/update/restoration lifecycle and actual palette policy. Retire production
-ETM reconstruction once it no longer supplies the drawn compatibility output;
-preserve staged completion, cancellation/re-entry and all-actor preflight without
-imposing packed-sheet bounds on native images.
-
-Verify actual native facial presentation, frame/binding edits without repacking,
-untouched pixels, palette effects, interruption/re-entry and simultaneous actors.
-Integrate shared skeletal/facial inspection and labeled exports using production
-definitions and the logical clock. Establish semantic set/actor/skeleton/clip
-identities and explicit skeleton compatibility before assigning unproven names.
-Complete seeded cold reads and NativePort/Workshop/standard-tool interoperability.
+Publish this native presentation checkpoint with exact-revision CI and its issue
+evidence. Then integrate shared skeletal/facial inspection and labeled exports
+using production definitions and the logical clock. Establish semantic
+set/actor/skeleton/clip identities and explicit skeleton compatibility before
+assigning unproven names. Complete native binding/frame edits, seeded cold reads
+and NativePort/Workshop/standard-tool interoperability. Keep compound acceptance
+open until all its behavior, authoring and lifecycle requirements are established.
 
 ## Open limits
 
-- Original set tables and selectors remain identity adapters. ESQ reconstruction
-  is offline-only; production ETM reconstruction and compatibility drawing remain.
+- Original set tables and selectors remain identity adapters. ESQ/ETM
+  reconstruction is offline-only; initial palette publication remains bridged.
 - E087 needs MAP101's original room events/placements and predecessor sound-bank
   setup. Use the original E087 -> MAP415 -> E089 chain, not direct MAP415
   ([#608](https://github.com/JEschete/VS-NativePort/issues/608)).
 - Campaign progression and interactive combat completion are not established by
   those event-component replays.
+- Slot 16's pulsed palette policy is unresolved; do not invent a binding.
 - Shared inspection/interchange and full #206 acceptance remain open.

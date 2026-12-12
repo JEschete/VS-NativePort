@@ -579,6 +579,9 @@ class LiveBodyGeometryWorld {
     Render::FrameScratchpad() = {};
     Render::FrameScratchpad().primitive_cursor = primitives.data();
     Render::FrameScratchpad().ordering_table = ordering.data();
+    VS::Legacy::ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
+    REQUIRE(Render::GameFrameDrawList().Open(
+        ordering, {.surface = &Render::GamePages()}));
     Render::frameBuf = 0;
     Render::legacyPrimitiveBuffers[0] = primitives.data();
     *Render::ModelWorkspace() = {};
@@ -587,6 +590,7 @@ class LiveBodyGeometryWorld {
     VS::test_support::SetScreenOffset(160, 120);
   }
   ~LiveBodyGeometryWorld() {
+    static_cast<void>(Render::GameFrameDrawList().Abandon());
     VS::Content::ResetLiveActorAssetResources();
     for (std::size_t index = 0; index < actors.size(); ++index) {
       VS::Actors::actorRecords[kFirstSlot + index] = saved_actors_[index];
@@ -750,6 +754,12 @@ class LiveBodyQueueWorld : public LiveBodyGeometryWorld {
     auto texture = VS::Actors::LiveActorTexture(actors.at(index));
     if (!texture) throw std::logic_error("fixture actor has no native texture");
     return texture;
+  }
+  void PrepareDrawing() {
+    auto& actor = actors.front();
+    actor.instance.scale_x = actor.instance.scale_y = actor.instance.scale_z =
+        actor.scale = 4096;
+    for (auto& scale : actor.blend_pose.scale_keys) scale = {64, 64, 64, 0};
   }
   static std::shared_ptr<VS::Content::ShpModelDocument> Model() {
     auto definition = Definition(257);
@@ -2001,13 +2011,13 @@ TEST_CASE("Cancelled texture reload preserves the native texture instance",
 namespace {
 class LiveNativeScrollWorld : public LiveBodyQueueWorld {
  public:
-  LiveNativeScrollWorld() {
+  explicit LiveNativeScrollWorld(
+      std::shared_ptr<VS::Content::ShpModelDocument> body = Model()) {
     Render::legacyCurrentOrderingTable = table_.data();
     VS::State::tickSpeed = 2;
     VS::Legacy::ClearOTagR(table_.data(), static_cast<int>(table_.size()));
     REQUIRE(
         Render::GameFrameTextureCopies().Open(&table_.back(), table_.back()));
-    const auto body = Model();
     if (!body->shp.texture) throw std::logic_error("scroll fixture texture");
     for (std::size_t index = 0; index < kRowWidth; ++index) {
       body->shp.texture->pixels[index] = static_cast<std::uint8_t>(index + 1);
@@ -2036,6 +2046,13 @@ class LiveNativeScrollWorld : public LiveBodyQueueWorld {
   LiveNativeScrollWorld& operator=(LiveNativeScrollWorld&&) = delete;
 
   void Present() { static_cast<void>(VS::Legacy::GpuWalkList(&table_.back())); }
+
+  void EnableDrawing() {
+    static_cast<void>(Render::GameFrameDrawList().Abandon());
+    REQUIRE(Render::GameFrameDrawList().Open(
+        table_, {.surface = &Render::GamePages()}));
+    Render::FrameScratchpad().ordering_table = table_.data();
+  }
 
   std::vector<std::uint8_t> Pixels(std::size_t actor = 0) const {
     const auto& pixels = Texture(actor)->Texture().Image().indices;
@@ -2108,7 +2125,9 @@ TEST_CASE("Live native scrolling refuses a rectangle outside its own image",
 namespace {
 class LiveNativeFaceWorld : public LiveNativeScrollWorld {
  public:
-  LiveNativeFaceWorld() {
+  explicit LiveNativeFaceWorld(
+      std::shared_ptr<VS::Content::ShpModelDocument> body = Model())
+      : LiveNativeScrollWorld(std::move(body)) {
     VS::Actors::sharedSequenceBankIndex = 0;
     VS::Actors::sharedSequenceBankTexturePages[0] = 0;
     VS::Actors::sheathedWeaponAnimationBases[56] = 2;
@@ -2172,6 +2191,39 @@ TEST_CASE("Both native facial channels present isolated retained source pixels",
   CHECK(world.Pixels() == std::vector<std::uint8_t>{9, 7, 7, 7, 7, 7, 7, 7});
   CHECK(world.Pixels(1) == before);
   CHECK(world.Texture()->Texture().Image().palettes == palettes);
+}
+
+TEST_CASE(
+    "Live native model presentation sees queued facial pixels and owners",
+    "[native-model-draw][native-set-textures][native-model-presentation]") {
+  auto definition = LiveBodyQueueWorld::Model();
+  for (auto& part : definition->shp.parts) {
+    for (auto& face : part) face.uvs.fill(0);
+  }
+  LiveNativeFaceWorld world(definition);
+  world.EnableDrawing();
+  auto& actor = world.actors[0];
+  auto& geometry = world.State();
+  const std::array screens{Pack(10, 10), Pack(50, 10), Pack(10, 50)};
+  for (std::size_t vertex = 0; vertex < geometry.screens.size(); ++vertex) {
+    geometry.screens[vertex] = screens[vertex % screens.size()];
+    geometry.depths[vertex] = 100;
+  }
+  geometry.projected = true;
+  const std::array<std::uint16_t, 16> colors{0, 0x1F, 0, 0, 0,
+                                             0, 0,    0, 0, 0x7C00};
+  REQUIRE(world.Texture()->UpdatePalette(
+      VS::Actors::ActorTexturePalette::kNormal, 0, colors));
+  Render::GamePages().Fill({0, 0, 64, 64}, 0, 0, 0);
+  VS::Actors::UploadLiveActorTextureFrame(&actor, 0, 1);
+  Render::DrawLiveActorFlatPolygons(actor, {128, 128, 128, 0});
+  CHECK(Render::GamePages().At(15, 15) == 0);
+  const std::weak_ptr retained = world.Texture();
+  VS::Content::ResetLiveActorAssetResources();
+  CHECK_FALSE(retained.expired());
+  world.Present();
+  CHECK(Render::GamePages().At(15, 15) == 0x7C00);
+  CHECK(Render::GameFrameDrawList().RefusedCount() == 0);
 }
 
 TEST_CASE("Native scripted copies and resets share frame FIFO ordering",
@@ -2823,11 +2875,12 @@ TEST_CASE("Reset during native texture staging retires only resource leases",
 TEST_CASE(
     "Live native body geometry draws past source counts without model bytes",
     "[model-geometry][native-actor-geometry][native-actor-geometry-live]") {
-  LiveBodyGeometryWorld world;
-  const auto definition = LiveBodyGeometryWorld::Definition(257);
+  LiveBodyQueueWorld world;
+  const auto definition = LiveBodyQueueWorld::Model();
+  definition->shp.bones[1].tag = 0xF0;
+  world.Complete(world.Submit(definition));
+  world.PrepareDrawing();
   auto& actor = world.actors.front();
-  REQUIRE(
-      VS::Actors::BindLiveActorGeometry(actor.instance.slot, definition, 0));
   CHECK(actor.instance.model == nullptr);
   REQUIRE(VS::Actors::BuildLiveActorModelPose(actor, world.camera));
   REQUIRE(Render::ProjectLiveActorModel(actor, actor.bone_matrices));
@@ -2838,21 +2891,28 @@ TEST_CASE(
       std::ptrdiff_t{257} * 8);
   CHECK(VS::Actors::FindLiveActorBoneTag(actor.instance.slot, 0xF0, 0) == 1);
   CHECK(actor.bone_matrices[1].t[0] == -120);
+  CHECK(Render::GameFrameDrawList().ItemCount() == 257);
 }
 
 TEST_CASE(
     "Live native model drawing uses the owned color layout",
     "[model-geometry][native-actor-geometry][native-actor-geometry-live]") {
-  LiveBodyGeometryWorld world;
-  const auto definition = LiveBodyGeometryWorld::Definition();
+  LiveBodyQueueWorld world;
+  const auto definition = LiveBodyQueueWorld::Model();
   const bool colored = GENERATE(false, true);
   definition->shp.colored = colored;
+  if (!definition->shp.texture) FAIL("missing test texture");
+  definition->shp.texture->flags =
+      colored ? VS::Content::kShp4BitTexture : VS::Content::kShp8BitTexture;
+  definition->shp.texture->pixels.resize(
+      std::size_t{definition->shp.texture->RowBytes()} *
+      definition->shp.texture->Height());
+  world.Complete(world.Submit(definition));
+  world.PrepareDrawing();
   auto& actor = world.actors.front();
   actor.instance.is_visible = -1;
   actor.instance.uv_layout = static_cast<std::int8_t>(!colored);
   actor.instance.tint = {7, 7, 7, 0};
-  REQUIRE(
-      VS::Actors::BindLiveActorGeometry(actor.instance.slot, definition, 0));
   CHECK(VS::Actors::DrawLiveActorModel(actor, world.camera, 0) ==
         VS::Actors::ModelDrawResult::kDrawn);
   CHECK(actor.instance.tint.red == (colored ? 7 : 128));
@@ -2956,21 +3016,29 @@ TEST_CASE(
 
 TEST_CASE("Live body atlas placement leaves native mesh UVs image-local",
           "[model-geometry][native-actor-geometry-live][native-model-draw]") {
-  LiveBodyGeometryWorld world;
-  const auto definition = LiveBodyGeometryWorld::Definition();
+  LiveBodyQueueWorld world;
+  const auto definition = LiveBodyQueueWorld::Model();
   auto& uv = definition->shp.parts.front().front().uvs[1];
   uv = 0xFE01;
+  world.Complete(world.Submit(definition));
+  world.PrepareDrawing();
   auto& actor = world.actors.front();
   const std::uint8_t texture_v = GENERATE(0, 32, 192);
-  REQUIRE(VS::Actors::BindLiveActorGeometry(actor.instance.slot, definition,
-                                            texture_v));
+  world.State().resource = VS::test_support::Required(
+      VS::Actors::BuildActorGeometry(definition, texture_v));
   REQUIRE(VS::Actors::BuildLiveActorModelPose(actor, world.camera));
   REQUIRE(Render::ProjectLiveActorModel(actor, actor.bone_matrices));
   Render::DrawLiveActorFlatPolygons(actor, {128, 128, 128, 0});
   CHECK(world.State().resource->mesh.parts.front().front().uvs.front() ==
         0xFE01);
-  CHECK((world.primitives[3] & 0xFFFF) ==
-        static_cast<std::uint16_t>(0xFE01U + (std::uint32_t{texture_v} << 8)));
+  std::optional<Render::DrawPolygon> first;
+  Render::GameFrameDrawList().ForEachItem(
+      0, 1, [&](const auto& polygon, std::size_t) { first = polygon; });
+  if (!first) FAIL("missing native polygon");
+  CHECK(first->corners.front().v == 254);
+  if (!first->material.native_texture) FAIL("missing native material");
+  CHECK(first->material.native_texture->texture.get() ==
+        &world.Texture()->Texture());
 }
 
 TEST_CASE(

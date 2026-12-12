@@ -667,6 +667,21 @@ void AddRoomPassGimmicks(RecordingHost& host) {
   host.pushed = actors::PushedGimmick{.index = 2};
 }
 
+TEST_CASE("Owned actor textures scroll independently for shared models",
+          "[actors-appearance-rendering][native-texture-scroll]") {
+  RecordingHost host;
+  for (std::size_t slot = 1; slot <= 2; ++slot) {
+    host.room_actors[slot] = RoomActorState{.has_bones = true,
+                                            .visible = true,
+                                            .frozen = true,
+                                            .owns_texture = true,
+                                            .model_id = 7};
+  }
+  actors::UpdateAndDrawRoomModels(host);
+  CHECK(std::ranges::count(host.calls, "scroll 1 1") == 1);
+  CHECK(std::ranges::count(host.calls, "scroll 2 2") == 1);
+}
+
 TEST_CASE("The room pass visits actors, weapons and gimmicks in order",
           "[actors-appearance-rendering]") {
   RecordingHost host;

@@ -15,6 +15,7 @@
 
 #include "Actors/ActorGeometry.hpp"
 #include "Actors/ActorRecord.hpp"
+#include "Actors/ActorTexture.hpp"
 #include "Actors/ModelDraw.hpp"
 #include "Actors/ModelInstance.hpp"
 #include "Actors/ModelRenderingLiveState.hpp"
@@ -31,6 +32,7 @@
 #include "Field/ActorCollisionLive.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Render/Display.hpp"
+#include "Render/DrawList.hpp"
 #include "Render/Frame.hpp"
 #include "Render/FrameProjection.hpp"
 #include "Render/ModelDraw.hpp"
@@ -167,6 +169,37 @@ class LivePacketQueue final : public ModelPacketQueue {
 
  private:
   std::uintptr_t limit_;
+};
+
+class LiveModelPolygonQueue final : public ModelPolygonQueue {
+ public:
+  explicit LiveModelPolygonQueue(std::uintptr_t limit) : limit_(limit) {
+    first_slot_ = GameFrameDrawList().SlotOf(
+        static_cast<const std::uint32_t*>(FrameScratchpad().ordering_table));
+    if (!first_slot_) {
+      Core::Warnf(kChannel, "native actor draw requires an open scene table");
+    }
+  }
+
+  bool Emit(const DrawPolygon& polygon, std::uint32_t depth) override {
+    const auto cursor =
+        reinterpret_cast<std::uintptr_t>(FrameScratchpad().primitive_cursor);
+    const std::size_t words =
+        (polygon.material.gouraud ? 1U : 2U) +
+        polygon.corner_count * (polygon.material.gouraud ? 3U : 2U);
+    const auto bytes = words * sizeof(std::uint32_t);
+    if (!first_slot_ || cursor > limit_ || bytes > limit_ - cursor ||
+        !GameFrameDrawList().Submit(polygon, *first_slot_ + depth)) {
+      return false;
+    }
+    FrameScratchpad().primitive_cursor =
+        static_cast<std::byte*>(FrameScratchpad().primitive_cursor) + bytes;
+    return true;
+  }
+
+ private:
+  std::uintptr_t limit_;
+  std::optional<std::size_t> first_slot_;
 };
 
 class LiveShadowGround final : public ShadowGround {
@@ -363,12 +396,19 @@ void DrawActorLive(PolygonKind kind, const VS::Actors::ActorRecord& geometry,
   if (const auto* native = Actors::LiveActorGeometry(geometry)) {
     const auto limit = PrimitiveLimit();
     if (!native->projected || limit == 0) return;
-    LivePacketQueue queue(limit);
-    auto surface = WorkspaceSurface();
-    surface.texture_v = native->resource->texture_v;
-    ReportDraw(DrawModelMesh(
+    const auto surface = Actors::BindActorTextureSurface(
+        Actors::LiveActorTexture(geometry), overrides.pulse_mask != 0,
+        static_cast<BlendMode>((ModelWorkspace()->texture_page >> 5) & 3));
+    if (!surface) {
+      Core::Warnf(kChannel, "actor=%u native material refused: %s",
+                  static_cast<unsigned>(geometry.instance.slot),
+                  surface.error().c_str());
+      return;
+    }
+    LiveModelPolygonQueue queue(limit);
+    ReportDraw(DrawNativeModelMesh(
         {native->resource->mesh, {native->screens, native->depths}},
-        TintOf(tint), surface, overrides, queue));
+        TintOf(tint), *surface, overrides, queue));
     return;
   }
   DrawLive(kind, CountsOf(geometry.instance), ActorModelBytes(geometry),

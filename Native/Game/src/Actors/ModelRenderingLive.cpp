@@ -17,6 +17,7 @@
 #include "Actors/ActorMotionLive.hpp"
 #include "Actors/ActorRecord.hpp"
 #include "Actors/ActorTableLive.hpp"
+#include "Actors/ActorTexture.hpp"
 #include "Actors/Animation.hpp"
 #include "Actors/AnimationPoseLive.hpp"
 #include "Actors/AppearanceLive.hpp"
@@ -140,6 +141,7 @@ constexpr std::size_t kGimmickHeightBone = 1;
           .attached = instance.is_attached != 0,
           .pulsing = instance.palette_pulse.kind != 0,
           .transitioning = instance.action_animation_state != 0,
+          .owns_texture = LiveActorTexture(actor) != nullptr,
           .attach_bone = instance.attach_bone,
           .companion_slot = actor.companion_slot,
           .model_id = actor.model_id,

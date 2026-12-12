@@ -380,8 +380,7 @@ std::optional<ConvertedRead> ConvertedReadOf(AssetFileStream stream,
     case AssetFileStream::kSequence:
       return ConvertedSequenceRead(file);
     case AssetFileStream::kEffectTexture:
-      return ConvertedRead{.load = LoadConvertedActorTexture,
-                           .what = "actor texture"};
+      return std::nullopt;
   }
   return std::nullopt;
 }
@@ -843,7 +842,6 @@ struct QueuedAssetState {
   ActorAssetLoadState loader;
   std::array<FileReadState, kAssetFileStreamCount> reads;
   std::shared_ptr<const Actors::ActorTextureResource> texture_resource{};
-  bool loader_state_initialized = false;
   bool target_validated = false;
   Actors::ActorRecord* native_model_record = nullptr;
 };
@@ -1377,37 +1375,57 @@ bool ResolveNativeSharedSetRequest(ActorAssetHost& host,
                                    ActorAssetRequest& request) {
   constexpr std::uint8_t kCommonBankSequence = 1;
   constexpr std::uint8_t kEffectBankSequence = 2;
-  if (request.kind !=
-          static_cast<std::uint8_t>(ActorAssetKind::kSequenceLoad) ||
-      request.native_animation_set ||
-      (request.sub_kind != kCommonBankSequence &&
-       request.sub_kind != kEffectBankSequence)) {
+  const bool texture_only =
+      request.kind ==
+      static_cast<std::uint8_t>(ActorAssetKind::kEffectTextureLoad);
+  if (request.native_animation_set ||
+      (!texture_only && (request.kind != static_cast<std::uint8_t>(
+                                             ActorAssetKind::kSequenceLoad) ||
+                         (request.sub_kind != kCommonBankSequence &&
+                          request.sub_kind != kEffectBankSequence)))) {
     return true;
   }
-  const auto file = ResolveSharedAnimationSetSource(host, request);
-  if (!file) return false;
   const auto* store = DataStore::Get();
   if (store == nullptr) {
     host.Refuse("native shared set without data store", request.model_id);
     return false;
   }
-  const auto source = FindConvertedSource(
-      *store, {.lba = static_cast<std::uint32_t>(file->sector),
-               .rounded_size = static_cast<std::uint64_t>(file->bytes),
-               .extension = kEsqExtension,
-               .converter = kEsqAnimationSetConverterName});
-  if (!source) {
-    Core::LogError("content", "shared set {}: {}", request.model_id,
-                   source.error());
-    return false;
+  std::shared_ptr<const AnimationSetDocument> definition;
+  if (texture_only) {
+    if (request.target_slot < 1 ||
+        request.target_slot >= kSharedSequenceBanks) {
+      host.Refuse("native effect texture bank", request.target_slot);
+      return false;
+    }
+    definition =
+        host.LoadSequenceBank(request.target_slot - 1).native_definition;
+    if (!definition) {
+      host.Refuse("native effect texture needs a loaded set",
+                  request.target_slot);
+      return false;
+    }
+  } else {
+    const auto file = ResolveSharedAnimationSetSource(host, request);
+    if (!file) return false;
+    const auto source = FindConvertedSource(
+        *store, {.lba = static_cast<std::uint32_t>(file->sector),
+                 .rounded_size = static_cast<std::uint64_t>(file->bytes),
+                 .extension = kEsqExtension,
+                 .converter = kEsqAnimationSetConverterName});
+    if (!source) {
+      Core::LogError("content", "shared set {}: {}", request.model_id,
+                     source.error());
+      return false;
+    }
+    auto loaded = LoadAnimationSetDefinition(*store, source->conversion->id);
+    if (!loaded) {
+      Core::LogError("content", "shared set {}: {}", source->conversion->id,
+                     loaded.error());
+      return false;
+    }
+    definition = *std::move(loaded);
   }
-  auto definition = LoadAnimationSetDefinition(*store, source->conversion->id);
-  if (!definition) {
-    Core::LogError("content", "shared set {}: {}", source->conversion->id,
-                   definition.error());
-    return false;
-  }
-  if (request.sub_kind == kEffectBankSequence) {
+  if (texture_only || request.sub_kind == kEffectBankSequence) {
     const auto texture_file = ResolveSharedTextureSource(host, request);
     if (!texture_file) return false;
     const auto texture_source = FindConvertedSource(
@@ -1428,15 +1446,15 @@ bool ResolveNativeSharedSetRequest(ActorAssetHost& host,
                      texture_source->conversion->id, texture.error());
       return false;
     }
-    auto bindings = ResolveAnimationSetTextures(*definition, *texture);
+    auto bindings = ResolveAnimationSetTextures(definition, *texture);
     if (!bindings) {
-      Core::LogError("content", "shared texture {}: {}", source->conversion->id,
+      Core::LogError("content", "shared texture {}: {}", definition->source,
                      bindings.error());
       return false;
     }
     request.native_shared_textures = *std::move(bindings);
   }
-  request.native_animation_set = *std::move(definition);
+  request.native_animation_set = std::move(definition);
   request.data = AssetAddress::kNone;
   return true;
 }
@@ -1471,8 +1489,7 @@ class LiveActorAssetHost final : public ActorAssetHost {
                                          : nullptr,
                            .request = request,
                            .loader = {},
-                           .reads = {},
-                           .loader_state_initialized = true};
+                           .reads = {}};
   }
   [[nodiscard]] ActorAssetIdentity RequestIdentity(int slot) const override {
     if (RequestKind(slot) == 0) return {};
@@ -1541,18 +1558,6 @@ class LiveActorAssetHost final : public ActorAssetHost {
       return result;
     }
     ActorAssetLoadState& state = requestStates[0].loader;
-    if (kind == ActorAssetKind::kEffectTextureLoad &&
-        !requestStates[0].loader_state_initialized) {
-      state.effect_texture_phase = legacyEtmLoadPhase;
-      state.effect_texture_file = Address(legacyEtmFileBuffer);
-      ReadState(AssetFileStream::kEffectTexture) = {
-          .file = {legacyEtmFileLocation.lba, legacyEtmFileLocation.size},
-          .request = legacyEtmDiscRequest,
-          .generation = legacyEtmDiscRequest != nullptr
-                            ? LiveDiscRequestGeneration(legacyEtmDiscRequest)
-                            : 0};
-      requestStates[0].loader_state_initialized = true;
-    }
     int result = ResolveNativeWeaponRequest(request) &&
                          ResolveNativeActorRequest(*this, request) &&
                          ResolveNativeBodySequenceRequest(*this, request) &&
@@ -1620,6 +1625,10 @@ class LiveActorAssetHost final : public ActorAssetHost {
   }
   AssetFileReadStart BeginFileRead(AssetFileStream stream, DiscFileExtent file,
                                    AssetAddress destination) override {
+    if (stream == AssetFileStream::kEffectTexture) {
+      CountRefusal("packed actor effect texture is offline-only", file.sector);
+      return AssetFileReadStart::kFailed;
+    }
     FileReadState& read = ReadState(stream);
     read = {.file = file};
     if (const std::optional<ConvertedRead> converted =

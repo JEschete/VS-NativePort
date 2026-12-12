@@ -213,6 +213,7 @@ struct RoomActorState {
   bool attached = false;
   bool pulsing = false;
   bool transitioning = false;
+  bool owns_texture = false;
   std::uint8_t attach_bone = 0;
   std::uint8_t companion_slot = 0;
   std::uint16_t model_id = 0;

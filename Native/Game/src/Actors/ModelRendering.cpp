@@ -141,7 +141,8 @@ void UpdateFrozenTextures(RoomModelPassHost& host, std::size_t slot,
                           std::size_t drawing_slot) {
   host.UpdateSoundTransition(slot);
   const std::optional<RoomActorState> actor = host.Actor(slot);
-  if (!actor || EarlierSlotSharesModel(host, drawing_slot, actor->model_id)) {
+  if (!actor || (!actor->owns_texture &&
+                 EarlierSlotSharesModel(host, drawing_slot, actor->model_id))) {
     return;
   }
   host.UpdateTextureScrolling(slot, drawing_slot);

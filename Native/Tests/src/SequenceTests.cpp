@@ -653,9 +653,6 @@ static int FacialTexturePixelsMatch(RECT* destination, const uint16_t* image,
 
 int Tests_FacialTextureBankHandoff(void) {
   enum { kFirstFrameColumn = 8, kSharedFrameColumn = 4 };
-  alignas(VS::Core::Memory::kHeapUnitBytes) std::array<std::byte, 4096>
-      heap_arena{};
-  VS::Core::Memory::ScopedLiveGameHeap heap{heap_arena};
   uint16_t image[kFacialImageHeaderWords +
                  kFacialImageWidth * kFacialImageHeight] = {kFacialImageWidth,
                                                             kFacialImageHeight};
@@ -664,10 +661,6 @@ int Tests_FacialTextureBankHandoff(void) {
     image[index + kFacialImageHeaderWords] =
         static_cast<uint16_t>(kFacialFirstPixel + index);
   }
-  auto* const uploaded_image = static_cast<uint16_t*>(
-      VS::Core::Memory::AllocateLiveFromHighEnd(sizeof image));
-  if (uploaded_image == nullptr) return 0;
-  memcpy(uploaded_image, image, sizeof image);
   RECT source = {640, 256, 64, 2}, destination = {264, 84, 4, 2};
   uint16_t saved_source[kFacialImageWidth * kFacialImageHeight];
   uint16_t saved_destination[kFacialUploadWidth * kFacialImageHeight];
@@ -675,9 +668,6 @@ int Tests_FacialTextureBankHandoff(void) {
   StoreImage(&destination, reinterpret_cast<std::uint32_t*>(saved_destination));
   const VS::Render::FrameScratch saved_frame = VS::Render::FrameScratchpad();
   void* saved_ordering = VS::Render::legacyCurrentOrderingTable;
-  const unsigned char saved_phase = VS::Content::legacyEtmLoadPhase;
-  uint16_t* saved_image = VS::Content::legacyEtmFileBuffer;
-  VS::Content::DiscQueueSlot* saved_request = VS::Content::legacyEtmDiscRequest;
   const unsigned char saved_page =
       VS::Actors::sharedSequenceBankTexturePages[0];
   const unsigned char saved_legacy_page =
@@ -695,32 +685,14 @@ int Tests_FacialTextureBankHandoff(void) {
          sizeof saved_origins);
   const VS::Actors::TextureAnimationKeyRecord saved_key =
       VS::Actors::secondarySlotSequences[1][0];
-  // The loaded read is a queue slot, as the loader's own reads are.
-  VS::Content::DiscQueueSlot* const request =
-      &VS::Content::discRequestSlots[31];
-  const VS::Content::DiscQueueSlot saved_slot = *request;
-  const auto saved_requests = VS::Content::legacyActorAssetRequests;
-  request->state = VS::Content::DiscRequestState::kLoaded;
-  VS::Content::LegacyActorAssetRequest upload{};
-  upload.asset_kind = 9;
-  upload.target_slot = 1;
-  upload.texture_slot = 26;
-  VS::Content::legacyActorAssetRequests[0] = upload;
-  VS::Content::legacyEtmLoadPhase = 1;
-  VS::Content::legacyEtmFileBuffer = uploaded_image;
-  VS::Content::legacyEtmDiscRequest = request;
-  VS::Actors::sharedSequenceBankTexturePages[0] = 0;
-  VS::Actors::sequenceTexturePagesOneBased[1] = 0;
-  VS::Render::LiveTexturePages()[26] = VS::Render::TexturePage{};
-  // The upload leaves the request at the head, pending its second frame.
-  int passed = VS::Content::UpdateLiveActorAssetQueue() == 1 &&
-               VS::Content::legacyActorAssetRequests[0].asset_kind == 9 &&
-               VS::Actors::sharedSequenceBankTexturePages[0] == 26 &&
-               VS::Content::legacyEtmLoadPhase == 2;
-  VS::Content::legacyEtmLoadPhase = 0;
-  VS::Content::legacyEtmFileBuffer = nullptr;
-  passed = VS::Content::UpdateLiveActorAssetQueue() == 1 &&
-           VS::Content::legacyActorAssetRequests[0].asset_kind == 0 && passed;
+  // Only legacy records consume this imported surface; native loads own images.
+  LoadImage(&source,
+            reinterpret_cast<std::uint32_t*>(image + kFacialImageHeaderWords));
+  VS::Actors::sharedSequenceBankTexturePages[0] = 26;
+  VS::Actors::sequenceTexturePagesOneBased[1] = 26;
+  VS::Render::LiveTexturePages()[26] = {
+      .state = VS::Render::TexturePageState::kOwned, .owner = 4};
+  int passed = 1;
   VS::Actors::ActorRecord actor = {};
   actor.is_8bit_texture = 1;
   actor.texture_overlays[6] = VS::Actors::TextureOverlayRect{16, 20, 8, 2};
@@ -785,11 +757,6 @@ int Tests_FacialTextureBankHandoff(void) {
   LoadImage(&destination, reinterpret_cast<std::uint32_t*>(saved_destination));
   VS::Render::FrameScratchpad() = saved_frame;
   VS::Render::legacyCurrentOrderingTable = saved_ordering;
-  VS::Content::legacyEtmLoadPhase = saved_phase;
-  VS::Content::legacyEtmFileBuffer = saved_image;
-  VS::Content::legacyEtmDiscRequest = saved_request;
-  *request = saved_slot;
-  VS::Content::legacyActorAssetRequests = saved_requests;
   VS::Actors::sharedSequenceBankTexturePages[0] = saved_page;
   VS::Actors::sequenceTexturePagesOneBased[1] = saved_legacy_page;
   VS::Render::LiveTexturePages()[26] = saved_reservation;

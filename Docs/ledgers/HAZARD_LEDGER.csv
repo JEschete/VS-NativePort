@@ -145,8 +145,8 @@ cc3c38c87b36,DIV-ZERO,medium,pattern,F00768,InterpolateRoomLightTriangle,Native/
 32424de85ec7,DIV-ZERO,medium,pattern,,Scaled,Native/Engine/src/Render/TextureRegionDraw.cpp,27,divisor,54,25,open,
 5885e403062f,DIV-ZERO,medium,pattern,,Scaled,Native/Engine/src/Render/TextureRegionDraw.cpp,27,divisor,54,25,open,
 f6eae4424af7,DIV-ZERO,medium,pattern,,Scaled,Native/Engine/src/Render/TextureRegionDraw.cpp,27,divisor,54,25,open,
-451f6dfd2db2,DIV-ZERO,medium,pattern,,FlatTableEntry,Native/Game/src/Actors/ActorAssetsLive.cpp,823,Columns,55,14,open,
-f2407616171a,DIV-ZERO,medium,pattern,,FlatTableEntry,Native/Game/src/Actors/ActorAssetsLive.cpp,823,Columns,55,14,open,
+451f6dfd2db2,DIV-ZERO,medium,pattern,,FlatTableEntry,Native/Game/src/Actors/ActorAssetsLive.cpp,822,Columns,55,14,open,
+f2407616171a,DIV-ZERO,medium,pattern,,FlatTableEntry,Native/Game/src/Actors/ActorAssetsLive.cpp,822,Columns,55,14,open,
 6101855d0173,DIV-ZERO,medium,pattern,F00889,BeginActorJumpToTile,Native/Game/src/Actors/ActorMovement.cpp,1288,speed,55,14,open,
 b8490b29c432,DIV-ZERO,low,pattern,,RequestQuadrant,Native/Game/src/Actors/AnimationControl.cpp,162,(2 * kQuadrantCount),55,14,open,
 a4eef206d27a,DIV-ZERO,low,pattern,,RequestQuadrant,Native/Game/src/Actors/AnimationControl.cpp,164,(kAngleOne / kQuadrantCount),55,14,open,
@@ -202,8 +202,8 @@ e6d7a1ec1249,DIV-ZERO,medium,pattern,F01464,InterpolateTransformSpline,Native/Ga
 f258d1b5c0e8,DIV-ZERO,medium,pattern,F01464,InterpolateTransformSpline,Native/Game/src/Effects/Transforms.cpp,578,Steps(definition),61,31,open,
 a3f5f3fa4990,DIV-ZERO,low,pattern,F00645,QueueTiledBackgroundLoad,Native/Game/src/Field/Background.cpp,305,(kPageColumnMask + 1),45,3,guarded,kPageColumnMask is constexpr 0x3F; the divisor is the nonzero constant 64
 0ae4e407fcd9,DIV-ZERO,medium,pattern,,RefreshLiveAshleyInteractionTile,Native/Game/src/Field/ChestInteractionsLive.cpp,886,alignof(VS::Actors::ActorRecord),45,3,open,
-4fb86557ccc4,DIV-ZERO,medium,pattern,,ReadEncounterFloor,Native/Game/src/Field/EncounterCatalog.cpp,433,columns,45,3,guarded,"divisor is the collision grid's columns, at least 1: ReadEncounterFloor refuses a grid with no columns or rows, or more than 32, before the loop"
-85824c6191a5,DIV-ZERO,medium,pattern,,ReadEncounterFloor,Native/Game/src/Field/EncounterCatalog.cpp,433,columns,45,3,guarded,"divisor is the collision grid's columns, at least 1: ReadEncounterFloor refuses a grid with no columns or rows, or more than 32, before the loop"
+4fb86557ccc4,DIV-ZERO,medium,pattern,,ReadEncounterFloor,Native/Game/src/Field/EncounterCatalog.cpp,578,columns,45,3,guarded,"divisor is the collision grid's columns, at least 1: ReadEncounterFloor refuses a grid with no columns or rows, or more than 32, before the loop"
+85824c6191a5,DIV-ZERO,medium,pattern,,ReadEncounterFloor,Native/Game/src/Field/EncounterCatalog.cpp,578,columns,45,3,guarded,"divisor is the collision grid's columns, at least 1: ReadEncounterFloor refuses a grid with no columns or rows, or more than 32, before the loop"
 8541fd50a41f,DIV-ZERO,medium,pattern,,ParticleCount,Native/Game/src/Field/Environment.cpp,78,cells_per_particle,45,3,open,
 92cbbfea0a60,DIV-ZERO,medium,pattern,F00668,DrawRoomBackgroundTiles,Native/Game/src/Field/Environment.cpp,409,cell_units,45,3,guarded,CellsCoverRows accepts only 16/32/64-unit cells; division occurs only in the valid branch. Invalid layouts draw the backing fill. Native background cell size controls actual submitted geometry verifies 16-unit quads and refusal of zero units.
 d29ebfc3e3a8,DIV-ZERO,medium,pattern,F00668,DrawRoomBackgroundTiles,Native/Game/src/Field/Environment.cpp,409,cell_units,45,3,guarded,CellsCoverRows accepts only 16/32/64-unit cells; division occurs only in the valid branch. Invalid layouts draw the backing fill. Native background cell size controls actual submitted geometry verifies 16-unit quads and refusal of zero units.

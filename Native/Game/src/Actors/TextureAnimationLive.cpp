@@ -369,6 +369,7 @@ void UploadLiveActorTextureFrame(VS::Actors::ActorRecord* actor, int channel,
     QueueNativeMove(*actor, LiveActorTexture(*actor),
                     TextureFramePixels(sheet, overlay, depth, frame),
                     kOperation, native_source);
+    return;
   }
   if (actor->texture_row_offsets[*bank] == kNoTextureRow) return;
   const std::optional<ActorTextureLayout> layout =
@@ -442,6 +443,7 @@ void UploadLiveActorTextureOverlay(int actor_id, TextureOverlayCopy copy) {
                              OverlayOf(actor->texture_overlays[copy.overlay]),
                              depth),
         kOperation, native_source);
+    return;
   } else if (LiveActorTexture(*actor)) {
     WarnActorRefused(kOperation, "no native shared texture binding");
   }
@@ -476,7 +478,10 @@ void UpdateLiveActorTextureScrolling(VS::Actors::ActorRecord* actor,
   bool refused = false;
   for (const auto& move : moves) {
     if (!move.has_value()) continue;
-    if (texture) QueueNativeMove(*actor, texture, *move, kOperation);
+    if (texture) {
+      QueueNativeMove(*actor, texture, *move, kOperation);
+      continue;
+    }
     if (!layout.has_value()) {
       refused = true;
       continue;

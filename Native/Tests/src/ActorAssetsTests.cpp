@@ -3298,8 +3298,8 @@ std::shared_ptr<const Content::AnimationSetTextures> NativeSharedTextures(
   auto image = std::make_shared<Content::ImageDocument>();
   image->image = {.depth = Content::ImageDepth::kIndexed4,
                   .width = 8,
-                  .height = 8,
-                  .indices = std::vector<std::uint8_t>(64, 1),
+                  .height = 257,
+                  .indices = std::vector<std::uint8_t>(std::size_t{8} * 257, 1),
                   .texels = {},
                   .palettes = {std::vector<std::uint16_t>(16)}};
   auto texture = std::make_shared<Content::ActorTextureDefinition>();
@@ -3325,6 +3325,13 @@ void StageNativeSharedSet(FakeAssetHost& host, ActorAssetLoadState& state,
           kAssetPending);
 }
 
+void CheckNativeEffectOwnership(const FakeAssetHost& host) {
+  CHECK(host.reads.empty());
+  CHECK(host.images.empty());
+  CHECK(host.reserved_pages.empty());
+  CHECK(host.high_blocks.empty());
+}
+
 TEST_CASE("Native shared animation and texture selectors search independently",
           "[actor-assets][native-shared-set][esq]") {
   const auto definition = NativeSharedSet();
@@ -3336,7 +3343,7 @@ TEST_CASE("Native shared animation and texture selectors search independently",
   CHECK(actor.native_shared_sequences[2].get() ==
         &definition->file.entries.front().animation.bank);
   CHECK(actor.shared_sequences[2] == AssetAddress::kNone);
-  CHECK(actor.texture_row_offsets[2] == 17);
+  CHECK(actor.texture_row_offsets[2] == 0xFF);
   actor.model_id = 3;
   REQUIRE(Content::BindSharedActorSequence(bank, 2, ids_by_kind, actor));
   CHECK(actor.native_shared_sequences[2].get() ==
@@ -3386,6 +3393,7 @@ TEST_CASE("Shared publication and retirement retain native texture owners",
   REQUIRE(source);
   CHECK(source->image == request.native_shared_textures->bindings.at(4).image);
   const bool busy = GENERATE(false, true);
+  host.bank_pages[1] = 9;
   host.retire_result = busy ? 0 : 1;
   CHECK(Content::ReleaseActorSequence(host, 2, 2) == (busy ? kAssetBusy : 0));
   CHECK(Required(host.actors[0]).native_shared_textures[1] ==
@@ -3491,14 +3499,19 @@ TEST_CASE("Malformed effect textures cannot publish native shared sets",
           "[actor-assets][native-shared-set][shared-set-lifecycle]") {
   const auto owner = std::make_unique<FakeAssetHost>();
   auto& host = *owner;
-  AddEffectTextureFile(host);
-  std::vector<std::byte> malformed(kSectorBytes);
-  Put16(malformed, 2, 32768);
-  host.AddDiscFile(kEtmSector, std::move(malformed));
   auto request = EffectTextureRequest();
   request.kind = static_cast<std::uint8_t>(ActorAssetKind::kSequenceLoad);
   request.sub_kind = 2;
-  request.native_animation_set = NativeSharedSet();
+  const auto definition = NativeSharedSet();
+  const auto resolved = NativeSharedTextures(definition);
+  auto malformed =
+      std::make_shared<Content::ActorTextureDefinition>(*resolved->texture);
+  auto image = std::make_shared<Content::ImageDocument>(
+      *malformed->regions.front().image);
+  image->image.indices.clear();
+  malformed->regions.front().image = image;
+  CHECK_FALSE(Content::ResolveAnimationSetTextures(definition, malformed));
+  request.native_animation_set = definition;
   ActorAssetLoadState state;
   int result = kAssetPending;
   for (int step = 0; step < 3 && result == kAssetPending; ++step) {
@@ -3508,7 +3521,7 @@ TEST_CASE("Malformed effect textures cannot publish native shared sets",
   CHECK_FALSE(host.banks[1].native_definition);
   CHECK(host.bank_pages[1] == 0);
   CHECK(host.images.empty());
-  CHECK(host.high_frees == host.high_blocks);
+  CHECK(host.reads.empty());
 }
 
 TEST_CASE("Clearing a shared set during its effect read releases staging",
@@ -3519,7 +3532,7 @@ TEST_CASE("Clearing a shared set during its effect read releases staging",
   host.read_finished = false;
   REQUIRE(Content::QueueActorAssetRequest(host, request) == 0);
   StageNativeSharedSet(host, host.load_state, host.requests[0]);
-  REQUIRE(host.high_blocks.size() == 1);
+  REQUIRE(host.high_blocks.empty());
   host.abandon_head = false;
   CHECK_FALSE(Content::ClearActorAssetQueue(host));
   CHECK(host.requests[0] == request);
@@ -3537,8 +3550,7 @@ TEST_CASE("Shared effect staging acquires its page only on publication",
   auto request = NativeSharedEffectRequest(host);
   ActorAssetLoadState state;
   StageNativeSharedSet(host, state, request);
-  CHECK(host.reserved_pages.empty());
-  CHECK(host.images.empty());
+  CheckNativeEffectOwnership(host);
   const bool cancel = GENERATE(false, true);
   if (cancel) {
     Content::AbandonActorAssetLoad(host, state, request);
@@ -3546,10 +3558,36 @@ TEST_CASE("Shared effect staging acquires its page only on publication",
   } else {
     CHECK(Content::UpdateActorSequenceLoad(host, state, request) == kAssetDone);
     CHECK(host.banks[1].native_definition == request.native_animation_set);
-    CHECK(host.images.size() == 1);
-    CHECK(host.bank_pages[1] == request.texture_slot);
+    CHECK(host.bank_pages[1] == 0);
   }
   CHECK(host.high_frees == host.high_blocks);
+  CheckNativeEffectOwnership(host);
+}
+
+TEST_CASE("Native effect-only replacement publishes and retires source owners",
+          "[actor-assets][native-set-textures][shared-set-lifecycle]") {
+  const auto owner = std::make_unique<FakeAssetHost>();
+  auto& host = *owner;
+  const auto definition = NativeSharedSet();
+  auto request = EffectTextureRequest();
+  request.native_animation_set = definition;
+  request.native_shared_textures = NativeSharedTextures(definition);
+  host.banks[1].native_definition = definition;
+  auto actor = ActorWithModel(4);
+  actor.bone_count = 1;
+  host.actors[0] = actor;
+  ActorAssetLoadState state;
+  REQUIRE(Content::UpdateSequenceEffectTextureLoad(host, state, request) ==
+          kAssetPending);
+  CHECK_FALSE(Required(host.actors[0]).native_shared_textures[1]);
+  REQUIRE(Content::UpdateSequenceEffectTextureLoad(host, state, request) ==
+          kAssetDone);
+  CHECK(Required(host.actors[0]).native_shared_textures[1]);
+  REQUIRE(Content::ReleaseSequenceEffectTexture(host, 2) == 0);
+  CHECK_FALSE(Required(host.actors[0]).native_shared_textures[1]);
+  CHECK_FALSE(host.banks[1].native_textures);
+  CHECK(host.banks[1].native_definition == definition);
+  CheckNativeEffectOwnership(host);
 }
 
 TEST_CASE("Later actor initialization checks published shared skeletons",
