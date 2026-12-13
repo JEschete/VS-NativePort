@@ -42,7 +42,7 @@ struct AnimationSetRequest {
   // The number a request names, a compatibility mapping, not an identity.
   std::uint16_t legacy_request = 0;
   std::string animation_set;   // animation-set.entrance-to-darkness
-  std::string effect_texture;  // actor-texture.obj.e058, or empty for none
+  std::string effect_texture;  // actor-texture.entrance-to-darkness, or empty
 
   bool operator==(const AnimationSetRequest&) const = default;
 };

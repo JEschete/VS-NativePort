@@ -153,8 +153,9 @@ Battle scripts and actor setup request a shared bank by number. Converter
 `catalog.actors.animation-set-requests`
 ([AnimationSetRequests.hpp](../../Native/Content/include/Content/AnimationSetRequests.hpp)).
 Each row maps a `legacy_request` number to a registered `animation_set` and an
-`effect_texture`, or an empty cell for none. The number is a compatibility key,
-not a set identity.
+`effect_texture` named after it (`actor-texture.entrance-to-darkness`), or an
+empty cell for none. The number is a compatibility key, not a set identity;
+an alias id in either column is refused.
 
 Rows are imported once from the `BATTLE.PRG` set and sheet file tables
 (G00052-G00055), after models and actor textures; a table entry whose set or

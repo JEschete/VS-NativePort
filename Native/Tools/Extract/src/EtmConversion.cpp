@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -16,6 +17,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -30,12 +32,14 @@
 #include "Content/SeqFile.hpp"
 #include "Content/ShpFile.hpp"
 #include "Extract/AnimationSetNaming.hpp"
+#include "Extract/ConversionManifestWriter.hpp"
 #include "Extract/ConverterBatch.hpp"
 #include "Extract/EsqConversion.hpp"
 #include "Extract/ImageConversion.hpp"
 #include "Extract/ImageFilesWriter.hpp"
 #include "Extract/ModelNaming.hpp"
 #include "Extract/ShpModelConversion.hpp"
+#include "Platform/Paths.hpp"
 
 namespace VS::Extract {
 using Content::ConversionOutput;
@@ -57,7 +61,7 @@ template <typename T>
 using Result = std::expected<T, std::string>;
 
 constexpr std::string_view kRawForm = "raw";
-constexpr std::string_view kActorTextureIdPrefix = "actor-texture";
+constexpr std::string_view kActorTextureIdPrefix = "actor-texture.";
 // What each input gives a region.
 constexpr std::string_view kTableRole = "table";
 constexpr std::string_view kBindingRole = "binding";
@@ -243,12 +247,14 @@ struct SheetRegion {
   std::int32_t model = 0;
   std::size_t row = 0;
   std::size_t lines = 0;
+  std::string name;  // the model's id, model.character.ashley-riot
   ModelTexture texture;
 };
 
 struct SheetConversion {
   SourceFile sheet;
   std::string sheet_sha256;
+  std::string id;                              // actor-texture.<set>
   std::vector<SheetRegion> regions;            // by row
   std::vector<ImageDependency> shared;         // BATTLE.PRG and the set
   std::vector<SourceDependency> dependencies;  // every input, by source
@@ -266,6 +272,7 @@ Result<std::vector<SheetRegion>> RegionsOf(const SourceFile& sheet,
     regions.push_back({.model = static_cast<std::int16_t>(entry.selector),
                        .row = *entry.texture_row,
                        .lines = 0,
+                       .name = {},
                        .texture = {}});
   }
   std::ranges::sort(regions, {}, &SheetRegion::row);
@@ -331,7 +338,8 @@ class SheetPlanner {
         cache_(&cache),
         characters_(&characters) {}
 
-  Result<SheetConversion> Plan(const SourceFile& sheet,
+  // The sheet `sheet`, named `id`, cut by the set at `set_path`.
+  Result<SheetConversion> Plan(const SourceFile& sheet, std::string id,
                                std::string_view set_path) {
     auto decoded = Content::DecodeEtmFile(sheet.bytes);
     if (!decoded) {
@@ -350,10 +358,14 @@ class SheetPlanner {
       auto texture = TextureOf(region.model, set_path);
       if (!texture) return std::unexpected(texture.error());
       region.texture = **texture;
+      auto identity = IdentityOf(*characters_, ShpLenderPath(region.model));
+      if (!identity) return std::unexpected(identity.error());
+      region.name = (*identity)->id;
     }
     SheetConversion conversion{
         .sheet = sheet,
         .sheet_sha256 = HashOf(sheet),
+        .id = std::move(id),
         .regions = std::move(*regions),
         .shared = {table_, DependencyOf(**set, kBindingRole)},
         .dependencies = {}};
@@ -485,13 +497,11 @@ std::vector<ImageDependency> RegionDependencies(
 Result<ImageDocument> RegionDocument(const SheetConversion& conversion,
                                      const EtmSheet& sheet,
                                      const SheetRegion& region) {
-  auto sheet_id = ImageIdForDiscPath(conversion.sheet.path);
-  if (!sheet_id) return std::unexpected(sheet_id.error());
   auto image = ImageOf(conversion, sheet, region);
   if (!image) return std::unexpected(image.error());
   std::string note = NoteOf(region, *image);
   return ImageDocument{
-      .id = std::format("{}.{:02x}", *sheet_id, region.model),
+      .id = ActorTextureRegionId(conversion.id, region.name),
       .image = std::move(*image),
       .material = std::nullopt,
       .unreferenced = false,
@@ -509,11 +519,9 @@ Result<ImageDocument> RegionDocument(const SheetConversion& conversion,
           .note = std::move(note)}};
 }
 
-Result<ConversionOutput> SheetOutputOf(const SheetConversion& conversion) {
-  auto id = ActorTextureIdForDiscPath(conversion.sheet.path);
-  if (!id) return std::unexpected(id.error());
+ConversionOutput SheetOutputOf(const SheetConversion& conversion) {
   return ConversionOutput{
-      .id = std::move(*id),
+      .id = conversion.id,
       .source = conversion.sheet.path,
       .source_sha256 = conversion.sheet_sha256,
       .converter = std::string(Content::kEtmTextureConverterName),
@@ -542,7 +550,16 @@ Check VerifySheet(const SheetConversion& conversion,
   return {};
 }
 
-// Each region's files are <sheet>/<model>.*, so a sheet's regions share a
+// The directory a sheet named `id` converts to, under textures/actors/
+// (actor-texture.entrance-to-darkness -> entrance-to-darkness).
+std::string_view SheetDirectoryOf(std::string_view id) {
+  if (id.starts_with(kActorTextureIdPrefix)) {
+    id.remove_prefix(kActorTextureIdPrefix.size());
+  }
+  return id;
+}
+
+// Each region's files are <set>/<model>.*, so a sheet's regions share a
 // directory: the image files take the model as their stem, and the sheet's
 // directory is added to their names once they read back.
 Result<ConvertedModel> ConvertSheet(const SheetConversion& conversion) {
@@ -551,17 +568,13 @@ Result<ConvertedModel> ConvertSheet(const SheetConversion& conversion) {
   if (!sheet) {
     return std::unexpected(std::format("{}: {}", source.path, sheet.error()));
   }
-  const auto directory = DiscStemOf(source.path, Content::kEtmExtension);
-  if (!directory) {
-    return std::unexpected(
-        std::format("'{}' is not an ETM effect texture sheet", source.path));
-  }
+  const std::string_view directory = SheetDirectoryOf(conversion.id);
   std::vector<ImageDocument> decoded;
   std::vector<ImageFile> files;
   for (const SheetRegion& region : conversion.regions) {
     auto document = RegionDocument(conversion, *sheet, region);
     if (!document) return std::unexpected(document.error());
-    const std::string stem = std::format("{:02X}", region.model);
+    const std::string stem = ModelFileStem(region.name);
     auto encoded = EncodeImageFiles(*document, stem);
     if (!encoded) {
       return std::unexpected(
@@ -571,41 +584,68 @@ Result<ConvertedModel> ConvertSheet(const SheetConversion& conversion) {
     if (!read) return std::unexpected(read.error());
     decoded.push_back(std::move(*read));
     for (ImageFile& file : *encoded) {
-      file.name = std::format("{}/{}", *directory, file.name);
+      file.name = std::format("{}/{}", directory, file.name);
       files.push_back(std::move(file));
     }
   }
   if (auto verified = VerifySheet(conversion, decoded); !verified) {
     return std::unexpected(verified.error());
   }
-  auto output = SheetOutputOf(conversion);
-  if (!output) return std::unexpected(output.error());
-  return ConvertedModelOf(std::move(*output), std::move(files),
+  return ConvertedModelOf(SheetOutputOf(conversion), std::move(files),
                           Content::kActorTextureDirectory);
 }
 
 }  // namespace
 
-std::expected<std::string, std::string> ActorTextureIdForDiscPath(
+std::expected<std::string, std::string> LegacyActorTextureId(
     std::string_view disc_path) {
   if (!DiscStemOf(disc_path, Content::kEtmExtension)) {
     return std::unexpected(
         std::format("'{}' is not an ETM effect texture sheet", disc_path));
   }
-  auto id = ImageIdForDiscPath(disc_path);
-  if (!id) return std::unexpected(id.error());
+  auto image = ImageIdForDiscPath(disc_path);
+  if (!image) return std::unexpected(image.error());
   // image.<directories>.<stem> -> actor-texture.<directories>.<stem>
-  id->replace(0, id->find('.'), kActorTextureIdPrefix);
-  if (!Content::IsContentId(*id)) {
+  std::string id =
+      std::format("{}{}", kActorTextureIdPrefix,
+                  std::string_view(*image).substr(image->find('.') + 1));
+  if (!Content::IsContentId(id)) {
     return std::unexpected(
         std::format("'{}' gives the actor texture id '{}', which is not valid",
-                    disc_path, *id));
+                    disc_path, id));
   }
   return id;
 }
 
+std::expected<std::string, std::string> ActorTextureId(
+    std::string_view set_id) {
+  if (!set_id.starts_with(kAnimationSetIdPrefix)) {
+    return std::unexpected(
+        std::format("'{}' is not an animation set id", set_id));
+  }
+  std::string id = std::format("{}{}", kActorTextureIdPrefix,
+                               set_id.substr(kAnimationSetIdPrefix.size()));
+  if (!Content::IsContentId(id)) {
+    return std::unexpected(std::format(
+        "the set '{}' gives the actor texture id '{}', which is not valid",
+        set_id, id));
+  }
+  return id;
+}
+
+std::string ActorTextureRegionId(std::string_view texture_id,
+                                 std::string_view model_id) {
+  return std::format("image.{}.{}", texture_id, ModelFileStem(model_id));
+}
+
 std::expected<ModelConversionReport, std::string> ConvertDiscActorTextures(
     const fs::path& root, bool force) {
+  // Existing outputs move to their semantic ids instead of reconverting.
+  if (!force) {
+    if (auto upgraded = UpgradeActorTextureIds(root); !upgraded) {
+      return std::unexpected(upgraded.error());
+    }
+  }
   auto start = StartRun(root);
   if (!start) return std::unexpected(start.error());
   auto sources = ReadSheetSources(root, start->entries);
@@ -624,19 +664,25 @@ std::expected<ModelConversionReport, std::string> ConvertDiscActorTextures(
     if (!sets) return std::unexpected(sets.error());
     auto identities = ReadModelIdentities(root, start->entries);
     if (!identities) return std::unexpected(identities.error());
+    auto set_names = ReadAnimationSetIdentities(root, start->entries);
+    if (!set_names) return std::unexpected(set_names.error());
     SourceCache cache(root, *sources);
     SheetPlanner planner(program, std::move(*events), cache,
                          identities->characters);
     for (const SourceFile& sheet : sources->sheets) {
       const auto set = sets->find(sheet.path);
       if (set == sets->end()) continue;
-      auto conversion = planner.Plan(sheet, set->second);
+      auto set_name = IdentityOf(*set_names, set->second);
+      if (!set_name) return std::unexpected(set_name.error());
+      auto id = ActorTextureId((*set_name)->id);
+      if (!id) return std::unexpected(id.error());
+      auto legacy = LegacyActorTextureId(sheet.path);
+      if (!legacy) return std::unexpected(legacy.error());
+      auto conversion = planner.Plan(sheet, *std::move(id), set->second);
       if (!conversion) return std::unexpected(conversion.error());
-      auto expected = SheetOutputOf(*conversion);
-      if (!expected) return std::unexpected(expected.error());
-      jobs.push_back({.expected = std::move(*expected),
+      jobs.push_back({.expected = SheetOutputOf(*conversion),
                       .companions = {},
-                      .aliases = {},
+                      .aliases = {*std::move(legacy)},
                       .companion_aliases = {},
                       .convert = [plan = std::move(*conversion)] {
                         return ConvertSheet(plan);
@@ -682,7 +728,7 @@ Result<Content::AnimationSetRequests> RequestsOf(
     }
     std::string texture;
     if (*sheet != nullptr) {
-      auto texture_id = ActorTextureIdForDiscPath((*sheet)->path);
+      auto texture_id = ActorTextureId(identity->second.id);
       if (!texture_id) return std::unexpected(texture_id.error());
       texture = *std::move(texture_id);
     }
@@ -815,6 +861,259 @@ ConvertDiscAnimationSetRequests(const fs::path& root, bool force) {
                            [&] { return WriteRequests(root, *table, !force); });
   if (!published) return std::unexpected(published.error());
   return TableConversionReport{.converted = 1, .removed = *published};
+}
+
+namespace {
+
+// The etm-png version that wrote the ids the disc files suggest
+// (actor-texture.obj.e010, image.obj.e010.00 in textures/actors/E010/00.png);
+// UpgradeActorTextureIds names its outputs.
+constexpr std::uint32_t kLegacyEtmTextureVersion = 1;
+
+using Renamed = std::map<std::string, std::string, std::less<>>;
+
+bool IsIdCharacter(char letter) {
+  return (letter >= 'a' && letter <= 'z') || (letter >= 'A' && letter <= 'Z') ||
+         (letter >= '0' && letter <= '9') || letter == '.' || letter == '_' ||
+         letter == '-';
+}
+
+// `text` with every whole id token `from` replaced by `to`; nothing when it
+// holds none.
+std::optional<std::string> ReplaceIdToken(std::string_view text,
+                                          std::string_view from,
+                                          std::string_view to) {
+  std::string replaced;
+  std::size_t copied = 0;
+  for (std::size_t at = text.find(from); at != std::string_view::npos;
+       at = text.find(from, at + from.size())) {
+    const std::size_t end = at + from.size();
+    if ((at > 0 && IsIdCharacter(text[at - 1])) ||
+        (end < text.size() && IsIdCharacter(text[end]))) {
+      continue;
+    }
+    replaced.append(text.substr(copied, at - copied));
+    replaced.append(to);
+    copied = end;
+  }
+  if (copied == 0) return std::nullopt;
+  replaced.append(text.substr(copied));
+  return replaced;
+}
+
+// Replaces the region image id `from` with `to` in the sidecar `file`; whether
+// it wrote the file.
+Result<bool> RenameRegionImage(const fs::path& root, const std::string& file,
+                               std::string_view from, std::string_view to) {
+  const fs::path path = root / Platform::Utf8Path(file);
+  auto bytes = ReadFileBytes(path);
+  if (!bytes) return std::unexpected(bytes.error());
+  const std::string text(reinterpret_cast<const char*>(bytes->data()),
+                         bytes->size());
+  const auto renamed = ReplaceIdToken(text, from, to);
+  if (!renamed) return false;
+  const std::string name = path.filename().generic_string();
+  const std::array files{
+      OutputBytes{.name = name, .bytes = std::as_bytes(std::span(*renamed))}};
+  if (auto written = WriteOutputFiles(path.parent_path(), files); !written) {
+    return std::unexpected(written.error());
+  }
+  return true;
+}
+
+// The model a version 1 region file's stem numbers (4F in E001/4F.png).
+Result<std::int32_t> RegionModelOf(std::string_view stem,
+                                   std::string_view file) {
+  constexpr int kHex = 16;
+  constexpr std::size_t kDigits = 2;
+  std::int32_t model = 0;
+  const auto [end, error] =
+      std::from_chars(stem.data(), stem.data() + stem.size(), model, kHex);
+  if (stem.size() != kDigits || error != std::errc() ||
+      end != stem.data() + stem.size()) {
+    return std::unexpected(
+        std::format("{} is not named after a model number", file));
+  }
+  return model;
+}
+
+// What a version 1 sheet output's regions are named after.
+struct SheetNaming {
+  const PathIdentities* sets;
+  const PathIdentities* characters;
+};
+
+// The set a version 1 sheet output records as its one ESQ dependency.
+Result<std::string_view> SheetSetOf(const ConversionOutput& output) {
+  std::optional<std::string_view> set;
+  for (const SourceDependency& dependency : output.dependencies) {
+    if (!dependency.source.ends_with(Content::kEsqExtension)) continue;
+    if (set) {
+      return std::unexpected(
+          std::format("{} depends on more than one set", output.id));
+    }
+    set = dependency.source;
+  }
+  if (!set) return std::unexpected(output.id + " depends on no set");
+  return *set;
+}
+
+// Moves one version 1 region file of `output` (<sheet>/<model number>.*)
+// into `directory` as <model>.*, renaming its image id in a sidecar; the file's
+// new name, and whether anything was written.
+Result<std::pair<std::string, bool>> NameRegionFile(
+    const fs::path& root, const ConversionOutput& output,
+    std::string_view texture_id, std::string_view directory,
+    const std::string& file, const PathIdentities& characters) {
+  auto sheet = DiscStemOf(output.source, Content::kEtmExtension);
+  auto sheet_image = ImageIdForDiscPath(output.source);
+  if (!sheet || !sheet_image) {
+    return std::unexpected(
+        std::format("{}: '{}' is not an ETM sheet", output.id, output.source));
+  }
+  const std::string old_directory =
+      std::format("{}/{}/", Content::kActorTextureDirectory, *sheet);
+  if (!file.starts_with(old_directory)) {
+    return std::unexpected(
+        std::format("{}: {} is not under {}", output.id, file, old_directory));
+  }
+  const std::string_view name =
+      std::string_view(file).substr(old_directory.size());
+  const std::size_t dot = std::min(name.find('.'), name.size());
+  auto model = RegionModelOf(name.substr(0, dot), file);
+  if (!model) return std::unexpected(model.error());
+  auto identity = IdentityOf(characters, ShpLenderPath(*model));
+  if (!identity) return std::unexpected(identity.error());
+  const std::string target = std::format(
+      "{}/{}{}", directory, ModelFileStem((*identity)->id), name.substr(dot));
+  auto moved = MoveUpgradedFile(root, file, target);
+  if (!moved) return std::unexpected(moved.error());
+  bool written = *moved;
+  if (target.ends_with(Content::kImageSidecarSuffix)) {
+    auto renamed = RenameRegionImage(
+        root, target, std::format("{}.{:02x}", *sheet_image, *model),
+        ActorTextureRegionId(texture_id, (*identity)->id));
+    if (!renamed) return std::unexpected(renamed.error());
+    written = written || *renamed;
+  }
+  return std::pair{target, written};
+}
+
+// Gives one version 1 sheet output its semantic id, moving its region files
+// into its set's directory, recording its old id in `renamed` and adding its
+// alias to `aliases`; how many files it moved or rewrote.
+Result<std::size_t> NameSheetOutput(const fs::path& root,
+                                    ConversionOutput& output,
+                                    const SheetNaming& naming, Renamed& renamed,
+                                    std::vector<ConversionOutput>& aliases) {
+  auto set = SheetSetOf(output);
+  if (!set) return std::unexpected(set.error());
+  auto set_name = IdentityOf(*naming.sets, *set);
+  if (!set_name) return std::unexpected(set_name.error());
+  auto id = ActorTextureId((*set_name)->id);
+  if (!id) return std::unexpected(id.error());
+  const std::string directory = std::format(
+      "{}/{}", Content::kActorTextureDirectory, SheetDirectoryOf(*id));
+  std::error_code error;
+  fs::create_directories(root / Platform::Utf8Path(directory), error);
+  if (error) {
+    return std::unexpected(std::format("{}: {}", directory, error.message()));
+  }
+  std::size_t written = 0;
+  std::vector<std::string> files;
+  for (const std::string& file : output.files) {
+    auto named =
+        NameRegionFile(root, output, *id, directory, file, *naming.characters);
+    if (!named) return std::unexpected(named.error());
+    if (named->second) ++written;
+    files.push_back(std::move(named->first));
+  }
+  if (auto sheet = DiscStemOf(output.source, Content::kEtmExtension)) {
+    const fs::path old_directory =
+        root / Platform::Utf8Path(Content::kActorTextureDirectory) /
+        Platform::Utf8Path(*sheet);
+    if (fs::is_empty(old_directory, error) && !error) {
+      fs::remove(old_directory, error);
+    }
+  }
+  auto legacy = LegacyActorTextureId(output.source);
+  if (!legacy) return std::unexpected(legacy.error());
+  renamed.emplace(output.id, *id);
+  renamed.emplace(*legacy, *id);
+  output.files = std::move(files);
+  output.id = *std::move(id);
+  if (*legacy != output.id) {
+    aliases.push_back(AliasOutputOf(output, *std::move(legacy)));
+  }
+  return written;
+}
+
+// Names the request rows a current manifest's sheets still have as aliases;
+// a request table kept from before the sheets were named (the request
+// converter keeps an existing file) still names them.
+Result<bool> RenameAliasTextures(const fs::path& root,
+                                 const Content::ConversionManifest& manifest) {
+  Renamed renamed;
+  for (const ConversionOutput& output : manifest.outputs) {
+    if (output.converter == Content::kEtmTextureConverterName &&
+        !output.alias_of.empty()) {
+      renamed.emplace(output.id, output.alias_of);
+    }
+  }
+  return RenameAnimationSetRequestIds(root, "effect_texture", renamed);
+}
+
+}  // namespace
+
+std::expected<AnimationAuthoringReport, std::string> UpgradeActorTextureIds(
+    const fs::path& root) {
+  auto loaded = Content::LoadConversionManifest(root);
+  if (!loaded) return std::unexpected(loaded.error());
+  AnimationAuthoringReport report;
+  if (!*loaded) return report;
+  Content::ConversionManifest& manifest = **loaded;
+  const auto version =
+      manifest.converters.find(Content::kEtmTextureConverterName);
+  if (version == manifest.converters.end()) return report;
+  if (version->second == Content::kEtmTextureConverterVersion) {
+    auto table = RenameAliasTextures(root, manifest);
+    if (!table) return std::unexpected(table.error());
+    if (*table) ++report.written;
+    return report;
+  }
+  if (version->second != kLegacyEtmTextureVersion) return report;
+  auto start = StartRun(root);
+  if (!start) return std::unexpected(start.error());
+  auto sets = ReadAnimationSetIdentities(root, start->entries);
+  if (!sets) return std::unexpected(sets.error());
+  auto models = ReadModelIdentities(root, start->entries);
+  if (!models) return std::unexpected(models.error());
+  const SheetNaming naming{.sets = &*sets, .characters = &models->characters};
+  Renamed renamed;
+  std::vector<ConversionOutput> outputs;
+  std::vector<ConversionOutput> aliases;
+  for (ConversionOutput& output : manifest.outputs) {
+    if (output.converter != Content::kEtmTextureConverterName ||
+        !output.alias_of.empty() || output.files.empty()) {
+      outputs.push_back(std::move(output));
+      continue;
+    }
+    auto written = NameSheetOutput(root, output, naming, renamed, aliases);
+    if (!written) return std::unexpected(written.error());
+    report.written += *written;
+    outputs.push_back(std::move(output));
+  }
+  std::ranges::move(aliases, std::back_inserter(outputs));
+  manifest.outputs = std::move(outputs);
+  auto table = RenameAnimationSetRequestIds(root, "effect_texture", renamed);
+  if (!table) return std::unexpected(table.error());
+  if (*table) ++report.written;
+  version->second = Content::kEtmTextureConverterVersion;
+  if (auto written = WriteConversionManifest(root, manifest); !written) {
+    return std::unexpected(written.error());
+  }
+  ++report.written;
+  return report;
 }
 
 }  // namespace VS::Extract

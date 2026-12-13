@@ -24,7 +24,8 @@ namespace VS::Content {
 
 inline constexpr std::string_view kEtmExtension = ".ETM";
 inline constexpr std::string_view kEtmTextureConverterName = "etm-png";
-inline constexpr std::uint32_t kEtmTextureConverterVersion = 1;
+// Version 2 names sheets and regions after their set and models (#207).
+inline constexpr std::uint32_t kEtmTextureConverterVersion = 2;
 inline constexpr std::string_view kActorTextureDirectory = "textures/actors";
 // The role of the dependency that names the model drawing a region (its
 // OBJ\*.SHP), whose texture depth the region must keep.

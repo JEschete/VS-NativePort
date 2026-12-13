@@ -596,16 +596,16 @@ Result<bool> UpgradeBindingDocument(Content::JsonDocument& json,
 // suggest (animation-set.obj.e001); UpgradeAnimationSetIds names them next.
 constexpr std::uint32_t kBindingVersion = 7;
 
-// The request table `text` with every set id `renamed` maps replaced in its
-// animation_set column; nothing when no row names one.
-Result<std::optional<std::string>> RenameRequestSets(
-    std::string_view text,
+// The request table `text` with every id `renamed` maps replaced in its
+// `column`; nothing when no row names one.
+Result<std::optional<std::string>> RenameRequestIds(
+    std::string_view text, std::string_view column_name,
     const std::map<std::string, std::string, std::less<>>& renamed) {
   auto records = Content::ParseCsv(text, Content::kAnimationSetRequestsPath);
   if (!records) return std::unexpected(records.error());
   if (records->empty()) return std::nullopt;
   const std::vector<std::string>& header = records->front().fields;
-  const auto column = std::ranges::find(header, "animation_set");
+  const auto column = std::ranges::find(header, column_name);
   if (column == header.end()) return std::nullopt;
   const auto at = static_cast<std::size_t>(column - header.begin());
   bool changed = false;
@@ -625,9 +625,10 @@ Result<std::optional<std::string>> RenameRequestSets(
   return Content::FormatCsv(fields);
 }
 
-// Rewrites the request table's set ids; whether it changed.
-Result<bool> RenameRequestTable(
-    const fs::path& root,
+}  // namespace
+
+std::expected<bool, std::string> RenameAnimationSetRequestIds(
+    const fs::path& root, std::string_view column,
     const std::map<std::string, std::string, std::less<>>& renamed) {
   const fs::path path =
       root / Platform::Utf8Path(Content::kAnimationSetRequestsPath);
@@ -642,7 +643,7 @@ Result<bool> RenameRequestTable(
   if (!bytes) return std::unexpected(bytes.error());
   const std::string text(reinterpret_cast<const char*>(bytes->data()),
                          bytes->size());
-  auto renamed_text = RenameRequestSets(text, renamed);
+  auto renamed_text = RenameRequestIds(text, column, renamed);
   if (!renamed_text) return std::unexpected(renamed_text.error());
   if (!*renamed_text) return false;
   const std::array files{
@@ -652,6 +653,15 @@ Result<bool> RenameRequestTable(
     return std::unexpected(written.error());
   }
   return true;
+}
+
+namespace {
+
+// Rewrites the request table's set ids; whether it changed.
+Result<bool> RenameRequestTable(
+    const fs::path& root,
+    const std::map<std::string, std::string, std::less<>>& renamed) {
+  return RenameAnimationSetRequestIds(root, "animation_set", renamed);
 }
 
 // Names a version 8 manifest's request table rows that still use set aliases;

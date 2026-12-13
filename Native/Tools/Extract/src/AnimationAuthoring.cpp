@@ -25,6 +25,7 @@
 #include "Extract/ConversionManifestWriter.hpp"
 #include "Extract/ConverterBatch.hpp"
 #include "Extract/EsqConversion.hpp"
+#include "Extract/EtmConversion.hpp"
 #include "Extract/ModelAuthoring.hpp"
 #include "Extract/ModelNaming.hpp"
 #include "Extract/ShpModelConversion.hpp"
@@ -818,6 +819,9 @@ std::expected<AnimationAuthoringReport, std::string> UpgradeAnimationAuthoring(
   auto ids = UpgradeAnimationSetIds(root);
   if (!ids) return std::unexpected(ids.error());
   report.written += ids->written;
+  auto textures_named = UpgradeActorTextureIds(root);
+  if (!textures_named) return std::unexpected(textures_named.error());
+  report.written += textures_named->written;
   return report;
 }
 

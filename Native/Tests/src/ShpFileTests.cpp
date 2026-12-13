@@ -2568,7 +2568,9 @@ TEST_CASE("Typed shared sets preserve every extracted ESQ association",
 // --- ETM actor effect texture sheets.
 
 constexpr std::string_view kSheetPath = "OBJ/E001.ETM";
-constexpr std::string_view kSheetDirectory = "E001";
+constexpr std::string_view kSheetDirectory = "untitled-001";
+// The id the sheet's disc path suggests, kept as an alias.
+constexpr std::string_view kLegacySheetId = "actor-texture.obj.e001";
 // BATTLE.PRG's sheet tables and the set offsets beside the set sector counts
 // (EtmConversion.cpp): each entry's first sector, from the first sector of
 // its kind, and its sector count.
@@ -2715,18 +2717,25 @@ void CheckSheetOutput(const ModelRoot& root) {
     return;
   }
   const std::vector<content::ConversionOutput>& outputs = (*manifest)->outputs;
-  const auto output = std::ranges::find(outputs, kSheetPath,
-                                        &content::ConversionOutput::source);
+  const auto output =
+      std::ranges::find_if(outputs, [](const content::ConversionOutput& entry) {
+        return entry.source == kSheetPath && entry.alias_of.empty();
+      });
   REQUIRE(output != outputs.end());
-  CHECK(output->id == "actor-texture.obj.e001");
+  CHECK(output->id == "actor-texture.untitled-001");
+  const auto alias = std::ranges::find(outputs, kLegacySheetId,
+                                       &content::ConversionOutput::id);
+  REQUIRE(alias != outputs.end());
+  CHECK(alias->alias_of == output->id);
   std::vector<std::string> files = output->files;
   std::ranges::sort(files);
-  CHECK(files == std::vector<std::string>{"textures/actors/E001/4F.image.json",
-                                          "textures/actors/E001/4F.png",
-                                          "textures/actors/E001/50.image.json",
-                                          "textures/actors/E001/50.png",
-                                          "textures/actors/E001/51.image.json",
-                                          "textures/actors/E001/51.png"});
+  CHECK(files == std::vector<std::string>{
+                     "textures/actors/untitled-001/untitled-079.image.json",
+                     "textures/actors/untitled-001/untitled-079.png",
+                     "textures/actors/untitled-001/untitled-080.image.json",
+                     "textures/actors/untitled-001/untitled-080.png",
+                     "textures/actors/untitled-001/untitled-081.image.json",
+                     "textures/actors/untitled-001/untitled-081.png"});
   std::vector<std::string> dependencies;
   for (const content::SourceDependency& dependency : output->dependencies) {
     dependencies.push_back(dependency.source);
@@ -2739,8 +2748,8 @@ void CheckSheetOutput(const ModelRoot& root) {
 // Each region is its model's lines at its depth, previewed with its model's
 // own palette.
 void CheckOwnedRegionImages(const ModelRoot& root) {
-  const content::ImageDocument lender = LoadRegion(root, "4F");
-  CHECK(lender.id == "image.obj.e001.4f");
+  const content::ImageDocument lender = LoadRegion(root, "untitled-079");
+  CHECK(lender.id == "image.actor-texture.untitled-001.untitled-079");
   CHECK(lender.image.depth == content::ImageDepth::kIndexed8);
   CHECK(lender.image.height == kFourBitRow);
   CHECK(lender.provenance.offset == content::kEtmHeaderBytes);
@@ -2748,7 +2757,7 @@ void CheckOwnedRegionImages(const ModelRoot& root) {
   CHECK(RolesOf(lender) == std::vector<std::string>{"BATTLE/BATTLE.PRG table",
                                                     "OBJ/4F.SHP texture",
                                                     "OBJ/E001.ESQ binding"});
-  const content::ImageDocument four_bit = LoadRegion(root, "51");
+  const content::ImageDocument four_bit = LoadRegion(root, "untitled-081");
   CHECK(four_bit.image.depth == content::ImageDepth::kIndexed4);
   CHECK(four_bit.image.width ==
         content::kEtmLineWords *
@@ -2761,7 +2770,7 @@ void CheckOwnedRegionImages(const ModelRoot& root) {
 // A model borrowing another's texture is previewed with the lender's palette,
 // padded past its end with a note.
 void CheckBorrowedRegionImage(const ModelRoot& root) {
-  const content::ImageDocument borrower = LoadRegion(root, "50");
+  const content::ImageDocument borrower = LoadRegion(root, "untitled-080");
   CHECK(borrower.image.depth == content::ImageDepth::kIndexed8);
   CHECK(borrower.provenance.offset ==
         content::kEtmHeaderBytes + (kBorrowerRow * content::kEtmLineBytes));
@@ -2780,7 +2789,7 @@ void CheckBorrowedRegionImage(const ModelRoot& root) {
 // An edit to a region's PNG survives a rerun and changes the bytes the sheet
 // loads as.
 void CheckEditedSheetLoads(const ModelRoot& root) {
-  EditRegion(root, "4F", [](content::ImageDocument& document) {
+  EditRegion(root, "untitled-079", [](content::ImageDocument& document) {
     document.image.indices.front() = 1;
   });
   CHECK(root.Convert().actor_textures.unchanged == 1);
@@ -2792,25 +2801,27 @@ void CheckEditedSheetLoads(const ModelRoot& root) {
 // Regions that no longer follow one another, one from another source, one at
 // a depth its model does not draw and a read no sheet matches are refused.
 void CheckRefusedSheetLoads(const ModelRoot& root) {
-  const content::ImageDocument four_bit = LoadRegion(root, "51");
-  EditRegion(root, "51", [](content::ImageDocument& document) {
+  const content::ImageDocument four_bit = LoadRegion(root, "untitled-081");
+  EditRegion(root, "untitled-081", [](content::ImageDocument& document) {
     document.image.depth = content::ImageDepth::kIndexed8;
     document.image.width /= 2;
     document.image.indices.resize(document.image.width);
   });
   CHECK(ErrorOf(LoadSheet(root.Root(), root.Read(0))) ==
-        "image.obj.e001.51 is 8 bits deep, but its model draws its texture at "
+        "image.actor-texture.untitled-001.untitled-081 is 8 bits deep, but its "
+        "model draws its texture at "
         "4 bits");
-  EditRegion(root, "51",
+  EditRegion(root, "untitled-081",
              [&](content::ImageDocument& document) { document = four_bit; });
-  EditRegion(root, "4F", [](content::ImageDocument& document) {
+  EditRegion(root, "untitled-079", [](content::ImageDocument& document) {
     document.image.height = 1;
     document.image.indices.resize(document.image.width);
   });
   CHECK(ErrorOf(LoadSheet(root.Root(), root.Read(0))) ==
-        "image.obj.e001.51 starts at byte 0x104; the regions before it end at "
+        "image.actor-texture.untitled-001.untitled-081 starts at byte 0x104; "
+        "the regions before it end at "
         "0x84");
-  EditRegion(root, "51", [](content::ImageDocument& document) {
+  EditRegion(root, "untitled-081", [](content::ImageDocument& document) {
     document.provenance.source_sha256 = std::string(64, 'a');
   });
   CHECK(ErrorOf(LoadSheet(root.Root(), root.Read(0))) ==
@@ -2880,6 +2891,115 @@ TEST_CASE(
   CheckRefusedSheetLoads(root);
 }
 
+// A sample region as etm-png 1 named it: its file stem in the sheet's
+// directory (E001/4F.png) and its image id's last part.
+struct LegacyRegion {
+  std::string_view model;
+  std::string_view file;
+  std::string_view id;
+};
+constexpr std::uint32_t kLegacyEtmTextureVersion = 1;
+
+// Gives `root`'s sheet output back the id and region files its disc path
+// suggests (actor-texture.obj.e001, textures/actors/E001/4F.png), as etm-png
+// 1 wrote them, and names it so in the request table.
+void WriteDiscPathSheetIds(const ModelRoot& root) {
+  const std::array regions{
+      LegacyRegion{.model = kLenderStem, .file = "4F", .id = "4f"},
+      LegacyRegion{.model = kBorrowerStem, .file = "50", .id = "50"},
+      LegacyRegion{.model = kFourBitStem, .file = "51", .id = "51"}};
+  auto manifest =
+      VS::test_support::Required(content::LoadConversionManifest(root.Root()));
+  REQUIRE(manifest.has_value());
+  if (!manifest) return;
+  std::erase_if(manifest->outputs, [](const content::ConversionOutput& alias) {
+    return alias.converter == content::kEtmTextureConverterName &&
+           !alias.alias_of.empty();
+  });
+  TextRenames renames;
+  TextRenames files;
+  for (const LegacyRegion& region : regions) {
+    renames.emplace_back(
+        std::format("image.actor-texture.{}.{}", kSheetDirectory, region.model),
+        std::format("image.obj.e001.{}", region.id));
+    files.emplace_back(std::format("{}/{}.", kSheetDirectory, region.model),
+                       std::format("E001/{}.", region.file));
+  }
+  // After the regions, whose ids hold the sheet's.
+  renames.emplace_back("actor-texture.untitled-001", kLegacySheetId);
+  RewriteConvertedTexts(root.Root(), renames);
+  for (content::ConversionOutput& output : manifest->outputs) {
+    if (output.converter != content::kEtmTextureConverterName) continue;
+    output.id = kLegacySheetId;
+    for (std::string& file : output.files) {
+      for (const auto& [from, to] : files) {
+        if (const std::size_t at = file.find(from); at != std::string::npos) {
+          file.replace(at, from.size(), to);
+        }
+      }
+    }
+  }
+  manifest->converters[std::string(content::kEtmTextureConverterName)] =
+      kLegacyEtmTextureVersion;
+  REQUIRE(extract::WriteConversionManifest(root.Root(), *manifest).has_value());
+  const fs::path textures =
+      root.Root() / fs::path(content::kActorTextureDirectory);
+  fs::create_directories(textures / "E001");
+  for (const auto& [from, to] : files) {
+    for (const std::string_view suffix : {"png", "image.json"}) {
+      fs::rename(textures / std::format("{}{}", from, suffix),
+                 textures / std::format("{}{}", to, suffix));
+    }
+  }
+  fs::remove(SheetDirectory(root));
+}
+
+// The sample root, its lender's region edited, converted then written back as
+// etm-png 1 wrote it; the files the conversion wrote.
+std::map<std::string, Bytes, std::less<>> WriteEditedLegacySheet(
+    const ModelRoot& root) {
+  REQUIRE(root.Convert().actor_textures.converted == 1);
+  EditRegion(root, kLenderStem, [](content::ImageDocument& document) {
+    document.image.indices.front() = 1;
+  });
+  auto converted = ConvertedFiles(root.Root());
+  WriteDiscPathSheetIds(root);
+  REQUIRE(fs::exists(root.Root() / "textures/actors/E001/4F.png"));
+  REQUIRE(ConvertedFiles(root.Root()) != converted);
+  return converted;
+}
+
+TEST_CASE(
+    "Authoring gives disc-numbered sheets and regions their set and model "
+    "names, edits included",
+    "[content-models][etm][texture-naming]") {
+  const ModelRoot root(SheetSources(EncodedSheet(SampleSheet())),
+                       kSheetFirstSector);
+  const auto converted = WriteEditedLegacySheet(root);
+  const fs::path legacy = root.Root() / "textures/actors/E001";
+  const bool interrupted = GENERATE(false, true);
+  if (interrupted) {
+    // A run that moved one file but published nothing else.
+    fs::create_directories(SheetDirectory(root));
+    fs::rename(legacy / "4F.png", SheetDirectory(root) / "untitled-079.png");
+  }
+
+  const auto upgraded =
+      VS::test_support::Required(extract::UpgradeActorTextureIds(root.Root()));
+  // Six region files (three sidecars renamed), the requests and the manifest.
+  CHECK(upgraded.written == (interrupted ? 7U : 8U));
+  // The upgraded files are the files a conversion writes, the edit included
+  // and the old id kept as an alias.
+  CHECK(ConvertedFiles(root.Root()) == converted);
+  CHECK_FALSE(fs::exists(legacy));
+  CHECK(VS::test_support::Required(extract::UpgradeActorTextureIds(root.Root()))
+            .written == 0);
+  const auto reports = root.Convert();
+  CHECK(reports.actor_textures.unchanged == 1);
+  CHECK(reports.animation_set_requests.unchanged == 1);
+  CHECK(ConvertedFiles(root.Root()) == converted);
+}
+
 const content::DataStore& OpenTextureStore(const ModelRoot& root) {
   REQUIRE(root.Convert().actor_textures.converted == 1);
   REQUIRE(content::DataStore::Open(root.Root()).has_value());
@@ -2929,7 +3049,7 @@ void AuthorFourBitLender(const ModelRoot& root,
   const auto files =
       VS::test_support::Required(extract::EncodeImageFiles(image, kLenderStem));
   REQUIRE(extract::WriteImageFiles(directory, files).has_value());
-  for (const auto* model : {"4F", "50"}) {
+  for (const auto* model : {"untitled-079", "untitled-080"}) {
     EditRegion(root, model, [](content::ImageDocument& region) {
       region.image.depth = content::ImageDepth::kIndexed4;
       region.image.width *= 2;
@@ -2947,8 +3067,9 @@ TEST_CASE("Native actor regions use their current borrowed texture depth",
   const auto& store = OpenTextureStore(root);
   AuthorFourBitLender(root, store);
   const auto loaded = VS::test_support::Required(
-      content::LoadActorTextureDefinition(store, "actor-texture.obj.e001"));
-  const auto& borrower = TextureRegion(*loaded, "image.obj.e001.50");
+      content::LoadActorTextureDefinition(store, "actor-texture.untitled-001"));
+  const auto& borrower =
+      TextureRegion(*loaded, "image.actor-texture.untitled-001.untitled-080");
   CHECK(borrower.model->id == "model.character.untitled-080");
   CHECK(borrower.texture->id == "model.character.untitled-079");
   CHECK(borrower.image->image.depth == content::ImageDepth::kIndexed4);
@@ -2967,23 +3088,30 @@ TEST_CASE("Native actor texture snapshots accept independent region edits",
   {
     content::DataStore::ScopedOverride restore;
     const auto& store = OpenTextureStore(root);
-    original = VS::test_support::Required(
-        content::LoadActorTextureDefinition(store, "actor-texture.obj.e001"));
-    CHECK(TextureRegion(*original, "image.obj.e001.4f").model->id == kLenderId);
-    EditRegion(root, "4F", [](content::ImageDocument& document) {
+    original = VS::test_support::Required(content::LoadActorTextureDefinition(
+        store, "actor-texture.untitled-001"));
+    CHECK(TextureRegion(*original,
+                        "image.actor-texture.untitled-001.untitled-079")
+              .model->id == kLenderId);
+    EditRegion(root, "untitled-079", [](content::ImageDocument& document) {
       document.image.height = content::kEtmMaxHeight + 1;
       document.image.indices.assign(
           std::size_t{document.image.width} * document.image.height, 1);
     });
-    const auto edited = VS::test_support::Required(
-        content::LoadActorTextureDefinition(store, "actor-texture.obj.e001"));
-    const auto& image = TextureRegion(*edited, "image.obj.e001.4f").image;
+    const auto edited =
+        VS::test_support::Required(content::LoadActorTextureDefinition(
+            store, "actor-texture.untitled-001"));
+    const auto& image =
+        TextureRegion(*edited, "image.actor-texture.untitled-001.untitled-079")
+            .image;
     CHECK(image->image.height == content::kEtmMaxHeight + 1);
     CHECK(image->image.indices.back() == 1);
     CHECK_FALSE(LoadSheet(root.Root(), root.Read(0)).has_value());
   }
   REQUIRE(original);
-  const auto& image = TextureRegion(*original, "image.obj.e001.4f").image;
+  const auto& image =
+      TextureRegion(*original, "image.actor-texture.untitled-001.untitled-079")
+          .image;
   CHECK(image->image.height == kFourBitRow);
   CHECK(image->image.indices.front() == 0);
 }
@@ -2994,26 +3122,26 @@ TEST_CASE("Native actor textures refuse invalid region identities and depth",
                        kSheetFirstSector);
   content::DataStore::ScopedOverride restore;
   const auto& store = OpenTextureStore(root);
-  std::string_view id = "actor-texture.obj.e001";
+  std::string_view id = "actor-texture.untitled-001";
   std::string_view error;
   SECTION("missing registration") {
     id = "actor-texture.missing";
     error = "not a registered etm-png output";
   }
   SECTION("source mismatch") {
-    EditRegion(root, "4F", [](content::ImageDocument& image) {
+    EditRegion(root, "untitled-079", [](content::ImageDocument& image) {
       image.provenance.source_sha256 = std::string(64, 'b');
     });
     error = "does not match its conversion manifest";
   }
   SECTION("duplicate region identity") {
-    EditRegion(root, "51", [](content::ImageDocument& image) {
-      image.id = "image.obj.e001.4f";
+    EditRegion(root, "untitled-081", [](content::ImageDocument& image) {
+      image.id = "image.actor-texture.untitled-001.untitled-079";
     });
-    error = "repeats region image.obj.e001.4f";
+    error = "repeats region image.actor-texture.untitled-001.untitled-079";
   }
   SECTION("incompatible model depth") {
-    EditRegion(root, "51", [](content::ImageDocument& image) {
+    EditRegion(root, "untitled-081", [](content::ImageDocument& image) {
       image.image.depth = content::ImageDepth::kIndexed8;
       image.image.width /= 2;
       image.image.indices.resize(image.image.width);
@@ -3031,7 +3159,7 @@ TEST_CASE("Native actor textures refuse unresolved or ambiguous models",
                        kSheetFirstSector);
   content::DataStore::ScopedOverride restore;
   const auto& store = OpenTextureStore(root);
-  const auto lender = LoadRegion(root, "4F");
+  const auto lender = LoadRegion(root, "untitled-079");
   const auto dependency = std::ranges::find(lender.provenance.dependencies,
                                             content::kEtmRegionModelRole,
                                             &content::ImageDependency::role);
@@ -3041,7 +3169,7 @@ TEST_CASE("Native actor textures refuse unresolved or ambiguous models",
   }
   std::string_view error;
   SECTION("missing model") {
-    EditRegion(root, "50", [](content::ImageDocument& image) {
+    EditRegion(root, "untitled-080", [](content::ImageDocument& image) {
       std::erase_if(image.provenance.dependencies, [](const auto& item) {
         return item.role == content::kEtmRegionModelRole;
       });
@@ -3049,7 +3177,7 @@ TEST_CASE("Native actor textures refuse unresolved or ambiguous models",
     error = "names no model";
   }
   SECTION("unregistered dependency hash") {
-    EditRegion(root, "50", [](content::ImageDocument& image) {
+    EditRegion(root, "untitled-080", [](content::ImageDocument& image) {
       for (auto& item : image.provenance.dependencies) {
         if (item.role == content::kEtmRegionModelRole) {
           item.source_sha256 = std::string(64, 'b');
@@ -3059,7 +3187,7 @@ TEST_CASE("Native actor textures refuse unresolved or ambiguous models",
     error = "not registered at its source hash";
   }
   SECTION("two regions bind the same model") {
-    EditRegion(root, "50", [&](content::ImageDocument& image) {
+    EditRegion(root, "untitled-080", [&](content::ImageDocument& image) {
       for (auto& item : image.provenance.dependencies) {
         if (item.role == content::kEtmRegionModelRole) item = *dependency;
       }
@@ -3067,7 +3195,7 @@ TEST_CASE("Native actor textures refuse unresolved or ambiguous models",
     error = "ambiguous regions for model model.character.untitled-079";
   }
   const auto loaded =
-      content::LoadActorTextureDefinition(store, "actor-texture.obj.e001");
+      content::LoadActorTextureDefinition(store, "actor-texture.untitled-001");
   REQUIRE_FALSE(loaded.has_value());
   CHECK(loaded.error().contains(error));
 }
@@ -3079,7 +3207,7 @@ TEST_CASE("Native actor texture dependencies invalidate only future reads",
   content::DataStore::ScopedOverride restore;
   const auto& store = OpenTextureStore(root);
   const auto original = VS::test_support::Required(
-      content::LoadActorTextureDefinition(store, "actor-texture.obj.e001"));
+      content::LoadActorTextureDefinition(store, "actor-texture.untitled-001"));
   const auto& dependency = sources.at(1);
   const auto path = root.Root() / "disc" / dependency.path;
   if (GENERATE(false, true)) {
@@ -3090,12 +3218,15 @@ TEST_CASE("Native actor texture dependencies invalidate only future reads",
     WriteFile(path, changed);
   }
   CHECK_FALSE(
-      content::LoadActorTextureDefinition(store, "actor-texture.obj.e001"));
+      content::LoadActorTextureDefinition(store, "actor-texture.untitled-001"));
   WriteFile(path, dependency.bytes);
   const auto restored = VS::test_support::Required(
-      content::LoadActorTextureDefinition(store, "actor-texture.obj.e001"));
-  CHECK(*TextureRegion(*original, "image.obj.e001.50").image ==
-        *TextureRegion(*restored, "image.obj.e001.50").image);
+      content::LoadActorTextureDefinition(store, "actor-texture.untitled-001"));
+  CHECK(
+      *TextureRegion(*original, "image.actor-texture.untitled-001.untitled-080")
+           .image ==
+      *TextureRegion(*restored, "image.actor-texture.untitled-001.untitled-080")
+           .image);
 }
 
 // Why the actor texture converter refuses `sources`.
@@ -3194,7 +3325,7 @@ std::string RequestRefusal(const ModelRoot& root,
 content::AnimationSetRequests SampleRequests() {
   return {.requests = {{.legacy_request = kSampleSet,
                         .animation_set = std::string(kSetId),
-                        .effect_texture = "actor-texture.obj.e001"}}};
+                        .effect_texture = "actor-texture.untitled-001"}}};
 }
 
 TEST_CASE(
@@ -3240,11 +3371,14 @@ TEST_CASE(
   const std::array refusals{
       Refused{"animation-set.obj.e0ff", "",
               "animation-set.obj.e0ff is not a registered esq-json output"},
-      Refused{"actor-texture.obj.e001", "",
-              "actor-texture.obj.e001 is not a registered esq-json output"},
+      Refused{"actor-texture.untitled-001", "",
+              "actor-texture.untitled-001 is not a registered esq-json output"},
       Refused{kSetId, kSetId,
               "'effect_texture': animation-set.untitled-001 is not a "
               "registered etm-png output"},
+      Refused{kSetId, "actor-texture.obj.e001",
+              "actor-texture.obj.e001 is a compatibility alias of "
+              "actor-texture.untitled-001"},
       Refused{kLegacySetId, "",
               "animation-set.obj.e001 is a compatibility alias of "
               "animation-set.untitled-001"},
@@ -3349,7 +3483,10 @@ TEST_CASE("All paired native shared textures preserve imported source regions",
   const auto& manifest = *store->Conversions();
   std::size_t sheets = 0;
   for (const auto& output : manifest.outputs) {
-    if (output.converter != content::kEtmTextureConverterName) continue;
+    if (output.converter != content::kEtmTextureConverterName ||
+        !output.alias_of.empty()) {
+      continue;
+    }
     CheckPairedNativeTextures(*store, manifest, output);
     ++sheets;
   }
@@ -3357,7 +3494,8 @@ TEST_CASE("All paired native shared textures preserve imported source regions",
 }
 
 // Checks that each request names its set's semantic id, not the alias its
-// file suggests, and its effect texture; how many name a texture.
+// file suggests, and its effect texture by the set's name; how many name a
+// texture.
 std::size_t CheckExtractedRequestIds(
     const content::ConversionManifest& manifest,
     const content::AnimationSetRequests& requests) {
@@ -3372,7 +3510,14 @@ std::size_t CheckExtractedRequestIds(
           std::format("OBJ/E0{:02X}.ESQ", request.legacy_request));
     if (request.effect_texture.empty()) continue;
     CHECK(request.effect_texture ==
-          std::format("actor-texture.obj.e0{:02x}", request.legacy_request));
+          VS::test_support::Required(
+              extract::ActorTextureId(request.animation_set)));
+    const content::ConversionOutput* const texture =
+        manifest.Find(request.effect_texture);
+    if (texture == nullptr) FAIL("unregistered texture");
+    CHECK(texture->alias_of.empty());
+    CHECK(texture->source ==
+          std::format("OBJ/E0{:02X}.ETM", request.legacy_request));
     ++textures;
   }
   return textures;
@@ -3402,6 +3547,7 @@ TEST_CASE(
       requests->Find(kEntranceSet);
   if (entrance == nullptr) FAIL("no request for set 0x10");
   CHECK(entrance->animation_set == "animation-set.entrance-to-darkness");
+  CHECK(entrance->effect_texture == "actor-texture.entrance-to-darkness");
 }
 
 // --- ZUD enemy bundles.

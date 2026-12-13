@@ -766,6 +766,11 @@ LoadActorTextureDefinition(const DataStore& store, std::string_view id) {
       {.extension = kEtmExtension, .converter = kEtmTextureConverterName},
       kEtmTextureConverterVersion);
   if (!source) return std::unexpected(source.error());
+  // A sheet's id before it was named stays only for old references.
+  if (!source->conversion->alias_of.empty()) {
+    return std::unexpected(std::format("{} is a compatibility alias of {}", id,
+                                       source->conversion->alias_of));
+  }
   const auto& files = *source->files;
   ActorTextureDefinition definition{.id = files.id,
                                     .source = files.source,

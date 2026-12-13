@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <expected>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <span>
 #include <string>
@@ -76,6 +77,12 @@ UpgradeAnimationSetBindings(const std::filesystem::path& root);
 // ids. Edits are kept; a run interrupted after moving files resumes.
 [[nodiscard]] std::expected<AnimationAuthoringReport, std::string>
 UpgradeAnimationSetIds(const std::filesystem::path& root);
+
+// Replaces every id `renamed` maps in `column` of the animation set request
+// table under `root`; whether it rewrote the table (false without one).
+[[nodiscard]] std::expected<bool, std::string> RenameAnimationSetRequestIds(
+    const std::filesystem::path& root, std::string_view column,
+    const std::map<std::string, std::string, std::less<>>& renamed);
 
 // One set's JSON file and manifest entry. The ESQ must decode strictly, and
 // the file must read back to the same document and rebuild the exact source
