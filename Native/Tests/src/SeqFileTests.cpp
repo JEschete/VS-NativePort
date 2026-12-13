@@ -482,6 +482,23 @@ TEST_CASE("Typed bank validation refuses invalid references and playback data",
        "its root reads a key"},
       {[](content::SeqBank& bank) { bank.clips.at(1).base = 1; },
        "not an own clip"},
+      {[](content::SeqBank& bank) { bank.clips.at(2).base = 7; },
+       "clip 2: base 7 is not an own clip"},
+      {[](content::SeqBank& bank) { bank.clips.front().base = 1; },
+       "clip 0: base 1 is not an own clip"},
+      {[](content::SeqBank& bank) { bank.clips.at(1).flags = 4; },
+       "clip 1: flags 0x4 hold bits the game does not read"},
+      {[](content::SeqBank& bank) { bank.clips.at(2).rotations.pop_back(); },
+       "clip 2: it has 1 rotations for 2 bones"},
+      {[](content::SeqBank& bank) {
+         if (auto& scales = bank.clips.front().scales) scales->pop_back();
+       },
+       "clip 0: it has 1 scales for 2 bones"},
+      {[](content::SeqBank& bank) {
+         bank.clips.at(1).scales = std::vector<content::SeqRef>{
+             content::SeqEmpty{.hint = 0}, content::SeqEmpty{.hint = 0}};
+       },
+       "clip 1: it has scales, but its flags read none"},
       {[](content::SeqBank& bank) { bank.clips.front().events = 0; },
        "not an event script"},
       {[](content::SeqBank& bank) {
@@ -544,6 +561,10 @@ TEST_CASE("Typed bank validation refuses invalid references and playback data",
     INFO(refused.error());
     CHECK(refused.error().contains(edit.error));
   }
+  const auto too_many =
+      content::ValidateSeqBank(SampleBank(), content::kSeqMaxBones + 1);
+  REQUIRE_FALSE(too_many.has_value());
+  CHECK(too_many.error() == "42 bones is more than the 41 a pose holds");
 }
 
 TEST_CASE("SEQ decoding names the bytes it rejects", "[content-models][seq]") {

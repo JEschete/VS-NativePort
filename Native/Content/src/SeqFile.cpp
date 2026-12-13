@@ -1642,6 +1642,10 @@ Result<SeqBank> DecodeBank(Bytes bank, std::size_t bones, Lengths lengths,
 
 std::expected<void, std::string> ValidateSeqBank(const SeqBank& bank,
                                                  std::size_t bones) {
+  if (bones > kSeqMaxBones) {
+    return std::unexpected(std::format(
+        "{} bones is more than the {} a pose holds", bones, kSeqMaxBones));
+  }
   if (auto clips = BankValidator(bank, bones).CheckClips(); !clips) {
     return clips;
   }

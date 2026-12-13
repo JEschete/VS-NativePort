@@ -187,7 +187,8 @@ struct SeqFile {
 // Validate typed references, tracks, events and playback reach without
 // serializing or imposing legacy byte offsets/capacities. Map entries must
 // name actual clips or explicitly unavailable imports, never interpret bytes
-// after the declared headers as playable clips.
+// after the declared headers as playable clips. A bank for more than
+// kSeqMaxBones bones is refused: a runtime pose holds no more.
 // Event operands follow SeqEventForms; ignored bytes are retained, not read.
 [[nodiscard]] std::expected<void, std::string> ValidateSeqBank(
     const SeqBank& bank, std::size_t bones);
