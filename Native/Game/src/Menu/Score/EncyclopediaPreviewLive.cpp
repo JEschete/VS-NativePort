@@ -1,7 +1,7 @@
 // Hand-maintained (tools/port/owned.csv).
 // Live binding for the encyclopedia preview (EncyclopediaPreview.hpp):
-// implements the host over the shared model load step, the ZUD file table's
-// native definitions, the game heap, the battle asset queue and the actor
+// implements the host over the shared model load step, the preview table's
+// native archetypes, the game heap, the battle asset queue and the actor
 // records.
 #include "Menu/Score/EncyclopediaPreviewLive.hpp"
 
@@ -28,6 +28,7 @@
 #include "Content/ConvertedImages.hpp"
 #include "Content/ConvertedModels.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/EnemyPreviews.hpp"
 #include "Content/ShpModelFiles.hpp"
 #include "Core/Log.hpp"
 #include "Core/Memory/HeapLive.hpp"
@@ -187,17 +188,8 @@ PreviewAssets(const EnemyPreviewFile& file, std::uint8_t variant) {
   if (store == nullptr) {
     return std::unexpected("native preview requires an open data store");
   }
-  if (file.sector < 0 || file.bytes < 0) {
-    return std::unexpected("negative preview source location or size");
-  }
-  const auto source = Content::FindConvertedSource(
-      *store, {.lba = static_cast<std::uint32_t>(file.sector),
-               .rounded_size = static_cast<std::uint64_t>(file.bytes),
-               .extension = ".ZUD",
-               .converter = Content::kZudArchetypeConverterName});
-  if (!source) return std::unexpected(source.error());
   auto archetype =
-      Content::LoadActorArchetypeDefinition(*store, source->conversion->id);
+      Content::LoadActorArchetypeDefinition(*store, file.archetype);
   if (!archetype) return std::unexpected(archetype.error());
   if (!(*archetype)->body) {
     return std::unexpected("native preview archetype has no body");
@@ -233,16 +225,15 @@ class LiveEnemyPreviewHost final : public EnemyPreviewHost {
   }
 
   [[nodiscard]] std::expected<EnemyPreviewFile, std::string> File(
-      int zud_id) const override {
-    if (zud_id < 0 || zud_id >= kEnemyPreviewFiles) {
-      return std::unexpected("preview id past the file table");
+      int preview_code) const override {
+    if (preview_code < 0 || preview_code >= kEnemyPreviewFiles) {
+      return std::unexpected("preview code past the preview table");
     }
-    const auto index = static_cast<std::size_t>(zud_id);
+    const auto index = static_cast<std::size_t>(preview_code);
     EnemyPreviewFile file{
-        .sector = zudLbas[index],
-        .bytes = zudSizes[index],
+        .archetype = Content::EnemyPreviewArchetype(preview_code),
         .palette_flag = static_cast<std::uint8_t>(paletteFlags[index])};
-    auto assets = PreviewAssets(file, CompanionVariant(zud_id));
+    auto assets = PreviewAssets(file, CompanionVariant(preview_code));
     if (!assets) return std::unexpected(assets.error());
     file.native_assets = *assets;
     return file;
@@ -430,8 +421,8 @@ void ReleasePreviewRecords(std::span<const std::byte> buffer) {
 }  // namespace
 
 // decomp: MENU9.PRG vs_menu9_loadZud (F02836, src/MENU/MENU9.PRG/57BC.c:10)
-int LoadLiveEnemyPreview(int zud_id) {
-  return LoadEnemyPreview(Host(), Preview(), zud_id);
+int LoadLiveEnemyPreview(int preview_code) {
+  return LoadEnemyPreview(Host(), Preview(), preview_code);
 }
 
 // decomp: MENU9.PRG vs_menu9_freeZud (F02837, src/MENU/MENU9.PRG/57BC.c:44)
@@ -442,8 +433,8 @@ void InitializeLiveAshleyPreviewPose() { InitializeAshleyPreviewPose(Host()); }
 
 // decomp: MENU9.PRG vs_menu9_loadZudFile (F02839,
 // src/MENU/MENU9.PRG/592C.c:172)
-bool QueueLiveEnemyModelRead(int zud_id) {
-  return QueueEnemyModelRead(Host(), Preview(), zud_id);
+bool QueueLiveEnemyModelRead(int preview_code) {
+  return QueueEnemyModelRead(Host(), Preview(), preview_code);
 }
 
 // decomp: MENU9.PRG vs_menu9_parseZudFile (F02840,

@@ -155,7 +155,7 @@ class ZoneTableHost : public virtual RoomLoadReporter {
 // decomp: BATTLE.PRG loadMpdLbas (src/BATTLE/BATTLE.PRG/146C.c:14645; was
 // _loadMpdLbas) An empty table is reported and stored, as the original stored
 // it. Native (#199): the zone's enemy tables (loadZndEnemies) are not loaded;
-// room enemies build from the enemy catalog and load their archetype's ZUD.
+// room enemies build from the enemy catalog and their native archetype (#200).
 void LoadZoneRoomFileTable(ZoneTableHost& host,
                            std::span<const Content::DiscFileExtent> room_files);
 
@@ -242,7 +242,7 @@ class ZoneReleaseHost {
   virtual ~ZoneReleaseHost() = default;
 
   virtual void ReleaseZoneEventResources() = 0;
-  // Frees the templates, ZUD files and room file table and clears them.
+  // Frees the room file table and clears it.
   virtual void FreeZoneTables() = 0;
 };
 
@@ -301,7 +301,7 @@ class RoomActorSpawnHost : public virtual RoomLoadReporter,
   [[nodiscard]] virtual bool TemplateUsesSecondaryBody(
       const Content::RoomEnemyPlacement& enemy) const = 0;
   // Spawns placement `placement_index` from its enemy definition, with the
-  // ZUD of its archetype.
+  // native parts of its archetype.
   virtual void SpawnEnemy(int slot, std::size_t placement_index,
                           const Content::RoomEnemyPlacement& enemy,
                           int flags) = 0;

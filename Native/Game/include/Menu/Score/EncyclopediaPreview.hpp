@@ -26,7 +26,8 @@ struct ShpModelDocument;
 namespace VS::Menu::Score {  // NOLINT(readability-identifier-naming)
 using Content::AssetAddress;
 
-// The ZUD file table's extent (_zudLbas, _zudSizes, _paletteFlags).
+// The preview table's extent (_paletteFlags and the preview codes of
+// Content::kEnemyPreviewArchetypes).
 inline constexpr int kEnemyPreviewFiles = 256;
 // The actor slots the preview occupies: the enemy and its companion, and the
 // weapon model slots of the enemy's weapon and shield.
@@ -67,12 +68,11 @@ struct EnemyPreviewAssets {
   std::shared_ptr<const Content::ShpModelDocument> companion_texture{};
 };
 
-// The ZUD file table entry of an enemy and its native definitions, resolved
-// before any request is published. The sector and size name the source the
-// definitions were converted from.
+// The preview table entry of an enemy and its native definitions, resolved
+// before any request is published. `archetype` is the semantic id the
+// definitions were loaded by (Content::EnemyPreviewArchetype).
 struct EnemyPreviewFile {
-  std::int32_t sector = 0;
-  std::int32_t bytes = 0;
+  std::string_view archetype{};
   std::uint8_t palette_flag = 0;
   std::shared_ptr<const EnemyPreviewAssets> native_assets{};
 
@@ -80,9 +80,9 @@ struct EnemyPreviewFile {
                          const EnemyPreviewFile&) = default;
 };
 
-// The companion variant of enemy `zud_id`: its index in kCompanionEnemies,
-// or 0 when it has none (592C.c:187-194).
-[[nodiscard]] std::uint8_t CompanionVariant(int zud_id);
+// The companion variant of enemy `preview_code`: its index in
+// kCompanionEnemies, or 0 when it has none (592C.c:187-194).
+[[nodiscard]] std::uint8_t CompanionVariant(int preview_code);
 
 // The model buffer's layouts: an enemy with its weapon and shield models, or
 // an enemy with a companion record.
@@ -103,7 +103,7 @@ enum class EnemyPreviewPart : std::uint8_t {
 // The preview's state (592C.c's statics, zeroed when MENU9.PRG loads).
 struct EnemyPreviewState {
   // The enemy loaded last (written only, as the original's static).
-  int zud_id = 0;
+  int preview_code = 0;
   // The model buffer, until FreeEnemyModelBuffer.
   AssetAddress model_buffer = AssetAddress::kNone;
   std::uint8_t variant = 0;
@@ -133,9 +133,9 @@ class EnemyPreviewHost {
   [[nodiscard]] virtual std::uint8_t LoadStep() const = 0;
   virtual void SetLoadStep(std::uint8_t step) = 0;
 
-  // The ZUD file table entry of `zud_id` (below kEnemyPreviewFiles).
+  // The preview table entry of `preview_code` (below kEnemyPreviewFiles).
   [[nodiscard]] virtual std::expected<EnemyPreviewFile, std::string> File(
-      int zud_id) const = 0;
+      int preview_code) const = 0;
 
   // The game heap: the model buffer from the low end and its release
   // (through freeHeapR).
@@ -182,7 +182,7 @@ class EnemyPreviewHost {
 // One load step: 1 while loading, 0 once the preview is posed, and
 // kEnemyPreviewFailed (resetting the step) when the load failed.
 int LoadEnemyPreview(EnemyPreviewHost& host, EnemyPreviewState& state,
-                     int zud_id);
+                     int preview_code);
 // decomp: MENU9.PRG vs_menu9_freeZud (F02837, src/MENU/MENU9.PRG/57BC.c:44)
 // Cancels any queued part and releases the records bound in the model
 // buffer before freeing it; a record that cannot be released keeps it.
@@ -193,7 +193,8 @@ void InitializeAshleyPreviewPose(EnemyPreviewHost& host);
 // src/MENU/MENU9.PRG/592C.c:172): false, holding nothing new, when the
 // entry's native definitions or the model buffer are unavailable.
 [[nodiscard]] bool QueueEnemyModelRead(EnemyPreviewHost& host,
-                                       EnemyPreviewState& state, int zud_id);
+                                       EnemyPreviewState& state,
+                                       int preview_code);
 // decomp: MENU9.PRG vs_menu9_parseZudFile (F02840,
 // src/MENU/MENU9.PRG/592C.c:206): 1 while the parts are pending or after
 // they are queued or loaded, 0 once the load holds no definitions, and

@@ -49,7 +49,7 @@ struct EnemyTemplateSources {
   EnemySpecialSlotResolver special_slots;
 };
 
-// The template of `enemy`, loading its archetype's ZUD file. Its index fields
+// The template of `enemy`, naming its archetype by id. Its index fields
 // stay zero and its equipment is always set. Refuses a reference the catalog
 // did not issue and, naming the enemy, anything the live template cannot
 // express: a body plan other than six parts, a species without a legacy kind,

@@ -226,8 +226,8 @@ int AbandonEnemyPreview(EnemyPreviewHost& host, EnemyPreviewState& state) {
 
 // decomp: MENU9.PRG vs_menu9_loadZudFile (F02839,
 // src/MENU/MENU9.PRG/592C.c:189-194, 0x801081CC-0x801081EC)
-std::uint8_t CompanionVariant(int zud_id) {
-  const auto found = std::ranges::find(kCompanionEnemies, zud_id);
+std::uint8_t CompanionVariant(int preview_code) {
+  const auto found = std::ranges::find(kCompanionEnemies, preview_code);
   if (found == kCompanionEnemies.end()) return 0;
   return static_cast<std::uint8_t>(found - kCompanionEnemies.begin());
 }
@@ -235,7 +235,7 @@ std::uint8_t CompanionVariant(int zud_id) {
 // decomp: MENU9.PRG vs_menu9_loadZud (F02836,
 // src/MENU/MENU9.PRG/57BC.c:10-40, 0x80107FBC-0x80108094)
 int LoadEnemyPreview(EnemyPreviewHost& host, EnemyPreviewState& state,
-                     int zud_id) {
+                     int preview_code) {
   switch (host.LoadStep()) {
     case Step(EnemyPreviewStep::kQueueRead):
       // Native (#48): a failed load whose parts could not yet be cancelled
@@ -245,7 +245,9 @@ int LoadEnemyPreview(EnemyPreviewHost& host, EnemyPreviewState& state,
         static_cast<void>(AbandonEnemyPreview(host, state));
       }
       // Native (#48): the original advanced past a read it never queued.
-      if (!QueueEnemyModelRead(host, state, zud_id)) return kEnemyPreviewFailed;
+      if (!QueueEnemyModelRead(host, state, preview_code)) {
+        return kEnemyPreviewFailed;
+      }
       host.SetLoadStep(static_cast<std::uint8_t>(host.LoadStep() + 1));
       break;
     case Step(EnemyPreviewStep::kLoadParts): {
@@ -298,10 +300,10 @@ void InitializeAshleyPreviewPose(EnemyPreviewHost& host) {
 // decomp: MENU9.PRG vs_menu9_loadZudFile (F02839,
 // src/MENU/MENU9.PRG/592C.c:172-202, 0x8010812C-0x80108238)
 bool QueueEnemyModelRead(EnemyPreviewHost& host, EnemyPreviewState& state,
-                         int zud_id) {
+                         int preview_code) {
   // The original indexed its 256-entry tables unchecked.
-  if (zud_id < 0 || zud_id >= kEnemyPreviewFiles) {
-    host.Refuse("ZUD id past the file table: no read queued");
+  if (preview_code < 0 || preview_code >= kEnemyPreviewFiles) {
+    host.Refuse("preview code past the preview table: nothing loaded");
     return false;
   }
   // The original overwrote the handles, leaking the earlier blocks and
@@ -310,7 +312,7 @@ bool QueueEnemyModelRead(EnemyPreviewHost& host, EnemyPreviewState& state,
     host.Refuse("an earlier preview still holds its definitions or buffer");
     return false;
   }
-  const auto resolved = host.File(zud_id);
+  const auto resolved = host.File(preview_code);
   if (!resolved) {
     host.Refuse(resolved.error());
     return false;
@@ -320,7 +322,7 @@ bool QueueEnemyModelRead(EnemyPreviewHost& host, EnemyPreviewState& state,
     host.Refuse("enemy preview without native definitions: nothing loaded");
     return false;
   }
-  const std::uint8_t variant = CompanionVariant(zud_id);
+  const std::uint8_t variant = CompanionVariant(preview_code);
   const auto buffer =
       host.AllocateModelBuffer(variant != 0 ? EnemyPreviewLayout::kCompanion
                                             : EnemyPreviewLayout::kEquipped);
@@ -328,7 +330,7 @@ bool QueueEnemyModelRead(EnemyPreviewHost& host, EnemyPreviewState& state,
     host.Refuse("no heap block for the preview models");
     return false;
   }
-  state.zud_id = zud_id;
+  state.preview_code = preview_code;
   state.palette_flag = file.palette_flag;
   state.variant = variant;
   state.model_buffer = buffer;

@@ -24,6 +24,7 @@
 #include "Content/ActorAssetsLive.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/DiscLayout.hpp"
+#include "Content/EnemyPreviews.hpp"
 #include "Content/SeqFile.hpp"
 #include "Content/ShpModelFiles.hpp"
 #include "Content/WepModelFiles.hpp"
@@ -91,8 +92,7 @@ std::shared_ptr<score::EnemyPreviewAssets> NativePreviewAssets() {
 
 struct FakeHost final : score::EnemyPreviewHost {
   std::uint8_t step = 0;
-  score::EnemyPreviewFile file{.sector = 900,
-                               .bytes = 0x200,
+  score::EnemyPreviewFile file{.archetype = "archetype.preview-test",
                                .palette_flag = 3,
                                .native_assets = NativePreviewAssets()};
   std::optional<std::string> file_error;
@@ -110,8 +110,8 @@ struct FakeHost final : score::EnemyPreviewHost {
   [[nodiscard]] std::uint8_t LoadStep() const override { return step; }
   void SetLoadStep(std::uint8_t value) override { step = value; }
   [[nodiscard]] std::expected<score::EnemyPreviewFile, std::string> File(
-      int zud_id) const override {
-    CHECK(zud_id >= 0);
+      int preview_code) const override {
+    CHECK(preview_code >= 0);
     if (file_error) return std::unexpected(*file_error);
     return file;
   }
@@ -223,16 +223,16 @@ std::vector<std::string> AbandonCalls(std::size_t parts) {
 }
 
 // A state whose definitions are resolved and whose model buffer is held.
-score::EnemyPreviewState ResolvedState(FakeHost& host, int zud_id) {
+score::EnemyPreviewState ResolvedState(FakeHost& host, int preview_code) {
   score::EnemyPreviewState state;
-  CHECK(score::QueueEnemyModelRead(host, state, zud_id));
+  CHECK(score::QueueEnemyModelRead(host, state, preview_code));
   host.calls.clear();
   return state;
 }
 
 // A state whose parts have all loaded and whose definitions are released.
-score::EnemyPreviewState PosedState(FakeHost& host, int zud_id) {
-  score::EnemyPreviewState state = ResolvedState(host, zud_id);
+score::EnemyPreviewState PosedState(FakeHost& host, int preview_code) {
+  score::EnemyPreviewState state = ResolvedState(host, preview_code);
   CHECK(score::LoadEnemyModelParts(host, state) == 1);
   host.LoadAll();
   CHECK(score::LoadEnemyModelParts(host, state) == 1);
@@ -242,10 +242,10 @@ score::EnemyPreviewState PosedState(FakeHost& host, int zud_id) {
 }
 
 // A state on the shared parts step whose five parts are queued and pending.
-score::EnemyPreviewState QueuedState(FakeHost& host, int zud_id) {
+score::EnemyPreviewState QueuedState(FakeHost& host, int preview_code) {
   host.step = 1;
-  score::EnemyPreviewState state = ResolvedState(host, zud_id);
-  CHECK(score::LoadEnemyPreview(host, state, zud_id) == 1);
+  score::EnemyPreviewState state = ResolvedState(host, preview_code);
+  CHECK(score::LoadEnemyPreview(host, state, preview_code) == 1);
   host.calls.clear();
   return state;
 }
@@ -269,7 +269,7 @@ TEST_CASE(
   score::EnemyPreviewState state;
   REQUIRE(score::LoadEnemyPreview(host, state, 7) == 1);
   CHECK(host.step == 1);
-  CHECK(state.zud_id == 7);
+  CHECK(state.preview_code == 7);
   CHECK(state.native_assets == host.file.native_assets);
   CHECK(state.palette_flag == 3);
   CHECK(state.model_buffer == kEquippedBuffer);
@@ -463,10 +463,10 @@ TEST_CASE("Companion variants follow the table and its first entry quirk",
 
 TEST_CASE("Enemy preview loads refuse ids past the file table",
           "[encyclopedia-preview]") {
-  const int zud_id = GENERATE(-1, 256, 0x10000);
+  const int preview_code = GENERATE(-1, 256, 0x10000);
   FakeHost host;
   score::EnemyPreviewState state;
-  CHECK_FALSE(score::QueueEnemyModelRead(host, state, zud_id));
+  CHECK_FALSE(score::QueueEnemyModelRead(host, state, preview_code));
   CHECK(state == score::EnemyPreviewState{});
   CHECK(host.calls.empty());
   CHECK(host.refusals.size() == 1);
@@ -557,7 +557,7 @@ TEST_CASE("A failed, cancelled or lost part abandons the preview",
   // The abandoned load leaves nothing in the way of the next one.
   CHECK(score::LoadEnemyPreview(host, state, 8) == 1);
   CHECK(host.step == 1);
-  CHECK(state.zud_id == 8);
+  CHECK(state.preview_code == 8);
 }
 
 TEST_CASE("An abandoned preview keeps its buffer while its parts stay queued",
@@ -599,7 +599,7 @@ TEST_CASE("A new load abandons the old parts once they can be cancelled",
   CHECK(host.calls == expected);
   CHECK(host.outcomes.empty());
   CHECK(host.step == 1);
-  CHECK(state.zud_id == 8);
+  CHECK(state.preview_code == 8);
   CHECK(state.tickets == score::EnemyPreviewState{}.tickets);
 }
 
@@ -669,7 +669,7 @@ TEST_CASE("Switching enemies loads the next enemy after the release",
   host.calls.clear();
   REQUIRE(score::QueueEnemyModelRead(host, state, 7));
   CHECK(host.refusals.empty());
-  CHECK(state.zud_id == 7);
+  CHECK(state.preview_code == 7);
   CHECK(state.variant == 0);
   CHECK(state.native_assets == host.file.native_assets);
   CHECK(state.model_buffer == kEquippedBuffer);
@@ -824,18 +824,18 @@ const std::uint8_t* RecordMemory(VS::Content::ActorRecordTable table,
       VS::Content::kEnemyPreviewActorAssetOwner, table, slot));
 }
 
-// Resolves preview `zud_id`'s definitions and queues its parts on the parts
-// step.
-score::EnemyPreviewState QueuePreviewParts(int zud_id) {
-  REQUIRE(score::QueueLiveEnemyModelRead(zud_id));
+// Resolves preview `preview_code`'s definitions and queues its parts on the
+// parts step.
+score::EnemyPreviewState QueuePreviewParts(int preview_code) {
+  REQUIRE(score::QueueLiveEnemyModelRead(preview_code));
   VS::Content::objectDataLoadStep = 1;
   REQUIRE(score::LoadLiveEnemyModelParts() == 1);
   return score::LiveEnemyPreviewState();
 }
 
-// Resolves preview `zud_id`'s definitions without queueing its parts.
-score::EnemyPreviewState ResolvePreview(int zud_id) {
-  REQUIRE(score::QueueLiveEnemyModelRead(zud_id));
+// Resolves preview `preview_code`'s definitions without queueing its parts.
+score::EnemyPreviewState ResolvePreview(int preview_code) {
+  REQUIRE(score::QueueLiveEnemyModelRead(preview_code));
   VS::Content::objectDataLoadStep = 1;
   return score::LiveEnemyPreviewState();
 }
@@ -1010,6 +1010,26 @@ TEST_CASE("Live enemy preview refuses ids past the file table",
   CHECK(VS::Content::FindLiveFreeActorAssetRequest() == 0);
 }
 
+// #200: the preview loads the archetype its code names in the preview table,
+// by semantic id; no disc location is consulted.
+TEST_CASE("Live enemy previews load each code's archetype by its id",
+          "[encyclopedia-preview][encyclopedia-preview-live][extract]") {
+  LivePreviewFixture fixture;
+  for (int code = 0; code < score::kEnemyPreviewFiles; ++code) {
+    const auto id = VS::Content::EnemyPreviewArchetype(code);
+    INFO(code << ' ' << id);
+    REQUIRE(score::QueueLiveEnemyModelRead(code));
+    const auto& assets = score::LiveEnemyPreviewState().native_assets;
+    REQUIRE(assets);
+    REQUIRE(assets->archetype);
+    CHECK(assets->archetype->id == id);
+    CHECK(assets->archetype->body);
+    REQUIRE(score::CleanupLiveEnemyPreviewOwnedState());
+  }
+  CHECK(VS::Content::EnemyPreviewArchetype(5) ==
+        VS::Content::kEnemyPreviewArchetypes.front().archetype);
+}
+
 TEST_CASE("Actual cold session drains the pending enemy preview owner",
           "[encyclopedia-preview][gazette-preview-lifecycle]") {
   const game_clear_live_tests::SavedModuleData saved_module;
@@ -1067,9 +1087,9 @@ TEST_CASE("Preview cleanup releases partial and completed native model parts",
           "[encyclopedia-preview][gazette-preview-lifecycle]") {
   const bool complete = GENERATE(false, true);
   // 31 queues the companion's body in place of the weapons.
-  const int zud_id = GENERATE(7, 31);
+  const int preview_code = GENERATE(7, 31);
   PreviewLifecycleFixture fixture;
-  const auto before = QueuePreviewParts(zud_id);
+  const auto before = QueuePreviewParts(preview_code);
   const auto refused = VS::Content::LiveActorAssetRefusals();
   static_cast<void>(VS::Content::UpdateLiveActorAssetQueue());
   CHECK(VS::Actors::actorRecords[1] != nullptr);
