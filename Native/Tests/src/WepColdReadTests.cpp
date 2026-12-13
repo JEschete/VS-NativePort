@@ -32,6 +32,7 @@
 #include "Extract/ImageFilesWriter.hpp"
 #include "Render/ModelGeometry.hpp"
 #include "TestSupport/ModelFixtures.hpp"
+#include "TestSupport/PolygonRecordChecks.hpp"
 
 // The seeded weapon model cold read (#204, Docs/pipeline/WEP_COLD_READ.md):
 // each sampled record of the extracted weapons takes the authoring edit its
@@ -49,6 +50,7 @@ using JsonPointer = content::JsonDocument::json_pointer;
 using ModelPtr = std::shared_ptr<const content::WepModelDocument>;
 using Bytes = std::vector<std::byte>;
 using Pose = std::vector<math::Transform3>;
+using VS::test_support::CheckPolygonRecord;
 using VS::test_support::ColdReadEdited;
 using VS::test_support::Required;
 
@@ -387,60 +389,6 @@ void CheckSkeletonRecord(const content::JsonDocument& record,
   CHECK(edited->wep.groups == original->wep.groups);
 }
 
-struct PolygonPlace {
-  std::size_t part = 0;
-  std::size_t index = 0;
-};
-
-PolygonPlace PlaceOf(std::size_t order,
-                     const content::ShpPolygonCounts& counts) {
-  const auto part = content::ShpPartOf(order, counts);
-  REQUIRE(part.has_value());
-  PolygonPlace place{.part = static_cast<std::size_t>(*part), .index = order};
-  for (std::size_t before = 0; before < place.part; ++before) {
-    place.index -= counts.at(before);
-  }
-  return place;
-}
-
-// The polygon's entry from what the mesh draws.
-content::JsonDocument MeshPolygon(const content::WepModelDocument& model,
-                                  const VS::Render::ModelMesh& mesh,
-                                  std::size_t order) {
-  const auto counts = content::ShpPolygonCountsOf(model.wep);
-  const PolygonPlace place = PlaceOf(order, counts);
-  const auto& face = mesh.parts.at(place.part).at(place.index);
-  const content::ShpPolygonEntry entry{
-      .order = order,
-      .corners = face.corners,
-      .flags = static_cast<std::uint8_t>(face.flags),
-      .extra = model.wep.parts.at(place.part).at(place.index).extra};
-  return Required(content::ShpPolygonEntryJson(entry, counts, mesh.colored));
-}
-
-void CheckPolygonRecord(const content::JsonDocument& record,
-                        const content::JsonDocument& edited_json,
-                        const ModelPtr& original, const ModelPtr& edited) {
-  const auto pointer = record.at("record").get<std::string>();
-  const content::JsonDocument& entry = edited_json.at(JsonPointer(pointer));
-  const auto order = entry.at("order").get<std::size_t>();
-  const auto before = Geometry(original);
-  const auto after = Geometry(edited);
-  CHECK(MeshPolygon(*edited, after->mesh, order) == entry);
-  CHECK(MeshPolygon(*original, before->mesh, order) != entry);
-  const PolygonPlace place =
-      PlaceOf(order, content::ShpPolygonCountsOf(edited->wep));
-  const auto part = static_cast<content::ShpPart>(place.part);
-  CHECK(content::ShpDrawnFlags(
-            static_cast<std::uint8_t>(
-                after->mesh.parts.at(place.part).at(place.index).flags),
-            part) !=
-        content::ShpDrawnFlags(
-            static_cast<std::uint8_t>(
-                before->mesh.parts.at(place.part).at(place.index).flags),
-            part));
-}
-
 content::JsonDocument ColorJson(std::uint16_t word) {
   const content::ImageColor color = content::ColorOfWord(word);
   return {color.red, color.green, color.blue, color.alpha};
@@ -494,7 +442,9 @@ void CheckColdReadEdit(const content::DataStore& store,
     CheckSkeletonAlone(source, record);
     CheckSkeletonRecord(record, original, edited);
   } else if (kind == "polygon") {
-    CheckPolygonRecord(record, edited_files.gltf, original, edited);
+    CheckPolygonRecord(record, edited_files.gltf, original->wep,
+                       Geometry(original)->mesh, edited->wep,
+                       Geometry(edited)->mesh);
   } else if (kind == "material") {
     CheckMaterialRecord(record, original, edited);
   } else {

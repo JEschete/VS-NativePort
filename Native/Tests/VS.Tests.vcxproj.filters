@@ -1746,6 +1746,9 @@
     <ClInclude Include="include\TestSupport\MpdRooms.hpp">
       <Filter>include\TestSupport</Filter>
     </ClInclude>
+    <ClInclude Include="include\TestSupport\PolygonRecordChecks.hpp">
+      <Filter>include\TestSupport</Filter>
+    </ClInclude>
     <ClInclude Include="include\TestSupport\RoomEvents.hpp">
       <Filter>include\TestSupport</Filter>
     </ClInclude>

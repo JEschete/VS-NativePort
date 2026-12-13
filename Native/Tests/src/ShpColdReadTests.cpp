@@ -24,6 +24,7 @@
 #include "Content/ShpModelFiles.hpp"
 #include "Render/ModelGeometry.hpp"
 #include "TestSupport/ModelFixtures.hpp"
+#include "TestSupport/PolygonRecordChecks.hpp"
 
 // The seeded character model cold read (#203, Docs/pipeline/SHP_COLD_READ.md):
 // each sampled record of the extracted models takes the authoring edit its
@@ -38,6 +39,7 @@ namespace content = VS::Content;
 namespace actors = VS::Actors;
 using JsonPointer = content::JsonDocument::json_pointer;
 using ModelPtr = std::shared_ptr<const content::ShpModelDocument>;
+using VS::test_support::CheckPolygonRecord;
 using VS::test_support::ColdReadEdited;
 using VS::test_support::ErrorOf;
 using VS::test_support::Required;
@@ -306,60 +308,6 @@ std::shared_ptr<const actors::ActorGeometryResource> Geometry(
   return Required(actors::BuildActorGeometry(model, 0));
 }
 
-struct PolygonPlace {
-  std::size_t part = 0;
-  std::size_t index = 0;
-};
-
-PolygonPlace PlaceOf(std::size_t order,
-                     const content::ShpPolygonCounts& counts) {
-  const auto part = content::ShpPartOf(order, counts);
-  REQUIRE(part.has_value());
-  PolygonPlace place{.part = static_cast<std::size_t>(*part), .index = order};
-  for (std::size_t before = 0; before < place.part; ++before) {
-    place.index -= counts.at(before);
-  }
-  return place;
-}
-
-// The polygon's entry from what the mesh draws.
-content::JsonDocument MeshPolygon(const content::ShpModelDocument& model,
-                                  const VS::Render::ModelMesh& mesh,
-                                  std::size_t order) {
-  const auto counts = content::ShpPolygonCountsOf(model.shp);
-  const PolygonPlace place = PlaceOf(order, counts);
-  const auto& face = mesh.parts.at(place.part).at(place.index);
-  const content::ShpPolygonEntry entry{
-      .order = order,
-      .corners = face.corners,
-      .flags = static_cast<std::uint8_t>(face.flags),
-      .extra = model.shp.parts.at(place.part).at(place.index).extra};
-  return Required(content::ShpPolygonEntryJson(entry, counts, mesh.colored));
-}
-
-void CheckPolygonRecord(const content::JsonDocument& record,
-                        const content::JsonDocument& edited_json,
-                        const ModelPtr& original, const ModelPtr& edited) {
-  const auto pointer = record.at("record").get<std::string>();
-  const content::JsonDocument& entry = edited_json.at(JsonPointer(pointer));
-  const auto order = entry.at("order").get<std::size_t>();
-  const auto before = Geometry(original);
-  const auto after = Geometry(edited);
-  CHECK(MeshPolygon(*edited, after->mesh, order) == entry);
-  CHECK(MeshPolygon(*original, before->mesh, order) != entry);
-  const PolygonPlace place =
-      PlaceOf(order, content::ShpPolygonCountsOf(edited->shp));
-  const auto part = static_cast<content::ShpPart>(place.part);
-  CHECK(content::ShpDrawnFlags(
-            static_cast<std::uint8_t>(
-                after->mesh.parts.at(place.part).at(place.index).flags),
-            part) !=
-        content::ShpDrawnFlags(
-            static_cast<std::uint8_t>(
-                before->mesh.parts.at(place.part).at(place.index).flags),
-            part));
-}
-
 // The body part polygon `face` of `part` pulses with, or none
 // (ModelGeometry.cpp MeshLimbPalette).
 std::optional<std::size_t> BodyPartOf(const VS::Render::ModelMesh& mesh,
@@ -472,7 +420,9 @@ void CheckColdReadEdit(const content::DataStore& store,
   } else if (record.at("family") == "layout") {
     CheckLayoutRecord(store, record, files.gltf, edited_json, original, edited);
   } else if (kind == "polygon") {
-    CheckPolygonRecord(record, edited_json, original, edited);
+    CheckPolygonRecord(record, edited_json, original->shp,
+                       Geometry(original)->mesh, edited->shp,
+                       Geometry(edited)->mesh);
   } else if (kind == "body_part") {
     CheckBodyPartRecord(record, edited_json, original, edited);
   } else if (kind == "bone") {
