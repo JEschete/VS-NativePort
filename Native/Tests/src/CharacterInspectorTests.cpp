@@ -151,6 +151,20 @@ TEST_CASE("Character export preserves peer playback and unknown ownership",
                                 {"shares_texture_instance", nullptr}}}));
 }
 
+TEST_CASE("Character export verifies an entry that has no source selector",
+          "[character-inspection][combat-lab]") {
+  CharacterExportWorld world;
+  auto character = Character();
+  character.shared_banks.push_back(
+      {.slot = 0, .source = "fixture-set", .entry = 1});
+  REQUIRE(VS::combat_lab::ExportCharacterInspection(character, 0, 38,
+                                                    world.directory));
+  const auto bank = Metadata(world.directory).at("shared_banks").front();
+  CHECK(bank.at("association_verified") == true);
+  CHECK(bank.at("entry") == 1);
+  CHECK(bank.at("source_selector").is_null());
+}
+
 TEST_CASE("Character export never overwrites an existing capture",
           "[character-inspection][combat-lab]") {
   CharacterExportWorld world;

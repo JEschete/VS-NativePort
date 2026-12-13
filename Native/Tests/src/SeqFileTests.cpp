@@ -1382,17 +1382,31 @@ TEST_CASE("ESQ encoding refuses what the game cannot read",
 }
 
 content::AnimationSetDocument SampleSetDocument() {
-  return {.source = "OBJ/SAMPLE.ESQ",
-          .source_sha256 = SampleDocument().source_sha256,
-          .file = SampleSet(),
-          .texture_bindings = {{kSetModel, {.model_id = "model.obj.3a"}}},
-          .skeletons = {{kSetKind, {std::nullopt, 0}},
-                        {kSetModel, {std::nullopt, 0}}},
-          // The kind table sends model 0 to the kind-129 entry.
-          .actor_models = {
-              {kSetKind, {{.model_id = "model.obj.00", .legacy_model_id = 0}}},
-              {kSetModel,
-               {{.model_id = "model.obj.3a", .legacy_model_id = kSetModel}}}}};
+  // The kind table sends model 0 to the kind-129 entry.
+  return {
+      .source = "OBJ/SAMPLE.ESQ",
+      .source_sha256 = SampleDocument().source_sha256,
+      .entries = {
+          {.source_selector = kSetKind,
+           .source_texture_row = std::nullopt,
+           .actor_models = {{.model_id = "model.obj.00", .legacy_model_id = 0}},
+           .skeleton = {std::nullopt, 0},
+           .animation = SampleAnimation()},
+          {.source_selector = kSetModel,
+           .source_texture_row = kSetRow,
+           .actor_models = {{.model_id = "model.obj.3a",
+                             .legacy_model_id = kSetModel,
+                             .texture_region =
+                                 content::AnimationSetTextureBinding{
+                                     .model_id = "model.obj.3a"}}},
+           .skeleton = {std::nullopt, 0},
+           .animation = SampleAnimation()}}};
+}
+
+// Gives the sample set's textured entry `region`.
+void SetSampleRegion(content::AnimationSetDocument& document,
+                     content::AnimationSetTextureBinding region) {
+  document.entries[1].actor_models[0].texture_region = std::move(region);
 }
 
 // `document` as an older version writes it: before version 7 an entry has a
@@ -1468,9 +1482,9 @@ content::JsonDocument PreviousAliasSet(const VS::Extract::SourceFile& source) {
   auto document = SampleSetDocument();
   document.source_sha256 = VS::Extract::HashOf(source);
   auto json = LegacySetJson(document, 2);
-  for (std::size_t index = 0; index < document.file.entries.size(); ++index) {
+  for (std::size_t index = 0; index < document.entries.size(); ++index) {
     json["entries"][index]["bank"] =
-        LegacyBankJson(document.file.entries[index].animation.bank);
+        LegacyBankJson(document.entries[index].animation.bank);
   }
   json["entries"][0]["bank"]["map"][1] = 3;
   json["display_name"] = "Authored set";
@@ -1562,9 +1576,9 @@ TEST_CASE(
   CHECK(report.written == 10);
   auto document = SampleSetDocument();
   document.source_sha256 = VS::Extract::HashOf(source);
-  document.file.entries[0].animation.bank.map[1] =
+  document.entries[0].animation.bank.map[1] =
       content::SeqUnavailable{.source_clip = 3};
-  document.file.entries[0].animation.bank.clips[0].length = 19;
+  document.entries[0].animation.bank.clips[0].length = 19;
   auto expected = content::AnimationSetJson(document);
   expected["display_name"] = "Authored set";
   const auto path = root.Root() / kNamedSetFile;
@@ -1721,8 +1735,7 @@ TEST_CASE("Version-6 sets upgrade to explicit actor models and keep labels",
   const auto source = AliasSetSource();
   auto document = SampleSetDocument();
   document.source_sha256 = VS::Extract::HashOf(source);
-  document.texture_bindings[kSetModel] = {.model_id = "model.authored",
-                                          .origin_y = 3};
+  SetSampleRegion(document, {.model_id = "model.authored", .origin_y = 3});
   auto json = LegacySetJson(document, 6);
   json["entries"][0]["display_name"] = "Shared body";
   json["display_name"] = "Authored set";
@@ -1762,10 +1775,9 @@ TEST_CASE("Shared texture upgrades preserve authored offsets and current IDs",
   const auto report = VS::test_support::Required(
       VS::Extract::UpgradeAnimationAuthoring(root.Root()));
   CHECK(report.documents == 2);
-  document.file.entries[1].texture_row = 73;
-  document.file.entries[1].animation.bank.clips[0].length = 19;
-  document.texture_bindings[kSetModel] = {.model_id = "model.renamed",
-                                          .origin_y = 9};
+  document.entries[1].source_texture_row = 73;
+  document.entries[1].animation.bank.clips[0].length = 19;
+  SetSampleRegion(document, {.model_id = "model.renamed", .origin_y = 9});
   auto expected = content::AnimationSetJson(document);
   expected["entries"][1]["display_name"] = "Authored binding";
   const auto path = root.Root() / kNamedSetFile;
@@ -1813,8 +1825,7 @@ TEST_CASE("Shared texture upgrades refuse unproven regions without publication",
 TEST_CASE("Interrupted shared texture upgrades retain current files on retry",
           "[content-models][esq][native-set-textures]") {
   auto document = SampleSetDocument();
-  document.texture_bindings[kSetModel] = {.model_id = "model.authored",
-                                          .origin_y = 512};
+  SetSampleRegion(document, {.model_id = "model.authored", .origin_y = 512});
   const VS::test_support::ModelRoot root({});
   WritePreviousAliasSet(root.Root(), content::AnimationSetJson(document), 4);
   const auto path = root.Root() / kAliasSetFile;
@@ -1837,12 +1848,24 @@ TEST_CASE("Interrupted shared texture upgrades retain current files on retry",
 TEST_CASE("Native texture bindings are independent of original row placement",
           "[content-models][esq][native-set-textures]") {
   auto document = SampleSetDocument();
-  document.file.entries[1].texture_row = std::nullopt;
-  document.texture_bindings[kSetModel] = {.model_id = "model.authored",
-                                          .origin_y = 512};
+  document.entries[1].source_texture_row = std::nullopt;
+  SetSampleRegion(document, {.model_id = "model.authored", .origin_y = 512});
   CHECK(content::ValidateAnimationSetDefinition(document));
   CHECK(content::AnimationSetOf(Reparsed(content::AnimationSetJson(document)),
                                 "set") == document);
+}
+
+TEST_CASE("Natively authored set entries need no source selector",
+          "[content-models][esq]") {
+  auto document = SampleSetDocument();
+  document.entries[1].source_selector.reset();
+  document.entries[1].source_texture_row.reset();
+  CHECK(content::ValidateAnimationSetDefinition(document).has_value());
+  const auto json = content::AnimationSetJson(document);
+  CHECK(json["entries"][1]["source_selector"].is_null());
+  CHECK(content::AnimationSetOf(Reparsed(json), "set") == document);
+  CheckContains(ErrorOf(content::AnimationSetSourceFileOf(document)),
+                "entries[1] has no source selector");
 }
 
 TEST_CASE("Shared skeleton upgrades refuse unverified bindings atomically",
@@ -1908,37 +1931,32 @@ TEST_CASE("Shared skeleton contracts reject missing and malformed hierarchies",
   CheckContains(ErrorOf(content::AnimationSetOf(json, "set")), error);
 }
 
-TEST_CASE("Native set bindings cannot drop, repeat or orphan actor models",
+TEST_CASE("Native set bindings cannot drop or repeat actor models",
           "[content-models][esq][native-set-textures]") {
   auto document = SampleSetDocument();
   std::string error;
-  SECTION("texture for an unlisted model") {
-    document.texture_bindings[600] = {.model_id = "model.authored"};
-    error = "texture binding for legacy model 600 has no actor model";
-  }
   SECTION("empty texture model ID") {
-    document.texture_bindings[kSetModel].model_id.clear();
-    error = "texture binding for legacy model 58 has an empty model ID";
+    SetSampleRegion(document, {});
+    error = "entries[1].actor_models[0].texture_region.model must not be empty";
   }
   SECTION("entry without actor models") {
-    document.actor_models.erase(kSetKind);
+    document.entries[0].actor_models.clear();
     error = "entries[0].actor_models must list at least one actor model";
   }
   SECTION("legacy identity bound by two entries") {
-    document.actor_models[kSetKind].push_back(
+    document.entries[0].actor_models.push_back(
         {.model_id = "model.obj.3b", .legacy_model_id = kSetModel});
     error =
         "entries[1].actor_models[0] binds legacy model 58, which entries[0] "
         "already binds";
   }
   SECTION("model bound by two entries") {
-    document.actor_models[kSetKind].front().model_id = "model.obj.3a";
+    document.entries[0].actor_models.front().model_id = "model.obj.3a";
     error = "entries[1].actor_models[0] binds model.obj.3a, which entries[0]";
   }
-  SECTION("actor models without an entry") {
-    document.actor_models[600] = {
-        {.model_id = "model.orphan", .legacy_model_id = 600}};
-    error = "actor models for selector 600 have no entry";
+  SECTION("repeated source selector") {
+    document.entries[1].source_selector = kSetKind;
+    error = "entries[1].source_selector repeats entries[0]'s";
   }
   CheckContains(ErrorOf(content::ValidateAnimationSetDefinition(document)),
                 error);
@@ -1966,8 +1984,8 @@ TEST_CASE("Shared texture sources retain exact regions beyond original rows",
           "[content-models][esq][native-set-textures]") {
   auto set =
       std::make_shared<content::AnimationSetDocument>(SampleSetDocument());
-  set->file.entries[1].texture_row = std::nullopt;
-  set->texture_bindings[kSetModel].origin_y = 256;
+  set->entries[1].source_texture_row = std::nullopt;
+  SetSampleRegion(*set, {.model_id = "model.obj.3a", .origin_y = 256});
   auto texture = NativeSetRegions();
   const auto* image = texture->regions[0].image.get();
   const std::weak_ptr retained = texture;
@@ -1992,7 +2010,7 @@ TEST_CASE("Shared texture sources refuse unresolved or invalid native images",
   auto texture = NativeSetRegions();
   std::string_view error;
   SECTION("missing region") {
-    set->texture_bindings[kSetModel].model_id = "model.other-lender";
+    SetSampleRegion(*set, {.model_id = "model.other-lender"});
     error = "missing shared texture region";
   }
   SECTION("ambiguous region") {
@@ -2004,7 +2022,7 @@ TEST_CASE("Shared texture sources refuse unresolved or invalid native images",
     error = "missing shared texture region";
   }
   SECTION("out of bounds origin") {
-    set->texture_bindings[kSetModel].origin_y = 257;
+    SetSampleRegion(*set, {.model_id = "model.obj.3a", .origin_y = 257});
     error = "origin_y is outside its image";
   }
   SECTION("direct pixels") {
@@ -2034,7 +2052,8 @@ TEST_CASE("The animation-set reader names the member at fault",
       {"/extra", 1, "s has an unknown member"},
       {"/entries", "x", "s.entries must be an array"},
       {"/entries/0/source_selector", 65535,
-       "s.entries[0].source_selector must be a whole number from 0 to 65534"},
+       "s.entries[0].source_selector must be null or a whole number from 0 to "
+       "65534"},
       {"/entries/0/source_texture_row", 255,
        "s.entries[0].source_texture_row must be null or a whole number from 0 "
        "to "
@@ -2107,19 +2126,27 @@ void CheckSetRebuilds(const Bytes& bytes, const Lengths& lengths,
   content::AnimationSetDocument document{
       .source = "set",
       .source_sha256 = SampleDocument().source_sha256,
-      .file = *decoded};
+      .entries = {}};
   // ESQ stores no hierarchy; this codec-only round trip declares a synthetic
   // root with direct children. Source-model contracts are tested by conversion.
   for (const auto& entry : decoded->entries) {
     content::AnimationSkeleton skeleton(entry.animation.bones, 0);
     skeleton.front() = std::nullopt;
-    document.skeletons.emplace(entry.selector, std::move(skeleton));
-    document.actor_models[entry.selector] = {
-        {.model_id = std::format("model.test.{:x}", entry.selector),
-         .legacy_model_id = entry.selector}};
+    document.entries.push_back(
+        {.source_selector = entry.selector,
+         .source_texture_row = entry.texture_row,
+         .actor_models = {{.model_id =
+                               std::format("model.test.{:x}", entry.selector),
+                           .legacy_model_id = entry.selector}},
+         .skeleton = std::move(skeleton),
+         .animation = entry.animation});
   }
-  CHECK(content::AnimationSetOf(Reparsed(content::AnimationSetJson(document)),
-                                "set") == document);
+  const auto read = content::AnimationSetOf(
+      Reparsed(content::AnimationSetJson(document)), "set");
+  CHECK(read == document);
+  if (read) {
+    CHECK(content::AnimationSetSourceFileOf(*read) == *decoded);
+  }
   ++tallies["files"];
   for (const content::EsqEntry& entry : decoded->entries) {
     CountSetEntry(entry, tallies);

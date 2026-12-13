@@ -945,7 +945,9 @@ std::expected<std::vector<std::byte>, std::string> LoadConvertedAnimationSet(
   if (!json) return std::unexpected(json.error());
   auto document = LoadAnimationSetDefinition(store, set->conversion->id);
   if (!document) return std::unexpected(document.error());
-  auto bytes = EncodeEsqFile((*document)->file, read.event_lengths);
+  auto file = AnimationSetSourceFileOf(**document);
+  if (!file) return std::unexpected(std::format("{}: {}", *json, file.error()));
+  auto bytes = EncodeEsqFile(*file, read.event_lengths);
   if (!bytes) {
     return std::unexpected(std::format("{}: {}", *json, bytes.error()));
   }

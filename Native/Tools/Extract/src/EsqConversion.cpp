@@ -229,14 +229,12 @@ std::vector<std::vector<BoundModel>> BoundModels(const EsqFile& file,
 }
 
 // BATTLE.PRG and the models the set binds, sorted by source, with each entry's
-// skeleton and actor models. Every entry binds a model with its bones, and a
-// texture row is for a model number.
-// NOLINTNEXTLINE(bugprone-exception-escape): std::map's noexcept move.
+// skeleton and actor models (by entry). Every entry binds a model with its
+// bones, and a texture row is for a model number.
 struct SetBindings {
   std::vector<SourceDependency> dependencies{};
-  std::map<std::uint16_t, Content::AnimationSkeleton> skeletons{};
-  std::map<std::uint16_t, std::vector<Content::AnimationSetActorModel>>
-      actor_models{};
+  std::vector<Content::AnimationSkeleton> skeletons{};
+  std::vector<std::vector<Content::AnimationSetActorModel>> actor_models{};
 };
 
 Result<Content::AnimationSetActorModel> ActorModelOf(const BoundModel& bound) {
@@ -255,6 +253,8 @@ Result<SetBindings> SetDependencies(const SourceFile& set, const EsqFile& file,
                                     const SourceFile& program,
                                     const SetSources& sources) {
   SetBindings bindings;
+  bindings.skeletons.resize(file.entries.size());
+  bindings.actor_models.resize(file.entries.size());
   bindings.dependencies.push_back(
       {.source = program.path, .source_sha256 = HashOf(program)});
   const auto bound = BoundModels(file, program, sources);
@@ -274,9 +274,10 @@ Result<SetBindings> SetDependencies(const SourceFile& set, const EsqFile& file,
             set.path, index, entry.selector, entry.animation.bones, model->path,
             model->skeleton.size()));
       }
-      const auto [expected, inserted] =
-          bindings.skeletons.emplace(entry.selector, model->skeleton);
-      if (!inserted && expected->second != model->skeleton) {
+      auto& skeleton = bindings.skeletons[index];
+      if (skeleton.empty()) {
+        skeleton = model->skeleton;
+      } else if (skeleton != model->skeleton) {
         return std::unexpected(
             std::format("{}: selector {} binds incompatible joint hierarchies",
                         set.path, entry.selector));
@@ -285,7 +286,7 @@ Result<SetBindings> SetDependencies(const SourceFile& set, const EsqFile& file,
           {.source = model->path, .source_sha256 = model->source_sha256});
       auto actor = ActorModelOf(binding);
       if (!actor) return std::unexpected(actor.error());
-      bindings.actor_models[entry.selector].push_back(std::move(*actor));
+      bindings.actor_models[index].push_back(std::move(*actor));
     }
     if (entry.texture_row && !sources.models.contains(SelectorOf(entry))) {
       return std::unexpected(
@@ -298,22 +299,80 @@ Result<SetBindings> SetDependencies(const SourceFile& set, const EsqFile& file,
   return bindings;
 }
 
-Result<AnimationSetDocument> DocumentOf(
-    const SourceFile& set, std::span<const std::uint8_t> event_lengths) {
+Result<EsqFile> DecodeSet(const SourceFile& set,
+                          std::span<const std::uint8_t> event_lengths) {
   auto file = Content::DecodeEsqFile(set.bytes, event_lengths);
   if (!file) {
     return std::unexpected(std::format("{}: {}", set.path, file.error()));
   }
-  AnimationSetDocument document{.source = set.path,
-                                .source_sha256 = HashOf(set),
-                                .file = std::move(*file)};
-  for (const auto& entry : document.file.entries) {
-    if (!entry.texture_row) continue;
-    auto model = ShpModelIdForDiscPath(ShpLenderPath(SelectorOf(entry)));
-    if (!model) return std::unexpected(model.error());
-    document.texture_bindings.emplace(
-        entry.selector,
-        Content::AnimationSetTextureBinding{.model_id = std::move(*model)});
+  return file;
+}
+
+using TextureRegion = std::optional<Content::AnimationSetTextureBinding>;
+using TextureRegions = std::vector<TextureRegion>;
+
+// Gives each texture region (by entry) to the actor model its entry's
+// selector names: the game gave a row only to the model whose number selected
+// the entry.
+Check AttachTextureRegions(AnimationSetDocument& document,
+                           TextureRegions regions, const std::string& where) {
+  for (std::size_t index = 0; index < regions.size(); ++index) {
+    const auto& selector = document.entries.at(index).source_selector;
+    if (!regions[index] || !selector) continue;
+    Content::AnimationSetActorModel* named = nullptr;
+    for (auto& entry : document.entries) {
+      const auto found =
+          std::ranges::find(entry.actor_models, *selector,
+                            &Content::AnimationSetActorModel::legacy_model_id);
+      if (found != entry.actor_models.end()) named = &*found;
+    }
+    if (named == nullptr) {
+      return std::unexpected(
+          std::format("{}: entries[{}] gives a texture region to legacy "
+                      "model {}, which no entry lists",
+                      where, index, *selector));
+    }
+    named->texture_region = std::move(regions[index]);
+  }
+  return {};
+}
+
+// The set `conversion` plans: each entry's provenance, skeleton and actor
+// models, a texture row giving the model its selector names that model's own
+// region.
+Result<AnimationSetDocument> DocumentOf(const EsqConversion& conversion) {
+  auto file = DecodeSet(conversion.set, conversion.events.lengths);
+  if (!file) return std::unexpected(file.error());
+  const std::size_t count = file->entries.size();
+  if (conversion.skeletons.size() != count ||
+      conversion.actor_models.size() != count) {
+    return std::unexpected(conversion.set.path +
+                           ": the planned bindings do not match its entries");
+  }
+  AnimationSetDocument document{.source = conversion.set.path,
+                                .source_sha256 = HashOf(conversion.set),
+                                .entries = {}};
+  TextureRegions regions;
+  for (std::size_t index = 0; index < count; ++index) {
+    EsqEntry& entry = file->entries[index];
+    TextureRegion region;
+    if (entry.texture_row) {
+      auto model = ShpModelIdForDiscPath(ShpLenderPath(SelectorOf(entry)));
+      if (!model) return std::unexpected(model.error());
+      region =
+          Content::AnimationSetTextureBinding{.model_id = std::move(*model)};
+    }
+    regions.push_back(std::move(region));
+    document.entries.push_back({.source_selector = entry.selector,
+                                .source_texture_row = entry.texture_row,
+                                .actor_models = conversion.actor_models[index],
+                                .skeleton = conversion.skeletons[index],
+                                .animation = std::move(entry.animation)});
+  }
+  if (auto attached = AttachTextureRegions(document, std::move(regions),
+                                           conversion.set.path);
+      !attached) {
+    return std::unexpected(attached.error());
   }
   return document;
 }
@@ -322,12 +381,12 @@ Result<EsqConversion> PlanConversion(const SourceFile& set, std::string id,
                                      const SourceFile& program,
                                      const SetSources& sources,
                                      const SeqEventTable& events) {
-  auto document = DocumentOf(set, events.lengths);
-  if (!document) return std::unexpected(document.error());
-  if (auto unique = CheckSelectors(set, document->file); !unique) {
+  auto file = DecodeSet(set, events.lengths);
+  if (!file) return std::unexpected(file.error());
+  if (auto unique = CheckSelectors(set, *file); !unique) {
     return std::unexpected(unique.error());
   }
-  auto dependencies = SetDependencies(set, document->file, program, sources);
+  auto dependencies = SetDependencies(set, *file, program, sources);
   if (!dependencies) return std::unexpected(dependencies.error());
   return EsqConversion{.set = set,
                        .id = std::move(id),
@@ -369,7 +428,11 @@ Check VerifySet(const AnimationSetDocument& document, const ImageFile& file,
     return std::unexpected(std::format(
         "{}: the converted set reads back to a different set", path));
   }
-  auto encoded = Content::EncodeEsqFile(read->file, conversion.events.lengths);
+  auto rebuilt = Content::AnimationSetSourceFileOf(*read);
+  if (!rebuilt) {
+    return std::unexpected(std::format("{}: {}", path, rebuilt.error()));
+  }
+  auto encoded = Content::EncodeEsqFile(*rebuilt, conversion.events.lengths);
   if (!encoded || *encoded != conversion.set.bytes) {
     return std::unexpected(std::format(
         "{}: the converted set does not rebuild the source bytes", path));
@@ -457,48 +520,59 @@ Content::JsonDocument UpgradedEntry(const Content::JsonDocument& previous,
 Result<bool> UpgradeBindingDocument(Content::JsonDocument& json,
                                     const BindingUpgradeSources& context,
                                     const std::string& where) {
-  auto document = Content::AnimationSetUpgradeSourceOf(json, where);
-  if (!document) return std::unexpected(document.error());
-  const auto source = std::ranges::find(context.sources.sets, document->source,
+  auto upgrade = Content::AnimationSetUpgradeSourceOf(json, where);
+  if (!upgrade) return std::unexpected(upgrade.error());
+  AnimationSetDocument& document = upgrade->document;
+  const auto source = std::ranges::find(context.sources.sets, document.source,
                                         &SourceFile::path);
   const auto output = std::ranges::find(
-      context.manifest.outputs, document->source, &ConversionOutput::source);
+      context.manifest.outputs, document.source, &ConversionOutput::source);
   if (source == context.sources.sets.end() ||
       output == context.manifest.outputs.end() ||
       output->converter != Content::kEsqAnimationSetConverterName ||
       source->path != output->source ||
-      HashOf(*source) != document->source_sha256 ||
-      output->source_sha256 != document->source_sha256) {
+      HashOf(*source) != document.source_sha256 ||
+      output->source_sha256 != document.source_sha256) {
     return std::unexpected(where + ": shared binding source is not verified");
   }
   if (!context.sources.program) {
     return std::unexpected(where + ": missing shared binding program source");
   }
-  auto bindings = SetDependencies(*source, document->file,
-                                  *context.sources.program, context.sources);
+  auto file = Content::AnimationSetSourceFileOf(document);
+  if (!file) return std::unexpected(where + ": " + file.error());
+  auto bindings = SetDependencies(*source, *file, *context.sources.program,
+                                  context.sources);
   if (!bindings) return std::unexpected(bindings.error());
   if (auto verified =
           VerifyBindingDependencies(*output, *bindings, context.sources, where);
       !verified) {
     return std::unexpected(verified.error());
   }
-  // Version 6 skeletons are authored data the reader has already checked.
-  if (document->skeletons.empty()) {
-    document->skeletons = std::move(bindings->skeletons);
+  for (std::size_t index = 0; index < document.entries.size(); ++index) {
+    auto& entry = document.entries[index];
+    // Version 6 skeletons are authored data the reader has already checked.
+    if (entry.skeleton.empty()) {
+      entry.skeleton = std::move(bindings->skeletons[index]);
+    }
+    entry.actor_models = std::move(bindings->actor_models[index]);
   }
-  document->actor_models = std::move(bindings->actor_models);
-  if (auto valid = Content::ValidateAnimationSetDefinition(*document); !valid) {
+  if (auto attached = AttachTextureRegions(
+          document, std::move(upgrade->texture_regions), where);
+      !attached) {
+    return std::unexpected(attached.error());
+  }
+  if (auto valid = Content::ValidateAnimationSetDefinition(document); !valid) {
     return std::unexpected(where + ": " + valid.error());
   }
-  const auto current = Content::AnimationSetJson(*document);
-  for (std::size_t entry = 0; entry < document->file.entries.size(); ++entry) {
+  const auto current = Content::AnimationSetJson(document);
+  for (std::size_t entry = 0; entry < document.entries.size(); ++entry) {
     json["entries"][entry] =
         UpgradedEntry(json["entries"][entry], current["entries"][entry]);
   }
   json["schema_version"] = Content::kAnimationSetSchemaVersion;
   const auto read = Content::AnimationSetOf(json, where);
   if (!read) return std::unexpected(read.error());
-  if (*read != *document) {
+  if (*read != document) {
     return std::unexpected(where +
                            ": the upgraded set reads back to a different set");
   }
@@ -819,10 +893,8 @@ std::expected<std::string, std::string> LegacyAnimationSetId(
 
 std::expected<ConvertedModel, std::string> ConvertEsqAnimationSet(
     const EsqConversion& conversion) {
-  auto document = DocumentOf(conversion.set, conversion.events.lengths);
+  auto document = DocumentOf(conversion);
   if (!document) return std::unexpected(document.error());
-  document->skeletons = conversion.skeletons;
-  document->actor_models = conversion.actor_models;
   if (auto valid = Content::ValidateAnimationSetDefinition(*document); !valid) {
     return std::unexpected(conversion.set.path + ": " + valid.error());
   }

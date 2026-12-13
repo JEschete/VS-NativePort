@@ -3168,17 +3168,18 @@ TEST_CASE("Packed shared sequence banks are refused without a definition",
 
 std::shared_ptr<Content::AnimationSetDocument> NativeSharedSet() {
   auto set = std::make_shared<Content::AnimationSetDocument>();
-  set->file.entries = {{.selector = 7,
-                        .texture_row = std::nullopt,
-                        .animation = {.bones = 1, .bank = {}}},
-                       {.selector = 4,
-                        .texture_row = 17,
-                        .animation = {.bones = 1, .bank = {}}}};
-  set->actor_models = {{7,
-                        {{.model_id = "model.seven", .legacy_model_id = 7},
-                         {.model_id = "model.three", .legacy_model_id = 3}}},
-                       {4, {{.model_id = "model.four", .legacy_model_id = 4}}}};
-  set->skeletons = {{7, {std::nullopt}}, {4, {std::nullopt}}};
+  set->entries = {
+      {.source_selector = 7,
+       .source_texture_row = std::nullopt,
+       .actor_models = {{.model_id = "model.seven", .legacy_model_id = 7},
+                        {.model_id = "model.three", .legacy_model_id = 3}},
+       .skeleton = {std::nullopt},
+       .animation = {.bones = 1, .bank = {}}},
+      {.source_selector = 4,
+       .source_texture_row = 17,
+       .actor_models = {{.model_id = "model.four", .legacy_model_id = 4}},
+       .skeleton = {std::nullopt},
+       .animation = {.bones = 1, .bank = {}}}};
   return set;
 }
 
@@ -3207,7 +3208,9 @@ TEST_CASE("Shared sequence binding needs a definition and a valid bank",
 
 std::shared_ptr<const Content::AnimationSetTextures> NativeSharedTextures(
     const std::shared_ptr<Content::AnimationSetDocument>& set) {
-  set->texture_bindings[4] = {.model_id = "model.shared", .origin_y = 1};
+  set->entries[1].actor_models[0].texture_region =
+      Content::AnimationSetTextureBinding{.model_id = "model.shared",
+                                          .origin_y = 1};
   auto model = std::make_shared<Content::ShpModelDocument>();
   model->id = "model.shared";
   auto image = std::make_shared<Content::ImageDocument>();
@@ -3262,13 +3265,18 @@ TEST_CASE("Native shared sets bind the entry that lists the actor model",
   const SharedSequenceBank bank{.native_definition = definition};
   ActorAssetRecord actor = NativeSharedActor(4);
   CHECK(BoundSharedBank(bank, actor, 4) ==
-        &definition->file.entries.back().animation.bank);
+        &definition->entries.back().animation.bank);
   CHECK(BoundSharedBank(bank, actor, 3) ==
-        &definition->file.entries.front().animation.bank);
+        &definition->entries.front().animation.bank);
   CHECK(BoundSharedBank(bank, actor, 5) == nullptr);
-  std::ranges::reverse(definition->file.entries);
+  std::ranges::reverse(definition->entries);
   CHECK(BoundSharedBank(bank, actor, 4) ==
-        &definition->file.entries.front().animation.bank);
+        &definition->entries.front().animation.bank);
+  // Entries authored natively have no source selector; binding never read it.
+  for (auto& entry : definition->entries) entry.source_selector.reset();
+  CHECK(Content::ValidateAnimationSetDefinition(*definition).has_value());
+  CHECK(BoundSharedBank(bank, actor, 3) ==
+        &definition->entries.back().animation.bank);
 }
 
 TEST_CASE("Native shared textures bind through the actor model and its depth",
@@ -3280,7 +3288,7 @@ TEST_CASE("Native shared textures bind through the actor model and its depth",
   ActorAssetRecord actor = NativeSharedActor(4);
   REQUIRE(Content::BindSharedActorSequence(bank, 0, actor));
   CHECK(actor.native_shared_sequences[0].get() ==
-        &definition->file.entries.back().animation.bank);
+        &definition->entries.back().animation.bank);
   REQUIRE(actor.native_shared_textures[0]);
   CHECK(actor.native_shared_textures[0]->origin_y == 1);
   actor.is_8bit_texture = true;
@@ -3354,7 +3362,8 @@ TEST_CASE("Native shared requests refuse conflicting sources and special slots",
   SECTION("missing paired texture") {
     request.sub_kind = 2;
     auto set = NativeSharedSet();
-    set->texture_bindings[4] = {.model_id = "model.shared"};
+    set->entries[1].actor_models[0].texture_region =
+        Content::AnimationSetTextureBinding{.model_id = "model.shared"};
     request.native_animation_set = set;
   }
   SECTION("texture from another set") {
@@ -3379,8 +3388,8 @@ TEST_CASE("Shared publication refuses equal-size incompatible hierarchies",
   const auto owner = std::make_unique<FakeAssetHost>();
   auto& host = *owner;
   auto definition = NativeSharedSet();
-  definition->file.entries[1].animation.bones = 3;
-  definition->skeletons[4] = {std::nullopt, 0, 0};
+  definition->entries[1].animation.bones = 3;
+  definition->entries[1].skeleton = {std::nullopt, 0, 0};
   auto actor = NativeSharedActor(4);
   auto model = std::make_shared<Content::ShpModelDocument>();
   model->shp.bones.resize(3);
@@ -3516,13 +3525,11 @@ TEST_CASE("Later legacy actor initialization refuses unproven shared skeletons",
   AddShpFile(host, 0);
   auto definition =
       std::make_shared<Content::AnimationSetDocument>(*NativeSharedSet());
-  auto& entry = definition->file.entries[1];
-  entry.selector = kShpModel;
+  auto& entry = definition->entries[1];
+  entry.source_selector = kShpModel;
   entry.animation.bones = 0;
-  definition->skeletons.erase(4);
-  definition->skeletons[kShpModel] = {};
-  definition->actor_models.erase(4);
-  definition->actor_models[kShpModel] = {
+  entry.skeleton = {};
+  entry.actor_models = {
       {.model_id = "model.nine", .legacy_model_id = kShpModel}};
   host.banks[0].native_definition = definition;
   ActorAssetLoadState state;

@@ -7,7 +7,8 @@ and export do not alter animation, stats, event flags or live texture pixels.
 
 An unloaded actor or missing palette binding is reported, not replaced by a guessed model or palette. A retained
 bank whose original association cannot be resolved against the published set is labeled `UNRESOLVED`; its capture
-has a null source/selector and `association_verified: false`.
+has a null source/entry/selector and `association_verified: false`. A resolved bank records its set `entry` index;
+its `source_selector` is the imported ESQ selector, null for an entry authored natively.
 
 Shared-bank inspection also identifies other live actors bound to the exact same
 entry bank, including bindings in different shared slots. Sharing a set or

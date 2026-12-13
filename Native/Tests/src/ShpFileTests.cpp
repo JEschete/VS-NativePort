@@ -1973,12 +1973,13 @@ TEST_CASE("Typed shared-set snapshots retain their inputs after editing",
     const auto changed = VS::test_support::Required(
         content::LoadAnimationSetDefinition(store, kSetId));
     CHECK(changed != first);
-    CHECK(changed->file.entries.back().texture_row == kEditedRow);
+    CHECK(changed->entries.back().source_texture_row == kEditedRow);
     return first;
   }();
   const auto expected = VS::test_support::Required(
       content::DecodeEsqFile(EncodedSet(SampleSet()), {}));
-  CHECK(original->file == expected);
+  CHECK(VS::test_support::Required(
+            content::AnimationSetSourceFileOf(*original)) == expected);
 }
 
 TEST_CASE("Typed shared sets do not need a legacy-sized entry table",
@@ -2002,9 +2003,14 @@ TEST_CASE("Typed shared sets do not need a legacy-sized entry table",
   REQUIRE(content::DataStore::Open(root.Root()).has_value());
   const auto loaded = VS::test_support::Required(
       content::LoadAnimationSetDefinition(*content::DataStore::Get(), kSetId));
-  CHECK(loaded->file.entries.size() == kNativeEntries);
-  CHECK(loaded->file.entries.back().selector == 0x100 + kNativeEntries - 1);
-  CHECK_FALSE(content::EncodeEsqFile(loaded->file, {}).has_value());
+  CHECK(loaded->entries.size() == kNativeEntries);
+  CHECK(loaded->entries.back().source_selector ==
+        std::uint16_t{0x100 + kNativeEntries - 1});
+  CHECK_FALSE(
+      content::EncodeEsqFile(VS::test_support::Required(
+                                 content::AnimationSetSourceFileOf(*loaded)),
+                             {})
+          .has_value());
 }
 
 TEST_CASE("Typed shared-set loads refuse bad identities and authored banks",
@@ -2078,7 +2084,7 @@ TEST_CASE(
   WriteFile(path, dependency.bytes);
   const auto restored = VS::test_support::Required(
       content::LoadAnimationSetDefinition(store, kSetId));
-  CHECK(restored->file == original->file);
+  CHECK(restored->entries == original->entries);
 }
 
 // Why the animation set converter refuses `sources`.
@@ -2229,17 +2235,14 @@ TEST_CASE("Stable-ID model producers preserve the complete extracted corpus",
 std::size_t CheckTypedSetBindings(const content::ConversionManifest& manifest,
                                   const content::AnimationSetDocument& set) {
   std::size_t bound = 0;
-  for (const content::EsqEntry& entry : set.file.entries) {
-    CAPTURE(entry.selector);
-    const auto skeleton = set.skeletons.find(entry.selector);
-    CHECK((skeleton != set.skeletons.end() &&
-           skeleton->second.size() == entry.animation.bones));
-    const auto models = set.actor_models.find(entry.selector);
-    if (models == set.actor_models.end() || models->second.empty()) {
+  for (const content::AnimationSetEntry& entry : set.entries) {
+    CAPTURE(entry.source_selector.value_or(0xFFFF));
+    CHECK(entry.skeleton.size() == entry.animation.bones);
+    if (entry.actor_models.empty()) {
       FAIL_CHECK("entry animates no actor model");
       continue;
     }
-    for (const content::AnimationSetActorModel& model : models->second) {
+    for (const content::AnimationSetActorModel& model : entry.actor_models) {
       CAPTURE(model.model_id);
       CHECK(manifest.Find(model.model_id) != nullptr);
       CHECK(content::FindAnimationSetEntry(set, model.legacy_model_id) ==
@@ -2247,8 +2250,6 @@ std::size_t CheckTypedSetBindings(const content::ConversionManifest& manifest,
       ++bound;
     }
   }
-  CHECK(set.skeletons.size() == set.file.entries.size());
-  CHECK(set.actor_models.size() == set.file.entries.size());
   return bound;
 }
 
@@ -2264,8 +2265,9 @@ std::size_t CheckTypedSetOutput(const content::DataStore& store,
   const auto set = VS::test_support::Required(
       content::LoadAnimationSetDefinition(store, output.id));
   CHECK(set->source == output.source);
-  CHECK(set->file == VS::test_support::Required(content::DecodeEsqFile(
-                         std::as_bytes(std::span(bytes)), events)));
+  CHECK(VS::test_support::Required(content::AnimationSetSourceFileOf(*set)) ==
+        VS::test_support::Required(
+            content::DecodeEsqFile(std::as_bytes(std::span(bytes)), events)));
   return CheckTypedSetBindings(*store.Conversions(), *set);
 }
 
@@ -3045,16 +3047,21 @@ void CheckPairedNativeTextures(const content::DataStore& store,
       content::LoadActorTextureDefinition(store, output.id));
   const auto bound = VS::test_support::Required(
       content::ResolveAnimationSetTextures(set, texture));
-  for (const auto& entry : set->file.entries) {
-    if (!entry.texture_row) {
-      CHECK_FALSE(bound->bindings.contains(entry.selector));
+  for (const auto& entry : set->entries) {
+    if (!entry.source_selector) {
+      FAIL_CHECK("imported entry has no source selector");
       continue;
     }
-    const auto& source = bound->bindings.at(entry.selector);
+    const std::uint16_t selector = *entry.source_selector;
+    if (!entry.source_texture_row) {
+      CHECK_FALSE(bound->bindings.contains(selector));
+      continue;
+    }
+    const auto& source = bound->bindings.at(selector);
     CHECK(source.origin_y == 0);
     CHECK(source.image->provenance.offset ==
           content::kEtmHeaderBytes +
-              std::size_t{*entry.texture_row} * content::kEtmLineBytes);
+              std::size_t{*entry.source_texture_row} * content::kEtmLineBytes);
   }
 }
 

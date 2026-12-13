@@ -1705,11 +1705,12 @@ TEST_CASE("Later native actors must match the published shared hierarchy",
   auto model = LiveBodyQueueWorld::Model();
   model->shp.bones.resize(3);
   auto set = std::make_shared<VS::Content::AnimationSetDocument>();
-  set->file.entries = {{.selector = 9,
-                        .texture_row = std::nullopt,
-                        .animation = {.bones = 3, .bank = {}}}};
-  set->actor_models[9] = {{.model_id = "model.nine", .legacy_model_id = 9}};
-  set->skeletons[9] = VS::Content::AnimationSkeletonOf(model->shp.bones);
+  set->entries = {
+      {.source_selector = 9,
+       .source_texture_row = std::nullopt,
+       .actor_models = {{.model_id = "model.nine", .legacy_model_id = 9}},
+       .skeleton = VS::Content::AnimationSkeletonOf(model->shp.bones),
+       .animation = {.bones = 3, .bank = {}}}};
   REQUIRE(VS::Content::QueueLiveActorAsset(
               {.kind = static_cast<std::uint8_t>(
                    VS::Content::ActorAssetKind::kSequenceLoad),
@@ -1733,7 +1734,7 @@ TEST_CASE("Later native actors must match the published shared hierarchy",
     REQUIRE(animation != nullptr);
     if (animation != nullptr) {
       CHECK(animation->shared_banks[0].get() ==
-            &set->file.entries[0].animation.bank);
+            &set->entries[0].animation.bank);
     }
   } else {
     CHECK(VS::Actors::actorRecords[world.kFirstSlot] == nullptr);
@@ -2262,6 +2263,7 @@ TEST_CASE("Character inspection exposes retained unresolved bank associations",
       VS::Game::InspectLiveCharacter(world.actors[0].instance.slot));
   REQUIRE(snapshot.shared_banks.size() == 1);
   CHECK(snapshot.shared_banks.front().source.empty());
+  CHECK_FALSE(snapshot.shared_banks.front().entry);
   CHECK_FALSE(snapshot.shared_banks.front().source_selector);
   CHECK(snapshot.shared_banks.front().playing);
 }
@@ -2481,14 +2483,17 @@ TEST_CASE(
       .texture_overlays[VS::Actors::kFallbackSheetOverlays[1] - 1] = {
       .x = 4, .y = 0, .width = 4, .height = 1};
   auto set = std::make_shared<VS::Content::AnimationSetDocument>();
-  set->file.entries = {
-      {.selector = 9,
-       .texture_row = std::nullopt,
+  set->entries = {
+      {.source_selector = 9,
+       .source_texture_row = std::nullopt,
+       .actor_models = {{.model_id = model->id,
+                         .legacy_model_id = 9,
+                         .texture_region =
+                             VS::Content::AnimationSetTextureBinding{
+                                 .model_id = model->id, .origin_y = 1}}},
+       .skeleton = VS::Content::AnimationSkeletonOf(model->shp.bones),
        .animation = {.bones = world.actors[0].instance.bone_count,
                      .bank = {}}}};
-  set->actor_models[9] = {{.model_id = model->id, .legacy_model_id = 9}};
-  set->texture_bindings[9] = {.model_id = model->id, .origin_y = 1};
-  set->skeletons[9] = VS::Content::AnimationSkeletonOf(model->shp.bones);
   auto texture = std::make_shared<VS::Content::ActorTextureDefinition>();
   texture->regions = {
       {.model = model, .texture = model, .image = world.source->image}};

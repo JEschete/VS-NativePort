@@ -96,10 +96,13 @@ void InspectSharedBanks(
         .peers = InspectBankPeers(animation.shared_banks[slot], texture,
                                   result.actor_slot)};
     if (definition) {
-      for (const auto& entry : definition->file.entries) {
-        if (&entry.animation.bank == animation.shared_banks[slot].get()) {
+      const auto& entries = definition->entries;
+      for (std::size_t entry = 0; entry < entries.size(); ++entry) {
+        if (&entries[entry].animation.bank ==
+            animation.shared_banks[slot].get()) {
           bank.source = definition->source;
-          bank.source_selector = entry.selector;
+          bank.entry = entry;
+          bank.source_selector = entries[entry].source_selector;
           break;
         }
       }

@@ -298,6 +298,14 @@ class AnimationSetSchemaTests(SchemaChecks, unittest.TestCase):
             document["entries"].append(entry)
         self.assertEqual(self.errors(document), [])
 
+    def test_natively_authored_entries_need_no_source_selector(self) -> None:
+        document = copy.deepcopy(self.sample)
+        document["entries"][1]["source_selector"] = None
+        document["entries"][1]["source_texture_row"] = None
+        self.assertEqual(self.errors(document), [])
+        del document["entries"][1]["source_selector"]
+        self.assertNotEqual(self.errors(document), [])
+
     def test_native_texture_regions_do_not_require_legacy_row_placement(self) -> None:
         document = copy.deepcopy(self.sample)
         document["entries"][1]["source_texture_row"] = None

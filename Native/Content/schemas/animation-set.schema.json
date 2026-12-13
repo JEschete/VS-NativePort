@@ -81,10 +81,8 @@
           "description": "Optional informational name, not an identity or gameplay field."
         },
         "source_selector": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 65534,
-          "description": "The imported selector (a model number or model kind), unique within the set and kept for offline ESQ reconstruction; not a runtime identity."
+          "description": "The imported selector (a model number or model kind), unique within the set and kept only for offline ESQ reconstruction; null for an entry authored natively, which no ESQ file holds. Never a runtime identity.",
+          "oneOf": [{ "type": "null" }, { "type": "integer", "minimum": 0, "maximum": 65534 }]
         },
         "actor_models": {
           "type": "array",
@@ -93,7 +91,7 @@
           "items": { "$ref": "#/$defs/actor_model" }
         },
         "source_texture_row": {
-          "description": "Imported row retained for offline reconstruction and temporary compatibility placement, not the native region identity; null for none (255 in the file).",
+          "description": "Imported row retained for offline reconstruction only, not the native region identity (actor_models[].texture_region is); null for none (255 in the file).",
           "oneOf": [{ "type": "null" }, { "type": "integer", "minimum": 0, "maximum": 254 }]
         },
         "bones": {

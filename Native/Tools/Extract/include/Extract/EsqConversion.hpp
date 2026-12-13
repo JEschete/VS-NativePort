@@ -51,16 +51,15 @@ SharedSetFiles(const SourceFile& program,
 [[nodiscard]] std::expected<SeqEventTable, std::string> ProgramEventTable(
     const SourceFile& program);
 
-// NOLINTNEXTLINE(bugprone-exception-escape): std::map's noexcept move.
 struct EsqConversion {
   SourceFile set;
   std::string id;  // animation-set.entrance-to-darkness
   SeqEventTable events;
   // BATTLE.PRG and the models the set binds, sorted by source.
   std::vector<Content::SourceDependency> dependencies;
-  std::map<std::uint16_t, Content::AnimationSkeleton> skeletons{};
-  std::map<std::uint16_t, std::vector<Content::AnimationSetActorModel>>
-      actor_models{};
+  // Each entry's joint hierarchy and the actor models it binds, by entry.
+  std::vector<Content::AnimationSkeleton> skeletons{};
+  std::vector<std::vector<Content::AnimationSetActorModel>> actor_models{};
 };
 
 // Moves version 5 and 6 sets to explicit actor models (and version 5 sets to

@@ -213,18 +213,16 @@ std::shared_ptr<const VS::Content::AnimationSetDocument> LiveNativeSharedSet(
     std::size_t entries = 20) {
   auto definition = std::make_shared<VS::Content::AnimationSetDocument>();
   for (std::size_t index = 0; index < entries; ++index) {
-    definition->file.entries.push_back(
-        {.selector = static_cast<std::uint16_t>(0x100 + index),
-         .texture_row = std::nullopt,
+    const auto model = index + 1 == entries
+                           ? std::uint16_t{0}
+                           : static_cast<std::uint16_t>(0x100 + index);
+    definition->entries.push_back(
+        {.source_selector = model,
+         .source_texture_row = std::nullopt,
+         .actor_models = {{.model_id = std::format("model.test.{:x}", model),
+                           .legacy_model_id = model}},
+         .skeleton = VS::Content::AnimationSkeleton{std::nullopt},
          .animation = {.bones = 1, .bank = LiveNativeBank()}});
-  }
-  definition->file.entries.back().selector = 0;
-  for (const auto& entry : definition->file.entries) {
-    definition->skeletons.emplace(entry.selector,
-                                  VS::Content::AnimationSkeleton{std::nullopt});
-    definition->actor_models[entry.selector] = {
-        {.model_id = std::format("model.test.{:x}", entry.selector),
-         .legacy_model_id = entry.selector}};
   }
   return definition;
 }
@@ -255,11 +253,13 @@ TEST_CASE("Native shared sets stage and play entries beyond the ESQ table",
   REQUIRE(VS::Actors::PlayLiveActorAnimation(LiveNativeWorld::kSlot, 220, 0,
                                              0) == 0);
   CHECK(world.State().pose.bank.get() ==
-        &definition->file.entries.at(19).animation.bank);
+        &definition->entries.at(19).animation.bank);
   VS::Actors::AdvanceLiveSkeletalAnimation(world.actor, 0);
   VS::Actors::AdvanceLiveSkeletalAnimation(world.actor, 0);
   CHECK(world.actor.pose.bone_keys[kRootPoseKey].vx == 4);
-  CHECK_FALSE(VS::Content::EncodeEsqFile(definition->file, {}).has_value());
+  const auto source = VS::Content::AnimationSetSourceFileOf(*definition);
+  REQUIRE(source.has_value());
+  if (source) CHECK_FALSE(VS::Content::EncodeEsqFile(*source, {}).has_value());
 }
 
 TEST_CASE("Shared native actors own independent playback cursors",
@@ -350,7 +350,7 @@ void DisplaceSharedActor(LiveNativeWorld& world) {
   VS::Actors::sharedSequenceBankIndex = 0;
   auto definition = std::make_shared<VS::Content::AnimationSetDocument>(
       *LiveNativeSharedSet(1));
-  definition->file.entries[0].animation.bank.motion[3] =
+  definition->entries[0].animation.bank.motion[3] =
       VS::Content::SeqEvents{{{0, 36, {2, 0}}, {6, 36, {2, 0}}, {8, 0, {}}}};
   QueueNativeSharedSet(std::move(definition));
   VS::Content::UpdateLiveActorAssetQueue();

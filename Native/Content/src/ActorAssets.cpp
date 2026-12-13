@@ -3126,29 +3126,41 @@ int ParseWorkSequence(ActorAssetHost& host, const ActorAssetRequest& request,
   return kAssetDone;
 }
 
+// Whether any model the set lists draws a texture region.
+bool HasTextureRegions(const AnimationSetDocument& definition) {
+  return std::ranges::any_of(
+      definition.entries, [](const AnimationSetEntry& entry) {
+        return std::ranges::any_of(entry.actor_models,
+                                   [](const AnimationSetActorModel& model) {
+                                     return model.texture_region.has_value();
+                                   });
+      });
+}
+
 // A native set binds the entry that lists the actor's model; no kind table
 // or entry order takes part.
 bool BindNativeSharedSequence(const AnimationSetDocument& definition,
                               const SharedSequenceBank& bank,
                               std::size_t bank_index, ActorAssetRecord& actor) {
   std::shared_ptr<const SeqBank> animation;
-  if (const EsqEntry* entry = FindAnimationSetEntry(definition, actor.model_id);
+  if (const AnimationSetEntry* entry =
+          FindAnimationSetEntry(definition, actor.model_id);
       entry != nullptr) {
+    const auto index =
+        static_cast<std::size_t>(entry - definition.entries.data());
     if (entry->animation.bones != actor.bone_count) {
       Core::LogError(
           "content",
           "shared set {} entry {} has {} bones, actor model {} requires {}",
-          definition.source, entry->selector, entry->animation.bones,
-          actor.model_id, actor.bone_count);
+          definition.source, index, entry->animation.bones, actor.model_id,
+          actor.bone_count);
       return false;
     }
-    const auto skeleton = definition.skeletons.find(entry->selector);
-    if (!actor.native_model || skeleton == definition.skeletons.end() ||
-        skeleton->second !=
-            AnimationSkeletonOf(actor.native_model->shp.bones)) {
+    if (!actor.native_model ||
+        entry->skeleton != AnimationSkeletonOf(actor.native_model->shp.bones)) {
       Core::LogError("content",
                      "shared set {} entry {} actor model {} skeleton mismatch",
-                     definition.source, entry->selector, actor.model_id);
+                     definition.source, index, actor.model_id);
       return false;
     }
     animation = std::shared_ptr<const SeqBank>(bank.native_definition,
@@ -3224,7 +3236,7 @@ int UpdateNativeAnimationSetLoad(ActorAssetHost& host,
     return RefuseActor(host, "native shared texture binding", request.model_id);
   }
   if (request.sub_kind == kEffectBankSequence &&
-      !request.native_animation_set->texture_bindings.empty() &&
+      HasTextureRegions(*request.native_animation_set) &&
       !request.native_shared_textures) {
     return RefuseActor(host, "native shared texture source missing",
                        request.model_id);

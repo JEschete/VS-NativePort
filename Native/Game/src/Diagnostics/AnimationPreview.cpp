@@ -209,8 +209,9 @@ std::expected<BoundBank, std::string> SharedBank(
   if (!set) return std::unexpected(set.error());
   const std::shared_ptr<const Content::AnimationSetDocument>& document = *set;
   std::optional<std::uint16_t> legacy;
-  for (const auto& [selector, models] : document->actor_models) {
-    for (const Content::AnimationSetActorModel& actor_model : models) {
+  for (const Content::AnimationSetEntry& entry : document->entries) {
+    for (const Content::AnimationSetActorModel& actor_model :
+         entry.actor_models) {
       if (actor_model.model_id == model->id) {
         legacy = actor_model.legacy_model_id;
       }
@@ -232,8 +233,8 @@ std::expected<BoundBank, std::string> SharedBank(
   }
   BoundBank bound{.bank = actor.native_shared_sequences[0],
                   .entry = std::nullopt};
-  for (std::size_t entry = 0; entry < document->file.entries.size(); ++entry) {
-    if (&document->file.entries[entry].animation.bank == bound.bank.get()) {
+  for (std::size_t entry = 0; entry < document->entries.size(); ++entry) {
+    if (&document->entries[entry].animation.bank == bound.bank.get()) {
       bound.entry = entry;
     }
   }

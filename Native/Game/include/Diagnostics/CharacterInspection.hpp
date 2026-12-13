@@ -27,6 +27,9 @@ struct CharacterBankPeer {
 struct CharacterBankInspection {
   std::size_t slot = 0;
   std::string source{};
+  // The set entry the bank is, and that entry's imported selector (none for
+  // an entry authored natively).
+  std::optional<std::size_t> entry{};
   std::optional<std::uint16_t> source_selector{};
   bool playing = false;
   std::vector<CharacterBankPeer> peers{};

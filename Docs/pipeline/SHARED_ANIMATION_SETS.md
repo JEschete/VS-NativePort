@@ -37,8 +37,9 @@ interrupted after moving files resumes, and the manifest publishes last. Later
 runs rename request rows that still name an alias.
 
 A set contains ordered entries: `source_selector` (the original model number or
-model kind, kept as provenance), `source_texture_row` (original placement or
-`null`), `actor_models`, a bone count, `skeleton.parent_joints` and a bank in
+model kind, kept only to rebuild the ESQ offline; `null` for an entry authored
+natively), `source_texture_row` (original placement or `null`), `actor_models`,
+a bone count, `skeleton.parent_joints` and a bank in
 the `vs.actor-animation` form. Each `actor_models` item names a registered
 native model (`model.obj.<xx>`), its original `legacy_model_id` and a
 `texture_region` (`null` or `{"model": "<native model ID>", "origin_y": <pixel
@@ -66,8 +67,10 @@ extents. Conversion rejects:
 - Duplicate selectors, an unlisted set or a table entry with no listed set.
 
 Definitions also reject an entry without actor models, a model ID or legacy
-model number that two entries bind, a non-ID model reference and texture
-regions for an unlisted model.
+model number that two entries bind, a non-ID model reference, an empty region
+model and a repeated source selector. A texture region belongs to the actor
+model that draws it. Offline reconstruction (`AnimationSetSourceFileOf`)
+refuses an entry without a source selector, which no ESQ file can hold.
 
 Each output depends on `BATTLE.PRG` and every bound model; changing a dependency
 invalidates conversion. Banks preserve their word-alignment padding.
@@ -237,7 +240,9 @@ use the shared native playback state. The [seeded cold read](ANIMATION_SETS_COLD
 read ten binding and motion records and checked an edit of each through
 production binding and playback. [glTF animation previews](ANIMATION_PREVIEWS.md)
 show a model playing a set's bound entry in standard tools and check edited re-exports.
-Clip identities stay source positions. The remaining semantic identities and
-compatibility retirement remain open in #206.
-Conversion, typed loading or a passing preservation test does not establish those
-gates or retire all identity adapters.
+Entries are keyed by their actor models; source selectors and rows are
+offline provenance, and EC-04-T-ESQ is retired. Two explicit compatibility
+mappings remain with actor identity (#48, #200): `legacy_model_id`, the model
+number live actors carry, and the request catalog's `legacy_request`, the set
+number event scripts name. Clip identities stay source positions. Authoring
+readability and closure evidence remain open in #206.

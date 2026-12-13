@@ -2,29 +2,21 @@
 
 ## Current revision and work
 
-Branch: `main`. This checkpoint adds glTF animation previews for #205/#206 on
-top of `99710cf2d` (shared-set cold read). Fixing revisions, commands and
-exact-revision CI belong on
-[#206](https://github.com/JEschete/VS-NativePort/issues/206) and the preview
-slice issue, not in this document.
+Branch: `main`. This checkpoint retires EC-04-T-ESQ for
+[#206](https://github.com/JEschete/VS-NativePort/issues/206) on top of
+`cd3c87bbf` (glTF animation previews). Fixing revisions, commands and
+exact-revision CI belong on #206, not in this document.
 
-CombatLab `--export-animation-preview` writes a self-contained `.glb` of one
-model playing every clip of one of its own SEQ banks or its bound shared set,
-sampled through the production pose tracks at 30 fps, with a scene marker
-`extras.vs` and no model payload. `--check-animation-preview` compares an edited
-re-export with the native reference and reports a stripped or altered marker.
-The Khronos validator, Blender 5.1 and three.js accept the previews; the tool
-scripts are in `tools\test\gltf_preview\`. See
-[animation previews](pipeline/ANIMATION_PREVIEWS.md). No glTF extension is
-adopted ([character models](pipeline/CHARACTER_MODELS.md#621-container-schema-and-optional-extension)).
-
-Shared sets have semantic IDs (plan D26, `esq-json` 8) named after the rooms
-that load them; native requests resolve through
-`catalogs\actors\animation-set-requests.csv`. Shared playback is native-only,
-binding selects the entry listing the actor's model, and each entry declares
-one normalized parent hierarchy. See
-[shared animation sets](pipeline/SHARED_ANIMATION_SETS.md) and its
-[cold read](pipeline/ANIMATION_SETS_COLD_READ.md).
+An animation-set definition is a list of entries, each with its actor models
+(each carrying its own texture region), skeleton and bank. `source_selector`
+and `source_texture_row` are offline provenance, null for an entry authored
+natively; production binding, texture resolution and inspection never read
+them, and only `AnimationSetSourceFileOf` uses them to rebuild the ESQ. The
+remaining explicit mappings are `legacy_model_id` (actor identity, #48/#200)
+and the request catalog's `legacy_request` (event-script set numbers). See
+[shared animation sets](pipeline/SHARED_ANIMATION_SETS.md), its
+[cold read](pipeline/ANIMATION_SETS_COLD_READ.md) and the
+[EC register](plan/EC_REGISTER_2.md).
 
 The owner requires completing #206 rather than stopping at checkpoints.
 Define and finish prerequisites, then return to #206. Assemble coherent changes
@@ -36,8 +28,7 @@ unmerged heads under `refs/archive/worktrees/20261211/`.
 ## Next step
 
 Remaining #206 gates: named authoring fields and semantic IDs (boxes on
-identities, enums/flags and field names), EC-04-T-ESQ retirement and its
-[EC register](plan/EC_REGISTER_2.md) row, then the provenance record and
+identities, enums/flags and field names), then the provenance record and
 exact-revision CI for closure. Do not invent anatomical or clip meanings.
 
 ## Open limits

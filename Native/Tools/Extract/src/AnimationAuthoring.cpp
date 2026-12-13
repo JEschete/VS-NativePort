@@ -205,20 +205,24 @@ Result<void> UpgradeSetMappings(const fs::path& root, Json& json,
   auto set = Content::AnimationSetUpgradeSourceOf(*form, where);
   if (!set) return std::unexpected(set.error());
   std::optional<Content::EsqFile> original;
-  for (std::size_t index = 0; index < set->file.entries.size(); ++index) {
-    const auto& entry = set->file.entries[index];
+  const auto& entries = set->document.entries;
+  for (std::size_t index = 0; index < entries.size(); ++index) {
+    const auto& entry = entries[index];
     const auto& bank = entry.animation.bank;
     for (std::size_t animation = 0; animation < bank.map.size(); ++animation) {
       const auto* clip =
           std::get_if<std::optional<std::uint8_t>>(&bank.map[animation]);
       if (clip == nullptr || !*clip || **clip < bank.clips.size()) continue;
       if (!original) {
-        auto imported = ImportedSet(root, *set);
+        auto imported = ImportedSet(root, set->document);
         if (!imported) return std::unexpected(imported.error());
         original = std::move(*imported);
       }
-      const auto source = std::ranges::find(original->entries, entry.selector,
-                                            &Content::EsqEntry::selector);
+      const auto source = std::ranges::find(
+          original->entries, entry.source_selector,
+          [](const Content::EsqEntry& candidate) {
+            return std::optional<std::uint16_t>(candidate.selector);
+          });
       const Content::SeqUnavailable* unavailable = nullptr;
       if (source != original->entries.end() &&
           animation < source->animation.bank.map.size()) {
@@ -563,16 +567,17 @@ Result<bool> UpgradeTextureBindings(const fs::path& root, Json& json,
   auto document = Content::AnimationSetUpgradeSourceOf(*current, where);
   if (!document) return std::unexpected(document.error());
   std::optional<Content::EsqFile> original;
-  for (std::size_t index = 0; index < document->file.entries.size(); ++index) {
-    const auto& entry = document->file.entries[index];
-    if (!entry.texture_row) continue;
+  const auto& entries = document->document.entries;
+  for (std::size_t index = 0; index < entries.size(); ++index) {
+    const auto& row = entries[index].source_texture_row;
+    if (!row) continue;
     if (!original) {
-      auto imported = ImportedSet(root, *document);
+      auto imported = ImportedSet(root, document->document);
       if (!imported) return std::unexpected(imported.error());
       original = std::move(*imported);
     }
     const auto binding = ImportedTextureBinding(
-        *original, *entry.texture_row, manifest,
+        *original, *row, manifest,
         std::format("{}.entries[{}].texture_row", where, index));
     if (!binding) return std::unexpected(binding.error());
     (*current)["entries"][index]["texture_region"] =

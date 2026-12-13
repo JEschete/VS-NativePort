@@ -98,10 +98,12 @@ void CheckFitsEsq(const content::DataStore& store,
   REQUIRE(source != nullptr);
   const auto bytes = Required(store.ReadAll(*source));
   CHECK(std::ranges::equal(
-      Required(content::EncodeEsqFile(original.file, events)),
+      Required(content::EncodeEsqFile(
+          Required(content::AnimationSetSourceFileOf(original)), events)),
       std::as_bytes(std::span(bytes))));
-  const auto encoded = Required(content::EncodeEsqFile(edited.file, events));
-  CHECK(Required(content::DecodeEsqFile(encoded, events)) == edited.file);
+  const auto file = Required(content::AnimationSetSourceFileOf(edited));
+  const auto encoded = Required(content::EncodeEsqFile(file, events));
+  CHECK(Required(content::DecodeEsqFile(encoded, events)) == file);
 }
 
 // The actor record production builds for registered model `id`: its model,
@@ -149,20 +151,18 @@ content::SharedSequenceBank Published(const content::DataStore& store,
 std::shared_ptr<const content::SeqBank> CheckBinds(
     const content::DataStore& store, const std::string& id, const SetPtr& set,
     std::size_t entry) {
-  REQUIRE(entry < set->file.entries.size());
-  const content::EsqEntry& bound = set->file.entries[entry];
-  const auto models = set->actor_models.find(bound.selector);
-  REQUIRE(models != set->actor_models.end());
-  REQUIRE(!models->second.empty());
+  REQUIRE(entry < set->entries.size());
+  const content::AnimationSetEntry& bound = set->entries[entry];
+  REQUIRE(!bound.actor_models.empty());
   const content::SharedSequenceBank bank = Published(store, id, set);
   std::shared_ptr<const content::SeqBank> first;
-  for (const content::AnimationSetActorModel& model : models->second) {
+  for (const content::AnimationSetActorModel& model : bound.actor_models) {
     CAPTURE(model.model_id);
     content::ActorAssetRecord actor = ActorFor(store, model);
     REQUIRE(content::BindSharedActorSequence(bank, 0, actor));
     CHECK(actor.native_shared_sequences[0].get() == &bound.animation.bank);
     CHECK((actor.native_shared_textures[0] != nullptr) ==
-          set->texture_bindings.contains(model.legacy_model_id));
+          model.texture_region.has_value());
     if (!first) first = actor.native_shared_sequences[0];
   }
   return first;
@@ -234,7 +234,7 @@ void CheckColdReadEdit(const content::DataStore& store,
   }
   if (record.contains("clip")) {
     const auto clip = record.at("clip").get<std::size_t>();
-    const std::size_t bones = edited->file.entries.at(entry).animation.bones;
+    const std::size_t bones = edited->entries.at(entry).animation.bones;
     CHECK(Play(before, clip, bones) != Play(after, clip, bones));
   }
 }

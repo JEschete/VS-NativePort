@@ -15,10 +15,11 @@
 
 // The animation-set form of an ESQ shared animation set (ASSET_PIPELINE.md
 // §6.2.2, #206), in schema vs.animation-set
-// (Native/Content/schemas/animation-set.schema.json). It is EsqFile.hpp's
-// model written as JSON: one object per entry, with
+// (Native/Content/schemas/animation-set.schema.json): one object per entry,
+// with
 //   source_selector     the imported selector, kept for offline
-//                       reconstruction; not a runtime identity
+//                       reconstruction, or null for an entry authored
+//                       natively; never a runtime identity
 //   actor_models        the actor models the entry animates: each model's
 //                       registration and the numeric model identity live
 //                       actors carry, with that model's texture region (a
@@ -29,10 +30,11 @@
 //                       writes it (ActorAnimation.hpp), and the joint
 //                       hierarchy it needs
 // An actor binds the entry that lists its model; a model may be listed once
-// per set, so there is no search order or model-kind table. The reader checks
-// each value's type and range and names the member at fault. Unavailable
-// source mappings are explicit provenance, not native clip references. Native
-// banks use ValidateSeqBank; offline reconstruction uses EncodeEsqFile.
+// per set, so there is no search order, selector or model-kind table. The
+// reader checks each value's type and range and names the member at fault.
+// Unavailable source mappings are explicit provenance, not native clip
+// references. Native banks use ValidateSeqBank; offline reconstruction
+// rebuilds the ESQ from the provenance (AnimationSetSourceFileOf).
 namespace VS::Content {
 
 inline constexpr std::string_view kAnimationSetSchema = "vs.animation-set";
@@ -51,12 +53,15 @@ struct AnimationSetTextureBinding {
   bool operator==(const AnimationSetTextureBinding&) const = default;
 };
 
-// An actor model an entry animates: the model's registration (model.obj.3b)
-// and the numeric model identity live actors still carry
-// (ActorAssetRecord::model_id), an explicit compatibility mapping.
+// An actor model an entry animates: the model's registration (model.obj.3b),
+// the numeric model identity live actors still carry
+// (ActorAssetRecord::model_id; an explicit compatibility mapping until actor
+// identity is native) and the texture region it draws, if any. The region's
+// model ID selects a region, not the actor's geometry/lender.
 struct AnimationSetActorModel {
   std::string model_id;
   std::uint16_t legacy_model_id = 0;
+  std::optional<AnimationSetTextureBinding> texture_region{};
 
   bool operator==(const AnimationSetActorModel&) const = default;
 };
@@ -67,22 +72,35 @@ using AnimationSkeleton = std::vector<std::optional<std::uint16_t>>;
 [[nodiscard]] AnimationSkeleton AnimationSkeletonOf(
     std::span<const ShpBone> bones);
 
+// One entry: the models it animates, the joint hierarchy they share and its
+// bank. The source selector and texture row are the imported ESQ's, kept only
+// to rebuild it offline; an entry authored natively has neither.
+struct AnimationSetEntry {
+  std::optional<std::uint16_t> source_selector{};
+  std::optional<std::uint8_t> source_texture_row{};
+  std::vector<AnimationSetActorModel> actor_models{};
+  AnimationSkeleton skeleton{};
+  SeqFile animation{};
+
+  bool operator==(const AnimationSetEntry&) const = default;
+};
+
 // One animation set and where it came from.
-// NOLINTNEXTLINE(bugprone-exception-escape): std::map's noexcept move.
 struct AnimationSetDocument {
   std::string source;  // the disc path, e.g. OBJ/E001.ESQ
   std::string source_sha256;
-  EsqFile file;
-  // By the legacy model identity of the actor model that uses it (in version
-  // 5 and 6 upgrade sources, the selector of an exact-model entry, which the
-  // game matched against that identity). The model ID selects a region, not
-  // the actor's geometry/lender.
-  std::map<std::uint16_t, AnimationSetTextureBinding> texture_bindings{};
-  // By each entry's source selector, which is unique within a set.
-  std::map<std::uint16_t, AnimationSkeleton> skeletons{};
-  std::map<std::uint16_t, std::vector<AnimationSetActorModel>> actor_models{};
+  std::vector<AnimationSetEntry> entries;
 
   bool operator==(const AnimationSetDocument&) const = default;
+};
+
+// A version 5 or 6 set read for the source-verified upgrade: its entries
+// keep their selectors and (in version 6) skeletons, but list no actor
+// models; each entry's texture region, by entry, was for the model its
+// selector names.
+struct AnimationSetUpgradeSource {
+  AnimationSetDocument document;
+  std::vector<std::optional<AnimationSetTextureBinding>> texture_regions;
 };
 
 struct ActorTextureDefinition;
@@ -115,11 +133,16 @@ ResolveAnimationSetTextures(
 // Strict version-5 or version-6 input for the source-verified authoring
 // upgrade only. Version 5 has no skeleton contracts, and neither version has
 // actor model bindings, so both prevent native publication.
-[[nodiscard]] std::expected<AnimationSetDocument, std::string>
+[[nodiscard]] std::expected<AnimationSetUpgradeSource, std::string>
 AnimationSetUpgradeSourceOf(const JsonDocument& json, std::string_view where);
 
+// The ESQ file the set's provenance rebuilds, for offline reconstruction
+// only; an entry without a source selector has no place in one.
+[[nodiscard]] std::expected<EsqFile, std::string> AnimationSetSourceFileOf(
+    const AnimationSetDocument& document);
+
 // The entry that lists actor model `legacy_model_id`, or null.
-[[nodiscard]] const EsqEntry* FindAnimationSetEntry(
+[[nodiscard]] const AnimationSetEntry* FindAnimationSetEntry(
     const AnimationSetDocument& document, std::uint16_t legacy_model_id);
 
 [[nodiscard]] std::expected<void, std::string> ValidateAnimationSetDefinition(
