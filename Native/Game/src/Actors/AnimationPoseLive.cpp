@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string_view>
 #include <type_traits>
 
 #include "Actors/ActorMotionLive.hpp"
@@ -35,6 +36,7 @@
 #include "Content/ActorAssetResources.hpp"
 #include "Content/SeqFile.hpp"
 #include "Core/Diagnostics.hpp"
+#include "Core/Log.hpp"
 #include "Core/Math/MatrixLive.hpp"
 #include "Effects/BoneTrailLive.hpp"
 #include "Effects/EffectRuntimeLive.hpp"
@@ -57,6 +59,8 @@ using Core::Math::Transform3;
 using Core::Math::Vec3;
 
 constexpr const char* kChannel = "actors.sequence";
+// Animation-event triggers, for replay timing checks.
+constexpr std::string_view kEventChannel = "actors.events";
 constexpr const char* kLookOperation = "UpdateMotionAndLookAt";
 constexpr const char* kCompanionOperation = "FinishCompanionAction";
 
@@ -252,7 +256,9 @@ class LiveEventHost final : public AnimationEventHost {
   }
 
   bool QueueImpactEffects() override {
-    return VS::Effects::LiveQueueActionImpactEffects(id_) != 0;
+    const bool queued = VS::Effects::LiveQueueActionImpactEffects(id_) != 0;
+    TraceTrigger("impact", queued ? 1 : 0);
+    return queued;
   }
   void PlayAnimation(int animation, int blend_frames) override {
     static_cast<void>(PlayLiveActorAnimation(id_, animation, 0, blend_frames));
@@ -349,6 +355,7 @@ class LiveEventHost final : public AnimationEventHost {
   }
   void SpawnSourceEffect() override { Effects::LiveSpawnSourceActorEffect(); }
   void ApplyGimmickInteraction(int command) override {
+    TraceTrigger("gimmick", command);
     static_cast<void>(
         VS::Field::ApplyLiveGimmickInteractionCommand(&actor_, command));
   }
@@ -364,6 +371,29 @@ class LiveEventHost final : public AnimationEventHost {
  private:
   // The event 58 action state of a finished companion.
   static constexpr std::uint8_t kFinishedActionState = 2;
+
+  // Records a gameplay trigger with the clip frame its event names and the
+  // pose frame it fired on, so replays can check trigger timing (#205).
+  void TraceTrigger(std::string_view trigger, int value) const {
+    if (!Core::IsLogEnabled(Core::LogLevel::Debug, kEventChannel)) return;
+    const auto* native = LiveNativePose(actor_, pose_);
+    const auto cursor = Script();
+    const Content::SeqEvent* event =
+        cursor && cursor->events &&
+                cursor->event < cursor->events->events.size()
+            ? &cursor->events->events[cursor->event]
+            : nullptr;
+    Core::LogDebug(
+        kEventChannel,
+        "{} actor={} animation={} clip={} event={} op={} "
+        "authored_frame={} frame={} value={}",
+        trigger, id_, actor_.animation_id,
+        native != nullptr ? static_cast<std::int64_t>(native->clip)
+                          : std::int64_t{-1},
+        cursor ? static_cast<std::int64_t>(cursor->event) : std::int64_t{-1},
+        event != nullptr ? int{event->op} : -1,
+        event != nullptr ? int{event->frame} : -1, pose_.frame, value);
+  }
 
   VS::Actors::ActorRecord& actor_;
   VS::Actors::AnimationPose& pose_;
