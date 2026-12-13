@@ -169,9 +169,14 @@ and resource reset retire the binding, while retained materials keep their
 image and definition owners without retaining compatibility texture leases.
 
 Initial native loading preserves slot 16's normal-palette relationship to slot 1's
-pulsed palette in either load order. It does not infer a pulsed binding for
-slot 16. Slots 12-15 inherit slot 1's normal/pulsed bindings, not their own
-body colors; absent sources stay unbound.
+pulsed palette in either load order. Slot 16's pulsed binding stays unbound by
+policy. Pulsed faces read the base palette plus 18 rows, which for slot 16
+is a row that no actor palette publishes into. In production that palette is
+never consumed, because only the menu previews bind slot 16
+(`kPreviewCompanionSlot`, `kEnemyPreviewCompanionSlot`), and only battle
+targeting starts pulses. A pulsed draw of slot 16 is refused rather than given
+an invented palette. Slots 12-15 inherit slot 1's normal/pulsed bindings, not
+their own body colors; absent sources stay unbound.
 
 Palette presentation refreshes live, exact-record texture bindings from emitted
 colors, including appearance/equipment writes, pulse updates/restarts and scene
