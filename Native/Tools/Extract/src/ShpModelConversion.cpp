@@ -13,6 +13,8 @@
 #include <iterator>
 #include <map>
 #include <optional>
+#include <ranges>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -28,6 +30,7 @@
 #include "Extract/ImageConversion.hpp"
 #include "Extract/ImageFilesWriter.hpp"
 #include "Extract/ModelAuthoring.hpp"
+#include "Extract/ModelNaming.hpp"
 #include "Platform/Paths.hpp"
 
 namespace VS::Extract {
@@ -643,10 +646,12 @@ void SortDependencies(std::vector<SourceDependency>& dependencies) {
 // The manifest entry `conversion` makes, without its files: its lender, the
 // event table's file and its banks are its dependencies.
 Result<ConversionOutput> ModelOutputOf(const ShpConversion& conversion) {
-  auto id = ShpModelIdForDiscPath(conversion.model.path);
-  if (!id) return std::unexpected(id.error());
+  if (!Content::IsContentId(conversion.id)) {
+    return std::unexpected(std::format("{}: '{}' is not a valid model id",
+                                       conversion.model.path, conversion.id));
+  }
   ConversionOutput output{
-      .id = std::move(*id),
+      .id = conversion.id,
       .source = conversion.model.path,
       .source_sha256 = HashOf(conversion.model),
       .converter = std::string(Content::kShpModelConverterName),
@@ -677,11 +682,15 @@ Result<std::vector<ConversionOutput>> CompanionsOf(
     dependencies.push_back(std::move(*events));
   }
   SortDependencies(dependencies);
+  if (conversion.sequence_ids.size() != conversion.sequences.size()) {
+    return std::unexpected(std::format(
+        "{} has {} banks but {} bank ids", conversion.model.path,
+        conversion.sequences.size(), conversion.sequence_ids.size()));
+  }
   std::vector<ConversionOutput> outputs;
-  for (const SourceFile& bank : conversion.sequences) {
-    auto id = SeqAnimationIdForDiscPath(bank.path);
-    if (!id) return std::unexpected(id.error());
-    outputs.push_back({.id = std::move(*id),
+  for (std::size_t index = 0; index < conversion.sequences.size(); ++index) {
+    const SourceFile& bank = conversion.sequences[index];
+    outputs.push_back({.id = conversion.sequence_ids[index],
                        .source = bank.path,
                        .source_sha256 = HashOf(bank),
                        .converter = std::string(kSeqAnimationConverterName),
@@ -710,12 +719,10 @@ Result<Lending> LendingOf(const ShpConversion& conversion,
       return std::unexpected(std::format(
           "{} has its own texture, so it has no lender", model.path));
     }
-    auto stem = StemOf(model.path);
-    if (!stem) return std::unexpected(stem.error());
     return Lending{.colored = std::nullopt,
                    .texture = std::nullopt,
                    .model = {},
-                   .image_stem = std::move(*stem)};
+                   .image_stem = ModelFileStem(conversion.id)};
   }
   const std::string path = ShpLenderPath(*lender);
   if (!conversion.lender || conversion.lender->path != path) {
@@ -731,16 +738,16 @@ Result<Lending> LendingOf(const ShpConversion& conversion,
         std::format("{} borrows the texture of {}, which borrows its own",
                     model.path, path));
   }
-  auto stem = StemOf(path);
-  if (!stem) return std::unexpected(stem.error());
-  auto lender_model = ShpModelIdForDiscPath(path);
-  if (!lender_model) return std::unexpected(lender_model.error());
+  if (conversion.lender_id.empty()) {
+    return std::unexpected(
+        std::format("{}'s lender {} has no model id", model.path, path));
+  }
   return Lending{
       .colored = decoded->colored,
       .texture = ShpTextureSize{.width = decoded->texture->Width(),
                                 .height = decoded->texture->Height()},
-      .model = std::move(*lender_model),
-      .image_stem = std::move(*stem)};
+      .model = conversion.lender_id,
+      .image_stem = ModelFileStem(conversion.lender_id)};
 }
 
 Result<ShpModelDocument> DocumentOf(const ShpConversion& conversion,
@@ -750,14 +757,12 @@ Result<ShpModelDocument> DocumentOf(const ShpConversion& conversion,
   if (!shp) {
     return std::unexpected(std::format("{}: {}", model.path, shp.error()));
   }
-  auto id = ShpModelIdForDiscPath(model.path);
-  if (!id) return std::unexpected(id.error());
   auto embedded = Content::DecodeShpSequence(*shp, conversion.events.lengths);
   if (!embedded) {
     return std::unexpected(std::format("{}: {}", model.path, embedded.error()));
   }
   shp->sequence.clear();
-  ShpModelDocument document{.id = std::move(*id),
+  ShpModelDocument document{.id = conversion.id,
                             .source = model.path,
                             .source_sha256 = HashOf(model),
                             .image_id = {},
@@ -767,12 +772,14 @@ Result<ShpModelDocument> DocumentOf(const ShpConversion& conversion,
                             .embedded_sequence = std::move(*embedded),
                             .sequences = {},
                             .sequence_bank_ids = conversion.sequence_bank_ids};
-  if (document.shp.texture) {
-    auto image = ImageIdForDiscPath(model.path);
-    if (!image) return std::unexpected(image.error());
-    document.image_id = std::move(*image);
+  if (document.shp.texture) document.image_id = ModelImageId(conversion.id);
+  if (conversion.sequence_ids.size() != conversion.sequences.size()) {
+    return std::unexpected(std::format("{} has {} banks but {} bank ids",
+                                       model.path, conversion.sequences.size(),
+                                       conversion.sequence_ids.size()));
   }
-  for (const SourceFile& bank : conversion.sequences) {
+  for (std::size_t index = 0; index < conversion.sequences.size(); ++index) {
+    const SourceFile& bank = conversion.sequences[index];
     auto file = Content::DecodeSeqFile(bank.bytes, conversion.events.lengths);
     if (!file) {
       return std::unexpected(std::format("{}: {}", bank.path, file.error()));
@@ -782,9 +789,7 @@ Result<ShpModelDocument> DocumentOf(const ShpConversion& conversion,
           std::format("{} animates {} bones; its model {} has {}", bank.path,
                       file->bones, model.path, document.shp.bones.size()));
     }
-    auto bank_id = SeqAnimationIdForDiscPath(bank.path);
-    if (!bank_id) return std::unexpected(bank_id.error());
-    document.sequences.push_back({.id = std::move(*bank_id),
+    document.sequences.push_back({.id = conversion.sequence_ids[index],
                                   .animation = {.source = bank.path,
                                                 .source_sha256 = HashOf(bank),
                                                 .file = std::move(*file)}});
@@ -860,9 +865,10 @@ class BankOwners {
   explicit BankOwners(const ModelSources& sources) : sources_(sources) {}
 
   // `owner`'s field `field` names `sectors` sectors at `lba`: that bank, or
-  // nothing when it names no sectors.
+  // nothing when it names no sectors. The first claim gives the bank `role`.
   Check Claim(std::string_view owner, std::uint32_t lba, std::uint32_t sectors,
-              std::string_view field, std::string* bank_path = nullptr) {
+              std::string_view field, std::string role,
+              std::string* bank_path = nullptr) {
     if (sectors == 0) return {};
     const auto found = sources_.bank_sectors.find(lba);
     if (found == sources_.bank_sectors.end() ||
@@ -879,7 +885,35 @@ class BankOwners {
       return std::unexpected(std::format("{} is loaded by both {} and {}", bank,
                                          claimed->second, owner));
     }
+    if (added) claims_.push_back({.bank = bank, .role = std::move(role)});
     return {};
+  }
+
+  // Each bank's id (SequenceBankId) by path, after its owner's id in
+  // `characters` and its role; a role repeated within one owner takes -2, -3
+  // in claim order. Call after ByModel, which checks every bank's owner.
+  Result<std::map<std::string, std::string, std::less<>>> BankIds(
+      const PathIdentities& characters) const {
+    std::map<std::string, std::string, std::less<>> ids;
+    std::set<std::string, std::less<>> taken;
+    for (const Claimed& claim : claims_) {
+      if (!sources_.banks.contains(claim.bank)) continue;
+      auto owner = IdentityOf(characters, owner_of_.at(claim.bank));
+      if (!owner) return std::unexpected(owner.error());
+      const std::string base = SequenceBankId((*owner)->id, claim.role);
+      std::string id = base;
+      for (std::size_t suffix = 2; taken.contains(id); ++suffix) {
+        id = std::format("{}-{}", base, suffix);
+      }
+      if (!Content::IsContentId(id)) {
+        return std::unexpected(
+            std::format("{} gives the animation id '{}', which is not valid",
+                        claim.bank, id));
+      }
+      taken.insert(id);
+      ids.emplace(claim.bank, std::move(id));
+    }
+    return ids;
   }
 
   // The banks each model owns, sorted by path; every bank needs an owner
@@ -903,13 +937,20 @@ class BankOwners {
   }
 
  private:
+  struct Claimed {
+    std::string bank;
+    std::string role;
+  };
   const ModelSources& sources_;
   std::map<std::string, std::string, std::less<>> owner_of_;
+  std::vector<Claimed> claims_;  // in claim order
 };
 
-// The banks the model's battle and special sequence fields name.
+// The banks the model's battle and special sequence fields name, by path in
+// `bank_paths`. A battle slot's bank takes its weapon category as its role, a
+// special slot's special-<n>.
 Check ClaimModelBanks(BankOwners& owners, const SourceFile& model,
-                      ShpSequenceBankReferences& bank_ids) {
+                      ShpSequenceBankReferences& bank_paths) {
   constexpr std::size_t kBlockEnd =
       Content::kShpCountsBytes + Content::kShpLayoutBlockBytes;
   if (model.bytes.size() < kBlockEnd) {
@@ -920,32 +961,37 @@ Check ClaimModelBanks(BankOwners& owners, const SourceFile& model,
       std::span(model.bytes)
           .subspan(Content::kShpCountsBytes, Content::kShpLayoutBlockBytes));
   if (!layout) return std::unexpected(model.path + ": " + layout.error());
-  const auto claim = [&](auto& ids, const auto& lbas, const auto& sizes,
-                         std::string_view lbas_name) -> Check {
+  const auto claim = [&](auto& paths, const auto& lbas, const auto& sizes,
+                         std::string_view lbas_name,
+                         const auto& role_of) -> Check {
     for (std::size_t index = 0; index < lbas.size(); ++index) {
       std::string bank;
-      if (auto claimed =
-              owners.Claim(model.path, lbas.at(index),
-                           std::uint32_t{sizes.at(index)} >> kSectorShift,
-                           std::format("{}[{}]", lbas_name, index), &bank);
+      if (auto claimed = owners.Claim(
+              model.path, lbas.at(index),
+              std::uint32_t{sizes.at(index)} >> kSectorShift,
+              std::format("{}[{}]", lbas_name, index), role_of(index), &bank);
           !claimed) {
         return claimed;
       }
-      if (bank.empty()) continue;
-      auto id = SeqAnimationIdForDiscPath(bank);
-      if (!id) return std::unexpected(id.error());
-      ids.at(index) = std::move(*id);
+      if (!bank.empty()) paths.at(index) = std::move(bank);
     }
     return {};
   };
   if (auto claimed =
-          claim(bank_ids.battle, layout->battle_sequence_lbas,
-                layout->battle_sequence_sizes, "battle_sequence_lbas");
+          claim(bank_paths.battle, layout->battle_sequence_lbas,
+                layout->battle_sequence_sizes, "battle_sequence_lbas",
+                [](std::size_t index) {
+                  return std::string(Content::kShpBattleSlotKeys.at(index));
+                });
       !claimed) {
     return claimed;
   }
-  return claim(bank_ids.special, layout->special_sequence_lbas,
-               layout->special_sequence_sizes, "special_sequence_lbas");
+  return claim(bank_paths.special, layout->special_sequence_lbas,
+               layout->special_sequence_sizes, "special_sequence_lbas",
+               [](std::size_t index) {
+                 return std::format("special-{}",
+                                    Content::kShpSpecialSlotKeys.at(index));
+               });
 }
 
 std::uint32_t ProgramByte(const SourceFile& program, std::size_t at) {
@@ -956,12 +1002,15 @@ std::uint32_t ProgramHalfword(const SourceFile& program, std::size_t at) {
   return ProgramByte(program, at) | (ProgramByte(program, at + 1) << kByteBits);
 }
 
-// The banks BATTLE.PRG's material tables name.
+// The banks BATTLE.PRG's material tables name. The game indexes them by the
+// weapon category (QueueActorMaterialSequence), which names their roles: the
+// player's <category>-material and model 2's <category>-special-<n>.
 Check ClaimMaterialBanks(BankOwners& owners, const SourceFile& program) {
   const std::string player = ShpLenderPath(kMaterialBankModel);
   const std::string model = ShpLenderPath(kMaterialModelBankModel);
   for (std::size_t material = kFirstMaterial; material <= kLastMaterial;
        ++material) {
+    const std::string_view category = Content::kShpBattleSlotKeys.at(material);
     if (auto claimed = owners.Claim(
             player,
             kMaterialBankFirstSector +
@@ -969,7 +1018,8 @@ Check ClaimMaterialBanks(BankOwners& owners, const SourceFile& program) {
                                 kMaterialBankOffsetsAt +
                                     (material * sizeof(std::uint16_t))),
             ProgramByte(program, kMaterialBankSectorsAt + material),
-            std::format("material bank {}", material));
+            std::format("material bank {}", material),
+            std::format("{}-material", category));
         !claimed) {
       return claimed;
     }
@@ -981,7 +1031,9 @@ Check ClaimMaterialBanks(BankOwners& owners, const SourceFile& program) {
                   ProgramHalfword(program, kMaterialModelBankOffsetsAt +
                                                (row * sizeof(std::uint16_t))),
               ProgramByte(program, kMaterialModelBankSectorsAt + row),
-              std::format("material {} model bank {}", material, column));
+              std::format("material {} model bank {}", material, column),
+              std::format("{}-special-{}", category,
+                          Content::kShpSpecialSlotKeys.at(column)));
           !claimed) {
         return claimed;
       }
@@ -990,16 +1042,18 @@ Check ClaimMaterialBanks(BankOwners& owners, const SourceFile& program) {
   return {};
 }
 
-// The event stride table, and the banks each model owns.
+// The event stride table, the banks each model owns, and each bank's id.
 // NOLINTNEXTLINE(bugprone-exception-escape): std::map's noexcept move.
 struct BankPlan {
   SeqEventTable events;
   std::map<std::string, std::vector<std::string>, std::less<>> banks;
   std::map<std::string, ShpSequenceBankReferences, std::less<>>
       sequence_bank_ids;
+  std::map<std::string, std::string, std::less<>> bank_ids;  // by path
 };
 
-Result<BankPlan> PlanBanks(const ModelSources& sources) {
+Result<BankPlan> PlanBanks(const ModelSources& sources,
+                           const PathIdentities& characters) {
   BankPlan plan;
   BankOwners owners(sources);
   if (sources.program) {
@@ -1025,29 +1079,59 @@ Result<BankPlan> PlanBanks(const ModelSources& sources) {
     }
   }
   for (const auto& [path, model] : sources.models) {
-    ShpSequenceBankReferences bank_ids;
-    if (auto claimed = ClaimModelBanks(owners, model, bank_ids); !claimed) {
+    ShpSequenceBankReferences bank_paths;
+    if (auto claimed = ClaimModelBanks(owners, model, bank_paths); !claimed) {
       return std::unexpected(claimed.error());
     }
-    plan.sequence_bank_ids.emplace(path, std::move(bank_ids));
+    plan.sequence_bank_ids.emplace(path, std::move(bank_paths));
   }
   auto banks = owners.ByModel();
   if (!banks) return std::unexpected(banks.error());
   plan.banks = std::move(*banks);
+  auto bank_ids = owners.BankIds(characters);
+  if (!bank_ids) return std::unexpected(bank_ids.error());
+  plan.bank_ids = std::move(*bank_ids);
+  // The slots named the banks by path until every bank had its id.
+  for (auto& entry : plan.sequence_bank_ids) {
+    ShpSequenceBankReferences& references = entry.second;
+    const auto name = [&](auto& slots) -> Check {
+      for (std::optional<std::string>& slot : slots) {
+        if (!slot) continue;
+        const auto id = plan.bank_ids.find(*slot);
+        if (id == plan.bank_ids.end()) {
+          return std::unexpected(std::format("{} has no id", *slot));
+        }
+        slot = id->second;
+      }
+      return {};
+    };
+    if (auto named = name(references.battle); !named) {
+      return std::unexpected(named.error());
+    }
+    if (auto named = name(references.special); !named) {
+      return std::unexpected(named.error());
+    }
+  }
   return plan;
 }
 
 Result<ShpConversion> PlanConversion(const SourceFile& model,
                                      const ModelSources& sources,
-                                     const BankPlan& plan) {
+                                     const BankPlan& plan,
+                                     const PathIdentities& characters) {
   auto peeked = Content::PeekShpTexture(model.bytes);
   if (!peeked) {
     return std::unexpected(std::format("{}: {}", model.path, peeked.error()));
   }
+  auto identity = IdentityOf(characters, model.path);
+  if (!identity) return std::unexpected(identity.error());
   ShpConversion conversion{
       .model = model,
+      .id = (*identity)->id,
       .lender = std::nullopt,
+      .lender_id = {},
       .sequences = {},
+      .sequence_ids = {},
       .events = plan.events,
       .sequence_bank_ids = plan.sequence_bank_ids.at(model.path)};
   if (peeked->lender) {
@@ -1058,12 +1142,16 @@ Result<ShpConversion> PlanConversion(const SourceFile& model,
           "{} borrows the texture of {}, which files.tsv does not list",
           model.path, path));
     }
+    auto lender_identity = IdentityOf(characters, path);
+    if (!lender_identity) return std::unexpected(lender_identity.error());
     conversion.lender = lender->second;
+    conversion.lender_id = (*lender_identity)->id;
   }
   if (const auto owned = plan.banks.find(model.path);
       owned != plan.banks.end()) {
     for (const std::string& bank : owned->second) {
       conversion.sequences.push_back(sources.banks.find(bank)->second);
+      conversion.sequence_ids.push_back(plan.bank_ids.at(bank));
     }
   }
   return conversion;
@@ -1079,6 +1167,25 @@ Check WriteModels(const fs::path& directory,
   }
   if (files.empty()) return {};
   return WriteOutputFiles(directory, files);
+}
+
+// The previous outputs `job` keeps, its model first and then its companions,
+// or none when a batch rebuilds or the model or a companion changed.
+std::optional<std::vector<const ConversionOutput*>> KeptOutputs(
+    const ConversionManifest& previous, const fs::path& root,
+    const ModelJob& job, bool reuse_models, bool reuse_companions) {
+  if (!reuse_models) return std::nullopt;
+  const ConversionOutput* model = MatchingOutput(previous, root, job.expected);
+  if (model == nullptr) return std::nullopt;
+  std::vector<const ConversionOutput*> kept{model};
+  if (job.companions.empty()) return kept;
+  if (!reuse_companions) return std::nullopt;
+  for (const ConversionOutput& companion : job.companions) {
+    const ConversionOutput* match = MatchingOutput(previous, root, companion);
+    if (match == nullptr) return std::nullopt;
+    kept.push_back(match);
+  }
+  return kept;
 }
 
 }  // namespace
@@ -1249,14 +1356,13 @@ std::expected<ConvertedModel, std::string> ConvertShpModel(
   if (!lending) return std::unexpected(lending.error());
   auto document = DocumentOf(conversion, *lending);
   if (!document) return std::unexpected(document.error());
-  auto stem = StemOf(model.path);
-  if (!stem) return std::unexpected(stem.error());
+  const std::string stem = ModelFileStem(conversion.id);
   auto files = EncodeShpModelFiles(
-      *document, *stem,
+      *document, stem,
       lending->image_stem + std::string(Content::kImagePngSuffix),
       conversion.events.lengths);
   if (!files) return std::unexpected(files.error());
-  if (auto verified = VerifyModel(*document, *stem, *files, conversion);
+  if (auto verified = VerifyModel(*document, stem, *files, conversion);
       !verified) {
     return std::unexpected(verified.error());
   }
@@ -1327,28 +1433,27 @@ std::expected<ModelConversionReport, std::string> RunModelConverter(
       }
     }
   };
+  const auto add_companion = [&batches](const ModelJob& job,
+                                        const ConversionOutput& companion) {
+    batches.back().outputs.push_back(companion);
+    const auto aliases = job.companion_aliases.find(companion.id);
+    if (aliases == job.companion_aliases.end()) return;
+    for (const std::string& alias : aliases->second) {
+      if (alias != companion.id) {
+        batches.back().outputs.push_back(AliasOutputOf(companion, alias));
+      }
+    }
+  };
   for (const ModelJob& job : jobs) {
     if (!job.companions.empty() && !spec.companion) {
       return unrecorded(job.expected.id);
     }
-    const ConversionOutput* kept =
-        models.reuse ? MatchingOutput(previous, root, job.expected) : nullptr;
-    std::vector<const ConversionOutput*> kept_companions;
-    if (kept != nullptr && !job.companions.empty()) {
-      if (!batches.back().reuse) kept = nullptr;
-      for (const ConversionOutput& companion : job.companions) {
-        if (kept == nullptr) break;
-        const ConversionOutput* match =
-            MatchingOutput(previous, root, companion);
-        if (match == nullptr) kept = nullptr;
-        kept_companions.push_back(match);
-      }
-    }
-    if (kept != nullptr) {
-      models.outputs.push_back(*kept);
-      add_aliases(job, *kept);
-      for (const ConversionOutput* companion : kept_companions) {
-        batches.back().outputs.push_back(*companion);
+    if (const auto kept = KeptOutputs(previous, root, job, models.reuse,
+                                      batches.back().reuse)) {
+      models.outputs.push_back(*kept->front());
+      add_aliases(job, *kept->front());
+      for (const ConversionOutput* companion : *kept | std::views::drop(1)) {
+        add_companion(job, *companion);
       }
       ++report.unchanged;
       continue;
@@ -1360,8 +1465,9 @@ std::expected<ModelConversionReport, std::string> RunModelConverter(
     }
     models.outputs.push_back(model->output);
     add_aliases(job, model->output);
-    std::ranges::copy(model->companions,
-                      std::back_inserter(batches.back().outputs));
+    for (const ConversionOutput& companion : model->companions) {
+      add_companion(job, companion);
+    }
     converted.push_back(std::move(*model));
   }
   const fs::path directory = root / Platform::Utf8Path(spec.directory);
@@ -1373,6 +1479,16 @@ std::expected<ModelConversionReport, std::string> RunModelConverter(
   report.converted = converted.size();
   report.removed = *removed;
   return report;
+}
+
+std::expected<SequenceBankIds, std::string> ReadSequenceBankIds(
+    const fs::path& root, const std::vector<DataStore::Entry>& entries,
+    const PathIdentities& characters) {
+  auto sources = ReadModelSources(root, entries);
+  if (!sources) return std::unexpected(sources.error());
+  auto plan = PlanBanks(*sources, characters);
+  if (!plan) return std::unexpected(plan.error());
+  return std::move(plan->bank_ids);
 }
 
 std::expected<ModelConversionReport, std::string> ConvertDiscModels(
@@ -1391,19 +1507,33 @@ std::expected<ModelConversionReport, std::string> ConvertDiscModels(
   if (!start) return std::unexpected(start.error());
   auto sources = ReadModelSources(root, start->entries);
   if (!sources) return std::unexpected(sources.error());
-  auto plan = PlanBanks(*sources);
+  auto identities = ReadModelIdentities(root, start->entries);
+  if (!identities) return std::unexpected(identities.error());
+  auto plan = PlanBanks(*sources, identities->characters);
   if (!plan) return std::unexpected(plan.error());
   std::vector<ModelJob> jobs;
   for (const auto& [path, source] : sources->models) {
-    auto conversion = PlanConversion(source, *sources, *plan);
+    auto conversion =
+        PlanConversion(source, *sources, *plan, identities->characters);
     if (!conversion) return std::unexpected(conversion.error());
     auto expected = ModelOutputOf(*conversion);
     if (!expected) return std::unexpected(expected.error());
     auto companions = CompanionsOf(*conversion);
     if (!companions) return std::unexpected(companions.error());
+    // The ids the disc files suggest stay compatibility aliases.
+    auto legacy = ShpModelIdForDiscPath(path);
+    if (!legacy) return std::unexpected(legacy.error());
+    std::map<std::string, std::vector<std::string>, std::less<>>
+        companion_aliases;
+    for (const ConversionOutput& companion : *companions) {
+      auto bank = SeqAnimationIdForDiscPath(companion.source);
+      if (!bank) return std::unexpected(bank.error());
+      companion_aliases[companion.id].push_back(*std::move(bank));
+    }
     jobs.push_back({.expected = std::move(*expected),
                     .companions = std::move(*companions),
-                    .aliases = {},
+                    .aliases = {*std::move(legacy)},
+                    .companion_aliases = std::move(companion_aliases),
                     .convert = [conversion = std::move(*conversion)] {
                       return ConvertShpModel(conversion);
                     }});

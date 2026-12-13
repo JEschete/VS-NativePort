@@ -129,6 +129,10 @@ struct ConversionManifest {
   std::vector<ConversionOutput> outputs;  // sorted by id
 
   [[nodiscard]] const ConversionOutput* Find(std::string_view id) const;
+  // The output `converter` made of disc file `source` that holds its files
+  // (not an alias), or nothing.
+  [[nodiscard]] const ConversionOutput* FindSource(
+      std::string_view converter, std::string_view source) const;
   // The output whose files hold `output`'s content: its alias target, or
   // itself.
   [[nodiscard]] const ConversionOutput* FilesOf(

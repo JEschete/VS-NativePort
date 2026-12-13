@@ -422,6 +422,8 @@ def expected_rows(root: Path, evidence: Evidence) -> list[dict[str, str]]:
             sections.setdefault(source, []).append(f"partial {identity} ({output['converter']}; {extent})")
         else:
             outputs.setdefault(output["source"], []).append(output)
+        if output.get("alias_of"):
+            continue  # its target lists the same dependencies
         for dependency in output.get("dependencies", []):
             dependents.setdefault(dependency["source"], []).append(output["id"])
     for (source, converter), identities in section_images.items():

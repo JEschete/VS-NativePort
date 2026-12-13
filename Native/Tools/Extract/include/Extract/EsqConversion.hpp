@@ -60,6 +60,9 @@ struct EsqConversion {
   // Each entry's joint hierarchy and the actor models it binds, by entry.
   std::vector<Content::AnimationSkeleton> skeletons{};
   std::vector<std::vector<Content::AnimationSetActorModel>> actor_models{};
+  // The model each entry's texture row is for, by entry; empty when the entry
+  // has no texture row.
+  std::vector<std::string> texture_models{};
 };
 
 // Moves version 5 and 6 sets to explicit actor models (and version 5 sets to

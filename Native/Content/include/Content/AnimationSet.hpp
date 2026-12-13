@@ -53,8 +53,8 @@ struct AnimationSetTextureBinding {
   bool operator==(const AnimationSetTextureBinding&) const = default;
 };
 
-// An actor model an entry animates: the model's registration (model.obj.3b),
-// the numeric model identity live actors still carry
+// An actor model an entry animates: the model's registration
+// (model.character.sydney), the numeric model identity live actors still carry
 // (ActorAssetRecord::model_id; an explicit compatibility mapping until actor
 // identity is native) and the texture region it draws, if any. The region's
 // model ID selects a region, not the actor's geometry/lender.

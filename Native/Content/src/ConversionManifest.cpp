@@ -247,6 +247,16 @@ const ConversionOutput* ConversionManifest::Find(std::string_view id) const {
   return found == outputs.end() ? nullptr : &*found;
 }
 
+const ConversionOutput* ConversionManifest::FindSource(
+    std::string_view converter, std::string_view source) const {
+  const auto found =
+      std::ranges::find_if(outputs, [&](const ConversionOutput& output) {
+        return output.alias_of.empty() && output.converter == converter &&
+               output.source == source;
+      });
+  return found == outputs.end() ? nullptr : &*found;
+}
+
 const ConversionOutput* ConversionManifest::FilesOf(
     const ConversionOutput& output) const {
   return output.alias_of.empty() ? &output : Find(output.alias_of);

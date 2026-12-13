@@ -13,7 +13,7 @@
     },
     "schema": { "const": "vs.shp-model" },
     "schema_version": { "const": 7 },
-    "id": { "$ref": "#/$defs/id", "description": "The model's stable ID, e.g. model.obj.4f." },
+    "id": { "$ref": "#/$defs/id", "description": "The model's stable ID, e.g. model.character.ashley-riot." },
     "source": {
       "type": "string",
       "minLength": 1,
@@ -76,7 +76,7 @@
         "additionalProperties": false,
         "required": ["id", "animation"],
         "properties": {
-          "id": { "$ref": "#/$defs/id", "description": "The bank's stable ID, e.g. animation.obj.4f_bt1; sequence_slots name it." },
+          "id": { "$ref": "#/$defs/id", "description": "The bank's stable ID, e.g. animation.ashley-riot.dagger; sequence_slots name it." },
           "animation": { "$ref": "actor-animation.schema.json" }
         }
       }
@@ -222,7 +222,7 @@
       "additionalProperties": false,
       "required": ["lender", "legacy_lender", "uv_scale"],
       "properties": {
-        "lender": { "$ref": "#/$defs/id", "description": "The model whose texture this one draws with, e.g. model.obj.4f; loads resolve it." },
+        "lender": { "$ref": "#/$defs/id", "description": "The model whose texture this one draws with, e.g. model.character.guildenstern-4; loads resolve it." },
         "legacy_lender": { "$ref": "#/$defs/int32", "description": "The lender number of the original header, kept for reconstruction." },
         "uv_scale": {
           "type": "array",

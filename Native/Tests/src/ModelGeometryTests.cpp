@@ -2595,8 +2595,10 @@ TEST_CASE("Native scrolling matches page-space pixels for scrolling characters",
   const auto* store = Content::DataStore::Get();
   REQUIRE(store != nullptr);
   if (store == nullptr) return;
-  const auto id = GENERATE("model.obj.1b", "model.obj.27", "model.obj.2b",
-                           "model.obj.2c", "model.obj.48");
+  const auto id =
+      GENERATE("model.character.untitled-027", "model.character.shadow",
+               "model.character.slime", "model.character.dark-eye",
+               "model.character.untitled-072");
   CAPTURE(id);
   const auto model = VS::test_support::Required(
       Content::LoadCharacterModelDefinition(*store, id));
@@ -3622,9 +3624,10 @@ TEST_CASE(
   }
   std::size_t count = 0;
   for (const auto& output : store->Conversions()->outputs) {
-    if (output.converter != Content::kShpModelConverterName &&
-        output.converter != Content::kWepModelConverterName &&
-        output.converter != Content::kZudArchetypeConverterName) {
+    if (!output.alias_of.empty() ||
+        (output.converter != Content::kShpModelConverterName &&
+         output.converter != Content::kWepModelConverterName &&
+         output.converter != Content::kZudArchetypeConverterName)) {
       continue;
     }
     CheckRegisteredMesh(*store, output);

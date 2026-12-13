@@ -51,8 +51,10 @@ actors::EnemySpecialSlotResolver SlotResolver(RealSources& sources) {
              -> std::expected<actors::EnemySpecialSlot, std::string> {
     auto archetype = sources.scope.Archetype(enemy.archetype);
     if (!archetype) return std::unexpected(archetype.error());
+    const auto* manifest = sources.store.Conversions();
+    if (manifest == nullptr) return std::unexpected("no conversion manifest");
     auto bound = VS::Extract::ImportEnemyAnimationBinding(
-        sources.battle, sources.store.Entries(), **archetype,
+        sources.battle, sources.store.Entries(), *manifest, **archetype,
         enemy.actor.legacy_model_id.value_or(0), category, 141,
         static_cast<std::uint8_t>(slot + 1));
     if (!bound) return std::unexpected(bound.error());
@@ -248,8 +250,8 @@ TEST_CASE("Every original enemy template rebuilds from the enemy catalog",
   REQUIRE(content::LoadModuleData() == 0);
   const auto* store = content::DataStore::Get();
   if (store == nullptr || store->Enemies() == nullptr ||
-      store->SaveText() == nullptr) {
-    FAIL("Missing enemy catalog or native text");
+      store->SaveText() == nullptr || store->Conversions() == nullptr) {
+    FAIL("Missing enemy catalog, native text or conversion manifest");
   }
   RealSources sources{
       .battle = Required(VS::Extract::ReadSource(root, "BATTLE/BATTLE.PRG")),
@@ -261,6 +263,7 @@ TEST_CASE("Every original enemy template rebuilds from the enemy catalog",
   const actors::EnemyTemplateSources template_sources{
       .enemies = *store->Enemies(),
       .text = store->SaveText()->catalog,
+      .models = *store->Conversions(),
       .ai_tables = tables,
       .special_slots = slots};
   ZoneTemplates zones(root);

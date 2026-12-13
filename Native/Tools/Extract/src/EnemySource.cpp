@@ -6,9 +6,11 @@
 #include <expected>
 #include <format>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
+#include "Content/ConversionManifest.hpp"
 #include "Content/ShpModelFiles.hpp"
 #include "Extract/RoomNaming.hpp"
 #include "Extract/ShpModelConversion.hpp"
@@ -146,10 +148,28 @@ std::expected<Content::EnemyAiParameters, std::string> ImportEnemyAiParameters(
                        source_kind <= kLastOrbitingKind};
 }
 
+namespace {
+
+// The id of the `converter` output that converts `path`, which an earlier
+// converter registered.
+std::expected<std::string, std::string> RegisteredIdOf(
+    const Content::ConversionManifest& manifest, std::string_view converter,
+    const std::string& path) {
+  const Content::ConversionOutput* const output =
+      manifest.FindSource(converter, path);
+  if (output == nullptr) {
+    return std::unexpected(std::format(
+        "{} has no {} output; convert the models first", path, converter));
+  }
+  return output->id;
+}
+
+}  // namespace
+
 std::expected<ImportedEnemyActorBinding, std::string> ImportEnemyActorBinding(
     const SourceFile& battle, const SourceFile& executable,
     std::span<const Content::DataStore::Entry> files,
-    std::uint8_t template_model) {
+    const Content::ConversionManifest& manifest, std::uint8_t template_model) {
   if (executable.bytes.size() < kSecondaryPolicyAt + kSourceModelCount) {
     return std::unexpected(executable.path +
                            ": truncated secondary body policy");
@@ -165,7 +185,8 @@ std::expected<ImportedEnemyActorBinding, std::string> ImportEnemyActorBinding(
   }
   auto source = SecondaryModelSource(battle, files, template_model);
   if (!source) return std::unexpected(source.error());
-  auto model = ShpModelIdForDiscPath((*source)->path);
+  auto model = RegisteredIdOf(manifest, Content::kShpModelConverterName,
+                              (*source)->path);
   if (!model) return std::unexpected(model.error());
   imported.actor.secondary_body = std::move(*model);
   imported.secondary_source = (*source)->path;
@@ -175,6 +196,7 @@ std::expected<ImportedEnemyActorBinding, std::string> ImportEnemyActorBinding(
 std::expected<ImportedEnemyAnimationBinding, std::string>
 ImportEnemyAnimationBinding(const SourceFile& battle,
                             std::span<const Content::DataStore::Entry> files,
+                            const Content::ConversionManifest& manifest,
                             const Content::ActorArchetypeDefinition& archetype,
                             std::uint8_t template_model,
                             std::uint8_t weapon_category,
@@ -200,7 +222,8 @@ ImportEnemyAnimationBinding(const SourceFile& battle,
     if (!read) return std::unexpected(read.error());
     auto source = ZoneFileRead(files, *read, Content::kSeqExtension);
     if (!source) return std::unexpected(source.error());
-    auto id = SeqAnimationIdForDiscPath((*source)->path);
+    auto id = RegisteredIdOf(manifest, Content::kSeqAnimationConverterName,
+                             (*source)->path);
     if (!id) return std::unexpected(id.error());
     return ImportedEnemyAnimationBinding{std::move(*id), (*source)->path};
   }

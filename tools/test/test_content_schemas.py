@@ -1627,8 +1627,10 @@ def model_cold_read_pools(
     def add(family: str, kind: str, model: str, pointer: str) -> None:
         pools[family].setdefault(kind, []).append((model, pointer))
 
-    for path in sorted(models.glob("*.gltf")):
-        gltf = load(path)
+    # In disc order, which the seed was drawn in before the files had names.
+    documents = [load(path) for path in models.glob("*.gltf")]
+    documents.sort(key=lambda gltf: gltf["asset"]["extras"]["vs"]["source"])
+    for gltf in documents:
         payload = gltf["asset"]["extras"]["vs"]
         model = payload["id"]
         layout = f"{PAYLOAD}/layout"
@@ -1677,8 +1679,8 @@ def model_cold_read_sample(
 
 
 def model_gltf(model: str) -> Path:
-    """The extracted glTF of character model `model`, e.g. model.obj.4f."""
-    return EXTRACTED_MODELS / (model.removeprefix("model.obj.").upper() + ".gltf")
+    """The extracted glTF of character model `model`, e.g. model.character.ashley-riot."""
+    return EXTRACTED_MODELS / (model.removeprefix("model.character.") + ".gltf")
 
 
 class ShpModelSchemaTests(SchemaChecks, unittest.TestCase):

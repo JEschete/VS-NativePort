@@ -13,17 +13,19 @@
 #include "Content/WepFile.hpp"
 
 // The native files of one weapon model (ASSET_PIPELINE.md §6.2.4, #204),
-// converted from OBJ\<NN>.WEP into models/weapons/:
-//   <NN>.gltf   glTF 2.0 laid out as a character model's (ShpModelFiles.hpp),
+// converted from OBJ\<NN>.WEP into models/weapons/ under the weapon's
+// semantic id (model.weapon.<slug>, Extract ModelNaming.hpp), each file named
+// by the id's last part, its stem:
+//   <stem>.gltf glTF 2.0 laid out as a character model's (ShpModelFiles.hpp),
 //               with the payload in asset.extras.vs (schema vs.wep-model)
-//   <NN>.bin    the buffer: geometry and inverse bind matrices
-//   <NN>.png    the texture as an 8-bit native image (§6.4) 32 rows tall,
+//   <stem>.bin  the buffer: geometry and inverse bind matrices
+//   <stem>.png  the texture as an 8-bit native image (§6.4) 32 rows tall,
 //               with its .image.json and .palettes.png: one palette row per
 //               blade material, each the handle's colours then the
 //               material's, in kWepMaterialNames order
-//   <NN>.<material>.preview.png  the texture through each other material's
+//   <stem>.<material>.preview.png  the texture through each other material's
 //               row, which the glTF's KHR_materials_variants variants show
-//               (the first variant, iron, shows <NN>.png). The game and the
+//               (the first variant, iron, shows <stem>.png). The game and the
 //               reader ignore them: they are derived from .palettes.png and
 //               go stale when it is edited until the weapon is converted
 //               again.
@@ -36,22 +38,22 @@
 namespace VS::Content {
 
 inline constexpr std::string_view kWepModelConverterName = "wep-gltf";
-inline constexpr std::uint32_t kWepModelConverterVersion = 3;
+inline constexpr std::uint32_t kWepModelConverterVersion = 4;
 inline constexpr std::string_view kWepModelSchema = "vs.wep-model";
 inline constexpr std::uint32_t kWepModelSchemaVersion = 3;
 inline constexpr std::string_view kWepModelDirectory = "models/weapons";
 // What a material preview's stem adds after <NN>.<material>.
 inline constexpr std::string_view kWepPreviewSuffix = ".preview";
-// What a weapon's model and image ids add to the ids its disc path gives,
-// which the character model of the same number already has
-// (OBJ/01.WEP -> model.obj.01.wep and image.obj.01.wep).
+// What the legacy weapon model and image ids (the aliases its disc path
+// gives) add to a disc path's ids, which the character model of the same
+// number had (OBJ/01.WEP -> model.obj.01.wep and image.obj.01.wep).
 inline constexpr std::string_view kWepIdSuffix = ".wep";
 
 struct WepModelDocument {
-  std::string id;      // e.g. model.obj.01.wep
+  std::string id;      // e.g. model.weapon.broad-sword
   std::string source;  // the disc path, e.g. OBJ/01.WEP
   std::string source_sha256;
-  std::string image_id;  // e.g. image.obj.01.wep
+  std::string image_id;  // e.g. image.weapon.broad-sword
   WepFile wep;
 
   bool operator==(const WepModelDocument&) const = default;

@@ -41,7 +41,7 @@ model kind, kept only to rebuild the ESQ offline; `null` for an entry authored
 natively), `source_texture_row` (original placement or `null`), `actor_models`,
 a bone count, `skeleton.parent_joints` and a bank in
 the `vs.actor-animation` form. Each `actor_models` item names a registered
-native model (`model.obj.<xx>`), its original `legacy_model_id` and a
+native model (`model.character.<name>`), its original `legacy_model_id` and a
 `texture_region` (`null` or `{"model": "<native model ID>", "origin_y": <pixel
 row>}`). The skeleton lists each joint's parent by zero-based joint index: the
 root is `null`, and every other parent precedes its child. Its length equals

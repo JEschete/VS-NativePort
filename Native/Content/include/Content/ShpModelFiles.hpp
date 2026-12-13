@@ -19,14 +19,16 @@
 #include "Content/ShpFile.hpp"
 
 // The native files of one character model (ASSET_PIPELINE.md §6.2, #203),
-// converted from OBJ\<NN>.SHP into models/characters/:
-//   <NN>.gltf   glTF 2.0: the skinned mesh, one node per bone and the VS
+// converted from OBJ\<NN>.SHP into models/characters/ under the model's
+// semantic id (model.character.<slug>, Extract ModelNaming.hpp), each file
+// named by the id's last part, its stem:
+//   <stem>.gltf glTF 2.0: the skinned mesh, one node per bone and the VS
 //               payload in asset.extras.vs (schema vs.shp-model)
-//   <NN>.bin    the buffer: geometry, inverse bind matrices, and the sound
+//   <stem>.bin  the buffer: geometry, inverse bind matrices, and the sound
 //               bytes the payload names by buffer view
-//   <NN>.png    the model's own texture as a native image (§6.4), with its
+//   <stem>.png  the model's own texture as a native image (§6.4), with its
 //               .image.json and .palettes.png; a model that borrows a texture
-//               shows its lender's <LL>.png instead
+//               shows its lender's <lender stem>.png instead
 // Positions are the SHP's integer units with each bone's rest origin added,
 // under a root node turned 180 degrees about X (the PlayStation's Y points
 // down). Each polygon corner is a glTF vertex whose _VS_VERTEX attribute is
@@ -49,7 +51,8 @@
 // animation banks are JSON in the payload (ActorAnimation.hpp, §6.2.1):
 // "sequence" is the SHP's embedded bank in the vs.actor-animation bank form
 // (null when it has none), and "sequences" holds each OBJ\*.SEQ file the
-// model owns as an {id, animation} entry sorted by source.
+// model owns as an {id, animation} entry sorted by source, each id
+// animation.<model stem>.<slot role> (animation.ashley-riot.dagger).
 // "sequence_slots" names each battle slot by weapon category
 // (kShpBattleSlotKeys) and each special slot by special number, with the
 // slot's bank ID and the disc file it came from ({lba, bytes}); slots with
@@ -60,14 +63,14 @@
 namespace VS::Content {
 
 inline constexpr std::string_view kShpModelConverterName = "shp-gltf";
-inline constexpr std::uint32_t kShpModelConverterVersion = 7;
+inline constexpr std::uint32_t kShpModelConverterVersion = 8;
 inline constexpr std::string_view kShpModelSchema = "vs.shp-model";
 inline constexpr std::uint32_t kShpModelSchemaVersion = 7;
 inline constexpr std::string_view kShpModelDirectory = "models/characters";
 inline constexpr std::string_view kShpExtension = ".SHP";
 // Each OBJ\*.SEQ bank's own output, which lists its owner's glTF and buffer.
 inline constexpr std::string_view kSeqAnimationConverterName = "seq-gltf";
-inline constexpr std::uint32_t kSeqAnimationConverterVersion = 3;
+inline constexpr std::uint32_t kSeqAnimationConverterVersion = 4;
 inline constexpr std::string_view kSeqExtension = ".SEQ";
 inline constexpr std::string_view kGltfSuffix = ".gltf";
 inline constexpr std::string_view kGltfBufferSuffix = ".bin";
@@ -148,8 +151,8 @@ struct ShpSequenceBankDocument {
 };
 
 struct ShpModelDocument {
-  std::string id;      // e.g. model.obj.4f
-  std::string source;  // the disc path, e.g. OBJ/4F.SHP
+  std::string id;      // e.g. model.character.ashley-riot
+  std::string source;  // the disc path, e.g. OBJ/00.SHP
   std::string source_sha256;
   std::string image_id;  // the own texture's image id; empty when borrowed
   // A borrowed texture's size, which scales the UVs (the lender's file has
@@ -269,7 +272,7 @@ struct ModelGltfFile {
 
 // The members every model payload starts with.
 struct ModelIdentity {
-  std::string id;      // e.g. model.obj.4f
+  std::string id;      // e.g. model.character.ashley-riot
   std::string source;  // the disc path
   std::string source_sha256;
 

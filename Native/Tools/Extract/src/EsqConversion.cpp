@@ -36,6 +36,7 @@
 #include "Extract/AnimationSetNaming.hpp"
 #include "Extract/ConversionManifestWriter.hpp"
 #include "Extract/ImageConversion.hpp"
+#include "Extract/ModelNaming.hpp"
 #include "Extract/ShpModelConversion.hpp"
 #include "Platform/Paths.hpp"
 
@@ -80,6 +81,7 @@ static_assert(kKindTableAt + kKindTableBytes <= kSeqEventLengthsAt);
 // A model a set may bind.
 struct SetModel {
   std::string path;
+  std::string id;  // its semantic model id (ModelNaming.hpp)
   std::string source_sha256;
   Content::AnimationSkeleton skeleton;
 };
@@ -108,12 +110,13 @@ std::optional<std::int32_t> ModelNumberOf(std::string_view path) {
   return number;
 }
 
-Result<SetModel> ModelOf(const SourceFile& source) {
+Result<SetModel> ModelOf(const SourceFile& source, std::string id) {
   auto bones = Content::DecodeShpBones(source.bytes);
   if (!bones) {
     return std::unexpected(std::format("{}: {}", source.path, bones.error()));
   }
   return SetModel{.path = source.path,
+                  .id = std::move(id),
                   .source_sha256 = HashOf(source),
                   .skeleton = Content::AnimationSkeletonOf(*bones)};
 }
@@ -135,12 +138,16 @@ Result<SetSources> ReadSetSources(
     }
   }
   if (sources.sets.empty()) return sources;
+  auto identities = ReadModelIdentities(root, entries);
+  if (!identities) return std::unexpected(identities.error());
   for (const DataStore::Entry& entry : entries) {
     const auto number = ModelNumberOf(entry.path);
     if (entry.form != kRawForm || !number) continue;
     auto source = ReadSource(root, entry.path);
     if (!source) return std::unexpected(source.error());
-    auto model = ModelOf(*source);
+    auto identity = IdentityOf(identities->characters, entry.path);
+    if (!identity) return std::unexpected(identity.error());
+    auto model = ModelOf(*source, (*identity)->id);
     if (!model) return std::unexpected(model.error());
     sources.models.emplace(*number, std::move(*model));
   }
@@ -229,12 +236,14 @@ std::vector<std::vector<BoundModel>> BoundModels(const EsqFile& file,
 }
 
 // BATTLE.PRG and the models the set binds, sorted by source, with each entry's
-// skeleton and actor models (by entry). Every entry binds a model with its
-// bones, and a texture row is for a model number.
+// skeleton, actor models and texture row model (empty when it has no texture
+// row), by entry. Every entry binds a model with its bones, and a texture row
+// is for a model number.
 struct SetBindings {
   std::vector<SourceDependency> dependencies{};
   std::vector<Content::AnimationSkeleton> skeletons{};
   std::vector<std::vector<Content::AnimationSetActorModel>> actor_models{};
+  std::vector<std::string> texture_models{};
 };
 
 Result<Content::AnimationSetActorModel> ActorModelOf(const BoundModel& bound) {
@@ -242,10 +251,8 @@ Result<Content::AnimationSetActorModel> ActorModelOf(const BoundModel& bound) {
     return std::unexpected(std::format("{} has no 16-bit model number {}",
                                        bound.model->path, bound.number));
   }
-  auto id = ShpModelIdForDiscPath(bound.model->path);
-  if (!id) return std::unexpected(id.error());
   return Content::AnimationSetActorModel{
-      .model_id = std::move(*id),
+      .model_id = bound.model->id,
       .legacy_model_id = static_cast<std::uint16_t>(bound.number)};
 }
 
@@ -255,6 +262,7 @@ Result<SetBindings> SetDependencies(const SourceFile& set, const EsqFile& file,
   SetBindings bindings;
   bindings.skeletons.resize(file.entries.size());
   bindings.actor_models.resize(file.entries.size());
+  bindings.texture_models.resize(file.entries.size());
   bindings.dependencies.push_back(
       {.source = program.path, .source_sha256 = HashOf(program)});
   const auto bound = BoundModels(file, program, sources);
@@ -288,11 +296,15 @@ Result<SetBindings> SetDependencies(const SourceFile& set, const EsqFile& file,
       if (!actor) return std::unexpected(actor.error());
       bindings.actor_models[index].push_back(std::move(*actor));
     }
-    if (entry.texture_row && !sources.models.contains(SelectorOf(entry))) {
-      return std::unexpected(
-          std::format("{}: entry {} gives texture row {} to selector {}, "
-                      "which is no model number files.tsv lists",
-                      set.path, index, *entry.texture_row, entry.selector));
+    if (entry.texture_row) {
+      const auto texture = sources.models.find(SelectorOf(entry));
+      if (texture == sources.models.end()) {
+        return std::unexpected(
+            std::format("{}: entry {} gives texture row {} to selector {}, "
+                        "which is no model number files.tsv lists",
+                        set.path, index, *entry.texture_row, entry.selector));
+      }
+      bindings.texture_models[index] = texture->second.id;
     }
   }
   std::ranges::sort(bindings.dependencies, {}, &SourceDependency::source);
@@ -345,7 +357,8 @@ Result<AnimationSetDocument> DocumentOf(const EsqConversion& conversion) {
   if (!file) return std::unexpected(file.error());
   const std::size_t count = file->entries.size();
   if (conversion.skeletons.size() != count ||
-      conversion.actor_models.size() != count) {
+      conversion.actor_models.size() != count ||
+      conversion.texture_models.size() != count) {
     return std::unexpected(conversion.set.path +
                            ": the planned bindings do not match its entries");
   }
@@ -357,10 +370,8 @@ Result<AnimationSetDocument> DocumentOf(const EsqConversion& conversion) {
     EsqEntry& entry = file->entries[index];
     TextureRegion region;
     if (entry.texture_row) {
-      auto model = ShpModelIdForDiscPath(ShpLenderPath(SelectorOf(entry)));
-      if (!model) return std::unexpected(model.error());
-      region =
-          Content::AnimationSetTextureBinding{.model_id = std::move(*model)};
+      region = Content::AnimationSetTextureBinding{
+          .model_id = conversion.texture_models[index]};
     }
     regions.push_back(std::move(region));
     document.entries.push_back({.source_selector = entry.selector,
@@ -388,12 +399,14 @@ Result<EsqConversion> PlanConversion(const SourceFile& set, std::string id,
   }
   auto dependencies = SetDependencies(set, *file, program, sources);
   if (!dependencies) return std::unexpected(dependencies.error());
-  return EsqConversion{.set = set,
-                       .id = std::move(id),
-                       .events = events,
-                       .dependencies = std::move(dependencies->dependencies),
-                       .skeletons = std::move(dependencies->skeletons),
-                       .actor_models = std::move(dependencies->actor_models)};
+  return EsqConversion{
+      .set = set,
+      .id = std::move(id),
+      .events = events,
+      .dependencies = std::move(dependencies->dependencies),
+      .skeletons = std::move(dependencies->skeletons),
+      .actor_models = std::move(dependencies->actor_models),
+      .texture_models = std::move(dependencies->texture_models)};
 }
 
 // The manifest entry `conversion` makes, without its file.
@@ -583,37 +596,6 @@ Result<bool> UpgradeBindingDocument(Content::JsonDocument& json,
 // suggest (animation-set.obj.e001); UpgradeAnimationSetIds names them next.
 constexpr std::uint32_t kBindingVersion = 7;
 
-// Moves `from` to `to` under `root`; already done when only `to` exists, so an
-// interrupted upgrade resumes.
-Check MoveSetFile(const fs::path& root, const std::string& from,
-                  const std::string& to) {
-  const fs::path source = root / Platform::Utf8Path(from);
-  const fs::path target = root / Platform::Utf8Path(to);
-  std::error_code error;
-  const bool has_source = fs::exists(source, error);
-  if (error) {
-    return std::unexpected(Platform::PathText(source) + ": " + error.message());
-  }
-  const bool has_target = fs::exists(target, error);
-  if (error) {
-    return std::unexpected(Platform::PathText(target) + ": " + error.message());
-  }
-  if (!has_source) {
-    if (has_target) return {};
-    return std::unexpected(std::format("{} is missing", from));
-  }
-  if (has_target) {
-    return std::unexpected(
-        std::format("cannot move {} to {}, which exists", from, to));
-  }
-  fs::rename(source, target, error);
-  if (error) {
-    return std::unexpected(
-        std::format("cannot move {} to {}: {}", from, to, error.message()));
-  }
-  return {};
-}
-
 // The request table `text` with every set id `renamed` maps replaced in its
 // animation_set column; nothing when no row names one.
 Result<std::optional<std::string>> RenameRequestSets(
@@ -704,7 +686,8 @@ Result<std::size_t> NameSetOutput(
     const std::string file = std::format(
         "{}/{}", Content::kAnimationSetDirectory, AnimationSetFileName(id));
     if (output.files.front() != file) {
-      if (auto move = MoveSetFile(root, output.files.front(), file); !move) {
+      if (auto move = MoveUpgradedFile(root, output.files.front(), file);
+          !move) {
         return std::unexpected(move.error());
       }
       ++moved;
@@ -959,6 +942,7 @@ std::expected<ModelConversionReport, std::string> ConvertDiscAnimationSets(
       jobs.push_back({.expected = SetOutputOf(*conversion),
                       .companions = {},
                       .aliases = {*std::move(legacy)},
+                      .companion_aliases = {},
                       // NOLINTNEXTLINE(bugprone-exception-escape): map move.
                       .convert = [conversion = std::move(*conversion)] {
                         return ConvertEsqAnimationSet(conversion);

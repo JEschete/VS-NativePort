@@ -14,6 +14,7 @@
 
 #include "Content/ActorArchetype.hpp"
 #include "Content/CatalogDatabase.hpp"
+#include "Content/ConversionManifest.hpp"
 #include "Content/EnemyCatalog.hpp"
 #include "Content/ZoneTables.hpp"
 #include "Extract/ConverterBatch.hpp"
@@ -69,10 +70,12 @@ struct ImportedEnemyActorBinding {
 
 // Original templates whose trailing ZUD index names their own slot. Use the
 // template selector, not the ZUD visual header, and retain both module
-// sources and any resolved SHP as hashed dependencies.
+// sources and any resolved SHP as hashed dependencies. The resolved SHP's
+// model id is its shp-gltf output in `manifest`.
 [[nodiscard]] std::expected<ImportedEnemyActorBinding, std::string>
 ImportEnemyActorBinding(const SourceFile& battle, const SourceFile& executable,
                         std::span<const Content::DataStore::Entry> files,
+                        const Content::ConversionManifest& manifest,
                         std::uint8_t template_model);
 
 struct ImportedEnemyAnimationBinding {
@@ -88,10 +91,12 @@ struct ImportedEnemyAnimationBinding {
 // A selected body slot with no whole source sectors explicitly preserves the
 // native refusal. It is not a missing-resource fallback or a successful no-op.
 // The caller validates the actual animation payload/body and retains its source
-// plus BATTLE/model dependencies before publishing the complete graph.
+// plus BATTLE/model dependencies before publishing the complete graph. A
+// category bank's id is its seq-gltf output in `manifest`.
 [[nodiscard]] std::expected<ImportedEnemyAnimationBinding, std::string>
 ImportEnemyAnimationBinding(const SourceFile& battle,
                             std::span<const Content::DataStore::Entry> files,
+                            const Content::ConversionManifest& manifest,
                             const Content::ActorArchetypeDefinition& archetype,
                             std::uint8_t template_model,
                             std::uint8_t weapon_category,

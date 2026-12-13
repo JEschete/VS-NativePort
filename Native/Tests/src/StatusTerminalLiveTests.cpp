@@ -304,6 +304,17 @@ TEST_CASE("A loaded actor is preserved until replacement releases its instance",
         content::ActorAssetOutcome::kFailed);
   CHECK(VS::Actors::LiveActorGeometry(*owner.target) == geometry);
   CHECK(memory::GameHeap().FreeUnits() == free_units);
+}
+
+TEST_CASE("A released actor instance loads its replacement in the same heap",
+          "[status-terminal-live][asset-immutable-sharing][asset-ownership]") {
+  Fixture fixture;
+  fw::ReleaseLiveActorPreview();
+  QueuedResourceOwner owner;
+  const auto request = SharedBodyRequest(content::LiveActorModelResource(0));
+  owner.Submit(request);
+  owner.Finish();
+  const auto free_units = memory::GameHeap().FreeUnits();
   REQUIRE(content::ReleaseLiveActorModel(2, false) == 0);
   owner.Submit(request);
   REQUIRE(content::UpdateLiveActorAssetQueue() == 1);

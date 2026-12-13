@@ -5,6 +5,7 @@
 #include <expected>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <optional>
 #include <span>
 #include <string>
@@ -18,10 +19,12 @@
 #include "Content/ShpModelFiles.hpp"
 #include "Content/ZndFile.hpp"
 #include "Extract/ConverterBatch.hpp"
+#include "Extract/ModelNaming.hpp"
 
 // The shp-gltf converter (ASSET_PIPELINE.md §6.2, #203): each OBJ\<NN>.SHP
 // character model becomes a glTF model under models\characters\
-// (ShpModelFiles.hpp), recorded in manifest.json. A model that borrows its
+// (ShpModelFiles.hpp) named by its semantic id (ModelNaming.hpp), recorded in
+// manifest.json. A model that borrows its
 // texture records the lender's SHP as a dependency, because the lender's
 // texture flag picks the polygon layout and its size scales the UVs.
 //
@@ -98,12 +101,16 @@ struct ModelConversionReport {
 
 // One model a converter run may convert: its manifest entry without files,
 // and how to convert it when the previous output cannot be kept.
+// NOLINTNEXTLINE(bugprone-exception-escape): std::map's noexcept move.
 struct ModelJob {
   Content::ConversionOutput expected;
   // The companion outputs it makes, without files.
   std::vector<Content::ConversionOutput> companions;
   // Compatibility ids recorded as aliases of its output (AliasOutputOf).
   std::vector<std::string> aliases;
+  // Compatibility ids recorded as aliases of each companion, by its id.
+  std::map<std::string, std::vector<std::string>, std::less<>>
+      companion_aliases;
   std::function<std::expected<ConvertedModel, std::string>()> convert;
 };
 
@@ -138,16 +145,26 @@ RunModelConverter(const std::filesystem::path& root, const RunStart& start,
                   std::span<const ModelJob> jobs);
 
 // --- The shp-gltf converter.
-// model.<directories>.<stem>, lowercase (OBJ/4F.SHP -> model.obj.4f).
+// The id the disc file suggests, a compatibility alias of the model's
+// semantic id (ModelNaming.hpp): model.<directories>.<stem>, lowercase
+// (OBJ/4F.SHP -> model.obj.4f).
 [[nodiscard]] std::expected<std::string, std::string> ShpModelIdForDiscPath(
     std::string_view disc_path);
 // The disc path of the model whose texture model `lender` is
 // (79 -> OBJ/4F.SHP).
 [[nodiscard]] std::string ShpLenderPath(std::int32_t lender);
-// animation.<directories>.<stem>, lowercase
+// The id the disc file suggests, a compatibility alias of the bank's semantic
+// id: animation.<directories>.<stem>, lowercase
 // (OBJ/00_BT1.SEQ -> animation.obj.00_bt1).
 [[nodiscard]] std::expected<std::string, std::string> SeqAnimationIdForDiscPath(
     std::string_view disc_path);
+// Every OBJ\*.SEQ bank's semantic id (ModelNaming.hpp) by disc path, from the
+// slots that load it and its owner's id in `characters`.
+using SequenceBankIds = std::map<std::string, std::string, std::less<>>;
+[[nodiscard]] std::expected<SequenceBankIds, std::string> ReadSequenceBankIds(
+    const std::filesystem::path& root,
+    const std::vector<Content::DataStore::Entry>& entries,
+    const PathIdentities& characters);
 
 using Content::kSeqAnimationConverterName;
 using Content::kSeqAnimationConverterVersion;
@@ -185,8 +202,11 @@ struct SeqEventTable {
 
 struct ShpConversion {
   SourceFile model;
-  std::optional<SourceFile> lender;   // needed when the model borrows
-  std::vector<SourceFile> sequences;  // the banks it owns, sorted by path
+  std::string id;                         // its semantic id (ModelNaming.hpp)
+  std::optional<SourceFile> lender;       // needed when the model borrows
+  std::string lender_id;                  // the lender's semantic id
+  std::vector<SourceFile> sequences;      // the banks it owns, sorted by path
+  std::vector<std::string> sequence_ids;  // each bank's semantic id
   SeqEventTable events;
   Content::ShpSequenceBankReferences sequence_bank_ids;
 };

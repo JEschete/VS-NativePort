@@ -10,13 +10,13 @@ stays in its [shared set](SHARED_ANIMATION_SETS.md). The game never reads a prev
 ## Export and check
 
 ```powershell
-build\Release\VS.CombatLab.exe --scripted --export-animation-preview build\gltf-preview\83_bt2.glb --preview-model model.obj.83 --preview-animation animation.obj.83_bt2
-build\Release\VS.CombatLab.exe --scripted --check-animation-preview edited.glb --preview-model model.obj.83 --preview-animation animation-set.untitled-073
+build\Release\VS.CombatLab.exe --scripted --export-animation-preview build\gltf-preview\sydney-sword.glb --preview-model model.character.sydney --preview-animation animation.sydney.sword
+build\Release\VS.CombatLab.exe --scripted --check-animation-preview edited.glb --preview-model model.character.sydney --preview-animation animation-set.untitled-073
 ```
 
 - `--preview-model` is a model asset ID, and `--preview-animation` is one of that model's own SEQ banks
-  (`animation.obj.<bank>`) or a shared set (`animation-set.<id>`). For a set, the entry is the one production binds
-  to the model; a set with no binding for the model is refused.
+  (`animation.<model>.<role>`, e.g. `animation.sydney.sword`) or a shared set (`animation-set.<id>`). For a set, the
+  entry is the one production binds to the model; a set with no binding for the model is refused.
 - The export writes the preview and a `<glb>.joints.json` sidecar: every joint's world matrix (column-major) at every
   key time, as the native evaluator reads the file. It prints the measured fidelity against production as JSON, with
   the exported and unplayable clips.

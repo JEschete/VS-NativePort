@@ -13,6 +13,7 @@
 #include <memory>
 #include <set>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -27,6 +28,7 @@
 #include "Actors/CharacterInit.hpp"
 #include "Actors/EnemyTemplates.hpp"
 #include "Battle/Ai/ActorSettings.hpp"
+#include "Content/ActionCatalog.hpp"
 #include "Content/ActorArchetype.hpp"
 #include "Content/ArmorTemplateCatalog.hpp"
 #include "Content/BestiaryCatalog.hpp"
@@ -39,6 +41,7 @@
 #include "Content/EnemyCatalogLoading.hpp"
 #include "Content/EnemyLootCatalog.hpp"
 #include "Content/EquipmentTemplateCatalog.hpp"
+#include "Content/ItemCatalog.hpp"
 #include "Content/JsonText.hpp"
 #include "Content/LoadoutCatalog.hpp"
 #include "Content/NativeText.hpp"
@@ -4342,6 +4345,22 @@ VS::Extract::EnemyEquipmentBinding EquipmentImportBinding() {
           .shield_model = "model.obj.03.wep"};
 }
 
+// The conversions of the fixture's weapon and shield models, which give the
+// live template their disc numbers.
+content::ConversionManifest EquipmentImportModels() {
+  content::ConversionManifest manifest;
+  for (const auto& [id, source] :
+       {std::pair{"model.obj.02.wep", "OBJ/02.WEP"},
+        std::pair{"model.obj.03.wep", "OBJ/03.WEP"}}) {
+    content::ConversionOutput output;
+    output.id = id;
+    output.source = source;
+    output.converter = content::kWepModelConverterName;
+    manifest.outputs.push_back(std::move(output));
+  }
+  return manifest;
+}
+
 VS::Extract::ImportedEnemyEquipment ImportedEquipment(
     const VS::Actors::CharacterInit& source = EquipmentImportFixture()) {
   return VS::test_support::Required(VS::Extract::ImportEnemyEquipment(
@@ -4655,20 +4674,25 @@ void CheckImportedEquipmentGraph(
 
 void CheckSourceEquipmentModels(
     const content::EquipmentTemplateCatalog& equipment,
-    const VS::Actors::CharacterInit& source) {
+    const VS::Actors::CharacterInit& source,
+    const content::ConversionManifest& manifest) {
+  const auto model_of = [&manifest](std::uint8_t number) {
+    const auto* output = manifest.FindSource(
+        content::kWepModelConverterName, std::format("OBJ/{:02X}.WEP", number));
+    if (output == nullptr) FAIL("Missing weapon model output");
+    return output->id;
+  };
   if (source.weapon.blade.id != 0) {
     const auto& blade = ComponentBlade(
         equipment.Components(), "blade-loadouts.enemy.fixture.weapon.blade");
-    CHECK(blade.model == std::format("model.obj.{:02x}.wep",
-                                     static_cast<std::uint8_t>(
-                                         source.weapon.blade.weapon_model_id)));
+    CHECK(blade.model == model_of(static_cast<std::uint8_t>(
+                             source.weapon.blade.weapon_model_id)));
   }
   if (source.shield.base.id != 0) {
     const auto& shield = ArmorTemplate(equipment.ArmorTemplates(),
                                        "armor-loadouts.enemy.fixture.shield");
-    CHECK(shield.model == std::format("model.obj.{:02x}.wep",
-                                      static_cast<std::uint8_t>(
-                                          source.shield.base.weapon_model_id)));
+    CHECK(shield.model == model_of(static_cast<std::uint8_t>(
+                              source.shield.base.weapon_model_id)));
   }
 }
 
@@ -4800,9 +4824,10 @@ void CheckDefinitionActions(
                : resources.actions.actions.at(action.action_id).id));
     const auto imported =
         VS::test_support::Required(VS::Extract::ImportEnemyAnimationBinding(
-            resources.battle, resources.files, resources.archetype,
-            actor.model_id, static_cast<std::uint8_t>(category),
-            action.action_id, action.effect_model));
+            resources.battle, resources.files, resources.manifest,
+            resources.archetype, actor.model_id,
+            static_cast<std::uint8_t>(category), action.action_id,
+            action.effect_model));
     CHECK(binding.animation == imported.animation);
     CHECK(binding.refuse_animation == imported.refuse_animation);
   }
@@ -4821,7 +4846,7 @@ void CheckDefinition(
   const auto actor =
       VS::test_support::Required(VS::Extract::ImportEnemyActorBinding(
           resources.battle, resources.executable, resources.files,
-          source.model_id));
+          resources.manifest, source.model_id));
   CHECK(definition.actor == actor.actor);
   REQUIRE(definition.parts.size() == source.limbs.size());
   for (std::size_t at = 0; at < source.limbs.size(); ++at) {
@@ -4927,8 +4952,10 @@ std::size_t CheckZoneEquipmentImport(const content::DataStore& store,
   const auto* items = store.Items();
   const auto* materials = store.Materials();
   const auto* actions = store.Actions();
-  if (items == nullptr || materials == nullptr || actions == nullptr) {
-    FAIL("Missing shared item catalogs");
+  const auto* manifest = store.Conversions();
+  if (items == nullptr || materials == nullptr || actions == nullptr ||
+      manifest == nullptr) {
+    FAIL("Missing shared item catalogs or conversion manifest");
   }
   const content::EquipmentAppearanceResolver appearance =
       [&scope](std::string_view model,
@@ -4956,7 +4983,7 @@ std::size_t CheckZoneEquipmentImport(const content::DataStore& store,
     const auto source =
         std::bit_cast<VS::Actors::CharacterInit>(original.enemies.at(at).data);
     CheckImportedEquipmentGraph(imported, equipment, source, body);
-    CheckSourceEquipmentModels(equipment, source);
+    CheckSourceEquipmentModels(equipment, source, *manifest);
     const VS::Extract::EnemyDefinitionBinding definition{
         .enemy = binding.enemy,
         .species = "species.fixture",
@@ -4965,7 +4992,8 @@ std::size_t CheckZoneEquipmentImport(const content::DataStore& store,
         .import = imported_source.import};
     CheckOriginalDefinition(
         scope, imported_source.fields, definition, imported, equipment, source,
-        {battle, executable, store.Entries(), *archetype, *actions}, body);
+        {battle, executable, store.Entries(), *manifest, *archetype, *actions},
+        body);
   }
   return records.size();
 }
@@ -5135,6 +5163,7 @@ struct DefinitionResourcesFixture {
                                  std::vector<std::byte>(0x88FDC)};
   VS::Extract::SourceFile executable{"SLUS_010.40",
                                      std::vector<std::byte>(0x40788)};
+  content::ConversionManifest manifest;
   content::ActorArchetypeDefinition archetype;
   content::ActionCatalog actions;
 
@@ -5159,7 +5188,7 @@ struct DefinitionResourcesFixture {
   }
 
   VS::Extract::EnemyDefinitionResources Resources() const {
-    return {battle, executable, {}, archetype, actions};
+    return {battle, executable, {}, manifest, archetype, actions};
   }
 
   std::expected<std::string, std::string> Read(std::string_view path) const {
@@ -5674,6 +5703,7 @@ struct TemplateFixture {
   VS::Extract::EnemyDefinitionBinding binding = DefinitionBinding(source);
   VS::Battle::Ai::ActorAiSettingsTables tables =
       VS::test_support::SourceSettingsTables(resources.battle.bytes);
+  content::ConversionManifest models = EquipmentImportModels();
   std::string legacy_kind = "172";
 
   // Every original template numbers its actions by slot and marks each limb
@@ -5693,7 +5723,7 @@ struct TemplateFixture {
                   std::uint8_t slot)
                -> std::expected<VS::Actors::EnemySpecialSlot, std::string> {
       const auto bound = VS::Extract::ImportEnemyAnimationBinding(
-          resources.battle, {}, resources.archetype,
+          resources.battle, {}, {}, resources.archetype,
           enemy.actor.legacy_model_id.value_or(0), category, 141,
           static_cast<std::uint8_t>(slot + 1));
       if (!bound) return std::unexpected(bound.error());
@@ -5731,7 +5761,7 @@ struct TemplateFixture {
     const auto ref = catalog.Find(binding.enemy);
     if (!ref) FAIL("Missing fixture enemy");
     return VS::Actors::BuildEnemyTemplate(
-        {catalog, names, tables, with_slots ? Slots() : nullptr}, *ref);
+        {catalog, names, models, tables, with_slots ? Slots() : nullptr}, *ref);
   }
 };
 }  // namespace
@@ -5855,7 +5885,7 @@ TEST_CASE("Enemy templates refuse a reference their catalog did not issue",
   const auto ref = issuer.Find(fixture.binding.enemy);
   REQUIRE(ref);
   const auto built = VS::Actors::BuildEnemyTemplate(
-      {other, names, fixture.tables, fixture.Slots()}, *ref);
+      {other, names, fixture.models, fixture.tables, fixture.Slots()}, *ref);
   REQUIRE_FALSE(built);
   CHECK(built.error().contains("did not issue"));
 }
@@ -5913,12 +5943,13 @@ TEST_CASE("Unarmed enemy definitions select bare-hands special animation banks",
                                                    .lba = 0x1943E + 13,
                                                    .size = 2048,
                                                    .form = "raw"}};
+  const auto manifest = VS::test_support::DiscPathModelManifest(files);
   const auto imported =
       VS::test_support::Required(VS::Extract::ImportEnemyDefinition(
           fixture.Fields(source), DefinitionBinding(source),
           EquipmentImportBody(),
-          {fixture.battle, fixture.executable, files, fixture.archetype,
-           fixture.actions}));
+          {fixture.battle, fixture.executable, files, manifest,
+           fixture.archetype, fixture.actions}));
   const auto found =
       std::ranges::find_if(imported.tables, [](const auto& table) {
         return table.source.spec.name == "enemy-actions";
@@ -6069,9 +6100,13 @@ struct SourceGraphFixture {
   }
 
   VS::Extract::EnemyGraphResources Resources() const {
-    return {
-        resources.battle, resources.executable, {}, items, resources.actions,
-        limb_names};
+    return {resources.battle,
+            resources.executable,
+            {},
+            resources.manifest,
+            items,
+            resources.actions,
+            limb_names};
   }
 
   std::expected<VS::Extract::ImportedEnemyGraph, std::string> Import() const {
@@ -6686,6 +6721,39 @@ fs::path GenerateCorpusBindings(const fs::path& root) {
                   .written);
   return bindings;
 }
+
+// The corpus inputs a source graph import reads under `root`.
+struct CorpusGraphInputs {
+  VS::Extract::SourceFile battle;
+  VS::Extract::SourceFile executable;
+  std::vector<std::string> limb_names;
+  content::ItemCatalog items;
+  content::ActionCatalog actions;
+
+  // The import resources over `store`, whose manifest holds the models and
+  // banks the bindings name.
+  [[nodiscard]] VS::Extract::EnemyGraphResources Resources(
+      const content::DataStore& store) const {
+    const content::ConversionManifest* manifest = store.Conversions();
+    if (manifest == nullptr) throw std::logic_error("Missing corpus manifest");
+    return {battle, executable, store.Entries(), *manifest,
+            items,  actions,    limb_names};
+  }
+};
+
+CorpusGraphInputs ReadCorpusGraphInputs(const std::filesystem::path& root) {
+  using VS::test_support::Required;
+  auto battle = Required(VS::Extract::ReadSource(root, "BATTLE/BATTLE.PRG"));
+  auto limb_names = Required(VS::Extract::ReadLimbDisplayNames(battle));
+  return {.battle = std::move(battle),
+          .executable = Required(VS::Extract::ReadSource(root, "SLUS_010.40")),
+          .limb_names = std::move(limb_names),
+          .items = Required(content::ParseItems(
+              Read(root / "catalogs" / "items" / "items.csv"))),
+          .actions = Required(content::ParseActionCatalog(
+              Read(root / VS::Platform::Utf8Path(content::kActionsPath)),
+              Read(root / VS::Platform::Utf8Path(content::kActionHitsPath))))};
+}
 }  // namespace
 
 TEST_CASE("Complete original source graphs reload through native producers",
@@ -6696,19 +6764,8 @@ TEST_CASE("Complete original source graphs reload through native producers",
   const auto store =
       VS::test_support::Required(content::DataStore::LoadResources(root));
   const auto sources = OriginalEnemySources(root);
-  const auto battle = VS::test_support::Required(
-      VS::Extract::ReadSource(root, "BATTLE/BATTLE.PRG"));
-  const auto executable =
-      VS::test_support::Required(VS::Extract::ReadSource(root, "SLUS_010.40"));
-  const auto limb_names =
-      VS::test_support::Required(VS::Extract::ReadLimbDisplayNames(battle));
-  const auto items = VS::test_support::Required(
-      content::ParseItems(Read(root / "catalogs" / "items" / "items.csv")));
-  const auto actions = VS::test_support::Required(content::ParseActionCatalog(
-      Read(root / VS::Platform::Utf8Path(content::kActionsPath)),
-      Read(root / VS::Platform::Utf8Path(content::kActionHitsPath))));
-  const VS::Extract::EnemyGraphResources resources{
-      battle, executable, store->Entries(), items, actions, limb_names};
+  const CorpusGraphInputs inputs = ReadCorpusGraphInputs(root);
+  const VS::Extract::EnemyGraphResources resources = inputs.Resources(*store);
   const auto identities = VS::test_support::Required(
       VS::Extract::AssignEnemyGraphIdentities(sources, resources));
   const auto imported = VS::test_support::Required(
@@ -6725,10 +6782,10 @@ TEST_CASE("Complete original source graphs reload through native producers",
         VS::Extract::enemy_source::ReadSourceFields(record.fields));
     const auto& archetype =
         sources.archetypes.at(fields.enemy.at("archetype").text);
-    CheckSourceGraphRecord(
-        graph, record, identities.at(at),
-        {battle, executable, store->Entries(), *archetype, actions},
-        imported.strings);
+    CheckSourceGraphRecord(graph, record, identities.at(at),
+                           {inputs.battle, inputs.executable, store->Entries(),
+                            resources.manifest, *archetype, inputs.actions},
+                           imported.strings);
     CHECK(Enemy(graph, identities.at(at).enemy).archetype ==
           sources.canonical_archetypes.at(archetype->id));
   }
@@ -6746,19 +6803,8 @@ TEST_CASE("Complete source graphs publish and repeat through the native store",
   const auto store = VS::test_support::Required(
       content::DataStore::LoadResources(scratch.Root()));
   const auto sources = OriginalEnemySources(scratch.Root());
-  const auto battle = VS::test_support::Required(
-      VS::Extract::ReadSource(scratch.Root(), "BATTLE/BATTLE.PRG"));
-  const auto executable = VS::test_support::Required(
-      VS::Extract::ReadSource(scratch.Root(), "SLUS_010.40"));
-  const auto names =
-      VS::test_support::Required(VS::Extract::ReadLimbDisplayNames(battle));
-  const auto items = VS::test_support::Required(
-      content::ParseItems(Read(scratch.Root() / "catalogs/items/items.csv")));
-  const auto actions = VS::test_support::Required(content::ParseActionCatalog(
-      Read(scratch.Root() / VS::Platform::Utf8Path(content::kActionsPath)),
-      Read(scratch.Root() / VS::Platform::Utf8Path(content::kActionHitsPath))));
-  const VS::Extract::EnemyGraphResources resources{
-      battle, executable, store->Entries(), items, actions, names};
+  const CorpusGraphInputs inputs = ReadCorpusGraphInputs(scratch.Root());
+  const VS::Extract::EnemyGraphResources resources = inputs.Resources(*store);
   const auto bindings = GenerateCorpusBindings(scratch.Root());
   const auto identities =
       VS::test_support::Required(VS::Extract::ParseEnemyGraphIdentities(

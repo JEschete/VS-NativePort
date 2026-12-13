@@ -75,6 +75,8 @@ struct EnemyDefinitionResources {
   const SourceFile& battle;
   const SourceFile& executable;
   std::span<const Content::DataStore::Entry> files;
+  // The model and bank outputs the bindings name.
+  const Content::ConversionManifest& manifest;
   const Content::ActorArchetypeDefinition& archetype;
   const Content::ActionCatalog& actions;
 };

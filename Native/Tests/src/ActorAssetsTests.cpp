@@ -604,6 +604,29 @@ ActorAssetRequest SharedModelRequest(FakeAssetHost& host) {
   return request;
 }
 
+// Loads SharedModelRequest, which binds actors 2 and 3 to one resource, and
+// drops the request's reference: the two actors are its only owners.
+std::weak_ptr<const Content::ActorModelResource> SharedModelHeldByTwo(
+    FakeAssetHost& host) {
+  ActorAssetLoadState state;
+  ActorAssetRequest request = SharedModelRequest(host);
+  REQUIRE(Content::UpdateActorModelLoad(host, state, request) == kAssetDone);
+  return host.actor_resources[2];
+}
+
+// Releases actor 3, which holds a model block and texture slot 20, and returns
+// it as it was.
+ActorAssetRecord ReleaseHeldModel(FakeAssetHost& host) {
+  ActorAssetRecord actor = ActorWithModel(9);
+  actor.model = host.AddBlock(0x40);
+  actor.holds_texture_slots = true;
+  actor.texture_slot = 20;
+  host.actors[3] = actor;
+  host.actor_textures[20].references = 1;
+  CHECK(Content::ReleaseActorModel(host, 3) == 0);
+  return actor;
+}
+
 // Material 6's sequence is 1 sector at offset 20; material model entry 7 has
 // no file and entry 8 is 1 sector at offset 30.
 void AddSequenceTables(FakeAssetHost& host) {
@@ -1197,6 +1220,7 @@ TEST_CASE("Actor model loads fall back to model zero's SHP file",
   const auto source = Content::ResolveActorModelSource(host, request);
   CHECK(request.model_id == 0);
   REQUIRE(source.has_value());
+  if (!source) return;
   CHECK(source->sector == 95007);
   CHECK(source->bytes == 4096);
 }
@@ -1221,7 +1245,8 @@ void ImportModelTables(FakeAssetHost& host,
 void CheckImportedModelRead(
     FakeAssetHost& host, std::uint8_t model,
     const VS::Extract::ImportedEnemyActorBinding& imported,
-    std::span<const Content::DataStore::Entry> files) {
+    std::span<const Content::DataStore::Entry> files,
+    const Content::ConversionManifest& manifest) {
   CAPTURE(model);
   if (!imported.secondary_source) FAIL("missing imported secondary source");
   const auto file = std::ranges::find(files, *imported.secondary_source,
@@ -1234,16 +1259,18 @@ void CheckImportedModelRead(
   CHECK(source->bytes ==
         static_cast<std::int32_t>(file->SectorCount() *
                                   Content::DataStore::kDataSectorBytes));
-  CHECK(imported.actor.secondary_body ==
-        VS::test_support::Required(
-            VS::Extract::ShpModelIdForDiscPath(file->path)));
+  const auto* output =
+      manifest.FindSource(Content::kShpModelConverterName, file->path);
+  if (output == nullptr) FAIL("imported source has no model output");
+  CHECK(imported.actor.secondary_body == output->id);
 }
 
 std::size_t CheckImportedZoneBodies(
     FakeAssetHost& host, const Content::ZndFile& zone,
     const VS::Extract::SourceFile& battle,
     const VS::Extract::SourceFile& executable,
-    std::span<const Content::DataStore::Entry> files) {
+    std::span<const Content::DataStore::Entry> files,
+    const Content::ConversionManifest& manifest) {
   if (executable.bytes.size() < 0x40788) FAIL("missing source actor policy");
   std::size_t secondary = 0;
   for (std::size_t slot = 0; slot < zone.enemies.size(); ++slot) {
@@ -1253,14 +1280,15 @@ std::size_t CheckImportedZoneBodies(
       FAIL(valid.error());
     }
     const auto model = std::to_integer<std::uint8_t>(enemy.data[2]);
-    const auto imported = VS::test_support::Required(
-        VS::Extract::ImportEnemyActorBinding(battle, executable, files, model));
+    const auto imported =
+        VS::test_support::Required(VS::Extract::ImportEnemyActorBinding(
+            battle, executable, files, manifest, model));
     const bool expected =
         model != 0x7F && executable.bytes[0x40688 + model] != std::byte{0};
     CHECK(imported.actor.secondary_body.has_value() == expected);
     if (!expected) continue;
     ++secondary;
-    CheckImportedModelRead(host, model, imported, files);
+    CheckImportedModelRead(host, model, imported, files, manifest);
   }
   return secondary;
 }
@@ -1289,8 +1317,9 @@ TEST_CASE("Enemy body import follows native SHP selection without byte wrap",
           .path = "OBJ/A4.SHP", .lba = 95031, .size = 6144, .form = "raw"}};
   const auto owner = std::make_unique<FakeAssetHost>();
   ImportModelTables(*owner, battle);
-  const auto imported =
-      VS::Extract::ImportEnemyActorBinding(battle, executable, files, model);
+  const auto manifest = VS::test_support::DiscPathModelManifest(files);
+  const auto imported = VS::Extract::ImportEnemyActorBinding(
+      battle, executable, files, manifest, model);
   if (selected == 256 && !fallback) {
     ActorAssetLoadState state;
     auto request = Request(ActorAssetKind::kActorModelLoad, 3, 256);
@@ -1300,7 +1329,7 @@ TEST_CASE("Enemy body import follows native SHP selection without byte wrap",
     return;
   }
   if (!imported) FAIL(imported.error());
-  CheckImportedModelRead(*owner, model, *imported, files);
+  CheckImportedModelRead(*owner, model, *imported, files, manifest);
   CHECK(imported->actor.legacy_model_id == model);
   CHECK(imported->actor.secondary_body ==
         (fallback ? "model.obj.d0" : "model.obj.a4"));
@@ -1313,6 +1342,9 @@ TEST_CASE("Every original enemy body binding resolves its native source read",
   const auto disc = models->parent_path();
   const auto files = VS::test_support::Required(
       Content::DataStore::LoadManifest(disc.parent_path()));
+  const auto conversions = VS::test_support::Required(
+      Content::LoadConversionManifest(disc.parent_path()));
+  if (!conversions) FAIL("Missing conversion manifest");
   const VS::Extract::SourceFile battle{
       .path = "BATTLE/BATTLE.PRG",
       .bytes = VS::test_support::ReadModel(disc / "BATTLE" / "BATTLE.PRG")};
@@ -1331,8 +1363,8 @@ TEST_CASE("Every original enemy body binding resolves its native source read",
         Content::DecodeZndFile(VS::test_support::ReadModel(entry.path())));
     ++zones;
     enemies += zone.enemies.size();
-    secondary +=
-        CheckImportedZoneBodies(*owner, zone, battle, executable, files);
+    secondary += CheckImportedZoneBodies(*owner, zone, battle, executable,
+                                         files, *conversions);
   }
   CHECK(zones == 256);
   CHECK(enemies == 455);
@@ -1356,7 +1388,8 @@ void ImportSpecialTables(FakeAssetHost& host,
 void CheckImportedAnimationRead(
     FakeAssetHost& host,
     const VS::Extract::ImportedEnemyAnimationBinding& imported,
-    std::span<const Content::DataStore::Entry> files, std::uint8_t category,
+    std::span<const Content::DataStore::Entry> files,
+    const Content::ConversionManifest& manifest, std::uint8_t category,
     std::uint8_t selected) {
   if (!imported.source || !imported.animation) {
     FAIL("Missing animation binding");
@@ -1374,9 +1407,10 @@ void CheckImportedAnimationRead(
   CHECK(source->bytes ==
         static_cast<std::int32_t>(file->SectorCount() *
                                   Content::DataStore::kDataSectorBytes));
-  CHECK(*imported.animation ==
-        VS::test_support::Required(
-            VS::Extract::SeqAnimationIdForDiscPath(file->path)));
+  const auto* output =
+      manifest.FindSource(Content::kSeqAnimationConverterName, file->path);
+  if (output == nullptr) FAIL("Missing bound animation output");
+  CHECK(*imported.animation == output->id);
 }
 
 Content::ActorArchetypeDefinition SpecialAnimationFixture() {
@@ -1420,7 +1454,7 @@ TEST_CASE("Enemy animation import preserves zero as no replacement bank",
       GENERATE(std::uint8_t{0}, std::uint8_t{0x10}, std::uint8_t{0xF0});
   const auto imported =
       VS::test_support::Required(VS::Extract::ImportEnemyAnimationBinding(
-          {.path = "BATTLE/BATTLE.PRG", .bytes = {}}, {}, {}, 2, 2, 141,
+          {.path = "BATTLE/BATTLE.PRG", .bytes = {}}, {}, {}, {}, 2, 2, 141,
           selected));
   CHECK_FALSE(imported.animation);
   CHECK_FALSE(imported.source);
@@ -1436,16 +1470,17 @@ TEST_CASE("Enemy animation import follows body banks and copied selection bits",
   const auto archetype = SpecialAnimationFixture();
   const std::array files{Content::DataStore::Entry{
       .path = "OBJ/A4_SP2.SEQ", .lba = 7000, .size = 4096, .form = "raw"}};
+  const auto manifest = VS::test_support::DiscPathModelManifest(files);
   const auto imported =
       VS::test_support::Required(VS::Extract::ImportEnemyAnimationBinding(
-          {.path = "BATTLE/BATTLE.PRG", .bytes = {}}, files, archetype, 9, 7,
-          action, selected));
+          {.path = "BATTLE/BATTLE.PRG", .bytes = {}}, files, manifest,
+          archetype, 9, 7, action, selected));
   const auto host = std::make_unique<FakeAssetHost>();
   auto actor = ActorWithModel(9);
   actor.special_sequence_lbas[1] = 7000;
   actor.special_sequence_sizes[1] = 4096;
   host->actors[3] = actor;
-  CheckImportedAnimationRead(*host, imported, files, 7, selected);
+  CheckImportedAnimationRead(*host, imported, files, manifest, 7, selected);
 }
 
 TEST_CASE("Model-two animation import uses weapon category and native fallback",
@@ -1466,13 +1501,14 @@ TEST_CASE("Model-two animation import uses weapon category and native fallback",
                                                    .lba = 0x1943E + 31,
                                                    .size = 4096,
                                                    .form = "raw"}};
+  const auto manifest = VS::test_support::DiscPathModelManifest(files);
   const auto imported =
       VS::test_support::Required(VS::Extract::ImportEnemyAnimationBinding(
-          battle, files, {}, 2, 7, 141, 3));
+          battle, files, manifest, {}, 2, 7, 141, 3));
   const auto host = std::make_unique<FakeAssetHost>();
   ImportSpecialTables(*host, battle);
   host->actors[3] = ActorWithModel(2);
-  CheckImportedAnimationRead(*host, imported, files, 7, 3);
+  CheckImportedAnimationRead(*host, imported, files, manifest, 7, 3);
   CHECK(imported.source == (fallback ? "OBJ/A4_SP1.SEQ" : "OBJ/A4_SP3.SEQ"));
 }
 
@@ -1507,7 +1543,7 @@ TEST_CASE("Enemy animation import refuses missing banks and source reads",
     }
   }
   const auto refused = VS::Extract::ImportEnemyAnimationBinding(
-      battle, {}, archetype, model, category, action, selection);
+      battle, {}, {}, archetype, model, category, action, selection);
   if (refused) FAIL("Invalid source animation accepted");
   CHECK_FALSE(refused.error().empty());
 }
@@ -1526,8 +1562,9 @@ TEST_CASE(
   if (std::string_view(mismatch) == "extension") file.path = "OBJ/A4_SP1.SHP";
   if (std::string_view(mismatch) == "form") file.form = "mode2";
   const std::array files{file};
-  const auto refused =
-      VS::Extract::ImportEnemyAnimationBinding(battle, files, {}, 2, 2, 141, 1);
+  const auto manifest = VS::test_support::DiscPathModelManifest(files);
+  const auto refused = VS::Extract::ImportEnemyAnimationBinding(
+      battle, files, manifest, {}, 2, 2, 141, 1);
   if (refused) FAIL("Unmatched special animation source was accepted");
   CHECK(refused.error().contains("no extracted .SEQ file's read"));
 }
@@ -1538,7 +1575,8 @@ TEST_CASE("Enemy animation import excludes selectors unused by presentation",
                                std::uint16_t{224}, std::uint16_t{255});
   const auto imported =
       VS::test_support::Required(VS::Extract::ImportEnemyAnimationBinding(
-          {.path = "BATTLE/BATTLE.PRG", .bytes = {}}, {}, {}, 9, 2, action, 1));
+          {.path = "BATTLE/BATTLE.PRG", .bytes = {}}, {}, {}, {}, 9, 2, action,
+          1));
   CHECK_FALSE(imported.animation);
   CHECK_FALSE(imported.source);
   CHECK_FALSE(imported.refuse_animation);
@@ -1562,7 +1600,8 @@ TEST_CASE(
   body->shp.layout.special_sequence_sizes[1] = bytes;
   archetype.body = std::move(body);
   const auto imported = VS::Extract::ImportEnemyAnimationBinding(
-      {.path = "BATTLE/BATTLE.PRG", .bytes = {}}, {}, archetype, 9, 2, 165, 2);
+      {.path = "BATTLE/BATTLE.PRG", .bytes = {}}, {}, {}, archetype, 9, 2, 165,
+      2);
   if (bytes >= 2048) {
     if (imported) FAIL("Missing declared special bank was accepted");
     CHECK(imported.error().contains("missing special-animation slot"));
@@ -1656,9 +1695,11 @@ void CheckEnemyAnimationBindings(FakeAssetHost& host,
       if ((action.effect_model & 15) == 0) continue;
       ++counts.selected;
       if (action.action_id == 0) ++counts.empty_actions;
+      const auto* manifest = store.Conversions();
+      if (manifest == nullptr) FAIL("Missing conversion manifest");
       const auto imported =
           VS::test_support::Required(VS::Extract::ImportEnemyAnimationBinding(
-              battle, store.Entries(), *archetype, model, category,
+              battle, store.Entries(), *manifest, *archetype, model, category,
               action.action_id, action.effect_model));
       if (!imported.animation) {
         if (imported.refuse_animation) {
@@ -1669,8 +1710,8 @@ void CheckEnemyAnimationBindings(FakeAssetHost& host,
         CheckUnboundSourceAnimation(host, enemy, action, category, imported);
         continue;
       }
-      CheckImportedAnimationRead(host, imported, store.Entries(), category,
-                                 action.effect_model);
+      CheckImportedAnimationRead(host, imported, store.Entries(), *manifest,
+                                 category, action.effect_model);
       CheckImportedAnimationResource(store, *archetype, imported.animation);
     }
   }
@@ -1822,6 +1863,15 @@ TEST_CASE("Shared actor models bind the immutable resource and retain textures",
   CHECK(request.data == AssetAddress::kNone);
   CHECK(host.actor_textures[5].references == 2);
   CHECK(host.actor_textures[6].references == 2);
+}
+
+TEST_CASE("Shared actor models bind the actor to the native model",
+          "[content-slice][content][actor-assets]") {
+  const auto owner = std::make_unique<FakeAssetHost>();
+  FakeAssetHost& host = *owner;
+  ActorAssetLoadState state;
+  ActorAssetRequest request = SharedModelRequest(host);
+  CHECK(Content::UpdateActorModelLoad(host, state, request) == kAssetDone);
   const ActorAssetRecord& actor = Required(host.actors[3]);
   CHECK(actor.model == AssetAddress::kNone);
   CHECK(actor.native_model == request.native_model);
@@ -1845,27 +1895,28 @@ TEST_CASE("Shared actor models place the actor and upload both palettes",
   CHECK(host.cluts[1].row == 0x19);
 }
 
-TEST_CASE("Actor model releases free the model, sequences and texture slots",
+TEST_CASE("Actor model releases free the model and texture slots",
           "[content-slice][content][actor-assets]") {
   const auto owner = std::make_unique<FakeAssetHost>();
   FakeAssetHost& host = *owner;
-  ActorAssetRecord actor = ActorWithModel(9);
-  actor.model = host.AddBlock(0x40);
-  actor.holds_texture_slots = true;
-  actor.texture_slot = 20;
-  host.actors[3] = actor;
-  host.actor_textures[20].references = 1;
-  CHECK(Content::ReleaseActorModel(host, 3) == 0);
+  const ActorAssetRecord actor = ReleaseHeldModel(host);
   CHECK(host.low_frees == std::vector{actor.model});
+  CHECK(host.actor_textures[20].references == 0);
+  REQUIRE(host.retired_pages.size() == 1);
+  CHECK(host.retired_pages[0].first == 31);
+  CHECK(host.cleared_actors == std::vector{3});
+}
+
+TEST_CASE("Actor model releases free the embedded, common and battle sequences",
+          "[content-slice][content][actor-assets]") {
+  const auto owner = std::make_unique<FakeAssetHost>();
+  FakeAssetHost& host = *owner;
+  static_cast<void>(ReleaseHeldModel(host));
   using Content::ActorSequenceKind;
   REQUIRE(host.released_sequences.size() == 3);
   CHECK(host.released_sequences[0].kind == ActorSequenceKind::kEmbedded);
   CHECK(host.released_sequences[1].kind == ActorSequenceKind::kCommon);
   CHECK(host.released_sequences[2].kind == ActorSequenceKind::kBattle);
-  CHECK(host.actor_textures[20].references == 0);
-  REQUIRE(host.retired_pages.size() == 1);
-  CHECK(host.retired_pages[0].first == 31);
-  CHECK(host.cleared_actors == std::vector{3});
 }
 
 TEST_CASE("Typed actor model release stops its native sound bank once",
@@ -1904,12 +1955,8 @@ TEST_CASE(
     "[content-slice][content][actor-assets]") {
   const auto owner = std::make_unique<FakeAssetHost>();
   FakeAssetHost& host = *owner;
-  ActorAssetLoadState state;
-  ActorAssetRequest request = SharedModelRequest(host);
-  REQUIRE(Content::UpdateActorModelLoad(host, state, request) == kAssetDone);
-  request.shared_model.reset();
-  std::weak_ptr<const Content::ActorModelResource> resource =
-      host.actor_resources[2];
+  const std::weak_ptr<const Content::ActorModelResource> resource =
+      SharedModelHeldByTwo(host);
   CHECK(Content::ReleaseActorModel(host, 2) == 0);
   CHECK(host.stopped_native_sounds.empty());
   CHECK_FALSE(resource.expired());
@@ -1919,10 +1966,19 @@ TEST_CASE(
   CHECK(Content::ReleaseActorModel(host, 3) == 0);
   CHECK(host.stopped_native_sounds == std::vector{3});
   CHECK(resource.expired());
+}
+
+TEST_CASE("Actor model releases of a shared resource free no heap block",
+          "[content-slice][content][actor-assets]") {
+  const auto owner = std::make_unique<FakeAssetHost>();
+  FakeAssetHost& host = *owner;
+  static_cast<void>(SharedModelHeldByTwo(host));
+  CHECK(Content::ReleaseActorModel(host, 2) == 0);
+  CHECK(Content::ReleaseActorModel(host, 3) == 0);
   CHECK(host.low_frees.empty());
   CHECK(host.actor_textures[5].references == 0);
   CHECK(host.actor_textures[6].references == 0);
-  CHECK(host.cleared_actors == std::vector{2, 6, 3});
+  CHECK(host.cleared_actors == std::vector{2, 3});
 }
 
 TEST_CASE("Battle sequence loads end at once without a sequence file",
@@ -1955,6 +2011,7 @@ TEST_CASE("Sequence files come from the table of each request sub kind",
   const auto pair_file = Content::ResolveMaterialSequenceSource(host, pair);
   REQUIRE(material_file.has_value());
   REQUIRE(pair_file.has_value());
+  if (!material_file || !pair_file) return;
   CHECK(material_file->sector == 20 + 0x18043);
   CHECK(material_file->bytes == 2048);
   CHECK(pair_file->sector == 30 + 0x1943E);
@@ -1973,6 +2030,7 @@ TEST_CASE("Material model sequence requests rewrite their material and model",
   CHECK(pair.material == 2);
   CHECK(pair.model_id == 0);
   REQUIRE(file.has_value());
+  if (!file) return;
   CHECK(file->sector == 30 + 0x1943E);
 }
 
@@ -1992,6 +2050,7 @@ TEST_CASE("Special sequence files come from the actor or end without one",
   special.sub_kind = 5;
   const auto file = Content::ResolveMaterialSequenceSource(host, special);
   REQUIRE(file.has_value());
+  if (!file) return;
   CHECK(file->sector == 7000);
   CHECK(file->bytes == 4096);
   ActorAssetLoadState unknown_state;
@@ -2424,9 +2483,19 @@ TEST_CASE("Special sequence releases drop the actor's special bank",
   const ActorAssetRecord& released = Required(host.actors[5]);
   CHECK(released.special_sequence == AssetAddress::kNone);
   CHECK(released.battle_animation_count == 0);
+  CHECK(host.low_frees.empty());
+}
+
+TEST_CASE("Sequence releases ignore an unknown kind and refuse an absent actor",
+          "[content-slice][content][actor-assets]") {
+  const auto owner = std::make_unique<FakeAssetHost>();
+  FakeAssetHost& host = *owner;
+  ActorAssetRecord actor;
+  actor.special_sequence = host.AddBlock(8);
+  host.actors[5] = actor;
   CHECK(Content::ReleaseActorSequence(host, 5, 3) == 0);
   CHECK(Content::ReleaseActorSequence(host, 6, 5) == -1);
-  CHECK(host.released_sequences.size() == 1);
+  CHECK(host.released_sequences.empty());
   CHECK(host.low_frees.empty());
 }
 

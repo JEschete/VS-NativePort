@@ -37,30 +37,10 @@ namespace {
 
 namespace content = VS::Content;
 namespace actors = VS::Actors;
-using JsonPointer = content::JsonDocument::json_pointer;
 using SetPtr = std::shared_ptr<const content::AnimationSetDocument>;
+using VS::test_support::ColdReadEdited;
 using VS::test_support::ErrorOf;
 using VS::test_support::Required;
-
-// The record's edits applied to `document`, each from the value the cold read
-// recorded; `undo` applies them back from their new values.
-content::JsonDocument Edited(content::JsonDocument document,
-                             const content::JsonDocument& record, bool undo) {
-  const auto owner = record.at("record").get<std::string>();
-  REQUIRE(!record.at("edits").empty());
-  for (const content::JsonDocument& edit : record.at("edits")) {
-    const auto pointer = edit.at("pointer").get<std::string>();
-    CAPTURE(pointer);
-    CHECK(pointer.starts_with(owner));
-    REQUIRE(document.contains(JsonPointer(pointer)));
-    content::JsonDocument& value = document.at(JsonPointer(pointer));
-    const content::JsonDocument& from = edit.at(undo ? "to" : "from");
-    REQUIRE(edit.at("to") != edit.at("from"));
-    REQUIRE(value == from);
-    value = edit.at(undo ? "from" : "to");
-  }
-  return document;
-}
 
 // The set's file as its author sees it.
 content::JsonDocument SetJson(const content::DataStore& store,
@@ -219,10 +199,10 @@ void CheckColdReadEdit(const content::DataStore& store,
   const SetPtr original = ReadSet(json, id);
   CHECK(*original == *Required(content::LoadAnimationSetDefinition(store, id)));
 
-  const content::JsonDocument edited_json = Edited(json, record, false);
+  const content::JsonDocument edited_json = ColdReadEdited(json, record, false);
   const SetPtr edited = ReadSet(edited_json, id);
   CHECK(*edited != *original);
-  CHECK(Edited(edited_json, record, true) == json);
+  CHECK(ColdReadEdited(edited_json, record, true) == json);
   CheckFitsEsq(store, *original, *edited, events);
 
   const auto before = CheckBinds(store, id, original, entry);

@@ -25,6 +25,7 @@
 #include "Content/ShpModelFiles.hpp"
 #include "Content/WepModelFiles.hpp"
 #include "Extract/AnimationAuthoring.hpp"
+#include "Extract/ModelNaming.hpp"
 #include "Extract/ShpModelConversion.hpp"
 #include "Extract/ZudConversion.hpp"
 
@@ -76,17 +77,18 @@ constexpr std::array kSchemas{
 };
 
 // The converters whose outputs hold the byte layout; the readable payload
-// replaces it in their every model (UpgradeReadable).
+// replaces it in their every model (UpgradeReadable). The models end at the
+// versions with the ids the disc files suggest; UpgradeModelIds names them.
 constexpr std::array kReadableConverters{
     VersionStep{.name = Content::kShpModelConverterName,
                 .from = kByteLayoutShpVersion,
-                .to = Content::kShpModelConverterVersion},
+                .to = kLegacyShpModelVersion},
     VersionStep{.name = Content::kZudArchetypeConverterName,
                 .from = kByteLayoutShpVersion,
                 .to = Content::kZudArchetypeConverterVersion},
     VersionStep{.name = Content::kWepModelConverterName,
                 .from = kByteLayoutWepVersion,
-                .to = Content::kWepModelConverterVersion},
+                .to = kLegacyWepModelVersion},
 };
 
 // The layout members the readable form renames, from their old names.
@@ -881,6 +883,10 @@ std::expected<ModelAuthoringReport, std::string> UpgradeModelAuthoring(
                               });
   if (!readable) return std::unexpected(readable.error());
   report.written += *readable;
+  auto named = UpgradeModelIds(root);
+  if (!named) return std::unexpected(named.error());
+  report.named = named->renamed;
+  report.written += named->written;
   return report;
 }
 

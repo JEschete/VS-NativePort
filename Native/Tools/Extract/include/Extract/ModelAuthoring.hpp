@@ -30,6 +30,7 @@ struct ModelAuthoringReport {
   std::size_t written = 0;   // files written, with the manifest
   std::size_t motion_documents = 0;  // final named-motion schema transitions
   std::size_t readable = 0;  // payloads moved to the readable layout and bones
+  std::size_t named = 0;     // models and banks given their semantic ids
 };
 
 // Reads the header of the model payload `payload` as
@@ -48,7 +49,7 @@ ReadUpgradingModelHeader(const Content::JsonDocument& payload,
 // values; the converter versions are published last, and a file whose
 // payload is already current is left as it is, so an interrupted run
 // resumes. A material whose name is not the numbered flags_<hex> form keeps
-// it.
+// it. Last, the models and banks take their semantic ids (UpgradeModelIds).
 [[nodiscard]] std::expected<ModelAuthoringReport, std::string>
 UpgradeModelAuthoring(const std::filesystem::path& root);
 

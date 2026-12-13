@@ -34,6 +34,7 @@
 #include "Extract/EsqConversion.hpp"
 #include "Extract/ImageConversion.hpp"
 #include "Extract/ImageFilesWriter.hpp"
+#include "Extract/ModelNaming.hpp"
 #include "Extract/ShpModelConversion.hpp"
 
 namespace VS::Extract {
@@ -324,10 +325,11 @@ std::vector<SourceDependency> DependenciesOf(
 class SheetPlanner {
  public:
   SheetPlanner(const SourceFile& program, SeqEventTable events,
-               SourceCache& cache)
+               SourceCache& cache, const PathIdentities& characters)
       : table_(DependencyOf(program, kTableRole)),
         events_(std::move(events)),
-        cache_(&cache) {}
+        cache_(&cache),
+        characters_(&characters) {}
 
   Result<SheetConversion> Plan(const SourceFile& sheet,
                                std::string_view set_path) {
@@ -403,10 +405,10 @@ class SheetPlanner {
     texture.palette.assign(
         own.palettes.begin(),
         own.palettes.begin() + static_cast<std::ptrdiff_t>(entries));
-    auto image = ImageIdForDiscPath(owner->path);
-    if (!image) return std::unexpected(image.error());
+    auto identity = IdentityOf(*characters_, owner->path);
+    if (!identity) return std::unexpected(identity.error());
     texture.owner = owner->path;
-    texture.palette_image = std::move(*image);
+    texture.palette_image = ModelImageId((*identity)->id);
     std::ranges::sort(texture.dependencies, {}, &ImageDependency::source);
     return &textures_.emplace(model, std::move(texture)).first->second;
   }
@@ -414,6 +416,7 @@ class SheetPlanner {
   ImageDependency table_;  // BATTLE.PRG, which pairs sheets with sets
   SeqEventTable events_;
   SourceCache* cache_;
+  const PathIdentities* characters_;  // the models' semantic ids
   std::map<std::int32_t, ModelTexture> textures_;
 };
 
@@ -619,8 +622,11 @@ std::expected<ModelConversionReport, std::string> ConvertDiscActorTextures(
     if (!events) return std::unexpected(events.error());
     auto sets = SheetSets(program, *sources);
     if (!sets) return std::unexpected(sets.error());
+    auto identities = ReadModelIdentities(root, start->entries);
+    if (!identities) return std::unexpected(identities.error());
     SourceCache cache(root, *sources);
-    SheetPlanner planner(program, std::move(*events), cache);
+    SheetPlanner planner(program, std::move(*events), cache,
+                         identities->characters);
     for (const SourceFile& sheet : sources->sheets) {
       const auto set = sets->find(sheet.path);
       if (set == sets->end()) continue;
@@ -631,6 +637,7 @@ std::expected<ModelConversionReport, std::string> ConvertDiscActorTextures(
       jobs.push_back({.expected = std::move(*expected),
                       .companions = {},
                       .aliases = {},
+                      .companion_aliases = {},
                       .convert = [plan = std::move(*conversion)] {
                         return ConvertSheet(plan);
                       }});

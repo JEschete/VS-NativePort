@@ -29,11 +29,11 @@
 //                null, {"animation": id}, a converted bank, or
 //                {"bones": n, "bank": ...}, a bank of its own as
 //                vs.actor-animation writes it (ActorAnimation.hpp)
-// An id is a conversion output id (e.g. model.obj.0a, model.obj.01.wep,
-// animation.obj.00_bt1), so an edit to that output reaches every archetype
-// that names it. The reader checks each value's type and range and names the
-// member at fault; the loader checks that each id names an output of the
-// right kind.
+// An id is a conversion output id (e.g. model.character.ashley-riot,
+// model.weapon.battle-knife, animation.ashley-riot.dagger), so an edit to that
+// output reaches every archetype that names it. The reader checks each value's
+// type and range and names the member at fault; the loader checks that each id
+// names an output of the right kind.
 namespace VS::Content {
 
 inline constexpr std::string_view kActorArchetypeSchema = "vs.actor-archetype";
@@ -54,7 +54,7 @@ inline constexpr int kArchetypeShieldItemOffset = 31;
 // The encyclopedia preview passes each to vs_battle_populateDataSlot.
 struct ArchetypeHeader {
   // The SHP's model id: its sharing key and, for a converted body, the
-  // model.obj.<hex> number.
+  // OBJ/<hex>.SHP number.
   std::uint8_t model_id = 0;
   std::uint8_t blade_item_id = 0;  // 0 for none
   // The battle SEQ sharing key: 1-9 the blade's category, else

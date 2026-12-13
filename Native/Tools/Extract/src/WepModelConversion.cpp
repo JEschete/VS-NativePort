@@ -23,6 +23,7 @@
 #include "Extract/ImageConversion.hpp"
 #include "Extract/ImageFilesWriter.hpp"
 #include "Extract/ModelAuthoring.hpp"
+#include "Extract/ModelNaming.hpp"
 
 namespace VS::Extract {
 using Content::ConversionOutput;
@@ -139,12 +140,11 @@ Check VerifyWeapon(const WepModelDocument& document, std::string_view stem,
   return {};
 }
 
-// The manifest entry `source` makes, without its files.
-Result<ConversionOutput> WeaponOutputOf(const SourceFile& source) {
-  auto id = WepModelIdForDiscPath(source.path);
-  if (!id) return std::unexpected(id.error());
+// The manifest entry `source` makes as `id`, without its files.
+ConversionOutput WeaponOutputOf(const SourceFile& source,
+                                const std::string& id) {
   return ConversionOutput{
-      .id = std::move(*id),
+      .id = id,
       .source = source.path,
       .source_sha256 = HashOf(source),
       .converter = std::string(Content::kWepModelConverterName),
@@ -155,19 +155,16 @@ Result<ConversionOutput> WeaponOutputOf(const SourceFile& source) {
       .alias_of = {}};
 }
 
-Result<WepModelDocument> DocumentOf(const SourceFile& source) {
+Result<WepModelDocument> DocumentOf(const SourceFile& source,
+                                    const std::string& id) {
   auto wep = Content::DecodeWep(source.bytes);
   if (!wep) {
     return std::unexpected(std::format("{}: {}", source.path, wep.error()));
   }
-  auto id = WepModelIdForDiscPath(source.path);
-  if (!id) return std::unexpected(id.error());
-  auto image = WepImageIdForDiscPath(source.path);
-  if (!image) return std::unexpected(image.error());
-  return WepModelDocument{.id = std::move(*id),
+  return WepModelDocument{.id = id,
                           .source = source.path,
                           .source_sha256 = HashOf(source),
-                          .image_id = std::move(*image),
+                          .image_id = ModelImageId(id),
                           .wep = std::move(*wep)};
 }
 
@@ -245,20 +242,21 @@ std::expected<std::vector<ImageFile>, std::string> EncodeWepModelFiles(
 }
 
 std::expected<ConvertedModel, std::string> ConvertWepModel(
-    const SourceFile& source) {
-  auto document = DocumentOf(source);
+    const SourceFile& source, const std::string& id) {
+  if (!Content::IsContentId(id)) {
+    return std::unexpected(std::format(
+        "{}: '{}' is not a valid weapon model id", source.path, id));
+  }
+  auto document = DocumentOf(source, id);
   if (!document) return std::unexpected(document.error());
-  auto stem = StemOf(source.path);
-  if (!stem) return std::unexpected(stem.error());
-  auto files = EncodeWepModelFiles(*document, *stem);
+  const std::string stem = ModelFileStem(id);
+  auto files = EncodeWepModelFiles(*document, stem);
   if (!files) return std::unexpected(files.error());
-  if (auto verified = VerifyWeapon(*document, *stem, *files, source);
+  if (auto verified = VerifyWeapon(*document, stem, *files, source);
       !verified) {
     return std::unexpected(verified.error());
   }
-  auto output = WeaponOutputOf(source);
-  if (!output) return std::unexpected(output.error());
-  return ConvertedModelOf(std::move(*output), std::move(*files),
+  return ConvertedModelOf(WeaponOutputOf(source, id), std::move(*files),
                           Content::kWepModelDirectory);
 }
 
@@ -272,6 +270,8 @@ std::expected<ModelConversionReport, std::string> ConvertDiscWeapons(
   }
   auto start = StartRun(root);
   if (!start) return std::unexpected(start.error());
+  auto identities = ReadModelIdentities(root, start->entries);
+  if (!identities) return std::unexpected(identities.error());
   std::vector<ModelJob> jobs;
   for (const Content::DataStore::Entry& entry : start->entries) {
     if (entry.form != kRawForm ||
@@ -280,14 +280,19 @@ std::expected<ModelConversionReport, std::string> ConvertDiscWeapons(
     }
     auto source = ReadSource(root, entry.path);
     if (!source) return std::unexpected(source.error());
-    auto expected = WeaponOutputOf(*source);
-    if (!expected) return std::unexpected(expected.error());
-    jobs.push_back({.expected = std::move(*expected),
-                    .companions = {},
-                    .aliases = {},
-                    .convert = [source = std::move(*source)] {
-                      return ConvertWepModel(source);
-                    }});
+    auto identity = IdentityOf(identities->weapons, entry.path);
+    if (!identity) return std::unexpected(identity.error());
+    // The id the disc file suggests stays a compatibility alias.
+    auto legacy = WepModelIdForDiscPath(entry.path);
+    if (!legacy) return std::unexpected(legacy.error());
+    jobs.push_back(
+        {.expected = WeaponOutputOf(*source, (*identity)->id),
+         .companions = {},
+         .aliases = {*std::move(legacy)},
+         .companion_aliases = {},
+         .convert = [source = std::move(*source), id = (*identity)->id] {
+           return ConvertWepModel(source, id);
+         }});
   }
   return RunModelConverter(root, *start,
                            {.name = Content::kWepModelConverterName,

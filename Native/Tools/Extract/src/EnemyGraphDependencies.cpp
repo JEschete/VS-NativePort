@@ -223,12 +223,8 @@ class DependencyCollector {
     // The typed bank reader authenticates this unique SHP owner relationship.
     for (const auto& dependency : output->dependencies) {
       if (!dependency.source.ends_with(Content::kShpExtension)) continue;
-      const auto owner =
-          std::ranges::find_if(manifest->outputs, [&](const auto& candidate) {
-            return candidate.converter == kModel.name &&
-                   candidate.source == dependency.source;
-          });
-      if (owner == manifest->outputs.end()) {
+      const auto* owner = manifest->FindSource(kModel.name, dependency.source);
+      if (owner == nullptr) {
         return std::unexpected(std::string(id) + ": missing bank owner");
       }
       return Resource(owner->id, kModel);

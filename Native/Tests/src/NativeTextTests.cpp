@@ -1142,6 +1142,7 @@ text::SourceDependency AddEnemyStoreArchetype(
        .parts = std::vector<std::optional<VS::Extract::ZudPart>>(
            text::kZudSectionCount),
        .lender = std::nullopt,
+       .lender_id = {},
        .events = {
            .source = program.path,
            .source_sha256 = VS::Extract::HashOf(program),
@@ -1637,9 +1638,12 @@ struct EnemyPublicationFixture {
     const auto items = VS::test_support::AllItemCatalog();
     const auto actions = VS::test_support::SyntheticActions().definitions;
     const std::array<std::string, 1> names{""};
+    const auto* manifest = (*store)->Conversions();
+    if (manifest == nullptr) return std::unexpected("Missing manifest");
     return VS::Extract::ConvertEnemyGraph(
         **store, *sources, identities,
-        {*battle, *executable, (*store)->Entries(), *items, actions, names},
+        {*battle, *executable, (*store)->Entries(), *manifest, *items, actions,
+         names},
         force);
   }
 

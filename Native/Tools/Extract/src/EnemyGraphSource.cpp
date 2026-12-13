@@ -680,8 +680,8 @@ class GraphImporter {
         {identity.enemy, identity.species, equipment->loadout, equipment->loot,
          record.import},
         *body,
-        {resources_.battle, resources_.executable, resources_.files, archetype,
-         resources_.actions});
+        {resources_.battle, resources_.executable, resources_.files,
+         resources_.manifest, archetype, resources_.actions});
     if (!definition) return std::unexpected(definition.error());
     auto rows = DefinitionRows(*definition, *equipment, canonical);
     if (!rows) return std::unexpected(rows.error());

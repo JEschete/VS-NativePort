@@ -117,6 +117,9 @@
     <ClCompile Include="src\ModelAuthoring.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\ModelNaming.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\RoomConversion.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -259,6 +262,9 @@
       <Filter>include\Extract</Filter>
     </ClInclude>
     <ClInclude Include="include\Extract\ModelAuthoring.hpp">
+      <Filter>include\Extract</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Extract\ModelNaming.hpp">
       <Filter>include\Extract</Filter>
     </ClInclude>
     <ClInclude Include="include\Extract\RoomConversion.hpp">

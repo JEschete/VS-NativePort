@@ -130,9 +130,13 @@ std::expected<Result, std::string> WithEnemyInputs(
   auto actions = Content::ParseActionCatalog(*action_csv, *hits_csv);
   if (!items) return std::unexpected(items.error());
   if (!actions) return std::unexpected(actions.error());
+  const Content::ConversionManifest* const manifest = store.Conversions();
+  if (manifest == nullptr) {
+    return std::unexpected("enemy graph: missing conversion manifest");
+  }
   return use(*sources,
-             EnemyGraphResources{*battle, *executable, store.Entries(), *items,
-                                 *actions, *names});
+             EnemyGraphResources{*battle, *executable, store.Entries(),
+                                 *manifest, *items, *actions, *names});
 }
 
 std::expected<std::optional<std::string>, std::string> ExistingText(

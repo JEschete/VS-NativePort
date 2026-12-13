@@ -7,7 +7,7 @@
     {
       "source_selector": 129,
       "actor_models": [
-        {"model": "model.obj.00", "legacy_model_id": 0, "texture_region": null}
+        {"model": "model.character.untitled-000", "legacy_model_id": 0, "texture_region": null}
       ],
       "source_texture_row": null,
       "bones": 2,
@@ -134,9 +134,9 @@
       "source_selector": 58,
       "actor_models": [
         {
-          "model": "model.obj.3a",
+          "model": "model.character.untitled-058",
           "legacy_model_id": 58,
-          "texture_region": {"model": "model.obj.3a", "origin_y": 0}
+          "texture_region": {"model": "model.character.untitled-058", "origin_y": 0}
         }
       ],
       "source_texture_row": 64,

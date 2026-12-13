@@ -9,6 +9,7 @@
 
 #include "Actors/ActorSpawning.hpp"
 #include "Battle/Ai/ActorSettings.hpp"
+#include "Content/ConversionManifest.hpp"
 #include "Content/EnemyCatalog.hpp"
 #include "Content/NativeText.hpp"
 
@@ -40,6 +41,8 @@ struct EnemyTemplateSources {
   const Content::EnemyCatalog& enemies;
   // The text the enemy, weapon and unarmed names name.
   const Content::NativeTextCatalog& text;
+  // The conversions whose WEP outputs give each weapon model's disc number.
+  const Content::ConversionManifest& models;
   // The BATTLE.PRG tables the AI settings word indexes.
   const Battle::Ai::ActorAiSettingsTables& ai_tables;
   // Required only when a limb action binds a special animation.

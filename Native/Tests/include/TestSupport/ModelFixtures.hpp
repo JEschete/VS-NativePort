@@ -185,6 +185,29 @@ inline void RecordConverterVersion(const std::filesystem::path& root,
   REQUIRE(Extract::WriteConversionManifest(root, *manifest).has_value());
 }
 
+// A manifest registering each SHP and SEQ file of `files` under the id its
+// disc path suggests (model.obj.d0, animation.obj.00_bt1), for the imports
+// that look a file's converted model up.
+[[nodiscard]] inline Content::ConversionManifest DiscPathModelManifest(
+    std::span<const Content::DataStore::Entry> files) {
+  Content::ConversionManifest manifest;
+  for (const Content::DataStore::Entry& file : files) {
+    Content::ConversionOutput output;
+    if (file.path.ends_with(Content::kShpExtension)) {
+      output.id = Required(Extract::ShpModelIdForDiscPath(file.path));
+      output.converter = Content::kShpModelConverterName;
+    } else if (file.path.ends_with(Content::kSeqExtension)) {
+      output.id = Required(Extract::SeqAnimationIdForDiscPath(file.path));
+      output.converter = Content::kSeqAnimationConverterName;
+    } else {
+      continue;
+    }
+    output.source = file.path;
+    manifest.outputs.push_back(std::move(output));
+  }
+  return manifest;
+}
+
 // The semantic id room naming gives room file `source` (MAP/MAP009.MPD) from
 // the extracted files under `root`.
 [[nodiscard]] inline std::string NamedRoomId(const std::filesystem::path& root,
@@ -281,6 +304,29 @@ inline void RecordConverterVersion(const std::filesystem::path& root,
     std::string_view relative) {
   const std::filesystem::path path = TestDataPath(relative);
   return Required(Content::ParseJsonText(ReadModel(path), relative));
+}
+
+// A seeded cold read record's edits applied to `document`, each from the
+// value the cold read recorded; `undo` applies them back from their new
+// values.
+[[nodiscard]] inline Content::JsonDocument ColdReadEdited(
+    Content::JsonDocument document, const Content::JsonDocument& record,
+    bool undo) {
+  using JsonPointer = Content::JsonDocument::json_pointer;
+  const auto owner = record.at("record").get<std::string>();
+  REQUIRE(!record.at("edits").empty());
+  for (const Content::JsonDocument& edit : record.at("edits")) {
+    const auto pointer = edit.at("pointer").get<std::string>();
+    CAPTURE(pointer);
+    CHECK(pointer.starts_with(owner));
+    REQUIRE(document.contains(JsonPointer(pointer)));
+    Content::JsonDocument& value = document.at(JsonPointer(pointer));
+    const Content::JsonDocument& from = edit.at(undo ? "to" : "from");
+    REQUIRE(edit.at("to") != edit.at("from"));
+    REQUIRE(value == from);
+    value = edit.at(undo ? "from" : "to");
+  }
+  return document;
 }
 
 // `json` formatted as text and parsed back.

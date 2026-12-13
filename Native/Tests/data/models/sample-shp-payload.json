@@ -1,7 +1,7 @@
 {
   "schema": "vs.shp-model",
   "schema_version": 7,
-  "id": "model.obj.4f",
+  "id": "model.character.untitled-079",
   "source": "OBJ/4F.SHP",
   "source_sha256": "53b6630663821b31c83b79fd3d4bcc7c9f3ebd79ef5a6d3f85fc87cd5a77bcf2",
   "colored": false,
@@ -255,12 +255,12 @@
     ]
   },
   "texture": {
-    "image": "image.obj.4f",
+    "image": "image.character.untitled-079",
     "palette_row_colors": 4
   },
   "sequences": [
     {
-      "id": "animation.obj.4f_bt1",
+      "id": "animation.untitled-079.common",
       "animation": {
         "schema": "vs.actor-animation",
         "schema_version": 3,
@@ -329,7 +329,7 @@
   "sequence_slots": {
     "battle": {
       "common": {
-        "bank": "animation.obj.4f_bt1",
+        "bank": "animation.untitled-079.common",
         "source": {
           "lba": 300,
           "bytes": 2048

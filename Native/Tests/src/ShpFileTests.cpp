@@ -54,6 +54,7 @@
 #include "Extract/EtmConversion.hpp"
 #include "Extract/ImageFilesWriter.hpp"
 #include "Extract/ModelAuthoring.hpp"
+#include "Extract/ModelNaming.hpp"
 #include "Extract/ShpModelConversion.hpp"
 #include "Extract/WepModelConversion.hpp"
 #include "Extract/ZudConversion.hpp"
@@ -83,6 +84,14 @@ constexpr std::size_t kVertexPadAt = 6;
 constexpr std::size_t kFlatIndicesAt = 4;
 constexpr std::size_t kColoredCommandAt = 11;
 constexpr std::byte kBadByte{0x7F};
+// The file stems and ids the fixture discs give OBJ\4F.SHP, OBJ\50.SHP and
+// OBJ\51.SHP: no template names them, so each is untitled by its number.
+constexpr std::string_view kLenderStem = "untitled-079";
+constexpr std::string_view kBorrowerStem = "untitled-080";
+constexpr std::string_view kFourBitStem = "untitled-081";
+constexpr std::string_view kLenderId = "model.character.untitled-079";
+constexpr std::string_view kBorrowerId = "model.character.untitled-080";
+constexpr std::string_view kLenderImageUri = "untitled-079.png";
 
 std::uint32_t Read32(std::span<const std::byte> bytes, std::size_t at) {
   std::uint32_t value = 0;
@@ -523,26 +532,28 @@ extract::ConvertedModel Converted(const extract::ShpConversion& conversion) {
 
 // The manifest entry of OBJ\4F.SHP converted with its own texture.
 void CheckOwnTextureOutput(const content::ConversionOutput& output) {
-  CHECK(output.id == "model.obj.4f");
+  CHECK(output.id == kLenderId);
   CHECK(output.source == "OBJ/4F.SHP");
   CHECK(output.converter == content::kShpModelConverterName);
   CHECK(output.dependencies.empty());
   const std::vector<std::string> files{
-      "models/characters/4F.gltf", "models/characters/4F.bin",
-      "models/characters/4F.png", "models/characters/4F.image.json",
-      "models/characters/4F.palettes.png"};
+      "models/characters/untitled-079.gltf",
+      "models/characters/untitled-079.bin",
+      "models/characters/untitled-079.png",
+      "models/characters/untitled-079.image.json",
+      "models/characters/untitled-079.palettes.png"};
   CHECK(output.files == files);
 }
 
 // `model`'s files read back to `shp` and rebuild `bytes`.
 void CheckOwnTextureFiles(const extract::ConvertedModel& model,
                           const content::ShpFile& shp, const Bytes& bytes) {
-  const auto document =
-      content::DecodeShpModelFiles("4F", content::FileListReader(model.files));
+  const auto document = content::DecodeShpModelFiles(
+      kLenderStem, content::FileListReader(model.files));
   INFO(ErrorOf(document));
   REQUIRE(document.has_value());
   VS::test_support::CheckTypedShpDocument(*document, shp, {});
-  CHECK(document->image_id == "image.obj.4f");
+  CHECK(document->image_id == "image.character.untitled-079");
   CHECK_FALSE(document->lender_texture.has_value());
   const auto rebuilt = content::EncodeShpModelDocument(*document, {});
   REQUIRE(rebuilt.has_value());
@@ -557,8 +568,11 @@ TEST_CASE("An SHP model converts to glTF files that rebuild its bytes",
     const Bytes bytes = Encoded(shp);
     const extract::ShpConversion conversion{
         .model = {.path = "OBJ/4F.SHP", .bytes = bytes},
+        .id = std::string(kLenderId),
         .lender = {},
+        .lender_id = {},
         .sequences = {},
+        .sequence_ids = {},
         .events = {},
         .sequence_bank_ids = {}};
     const auto model = Converted(conversion);
@@ -823,7 +837,8 @@ content::JsonDocument NumberedModel(content::JsonDocument gltf) {
 }
 
 fs::path SampleGltf(const ModelRoot& root) {
-  return root.Root() / fs::path(content::kShpModelDirectory) / "4F.gltf";
+  return root.Root() / fs::path(content::kShpModelDirectory) /
+         std::format("{}.gltf", kLenderStem);
 }
 
 // Records shp-gltf at `version` in `root`'s manifest.
@@ -863,7 +878,7 @@ TEST_CASE("Authoring names existing polygon entries in place",
     const ModelRoot root({{.path = "OBJ/4F.SHP", .bytes = bytes}});
     CHECK(root.Convert().characters.converted == 1);
     const content::JsonDocument named = ParseGltf(ReadModel(SampleGltf(root)));
-    root.EditGltf(content::kShpModelDirectory, "4F",
+    root.EditGltf(content::kShpModelDirectory, kLenderStem,
                   [](content::JsonDocument& gltf) {
                     gltf = NumberedModel(std::move(gltf));
                   });
@@ -887,7 +902,7 @@ TEST_CASE("Authoring leaves a model whose polygons no style holds",
   static_cast<void>(root.Convert());
   constexpr std::size_t kStyledTriangle = 3;
   constexpr std::size_t kFlagsAt = 2;
-  root.EditGltf(content::kShpModelDirectory, "4F",
+  root.EditGltf(content::kShpModelDirectory, kLenderStem,
                 [](content::JsonDocument& gltf) {
                   gltf = NumberedModel(std::move(gltf));
                   for (auto& primitive : gltf["meshes"][0]["primitives"]) {
@@ -910,33 +925,38 @@ TEST_CASE("Authoring leaves a model whose polygons no style holds",
 // its manifest dependency on the lender.
 void CheckBorrowerOutput(const extract::ConvertedModel& model,
                          const extract::SourceFile& lender) {
-  const std::vector<std::string> files{"models/characters/50.gltf",
-                                       "models/characters/50.bin"};
+  const std::vector<std::string> files{"models/characters/untitled-080.gltf",
+                                       "models/characters/untitled-080.bin"};
+  CHECK(model.output.id == kBorrowerId);
   CHECK(model.output.files == files);
   REQUIRE(model.output.dependencies.size() == 1);
   CHECK(model.output.dependencies.front().source == lender.path);
   CHECK(model.output.dependencies.front().source_sha256 ==
         Converted({.model = lender,
+                   .id = std::string(kLenderId),
                    .lender = {},
+                   .lender_id = {},
                    .sequences = {},
+                   .sequence_ids = {},
                    .events = {},
                    .sequence_bank_ids = {}})
             .output.source_sha256);
   REQUIRE_FALSE(model.files.empty());
   const auto gltf = ParseGltf(model.files.front().bytes);
   CHECK(gltf["images"] ==
-        content::JsonDocument::parse(R"([{"uri":"4F.png"}])"));
+        content::JsonDocument::parse(R"([{"uri":"untitled-079.png"}])"));
 }
 
 // The borrower reads back with the lender's texture size and no image.
 void CheckBorrowerDocument(const extract::ConvertedModel& model,
                            const content::ShpFile& lender) {
-  const auto document =
-      content::DecodeShpModelFiles("50", content::FileListReader(model.files));
+  const auto document = content::DecodeShpModelFiles(
+      "untitled-080", content::FileListReader(model.files));
   INFO(ErrorOf(document));
   REQUIRE(document.has_value());
   VS::test_support::CheckTypedShpDocument(*document, BorrowingShp(), {});
   CHECK(document->image_id.empty());
+  CHECK(document->lender_model == kLenderId);
   REQUIRE(lender.texture.has_value());
   if (!lender.texture) return;
   const content::ShpTextureSize lent{.width = lender.texture->Width(),
@@ -952,15 +972,21 @@ TEST_CASE("A converted model that borrows a texture depends on its lender",
   const extract::SourceFile borrower{.path = "OBJ/50.SHP",
                                      .bytes = Encoded(BorrowingShp())};
   const auto model = Converted({.model = borrower,
+                                .id = std::string(kBorrowerId),
                                 .lender = lender,
+                                .lender_id = std::string(kLenderId),
                                 .sequences = {},
+                                .sequence_ids = {},
                                 .events = {},
                                 .sequence_bank_ids = {}});
   CheckBorrowerOutput(model, lender);
   CheckBorrowerDocument(model, lender_shp);
   const auto missing = extract::ConvertShpModel({.model = borrower,
+                                                 .id = std::string(kBorrowerId),
                                                  .lender = {},
+                                                 .lender_id = {},
                                                  .sequences = {},
+                                                 .sequence_ids = {},
                                                  .events = {},
                                                  .sequence_bank_ids = {}});
   REQUIRE_FALSE(missing.has_value());
@@ -978,7 +1004,7 @@ void SetCollisionRadius(content::JsonDocument& gltf, std::uint64_t radius) {
 
 // An edit to the model's glTF survives a rerun and changes the bytes loaded.
 void CheckEditedModelLoads(const ModelRoot& root, const Bytes& original) {
-  root.EditGltf(content::kShpModelDirectory, "4F",
+  root.EditGltf(content::kShpModelDirectory, kLenderStem,
                 [](content::JsonDocument& gltf) {
                   SetCollisionRadius(gltf, kEditedRadius);
                 });
@@ -996,7 +1022,7 @@ void CheckEditedModelLoads(const ModelRoot& root, const Bytes& original) {
 
 // A value the file cannot hold, and a read no file matches, are refused.
 void CheckRefusedLoads(const ModelRoot& root) {
-  root.EditGltf(content::kShpModelDirectory, "4F",
+  root.EditGltf(content::kShpModelDirectory, kLenderStem,
                 [](content::JsonDocument& gltf) {
                   SetCollisionRadius(gltf, kPastHalfword);
                 });
@@ -1028,7 +1054,7 @@ TEST_CASE("Converted models load in place of their SHP files, edits included",
 std::vector<std::pair<fs::path, content::JsonDocument>> ByteFormModels(
     const ModelRoot& root) {
   std::vector<std::pair<fs::path, content::JsonDocument>> readable;
-  for (const std::string_view stem : {"4F", "50"}) {
+  for (const std::string_view stem : {kLenderStem, kBorrowerStem}) {
     const fs::path path = root.Root() / fs::path(content::kShpModelDirectory) /
                           std::format("{}{}", stem, content::kGltfSuffix);
     readable.emplace_back(path, ParseGltf(ReadModel(path)));
@@ -1050,12 +1076,14 @@ TEST_CASE("Authoring moves byte-form character payloads to the readable form",
   REQUIRE(root.Convert().characters.converted == 2);
   const auto readable = ByteFormModels(root);
   CHECK(readable.back().second["asset"]["extras"]["vs"]["texture"]["lender"] ==
-        "model.obj.4f");
+        "model.character.untitled-079");
   RecordShpVersion(root.Root(), extract::kByteLayoutShpVersion);
   const auto report =
       VS::test_support::Required(extract::UpgradeModelAuthoring(root.Root()));
   CHECK(report.readable == 2);
-  CHECK(report.written == 3);
+  // The id step rewrites the borrower, whose upgrade named its lender by the
+  // disc path.
+  CHECK(report.written == 4);
   for (const auto& [path, expected] : readable) {
     CAPTURE(path.string());
     CHECK(ParseGltf(ReadModel(path)) == expected);
@@ -1084,24 +1112,25 @@ TEST_CASE("Model cache validates edits that preserve file metadata",
       {{.path = "OBJ/4F.SHP", .bytes = Encoded(SampleShp(false))}});
   REQUIRE(root.Convert().characters.converted == 1);
   root.EditGltf(
-      content::kShpModelDirectory, "4F",
+      content::kShpModelDirectory, kLenderStem,
       [](content::JsonDocument& gltf) { SetCollisionRadius(gltf, 111); });
   const auto original =
       VS::test_support::Required(LoadShp(root.Root(), root.Read(0)));
   const auto path = SampleGltf(root);
   const auto size = fs::file_size(path);
   const auto stamp = fs::last_write_time(path);
-  root.EditGltf(
-      content::kShpModelDirectory, "4F", [radius](content::JsonDocument& gltf) {
-        gltf["asset"]["extras"]["vs"]["layout"]["collision_radius"] = radius;
-      });
+  root.EditGltf(content::kShpModelDirectory, kLenderStem,
+                [radius](content::JsonDocument& gltf) {
+                  gltf["asset"]["extras"]["vs"]["layout"]["collision_radius"] =
+                      radius;
+                });
   REQUIRE(fs::file_size(path) == size);
   fs::last_write_time(path, stamp);
   REQUIRE(fs::last_write_time(path) == stamp);
 
   CheckReloadedRadius(root, radius);
   root.EditGltf(
-      content::kShpModelDirectory, "4F",
+      content::kShpModelDirectory, kLenderStem,
       [](content::JsonDocument& gltf) { SetCollisionRadius(gltf, 111); });
   fs::last_write_time(path, stamp);
   CHECK(LoadShp(root.Root(), root.Read(0)) == original);
@@ -1141,6 +1170,7 @@ TEST_CASE("Live model snapshots remain reusable beyond the recent-model window",
 }
 
 constexpr std::string_view kBankPath = "OBJ/4F_BT1.SEQ";
+constexpr std::string_view kBankId = "animation.untitled-079.common";
 
 // The sample model, whose first battle sequence names the one-sector bank at
 // `lba`.
@@ -1155,11 +1185,11 @@ Bytes OwningShp(std::uint32_t lba) {
 void CheckBankOutput(const extract::ConvertedModel& model) {
   REQUIRE(model.companions.size() == 1);
   const content::ConversionOutput& companion = model.companions.front();
-  CHECK(companion.id == "animation.obj.4f_bt1");
+  CHECK(companion.id == kBankId);
   CHECK(companion.source == kBankPath);
   CHECK(companion.converter == content::kSeqAnimationConverterName);
-  const std::vector<std::string> files{"models/characters/4F.gltf",
-                                       "models/characters/4F.bin"};
+  const std::vector<std::string> files{"models/characters/untitled-079.gltf",
+                                       "models/characters/untitled-079.bin"};
   CHECK(companion.files == files);
   const std::vector<content::SourceDependency> owner{
       {.source = "OBJ/4F.SHP", .source_sha256 = model.output.source_sha256}};
@@ -1172,18 +1202,22 @@ TEST_CASE("A model's glTF holds the SEQ banks it owns",
                                  .bytes = SampleSeq()};
   const auto model = Converted(
       {.model = {.path = "OBJ/4F.SHP", .bytes = Encoded(SampleShp(false))},
+       .id = std::string(kLenderId),
        .lender = {},
+       .lender_id = {},
        .sequences = {bank},
+       .sequence_ids = {std::string(kBankId)},
        .events = {},
        .sequence_bank_ids = {}});
   REQUIRE(model.output.dependencies.size() == 1);
   CHECK(model.output.dependencies.front().source == kBankPath);
   CheckBankOutput(model);
-  const auto document =
-      content::DecodeShpModelFiles("4F", content::FileListReader(model.files));
+  const auto document = content::DecodeShpModelFiles(
+      kLenderStem, content::FileListReader(model.files));
   INFO(ErrorOf(document));
   REQUIRE(document.has_value());
   REQUIRE(document->sequences.size() == 1);
+  CHECK(document->sequences.front().id == kBankId);
   CHECK(document->sequences.front().animation.source == kBankPath);
   const content::SeqFile sample{.bones = kSampleBones, .bank = SampleBank()};
   CHECK(document->sequences.front().animation.file == sample);
@@ -1195,11 +1229,14 @@ TEST_CASE("The vs.shp-model payload writes the sample model's fixture",
           "[content-models][shp]") {
   constexpr std::uint32_t kBankLba = 300;
   content::ShpSequenceBankReferences ids;
-  ids.battle.front() = "animation.obj.4f_bt1";
+  ids.battle.front() = std::string(kBankId);
   const auto model = Converted(
       {.model = {.path = "OBJ/4F.SHP", .bytes = OwningShp(kBankLba)},
+       .id = std::string(kLenderId),
        .lender = {},
+       .lender_id = {},
        .sequences = {{.path = std::string(kBankPath), .bytes = SampleSeq()}},
+       .sequence_ids = {std::string(kBankId)},
        .events = {},
        .sequence_bank_ids = ids});
   REQUIRE_FALSE(model.files.empty());
@@ -1208,8 +1245,8 @@ TEST_CASE("The vs.shp-model payload writes the sample model's fixture",
   INFO(content::FormatJsonText(payload));
   CHECK(payload ==
         VS::test_support::JsonFixture("models/sample-shp-payload.json"));
-  const auto document =
-      content::DecodeShpModelFiles("4F", content::FileListReader(model.files));
+  const auto document = content::DecodeShpModelFiles(
+      kLenderStem, content::FileListReader(model.files));
   INFO(ErrorOf(document));
   REQUIRE(document.has_value());
   CHECK(document->sequence_bank_ids == ids);
@@ -1226,7 +1263,7 @@ auto LoadSeq(const fs::path& root, const content::ConvertedModelRead& read) {
 void CheckEditedBankLoads(const ModelRoot& root) {
   static constexpr std::size_t kFirst = 0;
   static constexpr std::uint16_t kEditedLength = 1000;
-  root.EditGltf(content::kShpModelDirectory, "4F",
+  root.EditGltf(content::kShpModelDirectory, kLenderStem,
                 [](content::JsonDocument& gltf) {
                   gltf.at("asset")
                       .at("extras")
@@ -1326,16 +1363,17 @@ std::size_t MoveCorners(const ModelRoot& root, std::uint32_t vertex,
 
 // Moves the first bone node with a translation `by` along X.
 void NudgeBoneNode(const ModelRoot& root, double by) {
-  root.EditGltf(
-      content::kShpModelDirectory, "4F", [by](content::JsonDocument& gltf) {
-        for (auto& node : gltf.at("nodes")) {
-          if (node.contains("translation")) {
-            node["translation"][0] = node["translation"][0].get<double>() + by;
-            return;
-          }
-        }
-        FAIL("no bone node has a translation");
-      });
+  root.EditGltf(content::kShpModelDirectory, kLenderStem,
+                [by](content::JsonDocument& gltf) {
+                  for (auto& node : gltf.at("nodes")) {
+                    if (node.contains("translation")) {
+                      node["translation"][0] =
+                          node["translation"][0].get<double>() + by;
+                      return;
+                    }
+                  }
+                  FAIL("no bone node has a translation");
+                });
 }
 
 void CheckMovedVertex(const ModelRoot& root, const content::ShpFile& original) {
@@ -1406,7 +1444,7 @@ TEST_CASE("SEQ banks load from their owner's converted glTF",
   CHECK(root.Convert().characters.converted == 1);
   const auto gltf = ParseGltf(ReadModel(SampleGltf(root)));
   CHECK(gltf["asset"]["extras"]["vs"]["sequence_slots"]["battle"]["common"]
-            ["bank"] == "animation.obj.4f_bt1");
+            ["bank"] == "animation.untitled-079.common");
   CHECK(LoadSeq(root.Root(), root.Read(0)) == bank);
   CHECK(LoadShp(root.Root(), root.Read(1)) == owner);
   const extract::ModelConversionReport rerun = root.Convert().characters;
@@ -1426,7 +1464,7 @@ TEST_CASE("Shared model banks reload metadata-preserving animation edits",
   const auto path = SampleGltf(root);
   const auto size = fs::file_size(path);
   const auto stamp = fs::last_write_time(path);
-  root.EditGltf(content::kShpModelDirectory, "4F",
+  root.EditGltf(content::kShpModelDirectory, kLenderStem,
                 [](content::JsonDocument& gltf) {
                   gltf["asset"]["extras"]["vs"]["sequences"][0]["animation"]
                       ["bank"]["clips"][0]["length"] = 1001;
@@ -1445,10 +1483,12 @@ TEST_CASE("Stable-ID model and animation readers share immutable definitions",
   content::DataStore::ScopedOverride restore;
   REQUIRE(content::DataStore::Open(root.Root()).has_value());
   const auto& store = *content::DataStore::Get();
-  const auto model = VS::test_support::Required(
-      content::LoadCharacterModelDefinition(store, "model.obj.4f"));
-  const auto animation = VS::test_support::Required(
-      content::LoadCharacterAnimationDefinition(store, "animation.obj.4f_bt1"));
+  const auto model =
+      VS::test_support::Required(content::LoadCharacterModelDefinition(
+          store, "model.character.untitled-079"));
+  const auto animation =
+      VS::test_support::Required(content::LoadCharacterAnimationDefinition(
+          store, "animation.untitled-079.common"));
   VS::test_support::CheckTypedShpDocument(
       *model, VS::test_support::Required(content::DecodeShp(owner)), {});
   REQUIRE(model->sequences.size() == 1);
@@ -1459,10 +1499,10 @@ TEST_CASE("Stable-ID model and animation readers share immutable definitions",
 
 void WriteCharacterGeometry(const ModelRoot& root,
                             const content::ShpModelDocument& document,
-                            std::string_view stem = "4F") {
+                            std::string_view stem = kLenderStem) {
   const extract::ModelGltfSpec spec{
       .stem = stem,
-      .image_uri = "4F.png",
+      .image_uri = kLenderImageUri,
       .generator = "native model fixture",
       .uv_scale =
           content::ShpUvScale(document).value_or(content::ShpTextureSize{}),
@@ -1504,29 +1544,32 @@ TEST_CASE("Typed character geometry exceeds the serialized group count",
   REQUIRE(root.Convert().characters.converted == 1);
   const auto store = VS::test_support::Required(
       content::DataStore::LoadResources(root.Root()));
-  const auto original = VS::test_support::Required(
-      content::LoadCharacterModelDefinition(*store, "model.obj.4f"));
+  const auto original =
+      VS::test_support::Required(content::LoadCharacterModelDefinition(
+          *store, "model.character.untitled-079"));
   auto authored = *original;
   ExpandCharacterGroups(authored.shp);
   WriteCharacterGeometry(root, authored);
-  const auto loaded = VS::test_support::Required(
-      content::LoadCharacterModelDefinition(*store, "model.obj.4f"));
+  const auto loaded =
+      VS::test_support::Required(content::LoadCharacterModelDefinition(
+          *store, "model.character.untitled-079"));
   CHECK(loaded->shp.groups.size() == 256);
   CHECK(*loaded == authored);
   CHECK(original->shp.groups.size() == 2);
   CheckEncodeFails(loaded->shp, "a count does not fit the SHP header");
-  root.EditGltf(
-      content::kShpModelDirectory, "4F", [](content::JsonDocument& gltf) {
-        gltf["asset"]["extras"]["vs"]["polygon_counts"]["triangles"] = 257;
-      });
-  const auto refused =
-      content::LoadCharacterModelDefinition(*store, "model.obj.4f");
+  root.EditGltf(content::kShpModelDirectory, kLenderStem,
+                [](content::JsonDocument& gltf) {
+                  gltf["asset"]["extras"]["vs"]["polygon_counts"]["triangles"] =
+                      257;
+                });
+  const auto refused = content::LoadCharacterModelDefinition(
+      *store, "model.character.untitled-079");
   REQUIRE_FALSE(refused.has_value());
   CHECK(refused.error().contains("polygon 256 is in no primitive"));
   CHECK(*loaded == authored);
   WriteCharacterGeometry(root, authored);
   CHECK(*VS::test_support::Required(content::LoadCharacterModelDefinition(
-            *store, "model.obj.4f")) == authored);
+            *store, "model.character.untitled-079")) == authored);
 }
 
 TEST_CASE("Typed geometry validation retains structural refusals",
@@ -1566,15 +1609,15 @@ TEST_CASE("Typed animation snapshots outlive edited inputs and the store",
     const auto& store = *content::DataStore::Get();
     auto bank =
         VS::test_support::Required(content::LoadCharacterAnimationDefinition(
-            store, "animation.obj.4f_bt1"));
-    root.EditGltf(content::kShpModelDirectory, "4F",
+            store, "animation.untitled-079.common"));
+    root.EditGltf(content::kShpModelDirectory, kLenderStem,
                   [](content::JsonDocument& gltf) {
                     gltf["asset"]["extras"]["vs"]["sequences"][0]["animation"]
                         ["bank"]["clips"][0]["length"] = 1001;
                   });
     const auto changed =
         VS::test_support::Required(content::LoadCharacterAnimationDefinition(
-            store, "animation.obj.4f_bt1"));
+            store, "animation.untitled-079.common"));
     CHECK(changed != bank);
     CHECK(changed->animation.file ==
           VS::test_support::Required(
@@ -1597,8 +1640,8 @@ TEST_CASE("Typed model readers refuse missing identities and wrong producers",
       content::LoadCharacterModelDefinition(store, "model.missing");
   REQUIRE_FALSE(missing.has_value());
   CHECK(missing.error().contains("not a registered shp-gltf output"));
-  const auto wrong =
-      content::LoadCharacterAnimationDefinition(store, "model.obj.4f");
+  const auto wrong = content::LoadCharacterAnimationDefinition(
+      store, "model.character.untitled-079");
   REQUIRE_FALSE(wrong.has_value());
   CHECK(wrong.error().contains("not a registered seq-gltf output"));
 }
@@ -1611,8 +1654,9 @@ TEST_CASE("Typed models reject stale sources and authored provenance",
   content::DataStore::ScopedOverride restore;
   REQUIRE(content::DataStore::Open(root.Root()).has_value());
   const auto& store = *content::DataStore::Get();
-  REQUIRE(
-      content::LoadCharacterModelDefinition(store, "model.obj.4f").has_value());
+  REQUIRE(content::LoadCharacterModelDefinition(store,
+                                                "model.character.untitled-079")
+              .has_value());
   std::string error;
   SECTION("Changed source behind a cached model") {
     Bytes edited = source;
@@ -1621,14 +1665,15 @@ TEST_CASE("Typed models reject stale sources and authored provenance",
     error = "stale shp-gltf source hash";
   }
   SECTION("Changed authored provenance") {
-    root.EditGltf(
-        content::kShpModelDirectory, "4F", [](content::JsonDocument& gltf) {
-          gltf["asset"]["extras"]["vs"]["source_sha256"] = std::string(64, '0');
-        });
-    error = "4F.image.json comes from";
+    root.EditGltf(content::kShpModelDirectory, kLenderStem,
+                  [](content::JsonDocument& gltf) {
+                    gltf["asset"]["extras"]["vs"]["source_sha256"] =
+                        std::string(64, '0');
+                  });
+    error = "untitled-079.image.json comes from";
   }
   SECTION("Changed authored model identity") {
-    root.EditGltf(content::kShpModelDirectory, "4F",
+    root.EditGltf(content::kShpModelDirectory, kLenderStem,
                   [](content::JsonDocument& gltf) {
                     gltf["asset"]["extras"]["vs"]["id"] = "model.changed";
                   });
@@ -1636,12 +1681,12 @@ TEST_CASE("Typed models reject stale sources and authored provenance",
   }
   SECTION("Editor re-export drops the required VS payload") {
     root.EditGltf(
-        content::kShpModelDirectory, "4F",
+        content::kShpModelDirectory, kLenderStem,
         [](content::JsonDocument& gltf) { gltf["asset"].erase("extras"); });
-    error = "4F.gltf.asset.extras is missing";
+    error = "untitled-079.gltf.asset.extras is missing";
   }
-  const auto refused =
-      content::LoadCharacterModelDefinition(store, "model.obj.4f");
+  const auto refused = content::LoadCharacterModelDefinition(
+      store, "model.character.untitled-079");
   INFO(ErrorOf(refused));
   REQUIRE_FALSE(refused.has_value());
   CHECK(refused.error().contains(error));
@@ -1656,7 +1701,7 @@ TEST_CASE("Typed banks validate registered identity and actual owner bones",
   REQUIRE(root.Convert().characters.converted == 1);
   content::DataStore::ScopedOverride restore;
   REQUIRE(content::DataStore::Open(root.Root()).has_value());
-  root.EditGltf(content::kShpModelDirectory, "4F",
+  root.EditGltf(content::kShpModelDirectory, kLenderStem,
                 [wrong_bones](content::JsonDocument& gltf) {
                   auto& payload = gltf["asset"]["extras"]["vs"];
                   if (wrong_bones) {
@@ -1668,7 +1713,7 @@ TEST_CASE("Typed banks validate registered identity and actual owner bones",
                   }
                 });
   const auto refused = content::LoadCharacterAnimationDefinition(
-      *content::DataStore::Get(), "animation.obj.4f_bt1");
+      *content::DataStore::Get(), "animation.untitled-079.common");
   REQUIRE_FALSE(refused.has_value());
   CHECK(refused.error().contains(wrong_bones ? "the model has 2 bones"
                                              : "registered bank id"));
@@ -1695,7 +1740,7 @@ TEST_CASE("SHP layout references must resolve to owned sequence banks",
       {{.path = std::string(kBankPath), .bytes = SampleSeq()},
        {.path = "OBJ/4F.SHP", .bytes = OwningShp(ModelRoot::kFirstLba)}});
   CHECK(root.Convert().characters.converted == 1);
-  root.EditGltf(content::kShpModelDirectory, "4F",
+  root.EditGltf(content::kShpModelDirectory, kLenderStem,
                 [](content::JsonDocument& gltf) {
                   gltf["asset"]["extras"]["vs"]["sequence_slots"]["battle"]
                       ["common"]["bank"] = "animation.obj.missing";
@@ -1708,7 +1753,8 @@ TEST_CASE("SHP layout references must resolve to owned sequence banks",
 
 void WriteLegacySequenceBanks(const ModelRoot& root) {
   root.EditGltf(
-      content::kShpModelDirectory, "4F", [](content::JsonDocument& gltf) {
+      content::kShpModelDirectory, kLenderStem,
+      [](content::JsonDocument& gltf) {
         auto& legacy = gltf["asset"]["extras"]["vs"];
         legacy = VS::test_support::ByteFormPayload(legacy);
         legacy["sequences"][0]["animation"]["bank"]["clips"][0]["length"] =
@@ -1750,10 +1796,122 @@ TEST_CASE("Authoring adds stable sequence-bank IDs to existing model files",
   CHECK(upgraded->models == 1);
   CHECK(upgraded->polygons == 0);
   CHECK(upgraded->readable == 1);
-  CHECK(upgraded->written == 6);
+  // The id step rewrites the model, whose banks the upgrade named by their
+  // disc paths.
+  CHECK(upgraded->written == 7);
   CHECK(ParseGltf(ReadModel(SampleGltf(root))) == expected);
   CHECK(RecordedShpVersion(root.Root()) == content::kShpModelConverterVersion);
   CheckModelAuthoringRerun(root);
+}
+
+// Every file under `root` but the disc files, by path.
+std::map<std::string, Bytes, std::less<>> ConvertedFiles(const fs::path& root) {
+  std::map<std::string, Bytes, std::less<>> files;
+  for (const auto& entry : fs::recursive_directory_iterator(root)) {
+    const std::string path = fs::relative(entry.path(), root).generic_string();
+    if (!entry.is_regular_file() || path.starts_with("disc/")) continue;
+    files.emplace(path, ReadModel(entry.path()));
+  }
+  return files;
+}
+
+using TextRenames = std::vector<std::pair<std::string, std::string>>;
+
+// Each `renames` literal replaced, in order, in every JSON, glTF and CSV file
+// under `root` but the disc files and the manifest.
+void RewriteConvertedTexts(const fs::path& root, const TextRenames& renames) {
+  for (const auto& entry : fs::recursive_directory_iterator(root)) {
+    const std::string path = fs::relative(entry.path(), root).generic_string();
+    const fs::path extension = entry.path().extension();
+    if (!entry.is_regular_file() || path.starts_with("disc/") ||
+        path == "manifest.json" ||
+        (extension != ".json" && extension != ".gltf" && extension != ".csv")) {
+      continue;
+    }
+    const Bytes bytes = ReadModel(entry.path());
+    std::string text(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+    for (const auto& [from, to] : renames) {
+      for (std::size_t at = text.find(from); at != std::string::npos;
+           at = text.find(from, at + to.size())) {
+        text.replace(at, from.size(), to);
+      }
+    }
+    std::ofstream output(entry.path(), std::ios::binary | std::ios::trunc);
+    output << text;
+    REQUIRE(output.good());
+  }
+}
+
+// Gives `root`'s SHP and SEQ outputs back the ids and files their disc paths
+// suggest (model.obj.4f, animation.obj.4f_bt1, models/characters/4F.gltf),
+// as the converter versions before naming wrote them.
+void WriteDiscPathModelIds(const ModelRoot& root) {
+  auto manifest =
+      VS::test_support::Required(content::LoadConversionManifest(root.Root()));
+  REQUIRE(manifest.has_value());
+  if (!manifest) return;
+  TextRenames renames{{"image.character.untitled-079", "image.obj.4f"}};
+  std::erase_if(manifest->outputs, [&](const content::ConversionOutput& alias) {
+    if (alias.alias_of.empty() ||
+        (alias.converter != content::kShpModelConverterName &&
+         alias.converter != content::kSeqAnimationConverterName)) {
+      return false;
+    }
+    renames.emplace_back(alias.alias_of, alias.id);
+    return true;
+  });
+  // After the ids, so the stem renames none of them.
+  renames.emplace_back("untitled-079.", "4F.");
+  RewriteConvertedTexts(root.Root(), renames);
+  for (content::ConversionOutput& output : manifest->outputs) {
+    for (const auto& [from, to] : renames) {
+      if (output.id == from) output.id = to;
+      for (std::string& file : output.files) {
+        if (const std::size_t at = file.find(from); at != std::string::npos) {
+          file.replace(at, from.size(), to);
+        }
+      }
+    }
+  }
+  std::ranges::sort(manifest->outputs, {}, &content::ConversionOutput::id);
+  manifest->converters[std::string(content::kShpModelConverterName)] =
+      extract::kLegacyShpModelVersion;
+  manifest->converters[std::string(content::kSeqAnimationConverterName)] =
+      extract::kLegacySeqAnimationVersion;
+  REQUIRE(extract::WriteConversionManifest(root.Root(), *manifest).has_value());
+  const fs::path models = root.Root() / fs::path(content::kShpModelDirectory);
+  std::vector<fs::path> moved;
+  for (const auto& entry : fs::directory_iterator(models)) {
+    if (entry.path().filename().generic_string().starts_with("untitled-079.")) {
+      moved.push_back(entry.path());
+    }
+  }
+  for (const fs::path& path : moved) {
+    fs::rename(path, models / ("4F" + path.filename().generic_string().substr(
+                                          kLenderStem.size())));
+  }
+}
+
+TEST_CASE("Authoring gives disc-numbered models and banks their semantic ids",
+          "[content-models][shp][seq][model-naming]") {
+  const ModelRoot root(
+      {{.path = std::string(kBankPath), .bytes = SampleSeq()},
+       {.path = "OBJ/4F.SHP", .bytes = OwningShp(ModelRoot::kFirstLba)}});
+  CHECK(root.Convert().characters.converted == 1);
+  const auto converted = ConvertedFiles(root.Root());
+  WriteDiscPathModelIds(root);
+  REQUIRE(fs::exists(root.Root() / "models/characters/4F.gltf"));
+  REQUIRE(ConvertedFiles(root.Root()) != converted);
+
+  const auto upgraded =
+      VS::test_support::Required(extract::UpgradeModelAuthoring(root.Root()));
+  CHECK(upgraded.named == 2);
+  // The upgraded files are the files a conversion writes, the old ids kept as
+  // aliases.
+  CHECK(ConvertedFiles(root.Root()) == converted);
+  CHECK(VS::test_support::Required(extract::UpgradeModelAuthoring(root.Root()))
+            .written == 0);
+  CHECK(root.Convert().characters.unchanged == 1);
 }
 
 TEST_CASE("Every SEQ bank needs the one model that loads it",
@@ -1884,15 +2042,15 @@ void CheckSetActorModels(const ModelRoot& root) {
       kSetFile));
   using content::JsonDocument;
   CHECK(json["entries"][0]["actor_models"] ==
-        JsonDocument::array({{{"model", "model.obj.50"},
+        JsonDocument::array({{{"model", std::string(kBorrowerId)},
                               {"legacy_model_id", kSampleBorrower},
                               {"texture_region", nullptr}}}));
-  CHECK(
-      json["entries"][1]["actor_models"] ==
-      JsonDocument::array({{{"model", "model.obj.4f"},
-                            {"legacy_model_id", kSampleLender},
-                            {"texture_region",
-                             {{"model", "model.obj.4f"}, {"origin_y", 0}}}}}));
+  CHECK(json["entries"][1]["actor_models"] ==
+        JsonDocument::array(
+            {{{"model", std::string(kLenderId)},
+              {"legacy_model_id", kSampleLender},
+              {"texture_region",
+               {{"model", std::string(kLenderId)}, {"origin_y", 0}}}}}));
 }
 
 // Applies `edit` to the set's converted JSON file.
@@ -2103,7 +2261,7 @@ TEST_CASE("Typed shared-set loads refuse bad identities and authored banks",
         "animation-set.untitled-001";
   }
   SECTION("wrong producer") {
-    id = "model.obj.4f";
+    id = "model.character.untitled-079";
     error = "not a registered esq-json output";
   }
   SECTION("missing clip is not unavailable provenance") {
@@ -2281,6 +2439,7 @@ TEST_CASE("Stable-ID model producers preserve the complete extracted corpus",
   std::size_t bodies = 0;
   std::size_t banks = 0;
   for (const auto& output : store->Conversions()->outputs) {
+    if (!output.alias_of.empty()) continue;
     if (output.converter == content::kShpModelConverterName) {
       ++bodies;
     } else if (output.converter == content::kSeqAnimationConverterName) {
@@ -2557,7 +2716,8 @@ void CheckOwnedRegionImages(const ModelRoot& root) {
         content::kEtmLineWords *
             content::PixelsPerHalfword(content::ImageDepth::kIndexed4));
   CHECK(four_bit.provenance.preview_palette ==
-        content::PreviewPalette{.image = "image.obj.51", .row = 0, .entry = 0});
+        content::PreviewPalette{
+            .image = "image.character.untitled-081", .row = 0, .entry = 0});
 }
 
 // A model borrowing another's texture is previewed with the lender's palette,
@@ -2568,7 +2728,8 @@ void CheckBorrowedRegionImage(const ModelRoot& root) {
   CHECK(borrower.provenance.offset ==
         content::kEtmHeaderBytes + (kBorrowerRow * content::kEtmLineBytes));
   CHECK(borrower.provenance.preview_palette ==
-        content::PreviewPalette{.image = "image.obj.4f", .row = 0, .entry = 0});
+        content::PreviewPalette{
+            .image = "image.character.untitled-079", .row = 0, .entry = 0});
   CHECK(borrower.image.PaletteEntries() == kPastPaletteIndex + 1U);
   CHECK(borrower.provenance.note.contains(
       "past the 4 entries of OBJ/4F.SHP's palette"));
@@ -2702,21 +2863,23 @@ const content::ActorTextureRegionDefinition& TextureRegion(
 
 void AuthorFourBitLender(const ModelRoot& root,
                          const content::DataStore& store) {
-  auto lender = *VS::test_support::Required(
-      content::LoadCharacterModelDefinition(store, "model.obj.4f"));
+  auto lender =
+      *VS::test_support::Required(content::LoadCharacterModelDefinition(
+          store, "model.character.untitled-079"));
   lender.shp = SampleShp(true);
   lender.shp.sequence.clear();
   WriteCharacterGeometry(root, lender);
-  auto borrower = *VS::test_support::Required(
-      content::LoadCharacterModelDefinition(store, "model.obj.50"));
+  auto borrower =
+      *VS::test_support::Required(content::LoadCharacterModelDefinition(
+          store, "model.character.untitled-080"));
   borrower.shp = lender.shp;
   borrower.shp.texture.reset();
   borrower.shp.lender = kSampleLender;
   borrower.lender_texture = content::ShpUvScale(lender);
-  WriteCharacterGeometry(root, borrower, "50");
+  WriteCharacterGeometry(root, borrower, kBorrowerStem);
   const auto directory = root.Root() / content::kShpModelDirectory;
-  auto image =
-      VS::test_support::Required(content::LoadImageFiles(directory, "4F"));
+  auto image = VS::test_support::Required(
+      content::LoadImageFiles(directory, kLenderStem));
   image.image.depth = content::ImageDepth::kIndexed4;
   if (!borrower.lender_texture) {
     throw std::logic_error("no test lender dimensions");
@@ -2726,7 +2889,7 @@ void AuthorFourBitLender(const ModelRoot& root,
   image.image.indices.assign(
       std::size_t{image.image.width} * image.image.height, 1);
   const auto files =
-      VS::test_support::Required(extract::EncodeImageFiles(image, "4F"));
+      VS::test_support::Required(extract::EncodeImageFiles(image, kLenderStem));
   REQUIRE(extract::WriteImageFiles(directory, files).has_value());
   for (const auto* model : {"4F", "50"}) {
     EditRegion(root, model, [](content::ImageDocument& region) {
@@ -2748,8 +2911,8 @@ TEST_CASE("Native actor regions use their current borrowed texture depth",
   const auto loaded = VS::test_support::Required(
       content::LoadActorTextureDefinition(store, "actor-texture.obj.e001"));
   const auto& borrower = TextureRegion(*loaded, "image.obj.e001.50");
-  CHECK(borrower.model->id == "model.obj.50");
-  CHECK(borrower.texture->id == "model.obj.4f");
+  CHECK(borrower.model->id == "model.character.untitled-080");
+  CHECK(borrower.texture->id == "model.character.untitled-079");
   CHECK(borrower.image->image.depth == content::ImageDepth::kIndexed4);
   if (!borrower.texture->shp.texture) {
     FAIL("no resolved test texture");
@@ -2768,8 +2931,7 @@ TEST_CASE("Native actor texture snapshots accept independent region edits",
     const auto& store = OpenTextureStore(root);
     original = VS::test_support::Required(
         content::LoadActorTextureDefinition(store, "actor-texture.obj.e001"));
-    CHECK(TextureRegion(*original, "image.obj.e001.4f").model->id ==
-          "model.obj.4f");
+    CHECK(TextureRegion(*original, "image.obj.e001.4f").model->id == kLenderId);
     EditRegion(root, "4F", [](content::ImageDocument& document) {
       document.image.height = content::kEtmMaxHeight + 1;
       document.image.indices.assign(
@@ -2864,7 +3026,7 @@ TEST_CASE("Native actor textures refuse unresolved or ambiguous models",
         if (item.role == content::kEtmRegionModelRole) item = *dependency;
       }
     });
-    error = "ambiguous regions for model model.obj.4f";
+    error = "ambiguous regions for model model.character.untitled-079";
   }
   const auto loaded =
       content::LoadActorTextureDefinition(store, "actor-texture.obj.e001");
@@ -3347,13 +3509,15 @@ void CheckArchetypeFiles(const ModelRoot& root) {
   INFO(ErrorOf(json));
   REQUIRE(json.has_value());
   CHECK(json->at("body") ==
-        content::JsonDocument::parse(R"({"model": "model.obj.4f"})"));
-  CHECK(
-      json->at("battle_animation") ==
-      content::JsonDocument::parse(R"({"animation": "animation.obj.4f_bt1"})"));
+        content::JsonDocument::parse(
+            R"({"model": "model.character.untitled-079"})"));
+  CHECK(json->at("battle_animation") ==
+        content::JsonDocument::parse(
+            R"({"animation": "animation.untitled-079.common"})"));
   CHECK(json->at("common_animation").at("bones") == kSampleBones);
   CHECK(ParseGltf(ReadModel(directory / "Z001U01.gltf"))["images"] ==
-        content::JsonDocument::parse(R"([{"uri": "../characters/4F.png"}])"));
+        content::JsonDocument::parse(
+            R"([{"uri": "../characters/untitled-079.png"}])"));
   CHECK(ParseGltf(ReadModel(directory / "Z001U02.gltf"))["images"] ==
         content::JsonDocument::parse(R"([{"uri": "Z001U02.png"}])"));
 }
@@ -3361,7 +3525,7 @@ void CheckArchetypeFiles(const ModelRoot& root) {
 // An edit to the model an archetype names survives a rerun and reaches the
 // archetype's bytes.
 void CheckEditedPartLoads(const ModelRoot& root, const Bytes& original) {
-  root.EditGltf(content::kShpModelDirectory, "4F",
+  root.EditGltf(content::kShpModelDirectory, kLenderStem,
                 [](content::JsonDocument& gltf) {
                   SetCollisionRadius(gltf, kEditedRadius);
                 });
@@ -3449,11 +3613,14 @@ void CheckRefusedArchetypeLoads(const ModelRoot& root) {
   const std::vector<Refused> refusals{
       {"/body", JsonDocument::parse(R"({"model": "model.obj.99"})"),
        "Z001U00.json's body names model.obj.99, which is not a"},
-      {"/body", JsonDocument::parse(R"({"model": "animation.obj.4f_bt1"})"),
-       "Z001U00.json's body names animation.obj.4f_bt1, which is not a"},
+      {"/body",
+       JsonDocument::parse(R"({"model": "animation.untitled-079.common"})"),
+       "Z001U00.json's body names animation.untitled-079.common, which is not "
+       "a"},
       {"/battle_animation",
-       JsonDocument::parse(R"({"animation": "model.obj.4f"})"),
-       "Z001U00.json's battle animation names model.obj.4f, which is not a"},
+       JsonDocument::parse(R"({"animation": "model.character.untitled-079"})"),
+       "Z001U00.json's battle animation names model.character.untitled-079, "
+       "which is not a"},
       {"/body", JsonDocument::parse(R"({"file": "Z001U01.gltf"})"),
        "its body Z001U01.gltf is from MAP/Z001U01.ZUD, not MAP/Z001U00.ZUD"},
       {"/source_sha256", std::string(64, 'a'),
@@ -3602,7 +3769,8 @@ TEST_CASE("Archetype sharing retains the declared model alias identity",
   auto manifest =
       VS::test_support::Required(content::LoadConversionManifest(root.Root()));
   if (!manifest) FAIL("Missing model fixture manifest");
-  const auto* model = manifest->Find("model.obj.4f");
+  const auto* model =
+      manifest->FindSource(content::kShpModelConverterName, "OBJ/4F.SHP");
   if (model == nullptr) FAIL("Missing model fixture output");
   auto alias = *model;
   alias.id = "model.fixture-alias";
@@ -3731,9 +3899,12 @@ struct GraphDependencyFixture {
 
   auto Collect() const {
     if (!store) FAIL("Missing dependency fixture store");
+    const auto* manifest = store->Conversions();
+    if (manifest == nullptr) FAIL("Missing dependency fixture manifest");
     return extract::CollectEnemyGraphDependencies(
         *store, sources,
-        {battle, executable, store->Entries(), items, actions, {}}, graph);
+        {battle, executable, store->Entries(), *manifest, items, actions, {}},
+        graph);
   }
 };
 
@@ -3758,11 +3929,12 @@ void SelectGraphDependency(GraphDependencyFixture& fixture, bool animation) {
     fixture.graph.tables.push_back(
         {{content::EnemyActionTableSpec(), "unused.csv"},
          {{"actions.fixture.0", "actions.fixture", "0", "none",
-           "animation.obj.50_bt1", "disabled"}}});
+           "animation.untitled-080.common", "disabled"}}});
   } else {
     fixture.graph.tables.push_back(
         {{content::EnemyActorBindingTableSpec(), "unused.csv"},
-         {{"enemy.fixture", "79", "model.obj.50", "disabled"}}});
+         {{"enemy.fixture", "79", "model.character.untitled-080",
+           "disabled"}}});
   }
 }
 
@@ -3846,7 +4018,7 @@ TEST_CASE(
     "[enemy-graph-dependencies]") {
   GraphDependencyFixture fixture;
   auto manifest = fixture.Manifest();
-  auto owner = std::ranges::find(manifest.outputs, "model.obj.4f",
+  auto owner = std::ranges::find(manifest.outputs, kLenderId,
                                  &content::ConversionOutput::id);
   if (owner == manifest.outputs.end()) FAIL("Missing model owner");
   owner->dependencies.push_back(fixture.Stamp("owner-extra.bin"));
@@ -3941,9 +4113,9 @@ TEST_CASE("Typed archetype failures leave earlier snapshots intact",
   }
   SECTION("A weapon reference names the wrong output kind") {
     EditArchetype(root, [](content::JsonDocument& json) {
-      json["weapon"] = {{"model", "model.obj.4f"}};
+      json["weapon"] = {{"model", "model.character.untitled-079"}};
     });
-    expected = "model.obj.4f";
+    expected = "model.character.untitled-079";
   }
   SECTION("An animation reference is missing") {
     EditArchetype(root, [](content::JsonDocument& json) {
@@ -3988,7 +4160,7 @@ TEST_CASE("Cached archetype templates independently reload named components",
   const auto& root = fixture.root;
   const auto first = fixture.Load();
   const auto old_length = first->battle_animation->bank.clips.front().length;
-  root.EditGltf(content::kShpModelDirectory, "4F",
+  root.EditGltf(content::kShpModelDirectory, kLenderStem,
                 [&](content::JsonDocument& gltf) {
                   gltf["asset"]["extras"]["vs"]["sequences"][0]["animation"]
                       ["bank"]["clips"][0]["length"] = old_length + 1;
@@ -4000,7 +4172,7 @@ TEST_CASE("Cached archetype templates independently reload named components",
   const auto path = SampleGltf(root);
   const auto saved = ReadModel(path);
   REQUIRE(fs::remove(path));
-  fixture.Refuse("4F.gltf");
+  fixture.Refuse("untitled-079.gltf");
   WriteFile(path, saved);
   const auto restored = fixture.Load();
   CHECK(restored->common_animation == first->common_animation);
@@ -4093,7 +4265,8 @@ void EnlargeOwnAnimation(content::JsonDocument& json) {
 
 void EditNamedBank(const ModelRoot& root, const content::SeqBank& bank) {
   root.EditGltf(
-      content::kShpModelDirectory, "4F", [&bank](content::JsonDocument& gltf) {
+      content::kShpModelDirectory, kLenderStem,
+      [&bank](content::JsonDocument& gltf) {
         gltf["asset"]["extras"]["vs"]["sequences"][0]["animation"]["bank"] =
             content::SeqBankJson(bank);
       });
@@ -4104,8 +4277,8 @@ void CheckNamedBankRejectsMissingClip(const ModelRoot& root,
                                       content::SeqBank bank) {
   bank.map.front() = static_cast<std::uint8_t>(bank.clips.size());
   EditNamedBank(root, bank);
-  const auto invalid =
-      content::LoadCharacterAnimationDefinition(store, "animation.obj.4f_bt1");
+  const auto invalid = content::LoadCharacterAnimationDefinition(
+      store, "animation.untitled-079.common");
   REQUIRE_FALSE(invalid.has_value());
   CHECK(invalid.error().contains("missing clip"));
 }
@@ -4123,17 +4296,20 @@ TEST_CASE("Typed model banks validate events without a game stride table",
                                     {.frame = 1, .op = 41, .arguments = {1, 2}},
                                     {.frame = 2, .op = 0, .arguments = {}}}});
   EditNamedBank(root, bank);
-  root.EditGltf(
-      content::kShpModelDirectory, "4F", [&bank](content::JsonDocument& gltf) {
-        gltf["asset"]["extras"]["vs"]["sequence"] = content::SeqBankJson(bank);
-      });
+  root.EditGltf(content::kShpModelDirectory, kLenderStem,
+                [&bank](content::JsonDocument& gltf) {
+                  gltf["asset"]["extras"]["vs"]["sequence"] =
+                      content::SeqBankJson(bank);
+                });
   content::DataStore::ScopedOverride restore;
   REQUIRE(content::DataStore::Open(root.Root()).has_value());
   const auto& store = *content::DataStore::Get();
-  const auto model = VS::test_support::Required(
-      content::LoadCharacterModelDefinition(store, "model.obj.4f"));
-  const auto animation = VS::test_support::Required(
-      content::LoadCharacterAnimationDefinition(store, "animation.obj.4f_bt1"));
+  const auto model =
+      VS::test_support::Required(content::LoadCharacterModelDefinition(
+          store, "model.character.untitled-079"));
+  const auto animation =
+      VS::test_support::Required(content::LoadCharacterAnimationDefinition(
+          store, "animation.untitled-079.common"));
   CHECK(model->embedded_sequence == bank);
   CHECK(animation->animation.file.bank == bank);
   const auto legacy = content::LoadConvertedSequence(store, root.Read(0));
@@ -4158,8 +4334,9 @@ TEST_CASE("Typed named banks exceed legacy map and motion-offset capacities",
   content::DataStore::ScopedOverride restore;
   REQUIRE(content::DataStore::Open(root.Root()).has_value());
   const auto& store = *content::DataStore::Get();
-  const auto animation = VS::test_support::Required(
-      content::LoadCharacterAnimationDefinition(store, "animation.obj.4f_bt1"));
+  const auto animation =
+      VS::test_support::Required(content::LoadCharacterAnimationDefinition(
+          store, "animation.untitled-079.common"));
   CHECK(animation->animation.file.bank == expected);
   const auto legacy = content::LoadConvertedSequence(store, root.Read(0));
   REQUIRE_FALSE(legacy.has_value());
@@ -4198,15 +4375,17 @@ TEST_CASE("Typed model bodies own embedded banks beyond legacy motion offsets",
   REQUIRE(root.Convert().characters.converted == 1);
   auto bank = SampleBank();
   EnlargeBankMotion(bank);
-  root.EditGltf(
-      content::kShpModelDirectory, "4F", [&bank](content::JsonDocument& gltf) {
-        gltf["asset"]["extras"]["vs"]["sequence"] = content::SeqBankJson(bank);
-      });
+  root.EditGltf(content::kShpModelDirectory, kLenderStem,
+                [&bank](content::JsonDocument& gltf) {
+                  gltf["asset"]["extras"]["vs"]["sequence"] =
+                      content::SeqBankJson(bank);
+                });
   content::DataStore::ScopedOverride restore;
   REQUIRE(content::DataStore::Open(root.Root()).has_value());
   const auto& store = *content::DataStore::Get();
-  const auto model = VS::test_support::Required(
-      content::LoadCharacterModelDefinition(store, "model.obj.4f"));
+  const auto model =
+      VS::test_support::Required(content::LoadCharacterModelDefinition(
+          store, "model.character.untitled-079"));
   CHECK(model->shp.sequence.empty());
   CHECK(model->embedded_sequence == bank);
   const auto legacy = content::LoadConvertedModel(store, root.Read(0));
@@ -4222,24 +4401,27 @@ TEST_CASE("Typed embedded-bank reloads distinguish removal from invalid data",
   content::DataStore::ScopedOverride restore;
   REQUIRE(content::DataStore::Open(root.Root()).has_value());
   const auto& store = *content::DataStore::Get();
-  const auto original = VS::test_support::Required(
-      content::LoadCharacterModelDefinition(store, "model.obj.4f"));
-  root.EditGltf(content::kShpModelDirectory, "4F",
+  const auto original =
+      VS::test_support::Required(content::LoadCharacterModelDefinition(
+          store, "model.character.untitled-079"));
+  root.EditGltf(content::kShpModelDirectory, kLenderStem,
                 [](content::JsonDocument& gltf) {
                   gltf["asset"]["extras"]["vs"]["sequence"] = nullptr;
                 });
-  const auto cleared = VS::test_support::Required(
-      content::LoadCharacterModelDefinition(store, "model.obj.4f"));
+  const auto cleared =
+      VS::test_support::Required(content::LoadCharacterModelDefinition(
+          store, "model.character.untitled-079"));
   CHECK_FALSE(cleared->embedded_sequence.has_value());
   CHECK(original->embedded_sequence == SampleBank());
   root.EditGltf(
-      content::kShpModelDirectory, "4F", [](content::JsonDocument& gltf) {
+      content::kShpModelDirectory, kLenderStem,
+      [](content::JsonDocument& gltf) {
         auto bank = SampleBank();
         bank.map.front() = static_cast<std::uint8_t>(bank.clips.size());
         gltf["asset"]["extras"]["vs"]["sequence"] = content::SeqBankJson(bank);
       });
-  const auto refused =
-      content::LoadCharacterModelDefinition(store, "model.obj.4f");
+  const auto refused = content::LoadCharacterModelDefinition(
+      store, "model.character.untitled-079");
   REQUIRE_FALSE(refused.has_value());
   CHECK(refused.error().contains("missing clip"));
 }
@@ -4327,7 +4509,7 @@ TEST_CASE(
       content::CatalogDatabase::Load(root.Root(), tables, true, identities));
   REQUIRE(cached.CacheHit());
   EditArchetype(root, [](content::JsonDocument& json) {
-    json["body"] = {{"model", "model.obj.51"}};
+    json["body"] = {{"model", "model.character.untitled-081"}};
     json["common_animation"] = nullptr;
     json["battle_animation"] = nullptr;
   });
@@ -4382,7 +4564,8 @@ std::vector<content::CatalogTableSource> WriteArchetypeEnemies(
       content::FormatTable(enemies[4].spec, {}),
       std::string("id\nactions.fixture\n"),
       std::string("id,set,order,action,animation,refuse_animation\n"
-                  "binding.fixture,actions.fixture,0,none,animation.obj.4f_bt1,"
+                  "binding.fixture,actions.fixture,0,none,animation.untitled-"
+                  "079.common,"
                   "disabled\n"),
       content::FormatTable(enemies[7].spec, {}),
       std::string("id,legacy_model_id,secondary_body,model_less\n"
@@ -4434,7 +4617,7 @@ content::CatalogDatabase ArchetypeEnemyDatabase(
       content::CatalogIdentitySource{.table = "archetypes",
                                      .ids = {"archetype.map.z001u00"}},
       content::CatalogIdentitySource{.table = "animations",
-                                     .ids = {"animation.obj.4f_bt1"}},
+                                     .ids = {"animation.untitled-079.common"}},
       content::CatalogIdentitySource{.table = "character-models", .ids = {}},
       content::CatalogIdentitySource{.table = "actions", .ids = {}},
       content::CatalogIdentitySource{.table = "loadouts",
@@ -4460,7 +4643,7 @@ TEST_CASE(
   const auto cached = ArchetypeEnemyDatabase(root, tables);
   REQUIRE(cached.CacheHit());
   EditArchetype(root, [](content::JsonDocument& json) {
-    json["body"] = {{"model", "model.obj.51"}};
+    json["body"] = {{"model", "model.character.untitled-081"}};
     json["common_animation"] = nullptr;
     json["battle_animation"] = nullptr;
   });
@@ -4469,14 +4652,15 @@ TEST_CASE(
   CHECK(changed.error().contains("animation has 2 bones; the body has 1"));
   CHECK(
       original->Definitions().front().parts.front().actions.front().animation ==
-      "animation.obj.4f_bt1");
+      "animation.untitled-079.common");
 }
 
 void WriteEnemyGraph(const ModelRoot& root) {
   static_cast<void>(WriteArchetypeEnemies(root));
-  WriteSpeciesTable(root, content::EnemyCatalogSources().back(),
-                    "id,legacy_model_id,secondary_body,model_less\n"
-                    "enemy.fixture,196,model.obj.51,disabled\n");
+  WriteSpeciesTable(
+      root, content::EnemyCatalogSources().back(),
+      "id,legacy_model_id,secondary_body,model_less\n"
+      "enemy.fixture,196,model.character.untitled-081,disabled\n");
   for (const auto& table : content::EnemyCatalogGraphSources()) {
     if (!fs::exists(root.Root() / table.file)) {
       WriteSpeciesTable(root, table, content::FormatTable(table.spec, {}));
@@ -4576,7 +4760,7 @@ TEST_CASE(
   const auto graph = OwnedEnemyGraph();
   const auto& definition = graph.Definitions().front();
   CHECK(definition.actor.legacy_model_id == 196);
-  CHECK(definition.actor.secondary_body == "model.obj.51");
+  CHECK(definition.actor.secondary_body == "model.character.untitled-081");
 }
 
 TEST_CASE("Cached complete enemy graphs revalidate concrete dependencies",
@@ -4595,7 +4779,7 @@ TEST_CASE("Cached complete enemy graphs revalidate concrete dependencies",
   bool accessory = false;
   SECTION("changed body invalidates the special animation binding") {
     EditArchetype(root, [](content::JsonDocument& json) {
-      json["body"] = {{"model", "model.obj.51"}};
+      json["body"] = {{"model", "model.character.untitled-081"}};
       json["common_animation"] = nullptr;
       json["battle_animation"] = nullptr;
     });
@@ -4603,7 +4787,7 @@ TEST_CASE("Cached complete enemy graphs revalidate concrete dependencies",
   SECTION("removed native text") { names.strings.clear(); }
   SECTION("changed item kind") { accessory = true; }
   SECTION("invalid secondary body payload") {
-    root.EditGltf(content::kShpModelDirectory, "51",
+    root.EditGltf(content::kShpModelDirectory, kFourBitStem,
                   [](content::JsonDocument& gltf) {
                     gltf["asset"]["extras"]["vs"]["schema_version"] = 999;
                   });
@@ -4645,10 +4829,10 @@ TEST_CASE("Enemy catalog resource snapshots expire between graph reads",
   const auto& store = *content::DataStore::Get();
   content::EnemyCatalogResourceScope original(store);
   constexpr auto kArchetype = "archetype.map.z001u00";
-  constexpr auto kAnimation = "animation.obj.4f_bt1";
+  constexpr auto kAnimation = "animation.untitled-079.common";
   REQUIRE(original.ValidateAnimation(kArchetype, kAnimation).has_value());
   EditArchetype(root, [](content::JsonDocument& json) {
-    json["body"] = {{"model", "model.obj.51"}};
+    json["body"] = {{"model", "model.character.untitled-081"}};
     json["common_animation"] = nullptr;
     json["battle_animation"] = nullptr;
   });
@@ -4665,7 +4849,7 @@ TEST_CASE("Enemy archetypes share child snapshots only within their graph read",
   content::EnemyCatalogResourceScope scope(*fixture.store);
   const auto first =
       VS::test_support::Required(scope.Archetype("archetype.map.z001u00"));
-  fixture.root.EditGltf(content::kShpModelDirectory, "4F",
+  fixture.root.EditGltf(content::kShpModelDirectory, kLenderStem,
                         [](content::JsonDocument& gltf) {
                           gltf["asset"]["extras"]["vs"]["schema_version"] = 999;
                         });
@@ -4696,15 +4880,17 @@ TEST_CASE("Enemy catalog scopes retry failures without aliasing identities",
   });
   CHECK(VS::test_support::Required(
             scope.BodyBoneCount("archetype.map.z001u00")) == 2);
-  REQUIRE(
-      scope.ValidateAnimation("archetype.map.z001u00", "animation.obj.4f_bt1")
-          .has_value());
+  REQUIRE(scope
+              .ValidateAnimation("archetype.map.z001u00",
+                                 "animation.untitled-079.common")
+              .has_value());
   CHECK_FALSE(
       scope.ValidateAnimation("archetype.map.z001u00", "animation.missing")
           .has_value());
-  CHECK_FALSE(
-      scope.ValidateAnimation("archetype.missing", "animation.obj.4f_bt1")
-          .has_value());
+  CHECK_FALSE(scope
+                  .ValidateAnimation("archetype.missing",
+                                     "animation.untitled-079.common")
+                  .has_value());
 }
 
 // Why the archetype converter refuses `sources`, run after the models when

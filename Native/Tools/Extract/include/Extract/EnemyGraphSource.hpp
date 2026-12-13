@@ -27,6 +27,8 @@ struct EnemyGraphResources {
   const SourceFile& battle;
   const SourceFile& executable;
   std::span<const Content::DataStore::Entry> files;
+  // The model and bank outputs the bindings name.
+  const Content::ConversionManifest& manifest;
   const Content::ItemCatalog& items;
   const Content::ActionCatalog& actions;
   std::span<const std::string> limb_names;

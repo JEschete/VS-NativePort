@@ -2,7 +2,7 @@
 
 [Asset pipeline index](../ASSET_PIPELINE.md) · [Character models](CHARACTER_MODELS.md) · [SHP fields](SHP_FIELDS.md)
 
-The cold read covers the 202 converted character models (`models\characters\<NN>.gltf`, payload `vs.shp-model` 7 in
+The cold read covers the 202 converted character models (`models\characters\<name>.gltf`, payload `vs.shp-model` 7 in
 `asset.extras.vs`, schema [shp-model.schema.json](../../Native/Content/schemas/shp-model.schema.json)). Records fall
 into two families:
 
@@ -34,21 +34,21 @@ overlay numbers count from 1, as cell sheets name them.
 
 | Record | Values | Meaning and edit intent |
 |---|---|---|
-| `model.obj.99` ("Actor model OBJ/99.SHP") `/asset/extras/vs/layout/texture_cell_origins/0` | `x` 0, `y` 18, `columns` 3 | Animation channel 0's default frame sheet, used when an event sets none. Frame n is cell n of a sheet from texel (0, 18), three cells a row, each the size of overlay 5, which the frames fill (`ChannelCellSheet`, `TextureAnimationLive.cpp` `UploadLiveActorTextureFrame`). Lay the frames out two a row: `columns` 2. |
-| `model.obj.00` (Ashley Riot) `/asset/extras/vs/sequence_slots/battle/crossbow` | `bank` `animation.obj.00_bt9`, `source` LBA 98536, 30,720 bytes | The bank Ashley's weapon animations load from while she holds a crossbow (`QueueActorWeaponSequenceLoad`, `ActorAssetsLive.cpp` `ResolveNativeBodySequenceRequest`). Give the crossbow the polearm's animations: `bank` `animation.obj.00_bt8`. |
-| `model.obj.05` ("Actor model OBJ/05.SHP") `/asset/extras/vs/layout/texture_overlays/6` | `x` 4, `y` 24, `width` 40, `height` 12 | Overlay 7: the rectangle texture animation copies frames into when a sheet or event names it. Channel 1's default sheet fills it. Copy two rows fewer: `height` 10. |
-| `model.obj.2b` (Poison Slime / Slime) `/asset/extras/vs/layout/texture_scroll_bounds/0` | `x` 2, `y` 1, `width` 95, `height` 90, initial step (0, 1), `bounces` true, `interval` 1 | Scroll layer 0: a window that starts at (2, 1) and moves one texel down a step inside the 95 × 90 area, copied into overlay 1. At an edge it reverses (`TextureAnimation.cpp` `StepTextureScrolling`). Wrap it instead, back to (2, 1): `bounces` false. |
-| `model.obj.64` (Iron Golem) `/asset/extras/vs/layout` | `collision_radius` 293, `collision_height` 586, `occupancy_radius` 115, `occupancy_height` 568, `target_point_height` 577, `anchor_height` -670, `floor_lit` true, `shadow_radius` 168, `shadow_scale_x` 4915, `shadow_scale_z` 3276, `menu_camera_distance` 400; no texture animation rows | The Golem's body is 293 units in radius against terrain, and the floor light under it tints it (`ActorCollision.cpp`, `ModelDrawingLive.cpp`). Widen its terrain body and stop the tint: `collision_radius` 320, `floor_lit` false. |
+| `model.character.untitled-153` ("Actor model OBJ/99.SHP") `/asset/extras/vs/layout/texture_cell_origins/0` | `x` 0, `y` 18, `columns` 3 | Animation channel 0's default frame sheet, used when an event sets none. Frame n is cell n of a sheet from texel (0, 18), three cells a row, each the size of overlay 5, which the frames fill (`ChannelCellSheet`, `TextureAnimationLive.cpp` `UploadLiveActorTextureFrame`). Lay the frames out two a row: `columns` 2. |
+| `model.character.ashley-riot` (Ashley Riot) `/asset/extras/vs/sequence_slots/battle/crossbow` | `bank` `animation.ashley-riot.crossbow`, `source` LBA 98536, 30,720 bytes | The bank Ashley's weapon animations load from while she holds a crossbow (`QueueActorWeaponSequenceLoad`, `ActorAssetsLive.cpp` `ResolveNativeBodySequenceRequest`). Give the crossbow the polearm's animations: `bank` `animation.ashley-riot.polearm`. |
+| `model.character.untitled-005` ("Actor model OBJ/05.SHP") `/asset/extras/vs/layout/texture_overlays/6` | `x` 4, `y` 24, `width` 40, `height` 12 | Overlay 7: the rectangle texture animation copies frames into when a sheet or event names it. Channel 1's default sheet fills it. Copy two rows fewer: `height` 10. |
+| `model.character.slime` (Poison Slime / Slime) `/asset/extras/vs/layout/texture_scroll_bounds/0` | `x` 2, `y` 1, `width` 95, `height` 90, initial step (0, 1), `bounces` true, `interval` 1 | Scroll layer 0: a window that starts at (2, 1) and moves one texel down a step inside the 95 × 90 area, copied into overlay 1. At an edge it reverses (`TextureAnimation.cpp` `StepTextureScrolling`). Wrap it instead, back to (2, 1): `bounces` false. |
+| `model.character.iron-golem` (Iron Golem) `/asset/extras/vs/layout` | `collision_radius` 293, `collision_height` 586, `occupancy_radius` 115, `occupancy_height` 568, `target_point_height` 577, `anchor_height` -670, `floor_lit` true, `shadow_radius` 168, `shadow_scale_x` 4915, `shadow_scale_z` 3276, `menu_camera_distance` 400; no texture animation rows | The Golem's body is 293 units in radius against terrain, and the floor light under it tints it (`ActorCollision.cpp`, `ModelDrawingLive.cpp`). Widen its terrain body and stop the tint: `collision_radius` 320, `floor_lit` false. |
 
 #### Model
 
 | Record | Values | Meaning and edit intent |
 |---|---|---|
-| `model.obj.3c` (Harpy) `/meshes/0/primitives/1/extras/vs/polygons/3` | `order` 358, 4 corners, `style` `sides` split, `semi_transparent` false, `blend` average; `unread.depth_bits` 1 | Styled polygon 22 (the styled part starts after 301 triangles and 35 quads): an uncoloured quad drawn opaque as two triangles. Draw it see-through, averaged with what is behind it: `semi_transparent` true. |
-| `model.obj.68` (Iron Crab) `/asset/extras/vs/body_part_polygons/0` | `body_part` 0, `triangles` 169, `quads` 59, `styled` 0; parts 0-5 hold 169, 170, 9, 177, 124 and 123 of the 772 triangles | Triangles 0-168 belong to body part 0. When battle targeting picks the part, its polygons pulse (`Targeting.cpp`, `ModelGeometry.cpp` `MeshLimbPalette`). Give the last one to part 1: `triangles` 168. |
-| `model.obj.0d` (Zombie) `/asset/extras/vs/texture` | `image` `image.obj.0d`, `palette_row_colors` 160 | This Zombie wears its own 128 × 128 indexed-8 texture, keeping 160 colours of each palette row. Wear the other Zombie's (`model.obj.0c`, the same size): `{"lender": "model.obj.0c", "legacy_lender": 12, "uv_scale": [128, 128]}`. |
-| `model.obj.1d` (Goblin Leader) `/asset/extras/vs/bones/18` | `length` -28, `parent` 14, `tag` 0, `body_part` null, `limb_group` null, `auxiliary_tag` 0, `pose_lock_slot` 0; `unread.reserved5` 4 | A short bone between bone 14 (tag 3, body part 1) and bone 22, which holds tag 241. Tags 240 and 241 name the two anchor bones of a gimmick the actor holds, carries or drops (`ModelRenderingLive.cpp` `kSecondAnchorTag`, `AppearanceTransitionLive.cpp`, `GimmickPlacement.cpp`). Move the second anchor to bone 18: `tag` 241. A tag finds the first bone that holds it (`Skeleton.cpp` `FindBoneTag`). |
-| `model.obj.05` ("Actor model OBJ/05.SHP") `/meshes/0/primitives/1/extras/vs/polygons/28` | `order` 514, 4 corners, `style` `sides` both, `depth_offset` -1, `semi_transparent` false, `blend` average | Styled polygon 166: a double-sided opaque quad, sorted at its corners' mean depth minus 1 (`ModelGeometry.cpp`). Sort it 4 ordering steps farther back, so polygons just in front draw over it: `depth_offset` 3. |
+| `model.character.harpy` (Harpy) `/meshes/0/primitives/1/extras/vs/polygons/3` | `order` 358, 4 corners, `style` `sides` split, `semi_transparent` false, `blend` average; `unread.depth_bits` 1 | Styled polygon 22 (the styled part starts after 301 triangles and 35 quads): an uncoloured quad drawn opaque as two triangles. Draw it see-through, averaged with what is behind it: `semi_transparent` true. |
+| `model.character.iron-crab` (Iron Crab) `/asset/extras/vs/body_part_polygons/0` | `body_part` 0, `triangles` 169, `quads` 59, `styled` 0; parts 0-5 hold 169, 170, 9, 177, 124 and 123 of the 772 triangles | Triangles 0-168 belong to body part 0. When battle targeting picks the part, its polygons pulse (`Targeting.cpp`, `ModelGeometry.cpp` `MeshLimbPalette`). Give the last one to part 1: `triangles` 168. |
+| `model.character.zombie-2` (Zombie) `/asset/extras/vs/texture` | `image` `image.character.zombie-2`, `palette_row_colors` 160 | This Zombie wears its own 128 × 128 indexed-8 texture, keeping 160 colours of each palette row. Wear the other Zombie's (`model.character.zombie`, the same size): `{"lender": "model.character.zombie", "legacy_lender": 12, "uv_scale": [128, 128]}`. |
+| `model.character.goblin-leader` (Goblin Leader) `/asset/extras/vs/bones/18` | `length` -28, `parent` 14, `tag` 0, `body_part` null, `limb_group` null, `auxiliary_tag` 0, `pose_lock_slot` 0; `unread.reserved5` 4 | A short bone between bone 14 (tag 3, body part 1) and bone 22, which holds tag 241. Tags 240 and 241 name the two anchor bones of a gimmick the actor holds, carries or drops (`ModelRenderingLive.cpp` `kSecondAnchorTag`, `AppearanceTransitionLive.cpp`, `GimmickPlacement.cpp`). Move the second anchor to bone 18: `tag` 241. A tag finds the first bone that holds it (`Skeleton.cpp` `FindBoneTag`). |
+| `model.character.untitled-005` ("Actor model OBJ/05.SHP") `/meshes/0/primitives/1/extras/vs/polygons/28` | `order` 514, 4 corners, `style` `sides` both, `depth_offset` -1, `semi_transparent` false, `blend` average | Styled polygon 166: a double-sided opaque quad, sorted at its corners' mean depth minus 1 (`ModelGeometry.cpp`). Sort it 4 ordering steps farther back, so polygons just in front draw over it: `depth_offset` 3. |
 
 #### How the edits are checked
 
@@ -80,9 +80,10 @@ the native reader refuses and accepts the native writer's fixture.
 
 #### Findings
 
-- Model IDs stay source numbers (`model.obj.<nn>`), with the game's name as `display_name`. Models `model.obj.05` and
-  `model.obj.99`, three of the ten records, carry only their file labels. The readings identify them by what they
-  hold, not by name.
+- Model IDs name the character (#203, D26), e.g. `model.character.ashley-riot`; a model no template or label names is
+  `model.character.untitled-<decimal number>`. The old source-number IDs (`model.obj.<nn>`) stay aliases in
+  `manifest.json`. Models OBJ/05.SHP and OBJ/99.SHP, three of the ten records, carry only their file labels. The
+  readings identify them by what they hold, not by name.
 - `sequence_slots` banks are native-only. The SHP layout keeps each slot's original LBA (`source`), so the crossbow
   edit encodes to the unchanged SHP file; production loads by `bank`.
 - `body_part_polygons` counts run on from the previous part's end, so one count edit moves every later boundary.

@@ -30,18 +30,19 @@ Additions the reference does not have, required by P4 (lossless). The initial co
 - **Scale:** positions are the SHP's integer units at scale 1 (there is no scale field), so the loader gets exact integer values back.
 
 **Runtime target:** typed `ModelDef` / `AnimationDef` consumers read glTF and native metadata directly. Actor
-loads bind only the converted SHP, WEP and SEQ definitions (#203-#205); rebuilding those files is offline-only. D21's
-temporary renderer does not require limiting glTF authoring to SHP layouts. Section 7's offline comparison proves imported
-fields survive; it does not require the production loader to emit SHP or SEQ bytes.
+loads bind only the converted SHP, WEP and SEQ definitions (#203-#205); rebuilding those files is offline-only
+(section 7's comparison), and D21's temporary renderer does not limit glTF authoring to SHP layouts.
 
-**Also emitted** (optional, `--posed`): `<SHP>_posed.obj/.mtl/_0.png`, like the reference folder. This is for quick previews only; the game never reads it.
+**Also emitted** (optional, `--posed`): `<SHP>_posed.obj/.mtl/_0.png`, like the reference folder, for quick previews only; the game never reads it.
 
 **SHP conversion (#203, #205).** `VS.Extract models <datadir>` (and `extract`) converts every `OBJ\*.SHP` with
-converter `shp-gltf` version 7 (`Extract/ShpModelConversion.hpp`, `Content/ShpModelFiles.hpp`,
+converter `shp-gltf` version 8 (`Extract/ShpModelConversion.hpp`, `Content/ShpModelFiles.hpp`,
 `Content/ShpFile.hpp`), and carries every `OBJ\*.SEQ` bank in its owner model's glTF (§6.2.1):
 
-- Each model writes `models\characters\<NN>.gltf` + `<NN>.bin`; id `model.obj.<nn>`. A model with its own texture
-  also writes `<NN>.png`, `.image.json` and `.palettes.png` (§6.4), image id `image.obj.<nn>`. A model that borrows
+- Each model writes `models\characters\<name>.gltf` + `.bin`; id `model.character.<name>`, named by the first enemy
+  template, then Workshop entry, that shows it (`-2`, `-3` repeat; `untitled-<decimal number>` when none does;
+  `Extract/ModelNaming.hpp`). `model.obj.<nn>` stays an alias. A model with its own texture
+  also writes `<name>.png`, `.image.json` and `.palettes.png` (§6.4), image id `image.character.<name>`. A model that borrows
   another model's texture writes only the glTF and buffer; its glTF shows the lender's PNG and its manifest entry
   lists the lender's SHP as a dependency.
 - The glTF has one skinned mesh, a `root` node turned 180° about X and one `bone<N>` node per SHP bone. Positions
@@ -67,14 +68,12 @@ converter `shp-gltf` version 7 (`Extract/ShpModelConversion.hpp`, `Content/ShpMo
   The reader rebuilds the SHP from those two sources and checks it against every value the payload records. Output
   must pass the Khronos glTF validator with no errors or warnings.
 - A rerun leaves an unchanged SHP's files alone, so edits survive; `--force` rewrites every model.
-- `VS.Extract authoring <datadir>` (and a non-forced `models` run) rewrites version 3 polygon outputs (`shp-gltf` 3,
-  `wep-gltf` 1, `zud-json` 3 own bodies), whose entries were `[order, corners, flags, extra]` and whose materials
-  were `flags_<hex>`, in this form in place, keeping every other edit (`Extract/ModelAuthoring.hpp`). It also
-  upgrades version 4 SHP outputs and version 4 `zud-json` body models through the bank-reference form. SHP migration wraps each owned
-  SEQ animation with its stable ID and derives the battle/special slot references from `files.tsv` and the retained
-  layout LBAs. The motion stage names motion commands and flags below. The readable stage moves `shp-gltf` 6,
-  `zud-json` 6 and `wep-gltf` 2 payloads to the §6.2.6 form. Each entry and payload header must read back as the
-  same values.
+- `VS.Extract authoring <datadir>` (and a non-forced `models` run) upgrades older outputs in place, keeping every
+  other edit (`Extract/ModelAuthoring.hpp`): version 3 polygon entries (`shp-gltf` 3, `wep-gltf` 1, `zud-json` 3)
+  to this form; version 4 SHP and `zud-json` bodies to stable bank references derived from `files.tsv` and the
+  layout LBAs; motion commands and flags (below); `shp-gltf` 6, `zud-json` 6 and `wep-gltf` 2 payloads to the
+  §6.2.6 form; then `shp-gltf` 7, `seq-gltf` 3 and `wep-gltf` 3 files and references to the semantic ids. Each
+  entry and payload header must read back as the same values.
 - [Ordinary loads](MODEL_GEOMETRY.md#owned-live-actor-geometry) use native bodies,
   textures and stable bank references; menu clones retain their current texture
   snapshot. Neither path reconstructs SHP/SEQ bytes.
@@ -108,12 +107,13 @@ Weapons are §6.2.4 and ZUD enemy archetypes §6.2.5.
       scale key (`raw_scale`, `packed_scale`) is 64 for the bone's own size, and a bone's scale multiplies its
       parent's. `move-vertex` events move the SHP vertex in model units.
     - The JSON Schema checks types and ranges. Native validation checks references, clip flags and event lengths (`ValidateSeqBank`); `EncodeSeqBank` is the offline exact-preservation path, not a native authoring prerequisite.
-    - Version 1 wrote each event as `[frame, op, arguments...]`. `VS.Extract authoring <datadir>`, or the next `models` run without `--force`, rewrites such outputs (`shp-gltf` 2, `seq-gltf` 1, `esq-json` 1, `zud-json` 1) in place with named events and keeps every other edit (`Extract/AnimationAuthoring.hpp`).
-    - The final motion stage upgrades flat commands/numeric flags in actor-animation 2, animation-set 3, SHP 5 and archetype 3. Converter versions are `seq-gltf` 3, `esq-json` 4, `shp-gltf` 6 and `zud-json` 6, before the readable stage. Files replace atomically and each stage publishes the manifest last; retry accepts already upgraded files without rewriting them. Earlier event/header/polygon stages remain explicit intermediate versions. Native readers accept only the current named form ([#607](https://github.com/JEschete/VS-NativePort/issues/607)).
+    - Version 1 wrote each event as `[frame, op, arguments...]`; authoring rewrites such outputs (`shp-gltf` 2, `seq-gltf` 1, `esq-json` 1, `zud-json` 1) in place with named events, keeping other edits (`Extract/AnimationAuthoring.hpp`).
+    - The motion stage upgrades flat commands/numeric flags in actor-animation 2, animation-set 3, SHP 5 and archetype 3. Converter versions are `seq-gltf` 3, `esq-json` 4, `shp-gltf` 6 and `zud-json` 6, before the readable stage. Files replace atomically and each stage publishes the manifest last; retry accepts already upgraded files without rewriting them. Earlier event/header/polygon stages remain explicit intermediate versions. Native readers accept only the current named form ([#607](https://github.com/JEschete/VS-NativePort/issues/607)).
   - **SEQ banks in their models (#205):** each bank is stored once, in `asset.extras.vs.sequences` of the one model that loads it.
     - Ownership comes from what the game reads, not from file names. A model owns the banks its layout block names (`battle_sequence_lbas`/`_sizes` and `special_sequence_lbas`/`_sizes`, LBA and size in bytes, a whole number of 2048-byte sectors). `OBJ\00.SHP` and `OBJ\02.SHP` also own the material and material-model banks that `BATTLE.PRG`'s tables name (`ShpModelConversion.cpp` `BankOwners`).
     - The extractor refuses a bank that no model or two models load, and a layout entry that names no listed SEQ.
-    - Every bank gets a `seq-gltf` output (id `animation.obj.<bank>`) that lists its owner's `.gltf` and `.bin`. Its dependencies are `BATTLE\BATTLE.PRG` (the event lengths) and the owner SHP at the hash the model output records. A bank with a changed source or owner reconverts its owner.
+    - Every bank gets a `seq-gltf` output, id `animation.<model name>.<role>` (`animation.sydney.sword`), that lists its owner's `.gltf` and `.bin`. Its dependencies are `BATTLE\BATTLE.PRG` (the event lengths) and the owner SHP at the hash the model output records. A bank with a changed source or owner reconverts its owner.
+    - A battle bank's role is its slot's key (`common`, `dagger` ... `beyond-categories`), a special bank's `special-<n>`; the material banks are `<category>-material` and the material-model banks `<category>-special-<n>`. A repeated role takes `-2`, `-3`; `animation.obj.<bank>` stays an alias.
     - Production actor, material and category-special requests use [stable-ID typed readers](MODEL_READERS.md), which validate current authored snapshots without encoding. Explicit `LoadConvertedSequence` compatibility calls retain reconstruction and sector-size limits; they are not the native authoring path. Startup requires current `seq-gltf` outputs.
   - **ESQ shared animation sets (#206):** [shared-set contracts](SHARED_ANIMATION_SETS.md) cover `esq-json` version 8/`vs.animation-set` version 7, semantic set IDs named after the rooms that load them, explicit actor-model bindings, joint-parent compatibility and native texture regions, source-selector/track preservation, source-verified upgrades and typed production loading. Native banks share immutable definitions but own actor-local playback; native entry counts are not limited by ESQ's 15-entry table. Production inspection/export and [glTF animation previews](ANIMATION_PREVIEWS.md) are available; semantic actor/clip identities remain open.
   - **ETM actor texture sheets (#207, #515):** converter `etm-png` writes each `OBJ\E*.ETM` as one indexed PNG plus `.image.json` (§6.4) per model it textures, `textures\actors\<ETM>\<MODEL>.png` (output id `actor-texture.obj.<stem>`, image id `image.obj.<stem>.<model>`; `Content/EtmFile.hpp`, `Extract/EtmConversion.hpp`).

@@ -1002,6 +1002,9 @@
     <ClCompile Include="src\ModelGeometryTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\ModelNamingTests.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\ModelRenderingTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -1852,6 +1855,9 @@
       <Filter>..\Tools\Extract\src</Filter>
     </ClCompile>
     <ClCompile Include="..\Tools\Extract\src\ModelAuthoring.cpp">
+      <Filter>..\Tools\Extract\src</Filter>
+    </ClCompile>
+    <ClCompile Include="..\Tools\Extract\src\ModelNaming.cpp">
       <Filter>..\Tools\Extract\src</Filter>
     </ClCompile>
     <ClCompile Include="..\Tools\Extract\src\ShpModelConversion.cpp">

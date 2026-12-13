@@ -25,6 +25,7 @@
 #include "Content/ActorArchetype.hpp"
 #include "Content/ArmorTemplateCatalog.hpp"
 #include "Content/BodyPlanCatalog.hpp"
+#include "Content/ConversionManifest.hpp"
 #include "Content/EnemyCatalog.hpp"
 #include "Content/EnemyLootCatalog.hpp"
 #include "Content/EquipmentTemplate.hpp"
@@ -60,22 +61,34 @@ static_assert(Content::kBareHandsWeaponCategory == kUnarmedWeaponCategory);
 constexpr std::uint16_t kFirstSpecialAnimationAction = 141;
 constexpr std::uint16_t kFirstItemAction = 224;
 constexpr std::uint32_t kWanderRestartMask = 31;
-constexpr std::string_view kWeaponModelPrefix = "model.obj.";
+constexpr std::string_view kWeaponSourcePrefix = "OBJ/";
 constexpr int kHexBase = 16;
 // The live loot draw order: the weapon, shield and accessory, then the armour
 // of each limb.
 constexpr std::size_t kLootSourceRank = kActorLimbs;
 
-// The equipment model number of WEP model `model` (model.obj.0d.wep).
-std::optional<std::uint32_t> WeaponModelNumber(std::string_view model) {
-  if (!model.starts_with(kWeaponModelPrefix)) return std::nullopt;
-  const auto digits = model.substr(kWeaponModelPrefix.size());
+// The equipment model number of WEP model `model`: the <NN> of the disc file
+// OBJ/<NN>.WEP its output in `manifest` was converted from.
+std::optional<std::uint32_t> WeaponModelNumber(
+    const Content::ConversionManifest& manifest, std::string_view model) {
+  const Content::ConversionOutput* output = manifest.Find(model);
+  if (output == nullptr ||
+      output->converter != Content::kWepModelConverterName) {
+    return std::nullopt;
+  }
+  const std::string_view source = output->source;
+  if (!source.starts_with(kWeaponSourcePrefix) ||
+      !source.ends_with(Content::kWepExtension)) {
+    return std::nullopt;
+  }
+  const auto digits = source.substr(kWeaponSourcePrefix.size(),
+                                    source.size() - kWeaponSourcePrefix.size() -
+                                        Content::kWepExtension.size());
   std::uint32_t number = 0;
   const auto parsed = std::from_chars(
       digits.data(), digits.data() + digits.size(), number, kHexBase);
-  if (parsed.ec != std::errc{}) return std::nullopt;
-  if (std::format("{}{:02x}{}", kWeaponModelPrefix, number,
-                  Content::kWepIdSuffix) != model) {
+  if (parsed.ec != std::errc() || parsed.ptr != digits.data() + digits.size() ||
+      digits.size() != 2) {
     return std::nullopt;
   }
   return number;
@@ -226,7 +239,7 @@ class TemplateBuilder {
   }
 
   std::int8_t ModelNumber(std::string_view model) {
-    const auto number = WeaponModelNumber(model);
+    const auto number = WeaponModelNumber(sources_.models, model);
     if (!number) {
       Refuse(std::format("model {} is not an equipment WEP model", model));
       return 0;

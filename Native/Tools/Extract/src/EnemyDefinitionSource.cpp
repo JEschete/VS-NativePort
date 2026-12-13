@@ -271,9 +271,9 @@ class DefinitionImporter {
   }
 
   std::expected<void, std::string> Actor() {
-    auto actor =
-        ImportEnemyActorBinding(resources_.battle, resources_.executable,
-                                resources_.files, binding_.import.model_id);
+    auto actor = ImportEnemyActorBinding(
+        resources_.battle, resources_.executable, resources_.files,
+        resources_.manifest, binding_.import.model_id);
     if (!actor) return std::unexpected(actor.error());
     if (actor->secondary_source) {
       result_.dependencies.push_back(*actor->secondary_source);
@@ -335,9 +335,9 @@ class DefinitionImporter {
       auto action = SourceAction(id);
       if (!action) return std::unexpected(action.error());
       auto bank = ImportEnemyAnimationBinding(
-          resources_.battle, resources_.files, resources_.archetype,
-          binding_.import.model_id, static_cast<std::uint8_t>(category),
-          *action,
+          resources_.battle, resources_.files, resources_.manifest,
+          resources_.archetype, binding_.import.model_id,
+          static_cast<std::uint8_t>(category), *action,
           static_cast<std::uint8_t>(
               fields.at(key + "_special_sequence").value));
       if (!bank) return std::unexpected(bank.error());

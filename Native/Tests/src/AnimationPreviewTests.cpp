@@ -95,7 +95,7 @@ void CheckWritten(const content::JsonDocument& json, std::size_t clips) {
 }
 
 // Production truncates every Q12 product down the bone chain, about 0.6 units
-// and 1/4096 per level; model.obj.83's deepest bone, seven levels down a
+// and 1/4096 per level; Sydney's (OBJ/83.SHP) deepest bone, seven levels down a
 // 560-unit model, measured 4.43 units and 6.8/4096.
 void CheckFidelity(const game::AnimationPreview& preview,
                    std::span<const std::uint8_t> glb) {
@@ -214,9 +214,11 @@ TEST_CASE("Animation previews pose as production and catch edited exports",
       &VS::test_support::ExtractedSharedStore(*models);
   // An own SEQ bank, then the shared animation set production binds.
   CheckPreview(*store,
-               {.model = "model.obj.83", .animation = "animation.obj.83_bt2"},
+               {.model = "model.character.sydney",
+                .animation = "animation.sydney.sword"},
                std::nullopt);
-  CheckPreview(
-      *store,
-      {.model = "model.obj.83", .animation = "animation-set.untitled-073"}, 4);
+  CheckPreview(*store,
+               {.model = "model.character.sydney",
+                .animation = "animation-set.untitled-073"},
+               4);
 }

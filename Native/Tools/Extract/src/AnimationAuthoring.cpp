@@ -26,6 +26,7 @@
 #include "Extract/ConverterBatch.hpp"
 #include "Extract/EsqConversion.hpp"
 #include "Extract/ModelAuthoring.hpp"
+#include "Extract/ModelNaming.hpp"
 #include "Extract/ShpModelConversion.hpp"
 #include "Extract/ZudConversion.hpp"
 #include "Platform/Paths.hpp"
@@ -83,7 +84,7 @@ constexpr std::array kSchemas{
 
 constexpr std::array kMotionConverters{
     VersionStep{Content::kSeqAnimationConverterName, kNamedEventsVersion,
-                Content::kSeqAnimationConverterVersion},
+                kLegacySeqAnimationVersion},
     VersionStep{Content::kEsqAnimationSetConverterName, kMappedSetVersion,
                 kNamedMotionSetVersion},
     VersionStep{Content::kShpModelConverterName, 5, kByteLayoutShpVersion},

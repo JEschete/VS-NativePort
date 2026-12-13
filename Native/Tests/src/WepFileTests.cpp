@@ -87,6 +87,10 @@ constexpr std::size_t kExtractedWeaponCount = 127;
 constexpr std::size_t kWeaponBones = 3;
 constexpr double kTolerance = 1e-12;
 constexpr double kHalfRoot2 = std::numbers::sqrt2 / 2.0;
+// The file stem and id a fixture disc gives OBJ\01.WEP: no workshop names it,
+// so it is untitled by its number.
+constexpr std::string_view kDiscStem = "untitled-001";
+constexpr std::string_view kDiscId = "model.weapon.untitled-001";
 
 std::int32_t ReadI32(std::span<const std::byte> bytes, std::size_t at) {
   std::int32_t value = 0;
@@ -370,29 +374,28 @@ TEST_CASE("A weapon texture is one palette row per material",
   }
 }
 
+// The semantic id the conversion fixture gives OBJ\01.WEP.
+constexpr std::string_view kWeaponId = "model.weapon.fixture-blade";
+
 extract::ConvertedModel Converted(const extract::SourceFile& source) {
-  auto converted = extract::ConvertWepModel(source);
+  auto converted = extract::ConvertWepModel(source, std::string(kWeaponId));
   INFO(ErrorOf(converted));
   REQUIRE(converted.has_value());
   return *std::move(converted);
 }
 
 void CheckWeaponOutput(const extract::ConvertedModel& model) {
-  CHECK(model.output.id == "model.obj.01.wep");
+  CHECK(model.output.id == kWeaponId);
   CHECK(model.output.source == "OBJ/01.WEP");
   CHECK(model.output.converter == content::kWepModelConverterName);
   CHECK(model.output.dependencies.empty());
-  const std::vector<std::string> files{"models/weapons/01.gltf",
-                                       "models/weapons/01.bin",
-                                       "models/weapons/01.png",
-                                       "models/weapons/01.image.json",
-                                       "models/weapons/01.palettes.png",
-                                       "models/weapons/01.bronze.preview.png",
-                                       "models/weapons/01.hagane.preview.png",
-                                       "models/weapons/01.silver.preview.png",
-                                       "models/weapons/01.damascus.preview.png",
-                                       "models/weapons/01.wood.preview.png",
-                                       "models/weapons/01.leather.preview.png"};
+  std::vector<std::string> files;
+  for (const std::string_view suffix :
+       {".gltf", ".bin", ".png", ".image.json", ".palettes.png",
+        ".bronze.preview.png", ".hagane.preview.png", ".silver.preview.png",
+        ".damascus.preview.png", ".wood.preview.png", ".leather.preview.png"}) {
+    files.push_back(std::format("models/weapons/fixture-blade{}", suffix));
+  }
   CHECK(model.output.files == files);
 }
 
@@ -402,19 +405,20 @@ TEST_CASE("A WEP model converts to glTF files that rebuild its bytes",
   const Bytes bytes = Encoded(wep);
   const auto model = Converted({.path = "OBJ/01.WEP", .bytes = bytes});
   CheckWeaponOutput(model);
-  const auto document =
-      content::DecodeWepModelFiles("01", content::FileListReader(model.files));
+  const auto document = content::DecodeWepModelFiles(
+      "fixture-blade", content::FileListReader(model.files));
   INFO(ErrorOf(document));
   REQUIRE(document.has_value());
   CHECK(document->wep == wep);
-  CHECK(document->image_id == "image.obj.01.wep");
+  CHECK(document->image_id == "image.weapon.fixture-blade");
   CHECK(content::EncodeWep(document->wep) == bytes);
   REQUIRE_FALSE(model.files.empty());
   const auto gltf = ParseGltf(model.files.front().bytes);
   CheckRotation(gltf["nodes"].at(content::kShpFirstBoneNode + 1),
                 {0.0, 0.0, kHalfRoot2, kHalfRoot2});
   const auto broken = extract::ConvertWepModel(
-      {.path = "OBJ/02.WEP", .bytes = Bytes(bytes.begin(), bytes.end() - 1)});
+      {.path = "OBJ/02.WEP", .bytes = Bytes(bytes.begin(), bytes.end() - 1)},
+      std::string(kWeaponId));
   REQUIRE_FALSE(broken.has_value());
   CHECK(broken.error().starts_with("OBJ/02.WEP: "));
 }
@@ -487,7 +491,8 @@ void CheckVariantImages(const content::JsonDocument& gltf,
     INFO(material);
     CHECK(names.at(row).at("name") == material);
     const std::string uri =
-        row == 0 ? "01.png" : std::format("01.{}.preview.png", material);
+        row == 0 ? std::string("fixture-blade.png")
+                 : std::format("fixture-blade.{}.preview.png", material);
     CHECK(images.at(row).at("uri") == uri);
     CHECK(textures.at(row).at("source") == row);
     const auto file =
@@ -544,7 +549,7 @@ void SetReserved6(content::JsonDocument& gltf, std::int64_t value) {
 void CheckReservedEdits(const ModelRoot& root) {
   constexpr std::int64_t kEdited = 9;
   root.EditGltf(
-      content::kWepModelDirectory, "01",
+      content::kWepModelDirectory, kDiscStem,
       [](content::JsonDocument& gltf) { SetReserved6(gltf, kEdited); });
   CHECK(root.Convert().weapons.unchanged == 1);
   const auto edited = LoadWep(root.Root(), root.Read(0));
@@ -556,7 +561,7 @@ void CheckReservedEdits(const ModelRoot& root) {
   CHECK(wep->rotations.at(1).reserved6 == kEdited);
   constexpr std::int64_t kPastHalfword = 0x8000;
   root.EditGltf(
-      content::kWepModelDirectory, "01",
+      content::kWepModelDirectory, kDiscStem,
       [](content::JsonDocument& gltf) { SetReserved6(gltf, kPastHalfword); });
   const auto refused = LoadWep(root.Root(), root.Read(0));
   REQUIRE_FALSE(refused.has_value());
@@ -582,10 +587,10 @@ TEST_CASE("Authoring moves byte-form weapon payloads to the readable form",
   const Bytes original = Encoded(SampleWep());
   const ModelRoot root({{.path = "OBJ/01.WEP", .bytes = original}});
   REQUIRE(root.Convert().weapons.converted == 1);
-  const fs::path path =
-      root.Root() / fs::path(content::kWepModelDirectory) / "01.gltf";
+  const fs::path path = root.Root() / fs::path(content::kWepModelDirectory) /
+                        std::format("{}.gltf", kDiscStem);
   const content::JsonDocument readable = ParseGltf(ReadModel(path));
-  root.EditGltf(content::kWepModelDirectory, "01",
+  root.EditGltf(content::kWepModelDirectory, kDiscStem,
                 [](content::JsonDocument& gltf) {
                   auto& payload = gltf["asset"]["extras"]["vs"];
                   payload = VS::test_support::ByteFormPayload(payload);
@@ -611,11 +616,11 @@ TEST_CASE("Typed weapon definitions retain snapshots across edits and teardown",
     REQUIRE(content::DataStore::Open(root.Root()).has_value());
     const auto& store = *content::DataStore::Get();
     const auto model = VS::test_support::Required(
-        content::LoadWeaponModelDefinition(store, "model.obj.01.wep"));
-    root.EditGltf(content::kWepModelDirectory, "01",
+        content::LoadWeaponModelDefinition(store, kDiscId));
+    root.EditGltf(content::kWepModelDirectory, kDiscStem,
                   [](content::JsonDocument& gltf) { SetReserved6(gltf, 9); });
     const auto edited = VS::test_support::Required(
-        content::LoadWeaponModelDefinition(store, "model.obj.01.wep"));
+        content::LoadWeaponModelDefinition(store, kDiscId));
     CHECK(edited->wep.rotations.at(1).reserved6 == 9);
     CHECK(model->wep == SampleWep());
     return model;
@@ -629,8 +634,8 @@ TEST_CASE("Typed weapon definitions retain snapshots across edits and teardown",
 void WriteWeaponGeometry(const ModelRoot& root,
                          const content::WepModelDocument& document) {
   const extract::ModelGltfSpec spec{
-      .stem = "01",
-      .image_uri = "01.png",
+      .stem = kDiscStem,
+      .image_uri = "untitled-001.png",
       .generator = "native model fixture",
       .uv_scale = {.width = document.wep.texture.Width(),
                    .height = content::kWepTextureRows},
@@ -895,7 +900,7 @@ TEST_CASE("Native weapons reach live poses projection and shared leases",
   const auto store = VS::test_support::Required(
       content::DataStore::LoadResources(root.Root()));
   auto authored = *VS::test_support::Required(
-      content::LoadWeaponModelDefinition(*store, "model.obj.01.wep"));
+      content::LoadWeaponModelDefinition(*store, kDiscId));
   authored.wep = LargeNativeWeapon();
   WriteWeaponGeometry(root, authored);
   const auto definition = VS::test_support::Required(
@@ -1000,7 +1005,7 @@ TEST_CASE("Typed weapon geometry exceeds the legacy buffer and bone limits",
   const auto store = VS::test_support::Required(
       content::DataStore::LoadResources(root.Root()));
   const auto original = VS::test_support::Required(
-      content::LoadWeaponModelDefinition(*store, "model.obj.01.wep"));
+      content::LoadWeaponModelDefinition(*store, kDiscId));
   auto authored = *original;
   std::string legacy_error;
   SECTION("geometry buffer") {
@@ -1015,22 +1020,21 @@ TEST_CASE("Typed weapon geometry exceeds the legacy buffer and bone limits",
   }
   WriteWeaponGeometry(root, authored);
   const auto loaded = VS::test_support::Required(
-      content::LoadWeaponModelDefinition(*store, "model.obj.01.wep"));
+      content::LoadWeaponModelDefinition(*store, kDiscId));
   CHECK(*loaded == authored);
   CHECK(original->wep == SampleWep());
   CheckEncodeFails(loaded->wep, legacy_error);
-  root.EditGltf(content::kWepModelDirectory, "01",
+  root.EditGltf(content::kWepModelDirectory, kDiscStem,
                 [](content::JsonDocument& gltf) {
                   gltf["asset"]["extras"]["vs"]["bone_rotations"].erase(0);
                 });
-  const auto refused =
-      content::LoadWeaponModelDefinition(*store, "model.obj.01.wep");
+  const auto refused = content::LoadWeaponModelDefinition(*store, kDiscId);
   REQUIRE_FALSE(refused.has_value());
   CHECK(refused.error().contains("must hold one rotation per bone"));
   CHECK(*loaded == authored);
   WriteWeaponGeometry(root, authored);
-  CHECK(*VS::test_support::Required(content::LoadWeaponModelDefinition(
-            *store, "model.obj.01.wep")) == authored);
+  CHECK(*VS::test_support::Required(
+            content::LoadWeaponModelDefinition(*store, kDiscId)) == authored);
 }
 
 TEST_CASE("Typed weapon readers reject stale sources and malformed reloads",
@@ -1041,8 +1045,8 @@ TEST_CASE("Typed weapon readers reject stale sources and malformed reloads",
   REQUIRE(content::DataStore::Open(root.Root()).has_value());
   const auto& store = *content::DataStore::Get();
   const auto original = VS::test_support::Required(
-      content::LoadWeaponModelDefinition(store, "model.obj.01.wep"));
-  std::string id = "model.obj.01.wep";
+      content::LoadWeaponModelDefinition(store, kDiscId));
+  std::string id(kDiscId);
   std::string expected;
   SECTION("unknown identity") {
     id = "model.missing";
@@ -1059,7 +1063,7 @@ TEST_CASE("Typed weapon readers reject stale sources and malformed reloads",
   }
   SECTION("invalid authored data") {
     root.EditGltf(
-        content::kWepModelDirectory, "01",
+        content::kWepModelDirectory, kDiscStem,
         [](content::JsonDocument& gltf) { SetReserved6(gltf, 0x8000); });
     expected = "reserved6";
   }
@@ -1074,7 +1078,7 @@ TEST_CASE("Weapon material binding rejects missing and incomplete palettes",
   const auto converted =
       Converted({.path = "OBJ/01.WEP", .bytes = Encoded(SampleWep())});
   auto document = VS::test_support::Required(content::DecodeWepModelFiles(
-      "01", content::FileListReader(converted.files)));
+      "fixture-blade", content::FileListReader(converted.files)));
   CHECK_FALSE(
       content::ResolveWeaponMaterialPalette(document, "iron").has_value());
   CHECK_FALSE(
@@ -1095,7 +1099,7 @@ void WriteShieldTemplate(const ModelRoot& root) {
       {"extends", ""},
       {"item", "shield.round"},
       {"material", "material.iron"},
-      {"model", "model.obj.01.wep"}};
+      {"model", kDiscId}};
   std::vector<std::string> cells;
   for (const auto& column : spec.columns) {
     const auto found = identity.find(column.name);
@@ -1165,7 +1169,7 @@ TEST_CASE("Cached shield templates revalidate their actual weapon appearance",
   const auto cached = ShieldDatabase(root, store);
   REQUIRE(cached.CacheHit());
   root.EditGltf(
-      content::kWepModelDirectory, "01", [](content::JsonDocument& gltf) {
+      content::kWepModelDirectory, kDiscStem, [](content::JsonDocument& gltf) {
         gltf["asset"]["extras"]["vs"]["texture"]["palette_row_colors"] = 0;
       });
   const auto refused = LoadShieldGraph(cached, store);
@@ -1180,12 +1184,10 @@ TEST_CASE("Enemy catalog scopes validate each material on a retained model",
   content::DataStore::ScopedOverride restore;
   REQUIRE(content::DataStore::Open(root.Root()).has_value());
   content::EnemyCatalogResourceScope scope(*content::DataStore::Get());
-  CHECK(scope.ValidateAppearance("model.obj.01.wep", "material.iron")
-            .has_value());
-  CHECK_FALSE(scope.ValidateAppearance("model.obj.01.wep", "material.missing")
-                  .has_value());
-  CHECK(scope.ValidateAppearance("model.obj.01.wep", "material.bronze")
-            .has_value());
+  CHECK(scope.ValidateAppearance(kDiscId, "material.iron").has_value());
+  CHECK_FALSE(
+      scope.ValidateAppearance(kDiscId, "material.missing").has_value());
+  CHECK(scope.ValidateAppearance(kDiscId, "material.bronze").has_value());
 }
 
 using Tallies = std::map<std::string, std::size_t, std::less<>>;
@@ -1258,7 +1260,10 @@ TEST_CASE(
       std::span(program).subspan(kMaterialMapAt, content::kMaterialIds.size());
   std::size_t count = 0;
   for (const auto& output : conversions->outputs) {
-    if (output.converter != content::kWepModelConverterName) continue;
+    if (output.converter != content::kWepModelConverterName ||
+        !output.alias_of.empty()) {
+      continue;
+    }
     CheckTypedWeapon(store, output, palettes);
     ++count;
   }

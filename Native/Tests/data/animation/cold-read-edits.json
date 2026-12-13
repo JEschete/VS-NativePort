@@ -8,7 +8,7 @@
       "entry": 2,
       "record": "/entries/2/actor_models/0",
       "edits": [
-        {"pointer": "/entries/2/actor_models/0/model", "from": "model.obj.41", "to": "model.obj.42"},
+        {"pointer": "/entries/2/actor_models/0/model", "from": "model.character.snow-dragon", "to": "model.character.arch-dragon"},
         {"pointer": "/entries/2/actor_models/0/legacy_model_id", "from": 65, "to": 66}
       ]
     },
@@ -32,10 +32,10 @@
       "edits": [
         {
           "pointer": "/entries/4/actor_models",
-          "from": [{"model": "model.obj.67", "legacy_model_id": 103, "texture_region": null}],
+          "from": [{"model": "model.character.asura", "legacy_model_id": 103, "texture_region": null}],
           "to": [
-            {"model": "model.obj.67", "legacy_model_id": 103, "texture_region": null},
-            {"model": "model.obj.38", "legacy_model_id": 56, "texture_region": null}
+            {"model": "model.character.asura", "legacy_model_id": 103, "texture_region": null},
+            {"model": "model.character.kali", "legacy_model_id": 56, "texture_region": null}
           ]
         }
       ]
@@ -47,7 +47,7 @@
       "entry": 4,
       "record": "/entries/4/actor_models/0",
       "edits": [
-        {"pointer": "/entries/4/actor_models/0/texture_region", "from": {"model": "model.obj.83", "origin_y": 0}, "to": null}
+        {"pointer": "/entries/4/actor_models/0/texture_region", "from": {"model": "model.character.sydney", "origin_y": 0}, "to": null}
       ]
     },
     {

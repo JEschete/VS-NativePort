@@ -366,6 +366,7 @@
     <ClCompile Include="src\MinimapTests.cpp" />
     <ClCompile Include="src\ModelDrawingTests.cpp" />
     <ClCompile Include="src\ModelGeometryTests.cpp" />
+    <ClCompile Include="src\ModelNamingTests.cpp" />
     <ClCompile Include="src\ModelRenderingTests.cpp" />
     <ClCompile Include="src\ModelSoundSourceTests.cpp" />
     <ClCompile Include="src\MotionRequestCoreTests.cpp" />
@@ -557,6 +558,7 @@
     <ClCompile Include="..\Tools\Extract\src\ImageFilesWriter.cpp" />
     <ClCompile Include="..\Tools\Extract\src\ImageConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\ModelAuthoring.cpp" />
+    <ClCompile Include="..\Tools\Extract\src\ModelNaming.cpp" />
     <ClCompile Include="..\Tools\Extract\src\ShpModelConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\TimImage.cpp" />
     <ClCompile Include="..\Tools\Extract\src\TitleImageConversion.cpp" />

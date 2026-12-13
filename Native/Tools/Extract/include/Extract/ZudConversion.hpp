@@ -46,6 +46,8 @@ struct ZudConversion {
   std::vector<std::optional<ZudPart>> parts;
   // The lender of a body that is no OBJ file and borrows its texture.
   std::optional<SourceFile> lender;
+  // The lender's shp-gltf model id (its manifest output for `lender`).
+  std::string lender_id;
   SeqEventTable events;
 };
 

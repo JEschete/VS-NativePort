@@ -37,6 +37,7 @@
 #include "Extract/EsqConversion.hpp"
 #include "Extract/ImageConversion.hpp"
 #include "Extract/ModelAuthoring.hpp"
+#include "Extract/ModelNaming.hpp"
 #include "Extract/WepModelConversion.hpp"
 
 namespace VS::Extract {
@@ -73,7 +74,6 @@ constexpr std::size_t kPadByte = 7;
 struct PartKind {
   std::string_view extension;
   std::string_view converter;
-  Result<std::string> (*id_of)(std::string_view);
   // The identity byte that numbers the file the game loads (<NN>.SHP and
   // <NN>.WEP), which breaks a tie between identical files.
   std::optional<std::size_t> number_byte;
@@ -88,13 +88,11 @@ PartKind KindOf(ZudSection section) {
     case ZudSection::kBody:
       return {.extension = Content::kShpExtension,
               .converter = Content::kShpModelConverterName,
-              .id_of = ShpModelIdForDiscPath,
               .number_byte = kCharacterByte};
     case ZudSection::kWeapon:
     case ZudSection::kShield:
       return {.extension = Content::kWepExtension,
               .converter = Content::kWepModelConverterName,
-              .id_of = WepModelIdForDiscPath,
               .number_byte =
                   section == ZudSection::kWeapon ? kWeaponByte : kShieldByte};
     case ZudSection::kCommonAnimation:
@@ -103,7 +101,6 @@ PartKind KindOf(ZudSection section) {
   }
   return {.extension = Content::kSeqExtension,
           .converter = Content::kSeqAnimationConverterName,
-          .id_of = SeqAnimationIdForDiscPath,
           .number_byte = std::nullopt};
 }
 
@@ -174,22 +171,21 @@ std::optional<std::string> MatchOf(const ZudSources& sources,
 }
 
 // The section's OBJ file `path`, whose output the earlier converters
-// recorded.
+// recorded under its semantic id.
 Result<ZudPart> PartOf(const ConversionManifest& manifest, std::string path,
                        std::string hash, const PartKind& kind,
                        std::string_view zud, ZudSection section) {
-  auto id = kind.id_of(path);
-  if (!id) return std::unexpected(id.error());
-  const ConversionOutput* const output = manifest.Find(*id);
-  if (output == nullptr || output->converter != kind.converter ||
-      output->source != path || output->source_sha256 != hash) {
+  const ConversionOutput* const output =
+      manifest.FindSource(kind.converter, path);
+  if (output == nullptr || output->source_sha256 != hash) {
     return std::unexpected(std::format(
-        "{}: its {} is {}, which has no current {} output {}; convert the "
+        "{}: its {} is {}, which has no current {} output; convert the "
         "models first",
-        zud, Content::ZudSectionName(section), path, kind.converter, *id));
+        zud, Content::ZudSectionName(section), path, kind.converter));
   }
-  return ZudPart{
-      .path = std::move(path), .source_sha256 = std::move(hash), .id = *id};
+  return ZudPart{.path = std::move(path),
+                 .source_sha256 = std::move(hash),
+                 .id = output->id};
 }
 
 Result<ZudFile> DecodeZud(const SourceFile& source) {
@@ -212,8 +208,11 @@ Result<ZudConversion> PlanConversion(SourceFile source,
                                      const fs::path& root) {
   auto zud = DecodeZud(source);
   if (!zud) return std::unexpected(zud.error());
-  ZudConversion conversion{
-      .zud = {}, .parts = {}, .lender = std::nullopt, .events = events};
+  ZudConversion conversion{.zud = {},
+                           .parts = {},
+                           .lender = std::nullopt,
+                           .lender_id = {},
+                           .events = events};
   for (std::size_t index = 0; index < Content::kZudSectionCount; ++index) {
     const ZudSection section = SectionAt(index);
     const std::vector<std::byte>& bytes = zud->Section(section);
@@ -238,9 +237,19 @@ Result<ZudConversion> PlanConversion(SourceFile source,
           std::format("{}: the body: {}", source.path, peeked.error()));
     }
     if (peeked->lender) {
-      auto lender = ReadSource(root, ShpLenderPath(*peeked->lender));
+      const std::string lender_path = ShpLenderPath(*peeked->lender);
+      const ConversionOutput* const lender_output =
+          manifest.FindSource(Content::kShpModelConverterName, lender_path);
+      if (lender_output == nullptr) {
+        return std::unexpected(std::format(
+            "{}: its body borrows the texture of {}, which has no {} output; "
+            "convert the models first",
+            source.path, lender_path, Content::kShpModelConverterName));
+      }
+      auto lender = ReadSource(root, lender_path);
       if (!lender) return std::unexpected(lender.error());
       conversion.lender = std::move(*lender);
+      conversion.lender_id = lender_output->id;
     }
   }
   conversion.zud = std::move(source);
@@ -423,19 +432,18 @@ Result<OwnBody> OwnBodyOf(const ZudConversion& conversion, const ZudFile& zud,
                       "own",
                       path, lender_path));
     }
-    const std::optional<std::string> lender_stem =
-        DiscStemOf(lender_path, Content::kShpExtension);
-    if (!lender_stem) {
-      return std::unexpected(
-          std::format("'{}' is not an SHP model", lender_path));
+    if (!Content::IsContentId(conversion.lender_id)) {
+      return std::unexpected(std::format(
+          "{}'s body borrows the texture of {}, whose model id '{}' is not "
+          "valid",
+          path, lender_path, conversion.lender_id));
     }
-    auto lender_id = ShpModelIdForDiscPath(lender_path);
-    if (!lender_id) return std::unexpected(lender_id.error());
     colored = lender->colored;
     lender_texture = ShpTextureSize{.width = lender->texture->Width(),
                                     .height = lender->texture->Height()};
-    lender_model = std::move(*lender_id);
-    image_uri = std::format("{}{}{}", kLenderImageDirectory, *lender_stem,
+    lender_model = conversion.lender_id;
+    image_uri = std::format("{}{}{}", kLenderImageDirectory,
+                            ModelFileStem(conversion.lender_id),
                             Content::kImagePngSuffix);
   } else if (conversion.lender) {
     return std::unexpected(std::format(
@@ -762,6 +770,7 @@ std::expected<ModelConversionReport, std::string> ConvertDiscArchetypes(
     jobs.push_back({.expected = std::move(*expected),
                     .companions = {},
                     .aliases = {},
+                    .companion_aliases = {},
                     .convert = [conversion = std::move(*conversion)] {
                       return ConvertZudArchetype(conversion);
                     }});

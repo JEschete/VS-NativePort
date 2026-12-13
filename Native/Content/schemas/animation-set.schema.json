@@ -41,7 +41,7 @@
         "model": {
           "type": "string",
           "pattern": "^[a-z0-9._-]+$",
-          "description": "The actor model's registration, e.g. model.obj.3a."
+          "description": "The actor model's registration, e.g. model.character.sydney."
         },
         "legacy_model_id": {
           "type": "integer",

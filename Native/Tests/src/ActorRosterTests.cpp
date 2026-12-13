@@ -557,15 +557,20 @@ TEST_CASE(
   actors::ResetLiveActorHandles();
 }
 
+// Installs `actor` in roster slot 2 with an equipped shape.
+void InstallEquippedActor(VS::Battle::Actor& actor) {
+  REQUIRE(actors::InstallLiveActorInstance(2, &actor,
+                                           actors::ActorShape::kEquipped) !=
+          actors::SpawnedActor::kNone);
+}
+
 TEST_CASE("Removing the selected actor invalidates its retained selection",
           "[actors-room-memory][actor-resource-identity]") {
   LiveRosterFixture fixture;
   VS::Battle::Actor actor{};
   actor.id = 2;
   actor.room_spawn_index = actors::kNoRoomSpawn;
-  REQUIRE(actors::InstallLiveActorInstance(2, &actor,
-                                           actors::ActorShape::kEquipped) !=
-          actors::SpawnedActor::kNone);
+  InstallEquippedActor(actor);
   VS::Battle::characterState = &actor;
   CHECK(actors::RemoveLiveActorAtSlot(2, 0) == 1);
   CHECK(VS::Battle::characterState == nullptr);
@@ -584,9 +589,7 @@ TEST_CASE("Actor removal preserves a foreign body in its model slot",
   actor.id = 2;
   actor.room_spawn_index = actors::kNoRoomSpawn;
   actor.model = &owned.instance;
-  REQUIRE(actors::InstallLiveActorInstance(2, &actor,
-                                           actors::ActorShape::kEquipped) !=
-          actors::SpawnedActor::kNone);
+  InstallEquippedActor(actor);
   const auto bank = std::make_shared<const VS::Content::SeqBank>();
   if (previously_bound) {
     actors::actorRecords[2] = &owned;
@@ -613,9 +616,7 @@ TEST_CASE("Actor removal clears owned partial equipment without a bound body",
   actor.id = 2;
   actor.room_spawn_index = actors::kNoRoomSpawn;
   actor.equipment_models[0] = &equipment;
-  REQUIRE(actors::InstallLiveActorInstance(2, &actor,
-                                           actors::ActorShape::kEquipped) !=
-          actors::SpawnedActor::kNone);
+  InstallEquippedActor(actor);
   actors::weaponModels[4] = &equipment.weapon;
   CHECK(actors::RemoveLiveActorAtSlot(2, 0) == 1);
   CHECK(actors::weaponModels[4] == nullptr);

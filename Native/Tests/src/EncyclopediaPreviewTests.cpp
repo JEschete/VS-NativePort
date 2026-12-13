@@ -403,6 +403,14 @@ TEST_CASE("Companion enemies queue the companion record instead of weapons",
                           .texture_slot = 0xFC,
                           .material = 6,
                           .variant = 0});
+}
+
+TEST_CASE("Companion enemies queue no weapon parts after the companion",
+          "[encyclopedia-preview]") {
+  FakeHost host;
+  score::EnemyPreviewState state = ResolvedState(host, 31);
+  REQUIRE(score::LoadEnemyModelParts(host, state) == 1);
+  REQUIRE(host.queued.size() == 4);
   CHECK(host.queued[2].destination == AssetAddress::kNone);
   CHECK(host.queued[2].variant == 0);
   CHECK_FALSE(host.queued[2].native_model);
@@ -932,9 +940,8 @@ void FillForeignPreviewQueue(std::span<std::byte> record) {
 }
 }  // namespace
 
-TEST_CASE("Live enemy preview binds parts at native record strides",
+TEST_CASE("Live enemy preview queues parts that name neither memory nor bytes",
           "[encyclopedia-preview][encyclopedia-preview-live]") {
-  using Table = VS::Content::ActorRecordTable;
   const bool companion = GENERATE(true, false);
   LivePreviewFixture fixture;
   const auto state = QueuePreviewParts(companion ? 31 : 7);
@@ -942,12 +949,20 @@ TEST_CASE("Live enemy preview binds parts at native record strides",
   REQUIRE(queued >= 1);
   CHECK(VS::Content::FindLiveFreeActorAssetRequest() ==
         static_cast<int>(queued));
-  // The parts name neither memory nor bytes (#48, #200).
+  // #48, #200.
   CHECK(std::ranges::all_of(
       std::span(VS::Content::legacyActorAssetRequests).first(queued),
       [](const auto& request) {
         return request.destination == nullptr && request.data_address == 0;
       }));
+}
+
+TEST_CASE("Live enemy preview binds parts at native record strides",
+          "[encyclopedia-preview][encyclopedia-preview-live]") {
+  using Table = VS::Content::ActorRecordTable;
+  const bool companion = GENERATE(true, false);
+  LivePreviewFixture fixture;
+  const auto state = QueuePreviewParts(companion ? 31 : 7);
   const auto* buffer = Pointer<std::uint8_t>(state.model_buffer);
   const auto* attachment = buffer + sizeof(VS::Actors::ActorRecord);
   CHECK(RecordMemory(Table::kActor, 1) == buffer);

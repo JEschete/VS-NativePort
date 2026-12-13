@@ -287,23 +287,15 @@ std::expected<ConvertedSource, std::string> OwnerOf(
     return std::unexpected("no conversion manifest is loaded");
   }
   const DataStore::Entry* const entry = store.Find(owner->source);
-  const auto model = std::ranges::find_if(
-      manifest->outputs, [&](const ConversionOutput& output) {
-        return output.converter == kShpModelConverterName &&
-               output.source == owner->source;
-      });
-  if (entry == nullptr || model == manifest->outputs.end() ||
+  const ConversionOutput* const model =
+      manifest->FindSource(kShpModelConverterName, owner->source);
+  if (entry == nullptr || model == nullptr ||
       model->source_sha256 != owner->source_sha256) {
     return std::unexpected(
         std::format("{}: its owner {} has no {} output at the recorded hash",
                     path, owner->source, kShpModelConverterName));
   }
-  const ConversionOutput* const files = manifest->FilesOf(*model);
-  if (files == nullptr) {
-    return std::unexpected(std::format("{}: alias target {} is not registered",
-                                       owner->source, model->alias_of));
-  }
-  return ConvertedSource{.entry = entry, .conversion = &*model, .files = files};
+  return ConvertedSource{.entry = entry, .conversion = model, .files = model};
 }
 
 std::expected<std::shared_ptr<const ShpSequenceBankDocument>, std::string>

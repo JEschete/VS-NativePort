@@ -34,6 +34,7 @@
 #include "Content/ShpModelFiles.hpp"
 #include "Extract/AnimationAuthoring.hpp"
 #include "Extract/ConversionManifestWriter.hpp"
+#include "Extract/ModelNaming.hpp"
 #include "TestSupport/ModelFixtures.hpp"
 
 namespace {
@@ -949,8 +950,9 @@ TEST_CASE("Authoring names existing event scripts in place",
       content::ActorAnimationJson(SampleDocument());
   expected["display_name"] = "An author's label";
   CHECK(*upgraded == expected);
+  // Model ids name the banks in model authoring, after this step.
   CHECK(RecordedSeqVersion(root.Root()) ==
-        content::kSeqAnimationConverterVersion);
+        VS::Extract::kLegacySeqAnimationVersion);
   const auto again = VS::test_support::Required(
       VS::Extract::UpgradeAnimationAuthoring(root.Root()));
   CHECK(again.written == 0);
@@ -1033,8 +1035,9 @@ TEST_CASE(
   CHECK(resumed.documents == 1);
   CHECK(resumed.written == 2);
   CHECK(ReadModel(root.Root() / kLegacySampleFile) == first);
+  // Model ids name the banks in model authoring, after this step.
   CHECK(RecordedSeqVersion(root.Root()) ==
-        content::kSeqAnimationConverterVersion);
+        VS::Extract::kLegacySeqAnimationVersion);
 }
 
 void CountRef(const content::SeqRef& ref, Tallies& tallies) {
@@ -1383,24 +1386,25 @@ TEST_CASE("ESQ encoding refuses what the game cannot read",
 
 content::AnimationSetDocument SampleSetDocument() {
   // The kind table sends model 0 to the kind-129 entry.
-  return {
-      .source = "OBJ/SAMPLE.ESQ",
-      .source_sha256 = SampleDocument().source_sha256,
-      .entries = {
-          {.source_selector = kSetKind,
-           .source_texture_row = std::nullopt,
-           .actor_models = {{.model_id = "model.obj.00", .legacy_model_id = 0}},
-           .skeleton = {std::nullopt, 0},
-           .animation = SampleAnimation()},
-          {.source_selector = kSetModel,
-           .source_texture_row = kSetRow,
-           .actor_models = {{.model_id = "model.obj.3a",
-                             .legacy_model_id = kSetModel,
-                             .texture_region =
-                                 content::AnimationSetTextureBinding{
-                                     .model_id = "model.obj.3a"}}},
-           .skeleton = {std::nullopt, 0},
-           .animation = SampleAnimation()}}};
+  return {.source = "OBJ/SAMPLE.ESQ",
+          .source_sha256 = SampleDocument().source_sha256,
+          .entries = {
+              {.source_selector = kSetKind,
+               .source_texture_row = std::nullopt,
+               .actor_models = {{.model_id = "model.character.untitled-000",
+                                 .legacy_model_id = 0}},
+               .skeleton = {std::nullopt, 0},
+               .animation = SampleAnimation()},
+              {.source_selector = kSetModel,
+               .source_texture_row = kSetRow,
+               .actor_models = {{.model_id = "model.character.untitled-058",
+                                 .legacy_model_id = kSetModel,
+                                 .texture_region =
+                                     content::AnimationSetTextureBinding{
+                                         .model_id =
+                                             "model.character.untitled-058"}}},
+               .skeleton = {std::nullopt, 0},
+               .animation = SampleAnimation()}}};
 }
 
 // Gives the sample set's textured entry `region`.
@@ -1492,10 +1496,10 @@ content::JsonDocument PreviousAliasSet(const VS::Extract::SourceFile& source) {
   return json;
 }
 
-void WritePreviousAliasSet(const fs::path& root,
-                           const content::JsonDocument& json,
-                           std::uint32_t converter_version = 2,
-                           std::string_view model_id = "model.obj.3a") {
+void WritePreviousAliasSet(
+    const fs::path& root, const content::JsonDocument& json,
+    std::uint32_t converter_version = 2,
+    std::string_view model_id = "model.character.untitled-058") {
   const auto text = content::FormatJsonText(json);
   const std::array outputs{VS::Extract::OutputBytes{
       .name = kAliasSetFile, .bytes = std::as_bytes(std::span(text))}};
@@ -1792,7 +1796,7 @@ TEST_CASE("Shared texture upgrades refuse unproven regions without publication",
   auto document = SampleSetDocument();
   document.source_sha256 = VS::Extract::HashOf(source);
   auto json = LegacySetJson(document, 4);
-  std::string_view model_id = "model.obj.3a";
+  std::string_view model_id = "model.character.untitled-058";
   std::string_view error;
   SECTION("changed source") {
     json["source_sha256"] = std::string(64, 'b');
@@ -1945,14 +1949,18 @@ TEST_CASE("Native set bindings cannot drop or repeat actor models",
   }
   SECTION("legacy identity bound by two entries") {
     document.entries[0].actor_models.push_back(
-        {.model_id = "model.obj.3b", .legacy_model_id = kSetModel});
+        {.model_id = "model.character.untitled-059",
+         .legacy_model_id = kSetModel});
     error =
         "entries[1].actor_models[0] binds legacy model 58, which entries[0] "
         "already binds";
   }
   SECTION("model bound by two entries") {
-    document.entries[0].actor_models.front().model_id = "model.obj.3a";
-    error = "entries[1].actor_models[0] binds model.obj.3a, which entries[0]";
+    document.entries[0].actor_models.front().model_id =
+        "model.character.untitled-058";
+    error =
+        "entries[1].actor_models[0] binds model.character.untitled-058, which "
+        "entries[0]";
   }
   SECTION("repeated source selector") {
     document.entries[1].source_selector = kSetKind;
@@ -1965,7 +1973,7 @@ TEST_CASE("Native set bindings cannot drop or repeat actor models",
 
 std::shared_ptr<content::ActorTextureDefinition> NativeSetRegions() {
   auto model = std::make_shared<content::ShpModelDocument>();
-  model->id = "model.obj.3a";
+  model->id = "model.character.untitled-058";
   auto lender = std::make_shared<content::ShpModelDocument>();
   lender->id = "model.other-lender";
   auto image = std::make_shared<content::ImageDocument>();
@@ -1985,7 +1993,8 @@ TEST_CASE("Shared texture sources retain exact regions beyond original rows",
   auto set =
       std::make_shared<content::AnimationSetDocument>(SampleSetDocument());
   set->entries[1].source_texture_row = std::nullopt;
-  SetSampleRegion(*set, {.model_id = "model.obj.3a", .origin_y = 256});
+  SetSampleRegion(
+      *set, {.model_id = "model.character.untitled-058", .origin_y = 256});
   auto texture = NativeSetRegions();
   const auto* image = texture->regions[0].image.get();
   const std::weak_ptr retained = texture;
@@ -2022,7 +2031,8 @@ TEST_CASE("Shared texture sources refuse unresolved or invalid native images",
     error = "missing shared texture region";
   }
   SECTION("out of bounds origin") {
-    SetSampleRegion(*set, {.model_id = "model.obj.3a", .origin_y = 257});
+    SetSampleRegion(
+        *set, {.model_id = "model.character.untitled-058", .origin_y = 257});
     error = "origin_y is outside its image";
   }
   SECTION("direct pixels") {

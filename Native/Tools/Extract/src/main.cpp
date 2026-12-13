@@ -253,9 +253,9 @@ int UpgradeAssetAuthoring(const fs::path& root) {
   VS::Core::LogInfo(
       "extract",
       "model authoring: {} models, {} named polygons, {} motion documents, "
-      "{} readable payloads, {} files updated",
+      "{} readable payloads, {} semantic ids, {} files updated",
       models->models, models->polygons, models->motion_documents,
-      models->readable, models->written);
+      models->readable, models->named, models->written);
   const auto banks = Extract::UpgradeBankAuthoring(root);
   if (!banks) {
     VS::Core::LogError("extract", "bank authoring: {}", banks.error());

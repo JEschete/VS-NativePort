@@ -45,12 +45,10 @@ std::expected<std::string, std::string> AnimationAt(
   }
   const Content::ConversionManifest* manifest = store.Conversions();
   if (manifest != nullptr) {
-    const auto output = std::ranges::find_if(
-        manifest->outputs, [entry](const Content::ConversionOutput& output) {
-          return output.converter == Content::kSeqAnimationConverterName &&
-                 output.source == entry->path;
-        });
-    if (output != manifest->outputs.end()) return output->id;
+    if (const auto* output = manifest->FindSource(
+            Content::kSeqAnimationConverterName, entry->path)) {
+      return output->id;
+    }
   }
   return std::unexpected(std::format("{} has no {} output", entry->path,
                                      Content::kSeqAnimationConverterName));
@@ -166,8 +164,10 @@ std::expected<CharacterTemplate, std::string> BuildLiveEnemyTemplate(
   const Content::DataStore* store = Content::DataStore::Get();
   const Content::EnemyCatalog* enemies =
       store != nullptr ? store->Enemies() : nullptr;
-  if (enemies == nullptr || store->SaveText() == nullptr) {
-    return std::unexpected("no enemy catalog or native text is loaded");
+  if (enemies == nullptr || store->SaveText() == nullptr ||
+      store->Conversions() == nullptr) {
+    return std::unexpected(
+        "no enemy catalog, native text or conversion manifest is loaded");
   }
   const auto ref = enemies->Find(enemy_id);
   if (!ref) {
@@ -178,6 +178,7 @@ std::expected<CharacterTemplate, std::string> BuildLiveEnemyTemplate(
   const EnemyTemplateSources sources{
       .enemies = *enemies,
       .text = store->SaveText()->catalog,
+      .models = *store->Conversions(),
       .ai_tables = tables,
       .special_slots = LiveEnemySpecialSlots(*store)};
   auto character = BuildEnemyTemplate(sources, *ref);
