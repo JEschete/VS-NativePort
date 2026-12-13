@@ -18,6 +18,7 @@
 #include "Actors/AnimationControlLive.hpp"
 #include "Actors/AnimationPose.hpp"
 #include "Actors/AnimationPoseLive.hpp"
+#include "Actors/ModelRendering.hpp"
 #include "Actors/NativeAnimationLive.hpp"
 #include "Actors/NativeSequencePlayback.hpp"
 #include "Actors/SequencePlayback.hpp"
@@ -28,6 +29,8 @@
 #include "Content/AnimationSet.hpp"
 #include "Content/SeqFile.hpp"
 #include "Core/Memory/HeapLive.hpp"
+#include "Render/ModelDraw.hpp"
+#include "Render/ModelWorkspace.hpp"
 #include "Render/TexturePagesLive.hpp"
 #include "TestSupport/ModelFixtures.hpp"
 
@@ -773,6 +776,259 @@ TEST_CASE("Live native banks refuse invalid replacements transactionally",
   CHECK(VS::Actors::LookupLiveActorAnimation(world.actor, 100).native_bank ==
         original);
   CHECK(world.actor.pose.bone_keys[kRootPoseKey].vx == 2);
+}
+
+namespace {
+using Key = std::array<std::int16_t, 3>;
+
+// One bone. Clip 0 restarts at frame 4 and travels; clip 1 starts from clip
+// 0's initial keys, plays their second commands and holds its last frame.
+VS::Content::SeqBank TimingBank() {
+  using VS::Content::SeqStart;
+  using VS::Content::SeqTrack;
+  VS::Content::SeqBank bank;
+  bank.motion = {SeqTrack{.start = SeqStart::kVector,
+                          .initial = {0, 0, 0},
+                          .commands = {{.frames = 4, .axes = {8, 0, 0}},
+                                       {.frames = 6, .axes = {0, 6, 0}}}},
+                 SeqTrack{.start = SeqStart::kVector,
+                          .initial = {100, 0, 0},
+                          .commands = {{.frames = 4, .axes = {16, 0, 0}},
+                                       {.frames = 6, .axes = {0, 0, 32}}}},
+                 SeqTrack{.start = SeqStart::kVector,
+                          .initial = {40, 0, 0},
+                          .commands = {{.frames = 4, .axes = {4, 0, 0}}}},
+                 VS::Content::SeqEvents{{{4, 1, {}}, {4, 0, {}}}},
+                 VS::Content::SeqEvents{{{6, 0, {}}}}};
+  bank.clips = {{.length = 4,
+                 .base = std::nullopt,
+                 .events = 3,
+                 .root = VS::Content::SeqOwn{0},
+                 .travel = 2,
+                 .rotations = {VS::Content::SeqOwn{1}},
+                 .scales = std::nullopt},
+                {.length = 6,
+                 .base = 0,
+                 .events = 4,
+                 .root = VS::Content::SeqEntry{0, 1},
+                 .travel = std::nullopt,
+                 .rotations = {VS::Content::SeqEntry{1, 1}},
+                 .scales = std::nullopt}};
+  bank.map = {0, 1};
+  return bank;
+}
+
+// The state after one production tick: the playing pose, the shown (blend)
+// pose, the position and the root offset the skeleton is placed from.
+struct TimingTick {
+  int frame;
+  Key pose_root;
+  Key pose_bone;
+  Key shown_root;
+  Key shown_bone;
+  std::int16_t position_x;
+  Key root_offset;
+  bool reached_end;
+};
+
+Key KeyOf(const VS::Core::Math::SVECTOR& key) {
+  return {key.vx, key.vy, key.vz};
+}
+
+class TimingWorld {
+ public:
+  TimingWorld() {
+    auto& instance = world.actor.instance;
+    instance.scale_x = VS::Actors::kUnitActorScale;
+    instance.scale_y = VS::Actors::kUnitActorScale;
+    instance.scale_z = VS::Actors::kUnitActorScale;
+    world.actor.scale = VS::Actors::kUnitActorScale;
+    world.actor.head_track_target =
+        static_cast<std::int8_t>(VS::Actors::kNoHeadTrack);
+    world.Bind(std::make_shared<const VS::Content::SeqBank>(TimingBank()));
+  }
+  ~TimingWorld() { *VS::Render::ModelWorkspace() = workspace_; }
+  TimingWorld(const TimingWorld&) = delete;
+  TimingWorld& operator=(const TimingWorld&) = delete;
+  TimingWorld(TimingWorld&&) = delete;
+  TimingWorld& operator=(TimingWorld&&) = delete;
+
+  void Tick(int tick, const TimingTick& expected) {
+    VS::Actors::UpdateLiveActorAnimationBlend(&world.actor);
+    const auto& actor = world.actor;
+    INFO("tick " << tick);
+    CHECK(actor.pose.frame == expected.frame);
+    CHECK(KeyOf(actor.pose.bone_keys[kRootPoseKey]) == expected.pose_root);
+    CHECK(KeyOf(actor.pose.bone_keys[0]) == expected.pose_bone);
+    CHECK(KeyOf(actor.blend_pose.bone_keys[kRootPoseKey]) ==
+          expected.shown_root);
+    CHECK(KeyOf(actor.blend_pose.bone_keys[0]) == expected.shown_bone);
+    CHECK(actor.instance.position.vx == expected.position_x);
+    CHECK(KeyOf(VS::Render::ModelWorkspace()->root_offset) ==
+          expected.root_offset);
+    CHECK((actor.pose.reached_end != 0) == expected.reached_end);
+  }
+
+  LiveNativeWorld world;
+
+ private:
+  VS::Render::ModelScratchpad workspace_ = *VS::Render::ModelWorkspace();
+};
+}  // namespace
+
+TEST_CASE("Live native loops restart at their last frame with root travel",
+          "[sequence][native-sequence][native-sequence-live][seq-timing]") {
+  TimingWorld timing;
+  // Frame 1 applies nothing; frames 2-4 add one root, bone and travel step
+  // each (travel 44, 48 and 52 move 11, 12 and 13); at frame 4 event 1
+  // restarts the keys and travel at frame 1, so frame 4's step never shows.
+  const auto ticks = std::to_array<TimingTick>({
+      {1, {0, 0, 0}, {100, 0, 0}, {0, 0, 0}, {100, 0, 0}, 0, {0, 0, 0}, false},
+      {2,
+       {8, 0, 0},
+       {116, 0, 0},
+       {8, 0, 0},
+       {116, 0, 0},
+       11,
+       {15, 0, 0},
+       false},
+      {3,
+       {16, 0, 0},
+       {132, 0, 0},
+       {16, 0, 0},
+       {132, 0, 0},
+       23,
+       {31, 0, 0},
+       false},
+      {4,
+       {24, 0, 0},
+       {148, 0, 0},
+       {24, 0, 0},
+       {148, 0, 0},
+       36,
+       {48, 0, 0},
+       false},
+      {1, {0, 0, 0}, {100, 0, 0}, {0, 0, 0}, {100, 0, 0}, 36, {36, 0, 0}, true},
+      {2,
+       {8, 0, 0},
+       {116, 0, 0},
+       {8, 0, 0},
+       {116, 0, 0},
+       47,
+       {51, 0, 0},
+       false},
+      {3,
+       {16, 0, 0},
+       {132, 0, 0},
+       {16, 0, 0},
+       {132, 0, 0},
+       59,
+       {67, 0, 0},
+       false},
+      {4,
+       {24, 0, 0},
+       {148, 0, 0},
+       {24, 0, 0},
+       {148, 0, 0},
+       72,
+       {84, 0, 0},
+       false},
+      {1, {0, 0, 0}, {100, 0, 0}, {0, 0, 0}, {100, 0, 0}, 72, {72, 0, 0}, true},
+  });
+  for (std::size_t tick = 0; tick < ticks.size(); ++tick) {
+    timing.Tick(static_cast<int>(tick + 1), ticks[tick]);
+  }
+}
+
+TEST_CASE("Live native transitions blend an interrupted pose into a based clip",
+          "[sequence][native-sequence][native-sequence-live][seq-timing]") {
+  TimingWorld timing;
+  for (int tick = 0; tick < 3; ++tick) {
+    VS::Actors::UpdateLiveActorAnimationBlend(&timing.world.actor);
+  }
+  REQUIRE(timing.world.actor.pose.frame == 3);
+  REQUIRE(timing.world.actor.instance.position.vx == 23);
+  // Clip 1 restarts from clip 0's initial keys, not the interrupted pose,
+  // and the shown pose blends from root 16, bone 132 over four ticks: a
+  // quarter (16 - 4, 132 - 8), halfway averages, then three quarters
+  // (6 + (-6 * 3072 >> 12), 3 + (9 * 3072 >> 12), ...).
+  REQUIRE(VS::Actors::PlayLiveActorAnimation(LiveNativeWorld::kSlot, 101, 0,
+                                             4) == 0);
+  CHECK(timing.world.actor.blend_frame == 1);
+  CHECK(timing.world.actor.blend_frames == 4);
+  CHECK(timing.world.actor.animation_length == 6);
+  const auto ticks = std::to_array<TimingTick>({
+      {1,
+       {0, 0, 0},
+       {100, 0, 0},
+       {12, 0, 0},
+       {124, 0, 0},
+       23,
+       {29, 0, 0},
+       false},
+      {2,
+       {0, 6, 0},
+       {100, 0, 32},
+       {6, 3, 0},
+       {112, 0, 16},
+       23,
+       {26, 1, 0},
+       false},
+      {3,
+       {0, 12, 0},
+       {100, 0, 64},
+       {1, 9, 0},
+       {103, 0, 52},
+       23,
+       {23, 4, 0},
+       false},
+      {4,
+       {0, 18, 0},
+       {100, 0, 96},
+       {0, 18, 0},
+       {100, 0, 96},
+       23,
+       {23, 9, 0},
+       false},
+      {5,
+       {0, 24, 0},
+       {100, 0, 128},
+       {0, 24, 0},
+       {100, 0, 128},
+       23,
+       {23, 12, 0},
+       false},
+      {6,
+       {0, 30, 0},
+       {100, 0, 160},
+       {0, 30, 0},
+       {100, 0, 160},
+       23,
+       {23, 15, 0},
+       false},
+      // Event 0 ends the script and the clip holds its last frame.
+      {6,
+       {0, 30, 0},
+       {100, 0, 160},
+       {0, 30, 0},
+       {100, 0, 160},
+       23,
+       {23, 15, 0},
+       true},
+      {6,
+       {0, 30, 0},
+       {100, 0, 160},
+       {0, 30, 0},
+       {100, 0, 160},
+       23,
+       {23, 15, 0},
+       true},
+  });
+  for (std::size_t tick = 0; tick < ticks.size(); ++tick) {
+    timing.Tick(static_cast<int>(tick + 4), ticks[tick]);
+  }
+  CHECK(timing.world.actor.pose.holding_last_frame != 0);
+  CHECK(timing.world.actor.blend_frame == 0);
 }
 
 TEST_CASE("Native special animation maps are not narrowed to a byte count",
