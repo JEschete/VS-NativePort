@@ -2402,6 +2402,36 @@ TEST_CASE("Both native facial channels present isolated retained source pixels",
 }
 
 TEST_CASE(
+    "Native facial frames read regions wider and taller than an ETM sheet",
+    "[actor-texture-binding][native-set-textures]") {
+  LiveNativeFaceWorld world;
+  // An ETM sheet is 128 texels wide at 8 bits and at most 256 lines; a
+  // native region has neither limit, and its origin row may lie past both.
+  constexpr std::uint32_t kWidth = 320;
+  constexpr std::uint32_t kHeight = 300;
+  constexpr std::uint32_t kOriginY = 280;
+  auto image = std::make_shared<VS::Content::ImageDocument>();
+  image->image = world.Texture()->Texture().Image();
+  image->image.width = kWidth;
+  image->image.height = kHeight;
+  image->image.indices.assign(std::size_t{kWidth} * kHeight, 7);
+  image->image.indices[(std::size_t{kOriginY} * kWidth) + 4] = 9;
+  const auto tall = std::make_shared<VS::Content::AnimationSetTextureSource>(
+      VS::Content::AnimationSetTextureSource{.image = image,
+                                             .origin_y = kOriginY});
+  for (auto& actor : world.actors) {
+    VS::Actors::LiveNativeAnimation(actor)->shared_textures[0] = tall;
+  }
+  VS::Actors::UploadLiveActorTextureFrame(&world.actors[0], 0, 1);
+  CHECK(Render::GameFrameTextureCopies().Count() == 1);
+  world.Present();
+  CHECK(Render::GameFrameTextureCopies().RefusedCount() == 0);
+  const auto pixels = world.Pixels();
+  CHECK(std::vector<std::uint8_t>(pixels.begin(), pixels.begin() + 4) ==
+        std::vector<std::uint8_t>{9, 7, 7, 7});
+}
+
+TEST_CASE(
     "Live native model presentation sees queued facial pixels and owners",
     "[native-model-draw][native-set-textures][native-model-presentation]") {
   auto definition = LiveBodyQueueWorld::Model();

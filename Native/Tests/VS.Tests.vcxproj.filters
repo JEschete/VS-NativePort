@@ -576,6 +576,9 @@
     <ClCompile Include="src\EquipmentRowsTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\EtmColdReadTests.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\EventCameraControlTests.cpp">
       <Filter>src</Filter>
     </ClCompile>

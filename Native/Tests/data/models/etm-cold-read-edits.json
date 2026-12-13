@@ -1,0 +1,216 @@
+{
+  "seed": "207:etm-<family>:1",
+  "records": [
+    {
+      "family": "region",
+      "kind": "cell",
+      "image": "image.actor-texture.untitled-003.untitled-130",
+      "record": "/channels/0/frames/3",
+      "set": "animation-set.untitled-003",
+      "entry": 4,
+      "actor_model": 0,
+      "channel": 0,
+      "frame": 3,
+      "cell": [0, 29, 40, 15],
+      "pixels": [
+        {
+          "op": "mirror",
+          "at": [0, 29],
+          "size": [40, 15]
+        }
+      ],
+      "from_sha256": "dc9c3610d12de1a63139be0e12f241a9c2dad0009739a659d345b714f9d8ed83",
+      "to_sha256": "d2774391bed9bf91e737cd0479934cba2a6e42090f6e0ebaf0e98c203531bef1"
+    },
+    {
+      "family": "region",
+      "kind": "image",
+      "image": "image.actor-texture.chamber-of-reason-2.ashley-riot",
+      "record": "",
+      "set": "animation-set.chamber-of-reason-2",
+      "entry": 0,
+      "actor_model": 0,
+      "channel": 0,
+      "frame": 9,
+      "cell": [0, 60, 42, 14],
+      "pixels": [
+        {
+          "op": "resize",
+          "height": 74
+        },
+        {
+          "op": "copy",
+          "from": [0, 18],
+          "to": [0, 60],
+          "size": [126, 14]
+        }
+      ],
+      "from_sha256": "5cfa58eb301a4a2baffdcc82fb7fff8f3bdb6806bbf4e05fd3b7a4f02a77afdd",
+      "to_sha256": "dbb2f8db39a2678a7fe4b8e03a628dcf7cac9e5769dae5ef8b87639aeb1b8735",
+      "refused": "image.actor-texture.chamber-of-reason-2.untitled-109 starts at byte 0x2004; the regions before it end at 0x2504"
+    },
+    {
+      "family": "region",
+      "kind": "cell",
+      "image": "image.actor-texture.untitled-031.untitled-007",
+      "record": "/channels/0/frames/2",
+      "set": "animation-set.untitled-031",
+      "entry": 1,
+      "actor_model": 0,
+      "channel": 0,
+      "frame": 2,
+      "cell": [80, 24, 40, 12],
+      "pixels": [
+        {
+          "op": "copy",
+          "from": [0, 24],
+          "to": [80, 24],
+          "size": [40, 12]
+        }
+      ],
+      "from_sha256": "f583ce2eeeb0cb4f25354fe8184f98a64c421a67770da0acdef6a925ebba828b",
+      "to_sha256": "be73f18233c1b203a83b2ce56a381ac5bfddc563e259b7e40756ab9cb1d352c1"
+    },
+    {
+      "family": "region",
+      "kind": "image",
+      "image": "image.actor-texture.return-to-the-land.ashley-riot",
+      "record": "",
+      "set": "animation-set.return-to-the-land",
+      "entry": 0,
+      "actor_model": 0,
+      "channel": 0,
+      "frame": 9,
+      "cell": [0, 60, 42, 14],
+      "pixels": [
+        {
+          "op": "resize",
+          "height": 74
+        },
+        {
+          "op": "copy",
+          "from": [0, 18],
+          "to": [0, 60],
+          "size": [126, 14]
+        }
+      ],
+      "from_sha256": "5cfa58eb301a4a2baffdcc82fb7fff8f3bdb6806bbf4e05fd3b7a4f02a77afdd",
+      "to_sha256": "dbb2f8db39a2678a7fe4b8e03a628dcf7cac9e5769dae5ef8b87639aeb1b8735"
+    },
+    {
+      "family": "region",
+      "kind": "cell",
+      "image": "image.actor-texture.chamber-of-reason-2.untitled-124",
+      "record": "/channels/0/frames/1",
+      "set": "animation-set.chamber-of-reason-2",
+      "entry": 4,
+      "actor_model": 0,
+      "channel": 0,
+      "frame": 1,
+      "cell": [38, 16, 38, 16],
+      "pixels": [
+        {
+          "op": "recolor",
+          "at": [38, 16],
+          "size": [38, 16],
+          "from": 122,
+          "to": 49
+        },
+        {
+          "op": "recolor",
+          "at": [38, 16],
+          "size": [38, 16],
+          "from": 123,
+          "to": 47
+        }
+      ],
+      "from_sha256": "578ff37c1eac1d53a4a62693bdcdea732613c9bf02bd89377b8d3a5c693d3683",
+      "to_sha256": "636e80bc7b418e976aec5caed8f131f99222ce56b987e72089317056c4f2a8f1"
+    },
+    {
+      "family": "binding",
+      "kind": "texture_region",
+      "set": "animation-set.untitled-078",
+      "entry": 4,
+      "actor_model": 0,
+      "record": "/entries/4/actor_models/0/texture_region",
+      "channel": 0,
+      "frame": 0,
+      "edits": [
+        {
+          "pointer": "/entries/4/actor_models/0/texture_region/model",
+          "from": "model.character.untitled-120",
+          "to": "model.character.ashley-riot"
+        }
+      ]
+    },
+    {
+      "family": "binding",
+      "kind": "texture_region",
+      "set": "animation-set.rue-crimnade",
+      "entry": 3,
+      "actor_model": 0,
+      "record": "/entries/3/actor_models/0/texture_region",
+      "channel": 1,
+      "frame": 0,
+      "edits": [
+        {
+          "pointer": "/entries/3/actor_models/0/texture_region/origin_y",
+          "from": 0,
+          "to": 18
+        }
+      ]
+    },
+    {
+      "family": "binding",
+      "kind": "texture_region",
+      "set": "animation-set.untitled-084",
+      "entry": 5,
+      "actor_model": 0,
+      "record": "/entries/5/actor_models/0/texture_region",
+      "channel": 0,
+      "frame": 0,
+      "edits": [
+        {
+          "pointer": "/entries/5/actor_models/0/texture_region/model",
+          "from": "model.character.untitled-005",
+          "to": "model.character.untitled-007"
+        }
+      ]
+    },
+    {
+      "family": "binding",
+      "kind": "texture_region",
+      "set": "animation-set.those-who-fear-the-light",
+      "entry": 0,
+      "actor_model": 0,
+      "record": "/entries/0/actor_models/0/texture_region",
+      "channel": 1,
+      "frame": 0,
+      "edits": [
+        {
+          "pointer": "/entries/0/actor_models/0/texture_region/origin_y",
+          "from": 0,
+          "to": 8
+        }
+      ]
+    },
+    {
+      "family": "binding",
+      "kind": "texture_region",
+      "set": "animation-set.room-of-cheap-red-wine",
+      "entry": 0,
+      "actor_model": 0,
+      "record": "/entries/0/actor_models/0/texture_region",
+      "channel": 1,
+      "frame": 0,
+      "edits": [
+        {
+          "pointer": "/entries/0/actor_models/0/texture_region/model",
+          "from": "model.character.ashley-riot",
+          "to": "model.character.mandel"
+        }
+      ]
+    }
+  ]
+}

@@ -2,6 +2,7 @@
 
 import copy
 import csv
+import hashlib
 import json
 import random
 import re
@@ -2141,6 +2142,248 @@ class SeqColdReadTests(ModelColdReadTests):
     @staticmethod
     def sample(family: str, kinds: dict[str, list[tuple[str, str]]]) -> list:
         return seq_cold_read_sample(family, kinds)
+
+
+EXTRACTED_ACTOR_TEXTURES = ROOT / "Native" / "data" / "textures" / "actors"
+EXTRACTED_SET_REQUESTS = EXTRACTED_CATALOGS / "actors" / "animation-set-requests.csv"
+ETM_COLD_READ_FAMILIES = ("region", "binding")
+# The overlays a channel's default sheet fills (TextureAnimation.hpp
+# kFallbackSheetOverlays), counted from 1.
+ETM_DEFAULT_SHEET_OVERLAYS = (5, 7)
+
+
+def etm_default_cells(layout: dict, channel: int, depth: int, rows: int, width: int):
+    """The frames of `channel`'s default sheet in a region `rows` high.
+
+    Each is (frame, x, y, width, height) in region texels from the binding's
+    origin row, as TextureFramePixels places frame n: the sheet's columns
+    left to right, then down, each the size of its overlay, with x and the
+    width on whole halfwords. A sheet's frames end at the region's width and
+    bottom, or at the other channel's sheet when that starts below this one:
+    the sheets stack, and a cell reaching the next sheet holds its frames.
+    """
+    origins = layout["texture_cell_origins"]
+    origin = origins[channel]
+    overlay = layout["texture_overlays"][ETM_DEFAULT_SHEET_OVERLAYS[channel] - 1]
+    per_halfword = 16 // depth
+    cell_width = overlay["width"] // per_halfword * per_halfword
+    height = overlay["height"]
+    columns = origin["columns"]
+    if not columns or not cell_width or not height:
+        return []
+    end = min(
+        [rows]
+        + [
+            other["y"]
+            for index, other in enumerate(origins[: len(ETM_DEFAULT_SHEET_OVERLAYS)])
+            if index != channel and other["columns"] and other["y"] > origin["y"]
+        ]
+    )
+    left = origin["x"] // per_halfword * per_halfword
+    cells = []
+    frame = 0
+    while origin["y"] + (frame // columns + 1) * height <= end:
+        x = left + frame % columns * cell_width
+        if x + cell_width <= width:
+            y = origin["y"] + frame // columns * height
+            cells.append((frame, x, y, cell_width, height))
+        frame += 1
+    return cells
+
+
+def etm_cold_read_pools(
+    sets: Path, textures: Path, models: Path
+) -> dict[str, dict[str, list[tuple[str, str]]]]:
+    """Each family's records by kind, as (asset id, locator).
+
+    A region image is a record whole (locator ""), and so is each cell its
+    actor's default sheets place inside it ("/channels/<c>/frames/<n>"). A
+    binding is the texture_region of a set's actor model, by JSON pointer.
+    """
+    pools: dict[str, dict[str, list[tuple[str, str]]]] = {
+        family: {} for family in ETM_COLD_READ_FAMILIES
+    }
+
+    def add(family: str, kind: str, asset: str, locator: str) -> None:
+        pools[family].setdefault(kind, []).append((asset, locator))
+
+    by_source = {}
+    by_id = {}
+    for path in models.glob("*.gltf"):
+        payload = load(path)["asset"]["extras"]["vs"]
+        by_source[payload["source"]] = payload["id"]
+        by_id[payload["id"]] = payload
+    regions = {}
+    for path in textures.glob("*/*.image.json"):
+        sidecar = load(path)
+        (model,) = (
+            by_source[dependency["source"]]
+            for dependency in sidecar["provenance"]["dependencies"]
+            if dependency["role"] == "texture"
+        )
+        regions[(f"actor-texture.{path.parent.name}", model)] = sidecar
+    # In disc order: the sheet's file, then where each region starts in it.
+    for sidecar in sorted(
+        regions.values(),
+        key=lambda each: (each["provenance"]["source"], each["provenance"]["offset"]),
+    ):
+        add("region", "image", sidecar["id"], "")
+    with EXTRACTED_SET_REQUESTS.open(encoding="utf-8", newline="") as rows:
+        textures_of = {row["animation_set"]: row["effect_texture"] for row in csv.DictReader(rows)}
+    for path in sorted(sets.glob("*.json")):
+        set_id = f"animation-set.{path.stem}"
+        for index, entry in enumerate(load(path)["entries"]):
+            for model, actor in enumerate(entry["actor_models"]):
+                binding = actor["texture_region"]
+                if binding is None:
+                    continue
+                add(
+                    "binding",
+                    "texture_region",
+                    set_id,
+                    f"/entries/{index}/actor_models/{model}/texture_region",
+                )
+                sidecar = regions[(textures_of[set_id], binding["model"])]
+                layout = by_id[actor["model"]]["layout"]
+                for channel in range(len(ETM_DEFAULT_SHEET_OVERLAYS)):
+                    for frame, *_ in etm_default_cells(
+                        layout,
+                        channel,
+                        sidecar["depth"],
+                        sidecar["height"] - binding["origin_y"],
+                        sidecar["width"],
+                    ):
+                        add(
+                            "region",
+                            "cell",
+                            sidecar["id"],
+                            f"/channels/{channel}/frames/{frame}",
+                        )
+    return pools
+
+
+def etm_cold_read_sample(
+    family: str, kinds: dict[str, list[tuple[str, str]]]
+) -> list[tuple[str, str, str]]:
+    """Five distinct records: the kinds in a seeded order, a seeded record of each."""
+    rng = random.Random(f"207:etm-{family}:1")
+    order = rng.sample(sorted(kinds), len(kinds))
+    picked = []
+    for index in range(5):
+        kind = order[index % len(order)]
+        record = (kind, *rng.choice(kinds[kind]))
+        while record in picked:
+            record = (kind, *rng.choice(kinds[kind]))
+        picked.append(record)
+    return picked
+
+
+def etm_edited_pixels(
+    width: int, height: int, indices: bytes, ops: list[dict]
+) -> tuple[int, bytearray]:
+    """The region's height and row-major indices after the fixture's pixel ops.
+
+    resize keeps the top lines and adds lines of index 0; copy moves a
+    rectangle (read whole before it is written); mirror reverses each line of
+    a rectangle; recolor replaces one index inside a rectangle.
+    """
+    pixels = bytearray(indices)
+
+    def line(x: int, y: int, size: int) -> slice:
+        return slice(y * width + x, y * width + x + size)
+
+    for op in ops:
+        if op["op"] == "resize":
+            lines = op["height"]
+            pixels = pixels[: width * lines] + bytearray(width * max(0, lines - height))
+            height = lines
+            continue
+        if op["op"] == "copy":
+            (from_x, from_y), (to_x, to_y), (w, h) = op["from"], op["to"], op["size"]
+            rows = [bytes(pixels[line(from_x, from_y + row, w)]) for row in range(h)]
+            for row, values in enumerate(rows):
+                pixels[line(to_x, to_y + row, w)] = values
+            continue
+        (x, y), (w, h) = op["at"], op["size"]
+        for row in range(y, y + h):
+            values = pixels[line(x, row, w)]
+            if op["op"] == "mirror":
+                values = values[::-1]
+            else:
+                values = bytes(op["to"] if value == op["from"] else value for value in values)
+            pixels[line(x, row, w)] = values
+    return height, pixels
+
+
+class EtmColdReadTests(unittest.TestCase):
+    """The seeded ETM region cold read (#207, ETM_COLD_READ.md).
+
+    EtmColdReadTests.cpp writes back, rebuilds and draws the same edits.
+    """
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        if not EXTRACTED_ACTOR_TEXTURES.is_dir():
+            raise unittest.SkipTest("Extracted Native/data is unavailable")
+        cls.fixture = load(FIXTURES / "models" / "etm-cold-read-edits.json")
+        cls.validator = schema_validator(
+            "animation-set.schema.json", ("actor-animation.schema.json",)
+        )
+
+    def test_the_seed_selects_the_recorded_records(self) -> None:
+        pools = etm_cold_read_pools(
+            EXTRACTED_SETS, EXTRACTED_ACTOR_TEXTURES, EXTRACTED_MODELS
+        )
+        sampled = [
+            (family, *record)
+            for family in ETM_COLD_READ_FAMILIES
+            for record in etm_cold_read_sample(family, pools[family])
+        ]
+        recorded = [
+            (
+                each["family"],
+                each["kind"],
+                each["image"] if each["family"] == "region" else each["set"],
+                each["record"],
+            )
+            for each in self.fixture["records"]
+        ]
+        self.assertEqual(recorded, sampled)
+
+    def test_each_pixel_edit_turns_its_region_into_the_recorded_one(self) -> None:
+        from PIL import Image
+
+        for record in self.fixture["records"]:
+            if record["family"] != "region":
+                continue
+            with self.subTest(record["image"], record=record["record"]):
+                sheet, name = record["image"].removeprefix("image.actor-texture.").split(".")
+                with Image.open(EXTRACTED_ACTOR_TEXTURES / sheet / f"{name}.png") as png:
+                    self.assertEqual(png.mode, "P")
+                    width, height = png.size
+                    indices = png.tobytes()
+                self.assertEqual(hashlib.sha256(indices).hexdigest(), record["from_sha256"])
+                _, edited = etm_edited_pixels(width, height, indices, record["pixels"])
+                self.assertEqual(hashlib.sha256(edited).hexdigest(), record["to_sha256"])
+
+    def test_each_binding_edit_changes_its_record_and_stays_valid(self) -> None:
+        for record in self.fixture["records"]:
+            if record["family"] != "binding":
+                continue
+            with self.subTest(record["set"], record=record["record"]):
+                path = EXTRACTED_SETS / (
+                    record["set"].removeprefix("animation-set.") + ".json"
+                )
+                document = load(path)
+                owner = record["record"]
+                before = copy.deepcopy(at_pointer(document, owner))
+                for edit in record["edits"]:
+                    self.assertTrue(edit["pointer"].startswith(owner))
+                    self.assertEqual(at_pointer(document, edit["pointer"]), edit["from"])
+                    set_at_pointer(document, edit["pointer"], edit["to"])
+                self.assertNotEqual(at_pointer(document, owner), before)
+                errors = self.validator.iter_errors(document)
+                self.assertEqual([error.message for error in errors], [])
 
 
 if __name__ == "__main__":
