@@ -23,6 +23,14 @@ struct TexturePatch {
   std::uint32_t target_y = 0;
 };
 
+// The texels the faces drawing a texture can sample, row-major. A texel
+// outside it never reaches the screen, so its index needs no palette binding.
+struct TextureFootprint {
+  std::uint32_t width = 0;
+  std::uint32_t height = 0;
+  std::vector<std::uint8_t> sampled;  // nonzero where a face can sample
+};
+
 class TextureInstance {
  public:
   using IndexMask =
@@ -57,6 +65,10 @@ class TextureInstance {
       const IndexMask& supplied = {});
   [[nodiscard]] std::expected<void, std::string> ValidatePalette(
       std::size_t row) const;
+  // Counts only footprint texels as used, including after copies and patches.
+  // The footprint must match the image size; failure changes nothing.
+  [[nodiscard]] std::expected<void, std::string> RestrictToFootprint(
+      std::shared_ptr<const TextureFootprint> footprint);
 
   // Rectangles use pixels, not packed words. Patches replace pixels/indices,
   // retaining current palettes. Later patches win where rectangles overlap.
@@ -79,6 +91,8 @@ class TextureInstance {
   std::shared_ptr<const Content::NativeImage> base_;
   Content::NativeImage image_;
   IndexMask used_indices_{};
+  // Null means every texel can be sampled.
+  std::shared_ptr<const TextureFootprint> footprint_;
   // Empty means every entry was supplied by a complete image/palette source.
   std::vector<IndexMask> palette_bindings_;
 };

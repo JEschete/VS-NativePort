@@ -68,6 +68,7 @@
 #include "Items/Materials.hpp"
 #include "Legacy/Psx.hpp"
 #include "Render/ModelGeometryLive.hpp"
+#include "Render/ModelMesh.hpp"
 #include "Render/PaletteAnimationLive.hpp"
 #include "Render/TexturePagesLive.hpp"
 #include "Render/Textures.hpp"
@@ -731,6 +732,7 @@ bool StageActorTextureResource(const ActorAssetRequest& request) {
 std::expected<std::shared_ptr<Actors::ActorTextureInstance>, std::string>
 CreateActorTexture(const ActorAssetRecord& actor,
                    std::shared_ptr<const ShpModelDocument> definition,
+                   const Render::ModelMesh& sampler,
                    const Actors::ActorTextureInstance* retained = nullptr) {
   auto resource = ActorTextureResourceFor(std::move(definition));
   if (!resource) return std::unexpected(resource.error());
@@ -738,7 +740,13 @@ CreateActorTexture(const ActorAssetRecord& actor,
   if (!source || source->palette_words > actor.current_palette.size()) {
     return std::unexpected("actor texture exceeds the body palette capacity");
   }
-  auto created = Actors::ActorTextureInstance::Create(*resource);
+  // The body's faces sample a lent texture too; texels none of them reach
+  // need no binding.
+  const auto& image = *(*resource)->image;
+  auto created = Actors::ActorTextureInstance::Create(
+      *resource,
+      std::make_shared<const Render::TextureFootprint>(
+          Render::ModelTextureFootprint(sampler, image.width, image.height)));
   if (!created) return std::unexpected(created.error());
   auto instance =
       std::make_shared<Actors::ActorTextureInstance>(std::move(*created));
@@ -1701,7 +1709,8 @@ class LiveActorAssetHost final : public ActorAssetHost {
       }
       geometry = *std::move(replacement);
     }
-    auto instance = CreateActorTexture(record, texture, binding.texture.get());
+    auto instance = CreateActorTexture(record, texture, geometry->mesh,
+                                       binding.texture.get());
     if (!instance) {
       Core::Errorf("actors.texture", "actor=%d texture reload refused: %s",
                    target, instance.error().c_str());
@@ -1894,7 +1903,8 @@ class LiveActorAssetHost final : public ActorAssetHost {
       return false;
     }
     if (binding.texture) return true;
-    auto instance = CreateActorTexture(LoadActor(slot), std::move(texture));
+    auto instance = CreateActorTexture(LoadActor(slot), std::move(texture),
+                                       binding.geometry->resource->mesh);
     if (!instance) {
       Core::Errorf("actors.texture", "actor=%d texture binding refused: %s",
                    slot, instance.error().c_str());

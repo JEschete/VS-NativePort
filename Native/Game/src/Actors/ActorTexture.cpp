@@ -42,7 +42,8 @@ BuildActorTexture(std::shared_ptr<const Content::ShpModelDocument> definition) {
 }
 
 std::expected<ActorTextureInstance, std::string> ActorTextureInstance::Create(
-    std::shared_ptr<const ActorTextureResource> resource) {
+    std::shared_ptr<const ActorTextureResource> resource,
+    std::shared_ptr<const Render::TextureFootprint> footprint) {
   if (!resource || !resource->definition || !resource->image) {
     return std::unexpected("actor texture needs an owned texture resource");
   }
@@ -53,6 +54,12 @@ std::expected<ActorTextureInstance, std::string> ActorTextureInstance::Create(
   if (!texture) return std::unexpected(texture.error());
   if (auto reset = texture->ResetPalettes(2); !reset) {
     return std::unexpected(reset.error());
+  }
+  if (footprint) {
+    if (auto restricted = texture->RestrictToFootprint(std::move(footprint));
+        !restricted) {
+      return std::unexpected(restricted.error());
+    }
   }
   return ActorTextureInstance(std::move(resource), std::move(*texture));
 }

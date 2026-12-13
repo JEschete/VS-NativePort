@@ -50,8 +50,11 @@ BuildActorTexture(std::shared_ptr<const Content::ShpModelDocument> definition);
 
 class ActorTextureInstance {
  public:
+  // A footprint limits palette validation to the texels the drawing faces
+  // sample; without one every texel counts.
   [[nodiscard]] static std::expected<ActorTextureInstance, std::string> Create(
-      std::shared_ptr<const ActorTextureResource> resource);
+      std::shared_ptr<const ActorTextureResource> resource,
+      std::shared_ptr<const Render::TextureFootprint> footprint = {});
 
   [[nodiscard]]
   static std::expected<std::shared_ptr<Render::TextureInstance>, std::string>

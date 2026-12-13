@@ -81,7 +81,27 @@ TextureInstance::TextureInstance(
 
 void TextureInstance::RefreshUsedIndices() {
   used_indices_.reset();
-  for (const auto index : image_.indices) used_indices_.set(index);
+  if (!footprint_) {
+    for (const auto index : image_.indices) used_indices_.set(index);
+    return;
+  }
+  for (std::size_t texel = 0; texel < image_.indices.size(); ++texel) {
+    if (footprint_->sampled[texel] != 0) {
+      used_indices_.set(image_.indices[texel]);
+    }
+  }
+}
+
+std::expected<void, std::string> TextureInstance::RestrictToFootprint(
+    std::shared_ptr<const TextureFootprint> footprint) {
+  if (!footprint || footprint->width != image_.width ||
+      footprint->height != image_.height ||
+      footprint->sampled.size() != image_.indices.size()) {
+    return std::unexpected("texture footprint does not match the image");
+  }
+  footprint_ = std::move(footprint);
+  RefreshUsedIndices();
+  return {};
 }
 
 std::expected<TextureInstance, std::string> TextureInstance::Create(

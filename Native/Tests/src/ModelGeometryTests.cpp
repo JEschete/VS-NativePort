@@ -8,6 +8,7 @@
 #include <optional>
 #include <span>
 #include <stdexcept>
+#include <string>
 #include <string_view>
 #include <tuple>
 #include <utility>
@@ -762,6 +763,8 @@ class LiveBodyQueueWorld : public LiveBodyGeometryWorld {
         actor.scale = 4096;
     for (auto& scale : actor.blend_pose.scale_keys) scale = {64, 64, 64, 0};
   }
+  // The fixture face samples texel (1, 1) of the 8-pixel-wide fixture texture.
+  static constexpr std::size_t kSampledPixel = 9;
   static std::shared_ptr<VS::Content::ShpModelDocument> Model() {
     auto definition = Definition(257);
     auto& shp = definition->shp;
@@ -1938,7 +1941,7 @@ TEST_CASE("Companion textures retain palette entries supplied by their peer",
   primary->shp.texture->palette_words = 160;
   primary->shp.texture->palettes.resize(320, 0x7FFF);
   primary->shp.texture->palettes[100] = 0x83E0;
-  secondary->shp.texture->pixels[0] = 100;
+  secondary->shp.texture->pixels[LiveBodyQueueWorld::kSampledPixel] = 100;
   world.Complete(world.Submit(primary, 1));
   world.Complete(world.Submit(secondary, 16));
   const auto texture = world.Texture(1);
@@ -2157,8 +2160,16 @@ TEST_CASE("Live native scrolling refuses a rectangle outside its own image",
 namespace {
 class LiveNativeFaceWorld : public LiveNativeScrollWorld {
  public:
+  // The face samples texture row 0, where the expression overlays land.
+  static std::shared_ptr<VS::Content::ShpModelDocument> FaceModel() {
+    auto definition = Model();
+    for (auto& face : definition->shp.parts.front()) {
+      face.uvs = {0x0000, 0x0008, 0x0108, 0};
+    }
+    return definition;
+  }
   explicit LiveNativeFaceWorld(
-      std::shared_ptr<VS::Content::ShpModelDocument> body = Model())
+      std::shared_ptr<VS::Content::ShpModelDocument> body = FaceModel())
       : LiveNativeScrollWorld(std::move(body)) {
     VS::Actors::sharedSequenceBankIndex = 0;
     VS::Actors::sheathedWeaponAnimationBases[56] = 2;
@@ -2703,6 +2714,144 @@ TEST_CASE("Native scrolling matches page-space pixels for scrolling characters",
   CompareNativeScrollPixels(*model, resource);
 }
 
+namespace {
+// The triangle (1,0)-(6,0)-(1,1) reaches its closed corners' texels but not
+// the texel left of its u=1 edge or right of its u=6 corner.
+std::shared_ptr<const Render::TextureFootprint> TriangleFootprint() {
+  Render::ModelMesh mesh;
+  Render::ModelPolygon face;
+  face.uvs = {0x0001, 0x0006, 0x0101};
+  mesh.parts[0].push_back(face);
+  return std::make_shared<const Render::TextureFootprint>(
+      Render::ModelTextureFootprint(mesh, 8, 2));
+}
+
+// Indices 200 and 201 lie outside the triangle.
+std::shared_ptr<const VS::Content::NativeImage> StrayIndexImage() {
+  auto image = std::make_shared<VS::Content::NativeImage>();
+  image->depth = VS::Content::ImageDepth::kIndexed8;
+  image->width = 8;
+  image->height = 2;
+  image->indices = {201, 1, 2, 3, 0, 1, 2, 200, 0, 1, 2, 3, 0, 1, 2, 3};
+  image->palettes = {std::vector<std::uint16_t>(256)};
+  return image;
+}
+
+Render::TextureInstance FourColorTexture(
+    std::shared_ptr<const VS::Content::NativeImage> image) {
+  auto texture = VS::test_support::Required(
+      Render::TextureInstance::Create(std::move(image)));
+  REQUIRE(texture.ResetPalettes(1));
+  const std::array<std::uint16_t, 4> colors{0x8000, 0x001F, 0x03E0, 0x7C00};
+  REQUIRE(texture.UpdatePalette(0, 0, colors));
+  return texture;
+}
+
+// Binds the character's own palette entries and checks that every texel its
+// faces sample is bound; returns whether its image holds indices beyond them.
+bool BindsSampledTexels(const VS::Content::DataStore& store,
+                        const std::string& id) {
+  CAPTURE(id);
+  const auto model = VS::test_support::Required(
+      VS::Content::LoadCharacterModelDefinition(store, id));
+  const auto lender = VS::test_support::Required(
+      VS::Content::LoadCharacterTextureDefinition(store, *model));
+  const auto resource = VS::test_support::Required(
+      VS::Actors::BuildActorTexture(lender ? lender : model));
+  const auto mesh =
+      VS::test_support::Required(Render::BuildModelMesh(model->shp));
+  const auto& image = *resource->image;
+  auto texture =
+      VS::test_support::Required(VS::Actors::ActorTextureInstance::Create(
+          resource,
+          std::make_shared<const Render::TextureFootprint>(
+              Render::ModelTextureFootprint(mesh, image.width, image.height))));
+  const auto& source = resource->definition->shp.texture;
+  REQUIRE(source.has_value());
+  if (!source) return false;
+  if (source->palette_words != 0) {
+    REQUIRE(texture.UpdatePalette(
+        VS::Actors::ActorTexturePalette::kNormal, 0,
+        std::span(source->palettes).first(source->palette_words)));
+  }
+  const auto valid =
+      texture.ValidatePalette(VS::Actors::ActorTexturePalette::kNormal);
+  INFO((valid ? std::string{} : valid.error()));
+  CHECK(valid.has_value());
+  return std::ranges::any_of(image.indices, [&](std::uint8_t index) {
+    return index >= source->palette_words;
+  });
+}
+}  // namespace
+
+TEST_CASE("Model texture footprints mark only texels a face reaches",
+          "[texture-footprint]") {
+  CHECK(TriangleFootprint()->sampled ==
+        std::vector<std::uint8_t>{0, 1, 1, 1, 1, 1, 1, 0, 0, 1, 0, 0, 0, 0, 0,
+                                  0});
+}
+
+TEST_CASE("Actor palette validation counts only texels faces can sample",
+          "[actor-texture-binding][texture-footprint]") {
+  auto texture = FourColorTexture(StrayIndexImage());
+  CHECK_FALSE(texture.ValidatePalette(0));
+  auto mismatched =
+      std::make_shared<Render::TextureFootprint>(*TriangleFootprint());
+  mismatched->width = 4;
+  CHECK_FALSE(texture.RestrictToFootprint(mismatched));
+  REQUIRE(texture.RestrictToFootprint(TriangleFootprint()));
+  CHECK(texture.ValidatePalette(0));
+}
+
+TEST_CASE("A stray index copied under a face needs a palette binding again",
+          "[actor-texture-binding][texture-footprint]") {
+  const auto image = StrayIndexImage();
+  auto texture = FourColorTexture(image);
+  REQUIRE(texture.RestrictToFootprint(TriangleFootprint()));
+  REQUIRE(texture.CopyPixels({.source = image,
+                              .source_x = 7,
+                              .width = 1,
+                              .height = 1,
+                              .target_x = 2}));
+  const auto refused = texture.ValidatePalette(0);
+  REQUIRE_FALSE(refused);
+  if (refused) return;
+  CHECK(refused.error() == "texture palette 0 has no binding for index 200");
+}
+
+TEST_CASE("Every extracted character texture binds the texels its faces sample",
+          "[extract][actor-texture-binding][texture-footprint]") {
+  namespace Content = VS::Content;
+  const auto models = VS::test_support::ExtractedModels();
+  if (!models) {
+    SKIP("Extracted Native/data is unavailable");
+    return;
+  }
+  Content::DataStore::ScopedOverride restore;
+  REQUIRE(Content::DataStore::OpenShared(models->parent_path().parent_path()));
+  const auto* store = Content::DataStore::Get();
+  REQUIRE(store != nullptr);
+  if (store == nullptr || store->Conversions() == nullptr) return;
+  std::size_t checked = 0;
+  std::vector<std::string> unsampled_strays;
+  for (const auto& output : store->Conversions()->outputs) {
+    if (!output.alias_of.empty() ||
+        output.converter != Content::kShpModelConverterName) {
+      continue;
+    }
+    if (BindsSampledTexels(*store, output.id)) {
+      unsampled_strays.push_back(output.id);
+    }
+    ++checked;
+  }
+  CHECK(checked > 0);
+  std::ranges::sort(unsampled_strays);
+  CHECK(unsampled_strays ==
+        std::vector<std::string>{"model.character.golem",
+                                 "model.character.orc-leader",
+                                 "model.character.zombie-fighter"});
+}
+
 TEST_CASE("Native actor palette writes publish at the presentation boundary",
           "[actor-texture-binding][actor-palette-producers]") {
   const auto palette = GENERATE(VS::Actors::ActorTexturePalette::kNormal,
@@ -2748,7 +2897,7 @@ TEST_CASE("Locked actor palette loads cannot change or authorize colors",
   LiveBodyQueueWorld world(0);
   const auto body = LiveBodyQueueWorld::Model();
   if (!body->shp.texture) throw std::logic_error("fixture needs a texture");
-  body->shp.texture->pixels[0] = 200;
+  body->shp.texture->pixels[LiveBodyQueueWorld::kSampledPixel] = 200;
   world.Complete(world.Submit(body, 0));
   Render::CommitLiveClutRows();
   auto& animation =
@@ -2768,7 +2917,7 @@ TEST_CASE("Palette initialization delays staged native colors until upload",
   LiveBodyQueueWorld world(0, 3);
   const auto body = LiveBodyQueueWorld::Model();
   if (!body->shp.texture) throw std::logic_error("fixture needs a texture");
-  body->shp.texture->pixels[0] = 200;
+  body->shp.texture->pixels[LiveBodyQueueWorld::kSampledPixel] = 200;
   world.Complete(world.Submit(body, 0));
   Render::CommitLiveClutRows();
   const std::array<std::uint16_t, 1> colors{0x1234};
@@ -2856,7 +3005,7 @@ TEST_CASE("Shared gimmick palette writes bind only their supplied actor colors",
   LiveBodyQueueWorld world(9);
   const auto body = LiveBodyQueueWorld::Model();
   if (!body->shp.texture) throw std::logic_error("fixture needs a texture");
-  body->shp.texture->pixels[0] = 32;
+  body->shp.texture->pixels[LiveBodyQueueWorld::kSampledPixel] = 32;
   world.Complete(world.Submit(body, 9));
   Render::CommitLiveClutRows();
   const auto palette = pulsed ? VS::Actors::ActorTexturePalette::kPulsed
@@ -2901,7 +3050,7 @@ TEST_CASE("Native texture reload retains supplied external palette bindings",
   if (!replacement->shp.texture) {
     throw std::logic_error("fixture needs a texture");
   }
-  replacement->shp.texture->pixels[0] = 200;
+  replacement->shp.texture->pixels[LiveBodyQueueWorld::kSampledPixel] = 200;
   world.Complete(world.Submit(replacement, 0, 6));
   Render::CommitLiveClutRows();
   CHECK(world.Texture()->ValidatePalette(
