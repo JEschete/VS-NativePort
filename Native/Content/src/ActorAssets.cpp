@@ -24,10 +24,8 @@
 
 namespace VS::Content {
 namespace {
-// The model load phase while a file is parsing (_loadShpState 2).
 // The loaders' phases.
 constexpr std::uint8_t kPhaseStart = 0;
-constexpr std::uint8_t kPhaseReading = 1;
 constexpr std::uint8_t kPhaseParsing = 2;
 constexpr std::uint8_t kParseFixPrimitives = 1;
 constexpr std::int32_t kSectorShift = 11;
@@ -44,7 +42,6 @@ int TargetSlot(const ActorAssetRequest& request) {
 }
 
 // The disc sectors the file tables are relative to (DiscLayout).
-constexpr std::int32_t kWepFirstSector = 104024;
 constexpr std::int32_t kShpFirstSector = 95000;
 constexpr std::int32_t kMaterialSequenceFirstSector = 0x18043;
 constexpr std::int32_t kMaterialModelSequenceFirstSector = 0x1943E;
@@ -63,142 +60,16 @@ constexpr int kQuadUvPairs = 4;
 constexpr int kColoredTriangleUvPairs = 2;
 constexpr std::size_t kUvPairBytes = 2;
 
-// The model header word holding the polygon and sound section offsets.
-constexpr std::size_t kPolygonSectionAt = 0x3C;
-constexpr std::size_t kSoundSectionAt = 0x30;
-// sizeof(VS::Actors::ShpModel): the header before the bones.
-constexpr std::int32_t kShpModelHeaderBytes = 0x40;
-constexpr std::size_t kShpBoneBytes = 16;
-constexpr std::size_t kShpBoneTagAt = 8;
-constexpr std::size_t kShpBoneJointInitAt = 10;
-constexpr std::size_t kWeaponBoneBytes = 8;
-
-constexpr std::size_t kPixelBytes = 2;
 constexpr std::size_t kBitsPerByte = 8;
-constexpr std::size_t kHalfWordBits = 16;
 
 std::uint8_t ByteAt(std::span<const std::byte> bytes, std::size_t at) {
   return std::to_integer<std::uint8_t>(bytes[at]);
-}
-
-std::uint32_t ReadLittle(std::span<const std::byte> bytes, std::size_t at,
-                         std::size_t width) {
-  std::uint32_t value = 0;
-  for (std::size_t i = 0; i < width; ++i) {
-    value |= std::uint32_t{ByteAt(bytes, at + i)} << (kBitsPerByte * i);
-  }
-  return value;
 }
 
 void AddToByte(std::byte& value, int offset) {
   value = static_cast<std::byte>(
       static_cast<std::uint8_t>(std::to_integer<std::uint32_t>(value) +
                                 static_cast<std::uint32_t>(offset)));
-}
-
-// Reads little-endian fields from file bytes the host resolves; a read past
-// the bytes fails and stays failed.
-class FileCursor {
- public:
-  FileCursor(ActorAssetHost& host, AssetAddress at) : host_(host), at_(at) {}
-
-  [[nodiscard]] AssetAddress At() const { return at_; }
-  [[nodiscard]] bool Ok() const { return ok_; }
-  void Seek(AssetAddress at) { at_ = at; }
-  void Skip(std::ptrdiff_t bytes) { at_ = AdvanceAddress(at_, bytes); }
-
-  std::span<const std::byte> Take(std::size_t bytes) {
-    const std::span<const std::byte> view = host_.ReadBytes(at_, bytes);
-    Skip(static_cast<std::ptrdiff_t>(bytes));
-    if (view.size() < bytes) {
-      ok_ = false;
-      return {};
-    }
-    return view.first(bytes);
-  }
-
-  std::uint32_t U8() { return Read(1); }
-  std::uint32_t U16() { return Read(sizeof(std::uint16_t)); }
-  std::uint32_t U32() { return Read(sizeof(std::uint32_t)); }
-  std::int32_t I32() {
-    return static_cast<std::int32_t>(Read(sizeof(std::int32_t)));
-  }
-
- private:
-  std::uint32_t Read(std::size_t width) {
-    const std::span<const std::byte> bytes = Take(width);
-    return bytes.empty() ? 0 : ReadLittle(bytes, 0, width);
-  }
-
-  ActorAssetHost& host_;
-  AssetAddress at_;
-  bool ok_ = true;
-};
-
-// A memcpy the host bounds; false (refused) when either side is short.
-bool CopyExact(ActorAssetHost& host, AssetAddress destination,
-               AssetAddress source, std::size_t bytes, const char* what) {
-  if (bytes == 0) {
-    return true;
-  }
-  const std::span<std::byte> to = host.Bytes(destination, bytes);
-  const std::span<std::byte> from = host.Bytes(source, bytes);
-  const std::size_t copied = std::min({bytes, to.size(), from.size()});
-  if (copied != 0) {
-    std::memmove(to.data(), from.data(), copied);
-  }
-  if (copied < bytes) {
-    host.Refuse(what, static_cast<std::int64_t>(bytes));
-    return false;
-  }
-  return true;
-}
-
-// vs_main_memcpy: the word copy; false (refused) when it is short.
-bool CopyWordsInto(ActorAssetHost& host, AssetAddress destination,
-                   AssetAddress source, std::uint32_t size, const char* what) {
-  const std::size_t wanted = Core::Memory::AlignedWordBytes(size);
-  const std::size_t written = Core::Memory::CopyAlignedWords(
-      host.Bytes(destination, wanted), host.Bytes(source, wanted), size);
-  if (written < wanted) {
-    host.Refuse(what, static_cast<std::int64_t>(size));
-    return false;
-  }
-  return true;
-}
-
-// The original rounds a sequence size up with size + ((4 - size) & 3).
-std::uint32_t RoundUpToWord(std::int32_t size) {
-  constexpr std::uint32_t kWordBytes = 4;
-  const auto value = static_cast<std::uint32_t>(size);
-  return value + ((kWordBytes - value) & (kWordBytes - 1));
-}
-
-std::optional<std::uint32_t> PolygonSectionOffset(ActorAssetHost& host,
-                                                  AssetAddress model) {
-  const std::span<std::byte> header =
-      host.Bytes(model, kPolygonSectionAt + sizeof(std::uint32_t));
-  if (header.size() < kPolygonSectionAt + sizeof(std::uint32_t)) {
-    return std::nullopt;
-  }
-  return ReadLittle(header, kPolygonSectionAt, sizeof(std::uint32_t));
-}
-
-bool UploadFrom(ActorAssetHost& host, const VramRect& rect, AssetAddress pixels,
-                const char* what) {
-  if (rect.w < 0 || rect.h < 0) {
-    host.Refuse(what, rect.w);
-    return false;
-  }
-  const std::size_t bytes = static_cast<std::size_t>(rect.w) *
-                            static_cast<std::size_t>(rect.h) * kPixelBytes;
-  const std::span<std::byte> view = host.Bytes(pixels, bytes);
-  if (view.size() < bytes) {
-    host.Refuse(what, static_cast<std::int64_t>(bytes));
-    return false;
-  }
-  host.UploadImage(rect, view.first(bytes));
-  return true;
 }
 
 // Bounded texture reference counts; the original's u8 counters wrap.
@@ -226,23 +97,6 @@ void SetTextureReferences(ActorAssetHost& host, AssetTextureTable table,
   AssetTextureSlot slot = host.TextureSlot(table, index);
   slot.references = references;
   host.SetTextureSlot(table, index, slot);
-}
-
-// Starts a loader's read, or reads it at once when the disc queue refused
-// the request (#282).
-bool StartFileRead(ActorAssetHost& host, AssetFileStream stream,
-                   DiscFileExtent file, AssetAddress destination) {
-  switch (host.BeginFileRead(stream, file, destination)) {
-    case AssetFileReadStart::kStarted:
-      return true;
-    case AssetFileReadStart::kQueueFull:
-      if (host.ReadRefusedFile(file, destination)) return true;
-      break;
-    case AssetFileReadStart::kFailed:
-      break;
-  }
-  host.Refuse("asset file read", file.sector);
-  return false;
 }
 
 bool IsDispatchedKind(std::uint8_t kind) {
@@ -608,62 +462,34 @@ bool OffsetModelTextureCoordinates(std::span<std::byte> polygons, int count,
   return true;
 }
 
-// decomp: BATTLE.PRG func_8009A028 (src/BATTLE/BATTLE.PRG/30DB0.c:507)
-AssetAddress CopyModelGeometry(ActorAssetHost& host, AssetAddress destination,
-                               AssetAddress source, std::int32_t bytes) {
-  if (bytes < 0) {
-    host.Refuse("model geometry size", bytes);
-    return AssetAddress::kNone;
-  }
-  const auto size = static_cast<std::size_t>(bytes);
-  if (destination == AssetAddress::kNone) {
-    destination = host.AllocateLow(size);
-    if (destination == AssetAddress::kNone) {
-      host.Refuse("model geometry block", bytes);
-      return AssetAddress::kNone;
-    }
-  }
-  static_cast<void>(
-      CopyExact(host, destination, source, size, "model geometry copy"));
-  return destination;
-}
-
 // decomp: BATTLE.PRG func_80099FA8 (src/BATTLE/BATTLE.PRG/30DB0.c:489)
+// A clone of a bound weapon names its native definition; a request without
+// one finds no resource to share.
 int FindSharedWeaponModel(const ActorAssetHost& host,
                           ActorAssetRequest& request) {
-  if (request.native_weapon) {
-    if (!request.shared_weapon ||
-        request.shared_weapon->NativeDefinition() != request.native_weapon) {
-      request.shared_weapon =
-          host.FindNativeWeaponResource(request.native_weapon);
-    }
-    return request.shared_weapon ? 1 : 0;
+  if (!request.native_weapon && request.shared_weapon) {
+    request.native_weapon = request.shared_weapon->NativeDefinition();
   }
-  if (request.shared_weapon &&
-      request.shared_weapon->Definition().model_id != request.model_id) {
+  if (!request.native_weapon) {
     request.shared_weapon.reset();
+    return 0;
   }
-  if (!request.shared_weapon) {
-    request.shared_weapon = host.FindWeaponResource(request.model_id);
+  if (!request.shared_weapon ||
+      request.shared_weapon->NativeDefinition() != request.native_weapon) {
+    request.shared_weapon =
+        host.FindNativeWeaponResource(request.native_weapon);
   }
   return request.shared_weapon ? 1 : 0;
 }
 
 namespace {
 constexpr std::int16_t kFirstInvalidWeaponModel = 0x80;
-// Weapon slots 0 and 1 parse into fixed geometry buffers.
-constexpr int kFixedGeometrySlots = 2;
-constexpr std::ptrdiff_t kFileHeaderBytes = 4;
-constexpr std::ptrdiff_t kWeaponTextureWidthAt = 5;
 constexpr std::uint32_t kWideWeaponTextureWidth = 64;
-constexpr std::uint32_t kDoubleClutMarker = 96;
 constexpr int kWeaponPalettes = 7;
 constexpr std::size_t kDoubleClutWorkingColors = 32;
 constexpr std::size_t kSingleClutWorkingColors = 16;
 constexpr std::size_t kDoubleClutColors = 64;
 constexpr std::size_t kSingleClutColors = 32;
-constexpr std::uint8_t kDoubleClutPaletteColors = 96;
-constexpr std::uint8_t kSingleClutPaletteColors = 48;
 constexpr std::int16_t kWeaponTextureY = 0xE0;
 constexpr std::int16_t kWeaponTextureHeight = 32;
 constexpr int kWeaponTexturePairWidth = 64;
@@ -675,16 +501,6 @@ constexpr std::uint8_t kMaterialMask = 0xF;
 constexpr std::uint32_t kWeaponClutFirstRow = 4;
 constexpr std::uint32_t kWeaponClutFirstColumn = 160;
 constexpr std::uint32_t kWeaponClutHalfColumns = 48;
-
-int WaitForFileRead(ActorAssetHost& host, std::uint8_t& phase,
-                    AssetFileStream stream) {
-  if (!host.FileReadFinished(stream)) {
-    return kAssetPending;
-  }
-  host.ReleaseFileRead(stream);
-  phase = kPhaseParsing;
-  return kAssetPending;
-}
 
 std::uint8_t WeaponPaletteSlotOffset(const ActorAssetRequest& request) {
   return static_cast<std::uint8_t>(
@@ -699,63 +515,13 @@ bool ValidWeaponSlot(ActorAssetHost& host, int slot) {
   return true;
 }
 
-// Reads `bytes` little-endian halfwords from the file into `colors`.
-bool ReadColors(FileCursor& cursor, std::span<std::uint16_t> colors,
-                std::size_t count) {
-  const std::span<const std::byte> bytes =
-      cursor.Take(count * sizeof(std::uint16_t));
-  if (bytes.empty() || count > colors.size()) {
-    return false;
-  }
-  for (std::size_t i = 0; i < count; ++i) {
-    colors[i] = static_cast<std::uint16_t>(
-        ReadLittle(bytes, i * sizeof(std::uint16_t), sizeof(std::uint16_t)));
-  }
-  return true;
-}
-
-int StartWeaponFileRead(ActorAssetHost& host, ActorAssetLoadState& state,
-                        ActorAssetRequest& request) {
-  const auto index = static_cast<std::size_t>(request.model_id);
-  const std::optional<std::uint32_t> sectors =
-      host.FileTableEntry(AssetFileTable::kWepSectors, index);
-  const std::optional<std::uint32_t> offset =
-      host.FileTableEntry(AssetFileTable::kWepOffsets, index);
-  if (!sectors || !offset) {
-    host.Refuse("weapon file table", request.model_id);
-    return kAssetRefused;
-  }
-  const auto bytes = static_cast<std::int32_t>(*sectors << kSectorShift);
-  state.weapon_file = host.AllocateHigh(static_cast<std::size_t>(bytes));
-  request.data = state.weapon_file;
-  if (state.weapon_file == AssetAddress::kNone) {
-    return kAssetRefused;
-  }
-  state.model_phase = kPhaseReading;
-  if (!StartFileRead(
-          host, AssetFileStream::kWeapon,
-          {static_cast<std::int32_t>(*offset) + kWepFirstSector, bytes},
-          request.data)) {
-    host.FreeHigh(state.weapon_file);
-    state.weapon_file = request.data = AssetAddress::kNone;
-    state.weapon_file_loaded = false;
-    state.model_phase = kPhaseStart;
-    return kAssetRefused;
-  }
-  return kAssetPending;
-}
-
 // The fields every parsed or copied weapon ends with (30DB0.c:840-852).
 int FinishWeaponModel(ActorAssetHost& host, ActorAssetLoadState& state,
                       const ActorAssetRequest& request) {
   const int target = TargetSlot(request);
   const bool palette_loaded =
       LoadWeaponMaterialPalette(host, target, request.material);
-  if (!palette_loaded &&
-      (request.native_weapon ||
-       (request.shared_weapon && request.shared_weapon->NativeDefinition()))) {
-    return kAssetRefused;
-  }
+  if (!palette_loaded) return kAssetRefused;
   WeaponAssetRecord model = host.LoadWeapon(target);
   model.reserved11 = kWeaponReserved11;
   model.reserved08_bit4 = false;
@@ -823,60 +589,6 @@ std::optional<int> ReserveWeaponTextureSlots(ActorAssetHost& host, bool wide) {
   return std::nullopt;
 }
 
-// The palettes and texture image after the geometry (30DB0.c:740-800).
-int ParseWeaponTexture(ActorAssetHost& host, ActorAssetLoadState& state,
-                       const ActorAssetRequest& request, FileCursor& cursor,
-                       WeaponAssetRecord& model) {
-  const int target = TargetSlot(request);
-  const std::uint32_t texture_width = cursor.U8() * 2U;
-  cursor.Skip(1);
-  const std::uint32_t marker = cursor.U8();
-  if (!cursor.Ok()) {
-    host.StoreWeapon(target, model);
-    host.Refuse("weapon file", target);
-    return kAssetRefused;
-  }
-  model.wide_texture = texture_width > kWideWeaponTextureWidth;
-  const std::optional<int> slot =
-      ReserveWeaponTextureSlots(host, model.wide_texture);
-  if (!slot) {
-    host.StoreWeapon(target, model);
-    return kAssetRefused;
-  }
-  model.texture_slot = static_cast<std::uint8_t>(*slot);
-  model.palette_slot_offset = WeaponPaletteSlotOffset(request);
-  model.double_clut = marker == kDoubleClutMarker;
-  model.palette_color_count =
-      model.double_clut ? kDoubleClutPaletteColors : kSingleClutPaletteColors;
-  bool read = ReadColors(
-      cursor, model.working_palette,
-      model.double_clut ? kDoubleClutWorkingColors : kSingleClutWorkingColors);
-  for (int i = 0; i < kWeaponPalettes; ++i) {
-    read =
-        ReadColors(cursor, model.palettes[static_cast<std::size_t>(i)],
-                   model.double_clut ? kDoubleClutColors : kSingleClutColors) &&
-        read;
-  }
-  const int ts = model.texture_slot;
-  const VramRect rect{
-      .x = static_cast<std::int16_t>((ts / 2) * kWeaponTexturePairWidth +
-                                     (ts & 1) * kWeaponTextureHalfWidth),
-      .y = kWeaponTextureY,
-      .w = static_cast<std::int16_t>(texture_width / 2U),
-      .h = kWeaponTextureHeight};
-  if (!read || !UploadFrom(host, rect, cursor.At(), "weapon texture")) {
-    host.StoreWeapon(target, model);
-    host.Refuse("weapon file", target);
-    return kAssetRefused;
-  }
-  cursor.Skip(static_cast<std::ptrdiff_t>(texture_width) *
-              kWeaponTextureHeight);
-  state.parse_phase = kParseFixPrimitives;
-  state.weapon_cursor = cursor.At();
-  host.StoreWeapon(target, model);
-  return kAssetPending;
-}
-
 int ParseNativeWeapon(ActorAssetHost& host, ActorAssetLoadState& state,
                       const ActorAssetRequest& request) {
   const int target = TargetSlot(request);
@@ -941,89 +653,6 @@ int ParseNativeWeapon(ActorAssetHost& host, ActorAssetLoadState& state,
   return kAssetPending;
 }
 
-int ParseWeaponFile(ActorAssetHost& host, ActorAssetLoadState& state,
-                    const ActorAssetRequest& request,
-                    WeaponAssetRecord& model) {
-  const int target = TargetSlot(request);
-  FileCursor cursor(host, request.data);
-  cursor.Skip(kFileHeaderBytes);
-  model.bone_count = static_cast<std::uint8_t>(cursor.U8());
-  model.vertex_group_count = static_cast<std::uint8_t>(cursor.U8());
-  model.triangle_count = static_cast<std::uint16_t>(cursor.U16());
-  model.quad_count = static_cast<std::uint16_t>(cursor.U16());
-  model.other_primitive_count = static_cast<std::uint16_t>(cursor.U16());
-  const std::int32_t size = cursor.I32();
-  // Native bound: the original copied boneCount * 8 bytes into the record's
-  // four bones and posed that many. Shipped WEP files have three bones (#270).
-  // ParseWeaponModel discards the bound record (#491).
-  if (cursor.Ok() && model.bone_count > kWeaponModelBones) {
-    host.Refuse("weapon bone count", model.bone_count);
-    return kAssetRefused;
-  }
-  if (!cursor.Ok() || size < 0) {
-    host.StoreWeapon(target, model);
-    host.Refuse("weapon geometry size", size);
-    return kAssetRefused;
-  }
-  const AssetAddress fixed = target < kFixedGeometrySlots
-                                 ? host.WeaponGeometryBuffer(target)
-                                 : AssetAddress::kNone;
-  model.geometry = fixed != AssetAddress::kNone
-                       ? fixed
-                       : host.AllocateLow(static_cast<std::size_t>(size));
-  if (model.geometry == AssetAddress::kNone) {
-    host.StoreWeapon(target, model);
-    return kAssetRefused;
-  }
-  const auto bytes = static_cast<std::size_t>(size);
-  const bool copied = CopyExact(host, model.geometry, cursor.At(), bytes,
-                                "weapon geometry copy");
-  host.RecordModelGeometry(model.geometry,
-                           fixed != AssetAddress::kNone
-                               ? std::min(bytes, kWeaponGeometryBytes)
-                               : bytes);
-  if (!copied) {
-    host.StoreWeapon(target, model);
-    return kAssetRefused;
-  }
-  cursor.Skip(size + kWeaponTextureWidthAt);
-  return ParseWeaponTexture(host, state, request, cursor, model);
-}
-
-// The second frame: offsets the UVs into the texture slot and copies the
-// bones (30DB0.c:805-838).
-int FinishWeaponPrimitives(ActorAssetHost& host, ActorAssetLoadState& state,
-                           const ActorAssetRequest& request) {
-  const int target = TargetSlot(request);
-  const WeaponAssetRecord model = host.LoadWeapon(target);
-  const auto count = std::uint64_t{model.other_primitive_count} +
-                     model.triangle_count + model.quad_count;
-  if (!std::in_range<int>(count)) {
-    host.Refuse("legacy weapon primitive count",
-                static_cast<std::int64_t>(count));
-    return kAssetRefused;
-  }
-  const std::optional<std::uint32_t> section =
-      PolygonSectionOffset(host, model.geometry);
-  const std::size_t bone_bytes =
-      std::size_t{model.bone_count} * kWeaponBoneBytes;
-  const std::span<std::byte> bones =
-      host.Bytes(state.weapon_cursor, bone_bytes);
-  const bool fixed =
-      section.has_value() &&
-      OffsetModelTextureCoordinates(
-          host.Bytes(AdvanceAddress(model.geometry, *section), 0),
-          static_cast<int>(count), false,
-          (model.texture_slot & 1) * kWeaponTexturePairWidth, kWeaponTextureY);
-  if (!fixed || bones.size() < bone_bytes) {
-    host.Refuse("weapon primitives", target);
-    state.parse_phase = 0;
-    return kAssetRefused;
-  }
-  host.WriteWeaponBones(target, bones.first(bone_bytes));
-  return FinishWeaponModel(host, state, request);
-}
-
 // Native (#491): the original's parse could not fail. A refused parse
 // discards the record it bound.
 int DiscardRefusedWeapon(ActorAssetHost& host, int slot, int result) {
@@ -1033,49 +662,27 @@ int DiscardRefusedWeapon(ActorAssetHost& host, int slot, int result) {
 }  // namespace
 
 // decomp: BATTLE.PRG loadWep (src/BATTLE/BATTLE.PRG/30DB0.c:511; was _loadWep)
+// Native (#204): a weapon loads from its native definition; the WEP file
+// read and parse are retired.
 int UpdateWeaponModelLoad(ActorAssetHost& host, ActorAssetLoadState& state,
                           ActorAssetRequest& request) {
-  if (request.native_weapon) {
-    if (state.model_phase == kPhaseStart &&
-        FindSharedWeaponModel(host, request) == 0) {
+  if (state.model_phase == kPhaseStart) {
+    const int shared = FindSharedWeaponModel(host, request);
+    if (!request.native_weapon) {
+      if (request.model_id == 0 ||
+          request.model_id >= kFirstInvalidWeaponModel) {
+        return kAssetDone;
+      }
+      host.Refuse("weapon model needs a native definition", request.model_id);
+      return kAssetRefused;
+    }
+    if (shared == 0) {
       state.model_phase = kPhaseParsing;
       return kAssetPending;
     }
-    const int result = ParseWeaponModel(host, state, request);
-    if (result != kAssetPending) state.model_phase = kPhaseStart;
-    return result;
-  }
-  if (request.model_id == 0 || request.model_id >= kFirstInvalidWeaponModel) {
-    return kAssetDone;
-  }
-  switch (state.model_phase) {
-    case kPhaseStart:
-      if (FindSharedWeaponModel(host, request) != 0) {
-        state.weapon_file_loaded = false;
-        break;
-      }
-      state.weapon_file_loaded = true;
-      [[fallthrough]];
-    default:
-      if (const int started = StartWeaponFileRead(host, state, request);
-          started != kAssetPending) {
-        return started;
-      }
-      [[fallthrough]];
-    case kPhaseReading:
-      return WaitForFileRead(host, state.model_phase, AssetFileStream::kWeapon);
-    case kPhaseParsing:
-      break;
   }
   const int result = ParseWeaponModel(host, state, request);
-  if (result == kAssetPending) {
-    return kAssetPending;
-  }
-  if (state.weapon_file_loaded) {
-    state.weapon_file_loaded = false;
-    host.FreeHigh(state.weapon_file);
-  }
-  state.model_phase = kPhaseStart;
+  if (result != kAssetPending) state.model_phase = kPhaseStart;
   return result;
 }
 
@@ -1092,34 +699,29 @@ int ParseWeaponModel(ActorAssetHost& host, ActorAssetLoadState& state,
       host.Refuse("weapon record", target);
       return kAssetRefused;
     }
-    return DiscardRefusedWeapon(
-        host, target,
-        request.native_weapon ? FinishWeaponModel(host, state, request)
-                              : FinishWeaponPrimitives(host, state, request));
+    return DiscardRefusedWeapon(host, target,
+                                FinishWeaponModel(host, state, request));
   }
   if (state.parse_phase != 0) {
     host.Refuse("weapon parse phase", state.parse_phase);
+    return kAssetRefused;
+  }
+  const bool shared = FindSharedWeaponModel(host, request) != 0;
+  if (!request.native_weapon) {
+    host.Refuse("weapon model needs a native definition", request.model_id);
     return kAssetRefused;
   }
   if (!host.WeaponSummary(target).present &&
       !host.BindWeaponRecord(target, request)) {
     return kAssetRefused;
   }
-  WeaponAssetRecord model = host.LoadWeapon(target);
-  if (model.bone_count != 0 || model.texture_slot != kNoAssetTextureSlot) {
+  if (const WeaponAssetRecord model = host.LoadWeapon(target);
+      model.bone_count != 0 || model.texture_slot != kNoAssetTextureSlot) {
     return kAssetBusy;
   }
-  if (FindSharedWeaponModel(host, request) != 0) {
-    return DiscardRefusedWeapon(host, target,
-                                CopySharedWeapon(host, state, request));
-  }
-  if (request.native_weapon) {
-    return DiscardRefusedWeapon(host, target,
-                                ParseNativeWeapon(host, state, request));
-  }
-  model.model_id = static_cast<std::uint8_t>(request.model_id);
   return DiscardRefusedWeapon(host, target,
-                              ParseWeaponFile(host, state, request, model));
+                              shared ? CopySharedWeapon(host, state, request)
+                                     : ParseNativeWeapon(host, state, request));
 }
 
 // decomp: BATTLE.PRG loadMaterialPalette (src/BATTLE/BATTLE.PRG/30DB0.c:843;
@@ -1169,12 +771,6 @@ int ReleaseWeaponModel(ActorAssetHost& host, int slot) {
   if (summary.bone_count == 0 && model.texture_slot == kNoAssetTextureSlot) {
     return -1;
   }
-  const bool fixed = slot < kFixedGeometrySlots &&
-                     model.geometry == host.WeaponGeometryBuffer(slot);
-  if (model.geometry != AssetAddress::kNone && !fixed) {
-    host.ForgetModelGeometry(model.geometry);
-    host.FreeLow(model.geometry);
-  }
   AddTextureReference(host, AssetTextureTable::kWeapon, model.texture_slot, -1);
   if (model.wide_texture) {
     AddTextureReference(host, AssetTextureTable::kWeapon,
@@ -1187,12 +783,6 @@ int ReleaseWeaponModel(ActorAssetHost& host, int slot) {
 void DiscardWeaponRecord(ActorAssetHost& host, int slot) {
   if (!ValidWeaponSlot(host, slot) || !host.WeaponSummary(slot).present) return;
   const WeaponAssetRecord model = host.LoadWeapon(slot);
-  const bool fixed = slot < kFixedGeometrySlots &&
-                     model.geometry == host.WeaponGeometryBuffer(slot);
-  if (model.geometry != AssetAddress::kNone && !fixed) {
-    host.ForgetModelGeometry(model.geometry);
-    host.FreeLow(model.geometry);
-  }
   if (model.texture_slot != kNoAssetTextureSlot) {
     AddTextureReference(host, AssetTextureTable::kWeapon, model.texture_slot,
                         -1);
@@ -1205,20 +795,12 @@ void DiscardWeaponRecord(ActorAssetHost& host, int slot) {
 }
 
 namespace {
-constexpr std::int32_t kAshleyTextureSize = 0x80;
-// The SHP header before the model size: magic, two header words and the
-// texture layout.
-constexpr std::ptrdiff_t kShpModelSizeAt = 0xF4;
-constexpr std::ptrdiff_t kAshleyPaletteSkip = 8;
 constexpr std::uint16_t kModellessRadius = 0x40;
 constexpr std::uint16_t kModellessHeight = 10000;
 constexpr int kModellessPlacementMode = 1;
-// A texture size of 4 borrows another actor's texture (30DB0.c:1136).
-constexpr std::int32_t kBorrowedTextureMarker = 4;
 constexpr std::uint32_t kWideActorTextureWidth = 0x100;
 constexpr std::uint32_t kActorTextureSlotHeight = 64;
 constexpr int kWideActorTextureSlots = 8;
-constexpr std::uint8_t kSlotCountMask = 7;
 constexpr int kCompanionTextureSlotsFirst = 12;
 constexpr int kCompanionTextureSlotsEnd = 20;
 constexpr int kWideTextureSlotsFirst = 4;
@@ -1234,8 +816,6 @@ constexpr int kTextureOriginXScale = 64;
 constexpr int kTextureOriginYScale = 256;
 constexpr int kTextureRowScale = 64;
 constexpr std::size_t kPaletteWordBytes = 4;
-constexpr std::uint8_t kHeaderBitPaletteWords = 0xA0;
-constexpr std::uint8_t kPlainPaletteWords = 0x10;
 constexpr std::size_t kPaletteVariantBytes = 0x140;
 constexpr std::size_t kBasePaletteCopyAt = 0x140;
 constexpr int kCompanionSourceSlot = 1;
@@ -1297,66 +877,15 @@ std::optional<VramRect> ActorTextureRect(const ActorAssetHost& host, int slot,
                   .h = static_cast<std::int16_t>(height)};
 }
 
-// Copies `words` palette words from the file into the actor's palettes.
-bool ReadActorPalettes(FileCursor& cursor, ActorAssetRecord& actor,
-                       std::size_t words) {
-  const std::size_t bytes = words * kPaletteWordBytes;
-  const std::span<const std::byte> source = cursor.Take(bytes);
-  if (!cursor.Ok() || bytes > actor.palettes.size()) {
-    return false;
-  }
-  std::copy_n(source.begin(), bytes, actor.palettes.begin());
-  return true;
-}
-
-int StartActorModelFileRead(ActorAssetHost& host, ActorAssetLoadState& state,
-                            ActorAssetRequest& request) {
-  const auto file = ResolveActorModelSource(host, request);
-  if (!file) return kAssetRefused;
-  state.model_file = host.AllocateHigh(static_cast<std::size_t>(file->bytes));
-  request.data = state.model_file;
-  if (state.model_file == AssetAddress::kNone) {
-    return kAssetRefused;
-  }
-  state.model_phase = kPhaseReading;
-  if (!StartFileRead(host, AssetFileStream::kActorModel, *file, request.data)) {
-    host.FreeHigh(state.model_file);
-    state.model_file = request.data = AssetAddress::kNone;
-    state.model_file_allocated = false;
-    state.model_phase = kPhaseStart;
-    return kAssetRefused;
-  }
-  return kAssetPending;
-}
-
 // The joint slots each tagged bone starts (30DB0.c:1352-1360).
-void ResetActorJoints(ActorAssetHost& host, ActorAssetRecord& actor,
+void ResetActorJoints(ActorAssetRecord& actor,
                       const ActorAssetRequest& request) {
-  if (request.native_model) {
-    for (const auto& bone : request.native_model->shp.bones) {
-      if (bone.tag >= kFirstJointTag && bone.tag < kJointTagEnd) {
-        const auto joint =
-            static_cast<std::size_t>(bone.tag - kFirstJointTag) * 2U;
-        actor.joint_slots[joint] = bone.joint_init;
-        actor.joint_slots[joint + 1] = 0;
-      }
-    }
-    return;
-  }
-  const std::size_t bytes = std::size_t{actor.bone_count} * kShpBoneBytes;
-  const std::span<std::byte> bones =
-      host.Bytes(AdvanceAddress(actor.model, kShpModelHeaderBytes), bytes);
-  if (bones.size() < bytes) {
-    host.Refuse("actor bones", actor.bone_count);
-    return;
-  }
-  for (std::size_t i = 0; i < actor.bone_count; ++i) {
-    const std::size_t bone = i * kShpBoneBytes;
-    const std::uint8_t tag = ByteAt(bones, bone + kShpBoneTagAt);
-    if (tag >= kFirstJointTag && tag < kJointTagEnd) {
-      const auto joint = static_cast<std::size_t>(tag - kFirstJointTag) * 2U;
-      actor.joint_slots[joint] = static_cast<std::uint16_t>(
-          ReadLittle(bones, bone + kShpBoneJointInitAt, sizeof(std::uint16_t)));
+  if (!request.native_model) return;
+  for (const auto& bone : request.native_model->shp.bones) {
+    if (bone.tag >= kFirstJointTag && bone.tag < kJointTagEnd) {
+      const auto joint =
+          static_cast<std::size_t>(bone.tag - kFirstJointTag) * 2U;
+      actor.joint_slots[joint] = bone.joint_init;
       actor.joint_slots[joint + 1] = 0;
     }
   }
@@ -1399,7 +928,7 @@ bool ResetActorRecordFields(ActorAssetHost& host, ActorAssetRecord& actor,
   actor.base_color = kInitialBaseColor;
   actor.tint = kInitialTint;
   actor.scale = host.RoomActorScale();
-  ResetActorJoints(host, actor, request);
+  ResetActorJoints(actor, request);
   for (std::size_t i = 0; i < actor.texture_scroll.size(); ++i) {
     const ActorTextureScrollBounds& bounds = actor.texture_scroll_bounds[i];
     actor.texture_scroll[i] = {
@@ -1551,60 +1080,6 @@ int CompleteActorModel(ActorAssetHost& host, ActorAssetLoadState& state,
   return InitializeActorRecord(host, state, request);
 }
 
-// The second frame: offsets the UVs into the texture slot's rows
-// (30DB0.c:1250-1288).
-int ResumeActorModel(ActorAssetHost& host, ActorAssetLoadState& state,
-                     const ActorAssetRequest& request) {
-  if (request.native_model) {
-    return CompleteActorModel(host, state, request);
-  }
-  const int target = TargetSlot(request);
-  const ActorAssetRecord actor = host.LoadActor(target);
-  const int count =
-      actor.other_polygon_count + actor.triangle_count + actor.quad_count;
-  const std::optional<std::uint32_t> section =
-      PolygonSectionOffset(host, actor.model);
-  const std::span<const std::uint8_t> rows = host.TextureSlotRowOffsets();
-  if (!section || actor.texture_slot >= rows.size() ||
-      !OffsetModelTextureCoordinates(
-          host.Bytes(AdvanceAddress(actor.model, *section), 0), count,
-          actor.uv_layout, 0, rows[actor.texture_slot] * kTextureRowScale)) {
-    state.parse_phase = 0;
-    return RefuseActor(host, "actor primitives", target);
-  }
-  return CompleteActorModel(host, state, request);
-}
-
-// Ashley's model is resident: only her texture and palettes reload
-// (30DB0.c:1036-1062).
-int ReloadAshleyTexture(ActorAssetHost& host, ActorAssetLoadState& state,
-                        ActorAssetRequest& request) {
-  if (!host.ActorSummary(0).present) {
-    return RefuseActor(host, "actor record", 0);
-  }
-  ActorAssetRecord actor = host.LoadActor(0);
-  FileCursor cursor(host, request.data);
-  cursor.Skip(kShpModelSizeAt);
-  const std::int32_t model_bytes = cursor.I32();
-  cursor.Skip(std::ptrdiff_t{model_bytes} + kFileHeaderBytes);
-  const std::int32_t skip = cursor.I32();
-  cursor.Skip(std::ptrdiff_t{skip} + kAshleyPaletteSkip);
-  state.model_palette_words = actor.palette_words;
-  state.model_texture_width = kAshleyTextureSize;
-  state.model_texture_height = kAshleyTextureSize;
-  const std::optional<VramRect> rect = ActorTextureRect(
-      host, actor.texture_slot, kAshleyTextureSize, kAshleyTextureSize);
-  if (!ReadActorPalettes(cursor, actor, actor.palette_words) || !rect) {
-    return RefuseActor(host, "actor file", 0);
-  }
-  host.StoreActor(0, actor);
-  if (!UploadFrom(host, *rect, cursor.At(), "actor texture")) {
-    return kAssetRefused;
-  }
-  request.variant = 0;
-  return CompleteActorModel(host, state, request);
-}
-
 int PlaceModellessActor(ActorAssetHost& host, ActorAssetLoadState& state,
                         const ActorAssetRequest& request) {
   const int target = TargetSlot(request);
@@ -1646,8 +1121,7 @@ bool CanReferenceNativeActorTexture(ActorAssetHost& host,
 int CopySharedActorModel(ActorAssetHost& host, ActorAssetLoadState& state,
                          const ActorAssetRequest& request) {
   const int target = TargetSlot(request);
-  if (request.native_model &&
-      !CanReferenceNativeActorTexture(host, request.shared_model->Definition(),
+  if (!CanReferenceNativeActorTexture(host, request.shared_model->Definition(),
                                       target, 1)) {
     return kAssetRefused;
   }
@@ -1662,12 +1136,8 @@ int CopySharedActorModel(ActorAssetHost& host, ActorAssetLoadState& state,
     }
   }
   actor.placement = request.placement;
-  if (request.native_model) {
-    actor.model_id = static_cast<std::uint16_t>(request.model_id);
-  }
-  state.model_palette_words = request.native_model    ? actor.palette_words
-                              : actor.is_8bit_texture ? kHeaderBitPaletteWords
-                                                      : kPlainPaletteWords;
+  actor.model_id = static_cast<std::uint16_t>(request.model_id);
+  state.model_palette_words = actor.palette_words;
   host.StoreActor(target, actor);
   const int result = CompleteActorModel(host, state, request);
   if (result == kAssetDone) {
@@ -1756,8 +1226,7 @@ bool ValidateNativeActorRequest(ActorAssetHost& host,
   if (request.data != AssetAddress::kNone || !shp.sequence.empty() ||
       request.model_id < 0 || request.native_weapon ||
       request.native_sequence || request.shared_weapon ||
-      request.shared_sequence || request.native_animation_set ||
-      request.native_shared_textures) {
+      request.native_animation_set || request.native_shared_textures) {
     host.Refuse("native actor request source", request.target_slot);
     return false;
   }
@@ -2035,190 +1504,6 @@ int ParseNativeActorModel(ActorAssetHost& host, ActorAssetLoadState& state,
              : PlaceNativeActorTexture(host, state, request);
 }
 
-// Marks the slots used, uploads the palettes and texture and leaves the UV
-// pass for the next frame (30DB0.c:1236-1258).
-int PlaceActorTexture(ActorAssetHost& host, ActorAssetLoadState& state,
-                      const ActorAssetRequest& request, FileCursor& cursor,
-                      ActorAssetRecord& actor, int first, int count) {
-  const int target = TargetSlot(request);
-  for (int j = 0; j < count; ++j) {
-    if (first + j >= kActorTextureSlots) {
-      // The original's fallback slot 20 with more than five slots writes
-      // past the table.
-      host.Refuse("actor texture slot run", first + j);
-      break;
-    }
-    SetTextureReferences(host, AssetTextureTable::kActor, first + j, 1);
-  }
-  actor.texture_slot = static_cast<std::uint8_t>(first);
-  AssetTextureSlot page = host.TextureSlot(AssetTextureTable::kActor, first);
-  page.texture_page = static_cast<std::int16_t>(
-      actor.is_8bit_texture ? (page.texture_page | kTexturePageHeaderBit)
-                            : (page.texture_page & ~kTexturePageClearBits));
-  host.SetTextureSlot(AssetTextureTable::kActor, first, page);
-  const std::optional<VramRect> rect = ActorTextureRect(
-      host, first, state.model_texture_width, state.model_texture_height);
-  if (!ReadActorPalettes(cursor, actor, state.model_palette_words) || !rect) {
-    host.StoreActor(target, actor);
-    return RefuseActor(host, "actor texture", target);
-  }
-  host.StoreActor(target, actor);
-  if (!UploadFrom(host, *rect, cursor.At(), "actor texture")) {
-    return kAssetRefused;
-  }
-  cursor.Skip(std::ptrdiff_t{state.model_texture_width} *
-              state.model_texture_height);
-  state.parse_phase = kParseFixPrimitives;
-  state.model_cursor = cursor.At();
-  return kAssetPending;
-}
-
-// The texture header, the slot search and its fallback (30DB0.c:1150-1235).
-int ParseActorTexture(ActorAssetHost& host, ActorAssetLoadState& state,
-                      const ActorAssetRequest& request, FileCursor& cursor,
-                      ActorAssetRecord& actor) {
-  const int target = TargetSlot(request);
-  const std::uint32_t header = cursor.U8();
-  actor.is_8bit_texture = (header & 1U) != 0;
-  constexpr unsigned kUvLayoutShift = 4;
-  actor.uv_layout = ((header >> kUvLayoutShift) & 1U) != 0;
-  state.model_header_word = static_cast<std::int32_t>(header);
-  state.model_texture_width = static_cast<std::int32_t>(cursor.U8() * 2U);
-  state.model_texture_height = static_cast<std::int32_t>(cursor.U8() * 2U);
-  actor.palette_words = static_cast<std::uint8_t>(cursor.U8());
-  state.model_palette_words = actor.palette_words;
-  int count = state.model_texture_height /
-              static_cast<std::int32_t>(kActorTextureSlotHeight);
-  if (state.model_texture_width ==
-      static_cast<std::int32_t>(kWideActorTextureWidth)) {
-    count = kWideActorTextureSlots;
-  }
-  actor.texture_slot_count_minus_one =
-      static_cast<std::uint8_t>((count - 1) & kSlotCountMask);
-  const bool companion = target == 1 || target == kLastActorSlot;
-  const int first = companion                     ? kCompanionTextureSlotsFirst
-                    : count >= kSmallTextureLimit ? kWideTextureSlotsFirst
-                                                  : 0;
-  const int end = companion ? kCompanionTextureSlotsEnd : kActorTextureSlotsEnd;
-  if (!cursor.Ok() || count == 0 ||
-      (count > kSmallTextureLimit + 1 && count != kWideActorTextureSlots)) {
-    // The original searches no slots and uses a stale index.
-    host.StoreActor(target, actor);
-    return RefuseActor(host, "actor texture slot count", count);
-  }
-  actor.holds_texture_slots = true;
-  std::optional<int> slot = FindFreeActorTextureSlots(host, count, first, end);
-  if (!slot) {
-    if (host.ReserveTexturePages(kFallbackTexturePage, 1) == 0) {
-      actor.texture_slot = 0;
-      actor.texture_slot_count_minus_one = 0;
-      host.StoreActor(target, actor);
-      AddTextureReference(host, AssetTextureTable::kActor, 0, 1);
-      return CompleteActorModel(host, state, request);
-    }
-    slot = kFallbackTextureSlot;
-  }
-  return PlaceActorTexture(host, state, request, cursor, actor, *slot, count);
-}
-
-// A texture size of 4 names the model whose texture this one shares
-// (30DB0.c:1132-1148).
-int BorrowActorTexture(ActorAssetHost& host, ActorAssetLoadState& state,
-                       const ActorAssetRequest& request,
-                       const FileCursor& cursor, ActorAssetRecord& actor) {
-  const int target = TargetSlot(request);
-  FileCursor peek = cursor;
-  const std::int32_t wanted = peek.I32();
-  host.StoreActor(target, actor);
-  const ActorModelResourceRef resource = host.FindActorResource(wanted);
-  if (!peek.Ok() || !resource) {
-    return RefuseActor(host, "borrowed actor texture", wanted);
-  }
-  const ActorAssetRecord& other = resource->Definition();
-  actor.palette_words = other.palette_words;
-  state.model_palette_words = other.palette_words;
-  const std::size_t bytes =
-      std::size_t{other.palette_words} * kPaletteWordBytes;
-  if (bytes > other.palettes.size()) {
-    host.Refuse("borrowed actor palette words", other.palette_words);
-  }
-  std::copy_n(other.palettes.begin(), std::min(bytes, other.palettes.size()),
-              actor.palettes.begin());
-  actor.texture_slot = other.texture_slot;
-  actor.uv_layout = other.uv_layout;
-  actor.texture_slot_count_minus_one = other.texture_slot_count_minus_one;
-  actor.holds_texture_slots = true;
-  for (int i = 0; i <= actor.texture_slot_count_minus_one; ++i) {
-    AddTextureReference(host, AssetTextureTable::kActor, actor.texture_slot + i,
-                        1);
-  }
-  actor.is_8bit_texture = true;
-  host.StoreActor(target, actor);
-  return ResumeActorModel(host, state, request);
-}
-
-// The file's header, texture layout, model and embedded sequence
-// (30DB0.c:1100-1131).
-int ParseActorModelFile(ActorAssetHost& host, ActorAssetLoadState& state,
-                        const ActorAssetRequest& request) {
-  const int target = TargetSlot(request);
-  ActorAssetRecord actor = host.LoadActor(target);
-  actor.model_id = static_cast<std::uint16_t>(request.model_id);
-  FileCursor cursor(host, request.data);
-  cursor.Skip(kFileHeaderBytes);
-  actor.placement = request.placement;
-  actor.is_skipped = true;
-  // Native (#492): set once the texture's references are taken
-  // (ParseActorTexture); the original sets it here, before the texture
-  // branch (30DB0.c:1149), so a refused partial record claimed references
-  // it never took.
-  actor.holds_texture_slots = false;
-  const std::uint32_t counts = cursor.U32();
-  const std::uint32_t polygons = cursor.U32();
-  actor.bone_count = static_cast<std::uint8_t>(counts);
-  actor.vertex_group_count = static_cast<std::uint8_t>(counts >> kBitsPerByte);
-  actor.triangle_count = static_cast<std::uint16_t>(counts >> kHalfWordBits);
-  actor.quad_count = static_cast<std::uint16_t>(polygons);
-  actor.other_polygon_count =
-      static_cast<std::uint16_t>(polygons >> kHalfWordBits);
-  const std::span<const std::byte> layout =
-      cursor.Take(kActorTextureLayoutBytes);
-  const std::int32_t size = cursor.I32();
-  host.StoreActor(target, actor);
-  if (!cursor.Ok()) {
-    return RefuseActor(host, "actor file", target);
-  }
-  host.WriteActorTextureLayout(target, layout);
-  actor = host.LoadActor(target);
-  if (size < kShpModelHeaderBytes) {
-    return RefuseActor(host, "actor model size", size);
-  }
-  const AssetAddress model = host.AllocateLow(static_cast<std::size_t>(size));
-  if (model == AssetAddress::kNone) {
-    return kAssetRefused;
-  }
-  static_cast<void>(CopyExact(host, model, cursor.At(),
-                              static_cast<std::size_t>(size), "actor model"));
-  actor.model = model;
-  actor.model_data_size = static_cast<std::uint32_t>(size);
-  host.StoreActor(target, actor);
-  cursor.Skip(size);
-  ActorAssetRequest embedded;
-  embedded.kind = static_cast<std::uint8_t>(ActorAssetKind::kSequenceParse);
-  embedded.target_slot = request.target_slot;
-  embedded.data = cursor.At();
-  embedded.model_id = kEmbeddedSequenceModel;
-  static_cast<void>(ParseActorSequence(host, state, embedded));
-  actor = host.LoadActor(target);
-  cursor.Skip(kFileHeaderBytes);
-  const std::int32_t skip = cursor.I32();
-  cursor.Skip(skip);
-  const std::int32_t texture_size = cursor.I32();
-  if (texture_size == kBorrowedTextureMarker) {
-    return BorrowActorTexture(host, state, request, cursor, actor);
-  }
-  return ParseActorTexture(host, state, request, cursor, actor);
-}
 }  // namespace
 
 std::optional<DiscFileExtent> ResolveActorModelSource(
@@ -2251,21 +1536,14 @@ const std::shared_ptr<const ShpModelDocument>& NativeActorTextureDefinition(
 // decomp: BATTLE.PRG func_8009AC24 (src/BATTLE/BATTLE.PRG/30DB0.c:930)
 int FindSharedActorModel(const ActorAssetHost& host,
                          ActorAssetRequest& request) {
-  if (request.native_model) {
-    const auto& texture = NativeActorTextureDefinition(request);
-    if (!HasCurrentNativeActorResource(host, request)) {
-      request.shared_model =
-          host.FindNativeActorResource(request.native_model, texture);
-    }
-    return request.shared_model ? 1 : 0;
-  }
-  if (request.shared_model &&
-      (request.shared_model->NativeDefinition() ||
-       request.shared_model->Definition().model_id != request.model_id)) {
+  ResolveSharedNativeActorRequest(request);
+  if (!request.native_model) {
     request.shared_model.reset();
+    return 0;
   }
-  if (!request.shared_model) {
-    request.shared_model = host.FindActorResource(request.model_id);
+  if (!HasCurrentNativeActorResource(host, request)) {
+    request.shared_model = host.FindNativeActorResource(
+        request.native_model, NativeActorTextureDefinition(request));
   }
   return request.shared_model ? 1 : 0;
 }
@@ -2288,42 +1566,13 @@ int UpdateActorModelLoad(ActorAssetHost& host, ActorAssetLoadState& state,
       state.model_phase = kPhaseParsing;
       return kAssetPending;
     }
-    const int result = ParseActorModel(host, state, request);
-    if (result != kAssetPending) state.model_phase = kPhaseStart;
-    return result;
-  }
-  switch (state.model_phase) {
-    case kPhaseStart:
-      if (request.model_id == kModellessActorId ||
-          ((request.target_slot != 0 ||
-            request.model_id != kAshleyTextureModelId) &&
-           FindSharedActorModel(host, request) != 0)) {
-        state.model_file_allocated = false;
-        break;
-      }
-      state.model_file_allocated = true;
-      [[fallthrough]];
-    default:
-      if (const int started = StartActorModelFileRead(host, state, request);
-          started != kAssetPending) {
-        return started;
-      }
-      [[fallthrough]];
-    case kPhaseReading:
-      return WaitForFileRead(host, state.model_phase,
-                             AssetFileStream::kActorModel);
-    case kPhaseParsing:
-      break;
+  } else if (request.model_id != kModellessActorId) {
+    // Native (#203): the SHP file read and parse are retired.
+    return RefuseActor(host, "actor model needs a native definition",
+                       request.model_id);
   }
   const int result = ParseActorModel(host, state, request);
-  if (result == kAssetPending) {
-    return kAssetPending;
-  }
-  if (state.model_file_allocated) {
-    state.model_file_allocated = false;
-    host.FreeHigh(state.model_file);
-  }
-  state.model_phase = kPhaseStart;
+  if (result != kAssetPending) state.model_phase = kPhaseStart;
   return result;
 }
 
@@ -2365,7 +1614,8 @@ int ParseBoundActorModel(ActorAssetHost& host, ActorAssetLoadState& state,
     return CopySharedActorModel(host, state, request);
   }
   if (request.native_model) return ParseNativeActorModel(host, state, request);
-  return ParseActorModelFile(host, state, request);
+  return RefuseActor(host, "actor model needs a native definition",
+                     request.model_id);
 }
 }  // namespace
 
@@ -2387,7 +1637,7 @@ int ParseActorModel(ActorAssetHost& host, ActorAssetLoadState& state,
   }
   if (state.parse_phase == kParseFixPrimitives) {
     const int result = host.ActorSummary(target).present
-                           ? ResumeActorModel(host, state, request)
+                           ? CompleteActorModel(host, state, request)
                            : RefuseActor(host, "actor record", target);
     return FinishActorParse(host, state, target, result);
   }
@@ -2395,8 +1645,10 @@ int ParseActorModel(ActorAssetHost& host, ActorAssetLoadState& state,
     return RefuseActor(host, "actor parse phase", state.parse_phase);
   }
   if (target == 0 && request.model_id == kAshleyTextureModelId) {
-    return request.native_model ? ReloadNativeActorTexture(host, state, request)
-                                : ReloadAshleyTexture(host, state, request);
+    return request.native_model
+               ? ReloadNativeActorTexture(host, state, request)
+               : RefuseActor(host, "actor model needs a native definition",
+                             request.model_id);
   }
   // Replacement releases the previous instance before submitting its load.
   if (host.ActorSummary(target).present &&
@@ -2431,22 +1683,7 @@ int ReleaseActorModel(ActorAssetHost& host, int slot,
       other_sound_user |= other != slot && summary.present &&
                           summary.model_id == actor.model_id;
     }
-    if (!other_sound_user) {
-      if (actor.model != AssetAddress::kNone) {
-        const std::span<const std::byte> header = host.ReadBytes(
-            actor.model, kSoundSectionAt + sizeof(std::uint32_t));
-        if (header.size() < kSoundSectionAt + sizeof(std::uint32_t)) {
-          host.Refuse("actor model header", slot);
-        } else {
-          host.StopModelSounds(AdvanceAddress(
-              actor.model,
-              static_cast<std::ptrdiff_t>(
-                  ReadLittle(header, kSoundSectionAt, sizeof(std::uint32_t)))));
-        }
-      } else {
-        host.StopNativeModelSounds(slot);
-      }
-    }
+    if (!other_sound_user) host.StopNativeModelSounds(slot);
     if (actor.model != AssetAddress::kNone) host.FreeLow(actor.model);
     host.ReleaseActorSequenceResource(slot, ActorSequenceKind::kEmbedded);
     host.ReleaseActorSequenceResource(slot, ActorSequenceKind::kCommon);
@@ -2471,23 +1708,10 @@ int ReleaseActorModel(ActorAssetHost& host, int slot,
   return 0;
 }
 
-bool HoldsActorModelFile(const ActorAssetLoadState& state) {
-  return state.model_file_allocated && state.model_phase != kPhaseStart;
-}
-
-bool HoldsWeaponFile(const ActorAssetLoadState& state) {
-  return state.weapon_file_loaded && state.model_phase != kPhaseStart;
-}
-
-bool HoldsSequenceFile(const ActorAssetLoadState& state) {
-  return state.sequence_file_owned && state.model_phase != kPhaseStart;
-}
-
 // Native (#48, #492): the original never abandoned a request. An owner's
 // cancellation abandons its head between frames: a parse waiting to fix its
 // primitives has placed its texture and allocated its model, so the record
-// it bound is discarded with them. A file is freed only when the load holds
-// it (#506).
+// it bound is discarded with them.
 void AbandonActorAssetLoad(ActorAssetHost& host, ActorAssetLoadState& state,
                            const ActorAssetRequest& request) {
   if (request.native_animation_set) {
@@ -2496,9 +1720,6 @@ void AbandonActorAssetLoad(ActorAssetHost& host, ActorAssetLoadState& state,
   }
   if (!IsOwnableActorAssetRequest(request)) return;
   const bool mid_parse = state.parse_phase == kParseFixPrimitives;
-  const bool holds_model_file = HoldsActorModelFile(state);
-  const bool holds_weapon_file = HoldsWeaponFile(state);
-  const bool holds_sequence_file = HoldsSequenceFile(state);
   const int target = TargetSlot(request);
   const auto kind = static_cast<ActorAssetKind>(request.kind);
   switch (kind) {
@@ -2509,18 +1730,9 @@ void AbandonActorAssetLoad(ActorAssetHost& host, ActorAssetLoadState& state,
         DiscardActorRecord(host, target);
       }
       state.model_record_bound = false;
-      // The host has cancelled the file's read; it frees the file unless the
-      // host has.
-      if (holds_model_file) host.FreeHigh(state.model_file);
-      state.model_file_allocated = false;
       state.model_phase = kPhaseStart;
       state.parse_phase = 0;
-      state.model_file = AssetAddress::kNone;
-      state.model_cursor = AssetAddress::kNone;
       state.model_palette_words = 0;
-      state.model_header_word = 0;
-      state.model_texture_width = 0;
-      state.model_texture_height = 0;
       break;
     case ActorAssetKind::kWeaponModelLoad:
     case ActorAssetKind::kWeaponModelParse:
@@ -2528,38 +1740,16 @@ void AbandonActorAssetLoad(ActorAssetHost& host, ActorAssetLoadState& state,
         DiscardWeaponRecord(host, target);
       }
       state.parse_phase = 0;
-      state.weapon_cursor = AssetAddress::kNone;
-      // A parse reads its caller's file; a load frees its own, as the actor
-      // model's, once the host has cancelled the read.
       if (kind == ActorAssetKind::kWeaponModelLoad) {
-        if (holds_weapon_file) host.FreeHigh(state.weapon_file);
-        state.weapon_file_loaded = false;
-        state.weapon_file = AssetAddress::kNone;
         state.model_phase = kPhaseStart;
       }
       break;
     case ActorAssetKind::kSequenceLoad:
-      // An ownable sequence parses whole in the step after its read, so it
-      // binds nothing while it waits; only its file is held.
-      if (holds_sequence_file) host.FreeHigh(state.sequence_file);
-      state.sequence_file_owned = false;
-      state.sequence_file = AssetAddress::kNone;
       state.model_phase = kPhaseStart;
-      state.sequence_cursor = AssetAddress::kNone;
       break;
     default:
-      state.sequence_cursor = AssetAddress::kNone;
       break;
   }
-}
-
-void ReleaseIdleActorAssetCursors(ActorAssetLoadState& state) {
-  // Weapon and model parses share the fix-primitives phase.
-  if (state.parse_phase == 0) {
-    state.weapon_cursor = AssetAddress::kNone;
-    state.model_cursor = AssetAddress::kNone;
-  }
-  state.sequence_cursor = AssetAddress::kNone;
 }
 
 namespace {
@@ -2567,8 +1757,6 @@ constexpr std::size_t kMaterialModelColumns = 4;
 constexpr std::uint8_t kFallbackSequenceMaterial = 2;
 constexpr std::uint16_t kMaterialModelActorId = 2;
 constexpr int kSequenceSizeShift = 11;
-constexpr std::ptrdiff_t kSequenceFlagsPadding = 3;
-constexpr std::ptrdiff_t kBattleCountPadding = 3;
 constexpr int kFirstEffectBank = 1;
 constexpr int kLastEffectBank = 3;
 
@@ -2746,57 +1934,6 @@ int UpdateNativeAnimationSetLoad(ActorAssetHost& host,
                                  ActorAssetLoadState& state,
                                  ActorAssetRequest& request);
 
-int StartSequenceFileRead(ActorAssetHost& host, ActorAssetLoadState& state,
-                          ActorAssetRequest& request) {
-  const SequenceFileExtent file = SequenceFile(host, request);
-  if (file.result != kAssetPending) {
-    return file.result;
-  }
-  const std::uint32_t bytes = file.sectors << kSectorShift;
-  state.sequence_file = host.AllocateHigh(bytes);
-  request.data = state.sequence_file;
-  if (state.sequence_file == AssetAddress::kNone) {
-    return kAssetRefused;
-  }
-  state.model_phase = kPhaseReading;
-  if (!StartFileRead(host, AssetFileStream::kSequence,
-                     {file.sector, static_cast<std::int32_t>(bytes)},
-                     request.data)) {
-    host.FreeHigh(state.sequence_file);
-    state.sequence_file = request.data = AssetAddress::kNone;
-    state.sequence_file_owned = false;
-    state.model_phase = kPhaseStart;
-    return kAssetRefused;
-  }
-  QueueActorMaterialSequence(host, request);
-  return kAssetPending;
-}
-
-int FinishSequenceLoad(ActorAssetHost& host, ActorAssetLoadState& state,
-                       ActorAssetRequest& request) {
-  const int result = ParseActorSequence(host, state, request);
-  if (result == kAssetPending) {
-    return kAssetPending;
-  }
-  if (state.sequence_file_owned) {
-    state.sequence_file_owned = false;
-    host.FreeHigh(state.sequence_file);
-  }
-  state.model_phase = kPhaseStart;
-  return result;
-}
-
-int CopySequence(ActorAssetHost& host, AssetAddress sequence,
-                 const FileCursor& cursor, std::uint32_t bytes) {
-  if (bytes > host.Bytes(sequence, 0).size()) {
-    return RefuseActor(host, "sequence copy destination", bytes);
-  }
-  if (!CopyWordsInto(host, sequence, cursor.At(), bytes, "sequence copy")) {
-    return kAssetRefused;
-  }
-  host.RecordSequenceBank(sequence, bytes);
-  return kAssetDone;
-}
 }  // namespace
 
 std::optional<DiscFileExtent> ResolveMaterialSequenceSource(
@@ -2817,24 +1954,6 @@ std::optional<DiscFileExtent> ResolveMaterialSequenceSource(
       file.sector, static_cast<std::int32_t>(file.sectors << kSectorShift)};
 }
 
-// decomp: BATTLE.PRG func_8009BD90 (src/BATTLE/BATTLE.PRG/30DB0.c:1433)
-// decomp: BATTLE.PRG vs_battleFindSharedSequence
-// (src/BATTLE/BATTLE.PRG/30DB0.c:1454)
-int FindSharedActorSequence(const ActorAssetHost& host,
-                            ActorAssetRequest& request) {
-  if (request.shared_sequence) return 1;
-  const int target = TargetSlot(request);
-  // The original reads the target's record without a check.
-  if (target < 0 || target >= kActorRecordSlots ||
-      !host.ActorSummary(target).present) {
-    return 0;
-  }
-  const std::uint16_t model_id = host.ActorSummary(target).model_id;
-  request.shared_sequence =
-      host.FindSequenceResource(model_id, request.model_id);
-  return request.shared_sequence ? 1 : 0;
-}
-
 // decomp: BATTLE.PRG func_8009BE5C (src/BATTLE/BATTLE.PRG/30DB0.c:1474)
 int UpdateActorSequenceLoad(ActorAssetHost& host, ActorAssetLoadState& state,
                             ActorAssetRequest& request) {
@@ -2844,62 +1963,22 @@ int UpdateActorSequenceLoad(ActorAssetHost& host, ActorAssetLoadState& state,
   if (request.native_sequence) {
     return UpdateNativeSequenceLoad(host, state, request);
   }
-  switch (state.model_phase) {
-    case kPhaseStart:
-      if (request.sub_kind == kBattleSequence && request.target_slot != 0 &&
-          FindSharedActorSequence(host, request) != 0) {
-        state.sequence_file_owned = false;
-        return FinishSequenceLoad(host, state, request);
-      }
-      state.sequence_file_owned = true;
-      break;
-    case kPhaseReading:
-      return WaitForFileRead(host, state.model_phase,
-                             AssetFileStream::kSequence);
-    case kPhaseParsing:
-      return FinishSequenceLoad(host, state, request);
-    default:
-      break;
+  // Native (#205): the SEQ file read and parse are retired. A request with no
+  // bank to load (an empty battle slot or special slot 0) still completes.
+  if (const int result = SequenceFile(host, request).result;
+      result != kAssetPending) {
+    return result;
   }
-  if (const int started = StartSequenceFileRead(host, state, request);
-      started != kAssetPending) {
-    return started;
-  }
-  return WaitForFileRead(host, state.model_phase, AssetFileStream::kSequence);
-}
-
-// decomp: BATTLE.PRG func_8009C378 (src/BATTLE/BATTLE.PRG/30DB0.c:1621)
-bool CopyWeaponSequence(ActorAssetHost& host, AssetAddress destination,
-                        AssetAddress source) {
-  const std::optional<std::size_t> source_size = host.SequenceBankSize(source);
-  if (!source_size || *source_size == 0) {
-    host.Refuse("weapon sequence source bank",
-                static_cast<std::int64_t>(source));
-    return false;
-  }
-  if (*source_size > kWeaponSequenceBytes) {
-    host.Refuse("weapon sequence source size",
-                static_cast<std::int64_t>(*source_size));
-    return false;
-  }
-  const std::span<std::byte> to = host.Bytes(destination, *source_size);
-  const std::span<const std::byte> from = host.ReadBytes(source, *source_size);
-  if (to.size() < *source_size || from.size() < *source_size) {
-    host.Refuse("weapon sequence copy",
-                static_cast<std::int64_t>(*source_size));
-    return false;
-  }
-  std::memmove(to.data(), from.data(), *source_size);
-  host.RecordSequenceCopy(destination, source, *source_size);
-  return true;
+  return RefuseActor(host, "sequence needs a native definition",
+                     request.model_id);
 }
 
 namespace {
 bool ValidateNativeSequenceSource(ActorAssetHost& host,
                                   const ActorAssetRequest& request) {
   const int target = TargetSlot(request);
-  if (request.shared_sequence || request.data != AssetAddress::kNone ||
-      request.model_id < 0 || request.model_id > kEmbeddedSequenceModel) {
+  if (request.data != AssetAddress::kNone || request.model_id < 0 ||
+      request.model_id > kEmbeddedSequenceModel) {
     host.Refuse("native sequence request source", target);
     return false;
   }
@@ -2989,141 +2068,6 @@ int UpdateNativeSequenceLoad(ActorAssetHost& host, ActorAssetLoadState& state,
   const int result = ParseNativeSequence(host, request);
   state.model_phase = kPhaseStart;
   return result;
-}
-
-ActorSequenceResourceRef ReadSequenceResource(ActorAssetHost& host,
-                                              FileCursor& cursor,
-                                              std::uint32_t size,
-                                              std::uint8_t count) {
-  const auto bytes = cursor.Take(size);
-  if (!cursor.Ok()) {
-    host.Refuse("sequence resource extent", size);
-    return {};
-  }
-  return host.MakeSequenceResource(bytes, count);
-}
-
-// The common sequence, retained independently of its source record.
-int ParseCommonSequence(ActorAssetHost& host, FileCursor& cursor, int target,
-                        ActorAssetRecord& actor,
-                        ActorSequenceResourceRef resource) {
-  if (!resource) {
-    const auto count = static_cast<std::uint8_t>(cursor.U8());
-    cursor.Skip(kSequenceFlagsPadding);
-    const std::uint32_t size = RoundUpToWord(cursor.I32());
-    resource = ReadSequenceResource(host, cursor, size, count);
-  }
-  if (!resource) return kAssetRefused;
-  const auto sequence =
-      host.BindActorSequence(target, ActorSequenceKind::kCommon, resource);
-  if (!sequence) return kAssetRefused;
-  actor.common_sequence = *sequence;
-  actor.common_entry_count = resource->AnimationCount();
-  host.StoreActor(target, actor);
-  return kAssetDone;
-}
-
-// The sequence a model file carries (30DB0.c:1651-1662).
-int ParseOwnedSequence(ActorAssetHost& host, FileCursor& cursor, int target,
-                       ActorAssetRecord& actor) {
-  cursor.Skip(kFileHeaderBytes);
-  const std::uint32_t size = RoundUpToWord(cursor.I32());
-  const auto resource = ReadSequenceResource(host, cursor, size, 0);
-  if (!resource) return kAssetRefused;
-  const auto sequence =
-      host.BindActorSequence(target, ActorSequenceKind::kEmbedded, resource);
-  if (!sequence) return kAssetRefused;
-  actor.owned_sequence = *sequence;
-  host.StoreActor(target, actor);
-  return kAssetDone;
-}
-
-// Instances retain an immutable bank; playback state stays in the actor.
-int ShareBattleSequence(ActorAssetHost& host, const ActorAssetRequest& request,
-                        ActorAssetRecord& actor,
-                        const ActorSequenceResourceRef& resource) {
-  const int target = TargetSlot(request);
-  if (!resource) {
-    return RefuseActor(host, "shared sequence resource", target);
-  }
-  actor.common_animation_count = resource->AnimationCount();
-  const auto sequence =
-      host.BindActorSequence(target, ActorSequenceKind::kBattle, resource);
-  if (!sequence) return kAssetRefused;
-  actor.battle_sequence = *sequence;
-  actor.sequence_model_id = static_cast<std::uint8_t>(request.model_id);
-  host.StoreActor(target, actor);
-  return kAssetDone;
-}
-
-// A battle sequence from the file (30DB0.c:1681-1704).
-int ParseBattleSequence(ActorAssetHost& host, const ActorAssetRequest& request,
-                        FileCursor& cursor, ActorAssetRecord& actor) {
-  const int target = TargetSlot(request);
-  const auto count = static_cast<std::uint8_t>(cursor.U8());
-  cursor.Skip(1);
-  const std::uint32_t bones = cursor.U16();
-  if (bones != 0 && bones != actor.bone_count) {
-    host.StoreActor(target, actor);
-    return kAssetDone;
-  }
-  const std::uint32_t size = RoundUpToWord(cursor.I32());
-  const auto resource = ReadSequenceResource(host, cursor, size, count);
-  return ShareBattleSequence(host, request, actor, resource);
-}
-
-int ParseActorSequenceKind(ActorAssetHost& host, ActorAssetRequest& request,
-                           FileCursor& cursor) {
-  const int target = TargetSlot(request);
-  std::optional<ActorAssetRecord> actor = SequenceActor(host, target);
-  if (!actor) {
-    return kAssetRefused;
-  }
-  if (request.model_id != 0 && request.model_id != kEmbeddedSequenceModel) {
-    static_cast<void>(FindSharedActorSequence(host, request));
-  }
-  if (request.model_id == 0) {
-    return ParseCommonSequence(host, cursor, target, *actor,
-                               request.shared_sequence);
-  }
-  if (request.model_id == kEmbeddedSequenceModel) {
-    return ParseOwnedSequence(host, cursor, target, *actor);
-  }
-  if (request.shared_sequence) {
-    return ShareBattleSequence(host, request, *actor, request.shared_sequence);
-  }
-  return ParseBattleSequence(host, request, cursor, *actor);
-}
-
-// The sequences of a material (sub kind 3) or a special action (4 and 5).
-int ParseWorkSequence(ActorAssetHost& host, const ActorAssetRequest& request,
-                      FileCursor& cursor) {
-  if (request.sub_kind == kMaterialSequence) {
-    cursor.Skip(kFileHeaderBytes);
-    const std::uint32_t size = RoundUpToWord(cursor.I32());
-    if (!cursor.Ok()) {
-      return RefuseActor(host, "material sequence", request.material);
-    }
-    return CopySequence(host, host.SequenceWorkBuffer(), cursor, size);
-  }
-  const int target = TargetSlot(request);
-  std::optional<ActorAssetRecord> actor = SequenceActor(host, target);
-  if (!actor) {
-    return kAssetRefused;
-  }
-  actor->battle_animation_count = static_cast<std::uint8_t>(cursor.U8());
-  cursor.Skip(kBattleCountPadding);
-  const std::uint32_t size = RoundUpToWord(cursor.I32());
-  host.StoreActor(target, *actor);
-  const auto resource =
-      ReadSequenceResource(host, cursor, size, actor->battle_animation_count);
-  if (!resource) return kAssetRefused;
-  const auto sequence =
-      host.BindActorSequence(target, ActorSequenceKind::kSpecial, resource);
-  if (!sequence) return kAssetRefused;
-  actor->special_sequence = *sequence;
-  host.StoreActor(target, *actor);
-  return kAssetDone;
 }
 
 // Whether any model the set lists draws a texture region.
@@ -3225,9 +2169,9 @@ int UpdateNativeAnimationSetLoad(ActorAssetHost& host,
       (request.sub_kind != kCommonBankSequence &&
        request.sub_kind != kEffectBankSequence) ||
       request.data != AssetAddress::kNone || request.native_sequence ||
-      request.shared_sequence || request.native_model || request.shared_model ||
-      request.native_weapon || request.shared_weapon ||
-      request.native_texture || request.native_texture_lender) {
+      request.native_model || request.shared_model || request.native_weapon ||
+      request.shared_weapon || request.native_texture ||
+      request.native_texture_lender) {
     return RefuseActor(host, "native shared set request", request.target_slot);
   }
   if (request.native_shared_textures &&
@@ -3268,27 +2212,14 @@ int ParseActorSequence(ActorAssetHost& host, ActorAssetLoadState& state,
     return UpdateNativeAnimationSetLoad(host, state, request);
   }
   if (request.native_sequence) return ParseNativeSequence(host, request);
-  if (request.sub_kind == kCommonBankSequence ||
-      request.sub_kind == kEffectBankSequence) {
-    // Native (#206): the packed bank parse is retired; a shared set binds
-    // from its converted definition.
-    return RefuseActor(host, "shared set needs a native definition",
-                       request.model_id);
-  }
-  state.sequence_cursor = request.data;
-  FileCursor cursor(host, state.sequence_cursor);
-  int result = kAssetDone;
-  if (request.sub_kind == kBattleSequence) {
-    result = ParseActorSequenceKind(host, request, cursor);
-  } else if (request.sub_kind == kMaterialSequence ||
-             request.sub_kind == kMaterialModelSequence ||
-             request.sub_kind == kSpecialSequence) {
-    result = ParseWorkSequence(host, request, cursor);
-  } else {
-    return RefuseActor(host, "sequence sub kind", request.sub_kind);
-  }
-  state.sequence_cursor = cursor.At();
-  return result;
+  // Native (#205, #206): the packed bank and SEQ parses are retired; a
+  // sequence binds from its converted definition.
+  return RefuseActor(host,
+                     request.sub_kind == kCommonBankSequence ||
+                             request.sub_kind == kEffectBankSequence
+                         ? "shared set needs a native definition"
+                         : "sequence needs a native definition",
+                     request.model_id);
 }
 
 // decomp: BATTLE.PRG func_8009CAEC (src/BATTLE/BATTLE.PRG/30DB0.c:1841)

@@ -536,14 +536,6 @@ class LiveSpawning : public Host {
   void RememberHidden(int spawn_index, std::uint8_t hidden) override {
     Actors::SetLiveRememberedEnemyHidden(spawn_index, hidden);
   }
-
-  void FreeCachedZud() override {
-    if (zoneContext.zud_data != nullptr) {
-      Core::Memory::FreeLiveFromHighEnd(zoneContext.zud_data);
-    }
-    zoneContext.zud_data = nullptr;
-    zoneContext.loaded_zud = {};
-  }
 };
 
 template <typename Host>

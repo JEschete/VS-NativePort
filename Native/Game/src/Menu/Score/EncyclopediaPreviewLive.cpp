@@ -1,7 +1,7 @@
 // Hand-maintained (tools/port/owned.csv).
 // Live binding for the encyclopedia preview (EncyclopediaPreview.hpp):
-// implements the host over the shared model load step, the ZUD file table,
-// the disc queue, the game heap, the battle asset queue and the actor
+// implements the host over the shared model load step, the ZUD file table's
+// native definitions, the game heap, the battle asset queue and the actor
 // records.
 #include "Menu/Score/EncyclopediaPreviewLive.hpp"
 
@@ -25,11 +25,9 @@
 #include "Content/ActorArchetype.hpp"
 #include "Content/ActorAssets.hpp"
 #include "Content/ActorAssetsLive.hpp"
-#include "Content/CdDriveLive.hpp"
 #include "Content/ConvertedImages.hpp"
 #include "Content/ConvertedModels.hpp"
 #include "Content/DataStore.hpp"
-#include "Content/DiscQueue.hpp"
 #include "Content/ShpModelFiles.hpp"
 #include "Core/Log.hpp"
 #include "Core/Memory/HeapLive.hpp"
@@ -57,7 +55,7 @@ constexpr std::size_t kEquippedBufferBytes = kRecordBytes + (2 * kWeaponBytes);
 std::uint64_t refusals = 0;
 
 // The preview's state, MENU9.PRG program state (592C.c's statics are bss):
-// the reload cancels its queued parts and read and releases its blocks first.
+// the reload cancels its queued parts and releases its buffer first.
 struct PreviewProgramState {
   static constexpr Framework::ProgramSet kPrograms{
       Framework::MenuProgram::kMenu9};
@@ -86,10 +84,6 @@ AssetAddress Address(const void* pointer) {
 template <typename T = void>
 T* Pointer(AssetAddress address) {
   return reinterpret_cast<T*>(static_cast<std::uintptr_t>(address));
-}
-
-[[nodiscard]] VS::Content::DiscFile DiscFile(const EnemyPreviewFile& file) {
-  return {.lba = file.sector, .size = file.bytes};
 }
 
 [[nodiscard]] std::size_t PartOffset(EnemyPreviewPart part) {
@@ -254,66 +248,6 @@ class LiveEnemyPreviewHost final : public EnemyPreviewHost {
     return file;
   }
 
-  [[nodiscard]] AssetAddress AllocateRead(
-      const EnemyPreviewFile& file) override {
-    const VS::Content::DiscFile disc = DiscFile(file);
-    auto* request = Content::AllocateLiveDiscRequest(&disc);
-    Preview().read_generation = Content::LiveDiscRequestGeneration(request);
-    return Address(request);
-  }
-
-  void EnqueueRead(AssetAddress read, AssetAddress destination) override {
-    Content::EnqueueLivePriorityDiscRequest(
-        Pointer<VS::Content::DiscQueueSlot>(read), Pointer(destination));
-  }
-
-  [[nodiscard]] AssetAddress ReadRefused(const EnemyPreviewFile& file,
-                                         AssetAddress destination) override {
-    const VS::Content::DiscFile disc = DiscFile(file);
-    auto* request =
-        Content::CompleteLiveRefusedDiscRequest(&disc, Pointer(destination));
-    Preview().read_generation = Content::LiveDiscRequestGeneration(request);
-    return Address(request);
-  }
-
-  [[nodiscard]] EnemyPreviewRead ReadStatus(AssetAddress read) const override {
-    const auto* request = Pointer<const VS::Content::DiscQueueSlot>(read);
-    // A request recycled for another read is not this preview's.
-    if (request == nullptr || Preview().read_generation == 0 ||
-        Content::LiveDiscRequestGeneration(request) !=
-            Preview().read_generation) {
-      Report("ZUD read no longer belongs to the preview");
-      return EnemyPreviewRead::kFailed;
-    }
-    switch (request->state) {
-      case VS::Content::DiscRequestState::kLoaded:
-        return EnemyPreviewRead::kLoaded;
-      case VS::Content::DiscRequestState::kError:
-        return EnemyPreviewRead::kFailed;
-      default:
-        return EnemyPreviewRead::kPending;
-    }
-  }
-
-  void ReleaseRead(AssetAddress read) override {
-    auto* request = Pointer<VS::Content::DiscQueueSlot>(read);
-    if (Preview().read_generation != 0 &&
-        Content::LiveDiscRequestGeneration(request) ==
-            Preview().read_generation) {
-      Content::ReleaseLiveDiscRequest(request);
-    }
-    Preview().read_generation = 0;
-  }
-
-  [[nodiscard]] AssetAddress AllocateFile(std::uint32_t bytes) override {
-    return Address(Core::Memory::AllocateLiveFromHighEnd(bytes));
-  }
-
-  // The preview's parts are cancelled or loaded before its file is freed.
-  void FreeFile(AssetAddress file) override {
-    Core::Memory::FreeLiveFromHighEnd(Pointer(file));
-  }
-
   [[nodiscard]] AssetAddress AllocateModelBuffer(
       EnemyPreviewLayout layout) override {
     return Address(Core::Memory::AllocateLiveFromLowEnd(
@@ -336,17 +270,6 @@ class LiveEnemyPreviewHost final : public EnemyPreviewHost {
       return AssetAddress::kNone;
     }
     return Content::AdvanceAddress(buffer, static_cast<std::ptrdiff_t>(offset));
-  }
-
-  [[nodiscard]] std::span<const std::byte> FileBytes(
-      AssetAddress file, std::uint32_t bytes) const override {
-    const auto* data = Pointer<const std::byte>(file);
-    const auto capacity = Core::Memory::LivePayloadCapacity(data);
-    if (!capacity.has_value() || *capacity < bytes) {
-      Report("ZUD file past its heap block");
-      return {};
-    }
-    return {data, bytes};
   }
 
   [[nodiscard]] std::optional<Content::ActorAssetTicket> SubmitAsset(
@@ -542,23 +465,14 @@ AssetAddress LiveEnemyPreviewRecordMemory(Content::ActorAssetOwner owner,
 
 bool CleanupLiveEnemyPreviewOwnedState() {
   auto& preview = Preview();
-  const bool owned = preview.read != AssetAddress::kNone ||
-                     preview.file != AssetAddress::kNone ||
-                     preview.model_buffer != AssetAddress::kNone ||
-                     preview.native_assets;
-  const auto file = PreviewAllocation(preview.file, preview.file_bytes);
+  const bool owned =
+      preview.model_buffer != AssetAddress::kNone || preview.native_assets;
   const auto model = PreviewAllocation(preview.model_buffer, kRecordBytes);
-  if (!file || !model || !ValidatePreviewRecords(*model)) return false;
-  if (!file->empty() && !Content::CancelLiveDiscWrites(*file)) return false;
+  if (!model || !ValidatePreviewRecords(*model)) return false;
   if (!Content::CancelLiveActorAssetRequests(
           Content::kEnemyPreviewActorAssetOwner)) {
     Report("cleanup could not cancel the preview's parts");
     return false;
-  }
-  auto* request = Pointer<VS::Content::DiscQueueSlot>(preview.read);
-  if (preview.read_generation != 0 &&
-      Content::LiveDiscRequestGeneration(request) == preview.read_generation) {
-    Content::ReleaseLiveDiscRequest(request);
   }
   for (const Content::ActorAssetTicket ticket : preview.tickets) {
     if (ticket != Content::ActorAssetTicket::kNone) {
@@ -566,7 +480,6 @@ bool CleanupLiveEnemyPreviewOwnedState() {
     }
   }
   ReleasePreviewRecords(*model);
-  if (!file->empty()) Core::Memory::FreeLiveFromHighEnd(file->data());
   if (!model->empty()) Core::Memory::FreeLiveFromHighEnd(model->data());
   preview = {};
   if (owned) Host().SetLoadStep(0);

@@ -4,7 +4,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <limits>
 #include <memory>
 #include <optional>
 #include <span>
@@ -15,7 +14,6 @@
 #include "Actors/ActorRoster.hpp"
 #include "Actors/BattleActorState.hpp"
 #include "Content/ActorAssets.hpp"
-#include "Content/CdDrive.hpp"
 #include "Content/RoomGameplay.hpp"
 #include "Items/ItemRecords.hpp"
 
@@ -25,11 +23,11 @@ struct ActorArchetypeDefinition;
 
 // Actor spawning (BATTLE.PRG 146C.c:6064-6770 and 8924-9256, INITBTL.PRG
 // 18.c:304-460): gimmick actors, equipped actors and scripted actors, room
-// enemies from the zone's ZUD files, the initial stats of a character
-// template, the equipment model requests and Ashley's spawn from the
+// enemies from their native archetype definitions, the initial stats of a
+// character template, the equipment model requests and Ashley's spawn from the
 // inventory and the saved snapshot. The rules see actors as SpawnedActor
 // handles and typed records the host lends them, so they reach no
-// VS::Battle::Actor, VS::Actors::CharacterInit or ZUD layout and no PS1
+// VS::Battle::Actor, VS::Actors::CharacterInit or file layout and no PS1
 // address. ActorSpawningLive binds VS::Battle::actors, the actor allocations,
 // the zone context, the room enemy memory, Ashley's snapshot and the inventory.
 namespace VS::Actors {
@@ -62,7 +60,6 @@ inline constexpr std::uint32_t kSheathedDisplayFlags = 0x46;
 
 // The diagnostics the original raised and then ignored.
 inline constexpr int kNoAuxiliarySlotDiagnostic = 0x86;
-inline constexpr int kZudReadPendingDiagnostic = 0xA7;
 
 // The movement speeds of a registered actor before its template applies
 // (146C.c:6545), in 20.12 fixed point.
@@ -221,14 +218,6 @@ enum class SpawnRefusal : std::uint8_t {
   kAllocation,
   // The actor model request could not be submitted or completed.
   kAssetQueue,
-  // A template whose archetype names no extracted ZUD file.
-  kZudArchetype,
-  // The heap refused the ZUD file.
-  kZudAllocation,
-  // The disc read of the ZUD file failed.
-  kZudRead,
-  // A ZUD file too short for its header, or a section outside the file.
-  kZudSection,
   // A listed actor would join the list after Ashley, but her slot is empty.
   // Refused before anything is allocated.
   kNoLeader,
@@ -548,41 +537,6 @@ struct RememberedSpawn {
                          const RememberedSpawn&) = default;
 };
 
-// --- ZUD files (upstream ZudHeader, 146C.c:128) ------------------------------
-
-struct ZudSection {
-  std::int32_t offset = 0;
-  std::int32_t size = 0;
-
-  friend bool operator==(const ZudSection&, const ZudSection&) = default;
-};
-
-struct ZudLayout {
-  ZudSection shape;
-  ZudSection weapon;
-  ZudSection shield;
-  ZudSection common_animation;
-  ZudSection battle_animation;
-
-  friend bool operator==(const ZudLayout&, const ZudLayout&) = default;
-};
-inline constexpr std::size_t kZudHeaderBytes = 0x30;
-
-// The section table of a ZUD file, or nothing when it is shorter than its
-// header.
-[[nodiscard]] std::optional<ZudLayout> ParseZudHeader(
-    std::span<const std::byte> file);
-// The section lies inside a file of `file_bytes` bytes.
-[[nodiscard]] bool ZudSectionFits(ZudSection section, std::size_t file_bytes);
-
-// The loaded ZUD file of the zone and its native address.
-struct ZudBlock {
-  Content::AssetAddress address = Content::AssetAddress::kNone;
-  std::span<const std::byte> bytes;
-};
-
-enum class ZudReadState : std::uint8_t { kPending, kLoaded, kFailed };
-
 // --- Ashley ------------------------------------------------------------------
 
 struct AshleyLimbSnapshot {
@@ -877,28 +831,9 @@ class ActorSpawnHost {
   virtual void ReleaseWeaponModel(SpawnedActor owner, int slot) = 0;
 
   // --- The zone
-  [[nodiscard]] virtual bool UsesSecondaryBodyModel(
-      std::uint8_t model_id) const = 0;
   // The room's remembered state of the enemy from `spawn_index`.
   [[nodiscard]] virtual std::optional<RememberedSpawn> Remembered(
       std::uint8_t spawn_index) const = 0;
-  // The sector of the cached ZUD file, when one is cached.
-  [[nodiscard]] virtual std::optional<std::int32_t> CachedZud() const = 0;
-  [[nodiscard]] virtual ZudBlock CachedZudBlock() const = 0;
-  virtual void FreeZud() = 0;
-  // The ZUD file of `archetype`; nothing when no extracted file holds it.
-  [[nodiscard]] virtual std::optional<Content::DiscFileExtent> ZudFile(
-      std::string_view archetype) const = 0;
-  // A ZUD read is still pending (VS::Field::zoneContext.zud_disc_request).
-  [[nodiscard]] virtual bool ZudReadPending() const = 0;
-  // Allocates the ZUD file's block; false when the heap refuses.
-  [[nodiscard]] virtual bool AllocateZud(Content::DiscFileExtent file) = 0;
-  virtual void BeginZudRead(Content::DiscFileExtent file) = 0;
-  [[nodiscard]] virtual ZudReadState PollZudRead() const = 0;
-  // Releases the read; caches the block as `file` when it loaded, frees it
-  // otherwise.
-  virtual void FinishZudRead(Content::DiscFileExtent file, bool loaded) = 0;
-
   // --- Ashley
   [[nodiscard]] virtual AshleySnapshot ReadAshleySnapshot() const = 0;
   [[nodiscard]] virtual SpawnedActor Character() const = 0;

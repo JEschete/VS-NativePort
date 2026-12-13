@@ -394,13 +394,7 @@ void CheckZoneResolves(const content::DataStore& store,
 const content::DataStore& ExtractedStore() {
   const auto models = VS::test_support::ExtractedModels();
   if (!models) SKIP("Extracted Native/data is unavailable");
-  const auto opened =
-      content::DataStore::OpenShared(models->parent_path().parent_path());
-  INFO(ErrorOf(opened));
-  REQUIRE(opened.has_value());
-  const content::DataStore* const store = content::DataStore::Get();
-  REQUIRE(store != nullptr);
-  return *store;
+  return VS::test_support::ExtractedSharedStore(*models);
 }
 
 void CheckRecord(const Loaded& original, const Loaded& edited,

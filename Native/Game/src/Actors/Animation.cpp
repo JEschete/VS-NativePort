@@ -16,7 +16,6 @@ ByteTable<kDrawnWeaponSoundIdsBytes> drawnWeaponSoundIds;
 AnimationEventPoints animationEventPoints;
 
 void* sequenceWorkBuffer;
-void* primarySequenceBuffer;
 char lastResolvedSequenceIndex;
 
 }  // namespace VS::Actors

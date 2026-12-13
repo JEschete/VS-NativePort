@@ -3,13 +3,15 @@
 #include <cstdint>
 #include <limits>
 #include <memory>
+#include <span>
 #include <string>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "Actors/ActorGeometry.hpp"
 #include "Actors/AnimationControlLive.hpp"
-#include "Actors/AnimationPoseLive.hpp"
+#include "Actors/NativeAnimationLive.hpp"
 #include "Content/ActorAssetResources.hpp"
 #include "Menu/StatusTerminalLiveFixture.hpp"
 
@@ -92,26 +94,19 @@ content::ActorAssetRequest SharedBodyRequest(
 
 struct RetainedResources {
   std::weak_ptr<const content::ActorModelResource> model;
-  std::weak_ptr<const content::ActorSequenceResource> common;
-  std::weak_ptr<const content::ActorSequenceResource> battle;
-  const void* common_bank = nullptr;
-  const void* battle_bank = nullptr;
+  std::shared_ptr<const content::SeqFile> common;
+  std::shared_ptr<const content::SeqFile> battle;
   std::uint8_t texture = 0;
 
   void CheckLoaded(const QueuedResourceOwner& owner) const {
     REQUIRE(VS::Actors::actorRecords[2] == owner.target);
     CHECK(content::LiveActorModelResource(2) == model.lock());
-    CHECK(owner.target->common_sequence == common_bank);
-    CHECK(owner.target->battle_sequence == battle_bank);
-    CHECK_FALSE(VS::Actors::SequenceBankBytes(common_bank).empty());
-    CHECK_FALSE(VS::Actors::SequenceBankBytes(battle_bank).empty());
+    const auto sequences = content::LiveActorSequenceResources(2);
+    CHECK(sequences.native_common.get() == &common->bank);
+    CHECK(sequences.native_battle.get() == &battle->bank);
   }
   void CheckReleased() const {
     CHECK(model.expired());
-    CHECK(common.expired());
-    CHECK(battle.expired());
-    CHECK(VS::Actors::SequenceBankBytes(common_bank).empty());
-    CHECK(VS::Actors::SequenceBankBytes(battle_bank).empty());
     CHECK(VS::Render::legacyActorTextureSlots[texture].reference_count == 0);
   }
 };
@@ -119,12 +114,13 @@ struct RetainedResources {
 RetainedResources QueueSourceResources(QueuedResourceOwner& owner,
                                        const VS::Actors::ActorRecord& source) {
   const auto sequences = content::LiveActorSequenceResources(0);
-  RetainedResources retained{.model = content::LiveActorModelResource(0),
-                             .common = sequences.common,
-                             .battle = sequences.battle,
-                             .common_bank = source.common_sequence,
-                             .battle_bank = source.battle_sequence,
-                             .texture = source.texture_slot};
+  RetainedResources retained{
+      .model = content::LiveActorModelResource(0),
+      .common = Fixture::NativeSequence("OBJ/01_COM.SEQ"),
+      .battle = Fixture::NativeSequence("OBJ/01_BT2.SEQ"),
+      .texture = source.texture_slot};
+  REQUIRE(sequences.native_common.get() == &retained.common->bank);
+  REQUIRE(sequences.native_battle.get() == &retained.battle->bank);
   auto request = SharedBodyRequest(retained.model.lock());
   owner.Submit(request);
   request.shared_model.reset();
@@ -132,30 +128,37 @@ RetainedResources QueueSourceResources(QueuedResourceOwner& owner,
       static_cast<std::uint8_t>(content::ActorAssetKind::kSequenceParse);
   request.sub_kind = 0;
   request.model_id = 0;
-  request.shared_sequence = sequences.common;
+  request.native_sequence = retained.common;
   owner.Submit(request);
   request.model_id = sequences.battle_model;
-  request.shared_sequence = sequences.battle;
+  request.native_sequence = retained.battle;
   owner.Submit(request);
   return retained;
+}
+
+bool SameVertices(std::span<const VS::Render::ModelVertex> left,
+                  std::span<const VS::Render::ModelVertex> right) {
+  return std::ranges::equal(left, right, [](const auto& a, const auto& b) {
+    return a.x == b.x && a.y == b.y && a.z == b.z;
+  });
 }
 
 void LoadWolfSource(Fixture& fixture) {
   fw::ReleaseLiveActorPreview();
   REQUIRE(content::ReleaseLiveActorModel(0, false) == 0);
-  Fixture::ParseAsset(
-      R"(Native\data\disc\OBJ\7E.SHP)",
+  Fixture::LoadAsset(
+      "OBJ/7E.SHP",
       {.kind =
            static_cast<std::uint8_t>(content::ActorAssetKind::kActorModelParse),
        .target_slot = 0,
        .model_id = 0x7E,
        .destination = Fixture::Address(fixture.preview_owner.source),
        .sub_kind = 0xFF});
-  Fixture::ParseAsset(R"(Native\data\disc\OBJ\7E_BTA.SEQ)",
-                      {.kind = static_cast<std::uint8_t>(
-                           content::ActorAssetKind::kSequenceParse),
-                       .target_slot = 0,
-                       .model_id = 10});
+  Fixture::LoadAsset("OBJ/7E_BTA.SEQ",
+                     {.kind = static_cast<std::uint8_t>(
+                          content::ActorAssetKind::kSequenceParse),
+                      .target_slot = 0,
+                      .model_id = 10});
   VS::Actors::AdvanceLiveSkeletalAnimation(*fixture.preview_owner.source, 0);
 }
 
@@ -201,7 +204,8 @@ TEST_CASE("Terminal fixture owns production model resources",
   CHECK(memory::LivePayloadCapacity(preview).has_value());
   CHECK(preview->instance.bone_count > 0);
   CHECK(VS::Render::ValidateLiveActorModel(*preview));
-  CHECK(preview->instance.model != source->instance.model);
+  CHECK(VS::Actors::LiveActorGeometry(*preview) !=
+        VS::Actors::LiveActorGeometry(*source));
   CHECK(VS::Content::LiveActorModelResource(0) ==
         VS::Content::LiveActorModelResource(1));
 }
@@ -213,11 +217,11 @@ TEST_CASE("Terminal fixture loads production sequence font and queue resources",
   const auto* preview = VS::Actors::actorRecords[1];
   REQUIRE(source != nullptr);
   REQUIRE(preview != nullptr);
-  CHECK_FALSE(VS::Actors::SequenceBankBytes(preview->common_sequence).empty());
-  CHECK_FALSE(VS::Actors::SequenceBankBytes(preview->battle_sequence).empty());
-  CHECK(preview->battle_sequence == source->battle_sequence);
-  CHECK(VS::Content::LiveActorSequenceResources(0).battle ==
-        VS::Content::LiveActorSequenceResources(1).battle);
+  const auto preview_sequences = VS::Content::LiveActorSequenceResources(1);
+  CHECK(preview_sequences.native_common != nullptr);
+  CHECK(preview_sequences.native_battle != nullptr);
+  CHECK(VS::Content::LiveActorSequenceResources(0).native_battle ==
+        preview_sequences.native_battle);
   CHECK(std::ranges::all_of(
       VS::Content::legacyActorAssetRequests,
       [](const auto& request) { return request.asset_kind == 0; }));
@@ -232,17 +236,15 @@ TEST_CASE("A preview's vertex displacement does not change its source model",
   auto* preview = VS::Actors::actorRecords[1];
   REQUIRE(source != nullptr);
   REQUIRE(preview != nullptr);
-  const std::span<const std::byte> bytes{
-      reinterpret_cast<const std::byte*>(source->instance.model),
-      source->model_data_size};
-  REQUIRE_FALSE(bytes.empty());
-  const std::vector<std::byte> original(bytes.begin(), bytes.end());
+  const auto* source_geometry = VS::Actors::LiveActorGeometry(*source);
+  const auto* preview_geometry = VS::Actors::LiveActorGeometry(*preview);
+  REQUIRE(source_geometry != nullptr);
+  REQUIRE(preview_geometry != nullptr);
+  REQUIRE_FALSE(source_geometry->vertices.empty());
+  const auto original = source_geometry->vertices;
   REQUIRE(VS::Render::MoveLiveActorModelVertex(*preview, 0, {1, 2, 3}));
-  CHECK(std::ranges::equal(bytes, original));
-  const std::span<const std::byte> preview_bytes{
-      reinterpret_cast<const std::byte*>(preview->instance.model),
-      preview->model_data_size};
-  CHECK_FALSE(std::ranges::equal(preview_bytes, original));
+  CHECK(SameVertices(source_geometry->vertices, original));
+  CHECK_FALSE(SameVertices(preview_geometry->vertices, original));
 }
 
 TEST_CASE("Live preview replacement keeps one owner and releases it once",
@@ -275,8 +277,6 @@ TEST_CASE(
   const auto resources = QueueSourceResources(owner, *source);
   REQUIRE(content::ReleaseLiveActorModel(0, false) == 0);
   CHECK_FALSE(resources.model.expired());
-  CHECK_FALSE(resources.common.expired());
-  CHECK_FALSE(resources.battle.expired());
   CHECK(
       VS::Render::legacyActorTextureSlots[resources.texture].reference_count ==
       1);
@@ -296,12 +296,13 @@ TEST_CASE("A loaded actor is preserved until replacement releases its instance",
   owner.Submit(request);
   owner.Finish();
   const auto free_units = memory::GameHeap().FreeUnits();
-  const auto* geometry = owner.target->instance.model;
+  const auto* geometry = VS::Actors::LiveActorGeometry(*owner.target);
+  REQUIRE(geometry != nullptr);
   owner.Submit(request);
   CHECK(content::UpdateLiveActorAssetQueue() == -1);
   CHECK(content::LiveActorAssetCompletion(owner.tickets.back()).outcome ==
         content::ActorAssetOutcome::kFailed);
-  CHECK(owner.target->instance.model == geometry);
+  CHECK(VS::Actors::LiveActorGeometry(*owner.target) == geometry);
   CHECK(memory::GameHeap().FreeUnits() == free_units);
   REQUIRE(content::ReleaseLiveActorModel(2, false) == 0);
   owner.Submit(request);
@@ -312,7 +313,7 @@ TEST_CASE("A loaded actor is preserved until replacement releases its instance",
 }
 
 TEST_CASE(
-    "Resource reset rejects stale definitions without double retiring leases",
+    "Resource reset reloads stale shared bodies without double retiring leases",
     "[status-terminal-live][asset-immutable-sharing][session-reset]") {
   Fixture fixture;
   fw::ReleaseLiveActorPreview();
@@ -324,10 +325,20 @@ TEST_CASE(
       VS::Render::legacyActorTextureSlots[texture].reference_count;
   QueuedResourceOwner owner;
   owner.Submit(SharedBodyRequest(model));
-  CHECK(content::UpdateLiveActorAssetQueue() == -1);
-  CHECK(content::LiveActorAssetCompletion(owner.tickets.back()).outcome ==
-        content::ActorAssetOutcome::kFailed);
-  CHECK(VS::Actors::actorRecords[2] == nullptr);
+  // The fresh body parses over two frames: it is not the stale resource.
+  for (int step = 0;
+       step < 4 &&
+       content::LiveActorAssetCompletion(owner.tickets.back()).outcome ==
+           content::ActorAssetOutcome::kPending;
+       ++step) {
+    static_cast<void>(content::UpdateLiveActorAssetQueue());
+  }
+  REQUIRE(content::LiveActorAssetCompletion(owner.tickets.back()).outcome ==
+          content::ActorAssetOutcome::kLoaded);
+  const auto fresh = content::LiveActorModelResource(2);
+  REQUIRE(fresh != nullptr);
+  CHECK(fresh != model);
+  CHECK(fresh->NativeDefinition() == model->NativeDefinition());
   owner.Release();
   model.reset();
   CHECK(VS::Render::legacyActorTextureSlots[texture].reference_count ==
@@ -341,18 +352,20 @@ TEST_CASE("Resident texture reload publishes fresh immutable preview defaults",
   Fixture fixture;
   fw::ReleaseLiveActorPreview();
   const auto previous = content::LiveActorModelResource(0);
-  const auto* geometry = VS::Actors::actorRecords[0]->instance.model;
-  Fixture::ParseAsset(R"(Native\data\disc\OBJ\06.SHP)",
-                      {.kind = static_cast<std::uint8_t>(
-                           content::ActorAssetKind::kActorModelParse),
-                       .target_slot = 0,
-                       .model_id = content::kAshleyTextureModelId});
+  const auto* geometry =
+      VS::Actors::LiveActorGeometry(*VS::Actors::actorRecords[0]);
+  Fixture::LoadAsset("OBJ/06.SHP",
+                     {.kind = static_cast<std::uint8_t>(
+                          content::ActorAssetKind::kActorModelParse),
+                      .target_slot = 0,
+                      .model_id = content::kAshleyTextureModelId});
   const auto refreshed = content::LiveActorModelResource(0);
   REQUIRE(previous != nullptr);
   REQUIRE(refreshed != nullptr);
   CHECK(refreshed != previous);
-  CHECK(std::ranges::equal(refreshed->Geometry(), previous->Geometry()));
-  CHECK(VS::Actors::actorRecords[0]->instance.model == geometry);
+  CHECK(refreshed->NativeDefinition() == previous->NativeDefinition());
+  CHECK(VS::Actors::LiveActorGeometry(*VS::Actors::actorRecords[0]) ==
+        geometry);
   fw::CloneLiveActorPreview(0);
   CHECK(content::LiveActorModelResource(1) == refreshed);
 }
@@ -364,21 +377,21 @@ TEST_CASE(
   Fixture fixture;
   LoadWolfSource(fixture);
   const auto sequences = content::LiveActorSequenceResources(0);
-  REQUIRE(sequences.battle != nullptr);
+  REQUIRE(sequences.native_battle != nullptr);
   QueuedResourceOwner owner;
   owner.Submit(SharedBodyRequest(content::LiveActorModelResource(0)));
   owner.Finish();
-  Fixture::ParseAsset(R"(Native\data\disc\OBJ\7E_BTA.SEQ)",
-                      {.kind = static_cast<std::uint8_t>(
-                           content::ActorAssetKind::kSequenceParse),
-                       .target_slot = 2,
-                       .model_id = 10});
-  CHECK(content::LiveActorSequenceResources(2).battle == sequences.battle);
-  CHECK(owner.target->common_animation_count ==
-        sequences.battle->AnimationCount());
+  Fixture::LoadAsset("OBJ/7E_BTA.SEQ",
+                     {.kind = static_cast<std::uint8_t>(
+                          content::ActorAssetKind::kSequenceParse),
+                      .target_slot = 2,
+                      .model_id = 10});
+  CHECK(content::LiveActorSequenceResources(2).native_battle ==
+        sequences.native_battle);
   CHECK(owner.target->sequence_model_id == 10);
-  const auto header = VS::Actors::FindLiveAnimationHeader(*owner.target, 101);
-  CHECK(header.status == VS::Actors::AnimationHeaderStatus::kFound);
+  const auto lookup = VS::Actors::LookupLiveActorAnimation(*owner.target, 101);
+  CHECK(lookup.has_entry);
+  CHECK(lookup.native_bank == sequences.native_battle);
   VS::Actors::SetLiveActorWeaponDrawn(2, 1, 2);
   VS::Actors::QueueLiveActorAnimation(2, 1, 0, 0);
   VS::Actors::AdvanceLiveSkeletalAnimation(*owner.target, 0);
@@ -444,9 +457,10 @@ TEST_CASE("Preview sequence binding does not read a changed source record",
   REQUIRE(VS::Actors::actorRecords[1] != nullptr);
   CHECK(VS::Actors::actorRecords[1]->battle_sequence !=
         invalid_sequence.data());
-  CHECK_FALSE(VS::Actors::SequenceBankBytes(
-                  VS::Actors::actorRecords[1]->battle_sequence)
-                  .empty());
+  const auto cloned = VS::Content::LiveActorSequenceResources(1);
+  CHECK(cloned.native_battle != nullptr);
+  CHECK(cloned.native_battle ==
+        VS::Content::LiveActorSequenceResources(0).native_battle);
   fw::ReleaseLiveActorPreview();
   CHECK(memory::GameHeap().FreeUnits() == free_units);
   CHECK(VS::Content::FindLiveFreeActorAssetRequest() == 0);
@@ -674,20 +688,18 @@ TEST_CASE(
 TEST_CASE("Terminal fixture restores production module bindings",
           "[status-terminal][status-terminal-live]") {
   const auto snapshots = SnapshotModuleBindings();
-  const void* model = nullptr;
-  const void* sequence = nullptr;
+  std::weak_ptr<const content::ActorModelResource> model;
   {
     Fixture fixture;
     *fixture.State() = 3;
     REQUIRE(st::LiveUpdateStatusTerminal(fixture.State()) == 0);
-    model = VS::Actors::actorRecords[0]->instance.model;
-    sequence = VS::Actors::actorRecords[1]->battle_sequence;
+    model = content::LiveActorModelResource(0);
+    REQUIRE_FALSE(model.expired());
   }
   const auto changed = ChangedModuleBindings(snapshots);
   CAPTURE(changed);
   CHECK(changed.empty());
-  CHECK(VS::Render::LiveModelBytes(model).empty());
-  CHECK(VS::Actors::SequenceBankBytes(sequence).empty());
+  CHECK(model.expired());
 }
 
 TEST_CASE(

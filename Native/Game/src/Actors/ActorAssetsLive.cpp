@@ -2,8 +2,7 @@
 // Live binding for the battle asset queue and loaders (ActorAssets.hpp): the
 // legacy request queue, the loaders' globals and disc file tables
 // (ActorAssetsLive.hpp), the actor and weapon records, the shared sequence
-// banks, the texture slot tables, the game heap and the disc request queue
-// (CdDriveLive.hpp).
+// banks, the texture slot tables and the game heap.
 #include "Content/ActorAssetsLive.hpp"
 
 #include <algorithm>
@@ -54,16 +53,13 @@
 #include "Content/AnimationSet.hpp"
 #include "Content/AnimationSetRequests.hpp"
 #include "Content/CdDrive.hpp"
-#include "Content/CdDriveLive.hpp"
 #include "Content/ConversionManifest.hpp"
 #include "Content/ConvertedImages.hpp"
 #include "Content/ConvertedModels.hpp"
 #include "Content/DataStore.hpp"
-#include "Content/DiscQueue.hpp"
 #include "Content/SeqFile.hpp"
 #include "Content/ShpModelFiles.hpp"
 #include "Content/WepModelFiles.hpp"
-#include "Content/ZudFile.hpp"
 #include "Core/Diagnostics.hpp"
 #include "Core/Log.hpp"
 #include "Core/Memory/HeapLive.hpp"
@@ -106,49 +102,9 @@ namespace VS::Content {
 std::uint8_t legacyModelLoadPhase;
 // decomp: _loadEtmState (_loadEtmState@BATTLE/BATTLE.PRG)
 std::uint8_t legacyEtmLoadPhase;
-// decomp: _wepFileData (_wepFileData@BATTLE/BATTLE.PRG)
-void* legacyWeaponFileBuffer;
-// decomp: _wepFileLoaded (_wepFileLoaded@BATTLE/BATTLE.PRG)
-std::int32_t legacyWeaponFileLoaded;
-// decomp: _wepFile (_wepFile@BATTLE/BATTLE.PRG)
-DiscFile legacyWeaponFileLocation;
-// decomp: _wepCdSlot (_wepCdSlot@BATTLE/BATTLE.PRG)
-DiscQueueSlot* legacyWeaponDiscRequest;
-// decomp: _wepFileEpilog (_wepFileEpilog@BATTLE/BATTLE.PRG)
-void* legacyWeaponParseCursor;
-// decomp: _shpData (_shpData@BATTLE/BATTLE.PRG)
-void* legacyShpFileBuffer;
-// decomp: _shpAllocated (_shpAllocated@BATTLE/BATTLE.PRG)
-std::int32_t legacyShpAllocated;
-// decomp: _shpFile (_shpFile@BATTLE/BATTLE.PRG)
-DiscFile legacyShpFileLocation;
-// decomp: _shpCdSlot (_shpCdSlot@BATTLE/BATTLE.PRG)
-DiscQueueSlot* legacyShpDiscRequest;
-// decomp: D_800F22B4 (D_800F22B4@BATTLE/BATTLE.PRG)
-std::uint8_t* legacyShpParseCursor;
-// decomp: D_800F22B8 (D_800F22B8@BATTLE/BATTLE.PRG)
-std::uint8_t legacyShpCopiedWordCount;
-// decomp: D_800F22BC (D_800F22BC@BATTLE/BATTLE.PRG)
-std::int32_t legacyShpHeaderWord;
-// decomp: D_800F22C0 (D_800F22C0@BATTLE/BATTLE.PRG)
-std::int32_t legacyShpTextureWidth;
-// decomp: D_800F22C4 (D_800F22C4@BATTLE/BATTLE.PRG)
-std::int32_t legacyShpTextureHeight;
-// decomp: D_800F22C8 (D_800F22C8@BATTLE/BATTLE.PRG)
-void* legacySequenceFileBuffer;
-// decomp: D_800F22D0 (D_800F22D0@BATTLE/BATTLE.PRG)
-std::int32_t legacySequenceBufferOwned;
-// decomp: D_800F22D8 (D_800F22D8@BATTLE/BATTLE.PRG)
-DiscFile legacySequenceFileLocation;
-// decomp: D_800F22E0 (D_800F22E0@BATTLE/BATTLE.PRG)
-DiscQueueSlot* legacySequenceDiscRequest;
-// decomp: D_800F22E4 (D_800F22E4@BATTLE/BATTLE.PRG)
-std::uint8_t* legacySequenceParseData;
 // decomp: vs_battle_objectDataSlots
 // (vs_battle_objectDataSlots@BATTLE/BATTLE.PRG)
 legacy_files::Requests legacyActorAssetRequests;
-// decomp: vs_battle_commonWepBuffs (vs_battle_commonWepBuffs@BATTLE/BATTLE.PRG)
-legacy_files::WeaponModels legacyWeaponModelBuffers;
 
 // The disc file tables; their contents come from the module image
 // (ModuleData.cpp).
@@ -258,8 +214,6 @@ static_assert(std::is_same_v<std::uint16_t, std::uint16_t>);
 constexpr std::size_t kTextureSlotBytes = 8;
 static_assert(sizeof(VS::Render::TextureSlot) == kTextureSlotBytes);
 static_assert(sizeof(RECT) == sizeof(VramRect));
-static_assert(std::is_same_v<decltype(DiscFile::lba), std::int32_t>);
-static_assert(std::is_same_v<decltype(DiscFile::size), std::int32_t>);
 
 constexpr std::uint8_t kSkippedBit = 0x01;
 constexpr std::uint8_t kUvLayoutBit = 0x08;
@@ -271,8 +225,6 @@ constexpr std::uint8_t kTextureSlotCountMask = 7;
 constexpr std::uint8_t kNibbleMask = 0x0F;
 // Handles below this are shared record indices, never memory.
 constexpr std::uintptr_t kLowestAddress = 0x10000;
-// The largest polygon record func_80099E7C walks (a coloured quad).
-constexpr std::size_t kLargestPolygonBytes = 32;
 // The sound channels a released model's bank stops (_releaseShp).
 constexpr int kModelSoundChannels = 0x180;
 // The texture page owner tag of the battle loaders.
@@ -289,88 +241,6 @@ void CountRefusal(const char* what, std::int64_t value) {
         "content", "actor assets refused %s (%" PRId64 "); %" PRIu64 " refused",
         what, value, refusals);
   }
-}
-
-using ConvertedLoader = std::expected<std::vector<std::byte>, std::string> (*)(
-    const DataStore&, const ConvertedModelRead&);
-
-// Native (#203-#206): the SHP, WEP, SEQ or ESQ bytes of the converted file
-// (ASSET_PIPELINE.md §6.2-6.3) a read of `file` names, found by its sector
-// until assets have stable ids (#47).
-std::expected<std::vector<std::byte>, std::string> ConvertedModelBytes(
-    DiscFileExtent file, ConvertedLoader load) {
-  const DataStore* const store = DataStore::Get();
-  if (store == nullptr) {
-    return std::unexpected("no extracted-data store is open");
-  }
-  if (file.sector <= 0 || file.bytes <= 0) {
-    return std::unexpected(
-        std::format("invalid LBA {} and size {}", file.sector, file.bytes));
-  }
-  return load(*store, {.lba = static_cast<std::uint32_t>(file.sector),
-                       .rounded_size = static_cast<std::uint64_t>(file.bytes),
-                       .event_lengths = std::span<const std::uint8_t>(
-                           VS::Actors::animationEventLengths)});
-}
-
-// A converted file a stream read loads in place of the disc read.
-struct ConvertedRead {
-  ConvertedLoader load = nullptr;
-  std::string_view what;
-};
-
-// Compatibility SEQ reads use the converted owner. Shared sets are resolved
-// as typed definitions before entering the file stream.
-std::optional<ConvertedRead> ConvertedSequenceRead(DiscFileExtent file) {
-  const DataStore* const store = DataStore::Get();
-  if (store == nullptr || file.sector <= 0) return std::nullopt;
-  const auto sector = static_cast<std::uint32_t>(file.sector);
-  const DataStore::Entry* const entry = store->FindBySector(sector);
-  if (entry == nullptr || entry->lba != sector) return std::nullopt;
-  if (entry->path.ends_with(kSeqExtension)) {
-    return ConvertedRead{.load = LoadConvertedSequence,
-                         .what = "animation bank"};
-  }
-  return std::nullopt;
-}
-
-// Native (#203-#207): the converted file a read of `file` on `stream` loads,
-// if any.
-std::optional<ConvertedRead> ConvertedReadOf(AssetFileStream stream,
-                                             DiscFileExtent file) {
-  switch (stream) {
-    case AssetFileStream::kActorModel:
-      return ConvertedRead{.load = LoadConvertedModel, .what = "actor model"};
-    case AssetFileStream::kWeapon:
-      return ConvertedRead{.load = LoadConvertedWeapon, .what = "weapon model"};
-    case AssetFileStream::kSequence:
-      return ConvertedSequenceRead(file);
-  }
-  return std::nullopt;
-}
-
-// Native (#203-#205): fills `destination` with the converted actor model,
-// weapon model or animation bank in place of the disc read, and whether it
-// loaded. A file that does not load or fit leaves zeros and fails the read;
-// those bytes must not be parsed.
-bool ReadConvertedModel(const ConvertedRead& read, DiscFileExtent file,
-                        std::span<std::byte> destination) {
-  std::ranges::fill(destination, std::byte{0});
-  const std::string_view what = read.what;
-  auto bytes = ConvertedModelBytes(file, read.load);
-  if (bytes && bytes->size() > destination.size()) {
-    bytes = std::unexpected(std::format("its {} bytes exceed the {}-byte read",
-                                        bytes->size(), destination.size()));
-  }
-  if (!bytes) {
-    VS::Core::LogError("content", "{} at LBA {}: {}", what, file.sector,
-                       bytes.error());
-    return false;
-  }
-  VS::Core::LogDebug("content", "{} at LBA {}: {} converted bytes", what,
-                     file.sector, bytes->size());
-  std::ranges::copy(*bytes, destination.begin());
-  return true;
 }
 
 AssetAddress Address(const void* pointer) {
@@ -453,19 +323,6 @@ void PublishLoaderSnapshot(const ActorAssetLoadState& state) {
   legacyModelLoadPhase = state.model_phase;
   modelParseResetFlag = state.parse_phase;
   legacyEtmLoadPhase = state.effect_texture_phase;
-  legacyWeaponFileLoaded = state.weapon_file_loaded ? 1 : 0;
-  legacyShpAllocated = state.model_file_allocated ? 1 : 0;
-  legacySequenceBufferOwned = state.sequence_file_owned ? 1 : 0;
-  legacyWeaponFileBuffer = Pointer(state.weapon_file);
-  legacyShpFileBuffer = Pointer(state.model_file);
-  legacySequenceFileBuffer = Pointer(state.sequence_file);
-  legacyWeaponParseCursor = Pointer(state.weapon_cursor);
-  legacyShpParseCursor = Pointer<std::uint8_t>(state.model_cursor);
-  legacySequenceParseData = Pointer<std::uint8_t>(state.sequence_cursor);
-  legacyShpCopiedWordCount = state.model_palette_words;
-  legacyShpHeaderWord = state.model_header_word;
-  legacyShpTextureWidth = state.model_texture_width;
-  legacyShpTextureHeight = state.model_texture_height;
   modelParseBoundRecord = state.model_record_bound;
 }
 
@@ -774,25 +631,11 @@ std::optional<std::uint32_t> FlatTableEntry(
   return table[index / Columns][index % Columns];
 }
 
-struct LiveFileStream {
-  DiscFile* file;
-  DiscQueueSlot** request;
-};
-
-struct FileReadState {
-  DiscFileExtent file;
-  DiscQueueSlot* request = nullptr;
-  std::uint64_t generation = 0;
-};
-
-constexpr std::size_t kAssetFileStreamCount = 3;
-
 struct QueuedAssetState {
   ActorAssetIdentity identity;
   ActorRecordMemory memory = nullptr;
   std::optional<ActorAssetRequest> request;
   ActorAssetLoadState loader;
-  std::array<FileReadState, kAssetFileStreamCount> reads;
   std::shared_ptr<const Actors::ActorTextureResource> texture_resource{};
   bool target_validated = false;
   Actors::ActorRecord* native_model_record = nullptr;
@@ -801,39 +644,8 @@ struct QueuedAssetState {
 std::array<QueuedAssetState, kActorAssetRequestCount> requestStates{};
 ActorAssetCompletions requestCompletions;
 
-LiveFileStream SnapshotStream(AssetFileStream stream) {
-  switch (stream) {
-    case AssetFileStream::kWeapon:
-      return {&legacyWeaponFileLocation, &legacyWeaponDiscRequest};
-    case AssetFileStream::kActorModel:
-      return {&legacyShpFileLocation, &legacyShpDiscRequest};
-    case AssetFileStream::kSequence:
-    default:
-      return {&legacySequenceFileLocation, &legacySequenceDiscRequest};
-  }
-}
-
-FileReadState& ReadState(AssetFileStream stream) {
-  return requestStates[0].reads.at(static_cast<std::size_t>(stream));
-}
-
-bool ReadFailed(const FileReadState& read) {
-  return read.request != nullptr &&
-         (LiveDiscRequestGeneration(read.request) != read.generation ||
-          read.request->state == DiscRequestState::kError);
-}
-
 void PublishRequestSnapshot(const QueuedAssetState& state) {
   PublishLoaderSnapshot(state.loader);
-  constexpr std::array kStreams{AssetFileStream::kWeapon,
-                                AssetFileStream::kActorModel,
-                                AssetFileStream::kSequence};
-  for (const AssetFileStream stream : kStreams) {
-    const FileReadState& read = state.reads[static_cast<std::size_t>(stream)];
-    const LiveFileStream snapshot = SnapshotStream(stream);
-    *snapshot.file = {read.file.sector, read.file.bytes};
-    *snapshot.request = read.request;
-  }
 }
 
 VS::Render::TextureSlot* TextureSlotAt(AssetTextureTable table, int index) {
@@ -852,7 +664,6 @@ struct ActorResourceBinding {
   ActorModelResourceRef model{};
   std::unique_ptr<Actors::ActorGeometryInstance> geometry{};
   std::shared_ptr<Actors::ActorTextureInstance> texture{};
-  std::array<ActorSequenceResourceRef, kActorSequenceKindCount> sequences{};
   std::unique_ptr<Actors::NativeAnimationInstance> animation{};
 };
 
@@ -860,12 +671,6 @@ struct WeaponResourceBinding {
   const Actors::WeaponModel* record = nullptr;
   WeaponModelResourceRef model{};
   std::unique_ptr<Actors::WeaponGeometryInstance> geometry;
-};
-
-struct SequenceResourceKey {
-  std::uint16_t model = 0;
-  int sequence = 0;
-  std::weak_ptr<const ActorSequenceResource> resource;
 };
 
 struct AssetResourceEpoch {};
@@ -876,8 +681,6 @@ struct LiveAssetResources {
   std::vector<std::weak_ptr<const ActorModelResource>> models;
   std::vector<std::weak_ptr<const Actors::ActorTextureResource>> actor_textures;
   std::vector<std::weak_ptr<const WeaponModelResource>> weapon_models;
-  std::vector<std::weak_ptr<const ActorSequenceResource>> sequences;
-  std::vector<SequenceResourceKey> sequence_keys;
   std::shared_ptr<const SeqBank> material_sequence;
   std::array<std::shared_ptr<const AnimationSetDocument>, kSharedSequenceBanks>
       shared_sets;
@@ -1090,22 +893,6 @@ void ReleaseWeaponResourceTextures(const WeaponModelResource& resource) {
       definition.wide_texture ? 2 : 1, -1));
 }
 
-std::optional<std::span<const std::byte>> ImmutableSequenceBytes(
-    AssetAddress address) {
-  if (address == AssetAddress::kNone) return std::nullopt;
-  const auto at = static_cast<std::uintptr_t>(address);
-  for (const auto& entry : Resources().sequences) {
-    const auto resource = entry.lock();
-    if (!resource) continue;
-    const auto bytes = resource->Bytes();
-    const auto begin = reinterpret_cast<std::uintptr_t>(bytes.data());
-    if (at >= begin && at - begin <= bytes.size()) {
-      return bytes.subspan(at - begin);
-    }
-  }
-  return std::nullopt;
-}
-
 template <class Resource>
 bool RegisteredResource(
     const std::shared_ptr<const Resource>& resource,
@@ -1228,7 +1015,7 @@ bool ResolveNativeBodySequenceRequest(ActorAssetHost& host,
   constexpr std::uint16_t kMaterialModelActorId = 2;
   if (request.kind !=
           static_cast<std::uint8_t>(ActorAssetKind::kSequenceLoad) ||
-      request.native_sequence || request.shared_sequence ||
+      request.native_sequence ||
       (request.sub_kind != kBattleSequence &&
        request.sub_kind != kSpecialSequence)) {
     return true;
@@ -1279,7 +1066,7 @@ bool ResolveNativeMaterialSequenceRequest(ActorAssetHost& host,
   constexpr std::uint16_t kMaterialModelActorId = 2;
   if (request.kind !=
           static_cast<std::uint8_t>(ActorAssetKind::kSequenceLoad) ||
-      request.native_sequence || request.shared_sequence) {
+      request.native_sequence) {
     return true;
   }
   const bool category_special =
@@ -1427,8 +1214,7 @@ class LiveActorAssetHost final : public ActorAssetHost {
                                          ? submitted_memory_
                                          : nullptr,
                            .request = request,
-                           .loader = {},
-                           .reads = {}};
+                           .loader = {}};
   }
   [[nodiscard]] ActorAssetIdentity RequestIdentity(int slot) const override {
     if (RequestKind(slot) == 0) return {};
@@ -1483,11 +1269,6 @@ class LiveActorAssetHost final : public ActorAssetHost {
         requestStates[0].native_model_record == nullptr) {
       requestStates[0].native_model_record = ActorAt(request.target_slot);
     }
-    if ((IsOwnableActorAssetRequest(request) || request.native_animation_set) &&
-        std::ranges::any_of(requestStates[0].reads, ReadFailed)) {
-      CountRefusal("asset file read failed or was replaced", request.kind);
-      return AbandonHeadRequest(kind) ? kAssetRefused : kAssetPending;
-    }
     if (kind == ActorAssetKind::kGimmick) {
       auto* destination = Pointer<VS::Field::GimmickInstance>(RecordMemory(
           ActorRecordTable::kGimmick, request.target_slot, request));
@@ -1512,7 +1293,6 @@ class LiveActorAssetHost final : public ActorAssetHost {
         !AbandonHeadRequest(kind)) {
       result = kAssetPending;
     }
-    ReleaseIdleActorAssetCursors(state);
     PublishRequestSnapshot(requestStates[0]);
     StoreRequestFields(request, head);
     return result;
@@ -1530,81 +1310,14 @@ class LiveActorAssetHost final : public ActorAssetHost {
   bool AbandonHeadRequest(ActorAssetKind kind) override;
 
   // The game heap.
-  AssetAddress AllocateHigh(std::size_t bytes) override {
-    return Address(Core::Memory::AllocateLiveFromHighEnd(bytes));
-  }
-  AssetAddress AllocateLow(std::size_t bytes) override {
-    return Address(Core::Memory::AllocateLiveFromLowEnd(bytes));
-  }
-  void FreeHigh(AssetAddress block) override {
-    Core::Memory::FreeLiveFromHighEnd(Pointer(block));
-  }
   void FreeLow(AssetAddress block) override {
     Core::Memory::FreeLiveFromLowEnd(Pointer(block));
   }
-  std::span<std::byte> Bytes(AssetAddress address,
-                             std::size_t wanted) override {
-    if (ImmutableSequenceBytes(address)) {
-      CountRefusal("mutable access to immutable sequence",
-                   static_cast<std::int64_t>(address));
-      return {};
-    }
-    return LiveBytes(address, wanted);
-  }
-  std::span<const std::byte> ReadBytes(AssetAddress address,
-                                       std::size_t wanted) override {
-    if (const auto bytes = ImmutableSequenceBytes(address)) return *bytes;
-    return LiveBytes(address, wanted);
-  }
-
   // Disc files.
   std::optional<std::uint32_t> FileTableEntry(AssetFileTable table,
                                               std::size_t index) override {
     return LiveFileTableEntry(table, index);
   }
-  AssetFileReadStart BeginFileRead(AssetFileStream stream, DiscFileExtent file,
-                                   AssetAddress destination) override {
-    FileReadState& read = ReadState(stream);
-    read = {.file = file};
-    if (const std::optional<ConvertedRead> converted =
-            ConvertedReadOf(stream, file)) {
-      // Native (#203-#207): the converted file loads at once, with no disc
-      // read.
-      const auto wanted = static_cast<std::size_t>(std::max(file.bytes, 0));
-      const std::span<std::byte> bytes = Bytes(destination, wanted);
-      const bool loaded = ReadConvertedModel(
-          *converted, file, bytes.first(std::min(bytes.size(), wanted)));
-      return loaded ? AssetFileReadStart::kStarted
-                    : AssetFileReadStart::kFailed;
-    }
-    read.request = AllocateLiveDiscRequest(file);
-    if (read.request == nullptr) {
-      return AssetFileReadStart::kQueueFull;
-    }
-    read.generation = LiveDiscRequestGeneration(read.request);
-    EnqueueLiveDiscRequest(read.request, Pointer(destination));
-    return AssetFileReadStart::kStarted;
-  }
-  bool ReadRefusedFile(DiscFileExtent file, AssetAddress destination) override {
-    DiscFile location{};
-    location.lba = file.sector;
-    location.size = file.bytes;
-    return ReadLiveRefusedDiscFile(&location, Pointer(destination)) != 0;
-  }
-  bool FileReadFinished(AssetFileStream stream) override {
-    const DiscQueueSlot* request = ReadState(stream).request;
-    return request == nullptr || request->state == DiscRequestState::kLoaded;
-  }
-  void ReleaseFileRead(AssetFileStream stream) override {
-    FileReadState& read = ReadState(stream);
-    if (read.request != nullptr &&
-        LiveDiscRequestGeneration(read.request) == read.generation) {
-      ReleaseLiveDiscRequest(read.request);
-    }
-    read.request = nullptr;
-    read.generation = 0;
-  }
-
   // VRAM.
   [[nodiscard]] AssetTextureSlot TextureSlot(AssetTextureTable table,
                                              int index) const override {
@@ -1706,15 +1419,6 @@ class LiveActorAssetHost final : public ActorAssetHost {
     }
     StoreWeaponRecord(record, *model);
   }
-  WeaponModelResourceRef FindWeaponResource(int model) const override {
-    for (const auto& entry : Resources().weapon_models) {
-      if (auto resource = entry.lock();
-          resource && resource->Definition().model_id == model) {
-        return resource;
-      }
-    }
-    return {};
-  }
   bool BindWeaponResource(int target,
                           const WeaponModelResourceRef& resource) override {
     auto* record = WeaponAt(target);
@@ -1731,25 +1435,8 @@ class LiveActorAssetHost final : public ActorAssetHost {
       Resources().weapons[target].model = resource;
       return true;
     }
-    const auto bytes = resource->Geometry();
-    const AssetAddress fixed = WeaponGeometryBuffer(target);
-    const auto geometry =
-        fixed == AssetAddress::kNone ? AllocateLow(bytes.size()) : fixed;
-    auto destination = Bytes(geometry, bytes.size());
-    if (geometry == AssetAddress::kNone || destination.size() < bytes.size()) {
-      if (fixed == AssetAddress::kNone) FreeLow(geometry);
-      CountRefusal("weapon instance geometry", target);
-      return false;
-    }
-    std::ranges::copy(bytes, destination.begin());
-    WeaponAssetRecord definition = resource->Definition();
-    definition.geometry = geometry;
-    StoreWeapon(target, definition);
-    WriteWeaponBones(target, resource->Bones());
-    RecordModelGeometry(geometry, bytes.size());
-    Resources().weapons[target] = {
-        .record = record, .model = resource, .geometry = {}};
-    return true;
+    CountRefusal("weapon resource without a native definition", target);
+    return false;
   }
   WeaponModelResourceRef FindNativeWeaponResource(
       const std::shared_ptr<const WepModelDocument>& definition)
@@ -1796,20 +1483,6 @@ class LiveActorAssetHost final : public ActorAssetHost {
         .record = record, .model = {}, .geometry = std::move(instance)};
     return true;
   }
-  void WriteWeaponBones(int slot, std::span<const std::byte> bones) override {
-    VS::Actors::WeaponModel* model = WeaponAt(slot);
-    if (model == nullptr) {
-      CountRefusal("weapon bones", slot);
-      return;
-    }
-    // The record holds four bones; the original copied boneCount * 8 bytes.
-    const std::size_t bytes = std::min(bones.size(), sizeof model->bones);
-    if (bytes < bones.size()) {
-      CountRefusal("weapon bone bytes",
-                   static_cast<std::int64_t>(bones.size()));
-    }
-    std::memcpy(model->bones, bones.data(), bytes);
-  }
   void ClearWeaponSlot(int slot) override {
     if (InRange(slot, kWeaponModelSlots)) {
       const auto* expected = WeaponRecordAt(slot);
@@ -1818,10 +1491,6 @@ class LiveActorAssetHost final : public ActorAssetHost {
         Resources().weapons[slot] = {};
       }
     }
-  }
-  [[nodiscard]] AssetAddress WeaponGeometryBuffer(int slot) const override {
-    return slot == 0 || slot == 1 ? Address(legacyWeaponModelBuffers[slot])
-                                  : AssetAddress::kNone;
   }
   [[nodiscard]] std::span<const std::uint8_t> WeaponMaterialPalettes()
       const override {
@@ -1903,16 +1572,6 @@ class LiveActorAssetHost final : public ActorAssetHost {
       binding.animation->shared_banks = record.native_shared_sequences;
       binding.animation->shared_textures = record.native_shared_textures;
     }
-  }
-  ActorModelResourceRef FindActorResource(int model) const override {
-    for (const auto& entry : std::views::reverse(Resources().models)) {
-      if (auto resource = entry.lock();
-          resource && !resource->NativeDefinition() &&
-          resource->Definition().model_id == model) {
-        return resource;
-      }
-    }
-    return {};
   }
   ActorModelResourceRef FindNativeActorResource(
       const std::shared_ptr<const ShpModelDocument>& definition,
@@ -2097,42 +1756,8 @@ class LiveActorAssetHost final : public ActorAssetHost {
     if (resource->NativeDefinition()) {
       return BindNativeActorResource(target, resource);
     }
-    const auto bytes = resource->Geometry();
-    const auto geometry = AllocateLow(bytes.size());
-    if (geometry == AssetAddress::kNone) {
-      CountRefusal("actor instance geometry", target);
-      return false;
-    }
-    std::ranges::copy(bytes, Bytes(geometry, bytes.size()).begin());
-    ActorAssetRecord definition = resource->Definition();
-    definition.model = geometry;
-    const auto sequence = BindActorSequence(
-        target, ActorSequenceKind::kEmbedded, resource->EmbeddedSequence());
-    if (!sequence) {
-      FreeLow(geometry);
-      return false;
-    }
-    definition.owned_sequence = *sequence;
-    StoreActor(target, definition);
-    WriteActorTextureLayout(target, resource->Layout());
-    auto& binding = Resources().actors[target];
-    binding.record = record;
-    binding.model = resource;
-    binding.geometry.reset();
-    binding.texture.reset();
-    return true;
-  }
-  void WriteActorTextureLayout(int slot,
-                               std::span<const std::byte> layout) override {
-    VS::Actors::ActorRecord* actor = ActorAt(slot);
-    if (actor == nullptr || layout.size() > kActorTextureLayoutBytes) {
-      CountRefusal("actor texture layout", slot);
-      return;
-    }
-    // The layout fills texture_overlays and the fields after it.
-    std::memcpy(reinterpret_cast<std::byte*>(actor) +
-                    offsetof(VS::Actors::ActorRecord, texture_overlays),
-                layout.data(), layout.size());
+    CountRefusal("actor resource without a native definition", target);
+    return false;
   }
   void ClearActorSlot(int slot) override {
     if (InRange(slot, kActorRecordSlots)) {
@@ -2159,17 +1784,6 @@ class LiveActorAssetHost final : public ActorAssetHost {
   }
   void AttachActorToParentBone(int slot, int parent, int bone) override {
     VS::Actors::AttachLiveActorToParentBone(slot, parent, bone, 0);
-  }
-  void StopModelSounds(AssetAddress sound_bank) override {
-    // A foreign occupant in the departing record's slot can share its bank.
-    const auto* current = ActorAt(actor_release_slot_);
-    if (actor_release_record_ != nullptr && current != nullptr &&
-        current != actor_release_record_ &&
-        current->model_id == actor_release_record_->model_id) {
-      return;
-    }
-    VS::Audio::LiveStopBankSfx(kModelSoundChannels, Pointer<int>(sound_bank),
-                               0);
   }
   void StopNativeModelSounds(int slot) override {
     const auto definition = LiveNativeActorModelDefinition(slot);
@@ -2203,66 +1817,6 @@ class LiveActorAssetHost final : public ActorAssetHost {
     Resources().shared_sets[bank] = value.native_definition;
     Resources().shared_textures[bank] = value.native_textures;
   }
-  [[nodiscard]] AssetAddress PrimarySequenceBuffer() const override {
-    return Address(VS::Actors::primarySequenceBuffer);
-  }
-  [[nodiscard]] AssetAddress SequenceWorkBuffer() const override {
-    return Address(VS::Actors::sequenceWorkBuffer);
-  }
-  [[nodiscard]] std::optional<std::size_t> SequenceBankSize(
-      AssetAddress bank) const override {
-    const std::span<const std::uint8_t> bytes =
-        Actors::SequenceBankBytes(Pointer(bank));
-    if (bytes.empty()) {
-      return std::nullopt;
-    }
-    return bytes.size();
-  }
-  ActorSequenceResourceRef FindSequenceResource(int model,
-                                                int sequence) const override {
-    for (const auto& key : Resources().sequence_keys) {
-      if (key.model == model && key.sequence == sequence) {
-        if (auto resource = key.resource.lock()) return resource;
-      }
-    }
-    return {};
-  }
-  ActorSequenceResourceRef MakeSequenceResource(
-      std::span<const std::byte> bytes, std::uint8_t animation_count) override {
-    auto resource = ActorSequenceResourceRef(
-        new ActorSequenceResource(bytes, animation_count),
-        [epoch = std::weak_ptr(Resources().epoch)](
-            const ActorSequenceResource* value) {
-          const auto bank = value->Bytes();
-          if (!epoch.expired()) {
-            Actors::ForgetSequenceBanks(bank.data(), bank.size());
-          }
-          delete value;
-        });
-    const auto bank = resource->Bytes();
-    Actors::RegisterSequenceBank(bank.data(), bank.size());
-    std::erase_if(Resources().sequences,
-                  [](const auto& entry) { return entry.expired(); });
-    Resources().sequences.emplace_back(resource);
-    return resource;
-  }
-  std::optional<AssetAddress> BindActorSequence(
-      int target, ActorSequenceKind kind,
-      const ActorSequenceResourceRef& resource) override {
-    auto* record = ActorAt(target);
-    if (record == nullptr ||
-        (resource && !RegisteredResource(resource, Resources().sequences))) {
-      CountRefusal("actor immutable sequence binding", target);
-      return std::nullopt;
-    }
-    auto& binding = Resources().actors[target];
-    if (binding.record != record) binding = {.record = record};
-    binding.sequences.at(static_cast<std::size_t>(kind)) = resource;
-    if (binding.animation) {
-      binding.animation->banks.at(static_cast<std::size_t>(kind)).reset();
-    }
-    return resource ? Address(resource->Bytes().data()) : AssetAddress::kNone;
-  }
   bool NativeSequenceResident(
       const std::shared_ptr<const SeqFile>& sequence) const override {
     if (!sequence) return false;
@@ -2289,49 +1843,14 @@ class LiveActorAssetHost final : public ActorAssetHost {
   void ReleaseActorSequenceResource(int target,
                                     ActorSequenceKind kind) override {
     auto& binding = Resources().actors.at(static_cast<std::size_t>(target));
-    auto& resource = binding.sequences.at(static_cast<std::size_t>(kind));
     if (binding.record == ActorRecordAt(target) && binding.animation) {
       binding.animation->banks.at(static_cast<std::size_t>(kind)).reset();
-    }
-    if (binding.record == ActorRecordAt(target) && resource) {
-      resource.reset();
-      return;
-    }
-    const auto actor = LoadActor(target);
-    const auto address =
-        kind == ActorSequenceKind::kEmbedded ? actor.owned_sequence
-        : kind == ActorSequenceKind::kCommon ? actor.common_sequence
-        : kind == ActorSequenceKind::kBattle ? actor.battle_sequence
-                                             : actor.special_sequence;
-    if (address != AssetAddress::kNone && address != PrimarySequenceBuffer()) {
-      const auto bytes = SequenceBankSize(address);
-      if (bytes) Actors::ForgetSequenceBanks(Pointer(address), *bytes);
-      FreeLow(address);
     }
   }
   void ResetActorTextureFrames(int bank) override {
     VS::Actors::ResetLiveActorTextureFrames(bank);
   }
 
-  // Native bookkeeping.
-  void RecordModelGeometry(AssetAddress model, std::size_t bytes) override {
-    Render::RecordLiveModelExtent(Pointer(model), bytes);
-  }
-  void RecordModelCopy(AssetAddress destination, AssetAddress source,
-                       std::size_t bytes) override {
-    Render::RecordLiveModelCopy(Pointer(destination), Pointer(source), bytes);
-  }
-  void ForgetModelGeometry(AssetAddress model) override {
-    Render::ForgetLiveModelExtent(Pointer(model));
-  }
-  void RecordSequenceBank(AssetAddress bank, std::size_t bytes) override {
-    Actors::RegisterSequenceBank(Pointer(bank), bytes);
-  }
-  void RecordSequenceCopy(AssetAddress destination, AssetAddress source,
-                          std::size_t bytes) override {
-    Actors::RegisterSequenceBankCopy(Pointer(destination), Pointer(source),
-                                     bytes);
-  }
   void Refuse(const char* what, std::int64_t value) override {
     CountRefusal(what, value);
   }
@@ -2348,8 +1867,7 @@ class LiveActorAssetHost final : public ActorAssetHost {
               !request.native_model,
           NativeActorTextureDefinition(request));
       if (resource &&
-          (!resource->NativeDefinition() ||
-           BindNativeActorTexture(slot, resource->NativeTextureDefinition()))) {
+          BindNativeActorTexture(slot, resource->NativeTextureDefinition())) {
         return true;
       }
       static_cast<void>(ReleaseActorModel(*this, slot, false));
@@ -2361,26 +1879,6 @@ class LiveActorAssetHost final : public ActorAssetHost {
       if (CaptureWeaponResource(slot)) return true;
       static_cast<void>(ReleaseWeaponModel(*this, slot));
       return false;
-    }
-    if ((kind == ActorAssetKind::kSequenceLoad ||
-         kind == ActorAssetKind::kSequenceParse) &&
-        request.sub_kind == 0 && request.model_id >= 0 &&
-        ActorAt(slot) != nullptr) {
-      const auto& binding = Resources().actors[slot];
-      const auto sequence_kind = request.model_id == 0
-                                     ? ActorSequenceKind::kCommon
-                                     : ActorSequenceKind::kBattle;
-      const auto& resource =
-          binding.sequences[static_cast<std::size_t>(sequence_kind)];
-      if (binding.record == ActorAt(slot) && resource) {
-        auto& keys = Resources().sequence_keys;
-        std::erase_if(keys, [&](const auto& key) {
-          return key.resource.expired() ||
-                 (key.model == ActorAt(slot)->model_id &&
-                  key.sequence == request.model_id);
-        });
-        keys.push_back({ActorAt(slot)->model_id, request.model_id, resource});
-      }
     }
     return true;
   }
@@ -2417,35 +1915,16 @@ class LiveActorAssetHost final : public ActorAssetHost {
       return binding.model;
     }
     const ActorAssetRecord definition = LoadActor(slot);
-    const auto previous =
-        binding.record == actor ? binding.model : ActorModelResourceRef{};
     const auto native = binding.record == actor && binding.geometry
                             ? binding.geometry->resource->definition
                             : nullptr;
-    const auto geometry =
-        native ? std::span<const std::byte>{}
-        : previous && previous->Definition().model_id == definition.model_id
-            ? previous->Geometry()
-            : ReadBytes(definition.model, definition.model_data_size);
-    if (!native && (definition.model_data_size == 0 ||
-                    geometry.size() < definition.model_data_size)) {
-      CountRefusal("immutable actor model extent", slot);
+    if (!native) {
+      CountRefusal("immutable actor resource without native geometry", slot);
       return {};
     }
-    const std::span<const std::byte, kActorTextureLayoutBytes> layout{
-        reinterpret_cast<const std::byte*>(actor) +
-            offsetof(Actors::ActorRecord, texture_overlays),
-        kActorTextureLayoutBytes};
-    const auto embedded = binding.record == actor
-                              ? binding.sequences[static_cast<std::size_t>(
-                                    ActorSequenceKind::kEmbedded)]
-                              : ActorSequenceResourceRef{};
-    auto resource = RetainActorResourceSnapshot(
-        native ? std::make_unique<ActorModelResource>(definition, native,
-                                                      std::move(native_texture))
-               : std::make_unique<ActorModelResource>(
-                     definition, geometry.first(definition.model_data_size),
-                     layout, embedded));
+    auto resource =
+        RetainActorResourceSnapshot(std::make_unique<ActorModelResource>(
+            definition, native, std::move(native_texture)));
     if (!resource) return {};
     if (binding.record != actor) binding = {.record = actor};
     binding.model = resource;
@@ -2461,12 +1940,11 @@ class LiveActorAssetHost final : public ActorAssetHost {
     auto& binding = Resources().weapons[slot];
     if (binding.record == weapon && binding.model) return binding.model;
     const WeaponAssetRecord definition = LoadWeapon(slot);
-    const auto geometry = Render::LiveModelBytes(Pointer(definition.geometry));
     const auto native = binding.record == weapon && binding.geometry
                             ? binding.geometry->resource->definition
                             : nullptr;
-    if (!native && geometry.empty()) {
-      CountRefusal("immutable weapon model extent", slot);
+    if (!native) {
+      CountRefusal("immutable weapon resource without native geometry", slot);
       return {};
     }
     if (!AdjustResourceTextures(AssetTextureTable::kWeapon,
@@ -2474,18 +1952,15 @@ class LiveActorAssetHost final : public ActorAssetHost {
                                 definition.wide_texture ? 2 : 1, 1)) {
       return {};
     }
-    auto resource = WeaponModelResourceRef(
-        native
-            ? new WeaponModelResource(definition, native)
-            : new WeaponModelResource(definition, geometry,
-                                      std::as_bytes(std::span(weapon->bones))),
-        [epoch = std::weak_ptr(Resources().epoch)](
-            const WeaponModelResource* value) {
-          if (!epoch.expired()) {
-            ReleaseWeaponResourceTextures(*value);
-          }
-          delete value;
-        });
+    auto resource =
+        WeaponModelResourceRef(new WeaponModelResource(definition, native),
+                               [epoch = std::weak_ptr(Resources().epoch)](
+                                   const WeaponModelResource* value) {
+                                 if (!epoch.expired()) {
+                                   ReleaseWeaponResourceTextures(*value);
+                                 }
+                                 delete value;
+                               });
     std::erase_if(Resources().weapon_models,
                   [](const auto& entry) { return entry.expired(); });
     Resources().weapon_models.emplace_back(resource);
@@ -2607,7 +2082,7 @@ class LiveActorAssetHost final : public ActorAssetHost {
       CountRefusal(what, slot);
       return nullptr;
     }
-    const std::span<std::byte> bytes = Bytes(destination, sizeof(Record));
+    const std::span<std::byte> bytes = LiveBytes(destination, sizeof(Record));
     if (bytes.size() < sizeof(Record)) {
       CountRefusal(what, static_cast<std::int64_t>(destination));
       return nullptr;
@@ -2623,56 +2098,6 @@ class LiveActorAssetHost final : public ActorAssetHost {
   Actors::WeaponModel* weapon_release_record_ = nullptr;
 };
 
-// Cancels the disc read into a loader's file and frees the file.
-bool CancelFileRead(AssetAddress address, FileReadState& read,
-                    const char* refusal) {
-  auto* file = Pointer<std::byte>(address);
-  const auto capacity = Core::Memory::LivePayloadCapacity(file);
-  if (!capacity.has_value()) {
-    CountRefusal(refusal, static_cast<std::int64_t>(address));
-    return false;
-  }
-  if (!CancelLiveDiscWrites({file, *capacity})) return false;
-  if (read.generation != 0 &&
-      LiveDiscRequestGeneration(read.request) == read.generation) {
-    ReleaseLiveDiscRequest(read.request);
-  }
-  read = {};
-  Core::Memory::FreeLiveFromHighEnd(file);
-  return true;
-}
-
-bool CancelModelFile(ActorAssetLoadState& state) {
-  if (!HoldsActorModelFile(state)) return true;
-  if (!CancelFileRead(state.model_file, ReadState(AssetFileStream::kActorModel),
-                      "cancelled actor file outside its heap allocation")) {
-    return false;
-  }
-  state.model_file_allocated = false;
-  return true;
-}
-
-bool CancelWeaponFile(ActorAssetLoadState& state) {
-  if (!HoldsWeaponFile(state)) return true;
-  if (!CancelFileRead(state.weapon_file, ReadState(AssetFileStream::kWeapon),
-                      "cancelled weapon file outside its heap allocation")) {
-    return false;
-  }
-  state.weapon_file_loaded = false;
-  return true;
-}
-
-bool CancelSequenceFile(ActorAssetLoadState& state) {
-  if (!HoldsSequenceFile(state)) return true;
-  if (!CancelFileRead(state.sequence_file,
-                      ReadState(AssetFileStream::kSequence),
-                      "cancelled sequence file outside its heap allocation")) {
-    return false;
-  }
-  state.sequence_file_owned = false;
-  return true;
-}
-
 bool LiveActorAssetHost::AbandonHeadRequest(ActorAssetKind kind) {
   const ActorAssetRequest request = requestStates[0].request.value_or(
       LoadRequest(legacyActorAssetRequests[0]));
@@ -2682,15 +2107,6 @@ bool LiveActorAssetHost::AbandonHeadRequest(ActorAssetKind kind) {
     return false;
   }
   ActorAssetLoadState& state = requestStates[0].loader;
-  if (kind == ActorAssetKind::kActorModelLoad && !CancelModelFile(state)) {
-    return false;
-  }
-  if (kind == ActorAssetKind::kWeaponModelLoad && !CancelWeaponFile(state)) {
-    return false;
-  }
-  if (kind == ActorAssetKind::kSequenceLoad && !CancelSequenceFile(state)) {
-    return false;
-  }
   if (request.native_model && requestStates[0].native_model_record) {
     LiveActorAssetHost expected(request.target_slot,
                                 requestStates[0].native_model_record);
@@ -2756,36 +2172,24 @@ ActorSequenceResources LiveActorSequenceResources(int slot) {
     CountRefusal("actor has no immutable sequence resources", slot);
     return {};
   }
-  return {
-      .common =
-          binding
-              .sequences[static_cast<std::size_t>(ActorSequenceKind::kCommon)],
-      .battle =
-          binding
-              .sequences[static_cast<std::size_t>(ActorSequenceKind::kBattle)],
-      .battle_model = actor->sequence_model_id,
-      .native_common =
-          binding.animation
-              ? binding.animation->banks.at(
-                    static_cast<std::size_t>(ActorSequenceKind::kCommon))
-              : nullptr,
-      .native_battle =
-          binding.animation
-              ? binding.animation->banks.at(
-                    static_cast<std::size_t>(ActorSequenceKind::kBattle))
-              : nullptr};
+  return {.battle_model = actor->sequence_model_id,
+          .native_common =
+              binding.animation
+                  ? binding.animation->banks.at(
+                        static_cast<std::size_t>(ActorSequenceKind::kCommon))
+                  : nullptr,
+          .native_battle =
+              binding.animation
+                  ? binding.animation->banks.at(
+                        static_cast<std::size_t>(ActorSequenceKind::kBattle))
+                  : nullptr};
 }
 
 bool BindLiveActorSequenceResources(int slot,
                                     const ActorSequenceResources& resources) {
   LiveActorAssetHost host;
   const auto* record = ActorAt(slot);
-  if (record == nullptr || (resources.common && resources.native_common) ||
-      (resources.battle && resources.native_battle) ||
-      (resources.common &&
-       !RegisteredResource(resources.common, Resources().sequences)) ||
-      (resources.battle &&
-       !RegisteredResource(resources.battle, Resources().sequences))) {
+  if (record == nullptr) {
     CountRefusal("actor sequence resources are no longer live", slot);
     return false;
   }
@@ -2798,17 +2202,12 @@ bool BindLiveActorSequenceResources(int slot,
     }
   }
   ActorAssetRecord actor = host.LoadActor(slot);
-  const auto common = host.BindActorSequence(slot, ActorSequenceKind::kCommon,
-                                             resources.common);
-  const auto battle = host.BindActorSequence(slot, ActorSequenceKind::kBattle,
-                                             resources.battle);
-  if (!common || !battle) return false;
-  actor.common_sequence = *common;
-  actor.battle_sequence = *battle;
-  actor.common_entry_count =
-      resources.common ? resources.common->AnimationCount() : 0;
-  actor.common_animation_count =
-      resources.battle ? resources.battle->AnimationCount() : 0;
+  host.ReleaseActorSequenceResource(slot, ActorSequenceKind::kCommon);
+  host.ReleaseActorSequenceResource(slot, ActorSequenceKind::kBattle);
+  actor.common_sequence = AssetAddress::kNone;
+  actor.battle_sequence = AssetAddress::kNone;
+  actor.common_entry_count = 0;
+  actor.common_animation_count = 0;
   actor.sequence_model_id = resources.battle_model;
   host.StoreActor(slot, actor);
   if (resources.native_common &&
@@ -2838,40 +2237,11 @@ void ResetLiveActorAssetResources() {
       ReleaseWeaponResourceTextures(*resource);
     }
   }
-  for (const auto& entry : resources.sequences) {
-    if (const auto resource = entry.lock()) {
-      const auto bytes = resource->Bytes();
-      Actors::ForgetSequenceBanks(bytes.data(), bytes.size());
-    }
-  }
-  for (int slot = 0; slot < kActorRecordSlots; ++slot) {
-    const auto& binding = resources.actors[slot];
-    auto* actor = ActorAt(slot);
-    if (actor == nullptr || binding.record != actor) continue;
-    if (binding.sequences[static_cast<std::size_t>(
-            ActorSequenceKind::kEmbedded)]) {
-      actor->owned_sequence = nullptr;
-    }
-    if (binding
-            .sequences[static_cast<std::size_t>(ActorSequenceKind::kCommon)]) {
-      actor->common_sequence = nullptr;
-    }
-    if (binding
-            .sequences[static_cast<std::size_t>(ActorSequenceKind::kBattle)]) {
-      actor->battle_sequence = nullptr;
-    }
-    if (binding
-            .sequences[static_cast<std::size_t>(ActorSequenceKind::kSpecial)]) {
-      actor->special_sequence = nullptr;
-    }
-  }
   resources.actors = {};
   resources.weapons = {};
   resources.models.clear();
   resources.actor_textures.clear();
   resources.weapon_models.clear();
-  resources.sequences.clear();
-  resources.sequence_keys.clear();
   resources.material_sequence.reset();
   resources.shared_sets = {};
   resources.shared_textures = {};
@@ -2891,15 +2261,6 @@ int QueueLiveActorAsset(const ActorAssetRequest& request) {
 int UpdateLiveActorAssetQueue() {
   LiveActorAssetHost host;
   return UpdateActorAssetQueue(host);
-}
-
-bool LiveActorAssetFileReadPending() {
-  return std::ranges::any_of(
-      requestStates[0].reads, [](const FileReadState& read) {
-        return read.request != nullptr && !ReadFailed(read) &&
-               (read.request->state == DiscRequestState::kEnqueued ||
-                read.request->state == DiscRequestState::kReading);
-      });
 }
 
 std::optional<ActorAssetTicket> SubmitLiveActorAsset(
@@ -2937,35 +2298,9 @@ bool ClearLiveActorAssetQueue() {
   return ClearActorAssetQueue(host);
 }
 
-void OffsetLiveModelTextureCoordinates(void* polygons, int count, int colored,
-                                       int u_offset, int v_offset) {
-  if (count <= 0) {
-    return;
-  }
-  const std::span<std::byte> bytes = LiveActorAssetHost::LiveBytes(
-      Address(polygons),
-      static_cast<std::size_t>(count) * kLargestPolygonBytes);
-  if (!OffsetModelTextureCoordinates(bytes, count, colored != 0, u_offset,
-                                     v_offset)) {
-    CountRefusal("model polygons", count);
-  }
-}
-
-void* CopyLiveModelGeometry(int* destination, void* source, int bytes) {
-  LiveActorAssetHost host;
-  return Pointer(
-      CopyModelGeometry(host, Address(destination), Address(source), bytes));
-}
-
 int ReleaseLiveWeaponModel(int slot) {
   LiveActorAssetHost host;
   return ReleaseWeaponModel(host, slot);
-}
-
-bool CopyLiveWeaponSequence(SequenceBuffer* destination,
-                            SequenceBuffer* source) {
-  LiveActorAssetHost host;
-  return CopyWeaponSequence(host, Address(destination), Address(source));
 }
 
 int ReleaseLiveActorSequence(int target, int kind) {
@@ -3014,22 +2349,6 @@ int ReleaseLiveSequenceEffectTexture(int bank) {
 }
 
 std::uint64_t LiveActorAssetRefusals() noexcept { return refusals; }
-
-std::optional<bool> ReadLiveConvertedArchetype(
-    DiscFileExtent file, std::span<std::byte> destination) {
-  const DataStore* const store = DataStore::Get();
-  if (store == nullptr || file.sector <= 0) return std::nullopt;
-  const auto sector = static_cast<std::uint32_t>(file.sector);
-  const DataStore::Entry* const entry = store->FindBySector(sector);
-  if (entry == nullptr || entry->lba != sector ||
-      !entry->path.ends_with(kZudExtension)) {
-    return std::nullopt;
-  }
-  return ReadConvertedModel(
-      {.load = LoadConvertedArchetype, .what = "enemy archetype"}, file,
-      destination);
-}
-
 }  // namespace VS::Content
 
 VS::Actors::WeaponGeometryInstance* VS::Actors::LiveWeaponGeometry(
@@ -3164,7 +2483,6 @@ bool BindLiveNativeSequence(int slot, Content::ActorSequenceKind kind,
     binding.animation = std::make_unique<NativeAnimationInstance>();
   }
   binding.animation->banks[index] = std::move(bank);
-  binding.sequences[index].reset();
   switch (kind) {
     case Content::ActorSequenceKind::kEmbedded:
       actor->owned_sequence = nullptr;

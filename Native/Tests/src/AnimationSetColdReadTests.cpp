@@ -246,12 +246,8 @@ TEST_CASE("Each seeded animation set cold-read edit reads back and binds",
   const auto models = VS::test_support::ExtractedModels();
   if (!models) SKIP("Extracted Native/data is unavailable");
   content::DataStore::ScopedOverride restore;
-  const auto opened =
-      content::DataStore::OpenShared(models->parent_path().parent_path());
-  INFO(ErrorOf(opened));
-  REQUIRE(opened.has_value());
-  const content::DataStore* const store = content::DataStore::Get();
-  REQUIRE(store != nullptr);
+  const content::DataStore* const store =
+      &VS::test_support::ExtractedSharedStore(*models);
   const auto events = VS::test_support::ExtractedEventLengths(*models);
   const content::JsonDocument fixture =
       VS::test_support::JsonFixture("animation/cold-read-edits.json");

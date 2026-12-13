@@ -345,8 +345,7 @@ _CONTENT_LIVE = {
     r"Native\Content\include\Content\ActorAssetsLive.hpp": (
         ("FindLiveFreeActorAssetRequest", "F00776"), ("QueueLiveActorAssetRequest", "F00777"),
         ("UpdateLiveActorAssetQueue", "F00778"), ("OffsetLiveModelTextureCoordinates", "F00784"),
-        ("CopyLiveModelGeometry", "F00786"), ("ReleaseLiveWeaponModel", "F00790"),
-        ("CopyLiveWeaponSequence", "F00797"), ("ReleaseLiveActorSequence", "F00800"),
+        ("ReleaseLiveWeaponModel", "F00790"), ("ReleaseLiveActorSequence", "F00800"),
         ("ReleaseLiveActorModel", "F00803"), ("ReleaseLiveSequenceEffectTexture", "F00804")),
     r"Native\Content\include\Content\CdDriveLive.hpp": (
         ("ReadLiveDiscFileBlocking", "F03476"), ("InitializeLiveDiscQueue", "F03480"),

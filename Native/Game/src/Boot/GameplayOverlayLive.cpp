@@ -127,13 +127,11 @@ class LiveGameplayOverlayHost final : public GameplayOverlayHost {
     VS::Field::zoneContext.reserved38 = 0;
     VS::Field::zoneContext.room_id = 0;
     VS::Field::zoneContext.zone_id = 0;
-    VS::Field::zoneContext.zud_disc_request = nullptr;
     VS::Field::LiveForgetFileReads();
     VS::Field::zoneContext.music_slot = 0;
     VS::Field::zoneContext.music_id = 0;
     VS::Field::zoneContext.music_fade_enabled =
         defaults.zone_music_fade_enabled ? 1 : 0;
-    VS::Field::zoneContext.loaded_zud = {};
     VS::Field::pendingDestinationDoor = VS::State::savedEntryDoor;
     VS::Field::screenTransitionEffect = defaults.transition_effect;
     VS::Field::screenTransitionStep = defaults.transition_step;

@@ -294,8 +294,6 @@ TEST_CASE(
   REQUIRE(fixture.TickGazette(false) == 0);
   const auto preview = score::LiveEnemyPreviewState();
   REQUIRE(preview.native_assets);
-  CHECK((preview.file == content::AssetAddress::kNone &&
-         preview.read == content::AssetAddress::kNone));
   REQUIRE(preview.model_buffer != content::AssetAddress::kNone);
   const ForeignOwner foreign;
   ResetAtBoundary(cold);

@@ -13,15 +13,12 @@
 #include "Actors/BattleActorState.hpp"
 #include "Content/ActorArchetype.hpp"
 #include "Content/ActorAssets.hpp"
-#include "Content/CdDrive.hpp"
 
 namespace VS::Actors {
 namespace {
 using Content::ActorAssetKind;
 using Content::ActorAssetRequest;
-using Content::AdvanceAddress;
 
-constexpr unsigned kByteBits = 8;
 constexpr int kSpawnFlagKindMask = 0x3;
 constexpr int kSpawnFlagDrawn = 1;
 constexpr int kSpawnFlagFollower = 2;
@@ -449,51 +446,6 @@ void Register(ActorSpawnHost& host, SpawnedActor actor, std::size_t slot,
   static_cast<void>(host.CreateAiState(slot, kFreshAiFlags));
 }
 
-// VS::Field::zoneContext's one-file ZUD cache (146C.c:6604-6627): the cached
-// file when it is `file`, else a read of `file` in its place.
-[[nodiscard]] std::optional<ZudBlock> LoadZud(ActorSpawnHost& host,
-                                              Content::DiscFileExtent file) {
-  if (const std::optional<std::int32_t> cached = host.CachedZud()) {
-    if (*cached == file.sector) {
-      return host.CachedZudBlock();
-    }
-    host.FreeZud();
-  }
-  if (host.ZudReadPending()) {
-    host.Diagnostic(kZudReadPendingDiagnostic);
-  }
-  if (!host.AllocateZud(file)) {
-    host.Refuse(SpawnRefusal::kZudAllocation);
-    return std::nullopt;
-  }
-  host.BeginZudRead(file);
-  ZudReadState state = host.PollZudRead();
-  while (state == ZudReadState::kPending) {
-    host.PumpLoading();
-    state = host.PollZudRead();
-  }
-  const bool loaded = state == ZudReadState::kLoaded;
-  host.FinishZudRead(file, loaded);
-  if (!loaded) {
-    host.Refuse(SpawnRefusal::kZudRead);
-    return std::nullopt;
-  }
-  return host.CachedZudBlock();
-}
-
-[[nodiscard]] std::int32_t ReadWord(std::span<const std::byte> bytes,
-                                    std::size_t offset) {
-  std::uint32_t word = 0;
-  for (std::size_t i = 0; i < sizeof word; ++i) {
-    word |= static_cast<std::uint32_t>(bytes[offset + i]) << (kByteBits * i);
-  }
-  return static_cast<std::int32_t>(word);
-}
-
-[[nodiscard]] Content::AssetAddress SectionAddress(const ZudBlock& block,
-                                                   ZudSection section) {
-  return AdvanceAddress(block.address, section.offset);
-}
 }  // namespace
 
 const char* SpawnRefusalText(SpawnRefusal refusal) {
@@ -508,14 +460,6 @@ const char* SpawnRefusalText(SpawnRefusal refusal) {
       return "actor allocation refused";
     case SpawnRefusal::kAssetQueue:
       return "actor asset request submission or completion failed";
-    case SpawnRefusal::kZudArchetype:
-      return "enemy archetype without an extracted ZUD file";
-    case SpawnRefusal::kZudAllocation:
-      return "ZUD allocation refused";
-    case SpawnRefusal::kZudRead:
-      return "ZUD read failed";
-    case SpawnRefusal::kZudSection:
-      return "ZUD section outside the file";
     case SpawnRefusal::kNoLeader:
       return "listed actor without Ashley's actor to follow";
     case SpawnRefusal::kSelfLeader:
@@ -553,37 +497,6 @@ RoomSpawn RoomSpawnOf(std::uint8_t index,
       .variant = static_cast<std::uint8_t>(enemy.variant),
       .combat_pose = static_cast<std::uint8_t>(enemy.combat_pose),
       .enemy_id = enemy.enemy_id};
-}
-
-std::optional<ZudLayout> ParseZudHeader(std::span<const std::byte> file) {
-  if (file.size() < kZudHeaderBytes) {
-    return std::nullopt;
-  }
-  // ZudHeader (146C.c:128): two id words, then offset and size pairs.
-  constexpr std::size_t kShape = 0x08;
-  constexpr std::size_t kWeapon = 0x10;
-  constexpr std::size_t kShield = 0x18;
-  constexpr std::size_t kCommonAnimation = 0x20;
-  constexpr std::size_t kBattleAnimation = 0x28;
-  constexpr std::size_t kSize = 4;
-  const auto section = [file](std::size_t at) {
-    return ZudSection{.offset = ReadWord(file, at),
-                      .size = ReadWord(file, at + kSize)};
-  };
-  return ZudLayout{.shape = section(kShape),
-                   .weapon = section(kWeapon),
-                   .shield = section(kShield),
-                   .common_animation = section(kCommonAnimation),
-                   .battle_animation = section(kBattleAnimation)};
-}
-
-bool ZudSectionFits(ZudSection section, std::size_t file_bytes) {
-  if (section.offset < 0 || section.size < 0) {
-    return false;
-  }
-  const auto offset = static_cast<std::size_t>(section.offset);
-  const auto size = static_cast<std::size_t>(section.size);
-  return offset <= file_bytes && size <= file_bytes - offset;
 }
 
 SpawnDisposition DispositionFor(std::size_t slot, int flags) {
@@ -925,7 +838,7 @@ SpawnedActor CreateActorWithEquipment(ActorSpawnHost& host, int actor_id,
 
 namespace {
 
-// The parts of a room enemy's ZUD file its spawn queues.
+// The parts of a room enemy's native archetype its spawn queues.
 struct RoomEnemyParts {
   bool second_body = false;
   bool bare = false;
@@ -935,58 +848,29 @@ struct RoomEnemyParts {
   bool common_animation = false;
 };
 
-bool LoadRoomEnemySource(ActorSpawnHost& host,
-                         const CharacterTemplate& character, ZudBlock& block,
-                         ZudLayout& layout) {
-  if (character.native_assets) {
-    const auto& native = *character.native_assets;
-    if (!native.archetype || !native.archetype->body ||
-        (character.model_id != kBareModel && !native.secondary_body &&
-         ((character.blade_model != 0 && !native.archetype->weapon) ||
-          (character.shield_model != 0 && !native.archetype->shield)))) {
-      host.Refuse(SpawnRefusal::kNativeAssets);
-      return false;
-    }
-    return true;
+// Native (#200): a room enemy loads only from its native archetype; the ZUD
+// file read and section parse are retired.
+[[nodiscard]] const NativeRoomEnemyAssets* RoomEnemySource(
+    ActorSpawnHost& host, const CharacterTemplate& character) {
+  const auto& native = character.native_assets;
+  if (!native || !native->archetype || !native->archetype->body ||
+      (character.model_id != kBareModel && !native->secondary_body &&
+       ((character.blade_model != 0 && !native->archetype->weapon) ||
+        (character.shield_model != 0 && !native->archetype->shield)))) {
+    host.Refuse(SpawnRefusal::kNativeAssets);
+    return nullptr;
   }
-  const auto zud = host.ZudFile(character.archetype);
-  if (!zud) {
-    host.Refuse(SpawnRefusal::kZudArchetype);
-    return false;
-  }
-  const auto loaded = LoadZud(host, *zud);
-  if (!loaded) return false;
-  const auto parsed = ParseZudHeader(loaded->bytes);
-  if (!parsed) {
-    host.Refuse(SpawnRefusal::kZudSection);
-    return false;
-  }
-  block = *loaded;
-  layout = *parsed;
-  return true;
-}
-
-[[nodiscard]] bool RoomEnemySectionsFit(const ZudLayout& layout,
-                                        const RoomEnemyParts& parts,
-                                        std::size_t file_bytes) {
-  return ZudSectionFits(layout.shape, file_bytes) &&
-         (!parts.weapon || ZudSectionFits(layout.weapon, file_bytes)) &&
-         (!parts.shield || ZudSectionFits(layout.shield, file_bytes)) &&
-         (!parts.battle_animation ||
-          ZudSectionFits(layout.battle_animation, file_bytes)) &&
-         (!parts.common_animation ||
-          ZudSectionFits(layout.common_animation, file_bytes));
+  return &*native;
 }
 
 // The second body, equipment and animation requests after the body's, each
 // carrying the previous request's fields as the original's stack record did.
 [[nodiscard]] bool QueueRoomEnemyParts(
     OwnedSpawnAssets& assets, ActorAssetRequest& request, std::size_t slot,
-    const ZudBlock& block, const ZudLayout& layout,
-    const CharacterTemplate& character, const RoomEnemyParts& parts,
-    std::uint8_t body_model, std::uint8_t category) {
+    const NativeRoomEnemyAssets& native, const CharacterTemplate& character,
+    const RoomEnemyParts& parts, std::uint8_t body_model,
+    std::uint8_t category) {
   const auto slot_byte = static_cast<std::uint8_t>(slot);
-  const auto& native = character.native_assets;
   request.native_model.reset();
   request.native_texture.reset();
   if (parts.second_body) {
@@ -995,10 +879,8 @@ bool LoadRoomEnemySource(ActorSpawnHost& host,
     request.sub_kind = slot_byte;
     request.texture_slot = kSecondBodyTextureSlot;
     request.variant = 0;
-    if (native) {
-      request.native_model = native->secondary_body;
-      request.native_texture = native->secondary_texture;
-    }
+    request.native_model = native.secondary_body;
+    request.native_texture = native.secondary_texture;
     if (!assets.Submit(ActorRecordPart::kSecondBody, request)) return false;
     request.native_model.reset();
     request.native_texture.reset();
@@ -1006,9 +888,8 @@ bool LoadRoomEnemySource(ActorSpawnHost& host,
     if (parts.weapon) {
       request.kind =
           static_cast<std::uint8_t>(ActorAssetKind::kWeaponModelParse);
-      request.data = native ? Content::AssetAddress::kNone
-                            : SectionAddress(block, layout.weapon);
-      request.native_weapon = native ? native->archetype->weapon : nullptr;
+      request.data = Content::AssetAddress::kNone;
+      request.native_weapon = native.archetype->weapon;
       request.model_id = character.blade_model;
       request.sub_kind = slot_byte;
       request.texture_slot = kWeaponTextureSlot;
@@ -1018,9 +899,8 @@ bool LoadRoomEnemySource(ActorSpawnHost& host,
     if (parts.shield) {
       request.kind =
           static_cast<std::uint8_t>(ActorAssetKind::kWeaponModelParse);
-      request.data = native ? Content::AssetAddress::kNone
-                            : SectionAddress(block, layout.shield);
-      request.native_weapon = native ? native->archetype->shield : nullptr;
+      request.data = Content::AssetAddress::kNone;
+      request.native_weapon = native.archetype->shield;
       request.model_id = character.shield_model;
       request.sub_kind = slot_byte;
       request.texture_slot = kShieldTextureSlot;
@@ -1031,20 +911,16 @@ bool LoadRoomEnemySource(ActorSpawnHost& host,
   request.native_weapon.reset();
   if (parts.battle_animation) {
     request.kind = static_cast<std::uint8_t>(ActorAssetKind::kSequenceParse);
-    request.data = native ? Content::AssetAddress::kNone
-                          : SectionAddress(block, layout.battle_animation);
-    request.native_sequence =
-        native ? native->archetype->battle_animation : nullptr;
+    request.data = Content::AssetAddress::kNone;
+    request.native_sequence = native.archetype->battle_animation;
     request.sub_kind = 0;
     request.model_id = category;
     if (!assets.SubmitSequence(request)) return false;
   }
   if (parts.common_animation) {
     request.kind = static_cast<std::uint8_t>(ActorAssetKind::kSequenceParse);
-    request.data = native ? Content::AssetAddress::kNone
-                          : SectionAddress(block, layout.common_animation);
-    request.native_sequence =
-        native ? native->archetype->common_animation : nullptr;
+    request.data = Content::AssetAddress::kNone;
+    request.native_sequence = native.archetype->common_animation;
     request.sub_kind = 0;
     request.model_id = 0;
     if (!assets.SubmitSequence(request)) return false;
@@ -1136,32 +1012,23 @@ SpawnedActor SpawnRoomEnemy(ActorSpawnHost& host, int actor_id,
   if (!LeaderLinkAllowed(host, slot, flags, false)) {
     return SpawnedActor::kNone;
   }
-  ZudBlock block{};
-  ZudLayout layout{};
-  if (!LoadRoomEnemySource(host, character, block, layout)) {
+  const NativeRoomEnemyAssets* const native = RoomEnemySource(host, character);
+  if (native == nullptr) {
     return SpawnedActor::kNone;
   }
-  const auto& native = character.native_assets;
   RoomEnemyParts parts;
-  parts.second_body = native ? native->secondary_body != nullptr
-                             : host.UsesSecondaryBodyModel(character.model_id);
+  parts.second_body = native->secondary_body != nullptr;
   parts.bare = character.model_id == kBareModel;
   parts.battle_animation =
       !parts.bare &&
       (slot < 2 || (flags & kSpawnFlagKindMask) == kSpawnFlagDrawn) &&
-      (native ? native->archetype->battle_animation != nullptr
-              : layout.battle_animation.size != 0);
+      native->archetype->battle_animation != nullptr;
   parts.common_animation =
-      !parts.bare && (native ? native->archetype->common_animation != nullptr
-                             : layout.common_animation.size != 0);
+      !parts.bare && native->archetype->common_animation != nullptr;
   parts.weapon =
       !parts.bare && !parts.second_body && character.blade_model != 0;
   parts.shield =
       !parts.bare && !parts.second_body && character.shield_model != 0;
-  if (!native && !RoomEnemySectionsFit(layout, parts, block.bytes.size())) {
-    host.Refuse(SpawnRefusal::kZudSection);
-    return SpawnedActor::kNone;
-  }
 
   const SpawnedActor actor = host.AllocateRoomEnemy(
       {.shape = parts.second_body ? ActorShape::kSecondaryBody
@@ -1186,9 +1053,8 @@ SpawnedActor SpawnRoomEnemy(ActorSpawnHost& host, int actor_id,
   // the original's stack record was.
   ActorAssetRequest request{};
   request.kind = static_cast<std::uint8_t>(ActorAssetKind::kActorModelParse);
-  request.data = native ? Content::AssetAddress::kNone
-                        : SectionAddress(block, layout.shape);
-  if (native && !parts.bare) {
+  request.data = Content::AssetAddress::kNone;
+  if (!parts.bare) {
     request.native_model = native->archetype->body;
     request.native_texture = native->body_texture;
   }
@@ -1200,8 +1066,8 @@ SpawnedActor SpawnRoomEnemy(ActorSpawnHost& host, int actor_id,
   OwnedSpawnAssets assets(host, actor, slot);
   if (!assets.Submit(ActorRecordPart::kBody, request) ||
       (!parts.bare &&
-       !QueueRoomEnemyParts(assets, request, slot, block, layout, character,
-                            parts, body_model, category))) {
+       !QueueRoomEnemyParts(assets, request, slot, *native, character, parts,
+                            body_model, category))) {
     host.Refuse(SpawnRefusal::kAssetQueue);
     if (!assets.CancelOrFinish()) return SpawnedActor::kNone;
     DiscardRoomEnemy(host, actor, slot, parts);

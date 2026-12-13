@@ -23,7 +23,6 @@
 #include "Actors/RoomActorCache.hpp"
 #include "Actors/RoomEnemyMemory.hpp"
 #include "Actors/RoomEnemyMemoryLive.hpp"
-#include "Actors/ShpModel.hpp"
 #include "Actors/SkeletonLiveState.hpp"
 #include "Actors/Spawning.hpp"
 #include "Battle/AbilityState.hpp"
@@ -33,6 +32,7 @@
 #include "Battle/Feedback.hpp"
 #include "Content/ActorAssets.hpp"
 #include "Content/ActorAssetsLive.hpp"
+#include "Content/SeqFile.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Legacy/Psx.hpp"
 #include "State/RoomCache.hpp"
@@ -571,15 +571,6 @@ TEST_CASE("Removing the selected actor invalidates its retained selection",
   CHECK(VS::Battle::characterState == nullptr);
 }
 
-template <typename T>
-T* AllocateRosterResource() {
-  auto* storage =
-      static_cast<T*>(VS::Core::Memory::AllocateLiveFromLowEnd(sizeof(T)));
-  REQUIRE(storage != nullptr);
-  if (storage == nullptr) throw std::logic_error("Resource allocation failed");
-  return std::construct_at(storage);
-}
-
 TEST_CASE("Actor removal preserves a foreign body in its model slot",
           "[actors-room-memory][actor-resource-identity]") {
   const bool previously_bound = GENERATE(false, true);
@@ -596,15 +587,18 @@ TEST_CASE("Actor removal preserves a foreign body in its model slot",
   REQUIRE(actors::InstallLiveActorInstance(2, &actor,
                                            actors::ActorShape::kEquipped) !=
           actors::SpawnedActor::kNone);
+  const auto bank = std::make_shared<const VS::Content::SeqBank>();
   if (previously_bound) {
-    owned.instance.model = AllocateRosterResource<actors::ShpModel>();
     actors::actorRecords[2] = &owned;
-    REQUIRE(VS::Content::BindLiveActorSequenceResources(2, {}));
+    REQUIRE(VS::Content::BindLiveActorSequenceResources(
+        2, {.native_common = bank}));
+    REQUIRE(bank.use_count() > 1);
   }
   actors::actorRecords[2] = &foreign;
   CHECK(actors::RemoveLiveActorAtSlot(2, 0) == 1);
   CHECK(actors::actorRecords[2] == &foreign);
   CHECK(foreign.sequence_model_id == 43);
+  CHECK(bank.use_count() == 1);
   CHECK(VS::Core::Memory::GameHeap().Empty());
 }
 
@@ -616,8 +610,6 @@ TEST_CASE("Actor removal clears owned partial equipment without a bound body",
   VS::Battle::Actor actor{};
   actors::ActorModelSlot equipment{};
   equipment.weapon.texture_slot = VS::Content::kNoAssetTextureSlot;
-  equipment.weapon.section_offsets =
-      AllocateRosterResource<actors::WeaponModelData>();
   actor.id = 2;
   actor.room_spawn_index = actors::kNoRoomSpawn;
   actor.equipment_models[0] = &equipment;

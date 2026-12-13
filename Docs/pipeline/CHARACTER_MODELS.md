@@ -29,9 +29,9 @@ Additions the reference does not have, required by P4 (lossless). The initial co
 - **Which SEQ/ESQ clips and ETM regions belong to which SHP** comes from the native loaders, event commands and imported ZUD associations, not file-name guessing. A matching prefix/stem is a candidate association, not proof.
 - **Scale:** positions are the SHP's integer units at scale 1 (there is no scale field), so the loader gets exact integer values back.
 
-**Runtime target:** typed `ModelDef` / `AnimationDef` consumers read glTF and native metadata directly. The current
-SHP-shaped reconstruction is EC-04-T-SHP/SEQ migration debt, not the target `ModelLoader` contract. D21's temporary
-renderer does not require limiting glTF authoring to SHP layouts. Section 7's offline comparison proves imported
+**Runtime target:** typed `ModelDef` / `AnimationDef` consumers read glTF and native metadata directly. Actor
+loads bind only the converted SHP, WEP and SEQ definitions (#203-#205); rebuilding those files is offline-only. D21's
+temporary renderer does not require limiting glTF authoring to SHP layouts. Section 7's offline comparison proves imported
 fields survive; it does not require the production loader to emit SHP or SEQ bytes.
 
 **Also emitted** (optional, `--posed`): `<SHP>_posed.obj/.mtl/_0.png`, like the reference folder. This is for quick previews only; the game never reads it.

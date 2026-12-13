@@ -39,7 +39,6 @@
 #include "Content/ActorArchetype.hpp"
 #include "Content/ActorAssets.hpp"
 #include "Content/ActorAssetsLive.hpp"
-#include "Content/CdDrive.hpp"
 #include "Content/RoomGameplay.hpp"
 #include "Content/ShpModelFiles.hpp"
 #include "Content/WepModelFiles.hpp"
@@ -59,7 +58,6 @@ using actors::ActorShape;
 using actors::EquipmentHand;
 using actors::SpawnedActor;
 using actors::SpawnRefusal;
-using actors::ZudReadState;
 using content::ActorAssetKind;
 using content::ActorAssetRequest;
 using content::AssetAddress;
@@ -68,8 +66,6 @@ using VS::test_support::Refused;
 
 constexpr std::uintptr_t kFirstHandle = 0x1000;
 constexpr std::uintptr_t kHandleStride = 0x100;
-constexpr std::uintptr_t kZudBase = 0x80000;
-constexpr std::int32_t kZudSector = 102;
 
 SpawnedActor Handle(std::uintptr_t value) {
   // A handle names any allocation, not only kNone.
@@ -516,15 +512,7 @@ struct FakeSpawnHost final : actors::ActorSpawnHost {
   actors::WeaponRange weapon_range{
       .range = 3, .range_y = 4, .range_z = 5, .attack_shape_angle = 0x21};
   std::optional<actors::EquippedModels> equipped;
-  std::string zud_archetype = "archetype.zud";
-  bool secondary_body = false;
   std::optional<actors::RememberedSpawn> remembered;
-  std::optional<std::int32_t> cached_zud;
-  std::vector<std::byte> zud;
-  bool refuse_zud = false;
-  bool read_pending = false;
-  std::vector<ZudReadState> reads{ZudReadState::kLoaded};
-  mutable std::size_t polls = 0;
   bool busy = false;
   actors::AshleySnapshot snapshot;
   SpawnedActor character = SpawnedActor::kNone;
@@ -796,49 +784,9 @@ struct FakeSpawnHost final : actors::ActorSpawnHost {
     Log(std::format("Release {}", slot));
   }
 
-  bool UsesSecondaryBodyModel(std::uint8_t /*model_id*/) const override {
-    return secondary_body;
-  }
   std::optional<actors::RememberedSpawn> Remembered(
       std::uint8_t /*spawn_index*/) const override {
     return remembered;
-  }
-  std::optional<std::int32_t> CachedZud() const override { return cached_zud; }
-  actors::ZudBlock CachedZudBlock() const override {
-    return {.address = At(kZudBase), .bytes = zud};
-  }
-  void FreeZud() override {
-    cached_zud.reset();
-    Log("FreeZud");
-  }
-  std::optional<content::DiscFileExtent> ZudFile(
-      std::string_view archetype) const override {
-    if (archetype != zud_archetype) {
-      return std::nullopt;
-    }
-    return content::DiscFileExtent{.sector = kZudSector,
-                                   .bytes = static_cast<int>(zud.size())};
-  }
-  bool ZudReadPending() const override { return read_pending; }
-  bool AllocateZud(content::DiscFileExtent file) override {
-    Log(std::format("AllocateZud {}", file.bytes));
-    return !refuse_zud;
-  }
-  void BeginZudRead(content::DiscFileExtent file) override {
-    Log(std::format("BeginZudRead {}", file.sector));
-  }
-  ZudReadState PollZudRead() const override {
-    const ZudReadState state = reads.at(std::min(polls, reads.size() - 1));
-    ++polls;
-    return state;
-  }
-  void FinishZudRead(content::DiscFileExtent file, bool loaded) override {
-    Log(std::format("FinishZudRead {} {}", file.sector, loaded));
-    if (loaded) {
-      cached_zud = file.sector;
-    } else {
-      cached_zud.reset();
-    }
   }
 
   actors::AshleySnapshot ReadAshleySnapshot() const override {
@@ -903,33 +851,6 @@ void CompleteOwnedScriptedActorLoad(FakeSpawnHost& host,
                                      host.AssetCompletion(ticket).outcome);
 }
 
-void PutWord(std::vector<std::byte>& file, std::size_t at, std::int32_t word) {
-  const auto bits = static_cast<std::uint32_t>(word);
-  for (std::size_t i = 0; i < sizeof bits; ++i) {
-    file.at(at + i) = static_cast<std::byte>((bits >> (8 * i)) & 0xFF);
-  }
-}
-
-// A ZUD file of `bytes` bytes with the shape, weapon, shield, common and
-// battle animation sections.
-std::vector<std::byte> MakeZud(std::size_t bytes,
-                               const std::array<actors::ZudSection, 5>& parts) {
-  std::vector<std::byte> file(bytes);
-  std::size_t at = 8;
-  for (const actors::ZudSection& part : parts) {
-    PutWord(file, at, part.offset);
-    PutWord(file, at + 4, part.size);
-    at += 8;
-  }
-  return file;
-}
-
-std::vector<std::byte> WellFormedZud() {
-  return MakeZud(
-      0x80,
-      {{{0x30, 0x10}, {0x40, 0x10}, {0x50, 0x10}, {0x60, 0x10}, {0x70, 0x10}}});
-}
-
 actors::CharacterTemplate EnemyTemplate() {
   actors::CharacterTemplate character;
   character.sub_type = 0x0102;
@@ -949,6 +870,14 @@ actors::CharacterTemplate EnemyTemplate() {
   character.shield_material = 1;
   character.archetype = "archetype.zud";
   character.ai_settings = 0x1234;
+  auto archetype = std::make_shared<content::ActorArchetypeDefinition>();
+  archetype->body = std::make_shared<content::ShpModelDocument>();
+  archetype->weapon = std::make_shared<content::WepModelDocument>();
+  archetype->shield = std::make_shared<content::WepModelDocument>();
+  archetype->common_animation = std::make_shared<content::SeqFile>();
+  archetype->battle_animation = std::make_shared<content::SeqFile>();
+  character.native_assets =
+      actors::NativeRoomEnemyAssets{.archetype = std::move(archetype)};
   return character;
 }
 
@@ -976,11 +905,9 @@ actors::RoomSpawn EnemySpawn() {
   return spawn;
 }
 
-// The template's ZUD file is cached and Ashley's actor is in slot 0.
+// Ashley's actor is in slot 0.
 void PrepareRoom(FakeSpawnHost& host) {
   host.table.at(actors::kAshleySlot) = Handle(0x10);
-  host.cached_zud = kZudSector;
-  host.zud = WellFormedZud();
 }
 
 // The table is as before the call and nothing was queued or installed.
@@ -1121,37 +1048,6 @@ TEST_CASE("A room spawn keeps the low bytes of its placement's fields",
   CHECK(narrowed.variant == 0xAB);
   CHECK(narrowed.combat_pose == 0xCD);
   CHECK(narrowed.enemy_id == "enemy.native_training");
-}
-
-TEST_CASE("ZUD headers decode within their bytes",
-          "[actors][actors-spawning]") {
-  const std::vector<std::byte> short_file(actors::kZudHeaderBytes - 1);
-  CHECK_FALSE(actors::ParseZudHeader(short_file));
-  const std::vector<std::byte> file = WellFormedZud();
-  const std::optional<actors::ZudLayout> parsed = actors::ParseZudHeader(file);
-  CHECK(Required(parsed) ==
-        actors::ZudLayout{.shape = {0x30, 0x10},
-                          .weapon = {0x40, 0x10},
-                          .shield = {0x50, 0x10},
-                          .common_animation = {0x60, 0x10},
-                          .battle_animation = {0x70, 0x10}});
-
-  struct FitCase {
-    actors::ZudSection section;
-    bool fits;
-  };
-  const std::array<FitCase, 6> fits{{
-      {.section = {0, 0x30}, .fits = true},
-      {.section = {0x30, 0}, .fits = true},
-      {.section = {0x10, 0x21}, .fits = false},
-      {.section = {0x31, 0}, .fits = false},
-      {.section = {-1, 0}, .fits = false},
-      {.section = {0, -1}, .fits = false},
-  }};
-  for (const FitCase& entry : fits) {
-    CAPTURE(entry.section.offset, entry.section.size);
-    CHECK(actors::ZudSectionFits(entry.section, 0x30) == entry.fits);
-  }
 }
 
 TEST_CASE("Ashley spawns with her last equipped weapon and shield",
@@ -1550,13 +1446,18 @@ TEST_CASE(
 }
 
 namespace {
-// The five ZUD part requests EnemySpawn and EnemyTemplate queue into slot 3.
+// The five native part requests EnemySpawn and `character` queue into slot 3.
 // Each request carries the fields of the one before it.
-std::vector<ActorAssetRequest> ExpectedRoomEnemyRequests() {
+std::vector<ActorAssetRequest> ExpectedRoomEnemyRequests(
+    const actors::CharacterTemplate& character) {
+  if (!character.native_assets || !character.native_assets->archetype) {
+    throw std::logic_error("room enemy template without native assets");
+  }
+  const auto& archetype = *character.native_assets->archetype;
   ActorAssetRequest body{};
   body.kind = Kind(ActorAssetKind::kActorModelParse);
   body.target_slot = 3;
-  body.data = At(kZudBase + 0x30);
+  body.native_model = archetype.body;
   body.model_id = 0x30;
   body.placement = actors::PackPlacement(
       {.tile_x = 5, .surface = 1, .tile_z = 6, .facing = 0x80});
@@ -1566,72 +1467,38 @@ std::vector<ActorAssetRequest> ExpectedRoomEnemyRequests() {
   ActorAssetRequest weapon = body;
   weapon.kind = Kind(ActorAssetKind::kWeaponModelParse);
   weapon.target_slot = 6;
-  weapon.data = At(kZudBase + 0x40);
+  weapon.native_model.reset();
+  weapon.native_weapon = archetype.weapon;
   weapon.model_id = 5;
   weapon.sub_kind = 3;
   weapon.texture_slot = actors::kWeaponTextureSlot;
   weapon.material = 2;
   ActorAssetRequest shield = weapon;
   shield.target_slot = 7;
-  shield.data = At(kZudBase + 0x50);
+  shield.native_weapon = archetype.shield;
   shield.model_id = 6;
   shield.texture_slot = actors::kShieldTextureSlot;
   shield.material = 1;
   ActorAssetRequest battle = shield;
   battle.kind = Kind(ActorAssetKind::kSequenceParse);
   battle.target_slot = 3;
-  battle.data = At(kZudBase + 0x70);
+  battle.native_weapon.reset();
+  battle.native_sequence = archetype.battle_animation;
   battle.sub_kind = 0;
   battle.model_id = 4;
   ActorAssetRequest common = battle;
-  common.data = At(kZudBase + 0x60);
+  common.native_sequence = archetype.common_animation;
   common.model_id = 0;
   return {body, weapon, shield, battle, common};
 }
 
-actors::CharacterTemplate NativeEnemyTemplate() {
-  auto character = EnemyTemplate();
-  auto archetype = std::make_shared<content::ActorArchetypeDefinition>();
-  archetype->body = std::make_shared<content::ShpModelDocument>();
-  archetype->weapon = std::make_shared<content::WepModelDocument>();
-  archetype->shield = std::make_shared<content::WepModelDocument>();
-  archetype->common_animation = std::make_shared<content::SeqFile>();
-  archetype->battle_animation = std::make_shared<content::SeqFile>();
-  character.native_assets =
-      actors::NativeRoomEnemyAssets{.archetype = std::move(archetype)};
-  return character;
-}
 }  // namespace
-
-TEST_CASE("Native room enemies queue owned parts without rebuilding a ZUD",
-          "[actors-spawning][native-room-assets]") {
-  FakeSpawnHost host;
-  PrepareRoom(host);
-  host.zud.clear();
-  host.zud_archetype.clear();
-  host.secondary_body = true;
-  const auto character = NativeEnemyTemplate();
-  if (!character.native_assets) FAIL("missing fixture assets");
-  const auto& archetype = character.native_assets->archetype;
-  auto expected = ExpectedRoomEnemyRequests();
-  for (auto& request : expected) request.data = content::AssetAddress::kNone;
-  expected[0].native_model = archetype->body;
-  expected[1].native_weapon = archetype->weapon;
-  expected[2].native_weapon = archetype->shield;
-  expected[3].native_sequence = archetype->battle_animation;
-  expected[4].native_sequence = archetype->common_animation;
-  REQUIRE(actors::SpawnRoomEnemy(host, 3, EnemySpawn(), character, 1) !=
-          SpawnedActor::kNone);
-  CHECK(host.refusals.empty());
-  CHECK(host.requests == expected);
-  CHECK(host.log.front() == "Allocate 1");
-}
 
 TEST_CASE("Native room secondary bodies use the declared model and texture",
           "[actors-spawning][native-room-assets]") {
   FakeSpawnHost host;
   PrepareRoom(host);
-  auto character = NativeEnemyTemplate();
+  auto character = EnemyTemplate();
   if (!character.native_assets) FAIL("missing fixture assets");
   auto& assets = *character.native_assets;
   assets.secondary_body = std::make_shared<content::ShpModelDocument>();
@@ -1648,11 +1515,11 @@ TEST_CASE("Native room secondary bodies use the declared model and texture",
   CHECK(host.requests[2].native_sequence == assets.archetype->battle_animation);
 }
 
-TEST_CASE("Incomplete native room assets refuse instead of reading a ZUD",
+TEST_CASE("Incomplete native room assets refuse the spawn",
           "[actors-spawning][native-room-assets]") {
   FakeSpawnHost host;
   PrepareRoom(host);
-  auto character = NativeEnemyTemplate();
+  auto character = EnemyTemplate();
   if (!character.native_assets) FAIL("missing fixture assets");
   auto archetype = std::make_shared<content::ActorArchetypeDefinition>(
       *character.native_assets->archetype);
@@ -1661,6 +1528,7 @@ TEST_CASE("Incomplete native room assets refuse instead of reading a ZUD",
   SECTION("missing shield") { archetype->shield.reset(); }
   SECTION("missing archetype") { archetype.reset(); }
   character.native_assets->archetype = std::move(archetype);
+  SECTION("missing native assets") { character.native_assets.reset(); }
   CHECK(actors::SpawnRoomEnemy(host, 3, EnemySpawn(), character, 1) ==
         SpawnedActor::kNone);
   CHECK(host.refusals == std::vector{SpawnRefusal::kNativeAssets});
@@ -1668,7 +1536,7 @@ TEST_CASE("Incomplete native room assets refuse instead of reading a ZUD",
   CHECK(host.log.empty());
 }
 
-TEST_CASE("A room enemy queues its ZUD parts in the original's order",
+TEST_CASE("A room enemy queues its native parts in the original's order",
           "[actors][actors-spawning]") {
   FakeSpawnHost host;
   PrepareRoom(host);
@@ -1680,7 +1548,8 @@ TEST_CASE("A room enemy queues its ZUD parts in the original's order",
   REQUIRE(actor == Handle(kFirstHandle));
   CHECK(host.allocated_room_enemy_id == "enemy.training");
   CHECK(host.refusals.empty());
-  const std::vector<ActorAssetRequest> expected = ExpectedRoomEnemyRequests();
+  const std::vector<ActorAssetRequest> expected =
+      ExpectedRoomEnemyRequests(character);
   REQUIRE(host.requests.size() == expected.size());
   for (std::size_t i = 0; i < expected.size(); ++i) {
     CAPTURE(i);
@@ -1831,12 +1700,16 @@ TEST_CASE("A room enemy with a second body loads it in the weapon slot",
           "[actors][actors-spawning]") {
   FakeSpawnHost host;
   PrepareRoom(host);
-  host.secondary_body = true;
-  REQUIRE(actors::SpawnRoomEnemy(host, 3, EnemySpawn(), EnemyTemplate(), 1) !=
+  auto character = EnemyTemplate();
+  if (!character.native_assets) FAIL("missing fixture assets");
+  character.native_assets->secondary_body =
+      std::make_shared<content::ShpModelDocument>();
+  REQUIRE(actors::SpawnRoomEnemy(host, 3, EnemySpawn(), character, 1) !=
           SpawnedActor::kNone);
   CHECK(host.log.at(0) == "Allocate 2");
   REQUIRE(host.requests.size() == 4);
   ActorAssetRequest second = host.requests.at(0);
+  second.native_model = character.native_assets->secondary_body;
   second.kind = Kind(ActorAssetKind::kActorModelLoad);
   second.target_slot = 7;
   second.model_id = 0x31;
@@ -1846,86 +1719,16 @@ TEST_CASE("A room enemy with a second body loads it in the weapon slot",
   CHECK(host.requests.at(1) == second);
 }
 
-TEST_CASE("A room enemy reads its ZUD file in place of the cached one",
+TEST_CASE("A room enemy is refused when its actor cannot be allocated",
           "[actors][actors-spawning]") {
-  FakeSpawnHost host;
-  PrepareRoom(host);
-  host.cached_zud = kZudSector - 1;
-  host.read_pending = true;
-  host.reads = {ZudReadState::kPending, ZudReadState::kPending,
-                ZudReadState::kLoaded};
-  REQUIRE(actors::SpawnRoomEnemy(host, 3, EnemySpawn(), EnemyTemplate(), 1) !=
-          SpawnedActor::kNone);
-  const std::vector<std::string> head(host.log.begin(), host.log.begin() + 8);
-  CHECK(head == std::vector<std::string>{
-                    "FreeZud", "Diagnostic 0xa7", "AllocateZud 128",
-                    "BeginZudRead 102", "Pump", "Pump",
-                    "FinishZudRead 102 true", "Allocate 1"});
-  CHECK(host.cached_zud == kZudSector);
-}
-
-namespace {
-// The room enemy in slot 3 is refused for `refusal` and nothing spawned.
-void CheckZudRefused(FakeSpawnHost& host,
-                     const actors::CharacterTemplate& character,
-                     SpawnRefusal refusal) {
-  const auto table = host.table;
-  CHECK(actors::SpawnRoomEnemy(host, 3, EnemySpawn(), character, 1) ==
-        SpawnedActor::kNone);
-  CHECK(host.refusals == std::vector{refusal});
-  CheckNothingSpawned(host, table);
-}
-}  // namespace
-
-TEST_CASE("A room enemy is refused when its ZUD file cannot be used",
-          "[actors][actors-spawning]") {
-  actors::CharacterTemplate character = EnemyTemplate();
-
-  FakeSpawnHost index;
-  PrepareRoom(index);
-  index.zud_archetype = "archetype.other";
-  CheckZudRefused(index, character, SpawnRefusal::kZudArchetype);
-  CHECK(index.log.empty());
-
-  FakeSpawnHost allocation;
-  PrepareRoom(allocation);
-  allocation.cached_zud.reset();
-  allocation.refuse_zud = true;
-  CheckZudRefused(allocation, character, SpawnRefusal::kZudAllocation);
-
-  // #302: the original waited for a failed read forever.
-  FakeSpawnHost read;
-  PrepareRoom(read);
-  read.cached_zud.reset();
-  read.reads = {ZudReadState::kPending, ZudReadState::kFailed};
-  CheckZudRefused(read, character, SpawnRefusal::kZudRead);
-  CHECK(read.log.back() == "FinishZudRead 102 false");
-  CHECK_FALSE(read.cached_zud);
-
-  FakeSpawnHost header;
-  PrepareRoom(header);
-  header.zud.resize(actors::kZudHeaderBytes - 1);
-  CheckZudRefused(header, character, SpawnRefusal::kZudSection);
-
-  FakeSpawnHost section;
-  PrepareRoom(section);
-  section.zud = MakeZud(
-      0x80,
-      {{{0x30, 0x10}, {0x40, 0x10}, {0x50, 0x31}, {0x60, 0x10}, {0x70, 0x10}}});
-  CheckZudRefused(section, character, SpawnRefusal::kZudSection);
-
-  // An unused section is not checked.
-  FakeSpawnHost unused;
-  PrepareRoom(unused);
-  unused.zud = section.zud;
-  character.shield_model = 0;
-  CHECK(actors::SpawnRoomEnemy(unused, 3, EnemySpawn(), character, 1) !=
-        SpawnedActor::kNone);
-
   FakeSpawnHost actor;
   PrepareRoom(actor);
   actor.refuse_allocation = true;
-  CheckZudRefused(actor, EnemyTemplate(), SpawnRefusal::kAllocation);
+  const auto table = actor.table;
+  CHECK(actors::SpawnRoomEnemy(actor, 3, EnemySpawn(), EnemyTemplate(), 1) ==
+        SpawnedActor::kNone);
+  CHECK(actor.refusals == std::vector{SpawnRefusal::kAllocation});
+  CheckNothingSpawned(actor, table);
 }
 
 TEST_CASE("A room enemy is refused without a leader to follow",

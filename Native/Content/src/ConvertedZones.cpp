@@ -492,15 +492,4 @@ std::expected<SharedLiveZone, std::string> ReadLiveConvertedZone(
   return LoadLiveZone(*store, static_cast<std::uint32_t>(file.sector));
 }
 
-std::expected<DiscFileExtent, std::string> ArchetypeFileExtent(
-    const DataStore& store, std::string_view archetype_id) {
-  auto path = DiscPathOfFileId(kArchetypeIdKind, archetype_id, ".ZUD");
-  if (!path) return std::unexpected(path.error());
-  auto entry = StoreZoneResolver(store).file(*path);
-  if (!entry) {
-    return std::unexpected(std::format("{}: {}", archetype_id, entry.error()));
-  }
-  return DiscFileExtent{.sector = entry->sector, .bytes = entry->bytes};
-}
-
 }  // namespace VS::Content

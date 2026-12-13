@@ -7,9 +7,11 @@
 #include <cstring>
 #include <fstream>
 #include <iterator>
+#include <memory>
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <vector>
 
@@ -31,7 +33,11 @@
 #include "Battle/Hud.hpp"
 #include "Content/ActorAssets.hpp"
 #include "Content/ActorAssetsLive.hpp"
+#include "Content/ConvertedImages.hpp"
+#include "Content/ConvertedModels.hpp"
+#include "Content/DataStore.hpp"
 #include "Content/OverlayWorkspaceLive.hpp"
+#include "Content/ShpModelFiles.hpp"
 #include "Core/Math/Projection.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Field/Gimmicks.hpp"
@@ -153,14 +159,6 @@ struct AssetStateRestore {
   ValueRestore<unsigned char> parse_phase{VS::Content::modelParseResetFlag};
   ValueRestore<bool> parse_bound{VS::Content::modelParseBoundRecord};
   ValueRestore<std::uint8_t> effect_phase{VS::Content::legacyEtmLoadPhase};
-  ValueRestore<std::uint8_t*> model_cursor{VS::Content::legacyShpParseCursor};
-  ValueRestore<std::uint8_t*> sequence_cursor{
-      VS::Content::legacySequenceParseData};
-  ValueRestore<std::uint8_t> palette_words{
-      VS::Content::legacyShpCopiedWordCount};
-  ValueRestore<int> header_word{VS::Content::legacyShpHeaderWord};
-  ValueRestore<int> texture_width{VS::Content::legacyShpTextureWidth};
-  ValueRestore<int> texture_height{VS::Content::legacyShpTextureHeight};
   ValueRestore<int> peak{VS::Content::assetQueuePeakUsage};
   ValueRestore<int> load_phase{VS::Content::lastLoadPhaseSnapshot};
   ValueRestore<int> ticks{VS::Content::assetQueueFrameTicks};
@@ -175,9 +173,6 @@ struct AssetStateRestore {
       texture_origins{VS::Actors::textureSlotOrigins.data()};
   ArrayRestore<std::uint8_t, VS::Actors::kTextureSlotRowOffsetBytes>
       texture_rows{VS::Actors::textureSlotRowOffsets.data()};
-  ArrayRestore<VS::Actors::WeaponModelData*,
-               std::size(VS::Content::legacyWeaponModelBuffers)>
-      weapon_buffers{VS::Content::legacyWeaponModelBuffers.data()};
   ArrayRestore<VS::Field::GimmickInstance*,
                std::size(VS::Field::gimmickInstances)>
       gimmicks{VS::Field::gimmickInstances.data()};
@@ -278,7 +273,6 @@ struct Fixture {
       saved_models{VS::Actors::actorRecords.data()};
   ArrayRestore<VS::Actors::WeaponModel*, std::size(VS::Actors::weaponModels)>
       saved_weapons{VS::Actors::weaponModels};
-  ValueRestore<void*> saved_primary_sequence{VS::Actors::primarySequenceBuffer};
   ValueRestore<VS::Core::Math::VECTOR> saved_scale{VS::Actors::roomActorScale};
   ValueRestore<VS::Actors::SkeletonPose> saved_pose{VS::Actors::skeletonPose};
   ValueRestore<VS::Core::Math::MATRIX> saved_root_matrix{
@@ -303,6 +297,7 @@ struct Fixture {
       fw::SessionEquipmentDetails()};
   ArrayRestore<std::uint8_t, std::size(VS::Menu::Framework::animationIndices)>
       saved_animation{VS::Menu::Framework::animationIndices};
+  VS::Content::DataStore::ScopedOverride store;
   std::vector<std::byte> arena = std::vector<std::byte>(kArenaBytes);
   memory::ScopedLiveGameHeap heap{arena};
   PreviewOwner preview_owner{arena};
@@ -364,20 +359,55 @@ struct Fixture {
     }
     throw std::runtime_error("production actor asset queue did not drain");
   }
-  static void ParseAsset(const char* path,
-                         VS::Content::ActorAssetRequest request) {
-    const auto bytes = ReadOriginal(path);
-    void* file = memory::AllocateLiveFromHighEnd(bytes.size());
-    if (file == nullptr || bytes.empty()) {
-      throw std::runtime_error("actor asset input allocation failed");
+  static VS::Content::ConvertedSource NativeSource(std::string_view path) {
+    namespace content = VS::Content;
+    const auto* store = content::DataStore::Get();
+    const auto* entry = store == nullptr ? nullptr : store->Find(path);
+    if (entry == nullptr) {
+      throw std::runtime_error("missing original asset: " + std::string(path));
     }
-    std::memcpy(file, bytes.data(), bytes.size());
-    request.data = Address(file);
-    if (VS::Content::QueueLiveActorAsset(request) < 0) {
+    const bool model = path.ends_with(content::kShpExtension);
+    auto source = content::FindConvertedSource(
+        *store,
+        {.lba = entry->lba,
+         .rounded_size = static_cast<std::uint64_t>(entry->SectorCount()) *
+                         content::DataStore::kDataSectorBytes,
+         .extension = model ? content::kShpExtension : content::kSeqExtension,
+         .converter = model ? content::kShpModelConverterName
+                            : content::kSeqAnimationConverterName});
+    if (!source) throw std::runtime_error(source.error());
+    return *source;
+  }
+  static std::shared_ptr<const VS::Content::SeqFile> NativeSequence(
+      std::string_view path) {
+    const auto source = NativeSource(path);
+    const auto bank = VS::Content::LoadCharacterAnimationDefinition(
+        *VS::Content::DataStore::Get(), source.conversion->id);
+    if (!bank) throw std::runtime_error(bank.error());
+    return {*bank, &(*bank)->animation.file};
+  }
+  // Resolves an original disc path to its converted native definition and
+  // queues the request with it.
+  static void LoadAsset(std::string_view path,
+                        VS::Content::ActorAssetRequest request) {
+    namespace content = VS::Content;
+    if (path.ends_with(content::kShpExtension)) {
+      const auto* store = content::DataStore::Get();
+      const auto definition = content::LoadCharacterModelDefinition(
+          *store, NativeSource(path).conversion->id);
+      if (!definition) throw std::runtime_error(definition.error());
+      const auto texture =
+          content::LoadCharacterTextureDefinition(*store, **definition);
+      if (!texture) throw std::runtime_error(texture.error());
+      request.native_model = *definition;
+      request.native_texture = *texture;
+    } else {
+      request.native_sequence = NativeSequence(path);
+    }
+    if (content::QueueLiveActorAsset(request) < 0) {
       throw std::runtime_error("production actor asset queue is full");
     }
     DrainAssets();
-    memory::FreeLiveFromHighEnd(file);
   }
   static void LoadTextureOrigins() {
     const auto image = ReadOriginal(R"(Native\data\disc\BATTLE\BATTLE.PRG)");
@@ -404,6 +434,8 @@ struct Fixture {
         VS::Content::modelParseBoundRecord) {
       throw std::runtime_error("terminal fixture requires an idle asset queue");
     }
+    const auto opened = VS::Content::DataStore::OpenShared(R"(Native\data)");
+    if (!opened) throw std::runtime_error(opened.error());
     LoadTextureOrigins();
     VS::Actors::InitializeLiveActorModelResources();
     preview_owner.source = static_cast<VS::Actors::ActorRecord*>(
@@ -412,33 +444,27 @@ struct Fixture {
       throw std::runtime_error("source actor owner allocation failed");
     }
     *preview_owner.source = {};
-    if (VS::Actors::primarySequenceBuffer == nullptr) {
-      throw std::runtime_error("source sequence owner allocation failed");
-    }
-    ParseAsset(R"(Native\data\disc\OBJ\01.SHP)",
-               {.kind = static_cast<std::uint8_t>(
-                    content::ActorAssetKind::kActorModelParse),
-                .target_slot = 0,
-                .model_id = kSourceModel,
-                .destination = Address(preview_owner.source),
-                .sub_kind = 0xFF});
-    ParseAsset(R"(Native\data\disc\OBJ\01_COM.SEQ)",
-               {.kind = static_cast<std::uint8_t>(
-                    content::ActorAssetKind::kSequenceParse),
-                .target_slot = 0});
-    ParseAsset(R"(Native\data\disc\OBJ\01_BT2.SEQ)",
-               {.kind = static_cast<std::uint8_t>(
-                    content::ActorAssetKind::kSequenceParse),
-                .target_slot = 0,
-                .model_id = kSourceBattleSequence});
+    LoadAsset("OBJ/01.SHP", {.kind = static_cast<std::uint8_t>(
+                                 content::ActorAssetKind::kActorModelParse),
+                             .target_slot = 0,
+                             .model_id = kSourceModel,
+                             .destination = Address(preview_owner.source),
+                             .sub_kind = 0xFF});
+    LoadAsset("OBJ/01_COM.SEQ", {.kind = static_cast<std::uint8_t>(
+                                     content::ActorAssetKind::kSequenceParse),
+                                 .target_slot = 0});
+    LoadAsset("OBJ/01_BT2.SEQ", {.kind = static_cast<std::uint8_t>(
+                                     content::ActorAssetKind::kSequenceParse),
+                                 .target_slot = 0,
+                                 .model_id = kSourceBattleSequence});
     const auto refused = content::LiveActorAssetRefusals();
     fw::LoadLiveActorPreview(0);
     const auto* preview = VS::Actors::actorRecords[1];
     if (content::LiveActorAssetRefusals() != refused || preview == nullptr ||
         preview->instance.bone_count == 0 ||
         !VS::Render::ValidateLiveActorModel(*preview) ||
-        VS::Actors::SequenceBankBytes(preview->common_sequence).empty() ||
-        VS::Actors::SequenceBankBytes(preview->battle_sequence).empty()) {
+        !content::LiveActorSequenceResources(1).native_common ||
+        !content::LiveActorSequenceResources(1).native_battle) {
       throw std::runtime_error(
           "production actor preview did not acquire its owners");
     }

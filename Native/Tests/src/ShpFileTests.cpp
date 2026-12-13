@@ -3408,43 +3408,6 @@ void CheckRefusedArchetypeLoads(const ModelRoot& root) {
           .contains("no extracted .ZUD file matches LBA 1"));
 }
 
-bool AllZero(std::span<const std::byte> bytes) {
-  return std::ranges::all_of(
-      bytes, [](std::byte byte) { return byte == std::byte{}; });
-}
-
-// The room spawn's ZUD read loads a bundle that fits its sector-rounded read,
-// and refuses one rebuilt larger, leaving zeros.
-void CheckLiveArchetypeReads(const ModelRoot& root) {
-  const content::ConvertedModelRead read = root.Read(kZudRead);
-  const auto expected = LoadArchetype(root.Root(), read);
-  INFO(ErrorOf(expected));
-  REQUIRE(expected.has_value());
-  const content::DiscFileExtent file{
-      .sector = static_cast<std::int32_t>(read.lba),
-      .bytes = static_cast<std::int32_t>(read.rounded_size)};
-  content::DataStore::ScopedOverride restore;
-  REQUIRE(content::DataStore::Open(root.Root()).has_value());
-  Bytes loaded(read.rounded_size, std::byte{0xFF});
-  REQUIRE(expected->size() <= loaded.size());
-  CHECK(content::ReadLiveConvertedArchetype(file, loaded) ==
-        std::optional<bool>{true});
-  CHECK(Bytes(loaded.begin(), loaded.begin() + std::ssize(*expected)) ==
-        *expected);
-  CHECK(AllZero(std::span(loaded).subspan(expected->size())));
-  const Bytes original = ReadModel(ArchetypePath(root));
-  EditArchetype(root, [&read](content::JsonDocument& json) {
-    content::JsonDocument unread = content::JsonDocument::object();
-    unread["unread"] = std::string(2 * read.rounded_size, 'a');
-    json.at("common_animation").at("bank").at("motion").push_back(unread);
-  });
-  std::ranges::fill(loaded, std::byte{0xFF});
-  CHECK(content::ReadLiveConvertedArchetype(file, loaded) ==
-        std::optional<bool>{false});
-  CHECK(AllZero(loaded));
-  WriteFile(ArchetypePath(root), original);
-}
-
 TEST_CASE("ZUD bundles convert to archetypes that load as their bytes",
           "[content-models][zud]") {
   const Bytes zud = EncodedZud(SampleZud());
@@ -3467,7 +3430,6 @@ TEST_CASE("ZUD bundles convert to archetypes that load as their bytes",
   CheckEditedOwnBodyLoads(root, borrowing);
   CheckEditedArchetypeLoads(root);
   CheckRefusedArchetypeLoads(root);
-  CheckLiveArchetypeReads(root);
 }
 
 void CheckTypedArchetypeBanks(

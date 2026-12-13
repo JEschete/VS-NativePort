@@ -139,9 +139,4 @@ using SharedLiveZone = std::shared_ptr<const LiveZone>;
 [[nodiscard]] std::expected<SharedLiveZone, std::string> ReadLiveConvertedZone(
     DiscFileExtent file);
 
-// The first sector and whole-sector size of archetype `archetype_id`'s
-// extracted ZUD file, the file a spawn of it loads.
-[[nodiscard]] std::expected<DiscFileExtent, std::string> ArchetypeFileExtent(
-    const DataStore& store, std::string_view archetype_id);
-
 }  // namespace VS::Content

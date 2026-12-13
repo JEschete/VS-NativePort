@@ -90,8 +90,6 @@ extern ByteTable<kDrawnWeaponSoundIdsBytes> drawnWeaponSoundIds;
 extern AnimationEventPoints animationEventPoints;
 // decomp: D_800F4768 (src/BATTLE/BATTLE.PRG/30DB0.h:44)
 extern void* sequenceWorkBuffer;
-// decomp: D_800F4930 (src/BATTLE/BATTLE.PRG/30DB0.h:45)
-extern void* primarySequenceBuffer;
 // decomp: D_800F49DC (src/BATTLE/BATTLE.PRG/battleUnk.h:36)
 extern char lastResolvedSequenceIndex;
 

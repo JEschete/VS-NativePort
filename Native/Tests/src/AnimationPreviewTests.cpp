@@ -28,7 +28,6 @@ namespace content = VS::Content;
 namespace game = VS::Game;
 namespace math = VS::Core::Math;
 using Bytes = std::vector<std::uint8_t>;
-using VS::test_support::ErrorOf;
 using VS::test_support::Required;
 
 constexpr std::size_t kGlbHeaderBytes = 12;
@@ -211,12 +210,8 @@ TEST_CASE("Animation previews pose as production and catch edited exports",
   const auto models = VS::test_support::ExtractedModels();
   if (!models) SKIP("Extracted Native/data is unavailable");
   content::DataStore::ScopedOverride restore;
-  const auto opened =
-      content::DataStore::OpenShared(models->parent_path().parent_path());
-  INFO(ErrorOf(opened));
-  REQUIRE(opened.has_value());
-  const content::DataStore* const store = content::DataStore::Get();
-  REQUIRE(store != nullptr);
+  const content::DataStore* const store =
+      &VS::test_support::ExtractedSharedStore(*models);
   // An own SEQ bank, then the shared animation set production binds.
   CheckPreview(*store,
                {.model = "model.obj.83", .animation = "animation.obj.83_bt2"},

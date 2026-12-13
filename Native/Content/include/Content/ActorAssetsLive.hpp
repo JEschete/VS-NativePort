@@ -6,16 +6,13 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
-#include <span>
 
 #include "Content/ActorAssetResources.hpp"
 #include "Content/ActorAssets.hpp"
-#include "Content/CdDrive.hpp"
 
 namespace VS::Actors {
 struct ActorRecord;
 struct WeaponModel;
-struct WeaponModelData;
 }  // namespace VS::Actors
 
 // Live binding for the battle asset queue and loaders (ActorAssets.hpp) over
@@ -25,12 +22,11 @@ struct WeaponModelData;
 // banks and the texture slot tables. Generated callers keep the original call
 // shapes.
 //
-// A record, buffer or file the typed loaders cannot bound, or a request they
-// refuse, is counted and warned about on the "content" channel. A loader
-// read the disc queue refuses (#282) is read before the loader returns.
-// Actor, weapon and sequence parser state belongs to each queue entry and
-// moves or clears with its identity and record-memory resolver. The legacy
-// parser globals below are output-only diagnostic snapshots.
+// A record the typed loaders cannot bound, or a request they refuse, is
+// counted and warned about on the "content" channel. Actor, weapon and
+// sequence loader state belongs to each queue entry and moves or clears with
+// its identity and record-memory resolver. The legacy phase globals below are
+// output-only diagnostic snapshots.
 namespace VS::Content {
 [[nodiscard]] ActorModelResourceRef LiveActorModelResource(int slot);
 [[nodiscard]] std::shared_ptr<const ShpModelDocument>
@@ -42,9 +38,6 @@ LiveSharedAnimationSet(int bank);
 bool BindLiveActorSequenceResources(int slot,
                                     const ActorSequenceResources& resources);
 void ResetLiveActorAssetResources();
-
-struct DiscFile;
-struct DiscQueueSlot;
 
 // decomp: vs_battle_objectData (src/BATTLE/BATTLE.PRG/2842C.h:36), upstream
 // vs_ObjectData (src/BATTLE/BATTLE.PRG/objectData.h:6-17): one slot of the
@@ -64,27 +57,11 @@ struct LegacyActorAssetRequest {
   std::uint8_t variant = 0;
 };
 
-// The bytes of a loaded SEQ buffer (func_8009C378_t).
-inline constexpr std::size_t kSequenceBufferBytes = 0x7900;
-
-// decomp: func_8009C378_t (src/BATTLE/BATTLE.PRG/battleUnk.h:23), upstream
-// src/BATTLE/BATTLE.PRG/battleUnk.h:19-23: a loaded SEQ buffer whose two
-// section pointers stay struct-relative on-disc offsets.
-struct SequenceBuffer {
-  std::uint32_t first_section_offset;
-  std::uint32_t second_section_offset;
-  std::uint8_t body[kSequenceBufferBytes - (2 * sizeof(std::uint32_t))];
-};
-static_assert(sizeof(SequenceBuffer) == kSequenceBufferBytes,
-              "SequenceBuffer must keep its PS1 layout");
-
 int FindLiveFreeActorAssetRequest();
 // Copies the typed `request` into the first free queue slot; -1 when the
 // queue is full.
 int QueueLiveActorAsset(const ActorAssetRequest& request);
 int UpdateLiveActorAssetQueue();
-// A synchronous consumer only pumps file I/O when its head awaits a read.
-[[nodiscard]] bool LiveActorAssetFileReadPending();
 // Owned requests (#48; ActorAssets.hpp SubmitActorAssetRequest). Forgetting
 // a pending ticket disowns its request, which then completes unobserved;
 // owners cancel first. An owned request names no memory: `memory` is where
@@ -107,14 +84,7 @@ void ForgetLiveActorAsset(ActorAssetTicket ticket);
 // The battle start-up's queue reset. False preserves a head whose pending
 // native/owned read could not be cancelled.
 bool ClearLiveActorAssetQueue();
-// Adds the texture offsets to the UVs of `count` polygons in a game heap
-// block; polygons running past the block are refused.
-void OffsetLiveModelTextureCoordinates(void* polygons, int count, int colored,
-                                       int u_offset, int v_offset);
-void* CopyLiveModelGeometry(int* destination, void* source, int bytes);
 int ReleaseLiveWeaponModel(int slot);
-bool CopyLiveWeaponSequence(SequenceBuffer* destination,
-                            SequenceBuffer* source);
 int ReleaseLiveActorSequence(int target, int kind);
 // Owners releasing their weapon records separately pass false.
 int ReleaseLiveActorModel(int slot, bool release_attached_weapons = true);
@@ -127,13 +97,6 @@ bool CanReleaseLiveSequenceEffectTexture(int bank);
 
 // Inputs the loaders refused since start-up.
 [[nodiscard]] std::uint64_t LiveActorAssetRefusals() noexcept;
-
-// Native (#200): fills `destination` with the converted enemy archetype
-// (models/zud, ASSET_PIPELINE.md §6.2.5) a ZUD read of `file` names, and
-// whether it loaded; one that does not load or fit leaves zeros. Nothing when
-// `file` is not an extracted MAP\*.ZUD, which the caller reads from the disc.
-[[nodiscard]] std::optional<bool> ReadLiveConvertedArchetype(
-    DiscFileExtent file, std::span<std::byte> destination);
 
 // The battle asset queue's legacy globals. ActorAssetsLive.cpp defines them;
 // clearing the queue also clears its per-entry parser state and snapshots.
@@ -161,54 +124,14 @@ extern int lastLoadPhaseSnapshot;
 extern int assetQueueFrameTicks;
 extern int lastAssetRequestType;
 
-// The loaders' legacy snapshots (BATTLE.PRG 30DB0.c,
+// The loaders' legacy phase snapshots (BATTLE.PRG 30DB0.c,
 // declared upstream at src/BATTLE/BATTLE.PRG/30DB0.c:73-105). The module image
-// fills the two phases (ModuleData.cpp) and its symbol table names the
-// rest (ModulePointers.cpp). Submitted requests own their file locations and
-// generation-checked reads; these symbols only mirror the active entry.
+// fills them (ModuleData.cpp); they only mirror the active entry.
 
 // decomp: _loadShpState, upstream loadShpState
 extern std::uint8_t legacyModelLoadPhase;
 // decomp: _loadEtmState, upstream loadEtmState
 extern std::uint8_t legacyEtmLoadPhase;
-// decomp: _wepFileData, upstream wepFileData
-extern void* legacyWeaponFileBuffer;
-// decomp: _wepFileLoaded, upstream wepFileLoaded
-extern std::int32_t legacyWeaponFileLoaded;
-// decomp: _wepFile, upstream wepFile
-extern DiscFile legacyWeaponFileLocation;
-// decomp: _wepCdSlot, upstream wepCdSlot
-extern DiscQueueSlot* legacyWeaponDiscRequest;
-// decomp: _wepFileEpilog, upstream wepFileEpilog
-extern void* legacyWeaponParseCursor;
-// decomp: _shpData, upstream shpDataBuf
-extern void* legacyShpFileBuffer;
-// decomp: _shpAllocated, upstream shpAllocated
-extern std::int32_t legacyShpAllocated;
-// decomp: _shpFile, upstream shpFile
-extern DiscFile legacyShpFileLocation;
-// decomp: _shpCdSlot, upstream shpCdSlot
-extern DiscQueueSlot* legacyShpDiscRequest;
-// decomp: D_800F22B4
-extern std::uint8_t* legacyShpParseCursor;
-// decomp: D_800F22B8
-extern std::uint8_t legacyShpCopiedWordCount;
-// decomp: D_800F22BC
-extern std::int32_t legacyShpHeaderWord;
-// decomp: D_800F22C0
-extern std::int32_t legacyShpTextureWidth;
-// decomp: D_800F22C4
-extern std::int32_t legacyShpTextureHeight;
-// decomp: D_800F22C8
-extern void* legacySequenceFileBuffer;
-// decomp: D_800F22D0
-extern std::int32_t legacySequenceBufferOwned;
-// decomp: D_800F22D8
-extern DiscFile legacySequenceFileLocation;
-// decomp: D_800F22E0
-extern DiscQueueSlot* legacySequenceDiscRequest;
-// decomp: D_800F22E4
-extern std::uint8_t* legacySequenceParseData;
 
 // The record arrays and disc file tables of BATTLE.PRG (upstream
 // src/BATTLE/BATTLE.PRG/30DB0.c:59-72): per-model disc offsets and sector
@@ -225,10 +148,8 @@ inline constexpr std::size_t kMaterialModelOffsetRows = 16;
 inline constexpr std::size_t kMaterialModelSectorRows = 11;
 // The models per material in the material-model tables.
 inline constexpr std::size_t kMaterialModels = 4;
-inline constexpr std::size_t kWeaponModelBuffers = 84;
 
 using Requests = std::array<LegacyActorAssetRequest, kActorAssetRequestCount>;
-using WeaponModels = std::array<Actors::WeaponModelData*, kWeaponModelBuffers>;
 using ShpOffsets = std::array<std::uint16_t, kShpOffsets>;
 using ShpSectors = std::array<std::uint8_t, kShpSectors>;
 using WepOffsets = std::array<std::uint16_t, kWepOffsets>;
@@ -244,8 +165,6 @@ using ModelSectors = ModelTable<std::uint8_t, kMaterialModelSectorRows>;
 
 // decomp: vs_battle_objectDataSlots (src/BATTLE/BATTLE.PRG/2842C.h:19)
 extern legacy_files::Requests legacyActorAssetRequests;
-// decomp: vs_battle_commonWepBuffs (src/BATTLE/BATTLE.PRG/30DB0.h:40)
-extern legacy_files::WeaponModels legacyWeaponModelBuffers;
 
 // decomp: _shpLbaOffsets, upstream shpLbaOffsets
 extern legacy_files::ShpOffsets legacyShpDiscOffsets;

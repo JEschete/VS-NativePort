@@ -51,11 +51,6 @@
 #include "Battle/StatusLifecycleLive.hpp"
 #include "Content/ActorAssets.hpp"
 #include "Content/ActorAssetsLive.hpp"
-#include "Content/CdDrive.hpp"
-#include "Content/CdDriveLive.hpp"
-#include "Content/ConvertedZones.hpp"
-#include "Content/DataStore.hpp"
-#include "Content/DiscQueue.hpp"
 #include "Content/RoomGameplay.hpp"
 #include "Core/Diagnostics.hpp"
 #include "Core/Log.hpp"
@@ -83,7 +78,6 @@ namespace VS::Actors {
 namespace {
 using Content::AssetAddress;
 
-constexpr const char* kChannel = "actors";
 constexpr int kNibbleMask = 0xF;
 constexpr int kNibbleSignBit = 0x8;
 constexpr int kNibbleRange = 0x10;
@@ -95,8 +89,6 @@ static_assert(std::size(VS::Battle::ActorStats{}.limbs) == kActorLimbs);
 static_assert(std::size(VS::Actors::CharacterInit{}.limbs) == kActorLimbs);
 static_assert(std::size(VS::Battle::ActorStats{}.status_timers) ==
               kStatusTimers);
-static_assert(std::size(VS::Actors::usesSecondaryBodyModel) >
-              std::numeric_limits<std::uint8_t>::max());
 static_assert(std::size(VS::Items::weaponCategoryUpperIds) >=
               kWeaponCategoryBounds);
 static_assert(std::size(VS::Items::inventory.weapons) == kInventoryWeapons);
@@ -806,11 +798,6 @@ class LiveActorSpawnHost final : public ActorSpawnHost {
   }
 
   // --- The zone
-  [[nodiscard]] bool UsesSecondaryBodyModel(
-      std::uint8_t model_id) const override {
-    return VS::Actors::usesSecondaryBodyModel[model_id] != 0;
-  }
-
   [[nodiscard]] std::optional<RememberedSpawn> Remembered(
       std::uint8_t spawn_index) const override {
     if (!IsLiveRememberedRoom(VS::Field::zoneContext.zone_id,
@@ -822,123 +809,6 @@ class LiveActorSpawnHost final : public ActorSpawnHost {
       return std::nullopt;
     }
     return DecodeRemembered(record);
-  }
-
-  // A block without a cached file, as after an interrupted read, never
-  // matches a ZUD file, so the rules free it as the original did.
-  [[nodiscard]] std::optional<std::int32_t> CachedZud() const override {
-    if (VS::Field::zoneContext.zud_data == nullptr) {
-      return std::nullopt;
-    }
-    return VS::Field::zoneContext.loaded_zud.sector;
-  }
-
-  // The cached file, bounded by its file size and its heap payload.
-  [[nodiscard]] ZudBlock CachedZudBlock() const override {
-    const void* data = VS::Field::zoneContext.zud_data;
-    const Content::DiscFileExtent file = VS::Field::zoneContext.loaded_zud;
-    if (data == nullptr || file.sector <= 0) {
-      return {};
-    }
-    const auto file_bytes = static_cast<std::size_t>(std::max(file.bytes, 0));
-    const auto capacity = Core::Memory::LivePayloadCapacity(data);
-    const std::size_t bytes =
-        capacity.has_value() ? std::min(file_bytes, *capacity) : 0;
-    return {.address = Address(data),
-            .bytes = {static_cast<const std::byte*>(data), bytes}};
-  }
-
-  void FreeZud() override {
-    if (VS::Field::zoneContext.zud_data != nullptr) {
-      Core::Memory::FreeLiveFromHighEnd(VS::Field::zoneContext.zud_data);
-    }
-    VS::Field::zoneContext.zud_data = nullptr;
-    VS::Field::zoneContext.loaded_zud = {};
-  }
-
-  [[nodiscard]] std::optional<Content::DiscFileExtent> ZudFile(
-      std::string_view archetype) const override {
-    const Content::DataStore* const store = Content::DataStore::Get();
-    if (store == nullptr) {
-      return std::nullopt;
-    }
-    auto file = Content::ArchetypeFileExtent(*store, archetype);
-    if (!file) {
-      VS::Core::LogError(kChannel, "enemy archetype: {}", file.error());
-      return std::nullopt;
-    }
-    return *file;
-  }
-
-  [[nodiscard]] bool ZudReadPending() const override {
-    return VS::Field::zoneContext.zud_disc_request != nullptr;
-  }
-
-  [[nodiscard]] bool AllocateZud(Content::DiscFileExtent file) override {
-    if (file.bytes < 0) {
-      return false;
-    }
-    VS::Field::zoneContext.zud_data = Core::Memory::AllocateLiveFromHighEnd(
-        static_cast<std::size_t>(file.bytes));
-    return VS::Field::zoneContext.zud_data != nullptr;
-  }
-
-  void BeginZudRead(Content::DiscFileExtent file) override {
-    // Native (#200): an extracted ZUD loads from its converted archetype in
-    // place of the disc read.
-    if (const std::optional<bool> converted =
-            Content::ReadLiveConvertedArchetype(
-                file, std::span(static_cast<std::byte*>(
-                                    VS::Field::zoneContext.zud_data),
-                                static_cast<std::size_t>(file.bytes)))) {
-      converted_zud_ =
-          *converted ? ZudReadState::kLoaded : ZudReadState::kFailed;
-      VS::Field::zoneContext.zud_disc_request = nullptr;
-      return;
-    }
-    VS::Content::DiscFile disc{};
-    disc.lba = file.sector;
-    disc.size = file.bytes;
-    VS::Content::DiscQueueSlot* request =
-        Content::AllocateLiveDiscRequest(&disc);
-    if (request != nullptr) {
-      Content::EnqueueLivePriorityDiscRequest(request,
-                                              VS::Field::zoneContext.zud_data);
-    } else {
-      request = Content::CompleteLiveRefusedDiscRequest(
-          &disc, VS::Field::zoneContext.zud_data);
-    }
-    VS::Field::zoneContext.zud_disc_request = request;
-  }
-
-  [[nodiscard]] ZudReadState PollZudRead() const override {
-    if (converted_zud_) {
-      return *converted_zud_;
-    }
-    const VS::Content::DiscQueueSlot* request =
-        VS::Field::zoneContext.zud_disc_request;
-    if (request == nullptr) {
-      return ZudReadState::kFailed;
-    }
-    switch (request->state) {
-      case Content::DiscRequestState::kLoaded:
-        return ZudReadState::kLoaded;
-      case Content::DiscRequestState::kError:
-        return ZudReadState::kFailed;
-      default:
-        return ZudReadState::kPending;
-    }
-  }
-
-  void FinishZudRead(Content::DiscFileExtent file, bool loaded) override {
-    Content::ReleaseLiveDiscRequest(VS::Field::zoneContext.zud_disc_request);
-    VS::Field::zoneContext.zud_disc_request = nullptr;
-    converted_zud_.reset();
-    if (loaded) {
-      VS::Field::zoneContext.loaded_zud = file;
-    } else {
-      FreeZud();
-    }
   }
 
   // --- Ashley
@@ -1145,8 +1015,6 @@ class LiveActorSpawnHost final : public ActorSpawnHost {
 
  private:
   const char* operation_;
-  // A ZUD read that loaded from its conversion, until FinishZudRead.
-  std::optional<ZudReadState> converted_zud_;
 };
 
 void FinishOwnedActorLoads(SpawnedActor actor) {

@@ -7,7 +7,6 @@
 #include <expected>
 #include <memory>
 #include <optional>
-#include <span>
 #include <string>
 #include <string_view>
 
@@ -21,9 +20,9 @@ struct ShpModelDocument;
 // MENU9.PRG's encyclopedia preview (57BC.c:10-59, 592C.c:171-299): the
 // enemy model beside the encyclopedia entry. The live host resolves native
 // archetype, equipment, companion and animation definitions, then submits
-// owned requests into the preview's model buffer. Explicit compatibility
-// hosts can still supply a byte source. Both paths share ticket completion,
-// failure cleanup and record ownership.
+// owned requests into the preview's model buffer. Native (#200): the ZUD file
+// read and section parse are retired; an entry without native definitions is
+// refused.
 namespace VS::Menu::Score {  // NOLINT(readability-identifier-naming)
 using Content::AssetAddress;
 
@@ -46,9 +45,7 @@ inline constexpr IdTable<8> kCompanionModels{27, 27, 72, 72, 80, 80, 72, 52};
 // preview (57BC.c:53-57).
 inline constexpr std::uint8_t kAshleyPreviewAnimation = 33;
 inline constexpr int kAshleyPreviewDisplayFlags = 3;
-// The ZUD header's bytes (_zudData_t, 592C.c:25).
-inline constexpr std::size_t kZudHeaderBytes = 0x30;
-// The most parts one ZUD file queues: the enemy, its weapon and shield (or
+// The most parts one preview queues: the enemy, its weapon and shield (or
 // companion) and its two sequences.
 inline constexpr std::size_t kEnemyPreviewParts = 5;
 // Native (#48): LoadEnemyPreview's result when the load failed. The preview
@@ -56,18 +53,11 @@ inline constexpr std::size_t kEnemyPreviewParts = 5;
 inline constexpr int kEnemyPreviewFailed = -1;
 
 // The load steps LoadEnemyPreview advances (vs_battle_loadObjectDataState):
-// queue the read, queue the parts until consumed, pose the preview.
+// resolve the definitions, queue the parts until loaded, pose the preview.
 enum class EnemyPreviewStep : std::uint8_t {
   kQueueRead = 0,
   kLoadParts = 1,
   kPose = 2,
-};
-
-// The state of the ZUD file's disc read.
-enum class EnemyPreviewRead : std::uint8_t {
-  kPending,
-  kLoaded,
-  kFailed,
 };
 
 struct EnemyPreviewAssets {
@@ -77,8 +67,9 @@ struct EnemyPreviewAssets {
   std::shared_ptr<const Content::ShpModelDocument> companion_texture{};
 };
 
-// Native previews resolve their definitions before publishing any requests.
-// The byte source remains for explicit compatibility hosts.
+// The ZUD file table entry of an enemy and its native definitions, resolved
+// before any request is published. The sector and size name the source the
+// definitions were converted from.
 struct EnemyPreviewFile {
   std::int32_t sector = 0;
   std::int32_t bytes = 0;
@@ -89,41 +80,6 @@ struct EnemyPreviewFile {
                          const EnemyPreviewFile&) = default;
 };
 
-// A section of a ZUD file: a byte offset from the file's start and a length.
-struct ZudSection {
-  std::uint32_t offset = 0;
-  std::uint32_t bytes = 0;
-
-  friend bool operator==(const ZudSection&, const ZudSection&) = default;
-};
-
-// _zudData_t (592C.c:25), read from the file's bytes. Each identity byte is
-// the sharing key of a part's data slot; Content::ArchetypeHeader names what
-// they hold (battle_sequence_model is the weapon category and
-// default_material the movement class).
-struct ZudHeader {
-  std::uint8_t character_id = 0;
-  std::uint8_t weapon = 0;
-  std::uint8_t battle_sequence_model = 0;
-  std::uint8_t weapon_material = 0;
-  std::uint8_t shield = 0;
-  std::uint8_t shield_material = 0;
-  std::uint8_t default_material = 0;
-  ZudSection shape;
-  ZudSection weapon_model;
-  ZudSection shield_model;
-  ZudSection common_sequence;
-  ZudSection battle_sequence;
-
-  friend bool operator==(const ZudHeader&, const ZudHeader&) = default;
-};
-
-// The header of a ZUD file, or none when the file is shorter than one.
-[[nodiscard]] std::optional<ZudHeader> ParseZudHeader(
-    std::span<const std::byte> file);
-// Whether `section` lies within a file of `file_bytes`.
-[[nodiscard]] bool ZudSectionFits(const ZudSection& section,
-                                  std::size_t file_bytes);
 // The companion variant of enemy `zud_id`: its index in kCompanionEnemies,
 // or 0 when it has none (592C.c:187-194).
 [[nodiscard]] std::uint8_t CompanionVariant(int zud_id);
@@ -146,19 +102,14 @@ enum class EnemyPreviewPart : std::uint8_t {
 
 // The preview's state (592C.c's statics, zeroed when MENU9.PRG loads).
 struct EnemyPreviewState {
-  // The enemy read last (written only, as the original's static).
+  // The enemy loaded last (written only, as the original's static).
   int zud_id = 0;
-  // The pending disc read of the ZUD file, until its parts are queued.
-  AssetAddress read = AssetAddress::kNone;
-  // The ZUD file's heap block, until the asset queue has consumed it.
-  AssetAddress file = AssetAddress::kNone;
-  std::uint32_t file_bytes = 0;
   // The model buffer, until FreeEnemyModelBuffer.
   AssetAddress model_buffer = AssetAddress::kNone;
   std::uint8_t variant = 0;
   std::uint8_t palette_flag = 0;
-  // Native queue identity; an address can be reused after a read is released.
-  std::uint64_t read_generation = 0;
+  // The native definitions of the load, until every part has loaded or the
+  // load is abandoned.
   std::shared_ptr<const EnemyPreviewAssets> native_assets{};
   bool native_parts_queued = false;
   // Native (#48): the tickets of the queued parts in submission order, kNone
@@ -186,22 +137,8 @@ class EnemyPreviewHost {
   [[nodiscard]] virtual std::expected<EnemyPreviewFile, std::string> File(
       int zud_id) const = 0;
 
-  // The disc queue: a read request for `file` (kNone when the queue is
-  // full), its priority enqueue into `destination`, the read of a refused
-  // request (kNone when it cannot be recorded), its state and its release.
-  [[nodiscard]] virtual AssetAddress AllocateRead(
-      const EnemyPreviewFile& file) = 0;
-  virtual void EnqueueRead(AssetAddress read, AssetAddress destination) = 0;
-  [[nodiscard]] virtual AssetAddress ReadRefused(const EnemyPreviewFile& file,
-                                                 AssetAddress destination) = 0;
-  [[nodiscard]] virtual EnemyPreviewRead ReadStatus(
-      AssetAddress read) const = 0;
-  virtual void ReleaseRead(AssetAddress read) = 0;
-
-  // The game heap: the file block from the high end, the model buffer from
-  // the low end, and their releases (both through freeHeapR).
-  [[nodiscard]] virtual AssetAddress AllocateFile(std::uint32_t bytes) = 0;
-  virtual void FreeFile(AssetAddress file) = 0;
+  // The game heap: the model buffer from the low end and its release
+  // (through freeHeapR).
   [[nodiscard]] virtual AssetAddress AllocateModelBuffer(
       EnemyPreviewLayout layout) = 0;
   virtual void FreeModelBuffer(AssetAddress buffer) = 0;
@@ -209,10 +146,6 @@ class EnemyPreviewHost {
   // hold it.
   [[nodiscard]] virtual AssetAddress ModelPart(AssetAddress buffer,
                                                EnemyPreviewPart part) const = 0;
-  // The bytes of the file block, `bytes` long, or empty when the block
-  // cannot hold them.
-  [[nodiscard]] virtual std::span<const std::byte> FileBytes(
-      AssetAddress file, std::uint32_t bytes) const = 0;
 
   // The battle asset queue (#48): a part submitted under the preview's owner
   // (none when the queue or its ticket table is full or the request is
@@ -257,15 +190,15 @@ void FreeEnemyPreview(EnemyPreviewHost& host, EnemyPreviewState& state);
 // decomp: MENU9.PRG func_801080C8 (F02838, src/MENU/MENU9.PRG/57BC.c:53)
 void InitializeAshleyPreviewPose(EnemyPreviewHost& host);
 // decomp: MENU9.PRG vs_menu9_loadZudFile (F02839,
-// src/MENU/MENU9.PRG/592C.c:172): false, holding nothing new, when no read
-// was queued.
+// src/MENU/MENU9.PRG/592C.c:172): false, holding nothing new, when the
+// entry's native definitions or the model buffer are unavailable.
 [[nodiscard]] bool QueueEnemyModelRead(EnemyPreviewHost& host,
                                        EnemyPreviewState& state, int zud_id);
 // decomp: MENU9.PRG vs_menu9_parseZudFile (F02840,
-// src/MENU/MENU9.PRG/592C.c:206): 1 while the read or the queue is pending
-// or after the parts are queued, 0 once no file block is held, and
-// kEnemyPreviewFailed once a failed read, part or submission has abandoned
-// the load.
+// src/MENU/MENU9.PRG/592C.c:206): 1 while the parts are pending or after
+// they are queued or loaded, 0 once the load holds no definitions, and
+// kEnemyPreviewFailed once a failed part or submission has abandoned the
+// load.
 int LoadEnemyModelParts(EnemyPreviewHost& host, EnemyPreviewState& state);
 // decomp: MENU9.PRG vs_menu9_freeZudFile (F02841,
 // src/MENU/MENU9.PRG/592C.c:300)

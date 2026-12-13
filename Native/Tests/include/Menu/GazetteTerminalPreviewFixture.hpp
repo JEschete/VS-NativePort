@@ -22,7 +22,10 @@
 #include "Audio/Mixer/VoiceMixer.hpp"
 #include "Audio/SoundEffects/SoundEffects.hpp"
 #include "Audio/VoiceOutputLive.hpp"
+#include "Content/ActorArchetype.hpp"
 #include "Content/ActorAssetsLive.hpp"
+#include "Content/ConvertedImages.hpp"
+#include "Content/ConvertedModels.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Menu/Framework/ActorPreviewLive.hpp"
 #include "Menu/GazetteTerminalLiveFixture.hpp"
@@ -54,10 +57,8 @@ inline auto PreviewOwners() {
                     BytesOf(VS::Actors::actorRecords),
                     BytesOf(VS::Actors::weaponModels),
                     BytesOf(VS::Field::gimmickInstances),
-                    BytesOf(VS::Actors::primarySequenceBuffer),
                     BytesOf(VS::Actors::sequenceWorkBuffer),
                     BytesOf(VS::Actors::forcedModelOverrides),
-                    BytesOf(VS::Content::legacyWeaponModelBuffers),
                     BytesOf(VS::Render::legacyActorTextureSlots),
                     BytesOf(VS::Render::legacyWeaponTextureSlots),
                     BytesOf(VS::Actors::sharedSequenceBankIndex),
@@ -73,25 +74,6 @@ inline auto PreviewOwners() {
                     BytesOf(VS::Content::legacyActorAssetRequests),
                     BytesOf(VS::Content::legacyModelLoadPhase),
                     BytesOf(VS::Content::legacyEtmLoadPhase),
-                    BytesOf(VS::Content::legacyWeaponFileBuffer),
-                    BytesOf(VS::Content::legacyWeaponFileLoaded),
-                    BytesOf(VS::Content::legacyWeaponFileLocation),
-                    BytesOf(VS::Content::legacyWeaponDiscRequest),
-                    BytesOf(VS::Content::legacyWeaponParseCursor),
-                    BytesOf(VS::Content::legacyShpFileBuffer),
-                    BytesOf(VS::Content::legacyShpAllocated),
-                    BytesOf(VS::Content::legacyShpFileLocation),
-                    BytesOf(VS::Content::legacyShpDiscRequest),
-                    BytesOf(VS::Content::legacyShpParseCursor),
-                    BytesOf(VS::Content::legacyShpCopiedWordCount),
-                    BytesOf(VS::Content::legacyShpHeaderWord),
-                    BytesOf(VS::Content::legacyShpTextureWidth),
-                    BytesOf(VS::Content::legacyShpTextureHeight),
-                    BytesOf(VS::Content::legacySequenceFileBuffer),
-                    BytesOf(VS::Content::legacySequenceBufferOwned),
-                    BytesOf(VS::Content::legacySequenceFileLocation),
-                    BytesOf(VS::Content::legacySequenceDiscRequest),
-                    BytesOf(VS::Content::legacySequenceParseData),
                     BytesOf(VS::Content::modelParseResetFlag),
                     BytesOf(VS::Content::modelParseBoundRecord),
                     BytesOf(VS::Content::assetQueuePeakUsage),
@@ -101,14 +83,13 @@ inline auto PreviewOwners() {
                     BytesOf(VS::Content::objectDataLoadStep)};
 }
 
-// Pending file/asset sources must be drained before destruction: the existing
-// preview release owns completed models, not cancellation of pending reads.
+// Pending assets must be drained before destruction: the existing preview
+// release owns completed models, not cancellation of pending requests.
 class PreviewFixture : public TerminalFixture {
  private:
   SavedRegions saved_;
   score::EnemyPreviewState saved_preview_ = score::LiveEnemyPreviewState();
   void* source_record_ = nullptr;
-  std::byte* source_file_ = nullptr;
 
  public:
   PreviewFixture() {
@@ -131,8 +112,7 @@ class PreviewFixture : public TerminalFixture {
   }
 
   ~PreviewFixture() {
-    if (score::LiveEnemyPreviewState().file != content::AssetAddress::kNone ||
-        !AssetsIdle()) {
+    if (score::LiveEnemyPreviewState().native_assets || !AssetsIdle()) {
       VS::Core::Errorf("tests",
                        "terminal preview did not drain its genuine assets");
       std::abort();
@@ -144,11 +124,7 @@ class PreviewFixture : public TerminalFixture {
       fw::ReleaseLiveActorPreview();
     }
     static_cast<void>(content::ReleaseLiveActorModel(0));
-    for (void* allocation :
-         {source_record_, static_cast<void*>(source_file_),
-          VS::Actors::primarySequenceBuffer, VS::Actors::sequenceWorkBuffer,
-          static_cast<void*>(VS::Content::legacyWeaponModelBuffers[0]),
-          static_cast<void*>(VS::Content::legacyWeaponModelBuffers[1])}) {
+    for (void* allocation : {source_record_, VS::Actors::sequenceWorkBuffer}) {
       if (allocation != nullptr && memory::LivePayloadCapacity(allocation)) {
         memory::FreeLiveFromLowEnd(allocation);
       }
@@ -168,6 +144,8 @@ class PreviewFixture : public TerminalFixture {
     throw std::runtime_error("terminal real actor asset queue did not drain");
   }
 
+  // Binds Ashley's native archetype (MAP/Z063U00.ZUD's conversion) to actor
+  // slot 0 with her battle and common sequences.
   void LoadSourceActor() {
     const auto* store = content::DataStore::Get();
     const auto* entry =
@@ -175,60 +153,64 @@ class PreviewFixture : public TerminalFixture {
     if (entry == nullptr) {
       throw std::runtime_error("terminal fixture needs original Ashley ZUD");
     }
-    source_file_ =
-        static_cast<std::byte*>(memory::AllocateLiveFromHighEnd(entry->size));
+    const auto source = content::FindConvertedSource(
+        *store,
+        {.lba = entry->lba,
+         .rounded_size = static_cast<std::uint64_t>(entry->SectorCount()) *
+                         content::DataStore::kDataSectorBytes,
+         .extension = ".ZUD",
+         .converter = content::kZudArchetypeConverterName});
+    if (!source) throw std::runtime_error(source.error());
+    const auto archetype =
+        content::LoadActorArchetypeDefinition(*store, source->conversion->id);
+    if (!archetype) throw std::runtime_error(archetype.error());
+    const auto& definition = **archetype;
+    if (!definition.body || definition.header.model_id != 0) {
+      throw std::runtime_error("terminal source archetype is not Ashley");
+    }
+    const auto texture =
+        content::LoadCharacterTextureDefinition(*store, *definition.body);
+    if (!texture) throw std::runtime_error(texture.error());
     source_record_ =
         memory::AllocateLiveFromLowEnd(sizeof(VS::Actors::ActorRecord));
-    if (source_file_ == nullptr || source_record_ == nullptr ||
-        content::ReadLiveDiscFileBlocking(static_cast<int>(entry->lba),
-                                          static_cast<int>(entry->size),
-                                          source_file_) != 1) {
-      throw std::runtime_error("terminal source actor could not be read");
+    if (source_record_ == nullptr) {
+      throw std::runtime_error("terminal source actor has no record memory");
     }
-    const auto header = score::ParseZudHeader({source_file_, entry->size});
-    if (!header || header->character_id != 0 ||
-        !score::ZudSectionFits(header->shape, entry->size) ||
-        !score::ZudSectionFits(header->common_sequence, entry->size) ||
-        !score::ZudSectionFits(header->battle_sequence, entry->size)) {
-      throw std::runtime_error("terminal source ZUD sections are not bounded");
-    }
-    content::ActorAssetRequest model{
+    const content::ActorAssetRequest model{
         .kind = static_cast<std::uint8_t>(
             content::ActorAssetKind::kActorModelParse),
         .target_slot = 0,
-        .model_id = header->character_id,
+        .model_id = definition.header.model_id,
         .destination = Address(source_record_),
-        .data = Address(source_file_ + header->shape.offset),
+        .native_model = definition.body,
+        .native_texture = *texture,
         .sub_kind = 0xFF,
-        .material = header->default_material};
+        .material = definition.header.movement_class};
     if (content::QueueLiveActorAsset(model) < 0) {
       throw std::runtime_error("terminal source actor request was refused");
     }
-    for (const auto& [section, model_id] : std::array{
+    for (const auto& [animation, model_id] : std::array{
              std::pair{
-                 header->battle_sequence,
-                 static_cast<std::int16_t>(header->battle_sequence_model)},
-             std::pair{header->common_sequence, std::int16_t{0}}}) {
-      if (section.bytes == 0) continue;
+                 definition.battle_animation,
+                 static_cast<std::int16_t>(definition.header.weapon_category)},
+             std::pair{definition.common_animation, std::int16_t{0}}}) {
+      if (!animation) continue;
       const content::ActorAssetRequest sequence{
           .kind = static_cast<std::uint8_t>(
               content::ActorAssetKind::kSequenceParse),
           .target_slot = 0,
           .model_id = model_id,
-          .data = Address(source_file_ + section.offset)};
+          .native_sequence = animation};
       if (content::QueueLiveActorAsset(sequence) < 0) {
         throw std::runtime_error(
             "terminal source sequence request was refused");
       }
     }
     DrainAssets();
-    // A drained queue leaves no parse in progress over the source file.
     if (VS::Content::modelParseResetFlag != 0 ||
         VS::Content::modelParseBoundRecord) {
       throw std::runtime_error("terminal source parser did not finish");
     }
-    memory::FreeLiveFromHighEnd(source_file_);
-    source_file_ = nullptr;
   }
 
   void LoadEnemy(int model) {

@@ -371,7 +371,6 @@ bool SpawnEnemyPlacement(RoomActorSpawnHost& host, ReservedSlots& reserved,
   const EnemySlot slot = ChooseEnemySlot(host, reserved, enemy.slot, secondary);
   if (slot.choice == SlotChoice::kNoFreeSlot) {
     host.Diagnostic(RoomLoadDiagnostic::kNoFreeActorSlot);
-    host.FreeCachedZud();
     return false;
   }
   if (slot.choice == SlotChoice::kRefused ||
@@ -501,7 +500,6 @@ void SpawnRoomActors(RoomActorSpawnHost& host) {
     }
   }
   RememberHiddenFlags(host);
-  host.FreeCachedZud();
 }
 
 // --- Ashley's entrance

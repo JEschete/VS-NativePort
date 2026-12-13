@@ -18,6 +18,7 @@
 #include "Actors/ActorStateRecord.hpp"
 #include "Content/ActorAssets.hpp"
 #include "Content/ModuleData.hpp"
+#include "Content/SeqFile.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/Framework/ActorPreview.hpp"
 #include "Menu/Framework/ActorPreviewLive.hpp"
@@ -134,10 +135,8 @@ class FakePreview final : public fw::ActorPreviewHost {
     if (!resource) {
       VS::Content::ActorAssetRecord definition;
       definition.model_id = actor->model_id;
-      const std::array<std::byte, VS::Content::kActorTextureLayoutBytes>
-          layout{};
       resource = std::make_shared<const VS::Content::ActorModelResource>(
-          definition, std::span<const std::byte>{}, layout, nullptr);
+          definition, nullptr);
     }
     return resource;
   }
@@ -150,20 +149,16 @@ class FakePreview final : public fw::ActorPreviewHost {
       VS::Content::WeaponAssetRecord definition;
       definition.model_id = weapon->model_id;
       resource = std::make_shared<const VS::Content::WeaponModelResource>(
-          definition, std::span<const std::byte>{},
-          std::span<const std::byte>{});
+          definition, nullptr);
     }
     return resource;
   }
   VS::Content::ActorSequenceResources SequenceResources(
       int slot) const override {
     auto& resources = sequence_resources.at(static_cast<std::size_t>(slot));
-    if (!resources.common) {
-      const std::array bytes{std::byte{1}, std::byte{2}};
-      resources.common =
-          std::make_shared<const VS::Content::ActorSequenceResource>(bytes, 1);
-      resources.battle =
-          std::make_shared<const VS::Content::ActorSequenceResource>(bytes, 2);
+    if (!resources.native_common) {
+      resources.native_common = std::make_shared<const VS::Content::SeqBank>();
+      resources.native_battle = std::make_shared<const VS::Content::SeqBank>();
       resources.battle_model = 3;
     }
     return resources;
@@ -391,7 +386,8 @@ TEST_CASE("Actor preview copies Ashley's battle sequence",
   CHECK(host.requests == std::vector<ActorAssetRequest>{record});
   CHECK(host.calls ==
         std::vector<std::string>{"Allocate(0)", "Pump", "BindSequences"});
-  CHECK(host.bound_sequences.battle == host.SequenceResources(0).battle);
+  CHECK(host.bound_sequences.native_battle ==
+        host.SequenceResources(0).native_battle);
   CHECK(host.refusals.empty());
 }
 
@@ -478,9 +474,10 @@ TEST_CASE("Actor preview copies the sequences of the record it cloned",
   CHECK(host.actor_blocks[3] == Block(0x9000));
   REQUIRE_FALSE(host.calls.empty());
   CHECK(host.calls.back() == "BindSequences");
-  CHECK(host.bound_sequences.common == original.common);
-  CHECK(host.bound_sequences.battle == original.battle);
-  CHECK(host.bound_sequences.battle != host.SequenceResources(3).battle);
+  CHECK(host.bound_sequences.native_common == original.native_common);
+  CHECK(host.bound_sequences.native_battle == original.native_battle);
+  CHECK(host.bound_sequences.native_battle !=
+        host.SequenceResources(3).native_battle);
   CHECK(host.refusals.empty());
 }
 

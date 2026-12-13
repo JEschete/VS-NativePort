@@ -248,7 +248,6 @@ TEST_CASE("Native shared sets stage and play entries beyond the ESQ table",
   QueueNativeSharedSet(definition);
   VS::Content::UpdateLiveActorAssetQueue();
   CHECK(VS::Actors::LiveNativeAnimation(world.actor) == nullptr);
-  CHECK_FALSE(VS::Content::LiveActorAssetFileReadPending());
   VS::Content::UpdateLiveActorAssetQueue();
   REQUIRE(VS::Actors::PlayLiveActorAnimation(LiveNativeWorld::kSlot, 220, 0,
                                              0) == 0);
@@ -470,7 +469,6 @@ TEST_CASE("Native material banks stage and play without a work buffer",
   QueueNativeMaterial(std::move(file));
   VS::Content::UpdateLiveActorAssetQueue();
   CHECK_FALSE(VS::Actors::LiveNativeMaterialSequence());
-  CHECK_FALSE(VS::Content::LiveActorAssetFileReadPending());
   VS::Content::UpdateLiveActorAssetQueue();
   REQUIRE(VS::Actors::PlayLiveActorAnimation(LiveNativeWorld::kSlot, 202, 0,
                                              0) == 0);
@@ -542,7 +540,6 @@ TEST_CASE(
   CHECK(VS::Content::LiveActorAssetCompletion(ticket).outcome ==
         VS::Content::ActorAssetOutcome::kPending);
   CHECK(VS::Actors::LiveNativeAnimation(world.actor) == nullptr);
-  CHECK_FALSE(VS::Content::LiveActorAssetFileReadPending());
   VS::Content::UpdateLiveActorAssetQueue();
   CHECK(VS::Content::LiveActorAssetCompletion(ticket).outcome ==
         VS::Content::ActorAssetOutcome::kLoaded);
@@ -651,7 +648,6 @@ TEST_CASE("Native sequence refusal preserves the previously bound bank",
   CHECK(world.State().pose.bank == original);
   CHECK(world.State().banks[static_cast<std::size_t>(
             VS::Content::ActorSequenceKind::kBattle)] == original);
-  CHECK_FALSE(VS::Content::LiveActorAssetFileReadPending());
 }
 
 TEST_CASE("Native actor banks cannot replace shared sequence banks",

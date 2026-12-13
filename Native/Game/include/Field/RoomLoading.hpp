@@ -313,13 +313,12 @@ class RoomActorSpawnHost : public virtual RoomLoadReporter,
                            const Actors::SpawnPlacement& placement,
                            int material) = 0;
   virtual void RememberHidden(int spawn_index, std::uint8_t hidden) = 0;
-  // Frees the cached ZUD and forgets it.
-  virtual void FreeCachedZud() = 0;
 };
 
 // decomp: BATTLE.PRG func_80089114 (src/BATTLE/BATTLE.PRG/146C.c:14901)
 // Spawns each shown placement, then records the placements' hidden flags
-// (at most kRememberedHiddenFlags) and frees the cached ZUD. A templated
+// (at most kRememberedHiddenFlags). The original then freed its cached ZUD;
+// native enemies load from their definitions, so nothing is cached. A templated
 // enemy whose placement index its actor cannot keep (from
 // kRoomPlacementIndexEnd) and an explicit slot outside the actor slots are
 // refused and skipped; an untemplated enemy has no second body. The original

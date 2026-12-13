@@ -963,15 +963,12 @@ TEST_CASE("Ordinary live SHP requests resolve native geometry without file IO",
   const auto ticket = world.Submit({}, -1, static_cast<std::int16_t>(model));
   VS::Content::UpdateLiveActorAssetQueue();
   CHECK(VS::Actors::actorRecords[world.kFirstSlot] == nullptr);
-  CHECK_FALSE(VS::Content::LiveActorAssetFileReadPending());
   world.Complete(ticket);
   const auto resource = VS::Content::LiveActorModelResource(world.kFirstSlot);
   if (!resource) FAIL("ordinary model load did not publish a resource");
   CHECK(resource->NativeDefinition() != nullptr);
-  CHECK(resource->Geometry().empty());
   CHECK(world.actors[0].instance.model == nullptr);
   CHECK(world.actors[0].model_id == (model == 254 ? 0 : model));
-  CHECK_FALSE(VS::Content::LiveActorAssetFileReadPending());
 }
 
 TEST_CASE(
@@ -985,7 +982,6 @@ TEST_CASE(
     CHECK(VS::Content::LiveActorAssetCompletion(refused).outcome ==
           VS::Content::ActorAssetOutcome::kFailed);
     CHECK(VS::Actors::actorRecords[world.kFirstSlot] == nullptr);
-    CHECK_FALSE(VS::Content::LiveActorAssetFileReadPending());
   }
   world.Complete(world.Submit({}, -1, 13));
   CHECK(VS::Content::LiveNativeActorModelDefinition(world.kFirstSlot) !=
@@ -1001,7 +997,6 @@ TEST_CASE("Ordinary SHP source mismatches refuse before binding records",
   CHECK(VS::Content::LiveActorAssetCompletion(ticket).outcome ==
         VS::Content::ActorAssetOutcome::kFailed);
   CHECK(VS::Actors::actorRecords[world.kFirstSlot] == nullptr);
-  CHECK_FALSE(VS::Content::LiveActorAssetFileReadPending());
 }
 
 TEST_CASE("Ordinary Ashley texture loads preserve the native body instance",
@@ -1014,7 +1009,6 @@ TEST_CASE("Ordinary Ashley texture loads preserve the native body instance",
   world.Complete(world.Submit({}, 0, VS::Content::kAshleyTextureModelId));
   CHECK(VS::Actors::LiveActorGeometry(world.actors[0]) == geometry);
   CHECK(VS::Content::LiveNativeActorModelDefinition(0) == body);
-  CHECK_FALSE(VS::Content::LiveActorAssetFileReadPending());
 }
 
 TEST_CASE("Ordinary common banks load from the resident native body",
@@ -1025,7 +1019,6 @@ TEST_CASE("Ordinary common banks load from the resident native body",
   VS::Content::UpdateLiveActorAssetQueue();
   CHECK(VS::Content::LiveActorAssetCompletion(ticket).outcome ==
         VS::Content::ActorAssetOutcome::kPending);
-  CHECK_FALSE(VS::Content::LiveActorAssetFileReadPending());
   CHECK_FALSE(
       VS::Content::LiveActorSequenceResources(world.kFirstSlot).native_common);
   VS::Content::UpdateLiveActorAssetQueue();
@@ -1044,7 +1037,6 @@ TEST_CASE("Ordinary native battle banks preserve Ashley material follow-up",
   VS::Content::UpdateLiveActorAssetQueue();
   CHECK(VS::Content::LiveActorAssetCompletion(ticket).outcome ==
         VS::Content::ActorAssetOutcome::kPending);
-  CHECK_FALSE(VS::Content::LiveActorAssetFileReadPending());
   VS::Content::UpdateLiveActorAssetQueue();
   CHECK(VS::Content::LiveActorAssetCompletion(ticket).outcome ==
         VS::Content::ActorAssetOutcome::kLoaded);
@@ -1081,7 +1073,6 @@ TEST_CASE("Native body special slots retain banks when an absent slot refuses",
         VS::Content::ActorAssetOutcome::kFailed);
   CHECK(animation->banks[bank].get() ==
         &body->sequences[0].animation.file.bank);
-  CHECK_FALSE(VS::Content::LiveActorAssetFileReadPending());
 }
 
 TEST_CASE("Ordinary material requests publish the native work bank",
@@ -1094,7 +1085,6 @@ TEST_CASE("Ordinary material requests publish the native work bank",
                .material = 1}) == 0);
   VS::Content::UpdateLiveActorAssetQueue();
   CHECK_FALSE(VS::Actors::LiveNativeMaterialSequence());
-  CHECK_FALSE(VS::Content::LiveActorAssetFileReadPending());
   REQUIRE(VS::Content::UpdateLiveActorAssetQueue() == 1);
   CHECK(VS::Actors::LiveNativeMaterialSequence());
   CHECK(VS::Content::legacyActorAssetRequests[0].asset_kind == 0);
@@ -1113,7 +1103,6 @@ TEST_CASE("Category special requests retain the native fallback selection",
                            .sub_kind = static_cast<std::uint8_t>(kind),
                            .material = 1});
   VS::Content::UpdateLiveActorAssetQueue();
-  CHECK_FALSE(VS::Content::LiveActorAssetFileReadPending());
   CHECK(VS::Content::legacyActorAssetRequests[0].material == 2);
   CHECK(VS::Content::legacyActorAssetRequests[0].model_id == 0);
   world.Complete(ticket);
@@ -1138,7 +1127,6 @@ TEST_CASE("Native body bank selection preserves empty and invalid slot policy",
                            static_cast<std::uint8_t>(kind));
   VS::Content::UpdateLiveActorAssetQueue();
   CHECK(VS::Content::LiveActorAssetCompletion(ticket).outcome == expected);
-  CHECK_FALSE(VS::Content::LiveActorAssetFileReadPending());
 }
 
 TEST_CASE("Native body queues publish geometry layout and tagged joints",
@@ -1201,7 +1189,6 @@ TEST_CASE("Shared native body resources clone without a legacy parse source",
   CHECK(world.State().resource == world.State(1).resource);
   world.State().vertices[0].x += 1;
   CHECK(world.State().vertices[0].x != world.State(1).vertices[0].x);
-  CHECK_FALSE(VS::Content::LiveActorAssetFileReadPending());
 }
 
 TEST_CASE("Shared Ashley clones retain a texture-only reload snapshot",

@@ -1,6 +1,6 @@
 #pragma once
-// The loaded zone's context: its room file table, the cached ZUD file, the
-// zone music, and the loaded room's id, tile extent, camera bounds and scene.
+// The loaded zone's context: its room file table, the zone music, and the
+// loaded room's id, tile extent, camera bounds and scene.
 // The room's placements live in its instance (Field/LoadedRoom.hpp).
 // RoomLoadingLive.cpp defines it.
 
@@ -11,7 +11,6 @@
 
 namespace VS::Content {
 struct DiscFile;
-struct DiscQueueSlot;
 }  // namespace VS::Content
 
 namespace VS::Field {
@@ -23,10 +22,6 @@ struct ZoneContext {
   std::int32_t zone_id = 0;
   // Each room's MPD file extent, indexed by room id.
   VS::Content::DiscFile* room_files = nullptr;
-  // Native (#199): the cached ZUD file; the original kept its zone index.
-  VS::Content::DiscFileExtent loaded_zud{};
-  VS::Content::DiscQueueSlot* zud_disc_request = nullptr;
-  void* zud_data = nullptr;
   std::int32_t music_id = 0;
   std::int32_t music_slot = 0;
   std::int32_t music_fade_enabled = 0;

@@ -31,7 +31,6 @@
 #include "Actors/WeaponModel.hpp"
 #include "Content/ActorAssets.hpp"
 #include "Content/ActorAssetsLive.hpp"
-#include "Content/CdDriveLive.hpp"
 #include "Core/Log.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Core/Memory/WordCopyLive.hpp"
@@ -219,9 +218,6 @@ bool QueuePreviewAsset(const Content::ActorAssetRequest& request) {
 
 bool FinishPreviewRequests() {
   while (Content::LiveActorAssetsQueued(kPreviewAssetOwner)) {
-    if (Content::LiveActorAssetFileReadPending()) {
-      Content::UpdateLiveDiscQueue();
-    }
     if (Content::UpdateLiveActorAssetQueue() <= 0) {
       Warn("preview asset queue failed before completion");
       static_cast<void>(ReleasePreviewRecords());

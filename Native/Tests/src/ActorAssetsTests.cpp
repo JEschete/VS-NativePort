@@ -39,7 +39,6 @@ using Content::ActorAssetLoadState;
 using Content::ActorAssetRecord;
 using Content::ActorAssetRequest;
 using Content::AssetAddress;
-using Content::AssetFileStream;
 using Content::AssetFileTable;
 using Content::AssetTextureSlot;
 using Content::AssetTextureTable;
@@ -54,7 +53,6 @@ using Content::WeaponAssetRecord;
 // field can carry.
 constexpr std::uintptr_t kFirstBlock = 0x1000000;
 constexpr std::uintptr_t kBlockStride = 0x100000;
-constexpr std::size_t kSectorBytes = 2048;
 
 // AssetAddress is an opaque address handle; any address is valid.
 constexpr AssetAddress Address(std::uintptr_t value) {
@@ -66,10 +64,6 @@ constexpr std::uintptr_t Raw(AssetAddress address) {
   return static_cast<std::uintptr_t>(address);
 }
 
-constexpr AssetAddress Offset(AssetAddress address, std::uintptr_t bytes) {
-  return Address(Raw(address) + bytes);
-}
-
 constexpr std::size_t Index(int value) {
   return static_cast<std::size_t>(value);
 }
@@ -78,22 +72,6 @@ void Put16(std::span<std::byte> bytes, std::size_t at, std::uint32_t value) {
   bytes[at] = static_cast<std::byte>(value & 0xFFU);
   bytes[at + 1] = static_cast<std::byte>((value >> 8U) & 0xFFU);
 }
-
-void Put32(std::span<std::byte> bytes, std::size_t at, std::uint32_t value) {
-  Put16(bytes, at, value & 0xFFFFU);
-  Put16(bytes, at + 2, value >> 16U);
-}
-
-bool SameRect(const Content::VramRect& left, const Content::VramRect& right) {
-  return left.x == right.x && left.y == right.y && left.w == right.w &&
-         left.h == right.h;
-}
-
-struct FileRead {
-  AssetFileStream stream = AssetFileStream::kWeapon;
-  Content::DiscFileExtent file;
-  AssetAddress destination = AssetAddress::kNone;
-};
 
 struct ImageUpload {
   Content::VramRect rect;
@@ -118,24 +96,15 @@ struct PageRange {
   std::uint32_t count = 0;
 };
 
-struct BlockRecord {
-  AssetAddress destination = AssetAddress::kNone;
-  AssetAddress source = AssetAddress::kNone;
-  std::size_t bytes = 0;
+struct SequenceRelease {
+  int target = 0;
+  Content::ActorSequenceKind kind = Content::ActorSequenceKind::kEmbedded;
 };
 
-// Records the loaders' requests, reads, uploads and frees. Heap blocks are
-// byte vectors at fake addresses; a read the queue accepts or refuses copies
-// the disc file at its sector into the destination block at once.
+// Records the loaders' requests, uploads, bindings and frees. Heap blocks are
+// byte vectors at fake addresses; resources share native definitions.
 class FakeAssetHost final : public Content::ActorAssetHost {
  public:
-  FakeAssetHost() {
-    weapon_buffers = {AddBlock(Content::kWeaponGeometryBytes),
-                      AddBlock(Content::kWeaponGeometryBytes)};
-    primary_sequence = AddBlock(Content::kWeaponSequenceBytes);
-    work_sequence = AddBlock(Content::kSequenceWorkBufferBytes);
-  }
-
   AssetAddress AddBlock(std::size_t bytes) {
     const AssetAddress at = Address(next_block_);
     next_block_ += kBlockStride;
@@ -143,14 +112,21 @@ class FakeAssetHost final : public Content::ActorAssetHost {
     return at;
   }
 
-  std::span<std::byte> Block(AssetAddress at) { return Bytes(at, 0); }
+  std::span<std::byte> Block(AssetAddress address) {
+    auto block = blocks_.upper_bound(Raw(address));
+    if (block == blocks_.begin()) {
+      return {};
+    }
+    --block;
+    const std::uintptr_t at = Raw(address) - block->first;
+    if (at > block->second.size()) {
+      return {};
+    }
+    return std::span<std::byte>(block->second).subspan(at);
+  }
 
   void SetTable(AssetFileTable table, std::size_t index, std::uint32_t value) {
     tables_[{table, index}] = value;
-  }
-
-  void AddDiscFile(std::int32_t sector, std::vector<std::byte> bytes) {
-    disc_[sector] = std::move(bytes);
   }
 
   std::uint8_t RequestKind(int slot) const override {
@@ -204,40 +180,7 @@ class FakeAssetHost final : public Content::ActorAssetHost {
     return retire_result != 0;
   }
 
-  AssetAddress AllocateHigh(std::size_t bytes) override {
-    return Allocate(bytes, high_blocks);
-  }
-  AssetAddress AllocateLow(std::size_t bytes) override {
-    return Allocate(bytes, low_blocks);
-  }
-  void FreeHigh(AssetAddress block) override { high_frees.push_back(block); }
   void FreeLow(AssetAddress block) override { low_frees.push_back(block); }
-  std::span<std::byte> Bytes(AssetAddress address,
-                             std::size_t /*wanted*/) override {
-    auto block = blocks_.upper_bound(Raw(address));
-    if (block == blocks_.begin()) {
-      return {};
-    }
-    --block;
-    const std::uintptr_t at = Raw(address) - block->first;
-    if (at > block->second.size()) {
-      return {};
-    }
-    return std::span<std::byte>(block->second).subspan(at);
-  }
-  std::span<const std::byte> ReadBytes(AssetAddress address,
-                                       std::size_t wanted) override {
-    for (const auto& entry : immutable_sequences) {
-      if (const auto resource = entry.lock()) {
-        const auto bytes = resource->Bytes();
-        const auto base = reinterpret_cast<std::uintptr_t>(bytes.data());
-        if (Raw(address) >= base && Raw(address) - base <= bytes.size()) {
-          return bytes.subspan(Raw(address) - base);
-        }
-      }
-    }
-    return Bytes(address, wanted);
-  }
 
   std::optional<std::uint32_t> FileTableEntry(AssetFileTable table,
                                               std::size_t index) override {
@@ -246,30 +189,6 @@ class FakeAssetHost final : public Content::ActorAssetHost {
       return std::nullopt;
     }
     return entry->second;
-  }
-  Content::AssetFileReadStart BeginFileRead(AssetFileStream stream,
-                                            Content::DiscFileExtent file,
-                                            AssetAddress destination) override {
-    reads.push_back({stream, file, destination});
-    if (fail_reads) return Content::AssetFileReadStart::kFailed;
-    if (accept_reads) {
-      Deliver(file, destination);
-    }
-    return accept_reads ? Content::AssetFileReadStart::kStarted
-                        : Content::AssetFileReadStart::kQueueFull;
-  }
-  bool ReadRefusedFile(Content::DiscFileExtent file,
-                       AssetAddress destination) override {
-    refused_reads.push_back({AssetFileStream::kWeapon, file, destination});
-    if (fail_fallback_reads) return false;
-    Deliver(file, destination);
-    return true;
-  }
-  bool FileReadFinished(AssetFileStream /*stream*/) override {
-    return read_finished;
-  }
-  void ReleaseFileRead(AssetFileStream stream) override {
-    released_reads.push_back(stream);
   }
 
   AssetTextureSlot TextureSlot(AssetTextureTable table,
@@ -335,45 +254,39 @@ class FakeAssetHost final : public Content::ActorAssetHost {
   void StoreWeapon(int slot, const WeaponAssetRecord& record) override {
     weapons.at(Index(slot)) = record;
   }
+  // Publishes the weapon in `slot` as a resource with its own native
+  // definition.
   Content::WeaponModelResourceRef RememberWeaponResource(int slot) {
-    const auto definition = LoadWeapon(slot);
     auto resource = std::make_shared<const Content::WeaponModelResource>(
-        definition, Block(definition.geometry), weapon_bones.at(Index(slot)));
+        LoadWeapon(slot), std::make_shared<const Content::WepModelDocument>());
     weapon_resources.at(Index(slot)) = resource;
-    weapon_resource_cache[definition.model_id] = resource;
+    native_weapons.emplace_back(resource);
     return resource;
   }
-  Content::WeaponModelResourceRef FindWeaponResource(int model) const override {
-    const auto found = weapon_resource_cache.find(model);
-    return found == weapon_resource_cache.end() ? nullptr
-                                                : found->second.lock();
+  Content::WeaponModelResourceRef FindNativeWeaponResource(
+      const std::shared_ptr<const Content::WepModelDocument>& definition)
+      const override {
+    for (const auto& entry : native_weapons) {
+      if (auto resource = entry.lock();
+          resource && resource->NativeDefinition() == definition) {
+        return resource;
+      }
+    }
+    return nullptr;
   }
   bool BindWeaponResource(
       int target, const Content::WeaponModelResourceRef& resource) override {
-    if (!resource) return false;
-    const auto bytes = resource->Geometry();
-    const auto geometry =
-        target < 2 ? WeaponGeometryBuffer(target) : AllocateLow(bytes.size());
-    if (geometry == AssetAddress::kNone) return false;
-    std::ranges::copy(bytes, Block(geometry).begin());
-    auto definition = resource->Definition();
-    definition.geometry = geometry;
-    StoreWeapon(target, definition);
-    WriteWeaponBones(target, resource->Bones());
+    if (!resource || !resource->NativeDefinition() || refuse_binds) {
+      return false;
+    }
+    StoreWeapon(target, resource->Definition());
     weapon_resources.at(Index(target)) = resource;
-    RecordModelGeometry(geometry, bytes.size());
     return true;
-  }
-  void WriteWeaponBones(int slot, std::span<const std::byte> bones) override {
-    weapon_bones.at(Index(slot)).assign(bones.begin(), bones.end());
   }
   void ClearWeaponSlot(int slot) override {
     weapons.at(Index(slot)).reset();
     weapon_resources.at(Index(slot)).reset();
     cleared_weapons.push_back(slot);
-  }
-  AssetAddress WeaponGeometryBuffer(int slot) const override {
-    return weapon_buffers.at(Index(slot));
   }
   std::span<const std::uint8_t> WeaponMaterialPalettes() const override {
     return material_palettes;
@@ -415,46 +328,53 @@ class FakeAssetHost final : public Content::ActorAssetHost {
     return native_reload_supported ||
            ActorAssetHost::CanReloadNativeActorTexture(slot, texture);
   }
+  bool BindNativeActorTexture(
+      int target,
+      std::shared_ptr<const Content::ShpModelDocument> texture) override {
+    bound_native_textures.emplace_back(target, std::move(texture));
+    return true;
+  }
+  // Publishes the actor in `slot` as a resource with its own textured native
+  // definition.
   Content::ActorModelResourceRef RememberActorResource(int slot) {
-    auto definition = LoadActor(slot);
-    const auto geometry = Block(definition.model);
-    definition.model_data_size = static_cast<std::uint32_t>(geometry.size());
-    const std::array<std::byte, Content::kActorTextureLayoutBytes> layout{};
+    auto definition = std::make_shared<Content::ShpModelDocument>();
+    definition->shp.texture = Content::ShpTexture{
+        .width_byte = 4,
+        .height_byte = 32,
+        .palette_words = 16,
+        .palettes = std::vector<std::uint16_t>(32, 0x7FFF),
+        .pixels = std::vector<std::uint8_t>(std::size_t{8} * 64, 1)};
     auto resource = std::make_shared<const Content::ActorModelResource>(
-        definition, geometry, layout, actor_sequences.at(Index(slot))[0]);
+        LoadActor(slot), std::move(definition));
     actor_resources.at(Index(slot)) = resource;
-    actor_resource_cache[definition.model_id] = resource;
+    native_actors.emplace_back(resource);
     return resource;
   }
-  Content::ActorModelResourceRef FindActorResource(int model) const override {
-    const auto found = actor_resource_cache.find(model);
-    return found == actor_resource_cache.end() ? nullptr : found->second.lock();
+  Content::ActorModelResourceRef FindNativeActorResource(
+      const std::shared_ptr<const Content::ShpModelDocument>& definition,
+      const std::shared_ptr<const Content::ShpModelDocument>& texture)
+      const override {
+    for (const auto& entry : native_actors) {
+      if (auto resource = entry.lock();
+          resource && resource->NativeDefinition() == definition &&
+          resource->NativeTextureDefinition() == texture) {
+        return resource;
+      }
+    }
+    return nullptr;
+  }
+  bool IsCurrentNativeActorResource(
+      const Content::ActorModelResourceRef& resource) const override {
+    return std::ranges::any_of(native_actors, [&](const auto& entry) {
+      return entry.lock() == resource;
+    });
   }
   bool BindActorResource(
       int target, const Content::ActorModelResourceRef& resource) override {
-    if (!resource) return false;
-    const auto bytes = resource->Geometry();
-    const auto geometry = AllocateLow(bytes.size());
-    if (geometry == AssetAddress::kNone) return false;
-    std::ranges::copy(bytes, Block(geometry).begin());
-    auto definition = resource->Definition();
-    definition.model = geometry;
-    const auto sequence =
-        BindActorSequence(target, Content::ActorSequenceKind::kEmbedded,
-                          resource->EmbeddedSequence());
-    if (!sequence) {
-      FreeLow(geometry);
-      return false;
-    }
-    definition.owned_sequence = *sequence;
-    StoreActor(target, definition);
-    WriteActorTextureLayout(target, resource->Layout());
+    if (!resource || refuse_binds) return false;
+    StoreActor(target, resource->Definition());
     actor_resources.at(Index(target)) = resource;
     return true;
-  }
-  void WriteActorTextureLayout(int /*slot*/,
-                               std::span<const std::byte> /*layout*/) override {
-    ++texture_layout_writes;
   }
   void ClearActorSlot(int slot) override {
     actors.at(Index(slot)).reset();
@@ -472,9 +392,6 @@ class FakeAssetHost final : public Content::ActorAssetHost {
                                int /*bone*/) override {
     attached_actors.push_back(slot);
   }
-  void StopModelSounds(AssetAddress sound_bank) override {
-    stopped_sounds.push_back(sound_bank);
-  }
   void StopNativeModelSounds(int slot) override {
     const auto& resource = actor_resources.at(Index(slot));
     if (resource && resource->NativeDefinition()) {
@@ -488,84 +405,22 @@ class FakeAssetHost final : public Content::ActorAssetHost {
   void StoreSequenceBank(int bank, const SharedSequenceBank& value) override {
     banks.at(Index(bank)) = value;
   }
-  AssetAddress PrimarySequenceBuffer() const override {
-    return primary_sequence;
-  }
-  AssetAddress SequenceWorkBuffer() const override { return work_sequence; }
-  std::optional<std::size_t> SequenceBankSize(
-      AssetAddress bank) const override {
-    for (auto entry = sequence_banks.rbegin(); entry != sequence_banks.rend();
-         ++entry) {
-      if (entry->destination == bank) {
-        return entry->bytes;
-      }
-    }
-    return std::nullopt;
-  }
-  Content::ActorSequenceResourceRef FindSequenceResource(
-      int model, int sequence) const override {
-    const auto found = sequence_resource_cache.find({model, sequence});
-    return found == sequence_resource_cache.end() ? nullptr
-                                                  : found->second.lock();
-  }
-  Content::ActorSequenceResourceRef MakeSequenceResource(
-      std::span<const std::byte> bytes, std::uint8_t count) override {
-    auto resource =
-        std::make_shared<const Content::ActorSequenceResource>(bytes, count);
-    immutable_sequences.emplace_back(resource);
-    const auto address =
-        Address(reinterpret_cast<std::uintptr_t>(resource->Bytes().data()));
-    RecordSequenceBank(address, bytes.size());
-    return resource;
-  }
-  std::optional<AssetAddress> BindActorSequence(
+  bool BindNativeActorSequence(
       int target, Content::ActorSequenceKind kind,
-      const Content::ActorSequenceResourceRef& resource) override {
+      std::shared_ptr<const Content::SeqBank> bank) override {
     actor_sequences.at(Index(target)).at(static_cast<std::size_t>(kind)) =
-        resource;
-    return resource ? Address(reinterpret_cast<std::uintptr_t>(
-                          resource->Bytes().data()))
-                    : AssetAddress::kNone;
+        std::move(bank);
+    return true;
   }
   void ReleaseActorSequenceResource(int target,
                                     Content::ActorSequenceKind kind) override {
-    auto& resource =
-        actor_sequences.at(Index(target)).at(static_cast<std::size_t>(kind));
-    if (resource) {
-      resource.reset();
-      return;
-    }
-    const auto actor = LoadActor(target);
-    const auto address =
-        kind == Content::ActorSequenceKind::kEmbedded ? actor.owned_sequence
-        : kind == Content::ActorSequenceKind::kCommon ? actor.common_sequence
-        : kind == Content::ActorSequenceKind::kBattle ? actor.battle_sequence
-                                                      : actor.special_sequence;
-    if (address != AssetAddress::kNone && address != primary_sequence) {
-      FreeLow(address);
-    }
+    released_sequences.push_back({target, kind});
+    actor_sequences.at(Index(target))
+        .at(static_cast<std::size_t>(kind))
+        .reset();
   }
   void ResetActorTextureFrames(int bank) override {
     texture_frame_resets.push_back(bank);
-  }
-
-  void RecordModelGeometry(AssetAddress model, std::size_t bytes) override {
-    geometry_records.push_back({model, AssetAddress::kNone, bytes});
-  }
-  void RecordModelCopy(AssetAddress destination, AssetAddress source,
-                       std::size_t bytes) override {
-    model_copies.push_back({destination, source, bytes});
-  }
-  void ForgetModelGeometry(AssetAddress model) override {
-    forgotten_geometry.push_back(model);
-  }
-  void RecordSequenceBank(AssetAddress bank, std::size_t bytes) override {
-    sequence_banks.push_back({bank, AssetAddress::kNone, bytes});
-  }
-  void RecordSequenceCopy(AssetAddress destination, AssetAddress source,
-                          std::size_t bytes) override {
-    sequence_copies.push_back({destination, source, bytes});
-    sequence_banks.push_back({destination, source, bytes});
   }
   void Refuse(const char* what, std::int64_t /*value*/) override {
     refusals.emplace_back(what);
@@ -584,20 +439,9 @@ class FakeAssetHost final : public Content::ActorAssetHost {
   // The loader state AbandonHeadRequest abandons.
   Content::ActorAssetLoadState load_state;
 
-  bool refuse_allocations = false;
+  bool refuse_binds = false;
   bool native_reload_supported = false;
-  std::vector<AssetAddress> high_blocks;
-  std::vector<AssetAddress> low_blocks;
-  std::vector<AssetAddress> high_frees;
   std::vector<AssetAddress> low_frees;
-
-  bool accept_reads = true;
-  bool fail_reads = false;
-  bool fail_fallback_reads = false;
-  bool read_finished = true;
-  std::vector<FileRead> reads;
-  std::vector<FileRead> refused_reads;
-  std::vector<AssetFileStream> released_reads;
 
   std::array<AssetTextureSlot, Content::kActorTextureSlots> actor_textures{};
   std::array<AssetTextureSlot, Content::kWeaponTextureSlots> weapon_textures{};
@@ -612,13 +456,10 @@ class FakeAssetHost final : public Content::ActorAssetHost {
 
   std::array<std::optional<WeaponAssetRecord>, Content::kWeaponModelSlots>
       weapons{};
-  std::array<std::vector<std::byte>, Content::kWeaponModelSlots> weapon_bones{};
   std::vector<int> cleared_weapons;
-  std::array<AssetAddress, 2> weapon_buffers{};
   std::array<Content::WeaponModelResourceRef, Content::kWeaponModelSlots>
       weapon_resources;
-  std::map<int, std::weak_ptr<const Content::WeaponModelResource>>
-      weapon_resource_cache;
+  std::vector<std::weak_ptr<const Content::WeaponModelResource>> native_weapons;
   std::vector<std::uint8_t> material_palettes;
   int bone_tag = 0;
   std::vector<std::pair<int, int>> bone_tag_queries;
@@ -630,59 +471,27 @@ class FakeAssetHost final : public Content::ActorAssetHost {
   std::vector<int> fade_clears;
   std::vector<int> attached_actors;
   std::vector<ActorPlacement> placements;
-  std::vector<AssetAddress> stopped_sounds;
   std::vector<int> stopped_native_sounds;
+  std::vector<std::pair<int, std::shared_ptr<const Content::ShpModelDocument>>>
+      bound_native_textures;
   std::int16_t room_scale = 0;
-  int texture_layout_writes = 0;
   std::array<Content::ActorModelResourceRef, Content::kActorRecordSlots>
       actor_resources;
-  std::map<int, std::weak_ptr<const Content::ActorModelResource>>
-      actor_resource_cache;
-  std::array<std::array<Content::ActorSequenceResourceRef, 4>,
+  std::vector<std::weak_ptr<const Content::ActorModelResource>> native_actors;
+  std::array<std::array<std::shared_ptr<const Content::SeqBank>,
+                        Content::kActorSequenceKindCount>,
              Content::kActorRecordSlots>
       actor_sequences;
-  std::map<std::pair<int, int>,
-           std::weak_ptr<const Content::ActorSequenceResource>>
-      sequence_resource_cache;
-  std::vector<std::weak_ptr<const Content::ActorSequenceResource>>
-      immutable_sequences;
+  std::vector<SequenceRelease> released_sequences;
 
   std::array<SharedSequenceBank, Content::kSharedSequenceBanks> banks{};
   std::vector<int> texture_frame_resets;
-  AssetAddress primary_sequence = AssetAddress::kNone;
-  AssetAddress work_sequence = AssetAddress::kNone;
-
-  std::vector<BlockRecord> geometry_records;
-  std::vector<BlockRecord> model_copies;
-  std::vector<BlockRecord> sequence_banks;
-  std::vector<BlockRecord> sequence_copies;
-  std::vector<AssetAddress> forgotten_geometry;
   std::vector<std::string> refusals;
 
  private:
-  AssetAddress Allocate(std::size_t bytes, std::vector<AssetAddress>& log) {
-    if (refuse_allocations) {
-      return AssetAddress::kNone;
-    }
-    const AssetAddress at = AddBlock(bytes);
-    log.push_back(at);
-    return at;
-  }
-
-  void Deliver(const Content::DiscFileExtent& file, AssetAddress destination) {
-    const auto disc_file = disc_.find(file.sector);
-    if (disc_file == disc_.end()) {
-      return;
-    }
-    const std::span<std::byte> to = Bytes(destination, 0);
-    std::copy_n(disc_file->second.begin(),
-                std::min(to.size(), disc_file->second.size()), to.begin());
-  }
-
   std::uintptr_t next_block_ = kFirstBlock;
   std::map<std::uintptr_t, std::vector<std::byte>> blocks_;
   std::map<std::pair<AssetFileTable, std::size_t>, std::uint32_t> tables_;
-  std::map<std::int32_t, std::vector<std::byte>> disc_;
 };
 
 ActorAssetRequest Request(ActorAssetKind kind, int target, int model) {
@@ -693,67 +502,33 @@ ActorAssetRequest Request(ActorAssetKind kind, int target, int model) {
   return request;
 }
 
-// A WEP file (30DB0.c:640-800): two bones, one flat triangle, a 32-pixel wide
-// texture with one CLUT, then the bones.
 constexpr int kWepModel = 12;
-constexpr std::uint32_t kWepTableOffset = 40;
-constexpr std::int32_t kWepSector = 40 + 104024;
-constexpr std::size_t kWepGeometryAt = 0x10;
-constexpr std::uint32_t kWepGeometryBytes = 0x50;
-constexpr std::size_t kWepPolygonAt = 0x40;
-constexpr std::size_t kWepTextureBytes = 1024;
-constexpr std::size_t kTriangleUvAt = 10;
 
-std::size_t PutWeaponPalettes(std::span<std::byte> bytes, std::size_t at) {
-  for (std::uint32_t color = 0; color < 16; ++color, at += 2) {
-    Put16(bytes, at, 0x1000 + color);
-  }
-  for (std::uint32_t palette = 0; palette < 7; ++palette) {
-    for (std::uint32_t color = 0; color < 32; ++color, at += 2) {
-      Put16(bytes, at, 0x2000 + (palette << 8U) + color);
-    }
-  }
-  return at;
-}
-
-std::vector<std::byte> WeaponFile() {
-  std::vector<std::byte> file(kSectorBytes);
-  const std::span<std::byte> bytes(file);
-  bytes[4] = std::byte{2};
-  bytes[5] = std::byte{1};
-  Put16(bytes, 6, 1);
-  Put32(bytes, 0xC, kWepGeometryBytes);
-  const std::span<std::byte> geometry =
-      bytes.subspan(kWepGeometryAt, kWepGeometryBytes);
-  Put32(geometry, 0x3C, static_cast<std::uint32_t>(kWepPolygonAt));
-  geometry[kWepPolygonAt] = std::byte{0x24};
-  std::ranges::fill(geometry.subspan(kWepPolygonAt + kTriangleUvAt, 6),
-                    std::byte{0x08});
-  std::size_t at = kWepGeometryAt + kWepGeometryBytes + 5;
-  bytes[at] = std::byte{16};
-  at = PutWeaponPalettes(bytes, at + 3);
-  bytes[at] = std::byte{0x77};
-  at += kWepTextureBytes;
-  for (std::size_t bone = 0; bone < 16; ++bone) {
-    bytes[at + bone] = static_cast<std::byte>(0xB0 + bone);
-  }
-  return file;
-}
-
-void AddWeaponFile(FakeAssetHost& host) {
-  host.SetTable(AssetFileTable::kWepSectors, Index(kWepModel), 1);
-  host.SetTable(AssetFileTable::kWepOffsets, Index(kWepModel), kWepTableOffset);
-  host.AddDiscFile(kWepSector, WeaponFile());
-  host.material_palettes = {3, 0};
-  host.bone_tag = 5;
-}
-
+// Weapon slot 4 loads model 12 for actor 1 at tag 2 with material 0.
 ActorAssetRequest WeaponRequest(FakeAssetHost& host) {
   ActorAssetRequest request =
       Request(ActorAssetKind::kWeaponModelLoad, 4, kWepModel);
   request.destination = host.AddBlock(16);
   request.sub_kind = 1;
   request.texture_slot = 2;
+  host.material_palettes = {3, 0};
+  host.bone_tag = 5;
+  return request;
+}
+
+// Weapon slot 5 holds model 12 in texture slot 6; the request shares its
+// native definition.
+ActorAssetRequest SharedWeaponRequest(FakeAssetHost& host) {
+  WeaponAssetRecord source;
+  source.bone_count = 2;
+  source.actor_id = 1;
+  source.model_id = kWepModel;
+  source.texture_slot = 6;
+  host.weapons[5] = source;
+  host.weapon_textures[6].references = 1;
+  const auto resource = host.RememberWeaponResource(5);
+  ActorAssetRequest request = WeaponRequest(host);
+  request.native_weapon = resource->NativeDefinition();
   return request;
 }
 
@@ -780,31 +555,9 @@ T& Required(std::optional<T>& value) {
   return *value;
 }
 
-bool SameRead(const FileRead& read, AssetFileStream stream, std::int32_t sector,
-              std::int32_t bytes) {
-  return read.stream == stream && read.file.sector == sector &&
-         read.file.bytes == bytes;
-}
-
 bool SameClut(const ClutUpload& left, const ClutUpload& right) {
   return left.row == right.row && left.first == right.first &&
          left.count == right.count;
-}
-
-std::vector<std::int32_t> ReadSectors(const FakeAssetHost& host) {
-  std::vector<std::int32_t> sectors;
-  for (const FileRead& read : host.reads) {
-    sectors.push_back(read.file.sector);
-  }
-  return sectors;
-}
-
-// Runs load steps whose results the test checks elsewhere.
-void StepWeaponLoad(FakeAssetHost& host, ActorAssetLoadState& state,
-                    ActorAssetRequest& request, int steps) {
-  for (int i = 0; i < steps; ++i) {
-    static_cast<void>(Content::UpdateWeaponModelLoad(host, state, request));
-  }
 }
 
 // Two colored polygons of 24 bytes: a triangle (0x34) and a quad (0x3C).
@@ -837,11 +590,13 @@ ActorAssetRequest SharedModelRequest(FakeAssetHost& host) {
   peer.holds_texture_slots = true;
   peer.texture_slot = 5;
   peer.texture_slot_count_minus_one = 1;
-  peer.model = host.AddBlock(0x40);
   host.actors[2] = peer;
-  static_cast<void>(host.RememberActorResource(2));
+  host.actor_textures[5].references = 1;
+  host.actor_textures[6].references = 1;
+  const auto resource = host.RememberActorResource(2);
   host.room_scale = 0x1234;
   ActorAssetRequest request = Request(ActorAssetKind::kActorModelLoad, 3, 9);
+  request.native_model = resource->NativeDefinition();
   request.destination = host.AddBlock(8);
   request.sub_kind = 0xFF;
   request.material = 2;
@@ -849,124 +604,14 @@ ActorAssetRequest SharedModelRequest(FakeAssetHost& host) {
   return request;
 }
 
-void CheckPrivateModelCopy(FakeAssetHost& host, int source, int target) {
-  const auto original = Required(host.actors[Index(source)]).model;
-  const auto copy = Required(host.actors[Index(target)]).model;
-  CHECK(copy != original);
-  CHECK(std::ranges::equal(host.Block(copy), host.Block(original)));
-}
-
-struct SharedWeaponPair {
-  AssetAddress original{};
-  AssetAddress copy{};
-  std::weak_ptr<const Content::WeaponModelResource> resource;
-};
-
-SharedWeaponPair MakeSharedWeapons(FakeAssetHost& host) {
-  WeaponAssetRecord model;
-  model.bone_count = 1;
-  model.actor_id = 1;
-  model.model_id = 12;
-  model.geometry = host.AddBlock(16);
-  model.texture_slot = 3;
-  host.weapons[4] = model;
-  const auto resource = host.RememberWeaponResource(4);
-  host.weapon_textures[3].references = 1;
-  ActorAssetLoadState state;
-  auto request = Request(ActorAssetKind::kWeaponModelLoad, 6, 12);
-  request.destination = host.AddBlock(8);
-  request.shared_weapon = resource;
-  request.sub_kind = 1;
-  REQUIRE(Content::UpdateWeaponModelLoad(host, state, request) == kAssetDone);
-  return {model.geometry, Required(host.weapons[6]).geometry, resource};
-}
-
-struct SharedActorPair {
-  AssetAddress original{};
-  AssetAddress copy{};
-  std::weak_ptr<const Content::ActorModelResource> model;
-  std::weak_ptr<const Content::ActorSequenceResource> common;
-};
-
-SharedActorPair MakeSharedActors(FakeAssetHost& host) {
-  ActorAssetRecord actor = ActorWithModel(9);
-  actor.model = host.AddBlock(0x40);
-  actor.model_data_size = 0x40;
-  host.actors[3] = actor;
-  const auto model = host.RememberActorResource(3);
-  ActorAssetLoadState state;
-  auto request = Request(ActorAssetKind::kActorModelLoad, 5, 9);
-  request.destination = host.AddBlock(8);
-  request.shared_model = model;
-  request.sub_kind = 0xFF;
-  REQUIRE(Content::UpdateActorModelLoad(host, state, request) == kAssetDone);
-  CheckPrivateModelCopy(host, 3, 5);
-  const std::array<std::byte, 4> bytes{};
-  const auto sequence = host.MakeSequenceResource(bytes, 1);
-  for (const int slot : {3, 5}) {
-    auto address = host.BindActorSequence(
-        slot, Content::ActorSequenceKind::kCommon, sequence);
-    Required(host.actors[Index(slot)]).common_sequence = Required(address);
-  }
-  return {actor.model, Required(host.actors[5]).model, model, sequence};
-}
-
-void ReleaseLastSharedActor(FakeAssetHost& host, const SharedActorPair& pair) {
-  CHECK(Content::ReleaseActorModel(host, 5) == 0);
-  CHECK(host.stopped_sounds == std::vector{pair.copy});
-  CHECK(host.low_frees == std::vector{pair.original, pair.copy});
-  CHECK(pair.model.expired());
-  CHECK(pair.common.expired());
-  CHECK(host.cleared_actors == std::vector{3, 6, 5});
-}
-
-// Actor 3's battle sequence 2 is at sector 5000; sequence 3 has no file.
-void AddBattleSequenceActor(FakeAssetHost& host) {
-  ActorAssetRecord actor = ActorWithModel(9);
-  actor.battle_sequence_lbas[2] = 5000;
-  actor.battle_sequence_sizes[2] = 0x1800;
-  actor.battle_sequence_sizes[3] = 0x7FF;
-  host.actors[3] = actor;
-  host.read_finished = false;
-}
-
+// Material 6's sequence is 1 sector at offset 20; material model entry 7 has
+// no file and entry 8 is 1 sector at offset 30.
 void AddSequenceTables(FakeAssetHost& host) {
   host.SetTable(AssetFileTable::kMaterialSequenceSectors, 6, 1);
   host.SetTable(AssetFileTable::kMaterialSequenceOffsets, 6, 20);
   host.SetTable(AssetFileTable::kMaterialModelSequenceSectors, 7, 0);
   host.SetTable(AssetFileTable::kMaterialModelSequenceSectors, 8, 1);
   host.SetTable(AssetFileTable::kMaterialModelSequenceOffsets, 8, 30);
-  host.read_finished = false;
-}
-
-int StartSequenceLoad(FakeAssetHost& host, ActorAssetRequest& request) {
-  ActorAssetLoadState state;
-  return Content::UpdateActorSequenceLoad(host, state, request);
-}
-
-// Actors 2-4 hold model 9; actor 2's common sequence has flags 5.
-AssetAddress AddCommonSequencePeers(FakeAssetHost& host) {
-  ActorAssetRecord peer = ActorWithModel(9);
-  peer.common_entry_count = 5;
-  const std::array<std::byte, 8> bytes{};
-  const auto resource = host.MakeSequenceResource(bytes, 5);
-  auto address =
-      host.BindActorSequence(2, Content::ActorSequenceKind::kCommon, resource);
-  peer.common_sequence = Required(address);
-  host.sequence_resource_cache[{9, 0}] = resource;
-  host.actors[2] = peer;
-  host.actors[3] = ActorWithModel(9);
-  host.actors[4] = ActorWithModel(9);
-  return peer.common_sequence;
-}
-
-// A common sequence file with flags 7 and 6 bytes of data ending in 0xC7.
-AssetAddress OwnCommonSequenceFile(FakeAssetHost& host) {
-  const AssetAddress file = host.AddBlock(16);
-  host.Block(file)[0] = std::byte{7};
-  Put32(host.Block(file), 4, 6);
-  host.Block(file)[15] = std::byte{0xC7};
-  return file;
 }
 
 ActorAssetRecord BattleSequenceActor(FakeAssetHost& host) {
@@ -1108,11 +753,9 @@ TEST_CASE("Owned asset requests carry their tickets through the queue",
   FakeAssetHost& host = *owner;
   const Content::ActorAssetTicket first = Submit(host, 1);
   ActorAssetRequest second_request = PartRequest(2);
-  const std::array<std::byte, 4> geometry{};
-  const std::array<std::byte, Content::kActorTextureLayoutBytes> layout{};
   second_request.shared_model =
-      std::make_shared<const Content::ActorModelResource>(
-          ActorWithModel(2), geometry, layout, nullptr);
+      std::make_shared<const Content::ActorModelResource>(ActorWithModel(2),
+                                                          nullptr);
   const std::optional<Content::ActorAssetTicket> submitted_second =
       Content::SubmitActorAssetRequest(host, second_request, kPreviewOwner);
   REQUIRE(submitted_second.has_value());
@@ -1301,25 +944,6 @@ TEST_CASE("Cancelling an owned head abandons its loader or changes nothing",
   CHECK(Outcome(host, head) == ActorAssetOutcome::kCancelled);
 }
 
-TEST_CASE("Cancelling an owner's weapon load mid-read frees its file",
-          "[content-slice][content][actor-assets][asset-ownership]") {
-  const auto owner = std::make_unique<FakeAssetHost>();
-  FakeAssetHost& host = *owner;
-  AddWeaponFile(host);
-  host.read_finished = false;
-  ActorAssetRequest request = WeaponRequest(host);
-  request.destination = AssetAddress::kNone;
-  REQUIRE(Content::SubmitActorAssetRequest(host, request, kActorOwner));
-  REQUIRE(Content::UpdateWeaponModelLoad(host, host.load_state,
-                                         host.requests[0]) == kAssetPending);
-  REQUIRE(host.high_blocks.size() == 1);
-  CHECK(Content::CancelActorAssetRequests(host, kActorOwner));
-  CHECK(host.abandoned == std::vector{ActorAssetKind::kWeaponModelLoad});
-  CHECK(host.high_frees == host.high_blocks);
-  CHECK_FALSE(host.load_state.weapon_file_loaded);
-  CHECK_FALSE(Content::HasActorAssetRequests(host, kActorOwner));
-}
-
 TEST_CASE("Clearing the asset queue cancels every owned request",
           "[content-slice][content][actor-assets][asset-ownership]") {
   const auto owner = std::make_unique<FakeAssetHost>();
@@ -1335,218 +959,6 @@ TEST_CASE("Clearing the asset queue cancels every owned request",
   CHECK(host.abandoned == std::vector{ActorAssetKind::kWeaponModelParse});
   CHECK(Outcome(host, head) == Content::ActorAssetOutcome::kCancelled);
   CHECK(Outcome(host, tail) == Content::ActorAssetOutcome::kCancelled);
-}
-
-namespace {
-// A weapon parse stopped waiting on its primitives with its record bound;
-// returns the parse request the queue head would hold.
-ActorAssetRequest WeaponParseAwaitingPrimitives(FakeAssetHost& host,
-                                                ActorAssetLoadState& state) {
-  AddWeaponFile(host);
-  ActorAssetRequest request = WeaponRequest(host);
-  StepWeaponLoad(host, state, request, 2);
-  REQUIRE(state.parse_phase == 1);
-  REQUIRE(host.weapons[4].has_value());
-  REQUIRE(host.low_blocks.size() == 1);
-  request.kind = static_cast<std::uint8_t>(ActorAssetKind::kWeaponModelParse);
-  return request;
-}
-
-// Runs a fresh weapon load from its first step until it stops pending.
-int LoadWeaponAfresh(FakeAssetHost& host) {
-  ActorAssetLoadState state;
-  ActorAssetRequest request = WeaponRequest(host);
-  int result = kAssetPending;
-  for (int step = 0; step < 4 && result == kAssetPending; ++step) {
-    result = Content::UpdateWeaponModelLoad(host, state, request);
-  }
-  return result;
-}
-}  // namespace
-
-TEST_CASE("Abandoning a weapon parse waiting on its primitives discards it",
-          "[content-slice][content][actor-assets][asset-ownership]") {
-  const auto owner = std::make_unique<FakeAssetHost>();
-  FakeAssetHost& host = *owner;
-  ActorAssetLoadState state;
-  const ActorAssetRequest request = WeaponParseAwaitingPrimitives(host, state);
-  Content::AbandonActorAssetLoad(host, state, request);
-  CHECK(state.parse_phase == 0);
-  CHECK_FALSE(host.weapons[4].has_value());
-  CHECK(host.low_frees == host.low_blocks);
-  CHECK(host.forgotten_geometry == host.low_blocks);
-  CHECK(std::ranges::all_of(host.weapon_textures, [](const auto& slot) {
-    return slot.references == 0;
-  }));
-  // The slot parses again from the start.
-  CHECK(LoadWeaponAfresh(host) == kAssetDone);
-  CHECK(Required(host.weapons[4]).bone_count == 2);
-}
-
-TEST_CASE("Abandoning a weapon model load mid-read frees its file block",
-          "[content-slice][content][actor-assets][asset-ownership]") {
-  const auto owner = std::make_unique<FakeAssetHost>();
-  FakeAssetHost& host = *owner;
-  AddWeaponFile(host);
-  host.read_finished = false;
-  ActorAssetLoadState state;
-  ActorAssetRequest request = WeaponRequest(host);
-  REQUIRE(Content::UpdateWeaponModelLoad(host, state, request) ==
-          kAssetPending);
-  REQUIRE(host.high_blocks.size() == 1);
-  Content::AbandonActorAssetLoad(host, state, request);
-  CHECK(host.high_frees == host.high_blocks);
-  CHECK(state.model_phase == 0);
-  CHECK_FALSE(state.weapon_file_loaded);
-  CHECK(state.weapon_file == AssetAddress::kNone);
-  CHECK_FALSE(host.weapons[4].has_value());
-  host.read_finished = true;
-  CHECK(LoadWeaponAfresh(host) == kAssetDone);
-}
-
-TEST_CASE("Abandoning a weapon model load mid-parse discards its record",
-          "[content-slice][content][actor-assets][asset-ownership]") {
-  const auto owner = std::make_unique<FakeAssetHost>();
-  FakeAssetHost& host = *owner;
-  ActorAssetLoadState state;
-  ActorAssetRequest request = WeaponParseAwaitingPrimitives(host, state);
-  request.kind = static_cast<std::uint8_t>(ActorAssetKind::kWeaponModelLoad);
-  Content::AbandonActorAssetLoad(host, state, request);
-  CHECK_FALSE(host.weapons[4].has_value());
-  CHECK(host.low_frees == host.low_blocks);
-  CHECK(host.high_frees == host.high_blocks);
-  CHECK(state.parse_phase == 0);
-  CHECK(state.model_phase == 0);
-  CHECK(state.weapon_cursor == AssetAddress::kNone);
-}
-
-TEST_CASE("Abandoning an unstarted weapon model load frees nothing",
-          "[content-slice][content][actor-assets][asset-ownership]") {
-  const auto owner = std::make_unique<FakeAssetHost>();
-  FakeAssetHost& host = *owner;
-  AddWeaponFile(host);
-  host.refuse_allocations = true;
-  ActorAssetLoadState state;
-  ActorAssetRequest request = WeaponRequest(host);
-  // The refused read leaves the loader at its start with its file unread.
-  REQUIRE(Content::UpdateWeaponModelLoad(host, state, request) ==
-          kAssetRefused);
-  REQUIRE(state.weapon_file_loaded);
-  Content::AbandonActorAssetLoad(host, state, request);
-  CHECK(host.high_frees.empty());
-  CHECK_FALSE(state.weapon_file_loaded);
-}
-
-namespace {
-// Queues actor 3's battle sequence for kActorOwner and starts its read.
-void StartOwnedBattleSequence(FakeAssetHost& host) {
-  AddBattleSequenceActor(host);
-  REQUIRE(Content::SubmitActorAssetRequest(
-      host, Request(ActorAssetKind::kSequenceLoad, 3, 2), kActorOwner));
-  REQUIRE(Content::UpdateActorSequenceLoad(host, host.load_state,
-                                           host.requests[0]) == kAssetPending);
-  REQUIRE(host.high_blocks.size() == 1);
-}
-}  // namespace
-
-TEST_CASE("Cancelling an owner's sequence load mid-read frees its file",
-          "[content-slice][content][actor-assets][asset-ownership]") {
-  const auto owner = std::make_unique<FakeAssetHost>();
-  FakeAssetHost& host = *owner;
-  StartOwnedBattleSequence(host);
-  CHECK(Content::CancelActorAssetRequests(host, kActorOwner));
-  CHECK(host.abandoned == std::vector{ActorAssetKind::kSequenceLoad});
-  CHECK(host.high_frees == host.high_blocks);
-  CHECK_FALSE(host.load_state.sequence_file_owned);
-  CHECK(host.load_state.sequence_file == AssetAddress::kNone);
-  CHECK_FALSE(Content::HasActorAssetRequests(host, kActorOwner));
-}
-
-TEST_CASE("A sequence load cancelled before its parse leaves nothing to parse",
-          "[content-slice][content][actor-assets][asset-ownership]") {
-  const auto owner = std::make_unique<FakeAssetHost>();
-  FakeAssetHost& host = *owner;
-  StartOwnedBattleSequence(host);
-  host.read_finished = true;
-  REQUIRE(Content::UpdateActorSequenceLoad(host, host.load_state,
-                                           host.requests[0]) == kAssetPending);
-  CHECK(Content::CancelActorAssetRequests(host, kActorOwner));
-  CHECK(host.high_frees == host.high_blocks);
-  // The next sequence load reads its own file, not the freed one.
-  host.read_finished = false;
-  ActorAssetRequest next = Request(ActorAssetKind::kSequenceLoad, 3, 2);
-  CHECK(Content::UpdateActorSequenceLoad(host, host.load_state, next) ==
-        kAssetPending);
-  CHECK(host.reads.size() == 2);
-  CHECK(host.high_blocks.size() == 2);
-}
-
-TEST_CASE("Abandoning an unstarted sequence load frees no earlier file",
-          "[content-slice][content][actor-assets][asset-ownership]") {
-  const auto owner = std::make_unique<FakeAssetHost>();
-  FakeAssetHost& host = *owner;
-  AddBattleSequenceActor(host);
-  ActorAssetLoadState state;
-  // An earlier load's file, freed when that load finished.
-  const AssetAddress earlier = host.AllocateHigh(2048);
-  host.FreeHigh(earlier);
-  state.sequence_file = earlier;
-  // A battle sequence without a file ends at its start with its flag set.
-  ActorAssetRequest empty = Request(ActorAssetKind::kSequenceLoad, 3, 3);
-  REQUIRE(Content::UpdateActorSequenceLoad(host, state, empty) == kAssetDone);
-  REQUIRE(state.sequence_file_owned);
-  Content::AbandonActorAssetLoad(host, state,
-                                 Request(ActorAssetKind::kSequenceLoad, 3, 2));
-  CHECK(host.high_frees == std::vector{earlier});
-  CHECK_FALSE(state.sequence_file_owned);
-  CHECK(state.sequence_file == AssetAddress::kNone);
-}
-
-TEST_CASE("Abandoning an actor model load frees its file block",
-          "[content-slice][content][actor-assets][asset-ownership]") {
-  const auto owner = std::make_unique<FakeAssetHost>();
-  FakeAssetHost& host = *owner;
-  AddShpTables(host);
-  host.read_finished = false;
-  ActorAssetLoadState state;
-  ActorAssetRequest request = Request(ActorAssetKind::kActorModelLoad, 3, 20);
-  REQUIRE(Content::UpdateActorModelLoad(host, state, request) == kAssetPending);
-  REQUIRE(host.high_blocks.size() == 1);
-  Content::AbandonActorAssetLoad(host, state, request);
-  CHECK(host.high_frees == host.high_blocks);
-  CHECK(state.model_phase == 0);
-  CHECK(state.model_file == AssetAddress::kNone);
-  CHECK_FALSE(host.actors[3].has_value());
-  // Unownable requests leave the loader alone.
-  ActorAssetLoadState sequence_state;
-  sequence_state.effect_texture_phase = 1;
-  sequence_state.sequence_cursor = Address(0x300);
-  ActorAssetRequest effect_bank = Request(ActorAssetKind::kSequenceLoad, 1, 1);
-  effect_bank.sub_kind = 2;
-  Content::AbandonActorAssetLoad(host, sequence_state, effect_bank);
-  CHECK(sequence_state.effect_texture_phase == 1);
-  CHECK(sequence_state.sequence_cursor == Address(0x300));
-}
-
-TEST_CASE("Idle loaders release their parse cursors",
-          "[content-slice][content][actor-assets][asset-ownership]") {
-  ActorAssetLoadState state;
-  state.weapon_cursor = Address(0x100);
-  state.model_cursor = Address(0x200);
-  state.sequence_cursor = Address(0x300);
-  state.parse_phase = 1;
-  // A sequence parse finishes in its step, so only a model parse keeps its
-  // cursors.
-  ActorAssetLoadState busy = state;
-  Content::ReleaseIdleActorAssetCursors(busy);
-  CHECK(busy.weapon_cursor == state.weapon_cursor);
-  CHECK(busy.model_cursor == state.model_cursor);
-  CHECK(busy.sequence_cursor == AssetAddress::kNone);
-  state.parse_phase = 0;
-  Content::ReleaseIdleActorAssetCursors(state);
-  CHECK(state.weapon_cursor == AssetAddress::kNone);
-  CHECK(state.model_cursor == AssetAddress::kNone);
-  CHECK(state.sequence_cursor == AssetAddress::kNone);
 }
 
 TEST_CASE("Ashley auxiliary sequence requests preserve kind and selector",
@@ -1574,39 +986,18 @@ TEST_CASE("Shared actor model lookups retain immutable resources",
   Required(host.actors[0]).model = host.AddBlock(4);
   const auto resource = host.RememberActorResource(0);
   ActorAssetRequest request = Request(ActorAssetKind::kActorModelLoad, 2, 7);
+  request.native_model = resource->NativeDefinition();
   CHECK(Content::FindSharedActorModel(host, request) == 1);
   CHECK(request.shared_model == resource);
   CHECK(request.data == AssetAddress::kNone);
-  request.model_id = 8;
+  // An equal copy of the definition is a different body: nothing is shared.
+  request.shared_model.reset();
+  request.native_model = std::make_shared<const Content::ShpModelDocument>(
+      *resource->NativeDefinition());
   request.data = Address(99);
   CHECK(Content::FindSharedActorModel(host, request) == 0);
+  CHECK(request.shared_model == nullptr);
   CHECK(request.data == Address(99));
-}
-
-TEST_CASE("Shared actor sequence searches use model and sequence identities",
-          "[content-slice][content][actor-assets][semantic-names][sequence]") {
-  const auto owner = std::make_unique<FakeAssetHost>();
-  FakeAssetHost& host = *owner;
-  for (std::size_t slot = 0; slot < 4; ++slot) {
-    host.actors[slot] = ActorWithModel(7);
-  }
-  const std::array bytes{std::byte{1}, std::byte{2}};
-  const auto common = host.MakeSequenceResource(bytes, 2);
-  const auto battle = host.MakeSequenceResource(bytes, 1);
-  host.sequence_resource_cache[{7, 0}] = common;
-  host.sequence_resource_cache[{7, 4}] = battle;
-  for (const int sequence : {0, 4}) {
-    Required(host.actors[2]).model_id = 7;
-    auto request = Request(ActorAssetKind::kSequenceLoad, 2, sequence);
-    CHECK(Content::FindSharedActorSequence(host, request) == 1);
-    CHECK(request.shared_sequence == (sequence == 0 ? common : battle));
-    CHECK(request.data == AssetAddress::kNone);
-    Required(host.actors[2]).model_id = 8;
-    request.shared_sequence.reset();
-    request.data = Address(99);
-    CHECK(Content::FindSharedActorSequence(host, request) == 0);
-    CHECK(request.data == Address(99));
-  }
 }
 
 TEST_CASE("Model texture offsets move flat polygon UVs and wrap each byte",
@@ -1651,32 +1042,6 @@ TEST_CASE(
   CHECK_FALSE(Content::OffsetModelTextureCoordinates(polygons, 3, true, 0, 0));
 }
 
-TEST_CASE("Model geometry copies allocate a low block and refuse bad sizes",
-          "[content-slice][content][actor-assets]") {
-  const auto owner = std::make_unique<FakeAssetHost>();
-  FakeAssetHost& host = *owner;
-  const AssetAddress source = host.AddBlock(16);
-  std::ranges::generate(host.Block(source), [value = 1]() mutable {
-    return static_cast<std::byte>(value++);
-  });
-  const AssetAddress copy =
-      Content::CopyModelGeometry(host, AssetAddress::kNone, source, 16);
-  REQUIRE(host.low_blocks.size() == 1);
-  CHECK(copy == host.low_blocks[0]);
-  CHECK(std::ranges::equal(host.Block(copy), host.Block(source)));
-  const AssetAddress small = host.AddBlock(8);
-  CHECK(Content::CopyModelGeometry(host, small, source, 16) == small);
-  CHECK(host.Block(small)[7] == std::byte{8});
-  CHECK(Content::CopyModelGeometry(host, AssetAddress::kNone, source, -1) ==
-        AssetAddress::kNone);
-  host.refuse_allocations = true;
-  CHECK(Content::CopyModelGeometry(host, AssetAddress::kNone, source, 16) ==
-        AssetAddress::kNone);
-  CHECK(host.refusals == std::vector<std::string>{"model geometry copy",
-                                                  "model geometry size",
-                                                  "model geometry block"});
-}
-
 TEST_CASE("Shared weapon resources do not depend on the source actor slot",
           "[content-slice][content][actor-assets]") {
   const auto owner = std::make_unique<FakeAssetHost>();
@@ -1692,6 +1057,7 @@ TEST_CASE("Shared weapon resources do not depend on the source actor slot",
       auto request = Request(ActorAssetKind::kWeaponModelLoad, target, 12);
       const auto data = target == 2 ? AssetAddress::kNone : Address(99);
       request.data = data;
+      request.native_weapon = resource->NativeDefinition();
       CHECK(Content::FindSharedWeaponModel(host, request) == 1);
       CHECK(request.shared_weapon == resource);
       CHECK(request.data == data);
@@ -1699,176 +1065,14 @@ TEST_CASE("Shared weapon resources do not depend on the source actor slot",
   }
 }
 
-TEST_CASE("Weapon loads read their WEP file at the table's disc sector",
-          "[content-slice][content][actor-assets]") {
-  const auto owner = std::make_unique<FakeAssetHost>();
-  FakeAssetHost& host = *owner;
-  AddWeaponFile(host);
-  host.read_finished = false;
-  ActorAssetLoadState state;
-  ActorAssetRequest request = WeaponRequest(host);
-  CHECK(Content::UpdateWeaponModelLoad(host, state, request) == kAssetPending);
-  REQUIRE(host.reads.size() == 1);
-  CHECK(SameRead(host.reads[0], AssetFileStream::kWeapon, kWepSector, 2048));
-  REQUIRE(host.high_blocks.size() == 1);
-  CHECK(host.reads[0].destination == host.high_blocks[0]);
-  CHECK(state.model_phase == 1);
-}
-
-TEST_CASE("Weapon loads wait for the WEP read before releasing it",
-          "[content-slice][content][actor-assets]") {
-  const auto owner = std::make_unique<FakeAssetHost>();
-  FakeAssetHost& host = *owner;
-  AddWeaponFile(host);
-  host.read_finished = false;
-  ActorAssetLoadState state;
-  ActorAssetRequest request = WeaponRequest(host);
-  StepWeaponLoad(host, state, request, 1);
-  CHECK(Content::UpdateWeaponModelLoad(host, state, request) == kAssetPending);
-  CHECK(host.released_reads.empty());
-  host.read_finished = true;
-  CHECK(Content::UpdateWeaponModelLoad(host, state, request) == kAssetPending);
-  CHECK(state.model_phase == 2);
-  CHECK(host.released_reads == std::vector{AssetFileStream::kWeapon});
-}
-
-TEST_CASE("Weapon loads read a file the disc queue refuses before waiting",
-          "[content-slice][content][actor-assets][disc-queue]") {
-  const auto owner = std::make_unique<FakeAssetHost>();
-  FakeAssetHost& host = *owner;
-  AddWeaponFile(host);
-  host.accept_reads = false;
-  ActorAssetLoadState state;
-  ActorAssetRequest request = WeaponRequest(host);
-  CHECK(Content::UpdateWeaponModelLoad(host, state, request) == kAssetPending);
-  CHECK(host.reads.size() == 1);
-  REQUIRE(host.refused_reads.size() == 1);
-  CHECK(host.refused_reads[0].file.sector == kWepSector);
-  CHECK(host.refused_reads[0].destination == host.high_blocks.at(0));
-  CHECK(state.model_phase == 2);
-}
-
-TEST_CASE("Weapon loads parse a WEP file the disc queue refused",
-          "[content-slice][content][actor-assets][disc-queue]") {
-  const auto owner = std::make_unique<FakeAssetHost>();
-  FakeAssetHost& host = *owner;
-  AddWeaponFile(host);
-  host.accept_reads = false;
-  ActorAssetLoadState state;
-  ActorAssetRequest request = WeaponRequest(host);
-  StepWeaponLoad(host, state, request, 1);
-  CHECK(Content::UpdateWeaponModelLoad(host, state, request) == kAssetPending);
-  CHECK(Content::UpdateWeaponModelLoad(host, state, request) == kAssetDone);
-  const WeaponAssetRecord& model = Required(host.weapons[4]);
-  CHECK(model.bone_count == 2);
-  CHECK(host.refusals.empty());
-}
-
-TEST_CASE("Failed weapon reads free their file without parsing or fallback",
-          "[content][actor-assets][asset-read-failure]") {
-  const bool fallback = GENERATE(false, true);
-  const auto owner = std::make_unique<FakeAssetHost>();
-  FakeAssetHost& host = *owner;
-  AddWeaponFile(host);
-  host.fail_reads = !fallback;
-  host.accept_reads = !fallback;
-  host.fail_fallback_reads = fallback;
-  ActorAssetLoadState state;
-  ActorAssetRequest request = WeaponRequest(host);
-  CHECK(Content::UpdateWeaponModelLoad(host, state, request) == kAssetRefused);
-  CHECK(host.high_frees == host.high_blocks);
-  CHECK(host.low_blocks.empty());
-  CHECK_FALSE(host.weapons[4].has_value());
-  CHECK(request.data == AssetAddress::kNone);
-  CHECK(host.refused_reads.size() == (fallback ? 1 : 0));
-  CHECK(host.refusals == std::vector<std::string>{"asset file read"});
-  host.fail_reads = host.fail_fallback_reads = false;
-  host.accept_reads = true;
-  CHECK(LoadWeaponAfresh(host) == kAssetDone);
-}
-
-TEST_CASE("Weapon files parse the header, geometry and palettes",
-          "[content-slice][content][actor-assets]") {
-  const auto owner = std::make_unique<FakeAssetHost>();
-  FakeAssetHost& host = *owner;
-  AddWeaponFile(host);
-  ActorAssetLoadState state;
-  ActorAssetRequest request = WeaponRequest(host);
-  CHECK(Content::UpdateWeaponModelLoad(host, state, request) == kAssetPending);
-  CHECK(Content::UpdateWeaponModelLoad(host, state, request) == kAssetPending);
-  CHECK(state.parse_phase == 1);
-  const WeaponAssetRecord& model = Required(host.weapons[4]);
-  CHECK(model.bone_count == 2);
-  CHECK(model.triangle_count == 1);
-  CHECK(model.model_id == kWepModel);
-}
-
-TEST_CASE("Weapon files keep their geometry block and every palette",
-          "[content-slice][content][actor-assets]") {
-  const auto owner = std::make_unique<FakeAssetHost>();
-  FakeAssetHost& host = *owner;
-  AddWeaponFile(host);
-  ActorAssetLoadState state;
-  ActorAssetRequest request = WeaponRequest(host);
-  StepWeaponLoad(host, state, request, 2);
-  const WeaponAssetRecord& model = Required(host.weapons[4]);
-  REQUIRE(host.low_blocks.size() == 1);
-  CHECK(model.geometry == host.low_blocks[0]);
-  CHECK(model.palette_color_count == 48);
-  CHECK(model.working_palette[15] == 0x100F);
-  CHECK(model.palettes[6][31] == 0x261F);
-}
-
-TEST_CASE("Weapon files upload their texture into the first free slot",
-          "[content-slice][content][actor-assets]") {
-  const auto owner = std::make_unique<FakeAssetHost>();
-  FakeAssetHost& host = *owner;
-  AddWeaponFile(host);
-  host.weapon_textures[0].references = 1;
-  ActorAssetLoadState state;
-  ActorAssetRequest request = WeaponRequest(host);
-  static_cast<void>(Content::UpdateWeaponModelLoad(host, state, request));
-  CHECK(Content::UpdateWeaponModelLoad(host, state, request) == kAssetPending);
-  const WeaponAssetRecord& model = Required(host.weapons[4]);
-  CHECK(model.texture_slot == 1);
-  CHECK(model.palette_slot_offset == 20);
-  CHECK(host.weapon_textures[1].references == 1);
-  REQUIRE(host.images.size() == 1);
-  CHECK(SameRect(host.images[0].rect, {.x = 32, .y = 0xE0, .w = 16, .h = 32}));
-  CHECK(host.images[0].bytes == kWepTextureBytes);
-  CHECK(host.images[0].first == std::byte{0x77});
-}
-
-TEST_CASE("Weapon primitives move UVs into the texture rows and copy the bones",
-          "[content-slice][content][actor-assets]") {
-  const auto owner = std::make_unique<FakeAssetHost>();
-  FakeAssetHost& host = *owner;
-  AddWeaponFile(host);
-  ActorAssetLoadState state;
-  ActorAssetRequest request = WeaponRequest(host);
-  static_cast<void>(Content::UpdateWeaponModelLoad(host, state, request));
-  static_cast<void>(Content::UpdateWeaponModelLoad(host, state, request));
-  CHECK(Content::UpdateWeaponModelLoad(host, state, request) == kAssetDone);
-  const std::span<std::byte> triangle =
-      host.Block(host.low_blocks.at(0)).subspan(kWepPolygonAt);
-  CHECK(triangle[kTriangleUvAt] == std::byte{0x08});
-  CHECK(triangle[kTriangleUvAt + 1] == std::byte{0xE8});
-  CHECK(triangle[kTriangleUvAt + 5] == std::byte{0xE8});
-  REQUIRE(host.weapon_bones[4].size() == 16);
-  CHECK(host.weapon_bones[4][0] == std::byte{0xB0});
-  REQUIRE(host.geometry_records.size() == 1);
-  CHECK(host.geometry_records[0].bytes == kWepGeometryBytes);
-}
-
 TEST_CASE("Weapon loads finish with the owner's attachment bone",
           "[content-slice][content][actor-assets]") {
   const auto owner = std::make_unique<FakeAssetHost>();
   FakeAssetHost& host = *owner;
-  AddWeaponFile(host);
-  host.bone_tag = GENERATE(0, 5);
+  const int bone_tag = GENERATE(0, 5);
   ActorAssetLoadState state;
-  ActorAssetRequest request = WeaponRequest(host);
-  StepWeaponLoad(host, state, request, 2);
+  ActorAssetRequest request = SharedWeaponRequest(host);
+  host.bone_tag = bone_tag;
   CHECK(Content::UpdateWeaponModelLoad(host, state, request) == kAssetDone);
   const WeaponAssetRecord& model = Required(host.weapons[4]);
   CHECK(model.actor_id == 1);
@@ -1883,14 +1087,12 @@ TEST_CASE("Failed weapon attachment lookups never become bone indices",
           "[content-slice][content][actor-assets][weapon-attachment]") {
   const auto owner = std::make_unique<FakeAssetHost>();
   FakeAssetHost& host = *owner;
-  AddWeaponFile(host);
+  ActorAssetLoadState state;
+  ActorAssetRequest request = SharedWeaponRequest(host);
   host.bone_tag = -4;
   SECTION("Missing owner") { host.bone_tag = -1; }
   SECTION("Owner lacks the requested tag") {}
   VS::test_support::ChannelWarnings warnings("content");
-  ActorAssetLoadState state;
-  ActorAssetRequest request = WeaponRequest(host);
-  StepWeaponLoad(host, state, request, 2);
   REQUIRE(Content::UpdateWeaponModelLoad(host, state, request) == kAssetDone);
   const WeaponAssetRecord& model = Required(host.weapons[4]);
   CHECK(model.attachment_bone == std::optional<std::uint32_t>{});
@@ -1898,22 +1100,6 @@ TEST_CASE("Failed weapon attachment lookups never become bone indices",
         std::vector<std::string>{
             "weapon 4 owner 1 attachment tag 2 refused: lookup status " +
             std::to_string(host.bone_tag)});
-}
-
-TEST_CASE("Weapon loads finish with the material palette and free the WEP file",
-          "[content-slice][content][actor-assets]") {
-  const auto owner = std::make_unique<FakeAssetHost>();
-  FakeAssetHost& host = *owner;
-  AddWeaponFile(host);
-  ActorAssetLoadState state;
-  ActorAssetRequest request = WeaponRequest(host);
-  StepWeaponLoad(host, state, request, 3);
-  const WeaponAssetRecord& model = Required(host.weapons[4]);
-  CHECK(model.working_palette[16] == 0x2300);
-  REQUIRE(host.cluts.size() == 1);
-  CHECK(SameClut(host.cluts[0], {.row = 14, .first = 160, .count = 48}));
-  CHECK(host.high_frees == host.high_blocks);
-  CHECK(state.model_phase == 0);
 }
 
 TEST_CASE("Weapon material palettes copy the palette and upload the CLUT",
@@ -1952,7 +1138,7 @@ TEST_CASE("Weapon material palettes refuse materials without a palette",
                                                   "weapon palette record"});
 }
 
-TEST_CASE("Weapon releases free unshared geometry and drop texture references",
+TEST_CASE("Weapon releases drop texture references",
           "[content-slice][content][actor-assets]") {
   const auto owner = std::make_unique<FakeAssetHost>();
   FakeAssetHost& host = *owner;
@@ -1960,15 +1146,13 @@ TEST_CASE("Weapon releases free unshared geometry and drop texture references",
   model.bone_count = 2;
   model.actor_id = 1;
   model.model_id = 12;
-  model.geometry = host.AddBlock(16);
   model.texture_slot = 6;
   model.wide_texture = true;
   host.weapons[5] = model;
   host.weapon_textures[6].references = 2;
   host.weapon_textures[7].references = 1;
   CHECK(Content::ReleaseWeaponModel(host, 5) == 0);
-  CHECK(host.forgotten_geometry == std::vector{model.geometry});
-  CHECK(host.low_frees == std::vector{model.geometry});
+  CHECK(host.low_frees.empty());
   CHECK(host.weapon_textures[6].references == 1);
   CHECK(host.weapon_textures[7].references == 0);
   CHECK(host.cleared_weapons == std::vector{5});
@@ -1984,20 +1168,24 @@ TEST_CASE("Weapon releases refuse an empty or out of range slot",
   CHECK(host.cleared_weapons.empty());
 }
 
-TEST_CASE("Weapon releases free private geometry and retain shared definitions",
+TEST_CASE("Weapon releases retain shared definitions until the last owner",
           "[content-slice][content][actor-assets]") {
   const auto owner = std::make_unique<FakeAssetHost>();
   FakeAssetHost& host = *owner;
-  const auto pair = MakeSharedWeapons(host);
-  CHECK(pair.copy != pair.original);
+  ActorAssetLoadState state;
+  ActorAssetRequest request = SharedWeaponRequest(host);
+  std::weak_ptr<const Content::WeaponModelResource> resource =
+      host.weapon_resources[5];
+  REQUIRE(Content::UpdateWeaponModelLoad(host, state, request) == kAssetDone);
+  request.shared_weapon.reset();
+  CHECK(host.weapon_textures[6].references == 2);
+  CHECK(Content::ReleaseWeaponModel(host, 5) == 0);
+  CHECK_FALSE(resource.expired());
   CHECK(Content::ReleaseWeaponModel(host, 4) == 0);
-  CHECK(host.low_frees == std::vector{pair.original});
-  CHECK_FALSE(pair.resource.expired());
-  CHECK(Content::ReleaseWeaponModel(host, 6) == 0);
-  CHECK(host.low_frees == std::vector{pair.original, pair.copy});
-  CHECK(pair.resource.expired());
-  CHECK(host.weapon_textures[3].references == 0);
-  CHECK(host.cleared_weapons == std::vector{4, 6});
+  CHECK(resource.expired());
+  CHECK(host.weapon_textures[6].references == 0);
+  CHECK(host.low_frees.empty());
+  CHECK(host.cleared_weapons == std::vector{5, 4});
 }
 
 TEST_CASE("Actor model loads fall back to model zero's SHP file",
@@ -2005,14 +1193,12 @@ TEST_CASE("Actor model loads fall back to model zero's SHP file",
   const auto owner = std::make_unique<FakeAssetHost>();
   FakeAssetHost& host = *owner;
   AddShpTables(host);
-  host.read_finished = false;
-  ActorAssetLoadState state;
   ActorAssetRequest request = Request(ActorAssetKind::kActorModelLoad, 3, 20);
-  CHECK(Content::UpdateActorModelLoad(host, state, request) == kAssetPending);
+  const auto source = Content::ResolveActorModelSource(host, request);
   CHECK(request.model_id == 0);
-  REQUIRE(host.reads.size() == 1);
-  CHECK(SameRead(host.reads[0], AssetFileStream::kActorModel, 95007, 4096));
-  CHECK(state.model_phase == 1);
+  REQUIRE(source.has_value());
+  CHECK(source->sector == 95007);
+  CHECK(source->bytes == 4096);
 }
 
 namespace {
@@ -2030,7 +1216,6 @@ void ImportModelTables(FakeAssetHost& host,
         AssetFileTable::kShpSectors, index,
         VS::Extract::source_bytes::Read(battle.bytes, 0x80060 + index, 1));
   }
-  host.read_finished = false;
 }
 
 void CheckImportedModelRead(
@@ -2042,15 +1227,13 @@ void CheckImportedModelRead(
   const auto file = std::ranges::find(files, *imported.secondary_source,
                                       &Content::DataStore::Entry::path);
   if (file == files.end()) FAIL("imported source has no file entry");
-  ActorAssetLoadState state;
   auto request = Request(ActorAssetKind::kActorModelLoad, 3, model + 1);
-  CHECK(Content::UpdateActorModelLoad(host, state, request) == kAssetPending);
-  if (host.reads.empty()) FAIL("native model loader made no source read");
-  CHECK(SameRead(
-      host.reads.back(), AssetFileStream::kActorModel,
-      static_cast<std::int32_t>(file->lba),
-      static_cast<std::int32_t>(file->SectorCount() *
-                                Content::DataStore::kDataSectorBytes)));
+  const auto source = Content::ResolveActorModelSource(host, request);
+  if (!source) FAIL("native model selection named no source file");
+  CHECK(source->sector == static_cast<std::int32_t>(file->lba));
+  CHECK(source->bytes ==
+        static_cast<std::int32_t>(file->SectorCount() *
+                                  Content::DataStore::kDataSectorBytes));
   CHECK(imported.actor.secondary_body ==
         VS::test_support::Required(
             VS::Extract::ShpModelIdForDiscPath(file->path)));
@@ -2168,7 +1351,6 @@ void ImportSpecialTables(FakeAssetHost& host,
         AssetFileTable::kMaterialModelSequenceSectors, index,
         VS::Extract::source_bytes::Read(battle.bytes, 0x806FC + index, 1));
   }
-  host.read_finished = false;
 }
 
 void CheckImportedAnimationRead(
@@ -2183,17 +1365,15 @@ void CheckImportedAnimationRead(
   const auto file = std::ranges::find(files, *imported.source,
                                       &Content::DataStore::Entry::path);
   if (file == files.end()) FAIL("Missing bound animation source");
-  ActorAssetLoadState state;
   auto request = Request(ActorAssetKind::kSequenceLoad, 3, selected & 15);
   request.sub_kind = 5;
   request.material = category;
-  CHECK(Content::UpdateActorSequenceLoad(host, state, request) ==
-        kAssetPending);
-  if (host.reads.empty()) FAIL("No native special-animation read");
-  CHECK(
-      SameRead(host.reads.back(), AssetFileStream::kSequence,
-               static_cast<std::int32_t>(file->lba),
-               static_cast<std::int32_t>(file->SectorCount() * kSectorBytes)));
+  const auto source = Content::ResolveMaterialSequenceSource(host, request);
+  if (!source) FAIL("No native special-animation source");
+  CHECK(source->sector == static_cast<std::int32_t>(file->lba));
+  CHECK(source->bytes ==
+        static_cast<std::int32_t>(file->SectorCount() *
+                                  Content::DataStore::kDataSectorBytes));
   CHECK(*imported.animation ==
         VS::test_support::Required(
             VS::Extract::SeqAnimationIdForDiscPath(file->path)));
@@ -2219,7 +1399,6 @@ void CheckRefusedAnimationRead(FakeAssetHost& host, std::uint8_t category,
   auto before = Required(host.actors[3]);
   before.battle_sequence = host.AddBlock(32);
   host.actors[3] = before;
-  const auto reads = host.reads.size();
   for (int repeat = 0; repeat < 2; ++repeat) {
     ActorAssetLoadState state;
     auto request = Request(ActorAssetKind::kSequenceLoad, 3, selection & 15);
@@ -2229,7 +1408,6 @@ void CheckRefusedAnimationRead(FakeAssetHost& host, std::uint8_t category,
     CHECK(Content::UpdateActorSequenceLoad(host, state, request) ==
           kAssetRefused);
     CHECK(host.actors[3] == before);
-    CHECK(host.reads.size() == reads);
     CHECK(host.refusals == std::vector<std::string>{
                                "special sequence slot with no source bank"});
   }
@@ -2267,7 +1445,6 @@ TEST_CASE("Enemy animation import follows body banks and copied selection bits",
   actor.special_sequence_lbas[1] = 7000;
   actor.special_sequence_sizes[1] = 4096;
   host->actors[3] = actor;
-  host->read_finished = false;
   CheckImportedAnimationRead(*host, imported, files, 7, selected);
 }
 
@@ -2542,38 +1719,18 @@ TEST_CASE(
   CHECK(counts.unused == 4);
 }
 
-TEST_CASE(
-    "A cached Ashley model still reloads her resident texture from the file",
-    "[content-slice][content][actor-assets][asset-immutable-sharing]") {
-  const auto owner = std::make_unique<FakeAssetHost>();
-  auto& host = *owner;
-  host.SetTable(AssetFileTable::kShpSectors, Content::kAshleyTextureModelId, 2);
-  host.SetTable(AssetFileTable::kShpOffsets, Content::kAshleyTextureModelId, 7);
-  host.read_finished = false;
-  host.actors[0] = ActorWithModel(Content::kAshleyTextureModelId);
-  const auto geometry = host.AddBlock(0x40);
-  Required(host.actors[0]).model = geometry;
-  static_cast<void>(host.RememberActorResource(0));
-  auto request = Request(ActorAssetKind::kActorModelLoad, 0,
-                         Content::kAshleyTextureModelId);
-  ActorAssetLoadState state;
-  CHECK(Content::UpdateActorModelLoad(host, state, request) == kAssetPending);
-  REQUIRE(host.reads.size() == 1);
-  CHECK(host.reads[0].stream == AssetFileStream::kActorModel);
-  CHECK(state.model_file_allocated);
-  CHECK(request.data != AssetAddress::kNone);
-  CHECK(Required(host.actors[0]).model == geometry);
-}
-
 TEST_CASE("Actor model loads refuse a model missing from the SHP table",
           "[content-slice][content][actor-assets]") {
   const auto owner = std::make_unique<FakeAssetHost>();
   FakeAssetHost& host = *owner;
   AddShpTables(host);
-  ActorAssetLoadState state;
   ActorAssetRequest missing = Request(ActorAssetKind::kActorModelLoad, 3, 30);
-  CHECK(Content::UpdateActorModelLoad(host, state, missing) == kAssetRefused);
+  CHECK_FALSE(Content::ResolveActorModelSource(host, missing).has_value());
   CHECK(host.refusals == std::vector<std::string>{"actor model file table"});
+  // The loader reads no SHP file: a body without a definition is refused.
+  ActorAssetLoadState state;
+  CHECK(Content::UpdateActorModelLoad(host, state, missing) == kAssetRefused);
+  CHECK(host.refusals.back() == "actor model needs a native definition");
 }
 
 namespace {
@@ -2624,242 +1781,6 @@ TEST_CASE("Refused native texture commits release only their new reservation",
             "native actor texture replacement is unsupported"});
 }
 
-namespace {
-// Model 9's SHP file, 2 sectors at offset 7 (30DB0.c:1100-1235): `quads`
-// quads its 0x40-byte model's empty polygon section cannot hold, an 8-byte
-// embedded sequence and a 16x64 texture with 16 palette words, one slot.
-constexpr int kShpModel = 9;
-constexpr std::int32_t kShpSector = 7 + 95000;
-constexpr std::size_t kShpModelAt = 0xF8;
-constexpr std::uint32_t kShpModelBytes = 0x40;
-
-std::vector<std::byte> ShpFile(std::uint32_t quads) {
-  std::vector<std::byte> file(2 * kSectorBytes);
-  const std::span<std::byte> bytes(file);
-  Put32(bytes, 8, quads);
-  Put32(bytes, kShpModelAt - 4, kShpModelBytes);
-  Put32(bytes, kShpModelAt + 0x3C, kShpModelBytes);
-  std::size_t at = kShpModelAt + kShpModelBytes;
-  Put32(bytes, at + 4, 8);
-  at += 16;
-  Put32(bytes, at, 0x500);
-  bytes[at + 5] = std::byte{8};
-  bytes[at + 6] = std::byte{32};
-  bytes[at + 7] = std::byte{16};
-  return file;
-}
-
-// The SHP tables name model 9's file; `quads` adds it to the disc, without
-// which its read delivers zeros.
-void AddShpFile(FakeAssetHost& host, std::optional<std::uint32_t> quads) {
-  host.SetTable(AssetFileTable::kShpSectors, Index(kShpModel), 2);
-  host.SetTable(AssetFileTable::kShpOffsets, Index(kShpModel), 7);
-  if (quads) {
-    host.AddDiscFile(kShpSector, ShpFile(*quads));
-  }
-  host.origins.assign(4 * Index(Content::kActorTextureSlots), 0);
-  host.rows.assign(Content::kActorTextureSlots, 0);
-}
-
-ActorAssetRequest ShpRequest(FakeAssetHost& host, int slot) {
-  ActorAssetRequest request =
-      Request(ActorAssetKind::kActorModelLoad, slot, kShpModel);
-  request.destination = host.AddBlock(8);
-  request.sub_kind = 0xFF;
-  return request;
-}
-
-// Runs `steps` load steps, or until the load stops pending.
-int LoadActorModel(FakeAssetHost& host, ActorAssetLoadState& state,
-                   ActorAssetRequest& request, int steps = 4) {
-  int result = kAssetPending;
-  for (int step = 0; step < steps && result == kAssetPending; ++step) {
-    result = Content::UpdateActorModelLoad(host, state, request);
-  }
-  return result;
-}
-
-int LoadActorModel(FakeAssetHost& host, int slot) {
-  ActorAssetLoadState state;
-  ActorAssetRequest request = ShpRequest(host, slot);
-  return LoadActorModel(host, state, request);
-}
-
-bool HoldsNoActorTextures(const FakeAssetHost& host) {
-  return std::ranges::all_of(host.actor_textures, [](const auto& slot) {
-    return slot.references == 0;
-  });
-}
-
-// `slot` is empty and its texture references and low blocks are returned.
-bool DiscardedActor(const FakeAssetHost& host, int slot) {
-  return !host.actors.at(Index(slot)).has_value() &&
-         HoldsNoActorTextures(host) && host.low_frees == host.low_blocks;
-}
-
-void CheckImmutableModelStorage(FakeAssetHost& host,
-                                const ActorAssetRecord& actor) {
-  CHECK(host.low_blocks == std::vector{actor.model});
-  CHECK_FALSE(host.ReadBytes(actor.owned_sequence, 1).empty());
-  CHECK(host.Bytes(actor.owned_sequence, 1).empty());
-}
-}  // namespace
-
-TEST_CASE("Actor model files load and fix their primitives to place the actor",
-          "[content-slice][content][actor-assets]") {
-  const auto owner = std::make_unique<FakeAssetHost>();
-  FakeAssetHost& host = *owner;
-  AddShpFile(host, 0);
-  CHECK(LoadActorModel(host, 3) == kAssetDone);
-  CHECK(host.refusals.empty());
-  const ActorAssetRecord& actor = Required(host.actors[3]);
-  CHECK(actor.model_id == kShpModel);
-  CHECK(actor.holds_texture_slots);
-  CHECK(actor.texture_slot == 0);
-  CHECK(host.actor_textures[0].references == 1);
-  CheckImmutableModelStorage(host, actor);
-  CHECK(host.placements.size() == 1);
-}
-
-TEST_CASE("A refused actor model parse discards the record it bound",
-          "[content-slice][content][actor-assets]") {
-  const auto owner = std::make_unique<FakeAssetHost>();
-  FakeAssetHost& host = *owner;
-  AddShpFile(host, std::nullopt);
-  CHECK(LoadActorModel(host, 3) == kAssetRefused);
-  CHECK(host.refusals == std::vector<std::string>{"actor model size"});
-  CHECK_FALSE(host.actors[3].has_value());
-  // A later load of the model reads its file rather than sharing the
-  // discarded record.
-  CHECK(LoadActorModel(host, 4) == kAssetRefused);
-  CHECK(host.reads.size() == 2);
-  CHECK_FALSE(host.actors[4].has_value());
-  CHECK(host.high_frees == host.high_blocks);
-}
-
-TEST_CASE("A refused actor texture releases its slots and blocks",
-          "[content-slice][content][actor-assets]") {
-  const auto owner = std::make_unique<FakeAssetHost>();
-  FakeAssetHost& host = *owner;
-  AddShpFile(host, 0);
-  host.origins.clear();
-  CHECK(LoadActorModel(host, 3) == kAssetRefused);
-  CHECK(host.refusals == std::vector<std::string>{"actor texture"});
-  CHECK_FALSE(host.actors[3].has_value());
-  CHECK(HoldsNoActorTextures(host));
-  CHECK(host.low_blocks.size() == 1);
-  CHECK_FALSE(host.actor_sequences[3][0]);
-  CHECK(host.low_frees == host.low_blocks);
-  CHECK(host.retired_pages.empty());
-}
-
-TEST_CASE("A refused actor texture in the fallback slot retires its page",
-          "[content-slice][content][actor-assets]") {
-  const auto owner = std::make_unique<FakeAssetHost>();
-  FakeAssetHost& host = *owner;
-  AddShpFile(host, 0);
-  host.origins.clear();
-  for (int slot = 0; slot < 12; ++slot) {
-    host.actor_textures.at(Index(slot)).references = 1;
-  }
-  CHECK(LoadActorModel(host, 3) == kAssetRefused);
-  REQUIRE(host.reserved_pages.size() == 1);
-  CHECK(host.actor_textures[20].references == 0);
-  REQUIRE(host.retired_pages.size() == 1);
-  CHECK(host.retired_pages[0].first == 31);
-  CHECK(host.retired_pages[0].count == 1);
-  CHECK_FALSE(host.actors[3].has_value());
-}
-
-TEST_CASE("A refused primitives pass discards the actor on its second frame",
-          "[content-slice][content][actor-assets]") {
-  const auto owner = std::make_unique<FakeAssetHost>();
-  FakeAssetHost& host = *owner;
-  AddShpFile(host, 1);
-  ActorAssetLoadState state;
-  ActorAssetRequest request = ShpRequest(host, 3);
-  CHECK(LoadActorModel(host, state, request, 2) == kAssetPending);
-  REQUIRE(state.parse_phase == 1);
-  CHECK(Content::UpdateActorModelLoad(host, state, request) == kAssetRefused);
-  CHECK(host.refusals == std::vector<std::string>{"actor primitives"});
-  CHECK(DiscardedActor(host, 3));
-}
-
-TEST_CASE("A refused companion link discards the copied record",
-          "[content-slice][content][actor-assets]") {
-  const auto owner = std::make_unique<FakeAssetHost>();
-  FakeAssetHost& host = *owner;
-  ActorAssetLoadState state;
-  ActorAssetRequest request = SharedModelRequest(host);
-  request.sub_kind = 9;
-  request.texture_slot = 0xFC;
-  CHECK(Content::UpdateActorModelLoad(host, state, request) == kAssetRefused);
-  CHECK(host.refusals == std::vector<std::string>{"companion parent"});
-  CHECK_FALSE(host.actors[3].has_value());
-  CHECK(host.actors[2].has_value());
-  CHECK(HoldsNoActorTextures(host));
-  CHECK(host.low_frees == host.low_blocks);
-  CHECK(host.low_blocks.size() == 1);
-}
-
-TEST_CASE("Abandoning an actor parse waiting on its primitives discards it",
-          "[content-slice][content][actor-assets][asset-ownership]") {
-  const auto owner = std::make_unique<FakeAssetHost>();
-  FakeAssetHost& host = *owner;
-  AddShpFile(host, 0);
-  ActorAssetLoadState state;
-  ActorAssetRequest request = ShpRequest(host, 3);
-  CHECK(LoadActorModel(host, state, request, 2) == kAssetPending);
-  REQUIRE(state.parse_phase == 1);
-  Content::AbandonActorAssetLoad(host, state, request);
-  CHECK(state.model_phase == 0);
-  CHECK(state.parse_phase == 0);
-  CHECK(DiscardedActor(host, 3));
-  CHECK(host.high_frees == host.high_blocks);
-  // The slot loads again from the start.
-  CHECK(LoadActorModel(host, 3) == kAssetDone);
-  CHECK(host.reads.size() == 2);
-}
-
-TEST_CASE("Abandoning an unstarted model load frees no earlier file",
-          "[content-slice][content][actor-assets][asset-ownership]") {
-  const auto owner = std::make_unique<FakeAssetHost>();
-  FakeAssetHost& host = *owner;
-  AddShpFile(host, 0);
-  ActorAssetLoadState state;
-  ActorAssetRequest loaded = ShpRequest(host, 3);
-  REQUIRE(LoadActorModel(host, state, loaded) == kAssetDone);
-  REQUIRE(host.high_frees == host.high_blocks);
-  // A refused file read leaves the loader at its start, still naming the
-  // file the finished load freed.
-  ActorAssetRequest refused = Request(ActorAssetKind::kActorModelLoad, 2, 30);
-  refused.destination = host.AddBlock(8);
-  REQUIRE(Content::UpdateActorModelLoad(host, state, refused) == kAssetRefused);
-  Content::AbandonActorAssetLoad(host, state, ShpRequest(host, 4));
-  CHECK(host.high_frees == host.high_blocks);
-  CHECK_FALSE(state.model_file_allocated);
-  CHECK(state.model_file == AssetAddress::kNone);
-}
-
-TEST_CASE("A second frame whose actor was released ends the parse",
-          "[content-slice][content][actor-assets]") {
-  const auto owner = std::make_unique<FakeAssetHost>();
-  FakeAssetHost& host = *owner;
-  AddShpFile(host, 0);
-  ActorAssetLoadState state;
-  ActorAssetRequest request = ShpRequest(host, 3);
-  CHECK(LoadActorModel(host, state, request, 2) == kAssetPending);
-  REQUIRE(state.parse_phase == 1);
-  CHECK(Content::ReleaseActorModel(host, 3) == 0);
-  CHECK(Content::UpdateActorModelLoad(host, state, request) == kAssetRefused);
-  CHECK(host.refusals == std::vector<std::string>{"actor record"});
-  CHECK(state.parse_phase == 0);
-  // The next parse starts from its file instead of a stale second frame.
-  ActorAssetRequest next = ShpRequest(host, 4);
-  CHECK(LoadActorModel(host, state, next) == kAssetDone);
-  CHECK(Required(host.actors[4]).model_id == kShpModel);
-}
-
 TEST_CASE("Modelless actors are placed in the room without a model file",
           "[content-slice][content][actor-assets]") {
   const auto owner = std::make_unique<FakeAssetHost>();
@@ -2872,7 +1793,7 @@ TEST_CASE("Modelless actors are placed in the room without a model file",
   CHECK(actor.slot == 4);
   CHECK(actor.occupancy_radius == 0x40);
   CHECK(actor.occupancy_height == 10000);
-  CHECK(host.reads.empty());
+  CHECK(host.actor_resources[4] == nullptr);
 }
 
 TEST_CASE("Modelless actors reset their motion and take placement mode one",
@@ -2888,19 +1809,24 @@ TEST_CASE("Modelless actors reset their motion and take placement mode one",
   CHECK(host.placements[0].mode == 1);
 }
 
-TEST_CASE("Shared actor models copy immutable geometry and retain textures",
+TEST_CASE("Shared actor models bind the immutable resource and retain textures",
           "[content-slice][content][actor-assets]") {
   const auto owner = std::make_unique<FakeAssetHost>();
   FakeAssetHost& host = *owner;
   ActorAssetLoadState state;
   ActorAssetRequest request = SharedModelRequest(host);
   CHECK(Content::UpdateActorModelLoad(host, state, request) == kAssetDone);
+  CHECK(host.refusals.empty());
   CHECK(request.shared_model == host.actor_resources[2]);
+  CHECK(host.actor_resources[3] == host.actor_resources[2]);
   CHECK(request.data == AssetAddress::kNone);
-  CHECK(host.actor_textures[5].references == 1);
-  CHECK(host.actor_textures[6].references == 1);
+  CHECK(host.actor_textures[5].references == 2);
+  CHECK(host.actor_textures[6].references == 2);
   const ActorAssetRecord& actor = Required(host.actors[3]);
-  CheckPrivateModelCopy(host, 2, 3);
+  CHECK(actor.model == AssetAddress::kNone);
+  CHECK(actor.native_model == request.native_model);
+  REQUIRE(host.bound_native_textures.size() == 1);
+  CHECK(host.bound_native_textures[0].first == 3);
   CHECK(actor.scale == 0x1234);
   CHECK(actor.attach_parent == 0xFF);
 }
@@ -2919,23 +1845,23 @@ TEST_CASE("Shared actor models place the actor and upload both palettes",
   CHECK(host.cluts[1].row == 0x19);
 }
 
-TEST_CASE("Actor model releases stop sounds and free files and texture slots",
+TEST_CASE("Actor model releases free the model, sequences and texture slots",
           "[content-slice][content][actor-assets]") {
   const auto owner = std::make_unique<FakeAssetHost>();
   FakeAssetHost& host = *owner;
   ActorAssetRecord actor = ActorWithModel(9);
   actor.model = host.AddBlock(0x40);
-  Put32(host.Block(actor.model), 0x30, 0x20);
-  actor.owned_sequence = host.AddBlock(4);
-  actor.common_sequence = host.AddBlock(4);
   actor.holds_texture_slots = true;
   actor.texture_slot = 20;
   host.actors[3] = actor;
   host.actor_textures[20].references = 1;
   CHECK(Content::ReleaseActorModel(host, 3) == 0);
-  CHECK(host.stopped_sounds == std::vector{Offset(actor.model, 0x20)});
-  CHECK(host.low_frees ==
-        std::vector{actor.model, actor.owned_sequence, actor.common_sequence});
+  CHECK(host.low_frees == std::vector{actor.model});
+  using Content::ActorSequenceKind;
+  REQUIRE(host.released_sequences.size() == 3);
+  CHECK(host.released_sequences[0].kind == ActorSequenceKind::kEmbedded);
+  CHECK(host.released_sequences[1].kind == ActorSequenceKind::kCommon);
+  CHECK(host.released_sequences[2].kind == ActorSequenceKind::kBattle);
   CHECK(host.actor_textures[20].references == 0);
   REQUIRE(host.retired_pages.size() == 1);
   CHECK(host.retired_pages[0].first == 31);
@@ -2978,67 +1904,39 @@ TEST_CASE(
     "[content-slice][content][actor-assets]") {
   const auto owner = std::make_unique<FakeAssetHost>();
   FakeAssetHost& host = *owner;
-  const auto pair = MakeSharedActors(host);
-  CHECK(Content::ReleaseActorModel(host, 3) == 0);
-  CHECK(host.stopped_sounds.empty());
-  CHECK(host.low_frees == std::vector{pair.original});
-  CHECK_FALSE(pair.model.expired());
-  CHECK_FALSE(pair.common.expired());
-  CHECK(host.actors[5].has_value());
+  ActorAssetLoadState state;
+  ActorAssetRequest request = SharedModelRequest(host);
+  REQUIRE(Content::UpdateActorModelLoad(host, state, request) == kAssetDone);
+  request.shared_model.reset();
+  std::weak_ptr<const Content::ActorModelResource> resource =
+      host.actor_resources[2];
+  CHECK(Content::ReleaseActorModel(host, 2) == 0);
+  CHECK(host.stopped_native_sounds.empty());
+  CHECK_FALSE(resource.expired());
   ActorAssetRecord modelless = ActorWithModel(0x7F);
   host.actors[6] = modelless;
   CHECK(Content::ReleaseActorModel(host, 6) == 0);
-  CHECK(host.low_frees == std::vector{pair.original});
-  ReleaseLastSharedActor(host, pair);
-}
-
-TEST_CASE("Battle sequence loads read the actor's own sequence table",
-          "[content-slice][content][actor-assets]") {
-  const auto owner = std::make_unique<FakeAssetHost>();
-  FakeAssetHost& host = *owner;
-  AddBattleSequenceActor(host);
-  ActorAssetLoadState state;
-  ActorAssetRequest request = Request(ActorAssetKind::kSequenceLoad, 3, 2);
-  CHECK(Content::UpdateActorSequenceLoad(host, state, request) ==
-        kAssetPending);
-  REQUIRE(host.reads.size() == 1);
-  CHECK(SameRead(host.reads[0], AssetFileStream::kSequence, 5000, 6144));
-  CHECK(request.data == host.high_blocks.at(0));
-  CHECK(state.sequence_file_owned);
-  CHECK(host.queued.empty());
+  CHECK(Content::ReleaseActorModel(host, 3) == 0);
+  CHECK(host.stopped_native_sounds == std::vector{3});
+  CHECK(resource.expired());
+  CHECK(host.low_frees.empty());
+  CHECK(host.actor_textures[5].references == 0);
+  CHECK(host.actor_textures[6].references == 0);
+  CHECK(host.cleared_actors == std::vector{2, 6, 3});
 }
 
 TEST_CASE("Battle sequence loads end at once without a sequence file",
           "[content-slice][content][actor-assets]") {
   const auto owner = std::make_unique<FakeAssetHost>();
   FakeAssetHost& host = *owner;
-  AddBattleSequenceActor(host);
+  ActorAssetRecord actor = ActorWithModel(9);
+  actor.battle_sequence_sizes[3] = 0x7FF;
+  host.actors[3] = actor;
   ActorAssetLoadState state;
   ActorAssetRequest empty = Request(ActorAssetKind::kSequenceLoad, 3, 3);
   CHECK(Content::UpdateActorSequenceLoad(host, state, empty) == kAssetDone);
-  CHECK(host.reads.empty());
-}
-
-TEST_CASE("Player battle sequence loads also queue the material sequence",
-          "[content-slice][content][actor-assets]") {
-  const auto owner = std::make_unique<FakeAssetHost>();
-  FakeAssetHost& host = *owner;
-  ActorAssetRecord actor = ActorWithModel(0);
-  actor.battle_sequence_lbas[4] = 6000;
-  actor.battle_sequence_sizes[4] = 0x0800;
-  host.actors[0] = actor;
-  host.read_finished = false;
-  ActorAssetLoadState state;
-  ActorAssetRequest request = Request(ActorAssetKind::kSequenceLoad, 0, 4);
-  CHECK(Content::UpdateActorSequenceLoad(host, state, request) ==
-        kAssetPending);
-  REQUIRE(host.queued.size() == 1);
-  CHECK(host.queued[0].kind == 7);
-  CHECK(host.queued[0].sub_kind == 3);
-  CHECK(host.queued[0].material == 4);
-  CHECK(host.requests[0] == host.queued[0]);
-  REQUIRE(host.reads.size() == 1);
-  CHECK(SameRead(host.reads[0], AssetFileStream::kSequence, 6000, 2048));
+  CHECK(host.refusals.empty());
+  CHECK(Required(host.actors[3]) == actor);
 }
 
 TEST_CASE("Sequence files come from the table of each request sub kind",
@@ -3049,15 +1947,18 @@ TEST_CASE("Sequence files come from the table of each request sub kind",
   ActorAssetRequest material = Request(ActorAssetKind::kSequenceLoad, 0, 0);
   material.sub_kind = 3;
   material.material = 6;
-  CHECK(StartSequenceLoad(host, material) == kAssetPending);
+  const auto material_file =
+      Content::ResolveMaterialSequenceSource(host, material);
   ActorAssetRequest pair = Request(ActorAssetKind::kSequenceLoad, 0, 3);
   pair.sub_kind = 4;
   pair.material = 1;
-  CHECK(StartSequenceLoad(host, pair) == kAssetPending);
-  CHECK(ReadSectors(host) ==
-        std::vector<std::int32_t>{20 + 0x18043, 30 + 0x1943E});
-  CHECK(host.low_blocks.empty());
-  CHECK(host.high_blocks.size() == 2);
+  const auto pair_file = Content::ResolveMaterialSequenceSource(host, pair);
+  REQUIRE(material_file.has_value());
+  REQUIRE(pair_file.has_value());
+  CHECK(material_file->sector == 20 + 0x18043);
+  CHECK(material_file->bytes == 2048);
+  CHECK(pair_file->sector == 30 + 0x1943E);
+  CHECK(host.refusals.empty());
 }
 
 TEST_CASE("Material model sequence requests rewrite their material and model",
@@ -3068,10 +1969,11 @@ TEST_CASE("Material model sequence requests rewrite their material and model",
   ActorAssetRequest pair = Request(ActorAssetKind::kSequenceLoad, 0, 3);
   pair.sub_kind = 4;
   pair.material = 1;
-  CHECK(StartSequenceLoad(host, pair) == kAssetPending);
+  const auto file = Content::ResolveMaterialSequenceSource(host, pair);
   CHECK(pair.material == 2);
   CHECK(pair.model_id == 0);
-  CHECK(ReadSectors(host) == std::vector<std::int32_t>{30 + 0x1943E});
+  REQUIRE(file.has_value());
+  CHECK(file->sector == 30 + 0x1943E);
 }
 
 TEST_CASE("Special sequence files come from the actor or end without one",
@@ -3082,62 +1984,22 @@ TEST_CASE("Special sequence files come from the actor or end without one",
   actor.special_sequence_lbas[1] = 7000;
   actor.special_sequence_sizes[1] = 0x1000;
   host.actors[3] = actor;
-  host.read_finished = false;
   ActorAssetLoadState none_state;
   ActorAssetRequest none = Request(ActorAssetKind::kSequenceLoad, 3, 0);
   none.sub_kind = 5;
   CHECK(Content::UpdateActorSequenceLoad(host, none_state, none) == kAssetDone);
-  ActorAssetLoadState special_state;
   ActorAssetRequest special = Request(ActorAssetKind::kSequenceLoad, 3, 2);
   special.sub_kind = 5;
-  CHECK(Content::UpdateActorSequenceLoad(host, special_state, special) ==
-        kAssetPending);
-  REQUIRE(host.reads.size() == 1);
-  CHECK(host.reads[0].file.sector == 7000);
-  CHECK(host.reads[0].file.bytes == 4096);
+  const auto file = Content::ResolveMaterialSequenceSource(host, special);
+  REQUIRE(file.has_value());
+  CHECK(file->sector == 7000);
+  CHECK(file->bytes == 4096);
   ActorAssetLoadState unknown_state;
   ActorAssetRequest unknown = Request(ActorAssetKind::kSequenceLoad, 3, 1);
   unknown.sub_kind = 6;
   CHECK(Content::UpdateActorSequenceLoad(host, unknown_state, unknown) ==
         kAssetRefused);
   CHECK(host.refusals == std::vector<std::string>{"sequence sub kind"});
-}
-
-TEST_CASE("Common sequences share a peer's sequence",
-          "[content-slice][content][actor-assets]") {
-  const auto owner = std::make_unique<FakeAssetHost>();
-  FakeAssetHost& host = *owner;
-  const AssetAddress peer_sequence = AddCommonSequencePeers(host);
-  ActorAssetLoadState state;
-  ActorAssetRequest shared = Request(ActorAssetKind::kSequenceParse, 3, 0);
-  shared.shared_sequence = host.actor_sequences[2][1];
-  CHECK(Content::ParseActorSequence(host, state, shared) == kAssetDone);
-  const ActorAssetRecord& actor = Required(host.actors[3]);
-  CHECK(actor.common_sequence == peer_sequence);
-  CHECK(actor.common_entry_count == 5);
-}
-
-TEST_CASE("Common sequences copy an actor's own sequence file",
-          "[content-slice][content][actor-assets]") {
-  const auto owner = std::make_unique<FakeAssetHost>();
-  FakeAssetHost& host = *owner;
-  static_cast<void>(AddCommonSequencePeers(host));
-  ActorAssetLoadState state;
-  ActorAssetRequest shared = Request(ActorAssetKind::kSequenceParse, 3, 0);
-  shared.shared_sequence = host.actor_sequences[2][1];
-  static_cast<void>(Content::ParseActorSequence(host, state, shared));
-  ActorAssetRequest own = Request(ActorAssetKind::kSequenceParse, 4, 0);
-  own.data = OwnCommonSequenceFile(host);
-  CHECK(Content::ParseActorSequence(host, state, own) == kAssetDone);
-  CHECK(host.low_blocks.empty());
-  const ActorAssetRecord& actor = Required(host.actors[4]);
-  CHECK(actor.common_sequence != Required(host.actors[3]).common_sequence);
-  CHECK(actor.common_entry_count == 7);
-  const auto bytes = host.ReadBytes(actor.common_sequence, 8);
-  REQUIRE(bytes.size() == 8);
-  CHECK(bytes[7] == std::byte{0xC7});
-  REQUIRE(host.sequence_banks.size() == 2);
-  CHECK(host.sequence_banks[1].bytes == 8);
 }
 
 TEST_CASE("Packed shared sequence banks are refused without a definition",
@@ -3151,15 +2013,16 @@ TEST_CASE("Packed shared sequence banks are refused without a definition",
   for (const std::uint8_t sub_kind : {1, 2}) {
     ActorAssetRequest load = Request(ActorAssetKind::kSequenceLoad, 2, 5);
     load.sub_kind = sub_kind;
-    CHECK(StartSequenceLoad(host, load) == kAssetRefused);
+    ActorAssetLoadState load_state;
+    CHECK(Content::UpdateActorSequenceLoad(host, load_state, load) ==
+          kAssetRefused);
     ActorAssetLoadState state;
     ActorAssetRequest parse = Request(ActorAssetKind::kSequenceParse, 2, 0);
     parse.sub_kind = sub_kind;
     parse.data = host.AddBlock(64);
     CHECK(Content::ParseActorSequence(host, state, parse) == kAssetRefused);
   }
-  CHECK(host.reads.empty());
-  CHECK(host.low_blocks.empty());
+  CHECK(host.low_frees.empty());
   CHECK_FALSE(host.banks[1].native_definition);
   CHECK(Required(host.actors[1]) == before);
   CHECK(host.refusals ==
@@ -3226,8 +2089,7 @@ std::shared_ptr<const Content::AnimationSetTextures> NativeSharedTextures(
       Content::ResolveAnimationSetTextures(set, texture));
 }
 
-ActorAssetRequest NativeSharedEffectRequest(FakeAssetHost& host) {
-  host.read_finished = true;
+ActorAssetRequest NativeSharedEffectRequest() {
   auto request = EffectTextureRequest();
   request.kind = static_cast<std::uint8_t>(ActorAssetKind::kSequenceLoad);
   request.sub_kind = 2;
@@ -3244,10 +2106,8 @@ void StageNativeSharedSet(FakeAssetHost& host, ActorAssetLoadState& state,
 }
 
 void CheckNativeEffectOwnership(const FakeAssetHost& host) {
-  CHECK(host.reads.empty());
   CHECK(host.images.empty());
   CHECK(host.reserved_pages.empty());
-  CHECK(host.high_blocks.empty());
 }
 
 // The bank `actor` binds in shared slot 2 once its model is `model`.
@@ -3304,7 +2164,7 @@ TEST_CASE("Shared publication and retirement retain native texture owners",
           "[actor-assets][native-shared-set][native-set-textures]") {
   const auto owner = std::make_unique<FakeAssetHost>();
   auto& host = *owner;
-  auto request = NativeSharedEffectRequest(host);
+  auto request = NativeSharedEffectRequest();
   const auto definition = NativeSharedSet();
   request.native_animation_set = definition;
   request.native_shared_textures = NativeSharedTextures(definition);
@@ -3343,7 +2203,6 @@ TEST_CASE("Native shared publication validates every actor before binding any",
         kAssetRefused);
   CHECK(host.actors == before);
   CHECK_FALSE(host.banks[1].native_definition);
-  CHECK(host.reads.empty());
 }
 
 TEST_CASE("Native shared requests refuse conflicting sources and special slots",
@@ -3379,8 +2238,7 @@ TEST_CASE("Native shared requests refuse conflicting sources and special slots",
   CHECK(Content::UpdateActorSequenceLoad(host, state, request) ==
         kAssetRefused);
   CHECK_FALSE(host.banks[0].native_definition);
-  CHECK(host.reads.empty());
-  CHECK(host.low_blocks.empty());
+  CHECK(host.low_frees.empty());
 }
 
 TEST_CASE("Shared publication refuses equal-size incompatible hierarchies",
@@ -3420,7 +2278,12 @@ TEST_CASE("Battle sequence releases free only sequences no peer shares",
   const ActorAssetRecord actor = BattleSequenceActor(host);
   host.actors[3] = actor;
   CHECK(Content::ReleaseActorSequence(host, 3, 0) == 0);
-  CHECK(host.low_frees == std::vector{actor.battle_sequence});
+  // The bank is an immutable resource: the release drops the actor's
+  // reference and frees no block, so a peer's reference keeps it alive.
+  CHECK(host.low_frees.empty());
+  REQUIRE(host.released_sequences.size() == 1);
+  CHECK(host.released_sequences[0].target == 3);
+  CHECK(host.released_sequences[0].kind == Content::ActorSequenceKind::kBattle);
   const ActorAssetRecord& released = Required(host.actors[3]);
   CHECK(released.battle_sequence == AssetAddress::kNone);
   CHECK(released.sequence_model_id == 0);
@@ -3452,24 +2315,21 @@ TEST_CASE("Malformed effect textures cannot publish native shared sets",
   CHECK(result == kAssetRefused);
   CHECK_FALSE(host.banks[1].native_definition);
   CHECK(host.images.empty());
-  CHECK(host.reads.empty());
 }
 
-TEST_CASE("Clearing a shared set during its effect read releases staging",
+TEST_CASE("Clearing a shared set during its effect staging releases it",
           "[actor-assets][native-shared-set][shared-set-lifecycle]") {
   const auto owner = std::make_unique<FakeAssetHost>();
   auto& host = *owner;
-  auto request = NativeSharedEffectRequest(host);
-  host.read_finished = false;
+  auto request = NativeSharedEffectRequest();
   REQUIRE(Content::QueueActorAssetRequest(host, request) == 0);
   StageNativeSharedSet(host, host.load_state, host.requests[0]);
-  REQUIRE(host.high_blocks.empty());
   host.abandon_head = false;
   CHECK_FALSE(Content::ClearActorAssetQueue(host));
   CHECK(host.requests[0] == request);
   host.abandon_head = true;
   CHECK(Content::ClearActorAssetQueue(host));
-  CHECK(host.high_frees == host.high_blocks);
+  CHECK(host.load_state == ActorAssetLoadState{});
   CHECK_FALSE(host.banks[1].native_definition);
 }
 
@@ -3477,7 +2337,7 @@ TEST_CASE("Shared effect staging acquires its page only on publication",
           "[actor-assets][native-shared-set][shared-set-lifecycle]") {
   const auto owner = std::make_unique<FakeAssetHost>();
   auto& host = *owner;
-  auto request = NativeSharedEffectRequest(host);
+  auto request = NativeSharedEffectRequest();
   ActorAssetLoadState state;
   StageNativeSharedSet(host, state, request);
   CheckNativeEffectOwnership(host);
@@ -3489,7 +2349,6 @@ TEST_CASE("Shared effect staging acquires its page only on publication",
     CHECK(Content::UpdateActorSequenceLoad(host, state, request) == kAssetDone);
     CHECK(host.banks[1].native_definition == request.native_animation_set);
   }
-  CHECK(host.high_frees == host.high_blocks);
   CheckNativeEffectOwnership(host);
 }
 
@@ -3516,77 +2375,6 @@ TEST_CASE("Native effect-only replacement publishes and retires source owners",
   CHECK_FALSE(host.banks[1].native_textures);
   CHECK(host.banks[1].native_definition == definition);
   CheckNativeEffectOwnership(host);
-}
-
-TEST_CASE("Later legacy actor initialization refuses unproven shared skeletons",
-          "[actor-assets][native-shared-set][shared-set-lifecycle]") {
-  const auto owner = std::make_unique<FakeAssetHost>();
-  auto& host = *owner;
-  AddShpFile(host, 0);
-  auto definition =
-      std::make_shared<Content::AnimationSetDocument>(*NativeSharedSet());
-  auto& entry = definition->entries[1];
-  entry.source_selector = kShpModel;
-  entry.animation.bones = 0;
-  entry.skeleton = {};
-  entry.actor_models = {
-      {.model_id = "model.nine", .legacy_model_id = kShpModel}};
-  host.banks[0].native_definition = definition;
-  ActorAssetLoadState state;
-  auto request = ShpRequest(host, 3);
-  const int result = LoadActorModel(host, state, request);
-  CHECK(result == kAssetRefused);
-  CHECK_FALSE(host.actors[3]);
-  CHECK(host.low_frees == host.low_blocks);
-  CHECK(host.high_frees == host.high_blocks);
-}
-
-TEST_CASE("Battle sequence releases keep a sequence a peer shares",
-          "[content-slice][content][actor-assets]") {
-  const auto owner = std::make_unique<FakeAssetHost>();
-  FakeAssetHost& host = *owner;
-  ActorAssetRecord actor = BattleSequenceActor(host);
-  auto sequence =
-      host.MakeSequenceResource(host.Block(actor.battle_sequence), 1);
-  std::weak_ptr retained = sequence;
-  auto address =
-      host.BindActorSequence(3, Content::ActorSequenceKind::kBattle, sequence);
-  actor.battle_sequence = Required(address);
-  REQUIRE(
-      host.BindActorSequence(5, Content::ActorSequenceKind::kBattle, sequence));
-  sequence.reset();
-  host.actors[3] = actor;
-  host.actors[5] = actor;
-  CHECK(Content::ReleaseActorSequence(host, 3, 0) == 0);
-  CHECK(host.low_frees.empty());
-  CHECK_FALSE(retained.expired());
-  CHECK(Required(host.actors[3]).battle_sequence == AssetAddress::kNone);
-  CHECK(Content::ReleaseActorSequence(host, 5, 0) == 0);
-  CHECK(retained.expired());
-}
-
-TEST_CASE("Player battle sequences have the same immutable ownership as peers",
-          "[content-slice][content][actor-assets]") {
-  const auto owner = std::make_unique<FakeAssetHost>();
-  FakeAssetHost& host = *owner;
-  ActorAssetRecord actor = BattleSequenceActor(host);
-  actor.model_id = 0;
-  auto sequence =
-      host.MakeSequenceResource(host.Block(actor.battle_sequence), 1);
-  std::weak_ptr retained = sequence;
-  auto address =
-      host.BindActorSequence(0, Content::ActorSequenceKind::kBattle, sequence);
-  actor.battle_sequence = Required(address);
-  REQUIRE(
-      host.BindActorSequence(1, Content::ActorSequenceKind::kBattle, sequence));
-  sequence.reset();
-  host.actors[0] = actor;
-  host.actors[1] = actor;
-  CHECK(Content::ReleaseActorSequence(host, 1, 0) == 0);
-  CHECK_FALSE(retained.expired());
-  CHECK(Content::ReleaseActorSequence(host, 0, 0) == 0);
-  CHECK(retained.expired());
-  CHECK(host.low_frees.empty());
 }
 
 TEST_CASE("Shared sequence bank releases clear every actor and free the bank",
@@ -3620,7 +2408,7 @@ TEST_CASE("Shared sequence bank releases never wait and refuse bank zero",
   CHECK(host.refusals == std::vector<std::string>{"shared sequence bank"});
 }
 
-TEST_CASE("Special sequence releases free the actor's work sequence",
+TEST_CASE("Special sequence releases drop the actor's special bank",
           "[content-slice][content][actor-assets]") {
   const auto owner = std::make_unique<FakeAssetHost>();
   FakeAssetHost& host = *owner;
@@ -3629,13 +2417,17 @@ TEST_CASE("Special sequence releases free the actor's work sequence",
   actor.battle_animation_count = 4;
   host.actors[5] = actor;
   CHECK(Content::ReleaseActorSequence(host, 5, 4) == 0);
-  CHECK(host.low_frees == std::vector{actor.special_sequence});
+  REQUIRE(host.released_sequences.size() == 1);
+  CHECK(host.released_sequences[0].target == 5);
+  CHECK(host.released_sequences[0].kind ==
+        Content::ActorSequenceKind::kSpecial);
   const ActorAssetRecord& released = Required(host.actors[5]);
   CHECK(released.special_sequence == AssetAddress::kNone);
   CHECK(released.battle_animation_count == 0);
   CHECK(Content::ReleaseActorSequence(host, 5, 3) == 0);
   CHECK(Content::ReleaseActorSequence(host, 6, 5) == -1);
-  CHECK(host.low_frees.size() == 1);
+  CHECK(host.released_sequences.size() == 1);
+  CHECK(host.low_frees.empty());
 }
 
 TEST_CASE(
@@ -3663,149 +2455,11 @@ TEST_CASE("Effect texture loads need a native definition and an effect bank",
   outside.target_slot = 0;
   CHECK(Content::UpdateSequenceEffectTextureLoad(host, state, outside) ==
         kAssetRefused);
-  CHECK(host.reads.empty());
-  CHECK(host.high_blocks.empty());
   CHECK(host.reserved_pages.empty());
   CHECK(host.images.empty());
   CHECK(state == ActorAssetLoadState{});
   CHECK(host.refusals ==
         std::vector<std::string>{"effect texture needs a native definition"});
-}
-
-TEST_CASE("Weapon sequence copies move the fixed block into the destination",
-          "[content-slice][content][actor-assets]") {
-  const auto owner = std::make_unique<FakeAssetHost>();
-  FakeAssetHost& host = *owner;
-  const AssetAddress source = host.AddBlock(Content::kWeaponSequenceBytes);
-  const AssetAddress destination =
-      host.AddBlock(Content::kWeaponSequenceBytes + 4);
-  std::ranges::generate(host.Block(source), [value = 0U]() mutable {
-    return static_cast<std::byte>(value++ & 0xFFU);
-  });
-  host.RecordSequenceBank(source, Content::kWeaponSequenceBytes);
-  std::ranges::fill(host.Block(destination), std::byte{0x6B});
-  REQUIRE(Content::CopyWeaponSequence(host, destination, source));
-  const std::span<std::byte> copied = host.Block(destination);
-  CHECK(std::ranges::equal(copied.first(Content::kWeaponSequenceBytes),
-                           host.Block(source)));
-  CHECK(copied[Content::kWeaponSequenceBytes] == std::byte{0x6B});
-  REQUIRE(host.sequence_copies.size() == 1);
-  CHECK(host.sequence_copies[0].bytes == Content::kWeaponSequenceBytes);
-  CHECK_FALSE(Content::CopyWeaponSequence(host, host.AddBlock(0x100), source));
-  CHECK(host.refusals == std::vector<std::string>{"weapon sequence copy"});
-  CHECK(host.sequence_copies.size() == 1);
-}
-
-TEST_CASE("Weapon sequence copies do not read beyond a short source bank",
-          "[content-slice][content][actor-assets]") {
-  const auto owner = std::make_unique<FakeAssetHost>();
-  FakeAssetHost& host = *owner;
-  constexpr std::size_t kSourceBytes = 0x7608;
-  const AssetAddress source = host.AddBlock(kSourceBytes);
-  const AssetAddress destination = host.AddBlock(Content::kWeaponSequenceBytes);
-  std::ranges::generate(host.Block(source), [value = 0U]() mutable {
-    return static_cast<std::byte>(value++ & 0xFFU);
-  });
-  std::ranges::fill(host.Block(destination), std::byte{0x6B});
-  host.RecordSequenceBank(source, kSourceBytes);
-
-  REQUIRE(Content::CopyWeaponSequence(host, destination, source));
-
-  const std::span<std::byte> copied = host.Block(destination);
-  CHECK(std::ranges::equal(copied.first(kSourceBytes), host.Block(source)));
-  CHECK(std::ranges::all_of(copied.subspan(kSourceBytes), [](std::byte value) {
-    return value == std::byte{0x6B};
-  }));
-  REQUIRE(host.sequence_copies.size() == 1);
-  CHECK(host.sequence_copies[0].bytes == kSourceBytes);
-  CHECK(host.SequenceBankSize(destination) == kSourceBytes);
-}
-
-TEST_CASE("Weapon sequence copies refuse an unknown or oversized bank",
-          "[content-slice][content][actor-assets]") {
-  const auto owner = std::make_unique<FakeAssetHost>();
-  FakeAssetHost& host = *owner;
-  const AssetAddress unknown = host.AddBlock(Content::kWeaponSequenceBytes);
-  const AssetAddress oversized =
-      host.AddBlock(Content::kWeaponSequenceBytes + 4);
-  const AssetAddress destination = host.AddBlock(Content::kWeaponSequenceBytes);
-  std::ranges::fill(host.Block(destination), std::byte{0x6B});
-  std::ranges::generate(host.Block(oversized), [value = 0U]() mutable {
-    return static_cast<std::byte>(value++ & 0xFFU);
-  });
-  host.RecordSequenceBank(oversized, Content::kWeaponSequenceBytes + 4);
-
-  CHECK_FALSE(Content::CopyWeaponSequence(host, destination, unknown));
-  CHECK_FALSE(Content::CopyWeaponSequence(host, destination, oversized));
-  CHECK(host.refusals ==
-        std::vector<std::string>{"weapon sequence source bank",
-                                 "weapon sequence source size"});
-  CHECK(host.sequence_copies.empty());
-  CHECK(std::ranges::all_of(host.Block(destination), [](std::byte value) {
-    return value == std::byte{0x6B};
-  }));
-}
-
-TEST_CASE("Sequence parser refuses a material bank larger than its work buffer",
-          "[content-slice][content][actor-assets]") {
-  const auto owner = std::make_unique<FakeAssetHost>();
-  FakeAssetHost& host = *owner;
-  constexpr std::uint8_t kMaterialSequenceSubKind = 3;
-  constexpr std::uint32_t kOversizedBytes =
-      static_cast<std::uint32_t>(Content::kSequenceWorkBufferBytes + 4);
-  const AssetAddress file = host.AddBlock(8 + kOversizedBytes);
-  std::span<std::byte> file_bytes = host.Block(file);
-  std::memcpy(file_bytes.data() + 4, &kOversizedBytes, sizeof(kOversizedBytes));
-  std::ranges::fill(host.Block(host.work_sequence), std::byte{0x6B});
-  ActorAssetLoadState state;
-  ActorAssetRequest request;
-  request.kind = static_cast<std::uint8_t>(ActorAssetKind::kSequenceLoad);
-  request.sub_kind = kMaterialSequenceSubKind;
-  request.data = file;
-
-  CHECK(Content::ParseActorSequence(host, state, request) == kAssetRefused);
-  CHECK(host.refusals == std::vector<std::string>{"sequence copy destination"});
-  CHECK(host.sequence_banks.empty());
-  CHECK(std::ranges::all_of(
-      host.Block(host.work_sequence),
-      [](std::byte value) { return value == std::byte{0x6B}; }));
-}
-
-TEST_CASE("Failed actor reads leave no file or partially bound record",
-          "[content][actor-assets][asset-read-failure]") {
-  const auto owner = std::make_unique<FakeAssetHost>();
-  FakeAssetHost& host = *owner;
-  AddShpFile(host, 0);
-  host.fail_reads = true;
-  ActorAssetLoadState state;
-  ActorAssetRequest request = ShpRequest(host, 3);
-  CHECK(Content::UpdateActorModelLoad(host, state, request) == kAssetRefused);
-  CHECK(host.high_frees == host.high_blocks);
-  CHECK(host.low_blocks.empty());
-  CHECK_FALSE(host.actors[3].has_value());
-  CHECK(state == ActorAssetLoadState{});
-  CHECK(host.refused_reads.empty());
-  host.fail_reads = false;
-  CHECK(LoadActorModel(host, state, request) == kAssetDone);
-}
-
-TEST_CASE("Failed sequence reads release their file without binding",
-          "[content][actor-assets][asset-read-failure]") {
-  const auto owner = std::make_unique<FakeAssetHost>();
-  FakeAssetHost& host = *owner;
-  AddBattleSequenceActor(host);
-  AddSequenceTables(host);
-  host.fail_reads = true;
-  ActorAssetLoadState state;
-  ActorAssetRequest request = Request(ActorAssetKind::kSequenceLoad, 3, 2);
-  CHECK(Content::UpdateActorSequenceLoad(host, state, request) ==
-        kAssetRefused);
-  CHECK(host.high_frees == host.high_blocks);
-  CHECK(host.low_frees == host.low_blocks);
-  CHECK(state == ActorAssetLoadState{});
-  CHECK(host.sequence_banks.empty());
-  CHECK(host.queued.empty());
-  CHECK(host.refused_reads.empty());
 }
 
 TEST_CASE("Live battle asset entry points refuse bad slots",
@@ -3816,170 +2470,41 @@ TEST_CASE("Live battle asset entry points refuse bad slots",
   CHECK(Content::LiveActorAssetRefusals() == before + 1);
 }
 
-namespace {
-// Loads a WEP whose header declares `bones` bones into weapon slot 4.
-int LoadWeaponWithBones(FakeAssetHost& host, std::uint8_t bones) {
-  std::vector<std::byte> file = WeaponFile();
-  file[4] = std::byte{bones};
-  AddWeaponFile(host);
-  host.AddDiscFile(kWepSector, std::move(file));
-  ActorAssetLoadState state;
-  ActorAssetRequest request = WeaponRequest(host);
-  int result = kAssetPending;
-  for (int step = 0; step < 4 && result == kAssetPending; ++step) {
-    result = Content::UpdateWeaponModelLoad(host, state, request);
-  }
-  return result;
-}
-}  // namespace
-
-TEST_CASE("Weapon files load four bones",
-          "[content-slice][content][actor-assets]") {
-  const auto four_owner = std::make_unique<FakeAssetHost>();
-  FakeAssetHost& four = *four_owner;
-  CHECK(LoadWeaponWithBones(four, 4) == kAssetDone);
-  CHECK(four.refusals.empty());
-  CHECK(four.weapon_bones[4].size() == 32);
-}
-
-TEST_CASE("Weapon files refuse a fifth bone and discard the bound record",
-          "[content-slice][content][actor-assets]") {
-  const auto five_owner = std::make_unique<FakeAssetHost>();
-  FakeAssetHost& five = *five_owner;
-  CHECK(LoadWeaponWithBones(five, 5) == kAssetRefused);
-  CHECK(five.refusals == std::vector<std::string>{"weapon bone count"});
-  CHECK(five.low_blocks.empty());
-  CHECK(five.weapon_bones[4].empty());
-  CHECK_FALSE(five.weapons[4].has_value());
-  CHECK(five.cleared_weapons == std::vector{4});
-  CHECK(five.high_frees == five.high_blocks);
-}
-
-TEST_CASE("Weapon files refuse geometry larger than a fixed slot buffer",
-          "[content-slice][content][actor-assets]") {
-  const auto owner = std::make_unique<FakeAssetHost>();
-  FakeAssetHost& host = *owner;
-  constexpr auto kOversizedGeometry =
-      static_cast<std::uint32_t>(Content::kWeaponGeometryBytes + 0x100);
-  std::vector<std::byte> file = WeaponFile();
-  file.resize(2 * kSectorBytes);
-  Put32(file, 0xC, kOversizedGeometry);
-  AddWeaponFile(host);
-  host.SetTable(AssetFileTable::kWepSectors, Index(kWepModel), 2);
-  host.AddDiscFile(kWepSector, std::move(file));
-  ActorAssetLoadState state;
-  ActorAssetRequest request = WeaponRequest(host);
-  request.target_slot = 0;
-  StepWeaponLoad(host, state, request, 1);
-  CHECK(Content::UpdateWeaponModelLoad(host, state, request) == kAssetRefused);
-  CHECK(host.refusals == std::vector<std::string>{"weapon geometry copy"});
-  CHECK(host.low_blocks.empty());
-  REQUIRE(host.geometry_records.size() == 1);
-  CHECK(host.geometry_records[0].destination == host.weapon_buffers[0]);
-  CHECK(host.geometry_records[0].bytes == Content::kWeaponGeometryBytes);
-}
-
-TEST_CASE("Refused weapon parses discard the record, geometry and texture",
-          "[content-slice][content][actor-assets]") {
-  const auto owner = std::make_unique<FakeAssetHost>();
-  FakeAssetHost& host = *owner;
-  std::vector<std::byte> file = WeaponFile();
-  // The polygon section runs past the geometry: the second frame refuses
-  // after the first allocated the geometry and reserved a texture slot.
-  Put32(std::span<std::byte>(file).subspan(kWepGeometryAt), 0x3C, 0xFFFF);
-  AddWeaponFile(host);
-  host.AddDiscFile(kWepSector, std::move(file));
-  ActorAssetLoadState state;
-  ActorAssetRequest request = WeaponRequest(host);
-  int result = kAssetPending;
-  for (int step = 0; step < 4 && result == kAssetPending; ++step) {
-    result = Content::UpdateWeaponModelLoad(host, state, request);
-  }
-  CHECK(result == kAssetRefused);
-  CHECK(host.refusals == std::vector<std::string>{"weapon primitives"});
-  REQUIRE(host.low_blocks.size() == 1);
-  CHECK(host.low_frees == host.low_blocks);
-  CHECK(host.forgotten_geometry == host.low_blocks);
-  CHECK(host.high_frees == host.high_blocks);
-  CHECK_FALSE(host.weapons[4].has_value());
-  CHECK(std::ranges::all_of(host.weapon_textures, [](const auto& slot) {
-    return slot.references == 0;
-  }));
-}
-
 TEST_CASE("Refused shared weapon copies drop the references they took",
           "[content-slice][content][actor-assets]") {
   const auto owner = std::make_unique<FakeAssetHost>();
   FakeAssetHost& host = *owner;
-  AddWeaponFile(host);
-  WeaponAssetRecord source;
-  source.bone_count = 2;
-  source.actor_id = 1;
-  source.model_id = kWepModel;
-  source.texture_slot = 6;
-  source.geometry = host.AddBlock(0x100);
-  host.weapons[5] = source;
-  static_cast<void>(host.RememberWeaponResource(5));
-  host.weapon_textures[6].references = 1;
-  host.refuse_allocations = true;
   ActorAssetLoadState state;
-  ActorAssetRequest request = WeaponRequest(host);
+  ActorAssetRequest request = SharedWeaponRequest(host);
   request.target_slot = 2;
+  host.refuse_binds = true;
   CHECK(Content::UpdateWeaponModelLoad(host, state, request) == kAssetRefused);
+  CHECK(host.refusals == std::vector<std::string>{"shared weapon resource"});
   CHECK_FALSE(host.weapons[2].has_value());
   CHECK(host.weapon_textures[6].references == 1);
-  CHECK(host.low_frees.empty());
-  CHECK(Required(host.weapons[5]).geometry == source.geometry);
+  CHECK(host.cleared_weapons == std::vector{2});
+  CHECK(Required(host.weapons[5]).texture_slot == 6);
 }
 
 TEST_CASE("A busy weapon slot keeps its record when a parse is refused",
           "[content-slice][content][actor-assets]") {
   const auto owner = std::make_unique<FakeAssetHost>();
   FakeAssetHost& host = *owner;
-  AddWeaponFile(host);
   WeaponAssetRecord loaded;
   loaded.bone_count = 3;
   loaded.actor_id = 1;
   loaded.model_id = 9;
   loaded.texture_slot = 4;
-  loaded.geometry = host.AddBlock(0x100);
   host.weapons[4] = loaded;
   host.weapon_textures[4].references = 1;
   ActorAssetLoadState state;
   ActorAssetRequest request = WeaponRequest(host);
   request.kind = static_cast<std::uint8_t>(ActorAssetKind::kWeaponModelParse);
-  request.data = host.AddBlock(kSectorBytes);
+  request.native_weapon = std::make_shared<const Content::WepModelDocument>();
   CHECK(Content::ParseWeaponModel(host, state, request) == kAssetBusy);
-  CHECK(Required(host.weapons[4]).geometry == loaded.geometry);
+  CHECK(Required(host.weapons[4]).model_id == 9);
+  CHECK(Required(host.weapons[4]).texture_slot == 4);
   CHECK(host.weapon_textures[4].references == 1);
   CHECK(host.cleared_weapons.empty());
-  CHECK(host.low_frees.empty());
-}
-
-TEST_CASE("Shared weapon copies into a fixed slot read only the source model",
-          "[content-slice][content][actor-assets]") {
-  const auto owner = std::make_unique<FakeAssetHost>();
-  FakeAssetHost& host = *owner;
-  AddWeaponFile(host);
-  constexpr std::size_t kSourceBytes = 0x100;
-  WeaponAssetRecord source;
-  source.bone_count = 2;
-  source.actor_id = 1;
-  source.model_id = kWepModel;
-  source.texture_slot = Content::kNoAssetTextureSlot;
-  source.geometry = host.AddBlock(kSourceBytes);
-  std::ranges::fill(host.Block(source.geometry), std::byte{0x5A});
-  host.weapons[5] = source;
-  static_cast<void>(host.RememberWeaponResource(5));
-  const std::span<std::byte> fixed = host.Block(host.weapon_buffers[0]);
-  std::ranges::fill(fixed, std::byte{0xEE});
-  ActorAssetLoadState state;
-  ActorAssetRequest request = WeaponRequest(host);
-  request.target_slot = 0;
-  CHECK(Content::UpdateWeaponModelLoad(host, state, request) == kAssetDone);
   CHECK(host.refusals.empty());
-  CHECK(host.reads.empty());
-  CHECK(Required(host.weapons[0]).geometry == host.weapon_buffers[0]);
-  CHECK(fixed[kSourceBytes - 1] == std::byte{0x5A});
-  CHECK(fixed[kSourceBytes] == std::byte{0xEE});
 }

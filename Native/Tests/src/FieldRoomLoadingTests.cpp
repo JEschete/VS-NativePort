@@ -778,7 +778,6 @@ class SpawnRecorder : public Recording<RoomActorSpawnHost> {
   void RememberHidden(int spawn_index, std::uint8_t hidden_flag) override {
     remembered.push_back({.spawn_index = spawn_index, .hidden = hidden_flag});
   }
-  void FreeCachedZud() override { ++zud_frees; }
   [[nodiscard]] std::uint8_t ScriptFlag(int /*flag*/) const override {
     return 0;
   }
@@ -792,7 +791,6 @@ class SpawnRecorder : public Recording<RoomActorSpawnHost> {
   std::vector<SpawnedActor> plain;
   std::vector<SpawnedActor> objects;
   std::vector<RememberedFlag> remembered;
-  int zud_frees = 0;
 
  private:
   void Occupy(int slot) { occupied.at(static_cast<std::size_t>(slot)) = true; }
@@ -850,7 +848,6 @@ TEST_CASE("Room actors spawn into named and free slots",
                                                        {.spawn_index = 1},
                                                        {.spawn_index = 2},
                                                        {.spawn_index = 3}});
-  CHECK(host.zud_frees == 1);
   CHECK(host.diagnostics.empty());
   CHECK(host.refusals.empty());
 }
@@ -875,7 +872,6 @@ TEST_CASE("A second body keeps the slot four on from the free slots",
   // Slot 3 is named by placement 5 and slot 6 is the first enemy's body.
   CHECK(object_slots == std::vector{4, 5, 7, 8});
   CHECK(host.diagnostics == std::vector{RoomLoadDiagnostic::kNoFreeActorSlot});
-  CHECK(host.zud_frees == 1);
   CHECK(host.remembered.empty());
 }
 
@@ -899,7 +895,6 @@ TEST_CASE("Placements naming a missing slot are refused",
   CHECK(host.objects.empty());
   CHECK(host.plain == std::vector<SpawnedActor>{{.slot = 2, .flags = 1}});
   CHECK(host.remembered.size() == 4);
-  CHECK(host.zud_frees == 1);
 }
 
 TEST_CASE("A templated enemy past the actors' spawn indexes is refused",
@@ -918,7 +913,6 @@ TEST_CASE("A templated enemy past the actors' spawn indexes is refused",
   CHECK(host.enemies.empty());
   CHECK(host.plain == std::vector<SpawnedActor>{{.slot = 2, .flags = 1}});
   CHECK(host.remembered.size() == kRememberedHiddenFlags);
-  CHECK(host.zud_frees == 1);
 }
 
 TEST_CASE("Spawning stops when no actor slot is free",
@@ -930,7 +924,6 @@ TEST_CASE("Spawning stops when no actor slot is free",
   SpawnRoomActors(object_first);
   CHECK(object_first.diagnostics ==
         std::vector{RoomLoadDiagnostic::kNoFreeActorSlot});
-  CHECK(object_first.zud_frees == 0);
   CHECK(object_first.remembered.empty());
 
   SpawnRecorder enemy_first;
@@ -940,7 +933,6 @@ TEST_CASE("Spawning stops when no actor slot is free",
   SpawnRoomActors(enemy_first);
   CHECK(enemy_first.diagnostics ==
         std::vector{RoomLoadDiagnostic::kNoFreeActorSlot});
-  CHECK(enemy_first.zud_frees == 1);
   CHECK(enemy_first.remembered.empty());
   CHECK(enemy_first.enemies.empty());
 }
@@ -956,7 +948,6 @@ TEST_CASE("Spawning remembers at most 32 placements' hidden flags",
         std::vector<RememberedFlag>{{.spawn_index = 0, .hidden = 1},
                                     {.spawn_index = 1, .hidden = 1},
                                     {.spawn_index = 2, .hidden = 1}});
-  CHECK(hidden.zud_frees == 1);
 
   SpawnRecorder many;
   many.placements.assign(40, kHiddenObject);
@@ -968,7 +959,6 @@ TEST_CASE("Spawning remembers at most 32 placements' hidden flags",
   SpawnRecorder empty;
   SpawnRoomActors(empty);
   CHECK(empty.remembered.empty());
-  CHECK(empty.zud_frees == 0);
 }
 
 // --- Ashley's entrance and the room enemy cache
@@ -1351,7 +1341,6 @@ class RoomLoadRecorder
   void RememberHidden(int /*spawn_index*/, std::uint8_t hidden) override {
     remembered.push_back(hidden);
   }
-  void FreeCachedZud() override { Log("FreeCachedZud"); }
   [[nodiscard]] std::uint8_t ScriptFlag(int /*flag*/) const override {
     return 0;
   }
@@ -1591,7 +1580,6 @@ TEST_CASE("Finishing a room load enters the room and starts its play",
                                  "PlaceAshley",
                                  "SettleAshley",
                                  "SpawnEnemy 2",
-                                 "FreeCachedZud",
                                  "SnapActorsToSupport",
                                  "ResetRoomEntryState",
                                  "SetScreenTransition 0 clear",

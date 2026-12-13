@@ -676,8 +676,6 @@ void InitializeLiveActorModelResources() {
   }
   std::fill(std::begin(VS::Actors::actorRecords),
             std::end(VS::Actors::actorRecords), nullptr);
-  VS::Actors::primarySequenceBuffer =
-      Core::Memory::AllocateLiveFromLowEnd(Content::kWeaponSequenceBytes);
   VS::Actors::sequenceWorkBuffer =
       Core::Memory::AllocateLiveFromLowEnd(Content::kSequenceWorkBufferBytes);
   for (std::size_t slot = 0; slot < kWeaponTextureSlots; ++slot) {
@@ -685,12 +683,6 @@ void InitializeLiveActorModelResources() {
                  WeaponTextureSlotIds(slot));
   }
   std::fill(std::begin(weaponModels), std::end(weaponModels), nullptr);
-  for (std::size_t buffer = 0; buffer < 2; ++buffer) {
-    VS::Content::legacyWeaponModelBuffers[buffer] =
-        static_cast<VS::Actors::WeaponModelData*>(
-            Core::Memory::AllocateLiveFromLowEnd(
-                sizeof(VS::Actors::WeaponModelData)));
-  }
   std::fill(std::begin(VS::Field::gimmickInstances),
             std::end(VS::Field::gimmickInstances), nullptr);
   VS::Content::objectDataLoadStep = 0;

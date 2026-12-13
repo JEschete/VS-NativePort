@@ -14,13 +14,10 @@
 // The battle asset queue and the SHP, WEP, SEQ and ETM loaders (BATTLE.PRG
 // 30DB0.c:149-2060). Loaders queue asset requests; the battle loop runs the
 // head request once per frame until it reports done, then shifts the queue.
-// A file load reads the file into a game heap block, then parses it into an
-// actor, weapon or shared sequence record over one or more frames.
-//
-// Records, buffers and file bytes are named by AssetAddress handles; the
-// host resolves a handle to bounded bytes, so a short or unknown buffer is
-// refused instead of read or written past its end. The live binding
-// (ActorAssetsLive.hpp) keeps the legacy records and globals.
+// Every model, weapon and sequence binds from its native definition
+// (#203-#206); the original's file reads and packed parses are retired, so a
+// request without a definition is refused. The live binding
+// (ActorAssetsLive.hpp) keeps the records the loaders bind.
 namespace VS::Content {
 
 inline constexpr int kActorAssetRequestCount = 16;
@@ -36,8 +33,6 @@ inline constexpr std::int16_t kModellessActorId = 0x7F;
 inline constexpr std::size_t kWeaponGeometryBytes = 0x800;
 // The bones a weapon record holds (vs_battle_wepModels_t bones[4]).
 inline constexpr std::size_t kWeaponModelBones = 4;
-// The capacity of the primary battle sequence buffer (func_8009C378).
-inline constexpr std::size_t kWeaponSequenceBytes = 0x7800;
 // The live sequence work buffer allocated for material animations.
 inline constexpr std::size_t kSequenceWorkBufferBytes = 0x4800;
 // The SHP texture layout block copied into the actor record (0xE8 bytes).
@@ -89,7 +84,6 @@ enum class AssetAddress : std::uintptr_t { kNone = 0 };
 
 class ActorModelResource;
 class WeaponModelResource;
-class ActorSequenceResource;
 struct WepModelDocument;
 struct ShpModelDocument;
 struct ShpLayout;
@@ -101,7 +95,6 @@ struct AnimationSetTextureSource;
 enum class ActorSequenceKind : std::uint8_t;
 using ActorModelResourceRef = std::shared_ptr<const ActorModelResource>;
 using WeaponModelResourceRef = std::shared_ptr<const WeaponModelResource>;
-using ActorSequenceResourceRef = std::shared_ptr<const ActorSequenceResource>;
 
 // Target zero reloads only its resident model's texture from this SHP.
 inline constexpr std::int16_t kAshleyTextureModelId = 6;
@@ -122,7 +115,6 @@ struct ActorAssetRequest {
   std::shared_ptr<const ShpModelDocument> native_texture{};
   WeaponModelResourceRef shared_weapon{};
   std::shared_ptr<const WepModelDocument> native_weapon{};
-  ActorSequenceResourceRef shared_sequence{};
   std::shared_ptr<const SeqFile> native_sequence{};
   std::shared_ptr<const AnimationSetDocument> native_animation_set{};
   std::shared_ptr<const AnimationSetTextures> native_shared_textures{};
@@ -230,20 +222,6 @@ enum class AssetFileTable : std::uint8_t {
   kMaterialSequenceSectors,
   kMaterialModelSequenceOffsets,
   kMaterialModelSequenceSectors,
-};
-
-// The three loaders that read files each own one disc request; shared sets
-// and their effect textures load from native definitions (#206).
-enum class AssetFileStream : std::uint8_t {
-  kWeapon,
-  kActorModel,
-  kSequence,
-};
-
-enum class AssetFileReadStart : std::uint8_t {
-  kStarted,
-  kQueueFull,
-  kFailed,
 };
 
 enum class AssetTextureTable : std::uint8_t { kActor, kWeapon };
@@ -435,25 +413,12 @@ struct SharedSequenceBank {
                          const SharedSequenceBank&) = default;
 };
 
-// The loaders' phases, buffers and parse cursors (_loadShpState, D_800E8F29,
-// D_800F2288 ...), kept between frames.
+// The loaders' phases (_loadShpState, D_800E8F29 ...), kept between frames.
 struct ActorAssetLoadState {
   std::uint8_t model_phase = 0;
   std::uint8_t parse_phase = 0;
   std::uint8_t effect_texture_phase = 0;
-  bool weapon_file_loaded = false;
-  bool model_file_allocated = false;
-  bool sequence_file_owned = false;
-  AssetAddress weapon_file = AssetAddress::kNone;
-  AssetAddress model_file = AssetAddress::kNone;
-  AssetAddress sequence_file = AssetAddress::kNone;
-  AssetAddress weapon_cursor = AssetAddress::kNone;
-  AssetAddress model_cursor = AssetAddress::kNone;
-  AssetAddress sequence_cursor = AssetAddress::kNone;
   std::uint8_t model_palette_words = 0;
-  std::int32_t model_header_word = 0;
-  std::int32_t model_texture_width = 0;
-  std::int32_t model_texture_height = 0;
   // Native (#492): whether the model parse in progress bound its record, so
   // a refusal discards only a record the parse created.
   bool model_record_bound = false;
@@ -496,34 +461,12 @@ class ActorAssetHost {
   // leaves the queued requests available for retry.
   virtual bool PrepareQueueClear() = 0;
 
-  // The game heap. Allocations return kNone when refused.
-  virtual AssetAddress AllocateHigh(std::size_t bytes) = 0;
-  virtual AssetAddress AllocateLow(std::size_t bytes) = 0;
-  virtual void FreeHigh(AssetAddress block) = 0;
+  // Frees a model block a record still names.
   virtual void FreeLow(AssetAddress block) = 0;
-  // The bytes from `address`: to the end of its heap block, or `wanted`
-  // bytes outside the heap; empty for an unknown address.
-  virtual std::span<std::byte> Bytes(AssetAddress address,
-                                     std::size_t wanted) = 0;
-  virtual std::span<const std::byte> ReadBytes(AssetAddress address,
-                                               std::size_t wanted) {
-    return Bytes(address, wanted);
-  }
 
-  // The disc file tables and the loaders' disc requests.
+  // The disc file tables: the import identities of material sequences.
   virtual std::optional<std::uint32_t> FileTableEntry(AssetFileTable table,
                                                       std::size_t index) = 0;
-  // Only kQueueFull permits a synchronous read fallback (#282). A failed
-  // converted read must not fall back to the legacy file.
-  virtual AssetFileReadStart BeginFileRead(AssetFileStream stream,
-                                           DiscFileExtent file,
-                                           AssetAddress destination) = 0;
-  // Reads the file before returning, for a read the queue refused.
-  virtual bool ReadRefusedFile(DiscFileExtent file,
-                               AssetAddress destination) = 0;
-  // True once the stream's read has loaded (or no read is outstanding).
-  virtual bool FileReadFinished(AssetFileStream stream) = 0;
-  virtual void ReleaseFileRead(AssetFileStream stream) = 0;
 
   // VRAM texture slots, pages and uploads.
   virtual AssetTextureSlot TextureSlot(AssetTextureTable table,
@@ -553,7 +496,6 @@ class ActorAssetHost {
   virtual bool BindWeaponRecord(int slot, const ActorAssetRequest& request) = 0;
   virtual WeaponAssetRecord LoadWeapon(int slot) const = 0;
   virtual void StoreWeapon(int slot, const WeaponAssetRecord& record) = 0;
-  virtual WeaponModelResourceRef FindWeaponResource(int model) const = 0;
   virtual WeaponModelResourceRef FindNativeWeaponResource(
       const std::shared_ptr<const WepModelDocument>& /*definition*/) const {
     return {};
@@ -568,10 +510,7 @@ class ActorAssetHost {
     Refuse("native weapon geometry is unsupported", target);
     return false;
   }
-  virtual void WriteWeaponBones(int slot, std::span<const std::byte> bones) = 0;
   virtual void ClearWeaponSlot(int slot) = 0;
-  // The fixed geometry buffer of weapon slots 0 and 1 (D_8010245C).
-  virtual AssetAddress WeaponGeometryBuffer(int slot) const = 0;
   // D_800EB9C4: the palette index of each material.
   virtual std::span<const std::uint8_t> WeaponMaterialPalettes() const = 0;
   virtual int FindActorBoneTag(int actor, int tag) = 0;
@@ -582,7 +521,6 @@ class ActorAssetHost {
   virtual bool BindActorRecord(int slot, const ActorAssetRequest& request) = 0;
   virtual ActorAssetRecord LoadActor(int slot) const = 0;
   virtual void StoreActor(int slot, const ActorAssetRecord& record) = 0;
-  virtual ActorModelResourceRef FindActorResource(int model) const = 0;
   virtual ActorModelResourceRef FindNativeActorResource(
       const std::shared_ptr<const ShpModelDocument>& /*definition*/,
       const std::shared_ptr<const ShpModelDocument>& /*texture*/) const {
@@ -636,8 +574,6 @@ class ActorAssetHost {
   }
   virtual bool BindActorResource(int target,
                                  const ActorModelResourceRef& resource) = 0;
-  virtual void WriteActorTextureLayout(int slot,
-                                       std::span<const std::byte> layout) = 0;
   virtual void ClearActorSlot(int slot) = 0;
   virtual std::int16_t RoomActorScale() const = 0;
   virtual void ResetActorMotion(int slot) = 0;
@@ -645,23 +581,11 @@ class ActorAssetHost {
   virtual void PlaceActorInRoom(int slot, std::uint32_t placement,
                                 int mode) = 0;
   virtual void AttachActorToParentBone(int slot, int parent, int bone) = 0;
-  virtual void StopModelSounds(AssetAddress sound_bank) = 0;
   virtual void StopNativeModelSounds(int slot) = 0;
 
-  // Shared sequence banks and buffers.
+  // Shared sequence banks.
   virtual SharedSequenceBank LoadSequenceBank(int bank) const = 0;
   virtual void StoreSequenceBank(int bank, const SharedSequenceBank& value) = 0;
-  virtual AssetAddress PrimarySequenceBuffer() const = 0;
-  virtual AssetAddress SequenceWorkBuffer() const = 0;
-  virtual std::optional<std::size_t> SequenceBankSize(
-      AssetAddress bank) const = 0;
-  virtual ActorSequenceResourceRef FindSequenceResource(int model,
-                                                        int sequence) const = 0;
-  virtual ActorSequenceResourceRef MakeSequenceResource(
-      std::span<const std::byte> bytes, std::uint8_t animation_count) = 0;
-  virtual std::optional<AssetAddress> BindActorSequence(
-      int target, ActorSequenceKind kind,
-      const ActorSequenceResourceRef& resource) = 0;
   virtual bool NativeSequenceResident(
       const std::shared_ptr<const SeqFile>& /*sequence*/) const {
     return false;
@@ -681,14 +605,6 @@ class ActorAssetHost {
                                             ActorSequenceKind kind) = 0;
   virtual void ResetActorTextureFrames(int bank) = 0;
 
-  // Native bookkeeping for the model and sequence validators.
-  virtual void RecordModelGeometry(AssetAddress model, std::size_t bytes) = 0;
-  virtual void RecordModelCopy(AssetAddress destination, AssetAddress source,
-                               std::size_t bytes) = 0;
-  virtual void ForgetModelGeometry(AssetAddress model) = 0;
-  virtual void RecordSequenceBank(AssetAddress bank, std::size_t bytes) = 0;
-  virtual void RecordSequenceCopy(AssetAddress destination, AssetAddress source,
-                                  std::size_t bytes) = 0;
   // A refused input or a truncated copy.
   virtual void Refuse(const char* what, std::int64_t value) = 0;
 };
@@ -728,32 +644,16 @@ bool ClearActorAssetQueue(ActorAssetHost& host);
 // first, so no owner waits on a request that will never run.
 [[nodiscard]] ActorAssetCompletion FindActorAssetCompletion(
     ActorAssetHost& host, ActorAssetTicket ticket);
-// Native (#506): whether the loader holds its actor model, weapon or owned
-// sequence file. A load holds it only once it has left its start: a refused
-// read leaves the flag set at the start, naming no file or one already freed.
-[[nodiscard]] bool HoldsActorModelFile(const ActorAssetLoadState& state);
-[[nodiscard]] bool HoldsWeaponFile(const ActorAssetLoadState& state);
-[[nodiscard]] bool HoldsSequenceFile(const ActorAssetLoadState& state);
 // Resets the loader state an ownable head request holds and discards the
-// record it bound but had not finished; the host has already cancelled the
-// request's disc read. Frees the request's model, weapon or sequence file
-// unless the host has (clearing its flag). Changes nothing for an unownable
+// record it bound but had not finished. Changes nothing for an unownable
 // request.
 void AbandonActorAssetLoad(ActorAssetHost& host, ActorAssetLoadState& state,
                            const ActorAssetRequest& request);
-// Native (#48): forgets the parse cursors of parses no longer in progress.
-// The original left them pointing into a file or caller buffer that was then
-// freed; nothing read them before the next parse set them again.
-void ReleaseIdleActorAssetCursors(ActorAssetLoadState& state);
 
 // Adds the texture offsets to `count` polygons' UVs (func_80099E7C).
 // Refuses (false) when the polygons run past `polygons`.
 bool OffsetModelTextureCoordinates(std::span<std::byte> polygons, int count,
                                    bool colored, int u_offset, int v_offset);
-// Copies `bytes` from `source` into `destination`, or into a new low-end
-// block when `destination` is kNone (func_8009A028).
-AssetAddress CopyModelGeometry(ActorAssetHost& host, AssetAddress destination,
-                               AssetAddress source, std::int32_t bytes);
 
 // WEP files (30DB0.c:489-929).
 int FindSharedWeaponModel(const ActorAssetHost& host,
@@ -787,12 +687,8 @@ int ReleaseActorModel(ActorAssetHost& host, int slot,
 std::optional<DiscFileExtent> ResolveMaterialSequenceSource(
     ActorAssetHost& host, ActorAssetRequest& request);
 
-int FindSharedActorSequence(const ActorAssetHost& host,
-                            ActorAssetRequest& request);
 int UpdateActorSequenceLoad(ActorAssetHost& host, ActorAssetLoadState& state,
                             ActorAssetRequest& request);
-bool CopyWeaponSequence(ActorAssetHost& host, AssetAddress destination,
-                        AssetAddress source);
 int ParseActorSequence(ActorAssetHost& host, ActorAssetLoadState& state,
                        ActorAssetRequest& request);
 // Points the actor at its animation in `bank` (func_8009CAEC): the native

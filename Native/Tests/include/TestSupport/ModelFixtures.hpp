@@ -12,6 +12,7 @@
 #include <functional>
 #include <optional>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -146,6 +147,20 @@ inline void CheckTypedShpDocument(const Content::ShpModelDocument& document,
     if (std::filesystem::exists(models)) return models;
   }
   return std::nullopt;
+}
+
+// The process's shared store over the extracted data beside `models`; the
+// caller's ScopedOverride restores the previous store.
+[[nodiscard]] inline const Content::DataStore& ExtractedSharedStore(
+    const std::filesystem::path& models) {
+  const auto opened =
+      Content::DataStore::OpenShared(models.parent_path().parent_path());
+  INFO(ErrorOf(opened));
+  REQUIRE(opened.has_value());
+  const Content::DataStore* const store = Content::DataStore::Get();
+  REQUIRE(store != nullptr);
+  if (store == nullptr) throw std::logic_error("REQUIRE did not stop the test");
+  return *store;
 }
 
 [[nodiscard]] inline std::vector<std::byte> ReadModel(

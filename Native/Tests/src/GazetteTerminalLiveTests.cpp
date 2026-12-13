@@ -253,7 +253,6 @@ void CheckNativePreviewEquipment(
         content::LiveWeaponModelResource(static_cast<int>(index) + 2);
     if (!weapon) FAIL("preview equipment resource is missing");
     CHECK(weapon->NativeDefinition() == equipment[index]);
-    CHECK(weapon->Geometry().empty());
   }
 }
 
@@ -261,7 +260,6 @@ void CheckNativePreviewResources(const score::EnemyPreviewAssets& assets) {
   const auto body = content::LiveActorModelResource(1);
   if (!body || !assets.archetype) FAIL("preview body resource is missing");
   CHECK(body->NativeDefinition() == assets.archetype->body);
-  CHECK(body->Geometry().empty());
   CHECK(body->NativeTextureDefinition() ==
         (assets.body_texture ? assets.body_texture : assets.archetype->body));
   if (assets.companion) {
@@ -291,7 +289,6 @@ void FinishPreviewWithoutDisc(live::PreviewFixture& fixture, int model) {
   int loaded = 1;
   for (std::size_t tick = 0; tick < live::kFrameBudget && loaded == 1; ++tick) {
     loaded = fixture.TickEnemyPreview(model, false);
-    CHECK_FALSE(content::LiveActorAssetFileReadPending());
   }
   REQUIRE(loaded == 0);
 }
@@ -305,8 +302,8 @@ TEST_CASE("Native live encyclopedia previews bind definitions without disc IO",
     REQUIRE(fixture.TickEnemyPreview(model, false) == 1);
     const auto assets = score::LiveEnemyPreviewState().native_assets;
     if (!assets) FAIL("live preview did not resolve native resources");
-    CHECK(score::LiveEnemyPreviewState().read == content::AssetAddress::kNone);
-    CHECK(score::LiveEnemyPreviewState().file == content::AssetAddress::kNone);
+    CHECK(score::LiveEnemyPreviewState().model_buffer !=
+          content::AssetAddress::kNone);
     FinishPreviewWithoutDisc(fixture, model);
     CheckNativePreviewResources(*assets);
     REQUIRE(score::CleanupLiveEnemyPreviewOwnedState());
@@ -327,7 +324,6 @@ TEST_CASE(
   }
   REQUIRE(fixture.TickEnemyPreview(7, false) == 1);
   CHECK(score::LiveEnemyPreviewState().native_assets);
-  CHECK(score::LiveEnemyPreviewState().read == content::AssetAddress::kNone);
   REQUIRE(score::CleanupLiveEnemyPreviewOwnedState());
   CHECK(fixture.GuardsIntact());
 }

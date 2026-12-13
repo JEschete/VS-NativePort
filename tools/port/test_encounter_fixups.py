@@ -1911,14 +1911,13 @@ int func_800F9800(void) {
         self.assertLess(gimmick_resources.index("VS::Render::ForgetLiveModelExtent(record_->model);"),
                 gimmick_resources.index("VS::Core::Memory::FreeLiveFromLowEnd(record_->model);"))
         self.assertIn("host.BindWeaponResource(target, request.shared_weapon)", assets)
+        # #203/#204: weapons bind built native geometry instead of copied model bytes, so no extent is recorded.
         weapon_bind = assets_live.split("bool BindWeaponResource(", 1)[1].split(
-            "void WriteWeaponBones(", 1
+            "WeaponModelResourceRef FindNativeWeaponResource(", 1
         )[0]
-        self.assertIn("const auto bytes = resource->Geometry();", weapon_bind)
-        self.assertIn("RecordModelGeometry(geometry, bytes.size());", weapon_bind)
-        self.assertIn("host.ForgetModelGeometry(model.geometry);", assets)
-        self.assertIn("Render::RecordLiveModelCopy(Pointer(destination), Pointer(source),", assets_live)
-        self.assertIn("Render::ForgetLiveModelExtent(Pointer(model));", assets_live)
+        self.assertIn("BindNativeWeaponGeometry(target, resource->NativeDefinition(),", weapon_bind)
+        for retired in ("resource->Geometry()", "RecordModelGeometry(", "Render::RecordLiveModelCopy("):
+            self.assertNotIn(retired, assets + assets_live)
         for call in (
             "Render::ProjectLiveGimmickModel(*object)",
             "Render::DrawLiveGimmickGouraudPolygonsWithOverrides(*object);",
@@ -3862,9 +3861,10 @@ int func_800F9800(void) {
         preview = "".join(
             (root / r"Native\Game\src\Menu\Score\EncyclopediaPreview.cpp").read_text(encoding="utf-8").split()
         )
-        self.assertIn("}else{read=host.ReadRefused(file,data);if(read==AssetAddress::kNone){", preview)
+        # #200: the preview binds the enemy's native definitions, so no ZUD disc read remains to guard.
+        self.assertIn('host.Refuse("enemypreviewwithoutnativedefinitions:nothingloaded");', preview)
         preview_live = (root / r"Native\Game\src\Menu\Score\EncyclopediaPreviewLive.cpp").read_text(encoding="utf-8")
-        self.assertIn("Content::CompleteLiveRefusedDiscRequest(&disc, Pointer(destination))", preview_live)
+        self.assertNotIn("DiscRequest", preview + preview_live)
         background = "".join((root / r"Native\Game\src\Field\Background.cpp").read_text(encoding="utf-8").split())
         self.assertNotIn("state.texture_read", background)
         self.assertIn("autolayout=host.LoadBackgroundLayout(*background);", background)
@@ -4160,8 +4160,8 @@ int func_800F9800(void) {
             framework,
         )
         spawning = "".join((root / r"Native\Game\src\Actors\ActorSpawningLive.cpp").read_text(encoding="utf-8").split())
-        self.assertIn("if(request!=nullptr){Content::EnqueueLivePriorityDiscRequest(request,", spawning)
-        self.assertIn("}else{request=Content::CompleteLiveRefusedDiscRequest(&disc,VS::Field::zoneContext.zud_data);}", spawning)
+        # #200: a room enemy binds its native archetype resources, so no ZUD disc request remains to guard.
+        self.assertNotIn("DiscRequest", spawning)
         items = "".join((root / r"Native\Game\src\Menu\Framework\ItemRowsLive.cpp").read_text(encoding="utf-8").split())
         self.assertIn("if(itemTextRequest!=nullptr){Content::EnqueueLiveDiscRequest(itemTextRequest,", items)
         self.assertIn("}else{itemTextRequest=Content::CompleteLiveRefusedDiscRequest(&file,block);}", items)
@@ -4244,7 +4244,9 @@ int func_800F9800(void) {
             interpolation,
         )
 
-    def test_weapon_sequence_copy_names_preserve_the_native_offset_contract(self):
+    def test_weapon_sequence_copy_is_retired_by_native_sequence_banks(self):
+        # #205: weapon sequences bind the converted SEQ bank, so F00797's fixed
+        # 0x7800-byte copy and its registered-extent bookkeeping are gone.
         root = Path(__file__).resolve().parents[2]
         with (root / r"Docs\ledgers\FUNCTION_CATALOG.csv").open(
             encoding="utf-8", newline=""
@@ -4252,34 +4254,16 @@ int func_800F9800(void) {
             row = next(item for item in csv.DictReader(stream)
                        if item["id"] == "F00797")
         self.assertEqual(row["name"], "func_8009C378")
-        self.assertEqual(row["final_name"], "Content::CopyWeaponSequence")
-        # #276 slice 16: the typed core preserves on-disc section offsets, and
-        # bounds clones by the registered bank extent (#262).
+        self.assertEqual(row["copied"], "retired")
+        self.assertTrue(row["notes"].startswith("retired-by:Content::SeqBank"))
         self.assertNotIn("F00797", copy_fixups.FIXES)
-        source = (root / row["final_location"]).read_text(encoding="utf-8")
-        start = source.index("bool CopyWeaponSequence(")
-        end = source.index("\nnamespace {", start)
-        body = " ".join(source[start:end].split())
-        self.assertIn("SequenceBankSize(source)", body)
-        self.assertIn("kWeaponSequenceBytes", body)
-        self.assertIn('host.Refuse("weapon sequence source size"', body)
-        self.assertIn("host.RecordSequenceCopy(destination, source, *source_size);", body)
-        self.assertNotIn("VS_ONDISC", body)
-        header = (root / r"Native\Content\include\Content\ActorAssets.hpp").read_text(
-            encoding="utf-8"
-        )
-        self.assertIn("inline constexpr std::size_t kWeaponSequenceBytes = 0x7800;", header)
-        self.assertIn(
-            "inline constexpr std::size_t kSequenceWorkBufferBytes = 0x4800;",
-            header,
-        )
-        live = " ".join(
-            (root / r"Native\Game\src\Actors\ActorAssetsLive.cpp")
-            .read_text(encoding="utf-8")
-            .split()
-        )
-        self.assertIn("Actors::SequenceBankBytes(Pointer(bank))", live)
-        self.assertIn("Actors::RegisterSequenceBankCopy(Pointer(destination), Pointer(source),", live)
+        for path in (r"Native\Content\src\ActorAssets.cpp",
+                     r"Native\Content\include\Content\ActorAssets.hpp",
+                     r"Native\Game\src\Actors\ActorAssetsLive.cpp"):
+            source = (root / path).read_text(encoding="utf-8")
+            for name in ("CopyWeaponSequence", "kWeaponSequenceBytes",
+                         "RegisterSequenceBankCopy", "SequenceBankBytes"):
+                self.assertNotIn(name, source, path)
 
     def test_audio_music_stream_names_left_the_copier_for_owned_cores(self):
         # #276 audio-music-streams: the typed cores name these parameters, so no generated rename or disc-request
@@ -4753,24 +4737,23 @@ int arg01 = arg0;'''
                         source = re.sub(pattern, replacement, source)
                 self.assertEqual(source, expected)
 
-    def test_geometry_copy_preserves_offsets_and_verified_parameter_names(self):
-        # #276 slice 16: the typed core copies the SHP bytes and leaves the four
-        # section members as serialized offsets (30DB0.c:507 relocated them in place).
+    def test_geometry_copy_is_retired_by_the_converted_shp_document(self):
+        # #203: actor geometry binds the converted SHP document, so F00786's
+        # serialized geometry copy (30DB0.c:507) has no input and is retired.
         self.assertNotIn("F00786", copy_fixups.FIXES)
-        # The copier applies no fixups to an owned row; the core is hand-maintained.
         with Path(__file__).resolve().with_name("owned.csv").open(encoding="utf-8") as registry:
             owned = {row["id"]: row for row in csv.DictReader(registry)}
-        self.assertEqual(owned["F00786"]["path"], r"Native\Content\src\ActorAssets.cpp")
-        self.assertEqual(owned["F00786"]["name"], "VS::Content::CopyModelGeometry")
+        self.assertNotIn("F00786", owned)
         root = Path(__file__).resolve().parents[2]
-        source = " ".join((root / r"Native\Content\src\ActorAssets.cpp").read_text(encoding="utf-8").split())
-        body = source.split("AssetAddress CopyModelGeometry(ActorAssetHost& host, AssetAddress destination,", 1)[1]
-        body = body.split(" } // decomp:", 1)[0]
-        self.assertIn("AssetAddress source, std::int32_t bytes)", body)
-        self.assertIn("CopyExact(host, destination, source, size,", body)
-        self.assertIn('host.Refuse("model geometry block", bytes);', body)
-        self.assertNotIn("+=", body)
-        self.assertNotRegex(body, r"\barg\d+\b")
+        with (root / r"Docs\ledgers\FUNCTION_CATALOG.csv").open(
+            encoding="utf-8", newline=""
+        ) as stream:
+            row = next(item for item in csv.DictReader(stream)
+                       if item["id"] == "F00786")
+        self.assertEqual(row["copied"], "retired")
+        self.assertTrue(row["notes"].startswith("retired-by:Content::ShpModelDocument"))
+        source = (root / r"Native\Content\src\ActorAssets.cpp").read_text(encoding="utf-8")
+        self.assertNotIn("CopyModelGeometry", source)
 
     def test_gimmick_copy_uses_only_the_native_owned_runtime_prefix(self):
         source = """memset(s1, 0, 0x178);
@@ -5421,19 +5404,21 @@ VS::Core::Memory::CopyAlignedWords(s1, VS::Field::gimmickInstances[arg0->dataAdd
         )
         self.assertNotIn("state.source_actor = action.sourceActorId;", inspect)
 
-    def test_secondary_body_uses_the_template_model_and_archetype_zud(self):
+    def test_secondary_body_uses_the_template_model_and_native_archetype(self):
         # 146C.c:6676 read the body model from the zone template the ZUD index named, which was always the
-        # spawning template itself; #199 keys the ZUD by the enemy's archetype and the model by the template.
+        # spawning template itself; #199 keyed the archetype by the enemy and the model by the template, and
+        # #200 retired the ZUD read: a room enemy loads only from its native archetype resources.
         root = Path(__file__).resolve().parents[2]
         core = (root / "Native/Game/src/Actors/ActorSpawning.cpp").read_text(encoding="utf-8")
         self.assertIn("const std::uint8_t body_model = character.model_id;", core)
-        self.assertIn("host.ZudFile(character.archetype);", core)
+        self.assertIn("RoomEnemySource(host, character);", core)
         self.assertIn("request.model_id = static_cast<std::int16_t>(body_model + 1);", core)
         live = (root / "Native/Game/src/Actors/ActorSpawningLive.cpp").read_text(encoding="utf-8")
-        self.assertIn("Content::ArchetypeFileExtent(", live)
         for text in (core, live):
             self.assertNotIn("Actors_zoneCharacterInitData", text)
             self.assertNotIn("ZoneEnemyModel", text)
+            self.assertNotIn("ZudFile(", text)
+            self.assertNotIn("ArchetypeFileExtent", text)
 
     def test_preview_weapon_alias_uses_real_model_slots(self):
         root = Path(__file__).resolve().parents[2]

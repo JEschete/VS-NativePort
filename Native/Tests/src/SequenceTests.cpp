@@ -474,11 +474,10 @@ int Tests_GimmickRoomScale(void) {
 
 int Tests_RoomSpawnCountGuard(void) {
   const VS::Field::ZoneContext saved = VS::Field::zoneContext;
-  int sentinel = 0;
   VS::Field::zoneContext = {};
-  VS::Field::zoneContext.zud_data = &sentinel;
+  VS::Field::zoneContext.zone_id = 77;
   VS::Field::LiveSpawnRoomActors();
-  const int passed = VS::Field::zoneContext.zud_data == &sentinel;
+  const int passed = VS::Field::zoneContext.zone_id == 77;
   VS::Field::zoneContext = saved;
   return passed;
 }
