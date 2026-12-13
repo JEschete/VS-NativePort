@@ -8,14 +8,14 @@ in [MODEL_READERS.md](MODEL_READERS.md).
 
 #### 6.2.4 Weapon models (WEP → glTF, #204)
 
-A WEP is the SHP magic and counts, a model section laid out as an SHP's (flat polygons, no sound), a texture with one palette per blade material, and one rest rotation per bone (`Content/WepFile.hpp`). `VS.Extract models <datadir>` (and `extract`) converts every `OBJ\*.WEP` with converter `wep-gltf` version 4 (`Extract/WepModelConversion.hpp`, `Content/WepModelFiles.hpp`):
+A WEP is the SHP magic and counts, a model section laid out as an SHP's (flat polygons, no sound), a texture with one palette per blade material, and one rest rotation per bone (`Content/WepFile.hpp`). `VS.Extract models <datadir>` (and `extract`) converts every `OBJ\*.WEP` with converter `wep-gltf` version 5 (`Extract/WepModelConversion.hpp`, `Content/WepModelFiles.hpp`):
 
 - Each weapon writes `models\weapons\<name>.gltf` + `<name>.bin`, its texture `<name>.png` + `.image.json` + `.palettes.png` (§6.4), and six previews `<name>.<material>.preview.png`. Its ids are `model.weapon.<name>` and `image.weapon.<name>`: the name is the first Workshop entry, then enemy template, that shows the weapon, and `untitled-<decimal number>` when nothing does (`Extract/ModelNaming.hpp`). The disc-number ids `model.obj.<nn>.wep` and `image.obj.<nn>.wep` stay compatibility aliases.
 - The texture is 8-bit and 32 rows tall. `.palettes.png` has seven rows in the order iron, bronze, hagane, silver, damascus, wood, leather; BATTLE.PRG's `weaponMaterialPaletteMap` gives each item material its row. Each row is the handle's colours then the material's. The PNG's own palette is row 0 (iron), and edits to any row are validated as §6.4 requires.
-- The glTF has the character model layout, with each bone after the first turned by its rest rotation, so it shows the weapon as the game draws it. `asset.extras.vs` holds the payload (schema `vs.wep-model` version 3), including the stored rotations (4096 to a turn) and the texture's `palette_row_colors` (§6.2.6). Polygon entries, counts, body parts and material names follow §6.2.
+- The glTF has the character model layout, with each bone after the first turned by its rest rotation, so it shows the weapon as the game draws it. `asset.extras.vs` holds the payload (schema `vs.wep-model` version 4, [wep-model.schema.json](../../Native/Content/schemas/wep-model.schema.json)), including the stored rotations (4096 to a turn) and the texture's `palette_row_colors` (§6.2.6). A rotation's pad, 7 on every original weapon and never read, appears under `unread.reserved6` only when it differs; authoring moves `wep-gltf` 4 pads there. Polygon entries, counts, body parts and material names follow §6.2. The seeded cold read of five skeleton and five surface records is [WEP_COLD_READ.md](WEP_COLD_READ.md).
 - **Material variants:** the glTF declares `KHR_materials_variants` with one variant per material row. Each primitive maps `iron` to its own material, and each other variant to a copy that shows that material's preview (the texture with that row's palette). Blender and other variant-aware viewers can switch blade materials.
 - The previews are import-time derivatives for viewers: the game and the reader never read them. Editing `.palettes.png` changes native material appearance directly. Do not use `--force` to refresh authored previews: it reimports the original WEP and can overwrite native edits. Regenerating previews from authored palettes remains open.
-- Standalone runtime requests, catalog-backed room enemies and encyclopedia previews bind owned Game geometry/instances from typed weapon definitions without rebuilding WEP bytes. Pose, projection, drawing and skeleton queries use caller-sized state; immutable resource sharing does not share mutable poses. The queue preserves load staging, material palettes and texture-lease ownership. `LoadConvertedWeapon` remains in the explicit compatibility ZUD reconstruction path. `RequireConversions` still requires the `wep-gltf` batch.
+- Standalone runtime requests, catalog-backed room enemies and encyclopedia previews bind owned Game geometry/instances from typed weapon definitions without rebuilding WEP bytes. Pose, projection, drawing and skeleton queries use caller-sized state; immutable resource sharing does not share mutable poses. The queue preserves load staging, material palettes and texture-lease ownership. `LoadConvertedWeapon` serves only the offline ZUD reconstruction (`LoadConvertedArchetype`) and tests. `RequireConversions` still requires the `wep-gltf` batch. Items still select an appearance by their byte `weapon_model_id` (`OBJ/<nn>.WEP`); that narrow index is #542's (hazard rows `NARROW-ID`, step 15).
 
 Standalone capacity/lifecycle progress is recorded under [#199](https://github.com/JEschete/VS-NativePort/issues/199).
 Actual equipment replacement, two-handed/shield transitions, material selection,
@@ -24,9 +24,10 @@ palette edit changes appearance without changing item statistics or repacking WE
 ([#204](https://github.com/JEschete/VS-NativePort/issues/204#issuecomment-7628487872)).
 Blender re-export with extras/custom attributes enabled still strips the required
 `asset.extras.vs`; the native validator refuses it. Standard glTF validity and
-preview import do not establish a lossless editing roundtrip. Semantic identities,
-editor metadata preservation, incompatible-attachment publication and shared
-reference gates remain open. ZUD bundles name their weapons and shields (both WEP
+preview import do not establish a lossless editing roundtrip. Editor metadata
+(asset copyright and generator, an owner's `display_name`, and `extras` on scenes,
+nodes, skins and materials) survives reconversion, authoring upgrades, labelling and
+loading. ZUD bundles name their weapons and shields (both WEP
 files) by these outputs (§6.2.5).
 
 Weapon instances retain a failed owner/tag lookup as an empty optional attachment,

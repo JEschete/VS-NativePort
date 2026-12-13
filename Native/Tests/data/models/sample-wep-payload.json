@@ -1,0 +1,73 @@
+{
+  "schema": "vs.wep-model",
+  "schema_version": 4,
+  "id": "model.weapon.fixture-blade",
+  "source": "OBJ/01.WEP",
+  "source_sha256": "dcdcfd764385eac5d5ff1bbb8735955303a8758a80ac28a54a8f78f4b419bdee",
+  "polygon_counts": {
+    "triangles": 1,
+    "quads": 1,
+    "styled": 1
+  },
+  "body_part_polygons": [
+    {
+      "body_part": 0,
+      "triangles": 1,
+      "quads": 0,
+      "styled": 0
+    }
+  ],
+  "bones": [
+    {
+      "length": 0,
+      "parent": 47,
+      "tag": 0,
+      "body_part": null,
+      "limb_group": null,
+      "auxiliary_tag": 0,
+      "pose_lock_slot": 0
+    },
+    {
+      "length": -100,
+      "parent": 0,
+      "tag": 2,
+      "body_part": null,
+      "limb_group": null,
+      "auxiliary_tag": 0,
+      "pose_lock_slot": 0
+    },
+    {
+      "length": -50,
+      "parent": 1,
+      "tag": 0,
+      "body_part": null,
+      "limb_group": null,
+      "auxiliary_tag": 0,
+      "pose_lock_slot": 0,
+      "unread": {
+        "reserved13": [7, 8, 9]
+      }
+    }
+  ],
+  "bone_rotations": [
+    {
+      "x": 0,
+      "y": 0,
+      "z": 0
+    },
+    {
+      "x": 0,
+      "y": 0,
+      "z": 1024
+    },
+    {
+      "x": 1024,
+      "y": 0,
+      "z": 1024
+    }
+  ],
+  "texture": {
+    "image": "image.weapon.fixture-blade",
+    "palette_row_colors": 48
+  }
+}

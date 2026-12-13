@@ -527,6 +527,7 @@
     <ClCompile Include="src\WeaponModeSliceTests.cpp" />
     <ClCompile Include="src\WeatherPoolTests.cpp" />
     <ClCompile Include="src\WeatherRenderTests.cpp" />
+    <ClCompile Include="src\WepColdReadTests.cpp" />
     <ClCompile Include="src\WepFileTests.cpp" />
     <ClCompile Include="src\WorkshopRecipeTests.cpp" />
     <ClCompile Include="src\XaMixTests.cpp" />

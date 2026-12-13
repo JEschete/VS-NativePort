@@ -33,7 +33,7 @@ Additions the reference does not have, required by P4 (lossless). The initial co
 loads bind only the converted SHP, WEP and SEQ definitions (#203-#205); rebuilding those files is offline-only
 (section 7's comparison), and D21's temporary renderer does not limit glTF authoring to SHP layouts.
 
-**Also emitted** (optional, `--posed`): `<SHP>_posed.obj/.mtl/_0.png`, like the reference folder, for quick previews only; the game never reads it.
+**Also emitted** (optional, `--posed`): `<SHP>_posed.obj/.mtl/_0.png`, like the reference folder, for previews; the game never reads it.
 
 **SHP conversion (#203, #205).** `VS.Extract models <datadir>` (and `extract`) converts every `OBJ\*.SHP` with
 converter `shp-gltf` version 8 (`Extract/ShpModelConversion.hpp`, `Content/ShpModelFiles.hpp`,
@@ -41,10 +41,10 @@ converter `shp-gltf` version 8 (`Extract/ShpModelConversion.hpp`, `Content/ShpMo
 
 - Each model writes `models\characters\<name>.gltf` + `.bin`; id `model.character.<name>`, named by the first enemy
   template, then Workshop entry, that shows it (`-2`, `-3` repeat; `untitled-<decimal number>` when none does;
-  `Extract/ModelNaming.hpp`). `model.obj.<nn>` stays an alias. A model with its own texture
-  also writes `<name>.png`, `.image.json` and `.palettes.png` (§6.4), image id `image.character.<name>`. A model that borrows
-  another model's texture writes only the glTF and buffer; its glTF shows the lender's PNG and its manifest entry
-  lists the lender's SHP as a dependency.
+  `Extract/ModelNaming.hpp`). `model.obj.<nn>` stays an alias. A model with its own texture also writes `<name>.png`,
+  `.image.json` and `.palettes.png` (§6.4), image id `image.character.<name>`. A model that borrows another model's
+  texture writes only the glTF and buffer; its glTF shows the lender's PNG and its manifest entry lists the lender's SHP
+  as a dependency.
 - The glTF has one skinned mesh, a `root` node turned 180° about X and one `bone<N>` node per SHP bone. Positions
   are the SHP's integer units (scale 1) with each bone's rest origin added. Primitives are grouped by how the game
   draws each polygon (flags 0x71 of a styled-part polygon: double-sided, semi-transparent, blend mode; triangle- and
@@ -68,28 +68,26 @@ converter `shp-gltf` version 8 (`Extract/ShpModelConversion.hpp`, `Content/ShpMo
   The reader rebuilds the SHP from those two sources and checks it against every value the payload records. Output
   must pass the Khronos glTF validator with no errors or warnings.
 - A rerun leaves an unchanged SHP's files alone, so edits survive; `--force` rewrites every model.
-- `VS.Extract authoring <datadir>` (and a non-forced `models` run) upgrades older outputs in place, keeping every
-  other edit (`Extract/ModelAuthoring.hpp`): version 3 polygon entries (`shp-gltf` 3, `wep-gltf` 1, `zud-json` 3)
-  to this form; version 4 SHP and `zud-json` bodies to stable bank references derived from `files.tsv` and the
-  layout LBAs; motion commands and flags (below); `shp-gltf` 6, `zud-json` 6 and `wep-gltf` 2 payloads to the
-  §6.2.6 form; then `shp-gltf` 7, `seq-gltf` 3 and `wep-gltf` 3 files and references to the semantic ids. Each
-  entry and payload header must read back as the same values.
-- [Ordinary loads](MODEL_GEOMETRY.md#owned-live-actor-geometry) use native bodies,
-  textures and stable bank references; menu clones retain their current texture
-  snapshot. Neither path reconstructs SHP/SEQ bytes.
-- `Content::LoadConvertedModel` remains the explicit compatibility file reader.
-  It matches LBA and rounded size, reports invalid edits with file/member and
-  refuses larger-than-original reconstruction.
-- [Typed room assembly](MODEL_GEOMETRY.md#native-room-assembly) and encyclopedia
-  previews load bodies, equipment and banks without a ZUD reconstruction.
-- **Round-trip limits.** Tested geometry edits: move a vertex by moving every glTF corner that shares its
-  `_VS_VERTEX` number. Positions round to whole units and must stay within -32768 to 32767 of the bone's origin on
-  each axis. A corner moved alone is refused. UVs round to texels 0 to 255 each way; colours (coloured models only)
-  round to bytes. Each corner keeps one bone, weighted 1, in `JOINTS_0`/`WEIGHTS_0`. Bones are edited only in
-  `asset.extras.vs.bones`. Nodes, skin and inverse bind matrices are derived from those bones; editing a node is
-  refused. A file without `_VS_VERTEX`, the primitive entries or `asset.extras.vs`, or with extra skin sets, is
-  refused rather than repaired. Blender 5.1 re-export drops `asset.extras.vs`, so the reader refuses it. Topology
-  edits are unsupported.
+- `VS.Extract authoring <datadir>` (and a non-forced `models` run) upgrades older outputs in place, keeping every other
+  edit (`Extract/ModelAuthoring.hpp`): version 3 polygon entries (`shp-gltf` 3, `wep-gltf` 1, `zud-json` 3) to this
+  form; version 4 SHP and `zud-json` bodies to stable bank references derived from `files.tsv` and the layout LBAs;
+  motion commands and flags (below); `shp-gltf` 6, `zud-json` 6 and `wep-gltf` 2 payloads to the §6.2.6 form; then
+  `shp-gltf` 7, `seq-gltf` 3 and `wep-gltf` 3 files and references to the semantic ids. Each entry and payload header
+  must read back as the same values.
+- [Ordinary loads](MODEL_GEOMETRY.md#owned-live-actor-geometry) use native bodies, textures and stable bank
+  references; menu clones retain their current texture snapshot. Neither path reconstructs SHP/SEQ bytes.
+- `Content::LoadConvertedModel` remains the explicit compatibility file reader. It matches LBA and rounded size,
+  reports invalid edits with file/member and refuses larger-than-original reconstruction.
+- [Typed room assembly](MODEL_GEOMETRY.md#native-room-assembly) and encyclopedia previews load bodies, equipment and
+  banks without a ZUD reconstruction.
+- **Round-trip limits.** Tested geometry edits: move a vertex by moving every glTF corner that shares its `_VS_VERTEX`
+  number. Positions round to whole units and must stay within -32768 to 32767 of the bone's origin on each axis. A
+  corner moved alone is refused. UVs round to texels 0 to 255 each way; colours (coloured models only) round to bytes.
+  Each corner keeps one bone, weighted 1, in `JOINTS_0`/`WEIGHTS_0`. Bones are edited only in `asset.extras.vs.bones`.
+  Nodes, skin and inverse bind matrices are derived from those bones; editing a node is refused, but scene, node and
+  skin `extras` are kept as editor metadata. A file without `_VS_VERTEX`, the primitive entries or `asset.extras.vs`
+  (Blender 5.1 re-export drops it), or with extra skin sets, is refused, not repaired. Topology edits are
+  unsupported.
 
 Weapons are §6.2.4 and ZUD enemy archetypes §6.2.5.
 

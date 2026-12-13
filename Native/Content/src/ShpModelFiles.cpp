@@ -1619,16 +1619,24 @@ Result<std::size_t> SkinMatrices(const JsonMembers& top) {
 // rounding of a glTF re-export, far below one angle unit's 0.0015 radians.
 constexpr double kSkeletonTolerance = 1e-6;
 
+// The member an editor keeps its own data in: never part of a skeleton.
+constexpr std::string_view kEditorExtras = "extras";
+
+std::size_t SkeletonMembers(const Json& object) {
+  return object.size() - (object.contains(kEditorExtras) ? 1 : 0);
+}
+
 // Whether two values are the same JSON, whatever their member order, with
-// numbers equal within kSkeletonTolerance.
+// numbers equal within kSkeletonTolerance. Either side may hold extras.
 bool NearJson(const Json& left, const Json& right) {
   if (left.is_number() && right.is_number()) {
     return std::abs(left.get<double>() - right.get<double>()) <=
            kSkeletonTolerance;
   }
   if (left.is_object() && right.is_object()) {
-    if (left.size() != right.size()) return false;
+    if (SkeletonMembers(left) != SkeletonMembers(right)) return false;
     for (const auto& member : left.items()) {
+      if (member.key() == kEditorExtras) continue;
       const auto other = right.find(member.key());
       if (other == right.end() || !NearJson(member.value(), *other)) {
         return false;

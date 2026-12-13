@@ -29,6 +29,7 @@
 #include "Content/SeqFile.hpp"
 #include "Content/ShpFile.hpp"
 #include "Content/ShpModelFiles.hpp"
+#include "Content/WepModelFiles.hpp"
 #include "Extract/ActionCategoryConversion.hpp"
 #include "Extract/ConversionManifestWriter.hpp"
 #include "Extract/ConverterBatch.hpp"
@@ -97,7 +98,26 @@ inline void CheckTypedShpDocument(const Content::ShpModelDocument& document,
 
 // `payload` (vs.shp-model or vs.wep-model) as the byte form wrote it
 // (Extract::kByteLayoutShpVersion): the layout's every byte, the bank IDs by
-// slot number, bones by byte, palette_words and a lender by number.
+// slot number, bones by byte, palette_words, a lender by number and each
+// weapon rotation's pad beside its angles.
+// Weapon `rotations` with each pad beside its angles, as vs.wep-model
+// Extract::kStoredPadWepSchemaVersion and earlier wrote them.
+[[nodiscard]] inline Content::JsonDocument StoredPadRotations(
+    const Content::JsonDocument& rotations) {
+  Content::JsonDocument stored = Content::JsonDocument::array();
+  for (const Content::JsonDocument& rotation : rotations) {
+    std::int64_t pad = Content::kWepUsualRotationPad;
+    if (const auto unread = rotation.find("unread"); unread != rotation.end()) {
+      pad = unread->at("reserved6").get<std::int64_t>();
+    }
+    stored.push_back(Content::JsonDocument{{"x", rotation.at("x")},
+                                           {"y", rotation.at("y")},
+                                           {"z", rotation.at("z")},
+                                           {"reserved6", pad}});
+  }
+  return stored;
+}
+
 [[nodiscard]] inline Content::JsonDocument ByteFormPayload(
     const Content::JsonDocument& payload) {
   using Json = Content::JsonDocument;
@@ -165,6 +185,8 @@ inline void CheckTypedShpDocument(const Content::ShpModelDocument& document,
       bytes[key] = bones;
     } else if (key == "texture") {
       bytes[key] = byte_texture;
+    } else if (key == "bone_rotations") {
+      bytes[key] = StoredPadRotations(value);
     } else if (key != "sequence_slots" && key != "unread") {
       bytes[key] = value;
     }

@@ -23,6 +23,9 @@ inline constexpr std::uint32_t kNumberedPolygonWepVersion = 1;
 // palette_words and a lender by number, which the readable form replaces.
 inline constexpr std::uint32_t kByteLayoutShpVersion = 6;
 inline constexpr std::uint32_t kByteLayoutWepVersion = 2;
+// The vs.wep-model version that kept each bone rotation's pad halfword
+// beside its angles, which the readable form moves under "unread".
+inline constexpr std::uint32_t kStoredPadWepSchemaVersion = 3;
 
 struct ModelAuthoringReport {
   std::size_t models = 0;    // model payloads moved to the current version
@@ -49,7 +52,9 @@ ReadUpgradingModelHeader(const Content::JsonDocument& payload,
 // values; the converter versions are published last, and a file whose
 // payload is already current is left as it is, so an interrupted run
 // resumes. A material whose name is not the numbered flags_<hex> form keeps
-// it. Last, the models and banks take their semantic ids (UpgradeModelIds).
+// it. Then the models and banks take their semantic ids (UpgradeModelIds);
+// last, each weapon rotation's pad halfword moves under "unread"
+// (Content::WepBoneRotationsJson).
 [[nodiscard]] std::expected<ModelAuthoringReport, std::string>
 UpgradeModelAuthoring(const std::filesystem::path& root);
 

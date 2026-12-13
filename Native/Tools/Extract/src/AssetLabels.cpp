@@ -29,6 +29,8 @@
 #include "Content/JsonText.hpp"
 #include "Content/ResultImages.hpp"
 #include "Content/TitleImages.hpp"
+#include "Content/WepFile.hpp"
+#include "Content/WepModelFiles.hpp"
 #include "Content/WorkshopRecipes.hpp"
 #include "Content/ZoneTables.hpp"
 #include "Extract/AnimationSetNaming.hpp"
@@ -223,6 +225,8 @@ struct LabelIndex {
   NameMap ids;
   NameMap weapons;
   NameMap shields;
+  // Each workshop blade and shield name, by the WEP file it shows.
+  NameMap equipment;
   NameMap files;
   NameMap sources;
 
@@ -333,11 +337,20 @@ void IndexResults(std::span<const Table> tables, LabelIndex& names) {
   for (const Table& table : tables) {
     if (!table.spec->name.ends_with("-results")) continue;
     const bool blade = table.spec->name == "combination-blade-results";
+    const bool shown =
+        blade || table.spec->name == "combination-shield-results";
     for (std::size_t row = 0; row < table.rows.size(); ++row) {
       const auto legacy = table.Number(row, "legacy_id");
-      names.results[table.Cell(row, "id")] =
+      const std::string name =
           legacy == 0 ? "Empty result"
                       : names.Item(legacy + (blade ? 0 : kEquipmentItemBase));
+      names.results[table.Cell(row, "id")] = name;
+      if (shown && legacy != 0) {
+        names
+            .equipment[std::format("OBJ/{:02X}{}", table.Number(row, "model"),
+                                   Content::kWepExtension)]
+            .insert(name);
+      }
     }
   }
 }
@@ -387,7 +400,13 @@ Check IndexArchetypes(const fs::path& root,
     }
   }
   for (const auto& output : manifest.outputs) {
-    const Names& labels = names.ids[output.id];
+    Names& labels = names.ids[output.id];
+    if (output.converter == Content::kWepModelConverterName) {
+      const auto shown = names.equipment.find(output.source);
+      if (shown != names.equipment.end()) {
+        labels.insert(shown->second.begin(), shown->second.end());
+      }
+    }
     names.sources[output.source].insert(labels.begin(), labels.end());
     for (const std::string& file : output.files) {
       names.files[file].insert(labels.begin(), labels.end());

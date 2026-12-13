@@ -17,12 +17,14 @@
 #include <string_view>
 #include <system_error>
 #include <utility>
+#include <vector>
 
 #include "Content/ActorArchetype.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/JsonText.hpp"
 #include "Content/ShpFile.hpp"
 #include "Content/ShpModelFiles.hpp"
+#include "Content/WepFile.hpp"
 #include "Content/WepModelFiles.hpp"
 #include "Extract/AnimationAuthoring.hpp"
 #include "Extract/ModelNaming.hpp"
@@ -89,6 +91,14 @@ constexpr std::array kReadableConverters{
     VersionStep{.name = Content::kWepModelConverterName,
                 .from = kByteLayoutWepVersion,
                 .to = kLegacyWepModelVersion},
+};
+
+// The converter whose named outputs still keep each rotation's pad beside
+// its angles (UpgradeReadable).
+constexpr std::array kPadConverters{
+    VersionStep{.name = Content::kWepModelConverterName,
+                .from = kNamedWepModelVersion,
+                .to = Content::kWepModelConverterVersion},
 };
 
 // The layout members the readable form renames, from their old names.
@@ -771,6 +781,35 @@ Result<Json> ReadableShpPayload(const Json& payload, const std::string& where) {
   return readable;
 }
 
+// `rotations`, each {x, y, z, reserved6} as kStoredPadWepSchemaVersion and
+// earlier wrote them, in the readable form.
+Result<Json> ReadableRotations(const Json& rotations,
+                               const std::string& where) {
+  if (!rotations.is_array()) {
+    return std::unexpected(std::format("{} must be an array", where));
+  }
+  constexpr std::int64_t kMin = std::numeric_limits<std::int16_t>::min();
+  constexpr std::int64_t kMax = std::numeric_limits<std::int16_t>::max();
+  std::vector<Content::WepBoneRotation> read(rotations.size());
+  for (std::size_t bone = 0; bone < rotations.size(); ++bone) {
+    const Content::JsonMembers members(rotations[bone],
+                                       std::format("{}[{}]", where, bone));
+    if (auto only = members.Only({"x", "y", "z", "reserved6"}); !only) {
+      return std::unexpected(only.error());
+    }
+    Content::WepBoneRotation& rotation = read[bone];
+    for (const auto& [key, out] :
+         {std::pair{"x", &rotation.x}, std::pair{"y", &rotation.y},
+          std::pair{"z", &rotation.z},
+          std::pair{"reserved6", &rotation.reserved6}}) {
+      auto value = members.Integer(key, kMin, kMax);
+      if (!value) return std::unexpected(value.error());
+      *out = static_cast<std::int16_t>(*value);
+    }
+  }
+  return Content::WepBoneRotationsJson(read);
+}
+
 // `payload` (vs.wep-model at kByteLayoutWepVersion) in the readable form.
 Result<Json> ReadableWepPayload(const Json& payload, const std::string& where) {
   auto texture = ReadableTexture(payload, where);
@@ -786,11 +825,29 @@ Result<Json> ReadableWepPayload(const Json& payload, const std::string& where) {
       readable[key] = std::move(*bones);
     } else if (key == "texture") {
       readable[key] = *texture;
+    } else if (key == "bone_rotations") {
+      auto rotations = ReadableRotations(member.value(), where + "." + key);
+      if (!rotations) return std::unexpected(rotations.error());
+      readable[key] = std::move(*rotations);
     } else {
       readable[key] = member.value();
     }
   }
   return readable;
+}
+
+// Moves the pad halfword of each rotation of a weapon payload at
+// kStoredPadWepSchemaVersion under "unread".
+Result<bool> UpgradeStoredPad(Json& payload, const std::string& where) {
+  const auto rotations = payload.find("bone_rotations");
+  if (rotations == payload.end()) {
+    return std::unexpected(std::format("{}.bone_rotations is missing", where));
+  }
+  auto readable = ReadableRotations(*rotations, where + ".bone_rotations");
+  if (!readable) return std::unexpected(readable.error());
+  *rotations = std::move(*readable);
+  payload["schema_version"] = Content::kWepModelSchemaVersion;
+  return true;
 }
 
 // Moves the model `gltf` holds from the byte layout to the readable form;
@@ -823,6 +880,10 @@ Result<bool> UpgradeReadable(Json& gltf, const std::string& file,
       version == payload->end() ? std::nullopt
                                 : Content::JsonWholeNumber(*version);
   if (number == current) return false;
+  if (wep && number == kStoredPadWepSchemaVersion) {
+    ++report.readable;
+    return UpgradeStoredPad(*payload, where);
+  }
   if (number != byte_form) {
     return std::unexpected(
         std::format("{}.schema_version must be {} or {} for {}", where,
@@ -887,6 +948,13 @@ std::expected<ModelAuthoringReport, std::string> UpgradeModelAuthoring(
   if (!named) return std::unexpected(named.error());
   report.named = named->renamed;
   report.written += named->written;
+  auto padded =
+      UpgradeConverterOutputs(root, kPadConverters, IsGltfFile,
+                              [&](const std::string& file, Json& json) {
+                                return UpgradeReadable(json, file, report);
+                              });
+  if (!padded) return std::unexpected(padded.error());
+  report.written += *padded;
   return report;
 }
 

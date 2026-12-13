@@ -25,6 +25,7 @@
 #include "Content/DataStore.hpp"
 #include "Content/JsonText.hpp"
 #include "Content/ShpModelFiles.hpp"
+#include "Content/WepModelFiles.hpp"
 #include "Content/WorkshopRecipes.hpp"
 #include "Content/ZndFile.hpp"
 #include "Content/ZoneTables.hpp"
@@ -835,6 +836,50 @@ TEST_CASE("Recipe labels use item names with the original equipment offset",
   const auto pairs = Required(content::ParseCsv(texts.at(1), "pairs"));
   CHECK(pairs.at(1).fields.at(1) ==
         (kind == content::WorkshopKind::kBlade ? "A + A -> A" : "B + B -> B"));
+}
+
+TEST_CASE("Workshop result names label the weapon models they show",
+          "[asset-labels]") {
+  const auto kind =
+      GENERATE(content::WorkshopKind::kBlade, content::WorkshopKind::kShield);
+  constexpr std::uint8_t kModel = 0x59;
+  constexpr std::string_view kWeaponPath = "models/weapons/siege-bow.gltf";
+  ModelRoot root({RecipeNames()});
+  auto table = VS::test_support::FullWorkshopTable(kind);
+  if (kind == content::WorkshopKind::kBlade) {
+    table.blades.at(1).model = kModel;
+  } else {
+    table.pieces.at(1).model = kModel;
+  }
+  WriteWorkshop(root.Root(), table);
+  const std::string hash(64, 'a');
+  const Json model{
+      {"asset",
+       {{"version", "2.0"},
+        {"extras",
+         {{"vs",
+           {{"id", "model.weapon.siege-bow"}, {"source", "OBJ/59.WEP"}}}}}}}};
+  Write(root.Root(), kWeaponPath, content::FormatJsonText(model) + "\n");
+  content::ConversionManifest manifest;
+  manifest.converters = {{std::string(content::kWepModelConverterName), 5}};
+  manifest.outputs = {
+      {.id = "model.weapon.siege-bow",
+       .source = "OBJ/59.WEP",
+       .source_sha256 = hash,
+       .converter = std::string(content::kWepModelConverterName),
+       .files = {std::string(kWeaponPath)},
+       .dependencies = {},
+       .unreferenced = false,
+       .note = {},
+       .alias_of = {}}};
+  REQUIRE(extract::WriteConversionManifest(root.Root(), manifest));
+  REQUIRE(extract::LabelNativeAssets(root.Root()));
+  CHECK(ReadJson(root.Root(), kWeaponPath)
+            .at("asset")
+            .at("extras")
+            .at("vs")
+            .at("display_name") ==
+        (kind == content::WorkshopKind::kBlade ? "Knife" : "Buckler"));
 }
 
 TEST_CASE("Material rule captions name categories and replace retired ones",

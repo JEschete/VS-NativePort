@@ -39,8 +39,11 @@
 #include "Content/ShpModelFiles.hpp"
 #include "Content/WepFile.hpp"
 #include "Content/WepModelFiles.hpp"
+#include "Extract/AssetLabels.hpp"
 #include "Extract/ConverterBatch.hpp"
 #include "Extract/ImageFilesWriter.hpp"
+#include "Extract/ModelAuthoring.hpp"
+#include "Extract/ModelNaming.hpp"
 #include "Extract/ShpModelConversion.hpp"
 #include "Extract/WepModelConversion.hpp"
 #include "Render/Display.hpp"
@@ -423,6 +426,20 @@ TEST_CASE("A WEP model converts to glTF files that rebuild its bytes",
   CHECK(broken.error().starts_with("OBJ/02.WEP: "));
 }
 
+// The schema tests (tools/test/test_content_schemas.py) validate this
+// fixture against wep-model.schema.json.
+TEST_CASE("The vs.wep-model payload writes the sample weapon's fixture",
+          "[content-models][wep]") {
+  const auto model =
+      Converted({.path = "OBJ/01.WEP", .bytes = Encoded(SampleWep())});
+  REQUIRE_FALSE(model.files.empty());
+  const content::JsonDocument payload =
+      ParseGltf(model.files.front().bytes).at("asset").at("extras").at("vs");
+  INFO(content::FormatJsonText(payload));
+  CHECK(payload ==
+        VS::test_support::JsonFixture("models/sample-wep-payload.json"));
+}
+
 // The colours of a PNG's PLTE chunk, opaque.
 std::vector<content::ImageColor> PngPalette(std::span<const std::byte> png) {
   constexpr std::size_t kSignatureBytes = 8;
@@ -542,7 +559,8 @@ auto LoadWep(const fs::path& root, const content::ConvertedModelRead& read) {
 }
 
 void SetReserved6(content::JsonDocument& gltf, std::int64_t value) {
-  gltf["asset"]["extras"]["vs"]["bone_rotations"][1]["reserved6"] = value;
+  gltf["asset"]["extras"]["vs"]["bone_rotations"][1]["unread"]["reserved6"] =
+      value;
 }
 
 // An edited bone rotation pad loads; one past a halfword is refused by name.
@@ -582,28 +600,116 @@ TEST_CASE("Converted weapons load in place of their WEP files, edits included",
         std::string::npos);
 }
 
-TEST_CASE("Authoring moves byte-form weapon payloads to the readable form",
+// The vs.wep-model 3 payload: each rotation's pad beside its angles.
+void StoredPadForm(content::JsonDocument& gltf) {
+  auto& payload = gltf["asset"]["extras"]["vs"];
+  payload["schema_version"] = extract::kStoredPadWepSchemaVersion;
+  payload["bone_rotations"] =
+      VS::test_support::StoredPadRotations(payload["bone_rotations"]);
+}
+
+void ByteForm(content::JsonDocument& gltf) {
+  auto& payload = gltf["asset"]["extras"]["vs"];
+  payload = VS::test_support::ByteFormPayload(payload);
+}
+
+// How many payloads authoring upgrades when converter `version` wrote them.
+std::size_t UpgradedFrom(const ModelRoot& root, std::uint32_t version) {
+  VS::test_support::RecordConverterVersion(
+      root.Root(), content::kWepModelConverterName, version);
+  return VS::test_support::Required(extract::UpgradeModelAuthoring(root.Root()))
+      .readable;
+}
+
+fs::path WeaponGltf(const ModelRoot& root) {
+  return root.Root() / fs::path(content::kWepModelDirectory) /
+         std::format("{}.gltf", kDiscStem);
+}
+
+TEST_CASE("Authoring moves older weapon payloads to the readable form",
+          "[content-models][wep]") {
+  constexpr std::int16_t kOtherPad = 9;
+  content::WepFile wep = SampleWep();
+  wep.rotations.at(2).reserved6 = kOtherPad;
+  const Bytes original = Encoded(wep);
+  const ModelRoot root({{.path = "OBJ/01.WEP", .bytes = original}});
+  REQUIRE(root.Convert().weapons.converted == 1);
+  const fs::path path = WeaponGltf(root);
+  const content::JsonDocument readable = ParseGltf(ReadModel(path));
+  const auto& rotations =
+      readable.at("asset").at("extras").at("vs").at("bone_rotations");
+  CHECK_FALSE(rotations.at(0).contains("unread"));
+  CHECK(rotations.at(2).at("unread").at("reserved6") == kOtherPad);
+  std::uint32_t version = 0;
+  SECTION("byte form") {
+    root.EditGltf(content::kWepModelDirectory, kDiscStem, ByteForm);
+    version = extract::kByteLayoutWepVersion;
+  }
+  SECTION("rotation pads beside the angles") {
+    root.EditGltf(content::kWepModelDirectory, kDiscStem, StoredPadForm);
+    version = extract::kNamedWepModelVersion;
+  }
+  CHECK(UpgradedFrom(root, version) == 1);
+  CHECK(ParseGltf(ReadModel(path)) == readable);
+  CHECK(LoadWep(root.Root(), root.Read(0)) == original);
+  CHECK(VS::test_support::Required(extract::UpgradeModelAuthoring(root.Root()))
+            .written == 0);
+}
+
+// Metadata an editor or the owner adds: glTF asset fields, extras on the
+// scene and a material, and a display name of the owner's choosing, first as
+// the labeller writes it.
+void Annotate(content::JsonDocument& gltf) {
+  gltf["asset"]["copyright"] = "Owner";
+  gltf["asset"]["generator"] = "Owner's editor";
+  auto& payload = gltf["asset"]["extras"]["vs"];
+  content::JsonDocument named{{"display_name", "Owner's blade"}};
+  for (const auto& [key, value] : payload.items()) named[key] = value;
+  payload = std::move(named);
+  gltf["scenes"][0]["extras"]["note"] = "hand pose";
+  gltf["materials"][0]["extras"]["note"] = "worn edge";
+}
+
+void CheckLoads(const ModelRoot& root, const Bytes& original) {
+  const auto loaded = LoadWep(root.Root(), root.Read(0));
+  INFO(ErrorOf(loaded));
+  CHECK(loaded == original);
+}
+
+// Extras on a joint are the editor's too; its transform stays derived.
+void CheckJointEdits(const ModelRoot& root, const Bytes& original) {
+  root.EditGltf(content::kWepModelDirectory, kDiscStem,
+                [](content::JsonDocument& gltf) {
+                  gltf["nodes"][2]["extras"]["note"] = "grip";
+                });
+  CheckLoads(root, original);
+  root.EditGltf(content::kWepModelDirectory, kDiscStem,
+                [](content::JsonDocument& gltf) {
+                  gltf["nodes"][2]["translation"] = {1.0, 0.0, 0.0};
+                });
+  const auto refused = LoadWep(root.Root(), root.Read(0));
+  REQUIRE_FALSE(refused.has_value());
+  CHECK(refused.error().contains("edit the bones there"));
+}
+
+TEST_CASE("Weapon editor metadata survives reruns, upgrades, labels and loads",
           "[content-models][wep]") {
   const Bytes original = Encoded(SampleWep());
   const ModelRoot root({{.path = "OBJ/01.WEP", .bytes = original}});
   REQUIRE(root.Convert().weapons.converted == 1);
-  const fs::path path = root.Root() / fs::path(content::kWepModelDirectory) /
-                        std::format("{}.gltf", kDiscStem);
-  const content::JsonDocument readable = ParseGltf(ReadModel(path));
-  root.EditGltf(content::kWepModelDirectory, kDiscStem,
-                [](content::JsonDocument& gltf) {
-                  auto& payload = gltf["asset"]["extras"]["vs"];
-                  payload = VS::test_support::ByteFormPayload(payload);
-                });
-  VS::test_support::RecordConverterVersion(root.Root(),
-                                           content::kWepModelConverterName,
-                                           extract::kByteLayoutWepVersion);
-  const auto report =
-      VS::test_support::Required(extract::UpgradeModelAuthoring(root.Root()));
-  CHECK(report.readable == 1);
-  CHECK(report.written == 2);
-  CHECK(ParseGltf(ReadModel(path)) == readable);
-  CHECK(LoadWep(root.Root(), root.Read(0)) == original);
+  const fs::path path = WeaponGltf(root);
+  root.EditGltf(content::kWepModelDirectory, kDiscStem, Annotate);
+  const content::JsonDocument annotated = ParseGltf(ReadModel(path));
+  CHECK(root.Convert().weapons.unchanged == 1);
+  CHECK(ParseGltf(ReadModel(path)) == annotated);
+  CheckLoads(root, original);
+  root.EditGltf(content::kWepModelDirectory, kDiscStem, StoredPadForm);
+  CHECK(UpgradedFrom(root, extract::kNamedWepModelVersion) == 1);
+  CHECK(ParseGltf(ReadModel(path)) == annotated);
+  REQUIRE(extract::LabelNativeAssets(root.Root()));
+  CHECK(ParseGltf(ReadModel(path)) == annotated);
+  CheckLoads(root, original);
+  CheckJointEdits(root, original);
 }
 
 TEST_CASE("Typed weapon definitions retain snapshots across edits and teardown",
@@ -922,6 +1028,20 @@ TEST_CASE("Native weapons reach live poses projection and shared leases",
   CheckLiveWeaponRelease(fixture, resource);
 }
 
+// A request whose geometry the builder refuses fails before publication and
+// releases the texture it reserved.
+void CheckRequestRefused(
+    LiveWeaponFixture& fixture,
+    const std::shared_ptr<content::WepModelDocument>& definition) {
+  const auto ticket = fixture.Submit({.native_weapon = definition});
+  content::UpdateLiveActorAssetQueue();
+  CHECK(content::LiveActorAssetCompletion(ticket).outcome ==
+        content::ActorAssetOutcome::kFailed);
+  CHECK(VS::Actors::weaponModels[0] == nullptr);
+  CHECK(VS::Render::legacyWeaponTextureSlots[0].reference_count == 0);
+  definition->wep = SampleWep();
+}
+
 TEST_CASE("Native weapon cancellation refusal and empty model release",
           "[content-models][native-weapon-live]") {
   auto definition = std::make_shared<content::WepModelDocument>();
@@ -932,13 +1052,21 @@ TEST_CASE("Native weapon cancellation refusal and empty model release",
   }
   SECTION("invalid hierarchy releases a reserved texture") {
     definition->wep.bones[1].parent = 2;
-    const auto ticket = fixture.Submit({.native_weapon = definition});
-    content::UpdateLiveActorAssetQueue();
-    CHECK(content::LiveActorAssetCompletion(ticket).outcome ==
-          content::ActorAssetOutcome::kFailed);
-    CHECK(VS::Actors::weaponModels[0] == nullptr);
-    CHECK(VS::Render::legacyWeaponTextureSlots[0].reference_count == 0);
-    definition->wep = SampleWep();
+    CheckRequestRefused(fixture, definition);
+  }
+  SECTION("invalid groups release a reserved texture") {
+    auto& groups = definition->wep.groups;
+    std::string expected = "groups cover";
+    SECTION("a group names no bone") {
+      groups.back().bone =
+          static_cast<std::uint16_t>(definition->wep.bones.size());
+      expected = "names no bone";
+    }
+    SECTION("the groups leave a vertex out") { --groups.back().end; }
+    const auto built = VS::Actors::BuildWeaponGeometry(definition, 0);
+    REQUIRE_FALSE(built.has_value());
+    CHECK(built.error().contains(expected));
+    CheckRequestRefused(fixture, definition);
   }
   SECTION("empty geometry still owns its texture") {
     definition->wep.bones.clear();

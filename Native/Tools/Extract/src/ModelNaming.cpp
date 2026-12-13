@@ -256,7 +256,7 @@ constexpr std::array kIdUpgrades{
               .to = Content::kSeqAnimationConverterVersion},
     IdUpgrade{.converter = Content::kWepModelConverterName,
               .from = kLegacyWepModelVersion,
-              .to = Content::kWepModelConverterVersion},
+              .to = kNamedWepModelVersion},
 };
 
 bool AtVersion(const ConversionManifest& manifest, std::string_view converter,

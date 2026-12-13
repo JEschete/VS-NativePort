@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <expected>
 #include <filesystem>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -32,15 +33,17 @@
 // Each bone node after the first also turns by the bone's rest rotation, as
 // the game draws the weapon (bone 0's rotation is unused), so the glTF shows
 // the drawn pose. The payload's bone_rotations hold the rotations the file
-// stores, which the reader checks the nodes against. As for a character
+// stores, which the reader checks the nodes against: each bone's rest angles
+// about x, y and z in 4096ths of a turn, with the record's pad halfword under
+// "unread" when it is not kWepUsualRotationPad. As for a character
 // model, the payload is authoritative with the geometry. The reader builds a
 // typed document; offline reconstruction separately checks WEP exportability.
 namespace VS::Content {
 
 inline constexpr std::string_view kWepModelConverterName = "wep-gltf";
-inline constexpr std::uint32_t kWepModelConverterVersion = 4;
+inline constexpr std::uint32_t kWepModelConverterVersion = 5;
 inline constexpr std::string_view kWepModelSchema = "vs.wep-model";
-inline constexpr std::uint32_t kWepModelSchemaVersion = 3;
+inline constexpr std::uint32_t kWepModelSchemaVersion = 4;
 inline constexpr std::string_view kWepModelDirectory = "models/weapons";
 // What a material preview's stem adds after <NN>.<material>.
 inline constexpr std::string_view kWepPreviewSuffix = ".preview";
@@ -48,6 +51,9 @@ inline constexpr std::string_view kWepPreviewSuffix = ".preview";
 // gives) add to a disc path's ids, which the character model of the same
 // number had (OBJ/01.WEP -> model.obj.01.wep and image.obj.01.wep).
 inline constexpr std::string_view kWepIdSuffix = ".wep";
+// The pad halfword (WepBoneRotation::reserved6) of every rotation of every
+// extracted weapon. No native code reads it.
+inline constexpr std::int16_t kWepUsualRotationPad = 7;
 
 struct WepModelDocument {
   std::string id;      // e.g. model.weapon.broad-sword
@@ -70,6 +76,10 @@ ResolveWeaponMaterialPalette(const WepModelDocument& document,
 // 12 bits, as a unit quaternion with a non-negative w.
 [[nodiscard]] JsonDocument WepSkeletonGltf(const WepFile& wep,
                                            std::size_t inverse_bind_matrices);
+
+// The payload's bone_rotations for `rotations`.
+[[nodiscard]] JsonDocument WepBoneRotationsJson(
+    std::span<const WepBoneRotation> rotations);
 
 // The texture as a native image with one palette row per material. Each row
 // is padded with 0x0000 to every index the pixels use: some shields use

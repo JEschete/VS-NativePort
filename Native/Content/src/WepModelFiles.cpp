@@ -85,17 +85,6 @@ Json RotationJson(const WepBoneRotation& rotation) {
   return json;
 }
 
-Json RotationsJson(const WepFile& wep) {
-  Json list = Json::array();
-  for (const WepBoneRotation& rotation : wep.rotations) {
-    list.push_back(Json{{"x", rotation.x},
-                        {"y", rotation.y},
-                        {"z", rotation.z},
-                        {"reserved6", rotation.reserved6}});
-  }
-  return list;
-}
-
 // The first entry past `kept` that is not 0x0000.
 std::optional<std::size_t> ColorPast(std::span<const std::uint16_t> palette,
                                      std::size_t kept) {
@@ -138,22 +127,33 @@ Check CheckTextureShape(const NativeImage& image, std::uint8_t palette_words) {
   return {};
 }
 
+Check ReadAngle(const JsonMembers& members, std::string_view key,
+                std::int16_t& out) {
+  auto value = members.Integer(key, Int16Limits::min(), Int16Limits::max());
+  if (!value) return std::unexpected(value.error());
+  out = static_cast<std::int16_t>(*value);
+  return {};
+}
+
 Check ReadRotation(const JsonMembers& members, WepBoneRotation& rotation) {
-  if (auto only = members.Only({"x", "y", "z", "reserved6"}); !only) {
+  if (auto only = members.Only({"x", "y", "z", "unread"}); !only) {
     return only;
   }
-  const std::array<std::pair<std::string_view, std::int16_t*>, 4> fields{{
-      {"x", &rotation.x},
-      {"y", &rotation.y},
-      {"z", &rotation.z},
-      {"reserved6", &rotation.reserved6},
-  }};
-  for (const auto& [key, out] : fields) {
-    auto value = members.Integer(key, Int16Limits::min(), Int16Limits::max());
-    if (!value) return std::unexpected(value.error());
-    *out = static_cast<std::int16_t>(*value);
+  for (const auto& [key, out] :
+       {std::pair{"x", &rotation.x}, std::pair{"y", &rotation.y},
+        std::pair{"z", &rotation.z}}) {
+    if (auto read = ReadAngle(members, key, *out); !read) {
+      return read;
+    }
   }
-  return {};
+  rotation.reserved6 = kWepUsualRotationPad;
+  const Json* value = members.Find("unread");
+  if (value == nullptr) return {};
+  const JsonMembers unread(*value, members.Where("unread"));
+  if (auto only = unread.Only({"reserved6"}); !only) {
+    return only;
+  }
+  return ReadAngle(unread, "reserved6", rotation.reserved6);
 }
 
 Check ReadRotations(const JsonMembers& payload, WepFile& wep) {
@@ -262,6 +262,18 @@ Check ReadTexture(std::string_view stem, const ImageFileReader& read,
 
 }  // namespace
 
+JsonDocument WepBoneRotationsJson(std::span<const WepBoneRotation> rotations) {
+  Json list = Json::array();
+  for (const WepBoneRotation& rotation : rotations) {
+    Json json{{"x", rotation.x}, {"y", rotation.y}, {"z", rotation.z}};
+    if (rotation.reserved6 != kWepUsualRotationPad) {
+      json["unread"] = Json{{"reserved6", rotation.reserved6}};
+    }
+    list.push_back(std::move(json));
+  }
+  return list;
+}
+
 JsonDocument WepSkeletonGltf(const WepFile& wep,
                              std::size_t inverse_bind_matrices) {
   Json skeleton = ShpSkeletonGltf(wep, inverse_bind_matrices);
@@ -351,7 +363,7 @@ JsonDocument WepModelPayload(const WepModelDocument& document) {
   payload["polygon_counts"] = ShpPolygonCountsJson(ShpPolygonCountsOf(wep));
   payload["body_part_polygons"] = ShpBodyPartPolygonsJson(wep.limb_ranges);
   payload["bones"] = ShpBonesJson(wep);
-  payload["bone_rotations"] = RotationsJson(wep);
+  payload["bone_rotations"] = WepBoneRotationsJson(wep.rotations);
   payload["texture"] = Json{{"image", document.image_id},
                             {"palette_row_colors", wep.texture.palette_words}};
   return payload;

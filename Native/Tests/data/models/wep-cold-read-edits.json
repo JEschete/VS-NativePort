@@ -1,0 +1,116 @@
+{
+  "seed": "204:weapon-<family>:1",
+  "records": [
+    {
+      "family": "skeleton",
+      "kind": "rotation",
+      "model": "model.weapon.untitled-126",
+      "record": "/asset/extras/vs/bone_rotations/1",
+      "edits": [
+        {"pointer": "/asset/extras/vs/bone_rotations/1/z", "from": 0, "to": 1024}
+      ],
+      "with": [
+        {"pointer": "/nodes/3/rotation", "to": [0.0, 0.0, 0.7071067811865476, 0.7071067811865476]}
+      ]
+    },
+    {
+      "family": "skeleton",
+      "kind": "bone",
+      "model": "model.weapon.untitled-091",
+      "record": "/asset/extras/vs/bones/1",
+      "moves": [
+        {"bone": 2, "x": 27}
+      ],
+      "edits": [
+        {"pointer": "/asset/extras/vs/bones/1/length", "from": -153, "to": -180}
+      ],
+      "with": [
+        {"pointer": "/nodes/4/translation/0", "from": 153.0, "to": 180.0}
+      ]
+    },
+    {
+      "family": "skeleton",
+      "kind": "rotation",
+      "model": "model.weapon.sabre-mace",
+      "record": "/asset/extras/vs/bone_rotations/1",
+      "edits": [
+        {"pointer": "/asset/extras/vs/bone_rotations/1/x", "from": 0, "to": 2048}
+      ],
+      "with": [
+        {"pointer": "/nodes/3/rotation", "from": [0.0, -0.0007669903187429077, 0.0, 0.9999997058628822], "to": [0.9999997058628822, -4.69646119412755e-20, 0.0007669903187429077, 6.123232194666367e-17]}
+      ]
+    },
+    {
+      "family": "skeleton",
+      "kind": "bone",
+      "model": "model.weapon.chamkaq",
+      "record": "/asset/extras/vs/bones/1",
+      "moves": [
+        {"bone": 2, "x": -20}
+      ],
+      "edits": [
+        {"pointer": "/asset/extras/vs/bones/1/length", "from": -132, "to": -112}
+      ],
+      "with": [
+        {"pointer": "/nodes/4/translation/0", "from": 132.0, "to": 112.0}
+      ]
+    },
+    {
+      "family": "skeleton",
+      "kind": "rotation",
+      "model": "model.weapon.siege-bow",
+      "record": "/asset/extras/vs/bone_rotations/1",
+      "edits": [
+        {"pointer": "/asset/extras/vs/bone_rotations/1/y", "from": 4095, "to": 3072}
+      ],
+      "with": [
+        {"pointer": "/nodes/3/rotation", "from": [0.0, -0.0007669903187429077, 0.0, 0.9999997058628822], "to": [0.0, -0.7071067811865476, 0.0, 0.7071067811865475]}
+      ]
+    },
+    {
+      "family": "surface",
+      "kind": "polygon",
+      "model": "model.weapon.jazeraint-shield",
+      "record": "/meshes/0/primitives/1/extras/vs/polygons/1",
+      "edits": [
+        {"pointer": "/meshes/0/primitives/1/extras/vs/polygons/1/style/sides", "from": "both", "to": "one"}
+      ]
+    },
+    {
+      "family": "surface",
+      "kind": "material",
+      "model": "model.weapon.rapier",
+      "record": "/palettes/1",
+      "edits": [
+        {"pointer": "/palettes/1/17", "from": [33, 24, 16, 255], "to": [74, 66, 49, 255]}
+      ]
+    },
+    {
+      "family": "surface",
+      "kind": "polygon",
+      "model": "model.weapon.spiked-shield",
+      "record": "/meshes/0/primitives/0/extras/vs/polygons/24",
+      "edits": [
+        {"pointer": "/meshes/0/primitives/0/extras/vs/polygons/24/style/semi_transparent", "from": false, "to": true}
+      ]
+    },
+    {
+      "family": "surface",
+      "kind": "material",
+      "model": "model.weapon.footmans-mace-2",
+      "record": "/palettes/1",
+      "edits": [
+        {"pointer": "/palettes/1/35", "from": [41, 33, 16, 255], "to": [140, 140, 132, 255]}
+      ]
+    },
+    {
+      "family": "surface",
+      "kind": "polygon",
+      "model": "model.weapon.tower-shield",
+      "record": "/meshes/0/primitives/0/extras/vs/polygons/24",
+      "edits": [
+        {"pointer": "/meshes/0/primitives/0/extras/vs/polygons/24/style/depth_offset", "from": -5, "to": 3}
+      ]
+    }
+  ]
+}

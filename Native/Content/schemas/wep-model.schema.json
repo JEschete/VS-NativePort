@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/JEschete/VS-NativePort/blob/main/Native/Content/schemas/wep-model.schema.json",
+  "title": "vs.wep-model",
+  "description": "A weapon or shield model's payload, the glTF's asset.extras.vs (Docs/pipeline/WEAPONS_AND_ARCHETYPES.md, Docs/pipeline/WEP_FIELDS.md, Content/WepModelFiles.hpp). With the glTF's mesh, skin and buffer it is the authoritative model; the materials, variants and preview images only show it. The native reader also checks what a schema cannot: the mesh against polygon_counts, one rotation per bone, each turned bone node against its rotation, and the texture against its image and palette rows.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "schema_version", "id", "source", "source_sha256", "polygon_counts", "body_part_polygons", "bones", "bone_rotations", "texture"],
+  "properties": {
+    "display_name": {
+      "type": "string",
+      "description": "Optional informational name, not an identity or gameplay field."
+    },
+    "schema": { "const": "vs.wep-model" },
+    "schema_version": { "const": 4 },
+    "id": { "$ref": "shp-model.schema.json#/$defs/id", "description": "The model's stable ID, e.g. model.weapon.broad-sword." },
+    "source": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The disc file the model came from, e.g. OBJ/01.WEP."
+    },
+    "source_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "The SHA-256 of the source file as extracted."
+    },
+    "polygon_counts": {
+      "$ref": "shp-model.schema.json#/$defs/partCounts",
+      "description": "The polygons of each part, in the mesh's polygon order: plain triangles, plain quads, then styled polygons with their own drawing style. A weapon's polygons carry no vertex colours."
+    },
+    "body_part_polygons": {
+      "$ref": "shp-model.schema.json#/properties/body_part_polygons",
+      "description": "As a character model's; every extracted weapon has none."
+    },
+    "bones": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 255,
+      "description": "The skeleton in bone order, each bone as a character model's; glTF node 2 + n is bone n. The original file holds at most 4 bones; native weapons may hold more.",
+      "items": { "$ref": "shp-model.schema.json#/$defs/bone" }
+    },
+    "bone_rotations": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 255,
+      "description": "Each bone's rest rotation, one per bone in bone order. The game turns each bone after the first about x, then y, then z by the angles' low 12 bits; bone 0's rotation is not read.",
+      "items": { "$ref": "#/$defs/rotation" }
+    },
+    "texture": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["image", "palette_row_colors"],
+      "properties": {
+        "image": { "$ref": "shp-model.schema.json#/$defs/id", "description": "The texture's image ID, e.g. image.weapon.broad-sword: 8-bit indices 32 rows tall, with one palette row per material in the order iron, bronze, hagane, silver, damascus, wood, leather." },
+        "palette_row_colors": {
+          "enum": [48, 96],
+          "description": "The colours each palette row keeps: the first third are the handle's, the same in every row, and the rest the row's material's."
+        }
+      }
+    }
+  },
+  "$defs": {
+    "angle": {
+      "$ref": "shp-model.schema.json#/$defs/int16",
+      "description": "4096ths of a turn; the game reads the low 12 bits."
+    },
+    "rotation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["x", "y", "z"],
+      "properties": {
+        "x": { "$ref": "#/$defs/angle", "description": "Turn about the bone's x axis, applied first." },
+        "y": { "$ref": "#/$defs/angle", "description": "Turn about the y axis, applied second." },
+        "z": { "$ref": "#/$defs/angle", "description": "Turn about the z axis, applied last." },
+        "unread": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Rotation bytes no native code reads, kept for exact reconstruction.",
+          "properties": {
+            "reserved6": { "$ref": "shp-model.schema.json#/$defs/int16", "description": "Bytes 6-7 of the rotation record, written when not 7, the value every extracted weapon holds." }
+          }
+        }
+      }
+    }
+  }
+}

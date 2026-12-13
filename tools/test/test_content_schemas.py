@@ -6,6 +6,7 @@ import json
 import random
 import re
 import unittest
+import zlib
 from pathlib import Path
 
 from jsonschema import Draft202012Validator
@@ -1734,6 +1735,53 @@ class ShpModelSchemaTests(SchemaChecks, unittest.TestCase):
         self.assertEqual(self.errors(document), [])
 
 
+class WepModelSchemaTests(SchemaChecks, unittest.TestCase):
+    """vs.wep-model (Content/WepModelFiles.hpp), the glTF's asset.extras.vs."""
+
+    schema_file = "wep-model.schema.json"
+    header = "WepModelFiles.hpp"
+    constant = "kWepModelSchema"
+    fixture = "sample-wep-payload.json"
+    fixture_directory = "models"
+    referenced = ("shp-model.schema.json", "actor-animation.schema.json")
+
+    def edits(self) -> dict:
+        return {
+            "an older version": lambda d: d.update(schema_version=3),
+            "an unknown member": lambda d: d.update(extra=1),
+            "an uppercase id": lambda d: d.update(id="Model.Weapon.Fixture-Blade"),
+            "no bones": lambda d: d.update(bones=[]),
+            "no rotations": lambda d: d.update(bone_rotations=[]),
+            "a rotation's reserved6 outside unread": lambda d: d["bone_rotations"][
+                1
+            ].update(reserved6=7),
+            "an unknown unread member": lambda d: d["bone_rotations"][1].update(
+                unread={"reserved7": 1}
+            ),
+            "an angle of 40000": lambda d: d["bone_rotations"][1].update(z=40000),
+            "a rotation without z": lambda d: d["bone_rotations"][1].pop("z"),
+            "64 palette row colours": lambda d: d["texture"].update(
+                palette_row_colors=64
+            ),
+            "an image that is no id": lambda d: d["texture"].update(image="Blade.png"),
+            "a borrowed texture": lambda d: d.update(
+                texture={"lender": "model.obj.4f", "legacy_lender": 79, "uv_scale": [1, 1]}
+            ),
+        }
+
+    def test_a_rotation_pad_other_than_seven_is_valid(self) -> None:
+        document = copy.deepcopy(self.sample)
+        document["bone_rotations"][2]["unread"] = {"reserved6": 9}
+        self.assertEqual(self.errors(document), [])
+
+    def test_more_bones_than_the_original_file_holds_are_valid(self) -> None:
+        document = copy.deepcopy(self.sample)
+        for _ in range(3):
+            document["bones"].append(dict(document["bones"][-1]))
+            document["bone_rotations"].append(dict(document["bone_rotations"][-1]))
+        self.assertEqual(self.errors(document), [])
+
+
 class ModelColdReadTests(unittest.TestCase):
     """The seeded character model cold read (#203, SHP_COLD_READ.md).
 
@@ -1774,6 +1822,204 @@ class ModelColdReadTests(unittest.TestCase):
                     self.assertNotEqual(edit["from"], edit["to"])
                     set_at_pointer(document, edit["pointer"], edit["to"])
                 self.assertNotEqual(at_pointer(document, owner), before)
+                payload = document["asset"]["extras"]["vs"]
+                errors = self.validator.iter_errors(payload)
+                self.assertEqual([error.message for error in errors], [])
+
+
+
+EXTRACTED_WEAPONS = ROOT / "Native" / "data" / "models" / "weapons"
+WEAPON_COLD_READ_FAMILIES = ("skeleton", "surface")
+PALETTES = "/palettes"
+
+
+def png_rgba_rows(path: Path) -> list[list[list[int]]]:
+    """The pixels of an 8-bit RGBA PNG, rows of [r, g, b, a]."""
+    data = path.read_bytes()
+    at, idat, header = 8, b"", None
+    while at < len(data):
+        length = int.from_bytes(data[at : at + 4], "big")
+        kind, body = data[at + 4 : at + 8], data[at + 8 : at + 8 + length]
+        if kind == b"IHDR":
+            header = body
+        elif kind == b"IDAT":
+            idat += body
+        at += 12 + length
+    width, height = int.from_bytes(header[0:4], "big"), int.from_bytes(header[4:8], "big")
+    if header[8:10] != bytes([8, 6]):
+        raise ValueError(f"{path} is not 8-bit RGBA")
+    raw, stride, rows, previous = zlib.decompress(idat), width * 4, [], bytes(width * 4)
+    for row in range(height):
+        start = row * (stride + 1)
+        kind, line = raw[start], bytearray(raw[start + 1 : start + 1 + stride])
+        for i in range(stride):
+            left = line[i - 4] if i >= 4 else 0
+            up, corner = previous[i], previous[i - 4] if i >= 4 else 0
+            if kind == 1:
+                line[i] = (line[i] + left) & 0xFF
+            elif kind == 2:
+                line[i] = (line[i] + up) & 0xFF
+            elif kind == 3:
+                line[i] = (line[i] + (left + up) // 2) & 0xFF
+            elif kind == 4:
+                guess = left + up - corner
+                pa, pb, pc = abs(guess - left), abs(guess - up), abs(guess - corner)
+                pick = left if pa <= pb and pa <= pc else up if pb <= pc else corner
+                line[i] = (line[i] + pick) & 0xFF
+        previous = bytes(line)
+        rows.append([list(line[i : i + 4]) for i in range(0, stride, 4)])
+    return rows
+
+
+def weapon_gltf(model: str) -> Path:
+    """The extracted glTF of weapon model `model`, e.g. model.weapon.rapier."""
+    return EXTRACTED_WEAPONS / (model.removeprefix("model.weapon.") + ".gltf")
+
+
+def weapon_palettes(model: str) -> dict:
+    """A weapon's palette rows as the cold read addresses them, /palettes/<row>."""
+    stem = model.removeprefix("model.weapon.")
+    return {"palettes": png_rgba_rows(EXTRACTED_WEAPONS / f"{stem}.palettes.png")}
+
+
+def weapon_cold_read_pools(
+    weapons: Path,
+) -> dict[str, dict[str, list[tuple[str, str]]]]:
+    """Each family's records by kind, as (model id, JSON pointer).
+
+    Bone 0's rotation is not read, so rotations are the other bones'. As for
+    character models, only styled polygons are polygon records. A material is
+    one palette row of the weapon's palettes.png, /palettes/<row>.
+    """
+    pools: dict[str, dict[str, list[tuple[str, str]]]] = {
+        family: {} for family in WEAPON_COLD_READ_FAMILIES
+    }
+
+    def add(family: str, kind: str, model: str, pointer: str) -> None:
+        pools[family].setdefault(kind, []).append((model, pointer))
+
+    documents = [load(path) for path in weapons.glob("*.gltf")]
+    documents.sort(key=lambda gltf: gltf["asset"]["extras"]["vs"]["source"])
+    for gltf in documents:
+        payload = gltf["asset"]["extras"]["vs"]
+        model = payload["id"]
+        for index in range(len(payload["bones"])):
+            add("skeleton", "bone", model, f"{PAYLOAD}/bones/{index}")
+        for index in range(1, len(payload["bone_rotations"])):
+            add("skeleton", "rotation", model, f"{PAYLOAD}/bone_rotations/{index}")
+        for mesh, each in enumerate(gltf["meshes"]):
+            for primitive, part in enumerate(each["primitives"]):
+                for index, entry in enumerate(part["extras"]["vs"]["polygons"]):
+                    if "style" in entry:
+                        add(
+                            "surface",
+                            "polygon",
+                            model,
+                            f"/meshes/{mesh}/primitives/{primitive}"
+                            f"/extras/vs/polygons/{index}",
+                        )
+        for row in range(7):
+            add("surface", "material", model, f"{PALETTES}/{row}")
+    return pools
+
+
+def weapon_cold_read_sample(
+    family: str, kinds: dict[str, list[tuple[str, str]]]
+) -> list[tuple[str, str, str]]:
+    """Five distinct records: the kinds in a seeded order, a seeded record of each."""
+    rng = random.Random(f"204:weapon-{family}:1")
+    order = rng.sample(sorted(kinds), len(kinds))
+    picked = []
+    for index in range(5):
+        kind = order[index % len(order)]
+        record = (kind, *rng.choice(kinds[kind]))
+        while record in picked:
+            record = (kind, *rng.choice(kinds[kind]))
+        picked.append(record)
+    return picked
+
+
+def has_pointer(document, pointer: str) -> bool:
+    try:
+        at_pointer(document, pointer)
+    except (KeyError, IndexError):
+        return False
+    return True
+
+
+def five_bit_color(channel: int) -> bool:
+    """Whether an 8-bit channel is a 5-bit colour expanded, as ColorOfWord gives it."""
+    five = channel >> 3
+    return channel == (five << 3) | (five >> 2)
+
+
+class WeaponColdReadTests(unittest.TestCase):
+    """The seeded weapon model cold read (#204, WEP_COLD_READ.md).
+
+    WepColdReadTests.cpp reads, writes back, undoes and encodes the same edits,
+    with the bone moves the skeleton records name.
+    """
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        if not EXTRACTED_WEAPONS.is_dir():
+            raise unittest.SkipTest("Extracted Native/data is unavailable")
+        cls.fixture = load(FIXTURES / "models" / "wep-cold-read-edits.json")
+        cls.validator = schema_validator(
+            "wep-model.schema.json",
+            ("shp-model.schema.json", "actor-animation.schema.json"),
+        )
+
+    def test_the_seed_selects_the_recorded_records(self) -> None:
+        pools = weapon_cold_read_pools(EXTRACTED_WEAPONS)
+        sampled = [
+            (family, *record)
+            for family in WEAPON_COLD_READ_FAMILIES
+            for record in weapon_cold_read_sample(family, pools[family])
+        ]
+        recorded = [
+            (each["family"], each["kind"], each["model"], each["record"])
+            for each in self.fixture["records"]
+        ]
+        self.assertEqual(recorded, sampled)
+
+    def apply(self, document, edits: list, owner: str | None) -> None:
+        for edit in edits:
+            pointer = edit["pointer"]
+            if owner is not None:
+                self.assertTrue(pointer.startswith(owner))
+            if "from" in edit:
+                self.assertEqual(at_pointer(document, pointer), edit["from"])
+            else:
+                self.assertFalse(has_pointer(document, pointer))
+            self.assertNotEqual(edit.get("from"), edit["to"])
+            set_at_pointer(document, pointer, edit["to"])
+
+    def check_material(self, record: dict) -> None:
+        payload = load(weapon_gltf(record["model"]))["asset"]["extras"]["vs"]
+        colors = payload["texture"]["palette_row_colors"]
+        for edit in record["edits"]:
+            entry = int(edit["pointer"].rsplit("/", 1)[1])
+            self.assertTrue(colors // 3 <= entry < colors)
+            self.assertEqual(edit["to"][3], 255)
+            self.assertTrue(all(five_bit_color(c) for c in edit["to"][:3]))
+
+    def test_each_edit_changes_its_record_and_stays_valid(self) -> None:
+        for record in self.fixture["records"]:
+            with self.subTest(record["model"], record=record["record"]):
+                material = record["kind"] == "material"
+                if material:
+                    document = weapon_palettes(record["model"])
+                else:
+                    document = load(weapon_gltf(record["model"]))
+                owner = record["record"]
+                before = copy.deepcopy(at_pointer(document, owner))
+                self.apply(document, record["edits"], owner)
+                self.apply(document, record.get("with", []), None)
+                self.assertNotEqual(at_pointer(document, owner), before)
+                if material:
+                    self.check_material(record)
+                    continue
                 payload = document["asset"]["extras"]["vs"]
                 errors = self.validator.iter_errors(payload)
                 self.assertEqual([error.message for error in errors], [])
