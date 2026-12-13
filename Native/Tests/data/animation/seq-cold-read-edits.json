@@ -1,0 +1,115 @@
+{
+  "seed": "205:seq-<family>:1",
+  "records": [
+    {
+      "family": "selection",
+      "kind": "clip",
+      "model": "model.character.crimson-blade",
+      "bank": "animation.crimson-blade.great-sword",
+      "record": "/asset/extras/vs/sequences/2/animation/bank/clips/2",
+      "clip": 2,
+      "edits": [
+        {"pointer": "/asset/extras/vs/sequences/2/animation/bank/clips/2/events", "from": 74, "to": 118}
+      ]
+    },
+    {
+      "family": "selection",
+      "kind": "mapping",
+      "model": "model.character.silver-wolf",
+      "bank": "animation.silver-wolf.bare-hands",
+      "record": "/asset/extras/vs/sequences/1/animation/bank/map/1",
+      "animation": 1,
+      "edits": [
+        {"pointer": "/asset/extras/vs/sequences/1/animation/bank/map/1", "from": 0, "to": 23}
+      ]
+    },
+    {
+      "family": "selection",
+      "kind": "clip",
+      "model": "model.character.untitled-145",
+      "bank": "animation.untitled-145.sword",
+      "record": "/asset/extras/vs/sequences/0/animation/bank/clips/17",
+      "clip": 17,
+      "edits": [
+        {"pointer": "/asset/extras/vs/sequences/0/animation/bank/clips/17/rotations/1", "from": 349, "to": 2}
+      ]
+    },
+    {
+      "family": "selection",
+      "kind": "mapping",
+      "model": "model.character.untitled-132",
+      "bank": "animation.untitled-132.heavy-mace",
+      "record": "/asset/extras/vs/sequences/6/animation/bank/map/3",
+      "animation": 3,
+      "edits": [
+        {"pointer": "/asset/extras/vs/sequences/6/animation/bank/map/3", "from": null, "to": 0}
+      ]
+    },
+    {
+      "family": "selection",
+      "kind": "clip",
+      "model": "model.character.crimson-blade-2",
+      "bank": "animation.crimson-blade-2.dagger",
+      "record": "/asset/extras/vs/sequences/0/animation/bank/clips/25",
+      "clip": 25,
+      "edits": [
+        {"pointer": "/asset/extras/vs/sequences/0/animation/bank/clips/25/events", "from": 513, "to": null}
+      ]
+    },
+    {
+      "family": "motion",
+      "kind": "command_track",
+      "model": "model.character.ghost",
+      "bank": "animation.ghost.bare-hands",
+      "record": "/asset/extras/vs/sequences/3/animation/bank/motion/73",
+      "clip": 7,
+      "edits": [
+        {"pointer": "/asset/extras/vs/sequences/3/animation/bank/motion/73/commands/27/delta_per_frame/x", "from": 7, "to": 14}
+      ]
+    },
+    {
+      "family": "motion",
+      "kind": "event",
+      "model": "model.character.untitled-120",
+      "bank": "animation.untitled-120.common",
+      "record": "/asset/extras/vs/sequences/10/animation/bank/motion/532/events/1",
+      "clip": 26,
+      "edits": [
+        {"pointer": "/asset/extras/vs/sequences/10/animation/bank/motion/532/events/1/frame", "from": 20, "to": 16}
+      ]
+    },
+    {
+      "family": "motion",
+      "kind": "vector_track",
+      "model": "model.character.zombie-fighter",
+      "bank": "animation.zombie-fighter.sword",
+      "record": "/asset/extras/vs/sequences/1/animation/bank/motion/347",
+      "clip": 16,
+      "edits": [
+        {"pointer": "/asset/extras/vs/sequences/1/animation/bank/motion/347/vector/1", "from": 782, "to": 1806}
+      ]
+    },
+    {
+      "family": "motion",
+      "kind": "scale_track",
+      "model": "model.character.untitled-169",
+      "bank": "animation.untitled-169.sword",
+      "record": "/asset/extras/vs/sequences/5/animation/bank/motion/720",
+      "clip": 25,
+      "edits": [
+        {"pointer": "/asset/extras/vs/sequences/5/animation/bank/motion/720/raw_scale/0", "from": 64, "to": 80}
+      ]
+    },
+    {
+      "family": "motion",
+      "kind": "command_track",
+      "model": "model.character.zombie-knight-2",
+      "bank": "animation.zombie-knight-2.dagger",
+      "record": "/asset/extras/vs/sequences/0/animation/bank/motion/451",
+      "clip": 23,
+      "edits": [
+        {"pointer": "/asset/extras/vs/sequences/0/animation/bank/motion/451/commands/0/delta_per_frame/x", "from": -37, "to": -74}
+      ]
+    }
+  ]
+}

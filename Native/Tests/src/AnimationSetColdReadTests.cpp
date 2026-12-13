@@ -3,16 +3,12 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
-#include <optional>
 #include <span>
 #include <string>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 
-#include "Actors/NativeAnimationLive.hpp"
-#include "Actors/NativeSequencePlayback.hpp"
-#include "Actors/SequencePlayback.hpp"
 #include "Content/ActorAssets.hpp"
 #include "Content/AnimationSet.hpp"
 #include "Content/AnimationSetRequests.hpp"
@@ -25,6 +21,7 @@
 #include "Content/ShpFile.hpp"
 #include "Content/ShpModelFiles.hpp"
 #include "TestSupport/ModelFixtures.hpp"
+#include "TestSupport/SeqClipPlayback.hpp"
 
 // The seeded shared animation set cold read (#206,
 // Docs/pipeline/ANIMATION_SETS_COLD_READ.md): each sampled record of the
@@ -36,10 +33,10 @@
 namespace {
 
 namespace content = VS::Content;
-namespace actors = VS::Actors;
 using SetPtr = std::shared_ptr<const content::AnimationSetDocument>;
 using VS::test_support::ColdReadEdited;
 using VS::test_support::ErrorOf;
+using VS::test_support::PlayClip;
 using VS::test_support::Required;
 
 // The set's file as its author sees it.
@@ -148,47 +145,6 @@ std::shared_ptr<const content::SeqBank> CheckBinds(
   return first;
 }
 
-// What a pose plays of `clip`: its keys at the start and after each frame,
-// and the event script production gives it.
-struct Played {
-  std::vector<int> keys;
-  std::optional<content::SeqEvents> events;
-  bool operator==(const Played&) const = default;
-};
-
-void AppendKeys(const actors::SkeletalPose& pose, std::vector<int>& keys) {
-  for (const auto* array : {&pose.keys.rotations, &pose.keys.scales}) {
-    for (const actors::PoseVector& key : *array) {
-      keys.insert(keys.end(), {key.x, key.y, key.z});
-    }
-  }
-}
-
-Played Play(const std::shared_ptr<const content::SeqBank>& bank,
-            std::size_t clip, std::size_t bones) {
-  REQUIRE(bank != nullptr);
-  REQUIRE(clip < bank->clips.size());
-  Played played;
-  actors::SkeletalPose pose;
-  auto cursors = actors::StartNativePoseTracks(*bank, clip, bones, pose);
-  INFO(ErrorOf(cursors));
-  REQUIRE(cursors.has_value());
-  if (!cursors) return played;
-  AppendKeys(pose, played.keys);
-  for (int frame = 1; frame < bank->clips[clip].length; ++frame) {
-    const auto result = actors::ApplyNativePoseTracks(
-        *bank, clip, bones, {.first = frame, .last = frame}, pose, *cursors);
-    CHECK_FALSE(result.overrun);
-    AppendKeys(pose, played.keys);
-  }
-  const actors::NativePosePlayback playback{
-      .bank = bank, .clip = clip, .tracks = {}, .events = std::nullopt};
-  if (const auto events = actors::NativePoseEvents(playback)) {
-    played.events = *events->events;
-  }
-  return played;
-}
-
 void CheckColdReadEdit(const content::DataStore& store,
                        const content::JsonDocument& record,
                        std::span<const std::uint8_t> events) {
@@ -215,7 +171,7 @@ void CheckColdReadEdit(const content::DataStore& store,
   if (record.contains("clip")) {
     const auto clip = record.at("clip").get<std::size_t>();
     const std::size_t bones = edited->entries.at(entry).animation.bones;
-    CHECK(Play(before, clip, bones) != Play(after, clip, bones));
+    CHECK(PlayClip(before, clip, bones) != PlayClip(after, clip, bones));
   }
 }
 

@@ -1815,21 +1815,32 @@ class ModelColdReadTests(unittest.TestCase):
     ShpColdReadTests.cpp reads, writes back and encodes the same edits.
     """
 
+    FIXTURE = "models/shp-cold-read-edits.json"
+    FAMILIES = MODEL_COLD_READ_FAMILIES
+
+    @staticmethod
+    def pools() -> dict[str, dict[str, list[tuple[str, str]]]]:
+        return model_cold_read_pools(EXTRACTED_MODELS)
+
+    @staticmethod
+    def sample(family: str, kinds: dict[str, list[tuple[str, str]]]) -> list:
+        return model_cold_read_sample(family, kinds)
+
     @classmethod
     def setUpClass(cls) -> None:
         if not EXTRACTED_MODELS.is_dir():
             raise unittest.SkipTest("Extracted Native/data is unavailable")
-        cls.fixture = load(FIXTURES / "models" / "shp-cold-read-edits.json")
+        cls.fixture = load(FIXTURES / cls.FIXTURE)
         cls.validator = schema_validator(
             "shp-model.schema.json", ("actor-animation.schema.json",)
         )
 
     def test_the_seed_selects_the_recorded_records(self) -> None:
-        pools = model_cold_read_pools(EXTRACTED_MODELS)
+        pools = self.pools()
         sampled = [
             (family, *record)
-            for family in MODEL_COLD_READ_FAMILIES
-            for record in model_cold_read_sample(family, pools[family])
+            for family in self.FAMILIES
+            for record in self.sample(family, pools[family])
         ]
         recorded = [
             (each["family"], each["kind"], each["model"], each["record"])
@@ -2050,6 +2061,86 @@ class WeaponColdReadTests(unittest.TestCase):
                 payload = document["asset"]["extras"]["vs"]
                 errors = self.validator.iter_errors(payload)
                 self.assertEqual([error.message for error in errors], [])
+
+
+SEQ_COLD_READ_FAMILIES = ("selection", "motion")
+
+
+def seq_cold_read_pools(models: Path) -> dict[str, dict[str, list[tuple[str, str]]]]:
+    """Each family's records by kind, as (model id, glTF JSON pointer).
+
+    The records are those of the OBJ\\*.SEQ banks the character glTFs carry
+    (asset.extras.vs.sequences). A track is a vector, scale or command track
+    by its initial key; an event script's closing `end` belongs to its script.
+    """
+    pools: dict[str, dict[str, list[tuple[str, str]]]] = {
+        family: {} for family in SEQ_COLD_READ_FAMILIES
+    }
+
+    def add(family: str, kind: str, model: str, pointer: str) -> None:
+        pools[family].setdefault(kind, []).append((model, pointer))
+
+    documents = [load(path) for path in models.glob("*.gltf")]
+    documents.sort(key=lambda gltf: gltf["asset"]["extras"]["vs"]["source"])
+    for gltf in documents:
+        payload = gltf["asset"]["extras"]["vs"]
+        model = payload["id"]
+        for index, sequence in enumerate(payload["sequences"]):
+            bank = sequence["animation"]["bank"]
+            at = f"{PAYLOAD}/sequences/{index}/animation/bank"
+            for slot in range(len(bank["map"])):
+                add("selection", "mapping", model, f"{at}/map/{slot}")
+            for clip in range(len(bank["clips"])):
+                add("selection", "clip", model, f"{at}/clips/{clip}")
+            for element, value in enumerate(bank["motion"]):
+                pointer = f"{at}/motion/{element}"
+                if "events" in value:
+                    for event, step in enumerate(value["events"]):
+                        if step["op"] != "end":
+                            add("motion", "event", model, f"{pointer}/events/{event}")
+                elif "vector" in value:
+                    add("motion", "vector_track", model, pointer)
+                elif "raw_scale" in value or "packed_scale" in value:
+                    add("motion", "scale_track", model, pointer)
+                elif "commands" in value:
+                    add("motion", "command_track", model, pointer)
+    return pools
+
+
+def seq_cold_read_sample(
+    family: str, kinds: dict[str, list[tuple[str, str]]]
+) -> list[tuple[str, str, str]]:
+    """Five distinct records: the kinds in a seeded order, a seeded record of each."""
+    rng = random.Random(f"205:seq-{family}:1")
+    order = rng.sample(sorted(kinds), len(kinds))
+    picked = []
+    for index in range(5):
+        kind = order[index % len(order)]
+        record = (kind, *rng.choice(kinds[kind]))
+        while record in picked:
+            record = (kind, *rng.choice(kinds[kind]))
+        picked.append(record)
+    return picked
+
+
+class SeqColdReadTests(ModelColdReadTests):
+    """The seeded SEQ bank cold read (#205, SEQ_COLD_READ.md).
+
+    The banks are in the character glTFs, so the edits are checked as the
+    character model cold read checks its own. SeqColdReadTests.cpp reads,
+    writes back, undoes, encodes and plays the same edits.
+    """
+
+    FIXTURE = "animation/seq-cold-read-edits.json"
+    FAMILIES = SEQ_COLD_READ_FAMILIES
+
+    @staticmethod
+    def pools() -> dict[str, dict[str, list[tuple[str, str]]]]:
+        return seq_cold_read_pools(EXTRACTED_MODELS)
+
+    @staticmethod
+    def sample(family: str, kinds: dict[str, list[tuple[str, str]]]) -> list:
+        return seq_cold_read_sample(family, kinds)
 
 
 if __name__ == "__main__":

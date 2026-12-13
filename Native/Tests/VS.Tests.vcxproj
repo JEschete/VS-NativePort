@@ -449,6 +449,7 @@
     <ClCompile Include="src\SdkMathGapTests.cpp" />
     <ClCompile Include="src\SecondaryEffectRequestsTests.cpp" />
     <ClCompile Include="src\SegmentCollisionTests.cpp" />
+    <ClCompile Include="src\SeqColdReadTests.cpp" />
     <ClCompile Include="src\SeqControlCommandsTests.cpp" />
     <ClCompile Include="src\SeqFileTests.cpp" />
     <ClCompile Include="src\SeqMusicSequenceTests.cpp" />
@@ -674,6 +675,7 @@
     <ClInclude Include="include\TestSupport\LearningRoot.hpp" />
     <ClInclude Include="include\TestSupport\LiveProjection.hpp" />
     <ClInclude Include="include\TestSupport\ModelFixtures.hpp" />
+    <ClInclude Include="include\TestSupport\ModelGltfFiles.hpp" />
     <ClInclude Include="include\TestSupport\MpdRooms.hpp" />
     <ClInclude Include="include\TestSupport\PolygonRecordChecks.hpp" />
     <ClInclude Include="include\TestSupport\RoomEvents.hpp" />
@@ -683,6 +685,7 @@
     <ClInclude Include="include\TestSupport\ScriptOpcodes.hpp" />
     <ClInclude Include="include\TestSupport\ScriptSources.hpp" />
     <ClInclude Include="include\TestSupport\ScriptSteps.hpp" />
+    <ClInclude Include="include\TestSupport\SeqClipPlayback.hpp" />
     <ClInclude Include="include\TestSupport\SphereContainmentLiveFixture.hpp" />
     <ClInclude Include="include\TestSupport\StaffRollImages.hpp" />
     <ClInclude Include="include\TestSupport\StatusRoot.hpp" />

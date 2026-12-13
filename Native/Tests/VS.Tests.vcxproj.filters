@@ -1251,6 +1251,9 @@
     <ClCompile Include="src\SegmentCollisionTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\SeqColdReadTests.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\SeqControlCommandsTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -1743,6 +1746,9 @@
     <ClInclude Include="include\TestSupport\ModelFixtures.hpp">
       <Filter>include\TestSupport</Filter>
     </ClInclude>
+    <ClInclude Include="include\TestSupport\ModelGltfFiles.hpp">
+      <Filter>include\TestSupport</Filter>
+    </ClInclude>
     <ClInclude Include="include\TestSupport\MpdRooms.hpp">
       <Filter>include\TestSupport</Filter>
     </ClInclude>
@@ -1768,6 +1774,9 @@
       <Filter>include\TestSupport</Filter>
     </ClInclude>
     <ClInclude Include="include\TestSupport\ScriptSteps.hpp">
+      <Filter>include\TestSupport</Filter>
+    </ClInclude>
+    <ClInclude Include="include\TestSupport\SeqClipPlayback.hpp">
       <Filter>include\TestSupport</Filter>
     </ClInclude>
     <ClInclude Include="include\TestSupport\SphereContainmentLiveFixture.hpp">

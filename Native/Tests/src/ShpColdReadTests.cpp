@@ -1,7 +1,6 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <filesystem>
 #include <memory>
 #include <optional>
 #include <span>
@@ -15,15 +14,14 @@
 #include "Actors/ActorRecord.hpp"
 #include "Actors/Skeleton.hpp"
 #include "Actors/TextureAnimation.hpp"
-#include "Content/ConversionManifest.hpp"
 #include "Content/ConvertedModels.hpp"
 #include "Content/DataStore.hpp"
-#include "Content/ImageFiles.hpp"
 #include "Content/JsonText.hpp"
 #include "Content/ShpFile.hpp"
 #include "Content/ShpModelFiles.hpp"
 #include "Render/ModelGeometry.hpp"
 #include "TestSupport/ModelFixtures.hpp"
+#include "TestSupport/ModelGltfFiles.hpp"
 #include "TestSupport/PolygonRecordChecks.hpp"
 
 // The seeded character model cold read (#203, Docs/pipeline/SHP_COLD_READ.md):
@@ -41,10 +39,11 @@ using JsonPointer = content::JsonDocument::json_pointer;
 using ModelPtr = std::shared_ptr<const content::ShpModelDocument>;
 using VS::test_support::CheckPolygonRecord;
 using VS::test_support::ColdReadEdited;
-using VS::test_support::ErrorOf;
+using VS::test_support::DecodedModel;
+using VS::test_support::ModelFiles;
+using VS::test_support::ModelFilesOf;
 using VS::test_support::Required;
 
-constexpr std::string_view kPayload = "/asset/extras/vs";
 constexpr std::string_view kLayout = "/asset/extras/vs/layout";
 // Enough scroll steps for every sampled window to reach its bounds.
 constexpr int kScrollTicks = 512;
@@ -62,53 +61,6 @@ nlohmann::json ReadValues(const content::JsonDocument& json) {
   };
   strip(strip, values);
   return values;
-}
-
-// A model's glTF as its author sees it, and where its files are.
-struct ModelFiles {
-  std::filesystem::path directory;
-  std::string stem;
-  content::JsonDocument gltf;
-};
-
-ModelFiles FilesOf(const content::DataStore& store, const std::string& id) {
-  const content::ConversionOutput* const output =
-      store.Conversions() != nullptr ? store.Conversions()->Find(id) : nullptr;
-  REQUIRE(output != nullptr);
-  const auto gltf = std::ranges::find_if(
-      output->files,
-      [](const std::string& file) { return file.ends_with(".gltf"); });
-  REQUIRE(gltf != output->files.end());
-  const std::filesystem::path path = store.Root() / *gltf;
-  return {.directory = path.parent_path(),
-          .stem = path.stem().string(),
-          .gltf = Required(
-              content::ParseJsonText(VS::test_support::ReadModel(path), id))};
-}
-
-// The model the files hold with `gltf` in place of the glTF, as production
-// reads it; it writes back to `gltf`'s payload without its asset label.
-ModelPtr Decoded(const ModelFiles& files, const content::JsonDocument& gltf) {
-  const std::string text = content::FormatJsonText(gltf);
-  const auto bytes = std::as_bytes(std::span(text));
-  const content::ImageFileReader directory =
-      content::DirectoryFileReader(files.directory);
-  const std::string name = files.stem + ".gltf";
-  const content::ImageFileReader read =
-      [&](const std::string& file) -> content::ImageFileBytes {
-    if (file == name) return std::vector<std::byte>(bytes.begin(), bytes.end());
-    return directory(file);
-  };
-  auto model = std::make_shared<const content::ShpModelDocument>(
-      Required(content::DecodeShpModelFiles(files.stem, read)));
-  content::JsonDocument payload = gltf.at(JsonPointer(std::string(kPayload)));
-  payload.erase("display_name");
-  std::optional<std::size_t> sound;
-  if (!payload.at("sound").is_null()) {
-    sound = payload.at("sound").get<std::size_t>();
-  }
-  CHECK(content::ShpModelPayload(*model, sound) == payload);
-  return model;
 }
 
 // The lender of `model`'s texture, null for its own.
@@ -403,14 +355,14 @@ void CheckColdReadEdit(const content::DataStore& store,
   const auto id = record.at("model").get<std::string>();
   const auto kind = record.at("kind").get<std::string>();
   CAPTURE(id, kind, record.at("record").get<std::string>());
-  const ModelFiles files = FilesOf(store, id);
-  const ModelPtr original = Decoded(files, files.gltf);
+  const ModelFiles files = ModelFilesOf(store, id);
+  const ModelPtr original = DecodedModel(files, files.gltf);
   CHECK(*original ==
         *Required(content::LoadCharacterModelDefinition(store, id)));
 
   const content::JsonDocument edited_json =
       ColdReadEdited(files.gltf, record, false);
-  const ModelPtr edited = Decoded(files, edited_json);
+  const ModelPtr edited = DecodedModel(files, edited_json);
   CHECK(*edited != *original);
   CHECK(ColdReadEdited(edited_json, record, true) == files.gltf);
   CheckEncodes(store, *original, *edited, events, kind == "slot");
