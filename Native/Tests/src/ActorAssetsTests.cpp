@@ -303,8 +303,7 @@ class FakeAssetHost final : public Content::ActorAssetHost {
     }
     return {.present = true,
             .model_id = actor->model_id,
-            .sequence_model_id = actor->sequence_model_id,
-            .common_sequence = actor->common_sequence};
+            .sequence_model_id = actor->sequence_model_id};
   }
   bool BindActorRecord(int slot, const ActorAssetRequest& request) override {
     if (!HasRecordMemory(request)) {
@@ -637,11 +636,10 @@ void AddSequenceTables(FakeAssetHost& host) {
   host.SetTable(AssetFileTable::kMaterialModelSequenceOffsets, 8, 30);
 }
 
-ActorAssetRecord BattleSequenceActor(FakeAssetHost& host) {
+ActorAssetRecord BattleSequenceActor() {
   ActorAssetRecord actor = ActorWithModel(9);
   actor.sequence_model_id = 2;
   actor.common_animation_count = 3;
-  actor.battle_sequence = host.AddBlock(4);
   return actor;
 }
 }  // namespace
@@ -1430,9 +1428,7 @@ Content::ActorArchetypeDefinition SpecialAnimationFixture() {
 
 void CheckRefusedAnimationRead(FakeAssetHost& host, std::uint8_t category,
                                std::uint8_t selection) {
-  auto before = Required(host.actors[3]);
-  before.battle_sequence = host.AddBlock(32);
-  host.actors[3] = before;
+  const auto before = Required(host.actors[3]);
   for (int repeat = 0; repeat < 2; ++repeat) {
     ActorAssetLoadState state;
     auto request = Request(ActorAssetKind::kSequenceLoad, 3, selection & 15);
@@ -2334,8 +2330,7 @@ TEST_CASE("Battle sequence releases free only sequences no peer shares",
           "[content-slice][content][actor-assets]") {
   const auto owner = std::make_unique<FakeAssetHost>();
   FakeAssetHost& host = *owner;
-  const ActorAssetRecord actor = BattleSequenceActor(host);
-  host.actors[3] = actor;
+  host.actors[3] = BattleSequenceActor();
   CHECK(Content::ReleaseActorSequence(host, 3, 0) == 0);
   // The bank is an immutable resource: the release drops the actor's
   // reference and frees no block, so a peer's reference keeps it alive.
@@ -2344,7 +2339,6 @@ TEST_CASE("Battle sequence releases free only sequences no peer shares",
   CHECK(host.released_sequences[0].target == 3);
   CHECK(host.released_sequences[0].kind == Content::ActorSequenceKind::kBattle);
   const ActorAssetRecord& released = Required(host.actors[3]);
-  CHECK(released.battle_sequence == AssetAddress::kNone);
   CHECK(released.sequence_model_id == 0);
   CHECK(released.common_animation_count == 0);
 }
@@ -2472,7 +2466,6 @@ TEST_CASE("Special sequence releases drop the actor's special bank",
   const auto owner = std::make_unique<FakeAssetHost>();
   FakeAssetHost& host = *owner;
   ActorAssetRecord actor;
-  actor.special_sequence = host.AddBlock(8);
   actor.battle_animation_count = 4;
   host.actors[5] = actor;
   CHECK(Content::ReleaseActorSequence(host, 5, 4) == 0);
@@ -2481,7 +2474,6 @@ TEST_CASE("Special sequence releases drop the actor's special bank",
   CHECK(host.released_sequences[0].kind ==
         Content::ActorSequenceKind::kSpecial);
   const ActorAssetRecord& released = Required(host.actors[5]);
-  CHECK(released.special_sequence == AssetAddress::kNone);
   CHECK(released.battle_animation_count == 0);
   CHECK(host.low_frees.empty());
 }
@@ -2490,9 +2482,7 @@ TEST_CASE("Sequence releases ignore an unknown kind and refuse an absent actor",
           "[content-slice][content][actor-assets]") {
   const auto owner = std::make_unique<FakeAssetHost>();
   FakeAssetHost& host = *owner;
-  ActorAssetRecord actor;
-  actor.special_sequence = host.AddBlock(8);
-  host.actors[5] = actor;
+  host.actors[5] = ActorAssetRecord{};
   CHECK(Content::ReleaseActorSequence(host, 5, 3) == 0);
   CHECK(Content::ReleaseActorSequence(host, 6, 5) == -1);
   CHECK(host.released_sequences.empty());

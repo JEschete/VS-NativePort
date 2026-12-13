@@ -4,15 +4,12 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
-#include <span>
 #include <stdexcept>
 #include <string>
 #include <utility>
-#include <variant>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
-#include <catch2/generators/catch_generators.hpp>
 
 #include "Actors/ActorMotion.hpp"
 #include "Actors/AnimationEvents.hpp"
@@ -28,14 +25,9 @@ using actors::AnimationBank;
 using actors::AnimationEntry;
 using actors::AnimationEventMode;
 using actors::AnimationEventStatus;
-using actors::AnimationHeaderStatus;
-using actors::ClipEventsStatus;
-using actors::ClipLookupStatus;
-using actors::EventRestart;
 using actors::kRootPoseKey;
-using actors::PoseStart;
-using Bytes = std::vector<std::uint8_t>;
 using Calls = std::vector<std::string>;
+using Events = std::vector<VS::Content::SeqEvent>;
 using Key = std::array<int, 4>;
 using VS::Core::Math::Mat3;
 using VS::Core::Math::Transform3;
@@ -60,18 +52,6 @@ T Required(std::optional<T>&& value) {
     throw std::logic_error("REQUIRE did not stop the test");
   }
   return *std::move(value);
-}
-
-void Put16(Bytes& bytes, std::size_t offset, std::uint16_t value) {
-  bytes.at(offset) = static_cast<std::uint8_t>(value & 0xFFU);
-  bytes.at(offset + 1) = static_cast<std::uint8_t>(value >> 8);
-}
-
-void Put32(Bytes& bytes, std::size_t offset, std::size_t value) {
-  for (std::size_t i = 0; i < 4; ++i) {
-    bytes.at(offset + i) =
-        static_cast<std::uint8_t>((value >> (8 * i)) & 0xFFU);
-  }
 }
 
 Key KeyOf(const actors::PoseVector& key) {
@@ -100,93 +80,6 @@ std::optional<AnimationEntry> Select(
 constexpr AnimationEntry Entry(AnimationBank bank, int index,
                                int shared_slot = 0) {
   return {.bank = bank, .shared_slot = shared_slot, .index = index};
-}
-
-// Clip headers for `bones` bones from offset 8, then the map.
-Bytes MapBank(int bones, std::size_t clips, const Bytes& map) {
-  const std::size_t map_at = actors::kSequenceBankHeaderBytes +
-                             (actors::ClipHeaderBytes(bones) * clips);
-  Bytes bank(map_at + map.size());
-  Put32(bank, 4, map_at);
-  std::copy(map.begin(), map.end(),
-            bank.begin() + static_cast<std::ptrdiff_t>(map_at));
-  return bank;
-}
-
-class FakeBanks final : public actors::AnimationBankSource {
- public:
-  actors::AnimationBankView Bank(const AnimationEntry& entry) override {
-    asked.push_back(entry);
-    return view;
-  }
-
-  actors::AnimationBankView view;
-  std::vector<AnimationEntry> asked;
-};
-
-// One clip for one bone: its header at 8 (14 bytes), the map at 22 and the
-// motion data at 32.
-constexpr std::size_t kClipHeader = 8;
-constexpr std::size_t kClipMap = 22;
-constexpr std::size_t kClipMotion = 32;
-constexpr int kOneBone = 1;
-constexpr std::size_t kFirstEvent = kClipMotion + 3;
-
-Bytes OneBoneClip(std::uint8_t base = 0xFF, std::uint8_t flags = 1,
-                  std::uint16_t events = 2) {
-  const Bytes motion{0,    0,    7,    0,  // +2: the first event, frame 7
-                     0x00, 0x10, 0x00, 0x20, 0x00, 0x30,  // +4: root rotation
-                     0x00, 0x08, 0x00, 0x08, 0x00, 0x08,  // +10: root scale
-                     0x01, 0x00, 0x02, 0x00, 0x03, 0x00,  // +16: bone rotation
-                     0xFE, 0x01, 0x00, 0x20, 0x00, 0x40,
-                     0x00, 0x60};  // +22: packed scale
-  Bytes bank(kClipMotion);
-  Put32(bank, 0, kClipMotion);
-  Put32(bank, 4, kClipMap);
-  Put16(bank, kClipHeader, 20);
-  bank.at(kClipHeader + 2) = base;
-  bank.at(kClipHeader + 3) = flags;
-  Put16(bank, kClipHeader + 4, events);
-  Put16(bank, kClipHeader + 6, 4);
-  Put16(bank, kClipHeader + 8, 10);
-  Put16(bank, kClipHeader + 10, 16);
-  Put16(bank, kClipHeader + 12, 22);
-  bank.insert(bank.end(), motion.begin(), motion.end());
-  return bank;
-}
-
-actors::AnimationClipRef ClipOf(std::span<const std::uint8_t> bank) {
-  return {.bank = bank, .header_offset = kClipHeader, .bones = kOneBone};
-}
-
-actors::AnimationPoseState PlayingState() {
-  actors::AnimationPoseState state;
-  state.frame = 5;
-  state.event_wait = 3;
-  state.holding_last_frame = true;
-  state.animation_id = 4;
-  state.next_event_frame = 9;
-  state.event_offset = 99;
-  state.pose.keys.scales[kRootPoseKey] = {.x = 1, .y = 2, .z = 3, .word = 4};
-  state.pose.scale_deltas[kRootPoseKey].word = 5;
-  state.pose.keys.rotations[0] = {.x = 7, .y = 7, .z = 7, .word = 7};
-  state.pose.rotation_deltas[0].word = 11;
-  state.pose.scale_deltas[0].word = 12;
-  return state;
-}
-
-// Only the clock and the root scale reset.
-void CheckOnlyClockReset(const actors::AnimationPoseState& state) {
-  CHECK(state.frame == 0);
-  CHECK(state.event_wait == 0);
-  CHECK(KeyOf(state.pose.keys.scales[kRootPoseKey]) == Key{});
-  CHECK(state.pose.scale_deltas[kRootPoseKey].word == 0);
-  CHECK(state.holding_last_frame);
-  CHECK(state.animation_id == 4);
-  CHECK(state.next_event_frame == 9);
-  CHECK(state.event_offset == std::optional<std::size_t>{99});
-  CHECK(KeyOf(state.pose.keys.rotations[0]) == Key{7, 7, 7, 7});
-  CHECK(state.pose.rotation_deltas[0].word == 11);
 }
 
 class FakeBlendHost final : public actors::AnimationBlendHost {
@@ -267,29 +160,19 @@ class FakeMotionLook final : public actors::MotionLookHost {
   Calls calls;
 };
 
-// The opcode lengths these tests use (D_800E9298 has 68 entries).
+// The weapon sounds and shadow points these tests use.
 struct EventTables {
-  std::array<std::uint8_t, 68> lengths{};
   std::array<std::uint8_t, 12> weapon_sounds{};
   std::array<std::array<std::uint16_t, 4>, 8> points{};
 
   EventTables() {
-    for (const auto [op, length] : std::to_array<std::pair<int, int>>(
-             {{1, 1},  {2, 1},  {4, 2},  {13, 1}, {19, 2}, {20, 2}, {21, 2},
-              {22, 3}, {23, 1}, {24, 1}, {36, 3}, {37, 3}, {38, 3}, {39, 5},
-              {40, 1}, {41, 1}, {54, 4}, {55, 2}, {56, 2}, {57, 2}, {58, 1},
-              {59, 1}, {60, 2}, {61, 1}, {62, 1}})) {
-      lengths.at(static_cast<std::size_t>(op)) =
-          static_cast<std::uint8_t>(length);
-    }
     weapon_sounds[0] = 0x30;
     weapon_sounds[3] = 0x33;
     points[1] = {300, 200, 100, 0};
   }
 
   [[nodiscard]] actors::AnimationEventTables View() const {
-    return {
-        .lengths = lengths, .weapon_sounds = weapon_sounds, .points = points};
+    return {.weapon_sounds = weapon_sounds, .points = points};
   }
 };
 
@@ -301,16 +184,23 @@ struct ReportedProblem {
                          const ReportedProblem&) = default;
 };
 
+actors::NativeEventCursor NativeScript(Events events, std::size_t event = 0) {
+  return {.events = std::make_shared<const VS::Content::SeqEvents>(
+              VS::Content::SeqEvents{std::move(events)}),
+          .event = event};
+}
+
 class FakeEventHost final : public actors::AnimationEventHost {
  public:
-  explicit FakeEventHost(Bytes script_bytes) : bytes(std::move(script_bytes)) {
-    script = actors::EventScriptPosition{.bank = bytes, .offset = 0};
-  }
+  FakeEventHost() = default;
+  explicit FakeEventHost(Events events)
+      : script(NativeScript(std::move(events))) {}
 
-  [[nodiscard]] std::optional<actors::EventScript> Script() const override {
+  [[nodiscard]] std::optional<actors::NativeEventCursor> Script()
+      const override {
     return script;
   }
-  void StoreCursor(const actors::EventScript& position,
+  void StoreCursor(const actors::NativeEventCursor& position,
                    std::uint16_t frame) override {
     script = position;
     next_event_frame = frame;
@@ -449,18 +339,13 @@ class FakeEventHost final : public actors::AnimationEventHost {
   }
 
   [[nodiscard]] std::size_t Offset() const {
-    if (!script) return 0;
-    if (const auto* native = std::get_if<actors::NativeEventCursor>(&*script)) {
-      return native->event;
-    }
-    return std::get<actors::EventScriptPosition>(*script).offset;
+    return script ? script->event : 0;
   }
 
-  Bytes bytes;
-  std::optional<actors::EventScript> script;
+  std::optional<actors::NativeEventCursor> script;
   // The clip an event's animation reloads the script from, and its first
   // event's frame.
-  std::optional<actors::EventScript> reload;
+  std::optional<actors::NativeEventCursor> reload;
   std::uint16_t reload_frame = actors::kNoEventFrame;
   std::uint16_t next_event_frame = 0;
   std::int16_t frame = 0;
@@ -495,27 +380,15 @@ actors::AnimationEventRun RunEvents(
   return actors::RunAnimationEvents(host, tables.View(), mode);
 }
 
-Calls PlayedEvents(const Bytes& script,
+Calls PlayedEvents(Events script,
                    AnimationEventMode mode = AnimationEventMode::kPlay) {
-  FakeEventHost host(script);
+  FakeEventHost host(std::move(script));
   const auto run = RunEvents(host, mode);
   CHECK(run.status == AnimationEventStatus::kDone);
   CHECK(host.problems.empty());
   return host.calls;
 }
 
-// A bone-less clip whose header at 8 locates its events at `events` in the
-// motion data at 20.
-constexpr std::size_t kEventClipMotion = 20;
-
-Bytes EventClip(std::uint16_t events, const Bytes& motion) {
-  Bytes bank(kEventClipMotion);
-  Put32(bank, 0, kEventClipMotion);
-  Put32(bank, 4, 18);
-  Put16(bank, kClipHeader + 4, events);
-  bank.insert(bank.end(), motion.begin(), motion.end());
-  return bank;
-}
 }  // namespace
 
 TEST_CASE("Animation ids select their owned, common or battle entry",
@@ -563,211 +436,6 @@ TEST_CASE("Special action ids need a sequence model and a long enough bank",
   CHECK(Select(0xFF, short_bank));
   short_bank.special_entries = 8;
   CHECK_FALSE(Select(0xFF, short_bank));
-}
-
-TEST_CASE("Clip lookups read the map entry's clip and header",
-          "[actors][actors-animation-pose]") {
-  CHECK(actors::ClipHeaderBytes(0) == 10);
-  CHECK(actors::ClipHeaderBytes(2) == 18);
-  CHECK(actors::ClipHeaderBytes(-3) == 10);
-
-  const Bytes bank = MapBank(2, 2, {1, 0xFF, 5});
-  const auto found = actors::LookupAnimationClip(bank, 0, 2);
-  CHECK(found.status == ClipLookupStatus::kFound);
-  CHECK(found.clip == 1);
-  CHECK(found.header_offset == 26);
-
-  const auto none = actors::LookupAnimationClip(bank, 1, 2);
-  CHECK(none.status == ClipLookupStatus::kNoClip);
-  CHECK(none.clip == actors::kNoClip);
-}
-
-TEST_CASE("Clip lookups bound the map and the header by the bank",
-          "[actors][actors-animation-pose]") {
-  const Bytes bank = MapBank(2, 2, {1, 0xFF, 5});
-  const auto past = actors::LookupAnimationClip(bank, 2, 2);
-  CHECK(past.status == ClipLookupStatus::kHeaderOutsideBank);
-  CHECK(past.clip == 5);
-  // Clip 1's header fits for two bones but not for four.
-  CHECK(actors::LookupAnimationClip(bank, 0, 4).status ==
-        ClipLookupStatus::kHeaderOutsideBank);
-
-  CHECK(actors::LookupAnimationClip(bank, 3, 2).status ==
-        ClipLookupStatus::kMapOutsideBank);
-  CHECK(actors::LookupAnimationClip(bank, -1, 2).status ==
-        ClipLookupStatus::kMapOutsideBank);
-  CHECK(actors::LookupAnimationClip(std::span(bank).first(6), 0, 2).status ==
-        ClipLookupStatus::kMapOutsideBank);
-  Bytes far = bank;
-  Put32(far, 4, 0x1000);
-  CHECK(actors::LookupAnimationClip(far, 0, 2).status ==
-        ClipLookupStatus::kMapOutsideBank);
-}
-
-TEST_CASE("Animation headers need an entry and a registered, loaded bank",
-          "[actors][actors-animation-pose]") {
-  const Bytes bank = MapBank(2, 2, {1, 0xFF, 5});
-  FakeBanks banks;
-  const auto missing = actors::FindActorAnimationHeader(kLimits, banks, 50);
-  CHECK(missing.status == AnimationHeaderStatus::kNoEntry);
-  CHECK(banks.asked.empty());
-
-  banks.view = {.loaded = false, .bytes = bank};
-  const auto unloaded = actors::FindActorAnimationHeader(kLimits, banks, 1);
-  CHECK(unloaded.status == AnimationHeaderStatus::kNoBank);
-  CHECK(unloaded.entry == Entry(AnimationBank::kCommon, 1));
-  CHECK(banks.asked == std::vector{Entry(AnimationBank::kCommon, 1)});
-
-  banks.view = {.loaded = true, .bytes = {}};
-  CHECK(actors::FindActorAnimationHeader(kLimits, banks, 1).status ==
-        AnimationHeaderStatus::kUnregisteredBank);
-}
-
-TEST_CASE("Animation headers come from the selected bank's registered extent",
-          "[actors][actors-animation-pose]") {
-  const Bytes bank = MapBank(2, 2, {1, 0xFF, 5});
-  FakeBanks banks;
-  banks.view = {.loaded = true, .bytes = bank};
-  const auto found = actors::FindActorAnimationHeader(kLimits, banks, 100);
-  CHECK(found.status == AnimationHeaderStatus::kFound);
-  CHECK(found.entry == Entry(AnimationBank::kBattle, 0));
-  CHECK(found.bank.data() == bank.data());
-  CHECK(found.bank.size() == bank.size());
-  CHECK(found.clip == 1);
-  CHECK(found.header_offset == 26);
-}
-
-TEST_CASE("Animation headers report a missing clip or a short bank",
-          "[actors][actors-animation-pose]") {
-  const Bytes bank = MapBank(2, 2, {1, 0xFF, 5});
-  FakeBanks banks;
-  banks.view = {.loaded = true, .bytes = bank};
-  const auto none = actors::FindActorAnimationHeader(kLimits, banks, 101);
-  CHECK(none.status == AnimationHeaderStatus::kNoClip);
-  CHECK(none.clip == actors::kNoClip);
-  CHECK(actors::FindActorAnimationHeader(kLimits, banks, 102).status ==
-        AnimationHeaderStatus::kHeaderOutsideBank);
-  CHECK(actors::FindActorAnimationHeader(kLimits, banks, 103).status ==
-        AnimationHeaderStatus::kMapOutsideBank);
-}
-
-TEST_CASE("Event cursors read a frame byte or a long frame",
-          "[actors][actors-animation-pose]") {
-  const Bytes bytes{5, 0xFF, 3, 0xFF};
-  const auto first = Required(actors::ReadEventCursor(bytes, 0));
-  CHECK(first.frame == 5);
-  CHECK(first.offset == 1);
-  const auto long_frame = Required(actors::ReadEventCursor(bytes, 1));
-  CHECK(long_frame.frame == 0x102);
-  CHECK(long_frame.offset == 3);
-  CHECK_FALSE(actors::ReadEventCursor(bytes, 3));
-  CHECK_FALSE(actors::ReadEventCursor(bytes, 4));
-  CHECK_FALSE(actors::ReadEventCursor(bytes, 99));
-}
-
-TEST_CASE("Initial pose vectors are big-endian and doubled",
-          "[actors][actors-animation-pose]") {
-  const Bytes bytes{0x01, 0x02, 0xC0, 0x00, 0x7F, 0xFF};
-  const auto own =
-      Required(actors::DecodeInitialPoseVector(bytes, 0, actors::kNoClip));
-  CHECK(KeyOf(own) == Key{0x204, -0x8000, -2, 6});
-  const auto based = Required(actors::DecodeInitialPoseVector(bytes, 0, 3));
-  CHECK(based.word == 0);
-  CHECK_FALSE(actors::DecodeInitialPoseVector(bytes, 1, actors::kNoClip));
-}
-
-TEST_CASE("Clip events locate the first cursor in the motion data",
-          "[actors][actors-animation-pose]") {
-  Bytes bank = OneBoneClip();
-  const auto events = actors::FindClipEvents(ClipOf(bank));
-  CHECK(events.status == ClipEventsStatus::kStarts);
-  CHECK(events.cursor.frame == 7);
-  CHECK(events.cursor.offset == kFirstEvent);
-
-  bank.at(kClipMotion + 2) = 0xFF;
-  bank.at(kClipMotion + 3) = 1;
-  const auto long_frame = actors::FindClipEvents(ClipOf(bank));
-  CHECK(long_frame.cursor.frame == 0x100);
-  CHECK(long_frame.cursor.offset == kFirstEvent + 1);
-
-  Put16(bank, kClipHeader + 4, 0);
-  CHECK(actors::FindClipEvents(ClipOf(bank)).status == ClipEventsStatus::kNone);
-  Put16(bank, kClipHeader + 4, 200);
-  CHECK(actors::FindClipEvents(ClipOf(bank)).status ==
-        ClipEventsStatus::kOutOfBank);
-  CHECK(actors::FindClipEvents(
-            {.bank = bank, .header_offset = bank.size() - 4, .bones = kOneBone})
-            .status == ClipEventsStatus::kOutOfBank);
-}
-
-TEST_CASE("A clip start resets the clock and finds the first event",
-          "[actors][actors-animation-pose]") {
-  const Bytes bank = OneBoneClip();
-  auto state = PlayingState();
-  CHECK(actors::InitializeActorAnimationPose(ClipOf(bank), 9, state) ==
-        PoseStart::kInitialized);
-  CHECK(state.frame == 0);
-  CHECK(state.event_wait == 0);
-  CHECK_FALSE(state.holding_last_frame);
-  CHECK(state.animation_id == 9);
-  CHECK(state.next_event_frame == 7);
-  CHECK(state.event_offset == std::optional<std::size_t>{kFirstEvent});
-}
-
-TEST_CASE("A clip start decodes the clip's first keys",
-          "[actors][actors-animation-pose]") {
-  const Bytes bank = OneBoneClip();
-  auto state = PlayingState();
-  REQUIRE(actors::InitializeActorAnimationPose(ClipOf(bank), 9, state) ==
-          PoseStart::kInitialized);
-  const auto& keys = state.pose.keys;
-  CHECK(KeyOf(keys.rotations[kRootPoseKey]) == Key{0x20, 0x40, 0x60, 6});
-  CHECK(KeyOf(keys.scales[kRootPoseKey]) == Key{0x10, 0x10, 0x10, 6});
-  CHECK(KeyOf(keys.rotations[0]) == Key{0x200, 0x400, 0x600, 6});
-  // FE 01 marks a packed scale: the decoded vector halved.
-  CHECK(KeyOf(keys.scales[0]) == Key{0x20, 0x40, 0x60, 8});
-  CHECK(state.pose.rotation_deltas[0].word == 0);
-  CHECK(state.pose.scale_deltas[0].word == 0);
-}
-
-TEST_CASE("A clip based on another starts its track cursors at zero",
-          "[actors][actors-animation-pose]") {
-  // Base clip 0 is this clip's own header; flags 0 has no scale tracks.
-  const Bytes bank = OneBoneClip(0, 0);
-  auto state = PlayingState();
-  REQUIRE(actors::InitializeActorAnimationPose(ClipOf(bank), 9, state) ==
-          PoseStart::kInitialized);
-  const auto& keys = state.pose.keys;
-  CHECK(KeyOf(keys.rotations[kRootPoseKey]) == Key{0x20, 0x40, 0x60, 0});
-  CHECK(KeyOf(keys.rotations[0]) == Key{0x200, 0x400, 0x600, 0});
-  // The root scale is always the clip's own.
-  CHECK(KeyOf(keys.scales[kRootPoseKey]) == Key{0x10, 0x10, 0x10, 6});
-  CHECK(KeyOf(keys.scales[0]) == Key{0x40, 0x40, 0x40, 0});
-}
-
-TEST_CASE("A clip without events leaves the script where it was",
-          "[actors][actors-animation-pose]") {
-  const Bytes bank = OneBoneClip(0xFF, 1, 0);
-  auto state = PlayingState();
-  REQUIRE(actors::InitializeActorAnimationPose(ClipOf(bank), 9, state) ==
-          PoseStart::kInitialized);
-  CHECK(state.next_event_frame == actors::kNoEventFrame);
-  CHECK(state.event_offset == std::optional<std::size_t>{99});
-}
-
-TEST_CASE("A clip start that leaves its bank commits no keys",
-          "[actors][actors-animation-pose]") {
-  const Bytes bank = OneBoneClip();
-  auto cut = PlayingState();
-  CHECK(actors::InitializeActorAnimationPose(
-            ClipOf(std::span(bank).first(bank.size() - 1)), 9, cut) ==
-        PoseStart::kOutOfBank);
-  CheckOnlyClockReset(cut);
-
-  auto missing = PlayingState();
-  CHECK(actors::InitializeActorAnimationPose(std::nullopt, 9, missing) ==
-        PoseStart::kNoClip);
-  CheckOnlyClockReset(missing);
 }
 
 TEST_CASE("Halfway blends take the shorter way round each rotation",
@@ -1037,74 +705,27 @@ TEST_CASE("A locked bone takes its saved transform under the parent",
   CHECK(world.translation == Vec3{10, 120, 30});
 }
 
-TEST_CASE("Event runs play the due events and stop at a later frame",
-          "[actors][actors-animation-events]") {
-  FakeEventHost host({62, 0, 61, 5, 62, 0, 0});
-  host.frame = 2;
-  CHECK(RunEvents(host).status == AnimationEventStatus::kDone);
-  CHECK(host.calls == Calls{"fast 1", "fast 0"});
-  CHECK(host.next_event_frame == 5);
-  CHECK(host.Offset() == 4);
-
-  host.frame = 5;
-  CHECK(RunEvents(host).status == AnimationEventStatus::kDone);
-  CHECK(host.calls == Calls{"fast 1", "fast 0", "fast 1"});
-  CHECK(host.next_event_frame == actors::kNoEventFrame);
-  CHECK(host.problems.empty());
-}
-
-namespace {
-actors::NativeEventCursor NativeScript(
-    std::vector<VS::Content::SeqEvent> events, std::size_t event = 0) {
-  return {.events = std::make_shared<const VS::Content::SeqEvents>(
-              VS::Content::SeqEvents{std::move(events)}),
-          .event = event};
-}
-}  // namespace
-
 TEST_CASE("Native events keep logical frames without encoded strides",
           "[actors][actors-animation-events][native-sequence]") {
-  FakeEventHost host({});
-  host.script =
-      NativeScript({{0, 62, {}}, {0, 61, {}}, {1024, 62, {}}, {1024, 0, {}}});
-  const EventTables tables;
-  auto view = tables.View();
-  view.lengths = {};
+  FakeEventHost host({{0, 62, {}}, {0, 61, {}}, {1024, 62, {}}, {1024, 0, {}}});
   host.frame = 2;
-  CHECK(actors::RunAnimationEvents(host, view, AnimationEventMode::kPlay)
-            .status == AnimationEventStatus::kDone);
+  CHECK(RunEvents(host).status == AnimationEventStatus::kDone);
   CHECK(host.calls == Calls{"fast 1", "fast 0"});
   CHECK(host.next_event_frame == 1024);
   CHECK(host.Offset() == 2);
   host.frame = 1024;
-  CHECK(actors::RunAnimationEvents(host, view, AnimationEventMode::kPlay)
-            .status == AnimationEventStatus::kDone);
+  CHECK(RunEvents(host).status == AnimationEventStatus::kDone);
   CHECK(host.calls == Calls{"fast 1", "fast 0", "fast 1"});
   CHECK(host.next_event_frame == actors::kNoEventFrame);
   CHECK(host.problems.empty());
 }
 
-TEST_CASE("Native event operands and modes retain byte-script behavior",
-          "[actors][actors-animation-events][native-sequence]") {
-  const auto mode =
-      GENERATE(AnimationEventMode::kPlay, AnimationEventMode::kPresentation,
-               AnimationEventMode::kUnwind, AnimationEventMode::kFindImpact);
-  FakeEventHost packed({62, 0, 57, 4, 0, 36, 0x06, 0x05, 0, 0});
-  FakeEventHost native({});
-  native.script = NativeScript(
-      {{0, 62, {}}, {0, 57, {4}}, {0, 36, {0x06, 0x05}}, {0, 0, {}}});
-  CHECK(RunEvents(native, mode).status == RunEvents(packed, mode).status);
-  CHECK(native.calls == packed.calls);
-  CHECK(native.next_event_frame == packed.next_event_frame);
-  CHECK(native.problems == packed.problems);
-}
-
 TEST_CASE("Native event reloads retain the new immutable script",
           "[actors][actors-animation-events][native-sequence]") {
-  FakeEventHost host({});
+  FakeEventHost host;
   host.script = NativeScript({{0, 21, {30}}, {0, 0, {}}});
   const std::weak_ptr<const VS::Content::SeqEvents> previous =
-      std::get<actors::NativeEventCursor>(Required(host.script)).events;
+      Required(host.script).events;
   host.reload = NativeScript({{0, 62, {}}, {5, 0, {}}});
   host.reload_frame = 0;
   CHECK_FALSE(previous.expired());
@@ -1114,7 +735,7 @@ TEST_CASE("Native event reloads retain the new immutable script",
   CHECK(host.next_event_frame == 5);
   CHECK(host.Offset() == 1);
   const std::weak_ptr<const VS::Content::SeqEvents> current =
-      std::get<actors::NativeEventCursor>(Required(host.script)).events;
+      Required(host.script).events;
   host.reload.reset();
   host.frame = 5;
   CHECK(RunEvents(host).status == AnimationEventStatus::kDone);
@@ -1124,7 +745,7 @@ TEST_CASE("Native event reloads retain the new immutable script",
 
 TEST_CASE("Native ignored operands do not impose serialized event strides",
           "[actors][actors-animation-events][native-sequence]") {
-  FakeEventHost host({});
+  FakeEventHost host;
   host.script = NativeScript(
       {{0, 41, {61, 255, 0, 255, 255, 255, 0}}, {0, 57, {4}}, {0, 0, {}}});
   CHECK(RunEvents(host).status == AnimationEventStatus::kDone);
@@ -1135,7 +756,7 @@ TEST_CASE("Native ignored operands do not impose serialized event strides",
 
 TEST_CASE("Native wait events resume without consuming their held cursor",
           "[actors][actors-animation-events][native-sequence]") {
-  FakeEventHost host({});
+  FakeEventHost host;
   host.script = NativeScript({{0, 55, {2}}, {0, 62, {}}, {0, 0, {}}});
   for (int wait = 2; wait > 0; --wait) {
     host.frame = 4;
@@ -1152,7 +773,7 @@ TEST_CASE("Native wait events resume without consuming their held cursor",
 
 TEST_CASE("Native impact searches read event frames without dispatch",
           "[actors][actors-animation-events][native-sequence]") {
-  FakeEventHost host({});
+  FakeEventHost host;
   host.script = NativeScript({{0, 61, {}}, {1024, 2, {}}, {1024, 0, {}}});
   host.animation_length = 2000;
   const auto result = RunEvents(host, AnimationEventMode::kFindImpact);
@@ -1169,12 +790,12 @@ TEST_CASE("Terminating opcodes end the script in every mode",
         AnimationEventMode::kUnwind, AnimationEventMode::kFindImpact}) {
     for (const std::uint8_t op : std::to_array<std::uint8_t>(
              {0, 3, 16, 18, 42, 45, 50, 65, 67, 0xFF})) {
-      FakeEventHost host({61, 0, op, 61, 0});
+      FakeEventHost host({{0, 61, {}}, {0, op, {}}, {0, 61, {}}, {0, 0, {}}});
       host.animation_length = 10;
       const auto run = RunEvents(host, mode);
       CHECK(run.status == AnimationEventStatus::kDone);
       CHECK(host.next_event_frame == actors::kNoEventFrame);
-      CHECK(host.Offset() == 2);
+      CHECK(host.Offset() == 1);
       CHECK(host.problems.empty());
     }
   }
@@ -1182,7 +803,8 @@ TEST_CASE("Terminating opcodes end the script in every mode",
 
 TEST_CASE("Event modes choose the events they dispatch",
           "[actors][actors-animation-events]") {
-  const Bytes script{62, 0, 57, 4, 0, 36, 0x06, 0x05, 0, 0};
+  const Events script{
+      {0, 62, {}}, {0, 57, {4}}, {0, 36, {0x06, 0x05}}, {0, 0, {}}};
   CHECK(PlayedEvents(script) ==
         Calls{"fast 1", "lock 4 1", "move 5 3,0,0", "overridden"});
   CHECK(PlayedEvents(script, AnimationEventMode::kPresentation) ==
@@ -1194,7 +816,7 @@ TEST_CASE("Event modes choose the events they dispatch",
 
 TEST_CASE("Finding the impact returns its frame without playing it",
           "[actors][actors-animation-events]") {
-  FakeEventHost host({61, 3, 2, 9, 62, 0, 0});
+  FakeEventHost host({{0, 61, {}}, {3, 2, {}}, {9, 62, {}}, {0, 0, {}}});
   host.animation_length = 20;
   const auto run = RunEvents(host, AnimationEventMode::kFindImpact);
   CHECK(run.status == AnimationEventStatus::kDone);
@@ -1202,7 +824,7 @@ TEST_CASE("Finding the impact returns its frame without playing it",
   CHECK(host.calls.empty());
 
   // An impact past the clip's length is not found.
-  FakeEventHost short_clip({61, 3, 2, 9, 62, 0, 0});
+  FakeEventHost short_clip({{0, 61, {}}, {3, 2, {}}, {9, 62, {}}, {0, 0, {}}});
   short_clip.animation_length = 2;
   CHECK(RunEvents(short_clip, AnimationEventMode::kFindImpact).value == 0);
 }
@@ -1210,18 +832,19 @@ TEST_CASE("Finding the impact returns its frame without playing it",
 TEST_CASE("Vertex events move by the packed delta and unwind in reverse",
           "[actors][actors-animation-events]") {
   // 0xFC07: vertex 7 and a delta of -2 in the top seven bits.
-  const Bytes whole{39, 0xFC, 0x07, 4, 0xFF, 0, 0};
+  const Events whole{{0, 39, {0xFC, 0x07, 4, 0xFF}}, {0, 0, {}}};
   CHECK(PlayedEvents(whole) == Calls{"move 7 -2,4,-1", "overridden"});
   CHECK(PlayedEvents(whole, AnimationEventMode::kUnwind) ==
         Calls{"move 7 2,-4,1", "overridden"});
-  const Bytes components{37, 0x06, 0x05, 0, 38, 0x06, 0x05, 0, 0};
+  const Events components{
+      {0, 37, {0x06, 0x05}}, {0, 38, {0x06, 0x05}}, {0, 0, {}}};
   CHECK(PlayedEvents(components) ==
         Calls{"move 5 0,3,0", "overridden", "move 5 0,0,3", "overridden"});
 }
 
 TEST_CASE("A vertex past the model skips its event and the run goes on",
           "[actors][actors-animation-events]") {
-  FakeEventHost host({36, 0x06, 0x05, 0, 62, 0, 0});
+  FakeEventHost host({{0, 36, {0x06, 0x05}}, {0, 62, {}}, {0, 0, {}}});
   host.vertex_moves = false;
   const auto run = RunEvents(host);
   CHECK(run.status == AnimationEventStatus::kVertexOutOfRange);
@@ -1235,7 +858,7 @@ TEST_CASE("A vertex past the model skips its event and the run goes on",
 
 TEST_CASE("Wait events hold the frame for their count",
           "[actors][actors-animation-events]") {
-  FakeEventHost host({55, 2, 0, 62, 0, 0});
+  FakeEventHost host({{0, 55, {2}}, {0, 62, {}}, {0, 0, {}}});
   host.frame = 4;
   RunEvents(host);
   CHECK(host.event_wait == 2);
@@ -1252,7 +875,7 @@ TEST_CASE("Wait events hold the frame for their count",
 
 TEST_CASE("Wait events run on once their count is spent",
           "[actors][actors-animation-events]") {
-  FakeEventHost host({55, 2, 0, 62, 0, 0});
+  FakeEventHost host({{0, 55, {2}}, {0, 62, {}}, {0, 0, {}}});
   for (int frame = 0; frame < 2; ++frame) {
     host.frame = 4;
     RunEvents(host);
@@ -1267,26 +890,26 @@ TEST_CASE("Wait events run on once their count is spent",
 
 TEST_CASE("Animation events play their clip and reload the script",
           "[actors][actors-animation-events]") {
-  FakeEventHost host({62, 0, 21, 30});
+  FakeEventHost host({{0, 62, {}}, {0, 21, {30}}});
   host.frame = 7;
   CHECK(RunEvents(host).status == AnimationEventStatus::kDone);
   CHECK(host.calls == Calls{"fast 1", "play 30/0", "flag 0"});
   CHECK(host.frame == 0);
   CHECK_FALSE(host.script);
 
-  CHECK(PlayedEvents({22, 30, 6}) == Calls{"play 30/6", "flag 0"});
-  CHECK(PlayedEvents({19, 5}) == Calls{"play 13/5"});
-  CHECK(PlayedEvents({20, 5}) == Calls{"play 1/5"});
-  CHECK(PlayedEvents({1}) == Calls{"init pose", "flag 1"});
+  CHECK(PlayedEvents({{0, 22, {30, 6}}}) == Calls{"play 30/6", "flag 0"});
+  CHECK(PlayedEvents({{0, 19, {5}}}) == Calls{"play 13/5"});
+  CHECK(PlayedEvents({{0, 20, {5}}}) == Calls{"play 1/5"});
+  CHECK(PlayedEvents({{0, 1, {}}}) == Calls{"init pose", "flag 1"});
 }
 
 TEST_CASE("Next and previous animation events step the animation id",
           "[actors][actors-animation-events]") {
-  FakeEventHost next({24});
+  FakeEventHost next({{0, 24, {}}});
   next.animation_id = 99;
   RunEvents(next);
   CHECK(next.calls == Calls{"play 0/0"});
-  FakeEventHost previous({23});
+  FakeEventHost previous({{0, 23, {}}});
   RunEvents(previous);
   CHECK(previous.calls == Calls{"play 4/0"});
 }
@@ -1294,14 +917,14 @@ TEST_CASE("Next and previous animation events step the animation id",
 TEST_CASE("Impact events fall back to animation 1 from the reached frame",
           "[actors][actors-animation-events]") {
   // The first event's reached frame is 0 (#297).
-  CHECK(PlayedEvents({2}) == Calls{"impact", "play 1/0"});
+  CHECK(PlayedEvents({{0, 2, {}}}) == Calls{"impact", "play 1/0"});
 
-  FakeEventHost later({62, 6, 2});
+  FakeEventHost later({{0, 62, {}}, {6, 2, {}}});
   later.frame = 6;
   RunEvents(later);
   CHECK(later.calls == Calls{"fast 1", "impact", "play 1/6"});
 
-  FakeEventHost queued({2, 0, 0});
+  FakeEventHost queued({{0, 2, {}}, {0, 0, {}}});
   queued.impact_queued = true;
   RunEvents(queued);
   CHECK(queued.calls == Calls{"impact"});
@@ -1309,24 +932,24 @@ TEST_CASE("Impact events fall back to animation 1 from the reached frame",
 
 TEST_CASE("Event 13 restarts the pose unless an advance was requested",
           "[actors][actors-animation-events]") {
-  FakeEventHost busy({13, 0, 0});
+  FakeEventHost busy({{0, 13, {}}, {0, 0, {}}});
   busy.effects_busy = true;
   RunEvents(busy);
   CHECK(busy.calls == Calls{"init pose", "flag 1"});
 
-  FakeEventHost advanced({13, 0, 0});
+  FakeEventHost advanced({{0, 13, {}}, {0, 0, {}}});
   advanced.effects_busy = true;
   advanced.advance_requested = true;
   RunEvents(advanced);
   CHECK(advanced.calls == Calls{"clear advance"});
   CHECK_FALSE(advanced.advance_requested);
 
-  CHECK(PlayedEvents({13, 0, 0}) == Calls{"clear advance"});
+  CHECK(PlayedEvents({{0, 13, {}}, {0, 0, {}}}) == Calls{"clear advance"});
 }
 
-TEST_CASE("Reload and dispatch budgets stop runaway scripts",
+TEST_CASE("The reload budget stops a script that replays itself",
           "[actors][actors-animation-events]") {
-  FakeEventHost looping({24});
+  FakeEventHost looping({{0, 24, {}}});
   looping.reload = looping.script;
   looping.reload_frame = 0;
   const auto reloaded = RunEvents(looping);
@@ -1338,17 +961,6 @@ TEST_CASE("Reload and dispatch budgets stop runaway scripts",
         std::vector<ReportedProblem>{
             {.status = AnimationEventStatus::kReloadLimit, .op = 24}});
   CHECK(looping.next_event_frame == actors::kNoEventFrame);
-
-  Bytes long_script;
-  for (int i = 0; i < actors::kAnimationEventDispatchLimit + 10; ++i) {
-    long_script.insert(long_script.end(), {40, 0});
-  }
-  FakeEventHost dispatching(long_script);
-  const auto dispatched = RunEvents(dispatching);
-  CHECK(dispatched.status == AnimationEventStatus::kDispatchLimit);
-  CHECK(dispatching.Offset() ==
-        static_cast<std::size_t>(actors::kAnimationEventDispatchLimit) * 2);
-  CHECK(dispatching.next_event_frame == actors::kNoEventFrame);
 }
 
 namespace {
@@ -1365,7 +977,7 @@ void ExpectStop(FakeEventHost& host, AnimationEventStatus status,
 
 TEST_CASE("Native event cursors and operands refuse invalid reads",
           "[actors][actors-animation-events][native-sequence][bounds]") {
-  FakeEventHost host({});
+  FakeEventHost host;
   std::uint8_t op = 0;
   Calls calls;
   SECTION("missing owner") {
@@ -1390,7 +1002,7 @@ TEST_CASE("Native event cursors and operands refuse invalid reads",
 
 TEST_CASE("Native event scripts retain reload and dispatch budgets",
           "[actors][actors-animation-events][native-sequence][bounds]") {
-  FakeEventHost host({});
+  FakeEventHost host;
   SECTION("reload budget") {
     host.script = NativeScript({{0, 24, {}}, {0, 0, {}}});
     host.reload = host.script;
@@ -1408,47 +1020,44 @@ TEST_CASE("Native event scripts retain reload and dispatch budgets",
   }
 }
 
-TEST_CASE("Scripts with no script or short operands stop the run",
+TEST_CASE("A pose without a script stops the run",
           "[actors][actors-animation-events]") {
-  FakeEventHost no_script(Bytes{});
-  no_script.script.reset();
+  FakeEventHost no_script;
   ExpectStop(no_script, AnimationEventStatus::kNoScript, 0);
-
-  FakeEventHost short_operands({36, 0x06});
-  ExpectStop(short_operands, AnimationEventStatus::kScriptOverrun, 36);
-  CHECK(short_operands.calls.empty());
-
-  FakeEventHost no_cursor({61});
-  ExpectStop(no_cursor, AnimationEventStatus::kScriptOverrun, 61);
-  CHECK(no_cursor.calls == Calls{"fast 0"});
-
-  FakeEventHost cut_frame({61, 0xFF});
-  ExpectStop(cut_frame, AnimationEventStatus::kScriptOverrun, 61);
-
-  FakeEventHost past_bank({61, 0, 0});
-  std::get<actors::EventScriptPosition>(Required(past_bank.script)).offset = 5;
-  ExpectStop(past_bank, AnimationEventStatus::kScriptOverrun, 0);
 }
 
-TEST_CASE("Opcodes past the length table stop the run",
-          "[actors][actors-animation-events]") {
-  FakeEventHost past_table({61, 0, 0});
-  EventTables tables;
-  auto view = tables.View();
-  view.lengths = view.lengths.first(40);
-  CHECK(actors::RunAnimationEvents(past_table, view, AnimationEventMode::kPlay)
-            .status == AnimationEventStatus::kTableOutOfRange);
-  CHECK(past_table.problems ==
-        std::vector<ReportedProblem>{
-            {.status = AnimationEventStatus::kTableOutOfRange, .op = 61}});
-  CHECK(past_table.calls.empty());
+TEST_CASE("Native event restarts unwind the bound clip from its first event",
+          "[actors][actors-animation-events][native-sequence]") {
+  const EventTables tables;
+  FakeEventHost host({{0, 62, {}}, {0, 0, {}}});
+  host.animation_length = 10;
+  const auto start = NativeScript(
+      {{3, 36, {0x06, 0x05}}, {7, 39, {0xFC, 0x07, 4, 0xFF}}, {0, 0, {}}});
+  const auto run =
+      actors::RestartNativeAnimationEvents(host, tables.View(), start);
+  CHECK(run.status == AnimationEventStatus::kDone);
+  CHECK(host.calls ==
+        Calls{"move 5 -3,0,0", "overridden", "move 7 2,-4,1", "overridden"});
+  CHECK(host.next_event_frame == actors::kNoEventFrame);
+  CHECK(host.problems.empty());
+
+  FakeEventHost empty;
+  empty.next_event_frame = 9;
+  CHECK(actors::RestartNativeAnimationEvents(empty, tables.View(), {}).status ==
+        AnimationEventStatus::kNoScript);
+  CHECK(actors::RestartNativeAnimationEvents(empty, tables.View(),
+                                             NativeScript({}))
+            .status == AnimationEventStatus::kNoScript);
+  CHECK(empty.calls.empty());
+  CHECK(empty.next_event_frame == 9);
+  CHECK_FALSE(empty.script.has_value());
 }
 
 TEST_CASE("Sound pairs pick the drawn weapon's sound below the height limit",
           "[actors][actors-animation-events]") {
   const auto play_pair = [](std::uint8_t sound, bool drawn, std::uint8_t model,
                             std::int16_t height) {
-    FakeEventHost host({4, sound, 0, 0});
+    FakeEventHost host({{0, 4, {sound}}, {0, 0, {}}});
     host.weapon_drawn = drawn;
     host.sequence_model = model;
     host.motion.position.y = height;
@@ -1468,7 +1077,7 @@ TEST_CASE("Sound pairs pick the drawn weapon's sound below the height limit",
 
 TEST_CASE("Shadow points blend the radius and level the short way round",
           "[actors][actors-animation-events]") {
-  FakeEventHost point({60, 1, 0, 0});
+  FakeEventHost point({{0, 60, {1}}, {0, 0, {}}});
   point.shadow = {
       .level = 4000, .radius_expand_rate = 100, .radius_shrink_rate = 50};
   CHECK(RunEvents(point).status == AnimationEventStatus::kDone);
@@ -1478,7 +1087,7 @@ TEST_CASE("Shadow points blend the radius and level the short way round",
   CHECK(point.shadow.level_delta == 196);
   CHECK(point.shadow.level == 100);
 
-  FakeEventHost missing({60, 8, 0, 0});
+  FakeEventHost missing({{0, 60, {8}}, {0, 0, {}}});
   missing.shadow = point.shadow;
   CHECK(RunEvents(missing).status == AnimationEventStatus::kPointOutOfRange);
   CHECK(missing.shadow == point.shadow);
@@ -1486,7 +1095,7 @@ TEST_CASE("Shadow points blend the radius and level the short way round",
 
 TEST_CASE("Shadow level events blend over their frames",
           "[actors][actors-animation-events]") {
-  FakeEventHost blending({54, 0x00, 0x64, 5, 0, 0});
+  FakeEventHost blending({{0, 54, {0x00, 0x64, 5}}, {0, 0, {}}});
   blending.shadow.level = 4000;
   RunEvents(blending);
   CHECK(blending.shadow.level == 4000);
@@ -1496,19 +1105,19 @@ TEST_CASE("Shadow level events blend over their frames",
 
 TEST_CASE("Action events finish the action and reset movement",
           "[actors][actors-animation-events]") {
-  FakeEventHost companion({58, 0, 0});
+  FakeEventHost companion({{0, 58, {}}, {0, 0, {}}});
   companion.companion_slot = 2;
   companion.companion_found = false;
   CHECK(RunEvents(companion).status == AnimationEventStatus::kNoCompanion);
   CHECK(companion.motion.action_animation_state == 2);
   CHECK(companion.calls == Calls{"finish companion 2"});
 
-  FakeEventHost leader({58, 0, 0});
+  FakeEventHost leader({{0, 58, {}}, {0, 0, {}}});
   leader.companion_slot = 1;
   RunEvents(leader);
   CHECK(leader.calls.empty());
 
-  FakeEventHost moving({59, 0, 0});
+  FakeEventHost moving({{0, 59, {}}, {0, 0, {}}});
   moving.motion.movement_pending = true;
   moving.motion.locomotion_state = 1;
   RunEvents(moving);
@@ -1516,54 +1125,4 @@ TEST_CASE("Action events finish the action and reset movement",
   CHECK(moving.motion.movement_mode == 3);
   CHECK(moving.motion.locomotion_state == 0);
   CHECK_FALSE(moving.motion.movement_pending);
-}
-
-TEST_CASE("Restarting a clip's events unwinds its vertex moves",
-          "[actors][actors-animation-events]") {
-  const EventTables tables;
-  // The events start one byte into the motion data, at frame 0.
-  const Bytes bank = EventClip(1, {0, 0, 36, 0x06, 0x05, 0, 0});
-  const actors::AnimationClipRef clip{
-      .bank = bank, .header_offset = kClipHeader, .bones = 0};
-  FakeEventHost host(Bytes{});
-  host.script.reset();
-  CHECK(actors::RestartActorAnimationEvents(host, tables.View(), clip, false) ==
-        EventRestart::kUnwound);
-  CHECK(host.calls == Calls{"move 5 -3,0,0", "overridden"});
-  CHECK(std::get<actors::EventScriptPosition>(Required(host.script))
-            .bank.data() == bank.data());
-  CHECK(host.next_event_frame == actors::kNoEventFrame);
-}
-
-namespace {
-// Restarts `clip_bank`'s events on a host with no script, which a restart
-// that unwinds nothing leaves untouched.
-EventRestart RestartIdle(const EventTables& tables, const Bytes& clip_bank,
-                         bool overridden) {
-  FakeEventHost idle(Bytes{});
-  idle.script.reset();
-  const auto result = actors::RestartActorAnimationEvents(
-      idle, tables.View(),
-      actors::AnimationClipRef{
-          .bank = clip_bank, .header_offset = kClipHeader, .bones = 0},
-      overridden);
-  CHECK(idle.calls.empty());
-  CHECK_FALSE(idle.script);
-  return result;
-}
-}  // namespace
-
-TEST_CASE("Restarts without events or a clip unwind nothing",
-          "[actors][actors-animation-events]") {
-  const EventTables tables;
-  const Bytes no_events = EventClip(0, {});
-  CHECK(RestartIdle(tables, no_events, false) == EventRestart::kNoEvents);
-  CHECK(RestartIdle(tables, no_events, true) == EventRestart::kUnavailable);
-  CHECK(RestartIdle(tables, EventClip(200, {}), false) ==
-        EventRestart::kUnavailable);
-
-  FakeEventHost unbound(Bytes{});
-  CHECK(actors::RestartActorAnimationEvents(unbound, tables.View(),
-                                            std::nullopt, false) ==
-        EventRestart::kUnavailable);
 }

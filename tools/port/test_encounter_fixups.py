@@ -718,8 +718,8 @@ int func_800F9800(void) {
         self.assertNotIn("int (*)(int)", triggers)
 
     def test_animation_unwind_uses_the_bound_clip_without_suppressing_failures(self):
-        # #276 slice 20c: the unwind is owned; the Live adapter looks the old clip up in the bank the record bound,
-        # not the shared slot selected for the next clip, and reports unavailable events with -1.
+        # #276 slice 20c: the unwind is owned. #205: the Live adapter unwinds the events of the native clip the pose
+        # bound, not a clip looked up again in a packed bank, and reports unavailable events with -1.
         self.assertNotIn("F00998", copy_fixups.FIXES)
         self.assertNotIn("Actors_FindBoundAnimationHeader", copy_fixups.NATIVE_HELPER_HEADERS)
         root = Path(__file__).resolve().parents[2]
@@ -727,16 +727,18 @@ int func_800F9800(void) {
         live = (root / r"Native\Game\src\Actors\AnimationPoseLive.cpp").read_text(encoding="utf-8")
         start = live.index("int RestartLiveAnimationEvents(VS::Actors::ActorRecord& actor) {")
         restart = live[start:live.index("\n}\n", start)]
-        self.assertIn("FindLiveBoundClip(actor)", restart)
-        self.assertIn("EventRestart::kUnavailable", restart)
+        self.assertIn("LiveNativeAnimation(actor)", restart)
+        self.assertIn("NativePoseEvents(native->pose)", restart)
+        self.assertIn("RestartNativeAnimationEvents(host, tables.View(), *events)", restart)
+        self.assertIn("unavailable events", restart)
         self.assertIn("return -1;", restart)
-        # #206: shared clips unwind only from the bound native pose; the live record keeps no packed shared bank.
-        self.assertIn("animation >= kFirstSharedAnimation &&", live)
+        # #206, #205: the live record keeps no packed shared or actor bank to unwind from.
         self.assertNotIn("shared_sequences", live)
-        # #276 slice 20b: shared-bank retirement is owned; the Live host asks whether the bound clip has events.
+        self.assertNotIn("FindLiveBoundClip", live)
+        # #276 slice 20b: shared-bank retirement is owned; the Live host asks whether the bound native pose has events.
         control = (root / r"Native\Game\src\Actors\AnimationControlLive.cpp").read_text(encoding="utf-8")
-        self.assertIn("BoundLiveAnimationClip(record)", control)
-        self.assertIn("FindClipEvents(*bound).status == ClipEventsStatus::kStarts", control)
+        self.assertIn("LiveNativePose(record, record.pose)", control)
+        self.assertIn("NativePoseEvents(*native).has_value()", control)
         self.assertNotIn("F00279", copy_fixups.FIXES)
 
     def test_platform_lookup_callers_check_for_a_missing_platform(self):
@@ -3432,7 +3434,7 @@ int func_800F9800(void) {
         self.assertLess(source.index("host.CanUnwindBoundAnimation(*actor)"),
                         source.index("host.RestartAnimationEvents(*actor) < 0"))
         self.assertLess(source.index("host.RestartAnimationEvents(*actor) < 0"),
-                        source.index("actor->animation_header = SequenceHandle::kNone"))
+                        source.index("actor->native_bank.reset()"))
         self.assertLess(source.index("actor->blend_pose = actor->pose"),
                         source.index("host.ReleaseSharedSequence(bank)"))
         self.assertIn("return -1;", source)
@@ -3451,8 +3453,9 @@ int func_800F9800(void) {
         script = (root / r"Native\Game\src\Event\ScriptActorCommands.cpp").read_text(encoding="utf-8")
         self.assertIn("host.UnloadSharedSequence(static_cast<int>(selector)) < 0) {\n    return ScriptStep::kHold;",
                       script)
+        # #205: the packed typed restart is retired; only the Live adapter unwinds the bound native clip.
         events = (root / r"Native\Game\src\Actors\AnimationEvents.cpp").read_text(encoding="utf-8")
-        self.assertIn("EventRestart::kUnavailable", events)
+        self.assertNotIn("EventRestart", events)
         live = (root / r"Native\Game\src\Actors\AnimationPoseLive.cpp").read_text(encoding="utf-8")
         start = live.index("void InitializeLiveActorAnimationPose(")
         init = live[start:live.index("\n}\n", start)]

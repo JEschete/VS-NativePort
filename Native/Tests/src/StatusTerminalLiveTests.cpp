@@ -460,13 +460,15 @@ TEST_CASE("Preview sequence binding does not read a changed source record",
   const auto free_units = memory::GameHeap().FreeUnits();
   auto* source = VS::Actors::actorRecords[0];
   REQUIRE(source != nullptr);
+  constexpr std::size_t kBattleBankSlot = 2;
   std::array<std::byte, 8> invalid_sequence{};
-  equipment_detail_tests::ValueRestore saved_sequence{source->battle_sequence};
-  source->battle_sequence = invalid_sequence.data();
+  equipment_detail_tests::ValueRestore saved_sequence{
+      source->reserved_sequence_banks[kBattleBankSlot]};
+  source->reserved_sequence_banks[kBattleBankSlot] = invalid_sequence.data();
   const auto refused = VS::Content::LiveActorAssetRefusals();
   fw::CloneLiveActorPreview(0);
   REQUIRE(VS::Actors::actorRecords[1] != nullptr);
-  CHECK(VS::Actors::actorRecords[1]->battle_sequence !=
+  CHECK(VS::Actors::actorRecords[1]->reserved_sequence_banks[kBattleBankSlot] !=
         invalid_sequence.data());
   const auto cloned = VS::Content::LiveActorSequenceResources(1);
   CHECK(cloned.native_battle != nullptr);

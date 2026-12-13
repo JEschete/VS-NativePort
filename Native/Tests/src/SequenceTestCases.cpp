@@ -11,7 +11,6 @@
 #include "Content/ModuleData.hpp"
 #include "Legacy/Psx.hpp"
 
-int Tests_AdvanceSequenceWithoutScratch(void);
 int Tests_BlendSequencePose(int mode);
 int Tests_ModelWorkspaceIsolation(void);
 int Tests_ModelProjectionGroups(void);
@@ -28,7 +27,6 @@ int Tests_ActorPoseHierarchy(void);
 int Tests_ProjectedBoneEndpoints(void);
 int TestBoneEndpointOwner(int owner, int endpoint);
 int TestScriptedEffectTargetBinding(int scenario);
-int TestAnimationEventUnwind(int scenario);
 int TestOptionalActorScriptSlide(int present, int rate, int skip);
 int TestOptionalMovementWrapper(int operation, int rate);
 int TestGimmickStackTop(int scenario);
@@ -39,7 +37,6 @@ int Tests_TargetSphereWireframe(void);
 int Tests_TargetLabelStride(void);
 int Tests_SparseIdlePoseReset(void);
 int Tests_ActionCameraRecovery(void);
-int TestBattleAnimationHeaderOutputs(int consumer, int mode, int available);
 
 TEST_CASE(
     "Action recovery reads the owning camera state rather than detached "
@@ -120,94 +117,11 @@ TEST_CASE(
   REQUIRE(Tests_ModelWorkspaceIsolation() == 1);
 }
 
-TEST_CASE("Animation tracks retain delta cursors across frame ranges",
+TEST_CASE("Pose blending preserves fixed-point branches and the copied pose",
           "[actors][sequence]") {
-  using VS::Actors::TrackDecode;
-  using VS::Actors::TrackKind;
-  const std::uint8_t data[] = {0xE2, 1, 254, 3, 0xE1, 255, 2, 253, 0};
-  VS::Actors::PoseVector value{}, delta{};
-  CHECK(VS::Actors::DecodeAnimationTrack(data, {.first = 1, .last = 3}, value,
-                                         delta, TrackKind::kLinear) ==
-        TrackDecode::kComplete);
-  CHECK(value.x == 3);
-  CHECK(value.y == -6);
-  CHECK(value.z == 9);
-  CHECK(value.word == 4);
-  CHECK(delta.word == 3);
-  CHECK(VS::Actors::DecodeAnimationTrack(data, {.first = 4, .last = 5}, value,
-                                         delta, TrackKind::kLinear) ==
-        TrackDecode::kComplete);
-  CHECK(value.x == 1);
-  CHECK(value.y == -2);
-  CHECK(value.z == 3);
-  CHECK(value.word == 8);
-  CHECK(delta.word == 5);
-}
-
-TEST_CASE("Animation track rotation wrapping and packed deltas match SEQ rules",
-          "[actors][sequence]") {
-  using VS::Actors::TrackKind;
-  SECTION("rotations wrap to thirteen bits") {
-    const std::uint8_t data[] = {0xE0, 1, 255, 1, 0};
-    VS::Actors::PoseVector value{8191, 0, 8191, 0}, delta{};
-    VS::Actors::DecodeAnimationTrack(data, {.first = 1, .last = 1}, value,
-                                     delta, TrackKind::kRotation);
-    CHECK(value.x == 0);
-    CHECK(value.y == 8191);
-    CHECK(value.z == 0);
-    CHECK(value.word == 4);
-    CHECK(delta.word == 1);
-  }
-  SECTION("signed packed delta") {
-    const std::uint8_t data[] = {0x10, 0xFF, 0xF4, 0};
-    VS::Actors::PoseVector value{}, delta{};
-    VS::Actors::DecodeAnimationTrack(data, {.first = 1, .last = 1}, value,
-                                     delta, TrackKind::kLinear);
-    CHECK(value.x == -2);
-    CHECK(value.y == 0);
-    CHECK(value.z == 0);
-    CHECK(value.word == 3);
-  }
-  SECTION("extended frame count") {
-    const std::uint8_t data[] = {0xFF, 2, 2, 255, 0, 0};
-    VS::Actors::PoseVector value{}, delta{};
-    VS::Actors::DecodeAnimationTrack(data, {.first = 1, .last = 34}, value,
-                                     delta, TrackKind::kLinear);
-    CHECK(value.x == 68);
-    CHECK(value.y == -34);
-    CHECK(delta.word == 34);
-  }
-}
-
-TEST_CASE(
-    "Skeletal playback resolves file offsets without using shared scratch",
-    "[actors][sequence]") {
-  REQUIRE(Tests_AdvanceSequenceWithoutScratch() == 1);
-}
-
-TEST_CASE(
-    "Pose blending preserves fixed-point branches and native event pointers",
-    "[actors][sequence]") {
   CHECK(Tests_BlendSequencePose(0) == 1);
   CHECK(Tests_BlendSequencePose(1) == 1);
   CHECK(Tests_BlendSequencePose(2) == 1);
-}
-
-namespace {
-void CheckAnimationHeaderOutput(int consumer, int mode, int available) {
-  REQUIRE(TestBattleAnimationHeaderOutputs(consumer, mode, available) == 1);
-}
-}  // namespace
-
-TEST_CASE("Battle animation queries retain native header outputs",
-          "[actors][sequence][animation-headers]") {
-  for (int consumer : {0, 1, 2, 3}) {
-    for (int mode : {0, 1}) {
-      for (int available : {0, 1}) {
-        CheckAnimationHeaderOutput(consumer, mode, available);
-      }
-    }
-  }
 }
 
 TEST_CASE("Selected limb polygons use only their own pulsed palette",
@@ -284,34 +198,6 @@ TEST_CASE("Original weapon override address has no C entry after promotion",
   const auto symbols = VS::Content::ModuleSymbols();
   CHECK(VS::Content::ResolveModuleAddress(symbols, "BATTLE/BATTLE.PRG",
                                           0x800B516Cu) == nullptr);
-}
-
-TEST_CASE("Animation event unwind preserves unavailable pose obligations",
-          "[actors][animation][sequence-retirement]") {
-  for (int scenario = 0; scenario < 8; ++scenario) {
-    CAPTURE(scenario);
-    CHECK(TestAnimationEventUnwind(scenario) == 1);
-  }
-}
-
-TEST_CASE("Pose unwind accepts the reinitialize sentinel on a bound clip",
-          "[actors][animation][sequence-retirement]") {
-  CHECK(TestAnimationEventUnwind(11) == 1);
-}
-
-TEST_CASE("A new animation replaces the reinitialize sentinel while carrying",
-          "[actors][animation][sequence-retirement]") {
-  CHECK(TestAnimationEventUnwind(13) == 1);
-}
-
-TEST_CASE("Pose unwind still rejects a clip bound to another sequence",
-          "[actors][animation][sequence-retirement]") {
-  CHECK(TestAnimationEventUnwind(14) == 1);
-}
-
-TEST_CASE("Bound clips preserve the full native physical-index byte",
-          "[actors][animation][sequence-retirement]") {
-  CHECK(TestAnimationEventUnwind(10) == 1);
 }
 
 TEST_CASE(

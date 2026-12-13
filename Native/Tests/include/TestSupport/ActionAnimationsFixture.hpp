@@ -101,24 +101,6 @@ struct Actor final : b::ActionReactionActor {
   void SetAnimationSet(std::uint8_t value) override { animation_set = value; }
 };
 
-class Banks final : public a::AnimationBankSource {
- public:
-  explicit Banks(bool present) {
-    bytes_.fill(0);
-    // One clip header at offset 8, with a 256-entry map at offset 1024.
-    bytes_.at(5) = 4;
-    for (std::size_t i = 1024; i < 1280; ++i) {
-      bytes_.at(i) = present ? 0 : 0xFF;
-    }
-  }
-  a::AnimationBankView Bank(const a::AnimationEntry&) override {
-    return {.loaded = true, .bytes = bytes_};
-  }
-
- private:
-  std::array<std::uint8_t, 2048> bytes_{};
-};
-
 struct World final : b::ActionReactionWorld {
   std::array<::VS::test_support::action_animations::Actor, 3> actors;
   int table_owner = 0;
@@ -197,9 +179,9 @@ struct World final : b::ActionReactionWorld {
           .special_entries = record.special_entries,
           .special_pitch = special_pitch,
           .shared_slot = 0};
-      Banks banks(record.map_present);
-      present = a::FindActorAnimationHeader(limits, banks, animation).status ==
-                a::AnimationHeaderStatus::kFound;
+      // The bank's map names a clip for every entry, or none.
+      present = a::SelectAnimationEntry(animation, limits).has_value() &&
+                record.map_present;
     }
     ++queries;
     Record({Kind::kHeader, static_cast<std::uint32_t>(index),

@@ -900,9 +900,6 @@ bool ResetActorRecordFields(ActorAssetHost& host, ActorAssetRecord& actor,
   actor.is_parsed = true;
   actor.action_animation_state = 0;
   actor.travel_animation = kInitialTravelAnimation;
-  actor.common_sequence = AssetAddress::kNone;
-  actor.battle_sequence = AssetAddress::kNone;
-  actor.special_sequence = AssetAddress::kNone;
   actor.common_entry_count = 0;
   actor.common_animation_count = 0;
   actor.battle_animation_count = 0;
@@ -2241,7 +2238,6 @@ int ReleaseBattleSequence(ActorAssetHost& host, int target) {
   }
   ActorAssetRecord actor = host.LoadActor(target);
   host.ReleaseActorSequenceResource(target, ActorSequenceKind::kBattle);
-  actor.battle_sequence = AssetAddress::kNone;
   actor.sequence_model_id = 0;
   actor.common_animation_count = 0;
   host.StoreActor(target, actor);
@@ -2281,7 +2277,6 @@ int ReleaseSpecialSequence(ActorAssetHost& host, int target) {
   }
   ActorAssetRecord actor = host.LoadActor(target);
   host.ReleaseActorSequenceResource(target, ActorSequenceKind::kSpecial);
-  actor.special_sequence = AssetAddress::kNone;
   actor.battle_animation_count = 0;
   host.StoreActor(target, actor);
   return 0;

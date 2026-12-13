@@ -4,16 +4,15 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <span>
 
 namespace VS::Content {
 struct SeqTrack;
 }
 
-// Skeletal SEQ playback: stepping an actor's animation clock, decoding the
-// packed keyframe tracks of a SEQ bank into a pose, and blending two poses.
-// Every SEQ read is bounded by an explicit byte extent and every pose write by
-// the pose's fixed key count (#261).
+// Skeletal SEQ playback: stepping an actor's animation clock, advancing the
+// native keyframe tracks of a SEQ bank into a pose, and blending two poses.
+// Every track read is bounded by its command list and every pose write by the
+// pose's fixed key count (#261, #205).
 namespace VS::Actors {
 // Pose keys per array; the last key is the root.
 inline constexpr std::size_t kPoseKeyCount = 42;
@@ -64,12 +63,6 @@ enum class TrackDecode : std::uint8_t {
   kOverrun,
 };
 
-// Advances `value` through `frames` by the deltas decoded from `track`, the
-// bytes from the track's start to the end of its SEQ bank.
-TrackDecode DecodeAnimationTrack(std::span<const std::uint8_t> track,
-                                 TrackFrames frames, PoseVector& value,
-                                 PoseVector& delta, TrackKind kind);
-
 struct NativeTrackCursor {
   std::size_t command = 0;
   std::uint64_t next_frame = 0;
@@ -82,13 +75,6 @@ TrackDecode AdvanceNativeAnimationTrack(const Content::SeqTrack& track,
                                         PoseVector& delta,
                                         NativeTrackCursor& cursor,
                                         TrackKind kind);
-
-// One clip of a SEQ bank: its header words (from the header to the bank end)
-// and its packed motion data (from the bank's motion offset to the bank end).
-struct AnimationClip {
-  std::span<const std::uint8_t> header;
-  std::span<const std::uint8_t> motion;
-};
 
 // The root translation decoded for a frame range, already scaled to world
 // units.
@@ -103,15 +89,10 @@ struct RootStep {
 struct PoseTrackResult {
   bool moved = false;
   RootStep step{};
-  // A header word or track crossed its extent. That track was left
-  // unchanged; the other tracks were still decoded.
+  // A track ran out of commands before its terminator. That track was left
+  // unchanged; the other tracks were still advanced.
   bool overrun = false;
 };
-
-// Decodes the root, bone rotation and, when the clip has them, bone scale
-// tracks of `clip` for `bones` bones (clamped to kMaxPoseBones).
-PoseTrackResult ApplyPoseTracks(const AnimationClip& clip, int bones,
-                                TrackFrames frames, SkeletalPose& pose);
 
 // The animated bones a pose of `bones` bones can hold.
 std::size_t PoseBoneCount(int bones);

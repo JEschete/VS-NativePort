@@ -182,7 +182,6 @@ struct AssetStateRestore {
   ValueRestore<std::uint8_t> pushed_gimmick{VS::Actors::pushedGimmickIndex};
   ValueRestore<decltype(VS::Content::objectDataLoadStep)> equipment_step{
       VS::Content::objectDataLoadStep};
-  ValueRestore<void*> sequence_work{VS::Actors::sequenceWorkBuffer};
 };
 
 struct AudioRestore {
@@ -221,7 +220,6 @@ struct PreviewOwner {
       memory::FreeLiveFromLowEnd(source);
     }
     VS::Render::ForgetLiveModelExtent(model);
-    VS::Actors::ForgetSequenceBanks(arena.data(), arena.size());
   }
 };
 

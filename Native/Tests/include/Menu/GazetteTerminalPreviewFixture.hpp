@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -37,7 +38,7 @@
 
 namespace gazette_terminal_live_tests {
 inline content::AssetAddress Address(const void* pointer) {
-  return static_cast<content::AssetAddress>(
+  return std::bit_cast<content::AssetAddress>(
       reinterpret_cast<std::uintptr_t>(pointer));
 }
 
@@ -57,7 +58,6 @@ inline auto PreviewOwners() {
                     BytesOf(VS::Actors::actorRecords),
                     BytesOf(VS::Actors::weaponModels),
                     BytesOf(VS::Field::gimmickInstances),
-                    BytesOf(VS::Actors::sequenceWorkBuffer),
                     BytesOf(VS::Actors::forcedModelOverrides),
                     BytesOf(VS::Render::legacyActorTextureSlots),
                     BytesOf(VS::Render::legacyWeaponTextureSlots),
@@ -105,7 +105,6 @@ class PreviewFixture : public TerminalFixture {
     ImportTable(VS::Actors::textureSlotRowOffsets);
     ImportTable(VS::Actors::sheathedWeaponAnimationBases);
     ImportTable(VS::Actors::drawnWeaponAnimationBases);
-    ImportTable(VS::Actors::animationEventLengths);
     ImportTable(VS::Actors::animationEventPoints);
     VS::Actors::InitializeLiveActorModelResources();
     score::LiveEnemyPreviewState() = {};
@@ -124,10 +123,9 @@ class PreviewFixture : public TerminalFixture {
       fw::ReleaseLiveActorPreview();
     }
     static_cast<void>(content::ReleaseLiveActorModel(0));
-    for (void* allocation : {source_record_, VS::Actors::sequenceWorkBuffer}) {
-      if (allocation != nullptr && memory::LivePayloadCapacity(allocation)) {
-        memory::FreeLiveFromLowEnd(allocation);
-      }
+    if (source_record_ != nullptr &&
+        memory::LivePayloadCapacity(source_record_)) {
+      memory::FreeLiveFromLowEnd(source_record_);
     }
     score::LiveEnemyPreviewState() = {};
     saved_.Restore();

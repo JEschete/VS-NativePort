@@ -4,7 +4,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
-#include <span>
 
 #include "Actors/ActorMotion.hpp"
 #include "Actors/MotionRequests.hpp"
@@ -12,25 +11,16 @@
 #include "Core/Math/Matrix.hpp"
 #include "Core/Math/ScalarMath.hpp"
 
-// Finding, starting and blending an actor's SEQ animation pose (BATTLE.PRG
-// 40564.c, 44F14.c and 49268.c): the bank and map entry an animation id
-// names, the clip header a map entry selects, the keys a clip header starts a
-// pose with, the halfway and branch-aligned blends between two poses, the
-// per-frame blend clock, the motion tweens and head look that follow it, and
-// the transform of a bone locked to a saved matrix. Every SEQ read is bounded
-// by the bank's registered extent and every pose write by the pose's fixed
-// key count (kPoseKeyCount); bank offsets replace the on-disc pointers the
-// original added to the bank address.
+// Selecting and blending an actor's SEQ animation pose (BATTLE.PRG 40564.c,
+// 44F14.c and 49268.c): the bank and map entry an animation id names, the
+// halfway and branch-aligned blends between two poses, the per-frame blend
+// clock, the motion tweens and head look that follow it, and the transform of
+// a bone locked to a saved matrix. Clips start and play from the native
+// banks (NativeSequencePlayback.hpp); every pose write is bounded by the
+// pose's fixed key count (kPoseKeyCount).
 namespace VS::Actors {
 // A map entry that names no clip.
 inline constexpr int kNoClip = 0xFF;
-// The motion data and map offsets that precede a bank's clip headers.
-inline constexpr std::size_t kSequenceBankHeaderBytes = 8;
-
-// The bytes of one clip header for `bones` bones: the length, base clip and
-// flags, event, root and scale words, then a rotation track offset and a
-// scale track offset per bone.
-[[nodiscard]] std::size_t ClipHeaderBytes(int bones);
 
 // The SEQ bank an animation id selects.
 enum class AnimationBank : std::uint8_t {
@@ -78,150 +68,8 @@ inline constexpr int kSpecialSharedSlot = 3;
 [[nodiscard]] std::optional<AnimationEntry> SelectAnimationEntry(
     int animation_id, const AnimationBankLimits& limits);
 
-enum class ClipLookupStatus : std::uint8_t {
-  kFound,
-  // The map entry names no clip.
-  kNoClip,
-  // The bank is too short for its map offset or the map entry.
-  kMapOutsideBank,
-  // The clip's header runs past the bank.
-  kHeaderOutsideBank,
-};
-
-struct ClipLookup {
-  ClipLookupStatus status = ClipLookupStatus::kMapOutsideBank;
-  // The map entry; kNoClip when the map named none. Valid unless the map
-  // lies outside the bank.
-  int clip = kNoClip;
-  // The clip header's offset in the bank, when found.
-  std::size_t header_offset = 0;
-};
-
-// Reads map entry `index` of `bank` and locates the clip header it names for
-// `bones` bones.
-[[nodiscard]] ClipLookup LookupAnimationClip(std::span<const std::uint8_t> bank,
-                                             int index, int bones);
-
-// A bank as its owner holds it: whether one is loaded, and its registered
-// bytes (empty when loaded without a recorded extent).
-struct AnimationBankView {
-  bool loaded = false;
-  std::span<const std::uint8_t> bytes;
-};
-
-class AnimationBankSource {
- public:
-  AnimationBankSource() = default;
-  AnimationBankSource(const AnimationBankSource&) = delete;
-  AnimationBankSource& operator=(const AnimationBankSource&) = delete;
-  AnimationBankSource(AnimationBankSource&&) = delete;
-  AnimationBankSource& operator=(AnimationBankSource&&) = delete;
-  virtual ~AnimationBankSource() = default;
-
-  [[nodiscard]] virtual AnimationBankView Bank(const AnimationEntry& entry) = 0;
-};
-
-enum class AnimationHeaderStatus : std::uint8_t {
-  kFound,
-  kNoClip,
-  kNoEntry,
-  kNoBank,
-  kUnregisteredBank,
-  kMapOutsideBank,
-  kHeaderOutsideBank,
-};
-
-struct AnimationHeader {
-  AnimationHeaderStatus status = AnimationHeaderStatus::kNoEntry;
-  AnimationEntry entry{};
-  std::span<const std::uint8_t> bank;
-  // The map entry read, when the map lay inside the bank.
-  int clip = kNoClip;
-  std::size_t header_offset = 0;
-};
-
-// decomp: BATTLE.PRG func_800AD494. Resolves an animation id to its bank and
-// clip header.
-[[nodiscard]] AnimationHeader FindActorAnimationHeader(
-    const AnimationBankLimits& limits, AnimationBankSource& banks,
-    int animation_id);
-
-// An event script position: the frame of its next event and the offset of
-// that event's opcode.
-struct EventCursor {
-  std::uint16_t frame = 0;
-  std::size_t offset = 0;
-};
-
-// The cursor at `offset`: one frame byte, or 0xFF and a byte the frame
-// exceeds 0xFF by. Nothing when the bytes run past `bytes`.
-[[nodiscard]] std::optional<EventCursor> ReadEventCursor(
-    std::span<const std::uint8_t> bytes, std::size_t offset);
-
-// decomp: BATTLE.PRG func_800ACFA0. The key a six-byte big-endian vector at
-// `offset` starts with: each component doubled, and a cursor word of 6 for a
-// clip that is its own base (`base` == kNoClip). Nothing when the vector runs
-// past `bank`.
-[[nodiscard]] std::optional<PoseVector> DecodeInitialPoseVector(
-    std::span<const std::uint8_t> bank, std::size_t offset, int base);
-
-// A found clip: its bank's registered bytes, its header offset and the
-// actor's bone count, which sizes every header of the bank.
-struct AnimationClipRef {
-  std::span<const std::uint8_t> bank;
-  std::size_t header_offset = 0;
-  int bones = 0;
-};
-
-enum class ClipEventsStatus : std::uint8_t {
-  // The clip has an event script; the cursor is its first event.
-  kStarts,
-  // The clip's event word is 0: it has no events.
-  kNone,
-  // The event word or the first cursor lies outside the bank.
-  kOutOfBank,
-};
-
-struct ClipEvents {
-  ClipEventsStatus status = ClipEventsStatus::kOutOfBank;
-  EventCursor cursor{};
-};
-
-// The first event of `clip`'s event script, which its header's event word
-// locates in the motion data.
-[[nodiscard]] ClipEvents FindClipEvents(const AnimationClipRef& clip);
-
-// The pose fields a clip start resets and decodes.
-struct AnimationPoseState {
-  SkeletalPose pose{};
-  std::int16_t frame = 0;
-  std::uint16_t next_event_frame = 0;
-  // The event script's offset in the clip's bank; nothing leaves the script
-  // where it was, as a clip without events does.
-  std::optional<std::size_t> event_offset;
-  std::uint8_t event_wait = 0;
-  bool holding_last_frame = false;
-  std::uint8_t animation_id = 0;
-};
-
-enum class PoseStart : std::uint8_t {
-  kInitialized,
-  // No clip was found; only the clock and root scale were reset.
-  kNoClip,
-  // A header word or keyframe of the clip lies outside its bank; only the
-  // clock and root scale were reset.
-  kOutOfBank,
-};
-
 // The no-motion bone scale a clip without scale tracks starts with.
 inline constexpr std::int16_t kUnitBoneScale = 0x40;
-
-// decomp: BATTLE.PRG func_800AD008. Resets the pose clock and root scale,
-// then starts the pose at `clip`'s first keys and events. The decoded keys
-// are committed only when every read lay inside the bank.
-PoseStart InitializeActorAnimationPose(
-    const std::optional<AnimationClipRef>& clip, std::uint8_t animation_id,
-    AnimationPoseState& state);
 
 // decomp: BATTLE.PRG func_800AE980. Moves the root, the first `bones` bone
 // rotations (along the shorter way round) and their scales halfway towards

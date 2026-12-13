@@ -82,208 +82,6 @@ using VS::Legacy::setVector;
 
 enum { kSpatialDimensions = 3, kFixedPointOne = 4096 };
 
-int TestBattleAnimationHeaderOutputs(int consumer, int mode, int available) {
-  enum { kActorId = 2, kMapOffset = 32, kMapEntries = 256 };
-  std::uint16_t file[256] = {0};
-  VS::Actors::SeqAnimationBank* bank =
-      reinterpret_cast<VS::Actors::SeqAnimationBank*>(file);
-  VS::Actors::ActorRecord actor = {};
-  VS::Actors::ActorRecord* saved_actor = VS::Actors::actorRecords[kActorId];
-  const char saved_index = VS::Actors::lastResolvedSequenceIndex;
-  const std::int8_t saved_pitch = VS::Battle::specialActionPitch;
-  bank->animation_map = kMapOffset;
-  memset(reinterpret_cast<std::uint8_t*>(file) + kMapOffset,
-         available ? 0 : 0xFF, kMapEntries);
-  actor.instance.slot = kActorId;
-  actor.animation_locked = 1;
-  actor.sequence_model_id = 1;
-  actor.common_entry_count = 100;
-  actor.common_animation_count = 128;
-  actor.battle_animation_count = 64;
-  actor.common_sequence = bank;
-  actor.battle_sequence = bank;
-  actor.special_sequence = bank;
-  actor.animation_id = 0xC6;
-  VS::Actors::actorRecords[kActorId] = &actor;
-  VS::Battle::specialActionPitch = 2;
-  VS::Actors::RegisterSequenceBank(bank, sizeof file);
-  if (consumer == 0) {
-    VS::Battle::PlayLiveSpecialActionAnimation(kActorId, nullptr, mode);
-  } else if (consumer == 1) {
-    VS::Battle::PlayLiveBreakArtAnimation(kActorId, nullptr, mode);
-  } else if (consumer == 2) {
-    VS::Battle::PlayLiveSpellCastAnimation(kActorId, nullptr, mode);
-  } else {
-    VS::Battle::SetLiveEnemyCombatPose(kActorId, 3);
-  }
-  int passed = actor.animation_locked == 1 && actor.animation_id == 0xC6;
-  if (consumer < 2) {
-    const int executing = mode == 1 && available;
-    passed &= VS::Battle::specialActionPitch == (executing ? 1 : 2);
-    passed &= actor.head_tracking.pad == (executing ? 0 : 30);
-    passed &= actor.instance.turn_frames == (executing ? 0 : 10);
-    passed &= actor.queued_animation ==
-              (consumer == 1 && mode == 1 && available ? 0xFE : 0);
-  } else if (consumer == 2) {
-    passed &= actor.head_tracking.pad == 30;
-    passed &= actor.instance.turn_frames == (mode == 0 ? 10 : 0);
-  }
-  VS::Actors::actorRecords[kActorId] = saved_actor;
-  VS::Actors::lastResolvedSequenceIndex = saved_index;
-  VS::Battle::specialActionPitch = saved_pitch;
-  VS::Actors::ForgetSequenceBanks(bank, sizeof file);
-  return passed;
-}
-
-// The model's first vertex: vertex_section is a byte offset from the header.
-static SVECTOR* FirstModelVertex(auto* model) {
-  return reinterpret_cast<SVECTOR*>(reinterpret_cast<char*>(model) +
-                                    model->vertex_section);
-}
-
-struct MorphAnimationFixture {
-  VS::Actors::ActorRecord actor;
-  unsigned model[64];
-  unsigned sequence[128];
-};
-
-static void InitializeMorphAnimation(MorphAnimationFixture* fixture,
-                                     int animation) {
-  memset(fixture, 0, sizeof *fixture);
-  VS::Actors::ShpModel* model =
-      reinterpret_cast<VS::Actors::ShpModel*>(fixture->model);
-  VS::Actors::SeqAnimationBank* bank =
-      reinterpret_cast<VS::Actors::SeqAnimationBank*>(fixture->sequence);
-  const std::uint8_t events[] = {0, 36, 2, 0, 0xFF, 0xFF};
-  bank->animation_map = 32;
-  bank->animation_data = 128;
-  memset(reinterpret_cast<std::uint8_t*>(bank) + bank->animation_map, 0xFF, 64);
-  (reinterpret_cast<std::uint8_t*>(
-      bank))[bank->animation_map +
-             (animation >= 220 ? animation - 220 : animation)] = 0;
-  bank->headers[0] = 16;
-  bank->headers[2] = 1;
-  memcpy(reinterpret_cast<std::uint8_t*>(bank) + bank->animation_data + 1,
-         events, sizeof events);
-  model->group_section = 64;
-  model->vertex_section = 128;
-  model->polygon_section = 136;
-  SVECTOR* vertex = FirstModelVertex(model);
-  *vertex = (SVECTOR){11, 22, 33, 44};
-  fixture->actor.instance.model = model;
-  fixture->actor.model_data_size = sizeof fixture->model;
-  fixture->actor.instance.slot = 3;
-  fixture->actor.vertices_displaced = 1;
-  fixture->actor.animation_id = animation;
-  fixture->actor.animation_length = 16;
-  fixture->actor.animation_header = reinterpret_cast<intptr_t>(bank);
-  fixture->actor.common_entry_count = 64;
-  fixture->actor.common_sequence = bank;
-  fixture->actor.pose.event_script =
-      reinterpret_cast<std::uint8_t*>(bank) + bank->animation_data + 2;
-  fixture->actor.blend_pose.event_script = fixture->actor.pose.event_script;
-  fixture->actor.pose.bone_keys[0] = (SVECTOR){101, 202, 303, 0};
-  VS::Actors::RegisterSequenceBank(bank, sizeof fixture->sequence);
-}
-
-static void ForgetMorphAnimation(MorphAnimationFixture* fixture) {
-  VS::Actors::ForgetSequenceBanks(fixture->sequence, sizeof fixture->sequence);
-}
-
-static void ArrangeUnwindScenario(MorphAnimationFixture* fixture, int scenario,
-                                  unsigned* wide_sequence) {
-  VS::Actors::SeqAnimationBank* bank =
-      reinterpret_cast<VS::Actors::SeqAnimationBank*>(fixture->sequence);
-  if (scenario == 10) {
-    memcpy(wide_sequence, fixture->sequence, sizeof fixture->sequence);
-    VS::Actors::SeqAnimationBank* wide =
-        reinterpret_cast<VS::Actors::SeqAnimationBank*>(wide_sequence);
-    (reinterpret_cast<std::uint8_t*>(wide))[wide->animation_map + 2] = 200;
-    wide->headers[static_cast<size_t>(5) * 200] = 16;
-    wide->headers[static_cast<size_t>(5) * 200 + 2] = 1;
-    fixture->actor.animation_header = reinterpret_cast<intptr_t>(wide);
-    fixture->actor.animation_set = 200;
-    fixture->actor.common_sequence = wide;
-    VS::Actors::RegisterSequenceBank(wide, sizeof fixture->sequence * 8);
-  }
-  if (scenario == 2 || scenario == 6 || scenario == 7) {
-    fixture->actor.common_sequence = nullptr;
-  }
-  // Finished steps, falls and reactions leave this "reinitialize on next play"
-  // sentinel; it says nothing about which clip's pose is still bound (#252).
-  if (scenario == 11 || scenario == 13) fixture->actor.animation_set = 0xFF;
-  if (scenario == 14) fixture->actor.animation_set = 5;
-  if (scenario == 3) {
-    (reinterpret_cast<std::uint8_t*>(bank))[bank->animation_map + 1] = 0xFF;
-  }
-  if (scenario == 4 || scenario == 5) bank->headers[2] = 0;
-  if (scenario == 4) fixture->actor.vertices_displaced = 0;
-}
-
-static int UnwindScenarioPassed(const MorphAnimationFixture& fixture,
-                                int scenario, int result,
-                                const std::uint8_t* expected_script,
-                                int unchanged_frame) {
-  if (scenario == 13) {
-    return result != -1 && fixture.actor.animation_set == 0;
-  }
-  const SVECTOR* vertex = FirstModelVertex(fixture.actor.instance.model);
-  const int successful = scenario == 0 || scenario == 10 || scenario == 11;
-  int passed = vertex->vx == (successful ? 10 : 11);
-  if (successful) {
-    passed &= result == 0 && fixture.actor.blend_pose.next_event_frame == 510;
-    if (scenario == 10) {
-      passed &= static_cast<std::uint8_t>(
-                    VS::Actors::lastResolvedSequenceIndex) == 200;
-    }
-  } else {
-    passed &= result == (scenario == 4 || scenario == 7 ? 0 : -1) &&
-              fixture.actor.vertices_displaced == (scenario != 4) &&
-              fixture.actor.blend_pose.next_event_frame == unchanged_frame &&
-              fixture.actor.blend_pose.event_script == expected_script &&
-              fixture.actor.pose.frame == 9;
-  }
-  return passed;
-}
-
-// Scenario 1 is a shared clip with no native pose: shared banks bind only
-// native sets, so there is no packed bank to unwind it from.
-int TestAnimationEventUnwind(int scenario) {
-  enum { kMorphOpcode = 36, kSlot = 3, kUnchangedFrame = 77 };
-  MorphAnimationFixture fixture;
-  unsigned wide_sequence[1024] = {0};
-  InitializeMorphAnimation(&fixture, scenario == 1    ? 222
-                                     : scenario == 10 ? 2
-                                                      : 1);
-  VS::Actors::ActorRecord* saved_actor = VS::Actors::actorRecords[kSlot];
-  const std::uint8_t saved_length =
-      VS::Actors::animationEventLengths[kMorphOpcode];
-  const char saved_resolved = VS::Actors::lastResolvedSequenceIndex;
-  VS::Actors::actorRecords[kSlot] = &fixture.actor;
-  VS::Actors::animationEventLengths[kMorphOpcode] = 3;
-  fixture.actor.blend_pose.next_event_frame = kUnchangedFrame;
-  fixture.actor.pose.frame = 9;
-  std::uint8_t* expected_script = fixture.actor.blend_pose.event_script;
-  ArrangeUnwindScenario(&fixture, scenario, wide_sequence);
-  int result = 0;
-  if (scenario == 6 || scenario == 13) {
-    result = VS::Actors::PlayLiveActorAnimation(kSlot, 1, 0, 0);
-  } else if (scenario == 7) {
-    VS::Actors::InitializeLiveActorAnimationPose(&fixture.actor,
-                                                 &fixture.actor.pose);
-  } else {
-    result = VS::Actors::RestartLiveAnimationEvents(fixture.actor);
-  }
-  const int passed = UnwindScenarioPassed(fixture, scenario, result,
-                                          expected_script, kUnchangedFrame);
-  VS::Actors::actorRecords[kSlot] = saved_actor;
-  VS::Actors::animationEventLengths[kMorphOpcode] = saved_length;
-  VS::Actors::lastResolvedSequenceIndex = saved_resolved;
-  ForgetMorphAnimation(&fixture);
-  VS::Actors::ForgetSequenceBanks(wide_sequence, sizeof wide_sequence);
-  return passed;
-}
-
 int Tests_ActionCameraRecovery(void) {
   ActionState state = {};
   ActionState* saved_action = VS::Battle::actionState;
@@ -1291,72 +1089,29 @@ int Tests_ModelWorkspaceIsolation(void) {
   return passed;
 }
 
-int Tests_AdvanceSequenceWithoutScratch(void) {
-  std::uint32_t file[64] = {0};
-  VS::Actors::SeqAnimationBank* bank =
-      reinterpret_cast<VS::Actors::SeqAnimationBank*>(file);
-  VS::Actors::ActorRecord actor = {};
-  unsigned char scratch[sizeof(VS::Render::FrameScratch)];
-  unsigned char* frame_context =
-      reinterpret_cast<unsigned char*>(&VS::Render::FrameScratchpad());
-  const unsigned char tracks[] = {0xE0, 1, 2, 3, 0xE0, 1, 1, 1};
-  char saved_resolved = VS::Actors::lastResolvedSequenceIndex;
-  int passed;
-
-  bank->animation_data = 64;
-  bank->animation_map = 48;
-  bank->headers[3] = 4;
-  bank->headers[5] = 8;
-  memcpy(reinterpret_cast<std::uint8_t*>(file) + 68, tracks, sizeof tracks);
-  VS::Actors::RegisterSequenceBank(bank, sizeof file);
-  actor.owned_sequence = bank;
-  actor.instance.bone_count = 1;
-  actor.frames_per_step = 1;
-  actor.animation_length = 10;
-  actor.pose.frame = 1;
-  actor.pose.bone_keys[0].vx = 8191;
-  memcpy(scratch, frame_context, sizeof scratch);
-
-  VS::Actors::AdvanceLiveSkeletalAnimation(actor, 0);
-  VS::Actors::ForgetSequenceBanks(bank, sizeof file);
-  passed = actor.pose.frame == 2 && actor.pose.bone_keys[41].vx == 1 &&
-           actor.pose.bone_keys[41].vy == 2 &&
-           actor.pose.bone_keys[41].vz == 3 &&
-           actor.pose.bone_keys[0].vx == 0 && actor.pose.bone_keys[0].vy == 1 &&
-           actor.pose.bone_keys[0].vz == 1 &&
-           actor.pose.rotation_deltas[0].vx == 1 &&
-           actor.pose.rotation_deltas[41].vy == 2 &&
-           memcmp(scratch, frame_context, sizeof scratch) == 0;
-  memcpy(frame_context, scratch, sizeof scratch);
-  VS::Actors::lastResolvedSequenceIndex = saved_resolved;
-  return passed;
-}
-
 int Tests_BlendSequencePose(int mode) {
   VS::Actors::AnimationPose dst = {};
   VS::Actors::AnimationPose src = {};
-  unsigned char events[2] = {0};
   dst.bone_keys[0].vx = 8190;
   src.bone_keys[0].vx = 2;
   dst.bone_keys[41].vy = 10;
   src.bone_keys[41].vy = -3;
   dst.scale_keys[0].vx = 64;
   src.scale_keys[0].vx = 128;
-  src.event_script = events;
   src.frame = 19;
   src.reached_end = -1;
   if (mode == 0) {
     VS::Actors::BlendLiveActorPose(dst, src, 1, 1, 4);
     return dst.bone_keys[0].vx == 8191 && dst.bone_keys[41].vy == 6 &&
-           dst.scale_keys[0].vx == 80 && dst.event_script == nullptr;
+           dst.scale_keys[0].vx == 80 && dst.frame == 0;
   }
   if (mode == 1) {
     VS::Actors::BlendLiveActorPose(dst, src, 1, 2, 4);
     return dst.bone_keys[0].vx == 8192 && dst.bone_keys[41].vy == 3 &&
-           dst.scale_keys[0].vx == 96 && dst.event_script == nullptr;
+           dst.scale_keys[0].vx == 96 && dst.frame == 0;
   }
   VS::Actors::BlendLiveActorPose(dst, src, 1, 4, 4);
   // BlendLiveActorPose copies a full-weight pose bytewise, padding included.
   // NOLINTNEXTLINE(bugprone-suspicious-memory-comparison)
-  return memcmp(&dst, &src, sizeof src) == 0 && dst.event_script == events;
+  return memcmp(&dst, &src, sizeof src) == 0 && dst.frame == 19;
 }

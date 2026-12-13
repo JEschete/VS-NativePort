@@ -33,8 +33,6 @@ inline constexpr std::int16_t kModellessActorId = 0x7F;
 inline constexpr std::size_t kWeaponGeometryBytes = 0x800;
 // The bones a weapon record holds (vs_battle_wepModels_t bones[4]).
 inline constexpr std::size_t kWeaponModelBones = 4;
-// The live sequence work buffer allocated for material animations.
-inline constexpr std::size_t kSequenceWorkBufferBytes = 0x4800;
 // The SHP texture layout block copied into the actor record (0xE8 bytes).
 inline constexpr std::size_t kActorTextureLayoutBytes = 0xE8;
 
@@ -357,11 +355,7 @@ struct ActorAssetRecord {
   std::int16_t animation_length = 0;
   std::uint16_t turn_rate = 0;
   std::uint16_t move_rate = 0;
-  AssetAddress owned_sequence = AssetAddress::kNone;
-  AssetAddress common_sequence = AssetAddress::kNone;
-  AssetAddress battle_sequence = AssetAddress::kNone;
-  // The special-action sequence; shared banks bind only native sets.
-  AssetAddress special_sequence = AssetAddress::kNone;
+  // SEQ banks bind only native sets (#205, #206).
   std::array<std::shared_ptr<const SeqBank>, kActorSequenceRefs>
       native_shared_sequences{};
   std::array<std::shared_ptr<const AnimationSetTextureSource>,
@@ -399,7 +393,6 @@ struct ActorAssetSummary {
   bool present = false;
   std::uint16_t model_id = 0;
   std::uint8_t sequence_model_id = 0;
-  AssetAddress common_sequence = AssetAddress::kNone;
 };
 
 // One shared sequence bank: the native animation set and the effect texture

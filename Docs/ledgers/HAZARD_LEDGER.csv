@@ -81,7 +81,7 @@ a68801f38d4a,CAPACITY,medium,pattern,,EnemyDrops,Native/Game/include/Items/Loot.
 ea6cd897af4c,CAPACITY,medium,pattern,,LootInventoryText,Native/Game/include/Menu/Inventory/InventoryTerminal.hpp,26,LootInventoryText.bytes[kLootInventoryTextBytes],60,34,open,
 12d96aa54bff,CAPACITY,medium,pattern,,InventoryNavigationState,Native/Game/include/Menu/Inventory/InventoryTerminal.hpp,137,InventoryNavigationState.actions[kInventoryActionSlots],60,34,open,
 36891f9ba8fc,CAPACITY,medium,pattern,,InventoryTerminalContextState,Native/Game/include/Menu/Inventory/InventoryTerminal.hpp,149,InventoryTerminalContextState.active[kInventoryTerminalControllerCount],60,34,open,
-4d160a2f65a6,CAPACITY,medium,pattern,,actorRecords,Native/Game/src/Actors/ActorRecord.hpp,223,actorRecords[kActorTableSlots],55,14,open,
+4d160a2f65a6,CAPACITY,medium,pattern,,actorRecords,Native/Game/src/Actors/ActorRecord.hpp,222,actorRecords[kActorTableSlots],55,14,open,
 1f67a5a4c900,CAPACITY,medium,pattern,,weaponModels,Native/Game/src/Actors/SkeletonLiveState.hpp,25,weaponModels[kWeaponModelCount],55,14,open,
 a8d3fd050cf6,CAPACITY,medium,pattern,,actors,Native/Game/src/Battle/Damage.hpp,35,actors[kBattleActorSlotCount],56,24,open,
 99a9739f33e9,CAPACITY,medium,pattern,,previewWeaponModelAliases,Native/Game/src/Battle/StatusEffects.hpp,38,previewWeaponModelAliases[1],56,24,open,
@@ -101,7 +101,7 @@ ef88ea80574d,DIV-ZERO,medium,pattern,,AudioStreamHeaderOf,Native/Content/src/Aud
 80d59d31d807,DIV-ZERO,medium,pattern,,InputFingerprint,Native/Content/src/CatalogDatabase.cpp,599,table,47,6,false-positive,inputs.root and table are std::filesystem::path values; operator/ concatenates paths
 92372f9ff159,DIV-ZERO,medium,pattern,,InputFingerprint,Native/Content/src/CatalogDatabase.cpp,603,schema,47,6,false-positive,inputs.root and schema are std::filesystem::path values; operator/ concatenates paths
 ba8c710664d3,DIV-ZERO,medium,pattern,,InputFingerprint,Native/Content/src/CatalogDatabase.cpp,615,relative,47,6,false-positive,layer and relative are std::filesystem::path values; operator/ concatenates paths
-90ecabd60bf4,DIV-ZERO,medium,pattern,,LoadArchetypeDocument,Native/Content/src/ConvertedModels.cpp,489,Platform,47,6,false-positive,store.Root() and Platform::Utf8Path(file) are std::filesystem::path values; operator/ concatenates paths
+90ecabd60bf4,DIV-ZERO,medium,pattern,,LoadArchetypeDocument,Native/Content/src/ConvertedModels.cpp,481,Platform,47,6,false-positive,store.Root() and Platform::Utf8Path(file) are std::filesystem::path values; operator/ concatenates paths
 91dcdfd863d7,DIV-ZERO,medium,pattern,,ReadRoomJson,Native/Content/src/ConvertedRooms.cpp,238,Platform,47,6,false-positive,"store.Root() / Platform::Utf8Path(location->directory) is std::filesystem::path concatenation, not arithmetic division"
 778a03cd52a1,DIV-ZERO,medium,pattern,,CheckedZoneTexture,Native/Content/src/ConvertedZones.cpp,241,Platform,47,6,false-positive,"store.Root() / Platform::Utf8Path(location->directory) is std::filesystem::path concatenation, not arithmetic division"
 3c37761904cc,DIV-ZERO,medium,pattern,,RequireCatalog,Native/Content/src/DataStore.cpp,98,Platform,47,6,false-positive,"root / Platform::Utf8Path(kCatalogDirectory) is std::filesystem::path concatenation, not arithmetic division"
@@ -117,8 +117,8 @@ db9dd7cd1329,DIV-ZERO,medium,pattern,,ValidateImage,Native/Content/src/NativeIma
 43165d411bbb,DIV-ZERO,medium,pattern,,PackedWords,Native/Content/src/NativeImage.cpp,122,per_halfword,47,6,guarded,"divisor is PixelsPerHalfword(depth), 4, 2 or 1 for every depth value because BitsPerPixel counts an unknown depth as 16; NativeImageTests ""An image of an unknown depth is rejected, not divided by"" checks the unknown case"
 76ab692b974a,DIV-ZERO,medium,pattern,,TimFromImage,Native/Content/src/NativeImage.cpp,158,PixelsPerHalfword(image.depth),47,6,guarded,"divisor is PixelsPerHalfword(depth), 4, 2 or 1 for every depth value because BitsPerPixel counts an unknown depth as 16, and ValidateImage rejects an unknown depth before the division; NativeImageTests round-trips every depth through TimFromImage"
 7502769398ff,DIV-ZERO,medium,pattern,,ReadLayout,Native/Content/src/SeqFile.cpp,676,header_bytes,47,6,false-positive,"divisor is ClipHeaderBytes(bones_), kClipFixedBytes (10) plus 4 bytes per bone, so it is at least 10 for every bone count"
-308612fd6071,DIV-ZERO,medium,pattern,,PlaceAccessor,Native/Content/src/ShpModelFiles.cpp,1196,component,47,6,guarded,"divisor is ComponentBytes(layout.component_type), which returns 1, 2 or 4 for every input (the default case is 4 bytes); ShpFileTests round-trips every accessor"
-7fcea28132d7,DIV-ZERO,medium,pattern,,ShpTextureOf,Native/Content/src/ShpModelFiles.cpp,2347,per_unit,47,6,guarded,"divisor per_unit is k8BitPixelsPerUnit or k4BitPixelsPerUnit, both nonzero constants chosen by the image depth"
+308612fd6071,DIV-ZERO,medium,pattern,,PlaceAccessor,Native/Content/src/ShpModelFiles.cpp,1498,component,47,6,guarded,"divisor is ComponentBytes(layout.component_type), which returns 1, 2 or 4 for every input (the default case is 4 bytes); ShpFileTests round-trips every accessor"
+7fcea28132d7,DIV-ZERO,medium,pattern,,ShpTextureOf,Native/Content/src/ShpModelFiles.cpp,2657,per_unit,47,6,guarded,"divisor per_unit is k8BitPixelsPerUnit or k4BitPixelsPerUnit, both nonzero constants chosen by the image depth"
 f0bf7958c037,DIV-ZERO,medium,pattern,,PixelHalfwords,Native/Content/src/TitleImages.cpp,157,PixelsPerHalfword(identity.depth),47,6,guarded,"divisor is PixelsPerHalfword(depth), 4, 2 or 1 for every depth value because BitsPerPixel counts an unknown depth as 16; every TitleImageIdentity names a 4-bit or 8-bit depth (#62)"
 bca3b9ef41b4,DIV-ZERO,medium,pattern,F03395,SlideStreamVolume,Native/Engine/src/Audio/Cutscene/StreamControl.cpp,159,static_cast,253,30A,guarded,"divisor is std::max(1, ticks); StreamControlTests.cpp ""Stream fades take at least one tick and clamp loud sources"" covers the zero-tick fade"
 c5292d7cba16,DIV-ZERO,medium,pattern,,AdvanceLogicalTick,Native/Engine/src/Audio/Driver/TickTimer.cpp,82,Core,253,30A,open,
@@ -144,15 +144,15 @@ cc3c38c87b36,DIV-ZERO,medium,pattern,F00768,InterpolateRoomLightTriangle,Native/
 32424de85ec7,DIV-ZERO,medium,pattern,,Scaled,Native/Engine/src/Render/TextureRegionDraw.cpp,27,divisor,54,25,open,
 5885e403062f,DIV-ZERO,medium,pattern,,Scaled,Native/Engine/src/Render/TextureRegionDraw.cpp,27,divisor,54,25,open,
 f6eae4424af7,DIV-ZERO,medium,pattern,,Scaled,Native/Engine/src/Render/TextureRegionDraw.cpp,27,divisor,54,25,open,
-451f6dfd2db2,DIV-ZERO,medium,pattern,,FlatTableEntry,Native/Game/src/Actors/ActorAssetsLive.cpp,631,Columns,55,14,open,
-f2407616171a,DIV-ZERO,medium,pattern,,FlatTableEntry,Native/Game/src/Actors/ActorAssetsLive.cpp,631,Columns,55,14,open,
+451f6dfd2db2,DIV-ZERO,medium,pattern,,FlatTableEntry,Native/Game/src/Actors/ActorAssetsLive.cpp,623,Columns,55,14,open,
+f2407616171a,DIV-ZERO,medium,pattern,,FlatTableEntry,Native/Game/src/Actors/ActorAssetsLive.cpp,623,Columns,55,14,open,
 6101855d0173,DIV-ZERO,medium,pattern,F00889,BeginActorJumpToTile,Native/Game/src/Actors/ActorMovement.cpp,1288,speed,55,14,open,
 b8490b29c432,DIV-ZERO,low,pattern,,RequestQuadrant,Native/Game/src/Actors/AnimationControl.cpp,162,(2 * kQuadrantCount),55,14,open,
 a4eef206d27a,DIV-ZERO,low,pattern,,RequestQuadrant,Native/Game/src/Actors/AnimationControl.cpp,164,(kAngleOne / kQuadrantCount),55,14,open,
 6b3132db69c4,DIV-ZERO,low,pattern,,ReleaseReactionTile,Native/Game/src/Actors/AnimationControl.cpp,214,(2 * kQuadrantCount),55,14,open,
 ec770d28d21b,DIV-ZERO,low,pattern,,ReleaseReactionTile,Native/Game/src/Actors/AnimationControl.cpp,214,(kAngleOne / kQuadrantCount),55,14,open,
-78f5a04a6529,DIV-ZERO,medium,pattern,,StepTween,Native/Game/src/Actors/AnimationPose.cpp,327,frames,55,14,open,
-ec37d0b7c31b,DIV-ZERO,medium,pattern,,StepTurn,Native/Game/src/Actors/AnimationPose.cpp,333,frames,55,14,open,
+78f5a04a6529,DIV-ZERO,medium,pattern,,StepTween,Native/Game/src/Actors/AnimationPose.cpp,106,frames,55,14,open,
+ec37d0b7c31b,DIV-ZERO,medium,pattern,,StepTurn,Native/Game/src/Actors/AnimationPose.cpp,112,frames,55,14,open,
 5dbf931d24b4,DIV-ZERO,medium,pattern,F00975,TextureFramePixels,Native/Game/src/Actors/TextureAnimation.cpp,156,sheet.columns,55,14,open,
 9de66d2569e9,DIV-ZERO,medium,pattern,F00975,TextureFramePixels,Native/Game/src/Actors/TextureAnimation.cpp,157,sheet.columns,55,14,open,
 3b6c2be0541d,DIV-ZERO,medium,pattern,F00977,TextureOverlayPixels,Native/Game/src/Actors/TextureAnimation.cpp,170,divisor,55,14,open,

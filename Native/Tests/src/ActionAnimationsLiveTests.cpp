@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <iterator>
 #include <memory>
+#include <optional>
 #include <span>
 #include <type_traits>
 
@@ -12,14 +13,17 @@
 
 #include "Actors/ActorRecord.hpp"
 #include "Actors/Animation.hpp"
-#include "Actors/SequencePlaybackLive.hpp"
+#include "Actors/NativeAnimationLive.hpp"
 #include "Actors/ShpModel.hpp"
 #include "Actors/SkeletonLiveState.hpp"
 #include "Battle/Action.hpp"
 #include "Battle/ActionAnimation.hpp"
 #include "Battle/ActionAnimationsLive.hpp"
 #include "Battle/ActionFlow.hpp"
+#include "Content/ActorAssetResources.hpp"
+#include "Content/ActorAssetsLive.hpp"
 #include "Content/ModuleData.hpp"
+#include "Content/SeqFile.hpp"
 #include "Render/ModelGeometryLive.hpp"
 
 using VS::Core::Math::MATRIX;
@@ -32,16 +36,34 @@ namespace b = VS::Battle;
 namespace a = VS::Actors;
 constexpr int kSlot = 16;
 constexpr int kAbility = 17;
+constexpr std::size_t kMapEntries = 256;
 
 struct Model {
   VS::Actors::ShpModel header{};
   VS::Actors::ShpBone bone{};
 };
 
+// One clip of 24 frames whose root and bone 0 start at (32, 64, 96), mapped
+// from every entry of every bank kind.
+std::shared_ptr<VS::Content::SeqBank> FixtureBank() {
+  auto bank = std::make_shared<VS::Content::SeqBank>();
+  bank->motion = {VS::Content::SeqTrack{.start = VS::Content::SeqStart::kVector,
+                                        .initial = {32, 64, 96},
+                                        .commands = {}}};
+  bank->clips = {{.length = 24,
+                  .base = std::nullopt,
+                  .events = std::nullopt,
+                  .root = VS::Content::SeqOwn{0},
+                  .travel = std::nullopt,
+                  .rotations = {VS::Content::SeqOwn{0}},
+                  .scales = std::nullopt}};
+  bank->map.assign(kMapEntries, std::optional<std::uint8_t>{0});
+  return bank;
+}
+
 struct LiveFixture {
   decltype(VS::Actors::actorRecords) saved_records = VS::Actors::actorRecords;
   MATRIX saved_bone_camera = VS::Actors::boneMatrixScratch;
-  void* saved_work_bank = VS::Actors::sequenceWorkBuffer;
   int saved_side = VS::Battle::chainAbilityAnimationSide;
   char saved_pitch = VS::Battle::specialActionPitch;
   char saved_clip = VS::Actors::lastResolvedSequenceIndex;
@@ -49,10 +71,12 @@ struct LiveFixture {
   ActionState action{};
   std::uint8_t saved_group = VS::Battle::chainAbilityAnimationGroups[kAbility];
   Model model{};
-  std::array<std::uint32_t, 1024> sequence{};
+  std::shared_ptr<VS::Content::SeqBank> bank = FixtureBank();
   VS::Actors::ActorRecord actor{};
 
-  LiveFixture() {
+  // Without `special_bank` the actor has no special (FE/FF) bank.
+  explicit LiveFixture(bool special_bank = true) {
+    VS::Content::ClearLiveActorAssetQueue();
     std::ranges::fill(VS::Actors::actorRecords, nullptr);
     VS::Actors::actorRecords[kSlot] = &actor;
     actor.instance.slot = kSlot;
@@ -72,20 +96,7 @@ struct LiveFixture {
     actor.collision_radius = 127;
     actor.model_id = 40;
     actor.head_tracking.pad = 71;
-    actor.common_sequence = Bank();
-    actor.battle_sequence = Bank();
-    actor.owned_sequence = Bank();
-    actor.special_sequence = Bank();
-    auto* bank = Bank();
-    bank->animation_map = 1024;
-    bank->animation_data = 1536;
-    bank->headers[0] = 24;
-    bank->headers[1] = 0xFF;
-    auto* motion = reinterpret_cast<std::uint8_t*>(bank) + bank->animation_data;
-    const std::array<std::uint8_t, 6> rotation{0, 16, 0, 32, 0, 48};
-    std::ranges::copy(rotation, motion);
-    a::RegisterSequenceBank(bank, sizeof(sequence));
-    VS::Actors::sequenceWorkBuffer = bank;
+    BindBanks(kSlot, special_bank);
     VS::Actors::boneMatrixScratch = {};
     for (int axis = 0; axis < 3; ++axis) {
       VS::Actors::boneMatrixScratch.m[axis][axis] = 4096;
@@ -99,23 +110,45 @@ struct LiveFixture {
   LiveFixture(const LiveFixture&) = delete;
   LiveFixture& operator=(const LiveFixture&) = delete;
   ~LiveFixture() {
-    a::ForgetSequenceBanks(sequence.data(), sizeof(sequence));
+    VS::Content::ClearLiveActorAssetQueue();
+    VS::Content::ResetLiveActorAssetResources();
     VS::Render::ForgetLiveModelExtent(&model);
     std::ranges::copy(saved_records, std::begin(VS::Actors::actorRecords));
     VS::Actors::boneMatrixScratch = saved_bone_camera;
-    VS::Actors::sequenceWorkBuffer = saved_work_bank;
     VS::Actors::lastResolvedSequenceIndex = saved_clip;
     VS::Battle::chainAbilityAnimationGroups[kAbility] = saved_group;
     VS::Battle::chainAbilityAnimationSide = saved_side;
     VS::Battle::specialActionPitch = saved_pitch;
     VS::Battle::actionState = saved_action;
   }
-  VS::Actors::SeqAnimationBank* Bank() {
-    return reinterpret_cast<VS::Actors::SeqAnimationBank*>(sequence.data());
+  // Binds the fixture bank as every bank of the record at `slot`.
+  void BindBanks(int slot, bool special_bank = true) {
+    for (const auto kind : {VS::Content::ActorSequenceKind::kEmbedded,
+                            VS::Content::ActorSequenceKind::kCommon,
+                            VS::Content::ActorSequenceKind::kBattle}) {
+      REQUIRE(VS::Actors::BindLiveNativeSequence(slot, kind, bank));
+    }
+    if (special_bank) {
+      REQUIRE(VS::Actors::BindLiveNativeSequence(
+          slot, VS::Content::ActorSequenceKind::kSpecial, bank));
+    }
+  }
+  // Publishes the fixture bank as the material (work) bank.
+  void BindWorkBank() {
+    REQUIRE(
+        VS::Content::QueueLiveActorAsset(
+            {.kind = static_cast<std::uint8_t>(
+                 VS::Content::ActorAssetKind::kSequenceLoad),
+             .native_sequence = std::make_shared<const VS::Content::SeqFile>(
+                 VS::Content::SeqFile{.bones = 1, .bank = *bank}),
+             .sub_kind = 3}) == 0);
+    VS::Content::UpdateLiveActorAssetQueue();
+    VS::Content::UpdateLiveActorAssetQueue();
+    REQUIRE(VS::Actors::LiveNativeMaterialSequence());
   }
   void Missing(int index) {
-    auto* bytes = reinterpret_cast<std::uint8_t*>(sequence.data());
-    bytes[Bank()->animation_map + index] = 0xFF;
+    bank->map.at(static_cast<std::size_t>(index)) =
+        std::optional<std::uint8_t>{};
   }
 };
 
@@ -185,6 +218,7 @@ TEST_CASE("F00818 actual slot zero cleanup preserves the unrelated live flags",
   auto& actor = fixture->actor;
   VS::Actors::actorRecords[0] = &actor;
   actor.instance.slot = 0;
+  fixture->BindBanks(0);
   actor.instance.weapon_drawn = 1;
   actor.instance.motion_locked = 1;
   actor.instance.is_jumping = 1;
@@ -248,6 +282,7 @@ TEST_CASE(
     "head",
     "[action-animations][F00831][actors-animation]") {
   auto fixture = std::make_unique<LiveFixture>();
+  fixture->BindWorkBank();
   VS::Battle::chainAbilityAnimationSide = -2;
   SVECTOR point{1024, 0, 0, 77};
   b::PlayLiveChainAbilityAnimation(kSlot, &point, kAbility, 0x10001);
@@ -293,7 +328,7 @@ TEST_CASE(
     "F00833 real absent FF falls back without the model40 special melee "
     "override",
     "[action-animations][F00833][actors-animation]") {
-  auto fixture = std::make_unique<LiveFixture>();
+  auto fixture = std::make_unique<LiveFixture>(false);
   fixture->actor.battle_animation_count = 0;
   fixture->actor.collision_radius = 129;
   SVECTOR point{1024, 5000, 0, 77};
@@ -351,7 +386,6 @@ TEST_CASE(
   auto& actor = fixture->actor;
   std::ranges::fill(std::as_writable_bytes(std::span(&actor.pose, 1)),
                     std::byte{0x5A});
-  actor.pose.event_script = nullptr;
   actor.pose.next_event_frame = 0;
   actor.pose.event_wait = 0;
   actor.pose.frame = 0;

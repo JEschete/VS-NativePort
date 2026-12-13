@@ -5,7 +5,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
-#include <span>
 
 #include "Actors/ActorMotion.hpp"
 #include "Actors/ModelRendering.hpp"
@@ -18,22 +17,7 @@ namespace {
 using Core::Math::Vec3;
 using Core::Math::WrapSigned16;
 
-constexpr int kBitsPerByte = 8;
-constexpr std::size_t kMotionOffsetField = 0;
-constexpr std::size_t kMapOffsetField = 4;
-constexpr std::size_t kClipHeaderFixedBytes = 10;
-constexpr std::size_t kClipHeaderBytesPerBone = 4;
-
-// Clip header words and bytes.
-constexpr std::size_t kEventsWord = 2;
-constexpr std::size_t kRootRotationWord = 3;
-constexpr std::size_t kRootScaleWord = 4;
-constexpr std::size_t kFirstBoneWord = 5;
-constexpr std::size_t kBaseClipByte = 2;
-constexpr std::size_t kFlagsByte = 3;
-constexpr std::uint8_t kHasScaleTracks = 1;
-
-// Animation ids (FindActorAnimationHeader).
+// Animation ids (SelectAnimationEntry).
 constexpr int kOwnedAnimation = 0;
 constexpr int kSpecialAction = 0xFF;
 constexpr int kSpecialModelAction = 0xFE;
@@ -46,17 +30,6 @@ constexpr int kSpecialClipsPerModel = 3;
 constexpr int kSpecialModelClipBase = 31;
 // The model whose special actions ignore its sequence model.
 constexpr int kSpecialPitchModel = 2;
-
-// Event cursors and initial keys.
-constexpr std::uint8_t kLongFrame = 0xFF;
-constexpr std::size_t kEncodedVectorBytes = 6;
-constexpr std::size_t kRawScaleBytes = 3;
-constexpr std::uint8_t kPackedScaleTag = 0xFE;
-constexpr std::uint8_t kPackedScaleVersion = 1;
-constexpr std::uint16_t kOwnBaseKeyCursor = 6;
-constexpr std::uint16_t kOwnBasePackedScaleCursor = 8;
-constexpr std::uint16_t kOwnBaseRawScaleCursor = 3;
-constexpr std::uint16_t kNoEvent = 0xFFFF;
 
 // Rotations are 4096 to a turn and keys hold two turns of range.
 constexpr int kTurn = 4096;
@@ -74,59 +47,6 @@ constexpr auto kFreeTrackAnimations = std::to_array({0, 1, 6, 13, 14, 17, 18});
 constexpr int kLookForward = kTurn * 3 / 4;
 constexpr int kQuarterTurn = kTurn / 4;
 constexpr int kLookLimit = 800;
-
-[[nodiscard]] bool Fits(std::span<const std::uint8_t> bytes, std::size_t offset,
-                        std::size_t count) {
-  return offset <= bytes.size() && count <= bytes.size() - offset;
-}
-
-[[nodiscard]] std::optional<std::uint16_t> ReadHalf(
-    std::span<const std::uint8_t> bytes, std::size_t offset) {
-  if (!Fits(bytes, offset, sizeof(std::uint16_t))) {
-    return std::nullopt;
-  }
-  return static_cast<std::uint16_t>(bytes[offset] |
-                                    (bytes[offset + 1] << kBitsPerByte));
-}
-
-[[nodiscard]] std::optional<std::size_t> ReadWord(
-    std::span<const std::uint8_t> bytes, std::size_t offset) {
-  if (!Fits(bytes, offset, sizeof(std::uint32_t))) {
-    return std::nullopt;
-  }
-  std::uint32_t value = 0;
-  for (std::size_t i = sizeof(std::uint32_t); i-- > 0;) {
-    value = (value << kBitsPerByte) | bytes[offset + i];
-  }
-  return value;
-}
-
-// The header word at `index` of the clip header at `header`.
-[[nodiscard]] std::optional<std::size_t> HeaderWord(
-    std::span<const std::uint8_t> bank, std::size_t header, std::size_t index) {
-  const auto word = ReadHalf(bank, header + index * sizeof(std::uint16_t));
-  if (!word) {
-    return std::nullopt;
-  }
-  return *word;
-}
-
-// The bank offset of the motion data a header word points into.
-[[nodiscard]] std::optional<std::size_t> MotionData(
-    std::span<const std::uint8_t> bank, std::size_t header, std::size_t index) {
-  const auto motion = ReadWord(bank, kMotionOffsetField);
-  const auto word = HeaderWord(bank, header, index);
-  if (!motion || !word) {
-    return std::nullopt;
-  }
-  return *motion + *word;
-}
-
-[[nodiscard]] std::int16_t DecodeComponent(std::uint8_t high,
-                                           std::uint8_t low) {
-  const auto value = static_cast<std::uint32_t>((high << kBitsPerByte) | low);
-  return WrapSigned16(value * 2);
-}
 
 [[nodiscard]] std::optional<int> SpecialIndex(
     int animation_id, const AnimationBankLimits& limits) {
@@ -151,147 +71,6 @@ constexpr int kLookLimit = 800;
     return std::nullopt;
   }
   return index;
-}
-
-[[nodiscard]] AnimationHeaderStatus HeaderStatus(ClipLookupStatus status) {
-  switch (status) {
-    case ClipLookupStatus::kFound:
-      return AnimationHeaderStatus::kFound;
-    case ClipLookupStatus::kNoClip:
-      return AnimationHeaderStatus::kNoClip;
-    case ClipLookupStatus::kMapOutsideBank:
-      return AnimationHeaderStatus::kMapOutsideBank;
-    case ClipLookupStatus::kHeaderOutsideBank:
-      break;
-  }
-  return AnimationHeaderStatus::kHeaderOutsideBank;
-}
-
-// The scale key a scale track starts with: a packed vector (FE 01 and a
-// halved initial vector) or three raw bytes.
-[[nodiscard]] std::optional<PoseVector> DecodeInitialScale(
-    std::span<const std::uint8_t> bank, std::size_t offset, int base) {
-  if (!Fits(bank, offset, kRawScaleBytes)) {
-    return std::nullopt;
-  }
-  const bool own_base = base == kNoClip;
-  if (bank[offset] == kPackedScaleTag &&
-      bank[offset + 1] == kPackedScaleVersion) {
-    auto key = DecodeInitialPoseVector(bank, offset + 2, base);
-    if (!key) {
-      return std::nullopt;
-    }
-    key->x = static_cast<std::int16_t>(key->x >> 1);
-    key->y = static_cast<std::int16_t>(key->y >> 1);
-    key->z = static_cast<std::int16_t>(key->z >> 1);
-    key->word = own_base ? kOwnBasePackedScaleCursor : 0;
-    return key;
-  }
-  return PoseVector{.x = bank[offset],
-                    .y = bank[offset + 1],
-                    .z = bank[offset + 2],
-                    .word = static_cast<std::uint16_t>(
-                        own_base ? kOwnBaseRawScaleCursor : 0)};
-}
-
-// Decodes the key at header word `index` into `key`, clearing the key's
-// delta cursor as the original's paired store did.
-[[nodiscard]] bool DecodeKey(std::span<const std::uint8_t> bank,
-                             std::size_t header, std::size_t index, int base,
-                             PoseVector& key, PoseVector& delta) {
-  const auto data = MotionData(bank, header, index);
-  const auto decoded =
-      data ? DecodeInitialPoseVector(bank, *data, base) : std::nullopt;
-  if (!decoded) {
-    return false;
-  }
-  key = *decoded;
-  delta.word = 0;
-  return true;
-}
-
-[[nodiscard]] bool DecodeEvents(const AnimationClipRef& clip,
-                                AnimationPoseState& state) {
-  const ClipEvents events = FindClipEvents(clip);
-  switch (events.status) {
-    case ClipEventsStatus::kStarts:
-      state.next_event_frame = events.cursor.frame;
-      state.event_offset = events.cursor.offset;
-      return true;
-    case ClipEventsStatus::kNone:
-      state.next_event_frame = kNoEvent;
-      return true;
-    case ClipEventsStatus::kOutOfBank:
-      return false;
-  }
-  return false;
-}
-
-[[nodiscard]] bool DecodeScales(std::span<const std::uint8_t> bank,
-                                std::size_t header, int bones, int base,
-                                SkeletalPose& pose) {
-  const std::size_t count = PoseBoneCount(bones);
-  if (!Fits(bank, header + kFlagsByte, 1)) {
-    return false;
-  }
-  const bool has_scales = (bank[header + kFlagsByte] & kHasScaleTracks) != 0;
-  for (std::size_t i = 0; i < count; ++i) {
-    if (has_scales) {
-      const auto data = MotionData(
-          bank, header, static_cast<std::size_t>(bones) + kFirstBoneWord + i);
-      const auto key =
-          data ? DecodeInitialScale(bank, *data, base) : std::nullopt;
-      if (!key) {
-        return false;
-      }
-      pose.keys.scales[i] = *key;
-    } else {
-      pose.keys.scales[i] = {.x = kUnitBoneScale,
-                             .y = kUnitBoneScale,
-                             .z = kUnitBoneScale,
-                             .word = 0};
-    }
-    pose.scale_deltas[i].word = 0;
-  }
-  return true;
-}
-
-[[nodiscard]] bool DecodeClipStart(const AnimationClipRef& clip,
-                                   AnimationPoseState& state) {
-  const std::span<const std::uint8_t> bank = clip.bank;
-  std::size_t header = clip.header_offset;
-  SkeletalPose& pose = state.pose;
-  if (!DecodeEvents(clip, state)) {
-    return false;
-  }
-  const auto root_scale = HeaderWord(bank, header, kRootScaleWord);
-  if (!root_scale ||
-      (*root_scale != 0 && !DecodeKey(bank, header, kRootScaleWord, kNoClip,
-                                      pose.keys.scales[kRootPoseKey],
-                                      pose.scale_deltas[kRootPoseKey]))) {
-    return false;
-  }
-  if (!Fits(bank, header + kBaseClipByte, 1)) {
-    return false;
-  }
-  const int base = bank[header + kBaseClipByte];
-  if (base != kNoClip) {
-    header = kSequenceBankHeaderBytes +
-             ClipHeaderBytes(clip.bones) * static_cast<std::size_t>(base);
-  }
-  if (!DecodeKey(bank, header, kRootRotationWord, base,
-                 pose.keys.rotations[kRootPoseKey],
-                 pose.rotation_deltas[kRootPoseKey])) {
-    return false;
-  }
-  const std::size_t count = PoseBoneCount(clip.bones);
-  for (std::size_t i = 0; i < count; ++i) {
-    if (!DecodeKey(bank, header, kFirstBoneWord + i, base,
-                   pose.keys.rotations[i], pose.rotation_deltas[i])) {
-      return false;
-    }
-  }
-  return DecodeScales(bank, header, clip.bones, base, pose);
 }
 
 [[nodiscard]] std::int16_t HalfwayRotation(std::int16_t destination,
@@ -440,12 +219,6 @@ struct LookTurn {
 }
 }  // namespace
 
-std::size_t ClipHeaderBytes(int bones) {
-  return kClipHeaderFixedBytes +
-         (kClipHeaderBytesPerBone *
-          static_cast<std::size_t>(bones < 0 ? 0 : bones));
-}
-
 std::optional<AnimationEntry> SelectAnimationEntry(
     int animation_id, const AnimationBankLimits& limits) {
   if (animation_id < 0) {
@@ -483,139 +256,6 @@ std::optional<AnimationEntry> SelectAnimationEntry(
     return std::nullopt;
   }
   return AnimationEntry{.bank = AnimationBank::kCommon, .index = animation_id};
-}
-
-ClipLookup LookupAnimationClip(std::span<const std::uint8_t> bank, int index,
-                               int bones) {
-  ClipLookup lookup{};
-  const auto map = ReadWord(bank, kMapOffsetField);
-  if (!map || index < 0 ||
-      !Fits(bank, *map + static_cast<std::size_t>(index), 1)) {
-    return lookup;
-  }
-  lookup.clip = bank[*map + static_cast<std::size_t>(index)];
-  if (lookup.clip == kNoClip) {
-    lookup.status = ClipLookupStatus::kNoClip;
-    return lookup;
-  }
-  const std::size_t header_bytes = ClipHeaderBytes(bones);
-  const std::size_t header =
-      kSequenceBankHeaderBytes +
-      header_bytes * static_cast<std::size_t>(lookup.clip);
-  if (!Fits(bank, header, header_bytes)) {
-    lookup.status = ClipLookupStatus::kHeaderOutsideBank;
-    return lookup;
-  }
-  lookup.status = ClipLookupStatus::kFound;
-  lookup.header_offset = header;
-  return lookup;
-}
-
-// decomp: BATTLE.PRG func_800AD494 (src/BATTLE/BATTLE.PRG/40564.c:2138)
-// The bank comes from its owner's registered extent instead of a pointer, and
-// a map entry or header past that extent is refused instead of read.
-AnimationHeader FindActorAnimationHeader(const AnimationBankLimits& limits,
-                                         AnimationBankSource& banks,
-                                         int animation_id) {
-  AnimationHeader header{};
-  const auto entry = SelectAnimationEntry(animation_id, limits);
-  if (!entry) {
-    return header;
-  }
-  header.entry = *entry;
-  const AnimationBankView view = banks.Bank(*entry);
-  if (!view.loaded) {
-    header.status = AnimationHeaderStatus::kNoBank;
-    return header;
-  }
-  if (view.bytes.empty()) {
-    header.status = AnimationHeaderStatus::kUnregisteredBank;
-    return header;
-  }
-  header.bank = view.bytes;
-  const ClipLookup lookup =
-      LookupAnimationClip(view.bytes, entry->index, limits.bones);
-  header.status = HeaderStatus(lookup.status);
-  header.clip = lookup.clip;
-  header.header_offset = lookup.header_offset;
-  return header;
-}
-
-std::optional<EventCursor> ReadEventCursor(std::span<const std::uint8_t> bytes,
-                                           std::size_t offset) {
-  if (!Fits(bytes, offset, 1)) {
-    return std::nullopt;
-  }
-  if (bytes[offset] != kLongFrame) {
-    return EventCursor{.frame = bytes[offset], .offset = offset + 1};
-  }
-  if (!Fits(bytes, offset + 1, 1)) {
-    return std::nullopt;
-  }
-  return EventCursor{
-      .frame = static_cast<std::uint16_t>(bytes[offset + 1] + kLongFrame),
-      .offset = offset + 2};
-}
-
-// The event word and first cursor read by BATTLE.PRG func_800AD008
-// (40564.c:2623) and func_800AE47C (44F14.c:610).
-ClipEvents FindClipEvents(const AnimationClipRef& clip) {
-  const auto events = HeaderWord(clip.bank, clip.header_offset, kEventsWord);
-  if (!events) {
-    return {};
-  }
-  if (*events == 0) {
-    return {.status = ClipEventsStatus::kNone};
-  }
-  const auto data = MotionData(clip.bank, clip.header_offset, kEventsWord);
-  const auto cursor = data ? ReadEventCursor(clip.bank, *data) : std::nullopt;
-  if (!cursor) {
-    return {};
-  }
-  return {.status = ClipEventsStatus::kStarts, .cursor = *cursor};
-}
-
-// decomp: BATTLE.PRG func_800ACFA0 (src/BATTLE/BATTLE.PRG/40564.c:1996)
-// The original also cleared the key's delta cursor 339 halfwords on; callers
-// clear the paired delta themselves.
-std::optional<PoseVector> DecodeInitialPoseVector(
-    std::span<const std::uint8_t> bank, std::size_t offset, int base) {
-  if (!Fits(bank, offset, kEncodedVectorBytes)) {
-    return std::nullopt;
-  }
-  const auto component = [&](std::size_t index) {
-    const std::size_t at = offset + index * sizeof(std::uint16_t);
-    return DecodeComponent(bank[at], bank[at + 1]);
-  };
-  return PoseVector{
-      .x = component(0),
-      .y = component(1),
-      .z = component(2),
-      .word = base == kNoClip ? kOwnBaseKeyCursor : std::uint16_t{0}};
-}
-
-// decomp: BATTLE.PRG func_800AD008 (src/BATTLE/BATTLE.PRG/40564.c:2027)
-// The pose-override unwind and the header lookup stay with the caller. Keys
-// decode into a copy that is committed only when the whole clip start lay
-// inside its bank, and pose writes stop at the pose's bone capacity.
-PoseStart InitializeActorAnimationPose(
-    const std::optional<AnimationClipRef>& clip, std::uint8_t animation_id,
-    AnimationPoseState& state) {
-  state.frame = 0;
-  state.event_wait = 0;
-  state.pose.keys.scales[kRootPoseKey] = {};
-  state.pose.scale_deltas[kRootPoseKey].word = 0;
-  if (!clip) {
-    return PoseStart::kNoClip;
-  }
-  AnimationPoseState next = state;
-  next.holding_last_frame = false;
-  next.animation_id = animation_id;
-  if (!DecodeClipStart(*clip, next)) {
-    return PoseStart::kOutOfBank;
-  }
-  state = next;
-  return PoseStart::kInitialized;
 }
 
 // decomp: BATTLE.PRG func_800AE980 (src/BATTLE/BATTLE.PRG/44F14.c:781)

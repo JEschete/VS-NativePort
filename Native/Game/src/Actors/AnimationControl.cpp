@@ -438,11 +438,9 @@ int UnloadSharedSequence(AnimationControlHost& host, int bank) {
       return -1;
     }
     actor->vertices_displaced = false;
-    actor->animation_header = SequenceHandle::kNone;
     actor->native_bank.reset();
     actor->animation_set = kNoSelectedAnimation;
-    actor->pose = {.script = EventScriptHandle::kNone,
-                   .next_event_frame = kNoEventFrame};
+    actor->pose = {.next_event_frame = kNoEventFrame};
     actor->blend_pose = actor->pose;
   }
   const int result = host.ReleaseSharedSequence(bank);
@@ -731,8 +729,7 @@ void RestoreActorBasePose(AnimationControlHost& host, int actor_id,
 // decomp: BATTLE.PRG func_8009F8DC (src/BATTLE/BATTLE.PRG/30DB0.c:3472)
 int AnimationBattleWindowFrame(AnimationControlHost& host, int actor_id) {
   AnimationActor* actor = RequireActor(host, actor_id, "Battle window frame");
-  if (actor == nullptr ||
-      (actor->pose.script == EventScriptHandle::kNone && !actor->pose.native)) {
+  if (actor == nullptr || !actor->pose.native) {
     return 0;
   }
   const PoseEventCursor saved = actor->pose;
@@ -879,8 +876,7 @@ int PlayActorAnimation(AnimationControlHost& host, int actor_id, int animation,
 
   // An animation the actor's banks lack falls back to animation 0.
   AnimationLookup found = host.FindAnimationHeader(*actor, animation);
-  while ((found.bank == SequenceHandle::kNone && !found.native_bank) ||
-         !found.has_entry) {
+  while (!found.native_bank || !found.has_entry) {
     if (found.refused) return -1;
     motion.is_running = false;
     if (animation == 0) return 0;
@@ -890,11 +886,9 @@ int PlayActorAnimation(AnimationControlHost& host, int actor_id, int animation,
 
   actor->animation_id = static_cast<std::uint8_t>(animation);
   if (host.EventPlaybackState() == kEventScriptRunning ||
-      actor->animation_header != found.bank ||
       actor->native_bank != found.native_bank ||
       found.resolved_set != actor->animation_set) {
     actor->animation_set = found.resolved_set;
-    actor->animation_header = found.bank;
     actor->native_bank = found.native_bank;
     actor->animation_length = found.length;
     host.InitializePose(*actor);

@@ -1,16 +1,13 @@
 // Hand-maintained (tools/port/owned.csv).
-// Live binding for skeletal SEQ playback (SequencePlayback.cpp): actor records
-// and their poses, and the extents of the SEQ banks the loader produced.
+// Live binding for skeletal SEQ playback (SequencePlayback.cpp): actor records,
+// their poses and the native SEQ banks they play.
 #include "Actors/SequencePlaybackLive.hpp"
 
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
-#include <optional>
 #include <span>
 #include <type_traits>
-#include <vector>
 
 #include "Actors/ActorRecord.hpp"
 #include "Actors/Animation.hpp"
@@ -41,56 +38,22 @@ static_assert(
 
 constexpr const char* kChannel = "actors.sequence";
 
-struct BankExtent {
-  std::uintptr_t begin = 0;
-  std::size_t bytes = 0;
-};
-
-std::vector<BankExtent>& Banks() {
-  static std::vector<BankExtent> banks;
-  return banks;
-}
-
-enum class Problem : std::uint8_t {
-  kUnregisteredBank,
-  kMapOutsideBank,
-  kHeaderOutsideBank,
-  kMotionOutsideBank,
-  kTrackOverrun,
-};
-
-const char* Describe(Problem problem) {
-  switch (problem) {
-    case Problem::kUnregisteredBank:
-      return "has no recorded extent";
-    case Problem::kMapOutsideBank:
-      return "has a map entry outside its bank";
-    case Problem::kHeaderOutsideBank:
-      return "has a header outside its bank";
-    case Problem::kMotionOutsideBank:
-      return "has motion data outside its bank";
-    case Problem::kTrackOverrun:
-      return "has a track that runs past its bank";
-  }
-  return "is invalid";
-}
-
-// Reports a problem once until a different one occurs, since playback hits
-// the same problem every frame.
-void Report(const void* bank, int animation, Problem problem) {
+// Reports a track overrun once until a different bank or animation overruns,
+// since playback hits the same problem every frame.
+void ReportTrackOverrun(const void* bank, int animation) {
   struct Last {
     const void* bank = nullptr;
     int animation = -1;
-    Problem problem = Problem::kUnregisteredBank;
   };
   static Last last;
-  if (last.bank == bank && last.animation == animation &&
-      last.problem == problem) {
+  if (last.bank == bank && last.animation == animation) {
     return;
   }
-  last = {bank, animation, problem};
-  VS::Core::Errorf(kChannel, "SEQ bank %p animation %d %s; skipped", bank,
-                   animation, Describe(problem));
+  last = {bank, animation};
+  VS::Core::Errorf(kChannel,
+                   "SEQ bank %p animation %d has a track that runs past its "
+                   "commands; skipped",
+                   bank, animation);
 }
 
 PoseVector FromLive(const SVECTOR& vector) {
@@ -117,43 +80,15 @@ void StoreKeys(const PoseKeyArray& keys,
   }
 }
 
-// Resolves the actor's current clip within its registered bank.
-bool ResolveClip(const VS::Actors::ActorRecord& actor, AnimationClip& clip,
-                 const void*& bank_address) {
-  const AnimationHeader header =
-      FindLiveAnimationHeader(actor, actor.animation_id);
-  bank_address = header.bank.data();
-  if (header.status != AnimationHeaderStatus::kFound) {
-    return false;
-  }
-  // A found header lies past the bank's motion and map offsets.
-  std::int32_t motion = 0;
-  std::memcpy(&motion, header.bank.data(), sizeof motion);
-  if (motion < 0 || static_cast<std::size_t>(motion) > header.bank.size()) {
-    Report(bank_address, actor.animation_id, Problem::kMotionOutsideBank);
-    return false;
-  }
-  clip = {.header = header.bank.subspan(header.header_offset),
-          .motion = header.bank.subspan(static_cast<std::size_t>(motion))};
-  return true;
-}
-
 void ApplyLivePoseTracks(VS::Actors::ActorRecord& actor,
                          VS::Actors::AnimationPose& pose, TrackFrames frames) {
-  const void* bank = nullptr;
+  auto* native = LiveNativePose(actor, pose);
+  if (native == nullptr || !native->bank) return;
+  const void* bank = native->bank.get();
   SkeletalPose typed = LoadLiveSkeletalPose(pose);
-  PoseTrackResult result;
-  if (auto* native = LiveNativePose(actor, pose);
-      native != nullptr && native->bank) {
-    bank = native->bank.get();
-    result = ApplyNativePoseTracks(*native->bank, native->clip,
-                                   actor.instance.bone_count, frames, typed,
-                                   native->tracks);
-  } else {
-    AnimationClip clip;
-    if (!ResolveClip(actor, clip, bank)) return;
-    result = ApplyPoseTracks(clip, actor.instance.bone_count, frames, typed);
-  }
+  const PoseTrackResult result = ApplyNativePoseTracks(
+      *native->bank, native->clip, actor.instance.bone_count, frames, typed,
+      native->tracks);
   StoreLiveSkeletalPose(typed, pose);
   if (result.moved) {
     SVECTOR& position = actor.instance.position;
@@ -165,7 +100,7 @@ void ApplyLivePoseTracks(VS::Actors::ActorRecord& actor,
                                static_cast<std::uint32_t>(result.step.z));
   }
   if (result.overrun) {
-    Report(bank, actor.animation_id, Problem::kTrackOverrun);
+    ReportTrackOverrun(bank, actor.animation_id);
   }
 }
 
@@ -221,92 +156,6 @@ class LiveSkeletalAnimation final : public SkeletalAnimationHost {
   int mode_;
 };
 }  // namespace
-
-void RegisterSequenceBank(const void* bank, std::size_t bytes) {
-  if (bank == nullptr) {
-    return;
-  }
-  ForgetSequenceBanks(bank, bytes);
-  Banks().push_back({reinterpret_cast<std::uintptr_t>(bank), bytes});
-}
-
-void ForgetSequenceBanks(const void* memory, std::size_t bytes) {
-  const auto begin = reinterpret_cast<std::uintptr_t>(memory);
-  const std::uintptr_t end = begin + bytes;
-  std::erase_if(Banks(), [&](const BankExtent& known) {
-    return known.begin == begin ||
-           (known.begin < end && begin < known.begin + known.bytes);
-  });
-}
-
-void RegisterSequenceBankCopy(const void* destination, const void* source,
-                              std::size_t capacity) {
-  const std::span<const std::uint8_t> copied = SequenceBankBytes(source);
-  if (copied.empty()) {
-    VS::Core::Errorf(
-        kChannel, "SEQ bank copy %p came from %p, which has no recorded extent",
-        destination, source);
-    return;
-  }
-  RegisterSequenceBank(destination, std::min(copied.size(), capacity));
-}
-
-std::span<const std::uint8_t> SequenceBankBytes(const void* bank) {
-  const auto begin = reinterpret_cast<std::uintptr_t>(bank);
-  const auto found = std::ranges::find(Banks(), begin, &BankExtent::begin);
-  if (bank == nullptr || found == Banks().end()) {
-    return {};
-  }
-  return {static_cast<const std::uint8_t*>(bank), found->bytes};
-}
-
-std::optional<SequenceBankLocation> LocateInSequenceBank(const void* address) {
-  if (address == nullptr) {
-    return std::nullopt;
-  }
-  const auto at = reinterpret_cast<std::uintptr_t>(address);
-  // A cursor at one bank's end can be the next bank's start; the bank that
-  // holds a byte there wins.
-  const BankExtent* holder = nullptr;
-  for (const BankExtent& known : Banks()) {
-    if (at < known.begin || at - known.begin > known.bytes) {
-      continue;
-    }
-    if (at - known.begin < known.bytes) {
-      holder = &known;
-      break;
-    }
-    holder = holder == nullptr ? &known : holder;
-  }
-  if (holder == nullptr) {
-    return std::nullopt;
-  }
-  const std::size_t offset = at - holder->begin;
-  return SequenceBankLocation{
-      .bank = {static_cast<const std::uint8_t*>(address) - offset,
-               holder->bytes},
-      .offset = offset};
-}
-
-void ReportLiveAnimationHeader(const void* bank, int animation,
-                               AnimationHeaderStatus status) {
-  switch (status) {
-    case AnimationHeaderStatus::kUnregisteredBank:
-      Report(bank, animation, Problem::kUnregisteredBank);
-      return;
-    case AnimationHeaderStatus::kMapOutsideBank:
-      Report(bank, animation, Problem::kMapOutsideBank);
-      return;
-    case AnimationHeaderStatus::kHeaderOutsideBank:
-      Report(bank, animation, Problem::kHeaderOutsideBank);
-      return;
-    case AnimationHeaderStatus::kFound:
-    case AnimationHeaderStatus::kNoClip:
-    case AnimationHeaderStatus::kNoEntry:
-    case AnimationHeaderStatus::kNoBank:
-      return;
-  }
-}
 
 PoseKeys LoadLivePoseKeys(const VS::Actors::AnimationPose& pose) {
   PoseKeys keys;

@@ -39,8 +39,9 @@ static_assert(sizeof(CompanionOffsetRecord) ==
 // record holds 42 bone matrices where the original holds 8 and its scratch.
 struct ActorRecord {
   static constexpr std::size_t kBoneMatrices = 42;
-  // The original's shared bank pointers ahead of the special sequence.
-  static constexpr std::size_t kReservedSharedSequences = 3;
+  // The original's owned, common, battle, three shared and special SEQ bank
+  // pointers.
+  static constexpr std::size_t kReservedSequenceBanks = 7;
   static constexpr std::size_t kTextureOverlays = 8;
   static constexpr std::size_t kTextureCellOrigins = 2;
   static constexpr std::size_t kTextureScrollLayers = 4;
@@ -112,13 +113,9 @@ struct ActorRecord {
   std::int8_t blend_frame;
   std::int8_t blend_frames;
   std::int16_t reserved5ce;
-  void* owned_sequence;
-  void* common_sequence;
-  void* battle_sequence;
-  // Shared banks bind only native sets (#206); their pointer slots stay
-  // reserved so the layout keeps its offsets.
-  void* reserved_shared_sequences[kReservedSharedSequences];
-  void* special_sequence;
+  // SEQ banks bind only native sets (#205, #206); the packed bank pointer
+  // slots stay reserved so the layout keeps its offsets.
+  void* reserved_sequence_banks[kReservedSequenceBanks];
   VS::Core::Math::SVECTOR route_target;
   TextureOverlayRect texture_overlays[kTextureOverlays];
   TextureCellOriginRecord texture_cell_origins[kTextureCellOrigins];
@@ -207,7 +204,9 @@ struct ActorRecord {
   std::uint8_t reserved1863;
   ShadowBlendRecord shadow_blend;
   std::int32_t saved_placement;
-  std::intptr_t animation_header;
+  // Held the bound packed SEQ bank; reserved, since poses bind native banks
+  // (#205).
+  std::intptr_t reserved_animation_header;
   std::uint8_t joint_slots[kJointSlotBytes];
   VS::Core::Math::MATRIX locked_bone_matrices[kLockedBones];
   std::uint8_t locked_bones[kLockedBones];

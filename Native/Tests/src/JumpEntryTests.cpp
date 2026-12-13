@@ -4,6 +4,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -18,7 +20,11 @@
 #include "Actors/AnimationControlLive.hpp"
 #include "Actors/MotionRequestsLive.hpp"
 #include "Actors/Movement.hpp"
+#include "Actors/NativeAnimationLive.hpp"
 #include "Actors/SequencePlaybackLive.hpp"
+#include "Content/ActorAssetResources.hpp"
+#include "Content/ActorAssetsLive.hpp"
+#include "Content/SeqFile.hpp"
 #include "Core/Log.hpp"
 #include "Event/ScriptVmLiveState.hpp"
 #include "Field/CollisionMapLive.hpp"
@@ -35,7 +41,17 @@ constexpr JumpEntry kTileJump = &VS::Actors::BeginLiveTileJump;
 constexpr JumpEntry kAirborneTileJump = &VS::Actors::BeginLiveAirborneTileJump;
 constexpr JumpEntry kNavigationJump = &VS::Actors::BeginLiveNavigationJump;
 using ActorBytes = std::array<std::byte, sizeof(VS::Actors::ActorRecord)>;
+using BankPointer = std::shared_ptr<const VS::Content::SeqBank>;
 namespace Core = VS::Core;
+
+// Binds `bank` as the embedded, common and battle banks of slot 0's record.
+void BindSlotZero(const BankPointer& bank) {
+  for (const auto kind : {VS::Content::ActorSequenceKind::kEmbedded,
+                          VS::Content::ActorSequenceKind::kCommon,
+                          VS::Content::ActorSequenceKind::kBattle}) {
+    REQUIRE(VS::Actors::BindLiveNativeSequence(0, kind, bank));
+  }
+}
 
 struct JumpLogScope {
   Core::LogObserver saved = Core::SetLogObserver({});
@@ -99,9 +115,10 @@ struct JumpFixture {
   // A 32x32 room of open cells, every sample code 0.
   VS::test_support::ScopedRoomInstance room{VS::test_support::CollisionRoom(
       VS::test_support::FlatCollision(32, 32, 0, 0, 0))};
-  std::array<std::uint32_t, 128> sequence{};
+  BankPointer bank;
 
   JumpFixture() {
+    VS::Content::ClearLiveActorAssetQueue();
     VS::Actors::actorRecords[0] = &actor;
     std::copy_n(VS::Actors::jumpHangFrames.begin(), saved_hang.size(),
                 saved_hang.begin());
@@ -134,7 +151,8 @@ struct JumpFixture {
   }
 
   ~JumpFixture() {
-    VS::Actors::ForgetSequenceBanks(sequence.data(), sizeof sequence);
+    VS::Content::ClearLiveActorAssetQueue();
+    VS::Content::ResetLiveActorAssetResources();
     VS::Actors::actorRecords[0] = saved_actor;
     std::copy(saved_gimmicks.begin(), saved_gimmicks.end(),
               VS::Field::gimmickInstances.begin());
@@ -147,28 +165,30 @@ struct JumpFixture {
   }
 
   void EnableAnimation() {
-    // Synthetic four-header bank: navigation, rise, fall and ground jump.
-    auto* bank =
-        reinterpret_cast<VS::Actors::SeqAnimationBank*>(sequence.data());
-    bank->animation_map = 128;
-    bank->animation_data = 384;
-    auto* map = reinterpret_cast<std::uint8_t*>(bank) + bank->animation_map;
-    map[31] = 0;
-    map[33] = 1;
-    map[35] = 2;
-    map[47] = 3;
-    for (std::size_t index = 0; index < 4; ++index) {
-      bank->headers[index * 5] = static_cast<std::uint16_t>(16 + index);
-      bank->headers[index * 5 + 1] = 0xFF;
+    // Four clips: navigation (31 and every other entry), rise (33), fall (35)
+    // and ground jump (47).
+    VS::Content::SeqBank clips;
+    clips.motion = {VS::Content::SeqTrack{
+        .start = VS::Content::SeqStart::kVector, .commands = {}}};
+    for (std::uint16_t index = 0; index < 4; ++index) {
+      clips.clips.push_back({.length = static_cast<std::uint16_t>(16 + index),
+                             .base = std::nullopt,
+                             .events = std::nullopt,
+                             .root = VS::Content::SeqOwn{0},
+                             .travel = std::nullopt,
+                             .rotations = {},
+                             .scales = std::nullopt});
     }
-    actor.common_sequence = bank;
-    actor.battle_sequence = bank;
-    actor.owned_sequence = bank;
+    clips.map.assign(100, std::optional<std::uint8_t>{0});
+    clips.map[33] = std::optional<std::uint8_t>{1};
+    clips.map[35] = std::optional<std::uint8_t>{2};
+    clips.map[47] = std::optional<std::uint8_t>{3};
+    bank = std::make_shared<const VS::Content::SeqBank>(std::move(clips));
     actor.common_entry_count = 100;
     actor.common_animation_count = 100;
     actor.instance.weapon_drawn = 0;
     actor.animation_locked = 0;
-    VS::Actors::RegisterSequenceBank(bank, sizeof sequence);
+    BindSlotZero(bank);
   }
 };
 
@@ -189,9 +209,11 @@ void PrepareExpected(VS::Actors::ActorRecord& actor, JumpEntry entry) {
   }
 }
 
+// Plays the entry's effect on a copy of `actor`, bound to a fresh instance of
+// `bank` as `actor` will be.
 ActorBytes ConsumeExpected(const VS::Actors::ActorRecord& actor,
-                           JumpEntry entry, int* target, int speed,
-                           int facing) {
+                           const BankPointer& bank, JumpEntry entry,
+                           int* target, int speed, int facing) {
   VS::Actors::ActorRecord expected;
   std::memcpy(&expected, &actor, sizeof(expected));
   const bool navigation = Navigation(entry, actor.instance.is_jumping,
@@ -199,6 +221,7 @@ ActorBytes ConsumeExpected(const VS::Actors::ActorRecord& actor,
   PrepareExpected(expected, entry);
   auto* saved = VS::Actors::actorRecords[0];
   VS::Actors::actorRecords[0] = &expected;
+  if (bank) BindSlotZero(bank);
   if (navigation) {
     VS::Actors::PlayLiveActorAnimation(0, 31, 0, 8);
   }
@@ -208,6 +231,7 @@ ActorBytes ConsumeExpected(const VS::Actors::ActorRecord& actor,
       &expected, std::bit_cast<VS::Actors::PackedTile>(*target), speed,
       narrowed);
   VS::Actors::actorRecords[0] = saved;
+  if (bank) BindSlotZero(bank);
   return Bytes(expected);
 }
 
@@ -376,8 +400,8 @@ TEST_CASE(
   if (aliased) {
     std::memcpy(&fixture.actor.route_target, &target, sizeof(target));
   }
-  const auto expected =
-      ConsumeExpected(fixture.actor, entry, &target, speed, facing);
+  const auto expected = ConsumeExpected(fixture.actor, fixture.bank, entry,
+                                        &target, speed, facing);
   auto* input =
       aliased ? reinterpret_cast<int*>(&fixture.actor.route_target) : &target;
   REQUIRE(VS::Field::LiveActorSupportHeight(1216, 1472) == 0);

@@ -11,11 +11,9 @@ char forcedModelOverrides;
 ByteTable<kDrawnAnimationBasesBytes> drawnWeaponAnimationBases;
 ByteTable<kSheathedAnimationBasesBytes> sheathedWeaponAnimationBases;
 SecondarySlotTimelines secondarySlotSequences;
-ByteTable<kAnimationEventLengthsBytes> animationEventLengths;
 ByteTable<kDrawnWeaponSoundIdsBytes> drawnWeaponSoundIds;
 AnimationEventPoints animationEventPoints;
 
-void* sequenceWorkBuffer;
 char lastResolvedSequenceIndex;
 
 }  // namespace VS::Actors

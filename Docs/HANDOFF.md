@@ -11,6 +11,9 @@ weapons, sequence banks, room enemies and encyclopedia previews bind only their
 converted native definitions, and a request without one is refused. The disc
 reads, byte parses, fixed-buffer copies (F00786, F00797), the shared-sequence
 search (F00794/F00795), the module buffers and the zone's ZUD cache are gone.
+SEQ playback reads only native clips: the packed-bank readers, the initial
+vector decoder, the bank registry, the event length table and the work buffer
+are removed, and the actor's bank pointer slots stay reserved for the layout.
 `LoadConverted*` reconstruction is offline-only (extractor and tests). Fixing
 revisions, commands and exact-revision CI are on the issues, not in this
 document.
@@ -24,18 +27,16 @@ unmerged heads under `refs/archive/worktrees/20261211/`.
 
 ## Next step
 
-#203 and #204 are closed. Finish the open acceptance boxes of #205 (exact-tick
-timing and combat trigger traces, cold reads, inspection exports), close it,
-then #207 and #200 in that order (the
+#203 and #204 are closed. Finish the open acceptance boxes of #205
+(`ValidateSeqBank` refusals, exact-tick timing and combat trigger traces, cold
+reads, inspection exports, `[extract]` bank preservation), close it, then #207
+and #200 in that order (the
 [#217](https://github.com/JEschete/VS-NativePort/issues/217) table). The
 `gimmick-interaction` command is named (`lift`, `drop`, `push`); its migration
 evidence is on #205.
 
 ## Open limits
 
-- The packed-bank playback readers (`FindLiveAnimationHeader`, the actor
-  record's bank pointers) remain but receive no bank; retiring them is #205
-  work.
 - Archetypes are still addressed by source ZUD ids and weapon appearances by
   item indices (#200, #204).
 - Clip identities remain source positions; untitled sets keep request-number

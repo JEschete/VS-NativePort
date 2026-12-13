@@ -4,13 +4,17 @@
 #include <cstdint>
 #include <cstring>
 #include <iterator>
+#include <memory>
+#include <optional>
 #include <span>
+#include <utility>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
 #include "Actors/ActorRecord.hpp"
 #include "Actors/Animation.hpp"
+#include "Actors/NativeAnimationLive.hpp"
 #include "Actors/SequencePlaybackLive.hpp"
 #include "Actors/SkeletonLiveState.hpp"
 #include "Actors/WeaponModel.hpp"
@@ -18,7 +22,10 @@
 #include "Battle/Actor.hpp"
 #include "Battle/Damage.hpp"
 #include "Battle/Hud.hpp"
+#include "Content/ActorAssetResources.hpp"
+#include "Content/ActorAssetsLive.hpp"
 #include "Content/ModuleData.hpp"
+#include "Content/SeqFile.hpp"
 #include "Event/Actors.hpp"
 #include "Event/Script.hpp"
 #include "Event/ScriptControlOpcodes.hpp"
@@ -58,10 +65,9 @@ struct WeaponModeFixture {
   VS::Actors::ActorRecord record{};
   VS::Battle::Actor actor{};
   std::array<VS::Actors::WeaponModel, 2> weapons{};
-  std::array<std::uint32_t, 512> common{};
-  std::array<std::uint32_t, 512> battle{};
 
   WeaponModeFixture() {
+    VS::Content::ClearLiveActorAssetQueue();
     VS::Actors::actorRecords[0] = &record;
     VS::Battle::characterState = VS::Battle::actors[0] = &actor;
     for (std::size_t index = 0; index < weapons.size(); ++index) {
@@ -74,9 +80,12 @@ struct WeaponModeFixture {
     VS::Event::LiveScriptExecution().skip = VS::Event::CutsceneSkip::kNone;
     VS::Event::playbackPhase = 4;
     pending = 0;
-    record.common_sequence = MakeBank(common);
-    record.battle_sequence = MakeBank(battle);
-    record.owned_sequence = record.common_sequence;
+    const auto bank = MakeBank();
+    for (const auto kind : {VS::Content::ActorSequenceKind::kEmbedded,
+                            VS::Content::ActorSequenceKind::kCommon,
+                            VS::Content::ActorSequenceKind::kBattle}) {
+      REQUIRE(VS::Actors::BindLiveNativeSequence(0, kind, bank));
+    }
     record.common_entry_count = 128;
     record.common_animation_count = 128;
     record.frames_per_step = 1;
@@ -104,24 +113,29 @@ struct WeaponModeFixture {
     VS::State::SetLiveScriptFlag(0xAC, saved_gate);
     VS::Actors::lastResolvedSequenceIndex = saved_sequence;
     VS::Battle::hudBattleMode = saved_hud;
-    VS::Actors::ForgetSequenceBanks(common.data(), sizeof common);
-    VS::Actors::ForgetSequenceBanks(battle.data(), sizeof battle);
+    VS::Content::ClearLiveActorAssetQueue();
+    VS::Content::ResetLiveActorAssetResources();
   }
+  WeaponModeFixture(const WeaponModeFixture&) = delete;
+  WeaponModeFixture& operator=(const WeaponModeFixture&) = delete;
 
-  static VS::Actors::SeqAnimationBank* MakeBank(
-      std::array<std::uint32_t, 512>& storage) {
-    auto* bank =
-        reinterpret_cast<VS::Actors::SeqAnimationBank*>(storage.data());
-    VS::Actors::RegisterSequenceBank(bank, sizeof storage);
-    bank->animation_map = 1536;
-    bank->animation_data = 1792;
-    auto* map = reinterpret_cast<std::uint8_t*>(bank) + bank->animation_map;
-    for (std::size_t index = 0; index < 128; ++index) {
-      map[index] = static_cast<std::uint8_t>(index);
-      bank->headers[index * 5] = 4;
-      bank->headers[index * 5 + 1] = 0xFF;
+  // Each of the 128 entries maps to its own four-frame clip without bones,
+  // so every animation change starts a new clip.
+  static std::shared_ptr<const VS::Content::SeqBank> MakeBank() {
+    VS::Content::SeqBank bank;
+    bank.motion = {VS::Content::SeqTrack{
+        .start = VS::Content::SeqStart::kVector, .commands = {}}};
+    for (std::uint8_t entry = 0; entry < 128; ++entry) {
+      bank.clips.push_back({.length = 4,
+                            .base = std::nullopt,
+                            .events = std::nullopt,
+                            .root = VS::Content::SeqOwn{0},
+                            .travel = std::nullopt,
+                            .rotations = {},
+                            .scales = std::nullopt});
+      bank.map.emplace_back(std::optional<std::uint8_t>{entry});
     }
-    return bank;
+    return std::make_shared<const VS::Content::SeqBank>(std::move(bank));
   }
 
   void Prepare(int mode) {

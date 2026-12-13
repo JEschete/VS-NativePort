@@ -484,10 +484,6 @@ void LoadActorFields(const VS::Actors::ActorRecord& in, ActorAssetRecord& out) {
   out.animation_length = in.animation_length;
   out.turn_rate = in.turn_rate;
   out.move_rate = in.move_rate;
-  out.owned_sequence = Address(in.owned_sequence);
-  out.common_sequence = Address(in.common_sequence);
-  out.battle_sequence = Address(in.battle_sequence);
-  out.special_sequence = Address(in.special_sequence);
   out.occupancy_radius = in.occupancy_radius;
   out.occupancy_height = in.occupancy_height;
   out.reserved648 = in.reserved648;
@@ -523,10 +519,6 @@ void StoreActorFields(const ActorAssetRecord& in,
   out.animation_length = in.animation_length;
   out.turn_rate = in.turn_rate;
   out.move_rate = in.move_rate;
-  out.owned_sequence = Pointer(in.owned_sequence);
-  out.common_sequence = Pointer(in.common_sequence);
-  out.battle_sequence = Pointer(in.battle_sequence);
-  out.special_sequence = Pointer(in.special_sequence);
   out.occupancy_radius = in.occupancy_radius;
   out.occupancy_height = in.occupancy_height;
   out.reserved648 = in.reserved648;
@@ -1508,8 +1500,7 @@ class LiveActorAssetHost final : public ActorAssetHost {
     }
     return {.present = true,
             .model_id = actor->model_id,
-            .sequence_model_id = actor->sequence_model_id,
-            .common_sequence = Address(actor->common_sequence)};
+            .sequence_model_id = actor->sequence_model_id};
   }
   bool BindActorRecord(int slot, const ActorAssetRequest& request) override {
     auto* actor = BindRecord<VS::Actors::ActorRecord>(
@@ -2204,8 +2195,6 @@ bool BindLiveActorSequenceResources(int slot,
   ActorAssetRecord actor = host.LoadActor(slot);
   host.ReleaseActorSequenceResource(slot, ActorSequenceKind::kCommon);
   host.ReleaseActorSequenceResource(slot, ActorSequenceKind::kBattle);
-  actor.common_sequence = AssetAddress::kNone;
-  actor.battle_sequence = AssetAddress::kNone;
   actor.common_entry_count = 0;
   actor.common_animation_count = 0;
   actor.sequence_model_id = resources.battle_model;
@@ -2483,20 +2472,8 @@ bool BindLiveNativeSequence(int slot, Content::ActorSequenceKind kind,
     binding.animation = std::make_unique<NativeAnimationInstance>();
   }
   binding.animation->banks[index] = std::move(bank);
-  switch (kind) {
-    case Content::ActorSequenceKind::kEmbedded:
-      actor->owned_sequence = nullptr;
-      break;
-    case Content::ActorSequenceKind::kCommon:
-      actor->common_sequence = nullptr;
-      break;
-    case Content::ActorSequenceKind::kBattle:
-      actor->battle_sequence = nullptr;
-      break;
-    case Content::ActorSequenceKind::kSpecial:
-      actor->special_sequence = nullptr;
-      binding.animation->shared_banks[kSpecialSharedSlot].reset();
-      break;
+  if (kind == Content::ActorSequenceKind::kSpecial) {
+    binding.animation->shared_banks[kSpecialSharedSlot].reset();
   }
   return true;
 }

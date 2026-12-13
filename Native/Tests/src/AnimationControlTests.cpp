@@ -23,10 +23,8 @@ using actors::ActionAnimationBusy;
 using actors::AnimationActor;
 using actors::AnimationGimmick;
 using actors::AnimationLookup;
-using actors::EventScriptHandle;
 using actors::MotionVector;
 using actors::PoseEventCursor;
-using actors::SequenceHandle;
 using actors::SoundEffectSlot;
 using actors::SoundPanVolume;
 using Calls = std::vector<std::string>;
@@ -54,16 +52,16 @@ constexpr int kDrawnSoundBase = 0x20;
 constexpr int kSheathedSoundBase = 0x40;
 constexpr int kMoveBase = 0x42;
 constexpr int kFastMoveBase = 0x46;
-constexpr SequenceHandle kBankSequence{7};
-constexpr SequenceHandle kOtherSequence{9};
-constexpr SequenceHandle kFoundBank{11};
-constexpr EventScriptHandle kScript{13};
 constexpr std::uint16_t kEventFrame = 5;
 constexpr std::uint8_t kNoSet = 0xFF;
 constexpr std::uint8_t kRow = 3;
 constexpr std::uint8_t kSkippedFrames = 2;
-PoseEventCursor ClearedCursor() {
-  return {.script = EventScriptHandle::kNone, .next_event_frame = 0xFFFF};
+PoseEventCursor ClearedCursor() { return {.next_event_frame = 0xFFFF}; }
+// A pose part way through a native event script.
+PoseEventCursor ScriptCursor() {
+  static const auto events = std::make_shared<const VS::Content::SeqEvents>();
+  return {.next_event_frame = kEventFrame,
+          .native = actors::NativeEventCursor{.events = events, .event = 1}};
 }
 
 // Animation ids (AnimationControl.cpp); 100 is added while the weapon is
@@ -146,6 +144,9 @@ class FakeAnimationHost final : public actors::AnimationControlHost {
   std::shared_ptr<const VS::Content::SeqBank> shared_bank =
       std::make_shared<const VS::Content::SeqBank>();
   std::shared_ptr<const VS::Content::SeqBank> other_bank =
+      std::make_shared<const VS::Content::SeqBank>();
+  // The bank every lookup finds.
+  std::shared_ptr<const VS::Content::SeqBank> found_bank =
       std::make_shared<const VS::Content::SeqBank>();
   std::set<int> cannot_unwind;
   // The animations the actor's banks lack.
@@ -245,11 +246,11 @@ class FakeAnimationHost final : public actors::AnimationControlHost {
   AnimationLookup FindAnimationHeader(AnimationActor& /*actor*/,
                                       int animation) override {
     Record("find", animation);
-    return {.bank = kFoundBank,
-            .has_entry =
+    return {.has_entry =
                 !missing.contains(animation) && !refused.contains(animation),
             .length = kLength,
             .resolved_set = static_cast<std::uint8_t>(animation),
+            .native_bank = found_bank,
             .refused = refused.contains(animation)};
   }
   bool CanUnwindBoundAnimation(AnimationActor& actor) override {
@@ -296,10 +297,9 @@ AnimationActor& PosedFromBank(FakeAnimationHost& host, int id) {
   AnimationActor& actor = host.Add(id);
   actor.native_shared_sequences.at(kBank - 1) = host.shared_bank;
   actor.native_bank = host.shared_bank;
-  actor.animation_header = kBankSequence;
   actor.vertices_displaced = true;
   actor.animation_set = kRow;
-  actor.pose = {.script = kScript, .next_event_frame = kEventFrame};
+  actor.pose = ScriptCursor();
   actor.blend_pose = actor.pose;
   return actor;
 }
@@ -334,7 +334,6 @@ TEST_CASE("Shared bank retirement checks every posed actor before changing one",
   AnimationActor& elsewhere = host.Add(kOther);
   elsewhere.native_shared_sequences.at(kBank - 1) = host.shared_bank;
   elsewhere.native_bank = host.other_bank;
-  elsewhere.animation_header = kOtherSequence;
   elsewhere.vertices_displaced = true;
   host.cannot_unwind.insert(kActor);
   const AnimationActor first_before = first;
@@ -349,7 +348,6 @@ TEST_CASE("Shared bank retirement checks every posed actor before changing one",
 // A posed actor whose shared bank was retired loses its pose and override.
 void CheckRetired(const AnimationActor& actor) {
   CHECK_FALSE(actor.vertices_displaced);
-  CHECK(actor.animation_header == SequenceHandle::kNone);
   CHECK_FALSE(actor.native_bank);
   CHECK(actor.animation_set == kNoSet);
   CHECK(actor.pose == ClearedCursor());
@@ -364,13 +362,13 @@ TEST_CASE("Shared bank retirement unwinds and clears every posed actor",
   AnimationActor& plain = PosedFromBank(host, kOther);
   plain.vertices_displaced = false;
   AnimationActor& elsewhere = host.Add(kAshley);
-  elsewhere.animation_header = kOtherSequence;
+  elsewhere.native_bank = host.other_bank;
   elsewhere.animation_set = kRow;
 
   CHECK(actors::UnloadSharedSequence(host, kBank) == kReleaseStatus);
   CheckRetired(bound);
   CheckRetired(plain);
-  CHECK(elsewhere.animation_header == kOtherSequence);
+  CHECK(elsewhere.native_bank == host.other_bank);
   CHECK(elsewhere.animation_set == kRow);
   CHECK(host.calls == Calls{"can unwind 3", "restart events 3", "release 2"});
 }
@@ -584,7 +582,7 @@ TEST_CASE("Animation starts fall back to animation 0 and restart changed poses",
   CHECK(actors::PlayActorAnimation(host, kActor, kMissing, kBlend) == 0);
   CHECK(actor.animation_id == 0);
   CHECK_FALSE(actor.motion.is_running);
-  CHECK(actor.animation_header == kFoundBank);
+  CHECK(actor.native_bank == host.found_bank);
   CHECK(actor.animation_length == kLength);
   CHECK(host.Count("initialize") == 1);
   CHECK(host.Called("texture restart 3"));
@@ -1000,8 +998,7 @@ TEST_CASE("Battle window frames keep the pose's event cursor",
   CHECK(actors::AnimationBattleWindowFrame(host, kActor) == 0);
   CHECK(host.calls.empty());
 
-  const PoseEventCursor cursor{.script = kScript,
-                               .next_event_frame = kEventFrame};
+  const PoseEventCursor cursor = ScriptCursor();
   actor.pose = cursor;
   host.window_frame = kWindowFrame;
   CHECK(actors::AnimationBattleWindowFrame(host, kActor) == kWindowFrame);

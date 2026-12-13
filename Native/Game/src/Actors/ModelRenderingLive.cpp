@@ -42,7 +42,6 @@
 #include "Core/Diagnostics.hpp"
 #include "Core/Math/MatrixLive.hpp"
 #include "Core/Math/ScalarMath.hpp"
-#include "Core/Memory/HeapLive.hpp"
 #include "Event/ScriptVmLive.hpp"
 #include "Field/GimmickDynamicsLive.hpp"
 #include "Field/GimmickResourcesLive.hpp"
@@ -676,8 +675,6 @@ void InitializeLiveActorModelResources() {
   }
   std::fill(std::begin(VS::Actors::actorRecords),
             std::end(VS::Actors::actorRecords), nullptr);
-  VS::Actors::sequenceWorkBuffer =
-      Core::Memory::AllocateLiveFromLowEnd(Content::kSequenceWorkBufferBytes);
   for (std::size_t slot = 0; slot < kWeaponTextureSlots; ++slot) {
     StoreSlotIds(VS::Render::legacyWeaponTextureSlots[slot],
                  WeaponTextureSlotIds(slot));

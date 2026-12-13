@@ -1,11 +1,6 @@
 #pragma once
 // Hand-maintained (tools/port/owned.csv).
 
-#include <cstddef>
-#include <cstdint>
-#include <optional>
-#include <span>
-
 #include "Actors/AnimationPose.hpp"
 #include "Actors/SequencePlayback.hpp"
 
@@ -17,38 +12,9 @@ struct AnimationPose;
 }
 
 // Bindings from actor records to the typed skeletal playback
-// (SequencePlayback.cpp), and the extents of the SEQ banks they play.
+// (SequencePlayback.cpp) over their native SEQ banks (#205).
 namespace VS::Actors {
 struct ShadowBlendRecord;
-
-// Records that `bytes` bytes of SEQ bank start at `bank`. The loader calls
-// this for every bank it copies, clones or binds in place; registrations it
-// overlaps are dropped, since that memory was reused.
-void RegisterSequenceBank(const void* bank, std::size_t bytes);
-// Records `destination` as a copy of the registered bank at `source`, limited
-// to the `capacity` bytes the copy holds.
-void RegisterSequenceBankCopy(const void* destination, const void* source,
-                              std::size_t capacity);
-// Drops every registration overlapping the `bytes` bytes at `memory`, for
-// owners releasing memory that held a bank.
-void ForgetSequenceBanks(const void* memory, std::size_t bytes);
-// The registered bytes of the bank at `bank`, or an empty span.
-std::span<const std::uint8_t> SequenceBankBytes(const void* bank);
-
-// A registered bank and an address's offset in it.
-struct SequenceBankLocation {
-  std::span<const std::uint8_t> bank;
-  std::size_t offset = 0;
-};
-// The registered bank that holds `address`, which may be the bank's end; an
-// event script cursor is kept as an address into its bank.
-[[nodiscard]] std::optional<SequenceBankLocation> LocateInSequenceBank(
-    const void* address);
-// Reports a lookup of `animation` in the bank at `bank` whose status is a
-// bank problem (an unregistered bank, or a map entry or header outside it);
-// other statuses are not problems. Repeats are reported once.
-void ReportLiveAnimationHeader(const void* bank, int animation,
-                               AnimationHeaderStatus status);
 
 // The pose's keys as the typed PoseKeys and SkeletalPose, and their stores.
 [[nodiscard]] PoseKeys LoadLivePoseKeys(const VS::Actors::AnimationPose& pose);

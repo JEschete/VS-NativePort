@@ -1,7 +1,7 @@
 #pragma once
-// An actor's animation pose and the SEQ animation bank header, plus the battle
-// program's shared sequence and weapon animation tables. Animation.cpp defines
-// the tables; the module image fills most of them at start-up.
+// An actor's animation pose, plus the battle program's shared sequence and
+// weapon animation tables. Animation.cpp defines the tables; the module image
+// fills most of them at start-up.
 
 #include <array>
 #include <cstddef>
@@ -24,7 +24,9 @@ struct AnimationPose {
   /* 0x3F0 */ VS::Core::Math::SVECTOR scale_deltas[kPoseBones];
   /* 0x540 */ std::int16_t frame;
   /* 0x542 */ std::uint16_t next_event_frame;
-  /* 0x544 */ std::uint8_t* event_script;
+  // Held the packed event script cursor; reserved, since the native pose
+  // keeps its event cursor (#205).
+  /* 0x544 */ std::uint8_t* reserved_event_script;
   /* 0x548 */ std::uint8_t animation_id;
   /* 0x549 */ std::uint8_t event_wait;
   /* 0x54A */ std::int32_t holding_last_frame : 1;
@@ -32,17 +34,6 @@ struct AnimationPose {
   /* 0x54A */ std::int32_t reserved_bits : 14;
   /* 0x54C */ std::int32_t reserved54c;
 };
-
-// decomp: func_800AD494_t (src/BATTLE/BATTLE.PRG/40564.c:24). animation_map is
-// a byte offset from the start of the bank (an on-disc pointer).
-struct SeqAnimationBank {
-  std::int32_t animation_data;
-  std::uint32_t animation_map;
-  std::uint16_t headers[0];
-};
-inline constexpr std::size_t kSeqAnimationBankHeaderBytes = 0x8;
-static_assert(sizeof(SeqAnimationBank) == kSeqAnimationBankHeaderBytes,
-              "SeqAnimationBank must keep its PS1 layout");
 
 inline constexpr int kSecondarySlotTimelines = 188;
 inline constexpr int kSecondarySlotKeys = 8;
@@ -59,7 +50,6 @@ template <std::size_t Size>
 using ByteTable = std::array<std::uint8_t, Size>;
 inline constexpr std::size_t kDrawnAnimationBasesBytes = 3232;
 inline constexpr std::size_t kSheathedAnimationBasesBytes = 3220;
-inline constexpr std::size_t kAnimationEventLengthsBytes = 2712;
 inline constexpr std::size_t kDrawnWeaponSoundIdsBytes = 2644;
 inline constexpr std::size_t kAnimationEventPointEntries = 97;
 inline constexpr std::size_t kAnimationEventPointsPerEntry = 4;
@@ -82,14 +72,10 @@ extern ByteTable<kDrawnAnimationBasesBytes> drawnWeaponAnimationBases;
 extern ByteTable<kSheathedAnimationBasesBytes> sheathedWeaponAnimationBases;
 // decomp: D_800E916C (src/BATTLE/BATTLE.PRG/40564.c:36)
 extern SecondarySlotTimelines secondarySlotSequences;
-// decomp: D_800E9298 (src/BATTLE/BATTLE.PRG/44F14.c:56)
-extern ByteTable<kAnimationEventLengthsBytes> animationEventLengths;
 // decomp: D_800E92DC (src/BATTLE/BATTLE.PRG/44F14.c:57)
 extern ByteTable<kDrawnWeaponSoundIdsBytes> drawnWeaponSoundIds;
 // decomp: D_800E9A28 (src/BATTLE/BATTLE.PRG/44F14.c:59)
 extern AnimationEventPoints animationEventPoints;
-// decomp: D_800F4768 (src/BATTLE/BATTLE.PRG/30DB0.h:44)
-extern void* sequenceWorkBuffer;
 // decomp: D_800F49DC (src/BATTLE/BATTLE.PRG/battleUnk.h:36)
 extern char lastResolvedSequenceIndex;
 

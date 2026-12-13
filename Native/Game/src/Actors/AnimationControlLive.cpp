@@ -56,16 +56,6 @@ constexpr int kRestartChannel = 1;
 constexpr int kRestartTimeline = 1;
 constexpr int kRestartCommand = 1;
 
-template <typename Handle, typename Pointer>
-Handle HandleOf(Pointer* pointer) {
-  return static_cast<Handle>(reinterpret_cast<std::uintptr_t>(pointer));
-}
-
-template <typename Pointer, typename Handle>
-Pointer* PointerOf(Handle handle) {
-  return reinterpret_cast<Pointer*>(static_cast<std::uintptr_t>(handle));
-}
-
 SoundEffectSlot LoadSlot(const VS::Actors::ModelEffectSlot& live) {
   return {.kind = live.kind,
           .level = live.level,
@@ -83,14 +73,12 @@ void StoreSlot(const SoundEffectSlot& slot, VS::Actors::ModelEffectSlot& live) {
 PoseEventCursor LoadCursor(const VS::Actors::ActorRecord& actor,
                            const VS::Actors::AnimationPose& pose) {
   const auto* native = LiveNativePose(actor, pose);
-  return {.script = HandleOf<EventScriptHandle>(pose.event_script),
-          .next_event_frame = pose.next_event_frame,
+  return {.next_event_frame = pose.next_event_frame,
           .native = native ? native->events : std::nullopt};
 }
 
 void StoreCursor(const PoseEventCursor& cursor, VS::Actors::ActorRecord& actor,
                  VS::Actors::AnimationPose& pose) {
-  pose.event_script = PointerOf<std::uint8_t>(cursor.script);
   pose.next_event_frame = cursor.next_event_frame;
   if (auto* native = LiveNativePose(actor, pose)) {
     native->events = cursor.native;
@@ -110,8 +98,6 @@ AnimationActor LoadLiveAnimationActor(const VS::Actors::ActorRecord& live) {
   actor.has_model = HasLiveActorModel(live);
   actor.animation_id = live.animation_id;
   actor.animation_set = live.animation_set;
-  actor.animation_header = static_cast<SequenceHandle>(
-      static_cast<std::uintptr_t>(live.animation_header));
   actor.animation_length = live.animation_length;
   const auto* native = LiveNativeAnimation(live);
   if (native != nullptr) {
@@ -168,8 +154,6 @@ void StoreLiveAnimationActor(const AnimationActor& actor,
   live.instance.weapon_drawn = Bit(actor.weapon_drawn);
   live.animation_id = actor.animation_id;
   live.animation_set = actor.animation_set;
-  live.animation_header = static_cast<std::intptr_t>(
-      static_cast<std::uintptr_t>(actor.animation_header));
   live.animation_length = actor.animation_length;
   if (auto* native = LiveNativeAnimation(live)) {
     native->selected = actor.native_bank;
@@ -453,9 +437,7 @@ class LiveAnimationHost final : public AnimationControlHost {
         native != nullptr && native->bank) {
       return NativePoseEvents(*native).has_value();
     }
-    const std::optional<AnimationClipRef> bound =
-        BoundLiveAnimationClip(record);
-    return bound && FindClipEvents(*bound).status == ClipEventsStatus::kStarts;
+    return false;
   }
   int RestartAnimationEvents(AnimationActor& actor) override {
     VS::Actors::ActorRecord& record = registry_.RecordOf(actor);

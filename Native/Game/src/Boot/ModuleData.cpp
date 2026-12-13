@@ -410,9 +410,6 @@ const VS::Content::ModuleDataEntry VS::Content::kModuleData[] = {
     {"BATTLE/BATTLE.PRG", 0x80A78, sizeof VS::Field::tileSurfaceIds,
      &VS::Field::tileSurfaceIds,
      sizeof VS::Field::tileSurfaceIds},  // G00106 D_800E9278
-    {"BATTLE/BATTLE.PRG", 0x80A98, sizeof VS::Actors::animationEventLengths,
-     &VS::Actors::animationEventLengths,
-     sizeof VS::Actors::animationEventLengths},  // G00107 D_800E9298
     {"BATTLE/BATTLE.PRG", 0x80ADC, sizeof VS::Actors::drawnWeaponSoundIds,
      &VS::Actors::drawnWeaponSoundIds,
      sizeof VS::Actors::drawnWeaponSoundIds},  // G00108 D_800E92DC

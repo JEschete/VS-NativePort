@@ -5,7 +5,6 @@
 #include <format>
 #include <memory>
 #include <optional>
-#include <span>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -34,10 +33,7 @@
 
 namespace {
 
-using VS::Actors::AnimationClip;
-using VS::Actors::ApplyPoseTracks;
 using VS::Actors::BlendActorPose;
-using VS::Actors::DecodeAnimationTrack;
 using VS::Actors::kMaxPoseBones;
 using VS::Actors::kRootPoseKey;
 using VS::Actors::PoseBlend;
@@ -544,7 +540,6 @@ TEST_CASE(
   CHECK(VS::Content::LiveActorAssetCompletion(ticket).outcome ==
         VS::Content::ActorAssetOutcome::kLoaded);
   CHECK_FALSE(retained.expired());
-  CHECK(world.actor.battle_sequence == nullptr);
   REQUIRE(VS::Actors::PlayLiveActorAnimation(LiveNativeWorld::kSlot, 100, 0,
                                              0) == 0);
   CHECK(world.actor.pose.bone_keys[kRootPoseKey].vx == 2);
@@ -726,8 +721,6 @@ TEST_CASE("Live native banks play beyond legacy motion offsets",
           "[sequence][native-sequence][native-sequence-live]") {
   LiveNativeWorld world;
   world.Bind(std::make_shared<const VS::Content::SeqBank>(LiveNativeBank()));
-  CHECK(world.actor.battle_sequence == nullptr);
-  CHECK(world.actor.pose.event_script == nullptr);
   CHECK(world.actor.pose.bone_keys[kRootPoseKey].vx == 2);
   VS::Actors::AdvanceLiveSkeletalAnimation(world.actor, 0);
   CHECK(world.actor.fast_animation != 0);
@@ -746,7 +739,6 @@ TEST_CASE("Live native battle-window searches restore owned event cursors",
         7);
   CHECK(world.State().pose.events == cursor);
   CHECK(world.actor.pose.next_event_frame == 0);
-  CHECK(world.actor.pose.event_script == nullptr);
 }
 
 TEST_CASE("Live native full pose copies keep independent track cursors",
@@ -797,7 +789,6 @@ TEST_CASE("Native special animation maps are not narrowed to a byte count",
   CHECK(VS::Actors::PlayLiveActorAnimation(LiveNativeWorld::kSlot, 254, 0, 0) ==
         0);
   CHECK(world.actor.pose.bone_keys[kRootPoseKey].vx == 2);
-  CHECK(world.actor.special_sequence == nullptr);
 }
 
 TEST_CASE("Live native unavailable mappings refuse selection without fallback",
@@ -883,7 +874,6 @@ TEST_CASE("Live native event callbacks reload the selected clip and owner",
   CHECK(world.State().pose.clip == 1);
   CHECK(world.actor.fast_animation != 0);
   CHECK(world.actor.pose.next_event_frame == 8);
-  CHECK(world.actor.pose.event_script == nullptr);
 }
 
 TEST_CASE("Actor sequence resource copies preserve native banks not cursors",
@@ -921,118 +911,16 @@ TEST_CASE("Native animation ownership refuses a displaced actor record",
   VS::Actors::actorRecords[LiveNativeWorld::kSlot] = &world.actor;
 }
 
-// A clip header of little-endian words.
-std::vector<std::uint8_t> Header(const std::vector<std::uint16_t>& words) {
-  std::vector<std::uint8_t> bytes;
-  for (const std::uint16_t word : words) {
-    bytes.push_back(static_cast<std::uint8_t>(word & 0xFF));
-    bytes.push_back(static_cast<std::uint8_t>(word >> 8));
-  }
-  return bytes;
-}
-
 }  // namespace
 
 namespace {
 const PoseVector kStartValue{5, 6, 7, 0};
 const PoseVector kStartDelta{1, 1, 1, 0};
-
-TrackDecode DecodeFirstFrame(std::span<const std::uint8_t> track,
-                             PoseVector& value, PoseVector& delta) {
-  return DecodeAnimationTrack(track, {.first = 1, .last = 1}, value, delta,
-                              TrackKind::kLinear);
-}
 }  // namespace
 
-TEST_CASE("SEQ commands cut short by the bank end are not applied",
+TEST_CASE("SEQ playback clamps bone counts to the pose arrays",
           "[actors][sequence][bounds]") {
-  const std::uint8_t track[] = {0xE0, 1};
-  PoseVector value = kStartValue;
-  PoseVector delta = kStartDelta;
-  CHECK(DecodeFirstFrame(track, value, delta) == TrackDecode::kOverrun);
-  CHECK(Same(value, kStartValue));
-  CHECK(Same(delta, kStartDelta));
-}
-
-TEST_CASE("SEQ packed commands cut short by the bank end are not applied",
-          "[actors][sequence][bounds]") {
-  const std::uint8_t track[] = {0x07, 0x00, 0x0C, 0x00};
-  PoseVector value = kStartValue;
-  PoseVector delta = kStartDelta;
-  CHECK(DecodeFirstFrame(track, value, delta) == TrackDecode::kOverrun);
-  CHECK(Same(delta, kStartDelta));
-}
-
-TEST_CASE("SEQ track cursors past the bank end are not followed",
-          "[actors][sequence][bounds]") {
-  const std::uint8_t track[] = {0xE0, 1, 1, 1};
-  PoseVector value{0, 0, 0, 200};
-  PoseVector delta = kStartDelta;
-  CHECK(DecodeFirstFrame(track, value, delta) == TrackDecode::kOverrun);
-  CHECK(value.word == 200);
-}
-
-TEST_CASE("SEQ track terminators leave the cursors unchanged",
-          "[actors][sequence]") {
-  const std::uint8_t track[] = {0};
-  PoseVector value = kStartValue;
-  PoseVector delta = kStartDelta;
-  CHECK(DecodeFirstFrame(track, value, delta) == TrackDecode::kEnded);
-  CHECK(Same(value, kStartValue));
-  CHECK(Same(delta, kStartDelta));
-}
-
-TEST_CASE("SEQ clips report header words and tracks outside their bank",
-          "[actors][sequence][bounds]") {
-  const std::uint8_t motion[] = {0xE0, 1, 2, 3};
-  SkeletalPose pose;
-  SECTION("a header too short for its track words") {
-    const auto header = Header({0, 0, 0});
-    const auto result = ApplyPoseTracks({.header = header, .motion = motion}, 1,
-                                        {.first = 1, .last = 1}, pose);
-    CHECK(result.overrun);
-    CHECK_FALSE(result.moved);
-  }
-  SECTION("one track outside the motion data") {
-    const auto header = Header({0, 0, 0, 0, 0, 90});
-    const auto result = ApplyPoseTracks({.header = header, .motion = motion}, 1,
-                                        {.first = 1, .last = 1}, pose);
-    CHECK(result.overrun);
-    CHECK(pose.keys.rotations[kRootPoseKey].x == 1);
-    CHECK(pose.keys.rotations[kRootPoseKey].z == 3);
-    CHECK(pose.keys.rotations[0].x == 0);
-  }
-}
-
-TEST_CASE("SEQ root translation moves the actor by a quarter of its key",
-          "[actors][sequence]") {
-  const std::uint8_t motion[] = {0, 0xE0, 8, 12, 0xFC, 0};
-  const auto header = Header({0, 0, 0, 0, 1});
-  SkeletalPose pose;
-  const auto result = ApplyPoseTracks({.header = header, .motion = motion}, 0,
-                                      {.first = 1, .last = 1}, pose);
-  CHECK_FALSE(result.overrun);
-  CHECK(result.moved);
-  CHECK(result.step.x == 2);
-  CHECK(result.step.y == 3);
-  CHECK(result.step.z == -1);
-}
-
-TEST_CASE("SEQ playback clamps header bone counts to the pose arrays",
-          "[actors][sequence][bounds]") {
-  constexpr int kHeaderBones = 200;
-  std::vector<std::uint16_t> words(5 + kHeaderBones * 2, 0);
-  const std::uint8_t motion[] = {0xE0, 1, 1, 1, 0};
-  auto header = Header(words);
-  header[3] = 2;
-  SkeletalPose pose;
-  const auto result =
-      ApplyPoseTracks({.header = header, .motion = motion}, kHeaderBones,
-                      {.first = 1, .last = 1}, pose);
-  CHECK_FALSE(result.overrun);
-  CHECK(pose.keys.rotations[kMaxPoseBones - 1].x == 1);
-  CHECK(pose.keys.scales[kMaxPoseBones - 1].y == 1);
-  CHECK(VS::Actors::PoseBoneCount(kHeaderBones) == kMaxPoseBones);
+  CHECK(VS::Actors::PoseBoneCount(200) == kMaxPoseBones);
   CHECK(VS::Actors::PoseBoneCount(-3) == 0);
 }
 
@@ -1071,118 +959,6 @@ TEST_CASE("Shadow blends step their remaining deltas once per frame",
   CHECK(shadow.radius_shrink_delta == 0);
 }
 
-namespace {
-// Memory a registry test registers banks in, forgotten when the test ends.
-struct RegistryMemory {
-  std::array<std::uint32_t, 64> words{};
-  std::uint8_t* bytes = reinterpret_cast<std::uint8_t*>(words.data());
-
-  RegistryMemory() = default;
-  RegistryMemory(const RegistryMemory&) = delete;
-  RegistryMemory& operator=(const RegistryMemory&) = delete;
-  ~RegistryMemory() { VS::Actors::ForgetSequenceBanks(bytes, sizeof words); }
-};
-}  // namespace
-
-TEST_CASE("Registered SEQ banks report their extent",
-          "[actors][sequence][bounds]") {
-  RegistryMemory memory;
-  VS::Actors::RegisterSequenceBank(memory.bytes, 128);
-  CHECK(VS::Actors::SequenceBankBytes(memory.bytes).size() == 128);
-  CHECK(VS::Actors::SequenceBankBytes(memory.bytes + 4).empty());
-  VS::Actors::ForgetSequenceBanks(memory.bytes, 4);
-  CHECK(VS::Actors::SequenceBankBytes(memory.bytes).empty());
-}
-
-TEST_CASE("An overlapping SEQ bank registration replaces the older bank",
-          "[actors][sequence][bounds]") {
-  RegistryMemory memory;
-  VS::Actors::RegisterSequenceBank(memory.bytes, 128);
-  VS::Actors::RegisterSequenceBank(memory.bytes + 64, 64);
-  CHECK(VS::Actors::SequenceBankBytes(memory.bytes).empty());
-  CHECK(VS::Actors::SequenceBankBytes(memory.bytes + 64).size() == 64);
-}
-
-TEST_CASE("SEQ bank copies keep the source extent within their capacity",
-          "[actors][sequence][bounds]") {
-  RegistryMemory memory;
-  std::uint8_t* copy = memory.bytes + 220;
-  VS::Actors::RegisterSequenceBank(memory.bytes, 200);
-  VS::Actors::RegisterSequenceBankCopy(copy, memory.bytes, 16);
-  CHECK(VS::Actors::SequenceBankBytes(copy).size() == 16);
-  VS::Actors::ForgetSequenceBanks(memory.bytes, 200);
-  CHECK(VS::Actors::SequenceBankBytes(copy).size() == 16);
-  VS::Actors::ForgetSequenceBanks(copy, 16);
-  VS::Actors::RegisterSequenceBankCopy(copy, memory.bytes, 16);
-  CHECK(VS::Actors::SequenceBankBytes(copy).empty());
-}
-
-namespace {
-
-// One actor playing animation 0 from a 256-byte bank whose root rotation and
-// bone 0 tracks start at motion bytes 4 and 8.
-struct LivePlayback {
-  std::array<std::uint32_t, 64> file{};
-  VS::Actors::ActorRecord actor{};
-  char saved_resolved = VS::Actors::lastResolvedSequenceIndex;
-
-  LivePlayback() {
-    auto* bank = Bank();
-    bank->animation_data = 64;
-    bank->animation_map = 48;
-    bank->headers[3] = 4;
-    bank->headers[5] = 8;
-    const std::uint8_t tracks[] = {0xE0, 1, 2, 3, 0xE0, 1, 1, 1};
-    std::memcpy(reinterpret_cast<std::uint8_t*>(file.data()) + 68, tracks,
-                sizeof tracks);
-    actor.owned_sequence = bank;
-    actor.instance.bone_count = 1;
-    actor.frames_per_step = 1;
-    actor.animation_length = 10;
-    actor.pose.frame = 1;
-  }
-  LivePlayback(const LivePlayback&) = delete;
-  LivePlayback& operator=(const LivePlayback&) = delete;
-
-  ~LivePlayback() {
-    VS::Actors::ForgetSequenceBanks(file.data(), sizeof file);
-    VS::Actors::lastResolvedSequenceIndex = saved_resolved;
-  }
-
-  VS::Actors::SeqAnimationBank* Bank() {
-    return reinterpret_cast<VS::Actors::SeqAnimationBank*>(file.data());
-  }
-};
-
-}  // namespace
-
-TEST_CASE("Live playback decodes registered banks",
-          "[actors][sequence][bounds]") {
-  LivePlayback playback;
-  VS::Actors::RegisterSequenceBank(playback.Bank(), sizeof playback.file);
-  VS::Actors::AdvanceLiveSkeletalAnimation(playback.actor, 0);
-  CHECK(playback.actor.pose.frame == 2);
-  CHECK(playback.actor.pose.bone_keys[kRootPoseKey].vx == 1);
-  CHECK(playback.actor.pose.bone_keys[kRootPoseKey].vz == 3);
-  CHECK(playback.actor.pose.bone_keys[0].vy == 1);
-}
-
-TEST_CASE("Live playback skips banks it cannot bound",
-          "[actors][sequence][bounds]") {
-  LivePlayback playback;
-  SECTION("an unregistered bank") {}
-  SECTION("a bank too short for its motion data") {
-    VS::Actors::RegisterSequenceBank(playback.Bank(), 60);
-  }
-  SECTION("a bank that ends inside its tracks") {
-    VS::Actors::RegisterSequenceBank(playback.Bank(), 70);
-  }
-  VS::Actors::AdvanceLiveSkeletalAnimation(playback.actor, 0);
-  CHECK(playback.actor.pose.frame == 2);
-  CHECK(playback.actor.pose.bone_keys[kRootPoseKey].vx == 0);
-  CHECK(playback.actor.pose.bone_keys[0].vy == 0);
-}
-
 TEST_CASE("Live pose blends clamp bones and skip zero-length blends",
           "[actors][sequence][bounds]") {
   VS::Actors::AnimationPose destination{};
@@ -1201,37 +977,37 @@ TEST_CASE("Live pose blends clamp bones and skip zero-length blends",
 }
 
 namespace {
-void CheckNativeTrackParity(TrackKind kind, bool one_frame) {
-  const std::uint8_t bytes[] = {0xE2, 1, 254, 3, 0x82, 4, 0x10, 0xFF, 0xF4, 0};
+// Plays seven frames of a track whose later commands keep the earlier y and z
+// deltas, in one range or one frame at a time.
+PoseVector PlayNativeTrack(TrackKind kind, bool one_frame) {
   const VS::Content::SeqTrack track{
       .commands = {{.frames = 3, .axes = {1, -2, 3}},
                    {.frames = 3, .axes = {4, std::nullopt, std::nullopt}},
                    {.frames = 1, .axes = {-2, std::nullopt, std::nullopt}}}};
-  PoseVector packed_value{32766, -32767, 8191, 0};
-  PoseVector packed_delta{};
-  PoseVector native_value = packed_value;
-  PoseVector native_delta{};
+  PoseVector value{32766, -32767, 8191, 0};
+  PoseVector delta{};
   VS::Actors::NativeTrackCursor cursor;
   const int step = one_frame ? 1 : 7;
   for (int first = 1; first <= 7; first += step) {
-    const VS::Actors::TrackFrames frames{first, first + step - 1};
-    CHECK(
-        VS::Actors::AdvanceNativeAnimationTrack(track, frames, native_value,
-                                                native_delta, cursor, kind) ==
-        DecodeAnimationTrack(bytes, frames, packed_value, packed_delta, kind));
-    CHECK(native_value.x == packed_value.x);
-    CHECK(native_value.y == packed_value.y);
-    CHECK(native_value.z == packed_value.z);
+    CHECK(VS::Actors::AdvanceNativeAnimationTrack(
+              track, {.first = first, .last = first + step - 1}, value, delta,
+              cursor, kind) == TrackDecode::kComplete);
   }
   CHECK(cursor.command == 3);
   CHECK(cursor.next_frame == 7);
+  CHECK(Same(delta, {-2, -2, 3, 0}));
+  return value;
 }
 }  // namespace
 
-TEST_CASE("Native track commands preserve packed playback arithmetic",
+TEST_CASE("Native track commands wrap linear keys and mask rotations",
           "[actors][sequence][native-sequence]") {
-  CheckNativeTrackParity(GENERATE(TrackKind::kLinear, TrackKind::kRotation),
-                         GENERATE(false, true));
+  const bool one_frame = GENERATE(false, true);
+  // Linear keys wrap at 16 bits; rotations wrap to 13 bits after every step.
+  CHECK(Same(PlayNativeTrack(TrackKind::kLinear, one_frame),
+             {-32757, 32755, 8212, 0}));
+  CHECK(Same(PlayNativeTrack(TrackKind::kRotation, one_frame),
+             {11, 8179, 20, 0}));
 }
 
 TEST_CASE("Native playback does not narrow command or frame cursors",
@@ -1337,60 +1113,45 @@ bool SameComponents(const PoseVector& first, const PoseVector& second) {
   return first.x == second.x && first.y == second.y && first.z == second.z;
 }
 
-void CheckNativePoseKeys(const SkeletalPose& native,
-                         const SkeletalPose& packed) {
-  for (const std::size_t key : {std::size_t{0}, kRootPoseKey}) {
-    CHECK(
-        SameComponents(native.keys.rotations[key], packed.keys.rotations[key]));
-    CHECK(SameComponents(native.keys.scales[key], packed.keys.scales[key]));
-    CHECK(SameComponents(native.rotation_deltas[key],
-                         packed.rotation_deltas[key]));
-    CHECK(SameComponents(native.scale_deltas[key], packed.scale_deltas[key]));
-  }
+// The root, bone 0 and bone 0 scale keys of a one-bone pose.
+struct ExpectedPose {
+  PoseVector root;
+  PoseVector bone;
+  PoseVector scale;
+};
+
+void CheckPoseKeys(const SkeletalPose& pose, const ExpectedPose& expected) {
+  CHECK(SameComponents(pose.keys.rotations[kRootPoseKey], expected.root));
+  CHECK(SameComponents(pose.keys.rotations[0], expected.bone));
+  CHECK(SameComponents(pose.keys.scales[0], expected.scale));
 }
 
-void CheckNativePoseFrames(const VS::Content::SeqBank& bank, std::size_t index,
-                           const AnimationClip& clip, SkeletalPose& native,
-                           SkeletalPose& packed,
-                           VS::Actors::NativePoseTracks& cursors) {
-  for (int frame = 1; frame <= 3; ++frame) {
-    const VS::Actors::TrackFrames frames{frame, frame};
-    const auto original = ApplyPoseTracks(clip, 1, frames, packed);
-    const auto result = VS::Actors::ApplyNativePoseTracks(
-        bank, index, 1, frames, native, cursors);
-    CHECK_FALSE(result.overrun);
-    CHECK(result.moved == original.moved);
-    CHECK(result.step.x == original.step.x);
-    CHECK(result.step.y == original.step.y);
-    CHECK(result.step.z == original.step.z);
-    CheckNativePoseKeys(native, packed);
-  }
-}
-
-void CheckNativePoseParity(const VS::Content::SeqBank& bank,
-                           std::size_t index) {
-  const auto encoded = VS::Content::EncodeSeqBank(bank, 1, {});
-  REQUIRE(encoded.has_value());
-  if (!encoded) return;
-  const auto* data = reinterpret_cast<const std::uint8_t*>(encoded->data());
-  const std::span<const std::uint8_t> bytes(data, encoded->size());
-  const auto lookup =
-      VS::Actors::LookupAnimationClip(bytes, static_cast<int>(index), 1);
-  VS::Actors::AnimationPoseState packed;
-  packed.pose.rotation_deltas[0] = {13, 14, 15, 16};
-  packed.pose.scale_deltas[0] = {17, 18, 19, 20};
-  SkeletalPose native = packed.pose;
-  REQUIRE(VS::Actors::InitializeActorAnimationPose(
-              VS::Actors::AnimationClipRef{bytes, lookup.header_offset, 1}, 1,
-              packed) == VS::Actors::PoseStart::kInitialized);
-  auto cursors = VS::Actors::StartNativePoseTracks(bank, index, 1, native);
+// Starts clip `index`, then plays its first three frames one at a time.
+void CheckNativePosePlayback(const VS::Content::SeqBank& bank,
+                             std::size_t index, const ExpectedPose& start,
+                             const ExpectedPose& third) {
+  SkeletalPose pose;
+  auto cursors = VS::Actors::StartNativePoseTracks(bank, index, 1, pose);
   REQUIRE(cursors.has_value());
   if (!cursors) return;
-  CheckNativePoseKeys(native, packed.pose);
-  const std::size_t motion = bytes[0] | (std::size_t{bytes[1]} << 8);
-  const AnimationClip clip{bytes.subspan(lookup.header_offset),
-                           bytes.subspan(motion)};
-  CheckNativePoseFrames(bank, index, clip, native, packed.pose, *cursors);
+  CheckPoseKeys(pose, start);
+  VS::Actors::PoseTrackResult result;
+  for (int frame = 1; frame <= 3; ++frame) {
+    result = VS::Actors::ApplyNativePoseTracks(
+        bank, index, 1, {.first = frame, .last = frame}, pose, *cursors);
+    CHECK_FALSE(result.overrun);
+  }
+  CheckPoseKeys(pose, third);
+  // Only clip 0 has a travel track; its root moves by a quarter of the key.
+  CHECK(result.moved == (index == 0));
+  if (index == 0) {
+    CHECK(SameComponents(pose.keys.scales[kRootPoseKey], {-20, 28, 48, 0}));
+    CHECK(result.step.x == -5);
+    CHECK(result.step.y == 7);
+    CHECK(result.step.z == 12);
+  } else {
+    CHECK(SameComponents(pose.keys.scales[kRootPoseKey], {}));
+  }
 }
 }  // namespace
 
@@ -1398,30 +1159,50 @@ TEST_CASE("Native poses retain base keys travel and scale semantics",
           "[actors][sequence][native-sequence]") {
   auto bank = NativePoseBank();
   const auto index = GENERATE(std::size_t{0}, std::size_t{1});
+  // Clip 1 starts from clip 0's initial keys but plays its root from the
+  // second command.
+  const PoseVector root_start{2, 4, 6, 0};
+  PoseVector root_third =
+      index == 0 ? PoseVector{8, -8, 24, 0} : PoseVector{26, 34, 42, 0};
+  const PoseVector bone_start{8190, -2, 8, 0};
+  const PoseVector bone_third{10, 16, 8176, 0};
+  PoseVector scale_start{64, 32, 64, 0};
+  PoseVector scale_third{67, 38, 73, 0};
+  const PoseVector unit{VS::Actors::kUnitBoneScale, VS::Actors::kUnitBoneScale,
+                        VS::Actors::kUnitBoneScale, 0};
   SECTION("raw initial scales") {}
   SECTION("packed initial scales") {
     auto& scale = std::get<VS::Content::SeqTrack>(bank.motion[2]);
     scale.start = VS::Content::SeqStart::kPackedScale;
     scale.initial = {-30, 64, 128};
+    scale_start = {-30, 64, 128, 0};
+    scale_third = {-27, 70, 137, 0};
   }
   SECTION("default scales without scale commands") {
     for (auto& clip : bank.clips) {
       clip.flags = 0;
       clip.scales.reset();
     }
+    scale_start = unit;
+    scale_third = unit;
   }
   SECTION("default scales with commands") {
     bank.clips[0].flags = VS::Content::kSeqHasScaleTracks;
     bank.clips[0].scales =
         std::vector<VS::Content::SeqRef>{VS::Content::SeqEntry{2, 0}};
+    scale_start = unit;
+    scale_third = {67, 70, 73, 0};
   }
   SECTION("initial scales without commands") {
     bank.clips[0].flags = VS::Content::kSeqHasInitialScales;
+    if (index == 0) scale_third = scale_start;
   }
   SECTION("an empty inherited root track") {
     bank.clips[1].root = VS::Content::SeqEmpty{};
+    if (index == 1) root_third = root_start;
   }
-  CheckNativePoseParity(bank, index);
+  CheckNativePosePlayback(bank, index, {root_start, bone_start, scale_start},
+                          {root_third, bone_third, scale_third});
 }
 
 TEST_CASE("Native clip start refuses invalid bindings without partial keys",

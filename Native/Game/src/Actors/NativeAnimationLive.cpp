@@ -1,7 +1,6 @@
 #include "Actors/NativeAnimationLive.hpp"
 
 #include <bit>
-#include <cstring>
 #include <memory>
 #include <utility>
 #include <variant>
@@ -87,23 +86,8 @@ AnimationLookup LookupLiveActorAnimation(const ActorRecord& actor,
               .native_bank = std::move(bank)};
     }
   }
-  const auto header = FindLiveAnimationHeader(actor, animation);
-  const bool found = header.status == AnimationHeaderStatus::kFound;
-  const bool selected =
-      found || header.status == AnimationHeaderStatus::kNoClip;
-  std::uint16_t length = 0;
-  if (found) {
-    std::memcpy(&length, header.bank.subspan(header.header_offset).data(),
-                sizeof length);
-  }
-  return {
-      .bank = selected
-                  ? static_cast<SequenceHandle>(
-                        reinterpret_cast<std::uintptr_t>(header.bank.data()))
-                  : SequenceHandle::kNone,
-      .has_entry = found,
-      .length = static_cast<std::int16_t>(length),
-      .resolved_set = static_cast<std::uint8_t>(lastResolvedSequenceIndex)};
+  // No native bank holds the animation (#205).
+  return {.resolved_set = static_cast<std::uint8_t>(lastResolvedSequenceIndex)};
 }
 
 std::optional<NativeEventCursor> NativePoseEvents(
@@ -154,7 +138,6 @@ bool InitializeLiveNativePose(ActorRecord& actor, AnimationPose& pose) {
   pose.event_wait = 0;
   pose.holding_last_frame = 0;
   pose.animation_id = actor.animation_id;
-  pose.event_script = nullptr;
   pose.next_event_frame =
       next.events ? next.events->events->events.front().frame : kNoEventFrame;
   *playback = std::move(next);

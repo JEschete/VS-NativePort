@@ -399,7 +399,6 @@ class LiveActorPreviewHost final : public ActorPreviewHost {
     record->animation_id = static_cast<std::uint8_t>(animation);
     record->action_locked = 0;
     const auto lookup = Actors::LookupLiveActorAnimation(*record, animation);
-    record->animation_header = static_cast<std::intptr_t>(lookup.bank);
     record->animation_set = lookup.resolved_set;
     if (auto* native = Actors::LiveNativeAnimation(*record)) {
       native->selected = lookup.native_bank;

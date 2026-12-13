@@ -1026,7 +1026,6 @@ TEST_CASE("Ordinary common banks load from the resident native body",
         VS::Content::ActorAssetOutcome::kLoaded);
   CHECK(
       VS::Content::LiveActorSequenceResources(world.kFirstSlot).native_common);
-  CHECK(world.actors[0].common_sequence == nullptr);
 }
 
 TEST_CASE("Ordinary native battle banks preserve Ashley material follow-up",
@@ -1110,7 +1109,6 @@ TEST_CASE("Category special requests retain the native fallback selection",
   if (animation == nullptr) FAIL("native animation instance is missing");
   CHECK(animation->banks[static_cast<std::size_t>(
       VS::Content::ActorSequenceKind::kSpecial)]);
-  CHECK(world.actors[0].special_sequence == nullptr);
 }
 
 TEST_CASE("Native body bank selection preserves empty and invalid slot policy",
@@ -1793,7 +1791,6 @@ TEST_CASE("Native body initialization retains its owned embedded bank",
   const auto& embedded = animation->banks[static_cast<std::size_t>(
       VS::Content::ActorSequenceKind::kEmbedded)];
   CHECK(embedded.get() == &*definition->embedded_sequence);
-  CHECK(world.actors[0].owned_sequence == nullptr);
   CheckQueuedBodyDrawing(world);
   world.Complete(world.Submit(definition, world.kFirstSlot + 1));
   CHECK(VS::Actors::LiveNativeAnimation(world.actors[1]) != animation);

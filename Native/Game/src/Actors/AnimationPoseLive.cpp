@@ -1,7 +1,8 @@
 // Hand-maintained (tools/port/owned.csv).
 // Live binding for the typed animation pose (AnimationPose.cpp) and event
-// script (AnimationEvents.cpp): actor records and their poses, the SEQ banks
-// they bind, the module tables the events read, and the model workspace.
+// script (AnimationEvents.cpp): actor records and their poses, the native SEQ
+// banks they bind, the module tables the events read, and the model
+// workspace.
 #include "Actors/AnimationPoseLive.hpp"
 
 #include <algorithm>
@@ -12,7 +13,6 @@
 #include <optional>
 #include <span>
 #include <type_traits>
-#include <variant>
 
 #include "Actors/ActorMotionLive.hpp"
 #include "Actors/ActorRecord.hpp"
@@ -60,20 +60,12 @@ constexpr const char* kChannel = "actors.sequence";
 constexpr const char* kLookOperation = "UpdateMotionAndLookAt";
 constexpr const char* kCompanionOperation = "FinishCompanionAction";
 
-// Ids 220..253 play from the selected shared bank; 254 and 255 are the
-// special clips of shared slot 3.
-constexpr int kFirstSharedAnimation = 220;
-constexpr int kFirstSpecialAnimation = 254;
 // Finished steps, falls and reactions store this to reinitialize the next
 // clip. The old pose stays bound, so it must still unwind (#252).
 constexpr std::uint8_t kReinitializeSet = 0xFF;
 
-// The opcodes of the event length table (D_800E9298) and the sequence models
-// of the drawn weapon sounds (D_800E92DC).
-constexpr std::size_t kAnimationEventOpcodes = 68;
+// The sequence models of the drawn weapon sounds (D_800E92DC).
 constexpr std::size_t kDrawnWeaponSounds = 12;
-static_assert(std::size(VS::Actors::animationEventLengths) >=
-              kAnimationEventOpcodes);
 static_assert(std::size(VS::Actors::drawnWeaponSoundIds) >= kDrawnWeaponSounds);
 static_assert(std::size(VS::Actors::animationEventPoints) >=
               kAnimationEventPointCount);
@@ -92,137 +84,18 @@ constexpr int kLockedBoneMatrices = 2;
 
 std::uint8_t Bit(bool value) { return value ? 1 : 0; }
 
-std::intptr_t BankHandle(const void* bank) {
-  return reinterpret_cast<std::intptr_t>(bank);
-}
-
-bool MatchesBoundSet(int clip, std::uint8_t bound_set) {
-  return bound_set == kReinitializeSet || clip == bound_set;
-}
-
-void SetLastResolvedClip(int clip) {
-  VS::Actors::lastResolvedSequenceIndex =
-      std::bit_cast<char>(static_cast<std::uint8_t>(clip));
-}
-
-// The actor's banks by entry, remembering the address of the last one asked
-// for: the record holds them as writable addresses, which the event script
-// cursor keeps.
-class LiveAnimationBanks final : public AnimationBankSource {
- public:
-  explicit LiveAnimationBanks(const VS::Actors::ActorRecord& actor)
-      : actor_(actor) {}
-
-  [[nodiscard]] AnimationBankView Bank(const AnimationEntry& entry) override {
-    address_ = static_cast<std::uint8_t*>(Address(entry));
-    return {.loaded = address_ != nullptr,
-            .bytes = SequenceBankBytes(address_)};
-  }
-  [[nodiscard]] std::uint8_t* LastAddress() const { return address_; }
-
- private:
-  [[nodiscard]] void* Address(const AnimationEntry& entry) const {
-    switch (entry.bank) {
-      case AnimationBank::kOwned:
-        return actor_.owned_sequence;
-      case AnimationBank::kCommon:
-        return actor_.common_sequence;
-      case AnimationBank::kBattle:
-        return actor_.battle_sequence;
-      case AnimationBank::kShared:
-        return SharedBank(entry.shared_slot);
-      case AnimationBank::kWork:
-        return VS::Actors::sequenceWorkBuffer;
-    }
-    return nullptr;
-  }
-  // Shared banks 0..2 bind only native sets, which the live record holds no
-  // address for; slot 3 is the special-action sequence.
-  [[nodiscard]] void* SharedBank(int slot) const {
-    if (slot == kSpecialSharedSlot) return actor_.special_sequence;
-    if (slot < 0 || slot > kSpecialSharedSlot) {
-      VS::Core::Errorf(kChannel, "actor=%u shared SEQ slot %d refused",
-                       static_cast<unsigned>(actor_.instance.slot), slot);
-    }
-    return nullptr;
-  }
-
-  const VS::Actors::ActorRecord& actor_;
-  std::uint8_t* address_ = nullptr;
-};
-
-struct LiveHeader {
-  AnimationHeader header;
-  // The bank's writable address, when an entry selected one.
-  std::uint8_t* address = nullptr;
-};
-
-// decomp: BATTLE.PRG func_800AD494 (src/BATTLE/BATTLE.PRG/40564.c:2138)
-LiveHeader FindLiveHeader(const VS::Actors::ActorRecord& actor,
-                          int animation_id) {
-  LiveAnimationBanks banks(actor);
-  LiveHeader found{.header = FindActorAnimationHeader(
-                       LiveAnimationBankLimits(actor), banks, animation_id),
-                   .address = banks.LastAddress()};
-  ReportLiveAnimationHeader(found.address, animation_id, found.header.status);
-  switch (found.header.status) {
-    case AnimationHeaderStatus::kFound:
-    case AnimationHeaderStatus::kNoClip:
-    case AnimationHeaderStatus::kHeaderOutsideBank:
-      SetLastResolvedClip(found.header.clip);
-      break;
-    case AnimationHeaderStatus::kNoEntry:
-    case AnimationHeaderStatus::kNoBank:
-    case AnimationHeaderStatus::kUnregisteredBank:
-    case AnimationHeaderStatus::kMapOutsideBank:
-      break;
-  }
-  return found;
-}
-
-struct LiveBoundClip {
-  AnimationClipRef clip;
-  std::uint8_t* address = nullptr;
-};
-
-// F00998/44F14.c:610 and F00279/146C.c:9008 must undo the bound old pose.
-// The selector used for new clips can change before either consumer runs, so
-// a shared clip (220..253) unwinds from the native bank the actor's pose
-// bound, never from the selected shared slot; the live record holds no packed
-// shared bank to look it up in.
-std::optional<LiveBoundClip> FindLiveBoundClip(
-    const VS::Actors::ActorRecord& actor) {
-  const int animation = actor.animation_id;
-  if (animation >= kFirstSharedAnimation &&
-      animation < kFirstSpecialAnimation) {
-    return std::nullopt;
-  }
-  const LiveHeader found = FindLiveHeader(actor, animation);
-  if (found.header.status != AnimationHeaderStatus::kFound ||
-      BankHandle(found.address) != actor.animation_header ||
-      !MatchesBoundSet(found.header.clip, actor.animation_set)) {
-    return std::nullopt;
-  }
-  return LiveBoundClip{.clip = {.bank = found.header.bank,
-                                .header_offset = found.header.header_offset,
-                                .bones = actor.instance.bone_count},
-                       .address = found.address};
-}
-
 const char* Describe(AnimationEventStatus status) {
   switch (status) {
     case AnimationEventStatus::kDone:
       return "done";
     case AnimationEventStatus::kNoScript:
-      return "has a script in no registered bank";
+      return "has no native event script";
     case AnimationEventStatus::kScriptOverrun:
-      return "runs past its bank";
+      return "runs past its event records";
     case AnimationEventStatus::kReloadLimit:
       return "reloaded past the reload limit";
     case AnimationEventStatus::kDispatchLimit:
       return "dispatched past the event limit";
-    case AnimationEventStatus::kTableOutOfRange:
-      return "has an opcode past the length table";
     case AnimationEventStatus::kPointOutOfRange:
       return "names a point past the point table";
     case AnimationEventStatus::kVertexOutOfRange:
@@ -259,8 +132,8 @@ void ReportEventProblemOnce(const EventProblem& problem) {
                    static_cast<unsigned>(problem.op), Describe(problem.status));
 }
 
-// The module tables the events read: the lengths and weapon sounds in place,
-// the event points copied out of their halfword rows.
+// The module tables the events read: the weapon sounds in place, the event
+// points copied out of their halfword rows.
 class LiveEventTables {
  public:
   LiveEventTables() {
@@ -271,10 +144,7 @@ class LiveEventTables {
   }
 
   [[nodiscard]] AnimationEventTables View() const {
-    return {.lengths =
-                std::span<const std::uint8_t>(VS::Actors::animationEventLengths)
-                    .first(kAnimationEventOpcodes),
-            .weapon_sounds =
+    return {.weapon_sounds =
                 std::span<const std::uint8_t>(VS::Actors::drawnWeaponSoundIds)
                     .first(kDrawnWeaponSounds),
             .points = points_};
@@ -289,58 +159,33 @@ bool EventPlaybackRunning() {
              VS::Event::LiveScriptVm())) == kEventPlaybackRunning;
 }
 
-// The record and pose an event run acts on. The script cursor is kept as an
-// address into its bank: the pose's own bank, or the bound bank a restart
-// starts it in.
+// The record and pose an event run acts on. The script cursor is the pose's
+// native event cursor (#205).
 class LiveEventHost final : public AnimationEventHost {
  public:
   LiveEventHost(VS::Actors::ActorRecord& actor, VS::Actors::AnimationPose& pose,
-                std::uint8_t* bound_bank,
                 std::optional<std::uint16_t> bound_length = std::nullopt)
       : actor_(actor),
         pose_(pose),
-        bound_bank_(bound_bank),
         bound_length_(bound_length),
         id_(static_cast<int>(actor.instance.slot)) {}
 
-  [[nodiscard]] std::optional<EventScript> Script() const override {
-    if (const auto* native = LiveNativePose(actor_, pose_);
-        native != nullptr && native->bank) {
-      return native->events ? std::optional<EventScript>(*native->events)
-                            : std::nullopt;
-    }
-    const auto location = LocateInSequenceBank(pose_.event_script);
-    if (!location) {
+  [[nodiscard]] std::optional<NativeEventCursor> Script() const override {
+    const auto* native = LiveNativePose(actor_, pose_);
+    if (native == nullptr || !native->bank || !native->events) {
       return std::nullopt;
     }
-    return EventScriptPosition{.bank = location->bank,
-                               .offset = location->offset};
+    return *native->events;
   }
-  void StoreCursor(const EventScript& script, std::uint16_t frame) override {
-    if (const auto* cursor = std::get_if<NativeEventCursor>(&script)) {
-      auto* native = LiveNativePose(actor_, pose_);
-      if (native == nullptr) {
-        ReportEventProblem(AnimationEventStatus::kNoScript, 0);
-        return;
-      }
-      native->events = *cursor;
-      pose_.event_script = nullptr;
-      pose_.next_event_frame = frame;
-      return;
-    }
-    const auto* position = std::get_if<EventScriptPosition>(&script);
-    if (position == nullptr) {
+  void StoreCursor(const NativeEventCursor& cursor,
+                   std::uint16_t frame) override {
+    auto* native = LiveNativePose(actor_, pose_);
+    if (native == nullptr) {
       ReportEventProblem(AnimationEventStatus::kNoScript, 0);
       return;
     }
-    std::uint8_t* bank = WritableBank(position->bank);
-    if (bank == nullptr) {
-      ReportEventProblem(AnimationEventStatus::kNoScript, 0);
-      return;
-    }
-    pose_.event_script = bank + position->offset;
+    native->events = cursor;
     pose_.next_event_frame = frame;
-    if (auto* native = LiveNativePose(actor_, pose_)) native->events.reset();
   }
   [[nodiscard]] std::uint16_t NextEventFrame() const override {
     return pose_.next_event_frame;
@@ -520,49 +365,11 @@ class LiveEventHost final : public AnimationEventHost {
   // The event 58 action state of a finished companion.
   static constexpr std::uint8_t kFinishedActionState = 2;
 
-  // The writable address of `bank`: the bound bank, or the bank the pose's
-  // script lies in.
-  [[nodiscard]] std::uint8_t* WritableBank(
-      std::span<const std::uint8_t> bank) const {
-    if (bound_bank_ != nullptr && bound_bank_ == bank.data()) {
-      return bound_bank_;
-    }
-    const auto location = LocateInSequenceBank(pose_.event_script);
-    if (location && location->bank.data() == bank.data()) {
-      return pose_.event_script - location->offset;
-    }
-    return nullptr;
-  }
-
   VS::Actors::ActorRecord& actor_;
   VS::Actors::AnimationPose& pose_;
-  std::uint8_t* bound_bank_;
   std::optional<std::uint16_t> bound_length_;
   int id_;
 };
-
-AnimationPoseState LoadPoseState(const VS::Actors::AnimationPose& pose) {
-  return {.pose = LoadLiveSkeletalPose(pose),
-          .frame = pose.frame,
-          .next_event_frame = pose.next_event_frame,
-          .event_offset = std::nullopt,
-          .event_wait = pose.event_wait,
-          .holding_last_frame = pose.holding_last_frame != 0,
-          .animation_id = pose.animation_id};
-}
-
-void StorePoseState(const AnimationPoseState& state, std::uint8_t* bank,
-                    VS::Actors::AnimationPose& pose) {
-  StoreLiveSkeletalPose(state.pose, pose);
-  pose.frame = state.frame;
-  pose.next_event_frame = state.next_event_frame;
-  pose.event_wait = state.event_wait;
-  pose.holding_last_frame = state.holding_last_frame ? -1 : 0;
-  pose.animation_id = state.animation_id;
-  if (state.event_offset && bank != nullptr) {
-    pose.event_script = bank + *state.event_offset;
-  }
-}
 
 class LiveMotionLookHost final : public MotionLookHost {
  public:
@@ -724,20 +531,6 @@ AnimationBankLimits LiveAnimationBankLimits(
   return limits;
 }
 
-AnimationHeader FindLiveAnimationHeader(const VS::Actors::ActorRecord& actor,
-                                        int animation_id) {
-  return FindLiveHeader(actor, animation_id).header;
-}
-
-std::optional<AnimationClipRef> BoundLiveAnimationClip(
-    const VS::Actors::ActorRecord& actor) {
-  const auto bound = FindLiveBoundClip(actor);
-  if (!bound) {
-    return std::nullopt;
-  }
-  return bound->clip;
-}
-
 // decomp: BATTLE.PRG func_800AD714 (src/BATTLE/BATTLE.PRG/44F14.c:168)
 int RunLiveAnimationEvents(VS::Actors::ActorRecord& actor,
                            VS::Actors::AnimationPose& pose, int mode) {
@@ -746,7 +539,7 @@ int RunLiveAnimationEvents(VS::Actors::ActorRecord& actor,
                      static_cast<unsigned>(actor.instance.slot), mode);
     return 0;
   }
-  LiveEventHost host(actor, pose, nullptr);
+  LiveEventHost host(actor, pose);
   const LiveEventTables tables;
   return RunAnimationEvents(host, tables.View(),
                             static_cast<AnimationEventMode>(mode))
@@ -764,62 +557,18 @@ int RestartLiveAnimationEvents(VS::Actors::ActorRecord& actor) {
       return -1;
     }
     native->blend_pose = native->pose;
-    LiveEventHost host(actor, actor.blend_pose, nullptr,
+    LiveEventHost host(actor, actor.blend_pose,
                        native->pose.bank->clips[native->pose.clip].length);
-    host.StoreCursor(*events, events->events->events.front().frame);
     const LiveEventTables tables;
-    RunAnimationEvents(host, tables.View(), AnimationEventMode::kUnwind);
+    RestartNativeAnimationEvents(host, tables.View(), *events);
     return 0;
   }
-  const std::optional<LiveBoundClip> bound = FindLiveBoundClip(actor);
-  LiveEventHost host(actor, actor.blend_pose, bound ? bound->address : nullptr);
-  const LiveEventTables tables;
-  const std::optional<AnimationClipRef> clip =
-      bound ? std::optional(bound->clip) : std::nullopt;
-  if (RestartActorAnimationEvents(host, tables.View(), clip,
-                                  actor.vertices_displaced != 0) ==
-      EventRestart::kUnavailable) {
-    VS::Core::Errorf(kChannel,
-                     "cannot unwind actor=%u animation=%u: unavailable events",
-                     static_cast<unsigned>(actor.instance.slot),
-                     static_cast<unsigned>(actor.animation_id));
-    return -1;
-  }
-  return 0;
-}
-
-// decomp: BATTLE.PRG func_800AD494 (src/BATTLE/BATTLE.PRG/40564.c:2138)
-// A bank without a registered extent, or a map entry or header outside it,
-// is reported and refused instead of returned.
-std::intptr_t FindLiveActorAnimationHeader(void* actor, int animation_id,
-                                           std::uint16_t** header_out) {
-  if (header_out == nullptr) {
-    VS::Core::Errorf(kChannel,
-                     "Animation header lookup requires a header output");
-    return 0;
-  }
-  *header_out = nullptr;
-  if (actor == nullptr) {
-    VS::Core::Errorf(kChannel, "Animation header lookup requires an actor");
-    return 0;
-  }
-  const LiveHeader found = FindLiveHeader(
-      *static_cast<const VS::Actors::ActorRecord*>(actor), animation_id);
-  switch (found.header.status) {
-    case AnimationHeaderStatus::kFound:
-      *header_out = reinterpret_cast<std::uint16_t*>(
-          found.address + found.header.header_offset);
-      return BankHandle(found.address);
-    case AnimationHeaderStatus::kNoClip:
-      return BankHandle(found.address);
-    case AnimationHeaderStatus::kNoEntry:
-    case AnimationHeaderStatus::kNoBank:
-    case AnimationHeaderStatus::kUnregisteredBank:
-    case AnimationHeaderStatus::kMapOutsideBank:
-    case AnimationHeaderStatus::kHeaderOutsideBank:
-      return 0;
-  }
-  return 0;
+  // Without a native pose bank there are no events to revert (#205).
+  VS::Core::Errorf(kChannel,
+                   "cannot unwind actor=%u animation=%u: unavailable events",
+                   static_cast<unsigned>(actor.instance.slot),
+                   static_cast<unsigned>(actor.animation_id));
+  return -1;
 }
 
 // decomp: BATTLE.PRG func_800AD008 (src/BATTLE/BATTLE.PRG/40564.c:2027)
@@ -835,24 +584,13 @@ void InitializeLiveActorAnimationPose(VS::Actors::ActorRecord* actor,
   }
   actor->vertices_displaced = 0;
   if (InitializeLiveNativePose(*actor, *pose)) return;
+  // No native clip: the pose restarts at frame 0 without root motion and
+  // its keys are left as they were (#205).
   if (auto* native = LiveNativePose(*actor, *pose)) *native = {};
-  const LiveHeader found = FindLiveHeader(*actor, actor->animation_id);
-  std::optional<AnimationClipRef> clip;
-  if (found.header.status == AnimationHeaderStatus::kFound) {
-    clip = AnimationClipRef{.bank = found.header.bank,
-                            .header_offset = found.header.header_offset,
-                            .bones = actor->instance.bone_count};
-  }
-  AnimationPoseState state = LoadPoseState(*pose);
-  const PoseStart start =
-      InitializeActorAnimationPose(clip, actor->animation_id, state);
-  StorePoseState(state, found.address, *pose);
-  if (start == PoseStart::kOutOfBank) {
-    VS::Core::Errorf(kChannel,
-                     "actor=%u animation=%u has a clip start outside its bank",
-                     static_cast<unsigned>(actor->instance.slot),
-                     static_cast<unsigned>(actor->animation_id));
-  }
+  pose->frame = 0;
+  pose->event_wait = 0;
+  pose->scale_keys[kRootPoseKey] = {};
+  pose->scale_deltas[kRootPoseKey].pad = 0;
 }
 
 // decomp: BATTLE.PRG func_800AF6E8 (src/BATTLE/BATTLE.PRG/44F14.c:1071)

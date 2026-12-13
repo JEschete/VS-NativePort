@@ -142,11 +142,6 @@ static_assert(_Alignof(VS::Actors::ActorModelSlot) >=
 // bytes, the bones follow.
 static_assert(sizeof(VS::Actors::ShpModel) == 64, "SHP header layout");
 static_assert(offsetof(VS::Actors::ShpModel, bones) == 64, "SHP bones offset");
-static_assert(offsetof(VS::Actors::SeqAnimationBank, headers) == 8,
-              "SEQ bank header layout");
-static_assert(sizeof((static_cast<VS::Actors::ActorRecord*>(nullptr))
-                         ->animation_header) == sizeof(void*),
-              "SEQ bank cache must be pointer-sized");
 
 // Runtime views must follow the native object, including pointers hidden in the
 // original PS1 padding.

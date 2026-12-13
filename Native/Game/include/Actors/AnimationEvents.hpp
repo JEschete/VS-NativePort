@@ -7,10 +7,8 @@
 #include <memory>
 #include <optional>
 #include <span>
-#include <variant>
 
 #include "Actors/ActorMotion.hpp"
-#include "Actors/AnimationPose.hpp"
 #include "Actors/ModelRendering.hpp"
 #include "Actors/SequencePlayback.hpp"
 #include "Actors/TextureAnimation.hpp"
@@ -18,15 +16,14 @@
 #include "Render/ModelGeometry.hpp"
 
 namespace VS::Content {
-struct SeqBank;
 struct SeqEvents;
 }  // namespace VS::Content
 
-// The SEQ animation event script: native event records or the bounded legacy
-// byte script. Events play animations, sounds, weapon trails, texture
-// and palette changes, shadow blends and SHP vertex moves. Every script read
-// is bounded by its source, every table index by its table, and a run by a
-// reload budget; a script that leaves its source or a table stops the run.
+// The SEQ animation event script over native event records (#205). Events
+// play animations, sounds, weapon trails, texture and palette changes, shadow
+// blends and SHP vertex moves. Every event read is bounded by its record list,
+// every table index by its table, and a run by a reload budget; a script that
+// leaves its records stops the run.
 namespace VS::Actors {
 // The no-event frame a finished or stopped script leaves as the next event.
 inline constexpr std::uint16_t kNoEventFrame = 0xFFFF;
@@ -59,19 +56,11 @@ using ShadowPointWords = std::array<std::uint16_t, kShadowPointWords>;
 // Opcode-indexed BATTLE.PRG tables, as the owner of the module image holds
 // them.
 struct AnimationEventTables {
-  // The bytes each legacy opcode takes (D_800E9298, 68 entries).
-  std::span<const std::uint8_t> lengths;
   // The sound event 4 plays for a drawn weapon, by sequence model
   // (D_800E92DC, 12 entries).
   std::span<const std::uint8_t> weapon_sounds;
   // The shadow expand rate, shrink rate and level of event 60 (8 entries).
   std::span<const ShadowPointWords> points;
-};
-
-// An event script's position: the bank it lies in and its offset there.
-struct EventScriptPosition {
-  std::span<const std::uint8_t> bank;
-  std::size_t offset = 0;
 };
 
 struct NativeEventCursor {
@@ -82,21 +71,18 @@ struct NativeEventCursor {
   bool operator==(const NativeEventCursor&) const = default;
 };
 
-using EventScript = std::variant<EventScriptPosition, NativeEventCursor>;
-
 enum class AnimationEventStatus : std::uint8_t {
   kDone,
   // Stopped the run: the pose supplied no script.
   kNoScript,
-  // Stopped the run: an event, its operands or its frame exceed the source.
+  // Stopped the run: an event or its operands exceed its records.
   kScriptOverrun,
   // Stopped the run: the events reloaded the cursor more than
   // kAnimationEventReloadLimit times.
   kReloadLimit,
   // Stopped the run: it dispatched kAnimationEventDispatchLimit events.
   kDispatchLimit,
-  // Stopped the run: the opcode lies past the length table.
-  kTableOutOfRange,
+
   // Skipped the event: event 60's point lies past the point table.
   kPointOutOfRange,
   // Skipped the event: the vertex lies past the model's vertices, or the
@@ -132,8 +118,8 @@ class AnimationEventHost {
   virtual ~AnimationEventHost() = default;
 
   // The pose's script and its cursor.
-  [[nodiscard]] virtual std::optional<EventScript> Script() const = 0;
-  virtual void StoreCursor(const EventScript& position,
+  [[nodiscard]] virtual std::optional<NativeEventCursor> Script() const = 0;
+  virtual void StoreCursor(const NativeEventCursor& position,
                            std::uint16_t frame) = 0;
   [[nodiscard]] virtual std::uint16_t NextEventFrame() const = 0;
   virtual void SetNextEventFrame(std::uint16_t frame) = 0;
@@ -222,23 +208,13 @@ AnimationEventRun RunAnimationEvents(AnimationEventHost& host,
                                      const AnimationEventTables& tables,
                                      AnimationEventMode mode);
 
+// Replays the bound clip's events from `start`, its first event, in unwind
+// mode, reverting the vertex moves they made. A cursor without events returns
+// kNoScript and changes nothing.
+AnimationEventRun RestartNativeAnimationEvents(
+    AnimationEventHost& host, const AnimationEventTables& tables,
+    const NativeEventCursor& start);
+
 // decomp: BATTLE.PRG func_800AE46C. Events 40 and 41 do nothing.
 void IgnoreAnimationEvent();
-
-enum class EventRestart : std::uint8_t {
-  // The blend pose's script was reverted to the clip's length.
-  kUnwound,
-  // The clip has no events to revert.
-  kNoEvents,
-  // The clip, its events or, for a moved model, any events are missing.
-  kUnavailable,
-};
-
-// decomp: BATTLE.PRG func_800AE47C. Reverts the vertex events of the clip
-// bound to the blend pose (`host` acts on the blend pose): the script starts
-// over and runs in kUnwind mode. A model moved by events whose clip has none
-// cannot be reverted.
-EventRestart RestartActorAnimationEvents(
-    AnimationEventHost& host, const AnimationEventTables& tables,
-    const std::optional<AnimationClipRef>& bound, bool pose_overridden);
 }  // namespace VS::Actors

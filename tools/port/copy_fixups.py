@@ -278,7 +278,7 @@ _ACTORS_ANIMATION_LIVE = {
 # instead, in the original argument order. No module image stores any of these addresses.
 _ACTORS_ANIMATION_POSE_LIVE = {
     r"Native\Game\include\Actors\AnimationPoseLive.hpp": (
-        ("FindLiveActorAnimationHeader", "F00993"), ("InitializeLiveActorAnimationPose", "F00992"),
+        ("InitializeLiveActorAnimationPose", "F00992"),
         ("UpdateLiveActorAnimationBlend", "F01009"), ("UpdateLiveMotionAndLookAt", "F04130")),
 }
 
@@ -560,8 +560,7 @@ NATIVE_HELPER_HEADERS = {
                     "GimmickAppearanceTransition")},
     "VS::Menu::Files::UpdateLiveContainerSave": r"Native\Game\include\Save\NativeContainerLive.hpp",
     **{name: r"Native\Game\include\Actors\SequencePlaybackLive.hpp"
-       for name in ("VS::Actors::AdvanceLiveSkeletalAnimation", "VS::Actors::BlendLiveActorPose",
-                    "VS::Actors::RegisterSequenceBank", "VS::Actors::RegisterSequenceBankCopy")},
+       for name in ("VS::Actors::AdvanceLiveSkeletalAnimation", "VS::Actors::BlendLiveActorPose")},
     **{name: r"Native\Game\include\Save\MenuAssetsLive.hpp"
        for name in ("VS::Save::MemoryCard::StepLiveMenuResources", "VS::Save::MemoryCard::ReleaseLiveMenuResources",
                     "VS::Save::MemoryCard::StepLiveTitleResources", "VS::Save::MemoryCard::ReleaseLiveTitleResources")},
@@ -6105,8 +6104,6 @@ ONDISC_OFFSETS: dict[str, str] = {
     "T00252.004": "SHP polygon section",
     "T00460.000": "SEQ first section (animation data)",
     "T00460.001": "SEQ second section (animation map)",
-    "T00474.000": "SEQ animation data (the first section, through Actors::SeqAnimationBank)",
-    "T00474.001": "SEQ animation map (Actors::SeqAnimationBank views a SEQ buffer)",
 }
 
 # Reviewed fixes to copied type definitions: type id -> [(old, new, reason)]. Checked by Native\Tests\src\LayoutAsserts.cpp.
@@ -6622,15 +6619,6 @@ REGEX_FIXES += [
         ("Actors::ClearActorBonePoseLocks",
          (('arg0', 'actor'),),
          "F00985 40564.c:2221 clears both lockedBone entries and each model bone poseLockSlot."),
-        ("Actors::DecodeInitialPoseVector",
-         (('arg0', 'pose_key'), ('arg1', 'encoded_vector'), ('arg2', 'base_animation_index'), ('a3', 'component_value')),
-         "F00990 40564.c:2561-2590 and inline alias2592-2621: three big-endian16 components doubled into pose key; pad6 for standalone base-animation index0xFF, else0. Caller InitializeActorAnimationPose at2623 uses header byte2 as referenced/base animation index. Preserve raw pointer arithmetic including [339]; no layout change."),
-        ("Actors::FindActorAnimationHeader",
-         (('arg0', 'actor_context'), ('arg1', 'animation_id'), ('arg2', 'header_out')),
-         "F00993 40564.c:2719: void* context casts to actor, animation id selects owned/common/battle/shared bank and mapped header index; header_out is null on absent mapping, bank returned separately."),
-        ("Actors::RestartActorAnimationEvents",
-         (('arg0', 'actor'), ('sp10', 'animation_header'), ('v0', 'animation_bank'), ('temp_a3', 'event_data'), ('var_v1', 'next_event_frame'), ('var_a3', 'event_script')),
-         "F00998 44F14.c:610-635: header[2] points to event data; first byte or FF plus next byte decodes next event frame; remaining bytes become blendPose.eventScript. Names preserve native checked offset resolution and event restart mode2."),
         ("Actors::UpdateActorAnimationBlend",
          (('arg0', 'actor'), ('v5b2', 'frames_per_step')),
          "F01009 44F14.c:1146: actor supplies pose, blend counters, bone count and motion/look-at updates across blend and nonblend paths."),

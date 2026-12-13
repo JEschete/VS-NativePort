@@ -1499,13 +1499,13 @@ TEST_CASE("Timeline section and track indices retain block-relative offsets",
 TEST_CASE("Sequence release distinguishes actor slots from one-based banks",
           "[content][semantic-names][sequence]") {
   ActorAssetState state;
-  state.records[0].battle_sequence = &state.sequence;
+  state.records[0].sequence_model_id = 5;
   CHECK(Content::ReleaseLiveActorSequence(0, 0) == 0);
-  CHECK(state.records[0].battle_sequence == nullptr);
+  CHECK(state.records[0].sequence_model_id == 0);
   // Kind 1 names shared bank 1, not actor slot 1.
-  state.records[1].battle_sequence = &state.sequence;
+  state.records[1].sequence_model_id = 5;
   CHECK(Content::ReleaseLiveActorSequence(1, 1) == 0);
-  CHECK(state.records[1].battle_sequence == &state.sequence);
+  CHECK(state.records[1].sequence_model_id == 5);
   CHECK(Content::ReleaseLiveActorSequence(1, 1) == 0);
 }
 

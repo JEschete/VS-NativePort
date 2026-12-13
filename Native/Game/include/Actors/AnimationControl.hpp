@@ -20,15 +20,9 @@
 // checked for one do nothing, and those that dereferenced one now refuse it
 // with a warning on the "actors" channel (#295).
 namespace VS::Actors {
-// A loaded sequence bank (an animation header's owner) or none.
-enum class SequenceHandle : std::uintptr_t { kNone = 0 };
-// A position in an animation event script or none.
-enum class EventScriptHandle : std::uintptr_t { kNone = 0 };
-
-// A pose's event cursor (VS::Actors::AnimationPose event_script,
-// next_event_frame).
+// A pose's event cursor (VS::Actors::AnimationPose next_event_frame and the
+// native pose's event cursor).
 struct PoseEventCursor {
-  EventScriptHandle script = EventScriptHandle::kNone;
   std::uint16_t next_event_frame = 0;
   std::optional<NativeEventCursor> native = std::nullopt;
 
@@ -64,7 +58,6 @@ struct AnimationActor {
   // Actor record.
   std::uint8_t animation_id = 0;
   std::uint8_t animation_set = 0;
-  SequenceHandle animation_header = SequenceHandle::kNone;
   std::shared_ptr<const Content::SeqBank> native_bank{};
   std::int16_t animation_length = 0;
   std::uint8_t queued_animation = 0;
@@ -103,11 +96,10 @@ struct AnimationActor {
                          const AnimationActor&) = default;
 };
 
-// An animation lookup (func_800AD494): the bank holding the animation, or
-// none, whether the bank has the animation's entry, the entry's frame count
-// and the map index the lookup read.
+// An animation lookup (func_800AD494): whether the native bank holding the
+// animation has its entry, the entry's frame count, the map index the lookup
+// read and the bank, or none.
 struct AnimationLookup {
-  SequenceHandle bank = SequenceHandle::kNone;
   bool has_entry = false;
   std::int16_t length = 0;
   std::uint8_t resolved_set = 0;

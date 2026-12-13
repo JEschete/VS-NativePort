@@ -8,7 +8,6 @@
 #include <cstdint>
 #include <optional>
 #include <span>
-#include <variant>
 
 #include "Actors/ActorMotion.hpp"
 #include "Audio/ActorSound.hpp"
@@ -84,8 +83,6 @@ enum class EventOp : std::uint8_t {
 
 // Opcodes 0-64; 65 and above end the script.
 constexpr std::size_t kEventOpCount = 65;
-// Event 41 skips five bytes past its length.
-constexpr std::size_t kIgnoredLongExtraBytes = 5;
 
 // Operand bytes by event layout.
 constexpr std::uint8_t kOverlayCopyOperands = 3;
@@ -700,51 +697,12 @@ AnimationEventRun Stop(AnimationEventHost& host, AnimationEventStatus status,
   return {.status = status};
 }
 
-[[nodiscard]] bool Fits(std::span<const std::uint8_t> bank, std::size_t offset,
-                        std::size_t count) {
-  return offset <= bank.size() && count <= bank.size() - offset;
-}
-
 // One step of the run: what the event at `position` did, or the stop.
 struct EventStep {
   std::optional<EventFlow> flow;
   AnimationEventStatus stop = AnimationEventStatus::kDone;
   std::uint8_t op = 0;
-  std::size_t length = 0;
 };
-
-EventStep DispatchEvent(EventContext& ctx,
-                        const EventScriptPosition& position) {
-  EventStep step{};
-  if (!Fits(position.bank, position.offset, 1)) {
-    step.stop = AnimationEventStatus::kScriptOverrun;
-    return step;
-  }
-  step.op = position.bank[position.offset];
-  const EventDefinition* event = FindEvent(step.op);
-  if (event == nullptr) {
-    return step;
-  }
-  if (step.op >= ctx.tables.lengths.size()) {
-    step.stop = AnimationEventStatus::kTableOutOfRange;
-    return step;
-  }
-  step.length = ctx.tables.lengths[step.op];
-  if (step.op == static_cast<std::uint8_t>(EventOp::kIgnoredLong)) {
-    step.length += kIgnoredLongExtraBytes;
-  }
-  const std::size_t extent =
-      std::max(step.length, std::size_t{event->operand_bytes} + 1);
-  if (!Fits(position.bank, position.offset, extent)) {
-    step.stop = AnimationEventStatus::kScriptOverrun;
-    return step;
-  }
-  ctx.op = step.op;
-  ctx.operands = position.bank.subspan(position.offset + 1, extent - 1);
-  step.flow =
-      ModeDispatches(ctx.mode, step.op) ? event->run(ctx) : EventFlow::kNext;
-  return step;
-}
 
 const Content::SeqEvent* NativeEventAt(const NativeEventCursor& position) {
   return position.events && position.event < position.events->events.size()
@@ -772,40 +730,19 @@ EventStep DispatchNativeEvent(EventContext& ctx,
   return step;
 }
 
-std::optional<std::uint8_t> ScriptOp(const EventScript& script) {
-  if (const auto* native = std::get_if<NativeEventCursor>(&script)) {
-    const Content::SeqEvent* event = NativeEventAt(*native);
-    return event == nullptr ? std::nullopt
-                            : std::optional<std::uint8_t>{event->op};
-  }
-  const auto& bytes = std::get<EventScriptPosition>(script);
-  return Fits(bytes.bank, bytes.offset, 1)
-             ? std::optional<std::uint8_t>{bytes.bank[bytes.offset]}
-             : std::nullopt;
+std::optional<std::uint8_t> ScriptOp(const NativeEventCursor& script) {
+  const Content::SeqEvent* event = NativeEventAt(script);
+  return event == nullptr ? std::nullopt
+                          : std::optional<std::uint8_t>{event->op};
 }
 
-EventStep DispatchScriptEvent(EventContext& ctx, const EventScript& script) {
-  if (const auto* native = std::get_if<NativeEventCursor>(&script)) {
-    return DispatchNativeEvent(ctx, *native);
+std::optional<std::uint16_t> NextScriptEvent(NativeEventCursor& script) {
+  if (!script.events || script.event >= script.events->events.size() ||
+      script.events->events.size() - script.event <= 1) {
+    return std::nullopt;
   }
-  return DispatchEvent(ctx, std::get<EventScriptPosition>(script));
-}
-
-std::optional<std::uint16_t> NextScriptEvent(EventScript& script,
-                                             std::size_t length) {
-  if (auto* native = std::get_if<NativeEventCursor>(&script)) {
-    if (!native->events || native->event >= native->events->events.size() ||
-        native->events->events.size() - native->event <= 1) {
-      return std::nullopt;
-    }
-    ++native->event;
-    return native->events->events[native->event].frame;
-  }
-  auto& bytes = std::get<EventScriptPosition>(script);
-  const auto cursor = ReadEventCursor(bytes.bank, bytes.offset + length);
-  if (!cursor) return std::nullopt;
-  bytes.offset = cursor->offset;
-  return cursor->frame;
+  ++script.event;
+  return script.events->events[script.event].frame;
 }
 }  // namespace
 
@@ -815,7 +752,6 @@ bool StopsAnimationEvents(AnimationEventStatus status) noexcept {
     case AnimationEventStatus::kScriptOverrun:
     case AnimationEventStatus::kReloadLimit:
     case AnimationEventStatus::kDispatchLimit:
-    case AnimationEventStatus::kTableOutOfRange:
       return true;
     default:
       return false;
@@ -823,8 +759,8 @@ bool StopsAnimationEvents(AnimationEventStatus status) noexcept {
 }
 
 // decomp: BATTLE.PRG func_800AD714 (src/BATTLE/BATTLE.PRG/44F14.c:168)
-// The script is read through its bank's registered extent instead of a
-// pointer, and every table index is bounded. The frame event 2 starts its
+// The script is a cursor into native event records instead of a pointer
+// (#205), and every table index is bounded. The frame event 2 starts its
 // fallback animation at is 0 on the first event, as the original's $s1 is
 // (#297). A terminating opcode ends the script in every mode, where the
 // filtered modes stepped over it by an unbounded length.
@@ -837,7 +773,7 @@ AnimationEventRun RunAnimationEvents(AnimationEventHost& host,
                    .operands = {},
                    .carried = 0,
                    .problem = std::nullopt};
-  std::optional<EventScript> position = host.Script();
+  std::optional<NativeEventCursor> position = host.Script();
   int reloads = 0;
   for (int dispatched = 0;; ++dispatched) {
     if (dispatched >= kAnimationEventDispatchLimit) {
@@ -851,7 +787,7 @@ AnimationEventRun RunAnimationEvents(AnimationEventHost& host,
       return {.status = ctx.problem.value_or(AnimationEventStatus::kDone),
               .value = host.NextEventFrame()};
     }
-    const EventStep step = DispatchScriptEvent(ctx, *position);
+    const EventStep step = DispatchNativeEvent(ctx, *position);
     if (step.stop != AnimationEventStatus::kDone) {
       return Stop(host, step.stop, step.op);
     }
@@ -871,7 +807,7 @@ AnimationEventRun RunAnimationEvents(AnimationEventHost& host,
         host.SetFrame(0);
         break;
       case EventFlow::kNext: {
-        const auto frame = NextScriptEvent(*position, step.length);
+        const auto frame = NextScriptEvent(*position);
         if (!frame) {
           return Stop(host, AnimationEventStatus::kScriptOverrun, step.op);
         }
@@ -890,32 +826,16 @@ AnimationEventRun RunAnimationEvents(AnimationEventHost& host,
   }
 }
 
+AnimationEventRun RestartNativeAnimationEvents(
+    AnimationEventHost& host, const AnimationEventTables& tables,
+    const NativeEventCursor& start) {
+  if (!start.events || start.events->events.empty()) {
+    return {.status = AnimationEventStatus::kNoScript};
+  }
+  host.StoreCursor(start, start.events->events.front().frame);
+  return RunAnimationEvents(host, tables, AnimationEventMode::kUnwind);
+}
+
 // decomp: BATTLE.PRG func_800AE46C (src/BATTLE/BATTLE.PRG/44F14.c:590)
 void IgnoreAnimationEvent() {}
-
-// decomp: BATTLE.PRG func_800AE47C (src/BATTLE/BATTLE.PRG/44F14.c:610)
-// The bound clip comes from the caller with its bank's registered extent,
-// and its event word and first cursor are bounded by that bank.
-EventRestart RestartActorAnimationEvents(
-    AnimationEventHost& host, const AnimationEventTables& tables,
-    const std::optional<AnimationClipRef>& bound, bool pose_overridden) {
-  if (!bound) {
-    return EventRestart::kUnavailable;
-  }
-  const ClipEvents events = FindClipEvents(*bound);
-  switch (events.status) {
-    case ClipEventsStatus::kOutOfBank:
-      return EventRestart::kUnavailable;
-    case ClipEventsStatus::kNone:
-      return pose_overridden ? EventRestart::kUnavailable
-                             : EventRestart::kNoEvents;
-    case ClipEventsStatus::kStarts:
-      break;
-  }
-  host.StoreCursor(
-      EventScriptPosition{.bank = bound->bank, .offset = events.cursor.offset},
-      events.cursor.frame);
-  RunAnimationEvents(host, tables, AnimationEventMode::kUnwind);
-  return EventRestart::kUnwound;
-}
 }  // namespace VS::Actors
