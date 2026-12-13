@@ -835,6 +835,27 @@
     <Filter Include="tools\PSX\VagrantStory\vstrack\.github">
       <UniqueIdentifier>{ECD5F2B8-D1FC-5CCE-B3A9-D9DE5AB9C468}</UniqueIdentifier>
     </Filter>
+    <Filter Include="tools\experimental">
+      <UniqueIdentifier>{DAC19119-0BDD-5B80-8FF3-8A2C4FB70928}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="tools\experimental\lune_import">
+      <UniqueIdentifier>{9D9328C0-C0CB-5D4F-8729-53CAC373CCA4}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="tools\experimental\lune_import\work">
+      <UniqueIdentifier>{EA167B7B-47FA-5DE3-AC18-C2D493A1425E}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="tools\experimental\lune_import\work\backup">
+      <UniqueIdentifier>{843D2E1D-6273-58B5-9406-29DCE4089F02}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="tools\experimental\lune_import\work\out">
+      <UniqueIdentifier>{CCF3C103-0136-5477-8A17-3DA0C5EEB13E}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="tools\experimental\lune_import\work\out\preview">
+      <UniqueIdentifier>{0A141C75-0BF7-557C-B574-39151BA27F55}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="tools\experimental\lune_import\work\out\vs">
+      <UniqueIdentifier>{1BD62A7D-723C-5078-BDB9-481C9C46E3F3}</UniqueIdentifier>
+    </Filter>
     <Filter Include="tools\ledger">
       <UniqueIdentifier>{DDE09876-6884-5FCD-A09E-BD8A6237F78A}</UniqueIdentifier>
     </Filter>
@@ -881,6 +902,21 @@
     </None>
     <None Include="..\..\Base\Analysis\Ghidra\Extensions\ghidra_psx_ldr">
       <Filter>tools\Base\Analysis\Ghidra\Extensions</Filter>
+    </None>
+    <None Include="..\..\experimental\lune_import\work\backup\00.image.json">
+      <Filter>tools\experimental\lune_import\work\backup</Filter>
+    </None>
+    <None Include="..\..\experimental\lune_import\work\out\lune_src.json">
+      <Filter>tools\experimental\lune_import\work\out</Filter>
+    </None>
+    <None Include="..\..\experimental\lune_import\work\out\lune_src.sprint.json">
+      <Filter>tools\experimental\lune_import\work\out</Filter>
+    </None>
+    <None Include="..\..\experimental\lune_import\work\out\preview\jobs.json">
+      <Filter>tools\experimental\lune_import\work\out\preview</Filter>
+    </None>
+    <None Include="..\..\experimental\lune_import\work\out\vs\00.image.json">
+      <Filter>tools\experimental\lune_import\work\out\vs</Filter>
     </None>
     <None Include="..\..\ledger\add_missing_functions.py">
       <Filter>tools\ledger</Filter>
@@ -4531,6 +4567,9 @@
       <Filter>tools\test</Filter>
     </None>
     <None Include="..\..\test\test_regression.py">
+      <Filter>tools\test</Filter>
+    </None>
+    <None Include="..\..\test\verify_ending.ps1">
       <Filter>tools\test</Filter>
     </None>
     <None Include="..\..\test\verify_first_lever.py">

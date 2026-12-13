@@ -569,6 +569,11 @@
     <None Include="C:\Tools\Systems\Sega-Genesis\Toolchains\SGDK\changelog.txt" />
     <None Include="C:\Tools\Systems\Sega-Genesis\Toolchains\SGDK\license.txt" />
     <None Include="C:\Tools\Systems\Sega-Genesis\Toolchains\SGDK\readme.md" />
+    <None Include="C:\Tools\build\CMakeCache.txt" />
+    <None Include="C:\Tools\build\CMakeFiles\CMakeConfigureLog.yaml" />
+    <None Include="C:\Tools\build\CMakeFiles\TargetDirectories.txt" />
+    <None Include="C:\Tools\build\CMakeFiles\3.28.1\VCTargetsPath.txt" />
+    <None Include="C:\Tools\build\CMakeFiles\3.28.1\CompilerIdCXX\CompilerIdCXX.exe" />
     <None Include="C:\Tools\devkitPro\devkitProUpdate.ini" />
     <None Include="C:\Tools\devkitPro\devkitProUpdater-3.0.3.exe" />
     <None Include="C:\Tools\devkitPro\installed.ini" />

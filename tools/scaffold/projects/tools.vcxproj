@@ -26,6 +26,11 @@
   <ItemGroup>
     <None Include="..\..\.clang-format" />
     <None Include="..\..\Base\Analysis\Ghidra\Extensions\ghidra_psx_ldr" />
+    <None Include="..\..\experimental\lune_import\work\backup\00.image.json" />
+    <None Include="..\..\experimental\lune_import\work\out\lune_src.json" />
+    <None Include="..\..\experimental\lune_import\work\out\lune_src.sprint.json" />
+    <None Include="..\..\experimental\lune_import\work\out\preview\jobs.json" />
+    <None Include="..\..\experimental\lune_import\work\out\vs\00.image.json" />
     <None Include="..\..\ledger\add_missing_functions.py" />
     <None Include="..\..\ledger\boundaries.py" />
     <None Include="..\..\ledger\build_ledgers.py" />
@@ -1243,6 +1248,7 @@
     <None Include="..\..\test\slice-ai-ranking-wolves.json" />
     <None Include="..\..\test\test_content_schemas.py" />
     <None Include="..\..\test\test_regression.py" />
+    <None Include="..\..\test\verify_ending.ps1" />
     <None Include="..\..\test\verify_first_lever.py" />
     <None Include="..\..\vcpkg\ports\libchdr\bundled-notices.txt" />
     <None Include="..\..\vcpkg\ports\libchdr\portfile.cmake" />

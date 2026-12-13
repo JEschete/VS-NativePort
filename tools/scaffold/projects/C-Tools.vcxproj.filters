@@ -439,6 +439,18 @@
     <Filter Include="C-Tools\Systems\Sega-Genesis\Toolchains\SGDK">
       <UniqueIdentifier>{D3C20D3D-50D2-565F-8AB5-A390980B3CFF}</UniqueIdentifier>
     </Filter>
+    <Filter Include="C-Tools\build">
+      <UniqueIdentifier>{5AD6F2FC-4B9F-5218-AE3C-44610C05F965}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="C-Tools\build\CMakeFiles">
+      <UniqueIdentifier>{C87F8BCC-A96B-5838-9F47-D266FC4DA341}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="C-Tools\build\CMakeFiles\3.28.1">
+      <UniqueIdentifier>{982FB998-FB21-501E-BEDB-7F78A04E2B4E}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="C-Tools\build\CMakeFiles\3.28.1\CompilerIdCXX">
+      <UniqueIdentifier>{56D204D8-D349-58B9-A54D-6C1B4973DFAD}</UniqueIdentifier>
+    </Filter>
     <Filter Include="C-Tools\devkitPro">
       <UniqueIdentifier>{B337A600-BC82-5111-9E41-F9BFF1253424}</UniqueIdentifier>
     </Filter>
@@ -2189,6 +2201,21 @@
     </None>
     <None Include="C:\Tools\Systems\Sega-Genesis\Toolchains\SGDK\readme.md">
       <Filter>C-Tools\Systems\Sega-Genesis\Toolchains\SGDK</Filter>
+    </None>
+    <None Include="C:\Tools\build\CMakeCache.txt">
+      <Filter>C-Tools\build</Filter>
+    </None>
+    <None Include="C:\Tools\build\CMakeFiles\CMakeConfigureLog.yaml">
+      <Filter>C-Tools\build\CMakeFiles</Filter>
+    </None>
+    <None Include="C:\Tools\build\CMakeFiles\TargetDirectories.txt">
+      <Filter>C-Tools\build\CMakeFiles</Filter>
+    </None>
+    <None Include="C:\Tools\build\CMakeFiles\3.28.1\VCTargetsPath.txt">
+      <Filter>C-Tools\build\CMakeFiles\3.28.1</Filter>
+    </None>
+    <None Include="C:\Tools\build\CMakeFiles\3.28.1\CompilerIdCXX\CompilerIdCXX.exe">
+      <Filter>C-Tools\build\CMakeFiles\3.28.1\CompilerIdCXX</Filter>
     </None>
     <None Include="C:\Tools\devkitPro\devkitProUpdate.ini">
       <Filter>C-Tools\devkitPro</Filter>
