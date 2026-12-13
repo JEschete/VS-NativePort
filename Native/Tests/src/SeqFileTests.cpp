@@ -412,6 +412,47 @@ TEST_CASE("SEQ encoding refuses commands the game cannot read",
                 "260 frames do not fit a command of word deltas");
 }
 
+TEST_CASE("SEQ command runs survive their extra-byte boundary",
+          "[content-models][seq]") {
+  // The last run that fits the first byte, then the first that needs the
+  // extra byte, for each command form.
+  CHECK(CommandBytes(Command(31, {1, kNo, kNo})) == Of({0x9E, 0x01}));
+  CHECK(CommandBytes(Command(32, {1, kNo, kNo})) == Of({0x9F, 0x00, 0x01}));
+  CHECK(CommandBytes(Command(3, {kNo, kNo, kNo})) == Of({0x02, 0x00, 0x00}));
+  CHECK(CommandBytes(Command(4, {kNo, kNo, kNo})) ==
+        Of({0x03, 0x00, 0x00, 0x00}));
+  CHECK(CommandBytes(Command(259, {kNo, kNo, kNo})) ==
+        Of({0x03, 0xFF, 0x00, 0x00}));
+}
+
+TEST_CASE("SEQ event frames survive the long-frame byte",
+          "[content-models][seq]") {
+  content::SeqBank bank = LoneCommand(Command(32, {1, kNo, kNo}));
+  auto& track = std::get<content::SeqTrack>(bank.motion.at(0));
+  track.commands.push_back(Command(259, {kNo, kNo, kNo}));
+  track.commands.push_back(Command(4, {kNo, kNo, kNo}));
+  bank.motion.emplace_back(
+      content::SeqEvents{.events = {{.frame = 254, .op = 4, .arguments = {9}},
+                                    {.frame = 255, .op = 4, .arguments = {9}},
+                                    {.frame = 510, .op = 0, .arguments = {}}}});
+  bank.clips.at(0).length = 295;
+  bank.clips.at(0).events = 1;
+  const auto bytes = content::EncodeSeqBank(bank, 0, TestLengths());
+  INFO(ErrorOf(bytes));
+  REQUIRE(bytes.has_value());
+  // Frame 254 takes one byte; 255 and later take 0xFF and the frames past it.
+  const Bytes script =
+      Of({0xFE, 0x04, 0x09, 0xFF, 0x00, 0x04, 0x09, 0xFF, 0xFF, 0x00});
+  CHECK_FALSE(std::ranges::search(*bytes, script).empty());
+  const auto decoded = content::DecodeSeqBank(*bytes, 0, TestLengths());
+  INFO(ErrorOf(decoded));
+  REQUIRE(decoded.has_value());
+  CHECK(*decoded == bank);
+
+  std::get<content::SeqEvents>(bank.motion.at(1)).events.back().frame = 511;
+  CheckContains(EncodeError(bank, 0), "event 2's frame 511 is past 510");
+}
+
 TEST_CASE("SEQ encoding refuses what the bank cannot hold",
           "[content-models][seq]") {
   content::SeqBank bank = SampleBank();
