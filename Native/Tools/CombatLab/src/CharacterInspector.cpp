@@ -41,6 +41,20 @@ constexpr int kPaletteTop = 292;
 constexpr int kLine = 16;
 constexpr std::size_t kColorChannels = 4;
 constexpr std::array<std::string_view, 2> kPaletteNames{"normal", "pulsed"};
+std::string_view SequenceKindName(Content::ActorSequenceKind kind) {
+  using Kind = Content::ActorSequenceKind;
+  switch (kind) {
+    case Kind::kEmbedded:
+      return "embedded";
+    case Kind::kCommon:
+      return "common";
+    case Kind::kBattle:
+      return "battle";
+    case Kind::kSpecial:
+      return "special";
+  }
+  return "unknown";
+}
 
 std::expected<Bytes, std::string> PreviewRgba(const Content::NativeImage& image,
                                               std::size_t palette) {
@@ -84,6 +98,16 @@ std::expected<void, std::string> WriteBytes(
 
 Json CaptureMetadata(const Game::CharacterInspection& character,
                      std::size_t palette, std::uint64_t tick) {
+  Json sequences = Json::array();
+  for (const auto& sequence : character.sequences) {
+    sequences.push_back(
+        {{"kind", SequenceKindName(sequence.kind)},
+         {"id", sequence.id.empty() ? Json(nullptr) : Json(sequence.id)},
+         {"source",
+          sequence.source.empty() ? Json(nullptr) : Json(sequence.source)},
+         {"clips", sequence.clips},
+         {"playing", sequence.playing}});
+  }
   Json banks = Json::array();
   for (const auto& bank : character.shared_banks) {
     Json peers = Json::array();
@@ -120,6 +144,9 @@ Json CaptureMetadata(const Game::CharacterInspection& character,
           {"animation", character.animation},
           {"pose_frame", character.pose_frame},
           {"clip", character.clip ? Json(*character.clip) : Json(nullptr)},
+          {"clip_length", character.clip_length ? Json(*character.clip_length)
+                                                : Json(nullptr)},
+          {"sequences", std::move(sequences)},
           {"selected_shared_slot", character.selected_shared_slot},
           {"shared_banks", std::move(banks)},
           {"palette", kPaletteNames.at(palette)},
@@ -262,13 +289,24 @@ void DrawCharacterInspector(Canvas& canvas, int actor, std::size_t palette,
       }
     }
   }
+  const auto own = std::ranges::find_if(
+      character->sequences, &Game::CharacterSequenceInspection::playing);
+  const auto own_bank =
+      own == character->sequences.end()
+          ? std::string("NONE")
+          : std::format("{} {}", SequenceKindName(own->kind),
+                        own->id.empty() ? "UNRESOLVED" : own->id);
   const auto lines = std::to_array<std::string>(
       {std::format("MODEL: {}  TEXTURE: {}", character->model_source,
                    character->texture_source),
-       std::format("BONES {}  ANIMATION {}  CLIP {}  POSE FRAME {}",
+       std::format("BONES {}  ANIMATION {}  CLIP {}  POSE FRAME {} / {}",
                    character->bones, character->animation,
                    character->clip ? std::to_string(*character->clip) : "NONE",
-                   character->pose_frame),
+                   character->pose_frame,
+                   character->clip_length
+                       ? std::to_string(*character->clip_length)
+                       : "-"),
+       std::format("OWN SEQ: {}", own_bank),
        std::format("SHARED SLOT {}: {}", character->selected_shared_slot,
                    bank_source),
        std::format("SAME ENTRY PEERS {}  SHARED TEXTURE {}  UNKNOWN {}", peers,

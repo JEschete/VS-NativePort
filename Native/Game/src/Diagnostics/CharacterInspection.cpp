@@ -111,6 +111,36 @@ void InspectSharedBanks(
   }
 }
 
+void InspectOwnSequences(const Actors::NativeAnimationInstance& animation,
+                         const Content::ShpModelDocument& model,
+                         CharacterInspection& result) {
+  for (std::size_t kind = 0; kind < animation.banks.size(); ++kind) {
+    const auto& bank = animation.banks[kind];
+    if (!bank) continue;
+    CharacterSequenceInspection sequence{
+        .kind = static_cast<Content::ActorSequenceKind>(kind),
+        .clips = bank->clips.size(),
+        .playing = animation.pose.bank == bank};
+    if (model.embedded_sequence && &*model.embedded_sequence == bank.get()) {
+      sequence.id = model.id;
+      sequence.source = model.source;
+    } else if (const auto owned = std::ranges::find_if(
+                   model.sequences,
+                   [&](const Content::ShpSequenceBankDocument& document) {
+                     return &document.animation.file.bank == bank.get();
+                   });
+               owned != model.sequences.end()) {
+      sequence.id = owned->id;
+      sequence.source = owned->animation.source;
+    }
+    result.sequences.push_back(std::move(sequence));
+  }
+  const auto& pose = animation.pose;
+  if (pose.bank && pose.clip < pose.bank->clips.size()) {
+    result.clip_length = pose.bank->clips[pose.clip].length;
+  }
+}
+
 Content::NativeImage CropImage(const Content::NativeImage& image,
                                const Render::TexturePatch& patch,
                                std::size_t palette) {
@@ -161,6 +191,7 @@ std::expected<CharacterInspection, std::string> InspectLiveCharacter(int slot) {
   const auto* animation = Actors::LiveNativeAnimation(*actor);
   if (animation != nullptr) {
     if (animation->pose.bank) result.clip = animation->pose.clip;
+    InspectOwnSequences(*animation, *geometry->resource->definition, result);
     InspectSharedBanks(*animation, texture, result);
   }
   if (result.selected_shared_slot >= Content::kActorSequenceRefs) {

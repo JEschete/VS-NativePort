@@ -10,10 +10,22 @@
 #include <vector>
 
 #include "Actors/TextureAnimation.hpp"
+#include "Content/ActorAssetResources.hpp"
 #include "Content/AnimationSet.hpp"
 #include "Render/TextureInstance.hpp"
 
 namespace VS::Game {
+
+// One of the actor's own bound banks. The model's embedded bank is named by
+// the model; an OBJ SEQ bank by its stable bank ID. A bank the model does not
+// own (the material sequence) keeps an empty ID.
+struct CharacterSequenceInspection {
+  Content::ActorSequenceKind kind{};
+  std::string id{};
+  std::string source{};
+  std::size_t clips = 0;
+  bool playing = false;
+};
 
 struct CharacterBankPeer {
   int actor_slot = 0;
@@ -54,6 +66,8 @@ struct CharacterInspection {
   int animation = 0;
   int pose_frame = 0;
   std::optional<std::size_t> clip{};
+  std::optional<std::uint16_t> clip_length{};
+  std::vector<CharacterSequenceInspection> sequences{};
   std::size_t selected_shared_slot = 0;
   std::vector<CharacterBankInspection> shared_banks{};
   std::array<CharacterChannelInspection, Actors::kTextureAnimationChannels>

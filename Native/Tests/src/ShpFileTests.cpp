@@ -1454,6 +1454,44 @@ TEST_CASE("SEQ banks load from their owner's converted glTF",
   CheckEditedBankLoads(root);
 }
 
+void CheckStaleBankRefused(const ModelRoot& root, std::string_view expected) {
+  content::DataStore::ScopedOverride restore;
+  REQUIRE(content::DataStore::Open(root.Root()).has_value());
+  const auto stale = content::LoadCharacterAnimationDefinition(
+      *content::DataStore::Get(), "animation.untitled-079.common");
+  INFO(ErrorOf(stale));
+  REQUIRE_FALSE(stale.has_value());
+  CHECK(stale.error().contains(expected));
+}
+
+TEST_CASE(
+    "Changed SEQ sources and owners invalidate the bank until reconverted",
+    "[content-models][shp][seq]") {
+  const bool owner_changed = GENERATE(false, true);
+  CAPTURE(owner_changed);
+  const Bytes owner = OwningShp(ModelRoot::kFirstLba);
+  const ModelRoot root({{.path = std::string(kBankPath), .bytes = SampleSeq()},
+                        {.path = "OBJ/4F.SHP", .bytes = owner}});
+  REQUIRE(root.Convert().characters.converted == 1);
+  const Bytes edited = SampleSeq(1001);
+  REQUIRE(edited.size() == SampleSeq().size());
+  if (owner_changed) {
+    Bytes changed = owner;
+    changed.front() ^= std::byte{1};
+    WriteFile(root.Root() / "disc" / "OBJ" / "4F.SHP", changed);
+    CheckStaleBankRefused(
+        root, "stale seq-gltf dependency OBJ/4F.SHP for OBJ/4F_BT1.SEQ");
+    return;
+  }
+  WriteFile(root.Root() / "disc" / std::string(kBankPath), edited);
+  CheckStaleBankRefused(root, "stale seq-gltf source hash for OBJ/4F_BT1.SEQ");
+  const extract::ModelConversionReport rerun = root.Convert().characters;
+  CHECK(rerun.converted == 1);
+  CHECK(rerun.removed == 0);
+  CHECK(LoadSeq(root.Root(), root.Read(0)) == edited);
+  CHECK(root.Convert().characters.unchanged == 1);
+}
+
 TEST_CASE("Shared model banks reload metadata-preserving animation edits",
           "[content-models][shp][seq][model-cache]") {
   const ModelRoot root(

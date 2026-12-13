@@ -2252,6 +2252,69 @@ TEST_CASE("Character inspection exposes retained unresolved bank associations",
   CHECK(snapshot.shared_banks.front().playing);
 }
 
+namespace {
+std::shared_ptr<VS::Content::ShpModelDocument> InspectedOwnBankModel() {
+  auto body = LiveBodyQueueWorld::AnimatedModel();
+  body->id = "model.character.inspection";
+  body->source = "OBJ/7F.SHP";
+  if (!body->embedded_sequence) throw std::logic_error("missing own bank");
+  body->sequences = {
+      {.id = "animation.character.inspection.bt1",
+       .animation = {
+           .source = "OBJ/7F_BT1.SEQ",
+           .source_sha256 = {},
+           .file = {.bones = static_cast<std::uint16_t>(body->shp.bones.size()),
+                    .bank = *body->embedded_sequence}}}};
+  return body;
+}
+
+void CheckSequenceEntry(const VS::Game::CharacterSequenceInspection& entry,
+                        VS::Content::ActorSequenceKind kind,
+                        std::string_view id, std::string_view source,
+                        bool playing) {
+  CHECK(entry.kind == kind);
+  CHECK(entry.id == id);
+  CHECK(entry.source == source);
+  CHECK(entry.playing == playing);
+}
+
+void CheckOwnSequenceSnapshot(const VS::Game::CharacterInspection& snapshot) {
+  using Kind = VS::Content::ActorSequenceKind;
+  REQUIRE(snapshot.sequences.size() == 4);
+  CheckSequenceEntry(snapshot.sequences[0], Kind::kEmbedded,
+                     "model.character.inspection", "OBJ/7F.SHP", false);
+  CHECK(snapshot.sequences[0].clips == 1);
+  CheckSequenceEntry(snapshot.sequences[1], Kind::kCommon, "", "", false);
+  CheckSequenceEntry(snapshot.sequences[2], Kind::kBattle,
+                     "animation.character.inspection.bt1", "OBJ/7F_BT1.SEQ",
+                     true);
+  CheckSequenceEntry(snapshot.sequences[3], Kind::kSpecial, "", "", false);
+  CHECK(snapshot.clip == std::optional<std::size_t>{0});
+  CHECK(snapshot.clip_length == std::optional<std::uint16_t>{8});
+}
+}  // namespace
+
+TEST_CASE("Character inspection names the actor's own sequence banks",
+          "[character-inspection][native-set-textures]") {
+  const auto body = InspectedOwnBankModel();
+  LiveNativeFaceWorld world(body);
+  const auto slot = world.actors[0].instance.slot;
+  const auto battle = std::shared_ptr<const VS::Content::SeqBank>(
+      body, &body->sequences.front().animation.file.bank);
+  REQUIRE(VS::Actors::BindLiveNativeSequence(
+      slot, VS::Content::ActorSequenceKind::kBattle, battle));
+  // Equal values are not the owned bank.
+  REQUIRE(VS::Actors::BindLiveNativeSequence(
+      slot, VS::Content::ActorSequenceKind::kSpecial,
+      std::make_shared<VS::Content::SeqBank>(*battle)));
+  auto* animation = VS::Actors::LiveNativeAnimation(world.actors[0]);
+  if (!animation) throw std::logic_error("missing inspection animation");
+  animation->pose.bank = battle;
+  animation->pose.clip = 0;
+  CheckOwnSequenceSnapshot(
+      VS::test_support::Required(VS::Game::InspectLiveCharacter(slot)));
+}
+
 TEST_CASE("Character inspection distinguishes shared banks from shared owners",
           "[character-inspection][native-set-textures]") {
   const std::string_view mode = GENERATE(
