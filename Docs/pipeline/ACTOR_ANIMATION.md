@@ -29,30 +29,30 @@ Resolve colors from the verified character palette binding; never guess a palett
 | `end` (0) | — | Ends the script. |
 | `initialize-pose` (1) | — | Resets the pose and reloads. |
 | `impact` (2) | — | Queues the action's impact effects, or else plays animation 1 and reloads. |
-| `play-sound-pair` (4) | `sound` | Plays a sound pair below height 3000; sound 88 plays the drawn weapon's sound. |
-| `play-actor-sound` (5), `play-effect-sound-at-volume` (8) | `sound`, `volume` | Plays an actor or effect sound at the actor's pan and this volume; 0 plays nothing. |
-| `play-effect-sound` (7) | `sound` | Plays an effect sound at the actor's pan and volume. |
-| `stop-actor-sound` (6), `stop-effect-sound` (9) | `sound` | Stops the sound. |
-| `play-model-sound` (10), `play-surface-contact-sound` (11) | `sound`, — | Plays one of the model's sounds; the surface contact sound. |
-| `start-effect-track` (12), `source-effect` (63) | `track`, — | Starts an effect track; spawns the source effect. Both do nothing while the event flag is set. |
+| `play-sound-pair` (4) | `sound` | Plays an actor sound (group 0x7E) below height 3000; sound 88 plays the drawn weapon's sound. |
+| `play-actor-sound` (5), `play-effect-sound-at-volume` (8) | `sound`, `volume` | Plays an actor sound (group 0x7E) or an effect-tag sound (bank 0xFF000) at the actor's pan and this volume; 0 plays nothing. |
+| `play-effect-sound` (7) | `sound` | Plays an effect-tag sound (bank 0xFF000) at the actor's pan and volume. |
+| `stop-actor-sound` (6), `stop-effect-sound` (9) | `sound` | Stops the actor or effect-tag sound. |
+| `play-model-sound` (10), `play-surface-contact-sound` (11) | `sound`, — | Plays a sound of the model's bank (4: a random step sound 4–7; 8: a random impact); the surface contact sound. |
+| `start-effect-track` (12), `source-effect` (63) | `track` (0–31), — | Starts a pending track of the action's effect package; spawns the source effect. Both do nothing while the event flag is set. |
 | `restart-unless-advanced` (13) | — | While effects run and no advance is requested, acts as `initialize-pose`. |
-| `start-weapon-trail` (14), `fade-weapon-trails` (15) | `bone`, `frames` | Starts a weapon trail; fades the trails over the frames. |
+| `start-weapon-trail` (14), `fade-weapon-trails` (15) | `bone`, `frames` | Starts a weapon trail following the bone; fades the trails, which ignores `frames`. |
 | `play-animation-13` (19), `play-animation-1` (20) | `blend_frames` | Plays animation 13 or 1, blending over the frames, and reloads. |
 | `play-animation` (21), `play-blended-animation` (22) | `animation`, `blend_frames` (22 only) | Plays the animation and reloads. |
 | `previous-animation` (23), `next-animation` (24) | — | Plays the animation before or after the current one and reloads. |
 | `weapon-pose-on` (25), `weapon-pose-off` (64) | — | Sets or clears the actor's action lock. |
 | `show-weapons` (26), `hide-weapons` (27) | `frames` | Scales the attached weapons in or out over the frames. |
-| `gimmick-interaction` (28), `palette-fade` (29) | `command`, — | Applies a gimmick command; starts the palette fade. |
-| `cell-sheet-0` (30), `cell-sheet-1` (31) | `overlay`, `source_x`, `source_y`, `columns` | Sets texture cell sheet 0 or 1. |
+| `gimmick-interaction` (28), `palette-fade` (29) | `command`, — | Applies a gimmick command (2: push, 1: drop, else: pick up); starts the palette fade. |
+| `cell-sheet-0` (30), `cell-sheet-1` (31) | `overlay` (1-based), `source_x`, `source_y` (texels), `columns` | Sets texture cell sheet 0 or 1: the overlay its cells cover, the first cell and the cells per row. |
 | `play-timeline-1` (32), `stop-timeline-1` (33), `play-timeline-0` (34), `stop-timeline-0` (35) | — | Plays or stops a texture animation timeline. |
-| `texture-overlay` (44) | `overlay`, `source_x`, `source_y` | Uploads a texture overlay. |
+| `texture-overlay` (44) | `overlay` (0–7), `source_x`, `source_y` (texels) | Copies the cell at the source texels of the effect texture region over the overlay. |
 | `move-vertex-x` (36), `-y` (37), `-z` (38) | `vertex` (0–511), `delta` (−64–63) | Moves the model vertex along the axis; unwinding reverses it. |
 | `move-vertex` (39) | `vertex` (0–511), `x` (−64–63), `y`, `z` (−128–127) | Moves the vertex on all three axes. |
 | `ignored` (40), `ignored-long` (41) | `bytes` | Stepped over. |
 | `shadow-expand` (51), `shadow-shrink` (52) | `rate` (0–65535), `frames` | Blends that shadow radius rate to `rate` over the frames (0: at once). |
 | `shadow-radius` (53) | `expand_rate`, `shrink_rate` (0–65535), `frames` | Blends both rates. |
 | `shadow-level` (54) | `level` (0–65535, 4096 a turn), `frames` | Turns the shadow level the shorter way over the frames. |
-| `shadow-point` (60) | `point` | Blends to a shadow point's rates and level. |
+| `shadow-point` (60) | `point` (0–7) | Blends to the rates and level of that row of the shadow-point table. |
 | `wait` (55) | `frames` | Holds the script for the frames. |
 | `unlock-bone` (56), `lock-bone` (57) | `bone` | Unlocks or locks the bone's pose. |
 | `finish-action` (58), `reset-movement` (59) | — | Marks the action animation finished; resets the actor's movement. |

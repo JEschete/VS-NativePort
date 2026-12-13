@@ -229,7 +229,7 @@
     },
     "event": {
       "type": "object",
-      "description": "One event: the clip frame it runs at, its op by name and the op's named fields (Docs/pipeline/CHARACTER_MODELS.md lists them). Arguments that do not fit the fields, and those of the ops the game ignores, are written as bytes instead.",
+      "description": "One event: the clip frame it runs at, its op by name and the op's named fields (Docs/pipeline/ACTOR_ANIMATION.md lists them). Arguments that do not fit the fields, and those of the ops the game ignores, are written as bytes instead.",
       "required": ["frame", "op"],
       "properties": {
         "frame": { "$ref": "#/$defs/halfword", "description": "The clip frame the event runs at." },
@@ -250,7 +250,9 @@
             }
           },
           "then": {
-            "properties": { "sound": { "$ref": "#/$defs/byte" } },
+            "properties": {
+              "sound": { "$ref": "#/$defs/byte", "description": "The sound, by op (Actors/AnimationEvents.cpp): play-sound-pair and stop-actor-sound name an actor sound (group 0x7E), and play-sound-pair's 88 plays the weapon_sounds entry of the actor's sequence model while its weapon is drawn (entry 0 otherwise); play-effect-sound and stop-effect-sound name an effect sound of the effect-tag bank (0xFF000); play-model-sound names a sound of the actor model's bank, where 4 plays a random step sound (4-7) and 8 a random impact sound (Audio/ActorSoundCore.cpp PlayActorModelSound)." }
+            },
             "if": { "required": ["bytes"] },
             "then": { "maxProperties": 3 },
             "else": { "required": ["sound"] }
@@ -259,7 +261,10 @@
         {
           "if": { "properties": { "op": { "enum": ["play-actor-sound", "play-effect-sound-at-volume"] } } },
           "then": {
-            "properties": { "sound": { "$ref": "#/$defs/byte" }, "volume": { "$ref": "#/$defs/byte" } },
+            "properties": {
+              "sound": { "$ref": "#/$defs/byte", "description": "play-actor-sound: an actor sound (group 0x7E); play-effect-sound-at-volume: an effect sound of the effect-tag bank (0xFF000) (Actors/AnimationEvents.cpp PannedSound)." },
+              "volume": { "$ref": "#/$defs/byte", "description": "The volume the sound plays at, at the actor's pan; 0 plays nothing (Actors/AnimationEvents.cpp PannedSound)." }
+            },
             "if": { "required": ["bytes"] },
             "then": { "maxProperties": 3 },
             "else": { "required": ["sound", "volume"] }
@@ -268,7 +273,9 @@
         {
           "if": { "properties": { "op": { "enum": ["start-effect-track"] } } },
           "then": {
-            "properties": { "track": { "$ref": "#/$defs/byte" } },
+            "properties": {
+              "track": { "$ref": "#/$defs/byte", "description": "The track of the action's effect package to start, 0-31; it starts only while pending and while the event flag is clear, and a higher track is refused (Effects/EffectRuntime.cpp StartEffectTrack)." }
+            },
             "if": { "required": ["bytes"] },
             "then": { "maxProperties": 3 },
             "else": { "required": ["track"] }
@@ -277,7 +284,9 @@
         {
           "if": { "properties": { "op": { "enum": ["start-weapon-trail", "unlock-bone", "lock-bone"] } } },
           "then": {
-            "properties": { "bone": { "$ref": "#/$defs/byte" } },
+            "properties": {
+              "bone": { "$ref": "#/$defs/byte", "description": "A bone of the actor's skeleton, by index: the bone the weapon trail follows (start-weapon-trail, Effects/BoneTrailLive.cpp LiveStartWeaponTrail), or the bone whose pose unlock-bone releases and lock-bone holds (Actors/AnimationEvents.cpp BoneLock)." }
+            },
             "if": { "required": ["bytes"] },
             "then": { "maxProperties": 3 },
             "else": { "required": ["bone"] }
@@ -286,7 +295,9 @@
         {
           "if": { "properties": { "op": { "enum": ["fade-weapon-trails", "show-weapons", "hide-weapons", "wait"] } } },
           "then": {
-            "properties": { "frames": { "$ref": "#/$defs/byte" } },
+            "properties": {
+              "frames": { "$ref": "#/$defs/byte", "description": "Animation frames: show-weapons and hide-weapons scale the attached weapons in or out over them, and wait holds the script for them (Actors/AnimationEvents.cpp ShowWeapons, HideWeapons, Wait). fade-weapon-trails carries them, but the game's trail fade does not read them (Actors/AnimationPoseLive.cpp FadeWeaponTrails)." }
+            },
             "if": { "required": ["bytes"] },
             "then": { "maxProperties": 3 },
             "else": { "required": ["frames"] }
@@ -295,7 +306,9 @@
         {
           "if": { "properties": { "op": { "enum": ["play-animation-13", "play-animation-1"] } } },
           "then": {
-            "properties": { "blend_frames": { "$ref": "#/$defs/byte" } },
+            "properties": {
+              "blend_frames": { "$ref": "#/$defs/byte", "description": "Frames the actor blends from its current pose into animation 13 (play-animation-13) or animation 1 (play-animation-1) (Actors/AnimationEvents.cpp PlayAnimation13, PlayAnimation1)." }
+            },
             "if": { "required": ["bytes"] },
             "then": { "maxProperties": 3 },
             "else": { "required": ["blend_frames"] }
@@ -304,7 +317,9 @@
         {
           "if": { "properties": { "op": { "enum": ["play-animation"] } } },
           "then": {
-            "properties": { "animation": { "$ref": "#/$defs/byte" } },
+            "properties": {
+              "animation": { "$ref": "#/$defs/byte", "description": "The animation (bank map slot) the actor plays next (Actors/AnimationEvents.cpp PlayScriptAnimation)." }
+            },
             "if": { "required": ["bytes"] },
             "then": { "maxProperties": 3 },
             "else": { "required": ["animation"] }
@@ -313,7 +328,10 @@
         {
           "if": { "properties": { "op": { "enum": ["play-blended-animation"] } } },
           "then": {
-            "properties": { "animation": { "$ref": "#/$defs/byte" }, "blend_frames": { "$ref": "#/$defs/byte" } },
+            "properties": {
+              "animation": { "$ref": "#/$defs/byte", "description": "The animation (bank map slot) the actor plays next (Actors/AnimationEvents.cpp PlayScriptAnimation)." },
+              "blend_frames": { "$ref": "#/$defs/byte", "description": "Frames the actor blends from its current pose into the animation (Actors/AnimationEvents.cpp PlayBlendedAnimation)." }
+            },
             "if": { "required": ["bytes"] },
             "then": { "maxProperties": 3 },
             "else": { "required": ["animation", "blend_frames"] }
@@ -322,7 +340,9 @@
         {
           "if": { "properties": { "op": { "enum": ["gimmick-interaction"] } } },
           "then": {
-            "properties": { "command": { "$ref": "#/$defs/byte" } },
+            "properties": {
+              "command": { "$ref": "#/$defs/byte", "description": "The gimmick command: 2 pushes the gimmick, 1 drops the carried one, and any other value picks it up (Field/GimmickPlacement.cpp ApplyGimmickInteractionCommand). Authored as its number until #205 names it." }
+            },
             "if": { "required": ["bytes"] },
             "then": { "maxProperties": 3 },
             "else": { "required": ["command"] }
@@ -332,10 +352,10 @@
           "if": { "properties": { "op": { "enum": ["cell-sheet-0", "cell-sheet-1"] } } },
           "then": {
             "properties": {
-              "overlay": { "$ref": "#/$defs/byte" },
-              "source_x": { "$ref": "#/$defs/byte" },
-              "source_y": { "$ref": "#/$defs/byte" },
-              "columns": { "$ref": "#/$defs/byte" }
+              "overlay": { "$ref": "#/$defs/byte", "description": "The 1-based texture overlay the sheet's cells cover (Actors/TextureAnimation.hpp TextureCellSheet)." },
+              "source_x": { "$ref": "#/$defs/byte", "description": "Texel x of the sheet's first cell in the actor's texture (Actors/TextureAnimation.hpp TextureCellSheet)." },
+              "source_y": { "$ref": "#/$defs/byte", "description": "Texel y of the sheet's first cell in the actor's texture (Actors/TextureAnimation.hpp TextureCellSheet)." },
+              "columns": { "$ref": "#/$defs/byte", "description": "Cells per sheet row; 0 falls back on the channel's cell origin (Actors/TextureAnimation.hpp TextureCellSheet, TextureCellOrigin)." }
             },
             "if": { "required": ["bytes"] },
             "then": { "maxProperties": 3 },
@@ -369,9 +389,9 @@
           "if": { "properties": { "op": { "enum": ["texture-overlay"] } } },
           "then": {
             "properties": {
-              "overlay": { "$ref": "#/$defs/byte" },
-              "source_x": { "$ref": "#/$defs/byte" },
-              "source_y": { "$ref": "#/$defs/byte" }
+              "overlay": { "$ref": "#/$defs/byte", "description": "The 0-based texture overlay (0-7) the cell is copied over; a higher overlay is refused (Actors/TextureAnimationLive.cpp UploadLiveActorTextureOverlay)." },
+              "source_x": { "$ref": "#/$defs/byte", "description": "Texel x of the cell in the actor's effect texture region (actor_models[].texture_region), rounded down to the texture depth's halfword (Actors/TextureAnimation.cpp TextureOverlayPixels)." },
+              "source_y": { "$ref": "#/$defs/byte", "description": "Texel y of the cell in the actor's effect texture region, counted from the region's origin_y (Actors/TextureAnimationLive.cpp QueueNativeMove)." }
             },
             "if": { "required": ["bytes"] },
             "then": { "maxProperties": 3 },
@@ -381,7 +401,10 @@
         {
           "if": { "properties": { "op": { "enum": ["shadow-expand", "shadow-shrink"] } } },
           "then": {
-            "properties": { "rate": { "$ref": "#/$defs/halfword" }, "frames": { "$ref": "#/$defs/byte" } },
+            "properties": {
+              "rate": { "$ref": "#/$defs/halfword", "description": "The target shadow radius scale along x (shadow-shrink) or z (shadow-expand); 8192 is full size (Actors/AnimationEvents.cpp ShadowRates; Docs/pipeline/SHP_FIELDS.md)." },
+              "frames": { "$ref": "#/$defs/byte", "description": "Frames the shadow blends to the target over; 0 sets it at once (Actors/AnimationEvents.cpp SetRadiusFrames)." }
+            },
             "if": { "required": ["bytes"] },
             "then": { "maxProperties": 3 },
             "else": { "required": ["rate", "frames"] }
@@ -391,9 +414,9 @@
           "if": { "properties": { "op": { "enum": ["shadow-radius"] } } },
           "then": {
             "properties": {
-              "expand_rate": { "$ref": "#/$defs/halfword" },
-              "shrink_rate": { "$ref": "#/$defs/halfword" },
-              "frames": { "$ref": "#/$defs/byte" }
+              "expand_rate": { "$ref": "#/$defs/halfword", "description": "The target shadow radius scale along z; 8192 is full size (Actors/AnimationEvents.cpp ShadowRates)." },
+              "shrink_rate": { "$ref": "#/$defs/halfword", "description": "The target shadow radius scale along x; 8192 is full size (Actors/AnimationEvents.cpp ShadowRates)." },
+              "frames": { "$ref": "#/$defs/byte", "description": "Frames the shadow blends to the target over; 0 sets it at once (Actors/AnimationEvents.cpp SetRadiusFrames)." }
             },
             "if": { "required": ["bytes"] },
             "then": { "maxProperties": 3 },
@@ -403,7 +426,10 @@
         {
           "if": { "properties": { "op": { "enum": ["shadow-level"] } } },
           "then": {
-            "properties": { "level": { "$ref": "#/$defs/halfword" }, "frames": { "$ref": "#/$defs/byte" } },
+            "properties": {
+              "level": { "$ref": "#/$defs/halfword", "description": "The target shadow level, an angle with 4096 a turn, reached the shorter way round (Actors/AnimationEvents.cpp SetLevelDelta)." },
+              "frames": { "$ref": "#/$defs/byte", "description": "Frames the shadow level turns over; 0 sets it at once (Actors/AnimationEvents.cpp ShadowLevel)." }
+            },
             "if": { "required": ["bytes"] },
             "then": { "maxProperties": 3 },
             "else": { "required": ["level", "frames"] }
@@ -412,7 +438,9 @@
         {
           "if": { "properties": { "op": { "enum": ["shadow-point"] } } },
           "then": {
-            "properties": { "point": { "$ref": "#/$defs/byte" } },
+            "properties": {
+              "point": { "$ref": "#/$defs/byte", "description": "A row (0-7) of the game's shadow-point table, whose expand rate, shrink rate and level the shadow blends to; a higher row is skipped (Actors/AnimationEvents.cpp ShadowPoint)." }
+            },
             "if": { "required": ["bytes"] },
             "then": { "maxProperties": 3 },
             "else": { "required": ["point"] }
