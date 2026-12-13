@@ -9852,7 +9852,7 @@
    "Shared actor model lookups retain immutable resources",
    "Shared actor models bind the actor to the native model",
    "Shared actor models bind the immutable resource and retain textures",
-   "Shared actor models place the actor and upload both palettes",
+   "Shared actor models place the actor and publish its palettes",
    "Shared actor selectors use the primary actor's palette sources",
    "Shared and based CLUT transitions read their sources",
    "Shared bank retirement checks every posed actor before changing one",

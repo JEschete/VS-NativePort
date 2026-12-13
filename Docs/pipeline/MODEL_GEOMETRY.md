@@ -225,8 +225,8 @@ retain their existing output paths
 scene row or upload destination. It shares the scene animator's load, transform,
 delta-table tick and reset implementation, including locked writes, STP and pulse
 legs. The Game binding publishes its changed colors to native actor textures;
-retiring the initial asset palette adapter remains part of
-[#207](https://github.com/JEschete/VS-NativePort/issues/207).
+actor loads publish initial palettes by actor slot and role, not CLUT rows
+([#207](https://github.com/JEschete/VS-NativePort/issues/207)).
 The scene animator owns these same palette objects. Its compatibility commit
 assembles the packed row block only at the output boundary; native producers
 can update an individual owned palette without a second transition state.

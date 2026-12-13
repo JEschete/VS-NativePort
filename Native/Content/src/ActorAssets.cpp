@@ -750,11 +750,12 @@ bool LoadWeaponMaterialPalette(ActorAssetHost& host, int slot, int material) {
       model.working_palette.begin() + static_cast<std::ptrdiff_t>(offset));
   model.upload_palette = model.working_palette;
   host.StoreWeapon(slot, model);
-  host.UploadClut(model.upload_palette,
-                  (model.palette_slot_offset >> 1U) + kWeaponClutFirstRow,
-                  ((model.palette_slot_offset & 1U) * kWeaponClutHalfColumns) +
-                      kWeaponClutFirstColumn,
-                  static_cast<std::uint32_t>(offset + count));
+  host.UploadWeaponClut(
+      model.upload_palette,
+      (model.palette_slot_offset >> 1U) + kWeaponClutFirstRow,
+      ((model.palette_slot_offset & 1U) * kWeaponClutHalfColumns) +
+          kWeaponClutFirstColumn,
+      static_cast<std::uint32_t>(offset + count));
   return true;
 }
 
@@ -820,9 +821,6 @@ constexpr std::size_t kPaletteVariantBytes = 0x140;
 constexpr std::size_t kBasePaletteCopyAt = 0x140;
 constexpr int kCompanionSourceSlot = 1;
 constexpr int kLastActorSlot = kActorRecordSlots - 1;
-constexpr std::uint32_t kLastActorClutRow = 0x17;
-constexpr std::uint32_t kActorClutFirstRow = 4;
-constexpr std::uint32_t kActorAlternateClutFirstRow = 0x16;
 constexpr std::uint8_t kInitialTravelAnimation = 13;
 constexpr std::uint16_t kInitialMoveRate = 8;
 constexpr std::uint16_t kInitialTurnRate = 0x20;
@@ -1047,13 +1045,19 @@ bool PrepareActorPalettes(ActorAssetHost& host,
 
 void UploadActorPalettes(ActorAssetHost& host, const ActorAssetRecord& actor,
                          std::uint32_t words, int target) {
+  if (words > actor.base_palette.size()) {
+    host.Refuse("actor palette publication words", words);
+    return;
+  }
+  const auto colors = std::span(actor.base_palette).first(words);
   if (target == kLastActorSlot) {
-    host.UploadClut(actor.base_palette, kLastActorClutRow, 0, words);
+    // The last slot has no palette rows of its own: it draws with, and
+    // publishes into, its companion's alternate palette.
+    host.PublishActorPalette(kCompanionSourceSlot, ActorPaletteRole::kAlternate,
+                             colors);
   } else {
-    const auto row = static_cast<std::uint32_t>(target);
-    host.UploadClut(actor.base_palette, row + kActorClutFirstRow, 0, words);
-    host.UploadClut(actor.base_palette, row + kActorAlternateClutFirstRow, 0,
-                    words);
+    host.PublishActorPalette(target, ActorPaletteRole::kNormal, colors);
+    host.PublishActorPalette(target, ActorPaletteRole::kAlternate, colors);
   }
 }
 

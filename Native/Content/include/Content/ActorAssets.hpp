@@ -224,6 +224,10 @@ enum class AssetFileTable : std::uint8_t {
 
 enum class AssetTextureTable : std::uint8_t { kActor, kWeapon };
 
+// Which of an actor's two palettes a load publishes: the one its texture
+// normally draws with, or the alternate one pulsed effects switch to.
+enum class ActorPaletteRole : std::uint8_t { kNormal, kAlternate };
+
 // VS::Render::TextureSlot (D_800F46A8 and the weapon table).
 struct AssetTextureSlot {
   std::int16_t texture_page = 0;
@@ -476,9 +480,14 @@ class ActorAssetHost {
   // `pixels` holds rect.w * rect.h 16-bit pixels.
   virtual void UploadImage(const VramRect& rect,
                            std::span<const std::byte> pixels) = 0;
-  virtual void UploadClut(std::span<const std::uint16_t> colors,
-                          std::uint32_t row, std::uint32_t first,
-                          std::uint32_t count) = 0;
+  // A weapon material palette: `count` of `colors` from column `first` of
+  // CLUT row `row`.
+  virtual void UploadWeaponClut(std::span<const std::uint16_t> colors,
+                                std::uint32_t row, std::uint32_t first,
+                                std::uint32_t count) = 0;
+  // Publishes `colors` as the start of palette `role` of the actor in `slot`.
+  virtual void PublishActorPalette(int slot, ActorPaletteRole role,
+                                   std::span<const std::uint16_t> colors) = 0;
 
   // Weapon records (D_800F4540).
   virtual WeaponAssetSummary WeaponSummary(int slot) const = 0;

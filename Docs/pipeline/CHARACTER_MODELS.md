@@ -131,8 +131,8 @@ Weapons are §6.2.4 and ZUD enemy archetypes §6.2.5.
       image-local UVs (transparent border), without source page uploads or CLUT lookup. Frames retain owners;
       packet encoding refuses native materials. [Actor texture bindings](MODEL_GEOMETRY.md#owned-texture-bindings)
       own the textures drawn by world actors and menu previews. Keyed/scripted copies, scrolling and restoration
-      update those same instances before scene drawing. Initial palette publication and identity adapters remain
-      [#207](https://github.com/JEschete/VS-NativePort/issues/207) work.
+      update those same instances before scene drawing. Loads publish initial palettes by actor slot and role, not CLUT
+      rows ([#207](https://github.com/JEschete/VS-NativePort/issues/207)).
 - **Extension evaluation (#206):** no extension is adopted. The payload stays in `extras.vs`. The gate's second consumer does not exist: Workshop writes its own glTF, does not read `extras.vs` and refuses nodes with extensions. [Animation previews](ANIMATION_PREVIEWS.md) carry an `extras` marker that every tested tool reads, and their native check reports a stripped or altered marker. A later extension needs a vendor namespace, a published schema, a tested fallback and both readers before the writer switches; it never goes in `extensionsRequired` while a standard preview exists. Do not invent a `KHR_` or `EXT_` standard.
 - There is **one authoritative VS payload** per asset. A packaging change requires a schema/converter-version change and an explicit migration; do not emit independently editable copies in both `extras` and an extension. A native loader rejects missing required VS data or unsupported versions with an actionable error, even when a generic viewer can still show the baseline.
 - Ordinary viewers need not execute facial tracks, event commands or VS rendering rules. Ignoring custom data is not a promise to preserve it on re-export. Before accepting an edited model, validate the VS payload and references; missing or altered metadata must be reported, not silently defaulted.

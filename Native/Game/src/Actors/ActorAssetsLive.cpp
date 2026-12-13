@@ -1362,13 +1362,25 @@ class LiveActorAssetHost final : public ActorAssetHost {
     LoadImage(&area, reinterpret_cast<std::uint32_t*>(
                          const_cast<std::byte*>(pixels.data())));
   }
-  void UploadClut(std::span<const std::uint16_t> colors, std::uint32_t row,
-                  std::uint32_t first, std::uint32_t count) override {
+  void UploadWeaponClut(std::span<const std::uint16_t> colors,
+                        std::uint32_t row, std::uint32_t first,
+                        std::uint32_t count) override {
     if (count > colors.size()) {
       CountRefusal("CLUT colour count", count);
       return;
     }
     Render::LoadLiveClutColors(colors.data(), row, first, count);
+  }
+  void PublishActorPalette(int slot, ActorPaletteRole role,
+                           std::span<const std::uint16_t> colors) override {
+    const Actors::ActorPaletteSource source{
+        .actor_slot = slot,
+        .palette = role == ActorPaletteRole::kNormal
+                       ? Actors::ActorTexturePalette::kNormal
+                       : Actors::ActorTexturePalette::kPulsed};
+    if (!Actors::LoadLiveActorPalette(source, 0, colors)) {
+      CountRefusal("actor palette publication", slot);
+    }
   }
 
   // Weapon records.

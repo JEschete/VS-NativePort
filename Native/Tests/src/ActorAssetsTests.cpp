@@ -85,6 +85,13 @@ struct ClutUpload {
   std::uint32_t count = 0;
 };
 
+struct ActorPalettePublication {
+  int slot = 0;
+  Content::ActorPaletteRole role = Content::ActorPaletteRole::kNormal;
+  std::size_t colors = 0;
+  bool operator==(const ActorPalettePublication&) const = default;
+};
+
 struct ActorPlacement {
   int slot = 0;
   std::uint32_t placement = 0;
@@ -224,9 +231,14 @@ class FakeAssetHost final : public Content::ActorAssetHost {
     images.push_back(
         {rect, pixels.size(), pixels.empty() ? std::byte{} : pixels.front()});
   }
-  void UploadClut(std::span<const std::uint16_t> /*colors*/, std::uint32_t row,
-                  std::uint32_t first, std::uint32_t count) override {
+  void UploadWeaponClut(std::span<const std::uint16_t> /*colors*/,
+                        std::uint32_t row, std::uint32_t first,
+                        std::uint32_t count) override {
     cluts.push_back({row, first, count});
+  }
+  void PublishActorPalette(int slot, Content::ActorPaletteRole role,
+                           std::span<const std::uint16_t> colors) override {
+    actor_palettes.push_back({slot, role, colors.size()});
   }
 
   Content::WeaponAssetSummary WeaponSummary(int slot) const override {
@@ -452,6 +464,7 @@ class FakeAssetHost final : public Content::ActorAssetHost {
   std::vector<PageRange> retired_pages;
   std::vector<ImageUpload> images;
   std::vector<ClutUpload> cluts;
+  std::vector<ActorPalettePublication> actor_palettes;
 
   std::array<std::optional<WeaponAssetRecord>, Content::kWeaponModelSlots>
       weapons{};
@@ -583,12 +596,14 @@ ActorAssetRequest ModellessRequest(FakeAssetHost& host) {
   return request;
 }
 
-// Actor 3 loads model 9, which actor 2 holds with texture slots 5 and 6.
+// Actor 3 loads model 9, which actor 2 holds with texture slots 5 and 6 and a
+// four-color palette.
 ActorAssetRequest SharedModelRequest(FakeAssetHost& host) {
   ActorAssetRecord peer = ActorWithModel(9);
   peer.holds_texture_slots = true;
   peer.texture_slot = 5;
   peer.texture_slot_count_minus_one = 1;
+  peer.palette_words = 4;
   host.actors[2] = peer;
   host.actor_textures[5].references = 1;
   host.actor_textures[6].references = 1;
@@ -1877,18 +1892,25 @@ TEST_CASE("Shared actor models bind the actor to the native model",
   CHECK(actor.attach_parent == 0xFF);
 }
 
-TEST_CASE("Shared actor models place the actor and upload both palettes",
+TEST_CASE("Shared actor models place the actor and publish its palettes",
           "[content-slice][content][actor-assets]") {
   const auto owner = std::make_unique<FakeAssetHost>();
   FakeAssetHost& host = *owner;
   ActorAssetLoadState state;
   ActorAssetRequest request = SharedModelRequest(host);
+  const int target = GENERATE(3, Content::kActorRecordSlots - 1);
+  request.target_slot = static_cast<std::int8_t>(target);
   CHECK(Content::UpdateActorModelLoad(host, state, request) == kAssetDone);
   REQUIRE(host.placements.size() == 1);
   CHECK(host.placements[0].mode == 2);
-  REQUIRE(host.cluts.size() == 2);
-  CHECK(host.cluts[0].row == 7);
-  CHECK(host.cluts[1].row == 0x19);
+  CHECK(host.cluts.empty());
+  using enum Content::ActorPaletteRole;
+  // The last slot publishes only into its companion's alternate palette.
+  const auto expected =
+      target == 3 ? std::vector<ActorPalettePublication>{{3, kNormal, 4},
+                                                         {3, kAlternate, 4}}
+                  : std::vector<ActorPalettePublication>{{1, kAlternate, 4}};
+  CHECK(host.actor_palettes == expected);
 }
 
 TEST_CASE("Actor model releases free the model and texture slots",
