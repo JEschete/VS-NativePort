@@ -1155,7 +1155,9 @@ class Encoder {
 
  private:
   Status Place(std::size_t element);
-  Status PlaceTrack(const SeqTrack& track, Placement& placement);
+  [[nodiscard]] bool Terminates(std::size_t element) const;
+  Status PlaceTrack(const SeqTrack& track, bool terminate,
+                    Placement& placement);
   Status PlaceEvents(const SeqEvents& events);
   Result<std::uint16_t> OffsetOf(std::size_t start) const;
   Result<std::uint16_t> OffsetOf(const SeqRef& ref);
@@ -1167,7 +1169,30 @@ class Encoder {
   Writer motion_;
   std::vector<Placement> placed_;
   std::optional<std::size_t> zero_;
+  // The elements a clip header reads from their start (MarkedStarts).
+  std::vector<bool> marked_;
 };
+
+// The elements whose starts the decoder learns from the clip headers: event
+// scripts, travel and the tracks own clips read from their keys
+// (Decoder::Collect). Only these end the unterminated track before them; the
+// decoder reads any other track or script there as more of its commands.
+std::vector<bool> MarkedStarts(const SeqBank& bank) {
+  std::vector<bool> marked(bank.motion.size());
+  const auto mark = [&marked](const SeqRef& ref) {
+    if (const auto* own = std::get_if<SeqOwn>(&ref)) {
+      marked.at(own->element) = true;
+    }
+  };
+  for (const SeqClip& clip : bank.clips) {
+    if (clip.events) marked.at(*clip.events) = true;
+    if (clip.travel) marked.at(*clip.travel) = true;
+    mark(clip.root);
+    std::ranges::for_each(clip.rotations, mark);
+    if (clip.scales) std::ranges::for_each(*clip.scales, mark);
+  }
+  return marked;
+}
 
 const SeqTrack* BankValidator::TrackAt(std::size_t element) const {
   if (element >= bank_.motion.size()) {
@@ -1349,7 +1374,8 @@ Status PutKeys(Writer& out, const SeqTrack& track) {
   return {};
 }
 
-Status Encoder::PlaceTrack(const SeqTrack& track, Placement& placement) {
+Status Encoder::PlaceTrack(const SeqTrack& track, bool terminate,
+                           Placement& placement) {
   if (track.start == SeqStart::kRawScale &&
       track.initial[0] == kPackedScaleTag &&
       track.initial[1] == kPackedScaleVersion) {
@@ -1372,7 +1398,7 @@ Status Encoder::PlaceTrack(const SeqTrack& track, Placement& placement) {
     placement.boundaries.push_back(motion_.Size());
     motion_.Append(*bytes);
   }
-  if (track.terminated) {
+  if (terminate) {
     placement.boundaries.push_back(motion_.Size());
     motion_.PutByte(kEnd);
   }
@@ -1479,11 +1505,24 @@ Status Encoder::PlaceEvents(const SeqEvents& events) {
   return {};
 }
 
+// Whether the track at `element` ends with a zero byte: it has its
+// terminator, or the next element is a track or script no header marks, which
+// the decoder would otherwise read as more of its commands. Playback never
+// reaches a terminator an unterminated track gets this way. Original banks
+// never need one: their decoder ends such a track at a marked element or at
+// unread bytes.
+bool Encoder::Terminates(std::size_t element) const {
+  if (std::get<SeqTrack>(bank_.motion[element]).terminated) return true;
+  const std::size_t next = element + 1;
+  return next < bank_.motion.size() && !marked_[next] &&
+         !std::holds_alternative<SeqUnread>(bank_.motion[next]);
+}
+
 Status Encoder::Place(std::size_t element) {
   Placement placement{.start = motion_.Size(), .boundaries = {}};
   Status placed;
   if (const auto* track = std::get_if<SeqTrack>(&bank_.motion[element])) {
-    placed = PlaceTrack(*track, placement);
+    placed = PlaceTrack(*track, Terminates(element), placement);
   } else if (const auto* events =
                  std::get_if<SeqEvents>(&bank_.motion[element])) {
     placed = PlaceEvents(*events);
@@ -1576,6 +1615,7 @@ Result<std::vector<std::byte>> Encoder::Run() {
   if (auto mappings = CheckMappings(bank_); !mappings) {
     return std::unexpected(mappings.error());
   }
+  marked_ = MarkedStarts(bank_);
   for (std::size_t element = 0; element < bank_.motion.size(); ++element) {
     if (auto placed = Place(element); !placed) {
       return std::unexpected(placed.error());
@@ -1618,6 +1658,95 @@ Result<std::vector<std::byte>> Encoder::Run() {
     }
   }
   return out.Take();
+}
+
+// ---- Whether a rebuilt bank plays as its source ----
+
+// What a header word reads: a track's key when it reads one, then the
+// track's commands from where it starts reading. No track for an empty read.
+struct TrackRead {
+  const SeqTrack* track = nullptr;
+  std::size_t command = 0;
+  bool key = false;
+};
+
+TrackRead ReadOf(const SeqBank& bank, const SeqRef& ref) {
+  if (const auto* own = std::get_if<SeqOwn>(&ref)) {
+    return {.track = std::get_if<SeqTrack>(&bank.motion.at(own->element)),
+            .command = 0,
+            .key = true};
+  }
+  if (const auto* entry = std::get_if<SeqEntry>(&ref)) {
+    return {.track = std::get_if<SeqTrack>(&bank.motion.at(entry->element)),
+            .command = entry->command,
+            .key = false};
+  }
+  return {};
+}
+
+std::span<const SeqCommand> CommandsOf(const TrackRead& read) {
+  if (read.track == nullptr) return {};
+  return std::span(read.track->commands).subspan(read.command);
+}
+
+bool SameRead(const SeqBank& left, const SeqRef& left_ref, const SeqBank& right,
+              const SeqRef& right_ref) {
+  const TrackRead a = ReadOf(left, left_ref);
+  const TrackRead b = ReadOf(right, right_ref);
+  if (a.key != b.key) return false;
+  if (a.key && (a.track == nullptr || b.track == nullptr ||
+                a.track->start != b.track->start ||
+                a.track->initial != b.track->initial)) {
+    return false;
+  }
+  return std::ranges::equal(CommandsOf(a), CommandsOf(b));
+}
+
+const SeqEvents* EventsOf(const SeqBank& bank, const SeqClip& clip) {
+  return clip.events ? std::get_if<SeqEvents>(&bank.motion.at(*clip.events))
+                     : nullptr;
+}
+
+bool SameRefs(const SeqBank& left, std::span<const SeqRef> left_refs,
+              const SeqBank& right, std::span<const SeqRef> right_refs) {
+  return std::ranges::equal(left_refs, right_refs,
+                            [&](const SeqRef& a, const SeqRef& b) {
+                              return SameRead(left, a, right, b);
+                            });
+}
+
+bool SameClip(const SeqBank& left, const SeqClip& a, const SeqBank& right,
+              const SeqClip& b) {
+  if (a.length != b.length || a.base != b.base || a.flags != b.flags ||
+      a.travel.has_value() != b.travel.has_value() ||
+      a.scales.has_value() != b.scales.has_value()) {
+    return false;
+  }
+  const SeqEvents* left_events = EventsOf(left, a);
+  const SeqEvents* right_events = EventsOf(right, b);
+  if ((left_events == nullptr || right_events == nullptr)
+          ? left_events != right_events
+          : *left_events != *right_events) {
+    return false;
+  }
+  if (a.travel && !SameRead(left, SeqOwn{.element = *a.travel}, right,
+                            SeqOwn{.element = *b.travel})) {
+    return false;
+  }
+  return SameRead(left, a.root, right, b.root) &&
+         SameRefs(left, a.rotations, right, b.rotations) &&
+         (!a.scales || SameRefs(left, *a.scales, right, *b.scales));
+}
+
+// Whether valid `rebuilt` plays as valid `bank`: the same map, and clip
+// headers reading the same events, travel, keys and commands. How the motion
+// pool is numbered, elements no clip reads and terminators may differ.
+bool PlaysAlike(const SeqBank& rebuilt, const SeqBank& bank) {
+  return rebuilt.map == bank.map &&
+         std::ranges::equal(rebuilt.clips, bank.clips,
+                            [&](const SeqClip& a, const SeqClip& b) {
+                              return SameClip(rebuilt, a, bank, b);
+                            });
 }
 
 Result<SeqBank> DecodeBank(Bytes bank, std::size_t bones, Lengths lengths,
@@ -1688,10 +1817,14 @@ std::expected<std::vector<std::byte>, std::string> EncodeSeqBank(
   if (!bytes) {
     return bytes;
   }
-  if (auto decoded = DecodeBank(*bytes, bones, event_lengths, 0, false);
-      !decoded) {
+  const auto decoded = DecodeBank(*bytes, bones, event_lengths, 0, false);
+  if (!decoded) {
     return std::unexpected("the encoded bank does not decode: " +
                            decoded.error());
+  }
+  if (!PlaysAlike(*decoded, bank)) {
+    return std::unexpected(
+        std::string("the encoded bank decodes to one that plays differently"));
   }
   return bytes;
 }

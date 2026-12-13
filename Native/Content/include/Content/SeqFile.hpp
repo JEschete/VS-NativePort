@@ -202,9 +202,14 @@ ResolveSeqMapping(const SeqBank& bank, std::size_t animation);
 [[nodiscard]] std::expected<SeqBank, std::string> DecodeSeqBank(
     std::span<const std::byte> bank, std::size_t bones,
     std::span<const std::uint8_t> event_lengths);
-// The bank `bank` is. It decodes to an equivalent bank: the same clips, map,
-// tracks and events, laid out in the same order. A bank DecodeSeqBank returned
-// rebuilds exactly. Errors name what the bank cannot hold.
+// The bank `bank` is. It decodes to a bank that plays alike: the same map and
+// clip headers, each clip reading the same events, travel, keys and commands,
+// laid out in the same order. Elements no clip reads come back as unread
+// bytes. Only event scripts, travel and the tracks own clips read from their
+// keys show the decoder where an element starts, so an unterminated track
+// before any other track or script is written with its terminator, which
+// playback never reaches. A bank DecodeSeqBank returned rebuilds exactly.
+// Errors name what the bank cannot hold.
 [[nodiscard]] std::expected<std::vector<std::byte>, std::string> EncodeSeqBank(
     const SeqBank& bank, std::size_t bones,
     std::span<const std::uint8_t> event_lengths);

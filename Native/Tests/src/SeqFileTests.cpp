@@ -272,6 +272,53 @@ TEST_CASE("SEQ banks keep the original ESQ quirks the game tolerates",
                 "the map names clip 9 of 3, whose header would end past the");
 }
 
+// A boneless bank whose own clip plays an unterminated track, then `next`.
+content::SeqBank UnterminatedBefore(content::SeqElement next) {
+  content::SeqBank bank = LoneCommand(Command(2, {1, kNo, kNo}));
+  std::get<content::SeqTrack>(bank.motion.at(0)).terminated = false;
+  bank.motion.push_back(std::move(next));
+  return bank;
+}
+
+content::SeqBank BonelessRebuilt(const content::SeqBank& bank) {
+  const auto bytes = content::EncodeSeqBank(bank, 0, TestLengths());
+  INFO(ErrorOf(bytes));
+  REQUIRE(bytes.has_value());
+  auto decoded = content::DecodeSeqBank(*bytes, 0, TestLengths());
+  INFO(ErrorOf(decoded));
+  REQUIRE(decoded.has_value());
+  return *std::move(decoded);
+}
+
+TEST_CASE("SEQ export ends an unterminated track before an unmarked element",
+          "[content-models][seq]") {
+  const content::SeqBank orphan = UnterminatedBefore(
+      content::SeqEvents{.events = {{.frame = 5, .op = 4, .arguments = {9}},
+                                    {.frame = 6, .op = 0, .arguments = {}}}});
+  content::SeqBank read = orphan;
+  read.clips.at(0).events = 1;
+  CHECK(BonelessRebuilt(read) == read);
+  content::SeqBank expected = orphan;
+  std::get<content::SeqTrack>(expected.motion.at(0)).terminated = true;
+  expected.motion.at(1) = content::SeqUnread{.bytes = Of({5, 4, 9, 6, 0})};
+  CHECK(BonelessRebuilt(orphan) == expected);
+
+  content::SeqBank shared = UnterminatedBefore(
+      Track(content::SeqStart::kNone, {}, {Command(1, {kNo, 4, kNo})}));
+  shared.clips.push_back({.length = 1,
+                          .base = 0,
+                          .flags = 0,
+                          .events = std::nullopt,
+                          .root = content::SeqEntry{.element = 1, .command = 0},
+                          .travel = std::nullopt,
+                          .rotations = {},
+                          .scales = std::nullopt});
+  shared.map.emplace_back(std::optional<std::uint8_t>{1});
+  expected = shared;
+  std::get<content::SeqTrack>(expected.motion.at(0)).terminated = true;
+  CHECK(BonelessRebuilt(shared) == expected);
+}
+
 TEST_CASE("Decoded SEQ tracks grow and shrink without breaking references",
           "[content-models][seq]") {
   content::SeqBank edited = SampleBank();
