@@ -34,6 +34,10 @@ LiveNativeActorModelDefinition(int slot);
 [[nodiscard]] std::shared_ptr<const AnimationSetDocument>
 LiveSharedAnimationSet(int bank);
 [[nodiscard]] WeaponModelResourceRef LiveWeaponModelResource(int slot);
+// The weapon record's native definition, or null; an empty slot is no
+// refusal.
+[[nodiscard]] std::shared_ptr<const WepModelDocument>
+LiveNativeWeaponModelDefinition(int slot);
 [[nodiscard]] ActorSequenceResources LiveActorSequenceResources(int slot);
 bool BindLiveActorSequenceResources(int slot,
                                     const ActorSequenceResources& resources);

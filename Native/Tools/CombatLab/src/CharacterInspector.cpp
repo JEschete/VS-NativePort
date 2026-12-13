@@ -96,6 +96,25 @@ std::expected<void, std::string> WriteBytes(
   return {};
 }
 
+// The archetype and which of its declared parts the actor does not use.
+std::string ArchetypeLine(const Game::CharacterInspection& character) {
+  if (!character.archetype) return "ARCHETYPE: NONE";
+  const auto& archetype = *character.archetype;
+  std::string unbound;
+  std::size_t bound = 0;
+  for (const auto& part : archetype.parts) {
+    if (part.bound) {
+      ++bound;
+    } else {
+      unbound +=
+          std::format(" {}", Game::CharacterArchetypeRoleName(part.role));
+    }
+  }
+  return std::format("ARCHETYPE: {}  BOUND {}/{}{}", archetype.id, bound,
+                     archetype.parts.size(),
+                     unbound.empty() ? "" : "  UNBOUND:" + unbound);
+}
+
 Json CaptureMetadata(const Game::CharacterInspection& character,
                      std::size_t palette, std::uint64_t tick) {
   Json sequences = Json::array();
@@ -134,12 +153,31 @@ Json CaptureMetadata(const Game::CharacterInspection& character,
          {"peers", std::move(peers)}});
   }
   const auto& image = character.texture.Image();
+  Json archetype(nullptr);
+  if (character.archetype) {
+    Json parts = Json::array();
+    for (const auto& part : character.archetype->parts) {
+      const auto text = [](const std::string& value) {
+        return value.empty() ? Json(nullptr) : Json(value);
+      };
+      parts.push_back({{"role", Game::CharacterArchetypeRoleName(part.role)},
+                       {"declared_id", text(part.declared_id)},
+                       {"resource_id", text(part.resource_id)},
+                       {"source", text(part.source)},
+                       {"bound", part.bound}});
+    }
+    archetype = {{"enemy_id", character.archetype->enemy_id},
+                 {"id", character.archetype->id},
+                 {"source", character.archetype->source},
+                 {"parts", std::move(parts)}};
+  }
   return {{"purpose", "read-only production presentation capture"},
           {"logical_tick", tick},
           {"actor_slot", character.actor_slot},
           {"source_model", character.source_model},
           {"model_source", character.model_source},
           {"texture_source", character.texture_source},
+          {"archetype", std::move(archetype)},
           {"bones", character.bones},
           {"animation", character.animation},
           {"pose_frame", character.pose_frame},
@@ -299,6 +337,7 @@ void DrawCharacterInspector(Canvas& canvas, int actor, std::size_t palette,
   const auto lines = std::to_array<std::string>(
       {std::format("MODEL: {}  TEXTURE: {}", character->model_source,
                    character->texture_source),
+       ArchetypeLine(*character),
        std::format("BONES {}  ANIMATION {}  CLIP {}  POSE FRAME {} / {}",
                    character->bones, character->animation,
                    character->clip ? std::to_string(*character->clip) : "NONE",

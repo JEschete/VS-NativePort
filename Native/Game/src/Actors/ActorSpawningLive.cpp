@@ -280,13 +280,14 @@ template <typename T>
   return reinterpret_cast<T*>(address);
 }
 
-[[nodiscard]] SpawnedActor BeginActorAllocation(std::size_t slot,
-                                                VS::Battle::Actor* actor,
-                                                ActorDefinition definition,
-                                                std::string enemy_id) {
-  const SpawnedActor handle = LiveActorHandles().Begin(
-      slot, ActorAddress(actor), definition, true,
-      ComponentsOf(*actor, definition.shape), std::move(enemy_id));
+[[nodiscard]] SpawnedActor BeginActorAllocation(
+    std::size_t slot, VS::Battle::Actor* actor, ActorDefinition definition,
+    std::string enemy_id,
+    std::shared_ptr<const Content::ActorArchetypeDefinition> archetype) {
+  const SpawnedActor handle =
+      LiveActorHandles().Begin(slot, ActorAddress(actor), definition, true,
+                               ComponentsOf(*actor, definition.shape),
+                               std::move(enemy_id), std::move(archetype));
   if (handle == SpawnedActor::kNone) {
     VS::Core::Memory::FreeLiveFromLowEnd(actor);
     WarnActorRefused("AllocateLiveActor",
@@ -387,9 +388,11 @@ class LiveActorSpawnHost final : public ActorSpawnHost {
   }
 
   [[nodiscard]] SpawnedActor AllocateRoomEnemy(
-      ActorDefinition definition, std::size_t slot,
-      std::string_view enemy_id) override {
-    return AllocateLiveActorInstance(definition, slot, enemy_id);
+      ActorDefinition definition, std::size_t slot, std::string_view enemy_id,
+      std::shared_ptr<const Content::ActorArchetypeDefinition> archetype)
+      override {
+    return AllocateLiveActorInstance(definition, slot, enemy_id,
+                                     std::move(archetype));
   }
 
   void DiscardUninstalled(SpawnedActor actor) override {
@@ -1051,9 +1054,9 @@ LimbTemplate DecodeLimb(const VS::Actors::LimbInit& limb) {
 }
 }  // namespace
 
-SpawnedActor AllocateLiveActorInstance(ActorDefinition definition,
-                                       std::size_t slot,
-                                       std::string_view enemy_id) {
+SpawnedActor AllocateLiveActorInstance(
+    ActorDefinition definition, std::size_t slot, std::string_view enemy_id,
+    std::shared_ptr<const Content::ActorArchetypeDefinition> archetype) {
   if (slot >= kSpawnActorSlots || SlotActor(slot) != nullptr) {
     WarnActorRefused("AllocateLiveActor", "actor slot is invalid or occupied");
     return SpawnedActor::kNone;
@@ -1067,7 +1070,8 @@ SpawnedActor AllocateLiveActorInstance(ActorDefinition definition,
       actor.stats = &storage->actor.stats;
       actor.model = reinterpret_cast<ModelInstance*>(&storage->gimmick);
       return BeginActorAllocation(slot, &actor, definition,
-                                  std::move(owned_enemy_id));
+                                  std::move(owned_enemy_id),
+                                  std::move(archetype));
     }
     case ActorShape::kEquipped: {
       auto* storage = AllocateInstanceStorage<ActorAllocation>();
@@ -1078,7 +1082,8 @@ SpawnedActor AllocateLiveActorInstance(ActorDefinition definition,
       actor.equipment_models[0] = &storage->model_slots[0];
       actor.equipment_models[1] = &storage->model_slots[1];
       return BeginActorAllocation(slot, &actor, definition,
-                                  std::move(owned_enemy_id));
+                                  std::move(owned_enemy_id),
+                                  std::move(archetype));
     }
     case ActorShape::kSecondaryBody: {
       auto* storage = AllocateInstanceStorage<SecondaryBodyAllocation>();
@@ -1088,7 +1093,8 @@ SpawnedActor AllocateLiveActorInstance(ActorDefinition definition,
       actor.model = &storage->body.instance;
       actor.second_body = &storage->second_body;
       return BeginActorAllocation(slot, &actor, definition,
-                                  std::move(owned_enemy_id));
+                                  std::move(owned_enemy_id),
+                                  std::move(archetype));
     }
   }
   WarnActorRefused("AllocateLiveActor", "native instance allocation failed");
@@ -1097,6 +1103,11 @@ SpawnedActor AllocateLiveActorInstance(ActorDefinition definition,
 
 std::optional<std::string_view> LiveActorEnemyIdentity(SpawnedActor actor) {
   return LiveActorHandles().EnemyIdentity(actor);
+}
+
+std::shared_ptr<const Content::ActorArchetypeDefinition> LiveActorArchetype(
+    SpawnedActor actor) {
+  return LiveActorHandles().EnemyArchetype(actor);
 }
 
 VS::Battle::Actor* ResolveLiveActorInstance(SpawnedActor actor) {

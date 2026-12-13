@@ -10,10 +10,15 @@
 
 #include "Actors/ActorGeometry.hpp"
 #include "Actors/ActorRecord.hpp"
+#include "Actors/ActorSpawning.hpp"
+#include "Actors/ActorSpawningLive.hpp"
 #include "Actors/ActorTexture.hpp"
 #include "Actors/NativeAnimationLive.hpp"
+#include "Content/ActorArchetype.hpp"
 #include "Content/ActorAssetsLive.hpp"
 #include "Content/ImageFiles.hpp"
+#include "Content/ShpModelFiles.hpp"
+#include "Content/WepModelFiles.hpp"
 
 namespace VS::Game {
 namespace {
@@ -160,7 +165,77 @@ Content::NativeImage CropImage(const Content::NativeImage& image,
   return result;
 }
 
+// Resources are deduplicated by content, so an equal definition is the same
+// binding.
+template <typename T>
+bool SameResource(const T* live, const T& declared) {
+  return live != nullptr && (live == &declared || *live == declared);
+}
+
 }  // namespace
+
+std::string_view CharacterArchetypeRoleName(
+    CharacterArchetypeRole role) noexcept {
+  switch (role) {
+    case CharacterArchetypeRole::kBody:
+      return "body";
+    case CharacterArchetypeRole::kWeapon:
+      return "weapon";
+    case CharacterArchetypeRole::kShield:
+      return "shield";
+    case CharacterArchetypeRole::kCommonAnimation:
+      return "common";
+    case CharacterArchetypeRole::kBattleAnimation:
+      return "battle";
+  }
+  return "unknown";
+}
+
+CharacterArchetypeInspection InspectCharacterArchetype(
+    const Content::ActorArchetypeDefinition& archetype,
+    std::string_view enemy_id, const CharacterArchetypeBindings& live) {
+  CharacterArchetypeInspection result{.enemy_id = std::string(enemy_id),
+                                      .id = archetype.id,
+                                      .source = archetype.source};
+  const auto declared = [](const std::optional<std::string>& id) {
+    return id.value_or(std::string{});
+  };
+  if (archetype.body) {
+    result.parts.push_back({.role = CharacterArchetypeRole::kBody,
+                            .declared_id = declared(archetype.body_model_id),
+                            .resource_id = archetype.body->id,
+                            .source = archetype.body->source,
+                            .bound = SameResource(live.body, *archetype.body)});
+  }
+  const auto equipment = [&](CharacterArchetypeRole role, const auto& model,
+                             const auto& id,
+                             const Content::WepModelDocument* bound) {
+    if (!model) return;
+    result.parts.push_back({.role = role,
+                            .declared_id = declared(id),
+                            .resource_id = model->id,
+                            .source = model->source,
+                            .bound = SameResource(bound, *model)});
+  };
+  equipment(CharacterArchetypeRole::kWeapon, archetype.weapon,
+            archetype.weapon_model_id, live.weapon);
+  equipment(CharacterArchetypeRole::kShield, archetype.shield,
+            archetype.shield_model_id, live.shield);
+  const auto animation = [&](CharacterArchetypeRole role, const auto& file,
+                             const auto& id, const Content::SeqBank* bound) {
+    if (!file) return;
+    result.parts.push_back({.role = role,
+                            .declared_id = declared(id),
+                            .bound = SameResource(bound, file->bank)});
+  };
+  animation(CharacterArchetypeRole::kCommonAnimation,
+            archetype.common_animation, archetype.common_animation_id,
+            live.common_animation);
+  animation(CharacterArchetypeRole::kBattleAnimation,
+            archetype.battle_animation, archetype.battle_animation_id,
+            live.battle_animation);
+  return result;
+}
 
 std::expected<CharacterInspection, std::string> InspectLiveCharacter(int slot) {
   if (slot < 0 ||
@@ -206,6 +281,33 @@ std::expected<CharacterInspection, std::string> InspectLiveCharacter(int slot) {
             : nullptr);
     if (!inspected) return std::unexpected(inspected.error());
     result.channels[channel] = *std::move(inspected);
+  }
+  const auto identity =
+      Actors::LiveActorIdentityAt(static_cast<std::size_t>(slot));
+  if (const auto archetype = Actors::LiveActorArchetype(identity)) {
+    CharacterArchetypeBindings live{.body =
+                                        geometry->resource->definition.get()};
+    const auto equipment = [&](Actors::ActorRecordPart part) {
+      return Content::LiveNativeWeaponModelDefinition(
+                 static_cast<int>(Actors::ActorPartRecordSlot(
+                     static_cast<std::size_t>(slot), part)))
+          .get();
+    };
+    live.weapon = equipment(Actors::ActorRecordPart::kWeapon);
+    live.shield = equipment(Actors::ActorRecordPart::kShield);
+    if (animation != nullptr) {
+      live.common_animation = animation
+                                  ->banks[static_cast<std::size_t>(
+                                      Content::ActorSequenceKind::kCommon)]
+                                  .get();
+      live.battle_animation = animation
+                                  ->banks[static_cast<std::size_t>(
+                                      Content::ActorSequenceKind::kBattle)]
+                                  .get();
+    }
+    result.archetype = InspectCharacterArchetype(
+        *archetype, Actors::LiveActorEnemyIdentity(identity).value_or(""),
+        live);
   }
   return result;
 }

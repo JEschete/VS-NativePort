@@ -1034,7 +1034,7 @@ SpawnedActor SpawnRoomEnemy(ActorSpawnHost& host, int actor_id,
       {.shape = parts.second_body ? ActorShape::kSecondaryBody
                                   : ActorShape::kEquipped,
        .model_id = character.model_id},
-      slot, spawn.enemy_id);
+      slot, spawn.enemy_id, native->archetype);
   if (actor == SpawnedActor::kNone) {
     host.Refuse(SpawnRefusal::kAllocation);
     return SpawnedActor::kNone;

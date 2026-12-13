@@ -2143,6 +2143,14 @@ std::shared_ptr<const ShpModelDocument> LiveNativeActorModelDefinition(
   return binding.model->NativeDefinition();
 }
 
+std::shared_ptr<const WepModelDocument> LiveNativeWeaponModelDefinition(
+    int slot) {
+  if (!InRange(slot, kWeaponModelSlots)) return {};
+  const auto& binding = Resources().weapons[slot];
+  if (binding.record != WeaponAt(slot) || !binding.model) return {};
+  return binding.model->NativeDefinition();
+}
+
 std::shared_ptr<const AnimationSetDocument> LiveSharedAnimationSet(int bank) {
   if (!InRange(bank, kSharedSequenceBanks)) {
     CountRefusal("native shared set inspection slot", bank);

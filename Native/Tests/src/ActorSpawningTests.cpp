@@ -473,6 +473,8 @@ struct FakeSpawnHost final : actors::ActorSpawnHost {
 
   std::vector<std::string> log;
   std::string allocated_room_enemy_id;
+  std::shared_ptr<const content::ActorArchetypeDefinition>
+      allocated_room_archetype;
   std::vector<SpawnRefusal> refusals;
   std::array<SpawnedActor, actors::kBattleActorSlots> table{};
   std::array<actors::SpawnedState, actors::kBattleActorSlots> states{};
@@ -547,9 +549,12 @@ struct FakeSpawnHost final : actors::ActorSpawnHost {
     next_handle += kHandleStride;
     return actor;
   }
-  SpawnedActor AllocateRoomEnemy(ActorDefinition definition, std::size_t slot,
-                                 std::string_view enemy_id) override {
+  SpawnedActor AllocateRoomEnemy(
+      ActorDefinition definition, std::size_t slot, std::string_view enemy_id,
+      std::shared_ptr<const content::ActorArchetypeDefinition> archetype)
+      override {
     allocated_room_enemy_id = enemy_id;
+    allocated_room_archetype = std::move(archetype);
     return Allocate(definition, slot);
   }
   void DiscardUninstalled(SpawnedActor actor) override {
@@ -1446,6 +1451,15 @@ TEST_CASE(
 }
 
 namespace {
+// The archetype `character`'s native assets name.
+std::shared_ptr<const content::ActorArchetypeDefinition> TemplateArchetype(
+    const actors::CharacterTemplate& character) {
+  if (!character.native_assets || !character.native_assets->archetype) {
+    throw std::logic_error("room enemy template without native assets");
+  }
+  return character.native_assets->archetype;
+}
+
 // The five native part requests EnemySpawn and `character` queue into slot 3.
 // Each request carries the fields of the one before it.
 std::vector<ActorAssetRequest> ExpectedRoomEnemyRequests(
@@ -1547,6 +1561,7 @@ TEST_CASE("A room enemy queues its native parts in the original's order",
       actors::SpawnRoomEnemy(host, 3, spawn, character, 1);
   REQUIRE(actor == Handle(kFirstHandle));
   CHECK(host.allocated_room_enemy_id == "enemy.training");
+  CHECK(host.allocated_room_archetype == TemplateArchetype(character));
   CHECK(host.refusals.empty());
   const std::vector<ActorAssetRequest> expected =
       ExpectedRoomEnemyRequests(character);
@@ -2742,9 +2757,11 @@ struct NativeActorStorageFixture {
     VS::Battle::actors = saved_actors;
     actors::actorRecords = saved_records;
   }
-  VS::Battle::Actor& Allocate(ActorDefinition definition,
-                              std::string_view enemy_id = {}) {
-    instance = actors::AllocateLiveActorInstance(definition, kSlot, enemy_id);
+  VS::Battle::Actor& Allocate(
+      ActorDefinition definition, std::string_view enemy_id = {},
+      std::shared_ptr<const content::ActorArchetypeDefinition> archetype = {}) {
+    instance = actors::AllocateLiveActorInstance(definition, kSlot, enemy_id,
+                                                 std::move(archetype));
     auto* actor = actors::ResolveLiveActorInstance(instance);
     REQUIRE(actor != nullptr);
     if (actor == nullptr) throw std::logic_error("Actor allocation failed");
@@ -2772,16 +2789,21 @@ struct NativeActorStorageFixture {
 TEST_CASE("Live room enemy allocation owns its stable identity",
           "[actors][actors-spawning][actor-storage]") {
   NativeActorStorageFixture fixture;
-  fixture.Allocate(kEquippedActor, "enemy.training");
+  const auto archetype = std::make_shared<content::ActorArchetypeDefinition>();
+  archetype->id = "archetype.training";
+  fixture.Allocate(kEquippedActor, "enemy.training", archetype);
   const SpawnedActor actor = fixture.instance;
   {
     const auto identity = actors::LiveActorEnemyIdentity(actor);
     REQUIRE(identity.has_value());
     CHECK(*identity == "enemy.training");
+    CHECK(actors::LiveActorArchetype(actor) == archetype);
   }
 
   fixture.Discard();
   CHECK_FALSE(actors::LiveActorEnemyIdentity(actor).has_value());
+  CHECK(actors::LiveActorArchetype(actor) == nullptr);
+  CHECK(archetype.use_count() == 1);
 }
 
 TEST_CASE("Native actor components do not overlap body and equipment state",

@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -13,6 +14,9 @@ namespace VS::Battle {
 struct Actor;
 struct ActorStats;
 }  // namespace VS::Battle
+namespace VS::Content {
+struct ActorArchetypeDefinition;
+}
 namespace VS::Battle::Ai {
 struct ActorAiState;
 }
@@ -124,12 +128,13 @@ struct ActorInstanceComponents {
 class ActorInstanceTable {
  public:
   // Records a new allocation of `definition` for `slot`, pending until
-  // Publish; kNone when the slot already has a live or pending instance.
-  [[nodiscard]] SpawnedActor Begin(std::size_t slot, std::uintptr_t address,
-                                   ActorDefinition definition,
-                                   bool owns_storage = false,
-                                   ActorInstanceComponents components = {},
-                                   std::string enemy_id = {}) {
+  // Publish; kNone when the slot already has a live or pending instance. A
+  // room enemy also keeps the archetype its parts load from.
+  [[nodiscard]] SpawnedActor Begin(
+      std::size_t slot, std::uintptr_t address, ActorDefinition definition,
+      bool owns_storage = false, ActorInstanceComponents components = {},
+      std::string enemy_id = {},
+      std::shared_ptr<const Content::ActorArchetypeDefinition> archetype = {}) {
     if (slot >= entries_.size() || address == 0) {
       return SpawnedActor::kNone;
     }
@@ -142,6 +147,7 @@ class ActorInstanceTable {
     entry.installed = false;
     entry.definition = definition;
     entry.enemy_id = std::move(enemy_id);
+    entry.archetype = std::move(archetype);
     entry.removing = false;
     entry.owns_storage = owns_storage;
     entry.components = components;
@@ -207,6 +213,13 @@ class ActorInstanceTable {
     return entry != nullptr && !entry->enemy_id.empty()
                ? std::optional<std::string_view>(entry->enemy_id)
                : std::nullopt;
+  }
+
+  // The archetype a room enemy was spawned from, while its handle lives.
+  [[nodiscard]] std::shared_ptr<const Content::ActorArchetypeDefinition>
+  EnemyArchetype(SpawnedActor actor) const {
+    const Entry* entry = Find(actor);
+    return entry != nullptr ? entry->archetype : nullptr;
   }
 
   [[nodiscard]] Battle::Ai::ActorAiState* AiState(SpawnedActor actor) const {
@@ -342,6 +355,7 @@ class ActorInstanceTable {
     bool owns_storage = false;
     ActorInstanceComponents components;
     std::string enemy_id{};
+    std::shared_ptr<const Content::ActorArchetypeDefinition> archetype{};
     Battle::Ai::ActorAiState* ai_state = nullptr;
     std::uint64_t ai_generation = 0;
   };
@@ -411,6 +425,7 @@ class ActorInstanceTable {
     entry.owns_storage = false;
     entry.components = {};
     std::string{}.swap(entry.enemy_id);
+    entry.archetype.reset();
     entry.ai_state = nullptr;
     Advance(entry);
   }

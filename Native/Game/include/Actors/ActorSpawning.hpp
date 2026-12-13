@@ -731,10 +731,11 @@ class ActorSpawnHost {
   // model links and allocation kind set; kNone when the heap refuses.
   [[nodiscard]] virtual SpawnedActor Allocate(ActorDefinition definition,
                                               std::size_t slot) = 0;
-  // Allocates a room enemy and retains its stable identity with the instance.
+  // Allocates a room enemy and retains its stable identity and the archetype
+  // its parts load from with the instance.
   [[nodiscard]] virtual SpawnedActor AllocateRoomEnemy(
-      ActorDefinition definition, std::size_t slot,
-      std::string_view enemy_id) = 0;
+      ActorDefinition definition, std::size_t slot, std::string_view enemy_id,
+      std::shared_ptr<const Content::ActorArchetypeDefinition> archetype) = 0;
   [[nodiscard]] virtual bool SlotIsEmpty(std::size_t slot) const = 0;
   // Frees an unpublished actor after its requests settle, including its
   // auxiliary model. Other shapes release their parts before discarding.

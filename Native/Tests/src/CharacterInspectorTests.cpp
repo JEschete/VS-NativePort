@@ -8,6 +8,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <utility>
 #include <vector>
@@ -15,7 +16,11 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "CombatLab/CharacterInspector.hpp"
+#include "Content/ActorArchetype.hpp"
 #include "Content/ImageFiles.hpp"
+#include "Content/SeqFile.hpp"
+#include "Content/ShpModelFiles.hpp"
+#include "Content/WepModelFiles.hpp"
 #include "Diagnostics/CharacterInspection.hpp"
 #include "Render/TextureInstance.hpp"
 #include "nlohmann/json.hpp"
@@ -163,6 +168,67 @@ TEST_CASE("Character export verifies an entry that has no source selector",
   CHECK(bank.at("association_verified") == true);
   CHECK(bank.at("entry") == 1);
   CHECK(bank.at("source_selector").is_null());
+}
+
+TEST_CASE("Character inspection reports which archetype parts are bound",
+          "[character-inspection][combat-lab]") {
+  namespace content = VS::Content;
+  content::ActorArchetypeDefinition archetype;
+  archetype.id = "archetype.fixture";
+  archetype.source = "MAP/Z099U00.ZUD";
+  auto body = std::make_shared<content::ShpModelDocument>();
+  body->id = "model.actor.fixture";
+  body->source = "fixture-body";
+  archetype.body = body;
+  archetype.body_model_id = "model.actor.fixture";
+  auto weapon = std::make_shared<content::WepModelDocument>();
+  weapon->id = "model.weapon.fixture";
+  archetype.weapon = weapon;
+  auto shield = std::make_shared<content::WepModelDocument>();
+  shield->id = "model.shield.fixture";
+  archetype.shield = shield;
+  archetype.common_animation = std::make_shared<content::SeqFile>();
+  archetype.common_animation_id = "animation.common.fixture";
+  archetype.battle_animation = std::make_shared<content::SeqFile>();
+  // A deduplicated copy of the weapon binds; other content does not.
+  const content::WepModelDocument same_weapon = *weapon;
+  content::WepModelDocument other_shield;
+  other_shield.id = "model.shield.other";
+
+  auto character = Character();
+  character.archetype = VS::Game::InspectCharacterArchetype(
+      archetype, "enemy.fixture",
+      {.body = body.get(),
+       .weapon = &same_weapon,
+       .shield = &other_shield,
+       .common_animation = &archetype.common_animation->bank});
+
+  CharacterExportWorld world;
+  REQUIRE(VS::combat_lab::ExportCharacterInspection(character, 0, 12,
+                                                    world.directory));
+  const auto inspected = Metadata(world.directory).at("archetype");
+  CHECK(inspected.at("enemy_id") == "enemy.fixture");
+  CHECK(inspected.at("id") == "archetype.fixture");
+  CHECK(inspected.at("source") == "MAP/Z099U00.ZUD");
+  const auto part = [](std::string_view role, const char* declared,
+                       const char* resource, const char* source, bool bound) {
+    const auto text = [](const char* value) {
+      return value == nullptr ? nlohmann::json(nullptr) : nlohmann::json(value);
+    };
+    return nlohmann::json{{"role", role},
+                          {"declared_id", text(declared)},
+                          {"resource_id", text(resource)},
+                          {"source", text(source)},
+                          {"bound", bound}};
+  };
+  CHECK(inspected.at("parts") ==
+        nlohmann::json::array(
+            {part("body", "model.actor.fixture", "model.actor.fixture",
+                  "fixture-body", true),
+             part("weapon", nullptr, "model.weapon.fixture", nullptr, true),
+             part("shield", nullptr, "model.shield.fixture", nullptr, false),
+             part("common", "animation.common.fixture", nullptr, nullptr, true),
+             part("battle", nullptr, nullptr, nullptr, false)}));
 }
 
 TEST_CASE("Character export never overwrites an existing capture",

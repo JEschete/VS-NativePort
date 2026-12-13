@@ -3635,6 +3635,27 @@ struct ArchetypeOutput {
   std::vector<std::string> dependencies;
 };
 
+// The disc-path id stays as a fileless alias of the named archetype.
+void CheckArchetypeAlias(const std::vector<content::ConversionOutput>& outputs,
+                         const ArchetypeOutput& expected) {
+  const auto alias = std::ranges::find_if(
+      outputs, [&](const content::ConversionOutput& entry) {
+        return entry.source == expected.source && !entry.alias_of.empty();
+      });
+  REQUIRE(alias != outputs.end());
+  CHECK(alias->alias_of == expected.id);
+  CHECK(alias->files.empty());
+}
+
+std::vector<std::string> DependencySources(
+    const content::ConversionOutput& output) {
+  std::vector<std::string> sources;
+  for (const content::SourceDependency& dependency : output.dependencies) {
+    sources.push_back(dependency.source);
+  }
+  return sources;
+}
+
 void CheckArchetypeOutput(const ModelRoot& root,
                           const ArchetypeOutput& expected) {
   CAPTURE(expected.source);
@@ -3653,19 +3674,8 @@ void CheckArchetypeOutput(const ModelRoot& root,
   CHECK(output->id == expected.id);
   CHECK(output->converter == content::kZudArchetypeConverterName);
   CHECK(output->files == expected.files);
-  // The disc-path id stays as a fileless alias of the named archetype.
-  const auto alias = std::ranges::find_if(
-      outputs, [&](const content::ConversionOutput& entry) {
-        return entry.source == expected.source && !entry.alias_of.empty();
-      });
-  REQUIRE(alias != outputs.end());
-  CHECK(alias->alias_of == expected.id);
-  CHECK(alias->files.empty());
-  std::vector<std::string> dependencies;
-  for (const content::SourceDependency& dependency : output->dependencies) {
-    dependencies.push_back(dependency.source);
-  }
-  CHECK(dependencies == expected.dependencies);
+  CheckArchetypeAlias(outputs, expected);
+  CHECK(DependencySources(*output) == expected.dependencies);
 }
 
 // Each ZUD's JSON, beside the files of a body of its own; what each depends

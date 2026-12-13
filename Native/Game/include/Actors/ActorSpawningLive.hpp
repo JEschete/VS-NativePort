@@ -2,6 +2,7 @@
 // Hand-maintained (tools/port/owned.csv).
 
 #include <cstddef>
+#include <memory>
 #include <optional>
 #include <string_view>
 
@@ -27,9 +28,13 @@ struct RoomActorRecord;
 // loads and released model bindings; it refuses published or busy instances.
 [[nodiscard]] SpawnedActor AllocateLiveActorInstance(
     ActorDefinition definition, std::size_t slot,
-    std::string_view enemy_id = {});
+    std::string_view enemy_id = {},
+    std::shared_ptr<const Content::ActorArchetypeDefinition> archetype = {});
 [[nodiscard]] std::optional<std::string_view> LiveActorEnemyIdentity(
     SpawnedActor actor);
+// The archetype a room enemy was spawned from; null for other actors.
+[[nodiscard]] std::shared_ptr<const Content::ActorArchetypeDefinition>
+LiveActorArchetype(SpawnedActor actor);
 void DiscardLiveActorInstance(SpawnedActor actor);
 [[nodiscard]] VS::Battle::Actor* ResolveLiveActorInstance(SpawnedActor actor);
 // Native allocation lookup does not depend on mutable compatibility mirrors.

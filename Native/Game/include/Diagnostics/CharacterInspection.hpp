@@ -7,12 +7,20 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "Actors/TextureAnimation.hpp"
 #include "Content/ActorAssetResources.hpp"
 #include "Content/AnimationSet.hpp"
+#include "Content/SeqFile.hpp"
 #include "Render/TextureInstance.hpp"
+
+namespace VS::Content {
+struct ActorArchetypeDefinition;
+struct ShpModelDocument;
+struct WepModelDocument;
+}  // namespace VS::Content
 
 namespace VS::Game {
 
@@ -54,6 +62,51 @@ struct CharacterChannelInspection {
   std::shared_ptr<const Content::AnimationSetTextureSource> source{};
 };
 
+enum class CharacterArchetypeRole : std::uint8_t {
+  kBody,
+  kWeapon,
+  kShield,
+  kCommonAnimation,
+  kBattleAnimation,
+};
+
+[[nodiscard]] std::string_view CharacterArchetypeRoleName(
+    CharacterArchetypeRole role) noexcept;
+
+// A part the spawn's archetype declares. `declared_id` is the archetype's
+// reference (empty for an inline part), `resource_id` the model's own ID
+// (empty for an animation). `bound` is true only while the actor draws or
+// plays that very resource: the binder skips a battle bank whose bones do
+// not match the body.
+struct CharacterArchetypePart {
+  CharacterArchetypeRole role{};
+  std::string declared_id{};
+  std::string resource_id{};
+  std::string source{};
+  bool bound = false;
+};
+
+struct CharacterArchetypeInspection {
+  std::string enemy_id{};
+  std::string id{};
+  std::string source{};
+  std::vector<CharacterArchetypePart> parts{};
+};
+
+// What the actor draws and plays; null for a part it lacks.
+struct CharacterArchetypeBindings {
+  const Content::ShpModelDocument* body = nullptr;
+  const Content::WepModelDocument* weapon = nullptr;
+  const Content::WepModelDocument* shield = nullptr;
+  const Content::SeqBank* common_animation = nullptr;
+  const Content::SeqBank* battle_animation = nullptr;
+};
+
+// Parts are listed in role order; absent parts are omitted.
+[[nodiscard]] CharacterArchetypeInspection InspectCharacterArchetype(
+    const Content::ActorArchetypeDefinition& archetype,
+    std::string_view enemy_id, const CharacterArchetypeBindings& live);
+
 // A presentation-time snapshot, not a second animation player or authoring
 // format.
 struct CharacterInspection {
@@ -72,6 +125,8 @@ struct CharacterInspection {
   std::vector<CharacterBankInspection> shared_banks{};
   std::array<CharacterChannelInspection, Actors::kTextureAnimationChannels>
       channels{};
+  // Present for a room enemy spawned from a converted archetype.
+  std::optional<CharacterArchetypeInspection> archetype{};
 };
 
 [[nodiscard]] std::expected<CharacterInspection, std::string>
