@@ -86,17 +86,15 @@ constexpr std::array kMotionConverters{
                 Content::kSeqAnimationConverterVersion},
     VersionStep{Content::kEsqAnimationSetConverterName, kMappedSetVersion,
                 kNamedMotionSetVersion},
-    VersionStep{Content::kShpModelConverterName, 5,
-                Content::kShpModelConverterVersion},
-    VersionStep{Content::kZudArchetypeConverterName, 5,
-                Content::kZudArchetypeConverterVersion},
+    VersionStep{Content::kShpModelConverterName, 5, kByteLayoutShpVersion},
+    VersionStep{Content::kZudArchetypeConverterName, 5, kByteLayoutShpVersion},
 };
 constexpr std::array kMotionSchemas{
     VersionStep{Content::kActorAnimationSchema, kNamedEventsVersion,
                 Content::kActorAnimationSchemaVersion},
     VersionStep{Content::kAnimationSetSchema, kMappedSetVersion,
                 kNamedMotionSetVersion},
-    VersionStep{Content::kShpModelSchema, 5, Content::kShpModelSchemaVersion},
+    VersionStep{Content::kShpModelSchema, 5, kByteLayoutShpVersion},
     VersionStep{Content::kActorArchetypeSchema, kNamedHeaderArchetypeVersion,
                 Content::kActorArchetypeSchemaVersion},
 };
@@ -423,7 +421,7 @@ Result<void> ValidateMotionDocument(const Json& node,
   } else if (schema == Content::kShpModelSchema) {
     const Content::JsonMembers members(node, where);
     Content::ShpModel model;
-    auto header = Content::ReadShpModelHeader(members, model);
+    auto header = ReadUpgradingModelHeader(node, where, model);
     if (!header) return std::unexpected(header.error());
     auto embedded = members.Get("sequence");
     if (!embedded) return std::unexpected(embedded.error());

@@ -1,0 +1,347 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/JEschete/VS-NativePort/blob/main/Native/Content/schemas/shp-model.schema.json",
+  "title": "vs.shp-model",
+  "description": "A character model's payload, the glTF's asset.extras.vs (Docs/pipeline/CHARACTER_MODELS.md, Docs/pipeline/SHP_FIELDS.md, Content/ShpModelFiles.hpp). With the glTF's mesh, skin and buffer it is the authoritative model; the materials and images only preview it. The native reader also checks what a schema cannot: the mesh against polygon_counts, the texture against its image, each slot's bank against sequences, bank references and that body_part_polygons sums fit polygon_counts.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "schema_version", "id", "source", "source_sha256", "colored", "polygon_counts", "body_part_polygons", "layout", "bones", "sound", "sequence", "texture", "sequences", "sequence_slots"],
+  "properties": {
+    "display_name": {
+      "type": "string",
+      "description": "Optional informational name, not an identity or gameplay field."
+    },
+    "schema": { "const": "vs.shp-model" },
+    "schema_version": { "const": 7 },
+    "id": { "$ref": "#/$defs/id", "description": "The model's stable ID, e.g. model.obj.4f." },
+    "source": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The disc file the model came from, e.g. OBJ/4F.SHP."
+    },
+    "source_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "The SHA-256 of the source file as extracted."
+    },
+    "colored": {
+      "type": "boolean",
+      "description": "Whether the polygons carry vertex colours (the glTF COLOR_0 attribute)."
+    },
+    "polygon_counts": {
+      "$ref": "#/$defs/partCounts",
+      "description": "The polygons of each part, in the mesh's polygon order: plain triangles, plain quads, then styled polygons with their own drawing style."
+    },
+    "body_part_polygons": {
+      "type": "array",
+      "maxItems": 8,
+      "description": "Per body part, in ascending order and each once, how many polygons from each part's start belong to it, following the body parts listed before it. Polygons past them belong to none. Body parts with none are left out.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["body_part", "triangles", "quads", "styled"],
+        "properties": {
+          "body_part": { "type": "integer", "minimum": 0, "maximum": 7, "description": "The body part, as bones[].body_part names it." },
+          "triangles": { "$ref": "#/$defs/halfword", "description": "Its polygons of the triangles part." },
+          "quads": { "$ref": "#/$defs/halfword", "description": "Its polygons of the quads part." },
+          "styled": { "$ref": "#/$defs/halfword", "description": "Its polygons of the styled part." }
+        }
+      }
+    },
+    "layout": { "$ref": "#/$defs/layout" },
+    "bones": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 255,
+      "description": "The skeleton in bone order; glTF node 2 + n is bone n.",
+      "items": { "$ref": "#/$defs/bone" }
+    },
+    "sound": {
+      "oneOf": [{ "type": "null" }, { "type": "integer", "minimum": 0 }],
+      "description": "The buffer view holding the model's embedded sound bytes, or null for none. Their meaning and editing are #501."
+    },
+    "sequence": {
+      "description": "The model's embedded animation bank in the vs.actor-animation bank form, or null for none.",
+      "oneOf": [{ "type": "null" }, { "$ref": "actor-animation.schema.json#/$defs/bank" }]
+    },
+    "texture": {
+      "description": "The model's own texture, or a texture it borrows from another model.",
+      "oneOf": [{ "$ref": "#/$defs/ownTexture" }, { "$ref": "#/$defs/borrowedTexture" }]
+    },
+    "sequences": {
+      "type": "array",
+      "description": "The OBJ/*.SEQ banks the model owns, sorted by source; each animates the model's bones.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "animation"],
+        "properties": {
+          "id": { "$ref": "#/$defs/id", "description": "The bank's stable ID, e.g. animation.obj.4f_bt1; sequence_slots name it." },
+          "animation": { "$ref": "actor-animation.schema.json" }
+        }
+      }
+    },
+    "sequence_slots": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Which owned bank each slot loads and the disc file it came from. A slot with neither is left out.",
+      "properties": {
+        "battle": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Battle slots by the weapon category the actor holds when its weapon bank loads (ActorSpawning.cpp EquippedWeaponCategory); common is the base bank every actor loads.",
+          "properties": {
+            "common": { "$ref": "#/$defs/slot", "description": "Slot 0, the base bank (AnimationControl.cpp QueueActorBaseSequenceLoad)." },
+            "dagger": { "$ref": "#/$defs/slot", "description": "Slot 1, blade category 1." },
+            "sword": { "$ref": "#/$defs/slot", "description": "Slot 2, blade category 2." },
+            "great-sword": { "$ref": "#/$defs/slot", "description": "Slot 3, blade category 3." },
+            "axe-mace": { "$ref": "#/$defs/slot", "description": "Slot 4, blade category 4." },
+            "great-axe": { "$ref": "#/$defs/slot", "description": "Slot 5, blade category 5." },
+            "staff": { "$ref": "#/$defs/slot", "description": "Slot 6, blade category 6." },
+            "heavy-mace": { "$ref": "#/$defs/slot", "description": "Slot 7, blade category 7." },
+            "polearm": { "$ref": "#/$defs/slot", "description": "Slot 8, blade category 8." },
+            "crossbow": { "$ref": "#/$defs/slot", "description": "Slot 9, blade category 9." },
+            "bare-hands": { "$ref": "#/$defs/slot", "description": "Slot 10, no blade equipped." },
+            "beyond-categories": { "$ref": "#/$defs/slot", "description": "Slot 11, a category past the blade categories." }
+          }
+        },
+        "special": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Special slots by the action's special number.",
+          "properties": {
+            "1": { "$ref": "#/$defs/slot", "description": "Special number 1." },
+            "2": { "$ref": "#/$defs/slot", "description": "Special number 2." },
+            "3": { "$ref": "#/$defs/slot", "description": "Special number 3." },
+            "4": { "$ref": "#/$defs/slot", "description": "Special number 4." }
+          }
+        }
+      }
+    },
+    "unread": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Values no native code reads, kept for exact reconstruction.",
+      "properties": {
+        "sequence_word": { "$ref": "#/$defs/word", "description": "The word before the embedded bank, written when it is not 1." }
+      }
+    }
+  },
+  "$defs": {
+    "byte": { "type": "integer", "minimum": 0, "maximum": 255 },
+    "halfword": { "type": "integer", "minimum": 0, "maximum": 65535 },
+    "int16": { "type": "integer", "minimum": -32768, "maximum": 32767 },
+    "word": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+    "int32": { "type": "integer", "minimum": -2147483648, "maximum": 2147483647 },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9._-]+$",
+      "description": "A stable content ID: lowercase letters, digits, '.', '_' or '-'."
+    },
+    "partCounts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["triangles", "quads", "styled"],
+      "properties": {
+        "triangles": { "$ref": "#/$defs/halfword", "description": "Plain triangles." },
+        "quads": { "$ref": "#/$defs/halfword", "description": "Plain quads." },
+        "styled": { "$ref": "#/$defs/halfword", "description": "Styled triangles and quads." }
+      }
+    },
+    "limbIndex": {
+      "oneOf": [{ "type": "null" }, { "type": "integer", "minimum": 0, "maximum": 14 }]
+    },
+    "bone": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["length", "parent", "tag", "body_part", "limb_group", "auxiliary_tag", "pose_lock_slot"],
+      "properties": {
+        "length": {
+          "$ref": "#/$defs/int32",
+          "description": "World units: a child's origin is this bone's origin moved by minus this length along its x axis. Origins must stay within 2^23."
+        },
+        "parent": {
+          "$ref": "#/$defs/byte",
+          "description": "A lower-numbered bone. Bone 0 is the root and its value is not read."
+        },
+        "tag": {
+          "$ref": "#/$defs/byte",
+          "description": "A number actions and effects find the bone by (Skeleton.cpp FindBoneTag)."
+        },
+        "body_part": {
+          "$ref": "#/$defs/limbIndex",
+          "description": "The body part the bone anchors, or null: targeting a part aims at its first bone, and an enemy's body plan anchors the part there."
+        },
+        "limb_group": {
+          "$ref": "#/$defs/limbIndex",
+          "description": "The limb group the bone belongs to, or null (SkeletonLive.cpp LiveActorHighGroupBonePosition)."
+        },
+        "auxiliary_tag": {
+          "$ref": "#/$defs/byte",
+          "description": "Drawing rule: 1-2 turn the bone by the actor's look yaw and pitch, 3-6 spin it while the actor is frozen, 7-9 face it to the camera; also a bone lookup key."
+        },
+        "pose_lock_slot": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255,
+          "description": "0 draws the bone from its animation; 1 or 2 from saved matrix 1 or 2. A model with a bone above 2 is not drawn."
+        },
+        "unread": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Bone bytes no native code reads, written when not 0.",
+          "properties": {
+            "reserved5": { "$ref": "#/$defs/byte", "description": "Byte 5 of the bone record." },
+            "reserved9": { "$ref": "#/$defs/byte", "description": "Byte 9 of the bone record." },
+            "joint_init": { "$ref": "#/$defs/halfword", "description": "Bytes 10-11 of the bone record." },
+            "reserved13": {
+              "type": "array",
+              "minItems": 3,
+              "maxItems": 3,
+              "items": { "$ref": "#/$defs/byte" },
+              "description": "Bytes 13-15 of the bone record."
+            }
+          }
+        }
+      }
+    },
+    "ownTexture": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["image", "palette_row_colors"],
+      "properties": {
+        "image": { "$ref": "#/$defs/id", "description": "The texture's image ID, e.g. image.obj.4f." },
+        "palette_row_colors": {
+          "$ref": "#/$defs/byte",
+          "description": "The colours each palette row of the image keeps."
+        }
+      }
+    },
+    "borrowedTexture": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["lender", "legacy_lender", "uv_scale"],
+      "properties": {
+        "lender": { "$ref": "#/$defs/id", "description": "The model whose texture this one draws with, e.g. model.obj.4f; loads resolve it." },
+        "legacy_lender": { "$ref": "#/$defs/int32", "description": "The lender number of the original header, kept for reconstruction." },
+        "uv_scale": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": { "type": "integer", "minimum": 1, "maximum": 4294967295 },
+          "description": "The lender texture's width and height in pixels, which the texture coordinates are divided by."
+        }
+      }
+    },
+    "slot": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "bank": {
+          "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/id" }],
+          "description": "The owned bank the slot loads, by its sequences[].id; null or absent for none."
+        },
+        "source": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["lba", "bytes"],
+          "description": "The disc file the slot loaded originally, kept for reconstruction.",
+          "properties": {
+            "lba": { "$ref": "#/$defs/word", "description": "Its first sector." },
+            "bytes": { "$ref": "#/$defs/halfword", "description": "Its size in bytes." }
+          }
+        }
+      }
+    },
+    "overlay": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["x", "y", "width", "height"],
+      "description": "A destination rectangle, in texels, that texture animation copies frames into; event and cell-sheet overlay numbers name it.",
+      "properties": {
+        "x": { "$ref": "#/$defs/byte", "description": "Left texel." },
+        "y": { "$ref": "#/$defs/byte", "description": "Top texel." },
+        "width": { "$ref": "#/$defs/byte", "description": "Width in texels." },
+        "height": { "$ref": "#/$defs/byte", "description": "Height in texels." }
+      }
+    },
+    "cellOrigin": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["x", "y", "columns"],
+      "description": "The default frame sheet of an animation channel, used when an event sets no sheet; each cell is the size of the overlay it fills.",
+      "properties": {
+        "x": { "$ref": "#/$defs/byte", "description": "Left texel of the sheet." },
+        "y": { "$ref": "#/$defs/byte", "description": "Top texel of the sheet." },
+        "columns": { "$ref": "#/$defs/byte", "description": "Frames per row; 0 disables the default." },
+        "unread": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": { "reserved3": { "$ref": "#/$defs/byte", "description": "Byte 3 of the record, written when not 0." } }
+        }
+      }
+    },
+    "scrollBounds": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["x", "y", "width", "height", "initial_step_x", "initial_step_y", "bounces", "interval"],
+      "description": "A scrolling window for overlay layer n (TextureAnimation.cpp StepTextureScrolling).",
+      "properties": {
+        "x": { "$ref": "#/$defs/byte", "description": "Left texel the window starts and returns to." },
+        "y": { "$ref": "#/$defs/byte", "description": "Top texel the window starts and returns to." },
+        "width": { "$ref": "#/$defs/byte", "description": "Width in texels; 0 disables the layer." },
+        "height": { "$ref": "#/$defs/byte", "description": "Height in texels." },
+        "initial_step_x": { "$ref": "#/$defs/byte", "description": "The x step in texels, read as a signed byte." },
+        "initial_step_y": { "$ref": "#/$defs/byte", "description": "The y step in texels, read as a signed byte." },
+        "bounces": { "type": "boolean", "description": "At an edge, reverse instead of returning to x and y." },
+        "interval": { "$ref": "#/$defs/byte", "description": "The timer, advanced by half the game speed each update, steps the window when it passes this." },
+        "unread": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "reserved_bits1": { "type": "integer", "minimum": 0, "maximum": 127, "description": "Bits 1-7 of byte 6, written when not 0." }
+          }
+        }
+      }
+    },
+    "layout": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["collision_radius", "collision_height", "occupancy_radius", "occupancy_height", "target_point_height", "floor_lit", "shadow_radius", "shadow_scale_x", "shadow_scale_z", "menu_camera_distance", "anchor_height", "texture_overlays", "texture_cell_origins", "texture_scroll_bounds"],
+      "description": "The layout block's values the game reads (Docs/pipeline/SHP_FIELDS.md). Lengths are world units; y points down, so heights are measured up from the feet.",
+      "properties": {
+        "collision_radius": { "$ref": "#/$defs/halfword", "description": "Body radius against terrain and in ground navigation." },
+        "collision_height": { "$ref": "#/$defs/halfword", "description": "Body height against ceilings." },
+        "occupancy_radius": { "$ref": "#/$defs/halfword", "description": "Half the width, on x and z, of the box one actor keeps from another." },
+        "occupancy_height": { "$ref": "#/$defs/halfword", "description": "The height of that box from the feet up." },
+        "target_point_height": { "$ref": "#/$defs/halfword", "description": "Height above the feet of the actor's target point (point selector 0xFB)." },
+        "floor_lit": { "type": "boolean", "description": "Tint the model by the room's floor light under it." },
+        "shadow_radius": { "$ref": "#/$defs/halfword", "description": "Ground shadow radius; the drawn size also follows the height over the floor and is never below 20." },
+        "shadow_scale_x": { "$ref": "#/$defs/halfword", "description": "Resting shadow scale along x, 8192 for full size." },
+        "shadow_scale_z": { "$ref": "#/$defs/halfword", "description": "Resting shadow scale along z, 8192 for full size." },
+        "menu_camera_distance": { "$ref": "#/$defs/halfword", "description": "Camera distance when menus and the status screen show the model." },
+        "anchor_height": { "$ref": "#/$defs/int16", "description": "Signed y offset of the anchor point (selector 0xFA), scaled by the actor's scale; negative is above the feet." },
+        "texture_overlays": { "type": "array", "minItems": 8, "maxItems": 8, "items": { "$ref": "#/$defs/overlay" }, "description": "Overlay destinations 0-7." },
+        "texture_cell_origins": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "$ref": "#/$defs/cellOrigin" }, "description": "The default frame sheets of animation channels 0 and 1." },
+        "texture_scroll_bounds": { "type": "array", "minItems": 4, "maxItems": 4, "items": { "$ref": "#/$defs/scrollBounds" }, "description": "The scrolling windows of overlay layers 0-3." },
+        "unread": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Layout values no native code reads, written when not 0 and kept for exact reconstruction.",
+          "properties": {
+            "reserved644": { "$ref": "#/$defs/halfword", "description": "Block offset 0x50." },
+            "reserved648": { "$ref": "#/$defs/halfword", "description": "Block offset 0x54, bits 0-15." },
+            "reserved648_bits17": { "type": "integer", "minimum": 0, "maximum": 32767, "description": "Block offset 0x54, bits 17-31." },
+            "reserved652": { "$ref": "#/$defs/halfword", "description": "Block offset 0x5E." },
+            "reserved654": { "$ref": "#/$defs/halfword", "description": "Block offset 0x60." },
+            "reserved658": { "$ref": "#/$defs/halfword", "description": "Block offset 0x64." },
+            "reserved65c": { "$ref": "#/$defs/int32", "description": "Block offset 0x68." },
+            "reserved660": { "$ref": "#/$defs/int32", "description": "Block offset 0x6C." },
+            "reserved6bc": { "type": "array", "minItems": 4, "maxItems": 4, "items": { "$ref": "#/$defs/int32" }, "description": "Block offsets 0xC8-0xD7." },
+            "reserved6d4": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "$ref": "#/$defs/int32" }, "description": "Block offsets 0xE0-0xE7." }
+          }
+        }
+      }
+    }
+  }
+}

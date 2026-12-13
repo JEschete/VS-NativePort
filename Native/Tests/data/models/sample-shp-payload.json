@@ -1,0 +1,432 @@
+{
+  "schema": "vs.shp-model",
+  "schema_version": 7,
+  "id": "model.obj.4f",
+  "source": "OBJ/4F.SHP",
+  "source_sha256": "53b6630663821b31c83b79fd3d4bcc7c9f3ebd79ef5a6d3f85fc87cd5a77bcf2",
+  "colored": false,
+  "polygon_counts": {
+    "triangles": 1,
+    "quads": 1,
+    "styled": 2
+  },
+  "body_part_polygons": [
+    {
+      "body_part": 0,
+      "triangles": 1,
+      "quads": 0,
+      "styled": 0
+    },
+    {
+      "body_part": 7,
+      "triangles": 0,
+      "quads": 0,
+      "styled": 2
+    }
+  ],
+  "layout": {
+    "collision_radius": 18760,
+    "collision_height": 19274,
+    "occupancy_radius": 19788,
+    "occupancy_height": 20302,
+    "target_point_height": 21330,
+    "floor_lit": false,
+    "shadow_radius": 22872,
+    "shadow_scale_x": 23900,
+    "shadow_scale_z": 23386,
+    "menu_camera_distance": 25442,
+    "anchor_height": 26470,
+    "texture_overlays": [
+      {
+        "x": 0,
+        "y": 1,
+        "width": 2,
+        "height": 3
+      },
+      {
+        "x": 4,
+        "y": 5,
+        "width": 6,
+        "height": 7
+      },
+      {
+        "x": 8,
+        "y": 9,
+        "width": 10,
+        "height": 11
+      },
+      {
+        "x": 12,
+        "y": 13,
+        "width": 14,
+        "height": 15
+      },
+      {
+        "x": 16,
+        "y": 17,
+        "width": 18,
+        "height": 19
+      },
+      {
+        "x": 20,
+        "y": 21,
+        "width": 22,
+        "height": 23
+      },
+      {
+        "x": 24,
+        "y": 25,
+        "width": 26,
+        "height": 27
+      },
+      {
+        "x": 28,
+        "y": 29,
+        "width": 30,
+        "height": 31
+      }
+    ],
+    "texture_cell_origins": [
+      {
+        "x": 32,
+        "y": 33,
+        "columns": 34,
+        "unread": {
+          "reserved3": 35
+        }
+      },
+      {
+        "x": 36,
+        "y": 37,
+        "columns": 38,
+        "unread": {
+          "reserved3": 39
+        }
+      }
+    ],
+    "texture_scroll_bounds": [
+      {
+        "x": 40,
+        "y": 41,
+        "width": 42,
+        "height": 43,
+        "initial_step_x": 44,
+        "initial_step_y": 45,
+        "bounces": false,
+        "interval": 47,
+        "unread": {
+          "reserved_bits1": 23
+        }
+      },
+      {
+        "x": 48,
+        "y": 49,
+        "width": 50,
+        "height": 51,
+        "initial_step_x": 52,
+        "initial_step_y": 53,
+        "bounces": false,
+        "interval": 55,
+        "unread": {
+          "reserved_bits1": 27
+        }
+      },
+      {
+        "x": 56,
+        "y": 57,
+        "width": 58,
+        "height": 59,
+        "initial_step_x": 60,
+        "initial_step_y": 61,
+        "bounces": false,
+        "interval": 63,
+        "unread": {
+          "reserved_bits1": 31
+        }
+      },
+      {
+        "x": 64,
+        "y": 65,
+        "width": 66,
+        "height": 67,
+        "initial_step_x": 68,
+        "initial_step_y": 69,
+        "bounces": false,
+        "interval": 71,
+        "unread": {
+          "reserved_bits1": 35
+        }
+      }
+    ],
+    "unread": {
+      "reserved644": 20816,
+      "reserved648": 21844,
+      "reserved648_bits17": 11179,
+      "reserved652": 24414,
+      "reserved654": 24928,
+      "reserved658": 25956,
+      "reserved65c": 1802135912,
+      "reserved660": 1869507948,
+      "reserved6bc": [-875902520, -808530484, -741158448, -673786412],
+      "reserved6d4": [-471670304, -404298268]
+    }
+  },
+  "bones": [
+    {
+      "length": 0,
+      "parent": 47,
+      "tag": 0,
+      "body_part": null,
+      "limb_group": null,
+      "auxiliary_tag": 0,
+      "pose_lock_slot": 0
+    },
+    {
+      "length": -50,
+      "parent": 0,
+      "tag": 2,
+      "body_part": 2,
+      "limb_group": null,
+      "auxiliary_tag": 4,
+      "pose_lock_slot": 6,
+      "unread": {
+        "reserved5": 1,
+        "reserved9": 5,
+        "joint_init": 4660,
+        "reserved13": [7, 8, 9]
+      }
+    }
+  ],
+  "sound": 13,
+  "sequence": {
+    "clips": [
+      {
+        "length": 2,
+        "base": null,
+        "flags": [],
+        "events": null,
+        "root": 0,
+        "travel": null,
+        "rotations": [1, 2],
+        "scales": null
+      }
+    ],
+    "map": [0],
+    "motion": [
+      {
+        "vector": [0, 0, 0],
+        "commands": [
+          {
+            "frames": 2,
+            "delta_per_frame": {
+              "x": 0,
+              "y": null,
+              "z": null
+            }
+          }
+        ]
+      },
+      {
+        "vector": [2, 0, 0],
+        "commands": [
+          {
+            "frames": 2,
+            "delta_per_frame": {
+              "x": 2,
+              "y": null,
+              "z": null
+            }
+          }
+        ]
+      },
+      {
+        "vector": [4, 0, 0],
+        "commands": [
+          {
+            "frames": 2,
+            "delta_per_frame": {
+              "x": 4,
+              "y": null,
+              "z": null
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "texture": {
+    "image": "image.obj.4f",
+    "palette_row_colors": 4
+  },
+  "sequences": [
+    {
+      "id": "animation.obj.4f_bt1",
+      "animation": {
+        "schema": "vs.actor-animation",
+        "schema_version": 3,
+        "source": "OBJ/4F_BT1.SEQ",
+        "source_sha256": "d0f098c9f4f3c54815ba09bc581fd7e3b38b65f71870e0a81bf2831c03d9222e",
+        "bones": 2,
+        "bank": {
+          "clips": [
+            {
+              "length": 2,
+              "base": null,
+              "flags": [],
+              "events": null,
+              "root": 0,
+              "travel": null,
+              "rotations": [1, 2],
+              "scales": null
+            }
+          ],
+          "map": [0],
+          "motion": [
+            {
+              "vector": [0, 0, 0],
+              "commands": [
+                {
+                  "frames": 2,
+                  "delta_per_frame": {
+                    "x": 0,
+                    "y": null,
+                    "z": null
+                  }
+                }
+              ]
+            },
+            {
+              "vector": [2, 0, 0],
+              "commands": [
+                {
+                  "frames": 2,
+                  "delta_per_frame": {
+                    "x": 2,
+                    "y": null,
+                    "z": null
+                  }
+                }
+              ]
+            },
+            {
+              "vector": [4, 0, 0],
+              "commands": [
+                {
+                  "frames": 2,
+                  "delta_per_frame": {
+                    "x": 4,
+                    "y": null,
+                    "z": null
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "sequence_slots": {
+    "battle": {
+      "common": {
+        "bank": "animation.obj.4f_bt1",
+        "source": {
+          "lba": 300,
+          "bytes": 2048
+        }
+      },
+      "dagger": {
+        "source": {
+          "lba": 2004252020,
+          "bytes": 0
+        }
+      },
+      "sword": {
+        "source": {
+          "lba": 2071624056,
+          "bytes": 0
+        }
+      },
+      "great-sword": {
+        "source": {
+          "lba": 2138996092,
+          "bytes": 0
+        }
+      },
+      "axe-mace": {
+        "source": {
+          "lba": 2206368128,
+          "bytes": 0
+        }
+      },
+      "great-axe": {
+        "source": {
+          "lba": 2273740164,
+          "bytes": 0
+        }
+      },
+      "staff": {
+        "source": {
+          "lba": 2341112200,
+          "bytes": 0
+        }
+      },
+      "heavy-mace": {
+        "source": {
+          "lba": 2408484236,
+          "bytes": 0
+        }
+      },
+      "polearm": {
+        "source": {
+          "lba": 2475856272,
+          "bytes": 0
+        }
+      },
+      "crossbow": {
+        "source": {
+          "lba": 2543228308,
+          "bytes": 0
+        }
+      },
+      "bare-hands": {
+        "source": {
+          "lba": 2610600344,
+          "bytes": 0
+        }
+      },
+      "beyond-categories": {
+        "source": {
+          "lba": 2677972380,
+          "bytes": 0
+        }
+      }
+    },
+    "special": {
+      "1": {
+        "source": {
+          "lba": 3149576632,
+          "bytes": 0
+        }
+      },
+      "2": {
+        "source": {
+          "lba": 3216948668,
+          "bytes": 0
+        }
+      },
+      "3": {
+        "source": {
+          "lba": 3284320704,
+          "bytes": 0
+        }
+      },
+      "4": {
+        "source": {
+          "lba": 3351692740,
+          "bytes": 0
+        }
+      }
+    }
+  }
+}

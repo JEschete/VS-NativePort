@@ -37,7 +37,7 @@ fields survive; it does not require the production loader to emit SHP or SEQ byt
 **Also emitted** (optional, `--posed`): `<SHP>_posed.obj/.mtl/_0.png`, like the reference folder. This is for quick previews only; the game never reads it.
 
 **SHP conversion (#203, #205).** `VS.Extract models <datadir>` (and `extract`) converts every `OBJ\*.SHP` with
-converter `shp-gltf` version 6 (`Extract/ShpModelConversion.hpp`, `Content/ShpModelFiles.hpp`,
+converter `shp-gltf` version 7 (`Extract/ShpModelConversion.hpp`, `Content/ShpModelFiles.hpp`,
 `Content/ShpFile.hpp`), and carries every `OBJ\*.SEQ` bank in its owner model's glTF (§6.2.1):
 
 - Each model writes `models\characters\<NN>.gltf` + `<NN>.bin`; id `model.obj.<nn>`. A model with its own texture
@@ -55,17 +55,14 @@ converter `shp-gltf` version 6 (`Extract/ShpModelConversion.hpp`, `Content/ShpMo
   none), `semi_transparent` and `blend` (`average`, `add`, `subtract`, `add_quarter`). `unread` holds values the game
   never reads that differ from the disc's usual ones (a plain polygon's `flags`, a split quad's `depth_bits`,
   `extra`).
-- `asset.extras.vs` holds the payload (schema `vs.shp-model` version 6): source and hash, bones, `polygon_counts`
+- `asset.extras.vs` holds the payload (schema `vs.shp-model` version 7): source and hash, bones, `polygon_counts`
   (`triangles`, `quads`, `styled`), `body_part_polygons` (how many of each part's polygons, from its start, belong to
-  each body part; one entry per body part that has any) and the 0xE8-byte layout block as named fields (e.g.
-  editable `collision_radius`). A buffer view holds the sound bytes. `sequence` is the SHP's embedded bank.
+  each body part; one entry per body part that has any), the layout block as named fields (e.g. editable
+  `collision_radius`) and `texture`. A buffer view holds the sound bytes. `sequence` is the SHP's embedded bank.
   `sequences` lists each owned `OBJ\*.SEQ` bank as `{id, animation}`, with the animation in `vs.actor-animation`
-  form; `sequence_bank_ids.battle` and `.special` map the corresponding layout slots to those stable IDs or null.
-  The original LBA and size fields remain in `layout` for reconstruction (§6.2.1). `asset.generator` names the
-  writing tool only; the converter version is the manifest's.
-- Layout and bone members named `reserved*` are opaque source values retained for exact reconstruction, not
-  semantic authoring controls. Do not assign them guessed meanings or change them as part of an authored edit.
-  Named members are explained in [§6.2.6](SHP_FIELDS.md).
+  form; `sequence_slots` names the bank each battle and special slot loads. `asset.generator` names the writing tool
+  only; the converter version is the manifest's. [§6.2.6](SHP_FIELDS.md) explains every member; values no native
+  code reads are kept under `unread` members for exact reconstruction, not as authoring controls.
 - **The payload and the geometry are authoritative.** Materials, textures and images only preview the polygon flags.
   The reader rebuilds the SHP from those two sources and checks it against every value the payload records. Output
   must pass the Khronos glTF validator with no errors or warnings.
@@ -75,7 +72,9 @@ converter `shp-gltf` version 6 (`Extract/ShpModelConversion.hpp`, `Content/ShpMo
   were `flags_<hex>`, in this form in place, keeping every other edit (`Extract/ModelAuthoring.hpp`). It also
   upgrades version 4 SHP outputs and version 4 `zud-json` body models through the bank-reference form. SHP migration wraps each owned
   SEQ animation with its stable ID and derives the battle/special slot references from `files.tsv` and the retained
-  layout LBAs. The final stage names motion commands and flags below. Each entry and payload header must read back as the same values.
+  layout LBAs. The motion stage names motion commands and flags below. The readable stage moves `shp-gltf` 6,
+  `zud-json` 6 and `wep-gltf` 2 payloads to the §6.2.6 form. Each entry and payload header must read back as the
+  same values.
 - [Ordinary loads](MODEL_GEOMETRY.md#owned-live-actor-geometry) use native bodies,
   textures and stable bank references; menu clones retain their current texture
   snapshot. Neither path reconstructs SHP/SEQ bytes.
@@ -110,7 +109,7 @@ Weapons are §6.2.4 and ZUD enemy archetypes §6.2.5.
       parent's. `move-vertex` events move the SHP vertex in model units.
     - The JSON Schema checks types and ranges. Native validation checks references, clip flags and event lengths (`ValidateSeqBank`); `EncodeSeqBank` is the offline exact-preservation path, not a native authoring prerequisite.
     - Version 1 wrote each event as `[frame, op, arguments...]`. `VS.Extract authoring <datadir>`, or the next `models` run without `--force`, rewrites such outputs (`shp-gltf` 2, `seq-gltf` 1, `esq-json` 1, `zud-json` 1) in place with named events and keeps every other edit (`Extract/AnimationAuthoring.hpp`).
-    - The final motion stage upgrades flat commands/numeric flags in actor-animation 2, animation-set 3, SHP 5 and archetype 3. Converter versions are `seq-gltf` 3, `esq-json` 4, `shp-gltf` 6 and `zud-json` 6. Files replace atomically and each stage publishes the manifest last; retry accepts already upgraded files without rewriting them. Earlier event/header/polygon stages remain explicit intermediate versions. Native readers accept only the current named form ([#607](https://github.com/JEschete/VS-NativePort/issues/607)).
+    - The final motion stage upgrades flat commands/numeric flags in actor-animation 2, animation-set 3, SHP 5 and archetype 3. Converter versions are `seq-gltf` 3, `esq-json` 4, `shp-gltf` 6 and `zud-json` 6, before the readable stage. Files replace atomically and each stage publishes the manifest last; retry accepts already upgraded files without rewriting them. Earlier event/header/polygon stages remain explicit intermediate versions. Native readers accept only the current named form ([#607](https://github.com/JEschete/VS-NativePort/issues/607)).
   - **SEQ banks in their models (#205):** each bank is stored once, in `asset.extras.vs.sequences` of the one model that loads it.
     - Ownership comes from what the game reads, not from file names. A model owns the banks its layout block names (`battle_sequence_lbas`/`_sizes` and `special_sequence_lbas`/`_sizes`, LBA and size in bytes, a whole number of 2048-byte sectors). `OBJ\00.SHP` and `OBJ\02.SHP` also own the material and material-model banks that `BATTLE.PRG`'s tables name (`ShpModelConversion.cpp` `BankOwners`).
     - The extractor refuses a bank that no model or two models load, and a layout entry that names no listed SEQ.

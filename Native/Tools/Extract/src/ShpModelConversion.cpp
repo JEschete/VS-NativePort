@@ -697,6 +697,7 @@ Result<std::vector<ConversionOutput>> CompanionsOf(
 struct Lending {
   std::optional<bool> colored;  // the lender's polygon layout
   std::optional<ShpTextureSize> texture;
+  std::string model;       // the lender's model ID
   std::string image_stem;  // whose PNG the materials show
 };
 
@@ -713,6 +714,7 @@ Result<Lending> LendingOf(const ShpConversion& conversion,
     if (!stem) return std::unexpected(stem.error());
     return Lending{.colored = std::nullopt,
                    .texture = std::nullopt,
+                   .model = {},
                    .image_stem = std::move(*stem)};
   }
   const std::string path = ShpLenderPath(*lender);
@@ -731,10 +733,13 @@ Result<Lending> LendingOf(const ShpConversion& conversion,
   }
   auto stem = StemOf(path);
   if (!stem) return std::unexpected(stem.error());
+  auto lender_model = ShpModelIdForDiscPath(path);
+  if (!lender_model) return std::unexpected(lender_model.error());
   return Lending{
       .colored = decoded->colored,
       .texture = ShpTextureSize{.width = decoded->texture->Width(),
                                 .height = decoded->texture->Height()},
+      .model = std::move(*lender_model),
       .image_stem = std::move(*stem)};
 }
 
@@ -757,6 +762,7 @@ Result<ShpModelDocument> DocumentOf(const ShpConversion& conversion,
                             .source_sha256 = HashOf(model),
                             .image_id = {},
                             .lender_texture = lending.texture,
+                            .lender_model = lending.model,
                             .shp = std::move(*shp),
                             .embedded_sequence = std::move(*embedded),
                             .sequences = {},

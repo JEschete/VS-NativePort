@@ -123,8 +123,8 @@ bool ApplyActorModelLayout(ActorRecord& actor,
   actor.floor_lit = layout.floor_lit;
   actor.reserved648_bits17 = layout.reserved648_bits17;
   actor.shadow_radius = layout.shadow_radius;
-  actor.shadow_radius_expand_rate = layout.shadow_radius_expand_rate;
-  actor.shadow_radius_shrink_rate = layout.shadow_radius_shrink_rate;
+  actor.shadow_radius_expand_rate = layout.shadow_scale_z;
+  actor.shadow_radius_shrink_rate = layout.shadow_scale_x;
   actor.reserved652 = layout.reserved652;
   actor.reserved654 = layout.reserved654;
   actor.menu_camera_distance = layout.menu_camera_distance;

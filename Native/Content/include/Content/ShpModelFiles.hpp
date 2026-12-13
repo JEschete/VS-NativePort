@@ -39,22 +39,30 @@
 // materials, textures and images, which only preview the drawing styles. The
 // payload names each part's polygon count and how many of each part's
 // polygons belong to each body part (ShpBodyPartPolygonsJson), and the
-// 0xE8-byte layout block's fields (the actor record's texture overlays
-// through reserved6d4, ActorRecord.hpp), so collision, shadow and texture
-// animation values edit as numbers. The animation banks are JSON in
-// the payload (ActorAnimation.hpp, §6.2.1): "sequence" is the SHP's embedded
-// bank in the vs.actor-animation bank form (null when it has none), and
-// "sequences" holds each OBJ\*.SEQ file the model owns as an {id, animation}
-// entry sorted by source. "sequence_bank_ids" maps the battle and special
-// layout slots to those stable IDs or null. Banks with event scripts need the
-// game's event stride table (SeqFile.hpp kSeqEventLengthsAt) for original
+// 0xE8-byte layout block's fields the game reads (the actor record's texture
+// overlays through anchor_height, ActorRecord.hpp), so collision, shadow and
+// texture animation values edit as numbers; the fields no native consumer
+// reads are in the layout's "unread", written only when non-zero. Each bone
+// names its body part and limb group (the limb nibbles less one, or null)
+// and keeps its unread bytes under "unread". A borrowed texture names its
+// lender by model ID, with the disc's lender number as legacy_lender. The
+// animation banks are JSON in the payload (ActorAnimation.hpp, §6.2.1):
+// "sequence" is the SHP's embedded bank in the vs.actor-animation bank form
+// (null when it has none), and "sequences" holds each OBJ\*.SEQ file the
+// model owns as an {id, animation} entry sorted by source.
+// "sequence_slots" names each battle slot by weapon category
+// (kShpBattleSlotKeys) and each special slot by special number, with the
+// slot's bank ID and the disc file it came from ({lba, bytes}); slots with
+// neither are left out. The payload's "unread" holds the word before the
+// embedded bank when it is not 1. Banks with event scripts need the game's
+// event stride table (SeqFile.hpp kSeqEventLengthsAt) for original
 // import/reconstruction, not typed document validation.
 namespace VS::Content {
 
 inline constexpr std::string_view kShpModelConverterName = "shp-gltf";
-inline constexpr std::uint32_t kShpModelConverterVersion = 6;
+inline constexpr std::uint32_t kShpModelConverterVersion = 7;
 inline constexpr std::string_view kShpModelSchema = "vs.shp-model";
-inline constexpr std::uint32_t kShpModelSchemaVersion = 6;
+inline constexpr std::uint32_t kShpModelSchemaVersion = 7;
 inline constexpr std::string_view kShpModelDirectory = "models/characters";
 inline constexpr std::string_view kShpExtension = ".SHP";
 // Each OBJ\*.SEQ bank's own output, which lists its owner's glTF and buffer.
@@ -114,6 +122,24 @@ struct ShpSequenceBankReferences {
   bool operator==(const ShpSequenceBankReferences&) const = default;
 };
 
+// The payload's names for the battle slots, indexed by the weapon category
+// the actor holds (ActorSpawning.cpp EquippedWeaponCategory: 0 is the common
+// bank, 1-9 the blade categories, 10 bare hands, 11 past the category
+// bounds), and for the special slots, by the action's special number.
+template <std::size_t N>
+using ShpSlotKeys = std::array<std::string_view, N>;
+inline constexpr ShpSlotKeys<kShpBattleSequenceCount> kShpBattleSlotKeys{
+    "common",   "dagger",    "sword",      "great-sword",
+    "axe-mace", "great-axe", "staff",      "heavy-mace",
+    "polearm",  "crossbow",  "bare-hands", "beyond-categories",
+};
+inline constexpr ShpSlotKeys<kShpSpecialSequenceCount> kShpSpecialSlotKeys{
+    "1",
+    "2",
+    "3",
+    "4",
+};
+
 struct ShpSequenceBankDocument {
   std::string id;
   ActorAnimationDocument animation;
@@ -129,6 +155,9 @@ struct ShpModelDocument {
   // A borrowed texture's size, which scales the UVs (the lender's file has
   // the texture itself).
   std::optional<ShpTextureSize> lender_texture;
+  // A borrowed texture's lender by model ID; shp.lender keeps the disc's
+  // lender number for reconstruction.
+  std::string lender_model;
   // Geometry and source metadata; shp.sequence stays empty in a document.
   ShpFile shp;
   std::optional<SeqBank> embedded_sequence;
@@ -184,6 +213,22 @@ ShpBoneOrigins(const ShpModel& model);
 [[nodiscard]] JsonDocument ShpLayoutJson(const ShpLayout& layout);
 [[nodiscard]] std::expected<ShpLayout, std::string> ShpLayoutOf(
     const JsonDocument& layout);
+
+// The payload's "layout" (the fields the game reads, the others under
+// "unread") and "sequence_slots" (each slot's bank and source), and back.
+// The error names the member at fault, under `where`.
+struct ShpLayoutSlots {
+  ShpLayout layout;
+  ShpSequenceBankReferences banks;
+
+  bool operator==(const ShpLayoutSlots&) const = default;
+};
+[[nodiscard]] JsonDocument ShpLayoutPayloadJson(const ShpLayout& layout);
+[[nodiscard]] JsonDocument ShpSequenceSlotsJson(
+    const ShpSequenceBankReferences& banks, const ShpLayout& layout);
+[[nodiscard]] std::expected<ShpLayoutSlots, std::string> ShpLayoutSlotsOf(
+    const JsonDocument& layout, const JsonDocument& slots,
+    const std::string& where);
 
 // Decodes the raw embedded bank for import; an empty sequence has no bank.
 // `event_lengths` is the game's event stride table.

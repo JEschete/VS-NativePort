@@ -458,6 +458,7 @@
     <ClCompile Include="src\SeqVoiceCommandsTests.cpp" />
     <ClCompile Include="src\SessionTests.cpp" />
     <ClCompile Include="src\SfxBankSelectionTests.cpp" />
+    <ClCompile Include="src\ShpColdReadTests.cpp" />
     <ClCompile Include="src\ShpFileTests.cpp" />
     <ClCompile Include="src\SkeletonTests.cpp" />
     <ClCompile Include="src\SoundTransitionTests.cpp" />

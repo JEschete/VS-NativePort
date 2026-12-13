@@ -39,7 +39,7 @@ without writing packed bytes. `DecodeShpLayout` / `EncodeShpLayout` are explicit
 source import/reconstruction operations; compatibility loaders still using
 reconstruction remain tracked migration debt. The JSON schema and converted
 payload are unchanged. Original bank locations remain provenance; native bank
-selection uses `sequence_bank_ids`.
+selection uses the bank IDs of the payload's `sequence_slots` (§6.2.6).
 
 The readers then decode current authored inputs and check manifest identity.
 Animation reads also validate the owning model and the bank's registered ID.

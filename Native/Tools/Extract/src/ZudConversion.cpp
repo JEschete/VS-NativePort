@@ -402,6 +402,7 @@ Result<OwnBody> OwnBodyOf(const ZudConversion& conversion, const ZudFile& zud,
   }
   std::optional<bool> colored;
   std::optional<ShpTextureSize> lender_texture;
+  std::string lender_model;
   std::string image_uri = std::format("{}{}", stem, Content::kImagePngSuffix);
   if (peeked->lender) {
     const std::string lender_path = ShpLenderPath(*peeked->lender);
@@ -428,9 +429,12 @@ Result<OwnBody> OwnBodyOf(const ZudConversion& conversion, const ZudFile& zud,
       return std::unexpected(
           std::format("'{}' is not an SHP model", lender_path));
     }
+    auto lender_id = ShpModelIdForDiscPath(lender_path);
+    if (!lender_id) return std::unexpected(lender_id.error());
     colored = lender->colored;
     lender_texture = ShpTextureSize{.width = lender->texture->Width(),
                                     .height = lender->texture->Height()};
+    lender_model = std::move(*lender_id);
     image_uri = std::format("{}{}{}", kLenderImageDirectory, *lender_stem,
                             Content::kImagePngSuffix);
   } else if (conversion.lender) {
@@ -454,6 +458,7 @@ Result<OwnBody> OwnBodyOf(const ZudConversion& conversion, const ZudFile& zud,
                            .source_sha256 = HashOf(conversion.zud),
                            .image_id = {},
                            .lender_texture = lender_texture,
+                           .lender_model = std::move(lender_model),
                            .shp = std::move(*shp),
                            .embedded_sequence = std::move(*embedded),
                            .sequences = {},

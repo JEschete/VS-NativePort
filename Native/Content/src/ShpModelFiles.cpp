@@ -20,6 +20,7 @@
 
 #include "Content/ActorAnimation.hpp"
 #include "Content/ConversionManifest.hpp"
+#include "Content/GameplayDomains.hpp"
 #include "Content/SeqFile.hpp"
 #include "nlohmann/json.hpp"
 
@@ -354,8 +355,8 @@ constexpr std::array kLayout{
     Value(Bits("reserved648_bits17", 0x54, Unit::kWord,
                BitRange{.shift = 17, .bits = 15})),
     Value(Whole("shadow_radius", 0x58, Unit::kHalfword)),
-    Value(Whole("shadow_radius_expand_rate", 0x5A, Unit::kHalfword)),
-    Value(Whole("shadow_radius_shrink_rate", 0x5C, Unit::kHalfword)),
+    Value(Whole("shadow_scale_z", 0x5A, Unit::kHalfword)),
+    Value(Whole("shadow_scale_x", 0x5C, Unit::kHalfword)),
     Value(Whole("reserved652", 0x5E, Unit::kHalfword)),
     Value(Whole("reserved654", 0x60, Unit::kHalfword)),
     Value(Whole("menu_camera_distance", 0x62, Unit::kHalfword)),
@@ -542,8 +543,8 @@ void VisitLayoutValues(Value& layout, const Visitor& visit) {
   visit("floor_lit", layout.floor_lit);
   visit("reserved648_bits17", layout.reserved648_bits17);
   visit("shadow_radius", layout.shadow_radius);
-  visit("shadow_radius_expand_rate", layout.shadow_radius_expand_rate);
-  visit("shadow_radius_shrink_rate", layout.shadow_radius_shrink_rate);
+  visit("shadow_scale_x", layout.shadow_scale_x);
+  visit("shadow_scale_z", layout.shadow_scale_z);
   visit("reserved652", layout.reserved652);
   visit("reserved654", layout.reserved654);
   visit("menu_camera_distance", layout.menu_camera_distance);
@@ -596,28 +597,361 @@ Result<ShpLayout> NativeLayoutOf(const Json& json, const std::string& where) {
   return layout;
 }
 
+constexpr bool BattleSlotsAreBladeCategories() {
+  for (std::size_t slot = 1; slot < kBladeCategories.size(); ++slot) {
+    if (kShpBattleSlotKeys.at(slot) != kBladeCategories.at(slot).name) {
+      return false;
+    }
+  }
+  return true;
+}
+static_assert(BattleSlotsAreBladeCategories(),
+              "battle slots 1-9 are the blade categories");
+
+// --- The payload's layout: the block without the sequence sources, which
+// sequence_slots holds, and with the fields no native consumer reads under
+// "unread", written only when non-zero.
+
+constexpr std::array<std::string_view, 4> kSequenceSourceKeys{
+    "battle_sequence_lbas",
+    "battle_sequence_sizes",
+    "special_sequence_lbas",
+    "special_sequence_sizes",
+};
+constexpr std::array<std::string_view, 10> kLayoutUnreadKeys{
+    "reserved644", "reserved648", "reserved648_bits17", "reserved652",
+    "reserved654", "reserved658", "reserved65c",        "reserved660",
+    "reserved6bc", "reserved6d4",
+};
+constexpr std::array<std::string_view, 15> kLayoutPayloadKeys{
+    "texture_overlays",     "texture_cell_origins", "texture_scroll_bounds",
+    "collision_radius",     "collision_height",     "occupancy_radius",
+    "occupancy_height",     "target_point_height",  "floor_lit",
+    "shadow_radius",        "shadow_scale_z",       "shadow_scale_x",
+    "menu_camera_distance", "anchor_height",        "unread",
+};
+static_assert(kLayout.size() + 1 == kSequenceSourceKeys.size() +
+                                        kLayoutUnreadKeys.size() +
+                                        kLayoutPayloadKeys.size(),
+              "each layout field is in the payload, its unread or the slots");
+
+// A record's member no native consumer reads.
+struct RowUnread {
+  std::string_view records;
+  std::string_view key;
+};
+constexpr std::array kRowUnread{
+    RowUnread{.records = "texture_cell_origins", .key = "reserved3"},
+    RowUnread{.records = "texture_scroll_bounds", .key = "reserved_bits1"},
+};
+
+bool IsZero(const Json& value) {
+  if (value.is_array()) {
+    return std::ranges::all_of(value,
+                               [](const Json& item) { return IsZero(item); });
+  }
+  return value == 0;
+}
+
+Json LayoutPayloadJson(const ShpLayout& layout) {
+  Json json = ShpLayoutJson(layout);
+  for (std::string_view key : kSequenceSourceKeys) json.erase(std::string(key));
+  Json unread = Json::object();
+  for (std::string_view key : kLayoutUnreadKeys) {
+    const std::string name(key);
+    if (!IsZero(json.at(name))) unread[name] = json.at(name);
+    json.erase(name);
+  }
+  for (const RowUnread& row_unread : kRowUnread) {
+    const std::string key(row_unread.key);
+    for (Json& row : json.at(std::string(row_unread.records))) {
+      const Json value = row.at(key);
+      row.erase(key);
+      if (!IsZero(value)) row["unread"] = Json{{key, value}};
+    }
+  }
+  if (!unread.empty()) json["unread"] = std::move(unread);
+  return json;
+}
+
+// The sequence sources the slots hold (ShpLayout's LBA and size arrays).
+struct SequenceSources {
+  std::array<std::uint32_t, kShpBattleSequenceCount> battle_lbas{};
+  std::array<std::uint16_t, kShpBattleSequenceCount> battle_bytes{};
+  std::array<std::uint32_t, kShpSpecialSequenceCount> special_lbas{};
+  std::array<std::uint16_t, kShpSpecialSequenceCount> special_bytes{};
+};
+
+// Moves each record's unread member back beside the others.
+Check MergeRowUnread(Json& full, const std::string& where) {
+  for (const RowUnread& row_unread : kRowUnread) {
+    const std::string records(row_unread.records);
+    const std::string key(row_unread.key);
+    if (!full.contains(records) || !full[records].is_array()) continue;
+    for (std::size_t index = 0; index < full[records].size(); ++index) {
+      Json& row = full[records][index];
+      if (!row.is_object()) continue;
+      const std::string row_where =
+          std::format("{}.{}[{}]", where, records, index);
+      if (row.contains(key)) {
+        return std::unexpected(
+            std::format("{}.{} belongs under unread", row_where, key));
+      }
+      Json value = 0;
+      if (auto found = row.find("unread"); found != row.end()) {
+        const JsonMembers unread(*found, row_where + ".unread");
+        if (auto only = unread.Only({row_unread.key}); !only) {
+          return only;
+        }
+        if (const Json* read = unread.Find(key); read != nullptr) {
+          value = *read;
+        }
+        row.erase("unread");
+      }
+      row[key] = std::move(value);
+    }
+  }
+  return {};
+}
+
+// The full layout block JSON (ShpLayoutJson's form) from the payload's
+// layout and the slots' sources.
+Result<Json> FullLayoutJson(const Json& payload, const std::string& where,
+                            const SequenceSources& sources) {
+  const JsonMembers members(payload, where);
+  if (auto only = members.Only(kLayoutPayloadKeys); !only) {
+    return std::unexpected(only.error());
+  }
+  Json full = payload;
+  full.erase("unread");
+  const Json zero = ShpLayoutJson(ShpLayout{});
+  for (std::string_view key : kLayoutUnreadKeys) {
+    full[std::string(key)] = zero.at(std::string(key));
+  }
+  if (const Json* unread_value = members.Find("unread");
+      unread_value != nullptr) {
+    const JsonMembers unread(*unread_value, members.Where("unread"));
+    if (auto only = unread.Only(kLayoutUnreadKeys); !only) {
+      return std::unexpected(only.error());
+    }
+    for (const auto& [key, value] : unread_value->items()) full[key] = value;
+  }
+  if (auto merged = MergeRowUnread(full, where); !merged) {
+    return std::unexpected(merged.error());
+  }
+  full["battle_sequence_lbas"] = sources.battle_lbas;
+  full["battle_sequence_sizes"] = sources.battle_bytes;
+  full["special_sequence_lbas"] = sources.special_lbas;
+  full["special_sequence_sizes"] = sources.special_bytes;
+  return full;
+}
+
+// --- Sequence slots: each battle and special slot's bank by ID and the disc
+// file it came from, written only for slots that have either.
+
+template <std::size_t N>
+Json SlotGroupJson(const std::array<std::string_view, N>& keys,
+                   const std::array<std::optional<std::string>, N>& banks,
+                   const std::array<std::uint32_t, N>& lbas,
+                   const std::array<std::uint16_t, N>& bytes) {
+  Json group = Json::object();
+  for (std::size_t slot = 0; slot < N; ++slot) {
+    Json entry = Json::object();
+    if (banks.at(slot)) entry["bank"] = *banks.at(slot);
+    if (lbas.at(slot) != 0 || bytes.at(slot) != 0) {
+      entry["source"] = {{"lba", lbas.at(slot)}, {"bytes", bytes.at(slot)}};
+    }
+    if (!entry.empty()) group[std::string(keys.at(slot))] = std::move(entry);
+  }
+  return group;
+}
+
+Json SequenceSlotsJson(const ShpSequenceBankReferences& banks,
+                       const ShpLayout& layout) {
+  Json slots = Json::object();
+  Json battle =
+      SlotGroupJson(kShpBattleSlotKeys, banks.battle,
+                    layout.battle_sequence_lbas, layout.battle_sequence_sizes);
+  if (!battle.empty()) slots["battle"] = std::move(battle);
+  Json special = SlotGroupJson(kShpSpecialSlotKeys, banks.special,
+                               layout.special_sequence_lbas,
+                               layout.special_sequence_sizes);
+  if (!special.empty()) slots["special"] = std::move(special);
+  return slots;
+}
+
+Check ReadSequenceSlot(const Json& json, const std::string& where,
+                       std::optional<std::string>& bank, std::uint32_t& lba,
+                       std::uint16_t& bytes) {
+  const JsonMembers slot(json, where);
+  if (auto only = slot.Only({"bank", "source"}); !only) {
+    return only;
+  }
+  if (const Json* id = slot.Find("bank"); id != nullptr && !id->is_null()) {
+    if (!id->is_string() || !IsContentId(id->get<std::string>())) {
+      return std::unexpected(
+          std::format("{} must be a sequence bank ID", slot.Where("bank")));
+    }
+    bank = id->get<std::string>();
+  }
+  const Json* source = slot.Find("source");
+  if (source == nullptr) return {};
+  const JsonMembers disc(*source, slot.Where("source"));
+  if (auto only = disc.Only({"lba", "bytes"}); !only) {
+    return only;
+  }
+  return FirstError({
+      ReadUnsigned(disc, "lba", lba),
+      ReadUnsigned(disc, "bytes", bytes),
+  });
+}
+
+template <std::size_t N>
+Check ReadSlotGroup(const JsonMembers& slots, std::string_view group,
+                    const std::array<std::string_view, N>& keys,
+                    std::array<std::optional<std::string>, N>& banks,
+                    std::array<std::uint32_t, N>& lbas,
+                    std::array<std::uint16_t, N>& bytes) {
+  const Json* value = slots.Find(group);
+  if (value == nullptr) return {};
+  const JsonMembers members(*value, slots.Where(group));
+  if (auto only = members.Only(std::span<const std::string_view>(keys));
+      !only) {
+    return only;
+  }
+  for (std::size_t slot = 0; slot < N; ++slot) {
+    const Json* entry = members.Find(keys.at(slot));
+    if (entry == nullptr) continue;
+    if (auto read =
+            ReadSequenceSlot(*entry, members.Where(keys.at(slot)),
+                             banks.at(slot), lbas.at(slot), bytes.at(slot));
+        !read) {
+      return read;
+    }
+  }
+  return {};
+}
+
+Check ReadSequenceSlots(const JsonMembers& members,
+                        ShpSequenceBankReferences& banks,
+                        SequenceSources& sources) {
+  auto value = members.Get("sequence_slots");
+  if (!value) return std::unexpected(value.error());
+  const JsonMembers slots(**value, members.Where("sequence_slots"));
+  if (auto only = slots.Only({"battle", "special"}); !only) {
+    return only;
+  }
+  return FirstError({
+      ReadSlotGroup(slots, "battle", kShpBattleSlotKeys, banks.battle,
+                    sources.battle_lbas, sources.battle_bytes),
+      ReadSlotGroup(slots, "special", kShpSpecialSlotKeys, banks.special,
+                    sources.special_lbas, sources.special_bytes),
+  });
+}
+
+// Every slot's bank must be one the model owns.
+Check CheckSlotBanks(const JsonMembers& members,
+                     const ShpModelDocument& document) {
+  const auto known = [&](const std::string& id) {
+    return std::ranges::any_of(
+        document.sequences,
+        [&](const ShpSequenceBankDocument& bank) { return bank.id == id; });
+  };
+  const auto check = [&](const auto& ids, const auto& keys,
+                         std::string_view group) -> Check {
+    for (std::size_t slot = 0; slot < ids.size(); ++slot) {
+      if (ids.at(slot) && !known(*ids.at(slot))) {
+        return std::unexpected(
+            std::format("{}.{}.{}.bank references missing sequence bank \"{}\"",
+                        members.Where("sequence_slots"), group, keys.at(slot),
+                        *ids.at(slot)));
+      }
+    }
+    return {};
+  };
+  if (auto valid = check(document.sequence_bank_ids.battle, kShpBattleSlotKeys,
+                         "battle");
+      !valid) {
+    return valid;
+  }
+  return check(document.sequence_bank_ids.special, kShpSpecialSlotKeys,
+               "special");
+}
+
 // --- Bones and the payload.
 
+// A limb nibble as the group a lookup names (tag + 1 matches, Skeleton.cpp
+// FindBoneTag); 0 is no group.
+Json LimbGroupJson(std::uint8_t nibble) {
+  return nibble == 0 ? Json(nullptr) : Json(nibble - 1);
+}
+
+Result<std::uint8_t> LimbNibbleOf(const JsonMembers& members,
+                                  std::string_view key) {
+  auto value = members.Get(key);
+  if (!value) return std::unexpected(value.error());
+  if ((*value)->is_null()) return std::uint8_t{0};
+  auto group = IntegerIn(**value, {.low = 0, .high = kNibbleMask - 1},
+                         members.Where(key));
+  if (!group) {
+    return std::unexpected(std::format("{} must be null or from 0 to {}",
+                                       members.Where(key), kNibbleMask - 1));
+  }
+  return static_cast<std::uint8_t>(*group + 1);
+}
+
 Json BoneJson(const ShpBone& bone) {
-  return Json{
+  Json json{
       {"length", bone.length},
       {"parent", bone.parent},
-      {"reserved5", bone.reserved5},
       {"tag", bone.tag},
-      {"limb_ids", bone.limb_ids},
+      {"body_part", LimbGroupJson(bone.limb_ids & kNibbleMask)},
+      {"limb_group", LimbGroupJson(bone.limb_ids >> kNibbleBits)},
       {"auxiliary_tag", bone.auxiliary_tag},
-      {"reserved9", bone.reserved9},
-      {"joint_init", bone.joint_init},
       {"pose_lock_slot", bone.pose_lock_slot},
-      {"reserved13", bone.reserved13},
   };
+  Json unread = Json::object();
+  if (bone.reserved5 != 0) unread["reserved5"] = bone.reserved5;
+  if (bone.reserved9 != 0) unread["reserved9"] = bone.reserved9;
+  if (bone.joint_init != 0) unread["joint_init"] = bone.joint_init;
+  if (std::ranges::any_of(bone.reserved13,
+                          [](std::uint8_t value) { return value != 0; })) {
+    unread["reserved13"] = bone.reserved13;
+  }
+  if (!unread.empty()) json["unread"] = std::move(unread);
+  return json;
+}
+
+Check ReadBoneUnread(const JsonMembers& members, ShpBone& bone) {
+  const Json* value = members.Find("unread");
+  if (value == nullptr) return {};
+  const JsonMembers unread(*value, members.Where("unread"));
+  if (auto only =
+          unread.Only({"reserved5", "reserved9", "joint_init", "reserved13"});
+      !only) {
+    return only;
+  }
+  const auto read = [&](std::string_view key, auto& out) -> Check {
+    if (unread.Find(key) == nullptr) return {};
+    return ReadUnsigned(unread, key, out);
+  };
+  if (auto read_all = FirstError({
+          read("reserved5", bone.reserved5),
+          read("reserved9", bone.reserved9),
+          read("joint_init", bone.joint_init),
+      });
+      !read_all) {
+    return read_all;
+  }
+  if (unread.Find("reserved13") == nullptr) return {};
+  return ReadUnsignedArray(unread, "reserved13", bone.reserved13);
 }
 
 Result<ShpBone> BoneOf(const Json& json, const std::string& where) {
   const JsonMembers members(json, where);
-  if (auto only = members.Only({"length", "parent", "reserved5", "tag",
-                                "limb_ids", "auxiliary_tag", "reserved9",
-                                "joint_init", "pose_lock_slot", "reserved13"});
+  if (auto only =
+          members.Only({"length", "parent", "tag", "body_part", "limb_group",
+                        "auxiliary_tag", "pose_lock_slot", "unread"});
       !only) {
     return std::unexpected(only.error());
   }
@@ -625,18 +959,20 @@ Result<ShpBone> BoneOf(const Json& json, const std::string& where) {
     return IntegerIn(*value, kInt32Range, members.Where("length"));
   });
   if (!length) return std::unexpected(length.error());
+  auto body_part = LimbNibbleOf(members, "body_part");
+  if (!body_part) return std::unexpected(body_part.error());
+  auto limb_group = LimbNibbleOf(members, "limb_group");
+  if (!limb_group) return std::unexpected(limb_group.error());
   ShpBone bone;
   bone.length = static_cast<std::int32_t>(*length);
+  bone.limb_ids =
+      static_cast<std::uint8_t>(*body_part | (*limb_group << kNibbleBits));
   if (auto read = FirstError({
           ReadUnsigned(members, "parent", bone.parent),
-          ReadUnsigned(members, "reserved5", bone.reserved5),
           ReadUnsigned(members, "tag", bone.tag),
-          ReadUnsigned(members, "limb_ids", bone.limb_ids),
           ReadUnsigned(members, "auxiliary_tag", bone.auxiliary_tag),
-          ReadUnsigned(members, "reserved9", bone.reserved9),
-          ReadUnsigned(members, "joint_init", bone.joint_init),
           ReadUnsigned(members, "pose_lock_slot", bone.pose_lock_slot),
-          ReadUnsignedArray(members, "reserved13", bone.reserved13),
+          ReadBoneUnread(members, bone),
       });
       !read) {
     return std::unexpected(read.error());
@@ -648,16 +984,17 @@ Json TexturePayload(const ShpModelDocument& document) {
   const ShpFile& shp = document.shp;
   if (shp.texture) {
     return Json{{"image", document.image_id},
-                {"palette_words", shp.texture->palette_words}};
+                {"palette_row_colors", shp.texture->palette_words}};
   }
   const ShpTextureSize size =
       document.lender_texture.value_or(ShpTextureSize{});
-  return Json{{"lender", shp.lender.value_or(0)},
+  return Json{{"lender", document.lender_model},
+              {"legacy_lender", shp.lender.value_or(0)},
               {"uv_scale", Json::array({size.width, size.height})}};
 }
 
 // What the payload holds beyond the document: the parts' sizes, the texture's
-// palette words and the buffer view of the sound.
+// colours per palette row and the buffer view of the sound.
 struct Payload {
   ShpModelDocument document;
   ShpPolygonCounts counts{};
@@ -675,6 +1012,20 @@ Check ReadIdentity(const JsonMembers& members, ShpModelDocument& document) {
   return {};
 }
 
+// The word before the embedded bank, which no native consumer reads; the
+// payload's "unread" holds it only when it is not the disc's usual value.
+Check ReadTopUnread(const JsonMembers& members, ShpFile& shp) {
+  shp.sequence_word = ShpFile{}.sequence_word;
+  const Json* value = members.Find("unread");
+  if (value == nullptr) return {};
+  const JsonMembers unread(*value, members.Where("unread"));
+  if (auto only = unread.Only({"sequence_word"}); !only) {
+    return only;
+  }
+  if (unread.Find("sequence_word") == nullptr) return {};
+  return ReadUnsigned(unread, "sequence_word", shp.sequence_word);
+}
+
 Check ReadGeometryHeader(const JsonMembers& members, Payload& payload) {
   ShpFile& shp = payload.document.shp;
   auto colored = members.Boolean("colored");
@@ -686,7 +1037,7 @@ Check ReadGeometryHeader(const JsonMembers& members, Payload& payload) {
   auto counts = ReadShpModelHeader(members, shp);
   if (!counts) return std::unexpected(counts.error());
   payload.counts = *counts;
-  return ReadUnsigned(members, "sequence_word", shp.sequence_word);
+  return ReadTopUnread(members, shp);
 }
 
 // The embedded bank, after the bones (ReadGeometryHeader).
@@ -760,69 +1111,6 @@ Check ReadSequences(const JsonMembers& members, ShpModelDocument& document) {
   return {};
 }
 
-template <std::size_t N>
-Result<std::array<std::optional<std::string>, N>> SequenceBankIdsOf(
-    const JsonMembers& members, std::string_view key) {
-  auto value = members.Get(key);
-  if (!value) return std::unexpected(value.error());
-  const Json& list = **value;
-  const std::string where = members.Where(key);
-  if (!list.is_array() || list.size() != N) {
-    return std::unexpected(
-        std::format("{} must be an array of {} bank IDs or nulls", where, N));
-  }
-  std::array<std::optional<std::string>, N> ids{};
-  for (std::size_t index = 0; index < N; ++index) {
-    if (list[index].is_null()) continue;
-    if (!list[index].is_string()) {
-      return std::unexpected(
-          std::format("{}[{}] must be a bank ID or null", where, index));
-    }
-    const std::string id = list[index].get<std::string>();
-    if (!IsContentId(id)) {
-      return std::unexpected(
-          std::format("{}[{}] must be a content ID", where, index));
-    }
-    ids.at(index) = id;
-  }
-  return ids;
-}
-
-Check ReadSequenceBankIds(const JsonMembers& members,
-                          ShpModelDocument& document) {
-  auto value = members.Get("sequence_bank_ids");
-  if (!value) return std::unexpected(value.error());
-  const JsonMembers refs(**value, members.Where("sequence_bank_ids"));
-  if (auto only = refs.Only({"battle", "special"}); !only) {
-    return only;
-  }
-  auto battle = SequenceBankIdsOf<kShpBattleSequenceCount>(refs, "battle");
-  if (!battle) return std::unexpected(battle.error());
-  auto special = SequenceBankIdsOf<kShpSpecialSequenceCount>(refs, "special");
-  if (!special) return std::unexpected(special.error());
-  document.sequence_bank_ids = {.battle = std::move(*battle),
-                                .special = std::move(*special)};
-  const auto known = [&](const std::string& id) {
-    return std::ranges::any_of(
-        document.sequences,
-        [&](const ShpSequenceBankDocument& bank) { return bank.id == id; });
-  };
-  const auto check = [&](const auto& ids, std::string_view kind) -> Check {
-    for (std::size_t index = 0; index < ids.size(); ++index) {
-      if (ids[index] && !known(*ids[index])) {
-        return std::unexpected(
-            std::format("{}[{}] references missing sequence bank \"{}\"",
-                        refs.Where(kind), index, *ids[index]));
-      }
-    }
-    return {};
-  };
-  if (auto valid = check(document.sequence_bank_ids.battle, "battle"); !valid) {
-    return valid;
-  }
-  return check(document.sequence_bank_ids.special, "special");
-}
-
 Check ReadBones(const JsonMembers& members, ShpModel& model) {
   auto bones = members.Get("bones");
   if (!bones) return std::unexpected(bones.error());
@@ -840,17 +1128,21 @@ Check ReadBones(const JsonMembers& members, ShpModel& model) {
   return {};
 }
 
-Check ReadLayout(const JsonMembers& members, ShpFile& shp) {
+Check ReadLayout(const JsonMembers& members, const SequenceSources& sources,
+                 ShpFile& shp) {
   auto value = members.Get("layout");
   if (!value) return std::unexpected(value.error());
-  auto layout = NativeLayoutOf(**value, members.Where("layout"));
+  const std::string where = members.Where("layout");
+  auto full = FullLayoutJson(**value, where, sources);
+  if (!full) return std::unexpected(full.error());
+  auto layout = NativeLayoutOf(*full, where);
   if (!layout) return std::unexpected(layout.error());
   shp.layout = *layout;
   return {};
 }
 
 Check ReadOwnTexturePayload(const JsonMembers& texture, Payload& payload) {
-  if (auto only = texture.Only({"image", "palette_words"}); !only) {
+  if (auto only = texture.Only({"image", "palette_row_colors"}); !only) {
     return only;
   }
   auto image = texture.String("image");
@@ -859,15 +1151,21 @@ Check ReadOwnTexturePayload(const JsonMembers& texture, Payload& payload) {
                                        texture.Where("image")));
   }
   payload.document.image_id = std::move(*image);
-  return ReadUnsigned(texture, "palette_words", payload.palette_words);
+  return ReadUnsigned(texture, "palette_row_colors", payload.palette_words);
 }
 
 Check ReadBorrowedTexturePayload(const JsonMembers& texture, Payload& payload) {
-  if (auto only = texture.Only({"lender", "uv_scale"}); !only) {
+  if (auto only = texture.Only({"lender", "legacy_lender", "uv_scale"});
+      !only) {
     return only;
   }
-  auto lender = texture.Get("lender").and_then([&](const Json* value) {
-    return IntegerIn(*value, kInt32Range, texture.Where("lender"));
+  auto lender_model = texture.String("lender");
+  if (!lender_model || !IsContentId(*lender_model)) {
+    return std::unexpected(std::format("{} must be the lender's model ID",
+                                       texture.Where("lender")));
+  }
+  auto lender = texture.Get("legacy_lender").and_then([&](const Json* value) {
+    return IntegerIn(*value, kInt32Range, texture.Where("legacy_lender"));
   });
   if (!lender) return std::unexpected(lender.error());
   std::array<std::uint32_t, 2> scale{};
@@ -880,6 +1178,7 @@ Check ReadBorrowedTexturePayload(const JsonMembers& texture, Payload& payload) {
                     texture.Where("uv_scale")));
   }
   payload.document.shp.lender = static_cast<std::int32_t>(*lender);
+  payload.document.lender_model = std::move(*lender_model);
   payload.document.lender_texture =
       ShpTextureSize{.width = scale[0], .height = scale[1]};
   return {};
@@ -1033,16 +1332,19 @@ Result<Payload> ReadPayload(const GltfFile& file) {
   if (auto only = members.Only({"schema", "schema_version", "id", "source",
                                 "source_sha256", "colored", "polygon_counts",
                                 "body_part_polygons", "layout", "bones",
-                                "sound", "sequence_word", "sequence", "texture",
-                                "sequences", "sequence_bank_ids"});
+                                "sound", "sequence", "texture", "sequences",
+                                "sequence_slots", "unread"});
       !only) {
     return std::unexpected(only.error());
   }
   Payload payload;
+  SequenceSources sources;
   if (auto read = FirstError({
           ReadIdentity(members, payload.document),
           ReadGeometryHeader(members, payload),
-          ReadLayout(members, payload.document.shp),
+          ReadSequenceSlots(members, payload.document.sequence_bank_ids,
+                            sources),
+          ReadLayout(members, sources, payload.document.shp),
           ReadTexturePayload(members, payload),
       });
       !read) {
@@ -1051,7 +1353,7 @@ Result<Payload> ReadPayload(const GltfFile& file) {
   if (auto read = FirstError({
           ReadSequence(members, payload.document),
           ReadSequences(members, payload.document),
-          ReadSequenceBankIds(members, payload.document),
+          CheckSlotBanks(members, payload.document),
       });
       !read) {
     return std::unexpected(read.error());
@@ -2356,8 +2658,8 @@ std::expected<ShpTexture, std::string> ShpTextureOf(
   if (image.palettes.size() != kPaletteRows ||
       image.PaletteEntries() < palette_words) {
     return std::unexpected(std::format(
-        "an SHP texture has {} palette rows of at least texture.palette_words "
-        "({}) entries; the image has {} of {}",
+        "an SHP texture has {} palette rows of at least "
+        "texture.palette_row_colors ({}) entries; the image has {} of {}",
         kPaletteRows, palette_words, image.palettes.size(),
         image.PaletteEntries()));
   }
@@ -2374,8 +2676,8 @@ std::expected<ShpTexture, std::string> ShpTextureOf(
       if (palette[entry] != kTransparentWord) {
         return std::unexpected(std::format(
             "palette row {} entry {} is 0x{:04X}; the SHP keeps the first {} "
-            "entries of each row (texture.palette_words), so raise it to keep "
-            "this colour",
+            "entries of each row (texture.palette_row_colors), so raise it to "
+            "keep this colour",
             row, entry, palette[entry], palette_words));
       }
     }
@@ -2451,6 +2753,34 @@ std::expected<ShpLayout, std::string> ShpLayoutOf(const JsonDocument& layout) {
   return NativeLayoutOf(layout, "layout");
 }
 
+JsonDocument ShpLayoutPayloadJson(const ShpLayout& layout) {
+  return LayoutPayloadJson(layout);
+}
+
+JsonDocument ShpSequenceSlotsJson(const ShpSequenceBankReferences& banks,
+                                  const ShpLayout& layout) {
+  return SequenceSlotsJson(banks, layout);
+}
+
+std::expected<ShpLayoutSlots, std::string> ShpLayoutSlotsOf(
+    const JsonDocument& layout, const JsonDocument& slots,
+    const std::string& where) {
+  const Json payload{{"layout", layout}, {"sequence_slots", slots}};
+  const JsonMembers members(payload, where);
+  ShpLayoutSlots read;
+  SequenceSources sources;
+  if (auto slotted = ReadSequenceSlots(members, read.banks, sources);
+      !slotted) {
+    return std::unexpected(slotted.error());
+  }
+  ShpFile shp;
+  if (auto laid = ReadLayout(members, sources, shp); !laid) {
+    return std::unexpected(laid.error());
+  }
+  read.layout = shp.layout;
+  return read;
+}
+
 std::expected<ShpLayout, std::string> DecodeShpLayout(
     std::span<const std::byte> bytes) {
   if (bytes.size() != kShpLayoutBlockBytes) {
@@ -2498,10 +2828,9 @@ JsonDocument ShpModelPayload(const ShpModelDocument& document,
   payload["colored"] = shp.colored;
   payload["polygon_counts"] = ShpPolygonCountsJson(ShpPolygonCountsOf(shp));
   payload["body_part_polygons"] = ShpBodyPartPolygonsJson(shp.limb_ranges);
-  payload["layout"] = ShpLayoutJson(shp.layout);
+  payload["layout"] = LayoutPayloadJson(shp.layout);
   payload["bones"] = ShpBonesJson(shp);
   payload["sound"] = IndexJson(sound_view);
-  payload["sequence_word"] = shp.sequence_word;
   payload["sequence"] = document.embedded_sequence
                             ? SeqBankJson(*document.embedded_sequence)
                             : Json(nullptr);
@@ -2514,16 +2843,11 @@ JsonDocument ShpModelPayload(const ShpModelDocument& document,
     sequences.push_back(std::move(bank));
   }
   payload["sequences"] = std::move(sequences);
-  const auto ids = [](const auto& references) {
-    Json list = Json::array();
-    for (const auto& id : references) {
-      list.push_back(id ? Json(*id) : Json(nullptr));
-    }
-    return list;
-  };
-  payload["sequence_bank_ids"] = {
-      {"battle", ids(document.sequence_bank_ids.battle)},
-      {"special", ids(document.sequence_bank_ids.special)}};
+  payload["sequence_slots"] =
+      SequenceSlotsJson(document.sequence_bank_ids, shp.layout);
+  if (shp.sequence_word != ShpFile{}.sequence_word) {
+    payload["unread"] = {{"sequence_word", shp.sequence_word}};
+  }
   return payload;
 }
 

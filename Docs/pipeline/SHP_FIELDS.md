@@ -1,9 +1,10 @@
-# Asset Pipeline: SHP layout and bone fields
+# Asset Pipeline: SHP payload fields
 
 [Asset pipeline index](../ASSET_PIPELINE.md)
 
-These are the named members of a character model's `asset.extras.vs` payload (§6.2,
-[CHARACTER_MODELS.md](CHARACTER_MODELS.md)). The meanings come from the native code that reads them.
+These are the named members of a character model's `asset.extras.vs` payload (schema `vs.shp-model` version 7,
+§6.2, [CHARACTER_MODELS.md](CHARACTER_MODELS.md)). The meanings come from the native code that reads them. The
+[seeded cold read](SHP_COLD_READ.md) reads and edits ten payload records with them.
 
 #### 6.2.6 SHP layout and bone fields (#520)
 
@@ -11,6 +12,12 @@ These are the named members of a character model's `asset.extras.vs` payload (§
 height is measured up from the actor's feet (`position.y`) and a negative y offset is above them. Unsigned halfword
 fields hold 0 to 65535; `anchor_height` holds -32768 to 32767. The reader refuses a value outside its field's
 range, naming the member.
+
+**Unread values.** A value no native code reads sits in an `unread` member beside the values it was stored with:
+the layout's (`reserved644` to `reserved6d4`), a texture record's (`reserved3`, `reserved_bits1`), a bone's
+(`reserved5`, `reserved9`, `joint_init`, `reserved13`) and the payload's (`sequence_word`, the word before the
+embedded bank). Each is written only when it differs from the disc's usual value (0; 1 for `sequence_word`) and is
+kept for exact reconstruction, not as an authoring control. The reader refuses one outside its `unread` member.
 
 **Layout block (`layout`).**
 
@@ -23,9 +30,23 @@ range, naming the member.
 | `anchor_height` | Signed y offset of the anchor point (selector 0xFA), scaled by the actor's scale (4096 = 1): `y + anchor_height × scale / 4096` (`Skeleton.cpp` `AnchorPoint`). Negative values are above the feet. |
 | `floor_lit` | When true, the model is tinted by the room's floor light under it (`ModelDrawingLive.cpp`). |
 | `shadow_radius` | Ground shadow radius. The drawn size also follows the actor's height over the floor and is never below 20 (`Render/ModelGeometry.cpp` `BuildShadowTransform`). |
-| `shadow_radius_shrink_rate`, `shadow_radius_expand_rate` | Resting scale of the shadow along its x (`shrink`) and z (`expand`) axes, 8192 for full size (`ModelGeometry.cpp` `ShadowColumnScale`). Animation event 60 blends the shadow to other values and back (`Appearance.cpp` `BeginActorShadowBlend`). |
+| `shadow_scale_x`, `shadow_scale_z` | Resting scale of the shadow along its x and z axes, 8192 for full size (`ModelGeometry.cpp` `ShadowColumnScale`). Animation event 60 blends the shadow to other values and back (`Appearance.cpp` `BeginActorShadowBlend`). |
 | `menu_camera_distance` | Camera distance when menus and the status screen show the model (`Menu/Status/TerminalControllersLive.cpp`, `Menu/Framework/FrameworkLive.cpp`). |
-| `battle_sequence_lbas`/`_sizes`, `special_sequence_lbas`/`_sizes` | Source location of the owned SEQ banks, sizes in bytes; edit `sequence_bank_ids` instead (§6.2). |
+
+**Sequence slots (`sequence_slots`).** Which owned bank each slot of the layout block loads, as
+`{"bank": <id>, "source": {"lba", "bytes"}}`; a slot with neither is left out. `battle` slot 0, `common`, is the base
+bank (`AnimationControl.cpp` `QueueActorBaseSequenceLoad`). The others are named by the weapon category the actor
+holds when its weapon bank loads (`QueueActorWeaponSequenceLoad`, `ActorSpawning.cpp` `EquippedWeaponCategory`):
+the blade categories `dagger`, `sword`, `great-sword`, `axe-mace`, `great-axe`, `staff`, `heavy-mace`, `polearm` and
+`crossbow` (1-9), `bare-hands` (10) and `beyond-categories` (11). `special` slots `1`-`4` are the action's special
+number. `bank` names one of the model's `sequences` by ID, and loads follow it (`ActorAssetsLive.cpp`
+`ResolveNativeBodySequenceRequest`); `source` keeps the original LBA and size in bytes for reconstruction.
+
+**Texture (`texture`).** An own texture is `{"image", "palette_row_colors"}`: its image ID and the colours each of
+its palette rows keeps. A borrowed texture is `{"lender", "legacy_lender", "uv_scale"}`: the lending model's ID,
+which loads resolve, the lender number of the original header, kept for reconstruction, and the lender texture's
+size, which scales the UVs. `sound` is the buffer view of the model's embedded sound bytes; their meaning and
+editing are #501.
 
 **Texture animation records.** Positions and sizes are texels of the model's texture.
 
@@ -46,13 +67,18 @@ range, naming the member.
 |---|---|
 | `length` | A child's origin is its parent's origin moved by minus the parent's `length` along the parent's x axis. The glTF node translation shows it. Origins must stay within ±2^23 (`ShpModelFiles.cpp` `ShpBoneOrigins`). |
 | `parent` | A lower-numbered bone; the reader refuses any other. Bone 0 is the root and its value is not read. |
+
+`length` and `parent` shape the skeleton, so an edit to either changes the glTF too: the reader refuses a scene,
+nodes, skin or inverse bind matrices that differ from the ones the bones give (`ShpModelFiles.cpp` `CheckSkeleton`).
+The other bone members change only the payload.
+
+| Member | Meaning (consumer) |
+|---|---|
 | `tag` | A number that actions and effects use to find a bone, e.g. an action range standing on the bone tagged 250 (`Skeleton.cpp` `FindBoneTag`). |
-| `limb_ids` | Two limb groups, high and low nibble, 0 for none. A lookup for group g matches a nibble of g + 1 (`Skeleton.cpp` `FindBoneTag`). |
+| `body_part` | The body part the bone anchors, or null. Targeting a part aims at the first bone with its number (`ActionPreviewLive.cpp` `FrameTargetPosition`, `SkeletonLive.cpp` `LowGroupBonePosition`), and an enemy's body plan anchors each part there (`EnemyDefinitionSource.cpp` `ImportEnemyBodyPlan`). The SHP stores it plus one in the low nibble of the limb byte (`Skeleton.cpp` `FindBoneTag`). |
+| `limb_group` | The limb group the bone belongs to, or null, found the same way (`SkeletonLive.cpp` `LiveActorHighGroupBonePosition`); the SHP stores it plus one in the high nibble. |
 | `auxiliary_tag` | Drawing rule: 1–2 turn the bone by the actor's look yaw and pitch, 3–6 spin it while the actor is frozen, 7–9 face it to the camera (`ModelDrawingLive.cpp`). It is also a bone lookup key. |
 | `pose_lock_slot` | 0 draws the bone from its animation. 1 or 2 draw it from saved matrix 1 or 2, which animation events also set at run time. A model with a bone above 2 is not drawn. |
-| `joint_init` | No native code reads it; keep the source value. |
 
-**Weapons.** WEP `bone_rotations` are 4096 to a turn (`WepModelFiles.cpp`), like the SEQ rotation keys.
-
-Remaining: which battle and special slot serves which weapon category or role, and the meaning of the header's
-`sound`, `sequence_word` and `palette_words` values.
+**Weapons.** WEP `bone_rotations` are 4096 to a turn (`WepModelFiles.cpp`), like the SEQ rotation keys. A WEP
+texture's `palette_row_colors` (`wep-gltf` version 3) is the colours each material's palette row keeps.

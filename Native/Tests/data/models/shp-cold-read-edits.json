@@ -1,0 +1,109 @@
+{
+  "seed": "203:model-<family>:1",
+  "records": [
+    {
+      "family": "layout",
+      "kind": "cell_origin",
+      "model": "model.obj.99",
+      "record": "/asset/extras/vs/layout/texture_cell_origins/0",
+      "edits": [
+        {"pointer": "/asset/extras/vs/layout/texture_cell_origins/0/columns", "from": 3, "to": 2}
+      ]
+    },
+    {
+      "family": "layout",
+      "kind": "slot",
+      "model": "model.obj.00",
+      "record": "/asset/extras/vs/sequence_slots/battle/crossbow",
+      "edits": [
+        {
+          "pointer": "/asset/extras/vs/sequence_slots/battle/crossbow/bank",
+          "from": "animation.obj.00_bt9",
+          "to": "animation.obj.00_bt8"
+        }
+      ]
+    },
+    {
+      "family": "layout",
+      "kind": "overlay",
+      "model": "model.obj.05",
+      "record": "/asset/extras/vs/layout/texture_overlays/6",
+      "edits": [
+        {"pointer": "/asset/extras/vs/layout/texture_overlays/6/height", "from": 12, "to": 10}
+      ]
+    },
+    {
+      "family": "layout",
+      "kind": "scroll_bounds",
+      "model": "model.obj.2b",
+      "record": "/asset/extras/vs/layout/texture_scroll_bounds/0",
+      "edits": [
+        {"pointer": "/asset/extras/vs/layout/texture_scroll_bounds/0/bounces", "from": true, "to": false}
+      ]
+    },
+    {
+      "family": "layout",
+      "kind": "values",
+      "model": "model.obj.64",
+      "record": "/asset/extras/vs/layout",
+      "edits": [
+        {"pointer": "/asset/extras/vs/layout/collision_radius", "from": 293, "to": 320},
+        {"pointer": "/asset/extras/vs/layout/floor_lit", "from": true, "to": false}
+      ]
+    },
+    {
+      "family": "model",
+      "kind": "polygon",
+      "model": "model.obj.3c",
+      "record": "/meshes/0/primitives/1/extras/vs/polygons/3",
+      "edits": [
+        {"pointer": "/meshes/0/primitives/1/extras/vs/polygons/3/style/semi_transparent", "from": false, "to": true}
+      ]
+    },
+    {
+      "family": "model",
+      "kind": "body_part",
+      "model": "model.obj.68",
+      "record": "/asset/extras/vs/body_part_polygons/0",
+      "moves": [
+        {"triangle": 168, "before": 0, "after": 1},
+        {"triangle": 771, "before": 5, "after": null}
+      ],
+      "edits": [
+        {"pointer": "/asset/extras/vs/body_part_polygons/0/triangles", "from": 169, "to": 168}
+      ]
+    },
+    {
+      "family": "model",
+      "kind": "texture",
+      "model": "model.obj.0d",
+      "record": "/asset/extras/vs/texture",
+      "edits": [
+        {
+          "pointer": "/asset/extras/vs/texture",
+          "from": {"image": "image.obj.0d", "palette_row_colors": 160},
+          "to": {"lender": "model.obj.0c", "legacy_lender": 12, "uv_scale": [128, 128]}
+        }
+      ]
+    },
+    {
+      "family": "model",
+      "kind": "bone",
+      "model": "model.obj.1d",
+      "record": "/asset/extras/vs/bones/18",
+      "finds": {"tag": 241, "before": 22, "after": 18},
+      "edits": [
+        {"pointer": "/asset/extras/vs/bones/18/tag", "from": 0, "to": 241}
+      ]
+    },
+    {
+      "family": "model",
+      "kind": "polygon",
+      "model": "model.obj.05",
+      "record": "/meshes/0/primitives/1/extras/vs/polygons/28",
+      "edits": [
+        {"pointer": "/meshes/0/primitives/1/extras/vs/polygons/28/style/depth_offset", "from": -1, "to": 3}
+      ]
+    }
+  ]
+}

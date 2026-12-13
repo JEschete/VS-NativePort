@@ -126,7 +126,7 @@ accepting it as a special-action replacement; see [typed resource readers](MODEL
 This path is included in optional transactional `DataStore` registration.
 
 Model glTF owns named banks in `ShpModelDocument::sequences`, with original special slots
-mapped through `sequence_bank_ids.special`. `ImportEnemyAnimationBinding` resolves
+mapped through the payload's `sequence_slots.special`. `ImportEnemyAnimationBinding` resolves
 the copied low nibble through these producers, not new slot identities. Template
 model 2 instead uses the equipped **weapon category**, not weapon material, in
 the BATTLE special-bank table. A zero weapon model uses bare-hands category 10,

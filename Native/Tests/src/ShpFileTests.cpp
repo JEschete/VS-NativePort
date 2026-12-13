@@ -787,6 +787,7 @@ content::JsonDocument NumberedModel(content::JsonDocument gltf) {
   const auto counts = VS::test_support::Required(
       content::ReadShpModelHeader(content::JsonMembers(payload, "vs"), model));
   const bool colored = payload["colored"].get<bool>();
+  payload = VS::test_support::ByteFormPayload(payload);
   content::JsonDocument numbered = content::JsonDocument::object();
   for (const auto& [key, value] : payload.items()) {
     numbered[key == "body_part_polygons" ? "limb_ranges" : key] = value;
@@ -827,12 +828,8 @@ fs::path SampleGltf(const ModelRoot& root) {
 
 // Records shp-gltf at `version` in `root`'s manifest.
 void RecordShpVersion(const fs::path& root, std::uint32_t version) {
-  auto manifest =
-      VS::test_support::Required(content::LoadConversionManifest(root));
-  REQUIRE(manifest.has_value());
-  if (!manifest) return;
-  manifest->converters[std::string(content::kShpModelConverterName)] = version;
-  REQUIRE(extract::WriteConversionManifest(root, *manifest).has_value());
+  VS::test_support::RecordConverterVersion(
+      root, content::kShpModelConverterName, version);
 }
 
 std::optional<std::uint32_t> RecordedShpVersion(const fs::path& root) {
@@ -852,7 +849,8 @@ void CheckUpgradedModel(const ModelRoot& root,
   CHECK(report.models == 1);
   CHECK(report.polygons == 4);
   CHECK(report.motion_documents == 1);
-  CHECK(report.written == 4);
+  CHECK(report.readable == 1);
+  CHECK(report.written == 6);
   CHECK(ParseGltf(ReadModel(SampleGltf(root))) == named);
   CHECK(RecordedShpVersion(root.Root()) == content::kShpModelConverterVersion);
 }
@@ -1025,6 +1023,48 @@ TEST_CASE("Converted models load in place of their SHP files, edits included",
   CheckRefusedLoads(root);
 }
 
+// Converts the root's models, then rewrites each payload in the byte form and
+// returns the readable files the upgrade must restore.
+std::vector<std::pair<fs::path, content::JsonDocument>> ByteFormModels(
+    const ModelRoot& root) {
+  std::vector<std::pair<fs::path, content::JsonDocument>> readable;
+  for (const std::string_view stem : {"4F", "50"}) {
+    const fs::path path = root.Root() / fs::path(content::kShpModelDirectory) /
+                          std::format("{}{}", stem, content::kGltfSuffix);
+    readable.emplace_back(path, ParseGltf(ReadModel(path)));
+    root.EditGltf(content::kShpModelDirectory, stem,
+                  [](content::JsonDocument& gltf) {
+                    auto& payload = gltf["asset"]["extras"]["vs"];
+                    payload = VS::test_support::ByteFormPayload(payload);
+                  });
+  }
+  return readable;
+}
+
+TEST_CASE("Authoring moves byte-form character payloads to the readable form",
+          "[content-models][shp]") {
+  const Bytes lender = Encoded(SampleShp(false));
+  const Bytes borrower = Encoded(BorrowingShp());
+  const ModelRoot root({{.path = "OBJ/4F.SHP", .bytes = lender},
+                        {.path = "OBJ/50.SHP", .bytes = borrower}});
+  REQUIRE(root.Convert().characters.converted == 2);
+  const auto readable = ByteFormModels(root);
+  CHECK(readable.back().second["asset"]["extras"]["vs"]["texture"]["lender"] ==
+        "model.obj.4f");
+  RecordShpVersion(root.Root(), extract::kByteLayoutShpVersion);
+  const auto report =
+      VS::test_support::Required(extract::UpgradeModelAuthoring(root.Root()));
+  CHECK(report.readable == 2);
+  CHECK(report.written == 3);
+  for (const auto& [path, expected] : readable) {
+    CAPTURE(path.string());
+    CHECK(ParseGltf(ReadModel(path)) == expected);
+  }
+  CHECK(RecordedShpVersion(root.Root()) == content::kShpModelConverterVersion);
+  CHECK(LoadShp(root.Root(), root.Read(0)) == lender);
+  CHECK(LoadShp(root.Root(), root.Read(1)) == borrower);
+}
+
 void CheckReloadedRadius(const ModelRoot& root, int radius) {
   const auto loaded = LoadShp(root.Root(), root.Read(0));
   if (radius < 0) {
@@ -1147,6 +1187,34 @@ TEST_CASE("A model's glTF holds the SEQ banks it owns",
   CHECK(document->sequences.front().animation.source == kBankPath);
   const content::SeqFile sample{.bones = kSampleBones, .bank = SampleBank()};
   CHECK(document->sequences.front().animation.file == sample);
+}
+
+// The schema tests (tools/test/test_content_schemas.py) validate this
+// fixture against shp-model.schema.json.
+TEST_CASE("The vs.shp-model payload writes the sample model's fixture",
+          "[content-models][shp]") {
+  constexpr std::uint32_t kBankLba = 300;
+  content::ShpSequenceBankReferences ids;
+  ids.battle.front() = "animation.obj.4f_bt1";
+  const auto model = Converted(
+      {.model = {.path = "OBJ/4F.SHP", .bytes = OwningShp(kBankLba)},
+       .lender = {},
+       .sequences = {{.path = std::string(kBankPath), .bytes = SampleSeq()}},
+       .events = {},
+       .sequence_bank_ids = ids});
+  REQUIRE_FALSE(model.files.empty());
+  const content::JsonDocument payload =
+      ParseGltf(model.files.front().bytes).at("asset").at("extras").at("vs");
+  INFO(content::FormatJsonText(payload));
+  CHECK(payload ==
+        VS::test_support::JsonFixture("models/sample-shp-payload.json"));
+  const auto document =
+      content::DecodeShpModelFiles("4F", content::FileListReader(model.files));
+  INFO(ErrorOf(document));
+  REQUIRE(document.has_value());
+  CHECK(document->sequence_bank_ids == ids);
+  CHECK(content::ShpModelPayload(
+            *document, payload.at("sound").get<std::size_t>()) == payload);
 }
 
 auto LoadSeq(const fs::path& root, const content::ConvertedModelRead& read) {
@@ -1337,8 +1405,8 @@ TEST_CASE("SEQ banks load from their owner's converted glTF",
                         {.path = "OBJ/4F.SHP", .bytes = owner}});
   CHECK(root.Convert().characters.converted == 1);
   const auto gltf = ParseGltf(ReadModel(SampleGltf(root)));
-  CHECK(gltf["asset"]["extras"]["vs"]["sequence_bank_ids"]["battle"][0] ==
-        "animation.obj.4f_bt1");
+  CHECK(gltf["asset"]["extras"]["vs"]["sequence_slots"]["battle"]["common"]
+            ["bank"] == "animation.obj.4f_bt1");
   CHECK(LoadSeq(root.Root(), root.Read(0)) == bank);
   CHECK(LoadShp(root.Root(), root.Read(1)) == owner);
   const extract::ModelConversionReport rerun = root.Convert().characters;
@@ -1595,7 +1663,7 @@ TEST_CASE("Typed banks validate registered identity and actual owner bones",
                     payload["sequences"][0]["animation"]["bones"] = 1;
                   } else {
                     payload["sequences"][0]["id"] = "animation.changed";
-                    payload["sequence_bank_ids"]["battle"][0] =
+                    payload["sequence_slots"]["battle"]["common"]["bank"] =
                         "animation.changed";
                   }
                 });
@@ -1627,11 +1695,11 @@ TEST_CASE("SHP layout references must resolve to owned sequence banks",
       {{.path = std::string(kBankPath), .bytes = SampleSeq()},
        {.path = "OBJ/4F.SHP", .bytes = OwningShp(ModelRoot::kFirstLba)}});
   CHECK(root.Convert().characters.converted == 1);
-  root.EditGltf(
-      content::kShpModelDirectory, "4F", [](content::JsonDocument& gltf) {
-        gltf["asset"]["extras"]["vs"]["sequence_bank_ids"]["battle"][0] =
-            "animation.obj.missing";
-      });
+  root.EditGltf(content::kShpModelDirectory, "4F",
+                [](content::JsonDocument& gltf) {
+                  gltf["asset"]["extras"]["vs"]["sequence_slots"]["battle"]
+                      ["common"]["bank"] = "animation.obj.missing";
+                });
 
   const auto loaded = LoadShp(root.Root(), root.Read(1));
   REQUIRE_FALSE(loaded.has_value());
@@ -1642,6 +1710,7 @@ void WriteLegacySequenceBanks(const ModelRoot& root) {
   root.EditGltf(
       content::kShpModelDirectory, "4F", [](content::JsonDocument& gltf) {
         auto& legacy = gltf["asset"]["extras"]["vs"];
+        legacy = VS::test_support::ByteFormPayload(legacy);
         legacy["sequences"][0]["animation"]["bank"]["clips"][0]["length"] =
             1000;
         legacy["schema_version"] = 4;
@@ -1680,7 +1749,8 @@ TEST_CASE("Authoring adds stable sequence-bank IDs to existing model files",
   REQUIRE(upgraded.has_value());
   CHECK(upgraded->models == 1);
   CHECK(upgraded->polygons == 0);
-  CHECK(upgraded->written == 4);
+  CHECK(upgraded->readable == 1);
+  CHECK(upgraded->written == 6);
   CHECK(ParseGltf(ReadModel(SampleGltf(root))) == expected);
   CHECK(RecordedShpVersion(root.Root()) == content::kShpModelConverterVersion);
   CheckModelAuthoringRerun(root);

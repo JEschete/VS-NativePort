@@ -21,6 +21,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "Content/ConversionManifest.hpp"
 #include "Content/ConvertedModels.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/JsonText.hpp"
@@ -29,10 +30,12 @@
 #include "Content/ShpFile.hpp"
 #include "Content/ShpModelFiles.hpp"
 #include "Extract/ActionCategoryConversion.hpp"
+#include "Extract/ConversionManifestWriter.hpp"
 #include "Extract/ConverterBatch.hpp"
 #include "Extract/EsqConversion.hpp"
 #include "Extract/EtmConversion.hpp"
 #include "Extract/ImageConversion.hpp"
+#include "Extract/ModelAuthoring.hpp"
 #include "Extract/RoomConversion.hpp"
 #include "Extract/RoomNaming.hpp"
 #include "Extract/ShpModelConversion.hpp"
@@ -90,6 +93,96 @@ inline void CheckTypedShpDocument(const Content::ShpModelDocument& document,
   original.sequence.clear();
   CHECK(document.shp == original);
   CHECK(document.embedded_sequence == bank);
+}
+
+// `payload` (vs.shp-model or vs.wep-model) as the byte form wrote it
+// (Extract::kByteLayoutShpVersion): the layout's every byte, the bank IDs by
+// slot number, bones by byte, palette_words and a lender by number.
+[[nodiscard]] inline Content::JsonDocument ByteFormPayload(
+    const Content::JsonDocument& payload) {
+  using Json = Content::JsonDocument;
+  const bool shp =
+      payload.at("schema").get<std::string>() == Content::kShpModelSchema;
+  Content::ShpModel model;
+  static_cast<void>(Required(
+      Content::ReadShpModelHeader(Content::JsonMembers(payload, "vs"), model)));
+  Json bones = Json::array();
+  for (const Content::ShpBone& bone : model.bones) {
+    bones.push_back(Json{{"length", bone.length},
+                         {"parent", bone.parent},
+                         {"reserved5", bone.reserved5},
+                         {"tag", bone.tag},
+                         {"limb_ids", bone.limb_ids},
+                         {"auxiliary_tag", bone.auxiliary_tag},
+                         {"reserved9", bone.reserved9},
+                         {"joint_init", bone.joint_init},
+                         {"pose_lock_slot", bone.pose_lock_slot},
+                         {"reserved13", bone.reserved13}});
+  }
+  const Json& texture = payload.at("texture");
+  const Json byte_texture =
+      texture.contains("image")
+          ? Json{{"image", texture.at("image")},
+                 {"palette_words", texture.at("palette_row_colors")}}
+          : Json{{"lender", texture.at("legacy_lender")},
+                 {"uv_scale", texture.at("uv_scale")}};
+  Json layout = Json::object();
+  Json ids = Json::object();
+  std::uint32_t sequence_word = Content::ShpFile{}.sequence_word;
+  if (shp) {
+    const auto slots = Required(Content::ShpLayoutSlotsOf(
+        payload.at("layout"), payload.at("sequence_slots"), "vs"));
+    for (const auto& [key, value] :
+         Content::ShpLayoutJson(slots.layout).items()) {
+      const std::string name =
+          key == "shadow_scale_z"   ? "shadow_radius_expand_rate"
+          : key == "shadow_scale_x" ? "shadow_radius_shrink_rate"
+                                    : key;
+      layout[name] = value;
+    }
+    const auto list = [](const auto& slot_ids) {
+      Json list = Json::array();
+      for (const auto& id : slot_ids) {
+        list.push_back(id ? Json(*id) : Json(nullptr));
+      }
+      return list;
+    };
+    ids = Json{{"battle", list(slots.banks.battle)},
+               {"special", list(slots.banks.special)}};
+    if (payload.contains("unread")) {
+      sequence_word =
+          payload.at("unread").at("sequence_word").get<std::uint32_t>();
+    }
+  }
+  Json bytes = Json::object();
+  for (const auto& [key, value] : payload.items()) {
+    if (key == "schema_version") {
+      bytes[key] =
+          shp ? Extract::kByteLayoutShpVersion : Extract::kByteLayoutWepVersion;
+    } else if (key == "layout") {
+      bytes[key] = layout;
+    } else if (key == "bones") {
+      bytes[key] = bones;
+    } else if (key == "texture") {
+      bytes[key] = byte_texture;
+    } else if (key != "sequence_slots" && key != "unread") {
+      bytes[key] = value;
+    }
+    if (shp && key == "sound") bytes["sequence_word"] = sequence_word;
+  }
+  if (shp) bytes["sequence_bank_ids"] = std::move(ids);
+  return bytes;
+}
+
+// Records converter `name` at `version` in `root`'s manifest.
+inline void RecordConverterVersion(const std::filesystem::path& root,
+                                   std::string_view name,
+                                   std::uint32_t version) {
+  auto manifest = Required(Content::LoadConversionManifest(root));
+  REQUIRE(manifest.has_value());
+  if (!manifest) return;
+  manifest->converters[std::string(name)] = version;
+  REQUIRE(Extract::WriteConversionManifest(root, *manifest).has_value());
 }
 
 // The semantic id room naming gives room file `source` (MAP/MAP009.MPD) from

@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <format>
 #include <functional>
+#include <initializer_list>
 #include <limits>
 #include <optional>
 #include <set>
@@ -49,7 +50,7 @@ constexpr std::array kConverters{
                 .to = kBankReferenceVersion},
     VersionStep{.name = Content::kWepModelConverterName,
                 .from = kNumberedPolygonWepVersion,
-                .to = Content::kWepModelConverterVersion},
+                .to = kByteLayoutWepVersion},
     VersionStep{.name = Content::kZudArchetypeConverterName,
                 .from = kNamedHeaderArchetypeVersion,
                 .to = kBankReferenceVersion},
@@ -70,8 +71,32 @@ constexpr std::array kSchemas{
                .weapon = false},
     SchemaStep{.version = {.name = Content::kWepModelSchema,
                            .from = kNumberedPolygonWepVersion,
-                           .to = Content::kWepModelSchemaVersion},
+                           .to = kByteLayoutWepVersion},
                .weapon = true},
+};
+
+// The converters whose outputs hold the byte layout; the readable payload
+// replaces it in their every model (UpgradeReadable).
+constexpr std::array kReadableConverters{
+    VersionStep{.name = Content::kShpModelConverterName,
+                .from = kByteLayoutShpVersion,
+                .to = Content::kShpModelConverterVersion},
+    VersionStep{.name = Content::kZudArchetypeConverterName,
+                .from = kByteLayoutShpVersion,
+                .to = Content::kZudArchetypeConverterVersion},
+    VersionStep{.name = Content::kWepModelConverterName,
+                .from = kByteLayoutWepVersion,
+                .to = Content::kWepModelConverterVersion},
+};
+
+// The layout members the readable form renames, from their old names.
+struct RenamedMember {
+  std::string_view from;
+  std::string_view to;
+};
+constexpr std::array kRenamedLayoutMembers{
+    RenamedMember{.from = "shadow_radius_expand_rate", .to = "shadow_scale_z"},
+    RenamedMember{.from = "shadow_radius_shrink_rate", .to = "shadow_scale_x"},
 };
 
 constexpr std::int64_t kByteMax = std::numeric_limits<std::uint8_t>::max();
@@ -144,8 +169,84 @@ Json NamedPayload(Json& payload, const SchemaStep& step,
   return named;
 }
 
-// Moves the model payload `payload` to its current version; nothing when it
-// is already current.
+// --- The bones kByteLayoutShpVersion wrote.
+
+bool IsByteBone(const Json& bone) {
+  return bone.is_object() && bone.contains("limb_ids");
+}
+
+Result<Content::ShpBone> ByteBoneOf(const Json& json,
+                                    const std::string& where) {
+  const Content::JsonMembers members(json, where);
+  if (auto only = members.Only({"length", "parent", "reserved5", "tag",
+                                "limb_ids", "auxiliary_tag", "reserved9",
+                                "joint_init", "pose_lock_slot", "reserved13"});
+      !only) {
+    return std::unexpected(only.error());
+  }
+  Content::ShpBone bone;
+  auto length =
+      members.Integer("length", std::numeric_limits<std::int32_t>::min(),
+                      std::numeric_limits<std::int32_t>::max());
+  if (!length) return std::unexpected(length.error());
+  bone.length = static_cast<std::int32_t>(*length);
+  const auto byte = [&](std::string_view key,
+                        std::uint8_t& out) -> Result<void> {
+    auto value = members.Unsigned(key, kByteMax);
+    if (!value) return std::unexpected(value.error());
+    out = static_cast<std::uint8_t>(*value);
+    return {};
+  };
+  for (const auto& [key, out] :
+       std::initializer_list<std::pair<std::string_view, std::uint8_t*>>{
+           {"parent", &bone.parent},
+           {"reserved5", &bone.reserved5},
+           {"tag", &bone.tag},
+           {"limb_ids", &bone.limb_ids},
+           {"auxiliary_tag", &bone.auxiliary_tag},
+           {"reserved9", &bone.reserved9},
+           {"pose_lock_slot", &bone.pose_lock_slot}}) {
+    if (auto read = byte(key, *out); !read) {
+      return std::unexpected(read.error());
+    }
+  }
+  auto joint = members.Unsigned("joint_init", kHalfwordMax);
+  if (!joint) return std::unexpected(joint.error());
+  bone.joint_init = static_cast<std::uint16_t>(*joint);
+  auto found = members.Get("reserved13");
+  if (!found) return std::unexpected(found.error());
+  const Json& tail = **found;
+  const std::string at = members.Where("reserved13");
+  if (!tail.is_array() || tail.size() != bone.reserved13.size()) {
+    return std::unexpected(std::format("{} must be an array of {} bytes", at,
+                                       bone.reserved13.size()));
+  }
+  for (std::size_t index = 0; index < tail.size(); ++index) {
+    auto value = AuthoringNumber(tail[index], kByteMax,
+                                 std::format("{}[{}]", at, index));
+    if (!value) return std::unexpected(value.error());
+    bone.reserved13.at(index) = static_cast<std::uint8_t>(*value);
+  }
+  return bone;
+}
+
+// The bones `bones` in the current form (Content::ShpBonesJson): a list in
+// the byte form is rewritten, any other is left to the reader.
+Result<Json> CurrentModelBones(const Json& bones, const std::string& where) {
+  if (!bones.is_array() || !std::ranges::any_of(bones, IsByteBone)) {
+    return bones;
+  }
+  Content::ShpModel model;
+  for (std::size_t index = 0; index < bones.size(); ++index) {
+    auto bone = ByteBoneOf(bones[index], std::format("{}[{}]", where, index));
+    if (!bone) return std::unexpected(bone.error());
+    model.bones.push_back(*bone);
+  }
+  return Content::ShpBonesJson(model);
+}
+
+// Moves the model payload `payload` to the version the byte layout wrote;
+// nothing when it is there already or later.
 Result<PayloadUpgrade> UpgradePayload(Json& payload, const std::string& where) {
   const SchemaStep* step = FindSchema(payload);
   if (step == nullptr) {
@@ -160,20 +261,16 @@ Result<PayloadUpgrade> UpgradePayload(Json& payload, const std::string& where) {
   const bool numbered = number == step->version.from;
   const bool previous_named = step->version.name == Content::kShpModelSchema &&
                               number == step->version.to - 1;
-  if (number == step->version.to ||
-      (step->version.name == Content::kShpModelSchema &&
-       number == Content::kShpModelSchemaVersion)) {
-    return PayloadUpgrade{};
-  }
+  if (number && *number >= step->version.to) return PayloadUpgrade{};
   if (!numbered && !previous_named) {
     if (step->version.name == Content::kShpModelSchema) {
       return std::unexpected(
-          std::format("{}.schema_version must be {}, {}, or {} for {}", where,
-                      step->version.from, step->version.to - 1,
+          std::format("{}.schema_version must be {}, {}, or at least {} for {}",
+                      where, step->version.from, step->version.to - 1,
                       step->version.to, step->version.name));
     }
     return std::unexpected(
-        std::format("{}.schema_version must be {} or {} for {}", where,
+        std::format("{}.schema_version must be {} or at least {} for {}", where,
                     step->version.from, step->version.to, step->version.name));
   }
   if (previous_named) {
@@ -198,8 +295,7 @@ Result<PayloadUpgrade> UpgradePayload(Json& payload, const std::string& where) {
   header.counts = *counts;
   Json named = NamedPayload(payload, *step, *counts, *ranges);
   Content::ShpModel model;
-  auto read =
-      Content::ReadShpModelHeader(Content::JsonMembers(named, where), model);
+  auto read = ReadUpgradingModelHeader(named, where, model);
   if (!read) return std::unexpected(read.error());
   if (*read != *counts || model.limb_ranges != *ranges) {
     return std::unexpected(
@@ -525,7 +621,243 @@ bool IsGltfFile(std::string_view file) {
   return file.ends_with(Content::kGltfSuffix);
 }
 
+// --- The readable payload.
+
+template <std::size_t N>
+Result<void> ReadByteBankIds(const Json& ids, std::string_view kind,
+                             const std::string& where,
+                             std::array<std::optional<std::string>, N>& out) {
+  const std::string at = std::format("{}.{}", where, kind);
+  const auto list = ids.find(std::string(kind));
+  if (list == ids.end() || !list->is_array() || list->size() != N) {
+    return std::unexpected(
+        std::format("{} must be an array of {} IDs or nulls", at, N));
+  }
+  for (std::size_t index = 0; index < N; ++index) {
+    const Json& id = (*list)[index];
+    if (id.is_null()) continue;
+    if (!id.is_string()) {
+      return std::unexpected(
+          std::format("{}[{}] must be a bank ID or null", at, index));
+    }
+    out.at(index) = id.get<std::string>();
+  }
+  return {};
+}
+
+Result<Content::ShpSequenceBankReferences> ByteBankIdsOf(
+    const Json& payload, const std::string& where) {
+  const std::string at = where + ".sequence_bank_ids";
+  const auto ids = payload.find("sequence_bank_ids");
+  if (ids == payload.end() || !ids->is_object() || ids->size() != 2) {
+    return std::unexpected(std::format("{} must hold battle and special", at));
+  }
+  Content::ShpSequenceBankReferences banks;
+  if (auto read = ReadByteBankIds(*ids, "battle", at, banks.battle); !read) {
+    return std::unexpected(read.error());
+  }
+  if (auto read = ReadByteBankIds(*ids, "special", at, banks.special); !read) {
+    return std::unexpected(read.error());
+  }
+  return banks;
+}
+
+Result<Content::ShpLayout> ByteLayoutOf(const Json& payload,
+                                        const std::string& where) {
+  const auto layout = payload.find("layout");
+  if (layout == payload.end() || !layout->is_object()) {
+    return std::unexpected(std::format("{}.layout must be an object", where));
+  }
+  Json renamed = Json::object();
+  for (auto member = layout->begin(); member != layout->end(); ++member) {
+    std::string key = member.key();
+    for (const auto& [from, to] : kRenamedLayoutMembers) {
+      if (key == from) key = to;
+    }
+    renamed[key] = member.value();
+  }
+  auto native = Content::ShpLayoutOf(renamed);
+  if (!native) {
+    return std::unexpected(std::format("{}.{}", where, native.error()));
+  }
+  return *native;
+}
+
+Result<Json> ReadableTexture(const Json& payload, const std::string& where) {
+  const std::string at = where + ".texture";
+  const auto texture = payload.find("texture");
+  if (texture == payload.end() || !texture->is_object()) {
+    return std::unexpected(std::format("{} must be an object", at));
+  }
+  const Content::JsonMembers members(*texture, at);
+  if (members.Find("image") != nullptr) {
+    if (auto only = members.Only({"image", "palette_words"}); !only) {
+      return std::unexpected(only.error());
+    }
+    auto image = members.Get("image");
+    auto words = members.Get("palette_words");
+    if (!image || !words) {
+      return std::unexpected(image ? words.error() : image.error());
+    }
+    return Json{{"image", **image}, {"palette_row_colors", **words}};
+  }
+  if (auto only = members.Only({"lender", "uv_scale"}); !only) {
+    return std::unexpected(only.error());
+  }
+  auto lender =
+      members.Integer("lender", std::numeric_limits<std::int32_t>::min(),
+                      std::numeric_limits<std::int32_t>::max());
+  if (!lender) return std::unexpected(lender.error());
+  auto model =
+      ShpModelIdForDiscPath(ShpLenderPath(static_cast<std::int32_t>(*lender)));
+  if (!model) {
+    return std::unexpected(
+        std::format("{}: {}", members.Where("lender"), model.error()));
+  }
+  auto scale = members.Get("uv_scale");
+  if (!scale) return std::unexpected(scale.error());
+  return Json{
+      {"lender", *model}, {"legacy_lender", *lender}, {"uv_scale", **scale}};
+}
+
+// `payload` (vs.shp-model at kByteLayoutShpVersion) in the readable form,
+// with its members in the order the writer gives them
+// (Content::ShpModelPayload).
+Result<Json> ReadableShpPayload(const Json& payload, const std::string& where) {
+  auto layout = ByteLayoutOf(payload, where);
+  if (!layout) return std::unexpected(layout.error());
+  auto banks = ByteBankIdsOf(payload, where);
+  if (!banks) return std::unexpected(banks.error());
+  auto texture = ReadableTexture(payload, where);
+  if (!texture) return std::unexpected(texture.error());
+  std::uint32_t sequence_word = Content::ShpFile{}.sequence_word;
+  if (const auto word = payload.find("sequence_word"); word != payload.end()) {
+    auto value = AuthoringNumber(*word, kOrderMax, where + ".sequence_word");
+    if (!value) return std::unexpected(value.error());
+    sequence_word = static_cast<std::uint32_t>(*value);
+  }
+  Json readable = Json::object();
+  for (auto member = payload.begin(); member != payload.end(); ++member) {
+    const std::string& key = member.key();
+    if (key == "schema_version") {
+      readable[key] = Content::kShpModelSchemaVersion;
+    } else if (key == "layout") {
+      readable[key] = Content::ShpLayoutPayloadJson(*layout);
+    } else if (key == "bones") {
+      auto bones = CurrentModelBones(member.value(), where + ".bones");
+      if (!bones) return std::unexpected(bones.error());
+      readable[key] = std::move(*bones);
+    } else if (key == "texture") {
+      readable[key] = *texture;
+    } else if (key != "sequence_word" && key != "sequence_bank_ids") {
+      readable[key] = member.value();
+    }
+  }
+  readable["sequence_slots"] = Content::ShpSequenceSlotsJson(*banks, *layout);
+  if (sequence_word != Content::ShpFile{}.sequence_word) {
+    readable["unread"] = Json{{"sequence_word", sequence_word}};
+  }
+  auto back = Content::ShpLayoutSlotsOf(readable["layout"],
+                                        readable["sequence_slots"], where);
+  if (!back) return std::unexpected(back.error());
+  if (back->layout != *layout || back->banks != *banks) {
+    return std::unexpected(std::format(
+        "{}.layout and sequence_slots do not read back as its layout and "
+        "sequence_bank_ids",
+        where));
+  }
+  return readable;
+}
+
+// `payload` (vs.wep-model at kByteLayoutWepVersion) in the readable form.
+Result<Json> ReadableWepPayload(const Json& payload, const std::string& where) {
+  auto texture = ReadableTexture(payload, where);
+  if (!texture) return std::unexpected(texture.error());
+  Json readable = Json::object();
+  for (auto member = payload.begin(); member != payload.end(); ++member) {
+    const std::string& key = member.key();
+    if (key == "schema_version") {
+      readable[key] = Content::kWepModelSchemaVersion;
+    } else if (key == "bones") {
+      auto bones = CurrentModelBones(member.value(), where + ".bones");
+      if (!bones) return std::unexpected(bones.error());
+      readable[key] = std::move(*bones);
+    } else if (key == "texture") {
+      readable[key] = *texture;
+    } else {
+      readable[key] = member.value();
+    }
+  }
+  return readable;
+}
+
+// Moves the model `gltf` holds from the byte layout to the readable form;
+// whether it did.
+Result<bool> UpgradeReadable(Json& gltf, const std::string& file,
+                             ModelAuthoringReport& report) {
+  Json* payload = PayloadOf(gltf);
+  const std::string where =
+      std::format("{}.asset.extras.{}", file, Content::kShpExtrasKey);
+  if (payload == nullptr || !payload->is_object()) {
+    return std::unexpected(std::format("{} must be an object", where));
+  }
+  const auto schema = payload->find("schema");
+  const std::string name = schema != payload->end() && schema->is_string()
+                               ? schema->get<std::string>()
+                               : std::string();
+  const bool shp = name == Content::kShpModelSchema;
+  const bool wep = name == Content::kWepModelSchema;
+  if (!shp && !wep) {
+    return std::unexpected(std::format("{} is no {} or {} payload", where,
+                                       Content::kShpModelSchema,
+                                       Content::kWepModelSchema));
+  }
+  const std::int64_t byte_form =
+      shp ? kByteLayoutShpVersion : kByteLayoutWepVersion;
+  const std::int64_t current =
+      shp ? Content::kShpModelSchemaVersion : Content::kWepModelSchemaVersion;
+  const auto version = payload->find("schema_version");
+  const std::optional<std::int64_t> number =
+      version == payload->end() ? std::nullopt
+                                : Content::JsonWholeNumber(*version);
+  if (number == current) return false;
+  if (number != byte_form) {
+    return std::unexpected(
+        std::format("{}.schema_version must be {} or {} for {}", where,
+                    byte_form, current, name));
+  }
+  auto readable = shp ? ReadableShpPayload(*payload, where)
+                      : ReadableWepPayload(*payload, where);
+  if (!readable) return std::unexpected(readable.error());
+  Content::ShpModel model;
+  if (auto header = Content::ReadShpModelHeader(
+          Content::JsonMembers(*readable, where), model);
+      !header) {
+    return std::unexpected(header.error());
+  }
+  *payload = std::move(*readable);
+  ++report.readable;
+  return true;
+}
+
 }  // namespace
+
+std::expected<Content::ShpPolygonCounts, std::string> ReadUpgradingModelHeader(
+    const Json& payload, const std::string& where, Content::ShpModel& model) {
+  Json header = Json::object();
+  for (const std::string_view key :
+       {"polygon_counts", "body_part_polygons", "bones"}) {
+    const auto found = payload.find(std::string(key));
+    if (found != payload.end()) header[std::string(key)] = *found;
+  }
+  if (const auto bones = header.find("bones"); bones != header.end()) {
+    auto current = CurrentModelBones(*bones, where + ".bones");
+    if (!current) return std::unexpected(current.error());
+    *bones = std::move(*current);
+  }
+  return Content::ReadShpModelHeader(Content::JsonMembers(header, where),
+                                     model);
+}
 
 std::expected<ModelAuthoringReport, std::string> UpgradeModelAuthoring(
     const fs::path& root) {
@@ -542,6 +874,13 @@ std::expected<ModelAuthoringReport, std::string> UpgradeModelAuthoring(
   if (!motion) return std::unexpected(motion.error());
   report.motion_documents = motion->documents;
   report.written += motion->written;
+  auto readable =
+      UpgradeConverterOutputs(root, kReadableConverters, IsGltfFile,
+                              [&](const std::string& file, Json& json) {
+                                return UpgradeReadable(json, file, report);
+                              });
+  if (!readable) return std::unexpected(readable.error());
+  report.written += *readable;
   return report;
 }
 

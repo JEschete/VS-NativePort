@@ -340,7 +340,7 @@ void CheckHandleColors(content::NativeImage image, std::uint8_t palette_words) {
 void CheckImageShape(content::NativeImage image, std::uint8_t palette_words) {
   const auto words = content::WepTextureOf(image, 50);
   REQUIRE_FALSE(words.has_value());
-  CHECK(words.error().find("texture.palette_words is 50") != std::string::npos);
+  CHECK(words.error().contains("texture.palette_row_colors is 50"));
   image.palettes.pop_back();
   const auto rows = content::WepTextureOf(image, palette_words);
   REQUIRE_FALSE(rows.has_value());
@@ -575,6 +575,30 @@ TEST_CASE("Converted weapons load in place of their WEP files, edits included",
   REQUIRE_FALSE(unknown.has_value());
   CHECK(unknown.error().find("no extracted .WEP file matches LBA 1") !=
         std::string::npos);
+}
+
+TEST_CASE("Authoring moves byte-form weapon payloads to the readable form",
+          "[content-models][wep]") {
+  const Bytes original = Encoded(SampleWep());
+  const ModelRoot root({{.path = "OBJ/01.WEP", .bytes = original}});
+  REQUIRE(root.Convert().weapons.converted == 1);
+  const fs::path path =
+      root.Root() / fs::path(content::kWepModelDirectory) / "01.gltf";
+  const content::JsonDocument readable = ParseGltf(ReadModel(path));
+  root.EditGltf(content::kWepModelDirectory, "01",
+                [](content::JsonDocument& gltf) {
+                  auto& payload = gltf["asset"]["extras"]["vs"];
+                  payload = VS::test_support::ByteFormPayload(payload);
+                });
+  VS::test_support::RecordConverterVersion(root.Root(),
+                                           content::kWepModelConverterName,
+                                           extract::kByteLayoutWepVersion);
+  const auto report =
+      VS::test_support::Required(extract::UpgradeModelAuthoring(root.Root()));
+  CHECK(report.readable == 1);
+  CHECK(report.written == 2);
+  CHECK(ParseGltf(ReadModel(path)) == readable);
+  CHECK(LoadWep(root.Root(), root.Read(0)) == original);
 }
 
 TEST_CASE("Typed weapon definitions retain snapshots across edits and teardown",
@@ -1140,13 +1164,13 @@ TEST_CASE("Cached shield templates revalidate their actual weapon appearance",
   REQUIRE(database.PublishCache().has_value());
   const auto cached = ShieldDatabase(root, store);
   REQUIRE(cached.CacheHit());
-  root.EditGltf(content::kWepModelDirectory, "01",
-                [](content::JsonDocument& gltf) {
-                  gltf["asset"]["extras"]["vs"]["texture"]["palette_words"] = 0;
-                });
+  root.EditGltf(
+      content::kWepModelDirectory, "01", [](content::JsonDocument& gltf) {
+        gltf["asset"]["extras"]["vs"]["texture"]["palette_row_colors"] = 0;
+      });
   const auto refused = LoadShieldGraph(cached, store);
   REQUIRE_FALSE(refused.has_value());
-  CHECK(refused.error().contains("palette_words"));
+  CHECK(refused.error().contains("palette_row_colors"));
 }
 
 TEST_CASE("Enemy catalog scopes validate each material on a retained model",

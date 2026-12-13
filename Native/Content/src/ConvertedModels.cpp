@@ -805,21 +805,10 @@ std::expected<std::shared_ptr<const ShpModelDocument>, std::string>
 LoadCharacterTextureDefinition(const DataStore& store,
                                const ShpModelDocument& model) {
   if (model.shp.texture) return nullptr;
-  if (!model.shp.lender || store.Conversions() == nullptr) {
+  if (model.lender_model.empty()) {
     return std::unexpected(model.id + ": missing texture source");
   }
-  const auto source = std::format("OBJ/{:02X}.SHP", *model.shp.lender);
-  const auto& outputs = store.Conversions()->outputs;
-  const auto found =
-      std::ranges::find_if(outputs, [&](const ConversionOutput& output) {
-        return output.source == source &&
-               output.converter == kShpModelConverterName;
-      });
-  if (found == outputs.end()) {
-    return std::unexpected(model.id + ": no converted texture source " +
-                           source);
-  }
-  auto texture = LoadCharacterModelDefinition(store, found->id);
+  auto texture = LoadCharacterModelDefinition(store, model.lender_model);
   if (!texture) return std::unexpected(texture.error());
   if (!(*texture)->shp.texture) {
     return std::unexpected(model.id + ": texture source has no own texture");

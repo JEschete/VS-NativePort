@@ -1605,5 +1605,177 @@ class AnimationSetColdReadTests(unittest.TestCase):
                 self.assertEqual([error.message for error in errors], [])
 
 
+EXTRACTED_MODELS = ROOT / "Native" / "data" / "models" / "characters"
+MODEL_COLD_READ_FAMILIES = ("layout", "model")
+PAYLOAD = "/asset/extras/vs"
+
+
+def model_cold_read_pools(
+    models: Path,
+) -> dict[str, dict[str, list[tuple[str, str]]]]:
+    """Each family's records by kind, as (model id, glTF JSON pointer).
+
+    The layout's fixed-size row lists hold rows the game skips (an overlay
+    with no size, a cell origin with no columns, a scroll layer with no
+    width), and a plain triangle or quad's polygon entry holds only its order
+    and corner count, so only used rows and styled polygons are records.
+    """
+    pools: dict[str, dict[str, list[tuple[str, str]]]] = {
+        family: {} for family in MODEL_COLD_READ_FAMILIES
+    }
+
+    def add(family: str, kind: str, model: str, pointer: str) -> None:
+        pools[family].setdefault(kind, []).append((model, pointer))
+
+    for path in sorted(models.glob("*.gltf")):
+        gltf = load(path)
+        payload = gltf["asset"]["extras"]["vs"]
+        model = payload["id"]
+        layout = f"{PAYLOAD}/layout"
+        add("layout", "values", model, layout)
+        for kind, records, used in (
+            ("overlay", "texture_overlays", lambda row: row["width"] and row["height"]),
+            ("cell_origin", "texture_cell_origins", lambda row: row["columns"]),
+            ("scroll_bounds", "texture_scroll_bounds", lambda row: row["width"]),
+        ):
+            for index, row in enumerate(payload["layout"][records]):
+                if used(row):
+                    add("layout", kind, model, f"{layout}/{records}/{index}")
+        for group, slots in payload["sequence_slots"].items():
+            for key in slots:
+                add("layout", "slot", model, f"{PAYLOAD}/sequence_slots/{group}/{key}")
+        for index in range(len(payload["bones"])):
+            add("model", "bone", model, f"{PAYLOAD}/bones/{index}")
+        for index in range(len(payload["body_part_polygons"])):
+            add("model", "body_part", model, f"{PAYLOAD}/body_part_polygons/{index}")
+        add("model", "texture", model, f"{PAYLOAD}/texture")
+        for mesh, each in enumerate(gltf["meshes"]):
+            for primitive, part in enumerate(each["primitives"]):
+                for index, entry in enumerate(part["extras"]["vs"]["polygons"]):
+                    if "style" in entry:
+                        add(
+                            "model",
+                            "polygon",
+                            model,
+                            f"/meshes/{mesh}/primitives/{primitive}"
+                            f"/extras/vs/polygons/{index}",
+                        )
+    return pools
+
+
+def model_cold_read_sample(
+    family: str, kinds: dict[str, list[tuple[str, str]]]
+) -> list[tuple[str, str, str]]:
+    """Five records: the kinds in a seeded order, a seeded record of each."""
+    rng = random.Random(f"203:model-{family}:1")
+    order = rng.sample(sorted(kinds), len(kinds))
+    picked = []
+    for index in range(5):
+        kind = order[index % len(order)]
+        picked.append((kind, *rng.choice(kinds[kind])))
+    return picked
+
+
+def model_gltf(model: str) -> Path:
+    """The extracted glTF of character model `model`, e.g. model.obj.4f."""
+    return EXTRACTED_MODELS / (model.removeprefix("model.obj.").upper() + ".gltf")
+
+
+class ShpModelSchemaTests(SchemaChecks, unittest.TestCase):
+    """vs.shp-model (Content/ShpModelFiles.hpp), the glTF's asset.extras.vs."""
+
+    schema_file = "shp-model.schema.json"
+    header = "ShpModelFiles.hpp"
+    constant = "kShpModelSchema"
+    fixture = "sample-shp-payload.json"
+    fixture_directory = "models"
+    referenced = ("actor-animation.schema.json",)
+
+    def edits(self) -> dict:
+        slot = {"bank": "animation.obj.4f_bt1", "source": {"lba": 1, "bytes": 70000}}
+        return {
+            "an older version": lambda d: d.update(schema_version=6),
+            "an unknown member": lambda d: d.update(extra=1),
+            "an uppercase id": lambda d: d.update(id="Model.OBJ.4F"),
+            "a row's reserved3 outside unread": lambda d: d["layout"][
+                "texture_cell_origins"
+            ][0].update(reserved3=1),
+            "body part 15": lambda d: d["bones"][0].update(body_part=15),
+            "no bones": lambda d: d.update(bones=[]),
+            "a zero uv_scale": lambda d: d.update(
+                texture={"lender": "model.obj.4f", "legacy_lender": 79, "uv_scale": [0, 1]}
+            ),
+            "an unknown battle slot": lambda d: d["sequence_slots"].update(
+                battle={"bow": dict(slot)}
+            ),
+            "seven texture overlays": lambda d: d["layout"]["texture_overlays"].pop(),
+            "both an image and a lender": lambda d: d["texture"].update(
+                lender="model.obj.4f"
+            ),
+            "floor_lit as a number": lambda d: d["layout"].update(floor_lit=1),
+            "anchor_height 40000": lambda d: d["layout"].update(anchor_height=40000),
+            "a slot of 70000 bytes": lambda d: d["sequence_slots"].update(
+                battle={"common": dict(slot)}
+            ),
+            "body part 8": lambda d: d["body_part_polygons"].append(
+                {"body_part": 8, "triangles": 0, "quads": 0, "styled": 0}
+            ),
+        }
+
+    def test_a_borrowed_texture_is_valid(self) -> None:
+        document = copy.deepcopy(self.sample)
+        document["texture"] = {
+            "lender": "model.obj.4f",
+            "legacy_lender": 79,
+            "uv_scale": [256, 256],
+        }
+        self.assertEqual(self.errors(document), [])
+
+
+class ModelColdReadTests(unittest.TestCase):
+    """The seeded character model cold read (#203, SHP_COLD_READ.md).
+
+    ShpColdReadTests.cpp reads, writes back and encodes the same edits.
+    """
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        if not EXTRACTED_MODELS.is_dir():
+            raise unittest.SkipTest("Extracted Native/data is unavailable")
+        cls.fixture = load(FIXTURES / "models" / "shp-cold-read-edits.json")
+        cls.validator = schema_validator(
+            "shp-model.schema.json", ("actor-animation.schema.json",)
+        )
+
+    def test_the_seed_selects_the_recorded_records(self) -> None:
+        pools = model_cold_read_pools(EXTRACTED_MODELS)
+        sampled = [
+            (family, *record)
+            for family in MODEL_COLD_READ_FAMILIES
+            for record in model_cold_read_sample(family, pools[family])
+        ]
+        recorded = [
+            (each["family"], each["kind"], each["model"], each["record"])
+            for each in self.fixture["records"]
+        ]
+        self.assertEqual(recorded, sampled)
+
+    def test_each_edit_changes_its_record_and_stays_valid(self) -> None:
+        for record in self.fixture["records"]:
+            with self.subTest(record["model"], record=record["record"]):
+                document = load(model_gltf(record["model"]))
+                owner = record["record"]
+                before = copy.deepcopy(at_pointer(document, owner))
+                for edit in record["edits"]:
+                    self.assertTrue(edit["pointer"].startswith(owner))
+                    self.assertEqual(at_pointer(document, edit["pointer"]), edit["from"])
+                    self.assertNotEqual(edit["from"], edit["to"])
+                    set_at_pointer(document, edit["pointer"], edit["to"])
+                self.assertNotEqual(at_pointer(document, owner), before)
+                payload = document["asset"]["extras"]["vs"]
+                errors = self.validator.iter_errors(payload)
+                self.assertEqual([error.message for error in errors], [])
+
+
 if __name__ == "__main__":
     unittest.main()

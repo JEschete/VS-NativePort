@@ -61,8 +61,10 @@ struct ShpLayout {
   bool floor_lit = false;
   std::uint16_t reserved648_bits17 = 0;
   std::uint16_t shadow_radius = 0;
-  std::uint16_t shadow_radius_expand_rate = 0;
-  std::uint16_t shadow_radius_shrink_rate = 0;
+  // The shadow's resting scale along z and x, 8192 for full size
+  // (ModelGeometry.cpp ShadowColumnScale).
+  std::uint16_t shadow_scale_z = 0;
+  std::uint16_t shadow_scale_x = 0;
   std::uint16_t reserved652 = 0;
   std::uint16_t reserved654 = 0;
   std::uint16_t menu_camera_distance = 0;
@@ -71,6 +73,8 @@ struct ShpLayout {
   std::int32_t reserved65c = 0;
   std::int32_t reserved660 = 0;
   // Import provenance only; native bank selection uses sequence_bank_ids.
+  // Index = the battle slot (kShpBattleSlotKeys: the weapon category held)
+  // or the special slot (the action's special number - 1).
   std::array<std::uint32_t, kShpBattleSequenceCount> battle_sequence_lbas{};
   std::array<std::uint16_t, kShpBattleSequenceCount> battle_sequence_sizes{};
   std::array<std::uint32_t, kShpSpecialSequenceCount> special_sequence_lbas{};

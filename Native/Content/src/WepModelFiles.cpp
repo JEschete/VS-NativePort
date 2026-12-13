@@ -124,14 +124,14 @@ Check CheckTextureShape(const NativeImage& image, std::uint8_t palette_words) {
   if (palette_words != kWepSinglePaletteWords &&
       palette_words != kWepDoublePaletteWords) {
     return std::unexpected(std::format(
-        "texture.palette_words is {}; a WEP has {} or {}", palette_words,
+        "texture.palette_row_colors is {}; a WEP has {} or {}", palette_words,
         kWepSinglePaletteWords, kWepDoublePaletteWords));
   }
   if (image.palettes.size() != kWepMaterialCount ||
       image.PaletteEntries() < palette_words) {
     return std::unexpected(std::format(
         "a WEP texture has {} palette rows, one per material, of at least "
-        "texture.palette_words ({}) entries; the image has {} of {}",
+        "texture.palette_row_colors ({}) entries; the image has {} of {}",
         kWepMaterialCount, palette_words, image.palettes.size(),
         image.PaletteEntries()));
   }
@@ -184,7 +184,7 @@ Result<TextureMembers> ReadTextureMembers(const JsonMembers& payload) {
   auto value = payload.Get("texture");
   if (!value) return std::unexpected(value.error());
   const JsonMembers texture(**value, payload.Where("texture"));
-  if (auto only = texture.Only({"image", "palette_words"}); !only) {
+  if (auto only = texture.Only({"image", "palette_row_colors"}); !only) {
     return std::unexpected(only.error());
   }
   auto image = texture.String("image");
@@ -192,7 +192,7 @@ Result<TextureMembers> ReadTextureMembers(const JsonMembers& payload) {
     return std::unexpected(std::format("{} must be the texture's image id",
                                        texture.Where("image")));
   }
-  auto words = texture.Unsigned("palette_words",
+  auto words = texture.Unsigned("palette_row_colors",
                                 std::numeric_limits<std::uint8_t>::max());
   if (!words) return std::unexpected(words.error());
   return TextureMembers{.image = std::move(*image),
@@ -330,7 +330,7 @@ std::expected<WepTexture, std::string> WepTextureOf(
     if (const auto extra = ColorPast(palette, palette_words)) {
       return std::unexpected(std::format(
           "palette row {} entry {} is 0x{:04X}; the WEP keeps the first {} "
-          "entries of each row (texture.palette_words)",
+          "entries of each row (texture.palette_row_colors)",
           row, *extra, palette[*extra], palette_words));
     }
     const auto colors =
@@ -353,7 +353,7 @@ JsonDocument WepModelPayload(const WepModelDocument& document) {
   payload["bones"] = ShpBonesJson(wep);
   payload["bone_rotations"] = RotationsJson(wep);
   payload["texture"] = Json{{"image", document.image_id},
-                            {"palette_words", wep.texture.palette_words}};
+                            {"palette_row_colors", wep.texture.palette_words}};
   return payload;
 }
 

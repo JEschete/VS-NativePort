@@ -1278,6 +1278,9 @@
     <ClCompile Include="src\SfxBankSelectionTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\ShpColdReadTests.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\ShpFileTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
