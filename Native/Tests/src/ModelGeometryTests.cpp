@@ -2041,6 +2041,8 @@ class LiveNativeScrollWorld : public LiveBodyQueueWorld {
  public:
   explicit LiveNativeScrollWorld(
       std::shared_ptr<VS::Content::ShpModelDocument> body = Model()) {
+    // Fresh pages: an earlier test can leave dithering or a draw area set.
+    Render::GamePages() = Render::PageSpace{};
     Render::legacyCurrentOrderingTable = table_.data();
     VS::State::tickSpeed = 2;
     VS::Legacy::ClearOTagR(table_.data(), static_cast<int>(table_.size()));
@@ -2067,6 +2069,7 @@ class LiveNativeScrollWorld : public LiveBodyQueueWorld {
     static_cast<void>(Render::GameFrameTextureCopies().Abandon());
     Render::legacyCurrentOrderingTable = saved_table_;
     VS::State::tickSpeed = saved_speed_;
+    Render::GamePages() = std::move(saved_pages_);
   }
   LiveNativeScrollWorld(const LiveNativeScrollWorld&) = delete;
   LiveNativeScrollWorld& operator=(const LiveNativeScrollWorld&) = delete;
@@ -2092,6 +2095,7 @@ class LiveNativeScrollWorld : public LiveBodyQueueWorld {
   std::array<std::uint32_t, 0x822> table_{};
   void* saved_table_ = Render::legacyCurrentOrderingTable;
   decltype(VS::State::tickSpeed) saved_speed_ = VS::State::tickSpeed;
+  Render::PageSpace saved_pages_ = Render::GamePages();
 };
 }  // namespace
 
