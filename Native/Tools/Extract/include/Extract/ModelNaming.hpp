@@ -52,6 +52,9 @@ inline constexpr std::string_view kSequenceBankIdPrefix = "animation.";
 inline constexpr std::uint32_t kLegacyShpModelVersion = 7;
 inline constexpr std::uint32_t kLegacySeqAnimationVersion = 3;
 inline constexpr std::uint32_t kLegacyWepModelVersion = 3;
+// The seq-gltf version the semantic ids end at, which still numbers gimmick
+// commands; UpgradeGimmickAuthoring names them next.
+inline constexpr std::uint32_t kSemanticSeqAnimationVersion = 4;
 // The wep-gltf version the semantic ids end at; UpgradeModelAuthoring moves
 // its payloads on after them.
 inline constexpr std::uint32_t kNamedWepModelVersion = 4;

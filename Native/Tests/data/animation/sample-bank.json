@@ -1,6 +1,6 @@
 {
   "schema": "vs.actor-animation",
-  "schema_version": 3,
+  "schema_version": 4,
   "source": "OBJ/SAMPLE.SEQ",
   "source_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
   "bones": 2,

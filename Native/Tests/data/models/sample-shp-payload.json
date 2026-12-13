@@ -263,7 +263,7 @@
       "id": "animation.untitled-079.common",
       "animation": {
         "schema": "vs.actor-animation",
-        "schema_version": 3,
+        "schema_version": 4,
         "source": "OBJ/4F_BT1.SEQ",
         "source_sha256": "d0f098c9f4f3c54815ba09bc581fd7e3b38b65f71870e0a81bf2831c03d9222e",
         "bones": 2,

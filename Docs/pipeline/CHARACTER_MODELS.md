@@ -72,8 +72,8 @@ converter `shp-gltf` version 8 (`Extract/ShpModelConversion.hpp`, `Content/ShpMo
   edit (`Extract/ModelAuthoring.hpp`): version 3 polygon entries (`shp-gltf` 3, `wep-gltf` 1, `zud-json` 3) to this
   form; version 4 SHP and `zud-json` bodies to stable bank references derived from `files.tsv` and the layout LBAs;
   motion commands and flags (below); `shp-gltf` 6, `zud-json` 6 and `wep-gltf` 2 payloads to the §6.2.6 form; then
-  `shp-gltf` 7, `seq-gltf` 3 and `wep-gltf` 3 files and references to the semantic ids. Each entry and payload header
-  must read back as the same values.
+  `shp-gltf` 7, `seq-gltf` 3 and `wep-gltf` 3 files and references to the semantic ids; last, gimmick commands (below).
+  Each entry and payload header must read back as the same values.
 - [Ordinary loads](MODEL_GEOMETRY.md#owned-live-actor-geometry) use native bodies, textures and stable bank
   references; menu clones retain their current texture snapshot. Neither path reconstructs SHP/SEQ bytes.
 - `Content::LoadConvertedModel` remains the explicit compatibility file reader. It matches LBA and rounded size,
@@ -94,7 +94,7 @@ Weapons are §6.2.4 and ZUD enemy archetypes §6.2.5.
 #### 6.2.1 Container, schema and optional extension
 
 - **First delivery:** keep the existing `extras.vs` design and define its versioned contract in [actor-animation.schema.json](../../Native/Content/schemas/actor-animation.schema.json). VS.Content and Workshop must agree on IDs, units, track semantics and fixtures; do not build incompatible per-tool interpretations. CI checks the writer fixtures in `Native\Tests\data\animation\` against the schemas (`tools\test\test_content_schemas.py`).
-  - **SEQ banks (#205):** schema `vs.actor-animation` version 3 (`Content/ActorAnimation.hpp`) writes one bank as its source, source hash, bone count and bank.
+  - **SEQ banks (#205):** schema `vs.actor-animation` version 4 (`Content/ActorAnimation.hpp`) writes one bank as its source, source hash, bone count and bank.
     - The bank lists its clips, the animation-to-clip map and the motion pool. Each pool element is a track (an optional initial key and named commands), an event script (one object per event: its frame, its op by name and the op's named fields, §6.2.2) or unread bytes (lowercase hex).
     - Commands are `{"frames":3,"delta_per_frame":{"x":1,"y":null,"z":-2}}`. Each present axis **replaces** its previous per-frame delta; null retains it. The delta is applied for the declared logical animation frames, not added to the previous delta. Clip `flags` is a unique list of `initial_scales` (an own clip initializes bone scales) and `scale_tracks` (advance their commands). Unknown/repeated names and unsupported bits are refused.
     - Clips name pool elements by number, so a track can be lengthened without recomputing offsets.
@@ -105,8 +105,7 @@ Weapons are §6.2.4 and ZUD enemy archetypes §6.2.5.
       scale key (`raw_scale`, `packed_scale`) is 64 for the bone's own size, and a bone's scale multiplies its
       parent's. `move-vertex` events move the SHP vertex in model units.
     - The JSON Schema checks types and ranges. Native validation checks references, clip flags and event lengths (`ValidateSeqBank`); `EncodeSeqBank` is the offline exact-preservation path, not a native authoring prerequisite.
-    - Version 1 wrote each event as `[frame, op, arguments...]`; authoring rewrites such outputs (`shp-gltf` 2, `seq-gltf` 1, `esq-json` 1, `zud-json` 1) in place with named events, keeping other edits (`Extract/AnimationAuthoring.hpp`).
-    - The motion stage upgrades flat commands/numeric flags in actor-animation 2, animation-set 3, SHP 5 and archetype 3. Converter versions are `seq-gltf` 3, `esq-json` 4, `shp-gltf` 6 and `zud-json` 6, before the readable stage. Files replace atomically and each stage publishes the manifest last; retry accepts already upgraded files without rewriting them. Earlier event/header/polygon stages remain explicit intermediate versions. Native readers accept only the current named form ([#607](https://github.com/JEschete/VS-NativePort/issues/607)).
+    - Authoring upgrades older outputs in place, keeping other edits (`Extract/AnimationAuthoring.hpp`): version 1 `[frame, op, arguments...]` events (`shp-gltf` 2, `seq-gltf` 1, `esq-json` 1, `zud-json` 1) to named events; flat commands and numeric flags (actor-animation 2, animation-set 3, SHP 5, archetype 3; `seq-gltf` 3, `esq-json` 4, `shp-gltf` 6, `zud-json` 6); last, numbered gimmick commands (`seq-gltf` 4, `zud-json` 7) to names. Only they wrote the op, so SHP and set versions stay; there a numbered 0–2 is refused with its name. Files replace atomically, each stage publishes the manifest last and retries keep upgraded files. Native readers accept only the current named form ([#607](https://github.com/JEschete/VS-NativePort/issues/607)).
   - **SEQ banks in their models (#205):** each bank is stored once, in `asset.extras.vs.sequences` of the one model that loads it.
     - Ownership comes from what the game reads, not from file names. A model owns the banks its layout block names (`battle_sequence_lbas`/`_sizes` and `special_sequence_lbas`/`_sizes`, LBA and size in bytes, a whole number of 2048-byte sectors). `OBJ\00.SHP` and `OBJ\02.SHP` also own the material and material-model banks that `BATTLE.PRG`'s tables name (`ShpModelConversion.cpp` `BankOwners`).
     - The extractor refuses a bank that no model or two models load, and a layout entry that names no listed SEQ.

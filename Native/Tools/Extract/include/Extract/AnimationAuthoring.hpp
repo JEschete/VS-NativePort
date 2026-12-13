@@ -63,6 +63,12 @@ struct AnimationAuthoringReport {
     Content::JsonDocument& json, const std::string& where);
 [[nodiscard]] std::expected<AnimationAuthoringReport, std::string>
 UpgradeMotionAuthoring(const std::filesystem::path& root);
+// Names the gimmick commands the seq-gltf and zud-json outputs still number
+// ("lift", "drop", "push"; Content/SeqEventForms.hpp), moving those
+// converters and their vs.actor-animation and vs.actor-archetype documents
+// to their current versions. UpgradeModelAuthoring runs it last.
+[[nodiscard]] std::expected<AnimationAuthoringReport, std::string>
+UpgradeGimmickAuthoring(const std::filesystem::path& root);
 
 // Rewrites the animation event scripts of existing character model, animation
 // set and archetype outputs in their named form (Content/SeqEventForms.hpp),

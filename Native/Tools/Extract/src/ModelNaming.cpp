@@ -253,7 +253,7 @@ constexpr std::array kIdUpgrades{
               .to = Content::kShpModelConverterVersion},
     IdUpgrade{.converter = Content::kSeqAnimationConverterName,
               .from = kLegacySeqAnimationVersion,
-              .to = Content::kSeqAnimationConverterVersion},
+              .to = kSemanticSeqAnimationVersion},
     IdUpgrade{.converter = Content::kWepModelConverterName,
               .from = kLegacyWepModelVersion,
               .to = kNamedWepModelVersion},

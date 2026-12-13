@@ -70,7 +70,7 @@ inline constexpr std::string_view kShpModelDirectory = "models/characters";
 inline constexpr std::string_view kShpExtension = ".SHP";
 // Each OBJ\*.SEQ bank's own output, which lists its owner's glTF and buffer.
 inline constexpr std::string_view kSeqAnimationConverterName = "seq-gltf";
-inline constexpr std::uint32_t kSeqAnimationConverterVersion = 4;
+inline constexpr std::uint32_t kSeqAnimationConverterVersion = 5;
 inline constexpr std::string_view kSeqExtension = ".SEQ";
 inline constexpr std::string_view kGltfSuffix = ".gltf";
 inline constexpr std::string_view kGltfBufferSuffix = ".bin";

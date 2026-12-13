@@ -87,7 +87,7 @@ constexpr std::array kReadableConverters{
                 .to = kLegacyShpModelVersion},
     VersionStep{.name = Content::kZudArchetypeConverterName,
                 .from = kByteLayoutShpVersion,
-                .to = Content::kZudArchetypeConverterVersion},
+                .to = kReadableArchetypeVersion},
     VersionStep{.name = Content::kWepModelConverterName,
                 .from = kByteLayoutWepVersion,
                 .to = kLegacyWepModelVersion},
@@ -955,6 +955,10 @@ std::expected<ModelAuthoringReport, std::string> UpgradeModelAuthoring(
                               });
   if (!padded) return std::unexpected(padded.error());
   report.written += *padded;
+  auto gimmicks = UpgradeGimmickAuthoring(root);
+  if (!gimmicks) return std::unexpected(gimmicks.error());
+  report.motion_documents += gimmicks->documents;
+  report.written += gimmicks->written;
   return report;
 }
 

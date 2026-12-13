@@ -34,7 +34,7 @@
 namespace VS::Content {
 
 inline constexpr std::string_view kActorAnimationSchema = "vs.actor-animation";
-inline constexpr std::uint32_t kActorAnimationSchemaVersion = 3;
+inline constexpr std::uint32_t kActorAnimationSchemaVersion = 4;
 
 // One bank and where it came from.
 struct ActorAnimationDocument {

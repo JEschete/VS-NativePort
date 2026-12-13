@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -30,6 +31,11 @@ enum class SeqEventFieldKind : std::uint8_t {
   // A big-endian 16-bit word: its low 9 bits are the "vertex" member (0 to
   // 511) and its top 7 bits the field, a signed delta (-64 to 63).
   kVertexMove,
+  // One byte naming a gimmick command (Field/GimmickPlacement.cpp
+  // ApplyGimmickInteractionCommand): "lift" (0), "drop" (1) or "push" (2).
+  // The game lifts on any other value too; those are written as numbers, 3 to
+  // 255, so they keep their byte.
+  kGimmickCommand,
 };
 
 struct SeqEventField {
@@ -64,6 +70,9 @@ struct SeqEventForm {
     std::string_view name) noexcept;
 // The argument bytes `form`'s fields take.
 [[nodiscard]] std::size_t SeqEventFieldBytes(const SeqEventForm& form) noexcept;
+// The name a kGimmickCommand field writes for `value`, if it has one.
+[[nodiscard]] std::optional<std::string_view> SeqGimmickCommandName(
+    std::uint8_t value) noexcept;
 
 // `event` in its named form.
 [[nodiscard]] JsonDocument SeqEventJson(const SeqEvent& event);

@@ -2,11 +2,13 @@
 #include <cstdint>
 #include <filesystem>
 #include <format>
+#include <iterator>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -20,6 +22,7 @@
 #include "Content/ShpModelFiles.hpp"
 #include "Content/WepModelFiles.hpp"
 #include "Content/ZudFile.hpp"
+#include "Extract/AnimationAuthoring.hpp"
 #include "Extract/ConversionManifestWriter.hpp"
 #include "Extract/ZudConversion.hpp"
 #include "TestSupport/ModelFixtures.hpp"
@@ -223,15 +226,38 @@ TEST_CASE("The actor-archetype reader names the member at fault",
 
 constexpr std::string_view kNumberedFile = "models/zud/Z001U00.json";
 
-// The sample archetype with an author's label, first among its members.
-content::JsonDocument LabelledSample() {
+// `document` with an author's label, first among its members.
+content::JsonDocument LabelledSample(
+    const content::ActorArchetypeDocument& document = SampleDocument()) {
   content::JsonDocument json = content::JsonDocument::object();
   json["display_name"] = "An author's label";
   for (const auto& [key, value] :
-       content::ActorArchetypeJson(SampleDocument()).items()) {
+       content::ActorArchetypeJson(document).items()) {
     json[key] = value;
   }
   return json;
+}
+
+// `json` as the archetype zud-json `version` wrote, recorded as such.
+void WriteArchetypeSample(const fs::path& root,
+                          const content::JsonDocument& json,
+                          std::uint32_t version) {
+  VS::test_support::WriteTestFile(root, kNumberedFile,
+                                  content::FormatJsonText(json) + "\n");
+  content::ConversionManifest manifest;
+  manifest.converters = {
+      {std::string(content::kZudArchetypeConverterName), version}};
+  manifest.outputs = {
+      {.id = "archetype.map.z001u00",
+       .source = "MAP/Z001U00.ZUD",
+       .source_sha256 = std::string(64, 'a'),
+       .converter = std::string(content::kZudArchetypeConverterName),
+       .files = {std::string(kNumberedFile)},
+       .dependencies = {},
+       .unreferenced = false,
+       .note = {},
+       .alias_of = {}}};
+  REQUIRE(VS::Extract::WriteConversionManifest(root, manifest));
 }
 
 // The labelled sample as zud-json 2 wrote it, its header bytes numbered and
@@ -246,22 +272,8 @@ void WriteNumberedSample(const fs::path& root, int sequence) {
                     {"shield", 98},
                     {"shield_material", 4},
                     {"default_material", 2}};
-  VS::test_support::WriteTestFile(root, kNumberedFile,
-                                  content::FormatJsonText(json) + "\n");
-  content::ConversionManifest manifest;
-  manifest.converters = {{std::string(content::kZudArchetypeConverterName),
-                          VS::Extract::kNumberedHeaderArchetypeVersion}};
-  manifest.outputs = {
-      {.id = "archetype.map.z001u00",
-       .source = "MAP/Z001U00.ZUD",
-       .source_sha256 = std::string(64, 'a'),
-       .converter = std::string(content::kZudArchetypeConverterName),
-       .files = {std::string(kNumberedFile)},
-       .dependencies = {},
-       .unreferenced = false,
-       .note = {},
-       .alias_of = {}}};
-  REQUIRE(VS::Extract::WriteConversionManifest(root, manifest));
+  WriteArchetypeSample(root, json,
+                       VS::Extract::kNumberedHeaderArchetypeVersion);
 }
 
 content::JsonDocument ReadNumberedFile(const fs::path& root) {
@@ -310,6 +322,40 @@ TEST_CASE("Authoring leaves an archetype header it cannot name",
   CHECK(ReadNumberedFile(root.Root()) == before);
   CHECK(ZudConverterVersion(root.Root()) ==
         VS::Extract::kNumberedHeaderArchetypeVersion);
+}
+
+TEST_CASE("Authoring names the gimmick commands older archetypes number",
+          "[content-models][zud]") {
+  const VS::test_support::ModelRoot root({});
+  content::ActorArchetypeDocument document = SampleDocument();
+  auto& script = std::get<content::SeqEvents>(
+      std::get<content::SeqFile>(document.battle_animation).bank.motion.at(5));
+  const std::vector<content::SeqEvent> gimmicks{
+      {.frame = 1, .op = 28, .arguments = {1}},
+      {.frame = 2, .op = 28, .arguments = {9}}};
+  script.events.insert(std::next(script.events.begin()), gimmicks.begin(),
+                       gimmicks.end());
+  content::JsonDocument numbered = LabelledSample(document);
+  numbered["schema_version"] = content::kActorArchetypeSchemaVersion - 1;
+  auto& events = numbered["battle_animation"]["bank"]["motion"][5]["events"];
+  events[1]["command"] = 1;
+  WriteArchetypeSample(root.Root(), numbered,
+                       VS::Extract::kReadableArchetypeVersion);
+
+  const auto report = VS::test_support::Required(
+      VS::Extract::UpgradeGimmickAuthoring(root.Root()));
+  CHECK(report.documents == 1);
+  CHECK(report.written == 2);
+  const content::JsonDocument named = ReadNumberedFile(root.Root());
+  CHECK(named == LabelledSample(document));
+  const auto& upgraded = named["battle_animation"]["bank"]["motion"][5];
+  CHECK(upgraded["events"][1]["command"] == "drop");
+  CHECK(upgraded["events"][2]["command"] == 9);
+  CHECK(ZudConverterVersion(root.Root()) ==
+        content::kZudArchetypeConverterVersion);
+  CHECK(VS::test_support::Required(
+            VS::Extract::UpgradeGimmickAuthoring(root.Root()))
+            .written == 0);
 }
 
 TEST_CASE("Extracted ZUD files decode and rebuild their exact bytes",

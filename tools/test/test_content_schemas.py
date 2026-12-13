@@ -100,8 +100,18 @@ class ActorAnimationSchemaTests(SchemaChecks, unittest.TestCase):
         def without_sound(d: dict) -> None:
             d["bank"]["motion"][5]["events"][0].pop("sound")
 
+        def gimmick(command) -> callable:
+            return lambda d: d["bank"]["motion"][5]["events"].__setitem__(
+                0, {"frame": 1, "op": "gimmick-interaction", "command": command}
+            )
+
         return {
-            "a newer version": lambda d: d.update(schema_version=4),
+            "a newer version": lambda d: d.update(
+                schema_version=d["schema_version"] + 1
+            ),
+            "the version with numbered gimmick commands": lambda d: d.update(
+                schema_version=3
+            ),
             "too many bones": lambda d: d.update(bones=42),
             "an uppercase hash": lambda d: d.update(
                 source_sha256=d["source_sha256"].upper()
@@ -130,6 +140,9 @@ class ActorAnimationSchemaTests(SchemaChecks, unittest.TestCase):
                 2, op="move-vertex-y", vertex=1, delta=64
             ),
             "an argument byte past 255": event(1, bytes=[256]),
+            "a named gimmick command as its number": gimmick(2),
+            "an unknown gimmick command": gimmick("carry"),
+            "a gimmick command past a byte": gimmick(256),
             "uppercase unread bytes": lambda d: d["bank"]["motion"][8].update(
                 unread="ABCD"
             ),
@@ -153,6 +166,10 @@ class ActorAnimationSchemaTests(SchemaChecks, unittest.TestCase):
             {"frame": 9, "op": "shadow-radius", "expand_rate": 4660, "shrink_rate": 43981, "frames": 7},
             {"frame": 2, "op": "play-sound-pair", "bytes": []},
             {"frame": 2, "op": "initialize-pose", "bytes": [7]},
+            {"frame": 3, "op": "gimmick-interaction", "command": "lift"},
+            {"frame": 3, "op": "gimmick-interaction", "command": "drop"},
+            {"frame": 3, "op": "gimmick-interaction", "command": "push"},
+            {"frame": 3, "op": "gimmick-interaction", "command": 7},
             {"frame": 4, "op": 3},
             {"frame": 4, "op": 200, "bytes": [6]},
             {"frame": 5, "op": "end"},
@@ -167,7 +184,12 @@ class ActorAnimationSchemaTests(SchemaChecks, unittest.TestCase):
             encoding="utf-8"
         )
         table = source[source.index("kForms{") : source.index("kNoForm =")]
-        kinds = {"Byte": "byte", "SignedByte": "int8", "Word": "halfword"}
+        kinds = {
+            "Byte": "byte",
+            "SignedByte": "int8",
+            "Word": "halfword",
+            "GimmickCommand": "gimmickCommand",
+        }
         native = {}
         for _kind, op, name, arguments in re.findall(
             r'(Form|Skipped)\((\d+),\s*"([^"]+)"((?:,\s*\w+\("[^"]+"\))*)\)', table
@@ -328,7 +350,12 @@ class ActorArchetypeSchemaTests(SchemaChecks, unittest.TestCase):
 
     def edits(self) -> dict:
         return {
-            "a newer version": lambda d: d.update(schema_version=5),
+            "a newer version": lambda d: d.update(
+                schema_version=d["schema_version"] + 1
+            ),
+            "the version with numbered gimmick commands": lambda d: d.update(
+                schema_version=4
+            ),
             "an uppercase hash": lambda d: d.update(
                 source_sha256=d["source_sha256"].upper()
             ),

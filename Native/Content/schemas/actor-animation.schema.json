@@ -8,7 +8,7 @@
   "required": ["schema", "schema_version", "source", "source_sha256", "bones", "bank"],
   "properties": {
     "schema": { "const": "vs.actor-animation" },
-    "schema_version": { "const": 3 },
+    "schema_version": { "const": 4 },
     "source": {
       "type": "string",
       "description": "The disc file the bank came from, e.g. OBJ/6F_BT2.SEQ."
@@ -203,6 +203,12 @@
       "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/int16" }]
     },
     "int8": { "type": "integer", "minimum": -128, "maximum": 127 },
+    "gimmickCommand": {
+      "oneOf": [
+        { "enum": ["lift", "drop", "push"] },
+        { "type": "integer", "minimum": 3, "maximum": 255 }
+      ]
+    },
     "vertex": {
       "type": "integer",
       "minimum": 0,
@@ -341,7 +347,7 @@
           "if": { "properties": { "op": { "enum": ["gimmick-interaction"] } } },
           "then": {
             "properties": {
-              "command": { "$ref": "#/$defs/byte", "description": "The gimmick command: 2 pushes the gimmick, 1 drops the carried one, and any other value picks it up (Field/GimmickPlacement.cpp ApplyGimmickInteractionCommand). Authored as its number until #205 names it." }
+              "command": { "$ref": "#/$defs/gimmickCommand", "description": "The gimmick command (Field/GimmickPlacement.cpp ApplyGimmickInteractionCommand): \"push\" pushes the gimmick ahead, \"drop\" sets down the carried one and \"lift\" picks it up. The game lifts on every other value too; those are written as their numbers, 3-255." }
             },
             "if": { "required": ["bytes"] },
             "then": { "maxProperties": 3 },

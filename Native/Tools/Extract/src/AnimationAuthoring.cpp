@@ -100,6 +100,23 @@ constexpr std::array kMotionSchemas{
                 Content::kActorArchetypeSchemaVersion},
 };
 
+// The versions that wrote gimmick commands as numbers, which the current ones
+// name (Content/SeqEventForms.hpp kGimmickCommand). Only the bank and
+// archetype converters write the op.
+constexpr std::array kGimmickConverters{
+    VersionStep{Content::kSeqAnimationConverterName,
+                kSemanticSeqAnimationVersion,
+                Content::kSeqAnimationConverterVersion},
+    VersionStep{Content::kZudArchetypeConverterName, kReadableArchetypeVersion,
+                Content::kZudArchetypeConverterVersion},
+};
+constexpr std::array kGimmickSchemas{
+    VersionStep{Content::kActorAnimationSchema, kNamedEventsVersion,
+                Content::kActorAnimationSchemaVersion},
+    VersionStep{Content::kActorArchetypeSchema, kNamedHeaderArchetypeVersion,
+                Content::kActorArchetypeSchemaVersion},
+};
+
 constexpr std::int64_t kByteMax = std::numeric_limits<std::uint8_t>::max();
 constexpr std::int64_t kWordMax = std::numeric_limits<std::uint16_t>::max();
 // A legacy event is its frame and op, then its arguments.
@@ -365,6 +382,32 @@ Result<void> NameCommands(Json& commands, const std::string& where) {
   return {};
 }
 
+// Names the gimmick commands the versions before
+// Content::kActorAnimationSchemaVersion wrote as numbers; a command with no
+// name keeps its number (Content/SeqEventForms.hpp kGimmickCommand).
+void NameGimmickCommands(Json& events) {
+  if (!events.is_array()) return;
+  for (auto& event : events) {
+    const auto op = event.is_object() ? event.find("op") : event.end();
+    if (op == event.end() || !op->is_string()) continue;
+    const auto* form =
+        Content::FindSeqEventForm(op->get_ref<const std::string&>());
+    if (form == nullptr || form->skipped) continue;
+    for (const Content::SeqEventField& field : form->Fields()) {
+      if (field.kind != Content::SeqEventFieldKind::kGimmickCommand) continue;
+      const auto value = event.find(std::string(field.name));
+      if (value == event.end()) continue;
+      const std::optional<std::int64_t> number =
+          Content::JsonWholeNumber(*value);
+      if (!number || *number < 0 || *number > kByteMax) continue;
+      if (const auto name = Content::SeqGimmickCommandName(
+              static_cast<std::uint8_t>(*number))) {
+        *value = std::string(*name);
+      }
+    }
+  }
+}
+
 Result<void> NameBankFields(Json& bank, const std::string& where) {
   if (!bank.is_object() || !bank.contains("clips") ||
       !bank.contains("motion") || !bank["clips"].is_array() ||
@@ -388,7 +431,11 @@ Result<void> NameBankFields(Json& bank, const std::string& where) {
   }
   for (std::size_t index = 0; index < bank["motion"].size(); ++index) {
     auto& element = bank["motion"][index];
-    if (!element.is_object() || !element.contains("commands")) continue;
+    if (!element.is_object()) continue;
+    if (const auto events = element.find("events"); events != element.end()) {
+      NameGimmickCommands(*events);
+    }
+    if (!element.contains("commands")) continue;
     auto named =
         NameCommands(element["commands"],
                      std::format("{}.motion[{}].commands", where, index));
@@ -435,12 +482,13 @@ Result<void> ValidateMotionDocument(const Json& node,
   return {};
 }
 
-Result<MotionForm> MotionDocumentVersion(Json& node, const std::string& where,
+Result<MotionForm> MotionDocumentVersion(Json& node,
+                                         std::span<const VersionStep> schemas,
+                                         const std::string& where,
                                          std::size_t& documents) {
   const auto schema = node.find("schema");
   if (schema == node.end() || !schema->is_string()) return MotionForm::kOther;
-  const auto* step =
-      FindStep(kMotionSchemas, schema->get_ref<const std::string&>());
+  const auto* step = FindStep(schemas, schema->get_ref<const std::string&>());
   if (step == nullptr) return MotionForm::kOther;
   const auto version = node.find("schema_version");
   const auto number =
@@ -450,7 +498,9 @@ Result<MotionForm> MotionDocumentVersion(Json& node, const std::string& where,
                              *number <= Content::kAnimationSetSchemaVersion)) {
     return MotionForm::kNamed;
   }
-  if (number == step->from) {
+  // Naming is idempotent, so a version between the steps names what it still
+  // numbers.
+  if (number && *number >= step->from && *number < step->to) {
     *version = step->to;
     ++documents;
     return MotionForm::kLegacy;
@@ -458,16 +508,17 @@ Result<MotionForm> MotionDocumentVersion(Json& node, const std::string& where,
   if (number && *number > 0 && *number < step->from) {
     return MotionForm::kOther;
   }
-  return std::unexpected(
-      std::format("{}.schema_version must be {} or {} for motion authoring",
-                  where, step->from, step->to));
+  return std::unexpected(std::format(
+      "{}.schema_version must be from {} to {} for motion authoring", where,
+      step->from, step->to));
 }
 
-Result<void> WalkMotion(Json& node, MotionForm form, const std::string& where,
-                        std::size_t& documents) {
+Result<void> WalkMotion(Json& node, MotionForm form,
+                        std::span<const VersionStep> schemas,
+                        const std::string& where, std::size_t& documents) {
   if (node.is_array()) {
     for (std::size_t index = 0; index < node.size(); ++index) {
-      auto walked = WalkMotion(node[index], form,
+      auto walked = WalkMotion(node[index], form, schemas,
                                std::format("{}[{}]", where, index), documents);
       if (!walked) return walked;
     }
@@ -475,7 +526,7 @@ Result<void> WalkMotion(Json& node, MotionForm form, const std::string& where,
   }
   if (!node.is_object()) return {};
   if (node.contains("schema")) {
-    auto document = MotionDocumentVersion(node, where, documents);
+    auto document = MotionDocumentVersion(node, schemas, where, documents);
     if (!document) return std::unexpected(document.error());
     form = *document;
   }
@@ -492,13 +543,41 @@ Result<void> WalkMotion(Json& node, MotionForm form, const std::string& where,
       if (!parsed) return std::unexpected(parsed.error());
       continue;
     }
-    auto walked = WalkMotion(*member, form, at, documents);
+    auto walked = WalkMotion(*member, form, schemas, at, documents);
     if (!walked) return walked;
   }
   if (node.contains("schema") && form != MotionForm::kOther) {
     return ValidateMotionDocument(node, where);
   }
   return {};
+}
+
+// Moves every document of `schemas` under `json` to its step's `to` version,
+// naming what its banks still number; the documents moved.
+Result<std::size_t> UpgradeMotionDocuments(Json& json,
+                                           std::span<const VersionStep> schemas,
+                                           const std::string& where) {
+  std::size_t documents = 0;
+  auto walked = WalkMotion(json, MotionForm::kOther, schemas, where, documents);
+  if (!walked) return std::unexpected(walked.error());
+  return documents;
+}
+
+std::expected<AnimationAuthoringReport, std::string> UpgradeMotionOutputs(
+    const fs::path& root, std::span<const VersionStep> converters,
+    std::span<const VersionStep> schemas) {
+  AnimationAuthoringReport report;
+  auto written = UpgradeConverterOutputs(
+      root, converters, IsJsonFile,
+      [&](const std::string& file, Json& json) -> Result<bool> {
+        auto changed = UpgradeMotionDocuments(json, schemas, file);
+        if (!changed) return std::unexpected(changed.error());
+        report.documents += *changed;
+        return *changed != 0;
+      });
+  if (!written) return std::unexpected(written.error());
+  report.written = *written;
+  return report;
 }
 
 Result<Content::AnimationSetTextureBinding> ImportedTextureBinding(
@@ -744,26 +823,17 @@ std::expected<AnimationAuthoringReport, std::string> UpgradeAnimationAuthoring(
 
 std::expected<std::size_t, std::string> UpgradeMotionDocument(
     Json& json, const std::string& where) {
-  std::size_t documents = 0;
-  auto walked = WalkMotion(json, MotionForm::kOther, where, documents);
-  if (!walked) return std::unexpected(walked.error());
-  return documents;
+  return UpgradeMotionDocuments(json, kMotionSchemas, where);
 }
 
 std::expected<AnimationAuthoringReport, std::string> UpgradeMotionAuthoring(
     const fs::path& root) {
-  AnimationAuthoringReport report;
-  auto written = UpgradeConverterOutputs(
-      root, kMotionConverters, IsJsonFile,
-      [&](const std::string& file, Json& json) -> Result<bool> {
-        auto changed = UpgradeMotionDocument(json, file);
-        if (!changed) return std::unexpected(changed.error());
-        report.documents += *changed;
-        return *changed != 0;
-      });
-  if (!written) return std::unexpected(written.error());
-  report.written = *written;
-  return report;
+  return UpgradeMotionOutputs(root, kMotionConverters, kMotionSchemas);
+}
+
+std::expected<AnimationAuthoringReport, std::string> UpgradeGimmickAuthoring(
+    const fs::path& root) {
+  return UpgradeMotionOutputs(root, kGimmickConverters, kGimmickSchemas);
 }
 
 }  // namespace VS::Extract

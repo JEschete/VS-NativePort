@@ -24,14 +24,12 @@ unmerged heads under `refs/archive/worktrees/20261211/`.
 
 ## Next step
 
-Finish the open acceptance boxes of #203 (native content past the original
-limits, malformed and lifecycle tests, glTF validator, Blender and viewer
-evidence, D26 readability and cold reads, matched-state comparisons, lighting
-trace, inspection PNGs), close it, then #204, #205, #207 and #200 in that
-order (the [#217](https://github.com/JEschete/VS-NativePort/issues/217) table).
-#205's enums box needs a versioned authoring migration that names the
-`gimmick-interaction` command (2 push, 1 drop, else pick up); the finding is on
-#205.
+#203 and #204 are closed. Finish the open acceptance boxes of #205 (exact-tick
+timing and combat trigger traces, cold reads, inspection exports), close it,
+then #207 and #200 in that order (the
+[#217](https://github.com/JEschete/VS-NativePort/issues/217) table). The
+`gimmick-interaction` command is named (`lift`, `drop`, `push`); its migration
+evidence is on #205.
 
 ## Open limits
 

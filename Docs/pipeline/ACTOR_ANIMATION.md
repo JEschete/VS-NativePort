@@ -42,7 +42,7 @@ Resolve colors from the verified character palette binding; never guess a palett
 | `previous-animation` (23), `next-animation` (24) | — | Plays the animation before or after the current one and reloads. |
 | `weapon-pose-on` (25), `weapon-pose-off` (64) | — | Sets or clears the actor's action lock. |
 | `show-weapons` (26), `hide-weapons` (27) | `frames` | Scales the attached weapons in or out over the frames. |
-| `gimmick-interaction` (28), `palette-fade` (29) | `command`, — | Applies a gimmick command (2: push, 1: drop, else: pick up); starts the palette fade. |
+| `gimmick-interaction` (28), `palette-fade` (29) | `command`, — | Applies a gimmick command: `lift` (0), `drop` (1) or `push` (2); starts the palette fade. Numbers 3–255 also lift and stay numbers, so their bytes survive; 0–2 must be written as their names. |
 | `cell-sheet-0` (30), `cell-sheet-1` (31) | `overlay` (1-based), `source_x`, `source_y` (texels), `columns` | Sets texture cell sheet 0 or 1: the overlay its cells cover, the first cell and the cells per row. |
 | `play-timeline-1` (32), `stop-timeline-1` (33), `play-timeline-0` (34), `stop-timeline-0` (35) | — | Plays or stops a texture animation timeline. |
 | `texture-overlay` (44) | `overlay` (0–7), `source_x`, `source_y` (texels) | Copies the cell at the source texels of the effect texture region over the overlay. |

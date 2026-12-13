@@ -7,6 +7,7 @@
 #include <fstream>
 #include <functional>
 #include <initializer_list>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <optional>
@@ -681,7 +682,7 @@ TEST_CASE("The actor-animation reader names the member at fault",
     std::string_view error;
   };
   const std::vector<Edit> edits{
-      {"/schema_version", 4, "s is vs.actor-animation version 4; this build"},
+      {"/schema_version", 5, "s is vs.actor-animation version 5; this build"},
       {"/source_sha256", "ABC", "s.source_sha256 must be a lowercase SHA-256"},
       {"/bones", 42, "s.bones must be a whole number from 1 to 41"},
       {"/bank/map/1", 255,
@@ -743,6 +744,21 @@ TEST_CASE("The actor-animation reader names the member at fault",
       {"/bank/motion/5/events/1/bytes/0", 256,
        "s.bank.motion[5].events[1].bytes[0] must be a whole number from 0 to "
        "255"},
+      {"/bank/motion/5/events/0",
+       JsonDocument::parse(
+           R"({"frame": 1, "op": "gimmick-interaction", "command": 0})"),
+       "s.bank.motion[5].events[0].command must be written as its name, "
+       "'lift'"},
+      {"/bank/motion/5/events/0",
+       JsonDocument::parse(
+           R"({"frame": 1, "op": "gimmick-interaction", "command": "carry"})"),
+       "s.bank.motion[5].events[0].command names no gimmick command: "
+       "'carry'"},
+      {"/bank/motion/5/events/0",
+       JsonDocument::parse(
+           R"({"frame": 1, "op": "gimmick-interaction", "command": 256})"),
+       "s.bank.motion[5].events[0].command must be 'lift', 'drop', 'push' or "
+       "a whole number from 3 to 255"},
       {"/bank/motion/8/unread", "ABCD",
        "s.bank.motion[8].unread must be bytes in lowercase hexadecimal"},
       {"/bank/motion/8/unread", "abc",
@@ -780,6 +796,16 @@ TEST_CASE("Animation events name their ops and the game's operand fields",
       {{.frame = 9, .op = 53, .arguments = {0x12, 0x34, 0xAB, 0xCD, 7}},
        R"({"frame": 9, "op": "shadow-radius", "expand_rate": 4660,
            "shrink_rate": 43981, "frames": 7})"},
+      // A gimmick command is named; the other values the game lifts on keep
+      // their number.
+      {{.frame = 6, .op = 28, .arguments = {0}},
+       R"({"frame": 6, "op": "gimmick-interaction", "command": "lift"})"},
+      {{.frame = 6, .op = 28, .arguments = {1}},
+       R"({"frame": 6, "op": "gimmick-interaction", "command": "drop"})"},
+      {{.frame = 6, .op = 28, .arguments = {2}},
+       R"({"frame": 6, "op": "gimmick-interaction", "command": "push"})"},
+      {{.frame = 6, .op = 28, .arguments = {7}},
+       R"({"frame": 6, "op": "gimmick-interaction", "command": 7})"},
       // Arguments that do not fit the fields, and skipped ones, are bytes.
       {{.frame = 2, .op = 4, .arguments = {}},
        R"({"frame": 2, "op": "play-sound-pair", "bytes": []})"},
@@ -1038,6 +1064,49 @@ TEST_CASE(
   // Model ids name the banks in model authoring, after this step.
   CHECK(RecordedSeqVersion(root.Root()) ==
         VS::Extract::kLegacySeqAnimationVersion);
+}
+
+// The sample with gimmick events that lift, push and lift by a number no name
+// covers.
+content::ActorAnimationDocument GimmickSampleDocument() {
+  content::ActorAnimationDocument document = SampleDocument();
+  auto& script = std::get<content::SeqEvents>(document.file.bank.motion.at(5));
+  const std::vector<content::SeqEvent> gimmicks{
+      {.frame = 1, .op = 28, .arguments = {0}},
+      {.frame = 2, .op = 28, .arguments = {2}},
+      {.frame = 3, .op = 28, .arguments = {7}}};
+  script.events.insert(std::next(script.events.begin()), gimmicks.begin(),
+                       gimmicks.end());
+  return document;
+}
+
+TEST_CASE("Authoring names the gimmick commands older banks number",
+          "[content-models][seq][motion-authoring]") {
+  const VS::test_support::ModelRoot root({});
+  const content::ActorAnimationDocument document = GimmickSampleDocument();
+  content::JsonDocument numbered = content::ActorAnimationJson(document);
+  numbered["schema_version"] = content::kActorAnimationSchemaVersion - 1;
+  auto& events = numbered["bank"]["motion"][5]["events"];
+  events[1]["command"] = 0;
+  events[2]["command"] = 2;
+  WriteAnimationSample(root.Root(), numbered,
+                       VS::Extract::kSemanticSeqAnimationVersion);
+
+  const auto report = VS::test_support::Required(
+      VS::Extract::UpgradeGimmickAuthoring(root.Root()));
+  CHECK(report.documents == 1);
+  CHECK(report.written == 2);
+  // The current form writes lift, push and 7.
+  content::JsonDocument expected = content::ActorAnimationJson(document);
+  expected["display_name"] = "An author's label";
+  CHECK(VS::test_support::Required(content::ParseJsonText(
+            ReadModel(root.Root() / kLegacySampleFile), kLegacySampleFile)) ==
+        expected);
+  CHECK(RecordedSeqVersion(root.Root()) ==
+        content::kSeqAnimationConverterVersion);
+  CHECK(VS::test_support::Required(
+            VS::Extract::UpgradeGimmickAuthoring(root.Root()))
+            .written == 0);
 }
 
 void CountRef(const content::SeqRef& ref, Tallies& tallies) {

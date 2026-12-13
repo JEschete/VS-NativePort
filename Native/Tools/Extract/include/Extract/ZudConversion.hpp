@@ -74,6 +74,9 @@ inline constexpr std::uint32_t kNumberedHeaderArchetypeVersion = 2;
 // UpgradeModelAuthoring names those next. The archetype schema stays at its
 // named header version.
 inline constexpr std::uint32_t kNamedHeaderArchetypeVersion = 3;
+// The zud-json converter version that wrote the readable body layout but
+// still numbered gimmick commands; UpgradeGimmickAuthoring names them next.
+inline constexpr std::uint32_t kReadableArchetypeVersion = 7;
 
 struct ArchetypeAuthoringReport {
   std::size_t headers = 0;  // headers rewritten in their named form

@@ -50,6 +50,17 @@ constexpr SeqEventField Word(std::string_view name) {
 constexpr SeqEventField VertexMove(std::string_view name) {
   return {.name = name, .kind = SeqEventFieldKind::kVertexMove};
 }
+constexpr SeqEventField GimmickCommand(std::string_view name) {
+  return {.name = name, .kind = SeqEventFieldKind::kGimmickCommand};
+}
+
+// Indexed by value: Field/GimmickPlacement.cpp ApplyGimmickInteractionCommand
+// pushes on 2, drops on 1 and lifts on any other value.
+constexpr std::array<std::string_view, 3> kGimmickCommands{
+    "lift",
+    "drop",
+    "push",
+};
 
 template <typename... Fields>
 constexpr SeqEventForm Form(std::uint8_t op, std::string_view name,
@@ -94,7 +105,7 @@ constexpr std::array kForms{
     Form(25, "weapon-pose-on"),
     Form(26, "show-weapons", Byte("frames")),
     Form(27, "hide-weapons", Byte("frames")),
-    Form(28, "gimmick-interaction", Byte("command")),
+    Form(28, "gimmick-interaction", GimmickCommand("command")),
     Form(29, "palette-fade"),
     Form(30, "cell-sheet-0", Byte("overlay"), Byte("source_x"),
          Byte("source_y"), Byte("columns")),
@@ -159,6 +170,7 @@ constexpr std::size_t KindBytes(SeqEventFieldKind kind) {
   switch (kind) {
     case SeqEventFieldKind::kByte:
     case SeqEventFieldKind::kSignedByte:
+    case SeqEventFieldKind::kGimmickCommand:
       return 1;
     case SeqEventFieldKind::kWord:
     case SeqEventFieldKind::kVertexMove:
@@ -198,6 +210,15 @@ void WriteFields(Json& json, const SeqEventForm& form,
         json[name] = static_cast<std::int16_t>(word) >> kVertexIndexBits;
         break;
       }
+      case SeqEventFieldKind::kGimmickCommand: {
+        const std::uint8_t value = arguments.at(at);
+        if (const auto command = SeqGimmickCommandName(value)) {
+          json[name] = std::string(*command);
+        } else {
+          json[name] = value;
+        }
+        break;
+      }
     }
     at += KindBytes(field.kind);
   }
@@ -213,9 +234,46 @@ Result<std::int64_t> NumberIn(const Json& value, std::int64_t min,
   return *number;
 }
 
+Result<std::uint8_t> GimmickCommandOf(const JsonMembers& members,
+                                      std::string_view name) {
+  auto value = members.Get(name);
+  if (!value) return std::unexpected(value.error());
+  const std::string where = members.Where(name);
+  if ((*value)->is_string()) {
+    const auto& text = (*value)->get_ref<const std::string&>();
+    const auto found = std::ranges::find(kGimmickCommands, text);
+    if (found == kGimmickCommands.end()) {
+      return std::unexpected(std::format(
+          "{} names no gimmick command: '{}'; it is 'lift', 'drop' or 'push'",
+          where, text));
+    }
+    return static_cast<std::uint8_t>(found - kGimmickCommands.begin());
+  }
+  constexpr auto kFirstUnnamed =
+      static_cast<std::int64_t>(kGimmickCommands.size());
+  const std::optional<std::int64_t> number = JsonWholeNumber(**value);
+  if (number && *number >= 0 && *number < kFirstUnnamed) {
+    return std::unexpected(
+        std::format("{} must be written as its name, '{}'", where,
+                    kGimmickCommands.at(static_cast<std::size_t>(*number))));
+  }
+  if (!number || *number < kFirstUnnamed || *number > kByteMax) {
+    return std::unexpected(std::format(
+        "{} must be 'lift', 'drop', 'push' or a whole number from {} to {}",
+        where, kFirstUnnamed, kByteMax));
+  }
+  return static_cast<std::uint8_t>(*number);
+}
+
 Result<void> ReadField(const JsonMembers& members, const SeqEventField& field,
                        std::vector<std::uint8_t>& arguments) {
   switch (field.kind) {
+    case SeqEventFieldKind::kGimmickCommand: {
+      auto value = GimmickCommandOf(members, field.name);
+      if (!value) return std::unexpected(value.error());
+      arguments.push_back(*value);
+      return {};
+    }
     case SeqEventFieldKind::kByte: {
       auto value = members.Integer(field.name, 0, kByteMax);
       if (!value) return std::unexpected(value.error());
@@ -316,6 +374,12 @@ std::size_t SeqEventFieldBytes(const SeqEventForm& form) noexcept {
     bytes += KindBytes(field.kind);
   }
   return bytes;
+}
+
+std::optional<std::string_view> SeqGimmickCommandName(
+    std::uint8_t value) noexcept {
+  if (value >= kGimmickCommands.size()) return std::nullopt;
+  return kGimmickCommands.at(value);
 }
 
 Json SeqEventJson(const SeqEvent& event) {

@@ -31,7 +31,7 @@ struct ModelAuthoringReport {
   std::size_t models = 0;    // model payloads moved to the current version
   std::size_t polygons = 0;  // polygon entries rewritten in their named form
   std::size_t written = 0;   // files written, with the manifest
-  std::size_t motion_documents = 0;  // final named-motion schema transitions
+  std::size_t motion_documents = 0;  // named-motion and gimmick transitions
   std::size_t readable = 0;  // payloads moved to the readable layout and bones
   std::size_t named = 0;     // models and banks given their semantic ids
 };
@@ -53,8 +53,9 @@ ReadUpgradingModelHeader(const Content::JsonDocument& payload,
 // payload is already current is left as it is, so an interrupted run
 // resumes. A material whose name is not the numbered flags_<hex> form keeps
 // it. Then the models and banks take their semantic ids (UpgradeModelIds);
-// last, each weapon rotation's pad halfword moves under "unread"
-// (Content::WepBoneRotationsJson).
+// next, each weapon rotation's pad halfword moves under "unread"
+// (Content::WepBoneRotationsJson); last, the banks and archetypes name their
+// gimmick commands (UpgradeGimmickAuthoring).
 [[nodiscard]] std::expected<ModelAuthoringReport, std::string>
 UpgradeModelAuthoring(const std::filesystem::path& root);
 

@@ -1,6 +1,6 @@
 {
   "schema": "vs.actor-archetype",
-  "schema_version": 4,
+  "schema_version": 5,
   "source": "MAP/Z001U00.ZUD",
   "source_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
   "header": {
