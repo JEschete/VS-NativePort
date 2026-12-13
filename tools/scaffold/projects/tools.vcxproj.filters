@@ -880,6 +880,9 @@
     <Filter Include="tools\test">
       <UniqueIdentifier>{CFC2A27F-C605-5647-897F-AF632ED41495}</UniqueIdentifier>
     </Filter>
+    <Filter Include="tools\test\gltf_preview">
+      <UniqueIdentifier>{F33A10A4-A5C7-5485-8898-30D650B2DD12}</UniqueIdentifier>
+    </Filter>
     <Filter Include="tools\test\scenarios">
       <UniqueIdentifier>{106DAA84-C6C8-5C1D-8AD2-D45E806B7913}</UniqueIdentifier>
     </Filter>
@@ -4541,6 +4544,18 @@
     </None>
     <None Include="..\..\test\duckstation_setup.ps1">
       <Filter>tools\test</Filter>
+    </None>
+    <None Include="..\..\test\gltf_preview\blender_preview.py">
+      <Filter>tools\test\gltf_preview</Filter>
+    </None>
+    <None Include="..\..\test\gltf_preview\three_models.mjs">
+      <Filter>tools\test\gltf_preview</Filter>
+    </None>
+    <None Include="..\..\test\gltf_preview\three_preview.mjs">
+      <Filter>tools\test\gltf_preview</Filter>
+    </None>
+    <None Include="..\..\test\gltf_preview\validate_models.cjs">
+      <Filter>tools\test\gltf_preview</Filter>
     </None>
     <None Include="..\..\test\regression.py">
       <Filter>tools\test</Filter>

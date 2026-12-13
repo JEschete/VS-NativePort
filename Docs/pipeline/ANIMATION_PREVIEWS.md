@@ -62,6 +62,9 @@ build\Release\VS.CombatLab.exe --scripted --check-animation-preview edited.glb -
   model before export, to produce an altered file.
 - `three_preview.mjs` (Node, three.js and playwright-core, installed Edge): loads the preview with `GLTFLoader` in
   headless Edge, compares every joint's world matrix at every frame with the sidecar, and renders a screenshot.
+- `validate_models.cjs` (Node, gltf-validator) validates every converted model `.gltf` under a folder, and
+  `three_models.mjs` (as `three_preview.mjs`) loads each one with `GLTFLoader`, checks that its meshes are skinned,
+  its textures load and its skeleton has the payload's bone count, and renders it. Both fail on any problem.
 
 Blender keeps the scene marker but drops animation `extras`. Its re-exports of model 83's previews pass the native
 check, and an altered marker fails it. Both previews pass the Khronos glTF validator with no errors, warnings,

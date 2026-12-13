@@ -1239,6 +1239,10 @@
     <None Include="..\..\test\decode_pages.ps1" />
     <None Include="..\..\test\duckstation_capture.ps1" />
     <None Include="..\..\test\duckstation_setup.ps1" />
+    <None Include="..\..\test\gltf_preview\blender_preview.py" />
+    <None Include="..\..\test\gltf_preview\three_models.mjs" />
+    <None Include="..\..\test\gltf_preview\three_preview.mjs" />
+    <None Include="..\..\test\gltf_preview\validate_models.cjs" />
     <None Include="..\..\test\regression.py" />
     <None Include="..\..\test\regression_baseline.json" />
     <None Include="..\..\test\run_native.ps1" />
