@@ -98,7 +98,7 @@ constexpr std::array kMotionSchemas{
                 kNamedMotionSetVersion},
     VersionStep{Content::kShpModelSchema, 5, kByteLayoutShpVersion},
     VersionStep{Content::kActorArchetypeSchema, kNamedHeaderArchetypeVersion,
-                Content::kActorArchetypeSchemaVersion},
+                kItemNumberArchetypeSchemaVersion},
 };
 
 // The versions that wrote gimmick commands as numbers, which the current ones
@@ -109,13 +109,13 @@ constexpr std::array kGimmickConverters{
                 kSemanticSeqAnimationVersion,
                 Content::kSeqAnimationConverterVersion},
     VersionStep{Content::kZudArchetypeConverterName, kReadableArchetypeVersion,
-                Content::kZudArchetypeConverterVersion},
+                kItemNumberArchetypeVersion},
 };
 constexpr std::array kGimmickSchemas{
     VersionStep{Content::kActorAnimationSchema, kNamedEventsVersion,
                 Content::kActorAnimationSchemaVersion},
     VersionStep{Content::kActorArchetypeSchema, kNamedHeaderArchetypeVersion,
-                Content::kActorArchetypeSchemaVersion},
+                kItemNumberArchetypeSchemaVersion},
 };
 
 constexpr std::int64_t kByteMax = std::numeric_limits<std::uint8_t>::max();
@@ -465,7 +465,13 @@ Result<void> ValidateMotionDocument(const Json& node,
     auto read = Content::AnimationSetUpgradeSourceOf(*form, where);
     if (!read) return std::unexpected(read.error());
   } else if (schema == Content::kActorArchetypeSchema) {
-    auto read = Content::ActorArchetypeOf(node, where);
+    if (Content::JsonWholeNumber(node.at("schema_version")) ==
+        std::int64_t{Content::kActorArchetypeSchemaVersion}) {
+      auto read = Content::ActorArchetypeOf(node, where);
+      if (!read) return std::unexpected(read.error());
+      return {};
+    }
+    auto read = ItemNumberArchetypeOf(node, where);
     if (!read) return std::unexpected(read.error());
   } else if (schema == Content::kShpModelSchema) {
     const Content::JsonMembers members(node, where);

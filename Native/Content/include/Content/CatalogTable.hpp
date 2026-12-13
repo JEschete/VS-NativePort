@@ -174,6 +174,10 @@ ResolveTableInheritance(const TableSpec& spec, std::span<const TableRow> rows);
 
 [[nodiscard]] std::string FormatFlags(std::span<const EnumValue> domain,
                                       std::uint32_t flags);
+// The bits `text` names as FormatFlags writes them: "none", or '|'-joined
+// names; refuses an unknown or repeated name and an empty member.
+[[nodiscard]] std::expected<std::uint32_t, std::string> ParseFlags(
+    std::span<const EnumValue> domain, std::string_view text);
 
 struct NormalizedTable {
   std::string text;

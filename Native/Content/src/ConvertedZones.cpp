@@ -17,6 +17,7 @@
 #include <utility>
 #include <vector>
 
+#include "Content/ActorArchetype.hpp"
 #include "Content/AssetCatalog.hpp"
 #include "Content/AssetHandle.hpp"
 #include "Content/ConversionManifest.hpp"
@@ -323,11 +324,7 @@ std::expected<ZndFile, std::string> ZndFileOf(const ZoneRecord& zone,
     file.rooms.push_back(*entry);
   }
   for (const ZoneEnemyRecord& enemy : zone.enemies) {
-    auto path = DiscPathOfFileId(kArchetypeIdKind, enemy.archetype, ".ZUD");
-    if (!path) {
-      return std::unexpected(std::format("{}: {}", enemy.id, path.error()));
-    }
-    auto entry = resolve.file(*path);
+    auto entry = resolve.archetype(enemy.archetype);
     if (!entry) {
       return std::unexpected(std::format("{}: {}", enemy.id, entry.error()));
     }
@@ -361,18 +358,30 @@ ZoneFileResolver StoreZoneResolver(const DataStore& store) {
         .bytes = static_cast<std::int32_t>(entry->SectorCount() *
                                            DataStore::kDataSectorBytes)};
   };
+  const auto converted = [&store, file](std::string_view id,
+                                        std::string_view converter)
+      -> std::expected<ZndFileEntry, std::string> {
+    const ConversionManifest* const manifest = store.Conversions();
+    const ConversionOutput* const output =
+        manifest == nullptr ? nullptr : manifest->Find(id);
+    if (output == nullptr || output->converter != converter) {
+      return std::unexpected(std::format("no {} output is {}", converter, id));
+    }
+    return file(output->source);
+  };
   return {.file = file,
-          .room = [&store, file](std::string_view room_id)
+          .room = [converted](std::string_view room_id)
               -> std::expected<ZndFileEntry, std::string> {
-            const ConversionManifest* const manifest = store.Conversions();
-            const ConversionOutput* const output =
-                manifest == nullptr ? nullptr : manifest->Find(room_id);
-            if (output == nullptr || output->converter != kRoomConverterName) {
-              return std::unexpected(
-                  std::format("no {} output is {} (run VS.Extract rooms <dir>)",
-                              kRoomConverterName, room_id));
+            auto entry = converted(room_id, kRoomConverterName);
+            if (!entry) {
+              return std::unexpected(std::format(
+                  "{} (run VS.Extract rooms <dir>)", entry.error()));
             }
-            return file(output->source);
+            return entry;
+          },
+          .archetype = [converted](std::string_view archetype_id)
+              -> std::expected<ZndFileEntry, std::string> {
+            return converted(archetype_id, kZudArchetypeConverterName);
           },
           .texture =
               [&store](std::string_view image_id) {

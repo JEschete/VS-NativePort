@@ -137,7 +137,7 @@ std::expected<EnemyCatalog, std::string> LoadEnemyCatalogGraph(
     const CatalogDatabase& database, const DataStore& store,
     const NativeTextCatalog& names, const ItemCatalog& items,
     const MaterialCatalog& materials, const ActionCatalog& actions) {
-  EnemyCatalogResourceScope resources(store);
+  EnemyCatalogResourceScope resources(store, &items);
   const SpeciesBodyResolver body = [&resources](std::string_view id) {
     return resources.BodyBoneCount(id);
   };

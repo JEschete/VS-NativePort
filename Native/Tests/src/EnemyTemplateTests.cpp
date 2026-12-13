@@ -20,6 +20,7 @@
 #include "Actors/EnemyTemplatesLive.hpp"
 #include "Actors/Spawning.hpp"
 #include "Content/ActorArchetype.hpp"
+#include "Content/ConversionManifest.hpp"
 #include "Content/DataAccess.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/EnemyCatalog.hpp"
@@ -175,15 +176,15 @@ void CheckArchetypeZud(const content::DataStore& store,
   const auto* zud =
       store.FindBySector(static_cast<std::uint32_t>(source_zud.sector));
   REQUIRE(zud != nullptr);
-  const auto zud_id =
-      Required(content::DiscFileId(content::kArchetypeIdKind, zud->path));
-  if (zud_id == enemy.archetype) return;
+  REQUIRE(store.Conversions() != nullptr);
+  const auto* archetype = store.Conversions()->Find(enemy.archetype);
+  REQUIRE(archetype != nullptr);
+  if (archetype->source == zud->path) return;
   // A merged import's own ZUD holds the archetype's bytes.
-  const auto named = Required(content::DiscPathOfFileId(
-      content::kArchetypeIdKind, enemy.archetype, ".ZUD"));
-  CAPTURE(zud_id);
-  CHECK(Required(VS::Extract::ReadSource(store.Root(), zud->path)).bytes ==
-        Required(VS::Extract::ReadSource(store.Root(), named)).bytes);
+  CAPTURE(zud->path);
+  CHECK(
+      Required(VS::Extract::ReadSource(store.Root(), zud->path)).bytes ==
+      Required(VS::Extract::ReadSource(store.Root(), archetype->source)).bytes);
 }
 
 void CheckNativeAssets(const actors::CharacterTemplate& character,

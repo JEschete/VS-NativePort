@@ -29,8 +29,9 @@ struct PreviewZud {
   std::int32_t size;
 };
 
-// The disc path of an archetype's ZUD (archetype.map.z009u16 is
-// MAP/Z009U16.ZUD), the inverse of Content::DiscFileId.
+// The disc path of an archetype's ZUD from the id its path suggests
+// (archetype.map.z009u16 is MAP/Z009U16.ZUD), the inverse of
+// Content::DiscFileId.
 constexpr std::size_t kZudPathCapacity = 32;
 struct ZudPath {
   std::array<char, kZudPathCapacity> text{};
@@ -61,8 +62,9 @@ consteval PreviewColumn PreviewTableColumn(
     std::int32_t PreviewZud::* field) noexcept {
   PreviewColumn column{};
   for (std::size_t code = 0; code < column.size(); ++code) {
-    const ZudPath path = ZudPathOf(
-        content::EnemyPreviewArchetype(static_cast<std::int64_t>(code)));
+    const ZudPath path =
+        ZudPathOf(content::EnemyPreviewOf(static_cast<std::int64_t>(code))
+                      .legacy_archetype);
     column.at(code) =
         LocateAs<PreviewZud>(std::string_view(path.text.data(), path.size)).*
         field;

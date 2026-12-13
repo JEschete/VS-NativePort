@@ -12,7 +12,7 @@
       "description": "Optional informational name, not an identity or gameplay field."
     },
     "schema": { "const": "vs.actor-archetype" },
-    "schema_version": { "const": 5 },
+    "schema_version": { "const": 6 },
     "source": {
       "type": "string",
       "description": "The disc file the archetype came from, e.g. MAP/Z001U00.ZUD."
@@ -25,30 +25,31 @@
     "header": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["model_id", "blade_item_id", "weapon_category", "weapon_material", "shield_item_id", "shield_material", "movement_class"],
+      "required": ["model_id", "blade", "weapon_category", "weapon_material", "shield", "shield_material", "movement_class"],
       "description": "The identity bytes (MENU9.PRG ZudData): the encyclopedia preview shows them, and a room spawn shares each with the enemy's data slot. The spawn loads only the parts.",
       "properties": {
         "model_id": {
           "$ref": "#/$defs/byte",
           "description": "The SHP model id the encyclopedia previews, e.g. 79 for OBJ/4F.SHP."
         },
-        "blade_item_id": {
-          "oneOf": [{ "type": "null" }, { "type": "integer", "minimum": 1, "maximum": 255 }],
-          "description": "The blade's item id (combination-blade-results legacy_id), or null for none."
+        "blade": {
+          "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/id" }],
+          "description": "The blade's item id in the item catalog (catalogs/items/items.csv), e.g. blade.rapier, or null for none. The header byte is its legacy_id."
         },
         "weapon_category": {
           "enum": ["dagger", "sword", "great-sword", "axe-mace", "great-axe", "staff", "heavy-mace", "polearm", "crossbow", "bare-hands"],
           "description": "The weapon category the blade's battle sequence follows; bare-hands when the enemy has no blade."
         },
         "weapon_material": { "$ref": "#/$defs/material", "description": "The blade's material." },
-        "shield_item_id": {
-          "oneOf": [{ "type": "null" }, { "type": "integer", "minimum": 32, "maximum": 286 }],
-          "description": "The shield's item id, e.g. 127 for a Buckler, or null for none; stored as the item id less 31."
+        "shield": {
+          "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/id" }],
+          "description": "The shield's item id in the item catalog, e.g. shield.buckler, or null for none. The header byte is its legacy_id less 31."
         },
         "shield_material": { "$ref": "#/$defs/material", "description": "The shield's material." },
         "movement_class": {
-          "$ref": "#/$defs/byte",
-          "description": "The enemy's movement class, which room placement reads (decomp field defaultMaterial)."
+          "type": "string",
+          "pattern": "^(none|(stationary-marker|walk|run|fixed-distance|flight-walk|flight-run|drop-walk|drop-run)(\\|(stationary-marker|walk|run|fixed-distance|flight-walk|flight-run|drop-walk|drop-run))*)$",
+          "description": "The enemy's movement class flags, which room placement reads, as the enemies catalog's movement_class names them: none, or names joined by '|', e.g. walk."
         }
       }
     },
@@ -76,7 +77,7 @@
     "id": {
       "type": "string",
       "pattern": "^[a-z0-9._-]+$",
-      "description": "A conversion output id, e.g. model.obj.0a, model.obj.01.wep or animation.obj.00_bt1."
+      "description": "A content id, e.g. model.character.guildenstern, model.weapon.rapier, animation.guildenstern.sword or blade.rapier."
     },
     "model": {
       "type": "object",
@@ -92,7 +93,7 @@
         "file": {
           "type": "string",
           "pattern": "^[A-Za-z0-9_-]+\\.gltf$",
-          "description": "A glTF file name in this file's directory, e.g. Z049U06.gltf."
+          "description": "A glTF file name in this file's directory, e.g. nothing.gltf."
         }
       }
     },

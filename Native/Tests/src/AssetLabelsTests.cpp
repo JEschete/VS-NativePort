@@ -58,7 +58,7 @@ constexpr std::array<std::uint8_t, 15> kGuildenstern{
 // Guildenstern through its E7: a zone name's slot pads with zeros.
 constexpr std::size_t kGuildensternText = 13;
 constexpr std::string_view kZonesPath = "catalogs/world/zones.csv";
-constexpr std::string_view kArchetypePath = "models/zud/Z009U00.json";
+constexpr std::string_view kArchetype = "models/archetypes/guildenstern.json";
 constexpr std::string_view kModelPath = "models/characters/4B.gltf";
 
 void Write(const fs::path& root, std::string_view path, std::string_view text) {
@@ -91,7 +91,7 @@ content::ZoneRecord Zone() {
                            .textures = {"image.map.zone009.00"},
                            .enemies = {}};
   content::ZoneEnemyRecord enemy{.id = "enemy.map.zone009.00",
-                                 .archetype = "archetype.map.z009u00",
+                                 .archetype = "archetype.guildenstern",
                                  .data = {}};
   std::ranges::copy(
       std::as_bytes(std::span(kGuildenstern).first(kGuildensternText)),
@@ -175,17 +175,17 @@ void WriteModels(const fs::path& root) {
        {{"version", "2.0"},
         {"extras",
          {{"vs", {{"id", "model.obj.4b"}, {"source", "OBJ/4B.SHP"}}}}}}}};
-  Write(root, kArchetypePath, content::FormatJsonText(archetype) + "\n");
+  Write(root, kArchetype, content::FormatJsonText(archetype) + "\n");
   Write(root, kModelPath, content::FormatJsonText(model) + "\n");
   content::ConversionManifest manifest;
   manifest.converters = {{std::string(content::kZudArchetypeConverterName), 1},
                          {"shp-gltf", 1}};
   manifest.outputs = {
-      {.id = "archetype.map.z009u00",
+      {.id = "archetype.guildenstern",
        .source = "MAP/Z009U00.ZUD",
        .source_sha256 = hash,
        .converter = std::string(content::kZudArchetypeConverterName),
-       .files = {std::string(kArchetypePath)},
+       .files = {std::string(kArchetype)},
        .dependencies = {},
        .unreferenced = false,
        .note = {},
@@ -801,7 +801,7 @@ TEST_CASE("Archetype names reach model extras without changing glTF structure",
   CHECK_FALSE(model.contains("display_name"));
   payload.erase("display_name");
   CHECK(model == original);
-  const auto archetype = ReadJson(root.Root(), kArchetypePath);
+  const auto archetype = ReadJson(root.Root(), kArchetype);
   CHECK(archetype.begin().key() == "display_name");
   CHECK(Required(extract::LabelNativeAssets(root.Root())).written == 0);
 }

@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <expected>
 #include <filesystem>
+#include <memory>
 #include <span>
 #include <string>
 #include <string_view>
@@ -43,5 +44,11 @@ struct ImportedItems {
 // MENU/ITEMNAME.BIN; nothing when the tree has no such file.
 [[nodiscard]] std::expected<TableConversionReport, std::string>
 ConvertDiscItems(const std::filesystem::path& root, bool force);
+
+// The item catalog catalogs/items/items.csv holds under `root`; null when the
+// tree has no item table.
+using ItemTable = std::shared_ptr<const Content::ItemCatalog>;
+[[nodiscard]] std::expected<ItemTable, std::string> ReadItemTable(
+    const std::filesystem::path& root);
 
 }  // namespace VS::Extract

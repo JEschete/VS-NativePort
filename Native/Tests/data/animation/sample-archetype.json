@@ -1,16 +1,16 @@
 {
   "schema": "vs.actor-archetype",
-  "schema_version": 5,
+  "schema_version": 6,
   "source": "MAP/Z001U00.ZUD",
   "source_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
   "header": {
     "model_id": 79,
-    "blade_item_id": 1,
+    "blade": "blade.item-1",
     "weapon_category": "dagger",
     "weapon_material": "bronze",
-    "shield_item_id": 129,
+    "shield": "shield.item-129",
     "shield_material": "iron",
-    "movement_class": 2
+    "movement_class": "walk"
   },
   "body": {"model": "model.obj.4f"},
   "weapon": {"model": "model.obj.01.wep"},

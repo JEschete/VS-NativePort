@@ -22,20 +22,24 @@
 #include <vector>
 
 #include "Content/ActorArchetype.hpp"
+#include "Content/CatalogTable.hpp"
 #include "Content/ConversionManifest.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/GameplayDomains.hpp"
 #include "Content/ImageFiles.hpp"
 #include "Content/JsonText.hpp"
 #include "Content/SeqFile.hpp"
 #include "Content/ShpFile.hpp"
 #include "Content/ShpModelFiles.hpp"
 #include "Content/WepFile.hpp"
+#include "Content/ZoneTables.hpp"
 #include "Content/ZudFile.hpp"
 #include "Core/Sha256.hpp"
 #include "Extract/AnimationAuthoring.hpp"
 #include "Extract/ConversionManifestWriter.hpp"
 #include "Extract/EsqConversion.hpp"
 #include "Extract/ImageConversion.hpp"
+#include "Extract/ItemConversion.hpp"
 #include "Extract/ModelAuthoring.hpp"
 #include "Extract/ModelNaming.hpp"
 #include "Extract/WepModelConversion.hpp"
@@ -62,10 +66,9 @@ template <typename T>
 using Result = std::expected<T, std::string>;
 
 constexpr std::string_view kRawForm = "raw";
-constexpr std::string_view kArchetypeIdPrefix = "archetype";
-constexpr std::string_view kModelIdPrefix = "model";
 constexpr std::string_view kJsonSuffix = ".json";
-// Where a borrowed texture's PNG is from models\zud: the lender's own files.
+// Where a borrowed texture's PNG is from models\archetypes: the lender's own
+// files.
 constexpr std::string_view kLenderImageDirectory = "../characters/";
 // The identity byte after the seven the header names; zero in every ZUD.
 constexpr std::size_t kPadByte = 7;
@@ -209,10 +212,12 @@ Result<ZudConversion> PlanConversion(SourceFile source,
   auto zud = DecodeZud(source);
   if (!zud) return std::unexpected(zud.error());
   ZudConversion conversion{.zud = {},
+                           .id = {},
                            .parts = {},
                            .lender = std::nullopt,
                            .lender_id = {},
-                           .events = events};
+                           .events = events,
+                           .items = nullptr};
   for (std::size_t index = 0; index < Content::kZudSectionCount; ++index) {
     const ZudSection section = SectionAt(index);
     const std::vector<std::byte>& bytes = zud->Section(section);
@@ -300,12 +305,15 @@ Result<std::vector<SourceDependency>> DependenciesOf(
 
 // The manifest entry `conversion` makes, without its files.
 Result<ConversionOutput> ArchetypeOutputOf(const ZudConversion& conversion) {
-  auto id = ArchetypeIdForDiscPath(conversion.zud.path);
-  if (!id) return std::unexpected(id.error());
+  if (!Content::IsContentId(conversion.id) ||
+      !conversion.id.starts_with(kArchetypeIdPrefix)) {
+    return std::unexpected(std::format("{}: '{}' is not a valid archetype id",
+                                       conversion.zud.path, conversion.id));
+  }
   auto dependencies = DependenciesOf(conversion);
   if (!dependencies) return std::unexpected(dependencies.error());
   return ConversionOutput{
-      .id = std::move(*id),
+      .id = conversion.id,
       .source = conversion.zud.path,
       .source_sha256 = HashOf(conversion.zud),
       .converter = std::string(Content::kZudArchetypeConverterName),
@@ -344,10 +352,15 @@ Result<ActorArchetypeDocument> DocumentOf(const ZudConversion& conversion,
                                           const ZudFile& zud,
                                           std::string_view stem) {
   const std::string& path = conversion.zud.path;
+  auto header = Content::NameArchetypeHeader(
+      Content::ArchetypeHeaderOf(zud.identity), conversion.items.get());
+  if (!header) {
+    return std::unexpected(std::format("{}: {}", path, header.error()));
+  }
   ActorArchetypeDocument document{
       .source = path,
       .source_sha256 = HashOf(conversion.zud),
-      .header = Content::ArchetypeHeaderOf(zud.identity),
+      .header = *std::move(header),
       .body = ArchetypeReference{},
       .weapon = std::nullopt,
       .shield = std::nullopt,
@@ -400,8 +413,7 @@ struct OwnBody {
   std::string image_uri;
 };
 
-Result<OwnBody> OwnBodyOf(const ZudConversion& conversion, const ZudFile& zud,
-                          std::string_view stem) {
+Result<OwnBody> OwnBodyOf(const ZudConversion& conversion, const ZudFile& zud) {
   const std::string& path = conversion.zud.path;
   const std::vector<std::byte>& body = zud.Section(ZudSection::kBody);
   auto peeked = Content::PeekShpTexture(body);
@@ -412,7 +424,8 @@ Result<OwnBody> OwnBodyOf(const ZudConversion& conversion, const ZudFile& zud,
   std::optional<bool> colored;
   std::optional<ShpTextureSize> lender_texture;
   std::string lender_model;
-  std::string image_uri = std::format("{}{}", stem, Content::kImagePngSuffix);
+  std::string image_uri = std::format("{}{}", ModelFileStem(conversion.id),
+                                      Content::kImagePngSuffix);
   if (peeked->lender) {
     const std::string lender_path = ShpLenderPath(*peeked->lender);
     if (!conversion.lender || conversion.lender->path != lender_path) {
@@ -453,15 +466,19 @@ Result<OwnBody> OwnBodyOf(const ZudConversion& conversion, const ZudFile& zud,
   if (!shp) {
     return std::unexpected(std::format("{}: the body: {}", path, shp.error()));
   }
-  auto id = ZudIdOf(path, kModelIdPrefix);
-  if (!id) return std::unexpected(id.error());
+  // archetype.<slug> -> model.archetype.<slug>, image.archetype.<slug>
+  std::string id = "model." + conversion.id;
+  if (!Content::IsContentId(id)) {
+    return std::unexpected(
+        std::format("{}: '{}' is not a valid model id", path, id));
+  }
   auto embedded = Content::DecodeShpSequence(*shp, conversion.events.lengths);
   if (!embedded) {
     return std::unexpected(
         std::format("{}: the body: {}", path, embedded.error()));
   }
   shp->sequence.clear();
-  OwnBody own{.document = {.id = std::move(*id),
+  OwnBody own{.document = {.id = std::move(id),
                            .source = path,
                            .source_sha256 = HashOf(conversion.zud),
                            .image_id = {},
@@ -473,9 +490,7 @@ Result<OwnBody> OwnBodyOf(const ZudConversion& conversion, const ZudFile& zud,
                            .sequence_bank_ids = {}},
               .image_uri = std::move(image_uri)};
   if (own.document.shp.texture) {
-    auto image = ImageIdForDiscPath(path);
-    if (!image) return std::unexpected(image.error());
-    own.document.image_id = std::move(*image);
+    own.document.image_id = ModelImageId(own.document.id);
   }
   return own;
 }
@@ -542,8 +557,12 @@ Check VerifyArchetype(const ActorArchetypeDocument& document,
         "{}: the converted archetype reads back to a different archetype",
         path));
   }
-  ZudFile rebuilt{.identity = Content::ZudIdentityOf(read->header),
-                  .sections = {}};
+  auto header =
+      Content::ResolveArchetypeHeader(read->header, conversion.items.get());
+  if (!header) {
+    return std::unexpected(std::format("{}: {}", path, header.error()));
+  }
+  ZudFile rebuilt{.identity = Content::ZudIdentityOf(*header), .sections = {}};
   // A named part's bytes are the OBJ file's, whose hash the section has.
   auto& sections = rebuilt.sections;
   using enum ZudSection;
@@ -584,6 +603,90 @@ constexpr std::array<std::string_view, kHeaderMembers> kNumberedHeader{
     "default_material",
 };
 
+// The item-number header's members (ItemNumberHeaderJson).
+constexpr std::array<std::string_view, kHeaderMembers> kItemNumberHeader{
+    "model_id",       "blade_item_id",   "weapon_category", "weapon_material",
+    "shield_item_id", "shield_material", "movement_class",
+};
+constexpr std::int64_t kByteMax = std::numeric_limits<std::uint8_t>::max();
+
+// The name `code` has in `domain`, or the number when it has none.
+Content::JsonDocument NameOrNumber(std::span<const Content::EnumValue> domain,
+                                   std::int64_t code) {
+  const auto found = std::ranges::find(domain, code, &Content::EnumValue::code);
+  if (found == domain.end()) return code;
+  return std::string(found->name);
+}
+
+// An item number from `offset` + 1 to `offset` + 255, or null for byte 0.
+Content::JsonDocument ItemNumberJson(std::uint8_t byte, std::int64_t offset) {
+  return byte == 0 ? Content::JsonDocument(nullptr)
+                   : Content::JsonDocument(byte + offset);
+}
+
+Result<std::uint8_t> ItemNumberOf(const Content::JsonMembers& members,
+                                  std::string_view key, std::int64_t offset) {
+  auto value = members.Get(key);
+  if (!value) return std::unexpected(value.error());
+  if ((*value)->is_null()) return std::uint8_t{0};
+  return members.Integer(key, offset + 1, offset + kByteMax)
+      .transform([offset](std::int64_t item) {
+        return static_cast<std::uint8_t>(item - offset);
+      });
+}
+
+Result<std::uint8_t> NamedCodeOf(const Content::JsonMembers& members,
+                                 std::string_view key,
+                                 std::span<const Content::EnumValue> domain) {
+  auto name = members.String(key);
+  const auto found =
+      name ? std::ranges::find(domain, *name, &Content::EnumValue::name)
+           : domain.end();
+  if (found == domain.end()) {
+    std::string names;
+    for (const Content::EnumValue& value : domain) {
+      names += std::format("{}\"{}\"", names.empty() ? "" : ", ", value.name);
+    }
+    return std::unexpected(
+        std::format("{} must be one of {}", members.Where(key), names));
+  }
+  return static_cast<std::uint8_t>(found->code);
+}
+
+Result<Content::ArchetypeHeader> ItemNumberHeaderOf(
+    const Content::JsonMembers& members) {
+  auto value = members.Get("header");
+  if (!value) return std::unexpected(value.error());
+  if (!(*value)->is_object()) {
+    return std::unexpected(members.Where("header") + " must be an object");
+  }
+  const Content::JsonMembers header(**value, members.Where("header"));
+  if (auto only = header.Only(kItemNumberHeader); !only) {
+    return std::unexpected(only.error());
+  }
+  const std::array<Result<std::uint8_t>, kHeaderMembers> bytes{
+      header.Integer("model_id", 0, kByteMax).transform([](std::int64_t byte) {
+        return static_cast<std::uint8_t>(byte);
+      }),
+      ItemNumberOf(header, "blade_item_id", 0),
+      NamedCodeOf(header, "weapon_category",
+                  Content::kArchetypeWeaponCategories),
+      NamedCodeOf(header, "weapon_material", Content::kMaterials),
+      ItemNumberOf(header, "shield_item_id",
+                   Content::kArchetypeShieldItemOffset),
+      NamedCodeOf(header, "shield_material", Content::kMaterials),
+      header.Integer("movement_class", 0, kByteMax)
+          .transform([](std::int64_t byte) {
+            return static_cast<std::uint8_t>(byte);
+          })};
+  Identity identity{};
+  for (std::size_t index = 0; index < bytes.size(); ++index) {
+    if (!bytes.at(index)) return std::unexpected(bytes.at(index).error());
+    identity.at(index) = *bytes.at(index);
+  }
+  return Content::ArchetypeHeaderOf(identity);
+}
+
 Result<Identity> NumberedIdentityOf(const Content::JsonDocument& document,
                                     const std::string& where) {
   const auto header = document.find("header");
@@ -616,8 +719,8 @@ Result<bool> NameHeader(Content::JsonDocument& json, const std::string& where) {
   const auto version = json.find("schema_version");
   const std::optional<std::int64_t> number =
       version == json.end() ? std::nullopt : Content::JsonWholeNumber(*version);
-  if (number == kNamedHeaderArchetypeVersion ||
-      number == Content::kActorArchetypeSchemaVersion) {
+  if (number && *number >= kNamedHeaderArchetypeVersion &&
+      *number <= Content::kActorArchetypeSchemaVersion) {
     return false;
   }
   if (number != kNumberedHeaderArchetypeVersion) {
@@ -629,12 +732,11 @@ Result<bool> NameHeader(Content::JsonDocument& json, const std::string& where) {
   auto identity = NumberedIdentityOf(json, where);
   if (!identity) return std::unexpected(identity.error());
   *version = kNamedHeaderArchetypeVersion;
-  json["header"] =
-      Content::ArchetypeHeaderJson(Content::ArchetypeHeaderOf(*identity));
+  json["header"] = ItemNumberHeaderJson(Content::ArchetypeHeaderOf(*identity));
   if (auto motion = UpgradeMotionDocument(json, where); !motion) {
     return std::unexpected(motion.error());
   }
-  auto read = Content::ActorArchetypeOf(json, where);
+  auto read = ItemNumberArchetypeOf(json, where);
   if (!read) return std::unexpected(read.error());
   if (Content::ZudIdentityOf(read->header) != *identity) {
     return std::unexpected(
@@ -678,9 +780,83 @@ Check UpgradeHeaderFile(const fs::path& root, const std::string& file,
 
 }  // namespace
 
+Content::JsonDocument ItemNumberHeaderJson(
+    const Content::ArchetypeHeader& header) {
+  Content::JsonDocument json = Content::JsonDocument::object();
+  json["model_id"] = header.model_id;
+  json["blade_item_id"] = ItemNumberJson(header.blade_item_id, 0);
+  json["weapon_category"] =
+      NameOrNumber(Content::kArchetypeWeaponCategories, header.weapon_category);
+  json["weapon_material"] =
+      NameOrNumber(Content::kMaterials, header.weapon_material);
+  json["shield_item_id"] =
+      ItemNumberJson(header.shield, Content::kArchetypeShieldItemOffset);
+  json["shield_material"] =
+      NameOrNumber(Content::kMaterials, header.shield_material);
+  json["movement_class"] = header.movement_class;
+  return json;
+}
+
+std::expected<ItemNumberArchetype, std::string> ItemNumberArchetypeOf(
+    const Content::JsonDocument& json, const std::string& where) {
+  const Content::JsonMembers members(json, where);
+  if (auto checked = Content::CheckJsonSchema(
+          members, where, Content::kActorArchetypeSchema,
+          kItemNumberArchetypeSchemaVersion);
+      !checked) {
+    return std::unexpected(checked.error());
+  }
+  auto header = ItemNumberHeaderOf(members);
+  if (!header) return std::unexpected(header.error());
+  // The rest reads as the current form does, under a header without items.
+  Content::JsonDocument current = json;
+  current["schema_version"] = Content::kActorArchetypeSchemaVersion;
+  current["header"] =
+      Content::ArchetypeHeaderJson({.model_id = header->model_id,
+                                    .blade = std::nullopt,
+                                    .weapon_category = header->weapon_category,
+                                    .weapon_material = header->weapon_material,
+                                    .shield = std::nullopt,
+                                    .shield_material = header->shield_material,
+                                    .movement_class = header->movement_class});
+  auto document = Content::ActorArchetypeOf(current, where);
+  if (!document) return std::unexpected(document.error());
+  return ItemNumberArchetype{.header = *header,
+                             .document = *std::move(document)};
+}
+
+std::expected<bool, std::string> NameArchetypeItems(
+    Content::JsonDocument& json, const std::string& where,
+    const Content::ItemCatalog* items) {
+  if (!json.is_object()) {
+    return std::unexpected(std::format("{} must be an object", where));
+  }
+  const auto version = json.find("schema_version");
+  if (version != json.end() && Content::JsonWholeNumber(*version) ==
+                                   Content::kActorArchetypeSchemaVersion) {
+    return false;
+  }
+  auto read = ItemNumberArchetypeOf(json, where);
+  if (!read) return std::unexpected(read.error());
+  auto header = Content::NameArchetypeHeader(read->header, items);
+  if (!header) {
+    return std::unexpected(std::format("{}.header: {}", where, header.error()));
+  }
+  json["schema_version"] = Content::kActorArchetypeSchemaVersion;
+  json["header"] = Content::ArchetypeHeaderJson(*header);
+  auto named = Content::ActorArchetypeOf(json, where);
+  if (!named) return std::unexpected(named.error());
+  auto resolved = Content::ResolveArchetypeHeader(named->header, items);
+  if (!resolved || *resolved != read->header) {
+    return std::unexpected(
+        std::format("{}.header does not read back from its named form", where));
+  }
+  return true;
+}
+
 std::expected<std::string, std::string> ArchetypeIdForDiscPath(
     std::string_view disc_path) {
-  return ZudIdOf(disc_path, kArchetypeIdPrefix);
+  return ZudIdOf(disc_path, Content::kArchetypeIdKind);
 }
 
 std::expected<ConvertedModel, std::string> ConvertZudArchetype(
@@ -693,22 +869,19 @@ std::expected<ConvertedModel, std::string> ConvertZudArchetype(
         std::format("{}: the conversion names {} sections, not {}", path,
                     conversion.parts.size(), Content::kZudSectionCount));
   }
-  const auto stem = DiscStemOf(path, Content::kZudExtension);
-  if (!stem) {
-    return std::unexpected(std::format("'{}' is not a ZUD enemy bundle", path));
-  }
-  auto document = DocumentOf(conversion, *zud, *stem);
+  const std::string stem = ModelFileStem(conversion.id);
+  auto document = DocumentOf(conversion, *zud, stem);
   if (!document) return std::unexpected(document.error());
   std::vector<ImageFile> model_files;
   std::optional<std::vector<std::byte>> own_body;
   if (std::holds_alternative<ArchetypeOwnModel>(document->body)) {
-    auto own = OwnBodyOf(conversion, *zud, *stem);
+    auto own = OwnBodyOf(conversion, *zud);
     if (!own) return std::unexpected(own.error());
-    auto files = EncodeShpModelFiles(own->document, *stem, own->image_uri,
+    auto files = EncodeShpModelFiles(own->document, stem, own->image_uri,
                                      conversion.events.lengths,
                                      Content::kZudHeaderBytes);
     if (!files) return std::unexpected(files.error());
-    auto body = VerifyOwnBody(own->document, *stem, *files, conversion, *zud);
+    auto body = VerifyOwnBody(own->document, stem, *files, conversion, *zud);
     if (!body) return std::unexpected(body.error());
     own_body = std::move(*body);
     model_files = std::move(*files);
@@ -719,7 +892,7 @@ std::expected<ConvertedModel, std::string> ConvertZudArchetype(
   const std::string text =
       Content::FormatJsonText(Content::ActorArchetypeJson(*document)) + "\n";
   const auto bytes = std::as_bytes(std::span(text));
-  ImageFile file{.name = std::format("{}{}", *stem, kJsonSuffix),
+  ImageFile file{.name = std::format("{}{}", stem, kJsonSuffix),
                  .bytes = {bytes.begin(), bytes.end()}};
   if (auto verified =
           VerifyArchetype(*document, file, conversion, *zud, own_body);
@@ -755,6 +928,10 @@ std::expected<ModelConversionReport, std::string> ConvertDiscArchetypes(
   auto sources = ReadZudSources(root, start->entries);
   if (!sources) return std::unexpected(sources.error());
   std::vector<ModelJob> jobs;
+  auto identities = ReadArchetypeIdentities(root, start->entries);
+  if (!identities) return std::unexpected(identities.error());
+  auto items = ReadItemTable(root);
+  if (!items) return std::unexpected(items.error());
   SeqEventTable events;
   if (sources->program) {
     auto table = ProgramEventTable(*sources->program);
@@ -762,14 +939,22 @@ std::expected<ModelConversionReport, std::string> ConvertDiscArchetypes(
     events = std::move(*table);
   }
   for (SourceFile& zud : sources->zuds) {
+    auto identity = IdentityOf(*identities, zud.path);
+    if (!identity) return std::unexpected(identity.error());
+    // The id the disc file suggests stays a compatibility alias.
+    auto legacy = ArchetypeIdForDiscPath(zud.path);
+    if (!legacy) return std::unexpected(legacy.error());
+    std::string id = (*identity)->id;
     auto conversion =
         PlanConversion(std::move(zud), *sources, start->previous, events, root);
     if (!conversion) return std::unexpected(conversion.error());
+    conversion->id = std::move(id);
+    conversion->items = *items;
     auto expected = ArchetypeOutputOf(*conversion);
     if (!expected) return std::unexpected(expected.error());
     jobs.push_back({.expected = std::move(*expected),
                     .companions = {},
-                    .aliases = {},
+                    .aliases = {*std::move(legacy)},
                     .companion_aliases = {},
                     .convert = [conversion = std::move(*conversion)] {
                       return ConvertZudArchetype(conversion);

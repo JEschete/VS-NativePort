@@ -254,12 +254,23 @@ TEST_CASE("Bestiary names preview codes by archetype and refuses unlisted ones",
   const auto catalog = Import(Original()).definitions;
   const auto named = content::FormatBestiary(catalog);
   CHECK(named.contains(",preview_archetype,"));
-  CHECK(named.contains(",archetype.map.z009u16,"));
+  CHECK(named.contains(",archetype.zombie-2,"));
   const auto legacy = LegacyPreviewText(named);
   CHECK_FALSE(legacy.contains("archetype."));
   const auto parsed = content::ParseBestiary(legacy);
   REQUIRE(parsed);
   if (parsed) CHECK(*parsed == catalog);
+  // The archetype ids the disc paths suggested, as written before #200.
+  std::string disc_named = named;
+  for (std::size_t at = 0; at < content::kEnemyPreviews.size(); ++at) {
+    Respell(disc_named,
+            std::format(",{},", content::kEnemyPreviews.at(at).name),
+            std::format(",{},", content::kLegacyEnemyPreviews.at(at).name));
+  }
+  CHECK(disc_named.contains(",archetype.map.z009u16,"));
+  const auto disc_parsed = content::ParseBestiary(disc_named);
+  REQUIRE(disc_parsed);
+  if (disc_parsed) CHECK(*disc_parsed == catalog);
   auto unlisted = catalog;
   unlisted[0].preview_table_index = 5;
   CHECK_FALSE(content::ParseBestiary(content::FormatBestiary(unlisted)));

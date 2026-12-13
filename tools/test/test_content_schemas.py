@@ -362,8 +362,17 @@ class ActorArchetypeSchemaTests(SchemaChecks, unittest.TestCase):
             ),
             "header byte 256": lambda d: d["header"].update(model_id=256),
             "an unknown header member": lambda d: d["header"].update(extra=1),
-            "a missing header member": lambda d: d["header"].pop("blade_item_id"),
-            "shield item 31": lambda d: d["header"].update(shield_item_id=31),
+            "a missing header member": lambda d: d["header"].pop("blade"),
+            "a shield item number": lambda d: d["header"].update(shield=127),
+            "an uppercase blade id": lambda d: d["header"].update(
+                blade="Blade.Rapier"
+            ),
+            "a movement class number": lambda d: d["header"].update(
+                movement_class=2
+            ),
+            "an unknown movement flag": lambda d: d["header"].update(
+                movement_class="walk|hover"
+            ),
             "no weapon category": lambda d: d["header"].update(
                 weapon_category="none"
             ),

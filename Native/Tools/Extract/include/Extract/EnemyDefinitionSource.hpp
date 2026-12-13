@@ -13,6 +13,7 @@
 #include "Content/BodyPlanCatalog.hpp"
 #include "Content/ConversionManifest.hpp"
 #include "Extract/EnemySource.hpp"
+#include "Extract/RoomNaming.hpp"
 
 namespace VS::Extract {
 
@@ -33,9 +34,11 @@ struct EnemySourceRecord {
 
 // Authenticates the original zone filename/selector and derives hashes and
 // offsets from the decoded source, never from authored provenance or CSVs.
+// Names each ZUD by its id in `archetypes` (ReadArchetypeIdentities).
 [[nodiscard]] std::expected<std::vector<EnemySourceRecord>, std::string>
 ReadEnemySourceRecords(const SourceFile& source, std::uint32_t zone_index,
                        std::span<const Content::DataStore::Entry> files,
+                       const PathIdentities& archetypes,
                        const Content::ZoneTableReader& read);
 
 // NOLINTNEXTLINE(bugprone-exception-escape): std::map's noexcept move.
@@ -50,8 +53,9 @@ struct EnemySourceCollection {
 
 // All raw ZND inputs in source/slot order, including hashes for empty zones.
 // Resolves every original archetype through its typed producer; accepts a
-// resource-only store and reads only the supplied action table. Publishes
-// nothing. The final graph must add all transitive/non-zone dependencies.
+// resource-only store and reads only the supplied action table and, when the
+// store has no item catalog, the item table. Publishes nothing. The final graph
+// must add all transitive/non-zone dependencies.
 [[nodiscard]] std::expected<EnemySourceCollection, std::string>
 ReadEnemySources(const Content::DataStore& store,
                  const Content::ZoneTableReader& read);

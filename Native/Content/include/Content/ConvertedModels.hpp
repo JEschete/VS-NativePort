@@ -82,9 +82,12 @@ LoadActorArchetypeDefinition(const DataStore& store, std::string_view id);
 
 // Resolve each resource, including nested archetype references, once within
 // one immutable read. A new scope rechecks current files and registration.
+// Archetype headers name their items from `items`, the store's catalog unless
+// a catalog read still loading supplies its own.
 class ActorModelResourceScope final {
  public:
-  explicit ActorModelResourceScope(const DataStore& store) : store_(store) {}
+  explicit ActorModelResourceScope(const DataStore& store,
+                                   const ItemCatalog* items = nullptr);
 
   [[nodiscard]]
   std::expected<std::shared_ptr<const ActorArchetypeDefinition>, std::string>
@@ -105,6 +108,7 @@ class ActorModelResourceScope final {
       std::map<std::string, std::shared_ptr<const Definition>, std::less<>>;
 
   const DataStore& store_;
+  const ItemCatalog* items_;
   Definitions<ActorArchetypeDefinition> archetypes_;
   Definitions<ShpModelDocument> characters_;
   Definitions<ShpSequenceBankDocument> animations_;

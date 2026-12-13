@@ -813,6 +813,10 @@ LoadCharacterTextureDefinition(const DataStore& store,
   return texture;
 }
 
+ActorModelResourceScope::ActorModelResourceScope(const DataStore& store,
+                                                 const ItemCatalog* items)
+    : store_(store), items_(items != nullptr ? items : store.Items()) {}
+
 std::expected<std::shared_ptr<const ShpModelDocument>, std::string>
 ActorModelResourceScope::Character(std::string_view id) {
   return LoadResource(characters_, store_, id, LoadCharacterModelDefinition);
@@ -839,6 +843,11 @@ ActorModelResourceScope::Archetype(std::string_view id) {
       {.extension = kZudExtension, .converter = kZudArchetypeConverterName},
       kZudArchetypeConverterVersion);
   if (!source) return std::unexpected(source.error());
+  // An archetype's disc-path id stays only for old references.
+  if (!source->conversion->alias_of.empty()) {
+    return std::unexpected(std::format("{} is a compatibility alias of {}", id,
+                                       source->conversion->alias_of));
+  }
   auto json = JsonFileOf(*source, "archetype");
   if (!json) return std::unexpected(json.error());
   auto document = LoadArchetypeDocument(store, *json, id);
@@ -851,11 +860,15 @@ ActorModelResourceScope::Archetype(std::string_view id) {
   }
   auto body = LoadArchetypeBody(store, *source, *this, authored, *json);
   if (!body) return std::unexpected(body.error());
+  auto header = ResolveArchetypeHeader(authored.header, items_);
+  if (!header) {
+    return std::unexpected(std::format("{}: {}", *json, header.error()));
+  }
   auto definition = std::make_shared<ActorArchetypeDefinition>();
   definition->id = id;
   definition->source = source->conversion->source;
   definition->source_sha256 = source->conversion->source_sha256;
-  definition->header = authored.header;
+  definition->header = *header;
   definition->body = std::move(*body);
   if (const auto* reference = std::get_if<ArchetypeReference>(&authored.body)) {
     definition->body_model_id = reference->id;
@@ -983,7 +996,11 @@ std::expected<std::vector<std::byte>, std::string> LoadConvertedArchetype(
     return std::unexpected(
         std::format("{} does not match its conversion manifest", path));
   }
-  ZudFile zud{.identity = ZudIdentityOf(authored.header), .sections = {}};
+  auto header = ResolveArchetypeHeader(authored.header, store.Items());
+  if (!header) {
+    return std::unexpected(std::format("{}: {}", *json, header.error()));
+  }
+  ZudFile zud{.identity = ZudIdentityOf(*header), .sections = {}};
   auto& sections = zud.sections;
   using enum ZudSection;
   auto body = BodyBytes(store, read, authored, *json);

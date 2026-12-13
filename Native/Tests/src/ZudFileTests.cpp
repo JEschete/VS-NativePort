@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -17,16 +18,22 @@
 #include "Content/ActorArchetype.hpp"
 #include "Content/ConversionManifest.hpp"
 #include "Content/ConvertedModels.hpp"
+#include "Content/ItemCatalog.hpp"
 #include "Content/JsonText.hpp"
 #include "Content/SeqFile.hpp"
 #include "Content/ShpModelFiles.hpp"
 #include "Content/WepModelFiles.hpp"
+#include "Content/ZndFile.hpp"
+#include "Content/ZoneTables.hpp"
 #include "Content/ZudFile.hpp"
 #include "Extract/AnimationAuthoring.hpp"
 #include "Extract/ConversionManifestWriter.hpp"
+#include "Extract/ModelNaming.hpp"
 #include "Extract/ZudConversion.hpp"
+#include "TestSupport/ItemCatalogRoot.hpp"
 #include "TestSupport/ModelFixtures.hpp"
 #include "TestSupport/ScratchDataRoot.hpp"
+#include "TestSupport/ZoneTemplates.hpp"
 
 namespace {
 
@@ -132,10 +139,10 @@ content::ActorArchetypeDocument SampleDocument() {
               "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934c"
               "a495991b7852b855",
           .header = {.model_id = 0x4F,
-                     .blade_item_id = 1,
+                     .blade = "blade.item-1",
                      .weapon_category = 1,
                      .weapon_material = 3,
-                     .shield = 98,
+                     .shield = "shield.item-129",
                      .shield_material = 4,
                      .movement_class = 2},
           .body = content::ArchetypeReference{.id = "model.obj.4f"},
@@ -158,18 +165,20 @@ TEST_CASE("The actor-archetype form writes and reads the sample archetype",
   REQUIRE(read.has_value());
   CHECK(*read == document);
   // A body of its own, bare hands, no shield and no banks.
-  document.body = content::ArchetypeOwnModel{.file = "Z049U06.gltf"};
-  document.header.blade_item_id = 0;
+  document.body = content::ArchetypeOwnModel{.file = "nothing-3.gltf"};
+  document.header.blade = std::nullopt;
   document.header.weapon_category = content::kBareHandsWeaponCategory;
-  document.header.shield = 0;
+  document.header.shield = std::nullopt;
+  document.header.movement_class = 0;
   document.weapon = std::nullopt;
   document.shield = std::nullopt;
   document.common_animation = std::monostate{};
   document.battle_animation = std::monostate{};
   const content::JsonDocument own_json = content::ActorArchetypeJson(document);
-  CHECK(own_json["header"]["blade_item_id"].is_null());
+  CHECK(own_json["header"]["blade"].is_null());
   CHECK(own_json["header"]["weapon_category"] == "bare-hands");
-  CHECK(own_json["header"]["shield_item_id"].is_null());
+  CHECK(own_json["header"]["shield"].is_null());
+  CHECK(own_json["header"]["movement_class"] == "none");
   const auto own = content::ActorArchetypeOf(Reparsed(own_json), "own");
   INFO(ErrorOf(own));
   REQUIRE(own.has_value());
@@ -187,10 +196,10 @@ TEST_CASE("The actor-archetype reader names the member at fault",
   const std::vector<Edit> edits{
       {"/schema_version", 2, "s is vs.actor-archetype version 2; this build"},
       {"/source_sha256", "ABC", "s.source_sha256 must be a lowercase SHA-256"},
-      {"/header/blade_item_id", 0,
-       "s.header.blade_item_id must be a whole number from 1 to 255"},
-      {"/header/shield_item_id", 31,
-       "s.header.shield_item_id must be a whole number from 32 to 286"},
+      {"/header/blade", "Blade.Rapier",
+       "s.header.blade \"Blade.Rapier\" is not a content id"},
+      {"/header/shield", 98, "s.header.shield must be a string"},
+      {"/header/movement_class", "hop", "s.header.movement_class \"hop\": "},
       {"/header/weapon_category", "none",
        "s.header.weapon_category must be one of \"dagger\""},
       {"/header/shield_material", 4,
@@ -225,6 +234,16 @@ TEST_CASE("The actor-archetype reader names the member at fault",
 }
 
 constexpr std::string_view kNumberedFile = "models/zud/Z001U00.json";
+// The sample's identity bytes: blade 1, shield item 129 (byte 98).
+content::ArchetypeHeader SampleHeader() {
+  return {.model_id = 0x4F,
+          .blade_item_id = 1,
+          .weapon_category = 1,
+          .weapon_material = 3,
+          .shield = 98,
+          .shield_material = 4,
+          .movement_class = 2};
+}
 
 // `document` with an author's label, first among its members.
 content::JsonDocument LabelledSample(
@@ -235,6 +254,16 @@ content::JsonDocument LabelledSample(
        content::ActorArchetypeJson(document).items()) {
     json[key] = value;
   }
+  return json;
+}
+
+// The labelled `document` as zud-json 3 to 8 wrote it: its blade and shield
+// as item numbers and its movement class as a number.
+content::JsonDocument ItemNumberSample(
+    const content::ActorArchetypeDocument& document = SampleDocument()) {
+  content::JsonDocument json = LabelledSample(document);
+  json["schema_version"] = VS::Extract::kItemNumberArchetypeSchemaVersion;
+  json["header"] = VS::Extract::ItemNumberHeaderJson(SampleHeader());
   return json;
 }
 
@@ -301,7 +330,7 @@ TEST_CASE("Authoring names existing archetype headers in place",
       VS::Extract::UpgradeArchetypeAuthoring(root.Root()));
   CHECK(report.headers == 1);
   CHECK(report.written == 2);
-  CHECK(ReadNumberedFile(root.Root()) == LabelledSample());
+  CHECK(ReadNumberedFile(root.Root()) == ItemNumberSample());
   CHECK(ZudConverterVersion(root.Root()) ==
         VS::Extract::kNamedHeaderArchetypeVersion);
   CHECK(VS::test_support::Required(
@@ -335,8 +364,9 @@ TEST_CASE("Authoring names the gimmick commands older archetypes number",
       {.frame = 2, .op = 28, .arguments = {9}}};
   script.events.insert(std::next(script.events.begin()), gimmicks.begin(),
                        gimmicks.end());
-  content::JsonDocument numbered = LabelledSample(document);
-  numbered["schema_version"] = content::kActorArchetypeSchemaVersion - 1;
+  content::JsonDocument numbered = ItemNumberSample(document);
+  numbered["schema_version"] =
+      VS::Extract::kItemNumberArchetypeSchemaVersion - 1;
   auto& events = numbered["battle_animation"]["bank"]["motion"][5]["events"];
   events[1]["command"] = 1;
   WriteArchetypeSample(root.Root(), numbered,
@@ -347,14 +377,71 @@ TEST_CASE("Authoring names the gimmick commands older archetypes number",
   CHECK(report.documents == 1);
   CHECK(report.written == 2);
   const content::JsonDocument named = ReadNumberedFile(root.Root());
-  CHECK(named == LabelledSample(document));
+  CHECK(named == ItemNumberSample(document));
   const auto& upgraded = named["battle_animation"]["bank"]["motion"][5];
   CHECK(upgraded["events"][1]["command"] == "drop");
   CHECK(upgraded["events"][2]["command"] == 9);
   CHECK(ZudConverterVersion(root.Root()) ==
-        content::kZudArchetypeConverterVersion);
+        VS::Extract::kItemNumberArchetypeVersion);
   CHECK(VS::test_support::Required(
             VS::Extract::UpgradeGimmickAuthoring(root.Root()))
+            .written == 0);
+}
+
+// A zone whose one template, Training Guard, loads the ZUD of `bytes` at
+// `sector`.
+Bytes NamingZone(std::uint32_t sector, std::int32_t bytes) {
+  content::ZndTemplate data{};
+  VS::test_support::UseReservedBytes(data);
+  const auto name = VS::test_support::Required(
+      content::EncodeZoneName("Training Guard", "fixture"));
+  std::ranges::copy(name, data.begin() + 4);
+  content::ZndFile zone;
+  zone.enemies.push_back(
+      {.zud = {.sector = static_cast<std::int32_t>(sector), .bytes = bytes},
+       .data = data});
+  return VS::test_support::Required(content::EncodeZndFile(zone));
+}
+
+TEST_CASE("Model ids move archetypes to their template names and items",
+          "[content-models][zud][model-naming]") {
+  constexpr std::int32_t kZudBytes = 2048;
+  const VS::test_support::ModelRoot root(
+      {{.path = "MAP/Z001U00.ZUD", .bytes = Bytes(kZudBytes, std::byte{3})},
+       {.path = "MAP/ZONE001.ZND",
+        .bytes =
+            NamingZone(VS::test_support::ModelRoot::kFirstLba, kZudBytes)}});
+  WriteArchetypeSample(root.Root(), ItemNumberSample(),
+                       VS::Extract::kItemNumberArchetypeVersion);
+  VS::test_support::WriteTestFile(
+      root.Root(), content::kItemTablePath,
+      content::FormatItems(VS::test_support::AllItemRows()));
+
+  const auto report =
+      VS::test_support::Required(VS::Extract::UpgradeModelIds(root.Root()));
+  CHECK(report.renamed == 1);
+  // models\zud empties and goes; the header names its blade and shield.
+  constexpr std::string_view kNamedFile =
+      "models/archetypes/training-guard.json";
+  CHECK(VS::test_support::Required(content::ParseJsonText(
+            ReadModel(root.Root() / fs::path(kNamedFile)), kNamedFile)) ==
+        LabelledSample());
+  CHECK_FALSE(fs::exists(root.Root() / fs::path(kNumberedFile)));
+  CHECK_FALSE(fs::exists(root.Root() / "models" / "zud"));
+  const auto manifest =
+      VS::test_support::Required(content::LoadConversionManifest(root.Root()));
+  REQUIRE(manifest.has_value());
+  const content::ConversionOutput* named =
+      manifest->Find("archetype.training-guard");
+  REQUIRE(named != nullptr);
+  CHECK(named->files == std::vector<std::string>{std::string(kNamedFile)});
+  const content::ConversionOutput* alias =
+      manifest->Find("archetype.map.z001u00");
+  REQUIRE(alias != nullptr);
+  CHECK(alias->alias_of == "archetype.training-guard");
+  CHECK(ZudConverterVersion(root.Root()) ==
+        content::kZudArchetypeConverterVersion);
+  CHECK(VS::test_support::Required(VS::Extract::UpgradeModelIds(root.Root()))
             .written == 0);
 }
 
@@ -463,7 +550,10 @@ TEST_CASE("Typed archetypes preserve the complete extracted ZUD corpus",
   const auto events = VS::test_support::ExtractedEventLengths(*models);
   std::size_t archetypes = 0;
   for (const auto& output : store->Conversions()->outputs) {
-    if (output.converter != content::kZudArchetypeConverterName) continue;
+    if (output.converter != content::kZudArchetypeConverterName ||
+        !output.alias_of.empty()) {
+      continue;
+    }
     CheckTypedArchetype(*store, output, *models, events);
     ++archetypes;
   }

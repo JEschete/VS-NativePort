@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <memory>
@@ -10,6 +11,8 @@
 #include <string_view>
 #include <variant>
 
+#include "Content/CatalogTable.hpp"
+#include "Content/GameplayDomains.hpp"
 #include "Content/JsonText.hpp"
 #include "Content/SeqFile.hpp"
 #include "Content/ZudFile.hpp"
@@ -18,11 +21,12 @@
 // §6.2.5, #200), in schema vs.actor-archetype
 // (Native/Content/schemas/actor-archetype.schema.json). It names the parts
 // ZudFile.hpp holds instead of copying them:
-//   header       the identity bytes under their meanings: model, blade and
-//                shield item ids, weapon category, materials by name and
-//                movement class
+//   header       the identity bytes under their meanings: model, the blade
+//                and shield by item id (blade.rapier, shield.buckler), weapon
+//                category and materials by name, and the movement class as
+//                kEnemyMovementFlags names
 //   body         {"model": id}, a converted character model, or
-//                {"file": "<NAME>.gltf"}, a model of its own beside the JSON
+//                {"file": "<slug>.gltf"}, a model of its own beside the JSON
 //   weapon,      null or {"model": id}, a converted weapon
 //   shield
 //   common_animation, battle_animation
@@ -37,18 +41,33 @@
 namespace VS::Content {
 
 inline constexpr std::string_view kActorArchetypeSchema = "vs.actor-archetype";
-inline constexpr std::uint32_t kActorArchetypeSchemaVersion = 5;
-// The zud-json converter writes each MAP\*.ZUD as <directory>/<ZUD>.json, and
-// a body no converted model matches as <directory>/<ZUD>.gltf.
+inline constexpr std::uint32_t kActorArchetypeSchemaVersion = 6;
+// The zud-json converter writes each MAP\*.ZUD archetype.<slug> as
+// <directory>/<slug>.json, and a body no converted model matches as
+// <directory>/<slug>.gltf, model model.archetype.<slug>.
 inline constexpr std::string_view kZudArchetypeConverterName = "zud-json";
-inline constexpr std::uint32_t kZudArchetypeConverterVersion = 8;
-inline constexpr auto kArchetypeDirectory = "models/zud";
+inline constexpr std::uint32_t kZudArchetypeConverterVersion = 9;
+inline constexpr auto kArchetypeDirectory = "models/archetypes";
 
 // The equipped weapon category of an archetype without a blade
 // (func_80077240's i = 0xA); 1-9 are the blade's kBladeCategories.
 inline constexpr std::uint8_t kBareHandsWeaponCategory = 10;
-// A shield's header byte is its item id minus this; 0 is no shield.
-inline constexpr int kArchetypeShieldItemOffset = 31;
+// A shield's header byte is its item's legacy id minus this; 0 is no shield.
+inline constexpr std::uint32_t kArchetypeShieldItemOffset = 31;
+
+// The header's weapon categories: the blade categories, then bare hands as
+// the learning catalog names it. 0 never occurs; loadSeq would read it as the
+// common sequence.
+inline constexpr auto kArchetypeWeaponCategories = [] {
+  std::array<EnumValue, kBareHandsWeaponCategory> values{};
+  for (std::size_t index = 1; index < kBladeCategories.size(); ++index) {
+    values.at(index - 1) = kBladeCategories.at(index);
+  }
+  values.back() = {.code = kBareHandsWeaponCategory, .name = "bare-hands"};
+  return values;
+}();
+
+class ItemCatalog;
 
 // The identity bytes (ZudData, MENU9.PRG); the file's eighth byte is zero.
 // The encyclopedia preview passes each to vs_battle_populateDataSlot.
@@ -77,9 +96,34 @@ struct ArchetypeHeader {
     const std::array<std::uint8_t, kZudIdentityBytes>& identity) noexcept;
 [[nodiscard]] std::array<std::uint8_t, kZudIdentityBytes> ZudIdentityOf(
     const ArchetypeHeader& header) noexcept;
-// The header member of an archetype document, as ActorArchetypeJson writes
-// it.
-[[nodiscard]] JsonDocument ArchetypeHeaderJson(const ArchetypeHeader& header);
+
+// The header as an archetype document holds it: the blade and shield by item
+// id (Content/ItemCatalog.hpp), nothing for none, so an edit names the item
+// instead of its number.
+struct ArchetypeHeaderDocument {
+  std::uint8_t model_id = 0;
+  std::optional<std::string> blade;  // blade.rapier
+  std::uint8_t weapon_category = 0;
+  std::uint8_t weapon_material = 0;
+  std::optional<std::string> shield;  // shield.buckler
+  std::uint8_t shield_material = 0;
+  std::uint8_t movement_class = 0;  // kEnemyMovementFlags bits
+
+  bool operator==(const ArchetypeHeaderDocument&) const = default;
+};
+
+// The identity bytes `header` names: each item must be in `items` and of the
+// kind its member holds. `items` may be null when the header names no item.
+[[nodiscard]] std::expected<ArchetypeHeader, std::string>
+ResolveArchetypeHeader(const ArchetypeHeaderDocument& header,
+                       const ItemCatalog* items);
+// The document form of `header`: each item byte must number a blade or shield
+// definition of `items`.
+[[nodiscard]] std::expected<ArchetypeHeaderDocument, std::string>
+NameArchetypeHeader(const ArchetypeHeader& header, const ItemCatalog* items);
+// The header member ActorArchetypeJson writes.
+[[nodiscard]] JsonDocument ArchetypeHeaderJson(
+    const ArchetypeHeaderDocument& header);
 
 // A part that is another conversion output, named by its id.
 struct ArchetypeReference {
@@ -90,7 +134,7 @@ struct ArchetypeReference {
 
 // A body model of the archetype's own: a glTF file name in its directory.
 struct ArchetypeOwnModel {
-  std::string file;  // e.g. Z049U06.gltf
+  std::string file;  // e.g. nothing.gltf
 
   bool operator==(const ArchetypeOwnModel&) const = default;
 };
@@ -104,7 +148,7 @@ using ArchetypeAnimation =  // NOLINTNEXTLINE(whitespace/indent_namespace)
 struct ActorArchetypeDocument {
   std::string source;  // the disc path, e.g. MAP/Z001U00.ZUD
   std::string source_sha256;
-  ArchetypeHeader header;
+  ArchetypeHeaderDocument header;
   ArchetypeBody body;
   std::optional<ArchetypeReference> weapon;
   std::optional<ArchetypeReference> shield;
@@ -148,7 +192,7 @@ struct ActorArchetypeDefinition {
 [[nodiscard]] std::expected<ActorArchetypeDocument, std::string>
 ActorArchetypeOf(const JsonDocument& json, std::string_view where);
 
-// The stem of an own model's file name ("Z049U06" for "Z049U06.gltf"), or
+// The stem of an own model's file name ("nothing" for "nothing.gltf"), or
 // nothing when it is not a plain .gltf name in the archetype's directory.
 [[nodiscard]] std::optional<std::string_view> ArchetypeModelStem(
     std::string_view file) noexcept;

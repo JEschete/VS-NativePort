@@ -7,7 +7,6 @@
 #include <cstdint>
 #include <expected>
 #include <format>
-#include <iterator>
 #include <optional>
 #include <span>
 #include <string>
@@ -19,6 +18,7 @@
 #include "Content/CatalogTable.hpp"
 #include "Content/ConversionManifest.hpp"
 #include "Content/GameplayDomains.hpp"
+#include "Content/ItemCatalog.hpp"
 #include "Content/JsonText.hpp"
 #include "Content/SeqFile.hpp"
 #include "Content/ShpModelFiles.hpp"
@@ -32,18 +32,6 @@ using Result = std::expected<T, std::string>;
 
 constexpr std::string_view kModelExtension = ".gltf";
 constexpr std::int64_t kByteMax = 0xFF;
-constexpr std::int64_t kFirstShieldItem = kArchetypeShieldItemOffset + 1;
-
-// The header's weapon categories: the blade categories, then bare hands as
-// the learning catalog names it. 0 never occurs; loadSeq would read it as the
-// common sequence.
-constexpr auto kWeaponCategories = [] {
-  std::array<EnumValue, kBareHandsWeaponCategory> values{};
-  std::copy(std::next(kBladeCategories.begin()), kBladeCategories.end(),
-            values.begin());
-  values.back() = {.code = kBareHandsWeaponCategory, .name = "bare-hands"};
-  return values;
-}();
 
 template <typename... Visitors>
 struct Overloaded : Visitors... {
@@ -58,19 +46,22 @@ Json NameOf(std::span<const EnumValue> domain, std::int64_t code) {
   return std::string(found->name);
 }
 
-Json ItemJson(std::int64_t item, std::int64_t offset) {
-  return item == 0 ? Json(nullptr) : Json(item + offset);
+Json ItemJson(const std::optional<std::string>& item) {
+  return item ? Json(*item) : Json(nullptr);
 }
 
-Json HeaderJson(const ArchetypeHeader& header) {
+Json HeaderJson(const ArchetypeHeaderDocument& header) {
   Json json = Json::object();
   json["model_id"] = header.model_id;
-  json["blade_item_id"] = ItemJson(header.blade_item_id, 0);
-  json["weapon_category"] = NameOf(kWeaponCategories, header.weapon_category);
+  json["blade"] = ItemJson(header.blade);
+  json["weapon_category"] =
+      NameOf(kArchetypeWeaponCategories, header.weapon_category);
   json["weapon_material"] = NameOf(kMaterials, header.weapon_material);
-  json["shield_item_id"] = ItemJson(header.shield, kArchetypeShieldItemOffset);
+  json["shield"] = ItemJson(header.shield);
   json["shield_material"] = NameOf(kMaterials, header.shield_material);
-  json["movement_class"] = header.movement_class;
+  // kEnemyMovementFlags names all eight bits.
+  json["movement_class"] =
+      FormatFlags(kEnemyMovementFlags, header.movement_class);
   return json;
 }
 
@@ -116,17 +107,33 @@ Result<std::uint8_t> ByteOf(const JsonMembers& members, std::string_view key) {
   });
 }
 
-// An item id from `first` to `first` + 254 as its header byte, or 0 for null.
-Result<std::uint8_t> ItemOf(const JsonMembers& members, std::string_view key,
-                            std::int64_t first) {
+// An item id, or nothing for null; the loader resolves it in the item
+// catalog.
+Result<std::optional<std::string>> ItemOf(const JsonMembers& members,
+                                          std::string_view key) {
   auto value = members.Get(key);
   if (!value) return std::unexpected(value.error());
-  if ((*value)->is_null()) return std::uint8_t{0};
-  const std::int64_t offset = first - 1;
-  return members.Integer(key, first, offset + kByteMax)
-      .transform([offset](std::int64_t item) {
-        return static_cast<std::uint8_t>(item - offset);
-      });
+  if ((*value)->is_null()) return std::nullopt;
+  auto id = members.String(key);
+  if (!id) return std::unexpected(id.error());
+  if (!IsContentId(*id)) {
+    return std::unexpected(
+        std::format("{} \"{}\" is not a content id", members.Where(key), *id));
+  }
+  return std::optional(std::move(*id));
+}
+
+Result<std::uint8_t> MovementOf(const JsonMembers& members) {
+  constexpr std::string_view kKey = "movement_class";
+  auto text = members.String(kKey);
+  if (!text) return std::unexpected(text.error());
+  auto bits = ParseFlags(kEnemyMovementFlags, *text);
+  if (!bits || *bits > kByteMax) {
+    return std::unexpected(
+        std::format("{} \"{}\": {}", members.Where(kKey), *text,
+                    bits ? "more than one byte of flags" : bits.error()));
+  }
+  return static_cast<std::uint8_t>(*bits);
 }
 
 // The code of the name `key` holds in `domain`.
@@ -146,30 +153,82 @@ Result<std::uint8_t> CodeOf(const JsonMembers& members, std::string_view key,
   return static_cast<std::uint8_t>(found->code);
 }
 
-Result<ArchetypeHeader> HeaderOf(const JsonMembers& members) {
+Result<ArchetypeHeaderDocument> HeaderOf(const JsonMembers& members) {
   auto value = members.Get("header");
   if (!value) return std::unexpected(value.error());
   const JsonMembers header(**value, members.Where("header"));
-  if (auto only = header.Only({"model_id", "blade_item_id", "weapon_category",
-                               "weapon_material", "shield_item_id",
-                               "shield_material", "movement_class"});
+  if (auto only = header.Only({"model_id", "blade", "weapon_category",
+                               "weapon_material", "shield", "shield_material",
+                               "movement_class"});
       !only) {
     return std::unexpected(only.error());
   }
-  const std::array<Result<std::uint8_t>, kZudIdentityBytes - 1> bytes{
+  const std::array<Result<std::uint8_t>, 5> bytes{
       ByteOf(header, "model_id"),
-      ItemOf(header, "blade_item_id", 1),
-      CodeOf(header, "weapon_category", kWeaponCategories),
+      CodeOf(header, "weapon_category", kArchetypeWeaponCategories),
       CodeOf(header, "weapon_material", kMaterials),
-      ItemOf(header, "shield_item_id", kFirstShieldItem),
-      CodeOf(header, "shield_material", kMaterials),
-      ByteOf(header, "movement_class")};
-  std::array<std::uint8_t, kZudIdentityBytes> identity{};
-  for (std::size_t index = 0; index < bytes.size(); ++index) {
-    if (!bytes.at(index)) return std::unexpected(bytes.at(index).error());
-    identity.at(index) = *bytes.at(index);
+      CodeOf(header, "shield_material", kMaterials), MovementOf(header)};
+  for (const auto& byte : bytes) {
+    if (!byte) return std::unexpected(byte.error());
   }
-  return ArchetypeHeaderOf(identity);
+  auto blade = ItemOf(header, "blade");
+  if (!blade) return std::unexpected(blade.error());
+  auto shield = ItemOf(header, "shield");
+  if (!shield) return std::unexpected(shield.error());
+  return ArchetypeHeaderDocument{.model_id = *bytes[0],
+                                 .blade = std::move(*blade),
+                                 .weapon_category = *bytes[1],
+                                 .weapon_material = *bytes[2],
+                                 .shield = std::move(*shield),
+                                 .shield_material = *bytes[3],
+                                 .movement_class = *bytes[4]};
+}
+
+// The header byte of item `id` of `kind`, whose legacy id minus `offset` it
+// is; 0 for none.
+Result<std::uint8_t> ItemByte(const std::optional<std::string>& id,
+                              ItemKind kind, std::uint32_t offset,
+                              const ItemCatalog* items, std::string_view key) {
+  if (!id) return std::uint8_t{0};
+  const std::string_view name = ItemKindName(kind);
+  if (items == nullptr) {
+    return std::unexpected(std::format(
+        "header.{} names {}, but there is no item catalog", key, *id));
+  }
+  const auto found = items->Find(*id);
+  const ItemDefinition* const item = found ? items->Get(*found) : nullptr;
+  if (item == nullptr || item->kind != kind) {
+    return std::unexpected(std::format(
+        "header.{} \"{}\" is no {} of the item catalog", key, *id, name));
+  }
+  const std::uint32_t byte = item->legacy_id - offset;
+  if (item->legacy_id <= offset || byte > kByteMax) {
+    return std::unexpected(std::format(
+        "header.{} \"{}\" has legacy id {}, which no header byte holds", key,
+        *id, item->legacy_id));
+  }
+  return static_cast<std::uint8_t>(byte);
+}
+
+// The id of the `kind` item header byte `byte` numbers; nothing for 0.
+Result<std::optional<std::string>> ItemName(std::uint8_t byte, ItemKind kind,
+                                            std::uint32_t offset,
+                                            const ItemCatalog* items,
+                                            std::string_view key) {
+  if (byte == 0) return std::nullopt;
+  const std::uint32_t legacy = byte + offset;
+  if (items == nullptr) {
+    return std::unexpected(std::format(
+        "header.{} is item {}, but there is no item catalog", key, legacy));
+  }
+  const auto found = items->FindLegacy(legacy);
+  const ItemDefinition* const item = found ? items->Get(*found) : nullptr;
+  if (item == nullptr || item->kind != kind) {
+    return std::unexpected(
+        std::format("header.{} is item {}, which is no {} of the item catalog",
+                    key, legacy, ItemKindName(kind)));
+  }
+  return std::optional(item->id);
 }
 
 Result<ArchetypeReference> ReferenceOf(const JsonMembers& members,
@@ -271,8 +330,41 @@ std::array<std::uint8_t, kZudIdentityBytes> ZudIdentityOf(
           header.movement_class,  0};
 }
 
-JsonDocument ArchetypeHeaderJson(const ArchetypeHeader& header) {
+JsonDocument ArchetypeHeaderJson(const ArchetypeHeaderDocument& header) {
   return HeaderJson(header);
+}
+
+std::expected<ArchetypeHeader, std::string> ResolveArchetypeHeader(
+    const ArchetypeHeaderDocument& header, const ItemCatalog* items) {
+  auto blade = ItemByte(header.blade, ItemKind::kBlade, 0, items, "blade");
+  if (!blade) return std::unexpected(blade.error());
+  auto shield = ItemByte(header.shield, ItemKind::kShield,
+                         kArchetypeShieldItemOffset, items, "shield");
+  if (!shield) return std::unexpected(shield.error());
+  return ArchetypeHeader{.model_id = header.model_id,
+                         .blade_item_id = *blade,
+                         .weapon_category = header.weapon_category,
+                         .weapon_material = header.weapon_material,
+                         .shield = *shield,
+                         .shield_material = header.shield_material,
+                         .movement_class = header.movement_class};
+}
+
+std::expected<ArchetypeHeaderDocument, std::string> NameArchetypeHeader(
+    const ArchetypeHeader& header, const ItemCatalog* items) {
+  auto blade =
+      ItemName(header.blade_item_id, ItemKind::kBlade, 0, items, "blade");
+  if (!blade) return std::unexpected(blade.error());
+  auto shield = ItemName(header.shield, ItemKind::kShield,
+                         kArchetypeShieldItemOffset, items, "shield");
+  if (!shield) return std::unexpected(shield.error());
+  return ArchetypeHeaderDocument{.model_id = header.model_id,
+                                 .blade = *std::move(blade),
+                                 .weapon_category = header.weapon_category,
+                                 .weapon_material = header.weapon_material,
+                                 .shield = *std::move(shield),
+                                 .shield_material = header.shield_material,
+                                 .movement_class = header.movement_class};
 }
 
 std::optional<std::string_view> ArchetypeModelStem(

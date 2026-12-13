@@ -70,7 +70,7 @@ constexpr std::uint32_t kZoneSector = 106;
 constexpr std::int32_t kSector = 2048;
 constexpr std::string_view kZonePath = "MAP/ZONE001.ZND";
 constexpr std::string_view kZudPath = "MAP/Z001U00.ZUD";
-constexpr std::string_view kArchetypeId = "archetype.map.z001u00";
+constexpr std::string_view kArchetypeId = "archetype.bb-1";
 constexpr std::string_view kEnemyId = "enemy.map.zone001.00";
 // No area map names the fixture's rooms.
 constexpr std::string_view kRoomId = "room.untitled-001";
@@ -148,7 +148,7 @@ void RecordArchetype(const fs::path& root) {
   VS::test_support::WriteAudioCatalog(root);
   VS::test_support::WriteTestFile(root, content::kActionsPath,
                                   VS::test_support::SyntheticActionsText());
-  VS::test_support::WriteTestFile(root, "models/zud/Z001U00.json", "{}");
+  VS::test_support::WriteTestFile(root, "models/archetypes/bb-1.json", "{}");
   const auto output = [&root](std::string_view id, std::string_view source,
                               std::string_view converter,
                               std::vector<std::string> files) {
@@ -169,7 +169,7 @@ void RecordArchetype(const fs::path& root) {
   extract::ReplaceConverterOutputs(
       manifest, content::kZudArchetypeConverterName, 1,
       {output(kArchetypeId, kZudPath, content::kZudArchetypeConverterName,
-              {"models/zud/Z001U00.json"})});
+              {"models/archetypes/bb-1.json"})});
   extract::ReplaceConverterOutputs(
       manifest, content::kRoomConverterName, content::kRoomConverterVersion,
       {output(kRoomId, "MAP/MAP001.MPD", content::kRoomConverterName,
@@ -942,7 +942,7 @@ TEST_CASE("Zone conversion refuses missing and stale archetypes atomically",
     reason = "convert the models first";
   }
   SECTION("deleted converted archetype") {
-    REQUIRE(fs::remove(root.Root() / "models/zud/Z001U00.json"));
+    REQUIRE(fs::remove(root.Root() / "models/archetypes/bb-1.json"));
     reason = "archetype output files are missing";
   }
   for (const bool force : {false, true}) {
@@ -1192,7 +1192,7 @@ TEST_CASE("The zone converter names the read it cannot resolve",
        "MAP/ZONE001.ZND: enemy.map.zone001.00: reserved byte 0x05A is 4, not "
        "the 0 it always holds"},
       {SampleZone(), false,
-       "MAP/ZONE001.ZND: enemy.map.zone001.00 loads archetype.map.z001u00, "
+       "MAP/ZONE001.ZND: enemy.map.zone001.00 loads archetype.bb-1, "
        "which the zud-json converter has not recorded (convert the models "
        "first)"},
   };

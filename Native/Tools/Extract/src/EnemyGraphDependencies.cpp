@@ -11,6 +11,7 @@
 
 #include "Content/ConvertedModels.hpp"
 #include "Content/EnemyCatalogLoading.hpp"
+#include "Content/ItemCatalog.hpp"
 #include "Content/JsonText.hpp"
 #include "Content/MaterialCatalog.hpp"
 #include "Content/ShpModelFiles.hpp"
@@ -22,8 +23,11 @@ namespace {
 
 class DependencyCollector {
  public:
-  explicit DependencyCollector(const Content::DataStore& store)
-      : store_(store), resources_(store), hashes_(store.Root()) {}
+  // The archetype headers name their items from `items`: the graph's item
+  // table, since a resource-only store has no item catalog.
+  DependencyCollector(const Content::DataStore& store,
+                      const Content::ItemCatalog& items)
+      : store_(store), resources_(store, &items), hashes_(store.Root()) {}
 
   std::expected<std::vector<Content::SourceDependency>, std::string> Run(
       const EnemySourceCollection& sources,
@@ -296,7 +300,8 @@ CollectEnemyGraphDependencies(const Content::DataStore& store,
                               const EnemySourceCollection& sources,
                               const EnemyGraphResources& resources,
                               const ImportedEnemyGraph& graph) {
-  return DependencyCollector(store).Run(sources, resources, graph);
+  return DependencyCollector(store, resources.items)
+      .Run(sources, resources, graph);
 }
 
 }  // namespace VS::Extract

@@ -147,7 +147,7 @@ int Usage() {
       "effect texture sheets\n"
       "      (OBJ/E*.ETM) to PNG under textures/actors/ and the enemy "
       "bundles (MAP/*.ZUD) to JSON\n"
-      "      archetypes under models/zud/;\n"
+      "      archetypes under models/archetypes/;\n"
       "      models converts again only what changed (--force: everything, "
       "replacing edited models).\n"
       "      extract also converts the sound banks (SOUND/WAVE*.DAT) to WAV "
@@ -859,9 +859,9 @@ int ConvertRooms(const fs::path& root, bool force) {
 }
 
 // models/characters/ and models/weapons/ glTF models, models/animation-sets/
-// JSON sets, textures/actors/ effect texture images, models/zud/ enemy
+// JSON sets, textures/actors/ effect texture images, models/archetypes/ enemy
 // archetypes and their manifest.json outputs from the disc files already under
-// root. The archetypes name the models, so they convert last.
+// root. The archetypes name the models and items, so they convert last.
 int ConvertModels(const fs::path& root, bool force) {
   const auto characters = Extract::ConvertDiscModels(root, force);
   if (!characters) {
@@ -902,6 +902,12 @@ int ConvertModels(const fs::path& root, bool force) {
                     textures->converted, textures->unchanged,
                     textures->removed);
   if (LogRequestConversion(root, force) != 0) return 1;
+  // The archetype headers name their blades and shields by item id.
+  const auto items = Extract::ConvertDiscItems(root, force);
+  if (!items) {
+    VS::Core::LogError("extract", "items: {}", items.error());
+    return 1;
+  }
   const auto archetypes = Extract::ConvertDiscArchetypes(root, force);
   if (!archetypes) {
     VS::Core::LogError("extract", "{}", archetypes.error());

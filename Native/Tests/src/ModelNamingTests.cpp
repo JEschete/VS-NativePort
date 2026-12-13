@@ -9,6 +9,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "Content/ActorArchetype.hpp"
 #include "Content/ConversionManifest.hpp"
 #include "Content/ConvertedModels.hpp"
 #include "Content/DataStore.hpp"
@@ -89,6 +90,32 @@ TEST_CASE("Models take the first template or workshop name that shows them",
         "animation.ashley-riot.dagger");
 }
 
+TEST_CASE("Archetypes take the first template name that loads them",
+          "[content-models][model-naming]") {
+  const std::vector<std::string> zuds{"MAP/Z009U17.ZUD", "MAP/Z009U16.ZUD",
+                                      "MAP/Z003U00.ZUD", "MAP/Z001U00.ZUD"};
+  // A placeholder names nothing, nor does a template without a ZUD; a
+  // repeated name takes -2 in path order.
+  const std::vector<extract::TemplateArchetype> templates{
+      {.name = "Guildenstern", .zud = "MAP/Z001U00.ZUD"},
+      {.name = "[control 0xE7]", .zud = "MAP/Z003U00.ZUD"},
+      {.name = "Zombie", .zud = "MAP/Z009U17.ZUD"},
+      {.name = "Ogre", .zud = "MAP/Z001U00.ZUD"},
+      {.name = "Zombie", .zud = "MAP/Z009U16.ZUD"},
+      {.name = "Wraith", .zud = ""}};
+
+  const extract::PathIdentities expected{
+      {"MAP/Z001U00.ZUD",
+       {.id = "archetype.guildenstern", .display_name = "Guildenstern"}},
+      {"MAP/Z003U00.ZUD",
+       {.id = "archetype.untitled-z003u00", .display_name = ""}},
+      {"MAP/Z009U16.ZUD", {.id = "archetype.zombie", .display_name = "Zombie"}},
+      {"MAP/Z009U17.ZUD",
+       {.id = "archetype.zombie-2", .display_name = "Zombie"}}};
+  CHECK(Required(extract::NameArchetypes(zuds, templates)) == expected);
+  CHECK(extract::ModelFileStem("archetype.zombie-2") == "zombie-2");
+}
+
 // `legacy` is a fileless alias whose files are those of `id`.
 void CheckAlias(const content::ConversionManifest& conversions,
                 std::string_view legacy, std::string_view id) {
@@ -114,13 +141,15 @@ TEST_CASE("Extracted models are named and keep their disc ids as aliases",
   if (conversions == nullptr) FAIL("missing conversion manifest");
 
   // Each pair: a disc-path id and the semantic id it aliases.
-  constexpr std::array<std::pair<std::string_view, std::string_view>, 6>
+  constexpr std::array<std::pair<std::string_view, std::string_view>, 8>
       kAliases{{{"model.obj.00", "model.character.ashley-riot"},
                 {"model.obj.83", "model.character.sydney"},
                 {"model.obj.1b", "model.character.untitled-027"},
                 {"animation.obj.00_bt1", "animation.ashley-riot.dagger"},
                 {"animation.obj.83_bt2", "animation.sydney.sword"},
-                {"model.obj.4f.wep", "model.weapon.voulge"}}};
+                {"model.obj.4f.wep", "model.weapon.voulge"},
+                {"archetype.map.z001u00", "archetype.guildenstern"},
+                {"archetype.map.z009u16", "archetype.zombie-2"}}};
   for (const auto& [legacy, id] : kAliases) {
     CheckAlias(*conversions, legacy, id);
   }
@@ -141,13 +170,14 @@ TEST_CASE("Extracted models leave only the unnamed ones untitled",
   if (conversions == nullptr) FAIL("missing conversion manifest");
 
   // Each named output keeps exactly its disc-path alias. The counts are the
-  // models and banks no template, workshop result or slot names.
+  // models, banks and archetypes no template, workshop result or slot names.
   std::map<std::string, std::size_t, std::less<>> untitled;
   std::map<std::string, std::size_t, std::less<>> aliases;
   const std::map<std::string_view, std::string_view> prefixes{
       {content::kShpModelConverterName, extract::kCharacterModelIdPrefix},
       {content::kWepModelConverterName, extract::kWeaponModelIdPrefix},
-      {content::kSeqAnimationConverterName, extract::kSequenceBankIdPrefix}};
+      {content::kSeqAnimationConverterName, extract::kSequenceBankIdPrefix},
+      {content::kZudArchetypeConverterName, extract::kArchetypeIdPrefix}};
   for (const content::ConversionOutput& output : conversions->outputs) {
     const auto prefix = prefixes.find(output.converter);
     if (prefix == prefixes.end()) continue;
@@ -162,11 +192,13 @@ TEST_CASE("Extracted models leave only the unnamed ones untitled",
   const std::map<std::string, std::size_t, std::less<>> expected_untitled{
       {std::string(content::kSeqAnimationConverterName), 213},
       {std::string(content::kShpModelConverterName), 94},
-      {std::string(content::kWepModelConverterName), 21}};
+      {std::string(content::kWepModelConverterName), 21},
+      {std::string(content::kZudArchetypeConverterName), 12}};
   const std::map<std::string, std::size_t, std::less<>> expected_aliases{
       {std::string(content::kSeqAnimationConverterName), 700},
       {std::string(content::kShpModelConverterName), 202},
-      {std::string(content::kWepModelConverterName), 127}};
+      {std::string(content::kWepModelConverterName), 127},
+      {std::string(content::kZudArchetypeConverterName), 455}};
   CHECK(untitled == expected_untitled);
   CHECK(aliases == expected_aliases);
 }

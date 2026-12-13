@@ -2,11 +2,15 @@
 
 #include <algorithm>
 #include <array>
+#include <filesystem>
 #include <format>
 #include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -14,6 +18,7 @@
 #include "Extract/AssetLabels.hpp"
 #include "Extract/ConverterBatch.hpp"
 #include "Extract/WorkshopAuthoring.hpp"
+#include "Platform/Paths.hpp"
 
 namespace VS::Extract {
 namespace {
@@ -198,6 +203,28 @@ std::expected<TableConversionReport, std::string> ConvertDiscItems(
       [&] { return Write(root, *imported, output.source_sha256, !force); });
   if (!published) return std::unexpected(published.error());
   return TableConversionReport{.converted = 1, .removed = *published};
+}
+
+std::expected<ItemTable, std::string> ReadItemTable(
+    const std::filesystem::path& root) {
+  const std::filesystem::path path =
+      root / Platform::Utf8Path(Content::kItemTablePath);
+  std::error_code error;
+  const bool exists = std::filesystem::exists(path, error);
+  if (error) {
+    return std::unexpected(
+        std::format("{}: {}", Platform::PathText(path), error.message()));
+  }
+  if (!exists) return nullptr;
+  auto bytes = ReadFileBytes(path);
+  if (!bytes) return std::unexpected(bytes.error());
+  auto items = Content::ParseItems(std::string_view(
+      reinterpret_cast<const char*>(bytes->data()), bytes->size()));
+  if (!items) {
+    return std::unexpected(
+        std::format("{}: {}", Content::kItemTablePath, items.error()));
+  }
+  return std::make_shared<const Content::ItemCatalog>(*std::move(items));
 }
 
 }  // namespace VS::Extract

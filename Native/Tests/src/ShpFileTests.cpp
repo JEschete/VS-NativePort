@@ -3555,7 +3555,7 @@ TEST_CASE(
 constexpr std::string_view kZudPath = "MAP/Z001U00.ZUD";
 constexpr std::string_view kBorrowingZudPath = "MAP/Z001U01.ZUD";
 constexpr std::string_view kTexturedZudPath = "MAP/Z001U02.ZUD";
-constexpr std::string_view kZudFile = "Z001U00.json";
+constexpr std::string_view kZudFile = "untitled-z001u00.json";
 // The reads of ZudSources' sources: the bank, its owner, then the ZUDs.
 constexpr std::size_t kOwnerRead = 1;
 constexpr std::size_t kZudRead = 2;
@@ -3645,12 +3645,22 @@ void CheckArchetypeOutput(const ModelRoot& root,
     return;
   }
   const std::vector<content::ConversionOutput>& outputs = (*manifest)->outputs;
-  const auto output = std::ranges::find(outputs, expected.source,
-                                        &content::ConversionOutput::source);
+  const auto output = std::ranges::find_if(
+      outputs, [&](const content::ConversionOutput& entry) {
+        return entry.source == expected.source && entry.alias_of.empty();
+      });
   REQUIRE(output != outputs.end());
   CHECK(output->id == expected.id);
   CHECK(output->converter == content::kZudArchetypeConverterName);
   CHECK(output->files == expected.files);
+  // The disc-path id stays as a fileless alias of the named archetype.
+  const auto alias = std::ranges::find_if(
+      outputs, [&](const content::ConversionOutput& entry) {
+        return entry.source == expected.source && !entry.alias_of.empty();
+      });
+  REQUIRE(alias != outputs.end());
+  CHECK(alias->alias_of == expected.id);
+  CHECK(alias->files.empty());
   std::vector<std::string> dependencies;
   for (const content::SourceDependency& dependency : output->dependencies) {
     dependencies.push_back(dependency.source);
@@ -3664,22 +3674,25 @@ void CheckArchetypeOutputs(const ModelRoot& root) {
   CheckArchetypeOutput(
       root,
       {.source = kZudPath,
-       .id = "archetype.map.z001u00",
-       .files = {"models/zud/Z001U00.json"},
+       .id = "archetype.untitled-z001u00",
+       .files = {"models/archetypes/untitled-z001u00.json"},
        .dependencies = {"BATTLE/BATTLE.PRG", "OBJ/4F.SHP", "OBJ/4F_BT1.SEQ"}});
-  CheckArchetypeOutput(
-      root, {.source = kBorrowingZudPath,
-             .id = "archetype.map.z001u01",
-             .files = {"models/zud/Z001U01.json", "models/zud/Z001U01.gltf",
-                       "models/zud/Z001U01.bin"},
-             .dependencies = {"BATTLE/BATTLE.PRG", "OBJ/4F.SHP"}});
+  CheckArchetypeOutput(root,
+                       {.source = kBorrowingZudPath,
+                        .id = "archetype.untitled-z001u01",
+                        .files = {"models/archetypes/untitled-z001u01.json",
+                                  "models/archetypes/untitled-z001u01.gltf",
+                                  "models/archetypes/untitled-z001u01.bin"},
+                        .dependencies = {"BATTLE/BATTLE.PRG", "OBJ/4F.SHP"}});
   CheckArchetypeOutput(
       root, {.source = kTexturedZudPath,
-             .id = "archetype.map.z001u02",
-             .files = {"models/zud/Z001U02.json", "models/zud/Z001U02.gltf",
-                       "models/zud/Z001U02.bin", "models/zud/Z001U02.png",
-                       "models/zud/Z001U02.image.json",
-                       "models/zud/Z001U02.palettes.png"},
+             .id = "archetype.untitled-z001u02",
+             .files = {"models/archetypes/untitled-z001u02.json",
+                       "models/archetypes/untitled-z001u02.gltf",
+                       "models/archetypes/untitled-z001u02.bin",
+                       "models/archetypes/untitled-z001u02.png",
+                       "models/archetypes/untitled-z001u02.image.json",
+                       "models/archetypes/untitled-z001u02.palettes.png"},
              .dependencies = {"BATTLE/BATTLE.PRG"}});
 }
 
@@ -3699,11 +3712,11 @@ void CheckArchetypeFiles(const ModelRoot& root) {
         content::JsonDocument::parse(
             R"({"animation": "animation.untitled-079.common"})"));
   CHECK(json->at("common_animation").at("bones") == kSampleBones);
-  CHECK(ParseGltf(ReadModel(directory / "Z001U01.gltf"))["images"] ==
+  CHECK(ParseGltf(ReadModel(directory / "untitled-z001u01.gltf"))["images"] ==
         content::JsonDocument::parse(
             R"([{"uri": "../characters/untitled-079.png"}])"));
-  CHECK(ParseGltf(ReadModel(directory / "Z001U02.gltf"))["images"] ==
-        content::JsonDocument::parse(R"([{"uri": "Z001U02.png"}])"));
+  CHECK(ParseGltf(ReadModel(directory / "untitled-z001u02.gltf"))["images"] ==
+        content::JsonDocument::parse(R"([{"uri": "untitled-z001u02.png"}])"));
 }
 
 // An edit to the model an archetype names survives a rerun and reaches the
@@ -3729,7 +3742,7 @@ void CheckEditedPartLoads(const ModelRoot& root, const Bytes& original) {
 // An edit to a body of the archetype's own survives a rerun and changes the
 // bytes it loads as.
 void CheckEditedOwnBodyLoads(const ModelRoot& root, const Bytes& original) {
-  root.EditGltf(content::kArchetypeDirectory, "Z001U01",
+  root.EditGltf(content::kArchetypeDirectory, "untitled-z001u01",
                 [](content::JsonDocument& gltf) {
                   SetCollisionRadius(gltf, kEditedRadius);
                 });
@@ -3796,17 +3809,20 @@ void CheckRefusedArchetypeLoads(const ModelRoot& root) {
   using content::JsonDocument;
   const std::vector<Refused> refusals{
       {"/body", JsonDocument::parse(R"({"model": "model.obj.99"})"),
-       "Z001U00.json's body names model.obj.99, which is not a"},
+       "untitled-z001u00.json's body names model.obj.99, which is not a"},
       {"/body",
        JsonDocument::parse(R"({"model": "animation.untitled-079.common"})"),
-       "Z001U00.json's body names animation.untitled-079.common, which is not "
+       "untitled-z001u00.json's body names animation.untitled-079.common, "
+       "which is not "
        "a"},
       {"/battle_animation",
        JsonDocument::parse(R"({"animation": "model.character.untitled-079"})"),
-       "Z001U00.json's battle animation names model.character.untitled-079, "
+       "untitled-z001u00.json's battle animation names "
+       "model.character.untitled-079, "
        "which is not a"},
-      {"/body", JsonDocument::parse(R"({"file": "Z001U01.gltf"})"),
-       "its body Z001U01.gltf is from MAP/Z001U01.ZUD, not MAP/Z001U00.ZUD"},
+      {"/body", JsonDocument::parse(R"({"file": "untitled-z001u01.gltf"})"),
+       "its body untitled-z001u01.gltf is from MAP/Z001U01.ZUD, not "
+       "MAP/Z001U00.ZUD"},
       {"/source_sha256", std::string(64, 'a'),
        "MAP/Z001U00.ZUD does not match its conversion manifest"},
   };
@@ -3888,8 +3904,12 @@ TEST_CASE("Typed archetypes assemble named and owned component definitions",
   REQUIRE(content::DataStore::Open(root.Root()).has_value());
   const auto definition =
       VS::test_support::Required(content::LoadActorArchetypeDefinition(
-          *content::DataStore::Get(), "archetype.map.z001u00"));
+          *content::DataStore::Get(), "archetype.untitled-z001u00"));
   CheckTypedArchetypeBody(*definition, original);
+  CHECK(
+      ErrorOf(content::LoadActorArchetypeDefinition(*content::DataStore::Get(),
+                                                    "archetype.map.z001u00"))
+          .contains("is a compatibility alias of archetype.untitled-z001u00"));
   CHECK_FALSE(definition->weapon);
   CHECK_FALSE(definition->shield);
   if (own) {
@@ -3908,12 +3928,12 @@ TEST_CASE("Archetype sharing distinguishes owned banks from equal named banks",
       ZudSources({{.path = std::string(kZudPath), .bytes = bytes},
                   {.path = std::string(kBorrowingZudPath), .bytes = bytes}}));
   REQUIRE(root.Convert().archetypes.converted == 2);
-  for (const auto file : {"Z001U00.json", "Z001U01.json"}) {
+  for (const auto file : {"untitled-z001u00.json", "untitled-z001u01.json"}) {
     const auto path = root.Root() / content::kArchetypeDirectory / file;
     auto json = VS::test_support::Required(
         content::ParseJsonText(ReadModel(path), file));
     json["common_animation"] = json["battle_animation"];
-    if (file == std::string_view("Z001U00.json")) {
+    if (file == std::string_view("untitled-z001u00.json")) {
       auto document =
           VS::test_support::Required(content::ActorArchetypeOf(json, file));
       auto& bank = member == "common_animation" ? document.common_animation
@@ -3927,10 +3947,12 @@ TEST_CASE("Archetype sharing distinguishes owned banks from equal named banks",
   }
   const auto store = VS::test_support::Required(
       content::DataStore::LoadResources(root.Root()));
-  const auto first = VS::test_support::Required(
-      content::LoadActorArchetypeDefinition(*store, "archetype.map.z001u00"));
-  const auto second = VS::test_support::Required(
-      content::LoadActorArchetypeDefinition(*store, "archetype.map.z001u01"));
+  const auto first =
+      VS::test_support::Required(content::LoadActorArchetypeDefinition(
+          *store, "archetype.untitled-z001u00"));
+  const auto second =
+      VS::test_support::Required(content::LoadActorArchetypeDefinition(
+          *store, "archetype.untitled-z001u01"));
   if (!first->common_animation || !second->common_animation ||
       !first->battle_animation || !second->battle_animation) {
     FAIL("Missing animation binding fixtures");
@@ -3962,7 +3984,8 @@ TEST_CASE("Archetype sharing retains the declared model alias identity",
   alias.alias_of = model->id;
   manifest->outputs.push_back(std::move(alias));
   REQUIRE(extract::WriteConversionManifest(root.Root(), *manifest));
-  const auto path = root.Root() / content::kArchetypeDirectory / "Z001U01.json";
+  const auto path =
+      root.Root() / content::kArchetypeDirectory / "untitled-z001u01.json";
   auto json = VS::test_support::Required(
       content::ParseJsonText(ReadModel(path), "second archetype"));
   json["body"] = {{"model", "model.fixture-alias"}};
@@ -3970,10 +3993,12 @@ TEST_CASE("Archetype sharing retains the declared model alias identity",
   WriteFile(path, std::as_bytes(std::span(text)));
   const auto store = VS::test_support::Required(
       content::DataStore::LoadResources(root.Root()));
-  const auto first = VS::test_support::Required(
-      content::LoadActorArchetypeDefinition(*store, "archetype.map.z001u00"));
-  const auto second = VS::test_support::Required(
-      content::LoadActorArchetypeDefinition(*store, "archetype.map.z001u01"));
+  const auto first =
+      VS::test_support::Required(content::LoadActorArchetypeDefinition(
+          *store, "archetype.untitled-z001u00"));
+  const auto second =
+      VS::test_support::Required(content::LoadActorArchetypeDefinition(
+          *store, "archetype.untitled-z001u01"));
   CHECK(first->body == second->body);
   const std::array inputs{first, second};
   const auto aliases =
@@ -4074,7 +4099,8 @@ struct GraphDependencyFixture {
     store = VS::test_support::Required(
         content::DataStore::LoadResources(root.Root()));
     sources.archetypes.clear();
-    for (const auto id : {"archetype.map.z001u00", "archetype.map.z001u01"}) {
+    for (const auto id :
+         {"archetype.untitled-z001u00", "archetype.untitled-z001u01"}) {
       sources.archetypes.emplace(
           id, VS::test_support::Required(
                   content::LoadActorArchetypeDefinition(*store, id)));
@@ -4214,8 +4240,8 @@ TEST_CASE(
   std::ranges::sort(alias.dependencies, {}, &content::SourceDependency::source);
   manifest.outputs.push_back(std::move(alias));
   REQUIRE(extract::WriteConversionManifest(fixture.root.Root(), manifest));
-  const auto path =
-      fixture.root.Root() / content::kArchetypeDirectory / "Z001U01.json";
+  const auto path = fixture.root.Root() / content::kArchetypeDirectory /
+                    "untitled-z001u01.json";
   auto json = VS::test_support::Required(
       content::ParseJsonText(ReadModel(path), "second archetype"));
   json["body"] = {{"model", "model.fixture-alias"}};
@@ -4240,7 +4266,7 @@ struct ArchetypeTemplateFixture {
       int index = 0) const {
     auto definition =
         VS::test_support::Required(content::LoadActorArchetypeDefinition(
-            *store, std::format("archetype.map.z001u{:02}", index)));
+            *store, std::format("archetype.untitled-z001u{:02}", index)));
     if (!definition->common_animation || !definition->battle_animation) {
       FAIL("Missing sample animation banks");
     }
@@ -4248,8 +4274,8 @@ struct ArchetypeTemplateFixture {
   }
 
   void Refuse(std::string_view expected) const {
-    const auto refused =
-        content::LoadActorArchetypeDefinition(*store, "archetype.map.z001u00");
+    const auto refused = content::LoadActorArchetypeDefinition(
+        *store, "archetype.untitled-z001u00");
     REQUIRE_FALSE(refused.has_value());
     INFO(refused.error());
     CHECK(refused.error().contains(expected));
@@ -4398,7 +4424,7 @@ TEST_CASE("Typed archetypes retain declared banks without binding them",
   REQUIRE(content::DataStore::Open(root.Root()).has_value());
   const auto definition =
       VS::test_support::Required(content::LoadActorArchetypeDefinition(
-          *content::DataStore::Get(), "archetype.map.z001u00"));
+          *content::DataStore::Get(), "archetype.untitled-z001u00"));
   if (!definition->body || !definition->battle_animation) {
     FAIL("missing declared components");
   }
@@ -4421,7 +4447,7 @@ TEST_CASE("Typed archetypes retain their components after store teardown",
     REQUIRE(content::DataStore::Open(root.Root()).has_value());
     definition =
         VS::test_support::Required(content::LoadActorArchetypeDefinition(
-            *content::DataStore::Get(), "archetype.map.z001u00"));
+            *content::DataStore::Get(), "archetype.untitled-z001u00"));
   }
   CheckTypedArchetypeBanks(*definition);
   if (!definition->body) FAIL("missing retained body");
@@ -4540,8 +4566,9 @@ TEST_CASE("Typed archetypes read native banks beyond legacy motion offsets",
   content::DataStore::ScopedOverride restore;
   REQUIRE(content::DataStore::Open(root.Root()).has_value());
   const auto& store = *content::DataStore::Get();
-  const auto definition = VS::test_support::Required(
-      content::LoadActorArchetypeDefinition(store, "archetype.map.z001u00"));
+  const auto definition =
+      VS::test_support::Required(content::LoadActorArchetypeDefinition(
+          store, "archetype.untitled-z001u00"));
   if (!definition->common_animation) FAIL("missing expanded common bank");
   const auto& bank = definition->common_animation->bank;
   CHECK(std::get<content::SeqOwn>(bank.clips.front().root).element ==
@@ -4632,7 +4659,7 @@ std::vector<content::CatalogTableSource> WriteArchetypeSpecies(
   WriteSpeciesTable(root, species,
                     "id,name,class,body_plan,archetype,legacy_kind\n"
                     "species.fixture,text.species.fixture,beast,body.fixture,"
-                    "archetype.map.z001u00,\n");
+                    "archetype.untitled-z001u00,\n");
   return {plans[0], plans[1], species};
 }
 
@@ -4681,7 +4708,7 @@ TEST_CASE(
   REQUIRE(root.Convert().archetypes.converted == 1);
   const auto tables = WriteArchetypeSpecies(root);
   const std::array identities{content::CatalogIdentitySource{
-      .table = "archetypes", .ids = {"archetype.map.z001u00"}}};
+      .table = "archetypes", .ids = {"archetype.untitled-z001u00"}}};
   content::DataStore::ScopedOverride restore;
   REQUIRE(content::DataStore::Open(root.Root()).has_value());
   const auto& store = *content::DataStore::Get();
@@ -4799,7 +4826,7 @@ content::CatalogDatabase ArchetypeEnemyDatabase(
     std::span<const content::CatalogTableSource> tables) {
   const std::array identities{
       content::CatalogIdentitySource{.table = "archetypes",
-                                     .ids = {"archetype.map.z001u00"}},
+                                     .ids = {"archetype.untitled-z001u00"}},
       content::CatalogIdentitySource{.table = "animations",
                                      .ids = {"animation.untitled-079.common"}},
       content::CatalogIdentitySource{.table = "character-models", .ids = {}},
@@ -5012,7 +5039,7 @@ TEST_CASE("Enemy catalog resource snapshots expire between graph reads",
   REQUIRE(content::DataStore::Open(root.Root()).has_value());
   const auto& store = *content::DataStore::Get();
   content::EnemyCatalogResourceScope original(store);
-  constexpr auto kArchetype = "archetype.map.z001u00";
+  constexpr auto kArchetype = "archetype.untitled-z001u00";
   constexpr auto kAnimation = "animation.untitled-079.common";
   REQUIRE(original.ValidateAnimation(kArchetype, kAnimation).has_value());
   EditArchetype(root, [](content::JsonDocument& json) {
@@ -5032,18 +5059,18 @@ TEST_CASE("Enemy archetypes share child snapshots only within their graph read",
   const ArchetypeTemplateFixture fixture(2);
   content::EnemyCatalogResourceScope scope(*fixture.store);
   const auto first =
-      VS::test_support::Required(scope.Archetype("archetype.map.z001u00"));
+      VS::test_support::Required(scope.Archetype("archetype.untitled-z001u00"));
   fixture.root.EditGltf(content::kShpModelDirectory, kLenderStem,
                         [](content::JsonDocument& gltf) {
                           gltf["asset"]["extras"]["vs"]["schema_version"] = 999;
                         });
   const auto second =
-      VS::test_support::Required(scope.Archetype("archetype.map.z001u01"));
+      VS::test_support::Required(scope.Archetype("archetype.untitled-z001u01"));
   CHECK(first->id != second->id);
   CHECK(first->body == second->body);
   CHECK(first->battle_animation == second->battle_animation);
   content::EnemyCatalogResourceScope changed(*fixture.store);
-  CHECK_FALSE(changed.Archetype("archetype.map.z001u01").has_value());
+  CHECK_FALSE(changed.Archetype("archetype.untitled-z001u01").has_value());
 }
 
 TEST_CASE("Enemy catalog scopes retry failures without aliasing identities",
@@ -5058,18 +5085,18 @@ TEST_CASE("Enemy catalog scopes retry failures without aliasing identities",
     original_body = json["body"];
     json["body"] = {{"model", "model.missing"}};
   });
-  CHECK_FALSE(scope.BodyBoneCount("archetype.map.z001u00").has_value());
+  CHECK_FALSE(scope.BodyBoneCount("archetype.untitled-z001u00").has_value());
   EditArchetype(root, [&original_body](content::JsonDocument& json) {
     json["body"] = original_body;
   });
   CHECK(VS::test_support::Required(
-            scope.BodyBoneCount("archetype.map.z001u00")) == 2);
+            scope.BodyBoneCount("archetype.untitled-z001u00")) == 2);
   REQUIRE(scope
-              .ValidateAnimation("archetype.map.z001u00",
+              .ValidateAnimation("archetype.untitled-z001u00",
                                  "animation.untitled-079.common")
               .has_value());
   CHECK_FALSE(
-      scope.ValidateAnimation("archetype.map.z001u00", "animation.missing")
+      scope.ValidateAnimation("archetype.untitled-z001u00", "animation.missing")
           .has_value());
   CHECK_FALSE(scope
                   .ValidateAnimation("archetype.missing",

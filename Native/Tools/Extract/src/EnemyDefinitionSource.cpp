@@ -9,6 +9,7 @@
 #include <iterator>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <string>
 #include <string_view>
@@ -17,9 +18,11 @@
 #include <vector>
 
 #include "Content/ConvertedModels.hpp"
+#include "Content/ItemCatalog.hpp"
 #include "Content/NativeText.hpp"
 #include "Content/ShpModelFiles.hpp"
 #include "Content/WepModelFiles.hpp"
+#include "Extract/ModelNaming.hpp"
 #include "Extract/ZndConversion.hpp"
 
 namespace VS::Extract {
@@ -72,10 +75,42 @@ std::expected<std::uint32_t, std::string> SourceZoneIndex(
   return index;
 }
 
+// Loads each archetype in a scope of its own. A resource-only store has no
+// item catalog, so the headers name their items from the supplied item
+// table, read when the first archetype needs it.
+class SourceArchetypes final {
+ public:
+  SourceArchetypes(const Content::DataStore& store,
+                   const Content::ZoneTableReader& read)
+      : store_(store), read_(read) {}
+
+  std::expected<std::shared_ptr<const Content::ActorArchetypeDefinition>,
+                std::string>
+  Load(std::string_view id) {
+    const Content::ItemCatalog* items = store_.Items();
+    if (items == nullptr) {
+      if (!items_) {
+        auto text = read_(Content::kItemTablePath);
+        if (!text) return std::unexpected(text.error());
+        auto parsed = Content::ParseItems(*text);
+        if (!parsed) return std::unexpected(parsed.error());
+        items_ = std::move(*parsed);
+      }
+      items = &*items_;
+    }
+    return Content::ActorModelResourceScope(store_, items).Archetype(id);
+  }
+
+ private:
+  const Content::DataStore& store_;
+  const Content::ZoneTableReader& read_;
+  std::optional<Content::ItemCatalog> items_;
+};
+
 std::expected<void, std::string> AppendSourceZone(
     EnemySourceCollection& collection, const Content::DataStore& store,
-    const Content::DataStore::Entry& entry,
-    const Content::ZoneTableReader& read) {
+    const Content::DataStore::Entry& entry, const PathIdentities& archetypes,
+    const Content::ZoneTableReader& read, SourceArchetypes& loader) {
   auto index = SourceZoneIndex(entry.path);
   if (!index) return std::unexpected(index.error());
   auto source = ReadSource(store.Root(), entry.path);
@@ -83,7 +118,8 @@ std::expected<void, std::string> AppendSourceZone(
   if (source->bytes.size() != entry.size) {
     return std::unexpected(entry.path + ": source size differs from files.tsv");
   }
-  auto records = ReadEnemySourceRecords(*source, *index, store.Entries(), read);
+  auto records = ReadEnemySourceRecords(*source, *index, store.Entries(),
+                                        archetypes, read);
   if (!records) return std::unexpected(records.error());
   collection.zones.push_back({source->path, HashOf(*source)});
   for (auto& record : *records) {
@@ -91,7 +127,7 @@ std::expected<void, std::string> AppendSourceZone(
     if (!fields) return std::unexpected(fields.error());
     const auto& id = fields->enemy.at("archetype").text;
     if (!collection.archetypes.contains(id)) {
-      auto archetype = Content::LoadActorArchetypeDefinition(store, id);
+      auto archetype = loader.Load(id);
       if (!archetype) {
         return std::unexpected(
             std::format("{}: {}: {}", entry.path, id, archetype.error()));
@@ -448,6 +484,7 @@ CanonicalEnemyArchetypes(
 std::expected<std::vector<EnemySourceRecord>, std::string>
 ReadEnemySourceRecords(const SourceFile& source, std::uint32_t zone_index,
                        std::span<const Content::DataStore::Entry> files,
+                       const PathIdentities& archetypes,
                        const Content::ZoneTableReader& read) {
   if (source.path != std::format("MAP/ZONE{:03}.ZND", zone_index)) {
     return std::unexpected(source.path +
@@ -455,7 +492,8 @@ ReadEnemySourceRecords(const SourceFile& source, std::uint32_t zone_index,
   }
   auto original = Content::DecodeZndFile(source.bytes);
   if (!original) return std::unexpected(source.path + ": " + original.error());
-  auto enemies = DecodeZoneEnemyRecords(source.path, *original, files);
+  auto enemies =
+      DecodeZoneEnemyRecords(source.path, *original, files, archetypes);
   if (!enemies) return std::unexpected(enemies.error());
   // Import-only rows: the zone column holds the zone file's legacy id.
   const Content::ZoneRecord zone{.id = Content::LegacyZoneId(zone_index),
@@ -513,9 +551,15 @@ std::expected<EnemySourceCollection, std::string> ReadEnemySources(
     return std::unexpected("enemy import has no original zones");
   }
   std::ranges::sort(zones, {}, [](const auto* entry) { return entry->path; });
+  const auto identities =
+      ReadArchetypeIdentities(store.Root(), store.Entries());
+  if (!identities) return std::unexpected(identities.error());
   EnemySourceCollection collection;
+  SourceArchetypes loader(store, read);
   for (const auto* zone : zones) {
-    if (auto added = AppendSourceZone(collection, store, *zone, read); !added) {
+    if (auto added = AppendSourceZone(collection, store, *zone, *identities,
+                                      read, loader);
+        !added) {
       return std::unexpected(added.error());
     }
   }

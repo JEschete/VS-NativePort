@@ -31,7 +31,7 @@ schemas (`*.schema.json` beside each table) and the native consumers they cite.
 | body-parts `bodyplan.zombie.head` | bone 8; name `HEAD` | The zombie plan's head part, anchored on bone 8; the name is the part's display name. Rename it: `name` `SKULL`. |
 | enemy-actor-bindings `enemy.nothing-6` | legacy_model_id 6; model_less `disabled` | The enemy's copied script and model consumers see model 6, and it is drawn. Make it a model-less actor: `model_less` `enabled`. |
 | bestiary `bestiary.snow-dragon` | kinds 160 and 161 (`first_defeated_kind` 160, `defeated_kind_count` 2) | The Gazette entry unlocks once either kind is defeated. The species `species.snow-dragon` spawns as kind 161, so count that kind alone: `first_defeated_kind` 161, `defeated_kind_count` 1. |
-| species `species.zombie-knight-3` | plan `bodyplan.mandel`; archetype `archetype.map.z024u08`; kind 19; class `undead` | The class selects the class ratings weapons and armour apply against it and its status text. Make it `evil`. |
+| species `species.zombie-knight-3` | plan `bodyplan.mandel`; archetype `archetype.zombie-knight-10`; kind 19; class `undead` | The class selects the class ratings weapons and armour apply against it and its status text. Make it `evil`. |
 | enemy-kinds `enemy-kind.skeleton-knight` | legacy_id 28 | Names kind 28 for the zone tables. Renumber it to the unused 29. Spawned actors take their kind from the species' `legacy_kind` (`EnemyTemplates.cpp`), so no loaded definition changes; the tables must still refuse a number another kind holds. |
 
 #### Variant
@@ -61,7 +61,7 @@ schemas (`*.schema.json` beside each table) and the native consumers they cite.
 | loot-rolls `loot-roll.enemy.blood-lizard.variant-10.accessory` | order 2; equipped accessory; chance 0/255 (loot shared by 10 enemies) | The loadout has no accessory, so the roll holds the slot with chance 0. Draw it out of 128: `chance_den` 128. |
 | enemy-imports `enemy-import.map.zone250.6` | enemy `enemy.earth-elemental`; MAP/ZONE250.ZND template 6, kind 97 | Room placements that name this template spawn the enemy. Spawn Earth Elemental 2 instead: `enemy` `enemy.earth-elemental-2`; the rooms naming the import reconvert. |
 | loot-rolls `loot-roll.enemy.dark-crusader.armor.left-arm` | equipped armour, left arm; chance 0/255 | No left-arm armour is equipped. Draw out of 100: `chance_den` 100. |
-| enemy-imports `enemy-import.map.zone048.0` | enemy `enemy.giant-crab`; MAP/ZONE048.ZND template 0, kind 139 | Spawn the crab variant with the `archetype.map.z234u15` archetype: `enemy` `enemy.giant-crab.variant-2`. |
+| enemy-imports `enemy-import.map.zone048.0` | enemy `enemy.giant-crab`; MAP/ZONE048.ZND template 0, kind 139 | Spawn the crab variant with the `archetype.giant-crab-2` archetype: `enemy` `enemy.giant-crab.variant-2`. |
 | loot-rolls `loot-roll.enemy.dark-crusader-2.variant-3.accessory` | equipped accessory; chance 0/255 | No accessory is equipped. Draw out of 64: `chance_den` 64. |
 
 #### Zone

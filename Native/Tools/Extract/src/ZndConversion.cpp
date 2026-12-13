@@ -34,6 +34,7 @@
 #include "Extract/ConverterBatch.hpp"
 #include "Extract/ImageConversion.hpp"
 #include "Extract/ImageFilesWriter.hpp"
+#include "Extract/ModelNaming.hpp"
 #include "Extract/TimImage.hpp"
 #include "Extract/ZoneAuthoring.hpp"
 #include "Platform/Paths.hpp"
@@ -185,8 +186,13 @@ class ZoneDependencies {
  public:
   ZoneDependencies(const fs::path& root,
                    std::span<const DataStore::Entry> entries,
-                   const ConversionManifest& previous)
-      : root_(root), entries_(entries), previous_(previous), hashes_(root) {
+                   const ConversionManifest& previous,
+                   const PathIdentities& archetypes)
+      : root_(root),
+        entries_(entries),
+        previous_(previous),
+        archetypes_(archetypes),
+        hashes_(root) {
     for (const auto& entry : entries) {
       if (entry.form == kRawForm) sources_.insert(entry.path);
     }
@@ -222,9 +228,9 @@ class ZoneDependencies {
         return std::unexpected(
             std::format("enemy {}'s ZUD: {}", slot, file.error()));
       }
-      auto id = Content::DiscFileId(Content::kArchetypeIdKind, (*file)->path);
-      if (!id) return std::unexpected(id.error());
-      auto added = AddArchetype(*id, (*file)->path,
+      auto identity = IdentityOf(archetypes_, (*file)->path);
+      if (!identity) return std::unexpected(identity.error());
+      auto added = AddArchetype((*identity)->id, (*file)->path,
                                 Content::ZoneEnemyId(legacy_zone, slot), paths);
       if (!added) return std::unexpected(added.error());
     }
@@ -291,6 +297,7 @@ class ZoneDependencies {
   const fs::path& root_;
   std::span<const DataStore::Entry> entries_;
   const ConversionManifest& previous_;
+  const PathIdentities& archetypes_;
   SourceHashes hashes_;
   std::set<std::string, std::less<>> sources_;
   std::set<std::string, std::less<>> naming_;
@@ -303,8 +310,9 @@ struct ZoneInput {
 
 std::expected<std::vector<ZoneInput>, std::string> ReadZoneInputs(
     const fs::path& root, const RunStart& start,
-    const ZoneIdentities& identities) {
-  ZoneDependencies dependencies(root, start.entries, start.previous);
+    const ZoneIdentities& identities, const PathIdentities& archetypes) {
+  ZoneDependencies dependencies(root, start.entries, start.previous,
+                                archetypes);
   std::vector<ZoneInput> inputs;
   for (const auto& entry : start.entries) {
     if (entry.form != kRawForm ||
@@ -515,7 +523,12 @@ std::expected<void, std::string> ConvertMembership(
     }
     record.rooms.push_back(identity->second.id);
   }
-  auto enemies = DecodeZoneEnemyRecords(source.path, zone, conversion.files);
+  if (conversion.archetypes == nullptr) {
+    return std::unexpected(
+        std::format("{}: the archetype ids are not given", source.path));
+  }
+  auto enemies = DecodeZoneEnemyRecords(source.path, zone, conversion.files,
+                                        *conversion.archetypes);
   if (!enemies) return std::unexpected(enemies.error());
   record.enemies = std::move(*enemies);
   return {};
@@ -571,6 +584,18 @@ std::expected<void, std::string> CheckZoneRebuild(
           return std::unexpected(std::format("no room file is {}", room_id));
         }
         return file_of(*path);
+      },
+      .archetype = [&conversion, &file_of](std::string_view archetype_id)
+          -> std::expected<ZndFileEntry, std::string> {
+        const auto found = std::ranges::find_if(
+            *conversion.archetypes, [archetype_id](const auto& identity) {
+              return identity.second.id == archetype_id;
+            });
+        if (found == conversion.archetypes->end()) {
+          return std::unexpected(
+              std::format("no ZUD file is {}", archetype_id));
+        }
+        return file_of(found->first);
       },
       .texture = [&textures](std::string_view image_id)
           -> std::expected<std::vector<std::byte>, std::string> {
@@ -636,12 +661,14 @@ std::expected<Content::ZoneTableText, std::string> CheckedZoneTables(
 std::expected<std::vector<ConvertedZone>, std::string> ConvertZoneSources(
     std::span<const ZoneInput> inputs,
     std::span<const DataStore::Entry> entries, const RoomIdentities& rooms,
-    const ZoneIdentities& identities, const Content::AssetCatalog* catalog) {
+    const PathIdentities& archetypes, const ZoneIdentities& identities,
+    const Content::AssetCatalog* catalog) {
   std::vector<ConvertedZone> zones;
   for (const auto& input : inputs) {
     auto zone = ConvertZone({.znd = input.source,
                              .files = entries,
                              .rooms = &rooms,
+                             .archetypes = &archetypes,
                              .zones = &identities,
                              .catalog = catalog});
     if (!zone) return std::unexpected(zone.error());
@@ -717,7 +744,8 @@ LoadAudioCatalog(const fs::path& root) {
 
 std::expected<std::vector<Content::ZoneEnemyRecord>, std::string>
 DecodeZoneEnemyRecords(std::string_view source, const Content::ZndFile& zone,
-                       std::span<const Content::DataStore::Entry> files) {
+                       std::span<const Content::DataStore::Entry> files,
+                       const PathIdentities& archetypes) {
   const auto number = Content::ZoneFileNumber(source);
   if (!number) {
     return std::unexpected(
@@ -731,9 +759,11 @@ DecodeZoneEnemyRecords(std::string_view source, const Content::ZndFile& zone,
       return std::unexpected(
           std::format("{}: enemy {}'s ZUD: {}", source, slot, file.error()));
     }
-    auto archetype =
-        Content::DiscFileId(Content::kArchetypeIdKind, (*file)->path);
-    if (!archetype) return std::unexpected(archetype.error());
+    auto identity = IdentityOf(archetypes, (*file)->path);
+    if (!identity) {
+      return std::unexpected(
+          std::format("{}: enemy {}: {}", source, slot, identity.error()));
+    }
     const std::string enemy_id = Content::ZoneEnemyId(*number, slot);
     // The tables keep no reserved byte, so they could not rebuild another.
     if (auto reserved = Content::CheckZoneReservedBytes(enemy.data, slot);
@@ -741,9 +771,8 @@ DecodeZoneEnemyRecords(std::string_view source, const Content::ZndFile& zone,
       return std::unexpected(
           std::format("{}: {}: {}", source, enemy_id, reserved.error()));
     }
-    records.push_back({.id = enemy_id,
-                       .archetype = std::move(*archetype),
-                       .data = enemy.data});
+    records.push_back(
+        {.id = enemy_id, .archetype = (*identity)->id, .data = enemy.data});
   }
   return records;
 }
@@ -752,6 +781,8 @@ std::expected<std::vector<ZoneRecord>, std::string> ReadSourceZoneTemplates(
     const fs::path& root, std::span<const DataStore::Entry> entries) {
   const auto identities = ReadZoneIdentities(root, entries);
   if (!identities) return std::unexpected(identities.error());
+  const auto archetypes = ReadArchetypeIdentities(root, entries);
+  if (!archetypes) return std::unexpected(archetypes.error());
   std::vector<ZoneRecord> zones;
   for (const auto& entry : entries) {
     if (entry.form != kRawForm ||
@@ -771,7 +802,8 @@ std::expected<std::vector<ZoneRecord>, std::string> ReadSourceZoneTemplates(
     if (!zone) {
       return std::unexpected(std::format("{}: {}", entry.path, zone.error()));
     }
-    auto enemies = DecodeZoneEnemyRecords(entry.path, *zone, entries);
+    auto enemies =
+        DecodeZoneEnemyRecords(entry.path, *zone, entries, *archetypes);
     if (!enemies) return std::unexpected(enemies.error());
     zones.push_back({.id = identity->second.id,
                      .legacy_zone = *number,
@@ -850,7 +882,9 @@ std::expected<ZoneConversionReport, std::string> ConvertDiscZones(
   if (!start) return std::unexpected(start.error());
   const auto identities = ReadZoneIdentities(root, start->entries);
   if (!identities) return std::unexpected(identities.error());
-  const auto inputs = ReadZoneInputs(root, *start, *identities);
+  const auto archetypes = ReadArchetypeIdentities(root, start->entries);
+  if (!archetypes) return std::unexpected(archetypes.error());
+  const auto inputs = ReadZoneInputs(root, *start, *identities, *archetypes);
   if (!inputs) return std::unexpected(inputs.error());
   const auto rooms = ReadRoomIdentities(root, start->entries);
   if (!rooms) return std::unexpected(rooms.error());
@@ -888,7 +922,8 @@ std::expected<ZoneConversionReport, std::string> ConvertDiscZones(
   report.dependencies_recorded = 0;
   auto catalog = LoadAudioCatalog(root);
   if (!catalog) return std::unexpected(catalog.error());
-  auto zones = ConvertZoneSources(*inputs, start->entries, *rooms, *identities,
+  auto zones = ConvertZoneSources(*inputs, start->entries, *rooms, *archetypes,
+                                  *identities,
                                   catalog->has_value() ? &**catalog : nullptr);
   if (!zones) return std::unexpected(zones.error());
   const auto tables = CheckedZoneTables(root, *zones);

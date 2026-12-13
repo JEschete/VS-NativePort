@@ -26,8 +26,10 @@ struct WepModelDocument;
 // creates a new scope so changed or deleted resources are validated again.
 class EnemyCatalogResourceScope final {
  public:
-  explicit EnemyCatalogResourceScope(const DataStore& store)
-      : resources_(store) {}
+  // `items` names archetype header items (ActorModelResourceScope).
+  explicit EnemyCatalogResourceScope(const DataStore& store,
+                                     const ItemCatalog* items = nullptr)
+      : resources_(store, items) {}
 
   [[nodiscard]]
   std::expected<std::shared_ptr<const ActorArchetypeDefinition>, std::string>

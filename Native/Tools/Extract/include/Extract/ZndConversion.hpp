@@ -27,14 +27,14 @@
 // manifest.json.
 //
 // A zone names files by sector and read size; the converter names each by its
-// id instead (a room's semantic id, RoomNaming.hpp; an enemy's ZUD archetype
-// by its extracted file), and refuses a sector that starts no such file or a
-// size that is not its read. Its enemy templates are formatted into the
-// import-only template tables and read back in memory, which must rebuild the
-// zone byte for byte; those tables are not written (#199). The tables are
-// shared by every zone, so a run that converts any zone writes them all. Each
-// zone's output has its semantic id (RoomNaming.hpp) and a compatibility alias
-// under the id its file gave it (zone.map.zone009).
+// id instead (a room's semantic id, RoomNaming.hpp; an enemy's ZUD by its
+// semantic archetype id, ModelNaming.hpp), and refuses a sector that starts
+// no such file or a size that is not its read. Its enemy templates are
+// formatted into the import-only template tables and read back in memory, which
+// must rebuild the zone byte for byte; those tables are not written (#199). The
+// tables are shared by every zone, so a run that converts any zone writes them
+// all. Each zone's output has its semantic id (RoomNaming.hpp) and a
+// compatibility alias under the id its file gave it (zone.map.zone009).
 namespace VS::Extract {
 
 struct ZoneConversion {
@@ -43,6 +43,8 @@ struct ZoneConversion {
   std::span<const Content::DataStore::Entry> files;
   // Every room file's id.
   const RoomIdentities* rooms = nullptr;
+  // Every ZUD file's archetype id (ModelNaming.hpp).
+  const PathIdentities* archetypes = nullptr;
   // Every zone file's id, by zone number.
   const ZoneIdentities* zones = nullptr;
   // The asset catalog whose audio tables name the zone's music; needed only
@@ -74,11 +76,14 @@ struct ConvertedZone {
   std::vector<Content::ImageFile> image_files;
 };
 
-// Import-only records with checked ZUD reads and original slot/reserved bytes.
-// Does not read authored zone tables or convert textures and room membership.
+// Import-only records with checked ZUD reads and original slot/reserved bytes;
+// each names its ZUD by the archetype id `archetypes` gives it
+// (ReadArchetypeIdentities). Does not read authored zone tables or convert
+// textures and room membership.
 [[nodiscard]] std::expected<std::vector<Content::ZoneEnemyRecord>, std::string>
 DecodeZoneEnemyRecords(std::string_view source, const Content::ZndFile& zone,
-                       std::span<const Content::DataStore::Entry> files);
+                       std::span<const Content::DataStore::Entry> files,
+                       const PathIdentities& archetypes);
 
 // Every extracted zone file's templates, decoded from the disc file as
 // DecodeZoneEnemyRecords does: one record per zone, by semantic zone id, with

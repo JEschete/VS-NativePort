@@ -60,6 +60,7 @@
 #include "Extract/EnemyGraphSource.hpp"
 #include "Extract/EnemyIdentityPolicy.hpp"
 #include "Extract/EnemySource.hpp"
+#include "Extract/ModelNaming.hpp"
 #include "Extract/ZndConversion.hpp"
 #include "Menu/Setup/Combination.hpp"
 #include "Menu/Setup/SetupLive.hpp"
@@ -4933,6 +4934,7 @@ std::size_t CheckZoneEquipmentImport(const content::DataStore& store,
                                      content::EnemyCatalogResourceScope& scope,
                                      const content::ZoneRecord& zone,
                                      const content::ZoneTableReader& read,
+                                     const VS::Extract::PathIdentities& names,
                                      const VS::Extract::SourceFile& battle,
                                      const VS::Extract::SourceFile& executable,
                                      std::uint32_t zone_index,
@@ -4948,7 +4950,7 @@ std::size_t CheckZoneEquipmentImport(const content::DataStore& store,
   REQUIRE(original.enemies.size() == zone.enemies.size());
   const auto records =
       VS::test_support::Required(VS::Extract::ReadEnemySourceRecords(
-          znd, zone_index, store.Entries(), read));
+          znd, zone_index, store.Entries(), names, read));
   const auto* items = store.Items();
   const auto* materials = store.Materials();
   const auto* actions = store.Actions();
@@ -5224,6 +5226,12 @@ std::vector<content::DataStore::Entry> DefinitionSourceFiles() {
   return {{.path = "MAP/Z001U00.ZUD", .lba = 100, .size = 1200, .form = "raw"}};
 }
 
+// The fixture ZUD's archetype identity.
+VS::Extract::PathIdentities DefinitionArchetypes() {
+  return {{"MAP/Z001U00.ZUD",
+           {.id = "archetype.training-guard", .display_name = "Guard"}}};
+}
+
 VS::Extract::EnemyDefinitionBinding DefinitionBinding(
     const VS::Actors::CharacterInit& source) {
   return {.enemy = "enemy.training-guard",
@@ -5404,7 +5412,7 @@ VS::Extract::EnemySourceCollection OriginalEnemySources(const fs::path& root) {
       *resources,
       [&root](
           std::string_view path) -> std::expected<std::string, std::string> {
-        if (path != content::kActionsPath) {
+        if (path != content::kActionsPath && path != content::kItemTablePath) {
           return std::unexpected("unexpected source table " +
                                  std::string(path));
         }
@@ -5484,7 +5492,7 @@ TEST_CASE("Enemy source collection requires a real typed archetype producer",
       [&fixture](std::string_view path) { return fixture.Read(path); });
   INFO(VS::test_support::ErrorOf(collected));
   if (collected) FAIL("Unregistered archetype accepted");
-  CHECK(collected.error().contains("archetype.map.z001u00"));
+  CHECK(collected.error().contains("archetype.training-guard"));
   CHECK(content::DataStore::Get() == active);
   CHECK_FALSE(fs::exists(root.Root() / ".cache" / "catalog.sqlite"));
 }
@@ -5595,7 +5603,7 @@ TEST_CASE("Enemy source records authenticate original fields and provenance",
       VS::test_support::Required(content::EncodeZndFile(zone))};
   const auto records =
       VS::test_support::Required(VS::Extract::ReadEnemySourceRecords(
-          source, 1, DefinitionSourceFiles(),
+          source, 1, DefinitionSourceFiles(), DefinitionArchetypes(),
           [&fixture](std::string_view path) { return fixture.Read(path); }));
   REQUIRE(records.size() == zone.enemies.size());
   for (std::size_t at = 0; at < records.size(); ++at) {
@@ -5611,7 +5619,7 @@ TEST_CASE("Enemy source records authenticate original fields and provenance",
     const auto fields = VS::test_support::Required(
         VS::Extract::enemy_source::ReadSourceFields(record.fields));
     CHECK(fields.enemy.at("hp").value == 300 + at);
-    CHECK(fields.enemy.at("archetype").text == "archetype.map.z001u00");
+    CHECK(fields.enemy.at("archetype").text == "archetype.training-guard");
   }
 }
 
@@ -5634,7 +5642,7 @@ TEST_CASE("Enemy source records refuse inconsistent or unresolved originals",
   if (failure == "zud") files.clear();
   if (failure == "size") files.front().size = 4096;
   const auto records = VS::Extract::ReadEnemySourceRecords(
-      source, 1, files,
+      source, 1, files, DefinitionArchetypes(),
       [&fixture, &failure](
           std::string_view path) -> std::expected<std::string, std::string> {
         if (failure == "actions") {
@@ -5651,7 +5659,7 @@ TEST_CASE("Enemy source import retains an empty original zone",
       "MAP/ZONE000.ZND",
       VS::test_support::Required(content::EncodeZndFile({}))};
   const auto records = VS::test_support::Required(
-      VS::Extract::ReadEnemySourceRecords(source, 0, {}, {}));
+      VS::Extract::ReadEnemySourceRecords(source, 0, {}, {}, {}));
   CHECK(records.empty());
 }
 
@@ -6060,9 +6068,11 @@ TEST_CASE(
       VS::test_support::Required(VS::Extract::ReadLimbDisplayNames(battle));
   std::size_t enemies = 0;
   content::EnemyCatalogResourceScope scope(*store);
+  const auto names = VS::test_support::Required(
+      VS::Extract::ReadArchetypeIdentities(root, store->Entries()));
   for (std::size_t at = 0; at < zones.size(); ++at) {
     enemies += CheckZoneEquipmentImport(*store, scope, zones.at(at), read,
-                                        battle, executable,
+                                        names, battle, executable,
                                         zones.at(at).legacy_zone, limb_names);
   }
   CHECK(zones.size() == 256);

@@ -959,6 +959,10 @@ std::expected<ModelAuthoringReport, std::string> UpgradeModelAuthoring(
   if (!gimmicks) return std::unexpected(gimmicks.error());
   report.motion_documents += gimmicks->documents;
   report.written += gimmicks->written;
+  auto archetypes = UpgradeModelIds(root);
+  if (!archetypes) return std::unexpected(archetypes.error());
+  report.named += archetypes->renamed;
+  report.written += archetypes->written;
   return report;
 }
 

@@ -41,11 +41,21 @@
 //
 // The ids the disc files suggest (model.obj.4f, model.obj.01.wep,
 // animation.obj.4f_bt1) stay compatibility aliases in manifest.json.
+//
+// Each MAP\*.ZUD enemy bundle is archetype.<slug> (#200), after the name of
+// the first enemy template, in zone file path then template order, that loads
+// it, as MAP/Z009U00.ZUD is archetype.mandel; one no template names is
+// archetype.untitled-<stem> (archetype.untitled-z003u00). A repeated id takes
+// the next free -2, -3 suffix in path order. Its files are
+// models\archetypes\<slug>.*, and a body of its own is
+// model.archetype.<slug> with the texture image.archetype.<slug>. The id the
+// disc path suggests (archetype.map.z009u00) stays an alias.
 namespace VS::Extract {
 
 inline constexpr std::string_view kCharacterModelIdPrefix = "model.character.";
 inline constexpr std::string_view kWeaponModelIdPrefix = "model.weapon.";
 inline constexpr std::string_view kSequenceBankIdPrefix = "animation.";
+inline constexpr std::string_view kArchetypeIdPrefix = "archetype.";
 
 // The converter versions that wrote the ids the disc files suggest; earlier
 // upgrade steps end at them, so UpgradeModelIds names their outputs.
@@ -98,12 +108,31 @@ struct WorkshopModelName {
     const std::filesystem::path& root,
     std::span<const Content::DataStore::Entry> entries);
 
+// One enemy template's name and the ZUD it loads (disc path).
+struct TemplateArchetype {
+  std::string name;
+  std::string zud;
+};
+
+// Names every ZUD in `zuds` (disc paths) from the templates (in zone and
+// template order).
+[[nodiscard]] std::expected<PathIdentities, std::string> NameArchetypes(
+    std::span<const std::string> zuds,
+    std::span<const TemplateArchetype> templates);
+
+// NameArchetypes over the extracted files: every raw .ZUD and the enemy
+// templates of every raw ZONE*.ZND that decodes.
+[[nodiscard]] std::expected<PathIdentities, std::string>
+ReadArchetypeIdentities(const std::filesystem::path& root,
+                        std::span<const Content::DataStore::Entry> entries);
+
 // The identity of `path`, or an error naming it.
 [[nodiscard]] std::expected<const PathIdentity*, std::string> IdentityOf(
     const PathIdentities& identities, std::string_view path);
 
 // The file stem a model with `id` converts to
-// (model.character.guildenstern -> guildenstern).
+// (model.character.guildenstern -> guildenstern,
+// archetype.guildenstern -> guildenstern).
 [[nodiscard]] std::string ModelFileStem(std::string_view id);
 // Its texture image's id (model.character.guildenstern ->
 // image.character.guildenstern).
@@ -123,11 +152,13 @@ struct ModelIdUpgradeReport {
   std::size_t written = 0;  // files moved or rewritten
 };
 
-// Gives the shp-gltf (version 7), seq-gltf (3) and wep-gltf (3) outputs of a
-// manifest their semantic ids: moves their files to the semantic stems,
-// records each old id as an alias, and rewrites every old id, every alias id
-// an earlier upgrade step wrote, and every moved file name in the JSON, glTF
-// and CSV files under catalogs, models and textures. Resumes after an
+// Gives the shp-gltf (version 7), seq-gltf (3), wep-gltf (3) and zud-json (8)
+// outputs of a manifest their semantic ids: moves their files to the semantic
+// stems (an archetype's from models\zud to models\archetypes), records each
+// old id as an alias, and rewrites every old id, every alias id an earlier
+// upgrade step wrote, and every moved file name in the JSON, glTF and CSV
+// files under catalogs, models and textures. An archetype's header names its
+// blade and shield by the item catalog's ids as it moves. Resumes after an
 // interruption; does nothing once the versions are current.
 [[nodiscard]] std::expected<ModelIdUpgradeReport, std::string> UpgradeModelIds(
     const std::filesystem::path& root);

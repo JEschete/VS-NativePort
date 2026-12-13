@@ -189,26 +189,11 @@ std::expected<std::int64_t, std::string> ReadFlags(const ColumnSpec& column,
                                                    std::string_view cell,
                                                    std::string_view file,
                                                    std::size_t line) {
-  if (cell == "none") return 0;
-  std::uint32_t result = 0;
-  while (!cell.empty()) {
-    const auto end = cell.find('|');
-    const auto name = cell.substr(0, end);
-    const auto found =
-        std::ranges::find(column.enumeration, name, &EnumValue::name);
-    if (found == column.enumeration.end() || found->code <= 0 ||
-        found->code > UINT32_MAX ||
-        (result & static_cast<std::uint32_t>(found->code)) != 0) {
-      return std::unexpected(
-          CellError(file, line, column.name,
-                    "unknown or repeated flag '" + std::string(name) + "'"));
-    }
-    result |= static_cast<std::uint32_t>(found->code);
-    if (end == std::string_view::npos) return result;
-    cell.remove_prefix(end + 1);
+  auto flags = ParseFlags(column.enumeration, cell);
+  if (!flags) {
+    return std::unexpected(CellError(file, line, column.name, flags.error()));
   }
-  return std::unexpected(
-      CellError(file, line, column.name, "empty flag member; use 'none'"));
+  return *flags;
 }
 
 // Each spec column's field position in the header.
@@ -813,6 +798,26 @@ std::string FormatFlags(std::span<const EnumValue> domain,
   }
   if (flags != 0) return {};
   return result;
+}
+
+std::expected<std::uint32_t, std::string> ParseFlags(
+    std::span<const EnumValue> domain, std::string_view text) {
+  if (text == "none") return 0U;
+  std::uint32_t result = 0;
+  while (!text.empty()) {
+    const auto end = text.find('|');
+    const auto name = text.substr(0, end);
+    const auto found = std::ranges::find(domain, name, &EnumValue::name);
+    if (found == domain.end() || found->code <= 0 || found->code > UINT32_MAX ||
+        (result & static_cast<std::uint32_t>(found->code)) != 0) {
+      return std::unexpected("unknown or repeated flag '" + std::string(name) +
+                             "'");
+    }
+    result |= static_cast<std::uint32_t>(found->code);
+    if (end == std::string_view::npos) return result;
+    text.remove_prefix(end + 1);
+  }
+  return std::unexpected("empty flag member; use 'none'");
 }
 
 }  // namespace VS::Content

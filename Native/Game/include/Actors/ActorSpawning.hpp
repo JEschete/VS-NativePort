@@ -305,7 +305,7 @@ struct CharacterTemplate {
   std::uint8_t shield_model = 0;
   std::uint8_t shield_material = 0;
   std::array<LimbTemplate, kActorLimbs> limbs{};
-  // The room enemy's archetype identity (archetype.map.z009u13).
+  // The room enemy's archetype identity (archetype.zombie-knight-4).
   std::string archetype;
   std::optional<TemplateEquipment> equipment{};
   // Catalog room spawns use these resources, never a reconstructed ZUD.

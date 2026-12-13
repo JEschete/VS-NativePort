@@ -54,8 +54,9 @@ ReadUpgradingModelHeader(const Content::JsonDocument& payload,
 // resumes. A material whose name is not the numbered flags_<hex> form keeps
 // it. Then the models and banks take their semantic ids (UpgradeModelIds);
 // next, each weapon rotation's pad halfword moves under "unread"
-// (Content::WepBoneRotationsJson); last, the banks and archetypes name their
-// gimmick commands (UpgradeGimmickAuthoring).
+// (Content::WepBoneRotationsJson); then the banks and archetypes name their
+// gimmick commands (UpgradeGimmickAuthoring); last, the archetypes take their
+// semantic ids and name their items (UpgradeModelIds again).
 [[nodiscard]] std::expected<ModelAuthoringReport, std::string>
 UpgradeModelAuthoring(const std::filesystem::path& root);
 

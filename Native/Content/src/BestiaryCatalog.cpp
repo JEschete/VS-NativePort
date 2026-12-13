@@ -87,7 +87,8 @@ constexpr std::array kColumns{
             "spawn identity. Its legacy numeric alias is that table's index, "
             "which also selects the entry's palette flag.",
         .enumeration = kEnemyPreviews,
-        .legacy_name = "preview_table_index"},
+        .legacy_name = "preview_table_index",
+        .legacy_values = kLegacyEnemyPreviews},
     ColumnSpec{.name = "unlock",
                .type = ColumnType::kEnum,
                .maximum = 1,

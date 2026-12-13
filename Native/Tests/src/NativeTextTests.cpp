@@ -1139,14 +1139,16 @@ text::SourceDependency AddEnemyStoreArchetype(
   const auto source = EnemyStoreArchetype();
   auto converted = VS::Extract::ConvertZudArchetype(
       {.zud = source,
+       .id = "archetype.training-guard",
        .parts = std::vector<std::optional<VS::Extract::ZudPart>>(
            text::kZudSectionCount),
        .lender = std::nullopt,
        .lender_id = {},
-       .events = {
-           .source = program.path,
-           .source_sha256 = VS::Extract::HashOf(program),
-           .lengths = std::vector<std::uint8_t>(text::kSeqEventLengthCount)}});
+       .events = {.source = program.path,
+                  .source_sha256 = VS::Extract::HashOf(program),
+                  .lengths =
+                      std::vector<std::uint8_t>(text::kSeqEventLengthCount)},
+       .items = nullptr});
   if (!converted) FAIL(converted.error());
   fixture.Write("disc/" + source.path, source.bytes);
   fixture.Write("files.tsv", Bytes(fixture.Read("files.tsv") + "2000\t" +
@@ -1205,7 +1207,7 @@ void WriteEnemyStoreDefinitions(const ImportedTextFixture& fixture) {
   WriteEnemyStoreTable(fixture, text::SpeciesCatalogSource(),
                        "id,name,class,body_plan,archetype,legacy_kind\n"
                        "species.fixture,text.save.select,beast,body.fixture,"
-                       "archetype.map.z001u00,\n");
+                       "archetype.training-guard,\n");
   WriteEnemyStoreTable(fixture, text::LoadoutCatalogSources().front(),
                        "id,extends,weapon,shield,accessory,unarmed_"
                        "name\nloadout.fixture,,,,,\n");
@@ -1314,7 +1316,7 @@ void BreakEnemyStore(const ImportedTextFixture& fixture,
   } else if (failure == "equipment") {
     WriteIncompatibleEnemyEquipment(fixture);
   } else if (failure == "body") {
-    const std::string file = "models/zud/Z001U00.json";
+    const std::string file = "models/archetypes/training-guard.json";
     auto archetype = text::JsonDocument::parse(fixture.Read(file));
     archetype["body"] = {{"model", "model.missing"}};
     fixture.Write(file, Bytes(text::FormatJsonText(archetype)));
@@ -1397,8 +1399,9 @@ TEST_CASE(
   CHECK(snapshot->CatalogTables() == nullptr);
   CHECK(snapshot->Enemies() == nullptr);
   CHECK(snapshot->SaveText() == nullptr);
-  const auto archetype = VS::test_support::Required(
-      text::LoadActorArchetypeDefinition(*snapshot, "archetype.map.z001u00"));
+  const auto archetype =
+      VS::test_support::Required(text::LoadActorArchetypeDefinition(
+          *snapshot, "archetype.training-guard"));
   CHECK(archetype->body != nullptr);
   snapshot.reset();
   CHECK(text::DataStore::Get() == active);
@@ -1437,7 +1440,7 @@ std::vector<text::PendingCatalogTable> ReplaceEnemyStoreTables(
   species->csv =
       "id,name,class,body_plan,archetype,legacy_kind\n"
       "species.fixture,text.enemies.forest.weapon,beast,body.fixture,"
-      "archetype.map.z001u00,\n";
+      "archetype.training-guard,\n";
   return pending;
 }
 
@@ -1625,7 +1628,7 @@ struct EnemyPublicationFixture {
         **store,
         [this](
             std::string_view path) -> std::expected<std::string, std::string> {
-          if (path != text::kActionsPath) {
+          if (path != text::kActionsPath && path != text::kItemTablePath) {
             return std::unexpected("Unexpected publication source table");
           }
           return data.Read(path);
@@ -1833,7 +1836,7 @@ TEST_CASE("Enemy publication refuses invalid retained content without mutation",
   SECTION("resource producer") {
     const auto state =
         VS::test_support::Required(VS::Extract::StartRun(fixture.data.root));
-    const auto* output = state.previous.Find("archetype.map.z001u00");
+    const auto* output = state.previous.Find("archetype.training-guard");
     if (output == nullptr || output->files.empty()) {
       FAIL("Missing fixture archetype registration");
     }

@@ -2,43 +2,46 @@
 
 ## Current revision and work
 
-Branch: `main`. The SHP, WEP, SEQ and ZUD byte load paths are retired
+Branch: `main`. The SHP, WEP, SEQ, ETM and ZUD byte load paths are retired
 ([#203](https://github.com/JEschete/VS-NativePort/issues/203),
 [#204](https://github.com/JEschete/VS-NativePort/issues/204),
-[#205](https://github.com/JEschete/VS-NativePort/issues/205),
-[#200](https://github.com/JEschete/VS-NativePort/issues/200)). Actor bodies,
-weapons, sequence banks, room enemies and encyclopedia previews bind only their
-converted native definitions, and a request without one is refused. The disc
-reads, byte parses, fixed-buffer copies (F00786, F00797), the shared-sequence
-search (F00794/F00795), the module buffers and the zone's ZUD cache are gone.
-SEQ playback reads only native clips: the packed-bank readers, the initial
-vector decoder, the bank registry, the event length table and the work buffer
-are removed, and the actor's bank pointer slots stay reserved for the layout.
-`LoadConverted*` reconstruction is offline-only (extractor and tests). Fixing
-revisions, commands and exact-revision CI are on the issues, not in this
-document.
+[#205](https://github.com/JEschete/VS-NativePort/issues/205) and
+[#207](https://github.com/JEschete/VS-NativePort/issues/207) are closed).
+Actor bodies, weapons, sequence banks, actor textures, room enemies and
+encyclopedia previews bind only their converted native definitions, and a
+request without one is refused. `LoadConverted*` reconstruction is
+offline-only (extractor and tests).
+
+[#200](https://github.com/JEschete/VS-NativePort/issues/200) is in progress.
+Archetypes are named after the first zone template that loads them
+(`archetype.guildenstern`, files in `models\archetypes\`); the disc-path id
+`archetype.map.<zud>` is a fileless alias the loaders refuse. Headers name
+their blade and shield by item id and the movement class by flag names
+(`zud-json` version 9, archetype schema version 6); `VS.Extract authoring`
+upgrades version 8 data in place and rewrites zone and enemy catalog
+references. Fixing revisions, commands and exact-revision CI are on the
+issues, not in this document.
 
 Owner direction: only owner decisions block. Log missing prerequisites as
 issues, finish them and return to the ordered issue. Assemble coherent changes
 before focused validation; do not repeat broad checks after individual edits.
-Preserve the unrelated solution/tool-project edits. Recovery of the removed
-worktrees is under `D:\Dev\NativePort\worktree-recovery-20261211`, with
-unmerged heads under `refs/archive/worktrees/20261211/`.
+Preserve the unrelated solution/tool-project edits.
 
 ## Next step
 
-#203 and #204 are closed. Finish the open acceptance boxes of #205
-(`ValidateSeqBank` refusals, exact-tick timing and combat trigger traces, cold
-reads, inspection exports, `[extract]` bank preservation), close it, then #207
-and #200 in that order (the
-[#217](https://github.com/JEschete/VS-NativePort/issues/217) table). The
-`gimmick-interaction` command is named (`lift`, `drop`, `push`); its migration
-evidence is on #205.
+Finish #200's open acceptance boxes: archetype inspection and exports
+(`VS.CombatLab --inspect-actor`/`--export-character`), the seeded cold read,
+lifecycle evidence (shared archetypes, equipment swap, unload and re-entry,
+partial-load rollback), a production binding edit with capture, refusals,
+corpus reconciliation, beyond-limit content and the EC-04-T-ZUD retirement
+check. Then continue with the next open step of the
+[#217](https://github.com/JEschete/VS-NativePort/issues/217) table.
 
 ## Open limits
 
-- Archetypes are still addressed by source ZUD ids and weapon appearances by
-  item indices (#200, #204).
+- Item weapon appearances are selected by the byte `weapon_model_id`
+  ([#542](https://github.com/JEschete/VS-NativePort/issues/542)).
+- The bestiary's legacy mapping keeps disc-path archetype ids by design.
 - Clip identities remain source positions; untitled sets keep request-number
   names.
 - Previews play in place, show live-only bones in their keyed pose, and differ

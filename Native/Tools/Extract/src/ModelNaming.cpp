@@ -20,8 +20,10 @@
 #include <utility>
 #include <vector>
 
+#include "Content/ActorArchetype.hpp"
 #include "Content/ConversionManifest.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/ItemCatalog.hpp"
 #include "Content/ShpModelFiles.hpp"
 #include "Content/WepFile.hpp"
 #include "Content/WepModelFiles.hpp"
@@ -30,13 +32,16 @@
 #include "Content/ZoneTables.hpp"
 #include "Content/ZudFile.hpp"
 #include "Core/Sha256.hpp"
+#include "Extract/AnimationAuthoring.hpp"
 #include "Extract/AssetLabels.hpp"
 #include "Extract/ConversionManifestWriter.hpp"
 #include "Extract/ConverterBatch.hpp"
+#include "Extract/ItemConversion.hpp"
 #include "Extract/RoomNaming.hpp"
 #include "Extract/ShpModelConversion.hpp"
 #include "Extract/WorkshopAuthoring.hpp"
 #include "Extract/WorkshopRecipeConversion.hpp"
+#include "Extract/ZudConversion.hpp"
 #include "Platform/Paths.hpp"
 
 namespace VS::Extract {
@@ -257,6 +262,9 @@ constexpr std::array kIdUpgrades{
     IdUpgrade{.converter = Content::kWepModelConverterName,
               .from = kLegacyWepModelVersion,
               .to = kNamedWepModelVersion},
+    IdUpgrade{.converter = Content::kZudArchetypeConverterName,
+              .from = kItemNumberArchetypeVersion,
+              .to = Content::kZudArchetypeConverterVersion},
 };
 
 bool AtVersion(const ConversionManifest& manifest, std::string_view converter,
@@ -279,12 +287,14 @@ std::string_view DirectoryOf(std::string_view path) {
 // The renamed ids and files of one upgrade.
 // NOLINTNEXTLINE(bugprone-exception-escape): std::map's noexcept move.
 struct IdRenames {
-  Renames ids;    // output and image ids
-  Renames files;  // root-relative paths
+  Renames ids;      // output and image ids
+  Renames files;    // root-relative paths
+  Renames origins;  // each file moved to another directory: its old path
   // Each moved glTF's new path: its old and new stem (its mesh name).
   std::map<std::string, std::pair<std::string, std::string>, std::less<>> stems;
   std::set<std::string, std::less<>> directories;  // that files move in
   std::set<std::string, std::less<>> base_names;   // of the moved files
+  std::vector<std::string> archetypes;             // moved archetype JSON files
 };
 
 // Records `output`'s new id and its files' moves from `old_stem` to the new
@@ -310,17 +320,70 @@ void RenameModel(const ConversionOutput& output, const std::string& id,
   }
 }
 
+// Records archetype `output`'s new id, the model and image ids of a body of
+// its own (model.map.z049u06 -> model.archetype.<slug>), and its files' moves
+// from models\zud\<old stem>.* to models\archetypes\<slug>.*.
+void MoveArchetype(const ConversionOutput& output, const std::string& id,
+                   std::string_view old_stem, IdRenames& renames) {
+  renames.ids.emplace(output.id, id);
+  const std::string model = "model." + id;
+  if (const std::size_t dot = output.id.find('.'); dot != std::string::npos) {
+    renames.ids.emplace("model" + output.id.substr(dot), model);
+    renames.ids.emplace(ModelImageId(output.id), ModelImageId(model));
+  }
+  const std::string new_stem = ModelFileStem(id);
+  const std::string prefix = std::string(old_stem) + ".";
+  const std::string document = prefix + "json";
+  for (const std::string& file : output.files) {
+    const std::string_view name = BaseName(file);
+    std::string moved =
+        name.starts_with(prefix)
+            ? std::format("{}/{}{}", Content::kArchetypeDirectory, new_stem,
+                          name.substr(old_stem.size()))
+            : std::format("{}/{}", Content::kArchetypeDirectory, name);
+    if (name.ends_with(Content::kGltfSuffix)) {
+      renames.stems.emplace(moved, std::pair{std::string(old_stem), new_stem});
+    }
+    if (name == document) renames.archetypes.push_back(moved);
+    renames.directories.emplace(DirectoryOf(file));
+    renames.directories.emplace(Content::kArchetypeDirectory);
+    renames.base_names.emplace(name);
+    renames.origins.emplace(moved, file);
+    renames.files.emplace(file, std::move(moved));
+  }
+}
+
 Result<IdRenames> PlanRenames(const fs::path& root,
                               const ConversionManifest& manifest) {
   auto start = StartRun(root);
   if (!start) return std::unexpected(start.error());
-  auto identities = ReadModelIdentities(root, start->entries);
-  if (!identities) return std::unexpected(identities.error());
+  const bool legacy_models =
+      AtVersion(manifest, Content::kShpModelConverterName,
+                kLegacyShpModelVersion) ||
+      AtVersion(manifest, Content::kSeqAnimationConverterName,
+                kLegacySeqAnimationVersion) ||
+      AtVersion(manifest, Content::kWepModelConverterName,
+                kLegacyWepModelVersion);
+  ModelIdentities identities;
+  if (legacy_models) {
+    auto read = ReadModelIdentities(root, start->entries);
+    if (!read) return std::unexpected(read.error());
+    identities = *std::move(read);
+  }
+  const bool legacy_archetypes =
+      AtVersion(manifest, Content::kZudArchetypeConverterName,
+                kItemNumberArchetypeVersion);
+  PathIdentities archetypes;
+  if (legacy_archetypes) {
+    auto read = ReadArchetypeIdentities(root, start->entries);
+    if (!read) return std::unexpected(read.error());
+    archetypes = *std::move(read);
+  }
   Renames bank_ids;
   if (AtVersion(manifest, Content::kSeqAnimationConverterName,
                 kLegacySeqAnimationVersion)) {
     auto read =
-        ReadSequenceBankIds(root, start->entries, identities->characters);
+        ReadSequenceBankIds(root, start->entries, identities.characters);
     if (!read) return std::unexpected(read.error());
     bank_ids = *std::move(read);
   }
@@ -329,6 +392,8 @@ Result<IdRenames> PlanRenames(const fs::path& root,
     const bool model = output.converter == Content::kShpModelConverterName;
     const bool weapon = output.converter == Content::kWepModelConverterName;
     const bool bank = output.converter == Content::kSeqAnimationConverterName;
+    const bool archetype =
+        output.converter == Content::kZudArchetypeConverterName;
     if (!output.alias_of.empty()) {
       // An earlier upgrade step writes the disc-path id a named output keeps
       // as its alias; it becomes the named id too.
@@ -345,7 +410,7 @@ Result<IdRenames> PlanRenames(const fs::path& root,
     }
     if (model &&
         AtVersion(manifest, output.converter, kLegacyShpModelVersion)) {
-      auto identity = IdentityOf(identities->characters, output.source);
+      auto identity = IdentityOf(identities.characters, output.source);
       if (!identity) return std::unexpected(identity.error());
       const auto stem = DiscStemOf(output.source, Content::kShpExtension);
       if (!stem) return std::unexpected(output.source + " is no SHP file");
@@ -354,7 +419,7 @@ Result<IdRenames> PlanRenames(const fs::path& root,
       }
     } else if (weapon &&
                AtVersion(manifest, output.converter, kLegacyWepModelVersion)) {
-      auto identity = IdentityOf(identities->weapons, output.source);
+      auto identity = IdentityOf(identities.weapons, output.source);
       if (!identity) return std::unexpected(identity.error());
       const auto stem = DiscStemOf(output.source, Content::kWepExtension);
       if (!stem) return std::unexpected(output.source + " is no WEP file");
@@ -368,13 +433,20 @@ Result<IdRenames> PlanRenames(const fs::path& root,
         return std::unexpected(output.source + " has no owner to name it by");
       }
       if (id->second != output.id) renames.ids.emplace(output.id, id->second);
+    } else if (archetype && legacy_archetypes) {
+      auto identity = IdentityOf(archetypes, output.source);
+      if (!identity) return std::unexpected(identity.error());
+      const auto stem = DiscStemOf(output.source, Content::kZudExtension);
+      if (!stem) return std::unexpected(output.source + " is no ZUD file");
+      MoveArchetype(output, (*identity)->id, *stem, renames);
     }
   }
   return renames;
 }
 
 // What a string literal in the file at `file` (root-relative) becomes: its
-// glTF's old stem the new one, and a path to a moved file the moved name.
+// glTF's old stem the new one, and a path to a moved file the moved name. A
+// file moved to another directory reads its paths from where it was.
 std::optional<std::string> RenamedLiteral(std::string_view literal,
                                           std::string_view file,
                                           const IdRenames& renames) {
@@ -384,8 +456,11 @@ std::optional<std::string> RenamedLiteral(std::string_view literal,
   }
   const std::string_view name = BaseName(literal);
   if (!renames.base_names.contains(name)) return std::nullopt;
+  const auto origin = renames.origins.find(file);
+  const std::string_view from =
+      origin == renames.origins.end() ? file : std::string_view(origin->second);
   for (const fs::path& candidate :
-       {(Platform::Utf8Path(DirectoryOf(file)) / Platform::Utf8Path(literal))
+       {(Platform::Utf8Path(DirectoryOf(from)) / Platform::Utf8Path(literal))
             .lexically_normal(),
         Platform::Utf8Path(literal).lexically_normal()}) {
     const auto moved = renames.files.find(candidate.generic_string());
@@ -435,18 +510,18 @@ bool IsIdCharacter(char letter) {
          letter == '-';
 }
 
-// `text` with every whole id token `ids` maps (each around ".obj.") replaced;
+// `text` with every whole id token `ids` maps around `marker` replaced;
 // nothing when none is.
-std::optional<std::string> RenameIds(std::string_view text,
-                                     const Renames& ids) {
-  constexpr std::string_view kMarker = ".obj.";
+std::optional<std::string> RenameMarkedIds(std::string_view text,
+                                           const Renames& ids,
+                                           std::string_view marker) {
   std::string renamed;
   std::size_t copied = 0;
   bool changed = false;
-  for (std::size_t at = text.find(kMarker); at != std::string_view::npos;) {
+  for (std::size_t at = text.find(marker); at != std::string_view::npos;) {
     std::size_t begin = at;
     while (begin > copied && IsIdCharacter(text[begin - 1])) --begin;
-    std::size_t end = at + kMarker.size();
+    std::size_t end = at + marker.size();
     while (end < text.size() && IsIdCharacter(text[end])) ++end;
     std::size_t token_end = end;
     while (token_end > begin && text[token_end - 1] == '.') --token_end;
@@ -457,10 +532,26 @@ std::optional<std::string> RenameIds(std::string_view text,
       copied = token_end;
       changed = true;
     }
-    at = text.find(kMarker, end);
+    at = text.find(marker, end);
   }
   if (!changed) return std::nullopt;
   renamed.append(text.substr(copied));
+  return renamed;
+}
+
+// `text` with every whole id token `ids` maps replaced: the ids the disc
+// files suggest, around ".obj." (model.obj.4f) or ".map."
+// (archetype.map.z001u00); nothing when none is.
+std::optional<std::string> RenameIds(std::string_view text,
+                                     const Renames& ids) {
+  constexpr std::array<std::string_view, 2> kMarkers{".obj.", ".map."};
+  std::optional<std::string> renamed;
+  for (const std::string_view marker : kMarkers) {
+    if (auto pass = RenameMarkedIds(renamed ? std::string_view(*renamed) : text,
+                                    ids, marker)) {
+      renamed = *std::move(pass);
+    }
+  }
   return renamed;
 }
 
@@ -597,6 +688,11 @@ Result<bool> MoveUpgradedFile(const fs::path& root, std::string_view from,
     return std::unexpected(
         std::format("cannot move {} to {}, which exists", from, to));
   }
+  fs::create_directories(target.parent_path(), error);
+  if (error) {
+    return std::unexpected(Platform::PathText(target.parent_path()) + ": " +
+                           error.message());
+  }
   fs::rename(source, target, error);
   if (error) {
     return std::unexpected(
@@ -667,6 +763,49 @@ Result<ModelIdentities> ReadModelIdentities(
   return NameModels(characters, weapons, templates, *workshop);
 }
 
+Result<PathIdentities> NameArchetypes(
+    std::span<const std::string> zuds,
+    std::span<const TemplateArchetype> templates) {
+  std::map<std::string_view, std::string_view> names;
+  for (const TemplateArchetype& entry : templates) {
+    if (!entry.zud.empty() && Nameable(entry.name)) {
+      names.try_emplace(entry.zud, entry.name);
+    }
+  }
+  return NamePaths(zuds, names, kArchetypeIdPrefix, UntitledModelSlug);
+}
+
+Result<PathIdentities> ReadArchetypeIdentities(
+    const fs::path& root, std::span<const DataStore::Entry> entries) {
+  std::vector<std::string> zuds;
+  std::vector<std::string> zones;
+  for (const DataStore::Entry& entry : entries) {
+    if (entry.form != kRawForm) continue;
+    if (entry.path.ends_with(Content::kZudExtension)) {
+      zuds.push_back(entry.path);
+    } else if (entry.path.ends_with(Content::kZndExtension)) {
+      zones.push_back(entry.path);
+    }
+  }
+  std::ranges::sort(zones);
+  std::vector<TemplateArchetype> templates;
+  if (!zuds.empty()) {
+    for (const std::string& path : zones) {
+      auto source = ReadSource(root, path);
+      if (!source) return std::unexpected(source.error());
+      auto zone = Content::DecodeZndFile(source->bytes);
+      if (!zone) continue;
+      for (const Content::ZndEnemy& enemy : zone->enemies) {
+        auto zud = ZoneFileRead(entries, enemy.zud, Content::kZudExtension);
+        if (!zud) continue;
+        templates.push_back({.name = TemplateName(enemy.data, kTemplateNameAt),
+                             .zud = (*zud)->path});
+      }
+    }
+  }
+  return NameArchetypes(zuds, templates);
+}
+
 Result<const PathIdentity*> IdentityOf(const PathIdentities& identities,
                                        std::string_view path) {
   const auto found = identities.find(path);
@@ -705,10 +844,31 @@ Result<ModelIdUpgradeReport> UpgradeModelIds(const fs::path& root) {
   }
   auto renames = PlanRenames(root, manifest);
   if (!renames) return std::unexpected(renames.error());
+  std::set<fs::path> vacated;
   for (const auto& [from, to] : renames->files) {
     auto moved = MoveUpgradedFile(root, from, to);
     if (!moved) return std::unexpected(moved.error());
     if (*moved) ++report.written;
+    vacated.insert((root / Platform::Utf8Path(from)).parent_path());
+  }
+  // A directory every file moved out of (models\zud) goes too.
+  for (const fs::path& directory : vacated) {
+    std::error_code error;
+    if (fs::is_directory(directory, error) && fs::is_empty(directory, error)) {
+      fs::remove(directory, error);
+    }
+  }
+  if (!renames->archetypes.empty()) {
+    auto items = ReadItemTable(root);
+    if (!items) return std::unexpected(items.error());
+    for (const std::string& file : renames->archetypes) {
+      auto named = EditJsonOutput(
+          root, file, [&file, &items](Content::JsonDocument& json) {
+            return NameArchetypeItems(json, file, items->get());
+          });
+      if (!named) return std::unexpected(named.error());
+      if (*named) ++report.written;
+    }
   }
   auto written = RenameInTextFiles(root, *renames);
   if (!written) return std::unexpected(written.error());

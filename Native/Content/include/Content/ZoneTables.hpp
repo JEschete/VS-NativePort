@@ -111,7 +111,7 @@ inline constexpr std::string_view kRoomExtension = ".MPD";
 
 struct ZoneEnemyRecord {
   std::string id;         // enemy.map.zone009.00
-  std::string archetype;  // the ZUD it loads, archetype.map.z009u00
+  std::string archetype;  // the ZUD it loads, archetype.mandel
   ZndTemplate data{};
 
   bool operator==(const ZoneEnemyRecord&) const = default;
