@@ -234,19 +234,8 @@ struct ScreenOutputs {
         .unreferenced = false,
         .note = std::move(note),
         .alias_of = {}};
-    auto expected = output;
-    expected.files.clear();
-    const auto* old = MatchingOutput(previous, root, expected);
-    if (batch.reuse && old != nullptr && old->files == output.files) {
-      batch.outputs.push_back(*old);
-      return false;
-    }
-    if (auto owned = CheckAuthoringOwnership(previous, root, output, force);
-        !owned) {
-      return std::unexpected(owned.error());
-    }
-    batch.outputs.push_back(std::move(output));
-    return true;
+    return RecordAuthoringOutput(previous, root, batch, std::move(output),
+                                 force);
   }
 };
 

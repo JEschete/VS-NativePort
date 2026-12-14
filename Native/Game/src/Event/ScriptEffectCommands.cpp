@@ -8,12 +8,6 @@
 namespace VS::Event {
 namespace {
 
-// Operand offsets after the opcode byte.
-constexpr std::size_t kFirstOperand = 1;
-constexpr std::size_t kSecondOperand = 2;
-constexpr std::size_t kThirdOperand = 3;
-constexpr std::size_t kFourthOperand = 4;
-
 // Actor effect selectors: the top 4 bits pick how the rest names an actor.
 // A model reference resolves to slot 1 when no actor has the model.
 constexpr unsigned kReferenceTypeShift = 12;
@@ -27,17 +21,6 @@ constexpr unsigned kVibrationPatternMask = 0x7;
 // Tween fractions are 4096ths; weather wind directions wrap a turn.
 constexpr unsigned kFractionShift = 12;
 constexpr int kDirectionMask = 0xFFF;
-
-// Refuses an instruction shorter than its operands.
-[[nodiscard]] bool Fits(ScriptCommand command, std::size_t length,
-                        ScriptEffectHost& host) {
-  if (command.size() >= length) {
-    return true;
-  }
-  host.Refuse(ScriptEffectRefusal::kShortCommand,
-              static_cast<int>(command.size()));
-  return false;
-}
 
 [[nodiscard]] ScriptStep HoldWhile(bool busy) {
   return busy ? ScriptStep::kHold : ScriptStep::kAdvance;
@@ -60,14 +43,11 @@ constexpr int kDirectionMask = 0xFFF;
 
 }  // namespace
 
-ScriptStep CommandPlayActorEffect(ScriptCommand command,
+ScriptStep CommandPlayActorEffect(const ScriptCommand& command,
                                   ScriptEffectHost& host) {
-  if (!Fits(command, kPlayActorEffectLength, host)) {
-    return ScriptStep::kAdvance;
-  }
-  const int effect = OperandHalf(command, kFirstOperand);
-  const auto selector =
-      static_cast<std::uint16_t>(OperandHalf(command, kThirdOperand));
+  const int effect = command[EventArgumentSlot("play_actor_effect", "effect")];
+  const auto selector = static_cast<std::uint16_t>(
+      command[EventArgumentSlot("play_actor_effect", "actor")]);
   const unsigned reference_type = selector >> kReferenceTypeShift;
   const int actor =
       reference_type <= kSlotReference ? host.ResolveActor(selector) : kNoActor;
@@ -96,23 +76,20 @@ ScriptStep CommandPlayActorEffect(ScriptCommand command,
   return ScriptStep::kAdvance;
 }
 
-ScriptStep CommandAdvanceEffectStage(ScriptCommand command,
+ScriptStep CommandAdvanceEffectStage(const ScriptCommand& command,
                                      ScriptEffectHost& host) {
-  if (Fits(command, kAdvanceEffectStageLength, host)) {
-    host.ReleaseEffectTrigger(OperandByte(command, kFirstOperand));
-    if (host.SkipActive()) {
-      host.ClearPrimaryEffects();
-    }
+  host.ReleaseEffectTrigger(
+      command[EventArgumentSlot("advance_effect_stage", "track")]);
+  if (host.SkipActive()) {
+    host.ClearPrimaryEffects();
   }
   return ScriptStep::kAdvance;
 }
 
-ScriptStep CommandWaitEffectState(ScriptCommand command,
+ScriptStep CommandWaitEffectState(const ScriptCommand& command,
                                   ScriptEffectHost& host) {
-  if (!Fits(command, kWaitEffectStateLength, host)) {
-    return ScriptStep::kAdvance;
-  }
-  const std::uint8_t state = OperandByte(command, kFirstOperand);
+  const int state =
+      command[EventArgumentSlot("wait_for_effect_state", "state")];
   if (!host.SkipActive() || !SettledState(state)) {
     return HoldWhile(host.EffectPlaybackState() != state);
   }
@@ -128,27 +105,18 @@ ScriptStep CommandWaitEffectState(ScriptCommand command,
   return ScriptStep::kAdvance;
 }
 
-ScriptStep CommandYieldEffectRelease(ScriptCommand command,
+ScriptStep CommandYieldEffectRelease(const ScriptCommand& /*command*/,
                                      ScriptEffectHost& host) {
-  if (!Fits(command, kYieldEffectReleaseLength, host)) {
-    return ScriptStep::kAdvance;
-  }
   return AfterRelease(host);
 }
 
-ScriptStep CommandWaitEffectContinuation(ScriptCommand command,
+ScriptStep CommandWaitEffectContinuation(const ScriptCommand& /*command*/,
                                          ScriptEffectHost& host) {
-  if (!Fits(command, kWaitEffectContinuationLength, host)) {
-    return ScriptStep::kAdvance;
-  }
   return HoldWhile(!host.EffectTriggerReady());
 }
 
-ScriptStep CommandWaitEffectRelease(ScriptCommand command,
+ScriptStep CommandWaitEffectRelease(const ScriptCommand& /*command*/,
                                     ScriptEffectHost& host) {
-  if (!Fits(command, kWaitEffectReleaseLength, host)) {
-    return ScriptStep::kAdvance;
-  }
   if (!host.EffectWaitPending()) {
     host.ClearPrimaryEffects();
     host.SetEffectWaitPending(true);
@@ -161,20 +129,17 @@ ScriptStep CommandWaitEffectRelease(ScriptCommand command,
   return ScriptStep::kAdvance;
 }
 
-ScriptStep CommandMarkEffectStageReady(ScriptCommand command,
+ScriptStep CommandMarkEffectStageReady(const ScriptCommand& command,
                                        ScriptEffectHost& host) {
-  if (Fits(command, kMarkEffectStageReadyLength, host)) {
-    host.RequeueEffectTrack(OperandByte(command, kFirstOperand));
-  }
+  host.RequeueEffectTrack(
+      command[EventArgumentSlot("mark_effect_stage_ready", "track")]);
   return ScriptStep::kAdvance;
 }
 
-ScriptStep CommandPlayVibrationPattern(ScriptCommand command,
+ScriptStep CommandPlayVibrationPattern(const ScriptCommand& command,
                                        ScriptEffectHost& host) {
-  if (!Fits(command, kPlayVibrationPatternLength, host)) {
-    return ScriptStep::kAdvance;
-  }
-  const std::uint8_t selector = OperandByte(command, kFirstOperand);
+  const auto selector = static_cast<std::uint8_t>(
+      command[EventArgumentSlot("play_vibration_pattern", "pattern_selector")]);
   if (selector == kStopVibrationSelector) {
     host.StopVibration();
     return ScriptStep::kAdvance;
@@ -199,14 +164,13 @@ ScriptStep CommandPlayVibrationPattern(ScriptCommand command,
   return ScriptStep::kAdvance;
 }
 
-ScriptStep CommandSetActorTrail(ScriptCommand command, ScriptEffectHost& host) {
-  if (!Fits(command, kSetActorTrailLength, host)) {
-    return ScriptStep::kAdvance;
-  }
-  const auto actor = static_cast<std::int16_t>(host.ResolveActor(
-      static_cast<std::uint16_t>(OperandHalf(command, kSecondOperand))));
-  const std::uint8_t bone = OperandByte(command, kFourthOperand);
-  if (OperandByte(command, kFirstOperand) != 0) {
+ScriptStep CommandSetActorTrail(const ScriptCommand& command,
+                                ScriptEffectHost& host) {
+  const auto actor =
+      static_cast<std::int16_t>(host.ResolveActor(static_cast<std::uint16_t>(
+          command[EventArgumentSlot("set_actor_trail", "actor")])));
+  const int bone = command[EventArgumentSlot("set_actor_trail", "bone")];
+  if (command[EventArgumentSlot("set_actor_trail", "enabled")] != 0) {
     host.StartWeaponTrail(actor, bone);
   } else {
     host.FadeWeaponTrails(actor, bone);
@@ -214,50 +178,39 @@ ScriptStep CommandSetActorTrail(ScriptCommand command, ScriptEffectHost& host) {
   return ScriptStep::kAdvance;
 }
 
-ScriptStep CommandWaitScreenEffectLoad(ScriptCommand command,
+ScriptStep CommandWaitScreenEffectLoad(const ScriptCommand& /*command*/,
                                        ScriptEffectHost& host) {
-  if (!Fits(command, kWaitScreenEffectLoadLength, host)) {
-    return ScriptStep::kAdvance;
-  }
   return HoldWhile(host.ScreenEffectsLoading());
 }
 
-ScriptStep CommandSetScreenDistortion(ScriptCommand command,
+ScriptStep CommandSetScreenDistortion(const ScriptCommand& command,
                                       ScriptEffectHost& host) {
-  if (Fits(command, kSetScreenDistortionLength, host)) {
-    host.SetDistortionLayer(OperandHalf(command, kFirstOperand));
-  }
+  host.SetDistortionLayer(
+      command[EventArgumentSlot("set_screen_feedback_layer", "layer")]);
   return ScriptStep::kAdvance;
 }
 
-ScriptStep CommandLoadScreenEffects(ScriptCommand command,
+ScriptStep CommandLoadScreenEffects(const ScriptCommand& /*command*/,
                                     ScriptEffectHost& host) {
-  if (Fits(command, kLoadScreenEffectsLength, host)) {
-    host.AcquireScreenEffects();
-  }
+  host.AcquireScreenEffects();
   return ScriptStep::kAdvance;
 }
 
-ScriptStep CommandReservedScreenEffect(ScriptCommand command,
-                                       ScriptEffectHost& host) {
-  static_cast<void>(Fits(command, kReservedScreenEffectLength, host));
+ScriptStep CommandReservedScreenEffect(const ScriptCommand& /*command*/,
+                                       ScriptEffectHost& /*host*/) {
   return ScriptStep::kAdvance;
 }
 
-ScriptStep CommandFreeScreenEffects(ScriptCommand command,
+ScriptStep CommandFreeScreenEffects(const ScriptCommand& /*command*/,
                                     ScriptEffectHost& host) {
-  if (!Fits(command, kFreeScreenEffectsLength, host)) {
-    return ScriptStep::kAdvance;
-  }
   host.ReleaseScreenEffects();
   return AfterRelease(host);
 }
 
-ScriptStep CommandSetScanlineOverlay(ScriptCommand command,
+ScriptStep CommandSetScanlineOverlay(const ScriptCommand& command,
                                      ScriptEffectHost& host) {
-  if (Fits(command, kSetScanlineOverlayLength, host)) {
-    host.SetScanlineOverlay(OperandByte(command, kFirstOperand));
-  }
+  host.SetScanlineOverlay(static_cast<std::uint8_t>(
+      command[EventArgumentSlot("set_scanline_overlay", "enabled")]));
   return ScriptStep::kAdvance;
 }
 

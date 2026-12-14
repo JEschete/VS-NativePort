@@ -160,20 +160,31 @@ nlohmann::json FlushedFrame(TraceScope& scope,
 void CheckSceneCommand(const nlohmann::json& record, std::uint64_t command) {
   const auto& captured = record.at("data");
   CHECK(record.at("tick") == 73);
-  CHECK(captured ==
-        nlohmann::json(
-            {{"schema", 2},
-             {"command", command},
-             {"event", 80},
-             {"source", 2},
-             {"thread", 3},
-             {"region", "door_events"},
-             {"script_offset", 16},
-             {"generation", 0x100000001ULL},
-             {"encoded_size", 10},
-             {"opcode", 128},
-             {"skip_state", 0},
-             {"operands", {129, 130, 131, 132, 133, 134, 135, 136, 137}}}));
+  CHECK(captured == nlohmann::json({{"schema", 3},
+                                    {"command", command},
+                                    {"event", 80},
+                                    {"source", 2},
+                                    {"thread", 3},
+                                    {"region", "door_events"},
+                                    {"index", 16},
+                                    {"generation", 0x100000001ULL},
+                                    {"opcode", 0x10},
+                                    {"op", "init_dialog_box"},
+                                    {"skip_state", 0},
+                                    {"arguments",
+                                     {{"box", 1},
+                                      {"centring_box", 2},
+                                      {"box_kind", 7},
+                                      {"open_style", 3},
+                                      {"alignment", 1},
+                                      {"frame_style", 9},
+                                      {"frame_part", 4},
+                                      {"x", 50},
+                                      {"y", 60},
+                                      {"chars_per_line", 20},
+                                      {"line_count", 3},
+                                      {"speaker", -2},
+                                      {"speaker_animation", 5}}}}));
 }
 
 void CheckSceneRecords(const TraceScope& scope, std::uint64_t command,
@@ -196,17 +207,17 @@ void CheckSceneRecords(const TraceScope& scope, std::uint64_t command,
             {{"flag", 180}, {"before", 7}, {"after", 9}, {"changed", true}}));
   CHECK(records[2].at("data").at("changed") == false);
   CHECK(records[3].at("data") ==
-        nlohmann::json({{"schema", 2},
+        nlohmann::json({{"schema", 3},
                         {"command", command},
                         {"flow", "jump_to"},
                         {"target",
                          {{"region", "subroutine"},
-                          {"offset", target.offset},
+                          {"index", target.index},
                           {"generation", target.generation}}}}));
   std::ifstream text_stream(scope.log);
   const std::string text((std::istreambuf_iterator<char>(text_stream)), {});
   CHECK(text.find("event-command") != std::string::npos);
-  CHECK(text.find("129,130,131,132,133,134,135,136,137") != std::string::npos);
+  CHECK(text.find(R"("speaker":-2)") != std::string::npos);
 }
 
 void CheckItemAttributes(const nlohmann::json& snapshot) {
@@ -289,7 +300,8 @@ void CheckVerificationScriptRecords(const std::filesystem::path& run,
     return record.at("category") == "event.command";
   });
   REQUIRE(command != script.end());
-  CHECK(command->at("data").at("operands") == nlohmann::json::array({1, 2, 3}));
+  CHECK(command->at("data").at("arguments") ==
+        nlohmann::json({{"box", 1}, {"text", 2}, {"no_wait", 1}}));
 }
 }  // namespace
 
@@ -372,11 +384,12 @@ TEST_CASE(
     script_path = trace.BeginScript(1, 10);
     scope.directories.push_back(script_path);
     scope.files.push_back(script_path / "events.jsonl");
-    const std::array<std::uint8_t, 4> instruction{128, 1, 2, 3};
-    const auto command = VS::Game::RecordSceneCommand(
-        80, event::EventSource::kEventFile,
-        {instruction, {event::ScriptRegion::kEventScript, 0, 1}, 0},
-        instruction.size(), event::CutsceneSkip::kNone);
+    const event::ScriptInstruction instruction{
+        .command = VS::test_support::CommandFromBytes({0x11, 1, 2, 3}),
+        .location = {event::ScriptRegion::kEventScript, 0, 1}};
+    const auto command =
+        VS::Game::RecordSceneCommand(80, event::EventSource::kEventFile,
+                                     instruction, event::CutsceneSkip::kNone);
     VS::Game::RecordSceneResult(
         command, event::ScriptFlow::Of(event::ScriptFlowKind::kFinish));
     VS::Game::RecordScriptFlagWrite(180, 0, 1);
@@ -474,10 +487,11 @@ TEST_CASE(
     "[scenes][diagnostics][trace]") {
   for (const auto* host : {"combat-lab", "desktop"}) {
     TraceScope scope;
-    std::array<std::uint8_t, 26> script{};
-    for (std::size_t index = 0; index < 10; ++index) {
-      script[16 + index] = static_cast<std::uint8_t>(index + 128);
-    }
+    event::ScriptInstruction instruction{
+        .command = {.opcode = 0x10,
+                    .arguments = {1, 2, 7, 3, 1, 9, 4, 50, 60, 20, 3, -2, 5}},
+        .location = {event::ScriptRegion::kDoorEvents, 16, 0x100000001ULL},
+        .thread = 3};
     std::uint64_t command = 0;
     constexpr event::ScriptLocation kTarget{event::ScriptRegion::kSubroutine,
                                             72, 0x100000002ULL};
@@ -487,14 +501,11 @@ TEST_CASE(
       scope.events = scope.run / "events.jsonl";
       scope.log = scope.run / "session.log";
       VS::Core::SetLogTick(73);
-      command = VS::Game::RecordSceneCommand(
-          80, event::EventSource::kDoorScript,
-          {std::span(script).subspan(16),
-           {event::ScriptRegion::kDoorEvents, 16, 0x100000001ULL},
-           3},
-          10, event::CutsceneSkip::kNone);
+      command =
+          VS::Game::RecordSceneCommand(80, event::EventSource::kDoorScript,
+                                       instruction, event::CutsceneSkip::kNone);
       CHECK(command != 0);
-      script.fill(0);
+      instruction.command.arguments.fill(0);
       VS::Game::RecordScriptFlagWrite(180, 7, 9);
       VS::Game::RecordScriptFlagWrite(180, 9, 9);
       VS::Game::RecordSceneResult(command, event::ScriptFlow::JumpTo(kTarget));
@@ -520,7 +531,7 @@ TEST_CASE(
     scope.log = scope.run / "session.log";
     VS::Core::SetLogLevel(VS::Core::LogLevel::Info);
     CHECK(VS::Game::RecordSceneCommand(80, event::EventSource::kDoorScript, {},
-                                       999, event::CutsceneSkip::kNone) == 0);
+                                       event::CutsceneSkip::kNone) == 0);
     VS::Game::RecordSceneResult(
         0, event::ScriptFlow::Of(event::ScriptFlowKind::kStop));
     VS::State::SetLiveScriptFlag(180, 17);
@@ -546,13 +557,7 @@ TEST_CASE("Invalid scene diagnostic records report explicit failures",
   scope.run = trace.Directory();
   scope.events = scope.run / "events.jsonl";
   scope.log = scope.run / "session.log";
-  const std::array<std::uint8_t, 1> opcode{3};
-  CHECK(VS::Game::RecordSceneCommand(80, event::EventSource::kDoorScript, {}, 1,
-                                     event::CutsceneSkip::kNone) == 0);
-  CHECK(VS::Game::RecordSceneCommand(80, event::EventSource::kDoorScript,
-                                     {opcode, {}, 0}, 257,
-                                     event::CutsceneSkip::kNone) == 0);
-  CHECK(trace.Errors() == 2);
+  CHECK_FALSE(trace.Failed());
   VS::Core::LogWrite(VS::Core::LogLevel::Debug, "event-command", "not-json");
   CHECK(trace.Failed());
 }
@@ -1053,12 +1058,12 @@ void CheckReadyScene(const VS::Game::EncounterState& state,
 }
 
 event::ScriptLocation LiveCursor(event::ScriptRegion region,
-                                 std::uint32_t offset) {
+                                 std::uint32_t index) {
   const auto source = event::LeaseLiveScriptSource(region);
   if (!source.has_value()) {
     throw std::runtime_error("the script region has no mounted source");
   }
-  const auto location = source->At(offset);
+  const auto location = source->At(index);
   if (!location.has_value()) {
     throw std::out_of_range("the cursor is outside its script source");
   }
@@ -1069,7 +1074,7 @@ void CheckThreadCursor(const nlohmann::json& thread, std::string_view region,
                        event::ScriptLocation location, bool mounted) {
   const auto& cursor = thread.at("cursor");
   CHECK(cursor.at("region").get<std::string>() == region);
-  CHECK(cursor.at("offset") == location.offset);
+  CHECK(cursor.at("index") == location.index);
   CHECK(cursor.at("generation") == location.generation);
   CHECK(cursor.at("mounted") == mounted);
   CHECK_FALSE(thread.contains("pc"));
@@ -1115,13 +1120,13 @@ TEST_CASE("Event threads observe each cursor in its own script source",
   GameplayInspectionFixture fixture;
   VS::test_support::LiveScriptRuntimeScope runtime;
   VS::Boot::EncounterPollStop();
-  const auto stale =
-      VS::test_support::MountLiveEventScript(std::vector<std::uint8_t>(8));
-  static_cast<void>(
-      VS::test_support::MountLiveEventScript(std::vector<std::uint8_t>(32)));
+  const auto stale = VS::test_support::MountLiveEventScript(
+      std::vector<event::ScriptCommand>(8));
+  static_cast<void>(VS::test_support::MountLiveEventScript(
+      std::vector<event::ScriptCommand>(32)));
   REQUIRE(event::MountLiveScriptSource(
       event::ScriptRegion::kSubroutine,
-      std::make_shared<const std::vector<std::uint8_t>>(64)));
+      VS::test_support::ProgramOf(std::vector<event::ScriptCommand>(64))));
   const auto in_subroutine = LiveCursor(event::ScriptRegion::kSubroutine, 40);
   const auto in_script = LiveCursor(event::ScriptRegion::kEventScript, 12);
   event::LiveScriptVm().SetThreadCursor(0, in_subroutine);

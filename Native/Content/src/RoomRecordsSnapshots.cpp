@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "Content/AssetCatalog.hpp"
 #include "Content/ConversionManifest.hpp"
 #include "Content/ConvertedRooms.hpp"
 #include "Content/EnemyCatalog.hpp"
@@ -119,9 +120,20 @@ JsonDocument ReferenceIdentity(const RoomCatalogs& catalogs,
       definitions.push_back(enemy.id);
     }
   }
+  JsonDocument requests = nullptr;
+  if (catalogs.requests != nullptr) {
+    requests = JsonDocument::array();
+    for (const auto& request : catalogs.requests->requests) {
+      requests.push_back(
+          JsonDocument::array({request.legacy_request, request.animation_set}));
+    }
+  }
+  JsonDocument assets = nullptr;
+  if (catalogs.assets != nullptr) assets = catalogs.assets->Generation();
   return JsonDocument::array({std::move(zones), std::move(items),
                               catalogs.backgrounds, catalogs.actions,
-                              std::move(imports), std::move(definitions)});
+                              std::move(imports), std::move(definitions),
+                              std::move(requests), std::move(assets)});
 }
 
 std::expected<Core::Sha256Digest, std::string> Fingerprint(std::string context,
@@ -165,7 +177,9 @@ std::expected<Core::Sha256Digest, std::string> RoomRecordsReader::Capture() {
                                            : items->Definitions(),
                               .backgrounds = backgrounds_,
                               .actions = *actions_,
-                              .enemy_imports = enemy_imports_};
+                              .enemy_imports = enemy_imports_,
+                              .requests = requests_.get(),
+                              .assets = store_->Catalog()};
   auto context = JsonDocument::array(
       {StoreIdentity(*store_), ReferenceIdentity(catalogs, enemies_.get())});
   // Serialize immutable metadata while the file workers capture their bytes.

@@ -11,6 +11,7 @@
 #include <variant>
 #include <vector>
 
+#include "Content/EventScript.hpp"
 #include "Content/JsonText.hpp"
 #include "Content/MpdFile.hpp"
 #include "Content/RoomReferences.hpp"
@@ -297,16 +298,8 @@ struct RoomTrigger {
   friend bool operator==(const RoomTrigger&, const RoomTrigger&) = default;
 };
 
-// An event script's regions (ScriptControl.cpp header: code from 0x10, then
-// the dialog strings, the frame-style table and the vibration table).
-struct RoomEventScript {
-  std::vector<std::byte> code;
-  std::vector<std::byte> dialog_strings;
-  std::vector<std::byte> frame_styles;
-  std::vector<std::byte> vibrations;
-  friend bool operator==(const RoomEventScript&,
-                         const RoomEventScript&) = default;
-};
+// A room entry or door script: a typed event program (EventScript.hpp, #202).
+using RoomEventScript = EventScript;
 
 // --- Placements (Field/Mpd.hpp MpdEnemySpawn and MpdObjectSpawn;
 // Field/RoomLoading.cpp placement tests)

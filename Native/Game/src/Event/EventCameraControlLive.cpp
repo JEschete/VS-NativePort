@@ -3,7 +3,6 @@
 
 #include <cstdint>
 #include <cstdlib>
-#include <optional>
 
 #include "Core/Log.hpp"
 #include "Core/Math/ScalarMath.hpp"
@@ -128,15 +127,12 @@ VS::Event::ScriptFlow VS::Event::CommandStopCameraMotionOpcode(
 // src/BATTLE/BATTLE.PRG/4DEA8.c:3416; was func_800BB35C,
 // 0x800BB35C-0x800BB38C), opcode 0xDF in the normal and skip tables.
 VS::Event::ScriptFlow VS::Event::CommandSetCameraFollowingOpcode(
-    const ScriptInstruction& instruction, ScriptVmHost& vm) {
+    const ScriptInstruction& instruction, ScriptVmHost& /*vm*/) {
   namespace event = VS::Event;
-  const auto command =
-      InstructionOperands(instruction, kSetCameraFollowingLength, vm);
-  if (!command) return ScriptFlow::Of(ScriptFlowKind::kStop);
   VS::Event::CameraState& camera =
       event::RequiredCamera("CommandSetCameraFollowing");
   event::EventCameraTracks tracks = event::LoadLiveEventCameraTracks(camera);
-  static_cast<void>(event::CommandSetCameraFollowing(*command, tracks));
+  event::CommandSetCameraFollowing(instruction.command, tracks);
   event::StoreLiveEventCameraTracks(camera, tracks);
   return ScriptFlow::Of(ScriptFlowKind::kAdvance);
 }
@@ -148,15 +144,9 @@ VS::Event::ScriptFlow VS::Event::CommandSetCameraFollowingOpcode(
 VS::Event::ScriptFlow VS::Event::CommandRestoreFieldCameraOpcode(
     const ScriptInstruction& instruction, ScriptVmHost& vm) {
   namespace event = VS::Event;
-  const auto command =
-      InstructionOperands(instruction, kRestoreFieldCameraLength, vm);
-  if (!command) return ScriptFlow::Of(ScriptFlowKind::kStop);
-  const std::optional<event::FieldCameraReturnRequest> request =
-      event::CommandRestoreFieldCamera(*command);
-  if (request.has_value()) {
-    event::RestoreEventFieldCameraEntry(request->facing,
-                                        request->distance_mode);
-  }
+  const event::FieldCameraReturnRequest request =
+      event::CommandRestoreFieldCamera(instruction.command);
+  event::RestoreEventFieldCameraEntry(request.facing, request.distance_mode);
   vm.SetFieldCameraRestoreScripted(true);
   return ScriptFlow::Of(ScriptFlowKind::kAdvance);
 }

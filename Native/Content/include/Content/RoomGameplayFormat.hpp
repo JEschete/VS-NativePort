@@ -112,8 +112,9 @@ DecodePlacements(ByteSpan section);
 [[nodiscard]] std::expected<Bytes, std::string> EncodeLoot(
     const std::optional<RoomLoot>& loot);
 
-// The script regions an event script header at `script` names, for
-// `where` ("entry_script", "door_scripts entry 2").
+// The typed script an original script image holds (DecodeEventScriptBytes),
+// and its canonical image, for `where` ("entry_script", "door_scripts entry
+// 2"). The section import keeps what the canonical image does not.
 [[nodiscard]] std::expected<RoomEventScript, std::string> DecodeEventScript(
     ByteSpan script, std::string_view where);
 [[nodiscard]] std::expected<Bytes, std::string> EncodeEventScript(

@@ -1,0 +1,105 @@
+{
+  "seed": "202:event-<family>:1",
+  "records": [
+    {
+      "family": "instruction",
+      "kind": "play_vibration_pattern",
+      "event": "event-0065",
+      "record": "/script/instructions/5",
+      "edits": [
+        {"pointer": "/script/instructions/5/pattern_selector", "from": 0, "to": 255}
+      ]
+    },
+    {
+      "family": "instruction",
+      "kind": "init_dialog_box",
+      "event": "event-0507",
+      "record": "/script/instructions/196",
+      "edits": [
+        {"pointer": "/script/instructions/196/x", "from": 30, "to": 40}
+      ]
+    },
+    {
+      "family": "instruction",
+      "kind": "walk_actor_to_tile",
+      "event": "event-0033",
+      "record": "/script/instructions/130",
+      "edits": [
+        {"pointer": "/script/instructions/130/tile_x", "from": 2, "to": 3}
+      ]
+    },
+    {
+      "family": "instruction",
+      "kind": "scale_actor",
+      "event": "event-0014",
+      "record": "/script/instructions/356",
+      "edits": [
+        {"pointer": "/script/instructions/356/scale_x", "from": 4096, "to": 4352},
+        {"pointer": "/script/instructions/356/scale_y", "from": 4096, "to": 4352},
+        {"pointer": "/script/instructions/356/scale_z", "from": 4096, "to": 4352}
+      ]
+    },
+    {
+      "family": "instruction",
+      "kind": "move_camera_position_linear",
+      "event": "event-0054",
+      "record": "/script/instructions/147",
+      "edits": [
+        {"pointer": "/script/instructions/147/duration", "from": 80, "to": 40}
+      ]
+    },
+    {
+      "family": "table",
+      "kind": "line",
+      "event": "event-0507",
+      "record": "/script/text/8",
+      "edits": [
+        {
+          "pointer": "/script/text/8/markup",
+          "from": "{glyph-cost:0}MAP266{spacing:12}{glyph:BB}\"{glyph:CC}d{glyph:E0}{code:ED,68}{code:F0,48}",
+          "to": "{glyph-cost:0}ROOM266{spacing:12}{glyph:BB}\"{glyph:CC}d{glyph:E0}{code:ED,68}{code:F0,48}"
+        }
+      ]
+    },
+    {
+      "family": "table",
+      "kind": "frame_style",
+      "event": "event-0069",
+      "record": "/script/frame_styles/9",
+      "edits": [
+        {"pointer": "/script/frame_styles/9/vertices/13/0", "from": 255, "to": 223}
+      ]
+    },
+    {
+      "family": "table",
+      "kind": "vibration",
+      "event": "event-0043",
+      "record": "/script/vibrations/0",
+      "edits": [
+        {"pointer": "/script/vibrations/0/large_motor/end_level", "from": 100, "to": 230}
+      ]
+    },
+    {
+      "family": "table",
+      "kind": "line",
+      "event": "event-0505",
+      "record": "/script/text/12",
+      "edits": [
+        {
+          "pointer": "/script/text/12/markup",
+          "from": "{glyph-cost:0}MAP282{code:F6,EB}173{spacing:12}{code:F0,22}{code:EF,78}{code:EE,EE}",
+          "to": "{glyph-cost:0}MAP282{code:F6,EB}173{spacing:24}{code:F0,22}{code:EF,78}{code:EE,EE}"
+        }
+      ]
+    },
+    {
+      "family": "table",
+      "kind": "frame_style",
+      "event": "event-0014",
+      "record": "/script/frame_styles/15",
+      "edits": [
+        {"pointer": "/script/frame_styles/15/vertices/14/1", "from": 0, "to": 16}
+      ]
+    }
+  ]
+}

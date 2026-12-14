@@ -22,21 +22,19 @@ using Core::Math::WrappingAdd;
 constexpr std::int32_t kFixedOne = 1 << 12;
 constexpr std::uint8_t kFacingMask = 7;
 
-// Operand offsets.
-constexpr std::size_t kFollowOperand = 1;
-constexpr std::size_t kFacingOperand = 1;
-constexpr std::size_t kDistanceOperand = 2;
+constexpr EventOperationSlots kFollowOp{"set_camera_track_following"};
+constexpr std::size_t kFollowTarget = kFollowOp("follow_target");
+constexpr std::size_t kFollowPosition = kFollowOp("follow_position");
+constexpr EventOperationSlots kRestoreOp{"restore_field_camera"};
+constexpr std::size_t kRestoreFacing = kRestoreOp("facing");
+constexpr std::size_t kRestoreDistance = kRestoreOp("distance_mode");
 
-// The follow operand's bits.
-constexpr std::uint8_t kLookAtFollowBit = 1;
-constexpr std::uint8_t kEyeFollowBit = 2;
-
-// The restore opcode's facing operand that keeps the yaw, and the half turn
-// it adds to the others.
+// The restore opcode's facing that keeps the yaw, and the half turn it adds
+// to the others.
 constexpr std::uint8_t kKeepFacingOperand = 0xFF;
 constexpr std::uint8_t kHalfTurnEighths = 4;
 
-void RunMotion(ScriptCommand command, EventCameraTracks& tracks,
+void RunMotion(const ScriptCommand& command, EventCameraTracks& tracks,
                EventCameraTrackHost& motion) {
   static_cast<void>(CommandCameraMotion(command, tracks, motion));
 }
@@ -80,23 +78,19 @@ void SetEventCameraFollowing(EventCameraTracks& tracks,
 
 // decomp: BATTLE.PRG vs_battle_script_DF (F01194,
 // src/BATTLE/BATTLE.PRG/4DEA8.c:3416; was func_800BB35C, 0x800BB35C-0x800BB38C)
-bool CommandSetCameraFollowing(ScriptCommand command,
+void CommandSetCameraFollowing(const ScriptCommand& command,
                                EventCameraTracks& tracks) {
-  if (command.size() < kSetCameraFollowingLength) return false;
-  const std::uint8_t follow = OperandByte(command, kFollowOperand);
-  SetEventCameraFollowing(
-      tracks, static_cast<std::uint8_t>(follow & kLookAtFollowBit),
-      static_cast<std::uint8_t>((follow & kEyeFollowBit) != 0 ? 1 : 0));
-  return true;
+  SetEventCameraFollowing(tracks,
+                          static_cast<std::uint8_t>(command[kFollowTarget]),
+                          static_cast<std::uint8_t>(command[kFollowPosition]));
 }
 
 // decomp: BATTLE.PRG vs_battle_script_E9 (F01196,
 // src/BATTLE/BATTLE.PRG/4DEA8.c:3429; was func_800BB3BC, 0x800BB3BC-0x800BB41C)
-std::optional<FieldCameraReturnRequest> CommandRestoreFieldCamera(
-    ScriptCommand command) {
-  if (command.size() < kRestoreFieldCameraLength) return std::nullopt;
-  const std::uint8_t facing = OperandByte(command, kFacingOperand);
-  const std::uint8_t distance = OperandByte(command, kDistanceOperand);
+FieldCameraReturnRequest CommandRestoreFieldCamera(
+    const ScriptCommand& command) {
+  const auto facing = static_cast<std::uint8_t>(command[kRestoreFacing]);
+  const auto distance = static_cast<std::uint8_t>(command[kRestoreDistance]);
   FieldCameraReturnRequest request;
   if (facing != kKeepFacingOperand) {
     request.facing =

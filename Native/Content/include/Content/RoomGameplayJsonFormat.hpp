@@ -137,10 +137,11 @@ struct RoomRef {
                                                   const JsonDocument& json,
                                                   const std::string& where);
 [[nodiscard]] JsonDocument ScriptJson(
-    const std::optional<RoomEventScript>& script);
-[[nodiscard]] std::optional<RoomEventScript> ScriptOf(JsonErrors& errors,
-                                                      const JsonDocument& json,
-                                                      const std::string& where);
+    const std::optional<RoomEventScript>& script,
+    const RoomReferences& references);
+[[nodiscard]] std::optional<RoomEventScript> ScriptOf(
+    JsonErrors& errors, const JsonDocument& json,
+    const RoomReferences& references, const std::string& where);
 
 // Placements and loot (RoomGameplayPlacementsJson.cpp).
 [[nodiscard]] JsonDocument PlacementsJson(

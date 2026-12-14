@@ -164,18 +164,22 @@
     }
   ],
   "entry_script": {
-    "code": "01020300",
-    "dialog_strings": "41e7",
-    "frame_styles": "0100",
-    "vibrations": "0800"
+    "instructions": [
+      {"op": "show_dialog_text", "box": 0, "text": "line-0", "no_wait": false},
+      {"op": "wait_frames", "frames": 1},
+      {"op": "finish_event_ff"}
+    ],
+    "text": [{"id": "line-0", "markup": "Ashley"}]
   },
   "door_scripts": [
     null,
     {
-      "code": "05020300",
-      "dialog_strings": "41e7",
-      "frame_styles": "0100",
-      "vibrations": "0800"
+      "instructions": [
+        {"op": "show_dialog_text", "box": 0, "text": "line-0", "no_wait": false},
+        {"op": "wait_frames", "frames": 5},
+        {"op": "finish_event_ff"}
+      ],
+      "text": [{"id": "line-0", "markup": "Ashley"}]
     }
   ],
   "placements": [

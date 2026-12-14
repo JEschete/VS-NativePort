@@ -82,6 +82,15 @@ struct ConverterBatch {
     const std::filesystem::path& root, const Content::ConversionOutput& output,
     bool force);
 
+// Records `output` in `batch`: the previous output when the batch reuses its
+// version's outputs and the previous one matches `output` with the same
+// files, else `output` once CheckAuthoringOwnership allows it. Returns whether
+// `output`'s files must be written.
+[[nodiscard]] std::expected<bool, std::string> RecordAuthoringOutput(
+    const Content::ConversionManifest& previous,
+    const std::filesystem::path& root, ConverterBatch& batch,
+    Content::ConversionOutput output, bool force);
+
 // What a conversion run starts from: the extracted files files.tsv lists and
 // the previous manifest.json (empty before the first run).
 // NOLINTNEXTLINE(bugprone-exception-escape): std::map's noexcept move.

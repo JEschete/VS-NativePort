@@ -10,6 +10,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "Core/Memory/HeapLive.hpp"
+#include "Event/ScriptProgram.hpp"
 #include "Event/ScriptVmLive.hpp"
 #include "Event/ScriptVmLiveState.hpp"
 #include "Menu/TextBox.hpp"
@@ -241,7 +242,7 @@ std::uint64_t HashFramePackets(
 }
 
 void BindNativeFrame(
-    const std::shared_ptr<const std::vector<std::uint8_t>>& owner) {
+    const std::shared_ptr<const VS::Event::ScriptProgram>& owner) {
   namespace event = VS::Event;
   REQUIRE(
       event::MountLiveScriptSource(event::ScriptRegion::kEventScript, owner));
@@ -249,7 +250,7 @@ void BindNativeFrame(
       event::LeaseLiveScriptSource(event::ScriptRegion::kEventScript);
   REQUIRE(source);
   REQUIRE(source->At(0));
-  event::LiveScriptVm().SetTextBoxFrameStyle(9, *source->At(0));
+  event::LiveScriptVm().SetScriptData(*source->At(0));
 }
 
 struct FrameVmScope {
@@ -622,16 +623,28 @@ TEST_CASE("Live text box frames consume retained native VM leases",
   namespace event = VS::Event;
   FrameVmScope vm;
   LiveFrameFixture frame;
-  const auto owner = std::make_shared<const std::vector<std::uint8_t>>(
-      kTriangle.begin(), kTriangle.end());
+  auto owner = std::make_shared<event::ScriptProgram>();
+  owner->commands.push_back({.opcode = 0xFF});
+  owner->frame_styles[0] =
+      VS::Menu::FrameDefinition{.base_vertices = 3,
+                                .base_faces = 1,
+                                .vertices = {{0, 0}, {255, 0}, {0, 255}},
+                                .parts = {},
+                                .faces = {{0, 1, 2, 255}}};
+  const std::weak_ptr<const event::ScriptProgram> lifetime = owner;
+  std::vector<std::uint8_t> bytes(kTriangle.begin(), kTriangle.end());
+  const auto original = frame.Draw(bytes, {});
   BindNativeFrame(owner);
-  const auto original = frame.DrawSource(nullptr, {}, 9);
   REQUIRE_FALSE(original.empty());
-  const auto replacement =
-      std::make_shared<const std::vector<std::uint8_t>>(4, 0);
+  CHECK(frame.DrawSource(nullptr, {}, 9) == original);
+  owner.reset();
+  const auto replacement = std::make_shared<event::ScriptProgram>();
+  replacement->commands.push_back({.opcode = 0xFF});
   REQUIRE(event::MountLiveScriptSource(event::ScriptRegion::kEventScript,
                                        replacement));
+  CHECK_FALSE(lifetime.expired());
   CHECK(frame.DrawSource(nullptr, {}, 9) == original);
   BindNativeFrame(replacement);
+  CHECK(lifetime.expired());
   CHECK(frame.DrawSource(nullptr, {}, 9).empty());
 }

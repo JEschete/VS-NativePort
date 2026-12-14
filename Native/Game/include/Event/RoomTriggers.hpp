@@ -10,7 +10,7 @@
 #include <vector>
 
 #include "Content/RoomGameplay.hpp"
-#include "Event/ScriptCommand.hpp"
+#include "Event/ScriptProgram.hpp"
 #include "Event/ScriptVm.hpp"
 
 namespace VS::Event {
@@ -25,15 +25,18 @@ struct RoomEventInput {
 };
 
 enum class RoomEventRefusal : std::uint8_t {
-  kEntryScriptExtent,
-  kDoorExtent,
+  // The entry script, or the door script at entry `detail`, is not a program
+  // the VM can run.
+  kEntryScript,
+  kDoorScript,
   kAllocation,
   kSourcePreparation,
 };
 
 struct RoomEventLoadError {
   RoomEventRefusal reason;
-  std::size_t bytes = 0;
+  // The refused door script's entry; otherwise unused.
+  std::size_t detail = 0;
   friend bool operator==(const RoomEventLoadError&,
                          const RoomEventLoadError&) = default;
 };
@@ -43,13 +46,13 @@ using RoomEventLease = std::shared_ptr<const RoomEventSections>;
 using RoomEventCopy = std::expected<RoomEventLease, RoomEventLoadError>;
 
 // A loaded room's immutable events: its triggers, and its entry and door
-// scripts as the images the script VM runs. The current room and an executing
-// door script can retain independent leases, including while the next room
-// replaces them.
+// scripts as the programs the script VM runs. The current room and an
+// executing door script can retain independent leases, including while the
+// next room replaces them.
 class RoomEventSections {
  public:
   // A lease even for a room without events; a null lease is no loaded room.
-  // Refuses a script image over kEventScriptBytes.
+  // Refuses a script which is not a valid program.
   [[nodiscard]] static RoomEventCopy Copy(const RoomEventInput& input);
   RoomEventSections(const RoomEventSections&) = delete;
   RoomEventSections& operator=(const RoomEventSections&) = delete;
@@ -61,24 +64,24 @@ class RoomEventSections {
     return triggers_;
   }
   [[nodiscard]] bool HasDoorScript(std::size_t entry) const {
-    return !DoorScript(entry).empty();
+    return DoorProgram(entry) != nullptr;
   }
-  // The entry script's image: a 0x10-byte header holding the image size and
-  // the dialog, frame-style and vibration offsets, then the code and those
-  // regions. Empty without an entry script.
-  [[nodiscard]] ScriptCommand EntryScript() const { return entry_script_; }
-  // The image of the door script at a door event's entry, as EntryScript().
-  // Empty for an entry without a script.
-  [[nodiscard]] ScriptCommand DoorScript(std::size_t entry) const {
-    return entry < door_scripts_.size() ? ScriptCommand{door_scripts_[entry]}
-                                        : ScriptCommand{};
+  // The entry script's program; null without an entry script.
+  [[nodiscard]] const ScriptProgram* EntryProgram() const {
+    return entry_program_.get();
+  }
+  // The program of the door script at a door event's entry; null for an
+  // entry without a script.
+  [[nodiscard]] const ScriptProgram* DoorProgram(std::size_t entry) const {
+    return entry < door_programs_.size() ? door_programs_[entry].get()
+                                         : nullptr;
   }
 
  private:
   RoomEventSections() = default;
   std::vector<Content::RoomTrigger> triggers_;
-  std::vector<std::uint8_t> entry_script_;
-  std::vector<std::vector<std::uint8_t>> door_scripts_;
+  std::shared_ptr<const ScriptProgram> entry_program_;
+  std::vector<std::shared_ptr<const ScriptProgram>> door_programs_;
 };
 
 enum class RoomEventLoadResult : std::uint8_t {

@@ -12,49 +12,36 @@
 namespace VS::Event {
 namespace {
 
-// Operand offsets after the opcode byte, by opcode.
-constexpr std::size_t kImageIdOperand = 1;
-constexpr std::size_t kFirstPageOperand = 3;
-constexpr std::size_t kConfigureSelectorOperand = 1;
-constexpr std::size_t kConfigureXOperand = 2;
-constexpr std::size_t kConfigureYOperand = 3;
-constexpr std::size_t kConfigureScaleOperand = 4;
-constexpr std::size_t kConfigureBrightnessOperand = 5;
-constexpr std::size_t kTweenXOperand = 1;
-constexpr std::size_t kTweenYOperand = 2;
-constexpr std::size_t kTweenScaleOperand = 3;
-constexpr std::size_t kTweenBrightnessOperand = 4;
-constexpr std::size_t kTweenSelectorOperand = 5;
-constexpr std::size_t kTweenDurationOperand = 6;
-
-// The instruction's bytes when it holds all `length` of its opcode's, or
-// nothing once a shorter span is refused.
-[[nodiscard]] std::optional<ScriptCommand> Operands(
-    const ScriptInstruction& instruction, std::size_t length,
-    ScriptVmHost& host) {
-  if (instruction.bytes.size() < length) {
-    host.Refuse(ScriptVmRefusal::kShortInstruction,
-                static_cast<int>(instruction.bytes.size()));
-    return std::nullopt;
-  }
-  return ScriptCommand{instruction.bytes};
-}
+constexpr EventOperationSlots kLoadImageOp{"load_splash_image"};
+constexpr std::size_t kImageId = kLoadImageOp("image");
+constexpr std::size_t kFirstPage = kLoadImageOp("first_texture_page");
+constexpr EventOperationSlots kConfigureOp{"configure_splash_layer"};
+constexpr std::size_t kConfigureLayer = kConfigureOp("layer");
+constexpr std::size_t kConfigureRoutine = kConfigureOp("routine");
+constexpr std::size_t kConfigureX = kConfigureOp("x");
+constexpr std::size_t kConfigureY = kConfigureOp("y");
+constexpr std::size_t kConfigureScale = kConfigureOp("scale");
+constexpr std::size_t kConfigureBrightness = kConfigureOp("brightness");
+constexpr EventOperationSlots kTweenOp{"tween_splash_layer"};
+constexpr std::size_t kTweenX = kTweenOp("x");
+constexpr std::size_t kTweenY = kTweenOp("y");
+constexpr std::size_t kTweenScale = kTweenOp("scale");
+constexpr std::size_t kTweenBrightness = kTweenOp("brightness");
+constexpr std::size_t kTweenLayer = kTweenOp("layer");
+constexpr std::size_t kTweenEasing = kTweenOp("easing");
+constexpr std::size_t kTweenDuration = kTweenOp("duration");
 
 [[nodiscard]] constexpr ScriptFlow HoldWhen(bool hold) {
   return ScriptFlow::Of(hold ? ScriptFlowKind::kHold
                              : ScriptFlowKind::kAdvance);
 }
 
-[[nodiscard]] constexpr int Layer(std::uint8_t selector) {
-  return selector >> kSplashLayerShift;
-}
-
 // A signed operand byte doubled, as the original's lb/sll pairs computed it.
-[[nodiscard]] constexpr int Offset(std::uint8_t operand) {
+[[nodiscard]] constexpr int Offset(std::int32_t operand) {
   return static_cast<std::int8_t>(operand) * kSplashOffsetScale;
 }
 
-[[nodiscard]] constexpr int Scale(std::uint8_t operand) {
+[[nodiscard]] constexpr int Scale(std::int32_t operand) {
   return static_cast<int>(static_cast<unsigned>(operand) << kSplashScaleShift);
 }
 
@@ -79,11 +66,9 @@ ScriptFlow ScriptWaitForSplashFile(const ScriptInstruction& /*instruction*/,
 // id halfword is sign-extended; the host refuses an unknown id.
 ScriptFlow ScriptLoadSplashImage(const ScriptInstruction& instruction,
                                  ScriptVmHost& host) {
-  if (const auto command =
-          Operands(instruction, kLoadSplashImageLength, host)) {
-    host.QueueSplashImage(OperandHalf(*command, kImageIdOperand),
-                          OperandByte(*command, kFirstPageOperand));
-  }
+  const ScriptCommand& command = instruction.command;
+  host.QueueSplashImage(static_cast<std::int16_t>(command[kImageId]),
+                        static_cast<std::uint8_t>(command[kFirstPage]));
   return HoldWhen(false);
 }
 
@@ -93,23 +78,19 @@ ScriptFlow ScriptLoadSplashImage(const ScriptInstruction& instruction,
 // placement.
 ScriptFlow ScriptConfigureSplashLayer(const ScriptInstruction& instruction,
                                       ScriptVmHost& host) {
-  const auto operands =
-      Operands(instruction, kConfigureSplashLayerLength, host);
-  if (!operands || !host.SplashImagesPresent()) {
+  if (!host.SplashImagesPresent()) {
     return HoldWhen(false);
   }
-  const ScriptCommand command = *operands;
-  const std::uint8_t selector = OperandByte(command, kConfigureSelectorOperand);
-  const int layer = Layer(selector);
+  const ScriptCommand& command = instruction.command;
+  const int layer = command[kConfigureLayer];
   SplashTween tween = host.SplashImageTween(layer);
   tween.duration = 0;
   host.SetSplashImageTween(layer, tween);
-  host.ConfigureSplashLayer(
-      layer, static_cast<int>(selector & kSplashRoutineMask),
-      {.x = Offset(OperandByte(command, kConfigureXOperand)),
-       .y = Offset(OperandByte(command, kConfigureYOperand)),
-       .scale = Scale(OperandByte(command, kConfigureScaleOperand)),
-       .brightness = OperandByte(command, kConfigureBrightnessOperand)});
+  host.ConfigureSplashLayer(layer, command[kConfigureRoutine],
+                            {.x = Offset(command[kConfigureX]),
+                             .y = Offset(command[kConfigureY]),
+                             .scale = Scale(command[kConfigureScale]),
+                             .brightness = command[kConfigureBrightness]});
   return HoldWhen(false);
 }
 
@@ -119,13 +100,8 @@ ScriptFlow ScriptConfigureSplashLayer(const ScriptInstruction& instruction,
 // original's stores did.
 ScriptFlow ScriptTweenSplashLayer(const ScriptInstruction& instruction,
                                   ScriptVmHost& host) {
-  const auto operands = Operands(instruction, kTweenSplashLayerLength, host);
-  if (!operands) {
-    return HoldWhen(false);
-  }
-  const ScriptCommand command = *operands;
-  const std::uint8_t selector = OperandByte(command, kTweenSelectorOperand);
-  const int layer = Layer(selector);
+  const ScriptCommand& command = instruction.command;
+  const int layer = command[kTweenLayer];
   const std::optional<ImageLayerPlacement> placement =
       host.SplashLayerPlacement(layer);
   if (!placement.has_value()) {
@@ -140,19 +116,17 @@ ScriptFlow ScriptTweenSplashLayer(const ScriptInstruction& instruction,
   const auto start_brightness = static_cast<std::int16_t>(
       static_cast<std::uint8_t>(placement->brightness));
   const SplashTween tween{
-      .easing_mode = static_cast<std::uint8_t>(selector & kSplashEasingMask),
+      .easing_mode = static_cast<std::uint8_t>(command[kTweenEasing]),
       .elapsed = 0,
-      .duration = OperandByte(command, kTweenDurationOperand),
+      .duration = static_cast<std::uint8_t>(command[kTweenDuration]),
       .start_x = start_x,
       .start_y = start_y,
-      .delta_x = Delta(Offset(OperandByte(command, kTweenXOperand)), start_x),
-      .delta_y = Delta(Offset(OperandByte(command, kTweenYOperand)), start_y),
+      .delta_x = Delta(Offset(command[kTweenX]), start_x),
+      .delta_y = Delta(Offset(command[kTweenY]), start_y),
       .start_scale = start_scale,
-      .delta_scale =
-          Delta(Scale(OperandByte(command, kTweenScaleOperand)), start_scale),
+      .delta_scale = Delta(Scale(command[kTweenScale]), start_scale),
       .start_brightness = start_brightness,
-      .delta_brightness = Delta(OperandByte(command, kTweenBrightnessOperand),
-                                start_brightness)};
+      .delta_brightness = Delta(command[kTweenBrightness], start_brightness)};
   host.SetSplashImageTween(layer, tween);
   return HoldWhen(false);
 }

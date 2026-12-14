@@ -116,11 +116,12 @@ def compare_source(baseline: dict, directory: Path) -> list[Problem]:
 
 def legacy_cursor(cursor: dict | None) -> dict:
     """Event-script cursors were buffer-relative pc/script_base_delta values; other regions only had allocation
-    distances, so they keep their canonical location."""
+    distances, so they keep their canonical location. Since #202 a cursor is an instruction index of its region's
+    typed program, which takes the place of the byte offset."""
     if not cursor or not cursor["mounted"]:
         return {"pc": 0}
     if cursor["region"] == "event_script":
-        return {"pc": cursor["offset"], "script_base_delta": cursor["offset"]}
+        return {"pc": cursor["index"], "script_base_delta": cursor["index"]}
     return {"cursor": cursor}
 
 

@@ -95,7 +95,6 @@
 #include "Effects/Plugins/Plg301.hpp"
 #include "Effects/Runtime.hpp"
 #include "Event/Actors.hpp"
-#include "Event/Script.hpp"
 #include "Event/ScriptCamera.hpp"
 #include "Event/ScriptVmLiveState.hpp"
 #include "Field/Collision.hpp"
@@ -434,12 +433,6 @@ const VS::Content::ModuleDataEntry VS::Content::kModuleData[] = {
     {"BATTLE/BATTLE.PRG", 0x81358, sizeof VS::Event::animationBankBases,
      &VS::Event::animationBankBases,
      sizeof VS::Event::animationBankBases},  // G00117 D_800E9B58
-    {"BATTLE/BATTLE.PRG", 0x8135C, sizeof VS::Event::specialSubroutineScript,
-     &VS::Event::specialSubroutineScript,
-     sizeof VS::Event::specialSubroutineScript},  // G00118 D_800E9B5C
-    {"BATTLE/BATTLE.PRG", 0x81430, sizeof VS::Event::opcodeSizes,
-     &VS::Event::opcodeSizes,
-     sizeof VS::Event::opcodeSizes},  // G00132 D_800E9C30
     {"BATTLE/BATTLE.PRG", 0x81A34, sizeof VS::Battle::sphereArcBases,
      &VS::Battle::sphereArcBases,
      sizeof VS::Battle::sphereArcBases},  // G00134 D_800EA234

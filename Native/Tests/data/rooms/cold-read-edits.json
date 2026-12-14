@@ -179,7 +179,7 @@
       "file": "room.json",
       "record": "/gameplay/entry_script",
       "edits": [
-        {"pointer": "/gameplay/entry_script/code", "at": 1, "from": "07", "to": "08"}
+        {"pointer": "/gameplay/entry_script/instructions/0/bank", "from": "asset.se.sep00007.dat", "to": "asset.se.sep00008.dat"}
       ]
     },
     {
@@ -199,7 +199,7 @@
       "file": "room.json",
       "record": "/gameplay/door_scripts/0",
       "edits": [
-        {"pointer": "/gameplay/door_scripts/0/dialog_strings", "at": 21, "from": "2f32262e2827", "to": "3628242f2827"}
+        {"pointer": "/gameplay/door_scripts/0/text/0/markup", "from": "{glyph-cost:0}{down:4}The{spacing:6}door{spacing:6}is{spacing:6}locked!", "to": "{glyph-cost:0}{down:4}The{spacing:6}door{spacing:6}is{spacing:6}sealed!"}
       ]
     }
   ]

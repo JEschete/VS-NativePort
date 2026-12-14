@@ -14,10 +14,12 @@
 #include <optional>
 #include <span>
 #include <type_traits>
+#include <utility>
 
 #include "Content/CdDriveLive.hpp"
 #include "Content/DiscLayout.hpp"
 #include "Content/DiscQueue.hpp"
+#include "Content/SplashImages.hpp"
 #include "Core/Diagnostics.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Core/RandomLive.hpp"
@@ -52,73 +54,14 @@ constexpr GimFile File(VS::Content::disc::FileExtent file) {
   return {.lba = static_cast<std::uint32_t>(file.lba),
           .sectors = static_cast<std::uint32_t>(file.size) >> kSectorShift};
 }
-constexpr GimFile kStaff13 = File(Locate("GIM/STAFF013.GIM"));
-constexpr std::array<GimFile, kGimImageCount> kGimFiles = {
-    File(Locate("GIM/STAFF011.GIM")),
-    File(Locate("GIM/STAFF001.GIM")),
-    File(Locate("GIM/STAFF002.GIM")),
-    File(Locate("GIM/STAFF003.GIM")),
-    File(Locate("GIM/STAFF004.GIM")),
-    File(Locate("GIM/STAFF005.GIM")),
-    File(Locate("GIM/STAFF006.GIM")),
-    File(Locate("GIM/STAFF007.GIM")),
-    File(Locate("GIM/STAFF008.GIM")),
-    File(Locate("GIM/GAMEOVER.GIM")),
-    File(Locate("GIM/STAFF009.GIM")),
-    File(Locate("GIM/STAFF010.GIM")),
-    File(Locate("GIM/STAFF012.GIM")),
-    File(Locate("GIM/ENKEI.GIM")),
-    File(Locate("GIM/LOGO_G22.GIM")),
-    kStaff13,
-    File(Locate("GIM/1142.GIM")),
-    File(Locate("GIM/N_LEA.GIM")),
-    File(Locate("GIM/LOGO_28.GIM")),
-    File(Locate("GIM/LOGO_29.GIM")),
-    File(Locate("GIM/LOGO_30.GIM")),
-    File(Locate("GIM/LOGO_31.GIM")),
-    File(Locate("GIM/VKP_2.GIM")),
-    File(Locate("GIM/VKP_1.GIM")),
-    File(Locate("GIM/VKP_0.GIM")),
-    File(Locate("GIM/JYO.GIM")),
-    File(Locate("GIM/HEADQUAT.GIM")),
-    File(Locate("GIM/DEMOENK.GIM")),
-    File(Locate("GIM/DADDY.GIM")),
-    File(Locate("GIM/BLACK.GIM")),
-    File(Locate("GIM/ENKEI2.GIM")),
-    File(Locate("GIM/JO.GIM")),
-    File(Locate("GIM/SUNRISE.GIM")),
-    File(Locate("GIM/MAIN03.GIM")),
-    File(Locate("GIM/EPI_INF.GIM")),
-    File(Locate("GIM/EPILOGUE.GIM")),
-    kStaff13,
-    kStaff13,
-    kStaff13,
-    kStaff13,
-    kStaff13,
-    kStaff13,
-    kStaff13,
-    kStaff13,
-    kStaff13,
-    kStaff13,
-    kStaff13,
-    kStaff13,
-    kStaff13,
-    kStaff13,
-    kStaff13,
-    File(Locate("GIM/EPI_E01B.GIM")),
-    File(Locate("GIM/EV_MASK.GIM")),
-    File(Locate("GIM/019XXX01.GIM")),
-    File(Locate("GIM/DEMO_001.GIM")),
-    File(Locate("GIM/DEMO_002.GIM")),
-    File(Locate("GIM/DEMO_003.GIM")),
-    File(Locate("GIM/DEMO_004.GIM")),
-    File(Locate("GIM/DEMO_005.GIM")),
-    File(Locate("GIM/DEMO_006.GIM")),
-    File(Locate("GIM/DEMO_007.GIM")),
-    File(Locate("GIM/DEMO_008.GIM")),
-    File(Locate("GIM/SQUARE.GIM")),
-    File(Locate("GIM/DEMOFIN.GIM")),
-};
+static_assert(std::cmp_equal(VS::Content::kSplashImageCount, kGimImageCount));
+constexpr std::array<GimFile, kGimImageCount> kGimFiles = []() consteval {
+  std::array<GimFile, kGimImageCount> files{};
+  for (std::size_t index = 0; index < files.size(); ++index) {
+    files.at(index) = File(Locate(VS::Content::kSplashImagePaths.at(index)));
+  }
+  return files;
+}();
 static_assert(std::ranges::all_of(kGimFiles, [](const GimFile& file) {
   return file.sectors != 0 && file.sectors <= kMaxSectors;
 }));

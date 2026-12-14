@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <format>
+#include <iterator>
 #include <optional>
 #include <span>
 #include <string>
@@ -16,9 +17,12 @@
 #include <vector>
 
 #include "Content/DataStore.hpp"
+#include "Content/EventReferences.hpp"
 #include "Content/EventScript.hpp"
 #include "Content/JsonText.hpp"
 #include "Core/Log.hpp"
+#include "Extract/NamedSources.hpp"
+#include "Platform/Paths.hpp"
 
 namespace VS::Extract {
 namespace {
@@ -37,9 +41,11 @@ std::span<const std::byte> TextBytes(const std::string& text) {
 
 // The document must reload as the script it was written from.
 std::expected<void, std::string> CheckReload(
-    const Content::EventDocument& document, std::string_view where) {
-  const std::string text = Content::FormatEventDocument(document);
-  auto reloaded = Content::ParseEventDocument(TextBytes(text), where);
+    const Content::EventDocument& document, std::string_view where,
+    const Content::RoomReferences* references) {
+  const std::string text = Content::FormatEventDocument(document, references);
+  auto reloaded =
+      Content::ParseEventDocument(TextBytes(text), where, references);
   if (!reloaded) return std::unexpected(reloaded.error());
   if (reloaded->id != document.id || reloaded->script != document.script) {
     return std::unexpected(
@@ -58,13 +64,26 @@ struct EventFiles {
   std::string import;
 };
 
-EventFiles FilesOf(const ConvertedEvent& event) {
-  return {Content::FormatEventDocument(event.document),
+EventFiles FilesOf(const ConvertedEvent& event,
+                   const Content::RoomReferences& references) {
+  return {Content::FormatEventDocument(event.document, &references),
           Content::FormatEventImport(event.document.id, event.import)};
 }
 
+using EventTexts = std::vector<std::pair<std::string, std::string>>;
+
+// Whether every file of `texts` under `root` already holds its text, so
+// writing them loses no authored edit.
+bool AlreadyWritten(const std::filesystem::path& root,
+                    const EventTexts& texts) {
+  return std::ranges::all_of(texts, [&root](const auto& file) {
+    const auto bytes = ReadFileBytes(root / Platform::Utf8Path(file.first));
+    return bytes && std::ranges::equal(*bytes, TextBytes(file.second));
+  });
+}
+
 // Each output this run records, reusing the previous one when its source,
-// converter version and files are unchanged.
+// dependencies, converter version and files are unchanged.
 struct EventOutputs {
   const std::filesystem::path& root;
   const Content::ConversionManifest& previous;
@@ -72,20 +91,12 @@ struct EventOutputs {
   bool force = false;
 
   // Whether the output's files must be written; it is recorded either way.
-  std::expected<bool, std::string> Add(Content::ConversionOutput output) const {
-    auto expected = output;
-    expected.files.clear();
-    const auto* old = MatchingOutput(previous, root, expected);
-    if (batch.reuse && old != nullptr && old->files == output.files) {
-      batch.outputs.push_back(*old);
-      return false;
-    }
-    if (auto owned = CheckAuthoringOwnership(previous, root, output, force);
-        !owned) {
-      return std::unexpected(owned.error());
-    }
-    batch.outputs.push_back(std::move(output));
-    return true;
+  // Files that already hold `texts` are replaced even when the output's
+  // source or dependencies changed: no authored edit is lost.
+  std::expected<bool, std::string> Add(Content::ConversionOutput output,
+                                       const EventTexts& texts) const {
+    return RecordAuthoringOutput(previous, root, batch, std::move(output),
+                                 force || AlreadyWritten(root, texts));
   }
 };
 
@@ -123,7 +134,8 @@ std::optional<std::uint32_t> EventFileNumber(std::string_view path) {
 }
 
 std::expected<ConvertedEvent, std::string> ConvertEventFile(
-    const SourceFile& file, std::string_view id) {
+    const SourceFile& file, std::string_view id,
+    const Content::RoomReferences* references) {
   auto decoded = Content::DecodeEventScriptBytes(file.bytes, file.path);
   if (!decoded) return std::unexpected(decoded.error());
   auto rebuilt = Content::EncodeEventScriptBytes(decoded->script,
@@ -139,14 +151,15 @@ std::expected<ConvertedEvent, std::string> ConvertEventFile(
                                                  .source_sha256 = HashOf(file)},
                    .script = std::move(decoded->script)},
       .import = std::move(decoded->import)};
-  if (auto reloaded = CheckReload(event.document, file.path); !reloaded) {
+  if (auto reloaded = CheckReload(event.document, file.path, references);
+      !reloaded) {
     return std::unexpected(reloaded.error());
   }
   return event;
 }
 
 std::expected<ConvertedEvent, std::string> ConvertEventSubroutine(
-    const SourceFile& battle) {
+    const SourceFile& battle, const Content::RoomReferences* references) {
   const std::string where = std::format("{} subroutine at {:#x}", battle.path,
                                         Content::kEventSubroutineOffset);
   if (battle.bytes.size() <
@@ -176,7 +189,8 @@ std::expected<ConvertedEvent, std::string> ConvertEventSubroutine(
                               .frame_styles = {},
                               .vibrations = {}}},
       .import = std::move(*import)};
-  if (auto reloaded = CheckReload(event.document, where); !reloaded) {
+  if (auto reloaded = CheckReload(event.document, where, references);
+      !reloaded) {
     return std::unexpected(reloaded.error());
   }
   return event;
@@ -186,29 +200,41 @@ std::expected<TableConversionReport, std::string> ConvertDiscEvents(
     const std::filesystem::path& root, bool force) {
   auto start = StartRun(root);
   if (!start) return std::unexpected(start.error());
+  const auto references = Content::ReadEventReferences(root);
+  if (!references) return std::unexpected(references.error());
+  const auto sources = ReadEventSources(root, start->previous);
+  if (!sources) return std::unexpected(sources.error());
+  SourceHashes hashes(root);
   auto batch = StartBatch(start->previous, Content::kEventScriptConverter.name,
                           Content::kEventScriptConverter.version, force);
   const EventOutputs outputs{root, start->previous, batch, force};
   TableConversionReport report;
-  std::vector<std::pair<std::string, std::string>> texts;
+  EventTexts texts;
   std::size_t placeholders = 0;
+  // Records the event with the files its ids come from, and keeps its files
+  // to write unless the previous output is unchanged.
   const auto add =
       [&](const ConvertedEvent& event, Content::ConversionOutput output,
-          std::span<const std::pair<std::string, std::string>> extra)
-      -> std::expected<void, std::string> {
-    auto write = outputs.Add(std::move(output));
+          const EventTexts& extra) -> std::expected<void, std::string> {
+    const std::string& id = event.document.id;
+    auto files = FilesOf(event, *references);
+    auto json = Content::ParseJsonText(TextBytes(files.document),
+                                       Content::EventPath(id));
+    if (!json) return std::unexpected(json.error());
+    auto dependencies = sources->DependenciesOf(*json, id, hashes);
+    if (!dependencies) return std::unexpected(dependencies.error());
+    output.dependencies = *std::move(dependencies);
+    EventTexts written{{Content::EventPath(id), std::move(files.document)},
+                       {Content::EventImportPath(id), std::move(files.import)}};
+    written.insert(written.end(), extra.begin(), extra.end());
+    auto write = outputs.Add(std::move(output), written);
     if (!write) return std::unexpected(write.error());
     if (!*write) {
       ++report.unchanged;
       return {};
     }
     ++report.converted;
-    auto files = FilesOf(event);
-    texts.emplace_back(Content::EventPath(event.document.id),
-                       std::move(files.document));
-    texts.emplace_back(Content::EventImportPath(event.document.id),
-                       std::move(files.import));
-    texts.insert(texts.end(), extra.begin(), extra.end());
+    std::ranges::move(written, std::back_inserter(texts));
     return {};
   };
   for (const auto& entry : start->entries) {
@@ -224,7 +250,7 @@ std::expected<TableConversionReport, std::string> ConvertDiscEvents(
       continue;
     }
     const std::string id = Content::EventId(*number);
-    auto event = ConvertEventFile(*file, id);
+    auto event = ConvertEventFile(*file, id, &*references);
     if (!event) return std::unexpected(event.error());
     auto added = add(
         *event,
@@ -242,11 +268,10 @@ std::expected<TableConversionReport, std::string> ConvertDiscEvents(
   if (battle_entry != start->entries.end()) {
     auto battle = ReadSource(root, Content::kEventSubroutineSource);
     if (!battle) return std::unexpected(battle.error());
-    auto event = ConvertEventSubroutine(*battle);
+    auto event = ConvertEventSubroutine(*battle, &*references);
     if (!event) return std::unexpected(event.error());
-    const std::array schema{
-        std::pair{std::string(Content::kEventScriptSchemaPath),
-                  Content::FormatEventScriptSchema()}};
+    const EventTexts schema{{std::string(Content::kEventScriptSchemaPath),
+                             Content::FormatEventScriptSchema()}};
     const auto id = Content::kEventSubroutineId;
     auto added = add(
         *event,

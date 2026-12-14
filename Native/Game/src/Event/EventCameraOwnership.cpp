@@ -12,7 +12,8 @@
 
 namespace VS::Event {
 namespace {
-constexpr std::size_t kOriginActorOperand = 1;
+constexpr EventOperationSlots kOriginOp{"set_camera_origin_actor"};
+constexpr std::size_t kOriginActor = kOriginOp("actor");
 constexpr std::uint32_t kLowByteMask = 0xFF;
 }  // namespace
 
@@ -75,15 +76,12 @@ void SetEventCameraOriginActor(EventCameraOrigin& origin, std::uint16_t actor,
 
 // decomp: BATTLE.PRG vs_battle_script_E8 (F01195,
 // src/BATTLE/BATTLE.PRG/4DEA8.c:3423; was func_800BB38C, 0x800BB38C-0x800BB3BC)
-bool CommandSetCameraOriginActor(ScriptCommand command,
+void CommandSetCameraOriginActor(const ScriptCommand& command,
                                  EventCameraOrigin& origin,
                                  EventCameraOriginHost& host) {
-  if (command.size() < kSetCameraOriginActorLength) return false;
-  const auto reference =
-      static_cast<std::uint16_t>(OperandHalf(command, kOriginActorOperand));
+  const auto reference = static_cast<std::uint16_t>(command[kOriginActor]);
   const int actor = host.ResolveActorReference(reference);
   SetEventCameraOriginActor(origin, static_cast<std::uint16_t>(actor), host);
-  return true;
 }
 
 }  // namespace VS::Event

@@ -219,16 +219,13 @@ void UpdateEventCameraOriginEntry() {
 // src/BATTLE/BATTLE.PRG/4DEA8.c:3423; was func_800BB38C,
 // 0x800BB38C-0x800BB3BC), opcode 0xE8 in the normal and skip tables.
 VS::Event::ScriptFlow VS::Event::CommandSetCameraOriginActorOpcode(
-    const ScriptInstruction& instruction, ScriptVmHost& vm) {
+    const ScriptInstruction& instruction, ScriptVmHost& /*vm*/) {
   namespace event = VS::Event;
-  const auto command =
-      InstructionOperands(instruction, kSetCameraOriginActorLength, vm);
-  if (!command) return ScriptFlow::Of(ScriptFlowKind::kStop);
   VS::Event::CameraState& camera =
       event::RequiredCamera("CommandSetCameraOriginActor");
   event::LiveEventCameraOriginHost host;
   event::EventCameraOrigin origin = event::LoadOrigin(camera);
-  static_cast<void>(event::CommandSetCameraOriginActor(*command, origin, host));
+  event::CommandSetCameraOriginActor(instruction.command, origin, host);
   event::StoreOrigin(camera, origin);
   return ScriptFlow::Of(ScriptFlowKind::kAdvance);
 }

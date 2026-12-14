@@ -17,14 +17,15 @@
 #include "Event/ScriptVmLiveState.hpp"
 #include "Field/DoorRecord.hpp"
 #include "State/RoomMemory.hpp"
+#include "TestSupport/ScriptCommands.hpp"
 #include "TestSupport/ScriptOpcodes.hpp"
 
 namespace {
 namespace event = VS::Event;
 using event::ScriptStep;
+using VS::test_support::CommandFromBytes;
 
 enum class Call : std::uint8_t {
-  kRefuse,
   kForgetRoomEnemies,
   kSetGameplayHudHidden,
   kScriptFlag,
@@ -66,9 +67,6 @@ class RecordingHost final : public event::SceneTransitionHost {
   std::deque<bool> reward_running;
   std::deque<std::int16_t> menu_statuses;
 
-  void Refuse(event::SceneTransitionRefusal /*refusal*/, int value) override {
-    calls.push_back({Call::kRefuse, value});
-  }
   void ForgetRoomEnemies(std::uint8_t room, std::uint8_t zone) override {
     calls.push_back({Call::kForgetRoomEnemies, room, zone});
   }
@@ -131,16 +129,13 @@ class RecordingHost final : public event::SceneTransitionHost {
 
 using Calls = std::vector<Recorded>;
 
-constexpr Recorded ShortRefusal(int length) { return {Call::kRefuse, length}; }
-
-std::array<std::uint8_t, event::kRunMenuTransitionLength> MenuCommand(
-    std::uint8_t mode) {
+std::array<std::uint8_t, 4> MenuCommand(std::uint8_t mode) {
   return {0x59, mode, 0, 0};
 }
 
 ScriptStep RunMenu(std::uint8_t mode, bool& active, RecordingHost& host) {
   const auto bytes = MenuCommand(mode);
-  return event::ScriptRunMenuTransition(bytes, active, host);
+  return event::ScriptRunMenuTransition(CommandFromBytes(bytes), active, host);
 }
 
 Recorded ResetResultsScreen() {
@@ -155,16 +150,9 @@ TEST_CASE("ScriptClearRoomActorCache forgets byte 2's room of byte 1's zone",
           "[event][scene-transition]") {
   RecordingHost host;
   const std::array<std::uint8_t, 3> bytes{0x53, 31, 7};
-  CHECK(event::ScriptClearRoomActorCache(bytes, host) == ScriptStep::kAdvance);
+  CHECK(event::ScriptClearRoomActorCache(CommandFromBytes(bytes), host) ==
+        ScriptStep::kAdvance);
   CHECK(host.calls == Calls{{Call::kForgetRoomEnemies, 7, 31}});
-}
-
-TEST_CASE("ScriptClearRoomActorCache refuses a short instruction",
-          "[event][scene-transition]") {
-  RecordingHost host;
-  const std::array<std::uint8_t, 2> bytes{0x53, 31};
-  CHECK(event::ScriptClearRoomActorCache(bytes, host) == ScriptStep::kAdvance);
-  CHECK(host.calls == Calls{ShortRefusal(2)});
 }
 
 TEST_CASE("ScriptClearRoomActorCache opcode clears the live room records",
@@ -212,17 +200,10 @@ TEST_CASE(
   for (const auto& [visible, command] : kCases) {
     RecordingHost host;
     const std::array<std::uint8_t, 2> bytes{0x58, visible};
-    CHECK(event::ScriptSetHudVisible(bytes, host) == ScriptStep::kAdvance);
+    CHECK(event::ScriptSetHudVisible(CommandFromBytes(bytes), host) ==
+          ScriptStep::kAdvance);
     CHECK(host.calls == Calls{{Call::kSetGameplayHudHidden, command}});
   }
-}
-
-TEST_CASE("ScriptSetHudVisible refuses a short instruction",
-          "[event][scene-transition]") {
-  RecordingHost host;
-  const std::array<std::uint8_t, 1> bytes{0x58};
-  CHECK(event::ScriptSetHudVisible(bytes, host) == ScriptStep::kAdvance);
-  CHECK(host.calls == Calls{ShortRefusal(1)});
 }
 
 // --- F01105 func_800B92F4 ScriptRunMenuTransition ---
@@ -380,17 +361,6 @@ TEST_CASE(
                             {Call::kReleaseMenuRows}});
 }
 
-TEST_CASE("ScriptRunMenuTransition refuses a short instruction",
-          "[event][scene-transition]") {
-  RecordingHost host;
-  const std::array<std::uint8_t, 3> bytes{0x59, 14, 0};
-  bool active = true;
-  CHECK(event::ScriptRunMenuTransition(bytes, active, host) ==
-        ScriptStep::kAdvance);
-  CHECK(active);
-  CHECK(host.calls == Calls{ShortRefusal(3)});
-}
-
 TEST_CASE(
     "ScriptRunMenuTransition opcode clears the live active flag when "
     "the rewards end",
@@ -400,8 +370,7 @@ TEST_CASE(
   // No reward phase runs, so the sequence has ended.
   VS::Battle::actionFlowMode = 0;
   event::isMenuTransitionActive = 5;
-  std::array<std::uint8_t, event::kRunMenuTransitionLength> bytes =
-      MenuCommand(event::kTimeAttackStartMode);
+  std::array<std::uint8_t, 4> bytes = MenuCommand(event::kTimeAttackStartMode);
   CHECK(VS::test_support::RunLiveOpcode(
             VS::Event::ScriptRunMenuTransitionOpcode, bytes, 0) == 4);
   CHECK(event::isMenuTransitionActive == 0);
@@ -414,10 +383,11 @@ TEST_CASE(
 TEST_CASE("ScriptChangeRoom starts a room transition within the zone",
           "[event][scene-transition]") {
   RecordingHost host;
-  const std::array<std::uint8_t, event::kChangeRoomLength> bytes{
-      0x68, 0, 23, 4, 3, 17, 1, 0x01, 6, 9};
+  const std::array<std::uint8_t, 10> bytes{0x68, 0, 23,   4, 3,
+                                           17,   1, 0x01, 6, 9};
   std::int16_t state = event::kRoomChangeIdle;
-  CHECK(event::ScriptChangeRoom(bytes, state, host) == ScriptStep::kHold);
+  CHECK(event::ScriptChangeRoom(CommandFromBytes(bytes), state, host) ==
+        ScriptStep::kHold);
   CHECK(state == event::kRoomChangeStopsEvent);
   CHECK(host.calls == Calls{{Call::kBeginScriptedRoomTransition, 6, 9}});
   const auto transition = host.transition;
@@ -445,10 +415,11 @@ TEST_CASE(
   }};
   for (const auto& [options, music_switch] : kOptions) {
     RecordingHost host;
-    const std::array<std::uint8_t, event::kChangeRoomLength> bytes{
-        0x68, 5, 2, 0, 0, 0, 0, options, 1, 3};
+    const std::array<std::uint8_t, 10> bytes{0x68, 5, 2,       0, 0,
+                                             0,    0, options, 1, 3};
     std::int16_t state = event::kRoomChangeIdle;
-    CHECK(event::ScriptChangeRoom(bytes, state, host) == ScriptStep::kHold);
+    CHECK(event::ScriptChangeRoom(CommandFromBytes(bytes), state, host) ==
+          ScriptStep::kHold);
     CHECK(state == event::kRoomChangeKeepsEvent);
     CHECK(host.calls == Calls{{Call::kSetZoneMusicSwitchEnabled, music_switch},
                               {Call::kBeginScriptedZoneTransition, 1, 3}});
@@ -463,10 +434,11 @@ TEST_CASE(
 TEST_CASE("ScriptChangeRoom masks the door fields and zeroes the unset ones",
           "[event][scene-transition]") {
   RecordingHost host;
-  const std::array<std::uint8_t, event::kChangeRoomLength> bytes{
-      0x68, 0, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFB, 0xFF, 0xFF};
+  const std::array<std::uint8_t, 10> bytes{0x68, 0,    0xFF, 0xFF, 0xFF,
+                                           0xFF, 0xFF, 0xFB, 0xFF, 0xFF};
   std::int16_t state = event::kRoomChangeIdle;
-  CHECK(event::ScriptChangeRoom(bytes, state, host) == ScriptStep::kHold);
+  CHECK(event::ScriptChangeRoom(CommandFromBytes(bytes), state, host) ==
+        ScriptStep::kHold);
   CHECK(state == event::kRoomChangeStopsEvent);
   const auto transition = host.transition;
   REQUIRE(transition.has_value());
@@ -487,39 +459,29 @@ TEST_CASE("ScriptChangeRoom masks the door fields and zeroes the unset ones",
 
 TEST_CASE("ScriptChangeRoom holds until the room loader reports the arrival",
           "[event][scene-transition]") {
-  const std::array<std::uint8_t, event::kChangeRoomLength> bytes{
-      0x68, 3, 4, 5, 1, 6, 2, 0x04, 0, 0};
+  const std::array<std::uint8_t, 10> bytes{0x68, 3, 4, 5, 1, 6, 2, 0x04, 0, 0};
   constexpr std::array<std::int16_t, 4> kWaiting{
       event::kRoomChangeKeepsEvent, event::kRoomChangeStopsEvent, -1, 0x0102};
   for (const std::int16_t waiting : kWaiting) {
     RecordingHost host;
     std::int16_t state = waiting;
-    CHECK(event::ScriptChangeRoom(bytes, state, host) == ScriptStep::kHold);
+    CHECK(event::ScriptChangeRoom(CommandFromBytes(bytes), state, host) ==
+          ScriptStep::kHold);
     CHECK(state == waiting);
     CHECK(host.calls.empty());
   }
   RecordingHost host;
   std::int16_t state = event::kRoomChangeArrived;
-  CHECK(event::ScriptChangeRoom(bytes, state, host) == ScriptStep::kAdvance);
+  CHECK(event::ScriptChangeRoom(CommandFromBytes(bytes), state, host) ==
+        ScriptStep::kAdvance);
   CHECK(state == event::kRoomChangeIdle);
   CHECK(host.calls.empty());
-}
-
-TEST_CASE("ScriptChangeRoom refuses a short instruction",
-          "[event][scene-transition]") {
-  RecordingHost host;
-  const std::array<std::uint8_t, 9> bytes{0x68, 1, 2, 3, 4, 5, 6, 7, 8};
-  std::int16_t state = event::kRoomChangeIdle;
-  CHECK(event::ScriptChangeRoom(bytes, state, host) == ScriptStep::kAdvance);
-  CHECK(state == event::kRoomChangeIdle);
-  CHECK(host.calls == Calls{ShortRefusal(9)});
 }
 
 TEST_CASE("ScriptChangeRoom opcode maps the live room change state",
           "[event][scene-transition]") {
   const std::int16_t saved = event::roomChangeState;
-  std::array<std::uint8_t, event::kChangeRoomLength> bytes{0x68, 3, 4,    5, 1,
-                                                           6,    2, 0x04, 0, 0};
+  std::array<std::uint8_t, 10> bytes{0x68, 3, 4, 5, 1, 6, 2, 0x04, 0, 0};
   event::roomChangeState = event::kRoomChangeKeepsEvent;
   CHECK(VS::test_support::RunLiveOpcode(VS::Event::ScriptChangeRoomOpcode,
                                         bytes, 0) == 1);

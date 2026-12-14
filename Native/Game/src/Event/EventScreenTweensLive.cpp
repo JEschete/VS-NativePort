@@ -217,12 +217,9 @@ std::uint64_t RefusedEventScreenTweenCount() noexcept {
 // src/BATTLE/BATTLE.PRG/4DEA8.c:3442; was func_800BB450,
 // 0x800BB450-0x800BB474), opcode 0xE1.
 VS::Event::ScriptFlow VS::Event::CommandSetScreenCaptureOpcode(
-    const ScriptInstruction& instruction, ScriptVmHost& vm) {
-  const auto command =
-      InstructionOperands(instruction, kSetScreenCaptureLength, vm);
-  if (!command) return ScriptFlow::Of(ScriptFlowKind::kStop);
+    const ScriptInstruction& instruction, ScriptVmHost& /*vm*/) {
   LiveScreenEffect screen;
-  static_cast<void>(CommandSetScreenCapture(*command, screen));
+  CommandSetScreenCapture(instruction.command, screen);
   return ScriptFlow::Of(ScriptFlowKind::kAdvance);
 }
 
@@ -230,15 +227,13 @@ VS::Event::ScriptFlow VS::Event::CommandSetScreenCaptureOpcode(
 // src/BATTLE/BATTLE.PRG/4DEA8.c:4251; was func_800BD444,
 // 0x800BD444-0x800BD57C), opcodes 0xE2 and 0xE3.
 VS::Event::ScriptFlow VS::Event::CommandTweenCameraRollOpcode(
-    const ScriptInstruction& instruction, ScriptVmHost& vm) {
+    const ScriptInstruction& instruction, ScriptVmHost& /*vm*/) {
   constexpr const char* kOperation = "CommandTweenCameraRoll";
-  const auto command = InstructionOperands(instruction, kTweenRollLength, vm);
-  if (!command) return ScriptFlow::Of(ScriptFlowKind::kStop);
   CameraState* camera = LiveCamera(kOperation);
   if (camera == nullptr) return ScriptFlow::Of(ScriptFlowKind::kAdvance);
   EventAngleTween camera_roll = LoadAngleTween(camera->camera_roll);
   EventAngleTween screen_roll = LoadAngleTween(camera->captured_screen_roll);
-  if (!CommandTweenCameraRoll(*command, camera_roll, screen_roll)) {
+  if (!CommandTweenCameraRoll(instruction.command, camera_roll, screen_roll)) {
     Skip(kOperation, "not a roll opcode");
     return ScriptFlow::Of(ScriptFlowKind::kAdvance);
   }
@@ -251,26 +246,18 @@ VS::Event::ScriptFlow VS::Event::CommandTweenCameraRollOpcode(
 // src/BATTLE/BATTLE.PRG/4DEA8.c:4341; was func_800BD6C4,
 // 0x800BD6C4-0x800BDAB4), opcodes 0xB9, 0xBA, 0xBF, 0xE4-0xE7 and 0xED.
 VS::Event::ScriptFlow VS::Event::CommandScreenTransformOpcode(
-    const ScriptInstruction& instruction, ScriptVmHost& vm) {
+    const ScriptInstruction& instruction, ScriptVmHost& /*vm*/) {
   constexpr const char* kOperation = "CommandScreenTransform";
-  if (instruction.bytes.empty()) {
-    vm.Refuse(ScriptVmRefusal::kShortInstruction, 0);
-    return ScriptFlow::Of(ScriptFlowKind::kStop);
-  }
-  const std::optional<std::size_t> length =
-      ScreenTransformLength(instruction.bytes.front());
-  if (!length.has_value()) {
+  if (!IsScreenTransformOpcode(instruction.command.opcode)) {
     Skip(kOperation, "not a screen transform opcode");
     return ScriptFlow::Of(ScriptFlowKind::kAdvance);
   }
-  const auto command = InstructionOperands(instruction, *length, vm);
-  if (!command) return ScriptFlow::Of(ScriptFlowKind::kStop);
   CameraState* camera = LiveCamera(kOperation);
   if (camera == nullptr) return ScriptFlow::Of(ScriptFlowKind::kAdvance);
   LiveScreenEffect screen;
   EventScreenTweens tweens = LoadScreenTweens(*camera);
   const std::optional<std::int32_t> result =
-      CommandScreenTransform(*command, tweens, screen);
+      CommandScreenTransform(instruction.command, tweens, screen);
   StoreScreenTweens(*camera, tweens);
   return ScriptFlow::Of(result.value_or(0) != 0 ? ScriptFlowKind::kHold
                                                 : ScriptFlowKind::kAdvance);

@@ -43,6 +43,7 @@
 #include "Extract/EndingArtConversion.hpp"
 #include "Extract/EsqConversion.hpp"
 #include "Extract/EtmConversion.hpp"
+#include "Extract/EventScriptConversion.hpp"
 #include "Extract/ImageConversion.hpp"
 #include "Extract/ImageFilesWriter.hpp"
 #include "Extract/RoomConversion.hpp"
@@ -544,6 +545,9 @@ Extract::ImageConversionReport RequiredConversion(const fs::path& root,
   const auto rooms = Extract::ConvertDiscRooms(root, force);
   INFO((rooms ? std::string{} : rooms.error()));
   REQUIRE(rooms.has_value());
+  const auto events = Extract::ConvertDiscEvents(root, force);
+  INFO((events ? std::string{} : events.error()));
+  REQUIRE(events.has_value());
   VS::test_support::RecordAudioConversions(root);
   return *report;
 }

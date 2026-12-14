@@ -17,6 +17,7 @@
 #include "Content/ConversionManifest.hpp"
 #include "Content/EventScript.hpp"
 #include "Content/JsonText.hpp"
+#include "Content/RoomReferences.hpp"
 
 namespace VS::Content {
 namespace {
@@ -32,10 +33,87 @@ constexpr std::size_t kStepValues = 2;
 constexpr auto kFrameStyleFirst{
     static_cast<std::size_t>(kEventFrameStyleFirst),
 };
+// A destination zone of 0: the room changes within the current zone.
+constexpr std::string_view kCurrentZone = "current";
 
 bool IsBranch(EventArgumentKind kind) {
   return kind == EventArgumentKind::kBranch ||
          kind == EventArgumentKind::kBranchBack;
+}
+
+// The reference domain an argument kind names; empty for other kinds.
+std::string_view DomainOf(EventArgumentKind kind) {
+  switch (kind) {
+    case EventArgumentKind::kZone:
+    case EventArgumentKind::kDestinationZone:
+      return kZoneDomain;
+    case EventArgumentKind::kRoom:
+      return kRoomZoneRoomDomain;
+    case EventArgumentKind::kItem:
+      return kRoomItemDomain;
+    case EventArgumentKind::kAnimationSetRequest:
+      return kAnimationSetDomain;
+    case EventArgumentKind::kMusic:
+      return kMusicDomain;
+    case EventArgumentKind::kSoundBank:
+      return kSoundBankDomain;
+    case EventArgumentKind::kSplashImage:
+      return kSplashImageDomain;
+    default:
+      return {};
+  }
+}
+
+// The zone an instruction's room argument counts its slot in: the zone
+// argument, none for the current zone. Both opcodes with a room argument
+// have a zone argument.
+std::optional<std::uint32_t> InstructionZone(
+    const EventOpcodeSpec& spec, std::span<const std::int32_t> arguments) {
+  for (std::size_t slot = 0; slot < spec.arguments.size(); ++slot) {
+    const EventArgumentKind kind = spec.arguments[slot].kind;
+    const std::int32_t value = arguments[slot];
+    if ((kind == EventArgumentKind::kZone && value >= 0) ||
+        (kind == EventArgumentKind::kDestinationZone && value > 0)) {
+      return static_cast<std::uint32_t>(value);
+    }
+  }
+  return std::nullopt;
+}
+
+// The schema's description of a catalog argument named by id.
+std::string IdDescription(EventArgumentKind kind, std::string_view domain) {
+  if (kind == EventArgumentKind::kDestinationZone) {
+    return std::format("\"{}\" or a {} id", kCurrentZone, domain);
+  }
+  if (kind == EventArgumentKind::kRoom) {
+    return std::format(
+        "a room id of the zone argument's zone; for \"{}\", of the zone "
+        "of the room whose script it is",
+        kCurrentZone);
+  }
+  return std::format("a {} id", domain);
+}
+
+// The id `references` binds to a catalog argument's number, else none.
+std::optional<std::string> ReferenceId(const EventArgumentSpec& argument,
+                                       std::int32_t value,
+                                       const RoomReferences* references,
+                                       std::optional<std::uint32_t> zone) {
+  if (references == nullptr) return std::nullopt;
+  std::int64_t key = value;
+  std::string_view domain = DomainOf(argument.kind);
+  if (argument.kind == EventArgumentKind::kRoom) {
+    if (value < 0 || value > kRoomSlotLimit) return std::nullopt;
+    if (zone) {
+      key = RoomZoneRoomKey(*zone, static_cast<std::uint32_t>(value));
+    } else {
+      // The current zone: a room script's own (kHomeZoneRoomDomain).
+      domain = kHomeZoneRoomDomain;
+    }
+  }
+  auto id = references->IdOf(domain, key);
+  if (!id) return std::nullopt;
+  return *std::move(id);
 }
 
 // The names branches use: each instruction's label, or a new one for a
@@ -69,9 +147,26 @@ std::vector<std::string> LabelNames(const EventScript& script) {
   return names;
 }
 
+struct JsonContext {
+  const EventScript& script;
+  std::span<const std::string> labels;
+  const RoomReferences* references = nullptr;
+};
+
 Json ArgumentJson(const EventArgumentSpec& argument, std::int32_t value,
-                  const EventScript& script,
-                  std::span<const std::string> labels) {
+                  const JsonContext& context,
+                  std::optional<std::uint32_t> zone) {
+  const EventScript& script = context.script;
+  const std::span<const std::string> labels = context.labels;
+  if (argument.kind == EventArgumentKind::kDestinationZone && value == 0) {
+    return kCurrentZone;
+  }
+  if (!DomainOf(argument.kind).empty()) {
+    if (auto id = ReferenceId(argument, value, context.references, zone)) {
+      return *std::move(id);
+    }
+    return value;
+  }
   switch (argument.kind) {
     case EventArgumentKind::kBranch:
     case EventArgumentKind::kBranchBack:
@@ -101,8 +196,7 @@ Json ArgumentJson(const EventArgumentSpec& argument, std::int32_t value,
 }
 
 Json InstructionJson(const EventInstruction& instruction,
-                     std::string_view label, const EventScript& script,
-                     std::span<const std::string> labels) {
+                     std::string_view label, const JsonContext& context) {
   Json json = Json::object();
   if (!label.empty()) json["label"] = label;
   const EventOpcodeSpec* spec = FindEventOpcode(instruction.opcode);
@@ -111,10 +205,12 @@ Json InstructionJson(const EventInstruction& instruction,
     return json;
   }
   json["op"] = spec->name;
+  const std::optional<std::uint32_t> zone =
+      InstructionZone(*spec, instruction.arguments);
   for (std::size_t slot = 0; slot < spec->arguments.size(); ++slot) {
     const EventArgumentSpec& argument = spec->arguments[slot];
     json[std::string(argument.name)] =
-        ArgumentJson(argument, instruction.arguments.at(slot), script, labels);
+        ArgumentJson(argument, instruction.arguments.at(slot), context, zone);
   }
   return json;
 }
@@ -353,6 +449,7 @@ std::expected<std::vector<EventLine>, std::string> TextOf(
 struct Names {
   NameIndex labels;
   NameIndex lines;
+  const RoomReferences* references = nullptr;
 };
 
 std::expected<std::int32_t, std::string> NamedOf(const JsonMembers& members,
@@ -369,10 +466,70 @@ std::expected<std::int32_t, std::string> NamedOf(const JsonMembers& members,
   return found->second;
 }
 
+// A catalog argument named by id: its number, a room's slot in `zone`.
+std::expected<std::int32_t, std::string> ReferenceOf(
+    const JsonMembers& members, const EventArgumentSpec& argument,
+    std::string_view id, const RoomReferences* references,
+    std::optional<std::uint32_t> zone) {
+  const std::string where = members.Where(argument.name);
+  if (argument.kind == EventArgumentKind::kDestinationZone &&
+      id == kCurrentZone) {
+    return 0;
+  }
+  const std::string_view domain = DomainOf(argument.kind);
+  if (references == nullptr) {
+    return std::unexpected(
+        std::format("{} names {} '{}', but no {} ids are loaded", where, domain,
+                    id, domain));
+  }
+  const bool home_room = argument.kind == EventArgumentKind::kRoom && !zone;
+  auto legacy =
+      references->LegacyOf(home_room ? kHomeZoneRoomDomain : domain, id);
+  if (!legacy && home_room) {
+    return std::unexpected(std::format(
+        "{} names room '{}', but the zone is the current zone and the "
+        "script's own zone holds no such room; name the zone or give the "
+        "room slot",
+        where, id));
+  }
+  if (!legacy) {
+    return std::unexpected(std::format("{}: {}", where, legacy.error()));
+  }
+  std::int64_t number = *legacy;
+  if (argument.kind == EventArgumentKind::kRoom && zone) {
+    const auto room_zone = static_cast<std::uint32_t>(number >> kRoomZoneShift);
+    if (room_zone != *zone) {
+      return std::unexpected(
+          std::format("{} names room '{}' of zone {}, not of zone {}", where,
+                      id, room_zone, *zone));
+    }
+    number &= kRoomSlotLimit;
+  } else if (argument.kind == EventArgumentKind::kDestinationZone &&
+             number == 0) {
+    return std::unexpected(std::format(
+        "{} names zone '{}', whose number 0 means the current zone here", where,
+        id));
+  }
+  if (number < argument.Minimum() || number > argument.Maximum()) {
+    return std::unexpected(
+        std::format("{} names '{}', whose number {} is outside {} to {}", where,
+                    id, number, argument.Minimum(), argument.Maximum()));
+  }
+  return static_cast<std::int32_t>(number);
+}
+
 std::expected<std::int32_t, std::string> ArgumentOf(
     const JsonMembers& members, const EventArgumentSpec& argument,
-    const Names& names) {
+    const Names& names, std::optional<std::uint32_t> zone) {
   const std::string_view key = argument.name;
+  if (!DomainOf(argument.kind).empty()) {
+    if (const Json* value = members.Find(key);
+        value != nullptr && value->is_string()) {
+      return ReferenceOf(members, argument,
+                         value->get_ref<const std::string&>(), names.references,
+                         zone);
+    }
+  }
   switch (argument.kind) {
     case EventArgumentKind::kBranch:
     case EventArgumentKind::kBranchBack:
@@ -437,7 +594,9 @@ std::expected<EventInstruction, std::string> InstructionOf(
     instruction.label = std::move(*label);
   }
   for (std::size_t slot = 0; slot < spec->arguments.size(); ++slot) {
-    auto value = ArgumentOf(members, spec->arguments[slot], names);
+    // Zone arguments precede the room arguments that count slots in them.
+    auto value = ArgumentOf(members, spec->arguments[slot], names,
+                            InstructionZone(*spec, instruction.arguments));
     if (!value) return std::unexpected(value.error());
     instruction.arguments.at(slot) = *value;
   }
@@ -445,7 +604,8 @@ std::expected<EventInstruction, std::string> InstructionOf(
 }
 
 std::expected<std::vector<EventInstruction>, std::string> InstructionsOf(
-    const JsonMembers& members, std::span<const EventLine> text) {
+    const JsonMembers& members, std::span<const EventLine> text,
+    const RoomReferences* references) {
   auto list = members.Get("instructions");
   if (!list) return std::unexpected(list.error());
   if (!(*list)->is_array()) {
@@ -453,6 +613,7 @@ std::expected<std::vector<EventInstruction>, std::string> InstructionsOf(
         std::format("{} must be an array", members.Where("instructions")));
   }
   Names names;
+  names.references = references;
   for (std::size_t index = 0; index < text.size(); ++index) {
     names.lines.emplace(text[index].id, static_cast<std::int32_t>(index));
   }
@@ -484,13 +645,16 @@ std::expected<std::vector<EventInstruction>, std::string> InstructionsOf(
 
 }  // namespace
 
-JsonDocument EventScriptJson(const EventScript& script) {
+JsonDocument EventScriptJson(const EventScript& script,
+                             const RoomReferences* references) {
   Json json = Json::object();
   const std::vector<std::string> labels = LabelNames(script);
+  const JsonContext context{
+      .script = script, .labels = labels, .references = references};
   Json instructions = Json::array();
   for (std::size_t index = 0; index < script.instructions.size(); ++index) {
-    instructions.push_back(InstructionJson(script.instructions[index],
-                                           labels[index], script, labels));
+    instructions.push_back(
+        InstructionJson(script.instructions[index], labels[index], context));
   }
   json["instructions"] = std::move(instructions);
   if (!script.text.empty()) {
@@ -519,8 +683,9 @@ JsonDocument EventScriptJson(const EventScript& script) {
   return json;
 }
 
-std::expected<EventScript, std::string> EventScriptOf(const JsonDocument& json,
-                                                      std::string_view where) {
+std::expected<EventScript, std::string> EventScriptOf(
+    const JsonDocument& json, std::string_view where,
+    const RoomReferences* references) {
   const JsonMembers members(json, std::string(where));
   if (auto only =
           members.Only({"instructions", "text", "frame_styles", "vibrations"});
@@ -542,7 +707,7 @@ std::expected<EventScript, std::string> EventScriptOf(const JsonDocument& json,
       !vibrations) {
     return std::unexpected(vibrations.error());
   }
-  auto instructions = InstructionsOf(members, script.text);
+  auto instructions = InstructionsOf(members, script.text, references);
   if (!instructions) return std::unexpected(instructions.error());
   script.instructions = std::move(*instructions);
   if (auto valid = ValidateEventScript(script, where); !valid) {
@@ -551,7 +716,8 @@ std::expected<EventScript, std::string> EventScriptOf(const JsonDocument& json,
   return script;
 }
 
-std::string FormatEventDocument(const EventDocument& document) {
+std::string FormatEventDocument(const EventDocument& document,
+                                const RoomReferences* references) {
   Json json = Json::object();
   json["schema"] = kEventScriptSchema;
   json["schema_version"] = kEventScriptSchemaVersion;
@@ -560,12 +726,13 @@ std::string FormatEventDocument(const EventDocument& document) {
     json["source"] = document.origin->source;
     json["source_sha256"] = document.origin->source_sha256;
   }
-  json["script"] = EventScriptJson(document.script);
+  json["script"] = EventScriptJson(document.script, references);
   return FormatJsonText(json) + "\n";
 }
 
 std::expected<EventDocument, std::string> ParseEventDocument(
-    std::span<const std::byte> text, std::string_view where) {
+    std::span<const std::byte> text, std::string_view where,
+    const RoomReferences* references) {
   auto json = ParseJsonText(text, where);
   if (!json) return std::unexpected(json.error());
   const JsonMembers members(*json, std::string(where));
@@ -596,7 +763,7 @@ std::expected<EventDocument, std::string> ParseEventDocument(
   document.id = std::move(*id);
   auto script = members.Get("script");
   if (!script) return std::unexpected(script.error());
-  auto parsed = EventScriptOf(**script, members.Where("script"));
+  auto parsed = EventScriptOf(**script, members.Where("script"), references);
   if (!parsed) return std::unexpected(parsed.error());
   document.script = std::move(*parsed);
   return document;
@@ -708,8 +875,14 @@ Json ArgumentSchema(const EventArgumentSpec& argument) {
       const Json number = {{"type", "integer"},
                            {"minimum", argument.Minimum()},
                            {"maximum", argument.Maximum()}};
-      if (argument.kind == EventArgumentKind::kEnum &&
-          !argument.values.empty()) {
+      if (const std::string_view domain = DomainOf(argument.kind);
+          !domain.empty()) {
+        const Json id = {{"type", "string"},
+                         {"minLength", 1},
+                         {"description", IdDescription(argument.kind, domain)}};
+        schema["anyOf"] = Json::array({id, number});
+      } else if (argument.kind == EventArgumentKind::kEnum &&
+                 !argument.values.empty()) {
         Json names = Json::array();
         for (const EventEnumValue& named : argument.values) {
           names.push_back(named.name);
@@ -852,7 +1025,7 @@ std::string FormatEventScriptSchema() {
   defs["event_script"] = ScriptSchema();
   Json schema = Json::object();
   schema["$schema"] = "https://json-schema.org/draft/2020-12/schema";
-  schema["$id"] = kEventScriptSchema;
+  schema["$id"] = kEventScriptSchemaId;
   schema["title"] = "Event script";
   schema["description"] =
       "A cutscene or room script the event VM runs: instructions with named "

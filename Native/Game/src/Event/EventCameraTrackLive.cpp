@@ -209,19 +209,12 @@ void UpdateTrack(CameraTrack& record, std::int32_t tick_speed,
 ScriptFlow CommandCameraMotionOpcode(const ScriptInstruction& instruction,
                                      ScriptVmHost& vm) {
   constexpr const char* kOperation = "CommandCameraMotion";
-  if (instruction.bytes.empty()) {
-    vm.Refuse(ScriptVmRefusal::kShortInstruction, 0);
-    return ScriptFlow::Of(ScriptFlowKind::kStop);
-  }
-  const std::uint8_t opcode = instruction.bytes.front();
-  const auto command =
-      InstructionOperands(instruction, CameraMotionCommandLength(opcode), vm);
-  if (!command) return ScriptFlow::Of(ScriptFlowKind::kStop);
+  const std::uint8_t opcode = instruction.command.opcode;
   CameraState& camera = RequiredCamera(kOperation);
   LiveEventCameraTrackHost host;
   EventCameraTracks tracks = LoadLiveEventCameraTracks(camera);
   const CameraMotionOutcome outcome =
-      CommandCameraMotion(*command, tracks, host);
+      CommandCameraMotion(instruction.command, tracks, host);
   StoreLiveEventCameraTracks(camera, tracks);
   if (outcome == CameraMotionOutcome::kApplied) {
     const CameraTrack& started =

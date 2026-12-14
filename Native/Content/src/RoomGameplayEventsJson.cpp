@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include "Content/EventScript.hpp"
 #include "Content/JsonText.hpp"
 #include "Content/RoomGameplay.hpp"
 #include "Content/RoomGameplayFormat.hpp"
@@ -293,26 +294,23 @@ std::vector<RoomTrigger> TriggersOf(JsonErrors& errors,
   return triggers;
 }
 
-JsonDocument ScriptJson(const std::optional<RoomEventScript>& script) {
+JsonDocument ScriptJson(const std::optional<RoomEventScript>& script,
+                        const RoomReferences& references) {
   if (!script) return nullptr;
-  return {{"code", room_gameplay::HexOf(script->code)},
-          {"dialog_strings", room_gameplay::HexOf(script->dialog_strings)},
-          {"frame_styles", room_gameplay::HexOf(script->frame_styles)},
-          {"vibrations", room_gameplay::HexOf(script->vibrations)}};
+  return EventScriptJson(*script, &references);
 }
 
 std::optional<RoomEventScript> ScriptOf(JsonErrors& errors,
                                         const JsonDocument& json,
+                                        const RoomReferences& references,
                                         const std::string& where) {
   if (json.is_null() || errors.Failed()) return std::nullopt;
-  JsonFields fields(errors, json, where,
-                    {"code", "dialog_strings", "frame_styles", "vibrations"});
-  RoomEventScript script;
-  script.code = fields.Hex("code");
-  script.dialog_strings = fields.Hex("dialog_strings");
-  script.frame_styles = fields.Hex("frame_styles");
-  script.vibrations = fields.Hex("vibrations");
-  return script;
+  auto script = EventScriptOf(json, where, &references);
+  if (!script) {
+    errors.Fail(std::move(script.error()));
+    return std::nullopt;
+  }
+  return std::move(*script);
 }
 
 }  // namespace VS::Content::room_gameplay_json

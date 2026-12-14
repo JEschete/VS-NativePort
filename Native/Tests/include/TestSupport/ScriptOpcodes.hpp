@@ -5,13 +5,16 @@
 
 #include "Event/ScriptVm.hpp"
 #include "Event/ScriptVmLive.hpp"
+#include "TestSupport/ScriptCommands.hpp"
 
 namespace VS::test_support {
-// Runs one typed opcode adapter on `bytes` with the live VM host and returns
-// its flow kind as the dispatch status (0 advance, 1 hold, 3 stop, ...).
+// Runs one typed opcode adapter on the command `bytes` decode to with the
+// live VM host and returns its flow kind as the dispatch status (0 advance,
+// 1 hold, 3 stop, ...).
 inline int RunLiveOpcode(Event::ScriptOpcode opcode,
                          std::span<const std::uint8_t> bytes, int thread = 0) {
-  const Event::ScriptInstruction instruction{.bytes = bytes, .thread = thread};
+  const Event::ScriptInstruction instruction{.command = CommandFromBytes(bytes),
+                                             .thread = thread};
   return static_cast<int>(opcode(instruction, Event::LiveScriptVm()).kind);
 }
 

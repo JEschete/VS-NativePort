@@ -4,10 +4,6 @@
 #include <cstdint>
 
 namespace VS::Event {
-// decomp: D_800E9C30 (D_800E9C30@BATTLE/BATTLE.PRG)
-// Contents: the module image (ModuleData.cpp).
-std::uint8_t opcodeSizes[kScriptOpcodeCount];
-
 // decomp: D_800EB588 (D_800EB588@BATTLE/BATTLE.PRG)
 // Contents: the module image, relocated (ModulePointers.cpp).
 std::uint8_t* textBoxFrameStyles[kTextBoxFrameStyleCount];

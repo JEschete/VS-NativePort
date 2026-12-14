@@ -1,10 +1,10 @@
 #pragma once
-// The event script VM's module state: the opcode sizes and the scalar state
-// the live VM host (ScriptVmLive.cpp) shares with the opcode bindings, the
-// field and the session. ScriptVmLiveState.cpp defines them. Script sources,
-// thread cursors, the subroutine return, the execution state (waits, loop
-// counters, the cached flag and the cutscene skip), dialog strings, vibration
-// patterns and easing curves are owned by the native VM host instead.
+// The event script VM's module state: the scalar state the live VM host
+// (ScriptVmLive.cpp) shares with the opcode bindings, the field and the
+// session. ScriptVmLiveState.cpp defines them. Script sources, thread cursors,
+// the subroutine return, the execution state (waits, loop counters, the cached
+// flag and the cutscene skip), the event's script data and easing curves are
+// owned by the native VM host instead.
 
 #include <cstddef>
 #include <cstdint>
@@ -14,9 +14,6 @@
 
 namespace VS::Event {
 
-// Each opcode's instruction length in bytes.
-// decomp: D_800E9C30 (D_800E9C30@BATTLE/BATTLE.PRG)
-extern std::uint8_t opcodeSizes[kScriptOpcodeCount];
 // The text box frame style images.
 // decomp: D_800EB588 (D_800EB588@BATTLE/BATTLE.PRG)
 extern std::uint8_t* textBoxFrameStyles[kTextBoxFrameStyleCount];

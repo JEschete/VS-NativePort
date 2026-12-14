@@ -43,7 +43,6 @@
 #include "Core/Memory/WordCopyLive.hpp"
 #include "Effects/EffectResourcesLive.hpp"
 #include "Effects/Runtime.hpp"
-#include "Event/Script.hpp"
 #include "Event/ScriptControlOpcodes.hpp"
 #include "Event/ScriptVmLive.hpp"
 #include "Event/ScriptVmLiveState.hpp"
@@ -56,6 +55,7 @@
 #include "Legacy/Psx.hpp"
 #include "Menu/Sounds.hpp"
 #include "Render/Palette.hpp"
+#include "TestSupport/ScriptCommands.hpp"
 #include "TestSupport/ScriptOpcodes.hpp"
 #include "TestSupport/ScriptSources.hpp"
 
@@ -763,14 +763,17 @@ int Tests_NativeSessionTransitions(void) {
 
 int Tests_EventScriptNativeBranches(int skip) {
   const VS::test_support::LiveScriptRuntimeScope runtime;
-  std::array<std::uint8_t, 4> saved_sizes{};
-  constexpr std::array<std::uint8_t, 4> kOpcodeSizes{3, 1, 1, 1};
   const auto saved_skip = VS::Event::LiveScriptExecution().skip;
-  const auto script =
-      VS::test_support::MountLiveEventScript({0, 4, 0, 0, 1, 0, 0, 0, 2, 3});
+  VS::Event::ScriptCommand jump{.opcode = 0};
+  jump.arguments[VS::Event::EventArgumentSlot("jump", "target")] = 2;
+  const auto script = VS::test_support::MountLiveEventScript({jump,
+                                                              {.opcode = 3},
+                                                              {.opcode = 1},
+                                                              {.opcode = 3},
+                                                              {.opcode = 2},
+                                                              {.opcode = 3}});
   auto& host = VS::Event::LiveScriptVm();
   int passed = 1;
-  std::copy_n(VS::Event::opcodeSizes, saved_sizes.size(), saved_sizes.begin());
   for (VS::Event::ScriptOpcodeTable* table :
        {&VS::test_support::NormalOpcodes(), &VS::test_support::SkipOpcodes()}) {
     (*table)[0] = VS::Event::ScriptJumpForward;
@@ -780,57 +783,51 @@ int Tests_EventScriptNativeBranches(int skip) {
   }
   VS::Event::LiveScriptExecution().skip =
       static_cast<VS::Event::CutsceneSkip>(skip ? 2 : 0);
-  host.SetSubroutineReturn({script.region, 8, script.generation});
+  host.SetSubroutineReturn({script.region, 4, script.generation});
   host.SetThreadCursor(1, script);
-  std::copy(kOpcodeSizes.begin(), kOpcodeSizes.end(), VS::Event::opcodeSizes);
   // Forward jump, saved-address return, advance-and-yield, then thread
   // termination.
   passed &= !VS::Event::ExecuteLiveScriptThread(1) &&
             host.ThreadCursor(1) ==
-                VS::Event::ScriptLocation{script.region, 9, script.generation};
+                VS::Event::ScriptLocation{script.region, 5, script.generation};
   passed &=
       !VS::Event::ExecuteLiveScriptThread(1) && !host.ThreadCursor(1).Present();
   VS::Event::RestoreLiveScriptOpcodes();
-  std::copy(saved_sizes.begin(), saved_sizes.end(), VS::Event::opcodeSizes);
   VS::Event::LiveScriptExecution().skip = saved_skip;
   return passed;
 }
 
 int Tests_EventScriptBranchHandlers(void) {
   const VS::test_support::LiveScriptRuntimeScope runtime;
-  std::array<std::uint8_t, 2> saved_sizes{};
-  std::copy_n(VS::Event::opcodeSizes + 0xE0, saved_sizes.size(),
-              saved_sizes.begin());
-  std::uint8_t conditional[] = {0, 7, 4, 0, 0};
-  std::uint8_t backward[] = {0, 0, 0, 0, 0, 0xFF, 4, 0};
+  const auto conditional = VS::test_support::CommandFromBytes({0x47, 7, 4, 0});
+  const auto backward = VS::test_support::CommandFromBytes({0x4A, 0xFF, 4, 0});
   int passed;
   auto& host = VS::Event::LiveScriptVm();
   host.SetCachedFlag(7);
   passed = VS::Event::ScriptBranchOnCachedFlag({conditional, {}, 1}, host) ==
-           VS::Event::ScriptFlow::JumpBy(4);
+           VS::Event::ScriptFlow::Branch(4);
   host.SetCachedFlag(6);
   passed &=
       VS::Event::ScriptBranchOnCachedFlag({conditional, {}, 1}, host).kind ==
       VS::Event::ScriptFlowKind::kAdvance;
-  passed &=
-      VS::Event::ScriptLoopBackward({std::span{backward}.subspan(4), {}, 1},
-                                    host) == VS::Event::ScriptFlow::JumpBy(-4);
+  passed &= VS::Event::ScriptLoopBackward({backward, {}, 1}, host) ==
+            VS::Event::ScriptFlow::Branch(4);
+  auto start = VS::test_support::CommandFromBytes({0xF5, 2, 2, 0});
+  auto wait = VS::test_support::CommandFromBytes({0xF4, 2});
+  start.opcode = 0xE0;
+  wait.opcode = 0xE1;
   const auto context =
-      VS::test_support::MountLiveEventScript({0xE0, 2, 5, 0, 0xF0, 0xE1, 2});
+      VS::test_support::MountLiveEventScript({start, {.opcode = 0xF6}, wait});
   VS::Event::LiveScriptExecution().skip = VS::Event::CutsceneSkip::kNone;
   VS::test_support::NormalOpcodes()[0xE0] =
       VS::Event::CommandStartScriptContext;
   VS::test_support::NormalOpcodes()[0xE1] = VS::Event::CommandWaitScriptContext;
-  VS::Event::opcodeSizes[0xE0] = 4;
-  VS::Event::opcodeSizes[0xE1] = 2;
   host.SetThreadCursor(1, context);
   passed &= !VS::Event::ExecuteLiveScriptThread(1) &&
             host.ThreadCursor(1) == VS::Event::ScriptLocation{
-                                        context.region, 5, context.generation};
+                                        context.region, 2, context.generation};
   passed &= host.ThreadCursor(2) ==
-            VS::Event::ScriptLocation{context.region, 4, context.generation};
+            VS::Event::ScriptLocation{context.region, 1, context.generation};
   VS::Event::RestoreLiveScriptOpcodes();
-  std::copy(saved_sizes.begin(), saved_sizes.end(),
-            VS::Event::opcodeSizes + 0xE0);
   return passed;
 }

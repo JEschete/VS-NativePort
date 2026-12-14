@@ -13,7 +13,7 @@
 #include "Content/ConversionManifest.hpp"
 #include "Content/JsonText.hpp"
 
-// Event scripts as typed programs (ASSET_PIPELINE.md 4.11, #202): the
+// Event scripts as typed programs (ASSET_PIPELINE.md 6.10, #202): the
 // cutscene and room scripts the event VM runs, authored as JSON instructions
 // with named operations and arguments, labels for branch targets, dialog
 // lines as text markup, and the text box frame shapes and vibration patterns
@@ -21,15 +21,21 @@
 // built-in subroutine; the room converter imports the MPD room scripts into
 // room.json in the same form.
 namespace VS::Content {
+class RoomReferences;
+
 inline constexpr ConverterVersion kEventScriptConverter{
     .name = "evt-json",
-    .version = 1,
+    .version = 4,
 };
 inline constexpr std::string_view kEventScriptSchema = "vs.event-script";
 inline constexpr std::uint32_t kEventScriptSchemaVersion = 1;
 inline constexpr std::string_view kEventScriptDirectory = "events";
 inline constexpr std::string_view kEventScriptSchemaPath{
     "events/event-script.schema.json",
+};
+// The schema's $id, which room-gameplay.schema.json references.
+inline constexpr std::string_view kEventScriptSchemaId{
+    "https://vs-nativeport/schemas/events/event-script.schema.json",
 };
 // BATTLE.PRG's built-in subroutine (special operation 16).
 inline constexpr std::string_view kEventSubroutineId = "subroutine";
@@ -66,6 +72,25 @@ enum class EventArgumentKind : std::uint8_t {
   kLoopCounter,
   // One of the 4 script threads.
   kThread,
+  // The numbers of the catalogs the game loads by number. JSON names each
+  // by its stable id when the catalogs bind the number (EventReferences.hpp),
+  // else by the number. A zone by its number (legacy_zone).
+  kZone,
+  // A destination zone: 0 is the current zone ("current" in JSON).
+  kDestinationZone,
+  // A room by its slot in the zone the instruction's zone argument names,
+  // which a room id must belong to. A room of the current zone stays a slot.
+  kRoom,
+  // An item by its number.
+  kItem,
+  // A shared animation set by the request number that loads it.
+  kAnimationSetRequest,
+  // A music file by its music number.
+  kMusic,
+  // A sound effect bank by its bank number.
+  kSoundBank,
+  // A splash image by its entry in SplashImages.hpp.
+  kSplashImage,
 };
 
 // Where an argument's bits lay in the original instruction: `bits` bits from
@@ -170,11 +195,11 @@ EncodeEventText(std::string_view markup, std::string_view id);
     std::span<const std::byte> bytes, std::string_view id);
 
 // A text box frame shape (Menu/TextBoxFrames.hpp): its vertices (x, y in
-// pixels from the box corner), the first `base_vertices` of which form the
-// outline, the faces always drawn, and the selectable parts. A part replaces
-// the outline from `start_edge` to `resume_edge` with the next
-// `vertex_count` vertices and adds its faces. A face lists four vertices; a
-// triangle ends with kEventFrameTriangle.
+// 256ths of the box's width and height from its corner), the first
+// `base_vertices` of which form the outline, the faces always drawn, and the
+// selectable parts. A part replaces the outline from `start_edge` to
+// `resume_edge` with the next `vertex_count` vertices and adds its faces. A
+// face lists four vertices; a triangle ends with kEventFrameTriangle.
 inline constexpr std::uint8_t kEventFrameTriangle = 255;
 using EventFrameFace = std::array<std::uint8_t, 4>;
 
@@ -313,10 +338,14 @@ ApplyEventImport(std::vector<std::byte> canonical,
     const EventScript& script, std::string_view where);
 
 // The script as a JSON object (instructions, text, frame_styles,
-// vibrations), shared by event documents and room.json scripts.
-[[nodiscard]] JsonDocument EventScriptJson(const EventScript& script);
+// vibrations), shared by event documents and room.json scripts. Writing
+// names each catalog argument by the id `references` binds to its number;
+// reading resolves those ids and refuses one when `references` is null.
+[[nodiscard]] JsonDocument EventScriptJson(
+    const EventScript& script, const RoomReferences* references = nullptr);
 [[nodiscard]] std::expected<EventScript, std::string> EventScriptOf(
-    const JsonDocument& json, std::string_view where);
+    const JsonDocument& json, std::string_view where,
+    const RoomReferences* references = nullptr);
 
 // events/<id>.json: one event, with its id, the disc file it came from (none
 // for an authored event) and its script.
@@ -326,9 +355,11 @@ struct EventDocument {
   EventScript script;
 };
 
-[[nodiscard]] std::string FormatEventDocument(const EventDocument& document);
+[[nodiscard]] std::string FormatEventDocument(
+    const EventDocument& document, const RoomReferences* references = nullptr);
 [[nodiscard]] std::expected<EventDocument, std::string> ParseEventDocument(
-    std::span<const std::byte> text, std::string_view where);
+    std::span<const std::byte> text, std::string_view where,
+    const RoomReferences* references = nullptr);
 // The committed JSON Schema (Native\Content\schemas\events\).
 [[nodiscard]] std::string FormatEventScriptSchema();
 

@@ -3,9 +3,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <format>
+#include <iterator>
 #include <map>
 #include <memory>
-#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -15,8 +15,10 @@
 
 #include "Event/ScriptEffectCommands.hpp"
 #include "Event/ScriptEffectOpcodes.hpp"
+#include "Event/ScriptProgram.hpp"
 #include "Event/ScriptVmLive.hpp"
 #include "Input/ControllerLive.hpp"
+#include "TestSupport/ScriptCommands.hpp"
 #include "TestSupport/ScriptOpcodes.hpp"
 #include "TestSupport/ScriptSources.hpp"
 #include "TestSupport/ScriptSteps.hpp"
@@ -28,6 +30,12 @@ using event::ScriptStep;
 using Calls = std::vector<std::string>;
 using Refusal = std::pair<ScriptEffectRefusal, int>;
 using Bytes = std::vector<std::uint8_t>;
+
+constexpr std::uint8_t kFinishEventOpcode = 0xFE;
+constexpr std::uint8_t kVibrationOpcode = 0xA9;
+constexpr std::uint8_t kActorTrailOpcode = 0xAA;
+constexpr std::uint8_t kScreenEffectLoadOpcode = 0xB8;
+constexpr std::uint8_t kScanlineOpcode = 0xF3;
 
 template <typename... Values>
 void Log(Calls& calls, std::string_view name, const Values&... values) {
@@ -106,10 +114,11 @@ class RecordingHost final : public event::ScriptEffectHost {
   void SetScanlineOverlay(std::uint8_t enabled) override { scanline = enabled; }
 };
 
-using Handler = ScriptStep (*)(event::ScriptCommand, event::ScriptEffectHost&);
+using Handler = ScriptStep (*)(const event::ScriptCommand&,
+                               event::ScriptEffectHost&);
 
 ScriptStep Run(Handler handler, const Bytes& bytes, RecordingHost& host) {
-  return handler(event::ScriptCommand{bytes}, host);
+  return handler(VS::test_support::CommandFromBytes(bytes), host);
 }
 
 using Step = VS::test_support::ScriptStepCase<event::ScriptEffectHost>;
@@ -118,35 +127,6 @@ using Results = std::vector<ScriptStep>;
 Results RunSteps(const std::vector<Step>& steps, RecordingHost& host) {
   return VS::test_support::RunScriptSteps<event::ScriptEffectHost>(steps, host);
 }
-
-struct Command {
-  Handler handler;
-  std::size_t length;
-};
-
-constexpr std::array kCommands{
-    Command{event::CommandPlayActorEffect, event::kPlayActorEffectLength},
-    Command{event::CommandAdvanceEffectStage, event::kAdvanceEffectStageLength},
-    Command{event::CommandWaitEffectState, event::kWaitEffectStateLength},
-    Command{event::CommandYieldEffectRelease, event::kYieldEffectReleaseLength},
-    Command{event::CommandWaitEffectContinuation,
-            event::kWaitEffectContinuationLength},
-    Command{event::CommandWaitEffectRelease, event::kWaitEffectReleaseLength},
-    Command{event::CommandMarkEffectStageReady,
-            event::kMarkEffectStageReadyLength},
-    Command{event::CommandPlayVibrationPattern,
-            event::kPlayVibrationPatternLength},
-    Command{event::CommandSetActorTrail, event::kSetActorTrailLength},
-    Command{event::CommandWaitScreenEffectLoad,
-            event::kWaitScreenEffectLoadLength},
-    Command{event::CommandSetScreenDistortion,
-            event::kSetScreenDistortionLength},
-    Command{event::CommandLoadScreenEffects, event::kLoadScreenEffectsLength},
-    Command{event::CommandReservedScreenEffect,
-            event::kReservedScreenEffectLength},
-    Command{event::CommandFreeScreenEffects, event::kFreeScreenEffectsLength},
-    Command{event::CommandSetScanlineOverlay, event::kSetScanlineOverlayLength},
-};
 
 // Effect 0x0102 on the actor `selector` names.
 Bytes ActorEffect(std::uint16_t selector) {
@@ -204,27 +184,30 @@ struct NativeVibrationFixture {
   }
 };
 
-void BindNativeVibration(Bytes bytes,
-                         std::weak_ptr<const Bytes>* lifetime = nullptr) {
+void BindNativeVibration(
+    Bytes bytes,
+    std::weak_ptr<const event::ScriptProgram>* lifetime = nullptr) {
+  auto program = std::make_shared<event::ScriptProgram>();
+  program->commands.push_back(
+      VS::test_support::CommandFromBytes({kFinishEventOpcode}));
+  std::ranges::transform(
+      bytes, std::back_inserter(program->vibrations[0]),
+      [](std::uint8_t value) { return static_cast<std::byte>(value); });
   const auto start =
-      VS::test_support::MountLiveEventScript(std::move(bytes), lifetime);
-  event::LiveScriptVm().SetVibrationPattern(0, start);
+      VS::test_support::MountLiveEventScript(std::move(program), lifetime);
+  event::LiveScriptVm().SetScriptData(start);
 }
 
-Bytes NativeVibrationBytes() {
-  Bytes bytes(8, 0);
-  bytes.insert(bytes.end(), {3, 1, 0x20, 0, 0});
-  return bytes;
-}
+Bytes NativeVibrationBytes() { return {3, 1, 0x20, 0, 0}; }
 }  // namespace
 
 TEST_CASE("Native script vibration owns both buffered and unbuffered playback",
           "[event-script-effects][input-controller][event-vm-live]") {
   for (const std::uint8_t selector : {0, 8}) {
     NativeVibrationFixture fixture;
-    std::weak_ptr<const Bytes> lifetime;
+    std::weak_ptr<const event::ScriptProgram> lifetime;
     BindNativeVibration(NativeVibrationBytes(), &lifetime);
-    std::array<std::uint8_t, 2> command{0xA7, selector};
+    std::array<std::uint8_t, 2> command{kVibrationOpcode, selector};
     CHECK(VS::test_support::RunLiveOpcode(
               VS::Event::CommandPlayVibrationPatternOpcode, command, 0) == 0);
     const auto& slot = VS::Input::LiveVibrationState().slots[0];
@@ -239,36 +222,37 @@ TEST_CASE("Native script vibration owns both buffered and unbuffered playback",
 }
 
 TEST_CASE(
-    "Native script vibration rejects short headers without replacing a slot",
+    "Native script vibration rejects empty patterns without replacing a slot",
     "[event-script-effects][input-controller][event-vm-live]") {
   NativeVibrationFixture fixture;
   BindNativeVibration(NativeVibrationBytes());
-  std::array<std::uint8_t, 2> command{0xA7, 0x08};
+  std::array<std::uint8_t, 2> command{kVibrationOpcode,
+                                      event::kBufferedVibrationBit};
   REQUIRE(VS::test_support::RunLiveOpcode(
               VS::Event::CommandPlayVibrationPatternOpcode, command, 0) == 0);
   const auto before = VS::Input::LiveVibrationState().slots[0].pattern.Bytes();
-  for (std::size_t length = 1; length <= 8; ++length) {
-    BindNativeVibration(Bytes(length, 0));
-    CHECK(VS::test_support::RunLiveOpcode(
-              VS::Event::CommandPlayVibrationPatternOpcode, command, 0) == 0);
-    const auto& slots = VS::Input::LiveVibrationState().slots;
-    CHECK(slots[0].pattern.Bytes().data() == before.data());
-    CHECK_FALSE(slots[1].active);
-  }
+  BindNativeVibration({});
+  CHECK(VS::test_support::RunLiveOpcode(
+            VS::Event::CommandPlayVibrationPatternOpcode, command, 0) == 0);
+  const auto& slots = VS::Input::LiveVibrationState().slots;
+  CHECK(slots[0].pattern.Bytes().data() == before.data());
+  CHECK_FALSE(slots[1].active);
 }
 
 TEST_CASE("Native script vibration uses the complete bounded source extent",
           "[event-script-effects][input-controller][event-vm-live]") {
   NativeVibrationFixture fixture;
   constexpr std::size_t kPatternBytes = 124;
-  Bytes bytes(8 + kPatternBytes, 1);
-  bytes[8] = 4;
-  bytes[9] = 0;
-  bytes[10] = 0;
+  Bytes bytes(kPatternBytes, 1);
+  constexpr std::uint8_t kInitialFrames = 4;
+  bytes[0] = kInitialFrames;
+  bytes[1] = 0;
+  bytes[2] = 0;
   bytes[bytes.size() - 2] = 0;
   bytes.back() = 0;
   BindNativeVibration(std::move(bytes));
-  std::array<std::uint8_t, 2> command{0xA7, 0x08};
+  std::array<std::uint8_t, 2> command{kVibrationOpcode,
+                                      event::kBufferedVibrationBit};
   CHECK(VS::test_support::RunLiveOpcode(
             VS::Event::CommandPlayVibrationPatternOpcode, command, 0) == 0);
   const auto& slot = VS::Input::LiveVibrationState().slots[0];
@@ -281,12 +265,13 @@ TEST_CASE("Malformed native vibration preserves an already playing pattern",
   for (const std::uint8_t selector : {0, 8}) {
     NativeVibrationFixture fixture;
     BindNativeVibration(NativeVibrationBytes());
-    std::array<std::uint8_t, 2> command{0xA7, selector};
+    std::array<std::uint8_t, 2> command{kVibrationOpcode, selector};
     REQUIRE(VS::test_support::RunLiveOpcode(
                 VS::Event::CommandPlayVibrationPatternOpcode, command, 0) == 0);
     const auto before =
         VS::Input::LiveVibrationState().slots[0].pattern.Bytes();
-    BindNativeVibration(Bytes(14, 1));
+    constexpr std::size_t kMalformedPatternBytes = 6;
+    BindNativeVibration(Bytes(kMalformedPatternBytes, 1));
     const auto refusals = VS::Input::RefusedLiveControllerRequestCount();
     CHECK(VS::test_support::RunLiveOpcode(
               VS::Event::CommandPlayVibrationPatternOpcode, command, 0) == 0);
@@ -302,8 +287,10 @@ TEST_CASE("Malformed native vibration preserves an already playing pattern",
 TEST_CASE("Live buffered script vibration cannot scan beyond its copy",
           "[event-script-effects][input-controller][event-vm-live]") {
   NativeVibrationFixture fixture;
-  BindNativeVibration(Bytes(0x80, 1));
-  std::array<std::uint8_t, 2> command{0xA7, 0x08};
+  constexpr std::size_t kUnterminatedPatternBytes = 120;
+  BindNativeVibration(Bytes(kUnterminatedPatternBytes, 1));
+  std::array<std::uint8_t, 2> command{kVibrationOpcode,
+                                      event::kBufferedVibrationBit};
   const auto refusals = VS::Input::RefusedLiveControllerRequestCount();
   CHECK(VS::test_support::RunLiveOpcode(
             VS::Event::CommandPlayVibrationPatternOpcode, command, 0) == 0);
@@ -314,10 +301,11 @@ TEST_CASE("Live buffered script vibration cannot scan beyond its copy",
 TEST_CASE("Live buffered vibration patterns do not overwrite each other",
           "[event-script-effects][input-controller][event-vm-live]") {
   NativeVibrationFixture fixture;
-  std::array<std::uint8_t, 2> command{0xA7, 0x08};
+  std::array<std::uint8_t, 2> command{kVibrationOpcode,
+                                      event::kBufferedVibrationBit};
   for (const std::uint8_t strength : {0x20, 0x60, 0x70}) {
     Bytes bytes = NativeVibrationBytes();
-    bytes[10] = strength;
+    bytes[2] = strength;
     BindNativeVibration(std::move(bytes));
     CHECK(VS::test_support::RunLiveOpcode(
               VS::Event::CommandPlayVibrationPatternOpcode, command, 0) == 0);
@@ -327,19 +315,6 @@ TEST_CASE("Live buffered vibration patterns do not overwrite each other",
   event::ResetLiveScriptRuntime();
   CHECK(slots[0].pattern.Bytes()[2] == std::byte{0x20});
   CHECK(slots[1].pattern.Bytes()[2] == std::byte{0x60});
-}
-
-TEST_CASE("Event script effect commands refuse short instructions",
-          "[event-script-effects]") {
-  for (const Command& command : kCommands) {
-    RecordingHost host;
-    const Bytes bytes(command.length - 1, 0x01);
-    CHECK(Run(command.handler, bytes, host) == ScriptStep::kAdvance);
-    CHECK(host.calls.empty());
-    REQUIRE(host.refusals.size() == 1);
-    CHECK(host.refusals[0] == Refusal{ScriptEffectRefusal::kShortCommand,
-                                      static_cast<int>(command.length - 1)});
-  }
 }
 
 TEST_CASE("Event script actor effects wait for their target's model",
@@ -461,19 +436,19 @@ TEST_CASE("Event script vibration plays only loaded patterns",
   RecordingHost host;
   host.patterns[3] = true;
   host.patterns[2] = true;
-  CHECK(Run(event::CommandPlayVibrationPattern, {0xA7, 0x0B}, host) ==
-        ScriptStep::kAdvance);
-  CHECK(Run(event::CommandPlayVibrationPattern, {0xA7, 0x02}, host) ==
-        ScriptStep::kAdvance);
-  CHECK(Run(event::CommandPlayVibrationPattern, {0xA7, 0x01}, host) ==
-        ScriptStep::kAdvance);
-  CHECK(Run(event::CommandPlayVibrationPattern, {0xA7, 0xFF}, host) ==
-        ScriptStep::kAdvance);
+  CHECK(Run(event::CommandPlayVibrationPattern, {kVibrationOpcode, 0x0B},
+            host) == ScriptStep::kAdvance);
+  CHECK(Run(event::CommandPlayVibrationPattern, {kVibrationOpcode, 0x02},
+            host) == ScriptStep::kAdvance);
+  CHECK(Run(event::CommandPlayVibrationPattern, {kVibrationOpcode, 0x01},
+            host) == ScriptStep::kAdvance);
+  CHECK(Run(event::CommandPlayVibrationPattern, {kVibrationOpcode, 0xFF},
+            host) == ScriptStep::kAdvance);
   CHECK(host.refusals.empty());
-  CHECK(Run(event::CommandPlayVibrationPattern, {0xA7, 0x09}, host) ==
-        ScriptStep::kAdvance);
-  CHECK(Run(event::CommandPlayVibrationPattern, {0xA7, 0x10}, host) ==
-        ScriptStep::kAdvance);
+  CHECK(Run(event::CommandPlayVibrationPattern, {kVibrationOpcode, 0x09},
+            host) == ScriptStep::kAdvance);
+  CHECK(Run(event::CommandPlayVibrationPattern, {kVibrationOpcode, 0x10},
+            host) == ScriptStep::kAdvance);
   CHECK(host.calls ==
         Calls{"Vibrate 3 true", "Vibrate 2 false", "StopVibration"});
   CHECK(host.refusals ==
@@ -485,23 +460,24 @@ TEST_CASE("Event script trails and screen effects reach the effect system",
           "[event-script-effects]") {
   RecordingHost host;
   host.references = {{0x8001, -2}};
-  CHECK(Run(event::CommandSetActorTrail, {0xA9, 1, 0x05, 0x00, 7}, host) ==
-        ScriptStep::kAdvance);
-  CHECK(Run(event::CommandSetActorTrail, {0xA9, 0, 0x01, 0x80, 9}, host) ==
-        ScriptStep::kAdvance);
+  CHECK(Run(event::CommandSetActorTrail, {kActorTrailOpcode, 1, 0x05, 0x00, 7},
+            host) == ScriptStep::kAdvance);
+  CHECK(Run(event::CommandSetActorTrail, {kActorTrailOpcode, 0, 0x01, 0x80, 9},
+            host) == ScriptStep::kAdvance);
   host.screen_loading = true;
-  CHECK(Run(event::CommandWaitScreenEffectLoad, {0xBA}, host) ==
-        ScriptStep::kHold);
+  CHECK(Run(event::CommandWaitScreenEffectLoad, {kScreenEffectLoadOpcode},
+            host) == ScriptStep::kHold);
   host.screen_loading = false;
-  CHECK(RunSteps({{event::CommandWaitScreenEffectLoad, {0xBA}},
-                  {event::CommandSetScreenDistortion, {0xBB, 0xFE, 0xFF}},
-                  {event::CommandLoadScreenEffects, {0xBC}},
-                  {event::CommandReservedScreenEffect, {0xBD, 9}},
-                  {event::CommandFreeScreenEffects, {0xBE}}},
-                 host) == Results(5, ScriptStep::kAdvance));
+  CHECK(
+      RunSteps({{event::CommandWaitScreenEffectLoad, {kScreenEffectLoadOpcode}},
+                {event::CommandSetScreenDistortion, {0xBB, 0xFE, 0xFF}},
+                {event::CommandLoadScreenEffects, {0xBC}},
+                {event::CommandReservedScreenEffect, {0xBD, 9}},
+                {event::CommandFreeScreenEffects, {0xBE}}},
+               host) == Results(5, ScriptStep::kAdvance));
   host.skip = true;
   CHECK(RunSteps({{event::CommandFreeScreenEffects, {0xBE}},
-                  {event::CommandSetScanlineOverlay, {0xBF, 1}}},
+                  {event::CommandSetScanlineOverlay, {kScanlineOpcode, 1}}},
                  host) ==
         Results{ScriptStep::kAdvanceAndYield, ScriptStep::kAdvance});
   CHECK(host.scanline == 1);

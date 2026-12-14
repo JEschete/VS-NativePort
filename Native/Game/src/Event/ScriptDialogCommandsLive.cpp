@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <iterator>
+#include <memory>
 #include <string>
 
 #include "Battle/TargetingState.hpp"
@@ -18,6 +19,8 @@
 #include "Event/ScriptActorCommandsLive.hpp"
 #include "Event/ScriptDialogCommands.hpp"
 #include "Event/ScriptDialogOpcodes.hpp"
+#include "Event/ScriptProgram.hpp"
+#include "Event/ScriptSources.hpp"
 #include "Event/ScriptVmLive.hpp"
 #include "Event/ScriptVmLiveState.hpp"
 #include "Legacy/Psx.hpp"
@@ -41,14 +44,19 @@ static_assert(std::size(VS::Battle::stringContext.integers) ==
 
 constexpr unsigned kAlignmentMask = 0x3;
 constexpr unsigned kFramePartMask = 0xF;
-std::array<event::ScriptDataLease, event::kTextBoxCount + 1> dialogOwners{};
+std::array<event::ScriptProgramLease, event::kTextBoxCount + 1> dialogOwners{};
 
-bool ContainsDialogText(const event::ScriptDataLease& lease,
-                        const char* text) noexcept {
-  const auto bytes = lease.source.Bytes();
-  const auto base = reinterpret_cast<std::uintptr_t>(bytes.data());
+bool ContainsDialogText(
+    const std::shared_ptr<const event::ScriptProgram>& program,
+    const char* text) noexcept {
+  if (!program) {
+    return false;
+  }
   const auto pointer = reinterpret_cast<std::uintptr_t>(text);
-  return base != 0 && pointer >= base && pointer - base < bytes.size();
+  return std::ranges::any_of(program->dialog, [pointer](const auto& line) {
+    const auto base = reinterpret_cast<std::uintptr_t>(line.data());
+    return base != 0 && pointer >= base && pointer - base < line.size();
+  });
 }
 
 bool RetainedDialogText(const char* text) noexcept {
@@ -80,18 +88,17 @@ void PruneDialogOwners() noexcept {
   }
 }
 
-bool RetainDialogOwner(const event::ScriptDataLease& lease) {
+bool RetainDialogOwner(
+    const std::shared_ptr<const event::ScriptProgram>& program) {
   PruneDialogOwners();
-  const auto bytes = lease.source.Bytes();
   for (auto& owner : dialogOwners) {
-    const auto retained = owner.source.Bytes();
-    if (retained.data() == bytes.data() && retained.size() == bytes.size()) {
+    if (owner == program) {
       return true;
     }
   }
   for (auto& owner : dialogOwners) {
-    if (owner.source.Bytes().empty()) {
-      owner = lease;
+    if (!owner) {
+      owner = program;
       return true;
     }
   }
@@ -116,8 +123,6 @@ const char* RefusalText(event::ScriptDialogRefusal refusal) {
       return "a text box past the menu's boxes";
     case event::ScriptDialogRefusal::kDialogInteger:
       return "a string integer past the string context";
-    case event::ScriptDialogRefusal::kShortCommand:
-      return "an instruction shorter than its operands";
   }
   return "an unknown request";
 }
@@ -195,20 +200,14 @@ class LiveScriptDialogHost final : public event::ScriptDialogHost {
   void SetAwaitingClose(int box, bool awaiting) override {
     event::isTextBoxAwaitingClose[box] = awaiting ? 1 : 0;
   }
-  // The script's dialog strings open with a table of half-word offsets, from
-  // the start of the strings, of each string.
   void ShowDialogString(int box, int string_id) override {
-    const auto lease = event::LeaseLiveDialogStrings();
+    const auto lease = event::LeaseLiveScriptData();
     if (!lease) {
       RefuseNativeDialog(box, string_id);
       return;
     }
-    const auto bytes = lease->Bytes();
-    if (!bytes) {
-      RefuseNativeDialog(box, string_id);
-      return;
-    }
-    const auto text = event::ResolveDialogString(*bytes, string_id);
+    const auto text = event::ResolveDialogString(
+        **lease, static_cast<std::size_t>(string_id));
     if (!text || !RetainDialogOwner(*lease)) {
       RefuseNativeDialog(box, string_id);
       return;
@@ -249,18 +248,13 @@ class LiveScriptDialogHost final : public event::ScriptDialogHost {
   }
 };
 
-using Handler = event::ScriptStep (*)(event::ScriptCommand,
+using Handler = event::ScriptStep (*)(const event::ScriptCommand&,
                                       event::ScriptDialogHost&);
 
 event::ScriptFlow RunCommand(Handler handler,
-                             const event::ScriptInstruction& instruction,
-                             std::size_t length, event::ScriptVmHost& vm) {
-  const auto operands = event::InstructionOperands(instruction, length, vm);
-  if (!operands) {
-    return event::ScriptFlow::Of(event::ScriptFlowKind::kStop);
-  }
+                             const event::ScriptInstruction& instruction) {
   LiveScriptDialogHost host;
-  return event::FlowOf(handler(*operands, host));
+  return event::FlowOf(handler(instruction.command, host));
 }
 }  // namespace
 
@@ -272,7 +266,7 @@ void ReleaseLiveScriptDialogText() noexcept {
   for (auto& box : VS::Menu::textBoxes) {
     ClearRetainedDialogText(box);
   }
-  std::ranges::fill(dialogOwners, ScriptDataLease{});
+  std::ranges::fill(dialogOwners, std::shared_ptr<const ScriptProgram>{});
 }
 
 }  // namespace VS::Event
@@ -280,73 +274,64 @@ void ReleaseLiveScriptDialogText() noexcept {
 // decomp: vs_battle_script_10_initTextBox (src/BATTLE/BATTLE.PRG/4DEA8.c:489;
 // was vs_battle_script_initTextBox), opcode 0x10
 VS::Event::ScriptFlow VS::Event::ScriptInitDialogBoxOpcode(
-    const ScriptInstruction& instruction, ScriptVmHost& vm) {
-  return RunCommand(event::ScriptInitDialogBox, instruction,
-                    event::kInitDialogBoxLength, vm);
+    const ScriptInstruction& instruction, ScriptVmHost&) {
+  return RunCommand(event::ScriptInitDialogBox, instruction);
 }
 
 // decomp: vs_battle_script_11_showTextBox (src/BATTLE/BATTLE.PRG/4DEA8.c:529;
 // was vs_battle_script_showTextBox), opcode 0x11
 VS::Event::ScriptFlow VS::Event::ScriptShowDialogTextOpcode(
-    const ScriptInstruction& instruction, ScriptVmHost& vm) {
-  return RunCommand(event::ScriptShowDialogText, instruction,
-                    event::kShowDialogTextLength, vm);
+    const ScriptInstruction& instruction, ScriptVmHost&) {
+  return RunCommand(event::ScriptShowDialogText, instruction);
 }
 
 // decomp: vs_battle_script_12_dismissTextBox
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:567; was vs_battle_script_dismissTextBox),
 // opcode 0x12
 VS::Event::ScriptFlow VS::Event::ScriptDismissDialogBoxOpcode(
-    const ScriptInstruction& instruction, ScriptVmHost& vm) {
-  return RunCommand(event::ScriptDismissDialogBox, instruction,
-                    event::kDismissDialogBoxLength, vm);
+    const ScriptInstruction& instruction, ScriptVmHost&) {
+  return RunCommand(event::ScriptDismissDialogBox, instruction);
 }
 
 // decomp: vs_battle_script_13_initTextBoxNearActor
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:630; was func_800B6D48), opcode 0x13
 VS::Event::ScriptFlow VS::Event::ScriptInitActorDialogBoxOpcode(
-    const ScriptInstruction& instruction, ScriptVmHost& vm) {
-  return RunCommand(event::ScriptInitActorDialogBox, instruction,
-                    event::kInitActorDialogBoxLength, vm);
+    const ScriptInstruction& instruction, ScriptVmHost&) {
+  return RunCommand(event::ScriptInitActorDialogBox, instruction);
 }
 
 // decomp: vs_battle_script_14_dismissTextBoxAndWait
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:683; was func_800B6F8C), opcode 0x14
 VS::Event::ScriptFlow VS::Event::ScriptWaitForDialogDismissalOpcode(
-    const ScriptInstruction& instruction, ScriptVmHost& vm) {
-  return RunCommand(event::ScriptWaitForDialogDismissal, instruction,
-                    event::kWaitForDialogDismissalLength, vm);
+    const ScriptInstruction& instruction, ScriptVmHost&) {
+  return RunCommand(event::ScriptWaitForDialogDismissal, instruction);
 }
 
 // decomp: vs_battle_script_1B_setPrintfArgInt
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:816; was
 // vs_battle_script_setStringContextInt), opcode 0x1B
 VS::Event::ScriptFlow VS::Event::ScriptSetDialogIntegerOpcode(
-    const ScriptInstruction& instruction, ScriptVmHost& vm) {
-  return RunCommand(event::ScriptSetDialogInteger, instruction,
-                    event::kSetDialogIntegerLength, vm);
+    const ScriptInstruction& instruction, ScriptVmHost&) {
+  return RunCommand(event::ScriptSetDialogInteger, instruction);
 }
 
 // decomp: vs_battle_script_1D_setTextBoxAnimationDuration
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:848; was func_800B7358), opcode 0x1D
 VS::Event::ScriptFlow VS::Event::ScriptSetDialogTransitionDurationOpcode(
-    const ScriptInstruction& instruction, ScriptVmHost& vm) {
-  return RunCommand(event::ScriptSetDialogTransitionDuration, instruction,
-                    event::kSetDialogTransitionDurationLength, vm);
+    const ScriptInstruction& instruction, ScriptVmHost&) {
+  return RunCommand(event::ScriptSetDialogTransitionDuration, instruction);
 }
 
 // decomp: vs_battle_script_1C_selectTextBox (src/BATTLE/BATTLE.PRG/4DEA8.c:861;
 // was vs_battle_script_selectTextBox), opcode 0x1C
 VS::Event::ScriptFlow VS::Event::ScriptSelectDialogChoiceOpcode(
-    const ScriptInstruction& instruction, ScriptVmHost& vm) {
-  return RunCommand(event::ScriptSelectDialogChoice, instruction,
-                    event::kSelectDialogChoiceLength, vm);
+    const ScriptInstruction& instruction, ScriptVmHost&) {
+  return RunCommand(event::ScriptSelectDialogChoice, instruction);
 }
 
 // decomp: vs_battle_script_5B_setTextBoxSpeaker
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:2405; was func_800B9564), opcode 0x5B
 VS::Event::ScriptFlow VS::Event::ScriptSetDialogSpeakerOpcode(
-    const ScriptInstruction& instruction, ScriptVmHost& vm) {
-  return RunCommand(event::ScriptSetDialogSpeaker, instruction,
-                    event::kSetDialogSpeakerLength, vm);
+    const ScriptInstruction& instruction, ScriptVmHost&) {
+  return RunCommand(event::ScriptSetDialogSpeaker, instruction);
 }

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "vs.event-script",
+  "$id": "https://vs-nativeport/schemas/events/event-script.schema.json",
   "title": "Event script",
   "description": "A cutscene or room script the event VM runs: instructions with named operations and arguments, labels for branch targets, dialog lines as text markup, and the text box frame shapes and vibration patterns the script uses. The last instruction ends the event.",
   "type": "object",
@@ -661,10 +661,19 @@
                 "type": "string"
               },
               "image": {
-                "type": "integer",
-                "minimum": -32768,
-                "maximum": 32767,
-                "description": "splash image id (sign-extended; the host refuses an unknown id)"
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "a splash-image id"
+                  },
+                  {
+                    "type": "integer",
+                    "minimum": -32768,
+                    "maximum": 32767
+                  }
+                ],
+                "description": "splash image (sign-extended; the host refuses an unknown entry)"
               },
               "first_texture_page": {
                 "type": "integer",
@@ -2410,10 +2419,19 @@
                 "type": "string"
               },
               "model": {
-                "type": "integer",
-                "minimum": -32768,
-                "maximum": 32767,
-                "description": "shared sequence or model id"
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "a animation-set-request id"
+                  },
+                  {
+                    "type": "integer",
+                    "minimum": -32768,
+                    "maximum": 32767
+                  }
+                ],
+                "description": "shared animation set, by the request number that loads it"
               },
               "slot": {
                 "type": "integer",
@@ -3200,10 +3218,19 @@
                 "type": "string"
               },
               "item": {
-                "type": "integer",
-                "minimum": -32768,
-                "maximum": 32767,
-                "description": "item id passed to CountInventoryItem"
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "a item id"
+                  },
+                  {
+                    "type": "integer",
+                    "minimum": -32768,
+                    "maximum": 32767
+                  }
+                ],
+                "description": "item passed to CountInventoryItem"
               },
               "flag": {
                 "type": "integer",
@@ -3237,16 +3264,34 @@
                 "type": "string"
               },
               "zone": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 255,
-                "description": "zone id"
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "a zone id"
+                  },
+                  {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 255
+                  }
+                ],
+                "description": "zone of the room"
               },
               "room": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 255,
-                "description": "room id"
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "a room id of the zone argument's zone; for \"current\", of the zone of the room whose script it is"
+                  },
+                  {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 255
+                  }
+                ],
+                "description": "room to forget"
               }
             },
             "required": ["op", "zone", "room"],
@@ -4013,15 +4058,33 @@
                 "type": "string"
               },
               "zone": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 255,
-                "description": "destination zone; 0 = the current zone (room-only transition)"
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "\"current\" or a zone id"
+                  },
+                  {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 255
+                  }
+                ],
+                "description": "destination zone; current = a room-only transition"
               },
               "room": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 255,
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "a room id of the zone argument's zone; for \"current\", of the zone of the room whose script it is"
+                  },
+                  {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 255
+                  }
+                ],
                 "description": "destination room"
               },
               "tile_x": {
@@ -5152,10 +5215,19 @@
                 "type": "string"
               },
               "bank": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 255,
-                "description": "sound bank id"
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "a sound-bank id"
+                  },
+                  {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 255
+                  }
+                ],
+                "description": "sound bank"
               },
               "slot": {
                 "type": "integer",
@@ -5356,10 +5428,19 @@
                 "type": "string"
               },
               "music": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 255,
-                "description": "music id"
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "a music id"
+                  },
+                  {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 255
+                  }
+                ],
+                "description": "music"
               },
               "slot": {
                 "type": "integer",
@@ -5818,14 +5899,23 @@
               "display_name": {
                 "type": "string"
               },
-              "bank": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 255,
-                "description": "mapped wave bank id"
+              "music": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "a music id"
+                  },
+                  {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 255
+                  }
+                ],
+                "description": "music whose wave bank is loaded (WaveBankFileOfMusic)"
               }
             },
-            "required": ["op", "bank"],
+            "required": ["op", "music"],
             "additionalProperties": false
           }
         },
@@ -6559,7 +6649,9 @@
                 "type": "string"
               },
               "use_previous_frame": {
-                "type": "boolean",
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 255,
                 "description": "previous-frame selection"
               }
             },
@@ -7934,7 +8026,9 @@
                 "type": "string"
               },
               "enabled": {
-                "type": "boolean",
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 255,
                 "description": "capture enable state"
               }
             },

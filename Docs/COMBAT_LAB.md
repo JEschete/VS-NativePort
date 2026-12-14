@@ -379,9 +379,10 @@ Each launch, including startup errors, writes `build\<Config>\combat-lab\runs\<t
 - Tick and lifecycle/warning/error boundaries flush buffered text/JSON even without frames.
 - Frame snapshots include HP/MP, Risk, statuses, commands, positions, weapon state, targets, item counts, AI
   candidates and pending loot. Pending loot is not proof of delivery.
-- Schema 2 `event.command` records mounted `region`/`script_offset`/`generation`, thread, skip state and checked operands
-  before dispatch. `event.result` joins by command ID, with typed flow and signed `jump_by.displacement` or
-  `jump_to.target` region/offset/generation. Interrupted commands may lack results. `state.flag_write` keeps old/new values.
+- Schema 3 `event.command` records mounted `region`/`index`/`generation`, thread, skip state, `opcode`, catalog `op`
+  name and named `arguments` before dispatch (#202). `event.result` joins by command ID with typed flow: `branch.index`
+  or `jump_to.target` region/index/generation. Interrupted commands may lack results. `state.flag_write` keeps both
+  values.
 - Camera `turn`/`target_yaw`/`turn_speed` replace `delta_yaw`/`delta_pitch`/`delta_distance`.
   Regression hashes normalize these aliases, not value changes.
 - `performance.summary` records timings at exit. Write/flush failures stop the run. Crashes go to session logs;

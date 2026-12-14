@@ -9,6 +9,7 @@
 #include <format>
 #include <functional>
 #include <map>
+#include <optional>
 #include <set>
 #include <span>
 #include <string>
@@ -18,6 +19,8 @@
 #include <vector>
 
 #include "Content/ActionCatalog.hpp"
+#include "Content/AnimationSetRequests.hpp"
+#include "Content/AssetCatalog.hpp"
 #include "Content/ConversionManifest.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/EnemyCatalog.hpp"
@@ -30,6 +33,7 @@
 #include "Content/ZndFile.hpp"
 #include "Content/ZoneTables.hpp"
 #include "Extract/ConverterBatch.hpp"
+#include "Extract/NamedSources.hpp"
 #include "Extract/RoomNaming.hpp"
 #include "Platform/Paths.hpp"
 
@@ -72,25 +76,26 @@ struct Catalogs {
   std::vector<Content::RoomBackgroundId> backgrounds;
   Content::ActionIds actions;
   std::vector<Content::RoomEnemyImport> enemy_imports;
-  // A zone's rooms and images by their zone's ZND, items by the item source,
-  // actions by the executable and tiled backgrounds by their FAR file. A
+  // The catalogs room scripts name (Content/EventReferences.hpp).
+  std::optional<Content::AnimationSetRequests> requests;
+  std::optional<Content::AssetCatalog> assets;
+  // A zone, its rooms and images by its ZND, items by the item source,
+  // actions by the executable, tiled backgrounds by their FAR file, and the
+  // animation sets and asset files scripts name by their disc files. A
   // room's enemies come from the enemy catalogs, its templates from its zone.
-  std::map<std::string, std::string, std::less<>> sources;
+  NamedSources sources;
   // The zone whose room table holds each room: its id and number.
   std::map<std::string, std::pair<std::string, std::uint32_t>, std::less<>>
       zone_of;
 };
 
-void AddZoneSources(Catalogs& catalogs) {
+void AddZones(Catalogs& catalogs) {
+  catalogs.sources.AddZones(catalogs.zones);
   for (const Content::ZoneRecord& zone : catalogs.zones) {
-    const std::string znd = Content::ZoneFilePath(zone.legacy_zone);
     for (const std::string& room : zone.rooms) {
-      if (room.empty()) continue;
-      catalogs.sources.emplace(room, znd);
-      catalogs.zone_of.emplace(room, std::pair(zone.id, zone.legacy_zone));
-    }
-    for (const std::string& image : zone.textures) {
-      catalogs.sources.emplace(image, znd);
+      if (!room.empty()) {
+        catalogs.zone_of.emplace(room, std::pair(zone.id, zone.legacy_zone));
+      }
     }
   }
 }
@@ -107,22 +112,12 @@ Result<Catalogs> LoadCatalogs(const fs::path& root,
         "the zone tables: {} (convert the zones first)", zones.error()));
   }
   catalogs.zones = std::move(*zones);
-  AddZoneSources(catalogs);
+  AddZones(catalogs);
   // Without an item table no room may name an item.
-  if (fs::exists(root / Platform::Utf8Path(Content::kItemTablePath))) {
-    auto text = ReadText(root, Content::kItemTablePath);
-    if (!text) return std::unexpected(text.error());
-    auto items = Content::ParseItems(*text);
-    if (!items) {
-      return std::unexpected(
-          std::format("{}: {}", Content::kItemTablePath, items.error()));
-    }
-    catalogs.items.assign(items->Definitions().begin(),
-                          items->Definitions().end());
-    for (const Content::ItemDefinition& item : catalogs.items) {
-      catalogs.sources.emplace(item.id, Content::kItemSource);
-    }
-  }
+  auto items = ReadPublishedItems(root);
+  if (!items) return std::unexpected(items.error());
+  catalogs.items = *std::move(items);
+  catalogs.sources.AddItems(catalogs.items);
   // Without an action table no room may hold a trap.
   if (fs::exists(root / Platform::Utf8Path(Content::kActionsPath))) {
     auto text = ReadText(root, Content::kActionsPath);
@@ -132,7 +127,7 @@ Result<Catalogs> LoadCatalogs(const fs::path& root,
     catalogs.actions = *std::move(actions);
     for (const std::string& action : catalogs.actions) {
       if (!action.empty()) {
-        catalogs.sources.emplace(action, Content::kActionSource);
+        catalogs.sources.Add(action, std::string(Content::kActionSource));
       }
     }
   }
@@ -148,12 +143,18 @@ Result<Catalogs> LoadCatalogs(const fs::path& root,
     }
     catalogs.enemy_imports = *std::move(imports);
   }
+  // The animation set requests and asset catalog room scripts name; without
+  // them the scripts keep those arguments as numbers.
+  auto scripts = ReadScriptCatalogs(root, previous, catalogs.sources);
+  if (!scripts) return std::unexpected(scripts.error());
+  catalogs.requests = std::move(scripts->requests);
+  catalogs.assets = std::move(scripts->assets);
   auto backgrounds = Content::RoomBackgroundIdsOf(entries, previous);
   if (!backgrounds) return std::unexpected(backgrounds.error());
   catalogs.backgrounds = std::move(*backgrounds);
   for (const auto& [key, id] : catalogs.backgrounds) {
     const ConversionOutput* output = previous.Find(id);
-    if (output != nullptr) catalogs.sources.emplace(id, output->source);
+    if (output != nullptr) catalogs.sources.Add(id, output->source);
   }
   return catalogs;
 }
@@ -192,43 +193,6 @@ class ZoneCache {
   fs::path root_;
   std::map<std::uint32_t, ZoneTextures> zones_;
 };
-
-// Every string room.json holds, wherever it is.
-void CollectStrings(const Content::JsonDocument& json,
-                    std::set<std::string, std::less<>>& strings) {
-  if (json.is_string()) {
-    strings.insert(json.get<std::string>());
-  } else if (json.is_structured()) {
-    for (const auto& value : json) CollectStrings(value, strings);
-  }
-}
-
-// The disc files the room's ids come from, its zone's always.
-Result<std::vector<SourceDependency>> DependenciesOf(
-    const Content::JsonDocument& json, const Catalogs& catalogs,
-    std::string_view room_id, SourceHashes& hashes) {
-  std::set<std::string, std::less<>> sources;
-  if (const auto zone = catalogs.sources.find(room_id);
-      zone != catalogs.sources.end()) {
-    sources.insert(zone->second);
-  }
-  std::set<std::string, std::less<>> strings;
-  CollectStrings(json, strings);
-  for (const std::string& value : strings) {
-    if (value == room_id) continue;
-    if (const auto found = catalogs.sources.find(value);
-        found != catalogs.sources.end()) {
-      sources.insert(found->second);
-    }
-  }
-  std::vector<SourceDependency> dependencies;
-  for (const std::string& source : sources) {
-    auto hash = hashes.Of(source);
-    if (!hash) return std::unexpected(hash.error());
-    dependencies.push_back({.source = source, .source_sha256 = *hash});
-  }
-  return dependencies;
-}
 
 // A zone's preview image of page TIM `image` through palette word `clut`.
 struct BoundImage {
@@ -324,13 +288,15 @@ Result<ConvertedRoom> ConvertRoom(const SourceFile& source,
       !rebuilt) {
     return std::unexpected(rebuilt.error());
   }
-  auto references =
-      Content::RoomReferencesOf({.zones = catalogs.zones,
-                                 .items = catalogs.items,
-                                 .backgrounds = catalogs.backgrounds,
-                                 .actions = catalogs.actions,
-                                 .enemy_imports = catalogs.enemy_imports},
-                                id);
+  auto references = Content::RoomReferencesOf(
+      {.zones = catalogs.zones,
+       .items = catalogs.items,
+       .backgrounds = catalogs.backgrounds,
+       .actions = catalogs.actions,
+       .enemy_imports = catalogs.enemy_imports,
+       .requests = catalogs.requests ? &*catalogs.requests : nullptr,
+       .assets = catalogs.assets ? &*catalogs.assets : nullptr},
+      id);
   if (!references) return std::unexpected(references.error());
   auto bound = Content::BindRoomEnemies(decoded->room, *references,
                                         catalogs.enemy_imports);
@@ -386,7 +352,8 @@ Result<ConvertedRoom> ConvertRoom(const SourceFile& source,
   if (auto read = CheckReadBack(room, *decoded, *references, textures); !read) {
     return std::unexpected(read.error());
   }
-  auto dependencies = DependenciesOf(*json, catalogs, id, context.hashes);
+  auto dependencies =
+      catalogs.sources.DependenciesOf(*json, id, context.hashes);
   if (!dependencies) return std::unexpected(dependencies.error());
   room.output.dependencies = *std::move(dependencies);
   for (const ImageFile& each : room.files) {

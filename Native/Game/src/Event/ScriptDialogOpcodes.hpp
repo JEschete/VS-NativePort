@@ -2,8 +2,8 @@
 // Hand-maintained (tools/port/owned.csv).
 // The event VM opcode slots of the typed dialog commands
 // (Event/ScriptDialogCommands.hpp). The typed opcode tables
-// (ScriptOpcodeTables.cpp) hold these adapters; each hands its instruction,
-// sized by the opcode's length, to the typed command with the live dialog state
+// (ScriptOpcodeTables.cpp) hold these adapters; each hands its instruction's
+// typed command to the handler with the live dialog state
 // (ScriptDialogCommandsLive.cpp).
 
 #include "Event/ScriptVm.hpp"

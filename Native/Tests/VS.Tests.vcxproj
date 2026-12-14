@@ -230,6 +230,7 @@
     <ClCompile Include="src\EventCameraLensTests.cpp" />
     <ClCompile Include="src\EventCameraOwnershipTests.cpp" />
     <ClCompile Include="src\EventCameraTrackTests.cpp" />
+    <ClCompile Include="src\EventColdReadTests.cpp" />
     <ClCompile Include="src\EventRetentionPredicateTests.cpp" />
     <ClCompile Include="src\EventSceneTransitionTests.cpp" />
     <ClCompile Include="src\EventScreenTweensTests.cpp" />
@@ -559,11 +560,13 @@
     <ClCompile Include="..\Tools\Extract\src\EnemySource.cpp" />
     <ClCompile Include="..\Tools\Extract\src\EsqConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\EtmConversion.cpp" />
+    <ClCompile Include="..\Tools\Extract\src\EventScriptConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\FarConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\ImageFilesWriter.cpp" />
     <ClCompile Include="..\Tools\Extract\src\ImageConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\ModelAuthoring.cpp" />
     <ClCompile Include="..\Tools\Extract\src\ModelNaming.cpp" />
+    <ClCompile Include="..\Tools\Extract\src\NamedSources.cpp" />
     <ClCompile Include="..\Tools\Extract\src\ShpModelConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\TimImage.cpp" />
     <ClCompile Include="..\Tools\Extract\src\TitleImageConversion.cpp" />
@@ -686,6 +689,7 @@
     <ClInclude Include="include\TestSupport\RoomGeometrySection.hpp" />
     <ClInclude Include="include\TestSupport\RoomInstances.hpp" />
     <ClInclude Include="include\TestSupport\ScratchDataRoot.hpp" />
+    <ClInclude Include="include\TestSupport\ScriptCommands.hpp" />
     <ClInclude Include="include\TestSupport\ScriptOpcodes.hpp" />
     <ClInclude Include="include\TestSupport\ScriptSources.hpp" />
     <ClInclude Include="include\TestSupport\ScriptSteps.hpp" />

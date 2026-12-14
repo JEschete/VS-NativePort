@@ -1,7 +1,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <optional>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -14,6 +13,7 @@
 #include "Event/ScriptCommand.hpp"
 #include "Event/ScriptControlOpcodes.hpp"
 #include "State/Timers.hpp"
+#include "TestSupport/ScriptCommands.hpp"
 #include "TestSupport/ScriptOpcodes.hpp"
 
 namespace {
@@ -48,11 +48,11 @@ class FakeLensHost final : public event::EventCameraLensHost {
   }
 };
 
-std::optional<event::CameraLensOutcome> Run(
-    const std::vector<std::uint8_t>& bytes, event::EventCameraLenses& lenses,
-    event::EventCameraShake& shake) {
-  return event::CommandCameraLensOrShake(event::ScriptCommand{bytes}, lenses,
-                                         shake);
+event::CameraLensOutcome Run(const std::vector<std::uint8_t>& bytes,
+                             event::EventCameraLenses& lenses,
+                             event::EventCameraShake& shake) {
+  return event::CommandCameraLensOrShake(
+      VS::test_support::CommandFromBytes(bytes), lenses, shake);
 }
 
 event::EventShakeOscillator ActiveOscillator() {
@@ -103,9 +103,11 @@ TEST_CASE("Camera lens opcode uses the default far and near clip targets",
           "[event][camera][lens]") {
   event::EventCameraLenses lenses;
   event::EventCameraShake shake;
-  REQUIRE(Run({0xEC, 0, 3, 0}, lenses, shake).has_value());
+  REQUIRE(Run({0xEC, 0, 3, 0}, lenses, shake) ==
+          event::CameraLensOutcome::kApplied);
   CHECK(lenses.far_clip.value == 0x1000);
-  REQUIRE(Run({0xEB, 0, 3, 0}, lenses, shake).has_value());
+  REQUIRE(Run({0xEB, 0, 3, 0}, lenses, shake) ==
+          event::CameraLensOutcome::kApplied);
   CHECK(lenses.near_clip.value == 0x40);
 }
 
@@ -115,7 +117,8 @@ TEST_CASE("Camera lens opcode starts a tween from the current value",
   event::EventCameraShake shake;
   lenses.far_clip.value = 0x2000;
   lenses.far_clip.elapsed_frames = 9;
-  REQUIRE(Run({0xEC, 0x80, 5, 30}, lenses, shake).has_value());
+  REQUIRE(Run({0xEC, 0x80, 5, 30}, lenses, shake) ==
+          event::CameraLensOutcome::kApplied);
   CHECK(lenses.far_clip.start_value == 0x2000);
   // 0x80 << 7 is 0x4000.
   CHECK(lenses.far_clip.delta_value == 0x2000);
@@ -133,8 +136,10 @@ TEST_CASE("Camera lens default target keeps the start except for near clip",
   lenses.projection_distance.start_value = 11;
   lenses.near_clip.value = 0x50;
   lenses.near_clip.start_value = 12;
-  REQUIRE(Run({0xEA, 0, 1, 4}, lenses, shake).has_value());
-  REQUIRE(Run({0xEB, 0, 1, 4}, lenses, shake).has_value());
+  REQUIRE(Run({0xEA, 0, 1, 4}, lenses, shake) ==
+          event::CameraLensOutcome::kApplied);
+  REQUIRE(Run({0xEB, 0, 1, 4}, lenses, shake) ==
+          event::CameraLensOutcome::kApplied);
   CHECK(lenses.projection_distance.start_value == 11);
   CHECK(lenses.projection_distance.delta_value == 0x200);
   CHECK(lenses.near_clip.start_value == 0x50);
@@ -146,7 +151,8 @@ TEST_CASE("Camera shake opcode fills the first idle oscillator",
   event::EventCameraLenses lenses;
   event::EventCameraShake shake;
   shake.oscillators.at(0).duration_frames = 4;
-  REQUIRE(Run({0xEF, 3, 0x90, 0x55, 2, 40}, lenses, shake).has_value());
+  REQUIRE(Run({0xEF, 3, 0x90, 0x55, 2, 40}, lenses, shake) ==
+          event::CameraLensOutcome::kApplied);
   const event::EventShakeOscillator& filled = shake.oscillators.at(1);
   CHECK(filled.cycles == 3);
   CHECK(filled.amplitude == 0x90);
@@ -156,7 +162,8 @@ TEST_CASE("Camera shake opcode fills the first idle oscillator",
   CHECK(shake.oscillators.at(0).duration_frames == 4);
 
   const event::EventCameraShake full = shake;
-  REQUIRE(Run({0xEF, 1, 1, 1, 1, 1}, lenses, shake).has_value());
+  REQUIRE(Run({0xEF, 1, 1, 1, 1, 1}, lenses, shake) ==
+          event::CameraLensOutcome::kApplied);
   CHECK(shake == full);
 }
 
@@ -167,7 +174,8 @@ TEST_CASE("Camera shake opcode with zero amplitude stops both oscillators",
   shake.oscillators.at(0).duration_frames = 4;
   shake.oscillators.at(1).duration_frames = 5;
   shake.oscillators.at(1).cycles = 9;
-  REQUIRE(Run({0xEF, 3, 0, 0x55, 2, 40}, lenses, shake).has_value());
+  REQUIRE(Run({0xEF, 3, 0, 0x55, 2, 40}, lenses, shake) ==
+          event::CameraLensOutcome::kApplied);
   CHECK(shake.oscillators.at(0).duration_frames == 0);
   CHECK(shake.oscillators.at(1).duration_frames == 0);
   CHECK(shake.oscillators.at(1).cycles == 9);
@@ -179,8 +187,6 @@ TEST_CASE("Camera lens opcode reports other bytes as unserved",
   event::EventCameraShake shake;
   CHECK(Run({0xEE}, lenses, shake) == event::CameraLensOutcome::kUnserved);
   CHECK(Run({0x10}, lenses, shake) == event::CameraLensOutcome::kUnserved);
-  CHECK_FALSE(Run({0xEA, 1, 2}, lenses, shake).has_value());
-  CHECK_FALSE(Run({0xEF, 1, 2, 3, 4}, lenses, shake).has_value());
   CHECK(lenses == event::EventCameraLenses{});
   CHECK(shake == event::EventCameraShake{});
 }

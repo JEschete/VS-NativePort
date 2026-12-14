@@ -252,16 +252,12 @@ std::uint64_t RefusedEventCameraFrameCount() noexcept {
 // src/BATTLE/BATTLE.PRG/4DEA8.c:3437; was func_800BB41C,
 // 0x800BB41C-0x800BB450), opcode 0xE0.
 VS::Event::ScriptFlow VS::Event::CommandWaitCameraTracksOpcode(
-    const ScriptInstruction& instruction, ScriptVmHost& vm) {
+    const ScriptInstruction& instruction, ScriptVmHost& /*vm*/) {
   namespace event = VS::Event;
-  const auto command =
-      InstructionOperands(instruction, kWaitCameraTracksLength, vm);
-  if (!command) return ScriptFlow::Of(ScriptFlowKind::kStop);
   VS::Event::CameraState* camera = event::LiveCamera("CommandWaitCameraTracks");
   if (camera == nullptr) return ScriptFlow::Of(ScriptFlowKind::kAdvance);
   const auto completion = static_cast<std::uint8_t>(
       event::EventCameraCompletionMask(event::LoadProgress(*camera)));
-  const auto step = event::CommandWaitCameraTracks(*command, completion);
-  if (!step) return ScriptFlow::Of(ScriptFlowKind::kStop);
-  return FlowOf(*step);
+  return FlowOf(
+      event::CommandWaitCameraTracks(instruction.command, completion));
 }

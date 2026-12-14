@@ -1,0 +1,104 @@
+# Asset Pipeline: event scripts
+
+[Asset pipeline index](../ASSET_PIPELINE.md) · [Cold read](EVENTS_COLD_READ.md) · [Rooms](ROOMS.md)
+
+### 6.10 Event scripts (#202)
+
+Event scripts are typed JSON programs ([#202](https://github.com/JEschete/VS-NativePort/issues/202)). The event VM
+runs them from typed arguments; production never reads `EVENT\NNNN.EVT`, the MPD script sections or BATTLE.PRG's
+script bytes, and never rebuilds them.
+
+#### Files
+
+- `events\event-NNNN.json` (`vs.event-script` 1, [schema](../../Native/Content/schemas/events/event-script.schema.json),
+  `$id` `https://vs-nativeport/schemas/events/event-script.schema.json`, copied to `events\event-script.schema.json`):
+  one converted `EVENT\NNNN.EVT`. It holds `schema`, `schema_version`, `id`, `source` with `source_sha256` (the disc
+  file), an optional `display_name` and `script`.
+- `events\subroutine.json`: BATTLE.PRG's built-in subroutine (132 bytes at file offset 0x8135C), which special
+  operation 16 calls. The live VM loads it with the first event.
+- `events\import\<id>.json` (`vs.event-import` 1): the original's size and the byte patches (reserved bits, ignored
+  text bits, gaps, padding) that rebuild it from the canonical encoding. Offline exactness checks read it; the game
+  does not.
+- `room.json` `gameplay.entry_script` and `gameplay.door_scripts`: the MPD room scripts, in the same `script` form
+  ([ROOMS](ROOMS.md)).
+
+`VS.Extract events <datadir> [--force]` converts the disc's events (`evt-json` 4, `Extract/EventScriptConversion.hpp`);
+`VS.Extract authoring` runs it too. Each output is published only after its JSON and import rebuild the original byte
+for byte. It records as dependencies the disc files its zone, room, item, animation set, music, sound bank and splash
+image ids come from (`Extract/NamedSources.hpp`, shared with rooms). A rerun reuses unchanged outputs. When a source
+or dependency changes, the game refuses the event until a rerun converts it again; the rerun records the new hashes
+when the files already hold the text it writes, and otherwise refuses to replace them without `--force`, so authored
+edits are kept. Of the 512 event files, 101 are scripts and 411 are all-zero placeholders, which stay unconverted
+(`skipped` in the content ledger).
+
+#### Script form
+
+`script` holds:
+
+- `instructions`: each `{"op": <name>, <argument>: <value>, ...}`, optionally with `"label"`. The opcode catalog
+  (`Content/EventOpcodeCatalog.hpp`) defines 215 operations and 522 typed arguments, each with its unit, role and
+  the native handler that gives it meaning; the schema has one branch per executable operation (214). An unknown
+  operation, a missing or extra argument and a value outside its field are refused.
+- `text`: dialog lines `{"id": "line-N", "markup": ...}` in the game text markup (`GameTextCodec.hpp`), plus
+  `{glyph:XX}` for a glyph with no English identity and `{code:XX}` / `{code:XX,YY}` for a control the codec does
+  not name.
+- `frame_styles` `"9"` to `"15"`: text box frame shapes. Vertices are in 256ths of the box's width and height from its
+  corner; the first `base_vertices` form the outline; `faces` list four vertices (a triangle ends with 255); a part
+  replaces the outline from `start_edge` to `resume_edge`. Styles below 9 are built in.
+- `vibrations` `"0"` to `"7"`: per motor (`small_motor`, `large_motor`) the `steps` (`[frames, level]`) and
+  `end_level`.
+
+Argument kinds (`EventArgumentKind`, `Content/EventScript.hpp`):
+
+| Kind | JSON value |
+|---|---|
+| unsigned, signed, boolean | a number or `true`/`false` in the field's range |
+| enum | a name of the argument's domain (`ease_out`, `load_model_with_textures`, ...) |
+| branch, branch back | the target instruction's `label` (`"label-3"`); the original's byte distance is derived |
+| text | a line id of the same script |
+| frame style, vibration | a style (9 to 15, or a built-in) or pattern (0 to 7) |
+| event file | another event's id (`event-0089`) |
+| script flag, actor, loop counter, thread | a flag (0 to 255 unless wider), an actor reference, a counter (16), a thread (4) |
+| zone, destination zone, room | a zone or room id; `"current"` for destination zone 0; a room id must belong to the instruction's zone, and a room of the current zone stays a slot |
+| item, animation set request, music, sound bank, splash image | the catalog id the number binds |
+
+An actor reference names a model when its top nibble is 0, a slot when it is 1 and passes other values through
+(`ResolveScriptActorReference`). Catalog ids come from the converted catalogs (`Content/EventReferences.hpp`): zones and
+rooms (§6.9, §6.3), items, animation-set requests, music, sound banks and splash images. A number no catalog binds
+stays a number; a catalog listing one file under several numbers binds its id to the lowest. Loading refuses an id
+no catalog binds, naming it. The converted corpus names zones 202 times, rooms 198, animation sets 81, sound banks 77,
+music 72 and splash images 36.
+
+Corpus: 102 documents (101 events and the subroutine), 33,592 instructions of 180 operations, 761 dialog lines, 10
+frame styles, 57 vibration patterns and 2,048 labelled instructions. The largest is `event-0082.json` (113,980 bytes).
+
+#### Runtime
+
+`Content::LoadEventScript(store, id)` reads a published event: the manifest output must name it and be current, its
+ids must resolve and `ValidateEventScript` must accept it (branch targets, line and style references, opcode ranges,
+pattern selectors). `Event::MakeScriptProgram` builds the `ScriptProgram`: the typed commands, addressed by instruction
+index, the dialog lines game-encoded for the text box, the frame styles as `Menu::FrameDefinition` and the vibration
+patterns. Room scripts mount through `ScriptSource::FromRoomEntry` and `FromRoomDoor`. Thread cursors, return points
+and the CombatLab trace ([COMBAT_LAB](../COMBAT_LAB.md), trace schema 3) are instruction indices; nothing keeps the original byte
+layout or its 65,535-byte limit, so an event larger than the original form runs.
+
+Behaviour: the first-lever and silver-wolves replays match their baselines once byte cursors map to instruction
+indices, and Debug and Release agree; the scene evidence is on [#202](https://github.com/JEschete/VS-NativePort/issues/202).
+
+#### Authoring
+
+Edit `events\event-NNNN.json` and start the game; no repack or reconversion is needed. The tests "An edited event file
+plays its new value through production" and "An event file past the original byte form plays through production"
+(`Native\Tests\src\EventScriptVmLiveTests.cpp`) publish an edited event and run it through the live VM. The
+[cold read](EVENTS_COLD_READ.md) records ten seeded edits with their meanings.
+
+#### Limits
+
+- Vibration patterns reach the controller in its packed byte layout
+  ([#621](https://github.com/JEschete/VS-NativePort/issues/621)).
+- VS.CombatLab's `--scene-catalog` still decodes the disc's EVT and MPD bytes
+  ([#622](https://github.com/JEschete/VS-NativePort/issues/622)).
+- No event starts an XA stream; XA playback is still addressed by disc sector
+  ([#623](https://github.com/JEschete/VS-NativePort/issues/623)).
+- A new event needs a disc source to load; authored events without one are
+  [#624](https://github.com/JEschete/VS-NativePort/issues/624).

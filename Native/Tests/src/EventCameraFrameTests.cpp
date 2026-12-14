@@ -1,7 +1,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <optional>
 #include <string>
 #include <vector>
 
@@ -17,6 +16,7 @@
 #include "Event/ScriptCommand.hpp"
 #include "Event/ScriptControlOpcodes.hpp"
 #include "Field/CameraLive.hpp"
+#include "TestSupport/ScriptCommands.hpp"
 #include "TestSupport/ScriptOpcodes.hpp"
 
 using VS::Core::Math::VECTOR;
@@ -174,21 +174,15 @@ TEST_CASE("Camera completion mask adds the shake bytes unsigned",
 
 TEST_CASE("Camera wait opcode waits for every requested bit",
           "[event][camera][camera-frame]") {
-  std::array<std::uint8_t, 2> instruction{0xE0, 0x05};
-  const ev::ScriptCommand command{instruction.data(), instruction.size()};
-  CHECK(ev::CommandWaitCameraTracks(command, 0x05) ==
-        std::optional{ev::ScriptStep::kAdvance});
-  CHECK(ev::CommandWaitCameraTracks(command, 0xFF) ==
-        std::optional{ev::ScriptStep::kAdvance});
-  CHECK(ev::CommandWaitCameraTracks(command, 0x04) ==
-        std::optional{ev::ScriptStep::kHold});
-  CHECK(ev::CommandWaitCameraTracks(command, 0xFA) ==
-        std::optional{ev::ScriptStep::kHold});
-  instruction[1] = 0;
-  CHECK(ev::CommandWaitCameraTracks(command, 0) ==
-        std::optional{ev::ScriptStep::kAdvance});
-  CHECK_FALSE(
-      ev::CommandWaitCameraTracks({instruction.data(), 1}, 0xFF).has_value());
+  const ev::ScriptCommand command =
+      VS::test_support::CommandFromBytes({0xE0, 0x05});
+  CHECK(ev::CommandWaitCameraTracks(command, 0x05) == ev::ScriptStep::kAdvance);
+  CHECK(ev::CommandWaitCameraTracks(command, 0xFF) == ev::ScriptStep::kAdvance);
+  CHECK(ev::CommandWaitCameraTracks(command, 0x04) == ev::ScriptStep::kHold);
+  CHECK(ev::CommandWaitCameraTracks(command, 0xFA) == ev::ScriptStep::kHold);
+  CHECK(ev::CommandWaitCameraTracks(
+            VS::test_support::CommandFromBytes({0xE0, 0}), 0) ==
+        ev::ScriptStep::kAdvance);
 }
 
 TEST_CASE("Camera state uses the tracks at the world origin without a shake",
@@ -292,9 +286,6 @@ TEST_CASE("Live camera frame entries skip a missing camera or instruction",
   std::array<std::uint8_t, 2> instruction{0xE0, 0x01};
   CHECK(VS::test_support::RunLiveOpcode(
             VS::Event::CommandWaitCameraTracksOpcode, instruction, 0) == 0);
-  // An empty instruction is refused by the VM and stops the thread.
-  CHECK(VS::test_support::RunLiveOpcode(
-            VS::Event::CommandWaitCameraTracksOpcode, {}, 0) == 3);
   ev::ApplyEventCameraStateEntry();
   ev::UpdateEventCameraTracksEntry();
   CHECK(ev::EventCameraCompletionMaskEntry() == 0);

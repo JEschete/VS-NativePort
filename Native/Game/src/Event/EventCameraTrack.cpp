@@ -5,8 +5,10 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <initializer_list>
 #include <optional>
 #include <span>
+#include <string_view>
 
 #include "Core/Math/Distance.hpp"
 #include "Core/Math/Matrix.hpp"
@@ -37,7 +39,6 @@ constexpr std::int32_t kTurn = 4096;
 constexpr std::int32_t kHalfTurn = kTurn / 2;
 constexpr std::uint32_t kAngleMask = kTurn - 1;
 constexpr std::uint8_t kOperationMask = 0xF;
-constexpr unsigned kNibbleBits = 4;
 
 // The motion opcodes' operations; 6 and 12-15 have no case.
 enum class Operation : std::uint8_t {
@@ -57,28 +58,104 @@ enum class Operation : std::uint8_t {
 // The operation without a case, between the partner orbit and the bone.
 constexpr std::uint8_t kUnassignedOperation = 6;
 
-// The script's opcode sizes, by operation.
-constexpr std::array<std::uint8_t, 16> kCommandLengths{
-    7, 1, 3, 3, 4, 9, 1, 10, 11, 2, 10, 3, 1, 1, 1, 1,
+// Whether every one of `operations` keeps each of `arguments` in the same
+// slot, so one slot constant serves them all.
+consteval bool SharedSlots(std::initializer_list<std::string_view> operations,
+                           std::initializer_list<std::string_view> arguments) {
+  for (const std::string_view argument : arguments) {
+    const std::size_t slot = EventArgumentSlot(*operations.begin(), argument);
+    for (const std::string_view operation : operations) {
+      if (EventArgumentSlot(operation, argument) != slot) return false;
+    }
+  }
+  return true;
+}
+
+// Whether the look-at track's opcodes (0xC0-0xCB) and the eye track's
+// (0xD0-0xDB) share each operation's argument slots.
+consteval bool TracksShareSlots() {
+  return SharedSlots({"set_camera_target_destination",
+                      "set_camera_position_destination"},
+                     {"x", "y", "z"}) &&
+         SharedSlots(
+             {"move_camera_target_linear", "move_camera_target_partner_radius",
+              "move_camera_position_linear",
+              "move_camera_position_partner_radius"},
+             {"easing", "duration"}) &&
+         SharedSlots({"orbit_camera_target_to_destination",
+                      "orbit_camera_position_to_destination"},
+                     {"turn_direction", "angle_easing", "radius_easing",
+                      "height_easing", "duration"}) &&
+         SharedSlots(
+             {"orbit_camera_target_by_turn", "orbit_camera_position_by_turn"},
+             {"turn", "height", "radius_scale", "angle_easing", "radius_easing",
+              "height_easing", "duration"}) &&
+         SharedSlots(
+             {"set_camera_target_bone_destination",
+              "follow_actor_bone_camera_target",
+              "set_camera_target_facing_bone_destination",
+              "set_camera_position_bone_destination",
+              "follow_actor_bone_camera_position",
+              "set_camera_position_facing_bone_destination"},
+             {"actor", "bone_tag", "offset_x", "offset_y", "offset_z"}) &&
+         SharedSlots({"follow_actor_bone_camera_target",
+                      "follow_actor_bone_camera_position"},
+                     {"duration"}) &&
+         SharedSlots({"follow_camera_position_with_target_offset",
+                      "follow_camera_target_with_position_offset"},
+                     {"duration"}) &&
+         SharedSlots({"glide_camera_target_over_terrain",
+                      "glide_camera_position_over_terrain"},
+                     {"duration"});
+}
+static_assert(TracksShareSlots());
+
+// The slots of three whole-unit vector components.
+struct VectorSlots {
+  std::size_t x;
+  std::size_t y;
+  std::size_t z;
 };
 
-// Operand offsets.
-constexpr std::size_t kVectorOperand = 1;
-constexpr std::size_t kEasingOperand = 1;
-constexpr std::size_t kDurationOperand = 2;
-constexpr std::size_t kOrbitEasingOperand = 2;
-constexpr std::size_t kOrbitDurationOperand = 3;
-constexpr std::size_t kPartnerOrbitTurnOperand = 1;
-constexpr std::size_t kPartnerOrbitHeightOperand = 3;
-constexpr std::size_t kPartnerOrbitRadiusOperand = 5;
-constexpr std::size_t kPartnerOrbitEasingOperand = 6;
-constexpr std::size_t kPartnerOrbitHeightEasingOperand = 7;
-constexpr std::size_t kPartnerOrbitDurationOperand = 8;
-constexpr std::size_t kActorOperand = 1;
-constexpr std::size_t kBoneTagOperand = 3;
-constexpr std::size_t kBoneOffsetOperand = 4;
-constexpr std::size_t kFollowBoneDurationOperand = 10;
-constexpr std::size_t kPartnerOffsetDurationOperand = 1;
+constexpr EventOperationSlots kDestinationOp{"set_camera_target_destination"};
+constexpr VectorSlots kDestinationSlots{
+    .x = kDestinationOp("x"),
+    .y = kDestinationOp("y"),
+    .z = kDestinationOp("z"),
+};
+constexpr EventOperationSlots kLinearOp{"move_camera_target_linear"};
+constexpr std::size_t kLinearEasing = kLinearOp("easing");
+constexpr std::size_t kLinearDuration = kLinearOp("duration");
+constexpr EventOperationSlots kOrbitOp{"orbit_camera_target_to_destination"};
+constexpr std::size_t kOrbitDirection = kOrbitOp("turn_direction");
+constexpr std::size_t kOrbitAngleEasing = kOrbitOp("angle_easing");
+constexpr std::size_t kOrbitRadiusEasing = kOrbitOp("radius_easing");
+constexpr std::size_t kOrbitHeightEasing = kOrbitOp("height_easing");
+constexpr std::size_t kOrbitDuration = kOrbitOp("duration");
+constexpr EventOperationSlots kByTurnOp{"orbit_camera_target_by_turn"};
+constexpr std::size_t kPartnerOrbitTurn = kByTurnOp("turn");
+constexpr std::size_t kPartnerOrbitHeight = kByTurnOp("height");
+constexpr std::size_t kPartnerOrbitRadiusScale = kByTurnOp("radius_scale");
+constexpr std::size_t kPartnerOrbitAngleEasing = kByTurnOp("angle_easing");
+constexpr std::size_t kPartnerOrbitRadiusEasing = kByTurnOp("radius_easing");
+constexpr std::size_t kPartnerOrbitHeightEasing = kByTurnOp("height_easing");
+constexpr std::size_t kPartnerOrbitDuration = kByTurnOp("duration");
+constexpr EventOperationSlots kBoneOp{"set_camera_target_bone_destination"};
+constexpr std::size_t kBoneActor = kBoneOp("actor");
+constexpr std::size_t kBoneTag = kBoneOp("bone_tag");
+constexpr VectorSlots kBoneOffsetSlots{
+    .x = kBoneOp("offset_x"),
+    .y = kBoneOp("offset_y"),
+    .z = kBoneOp("offset_z"),
+};
+constexpr EventOperationSlots kFollowBoneOp{"follow_actor_bone_camera_target"};
+constexpr std::size_t kFollowBoneDuration = kFollowBoneOp("duration");
+constexpr EventOperationSlots kPartnerOffsetOp{
+    "follow_camera_position_with_target_offset",
+};
+constexpr std::size_t kPartnerOffsetDuration = kPartnerOffsetOp("duration");
+constexpr EventOperationSlots kGlideOp{"glide_camera_target_over_terrain"};
+constexpr std::size_t kTerrainGlideDuration = kGlideOp("duration");
 // The partner orbit's radius scale is 2.6 fixed point.
 constexpr unsigned kRadiusScaleBits = 6;
 
@@ -106,17 +183,27 @@ constexpr std::int32_t kDurationDistanceDivisor = 1000;
   return static_cast<std::uint8_t>(value & kOperationMask);
 }
 
-[[nodiscard]] std::uint8_t HighNibble(std::uint8_t value) {
-  return static_cast<std::uint8_t>(value >> kNibbleBits);
+// An 8-bit argument, as the byte the track stores.
+[[nodiscard]] std::uint8_t ByteArgument(const ScriptCommand& command,
+                                        std::size_t slot) {
+  return static_cast<std::uint8_t>(command[slot]);
 }
 
-[[nodiscard]] std::uint16_t ActorReference(ScriptCommand command) {
-  return static_cast<std::uint16_t>(OperandHalf(command, kActorOperand));
+[[nodiscard]] std::uint16_t ActorReference(const ScriptCommand& command) {
+  return static_cast<std::uint16_t>(command[kBoneActor]);
 }
 
-[[nodiscard]] Vec3 FixedVectorAt(ScriptCommand command, std::size_t offset) {
-  return ReadScriptFixedVector(
-      command.subspan(offset).first<kScriptFixedVectorBytes>());
+// Three whole-unit arguments as a 20.12 fixed vector.
+[[nodiscard]] Vec3 FixedVector(const ScriptCommand& command,
+                               const VectorSlots& slots) {
+  constexpr std::int32_t kUnit = 1 << kFractionBits;
+  return {.x = command[slots.x] * kUnit,
+          .y = command[slots.y] * kUnit,
+          .z = command[slots.z] * kUnit};
+}
+
+[[nodiscard]] Vec3 BoneOffset(const ScriptCommand& command) {
+  return FixedVector(command, kBoneOffsetSlots);
 }
 
 // The whole units of a Q12 position: a transform's translation.
@@ -190,25 +277,23 @@ constexpr std::int32_t kDurationDistanceDivisor = 1000;
 }
 
 void StartLinearMotion(EventCameraTrack& track, std::uint8_t mode,
-                       ScriptCommand command) {
+                       const ScriptCommand& command) {
   track.motion_mode = mode;
   track.elapsed_frames = 0;
-  track.primary_easing = OperandByte(command, kEasingOperand);
-  track.duration_frames = OperandByte(command, kDurationOperand);
+  track.primary_easing = ByteArgument(command, kLinearEasing);
+  track.duration_frames = ByteArgument(command, kLinearDuration);
   track.start_position = track.current_position;
   track.displacement =
       SubtractVectors(track.destination, track.current_position);
 }
 
-void StartOrbit(EventCameraTrack& track, ScriptCommand command) {
-  const std::uint8_t direction = OperandByte(command, kEasingOperand);
-  const std::uint8_t easing = OperandByte(command, kOrbitEasingOperand);
+void StartOrbit(EventCameraTrack& track, const ScriptCommand& command) {
   track.motion_mode = kCameraMotionOrbit;
   track.elapsed_frames = 0;
-  track.duration_frames = OperandByte(command, kOrbitDurationOperand);
-  track.primary_easing = HighNibble(direction);
-  track.secondary_easing = LowNibble(easing);
-  track.tertiary_easing = HighNibble(easing);
+  track.duration_frames = ByteArgument(command, kOrbitDuration);
+  track.primary_easing = ByteArgument(command, kOrbitAngleEasing);
+  track.secondary_easing = ByteArgument(command, kOrbitRadiusEasing);
+  track.tertiary_easing = ByteArgument(command, kOrbitHeightEasing);
   track.start_position = track.partner_position;
   const Vec3 from_partner =
       HorizontalOffset(track.current_position, track.partner_position);
@@ -221,8 +306,8 @@ void StartOrbit(EventCameraTrack& track, ScriptCommand command) {
       FixedVectorMagnitude(to_destination), track.motion_scalar);
   const std::int32_t destination_angle =
       MaskedAngle(Core::Math::FixedAtan2(to_destination.x, to_destination.z));
-  track.orbit_angle_delta =
-      OrbitTurn(destination_angle, track.orbit_angle, LowNibble(direction));
+  track.orbit_angle_delta = OrbitTurn(destination_angle, track.orbit_angle,
+                                      ByteArgument(command, kOrbitDirection));
   track.height_offset.y =
       WrappingSubtract(track.current_position.y, track.partner_position.y);
   track.displacement.y = WrappingSubtract(
@@ -230,66 +315,65 @@ void StartOrbit(EventCameraTrack& track, ScriptCommand command) {
       track.height_offset.y);
 }
 
-void StartPartnerOrbit(EventCameraTrack& track, ScriptCommand command) {
-  const std::uint8_t easing = OperandByte(command, kPartnerOrbitEasingOperand);
+void StartPartnerOrbit(EventCameraTrack& track, const ScriptCommand& command) {
   track.motion_mode = kCameraMotionPartnerOrbit;
   track.elapsed_frames = 0;
-  track.duration_frames = OperandByte(command, kPartnerOrbitDurationOperand);
-  track.primary_easing = LowNibble(easing);
-  track.secondary_easing = HighNibble(easing);
-  track.tertiary_easing =
-      LowNibble(OperandByte(command, kPartnerOrbitHeightEasingOperand));
+  track.duration_frames = ByteArgument(command, kPartnerOrbitDuration);
+  track.primary_easing = ByteArgument(command, kPartnerOrbitAngleEasing);
+  track.secondary_easing = ByteArgument(command, kPartnerOrbitRadiusEasing);
+  track.tertiary_easing = ByteArgument(command, kPartnerOrbitHeightEasing);
   track.destination = track.partner_position;
   const Vec3 from_partner =
       HorizontalOffset(track.current_position, track.partner_position);
   track.motion_scalar = FixedVectorMagnitude(from_partner);
   const std::int32_t scaled_radius =
       WrappingMultiply(track.motion_scalar,
-                       OperandByte(command, kPartnerOrbitRadiusOperand)) >>
+                       command[kPartnerOrbitRadiusScale]) >>
       kRadiusScaleBits;
   track.motion_scalar_delta =
       WrappingSubtract(scaled_radius, track.motion_scalar);
   track.orbit_angle = static_cast<std::int16_t>(
       Core::Math::FixedAtan2(from_partner.x, from_partner.z));
-  track.orbit_angle_delta = OperandHalf(command, kPartnerOrbitTurnOperand);
-  const std::int32_t height = WrappingMultiply(
-      OperandHalf(command, kPartnerOrbitHeightOperand), 1 << kFractionBits);
+  track.orbit_angle_delta =
+      static_cast<std::int16_t>(command[kPartnerOrbitTurn]);
+  const std::int32_t height =
+      WrappingMultiply(command[kPartnerOrbitHeight], 1 << kFractionBits);
   track.start_position.y = track.current_position.y;
   track.displacement.y = WrappingSubtract(height, track.start_position.y);
 }
 
 void SetBoneDestination(EventCameraTracks& tracks, EventCameraTrack& track,
-                        ScriptCommand command, EventCameraTrackHost& host) {
+                        const ScriptCommand& command,
+                        EventCameraTrackHost& host) {
   const int actor = host.ResolveActorReference(ActorReference(command));
   const std::optional<Position3> bone =
-      host.TaggedBonePosition(actor, OperandByte(command, kBoneTagOperand));
+      host.TaggedBonePosition(actor, command[kBoneTag]);
   const Vec3 bone_position = ShortVectorToFixed(bone.value_or(Position3{}));
-  track.destination = SubtractOrigin(
-      tracks,
-      AddVectors(bone_position, FixedVectorAt(command, kBoneOffsetOperand)));
+  track.destination =
+      SubtractOrigin(tracks, AddVectors(bone_position, BoneOffset(command)));
 }
 
-void StartFollowBone(EventCameraTrack& track, ScriptCommand command,
+void StartFollowBone(EventCameraTrack& track, const ScriptCommand& command,
                      EventCameraTrackHost& host) {
   track.motion_mode = kCameraMotionBone;
   track.motion_scalar = host.ResolveActorReference(ActorReference(command));
-  track.motion_scalar_delta = OperandByte(command, kBoneTagOperand);
+  track.motion_scalar_delta = command[kBoneTag];
   track.elapsed_frames = 0;
-  track.duration_frames = OperandByte(command, kFollowBoneDurationOperand);
-  track.displacement = FixedVectorAt(command, kBoneOffsetOperand);
+  track.duration_frames = ByteArgument(command, kFollowBoneDuration);
+  track.displacement = BoneOffset(command);
 }
 
 void SetFacingBoneDestination(EventCameraTracks& tracks,
-                              EventCameraTrack& track, ScriptCommand command,
+                              EventCameraTrack& track,
+                              const ScriptCommand& command,
                               EventCameraTrackHost& host) {
   const int actor = host.ResolveActorReference(ActorReference(command));
   const std::int16_t facing = host.ActorFacing(actor).value_or(0);
-  const Vec3 offset =
-      RotateYaw(facing, FixedVectorAt(command, kBoneOffsetOperand));
+  const Vec3 offset = RotateYaw(facing, BoneOffset(command));
   // The original's bone output was the rotation's angles: a failed query
   // left (0, facing, 0) there.
   const std::optional<Position3> bone =
-      host.TaggedBonePosition(actor, OperandByte(command, kBoneTagOperand));
+      host.TaggedBonePosition(actor, command[kBoneTag]);
   const Position3 bone_point =
       bone.value_or(Position3{.x = 0, .y = facing, .z = 0});
   track.destination = SubtractOrigin(
@@ -297,8 +381,9 @@ void SetFacingBoneDestination(EventCameraTracks& tracks,
 }
 
 void StartTerrainGlide(EventCameraTracks& tracks, EventCameraTrack& track,
-                       ScriptCommand command, EventCameraFloorHost& host) {
-  const std::uint8_t duration = OperandByte(command, kDurationOperand);
+                       const ScriptCommand& command,
+                       EventCameraFloorHost& host) {
+  const std::uint8_t duration = ByteArgument(command, kTerrainGlideDuration);
   track.motion_mode = kCameraMotionTerrainGlide;
   track.elapsed_frames = 0;
   track.primary_easing = 0;
@@ -437,20 +522,21 @@ void FinishFrame(EventCameraTrack& track, EventCameraTrackHost& host) {
 }
 }  // namespace
 
-std::size_t CameraMotionCommandLength(std::uint8_t opcode) {
-  return kCommandLengths.at(LowNibble(opcode));
-}
-
 // decomp: BATTLE.PRG setVectorImm (F01246, src/BATTLE/BATTLE.PRG/4DEA8.c:4797;
 // was _setVectorImm, 0x800BE7B8-0x800BE824)
 Core::Math::Vec3 ReadScriptFixedVector(
     std::span<const std::uint8_t, kScriptFixedVectorBytes> operands) {
   constexpr std::int32_t kUnit = 1 << kFractionBits;
   constexpr std::size_t kHalfBytes = sizeof(std::int16_t);
-  const ScriptCommand bytes{operands};
-  return {.x = OperandHalf(bytes, 0) * kUnit,
-          .y = OperandHalf(bytes, kHalfBytes) * kUnit,
-          .z = OperandHalf(bytes, 2 * kHalfBytes) * kUnit};
+  constexpr unsigned kByteBits = 8;
+  const auto half = [operands](std::size_t offset) {
+    return static_cast<std::int16_t>(
+        static_cast<unsigned>(operands[offset]) |
+        (static_cast<unsigned>(operands[offset + 1]) << kByteBits));
+  };
+  return {.x = half(0) * kUnit,
+          .y = half(kHalfBytes) * kUnit,
+          .z = half(2 * kHalfBytes) * kUnit};
 }
 
 // decomp: BATTLE.PRG func_800BD2B8 (F01225, src/BATTLE/BATTLE.PRG/4DEA8.c:4206,
@@ -530,20 +616,16 @@ void UpdateEventCameraTrack(EventCameraTrack& track,
 
 // decomp: BATTLE.PRG vs_battle_script_Cx_Dx_camera (F01221,
 // src/BATTLE/BATTLE.PRG/4DEA8.c:3850; was func_800BC2E8, 0x800BC2E8-0x800BC9E0)
-CameraMotionOutcome CommandCameraMotion(ScriptCommand command,
+CameraMotionOutcome CommandCameraMotion(const ScriptCommand& command,
                                         EventCameraTracks& tracks,
                                         EventCameraTrackHost& host) {
-  if (command.empty() ||
-      command.size() < CameraMotionCommandLength(command.front())) {
-    return CameraMotionOutcome::kRefused;
-  }
-  const std::uint8_t opcode = command.front();
+  const std::uint8_t opcode = command.opcode;
   const bool moves_eye = (opcode & kCameraMotionEyeTrackBit) != 0;
   EventCameraTrack& track = moves_eye ? tracks.eye : tracks.look_at;
   EventCameraTrack& paired_track = moves_eye ? tracks.look_at : tracks.eye;
   switch (static_cast<Operation>(LowNibble(opcode))) {
     case Operation::kSetDestination:
-      track.destination = FixedVectorAt(command, kVectorOperand);
+      track.destination = FixedVector(command, kDestinationSlots);
       break;
     case Operation::kJump:
       track.motion_mode = kEventCameraTrackIdle;
@@ -573,8 +655,7 @@ CameraMotionOutcome CommandCameraMotion(ScriptCommand command,
     case Operation::kPartnerOffset:
       track.motion_mode = kCameraMotionPartnerOffset;
       track.elapsed_frames = 0;
-      track.duration_frames =
-          OperandByte(command, kPartnerOffsetDurationOperand);
+      track.duration_frames = ByteArgument(command, kPartnerOffsetDuration);
       track.displacement =
           SubtractVectors(track.current_position, track.partner_position);
       break;

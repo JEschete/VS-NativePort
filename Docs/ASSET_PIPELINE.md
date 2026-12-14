@@ -31,7 +31,7 @@ must still be usable; gameplay policy and file-format limits are different.
 |---|---|---|
 | 1 | [this file](#1-principles) | Principles |
 | 1.1 | [this file](#11-format-decisions-owner-2026-11-21-plan-d25) | Format decisions (owner, 2026-11-21, plan D25) |
-| 1.2 | [this file](#12-readable-names-owner-2026-11-23-plan-d26-520) | Readable names (owner, 2026-11-23, plan D26, #520) |
+| 1.2 | [READABLE_NAMES](pipeline/READABLE_NAMES.md#12-readable-names-owner-2026-11-23-plan-d26-520) | Readable names (owner, 2026-11-23, plan D26, #520) |
 | 2 | [OUTPUT_AND_TABLES](pipeline/OUTPUT_AND_TABLES.md#2-flow) | Flow |
 | 3 | [OUTPUT_AND_TABLES](pipeline/OUTPUT_AND_TABLES.md#3-output-layout-nativedata-git-ignored) | Output layout (`Native\data\`, git-ignored) |
 | 4 | [OUTPUT_AND_TABLES](pipeline/OUTPUT_AND_TABLES.md#4-tier-1-executable-and-overlay-tables--csv-tables-and-json-catalogs) | Tier 1: executable and overlay tables → CSV tables and JSON catalogs |
@@ -88,6 +88,8 @@ must still be usable; gameplay policy and file-format limits are different.
 | 6.8 | [WORKSHOP_RECIPES](pipeline/WORKSHOP_RECIPES.md#68-workshop-recipes-syd--csv-tables-499) | Workshop recipes (SYD → CSV tables, #499) |
 | 6.9 | [ZONES](pipeline/ZONES.md#69-zones-znd--csv-tables-199-517), [ENEMY_CATALOGS](pipeline/ENEMY_CATALOGS.md), [EQUIPMENT_TEMPLATES](pipeline/EQUIPMENT_TEMPLATES.md) | Zones and relational enemy/equipment catalogs (#199, #517) |
 | 6.9.1 | [ENEMY_COLD_READ](pipeline/ENEMY_COLD_READ.md) | Seeded enemy and zone cold read (#199) |
+| 6.10 | [EVENTS](pipeline/EVENTS.md) | Event scripts (EVT → JSON, #202) |
+| 6.10.1 | [EVENTS_COLD_READ](pipeline/EVENTS_COLD_READ.md) | Seeded event script cold read (#202) |
 | 7 | [VALIDATION](pipeline/VALIDATION.md#7-round-trip-and-validation-per-converter) | Round-trip and validation (per converter) |
 | 7.1 | [VALIDATION](pipeline/VALIDATION.md#71-separate-preservation-preview-and-playback-acceptance) | Separate preservation, preview and playback acceptance |
 | 7.2 | [VALIDATION](pipeline/VALIDATION.md#72-authoring-readability-gate-d26-owner-chose-4) | Authoring readability gate (D26, owner chose §4) |
@@ -125,65 +127,3 @@ The rule for choosing: **what is easiest for a modder to edit**, provided conver
 | 8 | Short palette files | Palette rows past the end of a file (FBC) are **not stored**. The runtime fills them with zero (transparent), as the zero sector padding after each file gave the original. Stale bytes past the sector read are not reproduced; no sprite samples them. |
 | 9 | Layout | §3. Patch and mod layers mirror it and override by path (assets) or by ID (tables), plan §9.6. |
 | 10 | Coverage gaps | Formats with no migration issue get one (images in menus, ending, `SYSTEM.DAT` and PRG data; the gameplay catalog; the string table; AKAO sequences; PLG/PRG data blobs). |
-
-### 1.2 Readable names (owner, 2026-11-23, plan D26, #520)
-
-**The owner chose §4's semantic authoring contract.** This annotation pass is preparatory compatibility work, not
-the destination or a format-completion gate. Positional/filename IDs and encoded fields in the current outputs still
-need the explicit schema/consumer migrations below. A readable label does not make a packed numeric field or unnamed
-command stream an authoring format.
-
-`display_name` is an optional **informational** plain-text label. It is not an ID, a reference, or a replacement for
-an encoded gameplay name:
-
-- CSV tables put it immediately after their first identity/key column. Schemas describe it as optional text.
-  `ReadTable` excludes it from semantic cells, so existing numeric column positions and key/reference checks do not
-  change. Unlabeled tables remain supported.
-- Native JSON puts it early in the object. Strict readers accept this one reserved annotation as a string; other
-  unknown fields are still errors. Native glTF puts it at the start of `asset.extras.vs`, not in an invalid custom
-  root property. Joint names, geometry and animation values do not change.
-- Image sidecars identify PNGs; bank/stream metadata identifies WAV/SFZ and streamed audio. Binary payloads (`.bin`,
-  PNG, WAV, SFZ, FLAC, MKV) are not rewritten just to attach text. Conversion manifests and schemas remain
-  operational descriptions, not additional copies of author-facing names.
-
-The `labels` command does not rename existing keys or replace encoded values. The §4 migrations must introduce
-semantic IDs and named values, update their references/consumers together, and preserve legacy ID mappings and
-source bytes explicitly. IDs remain stable after that migration; editing a display name must not rename an identity.
-
-`VS.Extract labels <datadir>` annotates an existing native tree **without reconverting it**; successful `extract`,
-`catalogs`, `images`, `models`, `tables`, `banks` and `streams` commands also run it. It uses the current native
-table values, the extracted item-name table when available, and the manifest's verified model/archetype references;
-it does not need or modify the disc image. Later passes preserve existing labels and gameplay edits.
-`labels <datadir> --force` recomputes **only labels**, never HP, equipment, placements, encoded names, geometry,
-palettes or other gameplay data. Each file is replaced through the existing staged writer; unchanged files are not
-rewritten. Errors identify the file and return failure; completed files remain valid and the command can resume.
-Labeling is not a claim that a format has been converted. Explicit reconversion commands keep their overwrite rules;
-the labeling pass does not protect an asset from a requested converter `--force` or a catalog rebuild. The generic
-label pass leaves native text/font and import-only schemas to their semantic owners, including refresh runs (#526),
-and does not label a shared native text catalog with the name of one contributing executable.
-
-Current name sources:
-- Enemy and weapon display names decode the ZND name fields, which the zone templates' `name` and `weapon_name`
-  import as exact game-glyph text since converter version 12 ([§6.9](pipeline/ZONES.md)). Accents and
-  punctuation are preserved. The label omits layout controls; unknown glyphs/controls remain visible markers.
-  Localized string IDs remain #500.
-- Equipment parts and workshop results use `MENU/ITEMNAME.BIN` where a name is available. Ingredient pairs and
-  material rules describe their inputs/results.
-- ZUD references carry enemy names to their shared/owned model files. Shared models keep the applicable names in
-  sorted order rather than choosing an arbitrary enemy and collapsing variants.
-- Assets without a known canonical name use an explicit source/role or ID label. Such labels are descriptions, not
-  invented names or verified room, animation, sound or effect semantics.
-
-**Required for later converters and adoption work:**
-
-| Work | Name requirement still to apply/refine |
-|---|---|
-| #199 relational species, variants, loadouts and loot | Early names on definitions and useful join rows; keep distinct variants and encoded/string-ID authority. |
-| #201 ARM | Resolve actual area names and introduce semantic area IDs with an explicit mapping from old keys; update their references together. Rooms already carry the area maps' names: `room.<slug>` ids with `room.map.mapNNN` aliases ([§6.3](pipeline/ROOMS.md), #198). |
-| #499 items, actions, status, bestiary and other tables | Early labels from source names/string IDs; recipes keep their ingredient/result descriptions. |
-| #500 text and #202 EVT | Readable string/event labels alongside stable IDs and lossless markup/provenance, not a competing authoritative text field. |
-| #209 GIM, #210 FAR, #211 DIS, #498 embedded/UI art | Label artwork, layers/layouts and challenge/result rows by source purpose and verified associations. |
-| #212 HF0 and #213 HF1 | Label pages, topics and diagrams with decoded titles and page associations. |
-| #216 effects and #502 module data | Label effect definitions/resources and tables by verified behavior/purpose; keep unknown meanings explicit. |
-| #501 music/SFX sequences | Label sequences and tracks through verified music/SFX associations; do not invent track titles. |
-| #203/#205/#206/#207 character inspection | Refine source-only model/clip/set/texture labels as verified character and animation associations become available. |

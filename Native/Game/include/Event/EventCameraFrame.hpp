@@ -6,9 +6,7 @@
 // camera and the GTE are injected ports; EventCameraFrameLive.hpp binds them
 // to cameraWorkspace and the live services.
 #include <array>
-#include <cstddef>
 #include <cstdint>
-#include <optional>
 
 #include "Core/Math/Distance.hpp"
 #include "Core/Math/ScalarMath.hpp"
@@ -18,9 +16,6 @@
 #include "Event/ScriptStep.hpp"
 
 namespace VS::Event {
-// The wait opcode: the opcode byte and the completion bits it waits for.
-inline constexpr std::size_t kWaitCameraTracksLength = 2;
-
 // EventCameraCompletionMask's bits: each is set while its part is at rest.
 inline constexpr std::uint8_t kCameraLookAtIdle = 0x01;
 inline constexpr std::uint8_t kCameraEyeIdle = 0x02;
@@ -190,10 +185,9 @@ class EventCameraStepPort {
 // decomp: BATTLE.PRG vs_battle_script_E0 (F01197,
 // src/BATTLE/BATTLE.PRG/4DEA8.c:3437; was func_800BB41C, 0x800BB41C-0x800BB450)
 // The wait opcode's step for `completion` (the completion mask): hold while any
-// bit of its operand is not yet set, else advance. Nullopt for a command
-// shorter than kWaitCameraTracksLength.
-[[nodiscard]] std::optional<ScriptStep> CommandWaitCameraTracks(
-    ScriptCommand command, std::uint8_t completion);
+// bit of its completion_mask is not yet set, else advance.
+[[nodiscard]] ScriptStep CommandWaitCameraTracks(const ScriptCommand& command,
+                                                 std::uint8_t completion);
 
 // decomp: BATTLE.PRG applyCameraState (F01219,
 // src/BATTLE/BATTLE.PRG/4DEA8.c:3767; was vs_battle_applyCameraState,

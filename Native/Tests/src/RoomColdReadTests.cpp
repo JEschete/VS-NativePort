@@ -1,4 +1,3 @@
-#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -17,7 +16,6 @@
 #include "Content/JsonText.hpp"
 #include "Content/MpdFile.hpp"
 #include "Content/RoomDefinition.hpp"
-#include "Content/RoomGameplayFormat.hpp"
 #include "Content/RoomGeometry.hpp"
 #include "Content/RoomNavigation.hpp"
 #include "Field/LoadedRoom.hpp"
@@ -43,20 +41,8 @@ using VS::test_support::Required;
 
 constexpr std::string_view kExtras = "/extras/vs";
 
-// The edit's bytes from hex text; empty, failing the test, for bad text.
-std::vector<std::byte> HexBytes(const content::JsonDocument& text) {
-  REQUIRE(text.is_string());
-  auto bytes = content::room_gameplay::BytesOfHex(text.get<std::string>());
-  if (!bytes) {
-    FAIL("not hex: " << text.dump());
-    return {};
-  }
-  return *std::move(bytes);
-}
-
 // Applies `edit` to `document` once its value there is the one the cold read
-// recorded: {pointer, from, to} sets the value, {pointer, at, from, to}
-// replaces the hex bytes at byte `at` of a hex string.
+// recorded: {pointer, from, to} sets the value.
 void ApplyEdit(content::JsonDocument& document,
                const content::JsonDocument& edit) {
   const JsonPointer pointer(edit.at("pointer").get<std::string>());
@@ -64,21 +50,8 @@ void ApplyEdit(content::JsonDocument& document,
   REQUIRE(document.contains(pointer));
   content::JsonDocument& value = document.at(pointer);
   REQUIRE(edit.at("to") != edit.at("from"));
-  if (!edit.contains("at")) {
-    REQUIRE(value == edit.at("from"));
-    value = edit.at("to");
-    return;
-  }
-  std::vector<std::byte> bytes = HexBytes(value);
-  const std::vector<std::byte> from = HexBytes(edit.at("from"));
-  const std::vector<std::byte> to = HexBytes(edit.at("to"));
-  const auto at = edit.at("at").get<std::size_t>();
-  REQUIRE(to.size() == from.size());
-  REQUIRE(at + from.size() <= bytes.size());
-  const auto replaced = std::span(bytes).subspan(at, from.size());
-  REQUIRE(std::ranges::equal(replaced, from));
-  std::ranges::copy(to, replaced.begin());
-  value = content::room_gameplay::HexOf(bytes);
+  REQUIRE(value == edit.at("from"));
+  value = edit.at("to");
 }
 
 // Applies the record's edits to `document`, the file holding the record. Each

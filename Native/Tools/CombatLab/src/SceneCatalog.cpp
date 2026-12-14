@@ -18,10 +18,10 @@
 
 #include "CombatLab/DoorTests.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/EventScript.hpp"
 #include "Event/ScriptControlOpcodes.hpp"
 #include "Event/ScriptVm.hpp"
 #include "Event/ScriptVmLive.hpp"
-#include "Event/ScriptVmLiveState.hpp"
 #include "Legacy/Psx.hpp"
 
 namespace VS::combat_lab {
@@ -66,7 +66,10 @@ SceneOpcodes ProductionOpcodes() {
   SceneOpcodes result;
   for (std::size_t index = 0; index < result.size(); ++index) {
     auto& opcode = result[index];
-    opcode.size = VS::Event::opcodeSizes[index];
+    // The original instruction length the opcode catalog records.
+    const auto* spec =
+        Content::FindEventOpcode(static_cast<std::uint8_t>(index));
+    opcode.size = spec == nullptr ? 0 : spec->length;
     const auto handler = VS::Event::RegisteredScriptOpcodes(
         VS::Event::ScriptDispatch::kNormal)[index];
     if (handler == VS::Event::ScriptReportInvalidOpcode || handler == nullptr) {

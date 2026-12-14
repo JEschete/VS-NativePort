@@ -83,7 +83,7 @@ TEST_CASE("Event branch handlers return complete native addresses",
 TEST_CASE("Room cache opcode clears matching room and zone without loading",
           "[event][room-cache]") {
   RoomActorCacheFixture fixture;
-  std::array<std::uint8_t, 3> command{0, 31, 7};
+  std::array<std::uint8_t, 3> command{0x53, 31, 7};
   CHECK(VS::test_support::RunLiveOpcode(
             VS::Event::ScriptClearRoomActorCacheOpcode, command, 2) == 0);
   CheckRoomActorCache(0, 7, 31, std::byte{0});
@@ -93,7 +93,7 @@ TEST_CASE("Room cache opcode clears matching room and zone without loading",
   CHECK(VS::State::currentRoomStateSlot == 1);
   CHECK(VS::test_support::RunLiveOpcode(
             VS::Event::ScriptClearRoomActorCacheOpcode, command, 0) == 0);
-  command = {0, 255, 255};
+  command = {0x53, 255, 255};
   CHECK(VS::test_support::RunLiveOpcode(
             VS::Event::ScriptClearRoomActorCacheOpcode, command, 3) == 0);
   CheckRoomActorCache(0, 7, 31, std::byte{0});

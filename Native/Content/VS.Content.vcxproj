@@ -91,6 +91,7 @@
     <ClCompile Include="src\EsqFile.cpp" />
     <ClCompile Include="src\EtmFile.cpp" />
     <ClCompile Include="src\EventOpcodeCatalog.cpp" />
+    <ClCompile Include="src\EventReferences.cpp" />
     <ClCompile Include="src\EventScript.cpp" />
     <ClCompile Include="src\EventScriptJson.cpp" />
     <ClCompile Include="src\EventScriptLoading.cpp" />
@@ -228,6 +229,8 @@
     <ClInclude Include="include\Content\EquipmentTemplateFields.hpp" />
     <ClInclude Include="include\Content\EsqFile.hpp" />
     <ClInclude Include="include\Content\EtmFile.hpp" />
+    <ClInclude Include="include\Content\EventOpcodeCatalog.hpp" />
+    <ClInclude Include="include\Content\EventReferences.hpp" />
     <ClInclude Include="include\Content\EventScript.hpp" />
     <ClInclude Include="include\Content\EventScriptLoading.hpp" />
     <ClInclude Include="include\Content\FieldLocationCatalog.hpp" />
@@ -269,6 +272,7 @@
     <ClInclude Include="include\Content\ShpModelFiles.hpp" />
     <ClInclude Include="include\Content\SourceStampCache.hpp" />
     <ClInclude Include="include\Content\SpeciesCatalog.hpp" />
+    <ClInclude Include="include\Content\SplashImages.hpp" />
     <ClInclude Include="include\Content\StatusCatalog.hpp" />
     <ClInclude Include="include\Content\StringTables.hpp" />
     <ClInclude Include="include\Content\SystemResources.hpp" />

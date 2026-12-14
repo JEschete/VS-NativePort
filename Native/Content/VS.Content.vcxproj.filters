@@ -153,6 +153,9 @@
     <ClCompile Include="src\EventOpcodeCatalog.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\EventReferences.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\EventScript.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -537,6 +540,12 @@
     <ClInclude Include="include\Content\EtmFile.hpp">
       <Filter>include\Content</Filter>
     </ClInclude>
+    <ClInclude Include="include\Content\EventOpcodeCatalog.hpp">
+      <Filter>include\Content</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Content\EventReferences.hpp">
+      <Filter>include\Content</Filter>
+    </ClInclude>
     <ClInclude Include="include\Content\EventScript.hpp">
       <Filter>include\Content</Filter>
     </ClInclude>
@@ -658,6 +667,9 @@
       <Filter>include\Content</Filter>
     </ClInclude>
     <ClInclude Include="include\Content\SpeciesCatalog.hpp">
+      <Filter>include\Content</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Content\SplashImages.hpp">
       <Filter>include\Content</Filter>
     </ClInclude>
     <ClInclude Include="include\Content\StatusCatalog.hpp">

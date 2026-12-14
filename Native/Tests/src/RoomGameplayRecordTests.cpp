@@ -140,12 +140,18 @@ content::RoomTrigger SampleTrigger(content::RoomTriggerRun run,
   return trigger;
 }
 
-content::RoomEventScript SampleScript(int first) {
+// Shows line 0 in box 0, waits `frames` frames and ends.
+content::RoomEventScript SampleScript(int frames) {
+  constexpr std::uint8_t kShowDialogText = 0x11;
+  constexpr std::uint8_t kWaitFrames = 0xF0;
+  constexpr std::uint8_t kFinishEvent = 0xFF;
   content::RoomEventScript script;
-  script.code = Bytes({first, 0x02, 0x03, 0x00});
-  script.dialog_strings = Bytes({0x41, 0xE7});
-  script.frame_styles = Bytes({0x01, 0x00});
-  script.vibrations = Bytes({0x08, 0x00});
+  script.instructions.resize(3);
+  script.instructions.at(0).opcode = kShowDialogText;
+  script.instructions.at(1).opcode = kWaitFrames;
+  script.instructions.at(1).arguments.at(0) = frames;
+  script.instructions.at(2).opcode = kFinishEvent;
+  script.text = {{.id = "line-0", .markup = "Ashley"}};
   return script;
 }
 
@@ -682,7 +688,8 @@ TEST_CASE("The gameplay JSON reader names the member at fault",
        "triggers record 0: door event selects empty door script 0"},
       {"/triggers/0/when/0/operands", JsonDocument::parse("[3]"),
        "triggers record 0: condition 0 type 1 takes 2 operands, not 1"},
-      {"/entry_script/code", "0G", "must be lowercase hex byte pairs"},
+      {"/entry_script/instructions/1/op", "wait_forever",
+       "'wait_forever' is not an operation"},
       {"/placements/0/disposition", "angry",
        "gameplay.placements[0].disposition must be one of"},
       {"/placements/0/enemy", nullptr,

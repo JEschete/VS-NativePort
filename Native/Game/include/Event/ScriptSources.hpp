@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "Event/RoomTriggers.hpp"
+#include "Event/ScriptProgram.hpp"
 
 namespace VS::Event {
 
@@ -29,7 +30,9 @@ enum class ScriptSourceError : std::uint8_t {
 [[nodiscard]] std::expected<std::uint64_t, ScriptSourceError>
 NextScriptSourceGeneration(std::uint64_t& serial) noexcept;
 
-// Retains the exact bytes behind a mounted generation, including through an
+using ScriptProgramLease = std::shared_ptr<const ScriptProgram>;
+
+// Retains the program behind a mounted generation, including through an
 // opcode callback which replaces the mount. Copies retain the same source;
 // every newly prepared mount receives a fresh generation.
 class ScriptSource {
@@ -41,13 +44,10 @@ class ScriptSource {
   ScriptSource& operator=(ScriptSource&& other) noexcept;
   ~ScriptSource() = default;
 
-  // All writes, including deferred disc writes, must finish or be cancelled
-  // before a buffer is published through this immutable view.
   [[nodiscard]] static std::expected<ScriptSource, ScriptSourceError>
-  FromBuffer(ScriptRegion region,
-             std::shared_ptr<const std::vector<std::uint8_t>> buffer,
-             std::uint64_t& serial) noexcept;
-  // The room's entry script, in kEventScript.
+  FromProgram(ScriptRegion region, ScriptProgramLease program,
+              std::uint64_t& serial) noexcept;
+  // The room's entry script, in kEventScript; refuses a room without one.
   [[nodiscard]] static std::expected<ScriptSource, ScriptSourceError>
   FromRoomEntry(RoomEventLease room, std::uint64_t& serial) noexcept;
   // The room's door script at `entry`, in kDoorEvents; refuses an entry
@@ -56,24 +56,31 @@ class ScriptSource {
   FromRoomDoor(RoomEventLease room, std::size_t entry,
                std::uint64_t& serial) noexcept;
 
-  [[nodiscard]] ScriptCommand Bytes() const noexcept { return bytes_; }
+  // Null for an empty source.
+  [[nodiscard]] const ScriptProgram* Program() const noexcept {
+    return program_.get();
+  }
+  // The program, kept alive with its room sections.
+  [[nodiscard]] const ScriptProgramLease& SharedProgram() const noexcept {
+    return program_;
+  }
   [[nodiscard]] std::uint64_t Generation() const noexcept {
     return generation_;
   }
+  // Instruction `index` of this generation, or nothing past its end.
   [[nodiscard]] std::optional<ScriptLocation> At(
-      std::uint32_t offset) const noexcept;
-  [[nodiscard]] std::optional<ScriptCommand> View(
+      std::uint32_t index) const noexcept;
+  // The command at `location`, or null for another region or generation or
+  // an index past the end.
+  [[nodiscard]] const ScriptCommand* View(
       ScriptLocation location) const noexcept;
 
  private:
-  ScriptSource(ScriptRegion region, ScriptCommand bytes,
-               std::shared_ptr<const std::uint8_t> owner,
+  ScriptSource(ScriptRegion region, ScriptProgramLease program,
                std::uint64_t generation) noexcept;
   ScriptRegion region_ = ScriptRegion::kNone;
-  ScriptCommand bytes_{};
-  // Aliasing ownership retains the vector or the complete room lease, not an
-  // individually allocated byte.
-  std::shared_ptr<const std::uint8_t> owner_;
+  // A room's programs alias the complete room lease.
+  ScriptProgramLease program_;
   std::uint64_t generation_ = 0;
 };
 
@@ -114,16 +121,13 @@ class ScriptSourceMounts {
   // Preparation issues a fresh generation without changing a mount. Publish
   // consumes only a valid token from this instance; no allocation is needed.
   [[nodiscard]] std::expected<PreparedScriptSource, ScriptSourceError>
-  PrepareBuffer(
-      ScriptRegion region,
-      std::shared_ptr<const std::vector<std::uint8_t>> buffer) noexcept;
+  PrepareProgram(ScriptRegion region, ScriptProgramLease program) noexcept;
   [[nodiscard]] std::expected<PreparedScriptSource, ScriptSourceError>
   PrepareRoomEntry(RoomEventLease room) noexcept;
   [[nodiscard]] std::expected<void, ScriptSourceError> Publish(
       PreparedScriptSource&& prepared) noexcept;
-  [[nodiscard]] std::expected<void, ScriptSourceError> MountBuffer(
-      ScriptRegion region,
-      std::shared_ptr<const std::vector<std::uint8_t>> buffer) noexcept;
+  [[nodiscard]] std::expected<void, ScriptSourceError> MountProgram(
+      ScriptRegion region, ScriptProgramLease program) noexcept;
   [[nodiscard]] std::expected<void, ScriptSourceError> MountRoomEntry(
       RoomEventLease room) noexcept;
   [[nodiscard]] std::expected<void, ScriptSourceError> MountRoomDoor(
@@ -138,7 +142,8 @@ class ScriptSourceMounts {
   void Reset() noexcept;
 
   [[nodiscard]] std::expected<void, ScriptSourceError> BeginUse() noexcept;
-  [[nodiscard]] std::expected<ScriptCommand, ScriptSourceError> Borrow(
+  // The mounted program, retained until the outermost use ends.
+  [[nodiscard]] std::expected<const ScriptProgram*, ScriptSourceError> Borrow(
       ScriptRegion region) noexcept;
   [[nodiscard]] std::expected<void, ScriptSourceError> EndUse() noexcept;
   // Only after every active user has unwound, or immediately before a

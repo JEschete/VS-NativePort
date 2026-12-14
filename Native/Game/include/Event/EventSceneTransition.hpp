@@ -2,8 +2,9 @@
 // Hand-maintained (tools/port/owned.csv).
 // The event script's scene handoff opcodes: forgetting a room's remembered
 // enemies, showing or hiding the gameplay HUD, running a menu or reward
-// sequence until it closes, and changing room or zone. The rules take the
-// decoded instruction, the opcode-owned state and a host for the room enemy
+// sequence until it closes, and changing room or zone. The rules read the
+// typed instruction's arguments by catalog slot and take the opcode-owned
+// state and a host for the room enemy
 // memory, the HUD, script flags, the reward flow, the menu framework, the
 // zone music switch and the scripted transitions; they keep the original
 // call order and return the VM step the original returned.
@@ -16,12 +17,6 @@
 #include "Field/DoorRecord.hpp"
 
 namespace VS::Event {
-// Instruction lengths (the opcode size table, D_800E9C30).
-inline constexpr std::size_t kClearRoomActorCacheLength = 3;
-inline constexpr std::size_t kSetHudVisibleLength = 2;
-inline constexpr std::size_t kRunMenuTransitionLength = 4;
-inline constexpr std::size_t kChangeRoomLength = 10;
-
 // Script flag 0xB6 (menuFSubmenu): the screen the Results menu (MENUF.PRG)
 // shows, 0 the game clear, 1 and 2 the time attack's start and results, 4 to
 // 6 the cube puzzle's start, results and quit.
@@ -55,11 +50,6 @@ inline constexpr std::int16_t kRoomChangeKeepsEvent = 1;
 inline constexpr std::int16_t kRoomChangeArrived = 2;
 inline constexpr std::int16_t kRoomChangeStopsEvent = 3;
 
-// Script requests the commands refuse rather than overrun.
-enum class SceneTransitionRefusal : std::uint8_t {
-  kShortCommand,  // an instruction shorter than its operands
-};
-
 // The game services the scene handoff opcodes call.
 class SceneTransitionHost {
  public:
@@ -69,8 +59,6 @@ class SceneTransitionHost {
   SceneTransitionHost(SceneTransitionHost&&) = delete;
   SceneTransitionHost& operator=(SceneTransitionHost&&) = delete;
   virtual ~SceneTransitionHost() = default;
-
-  virtual void Refuse(SceneTransitionRefusal refusal, int value) = 0;
 
   // func_8007BBB8: drops the remembered enemies of `room` in `zone`.
   virtual void ForgetRoomEnemies(std::uint8_t room, std::uint8_t zone) = 0;
@@ -110,16 +98,15 @@ class SceneTransitionHost {
 
 // decomp: BATTLE.PRG vs_battle_script_53_forgetZoneEnemies (F01099,
 // src/BATTLE/BATTLE.PRG/4DEA8.c:2196; was func_800B91C4) Opcode 0x53: forgets
-// the remembered enemies of the room in byte 2 of the zone in byte 1, so they
-// spawn again.
-ScriptStep ScriptClearRoomActorCache(ScriptCommand command,
+// the remembered enemies of `room` of `zone`, so they spawn again.
+ScriptStep ScriptClearRoomActorCache(const ScriptCommand& command,
                                      SceneTransitionHost& host);
 
 // decomp: BATTLE.PRG vs_battle_script_58_setUiVisible (F01104,
-// src/BATTLE/BATTLE.PRG/4DEA8.c:2267; was func_800B92D0) Opcode 0x58: byte 1 is
-// 1 to show the gameplay HUD and 0 to hide it. The hide command is the whole
-// byte with its low bit flipped, as the original passed it.
-ScriptStep ScriptSetHudVisible(ScriptCommand command,
+// src/BATTLE/BATTLE.PRG/4DEA8.c:2267; was func_800B92D0) Opcode 0x58: `visible`
+// is 1 to show the gameplay HUD and 0 to hide it. The hide command is the whole
+// 8-bit value with its low bit flipped, as the original passed it.
+ScriptStep ScriptSetHudVisible(const ScriptCommand& command,
                                SceneTransitionHost& host);
 
 // decomp: BATTLE.PRG vs_battle_script_59_openMenu (F01105,
@@ -131,20 +118,20 @@ ScriptStep ScriptSetHudVisible(ScriptCommand command,
 // and 14 also reset the Results screen flag to the game clear when their
 // sequence ends; the time attack start (13) keeps its screen so the game clear
 // mode later shows the time attack's results, and 15 leaves the flag alone.
-ScriptStep ScriptRunMenuTransition(ScriptCommand command,
+ScriptStep ScriptRunMenuTransition(const ScriptCommand& command,
                                    bool& menu_transition_active,
                                    SceneTransitionHost& host);
 
 // decomp: BATTLE.PRG vs_battle_script_68 (F01120,
 // src/BATTLE/BATTLE.PRG/4DEA8.c:2605; was func_800B98C0) Opcode 0x68: with no
-// change in progress, starts the scripted transition to room byte 2 of zone
-// byte 1 (0 keeps the zone) entering on tile (byte 3, byte 5) on surface byte 4
-// with facing quadrant byte 6, with effect byte 8 and speed byte 9. Byte 7
-// holds the entry step (bit 0), the reserved entry bit (bit 1), whether the
-// event keeps running in the new room (bit 2) and, for a zone, the zone music
-// switch (bit 3). Holds until the room loader reports the arrival, then clears
+// change in progress, starts the scripted transition to `room` of `zone` (0
+// keeps the zone) entering on tile (`tile_x`, `tile_z`) on `surface` with
+// facing quadrant `facing`, with `effect` and `speed`. `entry_step`,
+// `walks_in` (the reserved entry bit), `keep_event` (the event keeps running in
+// the new room) and, for a zone, `zone_music_switch` are its option flags.
+// Holds until the room loader reports the arrival, then clears
 // `room_change_state` and advances.
-ScriptStep ScriptChangeRoom(ScriptCommand command,
+ScriptStep ScriptChangeRoom(const ScriptCommand& command,
                             std::int16_t& room_change_state,
                             SceneTransitionHost& host);
 }  // namespace VS::Event

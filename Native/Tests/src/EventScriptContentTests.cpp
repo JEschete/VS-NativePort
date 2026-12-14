@@ -1,6 +1,8 @@
 #include <algorithm>
 #include <cstddef>
 #include <expected>
+#include <filesystem>
+#include <format>
 #include <span>
 #include <string>
 #include <string_view>
@@ -8,11 +10,17 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "Content/AnimationSetRequests.hpp"
 #include "Content/ConversionManifest.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/EventReferences.hpp"
 #include "Content/EventScript.hpp"
 #include "Content/EventScriptLoading.hpp"
 #include "Content/ImageFiles.hpp"
+#include "Content/ItemCatalog.hpp"
+#include "Content/RoomReferences.hpp"
+#include "Content/ZoneTables.hpp"
+#include "Extract/EventScriptConversion.hpp"
 #include "TestSupport/ModelFixtures.hpp"
 #include "TestSupport/ScratchDataRoot.hpp"
 
@@ -47,10 +55,78 @@ std::string Refusal(std::string_view from, std::string_view to) {
   return loaded ? std::string() : loaded.error();
 }
 
+// Zone 9 with two rooms, an item, an animation set request and, as a room's
+// scripts see them, zone 9 as the script's own zone.
+content::RoomReferences SampleReferences() {
+  std::vector<content::ZoneRecord> zones(2);
+  zones[0].id = "zone.mines";
+  zones[0].legacy_zone = 9;
+  zones[0].rooms = {"", "room.mines-b"};
+  zones[1].id = "zone.town";
+  zones[1].legacy_zone = 12;
+  zones[1].rooms = {"room.town-a"};
+  const std::vector<content::ItemDefinition> items{
+      {.id = "key.steel-key", .legacy_id = 5, .kind = content::ItemKind::kKey}};
+  const content::AnimationSetRequests requests{
+      .requests = {{.legacy_request = 3,
+                    .animation_set = "animation-set.crab",
+                    .effect_texture = {}}}};
+  content::RoomReferences references;
+  REQUIRE(content::AddEventReferences(references, {.zones = zones,
+                                                   .items = items,
+                                                   .requests = &requests,
+                                                   .assets = nullptr}));
+  REQUIRE(references.Add(content::kHomeZoneRoomDomain, 1, "room.mines-b"));
+  return references;
+}
+
+std::string ChangeRoom(std::string_view zone, std::string_view room) {
+  return std::format(
+      R"({{"op": "change_room", "zone": {}, "room": {}, "tile_x": 9, )"
+      R"("surface": 0, "tile_z": 12, "facing": 0, "entry_step": false, )"
+      R"("walks_in": false, "keep_event": false, "zone_music_switch": true, )"
+      R"("effect": 0, "speed": 240}})",
+      zone, room);
+}
+
+std::string ReferenceDocument(std::string_view instructions) {
+  return std::format(
+      R"({{"schema": "vs.event-script", "schema_version": 1, )"
+      R"("id": "event-0901", "script": {{"instructions": [{}]}}}})",
+      instructions);
+}
+
 const content::DataStore& ExtractedStore() {
   const auto models = VS::test_support::ExtractedModels();
   if (!models) SKIP("Extracted Native/data is unavailable");
   return VS::test_support::ExtractedSharedStore(*models);
+}
+
+// Event 0510 moves to room.untitled-506 of zone.untitled-250, whose ZND is
+// the only file its ids come from.
+constexpr std::string_view kZoneEvent = "event-0510";
+constexpr std::string_view kZoneEventSource = "EVENT/0510.EVT";
+constexpr std::string_view kZoneEventZone = "MAP/ZONE250.ZND";
+
+// Copies event 0510, its zone's ZND and the published zone tables from the
+// extracted data into `root`, listing both disc files.
+void WriteZoneEventSources(const VS::test_support::ScratchDataRoot& root,
+                           const std::filesystem::path& extracted) {
+  std::string listing = "lba\tsize\tform\tpath\n";
+  std::size_t lba = 100;
+  for (const std::string_view path : {kZoneEventSource, kZoneEventZone}) {
+    const auto bytes = ReadTestFile(extracted / "disc" / path);
+    root.Write(std::format("disc/{}", path), bytes);
+    listing += std::format("{}\t{}\traw\t{}\n", lba, bytes.size(), path);
+    lba += 100;
+  }
+  root.Write(content::DataStore::ManifestName, listing);
+  for (const content::ZoneTable table : content::kPublishedZoneTables) {
+    for (const std::string& path :
+         {content::ZoneTablePath(table), content::ZoneTableSchemaPath(table)}) {
+      root.Write(path, ReadTestFile(extracted / path));
+    }
+  }
 }
 }  // namespace
 
@@ -153,4 +229,132 @@ TEST_CASE("Converted event scripts load and rebuild their disc files",
   }
   CHECK(events == 101);
   CHECK(!content::LoadEventScript(store, "event-0999"));
+}
+
+// An event output records the disc files its ids come from: changing or
+// deleting one makes the runtime refuse the event until the converter runs
+// again, which replaces unedited files and keeps authored edits unless forced.
+TEST_CASE("Event outputs go stale with the zone files their ids name",
+          "[event-script][extract]") {
+  const std::filesystem::path extracted = ExtractedStore().Root();
+  const VS::test_support::ScratchDataRoot root("event-dependency");
+  WriteZoneEventSources(root, extracted);
+  const auto convert = [&root](bool force) -> std::string {
+    const auto report = VS::Extract::ConvertDiscEvents(root.Root(), force);
+    if (!report) return report.error();
+    CHECK(report->converted == 1);
+    return {};
+  };
+  const auto refusal = [&root]() -> std::string {
+    root.Open();
+    const auto* store = content::DataStore::Get();
+    REQUIRE(store != nullptr);
+    if (store == nullptr) return "no store";
+    const auto loaded = content::LoadEventScript(*store, kZoneEvent);
+    return loaded ? std::string() : loaded.error();
+  };
+  const auto change_zone = [&root, &extracted](char mask) {
+    auto bytes = ReadTestFile(extracted / "disc" / kZoneEventZone);
+    bytes.back() = static_cast<char>(bytes.back() ^ mask);
+    root.Write(std::format("disc/{}", kZoneEventZone), bytes);
+  };
+  REQUIRE(convert(false).empty());
+  const auto manifest = content::LoadConversionManifest(root.Root());
+  REQUIRE(manifest);
+  REQUIRE(*manifest);
+  if (!manifest || !*manifest) return;
+  const auto* output = (*manifest)->Find(content::EventOutputId(kZoneEvent));
+  REQUIRE(output != nullptr);
+  if (output == nullptr) return;
+  REQUIRE(output->dependencies.size() == 1);
+  CHECK(output->dependencies[0].source == kZoneEventZone);
+  CHECK(refusal().empty());
+
+  change_zone(1);
+  CHECK(refusal().contains(
+      std::format("stale evt-json dependency {}", kZoneEventZone)));
+  CHECK(convert(false).empty());
+  CHECK(refusal().empty());
+
+  const std::string path = content::EventPath(kZoneEvent);
+  const std::string edited = ReplacedOnce(ReadTestFile(root.Root() / path),
+                                          R"("operand": 0)", R"("operand": 7)");
+  root.Write(path, edited);
+  change_zone(2);
+  CHECK(convert(false).contains("--force"));
+  CHECK(ReadTestFile(root.Root() / path) == edited);
+  CHECK(convert(true).empty());
+  CHECK(ReadTestFile(root.Root() / path) != edited);
+  CHECK(refusal().empty());
+
+  std::filesystem::remove(root.Root() / "disc" / kZoneEventZone);
+  CHECK(refusal().contains("ZONE250.ZND"));
+}
+
+TEST_CASE("Event scripts name catalog numbers by id and keep the rest",
+          "[event-script]") {
+  const content::RoomReferences references = SampleReferences();
+  const std::string text = ReferenceDocument(
+      ChangeRoom(R"("zone.mines")", R"("room.mines-b")") + ", " +
+      ChangeRoom(R"("current")", R"("room.mines-b")") + ", " +
+      ChangeRoom(R"("zone.town")", "0") + ", " +
+      R"({"op": "load_object_model", "model": "animation-set.crab", )"
+      R"("slot": 1, "load_mode": "load_model_with_textures", )"
+      R"("texture_slot_offset": 1}, )"
+      R"({"op": "store_inventory_item_count", "item": "key.steel-key", )"
+      R"("flag": 901}, )"
+      R"({"op": "load_music_slot", "music": 7, "slot": 1}, )"
+      R"({"op": "finish_event_ff"})");
+  const auto loaded =
+      content::ParseEventDocument(Bytes(text), "test", &references);
+  INFO((loaded ? std::string() : loaded.error()));
+  REQUIRE(loaded);
+  if (!loaded) return;
+  const auto& instructions = loaded->script.instructions;
+  REQUIRE(instructions.size() == 7);
+  CHECK(instructions[0].arguments[0] == 9);
+  CHECK(instructions[0].arguments[1] == 1);
+  CHECK(instructions[1].arguments[0] == 0);
+  CHECK(instructions[1].arguments[1] == 1);
+  CHECK(instructions[2].arguments[0] == 12);
+  CHECK(instructions[3].arguments[0] == 3);
+  CHECK(instructions[4].arguments[0] == 5);
+  CHECK(instructions[5].arguments[0] == 7);
+
+  // Written back, each bound number is its id again; the unbound music
+  // number stays a number.
+  const std::string written =
+      content::FormatEventDocument(*loaded, &references);
+  CHECK(written.contains(R"("zone": "zone.mines")"));
+  CHECK(written.contains(R"("zone": "current")"));
+  CHECK(written.contains(R"("room": "room.town-a")"));
+  CHECK(written.contains(R"("model": "animation-set.crab")"));
+  CHECK(written.contains(R"("item": "key.steel-key")"));
+  CHECK(written.contains(R"("music": 7)"));
+  const auto reread =
+      content::ParseEventDocument(Bytes(written), "written", &references);
+  REQUIRE(reread);
+  if (reread) CHECK(reread->script == loaded->script);
+  // Without references the ids are numbers.
+  CHECK(content::FormatEventDocument(*loaded).contains(R"("zone": 9)"));
+}
+
+TEST_CASE("Event script ids refuse rooms of another zone and unknown ids",
+          "[event-script]") {
+  const content::RoomReferences references = SampleReferences();
+  const auto refusal = [&](const std::string& instruction,
+                           const content::RoomReferences* bound) {
+    const std::string text =
+        ReferenceDocument(instruction + R"(, {"op": "finish_event_ff"})");
+    const auto loaded = content::ParseEventDocument(Bytes(text), "test", bound);
+    return loaded ? std::string() : loaded.error();
+  };
+  CHECK(refusal(ChangeRoom(R"("zone.town")", R"("room.mines-b")"), &references)
+            .contains("not of zone 12"));
+  CHECK(refusal(ChangeRoom(R"("current")", R"("room.town-a")"), &references)
+            .contains("own zone holds no such room"));
+  CHECK(refusal(ChangeRoom(R"("zone.nowhere")", "0"), &references)
+            .contains("zone.nowhere"));
+  CHECK(refusal(ChangeRoom(R"("zone.mines")", "1"), nullptr)
+            .contains("no zone ids are loaded"));
 }

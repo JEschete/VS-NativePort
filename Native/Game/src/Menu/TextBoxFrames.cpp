@@ -331,16 +331,49 @@ std::expected<FrameDefinition, FrameDecodeError> DecodeTextBoxFrame(
   for (std::size_t index = 0; index < next_face; ++index) {
     const auto record =
         bytes.subspan(face_offset + index * kRecordBytes, kRecordBytes);
-    const FrameFace face{record[0], record[1], record[2],
-                         record[kBaseFacesOffset]};
-    const std::size_t initialized =
-        index < frame.base_faces ? frame.base_vertices : vertex_count;
-    if (!ValidFace(face, initialized)) {
-      return std::unexpected(FrameDecodeError::kFace);
-    }
-    frame.faces.push_back(face);
+    frame.faces.push_back(
+        {record[0], record[1], record[2], record[kBaseFacesOffset]});
+  }
+  if (const auto valid = ValidateTextBoxFrame(frame); !valid) {
+    return std::unexpected(valid.error());
   }
   return frame;
+}
+
+std::expected<void, FrameDecodeError> ValidateTextBoxFrame(
+    const FrameDefinition& frame) {
+  const std::size_t vertex_count = frame.vertices.size();
+  if (frame.base_vertices == 0 || frame.base_vertices > vertex_count) {
+    return std::unexpected(FrameDecodeError::kVertexCount);
+  }
+  std::size_t next_vertex = frame.base_vertices;
+  std::size_t next_face = frame.base_faces;
+  for (const FramePart& part : frame.parts) {
+    if (part.start_edge >= frame.base_vertices ||
+        part.resume_edge >= frame.base_vertices ||
+        part.resume_edge < part.start_edge) {
+      return std::unexpected(FrameDecodeError::kOutline);
+    }
+    if (part.first_vertex != next_vertex || part.first_face != next_face) {
+      return std::unexpected(FrameDecodeError::kVertexCount);
+    }
+    next_vertex += part.vertex_count;
+    next_face += part.face_count;
+  }
+  if (next_vertex > vertex_count) {
+    return std::unexpected(FrameDecodeError::kVertexCount);
+  }
+  if (next_face != frame.faces.size()) {
+    return std::unexpected(FrameDecodeError::kTruncated);
+  }
+  for (std::size_t index = 0; index < frame.faces.size(); ++index) {
+    const std::size_t initialized =
+        index < frame.base_faces ? frame.base_vertices : vertex_count;
+    if (!ValidFace(frame.faces[index], initialized)) {
+      return std::unexpected(FrameDecodeError::kFace);
+    }
+  }
+  return {};
 }
 
 // decomp: BATTLE.PRG func_800CD3E4 (src/BATTLE/BATTLE.PRG/5BF94.c:4280).
@@ -351,6 +384,16 @@ std::expected<void, FrameDecodeError> DrawTextBoxFrame(
   if (!frame) {
     return std::unexpected(frame.error());
   }
+  return DrawTextBoxFrame(foreground, shadow, *frame, request);
+}
+
+std::expected<void, FrameDecodeError> DrawTextBoxFrame(
+    Render::PacketQueue& foreground, Render::PacketQueue& shadow,
+    const FrameDefinition& frame_definition, const FrameRequest& request) {
+  if (const auto valid = ValidateTextBoxFrame(frame_definition); !valid) {
+    return std::unexpected(valid.error());
+  }
+  const FrameDefinition* const frame = &frame_definition;
   if (request.part > kMaximumEncodedPart) {
     return std::unexpected(FrameDecodeError::kSelectedPart);
   }

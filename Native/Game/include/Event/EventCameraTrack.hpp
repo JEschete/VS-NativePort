@@ -127,13 +127,7 @@ enum class CameraMotionOutcome : std::uint8_t {
   kIgnored,
   // Operation 6 has no case: the original returned its epilogue address.
   kUnassigned,
-  // The command is shorter than CameraMotionCommandLength; nothing changed.
-  kRefused,
 };
-
-// The bytes a motion opcode's operation reads, the opcode included: the
-// script's opcode size for every assigned operation, 1 for the others.
-[[nodiscard]] std::size_t CameraMotionCommandLength(std::uint8_t opcode);
 
 // decomp: BATTLE.PRG setVectorImm (F01246, src/BATTLE/BATTLE.PRG/4DEA8.c:4797;
 // was _setVectorImm, 0x800BE7B8-0x800BE824) Three signed halfword operands in
@@ -176,13 +170,14 @@ void UpdateEventCameraTrack(EventCameraTrack& track,
 
 // decomp: BATTLE.PRG vs_battle_script_Cx_Dx_camera (F01221,
 // src/BATTLE/BATTLE.PRG/4DEA8.c:3850; was func_800BC2E8, 0x800BC2E8-0x800BC9E0)
-// Opcodes 0xC0-0xDF: sets a track's destination or starts its motion. The
-// terrain glide's step length is the R3000 quotient of the distance by the
-// duration (-1 for a zero duration). A bone the host cannot find counts as the
-// origin for operation 7 and as (0, facing, 0) for operation 10, which is what
-// the original's scratch held; an empty facing slot counts as facing 0.
+// Opcodes 0xC0-0xDF: sets a track's destination or starts its motion, reading
+// the opcode's typed arguments by catalog slot. The terrain glide's step length
+// is the R3000 quotient of the distance by the duration (-1 for a zero
+// duration). A bone the host cannot find counts as the origin for operation 7
+// and as (0, facing, 0) for operation 10, which is what the original's scratch
+// held; an empty facing slot counts as facing 0.
 [[nodiscard]] CameraMotionOutcome CommandCameraMotion(
-    ScriptCommand command, EventCameraTracks& tracks,
+    const ScriptCommand& command, EventCameraTracks& tracks,
     EventCameraTrackHost& host);
 
 // decomp: BATTLE.PRG func_800BE53C (F01239, src/BATTLE/BATTLE.PRG/4DEA8.c:4723,

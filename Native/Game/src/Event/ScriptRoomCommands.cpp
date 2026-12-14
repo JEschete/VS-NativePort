@@ -1,7 +1,6 @@
 // Hand-maintained (tools/port/owned.csv).
 #include "Event/ScriptRoomCommands.hpp"
 
-#include <cstddef>
 #include <cstdint>
 
 #include "Event/ScriptCommand.hpp"
@@ -9,12 +8,6 @@
 
 namespace VS::Event {
 namespace {
-
-// Operand offsets after the opcode byte.
-constexpr std::size_t kFirstOperand = 1;
-constexpr std::size_t kSecondOperand = 2;
-constexpr std::size_t kThirdOperand = 3;
-constexpr std::size_t kFourthOperand = 4;
 
 [[nodiscard]] constexpr ScriptFlow Advance() {
   return ScriptFlow::Of(ScriptFlowKind::kAdvance);
@@ -29,8 +22,8 @@ constexpr std::size_t kFourthOperand = 4;
 }
 
 // A signed parallax operand in the background's 1/4096 steps.
-[[nodiscard]] int ParallaxScale(ScriptCommand command, std::size_t offset) {
-  const auto steps = static_cast<std::int8_t>(OperandByte(command, offset));
+[[nodiscard]] int ParallaxScale(std::int32_t value) {
+  const auto steps = static_cast<std::int8_t>(value);
   return steps * kBackgroundParallaxOperandScale;
 }
 
@@ -39,23 +32,18 @@ constexpr std::size_t kFourthOperand = 4;
   return static_cast<std::int16_t>(value);
 }
 
-[[nodiscard]] ScriptCommand Bytes(const ScriptInstruction& instruction) {
-  return instruction.bytes;
-}
-
 }  // namespace
 
 // decomp: BATTLE.PRG vs_battle_script_60_setCloudstoneMoving
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:2508; was func_800B9770).
 ScriptFlow ScriptSetGimmickVisibility(const ScriptInstruction& instruction,
                                       ScriptVmHost& host) {
-  if (!InstructionFits(instruction, kSetGimmickVisibilityLength, host)) {
-    return Advance();
-  }
-  const ScriptCommand command = Bytes(instruction);
-  const std::uint8_t platform = OperandByte(command, kFirstOperand);
-  host.SetMovingPlatformVisibility(platform,
-                                   OperandByte(command, kSecondOperand));
+  const ScriptCommand& command = instruction.command;
+  host.SetMovingPlatformVisibility(
+      static_cast<std::uint8_t>(command[EventArgumentSlot(
+          "set_moving_platform_visibility", "platform")]),
+      static_cast<std::uint8_t>(command[EventArgumentSlot(
+          "set_moving_platform_visibility", "visibility")]));
   return Advance();
 }
 
@@ -65,16 +53,14 @@ ScriptFlow ScriptSetGimmickVisibility(const ScriptInstruction& instruction,
 // only while that flag is set.
 ScriptFlow ScriptOverrideDepthCueDistance(const ScriptInstruction& instruction,
                                           ScriptVmHost& host) {
-  if (!InstructionFits(instruction, kOverrideDepthCueDistanceLength, host)) {
-    return Advance();
-  }
-  const auto depth_cue = static_cast<std::uint16_t>(
-      OperandHalf(Bytes(instruction), kFirstOperand));
-  const bool keeps_depth = (depth_cue & kDepthCueOverrideBit) != 0;
+  const ScriptCommand& command = instruction.command;
+  const bool keeps_depth =
+      command[EventArgumentSlot("override_depth_cue_distance", "keep_depth")] !=
+      0;
   host.SetScriptBackdropEnabled(keeps_depth);
   if (keeps_depth) {
     host.SetRoomTextureLodDepth(
-        static_cast<int>(depth_cue & kDepthCueDepthMask));
+        command[EventArgumentSlot("override_depth_cue_distance", "depth")]);
   }
   return Advance();
 }
@@ -84,10 +70,9 @@ ScriptFlow ScriptOverrideDepthCueDistance(const ScriptInstruction& instruction,
 // stored zero-extended into the draw mode word.
 ScriptFlow ScriptSetRoomLightingMode(const ScriptInstruction& instruction,
                                      ScriptVmHost& host) {
-  if (!InstructionFits(instruction, kSetRoomLightingModeLength, host)) {
-    return Advance();
-  }
-  const std::uint8_t draw_mode = OperandByte(Bytes(instruction), kFirstOperand);
+  const auto draw_mode = static_cast<std::uint8_t>(
+      instruction
+          .command[EventArgumentSlot("set_room_lighting_mode", "draw_mode")]);
   host.SetRoomGeometryDrawMode(draw_mode);
   return Advance();
 }
@@ -96,11 +81,8 @@ ScriptFlow ScriptSetRoomLightingMode(const ScriptInstruction& instruction,
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:2559; was func_800B9818).
 ScriptFlow ScriptShowGeometryGroup(const ScriptInstruction& instruction,
                                    ScriptVmHost& host) {
-  if (!InstructionFits(instruction, kShowGeometryGroupLength, host)) {
-    return Advance();
-  }
-  const std::uint8_t shown_group =
-      OperandByte(Bytes(instruction), kFirstOperand);
+  const auto shown_group = static_cast<std::uint8_t>(
+      instruction.command[EventArgumentSlot("show_geometry_group", "group")]);
   host.ShowRoomGeometryGroup(shown_group);
   return Advance();
 }
@@ -109,11 +91,8 @@ ScriptFlow ScriptShowGeometryGroup(const ScriptInstruction& instruction,
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:2571; was func_800B983C).
 ScriptFlow ScriptHideGeometryGroup(const ScriptInstruction& instruction,
                                    ScriptVmHost& host) {
-  if (!InstructionFits(instruction, kHideGeometryGroupLength, host)) {
-    return Advance();
-  }
-  const std::uint8_t hidden_group =
-      OperandByte(Bytes(instruction), kFirstOperand);
+  const auto hidden_group = static_cast<std::uint8_t>(
+      instruction.command[EventArgumentSlot("hide_geometry_group", "group")]);
   host.HideRoomGeometryGroup(hidden_group);
   return Advance();
 }
@@ -122,12 +101,11 @@ ScriptFlow ScriptHideGeometryGroup(const ScriptInstruction& instruction,
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:2583; was func_800B9860).
 ScriptFlow ScriptSwapGeometryGroupFlags(const ScriptInstruction& instruction,
                                         ScriptVmHost& host) {
-  if (!InstructionFits(instruction, kSwapGeometryGroupFlagsLength, host)) {
-    return Advance();
-  }
-  const ScriptCommand command = Bytes(instruction);
-  const std::uint8_t first_group = OperandByte(command, kFirstOperand);
-  const std::uint8_t second_group = OperandByte(command, kSecondOperand);
+  const ScriptCommand& command = instruction.command;
+  const auto first_group = static_cast<std::uint8_t>(
+      command[EventArgumentSlot("swap_geometry_group_flags", "first_group")]);
+  const auto second_group = static_cast<std::uint8_t>(
+      command[EventArgumentSlot("swap_geometry_group_flags", "second_group")]);
   host.SwapRoomGeometryGroupFlags(first_group, second_group);
   return Advance();
 }
@@ -137,15 +115,16 @@ ScriptFlow ScriptSwapGeometryGroupFlags(const ScriptInstruction& instruction,
 // the operands x, layer, z, blocked; func_8008B808 takes x, z, layer, blocked.
 ScriptFlow ScriptSetCollisionTileMode(const ScriptInstruction& instruction,
                                       ScriptVmHost& host) {
-  if (!InstructionFits(instruction, kSetCollisionTileModeLength, host)) {
-    return Advance();
-  }
-  const ScriptCommand command = Bytes(instruction);
+  const ScriptCommand& command = instruction.command;
   host.SetCollisionCellBlocked(
-      {.tile_x = OperandByte(command, kFirstOperand),
-       .tile_z = OperandByte(command, kThirdOperand),
-       .layer = OperandByte(command, kSecondOperand),
-       .blocked = OperandByte(command, kFourthOperand)});
+      {.tile_x = static_cast<std::uint8_t>(
+           command[EventArgumentSlot("set_collision_tile_blocked", "tile_x")]),
+       .tile_z = static_cast<std::uint8_t>(
+           command[EventArgumentSlot("set_collision_tile_blocked", "tile_z")]),
+       .layer = static_cast<std::uint8_t>(
+           command[EventArgumentSlot("set_collision_tile_blocked", "layer")]),
+       .blocked = static_cast<std::uint8_t>(command[EventArgumentSlot(
+           "set_collision_tile_blocked", "blocked")])});
   return Advance();
 }
 
@@ -153,14 +132,13 @@ ScriptFlow ScriptSetCollisionTileMode(const ScriptInstruction& instruction,
 // was func_800BA288). The bias byte is signed.
 ScriptFlow ScriptAdjustGeometryDepthBias(const ScriptInstruction& instruction,
                                          ScriptVmHost& host) {
-  if (!InstructionFits(instruction, kAdjustGeometryDepthBiasLength, host)) {
-    return Advance();
-  }
-  const ScriptCommand command = Bytes(instruction);
-  const auto depth_bias =
-      static_cast<std::int8_t>(OperandByte(command, kSecondOperand));
-  host.AddRoomGeometryDepthBias(OperandByte(command, kFirstOperand),
-                                depth_bias);
+  const ScriptCommand& command = instruction.command;
+  const auto depth_bias = static_cast<std::int8_t>(
+      command[EventArgumentSlot("adjust_geometry_depth_bias", "depth_bias")]);
+  host.AddRoomGeometryDepthBias(
+      static_cast<std::uint8_t>(
+          command[EventArgumentSlot("adjust_geometry_depth_bias", "group")]),
+      depth_bias);
   return Advance();
 }
 
@@ -169,10 +147,9 @@ ScriptFlow ScriptAdjustGeometryDepthBias(const ScriptInstruction& instruction,
 // unchanged.
 ScriptFlow ScriptSetRoomBackgroundVisible(const ScriptInstruction& instruction,
                                           ScriptVmHost& host) {
-  if (!InstructionFits(instruction, kSetRoomBackgroundVisibleLength, host)) {
-    return Advance();
-  }
-  const std::uint8_t enabled = OperandByte(Bytes(instruction), kFirstOperand);
+  const auto enabled =
+      static_cast<std::uint8_t>(instruction.command[EventArgumentSlot(
+          "set_room_background_visible", "enabled")]);
   host.SetTiledBackgroundEnabled(enabled);
   return Advance();
 }
@@ -182,11 +159,9 @@ ScriptFlow ScriptSetRoomBackgroundVisible(const ScriptInstruction& instruction,
 // follows them.
 ScriptFlow ScriptLoadRoomBackground(const ScriptInstruction& instruction,
                                     ScriptVmHost& host) {
-  if (!InstructionFits(instruction, kLoadRoomBackgroundLength, host)) {
-    return Advance();
-  }
-  const std::uint8_t texture_page =
-      OperandByte(Bytes(instruction), kFirstOperand);
+  const auto texture_page = static_cast<std::uint8_t>(
+      instruction
+          .command[EventArgumentSlot("load_room_background", "texture_page")]);
   host.QueueTiledBackgroundLoad(texture_page);
   return Advance();
 }
@@ -216,12 +191,11 @@ ScriptFlow ScriptFreeRoomBackground(const ScriptInstruction& /*instruction*/,
 // vs_battle_getShort.
 ScriptFlow ScriptSetBackgroundOffset(const ScriptInstruction& instruction,
                                      ScriptVmHost& host) {
-  if (!InstructionFits(instruction, kSetBackgroundOffsetLength, host)) {
-    return Advance();
-  }
-  const ScriptCommand command = Bytes(instruction);
-  const std::int16_t offset_x = OperandHalf(command, kFirstOperand);
-  const std::int16_t offset_y = OperandHalf(command, kThirdOperand);
+  const ScriptCommand& command = instruction.command;
+  const auto offset_x = static_cast<std::int16_t>(
+      command[EventArgumentSlot("set_background_offset", "x")]);
+  const auto offset_y = static_cast<std::int16_t>(
+      command[EventArgumentSlot("set_background_offset", "y")]);
   host.SetRoomBackgroundOffset(offset_x, offset_y);
   return Advance();
 }
@@ -231,10 +205,8 @@ ScriptFlow ScriptSetBackgroundOffset(const ScriptInstruction& instruction,
 // takes it as the disabled flag.
 ScriptFlow ScriptSetFirstPersonView(const ScriptInstruction& instruction,
                                     ScriptVmHost& host) {
-  if (!InstructionFits(instruction, kSetFirstPersonViewLength, host)) {
-    return Advance();
-  }
-  const bool disabled = OperandByte(Bytes(instruction), kFirstOperand) != 0;
+  const bool disabled = instruction.command[EventArgumentSlot(
+                            "set_first_person_view_disabled", "disabled")] != 0;
   host.SetFirstPersonViewDisabled(disabled);
   return Advance();
 }
@@ -243,12 +215,12 @@ ScriptFlow ScriptSetFirstPersonView(const ScriptInstruction& instruction,
 // was func_800BA2B4). Both bytes are signed.
 ScriptFlow ScriptSetBackgroundParallax(const ScriptInstruction& instruction,
                                        ScriptVmHost& host) {
-  if (!InstructionFits(instruction, kSetBackgroundParallaxLength, host)) {
-    return Advance();
-  }
-  const ScriptCommand command = Bytes(instruction);
-  host.SetBackgroundParallaxScale(ParallaxScale(command, kFirstOperand),
-                                  ParallaxScale(command, kSecondOperand));
+  const ScriptCommand& command = instruction.command;
+  host.SetBackgroundParallaxScale(
+      ParallaxScale(
+          command[EventArgumentSlot("set_background_parallax", "x_scale")]),
+      ParallaxScale(
+          command[EventArgumentSlot("set_background_parallax", "y_scale")]));
   return Advance();
 }
 
@@ -259,19 +231,20 @@ ScriptFlow ScriptSetBackgroundParallax(const ScriptInstruction& instruction,
 // towards the short way round by one full turn at most.
 ScriptFlow ScriptSetEnvironmentParticles(const ScriptInstruction& instruction,
                                          ScriptVmHost& host) {
-  if (!InstructionFits(instruction, kSetEnvironmentParticlesLength, host)) {
-    return Advance();
-  }
-  const ScriptCommand command = Bytes(instruction);
-  const std::uint8_t weather = OperandByte(command, kFirstOperand);
-  const auto intensity = static_cast<int>(weather & kWeatherIntensityMask);
-  const int direction =
-      OperandByte(command, kSecondOperand) * kWeatherDirectionOperandScale;
+  const ScriptCommand& command = instruction.command;
+  const int intensity =
+      command[EventArgumentSlot("set_environment_particles", "intensity")];
+  const int direction = command[EventArgumentSlot("set_environment_particles",
+                                                  "wind_direction")] *
+                        kWeatherDirectionOperandScale;
   const int strength =
-      OperandByte(command, kThirdOperand) * kWeatherStrengthOperandScale;
-  const std::uint8_t frames = OperandByte(command, kFourthOperand);
+      command[EventArgumentSlot("set_environment_particles", "wind_strength")] *
+      kWeatherStrengthOperandScale;
+  const auto frames = static_cast<std::uint8_t>(
+      command[EventArgumentSlot("set_environment_particles", "frames")]);
 
-  host.SetRoomWeather(weather >> kWeatherKindShift);
+  host.SetRoomWeather(
+      command[EventArgumentSlot("set_environment_particles", "kind")]);
   WeatherTween tween = host.EventWeatherTween();
   if (frames == 0) {
     tween.intensity = Halfword(intensity);
@@ -306,10 +279,9 @@ ScriptFlow ScriptSetEnvironmentParticles(const ScriptInstruction& instruction,
 // stores the result as the enabled flag.
 ScriptFlow ScriptSetParticleVariationEnabled(
     const ScriptInstruction& instruction, ScriptVmHost& host) {
-  if (!InstructionFits(instruction, kSetParticleVariationEnabledLength, host)) {
-    return Advance();
-  }
-  const std::uint8_t disabled = OperandByte(Bytes(instruction), kFirstOperand);
+  const auto disabled =
+      static_cast<std::uint8_t>(instruction.command[EventArgumentSlot(
+          "set_particle_variation_enabled", "disabled")]);
   host.SetWeatherVariationEnabled(static_cast<int>(disabled ^ 1U));
   return Advance();
 }
@@ -319,10 +291,9 @@ ScriptFlow ScriptSetParticleVariationEnabled(
 // the saved sound is a halfword.
 ScriptFlow ScriptMuteEnvironmentSound(const ScriptInstruction& instruction,
                                       ScriptVmHost& host) {
-  if (!InstructionFits(instruction, kMuteEnvironmentSoundLength, host)) {
-    return Advance();
-  }
-  const bool mute = OperandByte(Bytes(instruction), kFirstOperand) != 0;
+  const bool mute =
+      instruction
+          .command[EventArgumentSlot("mute_environment_sound", "mute")] != 0;
   if (mute) {
     if (host.AmbientSoundSuspended()) {
       return Advance();
@@ -345,12 +316,11 @@ ScriptFlow ScriptMuteEnvironmentSound(const ScriptInstruction& instruction,
 // was func_800BA194). The effect byte is read whatever the mode.
 ScriptFlow ScriptControlRoomAnimation(const ScriptInstruction& instruction,
                                       ScriptVmHost& host) {
-  if (!InstructionFits(instruction, kControlRoomAnimationLength, host)) {
-    return Advance();
-  }
-  const ScriptCommand command = Bytes(instruction);
-  const std::uint8_t mode = OperandByte(command, kFirstOperand);
-  const int effect = OperandByte(command, kSecondOperand);
+  const ScriptCommand& command = instruction.command;
+  const auto mode = static_cast<std::uint8_t>(
+      command[EventArgumentSlot("control_room_animation", "mode")]);
+  const int effect =
+      command[EventArgumentSlot("control_room_animation", "effect")];
   if (mode == kStartRoomAnimation) {
     if (host.SkipState() == CutsceneSkip::kSkipping &&
         host.RoomEffectActive(effect)) {

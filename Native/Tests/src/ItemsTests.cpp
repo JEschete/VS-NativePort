@@ -2567,9 +2567,11 @@ TEST_CASE("Ashley's live inventory counts item ids", "[items-slice][items]") {
   const auto saved = VS::State::LiveScriptFlag(1023);
   for (const auto [id, count] :
        {std::pair{7, 1}, std::pair{8, 0}, std::pair{55, 9}, std::pair{85, 0}}) {
-    const std::array<std::uint8_t, 5> command{0, static_cast<std::uint8_t>(id),
-                                              0, 0xFF, 3};
-    CHECK(VS::Event::ScriptStoreInventoryItemPresence({command, {}, 0},
+    const VS::Event::ScriptInstruction instruction{
+        .command = {.opcode = 0x52, .arguments = {id, 1023}},
+        .location = {},
+        .thread = 0};
+    CHECK(VS::Event::ScriptStoreInventoryItemPresence(instruction,
                                                       VS::Event::LiveScriptVm())
               .kind == VS::Event::ScriptFlowKind::kAdvance);
     CHECK(VS::State::LiveScriptFlag(1023) == count);

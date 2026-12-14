@@ -5,54 +5,23 @@
 // room geometry draw mode, the geometry groups' visibility, flags and depth
 // bias, the collision map's blocked cells, the tiled background's load,
 // visibility, offset and parallax, the first-person view, the room weather
-// and its ambience, and the room effects. Each handler
-// with operands checks its instruction's length, decodes them as the original
-// did and drives the room only through ScriptVmHost; the room systems check
-// the operands.
-#include <cstddef>
+// and its ambience, and the room effects. Each handler reads typed arguments
+// by catalog slot and drives the room only through ScriptVmHost; the room
+// systems check the arguments.
 #include <cstdint>
 
 #include "Event/ScriptVm.hpp"
 
 namespace VS::Event {
 
-// Instruction lengths in bytes, opcode included, from the event VM's opcode
-// size table (BATTLE.PRG D_800E9C30, opcodes 0x60-0x62, 0x64-0x67 and 0x7D).
-inline constexpr std::size_t kSetGimmickVisibilityLength = 3;
-inline constexpr std::size_t kOverrideDepthCueDistanceLength = 3;
-inline constexpr std::size_t kSetRoomLightingModeLength = 2;
-inline constexpr std::size_t kShowGeometryGroupLength = 2;
-inline constexpr std::size_t kHideGeometryGroupLength = 2;
-inline constexpr std::size_t kSwapGeometryGroupFlagsLength = 3;
-inline constexpr std::size_t kSetCollisionTileModeLength = 5;
-inline constexpr std::size_t kAdjustGeometryDepthBiasLength = 3;
-// Opcodes 0x73, 0x74, 0x7B, 0x7C and 0x7E. The background wait and free
-// opcodes (0x75 and 0x76) are one byte and read no operands. Opcode 0x7E's
-// fourth byte is unused.
-inline constexpr std::size_t kSetRoomBackgroundVisibleLength = 2;
-inline constexpr std::size_t kLoadRoomBackgroundLength = 2;
-inline constexpr std::size_t kSetBackgroundOffsetLength = 5;
-inline constexpr std::size_t kSetFirstPersonViewLength = 2;
-inline constexpr std::size_t kSetBackgroundParallaxLength = 4;
-
 // Opcode 0x7E's operands are signed parallax scales in 1/32 steps; the
 // background keeps them in 1/4096 steps (the original shifts them left 7).
 inline constexpr int kBackgroundParallaxOperandScale = 1 << 7;
 
-// Opcodes 0x77-0x7A: the weather, the weather variation, the room effects
-// and the weather ambience.
-inline constexpr std::size_t kSetEnvironmentParticlesLength = 5;
-inline constexpr std::size_t kSetParticleVariationEnabledLength = 2;
-inline constexpr std::size_t kControlRoomAnimationLength = 3;
-inline constexpr std::size_t kMuteEnvironmentSoundLength = 2;
-
-// Opcode 0x77's first operand: the weather kind in its high nibble and the
-// intensity in its low one. Its wind direction operand is in 1/256 turns and
-// its strength operand in steps of 4 above a base of 1/8 turn (512); the
-// weather keeps both in 1/4096 turns. A nonzero frame count eases the
+// Opcode 0x77's wind direction is in 1/256 turns and its strength in steps
+// of 4 above a base of 1/8 turn (512); the weather keeps both in 1/4096 turns.
+// A nonzero frame count eases the
 // intensity and wind there instead, turning the wind the short way round.
-inline constexpr unsigned kWeatherKindShift = 4;
-inline constexpr unsigned kWeatherIntensityMask = 0xF;
 inline constexpr int kWeatherDirectionOperandScale = 16;
 inline constexpr int kWeatherStrengthOperandScale = 4;
 inline constexpr int kWeatherStrengthBase = 512;
@@ -65,11 +34,6 @@ inline constexpr int kMutedWeatherAmbientSound = -1;
 // Opcode 0x79's modes; any other mode does nothing.
 inline constexpr std::uint8_t kStartRoomAnimation = 0;
 inline constexpr std::uint8_t kToggleRoomAnimation = 1;
-
-// The depth cue operand: its sign bit keeps a scripted texture LOD depth
-// over the camera's far clip and its low eleven bits are that depth.
-inline constexpr unsigned kDepthCueOverrideBit = 0x8000;
-inline constexpr unsigned kDepthCueDepthMask = 0x7FF;
 
 // decomp: BATTLE.PRG vs_battle_script_60_setCloudstoneMoving
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:2508; was func_800B9770) Opcode 0x60: shows or

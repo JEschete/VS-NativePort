@@ -9,7 +9,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <optional>
 
 #include "Core/Math/ScalarMath.hpp"
 #include "Event/EventCameraTrack.hpp"
@@ -17,30 +16,67 @@
 
 namespace VS::Event {
 
-// The follow and restore opcodes' sizes; the stop opcode reads no operand.
-inline constexpr std::size_t kSetCameraFollowingLength = 2;
-inline constexpr std::size_t kRestoreFieldCameraLength = 3;
 // The field camera placement's argument that keeps its yaw or its distance.
 inline constexpr std::int16_t kKeepFieldCameraSetting = -1;
 // The 20.12 fixed distance the field return glide covers per frame.
 inline constexpr std::int32_t kFieldReturnTravelPerFrame = 0x28000;
 
-// The returns' camera motion commands (CameraMotionCommandLength): a linear
-// motion takes three bytes and an orbit four, each ending with its duration.
-inline constexpr std::size_t kLinearCommandLength = 3;
-inline constexpr std::size_t kOrbitCommandLength = 4;
-using LinearCommand = std::array<std::uint8_t, kLinearCommandLength>;
-using OrbitCommand = std::array<std::uint8_t, kOrbitCommandLength>;
+// The returns' camera motion commands: the look-at's linear motion (opcode
+// 0xC2) and the eye's orbit to its destination (0xD4).
+inline constexpr std::uint8_t kLookAtLinearOpcode = 0xC2;
+inline constexpr std::uint8_t kEyeOrbitOpcode = 0xD4;
+inline constexpr EventOperationSlots kLookAtLinear{"move_camera_target_linear"};
+inline constexpr EventOperationSlots kEyeOrbit{
+    "orbit_camera_position_to_destination",
+};
+inline constexpr std::size_t kLookAtLinearDuration = kLookAtLinear("duration");
+inline constexpr std::size_t kEyeOrbitDuration = kEyeOrbit("duration");
+
+struct CameraLinearMotion {
+  std::int32_t easing = 0;
+  std::int32_t duration = 0;
+};
+
+// The orbit's turn direction 0 takes the shorter way.
+struct CameraOrbitMotion {
+  std::int32_t turn_direction = 0;
+  std::int32_t angle_easing = 0;
+  std::int32_t radius_easing = 0;
+  std::int32_t height_easing = 0;
+  std::int32_t duration = 0;
+};
+
+[[nodiscard]] constexpr ScriptCommand LookAtLinearCommand(
+    CameraLinearMotion motion) {
+  ScriptCommand command{.opcode = kLookAtLinearOpcode};
+  command.arguments.at(kLookAtLinear("easing")) = motion.easing;
+  command.arguments.at(kLookAtLinearDuration) = motion.duration;
+  return command;
+}
+
+[[nodiscard]] constexpr ScriptCommand EyeOrbitCommand(
+    CameraOrbitMotion motion) {
+  ScriptCommand command{.opcode = kEyeOrbitOpcode};
+  command.arguments.at(kEyeOrbit("turn_direction")) = motion.turn_direction;
+  command.arguments.at(kEyeOrbit("angle_easing")) = motion.angle_easing;
+  command.arguments.at(kEyeOrbit("radius_easing")) = motion.radius_easing;
+  command.arguments.at(kEyeOrbit("height_easing")) = motion.height_easing;
+  command.arguments.at(kEyeOrbitDuration) = motion.duration;
+  return command;
+}
 
 // The field return glide's motion commands (D_800E9C1C) before the glide
-// stores its duration in their last bytes: the look-at's linear motion with
-// easing 2, then the eye's orbit (easings 2, 2 and 2, the shorter turn).
-inline constexpr LinearCommand kFieldReturnLookAtCommand{0xC2, 0x02, 0x00};
-inline constexpr OrbitCommand kFieldReturnEyeCommand{0xD4, 0x20, 0x22, 0x00};
+// stores its duration in them: the look-at's linear motion with easing 2,
+// then the eye's orbit (easings 2, 2 and 2, the shorter turn).
+inline constexpr ScriptCommand kFieldReturnLookAtCommand = LookAtLinearCommand({
+    .easing = 2,
+});
+inline constexpr ScriptCommand kFieldReturnEyeCommand = EyeOrbitCommand(
+    {.angle_easing = 2, .radius_easing = 2, .height_easing = 2});
 
 struct FieldCameraReturnCommands {
-  LinearCommand look_at{};
-  OrbitCommand eye{};
+  ScriptCommand look_at;
+  ScriptCommand eye;
 
   friend bool operator==(const FieldCameraReturnCommands&,
                          const FieldCameraReturnCommands&) = default;
@@ -52,16 +88,22 @@ struct FieldCameraReturnCommands {
     std::uint8_t duration_frames) {
   FieldCameraReturnCommands commands{.look_at = kFieldReturnLookAtCommand,
                                      .eye = kFieldReturnEyeCommand};
-  commands.look_at.back() = duration_frames;
-  commands.eye.back() = duration_frames;
+  commands.look_at.arguments.at(kLookAtLinearDuration) = duration_frames;
+  commands.eye.arguments.at(kEyeOrbitDuration) = duration_frames;
   return commands;
 }
 
 // The orbit return's motion commands (D_800E9C28, D_800E9C2C): the eye's
 // orbit (easings 1, 0 and 1, the shorter turn), then the look-at's linear
 // motion with easing 1, both over 85 frames.
-inline constexpr OrbitCommand kOrbitReturnEyeCommand{0xD4, 0x10, 0x10, 0x55};
-inline constexpr LinearCommand kOrbitReturnLookAtCommand{0xC2, 0x01, 0x55};
+inline constexpr ScriptCommand kOrbitReturnEyeCommand = EyeOrbitCommand({
+    .angle_easing = 1,
+    .radius_easing = 0,
+    .height_easing = 1,
+    .duration = 0x55,
+});
+inline constexpr ScriptCommand kOrbitReturnLookAtCommand =
+    LookAtLinearCommand({.easing = 1, .duration = 0x55});
 // The orbit return's start height by the saved distance preset index
 // (D_800E9C24), in whole units: near, then far.
 inline constexpr std::size_t kDistancePresetCount = 2;
@@ -142,19 +184,17 @@ void SetEventCameraFollowing(EventCameraTracks& tracks,
 
 // decomp: BATTLE.PRG vs_battle_script_DF (F01194,
 // src/BATTLE/BATTLE.PRG/4DEA8.c:3416; was func_800BB35C, 0x800BB35C-0x800BB38C)
-// Opcode 0xDF: operand bit 0 asks the look-at to follow and bit 1 the eye.
-// False, changing nothing, for a command shorter than
-// kSetCameraFollowingLength.
-[[nodiscard]] bool CommandSetCameraFollowing(ScriptCommand command,
-                                             EventCameraTracks& tracks);
+// Opcode 0xDF: follow_target asks the look-at to follow and follow_position
+// the eye.
+void CommandSetCameraFollowing(const ScriptCommand& command,
+                               EventCameraTracks& tracks);
 
 // decomp: BATTLE.PRG vs_battle_script_E9 (F01196,
 // src/BATTLE/BATTLE.PRG/4DEA8.c:3429; was func_800BB3BC, 0x800BB3BC-0x800BB41C)
-// Opcode 0xE9's field view: facing operand 0xFF keeps the yaw and the others
-// turn half round ((facing + 4) & 7); distance operand 0 keeps the distance.
-// nullopt for a command shorter than kRestoreFieldCameraLength.
-[[nodiscard]] std::optional<FieldCameraReturnRequest> CommandRestoreFieldCamera(
-    ScriptCommand command);
+// Opcode 0xE9's field view: facing 0xFF keeps the yaw and the others turn
+// half round ((facing + 4) & 7); distance_mode 0 keeps the distance.
+[[nodiscard]] FieldCameraReturnRequest CommandRestoreFieldCamera(
+    const ScriptCommand& command);
 
 // decomp: BATTLE.PRG func_800BC1CC (F01220, src/BATTLE/BATTLE.PRG/4DEA8.c:3823,
 // 0x800BC1CC-0x800BC2E8), its first half: a set field camera override

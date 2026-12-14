@@ -29,6 +29,20 @@ inline constexpr std::string_view kRoomBackgroundDomain = "background";
 // The action number; traps name actions kRoomTrapActionBase on
 // (RoomNavigation.hpp).
 inline constexpr std::string_view kRoomActionDomain = "action";
+// The domains event scripts name besides rooms and items (EventScript.hpp):
+// a zone by its number (legacy_zone), a shared animation set by the request
+// number that loads it (AnimationSetRequests.hpp), a music file and a sound
+// effect bank by their entries in the audio catalog's tables (the lowest
+// entry of a file a table lists twice), and a splash image by its entry in
+// SplashImages.hpp's table (the lowest, likewise).
+inline constexpr std::string_view kZoneDomain = "zone";
+inline constexpr std::string_view kAnimationSetDomain = "animation-set-request";
+inline constexpr std::string_view kMusicDomain = "music";
+inline constexpr std::string_view kSoundBankDomain = "sound-bank";
+inline constexpr std::string_view kSplashImageDomain = "splash-image";
+// A room's own zone's rooms by slot: its scripts run in that zone, so a
+// change_room to the current zone names them (RoomReferencesOf).
+inline constexpr std::string_view kHomeZoneRoomDomain = "home-zone-room";
 
 inline constexpr unsigned kRoomZoneShift = 16;
 inline constexpr std::int64_t kRoomSlotLimit = 0xFFFF;

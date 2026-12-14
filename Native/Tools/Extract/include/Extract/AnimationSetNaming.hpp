@@ -31,7 +31,7 @@ namespace VS::Extract {
 inline constexpr std::string_view kAnimationSetIdPrefix = "animation-set.";
 
 // BATTLE.PRG's script instruction lengths, in bytes with the opcode, by
-// opcode (ModuleData.cpp opcodeSizes).
+// opcode (the lengths Content/EventOpcodeCatalog.hpp records).
 inline constexpr std::size_t kScriptLengthsAt = 0x81430;
 inline constexpr std::size_t kScriptOpcodeCount = 256;
 

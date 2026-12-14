@@ -39,7 +39,8 @@ converter `mpd-room` version 11 (`Extract/RoomConversion.hpp`) into `rooms\<slug
   `ai_walk_detour_stop` tiles, and the weather its `wind_elevation`. Enemy and door entry `facing_quadrant` 0 faces
   -z, 1 -x, 2 +z and 3 +x. View occlusion names the `camera_yaw` it applies to in degrees (0, 45, ..., 315, a
   script camera facing times 45). A floor trigger needs a `room_trigger` tile cell; the game reads no
-  record without it (#564). Scripts stay byte code until #202.
+  record without it (#564). Entry and door scripts are typed event programs (`instructions` and `text`, the
+  `vs.event-script` instruction set, [EVENTS](EVENTS.md)).
 - `geometry.gltf` + `geometry.bin` (`vs.room-geometry-gltf` 2): unlit, nearest-sampled materials with vertex colours;
   each primitive draws one texture page and palette with one blend mode (`extras.vs`). A group lists the
   `culled_camera_yaws` it is not drawn at outside first-person view. The 91 script-only rooms have
@@ -60,8 +61,8 @@ they stay stable when a `display_name` is edited. Area map conversion and area i
 The id the disc file suggests (`room.map.map009`) stays in `manifest.json` as an alias output (`alias_of`, no files)
 that nothing loads; `Content::RoomDirectoryOf` refuses it. Upgrading needs no hand edits: `tables` and `authoring`
 rename the old ids in `zone-rooms.csv` (§6.9), `field-locations` renames them in `field-locations.csv` (§4.9), and the
-room conversion removes the old `rooms\MAP*` directories with their files. Saves keep their zone and room slot,
-and event scripts still name rooms by number until #202.
+room conversion removes the old `rooms\MAP*` directories with their files. Saves keep their zone and room slot;
+event scripts name rooms and zones by id ([EVENTS](EVENTS.md)).
 
 The textures are the room's zone's (§6.9, [ZONES](ZONES.md)). Each page and palette a primitive uses becomes an indexed preview PNG in
 `textures\zone\<ZONE>\bound\<nn>-<clut>.png`, which the glTF references. Colour 0x0000 is transparent. A room no

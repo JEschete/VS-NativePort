@@ -287,7 +287,7 @@ H0285,header,Native/Game/src/Event/InterpolationCurveLive.hpp,owned,no,pragma-on
 H0286,header,Native/Game/src/Event/Playback.h,generated,yes,pragma-once,0,0,0,0,0,0,2,0,0,retired,deleted: Event_eventFileDiscRequest (G00452) and Event_eventFileDiscLocation (G00458) were unused; LiveVmHost::request_ and pending_file_ (Event/ScriptVmLive.cpp) hold the event file request (#441)
 H0287,header,Native/Game/src/Event/RoomTriggerEntryLive.hpp,owned,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0288,header,Native/Game/src/Event/Screen.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
-H0289,header,Native/Game/src/Event/Script.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
+H0289,header,Native/Game/src/Event/Script.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,retired,deleted with the built-in subroutine global: BATTLE.PRG's subroutine is the converted event events/subroutine.json that ScriptVmLive loads as a typed program (#202)
 H0290,header,Native/Game/src/Event/ScriptActorOpcodes.hpp,owned,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0291,header,Native/Game/src/Event/ScriptActors.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0292,header,Native/Game/src/Event/ScriptAudio.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
@@ -794,7 +794,7 @@ S0357,source,Native/Game/src/Event/EventCameraTrackLive.cpp,owned,no,,0,,,,,,,,,
 S0358,source,Native/Game/src/Event/EventSceneTransitionLive.cpp,owned,no,,0,,,,,,,,,done,
 S0359,source,Native/Game/src/Event/EventScreenTweensLive.cpp,owned,no,,0,,,,,,,,,done,
 S0360,source,Native/Game/src/Event/Playback.cpp,generated,yes,,0,,,,,,,,,retired,deleted: Event_eventFileDiscRequest (G00452) and Event_eventFileDiscLocation (G00458) were unused; LiveVmHost::request_ and pending_file_ (Event/ScriptVmLive.cpp) hold the event file request (#441)
-S0361,source,Native/Game/src/Event/Script.cpp,generated,no,,0,,,,,,,,,done,
+S0361,source,Native/Game/src/Event/Script.cpp,generated,no,,0,,,,,,,,,retired,deleted with the built-in subroutine global (Event::specialSubroutineScript); the subroutine is the converted event events/subroutine.json (#202)
 S0362,source,Native/Game/src/Event/ScriptActorCommandsLive.cpp,owned,no,,0,,,,,,,,,done,
 S0363,source,Native/Game/src/Event/ScriptActors.cpp,generated,no,,0,,,,,,,,,done,
 S0364,source,Native/Game/src/Event/ScriptAudio.cpp,generated,no,,0,,,,,,,,,done,

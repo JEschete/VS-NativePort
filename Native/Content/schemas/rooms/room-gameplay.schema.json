@@ -184,22 +184,13 @@
         "run": {
           "oneOf": [
             {"type": "object", "additionalProperties": false, "required": ["door_script"], "properties": {"door_script": {"$ref": "#/$defs/word", "description": "A non-empty entry of door_scripts."}}},
-            {"type": "object", "additionalProperties": false, "required": ["event"], "properties": {"event": {"$ref": "#/$defs/word", "description": "Legacy event file number (the event id scheme belongs to #202)."}}}
+            {"type": "object", "additionalProperties": false, "required": ["event"], "properties": {"event": {"$ref": "#/$defs/word", "description": "The event file number: events/event-NNNN.json (Content/EventScript.hpp EventId)."}}}
           ], "description": "What the trigger starts: a door script or an event file (Event/RoomTriggers.cpp StartTriggerEvent)."
         },
         "when": {"type": "array", "items": {"$ref": "#/$defs/condition"}, "description": "All conditions must hold."}
       }, "description": "A trigger: when a listed request is checked and all its conditions hold, in order, it starts its script (Event/RoomTriggers.cpp EvaluateTrigger)."
     },
-    "script": {
-      "type": "object", "additionalProperties": false, "required": ["code", "dialog_strings", "frame_styles", "vibrations"],
-      "description": "An event script container. Its regions stay bytes until #202 provides the typed script form.",
-      "properties": {
-        "code": {"$ref": "#/$defs/hex", "description": "Script bytecode."},
-        "dialog_strings": {"$ref": "#/$defs/hex", "description": "The dialog strings region, at header offset 2 (Event/ScriptControl.cpp)."},
-        "frame_styles": {"$ref": "#/$defs/hex", "description": "The text box frame style table, at header offset 4; frame style 9 is its entry 1 (Event/ScriptControl.cpp)."},
-        "vibrations": {"$ref": "#/$defs/hex", "description": "The vibration pattern table, at header offset 6 (Event/ScriptControl.cpp)."}
-      }
-    },
+    "script": {"$ref": "../events/event-script.schema.json#/$defs/event_script", "description": "A typed event program (Content/EventScript.hpp, #202): instructions with named operations and labels, dialog lines as text markup, frame styles and vibration patterns."},
     "script_or_null": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/script"}], "description": "An event script, or null for none."},
     "flag_test": {"enum": ["none", "equal", "at-most", "at-least"], "description": "How a spawn test compares its flag with value: none passes; equal, at-most and at-least (Field/RoomLoading.cpp)."},
     "drop": {

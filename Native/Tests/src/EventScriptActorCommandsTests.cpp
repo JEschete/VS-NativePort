@@ -18,6 +18,7 @@
 #include "Event/ScriptActorCommands.hpp"
 #include "Event/ScriptVmLive.hpp"
 #include "Legacy/Psx.hpp"
+#include "TestSupport/ScriptCommands.hpp"
 
 namespace {
 namespace actors = VS::Actors;
@@ -286,12 +287,12 @@ class RecordingHost final : public event::ScriptActorHost {
   }
 };
 
-std::vector<std::uint8_t> Bytes(std::initializer_list<int> values) {
+event::ScriptCommand Command(std::initializer_list<int> values) {
   std::vector<std::uint8_t> bytes;
   for (const int value : values) {
     bytes.push_back(static_cast<std::uint8_t>(value));
   }
-  return bytes;
+  return VS::test_support::CommandFromBytes(bytes);
 }
 
 actors::ActorPlacementView Placement(actors::PackedTile tile,
@@ -352,7 +353,7 @@ TEST_CASE("Script actor group commands stop at actor 1 as the original did",
   host.kinds[0] = 1;
   host.kinds[1] = 1;
   host.kinds[3] = 1;
-  const auto command = Bytes({0x2F, 0x00, 0x20});
+  const auto command = Command({0x2F, 0x00, 0x20});
   CHECK(event::ScriptRemoveActorGroup(command, host) == ScriptStep::kAdvance);
   CHECK(host.calls == Calls{"Remove 0"});
 }
@@ -406,13 +407,13 @@ TEST_CASE("Script actor tile stores write the tile or the no-tile marker",
   host.kinds[3] = 1;
   host.placements[3] = Placement({.x = 4, .layer = 1, .z = 9}, {});
   host.models[0x55] = 3;
-  CHECK(event::ScriptStoreActorTile(Bytes({0x1F, 0x03, 0x10, 0x20, 0x00}),
+  CHECK(event::ScriptStoreActorTile(Command({0x1F, 0x03, 0x10, 0x20, 0x00}),
                                     host) == ScriptStep::kAdvance);
-  CHECK(event::ScriptStoreActorTile(Bytes({0x1F, 0x55, 0x00, 0x30, 0x00}),
+  CHECK(event::ScriptStoreActorTile(Command({0x1F, 0x55, 0x00, 0x30, 0x00}),
                                     host) == ScriptStep::kAdvance);
-  CHECK(event::ScriptStoreActorTile(Bytes({0x1F, 0x04, 0x10, 0x40, 0x00}),
+  CHECK(event::ScriptStoreActorTile(Command({0x1F, 0x04, 0x10, 0x40, 0x00}),
                                     host) == ScriptStep::kAdvance);
-  CHECK(event::ScriptStoreActorTile(Bytes({0x1F, 0x66, 0x00, 0x50, 0x00}),
+  CHECK(event::ScriptStoreActorTile(Command({0x1F, 0x66, 0x00, 0x50, 0x00}),
                                     host) == ScriptStep::kAdvance);
   CHECK(host.flags == std::map<int, std::uint8_t>{{0x20, 4},
                                                   {0x21, 1},
@@ -429,7 +430,7 @@ TEST_CASE("Script actor commands refuse an absent actor's placement",
           "[event][event-script-actors]") {
   RecordingHost host;
   host.kinds[3] = 1;
-  CHECK(event::ScriptStoreActorTile(Bytes({0x1F, 0x03, 0x10, 0x20, 0x00}),
+  CHECK(event::ScriptStoreActorTile(Command({0x1F, 0x03, 0x10, 0x20, 0x00}),
                                     host) == ScriptStep::kAdvance);
   CHECK(host.flags ==
         std::map<int, std::uint8_t>{{0x20, 0}, {0x21, 0}, {0x22, 0}});
@@ -437,22 +438,12 @@ TEST_CASE("Script actor commands refuse an absent actor's placement",
         std::vector<Refusal>{{ScriptActorRefusal::kMissingPlacement, 3}});
 }
 
-TEST_CASE("Script actor commands refuse operands past a short instruction",
-          "[event][event-script-actors]") {
-  RecordingHost host;
-  CHECK(event::ScriptSpawnActor(Bytes({0x20, 0x07, 0x00, 0x22}), host) ==
-        ScriptStep::kAdvance);
-  CHECK(host.calls == Calls{"Spawn 7 34 0 0 0 0"});
-  CHECK(host.refusals ==
-        std::vector<Refusal>{{ScriptActorRefusal::kShortCommand, 4}});
-}
-
 TEST_CASE("Script actor spawns pass the model and placement",
           "[event][event-script-actors]") {
   RecordingHost host;
   host.references[0x1004] = 4;
   CHECK(event::ScriptSpawnActor(
-            Bytes({0x20, 0x04, 0x10, 0x34, 0x12, 5, 2, 7, 1}), host) ==
+            Command({0x20, 0x04, 0x10, 0x34, 0x12, 5, 2, 7, 1}), host) ==
         ScriptStep::kAdvance);
   CHECK(host.calls == Calls{"Spawn 4 4660 5 2 7 1"});
 }
@@ -464,7 +455,7 @@ TEST_CASE(
   RecordingHost host;
   host.skip = skip;
   CHECK(event::ScriptNavigateActorToTile(
-            Bytes({0x21, 0x05, 0x00, 0x02, 0x63, 0x03}), host) ==
+            Command({0x21, 0x05, 0x00, 0x02, 0x63, 0x03}), host) ==
         ScriptStep::kAdvance);
   const std::string target = "(320,0,448,-32768)";
   CHECK(host.calls ==
@@ -478,7 +469,7 @@ TEST_CASE("Script actor moves refuse controlled marks past the marked slots",
   RecordingHost host;
   host.references[0x1009] = actor;
   CHECK(event::ScriptNavigateActorToWorldPos(
-            Bytes({0x2A, 0x09, 0x10, 0x10, 0x00, 0x20, 0x00}), host) ==
+            Command({0x2A, 0x09, 0x10, 0x10, 0x00, 0x20, 0x00}), host) ==
         ScriptStep::kAdvance);
   CHECK(host.calls == Calls{std::format("Path {} (16,0,32,-32768)", actor),
                             std::format("Clear {}", actor)});
@@ -491,7 +482,7 @@ TEST_CASE("Script actor walks keep own rates and go instantly when skipped",
   RecordingHost host;
   host.skip = skip;
   CHECK(event::ScriptWalkActorToTile(
-            Bytes({0x25, 0x02, 0x00, 4, 1, 6, 9, 0xFF, 12}), host) ==
+            Command({0x25, 0x02, 0x00, 4, 1, 6, 9, 0xFF, 12}), host) ==
         ScriptStep::kAdvance);
   CHECK(host.calls == Calls{skip ? "MoveToTile 2 [4,1,6,9] 0 0"
                                  : "MoveToTile 2 [4,1,6,9] -1 12",
@@ -504,16 +495,16 @@ TEST_CASE("Script actor world walks add relative targets to the actor",
   host.placements[2] = Placement({}, {.x = 100, .y = -5, .z = 300});
   // x = 21 with the relative bit, y = 10, z = -20, facing 0x10.
   CHECK(event::ScriptWalkActorToWorldPos(
-            Bytes({0x26, 0x02, 0x00, 0x2B, 0x00, 0x0A, 0x00, 0xEC, 0xFF, 0x10,
-                   3, 0xFF}),
+            Command({0x26, 0x02, 0x00, 0x2B, 0x00, 0x0A, 0x00, 0xEC, 0xFF, 0x10,
+                     3, 0xFF}),
             host) == ScriptStep::kAdvance);
   CHECK(host.calls ==
         Calls{"MoveTo 2 (121,5,280,256) 3 -1", "Clear 2", "Mark 2"});
 
   host.calls.clear();
   CHECK(event::ScriptWalkActorToWorldPos(
-            Bytes({0x26, 0x02, 0x00, 0x2A, 0x00, 0x0A, 0x00, 0xEC, 0xFF, 0xFF,
-                   3, 4}),
+            Command({0x26, 0x02, 0x00, 0x2A, 0x00, 0x0A, 0x00, 0xEC, 0xFF, 0xFF,
+                     3, 4}),
             host) == ScriptStep::kAdvance);
   CHECK(host.calls ==
         Calls{"MoveTo 2 (21,10,-20,-32768) 3 4", "Clear 2", "Mark 2"});
@@ -522,11 +513,12 @@ TEST_CASE("Script actor world walks add relative targets to the actor",
 TEST_CASE("Script actor slides keep facing and take a spare tile byte",
           "[event][event-script-actors]") {
   RecordingHost host;
-  CHECK(event::ScriptSlideActorToTile(Bytes({0x27, 0x03, 0x00, 4, 1, 6, 8}),
+  CHECK(event::ScriptSlideActorToTile(Command({0x27, 0x03, 0x00, 4, 1, 6, 8}),
                                       host) == ScriptStep::kAdvance);
-  CHECK(event::ScriptSlideActorToWorldPos(
-            Bytes({0x28, 0x03, 0x00, 0x08, 0x00, 0x02, 0x00, 0x04, 0x00, 0xFF}),
-            host) == ScriptStep::kAdvance);
+  CHECK(
+      event::ScriptSlideActorToWorldPos(
+          Command({0x28, 0x03, 0x00, 0x08, 0x00, 0x02, 0x00, 0x04, 0x00, 0xFF}),
+          host) == ScriptStep::kAdvance);
   CHECK(host.calls == Calls{"SlideToTile 3 [4,1,6,255] 8", "Clear 3", "Mark 3",
                             "SlideTo 3 (4,2,4,-32768) -1", "Clear 3",
                             "Mark 3"});
@@ -536,13 +528,13 @@ TEST_CASE("Script actor turns pick the requested direction",
           "[event][event-script-actors]") {
   RecordingHost host;
   host.placements[2] = Placement({}, {.w = 3000});
-  CHECK(event::ScriptTurnActorToFacing(Bytes({0x2B, 0x02, 0x00, 0x40, 0, 7}),
+  CHECK(event::ScriptTurnActorToFacing(Command({0x2B, 0x02, 0x00, 0x40, 0, 7}),
                                        host) == ScriptStep::kAdvance);
   CHECK(event::ScriptTurnActorToFacing(
-            Bytes({0x2B, 0x02, 0x00, 0x00, 0x01, 0xFF}), host) ==
+            Command({0x2B, 0x02, 0x00, 0x00, 0x01, 0xFF}), host) ==
         ScriptStep::kAdvance);
   CHECK(event::ScriptTurnActorToFacing(
-            Bytes({0x2B, 0x02, 0x00, 0xF0, 0xFF, 0xFF}), host) ==
+            Command({0x2B, 0x02, 0x00, 0xF0, 0xFF, 0xFF}), host) ==
         ScriptStep::kAdvance);
   // 0 - 3000 wraps to 1096; 3840 - 3000 is 840, then forced negative.
   CHECK(host.calls == Calls{"TurnTo 2 1024 7", "Mark 2", "TurnBy 2 1096 -1",
@@ -554,10 +546,11 @@ TEST_CASE("Script actor facing commands turn toward tiles and other actors",
   RecordingHost host;
   host.references[0x1007] = 7;
   host.placements[7] = Placement({.x = 3, .layer = 2, .z = 5, .spare = 9}, {});
-  CHECK(event::ScriptFaceOtherActor(Bytes({0x2C, 0x02, 0x00, 0x07, 0x10, 0x04}),
-                                    host) == ScriptStep::kAdvance);
-  CHECK(event::ScriptFaceTile(Bytes({0x2D, 0x02, 0x00, 8, 1, 6, 0xFF}), host) ==
+  CHECK(event::ScriptFaceOtherActor(
+            Command({0x2C, 0x02, 0x00, 0x07, 0x10, 0x04}), host) ==
         ScriptStep::kAdvance);
+  CHECK(event::ScriptFaceTile(Command({0x2D, 0x02, 0x00, 8, 1, 6, 0xFF}),
+                              host) == ScriptStep::kAdvance);
   CHECK(host.calls == Calls{"TurnToward 2 [3,2,5,9] 4", "Mark 2",
                             "TurnToward 2 [8,1,6,0] -1", "Mark 2"});
 }
@@ -567,8 +560,8 @@ TEST_CASE("Script actor rotations are relative or absolute",
   const bool relative = GENERATE(false, true);
   RecordingHost host;
   CHECK(event::ScriptRotateActorAxes(
-            Bytes({0x33, 0x02, 0x00, relative ? 1 : 0, 0x01, 0x00, 0x02, 0x00,
-                   0xFF, 0xFF, 5}),
+            Command({0x33, 0x02, 0x00, relative ? 1 : 0, 0x01, 0x00, 0x02, 0x00,
+                     0xFF, 0xFF, 5}),
             host) == ScriptStep::kAdvance);
   CHECK(host.calls == Calls{std::format("{} 2 (1,2,-1,0) 5",
                                         relative ? "RotateBy" : "RotateTo"),
@@ -579,17 +572,19 @@ TEST_CASE("Script actor animations resolve banks and blend frames",
           "[event][event-script-actors]") {
   RecordingHost host;
   host.bank_bases = {0, 10, 20, 30};
-  CHECK(event::ScriptPlayActorAnimation(Bytes({0x22, 2, 0, 3, 0x9, 0x45}),
+  CHECK(event::ScriptPlayActorAnimation(Command({0x22, 2, 0, 3, 0x9, 0x45}),
                                         host) == ScriptStep::kAdvance);
-  CHECK(event::ScriptQueueActorAnimation(Bytes({0x32, 2, 0, 4, 0, 0xC2}),
+  CHECK(event::ScriptQueueActorAnimation(Command({0x32, 2, 0, 4, 0, 0xC2}),
                                          host) == ScriptStep::kAdvance);
   CHECK(event::ScriptPlayActorAnimationAtFrame(
-            Bytes({0x35, 2, 0, 1, 6, 0, 0x81}), host) == ScriptStep::kAdvance);
-  CHECK(event::ScriptQueueActorAnimationAtFrame(
-            Bytes({0x36, 2, 0, 1, 6, 0, 0x01}), host) == ScriptStep::kAdvance);
-  CHECK(event::ScriptSetActorIdleAnimation(Bytes({0x37, 2, 0, 2, 5}), host) ==
+            Command({0x35, 2, 0, 1, 6, 0, 0x81}), host) ==
         ScriptStep::kAdvance);
-  CHECK(event::ScriptSetActorIdleAnimation(Bytes({0x37, 2, 0, 2, 0xFF}),
+  CHECK(event::ScriptQueueActorAnimationAtFrame(
+            Command({0x36, 2, 0, 1, 6, 0, 0x01}), host) ==
+        ScriptStep::kAdvance);
+  CHECK(event::ScriptSetActorIdleAnimation(Command({0x37, 2, 0, 2, 5}), host) ==
+        ScriptStep::kAdvance);
+  CHECK(event::ScriptSetActorIdleAnimation(Command({0x37, 2, 0, 2, 0xFF}),
                                            host) == ScriptStep::kAdvance);
   CHECK(host.calls == Calls{"Play 2 a13/b5/f0", "Queue 2 a34/b2/f0",
                             "PlayAt 2 a21/b1/f6", "Queue 2 a1/b1/f6",
@@ -602,10 +597,10 @@ TEST_CASE("Script actor group flags keep or set each equipment bit",
   host.references[0x1003] = 3;
   host.state_flags[3] = 0x1800;
   // Keep the first, show neither, detach: 0x800 | 0x40.
-  CHECK(event::ScriptSetActorGroupFlags(Bytes({0x23, 0x03, 0x10, 0x40, 0x22}),
+  CHECK(event::ScriptSetActorGroupFlags(Command({0x23, 0x03, 0x10, 0x40, 0x22}),
                                         host) == ScriptStep::kAdvance);
   // Show the first, keep the second: 0x800 | 0x1000 | 0x01.
-  CHECK(event::ScriptSetActorGroupFlags(Bytes({0x23, 0x03, 0x10, 0x01, 0x09}),
+  CHECK(event::ScriptSetActorGroupFlags(Command({0x23, 0x03, 0x10, 0x01, 0x09}),
                                         host) == ScriptStep::kAdvance);
   CHECK(host.calls == Calls{"Detached 3 true",
                             std::format("Display 3 {}", 0x840), "Blend 3",
@@ -617,29 +612,29 @@ TEST_CASE("Script actor flag waits hold until state and path settle",
           "[event][event-script-actors]") {
   RecordingHost host;
   host.state_flags[2] = 0x81;
-  const auto wait = Bytes({0x30, 0x02, 0x00, 0x81, 0x00});
+  const auto wait = Command({0x30, 0x02, 0x00, 0x81, 0x00});
   CHECK(event::ScriptWaitForActorFlags(wait, host) == ScriptStep::kAdvance);
   host.path_finished = false;
   CHECK(event::ScriptWaitForActorFlags(wait, host) == ScriptStep::kHold);
   host.path_finished = true;
   host.state_flags[2] = 0x80;
   CHECK(event::ScriptWaitForActorFlags(wait, host) == ScriptStep::kHold);
-  CHECK(event::ScriptWaitForActorFlags(Bytes({0x30, 0x02, 0x00, 0x80, 0x00}),
+  CHECK(event::ScriptWaitForActorFlags(Command({0x30, 0x02, 0x00, 0x80, 0x00}),
                                        host) == ScriptStep::kAdvance);
 }
 
 TEST_CASE("Script actor tints and overlays clear on black",
           "[event][event-script-actors]") {
   RecordingHost host;
-  CHECK(event::ScriptSetActorColorOverride(Bytes({0x31, 2, 0, 0, 0, 0}),
+  CHECK(event::ScriptSetActorColorOverride(Command({0x31, 2, 0, 0, 0, 0}),
                                            host) == ScriptStep::kAdvance);
-  CHECK(event::ScriptSetActorColorOverride(Bytes({0x31, 2, 0, 1, 2, 3}),
+  CHECK(event::ScriptSetActorColorOverride(Command({0x31, 2, 0, 1, 2, 3}),
                                            host) == ScriptStep::kAdvance);
   CHECK(event::ScriptSetActorOverlayPass(
-            Bytes({0x3E, 2, 0, 0xFE, 2, 3, 4, 0, 0, 0}), host) ==
+            Command({0x3E, 2, 0, 0xFE, 2, 3, 4, 0, 0, 0}), host) ==
         ScriptStep::kAdvance);
   CHECK(event::ScriptSetActorOverlayPass(
-            Bytes({0x3E, 2, 0, 0xFE, 2, 3, 4, 9, 8, 7}), host) ==
+            Command({0x3E, 2, 0, 0xFE, 2, 3, 4, 9, 8, 7}), host) ==
         ScriptStep::kAdvance);
   CHECK(host.calls == Calls{"Tint 2 none", "Tint 2 #1,2,3", "Companion 2 none",
                             "Companion 2 -2 2 3 4 #9,8,7"});
@@ -649,13 +644,13 @@ TEST_CASE("Script actor head tracking follows actors, points and angles",
           "[event][event-script-actors]") {
   RecordingHost host;
   host.references[0x2000] = 0x2000;
-  CHECK(event::ScriptLookAtActor(Bytes({0x38, 2, 0, 5, 0, 0}), host) ==
+  CHECK(event::ScriptLookAtActor(Command({0x38, 2, 0, 5, 0, 0}), host) ==
         ScriptStep::kAdvance);
-  CHECK(event::ScriptLookAtActor(Bytes({0x38, 2, 0, 0x00, 0x20, 9}), host) ==
+  CHECK(event::ScriptLookAtActor(Command({0x38, 2, 0, 0x00, 0x20, 9}), host) ==
         ScriptStep::kAdvance);
-  CHECK(event::ScriptLookAtWorldPos(Bytes({0x39, 2, 0, 1, 0, 2, 0, 3, 0, 4}),
+  CHECK(event::ScriptLookAtWorldPos(Command({0x39, 2, 0, 1, 0, 2, 0, 3, 0, 4}),
                                     host) == ScriptStep::kAdvance);
-  CHECK(event::ScriptSetActorHeadAngles(Bytes({0x34, 2, 0, 1, 0, 2, 0, 0}),
+  CHECK(event::ScriptSetActorHeadAngles(Command({0x34, 2, 0, 1, 0, 2, 0, 0}),
                                         host) == ScriptStep::kAdvance);
   CHECK(host.calls == Calls{"Track 2 5 none 4096", "Track 2 -2 none 9",
                             "Track 2 -1 (1,2,3,0) 4",
@@ -665,9 +660,9 @@ TEST_CASE("Script actor head tracking follows actors, points and angles",
 TEST_CASE("Script actor attachments release on non-actor parents",
           "[event][event-script-actors]") {
   RecordingHost host;
-  CHECK(event::ScriptSetActorAttachment(Bytes({0x29, 2, 0, 5, 0, 7}), host) ==
+  CHECK(event::ScriptSetActorAttachment(Command({0x29, 2, 0, 5, 0, 7}), host) ==
         ScriptStep::kAdvance);
-  CHECK(event::ScriptSetActorAttachment(Bytes({0x29, 2, 0, 0, 0x20, 7}),
+  CHECK(event::ScriptSetActorAttachment(Command({0x29, 2, 0, 0, 0x20, 7}),
                                         host) == ScriptStep::kAdvance);
   CHECK(host.calls == Calls{"Attach 2 5 7", "Release 2"});
 }
@@ -675,9 +670,9 @@ TEST_CASE("Script actor attachments release on non-actor parents",
 TEST_CASE("Script actor sound mixes address every actor on reference 0x2001",
           "[event][event-script-actors]") {
   RecordingHost host;
-  CHECK(event::ScriptSetActorSoundMix(Bytes({0x24, 0x01, 0x20, 1, 2, 3, 4}),
+  CHECK(event::ScriptSetActorSoundMix(Command({0x24, 0x01, 0x20, 1, 2, 3, 4}),
                                       host) == ScriptStep::kAdvance);
-  CHECK(event::ScriptSetActorSoundMix(Bytes({0x24, 0x02, 0x00, 5, 6, 7, 8}),
+  CHECK(event::ScriptSetActorSoundMix(Command({0x24, 0x02, 0x00, 5, 6, 7, 8}),
                                       host) == ScriptStep::kAdvance);
   CHECK(host.calls == Calls{"Sound -1 1 2 3 4", "Sound 2 5 6 7 8"});
 }
@@ -685,15 +680,15 @@ TEST_CASE("Script actor sound mixes address every actor on reference 0x2001",
 TEST_CASE("Script object models load by mode and release by bank",
           "[event][event-script-actors]") {
   RecordingHost host;
-  CHECK(event::ScriptLoadObjectModel(Bytes({0x3A, 0x34, 0x12, 0x31}), host) ==
+  CHECK(event::ScriptLoadObjectModel(Command({0x3A, 0x34, 0x12, 0x31}), host) ==
         ScriptStep::kAdvance);
-  CHECK(event::ScriptLoadObjectModel(Bytes({0x3A, 0x05, 0x00, 0x26}), host) ==
+  CHECK(event::ScriptLoadObjectModel(Command({0x3A, 0x05, 0x00, 0x26}), host) ==
         ScriptStep::kAdvance);
-  CHECK(event::ScriptLoadObjectModel(Bytes({0x3A, 0x05, 0x00, 0x2A}), host) ==
+  CHECK(event::ScriptLoadObjectModel(Command({0x3A, 0x05, 0x00, 0x2A}), host) ==
         ScriptStep::kAdvance);
-  CHECK(event::ScriptLoadObjectModel(Bytes({0x3A, 0x05, 0x00, 0x0C}), host) ==
+  CHECK(event::ScriptLoadObjectModel(Command({0x3A, 0x05, 0x00, 0x0C}), host) ==
         ScriptStep::kAdvance);
-  CHECK(event::ScriptSelectObjectTextureBank(Bytes({0x3D, 3}), host) ==
+  CHECK(event::ScriptSelectObjectTextureBank(Command({0x3D, 3}), host) ==
         ScriptStep::kAdvance);
   CHECK(host.calls == Calls{"Shared 1 4660", "SharedTextures s2/m5/t28",
                             "EffectTextures s2/m5/t28", "Bank 3"});
@@ -703,23 +698,23 @@ TEST_CASE("Script object model waits and releases hold or yield",
           "[event][event-script-actors]") {
   RecordingHost host;
   host.free_request = 2;
-  CHECK(event::ScriptWaitForObjectLoad(Bytes({0x3B}), host) ==
+  CHECK(event::ScriptWaitForObjectLoad(Command({0x3B}), host) ==
         ScriptStep::kHold);
   host.free_request = 0;
-  CHECK(event::ScriptWaitForObjectLoad(Bytes({0x3B}), host) ==
+  CHECK(event::ScriptWaitForObjectLoad(Command({0x3B}), host) ==
         ScriptStep::kAdvance);
   host.free_request = -1;
-  CHECK(event::ScriptWaitForObjectLoad(Bytes({0x3B}), host) ==
+  CHECK(event::ScriptWaitForObjectLoad(Command({0x3B}), host) ==
         ScriptStep::kAdvance);
 
   host.unload_result = -1;
-  CHECK(event::ScriptReleaseObjectModel(Bytes({0x3C, 1}), host) ==
+  CHECK(event::ScriptReleaseObjectModel(Command({0x3C, 1}), host) ==
         ScriptStep::kHold);
   host.unload_result = 0;
-  CHECK(event::ScriptReleaseObjectModel(Bytes({0x3C, 1}), host) ==
+  CHECK(event::ScriptReleaseObjectModel(Command({0x3C, 1}), host) ==
         ScriptStep::kAdvance);
   host.skip = true;
-  CHECK(event::ScriptReleaseObjectModel(Bytes({0x3C, 6}), host) ==
+  CHECK(event::ScriptReleaseObjectModel(Command({0x3C, 6}), host) ==
         ScriptStep::kAdvanceAndYield);
   CHECK(host.calls == Calls{"Unload 1", "Unload 1", "ReleaseTextures 2"});
 }
@@ -729,11 +724,11 @@ TEST_CASE("Script weapon draw states refuse indexes past their table",
   RecordingHost host;
   host.references[0x1002] = 2;
   host.draw_states = {0, 1, 0};
-  CHECK(event::ScriptSetActorWeaponDrawn(Bytes({0x3F, 0x02, 0x10, 1}), host) ==
-        ScriptStep::kAdvance);
-  CHECK(event::ScriptSetActorWeaponDrawn(Bytes({0x3F, 0x02, 0x10, 3}), host) ==
-        ScriptStep::kAdvance);
-  CHECK(event::ScriptSetActorWeaponDrawn(Bytes({0x3F, 0x02, 0x10, 0xFF}),
+  CHECK(event::ScriptSetActorWeaponDrawn(Command({0x3F, 0x02, 0x10, 1}),
+                                         host) == ScriptStep::kAdvance);
+  CHECK(event::ScriptSetActorWeaponDrawn(Command({0x3F, 0x02, 0x10, 3}),
+                                         host) == ScriptStep::kAdvance);
+  CHECK(event::ScriptSetActorWeaponDrawn(Command({0x3F, 0x02, 0x10, 0xFF}),
                                          host) == ScriptStep::kAdvance);
   CHECK(host.calls == Calls{"BattleMode 2 1"});
   CHECK(host.refusals ==
@@ -744,20 +739,20 @@ TEST_CASE("Script weapon draw states refuse indexes past their table",
 TEST_CASE("Script actor equipment, vitals and appearance commands",
           "[event][event-script-actors]") {
   RecordingHost host;
-  CHECK(event::ScriptSetActorEquipmentModels(Bytes({0x5C, 2, 0, 4, 9, 5}),
+  CHECK(event::ScriptSetActorEquipmentModels(Command({0x5C, 2, 0, 4, 9, 5}),
                                              host) == ScriptStep::kAdvance);
-  CHECK(event::ScriptSetActorEquipmentModels(Bytes({0x5C, 2, 0, 0xFE, 9, 5}),
+  CHECK(event::ScriptSetActorEquipmentModels(Command({0x5C, 2, 0, 0xFE, 9, 5}),
                                              host) == ScriptStep::kAdvance);
-  CHECK(event::ScriptRestoreActorVitals(Bytes({0x57, 2, 0}), host) ==
+  CHECK(event::ScriptRestoreActorVitals(Command({0x57, 2, 0}), host) ==
         ScriptStep::kAdvance);
-  CHECK(event::ScriptSetActorYawOscillation(Bytes({0x5D, 2, 0, 6}), host) ==
+  CHECK(event::ScriptSetActorYawOscillation(Command({0x5D, 2, 0, 6}), host) ==
         ScriptStep::kAdvance);
-  CHECK(event::ScriptSetActorRenderMode(Bytes({0x71, 2, 0, 3}), host) ==
+  CHECK(event::ScriptSetActorRenderMode(Command({0x71, 2, 0, 3}), host) ==
         ScriptStep::kAdvance);
   CHECK(event::ScriptScaleActor(
-            Bytes({0x2E, 2, 0, 0, 0x10, 0, 0x10, 0, 0x08, 4}), host) ==
+            Command({0x2E, 2, 0, 0, 0x10, 0, 0x10, 0, 0x08, 4}), host) ==
         ScriptStep::kAdvance);
-  CHECK(event::ScriptPlayActorAnimationSound(Bytes({0x54, 2, 0, 1}), host) ==
+  CHECK(event::ScriptPlayActorAnimationSound(Command({0x54, 2, 0, 1}), host) ==
         ScriptStep::kAdvance);
   CHECK(host.calls == Calls{"Equip 2 4 5", "Refresh 2", "Restore 2", "Spin 2 6",
                             "Appearance 2 3", "Scale 2 (4096,4096,2048,0) 4",
@@ -768,17 +763,17 @@ TEST_CASE("Script actor state and logic commands",
           "[event][event-script-actors]") {
   RecordingHost host;
   host.references[0x1003] = 3;
-  CHECK(event::ScriptResetActorGroupState(Bytes({0x1E, 0x03, 0x10, 1}), host) ==
+  CHECK(event::ScriptResetActorGroupState(Command({0x1E, 0x03, 0x10, 1}),
+                                          host) == ScriptStep::kAdvance);
+  CHECK(event::ScriptSetNpcUpdatesEnabled(Command({0x55, 0}), host) ==
         ScriptStep::kAdvance);
-  CHECK(event::ScriptSetNpcUpdatesEnabled(Bytes({0x55, 0}), host) ==
+  CHECK(event::CommandSetActorActivity(Command({0xB3, 0x03, 0x10, 1}), host) ==
         ScriptStep::kAdvance);
-  CHECK(event::CommandSetActorActivity(Bytes({0xB3, 0x03, 0x10, 1}), host) ==
+  CHECK(event::ScriptClearAshleyStatusEffects(Command({0x63}), host) ==
         ScriptStep::kAdvance);
-  CHECK(event::ScriptClearAshleyStatusEffects(Bytes({0x63}), host) ==
+  CHECK(event::CommandSetEnteredDoor(Command({0xB1, 4}), host) ==
         ScriptStep::kAdvance);
-  CHECK(event::CommandSetEnteredDoor(Bytes({0xB1, 4}), host) ==
-        ScriptStep::kAdvance);
-  CHECK(event::CommandConsumeMiscItem(Bytes({0xB5, 0x2C, 0x01}), host) ==
+  CHECK(event::CommandConsumeMiscItem(Command({0xB5, 0x2C, 0x01}), host) ==
         ScriptStep::kAdvance);
   CHECK(host.calls == Calls{"Interrupt 3 1", "OtherLogic 0", "Logic 3 1",
                             "Statuses", "Door 4", "Consume 300"});
@@ -798,7 +793,7 @@ TEST_CASE("Script range bearings refuse a zero scale and saturate the range",
                      .z = static_cast<std::int16_t>(delta.second + 20)});
   host.placements[2] = Placement({}, {.x = 10, .z = 20});
   CHECK(event::CommandStoreActorRangeBearing(
-            Bytes({0xB2, 0x01, 0x10, 0x02, 0x10, scale, 0x40, 0x00}), host) ==
+            Command({0xB2, 0x01, 0x10, 0x02, 0x10, scale, 0x40, 0x00}), host) ==
         ScriptStep::kAdvance);
   // Every delta is the same length; one unit of scale passes 0x100.
   const int distance = VS::Core::Math::SquareRootInteger(
@@ -826,7 +821,7 @@ TEST_CASE("Script range bearings saturate at exactly 0x100",
   host.placements[0] = Placement({}, {});
   host.placements[1] = Placement({}, {.x = static_cast<std::int16_t>(length)});
   CHECK(event::CommandStoreActorRangeBearing(
-            Bytes({0xB2, 0x01, 0x10, 0x00, 0x00, 2, 0x40, 0x00}), host) ==
+            Command({0xB2, 0x01, 0x10, 0x00, 0x00, 2, 0x40, 0x00}), host) ==
         ScriptStep::kAdvance);
   const int scaled = VS::Core::Math::SquareRootInteger(length * length) / 2;
   CHECK(static_cast<int>(host.flags.at(0x40)) ==
@@ -844,7 +839,7 @@ TEST_CASE("Script actor distances store 128-unit steps",
   host.placements[1] = Placement({}, {.x = 310, .z = 420});
   host.placements[2] = Placement({}, {.x = 10, .z = 20});
   CHECK(event::CommandStoreActorDistance(
-            Bytes({0xB6, 0x01, 0x10, 0x02, 0x10, 0x50, 0x00}), host) ==
+            Command({0xB6, 0x01, 0x10, 0x02, 0x10, 0x50, 0x00}), host) ==
         ScriptStep::kAdvance);
   CHECK(host.flags == std::map<int, std::uint8_t>{{0x50, 3}});
 }
@@ -852,7 +847,7 @@ TEST_CASE("Script actor distances store 128-unit steps",
 TEST_CASE("Script loot presents once, holds, then yields when dismissed",
           "[event][event-script-actors]") {
   RecordingHost host;
-  const auto command = Bytes({0xB4, 0x2C, 0x01, 2, 0x2D, 0x01, 1});
+  const auto command = Command({0xB4, 0x2C, 0x01, 2, 0x2D, 0x01, 1});
   CHECK(event::CommandAwardMiscLoot(command, host) == ScriptStep::kHold);
   CHECK(host.menu_active);
   CHECK(event::CommandAwardMiscLoot(command, host) == ScriptStep::kHold);

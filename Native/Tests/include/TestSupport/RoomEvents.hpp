@@ -9,75 +9,58 @@
 #include <vector>
 
 #include "Content/RoomGameplay.hpp"
+#include "Event/ScriptProgram.hpp"
 
 // A room's trigger and event script records for event tests
-// (Event/RoomTriggers.hpp, #198), and the script VM images a room's event
-// lease builds from them.
+// (Event/RoomTriggers.hpp, #198), and the typed programs a room's event lease
+// builds from them (#202).
 namespace VS::test_support {
 
-// Where a script's code starts in its image, after the 0x10-byte header.
-inline constexpr std::size_t kScriptCodeAt = 0x10;
+inline constexpr std::uint8_t kTagOpcode = 0xF0;  // wait_frames
+inline constexpr std::uint8_t kEndOpcode = 0xFF;  // end
 
-[[nodiscard]] inline std::vector<std::byte> ScriptBytes(
-    const std::vector<std::uint8_t>& values) {
-  std::vector<std::byte> bytes;
-  std::ranges::transform(values, std::back_inserter(bytes),
-                         [](std::uint8_t value) { return std::byte{value}; });
-  return bytes;
-}
-
-// A script of only code.
-[[nodiscard]] inline Content::RoomEventScript ScriptWithCode(
-    const std::vector<std::uint8_t>& code) {
+// A valid script whose wait_frames instructions carry `tags` in order, then
+// end. Tests tell scripts apart by their tags.
+[[nodiscard]] inline Content::RoomEventScript TaggedScript(
+    const std::vector<std::uint8_t>& tags) {
   Content::RoomEventScript script;
-  script.code = ScriptBytes(code);
-  return script;
-}
-
-// A code-only script whose image is `image_bytes` long, its code `fill`.
-[[nodiscard]] inline Content::RoomEventScript ScriptOfImageSize(
-    std::size_t image_bytes, std::uint8_t fill = 0) {
-  return ScriptWithCode(
-      std::vector<std::uint8_t>(image_bytes - kScriptCodeAt, fill));
-}
-
-// A script the VM can start: after the code, a frame-style table (entries 0
-// to 7) and a vibration table (8 patterns), all absent.
-[[nodiscard]] inline Content::RoomEventScript PlayableScript(
-    const std::vector<std::uint8_t>& code) {
-  constexpr std::size_t kStyleTableBytes = 16;
-  constexpr std::size_t kVibrationTableBytes = 16;
-  auto script = ScriptWithCode(code);
-  script.frame_styles.assign(kStyleTableBytes, std::byte{0});
-  script.vibrations.assign(kVibrationTableBytes, std::byte{0});
-  return script;
-}
-
-inline void PutHalf(std::vector<std::uint8_t>& image, std::size_t at,
-                    std::size_t value) {
-  image.at(at) = static_cast<std::uint8_t>(value & 0xFFU);
-  image.at(at + 1) = static_cast<std::uint8_t>((value >> 8U) & 0xFFU);
-}
-
-// A code-only script's image: the header, whose size and dialog, frame-style
-// and vibration offsets are all the image's end, then the code.
-[[nodiscard]] inline std::vector<std::uint8_t> ScriptImage(
-    const std::vector<std::uint8_t>& code) {
-  std::vector<std::uint8_t> image(kScriptCodeAt);
-  for (std::size_t at = 0; at < 8; at += 2) {
-    PutHalf(image, at, kScriptCodeAt + code.size());
+  for (const std::uint8_t tag : tags) {
+    Content::EventInstruction instruction{
+        .opcode = kTagOpcode, .arguments = {}, .label = {}};
+    instruction.arguments[0] = tag;
+    script.instructions.push_back(instruction);
   }
-  image.insert(image.end(), code.begin(), code.end());
-  return image;
+  script.instructions.push_back(
+      {.opcode = kEndOpcode, .arguments = {}, .label = {}});
+  return script;
 }
 
-// Door entries 0, 1, ... holding code-only scripts.
+// A valid script of `instructions` wait_frames instructions and its end:
+// with 4096 or more it is past the original 6144-byte event limit.
+[[nodiscard]] inline Content::RoomEventScript ScriptOfInstructions(
+    std::size_t instructions, std::uint8_t tag = 1) {
+  return TaggedScript(std::vector<std::uint8_t>(instructions, tag));
+}
+
+// The tags of a program built from TaggedScript.
+[[nodiscard]] inline std::vector<std::uint8_t> ScriptTags(
+    const Event::ScriptProgram& program) {
+  std::vector<std::uint8_t> tags;
+  for (const Event::ScriptCommand& command : program.commands) {
+    if (command.opcode == kTagOpcode) {
+      tags.push_back(static_cast<std::uint8_t>(command.arguments[0]));
+    }
+  }
+  return tags;
+}
+
+// Door entries 0, 1, ... holding tagged scripts.
 [[nodiscard]] inline Content::RoomDoorScripts DoorScripts(
-    const std::vector<std::vector<std::uint8_t>>& codes) {
+    const std::vector<std::vector<std::uint8_t>>& tags) {
   Content::RoomDoorScripts scripts;
   std::ranges::transform(
-      codes, std::back_inserter(scripts),
-      [](const auto& code) { return std::optional{ScriptWithCode(code)}; });
+      tags, std::back_inserter(scripts),
+      [](const auto& tag) { return std::optional{TaggedScript(tag)}; });
   return scripts;
 }
 

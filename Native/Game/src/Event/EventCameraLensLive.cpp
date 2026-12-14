@@ -5,7 +5,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
-#include <optional>
 
 #include "Core/Log.hpp"
 #include "Core/Math/Distance.hpp"
@@ -113,19 +112,6 @@ void StoreLenses(CameraState& camera, const EventCameraLenses& lenses) {
   StoreLens(camera.far_clip, lenses.far_clip);
 }
 
-std::size_t CommandLength(std::uint8_t opcode) {
-  switch (opcode) {
-    case kOpcodeTweenProjectionDistance:
-    case kOpcodeTweenNearClip:
-    case kOpcodeTweenFarClip:
-      return kCameraLensCommandLength;
-    case kOpcodeStartCameraShake:
-      return kCameraShakeCommandLength;
-    default:
-      return 1;
-  }
-}
-
 class LiveEventCameraLensHost final : public EventCameraLensHost {
  public:
   int TickSpeed() override { return VS::State::tickSpeed; }
@@ -188,26 +174,14 @@ VS::Event::ScriptFlow VS::Event::CommandCameraLensOrShakeOpcode(
     const ScriptInstruction& instruction, ScriptVmHost& vm) {
   namespace event = VS::Event;
   constexpr const char* kOperation = "CommandCameraLensOrShake";
-  if (instruction.bytes.empty()) {
-    vm.Refuse(ScriptVmRefusal::kShortInstruction, 0);
-    return ScriptFlow::Of(ScriptFlowKind::kStop);
-  }
-  const auto command = InstructionOperands(
-      instruction, event::CommandLength(instruction.bytes.front()), vm);
-  if (!command) return ScriptFlow::Of(ScriptFlowKind::kStop);
   VS::Event::CameraState& camera = event::RequiredCamera(kOperation);
   event::EventCameraLenses lenses = event::LoadLenses(camera);
   event::EventCameraShake shake = event::LoadShake(camera);
-  const std::optional<event::CameraLensOutcome> outcome =
-      event::CommandCameraLensOrShake(*command, lenses, shake);
-  if (!outcome.has_value()) {
-    vm.Refuse(ScriptVmRefusal::kShortInstruction,
-              static_cast<int>(command->size()));
-    return ScriptFlow::Of(ScriptFlowKind::kStop);
-  }
+  const event::CameraLensOutcome outcome =
+      event::CommandCameraLensOrShake(instruction.command, lenses, shake);
   event::StoreLenses(camera, lenses);
   event::StoreShake(camera, shake);
-  if (*outcome == event::CameraLensOutcome::kUnserved) {
+  if (outcome == event::CameraLensOutcome::kUnserved) {
     vm.NoteInvalidOpcode(instruction);
     return ScriptFlow::Of(ScriptFlowKind::kStop);
   }

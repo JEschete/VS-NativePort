@@ -12,17 +12,6 @@
 
 namespace VS::Event {
 
-// Retain this lease for as long as a consumer uses its byte view. It owns the
-// bound generation, not whichever source is currently mounted.
-struct ScriptDataLease {
-  ScriptSource source;
-  ScriptLocation location;
-
-  [[nodiscard]] std::optional<ScriptCommand> Bytes() const noexcept {
-    return source.View(location);
-  }
-};
-
 // The running event's execution state, owned by the live VM host rather than
 // module storage. Thread cursors and the subroutine return live beside it.
 struct ScriptExecution {
@@ -64,15 +53,13 @@ enum class ScriptDispatch : std::uint8_t { kNormal, kSkip };
 void RestoreLiveScriptOpcodes();
 [[nodiscard]] std::expected<ScriptSource, ScriptSourceError>
 LeaseLiveScriptSource(ScriptRegion region);
-[[nodiscard]] std::expected<ScriptDataLease, ScriptSourceError>
-LeaseLiveDialogStrings();
-[[nodiscard]] std::expected<ScriptDataLease, ScriptSourceError>
-LeaseLiveTextBoxFrame(int style);
-[[nodiscard]] std::expected<ScriptDataLease, ScriptSourceError>
-LeaseLiveVibrationPattern(int pattern);
+// The program whose dialog lines, frame styles and vibration patterns the
+// running event uses (SetScriptData). Retain it for as long as a consumer
+// reads its tables; it stays valid after its source is replaced.
+[[nodiscard]] std::expected<ScriptProgramLease, ScriptSourceError>
+LeaseLiveScriptData();
 [[nodiscard]] std::expected<void, ScriptSourceError> MountLiveScriptSource(
-    ScriptRegion region,
-    std::shared_ptr<const std::vector<std::uint8_t>> source);
+    ScriptRegion region, std::shared_ptr<const ScriptProgram> program);
 [[nodiscard]] std::expected<PreparedScriptSource, ScriptSourceError>
 PrepareLiveRoomEntrySource(RoomEventLease room);
 [[nodiscard]] std::expected<void, ScriptSourceError> PublishLiveScriptSource(

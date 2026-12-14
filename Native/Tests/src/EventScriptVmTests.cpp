@@ -8,6 +8,7 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <tuple>
@@ -24,6 +25,7 @@
 #include "Event/ScriptSplashCommands.hpp"
 #include "Event/ScriptVm.hpp"
 #include "TestSupport/RoomEvents.hpp"
+#include "TestSupport/ScriptCommands.hpp"
 
 namespace {
 namespace event = VS::Event;
@@ -38,11 +40,9 @@ using Handler = Flow (*)(const event::ScriptInstruction&, event::ScriptVmHost&);
 
 class RecordingHost final : public event::ScriptVmHost {
  public:
-  std::array<Bytes, 4> regions;
+  std::array<event::ScriptProgram, 4> regions;
   std::array<std::uint64_t, 4> generations{};
   mutable std::vector<event::ScriptRegion> region_reads;
-  std::array<std::uint8_t, 256> sizes{};
-  std::size_t size_table_extent = sizes.size();
   std::function<Flow(Location, int)> dispatch;
   std::vector<std::pair<Refusal, int>> refusals;
   std::vector<std::string> calls;
@@ -71,8 +71,6 @@ class RecordingHost final : public event::ScriptVmHost {
   int ambient_sound = 0;
   bool effect_active = false;
   std::vector<std::pair<Location, int>> instructions;
-  Bytes palette_command = Bytes(8);
-  Bytes sound_marker{0x82, 0x05, 0, 0};
   std::array<std::int16_t, 2> timer_modes{11, 22};
   std::array<std::int16_t, 4> timer_scopes{33, 44, 55, 66};
   std::array<std::int16_t, 4> pitches{0, -100, 200, -300};
@@ -110,8 +108,6 @@ class RecordingHost final : public event::ScriptVmHost {
   std::array<std::int16_t, event::kScriptThreadCount> waits{};
   std::array<std::uint8_t, event::kLoopCounterCount> loops{};
   std::array<event::EasingCurve, event::kCustomEasingCurveCount> curves{};
-  std::array<Location, event::kTextBoxFrameStyleCount> styles{};
-  std::array<Location, event::kVibrationPatternSlots> patterns{};
   std::array<bool, event::kTextBoxCount> text_waits{};
   std::array<bool, event::kTextBoxCount> text_open{};
   std::array<bool, event::kScriptControlledActorCount> controlled{};
@@ -120,7 +116,7 @@ class RecordingHost final : public event::ScriptVmHost {
   mutable std::vector<int> flag_reads;
   std::vector<std::pair<int, std::uint8_t>> flag_writes;
   Location return_to;
-  Location strings;
+  Location data;
   std::int8_t cached = 0;
   std::uint32_t buttons = 0;
   bool start = false;
@@ -138,14 +134,12 @@ class RecordingHost final : public event::ScriptVmHost {
   int requested_model = -1;
   std::vector<std::pair<event::SpecialOperation, int>> special;
   std::uint8_t camera_completion = 0;
-  std::vector<Bytes> palette_passes;
+  std::vector<event::ScriptCommand> palette_passes;
   std::vector<event::TextureMove> moves;
   std::vector<int> reset_actors;
   std::vector<int> cleanup_order;
   std::vector<int> idle_actors;
   std::vector<int> skipped_threads;
-
-  RecordingHost() { sizes.fill(1); }
 
   void Refuse(Refusal refusal, int value) override {
     refusals.emplace_back(refusal, value);
@@ -159,13 +153,13 @@ class RecordingHost final : public event::ScriptVmHost {
   void NoteCutsceneSkip(int thread) override {
     skipped_threads.push_back(thread);
   }
-  std::span<const std::uint8_t> Region(
+  const event::ScriptProgram* Program(
       event::ScriptRegion region) const override {
     region_reads.push_back(region);
     if (source_mounts != nullptr) {
       return source_mounts->Borrow(region).value();
     }
-    return regions.at(static_cast<std::size_t>(region));
+    return &regions.at(static_cast<std::size_t>(region));
   }
   std::uint64_t RegionGeneration(event::ScriptRegion region) const override {
     if (source_mounts != nullptr) {
@@ -173,18 +167,9 @@ class RecordingHost final : public event::ScriptVmHost {
     }
     return generations.at(static_cast<std::size_t>(region));
   }
-  std::span<const std::uint8_t> OpcodeSizes() const override {
-    return std::span{sizes}.first(size_table_extent);
-  }
   Flow RunOpcode(Location location, int thread) override {
     instructions.emplace_back(location, thread);
     return dispatch(location, thread);
-  }
-  std::span<const std::uint8_t> PaletteResetCommand() const override {
-    return palette_command;
-  }
-  std::span<const std::uint8_t> SoundRestoreMarker() const override {
-    return sound_marker;
   }
   std::span<const std::int16_t> SceneTimerModes() const override {
     return timer_modes;
@@ -252,13 +237,7 @@ class RecordingHost final : public event::ScriptVmHost {
   void SetSkipForced(bool value) override { forced = value; }
   bool StopsMusicOnSkip() const override { return stop_music; }
   void SetStopsMusicOnSkip(bool value) override { stop_music = value; }
-  void SetDialogStrings(Location value) override { strings = value; }
-  void SetTextBoxFrameStyle(int style, Location value) override {
-    styles.at(static_cast<std::size_t>(style)) = value;
-  }
-  void SetVibrationPattern(int pattern, Location value) override {
-    patterns.at(static_cast<std::size_t>(pattern)) = value;
-  }
+  void SetScriptData(Location value) override { data = value; }
   event::EasingCurve CustomEasingCurve(int curve) const override {
     return curves.at(static_cast<std::size_t>(curve));
   }
@@ -411,8 +390,8 @@ class RecordingHost final : public event::ScriptVmHost {
   void UpdateImageTweens() override { calls.emplace_back("ImageTweens"); }
   void UpdateWeatherTween() override { calls.emplace_back("WeatherTween"); }
   void DrawScanlineOverlay() override { calls.emplace_back("Scanlines"); }
-  void TransformPalettes(event::ScriptCommand command) override {
-    palette_passes.emplace_back(command.begin(), command.end());
+  void TransformPalettes(const event::ScriptCommand& command) override {
+    palette_passes.push_back(command);
   }
   void MoveTextureRectangle(const event::TextureMove& move) override {
     moves.push_back(move);
@@ -622,14 +601,16 @@ class RecordingHost final : public event::ScriptVmHost {
   }
 };
 
-Location At(std::uint32_t offset, Region region = Region::kEventScript,
+Location At(std::uint32_t index, Region region = Region::kEventScript,
             std::uint64_t generation = 0) {
-  return {.region = region, .offset = offset, .generation = generation};
+  return {.region = region, .index = index, .generation = generation};
 }
 
 Flow Run(Handler handler, RecordingHost& host, const Bytes& bytes,
          int thread = 0, Location location = At(0)) {
-  return handler({.bytes = bytes, .location = location, .thread = thread},
+  return handler({.command = test_support::CommandFromBytes(bytes),
+                  .location = location,
+                  .thread = thread},
                  host);
 }
 
@@ -638,8 +619,9 @@ void Half(Bytes& bytes, std::size_t at, std::uint16_t value) {
   bytes.at(at + 1) = static_cast<std::uint8_t>(value >> 8);
 }
 
-Bytes FlagCommand(std::uint8_t operation, int first, int second) {
-  return {0,
+Bytes FlagCommand(std::uint8_t opcode, std::uint8_t operation, int first,
+                  int second) {
+  return {opcode,
           static_cast<std::uint8_t>(operation | (first >> 6)),
           static_cast<std::uint8_t>(((first & 63) << 2) | (second >> 8)),
           static_cast<std::uint8_t>(second),
@@ -647,57 +629,10 @@ Bytes FlagCommand(std::uint8_t operation, int first, int second) {
           0};
 }
 
-void Header(RecordingHost& host) {
-  Bytes& bytes = host.regions[1];
-  bytes.assign(128, 0);
-  Half(bytes, 2, 80);
-  Half(bytes, 4, 32);
-  Half(bytes, 6, 48);
-  Half(bytes, 34, 32);
-  Half(bytes, 46, 36);
-  Half(bytes, 48, 48);
-  Half(bytes, 62, 52);
+void PrepareProgram(RecordingHost& host) {
+  host.regions[1].commands = {{.opcode = 0xFF}};
 }
 }  // namespace
-
-TEST_CASE("VM instructions reject every truncated operand span", "[event-vm]") {
-  const std::array commands{
-      std::pair{event::ScriptBeginSkippableCutscene, 2},
-      std::pair{event::ScriptEndCutsceneAndJump, 3},
-      std::pair{event::ScriptWaitForButtonAndYield, 2},
-      std::pair{event::ScriptBranchOnFlagImmediate, 6},
-      std::pair{event::ScriptBranchOnFlagPair, 6},
-      std::pair{event::ScriptJumpForward, 3},
-      std::pair{event::ScriptCacheFlagValue, 3},
-      std::pair{event::ScriptBranchOnCachedFlag, 4},
-      std::pair{event::ScriptSetLoopCounter, 3},
-      std::pair{event::ScriptLoopBackward, 4},
-      std::pair{event::ScriptApplyImmediateFlagOperation, 4},
-      std::pair{event::ScriptApplyFlagPairOperation, 4},
-      std::pair{event::ScriptStoreInventoryItemPresence, 5},
-      std::pair{event::ScriptStoreButtonState, 3},
-      std::pair{event::ScriptConfigureTimer, 7},
-      std::pair{event::ScriptWaitForButtonOrTimeout, 3},
-      std::pair{event::ScriptConfigureEasingCurve, 2},
-      std::pair{event::CommandSpecialOperation, 3},
-      std::pair{event::CommandWaitFrames, 2},
-      std::pair{event::CommandSetTickSpeed, 2},
-      std::pair{event::CommandWaitScriptContext, 2},
-      std::pair{event::CommandStartScriptContext, 4},
-      std::pair{event::CommandLoadNextEvent, 3},
-  };
-  for (const auto& [handler, length] : commands) {
-    for (int size = 0; size < length; ++size) {
-      RecordingHost host;
-      CHECK(Run(handler, host, Bytes(static_cast<std::size_t>(size))).kind ==
-            Kind::kAdvance);
-      REQUIRE(host.refusals.size() == 1);
-      CHECK(host.refusals[0] == std::pair{Refusal::kShortInstruction, size});
-      CHECK(host.calls.empty());
-      CHECK(host.flag_writes.empty());
-    }
-  }
-}
 
 namespace {
 using Calls = std::vector<std::string>;
@@ -716,35 +651,6 @@ Calls DepthCueCalls(std::uint16_t operand) {
   return RoomCalls(event::ScriptOverrideDepthCueDistance, bytes);
 }
 }  // namespace
-
-TEST_CASE("Room opcodes refuse truncated operand spans",
-          "[event][script][room-commands][event-vm]") {
-  const std::array commands{
-      std::pair{event::ScriptSetGimmickVisibility, 3},
-      std::pair{event::ScriptOverrideDepthCueDistance, 3},
-      std::pair{event::ScriptSetRoomLightingMode, 2},
-      std::pair{event::ScriptShowGeometryGroup, 2},
-      std::pair{event::ScriptHideGeometryGroup, 2},
-      std::pair{event::ScriptSwapGeometryGroupFlags, 3},
-      std::pair{event::ScriptSetCollisionTileMode, 5},
-      std::pair{event::ScriptAdjustGeometryDepthBias, 3},
-      std::pair{event::ScriptSetRoomBackgroundVisible, 2},
-      std::pair{event::ScriptLoadRoomBackground, 2},
-      std::pair{event::ScriptSetBackgroundOffset, 5},
-      std::pair{event::ScriptSetFirstPersonView, 2},
-      std::pair{event::ScriptSetBackgroundParallax, 4},
-  };
-  for (const auto& [handler, length] : commands) {
-    for (int size = 0; size < length; ++size) {
-      RecordingHost host;
-      CHECK(Run(handler, host, Bytes(static_cast<std::size_t>(size))) ==
-            Flow::Of(Kind::kAdvance));
-      REQUIRE(host.refusals.size() == 1);
-      CHECK(host.refusals[0] == std::pair{Refusal::kShortInstruction, size});
-      CHECK(host.room_calls.empty());
-    }
-  }
-}
 
 TEST_CASE("Gimmick visibility passes its platform and visibility bytes",
           "[event][script][room-commands][event-vm]") {
@@ -847,15 +753,12 @@ TEST_CASE("Room background visibility and load pass unsigned operand bytes",
 TEST_CASE("Room background wait holds until the load reports its last step",
           "[event][script][room-commands][room-background][event-vm]") {
   for (const bool loaded : {false, true}) {
-    // The opcode is one byte; even an empty span reads no operands.
-    for (const Bytes& bytes : {Bytes{0x75}, Bytes{}}) {
-      RecordingHost host;
-      host.background_loaded = loaded;
-      CHECK(Run(event::ScriptWaitForRoomBackground, host, bytes) ==
-            Flow::Of(loaded ? Kind::kAdvance : Kind::kHold));
-      CHECK(host.refusals.empty());
-      CHECK(host.room_calls == Calls{"FinishBackground"});
-    }
+    RecordingHost host;
+    host.background_loaded = loaded;
+    CHECK(Run(event::ScriptWaitForRoomBackground, host, {0x75}) ==
+          Flow::Of(loaded ? Kind::kAdvance : Kind::kHold));
+    CHECK(host.refusals.empty());
+    CHECK(host.room_calls == Calls{"FinishBackground"});
   }
 }
 
@@ -916,30 +819,6 @@ TEST_CASE("Background parallax widens signed bytes to the Q12 scale",
         Calls{"Parallax -128 128"});
   CHECK(RoomCalls(event::ScriptSetBackgroundParallax,
                   {0x7E, 0, 0, 0xFF, 0x7F}) == Calls{"Parallax 0 0"});
-}
-
-TEST_CASE("Environment opcodes refuse truncated operand spans",
-          "[event][script][environment-commands][event-vm]") {
-  const std::array commands{
-      std::pair{event::ScriptSetEnvironmentParticles, 5},
-      std::pair{event::ScriptSetParticleVariationEnabled, 2},
-      std::pair{event::ScriptControlRoomAnimation, 3},
-      std::pair{event::ScriptMuteEnvironmentSound, 2},
-  };
-  for (const auto& [handler, length] : commands) {
-    for (int size = 0; size < length; ++size) {
-      RecordingHost host;
-      host.ambient_suspended = true;
-      host.tween.duration = 9;
-      CHECK(Run(handler, host, Bytes(static_cast<std::size_t>(size))) ==
-            Flow::Of(Kind::kAdvance));
-      REQUIRE(host.refusals.size() == 1);
-      CHECK(host.refusals[0] == std::pair{Refusal::kShortInstruction, size});
-      CHECK(host.room_calls.empty());
-      CHECK(host.ambient_suspended);
-      CHECK(host.tween.duration == 9);
-    }
-  }
 }
 
 namespace {
@@ -1156,30 +1035,6 @@ Calls SceneDuration(std::uint8_t shift) {
 }
 }  // namespace
 
-TEST_CASE("Screen opcodes refuse truncated operand spans",
-          "[event][script][screen-commands][event-vm]") {
-  const std::array commands{
-      std::pair{event::ScriptFadeOutAndWait, 4},
-      std::pair{event::ScriptFadeIn, 4},
-      std::pair{event::ScriptSetWipeAngle, 2},
-      std::pair{event::ScriptConfigureScreenTransition, 4},
-      std::pair{event::ScriptSetRoomDisplayFlags, 2},
-      std::pair{event::ScriptTogglePaletteHook, 2},
-      std::pair{event::ScriptTransformPalettes, 8},
-  };
-  for (const auto& [handler, length] : commands) {
-    for (int size = 0; size < length; ++size) {
-      RecordingHost host;
-      CHECK(Run(handler, host, Bytes(static_cast<std::size_t>(size))) ==
-            Flow::Of(Kind::kAdvance));
-      REQUIRE(host.refusals.size() == 1);
-      CHECK(host.refusals[0] == std::pair{Refusal::kShortInstruction, size});
-      CHECK(host.screen_calls.empty());
-      CHECK(host.phase_reads == 0);
-    }
-  }
-}
-
 TEST_CASE("Fade-out starts on an idle transition and waits for phase 5",
           "[event][script][screen-commands][event-vm]") {
   const Bytes command{0x69, 0x81, 0xFF, 0xFF};
@@ -1270,9 +1125,8 @@ TEST_CASE("Screen transition wait holds while any phase is active",
                       phase)
               .empty());
   }
-  // It reads no operand, so even an empty span is not refused.
   RecordingHost host;
-  CHECK(Run(event::ScriptWaitForScreenTransition, host, {}) ==
+  CHECK(Run(event::ScriptWaitForScreenTransition, host, {0x6E}) ==
         Flow::Of(Kind::kAdvance));
   CHECK(host.refusals.empty());
   CHECK(host.phase_reads == 1);
@@ -1376,27 +1230,6 @@ Calls SplashCalls(Handler handler, const Bytes& bytes) {
   return host.splash_calls;
 }
 }  // namespace
-
-TEST_CASE("Splash opcodes refuse truncated operand spans",
-          "[event][script][splash][event-vm]") {
-  const std::array commands{
-      std::pair{event::ScriptLoadSplashImage, 4},
-      std::pair{event::ScriptConfigureSplashLayer, 6},
-      std::pair{event::ScriptTweenSplashLayer, 7},
-  };
-  for (const auto& [handler, length] : commands) {
-    for (int size = 0; size < length; ++size) {
-      RecordingHost host;
-      host.splash_present = true;
-      host.splash_layers.at(0) = Placement{};
-      CHECK(Run(handler, host, Bytes(static_cast<std::size_t>(size))) ==
-            Flow::Of(Kind::kAdvance));
-      REQUIRE(host.refusals.size() == 1);
-      CHECK(host.refusals[0] == std::pair{Refusal::kShortInstruction, size});
-      CHECK(host.splash_calls.empty());
-    }
-  }
-}
 
 TEST_CASE("Splash file wait holds only while the image file loads",
           "[event][script][splash][event-vm]") {
@@ -1561,11 +1394,11 @@ void CheckFlagBranches(RecordingHost& host, int left, int right) {
   for (std::size_t op = 0; op < matches.size(); ++op) {
     const auto operation = static_cast<std::uint8_t>(op << 4);
     const auto expected =
-        matches[op] ? Flow::Of(Kind::kAdvance) : Flow::JumpBy(6);
+        matches[op] ? Flow::Of(Kind::kAdvance) : Flow::Branch(6);
     CHECK(Run(event::ScriptBranchOnFlagPair, host,
-              FlagCommand(operation, 1000, 513)) == expected);
+              FlagCommand(0x41, operation, 1000, 513)) == expected);
     CHECK(Run(event::ScriptBranchOnFlagImmediate, host,
-              FlagCommand(operation, 1000, right)) == expected);
+              FlagCommand(0x40, operation, 1000, right)) == expected);
   }
 }
 
@@ -1582,11 +1415,12 @@ void CheckImmediateArithmetic(RecordingHost& host, int initial, int operand) {
   for (std::size_t op = 0; op < operations.size(); ++op) {
     host.flags[777] = static_cast<std::uint8_t>(initial);
     CHECK(Run(event::ScriptApplyImmediateFlagOperation, host,
-              FlagCommand(static_cast<std::uint8_t>(operations[op]), 777,
+              FlagCommand(0x50, static_cast<std::uint8_t>(operations[op]), 777,
                           operand))
               .kind == Kind::kAdvance);
     CHECK(host.flags[777] == static_cast<std::uint8_t>(expected[op]));
   }
+}
 }  // namespace
 
 TEST_CASE("VM flag branches preserve signed comparisons and branch direction",
@@ -1609,7 +1443,6 @@ TEST_CASE("VM immediate flag arithmetic uses bytes and console zero division",
     }
   }
 }
-}  // namespace
 
 TEST_CASE("VM paired flag arithmetic preserves aliasing and asymmetric writes",
           "[event-vm]") {
@@ -1620,22 +1453,23 @@ TEST_CASE("VM paired flag arithmetic preserves aliasing and asymmetric writes",
     host.flags[513] = 7;
     const std::array expected{30, 16, 161, 3, 2, 7, 23, 7, 16, 7};
     Run(event::ScriptApplyFlagPairOperation, host,
-        FlagCommand(static_cast<std::uint8_t>(operation), 900, 513));
+        FlagCommand(0x51, static_cast<std::uint8_t>(operation), 900, 513));
     CHECK(host.flags[900] ==
           expected.at(static_cast<std::size_t>(operation >> 4)));
     CHECK(host.flags[513] == (operation == 0x90 ? 23 : 7));
     host.flags[900] = 23;
     Run(event::ScriptApplyFlagPairOperation, host,
-        FlagCommand(static_cast<std::uint8_t>(operation), 900, 900));
+        FlagCommand(0x51, static_cast<std::uint8_t>(operation), 900, 900));
     const std::array aliases{46, 0, 17, 1, 0, 23, 23, 23, 0, 23};
     CHECK(host.flags[900] ==
           aliases.at(static_cast<std::size_t>(operation >> 4)));
   }
   host.flag_reads.clear();
   Run(event::ScriptApplyImmediateFlagOperation, host,
-      FlagCommand(0x70, 900, 45));
+      FlagCommand(0x50, 0x70, 900, 45));
   CHECK(host.flag_reads.empty());
-  Run(event::ScriptApplyFlagPairOperation, host, FlagCommand(0xF0, 900, 513));
+  Run(event::ScriptApplyFlagPairOperation, host,
+      FlagCommand(0x51, 0xF0, 900, 513));
   CHECK(host.flag_reads.empty());
 }
 
@@ -1644,35 +1478,35 @@ TEST_CASE("VM loop counters reject invalid slots and retain byte wraparound",
   RecordingHost host;
   for (int counter : {16, 63, 254}) {
     Run(event::ScriptSetLoopCounter, host,
-        {0, static_cast<std::uint8_t>(counter), 9});
+        {0x49, static_cast<std::uint8_t>(counter), 9});
     CHECK(Run(event::ScriptLoopBackward, host,
-              {0, static_cast<std::uint8_t>(counter), 7, 0})
+              {0x4A, static_cast<std::uint8_t>(counter), 7, 0})
               .kind == Kind::kAdvance);
   }
   CHECK(host.refusals.size() == 6);
-  Run(event::ScriptSetLoopCounter, host, {0, 15, 2});
-  CHECK(Run(event::ScriptLoopBackward, host, {0, 15, 7, 0}) ==
-        Flow::JumpBy(-7));
-  CHECK(Run(event::ScriptLoopBackward, host, {0, 15, 7, 0}).kind ==
+  Run(event::ScriptSetLoopCounter, host, {0x49, 15, 2});
+  CHECK(Run(event::ScriptLoopBackward, host, {0x4A, 15, 7, 0}) ==
+        Flow::Branch(7));
+  CHECK(Run(event::ScriptLoopBackward, host, {0x4A, 15, 7, 0}).kind ==
         Kind::kAdvance);
   CHECK(host.loops[15] == 0);
-  CHECK(Run(event::ScriptLoopBackward, host, {0, 15, 7, 0}) ==
-        Flow::JumpBy(-7));
+  CHECK(Run(event::ScriptLoopBackward, host, {0x4A, 15, 7, 0}) ==
+        Flow::Branch(7));
   CHECK(host.loops[15] == 255);
-  Run(event::ScriptSetLoopCounter, host, {0, 255, 9});
-  CHECK(Run(event::ScriptLoopBackward, host, {0, 255, 0xFE, 0xFF}) ==
-        Flow::JumpBy(2));
+  Run(event::ScriptSetLoopCounter, host, {0x49, 255, 9});
+  CHECK(Run(event::ScriptLoopBackward, host, {0x4A, 255, 0xFE, 0xFF}) ==
+        Flow::Branch(-2));
   CHECK(host.refusals.size() == 6);
 }
 
 TEST_CASE("VM button waits initialize before consuming buttons", "[event-vm]") {
   RecordingHost host;
   host.buttons = 4;
-  CHECK(Run(event::ScriptWaitForButtonOrTimeout, host, {0, 4, 3}, 2).kind ==
+  CHECK(Run(event::ScriptWaitForButtonOrTimeout, host, {0x5E, 4, 3}, 2).kind ==
         Kind::kHold);
   CHECK(host.waits[2] == 3);
   CHECK(host.buttons == 4);
-  CHECK(Run(event::ScriptWaitForButtonOrTimeout, host, {0, 4, 3}, 2).kind ==
+  CHECK(Run(event::ScriptWaitForButtonOrTimeout, host, {0x5E, 4, 3}, 2).kind ==
         Kind::kAdvance);
   CHECK(host.waits[2] == 0);
   CHECK(host.buttons == 0);
@@ -1682,77 +1516,54 @@ TEST_CASE("VM frame waits expire precisely and reject invalid threads",
           "[event-vm]") {
   RecordingHost host;
   for (Kind expected : {Kind::kHold, Kind::kHold, Kind::kAdvance}) {
-    CHECK(Run(event::CommandWaitFrames, host, {0, 2}, 1).kind == expected);
+    CHECK(Run(event::CommandWaitFrames, host, {0xF0, 2}, 1).kind == expected);
   }
   for (int thread : {-1, 4, 255}) {
-    Run(event::CommandWaitFrames, host, {0, 2}, thread);
+    Run(event::CommandWaitFrames, host, {0xF0, 2}, thread);
     CHECK(host.refusals.back() == std::pair{Refusal::kScriptThread, thread});
   }
-  CHECK(Run(event::CommandWaitFrames, host, {0, 0}, 1).kind == Kind::kHold);
-  CHECK(Run(event::CommandWaitFrames, host, {0, 0}, 1).kind == Kind::kHold);
+  CHECK(Run(event::CommandWaitFrames, host, {0xF0, 0}, 1).kind == Kind::kHold);
+  CHECK(Run(event::CommandWaitFrames, host, {0xF0, 0}, 1).kind == Kind::kHold);
 }
 
 TEST_CASE("VM timers use bounded mode and scope tables and packed durations",
           "[event-vm]") {
   RecordingHost host;
-  Run(event::ScriptConfigureTimer, host, {0, 1, 3, 1, 0x81, 0x23, 0x45});
+  Run(event::ScriptConfigureTimer, host, {0x5A, 1, 3, 1, 0x81, 0x23, 0x45});
   CHECK(host.timer == std::tuple{22, 66, static_cast<int>(0x81234500U)});
-  Run(event::ScriptConfigureTimer, host, {0, 1, 3, 2, 0, 0, 0});
-  Run(event::ScriptConfigureTimer, host, {0, 1, 4, 1, 0, 0, 0});
+  Run(event::ScriptConfigureTimer, host, {0x5A, 1, 3, 2, 0, 0, 0});
+  Run(event::ScriptConfigureTimer, host, {0x5A, 1, 4, 1, 0, 0, 0});
   CHECK(host.refusals == std::vector{std::pair{Refusal::kTimerMode, 2},
                                      std::pair{Refusal::kTimerScope, 4}});
-  Run(event::ScriptConfigureTimer, host, {0, 0, 255, 255, 0, 0, 0});
+  Run(event::ScriptConfigureTimer, host, {0x5A, 0, 255, 255, 0, 0, 0});
   CHECK(host.calls == std::vector<std::string>{"StartTimer", "ResetTimer"});
 }
 
-TEST_CASE("VM script headers bind table-relative entries", "[event-vm]") {
+TEST_CASE("VM script programs bind their data and first instruction",
+          "[event-vm]") {
   RecordingHost host;
-  Header(host);
+  PrepareProgram(host);
   CHECK(event::InitializeEventScriptData(At(0), host));
-  CHECK(host.cursors[0] == At(16));
-  CHECK(host.strings == At(80));
-  CHECK(host.styles[9] == At(64));
-  CHECK(host.styles[15] == At(68));
-  CHECK_FALSE(host.styles[10].Present());
-  CHECK(host.patterns[0] == At(96));
-  CHECK(host.patterns[7] == At(100));
+  CHECK(host.cursors[0] == At(0));
+  CHECK(host.data == At(0));
   CHECK(host.refusals.empty());
 }
 
-TEST_CASE("VM short headers clear previously bound views", "[event-vm]") {
+TEST_CASE("VM empty programs clear previously bound data", "[event-vm]") {
   RecordingHost host;
-  Header(host);
+  PrepareProgram(host);
   REQUIRE(event::InitializeEventScriptData(At(0), host));
-  host.regions[1].resize(7);
+  host.regions[1].commands.clear();
   CHECK_FALSE(event::InitializeEventScriptData(At(0), host));
   CHECK_FALSE(host.cursors[0].Present());
-  CHECK_FALSE(host.strings.Present());
-  CHECK(std::ranges::none_of(host.styles, &Location::Present));
-  CHECK(std::ranges::none_of(host.patterns, &Location::Present));
+  CHECK_FALSE(host.data.Present());
   REQUIRE(host.refusals.size() == 1);
   CHECK(host.refusals[0].first == Refusal::kScriptHeader);
 }
 
-TEST_CASE(
-    "VM header bindings refuse offsets and partial tables past the region",
-    "[event-vm]") {
-  RecordingHost host;
-  Header(host);
-  Half(host.regions[1], 2, 128);
-  Half(host.regions[1], 4, 127);
-  Half(host.regions[1], 48, 255);
-  CHECK_FALSE(event::InitializeEventScriptData(At(0), host));
-  CHECK_FALSE(host.strings.Present());
-  CHECK(std::ranges::none_of(host.styles, &Location::Present));
-  CHECK_FALSE(host.patterns[0].Present());
-  CHECK_FALSE(host.patterns[7].Present());
-  CHECK_FALSE(host.cursors[0].Present());
-  CHECK(host.refusals.size() == 9);
-}
-
 namespace {
 void ResetDirtyEvent(RecordingHost& host) {
-  Header(host);
+  PrepareProgram(host);
   host.flags.fill(77);
   host.waits.fill(9);
   host.cursors.fill(At(7));
@@ -1797,28 +1608,27 @@ TEST_CASE("VM event initialization clears transitions and per-event waits",
         std::vector<std::string>{"CancelTweens", "CaptureMusic", "ClearFile"});
 }
 
-TEST_CASE("VM dispatch distinguishes hold yield stop finish and relative jumps",
+TEST_CASE("VM dispatch distinguishes hold yield stop finish and branches",
           "[event-vm]") {
   for (Kind kind :
        {Kind::kHold, Kind::kAdvanceAndYield, Kind::kStop, Kind::kFinish}) {
     RecordingHost host;
-    host.regions[1].resize(20);
-    host.sizes[0] = 3;
+    host.regions[1].commands.resize(20);
     host.cursors[1] = At(5);
     host.dispatch = [kind](Location, int) { return Flow::Of(kind); };
     CHECK(event::ExecuteScriptThread(event::ScriptThreadId::kContext1, host) ==
           (kind == Kind::kFinish));
-    const auto expected = kind == Kind::kAdvanceAndYield ? At(8)
+    const auto expected = kind == Kind::kAdvanceAndYield ? At(6)
                           : kind == Kind::kStop          ? Location{}
                                                          : At(5);
     CHECK(host.cursors[1] == expected);
     CHECK(host.instructions.size() == 1);
   }
   RecordingHost host;
-  host.regions[1].resize(20);
+  host.regions[1].commands.resize(20);
   host.cursors[0] = At(5);
   host.dispatch = [](Location location, int) {
-    return location.offset == 5 ? Flow::JumpBy(-3) : Flow::Of(Kind::kHold);
+    return location.index == 5 ? Flow::Branch(2) : Flow::Of(Kind::kHold);
   };
   CHECK_FALSE(event::ExecuteScriptThread(event::ScriptThreadId::kMain, host));
   CHECK(host.cursors[0] == At(2));
@@ -1826,13 +1636,11 @@ TEST_CASE("VM dispatch distinguishes hold yield stop finish and relative jumps",
 }
 
 TEST_CASE("VM dispatch stops invalid jumps", "[event-vm]") {
-  for (int displacement : {-6, 15, std::numeric_limits<int>::max()}) {
+  for (int target : {-1, 20, std::numeric_limits<int>::max()}) {
     RecordingHost host;
-    host.regions[1].resize(20);
+    host.regions[1].commands.resize(20);
     host.cursors[0] = At(5);
-    host.dispatch = [displacement](Location, int) {
-      return Flow::JumpBy(displacement);
-    };
+    host.dispatch = [target](Location, int) { return Flow::Branch(target); };
     CHECK_FALSE(event::ExecuteScriptThread(event::ScriptThreadId::kMain, host));
     CHECK_FALSE(host.cursors[0].Present());
     REQUIRE(host.refusals.size() == 1);
@@ -1840,38 +1648,17 @@ TEST_CASE("VM dispatch stops invalid jumps", "[event-vm]") {
   }
 }
 
-TEST_CASE("VM dispatch stops before a truncated instruction", "[event-vm]") {
-  RecordingHost host;
-  host.regions[1].resize(3);
-  host.cursors[0] = At(1);
-  host.sizes[0] = 3;
-  CHECK_FALSE(event::ExecuteScriptThread(event::ScriptThreadId::kMain, host));
-  CHECK(host.instructions.empty());
-  CHECK(host.refusals.back().first == Refusal::kCursorOutsideScript);
-}
-
-TEST_CASE("VM dispatch stops on a zero-sized advancing opcode", "[event-vm]") {
-  RecordingHost host;
-  host.regions[1].resize(3);
-  host.cursors[0] = At(1);
-  host.sizes[0] = 0;
-  host.dispatch = [](Location, int) { return Flow::Of(Kind::kAdvance); };
-  CHECK_FALSE(event::ExecuteScriptThread(event::ScriptThreadId::kMain, host));
-  CHECK_FALSE(host.cursors[0].Present());
-  CHECK(host.refusals.back().first == Refusal::kZeroLengthOpcode);
-}
-
 TEST_CASE("VM dispatch refuses an in-region self-jump at the exact budget",
           "[event-vm][event-vm-budget]") {
   RecordingHost host;
-  host.regions[1].resize(1);
+  host.regions[1].commands.resize(1);
   host.cursors[0] = At(0);
   std::size_t steps = 0;
   host.dispatch = [&steps](Location, int) {
     if (++steps > event::kScriptDispatchBudget) {
       throw std::runtime_error("VM exceeded its dispatch budget");
     }
-    return Flow::JumpBy(0);
+    return Flow::Branch(0);
   };
   CHECK_NOTHROW(event::ExecuteScriptThread(event::ScriptThreadId::kMain, host));
   CHECK(steps == event::kScriptDispatchBudget);
@@ -1881,42 +1668,17 @@ TEST_CASE("VM dispatch refuses an in-region self-jump at the exact budget",
                               static_cast<int>(event::kScriptDispatchBudget)}});
 }
 
-TEST_CASE("VM context continuation refuses offset wrap before publication",
-          "[event-vm][event-vm-budget]") {
-  RecordingHost host;
-  host.cursors[1] = At(17);
-  const Location source = At(std::numeric_limits<std::uint32_t>::max() - 3);
-  CHECK(Run(event::CommandStartScriptContext, host, {0, 1, 0, 0}, 0, source)
-            .kind == Kind::kStop);
-  CHECK(host.cursors[1] == At(17));
-  CHECK(host.refusals ==
-        std::vector{std::pair{Refusal::kJumpOutsideScript, 4}});
-}
-
-TEST_CASE("VM subroutine continuation refuses offset wrap before saving",
-          "[event-vm][event-vm-budget]") {
-  RecordingHost host;
-  host.return_to = At(17);
-  const Location source = At(std::numeric_limits<std::uint32_t>::max() - 5);
-  CHECK(
-      Run(event::CommandSpecialOperation, host, {0, 16, 0, 0, 0, 0}, 0, source)
-          .kind == Kind::kStop);
-  CHECK(host.return_to == At(17));
-  CHECK(host.refusals ==
-        std::vector{std::pair{Refusal::kJumpOutsideScript, 6}});
-}
-
 TEST_CASE("VM permits all terminal flows on the last budgeted instruction",
           "[event-vm][event-vm-budget]") {
   for (Kind terminal :
        {Kind::kHold, Kind::kAdvanceAndYield, Kind::kStop, Kind::kFinish}) {
     RecordingHost host;
-    host.regions[1].resize(2);
+    host.regions[1].commands.resize(2);
     host.cursors[0] = At(0);
     std::size_t steps = 0;
     host.dispatch = [&steps, terminal](Location, int) {
       return ++steps == event::kScriptDispatchBudget ? Flow::Of(terminal)
-                                                     : Flow::JumpBy(0);
+                                                     : Flow::Branch(0);
     };
     CHECK(event::ExecuteScriptThread(event::ScriptThreadId::kMain, host) ==
           (terminal == Kind::kFinish));
@@ -1932,13 +1694,13 @@ TEST_CASE("VM permits all terminal flows on the last budgeted instruction",
 TEST_CASE("VM dispatch budgets renew independently for each thread and frame",
           "[event-vm][event-vm-budget]") {
   RecordingHost host;
-  host.regions[1].resize(1);
+  host.regions[1].commands.resize(1);
   host.cursors.fill(At(0));
   std::array<std::size_t, event::kScriptThreadCount> steps{};
   host.dispatch = [&steps](Location, int thread) {
     return ++steps.at(thread) % event::kScriptDispatchBudget == 0
                ? Flow::Of(Kind::kHold)
-               : Flow::JumpBy(0);
+               : Flow::Branch(0);
   };
   for (std::size_t frame = 1; frame <= 2; ++frame) {
     for (int thread : {0, 3}) {
@@ -1954,8 +1716,8 @@ TEST_CASE("VM dispatch budgets renew independently for each thread and frame",
 TEST_CASE("VM cross-region jumps cannot renew a thread dispatch budget",
           "[event-vm][event-vm-budget]") {
   RecordingHost host;
-  host.regions[1].resize(1);
-  host.regions[2].resize(1);
+  host.regions[1].commands.resize(1);
+  host.regions[2].commands.resize(1);
   host.cursors[0] = At(0);
   std::size_t steps = 0;
   host.dispatch = [&steps](Location location, int) {
@@ -1974,60 +1736,55 @@ TEST_CASE("VM cross-region jumps cannot renew a thread dispatch budget",
                               static_cast<int>(event::kScriptDispatchBudget)}});
 }
 
-TEST_CASE("VM continuation arithmetic preserves the last representable offset",
+TEST_CASE("VM continuation arithmetic preserves the last representable index",
           "[event-vm][event-vm-budget]") {
   RecordingHost host;
-  constexpr auto kLastOffset = std::numeric_limits<std::uint32_t>::max();
+  constexpr auto kLastIndex = std::numeric_limits<std::uint32_t>::max();
   host.generations[1] = 9;
   host.generations[3] = 11;
-  CHECK(Run(event::CommandStartScriptContext, host, {0, 1, 0, 0}, 0,
-            At(kLastOffset - 4, Region::kEventScript, 9))
-            .kind == Kind::kJumpBy);
-  CHECK(host.cursors[1] == At(kLastOffset, Region::kEventScript, 9));
-  CHECK(Run(event::CommandSpecialOperation, host, {0, 16, 0, 0, 0, 0}, 0,
-            At(kLastOffset - 6, Region::kEventScript, 9)) ==
+  CHECK(Run(event::CommandStartScriptContext, host, {0xF5, 1, 0, 0}, 0,
+            At(kLastIndex - 1, Region::kEventScript, 9))
+            .kind == Kind::kBranch);
+  CHECK(host.cursors[1] == At(kLastIndex, Region::kEventScript, 9));
+  CHECK(Run(event::CommandSpecialOperation, host, {0xB7, 16, 0}, 0,
+            At(kLastIndex - 1, Region::kEventScript, 9)) ==
         Flow::JumpTo(At(0, Region::kSubroutine, 11)));
-  CHECK(host.return_to == At(kLastOffset, Region::kEventScript, 9));
+  CHECK(host.return_to == At(kLastIndex, Region::kEventScript, 9));
   CHECK(host.refusals.empty());
 }
 
 TEST_CASE("VM thread contexts start wait release and reject invalid indices",
           "[event-vm]") {
   RecordingHost host;
-  CHECK(Run(event::CommandStartScriptContext, host, {0, 3, 12, 0}, 0, At(20)) ==
-        Flow::JumpBy(12));
-  CHECK(host.cursors[3] == At(24));
-  CHECK(Run(event::CommandWaitScriptContext, host, {0, 3}).kind == Kind::kHold);
-  CHECK(Run(event::CommandWaitScriptContext, host, {0, 0x83}).kind ==
+  CHECK(Run(event::CommandStartScriptContext, host, {0xF5, 3, 12, 0}, 0,
+            At(20)) == Flow::Branch(12));
+  CHECK(host.cursors[3] == At(21));
+  CHECK(Run(event::CommandWaitScriptContext, host, {0xF4, 3}).kind ==
+        Kind::kHold);
+  CHECK(Run(event::CommandWaitScriptContext, host, {0xF4, 0x83}).kind ==
         Kind::kAdvance);
   CHECK_FALSE(host.cursors[3].Present());
-  CHECK(Run(event::CommandWaitScriptContext, host, {0, 3}).kind ==
+  CHECK(Run(event::CommandWaitScriptContext, host, {0xF4, 3}).kind ==
         Kind::kAdvance);
-  Run(event::CommandStartScriptContext, host, {0, 4, 12, 0});
+  Run(event::CommandStartScriptContext, host, {0xF5, 4, 12, 0});
   CHECK(host.refusals.back() == std::pair{Refusal::kScriptThread, 4});
 }
 
 TEST_CASE("VM subroutines share typed return locations", "[event-vm]") {
   RecordingHost host;
-  CHECK(Run(event::CommandSpecialOperation, host, {0, 16, 0}, 0, At(7)) ==
+  CHECK(Run(event::CommandSpecialOperation, host, {0xB7, 16, 0}, 0, At(7)) ==
         Flow::JumpTo(At(0, Region::kSubroutine)));
-  CHECK(host.return_to == At(13));
-  CHECK(Run(event::ScriptReturnToSavedAddress, host, {0}) ==
-        Flow::JumpTo(At(13)));
+  CHECK(host.return_to == At(8));
+  CHECK(Run(event::ScriptReturnToSavedAddress, host, {0x48}) ==
+        Flow::JumpTo(At(8)));
 }
 
-TEST_CASE("VM opcode sizes preserve byte values and refuse absent entries",
+TEST_CASE("VM opcode sizes follow the catalog and return zero for unknowns",
           "[event-vm][event-opcode-size]") {
-  RecordingHost host;
-  for (std::size_t opcode = 0; opcode < host.sizes.size(); ++opcode) {
-    host.sizes[opcode] = static_cast<std::uint8_t>(opcode);
-  }
-  for (const std::size_t extent : {0U, 1U, 17U, 255U, 256U}) {
-    host.size_table_extent = extent;
-    for (int opcode = 0; opcode < 256; ++opcode) {
-      CHECK(event::OpcodeSize(static_cast<std::uint8_t>(opcode), host) ==
-            (static_cast<std::size_t>(opcode) < extent ? opcode : 0));
-    }
+  for (int opcode = 0; opcode < 256; ++opcode) {
+    const auto code = static_cast<std::uint8_t>(opcode);
+    const auto* spec = VS::Content::FindEventOpcode(code);
+    CHECK(event::OpcodeSize(code) == (spec != nullptr ? spec->length : 0));
   }
 }
 
@@ -2064,13 +1821,19 @@ TEST_CASE("VM cutscene idle cleanup preserves every loaded actor slot",
 TEST_CASE("VM skip completion restores the three palettes and texture",
           "[event-vm]") {
   RecordingHost host;
-  host.regions[1] = {0, 0x82, 5, 0, 0, 0x0F};
+  host.regions[1].commands = {
+      {.opcode = 0x43},
+      test_support::CommandFromBytes({0x50, 0x72, 0xA8, 1}),
+      {.opcode = 0x0F}};
   event::FinishSkippedCutscene(At(0), host);
   CHECK(host.calls.empty());
   REQUIRE(host.palette_passes.size() == 3);
-  CHECK(host.palette_passes[0][1] == 0x08);
-  CHECK(host.palette_passes[1][1] == 0x18);
-  CHECK(host.palette_passes[2][1] == 0x28);
+  for (int pass = 0; pass < 3; ++pass) {
+    CHECK(host.palette_passes[pass] ==
+          test_support::CommandFromBytes(
+              {0x70, static_cast<std::uint8_t>((pass << 4) | 8), 1, 0x20, 0, 0,
+               0, 0}));
+  }
   REQUIRE(host.moves.size() == 1);
   CHECK(host.moves[0] == event::TextureMove{470, 384, 18, 36, 16, 400});
   CHECK(host.refusals.empty());
@@ -2080,10 +1843,9 @@ TEST_CASE("VM skip marker scans match only at opcode boundaries",
           "[event-vm]") {
   for (const bool aligned : {false, true}) {
     RecordingHost host;
-    host.sizes[1] = 5;
-    host.regions[1] =
-        aligned ? std::vector<std::uint8_t>{1, 0, 0, 0, 0, 0x82, 5, 0, 0, 0x0F}
-                : std::vector<std::uint8_t>{1, 0x82, 5, 0, 0, 0x0F};
+    auto marker = test_support::CommandFromBytes({0x50, 0x72, 0xA8, 1});
+    if (!aligned) marker.opcode = 0x43;
+    host.regions[1].commands = {marker, {.opcode = 0x0F}};
     host.flags[0xA8] = 7;
     event::FinishSkippedCutscene(At(0), host);
     CHECK(host.calls == (aligned ? std::vector<std::string>{}
@@ -2096,18 +1858,18 @@ TEST_CASE("VM skip marker scans match only at opcode boundaries",
 TEST_CASE("VM skip sound scans stop at the end opcode or invalid extent",
           "[event-vm]") {
   RecordingHost host;
-  host.regions[1] = {0x0F};
+  host.regions[1].commands = {
+      {.opcode = 0x0F}, test_support::CommandFromBytes({0x50, 0x72, 0xA8, 1})};
   event::FinishSkippedCutscene(At(0), host);
   CHECK(host.calls == std::vector<std::string>{"RoomSound"});
-  host.regions[1] = {0x82, 5};
-  host.sizes[0x82] = 0;
+  host.regions[1].commands = {{.opcode = 0x43}};
   event::FinishSkippedCutscene(At(0), host);
   CHECK(host.refusals.back().first == Refusal::kUnboundedSkipScan);
 }
 
 namespace {
 void SkipMainThread(RecordingHost& host) {
-  host.regions[1].resize(4);
+  host.regions[1].commands.resize(4);
   host.cursors[0] = At(0);
   host.skip = event::CutsceneSkip::kSkippable;
   host.start = host.stop_music = host.forced = true;
@@ -2145,7 +1907,7 @@ TEST_CASE(
     "VM playback requires confirmation before initializing camera and actors",
     "[event-vm]") {
   RecordingHost host;
-  Header(host);
+  PrepareProgram(host);
   CHECK(event::UpdateEventPlayback(host) == 0);
   CHECK(event::RequestEventStart(host) == 1);
   CHECK_FALSE(host.confirmed);
@@ -2162,7 +1924,7 @@ TEST_CASE(
 TEST_CASE("VM file playback waits for loading and adopts chained data",
           "[event-vm]") {
   RecordingHost host;
-  Header(host);
+  PrepareProgram(host);
   host.phase = event::PlaybackPhase::kStarting;
   CHECK(event::UpdateEventPlayback(host) == 2);
   CHECK(host.phase == event::PlaybackPhase::kLoading);
@@ -2172,27 +1934,26 @@ TEST_CASE("VM file playback waits for loading and adopts chained data",
   host.chained = true;
   event::UpdateEventPlayback(host);
   CHECK(host.phase == event::PlaybackPhase::kRunning);
-  CHECK(host.cursors[0] == At(16));
+  CHECK(host.cursors[0] == At(0));
   CHECK_FALSE(host.chained);
   const auto released = std::ranges::find(host.calls, "ReleaseFile");
   const auto adopted = std::ranges::find(host.calls, "AdoptChained");
   CHECK(released < adopted);
 }
 
-TEST_CASE(
-    "VM room and door playback validate header locations and missing files",
-    "[event-vm]") {
+TEST_CASE("VM room and door playback bind programs and reject missing files",
+          "[event-vm]") {
   RecordingHost host;
-  Header(host);
+  PrepareProgram(host);
   host.source = event::EventSource::kRoomEntryScript;
   host.phase = event::PlaybackPhase::kStarting;
   event::UpdateEventPlayback(host);
-  CHECK(host.cursors[0] == At(16));
+  CHECK(host.cursors[0] == At(0));
   host.regions[2] = host.regions[1];
   host.source = event::EventSource::kDoorScript;
   host.phase = event::PlaybackPhase::kStarting;
   event::UpdateEventPlayback(host);
-  CHECK(host.cursors[0] == At(16, Region::kDoorEvents));
+  CHECK(host.cursors[0] == At(0, Region::kDoorEvents));
   host.phase = event::PlaybackPhase::kLoading;
   host.file = event::EventFileStatus::kNone;
   event::UpdateEventPlayback(host);
@@ -2204,7 +1965,7 @@ TEST_CASE(
     "VM door playback binds the selected entry and refuses a negative one",
     "[event-vm]") {
   RecordingHost host;
-  Header(host);
+  PrepareProgram(host);
   host.regions[2] = host.regions[1];
   host.source = event::EventSource::kDoorScript;
   // Any entry the selector names is bound as the door script; no table
@@ -2214,7 +1975,7 @@ TEST_CASE(
     host.phase = event::PlaybackPhase::kStarting;
     event::UpdateEventPlayback(host);
     CHECK(host.door_entry == static_cast<std::size_t>(selector));
-    CHECK(host.cursors[0] == At(16, Region::kDoorEvents));
+    CHECK(host.cursors[0] == At(0, Region::kDoorEvents));
   }
   host.event_id = -1;
   host.phase = event::PlaybackPhase::kStarting;
@@ -2228,7 +1989,7 @@ TEST_CASE(
 TEST_CASE("VM finished playback waits for the camera before releasing actors",
           "[event-vm]") {
   RecordingHost host;
-  host.regions[1].resize(5);
+  host.regions[1].commands.resize(5);
   host.cursors[0] = At(0);
   host.cursors[1] = At(1);
   host.phase = event::PlaybackPhase::kRunning;
@@ -2255,7 +2016,7 @@ TEST_CASE("VM easing curves decode every packed mode and signed power",
   RecordingHost host;
   for (unsigned operand = 0; operand < 256; ++operand) {
     Run(event::ScriptConfigureEasingCurve, host,
-        {0, static_cast<std::uint8_t>(operand)});
+        {0x5F, static_cast<std::uint8_t>(operand)});
     const auto curve = host.curves[operand >> 6];
     CHECK(curve.family == ((operand >> 4) & 3));
     const int power = static_cast<int>(operand & 15);
@@ -2324,15 +2085,15 @@ TEST_CASE("VM actor reference resolution preserves every encoded halfword",
 
 TEST_CASE("VM special operations preserve reward phases", "[event-vm]") {
   RecordingHost host;
-  CHECK(Run(event::CommandSpecialOperation, host, {0, 1, 0}).kind ==
+  CHECK(Run(event::CommandSpecialOperation, host, {0xB7, 1, 0}).kind ==
         Kind::kHold);
   CHECK(host.flags[0xB6] == 3);
   CHECK(host.menu_transition);
   host.rewards_pending = true;
-  CHECK(Run(event::CommandSpecialOperation, host, {0, 1, 0}).kind ==
+  CHECK(Run(event::CommandSpecialOperation, host, {0xB7, 1, 0}).kind ==
         Kind::kHold);
   host.rewards_pending = false;
-  CHECK(Run(event::CommandSpecialOperation, host, {0, 1, 0}).kind ==
+  CHECK(Run(event::CommandSpecialOperation, host, {0xB7, 1, 0}).kind ==
         Kind::kAdvance);
   CHECK_FALSE(host.menu_transition);
   CHECK(host.flags[0xB6] == 0);
@@ -2342,11 +2103,11 @@ TEST_CASE("VM special operations preserve reward phases", "[event-vm]") {
 TEST_CASE("VM special operations reject pitch presets past their table",
           "[event-vm]") {
   RecordingHost host;
-  Run(event::CommandSpecialOperation, host, {0, 10, 3});
+  Run(event::CommandSpecialOperation, host, {0xB7, 10, 3});
   REQUIRE(host.special.size() == 1);
   CHECK(host.special[0] ==
         std::pair{event::SpecialOperation::kSetCameraPitchPreset, -300});
-  Run(event::CommandSpecialOperation, host, {0, 10, 4});
+  Run(event::CommandSpecialOperation, host, {0xB7, 10, 4});
   CHECK(host.special.size() == 1);
   CHECK(host.refusals.back() == std::pair{Refusal::kPitchPreset, 4});
 }
@@ -2355,16 +2116,16 @@ TEST_CASE(
     "VM event chaining and finish retain allocation queue and dialog ordering",
     "[event-vm]") {
   RecordingHost host;
-  Run(event::CommandLoadNextEvent, host, {0, 0x34, 0x12});
+  Run(event::CommandLoadNextEvent, host, {0xF7, 0x34, 0x12});
   CHECK(host.event_id == 0x1234);
   CHECK(host.chained);
   CHECK(host.queued_buffer == event::EventBuffer::kChained);
   CHECK(host.calls == std::vector<std::string>{"AllocateChained", "QueueFile"});
   host.text_open[7] = true;
-  CHECK(Run(event::CommandFinishEvent, host, {0}).kind == Kind::kHold);
+  CHECK(Run(event::CommandFinishEvent, host, {0xFF}).kind == Kind::kHold);
   CHECK(host.tick_speed == 0);
   host.text_open[7] = false;
-  CHECK(Run(event::CommandFinishEvent, host, {0}).kind == Kind::kFinish);
+  CHECK(Run(event::CommandFinishEvent, host, {0xFF}).kind == Kind::kFinish);
   CHECK(host.tick_speed == 2);
 }
 
@@ -2389,16 +2150,19 @@ TEST_CASE("VM table initialization clears every runnable thread and wait",
 TEST_CASE("VM simple opcodes retain their control results and diagnostics",
           "[event-vm]") {
   RecordingHost host;
-  CHECK(Run(event::ScriptNoOperation, host, {0}).kind == Kind::kAdvance);
-  CHECK(Run(event::ScriptYieldFrame, host, {0}).kind == Kind::kAdvanceAndYield);
+  CHECK(Run(event::ScriptNoOperation, host, {0x43}).kind == Kind::kAdvance);
+  CHECK(Run(event::ScriptYieldFrame, host, {0x0B}).kind ==
+        Kind::kAdvanceAndYield);
   CHECK(Run(event::ScriptReportInvalidOpcode, host, {0}).kind ==
         Kind::kAdvance);
   CHECK(host.calls == std::vector<std::string>{"InvalidOpcode"});
-  CHECK(Run(event::ScriptWaitForEventFile, host, {0}).kind == Kind::kAdvance);
+  CHECK(Run(event::ScriptWaitForEventFile, host, {0x0A}).kind ==
+        Kind::kAdvance);
   host.file = event::EventFileStatus::kLoading;
-  CHECK(Run(event::ScriptWaitForEventFile, host, {0}).kind == Kind::kHold);
+  CHECK(Run(event::ScriptWaitForEventFile, host, {0x0A}).kind == Kind::kHold);
   host.file = event::EventFileStatus::kReady;
-  CHECK(Run(event::ScriptWaitForEventFile, host, {0}).kind == Kind::kAdvance);
+  CHECK(Run(event::ScriptWaitForEventFile, host, {0x0A}).kind ==
+        Kind::kAdvance);
 }
 
 TEST_CASE("VM missing file startup terminates its loading wait",
@@ -2410,35 +2174,20 @@ TEST_CASE("VM missing file startup terminates its loading wait",
   CHECK(host.refusals == std::vector{std::pair{Refusal::kMissingEventFile, 0}});
 }
 
-TEST_CASE("VM refuses to run a truncated starting script",
+TEST_CASE("VM refuses to start an empty program",
           "[event-vm][event-vm-failure]") {
   RecordingHost host;
-  host.phase = event::PlaybackPhase::kStarting;
-  host.source = event::EventSource::kRoomEntryScript;
-  host.regions[1].resize(7);
-  event::UpdateEventPlayback(host);
-  CHECK(host.phase == event::PlaybackPhase::kIdle);
-  CHECK_FALSE(host.cursors[0].Present());
-}
-
-TEST_CASE("VM refuses to run a script with malformed header tables",
-          "[event-vm][event-vm-failure]") {
-  RecordingHost host;
-  Header(host);
-  Half(host.regions[1], 48, 255);
   host.phase = event::PlaybackPhase::kStarting;
   host.source = event::EventSource::kRoomEntryScript;
   event::UpdateEventPlayback(host);
   CHECK(host.phase == event::PlaybackPhase::kIdle);
   CHECK_FALSE(host.cursors[0].Present());
-  CHECK_FALSE(host.strings.Present());
-  CHECK(std::ranges::none_of(host.patterns, &Location::Present));
 }
 
 TEST_CASE("VM startup queue refusal clears borrowed views and every cursor",
           "[event-vm][event-vm-failure]") {
   RecordingHost host;
-  Header(host);
+  PrepareProgram(host);
   REQUIRE(event::InitializeEventScriptData(At(0), host));
   host.phase = event::PlaybackPhase::kStarting;
   host.queue_succeeds = false;
@@ -2448,7 +2197,7 @@ TEST_CASE("VM startup queue refusal clears borrowed views and every cursor",
   CHECK(host.phase == event::PlaybackPhase::kIdle);
   CHECK(host.file == event::EventFileStatus::kNone);
   CHECK_FALSE(host.return_to.Present());
-  CHECK_FALSE(host.strings.Present());
+  CHECK_FALSE(host.data.Present());
   CHECK(host.cursors == std::array<Location, 4>{});
   CHECK(host.waits == std::array<std::int16_t, 4>{});
   CHECK(host.refusals == std::vector{std::pair{Refusal::kEventFileQueue, 0}});
@@ -2474,7 +2223,7 @@ TEST_CASE("VM failed file reads release the request before chained storage",
           "[event-vm][event-vm-failure]") {
   for (bool chained : {false, true}) {
     RecordingHost host;
-    Header(host);
+    PrepareProgram(host);
     host.phase = event::PlaybackPhase::kLoading;
     host.file = event::EventFileStatus::kFailed;
     host.chained = host.owns_chained = chained;
@@ -2507,15 +2256,15 @@ TEST_CASE("VM pending reads retain their destination and all loading state",
 TEST_CASE("VM adoption failure never starts or reads the previous main script",
           "[event-vm][event-vm-failure]") {
   RecordingHost host;
-  Header(host);
-  const auto previous = host.regions[1];
+  PrepareProgram(host);
+  const auto previous = host.regions[1].commands;
   host.phase = event::PlaybackPhase::kLoading;
   host.file = event::EventFileStatus::kReady;
   host.chained = host.owns_chained = true;
   host.adoption_succeeds = false;
   event::UpdateEventPlayback(host);
   CHECK(host.phase == event::PlaybackPhase::kIdle);
-  CHECK(host.regions[1] == previous);
+  CHECK(host.regions[1].commands == previous);
   CHECK(host.region_reads.empty());
   CHECK_FALSE((host.chained || host.owns_chained));
   CHECK(host.calls == std::vector<std::string>{"ReleaseFile", "AdoptChained",
@@ -2524,12 +2273,11 @@ TEST_CASE("VM adoption failure never starts or reads the previous main script",
         std::vector{std::pair{Refusal::kChainedEventAdoption, 0}});
 }
 
-TEST_CASE("VM completed malformed file headers do not enter running playback",
+TEST_CASE("VM completed empty programs do not enter running playback",
           "[event-vm][event-vm-failure]") {
   RecordingHost host;
   host.phase = event::PlaybackPhase::kLoading;
   host.file = event::EventFileStatus::kReady;
-  host.regions[1].resize(16);
   event::UpdateEventPlayback(host);
   CHECK(host.phase == event::PlaybackPhase::kIdle);
   CHECK(host.file == event::EventFileStatus::kNone);
@@ -2543,7 +2291,7 @@ TEST_CASE("VM chain allocation refusal preserves the selector and never queues",
   RecordingHost host;
   host.event_id = 17;
   host.chained_allocates = false;
-  CHECK(Run(event::CommandLoadNextEvent, host, {0, 0x34, 0x12}).kind ==
+  CHECK(Run(event::CommandLoadNextEvent, host, {0xF7, 0x34, 0x12}).kind ==
         Kind::kStop);
   CHECK(host.event_id == 17);
   CHECK_FALSE((host.chained || host.owns_chained));
@@ -2558,7 +2306,7 @@ TEST_CASE("VM chain queue refusal discards prepared storage",
   RecordingHost host;
   host.event_id = 17;
   host.queue_succeeds = false;
-  CHECK(Run(event::CommandLoadNextEvent, host, {0, 0x34, 0x12}).kind ==
+  CHECK(Run(event::CommandLoadNextEvent, host, {0xF7, 0x34, 0x12}).kind ==
         Kind::kStop);
   CHECK(host.event_id == 17);
   CHECK_FALSE((host.chained || host.owns_chained));
@@ -2573,10 +2321,10 @@ TEST_CASE("VM chain queue refusal permits a successful retry",
           "[event-vm][event-vm-failure]") {
   RecordingHost host;
   host.queue_succeeds = false;
-  REQUIRE(Run(event::CommandLoadNextEvent, host, {0, 0x34, 0x12}).kind ==
+  REQUIRE(Run(event::CommandLoadNextEvent, host, {0xF7, 0x34, 0x12}).kind ==
           Kind::kStop);
   host.queue_succeeds = true;
-  CHECK(Run(event::CommandLoadNextEvent, host, {0, 0x34, 0x12}).kind ==
+  CHECK(Run(event::CommandLoadNextEvent, host, {0xF7, 0x34, 0x12}).kind ==
         Kind::kAdvance);
   CHECK(host.event_id == 0x1234);
   CHECK((host.chained && host.owns_chained));
@@ -2592,7 +2340,7 @@ TEST_CASE("VM repeated chain commands preserve the outstanding request",
     host.event_id = 17;
     host.file = status;
     host.chained = host.owns_chained = true;
-    CHECK(Run(event::CommandLoadNextEvent, host, {0, 0x34, 0x12}).kind ==
+    CHECK(Run(event::CommandLoadNextEvent, host, {0xF7, 0x34, 0x12}).kind ==
           Kind::kStop);
     CHECK(host.event_id == 17);
     CHECK(host.file == status);
@@ -2606,7 +2354,7 @@ TEST_CASE("VM file wait stops on a read failure without advancing",
           "[event-vm][event-vm-failure]") {
   RecordingHost host;
   host.file = event::EventFileStatus::kFailed;
-  CHECK(Run(event::ScriptWaitForEventFile, host, {0}).kind == Kind::kStop);
+  CHECK(Run(event::ScriptWaitForEventFile, host, {0x0A}).kind == Kind::kStop);
   CHECK(host.refusals == std::vector{std::pair{Refusal::kEventFileRead, 0}});
   CHECK(host.calls.empty());
 }
@@ -2623,8 +2371,7 @@ TEST_CASE("VM buffer initialization reports allocation refusal",
   CHECK(host.cursors == std::array<Location, 4>{});
   CHECK(host.waits == std::array<std::int16_t, 4>{});
   CHECK(host.refusals ==
-        std::vector{std::pair{Refusal::kEventBufferAllocation,
-                              static_cast<int>(event::kEventScriptBytes)}});
+        std::vector{std::pair{Refusal::kEventBufferAllocation, 0}});
   host.buffers_allocate = true;
   CHECK(event::InitializeScriptOpcodeTable(host));
 }
@@ -2656,10 +2403,10 @@ TEST_CASE("VM interrupted startup cancels writes before discarding their owner",
   CHECK(host.refusals == std::vector{std::pair{Refusal::kEventFileBusy, 0}});
 }
 
-TEST_CASE("VM direct load and header entry cannot discard a pending request",
+TEST_CASE("VM direct load and program entry cannot discard a pending request",
           "[event-vm][event-vm-failure]") {
   RecordingHost host;
-  Header(host);
+  PrepareProgram(host);
   host.file = event::EventFileStatus::kLoading;
   host.cursors[0] = At(20);
   CHECK_FALSE(event::QueueEventScriptLoad(event::EventBuffer::kScript, host));
@@ -2674,7 +2421,7 @@ TEST_CASE("VM direct load and header entry cannot discard a pending request",
 TEST_CASE("VM repeat initialization cancels writes before replacing buffers",
           "[event-vm][event-vm-failure]") {
   RecordingHost host;
-  Header(host);
+  PrepareProgram(host);
   REQUIRE(event::InitializeEventScriptData(At(0), host));
   host.calls.clear();
   host.file = event::EventFileStatus::kLoading;
@@ -2684,8 +2431,7 @@ TEST_CASE("VM repeat initialization cancels writes before replacing buffers",
   CHECK(host.file == event::EventFileStatus::kNone);
   CHECK_FALSE((host.chained || host.owns_chained));
   CHECK_FALSE(host.return_to.Present());
-  CHECK_FALSE(host.strings.Present());
-  CHECK(std::ranges::none_of(host.patterns, &Location::Present));
+  CHECK_FALSE(host.data.Present());
   CHECK(host.calls == std::vector<std::string>{"CancelFile", "DiscardChained",
                                                "AllocateBuffers"});
 }
@@ -2695,35 +2441,36 @@ TEST_CASE("VM cached flag equality preserves every unsigned byte value",
   RecordingHost host;
   for (int value : {0, 127, 128, 255}) {
     host.flags[511] = static_cast<std::uint8_t>(value);
-    Run(event::ScriptCacheFlagValue, host, {0, 0xFF, 1});
+    Run(event::ScriptCacheFlagValue, host, {0x46, 0xFF, 1});
     CHECK(Run(event::ScriptBranchOnCachedFlag, host,
-              {0, static_cast<std::uint8_t>(value), 0xF9, 0xFF}) ==
-          Flow::JumpBy(-7));
+              {0x47, static_cast<std::uint8_t>(value), 0xF9, 0xFF}) ==
+          Flow::Branch(-7));
     CHECK(Run(event::ScriptBranchOnCachedFlag, host,
-              {0, static_cast<std::uint8_t>(value ^ 1), 0xF9, 0xFF}) ==
+              {0x47, static_cast<std::uint8_t>(value ^ 1), 0xF9, 0xFF}) ==
           Flow::Of(Kind::kAdvance));
   }
-  CHECK(Run(event::ScriptJumpForward, host, {0, 0xF9, 0xFF}) ==
-        Flow::JumpBy(-7));
+  CHECK(Run(event::ScriptJumpForward, host, {0x42, 0xF9, 0xFF}) ==
+        Flow::Branch(-7));
 }
 
 TEST_CASE("VM button and inventory stores retain their encoded flag selectors",
           "[event-vm]") {
   RecordingHost host;
   host.inventory_count = 23;
-  Run(event::ScriptStoreInventoryItemPresence, host, {0, 0x34, 0x12, 0xFF, 3});
+  Run(event::ScriptStoreInventoryItemPresence, host,
+      {0x52, 0x34, 0x12, 0xFF, 3});
   CHECK(host.inventory_item == 0x1234);
   CHECK(host.flags[1023] == 23);
   host.previous = 0x3456;
   host.pressed = 0xA5;
-  Run(event::ScriptStoreButtonState, host, {0, 0xFF, 3});
+  Run(event::ScriptStoreButtonState, host, {0x56, 0xFF, 3});
   CHECK(host.flags[1023] == 0x56);
-  Run(event::ScriptStoreButtonState, host, {0, 0xFE, 0x83});
+  Run(event::ScriptStoreButtonState, host, {0x56, 0xFE, 0x83});
   CHECK(host.flags[1022] == 0xA5);
-  CHECK(Run(event::ScriptWaitForButtonAndYield, host, {0, 4}).kind ==
+  CHECK(Run(event::ScriptWaitForButtonAndYield, host, {0x15, 4}).kind ==
         Kind::kHold);
   host.buttons = 4;
-  CHECK(Run(event::ScriptWaitForButtonAndYield, host, {0, 4}).kind ==
+  CHECK(Run(event::ScriptWaitForButtonAndYield, host, {0x15, 4}).kind ==
         Kind::kAdvanceAndYield);
 }
 
@@ -2732,7 +2479,7 @@ void CheckInventoryCountStore(int count, int item, int flag) {
   RecordingHost host;
   host.inventory_count = count;
   CHECK(Run(event::ScriptStoreInventoryItemPresence, host,
-            {0, static_cast<std::uint8_t>(item),
+            {0x52, static_cast<std::uint8_t>(item),
              static_cast<std::uint8_t>(item >> 8),
              static_cast<std::uint8_t>(flag),
              static_cast<std::uint8_t>(flag >> 8)}) ==
@@ -2758,36 +2505,36 @@ TEST_CASE("VM inventory count stores retain signed ids and byte widths",
 TEST_CASE("VM end-cutscene opcodes retain branches unless finishing a skip",
           "[event-vm]") {
   RecordingHost host;
-  Run(event::ScriptBeginSkippableCutscene, host, {0, 0});
+  Run(event::ScriptBeginSkippableCutscene, host, {0x0D, 0});
   CHECK(host.skip == event::CutsceneSkip::kSkippable);
   CHECK(host.stop_music);
-  CHECK(Run(event::ScriptEndCutsceneAndJump, host, {0, 7, 0}) ==
-        Flow::JumpBy(7));
+  CHECK(Run(event::ScriptEndCutsceneAndJump, host, {0x0E, 7, 0}) ==
+        Flow::Branch(7));
   CHECK(host.skip == event::CutsceneSkip::kNone);
   host.forced = true;
-  CHECK(Run(event::ScriptBeginSkippableCutscene, host, {0, 1}).kind ==
+  CHECK(Run(event::ScriptBeginSkippableCutscene, host, {0x0D, 1}).kind ==
         Kind::kAdvanceAndYield);
   CHECK_FALSE(host.stop_music);
   host.skip = event::CutsceneSkip::kSkipping;
-  host.regions[1] = {0x0F};
-  CHECK(Run(event::ScriptEndCutscene, host, {0}).kind ==
+  host.regions[1].commands = {{.opcode = 0x0F}};
+  CHECK(Run(event::ScriptEndCutscene, host, {0x0F}).kind ==
         Kind::kAdvanceAndYield);
 }
 
 TEST_CASE("VM special unlock and actor-count operations store their results",
           "[event-vm]") {
   RecordingHost host;
-  Run(event::CommandSpecialOperation, host, {0, 3, 41});
+  Run(event::CommandSpecialOperation, host, {0xB7, 3, 41});
   CHECK(host.unlocked_action == 41);
   CHECK(host.flags[0xB1] == 1);
-  Run(event::CommandSpecialOperation, host, {0, 3, 41});
+  Run(event::CommandSpecialOperation, host, {0xB7, 3, 41});
   CHECK(host.flags[0xB1] == 0);
   host.disposition_count = 12;
-  Run(event::CommandSpecialOperation, host, {0, 4, 0});
+  Run(event::CommandSpecialOperation, host, {0xB7, 4, 0});
   CHECK(host.flags[0xB1] == 12);
-  Run(event::CommandSpecialOperation, host, {0, 2, 0});
+  Run(event::CommandSpecialOperation, host, {0xB7, 2, 0});
   CHECK(host.forced);
-  Run(event::CommandSpecialOperation, host, {0, 255, 0});
+  Run(event::CommandSpecialOperation, host, {0xB7, 255, 0});
   CHECK(host.calls.back() == "UndefinedSpecial");
 }
 
@@ -2797,7 +2544,7 @@ TEST_CASE(
   RecordingHost host;
   for (int operation : {0, 5, 6, 7, 8, 9, 11, 12, 13, 14, 15, 17}) {
     CHECK(Run(event::CommandSpecialOperation, host,
-              {0, static_cast<std::uint8_t>(operation), 201})
+              {0xB7, static_cast<std::uint8_t>(operation), 201})
               .kind == Kind::kAdvance);
     CHECK(host.special.back() ==
           std::pair{static_cast<event::SpecialOperation>(operation), 201});
@@ -2806,19 +2553,19 @@ TEST_CASE(
   host.event_id = 0x123;
   CHECK(event::PendingEventSelector(host) == 0x2123);
   CHECK(event::EventPlaybackState(host) == event::PlaybackPhase::kIdle);
-  Run(event::CommandSetTickSpeed, host, {0, 17});
+  Run(event::CommandSetTickSpeed, host, {0xF1, 17});
   CHECK(host.tick_speed == 17);
 }
 
 TEST_CASE("VM refuses a cursor after its region is replaced in place",
           "[event-vm][event-vm-lifetime]") {
   RecordingHost host;
-  host.regions[1] = {0x22};
+  host.regions[1].commands = {{.opcode = 0x22}};
   host.cursors[0] = {Region::kEventScript, 0};
-  const auto* original_address = host.regions[1].data();
-  host.regions[1][0] = 0x23;
+  const auto* original_address = host.regions[1].commands.data();
+  host.regions[1].commands[0].opcode = 0x23;
   ++host.generations[1];
-  REQUIRE(host.regions[1].data() == original_address);
+  REQUIRE(host.regions[1].commands.data() == original_address);
   host.dispatch = [](Location, int) { return Flow::Of(Kind::kStop); };
   CHECK_FALSE(event::ExecuteScriptThread(event::ScriptThreadId::kMain, host));
   CHECK(host.instructions.empty());
@@ -2828,47 +2575,41 @@ TEST_CASE("VM refuses a cursor after its region is replaced in place",
   CHECK_FALSE(host.cursors[0].Present());
 }
 
-TEST_CASE("VM headers preserve their mounted generation in every bound view",
+TEST_CASE("VM programs preserve their mounted generation in data bindings",
           "[event-vm][event-vm-lifetime]") {
   RecordingHost host;
-  Header(host);
+  PrepareProgram(host);
   host.generations[1] = 7;
   CHECK(event::InitializeEventScriptData(At(0, Region::kEventScript, 7), host));
-  CHECK(host.cursors[0] == At(16, Region::kEventScript, 7));
-  CHECK(host.strings == At(80, Region::kEventScript, 7));
-  CHECK(host.styles[9] == At(64, Region::kEventScript, 7));
-  CHECK(host.styles[15] == At(68, Region::kEventScript, 7));
-  CHECK(host.patterns[0] == At(96, Region::kEventScript, 7));
-  CHECK(host.patterns[7] == At(100, Region::kEventScript, 7));
+  CHECK(host.cursors[0] == At(0, Region::kEventScript, 7));
+  CHECK(host.data == At(0, Region::kEventScript, 7));
   CHECK(host.refusals.empty());
 }
 
-TEST_CASE("VM stale headers clear views without reading the replacement",
+TEST_CASE("VM stale programs clear data without reading the replacement",
           "[event-vm][event-vm-lifetime]") {
   RecordingHost host;
-  Header(host);
+  PrepareProgram(host);
   REQUIRE(event::InitializeEventScriptData(At(0), host));
   host.region_reads.clear();
   ++host.generations[1];
   CHECK_FALSE(event::InitializeEventScriptData(At(0), host));
   CHECK(host.region_reads.empty());
   CHECK_FALSE(host.cursors[0].Present());
-  CHECK_FALSE(host.strings.Present());
-  CHECK(std::ranges::none_of(host.styles, &Location::Present));
-  CHECK(std::ranges::none_of(host.patterns, &Location::Present));
+  CHECK_FALSE(host.data.Present());
   CHECK(host.refusals ==
         std::vector<std::pair<Refusal, int>>{{Refusal::kStaleScriptRegion, 1}});
 }
 
-TEST_CASE("VM relative jumps and yields retain a full-width generation",
+TEST_CASE("VM branches and yields retain a full-width generation",
           "[event-vm][event-vm-lifetime]") {
   RecordingHost host;
-  host.regions[1].resize(5);
+  host.regions[1].commands.resize(5);
   host.generations[1] = 0x100000001;
   host.cursors[0] = At(0, Region::kEventScript, 0x100000001);
   host.dispatch = [](Location location, int) {
-    return location.offset == 0 ? Flow::JumpBy(2)
-                                : Flow::Of(Kind::kAdvanceAndYield);
+    return location.index == 0 ? Flow::Branch(2)
+                               : Flow::Of(Kind::kAdvanceAndYield);
   };
   CHECK_FALSE(event::ExecuteScriptThread(event::ScriptThreadId::kMain, host));
   CHECK(host.cursors[0] == At(3, Region::kEventScript, 0x100000001));
@@ -2882,7 +2623,7 @@ TEST_CASE("VM relative jumps and yields retain a full-width generation",
 TEST_CASE("VM generation checks do not discard the upper 32 bits",
           "[event-vm][event-vm-lifetime]") {
   RecordingHost host;
-  host.regions[1].resize(5);
+  host.regions[1].commands.resize(5);
   host.generations[1] = 0x100000001;
   host.cursors[0] = At(0, Region::kEventScript, 1);
   host.dispatch = [](Location, int) { return Flow::Of(Kind::kStop); };
@@ -2896,8 +2637,8 @@ TEST_CASE("VM generation checks do not discard the upper 32 bits",
 TEST_CASE("VM explicit jumps refuse stale destination generations",
           "[event-vm][event-vm-lifetime]") {
   RecordingHost host;
-  host.regions[1].resize(5);
-  host.regions[2].resize(5);
+  host.regions[1].commands.resize(5);
+  host.regions[2].commands.resize(5);
   host.generations[2] = 2;
   host.cursors[0] = At(0);
   host.dispatch = [](Location, int) {
@@ -2915,14 +2656,15 @@ TEST_CASE("VM subroutine calls and returns preserve source generations",
   RecordingHost host;
   host.generations[1] = 7;
   host.generations[3] = 9;
-  CHECK(Run(event::CommandSpecialOperation, host, {0, 16, 0}, 0,
+  CHECK(Run(event::CommandSpecialOperation, host, {0xB7, 16, 0}, 0,
             At(7, Region::kEventScript, 7)) ==
         Flow::JumpTo(At(0, Region::kSubroutine, 9)));
-  CHECK(host.return_to == At(13, Region::kEventScript, 7));
-  CHECK(Run(event::ScriptReturnToSavedAddress, host, {0}) ==
-        Flow::JumpTo(At(13, Region::kEventScript, 7)));
+  CHECK(host.return_to == At(8, Region::kEventScript, 7));
+  CHECK(Run(event::ScriptReturnToSavedAddress, host, {0x48}) ==
+        Flow::JumpTo(At(8, Region::kEventScript, 7)));
   ++host.generations[1];
-  CHECK(Run(event::ScriptReturnToSavedAddress, host, {0}).kind == Kind::kStop);
+  CHECK(Run(event::ScriptReturnToSavedAddress, host, {0x48}).kind ==
+        Kind::kStop);
   REQUIRE(host.refusals.size() == 1);
   CHECK(host.refusals.front().first == Refusal::kStaleScriptRegion);
 }
@@ -2931,21 +2673,23 @@ TEST_CASE("VM started contexts inherit the instruction source generation",
           "[event-vm][event-vm-lifetime]") {
   RecordingHost host;
   host.generations[1] = 7;
-  CHECK(Run(event::CommandStartScriptContext, host, {0, 3, 12, 0}, 0,
-            At(20, Region::kEventScript, 7)) == Flow::JumpBy(12));
-  CHECK(host.cursors[3] == At(24, Region::kEventScript, 7));
+  CHECK(Run(event::CommandStartScriptContext, host, {0xF5, 3, 12, 0}, 0,
+            At(20, Region::kEventScript, 7)) == Flow::Branch(12));
+  CHECK(host.cursors[3] == At(21, Region::kEventScript, 7));
   host.cursors[3] = {};
   ++host.generations[1];
-  CHECK(Run(event::CommandStartScriptContext, host, {0, 3, 12, 0}, 0,
+  CHECK(Run(event::CommandStartScriptContext, host, {0xF5, 3, 12, 0}, 0,
             At(20, Region::kEventScript, 7))
             .kind == Kind::kStop);
   CHECK_FALSE(host.cursors[3].Present());
 }
 
-TEST_CASE("VM skip scans refuse stale sources before reading replacement bytes",
-          "[event-vm][event-vm-lifetime]") {
+TEST_CASE(
+    "VM skip scans refuse stale sources before reading replacement commands",
+    "[event-vm][event-vm-lifetime]") {
   RecordingHost host;
-  host.regions[1] = {0x82, 5, 0, 0, 0x0F};
+  host.regions[1].commands = {
+      test_support::CommandFromBytes({0x50, 0x72, 0xA8, 1}), {.opcode = 0x0F}};
   host.generations[1] = 1;
   event::FinishSkippedCutscene(At(0), host);
   CHECK(host.region_reads.empty());
@@ -2956,7 +2700,7 @@ TEST_CASE("VM skip scans refuse stale sources before reading replacement bytes",
 TEST_CASE("VM source replacement during dispatch cannot retain the old cursor",
           "[event-vm][event-vm-lifetime]") {
   RecordingHost host;
-  host.regions[1] = {0};
+  host.regions[1].commands.resize(1);
   host.cursors[0] = At(0);
   host.dispatch = [&](Location, int) {
     ++host.generations[1];
@@ -2972,7 +2716,7 @@ TEST_CASE("VM source replacement during dispatch cannot retain the old cursor",
 TEST_CASE("VM dispatch can explicitly jump to a freshly mounted source",
           "[event-vm][event-vm-lifetime]") {
   RecordingHost host;
-  host.regions[1] = {0};
+  host.regions[1].commands.resize(1);
   host.cursors[0] = At(0);
   host.dispatch = [&](Location location, int) {
     if (location.generation == 0) {
@@ -2991,7 +2735,7 @@ TEST_CASE("VM dispatch can explicitly jump to a freshly mounted source",
 TEST_CASE("VM completion does not reuse a source released by its final opcode",
           "[event-vm][event-vm-lifetime]") {
   RecordingHost host;
-  host.regions[1] = {0};
+  host.regions[1].commands.resize(1);
   host.cursors[0] = At(0);
   host.dispatch = [&](Location, int) {
     ++host.generations[1];
@@ -3041,25 +2785,25 @@ TEST_CASE(
 TEST_CASE("VM playback starts each script from its mounted generation",
           "[event-vm][event-vm-lifetime]") {
   RecordingHost host;
-  Header(host);
+  PrepareProgram(host);
   host.generations[1] = 7;
   host.source = event::EventSource::kRoomEntryScript;
   host.phase = event::PlaybackPhase::kStarting;
   CHECK(event::UpdateEventPlayback(host) == 2);
-  CHECK(host.cursors[0] == At(16, Region::kEventScript, 7));
+  CHECK(host.cursors[0] == At(0, Region::kEventScript, 7));
   host.source = event::EventSource::kEventFile;
   host.phase = event::PlaybackPhase::kLoading;
   host.file = event::EventFileStatus::kReady;
   host.generations[1] = 8;
   CHECK(event::UpdateEventPlayback(host) == 2);
-  CHECK(host.cursors[0] == At(16, Region::kEventScript, 8));
+  CHECK(host.cursors[0] == At(0, Region::kEventScript, 8));
   host.regions[2] = host.regions[1];
   host.generations[2] = 9;
   host.source = event::EventSource::kDoorScript;
   host.event_id = 0;
   host.phase = event::PlaybackPhase::kStarting;
   CHECK(event::UpdateEventPlayback(host) == 2);
-  CHECK(host.cursors[0] == At(16, Region::kDoorEvents, 9));
+  CHECK(host.cursors[0] == At(0, Region::kDoorEvents, 9));
   CHECK(host.refusals.empty());
 }
 
@@ -3083,26 +2827,25 @@ void RequireSourceChange(std::expected<void, event::ScriptSourceError> result) {
   REQUIRE(result.has_value());
 }
 
-// A door script's code follows its 16-byte header.
-constexpr int kDoorCode = test_support::kScriptCodeAt;
-
 void CheckDoorInstruction(RecordingHost& host, Location cursor,
-                          std::uint64_t generation, std::uint8_t opcode) {
-  CHECK(cursor == At(kDoorCode, Region::kDoorEvents, generation));
-  CHECK(host.Region(Region::kDoorEvents)[cursor.offset] == opcode);
+                          std::uint64_t generation, std::uint8_t tag) {
+  CHECK(cursor == At(0, Region::kDoorEvents, generation));
+  const auto* program = host.Program(Region::kDoorEvents);
+  REQUIRE(program != nullptr);
+  CHECK(test_support::ScriptTags(*program) == Bytes{tag});
 }
 }  // namespace
 
 TEST_CASE("VM door binding failure stops startup before reading the old source",
           "[event-vm][event-vm-lifetime]") {
   RecordingHost host;
-  Header(host);
+  PrepareProgram(host);
   host.regions[2] = host.regions[1];
   host.source = event::EventSource::kDoorScript;
   host.phase = event::PlaybackPhase::kStarting;
   host.door_binding_succeeds = false;
-  host.cursors[0] = At(16, Region::kDoorEvents);
-  host.return_to = At(16, Region::kDoorEvents);
+  host.cursors[0] = At(0, Region::kDoorEvents);
+  host.return_to = At(0, Region::kDoorEvents);
   host.confirmed = true;
   host.waits.fill(4);
   CheckDoorPlaybackStep(host, event::PlaybackPhase::kIdle, 1);
@@ -3115,7 +2858,7 @@ TEST_CASE("VM door binding failure stops startup before reading the old source",
 TEST_CASE("VM door source binding is not used for room entry or file startup",
           "[event-vm][event-vm-lifetime]") {
   RecordingHost host;
-  Header(host);
+  PrepareProgram(host);
   host.door_binding_succeeds = false;
   host.source = event::EventSource::kRoomEntryScript;
   host.phase = event::PlaybackPhase::kStarting;
@@ -3133,9 +2876,9 @@ TEST_CASE("VM door source binding is not used for room entry or file startup",
 TEST_CASE("VM keeps executing old room doors until a new door event starts",
           "[event-vm][event-vm-lifetime][script-sources]") {
   RecordingHost host;
-  Header(host);
+  PrepareProgram(host);
   const VS::Content::RoomDoorScripts old_doors{
-      test_support::PlayableScript({0x22})};
+      test_support::TaggedScript({0x22})};
   auto old_room =
       event::RoomEventSections::Copy({.door_scripts = old_doors}).value();
   const std::weak_ptr<const event::RoomEventSections> old_owner = old_room;
@@ -3145,13 +2888,13 @@ TEST_CASE("VM keeps executing old room doors until a new door event starts",
       mounts.Lease(Region::kDoorEvents).value().Generation();
   old_room.reset();
   const VS::Content::RoomDoorScripts new_doors{
-      test_support::PlayableScript({0x33})};
+      test_support::TaggedScript({0x33})};
   host.current_room =
       event::RoomEventSections::Copy({.door_scripts = new_doors}).value();
   host.source_mounts = &mounts;
   host.source = event::EventSource::kDoorScript;
   host.phase = event::PlaybackPhase::kRunning;
-  host.cursors[0] = At(kDoorCode, Region::kDoorEvents, old_generation);
+  host.cursors[0] = At(0, Region::kDoorEvents, old_generation);
   host.dispatch = [&](Location cursor, int) {
     CheckDoorInstruction(host, cursor, old_generation, 0x22);
     return Flow::Of(Kind::kHold);
@@ -3170,7 +2913,7 @@ TEST_CASE("VM keeps executing old room doors until a new door event starts",
 
 TEST_CASE("VM refuses a door event whose entry has no script",
           "[event-vm][event-vm-lifetime][script-sources]") {
-  const VS::Content::RoomDoorScripts doors{test_support::PlayableScript({0x22}),
+  const VS::Content::RoomDoorScripts doors{test_support::TaggedScript({0x22}),
                                            std::nullopt};
   const auto room =
       event::RoomEventSections::Copy({.door_scripts = doors}).value();
@@ -3178,7 +2921,7 @@ TEST_CASE("VM refuses a door event whose entry has no script",
   for (const std::int16_t entry : {std::int16_t{1}, std::int16_t{15}}) {
     CAPTURE(entry);
     RecordingHost host;
-    Header(host);
+    PrepareProgram(host);
     host.current_room = room;
     event::ScriptSourceMounts mounts;
     host.source_mounts = &mounts;

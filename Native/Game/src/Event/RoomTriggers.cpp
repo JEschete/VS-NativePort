@@ -1,19 +1,19 @@
 #include "Event/RoomTriggers.hpp"
 
-#include <algorithm>
 #include <array>
-#include <iterator>
 #include <limits>
 #include <memory>
 #include <new>
+#include <span>
 #include <utility>
 #include <vector>
+
+#include "Event/ScriptProgram.hpp"
 
 namespace VS::Event {
 namespace {
 
 using Operands = std::span<const std::uint8_t>;
-using Image = std::vector<std::uint8_t>;
 using EventIdLimits = std::numeric_limits<std::int16_t>;
 
 constexpr std::uint16_t kDirectActorBit = 0x1000;
@@ -26,12 +26,6 @@ constexpr auto kConditionBytes = std::to_array<std::size_t>(
     {0, 3, 5, 4, 3, 4, 5, 5, 3, 1, 5, 6, 5, 5, 7, 4, 3});
 constexpr std::size_t kFollowingHalfwordOperand = 2;
 constexpr std::uint32_t kLargestEventId = EventIdLimits::max();
-
-// The script VM's image of one event script (ScriptControl.cpp header).
-constexpr std::size_t kScriptHeaderBytes = 0x10;
-constexpr std::size_t kDialogAt = 2;
-constexpr std::size_t kFrameStylesAt = 4;
-constexpr std::size_t kVibrationsAt = 6;
 
 enum class ConditionType : std::uint8_t {
   kPlayerTile = 1,
@@ -67,6 +61,20 @@ enum class ConditionResult {
   kUnresolvedActor,
   kRefused,
 };
+
+// The operand byte at `index` of a condition whose size was checked.
+std::uint8_t OperandByte(Operands operands, std::size_t index) {
+  return operands[index];
+}
+
+// The little-endian 16-bit operand at `index` of a condition whose size was
+// checked.
+std::int16_t OperandHalf(Operands operands, std::size_t index) {
+  constexpr unsigned kByteBits = 8;
+  return static_cast<std::int16_t>(
+      static_cast<unsigned>(operands[index]) |
+      (static_cast<unsigned>(operands[index + 1]) << kByteBits));
+}
 
 ConditionResult Result(bool matches) {
   return matches ? ConditionResult::kMatch : ConditionResult::kNoMatch;
@@ -305,89 +313,37 @@ RoomTriggerResult EvaluateTrigger(RoomTriggerHost& host,
   return StartTriggerEvent(host, trigger, index);
 }
 
-std::size_t ScriptImageBytes(const Content::RoomEventScript& script) {
-  return kScriptHeaderBytes + script.code.size() +
-         script.dialog_strings.size() + script.frame_styles.size() +
-         script.vibrations.size();
-}
-
-void PutHalf(Image& image, std::size_t at, std::size_t value) {
-  constexpr std::size_t kByteMask = 0xFF;
-  constexpr unsigned kByteBits = 8;
-  image[at] = static_cast<std::uint8_t>(value & kByteMask);
-  image[at + 1] = static_cast<std::uint8_t>((value >> kByteBits) & kByteMask);
-}
-
-// The script's image: its header and then its code, dialog strings, frame
-// styles and vibrations.
-Image ScriptImage(const Content::RoomEventScript& script) {
-  const std::size_t dialog = kScriptHeaderBytes + script.code.size();
-  const std::size_t styles = dialog + script.dialog_strings.size();
-  const std::size_t vibrations = styles + script.frame_styles.size();
-  Image image(kScriptHeaderBytes);
-  image.reserve(ScriptImageBytes(script));
-  PutHalf(image, 0, ScriptImageBytes(script));
-  PutHalf(image, kDialogAt, dialog);
-  PutHalf(image, kFrameStylesAt, styles);
-  PutHalf(image, kVibrationsAt, vibrations);
-  for (const auto* region : {&script.code, &script.dialog_strings,
-                             &script.frame_styles, &script.vibrations}) {
-    std::ranges::transform(
-        *region, std::back_inserter(image),
-        [](std::byte value) { return std::to_integer<std::uint8_t>(value); });
-  }
-  return image;
-}
-
-// The room's script image bytes, without allocating. Refuses an image over
-// the VM's script buffer.
-std::expected<std::size_t, RoomEventLoadError> ScriptImagesBytes(
-    const RoomEventInput& input) {
-  std::size_t total = 0;
-  if (input.entry_script != nullptr) {
-    const std::size_t bytes = ScriptImageBytes(*input.entry_script);
-    if (bytes > kEventScriptBytes) {
-      return std::unexpected(
-          RoomEventLoadError{RoomEventRefusal::kEntryScriptExtent, bytes});
-    }
-    total += bytes;
-  }
-  for (const auto& script : input.door_scripts) {
-    if (!script) {
-      continue;
-    }
-    const std::size_t bytes = ScriptImageBytes(*script);
-    if (bytes > kEventScriptBytes) {
-      return std::unexpected(
-          RoomEventLoadError{RoomEventRefusal::kDoorExtent, bytes});
-    }
-    total += bytes;
-  }
-  return total;
-}
-
 }  // namespace
 
 RoomEventCopy RoomEventSections::Copy(const RoomEventInput& input) {
-  const auto bytes = ScriptImagesBytes(input);
-  if (!bytes) {
-    return std::unexpected(bytes.error());
-  }
   try {
     std::unique_ptr<RoomEventSections> sections(new RoomEventSections());
     sections->triggers_.assign(input.triggers.begin(), input.triggers.end());
     if (input.entry_script != nullptr) {
-      sections->entry_script_ = ScriptImage(*input.entry_script);
+      auto program = MakeScriptProgram(*input.entry_script, "entry script");
+      if (!program) {
+        return std::unexpected(
+            RoomEventLoadError{RoomEventRefusal::kEntryScript});
+      }
+      sections->entry_program_ = std::move(*program);
     }
-    std::ranges::transform(input.door_scripts,
-                           std::back_inserter(sections->door_scripts_),
-                           [](const auto& script) {
-                             return script ? ScriptImage(*script) : Image{};
-                           });
+    sections->door_programs_.reserve(input.door_scripts.size());
+    for (std::size_t entry = 0; entry < input.door_scripts.size(); ++entry) {
+      const auto& script = input.door_scripts[entry];
+      if (!script) {
+        sections->door_programs_.emplace_back();
+        continue;
+      }
+      auto program = MakeScriptProgram(*script, "door script");
+      if (!program) {
+        return std::unexpected(
+            RoomEventLoadError{RoomEventRefusal::kDoorScript, entry});
+      }
+      sections->door_programs_.push_back(std::move(*program));
+    }
     return RoomEventLease(std::move(sections));
   } catch (const std::bad_alloc&) {
-    return std::unexpected(
-        RoomEventLoadError{RoomEventRefusal::kAllocation, *bytes});
+    return std::unexpected(RoomEventLoadError{RoomEventRefusal::kAllocation});
   }
 }
 

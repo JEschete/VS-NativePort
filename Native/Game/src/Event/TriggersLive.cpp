@@ -103,8 +103,8 @@ class LiveRoomTriggerHost final : public RoomTriggerHost {
 class LiveRoomSectionHost final : public RoomEventSectionHost {
  public:
   void Refuse(RoomEventLoadError error) override {
-    VS::Core::Warnf("event", "Room event import refused: reason=%d bytes=%zu",
-                    static_cast<int>(error.reason), error.bytes);
+    VS::Core::Warnf("event", "Room event import refused: reason=%d detail=%zu",
+                    static_cast<int>(error.reason), error.detail);
   }
   RoomEventCopy CopySections(const RoomEventInput& input) override {
     auto sections = RoomEventSections::Copy(input);
@@ -117,8 +117,7 @@ class LiveRoomSectionHost final : public RoomEventSectionHost {
                       "Room entry source preparation refused: reason=%d",
                       static_cast<int>(source.error()));
       return std::unexpected(
-          RoomEventLoadError{RoomEventRefusal::kSourcePreparation,
-                             (*sections)->EntryScript().size()});
+          RoomEventLoadError{RoomEventRefusal::kSourcePreparation});
     }
     prepared_source_ = std::move(*source);
     prepared_room_ = *sections;

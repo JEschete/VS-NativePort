@@ -30,10 +30,13 @@
 // all empty.
 namespace VS::Content {
 
+class AssetCatalog;
 class EnemyCatalog;
+struct AnimationSetRequests;
 
 inline constexpr std::string_view kRoomSchema = "vs.room";
-inline constexpr std::uint32_t kRoomSchemaVersion = 9;
+// Version 10 holds the entry and door scripts as typed event programs.
+inline constexpr std::uint32_t kRoomSchemaVersion = 10;
 inline constexpr std::string_view kRoomImportSchema = "vs.room-import";
 // Version 3 records the enemy-imports rows the room bound (enemy_imports).
 inline constexpr std::uint32_t kRoomImportSchemaVersion = 3;
@@ -129,12 +132,17 @@ struct RoomCatalogs {
   std::span<const std::string> actions;
   // Every zone's; the room's zone binds its templates by them.
   std::span<const RoomEnemyImport> enemy_imports;
+  // The catalogs the room scripts name (EventReferences.hpp); null leaves
+  // their domains unbound and the scripts' arguments numbers.
+  const AnimationSetRequests* requests = nullptr;
+  const AssetCatalog* assets = nullptr;
 };
 // The references room `room_id` names: every zone's rooms by zone and slot,
-// every item, background and action, and the enemy templates (by their
-// enemy-imports rows) and images of the zone whose room table holds the room
-// (none when no zone holds it). Refuses a zone id without a zone number and
-// ids bound twice.
+// every item, background and action, the event domains its scripts name
+// (AddEventCatalogReferences), and the rooms (by slot, kHomeZoneRoomDomain),
+// enemy templates (by their enemy-imports rows) and images of the zone whose
+// room table holds the room (none when no zone holds it). Refuses a zone id
+// without a zone number and ids bound twice.
 [[nodiscard]] std::expected<RoomReferences, std::string> RoomReferencesOf(
     const RoomCatalogs& catalogs, std::string_view room_id);
 // An enemy-imports row a room bound and the enemy definition it named.
@@ -221,8 +229,9 @@ struct RoomImportDocument {
 
 // The converter that writes rooms (VS.Extract `rooms`) and its version.
 inline constexpr std::string_view kRoomConverterName = "mpd-room";
-// Version 11 records the enemy-imports rows each room bound.
-inline constexpr std::uint32_t kRoomConverterVersion = 11;
+// Version 12 writes the room scripts as typed event programs and 13 names
+// their catalog arguments by id (#202).
+inline constexpr std::uint32_t kRoomConverterVersion = 13;
 inline constexpr std::string_view kRoomDirectory = "rooms";
 inline constexpr std::string_view kRoomBoundDirectory = "bound";
 inline constexpr std::string_view kRoomIdPrefix = "room.";

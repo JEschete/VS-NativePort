@@ -313,10 +313,6 @@ int UpgradeAuthoring(const fs::path& root) {
     VS::Core::LogError("extract", "credits timeline: {}", credits.error());
     return 1;
   }
-  if (auto events = Extract::ConvertDiscEvents(root, false); !events) {
-    VS::Core::LogError("extract", "events: {}", events.error());
-    return 1;
-  }
   if (auto bestiary = Extract::ConvertBestiary(root, false); !bestiary) {
     VS::Core::LogError("extract", "bestiary: {}", bestiary.error());
     return 1;
@@ -370,6 +366,12 @@ int UpgradeAuthoring(const fs::path& root) {
   if (auto locations = Extract::ConvertDiscFieldLocations(root, false);
       !locations) {
     VS::Core::LogError("extract", "field locations: {}", locations.error());
+    return 1;
+  }
+  // The events name zones, rooms, items, animation set requests and audio
+  // and splash files by the ids those catalogs publish.
+  if (auto events = Extract::ConvertDiscEvents(root, false); !events) {
+    VS::Core::LogError("extract", "events: {}", events.error());
     return 1;
   }
   return 0;
@@ -767,10 +769,6 @@ int ConvertTables(const fs::path& root, bool force) {
   if (auto credits = Extract::ConvertDiscCreditsTimeline(root, force);
       !credits) {
     VS::Core::LogError("extract", "credits timeline: {}", credits.error());
-    return 1;
-  }
-  if (auto events = Extract::ConvertDiscEvents(root, force); !events) {
-    VS::Core::LogError("extract", "events: {}", events.error());
     return 1;
   }
   if (auto learning = Extract::ConvertDiscLearning(root, force); !learning) {

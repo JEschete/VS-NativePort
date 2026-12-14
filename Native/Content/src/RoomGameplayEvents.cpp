@@ -11,12 +11,13 @@
 #include <utility>
 #include <vector>
 
+#include "Content/EventScript.hpp"
 #include "Content/MpdFields.hpp"
 #include "Content/RoomGameplay.hpp"
 #include "Content/RoomGameplayFormat.hpp"
 
 // Room event triggers (Event/RoomTriggers.cpp) and the entry and door event
-// scripts (Event/ScriptControl.cpp). The bytecode regions stay bytes (#202).
+// scripts, typed event programs (Content/EventScript.hpp, #202).
 namespace VS::Content::room_gameplay {
 namespace {
 
@@ -42,11 +43,6 @@ constexpr std::array<std::uint8_t, kTriggerConditionTypes + 1> kConditionBytes{
     0, 3, 5, 4, 3, 4, 5, 5, 3, 1, 5, 6, 5, 5, 7, 4, 3,
 };
 
-constexpr std::size_t kScriptHeaderBytes = 0x10;
-constexpr std::size_t kDialogAt = 2;
-constexpr std::size_t kFrameStylesAt = 4;
-constexpr std::size_t kVibrationsAt = 6;
-constexpr std::size_t kEventScriptBytes = 0x1800;
 constexpr std::size_t kDoorScriptEntries = 16;
 constexpr std::size_t kDoorTableBytes = kDoorScriptEntries * kHalfBytes;
 constexpr std::size_t kSignedHalfMax = 0x7FFF;
@@ -154,25 +150,6 @@ std::expected<void, std::string> AppendTrigger(const RoomTrigger& trigger,
   return {};
 }
 
-std::expected<std::size_t, std::string> HeaderOffset(ByteSpan script,
-                                                     std::size_t at,
-                                                     std::string_view where,
-                                                     std::size_t from) {
-  const std::size_t offset = U16(script, at);
-  if (offset < from || offset > script.size()) {
-    return std::unexpected(std::format(
-        "{}: table offset {} is not between {} and the script end {}", where,
-        offset, from, script.size()));
-  }
-  return offset;
-}
-
-std::vector<std::byte> Region(ByteSpan script, std::size_t begin,
-                              std::size_t end) {
-  const ByteSpan region = script.subspan(begin, end - begin);
-  return {region.begin(), region.end()};
-}
-
 // The door-table entries naming a script, as (offset, entry) pairs.
 std::vector<std::pair<std::size_t, std::size_t>> DoorScriptOffsets(
     ByteSpan section) {
@@ -198,23 +175,6 @@ std::size_t ScriptEnd(
   return end;
 }
 
-std::size_t ScriptBytes(const RoomEventScript& script) {
-  return kScriptHeaderBytes + script.code.size() +
-         script.dialog_strings.size() + script.frame_styles.size() +
-         script.vibrations.size();
-}
-
-// The script runner holds one 0x1800-byte script (Event/ScriptVm.hpp).
-std::expected<void, std::string> CheckScriptSize(const RoomEventScript& script,
-                                                 std::string_view where) {
-  const std::size_t size = ScriptBytes(script);
-  if (size > kEventScriptBytes) {
-    return std::unexpected(std::format(
-        "{}: {} bytes exceed the 0x1800-byte event script limit", where, size));
-  }
-  return {};
-}
-
 }  // namespace
 
 std::expected<void, std::string> CheckEventDomains(
@@ -229,18 +189,18 @@ std::expected<void, std::string> CheckEventDomains(
     }
   }
   if (records.entry_script) {
-    if (auto fits = CheckScriptSize(*records.entry_script, "entry_script");
-        !fits) {
-      return fits;
+    if (auto valid = ValidateEventScript(*records.entry_script, "entry_script");
+        !valid) {
+      return valid;
     }
   }
   for (std::size_t entry = 0; entry < records.door_scripts.size(); ++entry) {
     if (!records.door_scripts[entry]) continue;
-    if (auto fits =
-            CheckScriptSize(*records.door_scripts[entry],
-                            std::format("door_scripts entry {}", entry));
-        !fits) {
-      return fits;
+    if (auto valid =
+            ValidateEventScript(*records.door_scripts[entry],
+                                std::format("door_scripts entry {}", entry));
+        !valid) {
+      return valid;
     }
   }
   return {};
@@ -301,42 +261,14 @@ std::expected<Bytes, std::string> EncodeTriggers(
 
 std::expected<RoomEventScript, std::string> DecodeEventScript(
     ByteSpan script, std::string_view where) {
-  if (script.size() < kScriptHeaderBytes) {
-    return std::unexpected(std::format("{}: {} bytes hold no script header",
-                                       where, script.size()));
-  }
-  auto dialog = HeaderOffset(script, kDialogAt, where, kScriptHeaderBytes);
-  if (!dialog) return std::unexpected(dialog.error());
-  auto styles = HeaderOffset(script, kFrameStylesAt, where, *dialog);
-  if (!styles) return std::unexpected(styles.error());
-  auto vibrations = HeaderOffset(script, kVibrationsAt, where, *styles);
-  if (!vibrations) return std::unexpected(vibrations.error());
-  return RoomEventScript{
-      .code = Region(script, kScriptHeaderBytes, *dialog),
-      .dialog_strings = Region(script, *dialog, *styles),
-      .frame_styles = Region(script, *styles, *vibrations),
-      .vibrations = Region(script, *vibrations, script.size())};
+  auto decoded = DecodeEventScriptBytes(script, where);
+  if (!decoded) return std::unexpected(decoded.error());
+  return std::move(decoded->script);
 }
 
 std::expected<Bytes, std::string> EncodeEventScript(
     const RoomEventScript& script, std::string_view where) {
-  if (auto fits = CheckScriptSize(script, where); !fits) {
-    return std::unexpected(fits.error());
-  }
-  const std::size_t dialog = kScriptHeaderBytes + script.code.size();
-  const std::size_t styles = dialog + script.dialog_strings.size();
-  const std::size_t vibrations = styles + script.frame_styles.size();
-  const std::size_t size = ScriptBytes(script);
-  Bytes bytes(kScriptHeaderBytes);
-  PutU16(bytes, 0, static_cast<std::uint16_t>(size));
-  PutU16(bytes, kDialogAt, static_cast<std::uint16_t>(dialog));
-  PutU16(bytes, kFrameStylesAt, static_cast<std::uint16_t>(styles));
-  PutU16(bytes, kVibrationsAt, static_cast<std::uint16_t>(vibrations));
-  for (const auto* region : {&script.code, &script.dialog_strings,
-                             &script.frame_styles, &script.vibrations}) {
-    bytes.insert(bytes.end(), region->begin(), region->end());
-  }
-  return bytes;
+  return EncodeEventScriptBytes(script, nullptr, where);
 }
 
 std::expected<std::optional<RoomEventScript>, std::string> DecodeEntryScript(

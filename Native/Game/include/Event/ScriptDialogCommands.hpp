@@ -1,36 +1,26 @@
 #pragma once
 // Hand-maintained (tools/port/owned.csv).
 // The event script's dialog opcodes: text box layout and speakers, dialog
-// text and choices, and the placement of a box beside a speaking actor. Each
-// handler checks its instruction's length and the box it names, then drives
-// the text boxes only through ScriptDialogHost, so a mod can show the same
-// dialog through any text renderer.
+// text and choices, and the placement of a box beside a speaking actor.
+// Handlers read typed arguments by catalog slot, check the box they name and
+// drive text boxes through ScriptDialogHost, so a mod can show the same dialog
+// through any text renderer.
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <span>
 
 #include "Event/ScriptCommand.hpp"
+#include "Event/ScriptProgram.hpp"
 #include "Event/ScriptStep.hpp"
 
 namespace VS::Event {
 
-enum class DialogStringError { kTable, kIndex, kOffset, kControl, kTerminator };
+enum class DialogStringError { kIndex };
 
-[[nodiscard]] std::expected<ScriptCommand, DialogStringError>
-ResolveDialogString(ScriptCommand table, std::size_t index);
-
-// Instruction lengths in bytes, opcode included, from the event VM's opcode
-// size table (BATTLE.PRG D_800E9C30).
-inline constexpr std::size_t kInitDialogBoxLength = 11;
-inline constexpr std::size_t kShowDialogTextLength = 4;
-inline constexpr std::size_t kDismissDialogBoxLength = 2;
-inline constexpr std::size_t kInitActorDialogBoxLength = 9;
-inline constexpr std::size_t kWaitForDialogDismissalLength = 2;
-inline constexpr std::size_t kSetDialogIntegerLength = 4;
-inline constexpr std::size_t kSetDialogTransitionDurationLength = 2;
-inline constexpr std::size_t kSelectDialogChoiceLength = 2;
-inline constexpr std::size_t kSetDialogSpeakerLength = 4;
+[[nodiscard]] std::expected<std::span<const std::uint8_t>, DialogStringError>
+ResolveDialogString(const ScriptProgram& program, std::size_t index);
 
 // The text boxes a script can address (textBoxes) and the integers a
 // dialog string can print (vs_battle_stringContext_t integers).
@@ -66,7 +56,6 @@ inline constexpr std::array<std::uint8_t, 4> kDialogPlacementOrder{0, 3, 1, 2};
 enum class ScriptDialogRefusal : std::uint8_t {
   kTextBox,        // a box id past the text boxes (#307)
   kDialogInteger,  // a string integer past the context's integers (#307)
-  kShortCommand,   // an instruction shorter than its operands
 };
 
 // A text box's layout as the init commands set it.
@@ -170,44 +159,46 @@ class ScriptDialogHost {
 // decomp: vs_battle_script_10_initTextBox (src/BATTLE/BATTLE.PRG/4DEA8.c:489;
 // was vs_battle_script_initTextBox), opcode 0x10: lays out a box, centred on
 // itself or on another open box.
-ScriptStep ScriptInitDialogBox(ScriptCommand command, ScriptDialogHost& host);
+ScriptStep ScriptInitDialogBox(const ScriptCommand& command,
+                               ScriptDialogHost& host);
 // decomp: vs_battle_script_11_showTextBox (src/BATTLE/BATTLE.PRG/4DEA8.c:529;
 // was vs_battle_script_showTextBox), opcode 0x11: shows a string, optionally
 // holding until the box closes.
-ScriptStep ScriptShowDialogText(ScriptCommand command, ScriptDialogHost& host);
+ScriptStep ScriptShowDialogText(const ScriptCommand& command,
+                                ScriptDialogHost& host);
 // decomp: vs_battle_script_12_dismissTextBox
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:567; was vs_battle_script_dismissTextBox),
 // opcode 0x12
-ScriptStep ScriptDismissDialogBox(ScriptCommand command,
+ScriptStep ScriptDismissDialogBox(const ScriptCommand& command,
                                   ScriptDialogHost& host);
 // decomp: vs_battle_script_13_initTextBoxNearActor
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:630; was func_800B6D48), opcode 0x13: opens a
 // box on the first side of an actor that fits on screen, or on the side that
 // needs the least clamping.
-ScriptStep ScriptInitActorDialogBox(ScriptCommand command,
+ScriptStep ScriptInitActorDialogBox(const ScriptCommand& command,
                                     ScriptDialogHost& host);
 // decomp: vs_battle_script_14_dismissTextBoxAndWait
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:683; was func_800B6F8C), opcode 0x14
-ScriptStep ScriptWaitForDialogDismissal(ScriptCommand command,
+ScriptStep ScriptWaitForDialogDismissal(const ScriptCommand& command,
                                         ScriptDialogHost& host);
 // decomp: vs_battle_script_1B_setPrintfArgInt
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:816; was
 // vs_battle_script_setStringContextInt), opcode 0x1B: copies one or two script
 // flags into a string integer, as a signed or unsigned byte or half.
-ScriptStep ScriptSetDialogInteger(ScriptCommand command,
+ScriptStep ScriptSetDialogInteger(const ScriptCommand& command,
                                   ScriptDialogHost& host);
 // decomp: vs_battle_script_1D_setTextBoxAnimationDuration
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:848; was func_800B7358), opcode 0x1D
-ScriptStep ScriptSetDialogTransitionDuration(ScriptCommand command,
+ScriptStep ScriptSetDialogTransitionDuration(const ScriptCommand& command,
                                              ScriptDialogHost& host);
 // decomp: vs_battle_script_1C_selectTextBox (src/BATTLE/BATTLE.PRG/4DEA8.c:861;
 // was vs_battle_script_selectTextBox), opcode 0x1C: holds until the player
 // picks a box and stores the choice.
-ScriptStep ScriptSelectDialogChoice(ScriptCommand command,
+ScriptStep ScriptSelectDialogChoice(const ScriptCommand& command,
                                     ScriptDialogHost& host);
 // decomp: vs_battle_script_5B_setTextBoxSpeaker
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:2405; was func_800B9564), opcode 0x5B
-ScriptStep ScriptSetDialogSpeaker(ScriptCommand command,
+ScriptStep ScriptSetDialogSpeaker(const ScriptCommand& command,
                                   ScriptDialogHost& host);
 
 }  // namespace VS::Event

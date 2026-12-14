@@ -50,9 +50,9 @@ new value. The meanings come from the room schemas and the native consumers they
 |---|---|---|
 | `room.corridor-of-tales` minimap room 0, door 1 | vertex 9; `links_to` null; `state` `hidden-1`; gate 0 | The current room's map draws no marker for this door (`DrawDoor`). Show it as a grey cross: `state` []. |
 | `room.untitled-055` placement 8 | object; gimmick `sliding`; material `wood`; `visible_if` flag 244 from 0 to 0; tile x 5, z 0, layer 0; `raised_tiles` 0; facing quadrant 0 | A wooden gimmick that slides one tile when Ashley pushes it, present while script flag 244 is 0. Move it one tile along x: `tile.x` 6, inside the room's 12 by 18 tiles. |
-| `room.untitled-218` entry script | `code` begins `85 07 01`, `86 01`, `88 01` | On entry the script loads sound-effect bank 7 into slot 1 (opcode 0x85), holds until slot 1 has loaded (0x86) and selects slot 1 (0x88) (`Event/ScriptAudioCommands.hpp`). Load bank 8: byte 1 becomes `08`. |
+| `room.untitled-218` entry script | `instructions` begin `load_sound_bank` bank `asset.se.sep00007.dat` slot 1, `wait_for_sound_bank_load` slot 1, `select_sound_bank` slot 1 | On entry the script loads sound-effect bank 7 (`SE\SEP00007.DAT`) into slot 1, holds until slot 1 has loaded and selects slot 1. Load bank 8: instruction 0 `bank` `asset.se.sep00008.dat`. |
 | `room.bandits-hideout` loot item 1 | `consumable.eye-of-argon`, count 3; difficulties `difficulty-0`, `normal` | The room's loot gives three Eyes of Argon. Give five: `count` 5. |
-| `room.the-end-of-the-line` door script 0 | `dialog_strings` holds "The door is locked!" | The message the door's script shows. Change "locked" (bytes 21-26, `2f 32 26 2e 28 27`) to "sealed" (`36 28 24 2f 28 27`): letters are glyphs from 0x0A for `A` and 0x24 for `a`, 0x90 is `!` (`Content/GameTextCodec.cpp`). |
+| `room.the-end-of-the-line` door script 0 | `show_dialog_text` shows text `line-0`, "The door is locked!" in a 3-line information box | The message the door's script shows. Change "locked" to "sealed" in `text[0].markup`. |
 
 #### How the edits are checked
 
@@ -74,7 +74,6 @@ converter change that moves the sampled records fails it, and the records are re
 
 - `room.untitled-000` (MAP000)'s patrol route lies outside its 9 by 9 tile map, whose AI bounds are [1, 1] to
   [8, 8]. The conversion keeps it as the disc has it.
-- Scripts stay byte code until #202, so the two script edits need the opcode and glyph tables cited above.
 - A material edit leaves the glTF preview behind: the game reads `extras.vs` and ignores the material's image URI, so a
   standard viewer still shows the preview bound to the old palette.
 - No controller run has used these cold-read edits; the MAP027 production edit on #198 did play an edited room. The

@@ -53,8 +53,10 @@ using SectionCounts = std::array<std::size_t, content::kRoomGameplaySections>;
 // The bytes each section's import patches, in RoomGameplaySection order. Loot
 // includes the unread difficulty bits 2-7 of the eight item slots flagged 255;
 // placements include each enemy's override bits set without the override flag.
+// The entry and door scripts patch what the typed event programs do not hold
+// (EventScriptImport): reserved bits, ignored text bits, gaps and padding.
 constexpr SectionCounts kPatchedBytes{
-    0, 41, 0, 597, 0, 85, 0, 0, 127, 708, 1128,
+    0, 41, 0, 597, 0, 85, 0, 724, 801, 708, 1128,
 };
 
 std::int64_t Number(std::string_view text) {

@@ -21,6 +21,7 @@
 #include "Event/ScriptCommand.hpp"
 #include "Event/ScriptControlOpcodes.hpp"
 #include "State/Timers.hpp"
+#include "TestSupport/ScriptCommands.hpp"
 #include "TestSupport/ScriptOpcodes.hpp"
 
 using VS::Core::Math::VECTOR;
@@ -102,10 +103,16 @@ constexpr Vec3 kTerrainUnset{
     event::kTerrainPositionUnset,
 };
 
+// Byte 0's low five bits pick the motion; it runs as that 0xC0-0xDF opcode.
 event::CameraMotionOutcome Run(std::span<const std::uint8_t> bytes,
                                event::EventCameraTracks& tracks,
                                FakeTrackHost& host) {
-  return event::CommandCameraMotion(event::ScriptCommand{bytes}, tracks, host);
+  constexpr std::uint8_t kCameraMotionOpcodes = 0xC0;
+  std::vector<std::uint8_t> instruction(bytes.begin(), bytes.end());
+  instruction.front() =
+      static_cast<std::uint8_t>(instruction.front() | kCameraMotionOpcodes);
+  return event::CommandCameraMotion(
+      VS::test_support::CommandFromBytes(instruction), tracks, host);
 }
 
 // A track at rest with distinct positions.
@@ -579,20 +586,6 @@ TEST_CASE("Camera motion operation 6 is unassigned and 12 to 15 are ignored",
     CHECK(Run(ignored, tracks, host) == event::CameraMotionOutcome::kIgnored);
   }
   CHECK(tracks == before);
-}
-
-TEST_CASE("Camera motion refuses a command shorter than its operation",
-          "[event][camera][track]") {
-  FakeTrackHost host;
-  event::EventCameraTracks tracks = RestingTracks();
-  const event::EventCameraTracks before = tracks;
-  const std::array<std::uint8_t, 9> bone{0x07, 1, 0, 2, 0, 0, 0, 0, 0};
-  CHECK(Run(bone, tracks, host) == event::CameraMotionOutcome::kRefused);
-  CHECK(Run({}, tracks, host) == event::CameraMotionOutcome::kRefused);
-  CHECK(event::CameraMotionCommandLength(0xC7) == 10);
-  CHECK(event::CameraMotionCommandLength(0xD8) == 11);
-  CHECK(tracks == before);
-  CHECK(host.references.empty());
 }
 
 TEST_CASE("Camera motion sets the destination and jumps to it",

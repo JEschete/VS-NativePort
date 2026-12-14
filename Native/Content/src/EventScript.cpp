@@ -22,7 +22,7 @@
 namespace VS::Content {
 namespace {
 
-// The original layout (ASSET_PIPELINE.md 4.11): a header of eight halfwords
+// The original layout (ASSET_PIPELINE.md 6.10): a header of eight halfwords
 // (the bytes used, then the offsets of the dialog strings, the frame style
 // table and the vibration table; the rest zero), the code, the dialog string
 // table, the frame style table and the vibration table, each 4-aligned.

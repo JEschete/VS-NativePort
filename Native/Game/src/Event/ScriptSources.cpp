@@ -38,12 +38,10 @@ std::expected<std::uint64_t, ScriptSourceError> NextScriptSourceGeneration(
   return ++serial;
 }
 
-ScriptSource::ScriptSource(ScriptRegion region, ScriptCommand bytes,
-                           std::shared_ptr<const std::uint8_t> owner,
+ScriptSource::ScriptSource(ScriptRegion region, ScriptProgramLease program,
                            std::uint64_t generation) noexcept {
   region_ = region;
-  bytes_ = bytes;
-  owner_ = std::move(owner);
+  program_ = std::move(program);
   generation_ = generation;
 }
 
@@ -54,33 +52,29 @@ ScriptSource::ScriptSource(ScriptSource&& other) noexcept {
 ScriptSource& ScriptSource::operator=(ScriptSource&& other) noexcept {
   if (this != &other) {
     region_ = std::exchange(other.region_, ScriptRegion::kNone);
-    bytes_ = std::exchange(other.bytes_, {});
-    owner_ = std::move(other.owner_);
+    program_ = std::move(other.program_);
     generation_ = std::exchange(other.generation_, 0);
   }
   return *this;
 }
 
-std::expected<ScriptSource, ScriptSourceError> ScriptSource::FromBuffer(
-    ScriptRegion region,
-    std::shared_ptr<const std::vector<std::uint8_t>> buffer,
+std::expected<ScriptSource, ScriptSourceError> ScriptSource::FromProgram(
+    ScriptRegion region, ScriptProgramLease program,
     std::uint64_t& serial) noexcept {
   if (!IsRegion(region)) {
     return std::unexpected(ScriptSourceError::kRegion);
   }
-  if (!buffer) {
+  if (!program) {
     return std::unexpected(ScriptSourceError::kMissingOwner);
   }
-  if (buffer->size() > std::numeric_limits<std::uint32_t>::max()) {
+  if (program->commands.size() > std::numeric_limits<std::uint32_t>::max()) {
     return std::unexpected(ScriptSourceError::kExtent);
   }
   const auto generation = NextScriptSourceGeneration(serial);
   if (!generation) {
     return std::unexpected(generation.error());
   }
-  const ScriptCommand bytes{*buffer};
-  std::shared_ptr<const std::uint8_t> owner(buffer, bytes.data());
-  return ScriptSource(region, bytes, std::move(owner), *generation);
+  return ScriptSource(region, std::move(program), *generation);
 }
 
 std::expected<ScriptSource, ScriptSourceError> ScriptSource::FromRoomEntry(
@@ -88,14 +82,12 @@ std::expected<ScriptSource, ScriptSourceError> ScriptSource::FromRoomEntry(
   if (!room) {
     return std::unexpected(ScriptSourceError::kMissingOwner);
   }
-  const auto generation = NextScriptSourceGeneration(serial);
-  if (!generation) {
-    return std::unexpected(generation.error());
+  const ScriptProgram* program = room->EntryProgram();
+  if (program == nullptr) {
+    return std::unexpected(ScriptSourceError::kMissingScript);
   }
-  const ScriptCommand bytes = room->EntryScript();
-  std::shared_ptr<const std::uint8_t> owner(room, bytes.data());
-  return ScriptSource(ScriptRegion::kEventScript, bytes, std::move(owner),
-                      *generation);
+  return FromProgram(ScriptRegion::kEventScript,
+                     ScriptProgramLease(std::move(room), program), serial);
 }
 
 std::expected<ScriptSource, ScriptSourceError> ScriptSource::FromRoomDoor(
@@ -103,35 +95,31 @@ std::expected<ScriptSource, ScriptSourceError> ScriptSource::FromRoomDoor(
   if (!room) {
     return std::unexpected(ScriptSourceError::kMissingOwner);
   }
-  const ScriptCommand bytes = room->DoorScript(entry);
-  if (bytes.empty()) {
+  const ScriptProgram* program = room->DoorProgram(entry);
+  if (program == nullptr) {
     return std::unexpected(ScriptSourceError::kMissingScript);
   }
-  const auto generation = NextScriptSourceGeneration(serial);
-  if (!generation) {
-    return std::unexpected(generation.error());
-  }
-  std::shared_ptr<const std::uint8_t> owner(room, bytes.data());
-  return ScriptSource(ScriptRegion::kDoorEvents, bytes, std::move(owner),
-                      *generation);
+  return FromProgram(ScriptRegion::kDoorEvents,
+                     ScriptProgramLease(std::move(room), program), serial);
 }
 
 std::optional<ScriptLocation> ScriptSource::At(
-    std::uint32_t offset) const noexcept {
-  if (offset >= bytes_.size()) {
+    std::uint32_t index) const noexcept {
+  if (!program_ || index >= program_->commands.size()) {
     return std::nullopt;
   }
   return ScriptLocation{
-      .region = region_, .offset = offset, .generation = generation_};
+      .region = region_, .index = index, .generation = generation_};
 }
 
-std::optional<ScriptCommand> ScriptSource::View(
+const ScriptCommand* ScriptSource::View(
     ScriptLocation location) const noexcept {
-  if (location.region != region_ || location.generation != generation_ ||
-      location.offset >= bytes_.size()) {
-    return std::nullopt;
+  if (!program_ || location.region != region_ ||
+      location.generation != generation_ ||
+      location.index >= program_->commands.size()) {
+    return nullptr;
   }
-  return bytes_.subspan(location.offset);
+  return &program_->commands[location.index];
 }
 
 PreparedScriptSource::PreparedScriptSource(ScriptSourceMounts* origin,
@@ -158,10 +146,9 @@ PreparedScriptSource& PreparedScriptSource::operator=(
 }
 
 std::expected<PreparedScriptSource, ScriptSourceError>
-ScriptSourceMounts::PrepareBuffer(
-    ScriptRegion region,
-    std::shared_ptr<const std::vector<std::uint8_t>> buffer) noexcept {
-  auto source = ScriptSource::FromBuffer(region, std::move(buffer), serial_);
+ScriptSourceMounts::PrepareProgram(ScriptRegion region,
+                                   ScriptProgramLease program) noexcept {
+  auto source = ScriptSource::FromProgram(region, std::move(program), serial_);
   if (!source) {
     return std::unexpected(source.error());
   }
@@ -191,10 +178,9 @@ std::expected<void, ScriptSourceError> ScriptSourceMounts::Publish(
   return {};
 }
 
-std::expected<void, ScriptSourceError> ScriptSourceMounts::MountBuffer(
-    ScriptRegion region,
-    std::shared_ptr<const std::vector<std::uint8_t>> buffer) noexcept {
-  auto prepared = PrepareBuffer(region, std::move(buffer));
+std::expected<void, ScriptSourceError> ScriptSourceMounts::MountProgram(
+    ScriptRegion region, ScriptProgramLease program) noexcept {
+  auto prepared = PrepareProgram(region, std::move(program));
   if (!prepared) {
     return std::unexpected(prepared.error());
   }
@@ -255,8 +241,8 @@ std::expected<void, ScriptSourceError> ScriptSourceMounts::BeginUse() noexcept {
   return {};
 }
 
-std::expected<ScriptCommand, ScriptSourceError> ScriptSourceMounts::Borrow(
-    ScriptRegion region) noexcept {
+std::expected<const ScriptProgram*, ScriptSourceError>
+ScriptSourceMounts::Borrow(ScriptRegion region) noexcept {
   if (use_depth_ == 0) {
     return std::unexpected(ScriptSourceError::kNoActiveUse);
   }
@@ -272,7 +258,7 @@ std::expected<ScriptCommand, ScriptSourceError> ScriptSourceMounts::Borrow(
       return std::unexpected(ScriptSourceError::kRetentionAllocation);
     }
   }
-  return source->Bytes();
+  return source->Program();
 }
 
 std::expected<void, ScriptSourceError> ScriptSourceMounts::EndUse() noexcept {

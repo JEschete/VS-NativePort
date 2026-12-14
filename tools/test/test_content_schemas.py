@@ -841,6 +841,7 @@ class RoomGameplaySchemaTests(SchemaChecks, unittest.TestCase):
     schema_file = "rooms/room-gameplay.schema.json"
     fixture_directory = "rooms"
     fixture = "room-gameplay.json"
+    referenced = ("events/event-script.schema.json",)
 
     def test_the_schema_names_the_native_version(self) -> None:
         pass
@@ -930,9 +931,9 @@ class RoomGameplaySchemaTests(SchemaChecks, unittest.TestCase):
             "an operand past a byte": lambda d: condition(d).update(
                 operands=[3, 256]
             ),
-            "uppercase script code": lambda d: d["entry_script"].update(
-                code="0A"
-            ),
+            "an unknown script operation": lambda d: d["entry_script"][
+                "instructions"
+            ][0].update(op="wait_forever"),
             "actor slot 1": lambda d: enemy(d).update(slot=1),
             "an enemy naming no definition": lambda d: enemy(d).pop("enemy"),
             "a numbered enemy": lambda d: enemy(d).update(enemy=1),
@@ -1133,12 +1134,16 @@ class RoomSchemaTests(SchemaChecks, unittest.TestCase):
         "rooms/room-navigation.schema.json",
         "rooms/room-effects.schema.json",
         "rooms/room-gameplay.schema.json",
+        "events/event-script.schema.json",
     )
 
     def edits(self) -> dict:
         return {
             "another schema": lambda d: d.update(schema="vs.room-x"),
-            "a newer version": lambda d: d.update(schema_version=10),
+            "a newer version": lambda d: d.update(schema_version=11),
+            "the version with byte scripts": lambda d: d.update(
+                schema_version=9
+            ),
             "the version with zone template enemies": lambda d: d.update(
                 schema_version=8
             ),
@@ -1431,17 +1436,8 @@ class RoomColdReadTests(unittest.TestCase):
                 before = copy.deepcopy(at_pointer(document, owner))
                 for edit in record["edits"]:
                     self.assertTrue(edit["pointer"].startswith(owner))
-                    value = at_pointer(document, edit["pointer"])
-                    if "at" in edit:
-                        data = bytearray.fromhex(value)
-                        start, end = edit["at"], edit["at"] + len(edit["from"]) // 2
-                        self.assertEqual(data[start:end].hex(), edit["from"])
-                        data[start:end] = bytes.fromhex(edit["to"])
-                        self.assertEqual(len(data), len(value) // 2)
-                        set_at_pointer(document, edit["pointer"], data.hex())
-                    else:
-                        self.assertEqual(value, edit["from"])
-                        set_at_pointer(document, edit["pointer"], edit["to"])
+                    self.assertEqual(at_pointer(document, edit["pointer"]), edit["from"])
+                    set_at_pointer(document, edit["pointer"], edit["to"])
                 self.assertNotEqual(at_pointer(document, owner), before)
                 errors = self.validators[record["file"]].iter_errors(document)
                 self.assertEqual([error.message for error in errors], [])
@@ -1861,6 +1857,96 @@ class EventScriptSchemaTests(SchemaChecks, unittest.TestCase):
         ]
         self.assertEqual(wait["label"], "label-0")
         self.assertEqual(self.errors(document), [])
+
+
+EXTRACTED_EVENTS = ROOT / "Native" / "data" / "events"
+EVENT_COLD_READ_FAMILIES = ("instruction", "table")
+
+
+def event_cold_read_pools(events: Path) -> dict[str, dict[str, list[tuple[str, str]]]]:
+    """Each family's records by kind, as (event id, JSON pointer).
+
+    An instruction's kind is its op; the tables' kinds are a text line, a
+    frame style and a vibration pattern.
+    """
+    pools: dict[str, dict[str, list[tuple[str, str]]]] = {
+        family: {} for family in EVENT_COLD_READ_FAMILIES
+    }
+
+    def add(family: str, kind: str, event: str, pointer: str) -> None:
+        pools[family].setdefault(kind, []).append((event, pointer))
+
+    documents = [load(path) for path in events.glob("*.json")]
+    documents = [each for each in documents if each.get("schema") == "vs.event-script"]
+    documents.sort(key=lambda document: document["id"])
+    for document in documents:
+        event = document["id"]
+        script = document["script"]
+        for index, instruction in enumerate(script["instructions"]):
+            add("instruction", instruction["op"], event, f"/script/instructions/{index}")
+        for index in range(len(script.get("text", []))):
+            add("table", "line", event, f"/script/text/{index}")
+        for key in script.get("frame_styles", {}):
+            add("table", "frame_style", event, f"/script/frame_styles/{key}")
+        for key in script.get("vibrations", {}):
+            add("table", "vibration", event, f"/script/vibrations/{key}")
+    return pools
+
+
+def event_cold_read_sample(
+    family: str, kinds: dict[str, list[tuple[str, str]]]
+) -> list[tuple[str, str, str]]:
+    """Five distinct records: the kinds in a seeded order, a seeded record of each."""
+    rng = random.Random(f"202:event-{family}:1")
+    order = rng.sample(sorted(kinds), len(kinds))
+    picked = []
+    for index in range(5):
+        kind = order[index % len(order)]
+        record = (kind, *rng.choice(kinds[kind]))
+        while record in picked:
+            record = (kind, *rng.choice(kinds[kind]))
+        picked.append(record)
+    return picked
+
+
+class EventColdReadTests(unittest.TestCase):
+    """The seeded event script cold read (#202, EVENTS_COLD_READ.md).
+
+    EventColdReadTests.cpp reads, writes back and builds the same edits.
+    """
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        if not EXTRACTED_EVENTS.is_dir():
+            raise unittest.SkipTest("Extracted Native/data is unavailable")
+        cls.fixture = load(FIXTURES / "events" / "cold-read-edits.json")
+        cls.validator = schema_validator("events/event-script.schema.json")
+
+    def test_the_seed_selects_the_recorded_records(self) -> None:
+        pools = event_cold_read_pools(EXTRACTED_EVENTS)
+        sampled = [
+            (family, *record)
+            for family in EVENT_COLD_READ_FAMILIES
+            for record in event_cold_read_sample(family, pools[family])
+        ]
+        recorded = [
+            (each["family"], each["kind"], each["event"], each["record"])
+            for each in self.fixture["records"]
+        ]
+        self.assertEqual(recorded, sampled)
+
+    def test_each_edit_changes_its_record_and_stays_valid(self) -> None:
+        for record in self.fixture["records"]:
+            with self.subTest(record["event"], record=record["record"]):
+                document = load(EXTRACTED_EVENTS / f"{record['event']}.json")
+                before = copy.deepcopy(at_pointer(document, record["record"]))
+                for edit in record["edits"]:
+                    self.assertTrue(edit["pointer"].startswith(record["record"] + "/"))
+                    self.assertEqual(at_pointer(document, edit["pointer"]), edit["from"])
+                    set_at_pointer(document, edit["pointer"], edit["to"])
+                self.assertNotEqual(at_pointer(document, record["record"]), before)
+                errors = self.validator.iter_errors(document)
+                self.assertEqual([error.message for error in errors], [])
 
 
 class ModelColdReadTests(unittest.TestCase):

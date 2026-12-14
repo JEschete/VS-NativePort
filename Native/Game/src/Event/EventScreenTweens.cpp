@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string_view>
 
 #include "Core/Math/ScalarMath.hpp"
 
@@ -17,8 +18,6 @@ using Core::Math::WrappingSubtract;
 
 constexpr std::int32_t kHalfTurn = 0x800;
 constexpr unsigned kFractionBits = 12;
-constexpr unsigned kDirectionShift = 4;
-constexpr std::uint8_t kEasingMask = 0xF;
 constexpr std::uint8_t kNegativeTurn = 0;
 constexpr std::uint8_t kPositiveTurn = 2;
 constexpr unsigned kScaleShift = 7;
@@ -27,21 +26,64 @@ constexpr std::int32_t kUnitScale = 0x1000;
 constexpr std::uint8_t kNeutralTint = 0x80;
 constexpr std::uint8_t kCaptureTint = 0x90;
 constexpr std::int32_t kCaptureOffsetY = 2;
-// Operand byte offsets within the transform and roll instructions.
-constexpr std::size_t kOperand3 = 3;
-constexpr std::size_t kOperand4 = 4;
-constexpr std::size_t kOperand5 = 5;
-constexpr std::size_t kTwoByteLength = 2;
-constexpr std::size_t kThreeByteLength = 3;
-constexpr std::size_t kFiveByteLength = 5;
-constexpr std::size_t kSixByteLength = 6;
+
+constexpr EventOperationSlots kCaptureOp{"set_screen_capture_enabled"};
+constexpr std::size_t kCaptureEnabled = kCaptureOp("enabled");
+constexpr EventOperationSlots kDepthOp{"set_captured_screen_depth"};
+constexpr std::size_t kDepth = kDepthOp("depth");
+constexpr EventOperationSlots kPreviousOp{"select_previous_captured_frame"};
+constexpr std::size_t kPreviousFrame = kPreviousOp("use_previous_frame");
+constexpr EventOperationSlots kFeedbackOp{"configure_screen_feedback_capture"};
+constexpr std::size_t kCaptureMode = kFeedbackOp("mode_or_depth");
+constexpr EventOperationSlots kBlendOp{"set_captured_screen_blend_mode"};
+constexpr std::size_t kBlendMode = kBlendOp("blend_mode");
+constexpr EventOperationSlots kScaleOp{"tween_captured_screen_scale"};
+constexpr std::size_t kScaleX = kScaleOp("scale_x");
+constexpr std::size_t kScaleY = kScaleOp("scale_y");
+constexpr std::size_t kScaleEasing = kScaleOp("easing");
+constexpr std::size_t kScaleDuration = kScaleOp("duration");
+constexpr EventOperationSlots kTintOp{"tween_captured_screen_tint"};
+constexpr std::size_t kTintRed = kTintOp("red");
+constexpr std::size_t kTintGreen = kTintOp("green");
+constexpr std::size_t kTintBlue = kTintOp("blue");
+constexpr std::size_t kTintEasing = kTintOp("easing");
+constexpr std::size_t kTintDuration = kTintOp("duration");
+constexpr EventOperationSlots kOffsetOp{"tween_captured_screen_offset"};
+constexpr std::size_t kOffsetX = kOffsetOp("offset_x");
+constexpr std::size_t kOffsetY = kOffsetOp("offset_y");
+constexpr std::size_t kOffsetEasing = kOffsetOp("easing");
+constexpr std::size_t kOffsetDuration = kOffsetOp("duration");
+constexpr EventOperationSlots kWarpOp{"tween_radial_screen_warp"};
+constexpr std::size_t kWarpScale = kWarpOp("scale");
+constexpr std::size_t kWarpGrowth = kWarpOp("growth");
+constexpr std::size_t kWarpEasing = kWarpOp("easing");
+constexpr std::size_t kWarpDuration = kWarpOp("duration");
+
+// A roll opcode's argument slots.
+struct RollSlots {
+  std::size_t angle;
+  std::size_t easing;
+  std::size_t turn_direction;
+  std::size_t duration;
+};
+
+consteval RollSlots RollSlotsOf(std::string_view operation) {
+  return {.angle = EventArgumentSlot(operation, "angle"),
+          .easing = EventArgumentSlot(operation, "easing"),
+          .turn_direction = EventArgumentSlot(operation, "turn_direction"),
+          .duration = EventArgumentSlot(operation, "duration")};
+}
+
+constexpr RollSlots kCameraRollArgs = RollSlotsOf("tween_camera_roll");
+constexpr RollSlots kScreenRollArgs = RollSlotsOf("tween_captured_screen_roll");
 
 std::int16_t Half(std::int32_t value) {
   return static_cast<std::int16_t>(value);
 }
 
-std::int32_t SignedByte(ScriptCommand command, std::size_t offset) {
-  return static_cast<std::int8_t>(OperandByte(command, offset));
+// An 8-bit argument, as the byte the original loaded.
+std::uint8_t Byte(const ScriptCommand& command, std::size_t slot) {
+  return static_cast<std::uint8_t>(command[slot]);
 }
 
 // The original added the halfword elapsed time to half the tick speed (sra).
@@ -67,62 +109,60 @@ void StartScreenTween(EventScreenTween& tween, std::uint8_t easing,
   tween.easing = easing;
 }
 
-void TweenScale(ScriptCommand command, EventScreenTween& tween,
+void TweenScale(const ScriptCommand& command, EventScreenTween& tween,
                 EventScreenEffectPort& screen) {
-  tween.duration = OperandByte(command, kOperand4);
-  const std::array<std::int32_t, 2> target = {
-      static_cast<std::int32_t>(OperandByte(command, 1)) << kScaleShift,
-      static_cast<std::int32_t>(OperandByte(command, 2)) << kScaleShift};
+  tween.duration = Byte(command, kScaleDuration);
+  const std::array<std::int32_t, 2> target = {command[kScaleX] << kScaleShift,
+                                              command[kScaleY] << kScaleShift};
   if (tween.duration == 0) {
     screen.SetScale({.x = target[0], .y = target[1]});
     return;
   }
   const EventScreenPair scale = screen.ReadScale();
   const std::array<std::int32_t, 2> start = {scale.x, scale.y};
-  StartScreenTween(tween, OperandByte(command, kOperand3), start, target);
+  StartScreenTween(tween, Byte(command, kScaleEasing), start, target);
 }
 
-void TweenTint(ScriptCommand command, EventScreenTween& tween,
+void TweenTint(const ScriptCommand& command, EventScreenTween& tween,
                EventScreenEffectPort& screen) {
-  tween.duration = OperandByte(command, kOperand5);
+  tween.duration = Byte(command, kTintDuration);
   if (tween.duration == 0) {
-    screen.SetTint({.red = OperandByte(command, 1),
-                    .green = OperandByte(command, 2),
-                    .blue = OperandByte(command, kOperand3)});
+    screen.SetTint({.red = Byte(command, kTintRed),
+                    .green = Byte(command, kTintGreen),
+                    .blue = Byte(command, kTintBlue)});
     return;
   }
   const EventScreenTint tint = screen.ReadTint();
   const std::array<std::int32_t, kScreenTweenValues> start = {
       tint.red, tint.green, tint.blue};
   const std::array<std::int32_t, kScreenTweenValues> target = {
-      OperandByte(command, 1), OperandByte(command, 2),
-      OperandByte(command, kOperand3)};
-  StartScreenTween(tween, OperandByte(command, kOperand4), start, target);
+      command[kTintRed], command[kTintGreen], command[kTintBlue]};
+  StartScreenTween(tween, Byte(command, kTintEasing), start, target);
 }
 
-void TweenOffset(ScriptCommand command, EventScreenTween& tween,
+void TweenOffset(const ScriptCommand& command, EventScreenTween& tween,
                  EventScreenEffectPort& screen) {
-  tween.duration = OperandByte(command, kOperand4);
-  const std::array<std::int32_t, 2> target = {SignedByte(command, 1),
-                                              SignedByte(command, 2)};
+  tween.duration = Byte(command, kOffsetDuration);
+  const std::array<std::int32_t, 2> target = {command[kOffsetX],
+                                              command[kOffsetY]};
   if (tween.duration == 0) {
     screen.SetOffset({.x = target[0], .y = target[1]});
     return;
   }
   const EventScreenPair offset = screen.ReadOffset();
   const std::array<std::int32_t, 2> start = {offset.x, offset.y};
-  StartScreenTween(tween, OperandByte(command, kOperand3), start, target);
+  StartScreenTween(tween, Byte(command, kOffsetEasing), start, target);
 }
 
 // Waits (1) while a radial warp tween runs; the tween starts from the warp
 // it last set.
-std::int32_t TweenRadialWarp(ScriptCommand command, EventScreenTween& tween,
+std::int32_t TweenRadialWarp(const ScriptCommand& command,
+                             EventScreenTween& tween,
                              EventScreenEffectPort& screen) {
   if (tween.duration > 0) return 1;
-  tween.duration = OperandByte(command, kOperand4);
+  tween.duration = Byte(command, kWarpDuration);
   const std::array<std::int32_t, 2> target = {
-      static_cast<std::int32_t>(OperandByte(command, 1)) << kWarpScaleShift,
-      SignedByte(command, 2)};
+      command[kWarpScale] << kWarpScaleShift, command[kWarpGrowth]};
   if (tween.duration == 0) {
     tween.current[0] = Half(target[0]);
     tween.current[1] = Half(target[1]);
@@ -132,7 +172,7 @@ std::int32_t TweenRadialWarp(ScriptCommand command, EventScreenTween& tween,
   }
   const std::array<std::int32_t, 2> start = {tween.current[0],
                                              tween.current[1]};
-  StartScreenTween(tween, OperandByte(command, kOperand3), start, target);
+  StartScreenTween(tween, Byte(command, kWarpEasing), start, target);
   return 0;
 }
 
@@ -161,46 +201,42 @@ void ConfigureCapture(std::int16_t mode, EventScreenEffectPort& screen) {
 }
 }  // namespace
 
-std::optional<std::size_t> ScreenTransformLength(std::uint8_t opcode) noexcept {
+bool IsScreenTransformOpcode(std::uint8_t opcode) noexcept {
   switch (static_cast<ScreenTransformOpcode>(opcode)) {
-    case ScreenTransformOpcode::kSetPreviousFrame:
-    case ScreenTransformOpcode::kSetBlendMode:
-      return kTwoByteLength;
     case ScreenTransformOpcode::kSetDepth:
+    case ScreenTransformOpcode::kSetPreviousFrame:
     case ScreenTransformOpcode::kConfigureCapture:
-      return kThreeByteLength;
     case ScreenTransformOpcode::kTweenScale:
-    case ScreenTransformOpcode::kTweenOffset:
-    case ScreenTransformOpcode::kTweenRadialWarp:
-      return kFiveByteLength;
     case ScreenTransformOpcode::kTweenTint:
-      return kSixByteLength;
+    case ScreenTransformOpcode::kTweenOffset:
+    case ScreenTransformOpcode::kSetBlendMode:
+    case ScreenTransformOpcode::kTweenRadialWarp:
+      return true;
   }
-  return std::nullopt;
+  return false;
 }
 
 // decomp: BATTLE.PRG vs_battle_script_E1 (F01198,
 // src/BATTLE/BATTLE.PRG/4DEA8.c:3442; was func_800BB450).
-bool CommandSetScreenCapture(ScriptCommand command,
+void CommandSetScreenCapture(const ScriptCommand& command,
                              EventScreenEffectPort& screen) {
-  if (command.size() < kSetScreenCaptureLength) return false;
-  screen.SetCaptureEnabled(OperandByte(command, 1));
-  return true;
+  screen.SetCaptureEnabled(command[kCaptureEnabled]);
 }
 
 // decomp: BATTLE.PRG vs_battle_script_E2_E3_camera (F01226,
 // src/BATTLE/BATTLE.PRG/4DEA8.c:4251; was func_800BD444).
-bool CommandTweenCameraRoll(ScriptCommand command, EventAngleTween& camera_roll,
+bool CommandTweenCameraRoll(const ScriptCommand& command,
+                            EventAngleTween& camera_roll,
                             EventAngleTween& screen_roll) {
-  if (command.size() < kTweenRollLength) return false;
-  const std::uint8_t opcode = OperandByte(command, 0);
+  const std::uint8_t opcode = command.opcode;
   if (opcode != kTweenCameraRollOpcode && opcode != kTweenScreenRollOpcode) {
     return false;
   }
-  EventAngleTween& tween =
-      opcode == kTweenCameraRollOpcode ? camera_roll : screen_roll;
-  tween.duration = OperandByte(command, kOperand4);
-  const std::int16_t target = OperandHalf(command, 1);
+  const bool rolls_camera = opcode == kTweenCameraRollOpcode;
+  EventAngleTween& tween = rolls_camera ? camera_roll : screen_roll;
+  const RollSlots& slots = rolls_camera ? kCameraRollArgs : kScreenRollArgs;
+  tween.duration = Byte(command, slots.duration);
+  const auto target = static_cast<std::int16_t>(command[slots.angle]);
   if (tween.duration == 0) {
     tween.angle = target;
     tween.changed = 1;
@@ -213,15 +249,14 @@ bool CommandTweenCameraRoll(ScriptCommand command, EventAngleTween& camera_roll,
   } else if (delta > kHalfTurn) {
     delta = Half(delta - kFullTurn);
   }
-  const std::uint8_t control = OperandByte(command, kOperand3);
-  const auto direction = static_cast<std::uint8_t>(control >> kDirectionShift);
+  const std::uint8_t direction = Byte(command, slots.turn_direction);
   if (direction == kNegativeTurn && delta > 0) {
     delta = Half(delta - kFullTurn);
   } else if (direction == kPositiveTurn && delta < 0) {
     delta = Half(delta + kFullTurn);
   }
   tween.delta = delta;
-  tween.easing = static_cast<std::uint8_t>(control & kEasingMask);
+  tween.easing = Byte(command, slots.easing);
   tween.elapsed = 0;
   return true;
 }
@@ -242,18 +277,16 @@ void UpdateEventAngleTween(EventAngleTween& tween, std::int32_t tick_speed,
 // decomp: BATTLE.PRG vs_battle_script_B9_BA_BF_E4_E5_E6_E7_ED (F01229,
 // src/BATTLE/BATTLE.PRG/4DEA8.c:4341; was func_800BD6C4).
 std::optional<std::int32_t> CommandScreenTransform(
-    ScriptCommand command, EventScreenTweens& tweens,
+    const ScriptCommand& command, EventScreenTweens& tweens,
     EventScreenEffectPort& screen) {
-  if (command.empty()) return std::nullopt;
-  const std::uint8_t opcode = OperandByte(command, 0);
-  const std::optional<std::size_t> length = ScreenTransformLength(opcode);
-  if (!length.has_value() || command.size() < *length) return std::nullopt;
+  const std::uint8_t opcode = command.opcode;
+  if (!IsScreenTransformOpcode(opcode)) return std::nullopt;
   switch (static_cast<ScreenTransformOpcode>(opcode)) {
     case ScreenTransformOpcode::kSetDepth:
-      screen.SetDepth(OperandHalf(command, 1));
+      screen.SetDepth(command[kDepth]);
       break;
     case ScreenTransformOpcode::kSetPreviousFrame:
-      screen.SetPreviousFrame(OperandByte(command, 1));
+      screen.SetPreviousFrame(command[kPreviousFrame]);
       break;
     case ScreenTransformOpcode::kTweenScale:
       TweenScale(command, tweens.scale, screen);
@@ -265,12 +298,13 @@ std::optional<std::int32_t> CommandScreenTransform(
       TweenOffset(command, tweens.translation, screen);
       break;
     case ScreenTransformOpcode::kSetBlendMode:
-      screen.SetBlendMode(OperandByte(command, 1));
+      screen.SetBlendMode(command[kBlendMode]);
       break;
     case ScreenTransformOpcode::kTweenRadialWarp:
       return TweenRadialWarp(command, tweens.radial_warp, screen);
     case ScreenTransformOpcode::kConfigureCapture:
-      ConfigureCapture(OperandHalf(command, 1), screen);
+      ConfigureCapture(static_cast<std::int16_t>(command[kCaptureMode]),
+                       screen);
       break;
   }
   return 0;

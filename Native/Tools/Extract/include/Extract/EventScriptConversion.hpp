@@ -28,11 +28,17 @@ struct ConvertedEvent {
   Content::EventScriptImport import;
 };
 
-// Refuses a file that does not decode, reload or rebuild exactly.
+// Refuses a file that does not decode, reload or rebuild exactly. The
+// document reloads through `references` (the ids it is written with).
 [[nodiscard]] std::expected<ConvertedEvent, std::string> ConvertEventFile(
-    const SourceFile& file, std::string_view id);
+    const SourceFile& file, std::string_view id,
+    const Content::RoomReferences* references = nullptr);
 [[nodiscard]] std::expected<ConvertedEvent, std::string> ConvertEventSubroutine(
-    const SourceFile& battle);
+    const SourceFile& battle,
+    const Content::RoomReferences* references = nullptr);
+
+// Writes each argument a published catalog under `root` names by its id
+// (Content/EventReferences.hpp); the rest stay numbers.
 
 [[nodiscard]] std::expected<TableConversionReport, std::string>
 ConvertDiscEvents(const std::filesystem::path& root, bool force);

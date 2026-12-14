@@ -437,6 +437,24 @@ std::expected<void, std::string> CheckAuthoringOwnership(
   return {};
 }
 
+std::expected<bool, std::string> RecordAuthoringOutput(
+    const ConversionManifest& previous, const fs::path& root,
+    ConverterBatch& batch, ConversionOutput output, bool force) {
+  ConversionOutput expected = output;
+  expected.files.clear();
+  const auto* old = MatchingOutput(previous, root, expected);
+  if (batch.reuse && old != nullptr && old->files == output.files) {
+    batch.outputs.push_back(*old);
+    return false;
+  }
+  if (auto owned = CheckAuthoringOwnership(previous, root, output, force);
+      !owned) {
+    return std::unexpected(owned.error());
+  }
+  batch.outputs.push_back(std::move(output));
+  return true;
+}
+
 std::expected<RunStart, std::string> StartRun(const fs::path& root) {
   auto entries = Content::DataStore::LoadManifest(root);
   if (!entries) return std::unexpected(entries.error());

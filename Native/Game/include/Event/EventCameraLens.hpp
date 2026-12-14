@@ -8,7 +8,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <optional>
 
 #include "Core/Math/Distance.hpp"
 #include "Event/ScriptCommand.hpp"
@@ -19,11 +18,6 @@ inline constexpr std::uint8_t kOpcodeTweenProjectionDistance = 0xEA;
 inline constexpr std::uint8_t kOpcodeTweenNearClip = 0xEB;
 inline constexpr std::uint8_t kOpcodeTweenFarClip = 0xEC;
 inline constexpr std::uint8_t kOpcodeStartCameraShake = 0xEF;
-// A lens opcode: the opcode byte, the target, the easing mode and the duration.
-inline constexpr std::size_t kCameraLensCommandLength = 4;
-// The shake opcode: the opcode byte, cycles, amplitude, axis mask, envelope
-// and duration.
-inline constexpr std::size_t kCameraShakeCommandLength = 6;
 inline constexpr std::size_t kEventShakeOscillatorCount = 2;
 // The envelope shapes; any other shape keeps the shared envelope word.
 inline constexpr std::uint8_t kShakeEnvelopeFlat = 0;
@@ -124,11 +118,12 @@ class EventCameraLensHost {
 // starts the first idle shake oscillator, or stops both when its amplitude is
 // zero. Any other opcode byte is unserved: the original fell through with a
 // register value (0xEA below 0xEC, 0xEF from 0xEC up) that the dispatch loop
-// does not accept, so the native VM stops the thread. Nullopt for a command
-// shorter than its opcode's length, with nothing changed.
+// does not accept, so the native VM stops the thread. Each opcode's typed
+// arguments are read by its catalog slots.
 enum class CameraLensOutcome : std::uint8_t { kApplied, kUnserved };
-[[nodiscard]] std::optional<CameraLensOutcome> CommandCameraLensOrShake(
-    ScriptCommand command, EventCameraLenses& lenses, EventCameraShake& shake);
+[[nodiscard]] CameraLensOutcome CommandCameraLensOrShake(
+    const ScriptCommand& command, EventCameraLenses& lenses,
+    EventCameraShake& shake);
 
 // decomp: BATTLE.PRG func_800BDF6C (F01233, src/BATTLE/BATTLE.PRG/4DEA8.c:4577,
 // 0x800BDF6C-0x800BE01C) Advances an active lens tween by half the tick speed,

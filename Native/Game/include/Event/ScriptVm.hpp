@@ -4,9 +4,9 @@
 // 231, 40564.c:1280 and INITBTL.PRG 12AC.c:69): the control-flow, flag, wait
 // and thread opcodes, the thread dispatch loop, event playback from the room
 // entry script, a door script or an event file, cutscene skipping and the
-// easing curves. A script position is an offset into one of the script
-// regions the host lends, never an address; the host checks every jump and
-// cursor against its region.
+// easing curves. A script position is an instruction index into one of the
+// typed programs the host lends (Event/ScriptProgram.hpp, #202), never an
+// address; the host checks every branch and cursor against its program.
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -15,14 +15,11 @@
 
 #include "Event/ScriptCommand.hpp"
 #include "Event/ScriptEffectCommands.hpp"
+#include "Event/ScriptProgram.hpp"
 #include "Event/ScriptStep.hpp"
 
 namespace VS::Event {
 
-// The event script buffer (the room entry script, an event file or a chained
-// event copied over it) and the built-in subroutine of special operation 16.
-inline constexpr std::size_t kEventScriptBytes = 0x1800;
-inline constexpr std::size_t kSubroutineScriptBytes = 132;
 // The four script threads, their wait counters and the text box waits the
 // skip clears.
 inline constexpr int kScriptThreadCount = 4;
@@ -56,10 +53,10 @@ enum class ScriptRegion : std::uint8_t {
   kSubroutine,
 };
 
-// A position in one mounted generation; kNone is a stopped thread.
+// An instruction of one mounted generation; kNone is a stopped thread.
 struct ScriptLocation {
   ScriptRegion region = ScriptRegion::kNone;
-  std::uint32_t offset = 0;
+  std::uint32_t index = 0;
   std::uint64_t generation = 0;
 
   [[nodiscard]] constexpr bool Present() const {
@@ -70,29 +67,29 @@ struct ScriptLocation {
 };
 
 // What the dispatch loop does after an opcode (573B8.c:67): the first five
-// are its return codes, the jumps its pointer results.
+// are its return codes, the branches its pointer results.
 enum class ScriptFlowKind : std::uint8_t {
   kAdvance = 0,
   kHold = 1,
   kFinish = 2,
   kStop = 3,
   kAdvanceAndYield = 4,
-  // `displacement` bytes from the instruction's opcode byte.
-  kJumpBy,
+  // To instruction `index` of the running instruction's program.
+  kBranch,
   // To `target`.
   kJumpTo,
 };
 
 struct ScriptFlow {
   ScriptFlowKind kind = ScriptFlowKind::kAdvance;
-  std::int32_t displacement = 0;
+  std::int32_t index = 0;
   ScriptLocation target{};
 
   [[nodiscard]] static constexpr ScriptFlow Of(ScriptFlowKind kind) {
     return {.kind = kind};
   }
-  [[nodiscard]] static constexpr ScriptFlow JumpBy(std::int32_t displacement) {
-    return {.kind = ScriptFlowKind::kJumpBy, .displacement = displacement};
+  [[nodiscard]] static constexpr ScriptFlow Branch(std::int32_t index) {
+    return {.kind = ScriptFlowKind::kBranch, .index = index};
   }
   [[nodiscard]] static constexpr ScriptFlow JumpTo(ScriptLocation target) {
     return {.kind = ScriptFlowKind::kJumpTo, .target = target};
@@ -113,10 +110,10 @@ struct ScriptFlow {
   return ScriptFlow::Of(static_cast<ScriptFlowKind>(step));
 }
 
-// One instruction where it runs: its bytes up to the end of its region, its
-// position and the thread running it.
+// One instruction where it runs: its typed command, its position and the
+// thread running it.
 struct ScriptInstruction {
-  ScriptCommand bytes;
+  ScriptCommand command;
   ScriptLocation location{};
   int thread = 0;
 };
@@ -256,8 +253,6 @@ enum class SpecialOperation : std::uint8_t {
 };
 
 enum class ScriptVmRefusal : std::uint8_t {
-  // An instruction shorter than the operands its opcode reads.
-  kShortInstruction,
   // A loop counter past the sixteen.
   kLoopCounter,
   // A script thread past the four.
@@ -268,18 +263,15 @@ enum class ScriptVmRefusal : std::uint8_t {
   kPitchPreset,
   // An easing mode below 0 or a custom curve past the four.
   kEasingMode,
-  // A jump, call or thread start outside its script region.
+  // A branch, call or thread start outside its program.
   kJumpOutsideScript,
   // A thread run with no cursor.
   kMissingCursor,
-  // A cursor at or past the end of its script, or an instruction running
-  // past it.
+  // A cursor past the last instruction of its program.
   kCursorOutsideScript,
-  // An opcode the size table gives no length, which would run forever.
-  kZeroLengthOpcode,
   // A skip scan that reached the end of its script.
   kUnboundedSkipScan,
-  // An event script header or table outside its script.
+  // An event started from a region with no mounted program.
   kScriptHeader,
   // A door script outside the door event section.
   kDoorScript,
@@ -314,26 +306,19 @@ class ScriptVmHost {
   virtual void NoteUndefinedSpecialOperation(int operation) = 0;
   virtual void NoteCutsceneSkip(int thread) = 0;
 
-  // The script regions (empty when absent), the opcode sizes and the
-  // opcode table, which runs the opcode at `location` and returns its flow
-  // with any jump resolved to a location (a stop for a jump outside every
-  // region).
-  [[nodiscard]] virtual std::span<const std::uint8_t> Region(
+  // The program mounted in a region (null when absent) and the opcode table,
+  // which runs the instruction at `location` and returns its flow.
+  // Keep a returned program alive through each operation and its callbacks.
+  [[nodiscard]] virtual const ScriptProgram* Program(
       ScriptRegion region) const = 0;
   // Versions the mounted VM source, not a newly loaded, unmounted room section.
-  // Keep returned region bytes alive through each operation and its callbacks.
   [[nodiscard]] virtual std::uint64_t RegionGeneration(
       ScriptRegion region) const = 0;
-  [[nodiscard]] virtual std::span<const std::uint8_t> OpcodeSizes() const = 0;
   [[nodiscard]] virtual ScriptFlow RunOpcode(ScriptLocation location,
                                              int thread) = 0;
 
-  // BATTLE.PRG's tables: the skip's palette reset command and sound restore
-  // marker, the scene timer modes and scopes and the camera pitch presets.
-  [[nodiscard]] virtual std::span<const std::uint8_t> PaletteResetCommand()
-      const = 0;
-  [[nodiscard]] virtual std::span<const std::uint8_t> SoundRestoreMarker()
-      const = 0;
+  // BATTLE.PRG's tables: the scene timer modes and scopes and the camera
+  // pitch presets.
   [[nodiscard]] virtual std::span<const std::int16_t> SceneTimerModes()
       const = 0;
   [[nodiscard]] virtual std::span<const std::int16_t> SceneTimerScopes()
@@ -387,10 +372,10 @@ class ScriptVmHost {
   [[nodiscard]] virtual bool StopsMusicOnSkip() const = 0;
   virtual void SetStopsMusicOnSkip(bool stops) = 0;
 
-  // The event script's data and the per-event state of the other opcodes.
-  virtual void SetDialogStrings(ScriptLocation strings) = 0;
-  virtual void SetTextBoxFrameStyle(int style, ScriptLocation frame) = 0;
-  virtual void SetVibrationPattern(int pattern, ScriptLocation data) = 0;
+  // The program whose dialog lines, frame styles and vibration patterns the
+  // event uses (`program` at instruction 0; kNone clears them), and the
+  // per-event state of the other opcodes.
+  virtual void SetScriptData(ScriptLocation program) = 0;
   [[nodiscard]] virtual EasingCurve CustomEasingCurve(int curve) const = 0;
   virtual void SetCustomEasingCurve(int curve, EasingCurve value) = 0;
   virtual void SetTextBoxAwaitingClose(int text_box, bool awaiting) = 0;
@@ -464,7 +449,7 @@ class ScriptVmHost {
   virtual void UpdateImageTweens() = 0;
   virtual void UpdateWeatherTween() = 0;
   virtual void DrawScanlineOverlay() = 0;
-  virtual void TransformPalettes(ScriptCommand command) = 0;
+  virtual void TransformPalettes(const ScriptCommand& command) = 0;
   virtual void MoveTextureRectangle(const TextureMove& move) = 0;
   virtual void BeginSkipFadeOut() = 0;
   virtual void DisableDisplay() = 0;
@@ -571,8 +556,8 @@ class ScriptVmHost {
 // Copies the 18x36 texture block at (470, 384) back to (16, 400).
 void RestoreScriptTextureRectangle(ScriptVmHost& host);
 
-// The opcode handlers. Each reads its operands from the instruction, which
-// must hold them; a shorter one is refused without reading its operands.
+// The opcode handlers. Each reads its typed arguments from the instruction's
+// command by catalog slot (Content/EventOpcodeCatalog.hpp).
 // decomp: BATTLE.PRG vs_battle_script_invalidOpcode
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:356; was vs_battle_invalidOpcode)
 ScriptFlow ScriptReportInvalidOpcode(const ScriptInstruction& instruction,
@@ -718,10 +703,11 @@ ScriptFlow CommandFinishEvent(const ScriptInstruction& instruction,
 // Confirms a requested event; always 1.
 int RequestEventStart(ScriptVmHost& host);
 // decomp: BATTLE.PRG parseEvt (src/BATTLE/BATTLE.PRG/4DEA8.c:5289; was
-// func_800BF5F0) Reads the script header at `data` (the dialog strings, frame
-// styles and vibration patterns) and resets the threads and per-event state. A
-// header or table outside its region refuses the complete header, clearing
-// borrowed views and every cursor. True only when the script can start.
+// func_800BF5F0) Binds the dialog lines, frame styles and vibration patterns
+// of the program at `data`, starts thread 0 at its first instruction and
+// resets the other threads and the per-event state. A region with no program
+// refuses, clearing the bound data and every cursor. True only when the
+// script can start.
 [[nodiscard]] bool InitializeEventScriptData(ScriptLocation data,
                                              ScriptVmHost& host);
 // decomp: BATTLE.PRG func_800BF850 (src/BATTLE/BATTLE.PRG/4DEA8.c:5343)
@@ -736,30 +722,6 @@ int UpdateEventPlayback(ScriptVmHost& host);
 bool ExecuteScriptThread(ScriptThreadId thread, ScriptVmHost& host);
 // decomp: BATTLE.PRG func_800BFD9C (src/BATTLE/BATTLE.PRG/573B8.c:87)
 void ReleaseScriptActorControl(ScriptVmHost& host);
-// Whether `instruction` holds its opcode's `length` bytes. A shorter one is
-// refused with kShortInstruction so the opcode reads none of its operands.
-[[nodiscard]] inline bool InstructionFits(const ScriptInstruction& instruction,
-                                          std::size_t length,
-                                          ScriptVmHost& host) {
-  if (instruction.bytes.size() >= length) {
-    return true;
-  }
-  host.Refuse(ScriptVmRefusal::kShortInstruction,
-              static_cast<int>(instruction.bytes.size()));
-  return false;
-}
-// The first `length` bytes of `instruction`, or nothing (refused as
-// kShortInstruction) when it is shorter.
-[[nodiscard]] inline std::optional<ScriptCommand> InstructionOperands(
-    const ScriptInstruction& instruction, std::size_t length,
-    ScriptVmHost& host) {
-  if (!InstructionFits(instruction, length, host)) {
-    return std::nullopt;
-  }
-  return instruction.bytes.first(length);
-}
-// decomp: BATTLE.PRG func_800BFE34 (src/BATTLE/BATTLE.PRG/573B8.c:108)
-[[nodiscard]] int OpcodeSize(std::uint8_t opcode, const ScriptVmHost& host);
 // decomp: BATTLE.PRG resolveActorId (src/BATTLE/BATTLE.PRG/573B8.c:110; was
 // func_800BFE50) A model id (top nibble 0) through the actor table, a slot (1)
 // or the reference itself.
@@ -778,6 +740,11 @@ void ReleaseScriptActorControl(ScriptVmHost& host);
                                         ScriptVmHost& host);
 // decomp: BATTLE.PRG func_800C0150 (src/BATTLE/BATTLE.PRG/573B8.c:185)
 void ResetCutsceneActorsToIdle(ScriptVmHost& host);
+// decomp: BATTLE.PRG func_800BFE34 (src/BATTLE/BATTLE.PRG/573B8.c:108)
+// The opcode's encoded length in the original bytecode (the catalog's), or 0
+// for an opcode the catalog does not define. Only traces and the offline
+// codec use it; the VM steps by instruction.
+[[nodiscard]] int OpcodeSize(std::uint8_t opcode);
 // decomp: INITBTL.PRG initScriptFunctionTable
 // (src/BATTLE/INITBTL.PRG/12AC.c:116; was _initScriptFunctionTable)
 [[nodiscard]] bool InitializeScriptOpcodeTable(ScriptVmHost& host);

@@ -2,8 +2,8 @@
 // Hand-maintained (tools/port/owned.csv).
 // The event VM opcode slots of the typed effect commands
 // (Event/ScriptEffectCommands.hpp). The typed opcode tables
-// (ScriptOpcodeTables.cpp) hold these adapters; each hands its instruction,
-// sized by the opcode's length, to the typed command with the live effect state
+// (ScriptOpcodeTables.cpp) hold these adapters; each hands its instruction's
+// typed command to the handler with the live effect state
 // (ScriptEffectCommandsLive.cpp).
 
 #include "Event/ScriptVm.hpp"

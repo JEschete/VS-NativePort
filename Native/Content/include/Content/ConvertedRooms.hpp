@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "Content/ActionCatalog.hpp"
+#include "Content/AnimationSetRequests.hpp"
 #include "Content/CdDrive.hpp"
 #include "Content/ConvertedZones.hpp"
 #include "Content/DataStore.hpp"
@@ -139,6 +140,9 @@ class RoomRecordsReader {
   std::shared_ptr<const ActionIds> actions_;
   std::shared_ptr<const EnemyCatalog> enemies_;
   std::vector<RoomEnemyImport> enemy_imports_;  // enemies_'s
+  // The animation set requests room scripts name; null when the store has
+  // none.
+  std::shared_ptr<const AnimationSetRequests> requests_;
   ImageFileReader files_;
   std::shared_ptr<const Captured> captured_;
   // RoomReferencesOf by the id of the zone holding the room ("" for none).

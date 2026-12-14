@@ -3,9 +3,10 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <limits>
 #include <span>
+#include <string_view>
 
+#include "Content/EventOpcodeCatalog.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Event/ScriptDialogCommands.hpp"
 #include "Event/ScriptVm.hpp"
@@ -13,33 +14,8 @@
 namespace VS::Event {
 namespace {
 
-// Operand offsets after the opcode byte.
-constexpr std::size_t kFirstOperand = 1;
-constexpr std::size_t kSecondOperand = 2;
-constexpr std::size_t kThirdOperand = 3;
-constexpr std::size_t kFourthOperand = 4;
-constexpr std::size_t kFifthOperand = 5;
-constexpr std::size_t kSixthOperand = 6;
-
-// The bytes each handler reads, its opcode byte included.
-constexpr std::size_t kOneOperandBytes = 2;
-constexpr std::size_t kTwoOperandBytes = 3;
-constexpr std::size_t kThreeOperandBytes = 4;
-constexpr std::size_t kFourOperandBytes = 5;
-constexpr std::size_t kFiveOperandBytes = 6;
-constexpr std::size_t kSixOperandBytes = 7;
-
-// Flag ids packed in the branch and arithmetic operands: ten bits split over
-// the operation byte's low nibble and the next byte's top six bits, and a
-// second ten bits over the next byte's low two bits and the byte after it.
-constexpr unsigned kOperationMask = 0xF0;
-constexpr unsigned kFlagHighMask = 0x0F;
-constexpr unsigned kFlagHighShift = 6;
-constexpr unsigned kFlagLowShift = 2;
-constexpr unsigned kSecondFlagHighMask = 0x03;
-constexpr unsigned kSecondFlagHighShift = 8;
-
-// Branch tests (the operation nibble): the flag against the operand.
+// Branch tests (the operation's high nibble, in place): the flag against the
+// operand.
 enum class FlagTest : std::uint8_t {
   kAtMost = 0x00,
   kAtLeast = 0x10,
@@ -50,7 +26,7 @@ enum class FlagTest : std::uint8_t {
   kAnyBits = 0x60,
 };
 
-// Flag arithmetic (the operation nibble).
+// Flag arithmetic (the operation's high nibble, in place).
 enum class FlagOperation : std::uint8_t {
   kAdd = 0x00,
   kSubtract = 0x10,
@@ -67,39 +43,17 @@ enum class FlagOperation : std::uint8_t {
 // A loop counter or loop-back operand of 0xFF is no counter.
 constexpr std::uint8_t kNoLoopCounter = 0xFF;
 
-// The button-state flag operand: the flag id in the low ten bits and, in the
-// top bit, whether the pressed byte rather than the previous buttons is
-// stored.
-constexpr unsigned kButtonFlagMask = 0x3FF;
-constexpr unsigned kPressedButtonsSource = 0x8000;
-
 // The scene timer duration bytes, most significant first, above a zero low
 // byte.
 constexpr unsigned kTimerHighShift = 24;
 constexpr unsigned kTimerMiddleShift = 16;
 constexpr unsigned kTimerLowShift = 8;
 
-// The easing curve operand: curve index, family and a four-bit signed power.
-constexpr unsigned kCurveIndexShift = 6;
-constexpr unsigned kCurveFamilyShift = 4;
-constexpr unsigned kCurveFamilyMask = 0x3;
-constexpr unsigned kCurvePowerMask = 0x7;
-constexpr unsigned kCurvePowerSign = 0x8;
-constexpr unsigned kCurvePowerExtension = 0xF8;
-
 // Special operation results and arguments.
 constexpr int kRewardSequenceFlag = 0xB6;
 constexpr std::uint8_t kRewardSequenceRunning = 3;
 constexpr int kSpecialResultFlag = 0xB1;
 constexpr int kEnemyDisposition = 4;
-constexpr std::uint32_t kSubroutineCallBytes = 6;
-
-// The wait-context operand: the thread in the low two bits and, in the top
-// bit, a release of that thread instead of a wait.
-constexpr unsigned kContextThreadMask = 0x3;
-constexpr unsigned kReleaseContext = 0x80;
-// A started context resumes after its start instruction's four bytes.
-constexpr std::uint32_t kContextStartBytes = 4;
 
 // The tick speed once an event finishes.
 constexpr int kFieldTickSpeed = 2;
@@ -109,23 +63,25 @@ constexpr int kFieldTickSpeed = 2;
 constexpr std::uint8_t kEndCutsceneOpcode = 0x0F;
 constexpr std::uint8_t kSkipActiveValue = 1;
 constexpr int kSkippedTextBoxes = 4;
-constexpr std::uint8_t kPalettePassShift = 4;
-constexpr std::uint8_t kPaletteResetMode = 8;
 constexpr int kPalettePasses = 3;
-constexpr std::size_t kPaletteCommandBytes = 8;
+
+// The skip's palette reset: transform_palettes mode 8 over actor reference
+// 0x2001, once per palette bank.
+// decomp: skipResetPaletteOp (D_800E9BE0, BATTLE.PRG file offset 0x813E0;
+// src/BATTLE/BATTLE.PRG/4DEA8.c:306, used at :418)
+constexpr std::uint8_t kTransformPalettesOpcode = 0x70;
+constexpr std::int32_t kPaletteResetMode = 8;
+constexpr std::int32_t kPaletteResetActors = 0x2001;
+// A skipped cutscene whose rest sets flag 0xAA to 1 before its end keeps the
+// room sound.
+// decomp: skipTailMarkerOp (D_800E9BE8, file offset 0x813E8;
+// src/BATTLE/BATTLE.PRG/4DEA8.c:307, compared at :427)
+constexpr std::uint8_t kImmediateFlagOperationOpcode = 0x50;
+constexpr std::int32_t kSoundRestoreFlag = 0xAA;
+constexpr std::int32_t kSoundRestoreValue = 1;
 
 // The 18x36 block at (470, 384) the skip copies back to (16, 400).
 constexpr TextureMove kSkipTextureMove{470, 384, 18, 36, 16, 400};
-
-// The event script header: offsets of the dialog strings, the frame style
-// table and the vibration pattern table, then the main thread's script.
-constexpr std::uint32_t kDialogStringsOffset = 2;
-constexpr std::uint32_t kFrameStyleTableOffset = 4;
-constexpr std::uint32_t kVibrationTableOffset = 6;
-constexpr std::uint32_t kEventScriptHeaderBytes = 16;
-constexpr std::uint32_t kHalfBytes = 2;
-// Frame style 9 is the style table's entry 1.
-constexpr int kFrameStyleEntryBias = 8;
 
 // Actor references: the top nibble picks a model id (low twelve bits) or a
 // slot (low five bits).
@@ -148,16 +104,6 @@ enum class CurveFamily : std::uint8_t {
   kEaseIn = 3,
 };
 
-[[nodiscard]] bool Fits(const ScriptInstruction& instruction,
-                        std::size_t length, ScriptVmHost& host) {
-  if (instruction.bytes.size() >= length) {
-    return true;
-  }
-  host.Refuse(ScriptVmRefusal::kShortInstruction,
-              static_cast<int>(instruction.bytes.size()));
-  return false;
-}
-
 [[nodiscard]] bool ValidThread(int thread, ScriptVmHost& host) {
   if (thread >= 0 && thread < kScriptThreadCount) {
     return true;
@@ -174,31 +120,6 @@ enum class CurveFamily : std::uint8_t {
 }
 [[nodiscard]] constexpr ScriptFlow Yield() {
   return ScriptFlow::Of(ScriptFlowKind::kAdvanceAndYield);
-}
-
-[[nodiscard]] ScriptCommand Bytes(const ScriptInstruction& instruction) {
-  return instruction.bytes;
-}
-
-// The first flag of a branch or arithmetic instruction.
-[[nodiscard]] int FirstFlagId(ScriptCommand command) {
-  return static_cast<int>(
-      (OperandByte(command, kSecondOperand) >> kFlagLowShift) +
-      ((OperandByte(command, kFirstOperand) & kFlagHighMask)
-       << kFlagHighShift));
-}
-
-// The second flag of a flag-pair instruction.
-[[nodiscard]] int SecondFlagId(ScriptCommand command) {
-  return static_cast<int>(
-      OperandByte(command, kThirdOperand) +
-      ((OperandByte(command, kSecondOperand) & kSecondFlagHighMask)
-       << kSecondFlagHighShift));
-}
-
-[[nodiscard]] std::uint8_t OperationOf(ScriptCommand command) {
-  return static_cast<std::uint8_t>(OperandByte(command, kFirstOperand) &
-                                   kOperationMask);
 }
 
 [[nodiscard]] bool TestHolds(std::uint8_t test, int left, int right,
@@ -268,11 +189,6 @@ enum class CurveFamily : std::uint8_t {
   }
 }
 
-[[nodiscard]] std::uint16_t ReadHalf(std::span<const std::uint8_t> region,
-                                     std::uint32_t offset) {
-  return static_cast<std::uint16_t>(OperandHalf(region, offset));
-}
-
 [[nodiscard]] bool IsCurrent(ScriptLocation location, ScriptVmHost& host) {
   if (location.generation == host.RegionGeneration(location.region)) {
     return true;
@@ -287,125 +203,13 @@ enum class CurveFamily : std::uint8_t {
   return {.region = region, .generation = host.RegionGeneration(region)};
 }
 
-[[nodiscard]] ScriptLocation After(ScriptLocation source, std::uint32_t bytes,
-                                   ScriptVmHost& host) {
-  if (bytes > std::numeric_limits<std::uint32_t>::max() - source.offset) {
-    host.Refuse(ScriptVmRefusal::kJumpOutsideScript, static_cast<int>(bytes));
-    return {};
-  }
-  source.offset += bytes;
+// The instruction after `source`.
+[[nodiscard]] constexpr ScriptLocation Next(ScriptLocation source) {
+  ++source.index;
   return source;
 }
 
-[[nodiscard]] bool RepresentableRegion(ScriptRegion region, ScriptCommand bytes,
-                                       ScriptVmHost& host) {
-  if (bytes.size() > std::numeric_limits<std::uint32_t>::max()) {
-    host.Refuse(ScriptVmRefusal::kScriptRegionExtent, static_cast<int>(region));
-    return false;
-  }
-  return true;
-}
-
-// A position `offset` bytes into `region`, or none (refused) outside it.
-[[nodiscard]] ScriptLocation Within(ScriptLocation source,
-                                    std::span<const std::uint8_t> bytes,
-                                    std::uint64_t offset, ScriptVmHost& host,
-                                    bool& valid) {
-  if (!IsCurrent(source, host)) {
-    valid = false;
-    return {};
-  }
-  if (offset < bytes.size() &&
-      offset <= std::numeric_limits<std::uint32_t>::max()) {
-    source.offset = static_cast<std::uint32_t>(offset);
-    return source;
-  }
-  valid = false;
-  host.Refuse(ScriptVmRefusal::kScriptHeader, static_cast<int>(offset));
-  return {};
-}
-
-// A header table's entry `entry`: zero is no data, else an offset from the
-// table.
-[[nodiscard]] ScriptLocation TableEntry(ScriptLocation table,
-                                        std::span<const std::uint8_t> bytes,
-                                        int entry, ScriptVmHost& host,
-                                        bool& valid) {
-  if (!table.Present()) {
-    return {};
-  }
-  if (!IsCurrent(table, host)) {
-    valid = false;
-    return {};
-  }
-  const std::uint64_t at = std::uint64_t{table.offset} +
-                           static_cast<std::uint64_t>(entry) * kHalfBytes;
-  if (at > bytes.size() || bytes.size() - at < kHalfBytes ||
-      at > std::numeric_limits<std::uint32_t>::max()) {
-    valid = false;
-    host.Refuse(ScriptVmRefusal::kScriptHeader, static_cast<int>(at));
-    return {};
-  }
-  const std::uint16_t value = ReadHalf(bytes, static_cast<std::uint32_t>(at));
-  if (value == 0) {
-    return {};
-  }
-  return Within(table, bytes, std::uint64_t{table.offset} + value, host, valid);
-}
-
-[[nodiscard]] bool BindScriptHeader(ScriptLocation data,
-                                    std::span<const std::uint8_t> bytes,
-                                    ScriptVmHost& host) {
-  bool valid = true;
-  const ScriptLocation strings =
-      Within(data, bytes,
-             std::uint64_t{data.offset} +
-                 ReadHalf(bytes, data.offset + kDialogStringsOffset),
-             host, valid);
-  const ScriptLocation styles =
-      Within(data, bytes,
-             std::uint64_t{data.offset} +
-                 ReadHalf(bytes, data.offset + kFrameStyleTableOffset),
-             host, valid);
-  std::array<ScriptLocation, kTextBoxFrameStyleCount> frames{};
-  for (int style = kTextBoxFrameStyleFirst; style < kTextBoxFrameStyleCount;
-       ++style) {
-    frames[style] =
-        TableEntry(styles, bytes, style - kFrameStyleEntryBias, host, valid);
-  }
-  const ScriptLocation patterns =
-      Within(data, bytes,
-             std::uint64_t{data.offset} +
-                 ReadHalf(bytes, data.offset + kVibrationTableOffset),
-             host, valid);
-  std::array<ScriptLocation, kVibrationPatternSlots> vibrations{};
-  for (int pattern = 0; pattern < kVibrationPatternSlots; ++pattern) {
-    vibrations[pattern] = TableEntry(patterns, bytes, pattern, host, valid);
-  }
-  if (!valid) {
-    return false;
-  }
-  host.SetDialogStrings(strings);
-  for (int style = kTextBoxFrameStyleFirst; style < kTextBoxFrameStyleCount;
-       ++style) {
-    host.SetTextBoxFrameStyle(style, frames[style]);
-  }
-  for (int pattern = 0; pattern < kVibrationPatternSlots; ++pattern) {
-    host.SetVibrationPattern(pattern, vibrations[pattern]);
-  }
-  return IsCurrent(data, host);
-}
-
-void ClearScriptViews(ScriptVmHost& host) {
-  host.SetDialogStrings({});
-  for (int style = kTextBoxFrameStyleFirst; style < kTextBoxFrameStyleCount;
-       ++style) {
-    host.SetTextBoxFrameStyle(style, {});
-  }
-  for (int pattern = 0; pattern < kVibrationPatternSlots; ++pattern) {
-    host.SetVibrationPattern(pattern, {});
-  }
-}
+void ClearScriptViews(ScriptVmHost& host) { host.SetScriptData({}); }
 
 void ResetEventState(ScriptVmHost& host) {
   host.SetSkipState(CutsceneSkip::kNone);
@@ -462,15 +266,25 @@ void BeginCutsceneSkip(ScriptVmHost& host) {
 
 // Resets the three palette banks the skipped cutscene may have transformed.
 void ResetSkippedPalettes(ScriptVmHost& host) {
-  const std::span<const std::uint8_t> source = host.PaletteResetCommand();
-  std::array<std::uint8_t, kPaletteCommandBytes> command{};
-  std::copy_n(source.begin(), std::min(source.size(), command.size()),
-              command.begin());
+  constexpr std::string_view kOperation = "transform_palettes";
+  ScriptCommand command{.opcode = kTransformPalettesOpcode};
+  command.arguments[EventArgumentSlot(kOperation, "mode")] = kPaletteResetMode;
+  command.arguments[EventArgumentSlot(kOperation, "actors")] =
+      kPaletteResetActors;
   for (int pass = 0; pass < kPalettePasses; ++pass) {
-    command[kFirstOperand] = static_cast<std::uint8_t>(
-        (static_cast<unsigned>(pass) << kPalettePassShift) | kPaletteResetMode);
+    command.arguments[EventArgumentSlot(kOperation, "target")] = pass;
     host.TransformPalettes(command);
   }
+}
+
+[[nodiscard]] bool IsSoundRestoreMarker(const ScriptCommand& command) {
+  constexpr std::string_view kOperation = "apply_flag_operation_immediate";
+  return command.opcode == kImmediateFlagOperationOpcode &&
+         command[EventArgumentSlot(kOperation, "operation")] ==
+             static_cast<std::int32_t>(FlagOperation::kAssign) &&
+         command[EventArgumentSlot(kOperation, "flag")] == kSoundRestoreFlag &&
+         command[EventArgumentSlot(kOperation, "operand")] ==
+             kSoundRestoreValue;
 }
 
 // True when the sound restore marker comes before the next end of cutscene.
@@ -479,30 +293,20 @@ void ResetSkippedPalettes(ScriptVmHost& host) {
   if (!IsCurrent(scan, host)) {
     return false;
   }
-  const std::span<const std::uint8_t> region = host.Region(scan.region);
-  if (!RepresentableRegion(scan.region, region, host)) {
-    return false;
-  }
-  const std::span<const std::uint8_t> marker = host.SoundRestoreMarker();
-  std::size_t offset = scan.offset;
-  while (offset < region.size()) {
-    const std::uint8_t opcode = region[offset];
-    if (opcode == kEndCutsceneOpcode) {
-      return false;
+  if (const ScriptProgram* program = host.Program(scan.region)) {
+    for (std::size_t index = scan.index; index < program->commands.size();
+         ++index) {
+      const ScriptCommand& command = program->commands[index];
+      if (command.opcode == kEndCutsceneOpcode) {
+        return false;
+      }
+      if (IsSoundRestoreMarker(command)) {
+        return true;
+      }
     }
-    const std::span<const std::uint8_t> here = region.subspan(offset);
-    if (!marker.empty() && here.size() >= marker.size() &&
-        std::equal(marker.begin(), marker.end(), here.begin())) {
-      return true;
-    }
-    const int size = OpcodeSize(opcode, host);
-    if (size == 0) {
-      break;
-    }
-    offset += static_cast<std::size_t>(size);
   }
   host.Refuse(ScriptVmRefusal::kUnboundedSkipScan,
-              static_cast<int>(scan.offset));
+              static_cast<int>(scan.index));
   return false;
 }
 
@@ -561,12 +365,7 @@ void ResetSkippedPalettes(ScriptVmHost& host) {
   if (!IsCurrent(instruction.location, host)) {
     return ScriptFlow::Of(ScriptFlowKind::kStop);
   }
-  const ScriptLocation return_to =
-      After(instruction.location, kSubroutineCallBytes, host);
-  if (!return_to.Present()) {
-    return ScriptFlow::Of(ScriptFlowKind::kStop);
-  }
-  host.SetSubroutineReturn(return_to);
+  host.SetSubroutineReturn(Next(instruction.location));
   return ScriptFlow::JumpTo(StartOf(ScriptRegion::kSubroutine, host));
 }
 
@@ -589,15 +388,16 @@ void UnlockActionOnce(std::uint8_t action, ScriptVmHost& host) {
   host.SetFlag(kSpecialResultFlag, 1);
 }
 
-// The scene timer duration packed in operands 4..6.
-[[nodiscard]] int TimerDuration(ScriptCommand command) {
+// The scene timer duration packed from its hours, minutes and seconds bytes.
+[[nodiscard]] int TimerDuration(const ScriptCommand& command) {
+  constexpr std::string_view kOperation = "configure_scene_timer";
+  const auto byte = [&command](std::size_t slot) {
+    return static_cast<std::uint32_t>(command[slot]);
+  };
   return static_cast<int>(
-      (static_cast<std::uint32_t>(OperandByte(command, kFourthOperand))
-       << kTimerHighShift) |
-      (static_cast<std::uint32_t>(OperandByte(command, kFifthOperand))
-       << kTimerMiddleShift) |
-      (static_cast<std::uint32_t>(OperandByte(command, kSixthOperand))
-       << kTimerLowShift));
+      (byte(EventArgumentSlot(kOperation, "hours")) << kTimerHighShift) |
+      (byte(EventArgumentSlot(kOperation, "minutes")) << kTimerMiddleShift) |
+      (byte(EventArgumentSlot(kOperation, "seconds")) << kTimerLowShift));
 }
 
 // The curve families on a Q12 fraction.
@@ -633,26 +433,20 @@ void UnlockActionOnce(std::uint8_t action, ScriptVmHost& host) {
   return Core::Math::WrappingSubtract(kOne, fraction);
 }
 
-// The script position after `flow` from `cursor`, or none when it leaves its
-// region.
-[[nodiscard]] ScriptLocation JumpTarget(ScriptLocation cursor,
-                                        std::int32_t displacement,
-                                        ScriptVmHost& host) {
+// Instruction `index` of `cursor`'s program, or none when it lies outside it.
+[[nodiscard]] ScriptLocation BranchTarget(ScriptLocation cursor,
+                                          std::int32_t index,
+                                          ScriptVmHost& host) {
   if (!IsCurrent(cursor, host)) {
     return {};
   }
-  const std::int64_t target =
-      static_cast<std::int64_t>(cursor.offset) + displacement;
-  const std::span<const std::uint8_t> region = host.Region(cursor.region);
-  if (target < 0 ||
-      static_cast<std::uint64_t>(target) >
-          std::numeric_limits<std::uint32_t>::max() ||
-      static_cast<std::uint64_t>(target) >= region.size()) {
-    host.Refuse(ScriptVmRefusal::kJumpOutsideScript,
-                static_cast<int>(displacement));
+  const ScriptProgram* program = host.Program(cursor.region);
+  if (program == nullptr || index < 0 ||
+      static_cast<std::size_t>(index) >= program->commands.size()) {
+    host.Refuse(ScriptVmRefusal::kJumpOutsideScript, index);
     return {};
   }
-  cursor.offset = static_cast<std::uint32_t>(target);
+  cursor.index = static_cast<std::uint32_t>(index);
   return cursor;
 }
 
@@ -665,7 +459,7 @@ struct Step {
   bool store = false;
 };
 
-[[nodiscard]] Step Follow(ScriptFlow flow, ScriptLocation cursor, int size,
+[[nodiscard]] Step Follow(ScriptFlow flow, ScriptLocation cursor,
                           ScriptVmHost& host) {
   const bool reuses_cursor = flow.kind != ScriptFlowKind::kStop &&
                              flow.kind != ScriptFlowKind::kFinish &&
@@ -675,24 +469,15 @@ struct Step {
   }
   switch (flow.kind) {
     case ScriptFlowKind::kAdvance:
-      if (size == 0) {
-        host.Refuse(ScriptVmRefusal::kZeroLengthOpcode,
-                    static_cast<int>(cursor.offset));
-        return {.store = true};
-      }
-      cursor = After(cursor, static_cast<std::uint32_t>(size), host);
-      return {.keep_running = cursor.Present(),
-              .cursor = cursor,
-              .store = !cursor.Present()};
+      return {.keep_running = true, .cursor = Next(cursor)};
     case ScriptFlowKind::kHold:
       return {.cursor = cursor, .store = true};
     case ScriptFlowKind::kFinish:
       return {.finished = true};
     case ScriptFlowKind::kAdvanceAndYield:
-      cursor = After(cursor, static_cast<std::uint32_t>(size), host);
-      return {.cursor = cursor, .store = true};
-    case ScriptFlowKind::kJumpBy:
-      cursor = JumpTarget(cursor, flow.displacement, host);
+      return {.cursor = Next(cursor), .store = true};
+    case ScriptFlowKind::kBranch:
+      cursor = BranchTarget(cursor, flow.index, host);
       return {.keep_running = cursor.Present(),
               .cursor = cursor,
               .store = !cursor.Present()};
@@ -706,25 +491,17 @@ struct Step {
   }
 }
 
-// Refuses a cursor that is not at a whole instruction inside its script.
-[[nodiscard]] bool RunnableAt(ScriptLocation cursor, ScriptVmHost& host,
-                              int& size) {
+// Refuses a cursor past the last instruction of its program.
+[[nodiscard]] bool RunnableAt(ScriptLocation cursor, ScriptVmHost& host) {
   if (!IsCurrent(cursor, host)) {
     return false;
   }
-  const std::span<const std::uint8_t> region = host.Region(cursor.region);
-  if (!RepresentableRegion(cursor.region, region, host)) {
-    return false;
-  }
-  if (cursor.offset < region.size()) {
-    size = OpcodeSize(region[cursor.offset], host);
-    if (static_cast<std::size_t>(std::max(size, 1)) <=
-        region.size() - cursor.offset) {
-      return true;
-    }
+  const ScriptProgram* program = host.Program(cursor.region);
+  if (program != nullptr && cursor.index < program->commands.size()) {
+    return true;
   }
   host.Refuse(ScriptVmRefusal::kCursorOutsideScript,
-              static_cast<int>(cursor.offset));
+              static_cast<int>(cursor.index));
   return false;
 }
 
@@ -923,12 +700,10 @@ ScriptFlow ScriptWaitForEventFile(const ScriptInstruction& /*instruction*/,
 // policy/forced yield.
 ScriptFlow ScriptBeginSkippableCutscene(const ScriptInstruction& instruction,
                                         ScriptVmHost& host) {
-  if (!Fits(instruction, kOneOperandBytes, host)) {
-    return Advance();
-  }
   host.SetSkipState(CutsceneSkip::kSkippable);
   host.SetStopsMusicOnSkip(
-      (OperandByte(Bytes(instruction), kFirstOperand) & 1U) == 0);
+      instruction.command[EventArgumentSlot("begin_skippable_cutscene",
+                                            "keep_music_on_skip")] == 0);
   return host.SkipForced() ? Yield() : Advance();
 }
 
@@ -949,12 +724,10 @@ void FinishSkippedCutscene(ScriptLocation scan, ScriptVmHost& host) {
 // before clearing.
 ScriptFlow ScriptEndCutsceneAndJump(const ScriptInstruction& instruction,
                                     ScriptVmHost& host) {
-  if (!Fits(instruction, kTwoOperandBytes, host)) {
-    return Advance();
-  }
-  return EndCutscene(
-      instruction,
-      ScriptFlow::JumpBy(OperandHalf(Bytes(instruction), kFirstOperand)), host);
+  return EndCutscene(instruction,
+                     ScriptFlow::Branch(instruction.command[EventArgumentSlot(
+                         "end_cutscene_and_jump", "target")]),
+                     host);
 }
 
 // decomp: BATTLE.PRG src/BATTLE/BATTLE.PRG/4DEA8.c:464, 800B68C4; independently
@@ -968,10 +741,9 @@ ScriptFlow ScriptEndCutscene(const ScriptInstruction& instruction,
 // over the pressed word.
 ScriptFlow ScriptWaitForButtonAndYield(const ScriptInstruction& instruction,
                                        ScriptVmHost& host) {
-  if (!Fits(instruction, kOneOperandBytes, host)) {
-    return Advance();
-  }
-  const std::uint8_t buttons = OperandByte(Bytes(instruction), kFirstOperand);
+  const auto buttons = static_cast<std::uint8_t>(
+      instruction
+          .command[EventArgumentSlot("wait_for_button_and_yield", "buttons")]);
   return (host.HeldButtons() & buttons) != 0 ? Yield() : Hold();
 }
 
@@ -979,52 +751,54 @@ ScriptFlow ScriptWaitForButtonAndYield(const ScriptInstruction& instruction,
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:1835; was vs_battle_script_jumpFwdIfFlag).
 ScriptFlow ScriptBranchOnFlagImmediate(const ScriptInstruction& instruction,
                                        ScriptVmHost& host) {
-  if (!Fits(instruction, kFiveOperandBytes, host)) {
+  constexpr std::string_view kOperation =
+      "branch_unless_flag_compares_immediate";
+  const ScriptCommand& command = instruction.command;
+  const auto flag = host.Flag(command[EventArgumentSlot(kOperation, "flag")]);
+  const auto immediate = static_cast<std::uint8_t>(
+      command[EventArgumentSlot(kOperation, "immediate")]);
+  const auto test =
+      static_cast<std::uint8_t>(command[EventArgumentSlot(kOperation, "test")]);
+  if (TestHolds(test, flag, immediate, true)) {
     return Advance();
   }
-  const ScriptCommand command = Bytes(instruction);
-  const auto flag = host.Flag(FirstFlagId(command));
-  const auto immediate = OperandByte(command, kThirdOperand);
-  if (TestHolds(OperationOf(command), flag, immediate, true)) {
-    return Advance();
-  }
-  return ScriptFlow::JumpBy(OperandHalf(command, kFourthOperand));
+  return ScriptFlow::Branch(command[EventArgumentSlot(kOperation, "target")]);
 }
 
 // decomp: BATTLE.PRG vs_battle_script_41_jumpFwdUnlessFlag
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:1899; was vs_battle_script_jumpFwdIfFlags).
 ScriptFlow ScriptBranchOnFlagPair(const ScriptInstruction& instruction,
                                   ScriptVmHost& host) {
-  if (!Fits(instruction, kFiveOperandBytes, host)) {
+  constexpr std::string_view kOperation = "branch_unless_flags_compare";
+  const ScriptCommand& command = instruction.command;
+  const auto left =
+      host.Flag(command[EventArgumentSlot(kOperation, "first_flag")]);
+  const auto right =
+      host.Flag(command[EventArgumentSlot(kOperation, "second_flag")]);
+  const auto test =
+      static_cast<std::uint8_t>(command[EventArgumentSlot(kOperation, "test")]);
+  if (TestHolds(test, left, right, false)) {
     return Advance();
   }
-  const ScriptCommand command = Bytes(instruction);
-  const auto left = host.Flag(FirstFlagId(command));
-  const auto right = host.Flag(SecondFlagId(command));
-  if (TestHolds(OperationOf(command), left, right, false)) {
-    return Advance();
-  }
-  return ScriptFlow::JumpBy(OperandHalf(command, kFourthOperand));
+  return ScriptFlow::Branch(command[EventArgumentSlot(kOperation, "target")]);
 }
 
 // decomp: BATTLE.PRG jumpFwd aliases (4A0A8.c:1630/1635/1675/1680).
 ScriptFlow ScriptJumpForward(const ScriptInstruction& instruction,
-                             ScriptVmHost& host) {
-  if (!Fits(instruction, kTwoOperandBytes, host)) {
-    return Advance();
-  }
-  return ScriptFlow::JumpBy(OperandHalf(Bytes(instruction), kFirstOperand));
+                             ScriptVmHost& /*host*/) {
+  constexpr std::size_t kTarget = EventArgumentSlot("jump", "target");
+  static_assert(kTarget == EventArgumentSlot("jump_45", "target") &&
+                kTarget == EventArgumentSlot("jump_4b", "target") &&
+                kTarget == EventArgumentSlot("jump_4c", "target"));
+  return ScriptFlow::Branch(instruction.command[kTarget]);
 }
 
 // decomp: BATTLE.PRG vs_battle_script_46_switchOnFlag
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:1972; was vs_battle_script_setFlagImmContext).
 ScriptFlow ScriptCacheFlagValue(const ScriptInstruction& instruction,
                                 ScriptVmHost& host) {
-  if (!Fits(instruction, kTwoOperandBytes, host)) {
-    return Advance();
-  }
-  host.SetCachedFlag(static_cast<std::int8_t>(
-      host.Flag(OperandHalf(Bytes(instruction), kFirstOperand))));
+  host.SetCachedFlag(static_cast<std::int8_t>(host.Flag(
+      instruction.command[EventArgumentSlot("cache_flag_value", "flag")])));
   return Advance();
 }
 
@@ -1033,13 +807,11 @@ ScriptFlow ScriptCacheFlagValue(const ScriptInstruction& instruction,
 // vs_battle_script_jumpFwdIfFlagContext).
 ScriptFlow ScriptBranchOnCachedFlag(const ScriptInstruction& instruction,
                                     ScriptVmHost& host) {
-  if (!Fits(instruction, kThreeOperandBytes, host)) {
-    return Advance();
-  }
-  const ScriptCommand command = Bytes(instruction);
+  constexpr std::string_view kOperation = "branch_on_cached_flag_case";
+  const ScriptCommand& command = instruction.command;
   const auto cached = static_cast<std::uint8_t>(host.CachedFlag());
-  if (cached == OperandByte(command, kFirstOperand)) {
-    return ScriptFlow::JumpBy(OperandHalf(command, kSecondOperand));
+  if (cached == command[EventArgumentSlot(kOperation, "case_value")]) {
+    return ScriptFlow::Branch(command[EventArgumentSlot(kOperation, "target")]);
   }
   return Advance();
 }
@@ -1059,11 +831,10 @@ ScriptFlow ScriptReturnToSavedAddress(const ScriptInstruction& /*instruction*/,
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:2009; was func_800B8C54).
 ScriptFlow ScriptSetLoopCounter(const ScriptInstruction& instruction,
                                 ScriptVmHost& host) {
-  if (!Fits(instruction, kTwoOperandBytes, host)) {
-    return Advance();
-  }
-  const ScriptCommand command = Bytes(instruction);
-  const std::uint8_t counter = OperandByte(command, kFirstOperand);
+  constexpr std::string_view kOperation = "set_loop_counter";
+  const ScriptCommand& command = instruction.command;
+  const auto counter = static_cast<std::uint8_t>(
+      command[EventArgumentSlot(kOperation, "counter")]);
   if (counter == kNoLoopCounter) {
     return Advance();
   }
@@ -1071,7 +842,9 @@ ScriptFlow ScriptSetLoopCounter(const ScriptInstruction& instruction,
     host.Refuse(ScriptVmRefusal::kLoopCounter, counter);
     return Advance();
   }
-  host.SetLoopCounter(counter, OperandByte(command, kSecondOperand));
+  host.SetLoopCounter(counter,
+                      static_cast<std::uint8_t>(
+                          command[EventArgumentSlot(kOperation, "count")]));
   return Advance();
 }
 
@@ -1079,13 +852,12 @@ ScriptFlow ScriptSetLoopCounter(const ScriptInstruction& instruction,
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:2024; was vs_battle_script_jumpBackIf).
 ScriptFlow ScriptLoopBackward(const ScriptInstruction& instruction,
                               ScriptVmHost& host) {
-  if (!Fits(instruction, kThreeOperandBytes, host)) {
-    return Advance();
-  }
-  const ScriptCommand command = Bytes(instruction);
-  const ScriptFlow back = ScriptFlow::JumpBy(
-      -static_cast<std::int32_t>(OperandHalf(command, kSecondOperand)));
-  const std::uint8_t counter = OperandByte(command, kFirstOperand);
+  constexpr std::string_view kOperation = "loop_backward";
+  const ScriptCommand& command = instruction.command;
+  const ScriptFlow back =
+      ScriptFlow::Branch(command[EventArgumentSlot(kOperation, "distance")]);
+  const auto counter = static_cast<std::uint8_t>(
+      command[EventArgumentSlot(kOperation, "counter")]);
   if (counter == kNoLoopCounter) {
     return back;
   }
@@ -1103,13 +875,13 @@ ScriptFlow ScriptLoopBackward(const ScriptInstruction& instruction,
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:2066; was vs_battle_script_setFlagImm).
 ScriptFlow ScriptApplyImmediateFlagOperation(
     const ScriptInstruction& instruction, ScriptVmHost& host) {
-  if (!Fits(instruction, kThreeOperandBytes, host)) {
-    return Advance();
-  }
-  const ScriptCommand command = Bytes(instruction);
-  const int flag = FirstFlagId(command);
-  const std::uint8_t operation = OperationOf(command);
-  const std::int32_t operand = OperandByte(command, kThirdOperand);
+  constexpr std::string_view kOperation = "apply_flag_operation_immediate";
+  const ScriptCommand& command = instruction.command;
+  const int flag = command[EventArgumentSlot(kOperation, "flag")];
+  const auto operation = static_cast<std::uint8_t>(
+      command[EventArgumentSlot(kOperation, "operation")]);
+  const std::int32_t operand =
+      command[EventArgumentSlot(kOperation, "operand")];
   if (static_cast<FlagOperation>(operation) == FlagOperation::kAssign) {
     host.SetFlag(flag, static_cast<std::uint8_t>(operand));
     return Advance();
@@ -1128,13 +900,12 @@ ScriptFlow ScriptApplyImmediateFlagOperation(
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:2119; was vs_battle_script_setFlag).
 ScriptFlow ScriptApplyFlagPairOperation(const ScriptInstruction& instruction,
                                         ScriptVmHost& host) {
-  if (!Fits(instruction, kThreeOperandBytes, host)) {
-    return Advance();
-  }
-  const ScriptCommand command = Bytes(instruction);
-  const int first = FirstFlagId(command);
-  const int second = SecondFlagId(command);
-  const std::uint8_t operation = OperationOf(command);
+  constexpr std::string_view kOperation = "apply_flag_pair_operation";
+  const ScriptCommand& command = instruction.command;
+  const int first = command[EventArgumentSlot(kOperation, "first_flag")];
+  const int second = command[EventArgumentSlot(kOperation, "second_flag")];
+  const auto operation = static_cast<std::uint8_t>(
+      command[EventArgumentSlot(kOperation, "operation")]);
   switch (static_cast<FlagOperation>(operation)) {
     case FlagOperation::kAbsoluteDifference: {
       const std::int32_t difference = host.Flag(first) - host.Flag(second);
@@ -1168,13 +939,11 @@ ScriptFlow ScriptApplyFlagPairOperation(const ScriptInstruction& instruction,
 // narrowed at 800B91AC.
 ScriptFlow ScriptStoreInventoryItemPresence(
     const ScriptInstruction& instruction, ScriptVmHost& host) {
-  if (!Fits(instruction, kFourOperandBytes, host)) {
-    return Advance();
-  }
-  const ScriptCommand command = Bytes(instruction);
-  const int count =
-      host.CountInventoryItem(OperandHalf(command, kFirstOperand));
-  host.SetFlag(OperandHalf(command, kThirdOperand),
+  constexpr std::string_view kOperation = "store_inventory_item_count";
+  const ScriptCommand& command = instruction.command;
+  const int count = host.CountInventoryItem(static_cast<std::int16_t>(
+      command[EventArgumentSlot(kOperation, "item")]));
+  host.SetFlag(command[EventArgumentSlot(kOperation, "flag")],
                static_cast<std::uint8_t>(count));
   return Advance();
 }
@@ -1183,15 +952,13 @@ ScriptFlow ScriptStoreInventoryItemPresence(
 // selector at 800B9264.
 ScriptFlow ScriptStoreButtonState(const ScriptInstruction& instruction,
                                   ScriptVmHost& host) {
-  if (!Fits(instruction, kTwoOperandBytes, host)) {
-    return Advance();
-  }
-  const auto operand = static_cast<std::uint16_t>(
-      OperandHalf(Bytes(instruction), kFirstOperand));
-  const int value = (operand & kPressedButtonsSource) != 0
-                        ? host.PressedButtonsLowByte()
-                        : host.PreviousButtons();
-  host.SetFlag(static_cast<int>(operand & kButtonFlagMask),
+  constexpr std::string_view kOperation = "store_button_state";
+  const ScriptCommand& command = instruction.command;
+  const int value =
+      command[EventArgumentSlot(kOperation, "pressed_source")] != 0
+          ? host.PressedButtonsLowByte()
+          : host.PreviousButtons();
+  host.SetFlag(command[EventArgumentSlot(kOperation, "flag")],
                static_cast<std::uint8_t>(value));
   return Advance();
 }
@@ -1200,16 +967,16 @@ ScriptFlow ScriptStoreButtonState(const ScriptInstruction& instruction,
 // occupy bits 8-31.
 ScriptFlow ScriptConfigureTimer(const ScriptInstruction& instruction,
                                 ScriptVmHost& host) {
-  if (!Fits(instruction, kSixOperandBytes, host)) {
-    return Advance();
-  }
-  const ScriptCommand command = Bytes(instruction);
-  if (OperandByte(command, kFirstOperand) == 0) {
+  constexpr std::string_view kOperation = "configure_scene_timer";
+  const ScriptCommand& command = instruction.command;
+  if (command[EventArgumentSlot(kOperation, "start")] == 0) {
     host.ResetSceneTimer();
     return Advance();
   }
-  const std::uint8_t mode = OperandByte(command, kThirdOperand);
-  const std::uint8_t scope = OperandByte(command, kSecondOperand);
+  const auto mode =
+      static_cast<std::uint8_t>(command[EventArgumentSlot(kOperation, "mode")]);
+  const auto scope = static_cast<std::uint8_t>(
+      command[EventArgumentSlot(kOperation, "scope")]);
   const std::span<const std::int16_t> modes = host.SceneTimerModes();
   const std::span<const std::int16_t> scopes = host.SceneTimerScopes();
   if (mode >= modes.size()) {
@@ -1228,15 +995,19 @@ ScriptFlow ScriptConfigureTimer(const ScriptInstruction& instruction,
 // before consumption.
 ScriptFlow ScriptWaitForButtonOrTimeout(const ScriptInstruction& instruction,
                                         ScriptVmHost& host) {
-  if (!Fits(instruction, kTwoOperandBytes, host) ||
-      !ValidThread(instruction.thread, host)) {
+  if (!ValidThread(instruction.thread, host)) {
     return Advance();
   }
-  const ScriptCommand command = Bytes(instruction);
+  constexpr std::string_view kOperation = "wait_for_button_or_timeout";
+  const ScriptCommand& command = instruction.command;
   const bool pressed =
-      (host.HeldButtons() & OperandByte(command, kFirstOperand)) != 0;
+      (host.HeldButtons() &
+       static_cast<std::uint8_t>(
+           command[EventArgumentSlot(kOperation, "buttons")])) != 0;
   const ScriptFlow flow =
-      WaitOn(OperandByte(command, kSecondOperand), pressed, instruction, host);
+      WaitOn(static_cast<std::int16_t>(
+                 command[EventArgumentSlot(kOperation, "timeout")]),
+             pressed, instruction, host);
   if (flow.kind == ScriptFlowKind::kAdvance) {
     host.ClearHeldButtons();
   }
@@ -1247,19 +1018,14 @@ ScriptFlow ScriptWaitForButtonOrTimeout(const ScriptInstruction& instruction,
 // slot and signed nibble.
 ScriptFlow ScriptConfigureEasingCurve(const ScriptInstruction& instruction,
                                       ScriptVmHost& host) {
-  if (!Fits(instruction, kOneOperandBytes, host)) {
-    return Advance();
-  }
-  const unsigned operand = OperandByte(Bytes(instruction), kFirstOperand);
-  unsigned power = operand & kCurvePowerMask;
-  if ((operand & kCurvePowerSign) != 0) {
-    power |= kCurvePowerExtension;
-  }
+  constexpr std::string_view kOperation = "configure_easing_curve";
+  const ScriptCommand& command = instruction.command;
   host.SetCustomEasingCurve(
-      static_cast<int>(operand >> kCurveIndexShift),
-      {.family = static_cast<std::uint8_t>((operand >> kCurveFamilyShift) &
-                                           kCurveFamilyMask),
-       .power = static_cast<std::int8_t>(static_cast<std::uint8_t>(power))});
+      command[EventArgumentSlot(kOperation, "curve")],
+      {.family = static_cast<std::uint8_t>(
+           command[EventArgumentSlot(kOperation, "family")]),
+       .power = static_cast<std::int8_t>(
+           command[EventArgumentSlot(kOperation, "power")])});
   return Advance();
 }
 
@@ -1267,12 +1033,12 @@ ScriptFlow ScriptConfigureEasingCurve(const ScriptInstruction& instruction,
 // 0-17 at 8006967C.
 ScriptFlow CommandSpecialOperation(const ScriptInstruction& instruction,
                                    ScriptVmHost& host) {
-  if (!Fits(instruction, kTwoOperandBytes, host)) {
-    return Advance();
-  }
-  const ScriptCommand command = Bytes(instruction);
-  const std::uint8_t operation = OperandByte(command, kFirstOperand);
-  const std::uint8_t argument = OperandByte(command, kSecondOperand);
+  constexpr std::string_view kOperation = "run_special_operation";
+  const ScriptCommand& command = instruction.command;
+  const auto operation = static_cast<std::uint8_t>(
+      command[EventArgumentSlot(kOperation, "operation")]);
+  const auto argument = static_cast<std::uint8_t>(
+      command[EventArgumentSlot(kOperation, "argument")]);
   switch (static_cast<SpecialOperation>(operation)) {
     case SpecialOperation::kRunRewardSequence:
       return RunRewardSequence(host);
@@ -1316,22 +1082,21 @@ ScriptFlow CommandSpecialOperation(const ScriptInstruction& instruction,
 // was func_800BB474).
 ScriptFlow CommandWaitFrames(const ScriptInstruction& instruction,
                              ScriptVmHost& host) {
-  if (!Fits(instruction, kOneOperandBytes, host) ||
-      !ValidThread(instruction.thread, host)) {
+  if (!ValidThread(instruction.thread, host)) {
     return Advance();
   }
-  return WaitOn(OperandByte(Bytes(instruction), kFirstOperand), false,
-                instruction, host);
+  return WaitOn(
+      static_cast<std::int16_t>(
+          instruction.command[EventArgumentSlot("wait_frames", "frames")]),
+      false, instruction, host);
 }
 
 // decomp: BATTLE.PRG vs_battle_script_F1 (src/BATTLE/BATTLE.PRG/4DEA8.c:3464;
 // was func_800BB4CC).
 ScriptFlow CommandSetTickSpeed(const ScriptInstruction& instruction,
                                ScriptVmHost& host) {
-  if (!Fits(instruction, kOneOperandBytes, host)) {
-    return Advance();
-  }
-  host.SetTickSpeed(OperandByte(Bytes(instruction), kFirstOperand));
+  host.SetTickSpeed(static_cast<std::uint8_t>(
+      instruction.command[EventArgumentSlot("set_tick_speed", "tick_speed")]));
   return Advance();
 }
 
@@ -1339,12 +1104,10 @@ ScriptFlow CommandSetTickSpeed(const ScriptInstruction& instruction,
 // was func_800BB504).
 ScriptFlow CommandWaitScriptContext(const ScriptInstruction& instruction,
                                     ScriptVmHost& host) {
-  if (!Fits(instruction, kOneOperandBytes, host)) {
-    return Advance();
-  }
-  const unsigned operand = OperandByte(Bytes(instruction), kFirstOperand);
-  const auto thread = static_cast<int>(operand & kContextThreadMask);
-  if ((operand & kReleaseContext) != 0) {
+  constexpr std::string_view kOperation = "wait_for_or_stop_script_thread";
+  const ScriptCommand& command = instruction.command;
+  const int thread = command[EventArgumentSlot(kOperation, "thread")];
+  if (command[EventArgumentSlot(kOperation, "stop")] != 0) {
     host.SetThreadCursor(thread, {});
     return Advance();
   }
@@ -1355,23 +1118,18 @@ ScriptFlow CommandWaitScriptContext(const ScriptInstruction& instruction,
 // was func_800BB554).
 ScriptFlow CommandStartScriptContext(const ScriptInstruction& instruction,
                                      ScriptVmHost& host) {
-  if (!Fits(instruction, kThreeOperandBytes, host)) {
-    return Advance();
-  }
   if (!IsCurrent(instruction.location, host)) {
     return ScriptFlow::Of(ScriptFlowKind::kStop);
   }
-  const ScriptCommand command = Bytes(instruction);
-  const int thread = OperandByte(command, kFirstOperand);
+  // The started thread runs the instructions after this one; this thread
+  // branches past them.
+  constexpr std::string_view kOperation = "start_script_thread";
+  const ScriptCommand& command = instruction.command;
+  const int thread = command[EventArgumentSlot(kOperation, "thread")];
   if (ValidThread(thread, host)) {
-    const ScriptLocation start =
-        After(instruction.location, kContextStartBytes, host);
-    if (!start.Present()) {
-      return ScriptFlow::Of(ScriptFlowKind::kStop);
-    }
-    host.SetThreadCursor(thread, start);
+    host.SetThreadCursor(thread, Next(instruction.location));
   }
-  return ScriptFlow::JumpBy(OperandHalf(command, kSecondOperand));
+  return ScriptFlow::Branch(command[EventArgumentSlot(kOperation, "target")]);
 }
 
 // decomp: BATTLE.PRG vs_battle_script_F6 (src/BATTLE/BATTLE.PRG/4DEA8.c:3492;
@@ -1385,15 +1143,13 @@ ScriptFlow CommandStopScriptContext(const ScriptInstruction& /*instruction*/,
 // allocate/queue before chained flag.
 ScriptFlow CommandLoadNextEvent(const ScriptInstruction& instruction,
                                 ScriptVmHost& host) {
-  if (!Fits(instruction, kTwoOperandBytes, host)) {
-    return Advance();
-  }
   if (host.EventFile() != EventFileStatus::kNone || host.ChainedEventLoaded()) {
     host.Refuse(ScriptVmRefusal::kEventFileBusy, host.EventId());
     return ScriptFlow::Of(ScriptFlowKind::kStop);
   }
   const std::int16_t previous = host.EventId();
-  host.SetEventId(OperandHalf(Bytes(instruction), kFirstOperand));
+  host.SetEventId(static_cast<std::int16_t>(
+      instruction.command[EventArgumentSlot("load_next_event", "event")]));
   if (!host.AllocateChainedEventBuffer()) {
     host.Refuse(ScriptVmRefusal::kEventBufferAllocation, host.EventId());
     host.SetEventId(previous);
@@ -1457,34 +1213,19 @@ bool InitializeEventScriptData(ScriptLocation data, ScriptVmHost& host) {
     return false;
   }
   const bool current = IsCurrent(data, host);
-  const std::span<const std::uint8_t> bytes =
-      current ? host.Region(data.region) : ScriptCommand{};
-  bool header = current && data.Present() &&
-                bytes.size() <= std::numeric_limits<std::uint32_t>::max() &&
-                data.offset <= bytes.size() &&
-                bytes.size() - data.offset > kEventScriptHeaderBytes;
-  if (header) {
-    header = BindScriptHeader(data, bytes, host);
-  } else {
-    if (current) {
-      host.Refuse(ScriptVmRefusal::kScriptHeader,
-                  static_cast<int>(data.offset));
-    }
+  const ScriptProgram* program = current ? host.Program(data.region) : nullptr;
+  const bool runnable = data.Present() && program != nullptr &&
+                        data.index < program->commands.size();
+  if (current && !runnable) {
+    host.Refuse(ScriptVmRefusal::kScriptHeader, static_cast<int>(data.index));
   }
-  if (!header) {
-    ClearScriptViews(host);
-  }
-  host.SetThreadCursor(
-      0, header
-             ? ScriptLocation{.region = data.region,
-                              .offset = data.offset + kEventScriptHeaderBytes,
-                              .generation = data.generation}
-             : ScriptLocation{});
+  host.SetScriptData(runnable ? data : ScriptLocation{});
+  host.SetThreadCursor(0, runnable ? data : ScriptLocation{});
   for (int thread = 1; thread < kScriptThreadCount; ++thread) {
     host.SetThreadCursor(thread, {});
   }
   ResetEventState(host);
-  return header;
+  return runnable;
 }
 
 // decomp: BATTLE.PRG func_800BF850 (src/BATTLE/BATTLE.PRG/4DEA8.c:5343).
@@ -1523,13 +1264,11 @@ bool ExecuteScriptThread(ScriptThreadId script_thread, ScriptVmHost& host) {
     return true;
   }
   for (std::size_t steps = 0; steps < kScriptDispatchBudget; ++steps) {
-    int size = 0;
-    if (!RunnableAt(cursor, host, size)) {
+    if (!RunnableAt(cursor, host)) {
       host.SetThreadCursor(thread, {});
       return false;
     }
-    const Step step =
-        Follow(host.RunOpcode(cursor, thread), cursor, size, host);
+    const Step step = Follow(host.RunOpcode(cursor, thread), cursor, host);
     if (step.finished) {
       return true;
     }
@@ -1557,9 +1296,9 @@ void ReleaseScriptActorControl(ScriptVmHost& host) {
 
 // decomp: BATTLE.PRG src/BATTLE/BATTLE.PRG/573B8.c:154, 800BFE34; byte-indexed
 // instruction lengths.
-int OpcodeSize(std::uint8_t opcode, const ScriptVmHost& host) {
-  const std::span<const std::uint8_t> sizes = host.OpcodeSizes();
-  return opcode < sizes.size() ? sizes[opcode] : 0;
+int OpcodeSize(std::uint8_t opcode) {
+  const Content::EventOpcodeSpec* spec = Content::FindEventOpcode(opcode);
+  return spec != nullptr ? static_cast<int>(spec->length) : 0;
 }
 
 // decomp: BATTLE.PRG src/BATTLE/BATTLE.PRG/573B8.c:156, 800BFE50;
@@ -1648,8 +1387,7 @@ bool InitializeScriptOpcodeTable(ScriptVmHost& host) {
   }
   host.SetRoomChangeState(0);
   if (!host.AllocateEventBuffers()) {
-    host.Refuse(ScriptVmRefusal::kEventBufferAllocation,
-                static_cast<int>(kEventScriptBytes));
+    host.Refuse(ScriptVmRefusal::kEventBufferAllocation, 0);
     return false;
   }
   return true;

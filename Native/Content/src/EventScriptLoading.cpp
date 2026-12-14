@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "Content/ConversionManifest.hpp"
+#include "Content/EventReferences.hpp"
 #include "Content/EventScript.hpp"
 #include "Content/ImageFiles.hpp"
 
@@ -40,7 +41,9 @@ std::expected<std::shared_ptr<const EventScript>, std::string> LoadEventScript(
   if (!bytes) {
     return std::unexpected(std::format("cannot read {}{}", path, kRerunEvents));
   }
-  auto document = ParseEventDocument(*bytes, path);
+  auto references = LoadEventReferences(store);
+  if (!references) return std::unexpected(references.error());
+  auto document = ParseEventDocument(*bytes, path, references->get());
   if (!document) return std::unexpected(document.error());
   if (document->id != id) {
     return std::unexpected(std::format("{}: its id is '{}'; expected '{}'",

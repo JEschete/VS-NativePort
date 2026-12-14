@@ -3,8 +3,8 @@
 // The event script's effect opcodes and the per-frame event effects: scripted
 // actor effects and their waits, controller vibration, weapon trails, the
 // screen effect overlay, the scanline overlay, and the image and weather
-// tweens. The opcode handlers check their instruction's length and drive the
-// effect systems only through ScriptEffectHost; the frame updates work on
+// tweens. Handlers read typed arguments by catalog slot and drive effects
+// through ScriptEffectHost; the frame updates work on
 // typed tween records and draw through a ScanlineCanvas, so a mod can run
 // them against any renderer.
 #include <cstddef>
@@ -15,24 +15,6 @@
 #include "Event/ScriptStep.hpp"
 
 namespace VS::Event {
-
-// Instruction lengths in bytes, opcode included, from the event VM's opcode
-// size table (BATTLE.PRG D_800E9C30).
-inline constexpr std::size_t kPlayActorEffectLength = 5;
-inline constexpr std::size_t kAdvanceEffectStageLength = 2;
-inline constexpr std::size_t kWaitEffectStateLength = 2;
-inline constexpr std::size_t kYieldEffectReleaseLength = 1;
-inline constexpr std::size_t kWaitEffectContinuationLength = 1;
-inline constexpr std::size_t kWaitEffectReleaseLength = 1;
-inline constexpr std::size_t kMarkEffectStageReadyLength = 2;
-inline constexpr std::size_t kPlayVibrationPatternLength = 2;
-inline constexpr std::size_t kSetActorTrailLength = 5;
-inline constexpr std::size_t kWaitScreenEffectLoadLength = 1;
-inline constexpr std::size_t kSetScreenDistortionLength = 3;
-inline constexpr std::size_t kLoadScreenEffectsLength = 1;
-inline constexpr std::size_t kReservedScreenEffectLength = 2;
-inline constexpr std::size_t kFreeScreenEffectsLength = 1;
-inline constexpr std::size_t kSetScanlineOverlayLength = 2;
 
 // The actor slots an effect can target.
 inline constexpr int kEffectActorSlots = 16;
@@ -50,7 +32,6 @@ inline constexpr std::size_t kImageTweenCount = 3;
 // Script requests the commands refuse rather than overrun.
 enum class ScriptEffectRefusal : std::uint8_t {
   kVibrationPattern,  // a selector past the loaded patterns, or none (#307)
-  kShortCommand,      // an instruction shorter than its operands
 };
 
 // What an actor slot holds, for the actor effect's target check.
@@ -112,64 +93,65 @@ class ScriptEffectHost {
 // decomp: vs_battle_script_A0 (src/BATTLE/BATTLE.PRG/4DEA8.c:3102; was
 // func_800BA8BC), opcode 0xA0: starts an effect on an actor, holding while a
 // named actor is unavailable.
-ScriptStep CommandPlayActorEffect(ScriptCommand command,
+ScriptStep CommandPlayActorEffect(const ScriptCommand& command,
                                   ScriptEffectHost& host);
 // decomp: vs_battle_script_A1 (src/BATTLE/BATTLE.PRG/4DEA8.c:3108; was
 // func_800BA90C), opcode 0xA1
-ScriptStep CommandAdvanceEffectStage(ScriptCommand command,
+ScriptStep CommandAdvanceEffectStage(const ScriptCommand& command,
                                      ScriptEffectHost& host);
 // decomp: vs_battle_script_A2 (src/BATTLE/BATTLE.PRG/4DEA8.c:3117; was
 // func_800BA94C), opcode 0xA2: holds until the scripted effect reaches a state;
 // a skip clears it first.
-ScriptStep CommandWaitEffectState(ScriptCommand command,
+ScriptStep CommandWaitEffectState(const ScriptCommand& command,
                                   ScriptEffectHost& host);
 // decomp: vs_battle_script_A3 (src/BATTLE/BATTLE.PRG/4DEA8.c:3134; was
 // func_800BAA04), opcode 0xA3
-ScriptStep CommandYieldEffectRelease(ScriptCommand command,
+ScriptStep CommandYieldEffectRelease(const ScriptCommand& command,
                                      ScriptEffectHost& host);
 // decomp: vs_battle_script_A4 (src/BATTLE/BATTLE.PRG/4DEA8.c:3140; was
 // func_800BAA34), opcode 0xA4
-ScriptStep CommandWaitEffectContinuation(ScriptCommand command,
+ScriptStep CommandWaitEffectContinuation(const ScriptCommand& command,
                                          ScriptEffectHost& host);
 // decomp: vs_battle_script_A5 (src/BATTLE/BATTLE.PRG/4DEA8.c:3145; was
 // func_800BAA58), opcode 0xA5: clears the effects, then holds until they are
 // idle or finished.
-ScriptStep CommandWaitEffectRelease(ScriptCommand command,
+ScriptStep CommandWaitEffectRelease(const ScriptCommand& command,
                                     ScriptEffectHost& host);
 // decomp: vs_battle_script_A6 (src/BATTLE/BATTLE.PRG/4DEA8.c:3157; was
 // func_800BAACC), opcode 0xA6
-ScriptStep CommandMarkEffectStageReady(ScriptCommand command,
+ScriptStep CommandMarkEffectStageReady(const ScriptCommand& command,
                                        ScriptEffectHost& host);
 // decomp: vs_battle_script_A9 (src/BATTLE/BATTLE.PRG/4DEA8.c:3169; was
 // func_800BAB14), opcode 0xA9
-ScriptStep CommandPlayVibrationPattern(ScriptCommand command,
+ScriptStep CommandPlayVibrationPattern(const ScriptCommand& command,
                                        ScriptEffectHost& host);
 // decomp: vs_battle_script_AA (src/BATTLE/BATTLE.PRG/4DEA8.c:3187; was
 // func_800BABCC), opcode 0xAA
-ScriptStep CommandSetActorTrail(ScriptCommand command, ScriptEffectHost& host);
+ScriptStep CommandSetActorTrail(const ScriptCommand& command,
+                                ScriptEffectHost& host);
 // decomp: vs_battle_script_B8 (src/BATTLE/BATTLE.PRG/4DEA8.c:3382; was
 // func_800BB288), opcode 0xB8
-ScriptStep CommandWaitScreenEffectLoad(ScriptCommand command,
+ScriptStep CommandWaitScreenEffectLoad(const ScriptCommand& command,
                                        ScriptEffectHost& host);
 // decomp: vs_battle_script_BB (src/BATTLE/BATTLE.PRG/4DEA8.c:3390; was
 // func_800BB2B8), opcode 0xBB
-ScriptStep CommandSetScreenDistortion(ScriptCommand command,
+ScriptStep CommandSetScreenDistortion(const ScriptCommand& command,
                                       ScriptEffectHost& host);
 // decomp: vs_battle_script_BC (src/BATTLE/BATTLE.PRG/4DEA8.c:3396; was
 // func_800BB2E4), opcode 0xBC
-ScriptStep CommandLoadScreenEffects(ScriptCommand command,
+ScriptStep CommandLoadScreenEffects(const ScriptCommand& command,
                                     ScriptEffectHost& host);
 // decomp: vs_battle_script_BD (src/BATTLE/BATTLE.PRG/4DEA8.c:3402; was
 // func_800BB304), opcode 0xBD
-ScriptStep CommandReservedScreenEffect(ScriptCommand command,
+ScriptStep CommandReservedScreenEffect(const ScriptCommand& command,
                                        ScriptEffectHost& host);
 // decomp: vs_battle_script_BE (src/BATTLE/BATTLE.PRG/4DEA8.c:3404; was
 // func_800BB30C), opcode 0xBE
-ScriptStep CommandFreeScreenEffects(ScriptCommand command,
+ScriptStep CommandFreeScreenEffects(const ScriptCommand& command,
                                     ScriptEffectHost& host);
 // decomp: vs_battle_script_F3 (src/BATTLE/BATTLE.PRG/4DEA8.c:3470; was
 // func_800BB4F0), opcode 0xF3
-ScriptStep CommandSetScanlineOverlay(ScriptCommand command,
+ScriptStep CommandSetScanlineOverlay(const ScriptCommand& command,
                                      ScriptEffectHost& host);
 
 // Where the scanline overlay draws.

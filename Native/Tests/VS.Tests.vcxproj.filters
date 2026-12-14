@@ -594,6 +594,9 @@
     <ClCompile Include="src\EventCameraTrackTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\EventColdReadTests.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\EventRetentionPredicateTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -1779,6 +1782,9 @@
     <ClInclude Include="include\TestSupport\ScratchDataRoot.hpp">
       <Filter>include\TestSupport</Filter>
     </ClInclude>
+    <ClInclude Include="include\TestSupport\ScriptCommands.hpp">
+      <Filter>include\TestSupport</Filter>
+    </ClInclude>
     <ClInclude Include="include\TestSupport\ScriptOpcodes.hpp">
       <Filter>include\TestSupport</Filter>
     </ClInclude>
@@ -1872,6 +1878,9 @@
     <ClCompile Include="..\Tools\Extract\src\EtmConversion.cpp">
       <Filter>..\Tools\Extract\src</Filter>
     </ClCompile>
+    <ClCompile Include="..\Tools\Extract\src\EventScriptConversion.cpp">
+      <Filter>..\Tools\Extract\src</Filter>
+    </ClCompile>
     <ClCompile Include="..\Tools\Extract\src\FarConversion.cpp">
       <Filter>..\Tools\Extract\src</Filter>
     </ClCompile>
@@ -1885,6 +1894,9 @@
       <Filter>..\Tools\Extract\src</Filter>
     </ClCompile>
     <ClCompile Include="..\Tools\Extract\src\ModelNaming.cpp">
+      <Filter>..\Tools\Extract\src</Filter>
+    </ClCompile>
+    <ClCompile Include="..\Tools\Extract\src\NamedSources.cpp">
       <Filter>..\Tools\Extract\src</Filter>
     </ClCompile>
     <ClCompile Include="..\Tools\Extract\src\ShpModelConversion.cpp">

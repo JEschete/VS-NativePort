@@ -254,6 +254,14 @@ Result<RoomJsonFile> ReadRoomJson(const DataStore& store,
   return file;
 }
 
+// The animation set requests room scripts name, none when the store has no
+// table: a script naming one then fails to read, naming the id.
+std::shared_ptr<const AnimationSetRequests> RequestsOf(const DataStore& store) {
+  auto loaded = LoadAnimationSetRequests(store);
+  if (!loaded) return nullptr;
+  return *std::move(loaded);
+}
+
 }  // namespace
 
 Result<std::vector<RoomZoneTexture>> LoadZoneRoomTextures(
@@ -280,11 +288,14 @@ Result<ConvertedRoomSource> ReadConvertedRoomSource(const DataStore& store,
   auto actions = ActionIdsOf(store);
   if (!actions) return std::unexpected(actions.error());
   RoomEnemies enemies = RoomEnemiesOf(store);
+  const auto requests = RequestsOf(store);
   auto references = RoomReferencesOf({.zones = **zones,
                                       .items = ItemsOf(store),
                                       .backgrounds = *backgrounds,
                                       .actions = **actions,
-                                      .enemy_imports = enemies.imports},
+                                      .enemy_imports = enemies.imports,
+                                      .requests = requests.get(),
+                                      .assets = store.Catalog()},
                                      room_id);
   if (!references) {
     return std::unexpected(std::format("{}: {}", room_id, references.error()));
@@ -349,6 +360,7 @@ Result<RoomRecordsReader> RoomRecordsReader::Open(const DataStore& store) {
   RoomEnemies enemies = RoomEnemiesOf(store);
   reader.enemies_ = std::move(enemies.catalog);
   reader.enemy_imports_ = std::move(enemies.imports);
+  reader.requests_ = RequestsOf(store);
   return reader;
 }
 
@@ -367,7 +379,9 @@ Result<ConvertedRoomRecords> RoomRecordsReader::Load(std::string_view room_id) {
                                         .items = ItemsOf(*store_),
                                         .backgrounds = backgrounds_,
                                         .actions = *actions_,
-                                        .enemy_imports = enemy_imports_},
+                                        .enemy_imports = enemy_imports_,
+                                        .requests = requests_.get(),
+                                        .assets = store_->Catalog()},
                                        room_id);
     if (!references) {
       return std::unexpected(

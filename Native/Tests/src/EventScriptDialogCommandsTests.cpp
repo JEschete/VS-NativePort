@@ -17,11 +17,13 @@
 #include "Event/ScriptDialogCommands.hpp"
 #include "Event/ScriptDialogCommandsLive.hpp"
 #include "Event/ScriptDialogOpcodes.hpp"
+#include "Event/ScriptProgram.hpp"
 #include "Event/ScriptVmLive.hpp"
 #include "Input/ControllerLiveState.hpp"
 #include "Menu/TextBox.hpp"
 #include "Menu/TextBoxStateLive.hpp"
 #include "State/StateFlags.hpp"
+#include "TestSupport/ScriptCommands.hpp"
 #include "TestSupport/ScriptOpcodes.hpp"
 #include "TestSupport/ScriptSources.hpp"
 
@@ -33,9 +35,11 @@ using Calls = std::vector<std::string>;
 using Refusal = std::pair<ScriptDialogRefusal, int>;
 using Bytes = std::vector<std::uint8_t>;
 
-void CheckDialogString(const Bytes& table, std::size_t index,
-                       event::ScriptCommand expected) {
-  const auto text = event::ResolveDialogString(table, index);
+constexpr std::uint8_t kFinishEventOpcode = 0xFE;
+
+void CheckDialogString(const event::ScriptProgram& program, std::size_t index,
+                       std::span<const std::uint8_t> expected) {
+  const auto text = event::ResolveDialogString(program, index);
   REQUIRE(text);
   CHECK(std::ranges::equal(*text, expected));
 }
@@ -69,15 +73,21 @@ struct LiveDialogFixture {
   }
 };
 
-void BindDialogTable(Bytes bytes,
-                     std::weak_ptr<const Bytes>* lifetime = nullptr) {
+void BindDialogProgram(
+    Bytes line, std::weak_ptr<const event::ScriptProgram>* lifetime = nullptr) {
+  auto program = std::make_shared<event::ScriptProgram>();
+  program->commands.push_back(
+      VS::test_support::CommandFromBytes({kFinishEventOpcode}));
+  if (!line.empty()) {
+    program->dialog.push_back(std::move(line));
+  }
   const auto start =
-      VS::test_support::MountLiveEventScript(std::move(bytes), lifetime);
-  event::LiveScriptVm().SetDialogStrings(start);
+      VS::test_support::MountLiveEventScript(std::move(program), lifetime);
+  event::LiveScriptVm().SetScriptData(start);
 }
 
-void ShowNativeDialog(std::uint8_t box) {
-  std::array<std::uint8_t, 4> command{0x11, box, 0, 1};
+void ShowNativeDialog(std::uint8_t box, std::uint8_t line = 0) {
+  std::array command{std::uint8_t{0x11}, box, line, std::uint8_t{1}};
   CHECK(VS::test_support::RunLiveOpcode(VS::Event::ScriptShowDialogTextOpcode,
                                         command, 0) == 0);
 }
@@ -89,13 +99,13 @@ void DismissNativeDialog(std::uint8_t box) {
                                         command, 0) == 0);
 }
 
-std::weak_ptr<const Bytes> sessionDialogOwner;
+std::weak_ptr<const event::ScriptProgram> sessionDialogOwner;
 int sessionDialogEntries = 0;
 
 void PrepareSessionDialog() {
   VS::Menu::textBoxes[0].state = 1;
   VS::Menu::textBoxes[0].flags.speaker_texture = event::kNoSpeakerTexture;
-  BindDialogTable({1, 0, 0x24, 0xE7}, &sessionDialogOwner);
+  BindDialogProgram({0x24, 0xE7}, &sessionDialogOwner);
   ShowNativeDialog(0);
   CHECK_FALSE(sessionDialogOwner.expired());
 }
@@ -201,30 +211,12 @@ class RecordingHost final : public event::ScriptDialogHost {
   }
 };
 
-using Handler = ScriptStep (*)(event::ScriptCommand, event::ScriptDialogHost&);
+using Handler = ScriptStep (*)(const event::ScriptCommand&,
+                               event::ScriptDialogHost&);
 
 ScriptStep Run(Handler handler, const Bytes& bytes, RecordingHost& host) {
-  return handler(event::ScriptCommand{bytes}, host);
+  return handler(VS::test_support::CommandFromBytes(bytes), host);
 }
-
-struct Command {
-  Handler handler;
-  std::size_t length;
-};
-
-constexpr std::array kCommands{
-    Command{event::ScriptInitDialogBox, event::kInitDialogBoxLength},
-    Command{event::ScriptShowDialogText, event::kShowDialogTextLength},
-    Command{event::ScriptDismissDialogBox, event::kDismissDialogBoxLength},
-    Command{event::ScriptInitActorDialogBox, event::kInitActorDialogBoxLength},
-    Command{event::ScriptWaitForDialogDismissal,
-            event::kWaitForDialogDismissalLength},
-    Command{event::ScriptSetDialogInteger, event::kSetDialogIntegerLength},
-    Command{event::ScriptSetDialogTransitionDuration,
-            event::kSetDialogTransitionDurationLength},
-    Command{event::ScriptSelectDialogChoice, event::kSelectDialogChoiceLength},
-    Command{event::ScriptSetDialogSpeaker, event::kSetDialogSpeakerLength},
-};
 
 // An actor dialog box command: box 1, actor reference 0x0005, flags 0x0302
 // whose high byte names anchor preset 3, 10 columns, 2 lines and speaker
@@ -241,8 +233,8 @@ std::array<int, 4> Summary(const event::DialogPlacement& placement) {
 TEST_CASE("Native dialog text survives VM reset until UI invalidation",
           "[event-script-dialog][event-vm-live][session-reset]") {
   LiveDialogFixture fixture;
-  std::weak_ptr<const Bytes> lifetime;
-  BindDialogTable({1, 0, 0x24, 0xE7}, &lifetime);
+  std::weak_ptr<const event::ScriptProgram> lifetime;
+  BindDialogProgram({0x24, 0xE7}, &lifetime);
   ShowNativeDialog(0);
   REQUIRE(VS::Menu::textBoxes[0].text != nullptr);
   CHECK(static_cast<std::uint8_t>(VS::Menu::textBoxes[0].text[0]) == 0x24);
@@ -269,13 +261,13 @@ TEST_CASE("Actual title transfer clears native dialog pointers before owners",
 TEST_CASE("Native dialog reinitialization releases the previous text owner",
           "[event-script-dialog][event-vm-live]") {
   LiveDialogFixture fixture;
-  std::weak_ptr<const Bytes> lifetime;
-  BindDialogTable({1, 0, 0x24, 0xE7}, &lifetime);
+  std::weak_ptr<const event::ScriptProgram> lifetime;
+  BindDialogProgram({0x24, 0xE7}, &lifetime);
   ShowNativeDialog(0);
   event::ResetLiveScriptRuntime();
   CHECK_FALSE(lifetime.expired());
-  std::array<std::uint8_t, event::kInitDialogBoxLength> command{
-      0x10, 0, 7, 0, 0, 0, 20, 2, 0, 0, 0};
+  const auto command =
+      std::to_array<std::uint8_t>({0x10, 0, 7, 0, 0, 0, 20, 2, 0, 0, 0});
   CHECK(VS::test_support::RunLiveOpcode(VS::Event::ScriptInitDialogBoxOpcode,
                                         command, 0) == 0);
   CHECK(lifetime.expired());
@@ -286,12 +278,12 @@ TEST_CASE("Native dialog reinitialization releases the previous text owner",
 TEST_CASE("Native dialog ownership follows actual text box selection swaps",
           "[event-script-dialog][event-vm-live]") {
   LiveDialogFixture fixture;
-  std::weak_ptr<const Bytes> first;
-  std::weak_ptr<const Bytes> second;
-  BindDialogTable({1, 0, 0x24, 0xE7}, &first);
+  std::weak_ptr<const event::ScriptProgram> first;
+  std::weak_ptr<const event::ScriptProgram> second;
+  BindDialogProgram({0x24, 0xE7}, &first);
   ShowNativeDialog(0);
   const char* selected_text = VS::Menu::textBoxes[0].text;
-  BindDialogTable({1, 0, 0x25, 0xE7}, &second);
+  BindDialogProgram({0x25, 0xE7}, &second);
   ShowNativeDialog(1);
   VS::Menu::textBoxes[0].y = 0;
   VS::Menu::textBoxes[1].y = 100;
@@ -308,14 +300,15 @@ TEST_CASE("Native dialog ownership follows actual text box selection swaps",
   CHECK(first.expired());
 }
 
-TEST_CASE("Malformed native dialog leaves existing text and ownership intact",
-          "[event-script-dialog][event-vm-live]") {
+TEST_CASE(
+    "Missing native dialog line leaves existing text and ownership intact",
+    "[event-script-dialog][event-vm-live]") {
   LiveDialogFixture fixture;
-  std::weak_ptr<const Bytes> lifetime;
-  BindDialogTable({1, 0, 0x24, 0xE7}, &lifetime);
+  std::weak_ptr<const event::ScriptProgram> lifetime;
+  BindDialogProgram({0x24, 0xE7}, &lifetime);
   ShowNativeDialog(0);
   const char* text = VS::Menu::textBoxes[0].text;
-  BindDialogTable({1, 0, 0xFA});
+  BindDialogProgram({});
   ShowNativeDialog(0);
   CHECK(VS::Menu::textBoxes[0].text == text);
   CHECK_FALSE(lifetime.expired());
@@ -325,18 +318,19 @@ TEST_CASE("Malformed native dialog leaves existing text and ownership intact",
 TEST_CASE("Native dialog retention replaces a full set of eight source owners",
           "[event-script-dialog][event-vm-live]") {
   LiveDialogFixture fixture;
-  std::array<std::weak_ptr<const Bytes>, event::kTextBoxCount> owners;
+  std::array<std::weak_ptr<const event::ScriptProgram>, event::kTextBoxCount>
+      owners;
   for (std::size_t box = 0; box < owners.size(); ++box) {
-    BindDialogTable({1, 0, static_cast<std::uint8_t>(0x20 + box), 0xE7},
-                    &owners[box]);
+    BindDialogProgram({static_cast<std::uint8_t>(0x20 + box), 0xE7},
+                      &owners[box]);
     ShowNativeDialog(static_cast<std::uint8_t>(box));
   }
   event::ResetLiveScriptRuntime();
   for (const auto& owner : owners) {
     CHECK_FALSE(owner.expired());
   }
-  std::weak_ptr<const Bytes> replacement;
-  BindDialogTable({1, 0, 0x30, 0xE7}, &replacement);
+  std::weak_ptr<const event::ScriptProgram> replacement;
+  BindDialogProgram({0x30, 0xE7}, &replacement);
   ShowNativeDialog(0);
   CHECK(owners[0].expired());
   for (std::size_t box = 1; box < owners.size(); ++box) {
@@ -353,16 +347,14 @@ TEST_CASE("Native dialog retention replaces a full set of eight source owners",
 TEST_CASE("Native dialog repeated generations retain the same storage once",
           "[event-script-dialog][event-vm-live]") {
   LiveDialogFixture fixture;
-  const auto owner = std::make_shared<const Bytes>(Bytes{1, 0, 0x24, 0xE7});
+  const auto owner = std::make_shared<event::ScriptProgram>();
+  owner->commands.push_back(
+      VS::test_support::CommandFromBytes({kFinishEventOpcode}));
+  owner->dialog = {{0x24, 0xE7}};
   std::int64_t retained_count = 0;
   for (int repeat = 0; repeat < 32; ++repeat) {
-    REQUIRE(
-        event::MountLiveScriptSource(event::ScriptRegion::kEventScript, owner));
-    const auto source =
-        event::LeaseLiveScriptSource(event::ScriptRegion::kEventScript);
-    REQUIRE(source);
-    REQUIRE(source->At(0));
-    event::LiveScriptVm().SetDialogStrings(*source->At(0));
+    const auto start = VS::test_support::MountLiveEventScript(owner);
+    event::LiveScriptVm().SetScriptData(start);
     ShowNativeDialog(0);
     if (repeat == 0) {
       retained_count = owner.use_count();
@@ -372,46 +364,42 @@ TEST_CASE("Native dialog repeated generations retain the same storage once",
   }
 }
 
-TEST_CASE("Native dialog strings resolve bounded halfword offsets",
+TEST_CASE("Native dialog strings resolve typed program lines",
           "[event-script-dialog][script-sources]") {
-  const Bytes table{2, 0, 4, 0, 0x10, 0xE7, 0, 0, 0x20, 0xFA, 0xE7, 0xE7};
-  CheckDialogString(table, 0, std::span(table).subspan(4, 2));
-  CheckDialogString(table, 1, std::span(table).subspan(8, 4));
-  CHECK(event::ResolveDialogString(table, 2).error() ==
+  event::ScriptProgram program;
+  program.dialog = {{0x10, 0xE7}, {0x20, 0xFA, 0xE7, 0xE7}};
+  CheckDialogString(program, 0, program.dialog[0]);
+  CheckDialogString(program, 1, program.dialog[1]);
+  CHECK(event::ResolveDialogString(program, program.dialog.size()).error() ==
         event::DialogStringError::kIndex);
 }
 
-TEST_CASE("Native dialog strings refuse malformed tables and text controls",
-          "[event-script-dialog][script-sources]") {
-  CHECK(event::ResolveDialogString(Bytes{0}, 0).error() ==
-        event::DialogStringError::kTable);
-  CHECK(event::ResolveDialogString(Bytes{0, 0}, 0).error() ==
-        event::DialogStringError::kTable);
-  CHECK(event::ResolveDialogString(Bytes{3, 0}, 0).error() ==
-        event::DialogStringError::kTable);
-  CHECK(event::ResolveDialogString(Bytes{2, 0, 1, 0, 0, 0}, 1).error() ==
-        event::DialogStringError::kOffset);
-  CHECK(event::ResolveDialogString(Bytes{2, 0, 255, 255, 0, 0}, 1).error() ==
-        event::DialogStringError::kOffset);
-  CHECK(event::ResolveDialogString(Bytes{1, 0, 0xFA}, 0).error() ==
-        event::DialogStringError::kControl);
-  CHECK(event::ResolveDialogString(Bytes{1, 0, 0xFF, 10, 0xE7}, 0).error() ==
-        event::DialogStringError::kControl);
-  CHECK(event::ResolveDialogString(Bytes{1, 0, 0x20}, 0).error() ==
-        event::DialogStringError::kTerminator);
-}
-
-TEST_CASE("Event script dialog commands refuse short instructions",
-          "[event-script-dialog]") {
-  for (const Command& command : kCommands) {
-    RecordingHost host;
-    const Bytes bytes(command.length - 1, 0x01);
-    CHECK(Run(command.handler, bytes, host) == ScriptStep::kAdvance);
-    CHECK(host.calls.empty());
-    REQUIRE(host.refusals.size() == 1);
-    CHECK(host.refusals[0] == Refusal{ScriptDialogRefusal::kShortCommand,
-                                      static_cast<int>(command.length - 1)});
-  }
+TEST_CASE("Native dialog retains every borrowed line of the same program",
+          "[event-script-dialog][event-vm-live]") {
+  constexpr std::uint8_t kFirstGlyph = 0x24;
+  constexpr std::uint8_t kSecondGlyph = 0x25;
+  constexpr std::uint8_t kTerminator = 0xE7;
+  LiveDialogFixture fixture;
+  auto program = std::make_shared<event::ScriptProgram>();
+  program->commands.push_back(
+      VS::test_support::CommandFromBytes({kFinishEventOpcode}));
+  program->dialog = {{kFirstGlyph, kTerminator}, {kSecondGlyph, kTerminator}};
+  const std::weak_ptr<const event::ScriptProgram> lifetime = program;
+  const auto start = VS::test_support::MountLiveEventScript(program);
+  event::LiveScriptVm().SetScriptData(start);
+  ShowNativeDialog(0);
+  ShowNativeDialog(1, 1);
+  REQUIRE(VS::Menu::textBoxes[1].text != nullptr);
+  CHECK(static_cast<std::uint8_t>(VS::Menu::textBoxes[1].text[0]) ==
+        kSecondGlyph);
+  program.reset();
+  event::ResetLiveScriptRuntime();
+  DismissNativeDialog(0);
+  CHECK_FALSE(lifetime.expired());
+  CHECK(static_cast<std::uint8_t>(VS::Menu::textBoxes[1].text[0]) ==
+        kSecondGlyph);
+  DismissNativeDialog(1);
+  CHECK(lifetime.expired());
 }
 
 // #307: the original indexed the text boxes and the string integers with

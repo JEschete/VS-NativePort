@@ -123,6 +123,9 @@
     <ClCompile Include="src\ModelNaming.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\NamedSources.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\RoomConversion.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -271,6 +274,9 @@
       <Filter>include\Extract</Filter>
     </ClInclude>
     <ClInclude Include="include\Extract\ModelNaming.hpp">
+      <Filter>include\Extract</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Extract\NamedSources.hpp">
       <Filter>include\Extract</Filter>
     </ClInclude>
     <ClInclude Include="include\Extract\RoomConversion.hpp">

@@ -2,9 +2,9 @@
 // Hand-maintained (tools/port/owned.csv).
 // The event script's actor opcodes: movement, facing, animation, appearance,
 // shared object models, actor groups and the commands that read or award
-// items and actor distances. Each handler decodes its little-endian operands
-// itself and drives the world only through ScriptActorHost, so a mod can run
-// the same commands against any actor store.
+// items and actor distances. Each handler reads its typed arguments by catalog
+// slot and drives the world only through ScriptActorHost, so a mod can run the
+// same commands against any actor store.
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -20,56 +20,6 @@
 #include "Render/DepthCue.hpp"
 
 namespace VS::Event {
-
-// Instruction lengths in bytes, opcode included, from the event VM's opcode
-// size table (BATTLE.PRG D_800E9C30).
-inline constexpr std::size_t kResetActorGroupStateLength = 4;
-inline constexpr std::size_t kStoreActorTileLength = 5;
-inline constexpr std::size_t kSpawnActorLength = 9;
-inline constexpr std::size_t kNavigateActorToTileLength = 6;
-inline constexpr std::size_t kPlayActorAnimationLength = 6;
-inline constexpr std::size_t kSetActorGroupFlagsLength = 5;
-inline constexpr std::size_t kSetActorSoundMixLength = 7;
-inline constexpr std::size_t kWalkActorToTileLength = 9;
-inline constexpr std::size_t kWalkActorToWorldPosLength = 12;
-inline constexpr std::size_t kSlideActorToTileLength = 7;
-inline constexpr std::size_t kSlideActorToWorldPosLength = 10;
-inline constexpr std::size_t kSetActorAttachmentLength = 7;
-inline constexpr std::size_t kNavigateActorToWorldPosLength = 7;
-inline constexpr std::size_t kTurnActorToFacingLength = 6;
-inline constexpr std::size_t kFaceOtherActorLength = 6;
-inline constexpr std::size_t kFaceTileLength = 7;
-inline constexpr std::size_t kScaleActorLength = 10;
-inline constexpr std::size_t kRemoveActorGroupLength = 3;
-inline constexpr std::size_t kWaitForActorFlagsLength = 6;
-inline constexpr std::size_t kSetActorColorOverrideLength = 6;
-inline constexpr std::size_t kQueueActorAnimationLength = 6;
-inline constexpr std::size_t kRotateActorAxesLength = 11;
-inline constexpr std::size_t kSetActorHeadAnglesLength = 8;
-inline constexpr std::size_t kPlayActorAnimationAtFrameLength = 7;
-inline constexpr std::size_t kQueueActorAnimationAtFrameLength = 7;
-inline constexpr std::size_t kSetActorIdleAnimationLength = 5;
-inline constexpr std::size_t kLookAtActorLength = 6;
-inline constexpr std::size_t kLookAtWorldPosLength = 10;
-inline constexpr std::size_t kLoadObjectModelLength = 4;
-inline constexpr std::size_t kWaitForObjectLoadLength = 1;
-inline constexpr std::size_t kReleaseObjectModelLength = 2;
-inline constexpr std::size_t kSelectObjectTextureBankLength = 2;
-inline constexpr std::size_t kSetActorOverlayPassLength = 10;
-inline constexpr std::size_t kSetActorWeaponDrawnLength = 4;
-inline constexpr std::size_t kPlayActorAnimationSoundLength = 4;
-inline constexpr std::size_t kSetNpcUpdatesEnabledLength = 2;
-inline constexpr std::size_t kRestoreActorVitalsLength = 4;
-inline constexpr std::size_t kSetActorEquipmentModelsLength = 7;
-inline constexpr std::size_t kSetActorYawOscillationLength = 4;
-inline constexpr std::size_t kClearAshleyStatusEffectsLength = 1;
-inline constexpr std::size_t kSetActorRenderModeLength = 4;
-inline constexpr std::size_t kSetEnteredDoorLength = 2;
-inline constexpr std::size_t kStoreActorRangeBearingLength = 8;
-inline constexpr std::size_t kSetActorActivityLength = 4;
-inline constexpr std::size_t kAwardMiscLootLength = 7;
-inline constexpr std::size_t kConsumeMiscItemLength = 3;
-inline constexpr std::size_t kStoreActorDistanceLength = 7;
 
 // Actor slots the selection and activity commands scan; the script-control
 // marks cover the same slots.
@@ -160,7 +110,6 @@ enum class ScriptActorRefusal : std::uint8_t {
   kZeroDistanceScale,  // a range command that divides by zero
   kSelectionCursor,    // a selection read past its id capacity
   kMissingPlacement,   // a command that reads an absent actor's placement
-  kShortCommand,       // an instruction shorter than its operands
 };
 
 // The world the actor opcodes read and change.
@@ -292,175 +241,190 @@ int ActorDialogAnchor(ScriptActorHost& host, int actor,
 // Opcode handlers; each returns how the event VM continues.
 // decomp: vs_battle_script_1E_actorDeath (src/BATTLE/BATTLE.PRG/4DEA8.c:893;
 // was func_800B7428), opcode 0x1E
-ScriptStep ScriptResetActorGroupState(ScriptCommand command,
+ScriptStep ScriptResetActorGroupState(const ScriptCommand& command,
                                       ScriptActorHost& host);
 // decomp: vs_battle_script_1F_getActorTile (src/BATTLE/BATTLE.PRG/4DEA8.c:919;
 // was func_800B7490), opcode 0x1F
-ScriptStep ScriptStoreActorTile(ScriptCommand command, ScriptActorHost& host);
+ScriptStep ScriptStoreActorTile(const ScriptCommand& command,
+                                ScriptActorHost& host);
 // decomp: vs_battle_script_20_spawnActor (src/BATTLE/BATTLE.PRG/4DEA8.c:958;
 // was func_800B7574), opcode 0x20
-ScriptStep ScriptSpawnActor(ScriptCommand command, ScriptActorHost& host);
+ScriptStep ScriptSpawnActor(const ScriptCommand& command,
+                            ScriptActorHost& host);
 // decomp: vs_battle_script_21_walkActorToTile
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:980; was func_800B75F4), opcode 0x21
-ScriptStep ScriptNavigateActorToTile(ScriptCommand command,
+ScriptStep ScriptNavigateActorToTile(const ScriptCommand& command,
                                      ScriptActorHost& host);
 // decomp: vs_battle_script_22_playAnimation
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:1011; was func_800B76A8), opcode 0x22
-ScriptStep ScriptPlayActorAnimation(ScriptCommand command,
+ScriptStep ScriptPlayActorAnimation(const ScriptCommand& command,
                                     ScriptActorHost& host);
 // decomp: vs_battle_script_23_setActorFlags
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:1032; was func_800B770C), opcode 0x23
-ScriptStep ScriptSetActorGroupFlags(ScriptCommand command,
+ScriptStep ScriptSetActorGroupFlags(const ScriptCommand& command,
                                     ScriptActorHost& host);
 // decomp: vs_battle_script_24_setActorSfxPanVolume
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:1082; was func_800B77DC), opcode 0x24
-ScriptStep ScriptSetActorSoundMix(ScriptCommand command, ScriptActorHost& host);
+ScriptStep ScriptSetActorSoundMix(const ScriptCommand& command,
+                                  ScriptActorHost& host);
 // decomp: vs_battle_script_25_moveActorToTile
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:1116; was func_800B784C), opcode 0x25
-ScriptStep ScriptWalkActorToTile(ScriptCommand command, ScriptActorHost& host);
+ScriptStep ScriptWalkActorToTile(const ScriptCommand& command,
+                                 ScriptActorHost& host);
 // decomp: vs_battle_script_26_moveActorToCoordinate
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:1153; was func_800B792C), opcode 0x26
-ScriptStep ScriptWalkActorToWorldPos(ScriptCommand command,
+ScriptStep ScriptWalkActorToWorldPos(const ScriptCommand& command,
                                      ScriptActorHost& host);
 // decomp: vs_battle_script_27_slideActorToTile
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:1196; was func_800B7A98), opcode 0x27
-ScriptStep ScriptSlideActorToTile(ScriptCommand command, ScriptActorHost& host);
+ScriptStep ScriptSlideActorToTile(const ScriptCommand& command,
+                                  ScriptActorHost& host);
 // decomp: vs_battle_script_28_slideActorToCoordinate
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:1229; was func_800B7B58), opcode 0x28
-ScriptStep ScriptSlideActorToWorldPos(ScriptCommand command,
+ScriptStep ScriptSlideActorToWorldPos(const ScriptCommand& command,
                                       ScriptActorHost& host);
 // decomp: vs_battle_script_29_attachActor (src/BATTLE/BATTLE.PRG/4DEA8.c:1269;
 // was func_800B7C90), opcode 0x29
-ScriptStep ScriptSetActorAttachment(ScriptCommand command,
+ScriptStep ScriptSetActorAttachment(const ScriptCommand& command,
                                     ScriptActorHost& host);
 // decomp: vs_battle_script_2A_walkActorToCoordinate
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:1290; was func_800B7D10), opcode 0x2A
-ScriptStep ScriptNavigateActorToWorldPos(ScriptCommand command,
+ScriptStep ScriptNavigateActorToWorldPos(const ScriptCommand& command,
                                          ScriptActorHost& host);
 // decomp: vs_battle_script_2B_turnActorToFacing
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:1321; was func_800B7DC4), opcode 0x2B
-ScriptStep ScriptTurnActorToFacing(ScriptCommand command,
+ScriptStep ScriptTurnActorToFacing(const ScriptCommand& command,
                                    ScriptActorHost& host);
 // decomp: vs_battle_script_2C_turnActorToFaceActor
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:1373; was func_800B7EF0), opcode 0x2C
-ScriptStep ScriptFaceOtherActor(ScriptCommand command, ScriptActorHost& host);
+ScriptStep ScriptFaceOtherActor(const ScriptCommand& command,
+                                ScriptActorHost& host);
 // decomp: vs_battle_script_2D_turnActorToFaceTile
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:1394; was func_800B7F84), opcode 0x2D
-ScriptStep ScriptFaceTile(ScriptCommand command, ScriptActorHost& host);
+ScriptStep ScriptFaceTile(const ScriptCommand& command, ScriptActorHost& host);
 // decomp: vs_battle_script_2E_setActorScale
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:1420; was func_800B804C), opcode 0x2E
-ScriptStep ScriptScaleActor(ScriptCommand command, ScriptActorHost& host);
+ScriptStep ScriptScaleActor(const ScriptCommand& command,
+                            ScriptActorHost& host);
 // decomp: vs_battle_script_2F_despawnActor (src/BATTLE/BATTLE.PRG/4DEA8.c:1436;
 // was func_800B80B4), opcode 0x2F
-ScriptStep ScriptRemoveActorGroup(ScriptCommand command, ScriptActorHost& host);
+ScriptStep ScriptRemoveActorGroup(const ScriptCommand& command,
+                                  ScriptActorHost& host);
 // decomp: vs_battle_script_30_waitActorActivity
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:1461; was func_800B810C), opcode 0x30
-ScriptStep ScriptWaitForActorFlags(ScriptCommand command,
+ScriptStep ScriptWaitForActorFlags(const ScriptCommand& command,
                                    ScriptActorHost& host);
 // decomp: vs_battle_script_31_setActorLightColor
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:1483; was func_800B81A0), opcode 0x31
-ScriptStep ScriptSetActorColorOverride(ScriptCommand command,
+ScriptStep ScriptSetActorColorOverride(const ScriptCommand& command,
                                        ScriptActorHost& host);
 // decomp: vs_battle_script_32_queueAnimation
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:1508; was func_800B822C), opcode 0x32
-ScriptStep ScriptQueueActorAnimation(ScriptCommand command,
+ScriptStep ScriptQueueActorAnimation(const ScriptCommand& command,
                                      ScriptActorHost& host);
 // decomp: vs_battle_script_33_rotateActor (src/BATTLE/BATTLE.PRG/4DEA8.c:1527;
 // was func_800B8290), opcode 0x33
-ScriptStep ScriptRotateActorAxes(ScriptCommand command, ScriptActorHost& host);
+ScriptStep ScriptRotateActorAxes(const ScriptCommand& command,
+                                 ScriptActorHost& host);
 // decomp: vs_battle_script_34_setActorLookAngles
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:1556; was func_800B8360), opcode 0x34
-ScriptStep ScriptSetActorHeadAngles(ScriptCommand command,
+ScriptStep ScriptSetActorHeadAngles(const ScriptCommand& command,
                                     ScriptActorHost& host);
 // decomp: vs_battle_script_35_playAnimationFromFrame
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:1586; was func_800B83D4), opcode 0x35
-ScriptStep ScriptPlayActorAnimationAtFrame(ScriptCommand command,
+ScriptStep ScriptPlayActorAnimationAtFrame(const ScriptCommand& command,
                                            ScriptActorHost& host);
 // decomp: vs_battle_script_36_queueAnimationFromFrame
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:1598; was func_800B8438), opcode 0x36
-ScriptStep ScriptQueueActorAnimationAtFrame(ScriptCommand command,
+ScriptStep ScriptQueueActorAnimationAtFrame(const ScriptCommand& command,
                                             ScriptActorHost& host);
 // decomp: vs_battle_script_37_setActorMoveAnimation
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:1614; was func_800B849C), opcode 0x37
-ScriptStep ScriptSetActorIdleAnimation(ScriptCommand command,
+ScriptStep ScriptSetActorIdleAnimation(const ScriptCommand& command,
                                        ScriptActorHost& host);
 // decomp: vs_battle_script_38_setActorLookTarget
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:1634; was func_800B8510), opcode 0x38
-ScriptStep ScriptLookAtActor(ScriptCommand command, ScriptActorHost& host);
+ScriptStep ScriptLookAtActor(const ScriptCommand& command,
+                             ScriptActorHost& host);
 // decomp: vs_battle_script_39_setActorLookPosition
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:1667; was func_800B8590), opcode 0x39
-ScriptStep ScriptLookAtWorldPos(ScriptCommand command, ScriptActorHost& host);
+ScriptStep ScriptLookAtWorldPos(const ScriptCommand& command,
+                                ScriptActorHost& host);
 // decomp: vs_battle_script_3A_enqueueEventData
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:1697; was func_800B860C), opcode 0x3A
-ScriptStep ScriptLoadObjectModel(ScriptCommand command, ScriptActorHost& host);
+ScriptStep ScriptLoadObjectModel(const ScriptCommand& command,
+                                 ScriptActorHost& host);
 // decomp: vs_battle_script_3B_waitDataQueueEmpty
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:1719; was func_800B86E8), opcode 0x3B
-ScriptStep ScriptWaitForObjectLoad(ScriptCommand command,
+ScriptStep ScriptWaitForObjectLoad(const ScriptCommand& command,
                                    ScriptActorHost& host);
 // decomp: vs_battle_script_3C_unloadEventData
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:1730; was func_800B8708), opcode 0x3C
-ScriptStep ScriptReleaseObjectModel(ScriptCommand command,
+ScriptStep ScriptReleaseObjectModel(const ScriptCommand& command,
                                     ScriptActorHost& host);
 // decomp: vs_battle_script_3D_selectEventData
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:1746; was func_800B8764), opcode 0x3D
-ScriptStep ScriptSelectObjectTextureBank(ScriptCommand command,
+ScriptStep ScriptSelectObjectTextureBank(const ScriptCommand& command,
                                          ScriptActorHost& host);
 // decomp: vs_battle_script_3E_setActorEdgeHighlight
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:1762; was func_800B8788), opcode 0x3E
-ScriptStep ScriptSetActorOverlayPass(ScriptCommand command,
+ScriptStep ScriptSetActorOverlayPass(const ScriptCommand& command,
                                      ScriptActorHost& host);
 // decomp: vs_battle_script_3F_setWeaponDrawn
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:1807; was func_800B884C), opcode 0x3F
-ScriptStep ScriptSetActorWeaponDrawn(ScriptCommand command,
+ScriptStep ScriptSetActorWeaponDrawn(const ScriptCommand& command,
                                      ScriptActorHost& host);
 // decomp: vs_battle_script_54_playWeaponSfx
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:2210; was func_800B91F0), opcode 0x54
-ScriptStep ScriptPlayActorAnimationSound(ScriptCommand command,
+ScriptStep ScriptPlayActorAnimationSound(const ScriptCommand& command,
                                          ScriptActorHost& host);
 // decomp: vs_battle_script_55_setActorsAwake
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:2223; was func_800B9230), opcode 0x55
-ScriptStep ScriptSetNpcUpdatesEnabled(ScriptCommand command,
+ScriptStep ScriptSetNpcUpdatesEnabled(const ScriptCommand& command,
                                       ScriptActorHost& host);
 // decomp: vs_battle_script_57_fullyRestoreActor
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:2254; was func_800B92A0), opcode 0x57
-ScriptStep ScriptRestoreActorVitals(ScriptCommand command,
+ScriptStep ScriptRestoreActorVitals(const ScriptCommand& command,
                                     ScriptActorHost& host);
 // decomp: vs_battle_script_5C_setActorWeaponModels
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:2425; was func_800B9608), opcode 0x5C
-ScriptStep ScriptSetActorEquipmentModels(ScriptCommand command,
+ScriptStep ScriptSetActorEquipmentModels(const ScriptCommand& command,
                                          ScriptActorHost& host);
 // decomp: vs_battle_script_5D_setActorSway (src/BATTLE/BATTLE.PRG/4DEA8.c:2444;
 // was func_800B9670), opcode 0x5D: starts or stops the actor's root spin.
-ScriptStep ScriptSetActorYawOscillation(ScriptCommand command,
+ScriptStep ScriptSetActorYawOscillation(const ScriptCommand& command,
                                         ScriptActorHost& host);
 // decomp: vs_battle_script_63_statusUnk (src/BATTLE/BATTLE.PRG/4DEA8.c:2547;
 // was func_800B97F8), opcode 0x63
-ScriptStep ScriptClearAshleyStatusEffects(ScriptCommand command,
+ScriptStep ScriptClearAshleyStatusEffects(const ScriptCommand& command,
                                           ScriptActorHost& host);
 // decomp: vs_battle_script_71 (src/BATTLE/BATTLE.PRG/4DEA8.c:2741; was
 // func_800B9D74), opcode 0x71
-ScriptStep ScriptSetActorRenderMode(ScriptCommand command,
+ScriptStep ScriptSetActorRenderMode(const ScriptCommand& command,
                                     ScriptActorHost& host);
 // decomp: vs_battle_script_B1 (src/BATTLE/BATTLE.PRG/4DEA8.c:3199; was
 // func_800BAC38), opcode 0xB1
-ScriptStep CommandSetEnteredDoor(ScriptCommand command, ScriptActorHost& host);
+ScriptStep CommandSetEnteredDoor(const ScriptCommand& command,
+                                 ScriptActorHost& host);
 // decomp: vs_battle_script_B2 (src/BATTLE/BATTLE.PRG/4DEA8.c:3205; was
 // func_800BAC5C), opcode 0xB2
-ScriptStep CommandStoreActorRangeBearing(ScriptCommand command,
+ScriptStep CommandStoreActorRangeBearing(const ScriptCommand& command,
                                          ScriptActorHost& host);
 // decomp: vs_battle_script_B3 (src/BATTLE/BATTLE.PRG/4DEA8.c:3225; was
 // func_800BAD78), opcode 0xB3
-ScriptStep CommandSetActorActivity(ScriptCommand command,
+ScriptStep CommandSetActorActivity(const ScriptCommand& command,
                                    ScriptActorHost& host);
 // decomp: vs_battle_script_B4 (src/BATTLE/BATTLE.PRG/4DEA8.c:3240; was
 // func_800BADE0), opcode 0xB4
-ScriptStep CommandAwardMiscLoot(ScriptCommand command, ScriptActorHost& host);
+ScriptStep CommandAwardMiscLoot(const ScriptCommand& command,
+                                ScriptActorHost& host);
 // decomp: vs_battle_script_B5 (src/BATTLE/BATTLE.PRG/4DEA8.c:3255; was
 // func_800BAE74), opcode 0xB5
-ScriptStep CommandConsumeMiscItem(ScriptCommand command, ScriptActorHost& host);
+ScriptStep CommandConsumeMiscItem(const ScriptCommand& command,
+                                  ScriptActorHost& host);
 // decomp: vs_battle_script_B6 (src/BATTLE/BATTLE.PRG/4DEA8.c:3261; was
 // func_800BAEA0), opcode 0xB6
-ScriptStep CommandStoreActorDistance(ScriptCommand command,
+ScriptStep CommandStoreActorDistance(const ScriptCommand& command,
                                      ScriptActorHost& host);
 
 }  // namespace VS::Event

@@ -3,7 +3,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <exception>
-#include <initializer_list>
 #include <iterator>
 #include <memory>
 #include <stdexcept>
@@ -24,11 +23,12 @@
 #include "Event/EventCameraLensLive.hpp"
 #include "Event/EventCameraTrack.hpp"
 #include "Event/EventCameraTrackLive.hpp"
-#include "Event/Script.hpp"
 #include "Event/ScriptAudio.hpp"
 #include "Event/ScriptCamera.hpp"
+#include "Event/ScriptCommand.hpp"
 #include "Event/ScriptControlOpcodes.hpp"
 #include "Event/ScriptEffects.hpp"
+#include "Event/ScriptVm.hpp"
 #include "Event/ScriptVmLive.hpp"
 #include "Event/ScriptVmLiveState.hpp"
 #include "Legacy/Psx.hpp"
@@ -36,6 +36,7 @@
 #include "Menu/SceneNotificationsLive.hpp"
 #include "Menu/TextBox.hpp"
 #include "State/Timers.hpp"
+#include "TestSupport/ScriptCommands.hpp"
 #include "TestSupport/ScriptOpcodes.hpp"
 #include "TestSupport/ScriptSources.hpp"
 
@@ -51,8 +52,6 @@ struct EventSessionFixture {
   decltype(VS::Event::roomChangeState) saved_room = VS::Event::roomChangeState;
   decltype(VS::Event::isAmbientSoundSuspended) saved_ambient =
       VS::Event::isAmbientSoundSuspended;
-  decltype(std::to_array(VS::Event::opcodeSizes)) saved_sizes =
-      std::to_array(VS::Event::opcodeSizes);
   VS::Event::ScriptExecution saved_execution = VS::Event::LiveScriptExecution();
 
   ~EventSessionFixture() {
@@ -61,7 +60,6 @@ struct EventSessionFixture {
     VS::Event::roomChangeState = saved_room;
     VS::Event::isAmbientSoundSuspended = saved_ambient;
     VS::Event::RestoreLiveScriptOpcodes();
-    std::copy(saved_sizes.begin(), saved_sizes.end(), VS::Event::opcodeSizes);
     VS::Event::LiveScriptExecution() = saved_execution;
   }
 };
@@ -270,13 +268,12 @@ int EnterWorkspaceBattle() {
   return -1;
 }
 
-std::weak_ptr<const std::vector<std::uint8_t>> scriptSessionOwner;
+std::weak_ptr<const VS::Event::ScriptProgram> scriptSessionOwner;
 int scriptTitleEntries = 0;
 int scriptFallthrough = 0;
 
 void PrepareSessionScript() {
-  const auto source = std::make_shared<const std::vector<std::uint8_t>>(
-      std::initializer_list<std::uint8_t>{0xFE});
+  const auto source = VS::test_support::ProgramOf({{.opcode = 0xFE}});
   scriptSessionOwner = source;
   REQUIRE(VS::Event::MountLiveScriptSource(
               VS::Event::ScriptRegion::kEventScript, source)
@@ -311,25 +308,22 @@ int EnterScriptTitle() {
 TEST_CASE(
     "Orbit return constants retain both complete original camera commands",
     "[event][camera-return]") {
-  // Each command is as long as its opcode's motion command (#163), so the
-  // motion entry reads no byte past it.
-  CHECK(VS::Event::CameraMotionCommandLength(
-            VS::Event::kOrbitReturnEyeCommand.front()) ==
-        VS::Event::kOrbitReturnEyeCommand.size());
-  CHECK(VS::Event::CameraMotionCommandLength(
-            VS::Event::kOrbitReturnLookAtCommand.front()) ==
-        VS::Event::kOrbitReturnLookAtCommand.size());
+  CHECK(VS::Event::kOrbitReturnEyeCommand ==
+        VS::test_support::CommandFromBytes({0xD4, 0x10, 0x10, 0x55}));
+  CHECK(VS::Event::kOrbitReturnLookAtCommand ==
+        VS::test_support::CommandFromBytes({0xC2, 0x01, 0x55}));
 }
 
 TEST_CASE("Orbit return tracks retain original easing and 85-tick completion",
           "[event][camera-return]") {
   EventCameraFixture fixture;
-  VS::Event::OrbitCommand eye = VS::Event::kOrbitReturnEyeCommand;
-  VS::Event::LinearCommand look_at = VS::Event::kOrbitReturnLookAtCommand;
-  static_cast<void>(VS::test_support::RunLiveOpcode(
-      VS::Event::CommandCameraMotionOpcode, eye));
-  static_cast<void>(VS::test_support::RunLiveOpcode(
-      VS::Event::CommandCameraMotionOpcode, look_at));
+  for (const VS::Event::ScriptCommand& command :
+       {VS::Event::kOrbitReturnEyeCommand,
+        VS::Event::kOrbitReturnLookAtCommand}) {
+    const VS::Event::ScriptInstruction instruction{.command = command};
+    static_cast<void>(VS::Event::CommandCameraMotionOpcode(
+        instruction, VS::Event::LiveScriptVm()));
+  }
   fixture.CheckStarted();
   for (int frame = 0; frame < 85; ++frame) {
     VS::Event::UpdateEventCameraTrackEntry(&fixture.camera.look_at,
@@ -344,8 +338,8 @@ TEST_CASE("Gameplay initialization cannot resume a previous Game Over event",
           "[event][session-reset]") {
   EventSessionFixture fixture;
   const VS::test_support::LiveScriptRuntimeScope runtime;
-  const auto old_script =
-      VS::test_support::MountLiveEventScript(std::vector<std::uint8_t>(16));
+  const auto old_script = VS::test_support::MountLiveEventScript(
+      std::vector<VS::Event::ScriptCommand>(16));
   auto& host = VS::Event::LiveScriptVm();
   auto& execution = VS::Event::LiveScriptExecution();
   VS::Event::playbackPhase = 4;
@@ -438,7 +432,6 @@ TEST_CASE("Native session transfer abandons the active owned VM source",
   scriptFallthrough = 0;
   VS::Event::LiveScriptExecution().skip = VS::Event::CutsceneSkip::kNone;
   VS::test_support::NormalOpcodes()[0xFE] = TransferScriptToTitle;
-  VS::Event::opcodeSizes[0xFE] = 1;
   CHECK(VS::Boot::RunLiveSessionLoop(EnterScriptTitle, EnterScriptTitle) == 41);
   CHECK(scriptTitleEntries == 2);
   CHECK(scriptFallthrough == 0);

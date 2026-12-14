@@ -15,11 +15,6 @@
 #include "Event/ScriptCommand.hpp"
 
 namespace VS::Event {
-// Opcode 0xE1: the opcode byte and the enable byte.
-inline constexpr std::size_t kSetScreenCaptureLength = 2;
-// Opcodes 0xE2 and 0xE3: the opcode byte, a 16-bit angle, the direction and
-// easing byte and the duration byte.
-inline constexpr std::size_t kTweenRollLength = 5;
 inline constexpr std::uint8_t kTweenCameraRollOpcode = 0xE2;
 inline constexpr std::uint8_t kTweenScreenRollOpcode = 0xE3;
 // A full turn in the 12-bit angle units the rolls use.
@@ -37,9 +32,8 @@ enum class ScreenTransformOpcode : std::uint8_t {
   kTweenRadialWarp = 0xED,
 };
 
-// The bytes a screen transform opcode reads, or nothing for another opcode.
-[[nodiscard]] std::optional<std::size_t> ScreenTransformLength(
-    std::uint8_t opcode) noexcept;
+// Whether `opcode` is one of the screen transform opcodes.
+[[nodiscard]] bool IsScreenTransformOpcode(std::uint8_t opcode) noexcept;
 
 // AngleTween (func_800BD57C_t): a 12-bit angle eased from `start` by
 // `delta` over `duration` half-ticks. `changed` tells the camera to apply it.
@@ -147,20 +141,20 @@ class EventTweenEasing {
 };
 
 // decomp: BATTLE.PRG vs_battle_script_E1 (F01198,
-// src/BATTLE/BATTLE.PRG/4DEA8.c:3442; was func_800BB450) Opcode 0xE1. False for
-// a command shorter than kSetScreenCaptureLength, with nothing set.
-[[nodiscard]] bool CommandSetScreenCapture(ScriptCommand command,
-                                           EventScreenEffectPort& screen);
+// src/BATTLE/BATTLE.PRG/4DEA8.c:3442; was func_800BB450) Opcode 0xE1: passes
+// its enabled argument to the captured screen.
+void CommandSetScreenCapture(const ScriptCommand& command,
+                             EventScreenEffectPort& screen);
 
 // decomp: BATTLE.PRG vs_battle_script_E2_E3_camera (F01226,
 // src/BATTLE/BATTLE.PRG/4DEA8.c:4251; was func_800BD444) Opcodes 0xE2 (the
 // camera roll) and 0xE3 (the captured screen roll). A zero duration sets the
 // angle at once; otherwise the tween takes the shorter way round unless the
-// direction nibble forces a negative (0) or positive (2) turn. False, with
-// nothing changed, for a short command or another opcode (the original wrote
-// through an unset pointer).
+// turn_direction forces a negative (0) or positive (2) turn. False, with
+// nothing changed, for another opcode (the original wrote through an unset
+// pointer).
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): the two rolls.
-[[nodiscard]] bool CommandTweenCameraRoll(ScriptCommand command,
+[[nodiscard]] bool CommandTweenCameraRoll(const ScriptCommand& command,
                                           EventAngleTween& camera_roll,
                                           EventAngleTween& screen_roll);
 
@@ -173,10 +167,11 @@ void UpdateEventAngleTween(EventAngleTween& tween, std::int32_t tick_speed,
 // decomp: BATTLE.PRG vs_battle_script_B9_BA_BF_E4_E5_E6_E7_ED (F01229,
 // src/BATTLE/BATTLE.PRG/4DEA8.c:4341; was func_800BD6C4) Opcodes 0xB9, 0xBA,
 // 0xBF, 0xE4-0xE7 and 0xED. Returns the script result: 1 while a radial warp
-// tween is still running (0xED waits), else 0. Nothing for a short command
-// or another opcode, with nothing changed.
+// tween is still running (0xED waits), else 0. Each opcode's typed arguments
+// are read by its catalog slots. Nothing for another opcode, with nothing
+// changed.
 [[nodiscard]] std::optional<std::int32_t> CommandScreenTransform(
-    ScriptCommand command, EventScreenTweens& tweens,
+    const ScriptCommand& command, EventScreenTweens& tweens,
     EventScreenEffectPort& screen);
 
 // decomp: BATTLE.PRG func_800BDBB4 (F01231, src/BATTLE/BATTLE.PRG/4DEA8.c:4488)

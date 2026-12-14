@@ -2,6 +2,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -18,6 +19,7 @@
 #include "Field/CameraLive.hpp"
 #include "Render/FramebufferEffects.hpp"
 #include "Render/ScreenOverlayLive.hpp"
+#include "TestSupport/ScriptCommands.hpp"
 #include "TestSupport/ScriptOpcodes.hpp"
 
 using VS::Core::Math::CVECTOR;
@@ -272,8 +274,10 @@ TEST_CASE("Event camera origin command reads an unaligned reference",
   host.position = Position3{1, 1, 1};
   const std::array<std::uint8_t, 4> bytes{0x00, 0xE8, 0x05, 0x10};
   event::EventCameraOrigin origin = ActorOrigin();
-  CHECK(event::CommandSetCameraOriginActor(
-      event::ScriptCommand{bytes}.subspan(1), origin, host));
+  event::CommandSetCameraOriginActor(
+      VS::test_support::CommandFromBytes(
+          std::span<const std::uint8_t>{bytes}.subspan(1)),
+      origin, host);
   CHECK(host.references == std::vector<std::uint16_t>{0x1005});
   CHECK(origin.actor == 9);
   CHECK(origin.offset == Vec3{0x1000, 0x1000, 0x1000});
@@ -285,22 +289,11 @@ TEST_CASE("Event camera origin command truncates the resolved actor",
   host.resolved = 0x12000;
   const std::array<std::uint8_t, 3> bytes{0xE8, 0x03, 0x00};
   event::EventCameraOrigin origin = ActorOrigin();
-  CHECK(event::CommandSetCameraOriginActor(event::ScriptCommand{bytes}, origin,
-                                           host));
+  event::CommandSetCameraOriginActor(VS::test_support::CommandFromBytes(bytes),
+                                     origin, host);
   CHECK(origin.actor == event::kEventCameraWorldOrigin);
   CHECK(origin.eye_position == Vec3{0x1001, -0x1FFE, 0x3003});
   CHECK(origin.offset == Vec3{});
-}
-
-TEST_CASE("Event camera origin command refuses a short instruction",
-          "[event][camera][ownership]") {
-  FakeOriginHost host;
-  const std::array<std::uint8_t, 2> bytes{0xE8, 0x00};
-  event::EventCameraOrigin origin = ActorOrigin();
-  CHECK_FALSE(event::CommandSetCameraOriginActor(event::ScriptCommand{bytes},
-                                                 origin, host));
-  CHECK(origin == ActorOrigin());
-  CHECK(host.references.empty());
 }
 
 TEST_CASE("Event camera init entry allocates and clears the field override",

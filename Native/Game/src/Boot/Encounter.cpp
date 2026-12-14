@@ -46,7 +46,8 @@
 #include "Boot/PlayerSettings.hpp"
 #include "Boot/SessionLive.hpp"
 #include "Content/DataStore.hpp"
-#include "Content/DiscLayout.hpp"
+#include "Content/EventScript.hpp"
+#include "Content/EventScriptLoading.hpp"
 #include "Content/RoomGameplay.hpp"
 #include "Core/Diagnostics.hpp"
 #include "Core/Log.hpp"
@@ -94,8 +95,6 @@
 #include "State/ScriptFlagsLive.hpp"
 #include "State/StateFlags.hpp"
 #include "Title/TitleMenuLive.hpp"
-
-using VS::Content::disc::Locate;
 
 using VS::Battle::ActionState;
 using VS::Battle::kActionIdDaggerArtOne;
@@ -677,22 +676,17 @@ std::expected<void, std::string> ConfigureEncounter(const EncounterSetup& setup,
   }
   if (setup.external_event) {
     const auto* store = Content::DataStore::Get();
-    const auto path = std::format("EVENT/{:04}.EVT", *setup.external_event);
-    const auto* entry = store ? store->Find(path) : nullptr;
-    constexpr unsigned kSectorsPerEvent =
-        Locate("EVENT/0000.EVT").size / Content::DataStore::kDataSectorBytes;
-    if (entry == nullptr || entry->form != "raw" ||
-        entry->size != Locate("EVENT/0000.EVT").size ||
-        entry->lba != Locate("EVENT/0000.EVT").lba +
-                          static_cast<unsigned>(*setup.external_event) *
-                              kSectorsPerEvent) {
-      return std::unexpected(
-          "External event is unavailable or has an invalid "
-          "original disc layout: " +
-          path);
+    const auto id =
+        Content::EventId(static_cast<std::uint32_t>(*setup.external_event));
+    if (store == nullptr) {
+      return std::unexpected("External event is unavailable: " + id +
+                             ": no data store is open");
     }
-    const auto bytes = store->ReadAll(*entry);
-    if (!bytes) return std::unexpected(bytes.error());
+    const auto script = Content::LoadEventScript(*store, id);
+    if (!script) {
+      return std::unexpected("External event is unavailable: " +
+                             script.error());
+    }
   }
   if (setup.weapon >= EncounterWeapon::kDagger &&
       setup.weapon <= EncounterWeapon::kCrossbow) {
@@ -949,8 +943,8 @@ EncounterState InspectGameplay() {
 }
 
 namespace {
-// Canonical cursors, not process addresses: a cursor's offset is relative to
-// its own region's mounted source, so a trace compares across runs and builds.
+// Canonical cursors, not process addresses: a cursor's index is relative to
+// its own region's mounted program, so a trace compares across runs and builds.
 nlohmann::json InspectThreads() {
   auto threads = nlohmann::json::array();
   const auto& execution = Event::LiveScriptExecution();
@@ -962,9 +956,9 @@ nlohmann::json InspectThreads() {
       const auto source = Event::LeaseLiveScriptSource(cursor.region);
       thread["cursor"] = {
           {"region", ScriptRegionName(cursor.region)},
-          {"offset", cursor.offset},
+          {"index", cursor.index},
           {"generation", cursor.generation},
-          {"mounted", source && source->View(cursor).has_value()}};
+          {"mounted", source && source->View(cursor) != nullptr}};
     }
     thread["wait_frames"] = execution.wait_frames[index];
     thread["dialogue_wait"] = VS::Event::isTextBoxAwaitingClose[index];

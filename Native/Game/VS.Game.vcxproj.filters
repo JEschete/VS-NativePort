@@ -1908,12 +1908,6 @@
     <ClInclude Include="src\Event\Screen.hpp">
       <Filter>src\Event</Filter>
     </ClInclude>
-    <ClCompile Include="src\Event\Script.cpp">
-      <Filter>src\Event</Filter>
-    </ClCompile>
-    <ClInclude Include="src\Event\Script.hpp">
-      <Filter>src\Event</Filter>
-    </ClInclude>
     <ClCompile Include="src\Event\ScriptActorCommands.cpp">
       <Filter>src\Event</Filter>
     </ClCompile>
@@ -1987,6 +1981,9 @@
       <Filter>src\Event</Filter>
     </ClInclude>
     <ClCompile Include="src\Event\ScriptOpcodeTables.cpp">
+      <Filter>src\Event</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Event\ScriptProgram.cpp">
       <Filter>src\Event</Filter>
     </ClCompile>
     <ClCompile Include="src\Event\ScriptRoomCommands.cpp">
@@ -4150,6 +4147,9 @@
       <Filter>include\Event</Filter>
     </ClInclude>
     <ClInclude Include="include\Event\ScriptEffectCommandsLive.hpp">
+      <Filter>include\Event</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Event\ScriptProgram.hpp">
       <Filter>include\Event</Filter>
     </ClInclude>
     <ClInclude Include="include\Event\ScriptRoomCommands.hpp">

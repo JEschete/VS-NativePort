@@ -1,7 +1,7 @@
 #include <algorithm>
-#include <array>
 #include <csetjmp>
 #include <cstdint>
+#include <expected>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -14,14 +14,17 @@
 
 #include "Event/ScriptSources.hpp"
 #include "TestSupport/RoomEvents.hpp"
+#include "TestSupport/ScriptCommands.hpp"
 
 namespace {
 namespace event = VS::Event;
 namespace test_support = VS::test_support;
-using Buffer = std::vector<std::uint8_t>;
 
-std::shared_ptr<const Buffer> MakeBuffer() {
-  return std::make_shared<const Buffer>(Buffer{0x10, 0x20, 0x30});
+std::shared_ptr<const event::ScriptProgram> MakeProgram() {
+  return test_support::ProgramOf(
+      {test_support::CommandFromBytes({0xF0, 0x10}),
+       test_support::CommandFromBytes({0xF0, 0x20}),
+       test_support::CommandFromBytes({0xF0, 0x30})});
 }
 
 template <typename T>
@@ -45,10 +48,10 @@ void CheckError(const std::expected<T, E>& actual, E error) {
   CHECK(actual.error() == error);
 }
 
-event::ScriptCommand StartMountedUse(
+const event::ScriptProgram* StartMountedUse(
     event::ScriptSourceMounts& mounts, event::ScriptRegion region,
-    const std::shared_ptr<const Buffer>& buffer) {
-  REQUIRE(mounts.MountBuffer(region, buffer));
+    const std::shared_ptr<const event::ScriptProgram>& program) {
+  REQUIRE(mounts.MountProgram(region, program));
   REQUIRE(mounts.BeginUse());
   return Required(mounts.Borrow(region));
 }
@@ -66,118 +69,124 @@ event::ScriptCommand StartMountedUse(
   std::longjmp(boundary, 1);
 }
 
-void CheckBytes(event::ScriptCommand actual, event::ScriptCommand expected) {
-  CHECK(actual.size() == expected.size());
-  CHECK(std::ranges::equal(actual, expected));
+void CheckPrograms(const event::ScriptProgram* actual,
+                   const event::ScriptProgram* expected) {
+  REQUIRE(actual != nullptr);
+  REQUIRE(expected != nullptr);
+  CHECK(std::ranges::equal(actual->commands, expected->commands));
 }
 
 void CheckFreshMount(const event::ScriptSource& original,
                      const event::ScriptSource& replacement,
                      event::ScriptLocation cursor) {
-  CHECK(replacement.Bytes().data() == original.Bytes().data());
+  CHECK(replacement.Program() == original.Program());
+  CHECK(replacement.SharedProgram() == original.SharedProgram());
   CHECK(replacement.Generation() != original.Generation());
   CHECK_FALSE(replacement.View(cursor));
 }
 
-void CheckOutsideOffsets(const event::ScriptSource& source,
+void CheckOutsideIndices(const event::ScriptSource& source,
                          event::ScriptLocation cursor) {
   CHECK_FALSE(source.At(3));
   CHECK_FALSE(source.At(std::numeric_limits<std::uint32_t>::max()));
-  cursor.offset = 3;
+  cursor.index = 3;
   CHECK_FALSE(source.View(cursor));
 }
 }  // namespace
 
-TEST_CASE("Script leases retain replaced buffers and reject stale locations",
+TEST_CASE("Script leases retain replaced programs and reject stale locations",
           "[event-vm][script-sources]") {
   std::uint64_t serial = 0;
-  auto buffer = MakeBuffer();
-  const std::weak_ptr<const Buffer> old_owner = buffer;
-  auto first = event::ScriptSource::FromBuffer(
-      event::ScriptRegion::kEventScript, buffer, serial);
+  auto program = MakeProgram();
+  const std::weak_ptr<const event::ScriptProgram> old_owner = program;
+  auto first = event::ScriptSource::FromProgram(
+      event::ScriptRegion::kEventScript, program, serial);
   REQUIRE(first);
   const auto cursor = Required(first->At(1));
   const event::ScriptSource executing = *first;
-  auto replacement = event::ScriptSource::FromBuffer(
-      event::ScriptRegion::kEventScript, buffer, serial);
+  auto replacement = event::ScriptSource::FromProgram(
+      event::ScriptRegion::kEventScript, program, serial);
   REQUIRE(replacement);
   CheckFreshMount(*first, *replacement, cursor);
   first = std::move(replacement);
-  buffer.reset();
+  program.reset();
   first = event::ScriptSource{};
   CHECK_FALSE(old_owner.expired());
-  const auto bytes = Required(executing.View(cursor));
-  const std::array<std::uint8_t, 2> expected{0x20, 0x30};
-  CheckBytes(bytes, expected);
+  const auto* command = executing.View(cursor);
+  REQUIRE(command != nullptr);
+  CHECK(*command == test_support::CommandFromBytes({0xF0, 0x20}));
 }
 
 TEST_CASE("Script source moves revoke the moved-from view",
           "[event-vm][script-sources]") {
   std::uint64_t serial = 0;
-  auto prepared = event::ScriptSource::FromBuffer(
-      event::ScriptRegion::kEventScript, MakeBuffer(), serial);
+  auto prepared = event::ScriptSource::FromProgram(
+      event::ScriptRegion::kEventScript, MakeProgram(), serial);
   REQUIRE(prepared);
   const auto cursor = Required(prepared->At(0));
   event::ScriptSource moved(std::move(*prepared));
-  CHECK(prepared->Bytes().empty());
+  CHECK(prepared->Program() == nullptr);
   CHECK(prepared->Generation() == 0);
   CHECK_FALSE(prepared->View(cursor));
-  CHECK(moved.View(cursor).has_value());
+  CHECK(moved.View(cursor) != nullptr);
   event::ScriptSource assigned;
   assigned = std::move(moved);
   // The custom move guarantees an empty source, not an unspecified state.
   // NOLINTNEXTLINE(bugprone-use-after-move,clang-analyzer-cplusplus.Move)
-  CHECK(moved.Bytes().empty());
+  CHECK(moved.Program() == nullptr);
   // NOLINTNEXTLINE(bugprone-use-after-move,clang-analyzer-cplusplus.Move)
   CHECK_FALSE(moved.View(cursor));
-  CHECK(assigned.View(cursor).has_value());
+  CHECK(assigned.View(cursor) != nullptr);
 }
 
 TEST_CASE("Replacing a script mount releases only its unleased owner",
           "[event-vm][script-sources]") {
   std::uint64_t serial = 0;
-  auto buffer = MakeBuffer();
-  const std::weak_ptr<const Buffer> old_owner = buffer;
-  auto original = event::ScriptSource::FromBuffer(
-      event::ScriptRegion::kEventScript, buffer, serial);
+  auto program = MakeProgram();
+  const std::weak_ptr<const event::ScriptProgram> old_owner = program;
+  auto original = event::ScriptSource::FromProgram(
+      event::ScriptRegion::kEventScript, program, serial);
   REQUIRE(original);
-  buffer.reset();
+  program.reset();
   auto mounted = std::move(original.value());
-  auto replacement = event::ScriptSource::FromBuffer(
-      event::ScriptRegion::kEventScript, MakeBuffer(), serial);
+  auto replacement = event::ScriptSource::FromProgram(
+      event::ScriptRegion::kEventScript, MakeProgram(), serial);
   REQUIRE(replacement);
   mounted = std::move(replacement.value());
   CHECK(old_owner.expired());
-  CHECK(replacement->Bytes().empty());
+  CHECK(replacement->Program() == nullptr);
   const auto cursor = Required(mounted.At(0));
   event::ScriptSource pinned;
   pinned = mounted;
   mounted = {};
-  CHECK(pinned.View(cursor).has_value());
+  CHECK(pinned.View(cursor) != nullptr);
   CHECK_FALSE(mounted.View(cursor));
 }
 
-TEST_CASE("Script source offsets and region identities are bounded",
+TEST_CASE("Script source indices and region identities are bounded",
           "[event-vm][script-sources]") {
   const auto region = GENERATE(event::ScriptRegion::kEventScript,
                                event::ScriptRegion::kDoorEvents,
                                event::ScriptRegion::kSubroutine);
   std::uint64_t serial = 0;
   const auto source =
-      event::ScriptSource::FromBuffer(region, MakeBuffer(), serial);
+      event::ScriptSource::FromProgram(region, MakeProgram(), serial);
   REQUIRE(source);
   const auto cursor = Required(source->At(2));
   CHECK(cursor.region == region);
-  CHECK(Required(source->View(cursor)).size() == 1);
-  CheckOutsideOffsets(*source, cursor);
+  CHECK(cursor.index == 2);
+  const auto* command = source->View(cursor);
+  REQUIRE(command != nullptr);
+  CHECK(*command == test_support::CommandFromBytes({0xF0, 0x30}));
+  CheckOutsideIndices(*source, cursor);
   auto outside = cursor;
   outside.region = event::ScriptRegion::kNone;
   CHECK_FALSE(source->View(outside));
 }
 
-TEST_CASE("Room script leases retain their original door and entry images",
+TEST_CASE("Room script leases retain their original door and entry programs",
           "[event-vm][script-sources]") {
-  const auto entry = test_support::ScriptWithCode({0x11, 0x22});
+  const auto entry = test_support::TaggedScript({0x11, 0x22});
   const auto doors = test_support::DoorScripts({{0x33, 0x44, 0x55}});
   auto room = event::RoomEventSections::Copy(
       {.entry_script = &entry, .door_scripts = doors});
@@ -192,8 +201,12 @@ TEST_CASE("Room script leases retain their original door and entry images",
   CHECK(Required(door->At(0)).region == event::ScriptRegion::kDoorEvents);
   room->reset();
   CHECK_FALSE(owner.expired());
-  CheckBytes(script->Bytes(), test_support::ScriptImage({0x11, 0x22}));
-  CheckBytes(door->Bytes(), test_support::ScriptImage({0x33, 0x44, 0x55}));
+  REQUIRE(script->Program() != nullptr);
+  REQUIRE(door->Program() != nullptr);
+  CHECK(test_support::ScriptTags(*script->Program()) ==
+        std::vector<std::uint8_t>{0x11, 0x22});
+  CHECK(test_support::ScriptTags(*door->Program()) ==
+        std::vector<std::uint8_t>{0x33, 0x44, 0x55});
   script = event::ScriptSource{};
   CHECK_FALSE(owner.expired());
   door = event::ScriptSource{};
@@ -203,11 +216,11 @@ TEST_CASE("Room script leases retain their original door and entry images",
 TEST_CASE("Empty script sources own no readable position",
           "[event-vm][script-sources]") {
   std::uint64_t serial = 0;
-  const auto source =
-      event::ScriptSource::FromBuffer(event::ScriptRegion::kEventScript,
-                                      std::make_shared<const Buffer>(), serial);
+  const auto source = event::ScriptSource::FromProgram(
+      event::ScriptRegion::kEventScript, test_support::ProgramOf({}), serial);
   REQUIRE(source);
-  CHECK(source->Bytes().empty());
+  REQUIRE(source->Program() != nullptr);
+  CHECK(source->Program()->commands.empty());
   CHECK_FALSE(source->At(0));
   CHECK_FALSE(source->View(
       {.region = event::ScriptRegion::kEventScript, .generation = serial}));
@@ -216,17 +229,40 @@ TEST_CASE("Empty script sources own no readable position",
   CHECK_FALSE(absent.View({}));
 }
 
+TEST_CASE("Script sources mount programs past the legacy VM buffer limit",
+          "[event-vm][script-sources]") {
+  const auto program = event::MakeScriptProgram(
+      test_support::ScriptOfInstructions(5000), "large source");
+  REQUIRE(program);
+  event::ScriptSourceMounts mounts;
+  const auto region = event::ScriptRegion::kEventScript;
+  REQUIRE(mounts.MountProgram(region, *program));
+  const auto source = Required(mounts.Lease(region));
+  const auto cursor = Required(source.At(5000));
+  CHECK(cursor.index == 5000);
+  const auto* command = source.View(cursor);
+  REQUIRE(command != nullptr);
+  CHECK(command->opcode == test_support::kEndOpcode);
+  CHECK_FALSE(source.At(5001));
+  REQUIRE(mounts.BeginUse());
+  const auto* borrowed = Required(mounts.Borrow(region));
+  REQUIRE(borrowed != nullptr);
+  CHECK(test_support::ScriptTags(*borrowed) ==
+        std::vector<std::uint8_t>(5000, 1));
+  REQUIRE(mounts.EndUse());
+}
+
 TEST_CASE("Invalid script source preparation does not consume a generation",
           "[event-vm][script-sources]") {
   std::uint64_t serial = 7;
-  const auto bad_region = event::ScriptSource::FromBuffer(
-      event::ScriptRegion::kNone, MakeBuffer(), serial);
+  const auto bad_region = event::ScriptSource::FromProgram(
+      event::ScriptRegion::kNone, MakeProgram(), serial);
   REQUIRE_FALSE(bad_region);
   CHECK(bad_region.error() == event::ScriptSourceError::kRegion);
-  const auto no_buffer = event::ScriptSource::FromBuffer(
+  const auto no_program = event::ScriptSource::FromProgram(
       event::ScriptRegion::kEventScript, {}, serial);
-  REQUIRE_FALSE(no_buffer);
-  CHECK(no_buffer.error() == event::ScriptSourceError::kMissingOwner);
+  REQUIRE_FALSE(no_program);
+  CHECK(no_program.error() == event::ScriptSourceError::kMissingOwner);
   CHECK(serial == 7);
 }
 
@@ -245,25 +281,30 @@ TEST_CASE("Invalid room script sources do not consume a generation",
   const auto absent = event::ScriptSource::FromRoomDoor(*room, 1, serial);
   REQUIRE_FALSE(absent);
   CHECK(absent.error() == event::ScriptSourceError::kMissingScript);
+  const auto no_entry = event::ScriptSource::FromRoomEntry(*room, serial);
+  REQUIRE_FALSE(no_entry);
+  CHECK(no_entry.error() == event::ScriptSourceError::kMissingScript);
   CHECK(serial == 7);
 }
 
 TEST_CASE("Script source generation exhaustion never wraps or publishes",
           "[event-vm][script-sources]") {
   std::uint64_t serial = std::numeric_limits<std::uint64_t>::max() - 1;
-  const auto last = event::ScriptSource::FromBuffer(
-      event::ScriptRegion::kEventScript, MakeBuffer(), serial);
+  const auto last = event::ScriptSource::FromProgram(
+      event::ScriptRegion::kEventScript, MakeProgram(), serial);
   REQUIRE(last);
   CHECK(last->Generation() == std::numeric_limits<std::uint64_t>::max());
-  const auto refused = event::ScriptSource::FromBuffer(
-      event::ScriptRegion::kEventScript, MakeBuffer(), serial);
+  const auto refused = event::ScriptSource::FromProgram(
+      event::ScriptRegion::kEventScript, MakeProgram(), serial);
   REQUIRE_FALSE(refused);
   CHECK(refused.error() == event::ScriptSourceError::kGenerationExhausted);
   CHECK(serial == std::numeric_limits<std::uint64_t>::max());
   const auto retry = event::NextScriptSourceGeneration(serial);
   REQUIRE_FALSE(retry);
   CHECK(retry.error() == event::ScriptSourceError::kGenerationExhausted);
-  CHECK(last->Bytes().front() == 0x10);
+  REQUIRE(last->Program() != nullptr);
+  CHECK(last->Program()->commands.front() ==
+        test_support::CommandFromBytes({0xF0, 0x10}));
 }
 
 TEST_CASE("Script mounts keep every exposed generation through nested uses",
@@ -272,19 +313,19 @@ TEST_CASE("Script mounts keep every exposed generation through nested uses",
                                event::ScriptRegion::kDoorEvents,
                                event::ScriptRegion::kSubroutine);
   event::ScriptSourceMounts mounts;
-  auto first = MakeBuffer();
-  const std::weak_ptr<const Buffer> first_owner = first;
+  auto first = MakeProgram();
+  const std::weak_ptr<const event::ScriptProgram> first_owner = first;
   const auto outer = StartMountedUse(mounts, region, first);
   first.reset();
-  auto second = MakeBuffer();
-  const std::weak_ptr<const Buffer> second_owner = second;
+  auto second = MakeProgram();
+  const std::weak_ptr<const event::ScriptProgram> second_owner = second;
   const auto inner = StartMountedUse(mounts, region, second);
   second.reset();
   mounts.Reset();
   REQUIRE(mounts.EndUse());
   REQUIRE_FALSE(first_owner.expired());
   REQUIRE_FALSE(second_owner.expired());
-  CheckBytes(outer, inner);
+  CheckPrograms(outer, inner);
   REQUIRE(mounts.EndUse());
   CHECK(first_owner.expired());
   CHECK(second_owner.expired());
@@ -294,12 +335,12 @@ TEST_CASE("Script mount reset never reuses a same-address generation",
           "[event-vm][script-sources]") {
   event::ScriptSourceMounts mounts;
   const auto region = event::ScriptRegion::kEventScript;
-  const auto buffer = MakeBuffer();
-  REQUIRE(mounts.MountBuffer(region, buffer));
+  const auto program = MakeProgram();
+  REQUIRE(mounts.MountProgram(region, program));
   const auto first = Required(mounts.Lease(region));
   const auto cursor = Required(first.At(0));
   mounts.Reset();
-  REQUIRE(mounts.MountBuffer(region, buffer));
+  REQUIRE(mounts.MountProgram(region, program));
   const auto second = Required(mounts.Lease(region));
   CheckFreshMount(first, second, cursor);
   CHECK(second.Generation() == first.Generation() + 1);
@@ -322,15 +363,15 @@ TEST_CASE("Repeated script borrows retain each generation only once",
           "[event-vm][script-sources]") {
   event::ScriptSourceMounts mounts;
   const auto region = event::ScriptRegion::kEventScript;
-  auto buffer = MakeBuffer();
-  const std::weak_ptr<const Buffer> owner = buffer;
-  const auto first = StartMountedUse(mounts, region, buffer);
+  auto program = MakeProgram();
+  const std::weak_ptr<const event::ScriptProgram> owner = program;
+  const auto first = StartMountedUse(mounts, region, program);
   REQUIRE(owner.use_count() == 3);
   for (int repeat = 0; repeat < 20; ++repeat) {
-    CheckBytes(Required(mounts.Borrow(region)), first);
+    CheckPrograms(Required(mounts.Borrow(region)), first);
   }
   CHECK(owner.use_count() == 3);
-  buffer.reset();
+  program.reset();
   REQUIRE(mounts.Clear(region));
   CHECK_FALSE(owner.expired());
   REQUIRE(mounts.EndUse());
@@ -341,19 +382,21 @@ TEST_CASE("Rejected script mounts preserve the current owner and generation",
           "[event-vm][script-sources]") {
   event::ScriptSourceMounts mounts;
   const auto region = event::ScriptRegion::kEventScript;
-  REQUIRE(mounts.MountBuffer(region, MakeBuffer()));
+  REQUIRE(mounts.MountProgram(region, MakeProgram()));
   const auto first = Required(mounts.Lease(region));
-  CheckError(mounts.MountBuffer(region, {}),
+  CheckError(mounts.MountProgram(region, {}),
              event::ScriptSourceError::kMissingOwner);
-  CheckError(mounts.MountBuffer(event::ScriptRegion::kNone, MakeBuffer()),
+  CheckError(mounts.MountProgram(event::ScriptRegion::kNone, MakeProgram()),
              event::ScriptSourceError::kRegion);
   CheckError(mounts.MountRoomEntry({}),
              event::ScriptSourceError::kMissingOwner);
   const auto room = Required(event::RoomEventSections::Copy({}));
+  CheckError(mounts.MountRoomEntry(room),
+             event::ScriptSourceError::kMissingScript);
   CheckError(mounts.MountRoomDoor(room, 0),
              event::ScriptSourceError::kMissingScript);
   CHECK(Required(mounts.Lease(region)).Generation() == first.Generation());
-  REQUIRE(mounts.MountBuffer(region, MakeBuffer()));
+  REQUIRE(mounts.MountProgram(region, MakeProgram()));
   CHECK(Required(mounts.Lease(region)).Generation() == first.Generation() + 1);
 }
 
@@ -361,24 +404,24 @@ TEST_CASE("Script mount abandonment releases uses without resetting serials",
           "[event-vm][script-sources]") {
   event::ScriptSourceMounts mounts;
   const auto region = event::ScriptRegion::kEventScript;
-  auto buffer = MakeBuffer();
-  const std::weak_ptr<const Buffer> owner = buffer;
-  static_cast<void>(StartMountedUse(mounts, region, buffer));
+  auto program = MakeProgram();
+  const std::weak_ptr<const event::ScriptProgram> owner = program;
+  static_cast<void>(StartMountedUse(mounts, region, program));
   const auto generation = Required(mounts.Lease(region)).Generation();
-  buffer.reset();
+  program.reset();
   REQUIRE(mounts.BeginUse());
   mounts.Reset();
   CHECK_FALSE(owner.expired());
   mounts.AbandonUses();
   CHECK(owner.expired());
   CheckError(mounts.EndUse(), event::ScriptSourceError::kNoActiveUse);
-  REQUIRE(mounts.MountBuffer(region, MakeBuffer()));
+  REQUIRE(mounts.MountProgram(region, MakeProgram()));
   CHECK(Required(mounts.Lease(region)).Generation() == generation + 1);
 }
 
 TEST_CASE("Mounted room sources keep independent entry and door leases",
           "[event-vm][script-sources]") {
-  const auto entry = test_support::ScriptWithCode({0x11, 0x22});
+  const auto entry = test_support::TaggedScript({0x11, 0x22});
   const auto doors = test_support::DoorScripts({{0x33, 0x44, 0x55}});
   auto room = Required(event::RoomEventSections::Copy(
       {.entry_script = &entry, .door_scripts = doors}));
@@ -389,7 +432,9 @@ TEST_CASE("Mounted room sources keep independent entry and door leases",
   room.reset();
   auto door = Required(mounts.Lease(event::ScriptRegion::kDoorEvents));
   REQUIRE(mounts.Clear(event::ScriptRegion::kEventScript));
-  CheckBytes(door.Bytes(), test_support::ScriptImage({0x33, 0x44, 0x55}));
+  REQUIRE(door.Program() != nullptr);
+  CHECK(test_support::ScriptTags(*door.Program()) ==
+        std::vector<std::uint8_t>{0x33, 0x44, 0x55});
   mounts.Reset();
   CHECK_FALSE(owner.expired());
   door = {};
@@ -400,9 +445,11 @@ TEST_CASE("Empty mounted sources differ from absent and invalid regions",
           "[event-vm][script-sources]") {
   event::ScriptSourceMounts mounts;
   const auto region = event::ScriptRegion::kEventScript;
-  REQUIRE(mounts.MountBuffer(region, std::make_shared<const Buffer>()));
+  REQUIRE(mounts.MountProgram(region, test_support::ProgramOf({})));
   REQUIRE(mounts.BeginUse());
-  CHECK(Required(mounts.Borrow(region)).empty());
+  const auto* program = Required(mounts.Borrow(region));
+  REQUIRE(program != nullptr);
+  CHECK(program->commands.empty());
   CHECK(Required(mounts.Lease(region)).Generation() != 0);
   CheckError(mounts.Clear(event::ScriptRegion::kNone),
              event::ScriptSourceError::kRegion);
@@ -416,10 +463,10 @@ TEST_CASE("Empty mounted sources differ from absent and invalid regions",
 TEST_CASE("Script source uses release before an actual nonreturning transfer",
           "[event-vm][script-sources]") {
   const auto mounts = std::make_unique<event::ScriptSourceMounts>();
-  const std::weak_ptr<const Buffer> owner = [&] {
-    const auto buffer = MakeBuffer();
-    REQUIRE(mounts->MountBuffer(event::ScriptRegion::kEventScript, buffer));
-    return std::weak_ptr<const Buffer>(buffer);
+  const std::weak_ptr<const event::ScriptProgram> owner = [&] {
+    const auto program = MakeProgram();
+    REQUIRE(mounts->MountProgram(event::ScriptRegion::kEventScript, program));
+    return std::weak_ptr<const event::ScriptProgram>(program);
   }();
   std::jmp_buf boundary;
   // The pointer and weak owner are unchanged across setjmp; only heap state
@@ -429,7 +476,8 @@ TEST_CASE("Script source uses release before an actual nonreturning transfer",
   }
   CHECK(owner.expired());
   CheckError(mounts->EndUse(), event::ScriptSourceError::kNoActiveUse);
-  REQUIRE(mounts->MountBuffer(event::ScriptRegion::kEventScript, MakeBuffer()));
+  REQUIRE(
+      mounts->MountProgram(event::ScriptRegion::kEventScript, MakeProgram()));
   CHECK(
       Required(mounts->Lease(event::ScriptRegion::kEventScript)).Generation() ==
       2);
@@ -439,9 +487,9 @@ TEST_CASE("Script source preparation does not replace the published mount",
           "[event-vm][script-sources]") {
   event::ScriptSourceMounts mounts;
   const auto region = event::ScriptRegion::kEventScript;
-  REQUIRE(mounts.MountBuffer(region, MakeBuffer()));
+  REQUIRE(mounts.MountProgram(region, MakeProgram()));
   const auto previous = Required(mounts.Lease(region)).Generation();
-  auto prepared = mounts.PrepareBuffer(region, MakeBuffer());
+  auto prepared = mounts.PrepareProgram(region, MakeProgram());
   REQUIRE(prepared);
   CHECK(Required(mounts.Lease(region)).Generation() == previous);
   REQUIRE(mounts.Publish(std::move(*prepared)));
@@ -454,12 +502,12 @@ TEST_CASE("Script source preparation does not replace the published mount",
 TEST_CASE("Discarded script preparation releases its unpublished owner",
           "[event-vm][script-sources]") {
   event::ScriptSourceMounts mounts;
-  auto buffer = MakeBuffer();
-  const std::weak_ptr<const Buffer> owner = buffer;
+  auto program = MakeProgram();
+  const std::weak_ptr<const event::ScriptProgram> owner = program;
   auto prepared =
-      mounts.PrepareBuffer(event::ScriptRegion::kEventScript, buffer);
+      mounts.PrepareProgram(event::ScriptRegion::kEventScript, program);
   REQUIRE(prepared);
-  buffer.reset();
+  program.reset();
   CHECK_FALSE(owner.expired());
   prepared = event::PreparedScriptSource{};
   CHECK(owner.expired());
@@ -471,13 +519,13 @@ TEST_CASE("Script source reset refuses a previously prepared publication",
           "[event-vm][script-sources]") {
   event::ScriptSourceMounts mounts;
   const auto region = event::ScriptRegion::kEventScript;
-  auto prepared = mounts.PrepareBuffer(region, MakeBuffer());
+  auto prepared = mounts.PrepareProgram(region, MakeProgram());
   REQUIRE(prepared);
   mounts.Reset();
   CheckError(mounts.Publish(std::move(*prepared)),
              event::ScriptSourceError::kPreparedSource);
   CheckError(mounts.Lease(region), event::ScriptSourceError::kMissingOwner);
-  REQUIRE(mounts.MountBuffer(region, MakeBuffer()));
+  REQUIRE(mounts.MountProgram(region, MakeProgram()));
   CHECK(Required(mounts.Lease(region)).Generation() == 2);
 }
 
@@ -486,7 +534,7 @@ TEST_CASE("Prepared script publication cannot target a different mount set",
   event::ScriptSourceMounts origin;
   event::ScriptSourceMounts other;
   const auto region = event::ScriptRegion::kEventScript;
-  auto prepared = origin.PrepareBuffer(region, MakeBuffer());
+  auto prepared = origin.PrepareProgram(region, MakeProgram());
   REQUIRE(prepared);
   CheckError(other.Publish(std::move(*prepared)),
              event::ScriptSourceError::kPreparedSource);
@@ -499,7 +547,7 @@ TEST_CASE("Prepared script moves transfer the single publication right",
           "[event-vm][script-sources]") {
   event::ScriptSourceMounts mounts;
   const auto region = event::ScriptRegion::kEventScript;
-  auto prepared = mounts.PrepareBuffer(region, MakeBuffer());
+  auto prepared = mounts.PrepareProgram(region, MakeProgram());
   REQUIRE(prepared);
   event::PreparedScriptSource moved(std::move(*prepared));
   CheckError(mounts.Publish(std::move(*prepared)),
@@ -516,7 +564,7 @@ TEST_CASE("Prepared script moves transfer the single publication right",
 
 TEST_CASE("Room source preparation can precede nonallocating publication",
           "[event-vm][script-sources]") {
-  const auto entry = test_support::ScriptWithCode({0x11, 0x22});
+  const auto entry = test_support::TaggedScript({0x11, 0x22});
   auto room =
       Required(event::RoomEventSections::Copy({.entry_script = &entry}));
   const std::weak_ptr<const event::RoomEventSections> owner = room;
@@ -528,8 +576,12 @@ TEST_CASE("Room source preparation can precede nonallocating publication",
   CHECK_FALSE(owner.expired());
   CheckError(mounts.Lease(region), event::ScriptSourceError::kMissingOwner);
   REQUIRE(mounts.Publish(std::move(*prepared)));
-  CheckBytes(Required(mounts.Lease(region)).Bytes(),
-             test_support::ScriptImage({0x11, 0x22}));
+  {
+    const auto source = Required(mounts.Lease(region));
+    REQUIRE(source.Program() != nullptr);
+    CHECK(test_support::ScriptTags(*source.Program()) ==
+          std::vector<std::uint8_t>{0x11, 0x22});
+  }
   mounts.Reset();
   CHECK(owner.expired());
 }

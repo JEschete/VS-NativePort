@@ -169,7 +169,6 @@
 #include "Event/EventScreenTweensLive.hpp"
 #include "Event/InterpolationCurveLive.hpp"
 #include "Event/RoomTriggerEntryLive.hpp"
-#include "Event/Script.hpp"
 #include "Event/ScriptActors.hpp"
 #include "Event/ScriptAudio.hpp"
 #include "Event/ScriptCamera.hpp"
@@ -532,11 +531,6 @@ const VS::Content::ModuleSymbol VS::Content::kModuleSymbols[] = {
      sizeof VS::Event::weaponDrawStates, 1u, 1u},
     {"BATTLE/BATTLE.PRG", 0x800E9B58u, 4u, &VS::Event::animationBankBases,
      sizeof VS::Event::animationBankBases, 1u, 1u},
-    {"BATTLE/BATTLE.PRG", 0x800E9B5Cu, 132u,
-     &VS::Event::specialSubroutineScript,
-     sizeof VS::Event::specialSubroutineScript, 1u, 1u},
-    {"BATTLE/BATTLE.PRG", 0x800E9C30u, 256u, &VS::Event::opcodeSizes,
-     sizeof VS::Event::opcodeSizes, 1u, 1u},
     {"BATTLE/BATTLE.PRG", 0x800EA234u, 144u, &VS::Battle::sphereArcBases,
      sizeof VS::Battle::sphereArcBases, 1u, 1u},
     {"BATTLE/BATTLE.PRG", 0x800EA2C4u, 372u,

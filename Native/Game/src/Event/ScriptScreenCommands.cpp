@@ -1,7 +1,6 @@
 // Hand-maintained (tools/port/owned.csv).
 #include "Event/ScriptScreenCommands.hpp"
 
-#include <cstddef>
 #include <cstdint>
 
 #include "Event/ScriptActorCommands.hpp"
@@ -10,15 +9,6 @@
 
 namespace VS::Event {
 namespace {
-
-// Operand offsets after the opcode byte.
-constexpr std::size_t kFirstOperand = 1;
-constexpr std::size_t kSecondOperand = 2;
-constexpr std::size_t kThirdOperand = 3;
-constexpr std::size_t kFourthOperand = 4;
-constexpr std::size_t kFifthOperand = 5;
-constexpr std::size_t kSixthOperand = 6;
-constexpr std::size_t kSeventhOperand = 7;
 
 // The values of each two-bit switch of opcode 0x6D that change state.
 constexpr unsigned kSwitchOff = 0;
@@ -37,23 +27,7 @@ constexpr unsigned kBackgroundPaletteTarget = 2;
   return ScriptFlow::Of(ScriptFlowKind::kHold);
 }
 
-[[nodiscard]] ScriptCommand Bytes(const ScriptInstruction& instruction) {
-  return instruction.bytes;
-}
-
-// Opcodes 0x69, 0x6A and 0x6C: effect, speed and the wipe angle in steps.
-[[nodiscard]] ScreenTransitionRequest TransitionRequest(ScriptCommand command) {
-  return {.effect = OperandByte(command, kFirstOperand),
-          .speed = OperandByte(command, kSecondOperand),
-          .wipe_angle = OperandByte(command, kThirdOperand) * kWipeAngleStep};
-}
-
-// The two-bit switch at `shift` of opcode 0x6D's operand.
-[[nodiscard]] constexpr unsigned Switch(std::uint8_t flags, unsigned shift) {
-  return (static_cast<unsigned>(flags) >> shift) & kDisplaySwitchMask;
-}
-
-[[nodiscard]] constexpr std::int16_t SignedOffset(std::uint8_t value) {
+[[nodiscard]] constexpr std::int16_t SignedOffset(std::int32_t value) {
   return static_cast<std::int16_t>(static_cast<std::int8_t>(value));
 }
 
@@ -64,15 +38,18 @@ constexpr unsigned kBackgroundPaletteTarget = 2;
 // ends the wait and every other phase keeps waiting.
 ScriptFlow ScriptFadeOutAndWait(const ScriptInstruction& instruction,
                                 ScriptVmHost& host) {
-  if (!InstructionFits(instruction, kFadeOutAndWaitLength, host)) {
-    return Advance();
-  }
   const int transition_phase = host.ScreenTransitionPhase();
   if (transition_phase == kScreenTransitionFadedOut) {
     return Advance();
   }
   if (transition_phase == kScreenTransitionIdle) {
-    host.BeginScreenFadeOut(TransitionRequest(Bytes(instruction)));
+    const ScriptCommand& command = instruction.command;
+    host.BeginScreenFadeOut(
+        {.effect = command[EventArgumentSlot("fade_out_and_wait", "effect")],
+         .speed = command[EventArgumentSlot("fade_out_and_wait", "speed")],
+         .wipe_angle =
+             command[EventArgumentSlot("fade_out_and_wait", "wipe_angle")] *
+             kWipeAngleStep});
   }
   return Hold();
 }
@@ -81,10 +58,12 @@ ScriptFlow ScriptFadeOutAndWait(const ScriptInstruction& instruction,
 // was func_800B9A94).
 ScriptFlow ScriptFadeIn(const ScriptInstruction& instruction,
                         ScriptVmHost& host) {
-  if (!InstructionFits(instruction, kFadeInLength, host)) {
-    return Advance();
-  }
-  host.BeginScreenFadeIn(TransitionRequest(Bytes(instruction)));
+  const ScriptCommand& command = instruction.command;
+  host.BeginScreenFadeIn(
+      {.effect = command[EventArgumentSlot("fade_in", "effect")],
+       .speed = command[EventArgumentSlot("fade_in", "speed")],
+       .wipe_angle = command[EventArgumentSlot("fade_in", "wipe_angle")] *
+                     kWipeAngleStep});
   return Advance();
 }
 
@@ -92,11 +71,9 @@ ScriptFlow ScriptFadeIn(const ScriptInstruction& instruction,
 // was func_800B9AC4).
 ScriptFlow ScriptSetWipeAngle(const ScriptInstruction& instruction,
                               ScriptVmHost& host) {
-  if (!InstructionFits(instruction, kSetWipeAngleLength, host)) {
-    return Advance();
-  }
-  host.SetTransitionWipeAngle(OperandByte(Bytes(instruction), kFirstOperand) *
-                              kWipeAngleStep);
+  host.SetTransitionWipeAngle(
+      instruction.command[EventArgumentSlot("set_wipe_angle", "wipe_angle")] *
+      kWipeAngleStep);
   return Advance();
 }
 
@@ -104,10 +81,15 @@ ScriptFlow ScriptSetWipeAngle(const ScriptInstruction& instruction,
 // was func_800B9AE8).
 ScriptFlow ScriptConfigureScreenTransition(const ScriptInstruction& instruction,
                                            ScriptVmHost& host) {
-  if (!InstructionFits(instruction, kConfigureScreenTransitionLength, host)) {
-    return Advance();
-  }
-  host.ConfigureScreenTransition(TransitionRequest(Bytes(instruction)));
+  const ScriptCommand& command = instruction.command;
+  host.ConfigureScreenTransition(
+      {.effect =
+           command[EventArgumentSlot("configure_screen_transition", "effect")],
+       .speed =
+           command[EventArgumentSlot("configure_screen_transition", "speed")],
+       .wipe_angle = command[EventArgumentSlot("configure_screen_transition",
+                                               "wipe_angle")] *
+                     kWipeAngleStep});
   return Advance();
 }
 
@@ -115,11 +97,8 @@ ScriptFlow ScriptConfigureScreenTransition(const ScriptInstruction& instruction,
 // was func_800B9B18). Switch values 2 and 3 leave their system unchanged.
 ScriptFlow ScriptSetRoomDisplayFlags(const ScriptInstruction& instruction,
                                      ScriptVmHost& host) {
-  if (!InstructionFits(instruction, kSetRoomDisplayFlagsLength, host)) {
-    return Advance();
-  }
-  const std::uint8_t flags = OperandByte(Bytes(instruction), kFirstOperand);
-  switch (Switch(flags, 0)) {
+  const ScriptCommand& command = instruction.command;
+  switch (command[EventArgumentSlot("set_room_display_flags", "display")]) {
     case kSwitchOff:
       host.DisableDisplay();
       break;
@@ -129,7 +108,8 @@ ScriptFlow ScriptSetRoomDisplayFlags(const ScriptInstruction& instruction,
     default:
       break;
   }
-  switch (Switch(flags, kRoomGeometrySwitchShift)) {
+  switch (
+      command[EventArgumentSlot("set_room_display_flags", "room_geometry")]) {
     case kSwitchOff:
       host.HidePrimaryRoomGeometry();
       break;
@@ -139,7 +119,8 @@ ScriptFlow ScriptSetRoomDisplayFlags(const ScriptInstruction& instruction,
     default:
       break;
   }
-  switch (Switch(flags, kActorModelSwitchShift)) {
+  switch (
+      command[EventArgumentSlot("set_room_display_flags", "actor_models")]) {
     case kSwitchOff:
       host.DisableAllActorModels();
       break;
@@ -164,12 +145,11 @@ ScriptFlow ScriptWaitForScreenTransition(
 // was func_800B9C18).
 ScriptFlow ScriptTogglePaletteHook(const ScriptInstruction& instruction,
                                    ScriptVmHost& host) {
-  if (!InstructionFits(instruction, kTogglePaletteHookLength, host)) {
-    return Advance();
-  }
-  host.RunPaletteHook(OperandByte(Bytes(instruction), kFirstOperand) != 0
-                          ? PaletteHook::kNonzeroOperand
-                          : PaletteHook::kZeroOperand);
+  host.RunPaletteHook(
+      instruction.command[EventArgumentSlot("run_palette_hook", "selector")] !=
+              0
+          ? PaletteHook::kNonzeroOperand
+          : PaletteHook::kZeroOperand);
   return Advance();
 }
 
@@ -178,24 +158,23 @@ ScriptFlow ScriptTogglePaletteHook(const ScriptInstruction& instruction,
 // duration shift is the R3000's sllv, which uses the operand modulo 32.
 ScriptFlow ScriptTransformPalettes(const ScriptInstruction& instruction,
                                    ScriptVmHost& host) {
-  if (!InstructionFits(instruction, kTransformPalettesLength, host)) {
-    return Advance();
-  }
-  const ScriptCommand command = Bytes(instruction);
-  const std::uint8_t selector = OperandByte(command, kFirstOperand);
-  const unsigned shift =
-      OperandByte(command, kFourthOperand) & kShiftAmountMask;
+  const ScriptCommand& command = instruction.command;
+  const auto shift = static_cast<unsigned>(
+      command[EventArgumentSlot("transform_palettes", "duration_shift")]);
   const PaletteTransform transform{
-      .mode = static_cast<int>(selector & kPaletteModeMask),
+      .mode = command[EventArgumentSlot("transform_palettes", "mode")],
       .duration = static_cast<int>((1U << shift) & kPaletteDurationMask),
-      .red_offset = SignedOffset(OperandByte(command, kFifthOperand)),
-      .green_offset = SignedOffset(OperandByte(command, kSixthOperand)),
-      .blue_offset = SignedOffset(OperandByte(command, kSeventhOperand)),
+      .red_offset =
+          SignedOffset(command[EventArgumentSlot("transform_palettes", "red")]),
+      .green_offset = SignedOffset(
+          command[EventArgumentSlot("transform_palettes", "green")]),
+      .blue_offset = SignedOffset(
+          command[EventArgumentSlot("transform_palettes", "blue")]),
   };
-  switch (static_cast<unsigned>(selector) >> kPaletteTargetShift) {
+  switch (command[EventArgumentSlot("transform_palettes", "target")]) {
     case kActorPaletteTarget: {
-      host.BeginScriptActorSelection(
-          static_cast<std::uint16_t>(OperandHalf(command, kSecondOperand)));
+      host.BeginScriptActorSelection(static_cast<std::uint16_t>(
+          command[EventArgumentSlot("transform_palettes", "actors")]));
       for (std::uint16_t actor = host.NextScriptSelectedActor();
            actor != kSelectionEnd; actor = host.NextScriptSelectedActor()) {
         host.TransformActorColors(transform, actor);

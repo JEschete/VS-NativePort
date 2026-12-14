@@ -1,7 +1,6 @@
 // Hand-maintained (tools/port/owned.csv).
 #include "Event/EventSceneTransitionLive.hpp"
 
-#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 
@@ -31,12 +30,6 @@ namespace {
 
 class LiveSceneTransitionServices final : public SceneTransitionHost {
  public:
-  void Refuse(SceneTransitionRefusal /*refusal*/, int value) override {
-    VS::Core::LogError("event.scene",
-                       "scene handoff refused a {}-byte instruction", value);
-    std::abort();
-  }
-
   void ForgetRoomEnemies(std::uint8_t room, std::uint8_t zone) override {
     Actors::ForgetLiveRoomEnemies(room, zone);
   }
@@ -104,22 +97,18 @@ SceneTransitionHost& LiveSceneTransitionHost() {
 // src/BATTLE/BATTLE.PRG/4DEA8.c:2196; was func_800B91C4,
 // 0x800B91C4-0x800B91F0), opcode 0x53 in the normal and skip tables.
 VS::Event::ScriptFlow VS::Event::ScriptClearRoomActorCacheOpcode(
-    const ScriptInstruction& instruction, ScriptVmHost& vm) {
-  const auto command =
-      InstructionOperands(instruction, kClearRoomActorCacheLength, vm);
-  if (!command) return ScriptFlow::Of(ScriptFlowKind::kStop);
-  return FlowOf(ScriptClearRoomActorCache(*command, LiveSceneTransitionHost()));
+    const ScriptInstruction& instruction, ScriptVmHost& /*vm*/) {
+  return FlowOf(ScriptClearRoomActorCache(instruction.command,
+                                          LiveSceneTransitionHost()));
 }
 
 // decomp: BATTLE.PRG vs_battle_script_58_setUiVisible (F01104,
 // src/BATTLE/BATTLE.PRG/4DEA8.c:2267; was func_800B92D0,
 // 0x800B92D0-0x800B92F4), opcode 0x58 in the normal and skip tables.
 VS::Event::ScriptFlow VS::Event::ScriptSetHudVisibleOpcode(
-    const ScriptInstruction& instruction, ScriptVmHost& vm) {
-  const auto command =
-      InstructionOperands(instruction, kSetHudVisibleLength, vm);
-  if (!command) return ScriptFlow::Of(ScriptFlowKind::kStop);
-  return FlowOf(ScriptSetHudVisible(*command, LiveSceneTransitionHost()));
+    const ScriptInstruction& instruction, ScriptVmHost& /*vm*/) {
+  return FlowOf(
+      ScriptSetHudVisible(instruction.command, LiveSceneTransitionHost()));
 }
 
 // decomp: BATTLE.PRG vs_battle_script_59_openMenu (F01105,
@@ -129,13 +118,10 @@ VS::Event::ScriptFlow VS::Event::ScriptSetHudVisibleOpcode(
 // original wrote it, so a hold keeps whatever nonzero byte it found.
 VS::Event::ScriptFlow VS::Event::ScriptRunMenuTransitionOpcode(
     const ScriptInstruction& instruction, ScriptVmHost& vm) {
-  const auto command =
-      InstructionOperands(instruction, kRunMenuTransitionLength, vm);
-  if (!command) return ScriptFlow::Of(ScriptFlowKind::kStop);
   const bool was_active = vm.MenuTransitionActive();
   bool active = was_active;
-  const ScriptStep step =
-      ScriptRunMenuTransition(*command, active, LiveSceneTransitionHost());
+  const ScriptStep step = ScriptRunMenuTransition(instruction.command, active,
+                                                  LiveSceneTransitionHost());
   if (active != was_active) vm.SetMenuTransitionActive(active);
   return FlowOf(step);
 }
@@ -145,11 +131,9 @@ VS::Event::ScriptFlow VS::Event::ScriptRunMenuTransitionOpcode(
 // 0x800B98C0-0x800B9A40), opcode 0x68 in the normal and skip tables.
 VS::Event::ScriptFlow VS::Event::ScriptChangeRoomOpcode(
     const ScriptInstruction& instruction, ScriptVmHost& vm) {
-  const auto command = InstructionOperands(instruction, kChangeRoomLength, vm);
-  if (!command) return ScriptFlow::Of(ScriptFlowKind::kStop);
   std::int16_t state = vm.RoomChangeState();
   const ScriptStep step =
-      ScriptChangeRoom(*command, state, LiveSceneTransitionHost());
+      ScriptChangeRoom(instruction.command, state, LiveSceneTransitionHost());
   vm.SetRoomChangeState(state);
   return FlowOf(step);
 }

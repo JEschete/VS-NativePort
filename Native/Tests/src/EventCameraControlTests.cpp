@@ -18,6 +18,7 @@
 #include "Event/ScriptCommand.hpp"
 #include "Event/ScriptControlOpcodes.hpp"
 #include "Event/ScriptVmLiveState.hpp"
+#include "TestSupport/ScriptCommands.hpp"
 #include "TestSupport/ScriptOpcodes.hpp"
 
 namespace {
@@ -102,9 +103,7 @@ template <typename... Commands>
 event::EventCameraTracks AfterMotion(event::EventCameraTracks tracks,
                                      const Commands&... commands) {
   CountingMotionHost host;
-  (static_cast<void>(event::CommandCameraMotion(event::ScriptCommand{commands},
-                                                tracks, host)),
-   ...);
+  (static_cast<void>(event::CommandCameraMotion(commands, tracks, host)), ...);
   return tracks;
 }
 
@@ -278,24 +277,13 @@ TEST_CASE("Camera following opcode reads the look-at bit and the eye bit",
     CAPTURE(row.operand);
     event::EventCameraTracks tracks = MovingTracks();
     const std::array<std::uint8_t, 2> bytes{0xDF, row.operand};
-    REQUIRE(
-        event::CommandSetCameraFollowing(event::ScriptCommand{bytes}, tracks));
+    event::CommandSetCameraFollowing(VS::test_support::CommandFromBytes(bytes),
+                                     tracks);
     CHECK(tracks.look_at.follow_request == row.look_at);
     CHECK(tracks.eye.follow_request == row.eye);
     CHECK(tracks.look_at.following == 0);
     CHECK(tracks.eye.following == 0);
   }
-}
-
-TEST_CASE("Camera following opcode refuses a command without its operand",
-          "[event][camera][follow]") {
-  event::EventCameraTracks tracks = MovingTracks();
-  const event::EventCameraTracks before = tracks;
-  const std::array<std::uint8_t, 1> bytes{0xDF};
-
-  CHECK_FALSE(
-      event::CommandSetCameraFollowing(event::ScriptCommand{bytes}, tracks));
-  CHECK(tracks == before);
 }
 
 TEST_CASE("Camera following opcode entry writes the workspace and returns 0",
@@ -328,12 +316,11 @@ TEST_CASE("Field camera restore opcode turns the facing half round",
   for (const auto& [operand, facing] : kFacings) {
     CAPTURE(operand);
     const std::array<std::uint8_t, 3> bytes{0xE9, operand, 1};
-    const std::optional<event::FieldCameraReturnRequest> request =
-        event::CommandRestoreFieldCamera(event::ScriptCommand{bytes});
-    REQUIRE(request.has_value());
-    if (!request.has_value()) continue;
-    CHECK(request->facing == facing);
-    CHECK(request->distance_mode == 1);
+    const event::FieldCameraReturnRequest request =
+        event::CommandRestoreFieldCamera(
+            VS::test_support::CommandFromBytes(bytes));
+    CHECK(request.facing == facing);
+    CHECK(request.distance_mode == 1);
   }
 }
 
@@ -348,19 +335,11 @@ TEST_CASE("Field camera restore opcode keeps the distance for operand 0",
   for (const auto& [operand, distance_mode] : kDistances) {
     CAPTURE(operand);
     const std::array<std::uint8_t, 3> bytes{0xE9, 0xFF, operand};
-    const std::optional<event::FieldCameraReturnRequest> request =
-        event::CommandRestoreFieldCamera(event::ScriptCommand{bytes});
-    REQUIRE(request.has_value());
-    if (!request.has_value()) continue;
-    CHECK(request->distance_mode == distance_mode);
+    const event::FieldCameraReturnRequest request =
+        event::CommandRestoreFieldCamera(
+            VS::test_support::CommandFromBytes(bytes));
+    CHECK(request.distance_mode == distance_mode);
   }
-}
-
-TEST_CASE("Field camera restore opcode refuses a command without its distance",
-          "[event][camera][follow]") {
-  const std::array<std::uint8_t, 2> bytes{0xE9, 0x02};
-  CHECK_FALSE(event::CommandRestoreFieldCamera(event::ScriptCommand{bytes})
-                  .has_value());
 }
 
 TEST_CASE("Field camera restore opcode marks the restore scripted if skipped",
@@ -408,8 +387,10 @@ TEST_CASE("Field camera return command bytes carry the duration",
           "[event][camera][follow]") {
   const event::FieldCameraReturnCommands commands =
       event::FieldCameraReturnCommandsFor(0x2A);
-  CHECK(commands.look_at == event::LinearCommand{0xC2, 0x02, 0x2A});
-  CHECK(commands.eye == event::OrbitCommand{0xD4, 0x20, 0x22, 0x2A});
+  CHECK(commands.look_at ==
+        VS::test_support::CommandFromBytes({0xC2, 0x02, 0x2A}));
+  CHECK(commands.eye ==
+        VS::test_support::CommandFromBytes({0xD4, 0x20, 0x22, 0x2A}));
 }
 
 TEST_CASE("Field camera return glides both tracks to the field view",

@@ -46,6 +46,7 @@
 #include "Extract/ConverterBatch.hpp"
 #include "Extract/EsqConversion.hpp"
 #include "Extract/EtmConversion.hpp"
+#include "Extract/EventScriptConversion.hpp"
 #include "Extract/ImageConversion.hpp"
 #include "Extract/RoomConversion.hpp"
 #include "Extract/ShpModelConversion.hpp"
@@ -204,6 +205,7 @@ class AudioRoot {
     REQUIRE(Extract::ConvertDiscArchetypes(root_, false).has_value());
     REQUIRE(Extract::ConvertDiscZones(root_, false).has_value());
     REQUIRE(Extract::ConvertDiscRooms(root_, false).has_value());
+    REQUIRE(Extract::ConvertDiscEvents(root_, false).has_value());
   }
 
   // Why a store over the root refuses its conversions; empty if it does not.

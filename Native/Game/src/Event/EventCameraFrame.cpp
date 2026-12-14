@@ -2,9 +2,7 @@
 #include "Event/EventCameraFrame.hpp"
 
 #include <array>
-#include <cstddef>
 #include <cstdint>
-#include <optional>
 
 #include "Core/Math/Distance.hpp"
 #include "Core/Math/ScalarMath.hpp"
@@ -73,10 +71,10 @@ std::uint8_t EventCameraCompletionMask(
 
 // decomp: BATTLE.PRG vs_battle_script_E0 (F01197,
 // src/BATTLE/BATTLE.PRG/4DEA8.c:3437; was func_800BB41C)
-std::optional<ScriptStep> CommandWaitCameraTracks(ScriptCommand command,
-                                                  std::uint8_t completion) {
-  if (command.size() < kWaitCameraTracksLength) return std::nullopt;
-  const std::uint8_t awaited = OperandByte(command, 1);
+ScriptStep CommandWaitCameraTracks(const ScriptCommand& command,
+                                   std::uint8_t completion) {
+  const auto awaited = static_cast<std::uint8_t>(
+      command[EventArgumentSlot("wait_camera_tracks", "completion_mask")]);
   return (awaited & completion) != awaited ? ScriptStep::kHold
                                            : ScriptStep::kAdvance;
 }

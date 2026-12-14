@@ -11,6 +11,7 @@
 #include "Content/ModuleData.hpp"
 #include "Core/Diagnostics.hpp"
 #include "Core/Memory/HeapLive.hpp"
+#include "Event/ScriptProgram.hpp"
 #include "Event/ScriptVmLive.hpp"
 #include "Event/ScriptVmLiveState.hpp"
 #include "Menu/Framework/TextBoxes.hpp"
@@ -148,15 +149,15 @@ void DrawFrame(int index) {
     return;
   }
   const auto& box = textBoxes[index];
-  const auto lease =
-      VS::Event::LeaseLiveTextBoxFrame(static_cast<int>(box.flags.frame_shape));
+  // The running event's own styles come first; the rest are the built-in
+  // styles of the module image. The lease keeps the event's frame alive.
+  const auto data = VS::Event::LeaseLiveScriptData();
+  const FrameDefinition* frame =
+      data ? VS::Event::ProgramFrameStyle(
+                 **data, static_cast<int>(box.flags.frame_shape))
+           : nullptr;
   FrameBytes bytes;
-  if (lease) {
-    const auto view = lease->Bytes();
-    if (view) {
-      bytes = *view;
-    }
-  } else if (lease.error() == VS::Event::ScriptSourceError::kMissingOwner) {
+  if (frame == nullptr) {
     const void* pointer = VS::Event::textBoxFrameStyles[box.flags.frame_shape];
     if (pointer == nullptr) {
       return;
@@ -175,7 +176,9 @@ void DrawFrame(int index) {
   VS::Render::LivePacketQueue foreground(BoxTag(box_index, 2));
   VS::Render::LivePacketQueue shadow(BoxTag(box_index, 1));
   const auto result =
-      VS::Menu::DrawTextBoxFrame(foreground, shadow, bytes, request);
+      frame != nullptr
+          ? VS::Menu::DrawTextBoxFrame(foreground, shadow, *frame, request)
+          : VS::Menu::DrawTextBoxFrame(foreground, shadow, bytes, request);
   if (!result) {
     RefuseFrame(index, static_cast<int>(result.error()));
   }

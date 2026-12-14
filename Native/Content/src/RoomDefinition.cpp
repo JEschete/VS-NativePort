@@ -17,6 +17,7 @@
 #include "Content/CatalogTable.hpp"
 #include "Content/ConvertedZones.hpp"
 #include "Content/EnemyCatalog.hpp"
+#include "Content/EventReferences.hpp"
 
 namespace VS::Content {
 namespace {
@@ -195,7 +196,24 @@ std::expected<RoomReferences, std::string> RoomReferencesOf(
       return std::unexpected(bound.error());
     }
   }
+  if (auto bound =
+          AddEventCatalogReferences(references, {.zones = catalogs.zones,
+                                                 .items = catalogs.items,
+                                                 .requests = catalogs.requests,
+                                                 .assets = catalogs.assets});
+      !bound) {
+    return std::unexpected(bound.error());
+  }
   if (home == nullptr) return references;
+  for (std::size_t slot = 0; slot < home->rooms.size(); ++slot) {
+    const std::string& room = home->rooms[slot];
+    if (room.empty()) continue;
+    if (auto bound = Bind(references, kHomeZoneRoomDomain,
+                          static_cast<std::int64_t>(slot), room);
+        !bound) {
+      return std::unexpected(bound.error());
+    }
+  }
   for (const RoomEnemyImport& import : catalogs.enemy_imports) {
     if (import.zone != home_zone) continue;
     if (auto bound =

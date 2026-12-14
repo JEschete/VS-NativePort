@@ -32,8 +32,9 @@ the display host's reset and count hooks are removed.
 
 Limits:
 
-- The drive record still carries a start sector internally, because event scripts start XA streams by sector and
-  resume offset (#202). They can move to `LiveBeginXaTrack` once a typed start position replaces the sector offset.
+- The drive record still carries a start sector: `LiveBeginXaTrack` passes the catalogued track's sector to the
+  drive, and the sector-addressed `LiveBeginXaStream` remains for tests. No event script starts XA (#202); moving the
+  drive to track ids is [#623](https://github.com/JEschete/VS-NativePort/issues/623).
 - `RequestXaStreamStop` acts only on a streaming drive. The roll cannot ask earlier: each frame's clock tick
   (`UpdateLivePlayTimeAndLoading`) serves the drive's commands, so the drive streams from the roll's first frame, and
   a Start skip ends the roll only after its 128-frame fade (the `[ending-music]` skip test counts 129 frames).

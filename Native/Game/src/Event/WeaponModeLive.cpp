@@ -16,6 +16,7 @@
 #include "Battle/BattleModeLive.hpp"
 #include "Battle/Damage.hpp"
 #include "Event/Actors.hpp"
+#include "Event/ScriptCommand.hpp"
 #include "Event/ScriptVmLive.hpp"
 #include "Event/ScriptVmLiveState.hpp"
 #include "Event/WeaponMode.hpp"
@@ -90,14 +91,13 @@ class LiveWeaponModeHost final : public event::WeaponModeHost {
 // func_800B9DB4): the opcode reads its mode at byte 1 and its transition
 // variant at byte 2.
 VS::Event::ScriptFlow VS::Event::ScriptSetAshleyBattleModeOpcode(
-    const ScriptInstruction& instruction, ScriptVmHost& vm) {
-  constexpr std::size_t kCommandLength = 3;
-  const auto command = InstructionOperands(instruction, kCommandLength, vm);
-  if (!command) {
-    return ScriptFlow::Of(ScriptFlowKind::kStop);
-  }
+    const ScriptInstruction& instruction, ScriptVmHost& /*vm*/) {
+  const ScriptCommand& command = instruction.command;
   LiveWeaponModeHost host;
-  const event::WeaponModeCommand decoded{.mode = (*command)[1],
-                                         .transition = (*command)[2]};
+  const event::WeaponModeCommand decoded{
+      .mode = static_cast<std::uint8_t>(
+          command[EventArgumentSlot("set_ashley_battle_mode", "mode")]),
+      .transition = static_cast<std::uint8_t>(
+          command[EventArgumentSlot("set_ashley_battle_mode", "transition")])};
   return FlowOf(event::ScriptSetAshleyBattleMode(decoded, host));
 }

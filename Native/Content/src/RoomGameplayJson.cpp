@@ -323,12 +323,12 @@ void ReadMembers(JsonErrors& errors, JsonFields& fields,
   records.triggers =
       TriggersOf(errors, fields.Member("triggers"), fields.Where("triggers"));
   records.entry_script = ScriptOf(errors, fields.Member("entry_script"),
-                                  fields.Where("entry_script"));
+                                  references, fields.Where("entry_script"));
   const std::string where = fields.Where("door_scripts");
   const auto scripts = ArrayOf(errors, fields.Member("door_scripts"), where);
   for (std::size_t index = 0; index < scripts.size(); ++index) {
     records.door_scripts.push_back(
-        ScriptOf(errors, scripts[index], At(where, index)));
+        ScriptOf(errors, scripts[index], references, At(where, index)));
   }
   records.placements = PlacementsOf(errors, fields.Member("placements"),
                                     references, fields.Where("placements"));
@@ -463,7 +463,7 @@ JsonDocument GameplayJson(const RoomGameplay& records,
                           const RoomReferences& references) {
   JsonDocument door_scripts = JsonDocument::array();
   for (const auto& script : records.door_scripts) {
-    door_scripts.push_back(ScriptJson(script));
+    door_scripts.push_back(ScriptJson(script, references));
   }
   return JsonDocument{
       {"doors", DoorsJson(records.doors, references)},
@@ -473,7 +473,7 @@ JsonDocument GameplayJson(const RoomGameplay& records,
       {"containers", ContainersJson(records.containers, references)},
       {"sound_effects", SoundJson(records.sound_effects)},
       {"triggers", TriggersJson(records.triggers)},
-      {"entry_script", ScriptJson(records.entry_script)},
+      {"entry_script", ScriptJson(records.entry_script, references)},
       {"door_scripts", door_scripts},
       {"placements", PlacementsJson(records.placements, references)},
       {"loot", LootJson(records.loot, references)}};

@@ -8,6 +8,7 @@
 #include <fstream>
 #include <functional>
 #include <map>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -18,6 +19,8 @@
 #include <catch2/matchers/catch_matchers_string.hpp>
 
 #include "Content/ActionCatalog.hpp"
+#include "Content/AnimationSetRequests.hpp"
+#include "Content/AssetCatalog.hpp"
 #include "Content/BackgroundLayout.hpp"
 #include "Content/CatalogTable.hpp"
 #include "Content/ConversionManifest.hpp"
@@ -274,7 +277,9 @@ content::RoomReferences SampleReferences() {
                                              .items = items,
                                              .backgrounds = backgrounds,
                                              .actions = actions,
-                                             .enemy_imports = imports},
+                                             .enemy_imports = imports,
+                                             .requests = nullptr,
+                                             .assets = nullptr},
                                             kRoomId));
 }
 
@@ -284,7 +289,9 @@ content::RoomCatalogs ZonesOnly(std::span<const content::ZoneRecord> zones) {
           .items = {},
           .backgrounds = {},
           .actions = {},
-          .enemy_imports = {}};
+          .enemy_imports = {},
+          .requests = nullptr,
+          .assets = nullptr};
 }
 
 content::RoomGeometryGltfSpec Spec(
@@ -467,9 +474,13 @@ TEST_CASE("The room form refuses malformed documents",
   };
   const std::vector<Edit> edits{
       {"schema", [](auto& json) { json["schema"] = "vs.room-x"; },
-       "room.json is vs.room-x version 9; this build reads vs.room version 9"},
-      {"version", [](auto& json) { json["schema_version"] = 10; },
-       "room.json is vs.room version 10"},
+       "room.json is vs.room-x version 10; this build reads vs.room version "
+       "10"},
+      {"version", [](auto& json) { json["schema_version"] = 11; },
+       "room.json is vs.room version 11"},
+      // Schema 9 held the entry and door scripts as MPD bytecode.
+      {"bytecode scripts", [](auto& json) { json["schema_version"] = 9; },
+       "room.json is vs.room version 9"},
       // Schema 8 named a placement's enemy by its zone template only.
       {"zone template enemies", [](auto& json) { json["schema_version"] = 8; },
        "room.json is vs.room version 8"},
@@ -706,6 +717,9 @@ struct ExtractedCatalogs {
   Backgrounds backgrounds;
   content::ActionIds actions;
   std::vector<content::RoomEnemyImport> enemy_imports;
+  // The catalogs room scripts name, so the corpus round trips their ids.
+  std::optional<content::AnimationSetRequests> requests;
+  std::optional<content::AssetCatalog> assets;
 };
 
 std::string TextOf(const fs::path& path) {
@@ -733,6 +747,9 @@ const ExtractedCatalogs& Catalogs() {
     read.enemy_imports = Required(content::ReadRoomEnemyImports(
         TextOf(read.root / content::kEnemyImportsPath),
         content::kEnemyImportsPath));
+    read.requests = Required(content::ParseAnimationSetRequests(
+        TextOf(read.root / content::kAnimationSetRequestsPath)));
+    read.assets = Required(content::AssetCatalog::Load(read.root, 1));
     return read;
   }();
   return catalogs;
@@ -841,13 +858,15 @@ void CheckRoom(const ExtractedRoom& extracted, CorpusCounts& counts,
 
   // room.json and its files, then import/room.json.
   const std::string id = VS::test_support::ExtractedRoomId(extracted.name);
-  const auto references = Required(
-      content::RoomReferencesOf({.zones = catalogs.zones,
-                                 .items = catalogs.items,
-                                 .backgrounds = catalogs.backgrounds,
-                                 .actions = catalogs.actions,
-                                 .enemy_imports = catalogs.enemy_imports},
-                                id));
+  const auto references = Required(content::RoomReferencesOf(
+      {.zones = catalogs.zones,
+       .items = catalogs.items,
+       .backgrounds = catalogs.backgrounds,
+       .actions = catalogs.actions,
+       .enemy_imports = catalogs.enemy_imports,
+       .requests = catalogs.requests ? &*catalogs.requests : nullptr,
+       .assets = catalogs.assets ? &*catalogs.assets : nullptr},
+      id));
   const content::RoomDefinition bound = BoundRoom(decoded.room, references);
   const auto textures = TexturesOf(catalogs, id, zone_textures);
   const auto json =

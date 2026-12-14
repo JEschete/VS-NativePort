@@ -18,8 +18,6 @@ namespace VS::Event {
 
 // The origin actor id meaning the world origin: no actor offset.
 inline constexpr std::uint16_t kEventCameraWorldOrigin = 0x2000;
-// Opcode 0xE8: the opcode byte and a 16-bit actor reference.
-inline constexpr std::size_t kSetCameraOriginActorLength = 3;
 // A camera track's motion mode with no scripted motion.
 inline constexpr std::uint8_t kEventCameraTrackIdle = 0xF;
 // 1.0 in the screen tweens' 4.12 fixed point.
@@ -159,10 +157,10 @@ void SetEventCameraOriginActor(EventCameraOrigin& origin, std::uint16_t actor,
 
 // decomp: BATTLE.PRG vs_battle_script_E8 (F01195,
 // src/BATTLE/BATTLE.PRG/4DEA8.c:3423; was func_800BB38C, 0x800BB38C-0x800BB3BC)
-// Opcode 0xE8. The resolved actor is truncated to 16 bits. False for a command
-// shorter than kSetCameraOriginActorLength, with nothing changed.
-[[nodiscard]] bool CommandSetCameraOriginActor(ScriptCommand command,
-                                               EventCameraOrigin& origin,
-                                               EventCameraOriginHost& host);
+// Opcode 0xE8: resolves its 16-bit actor reference. The resolved actor is
+// truncated to 16 bits.
+void CommandSetCameraOriginActor(const ScriptCommand& command,
+                                 EventCameraOrigin& origin,
+                                 EventCameraOriginHost& host);
 
 }  // namespace VS::Event

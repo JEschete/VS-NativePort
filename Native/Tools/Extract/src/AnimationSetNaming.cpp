@@ -22,6 +22,7 @@
 
 #include "Content/DataStore.hpp"
 #include "Content/EsqFile.hpp"
+#include "Content/EventScript.hpp"
 #include "Content/MpdFile.hpp"
 #include "Content/RoomGameplay.hpp"
 #include "Content/RoomGameplayFormat.hpp"
@@ -161,11 +162,17 @@ Result<RoomCode> RoomCodeOf(const SourceFile& source) {
   RoomCode code{.room = source.path, .scripts = {}, .events = {}};
   auto entry = room_gameplay::DecodeEntryScript(file->entry_script);
   if (!entry) return fail(entry.error());
-  if (*entry) code.scripts.push_back(std::move((*entry)->code));
+  std::vector<const Content::EventScript*> scripts;
+  if (*entry) scripts.push_back(&**entry);
   auto doors = room_gameplay::DecodeDoorScripts(file->door_scripts);
   if (!doors) return fail(doors.error());
-  for (auto& door : *doors) {
-    if (door) code.scripts.push_back(std::move(door->code));
+  for (const auto& door : *doors) {
+    if (door) scripts.push_back(&*door);
+  }
+  for (const Content::EventScript* script : scripts) {
+    auto bytes = Content::EncodeEventCode(script->instructions, source.path);
+    if (!bytes) return fail(bytes.error());
+    code.scripts.push_back(std::move(*bytes));
   }
   auto triggers = room_gameplay::DecodeTriggers(file->triggers);
   if (!triggers) return fail(triggers.error());
@@ -188,7 +195,9 @@ Result<std::optional<std::vector<std::byte>>> EventCodeOf(
   if (!script) {
     return std::unexpected(std::format("{}: {}", source.path, script.error()));
   }
-  return std::move(script->code);
+  auto bytes = Content::EncodeEventCode(script->instructions, source.path);
+  if (!bytes) return std::unexpected(bytes.error());
+  return std::move(*bytes);
 }
 
 // BATTLE.PRG's instruction lengths.

@@ -62,6 +62,10 @@ struct FrameDefinition {
 
 [[nodiscard]] std::expected<FrameDefinition, FrameDecodeError>
 DecodeTextBoxFrame(std::span<const std::uint8_t> bytes);
+// Whether `frame` can be drawn: an outline of base vertices, parts that
+// follow each other and faces that name only initialized vertices.
+[[nodiscard]] std::expected<void, FrameDecodeError> ValidateTextBoxFrame(
+    const FrameDefinition& frame);
 
 struct FrameRequest {
   std::int32_t x = 0;
@@ -76,5 +80,8 @@ struct FrameRequest {
 [[nodiscard]] std::expected<void, FrameDecodeError> DrawTextBoxFrame(
     Render::PacketQueue& foreground, Render::PacketQueue& shadow,
     std::span<const std::uint8_t> bytes, const FrameRequest& request);
+[[nodiscard]] std::expected<void, FrameDecodeError> DrawTextBoxFrame(
+    Render::PacketQueue& foreground, Render::PacketQueue& shadow,
+    const FrameDefinition& frame, const FrameRequest& request);
 
 }  // namespace VS::Menu

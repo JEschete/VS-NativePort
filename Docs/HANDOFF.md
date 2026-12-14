@@ -2,15 +2,16 @@
 
 ## Current revision and work
 
-Branch: `main`. Steps 1–22 of the
+Branch: `main`. Steps 1–27 of the
 [#217](https://github.com/JEschete/VS-NativePort/issues/217) order are closed,
-including the character formats SHP, WEP, SEQ, ESQ, ETM and ZUD
-([#203](https://github.com/JEschete/VS-NativePort/issues/203)–[#207](https://github.com/JEschete/VS-NativePort/issues/207),
-[#200](https://github.com/JEschete/VS-NativePort/issues/200)). Actor bodies,
-weapons, banks, textures, archetypes, room enemies and encyclopedia previews
-bind only converted native definitions; `LoadConverted*` reconstruction is
-offline-only (extractor and tests). Fixing revisions, commands and
-exact-revision CI are on the issues, not in this document.
+including typed event scripts
+([#202](https://github.com/JEschete/VS-NativePort/issues/202)): the 101 EVENT
+scripts, BATTLE.PRG's subroutine and the MPD room scripts are `events\<id>.json`
+and `room.json` programs the VM runs from typed arguments, with semantic zone,
+room, item, animation-set, music, sound-bank and splash ids. Each event output
+records the disc files those ids come from; production never rebuilds bytecode.
+Fixing revisions, commands and exact-revision CI are on the issues, not in this
+document.
 
 The `work/562-489` worktree (`VS-NativePort-side`) carries the other agent's
 open [#489](https://github.com/JEschete/VS-NativePort/issues/489) work; leave it
@@ -19,17 +20,29 @@ alone.
 Owner direction: only owner decisions block. Log missing prerequisites as
 issues, finish them and return to the ordered issue. Assemble coherent changes
 before focused validation; do not repeat broad checks after individual edits.
-Keep `build\` to the current work (`.github\WORK_PROCEDURES.md`).
+Keep `build\` to the current work (`.github\WORK_PROCEDURES.md`). Subagents use
+only Opus 5.5, GPT-6 Astra or GPT-6.1 Sol.
 
 ## Next step
 
-The first open #217 step is 27,
-[#202](https://github.com/JEschete/VS-NativePort/issues/202) (typed event
-scripts and validated runtime timelines); then #210, #201, #253, #216, #209,
-#211, #213 and #212.
+The first open #217 step is
+[#210](https://github.com/JEschete/VS-NativePort/issues/210); then #201, #253,
+#216, #209, #211, #213 and #212.
 
 ## Open limits
 
+- Event vibration patterns stay packed bytes
+  ([#621](https://github.com/JEschete/VS-NativePort/issues/621)); the combat
+  lab's scene catalog still reads raw event bytes
+  ([#622](https://github.com/JEschete/VS-NativePort/issues/622)); XA streams are
+  addressed by sector
+  ([#623](https://github.com/JEschete/VS-NativePort/issues/623)); authored
+  events need a disc source
+  ([#624](https://github.com/JEschete/VS-NativePort/issues/624)).
+- E087 needs MAP101's original room events/placements and predecessor sound
+  setup ([#608](https://github.com/JEschete/VS-NativePort/issues/608)).
+- Event-component replays do not establish campaign progression or interactive
+  combat completion.
 - Item weapon appearances are selected by the byte `weapon_model_id`
   ([#542](https://github.com/JEschete/VS-NativePort/issues/542)).
 - The bestiary's legacy mapping keeps disc-path archetype ids by design.
@@ -43,7 +56,3 @@ scripts and validated runtime timelines); then #210, #201, #253, #216, #209,
   reach only the encyclopedia preview; room spawns read the zone template's.
 - Initial palette publication remains bridged. Slot 16's normal source is slot
   1's pulse source; slot 16's pulsed policy is unresolved.
-- E087 needs MAP101's original room events/placements and predecessor sound
-  setup ([#608](https://github.com/JEschete/VS-NativePort/issues/608)).
-- Event-component replays do not establish campaign progression or interactive
-  combat completion.

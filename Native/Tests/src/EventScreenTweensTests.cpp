@@ -18,6 +18,7 @@
 #include "Event/ScriptCommand.hpp"
 #include "Event/ScriptControlOpcodes.hpp"
 #include "State/Timers.hpp"
+#include "TestSupport/ScriptCommands.hpp"
 #include "TestSupport/ScriptOpcodes.hpp"
 
 namespace {
@@ -100,7 +101,8 @@ class FixedEasing final : public ev::EventTweenEasing {
 std::optional<std::int32_t> Transform(std::vector<std::uint8_t> bytes,
                                       ev::EventScreenTweens& tweens,
                                       RecordingScreen& screen) {
-  return ev::CommandScreenTransform(ev::ScriptCommand{bytes}, tweens, screen);
+  return ev::CommandScreenTransform(VS::test_support::CommandFromBytes(bytes),
+                                    tweens, screen);
 }
 
 ev::EventAngleTween RolledFrom(std::int16_t angle, std::uint8_t control,
@@ -110,7 +112,8 @@ ev::EventAngleTween RolledFrom(std::int16_t angle, std::uint8_t control,
   const auto low = static_cast<std::uint8_t>(target & 0xFF);
   const auto high = static_cast<std::uint8_t>((target >> 8) & 0xFF);
   const std::vector<std::uint8_t> bytes{0xE2, low, high, control, 8};
-  REQUIRE(ev::CommandTweenCameraRoll(ev::ScriptCommand{bytes}, camera, screen));
+  REQUIRE(ev::CommandTweenCameraRoll(VS::test_support::CommandFromBytes(bytes),
+                                     camera, screen));
   CHECK(screen == ev::EventAngleTween{});
   return camera;
 }
@@ -120,12 +123,9 @@ TEST_CASE("Screen capture opcode forwards its enable byte",
           "[event][camera][screen-tween]") {
   RecordingScreen screen;
   const std::vector<std::uint8_t> bytes{0xE1, 0xFE};
-  CHECK(ev::CommandSetScreenCapture(ev::ScriptCommand{bytes}, screen));
+  ev::CommandSetScreenCapture(VS::test_support::CommandFromBytes(bytes),
+                              screen);
   CHECK(screen.calls == std::vector<std::string>{"enabled 254"});
-  const std::vector<std::uint8_t> short_bytes{0xE1};
-  CHECK_FALSE(
-      ev::CommandSetScreenCapture(ev::ScriptCommand{short_bytes}, screen));
-  CHECK(screen.calls.size() == 1);
 }
 
 TEST_CASE("Roll opcode sets an immediate angle on the selected roll",
@@ -133,7 +133,8 @@ TEST_CASE("Roll opcode sets an immediate angle on the selected roll",
   ev::EventAngleTween camera{.easing = 3, .angle = 5, .start = 9};
   ev::EventAngleTween screen{};
   const std::vector<std::uint8_t> bytes{0xE3, 0x34, 0xF2, 0x51, 0};
-  REQUIRE(ev::CommandTweenCameraRoll(ev::ScriptCommand{bytes}, camera, screen));
+  REQUIRE(ev::CommandTweenCameraRoll(VS::test_support::CommandFromBytes(bytes),
+                                     camera, screen));
   CHECK(camera == ev::EventAngleTween{.easing = 3, .angle = 5, .start = 9});
   CHECK(screen == ev::EventAngleTween{
                       .changed = 1,
@@ -157,16 +158,13 @@ TEST_CASE("Roll opcode takes the shorter way unless the direction forces one",
   CHECK(RolledFrom(0x800, 0x10, 0).delta == -0x800);
 }
 
-TEST_CASE("Roll opcode refuses another opcode or a short command",
+TEST_CASE("Roll opcode refuses another opcode",
           "[event][camera][screen-tween]") {
   ev::EventAngleTween camera{.angle = 7};
   ev::EventAngleTween screen{.angle = 9};
   const std::vector<std::uint8_t> other{0xE4, 1, 2, 3, 0};
-  CHECK_FALSE(
-      ev::CommandTweenCameraRoll(ev::ScriptCommand{other}, camera, screen));
-  const std::vector<std::uint8_t> short_bytes{0xE2, 1, 2, 3};
-  CHECK_FALSE(ev::CommandTweenCameraRoll(ev::ScriptCommand{short_bytes}, camera,
-                                         screen));
+  CHECK_FALSE(ev::CommandTweenCameraRoll(
+      VS::test_support::CommandFromBytes(other), camera, screen));
   CHECK(camera == ev::EventAngleTween{.angle = 7});
   CHECK(screen == ev::EventAngleTween{.angle = 9});
 }
@@ -286,14 +284,12 @@ TEST_CASE("Screen transform forwards depth previous frame and blend mode",
         std::vector<std::string>{"depth -32768", "previous 255", "blend 2"});
 }
 
-TEST_CASE("Screen transform refuses another opcode or a short command",
+TEST_CASE("Screen transform refuses another opcode",
           "[event][camera][screen-tween]") {
   RecordingScreen screen;
   ev::EventScreenTweens tweens{};
   CHECK_FALSE(Transform({0xBB, 1, 2, 3, 4, 5}, tweens, screen).has_value());
-  CHECK_FALSE(Transform({0xE5, 1, 2, 3, 4}, tweens, screen).has_value());
-  CHECK_FALSE(Transform({}, tweens, screen).has_value());
-  CHECK_FALSE(ev::ScreenTransformLength(0xE8).has_value());
+  CHECK_FALSE(ev::IsScreenTransformOpcode(0xE8));
   CHECK(tweens == ev::EventScreenTweens{});
   CHECK(screen.calls.empty());
 }

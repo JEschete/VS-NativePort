@@ -36,6 +36,7 @@
 #include "Content/EnemyCatalogLoading.hpp"
 #include "Content/EsqFile.hpp"
 #include "Content/EtmFile.hpp"
+#include "Content/EventScript.hpp"
 #include "Content/ImageFiles.hpp"
 #include "Content/JsonText.hpp"
 #include "Content/MaterialCatalog.hpp"
@@ -2015,10 +2016,19 @@ Bytes EncodedSet(const content::EsqFile& set) {
   return *std::move(bytes);
 }
 
+// A zeroed BATTLE.PRG that reaches the event subroutine, which the event
+// converter requires, and holds a one-instruction subroutine there.
+Bytes TablesProgram() {
+  Bytes program(content::kEventSubroutineOffset +
+                content::kEventSubroutineBytes);
+  program.at(content::kEventSubroutineOffset) = std::byte{0xFF};
+  return program;
+}
+
 // A BATTLE.PRG of the tables alone: set kSampleSet is `sectors` sectors from
 // the first set sector, and the borrower is of kBorrowerKind.
 Bytes SetProgram(std::uint8_t sectors = 1) {
-  Bytes program(content::kSeqEventLengthsAt + content::kSeqEventLengthCount);
+  Bytes program = TablesProgram();
   program.at(kKindTableAt + kSampleBorrower) = std::byte{kBorrowerKind};
   program.at(kSetSectorsAt + kSampleSet) = std::byte{sectors};
   return program;
@@ -2640,7 +2650,7 @@ struct SheetSectors {
 // A BATTLE.PRG of the tables alone: entry kSampleSet names the sheet at the
 // first sheet sector and the set after it.
 Bytes SheetProgram(SheetSectors sectors = {}) {
-  Bytes program(content::kSeqEventLengthsAt + content::kSeqEventLengthCount);
+  Bytes program = TablesProgram();
   program.at(kSheetSectorsAt + kSampleSet) = std::byte{sectors.sheet};
   program.at(kSetSectorsAt + kSampleSet) = std::byte{sectors.set};
   const std::size_t set_offset_at = kSetOffsetsAt + (kSampleSet * 2);
@@ -3617,8 +3627,7 @@ std::vector<extract::SourceFile> ZudSources(
   sources.insert(sources.end(), zuds.begin(), zuds.end());
   if (program) {
     sources.push_back({.path = std::string(extract::kBattleProgramPath),
-                       .bytes = Bytes(content::kSeqEventLengthsAt +
-                                      content::kSeqEventLengthCount)});
+                       .bytes = TablesProgram()});
   }
   return sources;
 }

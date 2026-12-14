@@ -10,6 +10,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "Event/ScriptAudioCommands.hpp"
+#include "TestSupport/ScriptCommands.hpp"
 #include "TestSupport/ScriptSteps.hpp"
 
 namespace {
@@ -131,10 +132,11 @@ class RecordingHost final : public event::ScriptAudioHost {
   }
 };
 
-using Handler = ScriptStep (*)(event::ScriptCommand, event::ScriptAudioHost&);
+using Handler = ScriptStep (*)(const event::ScriptCommand&,
+                               event::ScriptAudioHost&);
 
 ScriptStep Run(Handler handler, const Bytes& bytes, RecordingHost& host) {
-  return handler(event::ScriptCommand{bytes}, host);
+  return handler(VS::test_support::CommandFromBytes(bytes), host);
 }
 
 using Step = VS::test_support::ScriptStepCase<event::ScriptAudioHost>;
@@ -144,57 +146,7 @@ Results RunSteps(const std::vector<Step>& steps, RecordingHost& host) {
   return VS::test_support::RunScriptSteps<event::ScriptAudioHost>(steps, host);
 }
 
-struct Command {
-  Handler handler;
-  std::size_t length;
-};
-
-constexpr std::array kCommands{
-    Command{event::ScriptPlaySoundCommand, event::kPlaySoundLength},
-    Command{event::CommandPlayActorSfx, event::kPlayActorSfxLength},
-    Command{event::CommandSlideSfxVolume, event::kSlideSfxVolumeLength},
-    Command{event::CommandStopAllSfx, event::kStopAllSfxLength},
-    Command{event::CommandStopSfx, event::kStopSfxLength},
-    Command{event::CommandLoadSfxSlot, event::kLoadSfxSlotLength},
-    Command{event::CommandWaitSfxSlotRelease, event::kWaitSfxSlotReleaseLength},
-    Command{event::CommandFreeSfx, event::kFreeSfxLength},
-    Command{event::CommandSelectSfxBank, event::kSelectSfxBankLength},
-    Command{event::CommandLoadEventMusic, event::kLoadEventMusicLength},
-    Command{event::CommandCrossfadeMusic, event::kCrossfadeMusicLength},
-    Command{event::CommandLoadMusicSlot, event::kLoadMusicSlotLength},
-    Command{event::CommandFreeMusic, event::kFreeMusicLength},
-    Command{event::CommandPlayMusic, event::kPlayMusicLength},
-    Command{event::CommandSlideMusicVolume, event::kSlideMusicVolumeLength},
-    Command{event::CommandSlideMusicTempo, event::kSlideMusicTempoLength},
-    Command{event::CommandSlideMusicPitch, event::kSlideMusicPitchLength},
-    Command{event::CommandStopMusic, event::kStopMusicLength},
-    Command{event::CommandWaitMusicSlot, event::kWaitMusicSlotLength},
-    Command{event::CommandPushMusicState, event::kPushMusicStateLength},
-    Command{event::CommandWaitMusicSlotLoad, event::kWaitMusicSlotLoadLength},
-    Command{event::CommandLoadSoundFile, event::kLoadSoundFileLength},
-    Command{event::CommandWaitSoundQueue, event::kWaitSoundQueueLength},
-    Command{event::CommandWaitMusicTimer, event::kWaitMusicTimerLength},
-    Command{event::CommandSlideSfxPitch, event::kSlideSfxPitchLength},
-    Command{event::CommandSlideSfxPan, event::kSlideSfxPanLength},
-    Command{event::CommandResumeMusicSlot, event::kResumeMusicSlotLength},
-    Command{event::CommandSetMusicJumpThreshold,
-            event::kSetMusicJumpThresholdLength},
-    Command{event::CommandPlayMenuSelectSfx, event::kPlayMenuSelectSfxLength},
-};
 }  // namespace
-
-TEST_CASE("Event script sound commands refuse short instructions",
-          "[event-script-audio]") {
-  for (const Command& command : kCommands) {
-    RecordingHost host;
-    const Bytes bytes(command.length - 1, 0x01);
-    CHECK(Run(command.handler, bytes, host) == ScriptStep::kAdvance);
-    CHECK(host.calls.empty());
-    REQUIRE(host.refusals.size() == 1);
-    CHECK(host.refusals[0] == Refusal{ScriptAudioRefusal::kShortCommand,
-                                      static_cast<int>(command.length - 1)});
-  }
-}
 
 TEST_CASE("Event script sound effects play on their source's channel group",
           "[event-script-audio]") {

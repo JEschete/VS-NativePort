@@ -5,7 +5,6 @@
 #include <expected>
 #include <memory>
 #include <span>
-#include <stdexcept>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -15,8 +14,11 @@
 
 #include "Battle/Hud.hpp"
 #include "Content/CdDriveLive.hpp"
+#include "Content/ConversionManifest.hpp"
+#include "Content/DataStore.hpp"
 #include "Content/DiscQueue.hpp"
 #include "Content/DiscReaderLive.hpp"
+#include "Content/EventScript.hpp"
 #include "Content/ModuleData.hpp"
 #include "Core/Log.hpp"
 #include "Core/Memory/HeapLive.hpp"
@@ -25,6 +27,7 @@
 #include "Event/ScriptAudio.hpp"
 #include "Event/ScriptControlOpcodes.hpp"
 #include "Event/ScriptEffectCommandsLive.hpp"
+#include "Event/ScriptProgram.hpp"
 #include "Event/ScriptRoomCommands.hpp"
 #include "Event/ScriptScreenCommands.hpp"
 #include "Event/ScriptSplashCommands.hpp"
@@ -32,6 +35,7 @@
 #include "Event/ScriptVmLiveState.hpp"
 #include "Event/Triggers.hpp"
 #include "Event/TriggersLive.hpp"
+#include "Extract/ConversionManifestWriter.hpp"
 #include "Field/BackgroundLive.hpp"
 #include "Field/BackgroundLiveState.hpp"
 #include "Field/CameraLiveState.hpp"
@@ -50,8 +54,12 @@
 #include "State/SceneTimerLive.hpp"
 #include "State/ScriptFlagsLive.hpp"
 #include "State/Timers.hpp"
+#include "TestSupport/ModelFixtures.hpp"
 #include "TestSupport/RoomEvents.hpp"
+#include "TestSupport/ScratchDataRoot.hpp"
+#include "TestSupport/ScriptCommands.hpp"
 #include "TestSupport/ScriptOpcodes.hpp"
+#include "TestSupport/ScriptSources.hpp"
 #include "nlohmann/json.hpp"
 
 using VS::Legacy::ClearOTagR;
@@ -119,11 +127,12 @@ bool Registered(Handler handler) {
   return false;
 }
 
+// The splash opcodes still queue their GIM reads, so the disc queue is reset
+// and restored with the rest of the VM state.
 struct LiveVmFixture {
   std::array<VS::Content::DiscQueueSlot, 32> slots{};
   VS::Content::DiscRequestCounts counts = VS::Content::discRequestCounts;
   VS::Content::DiscDrive drive = VS::Content::discDriveState;
-  std::array<std::uint8_t, 256> sizes{};
   event::ScriptExecution execution = event::LiveScriptExecution();
   int tick_speed = VS::State::tickSpeed;
   std::uint8_t phase = event::playbackPhase;
@@ -140,12 +149,10 @@ struct LiveVmFixture {
   LiveVmFixture() {
     std::ranges::copy(VS::Content::discRequestSlots, slots.begin());
     event::RestoreLiveScriptOpcodes();
-    std::ranges::copy(event::opcodeSizes, sizes.begin());
     content::InitializeLiveDiscQueue();
     VS::Content::discDriveState = {};
     VS::Content::discDriveState.state = VS::Content::DiscDriveState::kIdle;
     event::ResetLiveScriptRuntime();
-    std::ranges::fill(event::opcodeSizes, 1);
   }
   ~LiveVmFixture() {
     event::ResetLiveScriptRuntime();
@@ -153,7 +160,6 @@ struct LiveVmFixture {
     VS::Content::discRequestCounts = counts;
     VS::Content::discDriveState = drive;
     event::RestoreLiveScriptOpcodes();
-    std::ranges::copy(sizes, event::opcodeSizes);
     event::LiveScriptExecution() = execution;
     VS::State::tickSpeed = tick_speed;
     event::playbackPhase = phase;
@@ -222,19 +228,24 @@ void CheckTracePairs(const SceneLogCapture& capture, std::size_t count) {
 void CheckDispatchTrace(const SceneLogCapture& capture,
                         event::ScriptLocation start, bool skip) {
   CheckTracePairs(capture, 3);
+  const std::array<std::string, 3> names{"set_tick_speed", "jump",
+                                         "stop_script_thread"};
   for (std::size_t index = 0; index < capture.commands.size(); ++index) {
     const auto command = nlohmann::json::parse(capture.commands[index]);
+    CHECK(command.at("schema") == 3);
     CHECK(command.at("event") == 80);
     CHECK(command.at("source") == 1);
     CHECK(command.at("region") == "event_script");
+    CHECK(command.at("index") == index);
     CHECK(command.at("generation") == start.generation);
     CHECK(command.at("skip_state") == (skip ? 2 : 0));
-    CHECK(command.at("encoded_size") == std::array{2, 3, 1}.at(index));
+    CHECK(command.at("op") == names.at(index));
   }
-  CHECK(nlohmann::json::parse(capture.commands[1]).at("operands") ==
-        nlohmann::json::array({3, 0}));
-  CHECK(nlohmann::json::parse(capture.results[1]).at("flow") == "jump_by");
-  CHECK(nlohmann::json::parse(capture.results[1]).at("displacement") == 3);
+  CHECK(nlohmann::json::parse(capture.commands[1]).at("arguments") ==
+        nlohmann::json({{"target", 2}}));
+  const auto jump = nlohmann::json::parse(capture.results[1]);
+  CHECK(jump.at("flow") == "branch");
+  CHECK(jump.at("index") == 2);
 }
 
 void CheckNestedTrace(const SceneLogCapture& capture) {
@@ -272,9 +283,10 @@ struct FlagComparison {
   bool pair = false;
 };
 
-std::array<std::uint8_t, 4> FlagCommand(const FlagComparison& sample) {
+std::array<std::uint8_t, 4> FlagCommand(const FlagComparison& sample,
+                                        std::uint8_t opcode) {
   return {
-      0, static_cast<std::uint8_t>(sample.operation | (sample.first >> 6)),
+      opcode, static_cast<std::uint8_t>(sample.operation | (sample.first >> 6)),
       static_cast<std::uint8_t>(((sample.first & 63) << 2) |
                                 (sample.pair ? sample.second >> 8 : 0)),
       sample.pair ? static_cast<std::uint8_t>(sample.second) : sample.right};
@@ -316,7 +328,7 @@ std::array<std::uint8_t, 2> FrozenFlagResult(const FlagComparison& sample) {
 bool CompareFrozenFlagOperation(
     const FlagComparison& sample, int mutation = 0,
     std::array<std::uint64_t, 2>* fingerprints = nullptr) {
-  auto command = FlagCommand(sample);
+  auto command = FlagCommand(sample, sample.pair ? 0x51 : 0x50);
   InitializeFlagSample(sample);
   const auto expected = FrozenFlagResult(sample);
   const auto first = expected[0];
@@ -324,7 +336,8 @@ bool CompareFrozenFlagOperation(
   if (mutation == 1) command[1] ^= 0x10;
   if (mutation == 2) command[2] ^= 4;
   if (mutation == 3) ++command[3];
-  const event::ScriptInstruction instruction{command, {}, 0};
+  const event::ScriptInstruction instruction{
+      test_support::CommandFromBytes(command), {}, 0};
   const auto result = sample.pair ? event::ScriptApplyFlagPairOperation(
                                         instruction, event::LiveScriptVm())
                                   : event::ScriptApplyImmediateFlagOperation(
@@ -394,21 +407,22 @@ bool FrozenFlagBranchHolds(const FlagComparison& sample) {
 bool CompareFrozenFlagBranch(
     const FlagComparison& sample, std::int16_t displacement, int mutation = 0,
     std::array<std::uint64_t, 2>* fingerprints = nullptr) {
-  std::array<std::uint8_t, 64> storage{};
-  auto* command = storage.data() + 32;
-  std::ranges::copy(FlagCommand(sample), command);
+  std::array<std::uint8_t, 6> command{};
+  std::ranges::copy(FlagCommand(sample, sample.pair ? 0x41 : 0x40),
+                    command.begin());
   command[4] = static_cast<std::uint8_t>(displacement);
   command[5] =
       static_cast<std::uint8_t>(static_cast<std::uint16_t>(displacement) >> 8);
   InitializeFlagSample(sample);
   const bool expected_jump = !FrozenFlagBranchHolds(sample);
   const auto expected_flow =
-      expected_jump ? event::ScriptFlow::JumpBy(displacement)
+      expected_jump ? event::ScriptFlow::Branch(displacement)
                     : event::ScriptFlow::Of(event::ScriptFlowKind::kAdvance);
   if (mutation == 1) command[1] ^= 0x10;
   if (mutation == 2) ++command[4];
   if (mutation == 3) command[3] ^= 0x80;
-  const event::ScriptInstruction instruction{{command, 32}, {}, 0};
+  const event::ScriptInstruction instruction{
+      test_support::CommandFromBytes(command), {}, 0};
   const auto native = sample.pair ? event::ScriptBranchOnFlagPair(
                                         instruction, event::LiveScriptVm())
                                   : event::ScriptBranchOnFlagImmediate(
@@ -416,14 +430,14 @@ bool CompareFrozenFlagBranch(
   if (fingerprints != nullptr) {
     const auto expected_offset =
         static_cast<std::uint16_t>(expected_jump ? displacement : 0);
-    const bool native_jump = native.kind == event::ScriptFlowKind::kJumpBy;
+    const bool native_jump = native.kind == event::ScriptFlowKind::kBranch;
     AddResultDigest((*fingerprints)[0],
                     static_cast<std::uint32_t>(expected_jump) |
                         (static_cast<std::uint32_t>(expected_offset) << 16));
     AddResultDigest((*fingerprints)[1],
                     static_cast<std::uint32_t>(native_jump) |
                         (static_cast<std::uint32_t>(static_cast<std::uint16_t>(
-                             native_jump ? native.displacement : 0))
+                             native_jump ? native.index : 0))
                          << 16));
   }
   return native == expected_flow;
@@ -487,7 +501,7 @@ struct ButtonWaitExpected {
 bool CompareFrozenEasing(std::uint8_t operand,
                          std::array<std::uint64_t, 2>& fingerprints,
                          std::uint8_t mutation = 0) {
-  std::array<std::uint8_t, 2> command{0, operand};
+  std::array<std::uint8_t, 2> command{0x5F, operand};
   auto& host = event::LiveScriptVm();
   for (int slot = 0; slot < event::kCustomEasingCurveCount; ++slot) {
     host.SetCustomEasingCurve(slot, {.family = 3, .power = -4});
@@ -500,7 +514,8 @@ bool CompareFrozenEasing(std::uint8_t operand,
   expected[operand >> 6] = static_cast<std::uint16_t>(
       ((operand >> 4) & 3) | (static_cast<std::uint16_t>(power) << 8));
   command[1] ^= mutation;
-  const auto native = event::ScriptConfigureEasingCurve({command, {}, 0}, host);
+  const auto native = event::ScriptConfigureEasingCurve(
+      {test_support::CommandFromBytes(command), {}, 0}, host);
   AddResultDigest(fingerprints[0], static_cast<std::uint32_t>(original));
   AddResultDigest(fingerprints[1],
                   static_cast<std::uint32_t>(WaitResultCode(native)));
@@ -539,7 +554,8 @@ ButtonWaitExpected FrozenButtonWaitResult(const ButtonWaitSample& sample) {
 bool CompareFrozenButtonWait(const ButtonWaitSample& sample,
                              std::array<std::uint64_t, 2>& fingerprints,
                              int mutation = 0) {
-  std::array<std::uint8_t, 3> command{0, sample.mask, sample.duration};
+  const auto opcode = static_cast<std::uint8_t>(sample.timeout ? 0x5E : 0x15);
+  std::array<std::uint8_t, 3> command{opcode, sample.mask, sample.duration};
   const auto expected = FrozenButtonWaitResult(sample);
   const auto original = expected.code;
   const auto expected_wait = expected.wait;
@@ -550,7 +566,8 @@ bool CompareFrozenButtonWait(const ButtonWaitSample& sample,
   VS::Input::buttonsPressed = sample.buttons;
   if (mutation == 1) command[1] ^= 4;
   if (mutation == 2) ++wait_frames;
-  const event::ScriptInstruction instruction{command, {}, sample.thread};
+  const event::ScriptInstruction instruction{
+      test_support::CommandFromBytes(command), {}, sample.thread};
   const auto native = sample.timeout ? event::ScriptWaitForButtonOrTimeout(
                                            instruction, event::LiveScriptVm())
                                      : event::ScriptWaitForButtonAndYield(
@@ -574,35 +591,32 @@ bool CompareFrozenCachedBranch(
     std::array<std::uint64_t, 2>* fingerprints = nullptr, int mutation = 0) {
   const int flag = value * 4 + (operand & 3);
   VS::State::SetLiveScriptFlag(flag, value);
-  std::array<std::uint8_t, 3> cache{0, static_cast<std::uint8_t>(flag),
-                                    static_cast<std::uint8_t>(flag >> 8)};
+  const std::array<std::uint8_t, 3> cache{0x46, static_cast<std::uint8_t>(flag),
+                                          static_cast<std::uint8_t>(flag >> 8)};
   const auto expected_cache = value;
-  std::array<std::uint8_t, 64> storage{};
-  auto* command = storage.data() + 32;
   const auto displacement = static_cast<std::int16_t>((operand & 63) - 32);
-  command[1] = operand;
-  command[2] = static_cast<std::uint8_t>(displacement);
-  command[3] =
-      static_cast<std::uint8_t>(static_cast<std::uint16_t>(displacement) >> 8);
+  std::array<std::uint8_t, 4> command{
+      0x47, operand, static_cast<std::uint8_t>(displacement),
+      static_cast<std::uint8_t>(static_cast<std::uint16_t>(displacement) >> 8)};
   const bool expected_jump = value == operand;
   const auto expected_flow =
-      expected_jump ? event::ScriptFlow::JumpBy(displacement)
+      expected_jump ? event::ScriptFlow::Branch(displacement)
                     : event::ScriptFlow::Of(event::ScriptFlowKind::kAdvance);
-  const auto native_cache =
-      event::ScriptCacheFlagValue({cache, {}, 0}, event::LiveScriptVm());
+  const auto native_cache = event::ScriptCacheFlagValue(
+      {test_support::CommandFromBytes(cache), {}, 0}, event::LiveScriptVm());
   if (mutation == 1) {
     event::LiveScriptVm().SetCachedFlag(static_cast<std::int8_t>(value ^ 0x80));
   }
   if (mutation == 2) command[1] ^= 0x80;
   if (mutation == 3) ++command[2];
-  const auto native = event::ScriptBranchOnCachedFlag({{command, 32}, {}, 0},
-                                                      event::LiveScriptVm());
+  const auto native = event::ScriptBranchOnCachedFlag(
+      {test_support::CommandFromBytes(command), {}, 0}, event::LiveScriptVm());
   if (fingerprints != nullptr) {
     const auto expected_offset =
         static_cast<std::uint16_t>(expected_jump ? displacement : 0);
-    const bool native_jump = native.kind == event::ScriptFlowKind::kJumpBy;
+    const bool native_jump = native.kind == event::ScriptFlowKind::kBranch;
     const auto native_offset =
-        static_cast<std::uint16_t>(native_jump ? native.displacement : 0);
+        static_cast<std::uint16_t>(native_jump ? native.index : 0);
     const auto native_value =
         static_cast<std::uint8_t>(event::LiveScriptVm().CachedFlag());
     AddResultDigest((*fingerprints)[0],
@@ -630,13 +644,13 @@ bool CompareFrozenLoop(std::uint8_t counter, std::uint8_t value, bool setting,
   if (!setting && counter != 0xFF) {
     host.SetLoopCounter(counter, value);
   }
-  std::array<std::uint8_t, 64> storage{};
-  auto* command = storage.data() + 32;
-  command[1] = counter;
+  const auto opcode = static_cast<std::uint8_t>(setting ? 0x49 : 0x4A);
+  std::array<std::uint8_t, 4> command{opcode, counter};
   const auto displacement = static_cast<std::int16_t>((value & 63) - 31);
-  command[2] = setting ? value : static_cast<std::uint8_t>(displacement);
+  const auto target = static_cast<std::int16_t>(-displacement);
+  command[2] = setting ? value : static_cast<std::uint8_t>(target);
   command[3] =
-      static_cast<std::uint8_t>(static_cast<std::uint16_t>(displacement) >> 8);
+      static_cast<std::uint8_t>(static_cast<std::uint16_t>(target) >> 8);
   std::array<std::uint8_t, event::kLoopCounterCount> expected{};
   expected.fill(0x55);
   if (counter != 0xFF) {
@@ -645,27 +659,28 @@ bool CompareFrozenLoop(std::uint8_t counter, std::uint8_t value, bool setting,
   const bool expected_jump =
       !setting && (counter == 0xFF || expected[counter] != 0);
   const auto expected_flow =
-      expected_jump ? event::ScriptFlow::JumpBy(-displacement)
+      expected_jump ? event::ScriptFlow::Branch(target)
                     : event::ScriptFlow::Of(event::ScriptFlowKind::kAdvance);
   if (mutation == 1) command[1] ^= 1;
   if (mutation == 2) ++command[2];
   if (mutation == 3 && counter != 0xFF) {
     host.SetLoopCounter(counter, static_cast<std::uint8_t>(value + 1));
   }
-  const event::ScriptInstruction instruction{{command, 32}, {}, 0};
+  const event::ScriptInstruction instruction{
+      test_support::CommandFromBytes(command), {}, 0};
   const auto native = setting ? event::ScriptSetLoopCounter(instruction, host)
                               : event::ScriptLoopBackward(instruction, host);
   if (fingerprints != nullptr) {
     const auto expected_offset =
-        static_cast<std::uint16_t>(expected_jump ? -displacement : 0);
-    const bool native_jump = native.kind == event::ScriptFlowKind::kJumpBy;
+        static_cast<std::uint16_t>(expected_jump ? target : 0);
+    const bool native_jump = native.kind == event::ScriptFlowKind::kBranch;
     AddResultDigest((*fingerprints)[0],
                     static_cast<std::uint32_t>(expected_jump) |
                         (static_cast<std::uint32_t>(expected_offset) << 16));
     AddResultDigest((*fingerprints)[1],
                     static_cast<std::uint32_t>(native_jump) |
                         (static_cast<std::uint32_t>(static_cast<std::uint16_t>(
-                             native_jump ? native.displacement : 0))
+                             native_jump ? native.index : 0))
                          << 16));
     for (int index = 0; index < event::kLoopCounterCount; ++index) {
       AddResultDigest((*fingerprints)[0],
@@ -729,57 +744,42 @@ struct LiveRoomFixture {
   LiveRoomFixture& operator=(LiveRoomFixture&&) = delete;
 };
 
+using Command = event::ScriptCommand;
+
+// The command `bytes` decode to (an original instruction), placed in opcode
+// slot `slot` so a test can bind its handler there.
+Command InSlot(std::uint8_t slot, std::initializer_list<std::uint8_t> bytes) {
+  Command command = test_support::CommandFromBytes(bytes);
+  command.opcode = slot;
+  return command;
+}
+
+// A command in opcode slot `slot` with no arguments.
+Command Slot(std::uint8_t slot) { return {.opcode = slot}; }
+
 event::ScriptLocation MountScript(
-    Bytes bytes, std::weak_ptr<const Bytes>* lifetime = nullptr) {
-  const auto owner = std::make_shared<const Bytes>(std::move(bytes));
-  if (lifetime != nullptr) {
-    *lifetime = owner;
-  }
-  REQUIRE(event::MountLiveScriptSource(event::ScriptRegion::kEventScript, owner)
-              .has_value());
-  const auto start =
-      event::LeaseLiveScriptSource(event::ScriptRegion::kEventScript)
-          .value()
-          .At(0);
-  if (!start) {
-    throw std::logic_error("Mounted test script has no first instruction");
-  }
-  return *start;
+    std::vector<Command> commands,
+    std::weak_ptr<const event::ScriptProgram>* lifetime = nullptr) {
+  return test_support::MountLiveEventScript(std::move(commands), lifetime);
 }
 
-VS::Content::DiscQueueSlot& PendingRequest() {
-  const auto found = std::ranges::find_if(
-      VS::Content::discRequestSlots, [](const auto& request) {
-        return request.state == VS::Content::DiscRequestState::kEnqueued;
-      });
-  REQUIRE(found != std::end(VS::Content::discRequestSlots));
-  return *found;
-}
-
-void CompleteSyntheticFile(std::uint8_t first) {
-  auto& request = PendingRequest();
-  REQUIRE(request.file.size == static_cast<int>(event::kEventScriptBytes));
-  REQUIRE(request.destination != nullptr);
-  auto bytes = std::span{static_cast<std::uint8_t*>(request.destination),
-                         event::kEventScriptBytes};
-  std::ranges::fill(bytes, first);
-  request.state = VS::Content::DiscRequestState::kLoaded;
-}
-
-void CheckMountedByte(std::uint8_t value, std::uint64_t generation) {
+// The mounted event script is still generation `generation`.
+void CheckMountedGeneration(std::uint64_t generation) {
   const auto source =
-      event::LeaseLiveScriptSource(event::ScriptRegion::kEventScript).value();
-  CHECK(source.Generation() == generation);
-  REQUIRE_FALSE(source.Bytes().empty());
-  CHECK(source.Bytes().front() == value);
+      event::LeaseLiveScriptSource(event::ScriptRegion::kEventScript);
+  REQUIRE(source);
+  CHECK(source->Generation() == generation);
 }
 
-// The main region holds the image of a room entry script of only `code`.
-void CheckMountedEntryCode(std::uint8_t code, std::uint64_t generation) {
+// The mounted event script is the generation `generation` of a program whose
+// tagged wait commands carry `tags` (TestSupport/RoomEvents.hpp).
+void CheckMountedTags(const Bytes& tags, std::uint64_t generation) {
+  CheckMountedGeneration(generation);
   const auto source =
-      event::LeaseLiveScriptSource(event::ScriptRegion::kEventScript).value();
-  CHECK(source.Generation() == generation);
-  CHECK(std::ranges::equal(source.Bytes(), test_support::ScriptImage({code})));
+      event::LeaseLiveScriptSource(event::ScriptRegion::kEventScript);
+  REQUIRE(source);
+  REQUIRE(source->Program() != nullptr);
+  CHECK(test_support::ScriptTags(*source->Program()) == tags);
 }
 
 std::array<event::ScriptLocation, 2> observed{};
@@ -798,7 +798,9 @@ event::ScriptFlow ObserveStop(const event::ScriptInstruction& instruction,
 }
 
 event::ScriptLocation PrepareTraceDispatch(bool skip) {
-  const auto start = MountScript({0xE3, 4, 0x42, 3, 0, 0xE6});
+  const auto start =
+      MountScript({test_support::CommandFromBytes({0xF1, 4}),
+                   test_support::CommandFromBytes({0x42, 2, 0}), Slot(0xF6)});
   event::eventId = 80;
   event::eventSource = 1;
   event::LiveScriptExecution().skip =
@@ -806,13 +808,11 @@ event::ScriptLocation PrepareTraceDispatch(bool skip) {
   event::LiveScriptExecution().skip_forced = false;
   VS::Input::buttonsPressed = 0;
   VS::State::tickSpeed = 2;
-  event::opcodeSizes[0xE3] = 2;
-  event::opcodeSizes[0x42] = 3;
   for (event::ScriptOpcodeTable* handlers :
        {&NormalOpcodes(), &SkipOpcodes()}) {
-    (*handlers)[0xE3] = event::CommandSetTickSpeed;
+    (*handlers)[0xF1] = event::CommandSetTickSpeed;
     (*handlers)[0x42] = event::ScriptJumpForward;
-    (*handlers)[0xE6] = event::CommandStopScriptContext;
+    (*handlers)[0xF6] = event::CommandStopScriptContext;
   }
   event::LiveScriptVm().SetThreadCursor(0, start);
   return start;
@@ -821,7 +821,7 @@ event::ScriptLocation PrepareTraceDispatch(bool skip) {
 // A malformed branch: the jump leaves every mounted script.
 event::ScriptFlow MalformedJump(const event::ScriptInstruction&,
                                 event::ScriptVmHost&) {
-  return event::ScriptFlow::JumpBy(0x4000);
+  return event::ScriptFlow::Branch(0x4000);
 }
 
 event::ScriptFlow NoOperationSlotBridge(
@@ -979,13 +979,13 @@ void BindLiveSpecialSlot(bool guarded, int skip) {
       guarded ? SpecialSlotBridge : VS::Event::CommandSpecialOperation;
   SkipOpcodes()[0xE6] = NormalOpcodes()[0xE6] =
       VS::Event::CommandStopScriptContext;
-  event::opcodeSizes[0xE9] = 3;
   event::LiveScriptExecution().skip = static_cast<event::CutsceneSkip>(skip);
 }
 
 void CheckLiveSpecialSelector(bool guarded, int skip, std::uint8_t selector) {
   const LiveVmFixture fixture;
-  const auto start = MountScript({0xE9, selector, 255, 0xE6});
+  const auto start =
+      MountScript({InSlot(0xE9, {0xB7, selector, 255}), Slot(0xE6)});
   BindLiveSpecialSlot(guarded, skip);
   event::LiveScriptExecution().skip_forced = false;
   auto& host = event::LiveScriptVm();
@@ -997,7 +997,8 @@ void CheckLiveSpecialSelector(bool guarded, int skip, std::uint8_t selector) {
 
 void CheckLiveSpecialTimer(bool guarded, int skip) {
   const LiveVmFixture fixture;
-  const auto start = MountScript({0xE9, 8, 1, 0xE9, 8, 0, 0xE6});
+  const auto start = MountScript(
+      {InSlot(0xE9, {0xB7, 8, 1}), InSlot(0xE9, {0xB7, 8, 0}), Slot(0xE6)});
   BindLiveSpecialSlot(guarded, skip);
   VS::State::sceneTimer = {
       .mode = 2,
@@ -1017,77 +1018,74 @@ void CheckLiveSpecialTimer(bool guarded, int skip) {
 
 void CheckLiveSpecialDiscard(bool guarded, int skip) {
   const LiveVmFixture fixture;
-  const auto start = MountScript({0xE9, 6, 0, 0xE6});
+  const auto start = MountScript({InSlot(0xE9, {0xB7, 6, 0}), Slot(0xE6)});
   BindLiveSpecialSlot(guarded, skip);
   auto& host = event::LiveScriptVm();
   REQUIRE(host.AllocateChainedEventBuffer());
-  REQUIRE(host.QueueEventFileLoad(1, event::EventBuffer::kChained));
-  auto& request = PendingRequest();
   host.SetChainedEventLoaded(true);
   host.SetThreadCursor(0, start);
   CHECK_FALSE(event::ExecuteLiveScriptThread(0));
   CHECK_FALSE(host.ThreadCursor(0).Present());
   CHECK(host.EventFile() == event::EventFileStatus::kNone);
   CHECK(host.ChainedEventLoaded());
-  CHECK(request.state == VS::Content::DiscRequestState::kFree);
   CHECK_FALSE(host.AdoptChainedEvent());
-  CheckMountedByte(0xE9, start.generation);
+  // The freed chained buffer can be allocated again.
+  CHECK(host.AllocateChainedEventBuffer());
+  CheckMountedGeneration(start.generation);
 }
 
-void CheckLiveFileWait(bool guarded, int skip, int state) {
+// Without an event file the wait advances at once, including after a load
+// the data store refused (the live load is synchronous).
+void CheckLiveFileWait(bool guarded, int skip, bool refused_load) {
   const LiveVmFixture fixture;
-  const auto start = MountScript({0xE9, 0xE3, 4, 0xE6});
+  const content::DataStore::ScopedOverride no_data;
+  const auto start =
+      MountScript({Slot(0xE9), InSlot(0xE3, {0xF1, 4}), Slot(0xE6)});
   SkipOpcodes()[0xE9] = NormalOpcodes()[0xE9] =
       guarded ? FileWaitSlotBridge : VS::Event::ScriptWaitForEventFile;
   SkipOpcodes()[0xE3] = NormalOpcodes()[0xE3] = VS::Event::CommandSetTickSpeed;
   SkipOpcodes()[0xE6] = NormalOpcodes()[0xE6] =
       VS::Event::CommandStopScriptContext;
-  event::opcodeSizes[0xE3] = 2;
   event::LiveScriptExecution().skip = static_cast<event::CutsceneSkip>(skip);
   VS::State::tickSpeed = 2;
   auto& host = event::LiveScriptVm();
-  if (state != 0) {
-    REQUIRE(host.QueueEventFileLoad(0, event::EventBuffer::kScript));
-    if (state == 2) CompleteSyntheticFile(0xAA);
-    if (state == 3) {
-      PendingRequest().state = VS::Content::DiscRequestState::kError;
-    }
+  if (refused_load) {
+    CHECK_FALSE(host.QueueEventFileLoad(0, event::EventBuffer::kScript));
   }
+  CHECK(host.EventFile() == event::EventFileStatus::kNone);
   host.SetThreadCursor(0, start);
   CHECK_FALSE(event::ExecuteLiveScriptThread(0));
-  CHECK(host.ThreadCursor(0) == (state == 1 ? start : event::ScriptLocation{}));
-  CHECK(VS::State::tickSpeed == ((state == 0 || state == 2) ? 4 : 2));
-  CheckMountedByte(0xE9, start.generation);
+  CHECK_FALSE(host.ThreadCursor(0).Present());
+  CHECK(VS::State::tickSpeed == 4);
+  CheckMountedGeneration(start.generation);
 }
 
 void CheckLiveChainedLoad(bool guarded, int skip) {
   const LiveVmFixture fixture;
-  const auto start = MountScript({0xE9, 1, 0, 0xE6});
+  const content::DataStore::ScopedOverride no_data;
+  const auto start = MountScript({InSlot(0xE9, {0xF7, 1, 0}), Slot(0xE6)});
   SkipOpcodes()[0xE9] = NormalOpcodes()[0xE9] =
       guarded ? LoadEventSlotBridge : VS::Event::CommandLoadNextEvent;
   SkipOpcodes()[0xE6] = NormalOpcodes()[0xE6] =
       VS::Event::CommandStopScriptContext;
-  event::opcodeSizes[0xE9] = 3;
   event::LiveScriptExecution().skip = static_cast<event::CutsceneSkip>(skip);
   auto& host = event::LiveScriptVm();
+  host.SetEventId(5);
   host.SetThreadCursor(0, start);
   CHECK_FALSE(event::ExecuteLiveScriptThread(0));
   CHECK_FALSE(host.ThreadCursor(0).Present());
-  CHECK(host.EventId() == 1);
-  CHECK(host.ChainedEventLoaded());
-  CHECK(host.EventFile() == event::EventFileStatus::kLoading);
-  CheckMountedByte(0xE9, start.generation);
+  CHECK(host.EventId() == 5);
+  CHECK_FALSE(host.ChainedEventLoaded());
+  CHECK(host.EventFile() == event::EventFileStatus::kNone);
   CHECK_FALSE(host.AdoptChainedEvent());
-  CompleteSyntheticFile(0x77);
-  host.ReleaseEventFile();
-  CheckMountedByte(0xE9, start.generation);
-  REQUIRE(host.AdoptChainedEvent());
-  CheckMountedByte(0x77, start.generation + 1);
+  // The refused load freed the chained buffer it allocated.
+  CHECK(host.AllocateChainedEventBuffer());
+  CheckMountedGeneration(start.generation);
 }
 
 void CheckLiveFinishEvent(bool guarded, int skip) {
   const LiveVmFixture fixture;
-  const auto start = MountScript({0xE9});
+  const auto start = MountScript({Slot(0xE9)});
   SkipOpcodes()[0xE9] = NormalOpcodes()[0xE9] =
       guarded ? FinishEventSlotBridge : VS::Event::CommandFinishEvent;
   event::LiveScriptExecution().skip = static_cast<event::CutsceneSkip>(skip);
@@ -1105,14 +1103,13 @@ void CheckLiveEasingConfiguration(bool guarded, int skip) {
       guarded ? EasingConfigSlotBridge : VS::Event::ScriptConfigureEasingCurve;
   SkipOpcodes()[0xE6] = NormalOpcodes()[0xE6] =
       VS::Event::CommandStopScriptContext;
-  event::opcodeSizes[0xE9] = 2;
   auto& host = event::LiveScriptVm();
   for (int operand = 0; operand < 256; ++operand) {
     for (int slot = 0; slot < event::kCustomEasingCurveCount; ++slot) {
       host.SetCustomEasingCurve(slot, {.family = 3, .power = -4});
     }
-    const auto start =
-        MountScript({0xE9, static_cast<std::uint8_t>(operand), 0xE6});
+    const auto start = MountScript(
+        {InSlot(0xE9, {0x5F, static_cast<std::uint8_t>(operand)}), Slot(0xE6)});
     event::LiveScriptExecution().skip = static_cast<event::CutsceneSkip>(skip);
     host.SetThreadCursor(0, start);
     CHECK_FALSE(event::ExecuteLiveScriptThread(0));
@@ -1171,16 +1168,17 @@ void CheckLiveTimerConfiguration(TimerConfigScenario scenario) {
   const LiveVmFixture fixture;
   const FlagDifferentialFixture flags;
   const auto start = MountScript(
-      {0xE9, static_cast<std::uint8_t>(scenario.reset ? 0 : 1), scenario.scope,
-       scenario.mode, static_cast<std::uint8_t>(scenario.time >> 24),
-       static_cast<std::uint8_t>(scenario.time >> 16),
-       static_cast<std::uint8_t>(scenario.time >> 8), 0xE6});
+      {InSlot(0xE9, {0x5A, static_cast<std::uint8_t>(scenario.reset ? 0 : 1),
+                     scenario.scope, scenario.mode,
+                     static_cast<std::uint8_t>(scenario.time >> 24),
+                     static_cast<std::uint8_t>(scenario.time >> 16),
+                     static_cast<std::uint8_t>(scenario.time >> 8)}),
+       Slot(0xE6)});
   SkipOpcodes()[0xE9] = NormalOpcodes()[0xE9] =
       scenario.guarded ? TimerConfigSlotBridge
                        : VS::Event::ScriptConfigureTimer;
   SkipOpcodes()[0xE6] = NormalOpcodes()[0xE6] =
       VS::Event::CommandStopScriptContext;
-  event::opcodeSizes[0xE9] = 7;
   event::LiveScriptExecution().skip =
       static_cast<event::CutsceneSkip>(scenario.skip);
   VS::State::sceneTimer = {
@@ -1217,7 +1215,9 @@ void CheckTimerConfigurationMatrix(bool guarded, int skip) {
 
 void CheckLiveButtonWait(ButtonWaitSample sample, bool guarded, int skip) {
   const LiveVmFixture fixture;
-  const auto start = MountScript({0xE9, sample.mask, sample.duration, 0xE6});
+  const auto opcode = static_cast<std::uint8_t>(sample.timeout ? 0x5E : 0x15);
+  const auto start = MountScript(
+      {InSlot(0xE9, {opcode, sample.mask, sample.duration}), Slot(0xE6)});
   const Handler handler =
       sample.timeout ? (guarded ? ButtonTimeoutSlotBridge
                                 : VS::Event::ScriptWaitForButtonOrTimeout)
@@ -1226,7 +1226,6 @@ void CheckLiveButtonWait(ButtonWaitSample sample, bool guarded, int skip) {
   SkipOpcodes()[0xE9] = NormalOpcodes()[0xE9] = handler;
   SkipOpcodes()[0xE6] = NormalOpcodes()[0xE6] =
       VS::Event::CommandStopScriptContext;
-  event::opcodeSizes[0xE9] = sample.timeout ? 3 : 2;
   event::LiveScriptExecution().skip = static_cast<event::CutsceneSkip>(skip);
   auto& host = event::LiveScriptVm();
   host.SetWaitFrames(sample.thread, sample.remaining);
@@ -1239,7 +1238,7 @@ void CheckLiveButtonWait(ButtonWaitSample sample, bool guarded, int skip) {
   CHECK(host.ThreadCursor(sample.thread) ==
         (expected.code == 0
              ? event::ScriptLocation{}
-             : event::ScriptLocation{start.region, expected.code == 4 ? 2U : 0U,
+             : event::ScriptLocation{start.region, expected.code == 4 ? 1U : 0U,
                                      start.generation}));
 }
 
@@ -1273,19 +1272,18 @@ void CheckLiveCutsceneBegin(bool guarded, int skip) {
               : VS::Event::ScriptBeginSkippableCutscene;
   SkipOpcodes()[0xE6] = NormalOpcodes()[0xE6] =
       VS::Event::CommandStopScriptContext;
-  event::opcodeSizes[0xE9] = 2;
   auto& host = event::LiveScriptVm();
   for (int value = 0; value < 256; ++value) {
     for (const int force : {0, 1, 128, 255}) {
-      const auto location =
-          MountScript({0xE9, static_cast<std::uint8_t>(value), 0xE6});
+      const auto location = MountScript(
+          {InSlot(0xE9, {0x0D, static_cast<std::uint8_t>(value)}), Slot(0xE6)});
       event::LiveScriptExecution().skip =
           static_cast<event::CutsceneSkip>(skip);
       event::LiveScriptExecution().skip_forced = force;
       host.SetThreadCursor(0, location);
       CHECK_FALSE(event::ExecuteLiveScriptThread(0));
       CHECK(host.ThreadCursor(0) ==
-            (force != 0 ? event::ScriptLocation{location.region, 2,
+            (force != 0 ? event::ScriptLocation{location.region, 1,
                                                 location.generation}
                         : event::ScriptLocation{}));
       CHECK(host.SkipState() == event::CutsceneSkip::kSkippable);
@@ -1296,7 +1294,7 @@ void CheckLiveCutsceneBegin(bool guarded, int skip) {
 
 struct CutsceneEndScenario {
   int previous = 0;
-  int displacement = 0;
+  std::uint32_t target = 0;
   bool guarded = false;
   bool jump = false;
 };
@@ -1333,19 +1331,23 @@ struct CutsceneFrameFixture {
   }
 };
 
+// The end of a cutscene at index 32 of 64 commands; the others end a cutscene
+// too, so a skip's sound restore scan stops at the next one.
 void CheckLiveCutsceneEnd(CutsceneEndScenario scenario) {
   const LiveVmFixture fixture;
   const FlagDifferentialFixture flags;
   const CutsceneFrameFixture frame;
-  Bytes bytes(64, 0x0F);
-  bytes[32] = 0xE9;
-  bytes[33] = static_cast<std::uint8_t>(scenario.displacement);
-  bytes[34] = static_cast<std::uint8_t>(
-      static_cast<std::uint16_t>(scenario.displacement) >> 8);
-  const int target = scenario.jump ? 32 + scenario.displacement : 33;
-  bytes[static_cast<std::size_t>(target)] = 0xE6;
-  auto start = MountScript(std::move(bytes));
-  start.offset = 32;
+  constexpr std::uint32_t kEnd = 32;
+  std::vector<Command> commands(64, Slot(0x0F));
+  commands[kEnd] =
+      scenario.jump
+          ? InSlot(0xE9, {0x0E, static_cast<std::uint8_t>(scenario.target),
+                          static_cast<std::uint8_t>(scenario.target >> 8)})
+          : Slot(0xE9);
+  const std::uint32_t target = scenario.jump ? scenario.target : kEnd + 1;
+  commands[target] = Slot(0xE6);
+  auto start = MountScript(std::move(commands));
+  start.index = kEnd;
   const Handler handler =
       scenario.jump ? (scenario.guarded ? EndCutsceneJumpSlotBridge
                                         : VS::Event::ScriptEndCutsceneAndJump)
@@ -1353,7 +1355,6 @@ void CheckLiveCutsceneEnd(CutsceneEndScenario scenario) {
                                         : VS::Event::ScriptEndCutscene);
   SkipOpcodes()[0xE9] = NormalOpcodes()[0xE9] = handler;
   SkipOpcodes()[0xE6] = NormalOpcodes()[0xE6] = ObserveStop;
-  event::opcodeSizes[0xE9] = scenario.jump ? 3 : 1;
   event::LiveScriptExecution().skip =
       static_cast<event::CutsceneSkip>(scenario.previous);
   observations = 0;
@@ -1368,14 +1369,11 @@ void CheckLiveCutsceneEnd(CutsceneEndScenario scenario) {
   frame.CheckEmission(skipping);
   if (skipping) {
     CHECK(host.ThreadCursor(0) ==
-          event::ScriptLocation{
-              start.region, static_cast<std::uint32_t>(scenario.jump ? 35 : 33),
-              start.generation});
+          event::ScriptLocation{start.region, kEnd + 1, start.generation});
   } else {
     CHECK_FALSE(host.ThreadCursor(0).Present());
-    CHECK(observed[0] == event::ScriptLocation{
-                             start.region, static_cast<std::uint32_t>(target),
-                             start.generation});
+    CHECK(observed[0] ==
+          event::ScriptLocation{start.region, target, start.generation});
   }
 }
 
@@ -1383,13 +1381,13 @@ void CheckLiveButtonStore(int operand, bool guarded, int skip) {
   const LiveVmFixture fixture;
   const FlagDifferentialFixture flags;
   const auto start =
-      MountScript({0xE9, static_cast<std::uint8_t>(operand),
-                   static_cast<std::uint8_t>(operand >> 8), 0xE6});
+      MountScript({InSlot(0xE9, {0x56, static_cast<std::uint8_t>(operand),
+                                 static_cast<std::uint8_t>(operand >> 8)}),
+                   Slot(0xE6)});
   SkipOpcodes()[0xE9] = NormalOpcodes()[0xE9] =
       guarded ? ButtonStoreSlotBridge : VS::Event::ScriptStoreButtonState;
   SkipOpcodes()[0xE6] = NormalOpcodes()[0xE6] =
       VS::Event::CommandStopScriptContext;
-  event::opcodeSizes[0xE9] = 3;
   event::LiveScriptExecution().skip = static_cast<event::CutsceneSkip>(skip);
   auto& host = event::LiveScriptVm();
   for (int value = 0; value < 256; ++value) {
@@ -1404,39 +1402,35 @@ void CheckLiveButtonStore(int operand, bool guarded, int skip) {
   }
 }
 
-void CheckNativeJumpTarget(int displacement, bool guarded, int skip) {
+// A jump at index 32 of 64 commands reaches `target`.
+void CheckNativeJumpTarget(std::uint32_t target, bool guarded, int skip) {
   const LiveVmFixture fixture;
-  Bytes bytes(64, 0xE6);
-  bytes[32] = 0xE7;
-  bytes[33] = static_cast<std::uint8_t>(displacement);
-  bytes[34] =
-      static_cast<std::uint8_t>(static_cast<std::uint16_t>(displacement) >> 8);
-  auto start = MountScript(std::move(bytes));
-  start.offset = 32;
+  constexpr std::uint32_t kJump = 32;
+  std::vector<Command> commands(64, Slot(0xE6));
+  commands[kJump] = InSlot(0xE7, {0x42, static_cast<std::uint8_t>(target),
+                                  static_cast<std::uint8_t>(target >> 8)});
+  auto start = MountScript(std::move(commands));
+  start.index = kJump;
   event::LiveScriptExecution().skip = static_cast<event::CutsceneSkip>(skip);
   SkipOpcodes()[0xE7] = NormalOpcodes()[0xE7] =
       guarded ? NativeJumpSlotBridge : VS::Event::ScriptJumpForward;
   SkipOpcodes()[0xE6] = NormalOpcodes()[0xE6] = ObserveStop;
-  event::opcodeSizes[0xE7] = 3;
   observations = 0;
   event::LiveScriptVm().SetThreadCursor(0, start);
   CHECK_FALSE(event::ExecuteLiveScriptThread(0));
   CHECK(observations == 1);
   CHECK(observed[0] ==
-        event::ScriptLocation{start.region,
-                              static_cast<std::uint32_t>(32 + displacement),
-                              start.generation});
+        event::ScriptLocation{start.region, target, start.generation});
   CHECK_FALSE(event::LiveScriptVm().ThreadCursor(0).Present());
 }
 
 void CheckLiveFlagBranch(FlagComparison sample, bool guarded, int skip) {
   const LiveVmFixture fixture;
   FlagDifferentialFixture flags;
-  auto command = FlagCommand(sample);
-  command[0] = 0xEF;
-  Bytes bytes(command.begin(), command.end());
-  bytes.insert(bytes.end(), {8, 0, 0xE3, 4, 0xE6});
-  const auto start = MountScript(std::move(bytes));
+  const auto command = FlagCommand(sample, sample.pair ? 0x41 : 0x40);
+  Command branch =
+      InSlot(0xEF, {command[0], command[1], command[2], command[3], 2, 0});
+  const auto start = MountScript({branch, InSlot(0xE3, {0xF1, 4}), Slot(0xE6)});
   InitializeFlagSample(sample);
   const bool fallthrough = FrozenFlagBranchHolds(sample);
   const Handler handler =
@@ -1450,8 +1444,6 @@ void CheckLiveFlagBranch(FlagComparison sample, bool guarded, int skip) {
   SkipOpcodes()[0xE3] = NormalOpcodes()[0xE3] = VS::Event::CommandSetTickSpeed;
   SkipOpcodes()[0xE6] = NormalOpcodes()[0xE6] =
       VS::Event::CommandStopScriptContext;
-  event::opcodeSizes[0xEF] = 6;
-  event::opcodeSizes[0xE3] = 2;
   event::LiveScriptVm().SetThreadCursor(0, start);
   CHECK_FALSE(event::ExecuteLiveScriptThread(0));
   CHECK_FALSE(event::LiveScriptVm().ThreadCursor(0).Present());
@@ -1479,11 +1471,10 @@ void CheckLiveBranchOperations(LiveFlagScenario scenario) {
 void CheckLiveFlagOperation(FlagComparison sample, bool guarded, int skip) {
   const LiveVmFixture fixture;
   FlagDifferentialFixture flags;
-  auto command = FlagCommand(sample);
-  command[0] = 0xED;
-  Bytes bytes(command.begin(), command.end());
-  bytes.push_back(0xE6);
-  const auto start = MountScript(std::move(bytes));
+  const auto command = FlagCommand(sample, sample.pair ? 0x51 : 0x50);
+  const auto start = MountScript(
+      {InSlot(0xED, {command[0], command[1], command[2], command[3]}),
+       Slot(0xE6)});
   InitializeFlagSample(sample);
   const auto expected = FrozenFlagResult(sample);
   const Handler handler =
@@ -1495,7 +1486,6 @@ void CheckLiveFlagOperation(FlagComparison sample, bool guarded, int skip) {
   SkipOpcodes()[0xED] = NormalOpcodes()[0xED] = handler;
   SkipOpcodes()[0xE6] = NormalOpcodes()[0xE6] =
       VS::Event::CommandStopScriptContext;
-  event::opcodeSizes[0xED] = 4;
   event::LiveScriptVm().SetThreadCursor(0, start);
   CHECK_FALSE(event::ExecuteLiveScriptThread(0));
   CHECK_FALSE(event::LiveScriptVm().ThreadCursor(0).Present());
@@ -1519,10 +1509,13 @@ struct LoopScenario {
   std::uint8_t initial;
 };
 
+// Sets the loop counter, then yields and loops back to the yield until the
+// counter runs out.
 event::ScriptLocation PrepareLoopScenario(LoopScenario scenario) {
   const auto start =
-      MountScript({0xE9, scenario.counter, scenario.initial, 0xE1, 0xEA,
-                   scenario.counter, 1, 0, 0xE3, 4, 0xE6});
+      MountScript({InSlot(0xE9, {0x49, scenario.counter, scenario.initial}),
+                   Slot(0xE1), InSlot(0xEA, {0x4A, scenario.counter, 1, 0}),
+                   InSlot(0xE3, {0xF1, 4}), Slot(0xE6)});
   event::LiveScriptExecution().skip =
       static_cast<event::CutsceneSkip>(scenario.skip);
   VS::State::tickSpeed = 2;
@@ -1534,9 +1527,6 @@ event::ScriptLocation PrepareLoopScenario(LoopScenario scenario) {
   SkipOpcodes()[0xE3] = NormalOpcodes()[0xE3] = VS::Event::CommandSetTickSpeed;
   SkipOpcodes()[0xE6] = NormalOpcodes()[0xE6] =
       VS::Event::CommandStopScriptContext;
-  event::opcodeSizes[0xE9] = 3;
-  event::opcodeSizes[0xEA] = 4;
-  event::opcodeSizes[0xE3] = 2;
   event::LiveScriptVm().SetThreadCursor(0, start);
   return start;
 }
@@ -1549,8 +1539,9 @@ void CheckLoopResult(std::uint8_t counter, std::uint8_t remaining,
 
 event::ScriptLocation PrepareCachedScenario(int skip, bool guarded,
                                             std::uint8_t operand) {
-  const auto start =
-      MountScript({0xE7, 0xFF, 1, 0xE8, operand, 6, 0, 0xE3, 4, 0xF0});
+  const auto start = MountScript({InSlot(0xE7, {0x46, 0xFF, 1}),
+                                  InSlot(0xE8, {0x47, operand, 3, 0}),
+                                  InSlot(0xE3, {0xF1, 4}), Slot(0xF0)});
   event::LiveScriptExecution().skip = static_cast<event::CutsceneSkip>(skip);
   VS::State::tickSpeed = 2;
   SkipOpcodes()[0xE7] = NormalOpcodes()[0xE7] =
@@ -1560,9 +1551,6 @@ event::ScriptLocation PrepareCachedScenario(int skip, bool guarded,
   SkipOpcodes()[0xE3] = NormalOpcodes()[0xE3] = VS::Event::CommandSetTickSpeed;
   SkipOpcodes()[0xF0] = NormalOpcodes()[0xF0] =
       VS::Event::CommandStopScriptContext;
-  event::opcodeSizes[0xE7] = 3;
-  event::opcodeSizes[0xE8] = 4;
-  event::opcodeSizes[0xE3] = 2;
   event::LiveScriptVm().SetThreadCursor(0, start);
   return start;
 }
@@ -1572,9 +1560,13 @@ void CheckCachedOutcome(int value, bool equal) {
   CHECK(VS::State::tickSpeed == (equal ? 2 : 4));
 }
 
+// Thread 0 starts thread 3 at index 1 (a two frame wait) and jumps to index 4
+// to wait for it.
 event::ScriptLocation PrepareContextScenario(int skip, bool guarded) {
   const auto start =
-      MountScript({0xE4, 3, 8, 0, 0xE2, 2, 0xE6, 0xE6, 0xE5, 3, 0xE3, 4, 0xE6});
+      MountScript({InSlot(0xE4, {0xF5, 3, 4, 0}), InSlot(0xE2, {0xF0, 2}),
+                   Slot(0xE6), Slot(0xE6), InSlot(0xE5, {0xF4, 3}),
+                   InSlot(0xE3, {0xF1, 4}), Slot(0xE6)});
   event::LiveScriptExecution().skip = static_cast<event::CutsceneSkip>(skip);
   VS::State::tickSpeed = 2;
   SkipOpcodes()[0xE4] = NormalOpcodes()[0xE4] =
@@ -1585,9 +1577,6 @@ event::ScriptLocation PrepareContextScenario(int skip, bool guarded) {
       guarded ? StopContextSlotBridge : VS::Event::CommandStopScriptContext;
   SkipOpcodes()[0xE2] = NormalOpcodes()[0xE2] = VS::Event::CommandWaitFrames;
   SkipOpcodes()[0xE3] = NormalOpcodes()[0xE3] = VS::Event::CommandSetTickSpeed;
-  event::opcodeSizes[0xE4] = 4;
-  event::opcodeSizes[0xE5] = event::opcodeSizes[0xE2] =
-      event::opcodeSizes[0xE3] = 2;
   auto& host = event::LiveScriptVm();
   host.SetWaitFrames(3, 0);
   host.SetThreadCursor(0, start);
@@ -1596,13 +1585,13 @@ event::ScriptLocation PrepareContextScenario(int skip, bool guarded) {
 
 event::ScriptLocation PrepareContextRelease(int operand, bool guarded) {
   const auto start =
-      MountScript({0xE5, static_cast<std::uint8_t>(operand), 0xE6, 0xE6});
+      MountScript({InSlot(0xE5, {0xF4, static_cast<std::uint8_t>(operand)}),
+                   Slot(0xE6), Slot(0xE6)});
   NormalOpcodes()[0xE5] =
       guarded ? WaitContextSlotBridge : VS::Event::CommandWaitScriptContext;
   NormalOpcodes()[0xE6] = VS::Event::CommandStopScriptContext;
-  event::opcodeSizes[0xE5] = 2;
   auto& host = event::LiveScriptVm();
-  const event::ScriptLocation target{start.region, 3, start.generation};
+  const event::ScriptLocation target{start.region, 2, start.generation};
   for (int thread = 0; thread < event::kScriptThreadCount; ++thread) {
     host.SetThreadCursor(thread, target);
   }
@@ -1646,7 +1635,7 @@ void CheckUnchangedTickSpeed() { CHECK(VS::State::tickSpeed == 2); }
 void CheckLoopScenario(LoopScenario scenario) {
   const LiveVmFixture fixture;
   const auto start = PrepareLoopScenario(scenario);
-  const event::ScriptLocation back{start.region, 4, start.generation};
+  const event::ScriptLocation back{start.region, 2, start.generation};
   CheckWaitDispatch(0);
   CheckThreadCursorMatches(0, back);
   CheckLoopResult(scenario.counter, scenario.initial, false);
@@ -1664,7 +1653,8 @@ void CheckLoopScenario(LoopScenario scenario) {
 void CheckWaitScenario(WaitScenario scenario) {
   const LiveVmFixture fixture;
   const auto start = MountScript(
-      {0xE2, static_cast<std::uint8_t>(scenario.duration), 0xE3, 4, 0xF0});
+      {InSlot(0xE2, {0xF0, static_cast<std::uint8_t>(scenario.duration)}),
+       InSlot(0xE3, {0xF1, 4}), Slot(0xF0)});
   event::LiveScriptExecution().skip =
       static_cast<event::CutsceneSkip>(scenario.skip);
   VS::State::tickSpeed = 2;
@@ -1674,7 +1664,6 @@ void CheckWaitScenario(WaitScenario scenario) {
       scenario.guarded ? TickSlotBridge : VS::Event::CommandSetTickSpeed;
   SkipOpcodes()[0xF0] = NormalOpcodes()[0xF0] =
       VS::Event::CommandStopScriptContext;
-  event::opcodeSizes[0xE2] = event::opcodeSizes[0xE3] = 2;
   auto& host = event::LiveScriptVm();
   host.SetWaitFrames(scenario.thread, 0);
   host.SetThreadCursor(scenario.thread, start);
@@ -1693,28 +1682,36 @@ void CheckWaitScenario(WaitScenario scenario) {
   }
 }
 
-void BindTestData(event::ScriptLocation start) {
-  auto& host = event::LiveScriptVm();
-  host.SetDialogStrings(start);
-  ++start.offset;
-  host.SetTextBoxFrameStyle(9, start);
-  ++start.offset;
-  host.SetVibrationPattern(7, start);
+// A program whose dialog line 0, frame style 9 and vibration pattern 7 carry
+// `tag`.
+std::shared_ptr<const event::ScriptProgram> TaggedDataProgram(
+    std::uint8_t tag) {
+  auto program = std::make_shared<event::ScriptProgram>();
+  program->commands = {Slot(0xF0)};
+  program->dialog = {Bytes{tag, tag, tag}};
+  VS::Menu::FrameDefinition frame;
+  frame.base_vertices = tag;
+  program->frame_styles[0] = frame;
+  program->vibrations[7] = {std::byte{tag}};
+  return program;
 }
 
-void CheckDataBytes(const event::ScriptDataLease& lease, std::uint8_t first,
-                    std::size_t length) {
-  const auto bytes = lease.Bytes();
-  if (!bytes || bytes->empty()) {
-    FAIL("Test data lease has no bytes");
-    return;
-  }
-  CHECK(bytes->size() == length);
-  CHECK(bytes->front() == first);
+// `program` is the TaggedDataProgram of `tag`.
+void CheckDataTag(const event::ScriptProgram& program, std::uint8_t tag) {
+  const auto line = event::ProgramDialogLine(program, 0);
+  REQUIRE(line);
+  CHECK(std::ranges::equal(*line, Bytes{tag, tag, tag}));
+  const VS::Menu::FrameDefinition* frame = event::ProgramFrameStyle(program, 9);
+  REQUIRE(frame != nullptr);
+  CHECK(frame->base_vertices == tag);
+  const auto pattern = event::ProgramVibration(program, 7);
+  REQUIRE(pattern.size() == 1);
+  CHECK(pattern.front() == std::byte{tag});
 }
 
 void CheckDataError(
-    const std::expected<event::ScriptDataLease, event::ScriptSourceError>& data,
+    const std::expected<std::shared_ptr<const event::ScriptProgram>,
+                        event::ScriptSourceError>& data,
     event::ScriptSourceError error) {
   REQUIRE_FALSE(data.has_value());
   if (!data) {
@@ -1731,7 +1728,7 @@ event::ScriptFlow NestedJump(const event::ScriptInstruction& instruction,
 
 event::ScriptFlow ReplaceTracedScript(const event::ScriptInstruction&,
                                       event::ScriptVmHost&) {
-  return event::ScriptFlow::JumpTo(MountScript({0xE6}));
+  return event::ScriptFlow::JumpTo(MountScript({Slot(0xE6)}));
 }
 
 void MarkRoomStopPending() {
@@ -1757,9 +1754,9 @@ void CheckContinuingRoomSources(std::uint64_t main_generation,
   const auto room = event::LiveRoomScriptSections();
   REQUIRE(room);
   if (room) {
-    CHECK(room->EntryScript().empty());
+    CHECK(room->EntryProgram() == nullptr);
   }
-  CheckMountedEntryCode(0x11, main_generation);
+  CheckMountedTags({0x11}, main_generation);
   CHECK(event::LeaseLiveScriptSource(event::ScriptRegion::kDoorEvents)
             .value()
             .Generation() == door_generation);
@@ -1772,7 +1769,7 @@ struct MountedRoomSources {
 };
 
 MountedRoomSources ImportTestRoomSources() {
-  auto entry = test_support::ScriptWithCode({0x11});
+  auto entry = test_support::TaggedScript({0x11});
   const auto doors = test_support::DoorScripts({{0x22}});
   VS::State::SetLiveScriptFlag(32, 0x7F);
   REQUIRE(event::ImportLiveRoomScripts({.entry_script = &entry,
@@ -1784,8 +1781,8 @@ MountedRoomSources ImportTestRoomSources() {
       event::LeaseLiveScriptSource(event::ScriptRegion::kEventScript)
           .value()
           .Generation();
-  entry.code.front() = std::byte{0x99};
-  CheckMountedEntryCode(0x11, main_generation);
+  entry.instructions.front().arguments[0] = 0x99;
+  CheckMountedTags({0x11}, main_generation);
   REQUIRE(event::LiveScriptVm().BindRoomDoorSource(0));
   const auto door_generation =
       event::LeaseLiveScriptSource(event::ScriptRegion::kDoorEvents)
@@ -1794,21 +1791,40 @@ MountedRoomSources ImportTestRoomSources() {
   return {event::LiveRoomScriptSections(), main_generation, door_generation};
 }
 
-// The live room's door entries 0 and 1 hold code 0x22 and 0x33; entry 2 has
+// The tags of the room's door entry `entry` (empty without a script).
+Bytes DoorTags(const event::RoomEventSections& room, std::size_t entry) {
+  const event::ScriptProgram* program = room.DoorProgram(entry);
+  return program != nullptr ? test_support::ScriptTags(*program) : Bytes{};
+}
+
+// The live room's door entries 0 and 1 hold tag 0x22 and 0x33; entry 2 has
 // no script to bind.
 void CheckLiveDoorScripts(const event::RoomEventSections& room) {
-  CHECK(std::ranges::equal(room.DoorScript(0),
-                           test_support::ScriptImage({0x22})));
-  CHECK(std::ranges::equal(room.DoorScript(1),
-                           test_support::ScriptImage({0x33})));
+  CHECK(DoorTags(room, 0) == Bytes{0x22});
+  CHECK(DoorTags(room, 1) == Bytes{0x33});
+  CHECK_FALSE(room.HasDoorScript(2));
   CHECK_FALSE(event::LiveScriptVm().BindRoomDoorSource(2));
+}
+
+std::size_t countedWaits = 0;
+event::ScriptFlow CountWait(const event::ScriptInstruction&,
+                            event::ScriptVmHost&) {
+  ++countedWaits;
+  return event::ScriptFlow::Of(event::ScriptFlowKind::kAdvance);
+}
+
+// A room entry script the import refuses: its first opcode is undefined.
+content::RoomEventScript InvalidEntryScript() {
+  auto script = test_support::TaggedScript({0x55});
+  script.instructions.front().opcode = 0xFC;
+  return script;
 }
 }  // namespace
 
 TEST_CASE("Production room event boundary publishes exact owned script sources",
           "[event-vm-live][room-triggers]") {
   LiveRoomFixture fixture;
-  auto entry = test_support::ScriptWithCode({0x55, 0x66});
+  auto entry = test_support::TaggedScript({0x55, 0x66});
   const std::vector triggers{test_support::Trigger({}, 9)};
   const auto doors = test_support::DoorScripts({{0x22}, {0x33}});
   const auto loaded = event::LoadLiveRoomEventSections({.triggers = triggers,
@@ -1820,16 +1836,17 @@ TEST_CASE("Production room event boundary publishes exact owned script sources",
   const auto source =
       event::LeaseLiveScriptSource(event::ScriptRegion::kEventScript);
   REQUIRE(source);
-  const auto image = test_support::ScriptImage({0x55, 0x66});
-  CHECK(std::ranges::equal(source->Bytes(), image));
-  entry.code[0] = std::byte{0};
-  CHECK(source->Bytes()[test_support::kScriptCodeAt] == 0x55);
+  REQUIRE(source->Program() != nullptr);
+  const Bytes tags{0x55, 0x66};
+  CHECK(test_support::ScriptTags(*source->Program()) == tags);
+  entry.instructions.front().arguments[0] = 0;
+  CHECK(test_support::ScriptTags(*source->Program()) == tags);
   const auto room = event::LiveRoomScriptSections();
   REQUIRE(room);
   CHECK(std::ranges::equal(room->Triggers(), triggers));
   CheckLiveDoorScripts(*room);
   event::FreeLiveRoomScripts();
-  CHECK(std::ranges::equal(source->Bytes(), image));
+  CHECK(test_support::ScriptTags(*source->Program()) == tags);
 }
 
 TEST_CASE("Native immediate flag arithmetic matches actual safe original cases",
@@ -1859,13 +1876,14 @@ TEST_CASE("Flag branches compare high bytes as unsigned like the original ASM",
   FlagDifferentialFixture fixture;
   VS::State::SetLiveScriptFlag(32, 0x80);
   VS::State::SetLiveScriptFlag(33, 0x7F);
-  const std::array<std::uint8_t, 8> immediate{0, 0, 0x80, 0x7F, 6, 0};
-  const std::array<std::uint8_t, 8> pair{0, 0, 0x80, 33, 6, 0};
-  const auto expected = event::ScriptFlow::JumpBy(6);
-  CHECK(event::ScriptBranchOnFlagImmediate({immediate, {}, 0},
-                                           event::LiveScriptVm()) == expected);
-  CHECK(event::ScriptBranchOnFlagPair({pair, {}, 0}, event::LiveScriptVm()) ==
+  const event::ScriptInstruction immediate{
+      test_support::CommandFromBytes({0x40, 0, 0x80, 0x7F, 6, 0}), {}, 0};
+  const event::ScriptInstruction pair{
+      test_support::CommandFromBytes({0x41, 0, 0x80, 33, 6, 0}), {}, 0};
+  const auto expected = event::ScriptFlow::Branch(6);
+  CHECK(event::ScriptBranchOnFlagImmediate(immediate, event::LiveScriptVm()) ==
         expected);
+  CHECK(event::ScriptBranchOnFlagPair(pair, event::LiveScriptVm()) == expected);
 }
 
 TEST_CASE("Native immediate flag branches match actual bounded original cases",
@@ -1935,7 +1953,7 @@ TEST_CASE("Native control bindings preserve normal and skip yield behavior",
   for (const int skip : {0, 2}) {
     for (const bool guarded : {false, true}) {
       const LiveVmFixture fixture;
-      const auto start = MountScript({0xE0, 0xE1, 0xF0});
+      const auto start = MountScript({Slot(0xE0), Slot(0xE1), Slot(0xF0)});
       event::LiveScriptExecution().skip =
           static_cast<event::CutsceneSkip>(skip);
       SkipOpcodes()[0xE0] = NormalOpcodes()[0xE0] =
@@ -2006,13 +2024,26 @@ struct RoomOpcodeStateFixture {
   RoomOpcodeStateFixture& operator=(RoomOpcodeStateFixture&&) = delete;
 };
 
-void RunRoomScript(Bytes bytes) {
-  const auto start = MountScript(std::move(bytes));
+// The commands of original code `code`: each opcode takes its catalog length,
+// the last one what remains.
+std::vector<Command> CommandsFromCode(const Bytes& code) {
+  std::vector<Command> commands;
+  for (std::size_t at = 0; at < code.size();) {
+    const auto length = std::min<std::size_t>(
+        static_cast<std::size_t>(std::max(event::OpcodeSize(code[at]), 1)),
+        code.size() - at);
+    commands.push_back(
+        test_support::CommandFromBytes(std::span{code}.subspan(at, length)));
+    at += length;
+  }
+  return commands;
+}
+
+void RunRoomScript(const Bytes& code) {
+  const auto start = MountScript(CommandsFromCode(code));
   NormalOpcodes()[0x61] = VS::Event::ScriptOverrideDepthCueDistance;
   NormalOpcodes()[0x62] = VS::Event::ScriptSetRoomLightingMode;
   NormalOpcodes()[0xF0] = VS::Event::CommandStopScriptContext;
-  event::opcodeSizes[0x61] = 3;
-  event::opcodeSizes[0x62] = 2;
   auto& host = event::LiveScriptVm();
   host.SetThreadCursor(0, start);
   CHECK_FALSE(event::ExecuteLiveScriptThread(0));
@@ -2080,9 +2111,9 @@ struct BackgroundOpcodeStateFixture {
       delete;
 };
 
-// Binds the background opcodes in both tables with their original sizes.
-event::ScriptLocation MountBackgroundScript(Bytes bytes) {
-  const auto start = MountScript(std::move(bytes));
+// Binds the background opcodes in both tables.
+event::ScriptLocation MountBackgroundScript(const Bytes& code) {
+  const auto start = MountScript(CommandsFromCode(code));
   const std::array bindings{
       std::pair<std::uint8_t, Handler>{
           0x73, VS::Event::ScriptSetRoomBackgroundVisible},
@@ -2103,12 +2134,6 @@ event::ScriptLocation MountBackgroundScript(Bytes bytes) {
     NormalOpcodes()[opcode] = handler;
     SkipOpcodes()[opcode] = handler;
   }
-  event::opcodeSizes[0x73] = 2;
-  event::opcodeSizes[0x75] = 1;
-  event::opcodeSizes[0x76] = 1;
-  event::opcodeSizes[0x7B] = 5;
-  event::opcodeSizes[0x7C] = 2;
-  event::opcodeSizes[0x7E] = 4;
   event::LiveScriptVm().SetThreadCursor(0, start);
   return start;
 }
@@ -2148,7 +2173,7 @@ TEST_CASE("Native background release yields only while skipping",
       // The release yielded before the visibility opcode ran.
       CHECK(VS::Field::isTiledBackgroundEnabled == 0);
       CHECK(host.ThreadCursor(0) == event::ScriptLocation{start.region,
-                                                          start.offset + 1,
+                                                          start.index + 1,
                                                           start.generation});
       CHECK_FALSE(event::ExecuteLiveScriptThread(0));
     }
@@ -2210,19 +2235,14 @@ void SetTransitionStep(VS::Field::TransitionStep step) {
 
 // Mounts a script whose screen opcodes use the native bindings and points
 // thread 0 at it.
-void MountScreenScript(Bytes bytes) {
-  const auto start = MountScript(std::move(bytes));
+void MountScreenScript(const Bytes& code) {
+  const auto start = MountScript(CommandsFromCode(code));
   NormalOpcodes()[0x69] = VS::Event::ScriptFadeOutAndWait;
   NormalOpcodes()[0x6B] = VS::Event::ScriptSetWipeAngle;
   NormalOpcodes()[0x6C] = VS::Event::ScriptConfigureScreenTransition;
   NormalOpcodes()[0x6E] = VS::Event::ScriptWaitForScreenTransition;
   NormalOpcodes()[0x70] = VS::Event::ScriptTransformPalettes;
   NormalOpcodes()[0xF0] = VS::Event::CommandStopScriptContext;
-  event::opcodeSizes[0x69] = 4;
-  event::opcodeSizes[0x6B] = 2;
-  event::opcodeSizes[0x6C] = 4;
-  event::opcodeSizes[0x6E] = 1;
-  event::opcodeSizes[0x70] = 8;
   event::LiveScriptVm().SetThreadCursor(0, start);
 }
 }  // namespace
@@ -2364,23 +2384,16 @@ struct SplashOpcodeStateFixture {
 };
 
 // Binds the splash opcodes and the stop opcode in both tables, runs thread 0
-// from the script's start and returns the cursor offset it stopped at, or -1
+// from the script's start and returns the cursor index it stopped at, or -1
 // when the script finished.
-int RunSplashScript(Bytes bytes) {
-  const auto start = MountScript(std::move(bytes));
-  constexpr std::array<std::pair<std::uint8_t, std::uint8_t>, 6> kSizes{{
-      {0x0C, 1},
-      {0x16, 4},
-      {0x17, 6},
-      {0x18, 7},
-      {0x19, 1},
-      {0x1A, 1},
-  }};
-  for (std::size_t index = 0; index < kSizes.size(); ++index) {
-    const auto [opcode, size] = kSizes.at(index);
+int RunSplashScript(const Bytes& code) {
+  const auto start = MountScript(CommandsFromCode(code));
+  constexpr std::array<std::uint8_t, 6> kOpcodes{0x0C, 0x16, 0x17,
+                                                 0x18, 0x19, 0x1A};
+  for (std::size_t index = 0; index < kOpcodes.size(); ++index) {
+    const std::uint8_t opcode = kOpcodes.at(index);
     SkipOpcodes()[opcode] = NormalOpcodes()[opcode] =
         kSplashControlEntries.at(index).handler;
-    event::opcodeSizes[opcode] = size;
   }
   SkipOpcodes()[0xF0] = NormalOpcodes()[0xF0] =
       VS::Event::CommandStopScriptContext;
@@ -2388,7 +2401,7 @@ int RunSplashScript(Bytes bytes) {
   host.SetThreadCursor(0, start);
   static_cast<void>(event::ExecuteLiveScriptThread(0));
   const event::ScriptLocation cursor = host.ThreadCursor(0);
-  return cursor.Present() ? static_cast<int>(cursor.offset) : -1;
+  return cursor.Present() ? static_cast<int>(cursor.index) : -1;
 }
 }  // namespace
 
@@ -2405,7 +2418,7 @@ TEST_CASE("Native splash bindings load a set and wait for its file",
   const LiveVmFixture fixture;
   const SplashOpcodeStateFixture splash;
   // STAFF011.GIM (image 0) at page 25, then the file wait holds.
-  CHECK(RunSplashScript({0x16, 0x00, 0x00, 25, 0x0C, 0xF0}) == 4);
+  CHECK(RunSplashScript({0x16, 0x00, 0x00, 25, 0x0C, 0xF0}) == 1);
   REQUIRE(VS::Render::LiveGimImagesPresent());
   CHECK(VS::Render::LiveGimImageLoading() == 1);
 }
@@ -2430,7 +2443,7 @@ void ConfigureAndTweenLayerOne() {
   REQUIRE(VS::Render::LiveGimImagesPresent());
   event::SetLiveSplashTween(1, {.duration = 5});
   CHECK(RunSplashScript({0x17, 0x41, 0x80, 0x7F, 0x20, 0x90, 0x18, 0x10, 0xF0,
-                         0x40, 0xFF, 0x45, 30, 0x1A, 0xF0}) == 13);
+                         0x40, 0xFF, 0x45, 30, 0x1A, 0xF0}) == 2);
 }
 }  // namespace
 
@@ -2522,10 +2535,9 @@ struct EnvironmentOpcodeStateFixture {
       delete;
 };
 
-// Binds the particle, variation and mute opcodes in both tables with their
-// original sizes.
-void RunEnvironmentScript(Bytes bytes) {
-  const auto start = MountScript(std::move(bytes));
+// Binds the particle, variation and mute opcodes in both tables.
+void RunEnvironmentScript(const Bytes& code) {
+  const auto start = MountScript(CommandsFromCode(code));
   const std::array bindings{
       std::pair<std::uint8_t, Handler>{
           0x77, VS::Event::ScriptSetEnvironmentParticles},
@@ -2540,9 +2552,6 @@ void RunEnvironmentScript(Bytes bytes) {
     NormalOpcodes()[opcode] = handler;
     SkipOpcodes()[opcode] = handler;
   }
-  event::opcodeSizes[0x77] = 5;
-  event::opcodeSizes[0x78] = 2;
-  event::opcodeSizes[0x7A] = 2;
   auto& host = event::LiveScriptVm();
   host.SetThreadCursor(0, start);
   CHECK_FALSE(event::ExecuteLiveScriptThread(0));
@@ -2613,12 +2622,12 @@ TEST_CASE("Native tick binding preserves the existing byte selector policy",
     for (int operand = 0; operand < 256; ++operand) {
       const LiveVmFixture fixture;
       const auto start =
-          MountScript({0xE3, static_cast<std::uint8_t>(operand), 0xF0});
+          MountScript({InSlot(0xE3, {0xF1, static_cast<std::uint8_t>(operand)}),
+                       Slot(0xF0)});
       VS::State::tickSpeed = 2;
       NormalOpcodes()[0xE3] =
           guarded ? TickSlotBridge : VS::Event::CommandSetTickSpeed;
       NormalOpcodes()[0xF0] = VS::Event::CommandStopScriptContext;
-      event::opcodeSizes[0xE3] = 2;
       auto& host = event::LiveScriptVm();
       host.SetThreadCursor(0, start);
       CHECK_FALSE(event::ExecuteLiveScriptThread(0));
@@ -2634,8 +2643,8 @@ TEST_CASE("Native context bindings preserve embedded child scheduling",
     for (const bool guarded : {false, true}) {
       const LiveVmFixture fixture;
       const auto start = PrepareContextScenario(skip, guarded);
-      const event::ScriptLocation caller{start.region, 8, start.generation};
-      const event::ScriptLocation child{start.region, 4, start.generation};
+      const event::ScriptLocation caller{start.region, 4, start.generation};
+      const event::ScriptLocation child{start.region, 1, start.generation};
       CheckWaitDispatch(0);
       CheckThreadCursorMatches(0, caller);
       CheckThreadCursorMatches(3, child);
@@ -2656,7 +2665,7 @@ TEST_CASE("Native context wait bindings preserve all encoded release selectors",
     for (int operand = 0; operand < 256; ++operand) {
       const LiveVmFixture fixture;
       const auto start = PrepareContextRelease(operand, guarded);
-      const event::ScriptLocation target{start.region, 3, start.generation};
+      const event::ScriptLocation target{start.region, 2, start.generation};
       CheckWaitDispatch(0);
       const bool released = (operand & 0x80) != 0;
       CheckThreadCursorMatches(0, released ? event::ScriptLocation{} : start);
@@ -2723,7 +2732,7 @@ TEST_CASE("Native loop sentinel never touches the bounded counter bank",
       host.SetLoopCounter(counter, 0x55);
     }
     const auto start = PrepareLoopScenario({2, guarded, 0xFF, 7});
-    const event::ScriptLocation back{start.region, 4, start.generation};
+    const event::ScriptLocation back{start.region, 2, start.generation};
     for (int frame = 0; frame < 3; ++frame) {
       CheckWaitDispatch(0);
       CheckThreadCursorMatches(0, back);
@@ -2772,12 +2781,12 @@ TEST_CASE("Native flag branch bindings preserve all unsigned comparison modes",
   }
 }
 
-TEST_CASE("Native shared jump binding preserves signed target boundaries",
+TEST_CASE("Native shared jump binding reaches earlier and later targets",
           "[event-vm-live][control-opcode]") {
   for (const int skip : {0, 2}) {
     for (const bool guarded : {false, true}) {
-      for (const int displacement : {-32, -17, -1, 3, 17, 31}) {
-        CheckNativeJumpTarget(displacement, guarded, skip);
+      for (const std::uint32_t target : {0U, 15U, 31U, 35U, 49U, 63U}) {
+        CheckNativeJumpTarget(target, guarded, skip);
       }
     }
   }
@@ -2932,10 +2941,10 @@ TEST_CASE("Native timer configuration selects the original modes and scopes",
           "[event-vm-live][control-opcode]") {
   const LiveVmFixture fixture;
   const FlagDifferentialFixture flags;
-  const auto start = MountScript({0xE9, 1, 3, 1, 0, 0, 0, 0xE6});
+  const auto start =
+      MountScript({InSlot(0xE9, {0x5A, 1, 3, 1, 0, 0, 0}), Slot(0xE6)});
   NormalOpcodes()[0xE9] = VS::Event::ScriptConfigureTimer;
   NormalOpcodes()[0xE6] = VS::Event::CommandStopScriptContext;
-  event::opcodeSizes[0xE9] = 7;
   VS::State::sceneTimer = {};
   event::LiveScriptVm().SetThreadCursor(0, start);
   CHECK_FALSE(event::ExecuteLiveScriptThread(0));
@@ -2946,21 +2955,19 @@ TEST_CASE("Native timer configuration selects the original modes and scopes",
   CHECK(VS::State::sceneTimer.reset_scope == 3);
 }
 
-TEST_CASE(
-    "Native file wait bindings preserve pending ready and failed transitions",
-    "[event-vm-live][control-opcode]") {
+TEST_CASE("Native file wait bindings advance without a pending event file",
+          "[event-vm-live][control-opcode]") {
   for (const int skip : {0, 2}) {
     for (const bool guarded : {false, true}) {
-      for (int state = 0; state < 4; ++state) {
-        CheckLiveFileWait(guarded, skip, state);
+      for (const bool refused_load : {false, true}) {
+        CheckLiveFileWait(guarded, skip, refused_load);
       }
     }
   }
 }
 
-TEST_CASE(
-    "Native chained load bindings retain staging until completed adoption",
-    "[event-vm-live][control-opcode]") {
+TEST_CASE("Native chained load bindings discard the buffer of a refused load",
+          "[event-vm-live][control-opcode]") {
   for (const int skip : {0, 2}) {
     for (const bool guarded : {false, true}) {
       CheckLiveChainedLoad(guarded, skip);
@@ -2981,12 +2988,12 @@ TEST_CASE("Native invalid opcode bindings preserve diagnostic continuation",
           "[event-vm-live][control-opcode]") {
   for (const bool guarded : {false, true}) {
     const LiveVmFixture fixture;
-    const auto start = MountScript({0xE9, 0xE3, 4, 0xE6});
+    const auto start =
+        MountScript({Slot(0xE9), InSlot(0xE3, {0xF1, 4}), Slot(0xE6)});
     NormalOpcodes()[0xE9] = guarded ? InvalidOpcodeSlotBridge
                                     : VS::Event::ScriptReportInvalidOpcode;
     NormalOpcodes()[0xE3] = VS::Event::CommandSetTickSpeed;
     NormalOpcodes()[0xE6] = VS::Event::CommandStopScriptContext;
-    event::opcodeSizes[0xE3] = 2;
     VS::State::tickSpeed = 2;
     event::LiveScriptVm().SetThreadCursor(0, start);
     CHECK_FALSE(event::ExecuteLiveScriptThread(0));
@@ -3063,43 +3070,37 @@ TEST_CASE("Native actor reference adapter preserves slot and special selectors",
   }
 }
 
-TEST_CASE("Native queue helper preserves owned destinations and busy staging",
+TEST_CASE("Native queue helper refuses an event file the data store lacks",
           "[event-vm-live][event-queue-init]") {
   for (const auto destination :
        {event::EventBuffer::kScript, event::EventBuffer::kChained}) {
     const LiveVmFixture fixture;
-    const auto start = MountScript({0x55});
+    const content::DataStore::ScopedOverride no_data;
+    const auto start =
+        MountScript({test_support::CommandFromBytes({0xF0, 0x55})});
     auto& host = event::LiveScriptVm();
     host.SetEventId(1);
     if (destination == event::EventBuffer::kChained) {
       REQUIRE(host.AllocateChainedEventBuffer());
     }
-    REQUIRE(event::QueueEventScriptLoad(destination, host));
-    auto& request = PendingRequest();
-    void* const owner_buffer = request.destination;
-    CHECK(host.EventFile() == event::EventFileStatus::kLoading);
     CHECK_FALSE(event::QueueEventScriptLoad(destination, host));
-    CHECK(PendingRequest().destination == owner_buffer);
-    CheckMountedByte(0x55, start.generation);
-    CompleteSyntheticFile(0xAA);
+    CHECK(host.EventFile() == event::EventFileStatus::kNone);
     host.ReleaseEventFile();
-    if (destination == event::EventBuffer::kChained) {
-      REQUIRE(host.AdoptChainedEvent());
-    }
-    CheckMountedByte(0xAA, start.generation + 1);
+    CHECK_FALSE(host.AdoptChainedEvent());
+    CheckMountedTags({0x55}, start.generation);
   }
 }
 
 namespace {
-void CheckInitializedLiveScriptState(
-    event::ScriptVmHost& host, const VS::Content::DiscQueueSlot& request) {
-  CHECK(request.state == VS::Content::DiscRequestState::kFree);
+void CheckInitializedLiveScriptState(event::ScriptVmHost& host) {
   CHECK(host.EventFile() == event::EventFileStatus::kNone);
   CHECK(host.Phase() == event::PlaybackPhase::kIdle);
   CHECK_FALSE(host.StartConfirmed());
   CHECK_FALSE(host.MainThreadFinished());
   CHECK_FALSE(host.ChainedEventLoaded());
   CHECK_FALSE(host.SubroutineReturn().Present());
+  // Initialization discarded the chained buffer.
+  CHECK(host.AllocateChainedEventBuffer());
 }
 
 void CheckInitializedLiveThread(event::ScriptVmHost& host, int thread) {
@@ -3111,11 +3112,10 @@ void CheckInitializedLiveThread(event::ScriptVmHost& host, int thread) {
 TEST_CASE("Native opcode initialization cancels staging and resets all threads",
           "[event-vm-live][event-queue-init]") {
   const LiveVmFixture fixture;
-  const auto start = MountScript({0x55});
+  const content::DataStore::ScopedOverride no_data;
+  const auto start = MountScript({Slot(0xF0)});
   auto& host = event::LiveScriptVm();
   REQUIRE(host.AllocateChainedEventBuffer());
-  REQUIRE(host.QueueEventFileLoad(1, event::EventBuffer::kChained));
-  auto& request = PendingRequest();
   host.SetPhase(event::PlaybackPhase::kRunning);
   host.SetStartConfirmed(true);
   host.SetMainThreadFinished(true);
@@ -3126,7 +3126,7 @@ TEST_CASE("Native opcode initialization cancels staging and resets all threads",
     host.SetWaitFrames(thread, 17);
   }
   REQUIRE(event::InitializeLiveScriptOpcodeTable());
-  CheckInitializedLiveScriptState(host, request);
+  CheckInitializedLiveScriptState(host);
   for (int thread = 0; thread < 4; ++thread) {
     CheckInitializedLiveThread(host, thread);
   }
@@ -3222,8 +3222,8 @@ TEST_CASE("Native cutscene end bindings preserve skip snapshots and targets",
           "[event-vm-live][control-opcode]") {
   for (const bool guarded : {false, true}) {
     for (const int previous : {0, 1, 2, 3, 128, 255}) {
-      for (const int displacement : {-32, -1, 3, 31}) {
-        CheckLiveCutsceneEnd({previous, displacement, guarded, true});
+      for (const std::uint32_t target : {0U, 31U, 35U, 63U}) {
+        CheckLiveCutsceneEnd({previous, target, guarded, true});
       }
       CheckLiveCutsceneEnd({previous, 0, guarded, false});
     }
@@ -3235,17 +3235,17 @@ TEST_CASE("Native saved return binding preserves missing and stale locations",
   for (const bool guarded : {false, true}) {
     for (const int mode : {0, 1, 2}) {
       const LiveVmFixture fixture;
-      const auto start = MountScript({0xE8, 0xE3, 4, 0xE6});
+      const auto start =
+          MountScript({Slot(0xE8), InSlot(0xE3, {0xF1, 4}), Slot(0xE6)});
       NormalOpcodes()[0xE8] = guarded ? NativeReturnSlotBridge
                                       : VS::Event::ScriptReturnToSavedAddress;
       NormalOpcodes()[0xE3] = VS::Event::CommandSetTickSpeed;
       NormalOpcodes()[0xE6] = VS::Event::CommandStopScriptContext;
-      event::opcodeSizes[0xE3] = 2;
       VS::State::tickSpeed = 2;
       auto& host = event::LiveScriptVm();
       if (mode != 0) {
         host.SetSubroutineReturn(
-            {start.region, 3, start.generation + (mode == 2 ? 1 : 0)});
+            {start.region, 2, start.generation + (mode == 2 ? 1 : 0)});
       }
       host.SetThreadCursor(0, start);
       CHECK_FALSE(event::ExecuteLiveScriptThread(0));
@@ -3255,65 +3255,68 @@ TEST_CASE("Native saved return binding preserves missing and stale locations",
   }
 }
 
+namespace {
+// A jump at index 0 over the stop at index 1 to the stop at index 2.
+std::vector<Command> JumpOverScript() {
+  return {test_support::CommandFromBytes({0x42, 2, 0}), Slot(0xF0), Slot(0xF0)};
+}
+}  // namespace
+
 TEST_CASE("Live VM dispatch carries typed jumps without pointer results",
           "[event-vm-live]") {
   const LiveVmFixture fixture;
-  const auto start = MountScript({0x42, 3, 0, 0xF0});
+  const auto start = MountScript(JumpOverScript());
   observations = 0;
   NormalOpcodes()[0x42] = ObserveJump;
   NormalOpcodes()[0xF0] = ObserveStop;
-  event::opcodeSizes[0x42] = 3;
   event::LiveScriptVm().SetThreadCursor(0, start);
   CHECK_FALSE(event::ExecuteLiveScriptThread(0));
   CHECK(observations == 2);
   CHECK(observed[0] == start);
   CHECK(observed[1] ==
-        event::ScriptLocation{start.region, 3, start.generation});
+        event::ScriptLocation{start.region, 2, start.generation});
   CHECK_FALSE(event::LiveScriptVm().ThreadCursor(0).Present());
 }
 
 TEST_CASE("Live VM routes the original control handler through typed dispatch",
           "[event-vm-live]") {
   const LiveVmFixture fixture;
-  const auto start = MountScript({0x42, 3, 0, 0xF0});
+  const auto start = MountScript(JumpOverScript());
   observations = 0;
   NormalOpcodes()[0x42] = VS::Event::ScriptJumpForward;
   NormalOpcodes()[0xF0] = ObserveStop;
-  event::opcodeSizes[0x42] = 3;
   event::LiveScriptVm().SetThreadCursor(0, start);
   CHECK_FALSE(event::ExecuteLiveScriptThread(0));
   REQUIRE(observations == 1);
   CHECK(observed[0] ==
-        event::ScriptLocation{start.region, 3, start.generation});
+        event::ScriptLocation{start.region, 2, start.generation});
 }
 
 TEST_CASE("Live VM selects typed control handlers from the skip table",
           "[event-vm-live]") {
   const LiveVmFixture fixture;
-  const auto start = MountScript({0x42, 3, 0, 0xF0});
+  const auto start = MountScript(JumpOverScript());
   observations = 0;
   event::LiveScriptExecution().skip = event::CutsceneSkip::kSkipping;
   NormalOpcodes()[0x42] = MalformedJump;
   SkipOpcodes()[0x42] = VS::Event::ScriptJumpForward;
   SkipOpcodes()[0xF0] = ObserveStop;
-  event::opcodeSizes[0x42] = 3;
   event::LiveScriptVm().SetThreadCursor(0, start);
   CHECK_FALSE(event::ExecuteLiveScriptThread(0));
   REQUIRE(observations == 1);
   CHECK(observed[0] ==
-        event::ScriptLocation{start.region, 3, start.generation});
+        event::ScriptLocation{start.region, 2, start.generation});
 }
 
 TEST_CASE("Live VM original loop handler obeys the bounded counter contract",
           "[event-vm-live]") {
   const LiveVmFixture fixture;
-  const auto start = MountScript({0xE1, 20, 7, 0xF0});
+  const auto start = MountScript({InSlot(0xE1, {0x49, 20, 7}), Slot(0xF0)});
   observations = 0;
   auto& counters = event::LiveScriptExecution().loop_counters;
   std::ranges::fill(counters, 0x55);
   NormalOpcodes()[0xE1] = VS::Event::ScriptSetLoopCounter;
   NormalOpcodes()[0xF0] = ObserveStop;
-  event::opcodeSizes[0xE1] = 3;
   event::LiveScriptVm().SetThreadCursor(0, start);
   CHECK_FALSE(event::ExecuteLiveScriptThread(0));
   CHECK(std::ranges::all_of(counters,
@@ -3324,7 +3327,7 @@ TEST_CASE("Live VM original loop handler obeys the bounded counter contract",
 TEST_CASE("Live VM original return handler uses the owned native location",
           "[event-vm-live]") {
   const LiveVmFixture fixture;
-  const auto start = MountScript({0xE1, 0xF3, 0xF0});
+  const auto start = MountScript({Slot(0xE1), Slot(0xF3), Slot(0xF0)});
   observations = 0;
   NormalOpcodes()[0xE1] = VS::Event::ScriptReturnToSavedAddress;
   NormalOpcodes()[0xF3] = ObserveStop;
@@ -3349,7 +3352,8 @@ TEST_CASE("Live VM stops a thread on a malformed jump or unregistered opcode",
           "[event-vm-live]") {
   for (const bool registered : {true, false}) {
     const LiveVmFixture fixture;
-    const auto start = MountScript({0x42, 0, 0});
+    const auto start =
+        MountScript({test_support::CommandFromBytes({0x42, 0, 0})});
     NormalOpcodes()[0x42] = registered ? MalformedJump : nullptr;
     event::LiveScriptVm().SetThreadCursor(0, start);
     CHECK_FALSE(event::ExecuteLiveScriptThread(0));
@@ -3416,10 +3420,9 @@ void CheckLiveExecutionCancelled() {
 TEST_CASE("Live VM cancellation stops every thread and clears its state",
           "[event-vm-live][session-reset][issue-59]") {
   const LiveVmFixture fixture;
-  const auto start = MountScript({0xE2, 4, 0xF0});
+  const auto start = MountScript({InSlot(0xE2, {0xF0, 4}), Slot(0xF0)});
   NormalOpcodes()[0xE2] = event::CommandWaitFrames;
   NormalOpcodes()[0xF0] = ObserveStop;
-  event::opcodeSizes[0xE2] = 2;
   auto& host = event::LiveScriptVm();
   host.SetThreadCursor(0, start);
   const int fresh_frames = FramesUntilStop();
@@ -3432,20 +3435,20 @@ TEST_CASE("Live VM cancellation stops every thread and clears its state",
   CheckLiveCursorsCancelled();
   CheckLiveExecutionCancelled();
   CHECK(event::UpdateLiveEventPlayback() == 0);
-  CheckMountedByte(0xE2, start.generation);
+  CheckMountedGeneration(start.generation);
 
   // Re-entry runs the still-mounted script as a fresh execution: the
   // cancelled wait does not carry over.
   host.SetThreadCursor(0, start);
   CHECK(FramesUntilStop() == fresh_frames);
   CHECK(observed[0] ==
-        event::ScriptLocation{start.region, 2, start.generation});
+        event::ScriptLocation{start.region, 1, start.generation});
 }
 
 TEST_CASE("Live VM reset cancels execution and unmounts its sources",
           "[event-vm-live][session-reset][issue-59]") {
   const LiveVmFixture fixture;
-  const auto start = MountScript({0xE2, 4, 0xF0});
+  const auto start = MountScript({InSlot(0xE2, {0xF0, 4}), Slot(0xF0)});
   auto& host = event::LiveScriptVm();
   auto& execution = event::LiveScriptExecution();
   host.SetThreadCursor(1, start);
@@ -3462,158 +3465,85 @@ TEST_CASE("Live VM reset cancels execution and unmounts its sources",
   CHECK_FALSE(event::LeaseLiveScriptSource(event::ScriptRegion::kEventScript));
 }
 
-TEST_CASE("Live VM file publication waits for completed owned staging",
-          "[event-vm-live][disc-lifetime]") {
-  const LiveVmFixture fixture;
-  const auto start = MountScript({0x55});
-  auto& host = event::LiveScriptVm();
-  REQUIRE(host.QueueEventFileLoad(0, event::EventBuffer::kScript));
-  CHECK(host.EventFile() == event::EventFileStatus::kLoading);
-  CheckMountedByte(0x55, start.generation);
-  CompleteSyntheticFile(0xAA);
-  host.ReleaseEventFile();
-  CHECK(host.EventFile() == event::EventFileStatus::kNone);
-  CheckMountedByte(0xAA, start.generation + 1);
-}
-
-TEST_CASE("Live VM cancellation stops deferred writes and releases its slot",
-          "[event-vm-live][disc-lifetime]") {
-  const LiveVmFixture fixture;
-  const auto start = MountScript({0x55});
-  auto& host = event::LiveScriptVm();
-  REQUIRE(host.QueueEventFileLoad(0, event::EventBuffer::kScript));
-  auto& request = PendingRequest();
-  REQUIRE(content::BeginLiveDiscRead(-1, 4, request.destination));
-  host.CancelEventFile();
-  CHECK(host.EventFile() == event::EventFileStatus::kNone);
-  CHECK(request.state == VS::Content::DiscRequestState::kFree);
-  CHECK(VS::Content::discDriveState.destination == nullptr);
-  content::UpdateLiveDiscCommands();
-  CHECK(content::LiveDiscState() == VS::Content::DiscDriveState::kIdle);
-  CheckMountedByte(0x55, start.generation);
-}
-
-TEST_CASE("Live VM cancellation cannot release a reused terminal queue slot",
-          "[event-vm-live][disc-lifetime]") {
-  const LiveVmFixture fixture;
-  auto& host = event::LiveScriptVm();
-  REQUIRE(host.QueueEventFileLoad(0, event::EventBuffer::kScript));
-  auto& original = PendingRequest();
-  const auto file = original.file;
-  content::ReleaseLiveDiscRequest(&original);
-  auto* replacement = content::AllocateLiveDiscRequest(&file);
-  REQUIRE(replacement == &original);
-  std::array<std::byte, event::kEventScriptBytes> other{};
-  content::EnqueueLiveDiscRequest(replacement, other.data());
-  REQUIRE(content::CancelLiveDiscWrites(other));
-  CHECK(host.EventFile() == event::EventFileStatus::kFailed);
-  host.CancelEventFile();
-  CHECK(replacement->state == VS::Content::DiscRequestState::kError);
-  content::ReleaseLiveDiscRequest(replacement);
-}
-
-TEST_CASE("Live VM chained storage publishes only after completed adoption",
-          "[event-vm-live][disc-lifetime]") {
-  const LiveVmFixture fixture;
-  const auto start = MountScript({0x55});
-  auto& host = event::LiveScriptVm();
-  REQUIRE(host.AllocateChainedEventBuffer());
-  REQUIRE(host.QueueEventFileLoad(1, event::EventBuffer::kChained));
-  CHECK_FALSE(host.AdoptChainedEvent());
-  CompleteSyntheticFile(0x77);
-  host.ReleaseEventFile();
-  CheckMountedByte(0x55, start.generation);
-  REQUIRE(host.AdoptChainedEvent());
-  CheckMountedByte(0x77, start.generation + 1);
-}
-
-TEST_CASE("Live VM data leases retain exact bytes across rebinding and reset",
+TEST_CASE("Live VM data leases retain their program across rebinding and reset",
           "[event-vm-live][script-sources]") {
   const LiveVmFixture fixture;
-  std::weak_ptr<const Bytes> old_lifetime;
-  BindTestData(MountScript({0x11, 0x22, 0x33}, &old_lifetime));
-  std::array leases{event::LeaseLiveDialogStrings().value(),
-                    event::LeaseLiveTextBoxFrame(9).value(),
-                    event::LeaseLiveVibrationPattern(7).value()};
-  std::weak_ptr<const Bytes> new_lifetime;
-  BindTestData(MountScript({0x44, 0x55, 0x66}, &new_lifetime));
-  CheckDataBytes(event::LeaseLiveDialogStrings().value(), 0x44, 3);
-  CheckDataBytes(event::LeaseLiveTextBoxFrame(9).value(), 0x55, 2);
-  CheckDataBytes(event::LeaseLiveVibrationPattern(7).value(), 0x66, 1);
+  auto& host = event::LiveScriptVm();
+  std::weak_ptr<const event::ScriptProgram> old_lifetime;
+  host.SetScriptData(test_support::MountLiveEventScript(TaggedDataProgram(0x11),
+                                                        &old_lifetime));
+  auto lease = event::LeaseLiveScriptData().value();
+  std::weak_ptr<const event::ScriptProgram> new_lifetime;
+  host.SetScriptData(test_support::MountLiveEventScript(TaggedDataProgram(0x44),
+                                                        &new_lifetime));
+  CheckDataTag(*event::LeaseLiveScriptData().value(), 0x44);
   event::ResetLiveScriptRuntime();
   CHECK(new_lifetime.expired());
   CHECK_FALSE(old_lifetime.expired());
-  CheckDataBytes(leases[0], 0x11, 3);
-  CheckDataBytes(leases[1], 0x22, 2);
-  CheckDataBytes(leases[2], 0x33, 1);
-  leases = {};
+  CheckDataTag(*lease, 0x11);
+  lease.reset();
   CHECK(old_lifetime.expired());
 }
 
-TEST_CASE("Live VM data access rejects absent slots and invalid indices",
+TEST_CASE("Live VM data access rejects absent data and invalid indices",
           "[event-vm-live][script-sources]") {
   const LiveVmFixture fixture;
-  CheckDataError(event::LeaseLiveDialogStrings(),
+  CheckDataError(event::LeaseLiveScriptData(),
                  event::ScriptSourceError::kMissingOwner);
-  CheckDataError(event::LeaseLiveTextBoxFrame(9),
-                 event::ScriptSourceError::kMissingOwner);
-  CheckDataError(event::LeaseLiveVibrationPattern(7),
-                 event::ScriptSourceError::kMissingOwner);
-  for (const int style : {-1, event::kTextBoxFrameStyleCount}) {
-    CheckDataError(event::LeaseLiveTextBoxFrame(style),
-                   event::ScriptSourceError::kExtent);
+  const auto program = TaggedDataProgram(0x11);
+  CHECK_FALSE(event::ProgramDialogLine(*program, 1).has_value());
+  for (const int style :
+       {-1, event::kTextBoxFrameStyleFirst - 1,
+        event::kTextBoxFrameStyleFirst + 1, event::kTextBoxFrameStyleCount}) {
+    CHECK(event::ProgramFrameStyle(*program, style) == nullptr);
   }
-  for (const int pattern : {-1, event::kVibrationPatternSlots}) {
-    CheckDataError(event::LeaseLiveVibrationPattern(pattern),
-                   event::ScriptSourceError::kExtent);
+  for (const int pattern : {-1, 6, event::kVibrationPatternSlots}) {
+    CHECK(event::ProgramVibration(*program, pattern).empty());
   }
 }
 
 TEST_CASE("Live VM data bindings reject stale and out of range locations",
           "[event-vm-live][script-sources]") {
   const LiveVmFixture fixture;
-  auto location = MountScript({0x11, 0x22, 0x33});
-  BindTestData(location);
-  auto lease = event::LeaseLiveDialogStrings().value();
-  ++location.generation;
-  event::LiveScriptVm().SetDialogStrings(location);
-  CheckDataError(event::LeaseLiveDialogStrings(),
-                 event::ScriptSourceError::kMissingOwner);
-  CheckDataBytes(lease, 0x11, 3);
-  lease.location = location;
-  CHECK_FALSE(lease.Bytes().has_value());
-  --location.generation;
-  location.offset = 3;
-  event::LiveScriptVm().SetTextBoxFrameStyle(9, location);
-  CheckDataError(event::LeaseLiveTextBoxFrame(9),
-                 event::ScriptSourceError::kMissingOwner);
-  lease.location = location;
-  CHECK_FALSE(lease.Bytes().has_value());
-  event::LiveScriptVm().SetVibrationPattern(7, {});
-  CheckDataError(event::LeaseLiveVibrationPattern(7),
-                 event::ScriptSourceError::kMissingOwner);
+  auto& host = event::LiveScriptVm();
+  const auto location =
+      test_support::MountLiveEventScript(TaggedDataProgram(0x11));
+  host.SetScriptData(location);
+  const auto lease = event::LeaseLiveScriptData().value();
+  auto stale = location;
+  ++stale.generation;
+  auto past_end = location;
+  past_end.index = 1;
+  for (const auto& rejected : {stale, past_end, event::ScriptLocation{}}) {
+    host.SetScriptData(location);
+    REQUIRE(event::LeaseLiveScriptData());
+    host.SetScriptData(rejected);
+    CheckDataError(event::LeaseLiveScriptData(),
+                   event::ScriptSourceError::kMissingOwner);
+  }
+  CheckDataTag(*lease, 0x11);
 }
 
 TEST_CASE("Live VM restores the outer typed invocation after nested dispatch",
           "[event-vm-live][diagnostics][event-dispatch]") {
   const LiveVmFixture fixture;
   SceneLogCapture capture;
-  const auto start = MountScript({0x42, 3, 0, 0xF0, 0xF0});
+  const auto start = MountScript(
+      {test_support::CommandFromBytes({0x42, 1, 0}), Slot(0xF0), Slot(0xF0)});
   observations = 0;
   nestedFinished = false;
   NormalOpcodes()[0x42] = NestedJump;
   NormalOpcodes()[0xF0] = ObserveStop;
-  event::opcodeSizes[0x42] = 3;
   auto& host = event::LiveScriptVm();
   host.SetThreadCursor(0, start);
-  host.SetThreadCursor(1, {start.region, 4, start.generation});
+  host.SetThreadCursor(1, {start.region, 2, start.generation});
   CHECK_FALSE(event::ExecuteLiveScriptThread(0));
   CHECK(nestedFinished);
   CHECK(observations == 2);
   CHECK(observed[0] ==
-        event::ScriptLocation{start.region, 4, start.generation});
+        event::ScriptLocation{start.region, 2, start.generation});
   CHECK(observed[1] ==
-        event::ScriptLocation{start.region, 3, start.generation});
+        event::ScriptLocation{start.region, 1, start.generation});
   CHECK_FALSE(host.ThreadCursor(0).Present());
   CHECK_FALSE(host.ThreadCursor(1).Present());
   CheckNestedTrace(capture);
@@ -3645,10 +3575,9 @@ TEST_CASE("Production dispatch pairs repeated waits with their typed results",
           "[event-vm-live][diagnostics][event-dispatch]") {
   const LiveVmFixture fixture;
   SceneLogCapture capture;
-  const auto start = MountScript({0xE2, 2, 0xE6});
+  const auto start = MountScript({InSlot(0xE2, {0xF0, 2}), Slot(0xE6)});
   NormalOpcodes()[0xE2] = event::CommandWaitFrames;
   NormalOpcodes()[0xE6] = event::CommandStopScriptContext;
-  event::opcodeSizes[0xE2] = 2;
   event::LiveScriptExecution().wait_frames[0] = 0;
   event::LiveScriptVm().SetThreadCursor(0, start);
   CHECK_FALSE(event::ExecuteLiveScriptThread(0));
@@ -3665,32 +3594,31 @@ TEST_CASE("Production dispatch pairs repeated waits with their typed results",
   }
 }
 
-TEST_CASE("Dispatch snapshots operands before a script source is replaced",
+TEST_CASE("Dispatch snapshots arguments before a script source is replaced",
           "[event-vm-live][diagnostics][event-dispatch]") {
   const LiveVmFixture fixture;
   SceneLogCapture capture;
-  std::weak_ptr<const Bytes> lifetime;
+  std::weak_ptr<const event::ScriptProgram> lifetime;
   const auto start = MountScript(
-      {0x42, 129, 130, 131, 132, 133, 134, 135, 136, 137}, &lifetime);
+      {test_support::CommandFromBytes({0x42, 0x34, 0x12})}, &lifetime);
   NormalOpcodes()[0x42] = ReplaceTracedScript;
   NormalOpcodes()[0xE6] = event::CommandStopScriptContext;
-  event::opcodeSizes[0x42] = 10;
   event::LiveScriptVm().SetThreadCursor(0, start);
   CHECK_FALSE(event::ExecuteLiveScriptThread(0));
   CHECK(lifetime.expired());
   CheckTracePairs(capture, 2);
   const auto before = nlohmann::json::parse(capture.commands[0]);
   const auto after = nlohmann::json::parse(capture.commands[1]);
-  CHECK(before.at("operands") ==
-        nlohmann::json::array({129, 130, 131, 132, 133, 134, 135, 136, 137}));
+  CHECK(before.at("op") == "jump");
+  CHECK(before.at("arguments") == nlohmann::json({{"target", 0x1234}}));
   CHECK(before.at("generation") == start.generation);
   CHECK(after.at("generation") == start.generation + 1);
-  CHECK(before.at("script_offset") == 0);
+  CHECK(before.at("index") == 0);
   const auto result = nlohmann::json::parse(capture.results[0]);
   CHECK(result.at("flow") == "jump_to");
   CHECK(result.at("target") ==
         nlohmann::json({{"region", "event_script"},
-                        {"offset", 0},
+                        {"index", 0},
                         {"generation", start.generation + 1}}));
 }
 
@@ -3699,8 +3627,7 @@ TEST_CASE("Live room import owns entry data and preserves ongoing room scripts",
   const LiveRoomFixture fixture;
   const auto mounted = ImportTestRoomSources();
   event::roomChangeState = 1;
-  const auto ignored_entry =
-      test_support::ScriptOfImageSize(event::kEventScriptBytes + 1, 0x55);
+  const auto ignored_entry = InvalidEntryScript();
   const auto next_doors = test_support::DoorScripts({{0x33}});
   REQUIRE(event::ImportLiveRoomScripts(
               {.entry_script = &ignored_entry, .door_scripts = next_doors}) ==
@@ -3720,7 +3647,7 @@ TEST_CASE("Live room import owns entry data and preserves ongoing room scripts",
 TEST_CASE("Live room import rejects invalid entry before changing state",
           "[event-vm-live][room-triggers][script-sources]") {
   const LiveRoomFixture fixture;
-  const auto entry = test_support::ScriptWithCode({0x11});
+  const auto entry = test_support::TaggedScript({0x11});
   REQUIRE(event::ImportLiveRoomScripts({.entry_script = &entry}) ==
           event::RoomEventLoadResult::kReady);
   const auto room = event::LiveRoomScriptSections();
@@ -3729,17 +3656,14 @@ TEST_CASE("Live room import rejects invalid entry before changing state",
           .value()
           .Generation();
   MarkRoomStopPending();
-  const auto oversized =
-      test_support::ScriptOfImageSize(event::kEventScriptBytes + 1);
-  const auto refused =
-      event::ImportLiveRoomScripts({.entry_script = &oversized});
+  const auto invalid = InvalidEntryScript();
+  const auto refused = event::ImportLiveRoomScripts({.entry_script = &invalid});
   REQUIRE_FALSE(refused.has_value());
   if (!refused) {
-    CHECK(refused.error().reason ==
-          event::RoomEventRefusal::kEntryScriptExtent);
+    CHECK(refused.error().reason == event::RoomEventRefusal::kEntryScript);
   }
   CHECK(event::LiveRoomScriptSections() == room);
-  CheckMountedEntryCode(0x11, generation);
+  CheckMountedTags({0x11}, generation);
   CheckRoomEntryState(event::PlaybackPhase::kRunning, 3, true);
   CHECK(VS::State::LiveScriptFlag(32) == 0x55);
   CHECK(VS::State::LiveScriptFlag(0xA9) == 0x66);
@@ -3748,14 +3672,14 @@ TEST_CASE("Live room import rejects invalid entry before changing state",
 TEST_CASE("Live room import commits stop transitions and accepts empty rooms",
           "[event-vm-live][room-triggers][script-sources]") {
   const LiveRoomFixture fixture;
-  std::weak_ptr<const Bytes> previous;
-  const auto old_source = MountScript({0x11}, &previous);
+  std::weak_ptr<const event::ScriptProgram> previous;
+  const auto old_source = MountScript({Slot(0xF0)}, &previous);
   MarkRoomStopPending();
-  const auto entry = test_support::ScriptWithCode({0x22});
+  const auto entry = test_support::TaggedScript({0x22});
   REQUIRE(event::ImportLiveRoomScripts({.entry_script = &entry}) ==
           event::RoomEventLoadResult::kReady);
   CHECK(previous.expired());
-  CheckMountedEntryCode(0x22, old_source.generation + 1);
+  CheckMountedTags({0x22}, old_source.generation + 1);
   CheckRoomEntryState(event::PlaybackPhase::kIdle, 0, false);
   CHECK(VS::State::LiveScriptFlag(32) == 0);
   CHECK(VS::State::LiveScriptFlag(0xA9) == 0);
@@ -3763,9 +3687,154 @@ TEST_CASE("Live room import commits stop transitions and accepts empty rooms",
           event::RoomEventLoadResult::kReady);
   const auto empty = event::LiveRoomScriptSections();
   REQUIRE(empty);
-  CHECK(std::make_tuple(empty->Triggers().empty(), empty->EntryScript().empty(),
-                        empty->HasDoorScript(0)) ==
-        std::make_tuple(true, true, false));
+  CHECK(std::make_tuple(
+            empty->Triggers().empty(), empty->EntryProgram() == nullptr,
+            empty->HasDoorScript(0)) == std::make_tuple(true, true, false));
   CHECK(event::hasRoomEntryScript == 0);
-  CheckMountedEntryCode(0x22, old_source.generation + 1);
+  CheckMountedTags({0x22}, old_source.generation + 1);
+}
+
+TEST_CASE("Live room import runs an entry script past the original size limit",
+          "[event-vm-live][room-triggers][script-sources]") {
+  const LiveRoomFixture fixture;
+  constexpr std::size_t kWaits = 5000;
+  const auto entry = test_support::ScriptOfInstructions(kWaits, 0x55);
+  REQUIRE(event::ImportLiveRoomScripts({.entry_script = &entry}) ==
+          event::RoomEventLoadResult::kReady);
+  CHECK(event::hasRoomEntryScript == 1);
+  std::uint64_t generation = 0;
+  {
+    const auto source =
+        event::LeaseLiveScriptSource(event::ScriptRegion::kEventScript);
+    REQUIRE(source);
+    REQUIRE(source->Program() != nullptr);
+    CHECK(source->Program()->commands.size() == kWaits + 1);
+    generation = source->Generation();
+  }
+  countedWaits = 0;
+  NormalOpcodes()[test_support::kTagOpcode] = CountWait;
+  NormalOpcodes()[test_support::kEndOpcode] = event::CommandStopScriptContext;
+  auto& host = event::LiveScriptVm();
+  host.SetThreadCursor(0, {event::ScriptRegion::kEventScript, 0, generation});
+  CHECK_FALSE(event::ExecuteLiveScriptThread(0));
+  CHECK(countedWaits == kWaits);
+  CHECK_FALSE(host.ThreadCursor(0).Present());
+}
+
+namespace {
+// Publishes `document` as the only event of a scratch store, under the
+// manifest output the event conversion writes, and opens it. The store keeps
+// the event's original EVT file only as the source the manifest's hash names;
+// nothing reads its instructions.
+void PublishEvent(const test_support::ScratchDataRoot& root,
+                  const nlohmann::json& document, const std::string& source) {
+  const auto id = document.at("id").get<std::string>();
+  const auto path = document.at("source").get<std::string>();
+  root.Write("disc/" + path, source);
+  root.Write(content::DataStore::ManifestName,
+             "lba\tsize\tform\tpath\n0\t" + std::to_string(source.size()) +
+                 "\traw\t" + path + "\n");
+  root.Write(content::EventPath(id), document.dump(2));
+  content::ConversionManifest manifest;
+  manifest.converters.emplace(content::kEventScriptConverter.name,
+                              content::kEventScriptConverter.version);
+  manifest.outputs.push_back(
+      {.id = content::EventOutputId(id),
+       .source = path,
+       .source_sha256 = document.at("source_sha256").get<std::string>(),
+       .converter = std::string(content::kEventScriptConverter.name),
+       .files = {content::EventPath(id)},
+       .dependencies = {},
+       .note = {},
+       .alias_of = {}});
+  const auto written =
+      VS::Extract::WriteConversionManifest(root.Root(), manifest);
+  if (!written) FAIL(written.error());
+  root.Open();
+}
+
+// Plays event file `id` of the open store through the production phases: the
+// starting phase queues its program, the loading phase releases it to the
+// main thread, which then runs to its end.
+void PlayEventFile(std::int16_t id) {
+  auto& host = event::LiveScriptVm();
+  host.SetSource(event::EventSource::kEventFile);
+  host.SetEventId(id);
+  host.SetPhase(event::PlaybackPhase::kStarting);
+  CHECK(event::UpdateLiveEventPlayback() == 2);
+  REQUIRE(host.Phase() == event::PlaybackPhase::kLoading);
+  CHECK(host.EventFile() == event::EventFileStatus::kReady);
+  CHECK(event::UpdateLiveEventPlayback() == 2);
+  REQUIRE(host.Phase() == event::PlaybackPhase::kRunning);
+  CHECK(event::ExecuteLiveScriptThread(0));
+}
+}  // namespace
+
+// The edit demonstration of #202: event 404 (EVENT/0404.EVT) assigns 0 to
+// flag 166 and finishes. Its JSON, edited to assign 7, plays through the
+// production event file path with no EVT bytes and writes 7.
+TEST_CASE("An edited event file plays its new value through production",
+          "[event-vm-live][event-script][extract]") {
+  const auto models = test_support::ExtractedModels();
+  if (!models) SKIP("Extracted Native/data is unavailable");
+  const auto& extracted = test_support::ExtractedSharedStore(*models);
+  const auto original = nlohmann::json::parse(test_support::ReadTestFile(
+      extracted.Root() / content::EventPath("event-0404")));
+  const auto source = test_support::ReadTestFile(extracted.Root() / "disc" /
+                                                 "EVENT" / "0404.EVT");
+  constexpr int kFlag = 166;
+  REQUIRE(original.at(nlohmann::json::json_pointer(
+              "/script/instructions/0/flag")) == kFlag);
+  REQUIRE(original.at(nlohmann::json::json_pointer(
+              "/script/instructions/0/operand")) == 0);
+  const int saved = VS::State::LiveScriptFlag(kFlag);
+  for (const int operand : {0, 7}) {
+    CAPTURE(operand);
+    auto document = original;
+    document["script"]["instructions"][0]["operand"] = operand;
+    const test_support::ScratchDataRoot root("event-edit");
+    PublishEvent(root, document, source);
+    const LiveVmFixture fixture;
+    VS::State::SetLiveScriptFlag(kFlag, 0x55);
+    PlayEventFile(404);
+    CHECK(VS::State::LiveScriptFlag(kFlag) == operand);
+  }
+  VS::State::SetLiveScriptFlag(kFlag, saved);
+}
+// The native event can pass what the EVT form holds: 20,000 additions after
+// the assignment make the event larger than the 65,535 bytes its header's
+// offsets reach, and production still plays every one.
+TEST_CASE("An event file past the original byte form plays through production",
+          "[event-vm-live][event-script][extract]") {
+  const auto models = test_support::ExtractedModels();
+  if (!models) SKIP("Extracted Native/data is unavailable");
+  const auto& extracted = test_support::ExtractedSharedStore(*models);
+  auto document = nlohmann::json::parse(test_support::ReadTestFile(
+      extracted.Root() / content::EventPath("event-0404")));
+  const auto source = test_support::ReadTestFile(extracted.Root() / "disc" /
+                                                 "EVENT" / "0404.EVT");
+  constexpr int kFlag = 166;
+  constexpr std::size_t kAdditions = 20'000;
+  auto& instructions = document["script"]["instructions"];
+  const nlohmann::json addition{{"op", "apply_flag_operation_immediate"},
+                                {"operation", "add"},
+                                {"flag", kFlag},
+                                {"operand", 1}};
+  instructions.insert(instructions.begin() + 1, kAdditions, addition);
+  const auto text = document.dump(2);
+  const auto parsed =
+      content::ParseEventDocument(std::as_bytes(std::span(text)), "edited");
+  REQUIRE(parsed);
+  CHECK_FALSE(
+      content::EncodeEventScriptBytes(parsed->script, nullptr, "edited"));
+  const int saved = VS::State::LiveScriptFlag(kFlag);
+  {
+    const test_support::ScratchDataRoot root("event-edit");
+    PublishEvent(root, document, source);
+    const LiveVmFixture fixture;
+    PlayEventFile(404);
+    CHECK(VS::State::LiveScriptFlag(kFlag) ==
+          static_cast<int>(kAdditions % 256));
+  }
+  VS::State::SetLiveScriptFlag(kFlag, saved);
 }
