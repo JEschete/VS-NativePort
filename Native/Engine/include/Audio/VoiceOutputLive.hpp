@@ -10,9 +10,9 @@ struct SeqChannel;
 // Bindings from the generated sound driver to the typed voice writes and bank
 // upload (VoiceOutput.cpp) over the native voice engine. None is stored in a
 // module table, so each takes typed arguments. A voice outside the 24 SPU
-// voices, a sample rate outside the 16-bit pitch register and a release rate
-// or mode outside its ADSR field are refused with a diagnostic; mask bits
-// above voice 23 are ignored with one.
+// voices, a sample rate outside the 16-bit pitch register and an attack,
+// sustain or release rate or mode outside its ADSR field are refused with a
+// diagnostic; mask bits above voice 23 are ignored with one.
 namespace VS::Audio::Driver {
 void KeyOnLiveVoices(unsigned mask);
 void KeyOffLiveVoices(unsigned mask);
@@ -22,6 +22,8 @@ void SetLiveVoiceFrequencyModulationMask(unsigned mask);
 void SetLiveVoiceVolume(int voice, unsigned left, unsigned right,
                         unsigned scale);
 void SetLiveVoiceSampleRate(int voice, int sample_rate);
+void SetLiveVoiceAttackRateAndMode(int voice, int rate, unsigned mode);
+void SetLiveVoiceSustainRateAndMode(int voice, int rate, unsigned mode);
 void SetLiveVoiceReleaseRateAndMode(int voice, int rate, unsigned mode);
 
 // The native voice output the sequencer, mixer and cutscene stream drive in
@@ -34,7 +36,7 @@ void SetOutputNoiseClock(int clock);
 int OutputReverbMode();
 void SetOutputReverbMode(int mode);
 void SetOutputReverbDepth(std::int16_t left, std::int16_t right);
-void EnableOutputReverb(int enabled);
+void EnableOutputReverb(bool enabled);
 int StartOutputStreamVoice(unsigned voice, const char* instrument, float rate,
                            unsigned left, unsigned right, int reverb);
 void PauseOutputVoice(unsigned voice, int paused);

@@ -46,6 +46,10 @@ class RecordingVoices final : public VoiceOutputHost {
   VoiceGains gains;
   std::uint32_t rate_voice = 0;
   float rate = -1;
+  std::uint32_t attack_voice = 0;
+  EnvelopeRate attack;
+  std::uint32_t sustain_voice = 0;
+  EnvelopeRate sustain;
   std::uint32_t release_voice = 0;
   EnvelopeRate release;
 
@@ -71,6 +75,17 @@ class RecordingVoices final : public VoiceOutputHost {
     calls.emplace_back("Rate");
     rate_voice = voice;
     rate = value;
+  }
+  void SetVoiceAttack(std::uint32_t voice, const EnvelopeRate& value) override {
+    calls.emplace_back("Attack");
+    attack_voice = voice;
+    attack = value;
+  }
+  void SetVoiceSustain(std::uint32_t voice,
+                       const EnvelopeRate& value) override {
+    calls.emplace_back("Sustain");
+    sustain_voice = voice;
+    sustain = value;
   }
   void SetVoiceRelease(std::uint32_t voice,
                        const EnvelopeRate& value) override {
@@ -259,6 +274,10 @@ TEST_CASE("Voice writes refuse voices outside the 24 SPU voices",
           VoiceStatus::kInvalidVoice);
     CHECK(Driver::SetVoiceReleaseRateAndMode(host, voice, 5, 3) ==
           VoiceStatus::kInvalidVoice);
+    CHECK(Driver::SetVoiceAttackRateAndMode(host, voice, 5, 3) ==
+          VoiceStatus::kInvalidVoice);
+    CHECK(Driver::SetVoiceSustainRateAndMode(host, voice, 5, 3) ==
+          VoiceStatus::kInvalidVoice);
   }
   CHECK(host.calls.empty());
 }
@@ -328,6 +347,61 @@ TEST_CASE("Voice release refuses values that spill into other ADSR fields",
   CHECK_FALSE(Driver::ReleaseEnvelope(0, 0xFFFFFFFF));
 }
 
+TEST_CASE("Voice attack decodes the rate and bit 2 of the mode",
+          "[audio][driver]") {
+  RecordingVoices host;
+  CHECK(Driver::SetVoiceAttackRateAndMode(host, 5, 0x12, 4) ==
+        VoiceStatus::kApplied);
+  CHECK(host.attack_voice == 5);
+  CHECK(SameRate(host.attack, VS::Audio::DecodeAkaoEnvelope(0x9200, 0).attack));
+  CHECK(host.attack.exponential);
+  CHECK_FALSE(host.attack.decreasing);
+  // Modes below 4 select the linear attack.
+  CHECK(Driver::SetVoiceAttackRateAndMode(host, 5, 0x12, 1) ==
+        VoiceStatus::kApplied);
+  CHECK(SameRate(host.attack, VS::Audio::DecodeAkaoEnvelope(0x1200, 0).attack));
+  CHECK_FALSE(host.attack.exponential);
+}
+
+TEST_CASE("Voice sustain decodes the rate and bits 1-2 of the mode",
+          "[audio][driver]") {
+  RecordingVoices host;
+  CHECK(Driver::SetVoiceSustainRateAndMode(host, 5, 0x15, 2) ==
+        VoiceStatus::kApplied);
+  CHECK(host.sustain_voice == 5);
+  CHECK(
+      SameRate(host.sustain, VS::Audio::DecodeAkaoEnvelope(0, 0x4540).sustain));
+  CHECK(host.sustain.decreasing);
+  CHECK_FALSE(host.sustain.exponential);
+  CHECK(Driver::SetVoiceSustainRateAndMode(host, 5, 0x15, 4) ==
+        VoiceStatus::kApplied);
+  CHECK(host.sustain.exponential);
+  CHECK_FALSE(host.sustain.decreasing);
+}
+
+TEST_CASE("Voice attack and sustain at the slowest rate hold the level",
+          "[audio][driver]") {
+  CHECK(Driver::AttackEnvelope(0x7F, 0).value_or(EnvelopeRate{}).hold);
+  CHECK(Driver::SustainEnvelope(0x7F, 6).value_or(EnvelopeRate{}).hold);
+  CHECK_FALSE(Driver::AttackEnvelope(0x7E, 0).value_or(EnvelopeRate{}).hold);
+}
+
+TEST_CASE("Voice attack and sustain refuse values that spill into other fields",
+          "[audio][driver]") {
+  RecordingVoices host;
+  CHECK(Driver::SetVoiceAttackRateAndMode(host, 0, 0x80, 0) ==
+        VoiceStatus::kInvalidAttack);
+  CHECK(Driver::SetVoiceAttackRateAndMode(host, 0, -1, 0) ==
+        VoiceStatus::kInvalidAttack);
+  CHECK(Driver::SetVoiceAttackRateAndMode(host, 0, 0, 8) ==
+        VoiceStatus::kInvalidAttack);
+  CHECK(Driver::SetVoiceSustainRateAndMode(host, 0, 0x80, 0) ==
+        VoiceStatus::kInvalidSustain);
+  CHECK(Driver::SetVoiceSustainRateAndMode(host, 0, 0, 8) ==
+        VoiceStatus::kInvalidSustain);
+  CHECK(host.calls.empty());
+}
+
 TEST_CASE("Live voice writes ignore invalid voices instead of aborting",
           "[audio][driver]") {
   Driver::SetLiveVoiceVolume(24, 0x1000, 0x1000, 0);
@@ -336,6 +410,10 @@ TEST_CASE("Live voice writes ignore invalid voices instead of aborting",
   Driver::SetLiveVoiceSampleRate(0, -1);
   Driver::SetLiveVoiceReleaseRateAndMode(24, 5, 3);
   Driver::SetLiveVoiceReleaseRateAndMode(0, 32, 3);
+  Driver::SetLiveVoiceAttackRateAndMode(24, 0x7F, 1);
+  Driver::SetLiveVoiceAttackRateAndMode(0, 0x80, 1);
+  Driver::SetLiveVoiceSustainRateAndMode(24, 0x7F, 3);
+  Driver::SetLiveVoiceSustainRateAndMode(0, 0x7F, 8);
   Driver::KeyOffLiveVoices(0xFF000000);
   SUCCEED("invalid voice writes returned");
 }

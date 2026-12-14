@@ -355,9 +355,6 @@
     <ClCompile Include="src\Save\MemoryCard\GameFiles.cpp" />
     <ClCompile Include="src\Save\SaveStore.cpp" />
     <ClCompile Include="src\Save\Snapshot.cpp" />
-    <ClCompile Include="Legacy\Audio\LibSpu.cpp">
-      <AdditionalIncludeDirectories>$(VSLegacyIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
-    </ClCompile>
     <ClCompile Include="Legacy\Render\LibGpu.cpp">
       <AdditionalIncludeDirectories>$(VSLegacyIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
@@ -572,7 +569,6 @@
     <ClInclude Include="include\Save\MemoryCard\GameFiles.hpp" />
     <ClInclude Include="include\Save\SaveStore.hpp" />
     <ClInclude Include="include\Save\Snapshot.hpp" />
-    <ClInclude Include="Legacy\Audio\LibSpu.hpp" />
     <ClInclude Include="Legacy\Core\PsxTypes.hpp" />
     <ClInclude Include="Legacy\Psx.hpp" />
     <ClInclude Include="Legacy\Render\LibGpu.hpp" />

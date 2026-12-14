@@ -286,7 +286,7 @@ class LiveLifecycleHost final : public OverlayLoadHost,
     VS::Input::ResetLiveVibrationPatterns();
   }
   void SetReverbEnabled(bool enabled) override {
-    VS::Audio::Driver::EnableOutputReverb(enabled ? 1 : 0);
+    VS::Audio::Driver::EnableOutputReverb(enabled);
   }
   void InitializeDiscDrive() override { VS::Legacy::DsInit(); }
   void InitializeRandomShuffleTable() override {
@@ -300,7 +300,7 @@ class LiveLifecycleHost final : public OverlayLoadHost,
     RECT rect{.x = 0, .y = 0, .w = kVramWidth, .h = kVramHeight};
     ClearImage(&rect, 0, 0, 0);
   }
-  void EnableReverb() override { VS::Audio::Driver::EnableOutputReverb(1); }
+  void EnableReverb() override { VS::Audio::Driver::EnableOutputReverb(true); }
   void ResetGameHeap() override { ResetLiveSessionHeap(); }
   void InvalidateAiBindings() override {
     VS::Battle::Ai::InvalidateSessionBindings();

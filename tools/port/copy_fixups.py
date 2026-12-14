@@ -1469,15 +1469,6 @@ NATIVE_HELPER_HEADERS = {
        for name in (
            "Start",
            "Stop",
-           "ArmSampleTransferCallback",
-           "WriteSampleMemory",
-           "WaitForSampleTransfer",
-           "SetVoiceStartAddress",
-           "SetVoiceLoopAddress",
-           "SetVoiceAttackRateAndMode",
-           "SetVoiceDecayRate",
-           "SetVoiceSustainLevel",
-           "SetVoiceSustainRateAndMode",
        )},
     **{name: r"Native\Engine\include\Audio\StreamControlLive.hpp"
        for name in (
@@ -2363,17 +2354,8 @@ OWNED_CALL_BINDINGS |= {
 OWNED_CALL_BINDINGS |= {
     fid: f"VS::Audio::{name}"
     for fid, name in (
-        ("F03154", "Driver::LiveArmSampleTransferCallback"),
-        ("F03155", "Driver::LiveWriteSampleMemory"),
-        ("F03157", "Driver::LiveWaitForSampleTransfer"),
         ("F03161", "Driver::LiveStart"),
         ("F03162", "Driver::LiveStop"),
-        ("F03170", "Driver::LiveSetVoiceStartAddress"),
-        ("F03171", "Driver::LiveSetVoiceLoopAddress"),
-        ("F03174", "Driver::LiveSetVoiceAttackRateAndMode"),
-        ("F03175", "Driver::LiveSetVoiceDecayRate"),
-        ("F03176", "Driver::LiveSetVoiceSustainLevel"),
-        ("F03177", "Driver::LiveSetVoiceSustainRateAndMode"),
         ("F03261", "Mixer::LiveDispatchCommand"),
     )
 }

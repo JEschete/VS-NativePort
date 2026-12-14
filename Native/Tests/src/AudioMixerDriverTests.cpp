@@ -27,7 +27,6 @@
 #include "Audio/SeqModulationCommands.hpp"
 #include "Audio/SeqRecordsLive.hpp"
 #include "Audio/SoundDriver.hpp"
-#include "Audio/SoundDriverLive.hpp"
 #include "Audio/VoiceMixer.hpp"
 #include "Audio/VoiceMixerLive.hpp"
 #include "Content/ModuleData.hpp"
@@ -38,7 +37,6 @@ namespace Driver = VS::Audio::Driver;
 namespace Mixer = VS::Audio::Mixer;
 namespace Seq = VS::Audio::Seq;
 using Driver::DriverRefusal;
-using Driver::VoiceRegister;
 using Log = std::vector<std::string_view>;
 
 constexpr std::uint32_t kNever = std::numeric_limits<std::uint32_t>::max();
@@ -53,93 +51,18 @@ T& Present(std::optional<T>& value) {
   return *value;
 }
 
-struct RegisterWrite {
-  std::uint32_t voice = 0;
-  VoiceRegister reg = VoiceRegister::kVolumeLeft;
-  std::uint16_t value = 0;
-
-  friend bool operator==(const RegisterWrite&, const RegisterWrite&) = default;
-};
-
-// A sound driver host over a register array, a transfer state and SDK calls
-// that fail a set number of times before they succeed.
+// A sound driver host whose SDK calls fail a set number of times before they
+// succeed.
 class FakeDriver final : public Driver::SoundDriverHost {
  public:
-  std::array<std::uint16_t, std::size_t{Driver::kVoiceCount} * 8> registers{};
-  std::vector<RegisterWrite> writes;
   Log calls;
   std::map<std::string_view, std::uint32_t> failures;
   std::map<std::string_view, std::uint32_t> attempts;
-  std::int32_t transfer_state = Driver::kTransferIdle;
-  // The poll on which a busy transfer ends; empty when it never does.
-  std::optional<std::uint32_t> idle_after;
-  std::uint32_t polls = 0;
-  Driver::TransferCallback callback = Driver::TransferCallback::kNone;
-  std::size_t written = 0;
-  std::size_t read = 0;
   std::uint16_t timer_target = 0;
   std::int32_t tick_event = Driver::kNoTickEvent;
   std::int32_t opened_event = 7;
   std::vector<std::int32_t> event_arguments;
-  std::vector<std::pair<std::uint32_t, std::int32_t>> rates;
-  std::vector<std::array<std::uint32_t, 4>> volumes;
   std::vector<DriverRefusal> refusals;
-
-  std::uint16_t& Register(std::uint32_t voice, VoiceRegister reg) {
-    return registers.at((std::size_t{voice} * 8) +
-                        static_cast<std::size_t>(reg));
-  }
-
-  std::uint16_t ReadVoiceRegister(std::uint32_t voice,
-                                  VoiceRegister reg) override {
-    return Register(voice, reg);
-  }
-
-  void WriteVoiceRegister(std::uint32_t voice, VoiceRegister reg,
-                          std::uint16_t value) override {
-    writes.push_back({voice, reg, value});
-    Register(voice, reg) = value;
-  }
-
-  void SetVoiceSampleRate(std::uint32_t voice,
-                          std::int32_t sample_rate) override {
-    calls.emplace_back("SetVoiceSampleRate");
-    rates.emplace_back(voice, sample_rate);
-  }
-
-  void SetVoiceVolume(std::uint32_t voice, std::uint32_t left,
-                      std::uint32_t right, std::uint32_t scale) override {
-    calls.emplace_back("SetVoiceVolume");
-    volumes.push_back({voice, left, right, scale});
-  }
-
-  std::int32_t TransferState() override {
-    ++polls;
-    if (idle_after && polls >= *idle_after) {
-      transfer_state = Driver::kTransferIdle;
-    }
-    return transfer_state;
-  }
-
-  void SetTransferState(std::int32_t state) override {
-    calls.emplace_back("SetTransferState");
-    transfer_state = state;
-  }
-
-  void SetTransferCallback(Driver::TransferCallback next) override {
-    calls.emplace_back("SetTransferCallback");
-    callback = next;
-  }
-
-  void WriteSampleMemory(std::span<const std::byte> data) override {
-    calls.emplace_back("WriteSampleMemory");
-    written = data.size();
-  }
-
-  void ReadSampleMemory(std::span<std::byte> data) override {
-    calls.emplace_back("ReadSampleMemory");
-    read = data.size();
-  }
 
   void ResetPlayback() override { calls.emplace_back("ResetPlayback"); }
 
@@ -192,61 +115,6 @@ class FakeDriver final : public Driver::SoundDriverHost {
   }
 };
 }  // namespace
-
-TEST_CASE("Sample transfers arm the completion callback before the SPU copy",
-          "[audio-mixer-driver][audio]") {
-  FakeDriver host;
-  Driver::ArmSampleTransferCallback(host);
-  CHECK(host.transfer_state == Driver::kTransferBusy);
-  CHECK(host.callback == Driver::TransferCallback::kCompleteTransfer);
-  Driver::CompleteSampleTransfer(host);
-  CHECK(host.transfer_state == Driver::kTransferIdle);
-  CHECK(host.callback == Driver::TransferCallback::kNone);
-  CHECK(host.calls == Log{"SetTransferState", "SetTransferCallback",
-                          "SetTransferCallback", "SetTransferState"});
-}
-
-TEST_CASE("Sample memory copies arm the transfer before reaching the SPU",
-          "[audio-mixer-driver][audio]") {
-  FakeDriver host;
-  std::array<std::byte, 16> buffer{};
-  Driver::WriteSampleMemory(host, buffer);
-  CHECK(host.calls ==
-        Log{"SetTransferState", "SetTransferCallback", "WriteSampleMemory"});
-  CHECK(host.written == 16);
-  CHECK(host.transfer_state == Driver::kTransferBusy);
-  CHECK(host.callback == Driver::TransferCallback::kCompleteTransfer);
-
-  host.calls.clear();
-  Driver::ReadSampleMemory(host, std::span(buffer).first(8));
-  CHECK(host.calls ==
-        Log{"SetTransferState", "SetTransferCallback", "ReadSampleMemory"});
-  CHECK(host.read == 8);
-  CHECK(host.refusals.empty());
-}
-
-TEST_CASE("Sample transfer waits give up after the poll limit",
-          "[audio-mixer-driver][audio]") {
-  FakeDriver ending;
-  ending.transfer_state = Driver::kTransferBusy;
-  ending.idle_after = 5;
-  CHECK(Driver::WaitForSampleTransfer(ending));
-  CHECK(ending.polls == 5);
-  CHECK(ending.refusals.empty());
-
-  // Only the busy state keeps the original spinning.
-  FakeDriver other;
-  other.transfer_state = 2;
-  CHECK(Driver::WaitForSampleTransfer(other));
-  CHECK(other.polls == 1);
-
-  FakeDriver stuck;
-  stuck.transfer_state = Driver::kTransferBusy;
-  CHECK_FALSE(Driver::WaitForSampleTransfer(stuck));
-  CHECK(stuck.polls == Driver::kTransferPollLimit);
-  CHECK(stuck.refusals ==
-        std::vector<DriverRefusal>{DriverRefusal::kTransferNeverEnded});
-}
 
 TEST_CASE("Driver start retries the tick timer and its event in order",
           "[audio-mixer-driver][audio]") {
@@ -307,162 +175,6 @@ TEST_CASE("Driver stop resets the output only after every SDK call succeeds",
         0);
   CHECK(failing.refusals ==
         std::vector<DriverRefusal>{DriverRefusal::kTickEventUnavailable});
-}
-
-TEST_CASE("Voice register writes pack addresses and envelope fields",
-          "[audio-mixer-driver][audio]") {
-  FakeDriver host;
-  // Addresses are written in 8-byte units, truncated to the halfword.
-  Driver::SetVoiceStartAddress(host, 3, 0x12345);
-  Driver::SetVoiceLoopAddress(host, 3, 0x80008);
-  CHECK(host.Register(3, VoiceRegister::kStartAddress) == 0x2468);
-  CHECK(host.Register(3, VoiceRegister::kLoopAddress) == 0x0001);
-
-  host.Register(5, VoiceRegister::kEnvelopeLower) = 0xABEF;
-  Driver::SetVoiceAttackRateAndMode(host, 5, 0x12, 4);
-  CHECK(host.Register(5, VoiceRegister::kEnvelopeLower) == 0x92EF);
-  // Modes below 4 select the linear attack.
-  Driver::SetVoiceAttackRateAndMode(host, 5, 0x12, 1);
-  CHECK(host.Register(5, VoiceRegister::kEnvelopeLower) == 0x12EF);
-  Driver::SetVoiceDecayRate(host, 5, 0xA);
-  CHECK(host.Register(5, VoiceRegister::kEnvelopeLower) == 0x12AF);
-  Driver::SetVoiceSustainLevel(host, 5, 3);
-  CHECK(host.Register(5, VoiceRegister::kEnvelopeLower) == 0x12A3);
-  CHECK(host.refusals.empty());
-}
-
-TEST_CASE("Voice envelope writes pack the sustain fields into halfwords",
-          "[audio-mixer-driver][audio]") {
-  FakeDriver host;
-  host.Register(5, VoiceRegister::kEnvelopeUpper) = 0x7FFF;
-  Driver::SetVoiceSustainRateAndMode(host, 5, 0x15, 2);
-  CHECK(host.Register(5, VoiceRegister::kEnvelopeUpper) == 0x457F);
-  Driver::SetVoiceSustainRateAndMode(host, 5, 0x15, 1);
-  CHECK(host.Register(5, VoiceRegister::kEnvelopeUpper) == 0x057F);
-
-  // The packed word is stored as a halfword (sh).
-  Driver::SetVoiceAttackRateAndMode(host, 6, 0x1FF, 0);
-  CHECK(host.Register(6, VoiceRegister::kEnvelopeLower) == 0xFF00);
-
-  Driver::SetVoiceEnvelopeLower(host, 7, 0xBEEF);
-  Driver::SetVoiceEnvelopeUpper(host, 7, 0xCAFE);
-  CHECK(host.Register(7, VoiceRegister::kEnvelopeLower) == 0xBEEF);
-  CHECK(host.Register(7, VoiceRegister::kEnvelopeUpper) == 0xCAFE);
-  CHECK(host.refusals.empty());
-}
-
-TEST_CASE("Voice register writes refuse voices outside the 24 SPU voices",
-          "[audio-mixer-driver][audio]") {
-  FakeDriver host;
-  Driver::SetVoiceStartAddress(host, 24, 0x1000);
-  Driver::SetVoiceLoopAddress(host, -1, 0x1000);
-  Driver::SetVoiceEnvelopeLower(host, 24, 1);
-  Driver::SetVoiceEnvelopeUpper(host, 99, 1);
-  Driver::SetVoiceAttackRateAndMode(host, 24, 1, 4);
-  Driver::SetVoiceDecayRate(host, -5, 1);
-  Driver::SetVoiceSustainLevel(host, 24, 1);
-  Driver::SetVoiceSustainRateAndMode(host, 24, 1, 2);
-  CHECK(host.writes.empty());
-  CHECK(host.refusals ==
-        std::vector<DriverRefusal>(8, DriverRefusal::kInvalidVoice));
-}
-
-TEST_CASE("Full voice parameter writes scale the volumes at 32 bits",
-          "[audio-mixer-driver][audio]") {
-  FakeDriver host;
-  Driver::VoiceParameters parameters;
-  parameters.dirty_flags = 0x1FFFF;
-  parameters.sample_start = 0x2000;
-  parameters.loop_start = 0x2FF8;
-  parameters.sample_rate = 0x1000;
-  parameters.adsr_lower = 0x80FF;
-  parameters.adsr_upper = 0x1FC0;
-  parameters.volume_left = 0x3FFF;
-  parameters.volume_right = -0x100;
-  Driver::WriteVoiceParameters(host, 2, parameters, 0x40);
-  CHECK(parameters.dirty_flags == 0);
-  CHECK(host.writes == std::vector<RegisterWrite>{
-                           {2, VoiceRegister::kVolumeLeft, 0x1FFF},
-                           {2, VoiceRegister::kVolumeRight, 0x7F80},
-                           {2, VoiceRegister::kSampleRate, 0x1000},
-                           {2, VoiceRegister::kStartAddress, 0x0400},
-                           {2, VoiceRegister::kEnvelopeLower, 0x80FF},
-                           {2, VoiceRegister::kEnvelopeUpper, 0x1FC0},
-                           {2, VoiceRegister::kLoopAddress, 0x05FF},
-                       });
-
-  // Without a scale the volumes are masked to 15 bits as they are.
-  Driver::WriteVoiceParameters(host, 2, parameters, 0);
-  CHECK(host.Register(2, VoiceRegister::kVolumeLeft) == 0x3FFF);
-  CHECK(host.Register(2, VoiceRegister::kVolumeRight) == 0x7F00);
-
-  // The product wraps at 32 bits before the arithmetic shift (mult, sra 7).
-  parameters.volume_left = 0x7FFF;
-  Driver::WriteVoiceParameters(host, 2, parameters, 0x20000);
-  CHECK(host.Register(2, VoiceRegister::kVolumeLeft) == 0x7C00);
-}
-
-TEST_CASE("Full voice parameter writes refuse voices outside the SPU",
-          "[audio-mixer-driver][audio]") {
-  FakeDriver host;
-  Driver::VoiceParameters parameters;
-  parameters.dirty_flags = 0x13;
-  Driver::WriteVoiceParameters(host, 24, parameters, 0);
-  CHECK(parameters.dirty_flags == 0x13);
-  CHECK(host.writes.empty());
-  CHECK(host.refusals ==
-        std::vector<DriverRefusal>{DriverRefusal::kInvalidVoice});
-}
-
-TEST_CASE("Dirty voice parameter writes follow the original flag order",
-          "[audio-mixer-driver][audio]") {
-  FakeDriver host;
-  Driver::VoiceParameters parameters;
-  parameters.dirty_flags = 0x10 | 0x3 | 0x80 | 0x10000 | 0x6600 | 0x9900;
-  parameters.sample_rate = 0x1234;
-  parameters.volume_left = -2;
-  parameters.volume_right = 0x100;
-  parameters.volume_scale = 0x7F;
-  parameters.sample_start = 0x4000;
-  parameters.loop_start = 0x4010;
-  parameters.adsr_upper = 0x5555;
-  parameters.adsr_lower = 0xAAAA;
-  Driver::WriteDirtyVoiceParameters(host, 4, parameters);
-  CHECK(parameters.dirty_flags == 0);
-  CHECK(host.calls == Log{"SetVoiceSampleRate", "SetVoiceVolume"});
-  CHECK(host.rates ==
-        std::vector<std::pair<std::uint32_t, std::int32_t>>{{4U, 0x1234}});
-  const std::array<std::uint32_t, 4> volume{4U, 0xFFFFFFFEU, 0x100U, 0x7FU};
-  REQUIRE(host.volumes.size() == 1);
-  CHECK(host.volumes[0] == volume);
-  CHECK(host.writes == std::vector<RegisterWrite>{
-                           {4, VoiceRegister::kStartAddress, 0x0800},
-                           {4, VoiceRegister::kLoopAddress, 0x0802},
-                           {4, VoiceRegister::kEnvelopeUpper, 0x5555},
-                           {4, VoiceRegister::kEnvelopeLower, 0xAAAA},
-                       });
-}
-
-TEST_CASE("Dirty voice parameter writes stop or refuse without work to do",
-          "[audio-mixer-driver][audio]") {
-  Driver::VoiceParameters parameters;
-  // The writes stop once no flags remain.
-  FakeDriver rate_only;
-  parameters.dirty_flags = 0x10;
-  Driver::WriteDirtyVoiceParameters(rate_only, 4, parameters);
-  CHECK(rate_only.calls == Log{"SetVoiceSampleRate"});
-  CHECK(rate_only.writes.empty());
-
-  FakeDriver refused;
-  parameters.dirty_flags = 0;
-  Driver::WriteDirtyVoiceParameters(refused, 30, parameters);
-  CHECK(refused.refusals.empty());
-  parameters.dirty_flags = 0x80;
-  Driver::WriteDirtyVoiceParameters(refused, 24, parameters);
-  CHECK(parameters.dirty_flags == 0x80);
-  CHECK(refused.writes.empty());
-  CHECK(refused.refusals ==
-        std::vector<DriverRefusal>{DriverRefusal::kInvalidVoice});
 }
 
 namespace {
@@ -2779,57 +2491,6 @@ TEST_CASE("Default commands copy every argument to the parameters",
   CHECK(state.parameters == kArguments);
   CHECK(state.control_latches == 0x7701);
   CHECK(host.refusals.empty());
-}
-
-TEST_CASE("Live SPU voice writes reach the legacy registers and refuse others",
-          "[audio-mixer-driver][audio]") {
-  constexpr std::size_t kHalves =
-      VS::Legacy::kSpuRegisterBytes / sizeof(std::uint16_t);
-  const std::span registers(
-      static_cast<std::uint16_t*>(VS::Legacy::SpuRegisters()), kHalves);
-  const std::vector<std::uint16_t> saved(registers.begin(), registers.end());
-  const std::uint64_t refused = Seq::LiveRefusalCount();
-  // Addresses are stored in 8-byte units.
-  Driver::LiveSetVoiceStartAddress(3, 0x12345);
-  Driver::LiveSetVoiceLoopAddress(3, 0x8000);
-  CHECK(registers[(3 * 8) + 3] == 0x2468);
-  CHECK(registers[(3 * 8) + 7] == 0x1000);
-  CHECK(Seq::LiveRefusalCount() == refused);
-
-  // Voice 24's registers would be the SPU's main volume and reverb block.
-  const std::vector<std::uint16_t> before(registers.begin(), registers.end());
-  Driver::LiveSetVoiceStartAddress(24, 0x10);
-  Driver::LiveSetVoiceLoopAddress(-1, 0x10);
-  Driver::LiveSetVoiceAttackRateAndMode(24, 0x7F, 1);
-  Driver::LiveSetVoiceDecayRate(24, 0xF);
-  Driver::LiveSetVoiceSustainLevel(24, 0xF);
-  Driver::LiveSetVoiceSustainRateAndMode(24, 0x7F, 3);
-  CHECK(std::ranges::equal(registers, before));
-  CHECK(Seq::LiveRefusalCount() == refused + 6);
-  std::ranges::copy(saved, registers.begin());
-}
-
-TEST_CASE("Live sample transfers arm and complete the legacy transfer state",
-          "[audio-mixer-driver][audio]") {
-  const auto transfer = [] {
-    return static_cast<std::int32_t>(
-        VS::Audio::Cutscene::legacySpuTransferBusy);
-  };
-  const std::int32_t saved = transfer();
-  const std::uint64_t refused = Seq::LiveRefusalCount();
-  Driver::LiveArmSampleTransferCallback();
-  CHECK(transfer() == Driver::kTransferBusy);
-  Driver::LiveCompleteSampleTransfer();
-  CHECK(transfer() == Driver::kTransferIdle);
-  Driver::LiveWaitForSampleTransfer();
-  CHECK(Seq::LiveRefusalCount() == refused);
-
-  // A transfer without a buffer is refused before the SPU is touched.
-  Driver::LiveWriteSampleMemory(nullptr, 4);
-  Driver::LiveReadSampleMemory(nullptr, 4);
-  CHECK(Seq::LiveRefusalCount() == refused + 2);
-  CHECK(transfer() == Driver::kTransferIdle);
-  VS::Audio::Cutscene::legacySpuTransferBusy = saved;
 }
 
 TEST_CASE("Live mixer commands refuse missing parameters",

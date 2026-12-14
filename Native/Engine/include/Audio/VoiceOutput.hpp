@@ -25,6 +25,13 @@ inline constexpr std::uint32_t kMaximumSampleRate = 0x4000;
 inline constexpr int kSampleRateLimit = 0xFFFF;
 inline constexpr int kMaximumReleaseRate = 31;
 inline constexpr std::uint32_t kMaximumReleaseMode = 7;
+// The attack rate (lower word bits 8-14) and mode (bit 2 lands on bit 15),
+// and the sustain rate (upper word bits 6-12) and mode (bits 1-2 land on
+// bits 14-15).
+inline constexpr int kMaximumAttackRate = 0x7F;
+inline constexpr std::uint32_t kMaximumAttackMode = 7;
+inline constexpr int kMaximumSustainRate = 0x7F;
+inline constexpr std::uint32_t kMaximumSustainMode = 7;
 
 enum class VoiceMode : std::uint8_t { kReverb, kNoise, kFrequencyModulation };
 
@@ -32,6 +39,8 @@ enum class VoiceStatus : std::uint8_t {
   kApplied,
   kInvalidVoice,
   kInvalidSampleRate,
+  kInvalidAttack,
+  kInvalidSustain,
   kInvalidRelease,
 };
 
@@ -58,6 +67,10 @@ class VoiceOutputHost {
   virtual void SetVoiceGains(std::uint32_t voice, const VoiceGains& gains) = 0;
   // The playback rate relative to the sample's own rate.
   virtual void SetVoiceRate(std::uint32_t voice, float rate) = 0;
+  virtual void SetVoiceAttack(std::uint32_t voice,
+                              const EnvelopeRate& attack) = 0;
+  virtual void SetVoiceSustain(std::uint32_t voice,
+                               const EnvelopeRate& sustain) = 0;
   virtual void SetVoiceRelease(std::uint32_t voice,
                                const EnvelopeRate& release) = 0;
 };
@@ -71,8 +84,13 @@ class VoiceOutputHost {
 [[nodiscard]] float VoiceVolumeGain(std::uint16_t volume);
 // The playback rate of a pitch register value, capped at four times.
 [[nodiscard]] float VoiceSampleRateRatio(std::uint16_t sample_rate);
-// The release phase the ADSR upper word takes from `rate` and `mode`, or
-// nullopt when either would spill into the neighbouring ADSR fields.
+// The attack, sustain and release phases the ADSR words take from `rate`
+// and `mode`, or nullopt when either would spill into the neighbouring ADSR
+// fields. The slowest attack or sustain rate (0x7F) holds its level.
+[[nodiscard]] std::optional<EnvelopeRate> AttackEnvelope(int rate,
+                                                         std::uint32_t mode);
+[[nodiscard]] std::optional<EnvelopeRate> SustainEnvelope(int rate,
+                                                          std::uint32_t mode);
 [[nodiscard]] std::optional<EnvelopeRate> ReleaseEnvelope(int rate,
                                                           std::uint32_t mode);
 
@@ -88,6 +106,10 @@ VoiceStatus SetVoiceVolume(VoiceOutputHost& host, int voice, std::uint32_t left,
                            std::uint32_t right, std::uint32_t scale);
 VoiceStatus SetVoiceSampleRate(VoiceOutputHost& host, int voice,
                                int sample_rate);
+VoiceStatus SetVoiceAttackRateAndMode(VoiceOutputHost& host, int voice,
+                                      int rate, std::uint32_t mode);
+VoiceStatus SetVoiceSustainRateAndMode(VoiceOutputHost& host, int voice,
+                                       int rate, std::uint32_t mode);
 VoiceStatus SetVoiceReleaseRateAndMode(VoiceOutputHost& host, int voice,
                                        int rate, std::uint32_t mode);
 }  // namespace VS::Audio::Driver

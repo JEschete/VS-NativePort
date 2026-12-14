@@ -57,6 +57,15 @@ BOTH_CONFIGURATIONS_KINDS = {"unit-test", "replay"}
 CONFIGURATIONS = {"Debug", "Release"}
 CHECKABLE_REFERENCES = {"test", "replay", "capture"}
 CONTEXT_REFERENCES = {"issue", "ci", "commit"}
+# Names and headers of deleted compatibility bridges, with the issue that deleted them; code may not bring them back.
+RETIRED_BRIDGE_TOKENS = dict.fromkeys((
+    "SpuRegisters", "SpuWrite", "SpuRead", "SpuSetTransferStartAddr", "SpuSetTransferCallback",
+    "SpuTransferCallbackProc", "SpuStart", "SpuSetNoiseClock", "SpuSetReverb", "SpuGetVoiceEnvelope",
+    "SpuSetCommonMasterVolume", "SpuSetReverbModeType", "SpuSetReverbModeDepth", "SpuGetReverbModeType",
+    "SsUtReverbOn", "SsUtReverbOff", "SpuVolume", "kSpuRegisterBytes", "kSpuRamBytes", "kSpuMallocRecordSize",
+    "spuRam",
+), "#253")
+RETIRED_BRIDGE_INCLUDES = {"Legacy/Audio/LibSpu.hpp": "#253"}
 
 LEGACY_SIGNATURE_TYPES = re.compile(r"\b(?:u_char|u_short|u_int|u_long|ushort|uint|quad)\b|\bvoid\s*\*")
 SIGNATURE_TOKEN = re.compile(r"[A-Za-z_]\w*|::|&&|\S")
@@ -926,6 +935,15 @@ class Gates:
                 report.add("retirement", "bridge-path-missing", bridge["path"],
                            "listed bridge does not exist; update EC_BRIDGES.csv for the moved or renamed file")
             by_ec[bridge["ec"]].append(bridge)
+        for token, issue in RETIRED_BRIDGE_TOKENS.items():
+            for path in sorted(self.sources.tokens.get(token, ())):
+                report.add("retirement", "retired-bridge-name", path, f"{token} belongs to a bridge deleted by {issue}")
+        for path, spellings in sorted(self.sources.includes.items()):
+            for spelling in spellings:
+                for header, issue in RETIRED_BRIDGE_INCLUDES.items():
+                    if spelling.replace("\\", "/").endswith(header):
+                        report.add("retirement", "retired-bridge-include", path,
+                                   f"includes {spelling}, a bridge deleted by {issue}")
         for ec, entries in sorted(by_ec.items()):
             direct: set[str] = set()
             transitive: set[str] = set()

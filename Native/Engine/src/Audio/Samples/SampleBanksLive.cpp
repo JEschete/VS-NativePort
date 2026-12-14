@@ -1,15 +1,12 @@
 // Hand-maintained (tools/port/owned.csv).
 // Live binding for SampleBanks.hpp: the music and sound-effect bank ids
 // (D_80036770, D_800377E0), the active music's flags, the mixer's music bank
-// bit, the stream (D_80039BC8, D_80037850 and the driver's stream latch), the
-// instrument table (g_InstrumentInfo), sample memory and func_800135D8.
+// bit, the instrument table (g_InstrumentInfo) and func_800135D8.
 #include "Audio/SampleBanksLive.hpp"
 
 #include <algorithm>
-#include <bit>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <span>
 
 #include "Audio/Cutscene/Stream.hpp"
@@ -19,10 +16,8 @@
 #include "Audio/Samples/SampleBanks.hpp"
 #include "Audio/Seq/Channel.hpp"
 #include "Audio/SeqRecordsLive.hpp"
-#include "Audio/SoundDriverLive.hpp"
 #include "Audio/VoiceOutput.hpp"
 #include "Audio/VoiceOutputLive.hpp"
-#include "Legacy/Psx.hpp"
 
 namespace VS::Audio::Samples {
 namespace {
@@ -34,23 +29,15 @@ static_assert(std::size(VS::Audio::Samples::soundEffectBankIds) ==
 static_assert(std::size(VS::Audio::Samples::bankChunkHeader) ==
               kChunkHeaderWords);
 
-// The mixer's music bank bit (VS::Audio::DriverFlags.mixBehavior) and the
-// driver's bank stream latch (VS::Audio::DriverFlags.controlLatches).
+// The mixer's music bank bit (VS::Audio::DriverFlags.mixBehavior).
 constexpr std::uint32_t kMusicBankSelected = 0x10000;
-constexpr std::uint32_t kBankStreamActive = 1;
 
 const char* RefusalReason(BankRefusal refusal) {
   switch (refusal) {
     case BankRefusal::kHeaderTruncated:
       return "the bank is shorter than its header";
-    case BankRefusal::kInstrumentsOutOfRange:
-      return "the bank's instruments run past the instrument table";
   }
   return "refused";
-}
-
-std::span<std::byte> InstrumentTableBytes() {
-  return std::as_writable_bytes(std::span(VS::Audio::Samples::instruments));
 }
 
 class LiveBankLoads final : public BankLoadHost {
@@ -108,99 +95,11 @@ class LiveBankLoads final : public BankLoadHost {
     return VS::Audio::Cutscene::legacySpuTransferBusy;
   }
 
-  BankStreamState Stream() override {
-    const VS::Audio::LegacyBankStreamState& legacy =
-        VS::Audio::Samples::bankStream;
-    BankStreamState state{
-        .active = (VS::Audio::Driver::controlLatches.control_latches &
-                   kBankStreamActive) != 0,
-        .sample_address = static_cast<std::uint32_t>(legacy.spu_address),
-        .sample_bytes_remaining = legacy.spu_bytes_remaining,
-        .instrument_bytes_remaining = legacy.instrument_bytes_remaining,
-        .instrument_offset = InstrumentOffset(legacy.instrument_destination)};
-    std::ranges::transform(
-        VS::Audio::Samples::bankChunkHeader, state.header.begin(),
-        [](int word) { return static_cast<std::uint32_t>(word); });
-    return state;
-  }
-
-  void StoreStream(const BankStreamState& state) override {
-    VS::Audio::LegacyBankStreamState& legacy = VS::Audio::Samples::bankStream;
-    if (state.active) {
-      VS::Audio::Driver::controlLatches.control_latches |= kBankStreamActive;
-    } else {
-      VS::Audio::Driver::controlLatches.control_latches &= ~kBankStreamActive;
-    }
-    legacy.spu_address = static_cast<int>(state.sample_address);
-    legacy.spu_bytes_remaining = state.sample_bytes_remaining;
-    legacy.instrument_bytes_remaining = state.instrument_bytes_remaining;
-    const std::span<std::byte> table = InstrumentTableBytes();
-    legacy.instrument_destination = reinterpret_cast<int*>(
-        table.data() + std::min(state.instrument_offset, table.size()));
-    std::ranges::transform(
-        state.header, std::begin(VS::Audio::Samples::bankChunkHeader),
-        [](std::uint32_t word) { return static_cast<int>(word); });
-  }
-
-  void WriteInstrumentBytes(std::size_t offset,
-                            std::span<const std::byte> bytes) override {
-    const std::span<std::byte> table = InstrumentTableBytes();
-    if (offset > table.size() || bytes.size() > table.size() - offset) {
-      Refuse(BankRefusal::kInstrumentsOutOfRange);
-      return;
-    }
-    std::ranges::copy(bytes, table.subspan(offset).begin());
-  }
-
-  InstrumentRecord Instrument(std::size_t slot) override {
-    if (slot >= kInstrumentSlotCount) return {};
-    const VS::Audio::Instrument& legacy = VS::Audio::Samples::instruments[slot];
-    return {.sample_start = legacy.sample_start,
-            .loop_start = legacy.loop_start,
-            .fine_tune = legacy.fine_tune,
-            .root_note = legacy.root_note,
-            .adsr_lower = legacy.adsr_lower,
-            .adsr_upper = legacy.adsr_upper};
-  }
-
-  void StoreInstrument(std::size_t slot,
-                       const InstrumentRecord& record) override {
-    if (slot >= kInstrumentSlotCount) return;
-    VS::Audio::Instrument& legacy = VS::Audio::Samples::instruments[slot];
-    legacy.sample_start = record.sample_start;
-    legacy.loop_start = record.loop_start;
-    legacy.fine_tune = record.fine_tune;
-    legacy.root_note = record.root_note;
-    legacy.adsr_lower = record.adsr_lower;
-    legacy.adsr_upper = record.adsr_upper;
-  }
-
-  void WriteSampleMemory(std::uint32_t address,
-                         std::span<const std::byte> bytes) override {
-    VS::Legacy::SpuSetTransferStartAddr(address);
-    // The SPU write only reads the bytes.
-    Driver::LiveWriteSampleMemory(
-        const_cast<char*>(reinterpret_cast<const char*>(bytes.data())),
-        static_cast<unsigned>(bytes.size()));
-  }
-
-  void WaitForSampleTransfer() override { Driver::LiveWaitForSampleTransfer(); }
-
   void Refuse(BankRefusal refusal) override {
     Seq::ReportRefusal(operation_, RefusalReason(refusal));
   }
 
  private:
-  // The instrument table offset the stream's destination pointer names; a
-  // pointer outside the table names its end, where no instrument bytes fit.
-  static std::size_t InstrumentOffset(const int* destination) {
-    const std::span<std::byte> table = InstrumentTableBytes();
-    const auto start = std::bit_cast<std::uintptr_t>(table.data());
-    const auto at = std::bit_cast<std::uintptr_t>(destination);
-    if (at < start || at - start > table.size()) return table.size();
-    return at - start;
-  }
-
   const char* operation_;
 };
 

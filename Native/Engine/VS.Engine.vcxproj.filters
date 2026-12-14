@@ -4,9 +4,6 @@
     <Filter Include="Legacy">
       <UniqueIdentifier>{38B64845-5577-5CD9-B86F-5039D65D0209}</UniqueIdentifier>
     </Filter>
-    <Filter Include="Legacy\Audio">
-      <UniqueIdentifier>{D9CD3D54-BB1E-5D37-BC3E-B1F420EE6347}</UniqueIdentifier>
-    </Filter>
     <Filter Include="Legacy\Core">
       <UniqueIdentifier>{8FCFF963-1336-5A31-8A18-21B56C09FCFD}</UniqueIdentifier>
     </Filter>
@@ -1262,12 +1259,6 @@
     </ClInclude>
     <ClInclude Include="include\Save\Snapshot.hpp">
       <Filter>include\Save</Filter>
-    </ClInclude>
-    <ClCompile Include="Legacy\Audio\LibSpu.cpp">
-      <Filter>Legacy\Audio</Filter>
-    </ClCompile>
-    <ClInclude Include="Legacy\Audio\LibSpu.hpp">
-      <Filter>Legacy\Audio</Filter>
     </ClInclude>
     <ClInclude Include="Legacy\Core\PsxTypes.hpp">
       <Filter>Legacy\Core</Filter>

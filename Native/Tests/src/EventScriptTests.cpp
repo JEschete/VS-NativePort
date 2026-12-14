@@ -626,7 +626,7 @@ void TestsNativeNoiseChannel(void) {
   VS::Audio::Driver::SetLiveVoiceNoiseMask(1);
   VS::Audio::Driver::SetOutputReverbMode(4);
   VS::Audio::Driver::SetOutputReverbDepth(0x3FFF, 0x3FFF);
-  VS::Audio::Driver::EnableOutputReverb(1);
+  VS::Audio::Driver::EnableOutputReverb(true);
   VS::Audio::Driver::SetLiveVoiceReverbMask(1);
   VS::Audio::Driver::KeyOnLiveVoices(1);
   VS::Audio::Driver::TickVoiceOutput();

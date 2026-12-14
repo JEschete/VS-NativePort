@@ -4,8 +4,8 @@
 
 ### M5 — Sequenced music/SFX and native audio output
 
-**Scope/files:** `Engine/Audio/Seq`, `SoundEffects`, `Driver`, `Mixer`, `AudioDevice`, `Legacy/Audio/LibSpu.cpp`,
-Content audio conversion; EC-02/04/06. Owner decision D23 selects sfizz/SFZ+WAV. M5 defines the supported fidelity
+**Scope/files:** `Engine/Audio/Seq`, `SoundEffects`, `Driver`, `Mixer`, `Cutscene`, `AudioDevice`, Content audio
+conversion; EC-02/04/06. Owner decision D23 selects sfizz/SFZ+WAV. M5 defines the supported fidelity
 rules and explicitly lists unsupported SPU modes; no competing synthesis backend is authorized.
 
 1. Separate musical/game rules from physical voice bits and register writes. Define timestamped note/voice operations,

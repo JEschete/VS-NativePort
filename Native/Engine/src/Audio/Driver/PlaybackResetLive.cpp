@@ -135,7 +135,7 @@ class LivePlaybackReset final : public PlaybackResetHost {
   void SetReverbMode(int mode) override { Mixer::LiveSetReverbMode(mode); }
 
   void EnableReverb(bool enabled) override {
-    VS::Audio::Driver::EnableOutputReverb(enabled ? 1 : 0);
+    VS::Audio::Driver::EnableOutputReverb(enabled);
   }
 };
 }  // namespace

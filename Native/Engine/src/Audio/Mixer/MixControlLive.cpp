@@ -26,15 +26,11 @@
 #include "Audio/SeqMusicSequenceLive.hpp"
 #include "Audio/SeqRecordsLive.hpp"
 #include "Audio/SeqSequencer.hpp"
-#include "Audio/SoundDriverLive.hpp"
 #include "Audio/SoundEffectProgramsLive.hpp"
 #include "Audio/SoundEffects/SoundEffects.hpp"
 #include "Audio/TickTimer.hpp"
 #include "Audio/VoiceOutputLive.hpp"
 #include "Legacy/Psx.hpp"
-
-using VS::Legacy::kSpuOff;
-using VS::Legacy::kSpuOn;
 
 namespace VS::Audio::Mixer {
 namespace {
@@ -230,12 +226,12 @@ class LiveControlHost final : public ControlHost {
 
   void SetVoiceAttack(std::uint32_t voice, std::int32_t rate,
                       std::uint32_t mode) override {
-    Driver::LiveSetVoiceAttackRateAndMode(static_cast<int>(voice), rate, mode);
+    Driver::SetLiveVoiceAttackRateAndMode(static_cast<int>(voice), rate, mode);
   }
 
   void SetVoiceSustain(std::uint32_t voice, std::int32_t rate,
                        std::uint32_t mode) override {
-    Driver::LiveSetVoiceSustainRateAndMode(static_cast<int>(voice), rate, mode);
+    Driver::SetLiveVoiceSustainRateAndMode(static_cast<int>(voice), rate, mode);
   }
 
   void Refuse(CommandRefusal refusal) override {
@@ -325,7 +321,7 @@ void SlideMusicPitch(const char* operation, VS::Audio::CommandParams* params,
 
 std::int32_t LiveReverbMode() { return VS::Audio::Driver::OutputReverbMode(); }
 void EnableLiveReverb(bool enabled) {
-  VS::Audio::Driver::EnableOutputReverb(enabled ? kSpuOn : kSpuOff);
+  VS::Audio::Driver::EnableOutputReverb(enabled);
 }
 void SetLiveReverbMode(std::int32_t mode) {
   VS::Audio::Driver::SetOutputReverbMode(mode);

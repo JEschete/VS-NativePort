@@ -162,7 +162,7 @@ class BaselineTests(unittest.TestCase):
         audio_adapter = quality.Finding(
             style.tool,
             style.rule,
-            "Native/Engine/Legacy/Audio/LibSpu.cpp",
+            "Native/Engine/Legacy/Save/LibCard.cpp",
             style.line,
             style.message,
             style.context,

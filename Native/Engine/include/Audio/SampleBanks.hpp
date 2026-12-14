@@ -13,9 +13,8 @@
 // SLUS_010.40/25AC.c:719-1030), the instrument bank remaps
 // (Sound_MapInstrumentTo*SampleBank, 25AC.c:2303-2325) and the sound-effect
 // bank lookup (func_80016DA8, 25AC.c:2941): where a bank's instruments and
-// samples go, the streamed bank upload and the music and sound-effect bank
-// ids. The ids, the active music's bank flags, the stream, the instrument
-// table, sample memory and the whole-bank upload go through BankLoadHost.
+// samples go, and the music and sound-effect bank ids. The ids, the active
+// music's bank flags and the whole-bank upload go through BankLoadHost.
 namespace VS::Audio::Samples {
 // Where a bank's instruments start in the instrument table and its samples
 // in sample memory.
@@ -67,13 +66,11 @@ inline constexpr std::int32_t kMusicBankFlags(kLoadIntoAlternateBank |
 // A sound effect's bank selector names its bank id in these bits.
 inline constexpr std::int32_t kSoundEffectBankIdMask = 0x7FFF;
 
-// One instrument table entry's size, and the stream's copy of a bank's
-// leading header words.
+// One instrument table entry's size, and the legacy stream's copy of a
+// bank's leading header words.
 inline constexpr std::size_t kInstrumentRecordBytes = 16;
 inline constexpr std::size_t kChunkHeaderWords = 16;
-inline constexpr std::size_t kChunkHeaderBytes(sizeof(std::uint32_t) *
-                                               kChunkHeaderWords);
-// The header words the stream reads and rewrites.
+// The bank header words the loaders read.
 inline constexpr std::size_t kHeaderSampleAddressWord = 4;
 inline constexpr std::size_t kHeaderSampleBytesWord = 5;
 inline constexpr std::size_t kHeaderFirstInstrumentWord = 6;
@@ -104,22 +101,6 @@ struct MusicBankState {
 
 using SoundEffectBankIds = std::array<std::int32_t, kSoundEffectBankSlots>;
 
-// The streamed bank upload (D_80039BC8, the D_80037850 header copy and the
-// driver's stream latch). A stream with no sample address starts a bank at
-// its next chunk.
-struct BankStreamState {
-  bool active = false;
-  std::uint32_t sample_address = 0;
-  std::uint32_t sample_bytes_remaining = 0;
-  std::uint32_t instrument_bytes_remaining = 0;
-  // Where the next instrument bytes go, in bytes into the instrument table.
-  std::size_t instrument_offset = 0;
-  std::array<std::uint32_t, kChunkHeaderWords> header{};
-
-  friend bool operator==(const BankStreamState&,
-                         const BankStreamState&) = default;
-};
-
 // A sequence channel's instrument and the sample addresses it plays.
 struct ChannelInstrument {
   std::uint16_t instrument_index = 0;
@@ -132,7 +113,6 @@ struct ChannelInstrument {
 
 enum class BankRefusal : std::uint8_t {
   kHeaderTruncated,
-  kInstrumentsOutOfRange,
 };
 
 class BankLoadHost {
@@ -150,19 +130,6 @@ class BankLoadHost {
   // vs_sound_spuTransferring: 0 when the last upload finished, -1 when it
   // failed.
   virtual std::int32_t TransferStatus() = 0;
-
-  virtual BankStreamState Stream() = 0;
-  virtual void StoreStream(const BankStreamState& state) = 0;
-  // Copies `bytes` into the instrument table `offset` bytes in.
-  virtual void WriteInstrumentBytes(std::size_t offset,
-                                    std::span<const std::byte> bytes) = 0;
-  // Instrument table entry `slot` (below kInstrumentSlotCount).
-  virtual InstrumentRecord Instrument(std::size_t slot) = 0;
-  virtual void StoreInstrument(std::size_t slot,
-                               const InstrumentRecord& record) = 0;
-  virtual void WriteSampleMemory(std::uint32_t address,
-                                 std::span<const std::byte> bytes) = 0;
-  virtual void WaitForSampleTransfer() = 0;
 
   virtual void Refuse(BankRefusal refusal) = 0;
 };
@@ -192,15 +159,6 @@ BankDestination ChooseSoundEffectBankDestination(BankLoadHost& host,
 // not the alternate, is selected.
 bool SelectMusicBank(BankLoadHost& host, std::int32_t bank_id);
 void ClearMusicBankIds(BankLoadHost& host);
-
-void BeginBankStream(BankLoadHost& host);
-// func_80012F10: uploads the next chunk of a streamed bank and returns the
-// sample bytes still to come. A first chunk shorter than its header words,
-// or one whose instruments would run past the instrument table, is refused
-// and ends the stream as a non-AKAO chunk does.
-std::uint32_t UploadBankChunk(BankLoadHost& host,
-                              std::span<const std::byte> chunk,
-                              std::int32_t slot, bool wait);
 
 // Returns whether the bank went to the alternate music bank. A bank shorter
 // than its header is refused and not uploaded.

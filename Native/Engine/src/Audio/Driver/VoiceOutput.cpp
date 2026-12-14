@@ -15,6 +15,12 @@ constexpr int kVolumeModulus = 0x8000;
 constexpr unsigned kVolumeScaleBits = 7;
 constexpr unsigned kReleaseModeBit = 5;
 constexpr unsigned kReleaseModeShift = 2;
+constexpr unsigned kAttackRateShift = 8;
+constexpr unsigned kAttackModeBit = 15;
+constexpr unsigned kAttackModeShift = 2;
+constexpr unsigned kSustainRateShift = 6;
+constexpr unsigned kSustainModeBit = 14;
+constexpr unsigned kSustainModeShift = 1;
 
 bool ValidVoice(int voice) {
   return voice >= 0 && static_cast<std::uint32_t>(voice) < kVoiceCount;
@@ -53,6 +59,26 @@ float VoiceSampleRateRatio(std::uint16_t sample_rate) {
   return static_cast<float>(
              std::min<std::uint32_t>(sample_rate, kMaximumSampleRate)) /
          kUnitySampleRate;
+}
+
+std::optional<EnvelopeRate> AttackEnvelope(int rate, std::uint32_t mode) {
+  if (rate < 0 || rate > kMaximumAttackRate || mode > kMaximumAttackMode) {
+    return std::nullopt;
+  }
+  const auto lower = static_cast<std::uint16_t>(
+      (static_cast<std::uint32_t>(rate) << kAttackRateShift) |
+      ((mode >> kAttackModeShift) << kAttackModeBit));
+  return DecodeAkaoEnvelope(lower, 0).attack;
+}
+
+std::optional<EnvelopeRate> SustainEnvelope(int rate, std::uint32_t mode) {
+  if (rate < 0 || rate > kMaximumSustainRate || mode > kMaximumSustainMode) {
+    return std::nullopt;
+  }
+  const auto upper = static_cast<std::uint16_t>(
+      (static_cast<std::uint32_t>(rate) << kSustainRateShift) |
+      ((mode >> kSustainModeShift) << kSustainModeBit));
+  return DecodeAkaoEnvelope(0, upper).sustain;
 }
 
 std::optional<EnvelopeRate> ReleaseEnvelope(int rate, std::uint32_t mode) {
@@ -117,6 +143,28 @@ VoiceStatus SetVoiceSampleRate(VoiceOutputHost& host, int voice,
   host.SetVoiceRate(
       static_cast<std::uint32_t>(voice),
       VoiceSampleRateRatio(static_cast<std::uint16_t>(sample_rate)));
+  return VoiceStatus::kApplied;
+}
+
+// decomp: SLUS_010.40 SetVoiceAdsrAttackRateAndMode
+// (src/SLUS_010.40/25AC.c:1383)
+VoiceStatus SetVoiceAttackRateAndMode(VoiceOutputHost& host, int voice,
+                                      int rate, std::uint32_t mode) {
+  if (!ValidVoice(voice)) return VoiceStatus::kInvalidVoice;
+  const auto attack = AttackEnvelope(rate, mode);
+  if (!attack) return VoiceStatus::kInvalidAttack;
+  host.SetVoiceAttack(static_cast<std::uint32_t>(voice), *attack);
+  return VoiceStatus::kApplied;
+}
+
+// decomp: SLUS_010.40 SetVoiceAdsrSustainRateAndDirection
+// (src/SLUS_010.40/25AC.c:1411)
+VoiceStatus SetVoiceSustainRateAndMode(VoiceOutputHost& host, int voice,
+                                       int rate, std::uint32_t mode) {
+  if (!ValidVoice(voice)) return VoiceStatus::kInvalidVoice;
+  const auto sustain = SustainEnvelope(rate, mode);
+  if (!sustain) return VoiceStatus::kInvalidSustain;
+  host.SetVoiceSustain(static_cast<std::uint32_t>(voice), *sustain);
   return VoiceStatus::kApplied;
 }
 

@@ -419,24 +419,12 @@ struct Upload {
   friend bool operator==(const Upload&, const Upload&) = default;
 };
 
-struct SampleWrite {
-  std::uint32_t address = 0;
-  std::size_t bytes = 0;
-
-  friend bool operator==(const SampleWrite&, const SampleWrite&) = default;
-};
-
 class FakeBanks final : public Samples::BankLoadHost {
  public:
   Samples::MusicBankState music;
   Samples::SoundEffectBankIds effects{};
   std::vector<Upload> uploads;
   std::int32_t transfer = 0;
-  Samples::BankStreamState stream;
-  std::array<Samples::InstrumentRecord, Samples::kInstrumentSlotCount>
-      instruments{};
-  std::vector<SampleWrite> sample_writes;
-  int transfer_waits = 0;
   std::vector<Samples::BankRefusal> refusals;
 
   Samples::MusicBankState MusicBanks() override { return music; }
@@ -453,31 +441,6 @@ class FakeBanks final : public Samples::BankLoadHost {
         {.bytes = bank.size(), .wait = wait, .destination = destination});
   }
   std::int32_t TransferStatus() override { return transfer; }
-  Samples::BankStreamState Stream() override { return stream; }
-  void StoreStream(const Samples::BankStreamState& state) override {
-    stream = state;
-  }
-  void WriteInstrumentBytes(std::size_t offset,
-                            std::span<const std::byte> bytes) override {
-    const std::span<std::byte> table =
-        std::as_writable_bytes(std::span(instruments));
-    if (offset > table.size() || bytes.size() > table.size() - offset) {
-      throw std::out_of_range("instrument bytes past the table");
-    }
-    std::memcpy(table.subspan(offset).data(), bytes.data(), bytes.size());
-  }
-  Samples::InstrumentRecord Instrument(std::size_t slot) override {
-    return instruments.at(slot);
-  }
-  void StoreInstrument(std::size_t slot,
-                       const Samples::InstrumentRecord& record) override {
-    instruments.at(slot) = record;
-  }
-  void WriteSampleMemory(std::uint32_t address,
-                         std::span<const std::byte> bytes) override {
-    sample_writes.push_back({.address = address, .bytes = bytes.size()});
-  }
-  void WaitForSampleTransfer() override { ++transfer_waits; }
   void Refuse(Samples::BankRefusal refusal) override {
     refusals.push_back(refusal);
   }
@@ -517,21 +480,6 @@ std::vector<std::byte> HeaderBank() {
                     .first_instrument = 0x40,
                     .instrument_count = 4},
                    Samples::kBankHeaderBytes);
-}
-
-// A header, two instrument records and the first 16 sample bytes.
-std::vector<std::byte> StreamChunk() {
-  std::vector<std::byte> chunk = BankBytes({.bank_id = 3,
-                                            .sample_address = 0x50000,
-                                            .sample_bytes = 0x20,
-                                            .first_instrument = 0x10,
-                                            .instrument_count = 2},
-                                           64 + 32 + 16);
-  PutWord(chunk, 16, 0x100);
-  PutWord(chunk, 17, 0x180);
-  PutWord(chunk, 20, 0x200);
-  PutWord(chunk, 21, 0x280);
-  return chunk;
 }
 
 std::array<Samples::InstrumentRecord, 3> RelocationSource() {
@@ -686,67 +634,6 @@ TEST_CASE("Music and sound-effect banks upload where the choice names",
   CHECK(host.effects == Samples::SoundEffectBankIds{0, 7, 0});
   CHECK(host.refusals == std::vector<Samples::BankRefusal>(
                              2, Samples::BankRefusal::kHeaderTruncated));
-}
-
-TEST_CASE("Streamed bank headers relocate the instruments once all arrived",
-          "[audio-playback-banks][audio]") {
-  FakeBanks host;
-  Samples::BeginBankStream(host);
-  CHECK(host.stream.active);
-  CHECK(Samples::UploadBankChunk(host, StreamChunk(), 0, true) == 0x10);
-  // The instruments move by the bank's sample address.
-  CHECK(host.instruments[0x10].sample_start == 0x50100);
-  CHECK(host.instruments[0x10].loop_start == 0x50180);
-  CHECK(host.instruments[0x11].sample_start == 0x50200);
-  CHECK(host.instruments[0x11].loop_start == 0x50280);
-  CHECK(host.stream.active);
-  CHECK(host.sample_writes ==
-        std::vector<SampleWrite>{{.address = 0x50000, .bytes = 16}});
-}
-
-TEST_CASE("Streamed bank samples upload chunk by chunk until the stream ends",
-          "[audio-playback-banks][audio]") {
-  FakeBanks host;
-  Samples::BeginBankStream(host);
-  CHECK(Samples::UploadBankChunk(host, StreamChunk(), 0, true) == 0x10);
-  const std::vector<std::byte> rest(16);
-  CHECK(Samples::UploadBankChunk(host, rest, 0, false) == 0);
-  CHECK_FALSE(host.stream.active);
-  CHECK(host.sample_writes ==
-        std::vector<SampleWrite>{{.address = 0x50000, .bytes = 16},
-                                 {.address = 0x50010, .bytes = 16}});
-  CHECK(host.transfer_waits == 1);
-  // An ended stream uploads nothing more.
-  CHECK(Samples::UploadBankChunk(host, rest, 0, true) == 0);
-  CHECK(host.sample_writes.size() == 2);
-  CHECK(host.refusals.empty());
-}
-
-TEST_CASE("Streamed banks refuse a short header or instruments past the table",
-          "[audio-playback-banks][audio]") {
-  FakeBanks host;
-  Samples::BeginBankStream(host);
-  CHECK(Samples::UploadBankChunk(host, AkaoBytes(40), 0, true) == 0);
-  CHECK_FALSE(host.stream.active);
-  CHECK(host.refusals == std::vector{Samples::BankRefusal::kHeaderTruncated});
-
-  Samples::BeginBankStream(host);
-  const std::vector<std::byte> past = BankBytes({.bank_id = 3,
-                                                 .sample_address = 0x50000,
-                                                 .sample_bytes = 0x20,
-                                                 .first_instrument = 0xF0,
-                                                 .instrument_count = 0x20},
-                                                64);
-  CHECK(Samples::UploadBankChunk(host, past, 0, true) == 0);
-  CHECK(host.refusals.back() == Samples::BankRefusal::kInstrumentsOutOfRange);
-  CHECK_FALSE(host.stream.active);
-
-  // A chunk that does not start an AKAO bank ends the stream unrefused.
-  Samples::BeginBankStream(host);
-  CHECK(Samples::UploadBankChunk(host, std::vector<std::byte>(64), 0, true) ==
-        0);
-  CHECK(host.refusals.size() == 2);
-  CHECK(host.sample_writes.empty());
 }
 
 TEST_CASE("Relocated instrument copies need a positive count",

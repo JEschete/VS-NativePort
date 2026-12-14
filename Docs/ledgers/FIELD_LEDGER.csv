@@ -2475,7 +2475,7 @@ T00288.004,T00288,FSoundVoiceParams,4,SampleRate,0,u_short,,,,sample_rate,Pitch 
 T00288.005,T00288,FSoundVoiceParams,5,AdsrLower,0,u_short,,,,adsr_lower,Lower envelope word,high,source:25AC.c:1336
 T00288.006,T00288,FSoundVoiceParams,6,AdsrUpper,0,u_short,,,,adsr_upper,Upper envelope word,high,source:25AC.c:1337
 T00288.007,T00288,FSoundVoiceParams,7,VolumeScale,0,u_short,,,,volume_scale,Volume scale,high,source:25AC.c:1365
-T00288.008,T00288,FSoundVoiceParams,8,Volume,0,SpuVolume,,,,volume,Left and right volume,high,source:25AC.c:1322
+T00288.008,T00288,FSoundVoiceParams,8,Volume,0,VoiceVolume,,,,volume,Left and right volume,high,source:25AC.c:1322
 T00289.000,T00289,FSoundVoiceSchedulerState,0,ActiveChannelMask,0,u_int,,,,active_voices,Voices playing sound effects,high,source:25AC.c:234
 T00289.001,T00289,FSoundVoiceSchedulerState,1,KeyOnFlags,0,u_int,,,,pending_key_on,Voices to key on,high,source:25AC.c:2117
 T00289.002,T00289,FSoundVoiceSchedulerState,2,KeyedFlags,0,u_int,,,,keyed_voices,Voices keyed on,high,source:25AC.c:2115

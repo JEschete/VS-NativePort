@@ -4263,7 +4263,6 @@ int func_800F9800(void) {
             ("F00063", "PlayRandomActorImpactSound", rf"{audio}\ActorSoundCore.cpp"),
             ("F00994", "ActorSoundPanAndVolume", rf"{audio}\ActorSoundCore.cpp"),
             ("F03496", "LoadMusicSlot", rf"{audio}\MusicCore.cpp"),
-            ("F03381", "Cutscene::UploadSecondMonoBuffer", rf"{audio}\Cutscene\StreamBuffersCore.cpp"),
             ("F03542", "PlayCutsceneStreamSlot", rf"{audio}\StreamCore.cpp"),
             ("F00626", "SetRoomAmbienceDucked", rf"{audio}\AmbienceCore.cpp"),
         ):

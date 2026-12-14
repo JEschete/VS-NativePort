@@ -14,7 +14,7 @@ architecture changes rather than per-function work, so this ledger is what track
 
 | Roadmap step and issue | Owned left | Generated left | Original lines | Under test | Characterize first | Unmeasured |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 3: #45 Owned game, session and scene state | 0 | 0 | 0 | 376 | 0 | 0 |
+| 3: #45 Owned game, session and scene state | 0 | 0 | 0 | 375 | 0 | 0 |
 | 4: #44 Runtime modes and logical ticks | 0 | 0 | 0 | 25 | 0 | 0 |
 | 5: #52 Logical input and typed settings | 0 | 0 | 0 | 20 | 0 | 0 |
 | 6: #47 Stable asset IDs and decoded records | 0 | 0 | 0 | 26 | 0 | 0 |
@@ -28,16 +28,16 @@ architecture changes rather than per-function work, so this ledger is what track
 | 24: #56 Combat intents and results | 0 | 0 | 0 | 350 | 0 | 0 |
 | 25: #54 Text IDs, layout and rendering | 0 | 0 | 0 | 13 | 0 | 0 |
 | 26: #59 Event VM results and execution | 0 | 0 | 0 | 236 | 0 | 0 |
-| 30A: #253 Typed voices and owned audio playback | 0 | 0 | 0 | 398 | 0 | 0 |
+| 30A: #253 Typed voices and owned audio playback | 0 | 0 | 0 | 373 | 0 | 0 |
 | 31: #61 Typed effects and playback sessions | 0 | 0 | 0 | 767 | 0 | 0 |
 | 33: #53 Movie sessions and A/V clocks | 0 | 0 | 0 | 4 | 0 | 0 |
-| 34: #60 Menu screens and workspaces | 0 | 0 | 0 | 643 | 0 | 0 |
+| 34: #60 Menu screens and workspaces | 0 | 0 | 0 | 644 | 0 | 0 |
 | 39: #62 Title and ending progression | 0 | 0 | 0 | 73 | 0 | 0 |
-| **Total** | 0 | 0 | 0 | 3716 | 0 | 0 |
+| **Total** | 0 | 0 | 0 | 3691 | 0 | 0 |
 
 | Status | Functions |
 | --- | ---: |
-| done | 3,716 |
+| done | 3,691 |
 
 | Measured blocker, open functions | Owned | Generated |
 | --- | ---: | ---: |
@@ -47,14 +47,13 @@ architecture changes rather than per-function work, so this ledger is what track
 | Signature uses SDK integer types or `void*` | 0 | 0 |
 | Compiled with relaxed settings | 0 | 0 |
 
-Function bodies: 3,716 found, 0 macro aliases, 0 templates with 0 instances, 0 not located. 0 of 0 open owned functions have generated callers.
+Function bodies: 3,691 found, 0 macro aliases, 0 templates with 0 instances, 0 not located. 0 of 0 open owned functions have generated callers.
 
-SDK shim sites still recording `VS::Core::RecordUnported`: 27.
+SDK shim sites still recording `VS::Core::RecordUnported`: 18.
 
 | Shim source | Sites | Calls |
 | --- | ---: | --- |
 | `Native/Content/Legacy/LibDs.cpp` | 2 | `libds:DsGetSector`, `libds:DsInit` |
-| `Native/Engine/Legacy/Audio/LibSpu.cpp` | 9 | `libspu:SpuGetReverbModeType`, `libspu:SpuGetVoiceEnvelope`, `libspu:SpuSetCommonMasterVolume`, `libspu:SpuSetNoiseClock`, `libspu:SpuSetReverb`, `libspu:SpuSetReverbModeDepth`, `libspu:SpuSetReverbModeType`, `libspu:SsUtReverbOff`, `libspu:SsUtReverbOn` |
 | `Native/Engine/Legacy/Render/LibGpu.cpp` | 1 | `libgpu: more than 2^23 packet addresses linked` |
 | `Native/Engine/Legacy/Save/LibCard.cpp` | 15 | `libapi:cd`, `libapi:close`, `libapi:erase`, `libapi:firstfile`, `libapi:nextfile`, `libapi:open`, `libapi:read`, `libapi:rename`, `libapi:write`, `libcard:InitCARD`, `libcard:StartCARD`, `libcard:_card_clear`, `libcard:_card_format`, `libcard:_card_info`, `libcard:_card_load` |
 

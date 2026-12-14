@@ -116,6 +116,18 @@ class LiveVoiceOutput final : public Driver::VoiceOutputHost {
     Engine().Configure(voice, controls);
   }
 
+  void SetVoiceAttack(std::uint32_t voice,
+                      const VS::Audio::EnvelopeRate& attack) override {
+    voiceControls[voice].envelope.attack = attack;
+    Engine().SetAttack(voice, attack);
+  }
+
+  void SetVoiceSustain(std::uint32_t voice,
+                       const VS::Audio::EnvelopeRate& sustain) override {
+    voiceControls[voice].envelope.sustain = sustain;
+    Engine().SetSustain(voice, sustain);
+  }
+
   void SetVoiceRelease(std::uint32_t voice,
                        const VS::Audio::EnvelopeRate& release) override {
     voiceControls[voice].envelope.release = release;
@@ -141,6 +153,16 @@ void ReportVoice(const char* operation, Driver::VoiceStatus status, int voice,
     case Driver::VoiceStatus::kInvalidSampleRate:
       VS::Core::LogError("audio", "{}: invalid sample rate {} for voice {}",
                          operation, first, voice);
+      return;
+    case Driver::VoiceStatus::kInvalidAttack:
+      VS::Core::LogError("audio",
+                         "{}: invalid attack rate {} mode {} for voice {}",
+                         operation, first, second, voice);
+      return;
+    case Driver::VoiceStatus::kInvalidSustain:
+      VS::Core::LogError("audio",
+                         "{}: invalid sustain rate {} mode {} for voice {}",
+                         operation, first, second, voice);
       return;
     case Driver::VoiceStatus::kInvalidRelease:
       VS::Core::LogError("audio",
@@ -246,6 +268,20 @@ void SetLiveVoiceSampleRate(int voice, int sample_rate) {
   LiveVoiceOutput host;
   ReportVoice("voice sample rate", SetVoiceSampleRate(host, voice, sample_rate),
               voice, sample_rate, 0);
+}
+
+void SetLiveVoiceAttackRateAndMode(int voice, int rate, unsigned mode) {
+  LiveVoiceOutput host;
+  ReportVoice("voice attack",
+              SetVoiceAttackRateAndMode(host, voice, rate, mode), voice, rate,
+              mode);
+}
+
+void SetLiveVoiceSustainRateAndMode(int voice, int rate, unsigned mode) {
+  LiveVoiceOutput host;
+  ReportVoice("voice sustain",
+              SetVoiceSustainRateAndMode(host, voice, rate, mode), voice, rate,
+              mode);
 }
 
 void SetLiveVoiceReleaseRateAndMode(int voice, int rate, unsigned mode) {
@@ -354,12 +390,8 @@ void VS::Audio::Driver::SetOutputReverbDepth(std::int16_t left,
   Engine().SetReverb(reverbControls);
 }
 
-void VS::Audio::Driver::EnableOutputReverb(int enabled) {
-  if (enabled != 0 && enabled != 1) {
-    VS::Core::LogError("audio", "invalid reverb enable {}", enabled);
-    std::abort();
-  }
-  reverbControls.enabled = enabled != 0;
+void VS::Audio::Driver::EnableOutputReverb(bool enabled) {
+  reverbControls.enabled = enabled;
   Engine().SetReverb(reverbControls);
 }
 

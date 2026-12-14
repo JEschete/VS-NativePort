@@ -266,41 +266,41 @@ Target: VS.Audio: Voice/SampleBank/Mixer/Reverb API (no SPU registers or SPU RAM
 | Status | Strategy | Symbol | Kind | Uses | Files | Overlays (uses) |
 |---|---|---|---|---:|---:|---|
 | [x] | D | `SpuSetIRQCallback` | function | 8 | 1 | SLUS_010.40 (8) |
-| [ ] | D | `SpuSetTransferCallback` | function | 7 | 1 | SLUS_010.40 (7) |
+| [x] | D | `SpuSetTransferCallback` | function | 7 | 1 | SLUS_010.40 (7) |
 | [x] | D | `SpuSetIRQ` | function | 6 | 1 | SLUS_010.40 (6) |
-| [ ] | D | `SpuSetTransferStartAddr` | function | 6 | 1 | SLUS_010.40 (6) |
-| [ ] | T | `SpuWrite` | function | 4 | 1 | SLUS_010.40 (4) |
+| [x] | D | `SpuSetTransferStartAddr` | function | 6 | 1 | SLUS_010.40 (6) |
+| [x] | T | `SpuWrite` | function | 4 | 1 | SLUS_010.40 (4) |
 | [x] | D | `SpuQuit` | function | 3 | 2 | SLUS_010.40 (3) |
-| [ ] | T | `SPU_OFF` | constant | 2 | 1 | SLUS_010.40 (2) |
-| [ ] | T | `SPU_VOICE_ADSR_AMODE` | constant | 2 | 1 | include (2) |
-| [ ] | T | `SPU_VOICE_ADSR_AR` | constant | 2 | 1 | include (2) |
-| [ ] | T | `SPU_VOICE_ADSR_DR` | constant | 2 | 1 | include (2) |
-| [ ] | T | `SPU_VOICE_ADSR_RMODE` | constant | 2 | 1 | include (2) |
-| [ ] | T | `SPU_VOICE_ADSR_RR` | constant | 2 | 1 | include (2) |
-| [ ] | T | `SPU_VOICE_ADSR_SL` | constant | 2 | 1 | include (2) |
-| [ ] | T | `SPU_VOICE_ADSR_SMODE` | constant | 2 | 1 | include (2) |
-| [ ] | T | `SPU_VOICE_ADSR_SR` | constant | 2 | 1 | include (2) |
-| [ ] | T | `SpuSetCommonMasterVolume` | function | 2 | 1 | TITLE.PRG (2) |
+| [x] | T | `SPU_OFF` | constant | 2 | 1 | SLUS_010.40 (2) |
+| [x] | T | `SPU_VOICE_ADSR_AMODE` | constant | 2 | 1 | include (2) |
+| [x] | T | `SPU_VOICE_ADSR_AR` | constant | 2 | 1 | include (2) |
+| [x] | T | `SPU_VOICE_ADSR_DR` | constant | 2 | 1 | include (2) |
+| [x] | T | `SPU_VOICE_ADSR_RMODE` | constant | 2 | 1 | include (2) |
+| [x] | T | `SPU_VOICE_ADSR_RR` | constant | 2 | 1 | include (2) |
+| [x] | T | `SPU_VOICE_ADSR_SL` | constant | 2 | 1 | include (2) |
+| [x] | T | `SPU_VOICE_ADSR_SMODE` | constant | 2 | 1 | include (2) |
+| [x] | T | `SPU_VOICE_ADSR_SR` | constant | 2 | 1 | include (2) |
+| [x] | T | `SpuSetCommonMasterVolume` | function | 2 | 1 | TITLE.PRG (2) |
 | [x] | D | `SpuSetIRQAddr` | function | 2 | 1 | SLUS_010.40 (2) |
-| [M] | T | `SpuSetNoiseClock` | function | 2 | 1 | SLUS_010.40 (2) |
-| [M] | T | `SpuSetReverb` | function | 2 | 1 | SLUS_010.40 (2) |
+| [x] | T | `SpuSetNoiseClock` | function | 2 | 1 | SLUS_010.40 (2) |
+| [x] | T | `SpuSetReverb` | function | 2 | 1 | SLUS_010.40 (2) |
 | [x] | D | `SpuSetTransferMode` | function | 2 | 1 | SLUS_010.40 (2) |
-| [ ] | T | `SPU_MALLOC_RECSIZ` | constant | 1 | 1 | include (1) |
-| [ ] | T | `SPU_ON` | constant | 1 | 1 | SLUS_010.40 (1) |
+| [x] | T | `SPU_MALLOC_RECSIZ` | constant | 1 | 1 | include (1) |
+| [x] | T | `SPU_ON` | constant | 1 | 1 | SLUS_010.40 (1) |
 | [x] | T | `SPU_REV_MODE_CLEAR_WA` | constant | 1 | 1 | SLUS_010.40 (1) |
 | [x] | T | `SPU_TRANSFER_BY_DMA` | constant | 1 | 1 | SLUS_010.40 (1) |
-| [ ] | T | `SPU_VOICE_LSAX` | constant | 1 | 1 | include (1) |
-| [ ] | T | `SPU_VOICE_PITCH` | constant | 1 | 1 | include (1) |
-| [ ] | T | `SPU_VOICE_VOLL` | constant | 1 | 1 | include (1) |
-| [ ] | T | `SPU_VOICE_VOLR` | constant | 1 | 1 | include (1) |
-| [ ] | T | `SPU_VOICE_WDSA` | constant | 1 | 1 | include (1) |
-| [M] | T | `SpuGetReverbModeType` | function | 1 | 1 | SLUS_010.40 (1) |
-| [ ] | T | `SpuGetVoiceEnvelope` | function | 1 | 1 | SLUS_010.40 (1) |
+| [x] | T | `SPU_VOICE_LSAX` | constant | 1 | 1 | include (1) |
+| [x] | T | `SPU_VOICE_PITCH` | constant | 1 | 1 | include (1) |
+| [x] | T | `SPU_VOICE_VOLL` | constant | 1 | 1 | include (1) |
+| [x] | T | `SPU_VOICE_VOLR` | constant | 1 | 1 | include (1) |
+| [x] | T | `SPU_VOICE_WDSA` | constant | 1 | 1 | include (1) |
+| [x] | T | `SpuGetReverbModeType` | function | 1 | 1 | SLUS_010.40 (1) |
+| [x] | T | `SpuGetVoiceEnvelope` | function | 1 | 1 | SLUS_010.40 (1) |
 | [x] | D | `SpuInitMalloc` | function | 1 | 1 | SLUS_010.40 (1) |
-| [ ] | T | `SpuRead` | function | 1 | 1 | SLUS_010.40 (1) |
-| [M] | T | `SpuSetReverbModeDepth` | function | 1 | 1 | SLUS_010.40 (1) |
-| [M] | T | `SpuSetReverbModeType` | function | 1 | 1 | SLUS_010.40 (1) |
-| [ ] | T | `SpuStart` | function | 1 | 1 | SLUS_010.40 (1) |
+| [x] | T | `SpuRead` | function | 1 | 1 | SLUS_010.40 (1) |
+| [x] | T | `SpuSetReverbModeDepth` | function | 1 | 1 | SLUS_010.40 (1) |
+| [x] | T | `SpuSetReverbModeType` | function | 1 | 1 | SLUS_010.40 (1) |
+| [x] | T | `SpuStart` | function | 1 | 1 | SLUS_010.40 (1) |
 
 ## libapi → Platform (24 symbols, 77 uses)
 

@@ -82,6 +82,9 @@ class VoiceEngine {
   std::expected<void, std::string> NoteOn(usize voice);
   void NoteOff(usize voice);
   void Stop(usize voice);
+  // Replace one phase of the voice's envelope, including a running one.
+  void SetAttack(usize voice, const EnvelopeRate& attack);
+  void SetSustain(usize voice, const EnvelopeRate& sustain);
   void SetRelease(usize voice, const EnvelopeRate& release);
   void SetNoiseClock(unsigned clock);
   void SetMonoOutput(bool mono);

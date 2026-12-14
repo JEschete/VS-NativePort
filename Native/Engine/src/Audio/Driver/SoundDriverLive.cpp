@@ -1,53 +1,26 @@
 // Hand-maintained (tools/port/owned.csv).
-// Live binding for SoundDriver.hpp: the legacy SPU register file, the SPU
-// transfer state and callback, the tick timer and its event, and the voice
-// output.
+// Live binding for SoundDriver.hpp: the tick timer and its event, and the
+// voice output reset.
 #include "Audio/SoundDriverLive.hpp"
 
-#include <cstddef>
 #include <cstdint>
-#include <span>
 
-#include "Audio/Cutscene/Stream.hpp"
 #include "Audio/Driver/SoundDriver.hpp"
 #include "Audio/PlaybackResetLive.hpp"
 #include "Audio/SeqRecordsLive.hpp"
 #include "Audio/SeqSequencerLive.hpp"
 #include "Audio/SoundDriver.hpp"
 #include "Audio/TickTimer.hpp"
-#include "Audio/VoiceOutput.hpp"
 #include "Audio/VoiceOutputLive.hpp"
-#include "Legacy/Psx.hpp"
-
-using VS::Legacy::kSpuRegisterBytes;
-using VS::Legacy::SpuRead;
-using VS::Legacy::SpuRegisters;
-using VS::Legacy::SpuSetTransferCallback;
-using VS::Legacy::SpuWrite;
 
 namespace VS::Audio::Driver {
 namespace {
-constexpr std::size_t kRegistersPerVoice = 8;
-static_assert(kSpuRegisterBytes >=
-              kVoiceCount * kRegistersPerVoice * sizeof(std::uint16_t));
 static_assert(tick_timer::kNoEvent == kNoTickEvent);
 static_assert(sizeof(VS::Audio::Driver::legacySpuEvent) ==
               sizeof(std::int32_t));
-static_assert(sizeof(VS::Audio::Cutscene::legacySpuTransferBusy) ==
-              sizeof(std::int32_t));
-
-std::uint16_t& Register(std::uint32_t voice, VoiceRegister reg) {
-  auto* const registers = static_cast<std::uint16_t*>(SpuRegisters());
-  return registers[(voice * kRegistersPerVoice) +
-                   static_cast<std::size_t>(reg)];
-}
 
 const char* RefusalReason(DriverRefusal refusal) {
   switch (refusal) {
-    case DriverRefusal::kInvalidVoice:
-      return "the voice lies outside the 24 SPU voices";
-    case DriverRefusal::kTransferNeverEnded:
-      return "the SPU transfer never ended";
     case DriverRefusal::kTickTimerUnavailable:
       return "the tick timer refused every attempt";
     case DriverRefusal::kTickEventUnavailable:
@@ -58,53 +31,7 @@ const char* RefusalReason(DriverRefusal refusal) {
 
 class LiveSoundDriver final : public SoundDriverHost {
  public:
-  explicit LiveSoundDriver(const char* operation,
-                           unsigned char* buffer = nullptr)
-      : operation_(operation), buffer_(buffer) {}
-
-  std::uint16_t ReadVoiceRegister(std::uint32_t voice,
-                                  VoiceRegister reg) override {
-    return Register(voice, reg);
-  }
-
-  void WriteVoiceRegister(std::uint32_t voice, VoiceRegister reg,
-                          std::uint16_t value) override {
-    Register(voice, reg) = value;
-  }
-
-  void SetVoiceSampleRate(std::uint32_t voice,
-                          std::int32_t sample_rate) override {
-    SetLiveVoiceSampleRate(static_cast<int>(voice), sample_rate);
-  }
-
-  void SetVoiceVolume(std::uint32_t voice, std::uint32_t left,
-                      std::uint32_t right, std::uint32_t scale) override {
-    SetLiveVoiceVolume(static_cast<int>(voice), left, right, scale);
-  }
-
-  std::int32_t TransferState() override {
-    return VS::Audio::Cutscene::legacySpuTransferBusy;
-  }
-
-  void SetTransferState(std::int32_t state) override {
-    VS::Audio::Cutscene::legacySpuTransferBusy = state;
-  }
-
-  void SetTransferCallback(TransferCallback callback) override {
-    SpuSetTransferCallback(callback == TransferCallback::kCompleteTransfer
-                               ? &LiveCompleteSampleTransfer
-                               : nullptr);
-  }
-
-  // SpuWrite takes the caller's buffer; `data` is a view of it.
-  void WriteSampleMemory(std::span<const std::byte> data) override {
-    const auto* const start = reinterpret_cast<const std::byte*>(buffer_);
-    SpuWrite(buffer_ + (data.data() - start), data.size());
-  }
-
-  void ReadSampleMemory(std::span<std::byte> data) override {
-    SpuRead(reinterpret_cast<unsigned char*>(data.data()), data.size());
-  }
+  explicit LiveSoundDriver(const char* operation) : operation_(operation) {}
 
   void ResetPlayback() override { ResetLivePlaybackState(); }
 
@@ -155,13 +82,7 @@ class LiveSoundDriver final : public SoundDriverHost {
 
  private:
   const char* operation_;
-  unsigned char* buffer_;
 };
-
-std::span<std::byte> BufferOf(char* data, unsigned size) {
-  if (data == nullptr) return {};
-  return {reinterpret_cast<std::byte*>(data), size};
-}
 }  // namespace
 
 // decomp: SLUS_010.40 Sound_Start (src/SLUS_010.40/25AC.c:1180; was StartSound)
@@ -174,87 +95,5 @@ void LiveStart() {
 void LiveStop() {
   LiveSoundDriver host("StopSound");
   Stop(host);
-}
-
-// decomp: SLUS_010.40 ClearSpuTransferCallback (src/SLUS_010.40/25AC.c:992; was
-// _spuWriteComplete)
-void LiveCompleteSampleTransfer() {
-  LiveSoundDriver host("CompleteSampleTransfer");
-  CompleteSampleTransfer(host);
-}
-
-// decomp: SLUS_010.40 SetSpuTransferCallback (src/SLUS_010.40/25AC.c:998; was
-// spuSetTransferCallback)
-void LiveArmSampleTransferCallback() {
-  LiveSoundDriver host("ArmSampleTransferCallback");
-  ArmSampleTransferCallback(host);
-}
-
-// decomp: SLUS_010.40 WriteSpu (src/SLUS_010.40/25AC.c:1004; was _writeSpu)
-void LiveWriteSampleMemory(char* data, unsigned size) {
-  if (data == nullptr && size != 0) {
-    Seq::ReportRefusal("WriteSampleMemory", "no source buffer");
-    return;
-  }
-  LiveSoundDriver host("WriteSampleMemory",
-                       reinterpret_cast<unsigned char*>(data));
-  WriteSampleMemory(host, BufferOf(data, size));
-}
-
-// decomp: SLUS_010.40 ReadSpu (src/SLUS_010.40/25AC.c:1011; was _readSpu)
-void LiveReadSampleMemory(char* data, unsigned size) {
-  if (data == nullptr && size != 0) {
-    Seq::ReportRefusal("ReadSampleMemory", "no destination buffer");
-    return;
-  }
-  LiveSoundDriver host("ReadSampleMemory");
-  ReadSampleMemory(host, BufferOf(data, size));
-}
-
-// decomp: SLUS_010.40 WaitForSpuTransfer (src/SLUS_010.40/25AC.c:1017; was
-// _waitTransferAvailable)
-void LiveWaitForSampleTransfer() {
-  LiveSoundDriver host("WaitForSampleTransfer");
-  WaitForSampleTransfer(host);
-}
-
-// decomp: SLUS_010.40 SetVoiceStartAddr (src/SLUS_010.40/25AC.c:1274)
-void LiveSetVoiceStartAddress(int voice, unsigned address) {
-  LiveSoundDriver host("SetVoiceStartAddress");
-  SetVoiceStartAddress(host, voice, address);
-}
-
-// decomp: SLUS_010.40 SetVoiceRepeatAddr (src/SLUS_010.40/25AC.c:1279)
-void LiveSetVoiceLoopAddress(int voice, unsigned address) {
-  LiveSoundDriver host("SetVoiceLoopAddress");
-  SetVoiceLoopAddress(host, voice, address);
-}
-
-// decomp: SLUS_010.40 SetVoiceAdsrAttackRateAndMode
-// (src/SLUS_010.40/25AC.c:1383)
-void LiveSetVoiceAttackRateAndMode(int voice, int attack_step,
-                                   unsigned attack_mode) {
-  LiveSoundDriver host("SetVoiceAttackRateAndMode");
-  SetVoiceAttackRateAndMode(host, voice, attack_step, attack_mode);
-}
-
-// decomp: SLUS_010.40 SetVoiceAdsrDecayRate (src/SLUS_010.40/25AC.c:1395)
-void LiveSetVoiceDecayRate(int voice, int decay_rate) {
-  LiveSoundDriver host("SetVoiceDecayRate");
-  SetVoiceDecayRate(host, voice, decay_rate);
-}
-
-// decomp: SLUS_010.40 SetVoiceAdsrSustainLevel (src/SLUS_010.40/25AC.c:1404)
-void LiveSetVoiceSustainLevel(int voice, int sustain_level) {
-  LiveSoundDriver host("SetVoiceSustainLevel");
-  SetVoiceSustainLevel(host, voice, sustain_level);
-}
-
-// decomp: SLUS_010.40 SetVoiceAdsrSustainRateAndDirection
-// (src/SLUS_010.40/25AC.c:1411)
-void LiveSetVoiceSustainRateAndMode(int voice, int sustain_rate,
-                                    unsigned sustain_direction) {
-  LiveSoundDriver host("SetVoiceSustainRateAndMode");
-  SetVoiceSustainRateAndMode(host, voice, sustain_rate, sustain_direction);
 }
 }  // namespace VS::Audio::Driver

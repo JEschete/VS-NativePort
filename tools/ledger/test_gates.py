@@ -892,6 +892,18 @@ class RetirementGateTests(GateTestCase):
         self.fixture.files["Native/Engine/include/Modern/Transform.h"] = "#pragma once\n"
         self.assertIn("bridge-path-missing", self.rules("retirement"))
 
+    def test_deleted_bridge_names_and_includes_cannot_return(self) -> None:
+        self.assertEqual(self.rules("retirement"), set())
+        self.fixture.files["Native/Engine/src/Audio/Mixer.cpp"] = (
+            '#include "Legacy/Audio/LibSpu.hpp"\n// SpuWrite in a comment is history\nvoid Mix() { SpuWrite(0, 0); }\n'
+        )
+        issues = self.report().issues
+        self.assertEqual(
+            sorted((issue.rule, issue.subject) for issue in issues if issue.gate == "retirement"),
+            [("retired-bridge-include", "Native/Engine/src/Audio/Mixer.cpp"),
+             ("retired-bridge-name", "Native/Engine/src/Audio/Mixer.cpp")],
+        )
+
     def test_slice_after_count_must_match_the_measured_consumers(self) -> None:
         self.fixture.slices = [slice_record(after="0")]
         self.fixture.files["Native/Game/src/Gen/Generated.cpp"] = "int a(void) { return Sys_OldBridge(); }\n"

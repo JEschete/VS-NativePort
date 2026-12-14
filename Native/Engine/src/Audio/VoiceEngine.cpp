@@ -486,6 +486,18 @@ void VoiceEngine::Stop(usize index) {
   m_state_->Push(std::move(command));
 }
 
+void VoiceEngine::SetAttack(usize index, const EnvelopeRate& attack) {
+  auto controls = m_state_->pending.at(index).controls;
+  controls.envelope.attack = attack;
+  Configure(index, controls);
+}
+
+void VoiceEngine::SetSustain(usize index, const EnvelopeRate& sustain) {
+  auto controls = m_state_->pending.at(index).controls;
+  controls.envelope.sustain = sustain;
+  Configure(index, controls);
+}
+
 void VoiceEngine::SetRelease(usize index, const EnvelopeRate& release) {
   auto controls = m_state_->pending.at(index).controls;
   controls.envelope.release = release;

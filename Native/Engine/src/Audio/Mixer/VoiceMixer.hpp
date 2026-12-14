@@ -7,10 +7,15 @@
 
 #include "Audio/Mixer/MixControl.hpp"
 #include "Audio/VoiceMixer.hpp"
-#include "Legacy/Audio/LibSpu.hpp"
 
 namespace VS::Audio {
 struct MusicConfig;
+
+// A voice's left and right volume at the original's 16-bit widths.
+struct VoiceVolume {
+  std::int16_t left;
+  std::int16_t right;
+};
 
 // decomp: FSoundVoiceModeFlags (src/include/sound.h:520)
 struct VoiceModeMasks {
@@ -29,7 +34,7 @@ struct VoiceParams {
   /* 0x12 */ std::uint16_t adsr_lower;
   /* 0x14 */ std::uint16_t adsr_upper;
   /* 0x16 */ std::uint16_t volume_scale;
-  /* 0x18 */ VS::Legacy::SpuVolume volume;
+  /* 0x18 */ VoiceVolume volume;
 };
 
 // decomp: FSoundVoiceSchedulerState (src/include/sound.h:274)
