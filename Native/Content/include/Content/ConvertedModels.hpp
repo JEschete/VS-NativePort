@@ -26,7 +26,9 @@ namespace VS::Content {
 
 struct ShpModelDocument;
 struct ShpSequenceBankDocument;
+struct ActorArchetypeDocument;
 struct ActorArchetypeDefinition;
+struct ConvertedSource;
 struct WepModelDocument;
 struct AnimationSetDocument;
 struct ImageDocument;
@@ -92,6 +94,14 @@ class ActorModelResourceScope final {
   [[nodiscard]]
   std::expected<std::shared_ptr<const ActorArchetypeDefinition>, std::string>
   Archetype(std::string_view id);
+  // The definition `document`, an edit of archetype `id`'s JSON, resolves to,
+  // checked as Archetype checks the file (provenance, body, header and parts)
+  // but not kept in the scope, so an editor sees what a load would give.
+  [[nodiscard]]
+  std::expected<std::shared_ptr<const ActorArchetypeDefinition>, std::string>
+  ResolveArchetype(
+      std::string_view id,
+      const std::shared_ptr<const ActorArchetypeDocument>& document);
   [[nodiscard]]
   std::expected<std::shared_ptr<const ShpModelDocument>, std::string> Character(
       std::string_view id);
@@ -106,6 +116,12 @@ class ActorModelResourceScope final {
   template <typename Definition>
   using Definitions =
       std::map<std::string, std::shared_ptr<const Definition>, std::less<>>;
+
+  [[nodiscard]]
+  std::expected<std::shared_ptr<const ActorArchetypeDefinition>, std::string>
+  ResolveArchetypeAt(
+      const ConvertedSource& source, std::string_view json,
+      const std::shared_ptr<const ActorArchetypeDocument>& document);
 
   const DataStore& store_;
   const ItemCatalog* items_;

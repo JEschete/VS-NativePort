@@ -164,6 +164,11 @@ TEST_CASE("The actor-archetype form writes and reads the sample archetype",
   INFO(ErrorOf(read));
   REQUIRE(read.has_value());
   CHECK(*read == document);
+}
+
+TEST_CASE("The actor-archetype form writes and reads an own bare archetype",
+          "[content-models][zud]") {
+  content::ActorArchetypeDocument document = SampleDocument();
   // A body of its own, bare hands, no shield and no banks.
   document.body = content::ArchetypeOwnModel{.file = "nothing-3.gltf"};
   document.header.blade = std::nullopt;
@@ -403,6 +408,23 @@ Bytes NamingZone(std::uint32_t sector, std::int32_t bytes) {
   return VS::test_support::Required(content::EncodeZndFile(zone));
 }
 
+// The manifest of `root` lists the upgraded archetype under its template name
+// and keeps the disc-path id as its alias.
+void CheckTemplateNamedManifest(const fs::path& root,
+                                std::string_view named_file) {
+  const auto manifest =
+      VS::test_support::Required(content::LoadConversionManifest(root));
+  if (!manifest) FAIL("missing upgraded manifest");
+  const content::ConversionOutput* named =
+      manifest->Find("archetype.training-guard");
+  REQUIRE(named != nullptr);
+  CHECK(named->files == std::vector<std::string>{std::string(named_file)});
+  const content::ConversionOutput* alias =
+      manifest->Find("archetype.map.z001u00");
+  REQUIRE(alias != nullptr);
+  CHECK(alias->alias_of == "archetype.training-guard");
+}
+
 TEST_CASE("Model ids move archetypes to their template names and items",
           "[content-models][zud][model-naming]") {
   constexpr std::int32_t kZudBytes = 2048;
@@ -428,17 +450,7 @@ TEST_CASE("Model ids move archetypes to their template names and items",
         LabelledSample());
   CHECK_FALSE(fs::exists(root.Root() / fs::path(kNumberedFile)));
   CHECK_FALSE(fs::exists(root.Root() / "models" / "zud"));
-  const auto manifest =
-      VS::test_support::Required(content::LoadConversionManifest(root.Root()));
-  REQUIRE(manifest.has_value());
-  const content::ConversionOutput* named =
-      manifest->Find("archetype.training-guard");
-  REQUIRE(named != nullptr);
-  CHECK(named->files == std::vector<std::string>{std::string(kNamedFile)});
-  const content::ConversionOutput* alias =
-      manifest->Find("archetype.map.z001u00");
-  REQUIRE(alias != nullptr);
-  CHECK(alias->alias_of == "archetype.training-guard");
+  CheckTemplateNamedManifest(root.Root(), kNamedFile);
   CHECK(ZudConverterVersion(root.Root()) ==
         content::kZudArchetypeConverterVersion);
   CHECK(VS::test_support::Required(VS::Extract::UpgradeModelIds(root.Root()))

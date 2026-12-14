@@ -1,0 +1,194 @@
+{
+  "seed": "200:zud-<family>:1",
+  "records": [
+    {
+      "family": "header",
+      "kind": "movement_class",
+      "archetype": "archetype.lich-lord-4",
+      "record": "/header/movement_class",
+      "reading": "How the Lich Lord moves when the room places it: walk is flag 0x02 of the placement movement flags. The preview passes the class to the body request as its material byte.",
+      "edits": [
+        {"pointer": "/header/movement_class", "from": "walk", "to": "run"}
+      ],
+      "identity": [6],
+      "preview": ["body.material"]
+    },
+    {
+      "family": "header",
+      "kind": "shield",
+      "archetype": "archetype.dark-elemental-4",
+      "record": "/header/shield",
+      "reading": "The shield the Dark Elemental holds, by item id; null for none. A header shield needs a shield part to draw, so the edit gives it a buckler model and a wood material as well.",
+      "edits": [
+        {"pointer": "/header/shield", "from": null, "to": "shield.buckler"},
+        {"pointer": "/header/shield_material", "from": "none", "to": "wood"}
+      ],
+      "with": [
+        {"pointer": "/shield", "from": null, "to": {"model": "model.weapon.buckler"}}
+      ],
+      "identity": [4, 5],
+      "preview": ["+shield"]
+    },
+    {
+      "family": "header",
+      "kind": "weapon_material",
+      "archetype": "archetype.zombie-mage-5",
+      "record": "/header/weapon_material",
+      "reading": "The material the Zombie Mage's Summoner Baton is made of, which the weapon request passes on to colour it.",
+      "edits": [
+        {"pointer": "/header/weapon_material", "from": "iron", "to": "silver"}
+      ],
+      "identity": [3],
+      "preview": ["weapon.material"]
+    },
+    {
+      "family": "header",
+      "kind": "shield_material",
+      "archetype": "archetype.ghost-2",
+      "record": "/header/shield_material",
+      "reading": "The material of the Ghost's shield. It holds no shield, so the material changes the identity byte but no request reads it.",
+      "edits": [
+        {"pointer": "/header/shield_material", "from": "none", "to": "iron"}
+      ],
+      "identity": [5],
+      "preview": []
+    },
+    {
+      "family": "header",
+      "kind": "weapon_category",
+      "archetype": "archetype.water-elemental-3",
+      "record": "/header/weapon_category",
+      "reading": "The battle bank's sharing key: the blade's category, or bare-hands (10) for none. The preview's battle bank request carries it as its model id, which becomes the actor's sequence model id.",
+      "edits": [
+        {"pointer": "/header/weapon_category", "from": "bare-hands", "to": "sword"}
+      ],
+      "identity": [2],
+      "preview": ["battle.model_id"]
+    },
+    {
+      "family": "parts",
+      "kind": "battle_animation",
+      "archetype": "archetype.wraith-6",
+      "record": "/battle_animation",
+      "reading": "The Wraith's battle bank, held inline for its 14 bones. The edit names the converted ghost bare-hands bank instead. An own bank is too long to record, so the edit names it by its bones.",
+      "edits": [
+        {"pointer": "/battle_animation", "from_bones": 14, "to": {"animation": "animation.ghost.bare-hands"}}
+      ],
+      "identity": [],
+      "preview": ["battle.part"]
+    },
+    {
+      "family": "parts",
+      "kind": "common_animation",
+      "archetype": "archetype.crimson-blade-2",
+      "record": "/common_animation",
+      "reading": "The bank shared by every actor of the shape; null when the archetype has none. The edit gives this Crimson Blade one, which the preview queues with model id 0.",
+      "edits": [
+        {"pointer": "/common_animation", "from": null, "to": {"animation": "animation.crimson-blade-2.bare-hands"}}
+      ],
+      "identity": [],
+      "preview": ["+common"]
+    },
+    {
+      "family": "parts",
+      "kind": "body",
+      "archetype": "archetype.mummy",
+      "record": "/body",
+      "reading": "The character model the Mummy draws. The edit swaps in the zombie model, which has the same 22 bones.",
+      "edits": [
+        {"pointer": "/body", "from": {"model": "model.character.mummy"}, "to": {"model": "model.character.zombie"}}
+      ],
+      "identity": [],
+      "preview": ["body.part"]
+    },
+    {
+      "family": "parts",
+      "kind": "weapon",
+      "archetype": "archetype.crimson-blade-2",
+      "record": "/weapon",
+      "reading": "The weapon model the Crimson Blade holds. The edit swaps the Gastraph Bow for the Siege Bow; the header still names the Gastraph Bow blade.",
+      "edits": [
+        {"pointer": "/weapon", "from": {"model": "model.weapon.gastraph-bow"}, "to": {"model": "model.weapon.siege-bow"}}
+      ],
+      "identity": [],
+      "preview": ["weapon.part"]
+    },
+    {
+      "family": "parts",
+      "kind": "shield",
+      "archetype": "archetype.gremlin-2",
+      "record": "/shield",
+      "reading": "The shield model the Gremlin holds. The edit swaps the Tower Shield for the Kite Shield.",
+      "edits": [
+        {"pointer": "/shield", "from": {"model": "model.weapon.tower-shield"}, "to": {"model": "model.weapon.kite-shield"}}
+      ],
+      "identity": [],
+      "preview": ["shield.part"]
+    },
+    {
+      "family": "motion",
+      "kind": "vector_track",
+      "archetype": "archetype.dark-crusader-3",
+      "record": "/battle_animation/bank/motion/406",
+      "reading": "A rotation track of clip 15: the start key (x, y, z, in 4096ths of a turn) and the per-frame commands. The edit turns the start key's y a quarter turn further.",
+      "clip": 15,
+      "edits": [
+        {"pointer": "/battle_animation/bank/motion/406/vector/1", "from": 1786, "to": 2810}
+      ],
+      "identity": [],
+      "preview": ["battle.part"]
+    },
+    {
+      "family": "motion",
+      "kind": "event",
+      "archetype": "archetype.orc-7",
+      "record": "/battle_animation/bank/motion/88/events/0",
+      "reading": "The first step of clip 3's event script: play the surface contact sound at frame 5. The edit plays it two frames earlier.",
+      "clip": 3,
+      "edits": [
+        {"pointer": "/battle_animation/bank/motion/88/events/0/frame", "from": 5, "to": 3}
+      ],
+      "identity": [],
+      "preview": ["battle.part"]
+    },
+    {
+      "family": "motion",
+      "kind": "mapping",
+      "archetype": "archetype.crimson-blade-6",
+      "record": "/battle_animation/bank/map/66",
+      "reading": "Animation 66 plays clip 16. The edit points it at clip 15.",
+      "animation": 66,
+      "edits": [
+        {"pointer": "/battle_animation/bank/map/66", "from": 16, "to": 15}
+      ],
+      "identity": [],
+      "preview": ["battle.part"]
+    },
+    {
+      "family": "motion",
+      "kind": "command_track",
+      "archetype": "archetype.nightstalker-2",
+      "record": "/battle_animation/bank/motion/343",
+      "reading": "A rotation track of clip 16 with no start key: commands that each add a per-frame delta for some frames. The edit doubles the first command's x delta.",
+      "clip": 16,
+      "edits": [
+        {"pointer": "/battle_animation/bank/motion/343/commands/0/delta_per_frame/x", "from": -12, "to": -24}
+      ],
+      "identity": [],
+      "preview": ["battle.part"]
+    },
+    {
+      "family": "motion",
+      "kind": "scale_track",
+      "archetype": "archetype.fire-elemental-6",
+      "record": "/battle_animation/bank/motion/607",
+      "reading": "A scale track of clip 22: the start scale (x, y, z, 64 for unit scale) and its commands. The edit widens x by a quarter.",
+      "clip": 22,
+      "edits": [
+        {"pointer": "/battle_animation/bank/motion/607/raw_scale/0", "from": 64, "to": 80}
+      ],
+      "identity": [],
+      "preview": ["battle.part"]
+    }
+  ]
+}

@@ -4,8 +4,6 @@ This index defines extractor/runtime principles and format decisions. Topic file
 [`pipeline/`](pipeline/) retain the original section numbers; resolve citations through the map below.
 Bump the converter version whenever a format changes (§8).
 
-Evidence and history removed in the 2026-11-24 split remain in Git: git show 215cdd4d9:Docs/ASSET_PIPELINE.md.
-
 Status: **design v1, accepted by the owner**. The owner's decisions are:
 - Flat gameplay tables as CSV, compiled into SQLite; structured data as JSON (D25).
 - Convert **everything up front**, not phase by phase.
@@ -72,7 +70,7 @@ must still be usable; gameplay policy and file-format limits are different.
 | 6.2.2 | [ACTOR_ANIMATION](pipeline/ACTOR_ANIMATION.md#622-event-and-facial-texture-animation-contract) | Event and facial texture animation contract |
 | 6.2.3 | [ACTOR_ANIMATION](pipeline/ACTOR_ANIMATION.md#623-bounded-implementation-packages) | Bounded implementation packages |
 | 6.2.4 | [WEAPONS_AND_ARCHETYPES](pipeline/WEAPONS_AND_ARCHETYPES.md#624-weapon-models-wep--gltf-204) | Weapon models (WEP → glTF, #204) |
-| 6.2.5 | [WEAPONS_AND_ARCHETYPES](pipeline/WEAPONS_AND_ARCHETYPES.md#625-enemy-archetypes-zud--json-200-516) | Enemy archetypes (ZUD → JSON, #200, #516) |
+| 6.2.5 | [WEAPONS_AND_ARCHETYPES](pipeline/WEAPONS_AND_ARCHETYPES.md#625-enemy-archetypes-zud--json-200-516), [cold read](pipeline/ZUD_COLD_READ.md) | Enemy archetypes (ZUD → JSON, #200, #516); cold read |
 | 6.2.6 | [SHP_FIELDS](pipeline/SHP_FIELDS.md#626-shp-layout-and-bone-fields-520) | SHP layout and bone fields (#520) |
 | 6.2.7 | [ANIMATION_PREVIEWS](pipeline/ANIMATION_PREVIEWS.md) | glTF animation previews |
 | 6.3 | [ROOMS](pipeline/ROOMS.md#63-rooms-mpd--room-json--gltf-198) | Rooms (MPD → room JSON + glTF, #198) |

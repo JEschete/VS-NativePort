@@ -841,11 +841,16 @@ ActorModelResourceScope::Weapon(std::string_view id) {
   return LoadResource(weapons_, store_, id, LoadWeaponModelDefinition);
 }
 
-std::expected<std::shared_ptr<const ActorArchetypeDefinition>, std::string>
-ActorModelResourceScope::Archetype(std::string_view id) {
-  const auto found = archetypes_.find(id);
-  if (found != archetypes_.end()) return found->second;
-  const auto& store = store_;
+namespace {
+
+struct ArchetypeFile {
+  ConvertedSource source;
+  std::string_view json;
+};
+
+// The registered zud-json output archetype `id` names and its JSON file.
+std::expected<ArchetypeFile, std::string> FindArchetypeFile(
+    const DataStore& store, std::string_view id) {
   auto source = FindNamedSource(
       store, id,
       {.extension = kZudExtension, .converter = kZudArchetypeConverterName},
@@ -858,35 +863,68 @@ ActorModelResourceScope::Archetype(std::string_view id) {
   }
   auto json = JsonFileOf(*source, "archetype");
   if (!json) return std::unexpected(json.error());
-  auto document = LoadArchetypeDocument(store, *json, id);
+  return ArchetypeFile{.source = *source, .json = *json};
+}
+
+}  // namespace
+
+std::expected<std::shared_ptr<const ActorArchetypeDefinition>, std::string>
+ActorModelResourceScope::Archetype(std::string_view id) {
+  const auto found = archetypes_.find(id);
+  if (found != archetypes_.end()) return found->second;
+  auto file = FindArchetypeFile(store_, id);
+  if (!file) return std::unexpected(file.error());
+  auto document = LoadArchetypeDocument(store_, file->json, id);
   if (!document) return std::unexpected(document.error());
-  const auto& authored = **document;
-  if (authored.source != source->files->source ||
-      authored.source_sha256 != source->files->source_sha256) {
+  auto definition = ResolveArchetypeAt(file->source, file->json, *document);
+  if (!definition) return std::unexpected(definition.error());
+  archetypes_.emplace(id, *definition);
+  return definition;
+}
+
+std::expected<std::shared_ptr<const ActorArchetypeDefinition>, std::string>
+ActorModelResourceScope::ResolveArchetype(
+    std::string_view id,
+    const std::shared_ptr<const ActorArchetypeDocument>& document) {
+  if (document == nullptr) {
+    return std::unexpected(std::format("{} has no document", id));
+  }
+  auto file = FindArchetypeFile(store_, id);
+  if (!file) return std::unexpected(file.error());
+  return ResolveArchetypeAt(file->source, file->json, document);
+}
+
+std::expected<std::shared_ptr<const ActorArchetypeDefinition>, std::string>
+ActorModelResourceScope::ResolveArchetypeAt(
+    const ConvertedSource& source, std::string_view json,
+    const std::shared_ptr<const ActorArchetypeDocument>& document) {
+  const std::string& id = source.conversion->id;
+  const auto& authored = *document;
+  if (authored.source != source.files->source ||
+      authored.source_sha256 != source.files->source_sha256) {
     return std::unexpected(
         std::format("{} does not match its conversion manifest", id));
   }
-  auto body = LoadArchetypeBody(store, *source, *this, authored, *json);
+  auto body = LoadArchetypeBody(store_, source, *this, authored, json);
   if (!body) return std::unexpected(body.error());
   auto header = ResolveArchetypeHeader(authored.header, items_);
   if (!header) {
-    return std::unexpected(std::format("{}: {}", *json, header.error()));
+    return std::unexpected(std::format("{}: {}", json, header.error()));
   }
   auto definition = std::make_shared<ActorArchetypeDefinition>();
   definition->id = id;
-  definition->source = source->conversion->source;
-  definition->source_sha256 = source->conversion->source_sha256;
+  definition->source = source.conversion->source;
+  definition->source_sha256 = source.conversion->source_sha256;
   definition->header = *header;
   definition->body = std::move(*body);
   if (const auto* reference = std::get_if<ArchetypeReference>(&authored.body)) {
     definition->body_model_id = reference->id;
   }
-  if (auto valid = ResolveArchetypeComponents(*this, *document, *definition);
+  if (auto valid = ResolveArchetypeComponents(*this, document, *definition);
       !valid) {
     return std::unexpected(valid.error());
   }
-  archetypes_.emplace(id, definition);
-  return definition;
+  return std::shared_ptr<const ActorArchetypeDefinition>(std::move(definition));
 }
 
 std::expected<std::vector<std::byte>, std::string> LoadConvertedModel(

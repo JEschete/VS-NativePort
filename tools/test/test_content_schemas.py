@@ -2395,5 +2395,145 @@ class EtmColdReadTests(unittest.TestCase):
                 self.assertEqual([error.message for error in errors], [])
 
 
+EXTRACTED_ARCHETYPES = ROOT / "Native" / "data" / "models" / "archetypes"
+ZUD_COLD_READ_FAMILIES = ("header", "parts", "motion")
+ZUD_HEADER_KINDS = (
+    "model_id",
+    "blade",
+    "weapon_category",
+    "weapon_material",
+    "shield",
+    "shield_material",
+    "movement_class",
+)
+ZUD_PART_KINDS = ("body", "weapon", "shield", "common_animation", "battle_animation")
+
+
+def zud_cold_read_pools(
+    archetypes: Path,
+) -> dict[str, dict[str, list[tuple[str, str]]]]:
+    """Each family's records by kind, as (archetype id, JSON pointer).
+
+    Every header member and part is a record of each archetype, a part
+    whatever it holds. Motion records are those of the banks an archetype
+    holds itself ({"bones", "bank"}), sorted as the SEQ cold read sorts a
+    bank's (seq_cold_read_pools) and counted in the motion family.
+    """
+    pools: dict[str, dict[str, list[tuple[str, str]]]] = {
+        family: {} for family in ZUD_COLD_READ_FAMILIES
+    }
+
+    def add(family: str, kind: str, archetype: str, pointer: str) -> None:
+        pools[family].setdefault(kind, []).append((archetype, pointer))
+
+    documents = []
+    for path in archetypes.glob("*.json"):
+        document = load(path)
+        if document.get("schema") == "vs.actor-archetype":
+            documents.append((f"archetype.{path.stem}", document))
+    documents.sort(key=lambda each: each[1]["source"])
+    for archetype, document in documents:
+        for member in ZUD_HEADER_KINDS:
+            add("header", member, archetype, f"/header/{member}")
+        for part in ZUD_PART_KINDS:
+            add("parts", part, archetype, f"/{part}")
+        for part in ("common_animation", "battle_animation"):
+            own = document[part]
+            if not own or "bank" not in own:
+                continue
+            bank, at = own["bank"], f"/{part}/bank"
+            for slot in range(len(bank["map"])):
+                add("motion", "mapping", archetype, f"{at}/map/{slot}")
+            for clip in range(len(bank["clips"])):
+                add("motion", "clip", archetype, f"{at}/clips/{clip}")
+            for element, value in enumerate(bank["motion"]):
+                pointer = f"{at}/motion/{element}"
+                if "events" in value:
+                    for event, step in enumerate(value["events"]):
+                        if step["op"] != "end":
+                            add("motion", "event", archetype, f"{pointer}/events/{event}")
+                elif "vector" in value:
+                    add("motion", "vector_track", archetype, pointer)
+                elif "raw_scale" in value or "packed_scale" in value:
+                    add("motion", "scale_track", archetype, pointer)
+                elif "commands" in value:
+                    add("motion", "command_track", archetype, pointer)
+    return pools
+
+
+def zud_cold_read_sample(
+    family: str, kinds: dict[str, list[tuple[str, str]]]
+) -> list[tuple[str, str, str]]:
+    """Five distinct records: the kinds in a seeded order, a seeded record of each."""
+    rng = random.Random(f"200:zud-{family}:1")
+    order = rng.sample(sorted(kinds), len(kinds))
+    picked = []
+    for index in range(5):
+        kind = order[index % len(order)]
+        record = (kind, *rng.choice(kinds[kind]))
+        while record in picked:
+            record = (kind, *rng.choice(kinds[kind]))
+        picked.append(record)
+    return picked
+
+
+class ZudColdReadTests(unittest.TestCase):
+    """The seeded enemy archetype cold read (#200, ZUD_COLD_READ.md).
+
+    ZudColdReadTests.cpp resolves, writes back, undoes and previews the same
+    edits, and encodes and plays the edited banks.
+    """
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        if not EXTRACTED_ARCHETYPES.is_dir():
+            raise unittest.SkipTest("Extracted Native/data is unavailable")
+        cls.fixture = load(FIXTURES / "models" / "zud-cold-read-edits.json")
+        cls.validator = schema_validator(
+            "actor-archetype.schema.json", ("actor-animation.schema.json",)
+        )
+
+    def test_the_seed_selects_the_recorded_records(self) -> None:
+        pools = zud_cold_read_pools(EXTRACTED_ARCHETYPES)
+        sampled = [
+            (family, *record)
+            for family in ZUD_COLD_READ_FAMILIES
+            for record in zud_cold_read_sample(family, pools[family])
+        ]
+        recorded = [
+            (each["family"], each["kind"], each["archetype"], each["record"])
+            for each in self.fixture["records"]
+        ]
+        self.assertEqual(recorded, sampled)
+
+    def apply(self, document, edits: list, owner: str | None) -> None:
+        for edit in edits:
+            pointer = edit["pointer"]
+            if owner is not None:
+                self.assertTrue(pointer.startswith(owner))
+            value = at_pointer(document, pointer)
+            if "from_bones" in edit:
+                # An own bank, named by its bones.
+                self.assertEqual(sorted(value), ["bank", "bones"])
+                self.assertEqual(value["bones"], edit["from_bones"])
+            else:
+                self.assertEqual(value, edit["from"])
+            self.assertNotEqual(value, edit["to"])
+            set_at_pointer(document, pointer, edit["to"])
+
+    def test_each_edit_changes_its_record_and_stays_valid(self) -> None:
+        for record in self.fixture["records"]:
+            with self.subTest(record["archetype"], record=record["record"]):
+                stem = record["archetype"].removeprefix("archetype.")
+                document = load(EXTRACTED_ARCHETYPES / f"{stem}.json")
+                owner = record["record"]
+                before = copy.deepcopy(at_pointer(document, owner))
+                self.apply(document, record["edits"], owner)
+                self.apply(document, record.get("with", []), None)
+                self.assertNotEqual(at_pointer(document, owner), before)
+                errors = self.validator.iter_errors(document)
+                self.assertEqual([error.message for error in errors], [])
+
+
 if __name__ == "__main__":
     unittest.main()

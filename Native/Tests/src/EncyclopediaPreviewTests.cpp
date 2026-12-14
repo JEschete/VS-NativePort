@@ -30,6 +30,7 @@
 #include "Content/WepModelFiles.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Event/ScriptVmLiveState.hpp"
+#include "Menu/EnemyPreviewFakeHost.hpp"
 #include "Menu/GameClearLifecycleLiveFixture.hpp"
 #include "Menu/OverlayLoadFixture.hpp"
 #include "Menu/Score/EncyclopediaPreview.hpp"
@@ -45,6 +46,8 @@ using VS::Content::ActorAssetOutcome;
 using VS::Content::ActorAssetRequest;
 using VS::Content::ActorAssetTicket;
 using VS::Content::AssetAddress;
+using VS::test_support::kPreviewCompanionBuffer;
+using VS::test_support::kPreviewEquippedBuffer;
 
 constexpr auto At(std::uintptr_t value) {
   // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange)
@@ -63,145 +66,10 @@ bool HoldsNothing(const score::EnemyPreviewState& state) {
          state.tickets == score::EnemyPreviewState{}.tickets;
 }
 
-constexpr AssetAddress kEquippedBuffer = At(0x40000);
-constexpr AssetAddress kCompanionBuffer = At(0x50000);
-
-// An enemy with a blade, a shield, both sequences and a companion: the
-// identity bytes of _zudData_t under their meanings.
-std::shared_ptr<score::EnemyPreviewAssets> NativePreviewAssets() {
-  auto archetype = std::make_shared<VS::Content::ActorArchetypeDefinition>();
-  archetype->header = {.model_id = 13,
-                       .blade_item_id = 17,
-                       .weapon_category = 9,
-                       .weapon_material = 4,
-                       .shield = 27,
-                       .shield_material = 5,
-                       .movement_class = 6};
-  archetype->body = std::make_shared<VS::Content::ShpModelDocument>();
-  archetype->weapon = std::make_shared<VS::Content::WepModelDocument>();
-  archetype->shield = std::make_shared<VS::Content::WepModelDocument>();
-  archetype->battle_animation = std::make_shared<VS::Content::SeqFile>();
-  archetype->common_animation = std::make_shared<VS::Content::SeqFile>();
-  auto assets = std::make_shared<score::EnemyPreviewAssets>();
-  assets->archetype = archetype;
-  assets->companion = std::make_shared<VS::Content::ShpModelDocument>();
-  assets->body_texture = std::make_shared<VS::Content::ShpModelDocument>();
-  assets->companion_texture = std::make_shared<VS::Content::ShpModelDocument>();
-  return assets;
-}
-
-struct FakeHost final : score::EnemyPreviewHost {
-  std::uint8_t step = 0;
-  score::EnemyPreviewFile file{.archetype = "archetype.preview-test",
-                               .palette_flag = 3,
-                               .native_assets = NativePreviewAssets()};
-  std::optional<std::string> file_error;
-  bool model_heap_full = false;
-  // Submissions past this count are refused.
-  std::size_t asset_capacity = 16;
-  bool cancel_refused = false;
-  std::vector<score::EnemyPreviewPart> bound_parts;
-  std::vector<ActorAssetRequest> queued;
-  std::map<ActorAssetTicket, ActorAssetOutcome> outcomes;
-  std::uint32_t next_ticket = 1;
-  std::vector<std::string> calls;
-  std::vector<std::string> refusals;
-
-  [[nodiscard]] std::uint8_t LoadStep() const override { return step; }
-  void SetLoadStep(std::uint8_t value) override { step = value; }
-  [[nodiscard]] std::expected<score::EnemyPreviewFile, std::string> File(
-      int preview_code) const override {
-    CHECK(preview_code >= 0);
-    if (file_error) return std::unexpected(*file_error);
-    return file;
-  }
-  [[nodiscard]] AssetAddress AllocateModelBuffer(
-      score::EnemyPreviewLayout layout) override {
-    const bool companion = layout == score::EnemyPreviewLayout::kCompanion;
-    calls.push_back(companion ? "AllocateCompanionBuffer"
-                              : "AllocateEquippedBuffer");
-    if (model_heap_full) return AssetAddress::kNone;
-    return companion ? kCompanionBuffer : kEquippedBuffer;
-  }
-  void FreeModelBuffer(AssetAddress /*buffer*/) override {
-    calls.emplace_back("FreeModelBuffer");
-  }
-  [[nodiscard]] AssetAddress ModelPart(
-      AssetAddress buffer, score::EnemyPreviewPart part) const override {
-    return VS::Content::AdvanceAddress(
-        buffer, 0x100 * static_cast<std::ptrdiff_t>(part));
-  }
-  [[nodiscard]] std::optional<ActorAssetTicket> SubmitAsset(
-      const ActorAssetRequest& request) override {
-    if (queued.size() >= asset_capacity) return std::nullopt;
-    queued.push_back(request);
-    const auto ticket = static_cast<ActorAssetTicket>(next_ticket++);
-    outcomes[ticket] = ActorAssetOutcome::kPending;
-    return ticket;
-  }
-  void UpdateAssetQueue() override { calls.emplace_back("UpdateAssetQueue"); }
-  [[nodiscard]] ActorAssetOutcome AssetOutcome(
-      ActorAssetTicket ticket) override {
-    const auto found = outcomes.find(ticket);
-    return found == outcomes.end() ? ActorAssetOutcome::kUnknown
-                                   : found->second;
-  }
-  void ForgetAsset(ActorAssetTicket ticket) override {
-    calls.push_back("Forget:" +
-                    std::to_string(static_cast<std::uint32_t>(ticket)));
-    outcomes.erase(ticket);
-  }
-  [[nodiscard]] bool CancelAssets() override {
-    calls.emplace_back("CancelAssets");
-    if (cancel_refused) return false;
-    for (auto& [ticket, outcome] : outcomes) {
-      if (outcome == ActorAssetOutcome::kPending) {
-        outcome = ActorAssetOutcome::kCancelled;
-      }
-    }
-    return true;
-  }
-  [[nodiscard]] bool ReleasePart(AssetAddress /*buffer*/,
-                                 score::EnemyPreviewPart part) override {
-    calls.push_back("ReleasePart:" + std::to_string(static_cast<int>(part)));
-    return std::ranges::find(bound_parts, part) == bound_parts.end();
-  }
-  void ResetPreviewPose() override { calls.emplace_back("ResetPreviewPose"); }
-  void SetWeaponDrawn(int slot, bool drawn) override {
-    calls.push_back("WeaponDrawn:" + std::to_string(slot) + ":" +
-                    std::to_string(static_cast<int>(drawn)));
-  }
-  void SetAnimation(int slot, std::uint8_t animation) override {
-    calls.push_back("Animation:" + std::to_string(slot) + ":" +
-                    std::to_string(animation));
-  }
-  void PlayAnimation(int slot, int animation, int blend_frames) override {
-    calls.push_back("Play:" + std::to_string(slot) + ":" +
-                    std::to_string(animation) + ":" +
-                    std::to_string(blend_frames));
-  }
-  void InitializeAnimationPose(int slot) override {
-    calls.push_back("InitializePose:" + std::to_string(slot));
-  }
-  void SetDisplayFlags(int slot, int flags) override {
-    calls.push_back("Display:" + std::to_string(slot) + ":" +
-                    std::to_string(flags));
-  }
-  void ClearCompanion(int slot) override {
-    calls.push_back("ClearCompanion:" + std::to_string(slot));
-  }
-  void Refuse(std::string_view what) override { refusals.emplace_back(what); }
-
-  [[nodiscard]] bool Called(std::string_view call) const {
-    return std::ranges::find(calls, call) != calls.end();
-  }
-
-  void LoadAll() {
-    for (auto& [ticket, outcome] : outcomes) {
-      outcome = ActorAssetOutcome::kLoaded;
-    }
-  }
-};
+constexpr AssetAddress kEquippedBuffer = kPreviewEquippedBuffer;
+constexpr AssetAddress kCompanionBuffer = kPreviewCompanionBuffer;
+using FakeHost = VS::test_support::EnemyPreviewFakeHost;
+using VS::test_support::NativePreviewAssets;
 
 AssetAddress Part(AssetAddress buffer, score::EnemyPreviewPart part) {
   return VS::Content::AdvanceAddress(buffer,

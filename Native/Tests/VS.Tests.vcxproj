@@ -536,6 +536,7 @@
     <ClCompile Include="src\ZndFileTests.cpp" />
     <ClCompile Include="src\ZoneConversionTests.cpp" />
     <ClCompile Include="src\ZoneTableTests.cpp" />
+    <ClCompile Include="src\ZudColdReadTests.cpp" />
     <ClCompile Include="src\ZudFileTests.cpp" />
     <ClCompile Include="..\Tools\Extract\src\AnimationAuthoring.cpp" />
     <ClCompile Include="..\Tools\Extract\src\AnimationSetNaming.cpp" />
@@ -621,6 +622,7 @@
     <ClInclude Include="include\Menu\ContainerPendingRowsLiveFixture.hpp" />
     <ClInclude Include="include\Menu\ContainerPendingRowsWorld.hpp" />
     <ClInclude Include="include\Menu\ContainerSortingWorld.hpp" />
+    <ClInclude Include="include\Menu\EnemyPreviewFakeHost.hpp" />
     <ClInclude Include="include\Menu\EquipmentDetailControllersLiveFixture.hpp" />
     <ClInclude Include="include\Menu\EquipmentDetailControllersWorld.hpp" />
     <ClInclude Include="include\Menu\GameClearLifecycleLiveFixture.hpp" />

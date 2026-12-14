@@ -1512,6 +1512,9 @@
     <ClCompile Include="src\ZoneTableTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\ZudColdReadTests.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\ZudFileTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -1582,6 +1585,9 @@
       <Filter>include\Menu</Filter>
     </ClInclude>
     <ClInclude Include="include\Menu\ContainerSortingWorld.hpp">
+      <Filter>include\Menu</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Menu\EnemyPreviewFakeHost.hpp">
       <Filter>include\Menu</Filter>
     </ClInclude>
     <ClInclude Include="include\Menu\EquipmentDetailControllersLiveFixture.hpp">
