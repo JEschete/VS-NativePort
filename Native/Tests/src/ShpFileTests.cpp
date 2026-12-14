@@ -4389,6 +4389,18 @@ TEST_CASE("Cached archetype templates independently reload named components",
   CHECK(edited->common_animation == first->common_animation);
   CHECK(edited->battle_animation->bank.clips.front().length == old_length + 1);
   CHECK(first->battle_animation->bank.clips.front().length == old_length);
+  SECTION("An inline common bank has another skeleton") {
+    EditArchetype(root, [](content::JsonDocument& json) {
+      auto document =
+          VS::test_support::Required(content::ActorArchetypeOf(json, "sample"));
+      auto bank = SampleBank();
+      bank.clips.front().rotations.resize(1);
+      document.common_animation =
+          content::SeqFile{.bones = 1, .bank = std::move(bank)};
+      json = content::ActorArchetypeJson(document);
+    });
+    expected = "common_animation has 1 bones; the body has";
+  }
   const auto path = SampleGltf(root);
   const auto saved = ReadModel(path);
   REQUIRE(fs::remove(path));

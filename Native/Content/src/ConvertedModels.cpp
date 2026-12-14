@@ -565,6 +565,14 @@ std::expected<void, std::string> ResolveArchetypeComponents(
         LoadArchetypeAnimation(resources, document, *animation,
                                std::format("{}.{}", definition.id, name));
     if (!bank) return std::unexpected(bank.error());
+    // A battle bank of another skeleton stays preserved but unbound, as the
+    // original skips it (ParseNativeSequence); no common bank may differ.
+    if (*bank && destination == &definition.common_animation &&
+        (*bank)->bones != definition.body->shp.bones.size()) {
+      return std::unexpected(std::format("{}.{} has {} bones; the body has {}",
+                                         definition.id, name, (*bank)->bones,
+                                         definition.body->shp.bones.size()));
+    }
     *destination = std::move(*bank);
     const auto* reference = std::get_if<ArchetypeReference>(animation);
     *identity =

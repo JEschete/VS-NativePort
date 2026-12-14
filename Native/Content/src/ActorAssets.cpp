@@ -2029,6 +2029,10 @@ int ParseNativeSequence(ActorAssetHost& host,
   if (!actor || !kind) return kAssetRefused;
   if (*kind == ActorSequenceKind::kBattle && file->bones != 0 &&
       file->bones != actor->bone_count) {
+    // The original binds no battle bank of another skeleton (Z027U04's).
+    Core::LogWarn("content",
+                  "actor {} battle bank of {} bones skipped: the body has {}",
+                  target, file->bones, actor->bone_count);
     return kAssetDone;
   }
   if (!host.BindNativeActorSequence(
