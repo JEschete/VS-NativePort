@@ -753,7 +753,7 @@ F00770,VS::Render::TintRoomPrimitiveColor,Render::TintRoomPrimitiveColor,Native\
 F00771,VS::Field::DrawMinimapScene,Field::DrawMinimapScene,Native\Game\src\Field\MinimapScene.cpp,owned,done,45,3,0,strict,found,x,x,x,x,x,x,x,0,1,1,,,,,yes,yes,100,VR-MINIMAP-EXPLICIT,recorded,
 F00772,VS::Field::SampleCollisionHeightCode,Field::SampleCollisionHeightCode,Native\Game\src\Field\CollisionSampling.cpp,owned,done,57,23,0,strict,found,x,x,x,x,x,x,x,0,0,4,,,,,yes,yes,96,VR-FIELD-COLLISION-SAMPLING,recorded,
 F00773,VS::Render::GetProjectionScreenOffset,Render::GetProjectionScreenOffset,Native\Engine\src\Render\RoomDraw.cpp,owned,done,50,10,0,strict,found,x,x,x,x,x,x,x,0,1,1,,,,,yes,yes,100,VR-FRAME-PROJECTION,recorded,
-F00774,VS::Field::ResolveSceneRoomData,Field::ResolveSceneRoomData,Native\Game\src\Field\MinimapScene.cpp,owned,done,45,3,0,strict,found,x,x,x,x,x,x,x,0,2,0,,,,,yes,yes,100,VR-FIELD-MINIMAP-SCENE-SLICE,recorded,
+F00774,VS::Menu::map::AreaScene::Build,Menu::map::AreaScene::Build,Native\Game\src\Menu\AreaScene.cpp,owned,done,45,3,0,strict,found,x,x,x,x,x,x,x,0,2,0,,,,,yes,yes,100,VR-MAP-AREA-SCENE,recorded,
 F00775,VS::Render::SetProjectionScreenOffset,Render::SetProjectionScreenOffset,Native\Engine\src\Render\RoomDraw.cpp,owned,done,50,10,0,strict,found,x,x,x,x,x,x,x,0,1,1,,,,,yes,yes,100,VR-FRAME-PROJECTION,recorded,
 F00776,VS::Content::FindFreeActorAssetRequest,Content::FindFreeActorAssetRequest,Native\Content\src\ActorAssets.cpp,owned,done,47,6,11,strict,found,x,x,x,x,x,x,x,0,3,2,,,,,yes,yes,100,VR-CONTENT-SLICE,recorded,
 F00777,VS::Content::QueueActorAssetRequest,Content::QueueActorAssetRequest,Native\Content\src\ActorAssets.cpp,owned,done,47,6,12,strict,found,x,x,x,x,x,x,x,0,1,1,,,,,yes,yes,100,VR-CONTENT-SLICE,recorded,

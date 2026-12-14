@@ -7,9 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 
-#include "Content/DiscQueue.hpp"
 #include "Core/Math/Matrix.hpp"
-#include "Field/MinimapScene.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/MapDrawing.hpp"
 #include "Menu/MapLoading.hpp"
@@ -21,8 +19,6 @@ inline constexpr std::size_t kMapNameWords = 282;
 inline constexpr std::size_t kConnectingMapWords = 320;
 inline constexpr std::size_t kDoorNameWords = 522;
 
-// decomp: sceneArmFiles (src/MENU/MENU5.PRG/4D8.c:380): each scene's ARM map.
-extern const VS::Content::DiscFile kSceneArmFiles[kSceneCount];
 using AshleyBrightness = std::array<std::int32_t, kAshleyBrightnessSteps>;
 // decomp: ashleyIconBrightness (src/MENU/MENU5.PRG/4D8.c:413): the position
 // marker's pulse, one colour word per step.
@@ -72,8 +68,6 @@ struct AreaMapState {
   std::int32_t current_scene_row = 0;
   // decomp: hideUi (src/MENU/MENU5.PRG/4D8.c:438)
   std::int32_t hide_ui = 0;
-  // decomp: roomNamesTable (src/MENU/MENU5.PRG/4D8.c:439)
-  Field::MapRoomName* room_names_table = nullptr;
   // decomp: menuCommandsState (src/MENU/MENU5.PRG/4D8.c:440)
   std::int16_t menu_commands_state = 0;
   // decomp: uiAnimationState (src/MENU/MENU5.PRG/4D8.c:441)
@@ -84,10 +78,6 @@ struct AreaMapState {
   VS::Core::Math::SVECTOR camera_pos{};
   // decomp: centerPoint (src/MENU/MENU5.PRG/4D8.c:445)
   VS::Core::Math::SVECTOR center_point{};
-  // decomp: sceneCdQueueSlot (src/MENU/MENU5.PRG/4D8.c:446)
-  VS::Content::DiscQueueSlot* scene_cd_queue_slot = nullptr;
-  // decomp: armFileBuff (src/MENU/MENU5.PRG/4D8.c:447)
-  void* arm_file_buff = nullptr;
   // decomp: sceneRowIdMap (src/MENU/MENU5.PRG/4D8.c:448)
   std::array<std::int32_t, kSceneCount> scene_row_id_map{};
   // decomp: quitState (src/MENU/MENU5.PRG/4D8.c:449)

@@ -2,30 +2,30 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
-#include "Battle/StatusEffects.hpp"
+#include "Content/AreaMap.hpp"
 #include "Core/Math/Distance.hpp"
 #include "Core/Math/Matrix.hpp"
 #include "Core/Math/MatrixLive.hpp"
 #include "Core/Math/Records.hpp"
 #include "Field/Gimmicks.hpp"
-#include "Field/MinimapScene.hpp"
-#include "Field/MinimapSceneLive.hpp"
+#include "Menu/AreaScene.hpp"
 #include "Menu/Map.hpp"
 #include "Menu/MapDrawingLive.hpp"
-#include "Menu/MapSceneStorageLive.hpp"
+#include "Menu/MapLoading.hpp"
 #include "Menu/MapTerminalLive.hpp"
 #include "Render/DepthCueLive.hpp"
 #include "Render/Display.hpp"
 #include "Render/Frame.hpp"
 #include "Render/Render.hpp"
 #include "Render/UiPrimitives.hpp"
+#include "TestSupport/AreaScenes.hpp"
 #include "TestSupport/LiveProjection.hpp"
 
 using VS::Core::Math::MATRIX;
@@ -44,30 +44,16 @@ using VS::Legacy::POLY_G3;
 using VS::Legacy::SPRT;
 
 namespace {
-std::span<const std::byte> SceneBytes(const void* data, size_t size) {
-  return {static_cast<const std::byte*>(data), size};
-}
-
-// The first room's payload in a resolved scene; its offset counts from the
-// room's record.
-void* FirstRoomData(std::vector<std::uint32_t>& scene) {
-  auto* bytes = reinterpret_cast<unsigned char*>(scene.data());
-  VS::Field::MapRoomRecord room{};
-  std::memcpy(&room, bytes + VS::Field::kMapSceneHeaderBytes, sizeof(room));
-  return bytes + VS::Field::kMapSceneHeaderBytes + room.data_offset;
-}
-
 struct MapFixture {
   VS::Render::FrameScratch saved_frame = VS::Render::FrameScratchpad();
   std::array<void*, 2> saved_buffers{VS::Render::legacyPrimitiveBuffers[0],
                                      VS::Render::legacyPrimitiveBuffers[1]};
   std::array<void*, 2> saved_tables{VS::Render::legacyOrderingTables[0],
                                     VS::Render::legacyOrderingTables[1]};
-  void* saved_scene_buffer = VS::Battle::sceneBuffer;
   int saved_framebuffer = VS::Render::frameBuf;
-  int saved_room = VS::Menu::map::AreaMap().current_room_index;
-  VS::Core::Math::Transform3 saved_camera =
-      VS::Menu::map::AreaMap().camera_transform;
+  // The map camera the rooms draw through.
+  VS::Core::Math::Transform3 camera =
+      VS::Core::Math::TranslationTransform({0, 0, 512});
   std::vector<std::uint32_t> storage = std::vector<std::uint32_t>(
       0x20000 / sizeof(std::uint32_t) + 2, 0xDEADBEEF);
   std::array<std::uint32_t, 2084> ordering{};
@@ -75,8 +61,6 @@ struct MapFixture {
   explicit MapFixture(int framebuffer = 0) {
     SetProjectionDistance(256);
     SetScreenOffset(160, 112);
-    VS::Menu::map::AreaMap().camera_transform =
-        VS::Core::Math::TranslationTransform({0, 0, 512});
     VS::Render::frameBuf = framebuffer;
     VS::Render::legacyPrimitiveBuffers[framebuffer] = storage.data() + 1;
     VS::Render::legacyOrderingTables[framebuffer] = ordering.data();
@@ -84,7 +68,6 @@ struct MapFixture {
     VS::Render::FrameScratchpad().overlay_ordering_table = ordering.data() + 2;
     VS::Render::FrameScratchpad().ordering_table = ordering.data() + 18;
     ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
-    VS::Menu::map::AreaMap().current_room_index = 0;
     VS::Menu::map::ResetMapDrawingLive();
   }
 
@@ -94,35 +77,24 @@ struct MapFixture {
     VS::Render::legacyPrimitiveBuffers[1] = saved_buffers[1];
     VS::Render::legacyOrderingTables[0] = saved_tables[0];
     VS::Render::legacyOrderingTables[1] = saved_tables[1];
-    VS::Menu::map::ForgetLiveMapScene(VS::Battle::sceneBuffer);
-    VS::Battle::sceneBuffer = saved_scene_buffer;
     VS::Menu::map::ResetMapDrawingLive();
     VS::Render::frameBuf = saved_framebuffer;
-    VS::Menu::map::AreaMap().current_room_index = saved_room;
-    VS::Menu::map::AreaMap().camera_transform = saved_camera;
   }
 
-  // Loads scene as the menu's map scene, the buffer room data must lie in.
-  static void LoadScene(std::vector<std::uint32_t>& scene) {
-    VS::Battle::sceneBuffer = scene.data();
-    VS::Menu::map::BindLiveMapScene(scene.data(),
-                                    scene.size() * sizeof(std::uint32_t));
-  }
-
-  // A one-room scene around room, validated, resolved and loaded as the
-  // menu's map scene.
-  static std::vector<std::uint32_t> LoadRoomScene(
-      const std::vector<std::uint32_t>& room) {
-    std::vector<std::uint32_t> scene{
-        1, 1, static_cast<std::uint32_t>(room.size() * sizeof(std::uint32_t)),
-        0x00010001};
-    scene.insert(scene.end(), room.begin(), room.end());
-    REQUIRE(VS::Field::IsValidMapScene(
-        SceneBytes(scene.data(), scene.size() * sizeof(std::uint32_t))));
-    VS::Field::ResolveLiveSceneRoomData(scene.data(),
-                                        scene.size() * sizeof(std::uint32_t));
-    LoadScene(scene);
-    return scene;
+  // Draws `room` as the visited room of a one-room area through `camera`,
+  // outside the current room and centred at the frame's (160, 112).
+  void DrawRoom(VS::Content::AreaMapRoom room) const {
+    room.zone = 1;
+    room.slot = 0;
+    VS::Menu::map::AreaScene scene = VS::test_support::OpenArea(
+        VS::test_support::TestArea(1, {std::move(room)}));
+    scene.Rooms()[0].visited = 1;
+    VS::Menu::map::SceneMapView view;
+    view.current_room = 1;
+    view.geometry_offset_x = 16;
+    view.geometry_offset_y = -24;
+    view.camera_transform = camera;
+    VS::Menu::map::LiveDrawVisitedRoomsOwned(scene, view);
   }
 
   bool CompleteChain() const {
@@ -187,16 +159,12 @@ ReferenceTriangle ProjectTriangle(const VS::Core::Math::Transform3& camera,
 }
 
 // A room holding one triangle over `corners`.
-std::vector<std::uint32_t> TriangleRoom(const MapCorners& corners) {
-  std::vector<std::uint32_t> room{3};
+VS::Content::AreaMapRoom TriangleRoom(const MapCorners& corners) {
+  VS::Content::AreaMapRoom room;
   for (const SVECTOR& corner : corners) {
-    room.push_back(
-        static_cast<std::uint32_t>(static_cast<std::uint16_t>(corner.vx)) |
-        (static_cast<std::uint32_t>(static_cast<std::uint16_t>(corner.vy))
-         << 16));
-    room.push_back(static_cast<std::uint16_t>(corner.vz));
+    room.vertices.push_back({.x = corner.vx, .y = corner.vy, .z = corner.vz});
   }
-  room.insert(room.end(), {1, 0x00020100, 0, 0, 0, 0});
+  room.triangles = {{0, 1, 2}};
   return room;
 }
 }  // namespace
@@ -236,16 +204,15 @@ TEST_CASE("Map framebuffer darkening preserves both native strip chains",
   CHECK(fixture.CompleteChain());
 }
 
-TEST_CASE("Full Map projection handles all byte-indexed vertices off scratch",
+TEST_CASE("Map projection handles rooms past 256 vertices off scratch",
           "[render][map][bounds]") {
   MapFixture fixture;
-  std::vector<std::uint32_t> room(1 + 256 * 2);
-  room[0] = 256;
-  room[3] = 16;
-  room[1 + 255 * 2] = 16 << 16;
-  room.insert(room.end(), {1, 0x00FF0100, 0, 0, 0, 0});
-  std::vector<std::uint32_t> scene = MapFixture::LoadRoomScene(room);
-  CHECK(VS::Menu::map::LiveDrawRoom(1, FirstRoomData(scene), 1, 1) == 1);
+  VS::Content::AreaMapRoom room;
+  room.vertices.resize(300);
+  room.vertices[1].x = 16;
+  room.vertices[299].y = 16;
+  room.triangles = {{0, 1, 299}};
+  fixture.DrawRoom(std::move(room));
   const auto* triangle =
       reinterpret_cast<const POLY_G3*>(fixture.storage.data() + 1);
   const std::array<int16_t, 6> coordinates{triangle->x0, triangle->y0,
@@ -261,23 +228,23 @@ TEST_CASE("Actual Map room triangles keep their color at the fog near plane",
   MapFixture fixture;
   SetProjectionDistance(320);
   VS::Render::SetLiveFarColor(0, 0, 0);
-  VS::Menu::map::AreaMap().camera_transform =
-      VS::Core::Math::TranslationTransform({0, 0, 768});
-  const std::vector<std::uint32_t> room{3, 0,          0, 16, 0, 16 << 16, 0,
-                                        1, 0x00020100, 0, 0,  0, 0};
-  std::vector<std::uint32_t> scene = MapFixture::LoadRoomScene(room);
-  auto* data = FirstRoomData(scene);
+  fixture.camera = VS::Core::Math::TranslationTransform({0, 0, 768});
+  const MapCorners corners{{{0, 0, 0, 0}, {16, 0, 0, 0}, {0, 16, 0, 0}}};
   constexpr std::array<unsigned char, 9> kExpected{0,   64, 128, 0,  64,
                                                    128, 0,  64,  128};
   VS::Render::SetLiveFogNearDistance(0, 320);
   auto* baseline = reinterpret_cast<POLY_G3*>(
       VS::Render::FrameScratchpad().primitive_cursor);
-  REQUIRE(VS::Menu::map::LiveDrawRoom(1, data, 1, 1) == 1);
+  fixture.DrawRoom(TriangleRoom(corners));
+  REQUIRE(VS::Render::FrameScratchpad().primitive_cursor !=
+          static_cast<void*>(baseline));
   CHECK(TriangleRgb(*baseline) == kExpected);
   VS::Render::SetLiveFogNearDistance(768, 320);
   auto* fogged = reinterpret_cast<POLY_G3*>(
       VS::Render::FrameScratchpad().primitive_cursor);
-  REQUIRE(VS::Menu::map::LiveDrawRoom(1, data, 1, 1) == 1);
+  fixture.DrawRoom(TriangleRoom(corners));
+  REQUIRE(VS::Render::FrameScratchpad().primitive_cursor !=
+          static_cast<void*>(fogged));
   CHECK(TriangleRgb(*fogged) == kExpected);
   CHECK(fixture.CompleteChain());
 }
@@ -297,12 +264,12 @@ TEST_CASE("Map rooms project through the map camera, not the loaded view",
   REQUIRE(expected.rgb !=
           (std::array<unsigned char, 9>{0, 64, 128, 0, 64, 128, 0, 64, 128}));
   LoadFrameView(math::TranslationTransform({.x = 300, .y = 200, .z = 2000}));
-  VS::Menu::map::AreaMap().camera_transform = camera;
-  std::vector<std::uint32_t> scene =
-      MapFixture::LoadRoomScene(TriangleRoom(corners));
+  fixture.camera = camera;
   auto* const triangle = reinterpret_cast<POLY_G3*>(
       VS::Render::FrameScratchpad().primitive_cursor);
-  REQUIRE(VS::Menu::map::LiveDrawRoom(1, FirstRoomData(scene), 1, 1) == 1);
+  fixture.DrawRoom(TriangleRoom(corners));
+  REQUIRE(VS::Render::FrameScratchpad().primitive_cursor !=
+          static_cast<void*>(triangle));
   const std::array<std::int16_t, 6> screen{triangle->x0, triangle->y0,
                                            triangle->x1, triangle->y1,
                                            triangle->x2, triangle->y2};

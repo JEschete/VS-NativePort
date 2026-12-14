@@ -628,7 +628,6 @@ NATIVE_HELPER_HEADERS = {
     "VS::Field::TransitionLiveDoorsAtTile": r"Native\Game\include\Field\DoorMatchesLive.hpp",
     "VS::Field::DrawLiveRoomTriggerMarkers": r"Native\Game\include\Field\RoomTriggerMarkersLive.hpp",
     "VS::Field::SampleLiveRoomLighting": r"Native\Game\include\Field\RoomLightingLive.hpp",
-    "VS::Field::ResolveLiveSceneRoomData": r"Native\Game\include\Field\MinimapSceneLive.hpp",
     "VS::Field::DrawLiveMinimapScene": r"Native\Game\include\Field\MinimapSceneLive.hpp",
     "VS::Field::IsLivePointOutsideSolidVolumes": r"Native\Game\include\Field\SegmentCollisionLive.hpp",
     "VS::Field::TraceLiveActorAndTerrainCollision": r"Native\Game\include\Field\SegmentCollisionLive.hpp",
@@ -1693,19 +1692,11 @@ NATIVE_HELPER_HEADERS = {
     "VS::Effects::LiveDrawSnowParticles": r"Native\Game\include\Effects\WeatherRenderLive.hpp",
     "VS::Effects::LiveDrawScreenWeatherParticles": r"Native\Game\include\Effects\WeatherRenderLive.hpp",
     "VS::Effects::EmitLiveParticleEvent": r"Native\Game\include\Effects\ParticleEmitterLive.hpp",
-    "VS::Menu::map::LiveMarkAllRoomsVisited": r"Native\Game\include\Menu\MapNavigationLive.hpp",
-    "VS::Menu::map::LiveCenterOnRoom": r"Native\Game\include\Menu\MapNavigationLive.hpp",
-    "VS::Menu::map::LiveSetRoomCenterTarget": r"Native\Game\include\Menu\MapNavigationLive.hpp",
-    "VS::Menu::map::LiveAnimateCentering": r"Native\Game\include\Menu\MapNavigationLive.hpp",
-    "VS::Menu::map::LiveScaleRoomVertices": r"Native\Game\include\Menu\MapNavigationLive.hpp",
-    "VS::Menu::map::LiveInitialRoomIndex": r"Native\Game\include\Menu\MapNavigationLive.hpp",
-    "VS::Menu::map::LiveSelectAdjacentVisitedRoom": r"Native\Game\include\Menu\MapNavigationLive.hpp",
     "VS::Menu::map::LiveConfigureAreaList": r"Native\Game\include\Menu\MapLoadingLive.hpp",
     "VS::Menu::map::LivePollAreaSelection": r"Native\Game\include\Menu\MapLoadingLive.hpp",
     "VS::Menu::map::LiveShowAreaName": r"Native\Game\include\Menu\MapLoadingLive.hpp",
     "VS::Menu::map::LivePollMenuReady": r"Native\Game\include\Menu\MapLoadingLive.hpp",
     "VS::Menu::map::LiveLoadBackground": r"Native\Game\include\Menu\MapLoadingLive.hpp",
-    "VS::Menu::map::LiveLoadSceneMap": r"Native\Game\include\Menu\MapLoadingLive.hpp",
     "VS::Menu::map::LiveUpdateAreaSelection": r"Native\Game\include\Menu\MapLoadingLive.hpp",
     "VS::Menu::map::LiveDrawAshleyMarker": r"Native\Game\include\Menu\MapMarkersLive.hpp",
     "VS::Menu::map::LiveDrawFeatureMarker": r"Native\Game\include\Menu\MapMarkersLive.hpp",
@@ -1715,19 +1706,14 @@ NATIVE_HELPER_HEADERS = {
     "VS::Menu::map::LiveDrawConnectingAreaLabel": r"Native\Game\include\Menu\MapMarkersLive.hpp",
     "VS::Menu::map::LiveQueueLabel": r"Native\Game\include\Menu\MapMarkersLive.hpp",
     "VS::Menu::map::LiveShouldDrawDoorStateMarker": r"Native\Game\include\Menu\MapMarkersLive.hpp",
-    "VS::Menu::map::LiveDrawVisitedRooms": r"Native\Game\include\Menu\MapDrawingLive.hpp",
-    "VS::Menu::map::LiveDrawRoom": r"Native\Game\include\Menu\MapDrawingLive.hpp",
     "VS::Menu::map::LiveDrawControlBackdrop": r"Native\Game\include\Menu\MapDrawingLive.hpp",
     "VS::Menu::map::LiveDrawControls": r"Native\Game\include\Menu\MapDrawingLive.hpp",
     "VS::Menu::map::LiveDrawCompass": r"Native\Game\include\Menu\MapDrawingLive.hpp",
     "VS::Menu::map::LiveComputeCompassCorners": r"Native\Game\include\Menu\MapDrawingLive.hpp",
     "VS::Menu::map::LiveDrawLabels": r"Native\Game\include\Menu\MapDrawingLive.hpp",
-    "VS::Menu::map::LiveDrawFrame": r"Native\Game\include\Menu\MapTerminalLive.hpp",
     "VS::Menu::map::LiveApplyCamera": r"Native\Game\include\Menu\MapTerminalLive.hpp",
     "VS::Menu::map::LiveDarkenBackground": r"Native\Game\include\Menu\MapTerminalLive.hpp",
     "VS::Menu::map::LiveDrawPalingDistortion": r"Native\Game\include\Menu\MapTerminalLive.hpp",
-    "VS::Menu::map::LiveUpdateScreen": r"Native\Game\include\Menu\MapTerminalLive.hpp",
-    "VS::Menu::map::LiveUpdateMapMenu": r"Native\Game\include\Menu\MapTerminalLive.hpp",
     "VS::Menu::Status::LiveBeginVitalsTransition": r"Native\Game\include\Menu\Status\ActorSwitchingLive.hpp",
     "VS::Menu::Status::LiveFindNextInspectableActor": r"Native\Game\include\Menu\Status\ActorSwitchingLive.hpp",
     "VS::Menu::Status::LiveAnimateActorSwitch": r"Native\Game\include\Menu\Status\ActorSwitchingLive.hpp",
@@ -2938,19 +2924,11 @@ OWNED_CALL_BINDINGS["F00653"] = "VS::Effects::LiveDrawRisingEmberParticles"
 OWNED_CALL_BINDINGS["F00654"] = "VS::Effects::LiveDrawSnowParticles"
 OWNED_CALL_BINDINGS["F00655"] = "VS::Effects::LiveDrawScreenWeatherParticles"
 OWNED_CALL_BINDINGS["F01515"] = "VS::Effects::EmitLiveParticleEvent"
-OWNED_CALL_BINDINGS["F02692"] = "VS::Menu::map::LiveMarkAllRoomsVisited"
-OWNED_CALL_BINDINGS["F02693"] = "VS::Menu::map::LiveCenterOnRoom"
-OWNED_CALL_BINDINGS["F02694"] = "VS::Menu::map::LiveSetRoomCenterTarget"
-OWNED_CALL_BINDINGS["F02695"] = "VS::Menu::map::LiveAnimateCentering"
-OWNED_CALL_BINDINGS["F02696"] = "VS::Menu::map::LiveScaleRoomVertices"
-OWNED_CALL_BINDINGS["F02700"] = "VS::Menu::map::LiveInitialRoomIndex"
-OWNED_CALL_BINDINGS["F02701"] = "VS::Menu::map::LiveSelectAdjacentVisitedRoom"
 OWNED_CALL_BINDINGS["F02685"] = "VS::Menu::map::LiveConfigureAreaList"
 OWNED_CALL_BINDINGS["F02686"] = "VS::Menu::map::LivePollAreaSelection"
 OWNED_CALL_BINDINGS["F02687"] = "VS::Menu::map::LiveShowAreaName"
 OWNED_CALL_BINDINGS["F04147"] = "VS::Menu::map::LivePollMenuReady"
 OWNED_CALL_BINDINGS["F04148"] = "VS::Menu::map::LiveLoadBackground"
-OWNED_CALL_BINDINGS["F04150"] = "VS::Menu::map::LiveLoadSceneMap"
 OWNED_CALL_BINDINGS["F02691"] = "VS::Menu::map::LiveUpdateAreaSelection"
 OWNED_CALL_BINDINGS["F02684"] = "VS::Menu::map::LiveDrawAshleyMarker"
 OWNED_CALL_BINDINGS["F02705"] = "VS::Menu::map::LiveDrawFeatureMarker"
@@ -2960,19 +2938,14 @@ OWNED_CALL_BINDINGS["F02708"] = "VS::Menu::map::LiveAppendLabelLine"
 OWNED_CALL_BINDINGS["F02711"] = "VS::Menu::map::LiveDrawConnectingAreaLabel"
 OWNED_CALL_BINDINGS["F02712"] = "VS::Menu::map::LiveQueueLabel"
 OWNED_CALL_BINDINGS["F02714"] = "VS::Menu::map::LiveShouldDrawDoorStateMarker"
-OWNED_CALL_BINDINGS["F04152"] = "VS::Menu::map::LiveDrawVisitedRooms"
-OWNED_CALL_BINDINGS["F04153"] = "VS::Menu::map::LiveDrawRoom"
 OWNED_CALL_BINDINGS["F02703"] = "VS::Menu::map::LiveDrawControlBackdrop"
 OWNED_CALL_BINDINGS["F02704"] = "VS::Menu::map::LiveDrawControls"
 OWNED_CALL_BINDINGS["F02709"] = "VS::Menu::map::LiveDrawCompass"
 OWNED_CALL_BINDINGS["F02710"] = "VS::Menu::map::LiveComputeCompassCorners"
 OWNED_CALL_BINDINGS["F02713"] = "VS::Menu::map::LiveDrawLabels"
-OWNED_CALL_BINDINGS["F02689"] = "VS::Menu::map::LiveDrawFrame"
 OWNED_CALL_BINDINGS["F02690"] = "VS::Menu::map::LiveApplyCamera"
 OWNED_CALL_BINDINGS["F02699"] = "VS::Menu::map::LiveDarkenBackground"
 OWNED_CALL_BINDINGS["F02702"] = "VS::Menu::map::LiveDrawPalingDistortion"
-OWNED_CALL_BINDINGS["F04149"] = "VS::Menu::map::LiveUpdateScreen"
-OWNED_CALL_BINDINGS["F04151"] = "VS::Menu::map::LiveUpdateMapMenu"
 OWNED_CALL_BINDINGS["F02656"] = "VS::Menu::Status::LiveBeginVitalsTransition"
 OWNED_CALL_BINDINGS["F02657"] = "VS::Menu::Status::LiveFindNextInspectableActor"
 OWNED_CALL_BINDINGS["F02658"] = "VS::Menu::Status::LiveAnimateActorSwitch"
@@ -4916,19 +4889,11 @@ MODULE_BINDING_ENTRIES = (
     ("BATTLE/BATTLE.PRG", 0x8008FDC4, "VS::Effects::LiveDrawSnowParticles"),  # F00654
     ("BATTLE/BATTLE.PRG", 0x80090434, "VS::Effects::LiveDrawScreenWeatherParticles"),  # F00655
     ("BATTLE/BATTLE.PRG", 0x800D2ADC, "VS::Effects::EmitLiveParticleEvent"),  # F01515
-    ("MENU/MENU5.PRG", 0x8010467C, "VS::Menu::map::LiveMarkAllRoomsVisited"),  # F02692
-    ("MENU/MENU5.PRG", 0x80105B18, "VS::Menu::map::LiveCenterOnRoom"),  # F02693
-    ("MENU/MENU5.PRG", 0x80105D3C, "VS::Menu::map::LiveSetRoomCenterTarget"),  # F02694
-    ("MENU/MENU5.PRG", 0x80105EC0, "VS::Menu::map::LiveAnimateCentering"),  # F02695
-    ("MENU/MENU5.PRG", 0x801060E0, "VS::Menu::map::LiveScaleRoomVertices"),  # F02696
-    ("MENU/MENU5.PRG", 0x80106570, "VS::Menu::map::LiveInitialRoomIndex"),  # F02700
-    ("MENU/MENU5.PRG", 0x80106618, "VS::Menu::map::LiveSelectAdjacentVisitedRoom"),  # F02701
     ("MENU/MENU5.PRG", 0x80102D90, "VS::Menu::map::LiveConfigureAreaList"),  # F02685
     ("MENU/MENU5.PRG", 0x80102ED8, "VS::Menu::map::LivePollAreaSelection"),  # F02686
     ("MENU/MENU5.PRG", 0x80102F30, "VS::Menu::map::LiveShowAreaName"),  # F02687
     ("MENU/MENU5.PRG", 0x80102FAC, "VS::Menu::map::LivePollMenuReady"),  # F04147
     ("MENU/MENU5.PRG", 0x80102FCC, "VS::Menu::map::LiveLoadBackground"),  # F04148
-    ("MENU/MENU5.PRG", 0x80103418, "VS::Menu::map::LiveLoadSceneMap"),  # F04150
     ("MENU/MENU5.PRG", 0x8010451C, "VS::Menu::map::LiveUpdateAreaSelection"),  # F02691
     ("MENU/MENU5.PRG", 0x80102D1C, "VS::Menu::map::LiveDrawAshleyMarker"),  # F02684
     ("MENU/MENU5.PRG", 0x801074AC, "VS::Menu::map::LiveDrawFeatureMarker"),  # F02705
@@ -4938,19 +4903,14 @@ MODULE_BINDING_ENTRIES = (
     ("MENU/MENU5.PRG", 0x8010815C, "VS::Menu::map::LiveDrawConnectingAreaLabel"),  # F02711
     ("MENU/MENU5.PRG", 0x80108274, "VS::Menu::map::LiveQueueLabel"),  # F02712
     ("MENU/MENU5.PRG", 0x8010839C, "VS::Menu::map::LiveShouldDrawDoorStateMarker"),  # F02714
-    ("MENU/MENU5.PRG", 0x801046B0, "VS::Menu::map::LiveDrawVisitedRooms"),  # F04152
-    ("MENU/MENU5.PRG", 0x80104780, "VS::Menu::map::LiveDrawRoom"),  # F04153
     ("MENU/MENU5.PRG", 0x80106AF4, "VS::Menu::map::LiveDrawControlBackdrop"),  # F02703
     ("MENU/MENU5.PRG", 0x80106C84, "VS::Menu::map::LiveDrawControls"),  # F02704
     ("MENU/MENU5.PRG", 0x80107B10, "VS::Menu::map::LiveDrawCompass"),  # F02709
     ("MENU/MENU5.PRG", 0x8010800C, "VS::Menu::map::LiveComputeCompassCorners"),  # F02710
     ("MENU/MENU5.PRG", 0x801082A8, "VS::Menu::map::LiveDrawLabels"),  # F02713
-    ("MENU/MENU5.PRG", 0x801042B0, "VS::Menu::map::LiveDrawFrame"),  # F02689
     ("MENU/MENU5.PRG", 0x80104384, "VS::Menu::map::LiveApplyCamera"),  # F02690
     ("MENU/MENU5.PRG", 0x8010625C, "VS::Menu::map::LiveDarkenBackground"),  # F02699
     ("MENU/MENU5.PRG", 0x801066E0, "VS::Menu::map::LiveDrawPalingDistortion"),  # F02702
-    ("MENU/MENU5.PRG", 0x801030F4, "VS::Menu::map::LiveUpdateScreen"),  # F04149
-    ("MENU/MENU5.PRG", 0x80103684, "VS::Menu::map::LiveUpdateMapMenu"),  # F04151
     ("MENU/MENU4.PRG", 0x80103608, "VS::Menu::Status::LiveBeginVitalsTransition"),  # F02656
     ("MENU/MENU4.PRG", 0x80103688, "VS::Menu::Status::LiveFindNextInspectableActor"),  # F02657
     ("MENU/MENU4.PRG", 0x80103744, "VS::Menu::Status::LiveAnimateActorSwitch"),  # F02658

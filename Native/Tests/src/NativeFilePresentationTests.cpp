@@ -4,8 +4,10 @@
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
+#include <iterator>
 #include <optional>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -14,28 +16,32 @@
 #include <catch2/matchers/catch_matchers_string.hpp>
 
 #include "Content/ActionCatalog.hpp"
+#include "Content/AreaMap.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/MpdFile.hpp"
 #include "Content/RoomDefinition.hpp"
 #include "Content/RoomNavigation.hpp"
 #include "Content/ZndFile.hpp"
 #include "Core/Text/TextCode.hpp"
+#include "Extract/AreaMapConversion.hpp"
 #include "Extract/ConverterBatch.hpp"
 #include "Extract/RoomConversion.hpp"
 #include "Extract/ZndConversion.hpp"
-#include "Field/MinimapScene.hpp"
 #include "Menu/FilesLive.hpp"
 #include "Menu/FilesLiveState.hpp"
 #include "Save/MenuAssetsLive.hpp"
 #include "Save/NativeFilePresentation.hpp"
 #include "TestSupport/ActionRoot.hpp"
+#include "TestSupport/AreaScenes.hpp"
 #include "TestSupport/ModelFixtures.hpp"
 #include "TestSupport/RoomInstances.hpp"
 #include "TestSupport/ScratchDataRoot.hpp"
 #include "Title/SaveFiles.hpp"
+#include "nlohmann/json.hpp"
 
-// The save summary's room name, from the scene's ARM, and its artwork, from
-// the save point of the converted room the saved zone slot holds (#198).
+// The save summary's room name, from the scene's converted area map (#201), and
+// its artwork, from the save point of the converted room the saved zone slot
+// holds (#198).
 namespace {
 namespace fs = std::filesystem;
 namespace Save = VS::Game::Save;
@@ -51,23 +57,7 @@ constexpr std::uint32_t kSaveId = 2;
 constexpr int kSaveArtwork = 1;  // kSaveId - 1
 constexpr std::string_view kRoomFile = "MAP/MAP014.MPD";
 constexpr std::string_view kArmFile = "SMALL/SCEN001.ARM";
-// The first ARM room record's zone and map (slot + 1) fields.
-constexpr std::size_t kArmZoneAt = 12;
-constexpr std::size_t kArmMapAt = 14;
-
-template <typename T>
-void Append(std::vector<std::uint8_t>& bytes, const T& value) {
-  const auto* start = reinterpret_cast<const std::uint8_t*>(&value);
-  bytes.insert(bytes.end(), start, start + sizeof(value));
-}
-
-template <typename T>
-void Replace(std::vector<std::uint8_t>& bytes, std::size_t offset,
-             const T& value) {
-  REQUIRE(offset <= bytes.size());
-  REQUIRE(sizeof(value) <= bytes.size() - offset);
-  std::memcpy(bytes.data() + offset, &value, sizeof(value));
-}
+constexpr std::string_view kNamesFile = "MENU/MENU5.PRG";
 
 content::RoomFloorTrigger SavePoint(std::uint32_t id, std::int32_t x = 0) {
   content::RoomFloorTrigger trigger;
@@ -88,13 +78,20 @@ content::RoomDefinition SavePointRoom() {
 }
 
 // Zone 9's room slot 5 holds MAP014, converted from `room`, as the save's
-// location; scene 1's ARM names it.
+// location; scene 1's area map, converted from its ARM, names it.
 struct ContentFixture {
+  static constexpr std::size_t kArmNameBytes = 32;
   std::optional<ModelRoot> root;
   content::DataStore::ScopedOverride restore;
   Save::Document document;
-  std::array<char, 32> name{};
-  std::vector<std::uint8_t> arm;
+  // The room name's game text through its terminator.
+  std::vector<char> name;
+  // The ARM room's name slot; none leaves the ARM without a name table.
+  std::optional<std::vector<std::byte>> arm_name;
+  // A name authored in the converted area map in place of the ARM's.
+  std::optional<std::string> authored_name;
+  std::uint16_t arm_zone = kZone;
+  std::uint16_t arm_slot = kRoomSlot;
   content::RoomDefinition room = SavePointRoom();
 
   ContentFixture() {
@@ -102,28 +99,28 @@ struct ContentFixture {
     document.state.location.room = kRoomSlot;
     document.state.location.scene = 1;
     // Real ARM text framing, embedded zero digit, spacing and high-bit glyph.
-    const std::array<unsigned char, 14> encoded{
+    constexpr std::array<unsigned char, 14> kEncoded{
         0xF8, 0, 0xFB, 4, 0xFB, 6, 0x20, 0xFA, 3, 0, 0x8F, 0x53, 0x28, 0xE7};
-    std::transform(
-        encoded.begin(), encoded.end(), name.begin(),
+    std::ranges::transform(
+        kEncoded, std::back_inserter(name),
         [](unsigned char value) { return static_cast<char>(value); });
-    Append(arm, std::uint32_t{1});
-    // Empty room geometry: vertex count and five primitive counts.
-    Append(arm, VS::Field::MapRoomRecord{0, 24, kZone, kRoomSlot + 1});
-    for (int index = 0; index < 6; ++index) Append(arm, std::uint32_t{0});
-    VS::Field::MapRoomName room_name{};
-    std::copy(name.begin(), name.end(), room_name.name.begin());
-    room_name.previous = -1;
-    room_name.next = -1;
-    Append(arm, room_name);
+    arm_name.emplace(kArmNameBytes);
+    std::ranges::transform(name, arm_name->begin(), [](char value) {
+      return static_cast<std::byte>(value);
+    });
+  }
+
+  std::vector<std::byte>& ArmName() {
+    if (!arm_name) throw std::logic_error("the ARM room has no name slot");
+    return *arm_name;
   }
 
   // The save, and the ARM record naming it, at `zone`'s room slot `slot`.
   void MoveTo(std::uint16_t zone, std::uint16_t slot) {
     document.state.location.zone = zone;
     document.state.location.room = slot;
-    Replace(arm, kArmZoneAt, static_cast<std::int16_t>(zone));
-    Replace(arm, kArmMapAt, static_cast<std::int16_t>(slot + 1));
+    arm_zone = zone;
+    arm_slot = slot;
   }
 
   // Converts the zone and the room, then opens the root as the data store.
@@ -137,44 +134,60 @@ struct ContentFixture {
     zone.rooms.at(kRoomSlot) = {
         .sector = static_cast<std::int32_t>(ModelRoot::kFirstLba),
         .bytes = static_cast<std::int32_t>(sectors * ModelRoot::kSectorBytes)};
-    const auto arm_bytes = std::as_bytes(std::span(arm));
+    std::optional<std::span<const std::byte>> arm_slot_name;
+    if (arm_name) arm_slot_name = *arm_name;
+    const auto arm = VS::test_support::OneRoomAreaFile(
+        static_cast<std::int16_t>(arm_zone),
+        static_cast<std::int16_t>(arm_slot), arm_slot_name);
     // The action table's source, which a trap's action id depends on.
     const std::string executable =
         VS::test_support::SyntheticActionExecutable();
     const auto executable_bytes = std::as_bytes(std::span(executable));
-    root.emplace(std::vector<VS::Extract::SourceFile>{
-        {.path = std::string(kRoomFile), .bytes = mpd},
-        {.path = std::string(kArmFile),
-         .bytes = {arm_bytes.begin(), arm_bytes.end()}},
-        {.path = "MAP/ZONE009.ZND",
-         .bytes = Required(content::EncodeZndFile(zone))},
-        {.path = std::string(content::kActionSource),
-         .bytes = {executable_bytes.begin(), executable_bytes.end()}}});
-    VS::test_support::WriteTestFile(root->Root(), content::kActionsPath,
+    const fs::path& data_root =
+        root
+            .emplace(std::vector<VS::Extract::SourceFile>{
+                {.path = std::string(kRoomFile), .bytes = mpd},
+                {.path = std::string(kArmFile), .bytes = arm},
+                {.path = std::string(kNamesFile),
+                 .bytes = VS::test_support::AreaNamesProgram()},
+                {.path = "MAP/ZONE009.ZND",
+                 .bytes = Required(content::EncodeZndFile(zone))},
+                {.path = std::string(content::kActionSource),
+                 .bytes = {executable_bytes.begin(), executable_bytes.end()}}})
+            .Root();
+    VS::test_support::WriteTestFile(data_root, content::kActionsPath,
                                     VS::test_support::SyntheticActionsText());
     static_cast<void>(
-        Required(VS::Extract::ConvertDiscZones(root->Root(), false)));
+        Required(VS::Extract::ConvertDiscZones(data_root, false)));
     static_cast<void>(
-        Required(VS::Extract::ConvertDiscRooms(root->Root(), false)));
-    REQUIRE(content::DataStore::Open(root->Root()).has_value());
+        Required(VS::Extract::ConvertDiscRooms(data_root, false)));
+    static_cast<void>(
+        Required(VS::Extract::ConvertDiscAreaMaps(data_root, false)));
+    if (authored_name) Author(data_root, *authored_name);
+    REQUIRE(content::DataStore::Open(data_root).has_value());
     REQUIRE(content::DataStore::Get() != nullptr);
   }
 
-  // Rewrites the extracted ARM from `arm` after Open, past room naming,
-  // which reads it at conversion; the same size keeps files.tsv valid.
-  void RewriteArm() const {
-    REQUIRE(root.has_value());
-    if (!root) return;
-    std::ofstream output(root->Root() / "disc" / fs::path(kArmFile),
-                         std::ios::binary | std::ios::trunc);
-    output.write(reinterpret_cast<const char*>(arm.data()),
-                 static_cast<std::streamsize>(arm.size()));
-    REQUIRE(output.good());
+  // Renames the converted area map's room, as a modder edits its JSON, and
+  // takes the name's game text as the expected summary name.
+  void Author(const fs::path& data_root, const std::string& markup) {
+    const std::string path = content::AreaMapPath("area.unused-001");
+    auto area =
+        nlohmann::json::parse(VS::test_support::ReadTestFile(data_root / path));
+    REQUIRE(area.at("rooms").size() == 1);
+    area.at("rooms").at(0).at("name") = markup;
+    VS::test_support::WriteTestFile(data_root, path, area.dump(1));
+    const auto encoded =
+        Required(content::EncodeAreaRoomName(markup, "authored name"));
+    name.clear();
+    std::ranges::transform(
+        encoded, std::back_inserter(name),
+        [](std::byte value) { return static_cast<char>(value); });
   }
 };
 }  // namespace
 
-TEST_CASE("Native file summary owns original ARM glyph bytes and artwork",
+TEST_CASE("Native file summary keeps the area map's glyph bytes and artwork",
           "[save-presentation]") {
   ContentFixture fixture;
   fixture.Open();
@@ -192,6 +205,19 @@ TEST_CASE("Native file summary owns original ARM glyph bytes and artwork",
   REQUIRE(repeated.has_value());
   CHECK(repeated->room_name == described->room_name);
   CHECK(repeated->location_artwork == described->location_artwork);
+}
+
+TEST_CASE("Native file summary names a room past the disc's 32 name bytes",
+          "[save-presentation]") {
+  ContentFixture fixture;
+  fixture.authored_name = "Worker's Breakroom by the Wine Guild Hall";
+  fixture.Open();
+  REQUIRE(fixture.name.size() > ContentFixture::kArmNameBytes);
+  const auto described = Save::DescribeNativeFile(fixture.document);
+  INFO("DescribeNativeFile: " << (described ? "success" : described.error()));
+  REQUIRE(described.has_value());
+  CHECK(described->room_name == fixture.name);
+  CHECK(described->location_artwork == kSaveArtwork);
 }
 
 TEST_CASE("Native file summary does not invent artwork for arbitrary rooms",
@@ -220,35 +246,30 @@ TEST_CASE("Native file summary does not invent artwork for arbitrary rooms",
 TEST_CASE("Native file summary rejects missing or inconsistent names",
           "[save-presentation]") {
   ContentFixture fixture;
-  // Room naming refuses a malformed ARM at conversion, so a defect the save
-  // summary must catch on its own is written after it.
-  bool corrupt_after_open = false;
+  // The area converter keeps a name the text codec cannot read as the ARM's
+  // bytes in its import, leaving the room unnamed.
+  bool remove_area = false;
   SECTION("The selected room must occur in its scene") {
     fixture.document.state.location.room = 4;
   }
   SECTION("Names must terminate inside their own 32 bytes") {
-    std::fill(fixture.arm.end() - sizeof(VS::Field::MapRoomName),
-              fixture.arm.end() - 4, std::uint8_t{10});
+    std::ranges::fill(fixture.ArmName(), std::byte{10});
   }
-  SECTION("A name table must be present") {
-    fixture.arm.resize(fixture.arm.size() - sizeof(VS::Field::MapRoomName));
-  }
+  SECTION("A name table must be present") { fixture.arm_name.reset(); }
   SECTION("Control operands may not escape the name record") {
-    const auto offset = fixture.arm.size() - sizeof(VS::Field::MapRoomName);
-    auto name = std::span(fixture.arm).subspan(offset, 32);
-    std::fill(name.begin(), name.end(), std::uint8_t{10});
-    fixture.arm[offset + 31] = VS::Core::TextCode::kSpacing;
+    std::ranges::fill(fixture.ArmName(), std::byte{10});
+    fixture.ArmName().back() =
+        static_cast<std::byte>(VS::Core::TextCode::kSpacing);
   }
   SECTION("A different scene must not use a stale current-room name") {
     fixture.document.state.location.scene = 2;
   }
-  SECTION("Malformed room payloads are rejected by the existing ARM parser") {
-    corrupt_after_open = true;
-  }
+  SECTION("The area map must read from its conversion") { remove_area = true; }
   fixture.Open();
-  if (corrupt_after_open) {
-    Replace(fixture.arm, 8, std::uint32_t{0xFFFFFFFF});
-    fixture.RewriteArm();
+  REQUIRE(fixture.root.has_value());
+  if (remove_area && fixture.root) {
+    REQUIRE(fs::remove(fixture.root->Root() /
+                       content::AreaMapPath("area.unused-001")));
   }
   const auto described = Save::DescribeNativeFile(fixture.document);
   INFO("DescribeNativeFile: " << (described ? "success" : described.error()));

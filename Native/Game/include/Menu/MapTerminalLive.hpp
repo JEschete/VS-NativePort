@@ -1,16 +1,15 @@
 #pragma once
+// Binds MapTerminal.hpp to the menu framework: each map screen owns its
+// background, its open area (AreaScene.hpp) and the area it switches to.
 
 #include <array>
-#include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 
 #include "Content/DiscQueue.hpp"
+#include "Menu/AreaScene.hpp"
 #include "Menu/MapTerminal.hpp"
-
-namespace VS::Field {
-struct MapRoomName;
-}
 
 namespace VS::Content {
 struct DiscQueueSlot;
@@ -23,27 +22,12 @@ class OwnedScreen;
 }  // namespace VS::Menu::Framework
 
 namespace VS::Menu::map {
-struct PendingSceneRead {
-  VS::Content::DiscQueueSlot* request = nullptr;
-  std::uint64_t generation = 0;
-  void* destination = nullptr;
-  DiscFileRange file{};
-  bool read_completed = false;
-};
-
 struct MapBackgroundLoad {
   VS::Content::DiscFile file{};
   VS::Content::DiscQueueSlot* request = nullptr;
   std::uint64_t generation = 0;
   void* image = nullptr;
   std::int32_t step = 0;
-};
-
-struct MapInitialSceneRead {
-  VS::Content::DiscQueueSlot* request = nullptr;
-  std::uint64_t generation = 0;
-  void* destination = nullptr;
-  std::size_t bytes = 0;
 };
 
 struct MapScreenResources {
@@ -60,29 +44,26 @@ struct MapScreenInstance {
   MapScreenInstance& operator=(const MapScreenInstance&) = delete;
   MapScreenInstance(MapScreenInstance&&) = delete;
   MapScreenInstance& operator=(MapScreenInstance&&) = delete;
+  ~MapScreenInstance() = default;
 
   MapScreenState screen;
   MapScreenResources resources;
-  PendingSceneRead pending_scene;
   MapMenuState menu;
   AreaSelection area_selection;
   std::array<std::int32_t, kSceneCount> scene_rows{};
   std::int32_t current_map_row = -1;
   MapBackgroundLoad background_load;
-  MapInitialSceneRead initial_scene_read;
-  void* scene_buffer = nullptr;
-  VS::Field::MapRoomName* room_names = nullptr;
+  // The shown area and the one the area chooser opened beside it.
+  std::optional<AreaScene> scene;
+  std::optional<AreaScene> pending_scene;
   bool menu_state_initialized = false;
   std::uint8_t step = 0;
 };
 
-void LiveDrawFrame();
 void LiveApplyCamera();
 void LiveDarkenBackground();
 void LiveDrawPalingDistortion();
-int LiveUpdateScreen(unsigned char* step);
 int LiveUpdateOwnedScreen(MapScreenInstance& instance);
-int LiveUpdateMapMenu();
 int RunLiveScreen(Framework::Context& context,
                   Framework::OwnedScreen<MapScreenInstance>& screen,
                   int state_index);
@@ -94,10 +75,9 @@ int RunLiveScreen(Framework::Context& context,
 // cancellation retains the destination and must block the caller's teardown.
 [[nodiscard]] bool DrainMapTerminalLive();
 [[nodiscard]] bool DrainMapTerminalLive(MapScreenInstance& instance);
-// Cold session: drain the legacy screen, end MENU5.PRG's program state (as its
-// reload does) and invalidate the cached caption bytes.
+// Cold session: drain the legacy background, end MENU5.PRG's program state
+// (as its reload does) and invalidate the cached caption bytes.
 [[nodiscard]] bool ResetMapTerminalColdState();
-[[nodiscard]] const MapScreenState& LiveMapScreenState() noexcept;
 [[nodiscard]] std::span<const std::uint8_t> LiveMapPalingText();
 [[nodiscard]] std::uint64_t MapTerminalLiveRefusalCount() noexcept;
 }  // namespace VS::Menu::map

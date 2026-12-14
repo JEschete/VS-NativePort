@@ -8,23 +8,22 @@
 #include <cstdint>
 #include <cstdlib>
 #include <iterator>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <utility>
 #include <vector>
 
-#include "Battle/StatusEffects.hpp"
+#include "Content/AreaMapLoading.hpp"
 #include "Content/CdDriveLive.hpp"
-#include "Content/DiscLayout.hpp"
+#include "Content/DataStore.hpp"
 #include "Content/DiscQueue.hpp"
 #include "Core/Log.hpp"
 #include "Core/Math/Records.hpp"
 #include "Core/Memory/HeapLive.hpp"
-#include "Field/MapLive.hpp"
-#include "Field/MinimapSceneLive.hpp"
 #include "Field/RoomLoadingLive.hpp"
 #include "Input/ControllerLiveState.hpp"
-#include "Legacy/Psx.hpp"
+#include "Menu/AreaScene.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
@@ -32,7 +31,6 @@
 #include "Menu/Map.hpp"
 #include "Menu/MapLoading.hpp"
 #include "Menu/MapNavigationLive.hpp"
-#include "Menu/MapSceneStorageLive.hpp"
 #include "Menu/MapTerminalLive.hpp"
 #include "Render/Camera.hpp"
 #include "Render/DepthCueLive.hpp"
@@ -88,12 +86,6 @@ void Refuse(std::string_view call, std::string_view reason) {
   const std::size_t available =
       (kMapNameHalfwords - offset) * sizeof(mapNames[0]);
   return {text, std::min(available, Render::kTrustedEncodedTextBytes)};
-}
-
-[[nodiscard]] std::span<const DiscFileRange> SceneFiles() {
-  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
-  return {reinterpret_cast<const DiscFileRange*>(kSceneArmFiles),
-          static_cast<std::size_t>(kSceneCount)};
 }
 
 // vs_getXY: the packed VRAM position or size word.
@@ -220,13 +212,12 @@ class LiveMenuReady final : public MenuReadyHost {
   }
 };
 
-// The legacy entries' loads and area chooser, MENU5.PRG program state: its
-// reload drains the loads and restarts them.
+// The legacy entries' background load and area chooser, MENU5.PRG program
+// state: its reload drains the load and restarts them.
 struct LegacyLoads {
   static constexpr Framework::ProgramSet kPrograms{
       Framework::MenuProgram::kMenu5};
   MapBackgroundLoad background;
-  MapInitialSceneRead initial_scene_read;
   AreaSelection area_selection;
 
   void Release();
@@ -314,82 +305,32 @@ class LiveBackground final : public BackgroundLoadHost {
 
 class LiveSceneMap final : public SceneMapHost {
  public:
-  LiveSceneMap(MapInitialSceneRead& state, SceneMapView& view,
-               void*& scene_buffer, Field::MapRoomName*& room_names,
-               bool legacy, Framework::Context* context = nullptr)
-      : state_(state),
-        view_(view),
-        scene_buffer_(scene_buffer),
-        room_names_(room_names),
-        legacy_(legacy),
-        context_(context) {}
+  LiveSceneMap(std::optional<AreaScene>& scene, SceneMapView& view,
+               Framework::Context* context)
+      : scene_(scene), view_(view), context_(context) {}
 
-  bool HasSceneBuffer() override { return scene_buffer_ != nullptr; }
+  bool HasScene() override { return scene_.has_value(); }
   std::uint16_t CameraYaw() override {
     return static_cast<std::uint16_t>(
         VS::Render::FrameScratchpad().camera.angles.vy);
   }
   std::int32_t CurrentSceneId() override { return Field::LiveCurrentSceneId(); }
-  void AllocateSceneBuffer(std::int32_t bytes) override {
-    scene_buffer_ =
-        Core::Memory::AllocateLiveFromHighEnd(static_cast<std::size_t>(bytes));
-    if (legacy_) VS::Battle::sceneBuffer = scene_buffer_;
-    BindLiveMapScene(scene_buffer_, static_cast<std::size_t>(bytes));
-  }
-  void AllocateSceneRead(std::int32_t scene) override {
-    file_ = &kSceneArmFiles[scene];
-    state_.request = Content::AllocateLiveDiscRequest(file_);
-  }
-  void EnqueueSceneRead() override {
-    if (state_.request != nullptr) {
-      Content::EnqueueLiveDiscRequest(state_.request, scene_buffer_);
-    } else {
-      state_.request =
-          Content::CompleteLiveRefusedDiscRequest(file_, scene_buffer_);
-    }
-    state_.generation = Content::LiveDiscRequestGeneration(state_.request);
-    state_.destination = scene_buffer_;
-    state_.bytes = static_cast<std::size_t>(file_->size);
-    if (legacy_) AreaMap().scene_cd_queue_slot = state_.request;
-  }
-  std::int32_t SceneReadState() override {
-    if (state_.request == nullptr || state_.generation == 0 ||
-        Content::LiveDiscRequestGeneration(state_.request) !=
-            state_.generation) {
-      Refuse("LoadSceneMap", "missing or reused scene read");
-      return std::to_underlying(VS::Content::DiscRequestState::kFree);
-    }
-    return std::to_underlying(state_.request->state);
-  }
-  void ReleaseSceneRead() override {
-    Content::ReleaseLiveDiscRequest(state_.request);
-    if (legacy_ && AreaMap().scene_cd_queue_slot == state_.request) {
-      AreaMap().scene_cd_queue_slot = nullptr;
-    }
-    state_ = {};
-  }
-  void ResolveRoomNames() override {
-    room_names_ = Field::ResolveLiveSceneRoomData(scene_buffer_, SceneBytes());
+  bool BeginSceneLoad(std::int32_t scene) override {
+    scene_ = OpenLiveAreaScene(scene);
+    return scene_.has_value();
   }
   void RestoreRoomVisits() override {
-    Field::RestoreLiveSceneRoomVisits(scene_buffer_, SceneBytes());
+    if (scene_) RestoreSceneVisits(*scene_);
   }
   void ScaleRooms(std::int32_t factor) override {
-    LiveScaleRoomVertices(Scene(), factor);
+    if (scene_) ScaleSceneRooms(*scene_, factor);
   }
   std::int32_t InitialRoom() override {
-    return legacy_
-               ? LiveInitialRoomIndex(Scene())
-               : LiveInitialRoomIndexOwned(Scene(), view_.current_scene_room);
+    return scene_ ? SceneInitialRoom(*scene_, view_.current_scene_room) : 0;
   }
   void CenterOnRoom(std::int32_t room) override {
     view_.current_room = room;
-    if (legacy_) {
-      AreaMap().current_room_index = room;
-      LiveCenterOnRoom(Scene(), room);
-    } else {
-      LiveCenterOnRoomOwned(Scene(), room, view_.center_point);
-    }
+    if (scene_) CenterSceneOnRoom(*scene_, room, view_.center_point);
   }
   void SetFogNear(std::int32_t near_distance) override {
     Render::SetLiveFogNearDistance(near_distance,
@@ -408,25 +349,10 @@ class LiveSceneMap final : public SceneMapHost {
   }
 
  private:
-  MapInitialSceneRead& state_;
+  std::optional<AreaScene>& scene_;
   SceneMapView& view_;
-  void*& scene_buffer_;
-  Field::MapRoomName*& room_names_;
-  bool legacy_;
   Framework::Context* context_;
-
-  [[nodiscard]] Field::MapScene* Scene() const {
-    return static_cast<Field::MapScene*>(scene_buffer_);
-  }
-  // The loaded scene's ARM file size (the owned view is checked before
-  // polling).
-  [[nodiscard]] std::size_t SceneBytes() const {
-    return static_cast<std::size_t>(kSceneArmFiles[view_.current_scene].size);
-  }
-
-  const VS::Content::DiscFile* file_ = nullptr;
 };
-
 [[nodiscard]] SceneMapView ViewOfGlobals() {
   const AreaMapState& area = AreaMap();
   const auto angles = [](const SVECTOR& value) {
@@ -489,55 +415,34 @@ void StoreView(const SceneMapView& view) {
   area.camera_transform = view.camera_transform;
 }
 
-int LoadSceneMapLive(Framework::Context* context,
-                     MapScreenInstance* screen = nullptr) {
-  SceneMapView legacy_view{};
-  SceneMapView* view = &legacy_view;
-  if (screen != nullptr) {
-    if (!screen->menu_state_initialized) {
-      screen->menu = {.view = ViewOfGlobals(),
-                      .selected_map = AreaMap().chosen_map,
-                      .label_y = AreaMap().map_label_y};
-      screen->menu_state_initialized = true;
-    }
-    view = &screen->menu.view;
-  } else {
-    legacy_view = ViewOfGlobals();
+int LoadSceneMapLive(Framework::Context* context, MapScreenInstance& screen) {
+  if (!screen.menu_state_initialized) {
+    screen.menu = {.view = ViewOfGlobals(),
+                   .selected_map = AreaMap().chosen_map,
+                   .label_y = AreaMap().map_label_y};
+    screen.menu_state_initialized = true;
   }
-  MapInitialSceneRead& state = screen != nullptr ? screen->initial_scene_read
-                                                 : Legacy().initial_scene_read;
-  Field::MapRoomName*& room_names =
-      screen != nullptr ? screen->room_names : AreaMap().room_names_table;
-  void*& scene_buffer =
-      screen != nullptr ? screen->scene_buffer : VS::Battle::sceneBuffer;
-  const bool has_scene_buffer =
-      scene_buffer != nullptr ||
-      (screen != nullptr && VS::Battle::sceneBuffer != nullptr);
-  if (has_scene_buffer &&
-      (view->current_scene < 0 || view->current_scene >= kSceneCount)) {
-    Refuse("LoadSceneMap", "scene outside the ARM files");
+  SceneMapView& view = screen.menu.view;
+  if (screen.scene &&
+      (view.current_scene < 0 || view.current_scene >= kSceneCount)) {
+    Refuse("LoadSceneMap", "scene outside the area maps");
     return 0;
   }
-  if (screen != nullptr && scene_buffer == nullptr) {
-    scene_buffer = VS::Battle::sceneBuffer;
-  }
-  LiveSceneMap host(state, *view, scene_buffer, room_names, screen == nullptr,
-                    context);
+  LiveSceneMap host(screen.scene, view, context);
   std::uint8_t* paling = VS::State::stateFlags.map_paling;
   SceneMapProgress progress{
       .map_paling = {paling, static_cast<std::size_t>(kSceneCount)},
       .room_flags = static_cast<std::uint32_t>(
           VS::State::roomVisitProgress.room_flags[1])};
-  const SceneMapLoad result = LoadSceneMap(host, *view, progress, SceneFiles());
+  const SceneMapLoad result = LoadSceneMap(host, view, progress);
   VS::State::roomVisitProgress.room_flags[1] =
       static_cast<int>(progress.room_flags);
-  StoreView(*view);
+  StoreView(view);
   if (result == SceneMapLoad::kRefused) {
-    Refuse("LoadSceneMap", "scene outside the ARM files");
+    Refuse("LoadSceneMap", "scene outside the area maps");
   }
   return result == SceneMapLoad::kLoaded ? 1 : 0;
 }
-
 int UpdateAreaSelectionLive(Framework::Context* context,
                             MapScreenInstance* screen, int initialize) {
   AreaSelection& selection =
@@ -672,13 +577,32 @@ int LiveLoadBackgroundContext(Framework::Context& context,
                         begin_background_load);
 }
 
-// decomp: MENU5.PRG loadArmFile (src/MENU/MENU5.PRG/4D8.c:458; was
-// _loadArmFile).
-int LiveLoadSceneMap() { return LoadSceneMapLive(nullptr); }
+std::optional<AreaScene> OpenLiveAreaScene(std::int32_t scene) {
+  if (scene < 0 || scene >= kSceneCount) {
+    Refuse("OpenAreaScene", "scene outside the area maps");
+    return std::nullopt;
+  }
+  const auto* store = Content::DataStore::Get();
+  if (store == nullptr) {
+    Refuse("OpenAreaScene", "no data store");
+    return std::nullopt;
+  }
+  const auto catalog = Content::LoadAreaMaps(*store);
+  if (!catalog) {
+    Refuse("OpenAreaScene", catalog.error());
+    return std::nullopt;
+  }
+  auto built = AreaScene::Build(*catalog, static_cast<std::uint32_t>(scene));
+  if (!built) {
+    Refuse("OpenAreaScene", built.error());
+    return std::nullopt;
+  }
+  return std::move(*built);
+}
 
 int LiveLoadSceneMapOwned(Framework::Context* context,
                           MapScreenInstance& screen) {
-  return LoadSceneMapLive(context, &screen);
+  return LoadSceneMapLive(context, screen);
 }
 
 // decomp: MENU5.PRG mapSelectionMenu (src/MENU/MENU5.PRG/4D8.c:984; was
@@ -687,9 +611,9 @@ int LiveUpdateAreaSelection(int initialize) {
   return UpdateAreaSelectionLive(nullptr, nullptr, initialize);
 }
 
-int LiveUpdateAreaSelectionContext(Framework::Context& context,
-                                   MapScreenInstance& screen, int initialize) {
-  return UpdateAreaSelectionLive(&context, &screen, initialize);
+int LiveUpdateOwnedAreaSelection(Framework::Context* context,
+                                 MapScreenInstance& screen, int initialize) {
+  return UpdateAreaSelectionLive(context, &screen, initialize);
 }
 
 namespace {
@@ -713,52 +637,8 @@ bool DrainBackgroundLoad(MapBackgroundLoad& state) {
   return true;
 }
 
-bool DrainInitialSceneRead(MapInitialSceneRead& state,
-                           MapScreenInstance* screen) {
-  if (state.destination != nullptr) {
-    const auto capacity = Core::Memory::LivePayloadCapacity(state.destination);
-    if (!capacity || *capacity < state.bytes) {
-      Refuse("Drain", "initial scene destination is not owned");
-      return false;
-    }
-    const auto bytes =
-        std::span{static_cast<std::byte*>(state.destination), *capacity};
-    ClearLiveMapTextBorrow(bytes);
-    if (!Content::CancelLiveDiscWrites(bytes)) {
-      Refuse("Drain", "initial scene destination is not safe to release");
-      return false;
-    }
-  }
-  if (state.request != nullptr && state.generation != 0 &&
-      Content::LiveDiscRequestGeneration(state.request) == state.generation) {
-    Content::ReleaseLiveDiscRequest(state.request);
-  }
-  if (screen == nullptr && AreaMap().scene_cd_queue_slot == state.request) {
-    AreaMap().scene_cd_queue_slot = nullptr;
-  }
-  if (state.destination != nullptr) {
-    ForgetLiveMapScene(state.destination);
-    const bool screen_owns_scene =
-        screen != nullptr && screen->scene_buffer == state.destination;
-    const bool legacy_owns_scene = VS::Battle::sceneBuffer == state.destination;
-    if (screen_owns_scene) screen->scene_buffer = nullptr;
-    if (legacy_owns_scene) VS::Battle::sceneBuffer = nullptr;
-    Field::MapRoomName*& legacy_names = AreaMap().room_names_table;
-    if (screen_owns_scene) {
-      if (legacy_names == screen->room_names) legacy_names = nullptr;
-      screen->room_names = nullptr;
-    } else if (screen == nullptr && legacy_owns_scene) {
-      legacy_names = nullptr;
-    }
-    Core::Memory::FreeLiveFromHighEnd(state.destination);
-  }
-  state = {};
-  return true;
-}
-
 void LegacyLoads::Release() {
-  if (!DrainBackgroundLoad(background) ||
-      !DrainInitialSceneRead(initial_scene_read, nullptr)) {
+  if (!DrainBackgroundLoad(background)) {
     VS::Core::LogError("menu.map",
                        "map load cleanup refused before MENU5 reload");
     std::abort();
@@ -767,13 +647,8 @@ void LegacyLoads::Release() {
 }  // namespace
 
 bool DrainMapScreenLoadingLive(MapScreenInstance& screen) {
-  return DrainBackgroundLoad(screen.background_load) &&
-         DrainInitialSceneRead(screen.initial_scene_read, &screen);
+  return DrainBackgroundLoad(screen.background_load);
 }
 
-bool DrainMapLoadingLive() {
-  LegacyLoads& legacy = Legacy();
-  return DrainBackgroundLoad(legacy.background) &&
-         DrainInitialSceneRead(legacy.initial_scene_read, nullptr);
-}
+bool DrainMapLoadingLive() { return DrainBackgroundLoad(Legacy().background); }
 }  // namespace VS::Menu::map

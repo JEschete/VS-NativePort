@@ -1,22 +1,23 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <optional>
 #include <span>
+#include <string>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 
-#include "Battle/StatusEffects.hpp"
-#include "Content/DiscQueue.hpp"
+#include "Content/AreaMap.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Field/MinimapScene.hpp"
 #include "Legacy/Psx.hpp"
+#include "Menu/AreaScene.hpp"
 #include "Menu/Map.hpp"
 #include "Menu/MapNavigation.hpp"
 #include "Menu/MapNavigationLive.hpp"
-#include "Menu/MapSceneStorageLive.hpp"
+#include "TestSupport/AreaScenes.hpp"
 #include "TestSupport/RoomInstances.hpp"
 
 using VS::Core::Math::SVECTOR;
@@ -207,300 +208,175 @@ TEST_CASE("Stepping rooms refuses broken links and unvisited cycles",
   CHECK(host.sounds.empty());
 }
 
-// A scene image: the room count, the records, each room's vertex block and
-// the room names, with record offsets resolved as the loader leaves them.
-struct SceneImage {
-  std::vector<std::byte> bytes;
-  std::size_t names = 0;
-};
+using VS::test_support::OpenArea;
+using VS::test_support::TestArea;
+using VS::test_support::TestAreaRoom;
 
-template <typename T>
-void Put(std::vector<std::byte>& bytes, std::size_t offset, T value) {
-  std::memcpy(bytes.data() + offset, &value, sizeof(T));
+// Room 0 has the vertices (10, 4, -6) and (20, 8, 6), room 1 (100, 0, 0).
+nav::AreaScene TwoRoomArea() {
+  return OpenArea(TestArea(
+      1, {TestAreaRoom(1, 0,
+                       {{.x = 10, .y = 4, .z = -6}, {.x = 20, .y = 8, .z = 6}}),
+          TestAreaRoom(1, 1, {{.x = 100, .y = 0, .z = 0}})}));
 }
 
-template <typename T>
-T Get(const std::vector<std::byte>& bytes, std::size_t offset) {
-  T value{};
-  std::memcpy(&value, bytes.data() + offset, sizeof(T));
-  return value;
+MapVertex VertexAt(const nav::AreaScene& scene, std::size_t room,
+                   std::size_t vertex) {
+  return scene.Vertices()[room][vertex];
 }
 
-constexpr std::size_t kRecord = 12;
-constexpr std::size_t kVertex = 8;
-constexpr std::size_t kName = 36;
-
-SceneImage MakeScene(const std::vector<std::vector<MapVertex>>& rooms,
-                     const std::vector<MapRoom>& records,
-                     const std::vector<RoomLink>& links, std::size_t size) {
-  SceneImage image{std::vector<std::byte>(size)};
-  Put(image.bytes, 0, static_cast<std::int32_t>(rooms.size()));
-  std::size_t block = 4 + (rooms.size() * kRecord);
-  for (std::size_t room = 0; room < rooms.size(); ++room) {
-    const std::size_t record = 4 + (room * kRecord);
-    Put(image.bytes, record, records[room].visited);
-    Put(image.bytes, record + 4, static_cast<std::uint32_t>(block - record));
-    Put(image.bytes, record + 8, records[room].zone_id);
-    Put(image.bytes, record + 10, records[room].map_id);
-    Put(image.bytes, block, static_cast<std::int32_t>(rooms[room].size()));
-    for (std::size_t vertex = 0; vertex < rooms[room].size(); ++vertex) {
-      const std::size_t at = block + 4 + (vertex * kVertex);
-      Put(image.bytes, at, rooms[room][vertex].x);
-      Put(image.bytes, at + 2, rooms[room][vertex].y);
-      Put(image.bytes, at + 4, rooms[room][vertex].z);
-      Put(image.bytes, at + 6, std::int16_t{0x5A5A});
-    }
-    block += 4 + (rooms[room].size() * kVertex);
-  }
-  image.names = block;
-  for (std::size_t room = 0; room < links.size(); ++room) {
-    Put(image.bytes, block + (room * kName) + 32, links[room].previous);
-    Put(image.bytes, block + (room * kName) + 34, links[room].next);
-  }
-  return image;
-}
-
-MapVertex VertexAt(const SceneImage& image, std::size_t offset) {
-  return {.x = Get<std::int16_t>(image.bytes, offset),
-          .y = Get<std::int16_t>(image.bytes, offset + 2),
-          .z = Get<std::int16_t>(image.bytes, offset + 4)};
-}
-
-// Binds test images as the menu's loaded scene, points the ARM scene buffer
-// at them and restores the map globals.
+// Restores the map globals a test changes.
 struct LiveMapState {
   LiveMapState()
-      : arm(VS::Battle::sceneBuffer),
-        scene(nav::AreaMap().current_scene),
-        center(nav::AreaMap().center_point),
+      : center(nav::AreaMap().center_point),
         room(nav::AreaMap().current_room_index),
-        current(nav::AreaMap().is_current_scene),
-        names(nav::AreaMap().room_names_table) {}
+        current(nav::AreaMap().is_current_scene) {}
   LiveMapState(const LiveMapState&) = delete;
   LiveMapState& operator=(const LiveMapState&) = delete;
   LiveMapState(LiveMapState&&) = delete;
   LiveMapState& operator=(LiveMapState&&) = delete;
   ~LiveMapState() {
-    nav::ForgetLiveMapScene(bound);
-    VS::Battle::sceneBuffer = arm;
-    nav::AreaMap().current_scene = scene;
     nav::AreaMap().center_point = center;
     nav::AreaMap().current_room_index = room;
     nav::AreaMap().is_current_scene = current;
-    nav::AreaMap().room_names_table = names;
-  }
-  // Binds image as the loaded scene; returns the scene the map calls take.
-  VS::Field::MapScene* UseScene(SceneImage& image) {
-    bound = image.bytes.data();
-    nav::BindLiveMapScene(image.bytes.data(), image.bytes.size());
-    return reinterpret_cast<VS::Field::MapScene*>(image.bytes.data());
   }
 
-  const void* bound = nullptr;
-  void* arm;
-  int scene;
   SVECTOR center;
   int room;
   int current;
-  VS::Field::MapRoomName* names;
 };
 
-constexpr std::size_t kSceneBytes = 0x200;
-
-SceneImage TwoRoomScene() {
-  return MakeScene({{{.x = 10, .y = 4, .z = -6}, {.x = 20, .y = 8, .z = 6}},
-                    {{.x = 100, .y = 0, .z = 0}}},
-                   {{.visited = 0}, {.visited = 0}}, {}, kSceneBytes);
-}
-
-// The current room for the initial room tests: zone 7 map 9 (slot 8), the
-// ARM scene's third room.
-VS::Content::RoomDefinition InitialRoom() {
-  return VS::test_support::MinimapRoomAt(7, 8);
-}
-
-SceneImage InitialRoomArmScene() {
-  const auto size = static_cast<std::size_t>(nav::kSceneArmFiles[1].size);
-  REQUIRE(size >= kSceneBytes);
-  return MakeScene({{}, {}, {}},
-                   {{.visited = 0, .zone_id = 7, .map_id = 8},
-                    {.visited = 1, .zone_id = 1, .map_id = 1},
-                    {.visited = 0, .zone_id = 7, .map_id = 9}},
-                   {}, size);
-}
-
-constexpr std::size_t kFirstVertex = 4 + (2 * kRecord) + 4;
-constexpr std::size_t kSecondVertex = kFirstVertex + (2 * kVertex) + 4;
-
-TEST_CASE("The live map centers on a loaded scene room",
+TEST_CASE("The live map centers on an open area's room",
           "[map-navigation][map-navigation-live]") {
-  LiveMapState state;
-  SceneImage image = TwoRoomScene();
-  auto* scene = state.UseScene(image);
+  nav::AreaScene scene = TwoRoomArea();
+  MapPoint center{.x = 1, .y = 2, .z = 3};
+  nav::SetSceneCenterTarget(scene, 1, center);
+  CHECK(center == MapPoint{.x = 100, .y = 0, .z = 0});
 
-  nav::LiveSetRoomCenterTarget(scene, 1);
-  CHECK(nav::AreaMap().center_point.vx == 100);
-  CHECK(nav::AreaMap().center_point.vy == 0);
-
-  nav::LiveCenterOnRoom(scene, 0);
-  CHECK(nav::AreaMap().center_point.vx == 0);
-  CHECK(VertexAt(image, kFirstVertex) == MapVertex{.x = -5, .y = -4, .z = -6});
-  CHECK(VertexAt(image, kSecondVertex) == MapVertex{.x = 85, .y = -8, .z = 0});
-  CHECK(Get<std::int16_t>(image.bytes, kSecondVertex + 6) == 0x5A5A);
+  nav::CenterSceneOnRoom(scene, 0, center);
+  CHECK(center == MapPoint{});
+  CHECK(VertexAt(scene, 0, 0) == MapVertex{.x = -5, .y = -4, .z = -6});
+  CHECK(VertexAt(scene, 1, 0) == MapVertex{.x = 85, .y = -8, .z = 0});
 }
 
-TEST_CASE("The live map eases scales and marks a loaded scene",
+TEST_CASE("The live map eases and scales an open area",
           "[map-navigation][map-navigation-live]") {
-  LiveMapState state;
-  SceneImage image = TwoRoomScene();
-  auto* scene = state.UseScene(image);
+  nav::AreaScene scene = TwoRoomArea();
+  MapPoint remaining{.x = 15, .y = 0, .z = 0};
+  nav::AnimateSceneCentering(scene, remaining);
+  CHECK(remaining == MapPoint{.x = 7, .y = 0, .z = 0});
+  CHECK(VertexAt(scene, 1, 0) == MapVertex{.x = 92, .y = 0, .z = 0});
 
-  nav::AreaMap().center_point = {.vx = 15, .vy = 0, .vz = 0, .pad = 0};
-  nav::LiveAnimateCentering(scene);
-  CHECK(nav::AreaMap().center_point.vx == 7);
-  CHECK(VertexAt(image, kSecondVertex) == MapVertex{.x = 92, .y = 0, .z = 0});
-
-  nav::LiveScaleRoomVertices(scene, 4);
-  CHECK(VertexAt(image, kSecondVertex) == MapVertex{.x = 368, .y = 0, .z = 0});
-  nav::LiveMarkAllRoomsVisited(reinterpret_cast<int*>(scene));
-  CHECK(Get<std::int32_t>(image.bytes, 4) == 1);
-  CHECK(Get<std::int32_t>(image.bytes, 4 + kRecord) == 1);
+  nav::ScaleSceneRooms(scene, 4);
+  CHECK(VertexAt(scene, 1, 0) == MapVertex{.x = 368, .y = 0, .z = 0});
 }
 
-TEST_CASE("Owned live map centering keeps its target on the screen view",
+TEST_CASE("The live map refuses rooms outside the open area",
           "[map-navigation][map-navigation-live]") {
-  LiveMapState state;
-  SceneImage image = TwoRoomScene();
-  auto* scene = state.UseScene(image);
-  nav::AreaMap().center_point = {.vx = 1, .vy = 2, .vz = 3, .pad = 0};
-
-  nav::MapPoint target{};
-  nav::LiveSetRoomCenterTargetOwned(scene, 1, target);
-  CHECK(target == nav::MapPoint{.x = 100, .y = 0, .z = 0});
-
-  nav::MapPoint remaining{.x = 15, .y = 0, .z = 0};
-  nav::LiveAnimateCenteringOwned(scene, remaining);
-  CHECK(remaining == nav::MapPoint{.x = 7, .y = 0, .z = 0});
-
-  nav::MapPoint snap_offset{.x = 1, .y = 2, .z = 3};
-  nav::LiveCenterOnRoomOwned(scene, 0, snap_offset);
-  CHECK(snap_offset == nav::MapPoint{});
-  CHECK(nav::AreaMap().center_point.vx == 1);
-  CHECK(nav::AreaMap().center_point.vy == 2);
-  CHECK(nav::AreaMap().center_point.vz == 3);
-}
-
-TEST_CASE("The live map refuses unknown scenes rooms and blocks",
-          "[map-navigation][map-navigation-live]") {
-  LiveMapState state;
-  SceneImage image = MakeScene({{{.x = 10, .y = 4, .z = -6}}}, {{.visited = 0}},
-                               {}, kSceneBytes);
-  SceneImage other = image;
-  auto* scene = state.UseScene(image);
-  nav::AreaMap().center_point = {.vx = 1, .vy = 2, .vz = 3, .pad = 0};
-
-  nav::LiveCenterOnRoom(
-      reinterpret_cast<VS::Field::MapScene*>(other.bytes.data()), 0);
-  nav::LiveCenterOnRoom(scene, 1);
-  nav::LiveSetRoomCenterTarget(scene, -1);
-  CHECK(nav::AreaMap().center_point.vx == 1);
-  CHECK(nav::AreaMap().center_point.vz == 3);
-
-  // The vertex block's count runs past the scene.
-  Put(image.bytes, 4 + kRecord, std::int32_t{0x100});
-  nav::LiveScaleRoomVertices(scene, 2);
-  CHECK(VertexAt(image, 4 + kRecord + 4) ==
-        MapVertex{.x = 10, .y = 4, .z = -6});
+  nav::AreaScene scene =
+      OpenArea(TestArea(1, {TestAreaRoom(1, 0, {{.x = 10, .y = 4, .z = -6}})}));
+  MapPoint center{.x = 1, .y = 2, .z = 3};
+  nav::CenterSceneOnRoom(scene, 1, center);
+  nav::SetSceneCenterTarget(scene, -1, center);
+  CHECK(center == MapPoint{.x = 1, .y = 2, .z = 3});
+  CHECK(VertexAt(scene, 0, 0) == MapVertex{.x = 10, .y = 4, .z = -6});
 }
 
 TEST_CASE("The live initial room matches the room's first minimap record",
           "[map-navigation][map-navigation-live]") {
-  LiveMapState state;
-  SceneImage arm = InitialRoomArmScene();
-  const VS::test_support::ScopedRoomInstance room(InitialRoom());
-  VS::Battle::sceneBuffer = arm.bytes.data();
-  nav::AreaMap().current_scene = 1;
-  auto* data = static_cast<VS::Field::MapScene*>(VS::Battle::sceneBuffer);
-  CHECK(nav::LiveInitialRoomIndex(data) == 2);
-  CHECK(nav::AreaMap().is_current_scene == 2);
-
-  // The minimap's first room moves to map 4, which the scene lacks.
-  room.Minimap().front().slot = 3;
-  CHECK(nav::LiveInitialRoomIndex(data) == 1);
-  CHECK(nav::AreaMap().is_current_scene == -1);
-
-  room.Minimap().clear();
-  nav::AreaMap().is_current_scene = 5;
-  CHECK(nav::LiveInitialRoomIndex(data) == 1);
-  CHECK(nav::AreaMap().is_current_scene == -1);
-}
-
-TEST_CASE("Owned live initial room keeps its scene match in caller state",
-          "[map-navigation][map-navigation-live]") {
-  LiveMapState state;
-  SceneImage arm = InitialRoomArmScene();
-  const VS::test_support::ScopedRoomInstance room(InitialRoom());
-  VS::Battle::sceneBuffer = arm.bytes.data();
-  nav::AreaMap().current_scene = 1;
-  auto* const data = static_cast<VS::Field::MapScene*>(VS::Battle::sceneBuffer);
+  const LiveMapState state;
+  // The current room is zone 7 map 9 (slot 8), the area's third room.
+  const VS::test_support::ScopedRoomInstance room(
+      VS::test_support::MinimapRoomAt(7, 8));
+  nav::AreaScene scene = OpenArea(TestArea(
+      1, {TestAreaRoom(7, 7), TestAreaRoom(1, 0), TestAreaRoom(7, 8)}));
+  scene.Rooms()[1].visited = 1;
   nav::AreaMap().is_current_scene = 5;
   std::int32_t current_scene_room = 6;
-
-  CHECK(nav::LiveInitialRoomIndexOwned(data, current_scene_room) == 2);
+  CHECK(nav::SceneInitialRoom(scene, current_scene_room) == 2);
   CHECK(current_scene_room == 2);
   CHECK(nav::AreaMap().is_current_scene == 5);
+
+  // The minimap's first room moves to map 4, which the area lacks.
+  room.Minimap().front().slot = 3;
+  CHECK(nav::SceneInitialRoom(scene, current_scene_room) == 1);
+  CHECK(current_scene_room == -1);
+
+  room.Minimap().clear();
+  current_scene_room = 5;
+  CHECK(nav::SceneInitialRoom(scene, current_scene_room) == 1);
+  CHECK(current_scene_room == -1);
 }
 
-TEST_CASE("The live room step follows the ARM scene's name links",
+TEST_CASE("The live room step follows the area's NEXT order",
           "[map-navigation][map-navigation-live]") {
-  LiveMapState state;
-  const auto size = static_cast<std::size_t>(nav::kSceneArmFiles[1].size);
-  REQUIRE(size >= kSceneBytes);
-  SceneImage scene =
-      MakeScene({{}, {}, {}}, {{.visited = 1}, {.visited = 0}, {.visited = 1}},
-                {{.previous = 2, .next = 1},
-                 {.previous = 0, .next = 2},
-                 {.previous = 1, .next = 0}},
-                size);
-  VS::Battle::sceneBuffer = scene.bytes.data();
-  nav::AreaMap().current_scene = 1;
-  nav::AreaMap().room_names_table = reinterpret_cast<VS::Field::MapRoomName*>(
-      scene.bytes.data() + scene.names);
-  nav::AreaMap().current_room_index = 0;
-  nav::LiveSelectAdjacentVisitedRoom(1);
-  CHECK(nav::AreaMap().current_room_index == 2);
-  nav::LiveSelectAdjacentVisitedRoom(0);
-  CHECK(nav::AreaMap().current_room_index == 0);
+  std::vector<VS::Content::AreaMapRoom> rooms{
+      TestAreaRoom(1, 0), TestAreaRoom(1, 1), TestAreaRoom(1, 2)};
+  rooms[0].next = 1;
+  rooms[1].next = 2;
+  rooms[2].next = 0;
+  nav::AreaScene scene = OpenArea(TestArea(1, std::move(rooms)));
+  CHECK(scene.Links()[0].previous == 2);
+  CHECK(scene.Links()[0].next == 1);
+  scene.Rooms()[0].visited = 1;
+  scene.Rooms()[2].visited = 1;
+  CHECK(nav::SelectSceneRoom(scene, 0, 1) == std::optional<std::int32_t>{2});
+  CHECK(nav::SelectSceneRoom(scene, 2, 0) == std::optional<std::int32_t>{0});
 
   // Every room unvisited: the original never returns.
-  Put(scene.bytes, 4, std::int32_t{0});
-  Put(scene.bytes, 4 + (2 * kRecord), std::int32_t{0});
-  nav::LiveSelectAdjacentVisitedRoom(1);
-  CHECK(nav::AreaMap().current_room_index == 0);
-
-  nav::AreaMap().room_names_table = nullptr;
-  Put(scene.bytes, 4, std::int32_t{1});
-  nav::LiveSelectAdjacentVisitedRoom(1);
-  CHECK(nav::AreaMap().current_room_index == 0);
+  scene.Rooms()[0].visited = 0;
+  scene.Rooms()[2].visited = 0;
+  CHECK_FALSE(nav::SelectSceneRoom(scene, 0, 1).has_value());
 }
 
-TEST_CASE(
-    "Owned live room step uses its current room without changing the global",
-    "[map-navigation][map-navigation-live]") {
-  LiveMapState state;
-  SceneImage scene = MakeScene(
-      {{}, {}}, {{.visited = 1}, {.visited = 1}},
-      {{.previous = 0, .next = 0}, {.previous = 1, .next = 1}}, kSceneBytes);
-  auto* scene_data = state.UseScene(scene);
-  nav::AreaMap().current_room_index = 1;
-  auto* const room_names = reinterpret_cast<VS::Field::MapRoomName*>(
-      scene.bytes.data() + scene.names);
+TEST_CASE("An open area holds rooms past the disc format's limits",
+          "[map-navigation][area-scene]") {
+  // SMALL/*.ARM held at most 256 vertices in a room and 32-byte names.
+  constexpr std::size_t kVertices = 300;
+  constexpr std::size_t kDiscNameBytes = 32;
+  std::vector<VS::Content::AreaMapVertex> vertices(kVertices);
+  for (std::size_t index = 0; index < kVertices; ++index) {
+    vertices[index].x = static_cast<std::int32_t>(index);
+  }
+  VS::Content::AreaMapRoom room = TestAreaRoom(3, 4, std::move(vertices));
+  room.name = "A Long Hall Whose Name Runs Past Thirty-Two Bytes";
+  room.next = 0;
+  nav::AreaScene scene = OpenArea(TestArea(1, {std::move(room)}));
+  REQUIRE(scene.Vertices().size() == 1);
+  CHECK(scene.Vertices()[0].size() == kVertices);
+  CHECK(VertexAt(scene, 0, kVertices - 1).x ==
+        static_cast<std::int16_t>(kVertices - 1));
+  CHECK(scene.Rooms()[0] == MapRoom{.visited = 0, .zone_id = 3, .map_id = 5});
+  CHECK(scene.NameBytes().size() > kDiscNameBytes);
+  CHECK(std::to_integer<std::uint8_t>(scene.NameBytes().back()) == 0xE7);
+  CHECK(scene.Name(0) != nullptr);
+  CHECK(scene.Name(1) == nullptr);
+}
 
-  const auto selected =
-      nav::LiveSelectAdjacentVisitedRoomOwned(scene_data, 0, 1, room_names);
+TEST_CASE("An area scene refuses what the terminal cannot show",
+          "[map-navigation][area-scene]") {
+  const auto refusal = [](VS::Content::AreaMapRoom room) {
+    auto built = nav::AreaScene::Build(
+        VS::test_support::AreaCatalogOf({TestArea(1, {std::move(room)})}), 1);
+    if (built) return std::string{};
+    return built.error();
+  };
+  CHECK(refusal(TestAreaRoom(1, 0, {{.x = 0x8000, .y = 0, .z = 0}})) ==
+        "area.test1 room 0: a vertex lies outside 16 bits");
+  CHECK(refusal(TestAreaRoom(0x8000, 0)) ==
+        "area.test1 room 0: zone or slot outside 16 bits");
+  CHECK(refusal(TestAreaRoom(1, 0x7FFF)) ==
+        "area.test1 room 0: zone or slot outside 16 bits");
+  VS::Content::AreaMapRoom unencodable = TestAreaRoom(1, 0);
+  unencodable.name = "A\xF0\x9F\x98\x80";
+  unencodable.next = 0;
+  CHECK(refusal(std::move(unencodable)).starts_with("area.test1 room 0"));
 
-  REQUIRE(selected.has_value());
-  CHECK(*selected == 0);
-  CHECK(nav::AreaMap().current_room_index == 1);
+  const auto catalog =
+      VS::test_support::AreaCatalogOf({TestArea(1, {TestAreaRoom(1, 0)})});
+  const auto missing = nav::AreaScene::Build(catalog, 2);
+  CHECK((!missing && missing.error() == "area scene: no area 2"));
+  const auto none = nav::AreaScene::Build(nullptr, 1);
+  CHECK((!none && none.error() == "area scene: no catalog"));
 }
 }  // namespace

@@ -3,12 +3,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <filesystem>
-#include <fstream>
-#include <iterator>
 #include <limits>
 #include <optional>
-#include <span>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -56,100 +52,9 @@ using VS::Legacy::POLY_F4;
 
 namespace {
 namespace math = VS::Core::Math;
-std::span<const std::byte> SceneBytes(const void* data, size_t size) {
-  return {static_cast<const std::byte*>(data), size};
-}
-
-std::size_t SceneRoomOffset(std::size_t room) {
-  return VS::Field::kMapSceneHeaderBytes +
-         (room * VS::Field::kMapSceneRoomRecordBytes);
-}
-
-VS::Field::MapRoomRecord SceneRoom(const std::vector<std::uint32_t>& words,
-                                   std::size_t room) {
-  VS::Field::MapRoomRecord record{};
-  std::memcpy(&record,
-              reinterpret_cast<const unsigned char*>(words.data()) +
-                  SceneRoomOffset(room),
-              sizeof(record));
-  return record;
-}
-
-std::vector<std::uint32_t> Scene() {
-  return {2,
-          1,
-          76,
-          9 | (1 << 16),
-          1,
-          60,
-          9 | (2 << 16),
-          4,
-          0xFFF0FFF0,
-          0,
-          0xFFF00010,
-          0,
-          0x00100010,
-          0,
-          0x0010FFF0,
-          0,
-          1,
-          0x00020100,
-          1,
-          0x03020100,
-          1,
-          0x00000100,
-          1,
-          0x00000302,
-          1,
-          0,
-          4,
-          0xFFF0FFF0,
-          0,
-          0xFFF00010,
-          0,
-          0x00100010,
-          0,
-          0x0010FFF0,
-          0,
-          0,
-          0,
-          1,
-          0x00000100,
-          0,
-          0};
-}
-
-std::uint32_t FileWord(const std::vector<unsigned char>& data, size_t offset) {
-  REQUIRE(offset <= data.size());
-  REQUIRE(data.size() - offset >= sizeof(std::uint32_t));
-  std::uint32_t value;
-  std::memcpy(&value, data.data() + offset, sizeof value);
-  return value;
-}
-
-std::vector<unsigned char> FileBytes(const std::filesystem::path& path) {
-  std::ifstream file(path, std::ios::binary);
-  REQUIRE(file.is_open());
-  return {std::istreambuf_iterator<char>(file),
-          std::istreambuf_iterator<char>()};
-}
-
-std::filesystem::path ExtractedRoot() {
-  auto root = std::filesystem::current_path();
-  while (!std::filesystem::exists(root / "Native" / "data" / "disc") &&
-         root != root.parent_path()) {
-    root = root.parent_path();
-  }
-  root /= std::filesystem::path("Native") / "data" / "disc";
-  if (!std::filesystem::exists(root)) {
-    SKIP("Extracted game data is not configured");
-  }
-  return root;
-}
-
 using MinimapRooms = std::vector<VS::Content::RoomMinimapRoom>;
 
-// Scene() as records: record 0 (zone 9, map 1) is a 32-unit square with a
+// Two rooms: record 0 (zone 9, map 1) is a 32-unit square with a
 // triangle, a quad, a bright and a dim line and a plain door on vertex 0
 // linking to door 0; record 1 (zone 9, map 2) is the same square with one
 // bright line.
@@ -308,50 +213,6 @@ VS::Field::MinimapQuad DrawnMinimapQuad(RenderFixture& fixture) {
           {quad->x3, quad->y3}};
 }
 }  // namespace
-
-TEST_CASE(
-    "Map scenes retain packed records and resolve bounded relative offsets",
-    "[content][minimap][layout]") {
-  auto bytes = Scene();
-  REQUIRE(VS::Field::IsValidMapScene(
-      SceneBytes(bytes.data(), bytes.size() * sizeof(std::uint32_t))));
-  auto* end = VS::Field::ResolveLiveSceneRoomData(
-      bytes.data(), bytes.size() * sizeof(std::uint32_t));
-  CHECK(reinterpret_cast<void*>(end) ==
-        reinterpret_cast<unsigned char*>(bytes.data()) +
-            bytes.size() * sizeof(std::uint32_t));
-  CHECK(bytes[2] == 24);
-  CHECK(bytes[5] == 88);
-  const auto first = SceneRoom(bytes, 0);
-  const auto second = SceneRoom(bytes, 1);
-  CHECK(first.zone_id == 9);
-  CHECK(second.map_id == 2);
-  // Each resolved offset counts from its own record.
-  CHECK(SceneRoomOffset(0) + first.data_offset == 7 * sizeof(std::uint32_t));
-  CHECK(SceneRoomOffset(1) + second.data_offset == 26 * sizeof(std::uint32_t));
-}
-
-TEST_CASE("Malformed map counts, payloads and indices fail without mutation",
-          "[content][minimap][bounds]") {
-  const auto valid = Scene();
-  for (size_t length = 0; length < valid.size() * sizeof(std::uint32_t);
-       ++length) {
-    CHECK_FALSE(VS::Field::IsValidMapScene(SceneBytes(valid.data(), length)));
-  }
-  for (const size_t index : {0, 2, 7, 16, 17}) {
-    auto bad = valid;
-    bad[index] = UINT32_MAX;
-    const auto saved = bad;
-    CHECK_FALSE(VS::Field::IsValidMapScene(
-        SceneBytes(bad.data(), bad.size() * sizeof(std::uint32_t))));
-    CHECK(bad == saved);
-    CHECK_THROWS_AS(VS::Field::ResolveLiveSceneRoomData(
-                        bad.data(), bad.size() * sizeof(std::uint32_t)),
-                    std::runtime_error);
-    CHECK(bad == saved);
-  }
-  CHECK_FALSE(VS::Field::IsValidMapScene({}));
-}
 
 TEST_CASE("Current scene room address preserves every signed halfword",
           "[scene-room-address][minimap]") {
@@ -810,35 +671,6 @@ TEST_CASE("Live projection offsets leave the GTE projection alone",
   // Only the offset changes; the distance and depth cue stay as they were.
   CHECK(VS::Render::LiveFrameProjection() == expected);
   VS::test_support::SetProjection(saved);
-}
-
-TEST_CASE("Every extracted ARM scene decodes packed rooms and its name table",
-          "[content][minimap][disc]") {
-  const auto root = ExtractedRoot();
-  size_t arm_count = 0;
-  for (const auto& entry :
-       std::filesystem::directory_iterator(root / "SMALL")) {
-    if (entry.path().extension() != ".ARM" ||
-        !entry.path().stem().string().starts_with("SCEN")) {
-      continue;
-    }
-    auto bytes = FileBytes(entry.path());
-    CAPTURE(entry.path().filename().string());
-    REQUIRE(VS::Field::IsValidMapScene(SceneBytes(bytes.data(), bytes.size())));
-    auto* names =
-        VS::Field::ResolveLiveSceneRoomData(bytes.data(), bytes.size());
-    const auto name_offset = static_cast<size_t>(
-        reinterpret_cast<const unsigned char*>(names) - bytes.data());
-    REQUIRE(name_offset <= bytes.size());
-    if (entry.path().filename() == "SCEN031.ARM") {
-      CHECK(name_offset == bytes.size());
-    } else {
-      CHECK(FileWord(bytes, 0) <=
-            (bytes.size() - name_offset) / sizeof(VS::Field::MapRoomName));
-    }
-    ++arm_count;
-  }
-  CHECK(arm_count == 31);
 }
 
 TEST_CASE("Every extracted room's minimap records draw within packet bounds",

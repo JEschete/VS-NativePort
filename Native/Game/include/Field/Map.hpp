@@ -7,6 +7,7 @@
 #include <span>
 #include <vector>
 
+#include "Content/AreaMap.hpp"
 #include "Content/FieldLocationCatalog.hpp"
 #include "Content/RoomGameplay.hpp"
 
@@ -39,13 +40,12 @@ class RoomLocationIndex {
                                                 std::int32_t map_index) = 0;
 };
 
-// Rewrites each room record's visited word in a map scene (MinimapScene.hpp)
-// with the room's visit bit, in place (the bit itself, not 1). A location
-// outside 1..511 leaves 0. Returns false and changes nothing when the scene
-// has no room count or its room records do not fit in `scene`.
-bool RestoreSceneRoomVisits(std::span<std::byte> scene,
-                            const RoomVisitFlags& room_flags,
-                            RoomLocationIndex& locations);
+// Each area map room's visited word (vs_battle_setRoomsUnk0): the room's
+// visit bit (the bit itself, not 1), in order. A location outside 1..511
+// gives 0.
+[[nodiscard]] std::vector<std::uint32_t> RestoreSceneRoomVisits(
+    std::span<const Content::AreaMapRoom> rooms,
+    const RoomVisitFlags& room_flags, RoomLocationIndex& locations);
 
 // Whether each of a room's minimap records names a visited room, in order: the
 // visit bit of the record's location, none for a location outside 1..511.

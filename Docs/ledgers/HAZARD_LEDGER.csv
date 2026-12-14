@@ -103,10 +103,10 @@ ef88ea80574d,DIV-ZERO,medium,pattern,,AudioStreamHeaderOf,Native/Content/src/Aud
 ba8c710664d3,DIV-ZERO,medium,pattern,,InputFingerprint,Native/Content/src/CatalogDatabase.cpp,615,relative,47,6,false-positive,layer and relative are std::filesystem::path values; operator/ concatenates paths
 90ecabd60bf4,DIV-ZERO,medium,pattern,,LoadArchetypeDocument,Native/Content/src/ConvertedModels.cpp,481,Platform,47,6,false-positive,store.Root() and Platform::Utf8Path(file) are std::filesystem::path values; operator/ concatenates paths
 91dcdfd863d7,DIV-ZERO,medium,pattern,,ReadRoomJson,Native/Content/src/ConvertedRooms.cpp,238,Platform,47,6,false-positive,"store.Root() / Platform::Utf8Path(location->directory) is std::filesystem::path concatenation, not arithmetic division"
-778a03cd52a1,DIV-ZERO,medium,pattern,,CheckedZoneTexture,Native/Content/src/ConvertedZones.cpp,241,Platform,47,6,false-positive,"store.Root() / Platform::Utf8Path(location->directory) is std::filesystem::path concatenation, not arithmetic division"
-3c37761904cc,DIV-ZERO,medium,pattern,,RequireCatalog,Native/Content/src/DataStore.cpp,98,Platform,47,6,false-positive,"root / Platform::Utf8Path(kCatalogDirectory) is std::filesystem::path concatenation, not arithmetic division"
-d25802fb7286,DIV-ZERO,medium,pattern,,RequireEnemyCatalog,Native/Content/src/DataStore.cpp,1113,Platform,47,6,open,
-7ebd1fbcb521,DIV-ZERO,medium,pattern,,RequireConversions,Native/Content/src/DataStore.cpp,1130,Platform,47,6,false-positive,"m_root_ / Platform::Utf8Path(kConversionManifestName) is std::filesystem::path concatenation, not arithmetic division"
+778a03cd52a1,DIV-ZERO,medium,pattern,,CheckedZoneTexture,Native/Content/src/ConvertedZones.cpp,242,Platform,47,6,false-positive,"store.Root() / Platform::Utf8Path(location->directory) is std::filesystem::path concatenation, not arithmetic division"
+3c37761904cc,DIV-ZERO,medium,pattern,,RequireCatalog,Native/Content/src/DataStore.cpp,100,Platform,47,6,false-positive,"root / Platform::Utf8Path(kCatalogDirectory) is std::filesystem::path concatenation, not arithmetic division"
+d25802fb7286,DIV-ZERO,medium,pattern,,RequireEnemyCatalog,Native/Content/src/DataStore.cpp,1132,Platform,47,6,open,
+7ebd1fbcb521,DIV-ZERO,medium,pattern,,RequireConversions,Native/Content/src/DataStore.cpp,1149,Platform,47,6,false-positive,"m_root_ / Platform::Utf8Path(kConversionManifestName) is std::filesystem::path concatenation, not arithmetic division"
 8ace270f856e,DIV-ZERO,medium,pattern,,StpMask,Native/Content/src/ImageFiles.cpp,725,shape.width,47,6,guarded,"divisor is the sidecar width, at least 1: the sidecar reader runs ValidateImageSize before any pixels are read, and the loop covers only the width x height colours DecodeRgbaPng checked; NativeImageTests ""Image files that disagree or cannot be drawn are rejected"" covers the mask error"
 c037e6b11261,DIV-ZERO,medium,pattern,,StpMask,Native/Content/src/ImageFiles.cpp,725,shape.width,47,6,guarded,"divisor is the sidecar width, at least 1: the sidecar reader runs ValidateImageSize before any pixels are read, and the loop covers only the width x height colours DecodeRgbaPng checked; NativeImageTests ""Image files that disagree or cannot be drawn are rejected"" covers the mask error"
 25f019391fdf,DIV-ZERO,medium,pattern,,DirectPixels,Native/Content/src/ImageFiles.cpp,757,shape.width,47,6,guarded,"divisor is the sidecar width, at least 1: the sidecar reader runs ValidateImageSize before any pixels are read, and the loop covers only the width x height colours DecodeRgbaPng checked; NativeImageTests ""Image files reproduce the TIM exactly"" covers the 16-bit samples"
@@ -144,8 +144,8 @@ cc3c38c87b36,DIV-ZERO,medium,pattern,F00768,InterpolateRoomLightTriangle,Native/
 32424de85ec7,DIV-ZERO,medium,pattern,,Scaled,Native/Engine/src/Render/TextureRegionDraw.cpp,27,divisor,54,25,open,
 5885e403062f,DIV-ZERO,medium,pattern,,Scaled,Native/Engine/src/Render/TextureRegionDraw.cpp,27,divisor,54,25,open,
 f6eae4424af7,DIV-ZERO,medium,pattern,,Scaled,Native/Engine/src/Render/TextureRegionDraw.cpp,27,divisor,54,25,open,
-451f6dfd2db2,DIV-ZERO,medium,pattern,,FlatTableEntry,Native/Game/src/Actors/ActorAssetsLive.cpp,623,Columns,55,14,open,
-f2407616171a,DIV-ZERO,medium,pattern,,FlatTableEntry,Native/Game/src/Actors/ActorAssetsLive.cpp,623,Columns,55,14,open,
+451f6dfd2db2,DIV-ZERO,medium,pattern,,FlatTableEntry,Native/Game/src/Actors/ActorAssetsLive.cpp,624,Columns,55,14,open,
+f2407616171a,DIV-ZERO,medium,pattern,,FlatTableEntry,Native/Game/src/Actors/ActorAssetsLive.cpp,624,Columns,55,14,open,
 6101855d0173,DIV-ZERO,medium,pattern,F00889,BeginActorJumpToTile,Native/Game/src/Actors/ActorMovement.cpp,1288,speed,55,14,open,
 b8490b29c432,DIV-ZERO,low,pattern,,RequestQuadrant,Native/Game/src/Actors/AnimationControl.cpp,162,(2 * kQuadrantCount),55,14,open,
 a4eef206d27a,DIV-ZERO,low,pattern,,RequestQuadrant,Native/Game/src/Actors/AnimationControl.cpp,164,(kAngleOne / kQuadrantCount),55,14,open,
@@ -223,16 +223,11 @@ c57b48071396,DIV-ZERO,medium,pattern,,HeapRows,Native/Game/src/Menu/Inventory/It
 12c78e6cdc80,DIV-ZERO,medium,pattern,,IllustrationCells,Native/Game/src/Menu/ManualIllustration.cpp,88,stride,60,34,open,
 84f613685d2f,DIV-ZERO,medium,pattern,,UploadGrid,Native/Game/src/Menu/ManualIllustration.cpp,158,image_words,60,34,open,
 105c12eb9076,DIV-ZERO,medium,pattern,,LivePayloadTail,Native/Game/src/Menu/ManualIllustrationLive.cpp,56,alignof(T),60,34,open,
-18c1b3ccf34f,DIV-ZERO,medium,pattern,,SectionAt,Native/Game/src/Menu/MapDrawing.cpp,138,entry_bytes,60,34,open,
-3c417e819b20,DIV-ZERO,medium,pattern,,DrawVisitedScene,Native/Game/src/Menu/MapDrawingLive.cpp,384,Field,60,34,open,
-3cbff8e2eb49,DIV-ZERO,medium,pattern,,RoomCountOf,Native/Game/src/Menu/MapNavigationLive.cpp,100,Field,60,34,open,
-836427038c3e,DIV-ZERO,medium,pattern,,LiveSelectAdjacentVisitedRoomOwned,Native/Game/src/Menu/MapNavigationLive.cpp,382,Field,60,34,open,
-8703302a24c3,DIV-ZERO,medium,pattern,,ShowRoomText,Native/Game/src/Menu/MapTerminalLive.cpp,202,Field,60,34,open,
 0091338182d4,DIV-ZERO,medium,pattern,F02647,FormatBladeDescription,Native/Game/src/Menu/Status/ComponentDescriptions.cpp,200,Framework,60,34,open,
 88465dfd39ee,DIV-ZERO,medium,pattern,,DrawOutline,Native/Game/src/Menu/TextBoxFrames.cpp,122,frame.base_vertices,60,34,open,
 3a18e2a82364,DIV-ZERO,low,pattern,F01414,DrawInformationBoxBackdrop,Native/Game/src/Menu/TextBoxFrames.cpp,239,(count + 1),60,34,open,
 e8cd5a414e5c,DIV-ZERO,medium,pattern,F01330,SelectTextBoxChoice,Native/Game/src/Menu/TextBoxState.cpp,251,count,60,34,open,
-3871d5c13bc4,DIV-ZERO,low,pattern,,Stats,Native/Game/src/Save/NativeFilePresentation.cpp,444,(kClockRadix * kClockRadix),45,3,open,
+3871d5c13bc4,DIV-ZERO,low,pattern,,Stats,Native/Game/src/Save/NativeFilePresentation.cpp,401,(kClockRadix * kClockRadix),45,3,open,
 047be567d8a3,GUARD-AFTER-READ,medium,pattern,,RelocateTable,Native/Content/src/ModuleLoader.cpp,237,samples,47,6,open,
 533e06691dc7,NARROW-ID,medium,pattern,,InventoryWeaponView,Native/Game/include/Actors/ActorSpawning.hpp,582,InventoryWeaponView.blade,55,14,open,
 46fcd307899b,NARROW-ID,medium,pattern,,ShieldItem,Native/Game/include/Items/InventoryModel.hpp,139,ShieldItem.legacy_index,58,15,accepted,"A source byte kept so the record adapter round-trips it; instances are identified by slot and generation-checked ItemHandle, never by this byte (#58)."
@@ -282,5 +277,5 @@ ecbe1cc8caba,POINTER-INT,high,compiler,,RefusalReason,Native/Engine/src/Audio/Dr
 ffa66d0d8f75,POINTER-INT,high,compiler,F03467,InitializeHeap,Native/Engine/src/Core/Memory/Heap.cpp,189,-Wshorten-64-to-32: implicit conversion loses integer precision: 'const std::size_t' (aka 'const unsigned long long') to 'std::uint32_t' (ak,45,3,open,
 7b532634919b,POINTER-INT,high,compiler,,TableEntry,Native/Game/src/Event/ScriptControl.cpp,353,-Wshorten-64-to-32: implicit conversion loses integer precision: 'std::size_t' (aka 'unsigned long long') to 'std::uint32_t' (aka 'unsigned ,59,26,fixed,TableEntry bounds the entry offset to the 32-bit script extent before reading it (#59); the file now compiles without -Wshorten-64-to-32 warnings. The next full-build --compiler-log refresh drops this row.
 a5225283351a,UNSIZED-ARRAY,medium,pattern,,previewWeaponModelAliases,Native/Game/src/Battle/StatusEffects.cpp,39,previewWeaponModelAliases,56,24,open,
-c1c90964c4e1,UNSIZED-ARRAY,medium,pattern,,VS::Content::plg074TrailEmissionCounter,Native/Game/src/Boot/ModuleData.cpp,140,VS::Content::plg074TrailEmissionCounter,44,4,open,
-583cc3f09c20,UNSIZED-ARRAY,medium,pattern,,VS::Content::battleAiHesitationLengths,Native/Game/src/Boot/ModuleData.cpp,151,VS::Content::battleAiHesitationLengths,44,4,open,
+c1c90964c4e1,UNSIZED-ARRAY,medium,pattern,,VS::Content::plg074TrailEmissionCounter,Native/Game/src/Boot/ModuleData.cpp,139,VS::Content::plg074TrailEmissionCounter,44,4,open,
+583cc3f09c20,UNSIZED-ARRAY,medium,pattern,,VS::Content::battleAiHesitationLengths,Native/Game/src/Boot/ModuleData.cpp,150,VS::Content::battleAiHesitationLengths,44,4,open,

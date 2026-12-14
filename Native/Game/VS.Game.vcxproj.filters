@@ -2424,6 +2424,9 @@
     <ClCompile Include="src\Items\Recovery.cpp">
       <Filter>src\Items</Filter>
     </ClCompile>
+    <ClCompile Include="src\Menu\AreaScene.cpp">
+      <Filter>src\Menu</Filter>
+    </ClCompile>
     <ClCompile Include="src\Menu\BattleAbilitiesLiveState.cpp">
       <Filter>src\Menu</Filter>
     </ClCompile>
@@ -4418,6 +4421,9 @@
     </ClInclude>
     <ClInclude Include="include\Items\Recovery.hpp">
       <Filter>include\Items</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Menu\AreaScene.hpp">
+      <Filter>include\Menu</Filter>
     </ClInclude>
     <ClInclude Include="include\Menu\BattleAbilities.hpp">
       <Filter>include\Menu</Filter>

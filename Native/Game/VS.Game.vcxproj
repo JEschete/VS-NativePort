@@ -1125,6 +1125,7 @@
     </ClCompile>
     <ClCompile Include="src\Items\Materials.cpp" />
     <ClCompile Include="src\Items\Recovery.cpp" />
+    <ClCompile Include="src\Menu\AreaScene.cpp" />
     <ClCompile Include="src\Menu\BattleAbilitiesLiveState.cpp" />
     <ClCompile Include="src\Menu\BattleAbilitiesTerminal.cpp" />
     <ClCompile Include="src\Menu\BattleAbilitiesTerminalLive.cpp">
@@ -2199,6 +2200,7 @@
     <ClInclude Include="include\Items\Loot.hpp" />
     <ClInclude Include="include\Items\LootLive.hpp" />
     <ClInclude Include="include\Items\Recovery.hpp" />
+    <ClInclude Include="include\Menu\AreaScene.hpp" />
     <ClInclude Include="include\Menu\BattleAbilities.hpp" />
     <ClInclude Include="include\Menu\BattleAbilitiesTerminal.hpp" />
     <ClInclude Include="include\Menu\BattleAbilitiesTerminalLive.hpp" />

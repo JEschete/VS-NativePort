@@ -1,11 +1,10 @@
 #pragma once
 
-#include <array>
-#include <cstddef>
 #include <expected>
 #include <optional>
 #include <span>
 #include <string>
+#include <vector>
 
 #include "Content/FieldLocationCatalog.hpp"
 #include "Save/NativeFiles.hpp"
@@ -18,12 +17,12 @@ struct State;
 namespace VS::Game::Save {
 class NativeFileTextResources;
 
-inline constexpr std::size_t kNativeFileRoomNameBytes = 32;
-
 struct FileMenuLiveResources;
 
 struct NativeFileSummary {
-  std::array<char, kNativeFileRoomNameBytes> room_name{};
+  // The room's name as game text through its terminator, at any length; the
+  // file panel clips what does not fit.
+  std::vector<char> room_name;
   int location_artwork = -1;
 };
 

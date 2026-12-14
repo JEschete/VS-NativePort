@@ -19,6 +19,7 @@
 #include "Battle/Actor.hpp"
 #include "Battle/Damage.hpp"
 #include "Battle/Hit.hpp"
+#include "Content/AreaMap.hpp"
 #include "Content/ModuleData.hpp"
 #include "Content/RoomDefinition.hpp"
 #include "Content/RoomNavigation.hpp"
@@ -226,31 +227,17 @@ std::array<PlatformContact, 1> OnePlatform() {
   return {platform};
 }
 
-constexpr std::size_t kSceneRoomBytes = 12;
-
-void SetSceneRoomCount(std::vector<std::byte>& scene, std::int32_t count) {
-  std::memcpy(scene.data(), &count, sizeof count);
-}
-
-// A map scene of four rooms whose zone and map numbers name locations 34, 64,
-// 0 and 600 through FakeLocations. Each visit word starts as 0x5A5A5A5A.
-std::vector<std::byte> FourRoomScene() {
-  const std::array<std::array<std::int16_t, 2>, 4> rooms{
-      {{1, 3}, {2, 1}, {0, 1}, {9, 1}}};
-  std::vector<std::byte> scene(4 + (rooms.size() * kSceneRoomBytes));
-  SetSceneRoomCount(scene, static_cast<std::int32_t>(rooms.size()));
-  for (std::size_t room = 0; room < rooms.size(); ++room) {
-    std::byte* record = scene.data() + 4 + (room * kSceneRoomBytes);
-    std::memset(record, 0x5A, 4);
-    std::memcpy(record + 8, rooms.at(room).data(), 4);
+// Four area map rooms whose zones and slots name locations 34, 64, 0 and 600
+// through FakeLocations.
+std::vector<VS::Content::AreaMapRoom> FourAreaRooms() {
+  const std::array<std::array<std::uint32_t, 2>, 4> places{
+      {{1, 2}, {2, 0}, {0, 0}, {9, 0}}};
+  std::vector<VS::Content::AreaMapRoom> rooms(places.size());
+  for (std::size_t room = 0; room < places.size(); ++room) {
+    rooms[room].zone = places.at(room)[0];
+    rooms[room].slot = places.at(room)[1];
   }
-  return scene;
-}
-
-std::uint32_t VisitWord(const std::vector<std::byte>& scene, std::size_t room) {
-  std::uint32_t word = 0;
-  std::memcpy(&word, scene.data() + 4 + (room * kSceneRoomBytes), sizeof word);
-  return word;
+  return rooms;
 }
 
 VS::Content::RoomDefinition BoundedRoom() {
@@ -629,35 +616,17 @@ TEST_CASE("Map completion counts the visited share of countable locations",
   CHECK(VS::Field::MapCompletionPercent(visits, {}) == 0);
 }
 
-TEST_CASE("Scene rooms are rewritten with their location's visit bit",
+TEST_CASE("Area map rooms read their location's visit bit",
           "[field-collision-map][field]") {
-  auto scene = FourRoomScene();
+  const auto rooms = FourAreaRooms();
   VS::Field::RoomVisitFlags visits{};
   visits[1] = 0x4;
   FakeLocations locations;
-  CHECK(VS::Field::RestoreSceneRoomVisits(scene, visits, locations));
-  CHECK(VisitWord(scene, 0) == 0x4);
-  CHECK(VisitWord(scene, 1) == 0);
-  CHECK(VisitWord(scene, 2) == 0);
-  CHECK(VisitWord(scene, 3) == 0);
+  CHECK(VS::Field::RestoreSceneRoomVisits(rooms, visits, locations) ==
+        std::vector<std::uint32_t>{0x4, 0, 0, 0});
   CHECK(locations.queries.front() ==
         std::pair<std::int32_t, std::int32_t>{1, 2});
-}
-
-TEST_CASE("Scene rooms are left alone when the room count does not fit",
-          "[field-collision-map][field]") {
-  auto scene = FourRoomScene();
-  const auto before = scene;
-  const VS::Field::RoomVisitFlags visits{};
-  FakeLocations locations;
-  SetSceneRoomCount(scene, 5);
-  CHECK_FALSE(VS::Field::RestoreSceneRoomVisits(scene, visits, locations));
-  SetSceneRoomCount(scene, -1);
-  CHECK_FALSE(VS::Field::RestoreSceneRoomVisits(scene, visits, locations));
-  CHECK(std::equal(scene.begin() + 4, scene.end(), before.begin() + 4));
-  CHECK_FALSE(VS::Field::RestoreSceneRoomVisits(std::span(scene).first(3),
-                                                visits, locations));
-  CHECK(locations.queries.empty());
+  CHECK(VS::Field::RestoreSceneRoomVisits({}, visits, locations).empty());
 }
 
 TEST_CASE("Minimap records read their location's visit bit",
@@ -868,7 +837,7 @@ TEST_CASE("The live map binding marks visits while counting completion",
   VS::State::roomVisitProgress.room_flags[1] = 0x800000;
   CHECK(VS::Field::LiveMapCompletionPercent() == 50);
   CHECK(VS::State::roomVisitProgress.room_flags[1] == 0xC00000);
-  VS::Field::RestoreLiveSceneRoomVisits(nullptr, 0);
+  CHECK(VS::Field::RestoreLiveSceneRoomVisits({}).empty());
 }
 
 TEST_CASE("The live trap binding reads the struck actor's limb",

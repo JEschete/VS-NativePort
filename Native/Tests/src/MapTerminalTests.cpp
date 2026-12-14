@@ -110,18 +110,16 @@ class MenuHost final : public map::MapMenuHost {
     calls.push_back("area" + std::to_string(scene) +
                     (current ? "-current" : "-other"));
   }
-  bool BeginSceneRead(std::int32_t scene, map::DiscFileRange file) override {
-    calls.push_back("begin" + std::to_string(scene) + "-" +
-                    std::to_string(file.bytes));
+  bool BeginSceneRead(std::int32_t scene) override {
+    calls.push_back("begin" + std::to_string(scene));
     return begin_ok;
   }
   std::int32_t SceneReadState() override {
     calls.emplace_back("poll-read");
     return read_state;
   }
-  bool InstallSceneRead(std::int32_t scene, map::DiscFileRange file) override {
-    calls.push_back("install" + std::to_string(scene) + "-" +
-                    std::to_string(file.bytes));
+  bool InstallSceneRead(std::int32_t scene) override {
+    calls.push_back("install" + std::to_string(scene));
     return install_ok;
   }
   bool FreeScene() override {
@@ -157,7 +155,6 @@ struct MenuFixture {
   map::MapInput input;
   std::array<std::uint8_t, 32> paling{};
   std::array<std::int32_t, 32> rows{};
-  std::array<map::DiscFileRange, 32> files{};
 
   MenuFixture() {
     state.view.menu_state = 1;
@@ -169,12 +166,10 @@ struct MenuFixture {
     state.view.quit_state = 1;
     for (std::size_t index = 0; index < rows.size(); ++index) {
       rows[index] = static_cast<std::int32_t>(index);
-      files[index] = {85000 + static_cast<std::int32_t>(index), 2048};
     }
-    files[1].bytes = 8192;
   }
   std::optional<std::int32_t> Tick() {
-    return map::UpdateMapMenu(host, state, input, paling, rows, files);
+    return map::UpdateMapMenu(host, state, input, paling, rows);
   }
 };
 
@@ -245,7 +240,7 @@ void BeginAreaRead(MenuFixture& fixture) {
   REQUIRE(fixture.Tick() == 0);
   CHECK(std::array<int, 3>{view.current_scene, view.is_paling,
                            view.menu_state} == std::array{11, 1, 4});
-  CHECK(fixture.host.Called("begin11-2048"));
+  CHECK(fixture.host.Called("begin11"));
 }
 
 void WaitForReadAndSlide(MenuFixture& fixture) {
@@ -253,7 +248,7 @@ void WaitForReadAndSlide(MenuFixture& fixture) {
   fixture.host.read_state = 4;
   for (int tick = 0; tick < 5; ++tick) REQUIRE(fixture.Tick() == 0);
   CHECK(view.geometry_offset_x == 320);
-  CHECK_FALSE(fixture.host.Called("install11-2048"));
+  CHECK_FALSE(fixture.host.Called("install11"));
   fixture.host.read_state = 2;
   REQUIRE(fixture.Tick() == 0);
   CHECK(std::array<int, 2>{view.geometry_offset_x, view.menu_state} ==
@@ -587,7 +582,7 @@ TEST_CASE(
   CHECK(std::array<int, 4>{view.menu_state, view.geometry_offset_x,
                            view.is_paling,
                            view.current_room} == std::array{5, -384, 0, 3});
-  CHECK(fixture.host.Called("install11-2048"));
+  CHECK(fixture.host.Called("install11"));
   for (int tick = 0; tick < 6; ++tick) REQUIRE(fixture.Tick() == 0);
   CHECK(view.menu_state == 1);
   CHECK(view.geometry_offset_x == 0);

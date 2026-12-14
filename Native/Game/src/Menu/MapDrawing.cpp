@@ -5,7 +5,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <optional>
 #include <span>
 #include <utility>
@@ -61,9 +60,6 @@ using Core::Math::WrappingSubtract;
 
 // ----------------------------------------------------------------- rooms --
 
-constexpr std::size_t kWordBytes = 4;
-constexpr std::size_t kVertexBytes = 8;
-constexpr std::size_t kEntryBytes = 4;
 constexpr std::int32_t kNearestDepth = 0x40;
 constexpr std::uint32_t kDepthSpan = 0x7BF;
 constexpr Rgb kCurrentFill{.r = 0, .g = 0x80, .b = 0x40};
@@ -102,76 +98,35 @@ constexpr std::int32_t kAreaLabel = 1;
 enum class MarkerKind : std::uint8_t { kAshley, kSave, kWorkshop, kChest };
 constexpr std::size_t kMaxMarkerKinds = 6;
 
-// A count-prefixed table of 4-byte entries.
-struct Section {
-  std::size_t offset = 0;
-  std::size_t count = 0;
-};
+using TriangleIndices = std::array<std::uint32_t, kTriangleCorners>;
+using QuadIndices = std::array<std::uint32_t, kQuadCorners>;
+using EdgeIndices = std::array<std::uint32_t, kEdgeEnds>;
 
-struct RoomLayout {
-  Section vertices;
-  Section triangles;
-  Section quads;
-  Section edges;
-  Section dim_edges;
-  Section markers;
-};
-
-template <typename T>
-[[nodiscard]] T Read(std::span<const std::byte> bytes, std::size_t offset) {
-  T value{};
-  std::memcpy(&value, bytes.subspan(offset, sizeof(T)).data(), sizeof(T));
-  return value;
+// Whether every index of `rows` names one of `vertices` vertices.
+template <std::size_t kCount>
+[[nodiscard]] bool IndexesVertices(
+    std::span<const std::array<std::uint32_t, kCount>> rows,
+    std::size_t vertices) {
+  return std::ranges::all_of(rows, [&](const auto& row) {
+    return std::ranges::all_of(
+        row, [&](std::uint32_t index) { return index < vertices; });
+  });
 }
 
-// The section whose count word is at `offset`; a negative count has no
-// entries, as the original's loops run none.
-[[nodiscard]] std::optional<Section> SectionAt(std::span<const std::byte> room,
-                                               std::size_t offset,
-                                               std::size_t entry_bytes) {
-  if (offset > room.size() || room.size() - offset < kWordBytes) {
-    return std::nullopt;
-  }
-  const auto count = Read<std::int32_t>(room, offset);
-  const std::size_t entries = count <= 0 ? 0 : static_cast<std::size_t>(count);
-  const std::size_t start = offset + kWordBytes;
-  if (entries > (room.size() - start) / entry_bytes) return std::nullopt;
-  return Section{.offset = start, .count = entries};
-}
-
-[[nodiscard]] std::size_t EndOf(const Section& section,
-                                std::size_t entry_bytes) {
-  return section.offset + (section.count * entry_bytes);
-}
-
-[[nodiscard]] std::optional<RoomLayout> LayoutOf(
-    std::span<const std::byte> room) {
-  RoomLayout layout;
-  const auto vertices = SectionAt(room, 0, kVertexBytes);
-  if (!vertices || vertices->count > kRoomVertexCapacity) return std::nullopt;
-  layout.vertices = *vertices;
-  std::size_t next = EndOf(layout.vertices, kVertexBytes);
-  for (Section* section : {&layout.triangles, &layout.quads, &layout.edges,
-                           &layout.dim_edges, &layout.markers}) {
-    const auto parsed = SectionAt(room, next, kEntryBytes);
-    if (!parsed) return std::nullopt;
-    *section = *parsed;
-    next = EndOf(*section, kEntryBytes);
-  }
-  return layout;
-}
-
-// An entry's four index or field bytes.
-using Entry = std::array<std::uint8_t, kEntryBytes>;
-
-[[nodiscard]] Entry EntryAt(std::span<const std::byte> room,
-                            const Section& section, std::size_t index) {
-  return Read<Entry>(room, section.offset + (index * kEntryBytes));
+[[nodiscard]] bool IsWellFormed(const RoomPlan& room) {
+  const std::size_t vertices = room.vertices.size();
+  return IndexesVertices(room.triangles, vertices) &&
+         IndexesVertices(room.quads, vertices) &&
+         IndexesVertices(room.outlines, vertices) &&
+         IndexesVertices(room.dim_edges, vertices) &&
+         std::ranges::all_of(room.markers, [&](const RoomMarker& marker) {
+           return marker.vertex < vertices;
+         });
 }
 
 struct RoomDraw {
   RoomDrawHost& host;
-  std::span<const std::byte> room;
+  const RoomPlan& room;
   const RoomContext& context;
   const RoomWorkspace& rows;
 
@@ -179,15 +134,15 @@ struct RoomDraw {
     return context.room_index == context.current_room;
   }
 
-  [[nodiscard]] const ProjectedVertex& Row(std::uint8_t index) const {
+  [[nodiscard]] const ProjectedVertex& Row(std::uint32_t index) const {
     return rows.at(index);
   }
 
-  [[nodiscard]] Rgb Cue(const Rgb& color, std::uint8_t index) const {
+  [[nodiscard]] Rgb Cue(const Rgb& color, std::uint32_t index) const {
     return host.DepthCue(color, Row(index).interpolation);
   }
 
-  [[nodiscard]] ScreenPoint At(std::uint8_t index, std::int32_t dx,
+  [[nodiscard]] ScreenPoint At(std::uint32_t index, std::int32_t dx,
                                std::int32_t dy) const {
     return Point(Row(index).x + dx, Row(index).y + dy);
   }
@@ -196,21 +151,15 @@ struct RoomDraw {
 // decomp: MENU5.PRG renderRoom (src/MENU/MENU5.PRG/4D8.c:1137-1150; was
 // _renderRoom): the vertex pass.
 [[nodiscard]] bool ProjectVertices(RoomDrawHost& host,
-                                   std::span<const std::byte> room,
-                                   const Section& vertices,
+                                   std::span<const RoomVertex> vertices,
                                    RoomWorkspace& workspace) {
-  constexpr std::size_t kYOffset = 2;
-  constexpr std::size_t kZOffset = 4;
-  for (std::size_t index = 0; index < vertices.count; ++index) {
-    const std::size_t at = vertices.offset + (index * kVertexBytes);
-    const RoomVertex vertex{.x = Read<std::int16_t>(room, at),
-                            .y = Read<std::int16_t>(room, at + kYOffset),
-                            .z = Read<std::int16_t>(room, at + kZOffset)};
-    const Projection projected = host.Project(vertex);
-    workspace.at(index) = {.x = projected.screen.x,
-                           .y = projected.screen.y,
-                           .depth = Half(projected.depth),
-                           .interpolation = Half(projected.interpolation)};
+  workspace.resize(vertices.size());
+  for (std::size_t index = 0; index < vertices.size(); ++index) {
+    const Projection projected = host.Project(vertices[index]);
+    workspace[index] = {.x = projected.screen.x,
+                        .y = projected.screen.y,
+                        .depth = Half(projected.depth),
+                        .interpolation = Half(projected.interpolation)};
     if (static_cast<std::uint32_t>(projected.depth - kNearestDepth) >=
         kDepthSpan) {
       return false;
@@ -221,10 +170,8 @@ struct RoomDraw {
 
 // decomp: MENU5.PRG renderRoom (src/MENU/MENU5.PRG/4D8.c:1164-1243; was
 // _renderRoom): the G3 and G4 fills, each at the farthest of its corners.
-void DrawFills(const RoomDraw& draw, const RoomLayout& layout,
-               const Rgb& fill) {
-  for (std::size_t index = 0; index < layout.triangles.count; ++index) {
-    const Entry entry = EntryAt(draw.room, layout.triangles, index);
+void DrawFills(const RoomDraw& draw, const Rgb& fill) {
+  for (const TriangleIndices& entry : draw.room.triangles) {
     std::int32_t depth = draw.Row(entry[0]).depth;
     depth = std::max<std::int32_t>(depth, draw.Row(entry[1]).depth);
     depth = std::max<std::int32_t>(depth, draw.Row(entry[2]).depth);
@@ -237,15 +184,14 @@ void DrawFills(const RoomDraw& draw, const RoomLayout& layout,
   }
   // The packet's third and fourth corners are the entry's fourth and third.
   constexpr std::array<std::size_t, kQuadCorners> kQuadOrder{0, 1, 3, 2};
-  for (std::size_t index = 0; index < layout.quads.count; ++index) {
-    const Entry entry = EntryAt(draw.room, layout.quads, index);
+  for (const QuadIndices& entry : draw.room.quads) {
     std::int32_t depth = draw.Row(entry[0]).depth;
     for (std::size_t corner = 1; corner < kQuadCorners; ++corner) {
       depth = std::max<std::int32_t>(depth, draw.Row(entry.at(corner)).depth);
     }
     RoomQuad quad;
     for (std::size_t corner = 0; corner < kQuadCorners; ++corner) {
-      const std::uint8_t vertex = entry.at(kQuadOrder.at(corner));
+      const std::uint32_t vertex = entry.at(kQuadOrder.at(corner));
       quad.corners.at(corner) = draw.At(vertex, 0, 0);
       quad.colors.at(corner) = draw.Cue(fill, vertex);
     }
@@ -255,7 +201,8 @@ void DrawFills(const RoomDraw& draw, const RoomLayout& layout,
 
 // An edge's ordering-table word: a step nearer than its first end, or than
 // its second when the first lies nearer than that.
-[[nodiscard]] std::int32_t EdgeDepth(const RoomDraw& draw, const Entry& entry) {
+[[nodiscard]] std::int32_t EdgeDepth(const RoomDraw& draw,
+                                     const EdgeIndices& entry) {
   const std::int32_t first = draw.Row(entry[0]).depth;
   const std::int32_t second = draw.Row(entry[1]).depth;
   return first - 1 < second ? second - 1 : first - 1;
@@ -264,11 +211,10 @@ void DrawFills(const RoomDraw& draw, const RoomLayout& layout,
 // decomp: MENU5.PRG renderRoom (src/MENU/MENU5.PRG/4D8.c:1117-1514; was
 // _renderRoom): each outline as four semi-transparent glow lines a pixel left,
 // up, right and down, then the core line, brighter in the current room.
-void DrawOutlines(const RoomDraw& draw, const RoomLayout& layout) {
+void DrawOutlines(const RoomDraw& draw) {
   constexpr std::array<std::array<std::int32_t, 2>, kQuadCorners> kGlowOffsets{
       {{-1, 0}, {0, -1}, {1, 0}, {0, 1}}};
-  for (std::size_t index = 0; index < layout.edges.count; ++index) {
-    const Entry entry = EntryAt(draw.room, layout.edges, index);
+  for (const EdgeIndices& entry : draw.room.outlines) {
     const std::int32_t depth = EdgeDepth(draw, entry);
     RoomEdge edge{.from = {},
                   .to = {},
@@ -293,10 +239,9 @@ void DrawOutlines(const RoomDraw& draw, const RoomLayout& layout) {
 
 // decomp: MENU5.PRG renderRoom (src/MENU/MENU5.PRG/4D8.c:1117-1514; was
 // _renderRoom): the dim edges.
-void DrawDimEdges(const RoomDraw& draw, const RoomLayout& layout) {
+void DrawDimEdges(const RoomDraw& draw) {
   const Rgb& color = draw.IsCurrent() ? kCurrentDimEdge : kOtherDimEdge;
-  for (std::size_t index = 0; index < layout.dim_edges.count; ++index) {
-    const Entry entry = EntryAt(draw.room, layout.dim_edges, index);
+  for (const EdgeIndices& entry : draw.room.dim_edges) {
     draw.host.AddEdge({.from = draw.At(entry[0], 0, 0),
                        .to = draw.At(entry[1], 0, 0),
                        .from_color = draw.Cue(color, entry[0]),
@@ -380,8 +325,9 @@ void DrawOfferedKind(const RoomDraw& draw, const MarkerKinds& offered,
 
 // decomp: MENU5.PRG renderRoom (src/MENU/MENU5.PRG/4D8.c:1117-1514; was
 // _renderRoom): one marker. A shown door state draws its own icon and no cross.
-void DrawMarker(const RoomDraw& draw, std::size_t marker, const Entry& entry) {
-  const auto [vertex, label_id, flags, state_id] = entry;
+void DrawMarker(const RoomDraw& draw, std::size_t marker,
+                const RoomMarker& entry) {
+  const auto& [vertex, label_id, flags, state_id] = entry;
   const ProjectedVertex& row = draw.Row(vertex);
   const RoomContext& context = draw.context;
   if (state_id != 0 &&
@@ -613,22 +559,22 @@ void DrawLetters(CompassHost& host, const CompassCorners& corners) {
 
 // decomp: MENU5.PRG renderRoom (src/MENU/MENU5.PRG/4D8.c:1117; was
 // _renderRoom).
-RoomDrawResult DrawRoom(RoomDrawHost& host, std::span<const std::byte> room,
+RoomDrawResult DrawRoom(RoomDrawHost& host, const RoomPlan& room,
                         const RoomContext& context, RoomWorkspace& workspace) {
-  const auto layout = LayoutOf(room);
-  if (!layout || context.brightness.size() < kAshleyBrightnessSteps) {
+  if (!IsWellFormed(room) ||
+      context.brightness.size() < kAshleyBrightnessSteps) {
     return RoomDrawResult::kMalformed;
   }
-  if (!ProjectVertices(host, room, layout->vertices, workspace)) {
+  if (!ProjectVertices(host, room.vertices, workspace)) {
     return RoomDrawResult::kOutOfDepthRange;
   }
   const RoomDraw draw{
       .host = host, .room = room, .context = context, .rows = workspace};
-  DrawFills(draw, *layout, draw.IsCurrent() ? kCurrentFill : kOtherFill);
-  DrawOutlines(draw, *layout);
-  DrawDimEdges(draw, *layout);
-  for (std::size_t marker = 0; marker < layout->markers.count; ++marker) {
-    DrawMarker(draw, marker, EntryAt(room, layout->markers, marker));
+  DrawFills(draw, draw.IsCurrent() ? kCurrentFill : kOtherFill);
+  DrawOutlines(draw);
+  DrawDimEdges(draw);
+  for (std::size_t marker = 0; marker < room.markers.size(); ++marker) {
+    DrawMarker(draw, marker, room.markers[marker]);
   }
   return RoomDrawResult::kDrawn;
 }

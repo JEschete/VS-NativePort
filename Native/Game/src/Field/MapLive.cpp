@@ -48,19 +48,11 @@ int SetLiveMinimapVisible(int visible) {
   return SetMinimapVisible(isMinimapVisible, visible);
 }
 
-void RestoreLiveSceneRoomVisits(void* scene, std::size_t size) {
-  if (scene == nullptr) {
-    VS::Core::LogError("field.map", "Missing map scene for room visits");
-    return;
-  }
+std::vector<std::uint32_t> RestoreLiveSceneRoomVisits(
+    std::span<const Content::AreaMapRoom> rooms) {
   LiveRoomLocationIndex locations;
-  const RoomVisitFlags flags =
-      ToVisitFlags(VS::State::roomVisitProgress.room_flags);
-  if (!RestoreSceneRoomVisits({static_cast<std::byte*>(scene), size}, flags,
-                              locations)) {
-    VS::Core::LogError("field.map",
-                       "Map scene of {} bytes cannot hold its rooms", size);
-  }
+  return RestoreSceneRoomVisits(
+      rooms, ToVisitFlags(VS::State::roomVisitProgress.room_flags), locations);
 }
 
 std::vector<bool> LiveMinimapRoomVisits(

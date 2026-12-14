@@ -5,7 +5,6 @@
 #include <cstdint>
 #include <cstring>
 #include <optional>
-#include <span>
 #include <stdexcept>
 
 #include "Core/Log.hpp"
@@ -207,16 +206,6 @@ class LiveMinimapRenderer final : public MinimapRenderer {
 };
 
 }  // namespace
-
-MapRoomName* ResolveLiveSceneRoomData(void* data, std::size_t size) {
-  if (data == nullptr) {
-    VS::Core::LogError("minimap", "Invalid scene at byte 0: null scene");
-    throw std::runtime_error("Missing map scene");
-  }
-  auto* bytes = static_cast<std::byte*>(data);
-  const std::size_t names = ResolveSceneRoomData({bytes, size});
-  return reinterpret_cast<MapRoomName*>(bytes + names);
-}
 
 void DrawLiveMinimapScene(const Core::Math::Transform3& view,
                           const Core::Math::PerspectiveProjection& projection) {

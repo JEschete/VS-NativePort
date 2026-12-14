@@ -3901,26 +3901,17 @@ int func_800F9800(void) {
             "state_.request=Content::CompleteLiveRefusedDiscRequest(&state_.file,state_.image);",
             map_loading_live,
         )
-        self.assertIn(
-            "void*&scene_buffer=screen!=nullptr?screen->scene_buffer:VS::Battle::sceneBuffer;",
-            map_loading_live,
-        )
-        self.assertIn(
-            "state_.request=Content::CompleteLiveRefusedDiscRequest(file_,scene_buffer_);",
-            map_loading_live,
-        )
-        self.assertIn(
-            "Content::EnqueueLiveDiscRequest(state_.request,scene_buffer_);",
-            map_loading_live,
-        )
+        # #201 opens areas from the typed catalog, so no ARM scene read waits for the queue.
+        self.assertIn("constautocatalog=Content::LoadAreaMaps(*store);", map_loading_live)
+        self.assertIn("if(!catalog){Refuse(\"OpenAreaScene\",catalog.error());returnstd::nullopt;}",
+                      map_loading_live)
         map_terminal_live = "".join(
             (root / r"Native\Game\src\Menu\MapTerminalLive.cpp").read_text(encoding="utf-8").split()
         )
-        self.assertIn(
-            "if(request!=nullptr){Content::EnqueueLiveDiscRequest(request,destination);}"
-            "else{request=Content::CompleteLiveRefusedDiscRequest(original_file,destination);}",
-            map_terminal_live,
-        )
+        self.assertIn("screen_.pending_scene=OpenLiveAreaScene(scene);", map_terminal_live)
+        for retired in ("scene_buffer", "sceneBuffer", "EnqueueLiveDiscRequest(", "CompleteLiveRefusedDiscRequest("):
+            self.assertNotIn(retired, map_terminal_live)
+        self.assertNotIn("scene_buffer", map_loading_live)
         manual_live = "".join((root / r"Native\Game\src\Menu\ManualScreenLive.cpp").read_text(encoding="utf-8").split())
         self.assertIn(
             "request=Content::CompleteLiveRefusedDiscRequest(&disc_file,HelpBuffer(resources_,file));",

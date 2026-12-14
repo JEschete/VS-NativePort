@@ -79,8 +79,10 @@ struct AreaMapVertex {
 };
 
 // Vertex indices; a quad's corners go around it in order.
-using AreaMapTriangle = std::array<std::uint32_t, 3>;
-using AreaMapQuad = std::array<std::uint32_t, 4>;
+inline constexpr std::size_t kAreaMapTriangleCorners = 3;
+inline constexpr std::size_t kAreaMapQuadCorners = 4;
+using AreaMapTriangle = std::array<std::uint32_t, kAreaMapTriangleCorners>;
+using AreaMapQuad = std::array<std::uint32_t, kAreaMapQuadCorners>;
 using AreaMapEdge = std::array<std::uint32_t, 2>;
 
 struct AreaMapMarker {

@@ -56,7 +56,8 @@ letters and digits, drops apostrophes and turns every other run into one `-`, as
 slots takes the name of its first named slot in zone and slot order. A room no area map names is
 `room.untitled-<nnn>` after its file. A repeated slug takes `-2`, `-3` in file order. On the disc 359 of the 512
 rooms are named. The ids follow from the disc files alone, so the zone tables, field locations and rooms agree, and
-they stay stable when a `display_name` is edited. Area map conversion and area ids remain #201.
+they stay stable when a `display_name` is edited. The area maps themselves are `areas\<slug>.json` documents
+(`area.<slug>`, #201) that name each room by this id.
 
 The id the disc file suggests (`room.map.map009`) stays in `manifest.json` as an alias output (`alias_of`, no files)
 that nothing loads; `Content::RoomDirectoryOf` refuses it. Upgrading needs no hand edits: `tables` and `authoring`

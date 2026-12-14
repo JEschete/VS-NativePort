@@ -4,15 +4,15 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <format>
 #include <span>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "Battle/Feedback.hpp"
+#include "Content/AreaMap.hpp"
+#include "Content/AreaMapLoading.hpp"
 #include "Content/ConvertedRooms.hpp"
 #include "Content/ConvertedZones.hpp"
 #include "Content/DataStore.hpp"
@@ -20,7 +20,6 @@
 #include "Content/StringTables.hpp"
 #include "Core/Text/TextCode.hpp"
 #include "Field/LocationCatalogLive.hpp"
-#include "Field/MinimapScene.hpp"
 #include "Menu/FilesLive.hpp"
 #include "Menu/FilesLiveState.hpp"
 #include "Render/UiPackets.hpp"
@@ -35,11 +34,9 @@ namespace mcman_text = VS::Content::text::mcman_bin;
 
 namespace VS::Game::Save {
 namespace {
-using Bytes = std::span<const std::uint8_t>;
 using FileLabel = VS::Menu::Files::Label;
 using FileStat = VS::Menu::Files::Stat;
 using FileState = VS::Menu::Files::State;
-constexpr std::size_t kMaximumContentBytes = 4ull * 1024 * 1024;
 constexpr unsigned kArtworkCount = 48;
 constexpr unsigned kLastScene = 31;
 constexpr int kVisibleRows = 3;
@@ -91,7 +88,6 @@ struct SpriteAsset {
   int page;
 };
 
-using EncodedRoomName = decltype(NativeFileSummary::room_name);
 constexpr int kCursorUv = VS::Render::PackUvClutWord(32, 48, 896, 223);
 constexpr int kCursorSize = VS::Render::PackScreenWord(16, 16);
 constexpr int kCursorPage = getTPage(0, 0, 768, 0);
@@ -102,36 +98,6 @@ constexpr std::size_t kPaletteColors = 256;
 constexpr int kArtworkSize = VS::Render::PackScreenWord(64, 32);
 
 Point AtRow(Point position, int top) { return {position.x, position.y + top}; }
-
-std::expected<std::vector<std::uint8_t>, std::string> ReadAsset(
-    const Content::DataStore& store, std::string_view path) {
-  const auto* entry = store.Find(path);
-  if (entry == nullptr) {
-    return std::unexpected(std::format("save summary: missing {}", path));
-  }
-  if (entry->form != "raw" || entry->size > kMaximumContentBytes) {
-    return std::unexpected(std::format("save summary: unsupported {}", path));
-  }
-  return store.ReadAll(*entry);
-}
-
-template <typename T>
-std::expected<T, std::string> Record(Bytes bytes, std::size_t offset = 0) {
-  if (offset > bytes.size() || sizeof(T) > bytes.size() - offset) {
-    return std::unexpected("save summary: truncated content record");
-  }
-  T value{};
-  std::memcpy(&value, bytes.data() + offset, sizeof(value));
-  return value;
-}
-
-std::expected<Bytes, std::string> Slice(Bytes bytes, std::size_t offset,
-                                        std::size_t size) {
-  if (offset > bytes.size() || size > bytes.size() - offset) {
-    return std::unexpected("save summary: content section exceeds file");
-  }
-  return bytes.subspan(offset, size);
-}
 
 bool IsRoomName(std::span<const char> name) {
   bool visible = false;
@@ -151,57 +117,48 @@ bool IsRoomName(std::span<const char> name) {
   return false;
 }
 
-std::expected<EncodedRoomName, std::string> RoomName(
+std::expected<std::vector<char>, std::string> RoomName(
     const Content::DataStore& store, const Location& location) {
   if (location.scene > kLastScene) {
     return std::unexpected("save summary: unsupported map scene");
   }
-  const auto path = location.scene == 0
-                        ? std::string("SMALL/DUMMY.ARM")
-                        : std::format("SMALL/SCEN{:03}.ARM", location.scene);
-  auto bytes = ReadAsset(store, path);
-  if (!bytes) return std::unexpected(bytes.error());
-  const auto count = Record<std::uint32_t>(*bytes);
-  if (!count) return std::unexpected(count.error());
-
-  // F00774 vs_battle_initSceneAndGetRoomNames, BATTLE/2EA3C.s:2085-2103;
-  // MENU5/4D8.c consumes the resulting ARM names by matching zone/map records.
-  std::size_t names_offset = 0;
-  try {
-    names_offset = VS::Field::ResolveSceneRoomData(
-        std::as_writable_bytes(std::span(bytes->data(), bytes->size())));
-  } catch (const std::runtime_error& error) {
-    return std::unexpected(
-        std::format("save summary: {}: {}", path, error.what()));
+  const auto catalog = Content::LoadAreaMaps(store);
+  if (!catalog) {
+    return std::unexpected(std::format("save summary: {}", catalog.error()));
   }
-  const auto table =
-      Slice(*bytes, names_offset,
-            static_cast<std::size_t>(*count) * sizeof(VS::Field::MapRoomName));
-  if (!table) return std::unexpected(table.error());
-  EncodedRoomName name{};
-  bool found = false;
-  for (std::uint32_t index = 0; index < *count; ++index) {
-    const auto room = Record<VS::Field::MapRoomRecord>(
-        *bytes, sizeof(*count) + index * sizeof(VS::Field::MapRoomRecord));
-    if (!room) return std::unexpected(room.error());
-    if (room->zone_id != location.zone ||
-        room->map_id != static_cast<int>(location.room) + 1) {
-      continue;
+  const Content::AreaMap* const area = (*catalog)->FindScene(location.scene);
+  if (area == nullptr) {
+    return std::unexpected("save summary: scene absent from area maps");
+  }
+  // MENU5/4D8.c names the room whose zone and map number match the save's.
+  const Content::AreaMapRoom* match = nullptr;
+  for (const Content::AreaMapRoom& room : area->rooms) {
+    if (room.zone != location.zone || room.slot != location.room) continue;
+    if (match != nullptr) {
+      return std::unexpected("save summary: ambiguous area map room");
     }
-    if (found) return std::unexpected("save summary: ambiguous ARM room");
-    const auto entry = Record<VS::Field::MapRoomName>(
-        *table, index * sizeof(VS::Field::MapRoomName));
-    if (!entry) return std::unexpected(entry.error());
-    std::copy_n(entry->name.begin(), name.size(), name.begin());
-    found = true;
+    match = &room;
   }
-  if (!found) return std::unexpected("save summary: room absent from ARM");
+  if (match == nullptr) {
+    return std::unexpected("save summary: room absent from area map");
+  }
+  if (!match->name) {
+    return std::unexpected("save summary: area map room has no name");
+  }
+  const auto encoded = Content::EncodeAreaRoomName(
+      *match->name, std::format("{} room name", area->id));
+  if (!encoded) {
+    return std::unexpected(std::format("save summary: {}", encoded.error()));
+  }
+  std::vector<char> name(encoded->size());
+  std::ranges::transform(*encoded, name.begin(), [](std::byte value) {
+    return static_cast<char>(value);
+  });
   if (!IsRoomName(name)) {
-    return std::unexpected("save summary: invalid encoded ARM room name");
+    return std::unexpected("save summary: invalid encoded area map room name");
   }
   return name;
 }
-
 std::expected<int, std::string> LocationArtwork(const Content::DataStore& store,
                                                 const Location& location) {
   const auto room_id =
@@ -555,13 +512,13 @@ std::expected<NativeFileSummary, std::string> DescribeNativeFile(
   if (document.new_game_entry) {
     NativeFileSummary summary;
     constexpr std::string_view kClearName = "CLEAR GAME";
-    for (std::size_t index = 0; index < kClearName.size(); ++index) {
-      const auto c = kClearName[index];
-      summary.room_name[index] = static_cast<char>(
-          c == ' ' ? VS::Core::TextCode::kSpace : c - 'A' + kGlyphUppercase);
+    summary.room_name.reserve(kClearName.size() + 1);
+    for (const char c : kClearName) {
+      summary.room_name.push_back(static_cast<char>(
+          c == ' ' ? VS::Core::TextCode::kSpace : c - 'A' + kGlyphUppercase));
     }
-    summary.room_name[kClearName.size()] =
-        static_cast<char>(VS::Core::TextCode::kTerminator);
+    summary.room_name.push_back(
+        static_cast<char>(VS::Core::TextCode::kTerminator));
     // F03601 sets saveLocation=0x30, outside the ordinary save-point artwork.
     summary.location_artwork = -1;
     return summary;

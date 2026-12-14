@@ -160,11 +160,10 @@ std::int32_t LoadBackground(BackgroundLoadHost& host, std::int32_t& step,
 // decomp: MENU5.PRG loadArmFile (src/MENU/MENU5.PRG/4D8.c:458; was
 // _loadArmFile).
 SceneMapLoad LoadSceneMap(SceneMapHost& host, SceneMapView& view,
-                          SceneMapProgress& progress,
-                          std::span<const DiscFileRange> files) {
+                          SceneMapProgress& progress) {
   if (progress.map_paling.empty()) return SceneMapLoad::kRefused;
   progress.map_paling[0] = 1;
-  if (!host.HasSceneBuffer()) {
+  if (!host.HasScene()) {
     if ((progress.room_flags & kRestoreRoomFlag) != 0) {
       progress.room_flags |= kRestoredRoomFlag;
     }
@@ -181,7 +180,7 @@ SceneMapLoad LoadSceneMap(SceneMapHost& host, SceneMapView& view,
     std::int32_t scene = host.CurrentSceneId();
     if (scene >= kSceneCount) scene = 0;
     view.current_scene = scene;
-    if (scene < 0 || static_cast<std::size_t>(scene) >= files.size() ||
+    if (scene < 0 ||
         static_cast<std::size_t>(scene) >= progress.map_paling.size()) {
       return SceneMapLoad::kRefused;
     }
@@ -197,14 +196,9 @@ SceneMapLoad LoadSceneMap(SceneMapHost& host, SceneMapView& view,
     view.menu_commands_state = kMapCommandsState;
     view.ui_animation_state = 0;
     view.is_paling = progress.map_paling[at];
-    host.AllocateSceneBuffer(files[at].bytes);
-    host.AllocateSceneRead(scene);
-    host.EnqueueSceneRead();
+    if (!host.BeginSceneLoad(scene)) return SceneMapLoad::kRefused;
     return SceneMapLoad::kLoading;
   }
-  if (host.SceneReadState() != kDiscReadLoaded) return SceneMapLoad::kLoading;
-  host.ReleaseSceneRead();
-  host.ResolveRoomNames();
   host.RestoreRoomVisits();
   host.ScaleRooms(kMapRoomScale);
   view.current_room = host.InitialRoom();

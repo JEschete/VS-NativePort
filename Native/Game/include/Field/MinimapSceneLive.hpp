@@ -1,21 +1,15 @@
 #pragma once
 // Hand-maintained (tools/port/owned.csv).
-// Binds the typed map scene to generated callers: the ARM scene buffers, the
-// current room instance's minimap records, explicit projection, the frame
-// primitive buffer and door state flags.
+// Binds the field minimap to generated callers: the current room instance's
+// minimap records, explicit projection, the frame primitive buffer and door
+// state flags.
 
-#include <cstddef>
 #include <optional>
 
 #include "Core/Math/Projection.hpp"
 #include "Field/MinimapScene.hpp"
 
 namespace VS::Field {
-
-// Resolves a loaded scene in place and returns its room-name table, which
-// stays inside (and lives as long as) the caller's scene buffer. Throws
-// std::runtime_error for a missing or malformed scene.
-MapRoomName* ResolveLiveSceneRoomData(void* data, std::size_t size);
 
 // Draws the current room's minimap records, as far as they are visited, into
 // the current frame's ordering table through an independent view and

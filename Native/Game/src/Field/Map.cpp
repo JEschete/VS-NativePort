@@ -3,18 +3,14 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <span>
 #include <vector>
 
+#include "Content/AreaMap.hpp"
 #include "Core/Math/ScalarMath.hpp"
 
 namespace VS::Field {
 namespace {
-constexpr std::size_t kSceneCountBytes = 4;
-constexpr std::size_t kSceneRoomBytes = 12;
-constexpr std::size_t kRoomZoneOffset = 8;
-constexpr std::size_t kRoomMapOffset = 10;
 constexpr std::int32_t kVisitWordShift = 5;
 constexpr std::uint32_t kVisitBitMask = 0x1F;
 constexpr std::int32_t kMinimapTiltCosine = 2633;
@@ -27,13 +23,6 @@ constexpr std::size_t kBitsPerWord = 32;
 
 static_assert(kRoomVisitFlagWords * kBitsPerWord ==
               static_cast<std::size_t>(kRoomLocationCount));
-
-template <typename T>
-T ReadScalar(std::span<const std::byte> bytes, std::size_t offset) {
-  T value{};
-  std::memcpy(&value, bytes.subspan(offset, sizeof(T)).data(), sizeof(T));
-  return value;
-}
 
 std::uint32_t VisitBit(std::int32_t location,
                        const RoomVisitFlags& room_flags) {
@@ -56,29 +45,18 @@ std::uint8_t SetMinimapVisible(std::uint8_t& visibility, std::int32_t visible) {
 
 // decomp: BATTLE.PRG vs_battle_setRoomsUnk0
 // (src/BATTLE/BATTLE.PRG/146C.c:15884)
-bool RestoreSceneRoomVisits(std::span<std::byte> scene,
-                            const RoomVisitFlags& room_flags,
-                            RoomLocationIndex& locations) {
-  if (scene.size() < kSceneCountBytes) return false;
-  const auto room_count = ReadScalar<std::int32_t>(scene, 0);
-  if (room_count < 0 ||
-      static_cast<std::size_t>(room_count) >
-          (scene.size() - kSceneCountBytes) / kSceneRoomBytes) {
-    return false;
+std::vector<std::uint32_t> RestoreSceneRoomVisits(
+    std::span<const Content::AreaMapRoom> rooms,
+    const RoomVisitFlags& room_flags, RoomLocationIndex& locations) {
+  std::vector<std::uint32_t> visited;
+  visited.reserve(rooms.size());
+  for (const Content::AreaMapRoom& room : rooms) {
+    const std::int32_t zone_id = static_cast<std::int16_t>(room.zone);
+    const auto slot = static_cast<std::int32_t>(room.slot);
+    visited.push_back(
+        VisitBit(locations.LocationId(zone_id, slot), room_flags));
   }
-  for (std::size_t room = 0; room < static_cast<std::size_t>(room_count);
-       ++room) {
-    const auto record = scene.subspan(
-        kSceneCountBytes + (room * kSceneRoomBytes), kSceneRoomBytes);
-    const std::int32_t zone_id =
-        ReadScalar<std::int16_t>(record, kRoomZoneOffset);
-    const std::int32_t map_id =
-        ReadScalar<std::int16_t>(record, kRoomMapOffset);
-    const std::int32_t location = locations.LocationId(zone_id, map_id - 1);
-    const std::uint32_t visited = VisitBit(location, room_flags);
-    std::memcpy(record.data(), &visited, sizeof(visited));
-  }
-  return true;
+  return visited;
 }
 
 std::vector<bool> MinimapRoomVisits(

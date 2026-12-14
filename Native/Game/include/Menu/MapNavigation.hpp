@@ -13,8 +13,8 @@
 // bounding-box center, snapping and easing the map onto it, scaling the room
 // vertices, the initial room and stepping to the next or previous visited
 // room. The rules work on typed room records, room-name links and per-room
-// vertex views; MapNavigationLive.hpp binds them to the ARM scene buffer and
-// the copied map globals. Nothing here projects or draws a room.
+// vertex views; MapNavigationLive.hpp binds them to the map terminal's open
+// area (AreaScene.hpp). Nothing here projects or draws a room.
 namespace VS::Menu::map {
 // The first three halfwords of a room vertex (SVECTOR); the fourth is never
 // read or written here.

@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <vector>
 
 #include "Menu/Framework/Prompts.hpp"
 #include "Menu/MapMarkers.hpp"
@@ -39,12 +40,9 @@ using CompassCorners = std::array<CompassPoint, kQuadCorners>;
 
 // ---------------------------------------------------------------- rooms --
 
-// An SVECTOR of the room's vertex table.
-struct RoomVertex {
-  std::int16_t x = 0;
-  std::int16_t y = 0;
-  std::int16_t z = 0;
-};
+// A plan vertex in the map's model units, after the terminal's scaling and
+// centering.
+using RoomVertex = MapVertex;
 
 // RotTransPers' results: the screen position, the ordering-table depth it
 // returns and the depth-cue interpolation it stores.
@@ -66,13 +64,38 @@ struct ProjectedVertex {
                          const ProjectedVertex&) = default;
 };
 
-// The rows a room's byte indices reach. Rows past the room's vertex count
-// keep what an earlier room projected, as the original's scratchpad does.
-inline constexpr std::size_t kRoomVertexCapacity = 256;
-using RoomWorkspace = std::array<ProjectedVertex, kRoomVertexCapacity>;
+// One projected row per room vertex (the original's scratchpad table); a
+// room of any size fits.
+using RoomWorkspace = std::vector<ProjectedVertex>;
+
+inline constexpr std::size_t kTriangleCorners = 3;
+inline constexpr std::size_t kEdgeEnds = 2;
+
+// A room marker: its vertex, the area an exit's label names (0xFF for
+// none), its kind bits (Content::AreaMapMarkerKind) and the door state whose
+// lock icon replaces it (0 for none).
+struct RoomMarker {
+  std::uint32_t vertex = 0;
+  std::uint8_t label_id = 0;
+  std::uint8_t flags = 0;
+  std::uint8_t door_state = 0;
+
+  friend bool operator==(const RoomMarker&, const RoomMarker&) = default;
+};
+
+// A room's plan: its vertices and the vertex indices of its filled
+// triangles and quads (corners in order around the face), outlines and dim
+// edges, and its markers.
+struct RoomPlan {
+  std::span<const RoomVertex> vertices;
+  std::span<const std::array<std::uint32_t, kTriangleCorners>> triangles;
+  std::span<const std::array<std::uint32_t, kQuadCorners>> quads;
+  std::span<const std::array<std::uint32_t, kEdgeEnds>> outlines;
+  std::span<const std::array<std::uint32_t, kEdgeEnds>> dim_edges;
+  std::span<const RoomMarker> markers;
+};
 
 // A gouraud triangle (POLY_G3) or quad (POLY_G4) in packet corner order.
-inline constexpr std::size_t kTriangleCorners = 3;
 struct RoomTriangle {
   std::array<ScreenPoint, kTriangleCorners> corners{};
   std::array<Rgb, kTriangleCorners> colors{};
@@ -129,9 +152,8 @@ enum class RoomDrawResult : std::uint8_t {
   kDrawn,
   // A vertex projected outside the drawn depth range; the original's 0.
   kOutOfDepthRange,
-  // A count or table reaches past the room's bytes, the room has more
-  // vertices than the workspace holds or the brightness steps are missing;
-  // nothing is projected or drawn.
+  // An index names no vertex of the room or the brightness steps are
+  // missing; nothing is projected or drawn.
   kMalformed,
 };
 
@@ -173,9 +195,8 @@ class RoomDrawHost {
 // _renderRoom: projects the room's vertices into `workspace`, stopping at
 // the first one outside depths [0x40, 0x7FF), then draws its fills (G3 and
 // G4), the four-pixel glow and core of its outlines, its dim edges and its
-// markers. `room` starts at the vertex count.
-[[nodiscard]] RoomDrawResult DrawRoom(RoomDrawHost& host,
-                                      std::span<const std::byte> room,
+// markers.
+[[nodiscard]] RoomDrawResult DrawRoom(RoomDrawHost& host, const RoomPlan& room,
                                       const RoomContext& context,
                                       RoomWorkspace& workspace);
 

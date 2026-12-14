@@ -1,10 +1,8 @@
 #pragma once
 // Hand-maintained (tools/port/owned.csv).
-// The ARM map scene: a room count, 12-byte room records, per-room vertex and
-// primitive tables and a trailing room-name table. Resolving rewrites each
-// record's payload length as its offset from that record, the form the map
-// menu reads. The field minimap draws the room's typed minimap records
-// (Content::RoomMinimapRoom, #198) instead, record 0 being the current room.
+// The field minimap: the room's typed minimap records
+// (Content::RoomMinimapRoom, #198), record 0 being the current room. The map
+// terminal draws the typed area maps instead (Menu/AreaScene.hpp, #201).
 
 #include <array>
 #include <cstddef>
@@ -17,10 +15,6 @@
 
 namespace VS::Field {
 
-inline constexpr std::size_t kMapSceneHeaderBytes = 4;
-inline constexpr std::size_t kMapSceneRoomRecordBytes = 12;
-inline constexpr std::size_t kMapSceneRoomNameBytes = 36;
-inline constexpr std::size_t kMapRoomNameChars = 32;
 inline constexpr std::size_t kMinimapMaximumVertices = 256;
 inline constexpr std::size_t kMinimapTriangleCorners = 3;
 inline constexpr std::size_t kMinimapQuadCorners = 4;
@@ -90,35 +84,6 @@ class MinimapRenderer {
   virtual void Finish() = 0;
 };
 
-// The scene's on-disc records. Readers copy them out of the scene's bytes;
-// these name the fields and fix the layout.
-// decomp: vs_Scene (src/BATTLE/BATTLE.PRG/mpd.h:114, formerly vs_battle_scene)
-// without its zero-length rooms[]: the room records follow the header.
-struct MapScene {
-  std::int32_t room_count;
-};
-// decomp: vs_Room (src/BATTLE/BATTLE.PRG/mpd.h:109, formerly vs_battle_room)
-struct MapRoomRecord {
-  std::int32_t visited;
-  // The room payload's byte length on disc; ResolveSceneRoomData rewrites it
-  // as the payload's offset from this record.
-  std::uint32_t data_offset;
-  std::int16_t zone_id;
-  std::int16_t map_id;
-};
-// decomp: vs_RoomName (src/BATTLE/BATTLE.PRG/mpd.h:238, formerly
-// vs_battle_roomName)
-struct MapRoomName {
-  std::array<char, kMapRoomNameChars> name;
-  std::int16_t previous;
-  std::int16_t next;
-};
-static_assert(sizeof(MapScene) == kMapSceneHeaderBytes);
-static_assert(sizeof(MapRoomRecord) == kMapSceneRoomRecordBytes);
-static_assert(sizeof(MapRoomName) == kMapSceneRoomNameBytes);
-
-[[nodiscard]] bool IsValidMapScene(std::span<const std::byte> scene);
-
 struct SceneRoomAddress {
   std::int16_t zone_id = 0;
   std::int16_t map_id = 0;
@@ -140,11 +105,6 @@ struct SceneRoomAddress {
 // false when the current room lacks the door.
 bool MarkEntranceDoorOnSceneMap(std::span<Content::RoomMinimapRoom> rooms,
                                 std::int32_t door_index);
-
-// Validates an unresolved scene, rewrites its room payload lengths as
-// record-relative offsets and returns the byte offset of the room names.
-// Throws std::runtime_error for a malformed scene, leaving it unchanged.
-std::size_t ResolveSceneRoomData(std::span<std::byte> scene);
 
 // Draws the visited rooms of a room's minimap, one visit mark per record:
 // record 0's fills, lines and doors and the other records' bright lines.

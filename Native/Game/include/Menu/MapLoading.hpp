@@ -12,7 +12,7 @@
 // The area map's area list, background and scene-map loading (MENU5.PRG
 // 4D8.c:129-238, 448-520 and 979-1045): the visited-area chooser's rows,
 // cursor and polling, the area-name title row, the menu-ready poll, the
-// background image's read-and-upload steps and the ARM scene map's read and
+// background image's read-and-upload steps and the typed area map's open and
 // view reset. The rules keep their state (the chooser's step, background step
 // and map view) and reach the menu rows, disc reads, heap, image uploads and
 // loaded scene through small hosts. Legacy live adapters use copied globals;
@@ -20,7 +20,7 @@
 // The loaded scene's rooms are scaled, chosen and centered by
 // MapNavigation.hpp's rules through the scene-map host.
 namespace VS::Menu::map {
-// _sceneArmFiles' and areaFlags' extent: scenes 0 to 31.
+// The area maps' and areaFlags' extent: scenes 0 to 31.
 inline constexpr std::int32_t kSceneCount = 32;
 // More area rows than this scroll.
 inline constexpr std::int32_t kVisibleAreaRows = 8;
@@ -292,9 +292,8 @@ inline constexpr std::int32_t kMapRoomScale = 4;
 inline constexpr std::int32_t kMapFogNear = 768;
 inline constexpr std::int32_t kCurrentAreaNameColor = 1;
 
-// The ARM scene buffer and its read are the host's: the buffer from
-// AllocateSceneBuffer for as long as the map is open, the read from
-// AllocateSceneRead until ReleaseSceneRead.
+// The open area (AreaScene.hpp) is the host's, from BeginSceneLoad for as
+// long as the map is open.
 class SceneMapHost {
  public:
   SceneMapHost() = default;
@@ -304,23 +303,15 @@ class SceneMapHost {
   SceneMapHost& operator=(SceneMapHost&&) = delete;
   virtual ~SceneMapHost() = default;
 
-  // vs_battle_sceneBuffer != NULL.
-  [[nodiscard]] virtual bool HasSceneBuffer() = 0;
+  // An area is open (vs_battle_sceneBuffer != NULL).
+  [[nodiscard]] virtual bool HasScene() = 0;
   // The camera yaw halfword (scratch 22).
   [[nodiscard]] virtual std::uint16_t CameraYaw() = 0;
   // vs_battle_getCurrentSceneId.
   [[nodiscard]] virtual std::int32_t CurrentSceneId() = 0;
-  // vs_main_allocHeapR into vs_battle_sceneBuffer.
-  virtual void AllocateSceneBuffer(std::int32_t bytes) = 0;
-  // vs_main_allocateCdQueueSlot of _sceneArmFiles[scene].
-  virtual void AllocateSceneRead(std::int32_t scene) = 0;
-  // vs_main_cdEnqueue of the read into the buffer.
-  virtual void EnqueueSceneRead() = 0;
-  [[nodiscard]] virtual std::int32_t SceneReadState() = 0;
-  // vs_main_freeCdQueueSlot.
-  virtual void ReleaseSceneRead() = 0;
-  // vs_battle_initSceneAndGetRoomNames into _roomNamesTable.
-  virtual void ResolveRoomNames() = 0;
+  // Opens area `scene` from the content catalog, where the original reads
+  // its ARM file; false when the catalog has no such area.
+  [[nodiscard]] virtual bool BeginSceneLoad(std::int32_t scene) = 0;
   // vs_battle_setRoomsUnk0.
   virtual void RestoreRoomVisits() = 0;
   // _scaleRoomVertices, _getCurrentRoomIndex and _snapMapToRoom.
@@ -336,15 +327,13 @@ class SceneMapHost {
 };
 
 // _loadArmFile's results; kRefused is the native refusal of a scene id below
-// zero or past `scene_files`, where the original reads before or past its
-// tables.
+// zero or past the paling bytes, where the original reads before or past its
+// tables, and of an area the catalog lacks.
 enum class SceneMapLoad : std::uint8_t { kLoading, kLoaded, kRefused };
 
-// _loadArmFile: without a scene buffer, resets `view` for the current scene
-// and starts reading its ARM file (kLoading); then, once the read has loaded,
-// releases it and prepares the scene (names, visits, scale, the initial room
-// centered, fog and the area name) (kLoaded).
+// _loadArmFile: without an open area, resets `view` for the current scene
+// and opens its area (kLoading); on the next call prepares it (visits,
+// scale, the initial room centered, fog and the area name) (kLoaded).
 [[nodiscard]] SceneMapLoad LoadSceneMap(SceneMapHost& host, SceneMapView& view,
-                                        SceneMapProgress& progress,
-                                        std::span<const DiscFileRange> files);
+                                        SceneMapProgress& progress);
 }  // namespace VS::Menu::map

@@ -106,11 +106,14 @@ class MapMenuHost {
   virtual void DismissRoomText() = 0;
   virtual std::int32_t PollAreas(bool initialize) = 0;
   virtual void ShowAreaName(std::int32_t scene, bool current) = 0;
-  virtual bool BeginSceneRead(std::int32_t scene, DiscFileRange file) = 0;
+  // Opens area `scene` beside the shown one; false when the catalog has no
+  // such area.
+  virtual bool BeginSceneRead(std::int32_t scene) = 0;
+  // kDiscReadLoaded once the area BeginSceneRead opened is ready.
   virtual std::int32_t SceneReadState() = 0;
-  // Releases the read, replaces the old buffer, resolves names and visits,
-  // and scales by four. The caller then chooses and centers the room.
-  virtual bool InstallSceneRead(std::int32_t scene, DiscFileRange file) = 0;
+  // Replaces the shown area with the opened one, restores its visits and
+  // scales by four. The caller then chooses and centers the room.
+  virtual bool InstallSceneRead(std::int32_t scene) = 0;
   virtual bool FreeScene() = 0;
   virtual std::int32_t InitialRoom() = 0;
   virtual void CenterOnRoom(std::int32_t room) = 0;
@@ -126,8 +129,7 @@ class MapMenuHost {
 [[nodiscard]] std::optional<std::int32_t> UpdateMapMenu(
     MapMenuHost& host, MapMenuState& state, const MapInput& input,
     std::span<const std::uint8_t> paling,
-    std::span<const std::int32_t> scene_rows,
-    std::span<const DiscFileRange> files);
+    std::span<const std::int32_t> scene_rows);
 
 struct MapScreenState {
   std::int32_t load_delay = 0;

@@ -225,16 +225,13 @@ bool ProcessInput(MapMenuHost& host, MapMenuState& state, const MapInput& input,
   return true;
 }
 
-bool ValidScene(std::int32_t scene, std::span<const std::uint8_t> paling,
-                std::span<const DiscFileRange> files) {
-  return scene >= 0 && static_cast<std::size_t>(scene) < paling.size() &&
-         static_cast<std::size_t>(scene) < files.size();
+bool ValidScene(std::int32_t scene, std::span<const std::uint8_t> paling) {
+  return scene >= 0 && static_cast<std::size_t>(scene) < paling.size();
 }
 
 bool ProcessArea(MapMenuHost& host, MapMenuState& state,
                  std::span<const std::uint8_t> paling,
-                 std::span<const std::int32_t> rows,
-                 std::span<const DiscFileRange> files) {
+                 std::span<const std::int32_t> rows) {
   host.DrawFrame();
   auto& view = state.view;
   state.selected_map = host.PollAreas(false);
@@ -259,16 +256,13 @@ bool ProcessArea(MapMenuHost& host, MapMenuState& state,
     return false;
   }
   const auto scene = rows[state.selected_map];
-  if (!ValidScene(scene, paling, files) || files[scene].bytes <= 0 ||
-      files[scene].bytes % sizeof(std::uint32_t) != 0) {
-    return false;
-  }
+  if (!ValidScene(scene, paling)) return false;
   const auto old_scene = view.current_scene;
   const auto old_paling = view.is_paling;
   view.is_paling = paling[old_scene];
   view.current_scene = scene;
   view.menu_state = kReadPhase;
-  if (!host.BeginSceneRead(scene, files[scene])) {
+  if (!host.BeginSceneRead(scene)) {
     view.current_scene = old_scene;
     view.is_paling = old_paling;
     view.menu_state = kAreaPhase;
@@ -373,10 +367,9 @@ bool DrawFrame(MapFrameHost& host, bool jammed, bool leaving_jammed_scene) {
 std::optional<std::int32_t> UpdateMapMenu(
     MapMenuHost& host, MapMenuState& state, const MapInput& input,
     std::span<const std::uint8_t> paling,
-    std::span<const std::int32_t> scene_rows,
-    std::span<const DiscFileRange> files) {
+    std::span<const std::int32_t> scene_rows) {
   auto& view = state.view;
-  if (!ValidScene(view.current_scene, paling, files)) return std::nullopt;
+  if (!ValidScene(view.current_scene, paling)) return std::nullopt;
   host.SetFarColorBlack();
   state.label_y = kLabelY;
   if (Down(input.pressed, MapButton::kSelect)) view.trigger_hide_ui ^= 1;
@@ -408,7 +401,7 @@ std::optional<std::int32_t> UpdateMapMenu(
       if (!ProcessInput(host, state, input, jammed)) return std::nullopt;
       break;
     case kAreaPhase:
-      if (!ProcessArea(host, state, paling, scene_rows, files)) {
+      if (!ProcessArea(host, state, paling, scene_rows)) {
         return std::nullopt;
       }
       break;
@@ -430,8 +423,7 @@ std::optional<std::int32_t> UpdateMapMenu(
       if (host.SceneReadState() == kDiscReadLoaded &&
           view.geometry_offset_x >= kSlideExtent) {
         view.is_paling = 0;
-        if (!host.InstallSceneRead(view.current_scene,
-                                   files[view.current_scene])) {
+        if (!host.InstallSceneRead(view.current_scene)) {
           return std::nullopt;
         }
         view.current_room = host.InitialRoom();

@@ -6,30 +6,24 @@
 // depth cue, the frame's primitive cursor and ordering table, the map
 // markers (MapMarkersLive.hpp), text box 0, the button and caption glyphs
 // and MENU5.PRG's area map state (Menu/Map.hpp). Legacy entries keep their
-// original call shape; owned helpers receive screen state explicitly. A room
-// outside the menu's loaded scene, a malformed room, a scene
-// outside the state flags, an over-full label queue, an oversized backdrop
-// and a primitive buffer or ordering-table entry without room are refused
-// and logged, where the original reads or writes unchecked.
-
-namespace VS::Field {
-struct MapScene;
-}  // namespace VS::Field
+// original call shape; owned helpers receive screen state and the open area
+// (AreaScene.hpp) explicitly. A room outside the open area, a room index
+// naming no vertex, a scene outside the state flags, an over-full label
+// queue, an oversized backdrop and a primitive buffer or ordering-table entry
+// without room are refused and logged, where the original reads or writes
+// unchecked.
 
 namespace VS::Menu::Framework {
 struct Context;
 }
 
 namespace VS::Menu::map {
+class AreaScene;
 struct SceneMapView;
 
-void LiveDrawVisitedRooms(Field::MapScene* scene);
 // `context` is the owned screen's framework context for the labels' row.
-void LiveDrawVisitedRoomsOwned(Field::MapScene* scene, const SceneMapView& view,
+void LiveDrawVisitedRoomsOwned(const AreaScene& scene, const SceneMapView& view,
                                Framework::Context* context = nullptr);
-// `room_data` must lie in the ARM scene the menu loaded; 1 when drawn, 0
-// otherwise.
-int LiveDrawRoom(int room_index, void* room_data, int zone_id, int map_id);
 void LiveDrawControlBackdrop(int x, int y, int w, int h);
 void LiveDrawControls();
 void LiveDrawControlsContext(Framework::Context& context);

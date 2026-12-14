@@ -667,6 +667,7 @@
     <ClInclude Include="include\TestSupport\ActionRoot.hpp" />
     <ClInclude Include="include\TestSupport\ActionSequenceFixture.hpp" />
     <ClInclude Include="include\TestSupport\ActorRecordTableScope.hpp" />
+    <ClInclude Include="include\TestSupport\AreaScenes.hpp" />
     <ClInclude Include="include\TestSupport\AudioCatalogRoot.hpp" />
     <ClInclude Include="include\TestSupport\AudioConversionFixture.hpp" />
     <ClInclude Include="include\TestSupport\BattleCatalogRoot.hpp" />

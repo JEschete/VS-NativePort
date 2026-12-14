@@ -9,10 +9,10 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "Battle/Hud.hpp"
-#include "Battle/StatusEffects.hpp"
 #include "Content/DiscQueue.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Legacy/Psx.hpp"
+#include "Menu/AreaScene.hpp"
 #include "Menu/Map.hpp"
 #include "Menu/MapLoading.hpp"
 #include "Menu/MapLoadingLive.hpp"
@@ -317,20 +317,14 @@ TEST_CASE("A background step outside both does nothing", "[map-loading]") {
 
 class FakeSceneMap final : public map::SceneMapHost {
  public:
-  bool HasSceneBuffer() override { return buffer; }
+  bool HasScene() override { return open; }
   std::uint16_t CameraYaw() override { return yaw; }
   std::int32_t CurrentSceneId() override { return scene; }
-  void AllocateSceneBuffer(std::int32_t bytes) override {
-    buffer = true;
-    events.push_back("buffer " + std::to_string(bytes));
+  bool BeginSceneLoad(std::int32_t load_scene) override {
+    events.push_back("open " + std::to_string(load_scene));
+    open = available;
+    return available;
   }
-  void AllocateSceneRead(std::int32_t read_scene) override {
-    events.push_back("read " + std::to_string(read_scene));
-  }
-  void EnqueueSceneRead() override { events.emplace_back("enqueue"); }
-  std::int32_t SceneReadState() override { return state; }
-  void ReleaseSceneRead() override { events.emplace_back("release"); }
-  void ResolveRoomNames() override { events.emplace_back("names"); }
   void RestoreRoomVisits() override { events.emplace_back("visits"); }
   void ScaleRooms(std::int32_t factor) override {
     events.push_back("scale " + std::to_string(factor));
@@ -352,23 +346,14 @@ class FakeSceneMap final : public map::SceneMapHost {
                      std::to_string(color));
   }
 
-  bool buffer = false;
+  bool open = false;
+  bool available = true;
   std::uint16_t yaw = 0;
   std::int32_t scene = 0;
-  std::int32_t state = 0;
   std::vector<std::string> events;
 };
 
-std::array<map::DiscFileRange, map::kSceneCount> SceneFiles() {
-  std::array<map::DiscFileRange, map::kSceneCount> files{};
-  for (std::size_t scene = 0; scene < files.size(); ++scene) {
-    files[scene] = {.sector = static_cast<std::int32_t>(1000 + scene),
-                    .bytes = static_cast<std::int32_t>(0x100 * (scene + 1))};
-  }
-  return files;
-}
-
-TEST_CASE("Opening the scene map resets the view and starts the read",
+TEST_CASE("Opening the scene map resets the view and opens the area",
           "[map-loading]") {
   FakeSceneMap host;
   host.yaw = 0x900;
@@ -380,9 +365,7 @@ TEST_CASE("Opening the scene map resets the view and starts the read",
   view.camera_position = {.x = 5, .y = 6, .z = 7, .pad = 8};
   view.current_room = 9;
   view.menu_state = 4;
-  const auto files = SceneFiles();
-  CHECK(map::LoadSceneMap(host, view, progress, files) ==
-        map::SceneMapLoad::kLoading);
+  CHECK(map::LoadSceneMap(host, view, progress) == map::SceneMapLoad::kLoading);
   CHECK(paling[0] == 1);
   CHECK(progress.room_flags == 0xC00001U);
   // 0x800 - 0x900 wraps to the halfword 0xFF00.
@@ -397,63 +380,61 @@ TEST_CASE("Opening the scene map resets the view and starts the read",
   expected.menu_commands_state = 5;
   expected.is_paling = 7;
   CHECK(view == expected);
-  CHECK(host.events ==
-        std::vector<std::string>{"buffer 1024", "read 3", "enqueue"});
+  CHECK(host.events == std::vector<std::string>{"open 3"});
 }
 
-TEST_CASE("Scenes past the ARM files fall back and below zero are refused",
+TEST_CASE("Scenes past the area maps fall back and below zero are refused",
           "[map-loading]") {
   FakeSceneMap host;
-  host.scene = 32;
+  host.scene = map::kSceneCount;
   std::array<std::uint8_t, map::kSceneCount> paling{};
   map::SceneMapProgress progress{.map_paling = paling, .room_flags = 1U};
   map::SceneMapView view;
-  const auto files = SceneFiles();
-  CHECK(map::LoadSceneMap(host, view, progress, files) ==
-        map::SceneMapLoad::kLoading);
+  CHECK(map::LoadSceneMap(host, view, progress) == map::SceneMapLoad::kLoading);
   CHECK(view.current_scene == 0);
   CHECK(progress.room_flags == 1U);
-  CHECK(host.events ==
-        std::vector<std::string>{"buffer 256", "read 0", "enqueue"});
+  CHECK(host.events == std::vector<std::string>{"open 0"});
   FakeSceneMap negative;
   negative.scene = -1;
-  CHECK(map::LoadSceneMap(negative, view, progress, files) ==
+  CHECK(map::LoadSceneMap(negative, view, progress) ==
         map::SceneMapLoad::kRefused);
   CHECK(negative.events.empty());
   map::SceneMapProgress none;
-  CHECK(map::LoadSceneMap(negative, view, none, files) ==
-        map::SceneMapLoad::kRefused);
+  CHECK(map::LoadSceneMap(negative, view, none) == map::SceneMapLoad::kRefused);
 }
 
-TEST_CASE("The scene map waits for its read then prepares the rooms",
+TEST_CASE("An area the catalog lacks is refused and stays closed",
           "[map-loading]") {
   FakeSceneMap host;
-  host.buffer = true;
-  host.state = 2;
+  host.scene = 5;
+  host.available = false;
+  std::array<std::uint8_t, map::kSceneCount> paling{};
+  map::SceneMapProgress progress{.map_paling = paling};
+  map::SceneMapView view;
+  CHECK(map::LoadSceneMap(host, view, progress) == map::SceneMapLoad::kRefused);
+  CHECK_FALSE(host.open);
+  CHECK(host.events == std::vector<std::string>{"open 5"});
+}
+
+TEST_CASE("The open area prepares its rooms on the next call",
+          "[map-loading]") {
+  FakeSceneMap host;
+  host.open = true;
   std::array<std::uint8_t, map::kSceneCount> paling{};
   map::SceneMapProgress progress{.map_paling = paling};
   map::SceneMapView view;
   view.current_room = 1;
   view.current_scene = 12;
-  const auto files = SceneFiles();
-  CHECK(map::LoadSceneMap(host, view, progress, files) ==
-        map::SceneMapLoad::kLoading);
-  CHECK(host.events.empty());
+  CHECK(map::LoadSceneMap(host, view, progress) == map::SceneMapLoad::kLoaded);
   CHECK(paling[0] == 1);
-  host.state = map::kDiscReadLoaded;
-  CHECK(map::LoadSceneMap(host, view, progress, files) ==
-        map::SceneMapLoad::kLoaded);
   CHECK(view.current_room == 6);
-  CHECK(host.events == std::vector<std::string>{
-                           "release", "names", "visits", "scale 4", "center 6",
-                           "fog 768", "far 000", "name 12 1"});
+  CHECK(host.events == std::vector<std::string>{"visits", "scale 4", "center 6",
+                                                "fog 768", "far 000",
+                                                "name 12 1"});
 }
-
 struct LiveLoadingState {
   LiveLoadingState()
-      : arm(VS::Battle::sceneBuffer),
-        slot(map::AreaMap().scene_cd_queue_slot),
-        scene(map::AreaMap().current_scene),
+      : scene(map::AreaMap().current_scene),
         scene_row(map::AreaMap().current_scene_row),
         room(map::AreaMap().current_room_index),
         map_row(map::AreaMap().current_map_row),
@@ -464,8 +445,6 @@ struct LiveLoadingState {
   LiveLoadingState(LiveLoadingState&&) = delete;
   LiveLoadingState& operator=(LiveLoadingState&&) = delete;
   ~LiveLoadingState() {
-    VS::Battle::sceneBuffer = arm;
-    map::AreaMap().scene_cd_queue_slot = slot;
     map::AreaMap().current_scene = scene;
     map::AreaMap().current_scene_row = scene_row;
     map::AreaMap().current_room_index = room;
@@ -474,8 +453,6 @@ struct LiveLoadingState {
     map::AreaMap().scene_row_id_map = rows;
   }
 
-  void* arm;
-  VS::Content::DiscQueueSlot* slot;
   int scene;
   int scene_row;
   int room;
@@ -483,7 +460,6 @@ struct LiveLoadingState {
   int areas;
   std::array<std::int32_t, map::kSceneCount> rows;
 };
-
 TEST_CASE("The live chooser without visited areas lists nothing",
           "[map-loading-live]") {
   const LiveLoadingState saved;
@@ -507,23 +483,11 @@ TEST_CASE("The live area list refuses missing text and names",
   CHECK(map::AreaMap().current_map_row == -1);
 }
 
-TEST_CASE("The live scene map refuses a missing read or scene",
+TEST_CASE("The live area refuses a scene outside the area maps",
           "[map-loading-live]") {
-  const LiveLoadingState saved;
-  std::array<std::byte, 16> buffer{};
-  VS::Battle::sceneBuffer = buffer.data();
-  map::AreaMap().current_room_index = 3;
-  map::AreaMap().current_scene = 40;
-  CHECK(map::LiveLoadSceneMap() == 0);
-  map::AreaMap().current_scene = -1;
-  CHECK(map::LiveLoadSceneMap() == 0);
-  map::AreaMap().current_scene = 2;
-  map::AreaMap().scene_cd_queue_slot = nullptr;
-  CHECK(map::LiveLoadSceneMap() == 0);
-  CHECK(map::AreaMap().current_room_index == 3);
-  CHECK(map::AreaMap().current_scene == 2);
+  CHECK_FALSE(map::OpenLiveAreaScene(-1).has_value());
+  CHECK_FALSE(map::OpenLiveAreaScene(map::kSceneCount).has_value());
 }
-
 struct LiveBackgroundState {
   LiveBackgroundState()
       : counts(VS::Content::discRequestCounts),

@@ -63,7 +63,7 @@ Native\data\
     armor\ shields\ ...            (as discovered per CONTENT_LEDGER)
     zud\<ZUD>.json                 (enemy archetype: names SHP/WEP/SEQ outputs; a part no OBJ file holds stays beside it, §6.2.5)
   rooms\<MAPxxx>\room.json         (navigation, effects, gameplay by id) + geometry.gltf (room geometry), §6.3
-  rooms\automap\<ARM>.json         (minimap scenes per area: display geometry, doors, room names by string id)
+  areas\<slug>.json                (area maps by area id: rooms by id, plan geometry, markers, NEXT order, names; #201)
   textures\<dir>\<name>.png        (TIM/GIM/FBT/standalone images, §6.4) + <name>.image.json
                                    (+ <name>.palettes.png when an image has several palettes)
     actors\<ETM>\<MODEL>.png       (actor-bound texture regions + .image.json, §6.2.1, §6.2.2)

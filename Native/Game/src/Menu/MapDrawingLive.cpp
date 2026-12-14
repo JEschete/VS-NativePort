@@ -6,14 +6,10 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
-#include <functional>
 #include <optional>
 #include <span>
 #include <string_view>
-#include <vector>
 
-#include "Battle/StatusEffects.hpp"
 #include "Core/Log.hpp"
 #include "Core/Math/Matrix.hpp"
 #include "Core/Math/Projection.hpp"
@@ -21,8 +17,8 @@
 #include "Core/Math/ScalarMath.hpp"
 #include "Field/Doors.hpp"
 #include "Field/Gimmicks.hpp"
-#include "Field/MinimapScene.hpp"
 #include "Legacy/Psx.hpp"
+#include "Menu/AreaScene.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/TextBoxes.hpp"
@@ -30,7 +26,6 @@
 #include "Menu/MapDrawing.hpp"
 #include "Menu/MapLoading.hpp"
 #include "Menu/MapMarkersLive.hpp"
-#include "Menu/MapSceneStorageLive.hpp"
 #include "Menu/TextBoxStateLive.hpp"
 #include "Render/DepthCueLive.hpp"
 #include "Render/FrameProjection.hpp"
@@ -73,8 +68,6 @@ using VS::Legacy::TILE;
 
 namespace VS::Menu::map {
 namespace {
-constexpr std::size_t kWordBytes = 4;
-constexpr std::size_t kDataOffset = 4;
 // The state flags' map_paling bytes.
 constexpr int kMapPalingScenes = 32;
 // The ordering-table words the original links into.
@@ -96,7 +89,6 @@ struct LegendTexturePage {
 // The legend's slide starts and stops here (uiXOffset).
 constexpr int kHiddenLegendOffset = -128;
 
-static_assert(offsetof(Field::MapRoomRecord, data_offset) == kDataOffset);
 static_assert(std::size(VS::State::StateFlags{}.map_paling) ==
               kMapPalingScenes);
 
@@ -148,40 +140,6 @@ void Link(std::uint32_t* entry, Primitive* packet) {
 
 void StoreCompassBounds(const CompassCorners& corners) {
   std::ranges::copy(corners, AreaMap().compass_bounds.begin());
-}
-
-// The buffer `scene` was loaded into: the ARM scene the menu loaded
-// (MapNavigationLive.cpp).
-[[nodiscard]] std::optional<std::span<const std::byte>> SceneBytes(
-    const void* scene) {
-  if (scene == nullptr) return std::nullopt;
-  if (const auto loaded = BoundLiveMapScene(scene)) return *loaded;
-  if (scene == VS::Battle::sceneBuffer) {
-    if (AreaMap().current_scene < 0 || AreaMap().current_scene >= kSceneCount) {
-      return std::nullopt;
-    }
-    const int size = kSceneArmFiles[AreaMap().current_scene].size;
-    if (size < 0) return std::nullopt;
-    return std::span{static_cast<const std::byte*>(VS::Battle::sceneBuffer),
-                     static_cast<std::size_t>(size)};
-  }
-  return std::nullopt;
-}
-
-// The bytes from `data` to the end of the menu's loaded scene that holds it.
-[[nodiscard]] std::optional<std::span<const std::byte>> RoomBytes(
-    const void* data) {
-  const auto bytes = SceneBytes(VS::Battle::sceneBuffer);
-  if (!bytes || bytes->empty()) return std::nullopt;
-  const std::less_equal<const void*> not_after;
-  const std::less<const void*> before;
-  if (!not_after(bytes->data(), data) ||
-      !before(data, bytes->data() + bytes->size())) {
-    return std::nullopt;
-  }
-  const auto offset = static_cast<std::size_t>(
-      static_cast<const std::byte*>(data) - bytes->data());
-  return bytes->subspan(offset);
 }
 
 // Projects through the map's own camera and the shared projection, which the
@@ -300,9 +258,9 @@ struct RoomDrawingState {
   Core::Math::Transform3 camera;
 };
 
-[[nodiscard]] int DrawRoomBytes(std::span<const std::byte> room, int room_index,
-                                int zone_id, int map_id,
-                                const RoomDrawingState& state) {
+[[nodiscard]] RoomDrawResult DrawScenePlan(const RoomPlan& plan, int room_index,
+                                           int zone_id, int map_id,
+                                           const RoomDrawingState& state) {
   const RoomContext context{.room_index = room_index,
                             .current_room = state.current_room,
                             .scene_room = state.scene_room,
@@ -312,23 +270,18 @@ struct RoomDrawingState {
                             .map_id = map_id,
                             .brightness = std::span{kAshleyIconBrightness}};
   LiveRoomHost host(state.camera);
-  switch (DrawRoom(host, room, context, roomWorkspace)) {
-    case RoomDrawResult::kDrawn:
-      return 1;
-    case RoomDrawResult::kOutOfDepthRange:
-      return 0;
-    case RoomDrawResult::kMalformed:
-      Refuse("DrawRoom", "room tables reach past the scene");
-      return 0;
+  const RoomDrawResult result = DrawRoom(host, plan, context, roomWorkspace);
+  if (result == RoomDrawResult::kMalformed) {
+    Refuse("DrawRoom", "room index names no vertex");
   }
-  return 0;
+  return result;
 }
 
 void DrawLabelsWith(Framework::Context* context);
 
 class LiveVisitedRoomsHost final : public VisitedRoomsHost {
  public:
-  LiveVisitedRoomsHost(std::span<const std::byte> scene, RoomDrawingState state,
+  LiveVisitedRoomsHost(const AreaScene& scene, RoomDrawingState state,
                        Framework::Context* context)
       : scene_(scene), state_(state), context_(context) {}
 
@@ -346,61 +299,21 @@ class LiveVisitedRoomsHost final : public VisitedRoomsHost {
 
   void DrawRoom(std::size_t index, std::int32_t zone_id,
                 std::int32_t map_id) override {
-    const std::size_t record =
-        kWordBytes + (index * Field::kMapSceneRoomRecordBytes);
-    // The record's on-disc pointer, resolved to an offset from the record.
-    std::uint32_t relative = 0;
-    std::memcpy(&relative, scene_.subspan(record + kDataOffset).data(),
-                sizeof(relative));
-    if (relative >= scene_.size() - record) {
-      Refuse("DrawVisitedRooms", "room data outside the scene");
+    if (index >= scene_.Rooms().size()) {
+      Refuse("DrawVisitedRooms", "room outside the open area");
       return;
     }
-    static_cast<void>(DrawRoomBytes(scene_.subspan(record + relative),
-                                    static_cast<int>(index), zone_id, map_id,
-                                    state_));
+    static_cast<void>(DrawScenePlan(scene_.Plan(index), static_cast<int>(index),
+                                    zone_id, map_id, state_));
   }
 
   void DrawLabels() override { DrawLabelsWith(context_); }
 
  private:
-  std::span<const std::byte> scene_;
+  const AreaScene& scene_;
   RoomDrawingState state_;
   Framework::Context* context_;
 };
-
-void DrawVisitedScene(Field::MapScene* scene, std::int32_t geometry_x,
-                      std::int32_t geometry_y, RoomDrawingState state,
-                      Framework::Context* context = nullptr) {
-  constexpr std::string_view kCall = "DrawVisitedRooms";
-  const auto bytes = SceneBytes(scene);
-  if (!bytes || bytes->size() < kWordBytes) {
-    Refuse(kCall, "scene is not the menu's loaded scene");
-    return;
-  }
-  std::int32_t count = 0;
-  std::memcpy(&count, bytes->data(), sizeof(count));
-  const std::size_t rooms = count <= 0 ? 0 : static_cast<std::size_t>(count);
-  if (rooms > (bytes->size() - kWordBytes) / Field::kMapSceneRoomRecordBytes) {
-    Refuse(kCall, "room records reach past the scene");
-    return;
-  }
-  std::vector<MapRoom> records(rooms);
-  for (std::size_t room = 0; room < rooms; ++room) {
-    Field::MapRoomRecord record{};
-    std::memcpy(
-        &record,
-        bytes->subspan(kWordBytes + (room * Field::kMapSceneRoomRecordBytes))
-            .data(),
-        sizeof(record));
-    records[room] = {.visited = record.visited,
-                     .zone_id = record.zone_id,
-                     .map_id = record.map_id};
-  }
-  LiveVisitedRoomsHost host(*bytes, state, context);
-  DrawVisitedRooms(host, geometry_x, geometry_y, records);
-}
-
 class LiveLabelHost final : public LabelDrainHost {
  public:
   explicit LiveLabelHost(Framework::Context* context) : context_(context) {}
@@ -594,39 +507,17 @@ class LiveControlsHost final : public ControlsHost {
 }  // namespace
 
 // decomp: MENU5.PRG renderMap (src/MENU/MENU5.PRG/4D8.c:1086; was _renderMap).
-void LiveDrawVisitedRooms(Field::MapScene* scene) {
-  DrawVisitedScene(scene, AreaMap().geom_offset_x, AreaMap().geom_offset_y,
-                   {.current_room = AreaMap().current_room_index,
-                    .scene_room = AreaMap().is_current_scene,
-                    .frame_counter = AreaMap().menu_frames_counter,
-                    .camera = AreaMap().camera_transform});
-}
-
-void LiveDrawVisitedRoomsOwned(Field::MapScene* scene, const SceneMapView& view,
+void LiveDrawVisitedRoomsOwned(const AreaScene& scene, const SceneMapView& view,
                                Framework::Context* context) {
-  DrawVisitedScene(scene, view.geometry_offset_x, view.geometry_offset_y,
-                   {.current_room = view.current_room,
-                    .scene_room = view.current_scene_room,
-                    .frame_counter = view.menu_frames,
-                    .camera = view.camera_transform},
-                   context);
+  LiveVisitedRoomsHost host(scene,
+                            {.current_room = view.current_room,
+                             .scene_room = view.current_scene_room,
+                             .frame_counter = view.menu_frames,
+                             .camera = view.camera_transform},
+                            context);
+  DrawVisitedRooms(host, view.geometry_offset_x, view.geometry_offset_y,
+                   scene.Rooms());
 }
-
-// decomp: MENU5.PRG renderRoom (src/MENU/MENU5.PRG/4D8.c:1117; was
-// _renderRoom).
-int LiveDrawRoom(int room_index, void* room_data, int zone_id, int map_id) {
-  const auto room = RoomBytes(room_data);
-  if (!room) {
-    Refuse("DrawRoom", "room data outside the menu's loaded scene");
-    return 0;
-  }
-  return DrawRoomBytes(*room, room_index, zone_id, map_id,
-                       {.current_room = AreaMap().current_room_index,
-                        .scene_room = AreaMap().is_current_scene,
-                        .frame_counter = AreaMap().menu_frames_counter,
-                        .camera = AreaMap().camera_transform});
-}
-
 // decomp: MENU5.PRG drawUIControlsBackground (src/MENU/MENU5.PRG/4D8.c:1970;
 // was _drawUIControlsBackground).
 void LiveDrawControlBackdrop(int x, int y, int w, int h) {

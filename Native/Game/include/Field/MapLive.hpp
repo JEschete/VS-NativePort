@@ -1,10 +1,11 @@
 #pragma once
 // Hand-maintained (tools/port/owned.csv).
 
-#include <cstddef>
+#include <cstdint>
 #include <span>
 #include <vector>
 
+#include "Content/AreaMap.hpp"
 #include "Content/RoomGameplay.hpp"
 
 namespace VS::Core::Math {
@@ -17,10 +18,10 @@ namespace VS::Field {
 // Stores the low byte of `visible` as the minimap flag and returns it.
 int SetLiveMinimapVisible(int visible);
 
-// Marks the visited rooms of the map menu's resolved `size`-byte ARM scene at
-// `scene`; a missing or truncated scene is refused with a diagnostic and left
-// unchanged.
-void RestoreLiveSceneRoomVisits(void* scene, std::size_t size);
+// Each area map room's visited word under the current visit progress, in
+// order.
+[[nodiscard]] std::vector<std::uint32_t> RestoreLiveSceneRoomVisits(
+    std::span<const Content::AreaMapRoom> rooms);
 
 // Whether each of a room's minimap records names a room the visit progress
 // marks visited, in order.

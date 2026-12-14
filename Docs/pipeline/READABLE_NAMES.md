@@ -55,7 +55,6 @@ Current name sources:
 | Work | Name requirement still to apply/refine |
 |---|---|
 | #199 relational species, variants, loadouts and loot | Early names on definitions and useful join rows; keep distinct variants and encoded/string-ID authority. |
-| #201 ARM | Resolve actual area names and introduce semantic area IDs with an explicit mapping from old keys; update their references together. Rooms already carry the area maps' names: `room.<slug>` ids with `room.map.mapNNN` aliases ([§6.3](ROOMS.md), #198). |
 | #499 items, actions, status, bestiary and other tables | Early labels from source names/string IDs; recipes keep their ingredient/result descriptions. |
 | #500 text | Readable string labels alongside stable IDs and lossless markup/provenance, not a competing authoritative text field. Event scripts have stable ids, named operations, labels and line ids ([§6.10](EVENTS.md), #202). |
 | #209 GIM, #210 FAR, #211 DIS, #498 embedded/UI art | Label artwork, layers/layouts and challenge/result rows by source purpose and verified associations. |

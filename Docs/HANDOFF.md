@@ -2,17 +2,18 @@
 
 ## Current revision and work
 
-Branch: `main`. Steps 1–29 of the
-[#217](https://github.com/JEschete/VS-NativePort/issues/217) order are closed,
-most recently FAR backgrounds
-([#210](https://github.com/JEschete/VS-NativePort/issues/210)): the four
-`backgrounds\<slug>.background.json` layouts load as owned typed cells bound to
-their PNG by `image_id`, match the original game's placement, gradients, seams
-and parallax through the castle-silhouette to dark-clouds transition and
-re-entry, and have a seeded cold read
-([FAR_COLD_READ.md](pipeline/FAR_COLD_READ.md)). The FAR disc request and module
-pointers are retired (EC-04-T-FAR). Fixing revisions, commands and
-exact-revision CI are on the issues, not in this document.
+Branch: `main`. Steps 1–30 of the
+[#217](https://github.com/JEschete/VS-NativePort/issues/217) order are done,
+most recently area maps
+([#201](https://github.com/JEschete/VS-NativePort/issues/201)): the 32
+`areas\<slug>.json` maps (`area.<slug>` ids, rooms by `room.<slug>` id) load
+through `Content::LoadAreaMaps`, and the map terminal draws an owned
+`Menu::map::AreaScene` built from them (F00774). The save summary names the
+saved room from the same catalog. No ARM bytes, disc request or in-place record
+resolution remain at runtime (EC-04-T-ARM); a room with more than 256 vertices
+or a name past 32 bytes reaches the map and the save screen. Fixing revisions,
+commands, replays and exact-revision CI are on the issues, not in this
+document.
 
 The `work/562-489` worktree (`VS-NativePort-side`) carries the other agent's
 open [#489](https://github.com/JEschete/VS-NativePort/issues/489) work; leave it
@@ -27,11 +28,14 @@ only Opus 5.5, GPT-6 Astra or GPT-6.1 Sol.
 ## Next step
 
 The first open #217 step is
-[#201](https://github.com/JEschete/VS-NativePort/issues/201) (area maps); then
-#253, #216, #209, #211, #213 and #212.
+[#253](https://github.com/JEschete/VS-NativePort/issues/253) (typed audio
+voices and owned playback sessions); then #216, #209, #211, #213 and #212.
 
 ## Open limits
 
+- After the map terminal's area chooser opens another area, no room caption
+  shows until the next room step; the flow is unchanged by #201 and has not
+  been compared with the original game.
 - Sun-on-horizon (MAP007) and grey-clouds (MAP008) were not reached on a
   reference route; tests cover their conversion, load and draw.
 - Event vibration patterns stay packed bytes

@@ -7,21 +7,22 @@
 #include <span>
 #include <string>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
-#include "Battle/StatusEffects.hpp"
+#include "Content/AreaMap.hpp"
 #include "Core/Math/Matrix.hpp"
 #include "Field/Doors.hpp"
 #include "Field/Gimmicks.hpp"
-#include "Field/MinimapScene.hpp"
+#include "Menu/AreaScene.hpp"
 #include "Menu/Framework/TextBoxes.hpp"
 #include "Menu/Map.hpp"
 #include "Menu/MapDrawing.hpp"
 #include "Menu/MapDrawingLive.hpp"
-#include "Menu/MapSceneStorageLive.hpp"
+#include "Menu/MapLoading.hpp"
 #include "Menu/TextBoxStateLive.hpp"
 #include "Render/Display.hpp"
 #include "Render/Frame.hpp"
@@ -30,6 +31,7 @@
 #include "Render/Text/CompactFont.hpp"
 #include "Render/UiPrimitives.hpp"
 #include "State/StateFlags.hpp"
+#include "TestSupport/AreaScenes.hpp"
 #include "TestSupport/LiveProjection.hpp"
 
 using VS::Core::Math::SVECTOR;
@@ -62,39 +64,57 @@ struct RoomTables {
   std::vector<Entry> markers{};
 };
 
-void AppendWord(std::vector<std::byte>& bytes, std::uint32_t word) {
-  const auto at = bytes.size();
-  bytes.resize(at + sizeof(word));
-  std::memcpy(bytes.data() + at, &word, sizeof(word));
-}
-
-void AppendEntries(std::vector<std::byte>& bytes,
-                   const std::vector<Entry>& entries) {
-  AppendWord(bytes, static_cast<std::uint32_t>(entries.size()));
-  for (const Entry& entry : entries) {
-    AppendWord(bytes, entry[0] | (entry[1] << 8U) | (entry[2] << 16U) |
-                          (static_cast<std::uint32_t>(entry[3]) << 24U));
+// The typed plan of `RoomTables`: markers are {vertex, label, kinds, door
+// state}, triangles their first three bytes and edges their first two.
+class OwnedPlan {
+ public:
+  explicit OwnedPlan(const RoomTables& tables) {
+    for (const Vertex& vertex : tables.vertices) {
+      vertices_.push_back({.x = vertex.x, .y = vertex.y, .z = vertex.z});
+    }
+    for (const Entry& entry : tables.triangles) {
+      triangles_.push_back({entry[0], entry[1], entry[2]});
+    }
+    for (const Entry& entry : tables.quads) {
+      quads_.push_back({entry[0], entry[1], entry[2], entry[3]});
+    }
+    for (const Entry& entry : tables.edges) {
+      outlines_.push_back({entry[0], entry[1]});
+    }
+    for (const Entry& entry : tables.dim_edges) {
+      dim_edges_.push_back({entry[0], entry[1]});
+    }
+    for (const Entry& entry : tables.markers) {
+      markers_.push_back({.vertex = entry[0],
+                          .label_id = entry[1],
+                          .flags = entry[2],
+                          .door_state = entry[3]});
+    }
   }
-}
 
-std::vector<std::byte> RoomBytes(const RoomTables& tables) {
-  std::vector<std::byte> bytes;
-  AppendWord(bytes, static_cast<std::uint32_t>(tables.vertices.size()));
-  for (const Vertex& vertex : tables.vertices) {
-    AppendWord(
-        bytes,
-        static_cast<std::uint16_t>(vertex.x) |
-            (static_cast<std::uint32_t>(static_cast<std::uint16_t>(vertex.y))
-             << 16U));
-    AppendWord(bytes, static_cast<std::uint16_t>(vertex.z));
+  [[nodiscard]] map::RoomPlan Plan() const {
+    return {.vertices = vertices_,
+            .triangles = triangles_,
+            .quads = quads_,
+            .outlines = outlines_,
+            .dim_edges = dim_edges_,
+            .markers = markers_};
   }
-  for (const auto* entries : {&tables.triangles, &tables.quads, &tables.edges,
-                              &tables.dim_edges, &tables.markers}) {
-    AppendEntries(bytes, *entries);
-  }
-  return bytes;
-}
 
+  // Edges past the byte range `RoomTables` holds.
+  void SetOutlines(
+      std::vector<std::array<std::uint32_t, map::kEdgeEnds>> outlines) {
+    outlines_ = std::move(outlines);
+  }
+
+ private:
+  std::vector<map::RoomVertex> vertices_;
+  std::vector<std::array<std::uint32_t, map::kTriangleCorners>> triangles_;
+  std::vector<std::array<std::uint32_t, map::kQuadCorners>> quads_;
+  std::vector<std::array<std::uint32_t, map::kEdgeEnds>> outlines_;
+  std::vector<std::array<std::uint32_t, map::kEdgeEnds>> dim_edges_;
+  std::vector<map::RoomMarker> markers_;
+};
 std::array<std::int32_t, map::kAshleyBrightnessSteps> Brightness() {
   std::array<std::int32_t, map::kAshleyBrightnessSteps> steps{};
   for (std::size_t step = 0; step < steps.size(); ++step) {
@@ -212,8 +232,8 @@ struct RoomRun {
 
   map::RoomDrawResult Draw(const RoomTables& tables) {
     context.brightness = brightness;
-    const auto bytes = RoomBytes(tables);
-    return map::DrawRoom(host, bytes, context, workspace);
+    const OwnedPlan plan(tables);
+    return map::DrawRoom(host, plan.Plan(), context, workspace);
   }
 };
 
@@ -244,6 +264,7 @@ TEST_CASE("A room stops projecting at the first vertex outside the depths",
   const std::int16_t outside =
       GENERATE(std::int16_t{0x3F}, std::int16_t{0x7FF}, std::int16_t{-1});
   RoomRun run;
+  run.workspace = map::RoomWorkspace(4);
   run.workspace[3] = {.x = 77, .y = 77, .depth = 77, .interpolation = 77};
   const RoomTables tables{
       .vertices = {{1, 2, 0x40}, {3, 4, 0x7FE}, {5, 6, outside}, {7, 8, 0x50}},
@@ -258,41 +279,45 @@ TEST_CASE("A room stops projecting at the first vertex outside the depths",
 
 TEST_CASE("A malformed room projects and draws nothing", "[map-drawing]") {
   RoomRun run;
-  auto bytes = RoomBytes({.vertices = {{1, 2, 0x100}}});
-  SECTION("a vertex count past the bytes") { bytes[0] = std::byte{2}; }
-  SECTION("a table count past the bytes") { bytes[12] = std::byte{5}; }
-  SECTION("a missing marker table") { bytes.resize(bytes.size() - 4); }
-  SECTION("more vertices than the workspace holds") {
-    std::vector<Vertex> many(257, Vertex{1, 2, 0x100});
-    bytes = RoomBytes({.vertices = many});
+  RoomTables tables{.vertices = {{1, 2, 0x100}, {3, 4, 0x100}}};
+  SECTION("a triangle corner past the vertices") {
+    tables.triangles = {{0, 1, 2, 0}};
   }
+  SECTION("a quad corner past the vertices") { tables.quads = {{0, 1, 0, 2}}; }
+  SECTION("an outline end past the vertices") { tables.edges = {{2, 0, 0, 0}}; }
+  SECTION("a dim edge end past the vertices") {
+    tables.dim_edges = {{0, 2, 0, 0}};
+  }
+  SECTION("a marker past the vertices") { tables.markers = {{2, 7, 0, 0}}; }
   SECTION("missing brightness steps") {
+    const OwnedPlan plan(tables);
     run.brightness = {};
     run.context.brightness = std::span(run.brightness).first(15);
-    CHECK(map::DrawRoom(run.host, bytes, run.context, run.workspace) ==
+    CHECK(map::DrawRoom(run.host, plan.Plan(), run.context, run.workspace) ==
           map::RoomDrawResult::kMalformed);
     CHECK(run.host.projected.empty());
     return;
   }
-  run.context.brightness = run.brightness;
-  CHECK(map::DrawRoom(run.host, bytes, run.context, run.workspace) ==
-        map::RoomDrawResult::kMalformed);
+  CHECK(run.Draw(tables) == map::RoomDrawResult::kMalformed);
   CHECK(run.host.projected.empty());
 }
 
-TEST_CASE("A negative table count draws none of its entries", "[map-drawing]") {
+TEST_CASE("A room of more than 256 vertices draws its last vertex",
+          "[map-drawing]") {
   RoomRun run;
-  auto bytes = RoomBytes({.vertices = {{1, 2, 0x100}}});
-  bytes[12] = std::byte{0xFF};
-  bytes[13] = std::byte{0xFF};
-  bytes[14] = std::byte{0xFF};
-  bytes[15] = std::byte{0xFF};
+  RoomTables tables;
+  for (std::int16_t index = 0; index < 300; ++index) {
+    tables.vertices.push_back({index, 2, 0x100});
+  }
+  OwnedPlan plan(tables);
+  plan.SetOutlines({{0, 299}});
   run.context.brightness = run.brightness;
-  CHECK(map::DrawRoom(run.host, bytes, run.context, run.workspace) ==
-        map::RoomDrawResult::kDrawn);
-  CHECK(run.host.triangles.empty());
+  REQUIRE(map::DrawRoom(run.host, plan.Plan(), run.context, run.workspace) ==
+          map::RoomDrawResult::kDrawn);
+  CHECK(run.workspace.size() == 300);
+  REQUIRE(run.host.edges.size() == 5);
+  CHECK(run.host.edges.back().packet.to == map::ScreenPoint{299, 2});
 }
-
 TEST_CASE(
     "Room fills sit at their farthest corner and swap the quad's last two",
     "[map-drawing]") {
@@ -908,7 +933,6 @@ class LiveMap {
       *box = saved_box_;
     }
     map::ResetMapDrawingLive();
-    map::ForgetLiveMapScene(VS::Battle::sceneBuffer);
   }
 
   // Empties the frame: the cursor at the buffer's start and every ordering
@@ -964,7 +988,6 @@ class LiveMap {
   Restore<void*> primitive_buffer_{VS::Render::legacyPrimitiveBuffers[0]};
   Restore<map::AreaMapState> area_{map::AreaMap()};
   Restore<std::int16_t> door_{VS::Field::enteredDoorId};
-  Restore<void*> scene_buffer_{VS::Battle::sceneBuffer};
   VS::State::StateFlags saved_flags_{};
   std::array<std::uint8_t, sizeof(VS::Render::compactGlyphLeftTrim)>
       saved_trims_{};
@@ -975,30 +998,35 @@ class LiveMap {
   VS::Menu::TextBoxState saved_box_{};
 };
 
-// A one-room map scene whose room has a triangle, a quad, an outline, a
-// dim edge and a plain marker; the room data follows the record, 12 bytes on.
-std::vector<std::uint32_t> OneRoomScene(std::int32_t visited) {
-  const auto room =
-      RoomBytes({.vertices = {{0, 0, 0}, {16, 0, 0}, {0, 16, 0}, {16, 16, 0}},
-                 .triangles = {{0, 1, 2, 0}},
-                 .quads = {{0, 1, 2, 3}},
-                 .edges = {{0, 1, 0, 0}},
-                 .dim_edges = {{1, 3, 0, 0}},
-                 .markers = {{2, 0, 0, 0}}});
-  std::vector<std::uint32_t> scene{1, static_cast<std::uint32_t>(visited), 12,
-                                   0x00020001};
-  const std::size_t head = scene.size();
-  scene.resize(head + (room.size() / sizeof(std::uint32_t)));
-  std::memcpy(scene.data() + head, room.data(), room.size());
+// A one-area catalog whose zone 1 slot 1 room (map 2) has a triangle, a quad,
+// an outline, a dim edge and a plain marker; `room` replaces it when given.
+map::AreaScene OneRoomArea(std::int16_t visited,
+                           std::optional<VS::Content::AreaMapRoom> room = {}) {
+  if (!room) {
+    room = VS::test_support::TestAreaRoom(
+        1, 1, {{0, 0, 0}, {16, 0, 0}, {0, 16, 0}, {16, 16, 0}});
+    room->triangles = {{0, 1, 2}};
+    room->quads = {{0, 1, 2, 3}};
+    room->outlines = {{0, 1}};
+    room->dim_edges = {{1, 3}};
+    room->markers.resize(1);
+    room->markers[0].vertex = 2;
+  }
+  auto scene = VS::test_support::OpenArea(
+      VS::test_support::TestArea(0, {*std::move(room)}));
+  scene.Rooms()[0].visited = visited;
   return scene;
 }
 
-// Loads scene as the menu's map scene, as the map loader does.
-void LoadScene(std::vector<std::uint32_t>& scene) {
-  VS::Battle::sceneBuffer = scene.data();
-  map::BindLiveMapScene(scene.data(), scene.size() * sizeof(std::uint32_t));
+// The LiveMap view: the camera 512 ahead and room 0 current in its own scene,
+// with the geometry offset that centres it at the frame's (160, 112).
+map::SceneMapView LiveView() {
+  map::SceneMapView view;
+  view.geometry_offset_x = 16;
+  view.geometry_offset_y = -24;
+  view.camera_transform = VS::Core::Math::TranslationTransform({0, 0, 512});
+  return view;
 }
-
 // The four compass corners the drawing leaves in _compassBounds.
 std::array<std::int32_t, 8> CompassBounds() {
   std::array<std::int32_t, 8> bounds{};
@@ -1008,7 +1036,7 @@ std::array<std::int32_t, 8> CompassBounds() {
   return bounds;
 }
 
-// Packets recorded from the original drawing of OneRoomScene's room with the
+// Packets recorded from the original drawing of OneRoomArea's room with the
 // LiveMap view: the room current, another room current and the room drawn
 // through the visited-room pass with the geometry offset (-20, 8).
 std::vector<ChainedPacket> CurrentRoomChain() {
@@ -1247,9 +1275,8 @@ std::vector<ChainedPacket> CompassChain() {
 TEST_CASE("The live current room links glowing polygons and its marker",
           "[map-drawing-live]") {
   LiveMap frame;
-  auto scene = OneRoomScene(1);
-  LoadScene(scene);
-  CHECK(map::LiveDrawRoom(0, scene.data() + 4, 1, 2) == 1);
+  const map::AreaScene scene = OneRoomArea(1);
+  map::LiveDrawVisitedRoomsOwned(scene, LiveView());
   CHECK(frame.UsedWords() == 54);
   const auto chain = frame.Chain();
   CHECK(chain == CurrentRoomChain());
@@ -1264,42 +1291,38 @@ TEST_CASE("The live current room links glowing polygons and its marker",
 TEST_CASE("The live room outside the current one draws no marker",
           "[map-drawing-live]") {
   LiveMap frame;
-  auto scene = OneRoomScene(1);
-  LoadScene(scene);
-  map::AreaMap().current_room_index = 1;
-  CHECK(map::LiveDrawRoom(0, scene.data() + 4, 1, 2) == 1);
+  const map::AreaScene scene = OneRoomArea(1);
+  map::SceneMapView view = LiveView();
+  view.current_room = 1;
+  map::LiveDrawVisitedRoomsOwned(scene, view);
   CHECK(frame.UsedWords() == 46);
   CHECK(frame.Chain() == OtherRoomChain());
 }
 
-TEST_CASE("The live room refuses data outside the loaded scene",
+TEST_CASE("The live room refuses a plan naming no vertex",
           "[map-drawing-live]") {
   LiveMap frame;
-  auto scene = OneRoomScene(1);
-  LoadScene(scene);
-  std::vector<std::uint32_t> stray = scene;
-  CHECK(map::LiveDrawRoom(0, stray.data() + 4, 1, 2) == 0);
-  CHECK(map::LiveDrawRoom(0, nullptr, 1, 2) == 0);
-  // The marker table reaches past the scene's end.
-  map::BindLiveMapScene(scene.data(),
-                        (scene.size() * sizeof(std::uint32_t)) - 4);
-  CHECK(map::LiveDrawRoom(0, scene.data() + 4, 1, 2) == 0);
+  VS::Content::AreaMapRoom room =
+      VS::test_support::TestAreaRoom(1, 1, {{0, 0, 0}, {16, 0, 0}, {0, 16, 0}});
+  room.triangles = {{0, 1, 2}};
+  room.outlines = {{0, 3}};
+  const map::AreaScene scene = OneRoomArea(1, std::move(room));
+  map::LiveDrawVisitedRoomsOwned(scene, LiveView());
   CHECK(frame.UsedWords() == 0);
 }
 
 TEST_CASE("Live visited rooms draw centred and clear the label queue",
           "[map-drawing-live]") {
   LiveMap frame;
-  const std::int32_t visited = GENERATE(0, 1);
-  auto scene = OneRoomScene(visited);
-  LoadScene(scene);
-  map::AreaMap().geom_offset_x = -20;
-  map::AreaMap().geom_offset_y = 8;
+  const std::int16_t visited = GENERATE(std::int16_t{0}, std::int16_t{1});
+  const map::AreaScene scene = OneRoomArea(visited);
+  map::SceneMapView view = LiveView();
+  view.geometry_offset_x = -20;
+  view.geometry_offset_y = 8;
   map::AreaMap().map_label_count = 5;
   const VS::Render::ScreenOffset before =
       VS::Render::GetLiveProjectionScreenOffset();
-  map::LiveDrawVisitedRooms(
-      reinterpret_cast<VS::Field::MapScene*>(scene.data()));
+  map::LiveDrawVisitedRoomsOwned(scene, view);
   CHECK(map::AreaMap().map_label_count == 0);
   const VS::Render::ScreenOffset after =
       VS::Render::GetLiveProjectionScreenOffset();
@@ -1313,23 +1336,6 @@ TEST_CASE("Live visited rooms draw centred and clear the label queue",
     CHECK(frame.Chain() == VisitedRoomChain());
   }
 }
-
-TEST_CASE("Live visited rooms refuse a scene the menu did not load",
-          "[map-drawing-live]") {
-  LiveMap frame;
-  auto scene = OneRoomScene(1);
-  map::AreaMap().map_label_count = 5;
-  map::LiveDrawVisitedRooms(
-      reinterpret_cast<VS::Field::MapScene*>(scene.data()));
-  CHECK(map::AreaMap().map_label_count == 5);
-  LoadScene(scene);
-  scene[0] = 100;
-  map::LiveDrawVisitedRooms(
-      reinterpret_cast<VS::Field::MapScene*>(scene.data()));
-  CHECK(map::AreaMap().map_label_count == 5);
-  CHECK(frame.UsedWords() == 0);
-}
-
 TEST_CASE("The live backdrop links its rows and shadow into entry 11",
           "[map-drawing-live]") {
   LiveMap frame;

@@ -3,7 +3,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <format>
 #include <limits>
 #include <optional>
 #include <span>
@@ -37,13 +36,12 @@
 #include "Field/Gimmicks.hpp"
 #include "Field/Manual.hpp"
 #include "Field/Minimap.hpp"
-#include "Field/MinimapScene.hpp"
-#include "Field/MinimapSceneLive.hpp"
 #include "Field/Mpd.hpp"
 #include "Field/RoomRenderingLive.hpp"
 #include "Field/RoomRenderingLiveState.hpp"
 #include "Field/RoomStateLive.hpp"
 #include "Field/RoomStateLiveState.hpp"
+#include "Menu/AreaScene.hpp"
 #include "Menu/EquipmentDetailControllersLiveFixture.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/Program.hpp"
@@ -51,8 +49,6 @@
 #include "Menu/Map.hpp"
 #include "Menu/MapDrawingLive.hpp"
 #include "Menu/MapLoadingLive.hpp"
-#include "Menu/MapNavigationLive.hpp"
-#include "Menu/MapSceneStorageLive.hpp"
 #include "Menu/MapTerminalLive.hpp"
 #include "Menu/MenuSessionRestore.hpp"
 #include "Menu/OverlayLoadFixture.hpp"
@@ -88,7 +84,6 @@ constexpr std::size_t kSceneEntry = 18;
 constexpr std::uint32_t kUnwritten = 0xDEADBEEF;
 constexpr std::uint32_t kLinkMask = 0xFFFFFF;
 constexpr std::size_t kTickBudget = 128;
-constexpr std::byte kCancelledReadPoison{0xA5};
 constexpr std::uint8_t kMenuReturnTransition = 0x7F;
 constexpr int kMapScreen = static_cast<int>(framework::Submenu::kMap) + 1;
 
@@ -97,28 +92,8 @@ struct RestorePages {
   ~RestorePages() { VS::Render::GamePages() = std::move(pages); }
 };
 
-struct HeapBlocker {
-  void* payload = nullptr;
-
-  HeapBlocker() {
-    const std::size_t units = memory::GameHeap().LargestFreeUnits();
-    REQUIRE(units > 1);
-    payload =
-        memory::AllocateLiveFromHighEnd((units - 1) * memory::kHeapUnitBytes);
-    REQUIRE(payload != nullptr);
-  }
-  ~HeapBlocker() { Release(); }
-  void Release() {
-    if (payload != nullptr) {
-      memory::FreeLiveFromHighEnd(payload);
-      payload = nullptr;
-    }
-  }
-};
-
 struct LiveWorld {
   ValueRestore<map::AreaMapState> saved_area_map{map::AreaMap()};
-  ValueRestore<void*> saved_scene{VS::Battle::sceneBuffer};
   ArrayRestore<std::uint16_t, 282> saved_map_names{map::mapNames};
   ValueRestore<VS::Render::FrameScratch> saved_frame{
       VS::Render::FrameScratchpad()};
@@ -173,7 +148,6 @@ struct LiveWorld {
        .program_data = {}}};
 
   explicit LiveWorld(bool data = false) {
-    REQUIRE(VS::Battle::sceneBuffer == nullptr);
     if (data && !content::DataStore::OpenShared(R"(Native\data)")) {
       throw std::runtime_error(
           "Map terminal Live integration needs extracted data");
@@ -238,106 +212,67 @@ struct LiveWorld {
     ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
   }
 
-  static std::vector<std::uint8_t> SceneFile(int scene) {
-    const auto* data = content::DataStore::Get();
-    REQUIRE(data != nullptr);
-    const auto* entry = data->Find(std::format("SMALL/SCEN{:03}.ARM", scene));
-    REQUIRE(entry != nullptr);
-    const auto bytes = data->ReadAll(*entry);
-    REQUIRE(bytes.has_value());
-    return *bytes;
-  }
-
   // A room whose environment shows the area map scene and whose minimap's
   // current room is that scene's first room.
   static VS::Content::RoomDefinition SceneFirstRoom(int scene) {
-    const std::vector<std::uint8_t> file = SceneFile(scene);
-    VS::Field::MapRoomRecord first{};
-    REQUIRE(file.size() >= VS::Field::kMapSceneHeaderBytes + sizeof first);
-    std::memcpy(&first, file.data() + VS::Field::kMapSceneHeaderBytes,
-                sizeof first);
+    const auto area = map::OpenLiveAreaScene(scene);
+    if (!area || area->Area().rooms.empty()) {
+      throw std::runtime_error("the area map has no first room");
+    }
+    const auto& first = area->Area().rooms.front();
     VS::Content::RoomDefinition definition = VS::test_support::MinimapRoomAt(
-        static_cast<std::uint16_t>(first.zone_id), first.map_id - 1);
+        first.zone, static_cast<std::int32_t>(first.slot));
     VS::Content::RoomEnvironment environment;
     environment.area_map_scene = scene;
     definition.gameplay.environment = environment;
     return definition;
   }
 
-  void LoadScene(int scene) {
-    const auto file = SceneFile(scene);
-    const auto length =
-        static_cast<std::size_t>(map::kSceneArmFiles[scene].size);
-    auto* buffer = memory::AllocateLiveFromHighEnd(length);
-    REQUIRE(buffer != nullptr);
-    std::memset(buffer, 0, length);
-    REQUIRE(file.size() <= length);
-    std::memcpy(buffer, file.data(), file.size());
-    REQUIRE(VS::Field::IsValidMapScene(
-        {static_cast<const std::byte*>(buffer), length}));
-    VS::Battle::sceneBuffer = buffer;
-    map::BindLiveMapScene(buffer, length);
-    map::AreaMap().room_names_table =
-        VS::Field::ResolveLiveSceneRoomData(buffer, length);
-    REQUIRE(map::AreaMap().room_names_table != nullptr);
-    map::AreaMap().current_scene = scene;
-    map::AreaMap().current_scene_row = scene;
-    map::AreaMap().current_room_index = 0;
-    map::AreaMap().menu_state = 1;
-    map::AreaMap().background_brightness = 32;
-    map::AreaMap().quit_state = 1;
-    map::AreaMap().camera_distance = 768;
-    map::AreaMap().camera_angles = {568, 2048, 0, 0};
-    map::AreaMap().center_point = {};
-    map::LiveMarkAllRoomsVisited(static_cast<int*>(buffer));
-    VS::Menu::InitLiveTextBox(0, 0, 60, 224, 16, 1, 60, 224);
-  }
-
-  int Tick(std::uint32_t pressed = 0, int held = 0, int repeat = 0,
-           bool framework_tick = false) {
+  int Tick(map::MapScreenInstance& screen, std::uint32_t pressed = 0,
+           int held = 0, int repeat = 0, bool framework_tick = false) {
     ResetFrame();
     VS::Input::buttonsPressed = pressed;
     VS::Input::previousButtons = held;
     VS::Input::buttonRepeat = repeat;
     if (framework_tick) framework::UpdateLiveScreen();
-    return map::LiveUpdateMapMenu();
+    return map::LiveUpdateOwnedScreen(screen);
   }
 
-  bool ReachInput(std::uint8_t& screen_step) {
-    for (std::size_t tick = 0; tick < kTickBudget; ++tick) {
-      content::UpdateLiveDiscQueue();
-      ResetFrame();
-      framework::UpdateLiveScreen();
-      if (map::LiveUpdateScreen(&screen_step) != 0) return false;
-      if (screen_step == 7 && map::AreaMap().menu_state == 1) return true;
-    }
-    return false;
-  }
-
-  bool OpenChooser() {
+  bool OpenChooser(map::MapScreenInstance& screen) {
     VS::State::roomVisitProgress.area_flags[0] = (1 << 1) | (1 << 11);
-    if (Tick(0x20) != 0 || map::AreaMap().menu_state != 2) return false;
-    for (std::size_t tick = 0; tick < 40; ++tick) Tick(0, 0, 0, true);
-    return map::AreaMap().menu_state == 2;
+    if (Tick(screen, 0x20) != 0 || screen.menu.view.menu_state != 2) {
+      return false;
+    }
+    for (std::size_t tick = 0; tick < 40; ++tick) Tick(screen, 0, 0, 0, true);
+    return screen.menu.view.menu_state == 2;
   }
 
-  bool ChooseOtherScene() {
-    const int original = map::AreaMap().current_scene;
-    if (!OpenChooser()) return false;
-    Tick(0, original == 1 ? 0x4000 : 0x1000, original == 1 ? 0x4000 : 0x1000,
-         true);
-    Tick(0x20, 0, 0, true);
+  bool ChooseOtherScene(map::MapScreenInstance& screen) {
+    const int original = screen.menu.view.current_scene;
+    if (!OpenChooser(screen)) return false;
+    const int direction = original == 1 ? 0x4000 : 0x1000;
+    Tick(screen, 0, direction, direction, true);
+    Tick(screen, 0x20, 0, 0, true);
     for (std::size_t tick = 0; tick < 40; ++tick) {
-      if (map::AreaMap().menu_state == 4) return true;
-      Tick(0, 0, 0, true);
+      if (screen.menu.view.menu_state == 4) return true;
+      Tick(screen, 0, 0, 0, true);
     }
     return false;
+  }
+
+  // Runs the area swap the chooser began until the new area is shown.
+  bool FinishSwap(map::MapScreenInstance& screen) {
+    for (std::size_t tick = 0;
+         tick < kTickBudget && screen.menu.view.menu_state != 1; ++tick) {
+      Tick(screen, 0, 0, 0, true);
+    }
+    return screen.menu.view.menu_state == 1;
   }
 };
 
-void CheckNoPendingRead() {
-  CHECK(map::AreaMap().arm_file_buff == nullptr);
-  CHECK(map::AreaMap().scene_cd_queue_slot == nullptr);
+map::AreaScene& ShownArea(map::MapScreenInstance& screen) {
+  if (!screen.scene) throw std::runtime_error("the map shows no area");
+  return *screen.scene;
 }
 
 template <typename File>
@@ -350,9 +285,6 @@ bool HasPendingRead(const File& file) {
 }
 
 void CheckNoSceneOwners() {
-  CHECK(VS::Battle::sceneBuffer == nullptr);
-  CHECK(map::AreaMap().room_names_table == nullptr);
-  CheckNoPendingRead();
   CHECK(VS::Menu::ReadLiveTextBox(0).text == nullptr);
 }
 
@@ -449,36 +381,26 @@ bool ExitFrameworkMapThroughTriangle(LiveWorld& world) {
   return false;
 }
 
-void HideResetAndCancel(LiveWorld& world) {
-  REQUIRE(world.Tick(0x100) == 0);
+void HideResetAndCancel(LiveWorld& world, map::MapScreenInstance& screen) {
+  REQUIRE(world.Tick(screen, 0x100) == 0);
   CHECK(std::pair<int, int>{
-            map::AreaMap().trigger_hide_ui,
+            screen.menu.view.trigger_hide_ui,
             VS::Menu::Framework::SessionState().main_menu.hide_menu} ==
         std::pair{1, 1});
-  REQUIRE(world.Tick(0, 0x800) == 0);
-  CHECK(std::pair<int, int>{map::AreaMap().geom_offset_x,
-                            map::AreaMap().camera_distance} ==
+  REQUIRE(world.Tick(screen, 0, 0x800) == 0);
+  CHECK(std::pair<int, int>{screen.menu.view.geometry_offset_x,
+                            screen.menu.view.camera_distance} ==
         std::pair{0, 768});
-  REQUIRE(world.Tick(0x40) == 0);
-  CHECK(map::AreaMap().menu_state == 3);
-  int result = 0;
-  for (int tick = 0; tick < 8 && result == 0; ++tick) result = world.Tick();
-  CHECK(result == 1);
-  CheckNoSceneOwners();
-}
-
-void ExitScreen(LiveWorld& world, std::uint8_t& step) {
-  VS::Input::buttonsPressed = 0x10;
-  REQUIRE(map::LiveUpdateScreen(&step) == 0);
-  VS::Input::buttonsPressed = 0;
+  REQUIRE(world.Tick(screen, 0x40) == 0);
+  CHECK(screen.menu.view.menu_state == 3);
   int result = 0;
   for (std::size_t tick = 0; tick < kTickBudget && result == 0; ++tick) {
-    world.ResetFrame();
-    framework::UpdateLiveScreen();
-    result = map::LiveUpdateScreen(&step);
+    result = world.Tick(screen, 0, 0, 0, true);
   }
   CHECK(result == 1);
-  CHECK(step == 0);
+  CHECK_FALSE(screen.scene.has_value());
+  CheckNoSceneOwners();
+  REQUIRE(map::ReleaseMapScreenInstance(screen));
 }
 
 bool ReachOwnedInput(LiveWorld& world, map::MapScreenInstance& screen) {
@@ -564,6 +486,17 @@ void CheckRestoredPixels() {
   CHECK(VS::Render::GamePages().At(768, 227) == 0x4321);
 }
 
+void CheckReleasedScreen(const map::MapScreenInstance& screen) {
+  CHECK(screen.screen == map::MapScreenState{});
+  CHECK(screen.resources.background == nullptr);
+  CHECK_FALSE(screen.scene.has_value());
+  CHECK_FALSE(screen.pending_scene.has_value());
+  CHECK(screen.menu.view == map::SceneMapView{});
+  CHECK(screen.menu.selected_map == 0);
+  CHECK(screen.menu.label_y == 0);
+  CHECK(!screen.menu_state_initialized);
+}
+
 void CompleteOwnedScreen(LiveWorld& world, map::MapScreenInstance& screen) {
   VS::Render::GamePages().Fill({640, 256, 160, 240}, 255, 0, 0);
   ExitOwnedScreen(world, screen);
@@ -571,13 +504,26 @@ void CompleteOwnedScreen(LiveWorld& world, map::MapScreenInstance& screen) {
   CheckRestoredDisplay();
   CheckRestoredPixels();
   REQUIRE(map::ReleaseMapScreenInstance(screen));
-  CHECK(screen.screen == map::MapScreenState{});
-  CHECK(screen.resources.background == nullptr);
-  CHECK(screen.scene_buffer == nullptr);
-  CHECK(screen.menu.view == map::SceneMapView{});
-  CHECK(screen.menu.selected_map == 0);
-  CHECK(screen.menu.label_y == 0);
-  CHECK(!screen.menu_state_initialized);
+  CheckReleasedScreen(screen);
+}
+
+// Leaves the open chooser with `button` and lets it close.
+void CancelChooser(LiveWorld& world, map::MapScreenInstance& screen,
+                   unsigned button) {
+  REQUIRE(world.Tick(screen, button, 0, 0, true) == 0);
+  for (std::size_t tick = 0; tick < 40 && screen.menu.view.menu_state == 2;
+       ++tick) {
+    world.Tick(screen, 0, 0, 0, true);
+  }
+}
+
+// The swap to `scene` finished and its area is shown.
+void CheckSwappedTo(map::MapScreenInstance& screen, std::int32_t scene) {
+  CHECK(ShownArea(screen).Scene() == scene);
+  CHECK_FALSE(screen.pending_scene.has_value());
+  CHECK(map::AreaMap().current_scene == scene);
+  CHECK(VS::Menu::ReadLiveTextBox(0).text != nullptr);
+  CHECK(screen.menu.view.geometry_offset_x == 0);
 }
 
 void CheckResetExports() {
@@ -597,13 +543,6 @@ void CheckPreservedData(
   CHECK(VS::State::stateFlags.map_paling[5] == 19);
   CHECK(std::memcmp(&VS::Render::FrameScratchpad().camera, &camera,
                     sizeof(camera)) == 0);
-}
-
-void CheckReleasedInitialRead(void* buffer, VS::Content::DiscQueueSlot* request,
-                              std::uint64_t generation) {
-  CHECK_FALSE(map::BoundLiveMapScene(buffer));
-  CHECK_FALSE(memory::LivePayloadCapacity(buffer));
-  CHECK(content::LiveDiscRequestGeneration(request) != generation);
 }
 
 VS::Content::DiscQueueSlot* RecycleRequest(VS::Content::DiscQueueSlot* request,
@@ -656,67 +595,58 @@ std::array<std::uint8_t, 30> OriginalPalingCaption() {
   return bytes;
 }
 
-void CheckSceneExtent(void* scene, std::size_t bytes) {
-  const auto bound = map::BoundLiveMapScene(scene);
-  if (bound) {
-    CHECK(bound->size() == bytes);
-  } else {
-    FAIL("The loaded scene has no bound extent");
+// The original caption, borrowed by text box 0.
+void CheckShownOriginalCaption(std::span<const std::uint8_t> caption) {
+  REQUIRE(caption.size() == 30);
+  CHECK(caption.back() == 0xE7);
+  CHECK(std::ranges::equal(caption, OriginalPalingCaption()));
+  CHECK(VS::Menu::ReadLiveTextBox(0).text ==
+        reinterpret_cast<const char*>(caption.data()));
+}
+
+// A MENU5 module reset keeps the caption and text box 0's borrow of it.
+void CheckCaptionSurvivesModuleReset(std::span<const std::uint8_t> caption) {
+  const std::vector<std::uint8_t> original(caption.begin(), caption.end());
+  auto* borrow = VS::Menu::ReadLiveTextBox(0).text;
+  CHECK(borrow == reinterpret_cast<const char*>(caption.data()));
+  framework::EndProgramState(framework::MenuProgram::kMenu5);
+  CHECK(VS::Menu::ReadLiveTextBox(0).text == borrow);
+  CHECK(std::ranges::equal(caption, original));
+}
+
+// Shows the Paling caption on a loaded map: its area is marked jammed and
+// one menu frame draws it.
+void ShowPalingCaption(LiveWorld& world, map::MapScreenInstance& screen) {
+  REQUIRE(screen.menu.view.current_scene == 1);
+  VS::State::stateFlags.map_paling[1] = 1;
+  UpdateOwnedMenuFrame(world, screen);
+}
+
+// The legacy map background read, which MENU5.PRG's program state owns.
+struct BackgroundRead {
+  void* buffer = nullptr;
+  VS::Content::DiscQueueSlot* request = nullptr;
+  std::uint64_t generation = 0;
+
+  static BackgroundRead Begin() {
+    REQUIRE(map::LiveLoadBackground(1) == 0);
+    const auto file = Locate("MENU/MAPBG.BIN");
+    for (auto& slot : VS::Content::discRequestSlots) {
+      if (slot.file.lba == file.lba && slot.file.size == file.size &&
+          slot.destination != nullptr) {
+        return {.buffer = slot.destination,
+                .request = &slot,
+                .generation = content::LiveDiscRequestGeneration(&slot)};
+      }
+    }
+    throw std::runtime_error("the map background read is not queued");
   }
-}
-
-void CheckPendingExtent(void* old, int initial) {
-  CHECK(map::AreaMap().current_scene == (initial == 1 ? 11 : 1));
-  CHECK(VS::Battle::sceneBuffer == old);
-  CheckSceneExtent(old,
-                   static_cast<std::size_t>(map::kSceneArmFiles[initial].size));
-}
-
-void KeepDrawingWhileReading(LiveWorld& world, void* old, std::size_t size,
-                             void* staging) {
-  REQUIRE(world.Tick(0x40) == 0);
-  CHECK(map::AreaMap().menu_state == 4);
-  CHECK(map::AreaMap().arm_file_buff == staging);
-  const std::vector<std::byte> before(static_cast<std::byte*>(old),
-                                      static_cast<std::byte*>(old) + size);
-  map::LiveScaleRoomVertices(static_cast<VS::Field::MapScene*>(old), 2);
-  CHECK(std::memcmp(before.data(), old, size) != 0);
-  map::LiveSetRoomCenterTarget(static_cast<VS::Field::MapScene*>(old), 0);
-  map::LiveAnimateCentering(static_cast<VS::Field::MapScene*>(old));
-}
-
-void CheckDrainedRead(void* old, void* staging,
-                      VS::Content::DiscQueueSlot* request,
-                      std::size_t staging_bytes, std::uint64_t refusals) {
-  CheckNoSceneOwners();
-  CHECK(content::LiveDiscRequestGeneration(request) == 0);
-  CHECK_FALSE(memory::LivePayloadCapacity(old));
-  CHECK_FALSE(memory::LivePayloadCapacity(staging));
-  CHECK(memory::RefusedLiveHeapRequestCount() == refusals);
-  const auto discarded =
-      std::span{static_cast<std::byte*>(staging), staging_bytes};
-  std::ranges::fill(discarded, kCancelledReadPoison);
-  for (std::size_t tick = 0; tick < kTickBudget; ++tick) {
-    content::UpdateLiveDiscQueue();
+  void CheckReleased() const {
+    CHECK_FALSE(memory::LivePayloadCapacity(buffer));
+    CHECK(content::LiveDiscRequestGeneration(request) != generation);
+    CHECK_FALSE(HasPendingRead(Locate("MENU/MAPBG.BIN")));
   }
-  CHECK(std::ranges::all_of(discarded, [](std::byte value) {
-    return value == kCancelledReadPoison;
-  }));
-  CHECK(memory::GameHeap().Empty());
-}
-
-void FailSwapAllocation(LiveWorld& world, void* staging) {
-  const auto refusals = memory::RefusedLiveHeapRequestCount();
-  for (int tick = 0; tick < 8 && VS::Battle::sceneBuffer != nullptr; ++tick) {
-    REQUIRE(world.Tick() == 0);
-  }
-  REQUIRE(VS::Battle::sceneBuffer == nullptr);
-  CHECK(map::AreaMap().menu_state == 4);
-  CHECK(map::AreaMap().arm_file_buff == staging);
-  CHECK(map::AreaMap().scene_cd_queue_slot == nullptr);
-  CHECK(memory::LivePayloadCapacity(staging).has_value());
-  CHECK(memory::RefusedLiveHeapRequestCount() > refusals);
-}
+};
 }  // namespace
 
 TEST_CASE("F02699 Live packets preserve untouched RGB and native chain heads",
@@ -791,14 +721,12 @@ TEST_CASE(
     "borrow",
     "[map-terminal][map-terminal-live][F02689]") {
   LiveWorld world(true);
-  map::AreaMap().current_scene = 1;
-  VS::State::stateFlags.map_paling[1] = 1;
-  VS::Menu::InitLiveTextBox(0, 0, 60, 224, 16, 1, 60, 224);
-  map::LiveDrawFrame();
+  map::MapScreenInstance screen;
+  REQUIRE(StartOwnedScreen(world, screen));
+  ShowPalingCaption(world, screen);
   const auto caption = map::LiveMapPalingText();
-  REQUIRE(caption.size() == 30);
-  CHECK(caption.back() == 0xE7);
-  CHECK(std::ranges::equal(caption, OriginalPalingCaption()));
+  CheckShownOriginalCaption(caption);
+  REQUIRE(map::ReleaseMapScreenInstance(screen));
   CHECK(VS::Menu::ReadLiveTextBox(0).text ==
         reinterpret_cast<const char*>(caption.data()));
   framework::EndProgramState(framework::MenuProgram::kMenu5);
@@ -813,39 +741,18 @@ TEST_CASE(
     "output override",
     "[map-terminal][map-terminal-live][F04151]") {
   LiveWorld world(true);
-  world.LoadScene(1);
-  REQUIRE(world.Tick(0, 0x8001) == 0);
-  CHECK(map::AreaMap().camera_angles.vy == 1984);
-  CHECK(map::AreaMap().menu_commands_state == 3);
-  REQUIRE(world.Tick(0, 0x4002) == 0);
-  CHECK(map::AreaMap().camera_distance == 784);
-  REQUIRE(world.Tick(0, 0x2000) == 0);
-  CHECK(map::AreaMap().geom_offset_x == 4);
-  HideResetAndCancel(world);
-}
-
-TEST_CASE(
-    "F04149 Live screen restores its captured pixels HUD field and alternate "
-    "destination",
-    "[map-terminal][map-terminal-live][F04149]") {
-  LiveWorld world(true);
-  std::vector<std::uint16_t> image(std::size_t{96} * 240, 0x1234);
-  std::array<std::uint16_t, 256> clut{};
-  clut.fill(0x4321);
-  VS::Render::GamePages().Upload({672, 256, 96, 240}, image.data());
-  VS::Render::GamePages().Upload({768, 227, 256, 1}, clut.data());
-  std::uint8_t step = 3;
-  REQUIRE(map::LiveUpdateScreen(&step) == 0);
-  REQUIRE(world.ReachInput(step));
-  CHECK(VS::Field::isFieldRenderingEnabled == 0);
-  CHECK(VS::Battle::hudHidden == 1);
-  CHECK(VS::Battle::hudSlideOffset == 0x200000);
-  VS::Render::GamePages().Fill({640, 256, 160, 240}, 255, 0, 0);
-  ExitScreen(world, step);
-  CHECK(VS::Menu::Framework::SessionState().control.current_menu == 6);
-  CheckRestoredDisplay();
-  CheckRestoredPixels();
-  CHECK(memory::GameHeap().Empty());
+  map::MapScreenInstance screen;
+  REQUIRE(StartOwnedScreen(world, screen));
+  const auto start = screen.menu.view;
+  REQUIRE(world.Tick(screen, 0, 0x8001) == 0);
+  CHECK(screen.menu.view.camera_angles.y ==
+        static_cast<std::int16_t>(start.camera_angles.y - 64));
+  CHECK(screen.menu.view.menu_commands_state == 3);
+  REQUIRE(world.Tick(screen, 0, 0x4002) == 0);
+  CHECK(screen.menu.view.camera_distance == start.camera_distance + 16);
+  REQUIRE(world.Tick(screen, 0, 0x2000) == 0);
+  CHECK(screen.menu.view.geometry_offset_x == start.geometry_offset_x + 4);
+  HideResetAndCancel(world, screen);
 }
 
 TEST_CASE("Owned F04149 screen releases capture and transition resources",
@@ -935,26 +842,24 @@ TEST_CASE("Owned Map room stepping uses its view's current room",
   LiveWorld world(true);
   map::MapScreenInstance screen;
   REQUIRE(StartOwnedScreen(world, screen));
-  auto* const scene = static_cast<VS::Field::MapScene*>(screen.scene_buffer);
-  REQUIRE(scene != nullptr);
-  REQUIRE(scene->room_count > 1);
-  auto* const records = reinterpret_cast<VS::Field::MapRoomRecord*>(
-      reinterpret_cast<std::byte*>(scene) + VS::Field::kMapSceneHeaderBytes);
-  REQUIRE(screen.room_names != nullptr);
-  records[0].visited = 1;
-  records[1].visited = 1;
-  screen.room_names[0].next = 0;
-  screen.room_names[1].next = 1;
+  auto& area = ShownArea(screen);
+  REQUIRE(area.Rooms().size() > 1);
+  for (auto& room : area.Rooms()) room.visited = 1;
+  const auto links = area.Links();
+  const std::int32_t next = links[0].next;
+  REQUIRE((next > 0 && static_cast<std::size_t>(next) < links.size()));
+  REQUIRE(links[static_cast<std::size_t>(next)].next != next);
   screen.menu.view.current_room = 0;
-  map::AreaMap().current_room_index = 1;
+  map::AreaMap().current_room_index = next;
 
   world.ResetFrame();
   framework::UpdateLiveScreen();
   VS::Input::buttonRepeat = static_cast<int>(map::MapButton::kR1);
   REQUIRE(map::LiveUpdateOwnedScreen(screen) == 0);
+  VS::Input::buttonRepeat = 0;
 
-  CHECK(screen.menu.view.current_room == 0);
-  CHECK(map::AreaMap().current_room_index == 0);
+  CHECK(screen.menu.view.current_room == next);
+  CHECK(map::AreaMap().current_room_index == next);
   CompleteOwnedScreen(world, screen);
 }
 
@@ -962,38 +867,28 @@ TEST_CASE(
     "Actual chooser cancellation preserves its scene and distinct destinations",
     "[map-terminal][map-terminal-live][F04151]") {
   LiveWorld world(true);
-  world.LoadScene(1);
-  auto* scene = VS::Battle::sceneBuffer;
-  REQUIRE(world.Tick(0x100) == 0);
-  REQUIRE(world.OpenChooser());
+  map::MapScreenInstance screen;
+  REQUIRE(StartOwnedScreen(world, screen));
+  REQUIRE(world.Tick(screen, 0x100) == 0);
+  REQUIRE(world.OpenChooser(screen));
   CHECK(std::pair<int, int>{
             VS::Menu::Framework::SessionState().main_menu.hide_menu,
-            map::AreaMap().trigger_hide_ui} == std::pair{0, 1});
+            screen.menu.view.trigger_hide_ui} == std::pair{0, 1});
   const bool triangle = GENERATE(false, true);
-  REQUIRE(world.Tick(triangle ? 0x10U : 0x40U, 0, 0, true) == 0);
-  for (std::size_t tick = 0; tick < 40 && map::AreaMap().menu_state == 2;
-       ++tick) {
-    world.Tick(0, 0, 0, true);
-  }
-  CHECK(map::AreaMap().menu_state == (triangle ? 3 : 1));
-  CHECK(map::AreaMap().quit_state == (triangle ? 2 : 1));
-  CHECK(VS::Battle::sceneBuffer == scene);
-  CheckNoPendingRead();
+  CancelChooser(world, screen, triangle ? 0x10U : 0x40U);
+  CHECK(screen.menu.view.menu_state == (triangle ? 3 : 1));
+  CHECK(screen.menu.view.quit_state == (triangle ? 2 : 1));
+  CHECK(ShownArea(screen).Scene() == 1);
+  CHECK_FALSE(screen.pending_scene.has_value());
+  REQUIRE(map::ReleaseMapScreenInstance(screen));
 }
 
 TEST_CASE(
-    "Map module reload drains queued initial reads and preserves immutable or "
+    "Map module reload drains its background read and preserves immutable or "
     "external state",
     "[map-terminal][map-terminal-live][F04149][F04151]") {
   LiveWorld world(true);
-  REQUIRE(map::LiveLoadSceneMap() == 0);
-  REQUIRE(VS::Battle::sceneBuffer != nullptr);
-  auto* request = map::AreaMap().scene_cd_queue_slot;
-  REQUIRE(request != nullptr);
-  const auto generation = content::LiveDiscRequestGeneration(request);
-  auto* buffer = VS::Battle::sceneBuffer;
-  VS::Menu::InitLiveTextBox(0, 0, 60, 224, 16, 1, 60, 224);
-  VS::Menu::SetLiveTextBoxText(0, static_cast<char*>(buffer));
+  const auto owner = BackgroundRead::Begin();
   const auto names = std::to_array(map::mapNames);
   map::AreaMap().chosen_map = 27;
   map::AreaMap().camera_distance = 512;
@@ -1004,7 +899,7 @@ TEST_CASE(
   const auto field_camera = VS::Render::FrameScratchpad().camera;
   framework::EndProgramState(framework::MenuProgram::kMenu5);
   CheckResetExports();
-  CheckReleasedInitialRead(buffer, request, generation);
+  owner.CheckReleased();
   CheckPreservedData(names, field_camera);
   framework::EndProgramState(framework::MenuProgram::kMenu5);
   CHECK(memory::GameHeap().Empty());
@@ -1025,118 +920,61 @@ TEST_CASE("Map background drainage cannot release a recycled queue slot",
 }
 
 TEST_CASE(
-    "Map reads retain the loaded extent across both size directions and "
-    "external cancellation",
-    "[map-terminal][map-terminal-live][F04151]") {
+    "Map teardown restores the captured projection, field camera and display",
+    "[map-terminal][map-terminal-live][map-terminal-heap][F04149][F02690]") {
+  const game_clear_live_tests::SavedModuleData saved_module;
   LiveWorld world(true);
-  const int initial = GENERATE(1, 11);
-  world.LoadScene(initial);
-  auto* old = VS::Battle::sceneBuffer;
-  const auto old_size =
-      static_cast<std::size_t>(map::kSceneArmFiles[initial].size);
-  REQUIRE(world.ChooseOtherScene());
-  CheckPendingExtent(old, initial);
-  REQUIRE(map::AreaMap().arm_file_buff != nullptr);
-  auto* staging = map::AreaMap().arm_file_buff;
-  auto* request = map::AreaMap().scene_cd_queue_slot;
-  REQUIRE(request != nullptr);
-  KeepDrawingWhileReading(world, old, old_size, staging);
-  content::UpdateLiveDiscQueue();
-  REQUIRE(request->state != VS::Content::DiscRequestState::kLoaded);
-  const auto failures = memory::RefusedLiveHeapRequestCount();
-  const auto staging_bytes = static_cast<std::size_t>(
-      map::kSceneArmFiles[map::AreaMap().current_scene].size);
-  REQUIRE(map::DrainMapTerminalLive());
-  CheckDrainedRead(old, staging, request, staging_bytes, failures);
-}
-
-TEST_CASE(
-    "Map abandonment restores the captured projection and field camera before "
-    "heap reset",
-    "[map-terminal][map-terminal-live][F04149][F02690]") {
-  LiveWorld world(true);
+  const menu_session_tests::SavedMenuState saved_menu;
+  const bool heap_reset = GENERATE(false, true);
+  CAPTURE(heap_reset);
   SetFieldView();
-  std::uint8_t step = 3;
-  REQUIRE(map::LiveUpdateScreen(&step) == 0);
-  REQUIRE(world.ReachInput(step));
+  StartFrameworkMapScreen();
+  REQUIRE(AdvanceFrameworkMapToInput(world));
   SetScreenOffset(17, 19);
-  framework::EndProgramState(framework::MenuProgram::kMenu5);
+  if (heap_reset) {
+    VS::Boot::ResetLiveSessionHeap();
+  } else {
+    menu_overlay_tests::Load reload(
+        kMapScreen,
+        {Locate("MENU/MENU5.PRG").lba, Locate("MENU/MENU5.PRG").size});
+    REQUIRE(reload.Complete() != 0);
+  }
   const auto projection = VS::Render::GetLiveProjectionScreenOffset();
   CHECK(std::pair<int, int>{projection.x, projection.y} == std::pair{171, 93});
   CheckFieldViewKept();
   CheckRestoredDisplay();
-  CHECK(map::LiveMapScreenState() == map::MapScreenState{});
   CHECK(memory::GameHeap().Empty());
 }
 
-TEST_CASE(
-    "Map async swap completes through production queue and installs its own "
-    "extent",
-    "[map-terminal][map-terminal-live][F04151]") {
+TEST_CASE("Map area swap opens the chosen area on its screen",
+          "[map-terminal][map-terminal-live][F04151]") {
   LiveWorld world(true);
-  world.LoadScene(11);
-  REQUIRE(world.ChooseOtherScene());
-  auto* staging = map::AreaMap().arm_file_buff;
-  for (std::size_t tick = 0;
-       tick < kTickBudget && map::AreaMap().menu_state != 1; ++tick) {
-    content::UpdateLiveDiscQueue();
-    world.Tick(0, 0, 0, true);
-  }
-  REQUIRE(std::pair<int, int>{map::AreaMap().menu_state,
-                              map::AreaMap().current_scene} == std::pair{1, 1});
-  CheckNoPendingRead();
-  CheckSceneExtent(VS::Battle::sceneBuffer, 8192);
-  CHECK(VS::Menu::ReadLiveTextBox(0).text != nullptr);
-  CHECK_FALSE(memory::LivePayloadCapacity(staging));
-  CHECK(map::AreaMap().geom_offset_x == 0);
+  map::MapScreenInstance screen;
+  REQUIRE(StartOwnedScreen(world, screen));
+  REQUIRE(ShownArea(screen).Scene() == 1);
+  REQUIRE(world.ChooseOtherScene(screen));
+  CHECK(screen.menu.view.current_scene == 11);
+  CHECK((screen.pending_scene && screen.pending_scene->Scene() == 11));
+  CHECK(ShownArea(screen).Scene() == 1);
+  REQUIRE(world.FinishSwap(screen));
+  CheckSwappedTo(screen, 11);
+  CompleteOwnedScreen(world, screen);
 }
 
-TEST_CASE(
-    "A completed map read survives allocation refusal for retry or drainage",
-    "[map-terminal][map-terminal-live][F04151]") {
-  LiveWorld world(true);
-  world.LoadScene(11);
-  REQUIRE(world.ChooseOtherScene());
-  auto* request = map::AreaMap().scene_cd_queue_slot;
-  REQUIRE(request != nullptr);
-  for (std::size_t tick = 0;
-       tick < kTickBudget &&
-       request->state != VS::Content::DiscRequestState::kLoaded;
-       ++tick) {
-    content::UpdateLiveDiscQueue();
-  }
-  REQUIRE(request->state == VS::Content::DiscRequestState::kLoaded);
-  HeapBlocker blocker;
-  FailSwapAllocation(world, map::AreaMap().arm_file_buff);
-  if (GENERATE(false, true)) {
-    blocker.Release();
-    REQUIRE(world.Tick() == 0);
-    CHECK(map::AreaMap().menu_state == 5);
-    CheckSceneExtent(VS::Battle::sceneBuffer, 8192);
-  } else {
-    REQUIRE(map::DrainMapTerminalLive());
-    CheckNoSceneOwners();
-    CHECK(memory::LivePayloadCapacity(blocker.payload).has_value());
-  }
-}
-
-TEST_CASE("Map refuses a foreign scene and does not report completed quit",
+TEST_CASE("Map menu refuses to run without an open area",
           "[map-terminal][map-terminal-live][F04151]") {
   LiveWorld world;
-  std::array<std::byte, 64> foreign{};
-  VS::Battle::sceneBuffer = foreign.data();
-  map::BindLiveMapScene(foreign.data(), foreign.size());
+  map::MapScreenInstance screen;
+  screen.step = 7;
   map::AreaMap().current_scene = 1;
   map::AreaMap().menu_state = 3;
   map::AreaMap().background_brightness = 128;
   map::AreaMap().quit_state = 2;
   const auto refusals = map::MapTerminalLiveRefusalCount();
-  CHECK(map::LiveUpdateMapMenu() == 0);
+  CHECK(map::LiveUpdateOwnedScreen(screen) == 0);
   CHECK(map::MapTerminalLiveRefusalCount() > refusals);
-  CHECK(VS::Battle::sceneBuffer == foreign.data());
-  CHECK_FALSE(map::DrainMapTerminalLive());
-  map::ForgetLiveMapScene(foreign.data());
-  VS::Battle::sceneBuffer = nullptr;
+  CHECK(screen.step == 7);
+  CHECK_FALSE(screen.menu_state_initialized);
 }
 
 namespace {
@@ -1151,47 +989,22 @@ Entry MapModuleEntry(unsigned address, Entry expected) {
   return reinterpret_cast<Entry>(resolved);
 }
 
-struct InitialRead {
-  void* buffer;
-  VS::Content::DiscQueueSlot* request;
-  std::uint64_t generation;
-
-  static InitialRead Begin() {
-    REQUIRE(map::LiveLoadSceneMap() == 0);
-    REQUIRE(VS::Battle::sceneBuffer != nullptr);
-    REQUIRE(map::AreaMap().scene_cd_queue_slot != nullptr);
-    return {
-        VS::Battle::sceneBuffer, map::AreaMap().scene_cd_queue_slot,
-        content::LiveDiscRequestGeneration(map::AreaMap().scene_cd_queue_slot)};
-  }
-  void CheckReleased() const {
-    CheckNoSceneOwners();
-    CheckReleasedInitialRead(buffer, request, generation);
-  }
-};
-
-void BeginVisibleMapSwap(LiveWorld& world) {
-  std::uint8_t phase = 3;
-  REQUIRE(map::LiveUpdateScreen(&phase) == 0);
-  REQUIRE(world.ReachInput(phase));
-  REQUIRE(world.ChooseOtherScene());
-  REQUIRE(VS::Battle::sceneBuffer != nullptr);
-  REQUIRE(map::AreaMap().arm_file_buff != nullptr);
-  REQUIRE(map::AreaMap().scene_cd_queue_slot != nullptr);
-}
-
 struct FullDiscQueue {
-  std::array<VS::Content::DiscQueueSlot*, 32> requests{};
-  std::array<std::uint64_t, 32> generations{};
+  std::vector<VS::Content::DiscQueueSlot*> requests;
+  std::vector<std::uint64_t> generations;
 
   FullDiscQueue() {
-    for (std::size_t index = 0; index < requests.size(); ++index) {
-      auto* request = content::AllocateLiveDiscRequest(&map::kSceneArmFiles[1]);
-      REQUIRE(request != nullptr);
-      requests[index] = request;
-      generations[index] = content::LiveDiscRequestGeneration(request);
+    const auto file = LocateAs<VS::Content::DiscFile>("MENU/MAPBG.BIN");
+    while (auto* request = content::AllocateLiveDiscRequest(&file)) {
+      requests.push_back(request);
+      generations.push_back(content::LiveDiscRequestGeneration(request));
     }
+    REQUIRE_FALSE(requests.empty());
   }
+  FullDiscQueue(const FullDiscQueue&) = delete;
+  FullDiscQueue& operator=(const FullDiscQueue&) = delete;
+  FullDiscQueue(FullDiscQueue&&) = delete;
+  FullDiscQueue& operator=(FullDiscQueue&&) = delete;
   ~FullDiscQueue() {
     for (std::size_t index = 0; index < requests.size(); ++index) {
       if (content::LiveDiscRequestGeneration(requests[index]) ==
@@ -1232,10 +1045,6 @@ struct RestoreRoomRuntime {
 };
 
 void CheckMapFrameEntries(LiveWorld& world) {
-  world.LoadScene(1);
-  MapModuleEntry(0x801042B0, &map::LiveDrawFrame)();
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor !=
-        world.primitives.data() + 1);
   world.ResetFrame();
   MapModuleEntry(0x8010625C, &map::LiveDarkenBackground)();
   CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
@@ -1247,9 +1056,10 @@ void CheckMapFrameEntries(LiveWorld& world) {
 }
 }  // namespace
 
-TEST_CASE("Original map drawing entries execute the native frame and camera",
-          "[map-terminal-integration][map-terminal-module]"
-          "[F02689][F02690][F02699][F02702]") {
+TEST_CASE(
+    "Original map drawing entries execute the native background and camera",
+    "[map-terminal-integration][map-terminal-module]"
+    "[F02690][F02699][F02702]") {
   LiveWorld world(true);
   CheckMapFrameEntries(world);
   map::AreaMap().camera_angles = {0, 1024, 0, 0};
@@ -1259,32 +1069,13 @@ TEST_CASE("Original map drawing entries execute the native frame and camera",
         VS::Core::Math::Vec3{.x = 0, .y = 0, .z = 768});
 }
 
-TEST_CASE("Original map controller entries consume native loading and input",
-          "[map-terminal-integration][map-terminal-module]"
-          "[F04149][F04151]") {
-  LiveWorld world(true);
-  std::array<std::uint8_t, 2> phase{3, 0xAA};
-  CHECK(MapModuleEntry(0x801030F4, &map::LiveUpdateScreen)(phase.data()) == 0);
-  CHECK(phase == std::array<std::uint8_t, 2>{4, 0xAA});
-  REQUIRE(world.ReachInput(phase[0]));
-  VS::Input::previousButtons = 0x4002;
-  world.ResetFrame();
-  CHECK(MapModuleEntry(0x80103684, &map::LiveUpdateMapMenu)() == 0);
-  CHECK(map::AreaMap().camera_distance == 784);
-}
-
 TEST_CASE("Production framework dispatch owns Map and builds rows on Context",
           "[map-terminal-integration][map-terminal-framework][F04149]") {
   LiveWorld world(true);
   const menu_session_tests::SavedMenuState saved_menu;
-  auto* const legacy_room_names =
-      reinterpret_cast<VS::Field::MapRoomName*>(std::uintptr_t{1});
-  map::AreaMap().room_names_table = legacy_room_names;
   StartFrameworkMapScreen();
   REQUIRE(AdvanceFrameworkMapToInput(world));
-  CHECK(map::AreaMap().room_names_table == legacy_room_names);
   CHECK(VS::Menu::ReadLiveTextBox(0).text != nullptr);
-  map::AreaMap().room_names_table = nullptr;
   OpenFrameworkAreaChooser(world);
   CheckFrameworkMapScreenDrained();
 }
@@ -1295,9 +1086,8 @@ TEST_CASE("Owned Map room drawing uses its screen geometry offsets",
   LiveWorld world(true);
   map::MapScreenInstance screen;
   REQUIRE(StartOwnedScreen(world, screen));
-  auto* const scene = static_cast<VS::Field::MapScene*>(screen.scene_buffer);
-  REQUIRE(scene != nullptr);
-  map::LiveMarkAllRoomsVisited(static_cast<int*>(screen.scene_buffer));
+  auto& scene = ShownArea(screen);
+  for (auto& room : scene.Rooms()) room.visited = 1;
   const auto draw = [&](std::int32_t legacy_x, std::int32_t legacy_y,
                         std::int32_t geometry_x, std::int32_t geometry_y) {
     map::AreaMap().geom_offset_x = legacy_x;
@@ -1306,11 +1096,7 @@ TEST_CASE("Owned Map room drawing uses its screen geometry offsets",
     auto view = screen.menu.view;
     view.geometry_offset_x = geometry_x;
     view.geometry_offset_y = geometry_y;
-    auto* const legacy_scene_buffer = VS::Battle::sceneBuffer;
-    std::array<std::byte, 8> unrelated_scene{};
-    VS::Battle::sceneBuffer = unrelated_scene.data();
     map::LiveDrawVisitedRoomsOwned(scene, view);
-    VS::Battle::sceneBuffer = legacy_scene_buffer;
     const auto* const begin = world.primitives.data() + 1;
     const auto* const end = static_cast<const std::uint32_t*>(
         VS::Render::FrameScratchpad().primitive_cursor);
@@ -1332,16 +1118,11 @@ TEST_CASE("Owned Map rooms project through the screen camera, not registers",
   LiveWorld world(true);
   map::MapScreenInstance screen;
   REQUIRE(StartOwnedScreen(world, screen));
-  auto* const scene = static_cast<VS::Field::MapScene*>(screen.scene_buffer);
-  REQUIRE(scene != nullptr);
-  map::LiveMarkAllRoomsVisited(static_cast<int*>(screen.scene_buffer));
+  auto& scene = ShownArea(screen);
+  for (auto& room : scene.Rooms()) room.visited = 1;
   const auto draw = [&](const map::SceneMapView& view) {
     world.ResetFrame();
-    auto* const legacy_scene_buffer = VS::Battle::sceneBuffer;
-    std::array<std::byte, 8> unrelated_scene{};
-    VS::Battle::sceneBuffer = unrelated_scene.data();
     map::LiveDrawVisitedRoomsOwned(scene, view);
-    VS::Battle::sceneBuffer = legacy_scene_buffer;
     const auto* const begin = world.primitives.data() + 1;
     const auto* const end = static_cast<const std::uint32_t*>(
         VS::Render::FrameScratchpad().primitive_cursor);
@@ -1364,59 +1145,31 @@ TEST_CASE("Owned Map rooms project through the screen camera, not registers",
   CompleteOwnedScreen(world, screen);
 }
 
-namespace {
-bool OwnedSceneReadDrainsWithScreen() {
+TEST_CASE("Owned Map opens its area on its screen instance",
+          "[map-terminal-integration][map-terminal-framework][F04149]") {
+  LiveWorld world(true);
   map::MapScreenInstance screen;
-  void* const legacy_scene_buffer = VS::Battle::sceneBuffer;
-  const int result = map::LiveLoadSceneMapOwned(nullptr, screen);
-  const auto* const request = screen.initial_scene_read.request;
+  CHECK(map::LiveLoadSceneMapOwned(nullptr, screen) == 0);
+  CHECK((screen.scene && screen.scene->Scene() == 1));
   const std::int32_t scene = screen.menu.view.current_scene;
-  const bool alias_unchanged_during_load =
-      VS::Battle::sceneBuffer == legacy_scene_buffer;
-  const bool request_matches =
-      request != nullptr &&
-      screen.initial_scene_read.destination == screen.scene_buffer &&
-      screen.initial_scene_read.generation ==
-          content::LiveDiscRequestGeneration(request) &&
-      map::AreaMap().scene_cd_queue_slot == nullptr;
-  const auto file =
-      request != nullptr ? request->file : VS::Content::DiscFile{};
   map::AreaMap().current_scene = -1;
-  const int resumed = map::LiveLoadSceneMapOwned(nullptr, screen);
-  const bool view_survived_global_poison =
-      resumed == 0 && screen.menu.view.current_scene == scene &&
-      map::AreaMap().current_scene == scene;
-  const bool released = map::ReleaseMapScreenInstance(screen);
-  return result == 0 && request_matches && view_survived_global_poison &&
-         alias_unchanged_during_load && released &&
-         memory::GameHeap().Empty() && screen.scene_buffer == nullptr &&
-         VS::Battle::sceneBuffer == legacy_scene_buffer &&
-         map::AreaMap().scene_cd_queue_slot == nullptr && !HasPendingRead(file);
-}
-}  // namespace
-
-TEST_CASE("Owned Map keeps the initial scene read on its screen instance",
-          "[map-terminal-integration][map-terminal-framework][F04149]") {
-  LiveWorld world(true);
-  CHECK(OwnedSceneReadDrainsWithScreen());
+  CHECK(map::LiveLoadSceneMapOwned(nullptr, screen) == 1);
+  CHECK(screen.menu.view.current_scene == scene);
+  CHECK(map::AreaMap().current_scene == scene);
+  REQUIRE(map::ReleaseMapScreenInstance(screen));
+  CHECK_FALSE(screen.scene.has_value());
+  CHECK(memory::GameHeap().Empty());
 }
 
-TEST_CASE("Releasing a loaded owned Map frees its screen scene buffer",
+TEST_CASE("Releasing a loaded owned Map closes its area and room name",
           "[map-terminal-integration][map-terminal-framework][F04149]") {
   LiveWorld world(true);
   map::MapScreenInstance screen;
-  void* const legacy_scene_buffer = VS::Battle::sceneBuffer;
   REQUIRE(StartOwnedScreen(world, screen));
-  void* const scene_buffer = screen.scene_buffer;
-  REQUIRE(scene_buffer != nullptr);
-  const bool alias_unchanged_after_load =
-      VS::Battle::sceneBuffer == legacy_scene_buffer;
-
+  REQUIRE(screen.scene.has_value());
   REQUIRE(map::ReleaseMapScreenInstance(screen));
-  CHECK(screen.scene_buffer == nullptr);
-  CHECK((alias_unchanged_after_load &&
-         VS::Battle::sceneBuffer == legacy_scene_buffer));
-  CHECK_FALSE(memory::LivePayloadCapacity(scene_buffer));
+  CHECK_FALSE(screen.scene.has_value());
+  CheckNoSceneOwners();
   CHECK(memory::GameHeap().Empty());
 }
 
@@ -1429,7 +1182,6 @@ TEST_CASE("Draining the owned Map cancels its pending background request",
   REQUIRE(HasPendingRead(background_file));
   CheckFrameworkMapScreenDrained();
   CHECK_FALSE(HasPendingRead(background_file));
-  CheckNoPendingRead();
 }
 
 TEST_CASE("Framework Map Triangle exit drains its Context-owned screen",
@@ -1449,12 +1201,13 @@ TEST_CASE("Framework Map Triangle exit drains its Context-owned screen",
                             [](std::int32_t scene) { return scene == -7; }));
 }
 
-TEST_CASE("Only completed MENU5 drains map reads and restores its module state",
-          "[map-terminal-integration][map-terminal-boundary-prehook]"
-          "[F04149][F04151]") {
+TEST_CASE(
+    "Only completed MENU5 drains the map background and restores its state",
+    "[map-terminal-integration][map-terminal-boundary-prehook]"
+    "[F04149][F04151]") {
   LiveWorld world(true);
   const bool map_reload = GENERATE(false, true);
-  const auto owner = InitialRead::Begin();
+  const auto owner = BackgroundRead::Begin();
   map::AreaMap().chosen_map = 27;
   map::AreaMap().camera_distance = 512;
   const auto names = std::to_array(map::mapNames);
@@ -1489,7 +1242,7 @@ TEST_CASE("Cold session drains the map before disc and UI invalidation",
                                             VS::Event::isTextBoxAwaitingClose>
       saved_ui;
   LiveWorld world(true);
-  const auto owner = InitialRead::Begin();
+  const auto owner = BackgroundRead::Begin();
   auto* foreign = memory::AllocateLiveFromLowEnd(64);
   REQUIRE(foreign != nullptr);
   CHECK(VS::Boot::RunLiveSessionLoop([] { return 7; }, [] { return 9; }) == 7);
@@ -1502,131 +1255,42 @@ TEST_CASE("Stopped-frame heap reset drains map ownership and permits reentry",
           "[map-terminal-integration][map-terminal-heap][F04149][F04151]") {
   const game_clear_live_tests::SavedModuleData saved_module;
   LiveWorld world(true);
-  const auto owner = InitialRead::Begin();
+  const auto owner = BackgroundRead::Begin();
   VS::Boot::ResetLiveSessionHeap();
   owner.CheckReleased();
   CHECK(memory::GameHeap().Empty());
-  const auto next = InitialRead::Begin();
+  const auto next = BackgroundRead::Begin();
   CHECK(memory::LivePayloadCapacity(next.buffer).has_value());
   CHECK(content::LiveDiscRequestGeneration(next.request) != 0);
 }
 
-TEST_CASE(
-    "Map cleanup refuses a live foreign alias without freeing either owner",
-    "[map-terminal-integration][map-terminal-ownership][F04151]") {
-  LiveWorld world(true);
-  world.LoadScene(1);
-  auto* owner = VS::Battle::sceneBuffer;
-  auto* foreign = memory::AllocateLiveFromLowEnd(64);
-  REQUIRE(foreign != nullptr);
-  VS::Battle::sceneBuffer = foreign;
-  VS::Menu::SetLiveTextBoxText(0, static_cast<char*>(foreign));
-  CHECK_FALSE(map::DrainMapTerminalLive());
-  CHECK(memory::LivePayloadCapacity(foreign).has_value());
-  CHECK(memory::LivePayloadCapacity(owner).has_value());
-  CHECK(VS::Menu::ReadLiveTextBox(0).text == static_cast<char*>(foreign));
-  // Preserve a failed pre-hook observation while allowing safe fixture cleanup.
-  VS::Battle::sceneBuffer = owner;
-  REQUIRE(map::DrainMapTerminalLive());
-  VS::Menu::SetLiveTextBoxText(0, nullptr);
-  if (memory::LivePayloadCapacity(foreign)) {
-    memory::FreeLiveFromLowEnd(foreign);
-  }
-}
-
-TEST_CASE("Map initial-read cleanup clears its borrow even after alias loss",
-          "[map-terminal-integration][map-terminal-ownership][F04151]") {
-  LiveWorld world(true);
-  const auto owner = InitialRead::Begin();
-  VS::Menu::SetLiveTextBoxText(0, static_cast<char*>(owner.buffer));
-  VS::Battle::sceneBuffer = nullptr;
-  REQUIRE(map::DrainMapTerminalLive());
-  owner.CheckReleased();
-}
-
-TEST_CASE("Map completed-scene release cancels writes into its storage",
-          "[map-terminal-integration][map-terminal-ownership][F04151]") {
-  LiveWorld world(true);
-  world.LoadScene(1);
-  auto* owner = VS::Battle::sceneBuffer;
-  auto* request = content::AllocateLiveDiscRequest(&map::kSceneArmFiles[1]);
-  REQUIRE(request != nullptr);
-  const auto generation = content::LiveDiscRequestGeneration(request);
-  content::EnqueueLiveDiscRequest(request, owner);
-  REQUIRE(map::DrainMapTerminalLive());
-  CHECK_FALSE(map::BoundLiveMapScene(owner));
-  CHECK_FALSE(memory::LivePayloadCapacity(owner));
-  CHECK(request->state == VS::Content::DiscRequestState::kError);
-  CHECK(request->destination == nullptr);
-  CHECK(content::LiveDiscRequestGeneration(request) == generation);
-  const auto discarded = std::span{static_cast<std::byte*>(owner), 8192};
-  std::ranges::fill(discarded, kCancelledReadPoison);
-  for (std::size_t tick = 0; tick < kTickBudget; ++tick) {
-    content::UpdateLiveDiscQueue();
-  }
-  CHECK(std::ranges::all_of(discarded, [](std::byte value) {
-    return value == kCancelledReadPoison;
-  }));
-  content::ReleaseLiveDiscRequest(request);
-}
-
-TEST_CASE("Full production queue still completes both map size transitions",
+TEST_CASE("Full production queue does not stop map area swaps",
           "[map-terminal-integration][map-terminal-queue][F04151]") {
   LiveWorld world(true);
-  world.LoadScene(1);
-  FullDiscQueue busy;
-  for (int destination : {11, 1}) {
-    REQUIRE(world.ChooseOtherScene());
-    auto* request = map::AreaMap().scene_cd_queue_slot;
-    REQUIRE(request != nullptr);
-    CHECK(std::ranges::find(busy.requests, request) == busy.requests.end());
-    CHECK(request->state == VS::Content::DiscRequestState::kLoaded);
-    for (std::size_t tick = 0;
-         tick < kTickBudget && map::AreaMap().menu_state != 1; ++tick) {
-      world.Tick();
+  map::MapScreenInstance screen;
+  REQUIRE(StartOwnedScreen(world, screen));
+  {
+    const FullDiscQueue busy;
+    for (const std::uint32_t destination : {11U, 1U}) {
+      REQUIRE(world.ChooseOtherScene(screen));
+      REQUIRE(world.FinishSwap(screen));
+      CHECK(ShownArea(screen).Scene() == destination);
+      busy.CheckPreserved();
     }
-    CHECK(map::AreaMap().menu_state == 1);
-    CHECK(map::AreaMap().current_scene == destination);
-    CHECK(content::LiveDiscRequestGeneration(request) == 0);
-    CheckSceneExtent(VS::Battle::sceneBuffer, destination == 1 ? 8192 : 2048);
-    busy.CheckPreserved();
   }
-}
-
-TEST_CASE("Actual heap replacement drains a visible map and its pending swap",
-          "[map-terminal-integration][map-terminal-heap][F04149][F04151]") {
-  const game_clear_live_tests::SavedModuleData saved_module;
-  LiveWorld world(true);
-  SetFieldView();
-  BeginVisibleMapSwap(world);
-  auto* scene = VS::Battle::sceneBuffer;
-  auto* staging = map::AreaMap().arm_file_buff;
-  auto* request = map::AreaMap().scene_cd_queue_slot;
-  const auto refusals = memory::RefusedLiveHeapRequestCount();
-  VS::Boot::ResetLiveSessionHeap();
-  CheckDrainedRead(scene, staging, request, 2048, refusals);
-  CHECK(VS::Field::isFieldRenderingEnabled == 1);
-  CHECK(VS::Battle::hudHidden == 0);
-  const auto projection = VS::Render::GetLiveProjectionScreenOffset();
-  CHECK(std::pair<int, int>{projection.x, projection.y} == std::pair{171, 93});
-  CheckFieldViewKept();
+  REQUIRE(map::ReleaseMapScreenInstance(screen));
 }
 
 TEST_CASE(
-    "Room runtime initialization drains map before replacing room records",
+    "Room runtime initialization drains the map before replacing room records",
     "[map-terminal-integration][map-terminal-room][F04151]") {
   const game_clear_live_tests::SavedModuleData saved_module;
   LiveWorld world(true);
   const RestoreRoomRuntime saved_room;
   REQUIRE(VS::Field::pendingGimmickAnimationCount == 0);
-  world.LoadScene(1);
-  auto* scene = VS::Battle::sceneBuffer;
-  VS::Menu::SetLiveTextBoxText(
-      0, reinterpret_cast<char*>(map::AreaMap().room_names_table));
+  const auto owner = BackgroundRead::Begin();
   VS::Field::LiveInitializeRoomRuntimeState();
-  CheckNoSceneOwners();
-  CHECK_FALSE(map::BoundLiveMapScene(scene));
-  CHECK_FALSE(memory::LivePayloadCapacity(scene));
+  owner.CheckReleased();
   CHECK(VS::Field::CurrentRoomInstance() == nullptr);
   CHECK(VS::Field::roomPalettes != nullptr);
   CHECK(VS::Battle::floatingLabels != nullptr);
@@ -1643,17 +1307,13 @@ TEST_CASE("Original map caption survives module reset but not a cold session",
                                             VS::Event::isTextBoxAwaitingClose>
       saved_ui;
   LiveWorld world(true);
-  world.LoadScene(1);
-  VS::State::stateFlags.map_paling[1] = 1;
-  MapModuleEntry(0x801042B0, &map::LiveDrawFrame)();
+  map::MapScreenInstance screen;
+  REQUIRE(StartOwnedScreen(world, screen));
+  ShowPalingCaption(world, screen);
+  REQUIRE(map::ReleaseMapScreenInstance(screen));
   const auto caption = map::LiveMapPalingText();
   REQUIRE_FALSE(caption.empty());
-  const std::vector<std::uint8_t> original(caption.begin(), caption.end());
-  auto* borrow = VS::Menu::ReadLiveTextBox(0).text;
-  CHECK(borrow == reinterpret_cast<const char*>(caption.data()));
-  framework::EndProgramState(framework::MenuProgram::kMenu5);
-  CHECK(VS::Menu::ReadLiveTextBox(0).text == borrow);
-  CHECK(std::ranges::equal(caption, original));
+  CheckCaptionSurvivesModuleReset(caption);
   CHECK(VS::Boot::RunLiveSessionLoop([] { return 7; }, [] { return 9; }) == 7);
   CHECK(VS::Menu::ReadLiveTextBox(0).text == nullptr);
   const content::DataStore::ScopedOverride unavailable;
@@ -1664,10 +1324,10 @@ TEST_CASE("Normal map exit leaves the stored view for the next field draw",
           "[map-terminal-integration][map-terminal-field][F02690][F04149]") {
   LiveWorld world(true);
   SetFieldView();
-  std::uint8_t phase = 3;
-  REQUIRE(map::LiveUpdateScreen(&phase) == 0);
-  REQUIRE(world.ReachInput(phase));
-  ExitScreen(world, phase);
+  map::MapScreenInstance screen;
+  REQUIRE(StartOwnedScreen(world, screen));
+  ExitOwnedScreen(world, screen);
+  REQUIRE(map::ReleaseMapScreenInstance(screen));
   CHECK(VS::Field::isFieldRenderingEnabled == 1);
   REQUIRE((world.room && world.room->Room().geometry.groups.empty()));
   world.ResetFrame();

@@ -45,10 +45,10 @@
 #include "Core/Log.hpp"
 #include "Ending/Credits/StaffRollCore.hpp"
 #include "Ending/EndingLive.hpp"
+#include "Extract/AreaMapConversion.hpp"
 #include "Extract/ConversionManifestWriter.hpp"
 #include "Extract/RoomConversion.hpp"
 #include "Extract/ZndConversion.hpp"
-#include "Field/MinimapScene.hpp"
 #include "Field/Mpd.hpp"
 #include "Input/Actions.hpp"
 #include "Input/ControllerLiveState.hpp"
@@ -74,6 +74,7 @@
 #include "State/Progress.hpp"
 #include "State/RoomMemory.hpp"
 #include "State/StateFlags.hpp"
+#include "TestSupport/AreaScenes.hpp"
 #include "TestSupport/EndingDisplayRecorder.hpp"
 #include "TestSupport/EndingResultsRoot.hpp"
 #include "TestSupport/FieldLocationsRoot.hpp"
@@ -231,6 +232,8 @@ struct MenuContentFixture {
         VS::test_support::Required(VS::Extract::ConvertDiscZones(root, false)));
     static_cast<void>(
         VS::test_support::Required(VS::Extract::ConvertDiscRooms(root, false)));
+    static_cast<void>(VS::test_support::Required(
+        VS::Extract::ConvertDiscAreaMaps(root, false)));
     const auto opened = VS::Content::DataStore::Open(root);
     INFO((opened ? "content open" : opened.error()));
     REQUIRE(opened.has_value());
@@ -298,16 +301,12 @@ struct MenuContentFixture {
     return VS::Content::FormatFieldLocations(catalog);
   }
 
+  // Scene 1's area map names zone 9's slot 0, and the program naming areas.
   void AddAreaMap() {
-    std::vector<std::uint8_t> arm;
-    Put(arm, 0, std::uint32_t{1});
-    Put(arm, 4, VS::Field::MapRoomRecord{0, 24, 9, 1});
-    arm.resize(4 + sizeof(VS::Field::MapRoomRecord) + 24);
-    VS::Field::MapRoomName name{};
-    name.name[0] = 10;
-    name.name[1] = static_cast<char>(0xE7);
-    Put(arm, arm.size(), name);
-    Add("SMALL/SCEN001.ARM", std::as_bytes(std::span{arm}), 300);
+    const auto name = VS::test_support::AreaRoomNameBytes("A");
+    Add("SMALL/SCEN001.ARM",
+        VS::test_support::OneRoomAreaFile(9, 0, std::span(name)), 300);
+    Add("MENU/MENU5.PRG", VS::test_support::AreaNamesProgram(), 400);
   }
 
   void AddBattleBounds(const std::array<unsigned, 8>& bounds) {
