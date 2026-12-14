@@ -3879,6 +3879,70 @@ TEST_CASE("ZUD bundles convert to archetypes that load as their bytes",
   CheckRefusedArchetypeLoads(root);
 }
 
+// The manifest and every archetype file of `first` and `second` are the same
+// bytes.
+bool SameArchetypeOutputs(const ModelRoot& first, const ModelRoot& second) {
+  const auto files = [](const ModelRoot& root) {
+    std::map<std::string, Bytes> contents;
+    for (const auto& entry : fs::directory_iterator(
+             root.Root() / fs::path(content::kArchetypeDirectory))) {
+      contents.emplace(entry.path().filename().string(),
+                       ReadModel(entry.path()));
+    }
+    return contents;
+  };
+  return ReadModel(first.Root() / "manifest.json") ==
+             ReadModel(second.Root() / "manifest.json") &&
+         files(first) == files(second);
+}
+
+// Writes `bytes` as the root's battle program, which every archetype here
+// depends on: each of them reconverts. Only the archetypes convert, since the
+// action categories refuse a changed program without --force.
+void ReconvertWithArchetypeProgram(const ModelRoot& root,
+                                   const extract::SourceFile& program,
+                                   const Bytes& bytes) {
+  WriteFile(root.Root() / "disc" / fs::path(program.path), bytes);
+  CHECK(VS::test_support::Required(
+            extract::ConvertDiscArchetypes(root.Root(), false))
+            .converted == 2);
+}
+
+// A change to the program both archetypes of `first` depend on reconverts
+// them, and restoring it restores `second`'s bytes; a deleted output
+// reconverts alone.
+void CheckArchetypeDependencies(const ModelRoot& first, const ModelRoot& second,
+                                const extract::SourceFile& program) {
+  Bytes changed = program.bytes;
+  // A byte before the event lengths still changes the program's hash.
+  changed.at(content::kSeqEventLengthsAt - 1) ^= std::byte{1};
+  ReconvertWithArchetypeProgram(first, program, changed);
+  CHECK_FALSE(SameArchetypeOutputs(first, second));
+  ReconvertWithArchetypeProgram(first, program, program.bytes);
+  CHECK(SameArchetypeOutputs(first, second));
+  fs::remove(ArchetypePath(first));
+  const auto rebuilt = first.Convert().archetypes;
+  CHECK(rebuilt.converted == 1);
+  CHECK(rebuilt.unchanged == 1);
+  CHECK(SameArchetypeOutputs(first, second));
+}
+
+TEST_CASE("ZUD conversion writes identical bytes and follows its dependencies",
+          "[content-models][zud]") {
+  const auto sources = ZudSources(
+      {{.path = std::string(kZudPath), .bytes = EncodedZud(SampleZud())},
+       {.path = std::string(kBorrowingZudPath),
+        .bytes = EncodedZud(ZudOf(ZudBody(true)))}});
+  const ModelRoot first(sources);
+  const ModelRoot second(sources);
+  REQUIRE(first.Convert().archetypes.converted == 2);
+  REQUIRE(second.Convert().archetypes.converted == 2);
+  CHECK(SameArchetypeOutputs(first, second));
+  CHECK(first.Convert().archetypes.unchanged == 2);
+  CHECK(SameArchetypeOutputs(first, second));
+  CheckArchetypeDependencies(first, second, sources.back());
+}
+
 void CheckTypedArchetypeBanks(
     const content::ActorArchetypeDefinition& definition) {
   if (!definition.common_animation || !definition.battle_animation) {
@@ -4325,6 +4389,18 @@ TEST_CASE("Typed archetype failures leave earlier snapshots intact",
     });
     expected = "common_animation: map entry 0 names missing clip 200";
   }
+  SECTION("An inline common bank has another skeleton") {
+    EditArchetype(root, [](content::JsonDocument& json) {
+      auto document =
+          VS::test_support::Required(content::ActorArchetypeOf(json, "sample"));
+      auto bank = SampleBank();
+      bank.clips.front().rotations.resize(1);
+      document.common_animation =
+          content::SeqFile{.bones = 1, .bank = std::move(bank)};
+      json = content::ActorArchetypeJson(document);
+    });
+    expected = "common_animation has 1 bones; the body has";
+  }
   SECTION("A body reference is missing") {
     EditArchetype(root, [](content::JsonDocument& json) {
       json["body"] = {{"model", "model.absent"}};
@@ -4389,18 +4465,6 @@ TEST_CASE("Cached archetype templates independently reload named components",
   CHECK(edited->common_animation == first->common_animation);
   CHECK(edited->battle_animation->bank.clips.front().length == old_length + 1);
   CHECK(first->battle_animation->bank.clips.front().length == old_length);
-  SECTION("An inline common bank has another skeleton") {
-    EditArchetype(root, [](content::JsonDocument& json) {
-      auto document =
-          VS::test_support::Required(content::ActorArchetypeOf(json, "sample"));
-      auto bank = SampleBank();
-      bank.clips.front().rotations.resize(1);
-      document.common_animation =
-          content::SeqFile{.bones = 1, .bank = std::move(bank)};
-      json = content::ActorArchetypeJson(document);
-    });
-    expected = "common_animation has 1 bones; the body has";
-  }
   const auto path = SampleGltf(root);
   const auto saved = ReadModel(path);
   REQUIRE(fs::remove(path));
