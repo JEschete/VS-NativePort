@@ -1,8 +1,11 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
+#include <format>
 #include <initializer_list>
+#include <limits>
 #include <optional>
 #include <span>
 #include <string>
@@ -101,6 +104,37 @@ struct RoomRef {
                                     const JsonDocument& json,
                                     const std::string& where,
                                     std::span<const std::string_view> names);
+
+// Rows of `kCount` indices as arrays of numbers.
+template <std::size_t kCount>
+[[nodiscard]] JsonDocument TuplesJson(
+    std::span<const std::array<std::uint32_t, kCount>> rows) {
+  JsonDocument json = JsonDocument::array();
+  for (const auto& row : rows) json.push_back(row);
+  return json;
+}
+
+template <std::size_t kCount>
+[[nodiscard]] std::vector<std::array<std::uint32_t, kCount>> TuplesOf(
+    JsonErrors& errors, const JsonDocument& json, const std::string& where) {
+  std::vector<std::array<std::uint32_t, kCount>> rows;
+  const auto array = ArrayOf(errors, json, where);
+  for (std::size_t index = 0; index < array.size() && !errors.Failed();
+       ++index) {
+    const std::string at = At(where, index);
+    const auto row = ArrayOf(errors, array[index], at);
+    if (!errors.Failed() && row.size() != kCount) {
+      errors.Fail(std::format("{} must hold {} indices", at, kCount));
+    }
+    std::array<std::uint32_t, kCount> values{};
+    for (std::size_t each = 0; each < row.size() && !errors.Failed(); ++each) {
+      values.at(each) = UnsignedOf(errors, row[each], At(at, each),
+                                   std::numeric_limits<std::uint32_t>::max());
+    }
+    rows.push_back(values);
+  }
+  return rows;
+}
 
 // Room sections (RoomGameplayJson.cpp).
 [[nodiscard]] JsonDocument DoorsJson(std::span<const RoomDoor> doors,

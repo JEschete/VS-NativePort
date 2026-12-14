@@ -29,6 +29,7 @@
 #include "Extract/ActionCategoryConversion.hpp"
 #include "Extract/ActionConversion.hpp"
 #include "Extract/AnimationAuthoring.hpp"
+#include "Extract/AreaMapConversion.hpp"
 #include "Extract/AssetLabels.hpp"
 #include "Extract/AudioBankConversion.hpp"
 #include "Extract/AudioStreamAuthoring.hpp"
@@ -106,6 +107,7 @@ int Usage() {
       "  VS.Extract credits-font <datadir> [--force]\n"
       "  VS.Extract credits-timeline <datadir> [--force]\n"
       "  VS.Extract events   <datadir> [--force]\n"
+      "  VS.Extract areas    <datadir> [--force]\n"
       "  VS.Extract field-locations <datadir> [--force]\n"
       "  VS.Extract action-categories <datadir> [--force]\n"
       "  VS.Extract actions  <datadir> [--force]\n"
@@ -372,6 +374,11 @@ int UpgradeAuthoring(const fs::path& root) {
   // and splash files by the ids those catalogs publish.
   if (auto events = Extract::ConvertDiscEvents(root, false); !events) {
     VS::Core::LogError("extract", "events: {}", events.error());
+    return 1;
+  }
+  // The area maps name rooms by the ids the zone tables publish.
+  if (auto areas = Extract::ConvertDiscAreaMaps(root, false); !areas) {
+    VS::Core::LogError("extract", "areas: {}", areas.error());
     return 1;
   }
   return 0;
@@ -1092,6 +1099,7 @@ constexpr std::array kTableCommands{
     TableCommand{"credits-timeline", &Extract::ConvertDiscCreditsTimeline,
                  "credits timeline"},
     TableCommand{"events", &Extract::ConvertDiscEvents, {}},
+    TableCommand{"areas", &Extract::ConvertDiscAreaMaps, {}},
     TableCommand{"field-locations", &Extract::ConvertDiscFieldLocations, {}},
     TableCommand{"learning", &Extract::ConvertDiscLearning, {}},
 };

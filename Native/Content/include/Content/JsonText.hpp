@@ -71,6 +71,7 @@ class JsonMembers {
 struct JsonSource {
   std::string source;  // the disc path
   std::string source_sha256;
+  bool operator==(const JsonSource&) const = default;
 };
 
 // Nothing once the document `members` holds names schema `schema` and

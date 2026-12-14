@@ -38,6 +38,7 @@
 #include "Effects/EffectResources.hpp"
 #include "Effects/EffectResourcesLive.hpp"
 #include "Ending/Credits/StaffRollCore.hpp"
+#include "Extract/AreaMapConversion.hpp"
 #include "Extract/DisConversion.hpp"
 #include "Extract/EffectTextureConversion.hpp"
 #include "Extract/EndingArtConversion.hpp"
@@ -548,6 +549,9 @@ Extract::ImageConversionReport RequiredConversion(const fs::path& root,
   const auto events = Extract::ConvertDiscEvents(root, force);
   INFO((events ? std::string{} : events.error()));
   REQUIRE(events.has_value());
+  const auto areas = Extract::ConvertDiscAreaMaps(root, force);
+  INFO((areas ? std::string{} : areas.error()));
+  REQUIRE(areas.has_value());
   VS::test_support::RecordAudioConversions(root);
   return *report;
 }

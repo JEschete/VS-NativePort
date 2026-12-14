@@ -1,0 +1,228 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vs-nativeport/schemas/areas/area-map.schema.json",
+  "title": "Area map",
+  "description": "The map terminal's plans for one area: each room's name, its plan as vertices with filled triangles and quads, outline and dim edges, and markers for Ashley, save points, exits, workshops, chests and locked doors. NEXT steps through the rooms in their next order. Triangles, quads, edges and markers name vertices by their index in the room's vertices.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "schema_version", "id", "scene", "name", "placeholder", "rooms"],
+  "dependentRequired": {
+    "source": ["source_sha256"],
+    "source_sha256": ["source"]
+  },
+  "properties": {
+    "schema": {
+      "const": "vs.area-map"
+    },
+    "schema_version": {
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^area\\.[a-z0-9._-]+$"
+    },
+    "source": {
+      "type": "string"
+    },
+    "source_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "scene": {
+      "description": "the area's number: its place in the map terminal's area list and in save state",
+      "type": "integer",
+      "minimum": 0
+    },
+    "name": {
+      "description": "the area's display name",
+      "type": "string"
+    },
+    "placeholder": {
+      "description": "content the game never shows",
+      "type": "boolean"
+    },
+    "rooms": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/room"
+      }
+    },
+    "display_name": {
+      "type": "string"
+    }
+  },
+  "$defs": {
+    "index": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "marker": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["vertex", "kinds", "leads_to", "door_state"],
+      "properties": {
+        "vertex": {
+          "$ref": "#/$defs/index"
+        },
+        "kinds": {
+          "description": "ashley: Ashley's spot in the room the player is in; save: a save point; exit: a way to another area, labelled with its name; workshop: a workshop (also a save point and a chest); chest: a chest",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": ["ashley", "save", "exit", "workshop", "chest"]
+          }
+        },
+        "leads_to": {
+          "description": "the area an exit leads to (area.<slug>), or null for none",
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^area\\.[a-z0-9._-]+$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "door_state": {
+          "description": "the door state whose lock icon replaces the marker while that door is locked; 0 for none",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        }
+      }
+    },
+    "room": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["room", "name", "next", "vertices", "triangles", "quads", "outlines", "dim_edges", "markers"],
+      "properties": {
+        "room": {
+          "description": "the room this plan shows: its id, or the zone and slot of a room without one",
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["zone", "slot"],
+              "properties": {
+                "zone": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "slot": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            }
+          ]
+        },
+        "name": {
+          "description": "the room's name as game text markup, or null for none",
+          "type": ["string", "null"]
+        },
+        "next": {
+          "description": "the room the map's NEXT command shows after this one; null in an area without names",
+          "anyOf": [
+            {
+              "description": "a room of this area",
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["zone", "slot"],
+                  "properties": {
+                    "zone": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "slot": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "vertices": {
+          "description": "[x, y, z] plan points in map units, which the map view projects as 16-bit values",
+          "type": "array",
+          "items": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 3,
+            "items": {
+              "type": "integer",
+              "minimum": -32768,
+              "maximum": 32767
+            }
+          }
+        },
+        "triangles": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 3,
+            "items": {
+              "$ref": "#/$defs/index"
+            }
+          }
+        },
+        "quads": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "minItems": 4,
+            "maxItems": 4,
+            "items": {
+              "$ref": "#/$defs/index"
+            }
+          }
+        },
+        "outlines": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": {
+              "$ref": "#/$defs/index"
+            }
+          }
+        },
+        "dim_edges": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": {
+              "$ref": "#/$defs/index"
+            }
+          }
+        },
+        "markers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/marker"
+          }
+        }
+      }
+    }
+  }
+}

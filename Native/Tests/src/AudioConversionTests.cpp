@@ -40,6 +40,7 @@
 #include "Content/MovieEncoder.hpp"
 #include "Core/Sha256.hpp"
 #include "Ending/Credits/StaffRollCore.hpp"
+#include "Extract/AreaMapConversion.hpp"
 #include "Extract/AudioBankConversion.hpp"
 #include "Extract/AudioStreamAuthoring.hpp"
 #include "Extract/ConversionManifestWriter.hpp"
@@ -206,6 +207,7 @@ class AudioRoot {
     REQUIRE(Extract::ConvertDiscZones(root_, false).has_value());
     REQUIRE(Extract::ConvertDiscRooms(root_, false).has_value());
     REQUIRE(Extract::ConvertDiscEvents(root_, false).has_value());
+    REQUIRE(Extract::ConvertDiscAreaMaps(root_, false).has_value());
   }
 
   // Why a store over the root refuses its conversions; empty if it does not.

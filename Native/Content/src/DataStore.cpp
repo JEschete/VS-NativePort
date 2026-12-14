@@ -23,6 +23,7 @@
 
 #include "Content/ActorArchetype.hpp"
 #include "Content/AnimationSet.hpp"
+#include "Content/AreaMap.hpp"
 #include "Content/AssetCatalog.hpp"
 #include "Content/AudioBank.hpp"
 #include "Content/AudioStream.hpp"
@@ -183,6 +184,8 @@ constexpr std::array kConvertedTypes{
     ConvertedType{"", kRoomExtension, kRoomConverterName, kRawForm},
     ConvertedType{"EVENT/", ".EVT", kEventScriptConverter.name, kRawForm, false,
                   nullptr, kEventSubroutineSource},
+    ConvertedType{kAreaMapSourcePrefix, kAreaMapSourceExtension,
+                  kAreaMapConverter.name, kRawForm},
     ConvertedType{kWaveBankPrefix, kWaveBankExtension, kWaveBankConverterName,
                   kRawForm},
     ConvertedType{"", kXaExtension, kXaFlacConverterName, "stream"},
@@ -221,6 +224,9 @@ std::string_view RerunFor(std::string_view converter) {
   if (converter == kRoomConverterName) return " (run VS.Extract rooms <dir>)";
   if (converter == kEventScriptConverter.name) {
     return " (run VS.Extract events <dir>)";
+  }
+  if (converter == kAreaMapConverter.name) {
+    return " (run VS.Extract areas <dir>)";
   }
   return converter == kMaterialConverterName || converter == kItemConverterName
              ? " (run VS.Extract tables <dir>)"

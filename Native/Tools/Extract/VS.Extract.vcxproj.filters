@@ -24,6 +24,9 @@
     <ClCompile Include="src\AnimationSetNaming.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\AreaMapConversion.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\AssetLabels.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -181,6 +184,9 @@
       <Filter>include\Extract</Filter>
     </ClInclude>
     <ClInclude Include="include\Extract\AnimationSetNaming.hpp">
+      <Filter>include\Extract</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Extract\AreaMapConversion.hpp">
       <Filter>include\Extract</Filter>
     </ClInclude>
     <ClInclude Include="include\Extract\AssetLabels.hpp">

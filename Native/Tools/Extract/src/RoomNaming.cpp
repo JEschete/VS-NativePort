@@ -524,6 +524,12 @@ Result<ZoneIdentities> ReadZoneIdentities(
     return entry.form == kRawForm && entry.path == kAreaNamesSource;
   });
   if (!has_menu) return NameZones(zones, {}, scenes);
+  auto names = ReadAreaNames(root);
+  if (!names) return std::unexpected(names.error());
+  return NameZones(zones, *names, scenes);
+}
+
+Result<std::vector<std::string>> ReadAreaNames(const fs::path& root) {
   auto menu = ReadSource(root, kAreaNamesSource);
   if (!menu) return std::unexpected(menu.error());
   if (menu->bytes.size() < kAreaNamesAt + kAreaNamesBytes) {
@@ -536,7 +542,11 @@ Result<ZoneIdentities> ReadZoneIdentities(
     return std::unexpected(
         std::format("{} mapNames: {}", kAreaNamesSource, names.error()));
   }
-  return NameZones(zones, *names, scenes);
+  return names;
+}
+
+std::optional<std::uint32_t> AreaMapScene(std::string_view path) {
+  return SceneOf(path);
 }
 
 Result<std::optional<std::string>> RenameLegacyZones(const fs::path& root,

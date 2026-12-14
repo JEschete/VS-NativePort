@@ -31,6 +31,7 @@
 #include "Content/ShpModelFiles.hpp"
 #include "Content/WepModelFiles.hpp"
 #include "Extract/ActionCategoryConversion.hpp"
+#include "Extract/AreaMapConversion.hpp"
 #include "Extract/ConversionManifestWriter.hpp"
 #include "Extract/ConverterBatch.hpp"
 #include "Extract/EsqConversion.hpp"
@@ -489,6 +490,7 @@ class ModelRoot {
     static_cast<void>(Required(Extract::ConvertDiscRooms(root_, false)));
     // The events name the zones, rooms and catalogs.
     static_cast<void>(Required(Extract::ConvertDiscEvents(root_, false)));
+    static_cast<void>(Required(Extract::ConvertDiscAreaMaps(root_, false)));
     RecordAudioConversions(root_);
     return {.characters = std::move(characters),
             .weapons = std::move(weapons),

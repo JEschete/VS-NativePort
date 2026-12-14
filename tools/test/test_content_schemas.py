@@ -1945,6 +1945,53 @@ class EventScriptSchemaTests(SchemaChecks, unittest.TestCase):
         self.assertEqual(self.errors(document), [])
 
 
+class AreaMapSchemaTests(SchemaChecks, unittest.TestCase):
+    """vs.area-map (Content/AreaMap.hpp), areas/<slug>.json (#201)."""
+
+    schema_file = "areas/area-map.schema.json"
+    header = "AreaMap.hpp"
+    constant = "kAreaMapSchema"
+    fixture = "sample-area.json"
+    fixture_directory = "areas"
+
+    def edits(self) -> dict:
+        def room(d: dict) -> dict:
+            return d["rooms"][0]
+
+        def marker(d: dict) -> dict:
+            return room(d)["markers"][1]
+
+        return {
+            "a newer version": lambda d: d.update(schema_version=2),
+            "an unknown member": lambda d: d.update(extra=1),
+            "an id outside the area domain": lambda d: d.update(id="room.sample"),
+            "no rooms": lambda d: d.update(rooms=[]),
+            "a room without markers": lambda d: room(d).pop("markers"),
+            "a two-number vertex": lambda d: room(d)["vertices"][0].pop(),
+            "a quad with three corners": lambda d: room(d)["quads"][0].pop(),
+            "a negative vertex index": lambda d: room(d)["outlines"][0].__setitem__(
+                0, -1
+            ),
+            "an unknown marker kind": lambda d: marker(d).update(kinds=["door"]),
+            "a repeated marker kind": lambda d: marker(d).update(
+                kinds=["exit", "exit"]
+            ),
+            "an exit to a room": lambda d: marker(d).update(leads_to="room.sample"),
+            "a door state past 255": lambda d: marker(d).update(door_state=256),
+            "a coordinate past 16 bits": lambda d: room(d)["vertices"][0].__setitem__(
+                0, 32768
+            ),
+        }
+
+    def test_rooms_beyond_the_original_format_limits_are_valid(self) -> None:
+        document = copy.deepcopy(self.sample)
+        hall = document["rooms"][0]
+        hall["vertices"].extend([[-32768, 0, 32767]] * 300)
+        hall["outlines"].append([0, 303])
+        hall["name"] = "A Hall Whose Name Runs Past The Format's Bytes"
+        self.assertEqual(self.errors(document), [])
+
+
 EXTRACTED_EVENTS = ROOT / "Native" / "data" / "events"
 EVENT_COLD_READ_FAMILIES = ("instruction", "table")
 

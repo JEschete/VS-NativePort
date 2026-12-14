@@ -1,0 +1,80 @@
+{
+  "schema": "vs.area-map",
+  "schema_version": 1,
+  "id": "area.sample-cellar",
+  "scene": 7,
+  "name": "Sample Cellar",
+  "placeholder": false,
+  "rooms": [
+    {
+      "room": "room.sample-hall",
+      "name": "Sample Hall",
+      "next": "room.sample-vault",
+      "vertices": [
+        [0, 0, 0],
+        [8, 0, 0],
+        [8, -4, 8],
+        [0, -4, 8]
+      ],
+      "triangles": [],
+      "quads": [
+        [0, 1, 2, 3]
+      ],
+      "outlines": [
+        [0, 1],
+        [1, 2],
+        [2, 3],
+        [3, 0]
+      ],
+      "dim_edges": [],
+      "markers": [
+        {
+          "vertex": 0,
+          "kinds": ["ashley"],
+          "leads_to": null,
+          "door_state": 0
+        },
+        {
+          "vertex": 1,
+          "kinds": ["exit"],
+          "leads_to": "area.sample-yard",
+          "door_state": 0
+        },
+        {
+          "vertex": 2,
+          "kinds": [],
+          "leads_to": null,
+          "door_state": 65
+        }
+      ]
+    },
+    {
+      "room": "room.sample-vault",
+      "name": "Sample Vault",
+      "next": "room.sample-hall",
+      "vertices": [
+        [8, 0, 0],
+        [16, 0, 0],
+        [12, -2, 6]
+      ],
+      "triangles": [
+        [0, 1, 2]
+      ],
+      "quads": [],
+      "outlines": [
+        [0, 1]
+      ],
+      "dim_edges": [
+        [1, 2]
+      ],
+      "markers": [
+        {
+          "vertex": 2,
+          "kinds": ["save", "workshop", "chest"],
+          "leads_to": null,
+          "door_state": 0
+        }
+      ]
+    }
+  ]
+}

@@ -51,6 +51,7 @@
     <ClCompile Include="src\ActionConversion.cpp" />
     <ClCompile Include="src\AnimationAuthoring.cpp" />
     <ClCompile Include="src\AnimationSetNaming.cpp" />
+    <ClCompile Include="src\AreaMapConversion.cpp" />
     <ClCompile Include="src\AssetLabels.cpp" />
     <ClCompile Include="src\AudioBankConversion.cpp" />
     <ClCompile Include="src\AudioStreamAuthoring.cpp" />
@@ -106,6 +107,7 @@
     <ClInclude Include="include\Extract\ActionConversion.hpp" />
     <ClInclude Include="include\Extract\AnimationAuthoring.hpp" />
     <ClInclude Include="include\Extract\AnimationSetNaming.hpp" />
+    <ClInclude Include="include\Extract\AreaMapConversion.hpp" />
     <ClInclude Include="include\Extract\AssetLabels.hpp" />
     <ClInclude Include="include\Extract\AudioBankConversion.hpp" />
     <ClInclude Include="include\Extract\AudioStreamAuthoring.hpp" />

@@ -157,6 +157,14 @@ using ZoneIdentities = std::map<std::uint32_t, ZoneIdentity>;
     const std::filesystem::path& root,
     std::span<const Content::DataStore::Entry> entries);
 
+// MENU5.PRG's area names by scene (DecodeAreaNames), read from `root`.
+[[nodiscard]] std::expected<std::vector<std::string>, std::string>
+ReadAreaNames(const std::filesystem::path& root);
+
+// The scene whose area map is at `path` (SMALL/DUMMY.ARM is 0,
+// SMALL/SCENnnn.ARM is nnn), or nothing for another path.
+[[nodiscard]] std::optional<std::uint32_t> AreaMapScene(std::string_view path);
+
 // The raw files ReadZoneIdentities reads, in path order: every zone, every
 // area map and MENU5.PRG.
 [[nodiscard]] std::vector<std::string> ZoneIdentitySources(

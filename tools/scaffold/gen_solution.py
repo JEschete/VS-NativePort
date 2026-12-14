@@ -78,6 +78,7 @@ PROJECTS = [
                 r"Tools\Extract\src\AnimationAuthoring.cpp",
                 r"Tools\Extract\src\AnimationSetNaming.cpp",
                 r"Tools\Extract\src\AssetLabels.cpp",
+                r"Tools\Extract\src\AreaMapConversion.cpp",
                 r"Tools\Extract\src\BackgroundAuthoring.cpp",
                 r"Tools\Extract\src\AudioBankConversion.cpp",
                 r"Tools\Extract\src\AudioStreamAuthoring.cpp",

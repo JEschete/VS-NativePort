@@ -20,6 +20,7 @@
 #include "Content/CatalogTable.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/WorkshopRecipes.hpp"
+#include "Extract/AreaMapConversion.hpp"
 #include "Extract/ConverterBatch.hpp"
 #include "Extract/EsqConversion.hpp"
 #include "Extract/EtmConversion.hpp"
@@ -333,6 +334,7 @@ EditedResults ConvertAndEditShieldResults(WorkshopRecipeRoot& root) {
   REQUIRE(extract::ConvertDiscZones(root.Root(), false).has_value());
   REQUIRE(extract::ConvertDiscRooms(root.Root(), false).has_value());
   REQUIRE(extract::ConvertDiscEvents(root.Root(), false).has_value());
+  REQUIRE(extract::ConvertDiscAreaMaps(root.Root(), false).has_value());
   VS::test_support::RecordAudioConversions(root.Root());
   EditedResults results{.path = root.TableFile(WorkshopKind::kShield,
                                                WorkshopTablePart::kResults),
