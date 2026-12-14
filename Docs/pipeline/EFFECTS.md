@@ -29,7 +29,7 @@ Ids:
 
 `Content::EffectPackageNumber` keeps the disc number as provenance.
 
-`VS.Extract effects <datadir> [--force]` converts the packages (`p-json` 1, `Extract/EffectPackageConversion.hpp`),
+`VS.Extract effects <datadir> [--force]` converts the packages (`p-json` 2, `Extract/EffectPackageConversion.hpp`),
 and `VS.Extract authoring` runs it too. An output is published only after its JSON and import rebuild the original
 byte for byte and the JSON reloads to the same definition. Each output records `EFFECT\EFFPURGE.BIN` (the texture
 binding) and `SLUS_010.40` (the names) as dependencies. A rerun reuses unchanged outputs.
@@ -57,6 +57,7 @@ files records the converter with no outputs.
 | `vibrations` | 11 | per motor (`small_motor`, `large_motor`) the `steps` (`frames`, `level`) and `end_level` |
 | `sound_programs` | 12 | AKAO sound programs by sound number, kept as bytes (`null` for unset entries) |
 | `audio_stream` | 13 | the converted AKAO stream's id (`audio\streams\akao\<id>`) |
+| `dangling_references` | - | JSON pointers to the original's references to entries it lacks; the converter lists them |
 
 The script catalog (`Content::FindEffectOpcode`) covers opcodes 0-48. The gaps are named `invalid`, as in the
 interpreter, which reports them and yields. An opcode from 49 ends the instance and is refused.
@@ -67,14 +68,23 @@ when block 10 is absent.
 
 `ValidateEffectPackage` refuses the following:
 
-- more than 32 curves or 4 sprite channels
+- more than 32 curves, 4 sprite channels or 16 transforms (block 10's or the parameters' count)
 - a page slot past 7 or a palette slot past 4
+- a sprite frame past the sprites, or a sprite page or palette image that `texture_binding` does not bind
 - an opcode from 49
 - a branch past the last instruction
 - a timeline map of other than 2 or 4 entries
 - a transform count beside block 10
+- a set entry 0 or an unset later entry in `sound_programs`
+- a reference to an entry the package lacks, unless `dangling_references` lists its pointer: sprite channels and
+  programs, end and tick particles, curves (an empty curve too), the particle, vibration and shake keys of timelines,
+  the script's particle, timeline and curve operands, the timeline map, and transform slots past 15 (emitters,
+  attraction when the emitter attracts to a transform, positioned sound keys)
 
-Loading and conversion both run it.
+A block the package lacks is the previous package's, as in the runtime, so references into it are aliases and are not
+checked. The converter lists the originals' dangling references: 9 pointers in `trap-clear`, `untitled-241` and
+`untitled-264`. A listed pointer that is not dangling, or is listed twice, is refused. Loading and conversion both run
+it, so the game never publishes a refused package.
 
 #### Corpus
 
@@ -115,5 +125,3 @@ game reads no `.P` bytes and needs no repacking, so an edited document plays as 
 
 - Block 12's sound programs stay opaque bytes until AKAO sound programs are typed
   ([#501](https://github.com/JEschete/VS-NativePort/issues/501)).
-- Cross-references are not yet validated: sprite channels, programs, curves, particles and timeline keys against the
-  package's own tables.

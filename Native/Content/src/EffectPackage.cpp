@@ -1305,7 +1305,7 @@ constexpr std::array<EffectOperandSpec, 2> kRenderer{{
     {"parameter", 8, 32, Role::kValue},
 }};
 constexpr std::array<EffectOperandSpec, 2> kTimelineLoop{{
-    {"timeline", 0, 8, Role::kValue},
+    {"timeline", 0, 8, Role::kTimeline},
     {"loop", 0, 0, Role::kFixedTarget},
 }};
 constexpr std::array<EffectOperandSpec, 2> kSetRegister{{
@@ -1325,7 +1325,7 @@ constexpr std::array<EffectOperandSpec, 1> kRegister{{
     {"register", 0, 8, Role::kValue},
 }};
 constexpr std::array<EffectOperandSpec, 4> kColourCurves{{
-    {"particle", 0, 6, Role::kValue},
+    {"particle", 0, 6, Role::kParticle},
     {"red", 6, 6, Role::kCurve},
     {"green", 12, 6, Role::kCurve},
     {"blue", 18, 6, Role::kCurve},
@@ -2234,6 +2234,8 @@ std::expected<DecodedEffectPackage, std::string> DecodeEffectPackage(
   if (auto folded = FoldTransformCount(decoded.package, name); !folded) {
     return std::unexpected(folded.error());
   }
+  decoded.package.dangling_references =
+      FindDanglingEffectReferences(decoded.package);
   const EffectStreamBytes stream = [&blocks](std::string_view)
       -> std::expected<std::vector<std::byte>, std::string> {
     for (const RawBlock& block : *blocks) {
@@ -2319,10 +2321,217 @@ Result<void> ValidateScript(const std::vector<EffectInstruction>& script,
   return {};
 }
 
-}  // namespace
+struct DanglingReference {
+  std::string pointer;
+  std::string problem;
+};
 
-std::expected<void, std::string> ValidateEffectPackage(
-    const EffectPackage& package, std::string_view where) {
+template <class T>
+[[nodiscard]] std::optional<std::size_t> CountOf(
+    const std::optional<std::vector<T>>& block) {
+  if (!block) return std::nullopt;
+  return block->size();
+}
+
+// Every reference of a package into its own blocks and an instance's
+// transform slots. A block the package lacks is the previous package's (the
+// runtime keeps it): references into it are not checked.
+class ReferenceWalk {
+ public:
+  explicit ReferenceWalk(const EffectPackage& package) : package_(package) {}
+
+  [[nodiscard]] std::vector<DanglingReference> Walk() {
+    Particles();
+    Timelines();
+    Script();
+    Parameters();
+    Transforms();
+    return std::move(found_);
+  }
+
+ private:
+  void Index(std::string pointer, std::size_t index,
+             std::optional<std::size_t> count, std::string_view noun) {
+    if (count && index >= *count) {
+      found_.push_back(
+          {.pointer = std::move(pointer),
+           .problem = std::format("names {} {} of {}", noun, index, *count)});
+    }
+  }
+  void Curve(std::string pointer, EffectCurveRef curve) {
+    if (!curve || !package_.curves) return;
+    const auto& curves = *package_.curves;
+    if (*curve >= curves.size()) {
+      Index(std::move(pointer), *curve, curves.size(), "curve");
+    } else if (curves[*curve].empty()) {
+      found_.push_back(
+          {.pointer = std::move(pointer),
+           .problem = std::format("names curve {}, which is empty", *curve)});
+    }
+  }
+  void Transform(std::string pointer, std::size_t index) {
+    Index(std::move(pointer), index, kEffectTransformBudget, "transform slot");
+  }
+
+  void Particles() {
+    if (!package_.particles) return;
+    const auto& particles = *package_.particles;
+    const std::optional<std::size_t> channels =
+        package_.sprites ? std::optional(package_.sprites->channels.size())
+                         : std::nullopt;
+    for (std::size_t index = 0; index < particles.size(); ++index) {
+      const EffectParticle& particle = particles[index];
+      const std::string at = std::format("/particles/{}", index);
+      Index(at + "/sprite_channel", particle.sprite_channel, channels,
+            "sprite channel");
+      Index(at + "/sprite_program", particle.sprite_program,
+            CountOf(package_.sprite_programs), "sprite program");
+      if (particle.end_particle) {
+        Index(at + "/end_particle", *particle.end_particle, particles.size(),
+              "particle emitter");
+      }
+      if (particle.tick_particle) {
+        Index(at + "/tick_particle", *particle.tick_particle, particles.size(),
+              "particle emitter");
+      }
+      ParticleCurves(at, particle);
+      Transform(at + "/transform", particle.transform);
+      if (particle.attraction_target == EffectAttractionTarget::kTransform) {
+        Transform(at + "/attraction_transform", particle.attraction_transform);
+      }
+    }
+  }
+  void ParticleCurves(const std::string& at, const EffectParticle& particle) {
+    const std::array<std::pair<std::string_view, EffectCurveRef>, 19> curves{{
+        {"position/curve", particle.position.curve},
+        {"extent/curve", particle.extent.curve},
+        {"inner_extent/curve", particle.inner_extent.curve},
+        {"direction/curve", particle.direction.curve},
+        {"direction_jitter/curve", particle.direction_jitter.curve},
+        {"force/curve", particle.force.curve},
+        {"acceleration/curve", particle.acceleration.curve},
+        {"attraction_offset/curve", particle.attraction_offset.curve},
+        {"attraction_jitter/curve", particle.attraction_jitter.curve},
+        {"attraction/curve", particle.attraction.curve},
+        {"mass/curve", particle.mass.curve},
+        {"gravity_scale/curve", particle.gravity_scale.curve},
+        {"speed/curve", particle.speed.curve},
+        {"lifetime/curve", particle.lifetime.curve},
+        {"count/curve", particle.count.curve},
+        {"interval/curve", particle.interval.curve},
+        {"red_curve", particle.red_curve},
+        {"green_curve", particle.green_curve},
+        {"blue_curve", particle.blue_curve},
+    }};
+    for (const auto& [name, curve] : curves) {
+      Curve(std::format("{}/{}", at, name), curve);
+    }
+  }
+
+  void Timelines() {
+    if (!package_.timelines) return;
+    const auto& timelines = *package_.timelines;
+    for (std::size_t timeline = 0; timeline < timelines.size(); ++timeline) {
+      const auto& tracks = timelines[timeline].tracks;
+      for (std::size_t track = 0; track < tracks.size(); ++track) {
+        const std::string at =
+            std::format("/timelines/{}/tracks/{}", timeline, track);
+        std::visit([this, &at](const auto& kind) { Track(at, kind); },
+                   tracks[track]);
+      }
+    }
+  }
+  void Track(const std::string& at, const EffectParticleTrack& track) {
+    for (std::size_t key = 0; key < track.keys.size(); ++key) {
+      Index(std::format("{}/keys/{}/particle", at, key),
+            track.keys[key].particle, CountOf(package_.particles),
+            "particle emitter");
+    }
+  }
+  void Track(const std::string& at, const EffectSoundTrack& track) {
+    for (std::size_t key = 0; key < track.keys.size(); ++key) {
+      if (track.keys[key].position == EffectSoundPosition::kTransform) {
+        Transform(std::format("{}/keys/{}/transform", at, key),
+                  track.keys[key].transform);
+      }
+    }
+  }
+  void Track(const std::string& at, const EffectVibrationTrack& track) {
+    for (std::size_t key = 0; key < track.keys.size(); ++key) {
+      Index(std::format("{}/keys/{}/pattern", at, key), track.keys[key].pattern,
+            CountOf(package_.vibrations), "vibration pattern");
+    }
+  }
+  void Track(const std::string& at, const EffectShakeTrack& track) {
+    for (std::size_t key = 0; key < track.keys.size(); ++key) {
+      Index(std::format("{}/keys/{}/curve", at, key), track.keys[key].curve,
+            CountOf(package_.vibrations), "vibration pattern");
+    }
+  }
+  template <class T>
+  void Track(const std::string& /*at*/, const T& /*track*/) {}
+
+  void Script() {
+    if (!package_.script) return;
+    const auto& script = *package_.script;
+    for (std::size_t index = 0; index < script.size(); ++index) {
+      const EffectOpcodeSpec* spec = FindEffectOpcode(script[index].opcode);
+      if (spec == nullptr) continue;
+      for (std::size_t operand = 0; operand < spec->operands.size();
+           ++operand) {
+        const EffectOperandSpec& field = spec->operands[operand];
+        const std::uint32_t value = script[index].operands.at(operand);
+        std::string pointer = std::format("/script/{}/{}", index, field.name);
+        if (field.role == Role::kCurve && value != 0) {
+          Curve(std::move(pointer), static_cast<std::uint8_t>(value - 1));
+        } else if (field.role == Role::kParticle) {
+          Index(std::move(pointer), value, CountOf(package_.particles),
+                "particle emitter");
+        } else if (field.role == Role::kTimeline) {
+          Index(std::move(pointer), value, CountOf(package_.timelines),
+                "timeline");
+        }
+      }
+    }
+  }
+
+  void Parameters() {
+    if (!package_.parameters) return;
+    const EffectParameters& parameters = *package_.parameters;
+    Curve("/parameters/gravity/curve", parameters.gravity.curve);
+    Curve("/parameters/drag/curve", parameters.drag.curve);
+    for (std::size_t entry = 0; entry < parameters.timeline_map.size();
+         ++entry) {
+      if (parameters.timeline_map[entry]) {
+        Index(std::format("/parameters/timeline_map/{}", entry),
+              *parameters.timeline_map[entry], CountOf(package_.timelines),
+              "timeline");
+      }
+    }
+  }
+
+  void Transforms() {
+    if (!package_.transforms) return;
+    const auto& transforms = *package_.transforms;
+    for (std::size_t index = 0; index < transforms.size(); ++index) {
+      const EffectTransform& transform = transforms[index];
+      const std::string at = std::format("/transforms/{}", index);
+      Curve(at + "/rotation/curve", transform.rotation.curve);
+      Curve(at + "/translation/curve", transform.translation.curve);
+      Curve(at + "/scale/curve", transform.scale.curve);
+      if (transform.motion != EffectTransformMotion::kNone &&
+          transform.easing == EffectTransformEasing::kCurve) {
+        Curve(at + "/motion_curve", transform.motion_curve);
+      }
+    }
+  }
+
+  const EffectPackage& package_;
+  std::vector<DanglingReference> found_;
+};
+
+Result<void> ValidateBudgets(const EffectPackage& package,
+                             std::string_view where) {
   if (package.curves && package.curves->size() > kEffectCurveBudget) {
     return std::unexpected(std::format("{}: {} curves; the budget is {}", where,
                                        package.curves->size(),
@@ -2333,6 +2542,18 @@ std::expected<void, std::string> ValidateEffectPackage(
     return std::unexpected(std::format(
         "{}: {} sprite channels; the budget is {}", where,
         package.sprites->channels.size(), kEffectSpriteChannelBudget));
+  }
+  if (package.transforms &&
+      package.transforms->size() > kEffectTransformBudget) {
+    return std::unexpected(std::format("{}: {} transforms; the budget is {}",
+                                       where, package.transforms->size(),
+                                       kEffectTransformBudget));
+  }
+  if (package.parameters && package.parameters->transform_count &&
+      *package.parameters->transform_count > kEffectTransformBudget) {
+    return std::unexpected(std::format(
+        "{}: the parameters count {} transforms; the budget is {}", where,
+        *package.parameters->transform_count, kEffectTransformBudget));
   }
   for (const EffectTexturePage& page : package.texture_binding.pages) {
     if (page.slot >= kEffectTexturePageSlots) {
@@ -2346,6 +2567,122 @@ std::expected<void, std::string> ValidateEffectPackage(
     return std::unexpected(std::format(
         "{}: palette slot {} is past slot {}", where,
         package.texture_binding.palette->slot, kEffectPaletteRows - 1));
+  }
+  return {};
+}
+
+// Each frame draws sprites the block has, and each sprite samples a page and
+// palette the package binds.
+Result<void> ValidateSprites(const EffectSprites& sprites,
+                             const EffectTextureBinding& binding,
+                             std::string_view where) {
+  const std::size_t count = sprites.sprites.size();
+  for (std::size_t channel = 0; channel < sprites.channels.size(); ++channel) {
+    const auto& frames = sprites.channels[channel].frames;
+    for (std::size_t frame = 0; frame < frames.size(); ++frame) {
+      if (frames[frame].first > count ||
+          frames[frame].count > count - frames[frame].first) {
+        return std::unexpected(std::format(
+            "{}: /sprites/channels/{}/frames/{} draws sprites {} to {} of {}",
+            where, channel, frame, frames[frame].first,
+            frames[frame].first + frames[frame].count, count));
+      }
+    }
+  }
+  for (std::size_t index = 0; index < count; ++index) {
+    const EffectSprite& sprite = sprites.sprites[index];
+    if (const auto* page = std::get_if<EffectImagePage>(&sprite.page);
+        page != nullptr &&
+        std::ranges::find(binding.pages, page->image,
+                          &EffectTexturePage::image) == binding.pages.end()) {
+      return std::unexpected(
+          std::format("{}: /sprites/sprites/{}/page samples image '{}', which "
+                      "texture_binding does not bind",
+                      where, index, page->image));
+    }
+    if (const auto* palette = std::get_if<EffectImagePalette>(&sprite.palette);
+        palette != nullptr &&
+        (!binding.palette || binding.palette->image != palette->image)) {
+      return std::unexpected(std::format(
+          "{}: /sprites/sprites/{}/palette samples image '{}', which "
+          "texture_binding does not bind",
+          where, index, palette->image));
+    }
+  }
+  return {};
+}
+
+// The bank numbers its programs from 1: entry 0 is unset and the rest are set.
+Result<void> ValidateSoundPrograms(
+    const std::vector<EffectSoundProgram>& programs, std::string_view where) {
+  if (programs.empty() || programs.front()) {
+    return std::unexpected(std::format(
+        "{}: /sound_programs/0 must be null, the bank's unset start", where));
+  }
+  for (std::size_t index = 1; index < programs.size(); ++index) {
+    if (!programs[index]) {
+      return std::unexpected(std::format(
+          "{}: /sound_programs/{} is null; the bank numbers every program "
+          "after the first",
+          where, index));
+    }
+  }
+  return {};
+}
+
+// Every dangling reference is listed, and every listed pointer is one, once.
+Result<void> ValidateReferences(const EffectPackage& package,
+                                std::string_view where) {
+  const std::vector<DanglingReference> found = ReferenceWalk(package).Walk();
+  const auto& listed = package.dangling_references;
+  for (const DanglingReference& reference : found) {
+    if (std::ranges::find(listed, reference.pointer) == listed.end()) {
+      return std::unexpected(std::format(
+          "{}: {} {}; name an entry the package has (only an imported "
+          "original's references are listed in dangling_references)",
+          where, reference.pointer, reference.problem));
+    }
+  }
+  for (std::size_t index = 0; index < listed.size(); ++index) {
+    if (std::ranges::find(found, listed[index], &DanglingReference::pointer) ==
+        found.end()) {
+      return std::unexpected(
+          std::format("{}: /dangling_references/{} lists '{}', which is not a "
+                      "dangling reference",
+                      where, index, listed[index]));
+    }
+    const auto earlier = std::span(listed).first(index);
+    if (std::ranges::find(earlier, listed[index]) != earlier.end()) {
+      return std::unexpected(
+          std::format("{}: /dangling_references/{} lists '{}' again", where,
+                      index, listed[index]));
+    }
+  }
+  return {};
+}
+
+}  // namespace
+
+std::vector<std::string> FindDanglingEffectReferences(
+    const EffectPackage& package) {
+  std::vector<std::string> pointers;
+  for (DanglingReference& reference : ReferenceWalk(package).Walk()) {
+    pointers.push_back(std::move(reference.pointer));
+  }
+  return pointers;
+}
+
+std::expected<void, std::string> ValidateEffectPackage(
+    const EffectPackage& package, std::string_view where) {
+  if (auto valid = ValidateBudgets(package, where); !valid) {
+    return valid;
+  }
+  if (package.sprites) {
+    if (auto valid =
+            ValidateSprites(*package.sprites, package.texture_binding, where);
+        !valid) {
+      return valid;
+    }
   }
   if (package.script) {
     if (auto valid = ValidateScript(*package.script, where); !valid) {
@@ -2364,7 +2701,13 @@ std::expected<void, std::string> ValidateEffectPackage(
     return std::unexpected(std::format(
         "{}: parameters count transforms beside block 10's own", where));
   }
-  return {};
+  if (package.sound_programs) {
+    if (auto valid = ValidateSoundPrograms(*package.sound_programs, where);
+        !valid) {
+      return valid;
+    }
+  }
+  return ValidateReferences(package, where);
 }
 
 std::optional<std::uint32_t> EffectPackageNumber(std::string_view path) {

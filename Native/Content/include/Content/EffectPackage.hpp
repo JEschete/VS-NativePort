@@ -22,9 +22,10 @@
 // the canonical encoding and effects\import\<slug>.json (offline only).
 namespace VS::Content {
 
+// Version 2: the original's dangling references are listed in the package.
 inline constexpr ConverterVersion kEffectPackageConverter{
     .name = "p-json",
-    .version = 1,
+    .version = 2,
 };
 inline constexpr std::string_view kEffectPackageSchemaPath{
     "effects/effect-package.schema.json",
@@ -46,6 +47,9 @@ inline constexpr std::uint8_t kEffectFirstTexturePage = 24;
 inline constexpr std::uint16_t kEffectPaletteFirstRow = 240;
 inline constexpr std::uint16_t kEffectPaletteRows = 5;
 inline constexpr std::uint16_t kEffectPaletteX = 768;
+// The transforms an instance holds: block 10's count, the parameters' count
+// and every transform a particle or sound names.
+inline constexpr std::size_t kEffectTransformBudget = 16;
 
 // A quantity that runs from `start` to `end` as its curve's sample runs from 0
 // to 128 (value = start + (end - start) * sample / 128). With no curve the
@@ -522,6 +526,10 @@ enum class EffectOperandRole : std::uint8_t {
   kFixedTarget,
   // A curve of the package plus one; 0 is none.
   kCurve,
+  // A particle emitter of the package.
+  kParticle,
+  // A timeline of the package.
+  kTimeline,
 };
 struct EffectOperandSpec {
   std::string_view name;
@@ -666,6 +674,10 @@ struct EffectPackage {
   std::optional<std::vector<EffectSoundProgram>> sound_programs;    // 12
   // Block 13: the converted AKAO stream's id (audio/streams/akao/<id>).
   std::optional<std::string> audio_stream;
+  // The JSON pointers (within the package) of the original's references past
+  // the end of their block, in package order. The runtime refuses each where
+  // it is used; every other reference must resolve.
+  std::vector<std::string> dangling_references;
   friend bool operator==(const EffectPackage&, const EffectPackage&) = default;
 };
 
@@ -730,7 +742,16 @@ DecodeEffectPackage(std::span<const std::byte> bytes,
 EncodeEffectPackage(const EffectPackage& package,
                     const EffectPackageImport* import,
                     const EffectStreamBytes& stream, std::string_view where);
-// Nothing when the runtime can play `package`; otherwise the first problem.
+// The JSON pointers of the references in `package` that name an entry past
+// the end of their block (or an empty curve), in package order. A reference
+// into a block the package lacks names the previous package's block (the
+// runtime keeps it) and is not checked.
+[[nodiscard]] std::vector<std::string> FindDanglingEffectReferences(
+    const EffectPackage& package);
+// Nothing when the runtime can play `package`: its budgets hold, its script
+// branches land on instructions, its sprites sample bound images, its sound
+// bank numbers every program, and each reference resolves or is listed in
+// `dangling_references`. Otherwise the first problem.
 [[nodiscard]] std::expected<void, std::string> ValidateEffectPackage(
     const EffectPackage& package, std::string_view where);
 

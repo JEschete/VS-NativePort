@@ -215,7 +215,7 @@
               {
                 "due": 8,
                 "channels": 3,
-                "curve": 1,
+                "curve": 0,
                 "amplitude": 40,
                 "step_uses_curve": true,
                 "step": 12,
@@ -442,7 +442,7 @@
         "label": "label-13",
         "op": "set_particle_color_curves",
         "particle": 0,
-        "red": 2,
+        "red": 1,
         "green": 1,
         "blue": 0
       },
@@ -546,6 +546,7 @@
       }
     ],
     "sound_programs": [null, "00112233aabbccdd"],
-    "audio_stream": null
+    "audio_stream": null,
+    "dangling_references": []
   }
 }

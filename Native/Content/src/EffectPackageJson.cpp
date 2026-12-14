@@ -814,6 +814,7 @@ struct Struct<EffectPackage> {
     v.Field("vibrations", s.vibrations);
     v.Field("sound_programs", s.sound_programs);
     v.Field("audio_stream", s.audio_stream);
+    v.Field("dangling_references", s.dangling_references);
   }
 };
 

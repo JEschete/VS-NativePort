@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -9,6 +10,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -42,6 +44,18 @@ constexpr std::uint32_t kParameterBlock = 9;
 constexpr std::uint32_t kStreamBlock = 13;
 constexpr std::size_t kTransformCountAt = 0x15;
 constexpr std::uint32_t kRecoverPackage = 171;
+// The originals' own dangling references (effect id, then the pointer).
+constexpr auto kOriginalDangling = std::to_array<std::string_view>({
+    "effect.trap-clear/particles/0/sprite_channel",
+    "effect.trap-clear/particles/0/sprite_program",
+    "effect.untitled-241/timelines/2/tracks/8/keys/1/particle",
+    "effect.untitled-264/particles/0/blue_curve",
+    "effect.untitled-264/particles/0/green_curve",
+    "effect.untitled-264/particles/0/red_curve",
+    "effect.untitled-264/particles/7/blue_curve",
+    "effect.untitled-264/particles/7/green_curve",
+    "effect.untitled-264/particles/7/red_curve",
+});
 
 // The native writer's form of a synthetic package (the schema tests'
 // fixture).
@@ -490,6 +504,186 @@ TEST_CASE("Effect packages refuse what the runtime cannot play",
   CHECK(ValidationRefusal(curves).contains("the budget is"));
 }
 
+// The sample with `edit` applied to its first particle emitter.
+template <class Edit>
+content::EffectPackage WithParticle(const content::EffectPackage& sample,
+                                    Edit edit) {
+  auto package = sample;
+  if (package.particles && !package.particles->empty()) {
+    edit(package.particles->front());
+  }
+  return package;
+}
+
+// The sample with `edit` applied to the first key of its first `Track`.
+template <class Track, class Edit>
+content::EffectPackage WithKey(const content::EffectPackage& sample,
+                               Edit edit) {
+  auto package = sample;
+  if (!package.timelines) return package;
+  for (content::EffectTimeline& timeline : *package.timelines) {
+    for (content::EffectTrack& track : timeline.tracks) {
+      auto* typed = std::get_if<Track>(&track);
+      if (typed != nullptr && !typed->keys.empty()) {
+        edit(typed->keys.front());
+        return package;
+      }
+    }
+  }
+  return package;
+}
+
+TEST_CASE("Effect packages refuse references to entries they lack",
+          "[effect-package]") {
+  const content::EffectPackage sample = Sample().package;
+  auto channel = WithParticle(sample, [](content::EffectParticle& particle) {
+    particle.sprite_channel = 1;
+  });
+  CHECK(ValidationRefusal(channel).contains(
+      "/particles/0/sprite_channel names sprite channel 1 of 1"));
+  // Only listed originals' references stay, once each.
+  channel.dangling_references = {"/particles/0/sprite_channel"};
+  CHECK(ValidationRefusal(channel).empty());
+  channel.dangling_references.emplace_back("/particles/0/sprite_channel");
+  CHECK(
+      ValidationRefusal(channel).contains("lists "
+                                          "'/particles/0/sprite_channel' "
+                                          "again"));
+  auto stale = sample;
+  stale.dangling_references = {"/particles/0/transform"};
+  CHECK(ValidationRefusal(stale).contains("which is not a dangling reference"));
+
+  CHECK(ValidationRefusal(WithParticle(sample, [](content::EffectParticle&
+                                                      particle) {
+          particle.transform = content::kEffectTransformBudget;
+        })).contains("/particles/0/transform names transform slot 16 of 16"));
+  CHECK(ValidationRefusal(WithParticle(sample,
+                                       [](content::EffectParticle& particle) {
+                                         particle.green_curve = 2;
+                                       }))
+            .contains("/particles/0/green_curve names curve 2 of 2"));
+  auto hollow = sample;
+  if (hollow.curves) hollow.curves->back().clear();
+  CHECK(ValidationRefusal(hollow).contains(
+      "/particles/0/red_curve names curve 1, which is empty"));
+}
+
+TEST_CASE("Effect particles name an attraction transform only to attract",
+          "[effect-package]") {
+  const content::EffectPackage sample = Sample().package;
+  const auto attract = [](content::EffectAttractionTarget target) {
+    return [target](content::EffectParticle& particle) {
+      particle.attraction_target = target;
+      particle.attraction_transform = content::kEffectTransformBudget;
+    };
+  };
+  CHECK(ValidationRefusal(
+            WithParticle(sample,
+                         attract(content::EffectAttractionTarget::kOffset)))
+            .empty());
+  CHECK(ValidationRefusal(
+            WithParticle(sample,
+                         attract(content::EffectAttractionTarget::kTransform)))
+            .contains("/particles/0/attraction_transform"));
+}
+
+TEST_CASE("Effect timelines and scripts refuse entries the package lacks",
+          "[effect-package]") {
+  const content::EffectPackage sample = Sample().package;
+  CHECK(ValidationRefusal(
+            WithKey<content::EffectParticleTrack>(
+                sample,
+                [](content::EffectParticleKey& key) { key.particle = 1; }))
+            .contains("/timelines/0/tracks/0/keys/0/particle names particle "
+                      "emitter 1 of 1"));
+  CHECK(ValidationRefusal(WithKey<content::EffectSoundTrack>(
+                              sample,
+                              [](content::EffectSoundKey& key) {
+                                key.transform = content::kEffectTransformBudget;
+                              }))
+            .contains("/timelines/0/tracks/1/keys/0/transform"));
+  CHECK(ValidationRefusal(
+            WithKey<content::EffectVibrationTrack>(
+                sample,
+                [](content::EffectVibrationKey& key) { key.pattern = 1; }))
+            .contains("/timelines/0/tracks/4/keys/0/pattern names vibration "
+                      "pattern 1 of 1"));
+  CHECK(ValidationRefusal(
+            WithKey<content::EffectShakeTrack>(
+                sample, [](content::EffectShakeKey& key) { key.curve = 1; }))
+            .contains("/timelines/0/tracks/6/keys/0/curve names vibration "
+                      "pattern 1 of 1"));
+
+  constexpr std::size_t kColourCurves = 13;
+  auto colours = sample;
+  if (colours.script && colours.script->size() > kColourCurves) {
+    (*colours.script)[kColourCurves].operands[0] = 1;
+  }
+  CHECK(ValidationRefusal(colours).contains(
+      "/script/13/particle names particle emitter 1 of 1"));
+  auto mapped = sample;
+  if (mapped.parameters) mapped.parameters->timeline_map[0] = 2;
+  CHECK(ValidationRefusal(mapped).contains(
+      "/parameters/timeline_map/0 names timeline 2 of 2"));
+
+  // A block the package lacks is the previous package's: an alias.
+  auto alias = WithKey<content::EffectParticleTrack>(
+      sample, [](content::EffectParticleKey& key) { key.particle = 9; });
+  alias.particles.reset();
+  CHECK(ValidationRefusal(alias).empty());
+}
+
+TEST_CASE("Effect packages refuse budgets the runtime lacks",
+          "[effect-package]") {
+  const content::EffectPackage sample = Sample().package;
+  auto many = sample;
+  if (many.transforms) {
+    many.transforms->resize(content::kEffectTransformBudget + 1);
+  }
+  CHECK(ValidationRefusal(many).contains("17 transforms; the budget is 16"));
+  auto counted = sample;
+  counted.transforms.reset();
+  if (counted.parameters) {
+    counted.parameters->transform_count = content::kEffectTransformBudget + 1;
+  }
+  CHECK(ValidationRefusal(counted).contains(
+      "the parameters count 17 transforms"));
+
+  auto slot = sample;
+  if (!slot.texture_binding.pages.empty()) {
+    slot.texture_binding.pages[0].slot = content::kEffectTexturePageSlots;
+  }
+  CHECK(ValidationRefusal(slot).contains("texture page slot 8 is past slot 7"));
+}
+
+TEST_CASE("Effect sprites and sounds refuse what their package lacks",
+          "[effect-package]") {
+  const content::EffectPackage sample = Sample().package;
+  auto page = sample;
+  if (!page.texture_binding.pages.empty()) {
+    page.texture_binding.pages[0].image = "image.effect.other";
+  }
+  CHECK(ValidationRefusal(page).contains(
+      "/sprites/sprites/0/page samples image 'image.effect.sample_spark'"));
+  auto palette = sample;
+  palette.texture_binding.palette.reset();
+  CHECK(ValidationRefusal(palette).contains("/sprites/sprites/0/palette"));
+  auto frames = sample;
+  if (frames.sprites && !frames.sprites->channels.empty()) {
+    frames.sprites->channels[0].frames.back().count = 3;
+  }
+  CHECK(ValidationRefusal(frames).contains("draws sprites 1 to 4 of 3"));
+
+  auto first = sample;
+  if (first.sound_programs) {
+    first.sound_programs->front() = first.sound_programs->back();
+  }
+  CHECK(ValidationRefusal(first).contains("/sound_programs/0 must be null"));
+  auto gap = sample;
+  if (gap.sound_programs) gap.sound_programs->back().reset();
+  CHECK(ValidationRefusal(gap).contains("/sound_programs/1 is null"));
+}
+
 TEST_CASE("Effect documents refuse names and fields the format lacks",
           "[effect-package]") {
   const std::string text = Document();
@@ -576,6 +770,15 @@ TEST_CASE("Converted effect packages load and rebuild their disc files",
   const content::EffectDocument* recover = catalog.Find("effect.recover-50-hp");
   REQUIRE(recover != nullptr);
   CHECK(catalog.FindPackage(kRecoverPackage) == recover);
+  // The originals' own dangling references, which their documents list.
+  std::vector<std::string> dangling;
+  for (const content::EffectDocument& effect : catalog.Effects()) {
+    for (const std::string& pointer : effect.package.dangling_references) {
+      dangling.push_back(effect.id + pointer);
+    }
+  }
+  std::ranges::sort(dangling);
+  CHECK(std::ranges::equal(dangling, kOriginalDangling));
 }
 
 // An effect output records the binding table and the executable its name

@@ -14,6 +14,9 @@ namespace VS::Effects {
 namespace {
 namespace Math = VS::Core::Math;
 
+// Content rejects packages past the instance's transform slots.
+static_assert(kEffectTransformSlots == Content::kEffectTransformBudget);
+
 // A field of a definition halfword: its low bit and its width, as Content's
 // block-10 codec places it.
 struct Field {
