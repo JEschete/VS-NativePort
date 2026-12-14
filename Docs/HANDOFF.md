@@ -2,40 +2,31 @@
 
 ## Current revision and work
 
-Branch: `main`. The SHP, WEP, SEQ, ETM and ZUD byte load paths are retired
-([#203](https://github.com/JEschete/VS-NativePort/issues/203),
-[#204](https://github.com/JEschete/VS-NativePort/issues/204),
-[#205](https://github.com/JEschete/VS-NativePort/issues/205) and
-[#207](https://github.com/JEschete/VS-NativePort/issues/207) are closed).
-Actor bodies, weapons, sequence banks, actor textures, room enemies and
-encyclopedia previews bind only their converted native definitions, and a
-request without one is refused. `LoadConverted*` reconstruction is
-offline-only (extractor and tests).
+Branch: `main`. Steps 1–22 of the
+[#217](https://github.com/JEschete/VS-NativePort/issues/217) order are closed,
+including the character formats SHP, WEP, SEQ, ESQ, ETM and ZUD
+([#203](https://github.com/JEschete/VS-NativePort/issues/203)–[#207](https://github.com/JEschete/VS-NativePort/issues/207),
+[#200](https://github.com/JEschete/VS-NativePort/issues/200)). Actor bodies,
+weapons, banks, textures, archetypes, room enemies and encyclopedia previews
+bind only converted native definitions; `LoadConverted*` reconstruction is
+offline-only (extractor and tests). Fixing revisions, commands and
+exact-revision CI are on the issues, not in this document.
 
-[#200](https://github.com/JEschete/VS-NativePort/issues/200) is in progress.
-Archetypes are named after the first zone template that loads them
-(`archetype.guildenstern`, files in `models\archetypes\`); the disc-path id
-`archetype.map.<zud>` is a fileless alias the loaders refuse. Headers name
-their blade and shield by item id and the movement class by flag names
-(`zud-json` version 9, archetype schema version 6); `VS.Extract authoring`
-upgrades version 8 data in place and rewrites zone and enemy catalog
-references. Fixing revisions, commands and exact-revision CI are on the
-issues, not in this document.
+The `work/562-489` worktree (`VS-NativePort-side`) carries the other agent's
+open [#489](https://github.com/JEschete/VS-NativePort/issues/489) work; leave it
+alone.
 
 Owner direction: only owner decisions block. Log missing prerequisites as
 issues, finish them and return to the ordered issue. Assemble coherent changes
 before focused validation; do not repeat broad checks after individual edits.
-Preserve the unrelated solution/tool-project edits.
+Keep `build\` to the current work (`.github\WORK_PROCEDURES.md`).
 
 ## Next step
 
-Finish #200's open acceptance boxes: archetype inspection and exports
-(`VS.CombatLab --inspect-actor`/`--export-character`), the seeded cold read,
-lifecycle evidence (shared archetypes, equipment swap, unload and re-entry,
-partial-load rollback), a production binding edit with capture, refusals,
-corpus reconciliation, beyond-limit content and the EC-04-T-ZUD retirement
-check. Then continue with the next open step of the
-[#217](https://github.com/JEschete/VS-NativePort/issues/217) table.
+The first open #217 step is 27,
+[#202](https://github.com/JEschete/VS-NativePort/issues/202) (typed event
+scripts and validated runtime timelines); then #210, #201, #253, #216, #209,
+#211, #213 and #212.
 
 ## Open limits
 
@@ -47,6 +38,9 @@ check. Then continue with the next open step of the
 - Previews play in place, show live-only bones in their keyed pose, and differ
   from production by its Q12 truncation (4.43 units on model 83's deepest
   chain).
+- The ZUD cold read and production edit ran through the scripted combat lab,
+  not controller play. An archetype header's movement, equipment and materials
+  reach only the encyclopedia preview; room spawns read the zone template's.
 - Initial palette publication remains bridged. Slot 16's normal source is slot
   1's pulse source; slot 16's pulsed policy is unresolved.
 - E087 needs MAP101's original room events/placements and predecessor sound
