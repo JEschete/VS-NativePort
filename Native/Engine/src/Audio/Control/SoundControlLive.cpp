@@ -13,13 +13,13 @@
 #include "Audio/Driver/SoundDriver.hpp"
 #include "Audio/MixControlLive.hpp"
 #include "Audio/Mixer/VoiceMixer.hpp"
-#include "Audio/SampleBanksLive.hpp"
 #include "Audio/Seq/Channel.hpp"
 #include "Audio/SeqRecordsLive.hpp"
 #include "Audio/SoundControl.hpp"
 #include "Audio/SoundEffects/SoundEffects.hpp"
 #include "Audio/SoundPlayback.hpp"
 #include "Audio/SoundPlaybackLive.hpp"
+#include "Audio/StreamControlLive.hpp"
 
 namespace VS::Audio::Control {
 namespace {
@@ -59,8 +59,8 @@ class LiveControl final : public ControlHost {
     VS::Audio::Driver::controlLatches.mix_behavior = behavior;
   }
 
-  bool IsSequence(DataRef data) override {
-    return Samples::LiveSequenceMagicDifference(Pointer(data)) == 0;
+  bool IsBoundStream(DataRef data) override {
+    return Cutscene::LiveIsBoundStream(Pointer(data));
   }
 
   std::uint32_t ActiveVoices() override {

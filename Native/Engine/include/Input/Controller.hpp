@@ -149,7 +149,9 @@ class ControllerHost {
   virtual PadSample Sample(ControllerPort port) = 0;
 };
 
-// One vibration bytecode stream: (frames, level) pairs ending at frames 0.
+// The playback state of one motor's stream: (frames, level) steps ending at a
+// step of 0 frames. `cursor` is a byte offset into a byte pattern or a step
+// index into a typed one.
 struct VibrationEnvelope {
   bool active = false;
   std::int32_t level = 0;
@@ -159,12 +161,31 @@ struct VibrationEnvelope {
   std::uint32_t remaining = 0;
 };
 
-// Owned copies follow slot snapshots; borrowed patterns retain the original
-// caller-managed lifetime contract.
+// One typed step of a motor's stream: `frames` ticks towards the next step's
+// level (the large motor) or at its own (the small motor).
+struct VibrationStep {
+  std::uint8_t frames = 0;
+  std::uint8_t level = 0;
+};
+// A motor's steps and the level of the step that ends them, which the motor
+// plays on each tick after the last step until the whole pattern ends. A step
+// of 0 frames ends the stream there, as the byte form's end marker does.
+struct VibrationMotorSteps {
+  std::vector<VibrationStep> steps;
+  std::uint8_t end_level = 0;
+};
+// A typed pattern: one stream per Motor, indexed by the motor.
+struct VibrationSteps {
+  std::array<VibrationMotorSteps, kMotorCount> motors{};
+};
+
+// Owned copies (bytes or typed steps) follow slot snapshots; borrowed
+// patterns retain the original caller-managed lifetime contract.
 class VibrationPattern {
  public:
   using Storage = std::vector<std::byte>;
   using Owner = std::shared_ptr<const Storage>;
+  using StepsOwner = std::shared_ptr<const VibrationSteps>;
 
   VibrationPattern() = default;
   explicit VibrationPattern(std::span<const std::byte> bytes) noexcept
@@ -174,9 +195,20 @@ class VibrationPattern {
       owned_view_ = *owned_;
     }
   }
+  explicit VibrationPattern(StepsOwner steps) noexcept
+      : steps_(std::move(steps)) {}
 
+  // Empty for a typed pattern.
   [[nodiscard]] std::span<const std::byte> Bytes() const noexcept {
     return owned_ ? owned_view_ : borrowed_;
+  }
+  // The typed pattern, or null for a byte pattern.
+  [[nodiscard]] const VibrationSteps* Steps() const noexcept {
+    return steps_.get();
+  }
+  // Whether the pattern has nothing to play.
+  [[nodiscard]] bool Empty() const noexcept {
+    return steps_ == nullptr && Bytes().empty();
   }
   [[nodiscard]] std::optional<VibrationPattern> RetainView(
       std::span<const std::byte> bytes) const noexcept;
@@ -185,10 +217,11 @@ class VibrationPattern {
   std::span<const std::byte> borrowed_{};
   Owner owned_;
   std::span<const std::byte> owned_view_{};
+  StepsOwner steps_;
 };
 
-// Byte 0 is the offset of the large motor's stream; the small motor's stream
-// starts at byte 1.
+// In a byte pattern, byte 0 is the offset of the large motor's stream and the
+// small motor's stream starts at byte 1.
 struct VibrationSlot {
   VibrationPattern pattern;
   bool active = false;
@@ -246,6 +279,12 @@ std::uint32_t StartOwnedVibrationPattern(VibrationState& vibration,
                                          VibrationPattern::Owner pattern,
                                          std::uint32_t request,
                                          std::int32_t owner) noexcept;
+// Plays typed steps as the byte form plays the same streams. A null pattern
+// is refused with 0.
+std::uint32_t StartOwnedVibrationSteps(VibrationState& vibration,
+                                       VibrationPattern::StepsOwner pattern,
+                                       std::uint32_t request,
+                                       std::int32_t owner) noexcept;
 // Slot functions refuse IDs other than 1 and 2 and return 0 for them.
 std::uint32_t ClearVibrationSlot(VibrationState& vibration,
                                  std::uint32_t slot_id) noexcept;

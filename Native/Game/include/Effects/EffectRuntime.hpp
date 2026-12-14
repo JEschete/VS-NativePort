@@ -28,9 +28,6 @@ struct LiveRendererSlot;
 // LiveActionEffectTarget.type of an endpoint on an actor's bone.
 inline constexpr std::uint16_t kActorBoneEndpoint = 4;
 
-// A track's script starts at its index times this in the package's script.
-inline constexpr std::int32_t kTrackScriptStride = 3;
-
 // The package SelectEffectResourceContext makes current.
 enum class ActivePackage : std::uint8_t { kSecondary = 0, kAction = 1 };
 
@@ -148,11 +145,12 @@ class PrimaryEffectRuntime : public EffectInstancePlayback {
   virtual void CancelMenuReload(VS::Content::DiscQueueSlot& slot) = 0;
   virtual void ReleaseMenuReload(VS::Content::DiscQueueSlot& slot) = 0;
 
-  // Starts a primary instance at `script_offset` in the package's script
-  // with the action's source and first target as its endpoints. False
-  // (refused) when there is no package; an instance the heap has no room for
-  // still counts as started, as in the original.
-  [[nodiscard]] virtual bool SpawnTrack(std::int32_t script_offset,
+  // Starts a primary instance at instruction `script_index` of the package's
+  // script (a track starts at the instruction its index names) with the
+  // action's source and first target as its endpoints. False (refused) when
+  // there is no package; an instance the heap has no room for still counts
+  // as started, as in the original.
+  [[nodiscard]] virtual bool SpawnTrack(std::int32_t script_index,
                                         std::uint8_t token) = 0;
   virtual void DestroyPrimary(LiveEffectInstance& instance) = 0;
 
@@ -317,8 +315,8 @@ struct SecondarySpawn {
   bool toward_source{};
   // The target's type.
   std::uint16_t priority{};
-  // The effect id times kTrackScriptStride, in the package's script.
-  std::int32_t script_offset{};
+  // The effect id, the instruction index its script starts at.
+  std::int32_t script_index{};
   std::uint8_t token{};
 };
 

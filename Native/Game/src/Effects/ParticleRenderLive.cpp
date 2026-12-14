@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <iterator>
 #include <optional>
+#include <span>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -121,11 +122,9 @@ void Mode(std::uint32_t word, std::uint32_t* ordering) {
 
 std::optional<std::uint32_t> ColorSample(unsigned curve, unsigned age) {
   if (curve == 0) return std::nullopt;
-  const auto* block = VS::Effects::package->curve_block;
-  Require(block != nullptr && curve <= block->count &&
-              curve <= std::size(VS::Effects::package->curves) &&
-              block->Size(curve - 1) != 0 &&
-              VS::Effects::package->curves[curve - 1] != nullptr,
+  const LiveEffectCurves* curves = VS::Effects::package->curves;
+  Require(curves != nullptr && curve <= LiveEffectCurveCount() &&
+              curve <= curves->size() && !(*curves)[curve - 1].empty(),
           "Particle color references an invalid effect curve");
   return static_cast<std::uint32_t>(VS::Effects::LiveSampleEffectCurve(
       static_cast<int>(curve), static_cast<int>(age)));
@@ -224,7 +223,7 @@ std::vector<std::size_t> CollectParticleSlots(const LiveParticle* head) {
   std::vector<std::size_t> slots;
   if (head == nullptr) return slots;
   Require(VS::Effects::package != nullptr &&
-              VS::Effects::package->textures != nullptr,
+              !VS::Effects::package->textures.empty(),
           "Particle rendering requires a loaded effect package");
   Require(particlePool != nullptr && particleCapacity > 0,
           "Particle rendering requires its native pool");
@@ -300,7 +299,7 @@ class LiveParticleRenderer final : public ParticleRenderer {
       std::size_t particle) const override {
     const auto* info = Node(particle).texture_animation.texture_info;
     if (info == nullptr) return std::nullopt;
-    return ParticleTextureFrame{info->first_texture, info->texture_count};
+    return ParticleTextureFrame{info->first, info->count};
   }
 
   [[nodiscard]] ParticleScreenPoint ProjectVelocityLead(
@@ -329,7 +328,11 @@ class LiveParticleRenderer final : public ParticleRenderer {
   }
 
   [[nodiscard]] ParticleTexture Texture(std::uint32_t index) const override {
-    const LivePackageTexture& texture = VS::Effects::package->textures[index];
+    const std::span<const LivePackageTexture> textures =
+        VS::Effects::package->textures;
+    Require(index < textures.size(),
+            "Particle frame references a sprite the effect package lacks");
+    const LivePackageTexture& texture = textures[index];
     ParticleTexture typed{};
     for (std::size_t corner = 0; corner < kParticleQuadCorners; ++corner) {
       typed.corners.at(corner) = {texture.corners.at(corner).x,

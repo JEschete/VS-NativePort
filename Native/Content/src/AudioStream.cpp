@@ -257,20 +257,31 @@ std::expected<void, std::string> ExportAudioStream(
   return {};
 }
 
-std::expected<void, std::string> ValidateAudioStreamAssets(
-    const AudioStreamInfo& info, const std::filesystem::path& data_root) {
-  std::ifstream in(StreamDirectory(data_root, info) / "stream.json",
-                   std::ios::binary);
+std::expected<AudioStreamInfo, std::string> LoadAudioStreamInfo(
+    const std::filesystem::path& data_root, std::string_view id) {
+  const std::string name = AudioStreamFile(id);
+  std::ifstream in(data_root / Platform::Utf8Path(name), std::ios::binary);
   if (!in) {
-    return std::unexpected("stream " + info.id +
-                           " is missing; run VS.Extract streams");
+    return std::unexpected(
+        std::format("stream {} is missing; run VS.Extract streams", id));
   }
   const std::string text{std::istreambuf_iterator<char>(in), {}};
-  const std::string name = AudioStreamFile(info.id);
   auto json = ParseJsonText(std::as_bytes(std::span(text)), name);
   if (!json) return std::unexpected(json.error());
   auto described = AudioStreamInfoOf(*json, name);
   if (!described) return std::unexpected(described.error());
+  if (described->id != id) {
+    return std::unexpected(
+        std::format("{} names stream {}", name, described->id));
+  }
+  return described;
+}
+
+std::expected<void, std::string> ValidateAudioStreamAssets(
+    const AudioStreamInfo& info, const std::filesystem::path& data_root) {
+  auto described = LoadAudioStreamInfo(data_root, info.id);
+  if (!described) return std::unexpected(described.error());
+  const std::string name = AudioStreamFile(info.id);
   if (*described != info) {
     return std::unexpected(
         std::format("{} differs from the stream its effect package holds; run "

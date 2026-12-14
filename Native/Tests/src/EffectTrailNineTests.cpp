@@ -13,7 +13,7 @@
 #include <catch2/generators/catch_generators.hpp>
 
 #include "Core/Math/ScalarMath.hpp"
-#include "Effects/PackageExtents.hpp"
+#include "Effects/Package.hpp"
 #include "Effects/Particles.hpp"
 #include "Effects/Runtime.hpp"
 #include "Effects/Templates/RingCore.hpp"
@@ -330,18 +330,12 @@ namespace {
 // previous one afterwards.
 class EmptyPackageScope {
  public:
-  EmptyPackageScope() {
-    VS::Effects::package = &empty_;
-    VS::Effects::ForgetLivePackageExtents();
-  }
+  EmptyPackageScope() { VS::Effects::package = &empty_; }
   EmptyPackageScope(const EmptyPackageScope&) = delete;
   EmptyPackageScope& operator=(const EmptyPackageScope&) = delete;
   EmptyPackageScope(EmptyPackageScope&&) = delete;
   EmptyPackageScope& operator=(EmptyPackageScope&&) = delete;
-  ~EmptyPackageScope() {
-    VS::Effects::package = saved_;
-    VS::Effects::ForgetLivePackageExtents();
-  }
+  ~EmptyPackageScope() { VS::Effects::package = saved_; }
 
  private:
   VS::Effects::LiveEffectPackage* saved_ = VS::Effects::package;

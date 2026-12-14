@@ -12,7 +12,7 @@
 
 #include "Core/Log.hpp"
 #include "Core/Math/ScalarMath.hpp"
-#include "Effects/PackageExtents.hpp"
+#include "Effects/Package.hpp"
 #include "Effects/Runtime.hpp"
 #include "Effects/Templates/ClosedRing.hpp"
 #include "Effects/Templates/Ring.hpp"
@@ -595,10 +595,7 @@ namespace {
 // them afterwards.
 class EmptyLivePackage {
  public:
-  EmptyLivePackage() {
-    VS::Effects::package = &package_;
-    VS::Effects::ForgetLivePackageExtents();
-  }
+  EmptyLivePackage() { VS::Effects::package = &package_; }
   EmptyLivePackage(const EmptyLivePackage&) = delete;
   EmptyLivePackage& operator=(const EmptyLivePackage&) = delete;
   EmptyLivePackage(EmptyLivePackage&&) = delete;

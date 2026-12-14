@@ -2,12 +2,12 @@
 #include <array>
 #include <cstdint>
 #include <optional>
-#include <span>
 #include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "Content/EffectPackage.hpp"
 #include "Effects/Runtime.hpp"
 #include "Effects/Timeline.hpp"
 #include "Effects/TimelineCommands.hpp"
@@ -17,24 +17,25 @@
 
 namespace {
 namespace fx = VS::Effects;
-using fx::ColourKey;
+namespace content = VS::Content;
+using content::EffectColourKey;
 using fx::ColourShift;
 using fx::TimelineKeyAdvance;
 using fx::TimelineKeySetup;
 
 // A key due on frame 12: red down by 128, green unchanged, blue up by 127.
-constexpr ColourKey DueKey() {
-  return {.frame = 12,
+constexpr EffectColourKey DueKey() {
+  return {.due = 12,
           .duration = -5,
-          .red = 0,
-          .green = 0x80,
-          .blue = 0xFF,
+          .red = -128,
+          .green = 0,
+          .blue = 127,
           .mode = 9};
 }
 constexpr ColourShift DueShift() {
   return {.mode = 9, .duration = -5, .red = -128, .green = 0, .blue = 127};
 }
-constexpr ColourKey kKey = DueKey();
+constexpr EffectColourKey kKey = DueKey();
 constexpr ColourShift kShift = DueShift();
 
 fx::CommandEndpoint Actor(std::uint8_t actor) {
@@ -83,24 +84,30 @@ class RecordingColourHost final : public fx::ColourTrackHost {
   bool more_keys_;
 };
 
-// A track of `kind` over `keys`, before its first key.
-fx::LiveTimelineTrack TrackOver(std::uint8_t kind,
-                                std::span<const std::uint32_t> keys,
-                                std::uint8_t key_count) {
+// A track of `kind` and `key_count` keys over `definition`, before its first
+// key.
+fx::LiveTimelineTrack TrackOver(const content::EffectTrack& definition,
+                                std::uint8_t kind, std::uint8_t key_count) {
   fx::LiveTimelineTrack track{};
-  track.keys = keys.data();
+  track.definition = &definition;
   track.header.kind = kind;
   track.header.key_count = key_count;
   track.key_index = -1;
   return track;
 }
 
-// Two colour keys: the first due on frame 3, the second on frame 7.
-std::array<std::uint32_t, 4> ColourKeys() {
-  constexpr std::uint32_t kFirst = 3 | (10U << 16);
-  constexpr std::uint32_t kSecond = 7 | (20U << 16);
-  constexpr std::uint32_t kChannels = 0x01808080;
-  return {kFirst, kChannels, kSecond, kChannels};
+// Two unshifted colour keys of `target`: the first due on frame 3, the second
+// on frame 7.
+content::EffectColourTrack ColourKeys(content::EffectColourTarget target) {
+  return {.target = target,
+          .keys = {{.due = 3, .duration = 10, .mode = 1},
+                   {.due = 7, .duration = 20, .mode = 1}}};
+}
+
+// A particle key lasting `duration` frames that emits `particle`.
+content::EffectParticleKey ParticleKey(std::uint8_t duration,
+                                       std::uint8_t particle) {
+  return {.duration = duration, .particle = particle};
 }
 }  // namespace
 
@@ -120,11 +127,15 @@ TEST_CASE("Track keys advance to the last and name their kind's setup",
   CHECK_FALSE(fx::AdvanceTimelineKey(0x7FFF, 0xFF, 4).has_value());
 }
 
-TEST_CASE("Particle and shake keys take their timing from their own bits",
+TEST_CASE("Particle and shake keys take their timing from their own fields",
           "[timeline-tracks]") {
-  CHECK(fx::ParticleKeyTimingOf(0xFFFFFFFF) ==
+  CHECK(fx::ParticleKeyTimingOf(ParticleKey(0xFF, 0x3F)) ==
         fx::ParticleKeyTiming{.timer = 0xFF, .parameter = 0x3F});
-  constexpr std::uint32_t kParticle = (0x15U << 20) | (0x3CU << 8) | 0x77U;
+  constexpr content::EffectParticleKey kParticle{.due = 0x77,
+                                                 .duration = 0x3C,
+                                                 .variant = 0xF,
+                                                 .particle = 0x15,
+                                                 .transparency = 0x3F};
   CHECK(fx::ParticleKeyTimingOf(kParticle) ==
         fx::ParticleKeyTiming{.timer = 0x3C, .parameter = 0x15});
 
@@ -133,8 +144,11 @@ TEST_CASE("Particle and shake keys take their timing from their own bits",
     curves.push_back(curve);
     return curve == 7 ? 0x12345 : 0x18000;
   };
-  CHECK(fx::ShakeKeyTimer((7U << 4) | 0xFU | (1U << 9), duration) == 0x2345);
-  CHECK(fx::ShakeKeyTimer(0xFFFFFFFF, duration) == -0x8000);
+  constexpr content::EffectShakeKey kShake{
+      .channels = 0xF, .curve = 7, .amplitude = 1};
+  CHECK(fx::ShakeKeyTimer(kShake, duration) == 0x2345);
+  // The duration wraps to the timer's halfword.
+  CHECK(fx::ShakeKeyTimer({.curve = 0x1F}, duration) == -0x8000);
   CHECK(curves == std::vector<std::uint8_t>{7, 0x1F});
 }
 
@@ -208,10 +222,9 @@ TEST_CASE("Other actor colour track shifts the visible other actors",
 
 TEST_CASE("Live key advance sets up each new particle key",
           "[timeline-tracks]") {
-  constexpr std::uint32_t kParticle = (0x15U << 20) | (0x3CU << 8);
-  std::array<std::uint32_t, 2> keys{kParticle, 0x3FU << 20};
-  fx::LiveTimelineTrack track =
-      TrackOver(fx::kParticleEmissionTrack, keys, keys.size());
+  const content::EffectTrack keys = content::EffectParticleTrack{
+      .keys = {ParticleKey(0x3C, 0x15), ParticleKey(0, 0x3F)}};
+  fx::LiveTimelineTrack track = TrackOver(keys, fx::kParticleEmissionTrack, 2);
   CHECK(fx::LiveAdvanceEffectTimelineKey(&track) == 1);
   CHECK(track.key_index == 0);
   CHECK(track.key_timer == 0x3C);
@@ -222,9 +235,9 @@ TEST_CASE("Live key advance sets up each new particle key",
 }
 
 TEST_CASE("Live key advance stops on the last key", "[timeline-tracks]") {
-  std::array<std::uint32_t, 2> keys{0xFFFFFFFF, 0xFFFFFFFF};
-  fx::LiveTimelineTrack track =
-      TrackOver(fx::kParticleEmissionTrack, keys, keys.size());
+  const content::EffectTrack keys = content::EffectParticleTrack{
+      .keys = {ParticleKey(0xFF, 0x3F), ParticleKey(0xFF, 0x3F)}};
+  fx::LiveTimelineTrack track = TrackOver(keys, fx::kParticleEmissionTrack, 2);
   track.key_index = 1;
   track.key_timer = 4;
   CHECK(fx::LiveAdvanceEffectTimelineKey(&track) == 0);
@@ -235,16 +248,20 @@ TEST_CASE("Live key advance stops on the last key", "[timeline-tracks]") {
 
 TEST_CASE("Live key setup refuses a missing or out-of-track key",
           "[timeline-tracks]") {
-  std::array<std::uint32_t, 2> keys{0xFFFFFFFF, 0xFFFFFFFF};
-  fx::LiveTimelineTrack track = TrackOver(fx::kParticleEmissionTrack, keys, 1);
+  const content::EffectTrack keys = content::EffectParticleTrack{
+      .keys = {ParticleKey(0xFF, 0x3F), ParticleKey(0xFF, 0x3F)}};
+  // The header counts one of the track's two keys.
+  fx::LiveTimelineTrack track = TrackOver(keys, fx::kParticleEmissionTrack, 1);
   track.key_timer = 4;
   track.key_parameter = 9;
   fx::LiveInitializeParticleTimelineKey(&track);
   fx::LiveInitializeShakeTimelineKey(&track);
   track.key_index = 1;
   fx::LiveInitializeParticleTimelineKey(&track);
-  track.keys = nullptr;
+  // A shake key read from a particle track.
   track.key_index = 0;
+  fx::LiveInitializeShakeTimelineKey(&track);
+  track.definition = nullptr;
   fx::LiveInitializeParticleTimelineKey(&track);
   fx::LiveInitializeParticleTimelineKey(nullptr);
   fx::LiveInitializeShakeTimelineKey(nullptr);
@@ -258,8 +275,9 @@ TEST_CASE("Live colour tracks read their current key on the instance",
   static fx::LiveEffectInstance instance{};
   instance.context.emit_from.type = fx::kRoomPointEndpoint;
   instance.context.timeline = &timeline;
-  auto keys = ColourKeys();
-  fx::LiveTimelineTrack track = TrackOver(6, keys, 2);
+  const content::EffectTrack keys =
+      ColourKeys(content::EffectColourTarget::kSource);
+  fx::LiveTimelineTrack track = TrackOver(keys, 6, 2);
   track.key_index = 0;
 
   timeline.frame = 7;
@@ -278,8 +296,9 @@ TEST_CASE("Live colour tracks refuse missing records and extra targets",
   static fx::LiveEffectTimeline timeline;
   static fx::LiveEffectInstance instance{};
   instance.context.emit_to.type = fx::kRoomPointEndpoint;
-  auto keys = ColourKeys();
-  fx::LiveTimelineTrack track = TrackOver(7, keys, 2);
+  const content::EffectTrack keys =
+      ColourKeys(content::EffectColourTarget::kTarget);
+  fx::LiveTimelineTrack track = TrackOver(keys, 7, 2);
   track.key_index = 0;
 
   CHECK(fx::LiveTickSceneColorTrack(&instance, &track) == 0);

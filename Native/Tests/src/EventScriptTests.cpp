@@ -41,8 +41,6 @@
 #include "Content/DiscReaderLive.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Core/Memory/WordCopyLive.hpp"
-#include "Effects/EffectResourcesLive.hpp"
-#include "Effects/Runtime.hpp"
 #include "Event/ScriptControlOpcodes.hpp"
 #include "Event/ScriptVmLive.hpp"
 #include "Event/ScriptVmLiveState.hpp"
@@ -504,16 +502,6 @@ void TestsRestoreStreamPlayback(void) {
     VS::Audio::Mixer::kCommandHandlers[kStreamCommandIds[index]] =
         savedStreamCommands[index];
   }
-}
-
-int TestsBindEffectStream(void* bytes, size_t size) {
-  VS::Effects::LiveEffectPackage package = {};
-  VS::Effects::LiveEffectPackage* saved = VS::Effects::package;
-  VS::Effects::package = &package;
-  static_cast<void>(VS::Effects::BindLiveEffectPackage(
-      std::span(static_cast<std::byte*>(bytes), size)));
-  VS::Effects::package = saved;
-  return package.auxiliary_sound_handle;
 }
 
 int TestsPlayStreamSlot(int slot, int pan, int volume) {

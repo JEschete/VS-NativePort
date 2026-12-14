@@ -1,27 +1,42 @@
 #pragma once
 
-#include <cstddef>
-#include <span>
+#include <cstdint>
+#include <initializer_list>
+#include <utility>
 
-#include "Effects/PackageExtents.hpp"
+#include "Content/EffectPackage.hpp"
+#include "Effects/Instance.hpp"
+#include "Effects/SpawnRequest.hpp"
 
 namespace VS::test_support {
-// Records a test program as a bound block-8 payload while it lives, so the
-// effect script loop reads it the way it reads a published package's
-// programs.
+// Owns a test effect script, which an instance runs the way it runs a bound
+// package's script. Instances point at it, so it stays where it was built.
 class EffectProgramScope {
  public:
-  explicit EffectProgramScope(std::span<const std::byte> program)
-      : program_(program.data()) {
-    Effects::RecordLiveEffectPrograms(program);
-  }
+  EffectProgramScope(std::initializer_list<Content::EffectInstruction> script)
+      : script_(script) {}
+  explicit EffectProgramScope(Effects::LiveEffectScript script)
+      : script_(std::move(script)) {}
   EffectProgramScope(const EffectProgramScope&) = delete;
   EffectProgramScope& operator=(const EffectProgramScope&) = delete;
   EffectProgramScope(EffectProgramScope&&) = delete;
   EffectProgramScope& operator=(EffectProgramScope&&) = delete;
-  ~EffectProgramScope() { Effects::ForgetLiveEffectPrograms(program_); }
+  ~EffectProgramScope() = default;
+
+  [[nodiscard]] const Effects::LiveEffectScript* Script() const {
+    return &script_;
+  }
+
+  // An instance running the script from instruction `index`.
+  [[nodiscard]] Effects::LiveEffectInstance InstanceAt(
+      std::uint16_t index) const {
+    Effects::LiveEffectInstance instance{};
+    instance.script = &script_;
+    instance.script_index = index;
+    return instance;
+  }
 
  private:
-  const void* program_;
+  Effects::LiveEffectScript script_;
 };
 }  // namespace VS::test_support

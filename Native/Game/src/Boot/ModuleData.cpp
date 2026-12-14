@@ -683,9 +683,6 @@ const VS::Content::ModuleDataEntry VS::Content::kModuleData[] = {
     {"BATTLE/BATTLE.PRG", 0x83CB8, sizeof VS::Effects::lastReactionSoundVariant,
      &VS::Effects::lastReactionSoundVariant,
      sizeof VS::Effects::lastReactionSoundVariant},  // G00228 D_800EC4B8
-    {"BATTLE/BATTLE.PRG", 0x83CBC, sizeof VS::Effects::emptyPackage,
-     &VS::Effects::emptyPackage,
-     sizeof VS::Effects::emptyPackage},  // G00229 D_800EC4BC
     {"BATTLE/BATTLE.PRG", 0x88EEC, sizeof VS::Battle::Ai::directionDeltas,
      &VS::Battle::Ai::directionDeltas,
      sizeof VS::Battle::Ai::directionDeltas},  // G00230 D_800F16EC

@@ -24,9 +24,6 @@ using ScriptOpcodeHandler = int (*)(void*);
 
 // The renderer table runs up to the action package at 0x800F56C8.
 inline constexpr std::size_t kEffectRenderers = 8;
-// The embedded default package: nine tagged blocks and a zero terminator.
-inline constexpr std::size_t kEmptyPackageBytes = 0x5200;
-inline constexpr std::size_t kEmptyPackageWords = kEmptyPackageBytes / 4;
 // Extents the copier took from the address gap to the next symbol it knew,
 // not capacities. Code reads kActionVariantValues values and kEffectTokenWords
 // token words, but ModuleData.cpp fills the whole value extent from the module
@@ -55,11 +52,6 @@ extern ScriptOpcodeHandler scriptOpcodeHandlers[kEffectScriptOpcodes];
 // Keeps the last random reaction sound so the next one differs.
 // decomp: D_800EC4B8 (D_800EC4B8@BATTLE/BATTLE.PRG)
 extern std::uint8_t lastReactionSoundVariant;
-
-// Contains the embedded default effect package bound when effect resources are
-// initialized. decomp: D_800EC4BC (D_800EC4BC@BATTLE/BATTLE.PRG)
-extern std::uint32_t emptyPackage[kEmptyPackageWords];
-static_assert(sizeof emptyPackage == kEmptyPackageBytes);
 
 // Remembers the actor tinted red during an action, to restore its color.
 // decomp: D_800F185C (D_800F185C@BATTLE/BATTLE.PRG)

@@ -16,7 +16,6 @@
 #include "Effects/AnalyzeGrid.hpp"
 #include "Effects/AnalyzeGridLive.hpp"
 #include "Effects/Package.hpp"
-#include "Effects/PackageExtents.hpp"
 #include "Effects/Particles.hpp"
 #include "Effects/PurgeTables.hpp"
 #include "Effects/Runtime.hpp"
@@ -50,24 +49,14 @@ VS::Effects::LiveParticleEmitterScratch& Emitter() {
   return VS::Effects::EmitterWorkspace();
 }
 
-struct Definitions {
-  std::uint32_t reserved{};
-  std::array<VS::Effects::LiveParticleDefinition, 2> entries{};
-};
-static_assert(offsetof(Definitions, entries) == 4);
-
 class LiveGrid {
  public:
   LiveGrid() {
     VS::Effects::package = &package;
     VS::Effects::currentInstance = &instance;
-    effects::ForgetLivePackageExtents();
-    package.particle_definitions =
-        reinterpret_cast<effects::LiveParticleDefinitionTable*>(&definitions);
-    effects::RecordLiveParticleDefinitions(
-        std::as_bytes(std::span{&definitions, 1}));
-    definitions.entries[1].pair_ranges[3][0] = 37;
-    definitions.entries[1].pair_ranges[3][2] = 19;
+    package.particle_definitions = definitions;
+    definitions[1].pair_ranges[3][0] = 37;
+    definitions[1].pair_ranges[3][2] = 19;
     VS::Render::frameBuf = 0;
     VS::Render::nearClip = 0;
     VS::Render::legacyPrimitiveBuffers[0] = primitives.data();
@@ -86,8 +75,6 @@ class LiveGrid {
   }
   ~LiveGrid() {
     ReleaseTestState(slot);
-    VS::Effects::package = &package;
-    effects::ForgetLivePackageExtents();
     VS::Effects::package = saved_package_;
     VS::Effects::currentInstance = saved_instance_;
     VS::Effects::actionRequest = saved_request_;
@@ -116,7 +103,7 @@ class LiveGrid {
 
   std::array<std::byte, 4096> arena{};
   memory::ScopedLiveGameHeap heap{arena};
-  Definitions definitions{};
+  std::array<VS::Effects::LiveParticleDefinition, 2> definitions{};
   VS::Effects::LiveEffectPackage package{};
   VS::Effects::LiveEffectInstance instance{};
   VS::Effects::LiveRendererSlot slot{};
@@ -250,11 +237,11 @@ void CheckLiveRefusals(std::string_view entry) {
   } else if (failure == 1) {
     VS::Effects::currentInstance = nullptr;
   } else if (failure == 2) {
-    live.definitions.entries[1].transform_index = 255;
+    live.definitions[1].transform_index = 255;
   } else if (failure == 3) {
-    live.definitions.entries[1].position_curve = 1;
+    live.definitions[1].position_curve = 1;
   } else {
-    effects::ForgetLivePackageExtents();
+    live.package.particle_definitions = {};
   }
   const VS::test_support::FrameProjectionProbe independent;
   CHECK_FALSE(RunBehavior(entry, live.slot, 2, 0));
@@ -329,7 +316,7 @@ TEST_CASE("Analyze grids preserve packets and independent projection state",
   const bool effect_view = GENERATE(false, true);
   const int distance = GENERATE(0, 256, 65535);
   LiveGrid live;
-  auto& definition = live.definitions.entries[0];
+  auto& definition = live.definitions[0];
   definition.flags = effect_view ? grid::kRingEffectView : 0;
   definition.position_range = {23, 23, -17, -17, 31, 31};
   definition.extent_range = {10, 10, 20, 20, -3, -3};

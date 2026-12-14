@@ -175,17 +175,14 @@ StreamStatus SetStreamPan(StreamHost& host, std::uint32_t pan) {
 namespace VS::Audio {
 // decomp: vs_main_setCutsceneStreamSlot3 (src/SLUS_010.40/main.c:3422; was
 // func_80046608). The original stores the stream pointer in unk14[22]; the
-// native slot also requires a valid AKAO stream with exported channel assets.
+// native slot binds the converted stream once its channel assets exist.
 RoomStreamBinding BindRoomCutsceneStream(Cutscene::StreamHost& host,
-                                         std::span<const std::uint8_t> bytes) {
+                                         const Content::AudioStreamInfo& info) {
   if (host.SlotBound()) return {0, RoomStreamStatus::kSlotOccupied, {}};
-  if (bytes.empty()) return {0, RoomStreamStatus::kMissingData, {}};
-  auto info = Content::InspectAudioStream(bytes);
-  if (!info) return {0, RoomStreamStatus::kInvalidStream, info.error()};
-  if (auto valid = host.ValidateAssets(*info); !valid) {
+  if (auto valid = host.ValidateAssets(info); !valid) {
     return {0, RoomStreamStatus::kMissingAssets, valid.error()};
   }
-  host.BindSlot(*info);
+  host.BindSlot(info);
   return {kRoomStreamHandle, RoomStreamStatus::kBound, {}};
 }
 

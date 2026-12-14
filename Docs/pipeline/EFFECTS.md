@@ -104,10 +104,15 @@ The patched bytes hold bits the typed form does not, which the import restores. 
 (`Find`) or by disc number (`FindPackage`). Every output must be current and must validate, and the catalog refuses a
 repeated id or two documents from one package file.
 
+The game binds each package from its definition. `Content::LoadEffectPackage(store, number)` reads the converted
+document, and `Effects::BindLiveEffectPackage` builds the runtime views (sprites against their bound page and palette
+images, particles, curves, script, parameters, transforms, timelines, vibrations, the sound bank and the audio
+stream) before it binds any of them. A refused package (a missing or stale document, a sprite outside its loaded
+palette, an unbuildable sound bank) is logged and binds nothing. A package replaces only the blocks it holds. The
+game reads no `.P` bytes and needs no repacking, so an edited document plays as written.
+
 #### Limits
 
-- Production still plays effects from the disc's `.P` bytes. Runtime adoption and the retirement of the raw package
-  path are the remaining work of #216.
 - Block 12's sound programs stay opaque bytes until AKAO sound programs are typed
   ([#501](https://github.com/JEschete/VS-NativePort/issues/501)).
 - Cross-references are not yet validated: sprite channels, programs, curves, particles and timeline keys against the

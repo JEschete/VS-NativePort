@@ -1,8 +1,8 @@
 #pragma once
-// The effect instance's transform slots and the package's block-10
-// transform definitions in their PS1 layouts. TransformsLive.cpp binds them
-// to TransformState and TransformDefinition (Effects/Transforms.hpp), their
-// typed values.
+// The effect instance's transform slots in their PS1 layout.
+// TransformsLive.cpp binds them to TransformState (Effects/Transforms.hpp),
+// their typed value; the definitions come from the bound package
+// (LiveEffectPackage::transform_definitions).
 
 #include <array>
 #include <cstddef>
@@ -55,32 +55,6 @@ struct LiveTransformSlot {
   VS::Core::Math::SVECTOR control1;
 };
 
-// Values in each transform range table: (start, end) for x, y and z.
-inline constexpr auto kRangeValues = std::size_t{2} * Core::Math::kMatrixOrder;
-
-// decomp: func_800D0B30_t (src/BATTLE/BATTLE.PRG/battleEffect.h:57): one
-// block-10 transform definition.
-struct LiveTransformDefinition {
-  std::uint16_t flags;
-  std::uint8_t attach_actor;
-  std::uint8_t attach_bone;
-  std::uint8_t translation_curve;
-  std::uint8_t curve;
-  std::uint8_t rotation_curve;
-  std::uint8_t scale_curve;
-  std::uint16_t rotation_x;
-  std::uint16_t mode;
-  std::uint16_t rotation_y;
-  std::uint16_t limit : 8;
-  std::uint16_t radius : 4;
-  std::uint16_t radius_jitter : 4;
-  std::uint16_t rotation_z;
-  std::uint16_t shape;
-  std::array<std::int16_t, kRangeValues> rotation_range;
-  std::array<std::int16_t, kRangeValues> translation_range;
-  std::array<std::int16_t, kRangeValues> scale_range;
-};
-
 namespace layout {
 inline constexpr std::size_t kTransformSlotBytes = 0xD0;
 static_assert(sizeof(LiveTransformSlot) == kTransformSlotBytes);
@@ -98,17 +72,5 @@ inline constexpr std::size_t kSlotSavedOffset = 0xB8;
 static_assert(offsetof(LiveTransformSlot, saved) == kSlotSavedOffset);
 inline constexpr std::size_t kSlotControl1Offset = 0xC8;
 static_assert(offsetof(LiveTransformSlot, control1) == kSlotControl1Offset);
-inline constexpr std::size_t kTransformDefinitionRecordBytes = 0x38;
-static_assert(sizeof(LiveTransformDefinition) ==
-              kTransformDefinitionRecordBytes);
-inline constexpr std::size_t kDefinitionRotationZOffset = 0x10;
-static_assert(offsetof(LiveTransformDefinition, rotation_z) ==
-              kDefinitionRotationZOffset);
-inline constexpr std::size_t kDefinitionRotationRangeOffset = 0x14;
-static_assert(offsetof(LiveTransformDefinition, rotation_range) ==
-              kDefinitionRotationRangeOffset);
-inline constexpr std::size_t kDefinitionScaleRangeOffset = 0x2C;
-static_assert(offsetof(LiveTransformDefinition, scale_range) ==
-              kDefinitionScaleRangeOffset);
 }  // namespace layout
 }  // namespace VS::Effects

@@ -10,7 +10,6 @@
 
 #include "Core/Log.hpp"
 #include "Effects/Package.hpp"
-#include "Effects/PackageExtents.hpp"
 #include "Effects/Particles.hpp"
 #include "Effects/Runtime.hpp"
 #include "Effects/Templates/RingsLive.hpp"
@@ -32,10 +31,10 @@ std::uint64_t refusedRings = 0;
 }
 
 [[nodiscard]] bool BoundCurve(std::uint8_t curve, std::size_t count) {
+  const LiveEffectCurves* curves = VS::Effects::package->curves;
   return curve == 0 ||
-         (curve <= count && VS::Effects::package->curve_block != nullptr &&
-          VS::Effects::package->curves[curve - 1] != nullptr &&
-          VS::Effects::package->curve_block->Size(curve - 1) != 0);
+         (curve <= count && curves != nullptr && curve <= curves->size() &&
+          !(*curves)[curve - 1].empty());
 }
 
 [[nodiscard]] bool BoundTick(const LiveParticleDefinition& definition) {
@@ -79,13 +78,12 @@ std::uint64_t refusedRings = 0;
                          ? PlanRing(packed).definition_index
                          : state->effect;
   if (VS::Effects::package == nullptr ||
-      VS::Effects::package->particle_definitions == nullptr ||
-      index >= LiveParticleDefinitionCount()) {
+      index >= LiveParticleDefinitionCount() ||
+      index >= VS::Effects::package->particle_definitions.size()) {
     return Refuse("definition outside the current bound package");
   }
   return command != RingCommand::kTick ||
-         BoundTick(
-             VS::Effects::package->particle_definitions->Definitions()[index]);
+         BoundTick(VS::Effects::package->particle_definitions[index]);
 }
 
 }  // namespace

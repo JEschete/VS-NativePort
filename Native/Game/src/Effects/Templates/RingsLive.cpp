@@ -101,9 +101,8 @@ class LiveRingHost final : public RingHost {
                           .near_clip = inputs->near_clip};
   }
 
-  // Curve 0 samples 0 without reading the package; a curve the package's
-  // recorded curve block lacks, or one without entries, samples 0 with a
-  // diagnostic.
+  // Curve 0 samples 0 without reading the package; a curve the package
+  // lacks, or one without entries, samples 0 with a diagnostic.
   [[nodiscard]] std::int32_t SampleCurve(std::uint8_t curve,
                                          std::int32_t distance) override {
     return services_.SampleCurve(curve, distance);

@@ -6,6 +6,7 @@
 #include <functional>
 #include <optional>
 
+#include "Content/EffectPackage.hpp"
 #include "Effects/Transforms.hpp"
 
 // Typed effect timeline action-control commands (BATTLE.PRG 5BF94.c:8213-8420).
@@ -182,16 +183,6 @@ void PauseMovingRoomObjects(TimelineEffectHost& host);
 // flags with its attachment and target to resolve again.
 [[nodiscard]] std::uint16_t InvalidateTransformAttachments(std::uint16_t flags);
 
-// An action-control key (func_800D6894_t, 5BF94.c:84): `timing` holds the frame
-// the key is due in bits 0-8 and its command in bits 9-15.
-struct ActionControlKey {
-  std::uint16_t timing{};
-  std::uint8_t operand0{};
-  std::uint8_t operand1{};
-};
-inline constexpr std::uint16_t kActionControlFrameMask = 0x1FF;
-inline constexpr int kActionControlCommandShift = 9;
-
 // The action-control commands, by key command number; the numbers from
 // kActionControlCommands on do nothing.
 enum class ActionControlCommand : std::uint8_t {
@@ -243,7 +234,7 @@ class ActionControlHost {
 // decomp: func_800D6894 (src/BATTLE/BATTLE.PRG/5BF94.c:7336): once the
 // timeline reaches the key's frame, performs its command and advances the
 // track. False once the track has no more keys.
-[[nodiscard]] bool TickActionControlTrack(const ActionControlKey& key,
+[[nodiscard]] bool TickActionControlTrack(const Content::EffectActionKey& key,
                                           std::int16_t timeline_frame,
                                           ActionControlHost& host);
 }  // namespace VS::Effects

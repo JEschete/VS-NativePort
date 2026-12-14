@@ -3,93 +3,62 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <span>
+#include <type_traits>
+#include <variant>
 
 #include "Audio/SoundBanks.hpp"
+#include "Content/EffectPackage.hpp"
 #include "Effects/TimelineCommands.hpp"
 #include "Effects/Transforms.hpp"
 
 namespace VS::Effects {
 namespace {
-constexpr std::uint32_t kParticleDueMask = 0xFF;
-constexpr int kParticleVariantShift = 16;
-constexpr std::uint32_t kParticleVariantMask = 0xF;
-constexpr int kParticleEventShift = 20;
-constexpr std::uint32_t kParticleEventMask = 0x3F;
-constexpr int kParticleTransparencyShift = 26;
-
-constexpr std::uint32_t kDueFrameMask = 0x1FF;
-
-constexpr int kSoundEffectShift = 9;
-constexpr std::uint32_t kSoundEffectMask = 0x1FF;
-constexpr int kSoundSourceShift = 18;
-constexpr std::uint32_t kSoundSourceMask = 0x3;
-constexpr std::uint32_t kSoundSharedBank = 0;
-constexpr std::uint32_t kSoundStream = 2;
-constexpr int kSoundPositionShift = 20;
-constexpr std::uint32_t kSoundPositionMask = 0x3;
-constexpr int kSoundTransformShift = 22;
-constexpr std::uint32_t kSoundTransformMask = 0x3F;
-
-constexpr int kRendererLowShift = 9;
-constexpr std::uint32_t kRendererLowMask = 0x1FF;
-constexpr int kRendererIndexShift = 18;
-constexpr std::uint32_t kRendererIndexMask = 0x7;
-constexpr int kRendererMiddleShift = 13;
-constexpr std::uint32_t kRendererMiddleMask = 0x3F00;
-constexpr int kRendererHighShift = 16;
-
-constexpr int kVibrationPatternShift = 9;
-constexpr std::uint32_t kVibrationPatternMask = 0x1F;
-constexpr int kVibrationAudienceShift = 14;
-constexpr std::size_t kVibrationOffsetsAt = 4;
-constexpr std::size_t kVibrationOffsetBytes = 2;
-constexpr int kBitsPerByte = 8;
-enum class VibrationAudience : std::uint8_t {
-  kEveryone,
-  kSourcePlayer,
-  kTargetPlayer,
-  kActionTargetPlayer,
-};
-
-constexpr std::uint32_t kShakeMaskBits = 0xF;
-constexpr int kShakeShapeShift = 4;
-constexpr std::uint32_t kShakeShapeMask = 0x1F;
-constexpr int kShakeAmplitudeShift = 9;
-constexpr std::uint32_t kShakeAmplitudeMask = 0x7F;
-constexpr int kShakeStepCurveShift = 16;
-constexpr int kShakeStepShift = 17;
-constexpr std::uint32_t kShakeStepMask = 0x7F;
-constexpr int kShakeRandomCurveShift = 24;
-constexpr int kShakeRandomShift = 25;
-
 constexpr std::uint8_t kChildCountMask = 0x1F;
-constexpr std::size_t kFinalActorSlot = kChildTrackActors;
+constexpr std::size_t kFinalActorSlot = Content::kEffectChildActors;
 constexpr std::size_t kFrameSlot = kFinalActorSlot + 1;
 constexpr std::size_t kDelaySlot = kFrameSlot + 1;
 constexpr std::size_t kActivityBitMask = 31;
 // The player is actor 0.
 constexpr std::uint8_t kPlayerActor = 0;
+// A track header counts its keys in a byte; a child track reads its one key.
+constexpr std::size_t kMaxTrackKeys = std::numeric_limits<std::uint8_t>::max();
+constexpr std::uint8_t kChildTrackKeys = 1;
+
+// Whether the visited track `Track` is the typed track `Kind`.
+template <class Track, class Kind>
+constexpr bool kIsTrack = std::is_same_v<Track, Kind>;
 
 [[nodiscard]] constexpr std::int16_t Wrapped(int value) {
   return static_cast<std::int16_t>(static_cast<std::uint16_t>(value));
+}
+
+// The key's due frame against the timeline's, compared whole.
+[[nodiscard]] constexpr bool DueOn(int due, std::int16_t timeline_frame) {
+  return due == static_cast<int>(timeline_frame);
+}
+
+[[nodiscard]] constexpr std::uint8_t KindValue(TimelineTrackKind kind) {
+  return static_cast<std::uint8_t>(kind);
 }
 
 [[nodiscard]] constexpr bool IsPlayer(const CommandEndpoint& endpoint) {
   return endpoint.type == kActorPartEndpoint && endpoint.actor == kPlayerActor;
 }
 
-[[nodiscard]] bool VibrationAllowed(VibrationAudience audience,
+[[nodiscard]] bool VibrationAllowed(Content::EffectVibrationAudience audience,
                                     const VibrationEndpoints& endpoints) {
+  using Audience = Content::EffectVibrationAudience;
   switch (audience) {
-    case VibrationAudience::kEveryone:
+    case Audience::kAll:
       return true;
-    case VibrationAudience::kSourcePlayer:
+    case Audience::kSourceIsPlayer:
       return IsPlayer(endpoints.source);
-    case VibrationAudience::kTargetPlayer:
+    case Audience::kTargetIsPlayer:
       return IsPlayer(endpoints.target);
-    case VibrationAudience::kActionTargetPlayer:
+    case Audience::kAnyTargetIsPlayer:
       for (const CommandEndpoint& target : endpoints.action_targets) {
         if (IsPlayer(target)) return true;
       }
@@ -106,6 +75,14 @@ void Spawn(std::size_t target, std::optional<std::uint8_t> actor,
         static_cast<std::uint8_t>((state.child_count + 1) & kChildCountMask);
   }
 }
+
+// A track of `kind` counting `keys`; nullopt past the header's byte.
+[[nodiscard]] std::optional<TimelineTrackShape> ShapeWithKeys(
+    std::uint8_t kind, std::size_t keys) {
+  if (keys > kMaxTrackKeys) return std::nullopt;
+  return TimelineTrackShape{.kind = kind,
+                            .key_count = static_cast<std::uint8_t>(keys)};
+}
 }  // namespace
 
 std::optional<TimelineTrackKind> TimelineTrackKindOf(std::uint8_t kind) {
@@ -120,39 +97,71 @@ std::optional<TimelineTrackKind> TimelineTrackKindOf(std::uint8_t kind) {
   return static_cast<TimelineTrackKind>(kind);
 }
 
-std::size_t TimelineTrackKeyBytes(std::uint16_t header) {
-  const auto kind = TimelineTrackKindOf(static_cast<std::uint8_t>(header));
-  if (!kind) return 0;
-  if (*kind == TimelineTrackKind::kChildEffects) return sizeof(ChildTrackKey);
-  return TimelineKeyStride(*kind) *
-         static_cast<std::size_t>(header >> kBitsPerByte);
+std::optional<TimelineTrackShape> TimelineTrackShapeOf(
+    const Content::EffectTrack& track) {
+  return std::visit(
+      [](const auto& typed) -> std::optional<TimelineTrackShape> {
+        using Track = std::decay_t<decltype(typed)>;
+        if constexpr (kIsTrack<Track, Content::EffectParticleTrack>) {
+          return ShapeWithKeys(KindValue(TimelineTrackKind::kParticleEmission),
+                               typed.keys.size());
+        } else if constexpr (kIsTrack<Track, Content::EffectSoundTrack>) {
+          return ShapeWithKeys(KindValue(TimelineTrackKind::kSound),
+                               typed.keys.size());
+        } else if constexpr (kIsTrack<Track, Content::EffectChildTrack>) {
+          return TimelineTrackShape{
+              .kind = KindValue(TimelineTrackKind::kChildEffects),
+              .key_count = kChildTrackKeys};
+        } else if constexpr (kIsTrack<Track, Content::EffectRendererTrack>) {
+          return ShapeWithKeys(KindValue(TimelineTrackKind::kRenderer),
+                               typed.keys.size());
+        } else if constexpr (kIsTrack<Track, Content::EffectVibrationTrack>) {
+          return ShapeWithKeys(KindValue(TimelineTrackKind::kVibration),
+                               typed.keys.size());
+        } else if constexpr (kIsTrack<Track, Content::EffectColourTrack>) {
+          using Target = Content::EffectColourTarget;
+          const auto target = static_cast<std::uint8_t>(typed.target);
+          constexpr auto kLastTarget =
+              static_cast<std::uint8_t>(Target::kBackground);
+          if (target > kLastTarget) return std::nullopt;
+          return ShapeWithKeys(
+              static_cast<std::uint8_t>(
+                  KindValue(TimelineTrackKind::kSourceActorColour) + target),
+              typed.keys.size());
+        } else if constexpr (kIsTrack<Track, Content::EffectActionTrack>) {
+          return ShapeWithKeys(KindValue(TimelineTrackKind::kActionControl),
+                               typed.keys.size());
+        } else if constexpr (kIsTrack<Track, Content::EffectShakeTrack>) {
+          return ShapeWithKeys(KindValue(TimelineTrackKind::kCameraShake),
+                               typed.keys.size());
+        } else {
+          static_assert(kIsTrack<Track, Content::EffectIdleTrack>);
+          return TimelineTrackShape{.kind = typed.kind,
+                                    .key_count = typed.key_count};
+        }
+      },
+      track);
 }
 
-ParticleEmission ParticleEmissionOf(std::uint32_t key) {
-  return {.event = static_cast<std::uint8_t>((key >> kParticleEventShift) &
-                                             kParticleEventMask),
-          .transparency =
-              static_cast<std::uint8_t>(key >> kParticleTransparencyShift),
-          .variant = static_cast<std::uint8_t>((key >> kParticleVariantShift) &
-                                               kParticleVariantMask)};
+ParticleEmission ParticleEmissionOf(const Content::EffectParticleKey& key) {
+  return {.event = key.particle,
+          .transparency = key.transparency,
+          .variant = key.variant};
 }
 
-ShakeChannels ShakeChannelsOf(std::uint32_t channels) {
-  return {.mask = static_cast<std::uint8_t>(channels & kShakeMaskBits),
-          .shape = static_cast<std::uint8_t>((channels >> kShakeShapeShift) &
-                                             kShakeShapeMask),
-          .amplitude = static_cast<std::uint8_t>(
-              (channels >> kShakeAmplitudeShift) & kShakeAmplitudeMask),
-          .step_uses_curve = ((channels >> kShakeStepCurveShift) & 1U) != 0,
-          .step = static_cast<std::uint8_t>((channels >> kShakeStepShift) &
-                                            kShakeStepMask),
-          .random_uses_curve = ((channels >> kShakeRandomCurveShift) & 1U) != 0,
-          .random = static_cast<std::uint8_t>(channels >> kShakeRandomShift)};
+ShakeChannels ShakeChannelsOf(const Content::EffectShakeKey& key) {
+  return {.mask = key.channels,
+          .shape = key.curve,
+          .amplitude = key.amplitude,
+          .step_uses_curve = key.step_uses_curve,
+          .step = key.step,
+          .random_uses_curve = key.random_uses_curve,
+          .random = key.random};
 }
 
-std::optional<std::uint8_t> EventActorOf(const ChildTrackKey& key,
+std::optional<std::uint8_t> EventActorOf(const Content::EffectChildKey& key,
                                          std::uint8_t slot) {
-  if (slot < kChildTrackActors) return key.actors.at(slot);
+  if (slot < Content::kEffectChildActors) return key.actors.at(slot);
   switch (slot) {
     case kFinalActorSlot:
       return key.final_actor;
@@ -165,30 +174,12 @@ std::optional<std::uint8_t> EventActorOf(const ChildTrackKey& key,
   }
 }
 
-std::optional<std::size_t> VibrationPatternOffset(
-    std::span<const std::byte> block, std::uint8_t pattern) {
-  const std::size_t entry =
-      kVibrationOffsetsAt + (std::size_t{pattern} * kVibrationOffsetBytes);
-  if (entry > block.size() || block.size() - entry < kVibrationOffsetBytes) {
-    return std::nullopt;
-  }
-  const auto offset = static_cast<std::int16_t>(
-      std::to_integer<std::uint16_t>(block[entry]) |
-      (std::to_integer<std::uint16_t>(block[entry + 1]) << kBitsPerByte));
-  if (offset < 0 || static_cast<std::size_t>(offset) >= block.size()) {
-    return std::nullopt;
-  }
-  return static_cast<std::size_t>(offset);
-}
-
 // decomp: func_800D57FC (src/BATTLE/BATTLE.PRG/5BF94.c:6944)
-TrackStep TickParticleEmissionTrack(std::uint32_t key,
+TrackStep TickParticleEmissionTrack(const Content::EffectParticleKey& key,
                                     std::int16_t timeline_frame,
                                     TrackTimers& timers,
                                     TimelinePlaybackHost& host) {
-  if (timeline_frame < static_cast<int>(key & kParticleDueMask)) {
-    return TrackStep::kContinue;
-  }
+  if (timeline_frame < static_cast<int>(key.due)) return TrackStep::kContinue;
   host.SampleCurves(timers.curve_frame);
   host.EmitParticles(ParticleEmissionOf(key));
   timers.curve_frame = Wrapped(timers.curve_frame + 1);
@@ -199,30 +190,24 @@ TrackStep TickParticleEmissionTrack(std::uint32_t key,
 }
 
 // decomp: func_800D5904 (src/BATTLE/BATTLE.PRG/5BF94.c:6968)
-TrackStep TickSoundTrack(std::uint32_t key, std::int16_t timeline_frame,
+TrackStep TickSoundTrack(const Content::EffectSoundKey& key,
+                         std::int16_t timeline_frame,
                          std::int32_t stream_handle,
                          TimelinePlaybackHost& host) {
-  if (static_cast<int>(key & kDueFrameMask) != timeline_frame) {
-    return TrackStep::kContinue;
-  }
-  const std::uint32_t source = (key >> kSoundSourceShift) & kSoundSourceMask;
-  if (source == kSoundStream) {
+  if (!DueOn(key.due, timeline_frame)) return TrackStep::kContinue;
+  if (key.source == Content::EffectSoundSource::kPackage) {
     if (stream_handle != 0) host.PlayStream(stream_handle);
     return TrackStep::kNextKey;
   }
-  const std::int32_t group = source == kSoundSharedBank
+  const std::int32_t group = key.source == Content::EffectSoundSource::kShared
                                  ? Audio::kSharedEffectTags
                                  : Audio::kRoomSfxBankEffectTags;
-  const auto effect =
-      static_cast<std::uint16_t>((key >> kSoundEffectShift) & kSoundEffectMask);
-  if (((key >> kSoundPositionShift) & kSoundPositionMask) == 0) {
-    host.PlaySfx(group, effect);
+  if (key.position == Content::EffectSoundPosition::kCentre) {
+    host.PlaySfx(group, key.sound);
     return TrackStep::kNextKey;
   }
-  const auto transform = static_cast<std::uint8_t>(
-      (key >> kSoundTransformShift) & kSoundTransformMask);
-  if (const auto translation = host.TransformTranslation(transform)) {
-    host.PlayWorldSfx(group, effect,
+  if (const auto translation = host.TransformTranslation(key.transform)) {
+    host.PlayWorldSfx(group, key.sound,
                       {.x = Wrapped(translation->x),
                        .y = Wrapped(translation->y),
                        .z = Wrapped(translation->z)});
@@ -231,7 +216,7 @@ TrackStep TickSoundTrack(std::uint32_t key, std::int16_t timeline_frame,
 }
 
 // decomp: func_800D5A98 (src/BATTLE/BATTLE.PRG/5BF94.c:6999)
-TrackStep TickChildEffectTrack(const ChildTrackKey& key,
+TrackStep TickChildEffectTrack(const Content::EffectChildKey& key,
                                std::int16_t timeline_frame,
                                std::span<const ChildTarget> targets,
                                ChildTrackState& state,
@@ -263,51 +248,33 @@ TrackStep TickChildEffectTrack(const ChildTrackKey& key,
 }
 
 // decomp: func_800D5D74 (src/BATTLE/BATTLE.PRG/5BF94.c:7063)
-TrackStep TickRendererTrack(const RendererKey& key, std::int16_t timeline_frame,
+TrackStep TickRendererTrack(const Content::EffectRendererKey& key,
+                            std::int16_t timeline_frame,
                             TimelinePlaybackHost& host) {
-  const std::uint32_t timing = key.timing;
-  if (static_cast<int>(timing & kDueFrameMask) != timeline_frame) {
-    return TrackStep::kContinue;
-  }
-  // The parameter's low and middle parts overlap at bit 8 and are added, as
-  // in the original.
-  const std::uint32_t parameters =
-      (((timing >> kRendererLowShift) & kRendererLowMask) +
-       ((timing >> kRendererMiddleShift) & kRendererMiddleMask)) |
-      (static_cast<std::uint32_t>(key.parameter_high) << kRendererHighShift);
-  host.AttachRenderer(static_cast<std::uint8_t>(
-                          (timing >> kRendererIndexShift) & kRendererIndexMask),
-                      static_cast<std::int32_t>(parameters));
+  if (!DueOn(key.due, timeline_frame)) return TrackStep::kContinue;
+  host.AttachRenderer(key.renderer, static_cast<std::int32_t>(key.parameter));
   return TrackStep::kNextKey;
 }
 
 // decomp: func_800D5E00 (src/BATTLE/BATTLE.PRG/5BF94.c:7075)
-TrackStep TickVibrationTrack(std::uint16_t key, std::int16_t timeline_frame,
+TrackStep TickVibrationTrack(const Content::EffectVibrationKey& key,
+                             std::int16_t timeline_frame,
                              const VibrationEndpoints& endpoints,
                              TimelinePlaybackHost& host) {
-  if (static_cast<int>(key & kDueFrameMask) != timeline_frame) {
-    return TrackStep::kContinue;
-  }
-  const auto audience =
-      static_cast<VibrationAudience>(key >> kVibrationAudienceShift);
-  if (VibrationAllowed(audience, endpoints)) {
-    host.Vibrate(static_cast<std::uint8_t>((key >> kVibrationPatternShift) &
-                                           kVibrationPatternMask));
-  }
+  if (!DueOn(key.due, timeline_frame)) return TrackStep::kContinue;
+  if (VibrationAllowed(key.audience, endpoints)) host.Vibrate(key.pattern);
   return TrackStep::kNextKey;
 }
 
 // decomp: func_800D6A18 (src/BATTLE/BATTLE.PRG/5BF94.c:7416)
-TrackStep TickCameraShakeTrack(std::uint16_t key_timing,
-                               std::uint32_t first_key_channels,
+TrackStep TickCameraShakeTrack(const Content::EffectShakeKey& key,
+                               const Content::EffectShakeKey& first,
                                std::int16_t timeline_frame,
                                std::int16_t& key_timer,
                                TimelinePlaybackHost& host) {
-  const auto due = static_cast<int>(key_timing & kDueFrameMask);
+  const auto due = static_cast<int>(key.due);
   if (timeline_frame < due) return TrackStep::kContinue;
-  if (timeline_frame == due) {
-    host.ShakeCamera(ShakeChannelsOf(first_key_channels));
-  }
+  if (DueOn(due, timeline_frame)) host.ShakeCamera(ShakeChannelsOf(first));
   key_timer = Wrapped(key_timer - 1);
   return key_timer != 0 ? TrackStep::kContinue : TrackStep::kNextKey;
 }
@@ -340,12 +307,11 @@ LoadedTimeline LoadEffectTimeline(std::uint8_t track_count,
   LoadedTimeline loaded{.track_count = track_count};
   bool child_tracks = false;
   for (std::size_t track = 0; track < track_count; ++track) {
-    const std::uint16_t header = host.TrackHeader(track);
-    if (static_cast<std::uint8_t>(header) ==
-        static_cast<std::uint8_t>(TimelineTrackKind::kChildEffects)) {
+    const TimelineTrackShape shape = host.TrackShape(track);
+    if (shape.kind == KindValue(TimelineTrackKind::kChildEffects)) {
       child_tracks = true;
     }
-    host.StartTrack(track, {.header = header});
+    host.StartTrack(track, {.shape = shape});
     loaded.active_tracks |= 1U << (track & kActivityBitMask);
   }
   loaded.flags = child_tracks ? kTimelineHasChildTracks : 0;

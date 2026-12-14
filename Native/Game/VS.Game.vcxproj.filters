@@ -1185,18 +1185,21 @@
     <ClCompile Include="src\Effects\EffectScriptLive.cpp">
       <Filter>src\Effects</Filter>
     </ClCompile>
+    <ClCompile Include="src\Effects\EffectTransformDefinitions.cpp">
+      <Filter>src\Effects</Filter>
+    </ClCompile>
     <ClInclude Include="src\Effects\Instance.hpp">
       <Filter>src\Effects</Filter>
     </ClInclude>
     <ClInclude Include="src\Effects\Package.hpp">
       <Filter>src\Effects</Filter>
     </ClInclude>
-    <ClCompile Include="src\Effects\PackageExtents.cpp">
+    <ClCompile Include="src\Effects\PackageBinding.cpp">
       <Filter>src\Effects</Filter>
     </ClCompile>
-    <ClCompile Include="src\Effects\PackageExtentsLive.cpp">
+    <ClInclude Include="src\Effects\PackageBinding.hpp">
       <Filter>src\Effects</Filter>
-    </ClCompile>
+    </ClInclude>
     <ClCompile Include="src\Effects\ParticleEmitter.cpp">
       <Filter>src\Effects</Filter>
     </ClCompile>
@@ -1760,12 +1763,6 @@
     </ClCompile>
     <ClCompile Include="src\Effects\Templates\TrailUpdate.cpp">
       <Filter>src\Effects\Templates</Filter>
-    </ClCompile>
-    <ClCompile Include="src\Effects\TextureBindings.cpp">
-      <Filter>src\Effects</Filter>
-    </ClCompile>
-    <ClCompile Include="src\Effects\TextureBindingsLive.cpp">
-      <Filter>src\Effects</Filter>
     </ClCompile>
     <ClInclude Include="src\Effects\Timeline.hpp">
       <Filter>src\Effects</Filter>
@@ -3858,7 +3855,7 @@
     <ClInclude Include="include\Effects\EffectScriptLive.hpp">
       <Filter>include\Effects</Filter>
     </ClInclude>
-    <ClInclude Include="include\Effects\PackageExtents.hpp">
+    <ClInclude Include="include\Effects\EffectTransformDefinitions.hpp">
       <Filter>include\Effects</Filter>
     </ClInclude>
     <ClInclude Include="include\Effects\ParticleEmitter.hpp">
@@ -4016,9 +4013,6 @@
     </ClInclude>
     <ClInclude Include="include\Effects\Templates\TrailUpdate.hpp">
       <Filter>include\Effects\Templates</Filter>
-    </ClInclude>
-    <ClInclude Include="include\Effects\TextureBindings.hpp">
-      <Filter>include\Effects</Filter>
     </ClInclude>
     <ClInclude Include="include\Effects\TimelineCommands.hpp">
       <Filter>include\Effects</Filter>

@@ -10,6 +10,7 @@
 #include <string_view>
 #include <utility>
 
+#include "Content/EffectPackage.hpp"
 #include "Core/Log.hpp"
 #include "Core/Math/InterpolationLive.hpp"
 #include "Core/Math/MatrixLive.hpp"
@@ -20,12 +21,10 @@
 #include "Effects/EffectInstances.hpp"
 #include "Effects/Instance.hpp"
 #include "Effects/Package.hpp"
-#include "Effects/PackageExtents.hpp"
 #include "Effects/ParticleEmitterLive.hpp"
 #include "Effects/ParticleTextureAnimationLive.hpp"
 #include "Effects/Particles.hpp"
 #include "Effects/Runtime.hpp"
-#include "Effects/TextureBindings.hpp"
 #include "Effects/TransformsLiveState.hpp"
 #include "Legacy/Psx.hpp"
 #include "Render/Camera.hpp"
@@ -96,11 +95,11 @@ bool ShouldReport(std::uint64_t& count) { return std::has_single_bit(++count); }
 
 const LiveParticleDefinition* PackageDefinition(std::size_t index) {
   if (VS::Effects::package == nullptr ||
-      VS::Effects::package->particle_definitions == nullptr ||
-      index >= LiveParticleDefinitionCount()) {
+      index >= LiveParticleDefinitionCount() ||
+      index >= VS::Effects::package->particle_definitions.size()) {
     return nullptr;
   }
-  return &VS::Effects::package->particle_definitions->Definitions()[index];
+  return &VS::Effects::package->particle_definitions[index];
 }
 
 RingVectorRange VectorRange(
@@ -225,8 +224,9 @@ std::optional<SurfaceDefinition> LiveTemplateServices::CreateDefinition(
 std::span<const std::uint8_t> LiveTemplateServices::FactorCurve(
     std::uint8_t curve) const {
   const std::size_t bound = LiveEffectCurveCount();
-  if (curve >= bound || VS::Effects::package->curves[curve] == nullptr ||
-      VS::Effects::package->curve_block->Size(curve) == 0) {
+  const LiveEffectCurves* curves = VS::Effects::package->curves;
+  if (curves == nullptr || curve >= bound || curve >= curves->size() ||
+      (*curves)[curve].empty()) {
     VS::Core::LogWarn(
         "effects",
         "{}: transparency curve {} is outside the package's {} bound "
@@ -234,8 +234,7 @@ std::span<const std::uint8_t> LiveTemplateServices::FactorCurve(
         name_, curve, bound);
     return {};
   }
-  return {VS::Effects::package->curves[curve],
-          VS::Effects::package->curve_block->Size(curve)};
+  return (*curves)[curve];
 }
 
 std::optional<SurfaceTickInputs> LiveTemplateServices::BeginTick(
@@ -278,17 +277,19 @@ std::optional<SurfaceTickInputs> LiveTemplateServices::BeginTick(
 }
 
 // Curve 0 samples 0 without reading the package, as the original's sampler
-// does. A curve the package's recorded curve block lacks, one without
-// entries (the sampler's modulo divisor) or a negative id (the mesh's second
-// colour reads its ids from halfwords) samples 0 with a diagnostic.
+// does. A curve the package lacks, one without entries (the sampler's modulo
+// divisor) or a negative id (the mesh's second colour reads its ids from
+// halfwords) samples 0 with a diagnostic.
 std::int32_t LiveTemplateServices::SampleCurve(std::int32_t curve,
                                                std::int32_t distance) const {
   if (curve == 0) {
     return 0;
   }
   const std::size_t bound = LiveEffectCurveCount();
-  if (curve < 0 || std::cmp_greater(curve, bound) ||
-      VS::Effects::package->curve_block->Size(curve - 1) == 0) {
+  const LiveEffectCurves* curves = VS::Effects::package->curves;
+  if (curve < 0 || std::cmp_greater(curve, bound) || curves == nullptr ||
+      std::cmp_greater(curve, curves->size()) ||
+      (*curves)[static_cast<std::size_t>(curve) - 1].empty()) {
     if (ShouldReport(refusedCurves)) {
       VS::Core::LogWarn(
           "effects",
@@ -311,32 +312,31 @@ void LiveTemplateServices::BeginProjection(bool effect_view) {
 }
 
 // The original stepped the animation and indexed the frame's texture
-// unchecked; a texture table the package lacks, or a frame without texture
-// info, leaves this tick undrawn here.
+// unchecked; a texture table the package lacks, a frame without texture info
+// or one whose sprite the package lacks leaves this tick undrawn here.
 std::optional<RingTexture> LiveTemplateServices::AdvanceTexture(
     LiveParticleTextureAnimation& animation) const {
+  const LiveEffectPackage& package = *VS::Effects::package;
   const std::size_t table = animation.texture_index;
-  const bool bound =
-      VS::Effects::package->textures != nullptr &&
-      table < kTextureTableCapacity &&
-      std::cmp_less(table, VS::Effects::package->texture_table_count) &&
-      VS::Effects::package->texture_tables[table] != nullptr;
+  const bool bound = !package.textures.empty() && table < kTextureTables &&
+                     std::cmp_less(table, package.texture_table_count) &&
+                     !package.texture_tables.at(table).empty();
   if (bound) {
     LiveAdvanceParticleTextureAnimation(&animation);
   }
-  if (!bound || animation.texture_info == nullptr) {
+  const Content::EffectSpriteFrame* frame =
+      bound ? animation.texture_info : nullptr;
+  if (frame == nullptr || frame->first >= package.textures.size()) {
     if (ShouldReport(refusedTextures)) {
       VS::Core::LogWarn(
           "effects",
-          "{}: texture table {} of {} has no frame; drawn without "
-          "primitives ({} refusals)",
-          name_, table, VS::Effects::package->texture_table_count,
-          refusedTextures);
+          "{}: texture table {} of {} has no frame with a sprite; drawn "
+          "without primitives ({} refusals)",
+          name_, table, package.texture_table_count, refusedTextures);
     }
     return std::nullopt;
   }
-  const LivePackageTexture& texture =
-      VS::Effects::package->textures[animation.texture_info->first_texture];
+  const LivePackageTexture& texture = package.textures[frame->first];
   return RingTexture{.clut = texture.clut,
                      .tpage = texture.tpage,
                      .u = texture.u,
@@ -422,8 +422,8 @@ void LiveTemplateServices::StartAnimation(
     LiveParticleTextureAnimation& animation, SurfaceAnimation source) const {
   const int tables = VS::Effects::package->texture_table_count;
   if (source.table >= tables ||
-      std::cmp_greater_equal(source.table, kTextureTableCapacity) ||
-      VS::Effects::package->texture_tables[source.table] == nullptr) {
+      std::cmp_greater_equal(source.table, kTextureTables) ||
+      VS::Effects::package->texture_tables.at(source.table).empty()) {
     VS::Core::LogDebug("effects",
                        "{}: create names unbound texture table {} of {}", name_,
                        source.table, tables);

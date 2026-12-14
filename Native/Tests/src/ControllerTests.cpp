@@ -214,6 +214,24 @@ void StartBothSlots(Input::VibrationState& vibration) {
   Input::StartVibrationPattern(vibration, Bytes(kStepPattern), 2, 0x10);
 }
 
+// Steps both states for 16 frames, checking `actual` drives the motors as
+// `expected` does.
+void CheckSameMotorFrames(Input::VibrationState& expected,
+                          Input::VibrationState& actual) {
+  Input::ControllerPortState expected_port;
+  Input::ControllerPortState actual_port;
+  for (int frame = 0; frame < 16; ++frame) {
+    CAPTURE(frame);
+    CHECK(Input::UpdateVibrationPatterns(expected, expected_port,
+                                         Vibration::kOn) == 0);
+    CHECK(Input::UpdateVibrationPatterns(actual, actual_port, Vibration::kOn) ==
+          0);
+    CHECK(actual.motor_levels == expected.motor_levels);
+    CHECK(actual_port.motor_commands == expected_port.motor_commands);
+    CHECK(actual.slots[0].active == expected.slots[0].active);
+  }
+}
+
 // Saves and restores every legacy global the Live binding writes.
 struct LiveControllerGlobals {
   std::array<VS::Input::LegacyControllerPort, 2> ports =
@@ -637,6 +655,30 @@ TEST_CASE("Owned and borrowed vibration produce the same motor frames",
     CHECK(owned_port.motor_commands == borrowed_port.motor_commands);
     CHECK(owned.slots[0].active == borrowed.slots[0].active);
   }
+}
+
+TEST_CASE("Typed vibration steps play as their byte streams",
+          "[input-controller][input]") {
+  // Small stream: two frames at 1, ending at 3. Large stream: four frames
+  // from 2 towards 0, two frames from 0 towards 5, ending at 5.
+  const std::array<std::uint8_t, 11> data{5, 2, 1, 0, 3, 4, 2, 2, 0, 0, 5};
+  Input::VibrationSteps steps;
+  steps.motors[0].steps = {{.frames = 2, .level = 1}};
+  steps.motors[0].end_level = 3;
+  steps.motors[1].steps = {{.frames = 4, .level = 2},
+                           {.frames = 2, .level = 0}};
+  steps.motors[1].end_level = 5;
+  auto storage = std::make_shared<const Input::VibrationSteps>(steps);
+  const std::weak_ptr<const Input::VibrationSteps> lifetime = storage;
+  Input::VibrationState bytes;
+  Input::VibrationState typed;
+  REQUIRE(Input::StartVibrationPattern(bytes, Bytes(data), 1, 2) == 1);
+  REQUIRE(Input::StartOwnedVibrationSteps(typed, std::move(storage), 1, 2) ==
+          1);
+  CheckSameMotorFrames(bytes, typed);
+  CHECK_FALSE(typed.slots[0].active);
+  CHECK(lifetime.expired());
+  CHECK(Input::StartOwnedVibrationSteps(typed, nullptr, 1, 2) == 0);
 }
 
 TEST_CASE("Starting a view of owned vibration retains its storage",

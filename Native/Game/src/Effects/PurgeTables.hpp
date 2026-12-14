@@ -1,9 +1,10 @@
 #pragma once
 // EFFPURGE.BIN's purge tables (src/EFFECT/EFFPURGE.BIN/0.c): for each effect,
-// the CLUT (FBC), texture page (FBT), package and plugin files it loads and
-// its renderer entry points, by behavior name. PurgeTables.cpp defines them;
+// the CLUT (FBC), texture page (FBT) and plugin files it loads and its
+// renderer entry points, by behavior name. PurgeTables.cpp defines them;
 // LiveEffectPurgeTables (EffectResourcesLive.hpp) views them as
-// EffectPurgeTables.
+// EffectPurgeTables. Effect N's package is the converted EFFECT/ENNN.P
+// (#216), published when the table named that file.
 
 #include <cstddef>
 #include <cstdint>
@@ -12,7 +13,7 @@
 #include "Effects/EffectResources.hpp"
 
 namespace VS::Effects {
-// kFbcClutRows, kFbcFiles, kFbcSlots, kFbtCounts, kPackageFiles and
+// kFbcClutRows, kFbcFiles, kFbcSlots, kFbtCounts and
 // kEffectEntryPointIndices: one entry per effect.
 inline constexpr std::size_t kEffectCount = 400;
 // kFbtFiles, and kFbtSlots with its one trailing entry.
@@ -42,8 +43,6 @@ extern const std::uint8_t kFbtCounts[kEffectCount];
 extern const EffectFileExtent kFbtFiles[kTextureFileCount];
 // decomp: fbtSlots (src/EFFECT/EFFPURGE.BIN/0.c:235).
 extern const std::uint8_t kFbtSlots[kTextureSlotCount];
-// decomp: pFiles (src/EFFECT/EFFPURGE.BIN/0.c:378).
-extern const EffectFileExtent kPackageFiles[kEffectCount];
 // decomp: plgFiles (src/EFFECT/EFFPURGE.BIN/0.c:564).
 extern const EffectFileExtent kPluginFiles[kPluginFileCount];
 }  // namespace VS::Effects

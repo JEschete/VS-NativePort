@@ -44,18 +44,18 @@ texture tables (block type 1, 0x18-byte descriptors) carries a CLUT word that se
 texture-animation frame selects a list of descriptors, so frames that swap CLUT rows over the same texture region
 animate the palette on the frame program's timing; no frame mixes rows over one region. No code rewrites the effect
 CLUT area during playback (the decomp's only writer is the effect loader, `6E4CC.c`). So converted palette rows stay
-one PNG per FBC; variants and animation remain descriptor and frame data for the `.P` migration.
+one PNG per FBC; variants and animation are sprite and sprite-program data in the effect definition (§6.11).
 
-Binding a package's texture tables checks each indexed descriptor against the palette rows its effect loaded
-(`CheckEffectPaletteReferences`). A 4-bit (16-entry) or 8-bit (256-entry) descriptor must sample columns 768-1023 of
+Binding a package's sprites checks each indexed sprite against the palette rows its effect loaded
+(`CheckPaletteReferences`). A 4-bit (16-entry) or 8-bit (256-entry) sprite must sample columns 768-1023 of
 one of rows 240-244. The row must be filled by its effect's CLUT, which covers its slot through row 244, or be row
 240, which holds the battle's system palette (SYSTEM.DAT's fixed image, uploaded by INITBTL.PRG to (768, 240) at
-`18.c:311`). Direct-colour descriptors sample no palette and are skipped. A failing descriptor stops the bind before
-anything is published: `BindLiveEffectTextureTables` logs the descriptor index, its CLUT word, the reason, the loaded
-rows and the action effect, then aborts, as it does for a malformed texture block. E000.P is also BATTLE.PRG's
-resident empty package and binds against the system palette alone. E252-E399 name E000.P's package offset and load
-no CLUT; the runtime plays them without loading a package (`FinishPurgeOverlay`), so their descriptors are never
-bound over another effect's palette.
+`18.c:311`). Direct-colour sprites sample no palette and are skipped. A failing sprite refuses the package before
+anything is bound: `BindLiveEffectPackage` logs the sprite index, its CLUT word, the reason, the loaded rows and the
+action effect, and binds nothing (#216). E000.P (`effect.resident`) is also BATTLE.PRG's resident empty package and
+binds against the system palette alone. E252-E399 name E000.P's package offset and load no CLUT; the runtime plays
+them without loading a package (`FinishPurgeOverlay`), so their sprites are never bound over another effect's
+palette.
 
 **Effect FBT texture pages (#214):** an FBT is one whole VRAM texture page, 64 × 256 words (32,768 bytes).
 `VS.Extract images` (`Extract/EffectTextureConversion.hpp`) binds each page to the one effect that loads it through

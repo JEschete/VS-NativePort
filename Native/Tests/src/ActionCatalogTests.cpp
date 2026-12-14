@@ -24,8 +24,6 @@
 #include "Content/EffectPackages.hpp"
 #include "Content/LearningCatalog.hpp"
 #include "Content/ModuleData.hpp"
-#include "Effects/EffectResources.hpp"
-#include "Effects/PurgeTables.hpp"
 #include "Extract/ActionConversion.hpp"
 #include "Extract/ConverterBatch.hpp"
 #include "TestSupport/ActionRoot.hpp"
@@ -419,24 +417,17 @@ TEST_CASE("Action effect packages read by asset id or legacy code",
 TEST_CASE("Action effect packages name each package the effect table loads",
           "[action-catalog]") {
   namespace disc = content::disc;
-  constexpr auto kFirstPackage = disc::Locate("EFFECT/E000.P");
-  const std::span packages{VS::Effects::kPackageFiles};
   CHECK(content::kEffectPackages.front().name == "none");
   for (std::int64_t code = 1; code <= content::kLastEffectPackageCode; ++code) {
     const auto path = std::format("EFFECT/E{:03}.P", code);
     INFO(path);
-    const auto& package = packages[static_cast<std::size_t>(code)];
-    const bool loaded = package != packages.front();
-    CHECK(content::IsEffectPackageCode(code) == loaded);
     const auto file = std::ranges::lower_bound(disc::kFiles, path, {},
                                                &disc::FileEntry::path);
     const bool listed = file != disc::kFiles.end() && file->path == path;
-    CHECK(listed == loaded);
+    CHECK(content::IsEffectPackageCode(code) == listed);
     const auto named = std::ranges::find(content::kEffectPackages, code,
                                          &content::EnumValue::code);
     if (!listed || named == content::kEffectPackages.end()) continue;
-    CHECK(package.lba == file->extent.lba - kFirstPackage.lba);
-    CHECK(package.size == file->extent.size);
     CHECK(content::AssetIdForDiscPath(path) == std::string(named->name));
   }
 }

@@ -22,8 +22,7 @@
 #include "Effects/ActionRequest.hpp"
 #include "Effects/Curves.hpp"
 #include "Effects/CurvesLive.hpp"
-#include "Effects/EffectResources.hpp"
-#include "Effects/EffectResourcesLive.hpp"
+#include "Effects/Package.hpp"
 #include "Effects/Runtime.hpp"
 #include "Effects/Transforms.hpp"
 #include "Effects/TransformsLiveState.hpp"
@@ -34,8 +33,6 @@
 using VS::Core::Math::MATRIX;
 using VS::Core::Math::SVECTOR;
 
-static_assert(sizeof(VS::Effects::LiveTransformDefinition) ==
-              VS::Effects::kTransformDefinitionBytes);
 static_assert(
     std::tuple_size_v<decltype(VS::Effects::LiveEffectInstance::transforms)> ==
     VS::Effects::kEffectTransformSlots);
@@ -210,21 +207,20 @@ void StoreStates(LiveEffectInstance& instance,
 
 std::size_t LiveTransformDefinitions(
     std::span<TransformDefinition, kEffectTransformSlots> out) {
-  const std::optional<PackageParameters> parameters = ReadPackageParameters(
-      LiveBoundPackageBlock(PackageBlockType::kParameters));
-  if (!parameters) return 0;
-  const std::size_t counted = parameters->transform_count;
-  const std::size_t decoded = ReadTransformDefinitions(
-      LiveBoundPackageBlock(PackageBlockType::kTransformDefinitions),
-      out.first(std::min(counted, out.size())));
-  if (decoded < counted && ShouldReport(clampedCounts)) {
+  if (package == nullptr) return 0;
+  const std::size_t counted = package->transform_count;
+  const std::span<const TransformDefinition> bound =
+      package->transform_definitions.first(std::min(
+          {counted, package->transform_definitions.size(), out.size()}));
+  std::ranges::copy(bound, out.begin());
+  if (bound.size() < counted && ShouldReport(clampedCounts)) {
     VS::Core::LogWarn(
         "effects",
-        "effect transforms: block 9 counts {} transforms but {} are "
+        "effect transforms: the package counts {} transforms but {} are "
         "bound ({} clamps)",
-        counted, decoded, clampedCounts);
+        counted, bound.size(), clampedCounts);
   }
-  return decoded;
+  return bound.size();
 }
 
 TransformHost& LiveTransformHost() {

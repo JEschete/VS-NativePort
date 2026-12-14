@@ -9,22 +9,26 @@
 #include <expected>
 #include <format>
 #include <iterator>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
-#include <type_traits>
 #include <utility>
 #include <vector>
 
 #include "Audio/SoundBanksLive.hpp"
+#include "Audio/SoundEffectBank.hpp"
 #include "Audio/StreamControlLive.hpp"
+#include "Content/AudioStream.hpp"
 #include "Content/CdDriveLive.hpp"
 #include "Content/ConvertedImages.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/DiscLayout.hpp"
 #include "Content/DiscQueue.hpp"
 #include "Content/DiscReadLease.hpp"
+#include "Content/EffectPackage.hpp"
+#include "Content/EffectPackageLoading.hpp"
 #include "Content/NativeImage.hpp"
 #include "Content/OverlayWorkspaceLive.hpp"
 #include "Core/Log.hpp"
@@ -34,13 +38,14 @@
 #include "Effects/Behaviors.hpp"
 #include "Effects/CurvesLive.hpp"
 #include "Effects/EffectResources.hpp"
+#include "Effects/EffectTransformDefinitions.hpp"
 #include "Effects/Package.hpp"
-#include "Effects/PackageExtents.hpp"
+#include "Effects/PackageBinding.hpp"
 #include "Effects/ParticlePoolLive.hpp"
 #include "Effects/Particles.hpp"
 #include "Effects/PurgeTables.hpp"
 #include "Effects/Runtime.hpp"
-#include "Effects/TextureBindings.hpp"
+#include "Effects/Transforms.hpp"
 #include "Render/PageSpace.hpp"
 #include "Render/TexturePagesLive.hpp"
 
@@ -48,9 +53,6 @@ using VS::Content::disc::Locate;
 
 using VS::Core::Math::VECTOR;
 
-static_assert(
-    std::tuple_size_v<decltype(VS::Effects::LiveEffectPackage::curves)> ==
-    VS::Effects::kEffectCurveCapacity);
 static_assert(std::size(VS::Effects::effectRenderers) ==
               VS::Effects::kEffectRendererCapacity);
 
@@ -82,14 +84,13 @@ ResourceStorage& Resources() {
   return storage;
 }
 
-// The packages whose block views are kept: the action and secondary packages
-// and the ones tests bind.
-constexpr std::size_t kPackageRecords = 4;
 // The owner tag of the overlay workspace and the effect texture pages.
 constexpr int kEffectOwnerTag = 2;
+// E000.P, the empty package every battle binds.
+constexpr std::uint32_t kEmptyPackageNumber = 0;
 
 std::uint64_t refusedCalls = 0;
-std::uint64_t walkReports = 0;
+std::uint64_t bindRefusals = 0;
 std::uint64_t paletteErrors = 0;
 std::uint64_t textureErrors = 0;
 
@@ -107,224 +108,245 @@ void ReportRefusal(const char* entry, const char* reason) {
   }
 }
 
-// A package's typed block views, kept beside the legacy pointers the walk
-// publishes into it.
+// A package's sound bank, owned by its record.
+using SoundBankOwner = std::unique_ptr<const Audio::SoundEffectBank>;
+
+// The blocks a package views in the converted package that bound them.
+enum class ViewedBlock : std::uint8_t {
+  kSource,
+  kSprites,
+  kSpritePrograms,
+  kTimelines,
+  kCurves,
+  kScript,
+  kParameters,
+  kVibrations,
+  kCount,
+};
+
+// A package's runtime records and the converted packages its views point
+// into, each kept until a package with that block replaces it.
 struct PackageRecord {
-  const LiveEffectPackage* package{};
-  EffectPackageBlocks blocks;
+  std::array<Content::SharedEffectDocument,
+             static_cast<std::size_t>(ViewedBlock::kCount)>
+      documents;
+  std::vector<LiveParticleDefinition> particles;
+  std::vector<LivePackageTexture> textures;
+  std::vector<TransformDefinition> transforms;
+  SoundBankOwner sound_bank;
+  // The identity the bound stream is named by; compared, never read.
+  std::byte stream_identity{};
 };
 
-std::array<PackageRecord, kPackageRecords> packageRecords{};
-std::size_t nextPackageRecord = 0;
+struct RecordSlot {
+  const LiveEffectPackage* package;
+  std::unique_ptr<PackageRecord> record;
+};
 
-[[nodiscard]] PackageRecord* FindPackageRecord(
-    const LiveEffectPackage* package) {
-  const auto found =
-      std::ranges::find(packageRecords, package, &PackageRecord::package);
-  return found == packageRecords.end() ? nullptr : &*found;
+// The records by package, kept for the process (the action and secondary
+// packages and those tests bind), so no package's views outlive them.
+[[nodiscard]] PackageRecord& RecordFor(const LiveEffectPackage& package) {
+  static std::vector<RecordSlot> records;
+  const auto found = std::ranges::find(records, &package, &RecordSlot::package);
+  if (found != records.end()) return *found->record;
+  return *records
+              .emplace_back(
+                  RecordSlot{.package = &package,
+                             .record = std::make_unique<PackageRecord>()})
+              .record;
 }
 
-[[nodiscard]] PackageRecord& PackageRecordFor(
-    const LiveEffectPackage* package) {
-  if (PackageRecord* record = FindPackageRecord(package)) return *record;
-  PackageRecord& record = packageRecords.at(nextPackageRecord);
-  nextPackageRecord = (nextPackageRecord + 1) % packageRecords.size();
-  record = {.package = package, .blocks = {}};
-  return record;
-}
+// What a converted package binds, built before anything is bound so that a
+// refused package binds nothing.
+struct PreparedPackage {
+  std::optional<std::vector<LivePackageTexture>> textures;
+  std::optional<std::vector<LiveParticleDefinition>> particles;
+  std::optional<std::vector<TransformDefinition>> transforms;
+  SoundBankOwner sound_bank;
+  std::optional<Content::AudioStreamInfo> stream;
+};
 
-[[nodiscard]] std::span<std::byte> BlockView(const EffectPackageBlocks& blocks,
-                                             PackageBlockType type) {
-  switch (type) {
-    case PackageBlockType::kAnimationTable:
-      return blocks.animation_table;
-    case PackageBlockType::kTimelines:
-      return blocks.timelines;
-    case PackageBlockType::kCurves:
-      return blocks.curve_block;
-    case PackageBlockType::kParticleDefinitions:
-      return blocks.particle_definitions;
-    case PackageBlockType::kPrograms:
-      return blocks.programs;
-    case PackageBlockType::kParameters:
-      return blocks.parameters;
-    case PackageBlockType::kTransformDefinitions:
-      return blocks.transform_definitions;
-    case PackageBlockType::kSoundSequences:
-      return blocks.sound_sequences;
-    case PackageBlockType::kSoundBank:
-      return blocks.sound_bank;
-    case PackageBlockType::kAuxiliarySound:
-      return blocks.auxiliary_sound;
-    case PackageBlockType::kTextureTables:
-      break;
+[[nodiscard]] std::expected<std::vector<LivePackageTexture>, std::string>
+PrepareTextures(const Content::EffectPackage& source,
+                EffectPaletteRows palette_rows) {
+  auto textures = PackageTexturesOf(*source.sprites, source.texture_binding);
+  if (!textures) return std::unexpected(textures.error());
+  const PaletteCheck check = CheckPaletteReferences(*textures, palette_rows);
+  if (check.fault != PaletteFault::kNone) {
+    return std::unexpected(std::format(
+        "sprite {} (CLUT 0x{:04X}) {}; loaded effect CLUT rows 0x{:02X} (bit "
+        "n: row 240 + n)",
+        check.texture, check.clut, DescribePaletteFault(check.fault),
+        palette_rows));
   }
-  return {};
+  return textures;
 }
 
-[[nodiscard]] const void* LegacyBlock(const LiveEffectPackage& package,
-                                      PackageBlockType type) {
-  switch (type) {
-    case PackageBlockType::kAnimationTable:
-      return package.animation_table;
-    case PackageBlockType::kTimelines:
-      return package.timelines;
-    case PackageBlockType::kCurves:
-      return package.curve_block;
-    case PackageBlockType::kParticleDefinitions:
-      return package.particle_definitions;
-    case PackageBlockType::kPrograms:
-      return package.programs;
-    case PackageBlockType::kParameters:
-      return package.parameters;
-    case PackageBlockType::kTransformDefinitions:
-      return package.transform_definitions;
-    case PackageBlockType::kSoundSequences:
-      return package.sound_sequences;
-    case PackageBlockType::kSoundBank:
-      return package.sound_bank;
-    case PackageBlockType::kAuxiliarySound:
-      return package.auxiliary_sound;
-    case PackageBlockType::kTextureTables:
-      break;
+[[nodiscard]] std::expected<SoundBankOwner, std::string> PrepareSoundBank(
+    const Content::EffectPackage& source) {
+  auto effects = SoundBankEffectsOf(*source.sound_programs);
+  if (!effects) return std::unexpected(effects.error());
+  auto bank = Audio::SoundEffectBank::Build(*effects);
+  if (bank == nullptr) {
+    return std::unexpected(
+        std::string("the sound programs overflow the bank's offsets"));
   }
-  return nullptr;
+  return bank;
 }
 
-template <typename T>
-[[nodiscard]] T* LegacyPointer(std::span<std::byte> view) {
-  return reinterpret_cast<T*>(view.data());
+[[nodiscard]] std::expected<Content::AudioStreamInfo, std::string>
+PrepareStream(const std::string& id) {
+  const Content::DataStore* const store = Content::DataStore::Get();
+  if (store == nullptr) {
+    return std::unexpected(std::string("no extracted-data store is open"));
+  }
+  return Content::LoadAudioStreamInfo(store->Root(), id);
 }
 
-void PublishCurves(LiveEffectPackage& package,
-                   const EffectPackageBlocks& blocks,
-                   const CurveBinding& binding) {
-  package.curve_block = LegacyPointer<LiveCurveTable>(blocks.curve_block);
+[[nodiscard]] std::expected<PreparedPackage, std::string> Prepare(
+    const Content::EffectPackage& source, EffectPaletteRows palette_rows) {
+  PreparedPackage prepared;
+  if (source.sprites) {
+    auto textures = PrepareTextures(source, palette_rows);
+    if (!textures) return std::unexpected(textures.error());
+    prepared.textures = std::move(*textures);
+  }
+  if (source.particles) {
+    prepared.particles.emplace();
+    prepared.particles->reserve(source.particles->size());
+    for (const Content::EffectParticle& particle : *source.particles) {
+      prepared.particles->push_back(ParticleDefinitionOf(particle));
+    }
+  }
+  if (source.transforms) {
+    prepared.transforms.emplace();
+    prepared.transforms->reserve(source.transforms->size());
+    for (const Content::EffectTransform& transform : *source.transforms) {
+      prepared.transforms->push_back(TransformDefinitionOf(transform));
+    }
+  }
+  if (source.sound_programs) {
+    auto bank = PrepareSoundBank(source);
+    if (!bank) return std::unexpected(bank.error());
+    prepared.sound_bank = std::move(*bank);
+  }
+  if (source.audio_stream) {
+    auto stream = PrepareStream(*source.audio_stream);
+    if (!stream) return std::unexpected(stream.error());
+    prepared.stream = std::move(*stream);
+  }
+  return prepared;
+}
+
+// Each sprite channel's frames; tables past the package's channels are
+// cleared. E084 (Gravity) authors channel 1 but supplies only channel 0: in
+// the action package its channel 1 shares channel 0's frames.
+void BindTextureTables(LiveEffectPackage& package,
+                       const Content::EffectSprites& sprites) {
+  package.texture_tables = {};
   const std::size_t count =
-      std::min(static_cast<std::size_t>(std::max(binding.header_count, 0)),
-               blocks.curves.size());
-  // A refused curve has no view and publishes no pointer.
-  for (std::size_t i = 0; i < count; ++i) {
-    package.curves[i] = LegacyPointer<std::uint8_t>(blocks.curves.at(i));
+      std::min(sprites.channels.size(), package.texture_tables.size());
+  for (std::size_t table = 0; table < count; ++table) {
+    package.texture_tables.at(table) = sprites.channels[table].frames;
+  }
+  package.texture_table_count = static_cast<std::int32_t>(count);
+  if (&package == &actionPackage &&
+      actionRequest.effect_id == kGravityEffectId && count == 1) {
+    package.texture_tables[1] = package.texture_tables[0];
+    package.texture_table_count = 2;
+    VS::Core::LogDebug(
+        "effects.material",
+        "E084 material channel 1 shares authored source table 0");
   }
 }
 
-// The pointers the original's binders stored, for each block type the walk
-// bound; the others keep the previous package's pointers.
-void PublishBlocks(LiveEffectPackage& package,
-                   const EffectPackageBlocks& blocks, const PackageWalk& walk) {
-  const auto bound = [&walk](PackageBlockType type) {
-    return (walk.bound_types & PackageBlockBit(type)) != 0;
+// Points `package` at the blocks `document` has and the records built from
+// them; the blocks it lacks keep the previous package's.
+void Publish(LiveEffectPackage& package, PackageRecord& record,
+             const Content::SharedEffectDocument& document,
+             PreparedPackage prepared) {
+  const Content::EffectPackage& source = document->package;
+  const auto keep = [&record, &document](ViewedBlock block) {
+    record.documents.at(static_cast<std::size_t>(block)) = document;
   };
-  if (bound(PackageBlockType::kAnimationTable)) {
-    package.animation_count = blocks.animation_count;
-    package.animation_table =
-        LegacyPointer<std::uint16_t>(blocks.animation_table);
+  keep(ViewedBlock::kSource);
+  package.source = &source;
+  if (source.sprites) {
+    keep(ViewedBlock::kSprites);
+    record.textures = std::move(*prepared.textures);
+    package.textures = record.textures;
+    BindTextureTables(package, *source.sprites);
   }
-  if (bound(PackageBlockType::kTimelines)) {
-    package.timelines = LegacyPointer<LiveTimelineTable>(blocks.timelines);
+  if (source.sprite_programs) {
+    keep(ViewedBlock::kSpritePrograms);
+    package.sprite_programs = *source.sprite_programs;
   }
-  if (bound(PackageBlockType::kCurves)) {
-    PublishCurves(package, blocks, walk.curves);
+  if (source.timelines) {
+    keep(ViewedBlock::kTimelines);
+    package.timelines = *source.timelines;
   }
-  if (bound(PackageBlockType::kParticleDefinitions)) {
-    package.particle_definitions =
-        LegacyPointer<LiveParticleDefinitionTable>(blocks.particle_definitions);
+  if (source.curves) {
+    keep(ViewedBlock::kCurves);
+    package.curves = &*source.curves;
   }
-  if (bound(PackageBlockType::kPrograms)) {
-    package.programs = LegacyPointer<char>(blocks.programs);
+  if (prepared.particles) {
+    record.particles = std::move(*prepared.particles);
+    package.particle_definitions = record.particles;
   }
-  if (bound(PackageBlockType::kParameters)) {
-    package.parameters =
-        LegacyPointer<LivePackageParameters>(blocks.parameters);
+  if (source.script) {
+    keep(ViewedBlock::kScript);
+    package.script = &*source.script;
   }
-  if (bound(PackageBlockType::kTransformDefinitions)) {
-    package.transform_definitions =
-        LegacyPointer<LiveTransformDefinition>(blocks.transform_definitions);
+  if (source.parameters) {
+    keep(ViewedBlock::kParameters);
+    package.parameters = &*source.parameters;
+    // Block 9 counts block 10's transforms, or those still bound without one.
+    package.transform_count =
+        source.transforms ? source.transforms->size()
+                          : source.parameters->transform_count.value_or(0);
   }
-  if (bound(PackageBlockType::kSoundSequences)) {
-    package.sound_sequences =
-        LegacyPointer<std::uint8_t>(blocks.sound_sequences);
+  if (prepared.transforms) {
+    record.transforms = std::move(*prepared.transforms);
+    package.transform_definitions = record.transforms;
   }
-  if (bound(PackageBlockType::kSoundBank)) {
-    package.sound_bank = blocks.sound_bank.data();
+  if (source.vibrations) {
+    keep(ViewedBlock::kVibrations);
+    package.vibrations = *source.vibrations;
   }
-  if (bound(PackageBlockType::kAuxiliarySound)) {
-    package.auxiliary_sound = blocks.auxiliary_sound.data();
-    package.auxiliary_sound_handle = blocks.auxiliary_sound_handle;
-  }
-}
-
-void RecordExtents(const EffectPackageBlocks& blocks, const PackageWalk& walk) {
-  if ((walk.bound_types & PackageBlockBit(PackageBlockType::kCurves)) != 0) {
-    RecordLiveEffectCurves(blocks.curve_block);
-  }
-  if ((walk.bound_types &
-       PackageBlockBit(PackageBlockType::kParticleDefinitions)) != 0) {
-    RecordLiveParticleDefinitions(blocks.particle_definitions);
-  }
-  if ((walk.bound_types & PackageBlockBit(PackageBlockType::kPrograms)) != 0) {
-    RecordLiveEffectPrograms(blocks.programs);
-  }
-  if ((walk.bound_types & PackageBlockBit(PackageBlockType::kAnimationTable)) !=
-      0) {
-    RecordLiveAnimationTable(blocks.animation_table);
-  }
-}
-
-void ReportWalk(const PackageWalk& walk) {
-  if (walk.status == PackageWalkStatus::kEnded && walk.curves.refused == 0) {
-    return;
-  }
-  if (ShouldReport(walkReports)) {
-    VS::Core::LogWarn(
-        "effects",
-        "effect package: walk stopped with status {} after {} blocks; "
-        "{} of {} curves refused ({} reports)",
-        static_cast<int>(walk.status), walk.blocks, walk.curves.refused,
-        walk.curves.header_count, walkReports);
-  }
-}
-
-// The texture tables and sound blocks the walk hands over. Texture
-// descriptors must sample `palette_rows`.
-class LivePackageHost final : public EffectPackageHost {
- public:
-  explicit LivePackageHost(EffectPaletteRows palette_rows)
-      : palette_rows_(palette_rows) {}
-
-  void BindTextureTables(std::span<std::byte> block) override {
-    BindLiveEffectTextureTables(block, palette_rows_);
-  }
-
-  void BindSoundBank(std::span<std::byte> block) override {
+  if (prepared.sound_bank != nullptr) {
+    // The new bank is bound before the previous one is released.
     static_cast<void>(Audio::LiveBindRoomSfxBank(
-        reinterpret_cast<std::uintptr_t>(block.data())));
+        reinterpret_cast<std::uintptr_t>(prepared.sound_bank->Bytes().data())));
+    record.sound_bank = std::move(prepared.sound_bank);
+    package.sound_bank = record.sound_bank.get();
   }
+  if (prepared.stream) {
+    package.auxiliary_sound = &record.stream_identity;
+    package.auxiliary_sound_handle = Audio::BindLiveRoomCutsceneStream(
+        *prepared.stream, &record.stream_identity);
+  }
+}
 
-  std::int32_t BindAuxiliarySound(std::span<std::byte> block) override {
-    return Audio::BindLiveRoomCutsceneStream(block.data(), block.size());
+// The converted package of EFFECT/ENNN.P from the open store; E000.P, which
+// every battle binds, is loaded once per store.
+[[nodiscard]] std::expected<Content::SharedEffectDocument, std::string>
+LoadPackage(std::uint32_t number) {
+  const Content::DataStore* const store = Content::DataStore::Get();
+  if (store == nullptr) {
+    return std::unexpected(std::string("no extracted-data store is open"));
   }
-
- private:
-  EffectPaletteRows palette_rows_;
-};
-
-// The package buffer within its file size and heap payload, or the empty
-// package; nullopt for anything else.
-[[nodiscard]] std::optional<std::span<std::byte>> PackageBytes(void* package) {
-  if (package == nullptr) return std::nullopt;
-  if (package == static_cast<void*>(emptyPackage)) {
-    return std::as_writable_bytes(std::span(emptyPackage));
+  if (number != kEmptyPackageNumber) {
+    return Content::LoadEffectPackage(*store, number);
   }
-  const auto& state = Resources().state;
-  if (reinterpret_cast<std::uintptr_t>(package) !=
-      static_cast<std::uintptr_t>(state.package_buffer.id)) {
-    return std::nullopt;
+  static const Content::DataStore* empty_store = nullptr;
+  static Content::SharedEffectDocument empty;
+  if (empty == nullptr || empty_store != store) {
+    auto loaded = Content::LoadEffectPackage(*store, number);
+    if (!loaded) return loaded;
+    empty = *std::move(loaded);
+    empty_store = store;
   }
-  const std::size_t capacity = Memory::LivePayloadCapacity(package).value_or(0);
-  return std::span(static_cast<std::byte*>(package),
-                   std::min<std::size_t>(state.package_file.size, capacity));
+  return empty;
 }
 
 // The ids name only kNone; the live addresses they carry are made here.
@@ -556,14 +578,19 @@ class LiveResourceHost final : public EffectResourceHost {
 class LiveLifecycleHost final : public EffectLifecycleHost {
  public:
   void ResetPackageRequests() override {
-    secondaryPackage.curve_block = nullptr;
+    secondaryPackage.curves = nullptr;
     secondaryPackage.request = &secondaryRequest;
     actionPackage.request = &actionRequest;
   }
 
   void BindEmptyPackage(EffectPackageId package) override {
     VS::Effects::package = PointerOf<LiveEffectPackage>(package);
-    LiveBindEffectPackageBlocks(emptyPackage);
+    if (VS::Effects::package == nullptr) {
+      ReportRefusal("bind empty package", "no package");
+      return;
+    }
+    static_cast<void>(BindLiveEffectPackageNumber(*VS::Effects::package,
+                                                  kEmptyPackageNumber));
   }
 
   void AcquireParticlePool(std::int32_t count) override {
@@ -574,8 +601,7 @@ class LiveLifecycleHost final : public EffectLifecycleHost {
     if (VS::Effects::package != nullptr) {
       VS::Effects::package->parameters = nullptr;
     }
-    actionPackage.curve_block = nullptr;
-    actionPackage.sound_sequences = nullptr;
+    actionPackage.curves = nullptr;
     actionPackage.sound_bank = nullptr;
     actionPackage.auxiliary_sound = nullptr;
   }
@@ -708,54 +734,80 @@ void UpdateContext(ContextStep step) {
 void ReportConfiguration(const EffectPurgeConfiguration& configuration,
                          int effect_id) {
   if (configuration.textures == PurgeTableRefusal::kNone &&
-      configuration.plugins == PurgeTableRefusal::kNone &&
-      configuration.package == PurgeTableRefusal::kNone) {
+      configuration.plugins == PurgeTableRefusal::kNone) {
     return;
   }
   if (ShouldReport(refusedCalls)) {
     VS::Core::LogWarn(
         "effects",
         "effect resources: effect {} refused tables: textures {}, "
-        "plugins {}, package {} ({} refusals)",
+        "plugins {} ({} refusals)",
         effect_id, static_cast<int>(configuration.textures),
-        static_cast<int>(configuration.plugins),
-        static_cast<int>(configuration.package), refusedCalls);
+        static_cast<int>(configuration.plugins), refusedCalls);
   }
 }
 }  // namespace
 
-std::span<std::byte> LiveBoundPackageBlock(PackageBlockType type) {
-  if (VS::Effects::package == nullptr) return {};
-  const PackageRecord* record = FindPackageRecord(VS::Effects::package);
-  if (record == nullptr) return {};
-  const std::span<std::byte> view = BlockView(record->blocks, type);
-  if (view.data() == nullptr ||
-      view.data() != LegacyBlock(*VS::Effects::package, type)) {
-    return {};
+bool BindLiveEffectPackage(LiveEffectPackage& package,
+                           const Content::SharedEffectDocument& document,
+                           EffectPaletteRows palette_rows) {
+  if (document == nullptr) {
+    ReportRefusal("bind package", "no converted package");
+    return false;
   }
-  return view;
+  auto prepared = Prepare(document->package, palette_rows);
+  if (!prepared) {
+    if (ShouldReport(bindRefusals)) {
+      VS::Core::LogError(
+          "effects",
+          "effect package {} refused, nothing bound: {}; action effect {} "
+          "({} refusals)",
+          document->id, prepared.error(), actionRequest.effect_id,
+          bindRefusals);
+    }
+    return false;
+  }
+  Publish(package, RecordFor(package), document, *std::move(prepared));
+  return true;
 }
 
-std::optional<PackageWalk> BindLiveEffectPackage(std::span<std::byte> package) {
-  if (VS::Effects::package == nullptr) {
-    ReportRefusal("bind package", "no current package");
-    return std::nullopt;
+bool BindLiveEffectPackageNumber(LiveEffectPackage& package,
+                                 std::uint32_t number) {
+  auto document = LoadPackage(number);
+  if (!document) {
+    if (ShouldReport(bindRefusals)) {
+      VS::Core::LogError(
+          "effects", "effect package E{:03}: {}, nothing bound ({} refusals)",
+          number, document.error(), bindRefusals);
+    }
+    return false;
   }
-  ForgetLivePackageExtents();
-  PackageRecord& record = PackageRecordFor(VS::Effects::package);
   // The resident empty package (E000.P) samples only the system palette; a
   // loaded package samples the rows its effect's configured CLUT fills.
-  const bool resident =
-      package.data() == reinterpret_cast<std::byte*>(emptyPackage);
-  LivePackageHost host{resident ? kSystemPaletteRows
-                                : BoundEffectPaletteRows(
-                                      LoadLiveEffectResourceState().textures)};
-  const PackageWalk walk =
-      BindEffectPackageBlocks(package, record.blocks, host);
-  PublishBlocks(*VS::Effects::package, record.blocks, walk);
-  RecordExtents(record.blocks, walk);
-  ReportWalk(walk);
-  return walk;
+  const EffectPaletteRows palette_rows =
+      number == kEmptyPackageNumber
+          ? kSystemPaletteRows
+          : BoundEffectPaletteRows(Resources().state.textures);
+  return BindLiveEffectPackage(package, *document, palette_rows);
+}
+
+bool LiveEffectPackagePublished(std::uint32_t number) {
+  const Content::DataStore* const store = Content::DataStore::Get();
+  return store != nullptr && Content::EffectPackagePublished(*store, number);
+}
+
+std::size_t LiveParticleDefinitionCount() {
+  return VS::Effects::package != nullptr
+             ? VS::Effects::package->particle_definitions.size()
+             : 0;
+}
+
+std::size_t LiveEffectCurveCount() {
+  return VS::Effects::package != nullptr &&
+                 VS::Effects::package->curves != nullptr
+             ? std::min(VS::Effects::package->curves->size(),
+                        kEffectCurveCapacity)
+             : 0;
 }
 
 EffectResourceState LoadLiveEffectResourceState() { return Resources().state; }
@@ -788,7 +840,6 @@ EffectPurgeTables LiveEffectPurgeTables() {
           .texture_counts = kFbtCounts,
           .texture_files = kFbtFiles,
           .texture_slots = kFbtSlots,
-          .package_files = kPackageFiles,
           .plugin_files = kPluginFiles,
           .entry_point_indices = kEffectEntryPointIndices,
           .entry_point_count = kEntryPointCount};
@@ -823,7 +874,8 @@ void LiveRestoreEffectResourceContext() {
 void LiveUpdateParticleGravityAndDrag() {
   LiveParticleForceHost host;
   const ParticleForceStatus status = UpdateParticleGravityAndDrag(
-      LiveBoundPackageBlock(PackageBlockType::kParameters),
+      VS::Effects::package != nullptr ? VS::Effects::package->parameters
+                                      : nullptr,
       LiveEffectCurveSamples(), host);
   if (status == ParticleForceStatus::kNoParameters) {
     ReportRefusal("particle forces", "no block-9 parameters");
@@ -836,11 +888,6 @@ void LiveUpdateParticleGravityAndDrag() {
 // vs_battle_loadEffPurge)
 LoadProgress LiveLoadEffectPurgeOverlay() {
   return PollLoader("purge overlay load", &LoadEffectPurgeOverlay);
-}
-
-// decomp: BATTLE.PRG func_800D7BF8 (src/BATTLE/BATTLE.PRG/6E4CC.c:209)
-LoadProgress LiveLoadEffectPackage() {
-  return PollLoader("package load", &LoadEffectPackage);
 }
 
 // decomp: BATTLE.PRG func_800D7C5C (src/BATTLE/BATTLE.PRG/6E4CC.c:221)
@@ -873,17 +920,6 @@ bool LiveSetEffectRenderer(PluginEntry entry, int index) {
   }
   PublishRenderers(renderers);
   return true;
-}
-
-// decomp: BATTLE.PRG func_800D8060 (src/BATTLE/BATTLE.PRG/6E4CC.c:375)
-void LiveBindEffectPackageBlocks(void* package) {
-  const std::optional<std::span<std::byte>> bytes = PackageBytes(package);
-  if (!bytes) {
-    ReportRefusal("bind package",
-                  "neither the package buffer nor the empty package");
-    return;
-  }
-  static_cast<void>(BindLiveEffectPackage(*bytes));
 }
 
 // decomp: EFFPURGE.BIN func_800F9800 (src/EFFECT/EFFPURGE.BIN/0.c:609)

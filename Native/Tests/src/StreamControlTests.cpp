@@ -472,32 +472,26 @@ TEST_CASE("Stream pan refuses fractional or wide pans", "[audio][stream]") {
   CHECK(host.gain_writes == GainWrites{{4, 0, kHardGain}, {5, 0, kHardGain}});
 }
 
-TEST_CASE("Room stream binding refuses an occupied slot and missing data",
-          "[audio][stream]") {
+// The stream.json values of MonoStreamBytes' stream.
+VS::Content::AudioStreamInfo MonoStreamInfo() {
+  return VS::Content::InspectAudioStream(MonoStreamBytes())
+      .value_or(VS::Content::AudioStreamInfo{});
+}
+
+TEST_CASE("Room stream binding refuses an occupied slot", "[audio][stream]") {
   RecordingStream host;
-  const auto bytes = MonoStreamBytes();
   host.slot_bound = true;
-  const auto result = VS::Audio::BindRoomCutsceneStream(host, bytes);
+  const auto result = VS::Audio::BindRoomCutsceneStream(host, MonoStreamInfo());
   CHECK(result.status == RoomStreamStatus::kSlotOccupied);
   CHECK(result.handle == 0);
-  host.slot_bound = false;
-  CHECK(VS::Audio::BindRoomCutsceneStream(host, {}).status ==
-        RoomStreamStatus::kMissingData);
   CHECK(host.calls.empty());
 }
 
-TEST_CASE("Room stream binding validates the stream and its assets",
+TEST_CASE("Room stream binding validates the stream's assets",
           "[audio][stream]") {
   RecordingStream host;
-  const auto bytes = MonoStreamBytes();
-  auto invalid = bytes;
-  invalid[0] = 0;
-  auto result = VS::Audio::BindRoomCutsceneStream(host, invalid);
-  CHECK(result.status == RoomStreamStatus::kInvalidStream);
-  CHECK_FALSE(result.error.empty());
-  CHECK(host.calls.empty());
   host.asset_error = "missing stream assets";
-  result = VS::Audio::BindRoomCutsceneStream(host, bytes);
+  const auto result = VS::Audio::BindRoomCutsceneStream(host, MonoStreamInfo());
   CHECK(result.status == RoomStreamStatus::kMissingAssets);
   CHECK(result.error == "missing stream assets");
   CHECK(host.calls == Calls{"Validate"});
@@ -507,8 +501,7 @@ TEST_CASE("Room stream binding validates the stream and its assets",
 TEST_CASE("Room stream binding returns handle 3 for a valid stream",
           "[audio][stream]") {
   RecordingStream host;
-  const auto result =
-      VS::Audio::BindRoomCutsceneStream(host, MonoStreamBytes());
+  const auto result = VS::Audio::BindRoomCutsceneStream(host, MonoStreamInfo());
   CHECK(result.status == RoomStreamStatus::kBound);
   CHECK(result.handle == VS::Audio::kRoomStreamHandle);
   CHECK(host.calls == Calls{"Validate", "Bind"});
@@ -576,10 +569,10 @@ TEST_CASE("Live stream commands refuse parameters wider than a command word",
   CHECK(VS::Audio::Cutscene::streamState.volume_fade_step == -0x800);
 }
 
-TEST_CASE("Live room stream bindings report an empty slot and missing data",
+TEST_CASE("Live room stream bindings report an empty slot and no identity",
           "[audio][stream]") {
   const LiveStreamState state;
   CHECK(VS::Audio::UnbindLiveRoomCutsceneStream() == 0);
-  CHECK(VS::Audio::BindLiveRoomCutsceneStream(nullptr, 0) == 0);
+  CHECK(VS::Audio::BindLiveRoomCutsceneStream(MonoStreamInfo(), nullptr) == 0);
   CHECK(VS::Audio::soundState.sfx_stream_data[2] == nullptr);
 }

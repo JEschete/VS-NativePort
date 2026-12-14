@@ -4,26 +4,28 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
-#include <optional>
 #include <span>
 #include <string_view>
 #include <utility>
 
+#include "Content/EffectPackage.hpp"
 #include "Core/Log.hpp"
-#include "Effects/EffectResources.hpp"
 #include "Effects/Package.hpp"
-#include "Effects/PackageExtents.hpp"
 #include "Effects/ParticleTextureAnimation.hpp"
 #include "Effects/Particles.hpp"
 #include "Effects/Runtime.hpp"
-#include "Effects/TextureBindings.hpp"
 
 namespace VS::Effects {
 namespace {
 using Animation = LiveParticleTextureAnimation;
 
+// The program an animation without one runs: no steps, so it is refused once
+// its held frame runs out.
+const Content::EffectSpriteProgram kNoProgram{};
+
 std::uint64_t refusedCalls = 0;
 std::uint64_t unboundFrames = 0;
+std::uint64_t missingFrames = 0;
 
 [[nodiscard]] bool ShouldReport(std::uint64_t& count) {
   return std::has_single_bit(++count);
@@ -50,15 +52,35 @@ struct PackageContext {
               primary ? actionRequest.effect_id : secondaryRequest.effect_id};
 }
 
-// The current package's frame records of texture table `table`; null when
-// the package lacks the table.
-[[nodiscard]] LivePackageTextureFrame* BoundTextureTable(int table) {
+[[nodiscard]] std::int32_t BoundTableCount() {
+  return VS::Effects::package == nullptr
+             ? 0
+             : VS::Effects::package->texture_table_count;
+}
+
+// The current package's frames of texture table `table`; empty when the
+// package lacks the table.
+[[nodiscard]] std::span<const Content::EffectSpriteFrame> BoundTextureTable(
+    int table) {
   if (VS::Effects::package == nullptr || table < 0 ||
-      std::cmp_greater_equal(table, kTextureTableCapacity) ||
+      std::cmp_greater_equal(table, kTextureTables) ||
       table >= VS::Effects::package->texture_table_count) {
+    return {};
+  }
+  return VS::Effects::package->texture_tables.at(
+      static_cast<std::size_t>(table));
+}
+
+// Program `index` of the current package's sprite programs; null when the
+// package lacks it.
+[[nodiscard]] const Content::EffectSpriteProgram* BoundProgram(int index) {
+  if (VS::Effects::package == nullptr || index < 0 ||
+      std::cmp_greater_equal(index,
+                             VS::Effects::package->sprite_programs.size())) {
     return nullptr;
   }
-  return VS::Effects::package->texture_tables[table];
+  return &VS::Effects::package
+              ->sprite_programs[static_cast<std::size_t>(index)];
 }
 
 [[nodiscard]] TextureAnimationState Load(const Animation& animation) {
@@ -79,21 +101,10 @@ void Store(Animation& animation, const TextureAnimationState& state) {
   animation.texture_index = state.texture_index;
 }
 
-// Animation `index` of the current package's recorded animation table.
-[[nodiscard]] std::optional<std::span<std::byte>> AnimationProgram(int index) {
-  if (VS::Effects::package == nullptr) {
-    return std::nullopt;
-  }
-  EffectPackageBlocks blocks{};
-  BindParticleAnimationTable(
-      blocks, LiveAnimationTable(VS::Effects::package->animation_table));
-  return ParticleAnimationData(blocks, index);
-}
-
 void SelectFrame(Animation& animation, std::uint16_t frame) {
-  LivePackageTextureFrame* const table =
+  const std::span<const Content::EffectSpriteFrame> table =
       BoundTextureTable(animation.texture_index);
-  if (table == nullptr) {
+  if (table.empty()) {
     if (ShouldReport(unboundFrames)) {
       const PackageContext context = Context();
       VS::Core::LogWarn(
@@ -101,16 +112,25 @@ void SelectFrame(Animation& animation, std::uint16_t frame) {
           "texture animation: frame {} of unbound table {} of {} "
           "kept the previous frame (context={} request_effect={}; "
           "{} reports)",
-          frame, animation.texture_index,
-          VS::Effects::package == nullptr
-              ? 0
-              : VS::Effects::package->texture_table_count,
-          context.name, context.request_effect, unboundFrames);
+          frame, animation.texture_index, BoundTableCount(), context.name,
+          context.request_effect, unboundFrames);
     }
     return;
   }
-  animation.texture_info =
-      &std::span(table, static_cast<std::size_t>(frame) + 1).back();
+  if (frame >= table.size()) {
+    if (ShouldReport(missingFrames)) {
+      const PackageContext context = Context();
+      VS::Core::LogWarn(
+          "effects",
+          "texture animation: frame {} lies past table {}'s {} frames; "
+          "kept the previous frame (context={} request_effect={}; {} "
+          "reports)",
+          frame, animation.texture_index, table.size(), context.name,
+          context.request_effect, missingFrames);
+    }
+    return;
+  }
+  animation.texture_info = &table[frame];
 }
 }  // namespace
 
@@ -135,27 +155,21 @@ void LiveInitializeParticleTextureAnimation(Animation* animation,
     Refuse("initialize", "no animation");
     return;
   }
-  if (BoundTextureTable(texture_index) == nullptr) {
+  if (BoundTextureTable(texture_index).empty()) {
     const PackageContext context = Context();
     VS::Core::LogDebug(
         "effects",
         "texture animation: unbound texture={} tables={} program={} "
         "context={} request_effect={}",
-        texture_index,
-        VS::Effects::package == nullptr
-            ? 0
-            : VS::Effects::package->texture_table_count,
-        program_index, context.name, context.request_effect);
+        texture_index, BoundTableCount(), program_index, context.name,
+        context.request_effect);
   }
   TextureAnimationState state = Load(*animation);
   RestartTextureAnimation(state, static_cast<std::uint8_t>(texture_index));
   Store(*animation, state);
-  const std::optional<std::span<std::byte>> program =
-      AnimationProgram(program_index);
-  animation->program =
-      program ? reinterpret_cast<std::uint8_t*>(program->data()) : nullptr;
-  if (!program) {
-    Refuse("initialize", "program index outside the animation table");
+  animation->program = BoundProgram(program_index);
+  if (animation->program == nullptr) {
+    Refuse("initialize", "program index outside the sprite programs");
   }
 }
 
@@ -166,13 +180,12 @@ void LiveAdvanceParticleTextureAnimation(Animation* animation) {
     return;
   }
   TextureAnimationState state = Load(*animation);
-  const TextureAnimationAdvance advance =
-      AdvanceTextureAnimation(state, LiveAnimationProgram(animation->program));
+  const TextureAnimationAdvance advance = AdvanceTextureAnimation(
+      state, animation->program != nullptr ? *animation->program : kNoProgram);
   Store(*animation, state);
   if (advance.step == TextureAnimationStep::kRefused) {
     Refuse("advance",
-           "program ends, repeats without a frame or holds an unknown "
-           "command");
+           "no program, or the program ends or repeats without a frame");
   } else if (advance.step == TextureAnimationStep::kFrame) {
     SelectFrame(*animation, advance.frame);
   }

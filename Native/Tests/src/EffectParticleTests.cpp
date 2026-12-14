@@ -16,7 +16,7 @@
 #include "Core/Math/Interpolation.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Core/Random.hpp"
-#include "Effects/PackageExtents.hpp"
+#include "Effects/Package.hpp"
 #include "Effects/Particles.hpp"
 #include "Effects/Runtime.hpp"
 #include "Effects/Templates/ParticleControl.hpp"
@@ -1191,7 +1191,6 @@ struct LiveParticleScope {
             })) {
     fx::package = &package;
     fx::currentInstance = &instance;
-    VS::Effects::ForgetLivePackageExtents();
   }
   LiveParticleScope(const LiveParticleScope&) = delete;
   LiveParticleScope& operator=(const LiveParticleScope&) = delete;

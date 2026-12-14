@@ -19,10 +19,9 @@ struct LiveRendererSlot;
 // effect package and instance, the emitter scratch block, the GTE, the BIOS
 // generator, the high-end heap and the frame's ordering table and primitive
 // buffer to SurfaceHost. Definitions, curves, transforms and particle events
-// are read only within the current package's recorded extents
-// (PackageExtents.hpp); a surface whose data the package lacks is refused with
-// a diagnostic instead of indexing past it. Each returns false once the
-// surface has finished.
+// are read only within what the current package binds; a surface whose data
+// the package lacks is refused with a diagnostic instead of indexing past it.
+// Each returns false once the surface has finished.
 namespace VS::Effects::Templates {
 using GridInstance = bool (*)(SurfaceCommand, std::int32_t, GridHost&);
 // A Surface or MirrorSurface instance, given its overlay's profile.

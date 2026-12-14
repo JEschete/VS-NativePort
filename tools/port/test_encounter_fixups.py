@@ -1106,22 +1106,19 @@ int func_800F9800(void) {
             with self.subTest(name=name):
                 self.assertNotIn("effectOrigin", text)
 
-    def test_texture_binding_receives_its_payload_extent(self):
-        # #276 slice 38: the package walk is owned; its typed binder hands each block its payload extent.
+    def test_effect_packages_bind_typed_definitions(self):
+        # #216: packages bind from their converted definitions; the block walk and its binders are gone.
         self.assertNotIn("F01626", copy_fixups.FIXES)
         owned = self.owned_items()
-        self.assertEqual(
-            owned["F01626"]["path"], r"Native\Game\src\Effects\EffectResources.cpp"
-        )
+        for identity in ("F01599", "F01601", "F01606", "F01614", "F01626"):
+            with self.subTest(identity=identity):
+                self.assertNotIn(identity, owned)
         root = Path(__file__).resolve().parents[2]
         live = (root / r"Native\Game\src\Effects\EffectResourcesLive.cpp").read_text(
             encoding="utf-8"
         )
-        self.assertIn("BindLiveEffectTextureTables(", live)
-        self.assertEqual(
-            owned["F01606"]["path"],
-            r"Native\Game\src\Effects\TextureBindings.cpp",
-        )
+        self.assertIn("PackageTexturesOf(", live)
+        self.assertNotIn("BindEffectPackageBlocks(", live)
 
     def test_retired_execution_hooks_have_no_production_consumers(self):
         root = Path(__file__).resolve().parents[2]
@@ -3379,7 +3376,7 @@ int func_800F9800(void) {
         live = (root / r"Native\Game\src\Effects\ParticleTextureAnimationLive.cpp").read_text(encoding="utf-8")
         start = live.index("void LiveInitializeParticleTextureAnimation(")
         source = live[start:live.index("\n}\n", start)]
-        self.assertIn("BoundTextureTable(texture_index) == nullptr", source)
+        self.assertIn("BoundTextureTable(texture_index).empty()", source)
         self.assertIn("request_effect={}", source)
         self.assertLess(source.index("VS::Core::LogDebug"), source.index("RestartTextureAnimation("))
         self.assertNotIn("currentInstance", source)
@@ -3738,14 +3735,14 @@ int func_800F9800(void) {
 
     def test_effect_register_consumers_preserve_original_operand_order(self):
         # 5BF94.c:7633/7639 read the register index before the halfword and compare the unsigned
-        # register; the typed opcodes own that order now, not a copy fixup.
+        # register; the typed instruction keeps that order in its operand slots, not a copy fixup.
         for function_id in ("F01531", "F01532"):
             self.assertNotIn(function_id, copy_fixups.FIXES)
         root = Path(__file__).resolve().parents[2]
         source = (root / r"Native\Game\src\Effects\EffectScript.cpp").read_text(encoding="utf-8")
-        operands = source[source.index("ReadRegisterOperands(ScriptCursor& cursor) {"):]
-        self.assertLess(operands.index("ReadScriptByte(cursor)"), operands.index("ReadScriptHalfword(cursor)"))
-        self.assertLess(operands.index("ReadScriptHalfword(cursor)"), operands.index("kScriptRegisters"))
+        self.assertIn("constexpr std::size_t kRegisterOperand = 0;", source)
+        self.assertIn("constexpr std::size_t kRegisterValueOperand = 1;", source)
+        self.assertIn("constexpr std::size_t kRegisterTargetOperand = 2;", source)
         live = (root / r"Native\Game\src\Effects\EffectScriptLive.cpp").read_text(encoding="utf-8")
         registers = live[live.index("ScriptRegisters RegistersOf("):]
         self.assertIn("std::bit_cast<std::uint8_t>(value)", registers[:registers.index("}\n")])

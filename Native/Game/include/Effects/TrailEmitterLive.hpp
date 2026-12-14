@@ -25,10 +25,10 @@ struct LiveParticleEmitterScratch;
 // the current effect package and instance, the emitter scratch block, the GTE,
 // the BIOS generator, the high-end heap and the overlay's trail stages
 // (TrailsLive.hpp). Definitions, curves and transforms are read only within
-// the current package's recorded extents (PackageExtents.hpp); an emitter
-// whose data the package lacks is refused with a diagnostic instead of
-// indexing past it, and a missing instance, transform, slot or heap stops or
-// ignores the call with a diagnostic (#271).
+// what the current package binds; an emitter whose data the package lacks is
+// refused with a diagnostic instead of indexing past it, and a missing
+// instance, transform, slot or heap stops or ignores the call with a
+// diagnostic (#271).
 // One overlay's emitter: its name in diagnostics, its emission cursor
 // (VS_TRAIL_CORNER_STATE) and its target, control, init, update and render
 // instances.

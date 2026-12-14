@@ -6,12 +6,15 @@ Branch: `main`. Steps 1–31 of the
 [#217](https://github.com/JEschete/VS-NativePort/issues/217) order are done.
 Step 32, effect packages
 ([#216](https://github.com/JEschete/VS-NativePort/issues/216)), is in
-progress. Phase A is published: the 290 `EFFECT\ENNN.P` packages convert to
-typed `effects\<slug>.json` definitions with an import that rebuilds each
-original byte for byte, and `Content::LoadEffectPackages` loads them
-(ASSET_PIPELINE §6.11). The store now requires a current `p-json` output for
-every package. Fixing revisions, commands and exact-revision CI are on the
-issues, not in this document.
+progress. Phase A converted the 290 `EFFECT\ENNN.P` packages to typed
+`effects\<slug>.json` definitions with a byte-exact offline import. Phase B
+binds production from those definitions: `Effects::BindLiveEffectPackage`
+builds sprites, particles, curves, script, transforms, timelines, vibrations,
+the sound bank and the stream before binding any of them, and refuses a bad
+package whole. The raw `.P` binders (`PackageExtents`, `TextureBindings`,
+`PFile`) and their 20 catalog functions are retired (ASSET_PIPELINE §6.11).
+Fixing revisions, commands and exact-revision CI are on the issues, not in
+this document.
 
 The `work/562-489` worktree (`VS-NativePort-side`) carries the other agent's
 open [#489](https://github.com/JEschete/VS-NativePort/issues/489) work; leave it
@@ -25,11 +28,11 @@ only Opus 5.5, GPT-6 Astra or GPT-6.1 Sol.
 
 ## Next step
 
-#216 Phase B: validate the cross-references inside a package; load effect
-definitions by id into owned instances and run the script from typed
-instructions; move `actions.csv` `effect_package` and event references to
-effect ids; retire production's raw `.P` reads; then the gameplay, replay and
-D26 cold-read evidence. After #216: #209, #211, #213 and #212.
+#216 Phase C: validate the cross-references and budgets inside a package
+before publication; move `actions.csv` `effect_package` and event references
+to effect ids; then the lifecycle tests, a native edit through the real
+consumer, controller-action traces and the D26 cold read. After #216: #209,
+#211, #213 and #212.
 
 ## Open limits
 

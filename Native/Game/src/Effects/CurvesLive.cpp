@@ -2,29 +2,22 @@
 #include "Effects/CurvesLive.hpp"
 
 #include <algorithm>
-#include <array>
 #include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
 #include <span>
 #include <string_view>
-#include <type_traits>
+#include <vector>
 
+#include "Content/EffectPackage.hpp"
 #include "Core/Log.hpp"
 #include "Effects/Curves.hpp"
-#include "Effects/EffectResources.hpp"
-#include "Effects/EffectResourcesLive.hpp"
 #include "Effects/Package.hpp"
-#include "Effects/PackageExtents.hpp"
 #include "Effects/Runtime.hpp"
-#include "Legacy/Psx.hpp"
 
 namespace VS::Effects {
 namespace {
-using PackageCurves = decltype(LiveEffectPackage::curves);
-static_assert(std::tuple_size_v<PackageCurves> == kEffectCurveCapacity);
-
 std::uint64_t refusedSamples = 0;
 std::uint64_t refusedSegments = 0;
 std::uint64_t refusedSweeps = 0;
@@ -35,38 +28,26 @@ std::uint64_t refusedSweeps = 0;
   return std::has_single_bit(++count);
 }
 
-// The current package's curves, each within the extents recorded when its
-// curve block was bound; none without a package or a curve block.
-struct LiveCurveBlock {
-  std::array<std::span<const std::uint8_t>, kEffectCurveCapacity> curves{};
-  EffectCurveBlock block;
-};
-
-[[nodiscard]] LiveCurveBlock CurrentCurveBlock() {
-  LiveCurveBlock live;
-  if (VS::Effects::package == nullptr ||
-      VS::Effects::package->curve_block == nullptr) {
-    return live;
-  }
-  const LiveCurveTable& header = *VS::Effects::package->curve_block;
-  const std::size_t bound =
-      std::min(LiveEffectCurveCount(), live.curves.size());
-  for (std::size_t i = 0; i < bound; ++i) {
-    // A curve the binder refused stays unbound (no data).
-    if (VS::Effects::package->curves[i] != nullptr) {
-      live.curves.at(i) = {VS::Effects::package->curves[i], header.Size(i)};
-    }
-  }
-  live.block = {.header_count = header.count,
-                .curves = std::span(live.curves).first(bound)};
-  return live;
+// The current package's curves, the first kEffectCurveCapacity of them bound;
+// null without a package or a curve block.
+[[nodiscard]] const LiveEffectCurves* CurrentCurves() {
+  return VS::Effects::package == nullptr ? nullptr
+                                         : VS::Effects::package->curves;
 }
 
-// The bound segmented curve table (block 11) as bytes.
-[[nodiscard]] std::span<const std::uint8_t> SegmentedTable() {
-  const std::span<const std::byte> table =
-      LiveBoundPackageBlock(PackageBlockType::kSoundSequences);
-  return {reinterpret_cast<const std::uint8_t*>(table.data()), table.size()};
+[[nodiscard]] EffectCurveBlock CurveBlockOf(const LiveEffectCurves& curves) {
+  const std::span<const std::vector<std::uint8_t>> held = curves;
+  return {.header_count = static_cast<std::uint32_t>(held.size()),
+          .curves = held.first(std::min(held.size(), kEffectCurveCapacity))};
+}
+
+// The current package's vibration patterns, which are also its segmented
+// curves; none without a package.
+[[nodiscard]] std::span<const Content::EffectVibrationPattern>
+SegmentedCurves() {
+  return VS::Effects::package == nullptr
+             ? std::span<const Content::EffectVibrationPattern>{}
+             : VS::Effects::package->vibrations;
 }
 
 void ReportRefusal(std::string_view query, std::int32_t curve,
@@ -90,17 +71,16 @@ std::span<std::int32_t> LiveEffectCurveSamples() {
 
 CurveSample SampleLiveEffectCurve(std::int32_t curve_id,
                                   std::int32_t distance) {
-  if (VS::Effects::package == nullptr ||
-      VS::Effects::package->curve_block == nullptr) {
+  const LiveEffectCurves* curves = CurrentCurves();
+  if (curves == nullptr) {
     return {.value = 0, .status = CurveSampleStatus::kNoBlock};
   }
-  const LiveCurveBlock live = CurrentCurveBlock();
-  return SampleEffectCurve(live.block, curve_id, distance);
+  return SampleEffectCurve(CurveBlockOf(*curves), curve_id, distance);
 }
 
 CurveSample SampleLiveSegmentedEffectCurve(std::int32_t curve_index,
                                            std::int32_t distance) {
-  return SampleSegmentedEffectCurve(SegmentedTable(), curve_index, distance);
+  return SampleSegmentedEffectCurve(SegmentedCurves(), curve_index, distance);
 }
 
 int LiveSampleEffectCurve(int curve_id, int distance) {
@@ -113,21 +93,21 @@ int LiveSampleEffectCurve(int curve_id, int distance) {
 }
 
 void LiveSampleAllEffectCurves(int distance) {
-  if (VS::Effects::package == nullptr ||
-      VS::Effects::package->curve_block == nullptr) {
+  const LiveEffectCurves* curves = CurrentCurves();
+  if (curves == nullptr) {
     ReportRefusal("sample all curves", 0, distance, CurveSampleStatus::kNoBlock,
                   refusedSweeps);
     return;
   }
-  const LiveCurveBlock live = CurrentCurveBlock();
+  const EffectCurveBlock block = CurveBlockOf(*curves);
   const CurveSweep sweep =
-      SampleAllEffectCurves(live.block, distance, LiveEffectCurveSamples());
+      SampleAllEffectCurves(block, distance, LiveEffectCurveSamples());
   if (sweep.refused != 0 && ShouldReport(refusedSweeps)) {
     VS::Core::LogWarn(
         "effects",
         "sample all curves: {} of {} curves at {} refused and kept "
         "their previous samples ({} sweeps)",
-        sweep.refused, live.block.header_count, distance, refusedSweeps);
+        sweep.refused, block.header_count, distance, refusedSweeps);
   }
 }
 
@@ -143,7 +123,7 @@ int LiveSampleSegmentedEffectCurve(int curve_index, int distance) {
 
 int LiveSegmentedEffectCurveDuration(int curve_index) {
   const CurveSample duration =
-      SegmentedEffectCurveDuration(SegmentedTable(), curve_index);
+      SegmentedEffectCurveDuration(SegmentedCurves(), curve_index);
   if (IsCurveRefusal(duration.status)) {
     ReportRefusal("segmented curve duration", curve_index, 0, duration.status,
                   refusedSegments);

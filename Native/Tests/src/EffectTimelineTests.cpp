@@ -1,7 +1,7 @@
 #include <array>
 #include <cstddef>
-#include <cstdint>
 
+#include "Content/EffectPackage.hpp"
 #include "Effects/Runtime.hpp"
 #include "Effects/Timeline.hpp"
 #include "Effects/TimelinePlaybackLive.hpp"
@@ -16,23 +16,26 @@ int Tests_EffectTimelineTrackStride(void) {
   VS::Effects::LiveEffectInstance effect{};
   auto* timeline =
       reinterpret_cast<VS::Effects::LiveEffectTimeline*>(storage.data());
-  const std::uint32_t first_key = 10;
-  const std::uint32_t second_key = 20;
+  const VS::Content::EffectTrack first_track =
+      VS::Content::EffectSoundTrack{.keys = {{.due = 10}}};
+  const VS::Content::EffectTrack second_track =
+      VS::Content::EffectSoundTrack{.keys = {{.due = 20}}};
   effect.context.timeline = timeline;
   timeline->track_count = kTracks;
   timeline->active_tracks = 3;
   const auto tracks = timeline->Tracks();
-  tracks[0].keys = &first_key;
-  tracks[1].keys = &second_key;
+  tracks[0].definition = &first_track;
+  tracks[1].definition = &second_track;
   for (VS::Effects::LiveTimelineTrack& track : tracks) {
     track.header.kind = 2;
     track.header.key_count = 1;
   }
   // Both sound keys lie in the future: no audio side effects, but both native
-  // key pointers are read.
+  // track definitions are read.
   VS::Effects::LiveTickEffectTimeline(&effect, 0);
-  return static_cast<int>(
-      timeline->frame == 1 && timeline->active_tracks == 3 &&
-      tracks[0].keys == &first_key && tracks[1].keys == &second_key &&
-      tracks[0].key_index == 0 && tracks[1].key_index == 0);
+  return static_cast<int>(timeline->frame == 1 &&
+                          timeline->active_tracks == 3 &&
+                          tracks[0].definition == &first_track &&
+                          tracks[1].definition == &second_track &&
+                          tracks[0].key_index == 0 && tracks[1].key_index == 0);
 }

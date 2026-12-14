@@ -154,7 +154,6 @@ enum class RoomStreamStatus : std::uint8_t {
   kBound,
   kSlotOccupied,
   kMissingData,
-  kInvalidStream,
   kMissingAssets,
 };
 
@@ -164,9 +163,10 @@ struct RoomStreamBinding {
   std::string error;
 };
 
-// Binds the AKAO stream in `bytes` to the empty room stream slot.
+// Binds the converted stream `info` describes (its stream.json) to the empty
+// room stream slot, once its exported channel assets are present.
 RoomStreamBinding BindRoomCutsceneStream(Cutscene::StreamHost& host,
-                                         std::span<const std::uint8_t> bytes);
+                                         const Content::AudioStreamInfo& info);
 // Stops and unbinds the room stream; 1 when one was bound, otherwise 0.
 int UnbindRoomCutsceneStream(Cutscene::StreamHost& host);
 }  // namespace VS::Audio

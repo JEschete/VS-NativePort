@@ -14,7 +14,7 @@
 #include <type_traits>
 #include <vector>
 
-#include "Content/PFile.hpp"
+#include "Content/EffectPackage.hpp"
 #include "Core/Log.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Effects/ActionEffectCallbacksLive.hpp"
@@ -24,7 +24,6 @@
 #include "Effects/EffectResourcesLive.hpp"
 #include "Effects/EffectScript.hpp"
 #include "Effects/Package.hpp"
-#include "Effects/PackageExtents.hpp"
 #include "Effects/ParticleEmitterLive.hpp"
 #include "Effects/Particles.hpp"
 #include "Effects/Runtime.hpp"
@@ -78,34 +77,24 @@ void ReportRefusal(const char* entry) {
 }
 
 [[nodiscard]] ScriptCursor CursorOf(const LiveEffectInstance& instance) {
-  return {.program = LiveEffectPrograms(instance.script),
-          .offset = instance.script_offset};
+  if (instance.script == nullptr) {
+    return {.script = {}, .index = instance.script_index};
+  }
+  return {.script = *instance.script, .index = instance.script_index};
 }
 
-// Stores the cursor's offset back, reporting where a read was refused.
+// Stores the cursor's index back, reporting where a fetch or operand was
+// refused.
 void Settle(LiveEffectInstance& instance, const ScriptCursor& cursor,
             bool refused) {
-  instance.script_offset = cursor.offset;
+  instance.script_index = cursor.index;
   if (refused && ShouldReport(refusedReads)) {
     VS::Core::LogWarn(
         "effects",
-        "effect script: read at {:#x} refused: program has {} bytes "
-        "({} refusals)",
-        cursor.offset, cursor.program.size(), refusedReads);
+        "effect script: instruction {} refused: the script has {} "
+        "instructions ({} refusals)",
+        cursor.index, cursor.script.size(), refusedReads);
   }
-}
-
-template <typename Value, typename Read>
-[[nodiscard]] Value ReadOperand(LiveEffectInstance* instance, const char* entry,
-                                Read read) {
-  if (instance == nullptr) {
-    ReportRefusal(entry);
-    return 0;
-  }
-  auto cursor = CursorOf(*instance);
-  const std::optional<Value> value = read(cursor);
-  Settle(*instance, cursor, !value);
-  return value.value_or(0);
 }
 
 template <typename Step>
@@ -116,15 +105,16 @@ template <typename Step>
     return HandlerResult(ScriptStep::kEnd);
   }
   auto cursor = CursorOf(*instance);
-  // The operand steps end the instance only when their operand is refused.
+  // The target steps end the instance only when their operand is refused.
   const ScriptStep result = step(cursor);
   Settle(*instance, cursor, result == ScriptStep::kEnd);
   return HandlerResult(result);
 }
 
-// Reports a refused operand opcode; Settle reports refused reads.
+// Reports a refused operand opcode at instruction `at`; Settle reports
+// refused operands.
 void ReportOpcodeRefusal(const char* entry, ScriptRefusal refusal,
-                         std::uint16_t offset) {
+                         std::uint16_t at) {
   switch (refusal) {
     case ScriptRefusal::kOperand:
       return;
@@ -132,17 +122,18 @@ void ReportOpcodeRefusal(const char* entry, ScriptRefusal refusal,
       if (ShouldReport(refusedRegisters)) {
         VS::Core::LogWarn(
             "effects",
-            "effect script: {} before {:#x} names a register past the "
+            "effect script: {} at instruction {} names a register past the "
             "{} registers ({} refusals)",
-            entry, offset, kScriptRegisters, refusedRegisters);
+            entry, at, kScriptRegisters, refusedRegisters);
       }
       return;
     case ScriptRefusal::kDefinition:
       if (ShouldReport(refusedDefinitions)) {
         VS::Core::LogWarn("effects",
-                          "effect script: {} before {:#x} names a particle "
-                          "definition past the package's {} ({} refusals)",
-                          entry, offset, LiveParticleDefinitionCount(),
+                          "effect script: {} at instruction {} names a "
+                          "particle definition past the package's {} ({} "
+                          "refusals)",
+                          entry, at, LiveParticleDefinitionCount(),
                           refusedDefinitions);
       }
       return;
@@ -150,26 +141,27 @@ void ReportOpcodeRefusal(const char* entry, ScriptRefusal refusal,
       if (ShouldReport(refusedPresets)) {
         VS::Core::LogWarn(
             "effects",
-            "effect script: {} before {:#x} names a colour preset past "
+            "effect script: {} at instruction {} names a colour preset past "
             "the {} presets ({} refusals)",
-            entry, offset, kParticleColorPresets, refusedPresets);
+            entry, at, kParticleColorPresets, refusedPresets);
       }
       return;
     case ScriptRefusal::kTimeline:
       if (ShouldReport(refusedTimelines)) {
         VS::Core::LogWarn("effects",
-                          "effect script: {} before {:#x} needs a timeline the "
-                          "instance has not loaded ({} refusals)",
-                          entry, offset, refusedTimelines);
+                          "effect script: {} at instruction {} needs a "
+                          "timeline the instance has not loaded ({} "
+                          "refusals)",
+                          entry, at, refusedTimelines);
       }
       return;
     case ScriptRefusal::kRenderer:
       if (ShouldReport(refusedRenderers)) {
         VS::Core::LogWarn(
             "effects",
-            "effect script: {} before {:#x} names a renderer past the "
+            "effect script: {} at instruction {} names a renderer past the "
             "{} script renderers ({} refusals)",
-            entry, offset, kScriptRenderers, refusedRenderers);
+            entry, at, kScriptRenderers, refusedRenderers);
       }
       return;
   }
@@ -185,10 +177,11 @@ template <typename Opcode>
     return HandlerResult(ScriptStep::kEnd);
   }
   auto cursor = CursorOf(*instance);
+  const auto running = static_cast<std::uint16_t>(cursor.index - 1);
   const OpcodeStep step = opcode(*instance, cursor);
   const auto refusal = step ? std::nullopt : std::optional{step.error()};
   Settle(*instance, cursor, refusal == ScriptRefusal::kOperand);
-  if (refusal) ReportOpcodeRefusal(entry, *refusal, cursor.offset);
+  if (refusal) ReportOpcodeRefusal(entry, *refusal, running);
   return HandlerResult(step.value_or(ScriptStep::kEnd));
 }
 
@@ -218,14 +211,12 @@ void StoreRegisters(LiveEffectInstance& instance,
 
 // The package's transforms, up to the instance's slots.
 [[nodiscard]] std::size_t PackageTransformCount() {
-  const std::optional<PackageParameters> parameters = ReadPackageParameters(
-      LiveBoundPackageBlock(PackageBlockType::kParameters));
-  if (!parameters) return 0;
-  const std::size_t counted = parameters->transform_count;
+  if (VS::Effects::package == nullptr) return 0;
+  const std::size_t counted = VS::Effects::package->transform_count;
   if (counted > kEffectTransformSlots && ShouldReport(clampedTransforms)) {
     VS::Core::LogWarn(
         "effects",
-        "effect script: block 9 counts {} transforms; heights apply to "
+        "effect script: the package counts {} transforms; heights apply to "
         "the instance's {} ({} clamps)",
         counted, kEffectTransformSlots, clampedTransforms);
   }
@@ -233,12 +224,8 @@ void StoreRegisters(LiveEffectInstance& instance,
 }
 
 [[nodiscard]] std::span<LiveParticleDefinition> PackageDefinitions() {
-  if (VS::Effects::package == nullptr ||
-      VS::Effects::package->particle_definitions == nullptr) {
-    return {};
-  }
-  return {VS::Effects::package->particle_definitions->Definitions(),
-          LiveParticleDefinitionCount()};
+  if (VS::Effects::package == nullptr) return {};
+  return VS::Effects::package->particle_definitions;
 }
 
 // Runs a colour opcode over the package's definitions' curves, storing them
@@ -304,22 +291,23 @@ PresetTables() {
   return tables;
 }
 
-// The timeline ids and timeline count a root instance's register timelines
-// map through. A package without block 9 maps none.
+// The timeline map and timeline count a root instance's register timelines
+// map through. A package without parameters maps none.
 [[nodiscard]] TimelineRemap PackageTimelineRemap() {
   TimelineRemap remap{};
-  if (const auto parameters = ReadPackageParameters(
-          LiveBoundPackageBlock(PackageBlockType::kParameters))) {
-    remap.ids = parameters->timeline_ids;
+  const LiveEffectPackage* bound = VS::Effects::package;
+  if (bound != nullptr && bound->parameters != nullptr) {
+    const auto& map = bound->parameters->timeline_map;
+    const std::size_t mapped = std::min(map.size(), remap.map.size());
+    std::ranges::copy(std::span{map}.first(mapped), remap.map.begin());
   } else if (ShouldReport(unmappedTimelines)) {
     VS::Core::LogWarn("effects",
-                      "effect script: the package binds no block 9; register "
+                      "effect script: the package has no parameters; register "
                       "timelines load unmapped ({} times)",
                       unmappedTimelines);
   }
-  if (const auto count = Content::PFileTimelineCount(
-          LiveBoundPackageBlock(PackageBlockType::kTimelines))) {
-    remap.timeline_count = *count;
+  if (bound != nullptr && !bound->timelines.empty()) {
+    remap.timeline_count = static_cast<std::int32_t>(bound->timelines.size());
   }
   return remap;
 }
@@ -333,8 +321,8 @@ class InstanceEffectHost final : public ScriptEffectHost {
   void LoadTimeline(std::uint8_t index) override {
     LiveLoadEffectTimeline(instance_, index, 0);
   }
-  void TickTimeline(std::uint16_t child_offset) override {
-    LiveTickEffectTimeline(instance_, child_offset);
+  void TickTimeline(std::uint16_t child_script_index) override {
+    LiveTickEffectTimeline(instance_, child_script_index);
   }
   void FreeTimeline() override {
     Core::Memory::FreeLiveFromHighEnd(instance_->context.timeline);
@@ -351,7 +339,7 @@ class InstanceEffectHost final : public ScriptEffectHost {
   // endpoints, priority, parent and token as whatever its stack held; the
   // child takes the instance's endpoints, priority and token, without a
   // parent.
-  void SpawnScript(std::uint16_t script_offset) override {
+  void SpawnScript(std::uint16_t script_index) override {
     LiveEffectInstanceTargets& context = instance_->context;
     LiveEffectSpawnRequest spawn{};
     spawn.source = &context.source;
@@ -360,7 +348,7 @@ class InstanceEffectHost final : public ScriptEffectHost {
     spawn.emit_to = &context.emit_to;
     spawn.priority = static_cast<std::uint8_t>(instance_->priority);
     spawn.script = instance_->script;
-    spawn.script_offset = script_offset;
+    spawn.script_index = script_index;
     spawn.token = static_cast<std::uint8_t>(instance_->token);
     spawn.combat_action = context.combat_action;
     (void)LiveCreatePrimaryEffectInstance(&spawn);
@@ -390,16 +378,23 @@ template <typename Step>
   return HandlerResult(step(*instance, host));
 }
 
-// The instance a frame's run reads and dispatches through the handler table.
+// The instance a frame's run fetches and dispatches through the handler
+// table.
 class InstanceMachine final : public ScriptMachine {
  public:
   explicit InstanceMachine(LiveEffectInstance* instance)
       : instance_(instance) {}
 
+  // A null script or an index past the script is an invalid instruction
+  // that ends the instance; yielding would refetch it every frame.
   std::optional<std::uint8_t> NextOpcode() override {
     auto cursor = CursorOf(*instance_);
-    const auto opcode = ReadScriptByte(cursor);
+    const auto opcode = FetchScriptOpcode(cursor);
     Settle(*instance_, cursor, !opcode);
+    if (!opcode) {
+      LiveReportEffectDiagnostic(
+          static_cast<int>(EffectDiagnostic::kInvalidInstruction));
+    }
     return opcode;
   }
 
@@ -409,9 +404,9 @@ class InstanceMachine final : public ScriptMachine {
       if (ShouldReport(refusedOpcodes)) {
         VS::Core::LogWarn(
             "effects",
-            "effect script: opcode {:#x} at {:#x} has no handler ({} "
-            "refusals)",
-            opcode, static_cast<std::uint16_t>(instance_->script_offset - 1),
+            "effect script: opcode {:#x} at instruction {} has no handler "
+            "({} refusals)",
+            opcode, static_cast<std::uint16_t>(instance_->script_index - 1),
             refusedOpcodes);
       }
       return std::nullopt;
@@ -423,17 +418,6 @@ class InstanceMachine final : public ScriptMachine {
   LiveEffectInstance* instance_;
 };
 }  // namespace
-
-// decomp: func_800D46DC (src/BATTLE/BATTLE.PRG/5BF94.c:6499)
-void LiveBranchEffectScriptIf(int condition, LiveEffectInstance* instance) {
-  if (instance == nullptr) {
-    ReportRefusal("branch");
-    return;
-  }
-  auto cursor = CursorOf(*instance);
-  const bool moved = BranchScriptIf(condition != 0, cursor);
-  Settle(*instance, cursor, !moved);
-}
 
 // decomp: func_800D4720 (src/BATTLE/BATTLE.PRG/5BF94.c:6508)
 int LiveYieldEffectScriptAtOffset(LiveEffectInstance* instance) {
@@ -455,20 +439,6 @@ int LiveEndEffectScript(LiveEffectInstance* /*instance*/) {
 // decomp: func_800D4DA8 (src/BATTLE/BATTLE.PRG/5BF94.c:6706)
 int LiveContinueEffectScript(LiveEffectInstance* /*instance*/) {
   return HandlerResult(ContinueScript());
-}
-
-// decomp: func_800D5170 (src/BATTLE/BATTLE.PRG/5BF94.c:6796)
-std::uint8_t LiveReadScriptByte(LiveEffectInstance* instance) {
-  return ReadOperand<std::uint8_t>(
-      instance, "read byte",
-      [](ScriptCursor& cursor) { return ReadScriptByte(cursor); });
-}
-
-// decomp: func_800D5198 (src/BATTLE/BATTLE.PRG/5BF94.c:6798)
-std::uint16_t LiveReadScriptHalfword(LiveEffectInstance* instance) {
-  return ReadOperand<std::uint16_t>(
-      instance, "read halfword",
-      [](ScriptCursor& cursor) { return ReadScriptHalfword(cursor); });
 }
 
 // decomp: func_800D51D8 (src/BATTLE/BATTLE.PRG/5BF94.c:6805)

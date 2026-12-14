@@ -1,13 +1,13 @@
 #pragma once
 // Hand-maintained (tools/port/owned.csv).
 
-#include <cstddef>
-#include <cstdint>
-#include <span>
-
 namespace VS::Audio {
 struct CommandParams;
 }  // namespace VS::Audio
+
+namespace VS::Content {
+struct AudioStreamInfo;
+}  // namespace VS::Content
 
 // Bindings from the sound command table and the effect package loader to the
 // typed cutscene stream commands (StreamControl.cpp) over the driver's stream
@@ -22,14 +22,16 @@ void StopLiveStream(VS::Audio::CommandParams* params);
 void SetLiveStreamVolume(VS::Audio::CommandParams* params);
 void SlideLiveStreamVolume(VS::Audio::CommandParams* params);
 void SetLiveStreamPan(VS::Audio::CommandParams* params);
-// The bytes of the stream bound to the room stream slot; empty when none is.
-std::span<std::uint8_t> LiveBoundStreamBytes();
+// Whether `identity` names the stream bound to the room stream slot.
+bool LiveIsBoundStream(const void* identity);
 }  // namespace VS::Audio::Cutscene
 
 namespace VS::Audio {
-// Binds the AKAO stream occupying `byte_count` bytes at `data` to the room
-// stream slot; returns its handle, or 0 when the slot is taken or the stream
-// or its exported assets are invalid. The package keeps owning the bytes.
-int BindLiveRoomCutsceneStream(void* data, std::size_t byte_count);
+// Binds the converted stream `info` describes to the room stream slot under
+// `identity`, the pointer stream commands name it by (compared, never read
+// through); returns its handle, or 0 when the slot is taken, `identity` is
+// null or the stream's exported assets are missing.
+int BindLiveRoomCutsceneStream(const Content::AudioStreamInfo& info,
+                               void* identity);
 int UnbindLiveRoomCutsceneStream();
 }  // namespace VS::Audio

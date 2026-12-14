@@ -21,7 +21,6 @@
 #include "Core/RandomLive.hpp"
 #include "Effects/CurvesLive.hpp"
 #include "Effects/Package.hpp"
-#include "Effects/PackageExtents.hpp"
 #include "Effects/ParticleEmitterLive.hpp"
 #include "Effects/ParticleTextureAnimationLive.hpp"
 #include "Effects/Particles.hpp"
@@ -45,10 +44,7 @@ using VS::Core::Math::VECTOR;
 namespace VS::Effects {
 namespace {
 using InstanceTransforms = decltype(LiveEffectInstance::transforms);
-using PackageCurves = decltype(LiveEffectPackage::curves);
 constexpr std::size_t kTransformCount = std::tuple_size_v<InstanceTransforms>;
-constexpr std::size_t kCurveSlots = std::tuple_size_v<PackageCurves>;
-static_assert(kCurveSlots == kEffectCurveCapacity);
 static_assert(sizeof(LiveParticleDefinition) == kParticleDefinitionBytes);
 
 // The two emitter states (TemplateLiveState.hpp): the five-sample state of
@@ -169,15 +165,15 @@ void StoreScratch(const TrailOriginScratch& values,
   scratch.ring_positions = values.ring_positions;
 }
 
-// The current package's definition `index`, or null when its recorded
-// definition block does not hold it.
+// The current package's definition `index`, or null when the package does not
+// hold it.
 LiveParticleDefinition* Definition(std::size_t index) {
   if (VS::Effects::package == nullptr ||
-      VS::Effects::package->particle_definitions == nullptr ||
-      index >= LiveParticleDefinitionCount()) {
+      index >= LiveParticleDefinitionCount() ||
+      index >= VS::Effects::package->particle_definitions.size()) {
     return nullptr;
   }
-  return &VS::Effects::package->particle_definitions->Definitions()[index];
+  return &VS::Effects::package->particle_definitions[index];
 }
 
 template <typename Emitter>
@@ -188,7 +184,8 @@ SamplesOf<Emitter> Transparency(std::string_view overlay,
   const std::size_t curve = definition.transparency_curve;
   if (curve == 0) return samples;
   const std::size_t bound = LiveEffectCurveCount();
-  if (curve >= bound) {
+  const LiveEffectCurves* curves = VS::Effects::package->curves;
+  if (curves == nullptr || curve >= bound || curve >= curves->size()) {
     VS::Core::LogWarn("effects",
                       "{} trail emitter: transparency curve {} is outside the "
                       "package's {} bound curves; using opaque samples",
@@ -196,8 +193,7 @@ SamplesOf<Emitter> Transparency(std::string_view overlay,
     return samples;
   }
   const auto sampled = EmitterLayout<Emitter>::kSample(
-      {VS::Effects::package->curves[curve],
-       VS::Effects::package->curve_block->Size(curve)});
+      std::span<const std::uint8_t>((*curves)[curve]));
   if (sampled.clamped) {
     VS::Core::LogDebug("effects",
                        "{} trail emitter: one-entry transparency curve {} "

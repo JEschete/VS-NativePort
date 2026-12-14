@@ -18,9 +18,9 @@ struct LiveRendererSlot;
 // host bound to the current effect package and instance, the GTE, the BIOS
 // generator, the emitter's texture animation and transparency samples and the
 // frame's ordering table and primitive buffer, and store the scratch and
-// trails back. Curves and textures are read only within the current package's
-// recorded extents (PackageExtents.hpp); a stage whose data the package lacks
-// samples 0 or draws nothing, with a diagnostic, instead of indexing past it.
+// trails back. Curves and textures are read only within what the current
+// package binds; a stage whose data the package lacks samples 0 or draws
+// nothing, with a diagnostic, instead of indexing past it.
 // The behavior catalog (Behaviors.hpp) runs each overlay's emitter lifecycle
 // (TrailEmitterLive.hpp) with its own emission cursor and stage set.
 namespace VS::Effects::Templates {

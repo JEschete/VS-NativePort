@@ -3,27 +3,25 @@
 
 #include <algorithm>
 #include <array>
-#include <bit>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
+#include <limits>
 #include <optional>
 #include <span>
 #include <string_view>
 #include <type_traits>
-#include <utility>
+#include <vector>
 
 #include "Audio/SfxLive.hpp"
 #include "Audio/StreamLive.hpp"
-#include "Content/PFile.hpp"
+#include "Content/EffectPackage.hpp"
 #include "Core/Log.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Effects/ActionRequest.hpp"
 #include "Effects/CameraLive.hpp"
 #include "Effects/CurvesLive.hpp"
 #include "Effects/EffectInstancesLive.hpp"
-#include "Effects/EffectResources.hpp"
-#include "Effects/EffectResourcesLive.hpp"
+#include "Effects/Package.hpp"
 #include "Effects/ParticleEmitterLive.hpp"
 #include "Effects/Particles.hpp"
 #include "Effects/Runtime.hpp"
@@ -34,6 +32,7 @@
 #include "Effects/TimelinePlayback.hpp"
 #include "Effects/TimelineTrackKeys.hpp"
 #include "Effects/TimelineTracksLive.hpp"
+#include "Input/Controller.hpp"
 #include "Input/ControllerLive.hpp"
 
 using VS::Core::Math::SVECTOR;
@@ -45,38 +44,15 @@ using Instance = LiveEffectInstance;
 constexpr auto kActionTargets = std::tuple_size_v<decltype(Request::targets)>;
 constexpr auto kTransforms = std::tuple_size_v<decltype(Instance::transforms)>;
 constexpr auto kRenderers = std::extent_v<decltype(effectRenderers)>;
-// Particle and sound keys are one word, renderer and shake keys two and
-// vibration keys one halfword.
-constexpr std::size_t kOneWordKey = 1;
-constexpr std::size_t kTwoWordKey = 2;
-constexpr std::size_t kVibrationKeyHalfwords = 1;
-// A renderer key's second word holds its parameter's high half; the shake
-// track starts its first key's channels, the key's second word.
-constexpr std::size_t kSecondKeyWord = 1;
 constexpr std::size_t kChildActorRegister = 1;
 constexpr std::uint32_t kAllMotors = 0xFF;
 constexpr int kEffectVibrationOwner = 1;
 // A child track's key parameter holds its delay and next action target.
 constexpr int kChildIndexShift = 16;
 constexpr std::uint32_t kChildDelayMask = 0xFFFF;
+// A timeline counts its tracks in a byte.
+constexpr std::size_t kMaxTracks = std::numeric_limits<std::uint8_t>::max();
 constexpr std::string_view kVibrationCall = "vibration track";
-// A child key is nine bytes, stored as ChildTrackKey lays them out.
-constexpr std::size_t kChildTrackKeyBytes = 9;
-static_assert(sizeof(ChildTrackKey) == kChildTrackKeyBytes);
-static_assert(std::is_trivially_copyable_v<ChildTrackKey>);
-// The timeline load bounds each track's keys by these readers' strides.
-static_assert(TimelineKeyStride(TimelineTrackKind::kParticleEmission) ==
-              kOneWordKey * sizeof(std::uint32_t));
-static_assert(TimelineKeyStride(TimelineTrackKind::kSound) ==
-              kOneWordKey * sizeof(std::uint32_t));
-static_assert(TimelineKeyStride(TimelineTrackKind::kChildEffects) ==
-              kChildTrackKeyBytes);
-static_assert(TimelineKeyStride(TimelineTrackKind::kRenderer) ==
-              kTwoWordKey * sizeof(std::uint32_t));
-static_assert(TimelineKeyStride(TimelineTrackKind::kVibration) ==
-              kVibrationKeyHalfwords * sizeof(std::uint16_t));
-static_assert(TimelineKeyStride(TimelineTrackKind::kCameraShake) ==
-              kTwoWordKey * sizeof(std::uint32_t));
 
 [[nodiscard]] LiveEffectTimeline* TimelineOf(LiveEffectInstance* instance,
                                              std::string_view call) {
@@ -110,14 +86,36 @@ int Finish(TrackStep step, LiveTimelineTrack* track) {
   return 0;
 }
 
+// A motor's envelope as the controller plays it, copied field by field.
+[[nodiscard]] Input::VibrationMotorSteps MotorStepsOf(
+    const Content::EffectVibrationEnvelope& envelope) {
+  Input::VibrationMotorSteps motor;
+  motor.steps.reserve(envelope.steps.size());
+  for (const Content::EffectVibrationStep& step : envelope.steps) {
+    motor.steps.push_back({.frames = step.frames, .level = step.level});
+  }
+  motor.end_level = envelope.end_level;
+  return motor;
+}
+
+[[nodiscard]] Input::VibrationSteps VibrationStepsOf(
+    const Content::EffectVibrationPattern& pattern) {
+  Input::VibrationSteps steps;
+  std::span(steps.motors)[static_cast<std::size_t>(Input::Motor::kSmall)] =
+      MotorStepsOf(pattern.small_motor);
+  std::span(steps.motors)[static_cast<std::size_t>(Input::Motor::kLarge)] =
+      MotorStepsOf(pattern.large_motor);
+  return steps;
+}
+
 class LivePlaybackHost final : public TimelinePlaybackHost {
  public:
   LivePlaybackHost(LiveEffectInstance& instance, LiveEffectTimeline& timeline,
-                   Request* request = nullptr, int child_script_offset = 0)
+                   Request* request = nullptr, int child_script_index = 0)
       : instance_(&instance),
         timeline_(&timeline),
         request_(request),
-        child_script_offset_(child_script_offset) {}
+        child_script_index_(child_script_index) {}
 
   bool FrameHeld() override {
     return (static_cast<std::uint8_t>(timeline_->flags) & kTimelineFrameHeld) !=
@@ -160,18 +158,16 @@ class LivePlaybackHost final : public TimelinePlaybackHost {
         instance_, std::span(effectRenderers)[renderer], parameters));
   }
   void Vibrate(std::uint8_t pattern) override {
-    const std::span<const std::byte> block =
-        LiveBoundPackageBlock(PackageBlockType::kSoundSequences);
-    const auto offset = VibrationPatternOffset(block, pattern);
-    if (!offset) {
-      RefuseTimelineCall("vibration track",
-                         "a pattern outside the package's block 11");
+    if (VS::Effects::package == nullptr ||
+        pattern >= VS::Effects::package->vibrations.size()) {
+      RefuseTimelineCall(kVibrationCall, "a pattern past the package's");
       return;
     }
-    // The package may be released while the pattern plays: the slot keeps a
-    // copy.
-    static_cast<void>(Input::StartLiveOwnedVibrationPattern(
-        block.subspan(*offset), kAllMotors, kEffectVibrationOwner));
+    // The slot keeps its own steps, so the package may be released while the
+    // pattern plays.
+    static_cast<void>(Input::StartLiveOwnedVibrationSteps(
+        VibrationStepsOf(VS::Effects::package->vibrations[pattern]), kAllMotors,
+        kEffectVibrationOwner));
   }
   void ShakeCamera(const ShakeChannels& channels) override {
     LiveStartCameraShakeChannels(
@@ -186,12 +182,13 @@ class LivePlaybackHost final : public TimelinePlaybackHost {
   LiveEffectInstance* instance_;
   LiveEffectTimeline* timeline_;
   Request* request_;
-  int child_script_offset_;
+  int child_script_index_;
 };
 
 bool LivePlaybackHost::SpawnChild(std::size_t target,
                                   std::optional<std::uint8_t> actor) {
-  if (request_ == nullptr || target >= kActionTargets) {
+  if (VS::Effects::package == nullptr || request_ == nullptr ||
+      target >= kActionTargets) {
     RefuseTimelineCall("child effect track", "no action target");
     return false;
   }
@@ -201,8 +198,8 @@ bool LivePlaybackHost::SpawnChild(std::size_t target,
   spawn.emit_from = &request_->source;
   spawn.target = &endpoint;
   spawn.emit_to = &endpoint;
-  spawn.script = VS::Effects::package->programs;
-  spawn.script_offset = child_script_offset_;
+  spawn.script = VS::Effects::package->script;
+  spawn.script_index = child_script_index_;
   spawn.parent = instance_;
   spawn.token = static_cast<std::uint8_t>(instance_->token);
   spawn.combat_action = instance_->context.combat_action;
@@ -218,22 +215,16 @@ bool LivePlaybackHost::SpawnChild(std::size_t target,
   return true;
 }
 
-// Runs a track's tick on its current key of `units_per_key` units.
-template <typename Unit, typename Tick>
+// Runs a track's tick on its current key.
+template <typename Track, typename Tick>
 int RunTrack(LiveEffectInstance* instance, LiveTimelineTrack* track,
-             std::string_view call, std::size_t units_per_key, Tick tick) {
+             std::string_view call, Tick tick) {
   LiveEffectTimeline* timeline = TimelineOf(instance, call);
   if (timeline == nullptr) return 0;
-  const auto key = TimelineKeyUnits<Unit>(track, units_per_key, call);
-  if (key.empty()) return 0;
+  const auto* key = CurrentTimelineKey<Track>(track, call);
+  if (key == nullptr) return 0;
   LivePlaybackHost host(*instance, *timeline);
-  return Finish(tick(key, timeline->frame, host), track);
-}
-
-[[nodiscard]] ChildTrackKey ChildKeyOf(const LiveTimelineTrack& track) {
-  ChildTrackKey key;
-  std::memcpy(&key, track.keys, sizeof key);
-  return key;
+  return Finish(tick(*key, timeline->frame, host), track);
 }
 
 [[nodiscard]] ChildTarget ChildTargetOf(const LiveActionEffectTarget& at) {
@@ -259,26 +250,33 @@ void StoreChildState(const ChildTrackState& state, LiveEffectInstance& instance,
   instance.child_count = state.child_count;
 }
 
+// A typed timeline of the bound package with its tracks' shapes, checked
+// before the load replaces the current timeline.
+struct BoundTimeline {
+  const Content::EffectTimeline* definition{};
+  std::array<TimelineTrackShape, kMaxTracks> shapes{};
+  std::size_t track_count{};
+
+  [[nodiscard]] std::span<const TimelineTrackShape> Shapes() const {
+    return std::span(shapes).first(track_count);
+  }
+};
+
 class LiveTimelineLoadHost final : public TimelineLoadHost {
  public:
-  LiveTimelineLoadHost(LiveEffectTimeline& timeline,
-                       const Content::PFileTimeline& section,
-                       std::span<const std::byte> block)
-      : tracks_(timeline.Tracks().first(section.tracks.size())),
-        section_(&section),
-        block_(block) {}
+  LiveTimelineLoadHost(LiveEffectTimeline& timeline, const BoundTimeline& bound)
+      : tracks_(timeline.Tracks().first(bound.track_count)), bound_(&bound) {}
 
-  // The track's entry, which ReadPFileTimeline has checked; its keys lie
-  // inside the block from a word boundary.
-  std::uint16_t TrackHeader(std::size_t track) override {
-    const Content::PFileTimelineTrack& entry = section_->tracks[track];
-    tracks_[track].keys = reinterpret_cast<const std::uint32_t*>(
-        block_.subspan(entry.data_offset).data());
-    return entry.header;
+  // The track's shape, checked by BoundTimelineOf; the track runs its typed
+  // definition.
+  TimelineTrackShape TrackShape(std::size_t track) override {
+    tracks_[track].definition = &bound_->definition->tracks[track];
+    return bound_->Shapes()[track];
   }
   void StartTrack(std::size_t track, const TimelineTrackStart& start) override {
     LiveTimelineTrack& slot = tracks_[track];
-    slot.header = std::bit_cast<LiveTimelineTrackHeader>(start.header);
+    slot.header = {.kind = start.shape.kind,
+                   .key_count = start.shape.key_count};
     slot.key_index = start.key_index;
     slot.curve_frame = start.timers.curve_frame;
     slot.key_timer = start.timers.key_timer;
@@ -288,47 +286,56 @@ class LiveTimelineLoadHost final : public TimelineLoadHost {
 
  private:
   std::span<LiveTimelineTrack> tracks_;
-  const Content::PFileTimeline* section_;
-  std::span<const std::byte> block_;
+  const BoundTimeline* bound_;
 };
 
-// Timeline section `timeline_index` of the bound package's timeline block,
-// every track's entry and keys inside the block; nullopt (refused) otherwise.
-[[nodiscard]] std::optional<Content::PFileTimeline> BoundTimelineSection(
-    std::span<const std::byte> block, int timeline_index) {
-  if (block.empty()) {
-    RefuseTimelineCall("load", "no bound timeline block");
+// Timeline `timeline_index` of the bound package and its tracks' shapes;
+// nullopt (refused) without it or for more tracks or keys than the timeline's
+// headers count.
+[[nodiscard]] std::optional<BoundTimeline> BoundTimelineOf(int timeline_index) {
+  if (VS::Effects::package == nullptr) {
+    RefuseTimelineCall("load", "no effect package");
     return std::nullopt;
   }
   if (timeline_index < 0) {
     RefuseTimelineCall("load", "a negative timeline index");
     return std::nullopt;
   }
-  // Track keys are read as words from their block offset.
-  constexpr std::uintptr_t kKeyWordAlignment = alignof(std::uint32_t);
-  if (std::bit_cast<std::uintptr_t>(block.data()) % kKeyWordAlignment != 0) {
-    RefuseTimelineCall("load", "a timeline block off a word boundary");
+  const std::span<const Content::EffectTimeline> timelines =
+      VS::Effects::package->timelines;
+  const auto index = static_cast<std::size_t>(timeline_index);
+  if (index >= timelines.size()) {
+    RefuseTimelineCall("load", "a timeline past the package's");
     return std::nullopt;
   }
-  auto section = Content::ReadPFileTimeline(
-      block, static_cast<std::size_t>(timeline_index), &TimelineTrackKeyBytes);
-  if (!section) {
-    RefuseTimelineCall("load", Content::Describe(section.error()));
+  const Content::EffectTimeline& definition = timelines[index];
+  if (definition.tracks.size() > kMaxTracks) {
+    RefuseTimelineCall("load", "more tracks than a timeline counts");
     return std::nullopt;
   }
-  return std::move(*section);
+  BoundTimeline bound{.definition = &definition,
+                      .track_count = definition.tracks.size()};
+  for (std::size_t track = 0; track < bound.track_count; ++track) {
+    const auto shape = TimelineTrackShapeOf(definition.tracks[track]);
+    if (!shape) {
+      RefuseTimelineCall("load", "a track its header cannot count");
+      return std::nullopt;
+    }
+    std::span(bound.shapes)[track] = *shape;
+  }
+  return bound;
 }
 
 int TickTrack(LiveEffectInstance* instance, LiveTimelineTrack* track,
               TimelineTrackKind kind, bool all_targets,
-              int child_script_offset) {
+              int child_script_index) {
   switch (kind) {
     case TimelineTrackKind::kParticleEmission:
       return LiveTickParticleEmissionTrack(instance, track);
     case TimelineTrackKind::kSound:
       return LiveTickEffectSoundTrack(instance, track);
     case TimelineTrackKind::kChildEffects:
-      return LiveTickChildEffectTrack(instance, track, child_script_offset);
+      return LiveTickChildEffectTrack(instance, track, child_script_index);
     case TimelineTrackKind::kRenderer:
       return LiveTickEffectRendererTrack(instance, track);
     case TimelineTrackKind::kVibration:
@@ -355,11 +362,11 @@ int TickTrack(LiveEffectInstance* instance, LiveTimelineTrack* track,
 class LiveTimelineRunner final : public TimelineRunner {
  public:
   LiveTimelineRunner(LiveEffectInstance& instance, LiveEffectTimeline& timeline,
-                     int child_script_offset)
+                     int child_script_index)
       : instance_(&instance),
         tracks_(timeline.Tracks()),
         flags_(&timeline.flags),
-        child_script_offset_(child_script_offset) {}
+        child_script_index_(child_script_index) {}
 
   std::uint8_t Flags() override { return *flags_; }
   std::uint8_t KindOf(std::size_t track) override {
@@ -368,7 +375,7 @@ class LiveTimelineRunner final : public TimelineRunner {
   bool Tick(std::size_t track, TimelineTrackKind kind,
             bool all_targets) override {
     return TickTrack(instance_, &tracks_[track], kind, all_targets,
-                     child_script_offset_) != 0;
+                     child_script_index_) != 0;
   }
   void UnknownKind(std::size_t /*track*/, std::uint8_t /*kind*/) override {
     RefuseTimelineCall("tick", "a track kind without a tick");
@@ -378,25 +385,22 @@ class LiveTimelineRunner final : public TimelineRunner {
   LiveEffectInstance* instance_;
   std::span<LiveTimelineTrack> tracks_;
   const std::uint8_t* flags_;
-  int child_script_offset_;
+  int child_script_index_;
 };
 }  // namespace
 
-// decomp: func_800D55A4 (src/BATTLE/BATTLE.PRG/5BF94.c:6879): the section is
-// checked whole before the current timeline is replaced, so a section with a
-// track outside the block keeps the current timeline.
+// decomp: func_800D55A4 (src/BATTLE/BATTLE.PRG/5BF94.c:6879): the timeline is
+// checked whole before the current one is replaced, so a timeline the headers
+// cannot count keeps the current one.
 void LiveLoadEffectTimeline(LiveEffectInstance* instance, int timeline_index,
                             int /*unused*/) {
   if (instance == nullptr) {
     RefuseTimelineCall("load", "no effect instance");
     return;
   }
-  const std::span<const std::byte> block =
-      LiveBoundPackageBlock(PackageBlockType::kTimelines);
-  const auto section = BoundTimelineSection(block, timeline_index);
-  if (!section) return;
-  // The original keeps the count word's low byte.
-  const auto track_count = static_cast<std::uint8_t>(section->tracks.size());
+  const auto bound = BoundTimelineOf(timeline_index);
+  if (!bound) return;
+  const auto track_count = static_cast<std::uint8_t>(bound->track_count);
   if (instance->context.timeline != nullptr) {
     Core::Memory::FreeLiveFromHighEnd(instance->context.timeline);
   }
@@ -411,7 +415,7 @@ void LiveLoadEffectTimeline(LiveEffectInstance* instance, int timeline_index,
   timeline->track_count = track_count;
   timeline->frame = 0;
   timeline->active_tracks = 0;
-  LiveTimelineLoadHost host(*timeline, *section, block);
+  LiveTimelineLoadHost host(*timeline, *bound);
   const LoadedTimeline loaded = LoadEffectTimeline(track_count, host);
   timeline->track_count = loaded.track_count;
   timeline->flags = loaded.flags;
@@ -423,14 +427,14 @@ void LiveLoadEffectTimeline(LiveEffectInstance* instance, int timeline_index,
 // decomp: func_800D57FC (src/BATTLE/BATTLE.PRG/5BF94.c:6944)
 int LiveTickParticleEmissionTrack(LiveEffectInstance* instance,
                                   LiveTimelineTrack* track) {
-  return RunTrack<std::uint32_t>(
-      instance, track, "particle emission track", kOneWordKey,
-      [track](std::span<const std::uint32_t> key, std::int16_t frame,
+  return RunTrack<Content::EffectParticleTrack>(
+      instance, track, "particle emission track",
+      [track](const Content::EffectParticleKey& key, std::int16_t frame,
               TimelinePlaybackHost& host) {
         TrackTimers timers{.curve_frame = track->curve_frame,
                            .key_timer = track->key_timer};
         const TrackStep step =
-            TickParticleEmissionTrack(key.front(), frame, timers, host);
+            TickParticleEmissionTrack(key, frame, timers, host);
         track->curve_frame = timers.curve_frame;
         track->key_timer = timers.key_timer;
         return step;
@@ -440,38 +444,35 @@ int LiveTickParticleEmissionTrack(LiveEffectInstance* instance,
 // decomp: func_800D5904 (src/BATTLE/BATTLE.PRG/5BF94.c:6968)
 int LiveTickEffectSoundTrack(LiveEffectInstance* instance,
                              LiveTimelineTrack* track) {
-  return RunTrack<std::uint32_t>(
-      instance, track, "sound track", kOneWordKey,
-      [](std::span<const std::uint32_t> key, std::int16_t frame,
+  return RunTrack<Content::EffectSoundTrack>(
+      instance, track, "sound track",
+      [](const Content::EffectSoundKey& key, std::int16_t frame,
          TimelinePlaybackHost& host) {
         // Without a package there is no stream to play.
         const std::int32_t stream =
             VS::Effects::package != nullptr
                 ? VS::Effects::package->auxiliary_sound_handle
                 : 0;
-        return TickSoundTrack(key.front(), frame, stream, host);
+        return TickSoundTrack(key, frame, stream, host);
       });
 }
 
 // decomp: func_800D5A98 (src/BATTLE/BATTLE.PRG/5BF94.c:6999)
 int LiveTickChildEffectTrack(LiveEffectInstance* instance,
-                             LiveTimelineTrack* track,
-                             int child_script_offset) {
+                             LiveTimelineTrack* track, int child_script_index) {
   constexpr std::string_view kCall = "child effect track";
   LiveEffectTimeline* timeline = TimelineOf(instance, kCall);
   Request* request = timeline != nullptr ? RequestOf(kCall) : nullptr;
   if (request == nullptr) return 0;
-  // The track reads its first key whichever key is current.
-  if (track == nullptr || track->keys == nullptr) {
-    RefuseTimelineCall(kCall, "no track keys");
-    return 0;
-  }
+  // A child track has its one key whichever key is current.
+  const auto* child = TimelineTrackOf<Content::EffectChildTrack>(track, kCall);
+  if (child == nullptr) return 0;
   std::array<ChildTarget, kActionTargets> targets{};
   std::ranges::transform(request->targets, targets.begin(), ChildTargetOf);
   ChildTrackState state = ChildStateOf(*instance, *track);
-  LivePlaybackHost host(*instance, *timeline, request, child_script_offset);
+  LivePlaybackHost host(*instance, *timeline, request, child_script_index);
   const TrackStep step = TickChildEffectTrack(
-      ChildKeyOf(*track), timeline->frame,
+      child->key, timeline->frame,
       FirstActionEntries(targets, request->count, kCall), state, host);
   StoreChildState(state, *instance, *track);
   return Finish(step, track);
@@ -480,14 +481,11 @@ int LiveTickChildEffectTrack(LiveEffectInstance* instance,
 // decomp: func_800D5D74 (src/BATTLE/BATTLE.PRG/5BF94.c:7063)
 int LiveTickEffectRendererTrack(LiveEffectInstance* instance,
                                 LiveTimelineTrack* track) {
-  return RunTrack<std::uint32_t>(
-      instance, track, "renderer track", kTwoWordKey,
-      [](std::span<const std::uint32_t> key, std::int16_t frame,
+  return RunTrack<Content::EffectRendererTrack>(
+      instance, track, "renderer track",
+      [](const Content::EffectRendererKey& key, std::int16_t frame,
          TimelinePlaybackHost& host) {
-        return TickRendererTrack(
-            {.timing = key.front(),
-             .parameter_high = static_cast<std::uint16_t>(key[kSecondKeyWord])},
-            frame, host);
+        return TickRendererTrack(key, frame, host);
       });
 }
 
@@ -496,9 +494,9 @@ int LiveTickControllerVibrationTrack(LiveEffectInstance* instance,
                                      LiveTimelineTrack* track) {
   const Request* request = RequestOf(kVibrationCall);
   if (request == nullptr) return 0;
-  return RunTrack<std::uint16_t>(
-      instance, track, kVibrationCall, kVibrationKeyHalfwords,
-      [instance, request](std::span<const std::uint16_t> key,
+  return RunTrack<Content::EffectVibrationTrack>(
+      instance, track, kVibrationCall,
+      [instance, request](const Content::EffectVibrationKey& key,
                           std::int16_t frame, TimelinePlaybackHost& host) {
         std::array<CommandEndpoint, kActionTargets> targets{};
         std::ranges::transform(request->targets, targets.begin(),
@@ -508,35 +506,37 @@ int LiveTickControllerVibrationTrack(LiveEffectInstance* instance,
             .target = CommandEndpointOf(instance->context.target),
             .action_targets =
                 FirstActionEntries(targets, request->count, kVibrationCall)};
-        return TickVibrationTrack(key.front(), frame, endpoints, host);
+        return TickVibrationTrack(key, frame, endpoints, host);
       });
 }
 
 // decomp: func_800D6A18 (src/BATTLE/BATTLE.PRG/5BF94.c:7416)
 int LiveTickCameraShakeTrack(LiveEffectInstance* instance,
                              LiveTimelineTrack* track) {
-  return RunTrack<std::uint32_t>(
-      instance, track, "camera shake track", kTwoWordKey,
-      [track](std::span<const std::uint32_t> key, std::int16_t frame,
+  static constexpr std::string_view kCall = "camera shake track";
+  return RunTrack<Content::EffectShakeTrack>(
+      instance, track, kCall,
+      [track](const Content::EffectShakeKey& key, std::int16_t frame,
               TimelinePlaybackHost& host) {
         // The original starts the first key's channels, whichever key is
-        // current.
-        const std::uint32_t channels =
-            std::span(track->keys, kTwoWordKey)[kSecondKeyWord];
-        return TickCameraShakeTrack(static_cast<std::uint16_t>(key.front()),
-                                    channels, frame, track->key_timer, host);
+        // current; RunTrack found a current key, so there is a first one.
+        const auto* shake =
+            TimelineTrackOf<Content::EffectShakeTrack>(track, kCall);
+        if (shake == nullptr || shake->keys.empty()) return TrackStep::kEnd;
+        return TickCameraShakeTrack(key, shake->keys.front(), frame,
+                                    track->key_timer, host);
       });
 }
 
 // decomp: func_800D6AEC (src/BATTLE/BATTLE.PRG/5BF94.c:7436)
 void LiveTickEffectTimeline(LiveEffectInstance* instance,
-                            int child_script_offset) {
+                            int child_script_index) {
   LiveEffectTimeline* timeline = TimelineOf(instance, "tick");
   if (timeline == nullptr) return;
   TimelineProgress progress{.track_count = timeline->track_count,
                             .frame = timeline->frame,
                             .active_tracks = timeline->active_tracks};
-  LiveTimelineRunner runner(*instance, *timeline, child_script_offset);
+  LiveTimelineRunner runner(*instance, *timeline, child_script_index);
   TickEffectTimeline(progress, runner);
   timeline->active_tracks = progress.active_tracks;
   timeline->frame = progress.frame;

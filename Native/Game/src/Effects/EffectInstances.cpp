@@ -73,10 +73,9 @@ void SetSecondaryEffectPhase(std::int16_t& context_phase,
 
 // decomp: BATTLE.PRG func_800CE714 (src/BATTLE/BATTLE.PRG/5BF94.c:4639)
 void InitEffectInstance(const EffectSpawn& spawn, EffectInstanceStart& record) {
-  record.Begin(
-      {.priority = static_cast<std::uint8_t>(spawn.priority),
-       .script_offset = static_cast<std::uint16_t>(spawn.script_offset),
-       .token = spawn.token});
+  record.Begin({.priority = static_cast<std::uint8_t>(spawn.priority),
+                .script_index = static_cast<std::uint16_t>(spawn.script_index),
+                .token = spawn.token});
   for (std::size_t transform = 0; transform < kEffectInstanceTransforms;
        ++transform) {
     record.ClearTransform(transform);

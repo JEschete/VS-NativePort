@@ -1,20 +1,16 @@
 #pragma once
 // Hand-maintained (tools/port/owned.csv).
 
-#include <cstdint>
-
 // Live binding for the effect script loop (EffectScript.hpp) over an effect
-// instance: the cursor is the instance's program pointer, bounded by its
-// recorded block-8 extent (PackageExtents.hpp), and its script offset. The
-// entries keep the original signatures for the opcode handler table and the
-// copied handlers that read operands. A null instance, a read past the
-// recorded program and an opcode past the handler table are refused with a
-// diagnostic; a refused operand read returns 0.
+// instance: the cursor is the instance's effect script (the package's
+// Content::EffectInstruction list) and its next instruction index. The
+// entries keep the original signatures for the opcode handler table. A null
+// instance and an opcode past the handler table are refused with a
+// diagnostic; a null script or an instruction index past the script reports
+// an invalid instruction and ends the instance.
 namespace VS::Effects {
 struct LiveEffectInstance;
 
-// func_800D46DC (5BF94.c:7506).
-void LiveBranchEffectScriptIf(int condition, LiveEffectInstance* instance);
 // func_800D4720 (5BF94.c:7515).
 int LiveYieldEffectScriptAtOffset(LiveEffectInstance* instance);
 // func_800D474C (5BF94.c:7521).
@@ -23,10 +19,6 @@ int LiveJumpEffectScript(LiveEffectInstance* instance);
 int LiveEndEffectScript(LiveEffectInstance* instance);
 // func_800D4DA8 (5BF94.c:7711).
 int LiveContinueEffectScript(LiveEffectInstance* instance);
-// func_800D5170 (5BF94.c:7804).
-std::uint8_t LiveReadScriptByte(LiveEffectInstance* instance);
-// func_800D5198 (5BF94.c:7806).
-std::uint16_t LiveReadScriptHalfword(LiveEffectInstance* instance);
 // func_800D51D8 (5BF94.c:7813): 0 when the instance ended, 1 when it yielded.
 int LiveRunEffectScript(LiveEffectInstance* instance);
 

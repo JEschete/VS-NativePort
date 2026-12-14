@@ -31,10 +31,6 @@ VS::Effects::ScriptOpcodeHandler
 // contents: module image (ModuleData.cpp)
 std::uint8_t VS::Effects::lastReactionSoundVariant;
 
-// decomp: D_800EC4BC (D_800EC4BC@BATTLE/BATTLE.PRG)
-// contents: module image (ModuleData.cpp)
-std::uint32_t VS::Effects::emptyPackage[VS::Effects::kEmptyPackageWords];
-
 // decomp: D_800F185C (D_800F185C@BATTLE/BATTLE.PRG)
 int VS::Effects::tintedActor;
 

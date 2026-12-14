@@ -59,7 +59,7 @@ class LiveStart final : public EffectInstanceStart {
     instance_->parent = spawn_->parent;
     instance_->particle_count = 0;
     instance_->priority = static_cast<char>(identity.priority);
-    instance_->script_offset = identity.script_offset;
+    instance_->script_index = identity.script_index;
     instance_->script = spawn_->script;
     std::ranges::fill(instance_->registers, char{0});
     instance_->token = identity.token;
@@ -102,7 +102,7 @@ class LiveStart final : public EffectInstanceStart {
 
 [[nodiscard]] EffectSpawn SpawnOf(const Spawn& spawn) {
   return {.priority = spawn.priority,
-          .script_offset = spawn.script_offset,
+          .script_index = spawn.script_index,
           .token = spawn.token};
 }
 

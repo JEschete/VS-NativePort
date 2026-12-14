@@ -2,19 +2,18 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
-#include <span>
 #include <string>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include "Content/EffectPackage.hpp"
 #include "Core/Math/Distance.hpp"
 #include "Core/Math/Projection.hpp"
 #include "Core/Math/Records.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Effects/Package.hpp"
-#include "Effects/PackageExtents.hpp"
 #include "Effects/ParticleMotion.hpp"
 #include "Effects/ParticleMotionLive.hpp"
 #include "Effects/ParticleTextureAnimation.hpp"
@@ -28,6 +27,7 @@ using VS::Core::Math::VECTOR;
 
 namespace {
 namespace fx = VS::Effects;
+namespace content = VS::Content;
 using VS::Core::Math::Vec3;
 using Particle = VS::Effects::LiveParticle;
 
@@ -126,55 +126,43 @@ std::array<Particle, N> LinkedParticles() {
   return particles;
 }
 
-[[nodiscard]] std::span<const std::byte> Bytes(
-    std::span<const std::uint32_t> words) {
-  return std::as_bytes(words);
+[[nodiscard]] content::EffectSpriteStep Show(std::uint16_t frame,
+                                             std::uint8_t hold,
+                                             std::uint8_t depth = 0) {
+  return content::EffectShowFrame{.frame = frame, .hold = hold, .depth = depth};
 }
 
-[[nodiscard]] constexpr std::uint32_t FrameWord(std::uint16_t frame,
-                                                std::uint8_t hold,
-                                                std::uint8_t flags = 0) {
-  return frame | (static_cast<std::uint32_t>(hold) << 16) |
-         (static_cast<std::uint32_t>(flags) << 24);
+[[nodiscard]] content::EffectSpriteStep Move(std::int16_t x, std::int16_t y) {
+  return content::EffectMoveSprite{.x = x, .y = y};
 }
 
-[[nodiscard]] constexpr std::uint32_t OffsetWord(std::int16_t x,
-                                                 std::int16_t y) {
-  return 0x10000000u | (static_cast<std::uint32_t>(x) & 0x3FFF) |
-         ((static_cast<std::uint32_t>(y) & 0x3FFF) << 14);
+[[nodiscard]] content::EffectSpriteStep Restart() {
+  return content::EffectRestartProgram{};
 }
 
-constexpr std::uint32_t kRestart = 0x20000000;
-constexpr std::uint32_t kStop = 0x30000000;
+[[nodiscard]] content::EffectSpriteStep Stop() {
+  return content::EffectStopProgram{};
+}
 
-// The current package with one texture table and a recorded animation table.
+// The current package with one texture table and two sprite programs.
 class AnimationPackage {
  public:
   fx::LiveEffectPackage package{};
-  std::array<fx::LivePackageTextureFrame, 4> frames{};
-  // {s32 count = 2, u16 offsets {12, 20}, u16 pad}, then the programs.
-  std::array<std::uint32_t, 6> table{
-      2, 12 | (20u << 16), 0, FrameWord(3, 4), kStop, kStop};
+  std::array<content::EffectSpriteFrame, 4> frames{};
+  std::vector<content::EffectSpriteProgram> programs{
+      {.steps = {Show(3, 4), Stop()}}, {.steps = {Stop()}}};
 
   AnimationPackage() {
     package.texture_table_count = 1;
-    package.texture_tables[0] = frames.data();
-    package.animation_table = reinterpret_cast<std::uint16_t*>(table.data());
+    package.texture_tables[0] = frames;
+    package.sprite_programs = programs;
     fx::package = &package;
-    fx::RecordLiveAnimationTable(std::as_writable_bytes(std::span(table)));
   }
   AnimationPackage(const AnimationPackage&) = delete;
   AnimationPackage& operator=(const AnimationPackage&) = delete;
   AnimationPackage(AnimationPackage&&) = delete;
   AnimationPackage& operator=(AnimationPackage&&) = delete;
-  ~AnimationPackage() {
-    fx::ForgetLiveAnimationTable(table.data());
-    fx::package = saved_;
-  }
-
-  [[nodiscard]] const std::uint8_t* Program(std::size_t offset) const {
-    return reinterpret_cast<const std::uint8_t*>(table.data()) + offset;
-  }
+  ~AnimationPackage() { fx::package = saved_; }
 
  private:
   fx::LiveEffectPackage* saved_ = fx::package;
@@ -461,8 +449,9 @@ TEST_CASE("A cleared texture animation holds nothing",
   animation.cursor = 8;
   animation.texture_index = 3;
   animation.rotation = 9;
-  fx::LivePackageTextureFrame frame{};
-  animation.program = reinterpret_cast<std::uint8_t*>(&frame);
+  const content::EffectSpriteFrame frame{};
+  const content::EffectSpriteProgram program{};
+  animation.program = &program;
   animation.texture_info = &frame;
   fx::LiveClearParticleTextureState(&animation);
   CHECK(animation.frame_offset_x == 0);
@@ -501,21 +490,23 @@ TEST_CASE("The live restart selects the package's animation program",
   CHECK(animation.texture_index == 0);
   CHECK(animation.cursor == 0);
   CHECK(animation.frame_timer == 0);
-  CHECK(animation.program == package.Program(20));
+  CHECK(animation.program == &package.programs[1]);
   fx::LiveInitializeParticleTextureAnimation(&animation, 0, 2);
+  CHECK(animation.program == nullptr);
+  fx::LiveInitializeParticleTextureAnimation(&animation, 0, -1);
   CHECK(animation.program == nullptr);
   fx::LiveInitializeParticleTextureAnimation(nullptr, 0, 0);
 }
 
 TEST_CASE("A held frame counts down by two ticks",
           "[particle-texture][F01592]") {
-  const std::array<std::uint32_t, 1> program{FrameWord(1, 2)};
+  const content::EffectSpriteProgram program{.steps = {Show(1, 2)}};
   fx::TextureAnimationState state{.frame_timer = 6, .cursor = 0};
-  CHECK(fx::AdvanceTextureAnimation(state, Bytes(program)).step ==
+  CHECK(fx::AdvanceTextureAnimation(state, program).step ==
         fx::TextureAnimationStep::kHolding);
   CHECK(state.frame_timer == 4);
   state.frame_timer = 1;
-  CHECK(fx::AdvanceTextureAnimation(state, Bytes(program)).step ==
+  CHECK(fx::AdvanceTextureAnimation(state, program).step ==
         fx::TextureAnimationStep::kHolding);
   CHECK(state.frame_timer == 255);
   CHECK(state.cursor == 0);
@@ -523,60 +514,56 @@ TEST_CASE("A held frame counts down by two ticks",
 
 TEST_CASE("A program offsets and selects frames, restarting and stopping",
           "[particle-texture][F01592]") {
-  const std::array<std::uint32_t, 4> program{
-      OffsetWord(-3, 5), FrameWord(0x1234, 7, 0x0B), FrameWord(2, 2), kRestart};
+  const content::EffectSpriteProgram program{
+      .steps = {Move(-3, 5), Show(0x1234, 7, 0x0B), Show(2, 2), Restart()}};
   fx::TextureAnimationState state{.frame_timer = 2};
-  CHECK(fx::AdvanceTextureAnimation(state, Bytes(program)) ==
+  CHECK(fx::AdvanceTextureAnimation(state, program) ==
         fx::TextureAnimationAdvance{.step = fx::TextureAnimationStep::kFrame,
                                     .frame = 0x1234});
   CHECK(state == fx::TextureAnimationState{.frame_timer = 7,
                                            .frame_flags = 0x0B,
                                            .frame_offset_x = -3,
                                            .frame_offset_y = 5,
-                                           .cursor = 8});
+                                           .cursor = 2});
   state.frame_timer = 0;
-  CHECK(fx::AdvanceTextureAnimation(state, Bytes(program)).frame == 2);
-  CHECK(state.cursor == 12);
+  CHECK(fx::AdvanceTextureAnimation(state, program).frame == 2);
+  CHECK(state.cursor == 3);
   state.frame_timer = 0;
-  CHECK(fx::AdvanceTextureAnimation(state, Bytes(program)).frame == 0x1234);
-  CHECK(state.cursor == 8);
+  CHECK(fx::AdvanceTextureAnimation(state, program).frame == 0x1234);
+  CHECK(state.cursor == 2);
 
-  const std::array<std::uint32_t, 2> stopping{OffsetWord(1, -1), kStop};
+  const content::EffectSpriteProgram stopping{.steps = {Move(1, -1), Stop()}};
   fx::TextureAnimationState stopped{.cursor = 0};
-  CHECK(fx::AdvanceTextureAnimation(stopped, Bytes(stopping)).step ==
+  CHECK(fx::AdvanceTextureAnimation(stopped, stopping).step ==
         fx::TextureAnimationStep::kStopped);
   CHECK(stopped == fx::TextureAnimationState{
-                       .frame_offset_x = 1, .frame_offset_y = -1, .cursor = 4});
+                       .frame_offset_x = 1, .frame_offset_y = -1, .cursor = 1});
 }
 
-TEST_CASE("Endless and unknown programs are refused without a change",
+TEST_CASE("Endless and unterminated programs are refused without a change",
           "[particle-texture][F01592]") {
-  // Static: the generator outlives the first run, so its spans must not name
-  // locals.
-  static const std::array<std::uint32_t, 2> looping{OffsetWord(4, 4), kRestart};
-  static const std::array<std::uint32_t, 2> unknown{OffsetWord(4, 4),
-                                                    0x40000000};
-  static const std::array<std::uint32_t, 1> unterminated{OffsetWord(4, 4)};
   const auto program =
-      GENERATE_COPY(std::span<const std::uint32_t>(looping),
-                    std::span<const std::uint32_t>(unknown),
-                    std::span<const std::uint32_t>(unterminated),
-                    std::span<const std::uint32_t>());
+      GENERATE(content::EffectSpriteProgram{.steps = {Move(4, 4), Restart()}},
+               content::EffectSpriteProgram{.steps = {Move(4, 4)}},
+               content::EffectSpriteProgram{});
   const fx::TextureAnimationState before{.frame_timer = 2, .cursor = 0};
   fx::TextureAnimationState state = before;
-  CHECK(fx::AdvanceTextureAnimation(state, Bytes(program)).step ==
+  CHECK(fx::AdvanceTextureAnimation(state, program).step ==
         fx::TextureAnimationStep::kRefused);
   CHECK(state == fx::TextureAnimationState{.cursor = 0});
 }
 
-TEST_CASE("A wrapping cursor returns to the program's first word",
+TEST_CASE("A wrapping cursor returns to the program's first step",
           "[particle-texture][F01592]") {
-  std::vector<std::uint32_t> program(0x4000, kRestart);
-  program.front() = FrameWord(9, 2);
-  program.back() = OffsetWord(2, 3);
-  fx::TextureAnimationState state{.cursor = 0xFFFC};
-  CHECK(fx::AdvanceTextureAnimation(state, Bytes(program)).frame == 9);
-  CHECK(state.cursor == 4);
+  content::EffectSpriteProgram program{
+      .steps = std::vector<content::EffectSpriteStep>(
+          fx::kTextureAnimationCursorSteps, Restart())};
+  program.steps.front() = Show(9, 2);
+  program.steps.back() = Move(2, 3);
+  fx::TextureAnimationState state{.cursor = static_cast<std::uint16_t>(
+                                      fx::kTextureAnimationCursorSteps - 1)};
+  CHECK(fx::AdvanceTextureAnimation(state, program).frame == 9);
+  CHECK(state.cursor == 1);
   CHECK(state.frame_offset_x == 2);
   CHECK(state.frame_offset_y == 3);
 }
@@ -585,11 +572,11 @@ TEST_CASE("The live step selects the frame of its texture table",
           "[particle-texture][F01592]") {
   AnimationPackage package;
   VS::Effects::LiveParticleTextureAnimation animation{};
-  animation.program = const_cast<std::uint8_t*>(package.Program(12));
+  animation.program = &package.programs[0];
   fx::LiveAdvanceParticleTextureAnimation(&animation);
   CHECK(animation.texture_info == &package.frames[3]);
   CHECK(animation.frame_timer == 4);
-  CHECK(animation.cursor == 4);
+  CHECK(animation.cursor == 1);
 
   // An unbound table keeps the previous frame.
   animation.frame_timer = 0;
@@ -597,42 +584,33 @@ TEST_CASE("The live step selects the frame of its texture table",
   animation.texture_index = 1;
   fx::LiveAdvanceParticleTextureAnimation(&animation);
   CHECK(animation.texture_info == &package.frames[3]);
-  CHECK(animation.cursor == 4);
+  CHECK(animation.cursor == 1);
 }
 
-TEST_CASE("The live step refuses a program outside every recorded table",
+TEST_CASE("The live step keeps the previous frame past its texture table",
           "[particle-texture][F01592]") {
   AnimationPackage package;
-  std::array<std::uint32_t, 1> unrecorded{FrameWord(1, 2)};
+  const content::EffectSpriteProgram program{
+      .steps = {Show(1, 2), Show(4, 2), Stop()}};
   VS::Effects::LiveParticleTextureAnimation animation{};
-  animation.program = reinterpret_cast<std::uint8_t*>(unrecorded.data());
+  animation.program = &program;
+  fx::LiveAdvanceParticleTextureAnimation(&animation);
+  CHECK(animation.texture_info == &package.frames[1]);
+  animation.frame_timer = 0;
+  fx::LiveAdvanceParticleTextureAnimation(&animation);
+  CHECK(animation.texture_info == &package.frames[1]);
+  CHECK(animation.cursor == 2);
+  CHECK(animation.frame_timer == 2);
+}
+
+TEST_CASE("The live step refuses an animation without a program",
+          "[particle-texture][F01592]") {
+  AnimationPackage package;
+  VS::Effects::LiveParticleTextureAnimation animation{};
+  animation.frame_timer = 2;
   fx::LiveAdvanceParticleTextureAnimation(&animation);
   CHECK(animation.texture_info == nullptr);
   CHECK(animation.cursor == 0);
   CHECK(animation.frame_timer == 0);
   fx::LiveAdvanceParticleTextureAnimation(nullptr);
-}
-
-TEST_CASE("Recorded animation tables withdraw overlaps and replace the oldest",
-          "[particle-texture][package-extents]") {
-  std::array<std::array<std::byte, 16>, 10> tables{};
-  for (auto& table : tables) {
-    fx::RecordLiveAnimationTable(table);
-  }
-  CHECK(fx::LiveAnimationTable(tables[0].data()).empty());
-  CHECK(fx::LiveAnimationTable(tables[1].data()).empty());
-  CHECK(fx::LiveAnimationTable(tables[2].data()).size() == 16);
-  CHECK(fx::LiveAnimationProgram(tables[9].data() + 4).size() == 12);
-
-  // A table over two recorded ones withdraws both and takes one extent.
-  const std::span<std::byte> joined(tables[2].data(), 32);
-  fx::RecordLiveAnimationTable(joined);
-  CHECK(fx::LiveAnimationTable(tables[3].data()).empty());
-  CHECK(fx::LiveAnimationProgram(tables[3].data()).size() == 16);
-  fx::RecordLiveAnimationTable(tables[0]);
-  CHECK(fx::LiveAnimationTable(tables[4].data()).size() == 16);
-  for (const auto& table : tables) {
-    fx::ForgetLiveAnimationTable(table.data());
-  }
-  CHECK(fx::LiveAnimationProgram(tables[2].data()).empty());
 }

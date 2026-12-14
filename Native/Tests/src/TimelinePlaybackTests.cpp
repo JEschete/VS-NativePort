@@ -2,10 +2,9 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <filesystem>
 #include <optional>
-#include <span>
+#include <string>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -16,12 +15,13 @@
 #include "Audio/SoundBanks.hpp"
 #include "Battle/CombatActionSession.hpp"
 #include "Content/DataStore.hpp"
-#include "Content/PFile.hpp"
+#include "Content/EffectPackage.hpp"
+#include "Content/EffectPackageLoading.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Effects/EffectInstancesLive.hpp"
-#include "Effects/EffectResources.hpp"
-#include "Effects/EffectResourcesLive.hpp"
+#include "Effects/Package.hpp"
 #include "Effects/Runtime.hpp"
+#include "Effects/SpawnRequest.hpp"
 #include "Effects/Timeline.hpp"
 #include "Effects/TimelineCommands.hpp"
 #include "Effects/TimelinePlayback.hpp"
@@ -30,6 +30,7 @@
 
 namespace {
 namespace fx = VS::Effects;
+namespace content = VS::Content;
 namespace Memory = VS::Core::Memory;
 using fx::TimelineTrackKind;
 using fx::TrackStep;
@@ -127,29 +128,29 @@ class RecordingRunner final : public fx::TimelineRunner {
   std::uint8_t flags_;
 };
 
-// A timeline section whose track headers are `headers`.
+// A typed timeline whose tracks have `shapes`.
 class RecordingLoadHost final : public fx::TimelineLoadHost {
  public:
-  explicit RecordingLoadHost(std::vector<std::uint16_t> headers)
-      : headers_(std::move(headers)) {}
+  explicit RecordingLoadHost(std::vector<fx::TimelineTrackShape> shapes)
+      : shapes_(std::move(shapes)) {}
 
-  std::uint16_t TrackHeader(std::size_t track) override {
-    return headers_.at(track);
+  fx::TimelineTrackShape TrackShape(std::size_t track) override {
+    return shapes_.at(track);
   }
   void StartTrack(std::size_t track,
                   const fx::TimelineTrackStart& start) override {
-    started.emplace_back(track, start.header);
+    started.emplace_back(track, start.shape);
     starts.push_back(start);
   }
 
-  std::vector<std::pair<std::size_t, std::uint16_t>> started;
+  std::vector<std::pair<std::size_t, fx::TimelineTrackShape>> started;
   std::vector<fx::TimelineTrackStart> starts;
 
  private:
-  std::vector<std::uint16_t> headers_;
+  std::vector<fx::TimelineTrackShape> shapes_;
 };
 
-constexpr fx::ChildTrackKey ChildKey(std::uint8_t delay) {
+constexpr content::EffectChildKey ChildKey(std::uint8_t delay) {
   return {.actors = {10, 11, 12, 13, 14, 15},
           .final_actor = 20,
           .frame = 2,
@@ -172,95 +173,50 @@ class PackageScope {
   fx::LiveEffectPackage* saved_;
 };
 
-void PutU16(std::span<std::byte> bytes, std::size_t at, std::uint16_t value) {
-  bytes[at] = static_cast<std::byte>(value & 0xFFU);
-  bytes[at + 1] = static_cast<std::byte>(value >> 8U);
+// Timeline 0 holds a child track, whose key starts on frame `child_frame`,
+// and a sound track of two keys due on frames 5 and 6 that play the
+// package's (absent) stream. Timeline 1 holds a particle track and a sound
+// track of more keys than a header counts.
+std::vector<content::EffectTimeline> TwoTimelines(
+    std::uint8_t child_frame = 0xFF) {
+  constexpr std::size_t kUncountedKeys = 256;
+  constexpr content::EffectSoundKey kStream{
+      .source = content::EffectSoundSource::kPackage};
+  content::EffectSoundTrack sounds{.keys = {kStream, kStream}};
+  sounds.keys[0].due = 5;
+  sounds.keys[1].due = 6;
+  std::vector<content::EffectTimeline> timelines(2);
+  timelines[0].tracks = {
+      content::EffectChildTrack{.key = {.frame = child_frame}},
+      std::move(sounds)};
+  timelines[1].tracks = {
+      content::EffectParticleTrack{.keys = {{.due = 1, .duration = 1}}},
+      content::EffectSoundTrack{
+          .keys = std::vector<content::EffectSoundKey>(kUncountedKeys)}};
+  return timelines;
 }
 
-void PutWord(std::vector<std::byte>& bytes, std::uint32_t value) {
-  for (int shift = 0; shift < 32; shift += 8) {
-    bytes.push_back(static_cast<std::byte>((value >> shift) & 0xFFU));
-  }
-}
-
-// Two timeline sections. Section 0 (at 0x0C) holds a child track (kind 3,
-// one key, data 0x28) and a sound track (kind 2, two keys, data 0x38).
-// Section 1 (at 0x18) holds a particle track (data 0x40) and one whose data
-// lies far past the block.
-constexpr std::size_t kTimelineBlockBytes = 0x48;
-constexpr std::size_t kChildKeys = 0x28;
-constexpr std::size_t kSoundKeys = 0x38;
-std::array<std::byte, kTimelineBlockBytes> TimelineBlock() {
-  std::array<std::byte, kTimelineBlockBytes> block{};
-  PutU16(block, 0, 2);
-  // Section offsets are halfwords after the count word.
-  PutU16(block, 0x04, 0x0C);
-  PutU16(block, 0x06, 0x18);
-  PutU16(block, 0x0C, 2);
-  PutU16(block, 0x10, 0x0103);
-  PutU16(block, 0x12, kChildKeys);
-  PutU16(block, 0x14, 0x0202);
-  PutU16(block, 0x16, kSoundKeys);
-  PutU16(block, 0x18, 2);
-  PutU16(block, 0x1C, 0x0101);
-  PutU16(block, 0x1E, 0x40);
-  PutU16(block, 0x20, 0x0101);
-  PutU16(block, 0x22, 0xFFF0);
-  // The child key starts on frame 0xFF.
-  block[kChildKeys + 7] = std::byte{0xFF};
-  // The sound keys are due on frames 5 and 6.
-  PutU16(block, kSoundKeys, 5);
-  PutU16(block, kSoundKeys + 4, 6);
-  return block;
-}
-
-// An effect package of a `skipped`-byte block of an unbound type, a timeline
-// block of `block` and the terminator, held in words as the package buffer is.
-std::vector<std::uint32_t> TimelinePackage(std::span<const std::byte> block,
-                                           std::size_t skipped = 0) {
-  constexpr std::uint32_t kUnboundType = 0x7;
-  constexpr auto kTimelineType =
-      static_cast<std::uint32_t>(fx::PackageBlockType::kTimelines);
-  constexpr std::uint32_t kTypeShift = 16;
-  constexpr std::size_t kHeaderBytes = sizeof(std::uint32_t);
-  std::vector<std::byte> bytes;
-  if (skipped != 0) {
-    PutWord(bytes, static_cast<std::uint32_t>(skipped + kHeaderBytes) |
-                       (kUnboundType << kTypeShift));
-    bytes.resize(bytes.size() + skipped);
-  }
-  PutWord(bytes, static_cast<std::uint32_t>(block.size() + kHeaderBytes) |
-                     (kTimelineType << kTypeShift));
-  bytes.insert(bytes.end(), block.begin(), block.end());
-  PutWord(bytes, 0);
-  std::vector<std::uint32_t> words((bytes.size() + kHeaderBytes - 1) /
-                                   kHeaderBytes);
-  std::memcpy(words.data(), bytes.data(), bytes.size());
-  return words;
-}
-
-// A track over `keys` on its first key.
-fx::LiveTimelineTrack TrackOver(std::uint8_t kind,
-                                std::span<const std::uint32_t> keys,
-                                std::uint8_t key_count) {
+// A track running `definition` on its first key.
+fx::LiveTimelineTrack TrackOver(const content::EffectTrack& definition) {
+  const fx::TimelineTrackShape shape =
+      fx::TimelineTrackShapeOf(definition).value_or(fx::TimelineTrackShape{});
   fx::LiveTimelineTrack track{};
-  track.keys = keys.data();
-  track.header.kind = kind;
-  track.header.key_count = key_count;
+  track.definition = &definition;
+  track.header.kind = shape.kind;
+  track.header.key_count = shape.key_count;
   return track;
 }
 
-// A live heap and the action package, current, bound to `package`; the
+// A live heap and the action package, current, bound to `timelines`; the
 // package pointers are restored afterwards.
 class LiveTimelinePackage {
  public:
   explicit LiveTimelinePackage(
-      std::vector<std::uint32_t> package = TimelinePackage(TimelineBlock()))
-      : package_(std::move(package)) {
+      std::vector<content::EffectTimeline> timelines = TwoTimelines())
+      : timelines_(std::move(timelines)) {
     fx::actionPackage = {};
     fx::package = &fx::actionPackage;
-    REQUIRE(fx::BindLiveEffectPackage(
-        std::as_writable_bytes(std::span<std::uint32_t>(package_))));
+    fx::actionPackage.timelines = timelines_;
     fx::actionPackage.request = &request_;
   }
   ~LiveTimelinePackage() {
@@ -271,8 +227,6 @@ class LiveTimelinePackage {
     if (instance.context.timeline != nullptr) {
       Memory::FreeLiveFromHighEnd(instance.context.timeline);
     }
-    fx::package = &fx::actionPackage;
-    fx::ForgetLivePackageExtents();
     fx::actionPackage = saved_action_;
     fx::package = saved_package_;
   }
@@ -281,18 +235,16 @@ class LiveTimelinePackage {
   LiveTimelinePackage(LiveTimelinePackage&&) = delete;
   LiveTimelinePackage& operator=(LiveTimelinePackage&&) = delete;
 
-  // Loads section 0's timeline into `instance`.
+  // Loads timeline 0 into `instance`.
   fx::LiveEffectTimeline& Load() {
     fx::LiveLoadEffectTimeline(&instance, 0, 0);
     REQUIRE(instance.context.timeline != nullptr);
     return *instance.context.timeline;
   }
-  // The bound timeline block.
-  [[nodiscard]] static std::byte* Block() {
-    const std::span<std::byte> block =
-        fx::LiveBoundPackageBlock(fx::PackageBlockType::kTimelines);
-    REQUIRE(block.size() == kTimelineBlockBytes);
-    return block.data();
+  // The bound typed timelines.
+  [[nodiscard]] const std::vector<content::EffectTimeline>& Definitions()
+      const {
+    return timelines_;
   }
 
   fx::LiveEffectInstance instance{};
@@ -306,136 +258,99 @@ class LiveTimelinePackage {
   fx::LiveEffectInstance* saved_instances_ =
       std::exchange(fx::primaryInstances, nullptr);
   VS::Effects::LiveActionEffectRequest request_{};
-  std::vector<std::uint32_t> package_;
+  std::vector<content::EffectTimeline> timelines_;
 };
 
-// Binds texture and sound blocks nowhere.
-class IgnoredPackageHost final : public fx::EffectPackageHost {
- public:
-  void BindTextureTables(std::span<std::byte> /*block*/) override {}
-  void BindSoundBank(std::span<std::byte> /*block*/) override {}
-  std::int32_t BindAuxiliarySound(std::span<std::byte> /*block*/) override {
-    return 0;
-  }
-};
-
-// The timeline blocks of the extracted effect packages: those read whole by
-// Content::ReadPFileTimeline and those the live loader loaded.
+// The converted effect packages' timelines: those read and those the live
+// loader loaded.
 struct PackageTimelines {
   std::size_t packages{};
-  std::size_t misaligned_blocks{};
-  std::size_t sections{};
-  std::size_t refused_sections{};
+  std::size_t timelines{};
   std::size_t tracks{};
-  std::size_t tightest_slack{SIZE_MAX};
   std::array<std::size_t, 16> kinds{};
-  std::size_t loaded_sections{};
+  std::size_t loaded_timelines{};
   std::size_t loaded_tracks{};
 };
 
-// The extracted effect packages (EFFECT/*.P); skips the test without them.
-std::vector<std::vector<std::byte>> ExtractedEffectPackages() {
+// The converted effect packages (effects/*.json); skips the test without the
+// extracted data.
+content::SharedEffectPackages ExtractedEffectPackages() {
   const std::filesystem::path root = "Native\\data";
-  if (!std::filesystem::exists(root / VS::Content::DataStore::ManifestName)) {
+  if (!std::filesystem::exists(root / content::DataStore::ManifestName)) {
     SKIP("Extracted Native data is unavailable");
   }
-  REQUIRE(VS::Content::DataStore::OpenShared(root));
-  const VS::Content::DataStore* store = VS::Content::DataStore::Get();
+  REQUIRE(content::DataStore::OpenShared(root));
+  const content::DataStore* store = content::DataStore::Get();
   REQUIRE(store != nullptr);
-  std::vector<std::vector<std::byte>> packages;
-  for (const VS::Content::DataStore::Entry& entry : store->Entries()) {
-    if (!entry.path.starts_with("EFFECT/") || !entry.path.ends_with(".P")) {
-      continue;
-    }
-    const auto bytes = store->ReadAll(entry);
-    REQUIRE(bytes.has_value());
-    if (!bytes) continue;
-    const auto view = std::as_bytes(std::span(*bytes));
-    packages.emplace_back(view.begin(), view.end());
-  }
-  return packages;
+  const auto required = store->RequireConversions();
+  INFO((required ? std::string{} : required.error()));
+  REQUIRE(required.has_value());
+  auto packages = content::LoadEffectPackages(*store);
+  INFO((packages ? std::string{} : packages.error()));
+  REQUIRE(packages.has_value());
+  return packages.value_or(nullptr);
 }
 
-// Reads every section of `block` as the load does.
-void ReadTimelineSections(std::span<const std::byte> block,
-                          PackageTimelines& found) {
-  const auto count = VS::Content::PFileTimelineCount(block);
-  REQUIRE(count.has_value());
-  for (std::int32_t section = 0; section < count.value_or(0); ++section) {
-    const auto timeline = VS::Content::ReadPFileTimeline(
-        block, static_cast<std::size_t>(section), &fx::TimelineTrackKeyBytes);
-    if (!timeline) {
-      ++found.refused_sections;
-      UNSCOPED_INFO(VS::Content::Describe(timeline.error()));
-      continue;
-    }
-    ++found.sections;
-    for (const VS::Content::PFileTimelineTrack& track : timeline->tracks) {
+// Counts `timelines`' tracks by kind and loads each timeline through the live
+// loader, bound alone in a package of its own.
+void LoadTimelines(const std::vector<content::EffectTimeline>& timelines,
+                   PackageTimelines& found) {
+  for (const content::EffectTimeline& timeline : timelines) {
+    ++found.timelines;
+    for (const content::EffectTrack& track : timeline.tracks) {
       ++found.tracks;
-      const std::size_t end =
-          track.data_offset + fx::TimelineTrackKeyBytes(track.header);
-      found.tightest_slack = std::min(found.tightest_slack, block.size() - end);
-      const auto kind = static_cast<std::uint8_t>(track.header);
+      const auto shape = fx::TimelineTrackShapeOf(track);
+      CHECK(shape.has_value());
+      const std::uint8_t kind = shape.value_or(fx::TimelineTrackShape{}).kind;
       if (kind < found.kinds.size()) ++found.kinds.at(kind);
     }
   }
-}
-
-// Loads every section of `block` through the live loader, bound alone in a
-// package of its own so no texture or sound block binds.
-void LoadTimelineSections(std::span<const std::byte> block,
-                          PackageTimelines& found) {
-  LiveTimelinePackage live(TimelinePackage(block));
-  const auto count = VS::Content::PFileTimelineCount(
-      fx::LiveBoundPackageBlock(fx::PackageBlockType::kTimelines));
-  REQUIRE(count.has_value());
-  for (int section = 0; section < count.value_or(0); ++section) {
+  LiveTimelinePackage live(timelines);
+  for (std::size_t index = 0; index < timelines.size(); ++index) {
     if (live.instance.context.timeline != nullptr) {
       Memory::FreeLiveFromHighEnd(live.instance.context.timeline);
       live.instance.context.timeline = nullptr;
     }
-    fx::LiveLoadEffectTimeline(&live.instance, section, 0);
+    fx::LiveLoadEffectTimeline(&live.instance, static_cast<int>(index), 0);
     const fx::LiveEffectTimeline* timeline = live.instance.context.timeline;
     if (timeline == nullptr) continue;
-    ++found.loaded_sections;
+    ++found.loaded_timelines;
     found.loaded_tracks += timeline->track_count;
   }
 }
 
-// Reads and loads the timeline block of each extracted package.
+// Reads and loads the timelines of each converted package.
 PackageTimelines ExtractedPackageTimelines() {
   PackageTimelines found;
-  for (std::vector<std::byte>& package : ExtractedEffectPackages()) {
-    fx::EffectPackageBlocks blocks;
-    IgnoredPackageHost host;
-    const fx::PackageWalk walk =
-        fx::BindEffectPackageBlocks(package, blocks, host);
-    CHECK(walk.status == fx::PackageWalkStatus::kEnded);
-    if (blocks.timelines.empty()) continue;
+  const content::SharedEffectPackages packages = ExtractedEffectPackages();
+  REQUIRE(packages != nullptr);
+  for (const content::EffectDocument& effect : packages->Effects()) {
+    if (!effect.package.timelines) continue;
     ++found.packages;
-    // Track keys are read as words from the block's place in the package.
-    const auto offset = blocks.timelines.data() - package.data();
-    if (offset % static_cast<std::ptrdiff_t>(sizeof(std::uint32_t)) != 0) {
-      ++found.misaligned_blocks;
-    }
-    ReadTimelineSections(blocks.timelines, found);
-    LoadTimelineSections(blocks.timelines, found);
+    LoadTimelines(*effect.package.timelines, found);
   }
   return found;
 }
 
-// Due on frame 5 for two frames: event 0x15, transparency 0x2A, variant 3.
-constexpr std::uint32_t kParticleLook = (0x15U << 20) | (0x2AU << 26);
-constexpr std::uint32_t kParticleKey = 5U | (3U << 16) | kParticleLook;
-constexpr std::uint32_t kSoundEffect = 0x123U << 9;
-// Due on frame 3: pattern 0x1A, for the audience in bits 14-15.
-constexpr std::uint16_t kVibrationKey = 3 | (0x1A << 9);
+// Due on frame 5: emitter 0x15, transparency 0x2A, variant 3.
+constexpr content::EffectParticleKey kParticleKey{
+    .due = 5,
+    .variant = 3,
+    .particle = 0x15,
+    .transparency = 0x2A,
+};
+// Sound 0x123 of the shared bank, centred, due on frame 7.
+constexpr content::EffectSoundKey kSoundKey{.due = 7, .sound = 0x123};
+// Due on frame 3: pattern 0x1A.
+constexpr content::EffectVibrationKey kVibrationKey{.due = 3, .pattern = 0x1A};
+using Audience = content::EffectVibrationAudience;
 
 // Whether the vibration key for `audience` vibrates its pattern on its due
 // frame.
-bool Vibrates(std::uint16_t audience, const fx::VibrationEndpoints& endpoints) {
+bool Vibrates(Audience audience, const fx::VibrationEndpoints& endpoints) {
   RecordingPlaybackHost host;
-  const auto key = static_cast<std::uint16_t>(kVibrationKey | (audience << 14));
+  content::EffectVibrationKey key = kVibrationKey;
+  key.audience = audience;
   CHECK(fx::TickVibrationTrack(key, 3, endpoints, host) == TrackStep::kNextKey);
   return host.patterns == std::vector<std::uint8_t>{0x1A};
 }
@@ -488,18 +403,19 @@ TEST_CASE("Particle tracks keep their key on held frames until it ends",
 TEST_CASE("Sound tracks play bank and stream sounds when due",
           "[timeline-playback]") {
   RecordingPlaybackHost host;
-  CHECK(fx::TickSoundTrack(7 | kSoundEffect, 6, 0, host) ==
-        TrackStep::kContinue);
-  CHECK(fx::TickSoundTrack(7 | kSoundEffect, 7, 0, host) ==
-        TrackStep::kNextKey);
+  CHECK(fx::TickSoundTrack(kSoundKey, 6, 0, host) == TrackStep::kContinue);
+  CHECK(fx::TickSoundTrack(kSoundKey, 7, 0, host) == TrackStep::kNextKey);
   // Any source but the shared bank and the stream plays from the room bank.
-  CHECK(fx::TickSoundTrack(7 | kSoundEffect | (3U << 18), 7, 0, host) ==
-        TrackStep::kNextKey);
+  content::EffectSoundKey unnamed = kSoundKey;
+  // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange)
+  unnamed.source = static_cast<content::EffectSoundSource>(3);
+  CHECK(fx::TickSoundTrack(unnamed, 7, 0, host) == TrackStep::kNextKey);
   CHECK(host.sfx == std::vector<std::pair<std::int32_t, std::uint16_t>>{
                         {VS::Audio::kSharedEffectTags, 0x123},
                         {VS::Audio::kRoomSfxBankEffectTags, 0x123}});
 
-  constexpr std::uint32_t kStream = 7 | (2U << 18);
+  constexpr content::EffectSoundKey kStream{
+      .due = 7, .source = content::EffectSoundSource::kPackage};
   CHECK(fx::TickSoundTrack(kStream, 7, 0, host) == TrackStep::kNextKey);
   CHECK(fx::TickSoundTrack(kStream, 7, 9, host) == TrackStep::kNextKey);
   CHECK(host.streams == std::vector<std::int32_t>{9});
@@ -507,8 +423,12 @@ TEST_CASE("Sound tracks play bank and stream sounds when due",
 
 TEST_CASE("Sound tracks play positioned sounds at their transform",
           "[timeline-playback]") {
-  constexpr std::uint32_t kPositioned =
-      7 | kSoundEffect | (1U << 18) | (1U << 20) | (3U << 22);
+  constexpr content::EffectSoundKey kPositioned{
+      .due = 7,
+      .sound = 0x123,
+      .source = content::EffectSoundSource::kRoom,
+      .position = content::EffectSoundPosition::kTransform,
+      .transform = 3};
   RecordingPlaybackHost host;
   host.translation = fx::Translation{.x = 0x12345, .y = -2, .z = 0x7FFF0001};
   CHECK(fx::TickSoundTrack(kPositioned, 7, 0, host) == TrackStep::kNextKey);
@@ -525,7 +445,7 @@ TEST_CASE("Sound tracks play positioned sounds at their transform",
 
 TEST_CASE("Child tracks spawn a child per action target from their frame",
           "[timeline-playback]") {
-  constexpr fx::ChildTrackKey kKey = ChildKey(0);
+  constexpr content::EffectChildKey kKey = ChildKey(0);
   const std::array<fx::ChildTarget, 3> targets{
       fx::ChildTarget{.type = fx::kActorPartEndpoint, .event_actor_slot = 2},
       fx::ChildTarget{.type = fx::kRoomPointEndpoint, .event_actor_slot = 5},
@@ -549,7 +469,7 @@ TEST_CASE("Child tracks spawn a child per action target from their frame",
 
 TEST_CASE("Child tracks start the final child once the others finish",
           "[timeline-playback]") {
-  constexpr fx::ChildTrackKey kKey = ChildKey(0);
+  constexpr content::EffectChildKey kKey = ChildKey(0);
   const std::array<fx::ChildTarget, 3> targets{};
   RecordingPlaybackHost host;
   fx::ChildTrackState state{.delay = 0, .index = 3, .child_count = 3};
@@ -572,7 +492,7 @@ TEST_CASE("Child tracks start the final child once the others finish",
 
 TEST_CASE("Child tracks space their children and count only spawned ones",
           "[timeline-playback]") {
-  constexpr fx::ChildTrackKey kKey = ChildKey(2);
+  constexpr content::EffectChildKey kKey = ChildKey(2);
   const std::array<fx::ChildTarget, 2> targets{};
   RecordingPlaybackHost host;
   host.spawns = false;
@@ -597,7 +517,7 @@ TEST_CASE("Child tracks space their children and count only spawned ones",
 
 TEST_CASE("Child keys name event actors only inside the key",
           "[timeline-playback]") {
-  constexpr fx::ChildTrackKey kKey = ChildKey(3);
+  constexpr content::EffectChildKey kKey = ChildKey(3);
   CHECK(fx::EventActorOf(kKey, 0) == 10);
   CHECK(fx::EventActorOf(kKey, 5) == 15);
   CHECK(fx::EventActorOf(kKey, 6) == 20);
@@ -607,18 +527,55 @@ TEST_CASE("Child keys name event actors only inside the key",
   CHECK_FALSE(fx::EventActorOf(kKey, 255).has_value());
 }
 
-TEST_CASE("Renderer tracks add their parameter halves when due",
+TEST_CASE("Renderer tracks hand their renderer its parameter when due",
           "[timeline-playback]") {
-  constexpr std::uint32_t kTiming =
-      4U | (0x1FFU << 9) | (5U << 18) | (0x3FU << 21);
+  constexpr content::EffectRendererKey kKey{
+      .due = 4, .renderer = 5, .parameter = 0xBEEF40FFU};
   RecordingPlaybackHost host;
-  CHECK(fx::TickRendererTrack({.timing = kTiming, .parameter_high = 0xBEEF}, 3,
-                              host) == TrackStep::kContinue);
-  CHECK(fx::TickRendererTrack({.timing = kTiming, .parameter_high = 0xBEEF}, 4,
-                              host) == TrackStep::kNextKey);
-  // 0x1FF + 0x3F00 carries into bit 14.
+  CHECK(fx::TickRendererTrack(kKey, 3, host) == TrackStep::kContinue);
+  CHECK(fx::TickRendererTrack(kKey, 4, host) == TrackStep::kNextKey);
   CHECK(host.renderers == std::vector<std::pair<std::uint8_t, std::int32_t>>{
                               {5, static_cast<std::int32_t>(0xBEEF40FFU)}});
+}
+
+namespace {
+// Frame 600 does not fit the original's nine-bit due field, which would have
+// read it as frame 88.
+constexpr std::uint16_t kLateDue = 600;
+constexpr std::int16_t kNineBitDue = 88;
+}  // namespace
+
+TEST_CASE("Typed keys fire on due frames past the original's nine bits",
+          "[timeline-playback]") {
+  constexpr content::EffectRendererKey kKey{.due = kLateDue, .renderer = 5};
+  RecordingPlaybackHost host;
+  CHECK(fx::TickRendererTrack(kKey, kNineBitDue, host) == TrackStep::kContinue);
+  CHECK(fx::TickRendererTrack(kKey, kLateDue - 1, host) ==
+        TrackStep::kContinue);
+  CHECK(host.renderers.empty());
+  CHECK(fx::TickRendererTrack(kKey, kLateDue, host) == TrackStep::kNextKey);
+  CHECK(host.renderers ==
+        std::vector<std::pair<std::uint8_t, std::int32_t>>{{5, 0}});
+}
+
+TEST_CASE("Live timelines move past a key due past the original's nine bits",
+          "[timeline-playback]") {
+  constexpr auto kStream = content::EffectSoundSource::kPackage;
+  content::EffectSoundTrack sounds{
+      .keys = {{.due = kLateDue, .source = kStream},
+               {.due = kLateDue + 1, .source = kStream}}};
+  std::vector<content::EffectTimeline> timelines(1);
+  timelines[0].tracks = {std::move(sounds)};
+  LiveTimelinePackage live(std::move(timelines));
+  const fx::LiveEffectTimeline& timeline = live.Load();
+  for (int frame = 0; frame < kLateDue; ++frame) {
+    fx::LiveTickEffectTimeline(&live.instance, 0);
+  }
+  CHECK(timeline.frame == kLateDue);
+  CHECK(timeline.Tracks()[0].key_index == 0);
+  fx::LiveTickEffectTimeline(&live.instance, 0);
+  CHECK(timeline.Tracks()[0].key_index == 1);
+  CHECK(timeline.active_tracks == 1);
 }
 
 TEST_CASE("Vibration tracks vibrate for everyone or a player endpoint",
@@ -627,12 +584,13 @@ TEST_CASE("Vibration tracks vibrate for everyone or a player endpoint",
   CHECK(fx::TickVibrationTrack(kVibrationKey, 2, {}, host) ==
         TrackStep::kContinue);
   CHECK(host.patterns.empty());
-  CHECK(Vibrates(0, {}));
-  CHECK(Vibrates(1, {.source = Actor(0)}));
-  CHECK_FALSE(Vibrates(1, {.source = Actor(1)}));
-  CHECK_FALSE(Vibrates(1, {.source = RoomPoint(0)}));
-  CHECK(Vibrates(2, {.target = Actor(0)}));
-  CHECK_FALSE(Vibrates(2, {.source = Actor(0), .target = Actor(2)}));
+  CHECK(Vibrates(Audience::kAll, {}));
+  CHECK(Vibrates(Audience::kSourceIsPlayer, {.source = Actor(0)}));
+  CHECK_FALSE(Vibrates(Audience::kSourceIsPlayer, {.source = Actor(1)}));
+  CHECK_FALSE(Vibrates(Audience::kSourceIsPlayer, {.source = RoomPoint(0)}));
+  CHECK(Vibrates(Audience::kTargetIsPlayer, {.target = Actor(0)}));
+  CHECK_FALSE(Vibrates(Audience::kTargetIsPlayer,
+                       {.source = Actor(0), .target = Actor(2)}));
 }
 
 TEST_CASE("Vibration tracks vibrate when any action target is the player",
@@ -641,33 +599,22 @@ TEST_CASE("Vibration tracks vibrate when any action target is the player",
                                                        Actor(0)};
   const std::array<fx::CommandEndpoint, 2> without_player{Actor(4),
                                                           RoomPoint(0)};
-  CHECK(Vibrates(3, {.action_targets = with_player}));
-  CHECK_FALSE(
-      Vibrates(3, {.source = Actor(0), .action_targets = without_player}));
-}
-
-TEST_CASE("Vibration patterns lie inside the package's block 11",
-          "[timeline-playback]") {
-  std::array<std::byte, 12> block{};
-  PutU16(block, 4, 8);
-  PutU16(block, 6, 0xFFFF);
-  PutU16(block, 8, 12);
-  PutU16(block, 10, 11);
-  CHECK(fx::VibrationPatternOffset(block, 0) == std::size_t{8});
-  CHECK_FALSE(fx::VibrationPatternOffset(block, 1).has_value());
-  CHECK_FALSE(fx::VibrationPatternOffset(block, 2).has_value());
-  CHECK(fx::VibrationPatternOffset(block, 3) == std::size_t{11});
-  CHECK_FALSE(fx::VibrationPatternOffset(block, 4).has_value());
-  CHECK_FALSE(
-      fx::VibrationPatternOffset(std::span(block).first(5), 0).has_value());
-  CHECK_FALSE(fx::VibrationPatternOffset({}, 0).has_value());
+  CHECK(
+      Vibrates(Audience::kAnyTargetIsPlayer, {.action_targets = with_player}));
+  CHECK_FALSE(Vibrates(Audience::kAnyTargetIsPlayer,
+                       {.source = Actor(0), .action_targets = without_player}));
 }
 
 TEST_CASE("Camera shake tracks start the first key's channels once",
           "[timeline-playback]") {
-  constexpr std::uint32_t kChannels = 0x5U | (0x11U << 4) | (0x22U << 9) |
-                                      (1U << 16) | (0x33U << 17) |
-                                      (0x44U << 25);
+  constexpr content::EffectShakeKey kFirst{.due = 2,
+                                           .channels = 5,
+                                           .curve = 0x11,
+                                           .amplitude = 0x22,
+                                           .step_uses_curve = true,
+                                           .step = 0x33,
+                                           .random_uses_curve = false,
+                                           .random = 0x44};
   constexpr fx::ShakeChannels kShake{.mask = 5,
                                      .shape = 0x11,
                                      .amplitude = 0x22,
@@ -675,25 +622,19 @@ TEST_CASE("Camera shake tracks start the first key's channels once",
                                      .step = 0x33,
                                      .random_uses_curve = false,
                                      .random = 0x44};
-  CHECK(fx::ShakeChannelsOf(kChannels) == kShake);
-  CHECK(fx::ShakeChannelsOf(0xFFFFFFFF) ==
-        fx::ShakeChannels{.mask = 0xF,
-                          .shape = 0x1F,
-                          .amplitude = 0x7F,
-                          .step_uses_curve = true,
-                          .step = 0x7F,
-                          .random_uses_curve = true,
-                          .random = 0x7F});
+  CHECK(fx::ShakeChannelsOf(kFirst) == kShake);
 
+  // The current key's channels are not the ones started.
+  constexpr content::EffectShakeKey kKey{.due = 6, .channels = 0xF};
   RecordingPlaybackHost host;
   std::int16_t timer = 2;
-  CHECK(fx::TickCameraShakeTrack(6, kChannels, 5, timer, host) ==
+  CHECK(fx::TickCameraShakeTrack(kKey, kFirst, 5, timer, host) ==
         TrackStep::kContinue);
   CHECK(timer == 2);
-  CHECK(fx::TickCameraShakeTrack(6, kChannels, 6, timer, host) ==
+  CHECK(fx::TickCameraShakeTrack(kKey, kFirst, 6, timer, host) ==
         TrackStep::kContinue);
   CHECK(timer == 1);
-  CHECK(fx::TickCameraShakeTrack(6, kChannels, 7, timer, host) ==
+  CHECK(fx::TickCameraShakeTrack(kKey, kFirst, 7, timer, host) ==
         TrackStep::kNextKey);
   CHECK(timer == 0);
   CHECK(host.shakes == std::vector<fx::ShakeChannels>{kShake});
@@ -742,14 +683,21 @@ TEST_CASE("Tracks from the 33rd share the first tracks' activity bits",
   CHECK(progress.active_tracks == 0);
 }
 
-TEST_CASE("Timeline loads start every track of the section",
+TEST_CASE("Timeline loads start every track of the timeline",
           "[timeline-playback]") {
-  RecordingLoadHost host({0x0101, 0x0203, 0x0001, 0x0102});
+  using Shape = fx::TimelineTrackShape;
+  RecordingLoadHost host({{.kind = 1, .key_count = 1},
+                          {.kind = 3, .key_count = 2},
+                          {.kind = 1, .key_count = 0},
+                          {.kind = 2, .key_count = 1}});
   CHECK(fx::LoadEffectTimeline(4, host) ==
         fx::LoadedTimeline{
             .track_count = 4, .flags = 2, .active_tracks = 0b1111});
-  const std::vector<std::pair<std::size_t, std::uint16_t>> started{
-      {0, 0x0101}, {1, 0x0203}, {2, 0x0001}, {3, 0x0102}};
+  const std::vector<std::pair<std::size_t, Shape>> started{
+      {0, {.kind = 1, .key_count = 1}},
+      {1, {.kind = 3, .key_count = 2}},
+      {2, {.kind = 1, .key_count = 0}},
+      {3, {.kind = 2, .key_count = 1}}};
   CHECK(host.started == started);
   for (const fx::TimelineTrackStart& start : host.starts) {
     CHECK(start.key_index == -1);
@@ -757,7 +705,8 @@ TEST_CASE("Timeline loads start every track of the section",
     CHECK(start.key_parameter == 0);
   }
 
-  RecordingLoadHost plain({0x0301, 0x0001});
+  RecordingLoadHost plain(
+      {{.kind = 1, .key_count = 3}, {.kind = 1, .key_count = 0}});
   CHECK(
       fx::LoadEffectTimeline(2, plain) ==
       fx::LoadedTimeline{.track_count = 2, .flags = 0, .active_tracks = 0b11});
@@ -765,7 +714,7 @@ TEST_CASE("Timeline loads start every track of the section",
   CHECK(fx::LoadEffectTimeline(0, empty) == fx::LoadedTimeline{});
 }
 
-TEST_CASE("Live timelines load the package's timeline section",
+TEST_CASE("Live timelines load the package's typed timeline",
           "[timeline-playback]") {
   LiveTimelinePackage live;
   const fx::LiveEffectTimeline& timeline = live.Load();
@@ -774,13 +723,13 @@ TEST_CASE("Live timelines load the package's timeline section",
   CHECK(timeline.active_tracks == 0b11);
   CHECK(timeline.frame == 0);
   const auto tracks = timeline.Tracks();
-  CHECK(reinterpret_cast<const std::byte*>(tracks[0].keys) ==
-        LiveTimelinePackage::Block() + kChildKeys);
-  CHECK(reinterpret_cast<const std::byte*>(tracks[1].keys) ==
-        LiveTimelinePackage::Block() + kSoundKeys);
+  const std::vector<content::EffectTrack>& definitions =
+      live.Definitions()[0].tracks;
+  CHECK(tracks[0].definition == &definitions[0]);
+  CHECK(tracks[1].definition == &definitions[1]);
 }
 
-TEST_CASE("Live timelines start their tracks and keep them on a bad section",
+TEST_CASE("Live timelines start their tracks and keep them on a bad index",
           "[timeline-playback]") {
   LiveTimelinePackage live;
   const fx::LiveEffectTimeline& timeline = live.Load();
@@ -788,17 +737,17 @@ TEST_CASE("Live timelines start their tracks and keep them on a bad section",
   CHECK(tracks[0].header.kind == 3);
   CHECK(tracks[1].header.key_count == 2);
   CHECK(tracks[1].key_index == 0);
-  // A section outside the block keeps the current timeline.
+  // A timeline past the package's keeps the current timeline.
   fx::LiveLoadEffectTimeline(&live.instance, 1000, 0);
   CHECK(live.instance.context.timeline == &timeline);
 }
 
-TEST_CASE("Live timelines refuse a section with a track outside the block",
+TEST_CASE("Live timelines refuse a timeline its headers cannot count",
           "[timeline-playback]") {
   LiveTimelinePackage live;
   const fx::LiveEffectTimeline& timeline = live.Load();
-  // Section 1's first track fits; its second lies past the block, so the
-  // whole section is refused before the current timeline is freed.
+  // Timeline 1's first track fits; its second has more keys than a header
+  // counts, so the whole timeline is refused before the current one is freed.
   fx::LiveLoadEffectTimeline(&live.instance, 1, 0);
   CHECK(live.instance.context.timeline == &timeline);
   CHECK(timeline.track_count == 2);
@@ -807,50 +756,54 @@ TEST_CASE("Live timelines refuse a section with a track outside the block",
   CHECK(live.instance.context.timeline == &timeline);
 }
 
-TEST_CASE("Live timelines load only from a bound word-aligned block",
+TEST_CASE("Live timelines load only from a package's countable timelines",
           "[timeline-playback]") {
   {
-    // A two-byte block before it puts the timeline block off a word.
-    LiveTimelinePackage misaligned(TimelinePackage(TimelineBlock(), 2));
-    CHECK(fx::LiveBoundPackageBlock(fx::PackageBlockType::kTimelines).size() ==
-          kTimelineBlockBytes);
-    fx::LiveLoadEffectTimeline(&misaligned.instance, 0, 0);
-    CHECK(misaligned.instance.context.timeline == nullptr);
+    // More tracks than a timeline counts.
+    std::vector<content::EffectTimeline> crowded(1);
+    crowded[0].tracks.assign(256, content::EffectIdleTrack{});
+    LiveTimelinePackage live(std::move(crowded));
+    fx::LiveLoadEffectTimeline(&live.instance, 0, 0);
+    CHECK(live.instance.context.timeline == nullptr);
   }
   LiveTimelinePackage live;
-  // A package whose timeline pointer no longer matches the walk's view.
-  fx::actionPackage.timelines = nullptr;
+  // A package that bound no timelines.
+  fx::actionPackage.timelines = {};
   fx::LiveLoadEffectTimeline(&live.instance, 0, 0);
   CHECK(live.instance.context.timeline == nullptr);
 }
 
-TEST_CASE("Timeline track keys span their kind's stride per key",
+TEST_CASE("Typed timeline tracks start with their kind and key count",
           "[timeline-playback]") {
-  struct KeyBytes {
-    std::uint16_t header = 0;
-    std::size_t bytes = 0;
+  using Shape = fx::TimelineTrackShape;
+  const auto shape = [](const content::EffectTrack& track) {
+    return fx::TimelineTrackShapeOf(track);
   };
-  constexpr std::array<KeyBytes, 11> kKeyBytes{{
-      {.header = 0x0201, .bytes = 8},
-      {.header = 0x0302, .bytes = 12},
-      {.header = 0x020C, .bytes = 8},
-      {.header = 0x0305, .bytes = 6},
-      {.header = 0x0204, .bytes = 16},
-      {.header = 0x0106, .bytes = 8},
-      {.header = 0x020D, .bytes = 16},
-      // A child track reads one key whatever its count; kinds without a tick
-      // read none.
-      {.header = 0x0303, .bytes = sizeof(fx::ChildTrackKey)},
-      {.header = 0x0003, .bytes = sizeof(fx::ChildTrackKey)},
-      {.header = 0x050B, .bytes = 0},
-      {.header = 0x0500, .bytes = 0},
-  }};
-  for (const KeyBytes& track : kKeyBytes) {
-    CAPTURE(track.header);
-    CHECK(fx::TimelineTrackKeyBytes(track.header) == track.bytes);
-  }
+  CHECK(shape(content::EffectParticleTrack{
+            .keys = std::vector<content::EffectParticleKey>(2)}) ==
+        Shape{.kind = 1, .key_count = 2});
+  CHECK(shape(content::EffectColourTrack{
+            .target = content::EffectColourTarget::kScene,
+            .keys = std::vector<content::EffectColourKey>(3)}) ==
+        Shape{.kind = 9, .key_count = 3});
+  CHECK(shape(content::EffectShakeTrack{
+            .keys = std::vector<content::EffectShakeKey>(1)}) ==
+        Shape{.kind = 13, .key_count = 1});
+  // A child track reads its one key; an idle track keeps its header.
+  CHECK(shape(content::EffectChildTrack{}) == Shape{.kind = 3, .key_count = 1});
+  CHECK(shape(content::EffectIdleTrack{.kind = 11, .key_count = 5}) ==
+        Shape{.kind = 11, .key_count = 5});
+  // More keys than a header counts, or a colour target past the background,
+  // have no header.
+  CHECK_FALSE(shape(content::EffectActionTrack{
+                        .keys = std::vector<content::EffectActionKey>(256)})
+                  .has_value());
+  // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange)
+  const auto past_background = static_cast<content::EffectColourTarget>(5);
+  CHECK_FALSE(
+      shape(content::EffectColourTrack{.target = past_background, .keys = {}})
+          .has_value());
 }
-
 TEST_CASE("Live timelines tick their tracks", "[timeline-playback]") {
   LiveTimelinePackage live;
   fx::LiveEffectTimeline& timeline = live.Load();
@@ -860,11 +813,6 @@ TEST_CASE("Live timelines tick their tracks", "[timeline-playback]") {
   }
   CHECK(timeline.frame == 5);
   // The sound track's due key plays the (absent) stream and moves on.
-  std::uint32_t sound_key = 0;
-  std::byte* const sound_keys = LiveTimelinePackage::Block() + kSoundKeys;
-  std::memcpy(&sound_key, sound_keys, sizeof sound_key);
-  sound_key |= 2U << 18;
-  std::memcpy(sound_keys, &sound_key, sizeof sound_key);
   fx::LiveTickEffectTimeline(&live.instance, 0);
   CHECK(tracks[1].key_index == 1);
   CHECK(timeline.active_tracks == 0b11);
@@ -878,11 +826,9 @@ TEST_CASE("Live timelines tick their tracks", "[timeline-playback]") {
 
 TEST_CASE("Timeline children keep the originating combat action",
           "[timeline-playback][combat-live][issue-56]") {
-  auto block = TimelineBlock();
-  block[kChildKeys + 7] = std::byte{0};
-  LiveTimelinePackage live(TimelinePackage(block));
-  std::array<char, 16> script{};
-  fx::actionPackage.programs = script.data();
+  LiveTimelinePackage live(TwoTimelines(0));
+  const fx::LiveEffectScript script(16);
+  fx::actionPackage.script = &script;
   fx::actionPackage.request->count = 1;
   // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange)
   const auto id = static_cast<VS::Battle::CombatActionId>(29);
@@ -892,19 +838,29 @@ TEST_CASE("Timeline children keep the originating combat action",
   auto* child = fx::primaryInstances;
   REQUIRE(child != nullptr);
   CHECK(child->parent == &live.instance);
-  CHECK(child->script_offset == 5);
+  CHECK(child->script == &script);
+  CHECK(child->script_index == 5);
   live.instance.context.combat_action = VS::Battle::CombatActionId::kNone;
   CHECK(child->context.combat_action == id);
   CHECK(child->next == nullptr);
 }
 
+namespace {
+// A renderer track whose one key is due on frame 9, with no current package.
+struct UnpackagedRendererTrack {
+  PackageScope scope{nullptr};
+  content::EffectTrack definition =
+      content::EffectRendererTrack{.keys = {{.due = 9}}};
+  fx::LiveTimelineTrack track = TrackOver(definition);
+};
+}  // namespace
+
 TEST_CASE("Live timeline tracks refuse missing records",
           "[timeline-playback]") {
-  const PackageScope scope(nullptr);
   static fx::LiveEffectTimeline timeline;
   static fx::LiveEffectInstance instance{};
-  std::array<std::uint32_t, 2> keys{9, 0};
-  fx::LiveTimelineTrack track = TrackOver(4, keys, 1);
+  UnpackagedRendererTrack renderer;
+  fx::LiveTimelineTrack& track = renderer.track;
 
   fx::LiveTickEffectTimeline(nullptr, 0);
   fx::LiveTickEffectTimeline(&instance, 0);
@@ -917,9 +873,27 @@ TEST_CASE("Live timeline tracks refuse missing records",
   CHECK(fx::LiveTickEffectRendererTrack(&instance, nullptr) == 0);
   CHECK(fx::LiveTickControllerVibrationTrack(&instance, &track) == 0);
   CHECK(fx::LiveTickChildEffectTrack(&instance, &track, 0) == 0);
-  track.key_index = 1;
+  instance.context.timeline = nullptr;
+}
+
+TEST_CASE(
+    "Live timeline tracks refuse another kind, an extra key or no definition",
+    "[timeline-playback]") {
+  static fx::LiveEffectTimeline timeline;
+  static fx::LiveEffectInstance instance{};
+  UnpackagedRendererTrack renderer;
+  fx::LiveTimelineTrack& track = renderer.track;
+  instance.context.timeline = &timeline;
+
+  // A track of another kind, a key past the track's and a track without a
+  // definition are refused.
   CHECK(fx::LiveTickEffectSoundTrack(&instance, &track) == 0);
+  track.key_index = 1;
+  CHECK(fx::LiveTickEffectRendererTrack(&instance, &track) == 0);
   track.key_index = 0;
+  fx::LiveTimelineTrack bare = track;
+  bare.definition = nullptr;
+  CHECK(fx::LiveTickEffectRendererTrack(&instance, &bare) == 0);
   timeline.frame = 8;
   CHECK(fx::LiveTickEffectRendererTrack(&instance, &track) == 1);
   instance.context.timeline = nullptr;
@@ -930,8 +904,9 @@ TEST_CASE("Live shake tracks count down even while the frame is held",
   static fx::LiveEffectTimeline timeline;
   static fx::LiveEffectInstance instance{};
   instance.context.timeline = &timeline;
-  std::array<std::uint32_t, 4> keys{6, 0, 7, 0};
-  fx::LiveTimelineTrack track = TrackOver(13, keys, 2);
+  const content::EffectTrack shakes =
+      content::EffectShakeTrack{.keys = {{.due = 6}, {.due = 7}}};
+  fx::LiveTimelineTrack track = TrackOver(shakes);
   track.key_timer = 3;
   timeline.frame = 5;
   CHECK(fx::LiveTickCameraShakeTrack(&instance, &track) == 1);
@@ -944,20 +919,16 @@ TEST_CASE("Live shake tracks count down even while the frame is held",
   instance.context.timeline = nullptr;
 }
 
-TEST_CASE("Extracted effect timelines load whole through the live loader",
-          "[timeline-playback]") {
+TEST_CASE("Converted effect timelines load whole through the live loader",
+          "[timeline-playback][extract]") {
   const PackageTimelines found = ExtractedPackageTimelines();
-  // E000.P to E289.P; two have no timeline block.
+  // E000.P to E289.P; two have no timelines.
   CHECK(found.packages == 288);
-  CHECK(found.misaligned_blocks == 0);
-  CHECK(found.refused_sections == 0);
-  CHECK(found.sections == 513);
+  CHECK(found.timelines == 513);
   CHECK(found.tracks == 5418);
-  // E000.P section 48's last track ends at its block's end.
-  CHECK(found.tightest_slack == 0);
   const std::array<std::size_t, 16> kinds{
       0, 2130, 459, 54, 792, 360, 204, 334, 183, 328, 29, 6, 362, 177, 0, 0};
   CHECK(found.kinds == kinds);
-  CHECK(found.loaded_sections == found.sections);
+  CHECK(found.loaded_timelines == found.timelines);
   CHECK(found.loaded_tracks == found.tracks);
 }

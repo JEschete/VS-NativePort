@@ -9,12 +9,16 @@
 #include <vector>
 
 #include "Core/Math/ScalarMath.hpp"
-#include "Effects/PackageExtents.hpp"
+
+namespace VS::Content {
+struct EffectParameters;
+}  // namespace VS::Content
 
 // Effect resources (BATTLE.PRG 6F014.c:446-800 and EFFPURGE.BIN 0.c:590-975):
-// the package context, the package block walk and binders, the disc reads of
-// the purge overlay, the package, the texture pages and the plugin, the
-// converted CLUT palettes, and the purge tables that configure them. The cores
+// the package context, the disc reads of the purge overlay and the plugin,
+// the converted texture pages and CLUT palettes, and the purge tables that
+// configure them. The packages themselves are converted definitions
+// (Content/EffectPackageLoading.hpp) bound without a disc read. The cores
 // work on typed records and reach the disc, the converted data, the heap, VRAM,
 // the sound banks and the particle pool through hosts; EffectResourcesLive.hpp
 // binds them to the live owners. Disc requests, buffers and packages are
@@ -52,16 +56,8 @@ static_assert(kAllEffectPaletteRows == (1U << kEffectClutRows) - 1U);
 inline constexpr EffectPaletteRows kSystemPaletteRows = 1;
 // vs_effpurge_exec reserves the full particle pool.
 inline constexpr std::int32_t kEffectParticlePoolSize = 255;
-// A package block's {u16 size, u16 type} header word.
-inline constexpr std::size_t kPackageBlockHeaderBytes = 4;
-// pFileBlock9 (5BF94.h:177).
-inline constexpr std::size_t kPackageParametersBytes = 0x1A;
-// Its fields through the transform count. Sixteen shipped packages (E025.P
-// among them) end block 9 after two timeline ids.
-inline constexpr std::size_t kPackageParametersRequiredBytes = 0x16;
-// Its gravity range, drag range and timeline-id counts.
-inline constexpr std::size_t kGravityRangeCount = 6;
-inline constexpr std::size_t kDragRangeCount = 2;
+// The register timeline values (0-3) a root instance maps through the
+// package's timeline map.
 inline constexpr std::size_t kParameterTimelineCount = 4;
 
 // The active package and the one SaveEffectResourceContext kept.
@@ -131,11 +127,9 @@ enum class PluginLoadState : std::uint32_t {
 // The loader state the original kept in BATTLE.PRG D_800F5630-D_800F5874.
 struct EffectResourceState {
   DiscReadId read{};
-  EffectBuffer package_buffer{};
   EffectBuffer texture_buffer{};
   EffectBuffer purge_buffer{};
   bool purge_overlay_loaded{};
-  EffectFileExtent package_file{};
   std::int32_t texture_index{};
   TextureLoadState texture_state{};
   TextureLoadList textures{};
@@ -264,108 +258,14 @@ class EffectLifecycleHost {
  public:
   virtual ~EffectLifecycleHost() = default;
   // Points the action and secondary packages at their requests and clears
-  // the secondary package's curve block.
+  // the secondary package's curves.
   virtual void ResetPackageRequests() = 0;
-  // Binds the built-in empty package into `package`.
+  // Binds the resident package (E000) into `package`.
   virtual void BindEmptyPackage(EffectPackageId package) = 0;
   virtual void AcquireParticlePool(std::int32_t count) = 0;
   // Clears the blocks a new effect reloads: the current package's
   // parameters and the action package's curves and sound blocks.
   virtual void ClearReloadedBlocks() = 0;
-};
-
-// An effect package's blocks, each a view of its payload after the block
-// header. Binding a block sets its fields only, so the blocks a package
-// lacks keep the previous package's views, as the original's pointers did.
-struct EffectPackageBlocks {
-  std::span<std::byte> particle_definitions;  // block 5
-  std::span<std::byte> animation_table;       // block 2
-  std::int32_t animation_count{};
-  std::span<std::byte> timelines;    // block 3
-  std::span<std::byte> curve_block;  // block 4
-  std::array<std::span<std::byte>, kEffectCurveCapacity> curves{};
-  std::span<std::byte> programs;               // block 8
-  std::span<std::byte> parameters;             // block 9
-  std::span<std::byte> transform_definitions;  // block 10
-  std::span<std::byte> sound_sequences;        // block 11
-  std::span<std::byte> sound_bank;             // block 12
-  std::span<std::byte> auxiliary_sound;        // block 13
-  std::int32_t auxiliary_sound_handle{};
-};
-
-// The package block types func_800D8060 binds.
-enum class PackageBlockType : std::uint32_t {
-  kTextureTables = 0x1,
-  kAnimationTable = 0x2,
-  kTimelines = 0x3,
-  kCurves = 0x4,
-  kParticleDefinitions = 0x5,
-  kPrograms = 0x8,
-  kParameters = 0x9,
-  kTransformDefinitions = 0xA,
-  kSoundSequences = 0xB,
-  kSoundBank = 0xC,
-  kAuxiliarySound = 0xD,
-};
-
-// The PackageWalk::bound_types bit of a block type.
-[[nodiscard]] constexpr std::uint32_t PackageBlockBit(
-    PackageBlockType type) noexcept {
-  return 1U << static_cast<std::uint32_t>(type);
-}
-
-// The services the block walk binds texture and sound blocks to.
-class EffectPackageHost {
- public:
-  virtual ~EffectPackageHost() = default;
-  virtual void BindTextureTables(std::span<std::byte> block) = 0;
-  virtual void BindSoundBank(std::span<std::byte> block) = 0;
-  // The stream handle of the bound auxiliary sound block.
-  [[nodiscard]] virtual std::int32_t BindAuxiliarySound(
-      std::span<std::byte> block) = 0;
-};
-
-// Curves the curve binder bound and refused; a block shorter than its
-// header refuses one.
-struct CurveBinding {
-  std::int32_t header_count{};
-  std::int32_t bound{};
-  std::int32_t refused{};
-};
-
-// How the block walk ended.
-enum class PackageWalkStatus : std::uint8_t {
-  // A zero block type, as in the original.
-  kEnded,
-  // A block shorter than its header (refused: the original misaligned or
-  // looped forever).
-  kShortBlock,
-  // A block past the package's end (refused).
-  kLeavesPackage,
-  // No terminating block before the package's end (refused).
-  kNoTerminator,
-};
-
-// The walk's result; bit n of bound_types is set when a type-n block bound.
-struct PackageWalk {
-  std::uint32_t bound_types{};
-  std::int32_t blocks{};
-  CurveBinding curves;
-  PackageWalkStatus status{PackageWalkStatus::kEnded};
-};
-
-// pFileBlock9 (5BF94.h:177) read from a block-9 payload.
-struct PackageParameters {
-  std::array<std::int16_t, kGravityRangeCount> gravity_range{};
-  std::array<std::int16_t, kDragRangeCount> drag_range{};
-  std::uint8_t gravity_curve{};
-  std::uint8_t drag_curve{};
-  std::uint8_t track_count{};
-  std::uint8_t transform_count{};
-  std::array<std::uint8_t, kParameterTimelineCount> timeline_ids{};
-
-  friend bool operator==(const PackageParameters&,
-                         const PackageParameters&) = default;
 };
 
 // The particle pool's gravity and drag.
@@ -379,7 +279,7 @@ class ParticleForceHost {
 // What UpdateParticleGravityAndDrag did.
 enum class ParticleForceStatus : std::uint8_t {
   kApplied,
-  // No block-9 payload, or one ending before the transform count (refused).
+  // No package parameters are bound (refused).
   kNoParameters,
   // A curve byte past the sampled curves (refused).
   kCurveIndex,
@@ -400,7 +300,6 @@ struct EffectPurgeTables {
   std::span<const std::uint8_t> texture_counts;
   std::span<const EffectFileExtent> texture_files;
   std::span<const std::uint8_t> texture_slots;
-  std::span<const EffectFileExtent> package_files;
   std::span<const EffectFileExtent> plugin_files;
   std::span<const std::uint16_t> entry_point_indices;
   std::size_t entry_point_count{};
@@ -422,7 +321,6 @@ enum class PurgeTableRefusal : std::uint8_t {
 struct EffectPurgeConfiguration {
   PurgeTableRefusal textures{};
   PurgeTableRefusal plugins{};
-  PurgeTableRefusal package{};
 };
 
 // The plugin entry points func_800F9800 calls.
@@ -455,59 +353,10 @@ void SaveEffectResourceContext(EffectResourceContext& context) noexcept;
 // func_800D78CC (6F014.c:473).
 void RestoreEffectResourceContext(EffectResourceContext& context) noexcept;
 
-// _parsePfileBlock5 (6F014.c:475).
-void BindParticleDefinitions(EffectPackageBlocks& blocks,
-                             std::span<std::byte> block) noexcept;
-// _parsePfileBlock3 (6F014.c:490).
-void BindEffectTimelines(EffectPackageBlocks& blocks,
-                         std::span<std::byte> block) noexcept;
-// _parsePfileCurveBlock (6F014.c:492): {u16 count, u16 data offset, u8
-// sizes[count]}; curve i starts after curves 0..i-1 from the data offset.
-// Curves past the capacity or the block are refused and left empty.
-CurveBinding BindEffectCurves(EffectPackageBlocks& blocks,
-                              std::span<std::byte> block) noexcept;
-// _parsePfileBlock8 (6F014.c:506).
-void BindEffectPrograms(EffectPackageBlocks& blocks,
-                        std::span<std::byte> block) noexcept;
-// _parsePfileBlock9 (6F014.c:508).
-void BindEffectPackageParameters(EffectPackageBlocks& blocks,
-                                 std::span<std::byte> block) noexcept;
-// _parsePfileBlock10 (6F014.c:510).
-void BindEffectTransformDefinitions(EffectPackageBlocks& blocks,
-                                    std::span<std::byte> block) noexcept;
-// _parsePfileBlock2 (6F014.c:524): {s32 count, u16 offsets[count]}; a block
-// shorter than its count word binds no animations.
-void BindParticleAnimationTable(EffectPackageBlocks& blocks,
-                                std::span<std::byte> block) noexcept;
-// func_800D7A90 (6F014.c:530): animation `index`'s data, from its offset to
-// the block's end; refused (nullopt) past the count or the block.
-[[nodiscard]] std::optional<std::span<std::byte>> ParticleAnimationData(
-    const EffectPackageBlocks& blocks, std::int32_t index) noexcept;
-// _parsePfileBlock11 (6F014.c:535).
-void BindEffectSoundSequences(EffectPackageBlocks& blocks,
-                              std::span<std::byte> block) noexcept;
-// _parsePfileBlock12 (6F014.c:537).
-void BindEffectSoundBank(EffectPackageBlocks& blocks,
-                         std::span<std::byte> block, EffectPackageHost& host);
-// _parsePfileBlock13 (6F014.c:543).
-void BindEffectAuxiliarySoundBank(EffectPackageBlocks& blocks,
-                                  std::span<std::byte> block,
-                                  EffectPackageHost& host);
-// func_800D8060 (6F014.c:746): binds each {u32 size | type << 16, payload}
-// block until a zero type; unknown types are skipped.
-PackageWalk BindEffectPackageBlocks(std::span<std::byte> package,
-                                    EffectPackageBlocks& blocks,
-                                    EffectPackageHost& host);
-
-// The block-9 record; nullopt for a payload ending before the transform
-// count. Timeline ids past the payload read 0 (the original read the next
-// block's header there).
-[[nodiscard]] std::optional<PackageParameters> ReadPackageParameters(
-    std::span<const std::byte> block) noexcept;
 // func_800D78F0 (6F014.c:477): the particle gravity and drag at their
-// block-9 curves' current samples.
+// curves' current samples (curve_samples[0] for none).
 ParticleForceStatus UpdateParticleGravityAndDrag(
-    std::span<const std::byte> parameters,
+    const Content::EffectParameters* parameters,
     std::span<const std::int32_t> curve_samples, ParticleForceHost& host);
 
 // _loadfile (6F014.c:549): issues `read` into `destination` when no request
@@ -520,11 +369,7 @@ ResourcePoll PollEffectResourceRead(EffectResourceState& state,
 // vs_battle_loadEffPurge (6F014.c:570).
 ResourcePoll LoadEffectPurgeOverlay(EffectResourceState& state,
                                     EffectResourceHost& host);
-// func_800D7BF8 (6F014.c:580).
-ResourcePoll LoadEffectPackage(EffectResourceState& state,
-                               EffectResourceHost& host);
-// func_800D7C5C (6F014.c:592): retires the effect texture pages and frees
-// the package buffer.
+// func_800D7C5C (6F014.c:592): retires the effect texture pages.
 void ReleaseEffectPackageResources(EffectResourceState& state,
                                    EffectResourceHost& host);
 // Native: stops the load in flight. Cancels and releases its read, frees the
@@ -542,9 +387,6 @@ ResourcePoll UpdateEffectTextureLoading(EffectResourceState& state,
 ResourcePoll UpdateEffectPluginLoading(EffectResourceState& state,
                                        EffectResourceHost& host);
 
-// func_800D7FB4 (6F014.c:712).
-void ConfigureEffectPackageLoad(EffectResourceState& state,
-                                EffectFileExtent file) noexcept;
 // vs_battle_configurePlg (6F014.c:718).
 void ConfigureEffectPluginLoad(EffectResourceState& state,
                                EffectFileExtent file,
@@ -574,7 +416,7 @@ void SetEffectPluginLoadState(EffectResourceState& state,
 // order. A development leftover with no callers.
 PluginUpdateSweep InvokeAllPluginUpdates(PluginUpdateHost& host);
 // vs_effpurge_exec (EFFPURGE 0.c:911): configures effect `effect_id`'s
-// textures, plugin and package and resets the reloaded blocks.
+// textures and plugin and resets the reloaded blocks.
 EffectPurgeConfiguration ConfigureEffectResources(
     EffectResourceState& state, EffectRendererTable& renderers,
     const EffectPurgeTables& tables, std::int32_t effect_id,

@@ -38,7 +38,6 @@ constexpr int kMaximumVolume = static_cast<int>(Cutscene::kMaximumStreamVolume);
 
 struct BoundStream {
   void* source = nullptr;
-  std::size_t byte_count = 0;
   VS::Content::AudioStreamInfo info;
   std::array<std::string, Cutscene::kStreamChannelCount> instruments;
 };
@@ -57,8 +56,7 @@ int fadeTarget = kMaximumVolume;
 // voice scheduler and the room stream slot of VS::Audio::soundState.
 class LiveStreamHost final : public Cutscene::StreamHost {
  public:
-  explicit LiveStreamHost(void* data = nullptr, std::size_t byte_count = 0)
-      : data_(data), byte_count_(byte_count) {}
+  explicit LiveStreamHost(void* identity = nullptr) : identity_(identity) {}
 
   [[nodiscard]] Cutscene::StreamVoices Voices() const override {
     const auto& state = VS::Audio::Cutscene::streamState;
@@ -189,7 +187,7 @@ class LiveStreamHost final : public Cutscene::StreamHost {
 
   void BindSlot(const VS::Content::AudioStreamInfo& info) override {
     const auto* store = VS::Content::DataStore::Get();
-    BoundStream binding{data_, byte_count_, info, {}};
+    BoundStream binding{identity_, info, {}};
     for (std::size_t channel = 0; channel < binding.instruments.size();
          ++channel) {
       binding.instruments[channel] =
@@ -199,7 +197,7 @@ class LiveStreamHost final : public Cutscene::StreamHost {
                     store->Root(), info, channel % info.channels));
     }
     boundStream = std::move(binding);
-    VS::Audio::soundState.sfx_stream_data[kRoomSlot] = data_;
+    VS::Audio::soundState.sfx_stream_data[kRoomSlot] = identity_;
     VS::Core::LogInfo("audio", "bound stream {}: {} channels, {} frames",
                       info.id, info.channels, info.frames);
   }
@@ -210,8 +208,7 @@ class LiveStreamHost final : public Cutscene::StreamHost {
   }
 
  private:
-  void* data_;
-  std::size_t byte_count_;
+  void* identity_;
 };
 
 const char* StatusText(Cutscene::StreamStatus status) {
@@ -309,22 +306,20 @@ void SetLiveStreamPan(VS::Audio::CommandParams* params) {
          params->param1, 0);
 }
 
-std::span<std::uint8_t> LiveBoundStreamBytes() {
-  if (!boundStream) return {};
-  return {static_cast<std::uint8_t*>(boundStream->source),
-          boundStream->byte_count};
+bool LiveIsBoundStream(const void* identity) {
+  return identity != nullptr && boundStream && boundStream->source == identity;
 }
 }  // namespace VS::Audio::Cutscene
 
 namespace VS::Audio {
-int BindLiveRoomCutsceneStream(void* data, std::size_t byte_count) {
-  if (data == nullptr) {
-    VS::Core::LogError("audio", "stream binding requires data");
+int BindLiveRoomCutsceneStream(const VS::Content::AudioStreamInfo& info,
+                               void* identity) {
+  if (identity == nullptr) {
+    VS::Core::LogError("audio", "stream binding requires an identity");
     return 0;
   }
-  LiveStreamHost host(data, byte_count);
-  const auto result = BindRoomCutsceneStream(
-      host, {static_cast<const std::uint8_t*>(data), byte_count});
+  LiveStreamHost host(identity);
+  const auto result = BindRoomCutsceneStream(host, info);
   switch (result.status) {
     case RoomStreamStatus::kBound:
       break;
@@ -332,10 +327,7 @@ int BindLiveRoomCutsceneStream(void* data, std::size_t byte_count) {
       VS::Core::LogDebug("audio", "room stream slot is already bound");
       break;
     case RoomStreamStatus::kMissingData:
-      VS::Core::LogError("audio", "stream binding requires data");
-      break;
-    case RoomStreamStatus::kInvalidStream:
-      VS::Core::LogError("audio", "stream binding: {}", result.error);
+      VS::Core::LogError("audio", "stream binding requires a stream");
       break;
     case RoomStreamStatus::kMissingAssets:
       VS::Core::LogError("audio", "{}", result.error);

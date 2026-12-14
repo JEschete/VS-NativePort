@@ -5,7 +5,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -13,6 +12,7 @@
 
 #include "Actors/ActorFlags.hpp"
 #include "Actors/ActorStateLive.hpp"
+#include "Content/EffectPackage.hpp"
 #include "Effects/ActionRequest.hpp"
 #include "Effects/CurvesLive.hpp"
 #include "Effects/Runtime.hpp"
@@ -26,29 +26,8 @@
 
 namespace VS::Effects {
 namespace {
-// A particle key is one word; a shake key's second word holds its curve.
-constexpr std::size_t kParticleKeyWords = 1;
-constexpr std::size_t kShakeKeyWords = 2;
-constexpr std::size_t kShakeParametersWord = 1;
 using Request = LiveActionEffectRequest;
-// A colour key is two words, stored as ColourKey lays them out.
-static_assert(sizeof(ColourKey) == 2 * sizeof(std::uint32_t));
-static_assert(std::is_trivially_copyable_v<ColourKey>);
-// The timeline load bounds each track's keys by these readers' strides.
-static_assert(TimelineKeyStride(TimelineTrackKind::kSourceActorColour) ==
-              sizeof(ColourKey));
-static_assert(TimelineKeyStride(TimelineTrackKind::kTargetActorColour) ==
-              sizeof(ColourKey));
-static_assert(TimelineKeyStride(TimelineTrackKind::kOtherActorColour) ==
-              sizeof(ColourKey));
-static_assert(TimelineKeyStride(TimelineTrackKind::kSceneColour) ==
-              sizeof(ColourKey));
-static_assert(TimelineKeyStride(TimelineTrackKind::kBackgroundColour) ==
-              sizeof(ColourKey));
-static_assert(TimelineKeyStride(TimelineTrackKind::kParticleEmission) ==
-              kParticleKeyWords * sizeof(std::uint32_t));
-static_assert(TimelineKeyStride(TimelineTrackKind::kCameraShake) ==
-              kShakeKeyWords * sizeof(std::uint32_t));
+using ColourKey = Content::EffectColourKey;
 constexpr auto kActionTargets = std::tuple_size_v<decltype(Request::targets)>;
 constexpr auto kActionOthers = std::tuple_size_v<decltype(Request::others)>;
 
@@ -84,7 +63,7 @@ class LiveColourTrackHost final : public ColourTrackHost {
 // The current colour key and the timeline frame a colour track compares, or
 // nullopt (refused).
 struct ColourTrackState {
-  ColourKey key;
+  const ColourKey* key{};
   std::int16_t frame{};
 };
 
@@ -95,11 +74,9 @@ struct ColourTrackState {
     RefuseTimelineCall(call, "no effect instance or timeline");
     return std::nullopt;
   }
-  const auto bytes =
-      TimelineKeyUnits<std::byte>(track, sizeof(ColourKey), call);
-  if (bytes.empty()) return std::nullopt;
-  ColourKey key;
-  std::memcpy(&key, bytes.data(), sizeof key);
+  const ColourKey* key =
+      CurrentTimelineKey<Content::EffectColourTrack>(track, call);
+  if (key == nullptr) return std::nullopt;
   return ColourTrackState{.key = key,
                           .frame = instance->context.timeline->frame};
 }
@@ -112,29 +89,26 @@ int RunColourTrack(LiveEffectInstance* instance, LiveTimelineTrack* track,
   const auto state = ColourTrackStateOf(instance, track, call);
   if (!state) return 0;
   LiveColourTrackHost host(*track);
-  return tick(state->key, state->frame, host) ? 1 : 0;
+  return tick(*state->key, state->frame, host) ? 1 : 0;
 }
 }  // namespace
 
 void LiveInitializeParticleTimelineKey(LiveTimelineTrack* track) {
-  const auto words =
-      TimelineKeyUnits<std::uint32_t>(track, kParticleKeyWords, "particle key");
-  if (words.empty()) return;
-  const ParticleKeyTiming timing =
-      ParticleKeyTimingOf(static_cast<std::uint32_t>(words.front()));
+  const auto* key =
+      CurrentTimelineKey<Content::EffectParticleTrack>(track, "particle key");
+  if (key == nullptr) return;
+  const ParticleKeyTiming timing = ParticleKeyTimingOf(*key);
   track->key_parameter = timing.parameter;
   track->key_timer = timing.timer;
 }
 
 void LiveInitializeShakeTimelineKey(LiveTimelineTrack* track) {
-  const auto words =
-      TimelineKeyUnits<std::uint32_t>(track, kShakeKeyWords, "shake key");
-  if (words.empty()) return;
-  track->key_timer =
-      ShakeKeyTimer(static_cast<std::uint32_t>(words[kShakeParametersWord]),
-                    [](std::uint8_t curve) {
-                      return LiveSegmentedEffectCurveDuration(curve);
-                    });
+  const auto* key =
+      CurrentTimelineKey<Content::EffectShakeTrack>(track, "shake key");
+  if (key == nullptr) return;
+  track->key_timer = ShakeKeyTimer(*key, [](std::uint8_t curve) {
+    return LiveSegmentedEffectCurveDuration(curve);
+  });
 }
 
 int LiveAdvanceEffectTimelineKey(LiveTimelineTrack* track) {

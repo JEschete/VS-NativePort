@@ -62,6 +62,9 @@ int StartLiveVibrationPattern(std::span<const std::byte> pattern,
 // the copy through pauses and state snapshots; refusal leaves it unchanged.
 int StartLiveOwnedVibrationPattern(std::span<const std::byte> pattern,
                                    std::uint32_t request, int owner);
+// The typed form: copies the steps, which the slot owns as above.
+int StartLiveOwnedVibrationSteps(const VibrationSteps& pattern,
+                                 std::uint32_t request, int owner);
 // Compatibility import: `pattern` is trusted through both stream terminators.
 // New callers with a known source extent must use the bounded overload.
 int StartLiveVibrationPattern(const char* pattern, std::uint32_t request,

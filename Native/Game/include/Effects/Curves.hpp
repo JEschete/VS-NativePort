@@ -4,12 +4,15 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <vector>
 
-// The effect package's sampled curves (block 4) and segmented curves
-// (block 11), over bound byte views. The original indexed both blocks through
-// bare pointers; here a curve or segment the block lacks is refused with a
-// status instead of reading past it. CurvesLive.hpp binds them to the current
-// package.
+#include "Content/EffectPackage.hpp"
+
+// The effect package's sampled curves (block 4) and segmented curves (the
+// large motor envelopes of block 11's vibration patterns), over the converted
+// package's typed definitions. The original indexed both blocks through bare
+// pointers; here a curve the package lacks is refused with a status instead
+// of reading past it. CurvesLive.hpp binds them to the current package.
 namespace VS::Effects {
 // What a curve query returned.
 enum class CurveSampleStatus : std::uint8_t {
@@ -19,14 +22,12 @@ enum class CurveSampleStatus : std::uint8_t {
   kNoCurve,
   // A negative curve id or index read before the block (refused).
   kNegativeCurve,
-  // The header names more curves than the block binds (refused).
+  // The package holds more curves than the runtime binds (refused).
   kUnboundCurve,
   // A zero-length curve divided by zero (refused).
   kEmptyCurve,
   // A negative distance indexed before the curve (refused).
   kNegativeDistance,
-  // A segment offset or step left the block (refused).
-  kLeavesBlock,
   // No block is bound (refused).
   kNoBlock,
 };
@@ -44,11 +45,11 @@ struct CurveSample {
          status != CurveSampleStatus::kNoCurve;
 }
 
-// The curve block's header count and the curves it binds, in order; an empty
-// curve holds no samples.
+// The curves the package holds (`header_count`, the original's block header)
+// and those the runtime binds, in order; an empty curve holds no samples.
 struct EffectCurveBlock {
   std::uint32_t header_count{};
-  std::span<const std::span<const std::uint8_t>> curves;
+  std::span<const std::vector<std::uint8_t>> curves;
 };
 
 // Curves the sweep wrote and refused.
@@ -70,17 +71,19 @@ CurveSweep SampleAllEffectCurves(const EffectCurveBlock& block,
                                  std::int32_t distance,
                                  std::span<std::int32_t> samples) noexcept;
 
-// func_800D11F4 (5BF94.c:6335): segmented curve `curve_index` of the block-11
-// table {s32 count, s16 offsets[count]} at `distance`. A curve is a header
-// byte (its length) followed by {step, value} pairs ended by a zero step: the
-// value is interpolated across the step `distance` falls into, the final
-// value at the curve's exact end and -1 past it.
+// func_800D11F4 (5BF94.c:6335): segmented curve `curve_index`, the large
+// motor envelope of vibration pattern `curve_index`, at `distance`. The value
+// is interpolated across the step `distance` falls into, towards the next
+// step's level (the end level after the last step); the end level at the
+// curve's exact end and -1 past it. A step of 0 frames ends the curve there.
+// No patterns (no block, or an empty one) is refused.
 [[nodiscard]] CurveSample SampleSegmentedEffectCurve(
-    std::span<const std::uint8_t> table, std::int32_t curve_index,
-    std::int32_t distance) noexcept;
+    std::span<const Content::EffectVibrationPattern> patterns,
+    std::int32_t curve_index, std::int32_t distance) noexcept;
 
 // func_800D12D8 (5BF94.c:6365): the frames segmented curve `curve_index`
 // spans (its steps plus one), or 0 past the table.
 [[nodiscard]] CurveSample SegmentedEffectCurveDuration(
-    std::span<const std::uint8_t> table, std::int32_t curve_index) noexcept;
+    std::span<const Content::EffectVibrationPattern> patterns,
+    std::int32_t curve_index) noexcept;
 }  // namespace VS::Effects

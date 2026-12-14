@@ -12,6 +12,7 @@
 #include <type_traits>
 #include <utility>
 
+#include "Content/EffectPackage.hpp"
 #include "Core/Log.hpp"
 #include "Core/Math/InterpolationLive.hpp"
 #include "Core/Math/MatrixLive.hpp"
@@ -21,7 +22,6 @@
 #include "Core/RandomLive.hpp"
 #include "Effects/CurvesLive.hpp"
 #include "Effects/Package.hpp"
-#include "Effects/PackageExtents.hpp"
 #include "Effects/ParticleTextureAnimationLive.hpp"
 #include "Effects/Particles.hpp"
 #include "Effects/Runtime.hpp"
@@ -57,9 +57,7 @@ using math::Vec2;
 using math::Vec3;
 
 using InstanceTransforms = decltype(LiveEffectInstance::transforms);
-using TextureTables = decltype(LiveEffectPackage::texture_tables);
 constexpr std::size_t kTransformCount = std::tuple_size_v<InstanceTransforms>;
-constexpr std::size_t kTextureTableCount = std::tuple_size_v<TextureTables>;
 // vectorRanges[] and pairRanges[] rows of a particle definition the trails
 // read (trails5.h:243-449, trails9.h:243-456).
 constexpr std::size_t kDirectionRow = 0;
@@ -369,17 +367,18 @@ class LiveTrailHost final : public BasicTrailHost<History> {
 };
 
 // Curve 0 is the original sampler's constant 0 and reads no package. A curve
-// the package's recorded curve block lacks, or one without entries (the
-// sampler's modulo divisor), also samples 0 here, with a diagnostic.
+// the package lacks, or one without entries (the sampler's modulo divisor),
+// also samples 0 here, with a diagnostic.
 template <std::size_t History>
 std::int32_t LiveTrailHost<History>::SampleCurve(std::uint8_t curve,
                                                  std::int32_t distance) {
   if (curve == 0) {
     return 0;
   }
-  const std::size_t curves = LiveEffectCurveCount();
-  const bool held = curve <= curves &&
-                    VS::Effects::package->curve_block->Size(curve - 1) != 0;
+  const std::size_t bound = LiveEffectCurveCount();
+  const LiveEffectCurves* curves = VS::Effects::package->curves;
+  const bool held = curve <= bound && curves != nullptr &&
+                    curve <= curves->size() && !(*curves)[curve - 1].empty();
   if (held) {
     // The promoted curve sampler (#276 row 38) through its Live entry.
     return VS::Effects::LiveSampleEffectCurve(curve, distance);
@@ -389,7 +388,7 @@ std::int32_t LiveTrailHost<History>::SampleCurve(std::uint8_t curve,
         "effects",
         "trail: curve {} lies past the package's {} bound curves or "
         "has no entries; sampled as 0 ({} refusals)",
-        curve, curves, refusedCurves);
+        curve, bound, refusedCurves);
   }
   return 0;
 }
@@ -454,38 +453,40 @@ RingProjection LiveTrailHost<History>::Project(TrailPoint point) {
 template <std::size_t History>
 bool LiveTrailHost<History>::TextureTableBound(std::size_t table) const {
   const LiveEffectPackage& package = *VS::Effects::package;
-  if (package.textures == nullptr || table >= kTextureTableCount) {
+  if (package.textures.empty() || table >= kTextureTables) {
     return false;
   }
   return std::cmp_less(table, package.texture_table_count) &&
-         package.texture_tables[table] != nullptr;
+         !package.texture_tables.at(table).empty();
 }
 
 // decomp: src/EFFECT/trailEffect.h:495-711 and
 // src/EFFECT/trailEffect.h:495-711. The original stepped the animation and read
-// the frame's texture unchecked; a table the package lacks, or a frame without
-// texture info, leaves the trails undrawn this tick.
+// the frame's texture unchecked; a table the package lacks, a frame without
+// texture info or one whose sprite the package lacks leaves the trails undrawn
+// this tick.
 template <std::size_t History>
 std::optional<RingTexture> LiveTrailHost<History>::AdvanceTexture() {
   LiveParticleTextureAnimation& animation = *context_.texture;
   const std::size_t table = animation.texture_index;
-  const LivePackageTextureFrame* frame = nullptr;
+  const std::span<const LivePackageTexture> textures =
+      VS::Effects::package->textures;
+  const Content::EffectSpriteFrame* frame = nullptr;
   if (TextureTableBound(table)) {
     LiveAdvanceParticleTextureAnimation(&animation);
     frame = animation.texture_info;
   }
-  if (frame == nullptr) {
+  if (frame == nullptr || frame->first >= textures.size()) {
     if (Reportable(undrawnTextures)) {
       VS::Core::LogWarn(
           "effects",
-          "trail: texture table {} of {} gives no frame; trails left "
-          "undrawn ({} ticks)",
+          "trail: texture table {} of {} gives no frame with a sprite; "
+          "trails left undrawn ({} ticks)",
           table, VS::Effects::package->texture_table_count, undrawnTextures);
     }
     return std::nullopt;
   }
-  const LivePackageTexture& source =
-      VS::Effects::package->textures[frame->first_texture];
+  const LivePackageTexture& source = textures[frame->first];
   RingTexture texture;
   texture.clut = source.clut;
   texture.tpage = source.tpage;

@@ -15,7 +15,7 @@
 #include "Core/Log.hpp"
 #include "Core/Math/Interpolation.hpp"
 #include "Core/Math/ScalarMath.hpp"
-#include "Effects/PackageExtents.hpp"
+#include "Effects/Package.hpp"
 #include "Effects/Particles.hpp"
 #include "Effects/Runtime.hpp"
 #include "Effects/Templates/RingCore.hpp"
@@ -486,7 +486,6 @@ class LiveTrailScope {
               }
             })) {
     VS::Effects::package = &empty_package_;
-    VS::Effects::ForgetLivePackageExtents();
   }
   LiveTrailScope(const LiveTrailScope&) = delete;
   LiveTrailScope& operator=(const LiveTrailScope&) = delete;

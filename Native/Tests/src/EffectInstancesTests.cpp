@@ -16,6 +16,7 @@
 #include <catch2/generators/catch_generators.hpp>
 
 #include "Battle/CombatActionSession.hpp"
+#include "Content/EffectPackage.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Effects/BehaviorId.hpp"
 #include "Effects/Behaviors.hpp"
@@ -293,9 +294,9 @@ TEST_CASE("Effect instances start from their spawn's low bytes",
           "[effect-instances]") {
   RecordingStart start;
   fx::InitEffectInstance(
-      {.priority = 0x1234, .script_offset = 0x12345678, .token = 0xAB}, start);
+      {.priority = 0x1234, .script_index = 0x12345678, .token = 0xAB}, start);
   CHECK(start.identity == fx::EffectInstanceIdentity{.priority = 0x34,
-                                                     .script_offset = 0x5678,
+                                                     .script_index = 0x5678,
                                                      .token = 0xAB});
   Log expected{"begin"};
   for (std::size_t transform = 0; transform < fx::kEffectInstanceTransforms;
@@ -421,22 +422,22 @@ TEST_CASE("Live effect instances start from their spawn request",
                       static_cast<std::byte>(0x11 * (index + 1)));
   }
   Instance parent{};
-  std::array<char, 4> script{};
+  const fx::LiveEffectScript script{};
   fx::LiveEffectSpawnRequest spawn{};
   spawn.source = &endpoints[0];
   spawn.emit_from = &endpoints[1];
   spawn.target = &endpoints[2];
   spawn.emit_to = &endpoints[3];
   spawn.priority = 0x1281;
-  spawn.script = script.data();
-  spawn.script_offset = 0x12345678;
+  spawn.script = &script;
+  spawn.script_index = 0x12345678;
   spawn.parent = &parent;
   spawn.token = 0x6C;
   fx::LiveInitEffectInstance(&spawn, instance.get());
   const Instance& started = *instance;
   CHECK((started.parent == &parent && started.particle_count == 0 &&
          static_cast<std::uint8_t>(started.priority) == 0x81 &&
-         started.script_offset == 0x5678 && started.script == script.data()));
+         started.script_index == 0x5678 && started.script == &script));
   CHECK(
       (std::ranges::all_of(started.registers, [](char r) { return r == 0; }) &&
        started.token == 0x6C && started.busy_bits == 5 &&
@@ -487,10 +488,12 @@ TEST_CASE("Live effect instances own the action id captured by their spawn",
 TEST_CASE("Script children retain combat identity without a parent pointer",
           "[effect-instances][effect-script][combat-live][issue-56]") {
   LiveInstances live;
-  std::array program{std::byte{2}, std::byte{0}, std::byte{0}};
-  const VS::test_support::EffectProgramScope registered{program};
+  constexpr std::uint8_t kSpawnScript = 2;
+  const VS::test_support::EffectProgramScope program{
+      VS::Content::EffectInstruction{.opcode = kSpawnScript, .operands = {2}}};
   auto* spawn = live.Spawn(0);
-  spawn->script = reinterpret_cast<char*>(program.data());
+  spawn->script = program.Script();
+  spawn->script_index = 1;
   // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange)
   spawn->combat_action = static_cast<VS::Battle::CombatActionId>(21);
   auto* parent = fx::LiveCreatePrimaryEffectInstance(spawn);
@@ -498,7 +501,8 @@ TEST_CASE("Script children retain combat identity without a parent pointer",
   CHECK(fx::LiveSpawnEffectScript(parent) == 1);
   auto* child = parent->next;
   REQUIRE(child != nullptr);
-  CHECK(child->script_offset == 2);
+  CHECK(child->script_index == 2);
+  CHECK(child->script == program.Script());
   CHECK(child->parent == nullptr);
   parent->context.combat_action = VS::Battle::CombatActionId::kNone;
   CHECK(child->context.combat_action == spawn->combat_action);

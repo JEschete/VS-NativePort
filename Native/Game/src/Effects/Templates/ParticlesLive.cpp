@@ -11,6 +11,7 @@
 #include <type_traits>
 #include <utility>
 
+#include "Content/EffectPackage.hpp"
 #include "Core/Log.hpp"
 #include "Core/Math/InterpolationLive.hpp"
 #include "Core/Math/MatrixLive.hpp"
@@ -21,7 +22,6 @@
 #include "Core/RandomLive.hpp"
 #include "Effects/CurvesLive.hpp"
 #include "Effects/Package.hpp"
-#include "Effects/PackageExtents.hpp"
 #include "Effects/ParticleMotion.hpp"
 #include "Effects/ParticleTextureAnimationLive.hpp"
 #include "Effects/Particles.hpp"
@@ -68,9 +68,7 @@ namespace math = Core::Math;
 using math::Vec3;
 
 using InstanceTransforms = decltype(LiveEffectInstance::transforms);
-using TextureTables = decltype(LiveEffectPackage::texture_tables);
 constexpr std::size_t kTransformCount = std::tuple_size_v<InstanceTransforms>;
-constexpr std::size_t kTextureTableCount = std::tuple_size_v<TextureTables>;
 constexpr std::uint32_t kOrderingHighMask = ~kParticleLinkMask;
 // vectorRanges[] and pairRanges[] rows of a particle definition the
 // particle-set stages read; row 5 holds the depth bias and the cooldown.
@@ -525,16 +523,17 @@ void LiveParticleHost::PublishScratch(const ParticleSetScratch& values) {
 }
 
 // Curve 0 samples 0 without reading the package, as the original's sampler
-// does. A curve the package's recorded curve block lacks, or one without
-// entries (the sampler's modulo divisor), samples 0 with a diagnostic.
+// does. A curve the package lacks, or one without entries (the sampler's
+// modulo divisor), samples 0 with a diagnostic.
 std::int32_t LiveParticleHost::SampleCurve(std::uint8_t curve,
                                            std::int32_t distance) {
   if (curve == 0) {
     return 0;
   }
   const std::size_t bound = LiveEffectCurveCount();
-  if (curve > bound ||
-      VS::Effects::package->curve_block->Size(curve - 1) == 0) {
+  const LiveEffectCurves* curves = VS::Effects::package->curves;
+  if (curve > bound || curves == nullptr || curve > curves->size() ||
+      (*curves)[curve - 1].empty()) {
     if (ShouldReport(refusedCurves)) {
       VS::Core::LogWarn(
           "effects",
@@ -549,30 +548,31 @@ std::int32_t LiveParticleHost::SampleCurve(std::uint8_t curve,
 }
 
 // The original stepped the animation and indexed the frame's texture
-// unchecked; a texture table the package lacks, or a frame without texture
-// info, leaves this tick undrawn here.
+// unchecked; a texture table the package lacks, a frame without texture info
+// or one whose sprite the package lacks leaves this tick undrawn here.
 std::optional<ParticleTexture> LiveParticleHost::AdvanceTexture() {
   LiveParticleTextureAnimation& animation = LiveState()->texture_animation;
+  const LiveEffectPackage& package = *VS::Effects::package;
   const std::size_t table = animation.texture_index;
-  const bool bound =
-      VS::Effects::package->textures != nullptr && table < kTextureTableCount &&
-      std::cmp_less(table, VS::Effects::package->texture_table_count) &&
-      VS::Effects::package->texture_tables[table] != nullptr;
+  const bool bound = !package.textures.empty() && table < kTextureTables &&
+                     std::cmp_less(table, package.texture_table_count) &&
+                     !package.texture_tables.at(table).empty();
   if (bound) {
     VS::Effects::LiveAdvanceParticleTextureAnimation(&animation);
   }
-  if (!bound || animation.texture_info == nullptr) {
+  const Content::EffectSpriteFrame* frame =
+      bound ? animation.texture_info : nullptr;
+  if (frame == nullptr || frame->first >= package.textures.size()) {
     if (ShouldReport(refusedTextures)) {
       VS::Core::LogWarn(
           "effects",
-          "particle set: texture table {} of {} has no frame; set "
-          "drawn without quads ({} refusals)",
-          table, VS::Effects::package->texture_table_count, refusedTextures);
+          "particle set: texture table {} of {} has no frame with a sprite; "
+          "set drawn without quads ({} refusals)",
+          table, package.texture_table_count, refusedTextures);
     }
     return std::nullopt;
   }
-  const LivePackageTexture& texture =
-      VS::Effects::package->textures[animation.texture_info->first_texture];
+  const LivePackageTexture& texture = package.textures[frame->first];
   return ParticleTexture{.clut = texture.clut,
                          .tpage = texture.tpage,
                          .u = texture.u,

@@ -21,7 +21,6 @@
 #include "Effects/AnalyzeGrid.hpp"
 #include "Effects/CurvesLive.hpp"
 #include "Effects/Package.hpp"
-#include "Effects/PackageExtents.hpp"
 #include "Effects/Particles.hpp"
 #include "Effects/Runtime.hpp"
 #include "Effects/Templates/TemplateServicesLive.hpp"
@@ -114,12 +113,12 @@ grid::SurfaceDefinition DefinitionOf(const LiveParticleDefinition& source) {
 
 const LiveParticleDefinition* FindDefinition(AnalyzeGridDefinitionId id) {
   if (VS::Effects::package == nullptr ||
-      VS::Effects::package->particle_definitions == nullptr ||
-      id.value >= LiveParticleDefinitionCount()) {
+      id.value >= LiveParticleDefinitionCount() ||
+      id.value >= VS::Effects::package->particle_definitions.size()) {
     Refuse("definition outside the bound package");
     return nullptr;
   }
-  return &VS::Effects::package->particle_definitions->Definitions()[id.value];
+  return &VS::Effects::package->particle_definitions[id.value];
 }
 
 bool CurvesAvailable(const grid::SurfaceCurves& curves, std::int32_t age) {

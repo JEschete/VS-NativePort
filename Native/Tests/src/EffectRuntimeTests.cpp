@@ -27,6 +27,7 @@
 #include "Effects/PrimaryEffect.hpp"
 #include "Effects/PrimaryEffectLive.hpp"
 #include "Effects/Runtime.hpp"
+#include "Effects/SpawnRequest.hpp"
 
 namespace {
 namespace fx = VS::Effects;
@@ -164,9 +165,9 @@ class FakePrimary final : public FakePlayback<fx::PrimaryEffectRuntime> {
     Record("release reload");
   }
 
-  bool SpawnTrack(std::int32_t script_offset,
+  bool SpawnTrack(std::int32_t script_index,
                   std::uint8_t spawn_token) override {
-    Record("spawn " + std::to_string(script_offset) + " " +
+    Record("spawn " + std::to_string(script_index) + " " +
            std::to_string(spawn_token));
     return has_package;
   }
@@ -737,10 +738,10 @@ TEST_CASE("F01431 a pending track starts its instance",
                    .track_count = 40,
                    .started_tracks = 1,
                    .pending_tracks = 0x80000005};
-  const auto [track, offset] =
-      GENERATE(std::pair{0, 0}, std::pair{2, 6}, std::pair{31, 93});
+  // A track's script starts at the instruction the track numbers.
+  const auto track = GENERATE(0, 2, 31);
   CHECK(fx::StartEffectTrack(track, primary) == fx::TrackStart::kStarted);
-  CHECK(log == Log{"select 1", "spawn " + std::to_string(offset) + " 12",
+  CHECK(log == Log{"select 1", "spawn " + std::to_string(track) + " 12",
                    "primary 4", "primary 4"});
   CHECK(primary.state.started_tracks == 2);
   CHECK(primary.state.pending_tracks ==
@@ -1117,7 +1118,7 @@ TEST_CASE("F01435 each target starts a secondary instance with the token",
     CHECK(spawn.target == target);
     CHECK_FALSE(spawn.toward_source);
     CHECK(spawn.priority == FakeSpawner::kFirstType + target);
-    CHECK(spawn.script_offset == 21);
+    CHECK(spawn.script_index == 7);
     CHECK(spawn.token == 9);
   }
 }
@@ -1141,7 +1142,7 @@ TEST_CASE("F01435 the effect sets the emit direction and busy bits",
       {.effect_id = effect, .target_count = 1}, 0, spawner));
   REQUIRE(spawner.spawns.size() == 1);
   CHECK(spawner.spawns.front().toward_source == toward);
-  CHECK(spawner.spawns.front().script_offset == effect * 3);
+  CHECK(spawner.spawns.front().script_index == effect);
   CHECK(log.at(3) ==
         "start i0 0 " + std::to_string(effect) + " " + std::to_string(busy));
 }
@@ -1228,7 +1229,7 @@ class LiveSecondaryScope {
       : saved_package_(std::exchange(fx::package, &package_)),
         saved_secondaries_(std::exchange(fx::secondaryInstances, nullptr)),
         saved_request_(fx::secondaryRequest) {
-    package_.programs = script_.data();
+    package_.script = &script_;
     std::ranges::copy(fx::tokenBitmaps, saved_tokens_.begin());
   }
   LiveSecondaryScope(const LiveSecondaryScope&) = delete;
@@ -1242,13 +1243,13 @@ class LiveSecondaryScope {
     fx::package = saved_package_;
   }
 
-  [[nodiscard]] const char* Script() const { return script_.data(); }
+  [[nodiscard]] const fx::LiveEffectScript* Script() const { return &script_; }
 
  private:
   alignas(VS::Core::Memory::kHeapUnitBytes)
       std::array<std::byte, VS::Core::Memory::kHeapUnitBytes * 2048> arena_{};
   VS::Core::Memory::ScopedLiveGameHeap heap_{arena_};
-  std::array<char, 128> script_{};
+  fx::LiveEffectScript script_;
   fx::LiveEffectPackage package_{};
   fx::LiveEffectPackage* saved_package_;
   Instance* saved_secondaries_;
@@ -1266,11 +1267,11 @@ struct LivePrimaryScope {
   fx::LiveEffectCamera saved_camera = fx::savedActionCamera;
   fx::LiveEffectCamera camera = fx::effectCamera;
   Instance* instances = std::exchange(fx::primaryInstances, nullptr);
-  std::array<char, 128> script{};
+  fx::LiveEffectScript script;
 
   LivePrimaryScope() {
     fx::actionPackage = {};
-    fx::actionPackage.programs = script.data();
+    fx::actionPackage.script = &script;
     fx::StoreLivePrimaryEffectState({});
   }
   ~LivePrimaryScope() {
@@ -1320,10 +1321,10 @@ void CheckTowardSourceEndpoints(const Instance& instance) {
   CHECK(instance.context.source.type == fx::kActorBoneEndpoint);
 }
 
-void CheckStartedInstance(const Instance& instance, const char* script,
-                          int token) {
+void CheckStartedInstance(const Instance& instance,
+                          const fx::LiveEffectScript* script, int token) {
   CHECK(instance.script == script);
-  CHECK(instance.script_offset == 69);
+  CHECK(instance.script_index == 23);
   CHECK(instance.token == static_cast<unsigned>(token));
   CHECK(instance.busy_bits == 2);
   CHECK(instance.context.parameter == 0x1234);

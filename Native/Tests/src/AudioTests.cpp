@@ -53,7 +53,6 @@ void TestsNativeMonoOutput(int enabled);
 int TestsMenuSoundDispatch(void);
 void TestsPrepareStreamPlayback(void);
 void TestsRestoreStreamPlayback(void);
-int TestsBindEffectStream(void* bytes, size_t size);
 int TestsPlayStreamSlot(int slot, int pan, int volume);
 void TestsAdvanceStreamTick(void);
 void TestsStreamControl(int command, int value, int target);
@@ -447,7 +446,9 @@ struct BankMetadataFixture {
 
 struct StreamFixture {
   AudioFixture files;
-  std::vector<u8> package;
+  Content::AudioStreamInfo info;
+  // The identity the effect package binds the stream under.
+  std::byte identity{};
 
   explicit StreamFixture(bool stereo = false, bool repeat = false,
                          bool unicode_path = false)
@@ -465,16 +466,14 @@ struct StreamFixture {
     manifest.close();
     REQUIRE(manifest.good());
     REQUIRE(Content::DataStore::Open(files.root));
-    package.resize(bytes.size() + 8);
-    Put32(package, 0, 0xD0000 | static_cast<u32>(bytes.size() + 4));
-    std::ranges::copy(bytes, package.begin() + 4);
+    info = stream->info;
     TestsPrepareStreamPlayback();
   }
 
   ~StreamFixture() { TestsRestoreStreamPlayback(); }
 
   void BindAndPlay(int pan = 128) {
-    REQUIRE(TestsBindEffectStream(package.data(), package.size()) == 3);
+    REQUIRE(VS::Audio::BindLiveRoomCutsceneStream(info, &identity) == 3);
     REQUIRE_FALSE(TestsStreamSlotIsEmpty());
     REQUIRE(TestsPlayStreamSlot(3, pan, 127) == 1);
     REQUIRE(TestsStreamVoiceMask() == 0xC00000);
@@ -1210,8 +1209,8 @@ TEST_CASE(
   for (const bool stereo : {false, true}) {
     StreamFixture fixture(stereo);
     fixture.BindAndPlay();
-    CHECK(TestsBindEffectStream(fixture.package.data(),
-                                fixture.package.size()) == 0);
+    CHECK(VS::Audio::BindLiveRoomCutsceneStream(fixture.info,
+                                                &fixture.identity) == 0);
     CheckStreamPauseToCompletion();
     CHECK_FALSE(TestsStreamSlotIsEmpty());
     REQUIRE(TestsPlayStreamSlot(3, 128, 127) == 1);

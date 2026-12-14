@@ -354,8 +354,6 @@ _CONTENT_LIVE = {
         ("UpdateLiveDiscQueue", "F03486")),
     r"Native\Content\include\Content\OverlayWorkspaceLive.hpp": (
         ("AcquireLiveOverlayWorkspace", "F00333"), ("ReleaseLiveOverlayWorkspace", "F00334")),
-    r"Native\Content\include\Content\PFileLive.hpp": (
-        ("PFileLiveTimelineSection", "F01555"), ("PFileLiveTimelineTrackData", "F01556")),
     r"Native\Content\include\Content\SystemResourcesLive.hpp": (
         ("LoadLiveSystemResources", "F01852"),),
 }
@@ -508,7 +506,6 @@ NATIVE_HELPER_HEADERS = {
     "VS::Field::LiveRoomCollisionMap": r"Native\Game\include\Field\CollisionSampling.hpp",
     "VS::Audio::Seq::ReleaseLiveSavedVoiceConflicts": r"Native\Engine\include\Audio\MusicVoiceConflicts.hpp",
     "VS::Audio::Driver::ResetLivePlaybackState": r"Native\Engine\include\Audio\PlaybackResetLive.hpp",
-    "VS::Effects::BindLiveEffectTextureTables": r"Native\Game\include\Effects\TextureBindings.hpp",
     **{name: r"Native\Engine\include\Render\SpritesLive.hpp"
        for name in ("VS::Render::QueueLiveDefaultSprite", "VS::Render::QueueLiveSpriteWithTexturePage",
                     "VS::Render::QueueLiveSprite")},
@@ -633,13 +630,10 @@ NATIVE_HELPER_HEADERS = {
     "VS::Field::TraceLiveActorAndTerrainCollision": r"Native\Game\include\Field\SegmentCollisionLive.hpp",
     "VS::Effects::DrawLiveEffectParticleList": r"Native\Game\include\Effects\ParticleRenderLive.hpp",
     "VS::Effects::DrawLiveAnimatedSpriteParticles": r"Native\Game\include\Effects\ParticleRenderLive.hpp",
-    "VS::Effects::LiveBranchEffectScriptIf": r"Native\Game\include\Effects\EffectScriptLive.hpp",
     "VS::Effects::LiveYieldEffectScriptAtOffset": r"Native\Game\include\Effects\EffectScriptLive.hpp",
     "VS::Effects::LiveJumpEffectScript": r"Native\Game\include\Effects\EffectScriptLive.hpp",
     "VS::Effects::LiveEndEffectScript": r"Native\Game\include\Effects\EffectScriptLive.hpp",
     "VS::Effects::LiveContinueEffectScript": r"Native\Game\include\Effects\EffectScriptLive.hpp",
-    "VS::Effects::LiveReadScriptByte": r"Native\Game\include\Effects\EffectScriptLive.hpp",
-    "VS::Effects::LiveReadScriptHalfword": r"Native\Game\include\Effects\EffectScriptLive.hpp",
     "VS::Effects::LiveRunEffectScript": r"Native\Game\include\Effects\EffectScriptLive.hpp",
     "VS::Effects::LiveSetEffectScriptSelector": r"Native\Game\include\Effects\EffectScriptLive.hpp",
     "VS::Effects::LiveBranchIfEffectRenderersFinished": r"Native\Game\include\Effects\EffectScriptLive.hpp",
@@ -751,8 +745,6 @@ NATIVE_HELPER_HEADERS = {
     "VS::Effects::LiveMapTrailFramebufferTexture": r"Native\Game\include\Effects\BoneTrailLive.hpp",
     "VS::Effects::LiveStartWeaponTrail": r"Native\Game\include\Effects\BoneTrailLive.hpp",
     "VS::Effects::LiveFadeWeaponTrails": r"Native\Game\include\Effects\BoneTrailLive.hpp",
-    **{f"VS::Effects::{name}": r"Native\Game\include\Effects\PackageExtents.hpp"
-       for name in ("ForgetLivePackageExtents", "RecordLiveParticleDefinitions", "RecordLiveEffectCurves")},
     **{name: r"Native\Engine\include\Movie\IntroPlayerLive.hpp"
        for name in ("VS::Movie::Intro::StartLive", "VS::Movie::Intro::StopLive",
                     "VS::Movie::Intro::StopLiveAfterAudioTail", "VS::Movie::Intro::PlayLive")},
@@ -2467,11 +2459,9 @@ EFFECT_RESOURCES_LIVE_BINDINGS = {
     "F01598": "LiveRestoreEffectResourceContext",
     "F01600": "LiveUpdateParticleGravityAndDrag",
     "F01613": "LiveLoadEffectPurgeOverlay",
-    "F01614": "LiveLoadEffectPackage",
     "F01615": "LiveReleaseEffectPackageResources",
     "F01616": "LiveUpdateEffectTextureLoading",
     "F01617": "LiveUpdateEffectPluginLoading",
-    "F01626": "LiveBindEffectPackageBlocks",
     "F01890": "LiveConfigureEffectResources",
 }
 OWNED_CALL_BINDINGS |= {fid: f"VS::Effects::{name}" for fid, name in EFFECT_RESOURCES_LIVE_BINDINGS.items()}
@@ -2749,13 +2739,10 @@ OWNED_CALL_BINDINGS["F01409"] = "VS::Menu::LiveTextBox"
 OWNED_CALL_BINDINGS["F01410"] = "VS::Menu::LiveTextBoxAnchor"
 OWNED_CALL_BINDINGS["F01411"] = "VS::Menu::InitLiveTextBox"
 OWNED_CALL_BINDINGS["F01412"] = "VS::Menu::DismissLiveTextBox"
-OWNED_CALL_BINDINGS["F01516"] = "VS::Effects::LiveBranchEffectScriptIf"
 OWNED_CALL_BINDINGS["F01517"] = "VS::Effects::LiveYieldEffectScriptAtOffset"
 OWNED_CALL_BINDINGS["F01518"] = "VS::Effects::LiveJumpEffectScript"
 OWNED_CALL_BINDINGS["F01520"] = "VS::Effects::LiveEndEffectScript"
 OWNED_CALL_BINDINGS["F01539"] = "VS::Effects::LiveContinueEffectScript"
-OWNED_CALL_BINDINGS["F01549"] = "VS::Effects::LiveReadScriptByte"
-OWNED_CALL_BINDINGS["F01550"] = "VS::Effects::LiveReadScriptHalfword"
 OWNED_CALL_BINDINGS["F01551"] = "VS::Effects::LiveRunEffectScript"
 OWNED_CALL_BINDINGS["F01521"] = "VS::Effects::LiveSetEffectScriptSelector"
 OWNED_CALL_BINDINGS["F01523"] = "VS::Effects::LiveBranchIfEffectRenderersFinished"
@@ -4579,13 +4566,10 @@ MODULE_BINDING_ENTRIES = (
     ("MENU/MENUD.PRG", 0x80106684, "VS::Items::CountLiveContainerShieldGems"),  # F02974
     ("BATTLE/BATTLE.PRG", 0x8008255C, "VS::Field::CalculateLiveTrapPanelDamage"),  # F00420 Battle_statCalculators[12]
     ("BATTLE/BATTLE.PRG", 0x80082FF4, "VS::Field::CalculateLiveHealingPanelRecovery"),  # F00422 [14]
-    ("BATTLE/BATTLE.PRG", 0x800D46DC, "VS::Effects::LiveBranchEffectScriptIf"),  # F01516
     ("BATTLE/BATTLE.PRG", 0x800D4720, "VS::Effects::LiveYieldEffectScriptAtOffset"),  # F01517
     ("BATTLE/BATTLE.PRG", 0x800D474C, "VS::Effects::LiveJumpEffectScript"),  # F01518
     ("BATTLE/BATTLE.PRG", 0x800D47C0, "VS::Effects::LiveEndEffectScript"),  # F01520
     ("BATTLE/BATTLE.PRG", 0x800D4DA8, "VS::Effects::LiveContinueEffectScript"),  # F01539
-    ("BATTLE/BATTLE.PRG", 0x800D5170, "VS::Effects::LiveReadScriptByte"),  # F01549
-    ("BATTLE/BATTLE.PRG", 0x800D5198, "VS::Effects::LiveReadScriptHalfword"),  # F01550
     ("BATTLE/BATTLE.PRG", 0x800D51D8, "VS::Effects::LiveRunEffectScript"),  # F01551
     ("BATTLE/BATTLE.PRG", 0x800D47C8, "VS::Effects::LiveSetEffectScriptSelector"),  # F01521
     ("BATTLE/BATTLE.PRG", 0x800D487C, "VS::Effects::LiveBranchIfEffectRenderersFinished"),  # F01523
@@ -5098,10 +5082,6 @@ FIXES: dict[str, list[tuple[str, str, str]]] = {
          "basic attacks may precede the first menu open; bind the interface-owned selection state at initialization"),
         ("    Render_gimLayers = NULL;", "    VS::Render::ForgetLiveGimImages();",
          "#276 row 6: the heap was reset under the GIM set; the typed set is forgotten without being freed"),
-    ],
-    "G00229": [
-        ("Effects_PackageFile Effects_emptyPackage", "u_int Effects_emptyPackage[0x5200 / sizeof(u_int)]",
-         "D_800EC4BC contains nine tagged blocks and the terminator at +0x51FC, not just a header"),
     ],
     "G00582": [("int Battle_Ai_roomHasWaypoints", "void* Battle_Ai_roomHasWaypoints",
                  "func_800E6F9C stores the room auxiliary-data pointer, not a boolean")],
@@ -8359,9 +8339,6 @@ REGEX_FIXES += [
         ("Effects::EmitParticleEvent",
          (('arg0', 'effect_instance'), ('arg2', 'transparency_override'), ('arg3', 'particle_variant')),
          "F01515 Nonzero arg2 overrides selected transparency; arg3 defaults from parent variant low nibble then becomes node opaque61Bit0. No interpretation of variant values beyond that proven propagation."),
-        ("Effects::BranchEffectScriptIf",
-         (('arg1', 'effect_instance'), ('arg0', 'condition')),
-         "F01516 True consumes branch halfword as script offset; false skips two operand bytes."),
         ("Effects::YieldEffectScriptAtOffset",
          (('arg0', 'effect_instance'),),
          "F01517 Reads branch halfword from instance bytecode, assigns scriptOffset, returns0 to yield."),
@@ -8452,12 +8429,6 @@ REGEX_FIXES += [
         ("Effects::ReportInvalidEffectInstruction",
          (('arg0', 'effect_instance'),),
          "F01548 Unused EffectInstance callback formal preserved; invokes existing diagnostic hook with0x1E."),
-        ("Effects::ReadScriptByte",
-         (('arg0', 'effect_instance'),),
-         "F01549 Returns instance script[scriptOffset++] byte."),
-        ("Effects::ReadScriptHalfword",
-         (('arg0', 'effect_instance'),),
-         "F01550 Reads low then high bytes from same instance and combines lo|(hi<<8); endian and advancement preserved."),
         ("Effects::RunEffectScript",
          (('arg0', 'effect_instance'),),
          "F01551 Opcode byte indexes callback table, callback receives same instance; status1 loops,2 completes,other yields."),
@@ -8563,24 +8534,6 @@ REGEX_FIXES += [
         ("Effects::UpdateParticleGravityAndDrag",
          (('sp10', 'sampled_gravity'), ('sp20', 'sampled_drag')),
          "F01600 Interpolate package gravity/drag ranges using their curve samples, then copy to runtime gravity/drag setters; fixed-point values preserved."),
-        ("Effects::BindEffectPackageParameters",
-         (('arg0', 'package_parameters'),),
-         "F01604 Incoming block9 structure pointer becomes package block9Data; gravity/drag, transforms and timeline consumers read this same block."),
-        ("Effects::BindEffectTransformDefinitions",
-         (('arg0', 'block_data'),),
-         "F01605 Stores the incoming block pointer in package block10Data or block11Data respectively; no new format interpretation."),
-        ("Effects::ParticleAnimationData",
-         (('arg0', 'animation_index'),),
-         "F01608 Selects block2 halfword offset at index+2 and adds it to block base."),
-        ("Effects::BindEffectSoundSequences",
-         (('arg0', 'block_data'),),
-         "F01609 Stores the incoming block pointer in package block10Data or block11Data respectively; no new format interpretation."),
-        ("Effects::BindEffectSoundBank",
-         (('arg0', 'sound_bank_data'),),
-         "F01610 Stored as block12Data and passed to Audio_BindRoomSfxBank."),
-        ("Effects::BindEffectAuxiliarySoundBank",
-         (('arg0', 'stream_data'),),
-         "F01611 Stored as block13Data and supplied with unchanged byte_count to owned cutscene stream binding."),
         ("Effects::UpdateEffectTextureLoading",
          (('sp50', 'upload_rectangle'), ('temp_s1', 'load_state'), ('var_s0', 'loading_pending')),
          "F01616 RECT describes texture page or CLUT upload; load-state snapshot controls poll/upload/free; return stays nonzero through final upload then zero on cleanup."),
@@ -8593,9 +8546,6 @@ REGEX_FIXES += [
         ("Effects::SetEffectPluginLoadState",
          (('arg0', 'load_state'),),
          "F01625 Sets the respective loader state consumed by its switch, no enum/signature change."),
-        ("Effects::BindEffectPackageBlocks",
-         (('arg0', 'package_block'),),
-         "F01626 Cursor walks meta low16 byte sizes and dispatches high16 block tags to typed binders; texture/stream bounded byte counts remain native adaptations, no pointer-width/layout change."),
         ("Effects::Templates::ClosedRing",
          (('arg0', 'renderer_slot'), ('arg1', 'lifecycle_command'), ('arg2', 'packed_parameters'), ('speed', 'angular_step')),
          "F01861 Three-row closed ring: allocate state, sample ranges, increment angle, project ring and emit textured packets; each macro instance keeps its color table. Shared body provenance resources\\rood-reverseWin\\src\\EFFECT\\closedRings.h:41; concrete macro bindings recorded separately, no assumption that copier owns owned instantiations."),

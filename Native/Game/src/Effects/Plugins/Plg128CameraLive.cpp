@@ -22,7 +22,6 @@
 #include "Effects/CameraLiveState.hpp"
 #include "Effects/CurvesLive.hpp"
 #include "Effects/Package.hpp"
-#include "Effects/PackageExtents.hpp"
 #include "Effects/Particles.hpp"
 #include "Effects/Plugins/Plg128Camera.hpp"
 #include "Effects/Runtime.hpp"
@@ -184,8 +183,8 @@ class LiveCameraEffectHost final : public CameraEffectHost {
   [[nodiscard]] std::optional<CameraDefinition> Definition(
       std::uint8_t index) override {
     if (VS::Effects::package == nullptr ||
-        VS::Effects::package->particle_definitions == nullptr ||
-        index >= LiveParticleDefinitionCount()) {
+        index >= LiveParticleDefinitionCount() ||
+        index >= VS::Effects::package->particle_definitions.size()) {
       if (ShouldReport(refusedDefinitions)) {
         VS::Core::LogWarn(
             "effects",
@@ -195,8 +194,7 @@ class LiveCameraEffectHost final : public CameraEffectHost {
       }
       return std::nullopt;
     }
-    return DefinitionOf(
-        VS::Effects::package->particle_definitions->Definitions()[index]);
+    return DefinitionOf(VS::Effects::package->particle_definitions[index]);
   }
 
   [[nodiscard]] std::int32_t SampleCurve(std::uint8_t curve,

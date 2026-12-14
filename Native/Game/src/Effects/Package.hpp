@@ -1,84 +1,42 @@
 #pragma once
-// The effect package's blocks as the live bindings read them in place
-// (EffectResourcesLive.cpp binds them): the timeline and particle definition
-// block headers, block 9's parameters, the curve block header, and the
-// texture tables' frame records and descriptors (TextureBindingsLive.cpp),
-// and the package record holding the bound blocks' pointers.
-// The typed readers are in Effects/EffectResources.hpp, Effects/Curves.hpp
-// and Effects/TextureBindings.hpp; Content/PFile.hpp reads the timeline
-// sections.
+// The bound effect package as the live consumers read it: the converted
+// package's typed definitions (Content/EffectPackage.hpp) and the owned
+// runtime records built from them when the package is bound
+// (EffectResourcesLive.cpp): particle definitions, sprite descriptors,
+// transform definitions and the sound bank. A block the package lacks keeps
+// the one bound before it, as the original's block walk did.
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <span>
+#include <vector>
 
-#include "Effects/EffectResources.hpp"
+#include "Content/EffectPackage.hpp"
 #include "Effects/ParticleRender.hpp"
 #include "Effects/Particles.hpp"
-#include "Effects/TextureBindings.hpp"
+#include "Effects/SpawnRequest.hpp"
+#include "Effects/Transforms.hpp"
+
+namespace VS::Audio {
+class SoundEffectBank;
+}  // namespace VS::Audio
 
 namespace VS::Effects {
-// decomp: PFileBlock3 (src/BATTLE/BATTLE.PRG/battleEffect.h:198): the
-// timeline block's header. The section offsets follow it; Content/PFile.hpp
-// reads them within the bound block.
-struct LiveTimelineTable {
-  std::int32_t count;
-};
+// The curves a package binds (Content's kEffectCurveBudget); the curve
+// samples hold one more, entry 0 for none.
+inline constexpr std::size_t kEffectCurveCapacity = Content::kEffectCurveBudget;
+// The sprite channels (texture tables) a package binds.
+inline constexpr auto kTextureTables = Content::kEffectSpriteChannelBudget;
+// Effect 84 binds one channel and draws channel 1 from it.
+inline constexpr int kGravityEffectId = 84;
+// One runtime particle definition's bytes (LiveParticleDefinition).
+inline constexpr std::size_t kParticleDefinitionBytes = 0xCC;
+// One sprite's runtime texture record (LivePackageTexture).
+inline constexpr std::size_t kPackageTextureBytes = 0x18;
 
-// decomp: PFileBlock5 (src/BATTLE/BATTLE.PRG/battleEffect.h:193): the
-// particle definition block's header; the definitions follow it.
-struct LiveParticleDefinitionTable {
-  // The definitions the header counts. The live readers bound them by the
-  // block's recorded extent (LiveParticleDefinitionCount) instead.
-  std::int32_t count;
-
-  // The definitions after the header.
-  [[nodiscard]] LiveParticleDefinition* Definitions() {
-    return reinterpret_cast<LiveParticleDefinition*>(this + 1);
-  }
-};
-
-// decomp: PFileBlock9 (src/BATTLE/BATTLE.PRG/battleEffect.h:45): block 9,
-// read typed by ReadPackageParameters (Effects/EffectResources.hpp).
-struct LivePackageParameters {
-  // The gravity ranges, sampled by gravity_curve.
-  std::array<std::int16_t, kGravityRangeCount> gravity_range;
-  // The drag range, sampled by drag_curve.
-  std::array<std::int16_t, kDragRangeCount> drag_range;
-  std::uint8_t reserved_10;
-  std::uint8_t reserved_11;
-  std::uint8_t gravity_curve;
-  std::uint8_t drag_curve;
-  // The tracks the primary effect plays: binding the package sets that many
-  // pending-track bits.
-  std::uint8_t track_count;
-  // The transforms the package animates.
-  std::uint8_t transform_count;
-  // The timelines a root instance's register timelines map through.
-  std::array<std::uint8_t, kParameterTimelineCount> timeline_ids;
-};
-
-// decomp: PFileCurveBlock (src/BATTLE/BATTLE.PRG/battleEffect.h:78): the
-// curve block's header. A size byte per curve follows it; the curves follow
-// each other from data_offset.
-struct LiveCurveTable {
-  std::uint16_t count;
-  // Where the first curve starts, from the start of the block.
-  std::uint16_t data_offset;
-
-  // Curve `curve`'s length in samples, from the sizes after the header.
-  [[nodiscard]] std::uint8_t Size(std::size_t curve) const {
-    return reinterpret_cast<const std::uint8_t*>(this + 1)[curve];
-  }
-};
-
-// decomp: PFileTextureInfo (src/BATTLE/BATTLE.PRG/battleEffect.h:84): one
-// frame of a texture table, a run of the package's texture descriptors.
-struct LivePackageTextureFrame {
-  std::uint16_t texture_count;
-  // The run's first descriptor in the package's textures.
-  std::uint16_t first_texture;
-};
+// The package's curves, each its samples.
+using LiveEffectCurves = std::vector<std::vector<std::uint8_t>>;
 
 // One corner of a texture's sprite quad, from the sprite's centre.
 struct LivePackageTextureCorner {
@@ -87,8 +45,9 @@ struct LivePackageTextureCorner {
 };
 
 // decomp: vs_PFileTexture (src/BATTLE/BATTLE.PRG/battleEffect.h:203): one
-// texture descriptor: its CLUT, texture page and rectangle, and the corners
-// of the quad a particle draws it on (x0, y0) to (x3, y3).
+// sprite as the renderer draws it: its CLUT, texture page and rectangle, and
+// the corners of the quad a particle draws it on (x0, y0) to (x3, y3). Built
+// from the package's typed sprites when it is bound.
 struct LivePackageTexture {
   std::uint16_t clut;
   std::uint16_t tpage;
@@ -99,33 +58,40 @@ struct LivePackageTexture {
   std::array<LivePackageTextureCorner, kParticleQuadCorners> corners;
 };
 
-struct LiveTransformDefinition;
 struct LiveActionEffectRequest;
 
 // decomp: D_800F569C_t (src/BATTLE/BATTLE.PRG/battleEffect.h:220): the
-// loaded effect package. PublishBlocks (EffectResourcesLive.cpp) stores each
-// bound block's pointer; a block the package lacks keeps the previous one.
+// bound effect package. The typed views point into the converted package,
+// which the effect package store keeps for the process; the runtime records
+// are owned by the slot's binding (EffectResourcesLive.cpp).
 struct LiveEffectPackage {
-  std::int32_t reserved0;
-  std::int32_t reserved4;
-  LiveParticleDefinitionTable* particle_definitions;
-  // Each curve's samples; curve_block holds their sizes.
-  std::array<std::uint8_t*, kEffectCurveCapacity> curves;
-  LiveCurveTable* curve_block;
-  // The effect scripts; a spawn's script offset is from here.
-  char* programs;
+  // The converted package last bound into the slot; null before any.
+  const Content::EffectPackage* source;
+  // The runtime particle definitions; script colour commands rewrite their
+  // colour curves.
+  std::span<LiveParticleDefinition> particle_definitions;
+  // The package's curves; null when no package bound a curve block.
+  const LiveEffectCurves* curves;
+  // The effect script; a spawn's script index is into it.
+  const LiveEffectScript* script;
   // How many of texture_tables the package bound.
   std::int32_t texture_table_count;
-  std::array<LivePackageTextureFrame*, kTextureTableCapacity> texture_tables;
-  LivePackageTexture* textures;
-  std::int32_t animation_count;
-  std::uint16_t* animation_table;
-  LivePackageParameters* parameters;
-  LiveTransformDefinition* transform_definitions;
-  LiveTimelineTable* timelines;
-  std::uint8_t* sound_sequences;
-  void* sound_bank;
-  void* auxiliary_sound;
+  // Each sprite channel's frames.
+  std::array<std::span<const Content::EffectSpriteFrame>, kTextureTables>
+      texture_tables;
+  std::span<const LivePackageTexture> textures;
+  std::span<const Content::EffectSpriteProgram> sprite_programs;
+  const Content::EffectParameters* parameters;
+  // The transforms the package animates: its own definitions' count, or
+  // block 9's count of the definitions still bound.
+  std::size_t transform_count;
+  std::span<const TransformDefinition> transform_definitions;
+  std::span<const Content::EffectTimeline> timelines;
+  // The vibration patterns, also the segmented shake curves.
+  std::span<const Content::EffectVibrationPattern> vibrations;
+  const Audio::SoundEffectBank* sound_bank;
+  // The bound audio stream's identity; null when none is bound.
+  const void* auxiliary_sound;
   // Returned when the auxiliary sound bank is bound; its sound keys play only
   // while it is set.
   std::int32_t auxiliary_sound_handle;
@@ -133,17 +99,12 @@ struct LiveEffectPackage {
   LiveActionEffectRequest* request;
 };
 
+// The bound package's particle definitions and curves.
+[[nodiscard]] std::size_t LiveParticleDefinitionCount();
+[[nodiscard]] std::size_t LiveEffectCurveCount();
+
 namespace layout {
-// The table headers' size, after the block's {size, type} word.
-inline constexpr std::size_t kTableHeaderBytes = 4;
-static_assert(sizeof(LiveTimelineTable) == kTableHeaderBytes);
-static_assert(sizeof(LiveParticleDefinitionTable) == kTableHeaderBytes);
-static_assert(sizeof(LiveCurveTable) == kTableHeaderBytes);
-static_assert(sizeof(LivePackageParameters) == kPackageParametersBytes);
-static_assert(offsetof(LivePackageParameters, timeline_ids) ==
-              kPackageParametersRequiredBytes);
-static_assert(sizeof(LivePackageTextureFrame) == kTextureFrameRecordBytes);
-static_assert(alignof(LivePackageTextureFrame) == kTextureFrameRecordAlignment);
-static_assert(sizeof(LivePackageTexture) == kTextureDescriptorBytes);
+static_assert(sizeof(LivePackageTexture) == kPackageTextureBytes);
+static_assert(sizeof(LiveParticleDefinition) == kParticleDefinitionBytes);
 }  // namespace layout
 }  // namespace VS::Effects

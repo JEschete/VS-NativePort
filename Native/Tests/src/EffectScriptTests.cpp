@@ -4,7 +4,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
-#include <initializer_list>
 #include <iterator>
 #include <optional>
 #include <span>
@@ -14,9 +13,12 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include "Content/EffectPackage.hpp"
 #include "Effects/EffectScript.hpp"
 #include "Effects/EffectScriptLive.hpp"
+#include "Effects/Package.hpp"
 #include "Effects/Runtime.hpp"
+#include "Effects/SpawnRequest.hpp"
 #include "Effects/Timeline.hpp"
 #include "TestSupport/EffectProgramScope.hpp"
 
@@ -25,27 +27,34 @@ namespace fx = VS::Effects;
 using fx::ScriptCursor;
 using fx::ScriptRun;
 using fx::ScriptStep;
+using Script = fx::LiveEffectScript;
+using Program = VS::test_support::EffectProgramScope;
+using Operands = std::array<std::uint32_t, VS::Content::kEffectOperandLimit>;
 
-std::vector<std::byte> Program(std::initializer_list<std::uint8_t> bytes) {
-  std::vector<std::byte> program;
-  program.reserve(bytes.size());
-  for (const std::uint8_t value : bytes) {
-    program.push_back(static_cast<std::byte>(value));
-  }
-  return program;
+// An instruction with its operands in its opcode's operand order.
+VS::Content::EffectInstruction Op(std::uint8_t opcode, Operands operands = {}) {
+  return {.opcode = opcode, .operands = operands};
 }
 
-// A full 16-bit program whose byte at each offset is its low byte, so a read
-// that wraps shows where it read from.
-std::vector<std::byte> WrappingProgram() {
-  std::vector<std::byte> program(std::size_t{0x10000});
-  for (std::size_t at = 0; at < program.size(); ++at) {
-    program[at] = static_cast<std::byte>(at);
-  }
-  program[0xFFFF] = std::byte{0xAB};
-  program[0] = std::byte{0xCD};
-  return program;
-}
+// The opcodes of the instructions these tests run directly, as the effect
+// packages number them.
+constexpr std::uint8_t kSpawnScript = 2;
+constexpr std::uint8_t kSetSelector = 4;
+constexpr std::uint8_t kAttachRenderer = 5;
+constexpr std::uint8_t kBranchIfRenderersFinished = 6;
+constexpr std::uint8_t kLoadTimeline = 7;
+constexpr std::uint8_t kBranchIfVariantCleared = 8;
+constexpr std::uint8_t kSetRegister = 16;
+constexpr std::uint8_t kBranchIfRegisterEqual = 17;
+constexpr std::uint8_t kBranchIfParticleCount = 22;
+constexpr std::uint8_t kEmitParticles = 32;
+constexpr std::uint8_t kLoadRegisterTimeline = 41;
+constexpr std::uint8_t kTickTimeline = 42;
+constexpr std::uint8_t kBranchIfTimelineFinished = 43;
+constexpr std::uint8_t kSetColorCurves = 45;
+
+// The first instruction index past the cursor's 16 bits.
+constexpr std::uint32_t kPastIndex = 0x10000;
 
 // Opcodes are their read order; each executes the next scripted step, and
 // the program holds `readable` opcodes.
@@ -125,14 +134,6 @@ class HandlerTableScope {
   decltype(std::to_array(fx::scriptOpcodeHandlers)) saved_;
 };
 
-fx::LiveEffectInstance InstanceAt(std::vector<std::byte>& program,
-                                  std::uint16_t offset) {
-  fx::LiveEffectInstance instance{};
-  instance.script = reinterpret_cast<char*>(program.data());
-  instance.script_offset = offset;
-  return instance;
-}
-
 using Refusal = fx::ScriptRefusal;
 constexpr fx::OpcodeStep kContinued{ScriptStep::kContinue};
 constexpr fx::OpcodeStep kOperandRefused{std::unexpect, Refusal::kOperand};
@@ -173,75 +174,73 @@ class ScriptGlobalsScope {
 };
 }  // namespace
 
-TEST_CASE("Effect script byte reads advance one byte and stop at the program",
+TEST_CASE("Effect script fetches advance one instruction and stop at the end",
           "[effect-script]") {
-  const auto program = Program({0x12, 0xFE});
-  ScriptCursor cursor{.program = program, .offset = 0};
-  CHECK(fx::ReadScriptByte(cursor) == std::optional<std::uint8_t>{0x12});
-  CHECK(cursor.offset == 1);
-  CHECK(fx::ReadScriptByte(cursor) == std::optional<std::uint8_t>{0xFE});
-  CHECK(cursor.offset == 2);
-  CHECK_FALSE(fx::ReadScriptByte(cursor));
-  CHECK(cursor.offset == 2);
+  const Script script{Op(0x12), Op(0x2E)};
+  ScriptCursor cursor{.script = script, .index = 0};
+  CHECK(fx::FetchScriptOpcode(cursor) == std::optional<std::uint8_t>{0x12});
+  CHECK(cursor.index == 1);
+  CHECK(fx::FetchScriptOpcode(cursor) == std::optional<std::uint8_t>{0x2E});
+  CHECK(cursor.index == 2);
+  CHECK_FALSE(fx::FetchScriptOpcode(cursor));
+  CHECK(cursor.index == 2);
 
   ScriptCursor empty{};
-  CHECK_FALSE(fx::ReadScriptByte(empty));
-  CHECK(empty.offset == 0);
+  CHECK_FALSE(fx::FetchScriptOpcode(empty));
+  CHECK(empty.index == 0);
 }
 
-TEST_CASE("Effect script reads wrap the 16-bit offset as the original did",
+TEST_CASE("Effect script fetches wrap the 16-bit index as the original did",
           "[effect-script]") {
-  const auto program = WrappingProgram();
-  ScriptCursor cursor{.program = program, .offset = 0xFFFF};
-  CHECK(fx::ReadScriptByte(cursor) == std::optional<std::uint8_t>{0xAB});
-  CHECK(cursor.offset == 0);
-
-  cursor.offset = 0xFFFF;
-  CHECK(fx::ReadScriptHalfword(cursor) == std::optional<std::uint16_t>{0xCDAB});
-  CHECK(cursor.offset == 1);
+  Script script(std::size_t{kPastIndex});
+  script.back().opcode = 0xAB;
+  ScriptCursor cursor{.script = script, .index = 0xFFFF};
+  CHECK(fx::FetchScriptOpcode(cursor) == std::optional<std::uint8_t>{0xAB});
+  CHECK(cursor.index == 0);
 }
 
-TEST_CASE("Effect script halfwords read the low byte first and refuse whole",
+TEST_CASE("Effect script operands are the instruction before the index",
           "[effect-script]") {
-  const auto program = Program({0x34, 0x12, 0x78});
-  ScriptCursor cursor{.program = program, .offset = 0};
-  CHECK(fx::ReadScriptHalfword(cursor) == std::optional<std::uint16_t>{0x1234});
-  CHECK(cursor.offset == 2);
-  CHECK_FALSE(fx::ReadScriptHalfword(cursor));
-  CHECK(cursor.offset == 2);
+  const Script script{Op(kSetRegister, {1, 0x34}),
+                      Op(kBranchIfRegisterEqual, {2, 0x80, 5})};
+  ScriptCursor cursor{.script = script, .index = 0};
+  CHECK_FALSE(fx::CurrentInstruction(cursor));
+  cursor.index = 1;
+  CHECK(fx::CurrentInstruction(cursor) == std::optional{script[0]});
+  cursor.index = 2;
+  CHECK(fx::CurrentInstruction(cursor) == std::optional{script[1]});
+  cursor.index = 3;
+  CHECK_FALSE(fx::CurrentInstruction(cursor));
+  CHECK_FALSE(fx::CurrentInstruction(ScriptCursor{.script = {}, .index = 1}));
 }
 
-TEST_CASE("Effect script branches move to the operand only when taken",
+TEST_CASE("Effect script branches refuse a target only when taken",
           "[effect-script]") {
-  const auto program = Program({0x00, 0x34, 0x12});
-  ScriptCursor cursor{.program = program, .offset = 1};
-  CHECK(fx::BranchScriptIf(true, cursor));
-  CHECK(cursor.offset == 0x1234);
+  const Script script{Op(kBranchIfRenderersFinished, {kPastIndex})};
+  ScriptCursor cursor{.script = script, .index = 1};
+  CHECK(fx::BranchIfRenderersFinished(false, cursor) == kOperandRefused);
+  CHECK(cursor.index == 1);
 
-  cursor.offset = 1;
-  CHECK(fx::BranchScriptIf(false, cursor));
-  CHECK(cursor.offset == 3);
-
-  // An untaken branch skips its operand without reading it, wrapping.
-  cursor.offset = 0xFFFF;
-  CHECK(fx::BranchScriptIf(false, cursor));
-  CHECK(cursor.offset == 1);
-
-  cursor.offset = 2;
-  CHECK_FALSE(fx::BranchScriptIf(true, cursor));
-  CHECK(cursor.offset == 2);
+  // An untaken branch reads no operand, even without a running instruction.
+  CHECK(fx::BranchIfRenderersFinished(true, cursor) == kContinued);
+  CHECK(cursor.index == 1);
+  cursor.index = 0;
+  CHECK(fx::BranchIfRenderersFinished(true, cursor) == kContinued);
+  CHECK(cursor.index == 0);
+  CHECK(fx::BranchIfRenderersFinished(false, cursor) == kOperandRefused);
+  CHECK(cursor.index == 0);
 }
 
-TEST_CASE("Effect script jumps continue and yields stop at the operand",
+TEST_CASE("Effect script jumps continue and yields stop at the target",
           "[effect-script]") {
-  const auto program = Program({0x10, 0x00, 0x20});
-  ScriptCursor cursor{.program = program, .offset = 0};
+  const Script script{Op(kOpJump, {0x10})};
+  ScriptCursor cursor{.script = script, .index = 1};
   CHECK(fx::JumpScript(cursor) == ScriptStep::kContinue);
-  CHECK(cursor.offset == 0x10);
+  CHECK(cursor.index == 0x10);
 
-  cursor.offset = 0;
+  cursor.index = 1;
   CHECK(fx::YieldScriptAt(cursor) == ScriptStep::kYield);
-  CHECK(cursor.offset == 0x10);
+  CHECK(cursor.index == 0x10);
 
   CHECK(fx::EndScript() == ScriptStep::kEnd);
   CHECK(fx::ContinueScript() == ScriptStep::kContinue);
@@ -249,12 +248,19 @@ TEST_CASE("Effect script jumps continue and yields stop at the operand",
 
 TEST_CASE("Effect script jumps and yields end on a refused operand",
           "[effect-script]") {
-  const auto program = Program({0x10, 0x00, 0x20});
-  ScriptCursor cursor{.program = program, .offset = 2};
+  const Script script{Op(kOpJump, {0x10}), Op(kOpYieldAt, {kPastIndex})};
+  ScriptCursor cursor{.script = script, .index = 3};
   CHECK(fx::JumpScript(cursor) == ScriptStep::kEnd);
-  CHECK(cursor.offset == 2);
+  CHECK(cursor.index == 3);
   CHECK(fx::YieldScriptAt(cursor) == ScriptStep::kEnd);
-  CHECK(cursor.offset == 2);
+  CHECK(cursor.index == 3);
+
+  // A target past the 16-bit index is refused.
+  cursor.index = 2;
+  CHECK(fx::JumpScript(cursor) == ScriptStep::kEnd);
+  CHECK(cursor.index == 2);
+  CHECK(fx::YieldScriptAt(cursor) == ScriptStep::kEnd);
+  CHECK(cursor.index == 2);
 }
 
 TEST_CASE("Effect script handler results map to steps as the loop reads them",
@@ -296,153 +302,140 @@ TEST_CASE("Effect script runs end on a refused opcode or a missing handler",
 TEST_CASE("Live effect script runs dispatch the production handler table",
           "[effect-script]") {
   const HandlerTableScope handlers;
-  auto program = Program({kOpContinue, kOpJump, 0x06, 0x00, kOpEnd, kOpEnd,
-                          kOpYieldAt, 0x09, 0x00, kOpOdd, kOpYield, kOpEnd});
-  const VS::test_support::EffectProgramScope recorded{program};
-  auto instance = InstanceAt(program, 0);
+  const Program program{Op(kOpContinue), Op(kOpJump, {4}),    Op(kOpEnd),
+                        Op(kOpEnd),      Op(kOpYieldAt, {5}), Op(kOpOdd),
+                        Op(kOpYield),    Op(kOpEnd)};
+  auto instance = program.InstanceAt(0);
 
   CHECK(fx::LiveRunEffectScript(&instance) == 1);
-  CHECK(instance.script_offset == 9);
+  CHECK(instance.script_index == 5);
   CHECK(fx::LiveRunEffectScript(&instance) == 1);
-  CHECK(instance.script_offset == 10);
+  CHECK(instance.script_index == 6);
   CHECK(fx::LiveRunEffectScript(&instance) == 1);
-  CHECK(instance.script_offset == 11);
+  CHECK(instance.script_index == 7);
   CHECK(fx::LiveRunEffectScript(&instance) == 0);
-  CHECK(instance.script_offset == 12);
+  CHECK(instance.script_index == 8);
 }
 
 TEST_CASE("Live effect script runs end on opcodes the table cannot run",
           "[effect-script]") {
   const HandlerTableScope handlers;
   const auto opcode = GENERATE(kOpMissing, kOpPastTable, std::uint8_t{0xFF});
-  auto program = Program({kOpContinue, opcode, kOpYield});
-  const VS::test_support::EffectProgramScope recorded{program};
-  auto instance = InstanceAt(program, 0);
+  const Program program{Op(kOpContinue), Op(opcode), Op(kOpYield)};
+  auto instance = program.InstanceAt(0);
   CHECK(fx::LiveRunEffectScript(&instance) == 0);
-  CHECK(instance.script_offset == 2);
+  CHECK(instance.script_index == 2);
 }
 
-TEST_CASE("Live effect script runs end on an unrecorded program",
+TEST_CASE("Live effect script runs end without a script or past its end",
           "[effect-script]") {
   const HandlerTableScope handlers;
-  auto program = Program({kOpContinue, kOpJump, 0x01});
-  auto instance = InstanceAt(program, 0);
+  fx::LiveEffectInstance unscripted{};
+  CHECK(fx::LiveRunEffectScript(&unscripted) == 0);
+  CHECK(unscripted.script_index == 0);
+
+  const Program program{Op(kOpContinue), Op(kOpContinue)};
+  auto instance = program.InstanceAt(0);
   CHECK(fx::LiveRunEffectScript(&instance) == 0);
-  CHECK(instance.script_offset == 0);
-  CHECK(fx::LiveReadScriptByte(&instance) == 0);
-  CHECK(instance.script_offset == 0);
+  CHECK(instance.script_index == 2);
+
+  auto past = program.InstanceAt(5);
+  CHECK(fx::LiveRunEffectScript(&past) == 0);
+  CHECK(past.script_index == 5);
 }
 
-TEST_CASE("Live effect script operands end where a truncated read was refused",
+TEST_CASE("Live effect script runs end where a target was refused",
           "[effect-script]") {
   const HandlerTableScope handlers;
-  auto program = Program({kOpContinue, kOpJump, 0x01});
-  const VS::test_support::EffectProgramScope recorded{program};
-  auto instance = InstanceAt(program, 0);
+  const Program program{Op(kOpContinue), Op(kOpJump, {kPastIndex})};
+  auto instance = program.InstanceAt(0);
   CHECK(fx::LiveRunEffectScript(&instance) == 0);
-  CHECK(instance.script_offset == 2);
-  instance.script_offset = 2;
-  CHECK(fx::LiveReadScriptHalfword(&instance) == 0);
-  CHECK(instance.script_offset == 2);
+  CHECK(instance.script_index == 2);
 }
 
-TEST_CASE("Live effect script reads refuse a forgotten program",
+TEST_CASE("Live effect script targets store the moved index",
           "[effect-script]") {
-  auto program = Program({kOpContinue, kOpJump, 0x01});
-  auto instance = InstanceAt(program, 0);
-  {
-    const VS::test_support::EffectProgramScope recorded{program};
-    CHECK(fx::LiveReadScriptByte(&instance) == kOpContinue);
-  }
-  CHECK(fx::LiveReadScriptByte(&instance) == 0);
-  CHECK(instance.script_offset == 1);
-}
+  const Program program{Op(kOpJump, {0x1234}), Op(kOpYieldAt, {7})};
+  auto instance = program.InstanceAt(1);
+  CHECK(fx::LiveJumpEffectScript(&instance) == 1);
+  CHECK(instance.script_index == 0x1234);
 
-TEST_CASE("Live effect script operands store the moved offset",
-          "[effect-script]") {
-  auto program = Program({0x34, 0x12, 0x78, 0x56});
-  const VS::test_support::EffectProgramScope recorded{program};
-  auto instance = InstanceAt(program, 0);
+  instance.script_index = 2;
+  CHECK(fx::LiveYieldEffectScriptAtOffset(&instance) == 0);
+  CHECK(instance.script_index == 7);
 
-  CHECK(fx::LiveReadScriptHalfword(&instance) == 0x1234);
-  CHECK(instance.script_offset == 2);
-  CHECK(fx::LiveReadScriptByte(&instance) == 0x78);
-  CHECK(instance.script_offset == 3);
-
-  instance.script_offset = 2;
-  fx::LiveBranchEffectScriptIf(1, &instance);
-  CHECK(instance.script_offset == 0x5678);
-  instance.script_offset = 2;
-  fx::LiveBranchEffectScriptIf(0, &instance);
-  CHECK(instance.script_offset == 4);
+  instance.script_index = 3;
+  CHECK(fx::LiveJumpEffectScript(&instance) == 2);
+  CHECK(instance.script_index == 3);
 }
 
 TEST_CASE("Live effect script entries refuse a null instance",
           "[effect-script]") {
   CHECK(fx::LiveRunEffectScript(nullptr) == 0);
-  CHECK(fx::LiveReadScriptByte(nullptr) == 0);
-  CHECK(fx::LiveReadScriptHalfword(nullptr) == 0);
   CHECK(fx::LiveJumpEffectScript(nullptr) == 2);
   CHECK(fx::LiveYieldEffectScriptAtOffset(nullptr) == 2);
-  fx::LiveBranchEffectScriptIf(1, nullptr);
   CHECK(fx::LiveEndEffectScript(nullptr) == 2);
   CHECK(fx::LiveContinueEffectScript(nullptr) == 1);
 }
 
 TEST_CASE("Effect script selectors store the zero-extended operand byte",
           "[effect-script]") {
-  const auto program = Program({0xFF});
-  ScriptCursor cursor{.program = program, .offset = 0};
+  const Script script{Op(kSetSelector, {0xFF})};
+  ScriptCursor cursor{.script = script, .index = 1};
   std::int32_t selector = -1;
   CHECK(fx::SetScriptSelector(cursor, selector) == kContinued);
   CHECK(selector == 0xFF);
-  CHECK(cursor.offset == 1);
+  CHECK(cursor.index == 1);
 
   selector = 7;
+  cursor.index = 0;
+  CHECK(fx::SetScriptSelector(cursor, selector) == kOperandRefused);
+  cursor.index = 2;
   CHECK(fx::SetScriptSelector(cursor, selector) == kOperandRefused);
   CHECK(selector == 7);
-  CHECK(cursor.offset == 1);
+  CHECK(cursor.index == 2);
 }
 
 TEST_CASE("Effect script renderer branches wait for the renderers to finish",
           "[effect-script]") {
-  const auto program = Program({0x34, 0x12});
-  ScriptCursor cursor{.program = program, .offset = 0};
+  const Script script{Op(kBranchIfRenderersFinished, {0x1234})};
+  ScriptCursor cursor{.script = script, .index = 1};
   CHECK(fx::BranchIfRenderersFinished(false, cursor) == kContinued);
-  CHECK(cursor.offset == 0x1234);
-  cursor.offset = 0;
+  CHECK(cursor.index == 0x1234);
+  cursor.index = 1;
   CHECK(fx::BranchIfRenderersFinished(true, cursor) == kContinued);
-  CHECK(cursor.offset == 2);
+  CHECK(cursor.index == 1);
 }
 
 TEST_CASE("Effect script variant branches wait for a cleared action variant",
           "[effect-script]") {
-  const auto program = Program({0x34, 0x12});
-  ScriptCursor cursor{.program = program, .offset = 0};
+  const Script script{Op(kBranchIfVariantCleared, {0x1234})};
+  ScriptCursor cursor{.script = script, .index = 1};
   CHECK(fx::BranchIfActionVariantCleared(0, cursor) == kContinued);
-  CHECK(cursor.offset == 0x1234);
-  cursor.offset = 0;
+  CHECK(cursor.index == 0x1234);
+  cursor.index = 1;
   CHECK(fx::BranchIfActionVariantCleared(1, cursor) == kContinued);
-  CHECK(cursor.offset == 2);
+  CHECK(cursor.index == 1);
 
-  cursor.offset = 1;
+  cursor.index = 0;
   CHECK(fx::BranchIfActionVariantCleared(0, cursor) == kOperandRefused);
-  CHECK(cursor.offset == 1);
+  CHECK(cursor.index == 0);
 }
 
-TEST_CASE("Effect script particle-count branches compare the operand byte",
+TEST_CASE("Effect script particle-count branches compare the count operand",
           "[effect-script]") {
-  const auto program = Program({0x90, 0x34, 0x12});
-  ScriptCursor cursor{.program = program, .offset = 0};
+  const Script script{Op(kBranchIfParticleCount, {0x90, 0x1234})};
+  ScriptCursor cursor{.script = script, .index = 1};
   CHECK(fx::BranchIfParticleCountEqual(0x90, cursor) == kContinued);
-  CHECK(cursor.offset == 0x1234);
-  cursor.offset = 0;
+  CHECK(cursor.index == 0x1234);
+  cursor.index = 1;
   CHECK(fx::BranchIfParticleCountEqual(0x10, cursor) == kContinued);
-  CHECK(cursor.offset == 3);
+  CHECK(cursor.index == 1);
 
-  cursor.offset = 1;
-  CHECK(fx::BranchIfParticleCountEqual(0x34, cursor) == kOperandRefused);
-  CHECK(cursor.offset == 2);
+  // The count is an operand, so a missing instruction refuses either way.
+  cursor.index = 0;
+  CHECK(fx::BranchIfParticleCountEqual(0x10, cursor) == kOperandRefused);
+  CHECK(cursor.index == 0);
 }
 
 TEST_CASE("Effect script action variants below four load register 3",
@@ -466,86 +459,90 @@ TEST_CASE("Effect script action variants below four load register 3",
   CHECK(variant == 0);
 }
 
-TEST_CASE("Effect script register writes keep the halfword's low byte",
+TEST_CASE("Effect script register writes keep the value's low byte",
           "[effect-script]") {
-  const auto program = Program({1, 0x34, 0x12, 3, 0xFF, 0x00});
-  ScriptCursor cursor{.program = program, .offset = 0};
+  const Script script{Op(kSetRegister, {1, 0x1234}),
+                      Op(kSetRegister, {3, 0xFF})};
+  ScriptCursor cursor{.script = script, .index = 1};
   fx::ScriptRegisters registers{1, 2, 3, 4};
   CHECK(fx::SetScriptRegister(cursor, registers) == kContinued);
   CHECK(registers == fx::ScriptRegisters{1, 0x34, 3, 4});
-  CHECK(cursor.offset == 3);
+  CHECK(cursor.index == 1);
+  cursor.index = 2;
   CHECK(fx::SetScriptRegister(cursor, registers) == kContinued);
   CHECK(registers == fx::ScriptRegisters{1, 0x34, 3, 0xFF});
-  CHECK(cursor.offset == 6);
+  CHECK(cursor.index == 2);
 }
 
-TEST_CASE("Effect script register branches compare the whole halfword",
+TEST_CASE("Effect script register branches compare the whole value",
           "[effect-script]") {
-  const auto program =
-      Program({2, 0x80, 0x00, 0x78, 0x56, 2, 0x80, 0x01, 0x78, 0x56});
+  const Script script{Op(kBranchIfRegisterEqual, {2, 0x80, 0x5678}),
+                      Op(kBranchIfRegisterEqual, {2, 0x180, 0x5678})};
   const fx::ScriptRegisters registers{0, 0, 0x80, 0};
-  ScriptCursor cursor{.program = program, .offset = 0};
+  ScriptCursor cursor{.script = script, .index = 1};
   CHECK(fx::BranchIfScriptRegisterEqual(cursor, registers) == kContinued);
-  CHECK(cursor.offset == 0x5678);
+  CHECK(cursor.index == 0x5678);
 
   // 0x180 keeps the register's low byte but is not equal to it.
-  cursor.offset = 5;
+  cursor.index = 2;
   CHECK(fx::BranchIfScriptRegisterEqual(cursor, registers) == kContinued);
-  CHECK(cursor.offset == 10);
+  CHECK(cursor.index == 2);
 }
 
 TEST_CASE("Effect script register operands refuse registers past the four",
           "[effect-script]") {
-  const auto program = Program({4, 0x34, 0x12, 0x78, 0x56, 0xFF, 0x00});
+  const Script script{Op(kSetRegister, {4, 0x1234}),
+                      Op(kBranchIfRegisterEqual, {4, 0x1234, 0x5678})};
   fx::ScriptRegisters registers{1, 2, 3, 4};
-  ScriptCursor cursor{.program = program, .offset = 0};
+  ScriptCursor cursor{.script = script, .index = 1};
   CHECK(fx::SetScriptRegister(cursor, registers) == kRegisterRefused);
-  CHECK(cursor.offset == 3);
-  cursor.offset = 0;
+  CHECK(cursor.index == 1);
+  cursor.index = 2;
   CHECK(fx::BranchIfScriptRegisterEqual(cursor, registers) == kRegisterRefused);
-  CHECK(cursor.offset == 3);
+  CHECK(cursor.index == 2);
   CHECK(registers == fx::ScriptRegisters{1, 2, 3, 4});
 
-  // A truncated halfword refuses the operand, whatever the index.
-  cursor.offset = 5;
+  // Without a running instruction the operand is refused, whatever the
+  // register.
+  cursor.index = 0;
   CHECK(fx::SetScriptRegister(cursor, registers) == kOperandRefused);
-  CHECK(cursor.offset == 6);
-  cursor.offset = 5;
+  CHECK(cursor.index == 0);
   CHECK(fx::BranchIfScriptRegisterEqual(cursor, registers) == kOperandRefused);
   CHECK(registers == fx::ScriptRegisters{1, 2, 3, 4});
 }
 
 TEST_CASE("Live effect script register opcodes update the instance",
           "[effect-script]") {
-  auto program = Program({1, 0x34, 0x12, 1, 0x34, 0x00, 0x20, 0x00});
-  const VS::test_support::EffectProgramScope recorded{program};
-  auto instance = InstanceAt(program, 0);
+  const Program program{Op(kSetRegister, {1, 0x1234}),
+                        Op(kBranchIfRegisterEqual, {1, 0x34, 0x20})};
+  auto instance = program.InstanceAt(1);
   CHECK(fx::LiveSetEffectScriptRegister(&instance) == 1);
   CHECK(std::bit_cast<std::uint8_t>(instance.registers[1]) == 0x34);
-  CHECK(instance.script_offset == 3);
+  CHECK(instance.script_index == 1);
+  instance.script_index = 2;
   CHECK(fx::LiveBranchIfEffectRegisterEqual(&instance) == 1);
-  CHECK(instance.script_offset == 0x20);
+  CHECK(instance.script_index == 0x20);
 
   // The original compared the count as an unsigned byte.
-  auto counted = Program({0x90, 0x40, 0x00});
-  const VS::test_support::EffectProgramScope counted_scope{counted};
-  auto particles = InstanceAt(counted, 0);
+  const Program counted{Op(kBranchIfParticleCount, {0x90, 0x40}),
+                        Op(kBranchIfRenderersFinished, {0x40})};
+  auto particles = counted.InstanceAt(1);
   particles.particle_count = std::bit_cast<char>(std::uint8_t{0x90});
   CHECK(fx::LiveBranchIfParticleCountEqual(&particles) == 1);
-  CHECK(particles.script_offset == 0x40);
+  CHECK(particles.script_index == 0x40);
 
-  particles.script_offset = 1;
+  particles.script_index = 2;
   CHECK(fx::LiveBranchIfEffectRenderersFinished(&particles) == 1);
-  CHECK(particles.script_offset == 0x40);
+  CHECK(particles.script_index == 0x40);
 }
 
 TEST_CASE("Live effect script opcodes follow the selector and action variant",
           "[effect-script]") {
   const ScriptGlobalsScope globals;
   ScriptGlobalsScope::SetVariantValues({10, 20, 30, 40});
-  auto program = Program({0xC8, 0x34, 0x12});
-  const VS::test_support::EffectProgramScope recorded{program};
-  auto instance = InstanceAt(program, 0);
+  const Program program{Op(kSetSelector, {0xC8}),
+                        Op(kBranchIfVariantCleared, {0x1234})};
+  auto instance = program.InstanceAt(1);
 
   CHECK(fx::LiveSetEffectScriptSelector(&instance) == 1);
   CHECK(fx::scriptSelector == 0xC8);
@@ -553,36 +550,37 @@ TEST_CASE("Live effect script opcodes follow the selector and action variant",
   fx::actionVariant = 2;
   CHECK(fx::LiveLoadActionVariantRegister(&instance) == 1);
   CHECK(instance.registers[3] == 30);
+  instance.script_index = 2;
   CHECK(fx::LiveBranchIfActionVariantCleared(&instance) == 1);
-  CHECK(instance.script_offset == 3);
+  CHECK(instance.script_index == 2);
 }
 
 TEST_CASE("Live effect script variant clears release the variant branch",
           "[effect-script]") {
   const ScriptGlobalsScope globals;
-  auto program = Program({0x34, 0x12});
-  const VS::test_support::EffectProgramScope recorded{program};
-  auto instance = InstanceAt(program, 0);
+  const Program program{Op(kBranchIfVariantCleared, {0x1234})};
+  auto instance = program.InstanceAt(1);
 
   fx::actionVariant = 2;
   CHECK(fx::LiveClearScriptActionVariant(nullptr) == 1);
   CHECK(fx::actionVariant == 0);
   CHECK(fx::LiveBranchIfActionVariantCleared(&instance) == 1);
-  CHECK(instance.script_offset == 0x1234);
+  CHECK(instance.script_index == 0x1234);
 }
 
 TEST_CASE("Live effect script register opcodes end on refused operands",
           "[effect-script]") {
-  auto program = Program({4, 0x34, 0x12, 1, 0x34});
-  const VS::test_support::EffectProgramScope recorded{program};
-  auto instance = InstanceAt(program, 0);
+  const Program program{Op(kSetRegister, {4, 0x1234}),
+                        Op(kBranchIfRegisterEqual, {4, 0x1234, 0x5678})};
+  auto instance = program.InstanceAt(1);
   instance.registers[1] = 9;
   CHECK(fx::LiveSetEffectScriptRegister(&instance) == 2);
-  CHECK(instance.script_offset == 3);
+  CHECK(instance.script_index == 1);
+  instance.script_index = 3;
   CHECK(fx::LiveSetEffectScriptRegister(&instance) == 2);
-  CHECK(instance.script_offset == 4);
+  CHECK(instance.script_index == 3);
   CHECK(instance.registers[1] == 9);
-  instance.script_offset = 0;
+  instance.script_index = 2;
   CHECK(fx::LiveBranchIfEffectRegisterEqual(&instance) == 2);
 }
 
@@ -647,26 +645,50 @@ using Curves = fx::ParticleColorCurves;
 using Step = fx::OpcodeStep;
 constexpr Step kDefinitionRefused{std::unexpect, Refusal::kDefinition};
 constexpr Step kPresetRefused{std::unexpect, Refusal::kColorPreset};
-// Definition 2 with red 45 (0b101101), green 51 (0b110011) and blue 38
-// (0b100110), packed low bits first.
-constexpr std::uint8_t kPackedFirst = 0x42;
-constexpr std::uint8_t kPackedSecond = 0x3B;
-constexpr std::uint8_t kPackedThird = 0x9B;
-constexpr Curves kPackedCurves{.red = 45, .green = 51, .blue = 38};
+// Definition 2 with red 45, green 51 and blue 38.
+constexpr Operands kColorOperands{2, 45, 51, 38};
+constexpr Curves kOperandCurves{.red = 45, .green = 51, .blue = 38};
 constexpr Curves kOldCurves{.red = 1, .green = 2, .blue = 3};
+
+// Binds a package with `definitions` as its particle definitions while it
+// lives.
+class DefinitionPackageScope {
+ public:
+  explicit DefinitionPackageScope(
+      std::span<fx::LiveParticleDefinition> definitions)
+      : saved_(fx::package) {
+    package_.particle_definitions = definitions;
+    fx::package = &package_;
+  }
+  DefinitionPackageScope(const DefinitionPackageScope&) = delete;
+  DefinitionPackageScope& operator=(const DefinitionPackageScope&) = delete;
+  DefinitionPackageScope(DefinitionPackageScope&&) = delete;
+  DefinitionPackageScope& operator=(DefinitionPackageScope&&) = delete;
+  ~DefinitionPackageScope() { fx::package = saved_; }
+
+ private:
+  fx::LiveEffectPackage package_{};
+  fx::LiveEffectPackage* saved_;
+};
+
+[[nodiscard]] Curves CurvesOf(const fx::LiveParticleDefinition& definition) {
+  return {.red = definition.r_curve,
+          .green = definition.g_curve,
+          .blue = definition.b_curve};
+}
 }  // namespace
 
-TEST_CASE("Effect script colour curves unpack three operand bytes",
+TEST_CASE("Effect script colour curves set the particle operand's curves",
           "[effect-script]") {
-  const auto program = Program({kPackedFirst, kPackedSecond, kPackedThird});
+  const Script script{Op(kSetColorCurves, kColorOperands)};
   std::vector<Curves> curves(3, kOldCurves);
-  ScriptCursor cursor{.program = program, .offset = 0};
+  ScriptCursor cursor{.script = script, .index = 1};
   CHECK(fx::SetParticleColorCurves(cursor, curves) == kContinued);
-  CHECK(cursor.offset == 3);
-  CHECK(curves == std::vector<Curves>{kOldCurves, kOldCurves, kPackedCurves});
+  CHECK(cursor.index == 1);
+  CHECK(curves == std::vector<Curves>{kOldCurves, kOldCurves, kOperandCurves});
 
-  const auto full = Program({0xFF, 0xFF, 0xFF});
-  ScriptCursor top{.program = full, .offset = 0};
+  const Script full{Op(kSetColorCurves, {63, 63, 63, 63})};
+  ScriptCursor top{.script = full, .index = 1};
   std::vector<Curves> many(64);
   CHECK(fx::SetParticleColorCurves(top, many) == kContinued);
   CHECK(many.back() == Curves{.red = 63, .green = 63, .blue = 63});
@@ -674,19 +696,39 @@ TEST_CASE("Effect script colour curves unpack three operand bytes",
 
 TEST_CASE("Effect script colour curves refuse definitions past the package",
           "[effect-script]") {
-  const auto program = Program({kPackedFirst, kPackedSecond, kPackedThird});
+  const Script script{Op(kSetColorCurves, kColorOperands)};
   std::vector<Curves> curves(2, kOldCurves);
-  ScriptCursor cursor{.program = program, .offset = 0};
+  ScriptCursor cursor{.script = script, .index = 1};
   CHECK(fx::SetParticleColorCurves(cursor, curves) == kDefinitionRefused);
-  CHECK(cursor.offset == 3);
+  CHECK(cursor.index == 1);
   CHECK(curves == std::vector<Curves>(2, kOldCurves));
 
-  // A truncated operand refuses before any definition is chosen.
-  ScriptCursor truncated{.program = std::span{program}.first(2), .offset = 0};
+  // A refused operand refuses before any definition is chosen.
+  ScriptCursor none{.script = script, .index = 0};
   std::vector<Curves> enough(3, kOldCurves);
-  CHECK(fx::SetParticleColorCurves(truncated, enough) == kOperandRefused);
-  CHECK(truncated.offset == 2);
+  CHECK(fx::SetParticleColorCurves(none, enough) == kOperandRefused);
+  CHECK(none.index == 0);
   CHECK(enough == std::vector<Curves>(3, kOldCurves));
+}
+
+TEST_CASE("Live effect script colour curves rewrite the bound definitions",
+          "[effect-script]") {
+  std::array<fx::LiveParticleDefinition, 3> definitions{};
+  definitions[0].r_curve = kOldCurves.red;
+  const DefinitionPackageScope bound{definitions};
+  const Program program{Op(kSetColorCurves, kColorOperands),
+                        Op(kSetColorCurves, {3, 9, 9, 9})};
+  auto instance = program.InstanceAt(1);
+  CHECK(fx::LiveSetParticleColorCurvesFromScript(&instance) == 1);
+  CHECK(CurvesOf(definitions[2]) == kOperandCurves);
+  CHECK(CurvesOf(definitions[0]) == Curves{.red = kOldCurves.red});
+
+  // A definition past the package's ends the instance and keeps every curve.
+  instance.script_index = 2;
+  CHECK(fx::LiveSetParticleColorCurvesFromScript(&instance) == 2);
+  CHECK(instance.script_index == 2);
+  CHECK(CurvesOf(definitions[2]) == kOperandCurves);
+  CHECK(CurvesOf(definitions[1]) == Curves{});
 }
 
 TEST_CASE("Effect script paired presets set definitions 0 and 1",
@@ -792,15 +834,15 @@ namespace {
 class RecordingHost final : public fx::ScriptEffectHost {
  public:
   void LoadTimeline(std::uint8_t index) override { loaded.push_back(index); }
-  void TickTimeline(std::uint16_t child_offset) override {
-    ticked.push_back(child_offset);
+  void TickTimeline(std::uint16_t child_script_index) override {
+    ticked.push_back(child_script_index);
   }
   void FreeTimeline() override { ++freed; }
   void UpdateTransforms() override { ++updated; }
   void InitializeTransforms() override { ++initialized; }
   void UpdateParticleEnvironment() override { ++refreshed; }
-  void SpawnScript(std::uint16_t script_offset) override {
-    spawned.push_back(script_offset);
+  void SpawnScript(std::uint16_t script_index) override {
+    spawned.push_back(script_index);
   }
   void AttachRenderer(std::uint8_t index, std::int32_t parameters) override {
     attached.emplace_back(index, parameters);
@@ -824,39 +866,47 @@ constexpr Step kTimelineRefused{std::unexpect, Refusal::kTimeline};
 
 std::vector<std::uint8_t> LoadedFor(std::uint8_t value, bool has_parent,
                                     const fx::TimelineRemap& remap) {
-  const auto program = Program({1});
+  const Script script{Op(kLoadRegisterTimeline, {1})};
   fx::ScriptRegisters registers{};
   registers[1] = value;
-  ScriptCursor cursor{.program = program, .offset = 0};
+  ScriptCursor cursor{.script = script, .index = 1};
   RecordingHost host;
   CHECK(fx::LoadRegisterTimeline(cursor, registers, has_parent, remap, host) ==
         kContinued);
-  CHECK(cursor.offset == 1);
+  CHECK(cursor.index == 1);
   return host.loaded;
 }
 }  // namespace
 
 TEST_CASE("Effect script immediate timelines load and move to E000's loop",
           "[effect-script]") {
-  const auto program = Program({0x30, 0x99});
-  ScriptCursor cursor{.program = program, .offset = 0};
+  const Script script{Op(kLoadTimeline, {0x30, 0x2A})};
+  ScriptCursor cursor{.script = script, .index = 1};
   RecordingHost host;
   CHECK(fx::LoadTimelineImmediate(cursor, host) == kContinued);
-  CHECK(cursor.offset == fx::kImmediateTimelineLoop);
+  CHECK(cursor.index == 0x2A);
   CHECK(host.loaded == std::vector<std::uint8_t>{0x30});
 
-  ScriptCursor truncated{.program = std::span{program}.first(0), .offset = 0};
-  CHECK(fx::LoadTimelineImmediate(truncated, host) == kOperandRefused);
+  ScriptCursor none{.script = script, .index = 0};
+  CHECK(fx::LoadTimelineImmediate(none, host) == kOperandRefused);
+  CHECK(host.loaded.size() == 1);
+
+  // A loop past the 16-bit index refuses before the timeline loads.
+  const Script far{Op(kLoadTimeline, {0x31, kPastIndex})};
+  ScriptCursor past{.script = far, .index = 1};
+  CHECK(fx::LoadTimelineImmediate(past, host) == kOperandRefused);
+  CHECK(past.index == 1);
   CHECK(host.loaded.size() == 1);
 }
 
-TEST_CASE("Effect script register timelines map root values through the ids",
+TEST_CASE("Effect script register timelines map root values through the map",
           "[effect-script]") {
-  const fx::TimelineRemap remap{.ids = {1, 2, 5, 0}, .timeline_count = 5};
+  const fx::TimelineRemap remap{.map = {0, 1, 4, std::nullopt},
+                                .timeline_count = 5};
   using Loaded = std::vector<std::uint8_t>;
   CHECK(LoadedFor(0, false, remap) == Loaded{0});
   CHECK(LoadedFor(1, false, remap) == Loaded{1});
-  // An id equal to the count is not remapped, as in the original.
+  // An entry for the last timeline is not remapped, as in the original.
   CHECK(LoadedFor(2, false, remap) == Loaded{2});
   CHECK(LoadedFor(3, false, remap) == Loaded{3});
   CHECK(LoadedFor(4, false, remap) == Loaded{4});
@@ -866,61 +916,66 @@ TEST_CASE("Effect script register timelines map root values through the ids",
 TEST_CASE("Effect script register timelines load children's values unmapped",
           "[effect-script]") {
   using Loaded = std::vector<std::uint8_t>;
-  CHECK(LoadedFor(1, true, {.ids = {1, 2, 5, 0}, .timeline_count = 5}) ==
+  CHECK(LoadedFor(1, true,
+                  {.map = {0, 1, 4, std::nullopt}, .timeline_count = 5}) ==
         Loaded{1});
   // Without a timeline count, or below a negative one, values load as read.
-  CHECK(LoadedFor(1, false, {.ids = {1, 2, 5, 0}, .timeline_count = {}}) ==
+  CHECK(LoadedFor(1, false,
+                  {.map = {0, 1, 4, std::nullopt}, .timeline_count = {}}) ==
         Loaded{1});
-  CHECK(LoadedFor(0, false, {.ids = {9}, .timeline_count = -1}) == Loaded{0});
-  CHECK(LoadedFor(0, false, {.ids = {9}, .timeline_count = 10}) == Loaded{8});
+  CHECK(LoadedFor(0, false, {.map = {8}, .timeline_count = -1}) == Loaded{0});
+  CHECK(LoadedFor(0, false, {.map = {8}, .timeline_count = 10}) == Loaded{8});
 }
 
 TEST_CASE("Effect script register timelines refuse operands and registers",
           "[effect-script]") {
-  const auto program = Program({4});
-  ScriptCursor cursor{.program = program, .offset = 0};
+  const Script script{Op(kLoadRegisterTimeline, {4})};
+  ScriptCursor cursor{.script = script, .index = 1};
   RecordingHost host;
   const fx::TimelineRemap remap{};
   CHECK(fx::LoadRegisterTimeline(cursor, {}, false, remap, host) ==
         kRegisterRefused);
-  CHECK(cursor.offset == 1);
+  CHECK(cursor.index == 1);
+  cursor.index = 0;
   CHECK(fx::LoadRegisterTimeline(cursor, {}, false, remap, host) ==
         kOperandRefused);
   CHECK(host.loaded.empty());
 }
 
-TEST_CASE("Effect script timeline ticks pass the child offset halfword",
+TEST_CASE("Effect script timeline ticks pass the child script operand",
           "[effect-script]") {
-  const auto program = Program({0xD4, 0x01, 0x34});
-  ScriptCursor cursor{.program = program, .offset = 0};
+  const Script script{Op(kTickTimeline, {0x01D4})};
+  ScriptCursor cursor{.script = script, .index = 1};
   RecordingHost host;
   CHECK(fx::TickTimelineFromScript(cursor, true, host) == kContinued);
-  CHECK(cursor.offset == 2);
+  CHECK(cursor.index == 1);
   CHECK(host.ticked == std::vector<std::uint16_t>{0x01D4});
 
-  // The operand is read before the missing timeline refuses.
-  cursor.offset = 0;
   CHECK(fx::TickTimelineFromScript(cursor, false, host) == kTimelineRefused);
-  CHECK(cursor.offset == 2);
+  CHECK(cursor.index == 1);
+  cursor.index = 0;
   CHECK(fx::TickTimelineFromScript(cursor, true, host) == kOperandRefused);
+
+  // The operand is read before the missing timeline refuses.
+  const Script far{Op(kTickTimeline, {kPastIndex})};
+  ScriptCursor past{.script = far, .index = 1};
+  CHECK(fx::TickTimelineFromScript(past, false, host) == kOperandRefused);
   CHECK(host.ticked.size() == 1);
 }
 
 TEST_CASE("Effect script timeline branches wait for every track to finish",
           "[effect-script]") {
-  const auto program = Program({0xC5, 0x00});
-  ScriptCursor cursor{.program = program, .offset = 0};
+  const Script script{Op(kBranchIfTimelineFinished, {0xC5})};
+  ScriptCursor cursor{.script = script, .index = 1};
   CHECK(fx::BranchIfTimelineFinished(1U, cursor) == kContinued);
-  CHECK(cursor.offset == 2);
-  cursor.offset = 0;
+  CHECK(cursor.index == 1);
   CHECK(fx::BranchIfTimelineFinished(0x80000000U, cursor) == kContinued);
-  CHECK(cursor.offset == 2);
-  cursor.offset = 0;
+  CHECK(cursor.index == 1);
   CHECK(fx::BranchIfTimelineFinished(0U, cursor) == kContinued);
-  CHECK(cursor.offset == 0xC5);
-  cursor.offset = 0;
+  CHECK(cursor.index == 0xC5);
+  cursor.index = 1;
   CHECK(fx::BranchIfTimelineFinished(std::nullopt, cursor) == kTimelineRefused);
-  CHECK(cursor.offset == 0);
+  CHECK(cursor.index == 1);
 }
 
 TEST_CASE("Effect script timeline frees run only for a loaded timeline",
@@ -948,30 +1003,31 @@ TEST_CASE("Effect script runtime opcodes call the effect host and continue",
 
 TEST_CASE("Live effect script timeline branches read the instance timeline",
           "[effect-script]") {
-  auto program = Program({0xC5, 0x00});
-  const VS::test_support::EffectProgramScope recorded{program};
-  auto instance = InstanceAt(program, 0);
+  const Program program{Op(kBranchIfTimelineFinished, {0xC5})};
+  auto instance = program.InstanceAt(1);
   fx::LiveEffectTimeline timeline{};
   timeline.active_tracks = 0;
   instance.context.timeline = &timeline;
   CHECK(fx::LiveBranchIfEffectTimelineFinished(&instance) == 1);
-  CHECK(instance.script_offset == 0xC5);
+  CHECK(instance.script_index == 0xC5);
 }
 
 TEST_CASE("Live effect script timeline opcodes end without a timeline",
           "[effect-script]") {
-  auto program = Program({0xC5, 0x00, 0xD4, 0x00, 4});
-  const VS::test_support::EffectProgramScope recorded{program};
-  auto instance = InstanceAt(program, 0);
+  const Program program{Op(kBranchIfTimelineFinished, {0xC5}),
+                        Op(kTickTimeline, {0xD4}),
+                        Op(kLoadRegisterTimeline, {4})};
+  auto instance = program.InstanceAt(1);
   // The original read through the null timeline; the native ends.
   CHECK(fx::LiveBranchIfEffectTimelineFinished(&instance) == 2);
-  CHECK(instance.script_offset == 0);
-  instance.script_offset = 2;
+  CHECK(instance.script_index == 1);
+  instance.script_index = 2;
   CHECK(fx::LiveTickEffectTimelineFromScript(&instance) == 2);
-  CHECK(instance.script_offset == 4);
+  CHECK(instance.script_index == 2);
   CHECK(fx::LiveFreeEffectScriptTimeline(&instance) == 1);
+  instance.script_index = 3;
   CHECK(fx::LiveLoadEffectTimelineFromRegister(&instance) == 2);
-  CHECK(instance.script_offset == 5);
+  CHECK(instance.script_index == 3);
 }
 
 TEST_CASE(
@@ -992,49 +1048,50 @@ namespace {
 constexpr Step kRendererRefused{std::unexpect, Refusal::kRenderer};
 }  // namespace
 
-TEST_CASE("F01519 child script spawns read the script offset halfword",
+TEST_CASE("F01519 child script spawns pass the script operand's instruction",
           "[effect-script][F01519]") {
-  const auto program = Program({0x34, 0x12});
-  ScriptCursor cursor{.program = program, .offset = 0};
+  const Script script{Op(kSpawnScript, {0x1234})};
+  ScriptCursor cursor{.script = script, .index = 1};
   RecordingHost host;
   CHECK(fx::SpawnChildScript(cursor, host) == kContinued);
-  CHECK(cursor.offset == 2);
+  CHECK(cursor.index == 1);
   CHECK(host.spawned == std::vector<std::uint16_t>{0x1234});
 
-  ScriptCursor truncated{.program = std::span{program}.first(1), .offset = 0};
-  CHECK(fx::SpawnChildScript(truncated, host) == kOperandRefused);
+  ScriptCursor none{.script = script, .index = 0};
+  CHECK(fx::SpawnChildScript(none, host) == kOperandRefused);
+  const Script far{Op(kSpawnScript, {kPastIndex})};
+  ScriptCursor past{.script = far, .index = 1};
+  CHECK(fx::SpawnChildScript(past, host) == kOperandRefused);
   CHECK(host.spawned.size() == 1);
 }
 
-TEST_CASE("F01522 renderer attaches join the parameter halfwords",
+TEST_CASE("F01522 renderer attaches pass the 32-bit parameter operand",
           "[effect-script][F01522]") {
-  const auto program = Program({1, 0x34, 0x12, 0x78, 0xF6});
+  const Script script{Op(kAttachRenderer, {1, 0xF6781234U})};
   using Attached = std::vector<std::pair<std::uint8_t, std::int32_t>>;
   RecordingHost host;
-  ScriptCursor cursor{.program = program, .offset = 0};
+  ScriptCursor cursor{.script = script, .index = 1};
   CHECK(fx::AttachScriptRenderer(cursor, 0, host) == kContinued);
-  CHECK(cursor.offset == 5);
+  CHECK(cursor.index == 1);
   CHECK(host.attached == Attached{{1, static_cast<std::int32_t>(0xF6781234U)}});
 
-  // A nonzero instance parameter replaces the operands, once they are read.
-  cursor.offset = 0;
+  // A nonzero instance parameter replaces the operand.
   CHECK(fx::AttachScriptRenderer(cursor, -7, host) == kContinued);
-  CHECK(cursor.offset == 5);
+  CHECK(cursor.index == 1);
   CHECK(host.attached.back() == Attached::value_type{1, -7});
 }
 
 TEST_CASE("F01522 renderer attaches refuse operands and unknown renderers",
           "[effect-script][F01522]") {
-  const auto program = Program({2, 0x34, 0x12, 0x78, 0xF6});
+  const Script script{Op(kAttachRenderer, {2, 0xF6781234U})};
   RecordingHost host;
-  ScriptCursor cursor{.program = program, .offset = 0};
+  ScriptCursor cursor{.script = script, .index = 1};
   CHECK(fx::AttachScriptRenderer(cursor, 0, host) == kRendererRefused);
-  CHECK(cursor.offset == 5);
-  const auto length = GENERATE(0U, 1U, 2U, 3U, 4U);
-  const auto valid = Program({0, 0x34, 0x12, 0x78, 0xF6});
-  ScriptCursor truncated{.program = std::span{valid}.first(length),
-                         .offset = 0};
-  CHECK(fx::AttachScriptRenderer(truncated, 0, host) == kOperandRefused);
+  CHECK(cursor.index == 1);
+  const auto index = GENERATE(std::uint16_t{0}, std::uint16_t{2});
+  const Script valid{Op(kAttachRenderer, {0, 0xF6781234U})};
+  ScriptCursor refused{.script = valid, .index = index};
+  CHECK(fx::AttachScriptRenderer(refused, 0, host) == kOperandRefused);
   CHECK(host.attached.empty());
 }
 
@@ -1050,31 +1107,31 @@ TEST_CASE("F01534 register particles emit the event the register holds",
   const fx::ScriptRegisters registers{0x10, 0x80, 0xFF, 3};
   RecordingHost host;
   const auto index = GENERATE(0U, 1U, 2U, 3U);
-  const auto program = Program({static_cast<std::uint8_t>(index)});
-  ScriptCursor cursor{.program = program, .offset = 0};
+  const Script script{Op(kEmitParticles, {index})};
+  ScriptCursor cursor{.script = script, .index = 1};
   CHECK(fx::EmitRegisterParticles(cursor, registers, host) == kContinued);
-  CHECK(cursor.offset == 1);
+  CHECK(cursor.index == 1);
   CHECK(host.emitted == std::vector<std::uint8_t>{registers.at(index)});
 }
 
 TEST_CASE("F01534 register particles refuse operands and registers",
           "[effect-script][F01534]") {
-  const auto program = Program({4});
+  const Script script{Op(kEmitParticles, {4})};
   RecordingHost host;
-  ScriptCursor cursor{.program = program, .offset = 0};
+  ScriptCursor cursor{.script = script, .index = 1};
   CHECK(fx::EmitRegisterParticles(cursor, {}, host) == kRegisterRefused);
-  CHECK(cursor.offset == 1);
+  CHECK(cursor.index == 1);
+  cursor.index = 0;
   CHECK(fx::EmitRegisterParticles(cursor, {}, host) == kOperandRefused);
   CHECK(host.emitted.empty());
 }
 
 TEST_CASE("F01522 the Live attach ends on an unknown renderer",
           "[effect-script][F01522]") {
-  auto program = Program({2, 0x34, 0x12, 0x78, 0xF6});
-  const VS::test_support::EffectProgramScope recorded{program};
-  auto instance = InstanceAt(program, 0);
+  const Program program{Op(kAttachRenderer, {2, 0xF6781234U})};
+  auto instance = program.InstanceAt(1);
   CHECK(fx::LiveAttachScriptRenderer(&instance) == 2);
-  CHECK(instance.script_offset == 5);
+  CHECK(instance.script_index == 1);
   CHECK(instance.context.renderer == nullptr);
 }
 

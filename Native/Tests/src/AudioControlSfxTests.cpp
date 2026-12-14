@@ -104,7 +104,7 @@ class FakeControl final : public Control::ControlHost {
   std::vector<Issued> issued;
   std::uint32_t result = 0;
   std::uint32_t behavior = 0;
-  bool sequence = true;
+  bool bound = true;
   std::optional<DataRef> checked;
   std::uint32_t active = 0;
   std::array<EffectSelector, Playback::kEffectVoiceCount> effects{};
@@ -117,9 +117,9 @@ class FakeControl final : public Control::ControlHost {
   }
   std::uint32_t MixBehavior() override { return behavior; }
   void SetMixBehavior(std::uint32_t value) override { behavior = value; }
-  bool IsSequence(DataRef data) override {
+  bool IsBoundStream(DataRef data) override {
     checked = data;
-    return sequence;
+    return bound;
   }
   std::uint32_t ActiveVoices() override { return active; }
   EffectSelector EffectAt(std::size_t voice) override {
@@ -303,15 +303,15 @@ TEST_CASE("A music pitch fade returns the dispatch result as a signed word",
   CHECK(host.Arguments(1) == Words2(-3, 1));
 }
 
-TEST_CASE("A cutscene stream starts only when its data is a sequence",
+TEST_CASE("A cutscene stream starts only when its data is the bound stream",
           "[audio-control-sfx][audio]") {
   FakeControl host;
-  host.sequence = false;
+  host.bound = false;
   Control::StartCutsceneStream(
       host, {.stream = Data(0x2000), .pan = 0x40, .reverb = 1});
   CHECK(host.issued.empty());
   CHECK(host.checked == Data(0x2000));
-  host.sequence = true;
+  host.bound = true;
   Control::StartCutsceneStream(
       host, {.stream = Data(0x2000), .pan = 0x1C0, .reverb = -1});
   REQUIRE(host.issued.size() == 1);

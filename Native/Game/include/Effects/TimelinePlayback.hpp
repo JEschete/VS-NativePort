@@ -1,12 +1,12 @@
 #pragma once
 // Hand-maintained (tools/port/owned.csv).
 
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
 
+#include "Content/EffectPackage.hpp"
 #include "Effects/TimelineCommands.hpp"
 
 // Typed effect timeline playback (BATTLE.PRG 5BF94.c:6879-7493). An effect's
@@ -15,8 +15,10 @@
 // to its next frame unless the frame is held. The particle, sound, renderer,
 // vibration and camera shake tracks act when the timeline reaches their key;
 // the child effect track spawns one child per action target, then a final
-// child once the others finish. TimelinePlaybackLive.hpp runs them on the
-// effect instance records.
+// child once the others finish. The keys are the converted package's typed
+// keys (Content/EffectPackage.hpp); their due frames are compared whole, so a
+// key due past the original's nine bits plays on its frame.
+// TimelinePlaybackLive.hpp runs them on the effect instance records.
 namespace VS::Effects {
 // LiveTimelineTrackHeader.kind.
 enum class TimelineTrackKind : std::uint8_t {
@@ -39,6 +41,22 @@ enum class TimelineTrackKind : std::uint8_t {
 [[nodiscard]] std::optional<TimelineTrackKind> TimelineTrackKindOf(
     std::uint8_t kind);
 
+// A track's header as the load starts it: its kind (TimelineTrackKind, or an
+// idle track's kind) and key count.
+struct TimelineTrackShape {
+  std::uint8_t kind{};
+  std::uint8_t key_count{};
+
+  friend bool operator==(const TimelineTrackShape&,
+                         const TimelineTrackShape&) = default;
+};
+
+// The header of a typed track: a child track counts its one key and a colour
+// track's kind follows from its target. nullopt (refused) for more keys than
+// the header's byte counts or a colour target past the background.
+[[nodiscard]] std::optional<TimelineTrackShape> TimelineTrackShapeOf(
+    const Content::EffectTrack& track);
+
 // LiveEffectTimeline.flags: the timeline has child effect tracks, so the
 // target colour tracks shift every action target.
 inline constexpr std::uint8_t kTimelineHasChildTracks = 0x2;
@@ -59,8 +77,8 @@ struct TrackTimers {
   friend bool operator==(const TrackTimers&, const TrackTimers&) = default;
 };
 
-// A particle emission key's (func_800D57FC_t) emission: the particle event
-// (bits 20-25), its transparency override (26-31) and variant (16-19).
+// A particle emission key's (func_800D57FC_t) emission: the particle event,
+// its transparency override and variant.
 struct ParticleEmission {
   std::uint8_t event{};
   std::uint8_t transparency{};
@@ -70,7 +88,8 @@ struct ParticleEmission {
                          const ParticleEmission&) = default;
 };
 
-[[nodiscard]] ParticleEmission ParticleEmissionOf(std::uint32_t key);
+[[nodiscard]] ParticleEmission ParticleEmissionOf(
+    const Content::EffectParticleKey& key);
 
 // A transform's world translation.
 struct Translation {
@@ -88,14 +107,6 @@ struct SoundPoint {
   friend bool operator==(const SoundPoint&, const SoundPoint&) = default;
 };
 
-// A renderer track key (func_800D5D74_t): the due frame (bits 0-8), the
-// parameter's low byte (9-17), the renderer (18-20) and the parameter's next
-// six bits (21-26) in `timing`; the parameter's high half follows.
-struct RendererKey {
-  std::uint32_t timing{};
-  std::uint16_t parameter_high{};
-};
-
 // LiveStartCameraShakeChannels' arguments.
 struct ShakeChannels {
   std::uint8_t mask{};
@@ -109,59 +120,14 @@ struct ShakeChannels {
   friend bool operator==(const ShakeChannels&, const ShakeChannels&) = default;
 };
 
-// A camera shake key's (func_800D6A18_t) second word.
-[[nodiscard]] ShakeChannels ShakeChannelsOf(std::uint32_t channels);
-
-// A child track key (func_800D5A98_t): the child's actor for each event actor
-// slot, the final child's actor, the frame the children start and the frames
-// between them.
-inline constexpr std::size_t kChildTrackActors = 6;
-struct ChildTrackKey {
-  std::array<std::uint8_t, kChildTrackActors> actors{};
-  std::uint8_t final_actor{};
-  std::uint8_t frame{};
-  std::uint8_t delay{};
-};
-
-// The bytes one key of a `kind` track occupies, as its tick and the key
-// advance read it: particle, sound and action-control keys are a word,
-// renderer, colour and camera shake keys two words, vibration keys a halfword
-// and child keys a ChildTrackKey.
-[[nodiscard]] constexpr std::size_t TimelineKeyStride(TimelineTrackKind kind) {
-  constexpr std::size_t kWord = sizeof(std::uint32_t);
-  constexpr std::size_t kTwoWords = 2 * kWord;
-  switch (kind) {
-    case TimelineTrackKind::kParticleEmission:
-    case TimelineTrackKind::kSound:
-    case TimelineTrackKind::kActionControl:
-      return kWord;
-    case TimelineTrackKind::kChildEffects:
-      return sizeof(ChildTrackKey);
-    case TimelineTrackKind::kVibration:
-      return sizeof(std::uint16_t);
-    case TimelineTrackKind::kRenderer:
-    case TimelineTrackKind::kSourceActorColour:
-    case TimelineTrackKind::kTargetActorColour:
-    case TimelineTrackKind::kOtherActorColour:
-    case TimelineTrackKind::kSceneColour:
-    case TimelineTrackKind::kBackgroundColour:
-    case TimelineTrackKind::kCameraShake:
-      return kTwoWords;
-  }
-  return 0;
-}
-
-// The key bytes a track with `header` (kind in the low byte, key count in the
-// high byte) reads: its key count's keys, none for a kind without a tick, and
-// one ChildTrackKey for a child track, which reads its first key whatever
-// its key count, even with none.
-[[nodiscard]] std::size_t TimelineTrackKeyBytes(std::uint16_t header);
+// A camera shake key's (func_800D6A18_t) channels; the curve is their shape.
+[[nodiscard]] ShakeChannels ShakeChannelsOf(const Content::EffectShakeKey& key);
 
 // The key byte an action target's event actor slot names: the six actors,
 // then the final actor, frame and delay; nullopt past the key (refused: the
 // original reads the bytes after it).
-[[nodiscard]] std::optional<std::uint8_t> EventActorOf(const ChildTrackKey& key,
-                                                       std::uint8_t slot);
+[[nodiscard]] std::optional<std::uint8_t> EventActorOf(
+    const Content::EffectChildKey& key, std::uint8_t slot);
 
 // An action target as the child effect track reads it.
 struct ChildTarget {
@@ -188,12 +154,6 @@ struct VibrationEndpoints {
   std::span<const CommandEndpoint> action_targets{};
 };
 
-// The offset of vibration pattern `pattern` in the package's block 11: a
-// count word, then each pattern's signed offset from the block. nullopt
-// (refused) when the entry or the pattern lies outside the block.
-[[nodiscard]] std::optional<std::size_t> VibrationPatternOffset(
-    std::span<const std::byte> block, std::uint8_t pattern);
-
 // What the timeline tracks play.
 class TimelinePlaybackHost {
  public:
@@ -219,7 +179,8 @@ class TimelinePlaybackHost {
   // names.
   virtual void AttachRenderer(std::uint8_t renderer,
                               std::int32_t parameters) = 0;
-  // StartLiveVibrationPattern with the package's vibration pattern.
+  // Input::StartLiveOwnedVibrationSteps with the package's vibration pattern
+  // `pattern`; a pattern past the package's is refused.
   virtual void Vibrate(std::uint8_t pattern) = 0;
   // LiveStartCameraShakeChannels.
   virtual void ShakeCamera(const ShakeChannels& channels) = 0;
@@ -238,18 +199,18 @@ class TimelinePlaybackHost {
 };
 
 // decomp: func_800D57FC (src/BATTLE/BATTLE.PRG/5BF94.c:6944): from its due
-// frame (bits 0-7) on, samples the curves and emits the key's particles each
-// frame, counting down the key's frames unless the timeline frame is held.
-[[nodiscard]] TrackStep TickParticleEmissionTrack(std::uint32_t key,
-                                                  std::int16_t timeline_frame,
-                                                  TrackTimers& timers,
-                                                  TimelinePlaybackHost& host);
+// frame on, samples the curves and emits the key's particles each frame,
+// counting down the key's frames unless the timeline frame is held.
+[[nodiscard]] TrackStep TickParticleEmissionTrack(
+    const Content::EffectParticleKey& key, std::int16_t timeline_frame,
+    TrackTimers& timers, TimelinePlaybackHost& host);
 
 // decomp: func_800D5904 (src/BATTLE/BATTLE.PRG/5BF94.c:6968): on its due frame
-// (bits 0-8) plays the effect (9-17) from the shared (bits 18-19 zero) or room
-// sound banks, centred (20-21 zero) or at a transform (22-27); source 2 plays
-// the package's stream instead.
-[[nodiscard]] TrackStep TickSoundTrack(std::uint32_t key,
+// plays the sound from the shared bank or, for any other source but the
+// package, the room's bank, centred or (any other position) at a transform;
+// the package source plays the package's stream instead while
+// `stream_handle` is set.
+[[nodiscard]] TrackStep TickSoundTrack(const Content::EffectSoundKey& key,
                                        std::int16_t timeline_frame,
                                        std::int32_t stream_handle,
                                        TimelinePlaybackHost& host);
@@ -259,34 +220,31 @@ class TimelinePlaybackHost {
 // a final child at the first target once the parent has no children running.
 // A negative index (never set by the original) ends the track.
 [[nodiscard]] TrackStep TickChildEffectTrack(
-    const ChildTrackKey& key, std::int16_t timeline_frame,
+    const Content::EffectChildKey& key, std::int16_t timeline_frame,
     std::span<const ChildTarget> targets, ChildTrackState& state,
     TimelinePlaybackHost& host);
 
 // decomp: func_800D5D74 (src/BATTLE/BATTLE.PRG/5BF94.c:7063): attaches the
-// key's renderer on its due frame.
-[[nodiscard]] TrackStep TickRendererTrack(const RendererKey& key,
+// key's renderer with its parameter on its due frame.
+[[nodiscard]] TrackStep TickRendererTrack(const Content::EffectRendererKey& key,
                                           std::int16_t timeline_frame,
                                           TimelinePlaybackHost& host);
 
 // decomp: func_800D5E00 (src/BATTLE/BATTLE.PRG/5BF94.c:7075): on its due frame
-// (bits 0-8) starts the vibration pattern (9-13) for everyone (bits 14-15
-// zero) or only when the source (1), the target (2) or an action target (3)
-// is the player.
-[[nodiscard]] TrackStep TickVibrationTrack(std::uint16_t key,
-                                           std::int16_t timeline_frame,
-                                           const VibrationEndpoints& endpoints,
-                                           TimelinePlaybackHost& host);
+// starts the vibration pattern for everyone or only when the source, the
+// target or an action target is the player.
+[[nodiscard]] TrackStep TickVibrationTrack(
+    const Content::EffectVibrationKey& key, std::int16_t timeline_frame,
+    const VibrationEndpoints& endpoints, TimelinePlaybackHost& host);
 
-// decomp: func_800D6A18 (src/BATTLE/BATTLE.PRG/5BF94.c:7416): from its due
-// frame (bits 0-8 of the key's first halfword) on, counts down the key's
-// frames; on the due frame it starts the shake channels of the track's first
-// key, whichever key is current, as the original does.
-[[nodiscard]] TrackStep TickCameraShakeTrack(std::uint16_t key_timing,
-                                             std::uint32_t first_key_channels,
-                                             std::int16_t timeline_frame,
-                                             std::int16_t& key_timer,
-                                             TimelinePlaybackHost& host);
+// decomp: func_800D6A18 (src/BATTLE/BATTLE.PRG/5BF94.c:7416): from the current
+// key's due frame on, counts down the key's frames; on the due frame it
+// starts the shake channels of the track's first key, whichever key is
+// current, as the original does.
+[[nodiscard]] TrackStep TickCameraShakeTrack(
+    const Content::EffectShakeKey& key, const Content::EffectShakeKey& first,
+    std::int16_t timeline_frame, std::int16_t& key_timer,
+    TimelinePlaybackHost& host);
 
 // The dispatcher's view of LiveEffectTimeline.
 struct TimelineProgress {
@@ -329,7 +287,7 @@ void TickEffectTimeline(TimelineProgress& progress, TimelineRunner& runner);
 
 // A track as the timeline load starts it, before its first key.
 struct TimelineTrackStart {
-  std::uint16_t header{};
+  TimelineTrackShape shape{};
   std::int16_t key_index{-1};
   TrackTimers timers{};
   std::int32_t key_parameter{};
@@ -345,13 +303,13 @@ struct LoadedTimeline {
                          const LoadedTimeline&) = default;
 };
 
-// The timeline section's tracks as the load reads them, each checked inside
-// the timeline block (Content::ReadPFileTimeline) before the load starts.
+// The typed timeline's tracks as the load reads them, each shape checked
+// (TimelineTrackShapeOf) before the load starts.
 class TimelineLoadHost {
  public:
   virtual ~TimelineLoadHost() = default;
-  // Track `track`'s header (kind in the low byte, key count in the high).
-  [[nodiscard]] virtual std::uint16_t TrackHeader(std::size_t track) = 0;
+  // Track `track`'s kind and key count.
+  [[nodiscard]] virtual TimelineTrackShape TrackShape(std::size_t track) = 0;
   // Starts track `track` and advances it to its first key.
   virtual void StartTrack(std::size_t track,
                           const TimelineTrackStart& start) = 0;
@@ -365,7 +323,7 @@ class TimelineLoadHost {
 };
 
 // decomp: func_800D55A4 (src/BATTLE/BATTLE.PRG/5BF94.c:6879): starts the
-// section's tracks, each active, and flags a timeline with child tracks.
+// timeline's tracks, each active, and flags a timeline with child tracks.
 [[nodiscard]] LoadedTimeline LoadEffectTimeline(std::uint8_t track_count,
                                                 TimelineLoadHost& host);
 }  // namespace VS::Effects

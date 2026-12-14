@@ -5,18 +5,12 @@
 #include <optional>
 #include <span>
 
+#include "Content/EffectPackage.hpp"
 #include "Effects/TimelineCommands.hpp"
 #include "Effects/Transforms.hpp"
 
 namespace VS::Effects {
 namespace {
-constexpr int kParticleTimerShift = 8;
-constexpr std::uint32_t kParticleTimerMask = 0xFF;
-constexpr int kParticleParameterShift = 20;
-constexpr std::uint32_t kParticleParameterMask = 0x3F;
-constexpr int kShakeCurveShift = 4;
-constexpr std::uint32_t kShakeCurveMask = 0x1F;
-
 [[nodiscard]] constexpr TimelineKeySetup SetupOf(std::uint8_t kind) {
   switch (kind) {
     case kParticleEmissionTrack:
@@ -28,8 +22,10 @@ constexpr std::uint32_t kShakeCurveMask = 0x1F;
   }
 }
 
-[[nodiscard]] constexpr std::int16_t Offset(std::uint8_t channel) {
-  return static_cast<std::int16_t>(channel - kNeutralColourChannel);
+// The colour key's due frame against the timeline's.
+[[nodiscard]] constexpr bool DueOn(const Content::EffectColourKey& key,
+                                   std::int16_t timeline_frame) {
+  return key.due == timeline_frame;
 }
 
 // Shifts a visible actor endpoint's colours; other endpoints are skipped.
@@ -53,46 +49,42 @@ std::optional<TimelineKeyAdvance> AdvanceTimelineKey(std::int16_t key_index,
 }
 
 // decomp: func_800D5700 (src/BATTLE/BATTLE.PRG/5BF94.c:6914)
-ParticleKeyTiming ParticleKeyTimingOf(std::uint32_t key) {
-  return {.timer = static_cast<std::int16_t>((key >> kParticleTimerShift) &
-                                             kParticleTimerMask),
-          .parameter = static_cast<std::int32_t>(
-              (key >> kParticleParameterShift) & kParticleParameterMask)};
+ParticleKeyTiming ParticleKeyTimingOf(const Content::EffectParticleKey& key) {
+  return {.timer = static_cast<std::int16_t>(key.duration),
+          .parameter = static_cast<std::int32_t>(key.particle)};
 }
 
 // decomp: func_800D5738 (src/BATTLE/BATTLE.PRG/5BF94.c:6921)
-std::int16_t ShakeKeyTimer(std::uint32_t parameters,
+std::int16_t ShakeKeyTimer(const Content::EffectShakeKey& key,
                            const CurveDuration& duration) {
-  const auto curve = static_cast<std::uint8_t>(
-      (parameters >> kShakeCurveShift) & kShakeCurveMask);
-  return static_cast<std::int16_t>(duration(curve));
+  return static_cast<std::int16_t>(duration(key.curve));
 }
 
-ColourShift ColourShiftOf(const ColourKey& key) {
+ColourShift ColourShiftOf(const Content::EffectColourKey& key) {
   return {.mode = key.mode,
           .duration = key.duration,
-          .red = Offset(key.red),
-          .green = Offset(key.green),
-          .blue = Offset(key.blue)};
+          .red = static_cast<std::int16_t>(key.red),
+          .green = static_cast<std::int16_t>(key.green),
+          .blue = static_cast<std::int16_t>(key.blue)};
 }
 
 // decomp: func_800D5F8C (src/BATTLE/BATTLE.PRG/5BF94.c:7122)
-bool TickSourceActorColourTrack(const ColourKey& key,
+bool TickSourceActorColourTrack(const Content::EffectColourKey& key,
                                 std::int16_t timeline_frame,
                                 const CommandEndpoint& emit_from,
                                 ColourTrackHost& host) {
-  if (key.frame != timeline_frame) return true;
+  if (!DueOn(key, timeline_frame)) return true;
   ShiftEndpoint(emit_from, ColourShiftOf(key), host);
   return host.AdvanceKey();
 }
 
 // decomp: func_800D6048 (src/BATTLE/BATTLE.PRG/5BF94.c:7138)
-bool TickTargetActorColourTrack(const ColourKey& key,
+bool TickTargetActorColourTrack(const Content::EffectColourKey& key,
                                 std::int16_t timeline_frame,
                                 std::span<const CommandEndpoint> action_targets,
                                 const CommandEndpoint& emit_to,
                                 bool all_targets, ColourTrackHost& host) {
-  if (key.frame != timeline_frame) return true;
+  if (!DueOn(key, timeline_frame)) return true;
   const ColourShift shift = ColourShiftOf(key);
   if (all_targets) {
     for (const CommandEndpoint& target : action_targets) {
@@ -105,11 +97,11 @@ bool TickTargetActorColourTrack(const ColourKey& key,
 }
 
 // decomp: func_800D61AC (src/BATTLE/BATTLE.PRG/5BF94.c:7166)
-bool TickOtherActorColourTrack(const ColourKey& key,
+bool TickOtherActorColourTrack(const Content::EffectColourKey& key,
                                std::int16_t timeline_frame,
                                std::span<const std::uint8_t> other_actors,
                                ColourTrackHost& host) {
-  if (key.frame != timeline_frame) return true;
+  if (!DueOn(key, timeline_frame)) return true;
   const ColourShift shift = ColourShiftOf(key);
   for (const std::uint8_t actor : other_actors) {
     if (host.ActorVisible(actor)) host.ShiftActorColours(actor, shift);
@@ -118,18 +110,18 @@ bool TickOtherActorColourTrack(const ColourKey& key,
 }
 
 // decomp: func_800D6298 (src/BATTLE/BATTLE.PRG/5BF94.c:7183)
-bool TickSceneColourTrack(const ColourKey& key, std::int16_t timeline_frame,
-                          ColourTrackHost& host) {
-  if (key.frame != timeline_frame) return true;
+bool TickSceneColourTrack(const Content::EffectColourKey& key,
+                          std::int16_t timeline_frame, ColourTrackHost& host) {
+  if (!DueOn(key, timeline_frame)) return true;
   host.ShiftSceneColours(ColourShiftOf(key));
   return host.AdvanceKey();
 }
 
 // decomp: func_800D6310 (src/BATTLE/BATTLE.PRG/5BF94.c:7195)
-bool TickBackgroundColourTrack(const ColourKey& key,
+bool TickBackgroundColourTrack(const Content::EffectColourKey& key,
                                std::int16_t timeline_frame,
                                ColourTrackHost& host) {
-  if (key.frame != timeline_frame) return true;
+  if (!DueOn(key, timeline_frame)) return true;
   host.ShiftBackgroundColours(ColourShiftOf(key));
   return host.AdvanceKey();
 }

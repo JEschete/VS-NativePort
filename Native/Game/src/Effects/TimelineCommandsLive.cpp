@@ -3,11 +3,9 @@
 
 #include <bit>
 #include <cstdint>
-#include <cstring>
 #include <optional>
 #include <span>
 #include <string_view>
-#include <type_traits>
 
 #include "Actors/AppearanceLive.hpp"
 #include "Audio/ActorSoundLive.hpp"
@@ -28,6 +26,7 @@
 #include "Effects/Timeline.hpp"
 #include "Effects/TimelineCommands.hpp"
 #include "Effects/TimelinePlayback.hpp"
+#include "Effects/TimelineTrackKeys.hpp"
 #include "Effects/TimelineTracksLive.hpp"
 #include "Effects/TransformsLiveState.hpp"
 #include "Field/ChestInteractionsLive.hpp"
@@ -39,13 +38,6 @@ using VS::Core::Math::SVECTOR;
 
 namespace VS::Effects {
 namespace {
-// An action-control key is one word, stored as ActionControlKey lays it out.
-static_assert(sizeof(ActionControlKey) == sizeof(std::uint32_t));
-static_assert(std::is_trivially_copyable_v<ActionControlKey>);
-// The timeline load bounds each track's keys by this reader's stride.
-static_assert(TimelineKeyStride(TimelineTrackKind::kActionControl) ==
-              sizeof(std::uint32_t));
-
 std::uint64_t refusedInstances = 0;
 std::uint64_t refusedRecords = 0;
 
@@ -136,18 +128,11 @@ class LiveActionControlHost final : public ActionControlHost {
   LiveTimelineTrack* track_;
 };
 
-// The track's current key, or nullopt (refused) without keys or past them.
-[[nodiscard]] std::optional<ActionControlKey> CurrentKeyOf(
+// The track's current key, or null (refused) without keys or past them.
+[[nodiscard]] const Content::EffectActionKey* CurrentKeyOf(
     const LiveTimelineTrack& track) {
-  const int index = track.key_index;
-  if (track.keys == nullptr || index < 0 || index >= track.header.key_count) {
-    ReportMissing("action-control track", "no current key");
-    return std::nullopt;
-  }
-  ActionControlKey key;
-  std::memcpy(&key, &std::span(track.keys, track.header.key_count)[index],
-              sizeof key);
-  return key;
+  return CurrentTimelineKey<Content::EffectActionTrack>(&track,
+                                                        "action-control track");
 }
 }  // namespace
 

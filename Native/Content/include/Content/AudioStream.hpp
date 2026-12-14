@@ -78,6 +78,11 @@ std::expected<void, std::string> ExportAudioStream(
     const AudioStreamAsset& stream, const std::filesystem::path& data_root);
 std::expected<void, std::string> ValidateAudioStreamAssets(
     const AudioStreamInfo& info, const std::filesystem::path& data_root);
+// The header values of the converted stream `id` (its stream.json), as an
+// effect package names it; refuses a missing, unreadable or differently named
+// stream.
+std::expected<AudioStreamInfo, std::string> LoadAudioStreamInfo(
+    const std::filesystem::path& data_root, std::string_view id);
 std::filesystem::path AudioStreamInstrumentPath(
     const std::filesystem::path& data_root, const AudioStreamInfo& info,
     usize channel);

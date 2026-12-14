@@ -3,13 +3,16 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <limits>
 #include <optional>
 #include <span>
 #include <string_view>
 
+#include "Content/EffectPackage.hpp"
 #include "Effects/Transforms.hpp"
 
 namespace VS::Effects {
@@ -17,34 +20,71 @@ namespace {
 constexpr std::int32_t kYieldResult = 0;
 constexpr std::int32_t kContinueResult = 1;
 constexpr std::int32_t kEndResult = 2;
-constexpr unsigned kHighByteShift = 8;
-constexpr std::uint16_t kOperandBytes = 2;
 
-// The step a branch opcode takes: continue, or the operand refusal.
-[[nodiscard]] OpcodeStep Branch(bool condition, ScriptCursor& cursor) {
-  if (!BranchScriptIf(condition, cursor)) {
-    return std::unexpected(ScriptRefusal::kOperand);
-  }
-  return ScriptStep::kContinue;
+// Operand positions, in each opcode's operand order
+// (Content::FindEffectOpcode).
+constexpr std::size_t kTargetOperand = 0;
+constexpr std::size_t kSelectorOperand = 0;
+constexpr std::size_t kRegisterOperand = 0;
+constexpr std::size_t kRegisterValueOperand = 1;
+constexpr std::size_t kRegisterTargetOperand = 2;
+constexpr std::size_t kCountOperand = 0;
+constexpr std::size_t kCountTargetOperand = 1;
+constexpr std::size_t kTimelineOperand = 0;
+constexpr std::size_t kLoopOperand = 1;
+constexpr std::size_t kChildScriptOperand = 0;
+constexpr std::size_t kScriptOperand = 0;
+constexpr std::size_t kRendererOperand = 0;
+constexpr std::size_t kRendererParameterOperand = 1;
+constexpr std::size_t kParticleOperand = 0;
+constexpr std::size_t kRedOperand = 1;
+constexpr std::size_t kGreenOperand = 2;
+constexpr std::size_t kBlueOperand = 3;
+
+using Instruction = Content::EffectInstruction;
+using OperandResult = std::expected<Instruction, ScriptRefusal>;
+
+// The running instruction, or the operand refusal.
+[[nodiscard]] OperandResult RunningInstruction(const ScriptCursor& cursor) {
+  const auto instruction = CurrentInstruction(cursor);
+  if (!instruction) return std::unexpected(ScriptRefusal::kOperand);
+  return *instruction;
 }
 
-struct RegisterOperands {
-  std::size_t index = 0;
-  std::uint16_t value = 0;
-};
+// The instruction index operand `slot` names; refused past the cursor's
+// 16-bit index.
+template <std::size_t Slot>
+[[nodiscard]] std::expected<std::uint16_t, ScriptRefusal> IndexOperand(
+    const Instruction& instruction) {
+  const std::uint32_t index = std::get<Slot>(instruction.operands);
+  if (index > std::numeric_limits<std::uint16_t>::max()) {
+    return std::unexpected(ScriptRefusal::kOperand);
+  }
+  return static_cast<std::uint16_t>(index);
+}
 
-// The register index byte and the halfword after it, both read before the
-// index is checked, as the original read them.
-[[nodiscard]] std::expected<RegisterOperands, ScriptRefusal>
-ReadRegisterOperands(ScriptCursor& cursor) {
-  const auto index = ReadScriptByte(cursor);
-  if (!index) return std::unexpected(ScriptRefusal::kOperand);
-  const auto value = ReadScriptHalfword(cursor);
-  if (!value) return std::unexpected(ScriptRefusal::kOperand);
-  if (*index >= kScriptRegisters) {
+// Moves the cursor to the running instruction's target `Slot` when
+// `condition` holds; otherwise it stays on the next instruction.
+template <std::size_t Slot>
+[[nodiscard]] OpcodeStep Branch(bool condition, ScriptCursor& cursor) {
+  if (!condition) return ScriptStep::kContinue;
+  return RunningInstruction(cursor)
+      .and_then(IndexOperand<Slot>)
+      .transform([&cursor](std::uint16_t target) {
+        cursor.index = target;
+        return ScriptStep::kContinue;
+      });
+}
+
+// The register the running instruction's register operand names; refused
+// past the four registers.
+[[nodiscard]] std::expected<std::size_t, ScriptRefusal> RegisterOperand(
+    const Instruction& instruction) {
+  const std::uint32_t index = std::get<kRegisterOperand>(instruction.operands);
+  if (index >= kScriptRegisters) {
     return std::unexpected(ScriptRefusal::kRegister);
   }
-  return RegisterOperands{.index = *index, .value = *value};
+  return std::size_t{index};
 }
 
 // The action effects func_800D49A4 lowers (6-21, 0x21 and 0x24) and the one
@@ -61,81 +101,32 @@ constexpr std::uint8_t kRaisedVariant = 0x2B;
              kLoweredEffectRun ||
          effect_id == kLoweredEffect || effect_id == kOtherLoweredEffect;
 }
-
-// The colour opcode's three operand bytes, packed low bits first: a 6-bit
-// definition index, then 6-bit red (2 + 4 bits), green (4 + 2 bits) and blue
-// curves.
-constexpr std::size_t kColorOperandBytes = 3;
-using ColorOperands = std::array<std::uint8_t, kColorOperandBytes>;
-constexpr std::uint8_t kDefinitionMask = 0x3F;
-constexpr unsigned kDefinitionBits = 6;
-constexpr unsigned kRedLowBits = 2;
-constexpr unsigned kRedHighBits = 4;
-constexpr unsigned kGreenLowBits = 4;
-constexpr unsigned kGreenHighBits = 2;
-constexpr std::uint8_t kRedHighMask = 0xF;
-constexpr std::uint8_t kGreenHighMask = 0x3;
-
-[[nodiscard]] ParticleColorCurves UnpackColorCurves(
-    const ColorOperands& operands) {
-  const auto [first, second, third] = operands;
-  return {
-      .red =
-          static_cast<std::uint8_t>((first >> kDefinitionBits) |
-                                    ((second & kRedHighMask) << kRedLowBits)),
-      .green = static_cast<std::uint8_t>(
-          (second >> kRedHighBits) |
-          ((third & kGreenHighMask) << kGreenLowBits)),
-      .blue = static_cast<std::uint8_t>(third >> kGreenHighBits),
-  };
-}
 }  // namespace
 
-// decomp: func_800D5170 (src/BATTLE/BATTLE.PRG/5BF94.c:6796)
-std::optional<std::uint8_t> ReadScriptByte(ScriptCursor& cursor) {
-  const std::size_t at = cursor.offset;
-  if (at >= cursor.program.size()) return std::nullopt;
-  ++cursor.offset;
-  return std::to_integer<std::uint8_t>(cursor.program[at]);
+std::optional<std::uint8_t> FetchScriptOpcode(ScriptCursor& cursor) {
+  const std::size_t at = cursor.index;
+  if (at >= cursor.script.size()) return std::nullopt;
+  ++cursor.index;
+  return cursor.script[at].opcode;
 }
 
-// decomp: func_800D5198 (src/BATTLE/BATTLE.PRG/5BF94.c:6798)
-std::optional<std::uint16_t> ReadScriptHalfword(ScriptCursor& cursor) {
-  ScriptCursor read = cursor;
-  const auto low = ReadScriptByte(read);
-  if (!low) return std::nullopt;
-  const auto high = ReadScriptByte(read);
-  if (!high) return std::nullopt;
-  cursor.offset = read.offset;
-  return static_cast<std::uint16_t>(*low | (*high << kHighByteShift));
-}
-
-// decomp: func_800D46DC (src/BATTLE/BATTLE.PRG/5BF94.c:6499)
-bool BranchScriptIf(bool condition, ScriptCursor& cursor) {
-  if (!condition) {
-    cursor.offset = static_cast<std::uint16_t>(cursor.offset + kOperandBytes);
-    return true;
-  }
-  const auto target = ReadScriptHalfword(cursor);
-  if (!target) return false;
-  cursor.offset = *target;
-  return true;
+std::optional<Content::EffectInstruction> CurrentInstruction(
+    const ScriptCursor& cursor) {
+  if (cursor.index == 0) return std::nullopt;
+  const std::size_t at = cursor.index - std::size_t{1};
+  if (at >= cursor.script.size()) return std::nullopt;
+  return cursor.script[at];
 }
 
 // decomp: func_800D4720 (src/BATTLE/BATTLE.PRG/5BF94.c:6508)
 ScriptStep YieldScriptAt(ScriptCursor& cursor) {
-  const auto target = ReadScriptHalfword(cursor);
-  if (!target) return ScriptStep::kEnd;
-  cursor.offset = *target;
-  return ScriptStep::kYield;
+  const OpcodeStep moved = Branch<kTargetOperand>(true, cursor);
+  return moved ? ScriptStep::kYield : ScriptStep::kEnd;
 }
 
 // decomp: func_800D474C (src/BATTLE/BATTLE.PRG/5BF94.c:6514)
 ScriptStep JumpScript(ScriptCursor& cursor) {
-  const auto target = ReadScriptHalfword(cursor);
-  if (!target) return ScriptStep::kEnd;
-  cursor.offset = *target;
-  return ScriptStep::kContinue;
+  return Branch<kTargetOperand>(true, cursor).value_or(ScriptStep::kEnd);
 }
 
 // decomp: func_800D47C0 (src/BATTLE/BATTLE.PRG/5BF94.c:6531)
@@ -180,22 +171,24 @@ ScriptRun RunScript(ScriptMachine& machine) {
 
 // decomp: func_800D47C8 (src/BATTLE/BATTLE.PRG/5BF94.c:6533)
 OpcodeStep SetScriptSelector(ScriptCursor& cursor, std::int32_t& selector) {
-  const auto value = ReadScriptByte(cursor);
-  if (!value) return std::unexpected(ScriptRefusal::kOperand);
-  selector = *value;
-  return ScriptStep::kContinue;
+  return RunningInstruction(cursor).transform(
+      [&selector](const Instruction& instruction) {
+        selector = static_cast<std::uint8_t>(
+            std::get<kSelectorOperand>(instruction.operands));
+        return ScriptStep::kContinue;
+      });
 }
 
 // decomp: func_800D487C (src/BATTLE/BATTLE.PRG/5BF94.c:6556)
 OpcodeStep BranchIfRenderersFinished(bool renderers_attached,
                                      ScriptCursor& cursor) {
-  return Branch(!renderers_attached, cursor);
+  return Branch<kTargetOperand>(!renderers_attached, cursor);
 }
 
 // decomp: func_800D48E4 (src/BATTLE/BATTLE.PRG/5BF94.c:6569)
 OpcodeStep BranchIfActionVariantCleared(std::uint8_t variant,
                                         ScriptCursor& cursor) {
-  return Branch(variant == 0, cursor);
+  return Branch<kTargetOperand>(variant == 0, cursor);
 }
 
 // decomp: func_800D4AB4 (src/BATTLE/BATTLE.PRG/5BF94.c:6618)
@@ -210,29 +203,42 @@ ScriptStep LoadActionVariantRegister(std::uint8_t variant,
 
 // decomp: func_800D4AEC (src/BATTLE/BATTLE.PRG/5BF94.c:6626)
 OpcodeStep SetScriptRegister(ScriptCursor& cursor, ScriptRegisters& registers) {
-  return ReadRegisterOperands(cursor).transform(
-      [&registers](const RegisterOperands& operands) {
-        registers.at(operands.index) =
-            static_cast<std::uint8_t>(operands.value);
-        return ScriptStep::kContinue;
+  return RunningInstruction(cursor).and_then(
+      [&registers](const Instruction& instruction) {
+        return RegisterOperand(instruction)
+            .transform([&registers, &instruction](std::size_t index) {
+              registers.at(index) = static_cast<std::uint8_t>(
+                  std::get<kRegisterValueOperand>(instruction.operands));
+              return ScriptStep::kContinue;
+            });
       });
 }
 
 // decomp: func_800D4B34 (src/BATTLE/BATTLE.PRG/5BF94.c:6632)
 OpcodeStep BranchIfScriptRegisterEqual(ScriptCursor& cursor,
                                        const ScriptRegisters& registers) {
-  return ReadRegisterOperands(cursor).and_then(
-      [&registers, &cursor](const RegisterOperands& operands) {
-        return Branch(registers.at(operands.index) == operands.value, cursor);
+  return RunningInstruction(cursor).and_then(
+      [&registers, &cursor](const Instruction& instruction) {
+        return RegisterOperand(instruction)
+            .and_then([&registers, &cursor, &instruction](std::size_t index) {
+              const std::uint32_t value =
+                  std::get<kRegisterValueOperand>(instruction.operands);
+              return Branch<kRegisterTargetOperand>(
+                  std::uint32_t{registers.at(index)} == value, cursor);
+            });
       });
 }
 
 // decomp: func_800D4B90 (src/BATTLE/BATTLE.PRG/5BF94.c:6638)
 OpcodeStep BranchIfParticleCountEqual(std::uint8_t particle_count,
                                       ScriptCursor& cursor) {
-  const auto count = ReadScriptByte(cursor);
-  if (!count) return std::unexpected(ScriptRefusal::kOperand);
-  return Branch(*count == particle_count, cursor);
+  return RunningInstruction(cursor).and_then(
+      [particle_count, &cursor](const Instruction& instruction) {
+        const std::uint32_t count =
+            std::get<kCountOperand>(instruction.operands);
+        return Branch<kCountTargetOperand>(
+            count == std::uint32_t{particle_count}, cursor);
+      });
 }
 
 // decomp: func_800D4D98 (src/BATTLE/BATTLE.PRG/5BF94.c:6700)
@@ -266,18 +272,21 @@ std::optional<std::uint8_t> SourceActorToSignal(std::uint16_t source_type,
 // decomp: func_800D4F00 (src/BATTLE/BATTLE.PRG/5BF94.c:6744)
 OpcodeStep SetParticleColorCurves(ScriptCursor& cursor,
                                   std::span<ParticleColorCurves> curves) {
-  ColorOperands operands{};
-  for (auto& operand : operands) {
-    const auto value = ReadScriptByte(cursor);
-    if (!value) return std::unexpected(ScriptRefusal::kOperand);
-    operand = *value;
-  }
-  const std::size_t definition = operands[0] & kDefinitionMask;
-  if (definition >= curves.size()) {
-    return std::unexpected(ScriptRefusal::kDefinition);
-  }
-  curves[definition] = UnpackColorCurves(operands);
-  return ScriptStep::kContinue;
+  return RunningInstruction(cursor).and_then(
+      [curves](const Instruction& instruction) -> OpcodeStep {
+        const auto& operands = instruction.operands;
+        const std::uint32_t definition = std::get<kParticleOperand>(operands);
+        if (definition >= curves.size()) {
+          return std::unexpected(ScriptRefusal::kDefinition);
+        }
+        curves[definition] = ParticleColorCurves{
+            .red = static_cast<std::uint8_t>(std::get<kRedOperand>(operands)),
+            .green =
+                static_cast<std::uint8_t>(std::get<kGreenOperand>(operands)),
+            .blue = static_cast<std::uint8_t>(std::get<kBlueOperand>(operands)),
+        };
+        return ScriptStep::kContinue;
+      });
 }
 
 // decomp: func_800D4FB4 (src/BATTLE/BATTLE.PRG/5BF94.c:6757)
@@ -342,11 +351,16 @@ ScriptDiagnosticStep ReportInvalidInstruction() {
 
 // decomp: func_800D48A4 (src/BATTLE/BATTLE.PRG/5BF94.c:6562)
 OpcodeStep LoadTimelineImmediate(ScriptCursor& cursor, ScriptEffectHost& host) {
-  const auto timeline = ReadScriptByte(cursor);
-  if (!timeline) return std::unexpected(ScriptRefusal::kOperand);
-  host.LoadTimeline(*timeline);
-  cursor.offset = kImmediateTimelineLoop;
-  return ScriptStep::kContinue;
+  return RunningInstruction(cursor).and_then(
+      [&cursor, &host](const Instruction& instruction) {
+        return IndexOperand<kLoopOperand>(instruction)
+            .transform([&cursor, &host, &instruction](std::uint16_t loop) {
+              host.LoadTimeline(static_cast<std::uint8_t>(
+                  std::get<kTimelineOperand>(instruction.operands)));
+              cursor.index = loop;
+              return ScriptStep::kContinue;
+            });
+      });
 }
 
 // decomp: func_800D4DB0 (src/BATTLE/BATTLE.PRG/5BF94.c:6708)
@@ -354,37 +368,39 @@ OpcodeStep LoadRegisterTimeline(ScriptCursor& cursor,
                                 const ScriptRegisters& registers,
                                 bool has_parent, const TimelineRemap& remap,
                                 ScriptEffectHost& host) {
-  const auto index = ReadScriptByte(cursor);
-  if (!index) return std::unexpected(ScriptRefusal::kOperand);
-  if (*index >= registers.size()) {
-    return std::unexpected(ScriptRefusal::kRegister);
-  }
-  std::uint8_t timeline = registers.at(*index);
-  if (!has_parent && timeline < remap.ids.size()) {
-    const std::uint8_t id = remap.ids.at(timeline);
-    if (id != 0 && remap.timeline_count && id < *remap.timeline_count) {
-      timeline = static_cast<std::uint8_t>(id - 1);
-    }
-  }
-  host.LoadTimeline(timeline);
-  return ScriptStep::kContinue;
+  return RunningInstruction(cursor)
+      .and_then(RegisterOperand)
+      .transform([&registers, has_parent, &remap, &host](std::size_t index) {
+        std::uint8_t timeline = registers.at(index);
+        if (!has_parent && timeline < remap.map.size()) {
+          const std::optional<std::uint8_t> mapped = remap.map.at(timeline);
+          if (mapped && remap.timeline_count &&
+              std::int32_t{*mapped} + 1 < *remap.timeline_count) {
+            timeline = *mapped;
+          }
+        }
+        host.LoadTimeline(timeline);
+        return ScriptStep::kContinue;
+      });
 }
 
 // decomp: func_800D4E5C (src/BATTLE/BATTLE.PRG/5BF94.c:6723)
 OpcodeStep TickTimelineFromScript(ScriptCursor& cursor, bool has_timeline,
                                   ScriptEffectHost& host) {
-  const auto child_offset = ReadScriptHalfword(cursor);
-  if (!child_offset) return std::unexpected(ScriptRefusal::kOperand);
-  if (!has_timeline) return std::unexpected(ScriptRefusal::kTimeline);
-  host.TickTimeline(*child_offset);
-  return ScriptStep::kContinue;
+  return RunningInstruction(cursor)
+      .and_then(IndexOperand<kChildScriptOperand>)
+      .and_then([has_timeline, &host](std::uint16_t child) -> OpcodeStep {
+        if (!has_timeline) return std::unexpected(ScriptRefusal::kTimeline);
+        host.TickTimeline(child);
+        return ScriptStep::kContinue;
+      });
 }
 
 // decomp: func_800D4E90 (src/BATTLE/BATTLE.PRG/5BF94.c:6729)
 OpcodeStep BranchIfTimelineFinished(std::optional<std::uint32_t> active_tracks,
                                     ScriptCursor& cursor) {
   if (!active_tracks) return std::unexpected(ScriptRefusal::kTimeline);
-  return Branch(*active_tracks == 0, cursor);
+  return Branch<kTargetOperand>(*active_tracks == 0, cursor);
 }
 
 // decomp: func_800D4EC0 (src/BATTLE/BATTLE.PRG/5BF94.c:6735)
@@ -413,34 +429,34 @@ ScriptStep RefreshParticleEnvironment(ScriptEffectHost& host) {
 
 // decomp: func_800D4778 (src/BATTLE/BATTLE.PRG/5BF94.c:6520)
 OpcodeStep SpawnChildScript(ScriptCursor& cursor, ScriptEffectHost& host) {
-  const auto script_offset = ReadScriptHalfword(cursor);
-  if (!script_offset) return std::unexpected(ScriptRefusal::kOperand);
-  host.SpawnScript(*script_offset);
-  return ScriptStep::kContinue;
+  return RunningInstruction(cursor)
+      .and_then(IndexOperand<kScriptOperand>)
+      .transform([&host](std::uint16_t script_index) {
+        host.SpawnScript(script_index);
+        return ScriptStep::kContinue;
+      });
 }
 
 // decomp: func_800D47F4 (src/BATTLE/BATTLE.PRG/5BF94.c:6539)
 OpcodeStep AttachScriptRenderer(ScriptCursor& cursor,
                                 std::int32_t instance_parameter,
                                 ScriptEffectHost& host) {
-  const auto index = ReadScriptByte(cursor);
-  if (!index) return std::unexpected(ScriptRefusal::kOperand);
-  const auto low = ReadScriptHalfword(cursor);
-  if (!low) return std::unexpected(ScriptRefusal::kOperand);
-  const auto high = ReadScriptHalfword(cursor);
-  if (!high) return std::unexpected(ScriptRefusal::kOperand);
-  if (*index >= kScriptRenderers) {
-    return std::unexpected(ScriptRefusal::kRenderer);
-  }
-  constexpr unsigned kHighHalfwordShift = 16;
-  const std::int32_t parameters =
-      instance_parameter != 0
-          ? instance_parameter
-          : static_cast<std::int32_t>(
-                static_cast<std::uint32_t>(*low) |
-                (static_cast<std::uint32_t>(*high) << kHighHalfwordShift));
-  host.AttachRenderer(*index, parameters);
-  return ScriptStep::kContinue;
+  return RunningInstruction(cursor).and_then(
+      [instance_parameter,
+       &host](const Instruction& instruction) -> OpcodeStep {
+        const std::uint32_t index =
+            std::get<kRendererOperand>(instruction.operands);
+        if (index >= kScriptRenderers) {
+          return std::unexpected(ScriptRefusal::kRenderer);
+        }
+        const std::int32_t parameters =
+            instance_parameter != 0 ? instance_parameter
+                                    : std::bit_cast<std::int32_t>(
+                                          std::get<kRendererParameterOperand>(
+                                              instruction.operands));
+        host.AttachRenderer(static_cast<std::uint8_t>(index), parameters);
+        return ScriptStep::kContinue;
+      });
 }
 
 // decomp: func_800D4910 (src/BATTLE/BATTLE.PRG/5BF94.c:6575)
@@ -453,12 +469,11 @@ ScriptStep TickScriptRenderers(ScriptEffectHost& host) {
 OpcodeStep EmitRegisterParticles(ScriptCursor& cursor,
                                  const ScriptRegisters& registers,
                                  ScriptEffectHost& host) {
-  const auto index = ReadScriptByte(cursor);
-  if (!index) return std::unexpected(ScriptRefusal::kOperand);
-  if (*index >= registers.size()) {
-    return std::unexpected(ScriptRefusal::kRegister);
-  }
-  host.EmitParticles(registers.at(*index));
-  return ScriptStep::kContinue;
+  return RunningInstruction(cursor)
+      .and_then(RegisterOperand)
+      .transform([&registers, &host](std::size_t index) {
+        host.EmitParticles(registers.at(index));
+        return ScriptStep::kContinue;
+      });
 }
 }  // namespace VS::Effects

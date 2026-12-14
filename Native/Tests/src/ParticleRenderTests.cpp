@@ -15,6 +15,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include "Content/EffectPackage.hpp"
 #include "Content/ModuleData.hpp"
 #include "Core/Log.hpp"
 #include "Core/Math/Distance.hpp"
@@ -29,7 +30,6 @@
 #include "Effects/EffectResourcesLive.hpp"
 #include "Effects/EffectScriptLive.hpp"
 #include "Effects/Package.hpp"
-#include "Effects/PackageExtents.hpp"
 #include "Effects/ParticleEmitterLive.hpp"
 #include "Effects/ParticleMotion.hpp"
 #include "Effects/ParticleMotionLive.hpp"
@@ -144,11 +144,12 @@ struct ParticleFixture {
   VS::Effects::LiveEffectInstance instance{};
   VS::Effects::LiveParticle particle{};
   VS::Effects::LivePackageTexture texture{};
-  VS::Effects::LivePackageTextureFrame info{.texture_count = 1,
-                                            .first_texture = 0};
-  std::array<std::uint32_t, 2> script{8u << 16, 0x30000000u};
-  std::array<std::uint32_t, 2> curve_block{1, 2};
-  std::array<std::uint8_t, 2> curve{32, 64};
+  VS::Content::EffectSpriteFrame info{.first = 0, .count = 1};
+  // Shows frame 0 for eight ticks, then stops.
+  VS::Content::EffectSpriteProgram script{
+      .steps = {VS::Content::EffectShowFrame{.frame = 0, .hold = 8},
+                VS::Content::EffectStopProgram{}}};
+  VS::Effects::LiveEffectCurves curves{std::vector<std::uint8_t>{32, 64}};
   std::vector<std::uint32_t> storage =
       std::vector<std::uint32_t>(0x8002, 0xDEADBEEF);
   std::array<std::uint32_t, 2064> ordering{};
@@ -158,23 +159,17 @@ struct ParticleFixture {
     VS::Effects::currentInstance = &instance;
     VS::Effects::particlePool = &particle;
     VS::Effects::particleCapacity = 1;
-    package.textures = &texture;
+    package.textures = std::span(&texture, 1);
     package.texture_table_count = 1;
-    package.texture_tables[0] = &info;
-    package.curve_block =
-        reinterpret_cast<VS::Effects::LiveCurveTable*>(curve_block.data());
-    package.curves[0] = curve.data();
-    VS::Effects::RecordLiveEffectCurves(std::as_bytes(std::span(curve_block)));
+    package.texture_tables[0] = std::span(&info, 1);
+    package.curves = &curves;
     texture.u = 16;
     texture.v = 32;
     texture.w = texture.h = 8;
     texture.clut = 0x1234;
     texture.tpage = 0x567;
     texture.corners = {{{-4, -4}, {4, -4}, {-4, 4}, {4, 4}}};
-    particle.texture_animation.program =
-        reinterpret_cast<std::uint8_t*>(script.data());
-    VS::Effects::RecordLiveAnimationTable(
-        std::as_writable_bytes(std::span(script)));
+    particle.texture_animation.program = &script;
     particle.motion.position.vz = 1024 << 12;
     particle.transparency = 16;
     VS::Render::frameBuf = 0;
@@ -202,8 +197,6 @@ struct ParticleFixture {
     VS::Render::frameBuf = saved_framebuffer;
     VS::Render::nearClip = saved_near;
     VS::Render::projectionDistance = saved_projection;
-    VS::Effects::ForgetLivePackageExtents();
-    VS::Effects::ForgetLiveAnimationTable(script.data());
     VS::Effects::package = saved_package;
     VS::Effects::currentInstance = saved_instance;
     VS::Effects::particlePool = saved_pool;
@@ -564,7 +557,7 @@ TEST_CASE("Particle wrappers forward the real native list and texture program",
           "[effects][particle-render]") {
   ParticleFixture fixture;
   VS::Effects::DrawLiveEffectParticleList(&fixture.particle);
-  CHECK(fixture.particle.texture_animation.cursor == 4);
+  CHECK(fixture.particle.texture_animation.cursor == 1);
   CHECK(fixture.particle.texture_animation.frame_timer == 8);
   CHECK(fixture.particle.texture_animation.texture_info == &fixture.info);
   fixture.CheckQuad();
@@ -605,7 +598,7 @@ TEST_CASE("Particle culling preserves texture advancement without emitting",
   fixture.particle.emit_flags = 0x80000 | (attached ? 0x20000 : 0);
   fixture.particle.motion.position.vy = 4096;
   VS::Effects::DrawLiveAnimatedSpriteParticles(&fixture.particle);
-  CHECK(fixture.particle.texture_animation.cursor == 4);
+  CHECK(fixture.particle.texture_animation.cursor == 1);
   CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
         fixture.storage.data() + 1);
 }
@@ -640,7 +633,7 @@ TEST_CASE("Particle texture timers advance once per render without resetting",
   VS::Effects::DrawLiveAnimatedSpriteParticles(&fixture.particle);
   VS::Effects::DrawLiveAnimatedSpriteParticles(&fixture.particle);
   CHECK(fixture.particle.texture_animation.frame_timer == 6);
-  CHECK(fixture.particle.texture_animation.cursor == 4);
+  CHECK(fixture.particle.texture_animation.cursor == 1);
   CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
         fixture.storage.data() + 33);
 }
@@ -659,32 +652,24 @@ TEST_CASE("Particle rendering fits exactly at the native frame buffer boundary",
 
 namespace {
 struct EmissionFixture : ParticleFixture {
-  struct Definitions {
-    int reserved;
-    VS::Effects::LiveParticleDefinition entries[1];
-  } definitions{};
-  std::array<std::uint16_t, 8> programs{1, 0, 8, 0, 0, 8, 0, 0x3000};
+  std::array<VS::Effects::LiveParticleDefinition, 1> definitions{};
+  // Program 0 shows frame 0 for eight ticks, then stops.
+  std::vector<VS::Content::EffectSpriteProgram> programs{
+      {.steps = {VS::Content::EffectShowFrame{.frame = 0, .hold = 8},
+                 VS::Content::EffectStopProgram{}}}};
 
   EmissionFixture() {
-    package.particle_definitions =
-        reinterpret_cast<VS::Effects::LiveParticleDefinitionTable*>(
-            &definitions);
-    VS::Effects::RecordLiveParticleDefinitions(
-        std::as_bytes(std::span(&definitions, 1)));
-    package.animation_table = programs.data();
-    VS::Effects::RecordLiveAnimationTable(
-        std::as_writable_bytes(std::span(programs)));
-    auto& definition = definitions.entries[0];
+    package.particle_definitions = definitions;
+    package.sprite_programs = programs;
+    auto& definition = definitions[0];
     definition.interval_range[0] = definition.interval_range[1] = 1;
     definition.count_range[0] = definition.count_range[1] = 1;
     VS::Effects::usedParticleCount = 0;
     VS::Effects::freeParticles = &particle;
   }
-  ~EmissionFixture() { VS::Effects::ForgetLiveAnimationTable(programs.data()); }
 
   void CheckTexture(const VS::Effects::LiveParticleQuadSet& state) const {
-    CHECK(state.texture_animation.program ==
-          reinterpret_cast<const std::uint8_t*>(programs.data()) + 8);
+    CHECK(state.texture_animation.program == &programs[0]);
     CHECK(state.texture_animation.texture_info == nullptr);
     CHECK(state.texture_animation.frame_timer == 0);
     CHECK(state.texture_animation.cursor == 0);
@@ -714,12 +699,12 @@ struct ChildEmissionFixture : EmissionFixture {
   int saved_drag = VS::Effects::particleDrag;
   int saved_sample = VS::Effects::curveSamples[0];
   std::array<VS::Effects::LiveParticle, 2> nodes{};
-  std::array<std::uint32_t, 1> terminal{0x30000000u};
+  VS::Content::EffectSpriteProgram terminal{
+      .steps = {VS::Content::EffectStopProgram{}}};
 
   explicit ChildEmissionFixture(ChildTrigger trigger) {
     package.texture_table_count = 1;
-    package.animation_count = 1;
-    auto& definition = definitions.entries[0];
+    auto& definition = definitions[0];
     definition.flags = 4;
     std::ranges::fill(definition.pair_ranges[0], 1);
     std::ranges::fill(definition.pair_ranges[4], 10);
@@ -740,11 +725,8 @@ struct ChildEmissionFixture : EmissionFixture {
       parent.lifetime = trigger == ChildTrigger::kLifetimeEnd ? 1 : -1;
     }
     if (trigger == ChildTrigger::kTextureEnd) {
-      parent.texture_animation.program =
-          reinterpret_cast<std::uint8_t*>(terminal.data());
+      parent.texture_animation.program = &terminal;
       parent.texture_animation.texture_info = &info;
-      VS::Effects::RecordLiveAnimationTable(
-          std::as_writable_bytes(std::span(terminal)));
     }
     VS::Effects::particlePool = nodes.data();
     VS::Effects::particleCapacity = static_cast<int>(nodes.size());
@@ -758,7 +740,6 @@ struct ChildEmissionFixture : EmissionFixture {
     VS::Effects::particleGravity = saved_gravity;
     VS::Effects::particleDrag = saved_drag;
     VS::Effects::curveSamples[0] = saved_sample;
-    VS::Effects::ForgetLiveAnimationTable(terminal.data());
   }
 
   void CheckChildCoordinates() const {
@@ -801,21 +782,6 @@ struct DispatchHeap {
     REQUIRE(state.control_points != nullptr);
   }
 };
-
-// The particle-set entries read definitions only within the package's
-// recorded block-5 extent.
-struct RecordedDefinitions {
-  explicit RecordedDefinitions(const EmissionFixture& fixture) {
-    VS::Effects::ForgetLivePackageExtents();
-    VS::Effects::RecordLiveParticleDefinitions(
-        std::as_bytes(std::span{&fixture.definitions, 1}));
-  }
-  ~RecordedDefinitions() { VS::Effects::ForgetLivePackageExtents(); }
-  RecordedDefinitions(const RecordedDefinitions&) = delete;
-  RecordedDefinitions& operator=(const RecordedDefinitions&) = delete;
-  RecordedDefinitions(RecordedDefinitions&&) = delete;
-  RecordedDefinitions& operator=(RecordedDefinitions&&) = delete;
-};
 }  // namespace
 
 TEST_CASE(
@@ -834,11 +800,9 @@ TEST_CASE(
 TEST_CASE("Textured ribbon dispatchers allocate and initialize native textures",
           "[effects][particle-dispatch][effects-particles]") {
   EmissionFixture fixture;
-  const RecordedDefinitions recorded{fixture};
   DispatchHeap heap;
   VS::Effects::LiveRendererSlot renderer{};
   fixture.package.texture_table_count = 1;
-  fixture.package.animation_count = 1;
   const std::string_view dispatch =
       GENERATE("PLG045.ParticleDispatch", "PLG265.ParticleDispatch2");
   REQUIRE(RunBehavior(dispatch, renderer, 1, 30));
@@ -861,7 +825,6 @@ TEST_CASE("Textured ribbon dispatchers allocate and initialize native textures",
 TEST_CASE("Untextured line dispatchers retain only the complete native prefix",
           "[effects][particle-dispatch][effects-particles]") {
   EmissionFixture fixture;
-  const RecordedDefinitions recorded{fixture};
   DispatchHeap heap;
   VS::Effects::LiveRendererSlot renderer{};
   constexpr std::string_view kDispatch = "PLG265.ParticleDispatch";
@@ -912,8 +875,7 @@ class SavedCounter {
 // at z 1024 on the view axis.
 void PrepareLiveCornerSet(EmissionFixture& fixture) {
   fixture.package.texture_table_count = 1;
-  fixture.package.animation_count = 1;
-  auto& definition = fixture.definitions.entries[0];
+  auto& definition = fixture.definitions[0];
   definition.flags = 0x1008;
   definition.position_range[4] = definition.position_range[5] = 512;
   definition.vector_ranges[6][4] = definition.vector_ranges[6][5] = 1024;
@@ -944,7 +906,6 @@ TEST_CASE("Live particle ticks link every ribbon segment into the scene table",
                LiveParticleCase{"PLG152.ParticleDispatch", 15, 0x3E,
                                 &VS::Effects::Plg082::particleEmissionCounter});
   EmissionFixture fixture;
-  const RecordedDefinitions recorded{fixture};
   DispatchHeap heap;
   const SavedCounter saved{*live.counter};
   *live.counter = 3;
@@ -1036,9 +997,7 @@ TEST_CASE(
 TEST_CASE("Particle emission respects empty bursts and exhausted capacity",
           "[effects][particle-emission]") {
   EmissionFixture fixture;
-  STATIC_REQUIRE(offsetof(EmissionFixture::Definitions, entries) ==
-                 sizeof(VS::Effects::LiveParticleDefinitionTable));
-  auto& definition = fixture.definitions.entries[0];
+  auto& definition = fixture.definitions[0];
   const int requested = GENERATE(0, 1, 5);
   definition.count_range[0] = definition.count_range[1] =
       static_cast<std::int16_t>(requested);
@@ -1059,8 +1018,7 @@ TEST_CASE("Particle emission respects empty bursts and exhausted capacity",
     CHECK(VS::Core::NextBiosRand() == VS::Core::Rand15(1234).Next());
   } else {
     CHECK(static_cast<unsigned char>(fixture.particle.age) == 255);
-    CHECK(fixture.particle.texture_animation.program ==
-          reinterpret_cast<std::uint8_t*>(fixture.programs.data()) + 8);
+    CHECK(fixture.particle.texture_animation.program == &fixture.programs[0]);
   }
   VS::Core::SeedBiosRand(1);
 }
@@ -1123,13 +1081,13 @@ TEST_CASE("Child effect tracks wait for the native outstanding child count",
           "[effects][child-tracks]") {
   ParticleFixture fixture;
   VS::Effects::LiveActionEffectRequest request{};
-  std::array<std::uint32_t, 3> key{};
+  const VS::Content::EffectTrack children = VS::Content::EffectChildTrack{};
   VS::Effects::LiveTimelineTrack track{};
   VS::Effects::LiveEffectTimeline timeline{};
   fixture.package.request = &request;
   fixture.instance.context.timeline = &timeline;
   fixture.instance.child_count = 1;
-  track.keys = key.data();
+  track.definition = &children;
   auto* saved_instances = VS::Effects::primaryInstances;
   VS::Effects::primaryInstances = nullptr;
 
@@ -1153,7 +1111,7 @@ TEST_CASE("Cone emission preserves original zero-height quotient and RNG",
   const auto mode = GENERATE(0u, 0x800u, 0x1000u);
   const auto seed = GENERATE(1u, 1234u);
   CAPTURE(height, mode, seed);
-  auto& definition = fixture.definitions.entries[0];
+  auto& definition = fixture.definitions[0];
   definition.flags = 16 | mode;
   definition.extent_range[0] = definition.extent_range[1] = 32;
   definition.extent_range[2] = definition.extent_range[3] =
@@ -1198,7 +1156,7 @@ struct RotationHandoffFixture : EmissionFixture {
 
   RotationHandoffFixture() {
     // An unhandled direction mode leaves the transform's rotation loaded.
-    definitions.entries[0].flags = 0xA000;
+    definitions[0].flags = 0xA000;
     VS::Core::Math::StoreMatrix(instance.transforms[0].world, kSwap);
     VS::Effects::EmitterRotation() = kEarlier;
   }
@@ -1235,8 +1193,7 @@ TEST_CASE("Particle emission leaves its rotation for the spawn entry",
   const bool reaches_spawn = GENERATE(true, false);
   CAPTURE(reaches_spawn);
   if (!reaches_spawn) {
-    std::ranges::fill(fixture.definitions.entries[0].count_range,
-                      std::int16_t{0});
+    std::ranges::fill(fixture.definitions[0].count_range, std::int16_t{0});
   }
   {
     const ParticleProjectionProbe independent;
@@ -1277,9 +1234,9 @@ TEST_CASE("Particle rendering flags cannot invent target attraction",
   ParticleMotionFixture fixture;
   auto& particle = fixture.particle;
   particle.emit_flags = GENERATE(0, 1, 0x40, 0x20000, 0x40000, 0x80000);
-  std::array<std::uint8_t, 4> program{};
-  VS::Effects::LivePackageTextureFrame texture{};
-  particle.texture_animation.program = program.data();
+  const VS::Content::EffectSpriteProgram program{};
+  const VS::Content::EffectSpriteFrame texture{};
+  particle.texture_animation.program = &program;
   particle.texture_animation.texture_info = &texture;
   particle.motion.velocity.vx = 4096;
   VS::Effects::LiveIntegrateParticleMotion(&particle);
@@ -1289,7 +1246,7 @@ TEST_CASE("Particle rendering flags cannot invent target attraction",
   CHECK(particle.motion.force.vx == 0);
   CHECK(particle.motion.force.vy == 0);
   CHECK(particle.motion.force.vz == 0);
-  CHECK(particle.texture_animation.program == program.data());
+  CHECK(particle.texture_animation.program == &program);
   CHECK(particle.texture_animation.texture_info == &texture);
 }
 
@@ -1517,7 +1474,7 @@ void CheckTrailReferenceRenderState(
     const VS::Effects::LiveParticleTextureAnimation& animation,
     const ParticleFixture& fixture, const std::uint32_t* end,
     int frame_timer = 8) {
-  CHECK(animation.cursor == 4);
+  CHECK(animation.cursor == 1);
   CHECK(animation.frame_timer == frame_timer);
   CHECK(VS::Render::FrameScratchpad().primitive_cursor == end);
   CHECK(fixture.storage.front() == 0xDEADBEEF);
@@ -1570,7 +1527,7 @@ void CheckTrailReferenceRendering(
   std::array<Trail, 2> trails{};
   InitializeTrailRenderHistory(trails, count, current);
   state.trails = trails.data();
-  animation.program = reinterpret_cast<std::uint8_t*>(fixture.script.data());
+  animation.program = &fixture.script;
   for (std::size_t index = 0; index < transparency.size(); ++index) {
     transparency[index] = static_cast<std::uint8_t>((index + 1) * 8);
   }
@@ -1667,7 +1624,8 @@ struct Plg074Fixture : EmissionFixture {
 
   Plg074Fixture() {
     package.texture_table_count = 1;
-    package.animation_count = 1;
+    // No curves until a test binds some.
+    package.curves = nullptr;
     VS::Effects::curveSamples[0] = 0;
     VS::Effects::Plg073::trailEmissionCounter = 0;
     VS::Content::plg074TrailEmissionCounter[0] = 0;
@@ -1688,13 +1646,9 @@ struct Plg074Fixture : EmissionFixture {
     instance.transforms[0].world.t[2] = 900;
     trail_state.trails = trails.data();
     trail_state.trail_count = 8;
-    VS::Effects::ForgetLivePackageExtents();
-    VS::Effects::RecordLiveParticleDefinitions(
-        std::as_bytes(std::span{&definitions, 1}));
   }
 
   ~Plg074Fixture() {
-    VS::Effects::ForgetLivePackageExtents();
     VS::Effects::curveSamples[0] = saved_sample;
     VS::Effects::Plg073::trailEmissionCounter = saved_corner;
     VS::Content::plg074TrailEmissionCounter[0] = saved_plg074_corner;
@@ -1704,9 +1658,7 @@ struct Plg074Fixture : EmissionFixture {
                 sizeof saved_arc_colors);
   }
 
-  VS::Effects::LiveParticleDefinition& Definition() {
-    return definitions.entries[0];
-  }
+  VS::Effects::LiveParticleDefinition& Definition() { return definitions[0]; }
 
   void ConfigureRing() {
     auto& definition = Definition();
@@ -2182,20 +2134,24 @@ struct LogCapture {
   }
 };
 
-// A package whose curve block (type 4, 20 bytes) holds three curves of one,
-// four and two entries after a four-byte header and three size bytes.
-struct CurveBlockStorage {
-  alignas(4) std::array<std::uint8_t, 24> bytes{20, 0, 4, 0, 3,  0,  8,  0,
-                                                1,  4, 2, 0, 90, 10, 20, 30,
-                                                40, 5, 6, 0, 0,  0,  0,  0};
-
-  // Binding a package forgets the previous blocks' extents, so the caller's
-  // particle definitions are recorded again.
-  void Bind(std::span<const std::byte> definitions) {
-    REQUIRE(VS::Effects::BindLiveEffectPackage(
-        std::as_writable_bytes(std::span(bytes))));
-    VS::Effects::RecordLiveParticleDefinitions(definitions);
+// Binds three curves of one, four and two entries to a package.
+class BoundCurves {
+ public:
+  explicit BoundCurves(VS::Effects::LiveEffectPackage& package)
+      : package_(package) {
+    package_.curves = &curves_;
   }
+  BoundCurves(const BoundCurves&) = delete;
+  BoundCurves& operator=(const BoundCurves&) = delete;
+  BoundCurves(BoundCurves&&) = delete;
+  BoundCurves& operator=(BoundCurves&&) = delete;
+  ~BoundCurves() { package_.curves = nullptr; }
+
+ private:
+  VS::Effects::LiveEffectPackage& package_;
+  VS::Effects::LiveEffectCurves curves_{
+      std::vector<std::uint8_t>{90}, std::vector<std::uint8_t>{10, 20, 30, 40},
+      std::vector<std::uint8_t>{5, 6}};
 };
 
 std::array<std::uint8_t, 5> CreatedTransparency(Plg074Fixture& fixture,
@@ -2257,7 +2213,7 @@ TEST_CASE("PLG074 trail emitter stops when its package is replaced",
   fixture.Definition().interval_range[0] = 2;
   REQUIRE(RunBehavior("PLG074.Trail", slot, 1, 0));
   auto* state = SlotState<VS::Effects::LiveTrailState>(slot);
-  VS::Effects::ForgetLivePackageExtents();
+  fixture.package.particle_definitions = {};
   CHECK_FALSE(RunBehavior("PLG074.Trail", slot, 2, 0));
   CHECK(state->trails == nullptr);
   CHECK(log.Contains("no longer holds definition 0"));
@@ -2270,8 +2226,7 @@ TEST_CASE("PLG074 trail transparency reads only the package's bound curves",
   Plg074Fixture fixture;
   DispatchHeap heap;
   LogCapture log;
-  CurveBlockStorage curves;
-  curves.Bind(std::as_bytes(std::span{&fixture.definitions, 1}));
+  const BoundCurves curves(fixture.package);
   fixture.Definition().interval_range[0] = 1;
   CHECK(CreatedTransparency(fixture, 0) ==
         std::array<std::uint8_t, 5>{128, 128, 128, 128, 128});
@@ -2306,32 +2261,26 @@ TEST_CASE("PLG074 trail tick events stay within the package's definitions",
 namespace {
 
 struct TrailTickEventFixture : Plg074Fixture {
-  struct EventDefinitions {
-    int reserved{};
-    VS::Effects::LiveParticleDefinition entries[2]{};
-  } events;
+  std::array<VS::Effects::LiveParticleDefinition, 2> events{};
   std::array<VS::Effects::LiveParticle, 2> children{};
   VS::Effects::LiveParticleEmitterScratch saved_scratch =
       VS::Effects::EmitterWorkspace();
   int saved_nine_corner = VS::Effects::Plg049::trailEmissionCounter;
 
   TrailTickEventFixture(bool world_events, std::int32_t translation) {
-    events.entries[0] = events.entries[1] = Definition();
-    auto& parent = events.entries[0];
+    events[0] = events[1] = Definition();
+    auto& parent = events[0];
     parent.flags = world_events ? VS::Effects::kTrailWorldEvents : 0;
     parent.tick_event = 2;
     std::ranges::copy(
         std::array<std::int16_t, 6>{30000, 30000, -30000, -30000, 16000, 16000},
         parent.position_range.begin());
     std::ranges::fill(parent.pair_ranges[4], 12);
-    auto& child = events.entries[1];
+    auto& child = events[1];
     child.flags = 4;
     std::ranges::fill(child.pair_ranges[0], 1);
     std::ranges::fill(child.pair_ranges[4], 10);
-    package.particle_definitions =
-        reinterpret_cast<VS::Effects::LiveParticleDefinitionTable*>(&events);
-    VS::Effects::RecordLiveParticleDefinitions(
-        std::as_bytes(std::span(&events, 1)));
+    package.particle_definitions = events;
     instance.transforms[0].world.m[0][0] = 8192;
     instance.transforms[0].world.t[0] = translation;
     instance.particles = nullptr;
@@ -2409,19 +2358,6 @@ void CheckTrailTickEvent(bool world_events, std::int32_t translation,
   CHECK(VS::Core::Memory::GameHeap().Empty());
 }
 
-// Binds the three-curve package and leaves a curve an earlier package bound
-// in the slot just past it, so only the bound check keeps it out.
-struct StaleCurveBlock {
-  explicit StaleCurveBlock(Plg074Fixture& fixture) {
-    curves.Bind(std::as_bytes(std::span{&fixture.definitions, 1}));
-    curves.bytes[11] = static_cast<std::uint8_t>(stale.size());
-    fixture.package.curves[3] = stale.data();
-  }
-
-  CurveBlockStorage curves;
-  std::array<std::uint8_t, 5> stale{200, 200, 200, 200, 200};
-};
-
 std::array<std::uint8_t, 9> NineSampleTrailTransparency(Plg074Fixture& fixture,
                                                         std::uint8_t curve) {
   fixture.Definition().transparency_curve = curve;
@@ -2469,7 +2405,7 @@ TEST_CASE("Nine-sample trail transparency reads only the package's curves",
   Plg074Fixture fixture;
   DispatchHeap heap;
   LogCapture log;
-  const StaleCurveBlock curves(fixture);
+  const BoundCurves curves(fixture.package);
   fixture.Definition().interval_range[0] = 1;
   CHECK(NineSampleTrailTransparency(fixture, 1) ==
         std::array<std::uint8_t, 9>{10, 10, 10, 20, 20, 20, 30, 30, 40});
@@ -2586,7 +2522,7 @@ TEST_CASE("Live surfaces draw full-intensity rows for curves the package lacks",
   Plg074Fixture fixture;
   DispatchHeap heap;
   LogCapture log;
-  const StaleCurveBlock curves(fixture);
+  const BoundCurves curves(fixture.package);
   CHECK(RotatingSurfaceRows(fixture, 1) ==
         std::array<int, 5>{20, 20, 40, 60, 80});
   CHECK_FALSE(log.Contains("transparency curve"));
@@ -2705,7 +2641,7 @@ TEST_CASE("Gravity closed rings emit textured geometry and release on reentry",
   Plg074Fixture fixture;
   fixture.ConfigureRing();
   fixture.package.texture_table_count = 2;
-  fixture.package.texture_tables[1] = &fixture.info;
+  fixture.package.texture_tables[1] = std::span(&fixture.info, 1);
   fixture.Definition().ring_segments = 1;
   fixture.Definition().ring_positions = 0;
   const auto saved_color = VS::Effects::Plg053::closedRingColorFactors[0];

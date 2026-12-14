@@ -1,14 +1,16 @@
 #pragma once
 // The effect timeline as the live bindings run it: an instance's timeline on
 // the game heap with its tracks after it (TimelinePlaybackLive.cpp loads and
-// ticks it), and each track's view of its keys in the bound timeline block.
-// The typed playback is in Effects/TimelinePlayback.hpp; the key decoders are
-// in Effects/TimelinePlayback.hpp, Effects/TimelineTracks.hpp and
-// Effects/TimelineCommands.hpp, and Content/PFile.hpp finds the sections.
+// ticks it), each track running its typed track in the bound package's
+// converted timeline (Content/EffectPackage.hpp). The typed playback is in
+// Effects/TimelinePlayback.hpp, Effects/TimelineTracks.hpp and
+// Effects/TimelineCommands.hpp.
 
 #include <cstddef>
 #include <cstdint>
 #include <span>
+
+#include "Content/EffectPackage.hpp"
 
 namespace VS::Effects {
 // decomp: func_800D5780_t2 (src/BATTLE/BATTLE.PRG/battleEffect.h:303): a
@@ -22,9 +24,9 @@ struct LiveTimelineTrackHeader {
 // decomp: func_800D5780_t (src/BATTLE/BATTLE.PRG/battleEffect.h:308): one
 // running track.
 struct LiveTimelineTrack {
-  // The track's keys in the bound timeline block, read by the track's kind as
-  // words, halfwords or byte records.
-  const std::uint32_t* keys;
+  // The typed track in the bound package's timeline, which the effect
+  // package store keeps for the process; the header's kind is its kind.
+  const Content::EffectTrack* definition;
   LiveTimelineTrackHeader header;
   // The current key; -1 before the first.
   std::int16_t key_index;
@@ -64,7 +66,7 @@ struct LiveEffectTimeline {
 };
 
 namespace layout {
-// The section stores the header as one halfword: the kind in its low byte.
+// The header keeps the section's halfword: the kind, then the key count.
 static_assert(sizeof(LiveTimelineTrackHeader) == sizeof(std::uint16_t));
 // The tracks follow the header without padding.
 static_assert(sizeof(LiveEffectTimeline) % alignof(LiveTimelineTrack) == 0);

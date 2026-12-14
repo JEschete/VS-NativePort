@@ -23,6 +23,43 @@ namespace {
 
 constexpr std::string_view kRerunEffects = " (run VS.Extract effects <dir>)";
 
+std::string PackageSource(std::uint32_t number) {
+  return std::format("EFFECT/E{:03}.P", number);
+}
+
+const ConversionOutput* PublishedPackage(const DataStore& store,
+                                         const std::string& source) {
+  const ConversionManifest* const manifest = store.Conversions();
+  return manifest == nullptr
+             ? nullptr
+             : manifest->FindSource(kEffectPackageConverter.name, source);
+}
+
+// Reads and validates the published effect `id`.
+std::expected<EffectDocument, std::string> ReadEffect(
+    const ImageFileReader& read, std::string_view id) {
+  const std::string path = EffectPath(id);
+  auto bytes = read(path);
+  if (!bytes) {
+    return std::unexpected(
+        std::format("cannot read {}{}", path, kRerunEffects));
+  }
+  auto effect = ParseEffectDocument(*bytes, path);
+  if (!effect) return std::unexpected(effect.error());
+  if (effect->id != id) {
+    return std::unexpected(
+        std::format("{}: its id is '{}'; expected '{}'", path, effect->id, id));
+  }
+  if (const auto& stream = effect->package.audio_stream;
+      stream && !read(AudioStreamFile(*stream))) {
+    return std::unexpected(std::format(
+        "{}: audio stream {} is not converted (run VS.Extract extract "
+        "<disc> <dir>)",
+        path, *stream));
+  }
+  return effect;
+}
+
 }  // namespace
 
 std::expected<EffectPackageCatalog, std::string> EffectPackageCatalog::Build(
@@ -93,30 +130,36 @@ LoadEffectPackages(const DataStore& store) {
   const ImageFileReader read = DirectoryFileReader(store.Root());
   std::vector<EffectDocument> effects;
   for (const ConversionRequirement& output : required) {
-    const std::string path = EffectPath(output.id);
-    auto bytes = read(path);
-    if (!bytes) {
-      return std::unexpected(
-          std::format("cannot read {}{}", path, kRerunEffects));
-    }
-    auto effect = ParseEffectDocument(*bytes, path);
+    auto effect = ReadEffect(read, output.id);
     if (!effect) return std::unexpected(effect.error());
-    if (effect->id != output.id) {
-      return std::unexpected(std::format("{}: its id is '{}'; expected '{}'",
-                                         path, effect->id, output.id));
-    }
-    if (const auto& stream = effect->package.audio_stream;
-        stream && !read(AudioStreamFile(*stream))) {
-      return std::unexpected(std::format(
-          "{}: audio stream {} is not converted (run VS.Extract extract "
-          "<disc> <dir>)",
-          path, *stream));
-    }
     effects.push_back(*std::move(effect));
   }
   auto catalog = EffectPackageCatalog::Build(std::move(effects));
   if (!catalog) return std::unexpected(catalog.error());
   return std::make_shared<const EffectPackageCatalog>(*std::move(catalog));
+}
+
+std::expected<SharedEffectDocument, std::string> LoadEffectPackage(
+    const DataStore& store, std::uint32_t number) {
+  const std::string source = PackageSource(number);
+  const ConversionOutput* const output = PublishedPackage(store, source);
+  if (output == nullptr) {
+    return std::unexpected(std::format("no {} output publishes {}{}",
+                                       kEffectPackageConverter.name, source,
+                                       kRerunEffects));
+  }
+  const std::vector<ConversionRequirement> required{
+      {.id = output->id, .converter = kEffectPackageConverter}};
+  if (auto current = store.RequireConversionOutputs(required); !current) {
+    return std::unexpected(current.error() + std::string(kRerunEffects));
+  }
+  auto effect = ReadEffect(DirectoryFileReader(store.Root()), output->id);
+  if (!effect) return std::unexpected(effect.error());
+  return std::make_shared<const EffectDocument>(*std::move(effect));
+}
+
+bool EffectPackagePublished(const DataStore& store, std::uint32_t number) {
+  return PublishedPackage(store, PackageSource(number)) != nullptr;
 }
 
 }  // namespace VS::Content

@@ -58,16 +58,6 @@ struct TransformDefinition {
                          const TransformDefinition&) = default;
 };
 
-// The bytes of one block-10 definition (LiveTransformDefinition).
-inline constexpr std::size_t kTransformDefinitionBytes = 0x38;
-
-// Decodes the whole little-endian definitions at the start of a block-10
-// payload into `out`, at most out.size(); returns how many. A trailing
-// partial record is not decoded.
-std::size_t ReadTransformDefinitions(
-    std::span<const std::byte> block,
-    std::span<TransformDefinition> out) noexcept;
-
 // A halfword point with its fourth halfword (an SVECTOR); the saved target
 // keeps the attached actor's facing angle there.
 struct TransformPoint {

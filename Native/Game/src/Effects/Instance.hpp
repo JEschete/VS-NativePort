@@ -24,10 +24,10 @@ struct LiveEffectInstance {
   char particle_count;
   // The chain's sort key.
   char priority;
-  // Offset of the next script byte.
-  std::uint16_t script_offset;
-  // The effect script's bytecode.
-  char* script;
+  // The next script instruction.
+  std::uint16_t script_index;
+  // The package's effect script.
+  const LiveEffectScript* script;
   std::array<char, kScriptRegisters> registers;
   // The effect token released when the instance is destroyed.
   std::uint32_t token : 8;

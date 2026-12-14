@@ -115,8 +115,10 @@ class ControlHost {
   // FSoundGlobalFlags.mixBehavior.
   virtual std::uint32_t MixBehavior() = 0;
   virtual void SetMixBehavior(std::uint32_t behavior) = 0;
-  // Whether `data` is an AKAO sequence (its magic difference is 0).
-  virtual bool IsSequence(Playback::DataRef data) = 0;
+  // Whether `data` names the converted stream bound to the room slot. The
+  // original checked the data's AKAO magic; a native stream is validated when
+  // it is bound and is named by identity, never read through.
+  virtual bool IsBoundStream(Playback::DataRef data) = 0;
   // The voice scheduler's active voices.
   virtual std::uint32_t ActiveVoices() = 0;
   // The effect sound-effect voice `voice` (below kEffectVoiceCount) plays.

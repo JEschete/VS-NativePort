@@ -336,7 +336,7 @@ TrackStart StartEffectTrack(int track, PrimaryEffectRuntime& runtime) {
   if ((runtime.Primary().pending_tracks & bit) == 0) {
     return TrackStart::kNotPending;
   }
-  if (!runtime.SpawnTrack(track * kTrackScriptStride, runtime.PrimaryToken())) {
+  if (!runtime.SpawnTrack(track, runtime.PrimaryToken())) {
     return TrackStart::kRefused;
   }
   SetPhase(runtime, PrimaryEffectPhase::kPlayingTracks);
@@ -448,7 +448,7 @@ std::uint8_t SpawnSecondaryEffects(const SecondaryEffectRequest& request,
         {.target = target,
          .toward_source = EmitsTowardSource(request.effect_id),
          .priority = spawner.TargetType(target),
-         .script_offset = request.effect_id * kTrackScriptStride,
+         .script_index = request.effect_id,
          .token = token});
     if (instance == nullptr) {
       continue;

@@ -15,8 +15,12 @@
 #include "Effects/EffectScript.hpp"
 #include "Legacy/Psx.hpp"
 
+namespace VS::Content {
+struct EffectSpriteFrame;
+struct EffectSpriteProgram;
+}  // namespace VS::Content
+
 namespace VS::Effects {
-struct LivePackageTextureFrame;
 
 inline constexpr std::size_t kParticleAxes = 3;
 inline constexpr std::size_t kParticleColorCurves = 3;
@@ -83,15 +87,16 @@ struct LiveParticleTextureAnimation {
   std::int16_t frame_offset_x;
   std::int16_t frame_offset_y;
   std::int16_t reserved_c;
-  // Byte offset of the program's next word.
+  // The program's next step.
   std::uint16_t cursor;
   std::int32_t reserved_10;
   // The sprite rotation, 4096 per turn.
   std::int16_t rotation;
   std::uint8_t texture_index;
   std::uint8_t reserved_17;
-  std::uint8_t* program;
-  LivePackageTextureFrame* texture_info;
+  const Content::EffectSpriteProgram* program;
+  // The frame of the particle's sprite channel it shows; null before one.
+  const Content::EffectSpriteFrame* texture_info;
 };
 
 // decomp: func_800D2904_t (src/BATTLE/BATTLE.PRG/battleEffect.h:257): one

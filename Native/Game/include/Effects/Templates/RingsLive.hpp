@@ -17,9 +17,8 @@ struct LiveRendererSlot;
 // effect package and instance, the emitter scratch block, the GTE, the BIOS
 // generator, the high-end heap and the frame's ordering table and primitive
 // buffer to RingHost. Definitions, transforms and particle events are read
-// only within the current package's recorded extents (PackageExtents.hpp); a
-// ring whose data the package lacks is refused with a diagnostic instead of
-// indexing past it.
+// only within what the current package binds; a ring whose data the package
+// lacks is refused with a diagnostic instead of indexing past it.
 namespace VS::Effects::Templates {
 // A ring instance: an overlay's Ring, ClosedRing, TiledRing or repeating ring.
 using RingInstance = bool (*)(RingCommand, std::int32_t,

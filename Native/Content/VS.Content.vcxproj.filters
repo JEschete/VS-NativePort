@@ -237,9 +237,6 @@
     <ClCompile Include="src\OverlayWorkspaceLive.cpp">
       <Filter>src</Filter>
     </ClCompile>
-    <ClCompile Include="src\PFile.cpp">
-      <Filter>src</Filter>
-    </ClCompile>
     <ClCompile Include="src\ResultImages.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -637,9 +634,6 @@
       <Filter>include\Content</Filter>
     </ClInclude>
     <ClInclude Include="include\Content\OverlayWorkspaceLive.hpp">
-      <Filter>include\Content</Filter>
-    </ClInclude>
-    <ClInclude Include="include\Content\PFile.hpp">
       <Filter>include\Content</Filter>
     </ClInclude>
     <ClInclude Include="include\Content\ResultImages.hpp">

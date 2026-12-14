@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <optional>
 
+#include "Content/EffectPackage.hpp"
 #include "Effects/Transforms.hpp"
 
 namespace VS::Effects {
@@ -133,15 +134,14 @@ std::uint16_t InvalidateTransformAttachments(std::uint16_t flags) {
 }
 
 // decomp: func_800D6894 (src/BATTLE/BATTLE.PRG/5BF94.c:7336)
-bool TickActionControlTrack(const ActionControlKey& key,
+bool TickActionControlTrack(const Content::EffectActionKey& key,
                             std::int16_t timeline_frame,
                             ActionControlHost& host) {
-  if ((key.timing & kActionControlFrameMask) != timeline_frame) return true;
-  const auto command = key.timing >> kActionControlCommandShift;
-  if (command < kActionControlCommands) {
-    host.Perform({.command = static_cast<ActionControlCommand>(command),
-                  .operand0 = key.operand0,
-                  .operand1 = key.operand1});
+  if (key.due != timeline_frame) return true;
+  if (key.command < kActionControlCommands) {
+    host.Perform({.command = static_cast<ActionControlCommand>(key.command),
+                  .operand0 = key.operands[0],
+                  .operand1 = key.operands[1]});
   }
   return host.AdvanceKey();
 }

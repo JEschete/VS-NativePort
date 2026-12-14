@@ -82,7 +82,7 @@ class LivePlayback : public Host {
   void SetCurrent(Instance& instance) override { currentInstance = &instance; }
   bool HasCurves() override {
     const LiveEffectPackage* package = CurrentPackage("curve sampling");
-    return package != nullptr && package->curve_block != nullptr;
+    return package != nullptr && package->curves != nullptr;
   }
   void SampleCurves(std::uint16_t frame) override {
     LiveSampleAllEffectCurves(frame);
@@ -135,22 +135,24 @@ class LivePrimary final : public LivePlayback<PrimaryEffectRuntime> {
   LoadProgress PollPlugins() override {
     return LiveUpdateEffectPluginLoading();
   }
-  LoadProgress PollPackage() override { return LiveLoadEffectPackage(); }
+  // The package is a converted definition, bound without a disc read.
+  LoadProgress PollPackage() override { return LoadProgress::kDone; }
   void AbandonLoads() override { LiveAbandonEffectResourceLoads(); }
   void WaitForOverlay() override { Boot::WaitForOverlayReadyLive(); }
   void ConfigureResources() override { LiveConfigureEffectResources(); }
   bool ActionHasEffect() override { return actionRequest.effect_id != 0; }
   bool PackageOnDisc() override {
-    return LoadLiveEffectResourceState().package_file.lba != 0;
+    return LiveEffectPackagePublished(actionRequest.effect_id);
   }
   bool PurgeOverlayHeld() override {
     return LoadLiveEffectResourceState().purge_overlay_loaded;
   }
   void ReleasePurgeOverlay() override { LiveReleaseEffectPurgeOverlay(); }
   void BindPackage() override {
-    const auto id = LoadLiveEffectResourceState().package_buffer.id;
-    LiveBindEffectPackageBlocks(
-        reinterpret_cast<void*>(static_cast<std::uintptr_t>(id)));
+    LiveEffectPackage* package = CurrentPackage("package bind");
+    if (package == nullptr) return;
+    static_cast<void>(
+        BindLiveEffectPackageNumber(*package, actionRequest.effect_id));
   }
   std::uint8_t PackageTrackCount() override {
     const LiveEffectPackage* package = CurrentPackage("track count");
@@ -181,7 +183,7 @@ class LivePrimary final : public LivePlayback<PrimaryEffectRuntime> {
     Content::ReleaseLiveDiscRequest(&slot);
   }
 
-  bool SpawnTrack(std::int32_t script_offset, std::uint8_t token) override {
+  bool SpawnTrack(std::int32_t script_index, std::uint8_t token) override {
     const LiveEffectPackage* package = CurrentPackage("track start");
     if (package == nullptr) {
       return false;
@@ -192,8 +194,8 @@ class LivePrimary final : public LivePlayback<PrimaryEffectRuntime> {
     spawn.target = std::data(actionRequest.targets);
     spawn.emit_to = std::data(actionRequest.targets);
     spawn.priority = 0;
-    spawn.script = package->programs;
-    spawn.script_offset = script_offset;
+    spawn.script = package->script;
+    spawn.script_index = script_index;
     spawn.parent = nullptr;
     spawn.token = token;
     spawn.combat_action = primaryCombatAction;
@@ -321,8 +323,8 @@ class LiveSecondarySpawner final : public SecondaryEffectSpawner {
     request.target = &target;
     request.emit_to = spawn.toward_source ? &request_->source : &target;
     request.priority = spawn.priority;
-    request.script = VS::Effects::package->programs;
-    request.script_offset = spawn.script_offset;
+    request.script = VS::Effects::package->script;
+    request.script_index = spawn.script_index;
     request.parent = nullptr;
     request.token = spawn.token;
     request.combat_action = combat_action_;

@@ -39,4 +39,16 @@ using SharedEffectPackages = std::shared_ptr<const EffectPackageCatalog>;
 [[nodiscard]] std::expected<SharedEffectPackages, std::string>
 LoadEffectPackages(const DataStore& store);
 
+// The effect converted from EFFECT/ENNN.P, loaded and validated alone, as the
+// battle binds one package per effect; refuses as LoadEffectPackages does,
+// and a package number nothing converted.
+using SharedEffectDocument = std::shared_ptr<const EffectDocument>;
+[[nodiscard]] std::expected<SharedEffectDocument, std::string>
+LoadEffectPackage(const DataStore& store, std::uint32_t number);
+
+// Whether the conversion manifest publishes the effect converted from
+// EFFECT/ENNN.P; an effect without one plays no package of its own.
+[[nodiscard]] bool EffectPackagePublished(const DataStore& store,
+                                          std::uint32_t number);
+
 }  // namespace VS::Content

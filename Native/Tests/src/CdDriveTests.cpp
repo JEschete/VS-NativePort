@@ -1220,7 +1220,6 @@ struct LiveEffectImageFixture {
 
   LiveEffectImageFixture() {
     REQUIRE(saved.read == VS::Effects::DiscReadId::kNone);
-    REQUIRE(saved.package_buffer.id == VS::Effects::EffectBufferId::kNone);
     REQUIRE(saved.texture_buffer.id == VS::Effects::EffectBufferId::kNone);
     REQUIRE(saved.purge_buffer.id == VS::Effects::EffectBufferId::kNone);
     VS::Effects::StoreLiveEffectResourceState({});
@@ -1361,29 +1360,6 @@ TEST_CASE("Live effect polling refuses a reused completion",
   CHECK(Content::LiveDiscRequestGeneration(other) == generation);
   CHECK(Content::discDriveState.destination == nullptr);
   Content::ReleaseLiveDiscRequest(other);
-}
-
-TEST_CASE("Live effect abandonment releases an unpublished package allocation",
-          "[effect-overlay-images]") {
-  std::array<std::byte, 4096> arena{};
-  const VS::Core::Memory::ScopedLiveGameHeap heap(arena);
-  const LiveEffectImageFixture fixture;
-  auto state = VS::Effects::LoadLiveEffectResourceState();
-  state.package_file = {.lba = 1, .size = 128};
-  VS::Effects::StoreLiveEffectResourceState(state);
-  const auto generations = ReserveImageForeignRequests();
-  VS::Platform::GameFiber fiber(
-      [] { static_cast<void>(VS::Effects::LiveLoadEffectPackage()); });
-  REQUIRE(fiber.Resume());
-  CHECK_FALSE(VS::Core::Memory::GameHeap().Empty());
-  CHECK(VS::Effects::LoadLiveEffectResourceState().package_buffer.id !=
-        VS::Effects::EffectBufferId::kNone);
-  fiber.Cancel();
-  VS::Effects::LiveAbandonEffectResourceLoads();
-  CHECK(VS::Core::Memory::GameHeap().Empty());
-  CHECK(Content::LiveDiscState() == DiscDriveState::kIdle);
-  CHECK(Content::discDriveState.destination == nullptr);
-  ReleaseImageForeignRequests(generations);
 }
 
 TEST_CASE("Live effect images cancel queued and active reads on reentry",

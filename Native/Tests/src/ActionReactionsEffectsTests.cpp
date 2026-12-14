@@ -15,6 +15,7 @@
 #include "Core/Memory/HeapLive.hpp"
 #include "Effects/CameraLiveState.hpp"
 #include "Effects/Runtime.hpp"
+#include "Effects/SpawnRequest.hpp"
 
 using VS::Core::Math::SVECTOR;
 
@@ -44,13 +45,13 @@ struct ImpactFixture {
   int previous_busy = VS::Effects::effectBusyFlags;
   ActionState action{};
   VS::Actors::ActorRecord actor{};
-  std::array<char, 256> script{};
+  VS::Effects::LiveEffectScript script;
 
   ImpactFixture() {
     VS::Battle::actionState = &action;
     VS::Actors::actorRecords[16] = &actor;
     VS::Effects::secondaryPackage = {};
-    VS::Effects::secondaryPackage.programs = script.data();
+    VS::Effects::secondaryPackage.script = &script;
     VS::Effects::secondaryInstances = nullptr;
     VS::Effects::secondaryRequest = {};
     VS::Effects::effectBusyFlags = 0;

@@ -7,12 +7,15 @@
 #include <cstdint>
 #include <span>
 #include <string_view>
+#include <variant>
 
+#include "Content/EffectPackage.hpp"
 #include "Core/Log.hpp"
 #include "Effects/Timeline.hpp"
 
-// The effect timeline Live bindings' refusal report and current-key view
-// (TimelineTracksLive.cpp, TimelinePlaybackLive.cpp).
+// The effect timeline Live bindings' refusal report and typed track and
+// current-key views (TimelineTracksLive.cpp, TimelinePlaybackLive.cpp,
+// TimelineCommandsLive.cpp).
 namespace VS::Effects {
 // Reports a refused timeline call; the first refusal and each power of two
 // after it are logged.
@@ -25,24 +28,38 @@ inline void RefuseTimelineCall(std::string_view call,
   }
 }
 
-// The `units_per_key` units of the track's current key, or empty (refused)
-// without a track, keys or a current key.
-template <typename Unit>
-[[nodiscard]] std::span<const Unit> TimelineKeyUnits(
-    const LiveTimelineTrack* track, std::size_t units_per_key,
-    std::string_view call) {
-  if (track == nullptr || track->keys == nullptr) {
-    RefuseTimelineCall(call, "no track keys");
-    return {};
+// The typed track `track` runs, or null (refused) without a track or its
+// definition, or when the definition is another kind of track.
+template <typename Track>
+[[nodiscard]] const Track* TimelineTrackOf(const LiveTimelineTrack* track,
+                                           std::string_view call) {
+  if (track == nullptr || track->definition == nullptr) {
+    RefuseTimelineCall(call, "no track definition");
+    return nullptr;
   }
+  const auto* typed = std::get_if<Track>(track->definition);
+  if (typed == nullptr) RefuseTimelineCall(call, "a track of another kind");
+  return typed;
+}
+
+// The key type of a typed track with keys.
+template <typename Track>
+using TimelineKeyOf = typename decltype(Track::keys)::value_type;
+
+// The track's current key, or null (refused) without a typed track of this
+// kind or a current key inside both the header's count and the track's keys.
+template <typename Track>
+[[nodiscard]] const TimelineKeyOf<Track>* CurrentTimelineKey(
+    const LiveTimelineTrack* track, std::string_view call) {
+  const Track* typed = TimelineTrackOf<Track>(track, call);
+  if (typed == nullptr) return nullptr;
   const int index = track->key_index;
-  if (index < 0 || index >= track->header.key_count) {
+  if (index < 0 || index >= track->header.key_count ||
+      static_cast<std::size_t>(index) >= typed->keys.size()) {
     RefuseTimelineCall(call, "no current key");
-    return {};
+    return nullptr;
   }
-  const auto* units = reinterpret_cast<const Unit*>(track->keys);
-  return {units + (static_cast<std::size_t>(index) * units_per_key),
-          units_per_key};
+  return &typed->keys[static_cast<std::size_t>(index)];
 }
 
 // The action request's first `count` entries, at most all of them; more are

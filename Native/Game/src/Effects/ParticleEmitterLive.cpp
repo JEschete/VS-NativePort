@@ -20,7 +20,6 @@
 #include "Effects/ActionRequest.hpp"
 #include "Effects/CurvesLive.hpp"
 #include "Effects/Package.hpp"
-#include "Effects/PackageExtents.hpp"
 #include "Effects/ParticleEmitter.hpp"
 #include "Effects/ParticlePoolLive.hpp"
 #include "Effects/ParticleTextureAnimationLive.hpp"
@@ -356,12 +355,13 @@ class LiveEmissionHost final : public ParticleEmissionHost {
 
 [[nodiscard]] bool BoundCurves(const ParticleEmissionDefinition& definition) {
   const auto bound = LiveEffectCurveCount();
-  return std::ranges::all_of(definition.curves, [bound](std::uint8_t curve) {
-    return curve == 0 ||
-           (curve <= bound &&
-            VS::Effects::package->curves[curve - 1] != nullptr &&
-            VS::Effects::package->curve_block->Size(curve - 1) != 0);
-  });
+  const LiveEffectCurves* curves = VS::Effects::package->curves;
+  return std::ranges::all_of(
+      definition.curves, [bound, curves](std::uint8_t curve) {
+        return curve == 0 ||
+               (curves != nullptr && curve <= bound &&
+                curve <= curves->size() && !(*curves)[curve - 1].empty());
+      });
 }
 
 [[nodiscard]] std::optional<Vec3> Aim(const LiveActionEffectTarget& target) {
@@ -424,14 +424,16 @@ class LiveEmissionHost final : public ParticleEmissionHost {
 void EmitLiveParticleEvent(LiveEffectInstance* instance, int event,
                            int transparency_override, int particle_variant,
                            const LiveParticle* parent) {
-  if (instance == nullptr || VS::Effects::package == nullptr ||
-      VS::Effects::package->particle_definitions == nullptr || event < 0 ||
-      !std::cmp_less(event, LiveParticleDefinitionCount())) {
+  if (instance == nullptr || VS::Effects::package == nullptr || event < 0 ||
+      !std::cmp_less(event, LiveParticleDefinitionCount()) ||
+      !std::cmp_less(event,
+                     VS::Effects::package->particle_definitions.size())) {
     Refuse("missing instance or definition outside the current package");
     return;
   }
-  const auto definition = Definition(
-      VS::Effects::package->particle_definitions->Definitions()[event]);
+  const auto definition =
+      Definition(VS::Effects::package
+                     ->particle_definitions[static_cast<std::size_t>(event)]);
   auto context = Context(*instance, definition);
   if (!context) return;
   context->transparency_override = transparency_override;

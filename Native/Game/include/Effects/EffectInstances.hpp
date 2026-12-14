@@ -37,15 +37,15 @@ void SetSecondaryEffectPhase(std::int16_t& context_phase,
 // parent, script and endpoints.
 struct EffectSpawn {
   std::int32_t priority{};
-  std::int32_t script_offset{};
+  std::int32_t script_index{};
   std::uint8_t token{};
 };
 
 // What an instance keeps of its spawn: the priority's low byte and the script
-// offset's low halfword, as its record fields hold them.
+// index's low halfword, as its record fields hold them.
 struct EffectInstanceIdentity {
   std::uint8_t priority{};
-  std::uint16_t script_offset{};
+  std::uint16_t script_index{};
   std::uint8_t token{};
 
   friend bool operator==(const EffectInstanceIdentity&,

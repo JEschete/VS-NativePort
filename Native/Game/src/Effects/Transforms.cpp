@@ -84,75 +84,6 @@ enum class Easing : std::uint16_t {
   kCurve = 2,
 };
 
-// LiveTransformDefinition (func_800D0B30_t, battleEffect.h:57) offsets.
-constexpr std::size_t kAttachActorAt = 0x02;
-constexpr std::size_t kAttachBoneAt = 0x03;
-constexpr std::size_t kTranslationCurveAt = 0x04;
-constexpr std::size_t kCurveAt = 0x05;
-constexpr std::size_t kRotationCurveAt = 0x06;
-constexpr std::size_t kScaleCurveAt = 0x07;
-constexpr std::size_t kRotationXAt = 0x08;
-constexpr std::size_t kModeAt = 0x0A;
-constexpr std::size_t kRotationYAt = 0x0C;
-constexpr std::size_t kLimitAt = 0x0E;
-constexpr std::size_t kRadiusAt = 0x0F;
-constexpr std::size_t kRotationZAt = 0x10;
-constexpr std::size_t kShapeAt = 0x12;
-constexpr std::size_t kRotationRangeAt = 0x14;
-constexpr std::size_t kTranslationRangeAt = 0x20;
-constexpr std::size_t kScaleRangeAt = 0x2C;
-// A (start, end) halfword pair.
-constexpr std::size_t kRangePairBytes = 4;
-constexpr int kByteBits = 8;
-
-using DefinitionRecord = std::span<const std::byte, kTransformDefinitionBytes>;
-
-[[nodiscard]] std::uint8_t ByteOf(DefinitionRecord record,
-                                  std::size_t at) noexcept {
-  return std::to_integer<std::uint8_t>(record[at]);
-}
-
-[[nodiscard]] std::uint16_t HalfwordOf(DefinitionRecord record,
-                                       std::size_t at) noexcept {
-  return static_cast<std::uint16_t>(ByteOf(record, at) |
-                                    (ByteOf(record, at + 1) << kByteBits));
-}
-
-[[nodiscard]] std::array<Math::ScalarSpan, Math::kMatrixOrder> RangesOf(
-    DefinitionRecord record, std::size_t at) noexcept {
-  std::array<Math::ScalarSpan, Math::kMatrixOrder> ranges{};
-  for (std::size_t axis = 0; axis < ranges.size(); ++axis) {
-    const std::size_t pair = at + (axis * kRangePairBytes);
-    ranges.at(axis) = {
-        .start = static_cast<std::int16_t>(HalfwordOf(record, pair)),
-        .end = static_cast<std::int16_t>(HalfwordOf(record, pair + 2))};
-  }
-  return ranges;
-}
-
-[[nodiscard]] TransformDefinition DefinitionOf(
-    DefinitionRecord record) noexcept {
-  const std::uint8_t radius = ByteOf(record, kRadiusAt);
-  return {.flags = HalfwordOf(record, 0),
-          .attach_actor = ByteOf(record, kAttachActorAt),
-          .attach_bone = ByteOf(record, kAttachBoneAt),
-          .translation_curve = ByteOf(record, kTranslationCurveAt),
-          .curve = ByteOf(record, kCurveAt),
-          .rotation_curve = ByteOf(record, kRotationCurveAt),
-          .scale_curve = ByteOf(record, kScaleCurveAt),
-          .rotation_x = HalfwordOf(record, kRotationXAt),
-          .mode = HalfwordOf(record, kModeAt),
-          .rotation_y = HalfwordOf(record, kRotationYAt),
-          .limit = ByteOf(record, kLimitAt),
-          .radius = static_cast<std::uint8_t>(radius & kNibble),
-          .radius_jitter = static_cast<std::uint8_t>(radius >> kNibbleBits),
-          .rotation_z = HalfwordOf(record, kRotationZAt),
-          .shape = HalfwordOf(record, kShapeAt),
-          .rotation_range = RangesOf(record, kRotationRangeAt),
-          .translation_range = RangesOf(record, kTranslationRangeAt),
-          .scale_range = RangesOf(record, kScaleRangeAt)};
-}
-
 [[nodiscard]] Math::Mat3 MultiplyWrapping(const Math::Mat3& left,
                                           const Math::Mat3& right) noexcept {
   Math::Mat3 product;
@@ -494,18 +425,6 @@ void MoveWorld(const TransformDefinition& definition,
   return true;
 }
 }  // namespace
-
-std::size_t ReadTransformDefinitions(
-    std::span<const std::byte> block,
-    std::span<TransformDefinition> out) noexcept {
-  const std::size_t count =
-      std::min(block.size() / kTransformDefinitionBytes, out.size());
-  for (std::size_t i = 0; i < count; ++i) {
-    out[i] = DefinitionOf(block.subspan(i * kTransformDefinitionBytes)
-                              .first<kTransformDefinitionBytes>());
-  }
-  return count;
-}
 
 // decomp: BATTLE.PRG func_800CFEF0 (src/BATTLE/BATTLE.PRG/5BF94.c:5505)
 std::size_t InitializeTransformStates(

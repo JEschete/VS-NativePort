@@ -3,14 +3,14 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
-#include <initializer_list>
+#include <expected>
 #include <limits>
 #include <memory>
 #include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -19,6 +19,8 @@
 
 #include "Actors/Location.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/EffectPackage.hpp"
+#include "Content/EffectPackageLoading.hpp"
 #include "Content/ImageFiles.hpp"
 #include "Content/ModuleData.hpp"
 #include "Core/Math/Matrix.hpp"
@@ -36,59 +38,25 @@
 #include "Effects/EffectResourcesLive.hpp"
 #include "Effects/EffectScript.hpp"
 #include "Effects/EffectScriptLive.hpp"
+#include "Effects/EffectTransformDefinitions.hpp"
 #include "Effects/Package.hpp"
-#include "Effects/PackageExtents.hpp"
 #include "Effects/ParticleRender.hpp"
 #include "Effects/ParticleTextureAnimation.hpp"
 #include "Effects/Particles.hpp"
 #include "Effects/Runtime.hpp"
 #include "Effects/SecondaryEffectRequestsLive.hpp"
-#include "Effects/TextureBindings.hpp"
+#include "Effects/SpawnRequest.hpp"
 #include "Effects/Transforms.hpp"
 #include "Effects/TransformsLive.hpp"
 #include "Extract/ImageConversion.hpp"
 #include "Render/DrawPolygon.hpp"
 #include "Render/PageSpace.hpp"
 #include "Render/Render.hpp"
-#include "TestSupport/EffectProgramScope.hpp"
 #include "TestSupport/LiveProjection.hpp"
 
 namespace {
 namespace Effects = VS::Effects;
 namespace Math = VS::Core::Math;
-
-// {u32 size | type << 16, payload} blocks, then a zero terminator.
-struct Block {
-  std::uint32_t type{};
-  std::vector<std::uint8_t> payload;
-};
-
-std::vector<std::byte> BuildPackage(std::initializer_list<Block> blocks,
-                                    bool terminate = true) {
-  std::vector<std::byte> package;
-  const auto put_word = [&package](std::uint32_t word) {
-    for (int i = 0; i < 4; ++i) {
-      package.push_back(static_cast<std::byte>((word >> (i * 8)) & 0xFFU));
-    }
-  };
-  for (const Block& block : blocks) {
-    put_word(static_cast<std::uint32_t>(block.payload.size() + 4) |
-             (block.type << 16));
-    for (const std::uint8_t value : block.payload) {
-      package.push_back(static_cast<std::byte>(value));
-    }
-  }
-  if (terminate) put_word(0);
-  return package;
-}
-
-std::vector<std::uint8_t> Bytes(std::span<const std::byte> view) {
-  std::vector<std::uint8_t> bytes;
-  for (const std::byte value : view) {
-    bytes.push_back(std::to_integer<std::uint8_t>(value));
-  }
-  return bytes;
-}
 
 // Catch2's REQUIRE throws, but clang-tidy cannot see that; the explicit throw
 // lets bugprone-unchecked-optional-access prove the accesses through it.
@@ -101,30 +69,36 @@ T& Required(std::optional<T>& value) {
   return *value;
 }
 
-void PutHalfword(std::span<std::byte> bytes, std::size_t at,
-                 std::uint16_t value) {
-  bytes[at] = static_cast<std::byte>(value & 0xFFU);
-  bytes[at + 1] = static_cast<std::byte>(value >> 8);
+template <typename T>
+T& Required(std::expected<T, std::string>& value) {
+  REQUIRE(value.has_value());
+  if (!value) {
+    throw std::logic_error("REQUIRE did not stop the test");
+  }
+  return *value;
 }
 
 // ---------------------------------------------------------------- curves --
 
-// Curve 1 is {10, 20, 30}; 2 is unbound, 3 is empty and 4 is {10}.
+// Curve 1 is {10, 20, 30}; 2 and 3 are empty and 4 is {10}. The package
+// holds five, of which the runtime binds four.
 struct CurveFixture {
-  std::array<std::uint8_t, 3> first{10, 20, 30};
-  std::array<std::span<const std::uint8_t>, 4> curves{
-      std::span<const std::uint8_t>(first), std::span<const std::uint8_t>{},
-      std::span<const std::uint8_t>(first).first(0),
-      std::span<const std::uint8_t>(first).first(1)};
+  std::array<std::vector<std::uint8_t>, 4> curves{
+      std::vector<std::uint8_t>{10, 20, 30}, std::vector<std::uint8_t>{},
+      std::vector<std::uint8_t>{}, std::vector<std::uint8_t>{10}};
 
   [[nodiscard]] Effects::EffectCurveBlock Block() const {
     return {.header_count = 5, .curves = curves};
   }
 };
 
-// One segmented curve: {step 4, value 10}, {step 0, value 30}.
-using SegmentedBytes = std::array<std::uint8_t, 11>;
-constexpr SegmentedBytes kSegmentedTable{1, 0, 0, 0, 6, 0, 1, 4, 10, 0, 30};
+// One segmented curve (pattern 0's large motor): 4 frames from 10, then 30.
+std::vector<VS::Content::EffectVibrationPattern> SegmentedPatterns() {
+  VS::Content::EffectVibrationPattern pattern;
+  pattern.large_motor.steps = {{.frames = 4, .level = 10}};
+  pattern.large_motor.end_level = 30;
+  return {pattern};
+}
 
 // ---------------------------------------------------------------- camera --
 
@@ -383,24 +357,6 @@ class FakeLifecycleHost final : public Effects::EffectLifecycleHost {
   void ClearReloadedBlocks() override { ++cleared; }
 };
 
-class FakePackageHost final : public Effects::EffectPackageHost {
- public:
-  std::vector<std::size_t> texture_tables;
-  std::vector<std::size_t> sound_banks;
-  std::vector<std::size_t> auxiliary;
-
-  void BindTextureTables(std::span<std::byte> block) override {
-    texture_tables.push_back(block.size());
-  }
-  void BindSoundBank(std::span<std::byte> block) override {
-    sound_banks.push_back(block.size());
-  }
-  std::int32_t BindAuxiliarySound(std::span<std::byte> block) override {
-    auxiliary.push_back(block.size());
-    return 77;
-  }
-};
-
 class FakeForceHost final : public Effects::ParticleForceHost {
  public:
   std::vector<Math::Vec3> gravity;
@@ -445,8 +401,6 @@ struct LivePackageScope {
   LivePackageScope(LivePackageScope&&) = delete;
   LivePackageScope& operator=(LivePackageScope&&) = delete;
   ~LivePackageScope() {
-    VS::Effects::package = &VS::Effects::actionPackage;
-    Effects::ForgetLivePackageExtents();
     VS::Effects::actionPackage = saved_action;
     VS::Effects::package = saved_package;
     VS::Effects::savedPackage = saved_saved;
@@ -472,11 +426,14 @@ struct TrapTileProducerScope {
   int saved_busy = VS::Effects::effectBusyFlags;
   decltype(std::to_array(VS::Effects::tokenBitmaps)) saved_tokens =
       std::to_array(VS::Effects::tokenBitmaps);
-  std::array<char, 256> script{};
+  // As many instructions as the byte program it replaced held bytes, so any
+  // spawn index the producer starts from lies in the script.
+  VS::Effects::LiveEffectScript script =
+      VS::Effects::LiveEffectScript(std::size_t{256});
 
   TrapTileProducerScope() {
     VS::Effects::secondaryPackage = {};
-    VS::Effects::secondaryPackage.programs = script.data();
+    VS::Effects::secondaryPackage.script = &script;
     VS::Effects::secondaryRequest = {};
     VS::Effects::secondaryInstances = nullptr;
     VS::Effects::effectBusyFlags = 0;
@@ -556,10 +513,9 @@ TEST_CASE("Effect curves refuse what the block lacks",
   CHECK(Effects::SampleEffectCurve(block, 6, 1).status == Status::kNoCurve);
   CHECK(Effects::SampleEffectCurve(block, -1, 1).status ==
         Status::kNegativeCurve);
-  CHECK(Effects::SampleEffectCurve(block, 2, 1).status ==
-        Status::kUnboundCurve);
   CHECK(Effects::SampleEffectCurve(block, 5, 1).status ==
         Status::kUnboundCurve);
+  CHECK(Effects::SampleEffectCurve(block, 2, 1).status == Status::kEmptyCurve);
   CHECK(Effects::SampleEffectCurve(block, 3, 1).status == Status::kEmptyCurve);
 }
 
@@ -583,41 +539,38 @@ TEST_CASE("Effect curve sweeps write only the curves the block holds",
 
 TEST_CASE("Segmented effect curves interpolate their steps",
           "[effects][effects-resources-transforms]") {
-  const std::span<const std::uint8_t> table = kSegmentedTable;
-  CHECK(Effects::SampleSegmentedEffectCurve(table, 0, 0).value == 10);
-  CHECK(Effects::SampleSegmentedEffectCurve(table, 0, 2).value == 20);
-  CHECK(Effects::SampleSegmentedEffectCurve(table, 0, 4).value == 30);
-  CHECK(Effects::SampleSegmentedEffectCurve(table, 0, 5).value == -1);
-  CHECK(Effects::SegmentedEffectCurveDuration(table, 0).value == 5);
+  const auto patterns = SegmentedPatterns();
+  CHECK(Effects::SampleSegmentedEffectCurve(patterns, 0, 0).value == 10);
+  CHECK(Effects::SampleSegmentedEffectCurve(patterns, 0, 2).value == 20);
+  CHECK(Effects::SampleSegmentedEffectCurve(patterns, 0, 4).value == 30);
+  CHECK(Effects::SampleSegmentedEffectCurve(patterns, 0, 5).value == -1);
+  CHECK(Effects::SegmentedEffectCurveDuration(patterns, 0).value == 5);
 }
 
 TEST_CASE("Segmented effect curves refuse what the table lacks",
           "[effects][effects-resources-transforms]") {
   using Status = Effects::CurveSampleStatus;
-  const std::span<const std::uint8_t> table = kSegmentedTable;
-  CHECK(Effects::SampleSegmentedEffectCurve(table, 1, 0).status ==
+  const auto patterns = SegmentedPatterns();
+  CHECK(Effects::SampleSegmentedEffectCurve(patterns, 1, 0).status ==
         Status::kNoCurve);
-  CHECK(Effects::SegmentedEffectCurveDuration(table, 1).status ==
+  CHECK(Effects::SegmentedEffectCurveDuration(patterns, 1).status ==
         Status::kNoCurve);
-  CHECK(Effects::SampleSegmentedEffectCurve(table, -1, 0).status ==
+  CHECK(Effects::SampleSegmentedEffectCurve(patterns, -1, 0).status ==
         Status::kNegativeCurve);
-  CHECK(Effects::SampleSegmentedEffectCurve(table.first(3), 0, 0).status ==
+  CHECK(Effects::SampleSegmentedEffectCurve({}, 0, 0).status ==
         Status::kNoBlock);
 }
 
-TEST_CASE("Segmented effect curves refuse steps that leave the table",
+TEST_CASE("Segmented effect curves end at a step of no frames",
           "[effects][effects-resources-transforms]") {
-  using Status = Effects::CurveSampleStatus;
-  const std::span<const std::uint8_t> table = kSegmentedTable;
-  // A curve whose steps run off the table is refused, not read past.
-  CHECK(Effects::SampleSegmentedEffectCurve(table.first(9), 0, 9).status ==
-        Status::kLeavesBlock);
-  CHECK(Effects::SegmentedEffectCurveDuration(table.first(9), 0).status ==
-        Status::kLeavesBlock);
-  auto bad_offset = kSegmentedTable;
-  bad_offset[4] = 0x40;
-  CHECK(Effects::SampleSegmentedEffectCurve(bad_offset, 0, 0).status ==
-        Status::kLeavesBlock);
+  // The byte form's end marker: {4, 10}, {0, 20} ends there at 20.
+  auto patterns = SegmentedPatterns();
+  patterns[0].large_motor.steps.push_back({.frames = 0, .level = 20});
+  patterns[0].large_motor.steps.push_back({.frames = 9, .level = 90});
+  CHECK(Effects::SampleSegmentedEffectCurve(patterns, 0, 2).value == 15);
+  CHECK(Effects::SampleSegmentedEffectCurve(patterns, 0, 4).value == 20);
+  CHECK(Effects::SampleSegmentedEffectCurve(patterns, 0, 5).value == -1);
+  CHECK(Effects::SegmentedEffectCurveDuration(patterns, 0).value == 5);
 }
 
 namespace {
@@ -728,8 +681,7 @@ TEST_CASE("Effect camera shake follows its shape curve until it ends",
   Effects::UpdateCameraShakeChannels(state, host);
   CHECK(state.channels[0].phase == 0xFF);
   CHECK(state.enabled_channels == 0);
-  host.segmented = {.value = 0,
-                    .status = Effects::CurveSampleStatus::kLeavesBlock};
+  host.segmented = {.value = 0, .status = Effects::CurveSampleStatus::kNoBlock};
   state.enabled_channels = 0x8;
   Effects::UpdateCameraShakeChannels(state, host);
   CHECK(state.channels[3].phase == 0xFF);
@@ -821,86 +773,117 @@ TEST_CASE("Effect camera restore eases back to the saved action camera",
 }
 
 namespace {
-// Two block-10 records and a partial third; the first sets every field.
-std::vector<std::byte> TransformDefinitionBlock() {
-  std::vector<std::byte> block((2 * Effects::kTransformDefinitionBytes) + 10);
-  PutHalfword(block, 0x00, 0x1234);
-  block[0x02] = std::byte{5};
-  block[0x03] = std::byte{6};
-  block[0x04] = std::byte{1};
-  block[0x05] = std::byte{2};
-  block[0x06] = std::byte{3};
-  block[0x07] = std::byte{4};
-  PutHalfword(block, 0x08, 0x0102);
-  PutHalfword(block, 0x0A, 0x0A0B);
-  PutHalfword(block, 0x0C, 0x0304);
-  block[0x0E] = std::byte{9};
-  block[0x0F] = std::byte{0x73};
-  PutHalfword(block, 0x10, 0x0506);
-  PutHalfword(block, 0x12, 0x0708);
-  PutHalfword(block, 0x14, 0xFFFB);
-  PutHalfword(block, 0x16, 100);
-  PutHalfword(block, 0x2C, 4096);
-  PutHalfword(block, 0x36, 0x8000);
-  PutHalfword(block, Effects::kTransformDefinitionBytes, 0xBEEF);
-  return block;
-}
-
-std::array<Effects::TransformDefinition, 4> DecodedTransformDefinitions() {
-  std::array<Effects::TransformDefinition, 4> definitions{};
-  REQUIRE(Effects::ReadTransformDefinitions(TransformDefinitionBlock(),
-                                            definitions) == 2);
-  return definitions;
+// A transform setting every field to a value distinct from its neighbours'.
+VS::Content::EffectTransform DistinctTransform() {
+  using Source = VS::Content::EffectAttachSource;
+  return {
+      .animated = true,
+      .attached = false,
+      .keep_endpoint_bone = true,
+      .attach_source = Source::kReceiver,
+      .track_attachment = true,
+      .absolute = false,
+      .targeted = true,
+      .track_target = false,
+      .keep_target_bone = true,
+      .target_source = Source::kEmitter,
+      .motion = VS::Content::EffectTransformMotion::kSpline,
+      .facing = VS::Content::EffectTransformFacing::kSavedTarget,
+      .attach_actor = 0x12,
+      .attach_bone = 0x34,
+      .target_actor = 0x15,
+      .target_bone = 0xA7,
+      .easing = VS::Content::EffectTransformEasing::kCosine,
+      .from_saved_target = true,
+      .motion_curve = 9,
+      .steps = 0x2C,
+      .radius = 3,
+      .radius_jitter = 7,
+      .angle = 0xB,
+      .angle_jitter = 4,
+      .control_depth1 = 0xD,
+      .control_depth2 = 6,
+      .rotation_x = 0x0102,
+      .rotation_y = 0x0304,
+      .rotation_z = 0x0506,
+      .rotation = {.curve = 2,
+                   .axes = {.x = {-5, 100}, .y = {7, -8}, .z = {9, 10}}},
+      .translation = {.curve = 0,
+                      .axes = {.x = {-0x8000, 0x7FFF},
+                               .y = {11, 12},
+                               .z = {-13, 14}}},
+      .scale = {.curve = std::nullopt,
+                .axes = {.x = {4096, 2048}, .y = {15, 16}, .z = {17, -18}}}};
 }
 }  // namespace
 
-TEST_CASE("Transform definitions decode the attachment and curve ids",
+TEST_CASE("Transform definitions pack the typed flags, mode and shape",
           "[effects][effects-resources-transforms]") {
-  const auto definitions = DecodedTransformDefinitions();
-  const auto& first = definitions[0];
-  CHECK(first.flags == 0x1234);
-  CHECK(first.attach_actor == 5);
-  CHECK(first.attach_bone == 6);
-  CHECK(first.translation_curve == 1);
-  CHECK(first.curve == 2);
-  CHECK(first.rotation_curve == 3);
-  CHECK(first.scale_curve == 4);
+  const auto definition = Effects::TransformDefinitionOf(DistinctTransform());
+  CHECK(definition.flags == 0x66B5);
+  CHECK(definition.mode == 0xA7B5);
+  CHECK(definition.shape == 0x6D4B);
+  CHECK(definition.limit == 0x2C);
+  CHECK(definition.radius == 3);
+  CHECK(definition.radius_jitter == 7);
 }
 
-TEST_CASE("Transform definitions decode the rotation, mode and radius",
+TEST_CASE("Transform definitions copy the attachment and the fixed rotations",
           "[effects][effects-resources-transforms]") {
-  const auto definitions = DecodedTransformDefinitions();
-  const auto& first = definitions[0];
-  CHECK(first.rotation_x == 0x0102);
-  CHECK(first.mode == 0x0A0B);
-  CHECK(first.rotation_y == 0x0304);
-  CHECK(first.limit == 9);
-  CHECK(first.radius == 3);
-  CHECK(first.radius_jitter == 7);
-  CHECK(first.rotation_z == 0x0506);
+  const auto definition = Effects::TransformDefinitionOf(DistinctTransform());
+  CHECK(definition.attach_actor == 0x12);
+  CHECK(definition.attach_bone == 0x34);
+  CHECK(definition.rotation_x == 0x0102);
+  CHECK(definition.rotation_y == 0x0304);
+  CHECK(definition.rotation_z == 0x0506);
 }
 
-TEST_CASE("Transform definitions decode the ranges and whole records",
+TEST_CASE("Transform definitions store curves plus one and copy the ranges",
           "[effects][effects-resources-transforms]") {
-  const auto definitions = DecodedTransformDefinitions();
-  const auto& first = definitions[0];
-  CHECK(first.shape == 0x0708);
-  CHECK(first.rotation_range[0] == Math::ScalarSpan{.start = -5, .end = 100});
-  CHECK(first.scale_range[0].start == 4096);
-  CHECK(first.scale_range[2].end == -0x8000);
-  CHECK(definitions[1].flags == 0xBEEF);
-  CHECK(definitions[2] == Effects::TransformDefinition{});
+  const auto definition = Effects::TransformDefinitionOf(DistinctTransform());
+  CHECK(definition.curve == 9);
+  CHECK(definition.rotation_curve == 3);
+  CHECK(definition.translation_curve == 1);
+  CHECK(definition.scale_curve == 0);
+  using Span = Math::ScalarSpan;
+  CHECK(definition.rotation_range == std::array{Span{.start = -5, .end = 100},
+                                                Span{.start = 7, .end = -8},
+                                                Span{.start = 9, .end = 10}});
+  CHECK(definition.translation_range ==
+        std::array{Span{.start = -0x8000, .end = 0x7FFF},
+                   Span{.start = 11, .end = 12},
+                   Span{.start = -13, .end = 14}});
+  CHECK(definition.scale_range == std::array{Span{.start = 4096, .end = 2048},
+                                             Span{.start = 15, .end = 16},
+                                             Span{.start = 17, .end = -18}});
 }
 
-TEST_CASE("Transform definitions read only whole records that fit",
+TEST_CASE("Transform definitions keep each field within its bits",
           "[effects][effects-resources-transforms]") {
-  const auto block = TransformDefinitionBlock();
-  std::array<Effects::TransformDefinition, 1> one{};
-  CHECK(Effects::ReadTransformDefinitions(block, one) == 1);
-  std::array<Effects::TransformDefinition, 4> definitions{};
-  CHECK(Effects::ReadTransformDefinitions(
-            std::span(block).first(Effects::kTransformDefinitionBytes - 1),
-            definitions) == 0);
+  using Source = VS::Content::EffectAttachSource;
+  // The other value of every flag, and values wider than their fields.
+  VS::Content::EffectTransform complement{};
+  complement.attached = true;
+  complement.attach_source = Source::kEmitter;
+  complement.absolute = true;
+  complement.track_target = true;
+  complement.target_source = Source::kReceiver;
+  complement.motion = VS::Content::EffectTransformMotion::kLinear;
+  complement.facing = VS::Content::EffectTransformFacing::kTarget;
+  complement.target_actor = 0xFF;
+  complement.target_bone = 0x5A;
+  complement.easing = VS::Content::EffectTransformEasing::kCurve;
+  complement.radius = 0x1F;
+  complement.radius_jitter = 0x20;
+  complement.angle = 0x1A;
+  const auto definition = Effects::TransformDefinitionOf(complement);
+  CHECK(definition.flags == 0x994A);
+  CHECK((definition.flags |
+         Effects::TransformDefinitionOf(DistinctTransform()).flags) == 0xFFFF);
+  CHECK(definition.mode == 0x5A5F);
+  CHECK(definition.radius == 0xF);
+  CHECK(definition.radius_jitter == 0);
+  CHECK(definition.shape == 0xA);
 }
 
 namespace {
@@ -1261,15 +1244,15 @@ TEST_CASE("Effect resource initialisation clears reads, buffers and pages",
                                          .secondary = PackageId(2)};
   Effects::EffectResourceState state{
       .read = ReadId(4),
-      .package_buffer = {.id = BufferId(5), .capacity = 8},
       .texture_buffer = {.id = BufferId(6), .capacity = 8},
+      .purge_buffer = {.id = BufferId(5), .capacity = 8},
       .purge_overlay_loaded = true,
       .loaded_texture_pages = 1U << 24};
   FakeLifecycleHost host;
   Effects::InitializeEffectResources(state, context, host);
   CHECK(state.read == Effects::DiscReadId::kNone);
-  CHECK(state.package_buffer == Effects::EffectBuffer{});
   CHECK(state.texture_buffer == Effects::EffectBuffer{});
+  CHECK(state.purge_buffer == Effects::EffectBuffer{});
   CHECK_FALSE(state.purge_overlay_loaded);
   CHECK(state.loaded_texture_pages == 0);
 }
@@ -1288,202 +1271,50 @@ TEST_CASE("Effect resource initialisation binds the secondary package",
 }
 
 namespace {
-Effects::EffectPackageBlocks BlocksWithParameters(
-    std::span<std::byte> parameters) {
-  Effects::EffectPackageBlocks blocks{};
-  blocks.parameters = parameters;
-  return blocks;
-}
-
-// Blocks 2, 4, 7, 12 and 13 bound over a previous package's parameters.
-struct KnownBlockWalk {
-  std::vector<std::byte> package = BuildPackage({
-      {.type = 2, .payload = {2, 0, 0, 0, 8, 0, 9, 0, 0xAA, 0xBB, 0, 0}},
-      {.type = 4, .payload = {2, 0, 6, 0, 2, 3, 10, 11, 20, 21, 22, 0}},
-      {.type = 7, .payload = {1, 2, 3, 4}},
-      {.type = 12, .payload = {5, 6, 7, 8}},
-      {.type = 13, .payload = {9, 9, 9, 9, 9, 9, 9, 9}},
-  });
-  std::array<std::byte, 4> previous{};
-  Effects::EffectPackageBlocks blocks = BlocksWithParameters(previous);
-  FakePackageHost host;
-  Effects::PackageWalk walk =
-      Effects::BindEffectPackageBlocks(package, blocks, host);
-
-  KnownBlockWalk() = default;
-  KnownBlockWalk(const KnownBlockWalk&) = delete;
-  KnownBlockWalk& operator=(const KnownBlockWalk&) = delete;
-  KnownBlockWalk(KnownBlockWalk&&) = delete;
-  KnownBlockWalk& operator=(KnownBlockWalk&&) = delete;
-  ~KnownBlockWalk() = default;
-};
-}  // namespace
-
-TEST_CASE("Effect package walks bind known blocks until the terminator",
-          "[effects][effects-resources-transforms]") {
-  const KnownBlockWalk fixture;
-  const auto& walk = fixture.walk;
-  using Type = Effects::PackageBlockType;
-  CHECK(walk.status == Effects::PackageWalkStatus::kEnded);
-  CHECK(walk.blocks == 5);
-  CHECK(walk.bound_types == (Effects::PackageBlockBit(Type::kAnimationTable) |
-                             Effects::PackageBlockBit(Type::kCurves) |
-                             Effects::PackageBlockBit(Type::kSoundBank) |
-                             Effects::PackageBlockBit(Type::kAuxiliarySound)));
-  CHECK(walk.curves.header_count == 2);
-  CHECK(walk.curves.bound == 2);
-  CHECK(walk.curves.refused == 0);
-}
-
-TEST_CASE("Effect package walks bind each curve's bytes",
-          "[effects][effects-resources-transforms]") {
-  const KnownBlockWalk fixture;
-  CHECK(Bytes(fixture.blocks.curves[0]) == std::vector<std::uint8_t>{10, 11});
-  CHECK(Bytes(fixture.blocks.curves[1]) ==
-        std::vector<std::uint8_t>{20, 21, 22});
-  CHECK(fixture.blocks.animation_count == 2);
-}
-
-TEST_CASE("Effect package walks bind the particle animations",
-          "[effects][effects-resources-transforms]") {
-  const KnownBlockWalk fixture;
-  auto first = Effects::ParticleAnimationData(fixture.blocks, 0);
-  CHECK(Bytes(Required(first)) == std::vector<std::uint8_t>{0xAA, 0xBB, 0, 0});
-  auto second = Effects::ParticleAnimationData(fixture.blocks, 1);
-  CHECK(Required(second).size() == 3);
-  CHECK_FALSE(Effects::ParticleAnimationData(fixture.blocks, 2).has_value());
-  CHECK_FALSE(Effects::ParticleAnimationData(fixture.blocks, -1).has_value());
-}
-
-TEST_CASE("Effect package walks bind sounds and keep views the package lacks",
-          "[effects][effects-resources-transforms]") {
-  const KnownBlockWalk fixture;
-  CHECK(fixture.host.sound_banks == std::vector<std::size_t>{4});
-  CHECK(fixture.host.auxiliary == std::vector<std::size_t>{8});
-  CHECK(fixture.blocks.auxiliary_sound_handle == 77);
-  // A block the package lacks keeps the previous package's view.
-  CHECK(fixture.blocks.parameters.data() == fixture.previous.data());
-}
-
-TEST_CASE("Effect package walks refuse short, overlong and open packages",
-          "[effects][effects-resources-transforms]") {
-  Effects::EffectPackageBlocks blocks{};
-  FakePackageHost host;
-  using Status = Effects::PackageWalkStatus;
-  auto short_block = BuildPackage({});
-  short_block[0] = std::byte{2};
-  short_block[2] = std::byte{3};
-  CHECK(Effects::BindEffectPackageBlocks(short_block, blocks, host).status ==
-        Status::kShortBlock);
-  auto leaving = BuildPackage({{.type = 3, .payload = {1, 2, 3, 4}}});
-  leaving[0] = std::byte{0x20};
-  CHECK(Effects::BindEffectPackageBlocks(leaving, blocks, host).status ==
-        Status::kLeavesPackage);
-  auto unterminated =
-      BuildPackage({{.type = 3, .payload = {1, 2, 3, 4}}}, false);
-  CHECK(Effects::BindEffectPackageBlocks(unterminated, blocks, host).status ==
-        Status::kNoTerminator);
-  CHECK(Effects::BindEffectPackageBlocks({}, blocks, host).status ==
-        Status::kNoTerminator);
-}
-
-TEST_CASE("Effect curve binding refuses curves past the block",
-          "[effects][effects-resources-transforms]") {
-  Effects::EffectPackageBlocks blocks{};
-  std::array<std::byte, 10> clipped{};
-  const std::array<std::uint8_t, 10> clipped_bytes{3, 0, 7, 0, 2,
-                                                   2, 9, 1, 2, 3};
-  std::ranges::transform(clipped_bytes, clipped.begin(),
-                         [](std::uint8_t value) { return std::byte{value}; });
-  const auto binding = Effects::BindEffectCurves(blocks, clipped);
-  CHECK(binding.header_count == 3);
-  CHECK(binding.bound == 1);
-  CHECK(binding.refused == 2);
-  CHECK(Bytes(blocks.curves[0]) == std::vector<std::uint8_t>{1, 2});
-  CHECK(blocks.curves[1].empty());
-  CHECK(blocks.curves[2].empty());
-}
-
-TEST_CASE("Effect curve binding refuses curves past its capacity",
-          "[effects][effects-resources-transforms]") {
-  Effects::EffectPackageBlocks blocks{};
-  std::vector<std::byte> crowded(44);
-  crowded[0] = std::byte{40};
-  crowded[2] = std::byte{44};
-  const auto capped = Effects::BindEffectCurves(blocks, crowded);
-  CHECK(capped.header_count == 40);
-  CHECK(capped.bound == 32);
-  CHECK(capped.refused == 8);
-
-  std::array<std::byte, 3> tiny{};
-  CHECK(Effects::BindEffectCurves(blocks, tiny).refused == 1);
-}
-
-namespace {
-constexpr std::array<std::int16_t, 6> kGravity{-100, 100, 0, 200, 50, 50};
-
-// Gravity on curve 1, drag {0, 128} on curve 2, 30 frames, two transforms
-// and timeline ids 1-4.
-std::vector<std::byte> PackageParameterBytes() {
-  std::vector<std::byte> parameters(Effects::kPackageParametersBytes);
-  for (std::size_t i = 0; i < kGravity.size(); ++i) {
-    PutHalfword(parameters, i * 2, static_cast<std::uint16_t>(kGravity[i]));
-  }
-  PutHalfword(parameters, 0xC, 0);
-  PutHalfword(parameters, 0xE, 128);
-  parameters[0x12] = std::byte{1};
-  parameters[0x13] = std::byte{2};
-  parameters[0x14] = std::byte{30};
-  parameters[0x15] = std::byte{2};
-  for (std::size_t i = 0; i < 4; ++i) {
-    parameters[0x16 + i] = static_cast<std::byte>(i + 1);
-  }
+// Gravity on curve 0 and drag {0, 128} on curve 1.
+VS::Content::EffectParameters ForceParameters() {
+  VS::Content::EffectParameters parameters;
+  parameters.gravity = {
+      .curve = 0, .axes = {.x = {-100, 100}, .y = {0, 200}, .z = {50, 50}}};
+  parameters.drag = {.curve = 1, .value = {0, 128}};
   return parameters;
 }
 }  // namespace
 
-TEST_CASE("Package parameters read the ranges, counts and timelines",
-          "[effects][effects-resources-transforms]") {
-  const auto parameters = PackageParameterBytes();
-  auto read = Effects::ReadPackageParameters(parameters);
-  const auto& full = Required(read);
-  CHECK(full.gravity_range == kGravity);
-  CHECK(full.drag_range == std::array<std::int16_t, 2>{0, 128});
-  CHECK(full.track_count == 30);
-  CHECK(full.transform_count == 2);
-  CHECK(full.timeline_ids == std::array<std::uint8_t, 4>{1, 2, 3, 4});
-}
-
-TEST_CASE("Package parameters accept a block 9 trimmed after two timelines",
-          "[effects][effects-resources-transforms]") {
-  const auto parameters = PackageParameterBytes();
-  // Sixteen shipped packages end block 9 after two timeline ids.
-  auto trimmed = Effects::ReadPackageParameters(
-      std::span(parameters)
-          .first(Effects::kPackageParametersRequiredBytes + 2));
-  CHECK(Required(trimmed).timeline_ids ==
-        std::array<std::uint8_t, 4>{1, 2, 0, 0});
-  CHECK_FALSE(Effects::ReadPackageParameters(
-                  std::span(parameters)
-                      .first(Effects::kPackageParametersRequiredBytes - 1))
-                  .has_value());
-}
-
 TEST_CASE("Package parameters drive the particle gravity and drag",
           "[effects][effects-resources-transforms]") {
-  const auto parameters = PackageParameterBytes();
+  const VS::Content::EffectParameters parameters = ForceParameters();
   FakeForceHost host;
   using Status = Effects::ParticleForceStatus;
+  // Curve n weighs by sample n + 1.
   const std::array<std::int32_t, 3> samples{0, 64, 128};
-  CHECK(Effects::UpdateParticleGravityAndDrag(parameters, samples, host) ==
+  CHECK(Effects::UpdateParticleGravityAndDrag(&parameters, samples, host) ==
         Status::kApplied);
   CHECK(host.gravity == std::vector{Math::Vec3{.x = 0, .y = 100, .z = 50}});
   CHECK(host.drag == std::vector<std::int32_t>{128});
-  CHECK(Effects::UpdateParticleGravityAndDrag(parameters,
+  CHECK(Effects::UpdateParticleGravityAndDrag(&parameters,
                                               std::span(samples).first(2),
                                               host) == Status::kCurveIndex);
-  CHECK(Effects::UpdateParticleGravityAndDrag({}, samples, host) ==
+  CHECK(Effects::UpdateParticleGravityAndDrag(nullptr, samples, host) ==
         Status::kNoParameters);
+  CHECK(host.gravity.size() == 1);
+}
+
+TEST_CASE("Package parameters without a curve weigh by the first sample",
+          "[effects][effects-resources-transforms]") {
+  VS::Content::EffectParameters parameters = ForceParameters();
+  parameters.gravity.curve = std::nullopt;
+  parameters.drag.curve = std::nullopt;
+  FakeForceHost host;
+  using Status = Effects::ParticleForceStatus;
+  const std::array<std::int32_t, 1> samples{128};
+  CHECK(Effects::UpdateParticleGravityAndDrag(&parameters, samples, host) ==
+        Status::kApplied);
+  CHECK(host.gravity == std::vector{Math::Vec3{.x = 100, .y = 200, .z = 50}});
+  CHECK(host.drag == std::vector<std::int32_t>{128});
+  CHECK(Effects::UpdateParticleGravityAndDrag(&parameters,
+                                              std::span<const std::int32_t>{},
+                                              host) == Status::kCurveIndex);
   CHECK(host.gravity.size() == 1);
 }
 
@@ -1609,19 +1440,17 @@ TEST_CASE("Effect load progress fails only on a missing buffer or read",
 }
 
 namespace {
-// A package read in flight, a texture buffer and page, and plugins loading,
-// as a replaced action effect holds them, then abandoned.
+// A read in flight, a texture buffer and page, and plugins loading, as a
+// replaced action effect holds them, then abandoned.
 struct AbandonedLoads {
   Effects::EffectResourceState state{};
   FakeResourceHost host;
   Effects::DiscReadId read = Effects::DiscReadId::kNone;
-  Effects::EffectBufferId package = Effects::EffectBufferId::kNone;
 
   AbandonedLoads() {
-    Effects::ConfigureEffectPackageLoad(state, {.lba = 3, .size = 0x1800});
-    static_cast<void>(Effects::LoadEffectPackage(state, host));
+    static_cast<void>(Effects::PollEffectResourceRead(
+        state, host, kResourceRead, ReadDestination()));
     read = state.read;
-    package = state.package_buffer.id;
     state.texture_buffer = {.id = BufferId(0x700), .capacity = 0x8000};
     state.texture_index = 2;
     state.texture_state = Effects::TextureLoadState::kLoading;
@@ -1636,15 +1465,16 @@ TEST_CASE("Abandoned effect loads free what they hold once",
           "[effects][effects-resources-transforms][issue-61]") {
   AbandonedLoads loads;
   const FakeResourceHost& host = loads.host;
+  CHECK(loads.read != Effects::DiscReadId::kNone);
   CHECK(host.cancelled == std::vector{loads.read});
   CHECK(host.released == std::vector{loads.read});
-  CHECK(host.freed == std::vector{BufferId(0x700), loads.package});
+  CHECK(host.freed == std::vector{BufferId(0x700)});
   CHECK(host.retired == std::vector<std::uint32_t>{25});
 
   Effects::AbandonEffectResourceLoads(loads.state, loads.host);
   CHECK(host.cancelled.size() == 1);
   CHECK(host.released.size() == 1);
-  CHECK(host.freed.size() == 2);
+  CHECK(host.freed.size() == 1);
   CHECK(host.retired.size() == 1);
 }
 
@@ -1654,43 +1484,22 @@ TEST_CASE("Abandoned effect loads leave the loader idle",
   const Effects::EffectResourceState& state = loads.state;
   CHECK(state.read == Effects::DiscReadId::kNone);
   CHECK(state.texture_buffer == Effects::EffectBuffer{});
-  CHECK(state.package_buffer == Effects::EffectBuffer{});
+  CHECK(state.purge_buffer == Effects::EffectBuffer{});
   CHECK(state.texture_index == 0);
   CHECK(state.texture_state == Effects::TextureLoadState::kIdle);
   CHECK(state.plugin_state == Effects::PluginLoadState::kIdle);
   CHECK(state.loaded_texture_pages == 0);
 }
 
-TEST_CASE("Effect packages load into a buffer",
+TEST_CASE("Effect packages release their texture pages",
           "[effects][effects-resources-transforms]") {
   Effects::EffectResourceState state{};
   FakeResourceHost host;
-  Effects::ConfigureEffectPackageLoad(state, {.lba = 3, .size = 0x1800});
-  CHECK(Effects::LoadEffectPackage(state, host).pending);
-  CHECK(host.allocations == std::vector<std::size_t>{0x1800});
-  CHECK(host.requested ==
-        std::vector{Effects::DiscRead{.lba = 1003, .size = 0x1800}});
-  CHECK(state.package_buffer.id != Effects::EffectBufferId::kNone);
-  host.loaded = true;
-  CHECK_FALSE(Effects::LoadEffectPackage(state, host).pending);
-  CHECK(host.allocations.size() == 1);
-}
-
-TEST_CASE("Effect packages release their pages and buffer",
-          "[effects][effects-resources-transforms]") {
-  Effects::EffectResourceState state{};
-  FakeResourceHost host;
-  Effects::ConfigureEffectPackageLoad(state, {.lba = 3, .size = 0x1800});
-  static_cast<void>(Effects::LoadEffectPackage(state, host));
-  host.loaded = true;
-  static_cast<void>(Effects::LoadEffectPackage(state, host));
-  const auto buffer = state.package_buffer.id;
   state.loaded_texture_pages = (1U << 24) | (1U << 30) | (1U << 5);
   Effects::ReleaseEffectPackageResources(state, host);
   CHECK(host.retired == std::vector<std::uint32_t>{24, 30});
   CHECK(state.loaded_texture_pages == (1U << 5));
-  CHECK(host.freed == std::vector{buffer});
-  CHECK(state.package_buffer == Effects::EffectBuffer{});
+  CHECK(host.freed.empty());
 }
 
 TEST_CASE("Effect purge overlays load once",
@@ -2163,10 +1972,11 @@ TEST_CASE("Effect texture animations switch palette rows on their frames",
       ConvertedSlot(LittleEndianBytes(CompositePaletteWords()));
   // Frame 0 (row 241) holds 4 ticks, frame 1 (row 242) 2, then the program
   // restarts; real tables (E046, E077-E080, E157...) swap rows like this over
-  // one texture region. The words are 0x00040000, 0x00020001 and 0x20000000.
-  const std::vector<std::byte> program =
-      LittleEndianBytes(std::array<std::uint16_t, 6>{0x0000, 0x0004, 0x0001,
-                                                     0x0002, 0x0000, 0x2000});
+  // one texture region.
+  const VS::Content::EffectSpriteProgram program{
+      .steps = {VS::Content::EffectShowFrame{.frame = 0, .hold = 4},
+                VS::Content::EffectShowFrame{.frame = 1, .hold = 2},
+                VS::Content::EffectRestartProgram{}}};
   const std::array<std::uint16_t, 2> frame_cluts = {
       DescriptorClut(kCompositeFirstRow, false),
       DescriptorClut(static_cast<std::int16_t>(kCompositeFirstRow + 1), false)};
@@ -2450,8 +2260,6 @@ struct PurgeTableFixture {
   std::array<Extent, 3> textures{Extent{20, 0x8000}, Extent{21, 0x8000},
                                  Extent{22, 0x8000}};
   std::array<std::uint8_t, 3> texture_slots{0, 1, 2};
-  std::array<Extent, 3> packages{Extent{30, 0x1000}, Extent{31, 0x2000},
-                                 Extent{32, 0x3000}};
   std::array<Extent, 2> plugins{Extent{40, 0x800}, Extent{41, 0x800}};
   std::array<std::uint16_t, 4> entries{0, 2, 3, 3};
   Effects::EffectPurgeTables tables{.clut_rows = clut_rows,
@@ -2460,7 +2268,6 @@ struct PurgeTableFixture {
                                     .texture_counts = counts,
                                     .texture_files = textures,
                                     .texture_slots = texture_slots,
-                                    .package_files = packages,
                                     .plugin_files = plugins,
                                     .entry_point_indices = entries,
                                     .entry_point_count = 3};
@@ -2494,15 +2301,13 @@ struct PurgeTableFixture {
 };
 }  // namespace
 
-TEST_CASE("Effect purge tables configure textures, plugins and the package",
+TEST_CASE("Effect purge tables configure textures and plugins",
           "[effects][effects-resources-transforms]") {
   PurgeTableFixture fixture;
   using Refusal = Effects::PurgeTableRefusal;
   const auto configuration = fixture.Configure(0);
   CHECK(configuration.textures == Refusal::kNone);
   CHECK(configuration.plugins == Refusal::kNone);
-  CHECK(configuration.package == Refusal::kNone);
-  CHECK(fixture.state.package_file == fixture.packages[0]);
   CHECK(fixture.host.pools == std::vector<std::int32_t>{255});
   CHECK(fixture.host.cleared == 1);
 }
@@ -2646,9 +2451,7 @@ TEST_CASE("Effect purge tables refuse an effect id past the tables",
   const auto configuration = fixture.Configure(3);
   CHECK(configuration.textures == Refusal::kEffectId);
   CHECK(configuration.plugins == Refusal::kEffectId);
-  CHECK(configuration.package == Refusal::kEffectId);
   CHECK(fixture.state.textures.asset_count == 0);
-  CHECK(fixture.state.package_file == Extent{});
   CHECK(fixture.state.plugin_state == Effects::PluginLoadState::kIdle);
 }
 
@@ -2692,20 +2495,6 @@ TEST_CASE("Effect renderer and plugin tables refuse entries past their ends",
 }
 
 namespace {
-// The texture block (1) the production block walk binds.
-class TextureBlockCapture final : public Effects::EffectPackageHost {
- public:
-  std::span<std::byte> texture_tables;
-
-  void BindTextureTables(std::span<std::byte> block) override {
-    texture_tables = block;
-  }
-  void BindSoundBank(std::span<std::byte> /*block*/) override {}
-  std::int32_t BindAuxiliarySound(std::span<std::byte> /*block*/) override {
-    return 0;
-  }
-};
-
 // An effect's CLUT, as the purge tables list it, and its converted palette.
 struct ExtractedClut {
   int effect{};
@@ -2768,62 +2557,6 @@ class ExtractedEffectData {
   std::int32_t base_lba_ = 0;
 };
 
-// An effect package read from the extracted data, and the texture block the
-// production block walk binds in it (empty without one). The block views
-// `package`, whose buffer moves with it.
-struct ExtractedTextureBlock {
-  std::vector<std::uint8_t> package;
-  std::span<const std::byte> block;
-};
-
-ExtractedTextureBlock ReadTextureBlock(const ExtractedEffectData& data,
-                                       const Extent& package) {
-  const auto lba = static_cast<std::uint32_t>(package.lba + data.BaseLba());
-  const auto* entry = data.Store().FindBySector(lba);
-  REQUIRE(entry != nullptr);
-  CHECK(entry->lba == lba);
-  auto bytes = data.Store().ReadAll(*entry);
-  REQUIRE(bytes.has_value());
-  ExtractedTextureBlock read{.package = std::move(*bytes), .block = {}};
-  Effects::EffectPackageBlocks blocks;
-  TextureBlockCapture capture;
-  static_cast<void>(Effects::BindEffectPackageBlocks(
-      std::as_writable_bytes(std::span(read.package)), blocks, capture));
-  read.block = capture.texture_tables;
-  return read;
-}
-
-// The descriptors of `clut`'s effect package whose CLUT row lies in its slot
-// but past its palette's rows.
-std::vector<std::pair<int, std::size_t>> DescriptorsPastPalette(
-    const ExtractedEffectData& data, const ExtractedClut& clut) {
-  const auto tables = Effects::LiveEffectPurgeTables();
-  const auto read = ReadTextureBlock(
-      data, tables.package_files[static_cast<std::size_t>(clut.effect)]);
-  std::vector<std::pair<int, std::size_t>> past;
-  if (read.block.empty()) return past;
-  const std::span<const std::byte> block = read.block;
-  const auto layout = Effects::BindEffectTextureTables(block, {});
-  const std::size_t rows =
-      clut.palette.size() / static_cast<std::size_t>(Effects::kEffectClutWidth);
-  const std::size_t first_past =
-      static_cast<std::size_t>(Effects::kEffectClutFirstRow) + clut.asset.slot +
-      rows;
-  const std::size_t end =
-      static_cast<std::size_t>(Effects::kEffectClutFirstRow) +
-      static_cast<std::size_t>(Effects::kEffectClutRows);
-  for (std::size_t offset = layout.descriptor_offset, index = 0;
-       offset + Effects::kTextureDescriptorBytes <= block.size();
-       offset += Effects::kTextureDescriptorBytes, ++index) {
-    const auto word = static_cast<std::uint16_t>(
-        std::to_integer<std::uint32_t>(block[offset]) |
-        (std::to_integer<std::uint32_t>(block[offset + 1]) << 8U));
-    // A CLUT id is (y << 6) | (x >> 4); bit 15 is the native STP flag.
-    const std::size_t row = (word >> 6U) & 0x1FFU;
-    if (row >= first_past && row < end) past.emplace_back(clut.effect, index);
-  }
-  return past;
-}
 }  // namespace
 
 TEST_CASE("Effect CLUTs load every extracted palette through the loader",
@@ -2920,72 +2653,162 @@ TEST_CASE("Effect textures load every extracted page through the loader",
 }
 
 namespace {
-// How the loaded effect packages' descriptors sample palette rows.
-struct PaletteReferenceSurvey {
-  std::size_t loaded = 0;
-  std::size_t textured = 0;
-  std::size_t refused = 0;
-  std::size_t on_foreign_rows = 0;
-};
+// The legacy package's blocks: a word holding the block's bytes, header
+// included, with its type above; type 0 ends the package.
+constexpr std::size_t kBlockHeaderBytes = 4;
+constexpr std::uint32_t kBlockSizeMask = 0xFFFF;
+constexpr unsigned kBlockTypeShift = 16;
+constexpr std::uint32_t kTransformBlockType = 10;
+constexpr std::size_t kByteBits = 8;
 
-// Mirrors FinishPurgeOverlay (EffectRuntime.cpp): an action effect whose
-// package names E000.P's offset (E252-E399's placeholders) plays without
-// loading a package.
-bool LoadsOwnPackage(std::size_t effect, const Extent& package) {
-  return package.size != 0 && (effect == 0 || package.lba != 0);
+// A block-10 record's fields by byte offset, as the retired
+// LiveTransformDefinition laid them out.
+constexpr std::size_t kTransformRecordBytes = 0x38;
+constexpr std::size_t kRecordFlags = 0x00;
+constexpr std::size_t kRecordAttachActor = 0x02;
+constexpr std::size_t kRecordAttachBone = 0x03;
+constexpr std::size_t kRecordTranslationCurve = 0x04;
+constexpr std::size_t kRecordCurve = 0x05;
+constexpr std::size_t kRecordRotationCurve = 0x06;
+constexpr std::size_t kRecordScaleCurve = 0x07;
+constexpr std::size_t kRecordRotationX = 0x08;
+constexpr std::size_t kRecordMode = 0x0A;
+constexpr std::size_t kRecordRotationY = 0x0C;
+constexpr std::size_t kRecordLimit = 0x0E;
+// The radius in the low nibble, its jitter in the high one.
+constexpr std::size_t kRecordRadius = 0x0F;
+constexpr std::size_t kRecordRotationZ = 0x10;
+constexpr std::size_t kRecordShape = 0x12;
+constexpr std::size_t kRecordRotationRange = 0x14;
+constexpr std::size_t kRecordTranslationRange = 0x20;
+constexpr std::size_t kRecordScaleRange = 0x2C;
+// A range axis: its start halfword, then its end.
+constexpr std::size_t kRecordAxisBytes = 4;
+constexpr std::size_t kRecordAxisEnd = 2;
+constexpr unsigned kNibbleBits = 4;
+constexpr std::uint8_t kNibbleMask = 0xF;
+
+using TransformRecord = std::span<const std::byte, kTransformRecordBytes>;
+
+std::uint32_t LittleEndianAt(std::span<const std::byte> bytes, std::size_t at,
+                             std::size_t width) {
+  std::uint32_t value = 0;
+  for (std::size_t i = 0; i < width; ++i) {
+    value |= std::to_integer<std::uint32_t>(bytes[at + i]) << (kByteBits * i);
+  }
+  return value;
 }
 
-PaletteReferenceSurvey SurveyPaletteReferences(
-    const ExtractedEffectData& data) {
-  const auto tables = Effects::LiveEffectPurgeTables();
-  PaletteReferenceSurvey survey;
-  for (std::size_t effect = 0; effect < tables.package_files.size(); ++effect) {
-    INFO("effect " << effect);
-    if (!LoadsOwnPackage(effect, tables.package_files[effect])) continue;
-    ++survey.loaded;
-    Effects::EffectResourceState state{};
-    REQUIRE(Effects::ConfigureTextureLoads(state, tables,
-                                           static_cast<std::int32_t>(effect)) ==
-            Effects::PurgeTableRefusal::kNone);
-    const auto read = ReadTextureBlock(data, tables.package_files[effect]);
-    if (read.block.empty()) continue;
-    ++survey.textured;
-    const auto layout = Effects::BindEffectTextureTables(read.block, {});
-    const auto rows = Effects::BoundEffectPaletteRows(state.textures);
-    const auto check =
-        Effects::CheckEffectPaletteReferences(read.block, layout, rows);
-    INFO("descriptor " << check.descriptor << " CLUT " << check.clut);
-    CHECK(check.fault == Effects::PaletteReferenceFault::kNone);
-    if (check.fault != Effects::PaletteReferenceFault::kNone) ++survey.refused;
-    // Only E000's slot-0 CLUT fills row 240; no other effect samples it.
-    const auto own = effect == 0 ? rows
-                                 : static_cast<Effects::EffectPaletteRows>(
-                                       rows & ~Effects::kSystemPaletteRows);
-    if (Effects::CheckEffectPaletteReferences(read.block, layout, own).fault !=
-        Effects::PaletteReferenceFault::kNone) {
-      ++survey.on_foreign_rows;
-    }
+std::uint8_t RecordByte(TransformRecord record, std::size_t at) {
+  return std::to_integer<std::uint8_t>(record[at]);
+}
+
+std::uint16_t RecordHalfword(TransformRecord record, std::size_t at) {
+  return static_cast<std::uint16_t>(
+      LittleEndianAt(record, at, sizeof(std::uint16_t)));
+}
+
+std::array<Math::ScalarSpan, Math::kMatrixOrder> RecordRanges(
+    TransformRecord record, std::size_t at) {
+  std::array<Math::ScalarSpan, Math::kMatrixOrder> ranges{};
+  for (std::size_t axis = 0; axis < ranges.size(); ++axis) {
+    const std::size_t start = at + (axis * kRecordAxisBytes);
+    ranges.at(axis) = {
+        .start = std::bit_cast<std::int16_t>(RecordHalfword(record, start)),
+        .end = std::bit_cast<std::int16_t>(
+            RecordHalfword(record, start + kRecordAxisEnd))};
   }
-  return survey;
+  return ranges;
+}
+
+// The definition a block-10 record held.
+Effects::TransformDefinition LegacyDefinition(TransformRecord record) {
+  const std::uint8_t radius = RecordByte(record, kRecordRadius);
+  return {.flags = RecordHalfword(record, kRecordFlags),
+          .attach_actor = RecordByte(record, kRecordAttachActor),
+          .attach_bone = RecordByte(record, kRecordAttachBone),
+          .translation_curve = RecordByte(record, kRecordTranslationCurve),
+          .curve = RecordByte(record, kRecordCurve),
+          .rotation_curve = RecordByte(record, kRecordRotationCurve),
+          .scale_curve = RecordByte(record, kRecordScaleCurve),
+          .rotation_x = RecordHalfword(record, kRecordRotationX),
+          .mode = RecordHalfword(record, kRecordMode),
+          .rotation_y = RecordHalfword(record, kRecordRotationY),
+          .limit = RecordByte(record, kRecordLimit),
+          .radius = static_cast<std::uint8_t>(radius & kNibbleMask),
+          .radius_jitter = static_cast<std::uint8_t>(radius >> kNibbleBits),
+          .rotation_z = RecordHalfword(record, kRecordRotationZ),
+          .shape = RecordHalfword(record, kRecordShape),
+          .rotation_range = RecordRanges(record, kRecordRotationRange),
+          .translation_range = RecordRanges(record, kRecordTranslationRange),
+          .scale_range = RecordRanges(record, kRecordScaleRange)};
+}
+
+// Block 10's payload in an encoded package; empty when it has none.
+std::span<const std::byte> TransformBlock(std::span<const std::byte> package) {
+  std::size_t at = 0;
+  while (at + kBlockHeaderBytes <= package.size()) {
+    const std::uint32_t header = LittleEndianAt(package, at, kBlockHeaderBytes);
+    const std::size_t size = header & kBlockSizeMask;
+    const std::uint32_t type = header >> kBlockTypeShift;
+    if (type == 0 || size < kBlockHeaderBytes || size > package.size() - at) {
+      break;
+    }
+    if (type == kTransformBlockType) {
+      return package.subspan(at + kBlockHeaderBytes, size - kBlockHeaderBytes);
+    }
+    at += size;
+  }
+  return {};
+}
+
+// The canonical encoding of `effect`, its audio stream empty.
+std::vector<std::byte> LegacyBytes(const VS::Content::EffectDocument& effect) {
+  const VS::Content::EffectStreamBytes no_stream = [](std::string_view /*id*/)
+      -> std::expected<std::vector<std::byte>, std::string> {
+    return std::vector<std::byte>{};
+  };
+  auto encoded = VS::Content::EncodeEffectPackage(effect.package, nullptr,
+                                                  no_stream, effect.id);
+  INFO((encoded ? std::string{} : encoded.error()));
+  return std::move(Required(encoded));
+}
+
+// Checks each of `effect`'s transforms against its encoded record; how many.
+std::size_t CheckLegacyTransforms(const VS::Content::EffectDocument& effect) {
+  if (!effect.package.transforms) return 0;
+  const std::vector<VS::Content::EffectTransform>& transforms =
+      *effect.package.transforms;
+  const std::vector<std::byte> bytes = LegacyBytes(effect);
+  const std::span<const std::byte> block = TransformBlock(bytes);
+  REQUIRE(block.size() == transforms.size() * kTransformRecordBytes);
+  for (std::size_t i = 0; i < transforms.size(); ++i) {
+    CAPTURE(i);
+    const TransformRecord record =
+        block.subspan(i * kTransformRecordBytes).first<kTransformRecordBytes>();
+    CHECK(Effects::TransformDefinitionOf(transforms[i]) ==
+          LegacyDefinition(record));
+  }
+  return transforms.size();
 }
 }  // namespace
 
-TEST_CASE("Loaded effect descriptors sample only their own palette rows",
-          "[effects][effects-resources-transforms][extract][effect-palette]") {
+// The runtime's definitions from the typed transforms are the records the
+// legacy encoder lays out in block 10, field by field.
+TEST_CASE("Converted effect transforms bind as their block-10 records",
+          "[effects][effects-resources-transforms][extract]") {
   const ExtractedEffectData data;
-  const auto survey = SurveyPaletteReferences(data);
-  CHECK(survey.loaded == 290);
-  CHECK(survey.textured == 278);
-  CHECK(survey.refused == 0);
-  CHECK(survey.on_foreign_rows == 0);
-  // The resident empty package is E000.P, bound with the system palette only.
-  const auto tables = Effects::LiveEffectPurgeTables();
-  const auto resident = ReadTextureBlock(data, tables.package_files[0]);
-  REQUIRE_FALSE(resident.block.empty());
-  CHECK(Effects::CheckEffectPaletteReferences(
-            resident.block,
-            Effects::BindEffectTextureTables(resident.block, {}),
-            Effects::kSystemPaletteRows) == Effects::PaletteReferenceCheck{});
+  auto catalog = VS::Content::LoadEffectPackages(data.Store());
+  INFO((catalog ? std::string{} : catalog.error()));
+  const VS::Content::SharedEffectPackages& packages = Required(catalog);
+  REQUIRE(packages != nullptr);
+  if (packages == nullptr) return;
+  std::size_t checked = 0;
+  for (const VS::Content::EffectDocument& effect : packages->Effects()) {
+    INFO(effect.id);
+    checked += CheckLegacyTransforms(effect);
+  }
+  CHECK(checked > 0);
 }
 
 TEST_CASE("Effect palette rows follow the configured CLUT's slot",
@@ -3004,88 +2827,6 @@ TEST_CASE("Effect palette rows follow the configured CLUT's slot",
   CHECK(rows(1, 5, true) == Effects::kSystemPaletteRows);
 }
 
-TEST_CASE("Effect descriptors sample past their palette only in E210",
-          "[effects][effects-resources-transforms][extract]") {
-  const ExtractedEffectData data;
-  std::vector<std::pair<int, std::size_t>> past;
-  for (const ExtractedClut& clut : data.Cluts()) {
-    INFO("effect " << clut.effect);
-    const auto found = DescriptorsPastPalette(data, clut);
-    past.insert(past.end(), found.begin(), found.end());
-  }
-  // E210.P's descriptors 520-544 name CLUT row 242, past E210_1.FBC's one
-  // row in slot 1. The original's read left that row as the sector's zero
-  // padding, so they draw transparent, as the zero-filled slot does natively.
-  std::vector<std::pair<int, std::size_t>> expected;
-  for (std::size_t index = 520; index <= 544; ++index) {
-    expected.emplace_back(210, index);
-  }
-  CHECK(past == expected);
-}
-
-namespace {
-// Curve 1 is {7, 8, 9}; segmented curve 0 is {step 4, 10}, {step 0, 30}.
-std::vector<std::byte> LiveTestPackage() {
-  return BuildPackage({
-      {.type = 4, .payload = {1, 0, 5, 0, 3, 7, 8, 9, 0, 0, 0, 0}},
-      {.type = 9, .payload = std::vector<std::uint8_t>(0x1C, 0)},
-      {.type = 11, .payload = {1, 0, 0, 0, 6, 0, 1, 4, 10, 0, 30, 0}},
-  });
-}
-}  // namespace
-
-TEST_CASE("Live effect packages bind typed views beside the legacy pointers",
-          "[effects][effects-resources-transforms]") {
-  LivePackageScope scope;
-  auto package = LiveTestPackage();
-  auto walk = Effects::BindLiveEffectPackage(package);
-  CHECK(Required(walk).status == Effects::PackageWalkStatus::kEnded);
-  REQUIRE(VS::Effects::actionPackage.curve_block != nullptr);
-  CHECK(VS::Effects::actionPackage.curves[0][0] == 7);
-  CHECK(Effects::LiveSampleEffectCurve(1, 4) == 8);
-  CHECK(Effects::LiveSampleEffectCurve(2, 0) == 0);
-  Effects::LiveSampleAllEffectCurves(2);
-  CHECK(VS::Effects::curveSamples[1] == 9);
-}
-
-TEST_CASE("Live effect packages bind segmented curves and block views",
-          "[effects][effects-resources-transforms]") {
-  LivePackageScope scope;
-  auto package = LiveTestPackage();
-  auto walk = Effects::BindLiveEffectPackage(package);
-  static_cast<void>(Required(walk));
-  CHECK(Effects::LiveSegmentedEffectCurveDuration(0) == 5);
-  CHECK(Effects::LiveSampleSegmentedEffectCurve(0, 2) == 20);
-  CHECK(Effects::LiveBoundPackageBlock(Effects::PackageBlockType::kParameters)
-            .size() == 0x1C);
-  CHECK(Effects::LiveBoundPackageBlock(Effects::PackageBlockType::kTimelines)
-            .empty());
-}
-
-TEST_CASE("Live effect package views follow the pointers the walk bound",
-          "[effects][effects-resources-transforms]") {
-  LivePackageScope scope;
-  auto package = LiveTestPackage();
-  auto walk = Effects::BindLiveEffectPackage(package);
-  static_cast<void>(Required(walk));
-
-  // The pointer a typed reader trusts must still be the one the walk bound.
-  std::array<std::uint32_t, 2> other_curves{1, 2};
-  VS::Effects::actionPackage.curve_block =
-      reinterpret_cast<Effects::LiveCurveTable*>(other_curves.data());
-  CHECK(Effects::LiveSampleEffectCurve(1, 0) == 0);
-  VS::Effects::actionPackage.parameters = nullptr;
-  CHECK(Effects::LiveBoundPackageBlock(Effects::PackageBlockType::kParameters)
-            .empty());
-
-  // Only the package buffer and the empty package walk through the C entry.
-  Effects::LiveBindEffectPackageBlocks(package.data());
-  CHECK(VS::Effects::actionPackage.parameters == nullptr);
-
-  VS::Effects::package = nullptr;
-  CHECK_FALSE(Effects::BindLiveEffectPackage(package).has_value());
-}
-
 TEST_CASE("Live effect resource contexts move between the package records",
           "[effects][effects-resources-transforms]") {
   LivePackageScope scope;
@@ -3097,102 +2838,6 @@ TEST_CASE("Live effect resource contexts move between the package records",
   CHECK(VS::Effects::package == &VS::Effects::secondaryPackage);
   Effects::LiveRestoreEffectResourceContext();
   CHECK(VS::Effects::package == &VS::Effects::actionPackage);
-}
-
-namespace {
-constexpr std::uint16_t kHitScriptOffset = 0x75;
-constexpr std::size_t kProgramBytes = 0x80;
-constexpr std::uint8_t kResidentMarker = 0x5A;
-// More than the eight extents of each registry.
-constexpr std::size_t kLoadedPackages = 10;
-
-// A package with an empty block-2 animation table and a block-8 program
-// holding `marker` where the refused hit script read (#442).
-std::vector<std::byte> AnimatedProgramPackage(std::uint8_t marker) {
-  std::vector<std::uint8_t> programs(kProgramBytes, 0);
-  programs.at(kHitScriptOffset) = marker;
-  return BuildPackage({
-      {.type = 2, .payload = {0, 0, 0, 0}},
-      {.type = 8, .payload = programs},
-  });
-}
-
-// Binds a resident package to the secondary record, as
-// InitializeEffectResources binds the empty package, then binds packages to
-// the action record, each in its own buffer as LoadEffectPackage allocates
-// one. The records are restored and every bound program and table withdrawn.
-struct ResidentPackageScope {
-  LivePackageScope action;
-  VS::Effects::LiveEffectPackage saved_secondary =
-      VS::Effects::secondaryPackage;
-  std::vector<std::byte> resident = AnimatedProgramPackage(kResidentMarker);
-  std::vector<std::vector<std::byte>> loaded;
-  std::vector<const void*> programs;
-  std::vector<const void*> tables;
-
-  ResidentPackageScope() = default;
-  ResidentPackageScope(const ResidentPackageScope&) = delete;
-  ResidentPackageScope& operator=(const ResidentPackageScope&) = delete;
-  ResidentPackageScope(ResidentPackageScope&&) = delete;
-  ResidentPackageScope& operator=(ResidentPackageScope&&) = delete;
-  ~ResidentPackageScope() {
-    for (const void* program : programs) {
-      Effects::ForgetLiveEffectPrograms(program);
-    }
-    for (const void* table : tables) Effects::ForgetLiveAnimationTable(table);
-    VS::Effects::package = &VS::Effects::secondaryPackage;
-    Effects::ForgetLivePackageExtents();
-    VS::Effects::secondaryPackage = saved_secondary;
-  }
-
-  void Bind(VS::Effects::LiveEffectPackage& record,
-            std::span<std::byte> package) {
-    VS::Effects::package = &record;
-    auto walk = Effects::BindLiveEffectPackage(package);
-    CHECK(Required(walk).status == Effects::PackageWalkStatus::kEnded);
-    programs.push_back(record.programs);
-    tables.push_back(record.animation_table);
-  }
-
-  void BindResidentThenLoad() {
-    VS::Effects::secondaryPackage = {};
-    Bind(VS::Effects::secondaryPackage, resident);
-    loaded.reserve(kLoadedPackages);
-    for (std::size_t i = 0; i < kLoadedPackages; ++i) {
-      loaded.push_back(AnimatedProgramPackage(static_cast<std::uint8_t>(i)));
-      Bind(VS::Effects::actionPackage, loaded.back());
-    }
-  }
-};
-}  // namespace
-
-TEST_CASE("Loaded effect packages keep the resident package's blocks recorded",
-          "[effects][effects-resources-transforms][package-extents]") {
-  ResidentPackageScope scope;
-  scope.BindResidentThenLoad();
-
-  CHECK(Effects::LiveEffectPrograms(VS::Effects::secondaryPackage.programs)
-            .size() == kProgramBytes);
-  CHECK(
-      Effects::LiveAnimationTable(VS::Effects::secondaryPackage.animation_table)
-          .size() == 4);
-  // A melee hit's secondary script still reads its operand (#442).
-  VS::Effects::LiveEffectInstance hit{};
-  hit.script = VS::Effects::secondaryPackage.programs;
-  hit.script_offset = kHitScriptOffset;
-  CHECK(Effects::LiveReadScriptByte(&hit) == kResidentMarker);
-  CHECK(hit.script_offset == kHitScriptOffset + 1);
-
-  // The oldest loads no record binds make room: the resident package and the
-  // last seven loads fill the eight extents.
-  CHECK(Effects::LiveEffectPrograms(scope.programs.at(3)).empty());
-  CHECK(Effects::LiveAnimationTable(scope.tables.at(3)).empty());
-  CHECK(Effects::LiveEffectPrograms(scope.programs.at(4)).size() ==
-        kProgramBytes);
-  CHECK(Effects::LiveAnimationTable(scope.tables.at(4)).size() == 4);
-  CHECK(
-      Effects::LiveEffectPrograms(VS::Effects::actionPackage.programs).size() ==
-      kProgramBytes);
 }
 
 TEST_CASE(
@@ -3253,25 +2898,16 @@ TEST_CASE("Promoted effect resources and transforms leave no module binding",
 }
 
 namespace {
-// Block 9 counting `transforms` and block 5 holding `definitions`.
-std::vector<std::byte> ScriptPackage(std::uint8_t transforms,
-                                     std::size_t definitions) {
-  std::vector<std::uint8_t> parameters(Effects::kPackageParametersRequiredBytes,
-                                       0);
-  parameters.back() = transforms;
-  return BuildPackage({
-      {.type = 5,
-       .payload = std::vector<std::uint8_t>(
-           Effects::kParticleDefinitionHeaderBytes +
-               (definitions * Effects::kParticleDefinitionBytes),
-           0)},
-      {.type = 9, .payload = parameters},
-  });
-}
-
-std::span<VS::Effects::LiveParticleDefinition> BoundDefinitions() {
-  return {VS::Effects::actionPackage.particle_definitions->Definitions(),
-          Effects::LiveParticleDefinitionCount()};
+// The running colour-curve instruction: definition 2 with red 45, green 51
+// and blue 38.
+VS::Effects::LiveEffectScript ColorCurveScript() {
+  const auto* spec = VS::Content::FindEffectOpcode("set_particle_color_curves");
+  REQUIRE(spec != nullptr);
+  if (spec == nullptr) {
+    throw std::logic_error("REQUIRE did not stop the test");
+  }
+  return {VS::Content::EffectInstruction{.opcode = spec->opcode,
+                                         .operands = {2, 45, 51, 38}}};
 }
 
 struct Rgb {
@@ -3319,8 +2955,7 @@ class PresetScope {
 TEST_CASE("Live effect script vertical offsets move the package's transforms",
           "[effect-script]") {
   LivePackageScope scope;
-  auto package = ScriptPackage(2, 1);
-  REQUIRE(Effects::BindLiveEffectPackage(package).has_value());
+  VS::Effects::actionPackage.transform_count = 2;
   auto instance = std::make_unique<VS::Effects::LiveEffectInstance>();
   for (auto& slot : instance->transforms) slot.position.vy = 9;
   instance->context.effect_id = 6;
@@ -3338,8 +2973,7 @@ TEST_CASE("Live effect script vertical offsets move the package's transforms",
 TEST_CASE("Live effect script vertical offsets clamp counts past the slots",
           "[effect-script]") {
   LivePackageScope scope;
-  auto package = ScriptPackage(40, 1);
-  REQUIRE(Effects::BindLiveEffectPackage(package).has_value());
+  VS::Effects::actionPackage.transform_count = 40;
   auto instance = std::make_unique<VS::Effects::LiveEffectInstance>();
   instance->context.effect_id = 0x24;
   CHECK(Effects::LiveSetActionEffectVerticalOffset(instance.get()) == 1);
@@ -3351,17 +2985,17 @@ TEST_CASE("Live effect script vertical offsets clamp counts past the slots",
 TEST_CASE("Live effect script colour curves set the operand's definition",
           "[effect-script]") {
   LivePackageScope scope;
-  auto package = ScriptPackage(0, 3);
-  REQUIRE(Effects::BindLiveEffectPackage(package).has_value());
-  // Definition 2 with red 45, green 51 and blue 38.
-  std::array program{std::byte{0x42}, std::byte{0x3B}, std::byte{0x9B}};
-  const VS::test_support::EffectProgramScope recorded{program};
+  std::array<VS::Effects::LiveParticleDefinition, 3> definitions{};
+  VS::Effects::actionPackage.particle_definitions = definitions;
+  const VS::Effects::LiveEffectScript script = ColorCurveScript();
   VS::Effects::LiveEffectInstance instance{};
-  instance.script = reinterpret_cast<char*>(program.data());
+  instance.script = &script;
+  // While an opcode runs, the index is already past it.
+  instance.script_index = 1;
   CHECK(Effects::LiveSetParticleColorCurvesFromScript(&instance) == 1);
-  CHECK(instance.script_offset == 3);
-  CHECK(CurvesOf(BoundDefinitions()[2]) == Rgb{45, 51, 38});
-  CHECK(CurvesOf(BoundDefinitions()[1]) == Rgb{});
+  CHECK(instance.script_index == 1);
+  CHECK(CurvesOf(definitions[2]) == Rgb{45, 51, 38});
+  CHECK(CurvesOf(definitions[1]) == Rgb{});
 }
 
 TEST_CASE(
@@ -3369,15 +3003,15 @@ TEST_CASE(
     "package",
     "[effect-script]") {
   LivePackageScope scope;
-  auto package = ScriptPackage(0, 2);
-  REQUIRE(Effects::BindLiveEffectPackage(package).has_value());
-  std::array program{std::byte{0x42}, std::byte{0x3B}, std::byte{0x9B}};
-  const VS::test_support::EffectProgramScope recorded{program};
+  std::array<VS::Effects::LiveParticleDefinition, 2> definitions{};
+  VS::Effects::actionPackage.particle_definitions = definitions;
+  const VS::Effects::LiveEffectScript script = ColorCurveScript();
   VS::Effects::LiveEffectInstance instance{};
-  instance.script = reinterpret_cast<char*>(program.data());
+  instance.script = &script;
+  instance.script_index = 1;
   CHECK(Effects::LiveSetParticleColorCurvesFromScript(&instance) == 2);
-  CHECK(instance.script_offset == 3);
-  CHECK(std::ranges::all_of(BoundDefinitions(), [](const auto& definition) {
+  CHECK(instance.script_index == 1);
+  CHECK(std::ranges::all_of(definitions, [](const auto& definition) {
     return CurvesOf(definition) == Rgb{};
   }));
 }
@@ -3386,23 +3020,23 @@ TEST_CASE("Live effect script presets read the module's preset tables",
           "[effect-script]") {
   LivePackageScope scope;
   const PresetScope presets;
-  auto package = ScriptPackage(0, 3);
-  REQUIRE(Effects::BindLiveEffectPackage(package).has_value());
+  std::array<VS::Effects::LiveParticleDefinition, 3> definitions{};
+  VS::Effects::actionPackage.particle_definitions = definitions;
   std::ranges::copy(std::array<std::uint8_t, 4>{1, 2, 3, 0},
                     std::begin(VS::Effects::pairedParticleColorPresets[0][0]));
   std::ranges::copy(std::array<std::uint8_t, 4>{4, 5, 6, 0},
                     std::begin(VS::Effects::pairedParticleColorPresets[0][1]));
   VS::Effects::LiveEffectInstance instance{};
   CHECK(Effects::LiveApplyPairedParticleColorPreset(&instance) == 1);
-  CHECK(CurvesOf(BoundDefinitions()[0]) == Rgb{1, 2, 3});
-  CHECK(CurvesOf(BoundDefinitions()[1]) == Rgb{4, 5, 6});
+  CHECK(CurvesOf(definitions[0]) == Rgb{1, 2, 3});
+  CHECK(CurvesOf(definitions[1]) == Rgb{4, 5, 6});
 
   for (auto& entry : VS::Effects::particleColorPresetTable[0]) {
     std::ranges::copy(std::array<std::uint8_t, 4>{7, 8, 9, 2},
                       std::begin(entry));
   }
   CHECK(Effects::LiveApplyParticleColorPresetTable(&instance) == 1);
-  CHECK(CurvesOf(BoundDefinitions()[2]) == Rgb{7, 8, 9});
+  CHECK(CurvesOf(definitions[2]) == Rgb{7, 8, 9});
   instance.context.target.color_preset = Effects::kParticleColorPresets;
   CHECK(Effects::LiveApplyParticleColorPresetTable(&instance) == 2);
 }

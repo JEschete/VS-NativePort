@@ -5,6 +5,7 @@
 // instance's context. The lifecycle rules are in Effects/EffectInstances.hpp.
 
 #include <cstdint>
+#include <vector>
 
 #include "Effects/ActionRequest.hpp"
 
@@ -12,7 +13,15 @@ namespace VS::Battle {
 enum class CombatActionId : std::uint64_t;
 }
 
+namespace VS::Content {
+struct EffectInstruction;
+}  // namespace VS::Content
+
 namespace VS::Effects {
+// The effect script: a package's instructions, whose targets are instruction
+// indices.
+using LiveEffectScript = std::vector<Content::EffectInstruction>;
+
 struct LiveEffectInstance;
 struct LiveEffectTimeline;
 struct LiveRendererSlot;
@@ -46,8 +55,9 @@ struct LiveEffectSpawnRequest {
   LiveActionEffectTarget* target;
   LiveActionEffectTarget* emit_to;
   std::int32_t priority;
-  char* script;
-  std::int32_t script_offset;
+  const LiveEffectScript* script;
+  // The script's first instruction.
+  std::int32_t script_index;
   LiveEffectInstance* parent;
   std::uint8_t token;
   std::uint8_t reserved21;

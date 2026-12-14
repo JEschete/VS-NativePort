@@ -12,7 +12,7 @@
 #include <catch2/generators/catch_generators.hpp>
 
 #include "Core/Math/Interpolation.hpp"
-#include "Effects/PackageExtents.hpp"
+#include "Effects/Package.hpp"
 #include "Effects/Runtime.hpp"
 #include "Effects/Templates/Grid.hpp"
 #include "Effects/Templates/Mesh10.hpp"
@@ -821,7 +821,6 @@ class BlankLivePackage {
  public:
   BlankLivePackage() : previous_(VS::Effects::package) {
     VS::Effects::package = &blank_;
-    VS::Effects::ForgetLivePackageExtents();
   }
   BlankLivePackage(BlankLivePackage&&) = delete;
   BlankLivePackage(const BlankLivePackage&) = delete;

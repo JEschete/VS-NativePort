@@ -334,7 +334,7 @@ void StopSceneSoundEffects(ControlHost& host) {
 // decomp: SLUS_010.40 Sound_StartCutsceneStream (src/SLUS_010.40/25AC.c:931;
 // was func_800132C4)
 void StartCutsceneStream(ControlHost& host, const StreamStart& start) {
-  if (!host.IsSequence(start.stream)) return;
+  if (!host.IsBoundStream(start.stream)) return;
   Send(host, Command::kStartStream,
        {.first = start.stream,
         .second = StreamLevel(start.pan, kPanMask),

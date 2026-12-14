@@ -153,7 +153,7 @@ void UpdateButtonEdges(ButtonState& buttons, std::uint32_t held,
   }
 }
 
-// Reads a pattern byte, counting reads outside the pattern as 0.
+// Reads a byte pattern's steps, counting reads outside the pattern as 0.
 class PatternReader {
  public:
   explicit PatternReader(std::span<const std::byte> pattern) noexcept
@@ -171,6 +171,17 @@ class PatternReader {
     return static_cast<std::int32_t>(At(offset) << kLevelShift);
   }
 
+  // The step at byte `cursor`: its frames, level, and the next step's level.
+  std::uint32_t Frames(std::uint32_t cursor) noexcept { return At(cursor); }
+  std::int32_t Level(std::uint32_t cursor) noexcept {
+    return LevelAt(std::size_t{cursor} + 1);
+  }
+  std::int32_t NextLevel(std::uint32_t cursor) noexcept {
+    return LevelAt(std::size_t{cursor} + kNextStepLevel);
+  }
+  static constexpr auto kStepAdvance =
+      static_cast<std::uint32_t>(kVibrationStepBytes);
+
   [[nodiscard]] std::uint32_t OutsideReads() const noexcept { return outside_; }
 
  private:
@@ -178,28 +189,54 @@ class PatternReader {
   std::uint32_t outside_ = 0;
 };
 
+// Reads a typed motor stream: step `cursor`, where the step past the last is
+// the end marker at `end_level`. Every read is inside the stream.
+class StepReader {
+ public:
+  explicit StepReader(const VibrationMotorSteps& steps) noexcept
+      : steps_(&steps) {}
+
+  [[nodiscard]] std::uint32_t Frames(std::uint32_t cursor) const noexcept {
+    return cursor < steps_->steps.size() ? steps_->steps[cursor].frames : 0U;
+  }
+  [[nodiscard]] std::int32_t Level(std::uint32_t cursor) const noexcept {
+    const std::uint32_t level = cursor < steps_->steps.size()
+                                    ? steps_->steps[cursor].level
+                                    : steps_->end_level;
+    return static_cast<std::int32_t>(level << kLevelShift);
+  }
+  [[nodiscard]] std::int32_t NextLevel(std::uint32_t cursor) const noexcept {
+    return cursor < steps_->steps.size() ? Level(cursor + 1) : Level(cursor);
+  }
+  static constexpr std::uint32_t kStepAdvance = 1;
+
+  [[nodiscard]] static std::uint32_t OutsideReads() noexcept { return 0; }
+
+ private:
+  const VibrationMotorSteps* steps_;
+};
+
 // main.c:8721-8745: loads the next (frames, level) step when the current one
 // has run out, then moves one tick towards its level.
-std::uint32_t AdvanceEnvelope(VibrationEnvelope& envelope,
-                              std::span<const std::byte> pattern,
+template <class Reader>
+std::uint32_t AdvanceEnvelope(VibrationEnvelope& envelope, Reader reader,
                               bool interpolate) noexcept {
-  PatternReader reader(pattern);
   if (envelope.remaining == 0) {
-    const std::size_t cursor = envelope.cursor;
-    envelope.remaining = reader.At(cursor);
-    envelope.level = reader.LevelAt(cursor + 1);
+    const std::uint32_t cursor = envelope.cursor;
+    envelope.remaining = reader.Frames(cursor);
+    envelope.level = reader.Level(cursor);
     envelope.target = envelope.level;
     if (envelope.remaining == 0) {
       envelope.level = 0;
       envelope.active = false;
     } else {
-      envelope.target = reader.LevelAt(cursor + kNextStepLevel);
+      envelope.target = reader.NextLevel(cursor);
       envelope.step = interpolate
                           ? (envelope.target - envelope.level) /
                                 static_cast<std::int32_t>(envelope.remaining)
                           : 0;
       envelope.active = true;
-      envelope.cursor += kVibrationStepBytes;
+      envelope.cursor += Reader::kStepAdvance;
     }
   }
   if (envelope.remaining != 0) {
@@ -242,10 +279,12 @@ std::uint32_t SetPatternsPlaying(VibrationState& vibration,
 
 std::uint32_t StartPattern(VibrationState& vibration, VibrationPattern pattern,
                            std::uint32_t request, std::int32_t owner) noexcept {
-  const std::span<const std::byte> bytes = pattern.Bytes();
-  if (bytes.empty()) {
+  if (pattern.Empty()) {
     return 0;
   }
+  const bool typed = pattern.Steps() != nullptr;
+  const std::uint32_t large_start =
+      typed ? 0U : std::to_integer<std::uint32_t>(pattern.Bytes().front());
   std::uint32_t slot_id = 0;
   if (request == kFreeVibrationSlot) {
     const auto idle =
@@ -262,8 +301,9 @@ std::uint32_t StartPattern(VibrationState& vibration, VibrationPattern pattern,
   VibrationSlot& slot = SlotFor(vibration, slot_id);
   slot.pattern = std::move(pattern);
   auto& [small_motor, large_motor] = slot.envelopes;
-  small_motor.cursor = kSmallMotorStreamStart;
-  large_motor.cursor = std::to_integer<std::uint32_t>(bytes.front());
+  small_motor.cursor =
+      typed ? 0U : static_cast<std::uint32_t>(kSmallMotorStreamStart);
+  large_motor.cursor = large_start;
   for (VibrationEnvelope& envelope : slot.envelopes) {
     envelope.remaining = 0;
     envelope.level = 0;
@@ -448,6 +488,14 @@ std::uint32_t StartOwnedVibrationPattern(VibrationState& vibration,
                       owner);
 }
 
+std::uint32_t StartOwnedVibrationSteps(VibrationState& vibration,
+                                       VibrationPattern::StepsOwner pattern,
+                                       std::uint32_t request,
+                                       std::int32_t owner) noexcept {
+  return StartPattern(vibration, VibrationPattern(std::move(pattern)), request,
+                      owner);
+}
+
 // decomp: SLUS_010.40 clearVibrationSlot (src/SLUS_010.40/main.c:1476; was
 // func_80043470)
 std::uint32_t ClearVibrationSlot(VibrationState& vibration,
@@ -540,14 +588,20 @@ std::uint32_t UpdateVibrationPatterns(VibrationState& vibration,
     if (!slot.active) {
       continue;
     }
-    const std::span<const std::byte> pattern = slot.pattern.Bytes();
-    if (pattern.empty()) {
+    if (slot.pattern.Empty()) {
       slot.active = false;
       continue;
     }
+    const VibrationSteps* steps = slot.pattern.Steps();
     for (std::size_t motor = 0; motor < kMotorCount; ++motor) {
       VibrationEnvelope& envelope = slot.envelopes[motor];
-      outside += AdvanceEnvelope(envelope, pattern, motor != 0);
+      const bool interpolate = motor != 0;
+      outside +=
+          steps != nullptr
+              ? AdvanceEnvelope(envelope, StepReader(steps->motors[motor]),
+                                interpolate)
+              : AdvanceEnvelope(envelope, PatternReader(slot.pattern.Bytes()),
+                                interpolate);
       std::int32_t& level = vibration.motor_levels[motor];
       level = std::clamp(level + envelope.level, 0, kMaxMotorLevel);
     }

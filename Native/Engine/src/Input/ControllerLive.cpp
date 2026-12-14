@@ -15,6 +15,7 @@
 #include <new>
 #include <optional>
 #include <span>
+#include <utility>
 
 #include "Boot/SessionLive.hpp"
 #include "Core/Diagnostics.hpp"
@@ -504,6 +505,19 @@ int StartLiveOwnedVibrationPattern(std::span<const std::byte> pattern,
         StartOwnedVibrationPattern(liveVibration, storage, request, owner));
   } catch (const std::bad_alloc&) {
     Refused("StartLiveOwnedVibrationPattern",
+            "pattern allocation failed, slot request", request);
+    return 0;
+  }
+}
+
+int StartLiveOwnedVibrationSteps(const VibrationSteps& pattern,
+                                 std::uint32_t request, int owner) {
+  try {
+    auto storage = std::make_shared<const VibrationSteps>(pattern);
+    return static_cast<int>(StartOwnedVibrationSteps(
+        liveVibration, std::move(storage), request, owner));
+  } catch (const std::bad_alloc&) {
+    Refused("StartLiveOwnedVibrationSteps",
             "pattern allocation failed, slot request", request);
     return 0;
   }

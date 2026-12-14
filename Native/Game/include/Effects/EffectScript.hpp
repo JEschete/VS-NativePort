@@ -9,14 +9,17 @@
 #include <span>
 #include <string_view>
 
+#include "Content/EffectPackage.hpp"
 #include "Effects/EffectResources.hpp"
 
 // The effect script loop of BATTLE.PRG (5BF94.c:7506-7826). An effect
-// instance runs its package's block-8 program from a 16-bit offset, one
-// opcode byte at a time, through a 49-entry handler table; branch operands
-// are little-endian halfword offsets. The original read through the bare
-// program pointer. The cursor bounds every read by the program block, and a
-// refused read ends the instance.
+// instance runs its package's effect script (Content::EffectInstruction)
+// from a 16-bit instruction index, one instruction at a time, through a
+// 49-entry handler table. Each instruction carries its operands in its
+// opcode's operand order (Content::FindEffectOpcode), and branch targets are
+// instruction indexes. The original read operand bytes through the bare
+// program pointer; the cursor bounds every fetch by the script, and a refused
+// fetch ends the instance.
 namespace VS::Effects {
 inline constexpr std::size_t kEffectScriptOpcodes = 49;
 
@@ -29,30 +32,31 @@ enum class ScriptStep : std::uint8_t { kYield, kContinue, kEnd };
 // (the caller frees it) and 1 for kYielded.
 enum class ScriptRun : std::uint8_t { kEnded, kYielded };
 
-// An instance's program bytes and its offset into them.
+// An instance's script and the index of its next instruction. While an
+// opcode runs, the index is already past it: the running instruction is the
+// one before.
 struct ScriptCursor {
-  std::span<const std::byte> program;
-  std::uint16_t offset = 0;
+  std::span<const Content::EffectInstruction> script;
+  std::uint16_t index = 0;
 };
 
-// func_800D5170 (5BF94.c:7804): the byte at the offset, which then advances
-// with 16-bit wrap. Refused, leaving the offset, past the program's end.
-[[nodiscard]] std::optional<std::uint8_t> ReadScriptByte(ScriptCursor& cursor);
-
-// func_800D5198 (5BF94.c:7806): two byte reads, low byte first. Refused,
-// leaving the offset, when either read is.
-[[nodiscard]] std::optional<std::uint16_t> ReadScriptHalfword(
+// The opcode of the instruction at the index, which then advances with
+// 16-bit wrap. Refused, leaving the index, at or past the script's end.
+[[nodiscard]] std::optional<std::uint8_t> FetchScriptOpcode(
     ScriptCursor& cursor);
 
-// func_800D46DC (5BF94.c:7506): moves to the halfword operand when
-// `condition` holds and past it otherwise. False when the operand it needed
-// was refused.
-[[nodiscard]] bool BranchScriptIf(bool condition, ScriptCursor& cursor);
+// The running instruction, whose operands its opcode reads: the one before
+// the index. None when the index is 0 or the instruction is past the
+// script's end.
+[[nodiscard]] std::optional<Content::EffectInstruction> CurrentInstruction(
+    const ScriptCursor& cursor);
 
-// func_800D4720 (5BF94.c:7515): moves to the operand and yields the frame.
+// func_800D4720 (5BF94.c:7515): moves to the target and yields the frame.
+// Ends the instance when its operand is refused.
 [[nodiscard]] ScriptStep YieldScriptAt(ScriptCursor& cursor);
 
-// func_800D474C (5BF94.c:7521): moves to the operand and continues.
+// func_800D474C (5BF94.c:7521): moves to the target and continues. Ends the
+// instance when its operand is refused.
 [[nodiscard]] ScriptStep JumpScript(ScriptCursor& cursor);
 
 // func_800D47C0 (5BF94.c:7538): the end opcode.
@@ -76,7 +80,7 @@ class ScriptMachine {
   ScriptMachine& operator=(ScriptMachine&&) = delete;
   virtual ~ScriptMachine() = default;
 
-  // The next opcode byte; none when the read is refused.
+  // The next instruction's opcode; none when the fetch is refused.
   [[nodiscard]] virtual std::optional<std::uint8_t> NextOpcode() = 0;
   // Runs the opcode's handler; none when the table has no handler for it.
   [[nodiscard]] virtual std::optional<ScriptStep> Execute(
@@ -84,7 +88,7 @@ class ScriptMachine {
 };
 
 // func_800D51D8 (5BF94.c:7813): runs opcodes until one yields or ends the
-// instance. A refused opcode read or handler ends it.
+// instance. A refused opcode fetch or handler ends it.
 [[nodiscard]] ScriptRun RunScript(ScriptMachine& machine);
 
 // An instance's four script registers (instance + 0x10), which opcodes set,
@@ -98,14 +102,14 @@ inline constexpr std::size_t kActionVariantRegister = 3;
 inline constexpr std::size_t kActionVariantValues = 4;
 using ActionVariantValues = std::array<std::uint8_t, kActionVariantValues>;
 
-// Why an operand opcode refused: an operand read past the program, a
-// register operand past the four registers, a particle definition past the
-// package's definitions, a colour preset past the seven presets, a timeline
-// opcode run before the instance has a timeline, or a renderer past the
-// script's renderers. The original wrote and read whatever followed, or read
-// through the null timeline; no shipped program reaches one (the effect
-// packages only name registers 0, 1 and 3, and every colour opcode names
-// definitions its package has).
+// Why an operand opcode refused: no running instruction or a target past the
+// 16-bit index, a register operand past the four registers, a particle
+// definition past the package's definitions, a colour preset past the seven
+// presets, a timeline opcode run before the instance has a timeline, or a
+// renderer past the script's renderers. The original wrote and read whatever
+// followed, or read through the null timeline; no shipped program reaches one
+// (the effect packages only name registers 0, 1 and 3, and every colour
+// opcode names definitions its package has).
 enum class ScriptRefusal : std::uint8_t {
   kOperand,
   kRegister,
@@ -117,15 +121,18 @@ enum class ScriptRefusal : std::uint8_t {
 
 using OpcodeStep = std::expected<ScriptStep, ScriptRefusal>;
 
-// func_800D47C8 (5BF94.c:7540): stores the operand byte in the selector.
+// func_800D47C8 (5BF94.c:7540): stores the 8-bit selector operand in the
+// selector.
 [[nodiscard]] OpcodeStep SetScriptSelector(ScriptCursor& cursor,
                                            std::int32_t& selector);
 
-// func_800D487C (5BF94.c:7563): branches once no renderer is attached.
+// func_800D487C (5BF94.c:7563): branches to the target once no renderer is
+// attached.
 [[nodiscard]] OpcodeStep BranchIfRenderersFinished(bool renderers_attached,
                                                    ScriptCursor& cursor);
 
-// func_800D48E4 (5BF94.c:7576): branches when the action variant is 0.
+// func_800D48E4 (5BF94.c:7576): branches to the target when the action
+// variant is 0.
 [[nodiscard]] OpcodeStep BranchIfActionVariantCleared(std::uint8_t variant,
                                                       ScriptCursor& cursor);
 
@@ -135,19 +142,19 @@ using OpcodeStep = std::expected<ScriptStep, ScriptRefusal>;
     std::uint8_t variant, const ActionVariantValues& values,
     ScriptRegisters& registers);
 
-// func_800D4AEC (5BF94.c:7633): reads a register index, then a halfword
-// whose low byte the register keeps.
+// func_800D4AEC (5BF94.c:7633): stores the 16-bit value operand's low byte
+// in the register its register operand names.
 [[nodiscard]] OpcodeStep SetScriptRegister(ScriptCursor& cursor,
                                            ScriptRegisters& registers);
 
-// func_800D4B34 (5BF94.c:7639): reads a register index and a halfword, then
-// branches when the register equals the whole halfword, so a value past 0xFF
-// never branches.
+// func_800D4B34 (5BF94.c:7639): branches to the target when the named
+// register equals the whole 16-bit value operand, so a value past 0xFF never
+// branches.
 [[nodiscard]] OpcodeStep BranchIfScriptRegisterEqual(
     ScriptCursor& cursor, const ScriptRegisters& registers);
 
-// func_800D4B90 (5BF94.c:7645): branches when the operand byte equals the
-// instance's particle count.
+// func_800D4B90 (5BF94.c:7645): branches to the target when the count
+// operand equals the instance's particle count.
 [[nodiscard]] OpcodeStep BranchIfParticleCountEqual(std::uint8_t particle_count,
                                                     ScriptCursor& cursor);
 
@@ -181,9 +188,9 @@ struct ParticleColorCurves {
                          const ParticleColorCurves&) = default;
 };
 
-// func_800D4F00 (5BF94.c:7749): three operand bytes pack a 6-bit definition
-// index and its three 6-bit curves, low bits first. All three are read
-// before a definition past `curves` is refused.
+// func_800D4F00 (5BF94.c:7749): gives the particle operand's definition the
+// red, green and blue curve operands, stored as the curve index + 1 (0 for
+// none). A definition past `curves` is refused.
 [[nodiscard]] OpcodeStep SetParticleColorCurves(
     ScriptCursor& cursor, std::span<ParticleColorCurves> curves);
 
@@ -257,8 +264,9 @@ class ScriptEffectHost {
   // package's timeline `index`.
   virtual void LoadTimeline(std::uint8_t index) = 0;
   // func_800D6AEC (5BF94.c:7436): runs a frame of the instance's timeline;
-  // the child effects its tracks start run from `child_offset`.
-  virtual void TickTimeline(std::uint16_t child_offset) = 0;
+  // the child effects its tracks start run from instruction
+  // `child_script_index`.
+  virtual void TickTimeline(std::uint16_t child_script_index) = 0;
   // Frees the instance's timeline (func_80043C60) and clears it.
   virtual void FreeTimeline() = 0;
   // func_800D0D08 (5BF94.c:6227): advances the instance's transforms.
@@ -269,8 +277,9 @@ class ScriptEffectHost {
   // drag.
   virtual void UpdateParticleEnvironment() = 0;
   // func_800CE83C (5BF94.c:5114): starts a primary instance running the
-  // instance's script from `script_offset`, with the instance's source.
-  virtual void SpawnScript(std::uint16_t script_offset) = 0;
+  // instance's script from instruction `script_index`, with the instance's
+  // source.
+  virtual void SpawnScript(std::uint16_t script_index) = 0;
   // func_800CF694 (5BF94.c:5636): attaches the script renderer `index`
   // (below kScriptRenderers), started with `parameters`.
   virtual void AttachRenderer(std::uint8_t index, std::int32_t parameters) = 0;
@@ -282,41 +291,43 @@ class ScriptEffectHost {
   virtual void EmitParticles(std::uint8_t event) = 0;
 };
 
-// Where func_800D48A4 moves the script: E000.P, the only package whose
-// program loads a timeline by immediate, runs its timeline loop from 0xB7.
-inline constexpr std::uint16_t kImmediateTimelineLoop = 0xB7;
-
-// func_800D48A4 (5BF94.c:7569): loads the operand byte's timeline, then
-// moves to kImmediateTimelineLoop.
+// func_800D48A4 (5BF94.c:7569): loads the timeline operand's timeline, then
+// moves to the loop operand. The original moved to the fixed byte 0xB7
+// (Content::kEffectFixedLoopOffset), where E000.P, the only package whose
+// script loads a timeline by immediate, runs its timeline loop; the loop
+// operand holds the index of the instruction there.
 [[nodiscard]] OpcodeStep LoadTimelineImmediate(ScriptCursor& cursor,
                                                ScriptEffectHost& host);
 
 // What func_800D4DB0 maps a root instance's register value 0-3 through: the
-// package's timeline ids (block 9 + 0x16), and block 3's timeline count, none
-// when the package binds no block 3.
+// package parameters' timeline map (each the mapped timeline, none for an
+// unmapped value), and the package's timeline count, none when it has no
+// timelines.
 struct TimelineRemap {
-  std::array<std::uint8_t, kParameterTimelineCount> ids{};
+  std::array<std::optional<std::uint8_t>, kParameterTimelineCount> map{};
   std::optional<std::int32_t> timeline_count;
 };
 
-// func_800D4DB0 (5BF94.c:7713): reads a register index and loads the
-// timeline the register's value names. An instance without a parent maps a
-// value 0-3 whose id is non-zero and below the timeline count to timeline
-// id - 1; as in the original, an id equal to the count loads the value.
+// func_800D4DB0 (5BF94.c:7713): loads the timeline the register operand's
+// register value names. An instance without a parent loads the map entry of
+// a value 0-3 when the entry is set and the entry + 1 (the package's
+// timeline id) is below the timeline count; as in the original, an entry for
+// the last timeline loads the value.
 [[nodiscard]] OpcodeStep LoadRegisterTimeline(ScriptCursor& cursor,
                                               const ScriptRegisters& registers,
                                               bool has_parent,
                                               const TimelineRemap& remap,
                                               ScriptEffectHost& host);
 
-// func_800D4E5C (5BF94.c:7728): reads the child script offset and runs a
-// frame of the instance's timeline.
+// func_800D4E5C (5BF94.c:7728): runs a frame of the instance's timeline,
+// whose child effects start at the child script operand.
 [[nodiscard]] OpcodeStep TickTimelineFromScript(ScriptCursor& cursor,
                                                 bool has_timeline,
                                                 ScriptEffectHost& host);
 
-// func_800D4E90 (5BF94.c:7734): branches once no track of the timeline is
-// active; `active_tracks` is its track mask, none without a timeline.
+// func_800D4E90 (5BF94.c:7734): branches to the target once no track of the
+// timeline is active; `active_tracks` is its track mask, none without a
+// timeline.
 [[nodiscard]] OpcodeStep BranchIfTimelineFinished(
     std::optional<std::uint32_t> active_tracks, ScriptCursor& cursor);
 
@@ -334,20 +345,19 @@ struct TimelineRemap {
 // drag.
 [[nodiscard]] ScriptStep RefreshParticleEnvironment(ScriptEffectHost& host);
 
-// func_800D4778 (5BF94.c:7527): reads a script offset and starts a primary
-// instance running the instance's script from it. No shipped program uses the
-// opcode.
+// func_800D4778 (5BF94.c:7527): starts a primary instance running the
+// instance's script from the script operand's instruction. No shipped script
+// uses the opcode.
 [[nodiscard]] OpcodeStep SpawnChildScript(ScriptCursor& cursor,
                                           ScriptEffectHost& host);
 
 // The renderers func_800D47F4 attaches (kScriptBehaviors).
 inline constexpr std::size_t kScriptRenderers = 2;
 
-// func_800D47F4 (5BF94.c:7546): reads a renderer index and the low and high
-// halfwords of its parameters, then attaches the renderer with them, or with
-// the instance's parameter when that is nonzero. A renderer past the
-// kScriptRenderers is refused once its operands are read; the original read
-// past the table.
+// func_800D47F4 (5BF94.c:7546): attaches the renderer operand's renderer
+// with the 32-bit parameter operand, or with the instance's parameter when
+// that is nonzero. A renderer past the kScriptRenderers is refused; the
+// original read past the table.
 [[nodiscard]] OpcodeStep AttachScriptRenderer(ScriptCursor& cursor,
                                               std::int32_t instance_parameter,
                                               ScriptEffectHost& host);
@@ -355,9 +365,8 @@ inline constexpr std::size_t kScriptRenderers = 2;
 // func_800D4910 (5BF94.c:7582): updates the instance's renderers.
 [[nodiscard]] ScriptStep TickScriptRenderers(ScriptEffectHost& host);
 
-// func_800D4BD0 (5BF94.c:7651): reads a register index and emits the
-// particles of the event the register holds, read unsigned as the original
-// did.
+// func_800D4BD0 (5BF94.c:7651): emits the particles of the event the
+// register operand's register holds, read unsigned as the original did.
 [[nodiscard]] OpcodeStep EmitRegisterParticles(ScriptCursor& cursor,
                                                const ScriptRegisters& registers,
                                                ScriptEffectHost& host);

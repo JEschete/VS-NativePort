@@ -37,9 +37,6 @@
 #include "Content/DiscQueue.hpp"
 #include "Content/DiscReaderLive.hpp"
 #include "Core/Memory/WordCopyLive.hpp"
-#include "Effects/EffectResourcesLive.hpp"
-#include "Effects/Package.hpp"
-#include "Effects/Runtime.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Legacy/Psx.hpp"
 #include "TestSupport/RoomInstances.hpp"
@@ -439,30 +436,6 @@ int Tests_AiFrameCache(void) {
              sizeof frame->directions) == 0;
   VS::Battle::Ai::LiveRoomAiTables() = std::move(saved_tables);
   VS::Battle::Ai::savedMovementRandomState = saved_random;
-  return passed;
-}
-
-int Tests_DefaultEffectPackageLoaded(void) {
-  if (sizeof VS::Effects::emptyPackage != 0x5200 ||
-      VS::Effects::emptyPackage[0] != 0x00010A70 ||
-      VS::Effects::emptyPackage[0x51FC / sizeof(std::uint32_t)] != 0) {
-    return 0;
-  }
-  VS::Effects::LiveEffectPackage package = {};
-  VS::Effects::LiveEffectPackage* saved = VS::Effects::package;
-  const uintptr_t base = reinterpret_cast<uintptr_t>(VS::Effects::emptyPackage);
-  VS::Effects::package = &package;
-  VS::Effects::LiveBindEffectPackageBlocks(VS::Effects::emptyPackage);
-  const int passed =
-      package.texture_table_count == 1 && package.animation_count == 19 &&
-      package.timelines->count == 49 && package.curve_block->count == 32 &&
-      package.particle_definitions->count == 46 &&
-      reinterpret_cast<uintptr_t>(package.programs) == base + 0x4B44 &&
-      reinterpret_cast<uintptr_t>(package.parameters) == base + 0x5078 &&
-      reinterpret_cast<uintptr_t>(package.transform_definitions) ==
-          base + 0x50A0 &&
-      reinterpret_cast<uintptr_t>(package.sound_sequences) == base + 0x51BC;
-  VS::Effects::package = saved;
   return passed;
 }
 

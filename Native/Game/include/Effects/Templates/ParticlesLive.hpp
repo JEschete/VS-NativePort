@@ -16,9 +16,9 @@ struct LiveRendererSlot;
 // emitter scratch block, the overlay's emission cursor, the GTE, the BIOS
 // generator, the high-end heap, the texture animation and the frame's ordering
 // table and primitive buffer to ParticleSetHost. Definitions, transforms and
-// curves are read only within the current package's recorded extents
-// (PackageExtents.hpp); a set whose data the package lacks is refused with a
-// diagnostic instead of indexing past it.
+// curves are read only within what the current package binds; a set whose
+// data the package lacks is refused with a diagnostic instead of indexing
+// past it.
 namespace VS::Effects::Templates {
 using ParticleInstance = bool (*)(ParticleCommand, std::int32_t,
                                   ParticleSetHost&);

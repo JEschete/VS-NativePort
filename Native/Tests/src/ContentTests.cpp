@@ -35,14 +35,12 @@
 #include "Content/DataAccess.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/Disc.hpp"
-#include "Content/DiscLayout.hpp"
+#include "Content/EffectPackageLoading.hpp"
 #include "Content/ModuleData.hpp"
 #include "Content/MpdFile.hpp"
 #include "Content/OverlayWorkspaceLive.hpp"
-#include "Content/PFile.hpp"
 #include "Core/Log.hpp"
-#include "Effects/EffectResources.hpp"
-#include "Effects/Package.hpp"
+#include "Effects/EffectTransformDefinitions.hpp"
 #include "Effects/Plugins/Plg044.hpp"
 #include "Effects/Plugins/Plg049.hpp"
 #include "Effects/Plugins/Plg050.hpp"
@@ -91,14 +89,11 @@
 #include "Effects/Plugins/Plg297.hpp"
 #include "Effects/Plugins/Plg300.hpp"
 #include "Effects/Plugins/Plg301.hpp"
-#include "Effects/PurgeTables.hpp"
 #include "Effects/TrailEmitterLive.hpp"
 #include "Effects/Transforms.hpp"
 #include "Legacy/Psx.hpp"
 #include "Movie/MoviePlayer.hpp"
 #include "Render/PageSpace.hpp"
-
-using VS::Content::disc::Locate;
 
 using VS::Core::Math::SVECTOR;
 
@@ -110,7 +105,6 @@ namespace Content = VS::Content;
 namespace Render = VS::Render;
 
 int Tests_ActionDefinitionsLoaded(void);
-int Tests_DefaultEffectPackageLoaded(void);
 int TestsRoomSfxBankBinding(void);
 int TestsDiscReadSizeContract(void);
 int CheckMenuDiscStringsLoaded(void);
@@ -420,7 +414,6 @@ TEST_CASE(
   REQUIRE(VS::Content::LoadModuleData() == 0);
   CheckTemplateReloads();
   CHECK(Tests_ActionDefinitionsLoaded() == 1);
-  CHECK(Tests_DefaultEffectPackageLoaded() == 1);
   CHECK(CheckMenuDiscStringsLoaded() == 1);
   for (const auto& table : VS::Content::ModulePointerTables()) {
     INFO(table.module << " offset " << table.offset);
@@ -496,12 +489,6 @@ void CollectOriginalTrapKinds(const Content::DataStore& store,
   REQUIRE_FALSE(kinds.empty());
 }
 
-struct TrapPackageAuditHost final : VS::Effects::EffectPackageHost {
-  void BindTextureTables(std::span<std::byte>) override {}
-  void BindSoundBank(std::span<std::byte>) override {}
-  std::int32_t BindAuxiliarySound(std::span<std::byte>) override { return 0; }
-};
-
 void CheckTrapSourcePointIndependence(
     std::span<const VS::Effects::TransformDefinition> definitions) {
   std::array<VS::Effects::TransformState, kTrapAuditTransformCapacity> first{};
@@ -520,34 +507,28 @@ void CheckTrapSourcePointIndependence(
   }
 }
 
+// Effect `effect_id`'s converted package (EFFECT/ENNN.P), its transforms bound
+// as the runtime binds them.
 void CheckTrapPackageSourcePoints(const Content::DataStore& store,
-                                  std::uint16_t effect_id,
-                                  std::string_view path) {
-  INFO(path);
-  const auto* entry = store.Find(path);
-  REQUIRE(entry != nullptr);
-  REQUIRE(entry->size <= 65535);
-  CHECK(entry->lba == Locate("EFFECT/E000.P").lba +
-                          VS::Effects::kPackageFiles[effect_id].lba);
-  CHECK(entry->SectorCount() * Content::DataStore::kDataSectorBytes ==
-        VS::Effects::kPackageFiles[effect_id].size);
-  auto bytes = store.ReadAll(*entry);
-  REQUIRE(bytes);
-  TrapPackageAuditHost host;
-  VS::Effects::EffectPackageBlocks blocks;
-  const auto walk = VS::Effects::BindEffectPackageBlocks(
-      std::as_writable_bytes(std::span(*bytes)), blocks, host);
-  REQUIRE(walk.status == VS::Effects::PackageWalkStatus::kEnded);
-  std::array<VS::Effects::TransformDefinition, kTrapAuditTransformCapacity>
-      definitions{};
-  const auto count = VS::Effects::ReadTransformDefinitions(
-      blocks.transform_definitions, definitions);
-  REQUIRE(blocks.transform_definitions.size() %
-              VS::Effects::kTransformDefinitionBytes ==
-          0);
-  REQUIRE(count == blocks.transform_definitions.size() /
-                       VS::Effects::kTransformDefinitionBytes);
-  CheckTrapSourcePointIndependence(std::span(definitions).first(count));
+                                  std::uint16_t effect_id) {
+  INFO("effect " << effect_id);
+  const auto effect = Content::LoadEffectPackage(store, effect_id);
+  if (!effect) {
+    FAIL(effect.error());
+    return;
+  }
+  REQUIRE(*effect != nullptr);
+  if (*effect == nullptr) {
+    return;
+  }
+  const auto& transforms = (*effect)->package.transforms;
+  std::vector<VS::Effects::TransformDefinition> definitions;
+  if (transforms) {
+    std::ranges::transform(*transforms, std::back_inserter(definitions),
+                           VS::Effects::TransformDefinitionOf);
+  }
+  REQUIRE(definitions.size() <= kTrapAuditTransformCapacity);
+  CheckTrapSourcePointIndependence(definitions);
 }
 
 }  // namespace
@@ -563,10 +544,9 @@ TEST_CASE("Initial trap packages do not select their unwritten source point",
   REQUIRE(Content::DataStore::OpenShared(root).has_value());
   const auto* store = Content::DataStore::Get();
   REQUIRE(store != nullptr);
-  constexpr std::array<std::pair<std::uint16_t, std::string_view>, 3> kPackages{
-      {{6, "EFFECT/E006.P"}, {7, "EFFECT/E007.P"}, {8, "EFFECT/E008.P"}}};
-  for (const auto& [effect_id, path] : kPackages) {
-    CheckTrapPackageSourcePoints(*store, effect_id, path);
+  constexpr std::array<std::uint16_t, 3> kPackages{6, 7, 8};
+  for (const std::uint16_t effect_id : kPackages) {
+    CheckTrapPackageSourcePoints(*store, effect_id);
   }
 }
 
@@ -588,10 +568,8 @@ TEST_CASE("Original room trap kinds have bounded source-package mappings",
     INFO("trap kind " << kind);
     REQUIRE(kind < kNonTrapFloorTriggerKind);
     const auto effect = static_cast<std::uint16_t>(kind + 6);
-    const auto* file = store->FindBySector(
-        Locate("EFFECT/E000.P").lba + VS::Effects::kPackageFiles[effect].lba);
-    REQUIRE(file != nullptr);
-    CheckTrapPackageSourcePoints(*store, effect, file->path);
+    REQUIRE(Content::EffectPackagePublished(*store, effect));
+    CheckTrapPackageSourcePoints(*store, effect);
   }
 }
 
@@ -1419,27 +1397,6 @@ struct ActorAssetState {
   }
 };
 
-// A timeline section as the block stores it: its track count word, then each
-// track's header halfword and block-relative data offset.
-struct TimelineTrackEntryFixture {
-  std::uint16_t header{};
-  std::uint16_t data_offset{};
-};
-struct TimelineSectionFixture {
-  std::int32_t track_count{};
-  std::array<TimelineTrackEntryFixture, 2> tracks{};
-};
-static_assert(sizeof(TimelineTrackEntryFixture) ==
-              Content::kPFileTimelineTrackEntryBytes);
-static_assert(offsetof(TimelineSectionFixture, tracks) ==
-              Content::kPFileTimelineHeaderBytes);
-
-struct TimelineBlockFixture {
-  VS::Effects::LiveTimelineTable block{};
-  std::array<std::uint16_t, 2> offsets{};
-  std::array<TimelineSectionFixture, 2> sections{};
-  std::array<std::byte, 16> keys{};
-};
 }  // namespace
 
 TEST_CASE("Overlay workspace claims preserve the owning tag",
@@ -1463,37 +1420,6 @@ TEST_CASE("Overlay workspace release permits a subsequent different owner",
   CHECK(Content::AcquireLiveOverlayWorkspace(2) == 1);
   CHECK(Content::ReleaseLiveOverlayWorkspace(2) == 1);
   CHECK(VS::Content::overlayWorkspaceOwner == 0);
-}
-
-TEST_CASE("Timeline section and track indices retain block-relative offsets",
-          "[content][semantic-names][timeline]") {
-  TimelineBlockFixture fixture;
-  fixture.block.count = 2;
-  for (std::size_t section = 0; section < fixture.sections.size(); ++section) {
-    const std::size_t table_at = offsetof(TimelineBlockFixture, sections) +
-                                 section * sizeof(TimelineSectionFixture);
-    fixture.offsets[section] = static_cast<std::uint16_t>(table_at);
-    auto& table = fixture.sections[section];
-    table.track_count = 2;
-    for (std::size_t track = 0; track < table.tracks.size(); ++track) {
-      table.tracks[track].data_offset = static_cast<std::uint16_t>(
-          offsetof(TimelineBlockFixture, keys) + section * 8 + track * 4);
-    }
-  }
-  const auto block = std::as_bytes(std::span(&fixture, 1));
-  const auto data_offset = [](const Content::PFileTimelineTrack& entry) {
-    return entry.data_offset;
-  };
-  for (std::size_t section = 0; section < fixture.sections.size(); ++section) {
-    CHECK(Content::PFileTimelineSection(block, section) ==
-          offsetof(TimelineBlockFixture, sections) +
-              section * sizeof(TimelineSectionFixture));
-    for (std::size_t track = 0; track < 2; ++track) {
-      CHECK(Content::PFileTimelineTrackEntry(block, section, track)
-                .transform(data_offset) ==
-            offsetof(TimelineBlockFixture, keys) + section * 8 + track * 4);
-    }
-  }
 }
 
 TEST_CASE("Sequence release distinguishes actor slots from one-based banks",

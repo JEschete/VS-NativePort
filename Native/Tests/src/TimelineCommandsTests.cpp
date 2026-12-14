@@ -7,10 +7,12 @@
 #include <span>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "Content/EffectPackage.hpp"
 #include "Effects/Runtime.hpp"
 #include "Effects/Timeline.hpp"
 #include "Effects/TimelineCommands.hpp"
@@ -206,8 +208,11 @@ class RecordingControlHost final : public fx::ActionControlHost {
   bool more_keys_;
 };
 
-constexpr std::uint16_t Timing(std::uint16_t command, std::uint16_t frame) {
-  return static_cast<std::uint16_t>((command << 9) | frame);
+// The key performing `command` with `operands` on timeline frame `due`.
+constexpr VS::Content::EffectActionKey Key(
+    std::uint8_t command, std::uint16_t due,
+    std::array<std::uint8_t, 2> operands = {}) {
+  return {.due = due, .command = command, .operands = operands};
 }
 
 fx::LiveTransformSlot& MotionOf(fx::LiveEffectInstance& instance,
@@ -222,13 +227,13 @@ InstanceBytes BytesOf(const fx::LiveEffectInstance& instance) {
   return bytes;
 }
 
-// An action-control track (kind 12) over `keys`, at its first key.
-// The keys are word-aligned, as in the timeline block.
-fx::LiveTimelineTrack ControlTrack(std::span<const fx::ActionControlKey> keys) {
+// An action-control track (kind 12) running `definition`, at its first key.
+fx::LiveTimelineTrack ControlTrack(const VS::Content::EffectTrack& definition) {
   fx::LiveTimelineTrack track{};
-  track.keys = reinterpret_cast<const std::uint32_t*>(keys.data());
+  track.definition = &definition;
   track.header.kind = 12;
-  track.header.key_count = static_cast<std::uint8_t>(keys.size());
+  track.header.key_count = static_cast<std::uint8_t>(
+      std::get<VS::Content::EffectActionTrack>(definition).keys.size());
   return track;
 }
 }  // namespace
@@ -268,8 +273,7 @@ TEST_CASE("Transform and timeline flag commands change only their bits",
 
 TEST_CASE("Action-control keys run once due and then advance the track",
           "[timeline-commands]") {
-  const fx::ActionControlKey focus{
-      .timing = Timing(13, 0x40), .operand0 = 2, .operand1 = 9};
+  const VS::Content::EffectActionKey focus = Key(13, 0x40, {2, 9});
   RecordingControlHost waiting(true);
   CHECK(fx::TickActionControlTrack(focus, 0x3F, waiting));
   CHECK(waiting.performed.empty());
@@ -286,17 +290,31 @@ TEST_CASE("Action-control keys run once due and then advance the track",
 
 TEST_CASE("Action-control keys past the commands or the frame only wait",
           "[timeline-commands]") {
-  // A negative timeline frame never matches the key's nine frame bits.
+  // A negative timeline frame never matches a key's due frame.
   RecordingControlHost negative(true);
-  CHECK(fx::TickActionControlTrack({.timing = Timing(0, 0x1FF)}, -1, negative));
+  CHECK(fx::TickActionControlTrack(Key(0, 0x1FF), -1, negative));
   CHECK(negative.advances == 0);
 
   // Commands from 16 on do nothing but still advance the track.
   RecordingControlHost unknown(true);
-  CHECK(fx::TickActionControlTrack({.timing = Timing(16, 5)}, 5, unknown));
-  CHECK(fx::TickActionControlTrack({.timing = Timing(127, 5)}, 5, unknown));
+  CHECK(fx::TickActionControlTrack(Key(16, 5), 5, unknown));
+  CHECK(fx::TickActionControlTrack(Key(127, 5), 5, unknown));
   CHECK(unknown.performed.empty());
   CHECK(unknown.advances == 2);
+}
+
+TEST_CASE("Action-control keys run on due frames past the original's nine bits",
+          "[timeline-commands]") {
+  // The byte form held the due frame in nine bits; frame 600 is not frame 88.
+  RecordingControlHost early(true);
+  CHECK(fx::TickActionControlTrack(Key(6, 600), 88, early));
+  CHECK(early.advances == 0);
+  RecordingControlHost due(true);
+  CHECK(fx::TickActionControlTrack(Key(6, 600), 600, due));
+  CHECK(due.performed ==
+        std::vector<fx::ActionControl>{
+            {.command = fx::ActionControlCommand::kHoldTimelineFrame}});
+  CHECK(due.advances == 1);
 }
 
 TEST_CASE("Live transform commands update the instance's own transforms",
@@ -331,10 +349,8 @@ TEST_CASE("Live action-control track runs due keys on the instance",
           "[timeline-commands]") {
   static fx::LiveEffectTimeline timeline;
   static fx::LiveEffectInstance instance{};
-  alignas(std::uint32_t) static std::array<fx::ActionControlKey, 2> keys{{
-      {.timing = Timing(6, 12), .operand0 = 0, .operand1 = 0},
-      {.timing = Timing(5, 12), .operand0 = 4, .operand1 = 0},
-  }};
+  static const VS::Content::EffectTrack keys =
+      VS::Content::EffectActionTrack{.keys = {Key(6, 12), Key(5, 12, {4, 0})}};
   timeline.frame = 12;
   instance.context.timeline = &timeline;
   fx::LiveTimelineTrack track = ControlTrack(keys);
@@ -355,10 +371,8 @@ TEST_CASE("Live action-control track refuses a missing or unread key",
           "[timeline-commands]") {
   static fx::LiveEffectTimeline timeline;
   static fx::LiveEffectInstance instance{};
-  alignas(std::uint32_t) static std::array<fx::ActionControlKey, 2> keys{{
-      {.timing = Timing(6, 0), .operand0 = 0, .operand1 = 0},
-      {.timing = Timing(6, 0), .operand0 = 0, .operand1 = 0},
-  }};
+  static const VS::Content::EffectTrack keys =
+      VS::Content::EffectActionTrack{.keys = {Key(6, 0), Key(6, 0)}};
   instance.context.timeline = &timeline;
   fx::LiveTimelineTrack track = ControlTrack(keys);
 
@@ -371,8 +385,13 @@ TEST_CASE("Live action-control track refuses a missing or unread key",
   instance.context.timeline = nullptr;
   track.key_index = 0;
   CHECK(fx::LiveTickActionControlTrack(&instance, &track) == 0);
-  track.keys = nullptr;
+  track.definition = nullptr;
   instance.context.timeline = &timeline;
+  CHECK(fx::LiveTickActionControlTrack(&instance, &track) == 0);
+  // A track of another kind has no action-control key.
+  static const VS::Content::EffectTrack shakes =
+      VS::Content::EffectShakeTrack{.keys = {{}, {}}};
+  track.definition = &shakes;
   CHECK(fx::LiveTickActionControlTrack(&instance, &track) == 0);
   CHECK(timeline.flags == 0);
 }
