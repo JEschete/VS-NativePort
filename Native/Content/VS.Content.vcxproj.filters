@@ -150,6 +150,18 @@
     <ClCompile Include="src\EtmFile.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\EventOpcodeCatalog.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="src\EventScript.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="src\EventScriptJson.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="src\EventScriptLoading.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\FieldLocationCatalog.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -523,6 +535,12 @@
       <Filter>include\Content</Filter>
     </ClInclude>
     <ClInclude Include="include\Content\EtmFile.hpp">
+      <Filter>include\Content</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Content\EventScript.hpp">
+      <Filter>include\Content</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Content\EventScriptLoading.hpp">
       <Filter>include\Content</Filter>
     </ClInclude>
     <ClInclude Include="include\Content\FieldLocationCatalog.hpp">

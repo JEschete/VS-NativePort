@@ -1,0 +1,54 @@
+{
+  "schema": "vs.event-script",
+  "schema_version": 1,
+  "id": "event-0900",
+  "script": {
+    "instructions": [
+      {
+        "op": "branch_unless_flag_compares_immediate",
+        "test": "at_least",
+        "flag": 171,
+        "immediate": 3,
+        "target": "label-0"
+      },
+      {
+        "op": "show_dialog_text",
+        "box": 0,
+        "text": "line-0",
+        "no_wait": false
+      },
+      {
+        "op": "play_vibration_pattern",
+        "pattern_selector": 0
+      },
+      {
+        "label": "label-0",
+        "op": "wait_frames",
+        "frames": 20
+      },
+      {
+        "op": "finish_event_ff"
+      }
+    ],
+    "text": [
+      {
+        "id": "line-0",
+        "markup": "Ashley{code:F6,EF}{glyph:E0}\n{confirm}"
+      }
+    ],
+    "vibrations": {
+      "0": {
+        "small_motor": {
+          "steps": [],
+          "end_level": 0
+        },
+        "large_motor": {
+          "steps": [
+            [3, 255]
+          ],
+          "end_level": 180
+        }
+      }
+    }
+  }
+}

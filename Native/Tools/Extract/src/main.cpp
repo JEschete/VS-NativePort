@@ -41,6 +41,7 @@
 #include "Extract/EnemyGraphConversion.hpp"
 #include "Extract/EsqConversion.hpp"
 #include "Extract/EtmConversion.hpp"
+#include "Extract/EventScriptConversion.hpp"
 #include "Extract/FarConversion.hpp"
 #include "Extract/FieldLocationsConversion.hpp"
 #include "Extract/ImageConversion.hpp"
@@ -104,6 +105,7 @@ int Usage() {
       "  VS.Extract ending-results <datadir> [--force]\n"
       "  VS.Extract credits-font <datadir> [--force]\n"
       "  VS.Extract credits-timeline <datadir> [--force]\n"
+      "  VS.Extract events   <datadir> [--force]\n"
       "  VS.Extract field-locations <datadir> [--force]\n"
       "  VS.Extract action-categories <datadir> [--force]\n"
       "  VS.Extract actions  <datadir> [--force]\n"
@@ -309,6 +311,10 @@ int UpgradeAuthoring(const fs::path& root) {
   if (auto credits = Extract::ConvertDiscCreditsTimeline(root, false);
       !credits) {
     VS::Core::LogError("extract", "credits timeline: {}", credits.error());
+    return 1;
+  }
+  if (auto events = Extract::ConvertDiscEvents(root, false); !events) {
+    VS::Core::LogError("extract", "events: {}", events.error());
     return 1;
   }
   if (auto bestiary = Extract::ConvertBestiary(root, false); !bestiary) {
@@ -763,6 +769,10 @@ int ConvertTables(const fs::path& root, bool force) {
     VS::Core::LogError("extract", "credits timeline: {}", credits.error());
     return 1;
   }
+  if (auto events = Extract::ConvertDiscEvents(root, force); !events) {
+    VS::Core::LogError("extract", "events: {}", events.error());
+    return 1;
+  }
   if (auto learning = Extract::ConvertDiscLearning(root, force); !learning) {
     VS::Core::LogError("extract", "learning: {}", learning.error());
     return 1;
@@ -1083,6 +1093,7 @@ constexpr std::array kTableCommands{
     TableCommand{"credits-font", &Extract::ConvertDiscCreditsFont, {}},
     TableCommand{"credits-timeline", &Extract::ConvertDiscCreditsTimeline,
                  "credits timeline"},
+    TableCommand{"events", &Extract::ConvertDiscEvents, {}},
     TableCommand{"field-locations", &Extract::ConvertDiscFieldLocations, {}},
     TableCommand{"learning", &Extract::ConvertDiscLearning, {}},
 };

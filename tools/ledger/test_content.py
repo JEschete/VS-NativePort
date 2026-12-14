@@ -260,6 +260,30 @@ class ContentLedgerTests(unittest.TestCase):
         shutil.rmtree(self.fixture.root / "Native" / "data")
         self.assertEqual(self.fixture.rules(), [])
 
+    def test_only_an_all_zero_event_slot_is_skipped_and_the_subroutine_is_a_section(self) -> None:
+        slots = {"EVENT/0000.EVT": b"\0" * content.EVENT_SLOT_BYTES,
+                 "EVENT/0001.EVT": b"\1" + b"\0" * (content.EVENT_SLOT_BYTES - 1)}
+        subroutine = {"id": "events.subroutine", "source": "BATTLE/BATTLE.PRG", "converter": "evt-json",
+                      "files": ["events/subroutine.json"]}
+        self.fixture.data([*FILES, *((path, content.EVENT_SLOT_BYTES, "raw") for path in slots),
+                           ("BATTLE/BATTLE.PRG", 600000, "raw")], [OUTPUT, subroutine])
+        for path, data in slots.items():
+            target = self.fixture.root / "Native" / "data" / "disc" / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
+        content.sync(self.fixture.root)
+        rows = self.fixture.rows()
+        self.assertEqual([(rows[path]["status"], rows[path]["kind"], rows[path]["notes"]) for path in slots], [
+            ("skipped", "placeholder", content.EVENT_SLOT_REASON),
+            ("unconverted", "event script", "converts under #202"),
+        ])
+        program = rows["BATTLE/BATTLE.PRG"]
+        self.assertEqual((program["status"], program["converter"]), ("unconverted", ""))
+        self.assertIn("partial events.subroutine (evt-json; the built-in event subroutine", program["notes"])
+        self.assertEqual(self.fixture.rules(), [])
+        shutil.rmtree(self.fixture.root / "Native" / "data")
+        self.assertEqual(self.fixture.rules(), [])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -95,6 +95,7 @@ inline constexpr std::array kRequiredConverters{
     ConverterVersion{.name = "zud-json", .version = 2},
     ConverterVersion{.name = "znd-tables", .version = 17},
     ConverterVersion{.name = "mpd-room", .version = 10},
+    ConverterVersion{.name = "evt-json", .version = 1},
     ConverterVersion{.name = "wave-bank", .version = 1},
     ConverterVersion{.name = "xa-flac", .version = 1},
     ConverterVersion{.name = "str-mkv", .version = 1},

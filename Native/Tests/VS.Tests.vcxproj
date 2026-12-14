@@ -235,6 +235,7 @@
     <ClCompile Include="src\EventScreenTweensTests.cpp" />
     <ClCompile Include="src\EventScriptActorCommandsTests.cpp" />
     <ClCompile Include="src\EventScriptAudioCommandsTests.cpp" />
+    <ClCompile Include="src\EventScriptContentTests.cpp" />
     <ClCompile Include="src\EventScriptDialogCommandsTests.cpp" />
     <ClCompile Include="src\EventScriptEffectCommandsTests.cpp" />
     <ClCompile Include="src\EventScriptTestCases.cpp" />

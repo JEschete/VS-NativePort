@@ -69,7 +69,7 @@ Native\data\
     actors\<ETM>\<MODEL>.png       (actor-bound texture regions + .image.json, §6.2.1, §6.2.2)
     zone\<ZONE>\<nn>.png           (a zone's texture table TIMs + .image.json, §6.9)
   ui\                              (menu art, title art, illustrations as PNG + layout JSON)
-  events\<id>.json                 (EVT event scripts as decoded command lists; text by string id)
+  events\<id>.json                 (EVT event scripts as typed instruction lists; dialog lines as markup)
   effects\<id>.json + textures     (EFFECT .P/.FBT/.FBC data)
   audio\
     banks\<bank>\bank.json         (versioned instrument metadata and original provenance)

@@ -73,6 +73,7 @@
     <ClCompile Include="src\EnemySource.cpp" />
     <ClCompile Include="src\EsqConversion.cpp" />
     <ClCompile Include="src\EtmConversion.cpp" />
+    <ClCompile Include="src\EventScriptConversion.cpp" />
     <ClCompile Include="src\FarConversion.cpp" />
     <ClCompile Include="src\FieldLocationsConversion.cpp" />
     <ClCompile Include="src\ImageConversion.cpp" />
@@ -125,6 +126,7 @@
     <ClInclude Include="include\Extract\EnemySource.hpp" />
     <ClInclude Include="include\Extract\EsqConversion.hpp" />
     <ClInclude Include="include\Extract\EtmConversion.hpp" />
+    <ClInclude Include="include\Extract\EventScriptConversion.hpp" />
     <ClInclude Include="include\Extract\FarConversion.hpp" />
     <ClInclude Include="include\Extract\FieldLocationsConversion.hpp" />
     <ClInclude Include="include\Extract\ImageConversion.hpp" />

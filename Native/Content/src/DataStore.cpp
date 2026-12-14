@@ -34,6 +34,7 @@
 #include "Content/EnemyCatalogLoading.hpp"
 #include "Content/EsqFile.hpp"
 #include "Content/EtmFile.hpp"
+#include "Content/EventScript.hpp"
 #include "Content/MovieEncoder.hpp"
 #include "Content/ResultImages.hpp"
 #include "Content/RoomDefinition.hpp"
@@ -129,8 +130,11 @@ struct ConvertedType {
   // How many outputs, each with its own files, a source has (one per image);
   // null when a source has one output, or aliases sharing its files.
   std::size_t (*outputs_of)(std::string_view source) = nullptr;
+  // One more source the converter reads part of, by exact path.
+  std::string_view also = {};
 
   [[nodiscard]] bool Matches(std::string_view path) const {
+    if (!also.empty() && path == also) return true;
     if (exact) return path == prefix;
     return path.starts_with(prefix) && path.ends_with(extension);
   }
@@ -177,6 +181,8 @@ constexpr std::array kConvertedTypes{
     ConvertedType{"", kZudExtension, kZudArchetypeConverterName, kRawForm},
     ConvertedType{"", kZndExtension, kZndTableConverterName, kRawForm},
     ConvertedType{"", kRoomExtension, kRoomConverterName, kRawForm},
+    ConvertedType{"EVENT/", ".EVT", kEventScriptConverter.name, kRawForm, false,
+                  nullptr, kEventSubroutineSource},
     ConvertedType{kWaveBankPrefix, kWaveBankExtension, kWaveBankConverterName,
                   kRawForm},
     ConvertedType{"", kXaExtension, kXaFlacConverterName, "stream"},
@@ -213,23 +219,30 @@ std::string_view RerunFor(std::string_view converter) {
     return " (run VS.Extract field-locations <dir>)";
   }
   if (converter == kRoomConverterName) return " (run VS.Extract rooms <dir>)";
+  if (converter == kEventScriptConverter.name) {
+    return " (run VS.Extract events <dir>)";
+  }
   return converter == kMaterialConverterName || converter == kItemConverterName
              ? " (run VS.Extract tables <dir>)"
              : kRerun;
 }
 
-// Whether `entry` is an empty placeholder: no bytes, or one zero byte (the
-// unused SOUND, MUSIC and SE slots), which no converter reads.
+// Whether `entry` is an empty placeholder, which no converter reads: no
+// bytes, one zero byte (the unused SOUND, MUSIC and SE slots), or a small
+// file of zeros (the 411 unused EVENT slots, 6144 bytes each).
 std::expected<bool, std::string> IsPlaceholder(const DataStore& store,
                                                const DataStore::Entry& entry) {
-  if (entry.form != kRawForm || entry.size > 1) return false;
+  constexpr u64 kZeroPlaceholderBytes = 0x1800;
+  if (entry.form != kRawForm || entry.size > kZeroPlaceholderBytes) {
+    return false;
+  }
   if (entry.size == 0) return true;
-  std::array<u8, 1> byte{};
-  if (!store.Read(entry, 0, byte)) {
+  std::vector<u8> bytes(static_cast<std::size_t>(entry.size));
+  if (!store.Read(entry, 0, bytes)) {
     return std::unexpected("cannot read " +
                            Platform::PathText(store.FileOf(entry)));
   }
-  return byte[0] == 0;
+  return std::ranges::all_of(bytes, [](u8 value) { return value == 0; });
 }
 
 // The SHA-256 of each extracted file one check has read: many outputs share

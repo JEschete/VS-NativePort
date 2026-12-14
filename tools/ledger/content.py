@@ -9,8 +9,8 @@ per disc file with its kind, decoder, converter, outputs, round-trip result and 
 Native\\data\\files.tsv (every disc file) and
 Native\\data\\manifest.json (the registered conversions), so it needs an extracted disc. A file that is the source of a
 whole-file manifest output is `converted`; registered section-only imports remain `unconverted` with a precise
-partial note. A placeholder (no bytes, or one zero byte), or a file section 6.1 drops, is `skipped`
-with its reason;
+partial note. A placeholder (no bytes, one zero byte, or an all-zero event slot), or a file section 6.1 drops, is
+`skipped` with its reason;
 every other file is `unconverted`, noting the issue that converts it. A converted row has `round_trip=pass` only when
 every disc-corpus test named for its converter in EVIDENCE is a Catch2 TEST_CASE cited by a passing VERIFY_LEDGER
 record. --check needs no disc: it checks every row against these rules, the evidence and the runtime's converter list,
@@ -39,6 +39,9 @@ NOT_APPLICABLE = "n/a"
 PLACEHOLDER = "placeholder"
 # An unused slot: a file of no bytes, or of one zero byte (the runtime's DataStore.cpp IsPlaceholder), by size.
 PLACEHOLDER_REASONS = {0: "zero-byte placeholder", 1: "one-byte zero placeholder"}
+# An event slot the disc fills with zeros has no header, code or text, so evt-json registers nothing for it.
+EVENT_SLOT_BYTES = 6144
+EVENT_SLOT_REASON = "all-zero event slot; no header, code or text to convert"
 RUNTIME_CONVERTER = re.compile(r'ConverterVersion\{\s*\.name\s*=\s*"(?P<name>[^"]+)"')
 # A table output is not evidence that its entire containing executable migrated.
 SECTION_CONVERTERS = {
@@ -123,6 +126,13 @@ SAVE_SCREEN_SECTIONS = {
     "text.ui.save-screen": (
         "MENU/MCMAN.BIN", "MCMAN entries 0-40, the screen messages; the location names (entries 41-136) and "
         "padding preserved offline only",
+    ),
+}
+# evt-json converts whole EVENT files, and from BATTLE.PRG only the event subroutine its code holds.
+EVENT_SECTIONS = {
+    "events.subroutine": (
+        "BATTLE/BATTLE.PRG", "the built-in event subroutine, 132 code bytes at 0x8135C; with the event script "
+        "schema",
     ),
 }
 # The title images TITLE.PRG holds beside its code (G02019-G02024, G02089, G02143).
@@ -224,6 +234,7 @@ DECODERS = {
     "zud-json": "Content::DecodeZudFile",
     "znd-tables": "Content::DecodeZndFile",
     "mpd-room": "Content::DecodeMpdFile + Content::DecodeRoom",
+    "evt-json": "Content::DecodeEventScriptBytes",
     "syd-recipe-csv": "Extract::DecodeSydRecipes",
     "wep-gltf": "Content::DecodeWep",
     "wave-bank": "Content::DecodeAudioBank",
@@ -283,6 +294,7 @@ EVIDENCE = {
     "mpd-room": ("Extracted MPD files decode and rebuild their exact bytes",
                  "Every extracted room converts whole and rebuilds exactly",
                  "Every extracted room loads from its conversion"),
+    "evt-json": ("Converted event scripts load and rebuild their disc files",),
     "syd-recipe-csv": ("Extracted workshop recipe files convert to tables exactly",
                        "Original blade recipe produces the inspected ordered result",
                        "Original shield and armor recipes use their distinct material tables"),
@@ -360,9 +372,27 @@ def read_disc_files(data: Path) -> list[dict[str, str]]:
         return list(csv.DictReader(stream, delimiter="\t"))
 
 
+def is_event_slot(path: str, size: int) -> bool:
+    """Whether `path` has an event slot's shape; only its extracted bytes show whether the slot is empty."""
+    return path.startswith("EVENT/") and path.endswith(".EVT") and size == EVENT_SLOT_BYTES
+
+
+def skip_reason(path: str, size: int) -> str | None:
+    """The reason a skipped row's notes start with, from its path and size alone."""
+    return (DROPPED.get(path) or PLACEHOLDER_REASONS.get(size)
+            or (EVENT_SLOT_REASON if is_event_slot(path, size) else None))
+
+
 def placeholder_reason(data: Path, entry: dict[str, str]) -> str | None:
     """Why the extracted disc file `entry` is an unused slot, or None when it holds content."""
     size = int(entry["size"])
+    if is_event_slot(entry["path"], size):
+        extracted = data / "disc" / entry["path"]
+        if entry["form"] != "raw":
+            return None
+        if not extracted.is_file():
+            raise SystemExit(f"{extracted} is missing; extract the disc again")
+        return EVENT_SLOT_REASON if not extracted.read_bytes().strip(b"\0") else None
     if size == 1:
         extracted = data / "disc" / entry["path"]
         if entry["form"] != "raw":
@@ -410,6 +440,11 @@ def expected_rows(root: Path, evidence: Evidence) -> list[dict[str, str]]:
         elif output["converter"] == "save-screen" and output["id"] in SAVE_SCREEN_SECTIONS:
             source, extent = SAVE_SCREEN_SECTIONS[output["id"]]
             section = (source, output["id"], extent)
+        elif output["converter"] == "evt-json" and not output["source"].startswith("EVENT/"):
+            event_section = EVENT_SECTIONS.get(output["id"])
+            if event_section is None:
+                raise SystemExit(f"{output['id']}: invalid section-only conversion registration")
+            section = (event_section[0], output["id"], event_section[1])
         elif output["converter"] == "title-png":
             title_section = TITLE_SECTIONS.get(output["id"])
             if title_section is None:
@@ -515,7 +550,7 @@ def check_row(row: dict[str, str], runtime: set[str], evidence: Evidence) -> lis
         return [("size-invalid", f"size {row['size']!r} is not a byte count")]
     size = int(row["size"])
     kind = kind_of(path)
-    placeholder = status == "skipped" and path not in DROPPED and size in PLACEHOLDER_REASONS
+    placeholder = status == "skipped" and path not in DROPPED and skip_reason(path, size) is not None
     expected_kind = PLACEHOLDER if placeholder else kind.name if kind else None
     if expected_kind is None:
         found.append(("kind-unknown", "no RULES entry for its directory and extension"))
@@ -540,11 +575,12 @@ def check_row(row: dict[str, str], runtime: set[str], evidence: Evidence) -> lis
         elif row["round_trip"] not in {"pass", "pending"}:
             found.append(("round-trip-invalid", f"round_trip {row['round_trip']!r} for a converted file"))
     elif status == "skipped":
-        # Without the extracted data a one-byte file's byte is unknown; --check against the data compares it.
-        reason = DROPPED.get(path) or PLACEHOLDER_REASONS.get(size)
+        # Without the extracted data a one-byte file's byte and an event slot's bytes are unknown; --check against
+        # the data compares them.
+        reason = skip_reason(path, size)
         if reason is None:
-            found.append(("skip-unexplained", "only placeholders (no bytes or one zero byte) and DROPPED files are "
-                          "skipped"))
+            found.append(("skip-unexplained", "only placeholders (no bytes, one zero byte or an all-zero event "
+                          "slot) and DROPPED files are skipped"))
         elif not row["notes"].startswith(reason):
             found.append(("skip-reason-missing", f"notes must start with the reason {reason!r}"))
         if (*resolved, row["round_trip"]) != (NOT_APPLICABLE,) * 4:

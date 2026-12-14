@@ -1819,6 +1819,50 @@ class WepModelSchemaTests(SchemaChecks, unittest.TestCase):
         self.assertEqual(self.errors(document), [])
 
 
+class EventScriptSchemaTests(SchemaChecks, unittest.TestCase):
+    """vs.event-script (Content/EventScript.hpp), events/<id>.json (#202)."""
+
+    schema_file = "events/event-script.schema.json"
+    header = "EventScript.hpp"
+    constant = "kEventScriptSchema"
+    fixture = "sample-event.json"
+    fixture_directory = "events"
+
+    def edits(self) -> dict:
+        def script(d: dict) -> dict:
+            return d["script"]
+
+        return {
+            "a newer version": lambda d: d.update(schema_version=2),
+            "an unknown member": lambda d: script(d).update(extra=1),
+            "an uppercase id": lambda d: d.update(id="Event-0900"),
+            "an unknown operation": lambda d: script(d)["instructions"][1].update(
+                op="wait_forever"
+            ),
+            "an instruction without op": lambda d: script(d)["instructions"][1].pop(
+                "op"
+            ),
+            "a line without markup": lambda d: script(d)["text"][0].pop("markup"),
+            "a ninth vibration pattern": lambda d: script(d)["vibrations"].update(
+                {"8": script(d)["vibrations"]["0"]}
+            ),
+            "a motor level past 255": lambda d: script(d)["vibrations"]["0"][
+                "large_motor"
+            ].update(end_level=256),
+        }
+
+    def test_more_instructions_than_the_original_file_holds_are_valid(
+        self,
+    ) -> None:
+        document = copy.deepcopy(self.sample)
+        wait = document["script"]["instructions"][3]
+        document["script"]["instructions"][3:3] = [
+            {"op": "wait_frames", "frames": 1} for _ in range(4000)
+        ]
+        self.assertEqual(wait["label"], "label-0")
+        self.assertEqual(self.errors(document), [])
+
+
 class ModelColdReadTests(unittest.TestCase):
     """The seeded character model cold read (#203, SHP_COLD_READ.md).
 

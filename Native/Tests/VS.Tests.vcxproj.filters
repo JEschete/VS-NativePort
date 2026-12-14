@@ -609,6 +609,9 @@
     <ClCompile Include="src\EventScriptAudioCommandsTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\EventScriptContentTests.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\EventScriptDialogCommandsTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
