@@ -101,7 +101,11 @@ history. Verify each change with the smallest builds, Catch2 tags, replays and q
 - Change the plan, the asset pipeline and ledger prose only when a contract, decision or status changes. Do not add
   test counts, commits, CI runs or session narratives to them. When documents change, run
   `python tools\lint\doc_budget.py --check`; split by topic or remove history rather than raising a budget.
-- Retain referenced verification evidence; clean only disposable scratch intermediates.
+- Keep `build\` to what the current work needs (owner, 2026-12-13). Its standing contents are the `Debug` and
+  `Release` binaries and `obj`, `Debug\replay-saves`, `duckstation`, the glTF tools and `quality`. Put an issue's
+  evidence in `build\evidence-<issue>`. Once the issue's evidence is posted, delete that folder and every scratch
+  file, data copy, run and capture directory, `combat-lab`/`game-logs` output and `-before` binary. Check that the
+  folder stays near 10 GB at each issue boundary.
 
 ## Stopping
 
