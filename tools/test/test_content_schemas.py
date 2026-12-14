@@ -2082,6 +2082,52 @@ class EventColdReadTests(unittest.TestCase):
                 self.assertEqual([error.message for error in errors], [])
 
 
+class EffectPackageSchemaTests(SchemaChecks, unittest.TestCase):
+    """vs.effect-package (Content/EffectPackage.hpp), effects/<slug>.json (#216)."""
+
+    schema_file = "effects/effect-package.schema.json"
+    header = "EffectPackage.hpp"
+    constant = "kEffectPackageSchema"
+    fixture = "sample-effect.json"
+    fixture_directory = "effects"
+
+    def edits(self) -> dict:
+        def package(d: dict) -> dict:
+            return d["package"]
+
+        def sprite(d: dict) -> dict:
+            return package(d)["sprites"]["sprites"][0]
+
+        def tracks(d: dict) -> list:
+            return package(d)["timelines"][0]["tracks"]
+
+        return {
+            "a newer version": lambda d: d.update(schema_version=2),
+            "an unknown member": lambda d: d.update(extra=1),
+            "an id outside the effect domain": lambda d: d.update(id="image.sample"),
+            "an unknown blend": lambda d: sprite(d).update(blend="glow"),
+            "a texel column past 255": lambda d: sprite(d).update(u=256),
+            "three corners": lambda d: sprite(d).update(corners=[0] * 6),
+            "an unknown track type": lambda d: tracks(d)[0].update(type="sparks"),
+            "a colour shift past a signed byte": lambda d: tracks(d)[2]["keys"][
+                0
+            ].update(red=200),
+            "an unknown script op": lambda d: package(d)["script"][0].update(
+                op="tick_sparkles"
+            ),
+            "a curve value past 255": lambda d: package(d)["curves"][0].__setitem__(
+                0, 256
+            ),
+            "a transform count past 255": lambda d: package(d)["parameters"].update(
+                transform_count=256
+            ),
+            "a sound program that is not hex": lambda d: package(d)[
+                "sound_programs"
+            ].__setitem__(1, "zz"),
+            "a missing block member": lambda d: package(d).pop("particles"),
+        }
+
+
 class ModelColdReadTests(unittest.TestCase):
     """The seeded character model cold read (#203, SHP_COLD_READ.md).
 

@@ -1,0 +1,551 @@
+{
+  "schema": "vs.effect-package",
+  "schema_version": 1,
+  "id": "effect.sample-spark",
+  "source": "EFFECT/E900.P",
+  "source_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "package": {
+    "texture_binding": {
+      "pages": [
+        {
+          "slot": 2,
+          "image": "image.effect.sample_spark"
+        }
+      ],
+      "palette": {
+        "slot": 1,
+        "image": "image.effect.sample_spark.palette"
+      }
+    },
+    "sprites": {
+      "channels": [
+        {
+          "frames": [
+            {
+              "first": 0,
+              "count": 1
+            },
+            {
+              "first": 1,
+              "count": 2
+            }
+          ]
+        }
+      ],
+      "sprites": [
+        {
+          "page": {
+            "image": "image.effect.sample_spark"
+          },
+          "u": 16,
+          "v": 32,
+          "width": 8,
+          "height": 8,
+          "depth": "indexed8",
+          "blend": "add",
+          "palette": {
+            "image": "image.effect.sample_spark.palette",
+            "row": 0,
+            "entry": 0
+          },
+          "corners": [-4, -4, 4, -4, -4, 4, 4, 4]
+        },
+        {
+          "page": {
+            "image": "image.effect.sample_spark"
+          },
+          "u": 0,
+          "v": 0,
+          "width": 16,
+          "height": 12,
+          "depth": "indexed4",
+          "blend": "subtract",
+          "palette": {
+            "image": "image.effect.sample_spark.palette",
+            "row": 1,
+            "entry": 0
+          },
+          "corners": [-8, -6, 8, -6, -8, 6, 8, 6]
+        },
+        {
+          "page": {
+            "image": "image.effect.sample_spark"
+          },
+          "u": 40,
+          "v": 8,
+          "width": 12,
+          "height": 16,
+          "depth": "indexed8",
+          "blend": "average",
+          "palette": {
+            "image": "image.effect.sample_spark.palette",
+            "row": 0,
+            "entry": 0
+          },
+          "corners": [-6, -12, 6, -12, -6, 4, 6, 4]
+        }
+      ]
+    },
+    "sprite_programs": [
+      {
+        "steps": [
+          {
+            "op": "move",
+            "x": 2,
+            "y": -1
+          },
+          {
+            "op": "show_frame",
+            "frame": 0,
+            "hold": 4,
+            "depth": 1
+          },
+          {
+            "op": "show_frame",
+            "frame": 1,
+            "hold": 6,
+            "depth": 0
+          },
+          {
+            "op": "restart"
+          }
+        ]
+      },
+      {
+        "steps": [
+          {
+            "op": "show_frame",
+            "frame": 1,
+            "hold": 2,
+            "depth": 0
+          },
+          {
+            "op": "stop"
+          }
+        ]
+      }
+    ],
+    "timelines": [
+      {
+        "tracks": [
+          {
+            "type": "particles",
+            "keys": [
+              {
+                "due": 0,
+                "duration": 8,
+                "variant": 0,
+                "particle": 0,
+                "transparency": 0
+              },
+              {
+                "due": 12,
+                "duration": 4,
+                "variant": 2,
+                "particle": 0,
+                "transparency": 1
+              }
+            ]
+          },
+          {
+            "type": "sounds",
+            "keys": [
+              {
+                "due": 2,
+                "sound": 1,
+                "source": "package",
+                "position": "transform",
+                "transform": 0
+              }
+            ]
+          },
+          {
+            "type": "colours",
+            "target": "target",
+            "keys": [
+              {
+                "due": 0,
+                "duration": 10,
+                "red": 12,
+                "green": -6,
+                "blue": 0,
+                "mode": 1
+              }
+            ]
+          },
+          {
+            "type": "actions",
+            "keys": [
+              {
+                "due": 6,
+                "command": "focus_camera",
+                "transform": 0,
+                "frames": 20
+              },
+              {
+                "due": 30,
+                "command": "restore_camera",
+                "frames": 10
+              }
+            ]
+          },
+          {
+            "type": "vibrations",
+            "keys": [
+              {
+                "due": 4,
+                "pattern": 0,
+                "audience": "target_is_player"
+              }
+            ]
+          },
+          {
+            "type": "renderers",
+            "keys": [
+              {
+                "due": 1,
+                "renderer": 2,
+                "parameter": 4096
+              }
+            ]
+          },
+          {
+            "type": "shakes",
+            "keys": [
+              {
+                "due": 8,
+                "channels": 3,
+                "curve": 1,
+                "amplitude": 40,
+                "step_uses_curve": true,
+                "step": 12,
+                "random_uses_curve": false,
+                "random": 5
+              }
+            ]
+          },
+          {
+            "type": "children",
+            "key": {
+              "actors": [1, 2, 0, 0, 0, 0],
+              "final_actor": 1,
+              "frame": 16,
+              "delay": 4
+            }
+          }
+        ]
+      },
+      {
+        "tracks": [
+          {
+            "type": "particles",
+            "keys": [
+              {
+                "due": 3,
+                "duration": 2,
+                "variant": 0,
+                "particle": 0,
+                "transparency": 2
+              }
+            ]
+          },
+          {
+            "type": "idle",
+            "kind": 11,
+            "key_count": 2
+          }
+        ]
+      }
+    ],
+    "curves": [
+      [0, 64, 128, 255],
+      [255, 128, 0]
+    ],
+    "particles": [
+      {
+        "sprite_program": 0,
+        "sprite_channel": 0,
+        "end_particle": null,
+        "tick_particle": null,
+        "anchor": "transform",
+        "shape": "sphere",
+        "attraction_target": "offset",
+        "distribution": "surface",
+        "direction_mode": "directed",
+        "follow_velocity": true,
+        "effect_view": false,
+        "rotate_spawn_offsets": false,
+        "cull_below": false,
+        "transparency": 1,
+        "position": {
+          "curve": null,
+          "x": [0, 0],
+          "y": [96, 0],
+          "z": [0, 0]
+        },
+        "extent": {
+          "curve": 0,
+          "x": [256, 512],
+          "y": [64, 0],
+          "z": [256, 512]
+        },
+        "inner_extent": {
+          "curve": null,
+          "value": [32, 0]
+        },
+        "direction": {
+          "curve": null,
+          "x": [0, 0],
+          "y": [1024, 0],
+          "z": [0, 0]
+        },
+        "direction_jitter": {
+          "curve": null,
+          "x": [300, 0],
+          "y": [0, 0],
+          "z": [300, 0]
+        },
+        "force": {
+          "curve": null,
+          "min": {
+            "x": [0, 0],
+            "y": [0, 0],
+            "z": [0, 0]
+          },
+          "max": {
+            "x": [0, 0],
+            "y": [0, 0],
+            "z": [0, 0]
+          }
+        },
+        "acceleration": {
+          "curve": null,
+          "min": {
+            "x": [0, 0],
+            "y": [0, 0],
+            "z": [0, 0]
+          },
+          "max": {
+            "x": [0, 0],
+            "y": [-40, 0],
+            "z": [0, 0]
+          }
+        },
+        "attraction_offset": {
+          "curve": null,
+          "x": [0, 0],
+          "y": [0, 0],
+          "z": [0, 0]
+        },
+        "attraction_jitter": {
+          "curve": null,
+          "x": [0, 0],
+          "y": [0, 0],
+          "z": [0, 0]
+        },
+        "attraction": {
+          "curve": null,
+          "min": [0, 0],
+          "max": [0, 0]
+        },
+        "mass": {
+          "curve": null,
+          "min": [2048, 0],
+          "max": [2560, 0]
+        },
+        "gravity_scale": {
+          "curve": null,
+          "min": [-512, 0],
+          "max": [-640, 0]
+        },
+        "speed": {
+          "curve": null,
+          "min": [4000, 0],
+          "max": [4500, 0]
+        },
+        "lifetime": {
+          "curve": null,
+          "min": [12, 0],
+          "max": [18, 0]
+        },
+        "count": {
+          "curve": null,
+          "value": [3, 0]
+        },
+        "interval": {
+          "curve": null,
+          "value": [2, 2]
+        },
+        "red_curve": 1,
+        "green_curve": null,
+        "blue_curve": 0,
+        "transform": 0,
+        "attraction_transform": 0,
+        "ring_segments": 0,
+        "ring_positions": 0
+      }
+    ],
+    "script": [
+      {
+        "op": "set_script_selector",
+        "selector": 1
+      },
+      {
+        "op": "set_register",
+        "register": 2,
+        "value": 1
+      },
+      {
+        "op": "load_register_timeline",
+        "register": 2
+      },
+      {
+        "op": "initialize_transforms"
+      },
+      {
+        "label": "label-4",
+        "op": "tick_transforms"
+      },
+      {
+        "op": "tick_timeline",
+        "child_script": "label-13"
+      },
+      {
+        "op": "tick_particles"
+      },
+      {
+        "op": "branch_if_timeline_finished",
+        "target": "label-9"
+      },
+      {
+        "op": "yield",
+        "target": "label-4"
+      },
+      {
+        "label": "label-9",
+        "op": "branch_if_particle_count",
+        "count": 0,
+        "target": "label-11"
+      },
+      {
+        "op": "yield",
+        "target": "label-9"
+      },
+      {
+        "label": "label-11",
+        "op": "free_timeline"
+      },
+      {
+        "op": "end"
+      },
+      {
+        "label": "label-13",
+        "op": "set_particle_color_curves",
+        "particle": 0,
+        "red": 2,
+        "green": 1,
+        "blue": 0
+      },
+      {
+        "op": "complete_child_script"
+      },
+      {
+        "op": "end"
+      }
+    ],
+    "parameters": {
+      "gravity": {
+        "curve": null,
+        "x": [0, 0],
+        "y": [512, 1],
+        "z": [0, 0]
+      },
+      "drag": {
+        "curve": null,
+        "value": [64, 0]
+      },
+      "track_count": 1,
+      "timeline_map": [0, null, 1, null],
+      "transform_count": null
+    },
+    "transforms": [
+      {
+        "animated": true,
+        "attached": true,
+        "keep_endpoint_bone": false,
+        "attach_source": "receiver",
+        "track_attachment": false,
+        "absolute": false,
+        "targeted": false,
+        "track_target": false,
+        "keep_target_bone": false,
+        "target_source": "attach_actor",
+        "motion": "none",
+        "facing": "none",
+        "attach_actor": 0,
+        "attach_bone": 2,
+        "target_actor": 0,
+        "target_bone": 0,
+        "easing": "linear",
+        "from_saved_target": false,
+        "motion_curve": 0,
+        "steps": 0,
+        "radius": 0,
+        "radius_jitter": 0,
+        "angle": 0,
+        "angle_jitter": 0,
+        "control_depth1": 0,
+        "control_depth2": 0,
+        "rotation_x": 0,
+        "rotation_y": 64,
+        "rotation_z": 0,
+        "rotation": {
+          "curve": null,
+          "x": [0, 0],
+          "y": [16, 8],
+          "z": [0, 0]
+        },
+        "translation": {
+          "curve": null,
+          "x": [0, 0],
+          "y": [48, 0],
+          "z": [0, 0]
+        },
+        "scale": {
+          "curve": null,
+          "x": [1024, 2048],
+          "y": [1024, 2048],
+          "z": [1024, 2048]
+        }
+      }
+    ],
+    "vibrations": [
+      {
+        "small_motor": {
+          "steps": [
+            {
+              "frames": 4,
+              "level": 200
+            }
+          ],
+          "end_level": 0
+        },
+        "large_motor": {
+          "steps": [
+            {
+              "frames": 6,
+              "level": 120
+            },
+            {
+              "frames": 2,
+              "level": 0
+            }
+          ],
+          "end_level": 0
+        }
+      }
+    ],
+    "sound_programs": [null, "00112233aabbccdd"],
+    "audio_stream": null
+  }
+}

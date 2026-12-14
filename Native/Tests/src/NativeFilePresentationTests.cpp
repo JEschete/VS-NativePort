@@ -25,6 +25,7 @@
 #include "Core/Text/TextCode.hpp"
 #include "Extract/AreaMapConversion.hpp"
 #include "Extract/ConverterBatch.hpp"
+#include "Extract/EffectPackageConversion.hpp"
 #include "Extract/RoomConversion.hpp"
 #include "Extract/ZndConversion.hpp"
 #include "Menu/FilesLive.hpp"
@@ -163,6 +164,8 @@ struct ContentFixture {
         Required(VS::Extract::ConvertDiscRooms(data_root, false)));
     static_cast<void>(
         Required(VS::Extract::ConvertDiscAreaMaps(data_root, false)));
+    static_cast<void>(
+        Required(VS::Extract::ConvertDiscEffects(data_root, false)));
     if (authored_name) Author(data_root, *authored_name);
     REQUIRE(content::DataStore::Open(data_root).has_value());
     REQUIRE(content::DataStore::Get() != nullptr);

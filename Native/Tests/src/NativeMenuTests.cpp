@@ -47,6 +47,7 @@
 #include "Ending/EndingLive.hpp"
 #include "Extract/AreaMapConversion.hpp"
 #include "Extract/ConversionManifestWriter.hpp"
+#include "Extract/EffectPackageConversion.hpp"
 #include "Extract/RoomConversion.hpp"
 #include "Extract/ZndConversion.hpp"
 #include "Field/Mpd.hpp"
@@ -234,6 +235,8 @@ struct MenuContentFixture {
         VS::test_support::Required(VS::Extract::ConvertDiscRooms(root, false)));
     static_cast<void>(VS::test_support::Required(
         VS::Extract::ConvertDiscAreaMaps(root, false)));
+    static_cast<void>(VS::test_support::Required(
+        VS::Extract::ConvertDiscEffects(root, false)));
     const auto opened = VS::Content::DataStore::Open(root);
     INFO((opened ? "content open" : opened.error()));
     REQUIRE(opened.has_value());

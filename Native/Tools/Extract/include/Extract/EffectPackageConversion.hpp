@@ -1,0 +1,49 @@
+#pragma once
+
+#include <cstdint>
+#include <expected>
+#include <filesystem>
+#include <map>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "Content/ActionCatalog.hpp"
+#include "Content/EffectPackage.hpp"
+#include "Extract/ConverterBatch.hpp"
+#include "Extract/WorkshopRecipeConversion.hpp"
+
+// Imports the effect packages (#216): every EFFECT/ENNN.P into
+// effects/<slug>.json with the JSON Schema, its sprites bound to the FBT pages
+// and FBC palette EFFPURGE.BIN loads with it. What the canonical encoding does
+// not reproduce (reserved bits, gaps, padding) stays offline in
+// effects/import/<slug>.json; every output rebuilds its original byte for byte
+// before it is published.
+namespace VS::Extract {
+
+// One converted package: its document, offline import and what the import
+// patches in each block.
+struct ConvertedEffect {
+  Content::EffectDocument document;
+  Content::EffectPackageImport import;
+  std::vector<Content::EffectBlockStats> blocks;
+};
+
+// Refuses a package that does not decode, validate, reload or rebuild
+// exactly.
+[[nodiscard]] std::expected<ConvertedEffect, std::string> ConvertEffectPackage(
+    const SourceFile& file, std::string_view id,
+    const Content::EffectTextureBinding* binding);
+
+// Each package's effect id by number: effect.resident for E000 (the package
+// the battle code keeps loaded), else effect.<slug> of the first named action
+// (by index) that plays it, else effect.untitled-NNN. The actions come from
+// SLUS_010.40 when the disc lists it, which each output then depends on.
+[[nodiscard]] std::expected<std::map<std::uint32_t, std::string>, std::string>
+NameEffectPackages(std::span<const std::uint32_t> numbers,
+                   const Content::ActionCatalog& actions);
+
+[[nodiscard]] std::expected<TableConversionReport, std::string>
+ConvertDiscEffects(const std::filesystem::path& root, bool force);
+}  // namespace VS::Extract

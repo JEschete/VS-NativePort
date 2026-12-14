@@ -1,0 +1,114 @@
+# Asset Pipeline: effect packages
+
+[Asset pipeline index](../ASSET_PIPELINE.md) · [Images](IMAGES.md) · [Audio](AUDIO_VIDEO.md)
+
+### 6.11 Effect packages (#216)
+
+Each `EFFECT\ENNN.P` converts to one typed effect definition
+([#216](https://github.com/JEschete/VS-NativePort/issues/216)). The package's sprites, sprite programs, timelines,
+curves, particle emitters, effect script, parameters, transforms, vibration patterns and sounds are named JSON. Its
+texture pages and palette are the converted FBT/FBC images (§6.4), and its sample stream is the converted AKAO
+stream (§6.5). Effect behaviours stay native code (plan §9.7). The package only selects and parameterizes them.
+
+#### Files
+
+- `effects\<slug>.json` (`vs.effect-package` 1,
+  [schema](../../Native/Content/schemas/effects/effect-package.schema.json), `$id`
+  `https://vs-nativeport/schemas/effects/effect-package.schema.json`, copied to `effects\effect-package.schema.json`).
+  It holds `schema`, `schema_version`, `id`, `source` with `source_sha256` (the disc file) and `package`.
+- `effects\import\<slug>.json` (`vs.effect-package-import` 1) holds the original size, the block payload sizes the
+  canonical encoding does not reproduce, and the byte patches for reserved fields, ignored bits, gaps and padding.
+  Offline exactness checks read it. The game does not.
+
+Ids:
+
+- `effect.<action>`: named after the first action in the executable's action table that plays the package.
+  `action.bear-claw` gives `effect.bear-claw`.
+- `effect.resident`: package 0.
+- `effect.untitled-NNN`: a package no named action plays.
+
+`Content::EffectPackageNumber` keeps the disc number as provenance.
+
+`VS.Extract effects <datadir> [--force]` converts the packages (`p-json` 1, `Extract/EffectPackageConversion.hpp`),
+and `VS.Extract authoring` runs it too. An output is published only after its JSON and import rebuild the original
+byte for byte and the JSON reloads to the same definition. Each output records `EFFECT\EFFPURGE.BIN` (the texture
+binding) and `SLUS_010.40` (the names) as dependencies. A rerun reuses unchanged outputs.
+
+When a package or dependency changes, the store refuses to open until a rerun converts it again
+(`run VS.Extract effects <dir>`). The rerun records the new hashes when the files already hold the text it writes.
+Otherwise it refuses to replace them without `--force`, so authored edits are kept. A data directory with no `.P`
+files records the converter with no outputs.
+
+#### Package form
+
+`package` holds one member per block. A block the package does not have is `null`.
+
+| Member | Block | Contents |
+|---|---|---|
+| `texture_binding` | EFFPURGE | `pages` (`slot` 0-7, VRAM page 24 + slot, image id) and `palette` (`slot` 0-4, rows 240 + slot from x 768, image id) |
+| `sprites` | 1 | `channels` of `frames` (`first`, `count`) and `sprites`: page and palette by image id, `u`/`v`/`width`/`height`, `depth`, `blend`, four `corners` |
+| `sprite_programs` | 2 | `steps`: `show_frame` (`frame`, `hold`, `depth`), `move`, `restart`, `stop` |
+| `timelines` | 3 | `tracks` by `type`: `particles`, `sounds`, `children`, `renderers`, `vibrations`, `colours`, `actions`, `shakes`, each with timed `keys` (`due`, `duration` and the track's fields), or `idle` (`kind` and `key_count` only) |
+| `curves` | 4 | samples 0-128. A range's value is `start + (end - start) * sample / 128`, or `start` with no curve |
+| `particles` | 5 | emitters: sprite program and channel, anchor, shape, distribution, direction mode, flags, and named ranges (`position`, `extent`, `direction`, `force`, ...) with an optional curve |
+| `script` | 8 | instructions `{"op": <name>, <operand>: <value>, ...}` with optional `"label"`; branch operands name a label |
+| `parameters` | 9 | `gravity`, `drag`, `track_count`, `timeline_map` (2 or 4 entries) and `transform_count` when block 10 is absent |
+| `transforms` | 10 | attachment, target and motion rules: sources by role (`emitter`, `receiver`), bones, facing, flags |
+| `vibrations` | 11 | per motor (`small_motor`, `large_motor`) the `steps` (`frames`, `level`) and `end_level` |
+| `sound_programs` | 12 | AKAO sound programs by sound number, kept as bytes (`null` for unset entries) |
+| `audio_stream` | 13 | the converted AKAO stream's id (`audio\streams\akao\<id>`) |
+
+The script catalog (`Content::FindEffectOpcode`) covers opcodes 0-48. The gaps are named `invalid`, as in the
+interpreter, which reports them and yields. An opcode from 49 ends the instance and is refused.
+`Content::FindEffectActionCommand` names the 16 action commands. Branch operands are instruction indices.
+`load_timeline_and_loop` (opcode 7) loops to the instruction at script byte 0xB7, which the interpreter fixes, so its
+`loop` stores no bytes. Block 9's byte 0x15 counts block 10's transforms, so the typed form keeps that count only
+when block 10 is absent.
+
+`ValidateEffectPackage` refuses the following:
+
+- more than 32 curves or 4 sprite channels
+- a page slot past 7 or a palette slot past 4
+- an opcode from 49
+- a branch past the last instruction
+- a timeline map of other than 2 or 4 entries
+- a transform count beside block 10
+
+Loading and conversion both run it.
+
+#### Corpus
+
+290 packages, all converted. 195 are named and 95 are untitled. Every package has a script: 6,264 instructions in
+total.
+
+| Block | Packages | Bytes | Patched bytes |
+|---|---:|---:|---:|
+| 1 sprites | 278 | 374,232 | 13,088 |
+| 2 sprite programs | 278 | 82,316 | 0 |
+| 3 timelines | 288 | 141,296 | 2,587 |
+| 4 curves | 278 | 92,448 | 295 |
+| 5 particles | 278 | 872,968 | 519 |
+| 8 script | 290 | 13,168 | 173 |
+| 9 parameters | 289 | 10,124 | 1,020 |
+| 10 transforms | 278 | 84,616 | 0 |
+| 11 vibrations | 274 | 16,072 | 436 |
+| 12 sound programs | 188 | 111,232 | 0 |
+| 13 audio stream | 113 | 1,852,864 | 0 |
+
+The patched bytes hold bits the typed form does not, which the import restores. The largest document is
+`effects\resident.json` (426,058 bytes).
+
+#### Loading
+
+`Content::LoadEffectPackages(store)` loads every published effect into an `EffectPackageCatalog`. Lookups go by id
+(`Find`) or by disc number (`FindPackage`). Every output must be current and must validate, and the catalog refuses a
+repeated id or two documents from one package file.
+
+#### Limits
+
+- Production still plays effects from the disc's `.P` bytes. Runtime adoption and the retirement of the raw package
+  path are the remaining work of #216.
+- Block 12's sound programs stay opaque bytes until AKAO sound programs are typed
+  ([#501](https://github.com/JEschete/VS-NativePort/issues/501)).
+- Cross-references are not yet validated: sprite channels, programs, curves, particles and timeline keys against the
+  package's own tables.

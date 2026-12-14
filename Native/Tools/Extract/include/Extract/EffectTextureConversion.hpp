@@ -2,6 +2,8 @@
 
 #include <cstdint>
 #include <expected>
+#include <functional>
+#include <map>
 #include <optional>
 #include <span>
 #include <string>
@@ -10,6 +12,7 @@
 
 #include "Content/ConversionManifest.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/EffectPackage.hpp"
 #include "Content/ImageFiles.hpp"
 #include "Content/NativeImage.hpp"
 #include "Extract/ImageConversion.hpp"
@@ -65,5 +68,20 @@ struct FbtConversionPlan {
 [[nodiscard]] std::expected<FbtConversionPlan, std::string> PlanFbtConversions(
     std::span<const Content::DataStore::Entry> entries,
     const SourceReader& read);
+
+inline constexpr std::string_view kEffectPurgePath = "EFFECT/EFFPURGE.BIN";
+
+// What EFFECT/EFFPURGE.BIN binds to each effect package (#216): the converted
+// FBT pages the effect uploads, by image id and slot, and its FBC palette, by
+// the package's disc path. An effect with CLUT rows binds its palette even
+// when it loads no page; a package no effect binds either is absent.
+// NOLINTNEXTLINE(bugprone-exception-escape): std::map's noexcept move.
+struct EffectPackageBindings {
+  std::string purge_sha256;
+  std::map<std::string, Content::EffectTextureBinding, std::less<>> packages;
+};
+[[nodiscard]] std::expected<EffectPackageBindings, std::string>
+BindEffectPackages(std::span<const Content::DataStore::Entry> entries,
+                   const SourceReader& read);
 
 }  // namespace VS::Extract

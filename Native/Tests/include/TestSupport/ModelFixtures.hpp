@@ -34,6 +34,7 @@
 #include "Extract/AreaMapConversion.hpp"
 #include "Extract/ConversionManifestWriter.hpp"
 #include "Extract/ConverterBatch.hpp"
+#include "Extract/EffectPackageConversion.hpp"
 #include "Extract/EsqConversion.hpp"
 #include "Extract/EtmConversion.hpp"
 #include "Extract/EventScriptConversion.hpp"
@@ -491,6 +492,7 @@ class ModelRoot {
     // The events name the zones, rooms and catalogs.
     static_cast<void>(Required(Extract::ConvertDiscEvents(root_, false)));
     static_cast<void>(Required(Extract::ConvertDiscAreaMaps(root_, false)));
+    static_cast<void>(Required(Extract::ConvertDiscEffects(root_, false)));
     RecordAudioConversions(root_);
     return {.characters = std::move(characters),
             .weapons = std::move(weapons),

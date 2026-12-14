@@ -197,6 +197,7 @@
     <ClCompile Include="src\DoorMatchesSliceTests.cpp" />
     <ClCompile Include="src\DoorTransitionTests.cpp" />
     <ClCompile Include="src\EffectInstancesTests.cpp" />
+    <ClCompile Include="src\EffectPackageTests.cpp" />
     <ClCompile Include="src\EffectParticleTests.cpp" />
     <ClCompile Include="src\EffectResourcesTransformsTests.cpp" />
     <ClCompile Include="src\EffectRingTests.cpp" />
@@ -552,6 +553,7 @@
     <ClCompile Include="..\Tools\Extract\src\ConversionManifestWriter.cpp" />
     <ClCompile Include="..\Tools\Extract\src\ConverterBatch.cpp" />
     <ClCompile Include="..\Tools\Extract\src\DisConversion.cpp" />
+    <ClCompile Include="..\Tools\Extract\src\EffectPackageConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\EffectTextureConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\EndingArtConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\EnemyDefinitionSource.cpp" />

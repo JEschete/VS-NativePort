@@ -62,6 +62,7 @@
     <ClCompile Include="src\CreditsFontConversion.cpp" />
     <ClCompile Include="src\CreditsTimelineConversion.cpp" />
     <ClCompile Include="src\DisConversion.cpp" />
+    <ClCompile Include="src\EffectPackageConversion.cpp" />
     <ClCompile Include="src\EffectTextureConversion.cpp" />
     <ClCompile Include="src\EndingArtConversion.cpp" />
     <ClCompile Include="src\EndingResultsConversion.cpp" />
@@ -118,6 +119,7 @@
     <ClInclude Include="include\Extract\CreditsFontConversion.hpp" />
     <ClInclude Include="include\Extract\CreditsTimelineConversion.hpp" />
     <ClInclude Include="include\Extract\DisConversion.hpp" />
+    <ClInclude Include="include\Extract\EffectPackageConversion.hpp" />
     <ClInclude Include="include\Extract\EffectTextureConversion.hpp" />
     <ClInclude Include="include\Extract\EndingArtConversion.hpp" />
     <ClInclude Include="include\Extract\EndingResultsConversion.hpp" />

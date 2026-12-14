@@ -57,6 +57,9 @@
     <ClCompile Include="src\DisConversion.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\EffectPackageConversion.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\EffectTextureConversion.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -217,6 +220,9 @@
       <Filter>include\Extract</Filter>
     </ClInclude>
     <ClInclude Include="include\Extract\DisConversion.hpp">
+      <Filter>include\Extract</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Extract\EffectPackageConversion.hpp">
       <Filter>include\Extract</Filter>
     </ClInclude>
     <ClInclude Include="include\Extract\EffectTextureConversion.hpp">

@@ -40,6 +40,7 @@
 #include "Ending/Credits/StaffRollCore.hpp"
 #include "Extract/AreaMapConversion.hpp"
 #include "Extract/DisConversion.hpp"
+#include "Extract/EffectPackageConversion.hpp"
 #include "Extract/EffectTextureConversion.hpp"
 #include "Extract/EndingArtConversion.hpp"
 #include "Extract/EsqConversion.hpp"
@@ -552,6 +553,9 @@ Extract::ImageConversionReport RequiredConversion(const fs::path& root,
   const auto areas = Extract::ConvertDiscAreaMaps(root, force);
   INFO((areas ? std::string{} : areas.error()));
   REQUIRE(areas.has_value());
+  const auto effects = Extract::ConvertDiscEffects(root, force);
+  INFO((effects ? std::string{} : effects.error()));
+  REQUIRE(effects.has_value());
   VS::test_support::RecordAudioConversions(root);
   return *report;
 }
@@ -1208,13 +1212,13 @@ FbtSample Sample(std::uint32_t depth_code, std::uint32_t row = 0,
           .width = 16};
 }
 
-// A package whose texture block holds `samples`' descriptors, then its end
-// block.
+// A package whose texture block holds `samples`' descriptors and no frame
+// channels, then its end block.
 Bytes PackageBytes(std::span<const FbtSample> samples) {
   constexpr std::size_t kDescriptorBytes = 0x18;
   constexpr std::uint32_t kPage24 = 0x18;  // column 8 of the second row
   Bytes block;
-  Put16(block, 1);  // table count
+  Put16(block, 0);  // frame channel count
   Put16(block, 4);  // where the descriptors start
   for (const FbtSample& sample : samples) {
     const std::size_t start = block.size();
@@ -1622,11 +1626,13 @@ TEST_CASE("A changed package, palette or binding reconverts its FBT pages",
   REQUIRE(RequiredConversion(data.Root(), false).converted == 2);
   std::string stale;
   std::size_t reconverted = 1;
+  bool effect_changed = false;
   SECTION("the package") {
     files.at("EFFECT/E000.P")[kFirstDescriptorV] ^= std::byte{1};
     stale =
         "stale fbt-texture-png dependency EFFECT/E000.P for "
         "EFFECT/E000_0.FBT";
+    effect_changed = true;
   }
   SECTION("the palette") {
     files.at("EFFECT/E000_0.FBC").front() ^= std::byte{1};
@@ -1643,6 +1649,13 @@ TEST_CASE("A changed package, palette or binding reconverts its FBT pages",
   const std::string error = ConversionError(data);
   INFO(error);
   CHECK(error.find(stale) != std::string::npos);
+  if (effect_changed) {
+    // The package's effect document changes too, and only --force replaces
+    // an effect document whose source changed.
+    const auto effects = Extract::ConvertDiscEffects(data.Root(), true);
+    INFO((effects ? std::string{} : effects.error()));
+    REQUIRE(effects.has_value());
+  }
   CHECK(RequiredConversion(data.Root(), false).converted == reconverted);
   CHECK(ConversionError(data).empty());
 }

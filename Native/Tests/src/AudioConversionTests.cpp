@@ -45,6 +45,7 @@
 #include "Extract/AudioStreamAuthoring.hpp"
 #include "Extract/ConversionManifestWriter.hpp"
 #include "Extract/ConverterBatch.hpp"
+#include "Extract/EffectPackageConversion.hpp"
 #include "Extract/EsqConversion.hpp"
 #include "Extract/EtmConversion.hpp"
 #include "Extract/EventScriptConversion.hpp"
@@ -195,7 +196,8 @@ class AudioRoot {
   }
 
   // Records the image, table, model, weapon, animation set, actor texture,
-  // zone and room converters, with nothing of theirs to convert here.
+  // zone, room, event, area and effect converters, with nothing of theirs to
+  // convert here.
   void ConvertOthers() const {
     REQUIRE(Extract::ConvertDiscImages(root_, false).has_value());
     REQUIRE(Extract::ConvertDiscTables(root_, false).has_value());
@@ -204,10 +206,15 @@ class AudioRoot {
     REQUIRE(Extract::ConvertDiscAnimationSets(root_, false).has_value());
     REQUIRE(Extract::ConvertDiscActorTextures(root_, false).has_value());
     REQUIRE(Extract::ConvertDiscArchetypes(root_, false).has_value());
+    ConvertWorld();
+  }
+
+  void ConvertWorld() const {
     REQUIRE(Extract::ConvertDiscZones(root_, false).has_value());
     REQUIRE(Extract::ConvertDiscRooms(root_, false).has_value());
     REQUIRE(Extract::ConvertDiscEvents(root_, false).has_value());
     REQUIRE(Extract::ConvertDiscAreaMaps(root_, false).has_value());
+    REQUIRE(Extract::ConvertDiscEffects(root_, false).has_value());
   }
 
   // Why a store over the root refuses its conversions; empty if it does not.

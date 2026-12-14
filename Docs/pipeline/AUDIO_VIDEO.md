@@ -37,9 +37,8 @@ The game plays music and sound effects by sequencing sampled instruments at runt
   current (`DataStore::RequireConversion`) and binds each available instrument to its registered SFZ and WAV files;
   missing metadata, unregistered samples and stale inputs are refused. It checks registration, not playback.
 - **Effect-package sample streams are not sample banks:** the `audio\streams\akao\<id>\` outputs come from block 13
-  of the `EFFECT\*.P` packages. They are ADPCM samples, not AKAO sequences, and they stay outside the manifest until
-  the effect-package conversion (#216) registers each package as one output. A separate converter for block 13 alone
-  would mark the packages converted while their other blocks are not.
+  of the `EFFECT\*.P` packages. They are ADPCM samples, not AKAO sequences, and they stay outside the manifest:
+  each package converts as one output ([EFFECTS](EFFECTS.md), #216) whose `audio_stream` names its stream by id.
 - **Mixer/voices:** behavioral, at the envelope level, at 48 kHz (plan §6.3), never SPU registers. Final dry+wet
   output (after any Mono fold-down) saturates to the original signed-PCM range, [-1, 32767/32768], before delivery to
   SDL. Quiet mixes remain additive; source voice gains are unchanged, including the deliberately doubled mono-stream
@@ -80,10 +79,10 @@ The game plays music and sound effects by sequencing sampled instruments at runt
   (4096 = 44,100 Hz) with its derived `sample_rate`, `repeat`, `loop_frame` (whole 0x800-byte chunks when stereo)
   and the stored but unread `start_page`. The reader refuses any other nonzero header word. The file is a derived
   check record: binding reads the header from the effect package and refuses a `stream.json` that differs, so
-  stream edits wait for the effect-package conversion (#216). The ID is a stable FNV content identity, not an
-  authenticity check. Stereo uses separate predictor histories and 0x800-byte source-channel chunks. Buffer-end
-  ADPCM flags are not treated as logical sample endpoints. Runtime binding validates the bounded source and native
-  assets, uses canonical room slot 3, and preserves native command-pointer width. The existing sfizz engine
+  stream edits wait for production to play converted effect packages (#216). The ID is a stable FNV content
+  identity, not an authenticity check. Stereo uses separate predictor histories and 0x800-byte source-channel chunks.
+  Buffer-end ADPCM flags are not treated as logical sample endpoints. Runtime binding validates the bounded source and
+  native assets, uses canonical room slot 3, and preserves native command-pointer width. The existing sfizz engine
   supplies the original reserved voice pair, controls, pause/resume, fades, completion and cleanup. A paused voice
   remains active even before its first rendered sample.
 - **Stream upgrade:** `VS.Extract authoring <datadir>` rewrites each version 1 `stream.json` (64 numbered

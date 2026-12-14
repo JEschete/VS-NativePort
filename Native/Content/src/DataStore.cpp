@@ -31,6 +31,7 @@
 #include "Content/ConversionManifest.hpp"
 #include "Content/CreditsTimeline.hpp"
 #include "Content/DataAccess.hpp"
+#include "Content/EffectPackage.hpp"
 #include "Content/EndingArt.hpp"
 #include "Content/EnemyCatalogLoading.hpp"
 #include "Content/EsqFile.hpp"
@@ -186,6 +187,7 @@ constexpr std::array kConvertedTypes{
                   nullptr, kEventSubroutineSource},
     ConvertedType{kAreaMapSourcePrefix, kAreaMapSourceExtension,
                   kAreaMapConverter.name, kRawForm},
+    ConvertedType{"EFFECT/", ".P", kEffectPackageConverter.name, kRawForm},
     ConvertedType{kWaveBankPrefix, kWaveBankExtension, kWaveBankConverterName,
                   kRawForm},
     ConvertedType{"", kXaExtension, kXaFlacConverterName, "stream"},
@@ -227,6 +229,9 @@ std::string_view RerunFor(std::string_view converter) {
   }
   if (converter == kAreaMapConverter.name) {
     return " (run VS.Extract areas <dir>)";
+  }
+  if (converter == kEffectPackageConverter.name) {
+    return " (run VS.Extract effects <dir>)";
   }
   return converter == kMaterialConverterName || converter == kItemConverterName
              ? " (run VS.Extract tables <dir>)"

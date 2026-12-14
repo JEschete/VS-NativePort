@@ -38,6 +38,7 @@
 #include "Extract/ConverterBatch.hpp"
 #include "Extract/CreditsFontConversion.hpp"
 #include "Extract/CreditsTimelineConversion.hpp"
+#include "Extract/EffectPackageConversion.hpp"
 #include "Extract/EndingResultsConversion.hpp"
 #include "Extract/EnemyGraphConversion.hpp"
 #include "Extract/EsqConversion.hpp"
@@ -108,6 +109,7 @@ int Usage() {
       "  VS.Extract credits-timeline <datadir> [--force]\n"
       "  VS.Extract events   <datadir> [--force]\n"
       "  VS.Extract areas    <datadir> [--force]\n"
+      "  VS.Extract effects  <datadir> [--force]\n"
       "  VS.Extract field-locations <datadir> [--force]\n"
       "  VS.Extract action-categories <datadir> [--force]\n"
       "  VS.Extract actions  <datadir> [--force]\n"
@@ -277,6 +279,35 @@ int UpgradeAssetAuthoring(const fs::path& root) {
   return LogRequestConversion(root, false);
 }
 
+// The conversions that name what they reference by the ids the upgraded
+// catalogs publish.
+int UpgradeNamedReferences(const fs::path& root) {
+  // The field locations name rooms through the upgraded zone tables.
+  if (auto locations = Extract::ConvertDiscFieldLocations(root, false);
+      !locations) {
+    VS::Core::LogError("extract", "field locations: {}", locations.error());
+    return 1;
+  }
+  // The events name zones, rooms, items, animation set requests and audio
+  // and splash files by the ids those catalogs publish.
+  if (auto events = Extract::ConvertDiscEvents(root, false); !events) {
+    VS::Core::LogError("extract", "events: {}", events.error());
+    return 1;
+  }
+  // The area maps name rooms by the ids the zone tables publish.
+  if (auto areas = Extract::ConvertDiscAreaMaps(root, false); !areas) {
+    VS::Core::LogError("extract", "areas: {}", areas.error());
+    return 1;
+  }
+  // The effect packages are named by the actions that play them and bound to
+  // the converted effect textures.
+  if (auto effects = Extract::ConvertDiscEffects(root, false); !effects) {
+    VS::Core::LogError("extract", "effects: {}", effects.error());
+    return 1;
+  }
+  return 0;
+}
+
 int UpgradeAuthoring(const fs::path& root) {
   if (auto categories = Extract::ConvertDiscActionCategories(root, false);
       !categories) {
@@ -364,24 +395,7 @@ int UpgradeAuthoring(const fs::path& root) {
   if (const int assets = UpgradeAssetAuthoring(root); assets != 0) {
     return assets;
   }
-  // The field locations name rooms through the upgraded zone tables.
-  if (auto locations = Extract::ConvertDiscFieldLocations(root, false);
-      !locations) {
-    VS::Core::LogError("extract", "field locations: {}", locations.error());
-    return 1;
-  }
-  // The events name zones, rooms, items, animation set requests and audio
-  // and splash files by the ids those catalogs publish.
-  if (auto events = Extract::ConvertDiscEvents(root, false); !events) {
-    VS::Core::LogError("extract", "events: {}", events.error());
-    return 1;
-  }
-  // The area maps name rooms by the ids the zone tables publish.
-  if (auto areas = Extract::ConvertDiscAreaMaps(root, false); !areas) {
-    VS::Core::LogError("extract", "areas: {}", areas.error());
-    return 1;
-  }
-  return 0;
+  return UpgradeNamedReferences(root);
 }
 
 // --ffmpeg <path>, else ffmpeg.exe on PATH.
@@ -1100,6 +1114,7 @@ constexpr std::array kTableCommands{
                  "credits timeline"},
     TableCommand{"events", &Extract::ConvertDiscEvents, {}},
     TableCommand{"areas", &Extract::ConvertDiscAreaMaps, {}},
+    TableCommand{"effects", &Extract::ConvertDiscEffects, {}},
     TableCommand{"field-locations", &Extract::ConvertDiscFieldLocations, {}},
     TableCommand{"learning", &Extract::ConvertDiscLearning, {}},
 };

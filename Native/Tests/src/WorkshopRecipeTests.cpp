@@ -22,6 +22,7 @@
 #include "Content/WorkshopRecipes.hpp"
 #include "Extract/AreaMapConversion.hpp"
 #include "Extract/ConverterBatch.hpp"
+#include "Extract/EffectPackageConversion.hpp"
 #include "Extract/EsqConversion.hpp"
 #include "Extract/EtmConversion.hpp"
 #include "Extract/EventScriptConversion.hpp"
@@ -318,6 +319,23 @@ struct EditedResults {
   std::string edited;
 };
 
+// Records every converter other than the recipe tables' under `root`, with
+// nothing of theirs to convert there.
+void ConvertOtherSources(const fs::path& root) {
+  REQUIRE(extract::ConvertDiscImages(root, false).has_value());
+  REQUIRE(extract::ConvertDiscModels(root, false).has_value());
+  REQUIRE(extract::ConvertDiscWeapons(root, false).has_value());
+  REQUIRE(extract::ConvertDiscAnimationSets(root, false).has_value());
+  REQUIRE(extract::ConvertDiscActorTextures(root, false).has_value());
+  REQUIRE(extract::ConvertDiscArchetypes(root, false).has_value());
+  REQUIRE(extract::ConvertDiscZones(root, false).has_value());
+  REQUIRE(extract::ConvertDiscRooms(root, false).has_value());
+  REQUIRE(extract::ConvertDiscEvents(root, false).has_value());
+  REQUIRE(extract::ConvertDiscAreaMaps(root, false).has_value());
+  REQUIRE(extract::ConvertDiscEffects(root, false).has_value());
+  VS::test_support::RecordAudioConversions(root);
+}
+
 // Converts SampleTable's recipe files (and the images and models, so every
 // required converter has run) under `root`, then edits the shield results
 // table.
@@ -325,17 +343,7 @@ EditedResults ConvertAndEditShieldResults(WorkshopRecipeRoot& root) {
   root.Table(WorkshopKind::kShield) = SampleTable(WorkshopKind::kShield);
   root.WriteSources();
   CHECK(root.Convert(false).converted == 3);
-  REQUIRE(extract::ConvertDiscImages(root.Root(), false).has_value());
-  REQUIRE(extract::ConvertDiscModels(root.Root(), false).has_value());
-  REQUIRE(extract::ConvertDiscWeapons(root.Root(), false).has_value());
-  REQUIRE(extract::ConvertDiscAnimationSets(root.Root(), false).has_value());
-  REQUIRE(extract::ConvertDiscActorTextures(root.Root(), false).has_value());
-  REQUIRE(extract::ConvertDiscArchetypes(root.Root(), false).has_value());
-  REQUIRE(extract::ConvertDiscZones(root.Root(), false).has_value());
-  REQUIRE(extract::ConvertDiscRooms(root.Root(), false).has_value());
-  REQUIRE(extract::ConvertDiscEvents(root.Root(), false).has_value());
-  REQUIRE(extract::ConvertDiscAreaMaps(root.Root(), false).has_value());
-  VS::test_support::RecordAudioConversions(root.Root());
+  ConvertOtherSources(root.Root());
   EditedResults results{.path = root.TableFile(WorkshopKind::kShield,
                                                WorkshopTablePart::kResults),
                         .generated = {},

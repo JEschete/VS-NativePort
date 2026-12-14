@@ -135,6 +135,15 @@
     <ClCompile Include="src\DiscReadLease.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\EffectPackage.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="src\EffectPackageJson.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="src\EffectPackageLoading.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\EndingArt.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -514,6 +523,12 @@
       <Filter>include\Content</Filter>
     </ClInclude>
     <ClInclude Include="include\Content\DiscReadLease.hpp">
+      <Filter>include\Content</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Content\EffectPackage.hpp">
+      <Filter>include\Content</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Content\EffectPackageLoading.hpp">
       <Filter>include\Content</Filter>
     </ClInclude>
     <ClInclude Include="include\Content\EffectPackages.hpp">

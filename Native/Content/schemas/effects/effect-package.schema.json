@@ -1,0 +1,2550 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vs-nativeport/schemas/effects/effect-package.schema.json",
+  "title": "Effect package",
+  "description": "One visual effect: its sprites and sprite programs, timelines of particle, sound, renderer, colour, action and shake keys, curves, particle emitters, the script that plays them, parameters, transforms, vibration patterns and sounds. Unnamed enumeration values are written as numbers; script branch targets are labels.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "schema_version", "id", "package"],
+  "dependentRequired": {
+    "source": ["source_sha256"],
+    "source_sha256": ["source"]
+  },
+  "properties": {
+    "schema": {
+      "const": "vs.effect-package"
+    },
+    "schema_version": {
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^effect\\.[a-z0-9._-]+$"
+    },
+    "source": {
+      "type": "string"
+    },
+    "source_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "package": {
+      "$ref": "#/$defs/effect_package"
+    },
+    "display_name": {
+      "type": "string"
+    }
+  },
+  "$defs": {
+    "label": {
+      "type": "string",
+      "minLength": 1
+    },
+    "texture_page": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["slot", "image"],
+      "properties": {
+        "slot": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 7
+        },
+        "image": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "palette_binding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["slot", "image"],
+      "properties": {
+        "slot": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4
+        },
+        "image": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "texture_binding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pages", "palette"],
+      "properties": {
+        "pages": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/texture_page"
+          }
+        },
+        "palette": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/palette_binding"
+            }
+          ]
+        }
+      }
+    },
+    "sprite_frame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["first", "count"],
+      "properties": {
+        "first": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        }
+      }
+    },
+    "sprite_channel": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["frames"],
+      "properties": {
+        "frames": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/sprite_frame"
+          }
+        }
+      }
+    },
+    "image_page": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["image"],
+      "properties": {
+        "image": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "vram_page": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["vram_page"],
+      "properties": {
+        "vram_page": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 31
+        }
+      }
+    },
+    "sprite_page": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/image_page"
+        },
+        {
+          "$ref": "#/$defs/vram_page"
+        }
+      ]
+    },
+    "texture_depth": {
+      "anyOf": [
+        {
+          "enum": ["indexed4", "indexed8", "direct16"]
+        },
+        {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3
+        }
+      ]
+    },
+    "blend": {
+      "anyOf": [
+        {
+          "enum": ["average", "add", "subtract", "add_quarter"]
+        },
+        {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3
+        }
+      ]
+    },
+    "image_palette": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["image", "row", "entry"],
+      "properties": {
+        "image": {
+          "type": "string",
+          "minLength": 1
+        },
+        "row": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4
+        },
+        "entry": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        }
+      }
+    },
+    "vram_palette": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["vram_x", "vram_y"],
+      "properties": {
+        "vram_x": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1008
+        },
+        "vram_y": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 511
+        }
+      }
+    },
+    "sprite_palette": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/image_palette"
+        },
+        {
+          "$ref": "#/$defs/vram_palette"
+        }
+      ]
+    },
+    "sprite": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["page", "u", "v", "width", "height", "depth", "blend", "palette", "corners"],
+      "properties": {
+        "page": {
+          "$ref": "#/$defs/sprite_page"
+        },
+        "u": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "v": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "depth": {
+          "$ref": "#/$defs/texture_depth"
+        },
+        "blend": {
+          "$ref": "#/$defs/blend"
+        },
+        "palette": {
+          "$ref": "#/$defs/sprite_palette"
+        },
+        "corners": {
+          "type": "array",
+          "minItems": 8,
+          "maxItems": 8,
+          "items": {
+            "type": "integer",
+            "minimum": -32768,
+            "maximum": 32767
+          }
+        }
+      }
+    },
+    "sprites": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["channels", "sprites"],
+      "properties": {
+        "channels": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/sprite_channel"
+          }
+        },
+        "sprites": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/sprite"
+          }
+        }
+      }
+    },
+    "show_frame_step": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "frame", "hold", "depth"],
+      "properties": {
+        "op": {
+          "const": "show_frame"
+        },
+        "frame": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "hold": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "depth": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 15
+        }
+      }
+    },
+    "move_step": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "x", "y"],
+      "properties": {
+        "op": {
+          "const": "move"
+        },
+        "x": {
+          "type": "integer",
+          "minimum": -8192,
+          "maximum": 8191
+        },
+        "y": {
+          "type": "integer",
+          "minimum": -8192,
+          "maximum": 8191
+        }
+      }
+    },
+    "restart_step": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op"],
+      "properties": {
+        "op": {
+          "const": "restart"
+        }
+      }
+    },
+    "stop_step": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op"],
+      "properties": {
+        "op": {
+          "const": "stop"
+        }
+      }
+    },
+    "sprite_step": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/show_frame_step"
+        },
+        {
+          "$ref": "#/$defs/move_step"
+        },
+        {
+          "$ref": "#/$defs/restart_step"
+        },
+        {
+          "$ref": "#/$defs/stop_step"
+        }
+      ]
+    },
+    "sprite_program": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["steps"],
+      "properties": {
+        "steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/sprite_step"
+          }
+        }
+      }
+    },
+    "particle_key": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["due", "duration", "variant", "particle", "transparency"],
+      "properties": {
+        "due": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "duration": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "variant": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 15
+        },
+        "particle": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 63
+        },
+        "transparency": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 63
+        }
+      }
+    },
+    "particle_track": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "keys"],
+      "properties": {
+        "type": {
+          "const": "particles"
+        },
+        "keys": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/particle_key"
+          }
+        }
+      }
+    },
+    "sound_source": {
+      "anyOf": [
+        {
+          "enum": ["shared", "room", "package"]
+        },
+        {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3
+        }
+      ]
+    },
+    "sound_position": {
+      "anyOf": [
+        {
+          "enum": ["centre", "transform"]
+        },
+        {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3
+        }
+      ]
+    },
+    "sound_key": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["due", "sound", "source", "position", "transform"],
+      "properties": {
+        "due": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 511
+        },
+        "sound": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 511
+        },
+        "source": {
+          "$ref": "#/$defs/sound_source"
+        },
+        "position": {
+          "$ref": "#/$defs/sound_position"
+        },
+        "transform": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 63
+        }
+      }
+    },
+    "sound_track": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "keys"],
+      "properties": {
+        "type": {
+          "const": "sounds"
+        },
+        "keys": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/sound_key"
+          }
+        }
+      }
+    },
+    "child_key": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["actors", "final_actor", "frame", "delay"],
+      "properties": {
+        "actors": {
+          "type": "array",
+          "minItems": 6,
+          "maxItems": 6,
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255
+          }
+        },
+        "final_actor": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "frame": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "delay": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        }
+      }
+    },
+    "child_track": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "key"],
+      "properties": {
+        "type": {
+          "const": "children"
+        },
+        "key": {
+          "$ref": "#/$defs/child_key"
+        }
+      }
+    },
+    "renderer_key": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["due", "renderer", "parameter"],
+      "properties": {
+        "due": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 511
+        },
+        "renderer": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 7
+        },
+        "parameter": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        }
+      }
+    },
+    "renderer_track": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "keys"],
+      "properties": {
+        "type": {
+          "const": "renderers"
+        },
+        "keys": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/renderer_key"
+          }
+        }
+      }
+    },
+    "vibration_audience": {
+      "anyOf": [
+        {
+          "enum": ["all", "source_is_player", "target_is_player", "any_target_is_player"]
+        },
+        {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3
+        }
+      ]
+    },
+    "vibration_key": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["due", "pattern", "audience"],
+      "properties": {
+        "due": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 511
+        },
+        "pattern": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 31
+        },
+        "audience": {
+          "$ref": "#/$defs/vibration_audience"
+        }
+      }
+    },
+    "vibration_track": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "keys"],
+      "properties": {
+        "type": {
+          "const": "vibrations"
+        },
+        "keys": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/vibration_key"
+          }
+        }
+      }
+    },
+    "colour_target": {
+      "anyOf": [
+        {
+          "enum": ["source", "target", "others", "scene", "background"]
+        },
+        {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4
+        }
+      ]
+    },
+    "colour_key": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["due", "duration", "red", "green", "blue", "mode"],
+      "properties": {
+        "due": {
+          "type": "integer",
+          "minimum": -32768,
+          "maximum": 32767
+        },
+        "duration": {
+          "type": "integer",
+          "minimum": -32768,
+          "maximum": 32767
+        },
+        "red": {
+          "type": "integer",
+          "minimum": -128,
+          "maximum": 127
+        },
+        "green": {
+          "type": "integer",
+          "minimum": -128,
+          "maximum": 127
+        },
+        "blue": {
+          "type": "integer",
+          "minimum": -128,
+          "maximum": 127
+        },
+        "mode": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        }
+      }
+    },
+    "colour_track": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "target", "keys"],
+      "properties": {
+        "type": {
+          "const": "colours"
+        },
+        "target": {
+          "$ref": "#/$defs/colour_target"
+        },
+        "keys": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/colour_key"
+          }
+        }
+      }
+    },
+    "action_key": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["due", "command"],
+          "properties": {
+            "due": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 511
+            },
+            "command": {
+              "const": "target_impact"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["due", "command"],
+          "properties": {
+            "due": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 511
+            },
+            "command": {
+              "const": "source_impact"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["due", "command"],
+          "properties": {
+            "due": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 511
+            },
+            "command": {
+              "const": "target_room_tile"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["due", "command", "transform", "trail_style"],
+          "properties": {
+            "due": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 511
+            },
+            "command": {
+              "const": "transform_weapon_trail"
+            },
+            "transform": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            },
+            "trail_style": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["due", "command"],
+          "properties": {
+            "due": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 511
+            },
+            "command": {
+              "const": "fade_weapon_trails"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["due", "command", "transform"],
+          "properties": {
+            "due": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 511
+            },
+            "command": {
+              "const": "resume_transform_motion"
+            },
+            "transform": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["due", "command"],
+          "properties": {
+            "due": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 511
+            },
+            "command": {
+              "const": "hold_timeline_frame"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["due", "command"],
+          "properties": {
+            "due": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 511
+            },
+            "command": {
+              "const": "pause_room_objects"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["due", "command"],
+          "properties": {
+            "due": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 511
+            },
+            "command": {
+              "const": "signal_source_actor"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["due", "command", "transform"],
+          "properties": {
+            "due": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 511
+            },
+            "command": {
+              "const": "invalidate_transform_attachments"
+            },
+            "transform": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["due", "command", "brightness"],
+          "properties": {
+            "due": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 511
+            },
+            "command": {
+              "const": "source_weapon_brightness"
+            },
+            "brightness": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["due", "command", "variant"],
+          "properties": {
+            "due": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 511
+            },
+            "command": {
+              "const": "source_reaction_sound"
+            },
+            "variant": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["due", "command"],
+          "properties": {
+            "due": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 511
+            },
+            "command": {
+              "const": "target_gimmick"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["due", "command", "transform", "frames"],
+          "properties": {
+            "due": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 511
+            },
+            "command": {
+              "const": "focus_camera"
+            },
+            "transform": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            },
+            "frames": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["due", "command", "frames"],
+          "properties": {
+            "due": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 511
+            },
+            "command": {
+              "const": "restore_camera"
+            },
+            "frames": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["due", "command"],
+          "properties": {
+            "due": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 511
+            },
+            "command": {
+              "const": "defense_timing"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["due", "command"],
+          "properties": {
+            "due": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 511
+            },
+            "command": {
+              "type": "integer",
+              "minimum": 16,
+              "maximum": 127
+            }
+          }
+        }
+      ]
+    },
+    "action_track": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "keys"],
+      "properties": {
+        "type": {
+          "const": "actions"
+        },
+        "keys": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/action_key"
+          }
+        }
+      }
+    },
+    "shake_key": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["due", "channels", "curve", "amplitude", "step_uses_curve", "step", "random_uses_curve", "random"],
+      "properties": {
+        "due": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 511
+        },
+        "channels": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 15
+        },
+        "curve": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 31
+        },
+        "amplitude": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 127
+        },
+        "step_uses_curve": {
+          "type": "boolean"
+        },
+        "step": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 127
+        },
+        "random_uses_curve": {
+          "type": "boolean"
+        },
+        "random": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 127
+        }
+      }
+    },
+    "shake_track": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "keys"],
+      "properties": {
+        "type": {
+          "const": "shakes"
+        },
+        "keys": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/shake_key"
+          }
+        }
+      }
+    },
+    "idle_track": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "kind", "key_count"],
+      "properties": {
+        "type": {
+          "const": "idle"
+        },
+        "kind": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "key_count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        }
+      }
+    },
+    "track": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/particle_track"
+        },
+        {
+          "$ref": "#/$defs/sound_track"
+        },
+        {
+          "$ref": "#/$defs/child_track"
+        },
+        {
+          "$ref": "#/$defs/renderer_track"
+        },
+        {
+          "$ref": "#/$defs/vibration_track"
+        },
+        {
+          "$ref": "#/$defs/colour_track"
+        },
+        {
+          "$ref": "#/$defs/action_track"
+        },
+        {
+          "$ref": "#/$defs/shake_track"
+        },
+        {
+          "$ref": "#/$defs/idle_track"
+        }
+      ]
+    },
+    "timeline": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tracks"],
+      "properties": {
+        "tracks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/track"
+          }
+        }
+      }
+    },
+    "particle_anchor": {
+      "anyOf": [
+        {
+          "enum": ["none", "effect_origin", "transform", "parent_particle"]
+        },
+        {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 7
+        }
+      ]
+    },
+    "spawn_shape": {
+      "anyOf": [
+        {
+          "enum": ["sphere", "box", "cone", "cylinder", "disc", "quadrilateral", "polygon", "unchanged"]
+        },
+        {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 7
+        }
+      ]
+    },
+    "attraction_target": {
+      "anyOf": [
+        {
+          "enum": ["offset", "clear", "transform", "keep"]
+        },
+        {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 7
+        }
+      ]
+    },
+    "spawn_distribution": {
+      "anyOf": [
+        {
+          "enum": ["volume", "surface", "vertices"]
+        },
+        {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3
+        }
+      ]
+    },
+    "particle_direction": {
+      "anyOf": [
+        {
+          "enum": ["directed", "toward_origin", "toward_source", "toward_destination", "actor_direction"]
+        },
+        {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 7
+        }
+      ]
+    },
+    "vector_range": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["curve", "x", "y", "z"],
+      "properties": {
+        "curve": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            }
+          ]
+        },
+        "x": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "type": "integer",
+            "minimum": -32768,
+            "maximum": 32767
+          }
+        },
+        "y": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "type": "integer",
+            "minimum": -32768,
+            "maximum": 32767
+          }
+        },
+        "z": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "type": "integer",
+            "minimum": -32768,
+            "maximum": 32767
+          }
+        }
+      }
+    },
+    "scalar_range": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["curve", "value"],
+      "properties": {
+        "curve": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            }
+          ]
+        },
+        "value": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "type": "integer",
+            "minimum": -32768,
+            "maximum": 32767
+          }
+        }
+      }
+    },
+    "axes": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["x", "y", "z"],
+      "properties": {
+        "x": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "type": "integer",
+            "minimum": -32768,
+            "maximum": 32767
+          }
+        },
+        "y": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "type": "integer",
+            "minimum": -32768,
+            "maximum": 32767
+          }
+        },
+        "z": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "type": "integer",
+            "minimum": -32768,
+            "maximum": 32767
+          }
+        }
+      }
+    },
+    "vector_pair_range": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["curve", "min", "max"],
+      "properties": {
+        "curve": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            }
+          ]
+        },
+        "min": {
+          "$ref": "#/$defs/axes"
+        },
+        "max": {
+          "$ref": "#/$defs/axes"
+        }
+      }
+    },
+    "pair_range": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["curve", "min", "max"],
+      "properties": {
+        "curve": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            }
+          ]
+        },
+        "min": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "type": "integer",
+            "minimum": -32768,
+            "maximum": 32767
+          }
+        },
+        "max": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "type": "integer",
+            "minimum": -32768,
+            "maximum": 32767
+          }
+        }
+      }
+    },
+    "particle": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sprite_program", "sprite_channel", "end_particle", "tick_particle", "anchor", "shape", "attraction_target", "distribution", "direction_mode", "follow_velocity", "effect_view", "rotate_spawn_offsets", "cull_below", "transparency", "position", "extent", "inner_extent", "direction", "direction_jitter", "force", "acceleration", "attraction_offset", "attraction_jitter", "attraction", "mass", "gravity_scale", "speed", "lifetime", "count", "interval", "red_curve", "green_curve", "blue_curve", "transform", "attraction_transform", "ring_segments", "ring_positions"],
+      "properties": {
+        "sprite_program": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "sprite_channel": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "end_particle": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            }
+          ]
+        },
+        "tick_particle": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            }
+          ]
+        },
+        "anchor": {
+          "$ref": "#/$defs/particle_anchor"
+        },
+        "shape": {
+          "$ref": "#/$defs/spawn_shape"
+        },
+        "attraction_target": {
+          "$ref": "#/$defs/attraction_target"
+        },
+        "distribution": {
+          "$ref": "#/$defs/spawn_distribution"
+        },
+        "direction_mode": {
+          "$ref": "#/$defs/particle_direction"
+        },
+        "follow_velocity": {
+          "type": "boolean"
+        },
+        "effect_view": {
+          "type": "boolean"
+        },
+        "rotate_spawn_offsets": {
+          "type": "boolean"
+        },
+        "cull_below": {
+          "type": "boolean"
+        },
+        "transparency": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 63
+        },
+        "position": {
+          "$ref": "#/$defs/vector_range"
+        },
+        "extent": {
+          "$ref": "#/$defs/vector_range"
+        },
+        "inner_extent": {
+          "$ref": "#/$defs/scalar_range"
+        },
+        "direction": {
+          "$ref": "#/$defs/vector_range"
+        },
+        "direction_jitter": {
+          "$ref": "#/$defs/vector_range"
+        },
+        "force": {
+          "$ref": "#/$defs/vector_pair_range"
+        },
+        "acceleration": {
+          "$ref": "#/$defs/vector_pair_range"
+        },
+        "attraction_offset": {
+          "$ref": "#/$defs/vector_range"
+        },
+        "attraction_jitter": {
+          "$ref": "#/$defs/vector_range"
+        },
+        "attraction": {
+          "$ref": "#/$defs/pair_range"
+        },
+        "mass": {
+          "$ref": "#/$defs/pair_range"
+        },
+        "gravity_scale": {
+          "$ref": "#/$defs/pair_range"
+        },
+        "speed": {
+          "$ref": "#/$defs/pair_range"
+        },
+        "lifetime": {
+          "$ref": "#/$defs/pair_range"
+        },
+        "count": {
+          "$ref": "#/$defs/scalar_range"
+        },
+        "interval": {
+          "$ref": "#/$defs/scalar_range"
+        },
+        "red_curve": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            }
+          ]
+        },
+        "green_curve": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            }
+          ]
+        },
+        "blue_curve": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            }
+          ]
+        },
+        "transform": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "attraction_transform": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "ring_segments": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "ring_positions": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        }
+      }
+    },
+    "instruction": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["op", "target"],
+          "properties": {
+            "label": {
+              "$ref": "#/$defs/label"
+            },
+            "op": {
+              "const": "yield"
+            },
+            "target": {
+              "$ref": "#/$defs/label"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["op", "target"],
+          "properties": {
+            "label": {
+              "$ref": "#/$defs/label"
+            },
+            "op": {
+              "const": "jump"
+            },
+            "target": {
+              "$ref": "#/$defs/label"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["op", "script"],
+          "properties": {
+            "label": {
+              "$ref": "#/$defs/label"
+            },
+            "op": {
+              "const": "spawn_script"
+            },
+            "script": {
+              "$ref": "#/$defs/label"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["op"],
+          "properties": {
+            "label": {
+              "$ref": "#/$defs/label"
+            },
+            "op": {
+              "const": "end"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["op", "selector"],
+          "properties": {
+            "label": {
+              "$ref": "#/$defs/label"
+            },
+            "op": {
+              "const": "set_script_selector"
+            },
+            "selector": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["op", "renderer", "parameter"],
+          "properties": {
+            "label": {
+              "$ref": "#/$defs/label"
+            },
+            "op": {
+              "const": "attach_renderer"
+            },
+            "renderer": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            },
+            "parameter": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["op", "target"],
+          "properties": {
+            "label": {
+              "$ref": "#/$defs/label"
+            },
+            "op": {
+              "const": "branch_if_renderers_finished"
+            },
+            "target": {
+              "$ref": "#/$defs/label"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["op", "timeline"],
+          "properties": {
+            "label": {
+              "$ref": "#/$defs/label"
+            },
+            "op": {
+              "const": "load_timeline_and_loop"
+            },
+            "timeline": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["op", "target"],
+          "properties": {
+            "label": {
+              "$ref": "#/$defs/label"
+            },
+            "op": {
+              "const": "branch_if_action_variant_cleared"
+            },
+            "target": {
+              "$ref": "#/$defs/label"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["op"],
+          "properties": {
+            "label": {
+              "$ref": "#/$defs/label"
+            },
+            "op": {
+              "const": "tick_renderers"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["op"],
+          "properties": {
+            "label": {
+              "$ref": "#/$defs/label"
+            },
+            "op": {
+              "const": "tick_transforms"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["op"],
+          "properties": {
+            "label": {
+              "$ref": "#/$defs/label"
+            },
+            "op": {
+              "const": "set_vertical_offset"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["op"],
+          "properties": {
+            "label": {
+              "$ref": "#/$defs/label"
+            },
+            "op": {
+              "const": "initialize_transforms"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["op"],
+          "properties": {
+            "label": {
+              "$ref": "#/$defs/label"
+            },
+            "op": {
+              "const": "load_action_variant"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["op", "register", "value"],
+          "properties": {
+            "label": {
+              "$ref": "#/$defs/label"
+            },
+            "op": {
+              "const": "set_register"
+            },
+            "register": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            },
+            "value": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 65535
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["op", "register", "value", "target"],
+          "properties": {
+            "label": {
+              "$ref": "#/$defs/label"
+            },
+            "op": {
+              "const": "branch_if_register_equal"
+            },
+            "register": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            },
+            "value": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 65535
+            },
+            "target": {
+              "$ref": "#/$defs/label"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["op", "count", "target"],
+          "properties": {
+            "label": {
+              "$ref": "#/$defs/label"
+            },
+            "op": {
+              "const": "branch_if_particle_count"
+            },
+            "count": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            },
+            "target": {
+              "$ref": "#/$defs/label"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["op", "register"],
+          "properties": {
+            "label": {
+              "$ref": "#/$defs/label"
+            },
+            "op": {
+              "const": "emit_particles"
+            },
+            "register": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["op"],
+          "properties": {
+            "label": {
+              "$ref": "#/$defs/label"
+            },
+            "op": {
+              "const": "tick_particles"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["op"],
+          "properties": {
+            "label": {
+              "$ref": "#/$defs/label"
+            },
+            "op": {
+              "const": "refresh_particle_environment"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["op"],
+          "properties": {
+            "label": {
+              "$ref": "#/$defs/label"
+            },
+            "op": {
+              "const": "signal_source_actor"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["op"],
+          "properties": {
+            "label": {
+              "$ref": "#/$defs/label"
+            },
+            "op": {
+              "const": "clear_action_variant"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["op"],
+          "properties": {
+            "label": {
+              "$ref": "#/$defs/label"
+            },
+            "op": {
+              "const": "nop"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["op", "register"],
+          "properties": {
+            "label": {
+              "$ref": "#/$defs/label"
+            },
+            "op": {
+              "const": "load_register_timeline"
+            },
+            "register": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["op", "child_script"],
+          "properties": {
+            "label": {
+              "$ref": "#/$defs/label"
+            },
+            "op": {
+              "const": "tick_timeline"
+            },
+            "child_script": {
+              "$ref": "#/$defs/label"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["op", "target"],
+          "properties": {
+            "label": {
+              "$ref": "#/$defs/label"
+            },
+            "op": {
+              "const": "branch_if_timeline_finished"
+            },
+            "target": {
+              "$ref": "#/$defs/label"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["op"],
+          "properties": {
+            "label": {
+              "$ref": "#/$defs/label"
+            },
+            "op": {
+              "const": "free_timeline"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["op", "particle", "red", "green", "blue"],
+          "properties": {
+            "label": {
+              "$ref": "#/$defs/label"
+            },
+            "op": {
+              "const": "set_particle_color_curves"
+            },
+            "particle": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 63
+            },
+            "red": {
+              "anyOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 62
+                }
+              ]
+            },
+            "green": {
+              "anyOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 62
+                }
+              ]
+            },
+            "blue": {
+              "anyOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 62
+                }
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["op"],
+          "properties": {
+            "label": {
+              "$ref": "#/$defs/label"
+            },
+            "op": {
+              "const": "paired_color_preset"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["op"],
+          "properties": {
+            "label": {
+              "$ref": "#/$defs/label"
+            },
+            "op": {
+              "const": "complete_child_script"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["op"],
+          "properties": {
+            "label": {
+              "$ref": "#/$defs/label"
+            },
+            "op": {
+              "const": "color_preset_table"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["op", "code"],
+          "properties": {
+            "label": {
+              "$ref": "#/$defs/label"
+            },
+            "op": {
+              "const": "invalid"
+            },
+            "code": {
+              "enum": [9, 10, 18, 19, 20, 21, 23, 24, 25, 26, 27, 28, 29, 30, 31, 37, 38, 39]
+            }
+          }
+        }
+      ]
+    },
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["gravity", "drag", "track_count", "timeline_map", "transform_count"],
+      "properties": {
+        "gravity": {
+          "$ref": "#/$defs/vector_range"
+        },
+        "drag": {
+          "$ref": "#/$defs/scalar_range"
+        },
+        "track_count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "timeline_map": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 255
+              }
+            ]
+          }
+        },
+        "transform_count": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            }
+          ]
+        }
+      }
+    },
+    "attach_source": {
+      "anyOf": [
+        {
+          "enum": ["attach_actor", "emitter", "receiver"]
+        },
+        {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3
+        }
+      ]
+    },
+    "transform_motion": {
+      "anyOf": [
+        {
+          "enum": ["none", "linear", "spline"]
+        },
+        {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3
+        }
+      ]
+    },
+    "transform_facing": {
+      "anyOf": [
+        {
+          "enum": ["none", "saved_target", "target"]
+        },
+        {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3
+        }
+      ]
+    },
+    "transform_easing": {
+      "anyOf": [
+        {
+          "enum": ["linear", "cosine", "curve"]
+        },
+        {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3
+        }
+      ]
+    },
+    "transform": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["animated", "attached", "keep_endpoint_bone", "attach_source", "track_attachment", "absolute", "targeted", "track_target", "keep_target_bone", "target_source", "motion", "facing", "attach_actor", "attach_bone", "target_actor", "target_bone", "easing", "from_saved_target", "motion_curve", "steps", "radius", "radius_jitter", "angle", "angle_jitter", "control_depth1", "control_depth2", "rotation_x", "rotation_y", "rotation_z", "rotation", "translation", "scale"],
+      "properties": {
+        "animated": {
+          "type": "boolean"
+        },
+        "attached": {
+          "type": "boolean"
+        },
+        "keep_endpoint_bone": {
+          "type": "boolean"
+        },
+        "attach_source": {
+          "$ref": "#/$defs/attach_source"
+        },
+        "track_attachment": {
+          "type": "boolean"
+        },
+        "absolute": {
+          "type": "boolean"
+        },
+        "targeted": {
+          "type": "boolean"
+        },
+        "track_target": {
+          "type": "boolean"
+        },
+        "keep_target_bone": {
+          "type": "boolean"
+        },
+        "target_source": {
+          "$ref": "#/$defs/attach_source"
+        },
+        "motion": {
+          "$ref": "#/$defs/transform_motion"
+        },
+        "facing": {
+          "$ref": "#/$defs/transform_facing"
+        },
+        "attach_actor": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "attach_bone": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "target_actor": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 31
+        },
+        "target_bone": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "easing": {
+          "$ref": "#/$defs/transform_easing"
+        },
+        "from_saved_target": {
+          "type": "boolean"
+        },
+        "motion_curve": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "steps": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "radius": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 15
+        },
+        "radius_jitter": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 15
+        },
+        "angle": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 15
+        },
+        "angle_jitter": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 15
+        },
+        "control_depth1": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 15
+        },
+        "control_depth2": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 15
+        },
+        "rotation_x": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "rotation_y": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "rotation_z": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "rotation": {
+          "$ref": "#/$defs/vector_range"
+        },
+        "translation": {
+          "$ref": "#/$defs/vector_range"
+        },
+        "scale": {
+          "$ref": "#/$defs/vector_range"
+        }
+      }
+    },
+    "vibration_step": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["frames", "level"],
+      "properties": {
+        "frames": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 255
+        },
+        "level": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        }
+      }
+    },
+    "vibration_envelope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["steps", "end_level"],
+      "properties": {
+        "steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/vibration_step"
+          }
+        },
+        "end_level": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        }
+      }
+    },
+    "vibration_pattern": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["small_motor", "large_motor"],
+      "properties": {
+        "small_motor": {
+          "$ref": "#/$defs/vibration_envelope"
+        },
+        "large_motor": {
+          "$ref": "#/$defs/vibration_envelope"
+        }
+      }
+    },
+    "effect_package": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["texture_binding", "sprites", "sprite_programs", "timelines", "curves", "particles", "script", "parameters", "transforms", "vibrations", "sound_programs", "audio_stream"],
+      "properties": {
+        "texture_binding": {
+          "$ref": "#/$defs/texture_binding"
+        },
+        "sprites": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/sprites"
+            }
+          ]
+        },
+        "sprite_programs": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/sprite_program"
+              }
+            }
+          ]
+        },
+        "timelines": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/timeline"
+              }
+            }
+          ]
+        },
+        "curves": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 255
+                }
+              }
+            }
+          ]
+        },
+        "particles": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/particle"
+              }
+            }
+          ]
+        },
+        "script": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/instruction"
+              }
+            }
+          ]
+        },
+        "parameters": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/parameters"
+            }
+          ]
+        },
+        "transforms": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/transform"
+              }
+            }
+          ]
+        },
+        "vibrations": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/vibration_pattern"
+              }
+            }
+          ]
+        },
+        "sound_programs": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "array",
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^([0-9a-f]{2})*$"
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "audio_stream": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "minLength": 1
+            }
+          ]
+        }
+      }
+    }
+  }
+}

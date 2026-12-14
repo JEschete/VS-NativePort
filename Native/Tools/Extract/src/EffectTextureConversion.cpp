@@ -30,7 +30,7 @@ using Content::NativeImage;
 namespace {
 constexpr std::string_view kRawForm = "raw";
 constexpr std::string_view kEffectDirectory = "EFFECT/";
-constexpr std::string_view kPurgePath = "EFFECT/EFFPURGE.BIN";
+constexpr std::string_view kPurgePath = kEffectPurgePath;
 // Package extents count sectors from the first package's.
 constexpr std::string_view kPackageBasePath = "EFFECT/E000.P";
 constexpr std::string_view kTextureExtension = ".FBT";
@@ -806,6 +806,82 @@ std::expected<FbtConversionPlan, std::string> PlanFbtConversions(
     }
   }
   return plan;
+}
+
+std::expected<EffectPackageBindings, std::string> BindEffectPackages(
+    std::span<const DataStore::Entry> entries, const SourceReader& read) {
+  SourceCache sources(read);
+  auto purge = sources.Get(kPurgePath);
+  if (!purge) return std::unexpected(purge.error());
+  auto tables = ReadPurgeTables(**purge);
+  if (!tables) return std::unexpected(tables.error());
+  auto files = EffectFiles::Index(entries);
+  if (!files) return std::unexpected(files.error());
+  auto bindings = BindEffects(*tables, *files);
+  if (!bindings) return std::unexpected(bindings.error());
+  EffectPackageBindings bound{.purge_sha256 = HashOf(**purge), .packages = {}};
+  const auto add =
+      [&bound](const std::string& package,
+               Content::EffectTextureBinding binding,
+               std::uint32_t effect) -> std::expected<void, std::string> {
+    std::ranges::sort(binding.pages, {}, &Content::EffectTexturePage::slot);
+    const auto [at, added] = bound.packages.try_emplace(package, binding);
+    if (!added && at->second != binding) {
+      return std::unexpected(
+          std::format("effect {} binds {} other textures than an earlier "
+                      "effect does",
+                      effect, package));
+    }
+    return {};
+  };
+  std::set<std::uint32_t> with_pages;
+  for (const EffectBinding& binding : *bindings) {
+    Content::EffectTextureBinding textures;
+    for (const BoundTexture& texture : binding.textures) {
+      auto image = ImageIdForDiscPath(texture.path);
+      if (!image) return std::unexpected(image.error());
+      textures.pages.push_back({.slot = static_cast<std::uint8_t>(texture.slot),
+                                .image = std::move(*image)});
+    }
+    auto palette = FbcPaletteIdForDiscPath(binding.palette);
+    if (!palette) return std::unexpected(palette.error());
+    textures.palette = Content::EffectPaletteBinding{
+        .slot = static_cast<std::uint8_t>(binding.palette_slot),
+        .image = std::move(*palette)};
+    if (auto added = add(binding.package, std::move(textures), binding.effect);
+        !added) {
+      return std::unexpected(added.error());
+    }
+    with_pages.insert(binding.effect);
+  }
+  // An effect with CLUT rows loads its FBC even when it loads no page
+  // (Effects::ConfigureTextureLoads).
+  for (std::uint32_t effect = 0; effect < kEffectCount; ++effect) {
+    const FileExtent package = tables->package_files[effect];
+    if (with_pages.contains(effect) || tables->clut_rows[effect] == 0 ||
+        (effect != 0 && package.lba == 0)) {
+      continue;
+    }
+    auto package_path =
+        files->Find(package, kPackageExtension,
+                    std::format("effect {}'s package extent", effect));
+    if (!package_path) return std::unexpected(package_path.error());
+    auto palette_path =
+        files->Find(tables->palette_files[effect], kPaletteExtension,
+                    std::format("effect {}'s FBC extent", effect));
+    if (!palette_path) return std::unexpected(palette_path.error());
+    auto palette = FbcPaletteIdForDiscPath(*palette_path);
+    if (!palette) return std::unexpected(palette.error());
+    Content::EffectTextureBinding textures{
+        .pages = {},
+        .palette =
+            Content::EffectPaletteBinding{.slot = tables->palette_slots[effect],
+                                          .image = std::move(*palette)}};
+    if (auto added = add(*package_path, std::move(textures), effect); !added) {
+      return std::unexpected(added.error());
+    }
+  }
+  return bound;
 }
 
 }  // namespace VS::Extract
