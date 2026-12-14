@@ -639,6 +639,9 @@
     <ClCompile Include="src\EventWeaponModeTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\FarColdReadTests.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\FarLayoutTests.cpp">
       <Filter>src</Filter>
     </ClCompile>

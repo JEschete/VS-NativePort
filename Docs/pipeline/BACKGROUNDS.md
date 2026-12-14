@@ -1,6 +1,6 @@
 # Asset Pipeline: FAR background layouts
 
-[Asset pipeline index](../ASSET_PIPELINE.md)
+[Asset pipeline index](../ASSET_PIPELINE.md) · [Seeded FAR cold read](FAR_COLD_READ.md)
 
 Background images follow the image rules of §6.4 ([IMAGES.md](IMAGES.md)).
 

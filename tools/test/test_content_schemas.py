@@ -1443,6 +1443,92 @@ class RoomColdReadTests(unittest.TestCase):
                 self.assertEqual([error.message for error in errors], [])
 
 
+EXTRACTED_BACKGROUNDS = ROOT / "Native" / "data" / "backgrounds"
+EXTRACTED_BACKGROUND_IMAGES = ROOT / "Native" / "data" / "textures" / "bg"
+FAR_COLD_READ_FAMILIES = ("layout", "cell")
+
+
+def far_cold_read_pools(
+    directory: Path,
+) -> dict[str, dict[str, list[tuple[str, str]]]]:
+    """The (layout, record pointer) records of each family, by layout."""
+    pools: dict[str, dict[str, list[tuple[str, str]]]] = {"layout": {}, "cell": {}}
+    for path in sorted(directory.glob("*.background.json")):
+        layout = load(path)
+        lid = layout["id"]
+        pools["layout"][lid] = [(lid, "")]
+        pools["cell"][lid] = [
+            (lid, f"/cells/{index}") for index in range(len(layout["cells"]))
+        ]
+    return pools
+
+
+def far_cold_read_sample(
+    family: str, kinds: dict[str, list[tuple[str, str]]]
+) -> list[tuple[str, str]]:
+    """Up to five records: the layouts in a seeded order, a seeded record of each."""
+    rng = random.Random(f"210:far-{family}:1")
+    order = rng.sample(sorted(kinds), len(kinds))
+    count = min(5, sum(len(records) for records in kinds.values()))
+    return [rng.choice(kinds[order[index % len(order)]]) for index in range(count)]
+
+
+class FarColdReadTests(unittest.TestCase):
+    """The seeded FAR cold read (#210, FAR_COLD_READ.md) on the extracted layouts.
+
+    FarColdReadTests.cpp reads, encodes, loads and draws the same edits.
+    """
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        if not EXTRACTED_BACKGROUNDS.is_dir():
+            raise unittest.SkipTest("Extracted Native/data is unavailable")
+        cls.fixture = load(FIXTURES / "backgrounds" / "far-cold-read-edits.json")
+        cls.validator = schema_validator("background-layout.schema.json")
+        cls.images = {
+            sidecar["id"]: sidecar
+            for sidecar in map(load, EXTRACTED_BACKGROUND_IMAGES.glob("*.image.json"))
+        }
+
+    def test_the_seed_selects_the_recorded_records(self) -> None:
+        pools = far_cold_read_pools(EXTRACTED_BACKGROUNDS)
+        sampled = [
+            (family, *record)
+            for family in FAR_COLD_READ_FAMILIES
+            for record in far_cold_read_sample(family, pools[family])
+        ]
+        recorded = [
+            (each["family"], each["layout"], each["record"])
+            for each in self.fixture["records"]
+        ]
+        self.assertEqual(recorded, sampled)
+        self.assertEqual(len(set(recorded)), len(recorded))
+
+    def test_each_edit_changes_its_record_and_stays_valid(self) -> None:
+        for record in self.fixture["records"]:
+            with self.subTest(record["layout"], record=record["record"]):
+                document = load(EXTRACTED_BACKGROUNDS.parent / record["file"])
+                self.assertEqual(document["id"], record["layout"])
+                owner = record["record"]
+                before = copy.deepcopy(at_pointer(document, owner))
+                for edit in record["edits"]:
+                    self.assertTrue(edit["pointer"].startswith(owner))
+                    self.assertEqual(at_pointer(document, edit["pointer"]), edit["from"])
+                    set_at_pointer(document, edit["pointer"], edit["to"])
+                self.assertNotEqual(at_pointer(document, owner), before)
+                errors = self.validator.iter_errors(document)
+                self.assertEqual([error.message for error in errors], [])
+                # The cross-field rules the runtime adds to the schema: a
+                # complete grid, sampled inside the bound image.
+                cells = document["cells"]
+                self.assertEqual(len(cells), document["columns"] * document["rows"])
+                image = self.images[document["image_id"]]
+                for cell in cells:
+                    texels = cell["source_texels"]
+                    self.assertLess(max(texels["left"], texels["right"]), image["width"])
+                    self.assertLess(max(texels["top"], texels["bottom"]), image["height"])
+
+
 EXTRACTED_CATALOGS = ROOT / "Native" / "data" / "catalogs"
 # The tables each enemy cold-read family samples (#199, ENEMY_COLD_READ.md);
 # id-only set and plan tables are reference targets, not records.

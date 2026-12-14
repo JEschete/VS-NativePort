@@ -77,6 +77,7 @@ must still be usable; gameplay policy and file-format limits are different.
 | 6.3.1 | [ROOMS_COLD_READ](pipeline/ROOMS_COLD_READ.md#631-seeded-room-cold-read) | Seeded room cold read (#198) |
 | 6.4 | [IMAGES](pipeline/IMAGES.md#64-textures-and-images-timgimfbtfbcbin-art--png--imagejson) | Textures and images (TIM/GIM/FBT/FBC/BIN art → PNG + `.image.json`) |
 | 6.4.1 | [BACKGROUNDS](pipeline/BACKGROUNDS.md#641-far-background-layouts) | FAR background layouts |
+| 6.4.1.1 | [FAR_COLD_READ](pipeline/FAR_COLD_READ.md#6411-seeded-far-cold-read) | Seeded FAR cold read (#210) |
 | 6.4.2 | [ENDING_ART](pipeline/ENDING_ART.md#642-ending-staff-roll-art-62-498) | Ending staff-roll art (#62, #498) |
 | 6.4.2.1 | [ENDING_ART](pipeline/ENDING_ART.md#6421-seeded-ending-art-cold-read) | Seeded ending-art cold read |
 | 6.4.3 | [TITLE_ART](pipeline/TITLE_ART.md#643-title-images-62-498) | Title images (#62, #498) |

@@ -245,6 +245,7 @@
     <ClCompile Include="src\EventScriptVmTests.cpp" />
     <ClCompile Include="src\EventSessionTests.cpp" />
     <ClCompile Include="src\EventWeaponModeTests.cpp" />
+    <ClCompile Include="src\FarColdReadTests.cpp" />
     <ClCompile Include="src\FarLayoutTests.cpp" />
     <ClCompile Include="src\FieldActorCollisionTests.cpp" />
     <ClCompile Include="src\FieldBackgroundTests.cpp" />

@@ -1,0 +1,182 @@
+{
+  "seed": "210:far-<family>:1",
+  "records": [
+    {
+      "family": "layout",
+      "layout": "background.castle-silhouette",
+      "file": "backgrounds/castle-silhouette.background.json",
+      "record": "",
+      "far": "refused",
+      "edits": [
+        {
+          "pointer": "/cell_size_units",
+          "from": 32,
+          "to": 64
+        }
+      ]
+    },
+    {
+      "family": "layout",
+      "layout": "background.grey-clouds",
+      "file": "backgrounds/grey-clouds.background.json",
+      "record": "",
+      "far": "unchanged",
+      "edits": [
+        {
+          "pointer": "/image_id",
+          "from": "image.bg.grey-clouds",
+          "to": "image.bg.sun-on-horizon"
+        }
+      ]
+    },
+    {
+      "family": "layout",
+      "layout": "background.dark-clouds",
+      "file": "backgrounds/dark-clouds.background.json",
+      "record": "",
+      "far": "encodes",
+      "edits": [
+        {
+          "pointer": "/columns",
+          "from": 16,
+          "to": 8
+        },
+        {
+          "pointer": "/rows",
+          "from": 4,
+          "to": 8
+        }
+      ]
+    },
+    {
+      "family": "layout",
+      "layout": "background.sun-on-horizon",
+      "file": "backgrounds/sun-on-horizon.background.json",
+      "record": "",
+      "far": "refused",
+      "edits": [
+        {
+          "pointer": "/cell_size_units",
+          "from": 32,
+          "to": 16
+        }
+      ]
+    },
+    {
+      "family": "cell",
+      "layout": "background.sun-on-horizon",
+      "file": "backgrounds/sun-on-horizon.background.json",
+      "record": "/cells/93",
+      "far": "encodes",
+      "edits": [
+        {
+          "pointer": "/cells/93/corner_colors/bottom_left",
+          "from": {
+            "red": 0,
+            "green": 0,
+            "blue": 0
+          },
+          "to": {
+            "red": 128,
+            "green": 128,
+            "blue": 128
+          }
+        },
+        {
+          "pointer": "/cells/93/corner_colors/bottom_right",
+          "from": {
+            "red": 0,
+            "green": 0,
+            "blue": 0
+          },
+          "to": {
+            "red": 128,
+            "green": 128,
+            "blue": 128
+          }
+        }
+      ]
+    },
+    {
+      "family": "cell",
+      "layout": "background.castle-silhouette",
+      "file": "backgrounds/castle-silhouette.background.json",
+      "record": "/cells/24",
+      "far": "encodes",
+      "edits": [
+        {
+          "pointer": "/cells/24/source_texels/right",
+          "from": 31,
+          "to": 0
+        },
+        {
+          "pointer": "/cells/24/source_texels/bottom",
+          "from": 127,
+          "to": 95
+        }
+      ]
+    },
+    {
+      "family": "cell",
+      "layout": "background.grey-clouds",
+      "file": "backgrounds/grey-clouds.background.json",
+      "record": "/cells/59",
+      "far": "encodes",
+      "edits": [
+        {
+          "pointer": "/cells/59/source_texels/left",
+          "from": 160,
+          "to": 128
+        },
+        {
+          "pointer": "/cells/59/source_texels/right",
+          "from": 128,
+          "to": 160
+        }
+      ]
+    },
+    {
+      "family": "cell",
+      "layout": "background.dark-clouds",
+      "file": "backgrounds/dark-clouds.background.json",
+      "record": "/cells/3",
+      "far": "encodes",
+      "edits": [
+        {
+          "pointer": "/cells/3/source_texels/left",
+          "from": 95,
+          "to": 159
+        },
+        {
+          "pointer": "/cells/3/source_texels/top",
+          "from": 0,
+          "to": 31
+        },
+        {
+          "pointer": "/cells/3/source_texels/right",
+          "from": 127,
+          "to": 191
+        },
+        {
+          "pointer": "/cells/3/source_texels/bottom",
+          "from": 31,
+          "to": 63
+        }
+      ]
+    },
+    {
+      "family": "cell",
+      "layout": "background.sun-on-horizon",
+      "file": "backgrounds/sun-on-horizon.background.json",
+      "record": "/cells/34",
+      "far": "encodes",
+      "edits": [
+        {
+          "pointer": "/cells/34/source_texels/bottom",
+          "from": 67,
+          "to": 79
+        }
+      ]
+    }
+  ]
+}
